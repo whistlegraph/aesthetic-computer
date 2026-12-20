@@ -40,7 +40,7 @@ import { obbySocket, obbyStones } from './obby-stones.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
-import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
+import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL_SPEAKER, STONE_INLAY } from './bowl-walk.mjs';
 import { paintCase, paintGlass } from './no-paint-model.mjs';
 import { cabinetAt, railCases, railGlass } from './rail-bank.mjs';
 import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
@@ -1223,8 +1223,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const name = 'pool-' + stone.face;
     stone.key = keyOf('fn:' + name + ':256');
     const paint = (pixels,w,h) => {
-      const p = stone.panel;
-      if (!p || (p === stone.painted && p.frame === stone.frame && pixels === stone.pixels)) return false;
+      const p = stone.panel?.cover ?? stone.panel;
+      if (!p || (p === stone.painted && pixels === stone.pixels &&
+          (p.frame === stone.frame || (stone.panel.cover && stone.panel.previewHz === 0)))) return false;
       stone.painted = p;
       stone.pixels = pixels;
       stone.frame = p.frame;
@@ -1263,15 +1264,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         if (tiles) {
           tileMesh = tiles.mesh();
-          // The sleeping dial takes the light and mineral tint of its own stone.
-          const dial = stoneScreens.get('pool-panel');
-          dial.ambient = model(({tri})=>faces.dial(tri,dial.key,true));
+          stoneScreens.get('pool-panel').controlsRim = model(({quad})=>faces.dialRim(quad,false,true));
           const games = stoneScreens.get('oskie-panel');
           if (host.glaze) games.snow = screen(model(({tri})=>
             railGlass(tri,cabinetAt('panel:rail-sock-hop').face,games.key,true)));
-          for (const stone of stoneScreens.values())
-            stone.mesh = screen(model(({tri})=>stone.wall ? paintGlass(tri,stone.key) : stone.cabinet
-              ? railGlass(tri,stone.cabinet,stone.key,host.glaze) : faces[stone.face](tri,stone.key)));
+          // Sleeping glass takes the same light as the stone behind it.
+          for (const stone of stoneScreens.values()) {
+            const rim = distant => model(mesh=>stone.wall ? paintCase(mesh,distant) : stone.cabinet
+              ? railCases(mesh,distant) : faces.dialRim(mesh.quad,distant));
+            stone.rim = rim(false);
+            stone.farRim = rim(true);
+            const glass = ambient => model(({tri})=>stone.wall ? paintGlass(tri,stone.key,ambient) : stone.cabinet
+              ? railGlass(tri,stone.cabinet,stone.key,host.glaze,ambient) : faces[stone.face](tri,stone.key,ambient));
+            stone.ambient = glass(true);
+            stone.mesh = screen(glass(false));
+          }
         }
         if (bowl) returnStones ??= stoneSeeds(stones);
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
@@ -1280,8 +1287,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           court = holed(court, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring);
           for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket])
             socket({quad,tri},flagstoneMaterial);
-          railCases({quad});
-          paintCase({quad});
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: flagstoneMaterial, metal: MATERIAL.metal, tint, handrail }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
@@ -13071,7 +13076,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const yaw = ((p.yaw || 0) * Math.PI) / 180;
       const pitch = ((p.pitch || 0) * Math.PI) / 180;
       const stone = stoneScreens.get(p.jukebox ? 'oskie-panel' : p.id);
-      const sleeping = p.id === 'pool-panel' && poolSurface === 'stone';
+      const sleeping = !!p.cover || (p.id === 'pool-panel' && poolSurface === 'stone');
       if (p.id === 'pool-panel' && !sleeping && poolSurface !== 'asks') {
         const {x,y,z} = POOL_SPEAKER;
         const scale = .078, rise = 1.8*scale;
@@ -13088,12 +13093,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // A small game stone reaches each screen tier sooner than a billboard.
         // At the pads the painting follows every display tick. Across the
         // bowl a viewer needs only the same preview rate as the other games.
-        if (stone.wall && far <= 8.5) p.previewHz = 60;
+        if (stone.wall && !sleeping && far <= 8.5) p.previewHz = 60;
         else if (stone.cabinet || stone.wall || sleeping) p.previewHz = screenDetail(far * SCREEN_SPAN / p.w, {
           level: qualityLevel, seen: screenSeen(eye, look, p),
         }).hz;
         const mesh = sleeping ? stone.ambient : p.id==='rail-sock-hop' && stone.snow ? stone.snow : stone.mesh;
         if (mesh && textures.resolve(stone.key) >= 0) draw(mesh,0,0,0);
+        // Switch before the five-centimetre inlay breaks up between pixels.
+        const rows = (host.worldPixels?.far[1] || layoutHeight) * projector.stretch;
+        const pixel = 2 * far * zoom / (projector.sy * Math.min(host.canvas.height,rows));
+        const rim = !sleeping && stone.controlsRim ? stone.controlsRim :
+          pixel*THIN > STONE_INLAY ? stone.farRim : stone.rim;
+        if (rim) draw(rim,0,0,0);
         if (scenery) scenery.panels.push({id:p.id,x:p.x,y:p.y,z:p.z,cols:p.cols});
       } else if (!p.texturedFace) {
         let kept = panelModels.get(p.id);

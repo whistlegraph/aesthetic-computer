@@ -65,7 +65,7 @@ async function heard(p,expected) {
 const focused=p=>p.waitForFunction(()=>{
   const d=raxDebug();
   return d.dock?.id==='panel:no-paint' && d.dock.t===1 && d.inside?.id==='no-paint' &&
-    document.getElementById('game').raxStats?.screenFrame;
+    !d.noPaint?.sleeping && document.getElementById('game').raxStats?.screenFrame;
 },null,{timeout:15000});
 async function point(p,x,y) {
   const {frame:f,grid:g}=await report(p), {width,height}=p.viewportSize();
@@ -183,7 +183,7 @@ try {
   assert.equal((await report(a)).wall.turn,4,'focusing made a decision');
   await leave(a);
   // Walk onto the lip for the jump, closer than the usual Use distance.
-  const landed=await a.evaluate(()=>rax.walkTo('paint-paint',{within:1.15}));
+  const landed=await a.evaluate(()=>rax.walkTo('paint-paint',{within:.95}));
   assert.ok(landed.arrived,landed.error);
   console.log('walk',landed);
   await delay(400);
@@ -245,6 +245,7 @@ try {
   await guest.waitForFunction(()=>raxDebug().mirroredScreen?.id==='panel:no-paint');
   assert.ok(await guest.evaluate(()=>!raxDebug().dock && !raxDebug().inside));
   const watching=await still(guest);
+  assert.equal(watching.sleeping,false);
   assert.equal(watching.checksum,accepted.checksum,'spectator missed the finished mark');
   assert.equal((await report(guest)).seat,-1);
   const pointer=guest.locator('body > img[src="./precise.svg"]');
@@ -256,12 +257,18 @@ try {
   await guest.waitForFunction(()=>raxDebug().guestMode!=='nopaint' && !raxDebug().mirroredScreen);
   assert.equal((await report(a)).wall.turn,7,'spectator made a choice');
   console.log('Spectator joined at',watching.turn,watching.checksum);
-  // A and B choose immediately, even if the other button was highlighted.
-  // Outside the dock, the same notes come from the actual wall buttons.
-  await b.evaluate(()=>rax.look('no-paint'));
-  await b.waitForFunction(()=>raxDebug().focus==='panel:no-paint');
+  // The jumper still stands in front of the centre of the smaller glass.
+  // F uses the wall under the crosshair, even when the avatar is nearer.
+  await b.waitForFunction(()=>raxDebug().noPaint?.sleeping,null,{timeout:35000});
+  await b.evaluate(async()=>{
+    rax.look('no-paint');
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  });
   await b.keyboard.press('KeyF');
   await focused(b);
+  assert.equal((await report(b)).wall.turn,7,'waking the sleeping wall made a choice');
+  // A and B choose immediately, even if the other button was highlighted.
+  // Outside the dock, the same notes come from the actual wall buttons.
   for (const p of [a,b]) await p.evaluate(()=>{ paintNotes.length=0; });
   await b.keyboard.press('ArrowRight');
   for (const [button,turn,action] of [[1,8,'no'],[0,9,'paint']]) {

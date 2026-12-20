@@ -2,7 +2,7 @@
 // volume and tab. Only a private feed of Aesel asks can open the Aesel page.
 import { poolSpan, POOL_PANEL } from '../bowl-walk.mjs';
 import { painter } from '../panel.mjs';
-import { flagstoneTexture } from '../platform-material.mjs';
+import { stoneIdle, stoneScreensaver } from '../stone-screen.mjs';
 import { radioVisualizer } from '../radio-visualizer.mjs';
 import { askQueue, paint as paintAsks } from './asks.mjs';
 
@@ -156,33 +156,6 @@ function control(x,y,tab,privateFeed) {
   }
   if ((y-55)%30 < 27) return row.id;
 }
-// The glass inherits its stone's vertex colours. Soften the mineral grain,
-// then let a pair of reflections drift over faint phosphor rows.
-function stoneScreensaver() {
-  const grain = new Uint8ClampedArray(256*256*4);
-  flagstoneTexture(grain,256,256);
-  const base = new Uint8Array(256*256);
-  const sample = k => grain[(k & 65535)*4+1];
-  for (let i=0; i<base.length; i++) {
-    base[i] = (4*sample(i)+sample(i-1)+sample(i+1)+sample(i-256)+sample(i+256))/8;
-  }
-  return (pixels,t) => {
-    const glint = 117+190*Math.sin(t*.26);
-    for (let y=0; y<256; y++) {
-      const row = (y & 1 ? 3 : 11) + 1.8*Math.sin(y*4+t*4);
-      const x0 = glint-.53*(y-96);
-      for (let x=0; x<256; x++) {
-        const i = y*256+x, d = x-x0;
-        const shine = 16/(1+d*d*.002)+27/(1+d*d*.32)+11/(1+(d-10)*(d-10)*.6);
-        const value = base[i]+row+shine;
-        pixels[4*i] = value;
-        pixels[4*i+1] = value+5;
-        pixels[4*i+2] = value+10;
-        pixels[4*i+3] = 255;
-      }
-    }
-  };
-}
 
 export function poolPiece(radio) {
   const queue = askQueue();
@@ -190,9 +163,8 @@ export function poolPiece(radio) {
   const timeNow = radio.now || (() => performance.now());
   let tab = 'radio', privateFeed = false, pressed, volume = radio.initialVolume ?? 100, asksPage;
   let dirty = true, next = 0;
-  let sleeping = false, focused = false, awakeUntil = 0, stone;
-  const reduce = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-  let still = false;
+  const rest = stoneIdle(), saver = radio.saver ?? stoneScreensaver(radio.clock);
+  let sleeping = false, focused = false, stoneFrame = 0;
   return {
     get surface() { return sleeping ? 'stone' : viz.active ? 'visualizer' : tab; },
     get volume() { return volume / 100; },
@@ -210,7 +182,7 @@ export function poolPiece(radio) {
       if (!e.is('touch') && !e.is('lift')) return;
       dirty = true;
       const now = timeNow();
-      awakeUntil = now + 30000;
+      rest.wake(now);
       if (viz.interact(now) || sleeping) {
         pressed = null;
         return;
@@ -233,12 +205,9 @@ export function poolPiece(radio) {
       const {wipe,ink,text,screen} = api;
       const now = timeNow();
       const held = radio.focused?.() ?? true;
-      if (held !== focused) {
-        focused = held;
-        if (held) viz.interact(now);
-        else awakeUntil = now + 8000;
-      }
-      const idle = !held && now >= awakeUntil && !api.pen.down;
+      if (held && !focused) viz.interact(now);
+      focused = held;
+      const idle = rest.sleeping(now, held, api.pen.down);
       if (idle !== sleeping) {
         sleeping = idle;
         pressed = null;
@@ -246,12 +215,11 @@ export function poolPiece(radio) {
         if (idle) viz.sleep();
       }
       if (sleeping) {
-        const freeze = !!reduce?.matches;
-        if (!dirty && still === freeze && (freeze || now < next || radio.visible?.() === false)) return false;
-        still = freeze;
-        stone ??= stoneScreensaver();
-        stone(screen.pixels,freeze ? 0 : radio.clock()/1000);
-        next = now + 125;
+        const visible = radio.visible?.() !== false;
+        saver.step(now, visible);
+        if (!dirty && (!visible || stoneFrame === saver.frame)) return false;
+        stoneFrame = saver.frame;
+        screen.pixels.set(saver.pixels);
         dirty = false;
         return;
       }

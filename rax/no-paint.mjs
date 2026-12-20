@@ -1,16 +1,17 @@
 // The square cartridge and its controls share one plane. Anchor the bottom
 // row at jumping height on the southeast bank, with positive side to the left.
 import {panelHit} from './panel.mjs';
+import {STONE_TRIM} from './bowl-walk.mjs';
 const yaw = 146, rad = yaw * Math.PI / 180;
 const nx = Math.sin(rad), nz = Math.cos(rad);
 const at = (r, side) => ({x: r*nx + side*nz, z: r*nz - side*nx});
-const pitch=28, tilt=pitch*Math.PI/180;
-const cols=128, bar=32, rows=cols+bar, pixel=2.92/cols;
-const radius=11.5, height=.9, lift=cols*pixel/2;
+const pitch=34, tilt=pitch*Math.PI/180;
+const cols=128, bar=32, rows=cols+bar, pixel=1.5/cols;
+const radius=12.2, height=1.18, lift=cols*pixel/2;
 export const paintScreen = Object.freeze({
   ...at(radius+lift*Math.sin(tilt),0), y:height+lift*Math.cos(tilt),
   id:'no-paint', label:'No Paint', yaw,pitch,cols,rows,
-  w:cols*pixel,h:rows*pixel,fw:cols*pixel+.26,fh:rows*pixel+.26,
+  w:cols*pixel,h:rows*pixel,fw:cols*pixel+STONE_TRIM,fh:rows*pixel+STONE_TRIM,
 });
 export const paintPads = ['no','paint'].map((action,i)=>{
   const box={x:i ? cols/2+1 : 0, y:cols, w:cols/2-1, h:bar};

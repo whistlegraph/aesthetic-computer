@@ -1,31 +1,19 @@
 import {panelAxes} from './panel.mjs';
+import {stoneTrim} from './bowl-walk.mjs';
 import {paintPads,paintScreen as face} from './no-paint.mjs';
 
 const {across,up,through}=panelAxes(face);
 const center=[face.x,face.y,face.z];
-const ink=0x20172e, white=0xfffaeb;
 const glass=(border,d)=>[[-1,1],[1,1],[1,-1],[-1,-1]].map(([x,y])=>
   center.map((v,i)=>v+(face.h+border)*up[i]*y/2-(face.w+border)*across[i]*x/2+d*through[i]));
-function strip(quad,a,b,color) {
-  for (let i=0;i<a.length;i++) {
-    const j=(i+1)%a.length;
-    quad(a[i],a[j],b[j],b[i],color);
-  }
-}
-
-export function paintGlass(tri,texture) {
+export function paintGlass(tri,texture,ambient=false) {
   const [a,b,c,d]=glass(0,0);
-  const l=.5/256,r=1-l;
-  tri(a,b,c,0xffffff,{texture,uv:[[l,l],[r,l],[r,r]]});
-  tri(a,c,d,0xffffff,{texture,uv:[[l,l],[r,r],[l,r]]});
+  const l=.5/256,r=1-l, tint=ambient ? 0x887b6f : 0xffffff;
+  tri(a,b,c,tint,{texture,uv:[[l,l],[r,l],[r,r]]});
+  tri(a,c,d,tint,{texture,uv:[[l,l],[r,r],[l,r]]});
 }
-export function paintCase({quad}) {
-  const lip=glass(.06,-.012), rim=glass(.18,-.012);
-  const edge=glass(.26,.03);
-  strip(quad,glass(0,0),lip,ink);
-  strip(quad,lip,rim,white);
-  strip(quad,rim,edge,0x504260);
-  strip(quad,edge,glass(.26,.72),ink);
+export function paintCase({quad},distant) {
+  stoneTrim(quad,glass,.26,distant);
 }
 
 // The release flash is shared. Only the local pointer or keys highlight a choice.

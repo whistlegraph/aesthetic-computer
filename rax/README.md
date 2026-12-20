@@ -148,6 +148,8 @@ Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs
 
 The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)
 
+A pale rim marks the radio, No Paint and the arcade in the bowl. Their screens look like stone until someone uses them. Walk up to the No Paint buttons to see both choices before jumping.
+
 **Pool radio.** Look for a glint in the stone on the east wall. A tap wakes the dial without tuning. The stone returns eight seconds after leaving focus or thirty seconds after a tap from outside. Playback continues. While focused, eight idle seconds bring up the live KidLisp visualizer. Aim or walk up without interrupting the picture. Tap once to reveal the controls and again to use them. **Viz** beside volume saves your preference on this device. It starts off if you prefer reduced motion. The visualizer reads the station’s stereo signal without using the microphone.
 
 Run `node rax/test/radio-visualizer-browser.mjs` for a stereo MP3 playback test with Playwright and FFmpeg. Set `RAX_LIVE_RADIO_TEST=1` to use the broadcasts. Both runs check the height of the trace in [@jeffrey’s `$2rv`](https://aesthetic.computer/$2rv) against the receiver’s `amp`.

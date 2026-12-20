@@ -34,7 +34,7 @@ try {
   const watching=async previous=>guest.waitForFunction(previous=>{
     const d=window.raxDebug?.(),game=window.raxOskie?.();
     return d?.watchOnly && d.guestMode==='jukebox' && !d.dock && !d.inside &&
-      game?.slug && game.slug!==previous && d.mirroredScreen?.id==='panel:'+game.id;
+      game?.slug && !game.sleeping && game.slug!==previous && d.mirroredScreen?.id==='panel:'+game.id;
   },previous,{timeout:16000});
   await watching(null);
   const initial=await guest.evaluate(()=>raxOskie().slug);
@@ -58,7 +58,7 @@ try {
     page.on('console',m=>{ if(m.text().startsWith('Oskie panel:')) errors.push(m.text()); });
     const check = async slug=>{
       await page.waitForFunction(slug=>window.raxDebug?.().dock?.t===1 && raxOskie().slug===slug &&
-        raxDebug().inside?.id===raxOskie().id && document.querySelector('#game')?.raxStats?.screenFrame,
+        !raxOskie().sleeping && raxDebug().inside?.id===raxOskie().id && document.querySelector('#game')?.raxStats?.screenFrame,
         slug,{timeout:6000});
       const state=await page.evaluate(()=>{
         const {panels,inside}=raxDebug();
@@ -102,6 +102,7 @@ try {
       await page.waitForFunction(()=>!raxDebug().dock);
       await faceStone(app,page,OSKIE_PANEL);
       await page.waitForFunction(first=>raxOskie().slug!==first,first,{timeout:25800});
+      assert.ok(await page.evaluate(()=>raxOskie().sleeping),'rotation must not wake an idle cabinet');
       await page.waitForFunction(()=>raxDebug().focus==='panel:'+raxOskie().id);
       const idle=await page.evaluate(()=>raxOskie().slug);
       await page.keyboard.press('f');

@@ -54,16 +54,37 @@ function stoneScreen(i, k, at, yaw, pitch, width, right = 0, rise = 0) {
 const radio = stoneScreen(11,0,{x:13.333,y:3.12,z:.62},87.4,16,1.66,.06,-.12);
 export const {inset:POOL_INSET, panel:POOL_PANEL, span:poolSpan} = radio;
 export const BANK_INSETS = Object.freeze([POOL_INSET]);
+// A pale inlay between two dark cuts stays legible in either sun or shade.
+// Rings take the total extra width and the depth behind the glass, in metres.
+export const STONE_TRIM = .16, STONE_INLAY = .051;
+export function stoneTrim(quad, ring, depth, distant = false) {
+  // Let the inlay take one more sample from the glass at a distance.
+  // The outer silhouette and its seam with the wall stay put.
+  const inner = distant ? -.112 : 0;
+  let inside = ring(inner,distant ? -.004 : 0);
+  function band(size,z,ink) {
+    const outside = ring(size,z);
+    for (let i=0; i<inside.length; i++) {
+      const j = (i+1)%inside.length;
+      quad(inside[i],inside[j],outside[j],outside[i],ink);
+    }
+    inside = outside;
+  }
+  band(inner+.028,-.008,0x181623);
+  band(.028+2*STONE_INLAY,-.008,0xfff0bf);
+  band(STONE_TRIM,.003,0x272332);
+  if (depth) band(STONE_TRIM,depth,0x494551);
+}
 // One square of glass on the southwest bank, with room for a button
 // on each side. Drivers, other cartridges and spectators share the plane.
-const yaw = -152.3, angle = yaw*Math.PI/180, width = 1.32, cut = 14;
+const yaw = -152.3, angle = yaw*Math.PI/180, width = 1.12, cut = 14;
 const spans = Array.from({length:256},(_,y)=>{
   const edge = Math.max(0,cut-y,y-256+cut);
   return [edge,256-edge];
 });
 export const OSKIE_PANEL = Object.freeze({
-  x:13.34*Math.sin(angle), y:3.35, z:13.34*Math.cos(angle), yaw, pitch:13.6,
-  w:width, h:width, fw:width*352/256, fh:width*1.09, cols:256, rows:256, cut,
+  x:13.39*Math.sin(angle), y:3.35, z:13.39*Math.cos(angle), yaw, pitch:13.6,
+  w:width, h:width, fw:width*352/256, fh:width+STONE_TRIM, cols:256, rows:256, cut,
   span:y=>spans[Math.floor(y)],
   contains(x,y) {
     const bounds=spans[Math.floor(y)];
@@ -262,7 +283,17 @@ export function poolFaces() {
       tri(...points,ambient ? inks : 0xffffff,{texture,uv:corners.map(uv)});
     }
   };
-  return {face,mural,dial:glass(radio)};
+  // Follow the actual split edges of the dial, just inside the bevel.
+  function dialRim(quad,distant,controls=false) {
+    const {normal,depth}=POOL_INSET;
+    // The station title and side rails use all but four texels of the dial.
+    const scale=controls ? 4*POOL_PANEL.w/POOL_PANEL.cols / (STONE_TRIM/2) : 1;
+    stoneTrim(quad,(size,z)=>faces.get(POOL_INSET).map(({corners:[a,b]})=>{
+      const t=scale*(STONE_TRIM-size)/(2*Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]));
+      return b.map((n,i)=>n+(a[i]-n)*t+(z-depth/2-.009)*normal[i]);
+    }),0,distant);
+  }
+  return {face,mural,dial:glass(radio),dialRim};
 }
 
 // Rectangular stencils, including the west-bank sign, also cover bevels.

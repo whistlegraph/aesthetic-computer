@@ -1,7 +1,7 @@
 // The room still routes play by game and driver. All of those addresses
 // occupy one physical cabinet, with only the current title on the glass.
 import {panelAxes,panelHit} from './panel.mjs';
-import {OSKIE_PANEL} from './bowl-walk.mjs';
+import {OSKIE_PANEL,stoneTrim} from './bowl-walk.mjs';
 import {rides} from './pieces/rail-rules.mjs';
 
 const {w:width,cut}=OSKIE_PANEL;
@@ -37,28 +37,21 @@ function project(face) {
   return (u,v,extra=0,depth=0)=>[face.x,face.y,face.z].map((n,j)=>n+
     across[j]*(.5-u/256)*(width+extra)+up[j]*(.5-v/256)*(width+extra)+through[j]*depth);
 }
-export function railGlass(tri,face,texture,glaze=false) {
+export function railGlass(tri,face,texture,glaze=false,ambient=false) {
   const at=project(face);
   // The GPU lens adds 30% of nearby screen light. A snowfield fills that
   // whole neighbourhood. Give smaller highlights a little more brightness.
-  const white=!glaze ? 0xffffff : face.id==='rail-sock-hop' ? 0xbebebe : 0xdadada;
+  const white=ambient ? 0x948878 : !glaze ? 0xffffff : face.id==='rail-sock-hop' ? 0xbebebe : 0xdadada;
   for (let i=0;i<8;i++) {
     const a=rim[i], b=rim[(i+1)%8];
     const uv=([x,y])=>[(.5+x*255/256)/256,(.5+y*255/256)/256];
     tri(at(128,128),at(...a),at(...b),white,{texture,uv:[[.5,.5],uv(a),uv(b)]});
   }
 }
-export function railCases({quad}) {
+export function railCases({quad},distant) {
   const at=project(OSKIE_PANEL);
   const ring=(size,z)=>rim.map(a=>at(...a,size,z));
-  const lip=ring(0,0),band=ring(.042,-.008),outer=ring(.106,.017),back=ring(.106,.18);
-  for (let i=0;i<8;i++) {
-    const j=(i+1)%8;
-    const strip=(a,b,c)=>quad(a[i],a[j],b[j],b[i],c);
-    strip(lip,band,0x242323);
-    strip(band,outer,i===0 ? 0x999489 : i===4 ? 0x383639 : 0x676462);
-    strip(outer,back,0x363432);
-  }
+  stoneTrim(quad,ring,.10,distant);
   for (const side of [-1,1]) {
     const x=128+side*156;
     const pad=(dx,dy,z)=>at(x+dx,128+dy,0,z);

@@ -249,11 +249,20 @@ export function createPanel({ id, piece, cols = 64, rows = 96, host = {}, ...pla
   }
   api.api = api;
   const livePixels = new Uint32Array(g.screen.pixels.buffer);
-  let shown = null;
+  let shown = null, waking;
   const panel = {
     id, cols, rows, yaw: 0, deep: 0.04, ...place,
     pixels: g.screen.pixels, frame: 0, cursor: null, hidden: false, pen,
     act(name, x, y, device, pointer = 1) {
+      // A wake gesture owns its entire drag, even after the cover lifts.
+      if (name === 'touch') {
+        panel.wake?.();
+        if (panel.cover) (waking ??= new Set()).add(pointer);
+      }
+      if (waking?.has(pointer)) {
+        if (name === 'lift') waking.delete(pointer);
+        return;
+      }
       dispatch(name, x, y, device, pointer);
     },
     // ⌨️ A key, for a piece that hears a keyboard (an AC disk: `takesKeys`). Only the page that has stepped in to the panel sends it any.
@@ -278,7 +287,7 @@ export function createPanel({ id, piece, cols = 64, rows = 96, host = {}, ...pla
       } else shown = livePixels.slice();
       panel.frame++;
     },
-    leave() { piece.leave?.(api); },
+    leave() { waking?.clear(); piece.leave?.(api); },
     // ↻ The piece begun again from nothing: the old one is told it is leaving, and a fresh load of it (`next.piece`, with its own host parts) boots on the same screen.
     renew(next) {
       try { piece.leave?.(api); } catch {}
@@ -286,6 +295,7 @@ export function createPanel({ id, piece, cols = 64, rows = 96, host = {}, ...pla
       Object.assign(api, next.host || {});
       api.paintCount = api.simCount = 0;
       hands.clear();
+      waking?.clear();
       pen.down = false;
       shown = null;
       piece.boot?.(api);
@@ -371,7 +381,7 @@ export function createPanels() {
     get pinned() { return pinned; },
     frame(now) {
       if (liftAt && now >= liftAt) panels.release();
-      for (const p of list) if (!p.hidden) p.step();
+      for (const p of list) if (!p.hidden && !p.cover) p.step();
     },
   };
   return panels;

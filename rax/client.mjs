@@ -58,6 +58,7 @@ import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
 import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
 import { poolPiece } from './pieces/pool-panel.mjs';
+import { stoneIdle, stoneScreensaver } from './stone-screen.mjs';
 import { oskiePiece, oskiePad, wideScreen } from './pieces/oskie-panel.mjs';
 import { gameAddress, jukeboxAt, jukeboxStepAt, nextGame, rotationMs, stoneGames } from './rail-bank.mjs';
 import { railArcade } from './rail-arcade.mjs';
@@ -469,7 +470,7 @@ function pointedPaint(x,y) {
     (x==null && player.onGround && aim &&
       (paintScreen.x-player.x)*aim.x+(paintScreen.z-player.z)*aim.z>0 &&
       paintPads.find(p=>onPaintPad(p,player.x,player.z)));
-  if (pad) return pad===paintScreen || !canReachPad(player,pad) ? paintScreen : pad;
+  if (pad) return paintWall.panel.cover || pad===paintScreen || !canReachPad(player,pad) ? paintScreen : pad;
 }
 function approachPaint() {
   agentSurface.api.look(paintScreen.id);
@@ -627,8 +628,10 @@ const towerDialPanel = panels.mount({
   id: 'tower-dial', label: 'rax radio', piece: towerDial,
   ...TOWER_DIAL, deep: .018, host: { radio: roomRadio },
 });
+const saver = stoneScreensaver(roomUTC);
+const paintRest = stoneIdle(saver), gameRest = stoneIdle(saver);
 const pool = poolPiece({
-  ...roomRadio, clock: roomUTC,
+  ...roomRadio, clock: roomUTC, saver,
   focused: () => (dock?.face === poolPanel && dock.way > 0) || mirroredScreen?.face === poolPanel,
   visible: () => poolPanel.previewHz !== 0,
   initialVolume: radioVolume('pool'),
@@ -663,7 +666,11 @@ const drift=driftArcade({panels,sound:()=>sfx,renderer:canvas.dataset.engine,
 const gamePanel=p=>p===paintWall.panel || !!p?.jukebox;
 const stationPanels = [gardenPanel,...arcade.panels,...drift.panels];
 const gameFaces = new Map(stationPanels.map(p=>['panel:'+p.id,p]));
-for (const p of stationPanels) p.jukebox=true;
+paintWall.panel.wake=paintRest.wake;
+for (const p of stationPanels) {
+  p.jukebox=true;
+  p.wake=gameRest.wake;
+}
 let station = gardenPanel, resumeAt = 0;
 const stationTitle = () => station.ride?.slug ?? gardenSlug;
 const customGame = () => station===gardenPanel && garden.custom;
@@ -702,7 +709,9 @@ function stepGame(direction) {
   const slug=nextGame(stationTitle(),direction);
   automaticCart=slug==='drift-carts';
   showGame(slug,automaticCart ? drift.preferred(seat) : gameAddress(slug));
-  resumeAt=performance.now()+rotationMs;
+  const now=performance.now();
+  gameRest.wake(now);
+  resumeAt=now+rotationMs;
 }
 function gardenStatus(text) {
   scrollback.push({at:performance.now(),seat:-1,name:'Oskie',text});
@@ -3404,7 +3413,7 @@ if (raxDebug) window.raxOskie = () => {
   const sources=view.textures.sources();
   const uploads=id=>sources.find(s=>s.name==='fn:pool-'+id+':256')?.frames ?? 0;
   return {draws:view.textures.stats().frame, panel:station.frame, uploads:uploads('oskie'),
-    slug:stationTitle(), id:station.id, drift:drift.stats(), rails:arcade.stats()};
+    slug:stationTitle(), id:station.id, sleeping:!!station.cover, drift:drift.stats(), rails:arcade.stats()};
 };
 if (raxDebug) window.raxSeatIdle = () => { seatIdleAt = performance.now(); seatIdleForced = true; return true; }; // (?debug: the idle seat's notice, for a test to look at)
 if (raxDebug) window.raxSeatQuiet = (ms) => { seatActiveAt = Date.now() - ms; return true; }; // (?debug: the seat as if untouched for so long, for a test to see the countdown; the room's own clock is the test's to set)
@@ -5597,7 +5606,8 @@ function tapWalkStep(now, elapsed, stick) {
     yaw = (yaw + tapTurn(turn, elapsed, 5) + 360) % 360;
   }
   inputAt = now;
-  const s = tapSteer(player, yaw, tapWalk), ease = Math.min(1, far / 0.8 + 0.35);
+  // Leave braking distance on the way to the painting's narrow jump pads.
+  const s = tapSteer(player, yaw, tapWalk), ease = Math.min(1, tapWalk.paint ? far/1.8 : far / 0.8 + 0.35);
   return { fwd: s.fwd * ease, right: s.right * ease };
 }
 // 🛵 Where a bike may be ridden (bike.mjs).
@@ -10182,22 +10192,31 @@ function step(now, xr) {
     const at = displayed || freecam;
     const near = mirroredScreen?.face === gardenPanel || Math.hypot(at.x-gardenPanel.x, at.y-gardenPanel.y, at.z-gardenPanel.z) < 7;
     const dockedPanel=!watchOnly && keyPanel();
+    // One timer per physical screen. A carousel change alone never wakes it.
+    // Let walkers see the two choices before their feet can make one.
+    const reading=(mirroredScreen || dock)?.face;
+    const readingPaint=reading===paintWall.panel;
+    const atPads=seat>=0 && paintPads.some(p=>canReachPad(player,p) && Math.hypot(player.x-p.x,player.z-p.z)<1.8);
+    const inUse=id=>members.some(m=>m.seat!==seat && m.screenFocus?.id===id);
+    paintRest.display(paintWall.panel,now,readingPaint || atPads || inUse('panel:no-paint'));
+    const wasCovered=!!station.cover;
+    gameRest.display(station,now,reading===station || inUse('panel:'+station.id));
     // A docked or mirrored screen owns the render budget. Keep the shared
     // painting ticking in either view, even when the body faces away.
-    const readingPaint=(mirroredScreen || dock)?.face===paintWall.panel;
     if (readingPaint || (!mirroredScreen && !dock))
       paintWall.tick(now,at,view.aimForward(),readingPaint,!!liveBowl()?.bowlScheme);
     const pointer=!locked() && mouseAt && now-mouseAt.at<1500 && mouseAt;
     const target=pointer ? wallStone(pointer.x,pointer.y) : stone;
     paintWall.panel.aim=dockedPanel===paintWall.panel ? paintPadAt(dock.cursor.x,dock.cursor.y)?.action :
       target?.startsWith('paint-') ? target.slice(6) : undefined;
-    if (station===gardenPanel) garden.tick(now,near,padFocused && dockedPanel===gardenPanel,gardenPanel.pen,cartridgePad,watchOnly);
+    if (station===gardenPanel && !station.cover) garden.tick(now,near,padFocused && dockedPanel===gardenPanel,gardenPanel.pen,cartridgePad,watchOnly);
+    else if (station===gardenPanel && !wasCovered) garden.pause();
     // Blur releases keys and the pointer. While the window is still visible,
     // keep the ride running and release the pad too.
-    if (station.ride && station.driftSide==null) arcade.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face);
+    if (!station.cover && station.ride && station.driftSide==null) arcade.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face);
     else arcade.pause();
     if (!visitGarden && dock?.face?.driftSide==null) automaticCart=false;
-    if (station.driftSide!=null) drift.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face,seat,automaticCart);
+    if (!station.cover && station.driftSide!=null) drift.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face,seat,automaticCart);
     else drift.pause();
   } else if (!hideBank) { garden.pause(); arcade.pause(); drift.pause(); }
   towerSamples = (!towerDialPanel.hidden || !poolPanel.hidden) && sfx.radios?.get('tower')?.channel === towerChannel ? sfx.towerWave() : null;

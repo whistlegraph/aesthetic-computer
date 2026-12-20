@@ -94,7 +94,7 @@ export const browserModules = [
   'elevator', 'basement',
   'notepat-screen',
   'kiosks-plan', // 🧩 which kiosks stand where
-  'panel', // 🖼️ world panels, and the pieces on them
+  'panel', 'stone-screen', // 🖼️ world panels, and the pieces on them
   'dock', // 🖥️ going in to a screen: its sums
   'pieces/keypad',
   'pieces/asks', 'pieces/pool-panel', 'pieces/oskie-panel', 'oskie-stream', 'pieces/oskie-worker', 'pieces/oskie-scene', 'pieces/cop',

@@ -149,11 +149,13 @@ try {
   });
   await viewer.goto(base+'/?debug&gl=1');
   await faceStone(app,viewer,OSKIE_PANEL);
+  await viewer.waitForFunction(()=>raxOskie().sleeping);
   await hosts.addInitScript(probeGarden);
   await hosts.goto(base+'/health');
   await hosts.evaluate(players,{stage:STAGE,protocol:PROTOCOL,handles});
   await hosts.waitForFunction(()=>window.gameFrames>=6 && document.querySelectorAll('iframe').length===6);
   await viewer.waitForFunction(()=>raxOskie().rails.some(s=>s.id===raxOskie().id && s.frames));
+  assert.equal(await viewer.evaluate(()=>raxOskie().sleeping),false);
   const choose=async title=>{
     const current=await viewer.evaluate(()=>raxOskie().slug);
     const count=(jukebox.indexOf(title)-jukebox.indexOf(current)+jukebox.length)%jukebox.length;

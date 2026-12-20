@@ -67,6 +67,20 @@ test('the screen and speaker fit inside one flagstone, clear of the grout and wa
     count++;
   },77);
   assert.equal(count,edges.length);
+  const rim=[];
+  faces.dialRim((a,b,c,d,ink)=>rim.push({a,b,c,d,ink}));
+  const controls=[];
+  faces.dialRim(a=>controls.push([-local(a,across),local(a,up)]),false,true);
+  assert.equal(rim.length,edges.length*3);
+  for (let i=0;i<edges.length;i++) {
+    const [x,y]=edges[i][0];
+    assert.ok(Math.hypot(controls[i][0]-x,controls[i][1]-y)<=4*p.w/p.cols+1e-9,
+      'leave the radio title and controls unobstructed');
+    const stripe=rim[edges.length+i];
+    assert.ok((stripe.ink>>16)>220 && (rim[i].ink>>16)<60 && (rim[2*edges.length+i].ink>>16)<60);
+    assert.deepEqual(stripe.b,rim[edges.length+(i+1)%edges.length].a);
+    assert.ok(local(stripe.a,through)<POOL_INSET.depth/2,'the stripe sits above the glass');
+  }
 
   for (const [col,row,inside] of [[86,68,true],[171,164,true],[150,194,true],[8,8,false],[225,206,false]]) {
     const height = (.5-row/p.rows)*p.h, side = (col/p.cols-.5)*p.w;

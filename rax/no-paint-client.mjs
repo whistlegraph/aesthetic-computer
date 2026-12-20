@@ -29,7 +29,10 @@ export function noPaintDisplay({panels,sound,renderer,act}) {
     const now=performance.now();
     const fresh=current && (data.round!==current.round || data.turn!==current.turn);
     // Only the winning choice sounds. Joining a painting never replays it.
-    if (fresh) pendingNote=paintPads.find(p=>p.action===data.action);
+    if (fresh) {
+      panel.wake?.(now);
+      pendingNote=paintPads.find(p=>p.action===data.action);
+    }
     started=now-data.age*1000/60;
     current={round:data.round,turn:data.turn,marks:data.marks,limit:data.limit,
       complete:data.marks.length===data.limit,action:data.action};
@@ -50,6 +53,7 @@ export function noPaintDisplay({panels,sound,renderer,act}) {
       }
     }
     panel.closed=disabled || (current.complete && now-started<exhibition*1000/60);
+    if (panel.cover) return;
     flash=now-started<400 ? current.action : undefined;
     const dx=paintScreen.x-eye.x, dz=paintScreen.z-eye.z;
     // Skip the sandbox altogether while the screen is behind the camera.
@@ -81,12 +85,13 @@ export function noPaintDisplay({panels,sound,renderer,act}) {
       const now=performance.now();
       arrived??=now;
       if (stone===paintScreen.id) return 'focus';
+      if (panel.cover) return;
       if (current.complete) return now-started<exhibition*1000/60 ? 'done' : 'new';
       if (stone?.startsWith('paint-')) return stone.slice(6);
       if (now-arrived<6500) return 'help';
     },
     input() {
-      if (!current || !wall.hasPicture || performance.now()-started<(current.complete ? exhibition:between+5)*1000/60) return;
+      if (panel.cover || !current || !wall.hasPicture || performance.now()-started<(current.complete ? exhibition:between+5)*1000/60) return;
       return {round:current.round,turn:current.turn};
     },
     stats() {
@@ -94,7 +99,7 @@ export function noPaintDisplay({panels,sound,renderer,act}) {
         checksum=0;
         for (const v of picture.screen.pixels) checksum=(Math.imul(31,checksum)+v)>>>0;
       }
-      return current && {checksum,settled:wall.settled,retries:wall.failures,aim:panel.aim,round:current.round,turn:current.turn,kept:current.marks.length,
+      return current && {checksum,sleeping:!!panel.cover,settled:wall.settled,retries:wall.failures,aim:panel.aim,round:current.round,turn:current.turn,kept:current.marks.length,
         action:current.action,frame:sentFrame,draws:panel.frame};
     },
   };
