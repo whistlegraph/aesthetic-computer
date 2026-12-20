@@ -37,7 +37,7 @@ import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
 import { openingAudience } from './entry-client.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
-import { actionShot, cameraLenses, flyover, guestHop, guestShot, guestZoom, sharedZoom, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, sprayEye, tvGuestDirector, wristDirector, zoomDirector } from './flyover.mjs';
+import { actionShot, cameraLenses, flyover, guestHop, guestShot, guestZoom, sharedZoom, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, sprayEye, tvAttractDirector, tvGuestDirector, wristDirector, zoomDirector } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable, vehicleGauge, mountTarget, steppedOn, clearOfBoards } from './bike.mjs';
@@ -648,7 +648,7 @@ const saver = stoneScreensaver(roomUTC);
 const paintRest = stoneIdle(saver), gameRest = stoneIdle(saver);
 const pool = poolPiece({
   ...roomRadio, clock: roomUTC, saver,
-  focused: () => (dock?.face === poolPanel && dock.way > 0) || mirroredScreen?.face === poolPanel,
+  focused: () => (dock?.face === poolPanel && dock.way > 0) || mirroredScreen?.face === poolPanel || attract?.panel === POOL_PANEL,
   visible: () => poolPanel.previewHz !== 0,
   initialVolume: radioVolume('pool'),
   saveVolume: volume => saveRadioVolume('pool', volume),
@@ -2252,7 +2252,8 @@ let holdTime = 0,
 const DRONE_HOME = { x: -3, y: 2.1, z: -WORLD + 2, yaw: 28, pitch: -7 };
 let freecam = { ...DRONE_HOME };
 // Passive cameras never publish a drone. Only the TV cycles through walkers.
-const tvGuest = tvGuestDirector();
+const tvGuest = tvGuestDirector(), tvAttract = tvAttractDirector();
+let attract = null;
 let ghostOf = -1, watchOnly = false;
 let guestMode = 'orbit', guestViewAt = -Infinity;
 let guestPose = null, hopping = null, eyeZoom = 1;
@@ -3449,7 +3450,8 @@ if (query.has('debug'))
     simulationRate, hop, ballPreview, saberPreview, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt, voiceTiming,
-    trial:!!selfMember?.trial, ghostOf, guestMode, guestHopping: !!hopping, eyeZoom, guestLogin: titleControls() ? 'title' : null, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
+    attract: attract?.kind ?? null,
+    trial:!!selfMember?.trial, ghostOf, guestMode, guestHopping: !!hopping, eyeZoom, guestLogin: !attract && titleControls() ? 'title' : null, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
     keyboardLockEnabled, clickLockMode,
@@ -6370,7 +6372,7 @@ document.addEventListener('keydown', (e) => {
   const glassShortcut = view.toggleWorldGlass && e.code === 'KeyP' && e.shiftKey;
   if (!glassShortcut && titleControls() && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey && e.code !== 'Escape') {
     if (!steamSwitch.hidden && e.code === 'Tab') return;
-    if (!e.repeat && !steamSwitch.hidden) {
+    if (!e.repeat && (!steamSwitch.hidden || attract)) {
       if (e.code === 'KeyX') steamQR = !steamQR;
       else if (e.code === 'KeyB') steamQR = false;
     }
@@ -8329,8 +8331,10 @@ function step(now, xr) {
   const gardenActive = !titlePad && gamePanel(dock?.face);
   let cartridgePad = null;
   if (titlePad) {
+    // The title consumes the sticks before the usual activity check below.
+    if (gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY || gamepad.lt > .06 || gamepad.rt > .06) inputAt = now;
     // X on release, so the four-button fullscreen chord keeps its meaning.
-    if (!steamSwitch.hidden && padFocused && analog) {
+    if ((!steamSwitch.hidden || attract) && padFocused && analog) {
       const x = 1 << BUTTON.X;
       if (pressed & x) steamPressed = true;
       if (padButtons & ~x) steamPressed = false;
@@ -9088,12 +9092,25 @@ function step(now, xr) {
     hopping=null;
   }
   if (guestMode==='nopaint' || guestMode==='jukebox') ghostOf=-1;
+  guestPair = pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen);
   const tvOrbit = bowlGuest && guestMode === 'orbit' && titleControls() && !steamQR && !guestPair?.userCode && !guestPair?.checking;
   const walker = tvGuest(now, tvOrbit ? ghostOf : -1, members, snapshot?.players);
   if (walker >= 0 && walker !== ghostOf) {
     hopping = guestPose && !reducedMotion.matches ? { from: guestPose, at: now } : null;
     ghostOf = walker;
   }
+  const ocean = platformSlab()?.ship && voyage(worldClock/1000);
+  // Keep the code alive behind the film. Give it a full interval on screen
+  // after any input, pairing request, change of viewer or render stall.
+  const canTour = tvOrbit && guestPair && !guestPair.needsHandle && connected && !joining() && elapsed < 1 &&
+    sheetShown && !document.hidden && !reducedMotion.matches && !down && !signal.shown &&
+    !typing() && !radial.open && !deckOut() && !dock && !replay && !xr;
+  attract = tvAttract(now, inputAt, canTour && {
+    eye: tvEye && droneAt(tvEye, now), seat: ghostOf, cast: members.filter(liveSubject),
+    body: i => shownBody(i, tick, now).p ?? snapshot.players[i], state: snapshot,
+    walk: WALK, aspect: canvas.width / Math.max(1, canvas.height), heads: renderedHeads, ocean,
+  });
+  if (attract) hopping = guestPose = null;
   const mirrorSeat = bowlGuest ? -1 : ownMirror >= 0 ? ownMirror : ghostOf;
   // The TikTok operator installs its subject picker and mirror cuts above.
   // Override both during a wrist shot, including the spatial audio subject.
@@ -9134,7 +9151,7 @@ function step(now, xr) {
       if (groupShot) globalThis.livePOV = false;
     }
   }
-  const mirrorBody = zoomShot?.seat ?? (groupShot ? -1 : mirrorSeat);
+  const mirrorBody = attract?.seat ?? zoomShot?.seat ?? (groupShot ? -1 : mirrorSeat);
   const useMirror = !wristShot && mirrorBody >= 0;
   if (player || useMirror || bowlGuest || gate || room !== STAGE) entryView = null;
   document.body.classList.toggle('body-mirror', ownMirror >= 0);
@@ -9152,10 +9169,10 @@ function step(now, xr) {
     }
   } else if (bowlGuest) {
     const subject = ghostOf >= 0 ? shownBody(ghostOf, tick, now).p : null;
-    const target = wristShot ?? groupShot ?? guestShot(guestMode, subject, worldClock / 1000, half(), ghostOf);
+    const target = attract?.shot ?? wristShot ?? groupShot ?? guestShot(guestMode, subject, worldClock / 1000, half(), ghostOf);
     spectatorShot = hopping && !reducedMotion.matches ? guestHop(hopping.from, target, now - hopping.at, guestPose.yaw) : target;
     if (spectatorShot === target) hopping = null;
-    if (!globalThis.liveSubjectSeat) guestPose = spectatorShot;
+    if (!attract && !globalThis.liveSubjectSeat) guestPose = spectatorShot;
     ({ yaw, pitch } = spectatorShot);
     Object.assign(freecam, { x: spectatorShot.x, y: spectatorShot.y, z: spectatorShot.z, yaw, pitch, vx: 0, vy: 0, vz: 0 });
     const shared = selfMember?.guestView, zoom = sharedZoom(eyeZoom);
@@ -9957,7 +9974,6 @@ function step(now, xr) {
   try { droneSound(sfx, connected && !down && sheetOpen && !document.hidden && !dock && !replay && !deckOut() ? { eyes: drones, devices: [...devices.values()].filter((d) => now - d.at < 1500), heads: shownHeads, training: snapshot?.training, results: snapshot?.trainingResults, now } : null); } catch (error) { console.warn('🚁 drone sound', error); } // (a sound never stops the frame)
   // Sound the local player's motion. Docking has its own servos and the
   // unattended tour has its own flight path.
-  const ocean = platformSlab()?.ship && voyage(worldClock/1000);
   let chimes;
   const movingBody = seat < 0 ? freecam : player?.alive ? player : null;
   if (movingBody && connected && !down && sheetOpen && !document.hidden && document.hasFocus() &&
@@ -10173,7 +10189,7 @@ function step(now, xr) {
   if (hideBank && !poolPanel.hidden) { station.leave(); arcade.pause(); drift.pause(); }
   for (const p of bankPanels) p.hidden=hideBank || (!!p.jukebox && p!==station);
   voicePanel.hidden = !atPool();
-  const followedSeat = useMirror ? mirrorBody : bowlGuest && guestMode !== 'overview' && !wristShot ? ghostOf : -1;
+  const followedSeat = useMirror ? mirrorBody : bowlGuest && guestMode !== 'overview' && !wristShot && !attract ? ghostOf : -1;
   if (!hideBank && !document.hidden) {
     // A local player owns their selection. Otherwise follow a borrowed lens,
     // then a player at the glass, then the room's idle carousel.
@@ -10231,9 +10247,10 @@ function step(now, xr) {
     const readingPaint=reading===paintWall.panel;
     const atPads=seat>=0 && paintPads.some(p=>canReachPad(player,p) && Math.hypot(player.x-p.x,player.z-p.z)<1.8);
     const inUse=id=>members.some(m=>m.seat!==seat && m.screenFocus?.id===id);
-    paintRest.display(paintWall.panel,now,readingPaint || atPads || inUse('panel:no-paint'));
+    // A TV close-up wakes only this display. Never dock or send it input.
+    paintRest.display(paintWall.panel,now,readingPaint || atPads || attract?.panel === paintScreen || inUse('panel:no-paint'));
     const wasCovered=!!station.cover;
-    gameRest.display(station,now,reading===station || inUse('panel:'+station.id));
+    gameRest.display(station,now,reading===station || attract?.panel === OSKIE_PANEL || inUse('panel:'+station.id));
     // A docked or mirrored screen owns the render budget. Keep the shared
     // painting ticking in either view, even when the body faces away.
     if (readingPaint || (!mirroredScreen && !dock))
@@ -10517,10 +10534,10 @@ function step(now, xr) {
       !gibShop.open && !deckOut() && !wristControls() && !signal.shown && !archived
       ? (trialHint?.until>now ? trialHint.reason : 'join') : null,
     gate: seat < 0 ? gate : null,
-    pair: guestPair = pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
+    pair: guestPair,
     tvMode: tvMode(),
-    titleInput,
-    guestLogin: bowlGuest && !selfMember?.handle && !globalThis.liveSubjectSeat && tvMode() ? 'title' : null,
+    titleInput: attract ? null : titleInput,
+    guestLogin: !attract && bowlGuest && !selfMember?.handle && !globalThis.liveSubjectSeat && tvMode() ? 'title' : null,
     guestHint: guestControls() ? guestViewHint(pointerSource) : null,
     mirrorHint: ownMirror >= 0 && useMirror && !typing() && !radial.open && !deckOut() && !dock &&
       mirrorViewHint(pointerSource, holdMeter?.label === 'body' && holdMeter.progress === 1),
@@ -10531,7 +10548,7 @@ function step(now, xr) {
     stats: statsShown && ((sheetOpen && sheetShown) || blueprint),
     inspectHud: raxDebug && canvas.hasAttribute('data-inspect-hud'),
     missionBoard,
-    agents: agentLink.agents, agentFlying: agentFlight.flying(), agentWorking: agentFlight.working(missionBoard), roomKey: room, episodeHud, episodeCamera: !!feedCamera, nowPlaying: null, phonesLink: phonesNow && { ...phonesNow, lostFor: phonesLostAt ? now - phonesLostAt : 0 }, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    agents: agentLink.agents, agentFlying: agentFlight.flying(), agentWorking: agentFlight.working(missionBoard), roomKey: room, episodeHud, episodeCamera: !!feedCamera || !!attract, nowPlaying: null, phonesLink: phonesNow && { ...phonesNow, lostFor: phonesLostAt ? now - phonesLostAt : 0 }, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     nadeArcDots: pullingNade ? nadeArc({...player,yaw,pitch}, drawPower, solids(), snapshot.tick/HZ, half(), fixedBoxes().filter(b => !b.slab && !b.water)) : null,
     nadeDraw: pullingNade ? drawPower : null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
@@ -10737,13 +10754,13 @@ function step(now, xr) {
     shotFlashes: now - (shotFlashes.at(-1)?.at ?? -Infinity) < 300 ? shotFlashes : [],
     legend: sheetOpen && sheetShown && seat >= 0 && legendShown(),
     crib: cribOpen && sheetOpen && sheetShown,
-    corner: !feedCamera && sheetOpen && sheetShown && !down && !film,
+    corner: !feedCamera && !attract && sheetOpen && sheetShown && !down && !film,
     screens: sceneScreens,
     screenPrograms,
     notepatVoices: notepatScreen.voices,
     poolSurface: poolPanel.hidden ? null : pool.surface,
     panels: panels.list.filter((p) => !p.hidden).concat(sceneryPanels),
-    bare: !!feedCamera || !!xr || orbit > 0 || !sheetOpen || !sheetShown || down || !!film,
+    bare: !!feedCamera || !!attract || !!xr || orbit > 0 || !sheetOpen || !sheetShown || down || !!film,
     gibEvent:player?.midlife?.kind==='air' && view.gib.frame?.kind!=='air'
       ? snapshot?.events?.find(e=>e.type==='gib' && !e.zombie && e.seat===seat && e.tick===player.midlife.tick) : null,
     held: {
@@ -10800,7 +10817,8 @@ function step(now, xr) {
       'Walk past the tables and drop through the “o” in “rax bowl” at the far end to return.' : '';
   const steamLabel = steamControl?.mode === 'scan' ? 'Scan for raX on Steam. Press B to return to sign-in.' : '';
   const shopLabel = gibShop.label;
-  const label = (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || (!scene.bare && (scene.mirrorHint?.label ||
+  const label = attract ? 'raX TV. Press a button or move a stick to show sign-in.' :
+    (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || (!scene.bare && (scene.mirrorHint?.label ||
     guestLabels[watching ? 'watch' : scene.guestLogin])) || (scene.trial ? trialLabel : playLabel);
   if (canvas.ariaLabel !== label) canvas.ariaLabel = label;
   if (bootCover && ((connected && snapshot) || signal.shown)) {

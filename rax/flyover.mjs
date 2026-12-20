@@ -1,5 +1,6 @@
 import { direction } from './world.mjs';
 import { BOWL_LIP } from './skate-bowl.mjs';
+import { waterSurface } from './bowl-ship.mjs';
 import { isThreat } from './drone-training.mjs';
 import { ENEMIES } from './enemies.mjs';
 import { DEVICE_FRESH_MS } from './net.mjs';
@@ -180,6 +181,80 @@ export function tvGuestDirector() {
   };
 }
 
+// Leave the card up for a full scan, even after a slow connection or an
+// interrupted pairing. Only borrow an eye at a cut. If it vanishes, finish
+// the shot over the bowl instead of cutting back and forth on a weak feed.
+export function tvAttractDirector() {
+  const follow = liveFollowDirector(), group = liveGroupDirector();
+  let start, cut, source, lead;
+  return (now, inputAt, room) => {
+    if (!room) { start = cut = undefined; return null; }
+    start = Math.max(start ?? now, inputAt);
+    const elapsed = now - start, lap = Math.floor(elapsed / 36000);
+    const time = elapsed % 36000;
+    if (elapsed < 0 || time < 12000) { cut = undefined; return null; }
+    const { eye, seat, cast, body, state, walk, aspect, heads } = room;
+    const slot = time < 18000 ? 0 : time < 23000 ? 1 : time < 30000 ? 2 : 3;
+    const stream = eye && eye.platforms?.length !== 0 && now - eye.at < 1200 && !state.offlineEyes?.includes('live');
+    if (cut !== lap * 4 + slot) {
+      cut = lap * 4 + slot;
+      lead = seat;
+      source = slot === 0 ? (stream ? 'live' : 'follow') :
+        slot === 1 ? 'pov' : slot === 2 ? 'group' : null;
+    }
+    if (source === 'live' && stream) {
+      const { x, y, z, yaw, pitch } = eye, d = direction(yaw, pitch);
+      return { kind: source, shot: { x, y, z, yaw, pitch, focalLength: 18,
+        lx: x + d.x * 8, ly: y + d.y * 8, lz: z + d.z * 8 } };
+    }
+    if ((source === 'follow' || source === 'pov') && lead >= 0 && cast.some(m => m.seat === lead)) {
+      if (source === 'pov') return { kind: source, seat: lead };
+      const shot = follow(now, lead, cast, state.players, body, walk)?.shot;
+      if (shot) return { kind: source, shot };
+    }
+    if (source === 'group') {
+      const shot = group(now, cast, body, state.items, walk, aspect, heads, state.training);
+      if (shot) return { kind: source, shot };
+    }
+    source = null;
+    return bowlTour(slot, time, lap, walk.inner, room.ocean);
+  };
+}
+
+// The empty room has its own subjects. Visit a different stone each lap,
+// skim over the trampoline, look down the drain, then reveal the whole ship.
+const stones = [OSKIE_PANEL, paintScreen, POOL_PANEL];
+function bowlTour(slot, time, lap, r, ocean) {
+  const a = lap * 2.4;
+  function shot(kind, x, y, z, lx, ly, lz, lens) {
+    if (ocean && Math.hypot(x, z) < r) {
+      const rise = Math.max(0, waterSurface(ocean, lx, lz) - ly);
+      ly += rise;
+      y = Math.max(y + rise, waterSurface(ocean, x, z) + 1);
+    }
+    return { kind, shot: lookAt(x, y, z, lx, ly, lz, lens) };
+  }
+  if (slot === 0) {
+    const u = (time - 12000) / 6000, p = stones[lap % stones.length];
+    const angle = p.yaw * Math.PI / 180, side = 3 - 6 * u;
+    const back = 5.2 - 2.5 * Math.sin(u * Math.PI);
+    const bank = shot('bank', p.x - back * Math.sin(angle) + side * Math.cos(angle),
+      p.y + 1.2 + back * .35, p.z - back * Math.cos(angle) - side * Math.sin(angle),
+      p.x, p.y, p.z, 28);
+    return { ...bank, panel: p };
+  }
+  if (slot === 1) {
+    const u = (time - 18000) / 5000, angle = a + 3.5 - .65 * u, radius = r * (.6 - .38 * u);
+    return shot('glide', radius * Math.sin(angle), 3.4 - 1.5 * u, radius * Math.cos(angle), 0, .6, 0, 16);
+  }
+  if (slot === 2) {
+    const u = (time - 23000) / 7000, angle = a + 1.2 * u;
+    return shot('overhead', r * .36 * Math.sin(angle), r * (1.5 - .85 * u), r * .36 * Math.cos(angle), 0, 0, 0, 19);
+  }
+  const u = (time - 30000) / 6000, angle = a + 2 + .6 * u, radius = r * (1.04 + 1.18 * u);
+  return shot('wide', radius * Math.sin(angle), r * (.75 + .9 * u), radius * Math.cos(angle), 0, 2, 0, 18);
+}
+
 // The guest camera and its gold eye use the same room clock and body pose.
 // Only a change of shot or subject needs to cross the network.
 export function guestShot(mode, body, seconds, half, subject = 0) {
@@ -225,6 +300,10 @@ export function guestShot(mode, body, seconds, half, subject = 0) {
       focalLength = Math.max(10, Math.min(28, 2.4 * Math.hypot(lx - x, ly - y, lz - z)));
     }
   }
+  return lookAt(x, y, z, lx, ly, lz, focalLength);
+}
+
+function lookAt(x, y, z, lx, ly, lz, focalLength) {
   const yaw = Math.atan2(lx - x, lz - z) * 180 / Math.PI;
   const pitch = Math.atan2(ly - y, Math.hypot(lx - x, lz - z)) * 180 / Math.PI;
   return { x, y, z, lx, ly, lz, yaw, pitch, focalLength };

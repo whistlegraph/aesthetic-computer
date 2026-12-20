@@ -65,6 +65,11 @@ Five brass bells hang along the bowl’s outer rail. Wind and the motion of the 
 
 Clearing the bowl’s outer rail speeds up your heartbeat. In first person the edges pulse red as you sink, flash once at flatline, then pulse cyan as you drop back in. Turn on Reduce Motion on your device to keep the sound without the pulses or flash.
 
+After 12 idle seconds on the TV guest title, the sign-in card clears for
+24 seconds of live camera shots, player POVs and a tour of the bowl.
+Move a stick or press a button to bring the card back. Reduce Motion keeps
+the card visible.
+
 On the guest title, select the Steam logo at bottom right or press X on TV. Press B to return
 to sign-in. [rax.ac/steam](https://rax.ac/steam) shows the gameplay trailer
 until Steam lists raX publicly. It then opens the store page. The server

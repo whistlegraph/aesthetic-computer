@@ -17,10 +17,15 @@ try {
   await app.ready;
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
-  browser = await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined,
+  const channel = process.env.RAX_CHROME_CHANNEL;
+  browser = await chromium.launch({channel:channel || (existsSync('/Applications/Google Chrome.app')?'chrome':undefined),
     args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required',
+      ...(channel && process.platform==='linux' && !process.env.RAX_TITLE_GPU ? ['--enable-gpu','--use-angle=gl'] : []),
       ...(process.env.RAX_TITLE_GPU ? ['--enable-unsafe-webgpu','--use-angle=vulkan','--enable-features=Vulkan','--disable-vulkan-surface','--use-vulkan=swiftshader'] : [])]});
   const page = await browser.newPage({viewport:{width:640,height:360}});
+  // Reading every module of both codes on a software adapter can take
+  // several laps. Exercise the steady title first, then the moving one.
+  await page.emulateMedia({reducedMotion:'reduce'});
   const errors=[];
   let cells;
   page.on('websocket', socket => socket.on('framereceived', ({payload}) => {
@@ -57,6 +62,8 @@ try {
     try {
       await page.waitForSelector('html.rax-boot #game');
       // Playwright waits for fonts, which need the blocked module to finish.
+      // Give Chrome a painted loading frame before asking the compositor for it.
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       const {data} = await cdp.send('Page.captureScreenshot',{format:'png'});
       const boot = PNG.sync.read(Buffer.from(data,'base64'));
       assert.ok(boot.data.every((value,i)=>i%4===3 || value<40),'dark loading frame');
@@ -66,7 +73,7 @@ try {
   const waitForTitle = ()=>page.waitForFunction(()=>{
     const d = window.raxDebug?.();
     return d?.watchOnly && d.guestLogin==='title' && d.guestCodeReady;
-  },null,{timeout:15000});
+  },null,{timeout:45000});
   await waitForTitle();
   await page.waitForFunction(()=>document.documentElement.classList.contains('rax-ready'));
   // FF1 identifies the screen even before the browser reports a pad.
@@ -238,6 +245,24 @@ try {
     await checkCode('walking-steam',true);
     await pressTitleButton(1);
     await checkCode('walking-restored',false,true);
+    if (process.env.RAX_TITLE_ATTRACT) {
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      for (const kind of ['follow','pov']) {
+        await page.waitForFunction(kind=>raxDebug().attract===kind,kind);
+        const watching = await page.evaluate(()=>{
+          const {watchOnly,seat,guestLogin,ghostOf}=raxDebug();
+          const regions=document.querySelector('#game').raxStats.hudRegions;
+          return [watchOnly,seat,guestLogin,ghostOf,regions.some(r=>['guest-title','pair','title-pad','steam-link'].includes(r.id))];
+        });
+        assert.deepEqual(watching,[true,-1,null,0,false]);
+        assert.ok(await steamSwitch.isHidden());
+      }
+      await page.evaluate(()=>{pad.axes[0]=.7;});
+      await waitForTitle();
+      await page.evaluate(()=>{pad.axes[0]=0;});
+      await checkCode('awake',false,true);
+      await page.emulateMedia({reducedMotion:'reduce'});
+    }
   } finally {
     walker.terminate();
     match.now = clock;
