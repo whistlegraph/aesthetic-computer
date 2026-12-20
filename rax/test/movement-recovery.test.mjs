@@ -186,6 +186,8 @@ test('a steady 300 ms RTT keeps the backup idle until the stream stalls', async 
 });
 
 test('each datagram carries its own stamp and a receipt that hands it back reaches the clock', async t => {
+  // An immediate echo can arrive before the nearest tenth of a millisecond.
+  t.mock.method(performance, 'now', () => 5000.08);
   const signals = [], sent = [], echoes = [];
   const socket = { readyState: 1, bufferedAmount: 0, url: 'wss://example.test/rax/play?room=a', send: text => signals.push(JSON.parse(text)) };
   let peer;

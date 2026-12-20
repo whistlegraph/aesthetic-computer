@@ -210,7 +210,8 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
       }
       if (channel.bufferedAmount > 4096) return 0;
       // (`at`: when this datagram left, on this page's clock, for the server's receipt to hand back: connection.mjs echo.)
-      const at = Math.round(performance.now() * 10) / 10;
+      // Keep the tenth-millisecond stamp at or before an immediate echo.
+      const at = Math.floor(performance.now() * 10) / 10;
       const pack = batch => JSON.stringify({ type: 'input', epoch, in: room, seen, at, commands: batch });
       // A 30 FPS client typically sends two ticks together. Repeat the
       // preceding batch if it fits. Split an oversized fresh batch so
