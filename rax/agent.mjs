@@ -9,6 +9,7 @@
 // Everything here reads the client's own state and writes the client's own
 // inputs (a held stick, a yaw, a queued press): the server sees a player.
 import { FLOWER_COUNT, flowerStage, flowerTitle, isFlowerGun } from './freaky-flower.mjs';
+import { ENEMIES } from './enemies.mjs';
 const deg = (rad) => (rad * 180) / Math.PI;
 const round = (n, to = 10) => Math.round(n * to) / to;
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -50,6 +51,9 @@ export function createAgentSurface({ canvas, read, act }) {
       };
     };
     const things = [];
+    if (w.gun) things.push(near(w.gun,'gun','wall gun',{y:round(w.gun.y)}));
+    for (const [id,x,y,z,,kind] of w.heads || [])
+      things.push(near({id:'head:'+id,x,z},'head',ENEMIES[kind || 'head']?.name || 'flying head',{y:round(y)}));
     for (const part of w.flowerParts || []) {
       things.push(near(part, 'flower', part.name, {id:part.id, y:round(part.y), hp:w.flower.hp[part.flowerPart], exposed:part.exposed}));
     }
@@ -85,6 +89,7 @@ export function createAgentSurface({ canvas, read, act }) {
       ...(w.officePatrol && {officePatrol:{phase:w.officePatrol.phase, remaining:w.officePatrol.soldiers.length}}),
       ...(w.bowlScheme && {bowlScheme:w.bowlScheme}),
       ...(w.flowerProgress && {flowerProgress:{fought:[...w.flowerProgress.fought], beaten:[...w.flowerProgress.beaten]}}),
+      ...(w.headsRound && {headsRound:w.headsRound}),
       ...(w.duel && {duel:w.duel}),
       ...(w.flower?.number && {flower:{number:w.flower.number,total:FLOWER_COUNT,
         title:flowerTitle(w.flower.number),stage:flowerStage(w.flower)}}),
@@ -107,6 +112,16 @@ export function createAgentSurface({ canvas, read, act }) {
     if (s.flowerProgress && (s.flower || s.nearby.some(item=>item.id==='flower-stone'))) {
       const {fought, beaten} = s.flowerProgress;
       lines.push(`Freaky Flowers. Fought ${fought.length} of ${FLOWER_COUNT}, beat ${beaten.length}.`);
+    }
+    if (s.headsRound) {
+      const {lineup,left,result}=s.headsRound;
+      if (result) lines.push(result==='won' ? 'All clear!' : 'Try again!');
+      else {
+        lines.push(lineup.every(Boolean) ? lineup.join(', ')+'.' : 'Spinning for one wave.');
+        const next=s.nearby.find(t=>t.kind===(s.you.holding ? 'head' : 'gun'));
+        if (next && s.you.seated) lines.push((s.you.holding ? 'Shoot ' : 'Grab ')+sentence(next)+'.');
+        if (left) lines.push(left+' left.');
+      }
     }
     if (s.duel) {
       const {phase,count,fighters,winner} = s.duel;

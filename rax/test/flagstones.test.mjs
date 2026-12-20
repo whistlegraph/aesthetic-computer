@@ -100,8 +100,8 @@ test('the rocket mark lights in reach and while reserved, but stays hidden durin
   assert.equal(near.length,idle.length);
   let color=false;
   for (let i=3;i<idle.length;i+=6) {
-    assert.equal(idle[i],idle[i+1]);
-    if (near[i]!==near[i+1]) color=true;
+    if (i<blank.length) assert.ok(idle[i+1]>idle[i]);
+    if (idle[i]===idle[i+1] && near[i]!==near[i+1]) color=true;
   }
   assert.ok(color);
   assert.equal(panel({kind:'rocket'}),near);

@@ -6,6 +6,9 @@ Run `node rax/test/obby-voice-browser.mjs` to check taps, holds and sung endings
 
 Set `OBBY_WHISPER=whisper` to check the recordings with the local OpenAI Whisper CLI. It transcribes each stereo WAV with small.en without a lyric prompt. Read the transcripts beside the recordings. The test checks the sixteen words in order, ignoring punctuation and case.
 
+The Flying Heads announcer uses six original calls synthesized locally with eSpeak NG.
+Run `node rax/sounds/bake-heads-voice.mjs` with eSpeak NG and FFmpeg on PATH to rebuild `heads-voice.mp3`.
+
 The 128 Freaky Flowers speak original lines synthesized locally with eSpeak NG.
 Run `node rax/sounds/bake-flower-voices.mjs` with eSpeak NG and FFmpeg on PATH
 to rebuild `flower-voices.mp3` and its [jaw animation](../flower-lines.mjs).

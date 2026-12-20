@@ -177,7 +177,7 @@ export function matchPointers(game, camera, players, seat, W, H, hud, pack, avoi
     function arrow(kind,x,y,dx,dy,ink,scale=1,obstacles=avoid) {
       const r = Math.ceil(6*scale*u), size = 2*r;
       x = Math.round(x); y = Math.round(y);
-      const box = {id:'raxball-'+kind,x:x-r,y:y-r,w:size,h:size};
+      const box = {id:(game.scheme || 'raxball')+'-'+kind,x:x-r,y:y-r,w:size,h:size};
       if (box.x<safeX || box.y<safeY || x+r>W-safeX || y+r>H-safeY ||
           !pack.clear(box,{avoid:obstacles,spacing:u})) return false;
       avoid.push(box);
@@ -216,6 +216,27 @@ export function matchPointers(game, camera, players, seat, W, H, hud, pack, avoi
     }
     const inside = p => p.depth>0 && p.x>=safeX && p.x<W-safeX && p.y>=safeY && p.y<H-safeY;
     const radius = (p,r) => r*camera.sy*H/(2*Math.max(.1,p.depth));
+    // The other bowl games use this same projection, edge clamp and
+    // collision check. A pair of tips flanks the most urgent target.
+    if (game.targets) {
+      for (const [i,to] of game.targets.entries()) {
+        const p = bearing(camera,to,W,H);
+        const primary = i===0, ink = to.pickup ? gold : primary ? 0xff6188 : 0xffafb9;
+        const mark = to.pickup ? 'gun' : 'target';
+        if (!inside(p)) {
+          if (primary) edge(mark,p,ink,1.3);
+          continue;
+        }
+        const extent = Math.min(Math.min(W,H)*.28,radius(p,to.r));
+        const gap = extent+(primary ? 8 : 6)*u;
+        const tip = (dx,dy) => arrow(mark,p.x-gap*dx,p.y-gap*dy,dx,dy,ink,primary ? 1.08 : .8);
+        if (primary) {
+          const left=tip(1,0),right=tip(-1,0);
+          if (!left && !right && !tip(0,1)) tip(0,-1);
+        } else tip(0,1);
+      }
+      return;
+    }
     const rivals = [];
     if (game.play || game.phase==='countdown') players.forEach((player,i) => {
       if (i===seat || !raxballRival(player)) return;
@@ -249,7 +270,9 @@ export function matchPointers(game, camera, players, seat, W, H, hud, pack, avoi
       const p = bearing(camera,SERVE,W,H);
       if (inside(p)) {
         const y = p.y-radius(p,1.13)-6*u;
-        if (arrow('goal',p.x,y,0,1,gold)) arrow('goal',p.x,y-12*u,0,1,gold,.73);
+        if (arrow('goal',p.x,y,0,1,gold,1.18)) arrow('goal',p.x,y-13*u,0,1,gold,.78);
+        const gap = radius(p,1.12)+7*u;
+        for (const d of [-1,1]) arrow('goal',p.x+d*gap,p.y,-d,0,gold,.95);
       } else edge('goal',p,gold,1);
       // Silhouettes already identify every rival in view. Track only the
       // last kicker off-screen, so a busy court doesn't fill up the rim.

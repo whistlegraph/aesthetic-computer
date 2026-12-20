@@ -27,7 +27,7 @@ try {
   browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,args});
   if (capture) await mkdir(capture, {recursive:true});
   async function enter(name) {
-    const touch = name === 'petal' && input === 'touch';
+    const touch = input === 'touch';
     const viewport = touch ? {width:390,height:744} : process.env.FLOWER_GL ? {width:480,height:300} : {width:960,height:540};
     const page = await browser.newPage({viewport,hasTouch:touch});
     page.on('pageerror', e => {errors.push(e.message);console.error(e.stack);});
@@ -157,6 +157,7 @@ try {
   assert.ok(m.events.some(e => e.type === 'ricochet'));
   assert.equal(m.flower.hp[3], flowerStats(m.flower).hp[3]);
   await a.waitForFunction(() => !!raxDebug().flower?.ball,null,{timeout:5000});
+  await a.waitForFunction(()=>document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id.startsWith('flower-target')),null,{timeout:4500});
   await snap('fireball');
   await breakPart(a,'flower:right');
   await waitFor(b,'flower:right',0);
@@ -196,6 +197,7 @@ try {
   await snap('second');
   await b.evaluate(()=>rax.drop());
   await b.waitForFunction(()=>!rax.state().you.holding,null,{timeout:3000});
+  await b.waitForFunction(()=>document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id.startsWith('flower-gun')),null,{timeout:4500});
   assert.equal(await active(),true);
   // A solo player can also finish by tracking only the exposed parts.
   await a.keyboard.press('Tab');
@@ -232,6 +234,21 @@ try {
   assert.deepEqual(await progress(b),{fought:[1],beaten:[1]});
   if (['keys','click','touch'].includes(input))
     assert.deepEqual(await a.evaluate(()=>window.flowerVoices),[0,1,127]);
+  // A loan alone leaves the collection untouched. Taking a new gun
+  // from the open wall starts this player's own attempt in the same fight.
+  await b.evaluate(()=>rax.drop());
+  await b.waitForFunction(()=>!rax.state().you.holding,null,{timeout:3000});
+  await approach(b,0);
+  if (capture) {
+    await delay(280);
+    await b.screenshot({path:join(capture,'ff-rearm.png')});
+  }
+  const startedAt = m.flower.startedAt;
+  await press(b,input);
+  assert.equal(m.flower.startedAt,startedAt,'the open hatch re-arms without starting a new fight');
+  assert.deepEqual(loans().map(it=>it.holder).sort(),[0,1]);
+  await b.waitForFunction(()=>rax.state().flowerProgress.fought.includes(128),null,{timeout:3000});
+  assert.deepEqual(await progress(b),{fought:[1,128],beaten:[1]});
   assert.deepEqual(errors,[]);
   console.log('FF 0–2 and 128 •',input,'• two loans, shared draws, separate collections, dodges, gear returned, solo tracking, final greeting');
 } catch (error) {

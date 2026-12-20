@@ -87,7 +87,10 @@ export function platformTopRay(walls,eye,dir,limit) {
   return best;
 }
 
-// A loose pickup can be targeted once the elevator has finished presenting it.
+// The tap, the actual grab and its quarter-metre follow-through agree.
+export const pickupReach = item => item.onHatch ? 3.1 : 2.4;
+
+// A loose pickup can be targeted once the dispenser has finished presenting it.
 export function pickupAvailable(item) {
   return !!item && item.holder < 0 && !(item.wearer >= 0) && item.y > -10 &&
     !item.away && !item.inFlight && item.rack == null && item.grabber == null;

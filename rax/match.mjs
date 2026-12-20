@@ -52,6 +52,7 @@ import { clock, skyOf, skyAt } from './sky.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
 import { atJungleStone, doorOpen, popOut, DOOR_TICKS, POP_TICKS } from './jungle-door.mjs';
+import { approachHatch, hatchPoint, spinHeads } from './heads-round.mjs';
 import { Duel, saberFor, rival, launchers, isLauncher } from './raxette.mjs';
 import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDrop, wingPrize } from './obby.mjs';
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
@@ -78,7 +79,7 @@ import {
   cityBoxes,
  HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, onSlab, overLedge, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE, EVENT_TICKS } from './world.mjs';
 import { airAt } from './air.mjs';
-import { CLEAN_PAD, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
+import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
 import { command, commandActive, deviceBox, waveArt } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
@@ -834,7 +835,7 @@ export class Match {
       const it = this.items.get(o.id);
       const pigment = o.item === 'chalk' ? {chalkColor:o.chalkColor ?? CHALK_COLORS[0]}
         : o.item === 'spraypaint' ? {sprayColor:o.sprayColor ?? SPRAY_INK} : {};
-      const shelf = o.stageSlot != null || (this.waves && o.item==='chalk') ? this.waveDeckHeight() : o.house ? o.shelf || 0 : 0;
+      const shelf = this.headsRound && o.stageSlot != null ? o.shelf : o.stageSlot != null || (this.waves && o.item==='chalk') ? this.waveDeckHeight() : o.house ? o.shelf || 0 : 0;
       if (it?.kind==='chalk' && it.holder<0 && !it.awayUntil && it.x===it.home.x && it.z===it.home.z && Math.abs(it.y-it.shelf)<.08) it.y=shelf;
       if (it) Object.assign(it, { ...pigment, kind: o.item, noodle: !!o.noodle, rail: !!o.rail, rocket: !!o.rocket, auto: !!o.auto, scatter: !!o.scatter, effect: o.effect || null, home: { x: o.x, z: o.z }, shelf, house: !!o.house, carried: !!o.carried, stageSlot: o.stageSlot, twin: o.twin || null, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
       else
@@ -860,8 +861,21 @@ export class Match {
     if (all.length < 2) return;
     const rank = (gun) => gun.rail ? 3 : gun.scatter ? 2 : gun.auto ? 1 : 0;
     all.sort((a, b) => rank(a) - rank(b));
-    const out = all[Math.min(all.length - 1, Math.floor(this.random() * all.length))];
     const rest = { vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, lyingSince: 0, spent: false, dealt: true };
+    if (this.headsRound && it.stageSlot != null) {
+      // Keep one gun out front. Only draw from the spares, never a weapon
+      // already in someone's hand, on its way there or loose on the deck.
+      for (const gun of all) if (!gun.dealt || (gun === it && gun.holder < 0))
+        Object.assign(gun,rest,{onHatch:false,awayUntil:Infinity,rackAt:null,y:-50});
+      if (all.some(gun => gun.onHatch)) return;
+      const spares = all.filter(gun => gun.awayUntil === Infinity && gun.holder < 0);
+      if (!spares.length) return;
+      const next = spares[Math.min(spares.length-1, Math.floor(this.random()*spares.length))];
+      Object.assign(next, hatchPoint(it.stageSlot,0), {onHatch:true, rackAt:this.tick+wait,
+        awayUntil:wait ? this.tick+wait : 0, ammo:clipOf(next), ready:0, cool:{}});
+      return;
+    }
+    const out = all[Math.min(all.length - 1, Math.floor(this.random() * all.length))];
     for (const bench of all) if (bench !== out) Object.assign(bench, rest, { x: bench.home.x, y: -50, z: bench.home.z, awayUntil: Infinity, rackAt: null });
     Object.assign(out, rest, { x: out.home.x, y: (out.shelf || 0) - 1, z: out.home.z, rackAt: this.tick + wait, awayUntil: wait ? this.tick + wait : 0, ammo: clipOf(out) });
   }
@@ -1045,6 +1059,7 @@ export class Match {
   }
   waveSpawn(seat) {
     const y = this.waveDeckHeight() + CFG.eyeHeight;
+    if (this.headsRound) return {...approachHatch(seat), y, onGround:true, vx:0, vy:0, vz:0};
     return { x: (seat % 4 - 1.5) * 1.15, y, z: -3 + Math.floor(seat / 4) * 1.15,
       yaw: 0, pitch: 0, onGround: true, vx: 0, vy: 0, vz: 0 };
   }
@@ -1089,6 +1104,7 @@ export class Match {
       : stone === 'obby' ? this.pressObby(seat)
       : stone === 'soccer' && this.bowlBall?.open(this.seats[seat].player);
     if (!started) return false;
+    this.headsResult = null;
     if (this.duel.result) this.duel.reset();
     this.#occupied = true;
     return true;
@@ -1096,16 +1112,18 @@ export class Match {
   #pressHeads(seat) {
     const s = this.seats[seat];
     if (!this.slab?.ship || !atHeads(s.player) || this.held(seat) || s.grab) return false;
-    this.setStageScheme('flying-heads');
+    this.setStageScheme('flying-heads', spinHeads(this.tick, this.random));
     return true;
   }
-  setStageScheme(mode) {
+  setStageScheme(mode, round = null) {
     if (!stageModes.includes(mode) || this.stageScheme === mode) return;
     // A forced stage change (including restoration) must also close a
     // suspended shot so it cannot reappear on returning to practice.
     if (mode !== 'practice') this.bowlBall?.reset();
     this.duel.reset();
     this.stageScheme = mode;
+    this.headsRound = round;
+    this.headsResult = null;
     this.obby = null;
     if (this.loot.length) this.setLoot([]);
     this.clearFlower();
@@ -1208,7 +1226,7 @@ export class Match {
         delete s.drawNade;
         this.chalking[seat] = false;
       }
-      Object.assign(this.items.get(FLOWER_GUN+seat),this.hand(p),{holder:seat,awayUntil:0,justGrabbed:true});
+      Object.assign(this.items.get(FLOWER_GUN+seat),this.hand(p),{holder:seat,awayUntil:0,justGrabbed:true,issuedAt:this.tick});
     }
   }
   setFlowerGuns(guns) {
@@ -1238,7 +1256,10 @@ export class Match {
     if (!guns.length) this.rockets = this.rockets.filter(r=>!isLauncher(r.weaponId));
     this.setBowlGuns(guns);
     holders.forEach((seat,i)=>{
-      if (seat!=null) Object.assign(this.items.get(launchers[i]),this.hand(this.seats[seat].player),{holder:seat});
+      if (seat==null) return;
+      const gun=this.items.get(launchers[i]);
+      gun.issuedAt ??= this.tick;
+      Object.assign(gun,this.hand(this.seats[seat].player),{holder:seat});
     });
   }
   rocketStart(holders) {
@@ -2061,12 +2082,16 @@ export class Match {
     const facing = direction(p.yaw, p.pitch);
     let best = null, bestCost = Infinity;
     for (const it of this.items.values()) {
-      if (this.waves && !this.mission && it.kind !== 'chalk') continue;
+      if (this.waves && !this.mission && !this.headsRound && it.kind !== 'chalk') continue;
+      if (it.onHatch && it.rackAt != null) continue;
       if ((it.kind !== 'shoot' && it.kind !== 'chalk' && !tableNade(it)) || it.holder >= 0 || it.grab || it.issuing || it.spent || it.fuseAt || it.awayUntil || it.y < -0.1 ||
           this.tick < (it.cool[p.seat] || 0) || Math.hypot(it.vx, it.vy, it.vz) >= PICKUP.slow) continue;
       const dx = it.x - p.x, dy = it.y + 0.16 - p.y, dz = it.z - p.z;
       const distance = Math.hypot(dx, dy, dz);
-      if (distance > 2.4 || (!aimed && (Math.hypot(dx, dz) > 0.56 || Math.abs(dy + 0.72) > 1.05))) continue;
+      if (distance > pickupReach(it)) continue;
+      if (!aimed && (it.onHatch
+          ? Math.hypot(dx,dz) > 1.38 || Math.abs(dy) > 1.5
+          : Math.hypot(dx,dz) > .56 || Math.abs(dy+.72) > 1.05)) continue;
       const dot = (dx * facing.x + dy * facing.y + dz * facing.z) / (distance || 1);
       if (aimed && dot < 0.82) continue;
       const cost = aimed ? (1 - dot) * 5 + distance * 0.07 : distance;
@@ -2089,10 +2114,14 @@ export class Match {
       if (!g) continue;
       const s = this.seats[g.seat], p = s?.player;
       const valid = !this.trialGuest(g.seat) && s?.grab === it.id && p.alive && !p.bike && p.life === g.life && !this.held(g.seat) &&
-        it.holder < 0 && !it.spent && !it.fuseAt && !it.awayUntil && Math.hypot(p.x - it.x, p.y - it.y - 0.16, p.z - it.z) <= 2.65;
+        it.holder < 0 && !it.spent && !it.fuseAt && !it.awayUntil && Math.hypot(p.x - it.x, p.y - it.y - 0.16, p.z - it.z) <= pickupReach(it)+.25;
       if (valid && this.tick - g.start < g.ticks) continue;
       if (valid) {
         Object.assign(it, { holder: g.seat, thrownBy: -1, justGrabbed: true });
+        if (it.onHatch) {
+          it.onHatch = false;
+          this.deal(it, Math.round(HZ*.35));
+        }
         this.emit('pickup', { seat: g.seat, item: it.id });
       }
       if (s?.grab === it.id) delete s.grab;
@@ -2113,7 +2142,7 @@ export class Match {
     for (const it of this.items.values()) {
       if (it.issuing) continue;
       if (it.loot && this.stepLoot(it)) continue;
-      if (it.stageSlot != null || (it.kind==='chalk' && this.waves)) {
+      if ((it.stageSlot != null && !this.headsRound) || (it.kind==='chalk' && this.waves)) {
         if (it.holder < 0 && !it.awayUntil && it.rackAt == null && it.x === it.home.x && it.z === it.home.z && Math.abs(it.y - it.shelf) < .09) it.y = waveDeck;
         it.shelf = waveDeck;
       }
@@ -2125,6 +2154,14 @@ export class Match {
         }
         Object.assign(it, { awayUntil: 0, y: it.shelf || 0 });
         if (it.kind === 'chalk' && it.chalkLeft === 0) it.chalkLeft = 1;
+      }
+      if (it.onHatch) {
+        if (it.rackAt != null) {
+          const t = Math.min(1, (this.tick-it.rackAt)/(HZ*.8));
+          Object.assign(it,hatchPoint(it.stageSlot,t));
+          if (t >= 1) it.rackAt = null;
+        }
+        continue;
       }
       if (it.rackAt != null) {
         const progress = Math.min(1, (this.tick - it.rackAt) / (HZ * .8));
@@ -3342,9 +3379,11 @@ export class Match {
     this.headQueue = []; this.bossOwed = null; this.headAt = 0; this.openingWaveAt = null;
   }
 
-  resetWaves() {
+  resetWaves(result = 'lost') {
+    const round = this.headsRound;
     if (this.stageScheme === 'flying-heads') this.setStageScheme('practice');
     else this.clearWaveState();
+    if (round && this.count) this.headsResult = {...round, result, ended:this.tick};
   }
 
   stepHeads() {
@@ -3361,6 +3400,10 @@ export class Match {
       return;
     }
     if (this.clearOnNextRun) this.clearDecals();
+    if (this.headsRound && this.wave && !this.heads.length && !this.headsOwed) {
+      this.resetWaves('won');
+      return;
+    }
     // One pickup starts the room's count. Dropping or passing the gun cannot restart it.
     if (!this.wave && this.openingWaveAt === null && this.hasHeldGun()) this.openingWaveAt = this.tick + SCHEME_LEAD;
     const ready = this.wave ? this.tick >= this.headAt : this.openingWaveAt !== null && this.tick >= this.openingWaveAt;
@@ -3385,9 +3428,9 @@ export class Match {
       this.waveChangedAt = this.tick;
       this.refreshWaveWalls?.();
       this.headsOwed = HEAD.first + this.wave;
-      this.headQueue = this.mission ? missionWave(this.mission, this.wave, this.headsOwed, this.random) : waveOf(this.wave, this.headsOwed, this.random); // 🪜 which kind each of them is, in the order they come (enemies.mjs; 🎯 a mission may have a ladder of its own)
+      this.headQueue = this.headsRound ? this.headsRound.lineup.slice() : this.mission ? missionWave(this.mission, this.wave, this.headsOwed, this.random) : waveOf(this.wave, this.headsOwed, this.random);
       this.headsOwed = this.headQueue.length || this.headsOwed;
-      this.bossOwed = this.mission ? missionBoss(this.mission, this.wave) : bossFor(this.wave);
+      this.bossOwed = this.headsRound ? null : this.mission ? missionBoss(this.mission, this.wave) : bossFor(this.wave);
       this.headAt = this.tick;
       this.emit('wave', { wave: this.wave, heads: this.headsOwed, lineup: this.headQueue.slice(), gapTicks: Math.round(HZ * HEAD.gap), ...(this.bossOwed ? { boss: this.bossOwed } : {}) });
     }
@@ -3867,9 +3910,14 @@ export class Match {
   snapshot() {
     const duel = this.duel.snapshot();
     const bowlScheme = this.stageScheme && this.syncBowl();
+    // Each hatch keeps three spares on the server. Send a gun only once it
+    // is selected, including while the door is presenting it.
+    const items = this.headsRound ? [...this.items.values()].filter(it=>it.stageSlot==null || it.awayUntil!==Infinity) : this.items.values();
     return {
       type: 'snapshot',
       ...(bowlScheme && {bowlScheme}),
+      ...(this.headsRound ? {headsRound:this.headsRound} :
+        !bowlScheme && this.headsResult && this.tick-this.headsResult.ended < HZ*3 ? {headsRound:this.headsResult} : {}),
       ...(this.bowlTurn && {bowlTurn: this.bowlTurn}),
       ...(duel && {duel}),
       tick: this.tick,
@@ -3916,7 +3964,7 @@ export class Match {
       combos: this.seats.map((s) => (s?.combo ? [s.combo, s.pending] : 0)),
       drones: this.drones.filter((d) => d.alive).map((d) => ({ id: d.id, x: Math.round(d.x * 1000) / 1000, y: d.y, dir: d.dir })),
       rockets: this.rockets.map((r) => ({ ...r })),
-      items: [...this.items.values(), ...(this.skim ? [this.skim] : []), ...this.looseSkims].map((it) => ({
+      items: [...items, ...(this.skim ? [this.skim] : []), ...this.looseSkims].map((it) => ({
         id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.kind === 'shoot' && (it.spent || it.thrownBy >= 0) ? {inFlight:true} : {}), ...(it.awayUntil ? { away: true } : {}),
         ...(it.kind === 'spraypaint' ? {sprayColor:it.sprayColor} : {}),
         ...(it.kind === 'spraypaint' && it.holder>=0 && it.sprayTip && this.tick-it.tipAt<10 ? {sprayTip:it.sprayTip} : {}),
@@ -3925,6 +3973,8 @@ export class Match {
         ...(tableNade(it) ? { effect: it.effect, ...(this.seats[it.holder]?.drawNade?.id === it.id
           ? {pull: nadePower((this.tick - this.seats[it.holder].drawNade.tick) * 1000 / HZ)} : {}) } : {}),
         ...(it.grab ? { grabber: it.grab.seat, reach: Math.min(1, (this.tick - it.grab.start) / it.grab.ticks) } : {}),
+        ...(it.onHatch && {onHatch:true}),
+        ...(it.issuedAt!=null && it.holder>=0 && {issuedAt:it.issuedAt}),
         ...(it.stageSlot != null ? { stageSlot: it.stageSlot } : {}), ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.rail ? { rail: 1 } : {}), ...(it.rocket ? { rocket: 1 } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
         ...(it.kind === 'wings' ? { wearer: it.wearer, hp: it.hp } : {}),
         ...(it.loot && {loot:it.loot}),

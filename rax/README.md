@@ -289,7 +289,7 @@ Every binding and every number that defines the feel is laid down in
 
 **[Gold eye](INPUT.md#gold-eye-spectator-controls).** Tap or click the world, press V, or tap Y on a controller to change view. Cycle through orbit, each player's view from behind, and an overview of the bowl. Press B on the controller title to start watching.
 
-Face the head carved into the northeast bowl wall between the mirror and the radio. With empty hands, click, tap, press F or squeeze RT when it turns red. Flying Heads starts for everyone after a three-second countdown. Guns rise in the middle of the bowl. Red Heads descend first, followed by other enemies in later waves. When the whole team falls, the bowl returns to practice.
+Face the head carved into the northeast bowl wall between the mirror and the radio. With empty hands, click, tap, press F or squeeze RT when it turns red. Three reels pick one shared wave of Flying Heads. During the three-second spin, follow the gold arrows to a gun at any of six wall openings. Walk up or reach with F, E or RT. Each hatch refills during the fight. Pink arrows point out the heads. Clear all three or lose the whole team and the bowl returns to practice. Press the stone again to roll a new round.
 
 WASD moves at full speed. Hold Alt (Option on Mac) while moving to walk. On foot, tap B to toggle duck or hold B still for 550 ms to sit. Hold C, Shift, Left Ctrl or the touch Duck button to duck and release to stand. On a skateboard hold B, Shift or Duck. Hold C with WASD in the air or while swimming to flip. Keep holding to link turns. The mouse aims, the left button
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel

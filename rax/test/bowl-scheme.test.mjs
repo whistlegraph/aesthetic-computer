@@ -117,10 +117,12 @@ test('the head stone starts a shared countdown, ignores repeat presses and relea
   assert.equal(m.pressStone(game, seat, 0), false);
   m.step();
   assert.equal(m.wave, 1);
-  assert.ok(m.heads.some(h => !h.kind && h.y > 8 && h.vy < 0));
+  assert.equal(m.heads[0].kind || 'head',m.headsRound.lineup[0]);
+  assert.ok(m.heads[0].y > 8 && m.heads[0].vy < 0);
   for (const p of m.seats) if (p) m.damage(p.player.seat, 150, -1);
   m.step();
   assert.equal(m.stageScheme, 'practice');
+  assert.equal(m.snapshot().headsRound.result,'lost');
   assert.equal(m.snapshot().bowlTurn, 1);
   assert.deepEqual(running(m), []);
   place(m, seat, game);
@@ -199,7 +201,7 @@ test('one flower win returns every loan and blocks stale presses before the next
   assert.deepEqual(running(m), ['obby']);
 });
 
-test('each game mark is flat and gray, vanishes when locked and reuses the same stone', () => {
+test('all six available panels have tinted stone and a fine edge, turning plain gray when locked', () => {
   const texture=27;
   const cover=stoneCover(texture), flower=flowerStone(texture), heads=headsStone(texture), rocket=rocketStone(texture), rack=saberRack(texture), pads=obbyStones(texture);
   for (const [site,render] of [
@@ -215,12 +217,18 @@ test('each game mark is flat and gray, vanishes when locked and reuses the same 
     assert.equal(plain.length,1);
     const [base]=plain;
     assert.equal(base.length,site.edge.length*18,'only the unmarked face remains');
-    assert.deepEqual(marked[0].subarray(0,base.length),base);
+    for (let i=0;i<base.length;i+=6) {
+      assert.deepEqual(marked[0].subarray(i,i+3),base.subarray(i,i+3));
+      assert.equal(base[i+3],base[i+4]);
+      assert.equal(base[i+4],base[i+5]);
+      assert.ok(marked[0][i+4]-marked[0][i+3]>.06);
+      assert.ok(marked[0][i+4]-marked[0][i+3]<.14);
+    }
     assert.deepEqual(skinOf(marked[0]).subarray(0,skinOf(base).length),skinOf(base));
     assert.equal(meshes(false)[0],base);
     const again=meshes(true), {local}=stonePlane(site);
     const faceDepth=local(base.subarray(0,3))[2];
-    let markVertices=0;
+    let markVertices=0, trimLight=0, trimDark=0;
     for (const [j,mesh] of marked.entries()) {
       assert.equal(again[j],mesh);
       const skin=skinOf(mesh);
@@ -228,18 +236,24 @@ test('each game mark is flat and gray, vanishes when locked and reuses the same 
       for (let i=0;i<skin.length;i+=SKIN_FLOATS) assert.equal(skin[i],texture);
       for (let i=0;i<mesh.length;i+=6) {
         const ink=mesh[i+3], depth=local(mesh.subarray(i,i+3))[2];
-        assert.equal(ink,mesh[i+4]);
-        assert.equal(ink,mesh[i+5]);
-        assert.ok(Math.abs(ink-base[3])<.18,'no bright trim or deep shadow');
+        assert.ok(Math.abs(ink-base[3])<.23,'no bright trim or deep shadow');
         if (j===0 && i<base.length) {
           assert.ok(Math.abs(depth-faceDepth)<1e-5);
         } else {
           assert.ok(depth>faceDepth && depth-faceDepth<.006,'flat ink just above the face');
+          if (depth-faceDepth<.003) {
+            if (ink>base[3]+.1) trimLight++;
+            if (ink<base[3]-.1) trimDark++;
+            continue;
+          }
           assert.ok(ink<base[3]-.05,'a faint mark remains up close');
+          assert.equal(ink,mesh[i+4]);
+          assert.equal(ink,mesh[i+5]);
           markVertices++;
         }
       }
     }
+    assert.ok(trimLight && trimDark,'the seam has contrast on both sides of the bowl');
     assert.ok(markVertices>0);
   }
 });

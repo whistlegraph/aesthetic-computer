@@ -225,7 +225,7 @@ export const houseRox = ({ id, x, z }) => ({ id, owner: HOUSE, x, z, item: 'shoo
 
 // A room's house things, shaped as the store lists a room's things.
 
-export function rackFor(room, combatSlots = null) {
+export function rackFor(room, combatSlots = null, hatches = null) {
   if (room === JUNGLE_ROOM) return JUNGLE_GUNS.map(houseSmg); // 🌴 (on the flagstones by the way in)
   const gun = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', effect: null, house: true,
     version: 2, code: 'm6e', grip: pistolGrip, geometry: pistol(), first: '$m6e' });
@@ -242,10 +242,10 @@ export function rackFor(room, combatSlots = null) {
   if (room === STAGE) {
     if (combatSlots) return combatSlots.flatMap(slot => {
       const angle = slot * Math.PI * (3 - Math.sqrt(5)), radius = 1.6 * Math.sqrt(slot);
-      const at = { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
+      const at = hatches?.[slot] || { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
       const variants = [gun, houseSmg, scatter, railgun].map((make, i) =>
         make({ ...at, id: 'house-wave-' + ['pistol','smg','shotgun','railgun'][i] + '-' + slot }));
-      return variants.map(o => ({ ...o, stageSlot: slot, twin: variants.filter(t => t !== o).map(t => t.id) }));
+      return variants.map(o => ({ ...o, stageSlot: slot, ...(hatches && {shelf:at.y}), twin: variants.filter(t => t !== o).map(t => t.id) }));
     });
     return [gun, houseSmg, scatter, railgun].map((make, i) => ({
       ...make({ id: ['house-gun-stage', 'house-smg-stage', 'house-shotgun-stage', 'house-railgun-stage'][i],

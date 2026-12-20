@@ -464,6 +464,23 @@ test('pointers track the lens and avoid the scoreboard, own seat and inactive ri
   }
 });
 
+test('a visible pickup is bracketed and a target behind you gets a single edge cue',()=>{
+  for(const [w,h] of [[320,200],[180,360]]) {
+    const camera=new Projector({});
+    camera.camera({x:0,y:1.7,z:0},{x:0,y:1.7,z:1},w/h);
+    const hud={safeX:4,safeY:4,unit:1}, pack=createPack(w,h,hud);
+    pack.claim('score',{x:0,y:0,w:110,h:44});
+    const draw=(x,z,pickup)=>matchPointers({scheme:'heads',targets:[{x,y:1.7,z,r:.45,pickup}]},camera,[],0,w,h,hud,pack,[]).spots;
+    const on=draw(0,6,true), behind=draw(1,-6,false);
+    assert.deepEqual(on.map(s=>s.id),['heads-gun','heads-gun']);
+    assert.deepEqual(behind.map(s=>s.id),['heads-target-edge']);
+    for (const box of [...on,...behind]) {
+      assert.ok(pack.clear(box));
+      assert.ok(box.x>=4 && box.y>=4 && box.x+box.w<=w-4 && box.y+box.h<=h-4);
+    }
+  }
+});
+
 test('the kick shares one spatial source and a hard shot has a stronger attack and ring', () => {
   const strike = vx => {
     const parts=[], sources=[], bus={};

@@ -15,28 +15,41 @@ import { atRack, rackApproach } from '../raxette.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'bowl-stones-'));
 const capture = process.env.ART_CAPTURE;
-const app = createRaxServer({stateDir:dir, guests:true, movementRTC:true, listHandles:async()=>['rose'],
+const app = createRaxServer({stateDir:dir, guests:true, movementRTC:true, listHandles:async()=>['rose','ice'],
   verifyIdentity:async token=>({handle:token,sub:'test:'+token})});
 let browser;
 try {
   await app.ready;
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined, args:['--disable-webgl']});
-  const page = await browser.newPage({viewport:{width:960, height:540}});
+  browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined, args:!process.env.BOWL_GL ? ['--disable-webgl'] : process.platform==='linux' ? ['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist'] : []});
+  const page = await browser.newPage({hasTouch:process.env.BOWL_INPUT==='touch',viewport:process.env.BOWL_PORTRAIT ? {width:412,height:856} : {width:960,height:540}});
   const errors = [];
-  page.on('pageerror', e => errors.push(e.message));
+  page.on('pageerror', e => { errors.push(e.message); console.error(e.stack); });
+  page.on('response', res => {
+    if (res.status()>=400 && /\.mjs(\?|$)/.test(res.url()) && !res.url().includes('/aesthetic.computer/')) console.error(res.status(),res.url());
+  });
   await page.addInitScript(() => {
     window.acTOKEN = 'rose';
     window.RTCPeerConnection = undefined;
     window.presses = 0;
+    window.headCalls = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function(...args) {
+      if (args[2]===.96 && Math.abs(this.buffer?.duration-6)<.12) {
+        const offset = args[1], rate=this.buffer.sampleRate;
+        const samples = this.buffer.getChannelData(0).subarray(offset*rate,(offset+.96)*rate);
+        window.headCalls.push([offset,Math.sqrt(samples.reduce((s,x)=>s+x*x,0)/samples.length)]);
+      }
+      return start.apply(this,args);
+    };
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function (data) {
       if (typeof data === 'string' && data.includes('"type":"saber-open"')) window.presses++;
       send.call(this,data);
     };
   });
-  const url = 'http://127.0.0.1:'+app.server.address().port+'/~raxette?debug&grain=0&lens=0';
+  const url = 'http://127.0.0.1:'+app.server.address().port+'/~raxette?debug&grain=0&lens=0'+(process.env.BOWL_GL ? '&gl=1&fovea=0' : '');
   await page.goto(url);
   await page.waitForFunction(() => window.raxDebug?.().seat >= 0 && raxDebug().player);
   const m = app.rooms.get(STAGE).match;
@@ -128,6 +141,20 @@ try {
   await page.keyboard.press('KeyX');
   await hint(true);
 
+  let teammate, peer;
+  if (process.env.BOWL_TEAM) {
+    teammate=await browser.newPage({viewport:{width:640,height:400}});
+    teammate.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
+    await teammate.addInitScript(()=>{window.acTOKEN='ice';});
+    await teammate.goto(url);
+    await teammate.waitForFunction(()=>window.raxDebug?.().seat>=0 && raxDebug().player);
+    peer=await teammate.evaluate(()=>{
+      document.querySelector('#game').setAttribute('data-inspect-hud','');
+      raxLook({yaw:0,pitch:10});
+      return raxDebug().seat;
+    });
+    assert.notEqual(peer,seat);
+  }
   // Face the northeast stone and start the room's first wave from the browser.
   const p = m.seats[seat].player;
   const scale = 1 - 2.5 / Math.hypot(HEADS_BUTTON.x, HEADS_BUTTON.z);
@@ -138,20 +165,80 @@ try {
   await page.evaluate(() => raxLook({yaw:45,pitch:-5}));
   await page.waitForFunction(() => document.querySelector('#game').raxStats.hudRegions?.some(r => r.id === 'heads-hint'));
   await snap('heads-ready');
-  await page.keyboard.press('KeyF');
+  if (process.env.BOWL_WIN) m.random=()=>.03;
+  const {width,height}=page.viewportSize();
+  if (process.env.BOWL_INPUT==='touch') await page.touchscreen.tap(width/2,height/2);
+  else await page.keyboard.press('KeyF');
   await page.waitForFunction(() => raxDebug().bowlScheme === 'flying-heads' && raxDebug().stageScheme === 'flying-heads');
   const countdown = m.snapshot();
+  // Keep three one-hit heads, but launch them along different bearings.
+  if (process.env.BOWL_WIN) m.random=()=>[.05,.25,.46][m.heads.length] ?? .03;
   assert.ok(countdown.schemeStartTick > countdown.tick);
-  assert.ok(countdown.items.some(it => it.stageSlot === 0));
+  assert.equal(countdown.items.filter(it => it.onHatch).length,6);
+  assert.equal(countdown.headsRound.lineup.length,3);
   assert.match(await page.evaluate(() => rax.describe()), /Flying Heads is active/);
+  const hudHas = id => page.waitForFunction(id=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id===id),id,{timeout:6000});
+  await hudHas('heads-spin');
   await snap('heads-countdown');
+  await hudHas('heads-gun');
+  for(let i=0;i<100 && m.tick<countdown.headsRound.start+56;i++) await page.waitForTimeout(20);
+  assert.ok(m.snapshot().items.some(it=>it.onHatch && it.rack==null && !it.away));
+  await snap('heads-grab');
+  assert.match(await page.evaluate(()=>rax.describe()),/Grab wall gun/);
+  if (process.env.BOWL_INPUT==='touch') await page.touchscreen.tap(width/2,height/2);
+  else if (process.env.BOWL_INPUT==='click') await page.mouse.click(width/2,height/2);
+  else await page.keyboard.press('KeyF');
+  await page.waitForFunction(()=>rax.state().you.holding,undefined,{timeout:5000});
+  const weapon = m.held(seat);
+  assert.ok(weapon && weapon.stageSlot===seat);
+  if (teammate) {
+    await teammate.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='heads-gun'),undefined,{timeout:5000});
+    await teammate.keyboard.press('KeyF');
+    await teammate.waitForFunction(()=>rax.state().you.holding,undefined,{timeout:5000});
+    assert.equal(m.held(peer).stageSlot,peer);
+    assert.notEqual(m.held(peer),weapon);
+    await teammate.waitForFunction(()=>rax.state().headsRound.lineup.every(Boolean));
+    await page.waitForFunction(()=>rax.state().headsRound.lineup.every(Boolean));
+    assert.deepEqual(await teammate.evaluate(()=>rax.state().headsRound.lineup),await page.evaluate(()=>rax.state().headsRound.lineup));
+  }
   await page.waitForFunction(() => document.querySelector('#game').raxStats.hudRegions?.some(r => r.id === 'enemies-left'));
   assert.equal(m.wave,1);
-  assert.ok(m.heads.some(h => !h.kind));
+  assert.equal(m.heads[0].kind || 'head',m.headsRound.lineup[0]);
+  await page.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id.startsWith('heads-target')),undefined,{timeout:6000});
   await snap('heads-wave');
-  for (const s of m.seats) if (s) m.damage(s.player.seat,150,-1);
+  assert.match(await page.evaluate(()=>rax.describe()),/Shoot [^\n]+\.\n[1-3] left\./);
+  const replacement = [...m.items.values()].find(it=>it.onHatch && it.stageSlot===weapon.stageSlot);
+  assert.ok(replacement && replacement!==weapon && !replacement.awayUntil);
+  assert.equal(m.held(seat),weapon);
+  const target=m.heads[0], eye=m.seats[seat].player;
+  const dx=target.x-eye.x, dz=target.z-eye.z;
+  await page.evaluate(aim=>raxLook(aim),{yaw:Math.atan2(dx,dz)*180/Math.PI,pitch:Math.atan2(target.y-eye.y,Math.hypot(dx,dz))*180/Math.PI});
+  await snap('heads-target');
+  if (process.env.BOWL_WIN) {
+    for(let i=0;i<100 && m.heads.length<3;i++) await page.waitForTimeout(20);
+    assert.equal(m.heads.length,3);
+    const ammo=weapon.ammo;
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(350);
+    for(let i=0; m.headsRound && i<10; i++){
+      await page.keyboard.press('KeyF');
+      await page.waitForTimeout(425);
+      if (!i) assert.equal(weapon.ammo,ammo-1,'a real trigger press fired the gun from the wall');
+    }
+    console.log('Fired',ammo-weapon.ammo,'shots from the wall gun');
+    assert.equal(m.headsRound,null);
+  } else for (const s of m.seats) if (s) m.damage(s.player.seat,150,-1);
   await page.waitForFunction(() => !raxDebug().bowlScheme && raxDebug().stageScheme === 'practice');
   assert.equal(m.bowlTurn,6);
+  const result=process.env.BOWL_WIN ? 'won' : 'lost';
+  assert.equal(m.snapshot().headsRound.result,result);
+  await snap('heads-'+result);
+  const calls = await page.evaluate(()=>window.headCalls);
+  console.log(result,calls,await page.evaluate(()=>document.querySelector('#game').raxStats.hudRegions?.map(r=>r.id).slice(0,22)));
+  await hudHas('heads-result');
+  assert.ok(calls.some(([i])=>i===2));
+  assert.equal(calls.at(-1)[0],result==='won' ? 4 : 5);
+  assert.ok(calls.every(([,rms])=>rms>.03 && rms<.32));
   assert.deepEqual(errors, []);
   console.log('Rack restored on both sockets. Flying Heads starts, arms the team and returns to practice.');
 } finally {

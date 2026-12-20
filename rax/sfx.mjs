@@ -2591,6 +2591,39 @@ export class Sfx {
     this.voice(note(2, 523), 0.16, { volume: 0.022, type: 'sine', at: 0.09, slide: 0.8 });
     this.noise(0.12, { volume: 0.008, from: 2000, to: 500 });
   }
+  headsAnnounce(cue) {
+    if (!this.ready) return;
+    if (cue.click) {
+      this.voice(1350,.026,{volume:.012,type:'triangle',slide:780/1350,attack:.002});
+      return;
+    }
+    if (cue.stop!=null) {
+      const pitch = [660,831,988][cue.stop];
+      this.voice(pitch,.22,{volume:.054,type:'sine'});
+      this.voice(pitch*2,.11,{volume:.018,type:'sine',at:.035});
+      return;
+    }
+    if (cue.line===4) [659,831,988,1319].forEach((pitch,i) =>
+      this.voice(pitch,.21,{volume:.04,type:'sine',at:.085*i}));
+    const a=this.audio, at=a.currentTime;
+    const play = buffer => {
+      if (!buffer || a!==this.audio || !this.ready || a.currentTime-at>.45) return;
+      this.headsSource?.stop();
+      const source = this.headsSource = a.createBufferSource();
+      const gain = a.createGain();
+      source.buffer = buffer;
+      gain.gain.value = .38*MASTER;
+      source.connect(gain).connect(this.output);
+      source.start(0,cue.line,.96);
+    };
+    // The first spin loads the six short calls. A late download should
+    // never read an old instruction over the next one.
+    this.headsBank ??= fetch(new URL('./sounds/heads-voice.mp3',import.meta.url))
+      .then(r=>r.ok ? r.arrayBuffer() : Promise.reject())
+      .then(bytes=>a.decodeAudioData(bytes))
+      .catch(()=>{ this.headsBank=null; });
+    this.headsBank.then(play);
+  }
   waveDing(count) {
     const pitch = note(3 - count);
     this.voice(pitch, 0.23, { type: 'sine', volume: 0.075 });

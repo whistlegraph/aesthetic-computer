@@ -188,7 +188,7 @@ export class ObjectStore {
       : [];
     if (room === STAGE && BARE_STAGE) {
       if (this.stageScheme === 'flying-heads')
-        return rackFor(room, this.combatSlots).filter(here);
+        return rackFor(room, this.combatSlots, this.hatches).filter(here);
       const [phones] = phonesFor(room);
       const washed = this.stageScheme === 'practice' ? this.waveItems || [] : [];
       const gear = [...wingsFor(room), houseSmg({ id: 'house-smg-stage', x: 0, z: 0 }), phones];

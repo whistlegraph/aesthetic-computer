@@ -70,10 +70,17 @@ export function stonePlug(button, socketDepth=.28) {
       tri(center,back[i],back[j],0x111111);
     }
   }
-  function plug(texture, carve) {
+  function plug(texture, carve, enabled=!!carve) {
     return stoneMesh(texture,({quad,tri}) => {
+      const tint = enabled ? [0xa6c8bf,0x90b0a9,0x90b0a9] : [0x8b8b8b,stone,stone];
       for (let i=0; i<lip.length; i++)
-        tri(face(0,0),lip[i],lip[(i+1)%lip.length],[0x8b8b8b,stone,stone]);
+        tri(face(0,0),lip[i],lip[(i+1)%lip.length],tint);
+      if (enabled) {
+        // A narrow mineral seam catches both the dark and bright sides of the bowl.
+        const seam = rim(.892,faceDepth+.002);
+        band(quad,rim(inset,faceDepth+.002),seam,0x546566);
+        band(quad,seam,rim(.868,faceDepth+.002),0xb7d8ca);
+      }
       carve?.({quad,tri,face,mark});
     });
   }

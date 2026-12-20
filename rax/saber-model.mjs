@@ -45,6 +45,7 @@ function saber({tri,quad},pt,ink) {
 
 export function saberRack(texture) {
   const stone = rack.plug(texture);
+  const ready = rack.plug(texture,null,true);
   // A flat silhouette leaves the stone when its saber is drawn.
   const inlays = SABERS.map((_,i) => {
     const side = i ? -1 : 1;
@@ -59,7 +60,7 @@ export function saberRack(texture) {
     });
   });
   return (draw,duel,enabled = true) => {
-    draw(stone);
+    draw(enabled ? ready : stone);
     if (!enabled) return;
     for (let i=0; i<inlays.length; i++) if (duel?.holders[i]==null) draw(inlays[i]);
   };

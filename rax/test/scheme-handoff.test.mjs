@@ -16,6 +16,7 @@ const { STAGE, HZ, CFG, PROTOCOL, MAX_PLAYERS } = await import('../world.mjs');
 const { Room } = await import('../room.mjs');
 const { LEDGES } = await import('../bop.mjs');
 const { Obby, STONES, WING_POP_TICKS, stoneAt, riseTick, RISE_MS } = await import('../obby.mjs');
+const { HATCHES } = await import('../heads-round.mjs');
 const { SchemeHandoff, playingScheme } = await import('../scheme-handoff.mjs');
 const { rackApproach, isLauncher } = await import('../raxette.mjs');
 const { strikeFlower, plantFlower } = await import('../freaky-flower.mjs');
@@ -543,6 +544,31 @@ test('a Pop worn in a legacy game save belongs to its buyer after the game ends'
   await until(()=>!room()?.sessions.has(resumed.member.ws));
   const next=await enter('pilot');
   assert.ok(room().match.seats[next.member.seat].pop);
+});
+
+test('a restart keeps the Flying Heads reels, borrowed gun and six refilling wall hatches',async t=>{
+  const {room,enter,restart,step} = await stage(t);
+  await enter('pilot');
+  const m=room().match, {x,z}=HATCHES[0];
+  Object.assign(m.seats[0].player,{x:x*.8,z:z*.8,y:CFG.eyeHeight,skyEntry:false,onGround:true,alive:true});
+  assert.ok(m.pressStone('flying-heads',0,0));
+  for(let i=0;i<HZ;i++) m.step();
+  m.reachForItem(m.seats[0],true);
+  for(let i=0;i<28;i++) m.step();
+  const gun=m.held(0), round=m.headsRound;
+  assert.ok(gun && round);
+  await restart();
+  await enter('pilot');
+  await step();
+  const n=room().match;
+  assert.deepEqual(n.headsRound,round);
+  assert.equal(n.held(0)?.id,gun.id);
+  // The refill waits .35 s, then slides for .8 s.
+  for(let i=0;i<Math.ceil(HZ*1.2);i++) n.step();
+  const hatches=n.snapshot().items.filter(it=>it.onHatch && !it.away && it.rack==null);
+  assert.equal(hatches.length,HATCHES.length);
+  assert.equal(new Set(hatches.map(it=>it.stageSlot)).size,HATCHES.length);
+  assert.ok(!hatches.some(it=>it.id===gun.id));
 });
 
 test('the wave, its countdown and living heads remain on the same simulation clock',async t=>{

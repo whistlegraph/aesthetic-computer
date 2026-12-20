@@ -30,7 +30,7 @@ import { sightFrame, heardBodies } from './sound-sight.mjs';
 import { padCommand, setPadColour, padColour, colourOf, padNames, adoptPadColour } from './pad-colour.mjs';
 import { boardObject } from './board-models.mjs';
 import { nadePower, nadeArc } from './nade-throw.mjs';
-import { pickupAvailable, platformTopRay, schemeScreenRow, schemeSwitchFor, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM } from './stage-furniture.mjs';
+import { pickupAvailable, pickupReach, platformTopRay, schemeScreenRow, schemeSwitchFor, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM } from './stage-furniture.mjs';
 import { BASEMENT, DEPTH, cellarFixtures, canUseBoat, mooredBoats } from './basement.mjs';
 import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
@@ -45,6 +45,7 @@ import { SPIN, spinRpm } from './spin.mjs';
 import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
+import { headsCues, REEL_STOPS, HATCH_HOMES } from './heads-round.mjs';
 import { FLOWER_BUTTON, HEADS_BUTTON, atFlower, atHeads, facesStone, stoneEnabled } from './bank-stone.mjs';
 import { RACK, ROCKET_BUTTON, atRack, rackApproach, saberFor, rival, duelCount, duelState, saberEvent, saberMove } from './raxette.mjs';
 import { DuelPlayback, canPlayDuel } from './raxette-playback.mjs';
@@ -563,6 +564,15 @@ function wallStone(x,y) {
   }
   if (!active && balls[0]?.panels?.phase === 'ready' && atServe(player) && facingStone(SERVE)) return 'soccer';
   return null;
+}
+function faceGameTarget(from, target) {
+  if (!target || inHeadset) return;
+  const dx = target.x-from.x, dz = target.z-from.z;
+  tapWalk = tapShot = null;
+  if (lockOn) selectTarget(null);
+  lockGlide = {y0:yaw, p0:pitch, y1:Math.atan2(dx,dz)*180/Math.PI,
+    p1:Math.atan2(target.y-from.y,Math.hypot(dx,dz))*180/Math.PI,
+    sx:canvas.clientWidth/2, sy:canvas.clientHeight/2, at:performance.now()-(reducedMotion.matches ? 280 : 0)};
 }
 let flowerPressUntil = 0;
 function pressWallStone(x,y) {
@@ -2850,7 +2860,7 @@ const panelFocus = (p) => ({ id: `panel:${p.id}`, wall: true, panel: true, versi
 // 🔭 Things that stand in the rooms around (another block, a floor of the tower): where each is in this room's metres, as last aimed at.
 const farThings = new Map();
 // Looking at something never makes it a combat target. In Flying Heads
-// the elevator offers your gun before the first enemy arrives.
+// an open hatch offers a gun before the first enemy arrives.
 function canHunt() {
   return seat >= 0 && player?.alive && (heldKind() === 'shoot' || rival(snapshot?.duel,seat) != null ||
     snapshot?.stageScheme === 'flying-heads' || snapshot?.training?.seat === seat || officeFists());
@@ -2858,6 +2868,10 @@ function canHunt() {
 function canTarget(id) {
   if (!id || !canHunt()) return false;
   const actor = aimTargets.get(id);
+  if (snapshot?.headsRound && !snapshot.headsRound.result && !holding()) {
+    const item = snapshot.items?.find(it=>it.id===id);
+    return item?.kind==='shoot' && pickupAvailable(item);
+  }
   if (snapshot?.duel?.holders.includes(seat)) return !!actor?.body && id === 'seat:'+rival(snapshot.duel,seat);
   if (isFlowerGun(heldItem()?.id)) return actor?.flowerPart != null;
   if (actor) return enemyTarget(id) || (!!actor.body && heldKind() === 'shoot');
@@ -2869,7 +2883,7 @@ function selectables() {
   if (!canHunt()) return [];
   const ids = [...aimTargets.keys()].filter(canTarget);
   if (!ids.length && snapshot?.stageScheme === 'flying-heads' && !holding()) {
-    const gun = snapshot.items?.find(it => it.stageSlot === seat && canTarget(it.id));
+    const gun = snapshot.headsRound ? nearestGun() : snapshot.items?.find(it => it.stageSlot === seat && canTarget(it.id));
     if (gun) ids.push(gun.id);
   }
   return ids;
@@ -3191,7 +3205,7 @@ function combatLockPending() {
   return seat >= 0 && (
     isFlowerGun(heldItem()?.id) ||
     (snapshot?.training?.seat === seat && snapshot.training.phase !== 'victory') ||
-    (snapshot?.stageScheme === 'flying-heads' && snapshot.heads?.length > 0)
+    (snapshot?.stageScheme === 'flying-heads' && (!snapshot.headsRound || heldKind()==='shoot') && snapshot.heads?.length > 0)
   );
 }
 function nearestSelectable() {
@@ -3556,6 +3570,13 @@ const agentSurface = createAgentSurface({
       ...(snapshot?.flower && {flower:snapshot.flower, flowerParts:flowerTargets(snapshot.flower, snapshot.tick/HZ)}),
       bowlScheme: liveBowl()?.bowlScheme,
       flowerProgress: myFlowers(),
+      ...(snapshot?.headsRound && {
+        headsRound:{
+          lineup:snapshot.headsRound.lineup.map((kind,i)=>snapshot.tick-snapshot.headsRound.start>=REEL_STOPS[i] ? ENEMIES[kind]?.name || kind : null),
+          left:snapshot.left ?? 0, result:snapshot.headsRound.result,
+        },
+        heads:snapshot.heads, gun:!holding() && !snapshot.headsRound.result && nearestGun(),
+      }),
       ...(snapshot?.duel && {duel:duelState(snapshot.duel,snapshot.tick,snapshot.players,seat)}),
       holding: heldItem()?.id,
       name: me ? named(me) : null, handle: me?.handle || null,
@@ -3564,7 +3585,7 @@ const agentSurface = createAgentSurface({
         const m = members.find((x) => x.seat === i);
         return [{ id: `seat:${i}`, x: p.x, z: p.z, name: named(m), handle: m?.handle || null }];
       }),
-      objects: objects.filter((o) => Number.isFinite(o.x)).map((o) => {
+      objects: objects.filter((o) => Number.isFinite(o.x) && !(snapshot?.headsRound && !snapshot.headsRound.result && o.item==='shoot')).map((o) => {
         const it = snapshot?.items?.find((x) => x.id === o.id);
         return { id: o.id, code: o.code, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
       }).concat(bowlMirrorHere() ? [bowlMirror] : [],
@@ -4772,7 +4793,12 @@ function connect(adopt = null) {
       trainingCueAt=performance.now();
       sfx.ringPick(data.training.phase==='victory' ? 7 : 3);
     }
-    if (data.waveCount > 0 && data.waveCount !== snapshot?.waveCount) {
+    if (data.headsRound) {
+      if (sheetOpen && !document.hidden && seat>=0 && !replay && (own?.alive || data.headsRound.result)) {
+        const cue = headsCues(snapshot,data,data.items?.some(it=>it.holder===seat && it.kind==='shoot'));
+        if (cue) sfx.headsAnnounce(cue);
+      }
+    } else if (data.waveCount > 0 && data.waveCount !== snapshot?.waveCount) {
       if (sheetOpen && !document.hidden && seat >= 0 && own?.alive) sfx.waveDing(data.waveCount);
     }
     if (sheetOpen && !document.hidden && !replay && !deathShow && data.duel?.startedAt!=null &&
@@ -4797,6 +4823,14 @@ function connect(adopt = null) {
         e.type === 'frag' && e.seat === i && data.tick - e.tick <= 15 && e.id > eventId)) continue;
       view.effect({type:'frag', seat:i, cloudFall:true, at:p});
     }
+    // The spin places each teammate in front of their own wall opening.
+    // Only turn with that move, never on a reconnect or between shots.
+    if (snapshot && player && own?.alive && seat>=0 && !dock && !replay && !deathShow &&
+        data.headsRound && !data.headsRound.result && data.headsRound.start!==snapshot.headsRound?.start &&
+        data.tick-data.headsRound.start<HZ*.5) {
+      const gun = HATCH_HOMES[seat%HATCH_HOMES.length];
+      if (Math.hypot(own.x-gun.x,own.z-gun.z)<5) faceGameTarget(own,gun);
+    }
     if (data.flower && snapshot && !replay && !deathShow) {
       if (data.flower.startedAt !== snapshot.flower?.startedAt && data.tick/HZ-data.flower.startedAt < .5)
         sfx.obby('press', FLOWER_BUTTON);
@@ -4806,13 +4840,7 @@ function connect(adopt = null) {
         flowerPressUntil = 0;
         const parts = flowerTargets(data.flower, Math.max(data.tick/HZ,data.flower.startedAt+1));
         const target = parts.find(p => p.exposed && p.id === 'flower:top') || parts.find(p => p.exposed);
-        if (target && !inHeadset) {
-          const dx = target.x-player.x, dz = target.z-player.z;
-          tapWalk = tapShot = null;
-          lockGlide = {y0:yaw, p0:pitch, y1:Math.atan2(dx,dz)*180/Math.PI,
-            p1:Math.atan2(target.y-player.y,Math.hypot(dx,dz))*180/Math.PI,
-            sx:canvas.clientWidth/2, sy:canvas.clientHeight/2, at:performance.now()};
-        }
+        faceGameTarget(player,target);
       }
     }
     if (!data.obby || replay || deathShow) {
@@ -5332,18 +5360,28 @@ function heldMuzzle() {
   return muzzleKept;
 }
 // 🎯 Where the stage's goals are: the nearest gun lying loose, the nearest head to this body.
+function nearestGun() {
+  let best=null, range=Infinity;
+  for (const it of snapshot?.items || []) {
+    if (it.kind!=='shoot' || !pickupAvailable(it)) continue;
+    if (!snapshot.headsRound || !player) return it;
+    const d=Math.hypot(it.x-player.x,it.y-player.y,it.z-player.z);
+    if (d<range) { best=it; range=d; }
+  }
+  return best;
+}
 function goalGun() {
-  const it = snapshot?.items?.find((i) => i.kind === 'shoot' && pickupAvailable(i));
-  return it ? { x: it.x, y: it.y + 0.6, z: it.z } : null;
+  const it = nearestGun();
+  return it ? { x: it.x, y: it.y + (it.onHatch ? .18 : .6), z: it.z } : null;
 }
 // 🔫 (Which gun it is, for its own mark: symbols.mjs pistol, smg, shotgun.)
 function goalGunKind() {
-  const it = snapshot?.items?.find((i) => i.kind === 'shoot' && pickupAvailable(i));
+  const it = nearestGun();
   return it?.rocket ? 'rocket' : it?.rail ? 'railgun' : it?.scatter ? 'shotgun' : it?.auto ? 'smg' : 'pistol';
 }
 // (The gun by its own name: the $code it was made as, said as code is.)
 function goalGunCode() {
-  const it = snapshot?.items?.find((i) => i.kind === 'shoot' && pickupAvailable(i)), o = it && objects.find((x) => x.id === it.id);
+  const it = nearestGun(), o = it && objects.find((x) => x.id === it.id);
   // (Always by its code: the one lying loose, or else any gun the room has, as while the only one is away being loaded again.)
   if (it?.rail && !o?.code) return 'railgun';
   const code = o?.code || objects.find((x) => x.item === 'shoot' && x.code)?.code;
@@ -5620,13 +5658,13 @@ function tapOrder(x, y, now, pickupOnly = false) {
     let closest = 0.985;
     for (const it of snapshot?.items || []) {
       if ((it.kind !== 'shoot' && !tableNade(it)) || !pickupAvailable(it)) continue;
-      const point = { x: it.x, y: it.y + 0.16, z: it.z };
+      const point = { x: it.x, y: it.y + 0.16, z: it.z, onHatch:it.onHatch };
       const cosine = near(point);
       if (cosine > closest) { closest = cosine; gun = point; }
     }
   }
   if (gun && room === STAGE && !holding() && !player.bike &&
-      Math.hypot(gun.x - player.x, gun.y - player.y, gun.z - player.z) <= 2.4) {
+      Math.hypot(gun.x - player.x, gun.y - player.y, gun.z - player.z) <= pickupReach(gun)) {
     const facing = tapAngles(player, gun, yaw, pitch);
     yaw += facing.yaw;
     pitch = clamp(pitch + facing.pitch, -85, 85);
@@ -6096,6 +6134,12 @@ canvas.addEventListener('pointerdown', (e) => {
   const had = [!!touch.stick, !!touch.look];
   const flight = e.pointerType === 'touch' && (seat < 0 || (player?.midlife && touch.scheme === 'tap')) && !typing() && !radial.open && !dock && !deckOut();
   touchButton(touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), radial.open, caps, flight), true);
+  // In stick mode a short, stationary tap can still take a wall gun.
+  // TouchPad cancels the tap on a drag, hold or pinch. Never fire here.
+  if (touch.scheme==='sticks' && !holding() && snapshot?.headsRound && !snapshot.headsRound.result) {
+    const finger = touch.look?.id===e.pointerId ? touch.look : touch.stick;
+    if (finger?.id===e.pointerId && !finger.button) finger.orders=true;
+  }
   fingerSound(had);
   if (first) void capture();
 });
@@ -8697,6 +8741,7 @@ function step(now, xr) {
       if (deckOut()) stowDeck();
       else if (guestInBowl() && !typing()) nextGuestShot();
       else if (touch.scheme === 'tap') tapOrder(event.x, event.y, now);
+      else if (!holding() && snapshot?.headsRound && !snapshot.headsRound.result) tapOrder(event.x,event.y,now,true);
     }
     if (event.type === 'tap' && radial.open && event.menu) {
       const ring = touchRing();
@@ -10584,7 +10629,7 @@ function step(now, xr) {
     }),
     courtyard: sky,
     drones: archived ? archived.drones || [] : shownDrones,
-    waveScore: waveScore?.wave === snapshot?.wave ? waveScore : null, waveTick: tick,
+    waveScore: waveScore?.wave === snapshot?.wave ? waveScore : null, waveTick: tick, headsRound: snapshot?.headsRound?.result ? snapshot.headsRound : (then || snapshot)?.headsRound,
     devices: !archived && sheetOpen && devices.size && !plan.replaying ? new Map([...devices].filter(([, d]) => now - d.at < 1500)) : null, // 🛸 the others' devices, out behind them, by seat (device.mjs)
     devicesDown: devicesDown.size ? new Map([...devicesDown].map(([who, until]) => [who, until - now]).filter(([, left]) => left > 0)) : null, // (shot down: ms until each has rebuilt, this page's own among them)
     devicePreview: focusZoom > 1.02 && view.deviceProgress() === 0 ? 0 : launchingDrone || launchedEye ? 1 : 0,
@@ -10600,7 +10645,7 @@ function step(now, xr) {
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
     officePatrol: then ? then.officePatrol : officePatrol,
     flower: (then || snapshot)?.flower,
-    flowerPaint, flowerBeat: then ? undefined : flowerBeat,
+    flowerPaint, flowerParts, flowerBeat: then ? undefined : flowerBeat,
     duel: then ? then.duel : duelPlayback.frame(snapshot?.duel,simNow),
     heads: then ? trainerRows(then) : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
     replaying: plan.replaying,
@@ -10627,6 +10672,7 @@ function step(now, xr) {
         color:officePatrol.phase === 'cleared' ? 0xa6f5cf : 0xffce85 }
       : schemeAtHand ? { text: schemeAtHand.label + (schemeAtHand.mode === snapshot?.stageScheme ? ' · active' : pointerSource === 'pad' ? ' · RT' : freeCursor ? ' · click' : ' · E'), at: schemeAtHand.at, tag: schemeAtHand.label, verb: 'select', color: 0xabffe0, silent: true }
       : snapshot?.balloons && seat >= 0 && !holding() && !player?.balloon && goalGun() ? { text: 'rack', silent: true, symbol: goalGunKind(), at: goalGun(), tag: 'rack', verb: 'grab', lift: 0.5, color: 0xffdf78 }
+      : snapshot?.headsRound && seat >= 0 ? null
       : snapshot?.heads && seat >= 0 ? (!snapshot.armed && goalGun() ? { text: 'grab', silent: true, symbol: goalGunKind(), code: goalGunCode(), color: 0xffe066, at: goalGun(), tag: goalGunCode(), verb: 'grab', lift: 0.6 }
       : snapshot.boss ? { text: `break ${ENEMIES[snapshot.boss.kind]?.name || 'the boss'}`, symbol: ENEMIES[snapshot.boss.kind]?.symbol || 'head', count: `${snapshot.boss.hp}`, color: 0xffb86b, tag: 'head' }
       : snapshot.left ? { text: 'blast!', silent: true, symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, tag: 'head' }

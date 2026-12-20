@@ -32,6 +32,7 @@ import { WaterMotion, contactLevelAt } from './water-motion.mjs';
 import { SprayCloud, SprayVisor, drawSprayReticle } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, GLOW_INK, SPRAY_INK, sprayInk, washNozzle } from './skate-bowl.mjs';
 import { glassTexture, glowStones } from './glow-stones.mjs';
+import { hatchModels, headsLights, headsPanel, combatGuide, loanPose } from './heads-show.mjs';
 import { bowlLights, bowlVolumes } from './bowl-light.mjs';
 import { LightVolumes, lightTransform } from './light-volume.mjs';
 import * as initialEffects from './raxball-effects.mjs';
@@ -54,7 +55,7 @@ import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
 import { DECK_COUNT, DECK_MIRROR_LAYER, deckIndex, platformUV, reflectionRows, nextDeckReflection, stoneTexture, flagstoneTexture, masonryTexture, stoneCoordinates, aboveDeck } from './platform-material.mjs';
-import { pickupAvailable, wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, SCHEME_ROWS, schemeSwitchFor, buildCleanPad, CLEAN_PAD, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, buildGearTable, GEAR_TABLE, tableNade } from './stage-furniture.mjs';
+import { pickupAvailable, pickupReach, wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, SCHEME_ROWS, schemeSwitchFor, buildCleanPad, CLEAN_PAD, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, buildGearTable, GEAR_TABLE, tableNade } from './stage-furniture.mjs';
 import { poolFloor, poolView, drawChimes } from './pool-view.mjs';
 import { bellHand } from './bell-grip.mjs';
 import { StageFlag } from './stage-flag.mjs';
@@ -93,7 +94,7 @@ import { FLOWER_BUTTON, HEADS_BUTTON, atFlower, stoneEnabled } from './bank-ston
 import { RACK, ROCKET_BUTTON, MOVES, isLauncher } from './raxette.mjs';
 import { saberLines, timingLabel } from './raxette-preview.mjs';
 import { saberSocket, saberRack, drawSabers } from './saber-model.mjs';
-import { flowerSocket, flowerStone, headsSocket, headsStone, rocketSocket, rocketStone, stoneMesh, stonePlane } from './stone-plug.mjs';
+import { flowerSocket, flowerStone, headsSocket, headsStone, rocketSocket, rocketStone, stoneMesh, stonePlane, band } from './stone-plug.mjs';
 import { drawFlowerFire } from './flower-fire.mjs';
 import { drawFlowerGarden } from './flower-garden.mjs';
 import { FLOWER_KIND, drawFlower, flowerStage, flowerStats, isFlowerGun, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
@@ -481,7 +482,7 @@ import { broadcastMark, raxMarkTiny } from './rax-mark.mjs';
 import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
 import { JUNGLE_ROOM, paintJungle, paintHole } from './jungle.mjs'; // 🌴 the mission behind the door in the bowl's wall
 import { JUNGLE_STONE, doorGap, doorOpen } from './jungle-door.mjs';
-import { jungleSocket, jungleStone, jungleNormal, doorway, doorLeaf, leafSlide } from './jungle-door-paint.mjs';
+import { jungleSocket, jungleStone, doorway, doorLeaf, leafSlide } from './jungle-door-paint.mjs';
 import { ballOf } from './planet.mjs';
 import { GIB_ROOM, PARTITIONS, partition, latticeCentre, sightOffset } from './partitions.mjs';
 import { middle as cubeMiddle } from './lattice.mjs';
@@ -1248,12 +1249,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
     textures.register(name, paint);
   }
   const drawCovers = stoneCover(flagstoneMaterial);
-  const stoneNormals = { soccer: stonePlane(SERVE).normal, flower: stonePlane(FLOWER_BUTTON).normal, heads: stonePlane(HEADS_BUTTON).normal, saber: stonePlane(RACK).normal, obby: stonePlane(OBBY_BUTTON).normal, rocket: stonePlane(ROCKET_BUTTON).normal };
+  const stoneFrames = new Map();
+  for (const [name,site] of Object.entries({soccer:SERVE,flower:FLOWER_BUTTON,'flying-heads':HEADS_BUTTON,
+      saber:RACK,obby:OBBY_BUTTON,rocket:ROCKET_BUTTON,jungle:JUNGLE_STONE})) {
+    const {normal,rim} = stonePlane(site);
+    // Only the hairline keeps its colour in deep shade. The engraving,
+    // mineral face and bevel still take light from the court.
+    const edge = screen(model(({quad})=>band(quad,rim(.873,-.028),rim(.852,-.028),0x72958f)));
+    stoneFrames.set(name,{normal,edge});
+  }
   let nudgeFor = null, nudgeAt = 0;
   const drawObby = obbyStones(flagstoneMaterial);
   const drawFlowerStone = flowerStone(flagstoneMaterial);
   const drawHeadsStone = headsStone(flagstoneMaterial);
   const drawJungleStone = jungleStone(flagstoneMaterial); // 🚪
+  const drawHatches = hatchModels(flagstoneMaterial);
   const drawRack = saberRack(flagstoneMaterial);
   const drawRocketStone = rocketStone(flagstoneMaterial);
   const obbyLights = [];
@@ -4414,7 +4424,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     bowlScheme = null,
     readyStone = null,
-    rockets = [], balloons = null, flower = null, flowerPaint, flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, mission = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
+    rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, mission = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
     members = [], tagMembers = members, departures = [], gibEvent = null,
     self = null,
@@ -4518,7 +4528,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     board = [], // 📋 [kills, deaths] by seat, for the board on the clock tower
     enemiesLeft = 0,
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
-    wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onFootfall = null, onSplash = null, onBubbles = null, onDevice = null, devicePreview = 0, wheelDevice = null, droneBody = -1, droneLocation = null, sheetCursor = null,
+    wave = 0, waveElapsed, waveScore = null, waveTick = 0, headsRound = null, onVitals = null, onFootfall = null, onSplash = null, onBubbles = null, onDevice = null, devicePreview = 0, wheelDevice = null, droneBody = -1, droneLocation = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
     nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, episodeCamera = false, episodeHud = null, agentFlying = false, agentWorking = false, nowPlaying = null, seatNotice = null, phonesLink = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
@@ -5548,6 +5558,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ? flowerLights(flower, worldTime, !!reducedMotion?.matches, flowerBeat) : null;
     const towerMat = roomKey === STAGE && stageScheme === 'tower-trampoline';
     const combatRoof = roomKey === STAGE && stageScheme === 'flying-heads';
+    const hatchesOpen = combatRoof && headsRound && !headsRound.result;
+    const launcherBay = duel?.kind==='rocket' && !duel.result;
+    const loanSite = launcherBay ? ROCKET_BUTTON : flower && flowerStage(flower)!=='down' ? FLOWER_BUTTON : null;
+    const loanKind = launcherBay ? isLauncher : isFlowerGun;
+    const loanAge = !loanSite ? 0 : launcherBay
+      ? waveTick-(items?.reduce((t,it)=>isLauncher(it.id) ? Math.min(t,it.issuedAt ?? waveTick-HZ) : t,waveTick) ?? waveTick-HZ)
+      : waveTick-flower.startedAt*HZ;
+    const availableBay = loanSite && (!launcherBay || duel.startedAt==null) && !holding && seat>=0 ? loanSite : null;
+    let offerGun = !!availableBay || (launcherBay && duel.startedAt==null);
+    const courtLight = flowerLight || (ship && headsRound && !blueprint && !daylight && !orbit && !xr?.mixed
+      ? headsLights(headsRound,waveTick,heads,!!reducedMotion?.matches) : null);
     const paintedBowl=roomKey===STAGE && bowlPaint;
     if (paintedBowl?.loading) {
       const tip = chalkLocal.at(-1) || sprayAim;
@@ -5580,10 +5601,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     radioLook = radioSeen;
     const worldWaves = { pulse, ...projectRadio(projector, radioSeen), radio: radioSeen, sx: projector.sx, sy: projector.sy, lens: projector.lens };
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
-    const lights = bowlLights(blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball, flowerLight);
-    const volumes = ship && practice && projector.card && !blueprint && !daylight && !orbit
+    const lights = bowlLights(blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball, courtLight);
+    const volumes = ship && (practice || hatchesOpen) && projector.card && !blueprint && !daylight && !orbit
       ? lightVolumes.begin(projector,worldTime,!!reducedMotion?.matches,qualityLevel) : null;
-    if (volumes) bowlVolumes(volumes,lights,flowerLight);
+    if (volumes) bowlVolumes(volumes,lights,courtLight);
     const worldScale = WORLD_SCALES[qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
     const core = !parked && !headset && !orbit && !ff1Player && !replaying && !camera?.focalLength &&
@@ -5768,10 +5789,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drawMidlife(projector, depth, aspect, now/1000, reducedMotion?.matches, me.swimLook ?? me, display, me.pop);
       if (marquee) drawMarquee(projector, depth, marquee, now, reducedMotion?.matches);
       const shop = showShop(display);
+      // A team wipe goes straight into the Gib Shop transition. Keep the
+      // result visible here too, clear of the centre opening and shop.
+      if (roomHud && headsRound?.result && !bare && !prompt?.open && !shop) {
+        const panel = headsPanel(headsRound,waveTick,0,false,true,
+          (id,w,h)=>hudPack.claim(id,{x:Math.round((W-w)/2),y:hud.safeY,w,h}),markerFace,flip,hud.unit,W,H);
+        if (panel) projector.overlay(panel,W,H);
+      }
       if (thumb && stickRadius) projector.overlay(model(({rect})=>drawThumb(flip(rect))),W,H);
       if (canvas.raxStats) {
         canvas.raxStats.grid = {width:W, height:H};
-        canvas.raxStats.hudRegions = stats || inspectHud ? (shop ? [shop.region] : []) : undefined;
+        canvas.raxStats.hudRegions = stats || inspectHud ? (shop ? [shop.region] : hudPack.taken) : undefined;
         canvas.raxStats.tvMode = tvMode;
       }
       if (lensNow) Object.assign(lensNow, {
@@ -5863,15 +5891,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // Keep sky layers at successive far-depth values. At this distance the
       // flat dome cuts through the lights and depth precision can erase the glow.
       // The haze over the distant lights follows the show into twilight.
-      if (flowerLight) {
-        const {open,score:{lamp}}=flowerLight;
+      if (courtLight) {
+        const {open,score:{lamp}}=courtLight;
         for (let i=0;i<3;i++) sky[i]+=((i===2 ? .24 : .045)+.105*lamp[i]-sky[i])*open;
       }
       // Give the halos room in front of the dome. At sky distance the
       // packed depth can put the bulb slightly behind its own diamond.
-      const skyLamp=flowerLight && volumes && qualityLevel<2 &&
+      const skyLamp=courtLight && volumes && qualityLevel<2 &&
         lightTransform(eye.x,eye.y,eye.z,skyPose?.yaw,skyPose?.pitch,.96*SKY_SCALE,skyPose?.roll);
-      const layers = roomSky = flowerDome(skyDome(skyStep), flowerLight,skyLamp &&
+      const layers = roomSky = flowerDome(skyDome(skyStep), courtLight,skyLamp &&
         ((p,color,level)=>volumes.glint(skyLamp(p),250*SKY_SCALE,color,level)));
       // 🌌 (The sky's layers go to the card with the rest that stays still, each at its own far depth: `skyLayer`. They were kept in the page for that depth's sake, 1,600 faces a view turned every frame: 2026-12-06. In a headset, and where the card keeps nothing, they are drawn here and their depths written over, as before.)
       for (let i = 0; i < layers.length; i++) {
@@ -6200,30 +6228,36 @@ export async function createView(canvas, onSubmit, onRainHits) {
           try { draw(railMesh(eye,projector.forward,pixel)); }
           finally { projector.thin = thin; projector.resident = resident; }
         }
-        if (bowl && BARE_STAGE) {
+        if (bowl && BARE_STAGE) drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
+        if (bowl && hatchesOpen) {
+          drawHatches(draw,waveTick-headsRound.start,reducedMotion?.matches,volumes);
+          drawJungleStone(draw,false,false,false);
+        } else if (bowl && BARE_STAGE) {
           // Nudge the stone along the slope normal. Reduced motion gives it a fixed offset.
           if (readyStone !== nudgeFor) { nudgeFor = readyStone; nudgeAt = now; }
-          const nudged = (name, normal) => {
-            if (readyStone !== name) return draw;
-            const d = reducedMotion?.matches ? .014 : .012 + .008 * Math.sin(now / 260) + .035 * Math.exp(-(now - nudgeAt) / 200);
+          const nudged = name => {
+            const {normal,edge} = stoneFrames.get(name);
+            const d = readyStone !== name ? 0 : reducedMotion?.matches ? .014 : .012 + .008 * Math.sin(now / 260) + .035 * Math.exp(-(now - nudgeAt) / 200);
+            if (!bowlScheme && projector.card) draw(edge,normal.x*d,normal.y*d,normal.z*d);
+            if (!d) return draw;
             return (mesh, x = 0, y = 0, z = 0, ...rest) => draw(mesh, x + normal.x * d, y + normal.y * d, z + normal.z * d, ...rest);
           };
-          drawCovers(nudged('soccer', stoneNormals.soccer), soccer, raxball, stoneEnabled(bowlScheme, 'soccer'));
-          drawFlowerStone(nudged('flower', stoneNormals.flower), flower, worldTime, stoneEnabled(bowlScheme, 'flower'));
-          drawHeadsStone(nudged('flying-heads', stoneNormals.heads), stoneEnabled(bowlScheme, 'flying-heads'),
+          drawCovers(nudged('soccer'), soccer, raxball, stoneEnabled(bowlScheme, 'soccer'));
+          if (loanSite) drawHatches(draw,loanAge,reducedMotion?.matches,volumes,loanSite);
+          if (loanSite!==FLOWER_BUTTON) drawFlowerStone(nudged('flower'), flower, worldTime, stoneEnabled(bowlScheme, 'flower'));
+          drawHeadsStone(nudged('flying-heads'), stoneEnabled(bowlScheme, 'flying-heads'),
             readyStone === 'flying-heads', bowlScheme === 'flying-heads');
-          drawRack(nudged('saber', stoneNormals.saber),duel,stoneEnabled(bowlScheme, 'saber'));
-          drawRocketStone(nudged('rocket',stoneNormals.rocket),duel,stoneEnabled(bowlScheme,'rocket'),readyStone==='rocket');
+          drawRack(nudged('saber'),duel,stoneEnabled(bowlScheme, 'saber'));
+          if (!launcherBay) drawRocketStone(nudged('rocket'),duel,stoneEnabled(bowlScheme,'rocket'),readyStone==='rocket');
           { // 🚪 The palm stone, and the stones of the bank parted round it while the door is open (jungle-door.mjs).
             const tick = worldTime * HZ, gap = doorGap(jungleDoor, tick, jungleDoorOpened);
             if (gap > 0) {
               draw(wallDoorway ||= doorway());
               wallLeaves ||= [doorLeaf(flagstoneMaterial, -1), doorLeaf(flagstoneMaterial, 1)];
               for (const side of [-1, 1]) { const at = leafSlide(side, gap); draw(wallLeaves[side < 0 ? 0 : 1], at.x, 0, at.z); }
-            } else drawJungleStone(nudged('jungle', jungleNormal), true, readyStone === 'jungle', doorOpen(jungleDoor, tick));
+            } else drawJungleStone(nudged('jungle'), true, readyStone === 'jungle', doorOpen(jungleDoor, tick));
           }
-          drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
-          padInk=drawObby(nudged('obby', stoneNormals.obby), obby, obbyTick, reducedMotion?.matches,
+          padInk=drawObby(nudged('obby'), obby, obbyTick, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
             !xr && obby ? (x,y,z,radius,level)=>{
               // Only the down-firing cone moves the air. Keep the pen still
@@ -6369,7 +6403,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const ballDt = ballSeen === null ? 0 : Math.min(0.1, (now - ballSeen) / 1000);
     ballSeen = now;
     const matchInk = raxball && (lensNow || backend === 'canvas2d') && !daylight && !xr;
-    if (matchInk && lensNow && !bare) lensNow.ring ??= [0,1,1,1];
+    const headInkOn = hatchesOpen && !bare && !daylight && !xr && (lensNow || backend==='canvas2d');
+    if ((matchInk || headInkOn) && lensNow && !bare) lensNow.ring ??= [0,1,1,1];
     function drawBall(ball) {
       const {id,x,y,z} = ball;
       if (!ballRoll.has(id)) ballRoll.set(id,rollingBall(ballFor()));
@@ -6599,7 +6634,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         deckReceiver=receiver;
         if (scenery) scenery.wavePlatforms = boards;
       }
-      if (combatRoof) {
+      if (combatRoof && !hatchesOpen) {
         const doorHeight = raisedDecks ? wavePlatformTop(wave, waveElapsed) : 0;
         const doors = new Map();
         for (const o of objects) if (o.stageSlot != null && !doors.has(o.stageSlot)) doors.set(o.stageSlot, o);
@@ -6710,6 +6745,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // In hand: follow the holder's aim; loose: tumble with its spin.
         const onRack = practice && it.holder < 0 && object.shelf && it.x === object.x && it.z === object.z && Math.abs(it.y - object.shelf) < .02;
         let at = it, yaw = onRack ? Math.PI / 2 : (now / 1000) * (it.spin || 0), pitch = 0;
+        if (it.onHatch) {
+          yaw = Math.atan2(it.x,it.z)+Math.PI/2;
+          if (!reducedMotion?.matches) {
+            const bob = Math.sin(worldTime*3+it.stageSlot);
+            at = {...it, y:it.y+.038*bob};
+            pitch = .035*bob;
+          }
+        }
         const holder = it.holder >= 0 ? (it.holder === seat && me ? me : players[it.holder]) : null;
         const gunRaise = holder && object.item === 'shoot'
           ? (it.holder === seat && !replaying ? ownRaise : aimWeight(holder.aimRaise || 0)) : 0;
@@ -6863,7 +6906,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
             yaw = Math.atan2(dx,dz);
             pitch = -Math.atan2(dy,Math.hypot(dx,dz));
           }
-          const carry = carryPose(displayedGuns.get(object.id), { x: at.x, y: at.y, z: at.z, yaw, pitch }, it.holder, now);
+          const loan = loanSite && it.issuedAt!=null && loanKind(it.id) && !reducedMotion?.matches && !xr
+            ? loanPose(loanSite,waveTick-it.issuedAt) : null;
+          const carry = carryPose(displayedGuns.get(object.id), { x: at.x, y: at.y, z: at.z, yaw, pitch }, it.holder, now,loan);
           if (it.grabber != null && it.holder < 0) {
             carry.hand = it.grabber;
             carry.reach = it.reach * it.reach * (3 - 2 * it.reach);
@@ -6949,10 +6994,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // ✏️ A weapon lying loose is ringed by the lens: its outline drawn in the picture round what is seen of it (lens-host.mjs), a stencil's line that fits the form.
           const loosePickup = pickupAvailable(it) && (object.item==='shoot' || tableNade(object));
           const ringed = loosePickup && !!lensNow && projector.marks;
-          if (loosePickup && object.code) codeTags.push({compact:object.item!=='shoot', id: 'g' + it.id, x: at.x, y: at.y - 0.05, z: at.z, code: object.code, weapon: true }); // (under it: its goal marker, the icon and its metres, stands over it; 2026-12-03, @jeffrey: "can the metered distance and $ labels not overlap")
+          if (loosePickup && !it.onHatch && object.code) codeTags.push({compact:object.item!=='shoot', id: 'g' + it.id, x: at.x, y: at.y - 0.05, z: at.z, code: object.code, weapon: true }); // (under it: its goal marker, the icon and its metres, stands over it; 2026-12-03, @jeffrey: "can the metered distance and $ labels not overlap")
           projector.ringed = ringed;
           const shown = daylight && object.item === 'shoot' ? gunSprite(object.geometry, made, darkOutline) : made;
           draw(shown, at.x, at.y, at.z, yaw, pitch, 1, gunRoll, true, made);
+          if (offerGun && loanKind(it.id) && loanAge>HZ*.4) {
+            // This copy belongs to the panel. A press assigns the next
+            // loan on the server, without a loose gun on the floor.
+            const age = reducedMotion?.matches ? .25*HZ : Math.min(.25*HZ,loanAge-.4*HZ);
+            const bay = loanPose(loanSite,age).pose;
+            ringPickup(it.id,()=>draw(shown,bay.x,bay.y,bay.z,bay.yaw,0,.92,0,true,made));
+            if (!(lensNow && projector.marks)) draw(outlineOf(object,0),bay.x,bay.y,bay.z,bay.yaw,0,.92);
+            offerGun=false;
+          }
           projector.ringed = false;
           if (ringed) {
             // (It glistens, its yellow going to white and back; and now and then, for a blink, it glitches to cyan and magenta.)
@@ -7345,12 +7399,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         draw(biteWarning, hx, hy + radius + 0.36, hz, 0, 0, 1, 0, false);
       }
       const formed = formedEnemy(age);
+      if (headInkOn && volumes) volumes.glint([hx,hy,hz],1.1,[1,.19,.38],.3*formed);
       if (formed < 1) draw(enemyArrivalMesh, hx, hy, hz, formed * 2.2, 0, 2 - formed);
+      if (headInkOn) projector.ringed='rival';
       // Authored enemy meshes turn with their shared collision geometry.
       const own = kind ? enemyBody(kind, stage || 0) : null;
       if (own) {
         const frame = sourceFrame(own, worldTime);
           drawActor(filmSource(own, worldTime, frame.vertices), hx, hy - (bossBody(kind,stage)?.centerY ?? ENEMIES[kind].centerY ?? 0) * formed, hz, (hyaw * Math.PI) / 180, 0, formed, 0, frame.boxes);
+        projector.ringed=false;
         continue;
       }
       // (Each its own: the jaw works, it rolls from side to side as it comes, the light inside it flickers through its eyes and mouth, and it leaves a trail of colour behind it.)
@@ -7358,6 +7415,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const jaw = Math.sin(jawPhase(worldTime, n)) > 0 ? 1 : 0, hot = Math.sin(t * 23) > 0.2 ? 1 : 0;
       const y = hy + Math.sin(now / 130 + hx) * 0.06, yaw = (hyaw * Math.PI) / 180;
       drawActor(enemyHeads[jaw * 2 + hot], hx, y, hz, yaw, Math.sin(t * 2.3) * 0.18, 2.4 * formed, Math.sin(t * 3.1) * 0.35);
+      projector.ringed=false;
       if (sparkles.length < 380 && Math.random() < 0.55)
         sparkles.push({ x: hx - Math.sin(yaw) * 0.4 + (Math.random() - 0.5) * 0.3, y: y + (Math.random() - 0.5) * 0.3, z: hz - Math.cos(yaw) * 0.4 + (Math.random() - 0.5) * 0.3,
           vx: (Math.random() - 0.5) * 0.4, vy: 0.3 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.4, spin: (Math.random() - 0.5) * 8, born: performance.now(), life: 500 + Math.random() * 500, model: HEAD_TRAIL[(n + Math.floor(now / 90)) % HEAD_TRAIL.length] });
@@ -8680,9 +8738,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const touchTargeting = input === 'touch' && pointerSource !== 'mouse';
       const lockVerb = holding?.item === 'shoot' ? 'hunt' : 'watch', padLock = '[RB] ' + lockVerb;
       const trackHint = holding?.item === 'shoot' ? '{tab} hunt nearest' : '{caps} watch nearest';
+      const pickupHint = (it) => Math.hypot(it.x-me.x,it.y+.16-me.y,it.z-me.z)>pickupReach(it)
+        ? 'walk up' : touchTargeting ? 'tap to grab' : pad ? '[RT] grab' : '{f} grab';
+      const focusGun = hatchesOpen && !gunEquipped && focusTargetable && items.find(it=>it.id===focusObject?.id && it.kind==='shoot' && pickupAvailable(it));
       const whose = (o) =>
         o.bay !== undefined ? bayOffer(o) : o.panel || o.screen || (o.wall && !o.far)
           ? touchTargeting ? 'focus' : pad ? `${spectator ? '[X]' : '[RB]'} go in` : '{f} go in'
+          : focusGun ? pickupHint(focusGun)
           : focusTargetable ? touchTargeting ? 'tap to ' + lockVerb : pad ? padLock : trackHint
           : pad && o.id === removableBuild ? '[RB] + hold [B] remove'
           : !o.aimTarget && !o.wall && owner && o.owner === owner && !pad && !touchTargeting && holding?.item !== 'shoot' ? '{g} change' : '';
@@ -10320,7 +10382,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 📍 The goal's own place in the room: a marker over it when it is in view (a chevron that bobs, the word and the metres), and when it is not, the same at the screen's edge on the side to turn to. A nudge toward it.
     if ((goal?.at || contacts.length || (me && eyes.length)) && !fallingNow && !bare && !xr && !radial && !prompt?.open) {
-      const targets = contacts.map(([, x, y, z, , kind = 'head', stage = 0]) => ({ x, y, z, kind, stage }));
+      const targets = (hatchesOpen ? groundEnemies : contacts).map(([, x, y, z, , kind = 'head', stage = 0]) => ({ x, y, z, kind, stage }));
       if (goal?.at) targets.push(goal.at);
       if (me) for (const d of eyes) {
         if (Math.hypot(d.x-me.x,d.y-me.y,d.z-me.z) < 22) targets.push({ x: d.x, y: d.y, z: d.z, drone: true });
@@ -10505,7 +10567,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         meshPlate('flower', panel);
         projector.overlay(panel, W, H);
       });
-      if (roomHud && enemiesLeft > 0 && !bare && !fallingNow && !prompt?.open) encounterPanels.push(place => {
+      if (roomHud && headsRound && !bare && !prompt?.open && (headsRound.result || !fallingNow)) encounterPanels.push(place => {
+        const panel = headsPanel(headsRound,waveTick,enemiesLeft,gunEquipped || seat<0,!!reducedMotion?.matches,place,markerFace,flip,hud.unit,W,H);
+        if (panel) projector.overlay(panel,W,H);
+      });
+      if (roomHud && !headsRound && enemiesLeft > 0 && !bare && !fallingNow && !prompt?.open) encounterPanels.push(place => {
         const { unit } = hud, number = String(wave), left = enemiesLeft + ' left';
         const labelWidth = smallWidth('wave') + smallWidth(number) + smallWidth(left) + 8;
         const beat = waveScore?.gapTicks ? (waveTick - waveScore.tick) / waveScore.gapTicks : -1;
@@ -13593,9 +13659,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('density', m, W, H, false, { avoid: [...nameBounds, ...markerObstacles] });
     }
     if (scanning) drawScanMarks();
-    if (raxball && objective?.name === 'RAX BALL' && !bare && !xr && !scanning &&
+    const pointers = raxball && objective?.name === 'RAX BALL' ? raxball :
+      me?.alive && !replaying && !fallingNow && combatGuide(me,seat,hatchesOpen,items,heads,gunEquipped,flowerParts,duel,players,availableBay);
+    if (pointers && !bare && !xr && !scanning &&
         !daylight && !prompt?.open && !chat?.open && !wristOpen && !radial && !deckIn) {
-      const {mesh,spots} = ballEffects.matchPointers(raxball,projector,players,seat,W,H,hud,hudPack,
+      const {mesh,spots} = ballEffects.matchPointers(pointers,projector,players,seat,W,H,hud,hudPack,
         [...nameBounds,...markerObstacles,...hudParts]);
       if (mesh.length) projector.overlay(mesh,W,H);
       if (inspectHud || stats) hudParts.push(...spots);

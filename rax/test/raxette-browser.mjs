@@ -101,6 +101,7 @@ try {
   await delay(340);
   await snap(a,'waiting');
   const b=await enter('ice');
+  if (rockets) await b.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='rocket-gun'),null,{timeout:4500});
   await snap(b,'join');
   await press(b);
   await a.waitForFunction(()=>rax.state().duel?.phase==='countdown');
@@ -108,6 +109,7 @@ try {
   await delay(800);
   await snap(a,'countdown');
   await a.waitForFunction(()=>rax.state().duel?.phase==='fight');
+  if (rockets) await a.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='rocket-target'||r.id==='target-bracket'),null,{timeout:4500});
   await snap(a,'fight');
   const first=await report(a), second=await report(b);
   console.log('fight',first.body,second.body);
@@ -174,6 +176,13 @@ try {
     assert.ok(Math.hypot(first.body.x-second.body.x,first.body.z-second.body.z)>12);
     assert.match(await a.evaluate(()=>rax.describe()),/Rocket Fight/);
     assert.ok(!first.hud.includes('trigger-keys'),'the launcher cannot be dropped mid-round');
+    if (input==='click') {
+      // Releasing the initial lock should hand off to the offscreen pointer.
+      await b.keyboard.press('Tab');
+      await b.evaluate(yaw=>raxLook({yaw,pitch:0}),Math.atan2(second.body.x-first.body.x,second.body.z-first.body.z)*180/Math.PI);
+      await b.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='rocket-target-edge'),null,{timeout:4500});
+      await snap(b,'edge');
+    }
     const gun=m.held(first.seat);
     const fired=[];
     const launch=m.fireGun.bind(m);

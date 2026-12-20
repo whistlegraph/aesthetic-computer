@@ -30,7 +30,7 @@ export function playingScheme(m) {
 
 const roundFields = [
   'tick','phase','until','winner','eventId','wave','waveChangedAt','openingWaveAt',
-  'headsOwed','headAt','headId','headQueue','bossOwed','drones','flower','lastFlower',
+  'headsRound','headsOwed','headAt','headId','headQueue','bossOwed','drones','flower','lastFlower',
   'practiceDrone','trainingSpawn','nextPracticeDrone','trainingSupplyAt',
   'lastWash','washedWrist','waveItems','backwash','paintFlights','bikes','bikeId','skim','looseSkims','nextSkim',
 ];
@@ -38,7 +38,7 @@ const progressFields = ['kills','deaths','bops','combo','pending','best','pop','
   'skimId','skimCooldown','flowerFought'];
 const itemFields = ['id','kind','holder','wearer','ammo','spent','x','y','z','vx','vy','vz',
   'spin','ready','awayUntil','rackAt','fuseAt','issuing','chalkLeft','hp','thrownBy','lyingSince','stageSlot',
-  'loot','popAt'];
+  'onHatch','issuedAt','loot','popAt'];
 const projectileFields = ['x','y','z','vx','vy','vz','dir','owner','born','id','safeUntil','bounces','rox','weaponId','tally'];
 
 // A checksum catches torn writes. Also reject incompatible records before
@@ -134,6 +134,10 @@ function restore(room, run, returned, pausedMs) {
   const loot=run.items.filter(it=>it.loot==='obby' && it.kind==='wings' &&
     /^obby-wings-\d+$/.test(it.id) && (it.wearer<0 || returned.has(it.wearer)));
   if (loot.length && m.stageScheme==='practice') m.setLoot(loot.map(it=>it.id));
+  // A missing borrower leaves a spare in the back, never a second gun
+  // on the same tray. Restore all other trays before filling any gaps.
+  if (m.headsRound) for (const it of m.items.values()) if (it.stageSlot != null)
+    Object.assign(it,{onHatch:false,awayUntil:Infinity,rackAt:null,y:-50});
   for (const saved of run.items) {
     const it = m.items.get(saved.id);
     if (!it || saved.kind !== it.kind || unclaimed.has(it.id)) continue;
@@ -142,6 +146,7 @@ function restore(room, run, returned, pausedMs) {
     if (saved.awayUntil === null) it.awayUntil = Infinity;
     if (!returned.has(it.thrownBy)) it.thrownBy = -1;
   }
+  if (m.headsRound) for (const it of m.items.values()) if (it.awayUntil === Infinity && it.stageSlot != null) m.deal(it);
   for (const {seat,stowed,waiting} of run.players) {
     const s = m.seats[seat];
     if (s && waiting) m.flowerWaiting.add(s);
@@ -171,7 +176,7 @@ function restore(room, run, returned, pausedMs) {
         for (const seat of seats) {
           const gun = m.held(seat);
           const saved = run.items.find(it=>it.id===gun.id && it.holder===seat);
-          if (saved) Object.assign(gun,pick(saved,['ammo','ready']));
+          if (saved) Object.assign(gun,pick(saved,['ammo','ready','issuedAt']));
         }
       } else if (fighting && Array.isArray(duel.moves) && duel.moves.length === 2 && duel.moves.every(move =>
         move === null || (Object.hasOwn(MOVES,move.name) && Number.isSafeInteger(move.at) &&

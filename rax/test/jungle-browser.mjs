@@ -22,7 +22,10 @@ try {
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const base = 'http://127.0.0.1:' + app.server.address().port;
-  browser = await chromium.launch({ channel: process.env.RAX_CHROME_CHANNEL || undefined, args: process.env.RAX_GL ? [] : ['--disable-webgl'] });
+  const gl = !!process.env.RAX_GL;
+  const args = !gl ? ['--disable-webgl'] : process.platform === 'linux'
+    ? ['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist'] : [];
+  browser = await chromium.launch({ channel: process.env.RAX_CHROME_CHANNEL || undefined, args });
   if (capture) await mkdir(capture, { recursive: true });
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   page.on('pageerror', (e) => errors.push(e.message));
@@ -37,7 +40,8 @@ try {
   // Stand the body somewhere, as the server has it, and let the page hear of it.
   const stand = async (room, at) => { Object.assign(body(room), { vx: 0, vz: 0, pitch: 0, ...at }); await delay(700); };
 
-  await page.goto(base + '/');
+  await page.goto(base + (gl ? '/?gl=1&fovea=0' : '/'));
+  if (gl) await page.waitForFunction(() => document.querySelector('#game').raxStats?.backend==='webgl2');
   await until('a body in the pool', () => !!body(STAGE));
   await until('down out of the sky, on the court or in the water', () => { const b = body(STAGE); return !b.skyEntry && (b.onGround || b.swimming); }, 30000);
   const look = (yaw) => page.evaluate((yaw) => window.rax.look({ yaw, pitch: 0 }), yaw);

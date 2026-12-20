@@ -416,7 +416,7 @@ function controlAction(key, c) {
       return c.saber==='join' ? 'duel' : 'take saber';
   }
   if ((c.soccer || c.obby || c.flower || c.flyingHeads) && !c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT'))
-    return c.flyingHeads ? 'start waves' : typeof c.flower === 'number' ? 'fight' : c.flower || (c.obby==='wings' ? 'take' : c.obby ? 'raise' : 'serve');
+    return c.flyingHeads ? 'spin' : typeof c.flower === 'number' ? 'fight' : c.flower || (c.obby==='wings' ? 'take' : c.obby ? 'raise' : 'serve');
   if (c.swimming && !c.docked) {
     if (['LS','w','a','s','d'].includes(key)) return 'swim';
     if (['shift','ctrl','c'].includes(key) || (key === 'B' && !c.locked)) return 'dive';

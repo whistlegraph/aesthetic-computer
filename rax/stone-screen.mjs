@@ -57,9 +57,11 @@ function mineral() {
         const i = y*256+x, d = x-x0;
         const shine = 16/(1+d*d*.002)+27/(1+d*d*.32)+11/(1+(d-10)*(d-10)*.6);
         const value = base[i]+row+shine;
-        pixels[4*i] = value;
-        pixels[4*i+1] = value+5;
-        pixels[4*i+2] = value+10;
+        // Match the sea glass tint on the game stones. Awake screens
+        // still display the original artwork, including its whites.
+        pixels[4*i] = value*.93;
+        pixels[4*i+1] = value+16;
+        pixels[4*i+2] = value+11;
         pixels[4*i+3] = 255;
       }
     }

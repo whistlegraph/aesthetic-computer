@@ -109,15 +109,16 @@ export function flippingGun(player, base, pose, aim) {
 
 // Carry one visible model through a change of ownership. A rapid second
 // handoff starts at the last drawn pose, while the destination keeps moving.
-export function carryPose(previous, target, holder, now) {
+export function carryPose(previous, target, holder, now, loan=null) {
   let from = previous?.from, began = previous?.began, startReach = previous?.startReach || 0;
   const recent = previous && now - previous.time < 500;
   if (!recent) from = null;
   else if (previous.holder !== holder) { from = previous.pose; began = now; startReach = previous.reach; }
-  const t = from ? Math.min(1, Math.max(0, (now - began) / 230)) : 1;
-  const weight = t * t * (3 - 2 * t);
+  if (loan) { from=loan.pose; startReach=0; }
+  const t = loan ? 1 : from ? Math.min(1, Math.max(0, (now - began) / 230)) : 1;
+  const weight = loan ? loan.t : t * t * (3 - 2 * t);
   let pose = target;
-  if (from && t < 1) {
+  if (from && weight < 1) {
     const mix = key => from[key] + (target[key] - from[key]) * weight;
     const turn = Math.atan2(Math.sin(target.yaw - from.yaw), Math.cos(target.yaw - from.yaw));
     pose = { x: mix('x'), y: mix('y'), z: mix('z'), pitch: mix('pitch'), yaw: from.yaw + turn * weight };

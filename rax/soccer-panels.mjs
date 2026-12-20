@@ -154,9 +154,9 @@ export function stoneCover(texture) {
   // The winning stone keeps its own irregular outline. The warm inner
   // edge stays visible as the lid slides back and when the pool fills.
   const trim = model(({quad}) => {
-    band(quad,rim(.96,-.022),rim(.928,-.016),[0xc4470a,0xc4470a,0xff9d26,0xff9d26]);
-    band(quad,rim(.928,-.016),rim(.893,-.021),[0xffb319,0xffb319,0xfffaca,0xfffaca]);
-    band(quad,rim(.893,-.021),rim(.893,-.19),[0xffef80,0xffef80,flame,flame]);
+    band(quad,rim(.982,-.018),rim(.928,-.012),0x23193e);
+    band(quad,rim(.928,-.012),rim(.852,-.017),[0xffad16,0xffad16,0xffffc8,0xffffc8]);
+    band(quad,rim(.852,-.017),rim(.852,-.19),[0xffef80,0xffef80,flame,flame]);
   });
   return (draw,panels,game,enabled = true) => {
     if (!enabled) return draw(plain,0,0,0);

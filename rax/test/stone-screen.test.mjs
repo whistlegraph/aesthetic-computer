@@ -19,6 +19,8 @@ test('the screens share one glint, but a wake gesture belongs to just one screen
   assert.equal(a.cover,saver);
   assert.equal(b.cover,saver);
   assert.equal(saver.frame,1);
+  const [r,g,b0,alpha]=saver.pixels.subarray(0,4);
+  assert.ok(r<b0 && b0<g && g-r<36 && alpha===255,'sleeping glass shares the tint of the active stones');
   a.act('touch',4,4,'touch',3);
   paint.display(a,++now,false);
   assert.equal(a.cover,null);

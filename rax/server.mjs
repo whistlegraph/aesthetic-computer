@@ -37,6 +37,7 @@ import { GeographyStore, fromWorld, BLOCK, LOTS, lot, blockAt, blockId, blockInd
 import { edgeAt, landing, SPAN, wrap, onLap } from './park.mjs';
 import { createHorde, ZOMBIE } from './horde.mjs';
 import { createBowlSoccer } from './bowl-soccer.mjs';
+import { HATCH_HOMES } from './heads-round.mjs';
 import { saberEvent } from './raxette.mjs';
 import { tide } from './bowl-ship.mjs';
 import { createDispenser, clearPass, DISPENSER_WALL, MAX_BALLS, FLIGHT_TICKS, carry as carryBall, liftOf } from './ball.mjs';
@@ -181,6 +182,7 @@ const fixedAssets = new Map([
     [`/sounds/silver-room-${name}.wav`, [`sounds/silver-room-${name}.wav`, 'audio/wav']],
   ]),
   ['/sounds/bowl-groove.wav', ['sounds/bowl-groove.wav','audio/wav']],
+  ['/sounds/heads-voice.mp3', ['sounds/heads-voice.mp3','audio/mpeg']],
   ['/sounds/flower-voices.mp3', ['sounds/flower-voices.mp3','audio/mpeg']],
   ['/sounds/imab-pop.mp3', ['sounds/imab-pop.mp3','audio/mpeg']],
   ['/sounds/park-wheels.wav', ['sounds/park-wheels.wav', 'audio/wav']],
@@ -949,7 +951,9 @@ export function createRaxServer({
   // Keep one old gun elevator per seated player, retaining occupied slots first.
   function syncStageLoadout(match, heldSlots = []) {
     let slots = null;
-    if (match.waves) {
+    store.hatches = match.headsRound ? HATCH_HOMES : null;
+    if (store.hatches) slots = store.hatches.map((_, i) => i);
+    else if (match.waves) {
       const occupied = new Set([...match.items.values()].filter(it => it.stageSlot != null &&
         it.holder >= 0 && match.seats[it.holder]).map(it => it.stageSlot));
       for (const slot of heldSlots) occupied.add(slot);
@@ -4617,7 +4621,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
       }
       for (const [key, room] of rooms) {
         if (room.handoff && handoff.waiting(room)) continue;
-        if (key === STAGE && room.match.waves && store.combatSlots?.length !== room.match.count) syncStageLoadout(room.match);
+        if (key === STAGE && room.match.waves && !room.match.headsRound && store.combatSlots?.length !== room.match.count) syncStageLoadout(room.match);
         // 🚁 Who is looking on here, for rounds to meet; 🏙️ whether a gibbed body has a roof to go to.
         room.match.watchers = [...room.sessions.values()].filter((m) => m.seat < 0 && m.eye && m.eye!==room.match.training?.eye && m.look && Date.now() - m.look.at < 3000 && (m.handle || !(m.settling > Date.now())))
           .map((m) => ({ eye:m.eye, ownerSeat:room.trainerSeat(m),name:m.droneName,x:m.look.x,y:m.look.y,z:m.look.z,yaw:m.look.yaw,lostFans:m.lostFans || 0 }));

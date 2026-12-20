@@ -237,7 +237,7 @@ test('the Flying Heads stone names the use control on keys, touch and each pad',
   assert.equal(headsHint('touch'), 'Tap to start Flying Heads');
   assert.equal(headsHint('pad'), '[RT] to start Flying Heads');
   assert.equal(padHint(headsHint('pad'), 'm30'), '[C] to start Flying Heads');
-  assert.deepEqual(heldControlHints({}, 0, 'pad', ['RT'], {flyingHeads:true}).map(h=>h.action), ['start waves']);
+  assert.deepEqual(heldControlHints({}, 0, 'pad', ['RT'], {flyingHeads:true}).map(h=>h.action), ['spin']);
   assert.ok(table('### Player controls').some(r => r[0].includes('Flying Heads') && r[1] === 'RT'));
 });
 
