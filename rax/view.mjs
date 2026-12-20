@@ -474,7 +474,9 @@ import * as initialLabels from './chat-label.mjs';
 import { handleInk, smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { broadcastMark, raxMarkTiny } from './rax-mark.mjs';
 import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
-import { JUNGLE_ROOM, paintJungle, paintPoolDoor } from './jungle.mjs'; // 🌴 the mission behind the door in the pool
+import { JUNGLE_ROOM, paintJungle, paintHole } from './jungle.mjs'; // 🌴 the mission behind the door in the bowl's wall
+import { JUNGLE_STONE, doorGap, doorOpen } from './jungle-door.mjs';
+import { jungleSocket, jungleStone, jungleNormal, doorway, doorLeaf, leafSlide } from './jungle-door-paint.mjs';
 import { ballOf } from './planet.mjs';
 import { GIB_ROOM, PARTITIONS, partition, latticeCentre, sightOffset } from './partitions.mjs';
 import { middle as cubeMiddle } from './lattice.mjs';
@@ -1243,6 +1245,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const drawObby = obbyStones(flagstoneMaterial);
   const drawFlowerStone = flowerStone(flagstoneMaterial);
   const drawHeadsStone = headsStone(flagstoneMaterial);
+  const drawJungleStone = jungleStone(flagstoneMaterial); // 🚪
   const drawRack = saberRack(flagstoneMaterial);
   const drawRocketStone = rocketStone(flagstoneMaterial);
   const obbyLights = [];
@@ -1266,7 +1269,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, {
           court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS, bowlPaint:bowl,
-          socket: bowl && [SERVE, OBBY_BUTTON, FLOWER_BUTTON, RACK, HEADS_BUTTON, ROCKET_BUTTON], bevel,
+          socket: bowl && [SERVE, OBBY_BUTTON, FLOWER_BUTTON, RACK, HEADS_BUTTON, ROCKET_BUTTON, JUNGLE_STONE], bevel,
         });
         if (tiles) {
           tileMesh = tiles.mesh();
@@ -1292,7 +1295,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         let court = stones;
         if (bowl) {
           court = holed(court, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring);
-          for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket,headsSocket,rocketSocket])
+          for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket,headsSocket,rocketSocket,jungleSocket])
             socket({quad,tri},flagstoneMaterial);
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
@@ -1471,7 +1474,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let lensWater = new LensWater();
   let drawMarquee = initialMarquee;
   let diveBasin = null, diveCliff = null; // 🤿
-  let jungleGround = null, poolDoor = null; // 🌴
+  let jungleGround = null, holeShut = null, holeOpen = null, wallDoorway = null, wallLeaves = null; // 🌴
   // ✨ The glass by the mat, broken (glass.mjs): its shards on the court, and when they were last moved on.
   let glassShards = [], glassShardsAt = 0;
   // ✏️ What is aimed at or locked on to is ringed by the lens, as a loose weapon is: a stencil's line round what is seen of it (lens-host.mjs), in the crosshair's cyan. `targetRinged`: something was, this frame. (2026-12-12, @jeffrey: "targets shoudl alway be outlines stencil outlined i think".)
@@ -4397,7 +4400,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     bowlScheme = null,
     readyStone = null,
-    rockets = [], balloons = null, flower = null, flowerPaint, flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
+    rockets = [], balloons = null, flower = null, flowerPaint, flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, mission = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
     members = [], tagMembers = members, departures = [], gibEvent = null,
     self = null,
@@ -6144,7 +6147,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const cliff = roomKey === DIVE_ROOM && !scheme; // 🤿 (the cliff is its own ground: no block, no tower under it, no city)
       const jungle = roomKey === JUNGLE_ROOM && !scheme; // 🌴 (and so is the clearing)
       if (cliff) draw(lensNow?.poolEye ? (diveBasin ||= model(mesh => paintDive(mesh, false))) : (diveCliff ||= model(paintDive)));
-      else if (jungle) draw(jungleGround ||= model(paintJungle));
+      else if (jungle) { draw(jungleGround ||= model(paintJungle)); draw(mission?.done ? (holeOpen ||= model(paintHole(true))) : (holeShut ||= model(paintHole(false)))); }
       else {
         // ✂️ With boxes cut out of it (cuts.mjs), the room is built again without them, once for each set of cuts.
         // Share the stonework across Escape. Only the rail changes width.
@@ -6189,6 +6192,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
             readyStone === 'flying-heads', bowlScheme === 'flying-heads');
           drawRack(nudged('saber', stoneNormals.saber),duel,stoneEnabled(bowlScheme, 'saber'));
           drawRocketStone(nudged('rocket',stoneNormals.rocket),duel,stoneEnabled(bowlScheme,'rocket'),readyStone==='rocket');
+          { // 🚪 The palm stone, and the stones of the bank parted round it while the door is open (jungle-door.mjs).
+            const tick = worldTime * HZ, gap = doorGap(jungleDoor, tick, jungleDoorOpened);
+            if (gap > 0) {
+              draw(wallDoorway ||= doorway());
+              wallLeaves ||= [doorLeaf(flagstoneMaterial, -1), doorLeaf(flagstoneMaterial, 1)];
+              for (const side of [-1, 1]) { const at = leafSlide(side, gap); draw(wallLeaves[side < 0 ? 0 : 1], at.x, 0, at.z); }
+            } else drawJungleStone(nudged('jungle', jungleNormal), true, readyStone === 'jungle', doorOpen(jungleDoor, tick));
+          }
           drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
           padInk=drawObby(nudged('obby', stoneNormals.obby), obby, obbyTick, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
@@ -6516,7 +6527,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let muzzleGlint = null, gunSight = null, punchHands = null;
     const poses = new Map(items?.map(it => [it.id, it]));
     // The bowl keeps the decks without the tower furnishings.
-    if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme) draw(poolDoor ||= model(paintPoolDoor)); // 🌴 (the arch on the court, against the north bank: through it is the jungle)
     if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme) {
       const age = course && stageScheme === 'practice' ? course.wash.age : FULL_AT;
       const open = matOpening(age) === 1;

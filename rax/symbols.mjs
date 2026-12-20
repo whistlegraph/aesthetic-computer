@@ -82,6 +82,8 @@ export const SYMBOLS = {
   bell: ['..#..', '.###.', '.#.#.', '#####', '..#..'],
   bishop: ['..#..', '.#.#.', '.##..', '..#..', '.###.', '#####'],
   // 🌴 the jungle's (enemies.mjs JUNGLE_ENEMIES): a mosquito and its needle, a macaw with its wings up, a beetle and its horn, the idol's stone face
+  // 🌴 the palm cut in the stone that opens the wall (jungle-door.mjs)
+  palm: ['.##...##.', '#..#.#..#', '...###...', '.##.#.##.', '#...#...#', '....#....', '....#....', '...##....', '...###...'],
   mosquito: ['#...#', '.###.', '..#..', '.###.', '..#..', '..#..'],
   macaw: ['#.....#', '##.#.##', '.#####.', '..###..', '...#...', '..#.#..'],
   beetle: ['..#...', '..##..', '.####.', '######', '######', '#.##.#'],

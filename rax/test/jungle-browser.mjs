@@ -1,5 +1,5 @@
 // node rax/test/jungle-browser.mjs
-// Walk through the arch on the pool's court into the jungle, take a gun up, meet the first wave, and walk home through the arch there.
+// Push the palm stone in the bowl's wall, walk in while the stones stand apart, take a gun up, pass the first gate and meet what lives there; then, the mission cleared, go down the hole at the trail's end and come out of the wall again.
 // ART_CAPTURE=<dir> keeps a picture of each step.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -10,7 +10,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE } from '../world.mjs';
-import { JUNGLE_ROOM, POOL_DOOR, JUNGLE_DOOR, JUNGLE_GUNS } from '../jungle.mjs';
+import { JUNGLE, JUNGLE_ROOM, JUNGLE_HOLE, JUNGLE_GUNS } from '../jungle.mjs';
+import { JUNGLE_STONE, popOut, doorOpen, inWallDoor } from '../jungle-door.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(), 'rax-jungle-'));
 const app = createRaxServer({ stateDir, guests: true, listHandles: async () => ['jeffrey'], verifyIdentity: async (handle) => ({ handle, sub: 'test:' + handle }) });
@@ -40,46 +41,67 @@ try {
   await until('down out of the sky, on the court or in the water', () => { const b = body(STAGE); return !b.skyEntry && (b.onGround || b.swimming); }, 30000);
   const look = (yaw) => page.evaluate((yaw) => window.rax.look({ yaw, pitch: 0 }), yaw);
   const walk = (x, z) => page.evaluate((to) => { window.rax.walkTo(to); }, { x, z });
-  await stand(STAGE, { x: POOL_DOOR.x, z: POOL_DOOR.z - 4.5 });
-  await look(0);
-  await delay(500);
-  await snap('pool-door');
-  await stand(STAGE, { x: POOL_DOOR.x, z: POOL_DOOR.z - 0.9 });
-  await page.keyboard.down('KeyW'); // (on its own feet, or swimming, north through the arch)
-  // (The pool fills and drains, and its water carries a swimmer: set the body before the arch again if it has not gone through in a few seconds.)
-  for (let tries = 0; tries < 4 && !body(JUNGLE_ROOM); tries++) {
+  const out = popOut(), pool = { get jungleDoor() { return app.rooms.get(STAGE).match.jungleDoor; }, get tick() { return app.rooms.get(STAGE).match.tick; } }; // (the room is made again when a body comes back to it)
+  const toStone = Math.atan2(JUNGLE_STONE.x, JUNGLE_STONE.z) * 180 / Math.PI;
+  const before = async () => { await stand(STAGE, { x: out.x, z: out.z }); await look(toStone); await delay(400); };
+  await before();
+  await snap('stone');
+  // Walked into shut, the wall is a wall.
+  assert.ok(!doorOpen(pool.jungleDoor, pool.tick));
+  await page.keyboard.press('KeyF');
+  await until('the stones part', () => doorOpen(pool.jungleDoor, pool.tick));
+  await delay(900);
+  await snap('open');
+  await page.keyboard.down('KeyW'); // (on its own feet, or swimming, into the wall)
+  // (The pool fills and drains, and its water carries a swimmer: set the body before the door again, and push again if it has shut, until it is through.)
+  for (let tries = 0; tries < 5 && !body(JUNGLE_ROOM); tries++) {
     for (let k = 0; k < 40 && !body(JUNGLE_ROOM); k++) await delay(100);
-    if (!body(JUNGLE_ROOM) && body(STAGE)) { await stand(STAGE, { x: POOL_DOOR.x, z: POOL_DOOR.z - 0.9 }); await look(0); }
+    if (!body(JUNGLE_ROOM) && body(STAGE)) {
+      await page.keyboard.up('KeyW'); await before();
+      if (!doorOpen(pool.jungleDoor, pool.tick)) { await page.keyboard.press('KeyF'); await delay(300); }
+      await page.keyboard.down('KeyW');
+    }
   }
-  await until('through the arch, in the jungle', () => !!body(JUNGLE_ROOM));
+  await until('through the wall, in the jungle', () => !!body(JUNGLE_ROOM));
   await page.keyboard.up('KeyW');
   assert.match(new URL(page.url()).pathname, /jungle/);
   const match = app.rooms.get(JUNGLE_ROOM).match;
   assert.equal(match.mission.name, 'jungle');
   await delay(1200);
-  await snap('arrived');
-  await stand(JUNGLE_ROOM, { x: 0, z: -8.5 });
-  await look(180);
-  await delay(500);
-  await snap('arch-home');
   await look(0);
+  await delay(400);
+  await snap('arrived');
   await stand(JUNGLE_ROOM, { x: JUNGLE_GUNS[1].x, z: JUNGLE_GUNS[1].z, yaw: 0 });
   await until('a gun in hand', () => match.held(body(JUNGLE_ROOM).seat) != null);
-  await until('the first wave', () => match.wave === 1 && match.heads.length > 0, 15000);
-  await delay(800);
+  await delay(6000);
+  assert.equal(match.wave, 0, 'nothing comes short of the first gate');
+  await stand(JUNGLE_ROOM, { x: 0, z: JUNGLE.mission.gates[0] + 1 });
+  await until('the first stretch wakes', () => match.wave === 1 && match.heads.length > 0, 15000);
+  await delay(1500);
   await snap('first-wave');
-  Object.assign(match, { heads: [], headsOwed: 0, headQueue: [], bossOwed: null, headAt: Infinity }); // (the way home is open at any time; empty the sky and hold the wave so nothing bites on the way)
-  await stand(JUNGLE_ROOM, { x: JUNGLE_DOOR.x, z: JUNGLE_DOOR.z + 2 });
-  await look(180);
-  await page.keyboard.down('KeyW'); // (south through the arch home)
-  await until('home through the arch', () => !!body(STAGE));
+  // The rest of it as a marksman would have it: every stretch cleared and the idol fallen.
+  Object.assign(match, { heads: [], zombies: [], headsOwed: 0, headQueue: [], bossOwed: null, wave: JUNGLE.mission.waves });
+  await until('cleared', () => match.missionDone !== null);
+  await stand(JUNGLE_ROOM, { x: JUNGLE_HOLE.x, z: JUNGLE_HOLE.z - 4 });
+  await look(0);
+  await delay(600);
+  await snap('hole');
+  await page.keyboard.down('KeyW'); // (north, down the hole)
+  await until('home', () => !!body(STAGE), 15000);
   await page.keyboard.up('KeyW');
+  await until('out of the wall, before the door', () => { const b = body(STAGE); return b && !b.skyEntry && Math.hypot(b.x - out.x, b.z - out.z) < 2.5; }, 15000);
+  assert.ok(doorOpen(pool.jungleDoor, pool.tick), 'and the stones stand apart behind');
+  await delay(700);
+  await look(toStone);
+  await delay(300);
+  await snap('popped');
+  await until('the stones shut', () => !doorOpen(pool.jungleDoor, pool.tick), 8000);
   await delay(800);
-  await snap('home');
-  const there = body(STAGE);
-  assert.ok(Math.hypot(there.x - POOL_DOOR.x, there.z - POOL_DOOR.z) > 2, 'and not stood in the arch again');
+  assert.ok(body(STAGE) && !body(JUNGLE_ROOM), 'home, and not gone back in');
+  assert.ok(!inWallDoor(body(STAGE)));
+  await snap('shut');
   assert.deepEqual(errors, []);
-  console.log('ok: pool → jungle → first wave → pool');
+  console.log('ok: stone → door → jungle → first gate → cleared → hole → out of the wall');
 } finally {
   await browser?.close();
   await app.close?.();

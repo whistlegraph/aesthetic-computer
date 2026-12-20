@@ -2171,7 +2171,7 @@ const trialMessages = new Set([
   // this list, a guest's open, first input and first jump were dropped here before their handlers below (2026-12-19).
   'audience','entry-milestone',
 ]);
-const needsHandle = new Set(['soccer-open','flower-open','saber-open','rocket-open','flying-heads-open','wings-take','no-paint-press',
+const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower-open','saber-open','rocket-open','flying-heads-open','wings-take','no-paint-press',
   'buy-pop','prompt','paint','restore','say','take-drone','drone-training']);
   const sendText = (ws, text, type) => {
     if (ws.readyState !== WebSocket.OPEN) return;
@@ -3128,6 +3128,11 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','rocket-op
             data.bowlTurn===room.match.bowlTurn &&
             (ws.movementEpoch===undefined || data.epoch===ws.movementEpoch))
           paintWall.press(room,ws,data,guests);
+        return;
+      }
+      if (data?.type === 'jungle-open' || data?.type === 'jungle-return') { // 🚪 (the stone in the bowl's wall, and a body back out of it: jungle-door.mjs)
+        if (!room.handoff && member.ready && member.seat >= 0 && room.clients.get(ws) === member.seat)
+          data.type === 'jungle-open' ? room.match.openJungleDoor(member.seat) : room.match.popFromJungle(member.seat);
         return;
       }
       if (data?.type === 'soccer-open' || data?.type === 'obby-open' || data?.type === 'flower-open' ||

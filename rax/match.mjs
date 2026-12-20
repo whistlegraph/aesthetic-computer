@@ -51,6 +51,7 @@ import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface
 import { clock, skyOf, skyAt } from './sky.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
+import { atJungleStone, doorOpen, popOut, DOOR_TICKS, POP_TICKS } from './jungle-door.mjs';
 import { Duel, saberFor, rival, launchers, isLauncher } from './raxette.mjs';
 import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDrop, wingPrize } from './obby.mjs';
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
@@ -240,6 +241,8 @@ export class Match {
     // 🎯 A mission (startMission; jungle.mjs is the first): { name, waves, ladder, boss, again }. The heads come for that many waves and no more, and guns lie about to be taken up as in any room. `missionDone`: the tick its last wave was cleared, or null.
     this.mission = null;
     this.missionDone = null;
+    this.jungleDoor = 0; // 🚪 the tick the door in the bowl's wall closes (jungle-door.mjs); 0 when it is shut
+    this.jungleDoorOpened = 0;
     this.heads = [];
     this.practiceDrone = null;
     this.nextPracticeDrone = 0;
@@ -1011,6 +1014,26 @@ export class Match {
     if (this.tick < (s.nextSafetyClick || 0)) return;
     s.nextSafetyClick = this.tick + Math.ceil(HZ / 3);
     this.emit('safety', { seat: s.player.seat });
+  }
+  // 🚪 Push the stone in the bowl's wall: the stones part for DOOR_TICKS. Already apart, a push does nothing.
+  openJungleDoor(seat) {
+    const s = this.seats[seat];
+    if (!s || !this.slab?.ship || this.stageScheme !== 'practice' || doorOpen(this.jungleDoor, this.tick) || !atJungleStone(s.player)) return false;
+    this.jungleDoorOpened = this.tick; this.jungleDoor = this.tick + DOOR_TICKS;
+    this.emit('jungle-door', { seat });
+    return true;
+  }
+  // 🚪 A body back from the jungle, in its first moments in this room, comes out of the door: stood before it, and the stones stand apart behind it a moment.
+  popFromJungle(seat) {
+    const s = this.seats[seat], p = s?.player;
+    if (!p?.alive || !this.slab?.ship || s.popped || this.tick - s.joinedAt > 6 * HZ) return false;
+    s.popped = true;
+    const at = popOut();
+    delete p.skyEntry;
+    Object.assign(p, { x: at.x, z: at.z, y: at.y + eyeHeightOf(p), vx: 0, vy: 0, vz: 0, yaw: at.yaw, onGround: true });
+    if (!doorOpen(this.jungleDoor, this.tick)) { this.jungleDoorOpened = this.tick; this.jungleDoor = this.tick + POP_TICKS; }
+    this.emit('jungle-door', { seat, out: true });
+    return true;
   }
   startMission(mission) {
     this.mission = mission;
@@ -2495,7 +2518,7 @@ export class Match {
     if (seat < 0) return -1;
     const fresh = this.fresh(seat);
     const player = dropIn && !this.arena ? { ...skyEntry(fresh), respawnTick: this.tick } : fresh;
-    this.seats[seat] = { player, ack: 0, queue: [], last: {} };
+    this.seats[seat] = { player, ack: 0, queue: [], last: {}, joinedAt: this.tick };
     if (player.skyEntry) this.seats[seat].entryUntil = this.tick + 5*HZ;
     // Someone arriving never moves or stops whoever is already here: the
     // match is simply on (a round that ends still resets, with its countdown).
@@ -3135,6 +3158,11 @@ export class Match {
   }
   // …and after: the ones a round met are gone; the rest fly on, each at the nearest living body.
   skyArrival() {
+    if (this.mission?.ahead) { // 🎯 (a mission's come from up the trail, out of the trees, and not from all round)
+      const lead = Math.max(...this.seats.filter(Boolean).map((s) => s.player).filter((p) => p.alive).map((p) => p.z), -this.half);
+      const x = (this.random() - 0.5) * 2 * this.mission.wide, z = Math.min(this.half - 3, lead + this.mission.ahead + this.random() * 6);
+      return { id: `head-${++this.headId}`, head: true, born: this.tick, x, y: 5 + this.random() * 4, z, vx: 0, vy: -1.5, vz: 0, yaw: 180 };
+    }
     const angle = this.random() * 2 * Math.PI, radius = this.half + 6 + this.random() * 4;
     return { id: `head-${++this.headId}`, head: true, born: this.tick,
       x: Math.sin(angle) * radius, y: 9 + this.random() * 5, z: Math.cos(angle) * radius,
@@ -3313,6 +3341,7 @@ export class Match {
     const bodies = this.seats.filter(Boolean).map((s) => s.player).filter((p) => p.alive && !this.inOffice(p));
     // Nobody to come for: the sky empties and the count starts over.
     if (!bodies.length) {
+      if (this.mission) this.missionDone = null; // 🎯 (and an empty trail is there to be walked again)
       if (!this.seats.some(s => s?.player.cloudFall || s?.player.alive && this.inOffice(s.player))) this.resetWaves();
       return;
     }
@@ -3328,17 +3357,14 @@ export class Match {
       this.emit('boss', { kind: record.id, wave: this.wave, at: { x, y, z } });
       this.bossOwed = null;
     }
-    // 🎯 A mission cleared `again` seconds ago may be run again: the count starts over, and a gun in a hand starts it as the first did.
-    if (this.mission?.again && this.missionDone !== null && this.tick - this.missionDone >= this.mission.again * HZ) {
-      this.missionDone = null;
-      this.wave = 0; this.headAt = 0; this.openingWaveAt = null; this.waveChangedAt = this.tick;
-    }
     // 🎯 A mission's last wave, and the boss that closed it, are gone: it is done, and no more come.
     if (this.mission && this.missionDone === null && this.wave >= this.mission.waves && !this.heads.length && !this.headsOwed && !this.bossOwed) {
       this.missionDone = this.tick;
-      this.emit('mission', { name: this.mission.name, waves: this.wave, again: this.mission.again || 0 });
+      this.emit('mission', { name: this.mission.name, waves: this.wave });
     }
-    if (ready && !this.heads.length && !this.headsOwed && !this.bossOwed && this.missionDone === null) {
+    // 🎯 A mission's waves wait at gates along its trail: the next comes when a body has passed the next gate.
+    const gate = this.mission?.gates?.[this.wave], reached = gate == null || bodies.some((p) => p.z >= gate);
+    if (ready && reached && !this.heads.length && !this.headsOwed && !this.bossOwed && this.missionDone === null) {
       this.openingWaveAt = null;
       this.wave++;
       this.waveChangedAt = this.tick;
@@ -3843,6 +3869,7 @@ export class Match {
       ...(this.cuts.length ? { cuts: this.cuts } : {}), // ✂️ (cuts.mjs: each a box and the tick it is gone from)
       ...(this.adds.length ? { adds: this.adds } : {}), // 🧱 (and each box put in, with the tick it stands from)
       ...(this.flower && {flower:flowerFrame(this.flower,this.tick/HZ)}),
+      ...(this.slab?.ship && this.jungleDoor && { jungleDoor: this.jungleDoor, jungleDoorOpened: this.jungleDoorOpened }),
       ...(this.mission && { mission: { name: this.mission.name, waves: this.mission.waves, done: this.missionDone !== null } }),
       ...(this.flowerRetry?.until>this.tick && {flowerRetry:this.flowerRetry.number}),
       ...(this.glassBrokenAt != null ? { glassBroken: this.glassBrokenAt } : {}), // 🪞 (the glass by the mat, broken: the tick it broke at)
