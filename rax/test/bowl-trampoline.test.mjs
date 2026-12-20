@@ -127,6 +127,31 @@ test('a jump in the middle gains height bounce after bounce, and the page replay
   assert.deepEqual(replay.player, w.p);
 });
 
+test('the bowl counts each clean rebound once, keeps it through flight and clears it on a miss', () => {
+  const w = walker({ ...body(0, 0), onGround: false, vy: -12, y: CFG.eyeHeight + .1 });
+  const releases = [];
+  for (let tick = 0; tick < HZ * 35 && releases.length < 8; tick++) {
+    const before = w.p.trampolineBeat;
+    const beat = w.step().trampolineBeat;
+    if (before?.phase === 'compress' && beat.phase === 'rise') releases.push(beat.streak);
+    else assert.equal(beat.streak, before?.streak ?? 0);
+  }
+  // Lift caps its bonus at six, but the combo keeps counting.
+  assert.deepEqual(releases, [1, 2, 3, 4, 5, 6, 7, 8]);
+  // Move sideways once the feet have cleared the moving cloth.
+  w.step();
+  w.p.x = mat.half * .5;
+  for (let i = 0; i < HZ * 5 && w.p.trampolineBeat.streak; i++) w.step();
+  assert.equal(w.p.trampolineBeat.result, 'partial');
+  assert.equal(w.p.trampolineBeat.streak, 0);
+  w.step();
+  w.p.x = 0;
+  for (let i = 0; i < HZ * 5 && !w.p.trampolineBeat.streak; i++) w.step();
+  assert.equal(w.p.trampolineBeat.streak, 1);
+  w.p.x = mat.half + mat.ring + .5;
+  assert.equal(w.step().trampolineBeat, undefined);
+});
+
 test('one tap starts a strong run through the inner half of the mat but the rail absorbs it', () => {
   const tap = (r) => walker(body(r * mat.half, 0)).flights(5 * HZ, i => ({ buttons: i === 0 ? 1 : 0 }));
   const centre = tap(0), halfway = tap(.5), rim = tap(.96);

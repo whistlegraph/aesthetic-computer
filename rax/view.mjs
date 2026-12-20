@@ -10898,7 +10898,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }), W, H);
       }
     }
-    // 🤸 (The trampoline's "hold A" timing bar is gone: the bounce lifts by where you land, nothing held, so there is nothing to time.)
+    // Use the rider's lift streak so a predicted rebound and its replay count only once.
+    const bounce = me?.trampolineBeat;
+    if (bounce?.streak > 0 && bounce.phase !== 'ready' && ship && stageScheme === 'practice' &&
+        seat >= 0 && me.alive && !bare && !xr && !replaying) {
+      const u = hud.unit, label = 'x' + bounce.streak;
+      const lift = bounce.phase === 'rise' ? Math.max(0, 1 - bounce.progress * 4) : 0;
+      const dip = bounce.phase === 'compress' ? Math.sin(Math.PI * bounce.progress) : 0;
+      const travel = reducedMotion?.matches ? 0 : Math.round((lift * 5 - dip * 3) * u);
+      const y = Math.round(H * .27) + travel;
+      hudOverlay('trampoline-combo', model(({ text }) => {
+        // Keep a pixel of ink around the digits against the sky as well as the court.
+        for (const x of [-u, u]) {
+          text(label, x, y + u, .000002, 3 * u, INK);
+          text(label, x, y - u, .000002, 3 * u, INK);
+        }
+        text(label, 0, y, 0, 3 * u, lift > 0 ? 0xffd485 : 0x80fcd1);
+      }), W, H);
+    }
     // ⏳ A death being watched: the seconds until the body stands by itself, over a bar that runs down (death-show.mjs SHOW.watch). Nothing to press.
     if (deathRise && !xr && !bare) {
       const u = hud.unit, secs = String(Math.max(1, Math.ceil(deathRise.left / 1000))), word = 'rise in ' + secs;
@@ -13674,7 +13691,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       punchHands,
       deathWristRise, wristWarnings:wristAlerts?.lights || 0,
       grid: { width: layoutWidth, height: layoutHeight }, hudInset:{x:hud.safeX,y:hud.safeY,fullscreen:!!fullscreenInsets}, rideHint: stats ? rideHint : undefined, screenFrame, hudRegions: stats || inspectHud ? [...hudPack.taken, ...hudParts, ...nameBounds] : undefined, debugTextPlates: debugPlates,
-      trampolineBeat: stats ? me?.trampolineBeat : undefined,
+      trampolineBeat: stats || inspectHud ? me?.trampolineBeat : undefined,
       matPhase: stats ? matPhase : undefined,
       input,
       devLog: devLog.map((d) => d.text),
