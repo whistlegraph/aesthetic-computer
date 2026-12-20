@@ -99,4 +99,14 @@ test('a room hears its players and guests once each, in the voice the server sel
   assert.deepEqual(late.said, []);
   assert.deepEqual(late.voiced, []);
   assert.equal(requests.length, 3);
+
+  const full = 'a'.repeat(279) + 'z';
+  late.send({ type:'say', text:full + 'overflow' });
+  await waitFor(() => late.voiced.length);
+  for (const p of [late,keeper,nova,guest]) {
+    await waitFor(() => p.voiced.at(-1)?.text === full);
+    assert.equal(p.said.at(-1).text,full);
+  }
+  assert.equal(requests.at(-1).from,full);
+  assert.deepEqual(other.said, []);
 });

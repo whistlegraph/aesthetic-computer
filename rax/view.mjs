@@ -1,4 +1,5 @@
 import { exitTarget } from './prompt-layer.mjs';
+import { CHAT_MAX } from './prompt.mjs';
 import { pullSeconds, gate as shopGate } from './midlife.mjs';
 import { drawShop } from './gib-showroom.mjs';
 import { drawMidlife, gibDisplay } from './midlife-view.mjs';
@@ -8937,9 +8938,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🔘 (On a screen the controls would take more than a quarter of across, they are their keys alone: briefRow.)
       const rowPitch = (input === 'pad' ? 16 : 14) * unit;
       const brief = !prompt.open && !saying && Math.max(0, ...rows.map((row) => smallSpanWidth(row, unit))) > width * (crib ? 0.8 : 0.26); // (❓ the crib sheet asked for with ? keeps its words while it fits: it is the keys' own list, whatever hand is in use; a pad's buttons are said where they apply)
-      let visible = rows.slice(
-        -Math.max(3, Math.floor((height - 2 * safeY) / (11 * unit)) - 3),
-      ).map((r) => Object.assign(clipSpans(brief && r.legend ? briefRow(r) : r, columns), { sticks: !!r.caption })).filter((r) => r.length);
+      const roomRows = saying && !chat.lift
+        ? Math.max(2, Math.floor((height/2 - safeY) / (10*unit)) - 1)
+        : Math.max(3, Math.floor((height - 2 * safeY) / (11 * unit)) - 3);
+      // Keep the caret visible when editing the start of a long line on a phone.
+      const start = Math.max(0, Math.min(rows.length - roomRows, saying ? Math.floor(chat.cursor / columns) - 1 : rows.length));
+      let visible = rows.slice(start, start + roomRows).map((r) => Object.assign(clipSpans(brief && r.legend ? briefRow(r) : r, columns), { sticks: !!r.caption })).filter((r) => r.length);
       // 📐 The controls give way to a small screen (a narrow window, a page zoomed in): while they are wider than two fifths of it, or taller than a third, the top rows go, down to the last (the hint for what is aimed at). They come back as the screen grows.
       if (!prompt.open && !saying)
         while (visible.length > 1 && (Math.max(...visible.map((row) => smallSpanWidth(row, unit))) > width * (crib ? 0.9 : 0.4) || visible.length * rowPitch > height / ((wristIn > 0.6 || crib) && !xr ? 1.35 : 3))) visible = visible.slice(1); // (⌚ in at the wrist the whole list stands: it is asked for there)
@@ -8950,7 +8954,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
       promptRows = prompt.open || saying ? visible.length : 0;
       // A phone has send and cancel as caps; the key hints are for keys.
       typing = (saying || (prompt.open && !radial && !prompt.busy)) && input !== 'touch';
-      const enterHint = typing ? hintSpans(chat?.lift ? '{enter} ride / {up} {down} a floor' : saying ? '{enter} say' : '{enter} build', THEME.dim) : null;
+      let enterHint = typing ? hintSpans(chat?.lift ? '{enter} ride / {up} {down} a floor' : saying ? '{enter} say' : '{enter} build', THEME.dim) : null;
+      const counting = saying && !chat.lift;
+      if (counting) {
+        const left = Math.max(0, CHAT_MAX - chat.text.length);
+        const count = { text: left + ' left', color: left === 0 ? 0xff7474 : left < 21 ? 0xffdc78 : 0x9be7a0 };
+        enterHint = enterHint ? [count, { text:'  ', color:THEME.dim }, ...enterHint] : [count];
+        if (smallSpanWidth(enterHint,unit) > width - promptX - safeX) enterHint = [count];
+      }
+      const hintWidth = enterHint ? smallSpanWidth(enterHint,unit) : 0;
+      const nextLine = counting && visible.some(row => row.some(s=>s.bubble!==undefined) &&
+        promptX + spanWidthOf(row,unit) + 4*unit + hintWidth > width - safeX);
+      if (nextLine) promptRows++;
       // Prepare the corner rows at their preferred position. Pack them after the target and HUD.
       const legendWidth = Math.ceil(Math.max(0, ...visible.map(row => smallSpanWidth(row, unit))));
       const legendHeight = rowPitch * visible.length;
@@ -8965,7 +8980,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
       const travel = visible.flatMap(row => row.filter(s => s.badge && held.analog?.[s.badge] != null).map(s => badgeTravel(s.badge)));
-      const key = JSON.stringify([visible, rowPitch, travel, chordFill, width, height, promptX, promptY, bump, prompt.open, saying, !!chat?.lift, !!radial, !!wallCode, !!enterHint, legendAt?.x, legendAt?.y]);
+      const key = JSON.stringify([visible, rowPitch, travel, chordFill, width, height, promptX, promptY, bump, prompt.open, saying, !!chat?.lift, !!radial, !!wallCode, enterHint, nextLine, legendAt?.x, legendAt?.y]);
       if (key !== promptKey) {
         promptKey = key;
         promptModel = model(({ rect: worldRect, text, small }) => {
@@ -8984,8 +8999,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const y = height / 2 - oy - 2 * unit - i * 10 * unit;
               drawSpans({ rect, text }, spans, -width / 2 + ox + widths[i] / 2, y, unit, { shadow: INK });
               if (enterHint && spans.some((x) => x.wire !== undefined || x.bubble !== undefined)) {
-                const hw = smallSpanWidth(enterHint, unit);
-                drawSpans({ rect, text, small }, enterHint, -width / 2 + ox + widths[i] + 4 * unit + hw / 2, y, unit, { shadow: INK, tiny: true });
+                const hx = -width/2 + ox + (nextLine ? 0 : widths[i] + 4*unit) + hintWidth/2;
+                const hy = nextLine ? height/2 - oy - (2+visible.length*10)*unit : y;
+                drawSpans({ rect, text, small }, enterHint, hx, hy, unit, { shadow: INK, tiny: true });
               }
             });
           } else if (legendAt) { // (no rows, no room asked: nothing to draw. Without this the whole frame stopped here whenever the controls were away, as they are while down, and everything drawn after them was lost: 2026-11-27.)

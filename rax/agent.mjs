@@ -23,6 +23,7 @@ const clock = (rel) => {
 const EDGE = { north: [0, 1], south: [0, -1], east: [1, 0], west: [-1, 0] };
 
 import { kick } from './rumble.mjs';
+import { CHAT_MAX } from './prompt.mjs';
 
 export function createAgentSurface({ canvas, read, act }) {
   let goal = null; // { x, z, within, until, done, last, stuckAt }
@@ -284,7 +285,7 @@ export function createAgentSurface({ canvas, read, act }) {
   button('Step forward', () => api.move({ fwd: 1, seconds: 1 }));
   const signIn = button('Sign in', () => api.signIn());
   const form = document.createElement('form');
-  const line = Object.assign(document.createElement('input'), { type: 'text', id: 'rax-say', maxLength: 140, autocomplete: 'off' });
+  const line = Object.assign(document.createElement('input'), { type: 'text', id: 'rax-say', maxLength: CHAT_MAX, autocomplete: 'off' });
   line.setAttribute('aria-label', 'Say something to the room');
   form.append(line, Object.assign(document.createElement('button'), { type: 'submit', textContent: 'Say' }));
   form.addEventListener('submit', (e) => {

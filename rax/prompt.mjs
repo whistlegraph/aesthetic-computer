@@ -1,6 +1,9 @@
 // Keyboard text entry rendered by the same GPU scene as the world.
+export const CHAT_MAX = 280;
+
 export class Prompt {
-  constructor() {
+  constructor(limit = 280) {
+    this.limit = limit;
     this.open = false;
     this.text = '';
     this.cursor = 0;
@@ -34,7 +37,7 @@ export class Prompt {
     return true;
   }
   insert(text) {
-    const addition = text.replace(/[^\x20-\x7e]/g, ' ').slice(0, 280 - this.text.length);
+    const addition = text.replace(/[^\x20-\x7e]/g, ' ').slice(0, Math.max(0, this.limit - this.text.length));
     this.text = this.text.slice(0, this.cursor) + addition + this.text.slice(this.cursor);
     this.cursor += addition.length;
   }

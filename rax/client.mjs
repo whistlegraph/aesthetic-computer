@@ -84,7 +84,7 @@ import { trackMotion } from './hop-preview.mjs';
 import { openFF1Mic } from './mic-meter.mjs';
 import { VoiceAsk, WakeListener, LiveSpeech, connectFF1Voice } from './voice-ask.mjs';
 import { VoiceTape } from './voice-tape.mjs';
-import { Prompt } from './prompt.mjs';
+import { CHAT_MAX, Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
 import { bodyBox, direction, rayBox, airSprayPoint, wallDistance, surfaceHit, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
 import { createView } from './view.mjs';
@@ -1492,8 +1492,8 @@ const presentation = new LocalPresentation(),
 const prompt = new Prompt();
 // 💬 Room chat: T opens a line (Quake's say key), Enter says it, Escape drops
 // it. The same text entry as the build prompt, with a flat cursor.
-const chat = new Prompt();
-const CHAT_MAX = 140, CHAT_SHOWN_MS = 14000;
+const chat = new Prompt(CHAT_MAX);
+const CHAT_SHOWN_MS = 14000;
 // A release can close the socket and hide Say before the page reloads.
 // Save edits as they happen, in this tab's player slot. Never save lift input.
 const SAY_DRAFT = 'rax-say-draft';
@@ -5173,8 +5173,6 @@ canvas.addEventListener('paste', (e) => {
   if (chat.open) {
     e.preventDefault();
     chat.insert(e.clipboardData?.getData('text') || '');
-    chat.text = chat.text.slice(0, CHAT_MAX);
-    chat.cursor = Math.min(chat.cursor, chat.text.length);
     saveSay();
     return;
   }
@@ -6508,8 +6506,6 @@ document.addEventListener('keydown', (e) => {
       chat.open = false;
     } else {
       chat.key(e);
-      chat.text = chat.text.slice(0, CHAT_MAX);
-      chat.cursor = Math.min(chat.cursor, chat.text.length);
     }
     saveSay();
     if (!(e.metaKey || e.ctrlKey)) e.preventDefault();
@@ -7794,7 +7790,7 @@ const liveSpeech = new LiveSpeech();
 let ff1Listening = false;
 function submitVoiceAsk(ask, tape) {
   if (!micVisible()) return;
-  send({ type: 'say', text: ('aesel ' + ask).slice(0, CHAT_MAX), voice: true, ...(tape && { tape }) });
+  send({ type: 'say', text: ('aesel ' + ask).slice(0, 140), voice: true, ...(tape && { tape }) });
 }
 if (ff1Player && !secondPlayer) Object.defineProperty(window, 'raxFF1Voice', {
   value: options => connectFF1Voice(options, {

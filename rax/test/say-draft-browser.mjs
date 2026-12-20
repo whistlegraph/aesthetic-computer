@@ -13,7 +13,7 @@ const app = createRaxServer({ guests: true, stateDir: dir, listHandles: async ()
 await app.ready;
 app.server.listen(0, '127.0.0.1');
 await once(app.server, 'listening');
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--mute-audio'] });
+const browser = await chromium.launch({ args: ['--disable-webgl', '--mute-audio'] });
 try {
   const page = await browser.newPage({ viewport: { width: 380, height: 260 } });
   const sent = [], errors = [];
@@ -23,7 +23,10 @@ try {
     const frame = JSON.parse(payload);
     if (frame.type === 'say') sent.push(frame.text);
   }));
-  await page.addInitScript(() => { window.acTOKEN = sessionStorage.getItem('test-account') || 'amy'; });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator,'gpu',{value:undefined});
+    window.acTOKEN = sessionStorage.getItem('test-account') || 'amy';
+  });
   const ready = async (handle = 'amy') => {
     await page.waitForFunction(name => {
       const state = window.rax?.state();
@@ -33,7 +36,8 @@ try {
   };
   const draft = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('rax-say-draft')));
   const press = key => page.keyboard.press(key);
-  await page.goto('http://127.0.0.1:' + app.server.address().port + '/?gl');
+  // A named room seats us immediately, without an entry flight or a lobby.
+  await page.goto('http://127.0.0.1:' + app.server.address().port + '/~jungle');
   await ready();
   await press('KeyT');
   await page.keyboard.type('hello ');
@@ -55,6 +59,36 @@ try {
   await page.waitForTimeout(100);
   assert.deepEqual(sent, ['hello roo!m']);
 
+  const snap = async name => {
+    if (!process.env.ART_CAPTURE) return;
+    await page.waitForTimeout(350);
+    await page.screenshot({path:join(process.env.ART_CAPTURE, 'say-'+name+'.png')});
+  };
+  await press('KeyT');
+  await snap('empty');
+  const full = 'tune a stone and walk '.repeat(14).slice(0,279)+'z';
+  await page.locator('#game').evaluate((canvas,line) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain',line+'extra');
+    canvas.dispatchEvent(new ClipboardEvent('paste',{clipboardData}));
+  },full);
+  assert.equal((await draft()).text,full);
+  await snap('full');
+  await press('Home');
+  await page.keyboard.type('x');
+  assert.equal((await draft()).text,full,'a full line keeps its last letter');
+  await snap('home');
+  await press('Delete');
+  assert.equal((await draft()).text,full.slice(1));
+  await snap('one');
+  await page.keyboard.type('t');
+  await page.reload();
+  await ready();
+  assert.equal((await draft()).text,full);
+  await press('Enter');
+  await page.waitForTimeout(100);
+  assert.deepEqual(sent,['hello roo!m',full]);
+
   await press('KeyT');
   await page.keyboard.type('private');
   assert.equal((await draft()).text, 'private');
@@ -66,7 +100,8 @@ try {
   assert.equal((await draft()).text, 'other');
   await press('Escape');
   assert.equal(await draft(), null);
-  assert.deepEqual(sent, ['hello roo!m']);
+  assert.deepEqual(sent, ['hello roo!m',full]);
+
   assert.deepEqual(errors, []);
   console.log('Say draft restored with paste and cursor, sent once, cleared on Escape and isolated across accounts.');
 } finally {

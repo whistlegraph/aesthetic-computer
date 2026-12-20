@@ -109,7 +109,7 @@ test('glyph cache reads each cluster once, merges pixels and evicts old entries'
 
 test('compact chat previews leave room for others and reopen without losing text', () => {
   for (const columns of [12, 18, 32, 64]) {
-    for (const text of ['word '.repeat(28).trim(), 'x'.repeat(140), '🌈'.repeat(70)]) {
+    for (const text of ['word '.repeat(56).trim(), 'x'.repeat(280), '🌈'.repeat(140)]) {
       const line = { handle: 'jeffrey', text };
       const preview = chatLayout(line, columns, true);
       assert.equal(preview.rows.length, 2);

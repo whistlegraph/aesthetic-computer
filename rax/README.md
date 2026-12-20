@@ -177,7 +177,7 @@ A pale rim marks the radio, No Paint and the arcade in the bowl. Their screens l
 
 **Cameras on the trail.** A page that only looks on, such as a TV on the title or in attract mode, leaves the bowl for the jungle when players are on the trail and flies behind the one furthest along it. It comes home when the trail is empty. With players in both places it gives each twenty seconds. The rules are `trail-cam.mjs`. The TikTok LIVE operator follows only when started with `RAX_TV_TRAIL=1`. Run `node rax/test/trail-cam-browser.mjs` to check it.
 
-**Talk.** On a phone or tablet, tap the speech bubble beside the play buttons to open the chat line and the keyboard. Send or the keyboard's send key says it to the room. Cancel closes the line. Run `node rax/test/touch-talk-browser.mjs` to check it on an emulated iPhone.
+**Talk.** Press T to write up to 280 characters. The counter shows how many are left. On a phone or tablet, tap the speech bubble beside the play buttons to open the chat line and the keyboard. Send or the keyboard's send key says it to the room. Cancel closes the line. Run `node rax/test/touch-talk-browser.mjs` to check it on an emulated iPhone.
 
 Run `node rax/test/radio-visualizer-browser.mjs` for a stereo MP3 playback test with Playwright and FFmpeg. Set `RAX_LIVE_RADIO_TEST=1` to use the broadcasts. Both runs check the height of the trace in [@jeffrey’s `$2rv`](https://aesthetic.computer/$2rv) against the receiver’s `amp`.
 

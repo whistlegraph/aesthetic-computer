@@ -85,6 +85,7 @@ import { createPublicKey, randomBytes, randomUUID, verify as verifySignature } f
 import { verifyAccount } from '../aesel/src/account-access.mjs';
 import { deviceAuthorization } from './pair-device.mjs';
 import { AgentLane } from './agent-lane.mjs';
+import { CHAT_MAX } from './prompt.mjs';
 import { AeselQueue, STATUSES as QUEUE_STATUSES } from './aesel-queue.mjs';
 import { AskTapes, MAX_BYTES as ASK_AUDIO_MAX, audioKey, spacesStore, wavSeconds } from './ask-audio.mjs';
 import { ASKS } from './ask-word.mjs';
@@ -3617,7 +3618,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
       if (data?.type === 'say' && typeof data.text === 'string' && (member.seat >= 0 || /^\s*aesel\s/i.test(data.text))) {
         if (now - saidAt < 700) return;
         saidAt = now;
-        const text = data.text.replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
+        const text = data.text.replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX);
         // Older clients must never turn a private TV control into public chat.
         if (!text || /^\/tiktok(?:\s|$)/i.test(text)) return;
         // 🎙️ A spoken ask with a recording on the page (`tape`): that socket alone is given a one-time grant to post it.
