@@ -315,6 +315,14 @@ function aim(pose) {
   if (state === "open") placeCursor();
 }
 
+// 🥁 A frame out of the render tree is given no frames by the browser. The
+// guest now takes its frames from this page's clock (lib/frame-clock.mjs),
+// which would call it all the same, so the clock is told to hold it too.
+function stow(on) {
+  if (frame) frame.style.display = on ? "none" : "";
+  window.acFrameClock?.hold("rax", on);
+}
+
 function ensure() {
   if (frame) return frame;
   frame = document.createElement("iframe");
@@ -335,6 +343,7 @@ function ensure() {
     colorScheme: "normal",
     pointerEvents: "none",
   });
+  stow(away);
   cursor = document.createElement("canvas");
   cursor.id = "rax-sheet-reticle";
   cursor.hidden = true;
@@ -737,7 +746,7 @@ addEventListener("message", (e) => {
     // This module can load after bios last reported focus: ask the window.
     if (!document.hasFocus() && state === "parked") resting = true;
     post({ type: "rax:sheet", open: state === "open" || toward === "open", trip: awaitingWorld ? caretTrip : undefined, blueprint, grid: grid(), rest: resting, away, ...(dark === null ? {} : { dark }) });
-    if (away) frame.style.display = "none"; // (loaded under a piece that is not the prompt: uni's `ready`)
+    if (away) stow(true); // (loaded under a piece that is not the prompt: uni's `ready`)
     // A server restart reloads the guest without moving the host's paper.
     // Restore the completed transition too: otherwise its HUD stays hidden
     // and the native frame meter is still attached to the discarded document.
@@ -805,7 +814,7 @@ function offstage(on) {
     post({ type: "rax:sheet", open: false });
   }
   placeCursor();
-  if (frame) frame.style.display = away ? "none" : "";
+  stow(away);
   // The loading canvas lives on the body and intercepts clicks. Retire it
   // with the prompt even when the guest hasn't answered yet.
   if (frame && !said) loading(!away);

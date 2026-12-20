@@ -40,6 +40,7 @@ const ESSENTIAL_FILES = [
   
   // Essential libraries
   'lib/loop.mjs',
+  'lib/frame-clock.mjs', // loop.mjs takes its frames from it
   'lib/disk.mjs',
   'lib/kidlisp.mjs',
   'lib/kidlisp-url.mjs', // kidlisp.mjs and parse.mjs import its URL helpers

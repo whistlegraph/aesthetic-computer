@@ -269,19 +269,23 @@ export function stereoRenderer(gl) {
   };
 }
 
-export function immersive({ frame, getYaw, transition, release }) {
+export function immersive({ frame, getYaw, transition, release, clock }) {
   const xr = navigator.xr;
   let open = false, modes = [], busy = false, message = '', session = null;
   let gl, draw, desktopFrame, probeId = 0;
+  // 🥁 Under the AC prompt the desktop's frames come from the host page's one clock (its lib/frame-clock.mjs), in turn with the prompt's own. Alone they come from the display, and a headset always brings its own.
+  const seat = clock?.join('rax', desktop, { guest: window });
+  const ask = () => { if (seat) seat.ask(); else desktopFrame = window.requestAnimationFrame(desktop); };
+  const drop = () => { if (seat) seat.drop(); else window.cancelAnimationFrame(desktopFrame); };
   function desktop(now) {
-    desktopFrame = window.requestAnimationFrame(desktop);
+    ask();
     // 🎞️ In a film's offline take (shoot.mjs --offline) the page's clock is virtual and the display's is not: the frame is told the page's.
     // (Every display frame is drawn, not only the one the take asks for: the wrist's taps settle over the frames between, 2026-12-12.)
     // (🎞️ A fast offline take on a Mac: the frames the take has not asked for are not drawn, and the ones read back leave: film/stage.mjs.)
     if (window.raxFrameControl) { window.raxFramePoll?.(); if (window.raxFrameHold?.()) return; }
     frame(window.raxFrameControl ? performance.now() : now);
   }
-  desktopFrame = window.requestAnimationFrame(desktop);
+  ask();
   // 🎞️ (A fast offline take on a Mac draws the frame it asks for at once, from its message: a paused virtual clock brings no display frames. film/stage.mjs)
   if (window.raxFrameControl) window.raxDrawNow = () => frame(performance.now());
   async function probe() {
@@ -310,7 +314,7 @@ export function immersive({ frame, getYaw, transition, release }) {
         session = null;
         if (started) {
           transition(false);
-          desktopFrame = window.requestAnimationFrame(desktop);
+          ask();
         }
       }, { once: true });
       const space = await next.requestReferenceSpace(mixed ? 'bounded-floor' : 'local');
@@ -359,7 +363,7 @@ export function immersive({ frame, getYaw, transition, release }) {
         frame(now, { ...input, mixed, pose, layer, draw, room: roomPlanes(xrFrame, space, rig.point, next) });
       }
       transition(true);
-      window.cancelAnimationFrame(desktopFrame);
+      drop();
       started = true;
       next.requestAnimationFrame(tick);
     } catch (e) {

@@ -1,5 +1,7 @@
 // 🔁 Loop
 
+import { pageClock } from "./frame-clock.mjs";
+
 // These numbers define the budgeted frame-time (max) for CPU and Rendering.
 // The updates will repeat multiple times per frame, but rendering will only
 // ever happen once per display refresh.
@@ -30,6 +32,15 @@ function rafTick(now) {
   loop(now);
 }
 
+// 🥁 Frames come from the page's one clock (lib/frame-clock.mjs), not from
+// the browser directly: this loop, the Rax world under the prompt and the
+// mime reel are called in turn inside one display frame. An AC page inside
+// another (the reel) joins its host's clock under its own path's name.
+const { clock, guest } = pageClock();
+const seat = guest
+  ? clock.join(location.pathname.split("/")[1] || "guest", rafTick, { guest: window })
+  : clock.join("ac", rafTick);
+
 // The pace timer hands over to the next display frame, so a slowed window
 // still draws on the display's beat (no tearing between refreshes) while
 // asking for only one frame in every few.
@@ -37,7 +48,7 @@ function paceTick() {
   paceTimer = 0;
   if (rafPending) return;
   rafPending = true;
-  window.requestAnimationFrame(rafTick);
+  seat.ask();
 }
 
 function schedule() {
@@ -45,7 +56,7 @@ function schedule() {
     if (!paceTimer && !rafPending) paceTimer = setTimeout(paceTick, paceMs);
   } else if (!rafPending) {
     rafPending = true;
-    window.requestAnimationFrame(rafTick);
+    seat.ask();
   }
 }
 

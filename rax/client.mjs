@@ -11290,7 +11290,9 @@ if (hosted) {
     canvas.addEventListener('pointerdown', () => void sfx.wake(), { once: true, capture: true });
   }
 }
-const headset = immersive({ frame, release: releaseXRContacts, getYaw: () => yaw, transition(entering) {
+// 🥁 (Under the AC prompt the frames are the host's: one clock for both pages. An older host has none, and this page keeps its own.)
+const hostClock = hosted ? sameOriginHost()?.acFrameClock : null;
+const headset = immersive({ frame, release: releaseXRContacts, clock: hostClock?.join ? hostClock : null, getYaw: () => yaw, transition(entering) {
   inHeadset = entering;
   if (entering) setFreeCursor(false);
   releaseInput();
