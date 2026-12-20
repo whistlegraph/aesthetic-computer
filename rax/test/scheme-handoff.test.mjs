@@ -35,13 +35,13 @@ async function until(test) {
   assert.fail('Timed out waiting for '+test);
 }
 
-async function stage(t, guests = false) {
+async function stage(t, guests = false, verifyIdentity = async token=>({sub:'account/'+token,handle:token})) {
   const stateDir = await mkdtemp(join(tmpdir(),'rax-scheme-'));
   let app;
   t.after(async () => { await app?.close(); await rm(stateDir, {recursive:true, force:true}); });
   async function start() {
     app = createRaxServer({stateDir, guests, oneRoom:true, listHandles:async()=>[],
-      resolveHandleColors:async()=>null,verifyIdentity:async token=>({sub:'account/'+token,handle:token})});
+      resolveHandleColors:async()=>null,verifyIdentity});
     await app.ready;
     app.clock.stepping(true);
     app.server.listen(0,'127.0.0.1');
@@ -72,12 +72,95 @@ async function stage(t, guests = false) {
   return {room, enter, restart, active, step:()=>app.clock.step(17)};
 }
 
-test('a restart while a defeated flower falls preserves the next stone press', async t => {
+const flowerProgress = player => player.messages.findLast(m=>m.type==='flower-progress')?.progress;
+const atStone = {x:0,y:CFG.eyeHeight,z:-10.05,onGround:true,skyEntry:false};
+function hit(m, owner, flowerPart) {
+  m.hitFlower({flowerPart,id:'flower:'+flowerPart},{x:0,y:1,z:5,owner},{x:0,y:0,z:1});
+}
+
+test('private flower records follow actual fighters through losses, co-op wins and restarts', async t => {
+  const {room,enter,restart,step} = await stage(t);
+  const a=await enter('alpha'), b=await enter('bravo'), c=await enter('charlie');
+  const m=room().match;
+  for (const p of [a,b,c]) Object.assign(m.seats[p.member.seat].player,atStone);
+  const empty={fought:[],beaten:[]};
+  for (const p of [a,b,c]) assert.deepEqual(flowerProgress(p),empty);
+  c.ws.send(JSON.stringify({type:'flower-progress',handle:'alpha',progress:{fought:[1],beaten:[1]}}));
+  m.flowerRandom=()=>.999999;
+  assert.ok(m.pressFlower(a.member.seat));
+  assert.equal(m.flower.number,128);
+  assert.equal(m.flowerPlayers().length,3);
+  hit(m,b.member.seat,3); // The face is still protected.
+  await until(()=>flowerProgress(a)?.fought.length===1);
+  assert.deepEqual(flowerProgress(a),{fought:[128],beaten:[]});
+  assert.deepEqual(flowerProgress(b),empty);
+  m.clearFlower();
+  m.flowerRandom=()=>0;
+  assert.ok(m.pressFlower(a.member.seat));
+  assert.equal(m.flower.number,1);
+  hit(m,b.member.seat,0);
+  const late=await enter('delta');
+  Object.assign(m.seats[late.member.seat].player,atStone);
+  assert.ok(m.pressFlower(late.member.seat));
+  m.useItem(m.seats[late.member.seat],{drop:true});
+  m.flower.hp=[0,0,0,0,1];
+  hit(m,a.member.seat,4);
+  assert.deepEqual(m.flower.clearedBy,[a.member.seat,b.member.seat]);
+  await until(()=>flowerProgress(b)?.beaten.length && flowerProgress(late)?.fought.length);
+  const expected=[{fought:[1,128],beaten:[1]},{fought:[1],beaten:[1]},empty,{fought:[1],beaten:[]}];
+  assert.deepEqual([a,b,c,late].map(flowerProgress),expected);
+  assert.equal(c.messages.filter(m=>m.type==='flower-progress').length,1);
+  assert.doesNotMatch(JSON.stringify(m.snapshot()),/flowerFought|flowerProgress|beaten|account\//);
+  assert.doesNotMatch(JSON.stringify(c.messages.filter(m=>m.type==='presence')),/flowerFought|flowerProgress|beaten/);
+  m.tick+=4*HZ;
+  m.step();
+  await restart();
+  const joined=[];
+  for (const name of ['alpha','bravo','charlie','delta']) joined.push(await enter(name));
+  await step();
+  assert.deepEqual(joined.map(flowerProgress),expected);
+  const next=room().match;
+  next.flowerRandom=()=>.999999;
+  Object.assign(next.seats[joined[0].member.seat].player,atStone);
+  assert.ok(next.pressFlower(joined[0].member.seat));
+  assert.equal(next.flower.number,127,'the opener has fought both 128 and 1');
+  next.clearFlower();
+  Object.assign(next.seats[joined[1].member.seat].player,atStone);
+  assert.ok(next.pressFlower(joined[1].member.seat));
+  assert.equal(next.flower.number,128,'a teammate can still draw their own missing 128');
+});
+
+test('the collection stays with the verified account across a rename and never follows a guest or reused handle', async t => {
+  let renamed=false;
+  const {room,enter,restart,step}=await stage(t,true,async handle=>({
+    handle,sub:handle==='alpha' && renamed ? 'new-owner' : 'first-owner'
+  }));
+  const before=await enter('alpha'), guest=await enter();
+  const m=room().match;
+  m.flowerRandom=()=>0;
+  for (const p of [guest,before]) Object.assign(m.seats[p.member.seat].player,atStone);
+  assert.ok(m.pressFlower(guest.member.seat));
+  m.flower.hp=[0,0,0,0,1];
+  hit(m,before.member.seat,4);
+  await until(()=>flowerProgress(before)?.beaten.length);
+  assert.deepEqual(flowerProgress(before),{fought:[1],beaten:[1]});
+  assert.equal(flowerProgress(guest),undefined);
+  m.clearFlower();
+  renamed=true;
+  await restart();
+  const same=await enter('bravo'), other=await enter('alpha');
+  await step();
+  assert.deepEqual(flowerProgress(same),{fought:[1],beaten:[1]});
+  assert.deepEqual(flowerProgress(other),{fought:[],beaten:[]});
+});
+
+test('a restart while a defeated flower falls preserves the win and the next draw', async t => {
   const {room,enter,restart,active,step} = await stage(t);
   await enter('alpha');
   const m = room().match;
   const stone = {x:0,y:CFG.eyeHeight,z:-10.05,onGround:true,skyEntry:false};
   Object.assign(m.seats[0].player,stone);
+  m.flowerRandom=()=>0;
   assert.ok(m.pressFlower(0));
   m.flower.hp=[0,0,0,0,1];
   m.hitFlower({flowerPart:4,id:'flower:stem'},{x:0,y:1,z:5,owner:0},{x:0,y:0,z:1});
@@ -91,7 +174,7 @@ test('a restart while a defeated flower falls preserves the next stone press', a
   restored.tick+=4*HZ;
   restored.step();
   assert.equal(restored.flower,null);
-  assert.equal(restored.snapshot().flowerRetry,2);
+  restored.flowerRandom=()=>0;
   Object.assign(restored.seats[0].player,stone);
   assert.ok(restored.pressFlower(0));
   assert.equal(restored.flower.number,2);
@@ -106,6 +189,7 @@ test('a real server update keeps the flower fight, clock, hits and loadout in re
   m.washAshore(32);
   const can = m.waveItems[0].id;
   m.items.get(can).holder = b.member.seat;
+  m.flowerRandom=()=>6.5/128;
   assert.ok(m.pressFlower(a.member.seat));
   const flower = m.flower = strikeFlower(plantFlower(5,7),0,6);
   m.seats[0].player.health = 62;
@@ -137,6 +221,10 @@ test('a real server update keeps the flower fight, clock, hits and loadout in re
   assert.equal(restored.seats[0].ack,0);
   assert.deepEqual(restored.seats[0].queue,[]);
   assert.equal(restored.seats[1].flowerStowed, restored.items.get(can));
+  restored.flower.hp=[0,0,0,0,1];
+  hit(restored,1,4);
+  await until(()=>flowerProgress(first)?.beaten.length && flowerProgress(second)?.beaten.length);
+  for (const p of [first,second]) assert.deepEqual(flowerProgress(p),{fought:[7],beaten:[7]});
   restored.clearFlower();
   assert.equal(restored.held(1).id,can);
   assert.equal(await active(),false);

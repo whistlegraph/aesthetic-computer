@@ -773,6 +773,22 @@ export function createRaxServer({
     }
   }
   const ownsPop = member => scores.pops.has(rejoinKey(member));
+  // Only the verified account's screens see its collection. Never take
+  // flower numbers or completion claims from a client.
+  const flowerId = m => m?.signedIn && m.handle && m.accountId ? rejoinKey(m) : null;
+  function sendFlowers(member) {
+    const id = flowerId(member);
+    if (id) send(member.ws, { type:'flower-progress', handle:member.handle,
+      progress:scores.flowers.get(id) || {fought:[], beaten:[]} });
+  }
+  function flowerBook(member) {
+    const id = flowerId(member);
+    if (!id) return;
+    return {id, progress:scores.flowers.get(id), record(number, won) {
+      if (!scores.recordFlower(id, number, won)) return;
+      for (const other of connections) if (other.accountId === member.accountId) sendFlowers(other);
+    }};
+  }
   const handoff = new SchemeHandoff(stateDir);
   // 📼 Whole games, kept from the first wave to the last body down (tapes.mjs).
   const tapes = createTapes({ directory: stateDir && resolve(stateDir, 'tapes') });
@@ -2422,6 +2438,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
         return opened.parked.get(person)?.seat ?? [...opened.sessions.values()].find(r=>r.seat>=0 && opened.person(r)===person)?.seat;
       };
       opened.trainerSeat = bodySeatFor;
+      opened.match.flowerBook = seat => flowerBook([...opened.sessions.values()].find(m=>m.ready && m.seat===seat));
       opened.match.mayTrain = (seat, pilotEye) => [...opened.sessions.values()].some(m =>
         m.ready && m.signedIn && (pilotEye ? m.eye === pilotEye && bodySeatFor(m) === seat : m.seat === seat));
       opened.match.trainingDenied = seat => {
@@ -2640,7 +2657,10 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
       if (!mine || pass.room !== key || pass.until < Date.now()) return;
       passages.delete(receipt);
       for (const k of ['handle', 'accountId', 'colors', 'token']) if (pass[k] && !member[k]) member[k] = pass[k];
-      if (pass.accountId) member.signedIn = true;
+      if (pass.accountId) {
+        member.signedIn = true;
+        sendFlowers(member);
+      }
       member.droneName ||= pass.droneName;
       member.lostFans=pass.lostFans || 0;
       member.owner ||= pass.owner; // the page's own word may still be on its way
@@ -2885,9 +2905,14 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
       const profile = colorsFor(handle);
       member.colors = profile.colors || incumbent?.colors ||
         (member.handle === handle && member.colors) || previousColors(handle) || null;
+      // A newly signed-in player with an existing loan can earn credit on
+      // their first hit, without inheriting the previous screen's attempt.
+      const previousSeat = room.match.seats[member.seat];
+      if (previousSeat && member.accountId !== account.sub) delete previousSeat.flowerFought;
       member.handle = handle;
       member.trial = false;
       member.accountId = account.sub;
+      sendFlowers(member);
       agentLane.syncBoard(member);
       send(ws, { type: 'pad-colour', colour: scores.padOf(handle) }); // 🎨 the colour this handle's pad is drawn in (scores.mjs setPad)
       if (member.ff1) setTimeout(shadowFF1, 0);

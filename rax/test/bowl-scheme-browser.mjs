@@ -61,7 +61,6 @@ try {
   const other = m.join(), button = OBBY_BUTTON;
   Object.assign(m.seats[other].player, {x:button.x*.8, z:button.z*.8, y:CFG.eyeHeight,
     onGround:true, skyEntry:false, vx:0,vy:0,vz:0});
-  m.flowerRetry = {number:2, until:m.tick + 1200};
   assert.ok(m.pressStone('obby', other, 0));
   await hint(false,'obby');
   await snap('during-obby');
@@ -78,7 +77,7 @@ try {
   m.obby.until = m.tick + 1;
   await hint(true);
   await snap('available-again');
-  assert.match(await page.evaluate(() => rax.describe()), /fight flower 2/);
+  assert.equal(await page.evaluate(() => rax.state().bowlScheme),undefined);
   await page.keyboard.press('KeyF');
   await page.waitForFunction(() => raxDebug().bowlScheme === 'saber' && rax.state().duel?.phase === 'waiting');
   assert.equal(await page.evaluate(() => window.presses), 1);

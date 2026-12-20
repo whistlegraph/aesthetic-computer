@@ -156,7 +156,13 @@ export function drawSchemeCard(rect, card, left, top, open = 1, drawSchemeLine =
   }
   const cx=theme.paper==='scoreboard' ? 19 : 18;
   const cy=Math.floor(height/2);
-  if (theme.paper==='scoreboard') {
+  if (card.flowers) {
+    // FF 1–16 across the top, FF 113–128 along the bottom.
+    card.flowers.forEach((ink,i)=>{
+      const x=6+3*(i%16), y=cy-11+3*Math.floor(i/16);
+      stamp(x,y,2,ink===theme.time ? 1 : 2,ink || 0x495579,4);
+    });
+  } else if (theme.paper==='scoreboard') {
     const seal = (r,dy,ink,layer) => {
       stamp(cx-r+4,cy-r+dy,2*r-8,2*r,ink,layer);
       stamp(cx-r+2,cy-r+2+dy,2*r-4,2*r-4,ink,layer);
@@ -179,7 +185,7 @@ export function drawSchemeCard(rect, card, left, top, open = 1, drawSchemeLine =
     drawSchemeLine(clipped,digit,left+cx*u+digit.offset,top-(cy-11)*u,edge,u);
   } else if (card.butterfly) {
     drawButterfly(stamp,cx,cy,card.butterfly,card.traceSize);
-  } else {
+  } else if (!card.flowers) {
     const icon = card.won ? 'trophy' : theme.icon;
     const rows=SYMBOLS[icon];
     symbolSquares(icon,theme.paper==='marquee' ? 0xff5999 : light,(x,y,color)=>stamp(cx-rows[0].length+2*x,cy-rows.length+2*y,2,2,color,3));

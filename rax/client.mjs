@@ -1667,6 +1667,9 @@ function setSimulationRate(rate, now) {
 }
 let hop = null;
 let selfMember = null;
+let flowerRecord = null;
+const myFlowers = () => selfMember?.signedIn && selfMember.handle && flowerRecord?.handle === selfMember.handle
+  ? flowerRecord.progress : null;
 let ownPadColour; // 🎨 the signed-in player's pad colour as the room keeps it (a number, null for none, undefined before it is told): it goes with the handle, not the pad (pad-colour.mjs)
 const mayBoardBike = (row) => !row[0].startsWith('bike-@') || row[0].slice(6) === selfMember?.handle?.toLowerCase();
 const nearbyBike = (p, bikes = snapshot?.bikes) => mountTarget(bikes, p, mayBoardBike);
@@ -3552,7 +3555,7 @@ const agentSurface = createAgentSurface({
       officePatrol: snapshot?.officePatrol?.participants.includes(seat) ? snapshot.officePatrol : null,
       ...(snapshot?.flower && {flower:snapshot.flower, flowerParts:flowerTargets(snapshot.flower, snapshot.tick/HZ)}),
       bowlScheme: liveBowl()?.bowlScheme,
-      ...(!liveBowl()?.bowlScheme && snapshot?.flowerRetry && {flowerRetry:snapshot.flowerRetry}),
+      flowerProgress: myFlowers(),
       ...(snapshot?.duel && {duel:duelState(snapshot.duel,snapshot.tick,snapshot.players,seat)}),
       holding: heldItem()?.id,
       name: me ? named(me) : null, handle: me?.handle || null,
@@ -4024,6 +4027,7 @@ function connect(adopt = null) {
   logNet(adopt ? `stepping into room ${room} (its door was open)` : `connecting to room ${room} (try ${connectAttempts})`);
   ws = adopt ? adopt.socket : new WebSocket(url);
   const socket = ws;
+  flowerRecord = null;
   movement?.close();
   movementEpoch = 0;
   predictionTick = -1;
@@ -4500,6 +4504,7 @@ function connect(adopt = null) {
     if (data.type === 'wrist-face' && data.room===room && Number.isInteger(data.seat)) wristFrames.set(data.seat,data);
     if ((data.type === 'deck' || data.type === 'deck-down') && Number.isInteger(data.seat))
       watches.update(data.seat, data.type === 'deck', messageAt);
+    if (data.type === 'flower-progress') flowerRecord = data;
     if (data.type === 'pad-colour') {
       // 🎨 What this handle's pad is drawn in. A colour chosen on this machine before colours went with the handle is handed up once, where the room has none.
       const local = controller.id ? padColour({ id: controller.id, index: controller.index }) : null;
@@ -8466,7 +8471,7 @@ function step(now, xr) {
       fencing ? snapshot.duel.startedAt == null ? 'wait' : 'fight' : null,
     rocketFight: stone === 'rocket' ? snapshot.duel?.holders.some(id=>id!=null) ? 'join' : 'take' :
       launcher,
-    flower: stone === 'flower' ? snapshot.flower ? 'join' : snapshot.flowerRetry || 'wake' : null,
+    flower: stone === 'flower' ? snapshot.flower ? 'join' : 'wake' : null,
     spray: canSpray(), noodle: seat >= 0 && objects.some((o) => o.noodle && snapshot?.items?.some((it) => it.id === o.id && it.holder === seat)), item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike, boat: !!player?.boat,
     board: player?.monowheel ? player.monowheel.type || 'monowheel' : null, air: player?.onGround === false,
     pipeAir: !!player?.monowheel?.pipe?.air, carryingGear: holding() || wearing(),
@@ -10798,6 +10803,7 @@ function step(now, xr) {
     screenCursor: dock && !dock.id.startsWith('panel:') ? dock : null,
     wristTab: !replay?.held ? wristTab : null,
     seatStats: askStats(),
+    flowerProgress: myFlowers(),
     scoreRoster, scorePage: (deckOut() && wristTab === 'scores' && !replay?.held && askScores(), wristPage),
     wristCursor: (deckOut() !== wristCursorFor && (wristCursorFor = deckOut()) && (wristCursor = { x: 0, y: 0 }), deckOut() ? wristCursor : null),
     wristPressure: wristInput ? rt : 0,

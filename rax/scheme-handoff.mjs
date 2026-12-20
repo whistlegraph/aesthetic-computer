@@ -30,12 +30,12 @@ export function playingScheme(m) {
 
 const roundFields = [
   'tick','phase','until','winner','eventId','wave','waveChangedAt','openingWaveAt',
-  'headsOwed','headAt','headId','headQueue','bossOwed','drones','flower','flowerRetry',
+  'headsOwed','headAt','headId','headQueue','bossOwed','drones','flower','lastFlower',
   'practiceDrone','trainingSpawn','nextPracticeDrone','trainingSupplyAt',
   'lastWash','washedWrist','waveItems','backwash','paintFlights','bikes','bikeId','skim','looseSkims','nextSkim',
 ];
 const progressFields = ['kills','deaths','bops','combo','pending','best','pop','moves','entryUntil','sideDroneStowed',
-  'skimId','skimCooldown'];
+  'skimId','skimCooldown','flowerFought'];
 const itemFields = ['id','kind','holder','wearer','ammo','spent','x','y','z','vx','vy','vz',
   'spin','ready','awayUntil','rackAt','fuseAt','issuing','chalkLeft','hp','thrownBy','lyingSince','stageSlot',
   'loot','popAt'];
@@ -67,8 +67,8 @@ function validRun(run) {
 function capture(room, now) {
   const m = room.match;
   const ball = m.bowlBall?.checkpoint();
-  // The guns return on the last hit, before the falling flower becomes a checkpoint.
-  if (!playingScheme(m) && !m.loot?.length && !m.flower?.clearedBy && !m.flowerRetry &&
+  // The guns return on the last hit, while the defeated flower is still falling.
+  if (!playingScheme(m) && !m.loot?.length && !m.flower?.clearedBy &&
       !m.waves && m.stageScheme !== 'tower-trampoline' &&
       !ball?.scores && !ball?.bops && !m.officePatrol.phase) return;
   const players = [];
@@ -147,7 +147,7 @@ function restore(room, run, returned, pausedMs) {
     if (s && waiting) m.flowerWaiting.add(s);
     if (s && stowed) s.flowerStowed = m.items.get(stowed);
   }
-  if (m.flower && !loans.size && !m.flowerWaiting.size && !m.flower.clearedBy) m.clearFlower(m.flower.number);
+  if (m.flower && !loans.size && !m.flowerWaiting.size && !m.flower.clearedBy) m.clearFlower();
   // Earlier releases could save overlapping runs. Preserve an existing
   // loadout first, then a climb, a valid pair and finally an open hatch.
   if (run.obby && run.mode === 'practice' && !m.flower) m.obby = Obby.restore(run.obby,m.seats,pausedMs);

@@ -63,6 +63,7 @@ try {
     return page;
   }
   const a = await enter('petal'), m = app.rooms.get(STAGE).match;
+  m.flowerRandom = () => 0;
   m.lastWash = null;
   m.now = () => Date.UTC(2026,11,13);
   async function approach(page,x) {
@@ -133,6 +134,8 @@ try {
   Object.assign(m.seats[1].player,{x:1.8,y:CFG.eyeHeight,z:-8,vx:0,vy:0,vz:0,onGround:true,skyEntry:false});
   await b.waitForFunction(()=>Math.abs(raxDebug().player.z+8)<.35);
   const otherYaw = await b.evaluate(()=>rax.state().you.yaw);
+  const progress = page => page.evaluate(()=>rax.state().flowerProgress);
+  assert.deepEqual(await progress(a),{fought:[],beaten:[]});
   await snap('stone');
   await press(a,input);
   await snap('start');
@@ -177,9 +180,10 @@ try {
   assert.equal(await active(),false);
   assert.equal(loans().length,0);
   await Promise.all([a,b].map(page => page.waitForFunction(() =>
-    !rax.state().flower && !rax.state().you.holding && rax.state().flowerRetry===2,
+    !rax.state().flower && !rax.state().you.holding && rax.state().flowerProgress?.beaten.length===1,
     null,{timeout:10000})));
-  assert.match(await a.evaluate(()=>rax.describe()),/fight flower 2/);
+  for (const page of [a,b]) assert.deepEqual(await progress(page),{fought:[1],beaten:[1]});
+  assert.match(await a.evaluate(()=>rax.describe()),/Fought 1 of 128, beat 1/);
   await approach(a,0);
   assert.equal(m.flower,null);
   await press(a,input);
@@ -208,12 +212,14 @@ try {
   assert.equal(m.flower.number,2);
   await a.waitForFunction(()=>!rax.state().you.holding,null,{timeout:3000});
   assert.equal(await active(),false);
-  // Jump the room's checkpoint to the last flower. The simulation test
-  // takes every step in between. Here both browsers must see the same
-  // three-digit counter and the last decoded slot must actually play.
-  await a.waitForFunction(()=>rax.state().flowerRetry===3,null,{timeout:10000});
-  m.flowerRetry.number=FLOWER_COUNT;
+  // Draw the other end of the range and hear its decoded greeting.
+  await a.waitForFunction(()=>!rax.state().flower,null,{timeout:10000});
+  m.flowerRandom=()=>.999999;
   await approach(a,0);
+  assert.deepEqual(await progress(a),{fought:[1,2],beaten:[1,2]});
+  assert.deepEqual(await progress(b),{fought:[1],beaten:[1]});
+  await a.waitForTimeout(350);
+  await snap('progress');
   await press(a,input);
   await Promise.all([hasScheme(a),hasScheme(b)]);
   for (const page of [a,b]) {
@@ -222,10 +228,12 @@ try {
   }
   await a.waitForFunction(()=>!!raxDebug().flower?.ball,null,{timeout:5000});
   await snap('last');
+  assert.deepEqual(await progress(a),{fought:[1,2,128],beaten:[1,2]});
+  assert.deepEqual(await progress(b),{fought:[1],beaten:[1]});
   if (['keys','click','touch'].includes(input))
     assert.deepEqual(await a.evaluate(()=>window.flowerVoices),[0,1,127]);
   assert.deepEqual(errors,[]);
-  console.log('FF 0–2 and 128 •',input,'• two loans, shared scoreboard, dodges, gear returned, second press, solo tracking, final greeting');
+  console.log('FF 0–2 and 128 •',input,'• two loans, shared draws, separate collections, dodges, gear returned, solo tracking, final greeting');
 } catch (error) {
   const match = app.rooms.get(STAGE)?.match;
   console.error('Recent events', match?.events.slice(-10).map(e=>[e.tick,e.type,e.target]));

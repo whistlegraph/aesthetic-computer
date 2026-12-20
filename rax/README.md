@@ -307,7 +307,10 @@ scaling keep the pixel edges sharp. Resizing is supported.
 
 In Origin, walk up to the Freaky Flowers lettering on the south wall with empty hands.
 [FF 0, *Title Sign*](https://aesthetic.computer/ff~0) marks the start.
-Click, tap, press F or squeeze RT to wake [FF 1, *First Freak*](https://aesthetic.computer/ff~1).
+Click, tap, press F or squeeze RT to wake one random flower from all 128.
+Everyone in the bowl fights the same flower. The person who presses the stone
+draws from flowers they haven't fought yet, then from those they haven't beaten.
+Once they've beaten all 128, every flower is back in the draw.
 The stone turns you toward the flower and gives each player without a saber a flower SMG.
 The FF card shows the flower's number and name through the end of the fight.
 Each flower greets you, inhales before a shot and screams as the seeds fly.
@@ -321,17 +324,20 @@ where you were at the warning. In water, swim sideways for half a second.
 FF 5 adds a shot on one flank. FF 9 fires a three-way spread. From FF 13 on,
 listen for a shorter second inhale. Breaking the face puts out all flying seeds.
 
-Each win returns your gear. Between fights, you recover one hit of health.
-Once the flower falls, press the stone within a minute to start the next one.
-After a minute without a press, the stone starts again at FF 1.
+With a @handle, the stone keeps a private record of each flower you fought and beat.
+Starting or joining at the stone counts as a fight. So does landing a hit with a
+loaner. Stay in the fight until the stem breaks to earn the win together.
+Look at the stone between fights to see your record. The grid starts with FF 1
+in the upper left and runs 16 across. Mint marks a fight and gold marks a win.
+
+Each win returns your gear and restores one hit of health. Press the stone
+again for a new draw after the flower falls.
 The fights get harder through [FF 16, *Snack Back*](https://aesthetic.computer/ff~16).
 The remaining flowers keep its health, damage and firing pace.
 Press X to sit out and get your previous item back. Only players holding a flower
 gun take fireball damage. Press the same stone to join late or come back in.
-If the team falls, press the stone within a minute to retry the current flower.
+If the team falls, the stone is ready for another draw.
 A minute without a hit ends an idle fight.
-After [FF 128, *Squiggle Destroyer Ultimate*](https://aesthetic.computer/ff~128),
-the stone rearms in 12 seconds and the next press starts FF 1.
 
 The [stroke selections](bin/flower-strokes.mjs) isolate each flower from its Wand scene.
 Run `node rax/bin/bake-flowers.mjs` from the repository root to rebuild the meshes.

@@ -95,7 +95,7 @@ import { saberSocket, saberRack, drawSabers } from './saber-model.mjs';
 import { flowerSocket, flowerStone, headsSocket, headsStone, rocketSocket, rocketStone, stoneMesh, stonePlane } from './stone-plug.mjs';
 import { drawFlowerFire } from './flower-fire.mjs';
 import { drawFlowerGarden } from './flower-garden.mjs';
-import { FLOWER_KIND, drawFlower, flowerStage, flowerStats, isFlowerGun, nextFlower, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
+import { FLOWER_KIND, drawFlower, flowerStage, flowerStats, isFlowerGun, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
 import { HudStrokes } from './hud-strokes.mjs';
 import { shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
 import { phase, stepOf, skyAt, STEPS, blend as blendInk } from './sky.mjs';
@@ -4452,6 +4452,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     lockCursor = null,
     screenCursor = null,
     wristTab = null, // 📑 the wrist's tab now: 'radio', 'replay' or 'scores' (client.mjs)
+    flowerProgress = null,
     seatStats = null, // 🔎 seat → { since, bops, kills, deaths }, as the server keeps them (scores.mjs statsOf): shown under a name the lens is closed on
     scoreRoster = null, scorePage = 0, // 📋 everyone who has been in rax, as the server keeps them (scores.mjs rows), and the page of them that is open
     wristPiece = null, // 🧩 the wrist's menu, a piece painted on its face (wrist.mjs wristPiece; client.mjs), while the wrist is up
@@ -10440,7 +10441,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (statusPane?.mesh) labelOverlay(statusPane.mesh, W, H);
     const flowerHud = inFlower || (flower && flowerStage(flower)==='down' && atFlower(me));
-    const flowerCard = flowerHud && schemeText.flowerObjective(flower);
+    const flowerCard = flowerHud ? schemeText.flowerObjective(flower) :
+      flowerOffer && !flower && !offline && schemeText.flowerCollection(flowerProgress);
     // 👥 Who else is in the room, top right: each in their seat's colour, those only looking on in grey, under a count. Room asked of the pack, so the stats stand under it and nothing else lies on it.
     if ((!bare || idleCamera) && !xr && !radial) { // (🎥 the idle camera clears the screen of all but the code to join by)
       const mine = self?.handle?.toLowerCase() || null;
@@ -10453,8 +10455,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const seconds = Math.max(1,Math.ceil(resetAt(flower)-worldTime));
         const label = stage==='petals' ? 'break '+left+(left===1 ? ' petal' : ' petals') :
           stage==='face' ? 'break the face' : stage==='stem' ? 'cut the stem' :
-          nextFlower(flower) ? 'flower down' :
-          seconds>RESET_SECONDS-3 ? (flower.number ? 'all clear' : 'flower down') : 'stone in '+seconds+'s';
+          flower.number || seconds>RESET_SECONDS-3 ? 'flower down' : 'stone in '+seconds+'s';
         const groups = stage==='petals' ? [0,1,2] : stage==='face' ? [3] : stage==='stem' ? [4] : [];
         const u = hud.unit;
         const at = place('flower', (Math.max(48,smallWidth(label))+4)*u, (groups.length ? 16 : 10)*u);
@@ -11064,7 +11065,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const key=JSON.stringify([W,H,x,y,u,width,height,credit,open,objective.name,objective.action,
         objective.progress,objective.count,objective.result,objective.won,objective.pulse,objective.leaders,
         objective.butterfly?.i,objective.butterfly?.phase,objective.settled,Math.floor((objective.elapsedTicks || 0)/HZ)]);
-      if (schemeInk?.key!==key) {
+      if (schemeInk?.key!==key || schemeInk.collection!==objective.collection) {
         const card=schemeText.schemeDisplay({...objective,credit,width,height,unit:u},scoreBoard.raxballBoard);
         const mesh=model(({rect})=>{
           const left=x-W/2, top=H/2-y, paint=flip(rect);
@@ -11074,7 +11075,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           schemeText.drawSchemeLine(paint,card.task,left+card.inset,top-10*u,INK);
           card.rows.forEach((row,i)=>schemeText.drawSchemeLine(paint,row,left+card.inset,top-(20+10*i)*u,INK));
         });
-        schemeInk={key,card,mesh};
+        schemeInk={key,card,mesh,collection:objective.collection};
       }
       const {card,mesh}=schemeInk;
       hudOverlay('scheme',mesh,W,H,!card.frame,card.frame ? undefined : {spacing:0});

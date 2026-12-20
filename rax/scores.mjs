@@ -8,7 +8,7 @@
 // at a time, and walks.mjs keeps who came for `keepDays` only.
 //
 // One file, <state>/scores.json, written whole and swapped in:
-//   { v: 1, backfilled, aged, people: { <key>: { name, k, d, b, at, first, pad?, rails?, tricks? } }, pops: [<rejoinKey>] }
+//   { v: 1, backfilled, aged, people: { <key>: { name, k, d, b, at, first, pad?, rails?, tricks? } }, pops: [<rejoinKey>], flowers: { <rejoinKey>: { fought, beaten } } }
 // A key is a handle in lower case, or `~` and a guest's drone name (no handle
 // holds a `~`). `name` is as shown: `@handle` or the drone's name. `at` is
 // when they were last here. Someone who has only walked about has k 0 and d 0.
@@ -20,6 +20,13 @@ import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { rides, rideFor } from './pieces/rail-rules.mjs';
 import { TRICK_GAMES, COUNT_MAX } from './trick-calls.mjs';
+import { FLOWER_COUNT } from './flower-cast.mjs';
+
+const flowerNumber = n => Number.isInteger(n) && n >= 1 && n <= FLOWER_COUNT;
+function flowerList(list, include = []) {
+  const numbers = Array.isArray(list) ? list.filter(flowerNumber) : [];
+  return [...new Set(numbers.concat(include))].sort((a,b)=>a-b);
+}
 
 const HANDLE = /^[a-z0-9._-]{1,64}$/i, GUEST = /^[a-z0-9-]{1,48}$/i;
 // Who a room's member is here: `{ handle }`, or a guest by its drone's `name`.
@@ -32,6 +39,7 @@ export class ScoreStore {
     this.now = now;
     this.people = Object.create(null);
     this.pops = new Set();
+    this.flowers = new Map();
     this.backfilled = 0;
     this.aged = 0; // when the history was last read for who came first
     this.revision = 0;
@@ -49,6 +57,12 @@ export class ScoreStore {
       const data = JSON.parse(await readFile(join(this.directory, 'scores.json'), 'utf8'));
       if (Array.isArray(data?.pops)) for (const id of data.pops)
         if (typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)) this.pops.add(id);
+      for (const [id, entry] of Object.entries(data?.flowers || {})) {
+        if (!/^[a-f0-9]{64}$/.test(id)) continue;
+        const beaten = flowerList(entry?.beaten);
+        const fought = flowerList(entry?.fought, beaten);
+        if (fought.length) this.flowers.set(id, {fought, beaten});
+      }
       for (const [key, p] of Object.entries(data?.people || {})) {
         if (typeof p?.name !== 'string') continue;
         const saved=this.people[key] = { name: p.name, k: Math.max(0, p.k | 0), d: Math.max(0, p.d | 0), b: Math.max(0, p.b | 0), at: Number(p.at) || 0, first: Number(p.first) || 0, ...(Number.isInteger(p.pad) ? { pad: p.pad & 0xffffff } : {}) };
@@ -73,6 +87,18 @@ export class ScoreStore {
     this.pops.add(id);
     this.revision++;
     void this.save();
+  }
+  recordFlower(id, number, won = false) {
+    if (!/^[a-f0-9]{64}$/.test(id) || !flowerNumber(number)) return false;
+    const {fought, beaten} = this.flowers.get(id) || {fought:[], beaten:[]};
+    if ((won ? beaten : fought).includes(number)) return false;
+    this.flowers.set(id, {
+      fought: fought.includes(number) ? fought : flowerList([...fought, number]),
+      beaten: won ? flowerList([...beaten, number]) : beaten,
+    });
+    this.revision++;
+    void this.save();
+    return true;
   }
   person(who) {
     const key = keyOf(who);
@@ -212,7 +238,10 @@ export class ScoreStore {
     this.queue = this.queue.then(async () => {
       if (this.saved === this.revision) return;
       const revision = this.revision, path = join(this.directory, 'scores.json');
-      await writeFile(path + '.tmp', JSON.stringify({ v: 1, backfilled: this.backfilled, aged: this.aged, people: this.people, pops: [...this.pops] }), { mode: 0o600 });
+      await writeFile(path + '.tmp', JSON.stringify({
+        v: 1, backfilled: this.backfilled, aged: this.aged, people: this.people,
+        pops: [...this.pops], flowers: Object.fromEntries(this.flowers),
+      }), { mode: 0o600 });
       await rename(path + '.tmp', path);
       this.saved = revision;
     }).catch(() => {}); // A full disk loses a count, never the room.

@@ -14,7 +14,7 @@ const FACE = 3, STEM = 4, FALL_SECONDS = 3.5;
 export const FIRE_SPEED = 13, FIRE_RADIUS = .35, FIRE_DAMAGE = 36;
 export const FLOWER_HP = [12, 12, 12, 18, 6]; // unnumbered FF 80 tapes
 
-// The first few fights teach the dodge. Add an alternating flank on FF 5,
+// Lower numbers have a slower dodge. Add an alternating flank on FF 5,
 // both flanks on FF 9, then a quick second inhale from FF 13 on.
 const rounds=Array.from({length:FLOWER_COUNT+1},(_,n)=>{
   if (!n) return {hp:FLOWER_HP,speed:FIRE_SPEED,damage:FIRE_DAMAGE,windup:WINDUP,wait:1.15,first:1.1};
@@ -26,7 +26,19 @@ const rounds=Array.from({length:FLOWER_COUNT+1},(_,n)=>{
   };
 });
 export const flowerStats = f => rounds[f.number || 0];
-export const nextFlower = f => f.number && f.number<FLOWER_COUNT ? f.number+1 : null;
+const numbers = Array.from({length:FLOWER_COUNT}, (_,i)=>i+1);
+// The player at the stone draws for the whole room. Finish their collection
+// in random order, then keep the entire cast available for rematches.
+export function drawFlowerNumber(progress, last, random = Math.random) {
+  let pool = numbers;
+  if (progress) {
+    const {fought, beaten} = progress;
+    const skip = fought.length < FLOWER_COUNT ? fought : beaten;
+    if (skip.length < FLOWER_COUNT) pool = numbers.filter(n=>!skip.includes(n));
+  }
+  if (pool.length > 1 && last) pool = pool.filter(n=>n!==last);
+  return pool[Math.floor(random()*pool.length)];
+}
 export const plantFlower = (startedAt,number=1) => ({
   startedAt,number,hp:[...rounds[number].hp],hit:names.map(() => null),
 });
@@ -38,7 +50,7 @@ export function flowerStage({hp}) {
   if (hp[0] || hp[1] || hp[2]) return 'petals';
   return hp[FACE] ? 'face' : hp[STEM] ? 'stem' : 'down';
 }
-export const resetAt = f => flowerStage(f) === 'down' ? f.hit[STEM] + (nextFlower(f) ? FALL_SECONDS : RESET_SECONDS) :
+export const resetAt = f => flowerStage(f) === 'down' ? f.hit[STEM] + (f.number ? FALL_SECONDS : RESET_SECONDS) :
   Math.max(f.startedAt,...f.hit) + IDLE_SECONDS;
 export function strikeFlower(f, part, seconds) {
   if (!f.hp[part] || flowerStage(f) !== (part < FACE ? 'petals' : names[part])) return f;

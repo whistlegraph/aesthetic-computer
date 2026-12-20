@@ -350,8 +350,7 @@ export function headsHint(input) {
 
 export function flowerHint(input, action) {
   const use = input === 'pad' ? '[RT]' : input === 'keys' ? 'Click or {F}' : 'Tap';
-  if (typeof action === 'number') return use + ' to fight ff ' + action;
-  return use + (action === 'join' ? ' to join fight' : ' to wake flower');
+  return use + (action === 'join' ? ' to join fight' : ' for a random flower');
 }
 
 export function serveHint(input) {

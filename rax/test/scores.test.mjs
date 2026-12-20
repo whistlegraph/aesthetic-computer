@@ -47,6 +47,43 @@ test('a seat\'s kills and deaths are its member\'s, kept after they stand up and
   await again.close();
 });
 
+test('flower attempts and wins survive reload privately and are idempotent', async t => {
+  const dir=await scratch(t), id='a'.repeat(64), other='b'.repeat(64);
+  const scores=new ScoreStore(dir);
+  await scores.load();
+  scores.keepPop(id);
+  for (const n of [-1,0,1.2,129,'2',undefined]) assert.equal(scores.recordFlower(id,n,true),false);
+  assert.equal(scores.recordFlower(null,1),false);
+  assert.equal(scores.recordFlower(id,128),true);
+  assert.equal(scores.recordFlower(id,128),false);
+  assert.equal(scores.recordFlower(id,128,true),true);
+  assert.equal(scores.recordFlower(id,2),true);
+  assert.equal(scores.recordFlower(other,33,true),true);
+  const revision=scores.revision;
+  assert.equal(scores.recordFlower(id,128,true),false);
+  assert.equal(scores.revision,revision);
+  await scores.close();
+  const again=new ScoreStore(dir);
+  await again.load();
+  assert.deepEqual(again.flowers.get(id),{fought:[2,128],beaten:[128]});
+  assert.deepEqual(again.flowers.get(other),{fought:[33],beaten:[33]});
+  assert.ok(again.pops.has(id));
+  assert.deepEqual(again.rows(),[]);
+  await again.close();
+});
+
+test('malformed flower records cannot introduce other identities or flowers', async t => {
+  const dir=await scratch(t), id='f'.repeat(64);
+  await writeFile(join(dir,'scores.json'),JSON.stringify({flowers:{
+    [id]:{fought:[-1,5,'5',null,5,129],beaten:[2,0,2,7.5]},bogus:{fought:[1]},
+    ['c'.repeat(64)]:{fought:'1',beaten:null}
+  }}));
+  const scores=new ScoreStore(dir);
+  await scores.load();
+  assert.deepEqual([...scores.flowers],[[id,{fought:[2,5],beaten:[2]}]]);
+  await scores.close();
+});
+
 test('who came before the scores were kept is filled in once, from the geography and the walks', async (t) => {
   const dir = await scratch(t), walks = join(dir, 'walks');
   await mkdir(walks);

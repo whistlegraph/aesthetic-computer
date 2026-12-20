@@ -152,7 +152,7 @@ test('a lone saber reserves the rack, releasing it invalidates stale presses, an
   assert.deepEqual(running(m), ['obby']);
 });
 
-test('a late teammate joins the existing flower, retries and scores leave the idle court free', () => {
+test('a late teammate joins the existing flower and the idle court stays free between games', () => {
   const m = court();
   assert.ok(m.pressStone('flower', 1, 0));
   const flower = m.flower, late = m.join();
@@ -160,8 +160,8 @@ test('a late teammate joins the existing flower, retries and scores leave the id
   assert.ok(m.pressStone('flower', late, 0));
   assert.equal(m.flower, flower);
   assert.equal(m.held(late)?.kind, 'shoot');
-  m.clearFlower(2);
-  assert.equal(m.snapshot().flowerRetry, 2);
+  m.clearFlower();
+  assert.equal(m.flower,null);
   assert.ok(m.pressStone('soccer', 0, 1));
   assert.equal(m.bowlBall.panels.phase, 'countdown');
   assert.equal(m.pressStone('obby', 2, 1), false);
@@ -184,14 +184,14 @@ test('one flower win returns every loan and blocks stale presses before the next
   for (const part of m.flowerParts()) for (let i=0; i<part.max; i++)
     m.hitFlower(part, {x:part.x, y:part.y, z:part.z, owner:1}, {x:0,y:0,z:1});
   assert.ok(m.flower.hp.every(hp => !hp));
-  assert.deepEqual(m.flower.clearedBy,[...games.keys()]);
+  assert.deepEqual(m.flower.clearedBy,[1]);
   assert.equal(m.flowerGuns.length,0);
   for (const seat of games.keys()) assert.equal(m.held(seat),null);
   assert.equal(playingScheme(m), false);
   assert.equal(m.pressStone('flower', 1, 0), false);
   assert.equal(m.pressStone('obby', 2, 0), false);
   for (let i=0; m.flower && i<5*HZ; i++) m.step();
-  assert.equal(m.snapshot().flowerRetry, 2);
+  assert.equal(m.flower,null);
   place(m, 1, 'flower');
   assert.equal(m.pressStone('flower', 1, 0), false);
   place(m, 2, 'obby');

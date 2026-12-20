@@ -72,11 +72,17 @@ export function obbyObjective(run,seat,player,tick=Infinity,still=false,members=
     action:won ? 'Summit' : summit ? 'Complete' : n ? STONES[n-1].y.toFixed(1)+' m' : 'Climb the spiral'};
 }
 
+export function flowerCollection(collection) {
+  if (!collection) return null;
+  return {name:'FF', progress:collection.fought.length+'/'+FLOWER_COUNT+' fought',
+    action:collection.beaten.length+'/'+FLOWER_COUNT+' won', count:0, collection};
+}
+
 export function flowerObjective(flower) {
   if (!flower?.number) return null;
   const {number} = flower;
   const won = flowerStage(flower)==='down';
-  return {name:'FF', progress:number+'/'+FLOWER_COUNT, action:flowerTitle(number),
+  return {name:'FF', progress:String(number), action:flowerTitle(number),
     count:0, result:won, won};
 }
 
@@ -201,7 +207,7 @@ function obbyCard({progress,action,won,butterfly,syllable,leaders,width,height,u
 
 // The clock and countdown follow the room tick, even for a late arrival.
 // Fit whole font pixels. Keep the same space for the seal and clock at launch.
-export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won, leaders=[], butterfly, settled, syllable, fighters}, makeBoard = raxballBoard) {
+export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won, leaders=[], butterfly, settled, syllable, fighters, collection}, makeBoard = raxballBoard) {
   const elapsed = Math.max(0, elapsedTicks || 0);
   const remaining = result ? 0 : count ?? Math.ceil((SCHEME_LEAD - elapsed) / HZ);
   const seconds = Math.floor(Math.max(0, elapsed - SCHEME_LEAD) / HZ);
@@ -214,13 +220,13 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
       result,won,leaders,credit,width,height,unit});
     if (card) return card;
   }
-  const score = span(progress, pulse ? 0x00785a : theme.score);
+  const score = span(progress, collection ? theme.time : pulse ? 0x00785a : theme.score);
   const header = [span(name+' ',theme.title), score];
   if (fighters) header.splice(1,1,span(String(fighters[0].hp),fighters[0].color),span(' v ',theme.ink),
     span(String(fighters[1].hp),fighters[1].color));
   if (elapsedTicks != null) header.push(span('  '+timer,theme.time));
   const board = theme.paper==='scoreboard';
-  const label = span(action,!result ? theme.ink : board ? (won ? theme.time : 0xff93ae) : (won ? 0x006642 : 0x912142));
+  const label = span(action,collection ? theme.score : !result ? theme.ink : board ? (won ? theme.time : 0xff93ae) : (won ? 0x006642 : 0x912142));
   const instruction = syllable ? [span(syllable+'  ',0xff9bd3),label] : [label];
   const note = credit && span(credit,board ? 0xadbfdb : 0x68452e);
   const headingWidth = lineWidth(header,regular), actionWidth = lineWidth(instruction,regular);
@@ -229,7 +235,7 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
   for (const [head,body,frame] of sizes) {
     if (theme.paper==='court') break;
     if (board && (head>2 || body>1 || frame>1)) continue;
-    const u = frame*unit, inset = 38*u;
+    const u = frame*unit, inset = (collection ? 58 : 38)*u;
     const letters = Math.max(headingWidth*head, Math.max(fighters ? 128 : 76,actionWidth)*body, creditWidth*frame);
     const base=17 + Math.ceil(9*(head+body)/frame) + (note ? 9 : 0);
     const w=inset+Math.ceil(letters/frame)*u+9*u;
@@ -239,7 +245,10 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
     if (digit) digit.offset = Math.round(digit.offset/unit)*unit;
     const title = row(digit && !fighters ? header.slice(0,2) : header, head*unit);
     const task = row(instruction,body*unit), caption = note && row([note],u);
-    return {title,task,caption,rows:[],digit,inset,width:w,height:h,frame:u,theme,pulse,won,butterfly,fighters};
+    const card = {title,task,caption,rows:[],digit,inset,width:w,height:h,frame:u,theme,pulse,won,butterfly,fighters};
+    if (collection) card.flowers = Array.from({length:FLOWER_COUNT}, (_,i)=>
+      collection.beaten.includes(i+1) ? theme.score : collection.fought.includes(i+1) ? theme.time : null);
+    return card;
   }
   // A narrow split may only have room for two lines. Keep the count first.
   const digit = remaining > 0 && width>=40*unit ? centeredNumber(remaining,2*unit,0xffd485) : null;

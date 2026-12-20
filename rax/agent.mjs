@@ -83,7 +83,7 @@ export function createAgentSurface({ canvas, read, act }) {
       },
       ...(w.officePatrol && {officePatrol:{phase:w.officePatrol.phase, remaining:w.officePatrol.soldiers.length}}),
       ...(w.bowlScheme && {bowlScheme:w.bowlScheme}),
-      ...(w.flowerRetry && {flowerRetry:w.flowerRetry}),
+      ...(w.flowerProgress && {flowerProgress:{fought:[...w.flowerProgress.fought], beaten:[...w.flowerProgress.beaten]}}),
       ...(w.duel && {duel:w.duel}),
       ...(w.flower?.number && {flower:{number:w.flower.number,total:FLOWER_COUNT,
         title:flowerTitle(w.flower.number),stage:flowerStage(w.flower)}}),
@@ -103,7 +103,10 @@ export function createAgentSurface({ canvas, read, act }) {
     if (s.bowlScheme === 'obby') lines.push('Obby is active in the bowl.');
     if (s.bowlScheme === 'soccer') lines.push('Raxball is active in the bowl.');
     if (s.bowlScheme === 'flying-heads') lines.push('Flying Heads is active in the bowl.');
-    if (s.flowerRetry) lines.push(`Press the flower stone to fight flower ${s.flowerRetry}.`);
+    if (s.flowerProgress && (s.flower || s.nearby.some(item=>item.id==='flower-stone'))) {
+      const {fought, beaten} = s.flowerProgress;
+      lines.push(`Freaky Flowers. Fought ${fought.length} of ${FLOWER_COUNT}, beat ${beaten.length}.`);
+    }
     if (s.duel) {
       const {phase,count,fighters,winner} = s.duel;
       const rockets=s.duel.kind==='rocket', game=rockets ? 'Rocket Fight' : 'Raxette';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ballObjective, flowerObjective, obbyObjective, schemeDisplay } from '../scheme-line.mjs';
+import { ballObjective, flowerCollection, flowerObjective, obbyObjective, schemeDisplay } from '../scheme-line.mjs';
 import { drawSchemeCard } from '../scheme-scroll.mjs';
 import { handleInk, model, smallWidth } from '../paint.mjs';
 import { HZ, SCHEME_LEAD } from '../world.mjs';
@@ -15,17 +15,49 @@ const activities = [
   [{name:'WAVE',progress:'3',action:'8 left',count:0}, 'marquee'],
 ];
 
+test('the stone shows personal totals and one mark per flower in number order', () => {
+  assert.equal(flowerCollection(null),null);
+  const progress={fought:[1,16,17,128], beaten:[16,128]};
+  const summary=flowerCollection(progress);
+  for (const unit of [1,2]) {
+    const card=schemeDisplay({...summary,width:186*unit,height:52*unit,unit});
+    assert.equal(card.title.spans.map(s=>s.text).join(''),'FF 4/128 fought');
+    assert.equal(card.task.spans[0].text,'2/128 won');
+    assert.equal(card.flowers.length,FLOWER_COUNT);
+    assert.equal(card.flowers[0],card.theme.time);
+    assert.equal(card.flowers[1],null);
+    assert.equal(card.flowers.at(-1),card.theme.score);
+    const marks=[];
+    drawSchemeCard((x,y,z,w,h,ink)=>{
+      if (x>=6*unit && x<card.inset && w===2*unit && (h===unit || h===2*unit)) marks.push([x/unit,-y/unit-h/unit,ink]);
+    },card,0,0);
+    assert.equal(marks.length,128);
+    assert.equal(new Set(marks.map(([x,y])=>x+','+y)).size,128);
+    assert.equal(marks[0][0],marks[16][0]);
+    assert.equal(marks[0][1],marks[15][1]);
+    assert.equal(marks[127][2],card.theme.score);
+    const full=Array.from({length:FLOWER_COUNT},(_,i)=>i+1);
+    for (const width of [104,164,208]) {
+      const all=schemeDisplay({...flowerCollection({fought:full,beaten:full}),width:width*unit,height:48*unit,unit});
+      assert.ok(all.width<=width*unit);
+      assert.ok(all.height<=48*unit);
+      assert.match(all.title.spans.map(s=>s.text).join(''),/128\/128 fought/);
+      assert.equal(all.task.spans[0].text,'128/128 won');
+    }
+  }
+});
+
 test('each flower win keeps its name and trophy without a countdown', () => {
   assert.equal(flowerObjective(null),null);
   for (let n=1;n<=FLOWER_COUNT;n++) {
     const f=plantFlower(2,n), run=flowerObjective(f);
-    assert.equal(run.progress,n+'/'+FLOWER_COUNT);
+    assert.equal(run.progress,String(n));
     assert.equal(run.action,flowerTitle(n));
     assert.deepEqual(flowerObjective({...f,charge:{seat:0,at:6}}),run);
     for (const unit of [1,2]) for (const width of [104,164]) {
       const card=schemeDisplay({...run,width:width*unit,height:48*unit,unit});
       assert.ok(card.width<=width*unit);
-      assert.equal(card.title.spans.map(s=>s.text).join(''),'FF '+n+'/'+FLOWER_COUNT);
+      assert.equal(card.title.spans.map(s=>s.text).join(''),'FF '+n);
       assert.ok(card.height<=48*unit);
       assert.equal([card.task,...card.rows].map(line=>line.spans[0].text).join(' '),flowerTitle(n));
       for (const line of [card.title,card.task,...card.rows])

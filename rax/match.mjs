@@ -86,8 +86,8 @@ import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS, chalkFor, houseSmg, houseRox, waveSprays } from './armory.mjs';
 import { NOODLE, waveNoodles, noodleReaches } from './noodle.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
-import { FIRE_RADIUS, FLOWER_GUN, FLOWER_KIND, IDLE_SECONDS, fireballAt, fireDirections, flowerFoot, flowerFrame, flowerSize,
-  flowerStage, flowerStats, flowerTargets, flowerWalls, inFlowerFoot, isFlowerGun, nextFlower, plantFlower, resetAt, strikeFlower, trackFlower } from './freaky-flower.mjs';
+import { FIRE_RADIUS, FLOWER_GUN, FLOWER_KIND, drawFlowerNumber, fireballAt, fireDirections, flowerFoot, flowerFrame, flowerSize,
+  flowerStage, flowerStats, flowerTargets, flowerWalls, inFlowerFoot, isFlowerGun, plantFlower, resetAt, strikeFlower, trackFlower } from './freaky-flower.mjs';
 import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf, missionWave, missionBoss } from './enemies.mjs';
 import { clearFootwork } from './footwork.mjs';
 import { EMOTES, EMOTE_MOST } from './emotes.mjs';
@@ -1168,14 +1168,23 @@ export class Match {
     const s = this.seats[seat], p = s?.player;
     if (s?.trial || !this.slab?.ship || this.stageScheme !== 'practice' || !this.canPlay('flower') || !atFlower(p) ||
         this.held(seat) || s.grab || (this.flower && flowerStage(this.flower) === 'down')) return false;
+    const book = this.flowerBook?.(seat);
     if (!this.flower) {
-      this.flower = plantFlower(this.tick/HZ,this.flowerRetry?.until>this.tick ? this.flowerRetry.number : 1);
-      this.flowerRetry = null;
+      const number = drawFlowerNumber(book?.progress, this.lastFlower, this.flowerRandom);
+      this.flower = plantFlower(this.tick/HZ, number);
+      this.lastFlower = number;
       for (const other of this.seats)
         if (other && !other.trial && !saberFor(this.duel,other.player.seat)) this.flowerWaiting.add(other);
     } else this.flowerWaiting.add(s);
     this.lendFlowerGuns();
+    this.fightFlower(seat, book);
     return true;
+  }
+  // Everyone can get a loan. Only pressing the stone or landing a hit
+  // starts a personal attempt. Keep the account off the public player.
+  fightFlower(seat, book) {
+    this.seats[seat].flowerFought = book?.id || true;
+    book?.record(this.flower.number, false);
   }
   lendFlowerGuns() {
     // A player still arriving from the sky or respawning gets their turn
@@ -1254,6 +1263,7 @@ export class Match {
     Object.assign(it,{holder:-1,awayUntil:Number.MAX_SAFE_INTEGER,y:-50});
     if (!s) return;
     delete s.autoFire;
+    delete s.flowerFought;
     const held = s.flowerStowed;
     delete s.flowerStowed;
     if (held && this.items.get(held.id) === held) {
@@ -1261,10 +1271,7 @@ export class Match {
       if (!s.player.alive) this.release(held,s.player,0,0);
     }
   }
-  clearFlower(retry=null) {
-    // The stone holds the next flower after a win, or the same one after a wipe.
-    // An empty room, a scheme change and the last victory clear it.
-    this.flowerRetry = retry ? {number:retry,until:this.tick+IDLE_SECONDS*HZ} : null;
+  clearFlower() {
     if (!this.flower) return;
     this.flower = this.flowerPose = null;
     this.bullets = this.bullets.filter(b => !isFlowerGun(b.weaponId));
@@ -1300,7 +1307,7 @@ export class Match {
       if (live) this.flower.ball=live;
       else delete this.flower.ball;
     }
-    if (!players.some(p=>p.alive)) this.clearFlower(this.flower.number);
+    if (!players.some(p=>p.alive)) this.clearFlower();
   }
   stepFlowerVolley(ball,players,now) {
     // Sweep each seed separately. A close-range fan can hit each player
@@ -1886,21 +1893,29 @@ export class Match {
       return;
     }
     this.flower = next;
+    const shooter = this.seats[b.owner];
+    if (shooter && !shooter.flowerFought && this.items.get(FLOWER_GUN+b.owner)?.holder === b.owner)
+      this.fightFlower(b.owner, this.flowerBook?.(b.owner));
     this.creatureImpact(part, b, dir, next.hp[index]);
     if (next.hp[index]) return;
     const down = flowerStage(next) === 'down';
     this.emit(down ? 'bossdown' : 'bossstage', {kind:FLOWER_KIND, part:index, attacker:b.owner, at});
     if (!down) return;
-    const players=this.flowerPlayers();
-    if (nextFlower(next)) {
-      for (const p of players) p.health=Math.min(100,p.health+flowerStats(next).damage);
+    const clearedBy = [];
+    for (const p of this.flowerPlayers()) {
+      if (next.number) p.health = Math.min(100,p.health+flowerStats(next).damage);
+      const fighter = this.seats[p.seat].flowerFought;
+      if (!fighter) continue;
+      const book = this.flowerBook?.(p.seat);
+      if (fighter !== (book?.id || true)) continue;
+      book?.record(next.number, true);
+      clearedBy.push(p.seat);
     }
     // Keep the result visible to the fighters as their original gear comes back.
-    this.flower={...next,clearedBy:players.map(p=>p.seat)};
+    this.flower={...next,clearedBy};
     this.setFlowerGuns([]);
     this.streak(b);
-    const seat = this.seats[b.owner];
-    if (seat) seat.kills = (seat.kills || 0) + 1;
+    if (shooter) shooter.kills = (shooter.kills || 0) + 1;
   }
 
   hitCreature(zombie, b, dir, fan=-1) {
@@ -2778,7 +2793,7 @@ export class Match {
     if (this.flower) {
       if (this.flowerWaiting.size) this.lendFlowerGuns();
       if (this.tick >= Math.round(resetAt(this.flower)*HZ)) {
-        this.clearFlower(flowerStage(this.flower)==='down' ? nextFlower(this.flower) : null);
+        this.clearFlower();
       } else if (!this.flower.rooted && flowerSize(this.flower,this.tick/HZ) === 1 &&
           !this.seats.some(s => s?.player.alive && inFlowerFoot(bodyBox(s.player))))
         this.flower = {...this.flower,rooted:true};
@@ -3872,7 +3887,6 @@ export class Match {
       ...(this.slab?.ship && this.jungleDoor && { jungleDoor: this.jungleDoor, jungleDoorOpened: this.jungleDoorOpened }),
       ...(this.away && { away: this.away }), // 🎥 (living bodies in the room the cameras share with this one: trail-cam.mjs)
       ...(this.mission && { mission: { name: this.mission.name, waves: this.mission.waves, done: this.missionDone !== null } }),
-      ...(this.flowerRetry?.until>this.tick && {flowerRetry:this.flowerRetry.number}),
       ...(this.glassBrokenAt != null ? { glassBroken: this.glassBrokenAt } : {}), // 🪞 (the glass by the mat, broken: the tick it broke at)
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,
