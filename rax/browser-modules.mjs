@@ -21,7 +21,7 @@ export const browserModules = [
   'view', 'tiktok-ui',
   'departure',
   'spectate', 'spectator-state', 'spectator-scene', 'spectator-models',
-  'pool-view',
+  'pool-view', 'glow-stones',
   'paint',
   'bowl-stream', 'bowl-drop', 'bowl-cache', 'bowl-surface', 'bowl-samples',
   'project',

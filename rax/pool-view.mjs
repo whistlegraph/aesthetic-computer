@@ -1,6 +1,5 @@
 import { airAt } from './air.mjs';
-import { WALK } from './bowl-walk.mjs';
-import { CHIME, BELL_GRIP, PAD, chimeMounts, padMounts, padUnder } from './bell-grip.mjs';
+import { CHIME, BELL_GRIP, chimeMounts, padMounts, padUnder } from './bell-grip.mjs';
 import { fromDeck } from './bowl-ship.mjs';
 import {rowboatGeometry} from './ride-geometry.mjs';
 import { model, tint } from './paint.mjs';
@@ -165,7 +164,12 @@ export function musicPads() {
   const pads = padMounts(), on = new Map(), air = new Map();
   return function step(seconds, bodies, ring, release) {
     for (const [id,k] of on) if (!bodies.has(id)) { if (k >= 0) release?.(id); on.delete(id); air.delete(id); }
-    for (const p of pads) p.held = 0;
+    // Keep a long note luminous until the last foot leaves, even with the
+    // sound muted. Finding someone already standing here makes no attack.
+    for (const p of pads) {
+      if (p.held) p.lit = seconds;
+      p.held = 0;
+    }
     for (const [id,p] of bodies) {
       const k = padUnder(p), was = on.get(id);
       if (was !== undefined && k !== was) {
@@ -175,35 +179,13 @@ export function musicPads() {
           ring?.({x:pads[k].x,y:pads[k].y,z:pads[k].z}, pads[k].step, air.get(id) ? 1 : .55, k, id);
         }
       }
-      if (k >= 0 && was !== undefined) pads[k].held++;
+      if (k >= 0) pads[k].held++;
       on.set(id,k);
       air.set(id,p.onGround === false);
     }
     return pads;
   };
 }
-// One key is its whole slice of the walkway, from the bowl's lip to the rail, as it is under a foot (2026-12-19, @jeffrey: "make the pads / more graphics show the full hit area"): laid at yaw 0 (turned to its place when drawn) or at its own place. A band across it near the lip says its note: the Cs in gold.
-const IVORY = 0xf3ead6, SEAM = .03;
-function keyQuads(quad, yaw, y, ink, band) {
-  const half = PAD.turn/2, r0 = WALK.inner+.05, r1 = WALK.railAt-.14;
-  const at = (a,r,h=y)=>[Math.sin(yaw+a)*r,h,Math.cos(yaw+a)*r];
-  // (A key a metre and more wide is a chord of the ring if it is one piece: three, so its ends keep to the circle.)
-  for (let i=0;i<3;i++) {
-    const a0 = -half+SEAM/r0+(i/3)*(2*half-2*SEAM/r0), a1 = -half+SEAM/r0+((i+1)/3)*(2*half-2*SEAM/r0);
-    quad(at(a0,r1),at(a1,r1),at(a1,r0),at(a0,r0),ink);
-    quad(at(a0,r0+.3,y+.002),at(a1,r0+.3,y+.002),at(a1,r0+.16,y+.002),at(a0,r0+.16,y+.002),band);
-  }
-}
-let keyboard, litKeys;
-function drawPads(draw, pads, seconds) {
-  keyboard ||= model(({quad})=>{
-    for (const p of pads) keyQuads(quad,p.yaw,p.y,tint(IVORY,p.k%2 ? .93 : 1),(p.step+21)%12 ? 0xb9ad96 : 0xe9ab52);
-  });
-  litKeys ||= colors.map(color=>model(({quad})=>keyQuads(quad,0,0,tint(color,1.15),tint(color,.6))));
-  draw(keyboard,0,0,0,0,0,1,0,false);
-  for (const p of pads) if (p.held || seconds-p.lit < .32) draw(litKeys[p.step%5],0,p.y+.006,0,p.yaw,0,1,0,false);
-}
-
 // 🎹 A small keyboard over a bell as it is struck, the key of its note lit in the bell's own colour (2026-12-19, @jeffrey: "when hitting the bell can it show a small music piano icon showing what note is being struck … like little piano notes"). It faces whoever looks, rises a little and is gone in a second.
 const NOTE_SECONDS = 1.1, WHITE = 'CDEFGAB', BLACK = [0,1,3,4,5];
 function makePianos() {
@@ -219,7 +201,6 @@ export function drawChimes(draw, bells, reducedMotion, eye = null, seconds = 0) 
   if (!bells) return;
   if (!bracket) makeChimes();
   if (!pianos) makePianos();
-  if (bells.pads) drawPads(draw, bells.pads, seconds);
   for (const b of bells) {
     const age = seconds-b.rang;
     if (eye && age >= 0 && age < NOTE_SECONDS) {

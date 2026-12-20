@@ -18,6 +18,7 @@ import { strokeWGSL } from './hud-strokes.mjs';
 // world (z below -0.5 in the stream; project.mjs `under`).
 export { unlens, lensWide } from './planet.mjs';
 import { DECK_COUNT, DECK_MIRROR_LAYER, flagstoneLightShader, ballRubberShader } from './platform-material.mjs';
+import { stoneShader, noStones, STONE_VECTORS } from './glow-stones.mjs';
 import { bowlLightShader, unlit } from './bowl-light.mjs';
 import { LIGHT_FLOATS } from './light-volume.mjs';
 import { lightWGSL, padShader, PAD_UV } from './light-shader.mjs';
@@ -48,7 +49,7 @@ export const TEXTURE_SIZE = 256, TEXTURE_LAYERS = 64;
 // (zoom: 1 for the whole picture; for the middle one, drawn larger, how many times.)
 const world = `
 // ✨ (After zoom, what metal shines by; see metallic. metal: the texture layer that is metal this frame, -1 for none. scale, shift: a place in the picture is a tangent off the eye's line times scale, plus shift. up, lamp: the world's up and the way to the sun or moon, as the eye has them (x right, y up, z ahead). sky: its colour, and in its fourth number how strong the lamp is.)
-struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, blueprint: f32, seaBend: f32, glassCrop: vec4f, seaEye: vec4f, washMix: f32, paperLens: f32, paperEdge: vec2f, flakeTime: f32, midnight: f32, gameLight: f32, goalWave: f32, ballLight: vec4f, paintFx: array<vec4f,${PAINT_VECTORS}>, soft: vec4f }
+struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, blueprint: f32, seaBend: f32, glassCrop: vec4f, seaEye: vec4f, washMix: f32, paperLens: f32, paperEdge: vec2f, flakeTime: f32, midnight: f32, gameLight: f32, goalWave: f32, ballLight: vec4f, paintFx: array<vec4f,${PAINT_VECTORS}>, soft: vec4f, stones: array<vec4f,${STONE_VECTORS}> }
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var pixel: sampler;
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
@@ -185,9 +186,11 @@ ${oceanShader(true)}
 ${seaWireShader(true)}
 ${bowlInkShader(true)}
 ${glowShader(true)}
+${stoneShader(true)}
 @fragment fn fragment(in: Vertex) -> Painted {
   var deposited = 0.;
   var emission = vec2f(0.);
+  var pane = vec4f(0.);
   var c = in.color;
   var out: Painted;
   out.screen = vec4f(0.);
@@ -260,6 +263,7 @@ ${glowShader(true)}
     let at = i32(in.tex.w + .5);
     let bowl = at == i32(layer.roof) && uv.x > 2.5;
     let stone=at==i32(layer.east.w);
+    let walk=at==i32(layer.stones[0].x);
     let slab=clamp(i32(floor(uv.x*.5)),0,8);
     let paintUV=vec2f(uv.x-2.*f32(slab),uv.y);
     if (stone) { let meters=deckRows[27+slab]; uv=(meters.xz*paintUV+meters.yw)*.52; bevel=0.; }
@@ -269,6 +273,7 @@ ${glowShader(true)}
     // (0 … 1 is the picture once, edges included; past it, it repeats.)
     var t = uv;
     if (any(uv < vec2f(-.001)) || any(uv > vec2f(1.001))) { t = fract(uv); }
+    if (walk) { t = fract(uv*.5); bevel=0.; }
     t = clamp(t, vec2f(0.), vec2f(1.));
     let tex = textureSampleLevel(pictures, pixel, t * s, clamp(at, 0, ${TEXTURE_LAYERS - 1}), 0.);
     let ball = uv.x < -62. && uv.x > -65. && uv.y < -62. && uv.y > -65.;
@@ -348,7 +353,7 @@ ${glowShader(true)}
       let paint=textureSampleLevel(deckPigment,pixel,paintUV,0.);
       c=mix(c,paint.rgb,paint.a);
     }
-    if (bowl || at == i32(layer.flagstone)) {
+    if (bowl || walk || at == i32(layer.flagstone)) {
       let mapped = select(flagstoneGround(uv), uv * 15., bowl);
       let ground = mapped * groundScale(length(mapped));
       c = poolPatina(ground,c);
@@ -366,12 +371,17 @@ ${glowShader(true)}
         if (layer.paintFx[0].z < 1.) { deposited = smoothstep(0.,.52,paint.a); }
       }
       emission = phosphor(coord,paint,layer.washMix);
+      if (walk) {
+        pane=glowStone(ground,tex.rgb,1.4*max(length(uvDX),length(uvDY)));
+        c=pane.rgb;
+      }
       c=mix(c,paint.rgb,paint.a);
+      if (walk) { pane=vec4f(c*(.24+1.24*tex.a),pane.w); }
     }
     if (layer.daylight < .5 && at == i32(layer.metal) && c.r < 1.5 && out.screen.r < .5) { c = metallic(c, tex.g, in.at, in.tex.z, slope); }
     // Surface tags stay below both scan (.2) and outline (.5) thresholds.
     if (out.screen.b == 0.) {
-      if (stone || at == i32(layer.flagstone)) { out.screen.b = .04; }
+      if (stone || walk || at == i32(layer.flagstone)) { out.screen.b = .04; }
       if (at == i32(layer.metal)) { out.screen.b = .08; }
     }
   }
@@ -410,6 +420,14 @@ ${glowShader(true)}
     let p = layer.seaEye.xyz + vec3f(dot(eyePoint,layer.east.xyz),dot(eyePoint,layer.up),dot(eyePoint,cross(layer.up,layer.east.xyz)));
     let stone = textured && i32(in.tex.w + .5) == i32(layer.flagstone);
     out.color = vec4f(courtLight(out.color.rgb,p,stone,layer.midnight,layer.gameLight,layer.goalWave,layer.ballLight),out.color.a);
+  }
+  if (pane.w > 0.) {
+    out.color = vec4f(mix(out.color.rgb,pane.rgb,pane.w),out.color.a);
+    out.screen.r = mix(out.screen.r,.45,pane.w);
+  } else if (layer.stones[0].y > .5 && out.screen.r < .5 && out.color.a >= .99 && invZ > .0008) {
+    let p = layer.seaEye.xyz + vec3f(dot(eyePoint,layer.east.xyz),dot(eyePoint,layer.up),dot(eyePoint,cross(layer.up,layer.east.xyz)));
+    let light = underLight(p,cross(stoneDX,stoneDY),eyePoint,layer.up);
+    out.color = vec4f(out.color.rgb + light*(1.-.68*out.color.rgb),out.color.a);
   }
   if (emission.x + emission.y > 0.) {
     out.color = vec4f(afterglow(out.color.rgb,emission),out.color.a);
@@ -1494,7 +1512,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // Two pictures of the world: the whole of it, and its middle larger.
     this.undertow = null;
     this.drift = new FloaterDrift();
-    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 272 + PAINT_VECTORS*16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
+    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 272 + (PAINT_VECTORS+STONE_VECTORS)*16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
     if (!this.isReplayTarget) this.scene.goo = new GooPass(device, this.gooPipe, this.layers, this.gooHudPipe);
     this.bindWorldLayers();
   }
@@ -1644,7 +1662,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   // The lens draws the picture's edges in, so they were being drawn finer
   // than they are ever shown: this spends the pixels where they are seen.
   // ✨ metal: { layer, up, lamp, power, shift } (view.mjs `shineOf`), or null when nothing metal is drawn or there is no lens to say the picture's scale.
-  present({ lights = unlit, volumes, strokes, portal, hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, softLayers = null, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
+  present({ lights = unlit, stones = noStones, volumes, strokes, portal, hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, softLayers = null, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
     const { device, scene } = this;
     if (!this.outputView && givingWay()) return; // 🚦 (another window of this browser is coming up: the picture stands as it is)
     if (!this.depth) this.resize(this.canvas.width, this.canvas.height);
@@ -1753,6 +1771,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       const sun = new Float32Array([...metal.up, metal.shift?.[0] || 0, ...metal.lamp, metal.shift?.[1] || 0, clear[0], clear[1], clear[2], metal.power || 0]);
       for (const layer of this.layers) device.queue.writeBuffer(layer.zoom, 16, sun);
     }
+    for (const layer of this.layers) device.queue.writeBuffer(layer.zoom, 272 + PAINT_VECTORS*16, stones);
     if (LIT) { const soft = new Float32Array([...(softLayers || [-1, -1, -1]), 0]); for (const layer of this.layers) device.queue.writeBuffer(layer.zoom, 256 + PAINT_VECTORS * 16, soft); } // 🧵 (the soft pictures' layers: sunlit)
     // 2. Through the lens to the screen, then the HUD over it, straight.
     let pass = encoder.beginRenderPass({

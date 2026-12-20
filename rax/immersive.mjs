@@ -1,5 +1,10 @@
 // One tracking origin for looking, walking and both eyes. Rax faces +Z at
 // yaw zero. WebXR faces -Z and its positive X is the wearer's right.
+import { stoneShader, noStones, STONE_VECTORS } from './glow-stones.mjs';
+import { cloudShader } from './smoke.mjs';
+import { RIM_SCALE } from './bowl-surface.mjs';
+import { BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
+import { BowlUploads } from './bowl-texture.mjs';
 import { readGamepads, stick } from './controller.mjs';
 
 const degrees = 180 / Math.PI;
@@ -118,7 +123,9 @@ layout(location=1) in vec3 ink;
 uniform mat4 head, eye, projection;
 uniform vec2 tangent;
 uniform float world;
-out vec3 color;
+uniform mat3 axes;
+uniform vec3 origin;
+out vec3 color, place;
 void main() {
   bool sky = position.z < 0.;
   float z = sky ? 10000. : position.z;
@@ -127,14 +134,43 @@ void main() {
   gl_Position = projection * eye * head * vec4(position.xy * tangent * z * k, -z * k, 1.);
   if (sky) gl_Position.z = (1. + position.z * .000001) * gl_Position.w;
   color = ink;
+  place = origin + axes * (vec3(position.xy * tangent, 1.) * z);
 }`;
 const fragment = `#version 300 es
-precision mediump float;
-in vec3 color;
-uniform float opacity;
-uniform vec4 mist;
+precision highp float;
+precision highp int;
+in vec3 color, place;
+uniform float opacity, wash;
+uniform vec4 mist, stones[${STONE_VECTORS}];
+uniform vec3 origin;
+uniform sampler2D mineral, pigment;
 out vec4 pixel;
-void main() { pixel = vec4(mix(color, mist.rgb, mist.a) * opacity, opacity); }`;
+${stoneShader(false)}
+${cloudShader(false)}
+void main() {
+  vec3 c=color;
+  float alpha=opacity;
+  if (c.r < -8.) {
+    vec4 smoke=cloudPixel(c.r,c.gb,gl_FragCoord.xy);
+    if (smoke.a<=0.) discard;
+    c=smoke.rgb;
+    alpha*=smoke.a;
+  } else if (c.r>1.5) {
+    float k=floor(c.r*.5+.25);
+    c.r-=2.*k;
+    alpha*=k<1.5 ? .42 : (k-1.)/8.;
+  } else if (color.b>7.5 && stones[0].x>=0.) {
+    vec2 mapped=place.xz*${RIM_SCALE};
+    vec4 grain=textureLod(mineral,fract(mapped/3.4),0.);
+    vec4 pane=glowStone(place.xz,grain.rgb,length(fwidth(place.xz))*.65);
+    vec2 uv=(mapped/${BOWL_SPAN}+.5)*vec2(1.,.5);
+    vec4 ink=mix(textureLod(pigment,uv,0.),textureLod(pigment,uv+vec2(0.,.5),0.),wash);
+    c=mix(pane.rgb,ink.rgb,ink.a)*mix(1.,.24+1.24*grain.a,pane.w);
+  } else if (stones[0].y>.5) {
+    c+=underLight(place,cross(dFdx(place),dFdy(place)),place-origin,vec3(0.,1.,0.))*(1.-.68*c);
+  }
+  pixel = vec4(mix(c, mist.rgb, mist.a) * alpha, alpha);
+}`;
 
 export function stereoRenderer(gl) {
   const program = gl.createProgram();
@@ -142,6 +178,12 @@ export function stereoRenderer(gl) {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) {
+      const message=gl.getShaderInfoLog(shader);
+      gl.deleteShader(shader);
+      gl.deleteProgram(program);
+      throw new Error(message);
+    }
     gl.attachShader(program, shader);
     gl.deleteShader(shader);
   }
@@ -151,7 +193,7 @@ export function stereoRenderer(gl) {
     gl.deleteProgram(program);
     throw new Error(error);
   }
-  const uniforms = Object.fromEntries(['head', 'eye', 'projection', 'tangent', 'opacity', 'world', 'mist'].map(k => [k, gl.getUniformLocation(program, k)]));
+  const uniforms = Object.fromEntries(['head', 'eye', 'projection', 'tangent', 'opacity', 'world', 'mist', 'origin', 'axes', 'mineral', 'pigment', 'wash', 'stones[0]'].map(k => [k, gl.getUniformLocation(program, k)]));
   const buffer = gl.createBuffer();
   gl.useProgram(program);
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -161,13 +203,48 @@ export function stereoRenderer(gl) {
   }
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
-  let capacity = 0;
-  return (scene, sky, pose, layer, projector, mixed, world = 1, cloudDepth = 0) => {
+  // This WebGL context is separate from the desktop lens. Keep one
+  // copy of the paint for both eyes and send only tiles that changed.
+  const paint=new BowlUploads(true);
+  const picture=(slot,name)=>{
+    gl.activeTexture(gl.TEXTURE0+slot);
+    gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    gl.uniform1i(uniforms[name],slot);
+  };
+  picture(0,'mineral');
+  picture(1,'pigment');
+  const tile=(x,y,bytes,w,h=w)=>gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,w,h,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+  let capacity=0, texture, atlas=false;
+  return (scene, sky, pose, layer, projector, mixed, world = 1, cloudDepth = 0, stones=noStones, grain, source) => {
+    gl.uniform4fv(uniforms['stones[0]'],stones);
+    if (stones[0]>=0 && grain) {
+      if (grain!==texture) {
+        texture=grain;
+        gl.activeTexture(gl.TEXTURE0);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,grain.width,grain.height,0,gl.RGBA,gl.UNSIGNED_BYTE,grain.pixels);
+      }
+      gl.activeTexture(gl.TEXTURE1);
+      if (!atlas && source?.tiles.size) {
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,BOWL_SIZE,2*BOWL_SIZE,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+        atlas=true;
+      }
+      if (atlas) paint.update(source,tile);
+      gl.uniform1f(uniforms.wash,paint.washMix);
+      gl.uniform3f(uniforms.origin,projector.eye.x,projector.eye.y,projector.eye.z);
+      gl.uniformMatrix3fv(uniforms.axes,false,[...projector.right,...projector.up,...projector.forward]);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
     gl.uniform1f(uniforms.world, world);
     gl.uniform4f(uniforms.mist, sky[0], sky[1], sky[2], mixed ? 0 : cloudDepth);
     if (mixed) gl.clearColor(0, 0, 0, 0);
     else gl.clearColor(...sky);
+    // Offshore flames and the burning breaker use optical coverage. In
+    // passthrough the compositor already handles the room's opacity.
+    if (mixed) gl.disable(gl.BLEND);
+    else { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA); }
     gl.uniform1f(uniforms.opacity, mixed ? 0.66 : 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (scene.vertices.byteLength > capacity) {

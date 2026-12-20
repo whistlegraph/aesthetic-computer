@@ -10,6 +10,9 @@ const fixture = `import {createView} from './view.mjs';
 import {STAGE,STAGE_HALF,CFG,skyEntry,spawn} from './world.mjs';
 import {BowlPaint,LocalBowlPaint,PAINT_SCALE,PAINT_SIZE,PAINT_TILE,PAINT_TILES} from './bowl-paint.mjs';
 import {paintScale} from './bowl-surface.mjs';
+import {WALK} from './bowl-walk.mjs';
+import {padMounts} from './bell-grip.mjs';
+import {musicPads} from './pool-view.mjs';
 import {bowlHeight,GLOW_INK} from './skate-bowl.mjs';
 import {PAGE_COUNT,PAGE_GRID,mergeRegion,pageTiles} from './bowl-stream.mjs';
 // Exercise the WebGPU paint pipeline on headless software adapters too.
@@ -23,6 +26,28 @@ if (!location.search) {
   };
 }
 const view=await createView(document.querySelector('#game'));let paint=new BowlPaint(), detail;
+// Hold the pose and the sun still to separate illumination from animation.
+// Run the same key through a dry step and two dense coats of spray paint.
+window.keyLight=async(color,pressed)=>{
+  const pad=padMounts()[0], paint=new BowlPaint();
+  const at=(r,t)=>({x:pad.x-r,z:t});
+  const p={...spawn(0,2,STAGE_HALF),...at(0,0),yaw:100,pitch:0,y:WALK.y+CFG.eyeHeight,alive:true,onGround:true};
+  const camera={...at(-3.1,-.97),y:WALK.y+2.1,yaw:-72.63,pitch:-23};
+  const chimes=[], windSeconds=Date.UTC(2026,11,13)/1000+72;
+  chimes.pads=musicPads()(windSeconds,pressed ? new Map([[0,p]]) : new Map());
+  let seed=0;
+  if (color) for(let i=-6;i<=6;i++) for(let m=0;m<4;m++)
+    paint.spray(at(-.95,i*.12),at(.98,i*.12),color,seed++,1.85);
+  for(let i=0;i<3;i++) {
+    view.render({players:[p],seat:-1,me:null,half:STAGE_HALF,roomKey:STAGE,roof:true,stageScheme:'practice',camera,
+      chimes,windSeconds,worldTime:10,bare:true,shadows:false,bowlPaint:paint,sunAt:0});
+    await new Promise(requestAnimationFrame);
+  }
+  return [[-.67,0,0],[0,0,.89],[0,0,1.57],[0,1.7,0]].map(([r,t,h])=>{
+    const {x,z}=at(r,t), q=window.raxProjector.project(x,WALK.y+h,z);
+    return [(1+q.x)/2,(1-q.y)/2];
+  });
+};
 window.draw=async(mode)=>{
   if (mode.ink==='blank') paint=new BowlPaint();
   else if (mode.ink) {
@@ -201,6 +226,27 @@ try {
       assert.ok(far<100,backend+' keeps the glow near the spray');
       if (blank) assert.ok(spill>100,backend+' lights the neighbouring stone');
     }
+    const key=async (color,pressed,name)=>{
+      const points=await page.evaluate(args=>keyLight(...args),[color,pressed]);
+      const prefix=process.env.RAX_BOWL_PAINT_CAPTURE;
+      const {data}=PNG.sync.read(await page.screenshot({path:prefix && prefix+'-'+backend+'-key-'+name+'.png'}));
+      return points.map(([u,v])=>{
+        const rgb=[0,0,0];
+        for(let y=-2;y<=2;y++) for(let x=-2;x<=2;x++){
+          const i=4*((Math.floor(v*height)+y)*width+Math.floor(u*width)+x);
+          for(let c=0;c<3;c++) rgb[c]+=data[i+c]/25;
+        }
+        return rgb.map(Math.round);
+      });
+    };
+    const idle=await key(null,false,'idle'), dry=await key(null,true,'dry');
+    const red=await key(0xff2136,true,'red'), blue=await key(0x116dff,true,'blue');
+    console.log(backend,{idle,dry,red,blue});
+    assert.ok(dry[0][0]>idle[0][0]+55,backend+' lights the stone under a foot');
+    assert.ok(red[0][0]>blue[0][0]+90 && blue[0][2]>red[0][2]+90,backend+' transmits the painted colours');
+    assert.ok(red[1][0]>blue[1][0]+16 && blue[1][2]>red[1][2]+16,backend+' casts painted light onto the player');
+    assert.ok(blue[1][2]-red[1][2]>blue[2][2]-red[2][2],backend+' lights the body from below');
+    assert.ok(Math.abs(dry[3][0]-idle[3][0])<18,backend+' leaves the next key at rest');
     const clean = await count(0), painted = await count(1);
     if (backend !== 'canvas2d') {
       assert(await count(5) > clean+50, backend+' restores the dense bowl');

@@ -21,6 +21,7 @@ import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 //   • a pixel's place on the screen counts up from the bottom, and is turned
 //     over for the grain and the lines, which are counted from the top.
 import { DECK_MIRROR_LAYER, flagstoneLightShader, ballRubberShader } from './platform-material.mjs';
+import { stoneShader, noStones, STONE_VECTORS } from './glow-stones.mjs';
 import { bowlLightShader, unlit } from './bowl-light.mjs';
 import { LIGHT_FLOATS } from './light-volume.mjs';
 import { lightVertexGL, lightFragmentGL, padShader, PAD_UV } from './light-shader.mjs';
@@ -90,6 +91,7 @@ uniform highp sampler2D bowlPigment;
 uniform highp sampler2D glowMap;
 uniform float washMix, flakeTime;
 uniform vec4 paintFx[${PAINT_VECTORS}];
+uniform vec4 stones[${STONE_VECTORS}];
 uniform sampler2D deckPigment;
 uniform int stone;
 uniform highp int flagstone;
@@ -170,9 +172,11 @@ ${oceanShader(false)}
 ${seaWireShader(false)}
 ${bowlInkShader(false)}
 ${glowShader(false)}
+${stoneShader(false)}
 void main() {
   float deposited = 0.;
   vec2 emission = vec2(0.);
+  vec4 pane = vec4(0.);
   vec3 wireWidth = vec3(0.);
   if (seaBend > 0.) wireWidth = fwidth(vEdge);
   // A shallow lit lip on broad facets. Subpixel triangles keep their material.
@@ -242,6 +246,7 @@ void main() {
     vec2 uv = vTex.xy / max(vTex.z, 1e-6);
     bool bowl=int(vTex.w+.5)==roof && uv.x>2.5;
     bool onStone=int(vTex.w+.5)==stone;
+    bool walk=int(vTex.w+.5)==int(stones[0].x);
     int slab=clamp(int(floor(uv.x*.5)),0,8);
     vec2 paintUV=vec2(uv.x-2.*float(slab),uv.y);
     if(onStone){vec4 meters=deckRows[27+slab];uv=(meters.xz*paintUV+meters.yw)*.52;bevel=0.;}
@@ -251,6 +256,7 @@ void main() {
     // (0 … 1 is the picture once, edges included; past it, it repeats.)
     vec2 t = uv;
     if (any(lessThan(uv, vec2(-.001))) || any(greaterThan(uv, vec2(1.001)))) t = fract(uv);
+    if (walk) { t = fract(uv*.5); bevel=0.; }
     t = clamp(t, vec2(0.), vec2(1.));
     vec4 texel = textureLod(pictures, vec3(t * scales[at], float(at)), 0.);
     bool ball = uv.x < -62. && uv.x > -65. && uv.y < -62. && uv.y > -65.;
@@ -322,7 +328,7 @@ void main() {
       if (!daylight) c+=mix(vec3(.65,.76,1.),vec3(1.,.89,.67),step(.75,sky.a))*sky.a*sun*(.095+.045*texel.g);
       vec4 paint=textureLod(deckPigment,paintUV,0.);c=mix(c,paint.rgb,paint.a);
     }
-    if (bowl || at == flagstone) {
+    if (bowl || walk || at == flagstone) {
       vec2 mapped = bowl ? uv * 15. : flagstoneGround(uv);
       vec2 ground = mapped * groundScale(length(mapped));
       c = poolPatina(ground,c);
@@ -340,7 +346,12 @@ void main() {
         if (paintFx[0].z < 1.) { deposited = smoothstep(0.,.52,paint.a); }
       }
       emission = phosphor(coord,paint,washMix);
+      if (walk) {
+        pane=glowStone(ground,texel.rgb,1.4*max(length(uvDX),length(uvDY)));
+        c=pane.rgb;
+      }
       c=mix(c,paint.rgb,paint.a);
+      if (walk) pane=vec4(c*(.24+1.24*texel.a),pane.w);
     }
     if (!daylight && at == int(metal) && c.r < 1.5 && screen < .5) c = metallic(c, texel.g, vAt, vTex.z, slope);
   }
@@ -375,6 +386,14 @@ void main() {
   } else if (screen < .5 && (midnight > 0. || gameLight > 0.)) {
     vec3 p = seaEye + vec3(dot(eyePoint,east),dot(eyePoint,up),dot(eyePoint,cross(up,east)));
     outColor.rgb = courtLight(outColor.rgb,p,textured && int(vTex.w+.5)==flagstone,midnight,gameLight,goalWave,ballLight);
+  }
+  if (pane.w > 0.) {
+    outColor.rgb = mix(outColor.rgb,pane.rgb,pane.w);
+    outScreen.r = mix(outScreen.r,.45,pane.w);
+  } else if (stones[0].y > .5 && screen < .5 && outColor.a >= .99 && invZ > .0008) {
+    vec3 p = seaEye + vec3(dot(eyePoint,east),dot(eyePoint,up),dot(eyePoint,cross(up,east)));
+    vec3 light = underLight(p,cross(stoneDX,stoneDY),eyePoint,up);
+    outColor.rgb += light*(1.-.68*outColor.rgb);
   }
   if (emission.x + emission.y > 0.) {
     outColor.rgb = afterglow(outColor.rgb,emission);
@@ -982,7 +1001,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['midnight', 'gameLight', 'goalWave', 'ballLight', 'paperCorner', 'seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','glowMap','flakeTime','washMix','paintFx[0]','deckPigment','stone','flagstone','soft','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
+const WORLD_NAMES = ['midnight', 'gameLight', 'goalWave', 'ballLight', 'paperCorner', 'seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','glowMap','flakeTime','washMix','paintFx[0]','stones[0]','deckPigment','stone','flagstone','soft','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -1253,7 +1272,7 @@ export class LensScene3DGL {
     };
   }
   // (lens-host.mjs `present`: the same asks, the same answers.)
-  present({ lights = unlit, volumes, strokes, portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, softLayers = null, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
+  present({ lights = unlit, stones = noStones, volumes, strokes, portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, softLayers = null, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
     const { gl, scene } = this;
     if (gl.isContextLost()) return false;
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -1291,6 +1310,7 @@ export class LensScene3DGL {
       gl.uniform1f(P.at.flakeTime,(l.time ?? performance.now()/1000) % 1000);
       gl.uniform1f(P.at.washMix,this.bowlUploads.washMix);
       gl.uniform4fv(P.at['paintFx[0]'],this.bowlUploads.uniforms);
+      gl.uniform4fv(P.at['stones[0]'],stones);
       gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,this.deckTexture);gl.bindSampler(3,this.sampler);
       gl.uniform1i(P.at.deckPigment,3);
       // Resident geometry uses 4. The lights reuse 5 between the two layers.

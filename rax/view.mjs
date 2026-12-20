@@ -30,6 +30,7 @@ import { LensWater } from './lens-water.mjs';
 import { WaterMotion, contactLevelAt } from './water-motion.mjs';
 import { SprayCloud, drawSprayReticle } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, GLOW_INK, SPRAY_INK, sprayInk, washNozzle } from './skate-bowl.mjs';
+import { glassTexture, glowStones } from './glow-stones.mjs';
 import { bowlLights, bowlVolumes } from './bowl-light.mjs';
 import { LightVolumes, lightTransform } from './light-volume.mjs';
 import * as initialEffects from './raxball-effects.mjs';
@@ -892,6 +893,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   textures.register('stone',stoneTexture);
   textures.register('flagstone', flagstoneTexture);
   textures.register('masonry', masonryTexture);
+  textures.register('glowstone', glassTexture);
   textures.register('cloudbed',cloudTexture);
   textures.register('cloudhaze',cloudHazeTexture);
   textures.register('cliff', cliffTexture); // 🪨 the dive's rock (dive.mjs)
@@ -944,6 +946,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const MATERIAL = Object.fromEntries(['metal', 'cloth', 'flesh', 'bone'].map((n) => [n, keyOf(`fn:${n}:64`)]));
   const flagstoneMaterial = keyOf('fn:flagstone:256'), masonryMaterial = keyOf('fn:masonry:256');
   const roofMaterial = keyOf('fn:roof:256'), stoneMaterial=keyOf('fn:stone:256');
+  const walkMaterial = keyOf('fn:glowstone:256'), lightWalk = glowStones();
   let roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, visibleMetal = false;
   const softLayers = [-1, -1, -1]; // 🧵 (cloth, flesh and bone, the pictures a body wears: the lit world keeps them matte and round, lens-host.mjs sunlit)
   projector.textures = (key) => {
@@ -1299,7 +1302,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             socket({quad,tri},flagstoneMaterial);
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
-        if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: flagstoneMaterial, metal: MATERIAL.metal, tint, handrail }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
+        if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: walkMaterial, metal: MATERIAL.metal, tint, handrail }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
         if (bowl) paintShip({box, quad});
       }
       else if (disc) {
@@ -4882,7 +4885,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const ringTarget = (id) => { const on = !!lensNow && !!projector.marks && !!id && focusObject?.id === id; if (on) targetRinged = true; return on; };
     for (const [id,stone] of stoneScreens) stone.panel = panels.find(p => stone.cabinet ? p.jukebox : p.id === id);
     // The wireframe samples no textures. Keep their last frames for re-entry.
-    if (!blueprint) textures.tick(performance.now());
+    if (!blueprint) {
+      // Get the keys on screen on the very first frame of a landing.
+      if (ship) { textures.hint(walkMaterial,0); textures.resolve(walkMaterial); }
+      textures.tick(performance.now());
+    }
+    projector.walkLayer = ship && !blueprint ? textures.resolve(walkMaterial) : -1;
     if (pendingGridSize) {
       host.resize(...pendingGridSize);
       pendingGridSize = null;
@@ -5549,7 +5557,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     } else paintStart = 0;
     // Phosphor emerges with the stars, before the court lamps reach full power.
     const glowLight = blueprint || daylight ? 0 : (today?.stars || 0) * (1 - orbit);
-    host.setBowlPaint?.(paintedBowl || null, paintDrop, glowLight);
+    if (!xr) host.setBowlPaint?.(paintedBowl || null, paintDrop, glowLight);
     const raisedDecks = combatRoof && !BARE_STAGE;
     host.setPlatformPaint?.(raisedDecks ? platformPaint : null);
     const radioSeen = practice && !xr && !reducedMotion?.matches
@@ -13687,9 +13695,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
     }
     const presentAt = performance.now();
-    if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
+    const stones = lightWalk(projector.walkLayer, chimes?.pads, windSeconds, paintedBowl, paintDrop, volumes);
+    if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash,
+      stones, textures.picture(walkMaterial), paintedBowl);
     else {
-      const sceneFrame = { lights, volumes, blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, softLayers, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
+      const sceneFrame = { lights, stones, volumes, blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, softLayers, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
       if (host.present(sceneFrame) === false) return;
     }
     const presentMs = performance.now() - presentAt;

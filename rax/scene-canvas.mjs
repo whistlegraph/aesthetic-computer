@@ -7,7 +7,8 @@ import { flagstoneGround } from './flagstones.mjs';
 import { stoneGlow, unlit } from './bowl-light.mjs';
 import { GLOW_INK } from './skate-bowl.mjs';
 import { PAINT_SIZE, PAINT_TILE, PAINT_PAD, keyOf } from './bowl-paint.mjs';
-import { groundScale } from './bowl-surface.mjs';
+import { noStones, stonePixel, underLight } from './glow-stones.mjs';
+import { groundScale, RIM_SCALE } from './bowl-surface.mjs';
 import { BankGrain, canvasInk, paintUniforms, PAINT_VECTORS, isSprayInk } from './bowl-texture.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 
@@ -132,7 +133,7 @@ export class CanvasScene {
     return mask;
   }
 
-  present({ lights=unlit, clear, blueprint = false, daylight = false, darkOutline = false, bankReady=false, flagstoneLayer=-1, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0, worldOnly=false, hudRuns }) {
+  present({ lights=unlit, stones=noStones, metal, clear, blueprint = false, daylight = false, darkOutline = false, bankReady=false, flagstoneLayer=-1, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0, worldOnly=false, hudRuns }) {
     const portalNear = portal ? this.portalMask(portal,portalLens) : null;
     const flakeTime = lens?.time ?? performance.now()/1000;
     const { data, width, height } = this.image;
@@ -157,6 +158,12 @@ export class CanvasScene {
     const { vertices, uvs, triangleCount } = this.scene;
     const { depth: depthBuffer, worldNear } = this, keepNear = spatial || daylight;
     const smokeColor = new Float32Array(4), stoneUV = new Float64Array(6);
+    const pane=new Float32Array(4), bounce=new Float32Array(9);
+    const uplight=stones[1] && metal?.seaEye && waves && !blueprint;
+    // Reconstruct the three world positions once per face. The character's
+    // facets are small enough to interpolate the bounce across each one.
+    const east=metal?.east, up=metal?.up, eye=metal?.seaEye;
+    const north=uplight && [up[1]*east[2]-up[2]*east[1], up[2]*east[0]-up[0]*east[2], up[0]*east[1]-up[1]*east[0]];
     // The room can submit a full-screen tint before the cabinet textures.
     // Keep HUD depth out of the world until every world surface is drawn,
     // preserving submission order within each pass just like the GPU.
@@ -204,7 +211,8 @@ export class CanvasScene {
       const picture = !blueprint && textured && this.pictures[layer];
       // Share one set of corner coordinates across the thousands of stone
       // faces that need paint or pool lighting. Keep full precision for UVs.
-      const stonePaint = picture && layer === flagstoneLayer && (night || game || this.bowlPaint?.tiles.size);
+      const walk = picture && layer === stones[0];
+      const stonePaint = walk || (picture && layer === flagstoneLayer && (night || game || this.bowlPaint?.tiles.size));
       if (stonePaint) {
         for (let j = 0; j < 6; j += 2) {
           const k = uv + j * 2, depth = uvs[k + 2];
@@ -227,6 +235,20 @@ export class CanvasScene {
       const ag = vertices[a + 4], bg = vertices[b + 4], cg = vertices[c + 4];
       const ab = vertices[a + 5], bb = vertices[b + 5], cb = vertices[c + 5];
       const near0 = uvs[uv + 2], near1 = uvs[uv + 6], near2 = uvs[uv + 10];
+      let lit=false;
+      if (uplight && !walk && !pass && !screenMark && !smoke && !opacityMark) {
+        bounce.fill(0);
+        for (let j=0;j<3;j++) {
+          const iz=uvs[uv+4*j+2];
+          if (iz<.0008) continue;
+          const px=(vertices[a+6*j]-metal.shift[0])/waves.sx, py=(vertices[a+6*j+1]-metal.shift[1])/waves.sy;
+          const r=Math.sqrt(px*px+py*py), k=waves.lens && r ? unlens(r,waves.lens)/r : 1;
+          const y=eye[1]+((px*up[0]+py*up[1])*k+up[2])/iz;
+          const x=eye[0]+((px*east[0]+py*east[1])*k+east[2])/iz;
+          const z=eye[2]+((px*north[0]+py*north[1])*k+north[2])/iz;
+          if (underLight(bounce,stones,x,y,z,3*j)) lit=true;
+        }
+      }
       for (let y = y0; y <= y1; y++) {
         const dy = y + 0.5 - cy, dx = x0 + 0.5 - cx;
         let u = du * dx + (cx - bx) * dy / area, v = dv * dx + (ax - cx) * dy / area;
@@ -280,12 +302,16 @@ export class CanvasScene {
               pv = (u*stoneUV[1] + v*stoneUV[3] + w*stoneUV[5])/invZ;
             }
             if (onStone && deckRows){const k=108+4*slab;s=(deckRows[k]*pu+deckRows[k+1])*.52;t=(deckRows[k+2]*pv+deckRows[k+3])*.52;}
+            if (walk) { s*=.5; t*=.5; }
             if (s < -0.001 || t < -0.001 || s > 1.001 || t > 1.001) { s -= Math.floor(s); t -= Math.floor(t); }
             const col = Math.min(picture.width - 1, Math.max(0, Math.floor(s * picture.width)));
             const row = Math.min(picture.height - 1, Math.max(0, Math.floor(t * picture.height)));
             const texel = (row * picture.width + col) * 4;
             if (picture.pixels[texel + 3] < 128) continue;
-            if (daylight && !screenMark && z >= -.5) {
+            if (walk) {
+              stonePixel(pane,stones,(pu-.5)*28/RIM_SCALE,(pv-.5)*28/RIM_SCALE,picture.pixels,texel);
+              r=pane[0]; g=pane[1]; bl=pane[2];
+            } else if (daylight && !screenMark && z >= -.5) {
               const tr = picture.pixels[texel]/255, tg = picture.pixels[texel+1]/255, tb = picture.pixels[texel+2]/255;
               const neutral = .70 - .31*(.2126*tr + .7152*tg + .0722*tb);
               r *= neutral + .48*tr;
@@ -352,7 +378,10 @@ export class CanvasScene {
                 }
               }
             }
-            if (stonePaint && (night || game)) {
+            if (walk) {
+              const scatter=.24+1.24*picture.pixels[texel+3]/255;
+              pane[0]=r*scatter; pane[1]=g*scatter; pane[2]=bl*scatter;
+            } else if (stonePaint && (night || game)) {
               const mx=(pu-.5)*28, mz=(pv-.5)*28, inv=groundScale(Math.sqrt(mx*mx+mz*mz));
               stoneGlow(glow,mx*inv,mz*inv,lights);
             }
@@ -364,7 +393,14 @@ export class CanvasScene {
             bl=(1-flash)*(1.22*bl+29)+240*flash;
           } else if ((night || game) && z>=-.5 && !screenMark && !(smoke && smokeColor[0]-smokeColor[2]>=.06)) {
             r*=1-.31*night; g*=1-.25*night; bl*=1-.085*night;
-            if (stonePaint) { r+=glow[0]; g+=glow[1]; bl+=glow[2]; }
+            if (stonePaint && !walk) { r+=glow[0]; g+=glow[1]; bl+=glow[2]; }
+          }
+          if (walk) {
+            r+=(pane[0]-r)*pane[3]; g+=(pane[1]-g)*pane[3]; bl+=(pane[2]-bl)*pane[3];
+          } else if (lit) {
+            r+=(u*bounce[0]+v*bounce[3]+w*bounce[6])*(1-.68*r/255);
+            g+=(u*bounce[1]+v*bounce[4]+w*bounce[7])*(1-.68*g/255);
+            bl+=(u*bounce[2]+v*bounce[5]+w*bounce[8])*(1-.68*bl/255);
           }
           // Keep the luminous core on machines without filtered GPU textures.
           if (phosphor) {

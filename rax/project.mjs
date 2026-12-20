@@ -658,7 +658,9 @@ export class Projector {
     // second buffer, over their distance, so the card can undo the
     // perspective (u/z, v/z, 1/z, layer).
     // ✏️ A shape the lens rings (its outline, drawn in the picture round what is seen of it) has its blue lifted by 4 under the texture's 8.
-    const lift = this.lift, tex = this.layer >= 0 && !this.immersive ? 8 : 0, blue = tex + this.blueMark; // (🔭 2: a thing the drone's scan leaves its own colours, 2026-11-30)
+    // Stereo shares this stream between both eyes. Its one textured
+    // surface is the walkway, addressed by the fragment's deck position.
+    const lift = this.lift, tex = this.layer >= 0 && (!this.immersive || this.layer === this.walkLayer) ? 8 : 0, blue = tex + this.blueMark; // (🔭 2: a thing the drone's scan leaves its own colours, 2026-11-30)
     if ((lift & 4) && this.screenBounds) {
       this.includeScreenPoint(ax, ay); this.includeScreenPoint(bx, by); this.includeScreenPoint(cx, cy);
     }
