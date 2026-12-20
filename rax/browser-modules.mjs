@@ -12,7 +12,7 @@ export const browserModules = [
   'pair',
   'pair-number',
   'nade-throw',
-  'pair-badge', 'guest-title', 'title-pad',
+  'pair-badge', 'guest-title', 'title-pad', 'handle-alert', 'handle-hint',
   'guest-eye',
   'reticle', 'rocket-fire', 'rocket-show', 'rocket-calls', 'rocket-wave', 'rox-model',
   'pair-desk',

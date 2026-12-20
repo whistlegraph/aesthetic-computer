@@ -7,6 +7,7 @@ import { popOnFace } from './pop.mjs';
 import { renderImpact, seaImpact, filmLight } from './gib-print.mjs';
 import { gibLead, gibReplay } from './gib-replay.mjs';
 import { makeGuestTitle, titleLayout, padLayout as titlePadLayout, steamCard, steamControl } from './guest-title.mjs';
+import { makeHandleHint } from './handle-hint.mjs';
 import { guestLenses, guestEyeKey } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
 import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-models.mjs";
@@ -3270,7 +3271,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     paperRightCells = 0, paperBottomCells = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const streamMark = broadcastMark();
-  let guestHintMesh, guestSign, steamBounds, guestHopY, handleBounds, trialBadge;
+  const handleHint = makeHandleHint();
+  let guestHintMesh, guestSign, steamBounds, guestHopY, handleBounds;
   const joinBrand = raxMarkTiny({ suffix: '.ac' });
   const addressInkAt = (i,day=false) => day
     ? (i===0 ? 0xd4267f : i<=2 ? 0x0c8f6c : 0x2c6fd6)
@@ -4719,14 +4721,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     half = WORLD, // 📐 This room's half-width (world.mjs halfOf).
   } = {}) {
     // 🧩 This function is drawn in parts (the `draw…` arrows below), each small enough for the engine to optimize and to throw away on its own. As one body of 9,500 lines it was rebuilt whole on every deoptimization: about a second of compiling and 670 MB each time, the frame running slow meanwhile and collections waiting on the compiler (2026-12-20, 80 fps on a 165 Hz screen at scene changes and fast turns). What more than one part uses is declared here.
-    let approachScene = null, approachClear = null, ship, course, skyPose, bankOf, waterAt, contactLevel, equipped, fallenWrist, readingDisplay, readingPaint, darkOutline, shotMesh, hudInk, hudShadow,
+    let approachScene = null, approachClear = null, ship, course, skyPose, bankOf, waterAt, contactLevel, equipped, fallenWrist, readingDisplay, readingBank, readingPaint, darkOutline, shotMesh, hudInk, hudShadow,
       textTheme, ledges, start, now, hasGun, gunEquipped, parked, solidObjects, topConnection, seats, side, inFlower, idleSeconds, primaryHud, roomHud, cells,
       marginW, marginH, hud, paperHud, paperUnit, footInset, nameInset, wristFrame, promptX, promptY, bump, modeIcon, hudPack, W, H, pixel, showPair,
       showTitle, tvSubject, steam, thumb, stickRadius, PLACE_SYMBOLS, hostUpdate, flip, captionText, profileMember, profileIcon, donkeySpace, modeBox,
       sprayCan, spraying, heldChalk, showCardKeys, zoomClicked, rangeView, wristRange, clockInk, markers, markerObstacles, nameBounds, drawObjectLabels,
       speechAnchor, speechPlaced, encounterPanels, lockedHead, lockedBracket, bracketInk, cornerHint, offerAt, buildLines, promptRows, promptRight, typing, sayTop,
       skyPhase, skyStep, today, plateBase, ringTarget, sunNow, lamp, shade, eye, aim, shotTarget, flightDirection, slideBank, serveOffer, obbyOffer,
-      flowerOffer, headsOffer, duelOffer, paintOffer, through, frameDt, previousOut, venting, lens, deviceCam, lensOver, onRim, gripShot, overboard, ownRaise,
+      flowerOffer, headsOffer, duelOffer, paintOffer, screenOffer, through, frameDt, previousOut, venting, lens, deviceCam, lensOver, onRim, gripShot, overboard, ownRaise,
       pulse, ground, groundEnemies, contacts, wristK, crossing, rawSink, returning, pull, sunk, saveSea, seaMix, flipping, curvature, hungNear, zoom, inPlay,
       tracking, f, right, up, practice, padInk, soccer, raxball, flowerLight, towerMat, combatRoof, hatchesOpen, launcherBay, loanSite, loanKind, loanAge,
       availableBay, offerAge, bursts, courtLight, paintedBowl, paintDrop, glowLight, raisedDecks, worldWaves, qualityLevel, lights, volumes, worldScale,
@@ -4769,7 +4771,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     wristOpen = !!(deckIn && (me?.alive || fallenWrist) && !xr && (!bare || wristHeld));
     skizz = skizzNow;
     readingDisplay = wristOpen || !!(docked && !xr && (!bare || (watchOnly && camera?.face)));
-    readingPaint = camera?.face?.id==='no-paint' && camera.flat===1;
+    readingBank = camera?.flat===1 && camera.face &&
+      (stoneScreens.has(camera.face.id) || !!cabinetAt('panel:'+camera.face.id));
+    readingPaint = readingBank && camera.face.id==='no-paint';
     // Each paper pixel is repeated on HiDPI screens. Let the compositor
     // repeat it instead of running the lens shader once per device pixel.
     const usePaperGrid = blueprint && !grid && !stats && !host.mapRaster;
@@ -4960,6 +4964,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       text(line, x, y, 0, unit, color);
     };
     const debugPlates = stats ? [] : undefined;
+    const handleActive = !!(trial?.reason || trial?.opening);
+    let handleMesh;
     const hudParts = []; // The portrait camera is a child of the portrait reservation.
     function textPlate(id, bounds) {
       if (!debugPlates || !bounds?.w || !bounds.h) return;
@@ -5099,7 +5105,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       aim = { x: 0, y: 0, z: 0 };
     shotTarget = null, flightDirection = null, slideBank = 0;
     objectHintSpans = null;
-    serveOffer = null, obbyOffer = null, flowerOffer = null, headsOffer = null, duelOffer = null, paintOffer = null;
+    serveOffer = null, obbyOffer = null, flowerOffer = null, headsOffer = null, duelOffer = null, paintOffer = null, screenOffer = null;
     through = false; // The third-person camera, looking through what hides you.
     // 🎥 The camera is eased by the frame's own time, the one the body it follows was put at (2026-12-06, @jeffrey: "in the free 3rd person / non aiming camera can we make sure the movement is always smooth / no skips … when i run toward myself i see it stutter at times"). It went by the clock at the moment the drawing began, which is later than the frame by however long the step took, a different amount each frame: the body moved a steady sixth of a metre a frame at a run and the camera anything from a twelfth to a quarter, so the body swelled and shrank as it came.
     const camNow = frameAt ?? now;
@@ -5644,10 +5650,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (camera?.face && orbit <= 0) {
       // (A standing screen has a casing round its picture: the casing is what is fitted, so no edge of it runs under the HUD.)
       const W = layoutWidth, H = layoutHeight, w = camera.face.fw || camera.face.w, h = camera.face.fh || camera.face.h;
-      const layoutKey = JSON.stringify([W, H, w / h, hud.unit, previousRegions]);
+      // A temporary warning overlays the glass. Never slide a radio
+      // control away from the pointer that just pressed it.
+      const insets = previousRegions.filter(r => r.id !== 'trial-handle');
+      const layoutKey = JSON.stringify([W, H, w / h, hud.unit, insets]);
       if (layoutKey !== frameLayoutKey) {
         frameLayoutKey = layoutKey;
-        screenFrame = fitHudScreen(W, H, w / h, previousRegions, 3 * hud.unit);
+        screenFrame = fitHudScreen(W, H, w / h, insets, 3 * hud.unit);
       }
       if (screenFrame) {
         const f = camera.flat, box = screenFrame;
@@ -5837,7 +5846,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash}) brightness(${1 + fallWash * (today?.day ? .64 : -.25)})`;
     const waterLevel = waterAt(eye);
     const inBowlWater = ship && eye.y >= 0 && Math.hypot(eye.x,eye.z) < WALK.inner;
-    submerged = readingPaint ? 0 : immersion(waterLevel, eye.y) * (inBowlWater ? .65 : 1);
+    submerged = readingBank ? 0 : immersion(waterLevel, eye.y) * (inBowlWater ? .65 : 1);
     if (lensNow && motion) {
       lensNow.seaBend = motion.bend;
       lensNow.seaFront = waveRadius(seaMix, returning, motion.rush);
@@ -6126,8 +6135,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (roomSky) mirrorView.replaySky(roomSky);
     }
     waterSheet = undefined;
-    // The tide crosses the No Paint buttons. Keep the close-up clear until we step back.
-    if (ship && orbit < 1 && !xr?.mixed && !readingPaint) {
+    // A breaker can cross the glass. Keep the close-up clear until we step back.
+    if (ship && orbit < 1 && !xr?.mixed && !readingBank) {
       const mist = (x,y,z,size,roll,alpha)=>{
         const far=(x-eye.x)*f[0]+(y-eye.y)*f[1]+(z-eye.z)*f[2];
         const fade=clamp((far-.35)/1.45,0,1);
@@ -7782,9 +7791,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const far = n >= inRoom ? beyond[n - inRoom] : null, i = far ? far.seat : n;
       let p = far || (i === seat && me ? me : players[i]);
       if (!p?.alive) continue;
-      // A jumper at the lip can stand between the lens and either choice.
+      // A jumper at the lip can stand between the lens and the controls.
       // Omit nearby bodies only in the focused view, including a spectator's.
-      if (readingPaint && Math.hypot(p.x-camera.face.x,p.z-camera.face.z)<camera.back+CFG.playerRadius) continue;
+      if (readingBank && Math.hypot(p.x-camera.face.x,p.z-camera.face.z)<camera.back+CFG.playerRadius) continue;
       const form = !far && showDrops && p.reborn && p.skyEntry ? bodyForm(p.y-CFG.eyeHeight) : 1;
       if (!far && showDrops) {
         let drop = drops.get(i);
@@ -9009,21 +9018,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // row in the hand in use (2026-11-08).
       const stoneHint = name => focusObject.rider ? 'watching '+focusObject.rider
         : focusObject.id.startsWith('panel:drift-carts-')
-        ? input==='touch' ? 'hold + drag / low to drift' : pad ? '[LS] steer / [RT] gas / [LT] drift' : 'arrows or WASD / space to drift'
+        ? input==='touch' ? 'hold + drag / low to drift' : pad ? '[LS] steer / [RT] gas / [LT] drift' : '{w}{a}{s}{d} steer / {space} drift'
         : name==='COP' || cabinetAt(focusObject.id)
-        ? input==='touch' ? 'tap or drag to fire' : pad ? '[LS] aim / [RT] fire / [BACK] leave' : 'click or arrows + space'
+        ? input==='touch' ? 'tap or drag to fire' : pad ? '[LS] aim / [RT] fire / [BACK] leave' : '{←}{↑}{↓}{→} aim / {space} or click to fire'
         : name==='Island Crisis'
         ? pad ? '[LS] move / [RS] aim / [RT] fire' : '{w}{a}{s}{d} move / click to fire'
         : input === 'touch' ? 'left stick to walk' : pad ? '[LS] walk / [BACK] leave' : '{w}{a}{s}{d} or arrows to walk\ndrop .oskie or Ctrl/Cmd+O';
       const screenHint = docked && focusObject
         ? focusObject.id === 'panel:no-paint'
           ? touchTargeting ? named(focusObject) : pad ? '[B] No / [A] Paint\n[BACK] leave' : '{n} No / {p} Paint'
-          : focusObject.id === 'panel:oskie-panel' || cabinetAt(focusObject.id)
+          : focusObject.jukebox
           ? [named(focusObject), stoneHint(named(focusObject))].join('\n')
           : [named(focusObject),
-            ...(touchTargeting ? [focusObject.panel ? 'tap: pat' : ''] : [
+            ...(touchTargeting ? [focusObject.panel ? 'tap to select' : ''] : [
               ...(pad ? ['[LS] look / [L3] 2x zoom'] : []),
-              pad ? '[RS] point / [A] or [RT] pat' : focusObject.panel ? '{enter} or click: pat' : '',
+              pad ? '[RS] point / [A] or [RT] select' : focusObject.panel ? '{enter} or click to select' : '',
               pad ? '[B] leave' : '{esc} leave',
             ])].filter(Boolean).join('\n')
         : null;
@@ -9054,7 +9063,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         : me.y < POOL.level + 2 && berths.some(b => Math.hypot(me.x-b.x,me.z-b.z)<0.86) ? 'jump to board'
         : me.swimming ? 'look down and swim to dive' : null);
       // 🧭 What can be done here and now is said under the crosshair, as a thing aimed at says its offer: the water, a world panel's press, what is in the hand when it is no gun (a gun's keys are over its card). The corner keeps only a mode's own (locked on, in at a screen, chalk, the lift). The floor's paint and the build key are on the wrist's list, not standing in a corner (2026-12-03).
-      const panelPush = panels.some((p) => p.cursor) ? (input === 'touch' ? 'tap: pat' : pad ? '[A] or [RT] pat' : '{enter} or click: pat') : null; // 🖼️ the aim is a world panel's mouse
+      const panelPush = panels.some((p) => p.cursor) ? (input === 'touch' ? 'tap to select' : pad ? '[A] or [RT] select' : '{enter} or click to select') : null;
       const here = waterHint || panelPush || (carry && !showCardKeys ? carry : null);
       if (!watchOnly && !objectHintSpans && here && !(localOffer ? null : objectHint) && !prompt.open && !saying && !radial) objectHintSpans = hintSpans(here, THEME.text);
       const hint = (localOffer ? null : objectHint) || drawing || (car
@@ -9111,6 +9120,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         !asleep && !saying && !radial && !docked && !replaying && !crib && !chalkMode && !car && !gate && !screenCursor &&
         !(wristIn > 0.6) && !deckIn && !wristPreview && seatedAt !== null && footLines.length
         ? footLines.map((line) => colourRow(hintSpans(line, THEME.text))) : null;
+      const atGlass = !docked && !lockedOn && !spectator &&
+        (focusObject?.jukebox || focusObject?.id === 'panel:pool-panel');
       const rows = bare
         ? []
         : returnToKeys ? [[{ cap: 'click to look', color: mouseLookHovered ? THEME.verb : THEME.text }]] // (a button, bottom right. 'lock mouse' named the mechanism; the call names what the click gives, as a browser game's "click to play" does. 2026-12-02, @jeffrey)
@@ -9151,7 +9162,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               : []),
           ]
         : input === 'touch'
-        ? (focusObject ? [[{ text: named(focusObject), color: THEME.verb }]] : [])
+        ? (focusObject && !atGlass && !held.context?.noPaint && !handleActive ? [[{ text: named(focusObject), color: THEME.verb }]] : [])
         : [
               // The controls for the hand in use, until the player has played
               // a while (H, on the keys, brings them back).
@@ -9185,16 +9196,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (held.context?.obby) obbyOffer = obbyHint(device,held.context.obby);
         if (held.context?.flyingHeads) headsOffer = headsHint(device);
         if (held.context?.flower) flowerOffer = flowerHint(device,held.context.flower);
+        // Sleeping glass hides its cursor. Put the actual control and
+        // the current cartridge under the aim, just like the other stones.
+        if (atGlass) {
+          const key = device==='pad' ? '[RB]' : device==='touch' ? 'Tap to' : '{F}';
+          screenOffer = key + (focusObject.jukebox ? ' play ' + named(focusObject) : ' use radio');
+          objectHintSpans = null;
+        }
         const pad=held.context?.noPaint;
         if (pad && pad!=='done') {
           const key=device==='pad' ? '[RT]' : device==='touch' ? 'Tap' : '{F}';
-          paintOffer=pad==='focus' ? key+' focus' : pad==='new' ? 'Press a button to start again' :
+          paintOffer=pad==='focus' ? (device==='touch' ? 'Tap to open No Paint' : key+' No Paint') :
+            pad==='new' ? 'Press a button to start again' :
             pad==='help' ? device==='touch' ? 'Tap a button or jump at it' : device==='pad' ?
               'Jump at a button or aim and press [RT]' : 'Click a button or jump at it' :
             key+(pad==='no' ? ' No' : ' Paint');
         }
       }
-      const stoneOffer = duelOffer || serveOffer || obbyOffer || flowerOffer || headsOffer || paintOffer;
+      const stoneOffer = duelOffer || serveOffer || obbyOffer || flowerOffer || headsOffer || paintOffer || screenOffer;
       crossRows = stoneOffer ? modeLines(stoneOffer, false)
         : sayHere && targetHint && !footHint ? modeLines(targetHint, moded) : null;
       if (sayHere && (droneRows.length || footHint)) introRows = [...(introRows || []), ...droneRows, ...(footHint ? modeLines(footHint, true) : [])];
@@ -10420,7 +10439,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }));
       hudOverlay('touch-tricks', mesh, W, H);
     }
-    const hint = gibShop?.open || docked || me?.obbyGrip || spraying || tips.length ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
+    const hint = gibShop?.open || docked || me?.obbyGrip || spraying || tips.length || handleActive || screenOffer || paintOffer ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
       : touch?.home && !touch.look && !touch.pinch ? gestureHint : null;
     if (hint && me && !watchOnly && !mirrored && !wristIn && !deckIn && !bare && !radial && !prompt?.open) {
       const { unit } = hud, say = hint;
@@ -11466,34 +11485,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('scheme',mesh,W,H,!card.frame,card.frame ? undefined : {spacing:0});
       cornerRows+=Math.ceil((card.height+(3+gap)*u)/(10*u));
     }
-    // An optional signup target. Leave the camera and both thumbs
-    // available, and explain a missed reward only when it happens.
-    if (trial && !bare && !mirrored && !xr && !camera && !replaying && !orbit && !gibShop?.open) {
-      const u=hud.unit;
-      const reason=({bops:'to count bops',items:'to pick up items',games:'to play this game',chat:'to chat'})[trial];
-      const label='Get a handle';
-      const title=input==='keys' ? '[H] '+label : label;
-      const h=Math.max((reason?27:15)*u,input==='touch'?Math.ceil(44/pixelScale):0);
-      const w=(Math.max(smallWidth(title),reason?smallWidth(reason):0)+10)*u;
-      const at=hudPack.reserve('trial-handle','tc',w,h);
-      if (at) {
-        const left=at.x-W/2, top=H/2-at.y;
-        const key=[title,reason,u,left,top,w,h].join('|');
-        if (trialBadge?.key!==key) {
-          const mesh=model(({rect:raw,small})=>{
-            const rect=flip(raw);
-            rect(left,top-h,.000004,w,h,0x0e142e);
-            rect(left,top-h,.000003,w,u,reason?0xffdf87:0x9ef1d9);
-            const line=(word,y,ink)=>small(word,left+(w+smallWidth(word)%2*u)/2,top-y,0,u,ink);
-            line(title,Math.floor((h-(reason?19:9)*u)/2),0xfafffa);
-            if (reason) line(reason,Math.floor((h+u)/2),0xffdf87);
-          });
-          trialBadge={key,mesh};
-        }
-        projector.overlay(trialBadge.mesh,W,H);
-        const sx=pointerBox.width/W, sy=pointerBox.height/H;
-        handleBounds={label:reason?label+' '+reason:label,
-          left:pointerBox.left+at.x*sx,top:pointerBox.top+at.y*sy,width:w*sx,height:h*sy};
+    // The quiet invitation shares the top row. A blocked action owns
+    // the centre of this player's canvas, including in split screen.
+    if (trial && !bare && !mirrored && !xr && (!camera || docked) && !replaying && !orbit && !gibShop?.open) {
+      const hint = handleHint(trial, freeCursor ? 'keys' : input, hudPack, W, H, hud.unit, pixelScale, now, reducedMotion?.matches);
+      if (hint) {
+        const {at, mesh, label} = hint, sx = pointerBox.width/W, sy = pointerBox.height/H;
+        handleMesh = mesh;
+        handleBounds = {label, left:pointerBox.left+at.x*sx, top:pointerBox.top+at.y*sy,
+          width:at.w*sx, height:at.h*sy};
       }
     }
     // A shared idle clock stays visible after stepping away from the button.
@@ -12594,11 +12594,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const showCrossRows = crossRows?.length && !bare && !xr && !radial && wristIn < 0.3;
     warpLabel = spectator && focusObject?.peerWarp && input !== 'touch' && !docked;
     hintOpacity = warpLabel ? peerWarpAmount : 1;
-    targetHintMesh = (flowerOffer || focusObject?.flowerPart == null) && hintOpacity >= 1/16 && (offerAt || showCrossRows) && model(({ rect, text, small }) => {
+    targetHintMesh = !handleActive && (flowerOffer || focusObject?.flowerPart == null) && hintOpacity >= 1/16 && (offerAt || showCrossRows) && model(({ rect, text, small }) => {
       const pen = { rect: flip(rect), text, small }, { unit } = hud;
       if (offerAt) drawSpans(pen, objectHintSpans, offerAt.x, offerAt.y, unit, { shadow: INK, inlineCaps: true });
       if (showCrossRows) {
-        const foot = paintOffer ? {x:0,y:-Math.round(H*.34)} : duelOffer ? {x:0,y:-Math.round(H*.28)} : reticleFoot || { x: 0, y: -Math.round(H * 0.12) };
+        const glass = screenOffer || (paintOffer && held.context?.noPaint==='focus');
+        const foot = glass ? {x:0,y:-Math.round(H*.19)} : paintOffer ? {x:0,y:-Math.round(H*.34)} :
+          duelOffer ? {x:0,y:-Math.round(H*.28)} : reticleFoot || { x: 0, y: -Math.round(H * 0.12) };
         crossRows.forEach((row, i) => drawSpans(pen, row, foot.x, foot.y - i * 12 * unit, unit, { shadow: INK, tiny: true }));
       }
     });
@@ -13989,6 +13991,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (mesh.length) projector.overlay(mesh,W,H);
       if (inspectHud || stats) hudParts.push(...spots);
     }
+    if (handleMesh) projector.overlay(handleMesh,W,H);
     // 🌑 The shadow volumes go last in the stream; the host counts them in
     // its stencil and shades what lies inside (scene3d-webgpu.mjs).
     shadow = null;

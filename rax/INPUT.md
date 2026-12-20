@@ -20,9 +20,14 @@ An action MUST use the same equipment checks and produce the same result across 
 ### Guest play in Origin
 
 Join the public bowl on the web to run, jump, bop and play the Whistlegraph obby.
-Both players need handles for a bop to score. The first guest bop shows the
-reason. Movement stays live. Click or tap **Get a handle** or press H to
-sign up and unlock pickups and other games. Close the account flow to cancel.
+Both players need handles for a bop to score. On the first guest bop or a
+blocked action, a three-second alarm in the centre says what needs a handle.
+Movement stays live. Press H or select **Get a handle** to open signup after
+the @ burst. Escape cancels the burst. Reduced motion shows a still @.
+
+Click or tap the arcade or press F while aiming at it to play. The first
+press on a sleeping radio opens the dial. Guests can use the clock and
+volume. Changing the station for everyone needs a handle.
 
 Spectators, Prompt previews and FF1 titles keep their controls.
 

@@ -137,6 +137,16 @@ async function fixture(t,guestPlay=true,transport={}) {
   }
   return {app,connect};
 }
+test('the first deliberate screen choice explains the handle requirement, passive focus stays quiet',async t=>{
+  const {connect}=await fixture(t);
+  for (const [type,reason] of [['tower-station','radio'],['no-paint-press','paint'],['piano-voice','piano']]) {
+    const {send,until}=await connect();
+    send({type:'screen-focus',in:STAGE,id:'panel:pool-panel'});
+    send({type,in:STAGE});
+    const first=await until(p=>p.type==='handle-needed');
+    assert.equal(first.reason,reason);
+  }
+});
 test('a trial takes ordinary movement and the obby only, then promotes on verified login',async t=>{
   const {app,connect}=await fixture(t);
   const {welcome,seen,send,until}=await connect();

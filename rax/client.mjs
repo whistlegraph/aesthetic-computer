@@ -59,7 +59,7 @@ import { DRONE, NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
 import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
-import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH, bowlFocusPanels } from './panel.mjs';
+import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH, BOWL_SCREEN_REACH, bowlFocusPanels } from './panel.mjs';
 import { poolPiece } from './pieces/pool-panel.mjs';
 import { stoneIdle, stoneScreensaver } from './stone-screen.mjs';
 import { oskiePiece, oskiePad, wideScreen } from './pieces/oskie-panel.mjs';
@@ -130,6 +130,7 @@ import { trickResult, TRICK_END_MS } from './trick-hud.mjs';
 import { flutterLevel } from './wings.mjs';
 import { PHONES, easeLoud, phonesLink } from './phones.mjs';
 import { ballCalls, loadCall } from './ball-calls.mjs';
+import { handleAlert } from './handle-alert.mjs';
 import { trickVoice } from './trick-voice.mjs';
 import { prepareReleaseVoice } from './release-voice.mjs';
 import { ReleaseFollower, RejoinStatus, WorldCues, reloadInOutage } from './release-follow.mjs';
@@ -415,6 +416,12 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (gibShop.key(e)) return;
+  if (handleCue.opening && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (e.key === 'Escape') handleCue.clear();
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    return;
+  }
   if (e.code === 'KeyH' && !handleButton.hidden && !typing() && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -504,6 +511,7 @@ function choosePaint(pad) {
   if (!pad || seat<0 || !canReachPad(player,pad) || !practiceHere() || liveBowl()?.bowlScheme ||
       paintWall.panel.hidden || holding() || watchOnly || down || replay || deathShow || typing() ||
       deckOut() || radial.open || chalkMode || snapshot?.duel?.holders.includes(seat)) return;
+  if (remindGuest('paint')) return;
   const input=paintWall.input();
   if (input && send({type:'no-paint-press',in:room,action:pad.action,...input,
       bowlTurn:liveBowl()?.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})})) {
@@ -584,10 +592,8 @@ function faceGameTarget(from, target) {
 let flowerPressUntil = 0;
 function pressWallStone(x,y) {
   const stone = wallStone(x,y);
-  if (stone && stone!=='obby' && selfMember?.trial) {
-    remindGuest(stone==='wings'?'items':'games');
-    return true;
-  }
+  if (stone && stone!=='obby' && remindGuest(stone==='wings' ? 'items' :
+      stone===paintScreen.id || stone.startsWith('paint-') ? 'paint' : 'games')) return true;
   if (stone===paintScreen.id) {
     selectTarget('panel:'+paintScreen.id);
     return true;
@@ -672,6 +678,7 @@ const roomRadio = {
     return sfx.radioRetry?.get('tower' + towerChannel.id) > performance.now() ? 'retrying' : 'tuning';
   },
   tune: (id) => {
+    if (remindGuest('radio')) return;
     send({ type: 'tower-station', station: id ?? 'off', in: room });
     sfx.ringBack?.();
   },
@@ -696,7 +703,7 @@ const pool = poolPiece({
       radioNow: station && nowPlaying?.station === station ? nowPlaying : null };
   },
 });
-const poolPanel = panels.mount({ id:'pool-panel', label:'Pool Panel', piece:pool, ...POOL_PANEL, crisp:true });
+const poolPanel = panels.mount({ id:'pool-panel', label:'Pool Radio', piece:pool, ...POOL_PANEL, crisp:true });
 const stoneGame = slug => oskiePiece({
   url:new URL('./oskie/examples/'+slug+'.oskie', import.meta.url), title:stoneGames.get(slug),
   viewport:slug==='island-crisis' ? wideScreen : undefined,
@@ -809,7 +816,7 @@ const bankPanels = [poolPanel,paintWall.panel,...stationPanels];
 // 🎛️ The piano's voice, on the rail by the bells: a General MIDI number typed on the pad there, for the whole room.
 const voicePanel = panels.mount({ id:'voice-panel', label:'piano voice', piece:midiPadPiece(), ...VOICE_PANEL, deep:.02,
   host:{ midi:{ names:GM_PROGRAM_NAMES, select:gmDigitSelection, program:() => pianoVoice,
-    pick:program => send({ type:'piano-voice', voice:program, in:room }), tick:n => sfx.ringMove?.(n) } } });
+    pick:program => !remindGuest('piano') && send({ type:'piano-voice', voice:program, in:room }), tick:n => sfx.ringMove?.(n) } } });
 const bowlScreens = bowlFocusPanels(bankPanels, voicePanel);
 voicePanel.hidden = true;
 for (const p of bankPanels) p.hidden=true;
@@ -1306,6 +1313,7 @@ function schemeScreenChoice(eye = player, ray = direction(yaw,pitch)) {
 }
 function selectSchemeRow(row) {
   if (!row) return false;
+  if (remindGuest('games')) return true;
   pendingScheme=row;
   tapShot=tapWalk=null;
   return true;
@@ -2535,19 +2543,30 @@ function signOut() {
 // The renderer owns placement and ink. The browser owns link semantics,
 // keyboard focus and the actual tap target, including in a split screen.
 const handleButton = document.getElementById('trial-handle');
-let trialHint = null, trialBopped = false, guestPlay = false;
+const handleCue = handleAlert(sfx);
+let trialBopped = false, guestPlay = false, accountUnlock = false;
 const wantsTrial = () => sheetOpen && !consoleMode && !ff1Player && !secondPlayer &&
   !query.has('film') && !addressVisit && !visitPaint && !visitGarden && !visitRack &&
   !window.raxSteam && !globalThis.liveSubjectSeat &&
   (room === STAGE || room === GIB_ROOM);
 function remindGuest(reason) {
-  if (selfMember?.trial && !selfMember.handle) trialHint={reason,until:performance.now()+6500};
+  if (!selfMember?.trial || selfMember.handle) return false;
+  if (!document.hidden) handleCue.remind(reason, performance.now());
+  return true;
 }
+document.addEventListener('visibilitychange', () => { if (document.hidden) handleCue.clear(); });
 handleButton.onclick = () => { if (!handleButton.hidden) requestHandle(); };
 function requestHandle() {
-  if (!selfMember?.trial || selfMember.handle) return;
+  if (!selfMember?.trial || selfMember.handle || handleCue.opening) return;
+  handleCue.open();
   releaseInput();
-  if (locked()) document.exitPointerLock();
+}
+function openHandleAccount() {
+  if (!selfMember?.trial || selfMember.handle || !sheetOpen || document.hidden) return;
+  if (locked()) {
+    accountUnlock = true;
+    document.exitPointerLock();
+  }
   if (!selfMember.signedIn) return askAccount('account','signup',true);
   // The standard Prompt shares this game's session and offers Create
   // handle to verified users. Keep the body alive underneath it.
@@ -2562,6 +2581,7 @@ function requestHandle() {
 }
 function showHandleControl(bounds) {
   handleButton.hidden = !bounds;
+  handleButton.toggleAttribute('data-opening',handleCue.opening);
   if (!bounds) return;
   const {left,top,width,height,label} = bounds;
   if (handleButton.ariaLabel !== label) handleButton.ariaLabel=label;
@@ -2899,7 +2919,7 @@ const panelBox = (p) => {
   const [hx, hy, hz] = across.map((v,i) => Math.abs(v)*p.w/2 + Math.abs(up[i])*p.h/2 + (i === 1 ? 0 : .08));
   return {xMin:p.x-hx, xMax:p.x+hx, yMin:p.y-hy, yMax:p.y+hy, zMin:p.z-hz, zMax:p.z+hz};
 };
-const panelFocus = (p) => ({ id: `panel:${p.id}`, wall: true, panel: true, version: 0, owner: null, geometry: { name: p.label }, box: panelBox(p), rider:p.rider });
+const panelFocus = (p) => ({ id: `panel:${p.id}`, wall: true, panel: true, jukebox:p.jukebox, version: 0, owner: null, geometry: { name: p.label }, box: panelBox(p), rider:p.rider });
 // 🔭 Things that stand in the rooms around (another block, a floor of the tower): where each is in this room's metres, as last aimed at.
 const farThings = new Map();
 // Looking at something never makes it a combat target. In Flying Heads
@@ -2935,6 +2955,7 @@ function selectTarget(id, keyboard = false, pad = false, trackOnly = false) {
   if (id && (guestInBowl() || crashed || wornTarget(id))) return;
   const face = id && !trackOnly && faceOf(id);
   if (id && !face && !canTarget(id)) return;
+  if (gamePanel(face) && remindGuest(face===paintWall.panel ? 'paint' : 'games')) return false;
   if (face===paintWall.panel && seat>=0) {
     if (!player?.alive || player.bike || holding() || liveBowl()?.bowlScheme || !practiceHere()) return;
     if (!paintPads.every(p=>canReachPad(player,p))) return approachPaint();
@@ -3133,7 +3154,7 @@ function nearestEnemy(includePlayers = false) {
 const aimedDisplay = () => !lockOn && focusObject && faceOf(focusObject.id);
 function pressLock() {
   if (dock) comeOut();
-  else selectTarget(lockOn ? null : focusObject?.id || null);
+  else if (selectTarget(lockOn ? null : focusObject?.id || null) === false) return;
   sfx[lockOn || dock?.way > 0 ? 'ringOpen' : 'ringBack']();
 }
 // A drone flies up to an object it locks onto.
@@ -6016,12 +6037,36 @@ function startScreenContact(id, { target, hit }) {
   screenFingers.set(id, finger);
   tellScreenFinger(finger, 'touch', hit);
 }
+// A cabinet needs focus to receive game controls. The first press enters
+// it, without also firing into the game. An awake radio keeps its local
+// controls within arm's reach. No Paint has its own two direct buttons.
+const bankDisplay = face => face?.jukebox || face === poolPanel;
+function focusBank(face, far) {
+  if (dock || seat < 0 || !bankDisplay(face) || (face === poolPanel && !far && pool.surface !== 'stone')) return false;
+  tapWalk = tapShot = null;
+  selectTarget('panel:' + face.id);
+  return true;
+}
+function panelInReach() {
+  if (panels.hot) return true;
+  return !dock && seat >= 0 && bankDisplay(aimedDisplay());
+}
+function pressPanel() {
+  const face = panels.hot?.panel;
+  if (focusBank(face || aimedDisplay(), !face)) return false;
+  if (face === paintWall.panel && !dock && pressWallStone()) return false;
+  return panels.press();
+}
 function beginScreenFinger(e) {
   if (wristControls() || (dock && view.overHud(e.offsetX, e.offsetY))) return false;
   const eye = view.aimOrigin(), ray = view.aimRay(e.offsetX, e.offsetY);
   if (!eye || !ray || dock?.way < 0) return false;
-  const target = nearestScreen(screenTargets(dock?.id), face => panelHit(face, eye, ray, dock ? Infinity : PANEL_REACH));
+  const target = nearestScreen(screenTargets(dock?.id), face => panelHit(face, eye, ray,
+    dock ? Infinity : seat >= 0 && bankDisplay(face) ? BOWL_SCREEN_REACH : PANEL_REACH));
   if (!target) return false;
+  const {panel} = target.target;
+  if (focusBank(panel, target.hit.t > PANEL_REACH)) return true;
+  if (panel === paintWall.panel && !dock && pressWallStone(e.offsetX,e.offsetY)) return true;
   startScreenContact(e.pointerId, target);
   captureFinger(e.pointerId);
   return true;
@@ -6095,6 +6140,12 @@ function trackScreenFinger(e, lift = false) {
   return true;
 }
 canvas.addEventListener('pointerdown', (e) => {
+  if (e.isPrimary && e.button === 0) sightClick = false;
+  if (handleCue.opening) {
+    e.preventDefault();
+    sightClick = true;
+    return;
+  }
   if (locked() && e.pointerType==='mouse' && e.button===0 && gibShop.inspect()) {
     e.preventDefault();
     return;
@@ -6110,17 +6161,21 @@ canvas.addEventListener('pointerdown', (e) => {
     if (!station.hidden && !watchOnly && !held && !wristControls() && !view.overHud(e.offsetX,e.offsetY) &&
         (!dock || keyPanel()===station)) {
       const eye=view.aimOrigin(), ray=view.aimRay(e.offsetX,e.offsetY);
-      const direction=eye && ray && jukeboxStepAt(eye,ray,dock ? Infinity : PANEL_REACH);
+      const direction=eye && ray && jukeboxStepAt(eye,ray,dock ? Infinity : seat >= 0 ? BOWL_SCREEN_REACH : PANEL_REACH);
       if (direction) {
         e.preventDefault();
+        sightClick = true;
         stepGame(direction);
         return;
       }
     }
   }
   if (!locked() && !freeCursor && e.pointerType==='mouse' && e.button===0 &&
-      gamePanel(keyPanel()) && beginScreenFinger(e)) {
+      !typing() && !radial.open && !chalkMode && !watchOnly && !guestInBowl() && !canSpray() &&
+      !view.overHud(e.offsetX,e.offsetY) && !view.linkAt(e.offsetX,e.offsetY) &&
+      beginScreenFinger(e)) {
     e.preventDefault();
+    sightClick = true;
     void sfx.wake();
     return;
   }
@@ -6148,7 +6203,6 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   if (!touchy(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
-  sightClick = false;
   if (e.isTrusted && e.button === 0 && !locked() && micAvailable() && view.micHit(e.offsetX, e.offsetY)) {
     e.preventDefault();
     if (micTap !== null) return;
@@ -6453,6 +6507,13 @@ let unlockCheck;
 document.addEventListener('pointerlockchange', () => {
   clearTimeout(unlockCheck);
   releaseInput({ keepKeys: locked() });
+  // Exiting for signup is intentional. An Escape during the animation
+  // may surface only as an unlock, without a key event.
+  if (accountUnlock) {
+    accountUnlock = false;
+    if (!locked()) return;
+  }
+  if (handleCue.opening && !locked()) return handleCue.clear();
   if (gibShop.open) return;
   // The sheet can request capture before the server tells us we are a guest.
   // Releasing it for the gold eye is not an Escape back to Prompt.
@@ -6523,7 +6584,7 @@ document.addEventListener('mousemove', (e) => {
       if (point) { wristCursor = point; if (reelPointer === 'mouse') reel.pointer('draw', point); }
     } else if (!freeCursor && deckOut() && mouseAt) moveWristPointer(e.clientX - r.left - mouseAt.x, e.clientY - r.top - mouseAt.y, r.width, r.height);
     mouseAt = e.target === canvas ? { x: e.clientX - r.left, y: e.clientY - r.top, at: performance.now() } : null;
-    if (mouseAt && gamePanel(dock?.face) && dock.way>0 && !screenFingers.size) {
+    if (mouseAt && dock?.way>0 && panelOf(dock.id) && !screenFingers.size) {
       const eye=view.aimOrigin(), ray=view.aimRay(mouseAt.x,mouseAt.y);
       const hit=eye && ray && panelHit(dock.face,eye,ray,Infinity);
       if (hit) dock.cursor={x:hit.x,y:hit.y};
@@ -6763,7 +6824,7 @@ document.addEventListener('keydown', (e) => {
     if (e.repeat) return;
     // (Enter never fires: with a gun in hand it chats as it does empty-handed. F, E and the left mouse button fire. 2026-12-06, @jeffrey: "enter to fire gun instead of chat is weird".)
     // 🖼️ Aimed at a world panel, Enter presses it.
-    if (!prompt.open && !radial.open && !chalkMode && panels.hot) return void (e.repeat || (keyHolds = panels.press())); // (held while the key is down)
+    if (!prompt.open && !radial.open && !chalkMode && panelInReach()) return void (keyHolds = pressPanel());
     // (The build prompt open, Enter sends it.)
     if (prompt.open) { if (!submitPrompt() && prompt.text.trim()) sfx.refuse(); return; }
     if (seat < 0) return; // Looking on: Enter asks for nothing.
@@ -6910,9 +6971,9 @@ document.addEventListener('mousedown', (e) => {
     return;
   } // 📋 (on a wrist button it is that button) // 📟 (a click puts the deck away, and is not a shot)
   // 🖼️ A click on a world panel is that panel's (panel.mjs): down now, up on the mouse's release.
-  if (locked() && e.button === 0 && panels.hot && !radial.open && !prompt.open) {
+  if (locked() && e.button === 0 && panelInReach() && !radial.open && !prompt.open) {
     e.preventDefault();
-    panels.press();
+    pressPanel();
     return;
   }
   if (locked() && e.button === 0 && selectSchemeRow(schemeScreenChoice())) {
@@ -8853,8 +8914,8 @@ function step(now, xr) {
   }
   if (gamepad.use && pressWallStone()) gamepad = { ...gamepad, use: false };
   // A and RT both hold a panel at its cursor until the last button lifts.
-  if (!radial.open && !typing() && !chalkMode && panels.hot && (gamepad.select || gamepad.use)) {
-    if (!padHolds) padHolds = panels.press();
+  if (!radial.open && !typing() && !chalkMode && panelInReach() && (gamepad.select || gamepad.use)) {
+    if (!padHolds) padHolds = pressPanel();
     gamepad = { ...gamepad, select: false, use: false, jump: false };
   }
   if (!radial.open && !typing() && (gamepad.select || gamepad.use) && (screenPress || pressScreen()))
@@ -9693,7 +9754,7 @@ function step(now, xr) {
       send(at ? { type: 'device', x: r(at.x), y: r(at.y), z: r(at.z), yaw: Math.round(at.yaw), pitch: Math.round(at.pitch) } : { type: 'device', out: false });
     }
   } else if (seat < 0) deviceSaid = '';
-  if (seat >= 0 && connected && !joining()) {
+  if (seat >= 0 && connected && !joining() && !selfMember?.trial) {
     // Share only public room displays, never a private window or wrist.
     const visible = player?.alive && dock?.way > 0 && sheetOpen && !document.hidden && !down && !replay && !xr &&
       (bankPanels.includes(dock.face) || dock.face === towerDialPanel || yardPanels.includes(dock.face) || dock.id.startsWith('screen:'));
@@ -10845,9 +10906,9 @@ function step(now, xr) {
     spectator: seat < 0 && !watchOnly && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz, seat: followedSeat },
     trial: selfMember?.trial && !selfMember.handle && seat>=0 && player?.alive && !player.midlife &&
-      sheetOpen && !down && !dock && !inHeadset && !plan.replaying && !radial.open && !typing() &&
+      sheetOpen && !down && !inHeadset && !plan.replaying && !radial.open && !typing() &&
       !gibShop.open && !deckOut() && !wristControls() && !signal.shown && !archived
-      ? (trialHint?.until>now ? trialHint.reason : 'join') : null,
+      ? handleCue.read(now, !!dock) : null,
     gate: seat < 0 ? gate : null,
     pair: guestPair,
     tvMode: tvMode(),
@@ -11130,7 +11191,10 @@ function step(now, xr) {
   view.render(scene);
   const steamControl = scene.steamMode && view.steamBounds();
   showSteamControl(steamControl);
-  showHandleControl(scene.trial && view.handleBounds());
+  const handleControl = scene.trial && view.handleBounds();
+  showHandleControl(handleControl);
+  if (handleCue.painted(!!handleControl, now, reducedMotion.matches,
+      !voxLine && !updateVoice && !secondPlayer && !micVox)) openHandleAccount();
   const approach = !scene.bare && seat>=0 && (inShop ? 'hall' : player?.midlife?.phase);
   const roomLabel = approach==='fall' ? 'Move forward through the “o” in “gib shop”.' :
     approach==='sink' ? 'Swim forward through the “o” in “gib shop”.' :
@@ -11212,6 +11276,8 @@ function changeSheet(open, live = false) {
   if (!open || opening) setFreeCursor(false);
   if (!open) {
     sheetShown = false;
+    handleCue.clear();
+    showHandleControl(null);
     clearLogin();
     visitGarden = visitJukebox = visitRack = visitPaint = false;
     addressVisit = null;

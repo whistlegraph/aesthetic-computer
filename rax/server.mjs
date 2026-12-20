@@ -186,6 +186,7 @@ const fixedAssets = new Map([
   ]),
   ['/sounds/bowl-groove.wav', ['sounds/bowl-groove.wav','audio/wav']],
   ['/sounds/heads-voice.mp3', ['sounds/heads-voice.mp3','audio/mpeg']],
+  ['/sounds/handle-voice.mp3', ['sounds/handle-voice.mp3','audio/mpeg']],
   ['/sounds/rocket-voice.mp3', ['sounds/rocket-voice.mp3','audio/mpeg']],
   ['/sounds/flower-voices.mp3', ['sounds/flower-voices.mp3','audio/mpeg']],
   ['/sounds/flower-protests.mp3', ['sounds/flower-protests.mp3','audio/mpeg']],
@@ -2257,7 +2258,12 @@ const trialMessages = new Set([
   // this list, a guest's open, first input and first jump were dropped here before their handlers below (2026-12-19).
   'audience','entry-milestone',
 ]);
-const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower-open','saber-open','rocket-open','flying-heads-open','wings-take','no-paint-press',
+// Only an explicit choice on a screen warrants a reminder. Focus and
+// cursor updates from older clients are passive.
+const screenHandle = new Map([
+  ['no-paint-press','paint'], ['tower-station','radio'], ['piano-voice','piano'],
+]);
+const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower-open','saber-open','rocket-open','flying-heads-open','wings-take',
   'buy-pop','prompt','paint','restore','say','take-drone','drone-training']);
   const sendText = (ws, text, type) => {
     if (ws.readyState !== WebSocket.OPEN) return;
@@ -3153,8 +3159,9 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
         return;
       }
       if (member.trial && !trialMessages.has(data?.type)) {
-        if (needsHandle.has(data?.type)) member.needHandle(
-          data.type.endsWith('-open') || data.type==='no-paint-press' ? 'games' :
+        if (screenHandle.has(data?.type)) member.needHandle(screenHandle.get(data.type));
+        else if (needsHandle.has(data?.type)) member.needHandle(
+          data.type.endsWith('-open') ? 'games' :
           data.type==='buy-pop' ? 'bops' : data.type==='say' ? 'chat' : 'items');
         return;
       }

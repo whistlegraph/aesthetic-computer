@@ -22,8 +22,9 @@ Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
 
 Browser guests can run, jump, bop and start the Whistlegraph obby in Origin.
-A bop counts only when both players have handles. Press H or select **Get a
-handle** for pickups, scoring and other games. The server limits these seats
+A bop counts only when both players have handles. A blocked action brings up
+the **Get a handle** alarm with a short PruttiVox call. Press H or select the
+alarm to sign up for pickups, scoring and other games. The server limits these seats
 to Origin and the shop. `RAX_GUEST_PLAY=0` returns them to spectator mode.
 `RAX_GUESTS=1` still grants unrestricted local play.
 

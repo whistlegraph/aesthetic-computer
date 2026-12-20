@@ -6,6 +6,8 @@ Run `node rax/test/obby-voice-browser.mjs` to check taps, holds and sung endings
 
 Set `OBBY_WHISPER=whisper` to check the recordings with the local OpenAI Whisper CLI. It transcribes each stereo WAV with small.en without a lyric prompt. Read the transcripts beside the recordings. The test checks the sixteen words in order, ignoring punctuation and case.
 
+The guest alert in `handle-voice.mp3` sings “Get a handle!” in PruttiVox, the synthetic voice of @prutti. [AesthetiVox](../voice/avox.py) tunes the four syllables to A3, C♯4, E4 and C♯4 on the [alert’s](../handle-alert.mjs) 90 ms grid.
+
 The Flying Heads announcer uses six original calls synthesized locally with eSpeak NG.
 Run `node rax/sounds/bake-heads-voice.mjs` with eSpeak NG and FFmpeg on PATH to rebuild `heads-voice.mp3`.
 
