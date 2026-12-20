@@ -95,7 +95,13 @@ test("rax --verify reads both sites, ignores server stamps and catches a stale p
   assert.equal(checked.status, 0, checked.stderr);
   assert.match(checked.stdout, /rax\.ac verified/);
   assert.match(checked.stdout, /aesthetic\.computer verified/);
-  const stale = verify(page + "stale");
+  const stamped = page.replace(" data-live=", ' data-revision="0123456789abcdef0123456789abcdef01234567" data-live=');
+  const current = verify(stamped);
+  assert.equal(current.status, 0, current.stderr);
+  const mismatch = verify(stamped.replace('data-version="0123456789"', 'data-version="9876543210"'));
+  assert.notEqual(mismatch.status, 0);
+  assert.match(mismatch.stderr, /differs from .*index\.html/);
+  const stale = verify(stamped + "stale");
   assert.notEqual(stale.status, 0);
   assert.match(stale.stderr, /differs from .*index\.html/);
 });

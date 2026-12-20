@@ -518,7 +518,8 @@ async function verifyRaxPages(files, sha) {
               const html = body.toString().replace(/("[.]\/[^"]+\.mjs":"[.]\/[^"]+\.mjs\?v=[a-z0-9]+",)+/, "")
                 .replace(/src="[.]\/client\.mjs\?v=[a-z0-9]+"/, 'src="./client.mjs"')
                 .replace(/<meta name="rax-debug-regions" content="[^"]*">/, '<meta name="rax-debug-regions">')
-                .replace(/<meta name="rax-build" content="[^"]*" data-version="[^"]*"(?: data-live='\{[^'<>]*\}')?>/, '<meta name="rax-build">');
+                .replace(/<meta name="rax-build" content="[^"]*" data-version="([^"]*)"(?: data-revision="([a-fA-F0-9]{7,40}|local)")?(?: data-live='\{[^'<>]*\}')?>/,
+                  (tag, version, revision) => revision && revision.slice(0, 10) !== version ? tag : '<meta name="rax-build">');
               body = Buffer.from(html);
             }
             if (!body.equals(bytes)) return;
