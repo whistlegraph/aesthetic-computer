@@ -209,10 +209,14 @@ void main() {
     float line = 1. - smoothstep(0., wire, min(edge.x, min(edge.y, edge.z)));
     float weight = smoothstep(2. * wire, 6. * wire, min(span.x, min(span.y, span.z)));
     float fade = .26 + .74 * smoothstep(.002, .09, vTex.z);
+    // 🫧 Soft forms under the paper, not a net of wires (lens-host.mjs has the words).
+    float turn = length(vec2(dFdx(vTex.z), dFdy(vTex.z))) * wire / max(vTex.z, 1e-6);
+    float form = .04 + .26 * (1. - smoothstep(0., .012, turn));
+    float ink = fade * (form + .1 * line * weight);
     vec2 ray = vAt / scale;
     float warp = mix(1., 2. / (1. + sqrt(1. + dot(ray,ray))), paperCorner.z);
     if (dot(vAt,paperCorner.xy) * warp < 1.) {
-      outColor = vec4(mix(sky.rgb, vec3(${blueprintInk}), line*weight*fade), 1.);
+      outColor = vec4(mix(sky.rgb, vec3(${blueprintInk}), ink), 1.);
       outScreen = vec4(0.);
       return;
     }

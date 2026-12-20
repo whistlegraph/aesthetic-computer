@@ -48,12 +48,16 @@ let frame, blueprint = false, gameChart = false;
 // live world from then on, as it is after a return from the world: one renderer and one meter under
 // the prompt (2026-12-20, @jeffrey: "shouldnt it always default to our wgpu renderer in prompt").
 let wires = false;
+// 🥁 Under the paper the world is scenery: sixty frames a second is plenty, and the rest of a fast display's frames are the prompt's (lib/frame-clock.mjs `cap`). Open, it has every frame.
+const PAPER_FPS = 60;
+const pace = () => window.acFrameClock?.cap("rax", state === "open" || state === "moving" ? 0 : PAPER_FPS);
 function layWires() {
   if (!wires || !confirmed || blueprint || !said || away || visiting || overGame || state !== "parked") return;
   blueprint = true;
   const s = stage();
   if (s) s.style.opacity = ".76";
   placeCursor();
+  pace();
   post({ type: "rax:sheet", open: false, blueprint: true });
 }
 let state = "cold"; // cold | parked | moving | open
@@ -357,6 +361,7 @@ function ensure() {
     display: "none", transformOrigin: "0 0", imageRendering: "pixelated" });
   document.body.append(frame, fold, underside, cursor);
   state = "parked";
+  pace();
   return frame;
 }
 
@@ -564,6 +569,7 @@ function show(room) {
   const trip = ++caretTrip;
   state = "moving";
   toward = "open";
+  pace();
   if (liveEntry && !returning && !room) {
     // Keep the corner folded until the guest has painted a live frame.
     // A hung guest must still let the user reach its recovery screen.
@@ -664,6 +670,7 @@ function home() {
   const prompt = document.getElementById("ac-prompt-controls");
   if (prompt) prompt.inert = false;
   state = "parked";
+  pace();
   y = goal = 0;
   frame.style.pointerEvents = "none";
   frame.style.zIndex = "-1"; // Back beneath the stage for the paper to cover.

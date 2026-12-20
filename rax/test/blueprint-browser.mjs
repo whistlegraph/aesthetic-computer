@@ -109,8 +109,8 @@ try {
     if (b > r+60 && g >= 65) lines++;
     if (b > r+60 && g > 115) bright++;
   }
-  // The wires keep a prompt pixel's width but their edges are eased per screen pixel,
-  // so many cells hold more than one level. (Software drawing still repeats the whole cell.)
+  // 🫧 Under the paper the world is soft filled forms with faint seams, drawn per screen pixel,
+  // so many cells hold more than one level. (Software drawing still repeats the whole cell and keeps its wires.)
   let broken=0;
   for (let y=0;y<image.height;y+=2) for (let x=0;x<image.width;x+=2) {
     const i=(y*image.width+x)*4+1;
@@ -120,10 +120,15 @@ try {
     }
   }
   if (backend === 'canvas2d') assert.ok(broken < image.width*image.height*.001, `${broken} split virtual pixels`);
-  else assert.ok(broken > lines*.05, `${broken} eased cells for ${lines} line pixels`);
+  else assert.ok(broken > image.width*image.height*.01, `${broken} eased cells`);
   console.log(JSON.stringify({ broken, dark, lines, soft, bright }));
-  assert.ok(dark > image.width * image.height * .4 && lines > 300, 'visible mesh over dark blue');
-  assert.ok(soft > 300 && bright < lines * .01, 'dim lines with fractional edge coverage');
+  if (backend === 'canvas2d') {
+    assert.ok(dark > image.width * image.height * .4 && lines > 300, 'visible mesh over dark blue');
+    assert.ok(soft > 300 && bright < lines * .01, 'dim lines with fractional edge coverage');
+  } else {
+    assert.ok(soft > image.width * image.height * .3 && dark > image.width * image.height * .03, 'filled forms with darker gaps between them');
+    assert.ok(lines + bright < image.width * image.height * .01, 'no bright net of wires');
+  }
   if (backend !== 'canvas2d') {
     // The 32-cell triangle uses the same four device pixels per cell
     // as the rest of this 2x-density, 2x-device-scale page.

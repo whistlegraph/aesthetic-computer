@@ -227,12 +227,16 @@ ${stoneShader(true)}
     let line = 1. - smoothstep(0., layer.blueprint, min(edge.x, min(edge.y, edge.z)));
     let weight = smoothstep(2. * layer.blueprint, 6. * layer.blueprint, min(span.x, min(span.y, span.z)));
     let fade = .26 + .74 * smoothstep(.002, .09, in.tex.z);
+    // 🫧 Soft forms under the paper, not a net of wires: each face is filled, lighter where it faces the eye (its depth barely changes across a prompt pixel) and darker where it turns away, and its edges are only a faint seam.
+    let turn = length(vec2f(dpdx(in.tex.z), dpdy(in.tex.z))) * layer.blueprint / max(in.tex.z, 1e-6);
+    let form = .04 + .26 * (1. - smoothstep(0., .012, turn));
+    let ink = fade * (form + .1 * line * weight);
     // Only the piece of the world under the lifted corner keeps its
     // materials. Apply the forward lens here so the crease stays straight.
     let ray = in.at / layer.scale;
     let warp = mix(1., 2. / (1. + sqrt(1. + dot(ray,ray))), layer.paperLens);
     if (dot(in.at,layer.paperEdge) * warp < 1.) {
-      out.color = vec4f(mix(layer.sky.rgb, vec3f(${blueprintInk}), line*weight*fade), 1.);
+      out.color = vec4f(mix(layer.sky.rgb, vec3f(${blueprintInk}), ink), 1.);
       return out;
     }
   }
