@@ -224,3 +224,63 @@ test('pace averages fresh watched draws, keeps GPU peak and clears each interval
   assert.equal(sent[1].gpuPendingMax, undefined);
   assert.equal(sent[1].presentMaxMs, undefined);
 });
+
+test('a refresh dropped once a second is named in the pace row: what it was, what came before it and how often', () => {
+  let clock = 0;
+  const sent = [], s = new Stalls({ send: m => sent.push(m), now: () => clock });
+  const context = { backend: 'webgpu', qualityLevel: 0 }, sections = new Float32Array(8).fill(0.5);
+  // Sixty a second, and every 1040 ms one frame comes a refresh late: the first few after a frame that drew long, the rest after nothing of ours.
+  let at = 0, next = 1040, late = 0;
+  const frame = (gap, cost) => {
+    at += gap;
+    clock = at + (gap > 25 ? 3 : 0); // (a late frame also waited three milliseconds to be run)
+    s.begin(at, true, context);
+    sections[0] = cost.render - 3.5;
+    s.end({ ...cost, sections });
+  };
+  s.begin(0, true, context);
+  s.end({ work: 5, render: 4, sections });
+  while (sent.length < 2) {
+    if (at >= next) { next += 1040; frame(33.4, { work: 5, render: 4 }); late++; }
+    else frame(16.7, at + 16.7 >= next && late < 2 ? { work: 30, render: 28 } : { work: 5, render: 4 });
+  }
+  const [first, second] = sent.map((row) => framePaceRow({ ...row, handle: 'private' }));
+  assert.equal(first.fps, 59);
+  assert.deepEqual(first.slow, { frames: 4, render: 2, step: 0, socket: 0, starved: 2, workMs: 17.5, renderMs: 16, messageMs: 0, waitMs: 3, everyMs: 1035 });
+  // (The long frame is in the peaks though the means hide it: the section that grew is named.)
+  assert.equal(first.renderMs < 5, true);
+  assert.equal(first.renderMaxMs, 28);
+  assert.equal(first.workMaxMs, 30);
+  assert.equal(first.sectionMaxMs.world, 24.5);
+  assert.equal(first.sectionMaxMs['hud+card'], 0.5);
+  // Each row is its own five seconds.
+  assert.deepEqual(second.slow, { frames: 5, render: 0, step: 0, socket: 0, starved: 5, workMs: 5, renderMs: 4, messageMs: 0, waitMs: 3, everyMs: 1035 });
+  assert.equal(second.renderMaxMs, 4);
+  assert.equal(second.sectionMaxMs.world, 0.5);
+  assert.equal(s.count, 0, 'a dropped refresh is not a stall');
+});
+
+test('a late frame behind a long message is the socket\'s, and the server keeps only counts and milliseconds', () => {
+  const sent = [], s = new Stalls({ send: m => sent.push(m) });
+  const context = { backend: 'webgl2', qualityLevel: 1 };
+  for (let i = 0, at = 0; sent.length < 1; i++) {
+    s.begin(at, true, context);
+    s.end({ work: 2 });
+    if (i === 30) s.handled('snapshot', 22);
+    at += i === 30 ? 40 : 16.7;
+  }
+  assert.deepEqual(sent[0].slow, { frames: 1, render: 0, step: 0, socket: 1, starved: 0, workMs: 2, renderMs: 0, messageMs: 22, waitMs: 0 });
+  const pace = { fps: 60, watchedMs: 5000, below60Ms: 0, qualityLevel: 0 }, slow = { frames: 2, render: 1, step: 0, socket: 0, starved: 1 };
+  assert.deepEqual(framePaceRow({ ...pace, slow: { ...slow, everyMs: 1000, workMs: '9', handle: 'private' } }).slow, { ...slow, everyMs: 1000 });
+  for (const bad of [{ frames: 0 }, { frames: 41 }, { frames: 2.5 }, { render: -1 }, { starved: 'many' }, { step: undefined }])
+    assert.equal(framePaceRow({ ...pace, slow: { ...slow, ...bad } }).slow, undefined);
+  assert.equal(framePaceRow({ ...pace, slow: 'often' }).slow, undefined);
+});
+
+test('a page that is slow all the time sends no list of late frames', () => {
+  const sent = [], s = new Stalls({ send: m => sent.push(m) });
+  for (let i = 0; i <= 300; i++) s.begin(i * 1000 / 30, true, { backend: 'webgpu', qualityLevel: 0 });
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].slow, undefined);
+  assert.equal(sent[1].slow, undefined, 'and the count starts again each row');
+});

@@ -52,3 +52,21 @@ test('interval peaks stay separate from draw-weighted averages, with gaps on old
   assert.deepEqual(webgpu.steady.presentMaxMs, {samples: 3, median: 6, max: 8});
   assert.equal(webgpu.low.gpuMaxMs, undefined);
 });
+
+test('dropped refreshes are summed by cause with their usual period, and section peaks stay beside the means', () => {
+  const peaks = world => ({workMaxMs: world + 2, renderMaxMs: world + 1, sectionMaxMs: Object.fromEntries(RENDER_SECTIONS.map(k => [k, k === 'world' ? world : 0.5]))});
+  const {webgpu, webgl2} = summarizePace({framePace: [
+    {...row('a', 5, 0, 60, 300, 4), ...peaks(12), slow: {frames: 5, render: 4, step: 0, socket: 0, starved: 1, workMs: 14, renderMs: 12, messageMs: 0, waitMs: 1, everyMs: 1040}},
+    {...row('a', 10, 3, 59, 296, 4), ...peaks(14), slow: {frames: 3, render: 0, step: 0, socket: 1, starved: 2, workMs: 6, renderMs: 4, messageMs: 8, waitMs: 9, everyMs: 1000, handle: 'private'}},
+    {...row('a', 15, 3, 60, 300, 4), ...peaks(3)},
+    {...row('b', 5, 0, 60, 300, 4), backend: 'webgl2'},
+  ]}).renderers;
+  assert.deepEqual(webgpu.late, {samples: 2, frames: 8, render: 4, step: 0, socket: 1, starved: 3,
+    workMs: 11, renderMs: 9, messageMs: 3, waitMs: 4, everyMs: 1020});
+  assert.equal(webgpu.steady.sectionMaxMs.world, 7.5);
+  assert.deepEqual(webgpu.steady.renderMaxMs, {samples: 2, median: 8.5, max: 13});
+  assert.equal(webgpu.near.sectionMaxMs.world, 14);
+  assert.equal(webgl2.late, undefined);
+  assert.equal(webgl2.steady.sectionMaxMs, undefined);
+  assert.doesNotMatch(JSON.stringify(webgpu), /private/);
+});

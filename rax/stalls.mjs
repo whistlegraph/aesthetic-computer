@@ -16,6 +16,9 @@ export const QUIET_MS = 160;
 export const STALL_MS = 50;
 export const RENDER_SECTIONS = ['world', 'things', 'shadows', 'heads', 'bodies+wrist', 'drones', 'rounds', 'hud+card'];
 export const FRAME_RING = 600; // (ten seconds at 60)
+// 🐢 A frame this late dropped a refresh without stopping the picture (wire.mjs counts the same as `long`). A pace row says what they were while they are few: more than SLOW_KEPT in five seconds is a slow page, and its fps says so.
+export const SLOW_MS = 25, SLOW_KEPT = 40;
+const SLOW_CAUSES = ['render', 'step', 'socket', 'starved'];
 const TYPES = new Set(['welcome', 'role', 'presence', 'handle-history', 'braincells', 'chalk', 'chalk-ops',
   'dev-log', 'pong', 'identity', 'objects', 'jobs', 'build-accepted', 'build-result', 'snapshot']);
 
@@ -58,6 +61,11 @@ export class Stalls {
     this.sectionTotals = new Float64Array(RENDER_SECTIONS.length);
     this.draws = this.renderTotal = this.triangleTotal = this.gpuMax = 0;
     this.presentMax = this.pendingMax = 0;
+    this.sectionPeaks = new Float64Array(RENDER_SECTIONS.length); // (a section that is quick on average and long once a second shows here)
+    this.workMax = this.renderMax = 0;
+    this.slowCauses = new Uint16Array(SLOW_CAUSES.length);
+    this.slowAt = new Float64Array(SLOW_KEPT);
+    this.slowCount = this.slowWork = this.slowRender = this.slowMessage = this.slowWait = 0;
     this.ringAt = 0;
     this.ringCount = 0;
   }
@@ -101,6 +109,32 @@ export class Stalls {
     this.record({ gap: Math.round(this.gpuWorst), queued: this.gpuQueued, ...this.context, cause: 'gpu' });
     this.gpuWorst = this.gpuQueued = 0;
   }
+  // 🐢 A late frame, counted for the pace row as a stall is blamed: what the frame before it cost, how long this one waited to be run, and when it came (a cause that keeps a clock shows its period).
+  slowed(at, gap) {
+    const why = cause({ gap, work: this.work, render: this.render, message: this.message }).split(':')[0];
+    this.slowCauses[SLOW_CAUSES.indexOf(why)]++;
+    if (this.slowCount < SLOW_KEPT) this.slowAt[this.slowCount] = at;
+    this.slowCount++;
+    this.slowWork += this.work;
+    this.slowRender += this.render;
+    this.slowMessage += this.message;
+    this.slowWait += Math.max(0, this.now() - at);
+  }
+  // The late frames of one pace row, and a clean count for the next.
+  slowRow() {
+    const n = this.slowCount, mean = (sum) => Math.round(100 * sum / n) / 100;
+    let row = null;
+    if (n && n <= SLOW_KEPT) {
+      row = { frames: n, ...Object.fromEntries(SLOW_CAUSES.map((key, i) => [key, this.slowCauses[i]])),
+        workMs: mean(this.slowWork), renderMs: mean(this.slowRender), messageMs: mean(this.slowMessage), waitMs: mean(this.slowWait) };
+      // (The middle distance between them: about a thousand is something that happens once a second.)
+      const between = Array.from(this.slowAt.subarray(1, n), (t, i) => t - this.slowAt[i]).sort((a, b) => a - b);
+      if (between.length > 1) row.everyMs = Math.round(between[between.length >> 1]);
+    }
+    this.slowCauses.fill(0);
+    this.slowCount = this.slowWork = this.slowRender = this.slowMessage = this.slowWait = 0;
+    return row;
+  }
   // A socket handler finished.
   handled(type, ms) {
     this.message += ms;
@@ -133,6 +167,7 @@ export class Stalls {
       this.record(row);
     }
     if (watching && this.watched && gap > 0) {
+      if (gap > SLOW_MS) this.slowed(at, gap);
       this.windowMs += gap;
       this.windowFrames++;
       if (this.windowMs >= 1000) {
@@ -152,11 +187,17 @@ export class Stalls {
             if (this.gpuMax > 0) timings.gpuMaxMs = Math.round(this.gpuMax * 100) / 100;
             if (this.presentMax) timings.presentMaxMs = Math.round(this.presentMax * 100) / 100;
             if (this.pendingMax) timings.gpuPendingMax = this.pendingMax;
-            this.presentMax = this.pendingMax = 0;
+            const peak = (ms) => Math.round(ms * 100) / 100;
+            timings.workMaxMs = peak(this.workMax);
+            timings.renderMaxMs = peak(this.renderMax);
+            timings.sectionMaxMs = Object.fromEntries(RENDER_SECTIONS.map((key, i) => [key, peak(this.sectionPeaks[i])]));
+            this.presentMax = this.pendingMax = this.workMax = this.renderMax = 0;
+            this.sectionPeaks.fill(0);
             this.sectionTotals.fill(0);
             this.draws = this.renderTotal = this.triangleTotal = this.gpuMax = 0;
           }
-          this.send({ type: 'frame-pace', fps, ...timings, watchedMs: Math.round(this.watchedMs),
+          const slow = this.slowRow();
+          this.send({ type: 'frame-pace', fps, ...timings, ...(slow && { slow }), watchedMs: Math.round(this.watchedMs),
             below60Ms: Math.round(this.below60Ms), qualityLevel: context.qualityLevel, backend: context.backend });
         }
         this.windowMs = this.windowFrames = 0;
@@ -194,7 +235,12 @@ export class Stalls {
       this.gpuMax = Math.max(this.gpuMax, gpuMax);
       this.presentMax = Math.max(this.presentMax, presentMs);
       this.pendingMax = Math.max(this.pendingMax, gpuPending);
-      for (let i = 0; i < sections.length; i++) this.sectionTotals[i] += sections[i];
+      this.workMax = Math.max(this.workMax, work);
+      this.renderMax = Math.max(this.renderMax, render);
+      for (let i = 0; i < sections.length; i++) {
+        this.sectionTotals[i] += sections[i];
+        if (sections[i] > this.sectionPeaks[i]) this.sectionPeaks[i] = sections[i];
+      }
     }
     this.work = work;
     this.render = render;
@@ -246,6 +292,15 @@ export function framePaceRow(data, { at = Date.now(), session = '' } = {}) {
     if (Number.isInteger(data.gpuPendingMax) && data.gpuPendingMax >= 0 && data.gpuPendingMax <= 64)
       row.gpuPendingMax = data.gpuPendingMax;
     if (Number.isInteger(data.triangles) && data.triangles >= 0 && data.triangles <= 1e8) row.triangles = data.triangles;
+    if (ms(data.workMaxMs)) row.workMaxMs = data.workMaxMs;
+    if (ms(data.renderMaxMs)) row.renderMaxMs = data.renderMaxMs;
+    if (RENDER_SECTIONS.every((k) => ms(data.sectionMaxMs?.[k])))
+      row.sectionMaxMs = Object.fromEntries(RENDER_SECTIONS.map((k) => [k, data.sectionMaxMs[k]]));
+  }
+  const slow = data.slow, count = (v) => Number.isInteger(v) && v >= 0 && v <= SLOW_KEPT;
+  if (slow && slow.frames > 0 && count(slow.frames) && SLOW_CAUSES.every((k) => count(slow[k]))) {
+    row.slow = { frames: slow.frames, ...Object.fromEntries(SLOW_CAUSES.map((k) => [k, slow[k]])) };
+    for (const k of ['workMs', 'renderMs', 'messageMs', 'waitMs', 'everyMs']) if (ms(slow[k])) row.slow[k] = slow[k];
   }
   return row;
 }

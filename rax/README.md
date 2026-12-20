@@ -942,8 +942,24 @@ longest synchronous presentation call. `gpuPendingMax` counts the peak
 number of unresolved WebGPU completion samples (one issued every six
 submissions). These peaks can occur on different frames. FPS and quality
 describe the end of the interval.
+`workMaxMs`, `renderMaxMs` and `sectionMaxMs` are the interval's longest
+frame work, draw and section times: a section that is quick on average and
+long once a second shows there and not in the means.
 Compare successive samples
 from the same connection, since their time counters are cumulative.
+
+A frame that follows the previous one by more than 25 ms dropped a refresh
+without becoming a stall. While an interval has at most 40 of them, `slow`
+describes them: `frames`, how many were `render`, `step`, `socket` or
+`starved` by the same rule as a stall, the mean `workMs`, `renderMs` and
+`messageMs` before them, the mean `waitMs` their callbacks waited to be run,
+and `everyMs`, the median distance between them. An `everyMs` near 1000 is
+something that happens once a second.
+
+`GET /stalls` also lists as `loop` each time the server's own 60 Hz loop came
+more than 100 ms late. `own` is how much of that wait was the loop's last turn
+(the world's step, snapshots and sends). The rest was something else on the
+process's one thread.
 
 `npm run rax:pace` groups the live history by renderer, weights interval
 costs by fresh draws and separates samples ending below 55 FPS, at 55–59 FPS

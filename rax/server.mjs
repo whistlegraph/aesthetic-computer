@@ -4436,6 +4436,7 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','wings-tak
   let previous = performance.now(),
     debt = 0;
   let diagnosticStart = previous, loopGapMaxMs = 0, tickMaxMs = 0;
+  let ranMs = 0; // (what the last turn of the loop below took itself)
   const phaseTimer = setInterval(() => {
     if (!wss.clients.size) return;
     const phase = deployPhase();
@@ -4451,9 +4452,11 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','wings-tak
     // 🧊 The server's own stops: the world's clock is asked for every 16 ms,
     // and when it comes this late something else held the one thread (this
     // process serves the whole site). Kept beside what the pages reported
-    // (GET /stalls), so a page's quiet can be told from the wire's.
+    // (GET /stalls), so a page's quiet can be told from the wire's. `own` is
+    // how much of the wait was this loop's last turn (the world's step, its
+    // snapshots and sends): the rest was something else on the thread.
     if (now - previous > 100 && rooms.size) {
-      loopStalls.push({ at: Date.now(), gap: Math.round(now - previous), rooms: rooms.size, clients: wss.clients.size });
+      loopStalls.push({ at: Date.now(), gap: Math.round(now - previous), own: Math.round(ranMs), rooms: rooms.size, clients: wss.clients.size });
       if (loopStalls.length > 300) loopStalls.shift();
     }
     // After a stall the world catches up (to half a second): ticks lost here
@@ -4665,6 +4668,7 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','wings-tak
         loopGapMaxMs = tickMaxMs = 0;
       }
     }
+    ranMs = performance.now() - now;
   }, 4);
 
   return {
