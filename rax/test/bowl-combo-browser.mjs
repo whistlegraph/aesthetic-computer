@@ -53,11 +53,28 @@ try {
   await page.keyboard.down('Space');
   await combo(1);
   await page.keyboard.up('Space');
+  const centered = (marker, grid) => {
+    assert.ok(marker.w > 0 && marker.h > 0 && marker.h <= 10, JSON.stringify(marker));
+    assert.ok(Math.abs(marker.x + marker.w/2 - grid.width/2) <= 2, JSON.stringify(marker));
+    assert.ok(marker.x >= 0 && marker.y >= 0 && marker.x + marker.w <= grid.width && marker.y + marker.h <= grid.height);
+  };
   for (const [width, height, count] of [[800, 480, 2], [360, 640, 3]]) {
     await page.setViewportSize({ width, height });
     const { grid, marker } = await combo(count);
-    assert.ok(marker.w > 0 && marker.h > 0);
-    assert.ok(marker.x >= 0 && marker.y >= 0 && marker.x + marker.w <= grid.width && marker.y + marker.h <= grid.height);
+    centered(marker, grid);
+    assert.ok(Math.abs(marker.y + marker.h/2 - grid.height*.43) <= 3, JSON.stringify({marker,grid}));
+    // Confirm an award on the server during a real streak.
+    rider().footAward = {name: 'frontflip', seq: count};
+    const stacked = await page.waitForFunction(() => {
+      const { grid, hudRegions } = document.querySelector('#game').raxStats;
+      const trick = hudRegions.find(r => r.id === 'trick-award');
+      const combo = hudRegions.find(r => r.id === 'trampoline-combo');
+      return trick && combo && { trick, combo, grid };
+    });
+    const pair = await stacked.jsonValue();
+    centered(pair.trick, pair.grid);
+    assert.ok(pair.trick.y + pair.trick.h < pair.combo.y);
+    assert.ok(pair.combo.y - pair.trick.y <= 14);
     if (process.env.RAX_COMBO_CAPTURE) await page.screenshot({ path: join(process.env.RAX_COMBO_CAPTURE, 'combo-' + count + '.png') });
   }
   await page.keyboard.down('KeyW');
@@ -65,7 +82,7 @@ try {
   await page.keyboard.up('KeyW');
   await combo(0);
   assert.deepEqual(errors, []);
-  console.log('Bowl combo follows successive rebounds in wide and tall views and clears off the mat.');
+  console.log('Small tricks stack above centered rebound counts in wide and tall views. Leaving the mat clears the combo.');
 } finally {
   await browser?.close();
   await app.close();

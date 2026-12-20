@@ -102,6 +102,7 @@ export function createAgentSurface({ canvas, read, act }) {
     lines.push(`${s.place}. ${s.connected ? '' : 'Not connected. '}You are ${s.you.name || 'a guest'}${s.you.seated ? '' : ', looking on'}, facing ${s.you.facing}.`);
     if (s.bowlScheme === 'obby') lines.push('Obby is active in the bowl.');
     if (s.bowlScheme === 'soccer') lines.push('Raxball is active in the bowl.');
+    if (s.bowlScheme === 'flying-heads') lines.push('Flying Heads is active in the bowl.');
     if (s.flowerRetry) lines.push(`Press the flower stone to fight flower ${s.flowerRetry}.`);
     if (s.duel) {
       const {phase,count,fighters,winner} = s.duel;

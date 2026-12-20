@@ -230,6 +230,17 @@ test('RAX BALL shows the serve keys before use and names the active controller b
   assert.match(readFileSync(here('index.html'),'utf8'), /F, O or slash to serve RAX BALL/);
 });
 
+test('the Flying Heads stone names the use control on keys, touch and each pad', async () => {
+  const { headsHint, heldControlHints } = await import('../hud.mjs');
+  const { padHint } = await import('../controller.mjs');
+  assert.equal(headsHint('keys'), 'Click or {F} to start Flying Heads');
+  assert.equal(headsHint('touch'), 'Tap to start Flying Heads');
+  assert.equal(headsHint('pad'), '[RT] to start Flying Heads');
+  assert.equal(padHint(headsHint('pad'), 'm30'), '[C] to start Flying Heads');
+  assert.deepEqual(heldControlHints({}, 0, 'pad', ['RT'], {flyingHeads:true}).map(h=>h.action), ['start waves']);
+  assert.ok(table('### Player controls').some(r => r[0].includes('Flying Heads') && r[1] === 'RT'));
+});
+
 test('Raxette names the second draw, waiting return and strike on each input path', async () => {
   const {saberHint,heldControlHints}=await import('../hud.mjs');
   const {padHint}=await import('../controller.mjs');

@@ -106,6 +106,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Parry with a saber | Hold B and press RT | Hold Shift and press F | Hold Duck and tap Strike | Hold Duck and tap Strike |
 | Raise OBBY at the butterfly stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Start or join Freaky Flowers at the south stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
+| Start Flying Heads at the northeast head stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Switch body and drone | Hold Y for 0.7 s and release | Q or hold Y | — | — |
 | Take control while “Just watching” | Hold Y until the hint says Release, then let go | Q | Tap Play here | Tap Play here |
 | Focus as a drone | Aim + X | Aim + F | Aim + focus | Aim + focus |
@@ -311,7 +312,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
 | RB | 5 | focus | press | Tap to enter an aimed display or leave a focused display. Otherwise toggle combat tracking. Tap again within 150 ms to restore your previous aim. Hold for 180 ms to select a nearby enemy or, with a gun, another player. |
 | LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
-| RT | 7 | rt | analog | Use the Gib sample in your sights. Draw a saber at the rack south of the radio or strike during a duel. Raise OBBY at the butterfly stone or serve RAX BALL at the west stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
+| RT | 7 | rt | analog | Use the Gib sample in your sights. Draw a saber at the rack south of the radio or strike during a duel. Raise OBBY at the butterfly stone, serve RAX BALL at the west stone or start Flying Heads at the northeast stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun or nade takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Double-tap to toggle world glass on WebGPU. Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
 | L3 | 10 | zoomClick | press | Inspect the selected print. Toggle 2× inside a display. Jump off a skateboard with your momentum. On foot, tilt and click to dash. |
@@ -384,7 +385,7 @@ The eye-level screen southwest of the centre changes the game for the whole room
 | --- | --- |
 | Sampler | The marble bowl, gun rack, radio, balloons, boards, chalk and small trampoline. |
 | Tower Trampoline | A 28 m circular cloth mat. Both loose and equipped guns clear when the mat takes over. Hold **A** or **Space** through contact to spring back up. |
-| Flying Heads | The raised platforms, weapon elevator and enemy waves. A team wipe returns the room to Sampler. |
+| Flying Heads | Face the Red Head between the mirror and radio with empty hands. Press the stone to start enemy waves for everyone. A team wipe returns the bowl to practice. |
 
 Choosing a different row stops the current arrangement and starts the selected one.
 
@@ -511,7 +512,7 @@ also opens the menu. The in-game build prompt stays on G.
 | Input | Edge | Body on foot |
 | --- | --- | --- |
 | W A S D | hold | Move at the full pace. |
-| F, O or / | press | Serve RAX BALL beside the west stone or draw a saber at the rack south of the radio. In chat, these keys type text. |
+| F, O or / | press | Serve RAX BALL at the west stone, draw a saber south of the radio or start Flying Heads at the northeast stone. In chat, these keys type text. |
 | M or tap the mic beside the portrait | press | As @jeffrey, toggle the microphone for private live captions. It starts off. |
 | Either Shift | hold | Duck on foot. Release to stand. On a bike, descend. |
 | Mouse | analog | Turn the eye. The pointer must be locked. |

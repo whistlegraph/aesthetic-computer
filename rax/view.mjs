@@ -84,11 +84,11 @@ import { describeCrossing } from './solids.mjs';
 import { gainInk, motionLines } from './hop-preview.mjs';
 import { ballLines } from './raxball-preview.mjs';
 import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
-import { FLOWER_BUTTON, atFlower, stoneEnabled } from './bank-stone.mjs';
+import { FLOWER_BUTTON, HEADS_BUTTON, atFlower, stoneEnabled } from './bank-stone.mjs';
 import { RACK, MOVES } from './raxette.mjs';
 import { saberLines, timingLabel } from './raxette-preview.mjs';
 import { saberSocket, saberRack, drawSabers } from './saber-model.mjs';
-import { flowerSocket, flowerStone, stoneMesh, stonePlane } from './stone-plug.mjs';
+import { flowerSocket, flowerStone, headsSocket, headsStone, stoneMesh, stonePlane } from './stone-plug.mjs';
 import { drawFlowerFire } from './flower-fire.mjs';
 import { drawFlowerGarden } from './flower-garden.mjs';
 import { FLOWER_KIND, drawFlower, flowerStage, flowerStats, isFlowerGun, nextFlower, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
@@ -125,7 +125,7 @@ import { groundContacts, ENEMIES, jawPhase } from './enemies.mjs';
 import { packReticle, reticleRuns } from './reticle.mjs';
 import { AXIS, mapIconSquares, symbolSquares } from './symbols.mjs';
 import { flagSquares, FLAG_W } from './flags.mjs';
-import { ywftLine, HEIGHT as YWFT_H } from './ywft-bold.mjs';
+import { ywftLine } from './ywft-bold.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading } from './air.mjs';
 import { projectRadio, radioFalloff, radioClock } from './radio-field.mjs';
@@ -139,9 +139,9 @@ import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { DEPARTURE_MS, departureLabel, departureTrail } from './departure.mjs';
 import { emoteArm, emoteWeight, mouthPose, speechMouth } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
-import { movementHints, touchTricks, trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
+import { movementHints, touchTricks, trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight } from './trick-hud.mjs';
 import { fallDepth } from './sfx.mjs';
-import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, obbyHint, flowerHint, saberHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
+import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, obbyHint, flowerHint, headsHint, saberHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
 import * as initialStrips from './hud-strips.mjs';
 let { ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, connectionStrip, fitTopRight, askRows, colourRow, legendSpanRows } = initialStrips;
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
@@ -1236,10 +1236,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     textures.register(name, paint);
   }
   const drawCovers = stoneCover(flagstoneMaterial);
-  const stoneNormals = { soccer: stonePlane(SERVE).normal, flower: stonePlane(FLOWER_BUTTON).normal, saber: stonePlane(RACK).normal, obby: stonePlane(OBBY_BUTTON).normal };
+  const stoneNormals = { soccer: stonePlane(SERVE).normal, flower: stonePlane(FLOWER_BUTTON).normal, heads: stonePlane(HEADS_BUTTON).normal, saber: stonePlane(RACK).normal, obby: stonePlane(OBBY_BUTTON).normal };
   let nudgeFor = null, nudgeAt = 0;
   const drawObby = obbyStones(flagstoneMaterial);
   const drawFlowerStone = flowerStone(flagstoneMaterial);
+  const drawHeadsStone = headsStone(flagstoneMaterial);
   const drawRack = saberRack(flagstoneMaterial);
   const obbyLights = [];
   const lightVolumes = new LightVolumes();
@@ -1262,7 +1263,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, {
           court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS, bowlPaint:bowl,
-          socket: bowl && [SERVE, OBBY_BUTTON, FLOWER_BUTTON, RACK], bevel,
+          socket: bowl && [SERVE, OBBY_BUTTON, FLOWER_BUTTON, RACK, HEADS_BUTTON], bevel,
         });
         if (tiles) {
           tileMesh = tiles.mesh();
@@ -1288,7 +1289,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         let court = stones;
         if (bowl) {
           court = holed(court, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring);
-          for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket])
+          for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket,headsSocket])
             socket({quad,tri},flagstoneMaterial);
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
@@ -1836,7 +1837,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🍄 botbop's ledges: slabs lit on top, rebuilt with the palette.
   // 🤖 A drone: a squat grey box on a tread, one cyan eye, a pink aerial.
   let scoreShown = 0, scoreAt = 0; // the headline score and when it last rose
-  let chainShown = [0, 0], chainAt = 0, flyPoints = 0, flyAt = 0; // 🔗 the chain under it, and its flight up on landing
+  let chainShown = false, bankPoints = 0, bankAt = 0;
   let droneMesh = null;
   const droneModel = () =>
     (droneMesh ||= model(({ box }) => {
@@ -4889,7 +4890,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       aim = { x: 0, y: 0, z: 0 };
     let shotTarget = null, flightDirection = null, slideBank = 0;
     objectHintSpans = null;
-    let serveOffer = null, obbyOffer = null, flowerOffer = null, saberOffer = null, paintOffer = null;
+    let serveOffer = null, obbyOffer = null, flowerOffer = null, headsOffer = null, saberOffer = null, paintOffer = null;
     let through = false; // The third-person camera, looking through what hides you.
     // 🎥 The camera is eased by the frame's own time, the one the body it follows was put at (2026-12-06, @jeffrey: "in the free 3rd person / non aiming camera can we make sure the movement is always smooth / no skips … when i run toward myself i see it stutter at times"). It went by the clock at the moment the drawing began, which is later than the frame by however long the step took, a different amount each frame: the body moved a steady sixth of a metre a frame at a run and the camera anything from a twelfth to a quarter, so the body swelled and shrank as it came.
     const camNow = frameAt ?? now;
@@ -6166,6 +6167,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           };
           drawCovers(nudged('soccer', stoneNormals.soccer), soccer, raxball, stoneEnabled(bowlScheme, 'soccer'));
           drawFlowerStone(nudged('flower', stoneNormals.flower), flower, worldTime, stoneEnabled(bowlScheme, 'flower'));
+          drawHeadsStone(nudged('flying-heads', stoneNormals.heads), stoneEnabled(bowlScheme, 'flying-heads'),
+            readyStone === 'flying-heads', bowlScheme === 'flying-heads');
           drawRack(nudged('saber', stoneNormals.saber),duel,stoneEnabled(bowlScheme, 'saber'));
           drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
           padInk=drawObby(nudged('obby', stoneNormals.obby), obby, obbyTick, reducedMotion?.matches,
@@ -8507,6 +8510,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.overlay(ringModel, W, H);
     }
     const completedTrick = trickResult(trickNotice, trickConfirmed, seat, now);
+    let bopCombo = null;
     if (prompt && !xr) {
       const width = layoutWidth,
         height = layoutHeight;
@@ -8757,6 +8761,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (held.context?.saber) saberOffer = saberHint(device,held.context.saber);
         if (held.context?.soccer) serveOffer = serveHint(device);
         if (held.context?.obby) obbyOffer = obbyHint(device,held.context.obby);
+        if (held.context?.flyingHeads) headsOffer = headsHint(device);
         if (held.context?.flower) flowerOffer = flowerHint(device,held.context.flower);
         const pad=held.context?.noPaint;
         if (pad && pad!=='done') {
@@ -8767,7 +8772,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             key+(pad==='no' ? ' No' : ' Paint');
         }
       }
-      const stoneOffer = saberOffer || serveOffer || obbyOffer || flowerOffer || paintOffer;
+      const stoneOffer = saberOffer || serveOffer || obbyOffer || flowerOffer || headsOffer || paintOffer;
       crossRows = stoneOffer ? modeLines(stoneOffer, false)
         : sayHere && targetHint && !footHint ? modeLines(targetHint, moded) : null;
       if (sayHere && (droneRows.length || footHint)) introRows = [...(introRows || []), ...droneRows, ...(footHint ? modeLines(footHint, true) : [])];
@@ -9586,36 +9591,31 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       if (scheme && seat >= 0) {
         const score = model(({ text, small }) => {
-          // A chain counts up into the score when the player lands.
-          const n = bops[seat] || 0, chain = combos[seat] || null;
-          if (chain) {
-            if (chain[0] !== chainShown[0]) chainAt = now;
-            chainShown = chain;
-          } else if (chainShown[0]) {
-            // Landed: if the score rose, the chain is on its way up to it.
-            if (n > scoreShown) { flyAt = now; flyPoints = n - scoreShown; }
-            chainShown = [0, 0];
+          // Briefly show the banked points on landing, then pop the score.
+          const n = bops[seat] || 0, chain = combos[seat];
+          if (chainShown && !chain && n > scoreShown) {
+            bankPoints = n - scoreShown;
+            bankAt = now;
           }
-          const flying = flyPoints ? Math.min(1, (now - flyAt) / 320) : 1;
-          if (flyPoints && flying >= 1) { flyPoints = 0; scoreAt = now; }
-          if (!flyPoints && n !== scoreShown) { if (n > scoreShown) scoreAt = now; scoreShown = n; }
+          chainShown = !!chain;
+          if (now - bankAt >= 320 || chain) bankPoints = 0;
+          if (!bankPoints && n !== scoreShown) { if (n > scoreShown) scoreAt = now; scoreShown = n; }
+          if (bankPoints) bopCombo = '+' + bankPoints;
+          else if (chain) bopCombo = '+' + chain[1] + (chain[0] > 1 ? ' x' + chain[0] : '');
           const pop = Math.max(0, 1 - (now - scoreAt) / 260);
-          const big = unit * (5 + Math.round(pop * 3)), top = H / 2 - hud.safeY;
-          const digits = `${scoreShown}`, y = top - 8 * unit - unit * 20;
+          const top = H / 2 - hud.safeY, ink = pop > 0 ? 0xff3296 : PAPER;
+          const digits = String(scoreShown), word = scoreShown === 1 ? 'bop' : 'bops';
+          // Keep the middle clear for combos in a short window or split.
+          if (H < 240 * unit) {
+            shadowed(small, digits + ' ' + word, 0, top - 18 * unit, H < 144 * unit ? unit : 2 * unit, ink);
+            return;
+          }
+          const big = unit * (5 + Math.round(pop * 3)), y = top - 28 * unit;
           text(digits, unit * 2, y - unit * 2, 0.000002, big, INK);
-          text(digits, 0, y, 0, big, pop > 0 ? 0xff3296 : PAPER);
-          const word = scoreShown === 1 ? 'bop' : 'bops', wy = y - unit * 32;
+          text(digits, 0, y, 0, big, ink);
+          const wy = y - unit * 32;
           small(word, unit, wy - unit, 0.000002, unit * 2, INK);
           small(word, 0, wy, 0, unit * 2, THEME.dim);
-          const cy = wy - unit * 26;
-          if (chainShown[0] || flyPoints) {
-            const kick = Math.max(0, 1 - (now - chainAt) / 200);
-            const size = unit * (3 + (flyPoints ? 0 : Math.round(kick * 2)));
-            const label = flyPoints ? `+${flyPoints}` : `+${chainShown[1]}${chainShown[0] > 1 ? ` x${chainShown[0]}` : ''}`;
-            const ease = flying * flying, at = flyPoints ? cy + (y - cy) * ease : cy;
-            text(label, unit, at - unit, 0.000002, size, INK);
-            text(label, 0, at, 0, size, 0xff3296);
-          }
         });
         hudOverlay('score', score, W, H, false);
         if (debug && me) hudOverlay('score-debug', model(({ small }) => {
@@ -10856,65 +10856,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
         schemeText.drawSchemeLine(flip(rect),number,number.offset,top-10*scale-2*u,INK);
       }),W,H);
     }
-    // 🛹 A trick done, big in the middle like the countdown (2026-12-03, @jeffrey: "tricks in the center of screen … like countdowns … when they are completed"): its name in YWFT Bold, punching in large, settling, then rising and fading out.
-    if (completedTrick && !bare && !xr) {
-      const U = hud.unit, age = Math.max(0, 1 - (trickNotice.until - now) / TRICK_SHOWN_MS); // 0 when done, 1 when gone
-      const line = ywftLine(completedTrick.toUpperCase());
-      const punch = 1 + 0.6 * Math.max(0, 1 - age * 6), fit = Math.max(1, Math.floor((W * 0.7) / (line.width + 2)));
-      const lift = Math.round(age > .7 ? (age - .7) / .3 * 10 * U : 0);
-      const fade = age > .75 ? (age - .75) / .25 : 0;
-      const place = (w, h, blocks) => placeMarker(W, H, {
-        x: Math.round((W - w) / 2), y: Math.round(H * .38) - h - lift, w, h,
-      }, blocks, U, hud);
-      let s = Math.max(1, Math.min(fit, Math.round(U * punch))), slot;
-      while (s > 0) {
-        slot = place((line.width + 1) * s, (YWFT_H + 1) * s, hudPack.taken);
-        if (slot) break;
-        s--;
-      }
-      // A narrow split can fit the same words in the small HUD font.
-      if (!slot) {
-        const w = smallWidth(completedTrick) + 1, h = 10;
-        slot = place(w, h, hudPack.taken);
-      }
-      if (slot) {
-        hudPack.claim('trick-award', slot);
-        const left = slot.x - W / 2, foot = H / 2 - slot.y - slot.h + (s || 1);
-        const hues = [0x80fcd1, 0xffd485, 0xff7ab8, 0x7ab8ff];
-        projector.overlay(model(({rect: worldRect, small}) => {
-          if (!s) {
-            shadowed(small, completedTrick, left + (slot.w - 1) / 2, H / 2 - slot.y - 1, 1, hues[0]);
-            return;
-          }
-          const rect = flip(worldRect);
-          line.letters.forEach((pixels, i) => {
-            const ink = hues[i % hues.length];
-            pixels.forEach(([x, y], k) => {
-              if (fade && ((x * 7 + y * 13 + k) % 8) / 8 < fade) return;
-              rect(left + x * s + s, foot + y * s - s, 0.000002, s, s, INK);
-              rect(left + x * s, foot + y * s, 0.000001, s, s, ink);
-            });
-          });
+    // One small line just above the sight. A trick stacks above a live combo.
+    if (!bare && !xr && !replaying && seat >= 0) {
+      const bounce = ship && stageScheme === 'practice' && me?.alive && me.trampolineBeat;
+      const combo = bounce?.streak > 0 && bounce.phase !== 'ready' ? 'x' + bounce.streak : bopCombo;
+      if (completedTrick || combo) {
+        const u = hud.unit, y = Math.max(12 * u, Math.round(H * .07)) + 4 * u;
+        const award = (id, label, top, ink) => hudOverlay(id, model(({ small }) => {
+          shadowed(small, label, 0, top, u, ink);
         }), W, H);
-      }
-    }
-    // Use the rider's lift streak so a predicted rebound and its replay count only once.
-    const bounce = me?.trampolineBeat;
-    if (bounce?.streak > 0 && bounce.phase !== 'ready' && ship && stageScheme === 'practice' &&
-        seat >= 0 && me.alive && !bare && !xr && !replaying) {
-      const u = hud.unit, label = 'x' + bounce.streak;
-      const lift = bounce.phase === 'rise' ? Math.max(0, 1 - bounce.progress * 4) : 0;
-      const dip = bounce.phase === 'compress' ? Math.sin(Math.PI * bounce.progress) : 0;
-      const travel = reducedMotion?.matches ? 0 : Math.round((lift * 5 - dip * 3) * u);
-      const y = Math.round(H * .27) + travel;
-      hudOverlay('trampoline-combo', model(({ text }) => {
-        // Keep a pixel of ink around the digits against the sky as well as the court.
-        for (const x of [-u, u]) {
-          text(label, x, y + u, .000002, 3 * u, INK);
-          text(label, x, y - u, .000002, 3 * u, INK);
+        if (combo) {
+          const launch = bounce?.phase === 'rise' && bounce.progress < .25;
+          award(bopCombo ? 'bop-combo' : 'trampoline-combo', combo, y,
+            bopCombo ? 0xff7ab8 : launch ? 0xffd485 : 0x80fcd1);
         }
-        text(label, 0, y, 0, 3 * u, lift > 0 ? 0xffd485 : 0x80fcd1);
-      }), W, H);
+        if (completedTrick) award('trick-award', completedTrick, y + (combo ? 12 * u : 0), 0xffd485);
+      }
     }
     // ⏳ A death being watched: the seconds until the body stands by itself, over a bar that runs down (death-show.mjs SHOW.watch). Nothing to press.
     if (deathRise && !xr && !bare) {
@@ -13365,7 +13322,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (stats && !(warpLabel && id === 'target-hint')) textPlate(id, slot.at);
         return slot;
       }
-      if (targetHintMesh?.length) placeHint(paintOffer ? 'no-paint-hint' : saberOffer ? 'saber-hint' : serveOffer ? 'serve-hint' : obbyOffer ? 'obby-hint' : flowerOffer ? 'flower-hint' : 'target-hint', targetHintMesh, hintOpacity);
+      if (targetHintMesh?.length) placeHint(paintOffer ? 'no-paint-hint' : saberOffer ? 'saber-hint' : serveOffer ? 'serve-hint' : obbyOffer ? 'obby-hint' : flowerOffer ? 'flower-hint' : headsOffer ? 'heads-hint' : 'target-hint', targetHintMesh, hintOpacity);
       if (showTargetNav) {
         const {unit} = hud, pad = input === 'pad';
         const prev = pad ? '[D<]' : '{[}', next = pad ? '[D>]' : '{]}';

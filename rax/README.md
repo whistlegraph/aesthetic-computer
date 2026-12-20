@@ -268,7 +268,7 @@ Every binding and every number that defines the feel is laid down in
 
 **[Gold eye](INPUT.md#gold-eye-spectator-controls).** Tap or click the world, press V, or tap Y on a controller to change view. Cycle through orbit, each player's view from behind, and an overview of the bowl. Press B on the controller title to start watching.
 
-Face the red rooftop switch and press E or squeeze RT to start Flying Heads. Guns rise on the center deck. The surrounding platforms change height with each wave. Step off a platform to land and fight on the roof below. Going over the building edge into the clouds costs one life. You drop back into the same wave from above, looking down at the deck. A team defeated in combat returns to balloon practice.
+Face the head carved into the northeast bowl wall between the mirror and the radio. With empty hands, click, tap, press F or squeeze RT when it turns red. Flying Heads starts for everyone after a three-second countdown. Guns rise in the middle of the bowl. Red Heads descend first, followed by other enemies in later waves. When the whole team falls, the bowl returns to practice.
 
 WASD moves at full speed. Hold Alt (Option on Mac) while moving to walk. On foot, tap B to toggle duck or hold B still for 550 ms to sit. Hold C, Shift, Left Ctrl or the touch Duck button to duck and release to stand. On a skateboard hold B, Shift or Duck. Hold C with WASD in the air or while swimming to flip. Keep holding to link turns. The mouse aims, the left button
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
@@ -444,9 +444,9 @@ and a bopped player is set down again a second later somewhere else.
 Five drones walk the floor and the lower ledges: dumb robots, not bots. Landing
 on one is a bop; another rolls out three seconds later.
 
-The score sits top centre. Bops chained without touching down are a combo: the
-first is worth 1, the second 2, the third 3; the chain reads under the score as
-`+6 x3` and is counted in when the feet land. Bopped out of the air, it is lost.
+The score sits top centre. Chain bops without touching down for a combo. The
+first earns 1, the second 2, the third 3. The combo reads `+6 x3` just above
+the centre of the screen. Land to bank it. Get bopped in the air and you lose it.
 
 Up (W, the up arrow, space, the stick) jumps and down ducks: on a ledge it drops
 through, in the air it dives, on the ground the head sits lower and is harder to

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
 
-// Use the same Origin geometry and four stones as a release.
+// Use the shipped Origin geometry and stones.
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { Match } = await import('../match.mjs');
@@ -12,19 +12,19 @@ const { playingScheme } = await import('../scheme-handoff.mjs');
 const { createRaxServer } = await import('../server.mjs');
 const { createBowlSoccer, SERVE } = await import('../bowl-soccer.mjs');
 const { OBBY_BUTTON } = await import('../obby.mjs');
-const { FLOWER_BUTTON, facesStone, stoneEnabled } = await import('../bank-stone.mjs');
+const { FLOWER_BUTTON, HEADS_BUTTON, facesStone, stoneEnabled } = await import('../bank-stone.mjs');
 const { RACK } = await import('../raxette.mjs');
 const { bowlHeight } = await import('../skate-bowl.mjs');
-const { flowerStone, stonePlane } = await import('../stone-plug.mjs');
+const { flowerStone, headsStone, stonePlane } = await import('../stone-plug.mjs');
 const { skinOf, SKIN_FLOATS } = await import('../skin.mjs');
 const { stoneCover } = await import('../soccer-panels.mjs');
 const { obbyStones } = await import('../obby-stones.mjs');
 const { saberRack } = await import('../saber-model.mjs');
 if (context !== undefined) process.env.NODE_TEST_CONTEXT = context;
 
-const stones = { soccer: SERVE, flower: FLOWER_BUTTON, obby: OBBY_BUTTON, saber: RACK };
+const stones = { soccer: SERVE, flower: FLOWER_BUTTON, obby: OBBY_BUTTON, saber: RACK, 'flying-heads': HEADS_BUTTON };
 const games = Object.keys(stones);
-test('the four game stones face the approaching player, including on a slope', () => {
+test('all game stones face the approaching player, including on a slope', () => {
   for (const stone of Object.values(stones)) {
     const p = { x:stone.x*.8, z:stone.z*.8 };
     const angle = Math.atan2(stone.x-p.x,stone.z-p.z);
@@ -60,14 +60,14 @@ function court() {
 // Inspect each game separately so a display priority cannot hide an overlap.
 function running(m) {
   return [m.obby && 'obby', m.flower && 'flower', m.duel.holders.some(x => x != null) && 'saber',
-    m.bowlBall.active && 'soccer', m.training && 'training'].filter(Boolean);
+    m.bowlBall.active && 'soccer', m.training && 'training', m.waves && 'flying-heads'].filter(Boolean);
 }
 function* orders(keys) {
   if (!keys.length) yield [];
   for (const a of keys) for (const rest of orders(keys.filter(x => x !== a))) yield [a, ...rest];
 }
 
-test('all 24 same-tick orders admit exactly the first eligible game, including duplicate requests', () => {
+test('all 120 same-tick orders admit exactly the first eligible game, including duplicate requests', () => {
   let tried = 0;
   for (const order of orders(games)) {
     const m = court(), [first] = order;
@@ -88,7 +88,44 @@ test('all 24 same-tick orders admit exactly the first eligible game, including d
     assert.deepEqual(running(m), [first]);
     tried++;
   }
-  assert.equal(tried, 24);
+  assert.equal(tried, 120);
+});
+
+test('the head stone starts a shared countdown, ignores repeat presses and releases the court on defeat', () => {
+  const m = court(), game = 'flying-heads', seat = games.indexOf(game);
+  const s = m.seats[seat];
+  for (const changes of [{alive:false}, {skyEntry:true}, {frozen:true}, {seaTicks:1}, {y:20}]) {
+    const before = {...s.player};
+    Object.assign(s.player, changes);
+    assert.equal(m.pressStone(game, seat, 0), false);
+    s.player = before;
+  }
+  s.trial = true;
+  assert.equal(m.pressStone(game, seat, 0), false);
+  s.trial = false;
+  s.grab = 'chalk';
+  assert.equal(m.pressStone(game, seat, 0), false);
+  delete s.grab;
+  m.items.set('chalk', {id:'chalk',kind:'chalk',holder:seat});
+  assert.equal(m.pressStone(game, seat, 0), false);
+  m.items.delete('chalk');
+  assert.ok(m.pressStone(game, seat, 0));
+  assert.equal(m.snapshot().schemeStartTick, 3 * HZ);
+  assert.ok(playingScheme(m));
+  for (let i=0; i<3*HZ-1; i++) m.step();
+  assert.equal(m.wave, 0);
+  assert.equal(m.pressStone(game, seat, 0), false);
+  m.step();
+  assert.equal(m.wave, 1);
+  assert.ok(m.heads.some(h => !h.kind && h.y > 8 && h.vy < 0));
+  for (const p of m.seats) if (p) m.damage(p.player.seat, 150, -1);
+  m.step();
+  assert.equal(m.stageScheme, 'practice');
+  assert.equal(m.snapshot().bowlTurn, 1);
+  assert.deepEqual(running(m), []);
+  place(m, seat, game);
+  assert.equal(m.pressStone(game, seat, 0), false);
+  assert.ok(m.pressStone(game, seat, 1));
 });
 
 test('a lone saber reserves the rack, releasing it invalidates stale presses, and the next seat can join', () => {
@@ -147,9 +184,9 @@ test('one flower win returns every loan and blocks stale presses before the next
   for (const part of m.flowerParts()) for (let i=0; i<part.max; i++)
     m.hitFlower(part, {x:part.x, y:part.y, z:part.z, owner:1}, {x:0,y:0,z:1});
   assert.ok(m.flower.hp.every(hp => !hp));
-  assert.deepEqual(m.flower.clearedBy,[0,1,2,3]);
+  assert.deepEqual(m.flower.clearedBy,[...games.keys()]);
   assert.equal(m.flowerGuns.length,0);
-  for (const seat of [0, 1, 2, 3]) assert.equal(m.held(seat),null);
+  for (const seat of games.keys()) assert.equal(m.held(seat),null);
   assert.equal(playingScheme(m), false);
   assert.equal(m.pressStone('flower', 1, 0), false);
   assert.equal(m.pressStone('obby', 2, 0), false);
@@ -164,10 +201,11 @@ test('one flower win returns every loan and blocks stale presses before the next
 
 test('each game mark is flat and gray, vanishes when locked and reuses the same stone', () => {
   const texture=27;
-  const cover=stoneCover(texture), flower=flowerStone(texture), rack=saberRack(texture), pads=obbyStones(texture);
+  const cover=stoneCover(texture), flower=flowerStone(texture), heads=headsStone(texture), rack=saberRack(texture), pads=obbyStones(texture);
   for (const [site,render] of [
     [SERVE, (draw,on) => cover(draw,null,null,on)],
     [FLOWER_BUTTON, (draw,on) => flower(draw,null,0,on)],
+    [HEADS_BUTTON, (draw,on) => heads(draw,on,false,false)],
     [RACK, (draw,on) => rack(draw,null,on)],
     [OBBY_BUTTON, (draw,on) => pads(draw,null,0,true,null,null,null,null,null,on)],
   ]) {
@@ -205,7 +243,7 @@ test('each game mark is flat and gray, vanishes when locked and reuses the same 
   }
 });
 
-test('four simultaneous primary sockets cannot start competing games or revive a stale turn', {timeout:10000}, async t => {
+test('five simultaneous primary sockets cannot start competing games or revive a stale turn', {timeout:10000}, async t => {
   const app = createRaxServer({oneRoom:true, guests:true, movementRTC:true, listHandles:async()=>[]});
   const clients = [];
   t.after(async () => {
@@ -256,6 +294,7 @@ test('four simultaneous primary sockets cannot start competing games or revive a
     if (winner === 'flower') m.clearFlower();
     if (winner === 'obby') m.obby = null;
     if (winner === 'soccer') m.bowlBall.restore({...m.bowlBall.checkpoint(),phase:'ready'});
+    if (winner === 'flying-heads') m.resetWaves();
     clients.push(clients.shift());
   }
 });

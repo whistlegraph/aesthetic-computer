@@ -45,7 +45,7 @@ import { SPIN, spinRpm } from './spin.mjs';
 import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
-import { FLOWER_BUTTON, atFlower, facesStone, stoneEnabled } from './bank-stone.mjs';
+import { FLOWER_BUTTON, HEADS_BUTTON, atFlower, atHeads, facesStone, stoneEnabled } from './bank-stone.mjs';
 import { RACK, atRack, rackApproach, saberFor, rival, duelCount, duelState, saberEvent, saberMove } from './raxette.mjs';
 import { DuelPlayback, canPlayDuel } from './raxette-playback.mjs';
 import { duelPreview } from './raxette-preview.mjs';
@@ -544,6 +544,7 @@ function wallStone(x,y) {
     }
     if (stoneEnabled(active, 'saber') && !holding() && snapshot.duel?.startedAt == null && atRack(player) && facingStone(RACK)) return 'saber';
     if (wingPrize(snapshot.items || [],player)) return 'wings';
+    if (!active && !holding() && atHeads(player) && facingStone(HEADS_BUTTON)) return 'flying-heads';
     if (!active && !snapshot.obby && atObby(player) && facingStone(OBBY_BUTTON) && !snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return 'obby';
     if (stoneEnabled(active, 'flower') && !holding() && (!snapshot.flower || flowerStage(snapshot.flower) !== 'down') && atFlower(player) && facingStone(FLOWER_BUTTON)) return 'flower';
   }
@@ -569,7 +570,7 @@ function pressWallStone(x,y) {
   const sent = !!stone && send({type:stone==='wings' ? 'wings-take' : stone+'-open', in:room,
     bowlTurn:liveBowl()?.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})});
   // A touch on a stone can precede the usual input that wakes sound.
-  if (sent && (stone==='obby' || stone==='flower' || stone==='saber') && !sfx.ready) void sfx.wake();
+  if (sent && (stone==='obby' || stone==='flower' || stone==='saber' || stone==='flying-heads') && !sfx.ready) void sfx.wake();
   if (sent && stone==='obby') padPlayback.press(performance.now());
   if (sent && stone==='saber') tapWalk = tapShot = null;
   if (sent && stone === 'flower') {
@@ -3544,6 +3545,8 @@ const agentSurface = createAgentSurface({
           [...paintPads.map(p=>({id:p.id,name:p.text+' button',x:p.x,y:p.y,z:p.z})),
            stoneEnabled(liveBowl()?.bowlScheme, 'flower') &&
              {id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z},
+           !liveBowl()?.bowlScheme &&
+             {id:'heads-stone',name:'Flying Heads stone',x:HEADS_BUTTON.x,y:HEADS_BUTTON.y,z:HEADS_BUTTON.z},
            stoneEnabled(liveBowl()?.bowlScheme, 'saber') &&
              {id:'saber-rack',name:'Raxette saber rack',x:RACK.x,y:RACK.y+.25,z:RACK.z}].filter(Boolean) : [],
         (snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
@@ -8391,6 +8394,7 @@ function step(now, xr) {
     noPaint: !dock && !liveBowl()?.bowlScheme && !paintWall.panel.hidden && !holding() && player?.alive &&
       paintWall.offer(player,view.aimForward(),stone),
     soccer: stone === 'soccer', obby: stone === 'wings' ? 'wings' : stone === 'obby',
+    flyingHeads: stone === 'flying-heads',
     saber: stone === 'saber' ? snapshot.duel?.holders.some(id=>id!=null) ? 'join' : 'take' :
       fencing ? snapshot.duel.startedAt == null ? 'wait' : 'fight' : null,
     flower: stone === 'flower' ? snapshot.flower ? 'join' : snapshot.flowerRetry || 'wake' : null,

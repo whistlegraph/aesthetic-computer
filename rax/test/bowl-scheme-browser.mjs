@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
-import { CFG, STAGE } from '../world.mjs';
+import { CFG, STAGE, STAGE_HALF } from '../world.mjs';
+import { HEADS_BUTTON } from '../bank-stone.mjs';
+import { bowlHeight } from '../skate-bowl.mjs';
 import { OBBY_BUTTON } from '../obby.mjs';
 import { atRack } from '../raxette.mjs';
 
@@ -39,7 +41,7 @@ try {
   await page.waitForFunction(() => window.raxDebug?.().seat >= 0 && raxDebug().player);
   const m = app.rooms.get(STAGE).match;
   m.lastWash = null;
-  m.now = () => Date.UTC(2026,11,13);
+  m.now = () => Date.UTC(2026,11,13,0,1,30); // Dry court.
   await page.evaluate(() => document.querySelector('#game').setAttribute('data-inspect-hud',''));
   const hint = (enabled, game = null) => page.waitForFunction(({enabled,game}) => {
     const hud = document.querySelector('#game').raxStats?.hudRegions;
@@ -114,8 +116,35 @@ try {
   await page.waitForFunction(() => raxDebug().bowlScheme === 'saber' && rax.state().duel?.phase === 'waiting');
   assert.equal(await page.evaluate(() => window.presses), 2);
   assert.equal(m.duel.holders.filter(id => id != null).length, 1);
+  await page.keyboard.press('KeyX');
+  await hint(true);
+
+  // Face the northeast stone and start the room's first wave from the browser.
+  const p = m.seats[seat].player;
+  const scale = 1 - 2.5 / Math.hypot(HEADS_BUTTON.x, HEADS_BUTTON.z);
+  const x = HEADS_BUTTON.x * scale, z = HEADS_BUTTON.z * scale;
+  Object.assign(p, {x,z,y:CFG.eyeHeight + bowlHeight(x,z,STAGE_HALF),
+    onGround:true, skyEntry:false, sitting:false, vx:0,vy:0,vz:0,life:p.life+1});
+  await page.waitForFunction(({x,z}) => Math.hypot(raxDebug().player.x-x,raxDebug().player.z-z) < .4,{x,z});
+  await page.evaluate(() => raxLook({yaw:45,pitch:-5}));
+  await page.waitForFunction(() => document.querySelector('#game').raxStats.hudRegions?.some(r => r.id === 'heads-hint'));
+  await snap('heads-ready');
+  await page.keyboard.press('KeyF');
+  await page.waitForFunction(() => raxDebug().bowlScheme === 'flying-heads' && raxDebug().stageScheme === 'flying-heads');
+  const countdown = m.snapshot();
+  assert.ok(countdown.schemeStartTick > countdown.tick);
+  assert.ok(countdown.items.some(it => it.stageSlot === 0));
+  assert.match(await page.evaluate(() => rax.describe()), /Flying Heads is active/);
+  await snap('heads-countdown');
+  await page.waitForFunction(() => document.querySelector('#game').raxStats.hudRegions?.some(r => r.id === 'enemies-left'));
+  assert.equal(m.wave,1);
+  assert.ok(m.heads.some(h => !h.kind));
+  await snap('heads-wave');
+  for (const s of m.seats) if (s) m.damage(s.player.seat,150,-1);
+  await page.waitForFunction(() => !raxDebug().bowlScheme && raxDebug().stageScheme === 'practice');
+  assert.equal(m.bowlTurn,5);
   assert.deepEqual(errors, []);
-  console.log('Rack disabled and restored on both the game socket and the movement backup');
+  console.log('Rack restored on both sockets. Flying Heads starts, arms the team and returns to practice.');
 } finally {
   await browser?.close();
   await app.close();

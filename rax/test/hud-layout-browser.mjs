@@ -16,6 +16,7 @@ import { stickHome, touchButtons, playButtons } from '../touch.mjs';
 const probe = `
 import { createView } from './view.mjs';
 import { spawn, STAGE, STAGE_HALF } from './world.mjs';
+import { SCHEME as botbop } from './bop.mjs';
 const canvas = document.querySelector('#game'), view = await createView(canvas);
 const me = {...spawn(0), alive:true, wrist:true, onGround:true, x:-2, y:2.1, z:-11.3, yaw:0, pitch:0};
 const self = {seat:0, handle:'jeffrey', owner:'local'};
@@ -39,6 +40,9 @@ window.frame = async ({stats, peer, extra, paper = null}) => {
   };
   return {grid, hudRegions, zoomStage, scanStrokes, handle:hit('handle','handleHit'), prompt:hit('prompt-button','cornerHit')};
 };
+window.bopFrame = (combo, score) => frame({stats:false, extra:{
+  roomKey:'botbop', scheme:botbop, bops:[score], combos:[combo], legend:false,
+}});
 // A view over four overlapping players, from the bowl and its outer walk.
 window.crowd = async (outside, paper = false) => {
   const me = {...spawn(0), alive:true, x:outside ? STAGE_HALF+.4 : STAGE_HALF-.1,
@@ -223,6 +227,19 @@ try {
     }
   }
   await page.setViewportSize({width:600,height:360});
+  // The score stays at the top. The chain and the banked points use
+  // the small type just above center, even on the first frame of a bop.
+  for (const [combo,score] of [[[3,6],0],[0,6]]) {
+    const {grid,hudRegions} = await page.evaluate(args => bopFrame(...args), [combo,score]);
+    const label = hudRegions.find(r => r.id === 'bop-combo');
+    const total = hudRegions.find(r => r.id === 'score');
+    assert.ok(total && label && total.y+total.h < label.y, JSON.stringify({grid,label,total}));
+    assert.ok(label.h <= 10 && Math.abs(label.x + label.w/2 - grid.width/2) <= 2);
+    assert.ok(Math.abs(label.y + label.h/2 - grid.height*.43) <= 3);
+  }
+  await page.waitForTimeout(350);
+  const landed = await page.evaluate(() => bopFrame(0,6));
+  assert.ok(!landed.hudRegions.some(r => r.id === 'bop-combo'));
   for (const outside of [false,true]) {
     const {hudRegions,grid} = await page.evaluate(outside => crowd(outside),outside);
     const tags = hudRegions.filter(r => r.id==='player-name');

@@ -343,6 +343,11 @@ export function obbyHint(input,action) {
   return 'Tap to raise OBBY';
 }
 
+export function headsHint(input) {
+  const use = input === 'pad' ? '[RT]' : input === 'keys' ? 'Click or {F}' : 'Tap';
+  return use + ' to start Flying Heads';
+}
+
 export function flowerHint(input, action) {
   const use = input === 'pad' ? '[RT]' : input === 'keys' ? 'Click or {F}' : 'Tap';
   if (typeof action === 'number') return use + ' to fight ff ' + action;
@@ -397,8 +402,8 @@ function controlAction(key, c) {
     if ((key==='f' || key==='RT' || key==='o' || key==='/') && (c.saber==='take' || c.saber==='join'))
       return c.saber==='join' ? 'duel' : 'take saber';
   }
-  if ((c.soccer || c.obby || c.flower) && !c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT'))
-    return typeof c.flower === 'number' ? 'fight' : c.flower || (c.obby==='wings' ? 'take' : c.obby ? 'raise' : 'serve');
+  if ((c.soccer || c.obby || c.flower || c.flyingHeads) && !c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT'))
+    return c.flyingHeads ? 'start waves' : typeof c.flower === 'number' ? 'fight' : c.flower || (c.obby==='wings' ? 'take' : c.obby ? 'raise' : 'serve');
   if (c.swimming && !c.docked) {
     if (['LS','w','a','s','d'].includes(key)) return 'swim';
     if (['shift','ctrl','c'].includes(key) || (key === 'B' && !c.locked)) return 'dive';
@@ -465,7 +470,7 @@ function controlAction(key, c) {
 }
 
 export function heldControlHints(memory, now, input, controls, context) {
-  const scope = context && !context.disabled && `${input}:${context.drone ? 'drone' : context.board || (context.bike ? 'bike' : context.boat ? 'boat' : context.rope ? 'rope' : context.crown ? 'crown' : 'body')}:${context.layout || ''}:${context.wrist !== false}:${!!context.swimming}:${!!context.soccer}:${context.obby || ''}:${context.flower || ''}`;
+  const scope = context && !context.disabled && `${input}:${context.drone ? 'drone' : context.board || (context.bike ? 'bike' : context.boat ? 'boat' : context.rope ? 'rope' : context.crown ? 'crown' : 'body')}:${context.layout || ''}:${context.wrist !== false}:${!!context.swimming}:${!!context.soccer}:${context.obby || ''}:${context.flower || ''}:${!!context.flyingHeads}`;
   if (memory.scope !== scope) { memory.scope = scope; memory.controls = new Map(); }
   if (!scope) return [];
   const keys = new Set(input === 'keys' ? controls.map(code => KEY_CONTROLS[code]).filter(Boolean) : controls);

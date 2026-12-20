@@ -49,7 +49,7 @@ import { BOWL_COURT, bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, 
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
 import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
-import { atFlower, stoneEnabled } from './bank-stone.mjs';
+import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
 import { Duel, saberFor, rival } from './raxette.mjs';
 import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDrop, wingPrize } from './obby.mjs';
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
@@ -1039,11 +1039,18 @@ export class Match {
     // Validate and mutate synchronously, before accepting another event.
     const started = stone === 'saber' ? this.duel.take(this, seat)
       : stone === 'flower' ? this.pressFlower(seat)
+      : stone === 'flying-heads' ? this.#pressHeads(seat)
       : stone === 'obby' ? this.pressObby(seat)
       : stone === 'soccer' && this.bowlBall?.open(this.seats[seat].player);
     if (!started) return false;
     if (this.duel.result) this.duel.reset();
     this.#occupied = true;
+    return true;
+  }
+  #pressHeads(seat) {
+    const s = this.seats[seat];
+    if (!this.slab?.ship || !atHeads(s.player) || this.held(seat) || s.grab) return false;
+    this.setStageScheme('flying-heads');
     return true;
   }
   setStageScheme(mode) {

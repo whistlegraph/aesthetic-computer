@@ -36,3 +36,7 @@ export const stoneEnabled = (active, stone) => !active || active === stone;
 // South, facing the flower across the court.
 export const FLOWER_BUTTON = bankButton(Math.PI);
 export const atFlower = p => atButton(p, FLOWER_BUTTON);
+
+// Northeast, between the mirror and the radio.
+export const HEADS_BUTTON = bankButton(Math.PI / 4);
+export const atHeads = p => atButton(p, HEADS_BUTTON);

@@ -2,7 +2,8 @@ import { model } from './paint.mjs';
 import { stoneScale } from './bowl-surface.mjs';
 import { bowlRay } from './skate-bowl.mjs';
 import { STAGE_HALF } from './world.mjs';
-import { FLOWER_BUTTON } from './bank-stone.mjs';
+import { FLOWER_BUTTON, HEADS_BUTTON } from './bank-stone.mjs';
+import { symbolSquares, SYMBOL_INKS } from './symbols.mjs';
 import { sculpture } from './flower-cast.mjs';
 import { resetAt } from './freaky-flower.mjs';
 
@@ -80,6 +81,27 @@ export function stonePlug(button, socketDepth=.28) {
     draw(mesh,normal.x*depth,normal.y*depth,normal.z*depth);
   }
   return {socket,plug,press,face,mark,rim,normal};
+}
+
+const heads = stonePlug(HEADS_BUTTON);
+export const headsSocket = heads.socket;
+
+// The wrist map's Red Head, cut into the stone. Colour it when in reach.
+export function headsStone(texture) {
+  const plain = heads.plug(texture);
+  const icon = lit => heads.plug(texture, ({quad,mark}) => {
+    symbolSquares('head',0xe63239,(x,y,ink) => {
+      if (!lit && ink === SYMBOL_INKS.o) return;
+      const s = .12, u = (x-4)*s, v = (4-y)*s;
+      const color = lit ? ink : ink === SYMBOL_INKS.k ? 0x616161 : 0x747474;
+      quad(mark(u,v),mark(u+s,v),mark(u+s,v-s),mark(u,v-s),color);
+    });
+  });
+  const idle = icon(false), ready = icon(true);
+  return (draw,enabled,near,active) => {
+    if (!enabled) return draw(plain,0,0,0);
+    heads.press(draw,near ? ready : idle,active ? 1 : 0);
+  };
 }
 
 const south = stonePlug(FLOWER_BUTTON);
