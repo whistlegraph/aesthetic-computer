@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { SPEECH_HOLD } from '../hud.mjs';
 import { voxArp } from '../vox-arp.mjs';
 import { voiceURL, decodeVoice } from '../vox-fetch.mjs';
+import { chatSong } from '../vox-song.mjs';
 import { commentVoice, externalChat } from '../comment-voice.mjs';
 
 function level(samples, rate, hz) {
@@ -42,14 +43,45 @@ test('no time stretch, independent calls, quiet pauses, headroom at full scale',
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
-test('only seated host playback gets the harmony, exactly once across replays', async () => {
+test('both singers hear their own take, while guest names and viewer tags stay spoken', async () => {
+  const client = readFileSync(new URL('../client.mjs', import.meta.url), 'utf8');
+  const source = client.slice(client.indexOf('let voxLine = null;'), client.indexOf('function voxFrame('));
+  const prepared = [], played = [];
+  const playback = runInNewContext(source + '\nvoxPlay', {
+    window: {}, document: { addEventListener() {} }, commentVoice, externalChat,
+    seat: 0, members: [], room: undefined,
+    decodeVoice: async () => ({ who:'spoken', duration:1 }),
+    chatSong: async (_, vox, ahead, who) => {
+      prepared.push(who);
+      return { buffer:{ who, duration:1.5 }, sourceTime:t => t / 1.5 };
+    },
+    sfx: { ready:true, speech({who}, mouth, options) {
+      played.push([who, options.stress]);
+      return { stop() {} };
+    } },
+  });
+  const line = { seat:0, vox:{ audio:'same', words:[{w:'hey',s:.12,e:.7}] } };
+  await playback({ ...line, name:'cheese' });
+  await playback({ ...line, handle:'jeffrey', seat:-1 });
+  await playback({ ...line, handle:'cheese', source:'tiktok' });
+  await playback({ ...line, handle:'ChEeSe' });
+  await playback({ ...line, handle:'cheese', seat:1 });
+  await playback({ ...line, handle:'JEFFREY' });
+  assert.deepEqual(prepared, ['cheese','jeffrey']);
+  assert.deepEqual(played, [
+    ['spoken',undefined], ['spoken',undefined], ['spoken',undefined],
+    ['cheese',.12], ['cheese',.12], ['jeffrey',.12],
+  ]);
+});
+
+test('without the singer, only seated host playback gets the harmony, exactly once across replays', async () => {
   const client = readFileSync(new URL('../client.mjs', import.meta.url), 'utf8');
   const source = client.slice(client.indexOf('let voxLine = null;'), client.indexOf('function voxFrame('));
   const mixes = [], volumes = [];
   const playback = runInNewContext(source + '\nvoxPlay', {
     window: {}, document: { hidden: false, addEventListener() {} }, commentVoice, externalChat,
     seat: -1, player: null, snapshot: null, members: [], room: undefined,
-    decodeVoice,
+    decodeVoice, chatSong,
     sfx: { ready: true, audio: { decodeAudioData: () => Promise.resolve({
       numberOfChannels: 1, sampleRate: 48000, getChannelData: () => new Float32Array(1000),
     }) }, speech: (_, at, {volume}) => { volumes.push(volume); return { stop() {} }; } },

@@ -125,7 +125,7 @@ export const browserModules = [
   'sights', // 🎯 a gun held by its own sights (view.mjs)
   'profile', // 🖼️ a thing's flat picture, taken from its model (view.mjs)
   'rumble', // 🫨 a controller's motors, on a hit, a death and your own shot (the Mac app plays the trigger motors)
-  'voice', 'vox-arp', 'vox-fetch', 'release-voice', 'ball-calls', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
+  'voice', 'vox-arp', 'vox-fetch', 'vox-song', 'release-voice', 'ball-calls', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
   'enemies', // 👹 enemies as records: their names, laws and KidLisp bodies (match.mjs steps them, view.mjs draws them)
   'hud-strokes', 'hitboxes', // 🔲 the volumes the room's sums are done on, for the debugging layer (view.mjs draws them, match.mjs reads its sizes from it)
 ];

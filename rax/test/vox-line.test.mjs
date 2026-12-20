@@ -135,6 +135,11 @@ test('arriving screens share one timed release recording, including a failed req
 
 test('a handle or guest name keeps its stock voice when the seat changes', () => {
   assert.deepEqual(chatVoice({ handle: 'JeFfReY' }), { provider: 'jeffrey', speed:.92, style:.08, stability:.75 });
+  for (const [handle, seat] of [['Cheese', 0], ['CHEESE', 3]]) {
+    assert.deepEqual(chatVoice({ handle, name: 'cat', seat }), { provider: 'eleven', voice: 'female:2', format: 'room' });
+  }
+  assert.equal(chatVoice({ name: 'cheese', seat: 1 }).voice, 'neutral:1');
+  assert.equal(chatVoice({ handle: 'cheese2' }).voice, 'male:3');
   assert.equal(chatVoice({ name: 'jeffrey' }).provider, 'eleven');
   assert.equal(chatVoice({ handle: 'prutti' }).provider, 'eleven');
   assert.deepEqual(chatVoice({ handle: 'NOVA', name: 'cat', seat: 0 }), chatVoice({ handle: 'nova', seat: 3 }));

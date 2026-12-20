@@ -16,6 +16,7 @@ const STOCK = [
 export function chatVoice({ handle, name, seat }) {
   const account = handle?.toLowerCase();
   if (account === 'jeffrey') return { provider: 'jeffrey', ...chatDelivery };
+  if (account === 'cheese') return { provider: 'eleven', voice: 'female:2', format: 'room' }; // Jessica
   const key = account || 'guest:' + (name?.toLowerCase() || seat);
   const index = createHash('sha256').update(key).digest().readUInt32BE() % STOCK.length;
   return { provider: 'eleven', voice: STOCK[index], format: 'room' };

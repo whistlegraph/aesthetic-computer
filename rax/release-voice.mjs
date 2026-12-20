@@ -1,22 +1,29 @@
 // Keep the complete 24 kHz take. The glyph singer expects one vowel and
 // can drop syllables beyond it, so let it replace only a steady vowel.
 // Leave consonants, pauses and everything between notes on the source clock.
-const rate = 24000, notes = [55, 59, 62, 67, 64, 62, 59, 62];
+export const VOX_RATE = 24000;
+const rate = VOX_RATE, notes = [55, 59, 62, 67, 64, 62, 59, 62];
 const energy = samples => samples.reduce((sum, v) => sum + v * v, 0);
 
 // Find a sustained, low-frequency region in 10 ms frames. A word boundary
 // from the aligner is approximate. Always protect the attack and release.
-export function vowelSpan(word) {
+export function vowelSpan(word, { maxFrames = 16, tailFrames = 5, smoothing } = {}) {
+  // Detect bright vowels on a low-passed copy. The singer always gets
+  // the original samples so it keeps the speaker's timbre.
+  if (smoothing) {
+    let low = 0;
+    word = word.map(x => low += smoothing * (x - low));
+  }
   const frame = rate / 100, powers = [];
   let peak = 0;
-  for (let i = frame; i + frame <= word.length - 5 * frame; i += frame) {
+  for (let i = frame; i + frame <= word.length - tailFrames * frame; i += frame) {
     let crossings = 0;
     for (let j = i; j < i + frame; j++) if (word[j] * word[j-1] < 0) crossings++;
     const power = crossings > 28 ? 0 : energy(word.subarray(i, i + frame));
     peak = Math.max(peak, power);
     powers.push(power);
   }
-  // Pick the strongest run of 40–160 ms. Short or unvoiced words pass intact.
+  // Pick the strongest run of at least 40 ms. Short or unvoiced words pass intact.
   let best = 0, span = null, start = 0, sum = 0;
   for (let i = 0; i < powers.length; i++) {
     if (powers[i] < Math.max(frame * .005 ** 2, peak * .06)) {
@@ -25,7 +32,7 @@ export function vowelSpan(word) {
       continue;
     }
     sum += powers[i];
-    if (i - start >= 16) sum -= powers[start++];
+    if (i - start >= maxFrames) sum -= powers[start++];
     if (i - start >= 3 && sum > best) {
       best = sum;
       span = [(start + 1) * frame, (i + 2) * frame];
@@ -34,52 +41,62 @@ export function vowelSpan(word) {
   return span;
 }
 
-// Take the sustained middle of the note, match its level and splice it
-// into the same time slot. Only the 10 ms seams need a crossfade.
-function replaceVowel(vowel, samples) {
-  if (!samples || samples.length < vowel.length) return;
-  const start = Math.floor((samples.length - vowel.length) / 2);
-  const note = samples.subarray(start, start + vowel.length);
-  const gain = Math.sqrt(energy(vowel) / energy(note));
-  if (!Number.isFinite(gain) || gain > 4) return;
-  for (let i = 0; i < vowel.length; i++) {
-    const t = Math.min(1, Math.min(i, vowel.length - 1 - i) / (rate * .01));
-    vowel[i] += (gain * note[i] - vowel[i]) * t * t * (3 - 2*t);
+// Match the original RMS. Chat may hold the vowel longer, so take the two
+// 10 ms crossfades from opposite ends of the original recording.
+function replaceVowel(vowel, samples, output) {
+  if (!samples || samples.length < output.length) return false;
+  const start = Math.floor((samples.length - output.length) / 2);
+  const note = samples.subarray(start, start + output.length);
+  const gain = Math.sqrt(energy(vowel) / vowel.length / (energy(note) / note.length));
+  if (!Number.isFinite(gain) || gain > 4) return false;
+  const fade = rate * .01;
+  for (let i = 0; i < output.length; i++) {
+    const left = output.length - 1 - i;
+    const t = Math.min(1, i / fade, left / fade);
+    const dry = i < fade ? vowel[i] : left < fade ? vowel[vowel.length - 1 - left] : 0;
+    output[i] = dry + (gain * note[i] - dry) * t * t * (3 - 2*t);
   }
+  return true;
 }
 
-// For short, bright calls, find the vowel on a low-passed copy. Feed the
-// original samples to the singer so it keeps the speaker's timbre.
-function callVowel(word) {
-  let low = 0;
-  return vowelSpan(word.map(x => low += .16 * (x - low)));
-}
-
-async function sing(pcm, starts, signal, melody) {
+// One worker per take. Each glyph gets only the voiced part of a word.
+export async function singVowels(vowels, signal, strict = true) {
+  if (!vowels.length) return;
+  signal.throwIfAborted();
   const worker = new Worker(new URL('./aesthetivox-worker.mjs', import.meta.url), { type: 'module' });
   try {
-    for (let i = 0; i < starts.length; i++) {
+    for (const { id, vowel, midi, output = vowel } of vowels) {
       signal.throwIfAborted();
-      const start = Math.round(starts[i] * rate);
-      const end = Math.round((starts[i+1] ?? pcm.length / rate) * rate);
-      const word = pcm.subarray(start, end);
-      const span = melody ? callVowel(word) : vowelSpan(word);
-      if (!span) continue;
-      const vowel = word.subarray(...span);
-      const midi = melody ? melody[Math.min(i, melody.length - 1)]
-        : i === starts.length - 1 ? notes[0] : notes[i % notes.length];
+      const milliseconds = Math.max(250, Math.ceil(output.length * 1000 / rate) + 60);
       const samples = await new Promise((resolve, reject) => {
-        worker.onmessage = ({ data }) => data.error && melody ? reject(Error(data.error)) : resolve(data.samples);
+        worker.onmessage = ({ data }) => data.error && strict ? reject(Error(data.error)) : resolve(data.samples);
         worker.onerror = event => { event.preventDefault(); reject(event); };
         signal.onabort = reject;
-        worker.postMessage({ id:i, key:String(i), pcm:vowel.slice(), midi, milliseconds:250 });
+        worker.postMessage({ id, key:String(id), pcm:vowel.slice(), midi, milliseconds });
       });
-      replaceVowel(vowel, samples);
+      // An in-place note can keep its original vowel. A new, retimed
+      // buffer must never leave an empty slot.
+      if (!replaceVowel(vowel, samples, output) && output !== vowel) throw Error('Missing sung vowel');
     }
   } finally {
     signal.onabort = null;
     worker.terminate();
   }
+}
+
+async function sing(pcm, starts, signal, melody) {
+  const vowels = [];
+  for (let i = 0; i < starts.length; i++) {
+    const start = Math.round(starts[i] * rate);
+    const end = Math.round((starts[i+1] ?? pcm.length / rate) * rate);
+    const word = pcm.subarray(start, end);
+    const span = vowelSpan(word, melody ? { smoothing:.16 } : undefined);
+    if (!span) continue;
+    const midi = melody ? melody[Math.min(i, melody.length - 1)]
+      : i === starts.length - 1 ? notes[0] : notes[i % notes.length];
+    vowels.push({ id:i, vowel:word.subarray(...span), midi });
+  }
+  await singVowels(vowels, signal, !!melody);
 }
 
 async function recording(build, text, signal) {

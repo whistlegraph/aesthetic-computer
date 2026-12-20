@@ -1,6 +1,6 @@
 import { takeoffCards, hzOf } from './device.mjs';
 import { STONES, heldPads, padHz, padVolume, speakerDepth, stoneAt } from './obby.mjs';
-import { ObbySpeakers } from './obby-speakers.mjs';
+import { ObbySpeakers, harmonyTime } from './obby-speakers.mjs';
 import { FlowerMusic } from './flower-music.mjs';
 import { CALL_SECONDS, ROCKET_CALLS } from './rocket-calls.mjs';
 import { rocketPulse } from './rocket-wave.mjs';
@@ -1599,11 +1599,13 @@ export class Sfx {
   // A mouth within half a metre of the ear (your own, through your own eyes) is heard in the head, with no side to it.
   // An update belongs to the screen. Keep it centered through camera jumps
   // and out of the room recording, with the same limiter and master volume.
-  speech(buffer, at = null, { spatial = true, volume = 1, refDistance = 3, when } = {}) {
+  speech(buffer, at = null, { spatial = true, volume = 1, refDistance = 3, when, stress } = {}) {
     if (!this.ready || !buffer) return null;
     const a = this.audio, src = a.createBufferSource(), gain = a.createGain(), pan = spatial && a.createPanner ? a.createPanner() : null;
     let over = false;
-    const began = when ?? a.currentTime + 0.03;
+    // Start the pickup early enough for the first word to land with the
+    // bowl harmonies. Chat still travels through the moving room mix.
+    const began = when ?? (stress == null ? a.currentTime + .03 : harmonyTime(this, a.currentTime + stress) - stress);
     src.buffer = buffer;
     gain.gain.value = 0.9 * MASTER * volume;
     if (pan) Object.assign(pan, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance, maxDistance: 80, rolloffFactor: 1.2 });

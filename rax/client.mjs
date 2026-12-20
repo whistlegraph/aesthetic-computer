@@ -21,6 +21,7 @@ import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
 import { episodeDeck, liveRadios } from './episode-deck.mjs';
 import { voxArp } from './vox-arp.mjs';
 import { voiceURL, voiceAhead, decodeVoice } from './vox-fetch.mjs';
+import { chatSong } from './vox-song.mjs';
 import { SPEECH_HOLD, joinCode, guestViewHint, mirrorViewHint } from './hud.mjs';
 import { voxWordAt } from './vox.mjs';
 import { skateRoom, skateRollEnd } from './skate-sfx.mjs';
@@ -1584,7 +1585,7 @@ const voxQueue = [];
 const liveComments = commentVoice(window);
 let muteLiveComments = false, hearStudio = true;
 document.addEventListener('visibilitychange', () => { if (document.hidden) voxLeave(); });
-const voxBuffers = new Map(); // playback style + audio address → Promise<AudioBuffer>
+const voxBuffers = new Map(); // playback style + audio address → prepared take
 let captionTail = null, voiceTiming = null;
 function voxStop() { voxLine?.voice?.stop(); voxLine = captionTail = null; }
 function voxLeave() {
@@ -1608,25 +1609,35 @@ async function voxPlay(line, saidAt = null) {
   if (index >= 0) voxQueue.splice(index, 1);
   const my = voxLine = { line, words: line.vox.words, wordIndex: -1, voice: null };
   const url = line.vox.audio;
-  // Let the speaker hear one voice. Other seats and LIVE keep the harmony.
-  const quiet = line.seat >= 0 && line.handle?.toLowerCase() === 'jeffrey';
-  const harmonize = quiet && line.seat !== seat;
-  const key = harmonize ? 'arp:' + url : url;
+  // Only a seated account sings. Another player may share Cheese's stock
+  // recording, so cache the performance separately from the plain speech.
+  const handle = line.seat >= 0 && !externalChat(line.source) && line.handle?.toLowerCase();
+  const jeffrey = handle === 'jeffrey';
+  const sings = jeffrey || handle === 'cheese';
+  const fallbackHarmony = jeffrey && line.seat !== seat;
+  const key = sings ? handle + (fallbackHarmony ? ':remote:' : ':') + url : url;
   try {
     if (!sfx.ready) throw new Error('no sound yet');
     if (!voxBuffers.has(key)) {
-      voxBuffers.set(key, decodeVoice(sfx.audio, url, line.ahead).then(buffer => {
-        if (harmonize) for (let i = 0; i < buffer.numberOfChannels; i++) voxArp(buffer.getChannelData(i), buffer.sampleRate, null, .18);
-        return buffer;
+      const take = sings ? chatSong(sfx.audio, line.vox, line.ahead, handle)
+        : decodeVoice(sfx.audio, url, line.ahead).then(buffer => ({ buffer }));
+      voxBuffers.set(key, take.then(clip => {
+        // Keep the old quiet harmony only when the singer is unavailable.
+        if (fallbackHarmony && !clip.sourceTime) {
+          const { buffer } = clip;
+          for (let i = 0; i < buffer.numberOfChannels; i++) voxArp(buffer.getChannelData(i), buffer.sampleRate, null, .18);
+        }
+        return clip;
       }));
       if (voxBuffers.size > 12) voxBuffers.delete(voxBuffers.keys().next().value);
     }
     line.ahead = null;
-    const buffer = await voxBuffers.get(key);
+    const { buffer, sourceTime } = await voxBuffers.get(key);
     if (voxLine !== my) return;
-    my.duration = buffer.duration;
+    my.sourceTime = sourceTime;
+    my.duration = sourceTime ? sourceTime(buffer.duration) : buffer.duration;
     if (externalChat(line.source)) my.voice = sfx.speech(buffer, null, { spatial: false, volume: .65 });
-    else my.voice = sfx.speech(buffer, voxMouth(line), { volume: quiet ? .56 : 1 });
+    else my.voice = sfx.speech(buffer, voxMouth(line), { volume: jeffrey ? .56 : 1, stress: sourceTime && my.words[0].s });
     if (!my.voice) voxLine = null;
     else if (saidAt != null) voiceTiming = {
       waitForWordsMs: Math.round(line.at - saidAt),
@@ -1650,9 +1661,9 @@ function voxFrame(now) {
     return;
   }
   if (!v.voice) return;
-  const t = v.voice.time();
+  const elapsed = v.voice.time();
   if (!chatLog.includes(v.line)) return voxStop();
-  if (t < 0) {
+  if (elapsed < 0) {
     // Only natural completion leaves a caption. Playback and replay controls
     // stay independent of the last word's reading time.
     voxStop();
@@ -1662,6 +1673,7 @@ function voxFrame(now) {
     if (until > now) captionTail = { line: v.line, word, seconds, until };
     return;
   }
+  const t = v.sourceTime ? v.sourceTime(sfx.speakerTime(now) - v.voice.began) : elapsed;
   v.frameAt = now;
   v.wordIndex = voxWordAt(v.words, t);
   v.seconds = t;

@@ -751,7 +751,9 @@ camera, chat and controls.
 
 ## Chat voices
 
-With sound on, room chat plays from each character in order with timed captions. @jeffrey keeps his own voice. Other players and seated guests keep one of ten stock ElevenLabs voices by handle or drone name. Press the speaker beside a line to replay or stop it.
+With sound on, room chat plays from each character in order with timed captions. Press the speaker beside a line to replay or stop it.
+
+@cheese sings in Jessica’s ElevenLabs voice and @jeffrey sings in his own. AesthetiVox holds the vowels to fit the bowl’s sixteenth notes at 120 BPM, using the same G pentatonic scale as the stones. If the browser can’t sing a line, it plays the spoken take. Other players and seated guests keep one of ten stock voices by handle or drone name.
 
 Each viewer has a colored @tag. A local voice reads the name and message. The same display name keeps its pitch, pace and voice. Join notices, links, markup and spam stay silent. Use `/livevoice off` to keep reading without automatic playback in this tab. Resume with `/livevoice on`.
 
@@ -763,7 +765,7 @@ Run Rax with eSpeak NG at `/opt/rax-voice/bin/espeak-ng` or `/usr/bin/espeak-ng`
 
 Live speech uses credits for each new render. Rax keeps up to 64 renders in memory for five minutes. Deploy `/api/say` before Rax. Stock voices use `PUT` with the `room` format so AC skips the public audio archive and sayings log. Older servers reject these requests and chat stays readable.
 
-`node rax/test/vox-chat-browser.mjs` plays two recorded chat lines in Chromium without using ElevenLabs credits.
+`node rax/test/vox-chat-browser.mjs` checks spoken and sung chat in Chromium with recorded voices and no ElevenLabs credits.
 
 ## In words and calls
 
