@@ -20,8 +20,11 @@ import { cube, key, word, outside, same, middle, ORIGIN } from './lattice.mjs';
 export const GIB_PARTITION = Object.freeze({name:'gib',words:['gib','shop','store','gib-shop'],cube:cube(0,-4,0),key:key(cube(0,-4,0)),address:'0,-4,0'});
 export const GIB_ROOM = GIB_PARTITION.key;
 export const DIVE_PARTITION = Object.freeze({name:'dive',words:['dive','cliff','cliffs','cliffdive'],cube:cube(-4,0,0),key:key(cube(-4,0,0)),address:'-4,0,0',debug:'cliffs'});
-// ✏️ Fungushead's room (fungus-room.mjs): the first world read out of one of Jeffrey's drawings, north of the origin's neighbourhood. The picture stone in the bowl's north bank leads to it (fungus-stone.mjs).
-export const FUNGUS_PARTITION = Object.freeze({name:'fungushead',words:['fungushead','fungus','drawings'],cube:cube(0,0,4),key:key(cube(0,0,4)),address:'0,0,4'});
+// ✏️ Fungushead's room (fungus-room.mjs): the first world read out of one of Jeffrey's drawings. The picture stone in the bowl's north bank leads to it (fungus-stone.mjs).
+// It stands twelve cubes north, 192 m off, and not in the first cube clear of the origin's neighbourhood (`0,0,4`, 64 m), where it was first put:
+// from home a partition is seen where its cube is, and so near it stood in the sea beside the bowl and read as a place to jump to (2026-12-20, @jeffrey:
+// "why cant smomeone jump into the room", "i see it in the ocean", "can it be like moved further"). Out there it is a mark on the horizon (world.mjs HORIZON is 240 m).
+export const FUNGUS_PARTITION = Object.freeze({name:'fungushead',words:['fungushead','fungus','drawings'],cube:cube(0,0,12),key:key(cube(0,0,12)),address:'0,0,12'});
 const configured = globalThis.process?.env?.RAX_DEBUG_REGIONS ??
   globalThis.document?.querySelector('meta[name="rax-debug-regions"]')?.content ?? '';
 const enabled = new Set(configured.split(',').map(s=>s.trim()));

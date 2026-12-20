@@ -6,9 +6,9 @@
 // boss (enemies.mjs DRAWN_ENEMIES); this is where the head is: what stands
 // round it in the picture, stood up on a floor to be walked among.
 //
-// It is a partition (partitions.mjs): the cube `0,0,4`, the first of the
-// neighbourhood north of the origin's, reached by its numbers
-// (`rax.ac/~0,0,4`), its words (`~fungushead`, `~fungus`, `~drawings`), or
+// It is a partition (partitions.mjs): the cube `0,0,12`, twelve cubes north of
+// the origin (192 m: from home a mark on the horizon), reached by its numbers
+// (`rax.ac/~0,0,12`), its words (`~fungushead`, `~fungus`, `~drawings`), or
 // the picture stone in the north bank of the bowl (fungus-stone.mjs). The way
 // home is the paper door in its south wall, behind the arrivals: the white of
 // the sheet the picture is on.
@@ -41,7 +41,7 @@
 import { FUNGUS_PARTITION } from './partitions.mjs';
 
 const PART = FUNGUS_PARTITION;
-export const FUNGUS_ROOM = PART.key; // `c0x0y0z4`
+export const FUNGUS_ROOM = PART.key; // `c0x0y0z12`
 export const FUNGUS_WORDS = PART.words, FUNGUS_ADDRESS = PART.address;
 
 // 📐 In the room's metres: the floor is y 0, and the room is 36 m square.

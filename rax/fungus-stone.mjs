@@ -3,7 +3,7 @@
 // stone in the rax wall with a image of this", "so i can transport there /
 // similar to jungle door"). Push it and the body that pushed it is in the
 // room (fungus-room.mjs). It is in the north bank because the room's cube,
-// `0,0,4`, is north of the origin's, and it stands aside from due north,
+// `0,0,12`, is north of the origin's, and it stands aside from due north,
 // toward the Flying Heads stone, so that a push meant for the pool's panel
 // under the radio is never taken for one on it. The way back is the paper
 // door in the room's south wall (fungus-room.mjs inFungusDoor).

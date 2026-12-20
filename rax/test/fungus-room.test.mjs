@@ -9,9 +9,9 @@ import assert from 'node:assert/strict';
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { Match } = await import('../match.mjs');
-const { HZ, spawn, move, roofBoxes, halfOf, placeFor, worldPlace } = await import('../world.mjs');
-const { fromWord, key } = await import('../lattice.mjs');
-const { clearOfOrigin, partition, inactiveRegion, PARTITIONS, FUNGUS_PARTITION } = await import('../partitions.mjs');
+const { HZ, HORIZON, spawn, move, roofBoxes, halfOf, placeFor, worldPlace } = await import('../world.mjs');
+const { fromWord, key, middle, ORIGIN } = await import('../lattice.mjs');
+const { clearOfOrigin, partition, inactiveRegion, sightOffset, PARTITIONS, FUNGUS_PARTITION } = await import('../partitions.mjs');
 const { rackFor } = await import('../armory.mjs');
 const { browserModules } = await import('../browser-modules.mjs');
 const { DRAWN_ENEMIES, DRAWN_MISSION } = await import('../enemies.mjs');
@@ -29,11 +29,16 @@ if (context !== undefined) process.env.NODE_TEST_CONTEXT = context;
 const inside = (b, x, z, r = 0.3) => x > b.xMin - r && x < b.xMax + r && z > b.zMin - r && z < b.zMax + r;
 
 test('the room is a partition of its own, by its numbers and its words, clear of the origin, and the page is served its module', () => {
-  assert.equal(FUNGUS_ROOM, 'c0x0y0z4');
+  assert.equal(FUNGUS_ROOM, 'c0x0y0z12');
+  // Far enough off that from home it is a mark on the horizon and not a deck in the sea beside the bowl, and near enough to be seen at all.
+  const far = middle(FUNGUS_PARTITION.cube);
+  assert.ok(far.x === 0 && far.y === 0 && far.z >= 180 && far.z < HORIZON, 'north, ' + far.z + ' m off');
+  assert.ok(sightOffset(middle(ORIGIN), far, HORIZON), 'and inside the horizon');
   assert.ok(PARTITIONS.includes(FUNGUS_PARTITION));
   assert.equal(worldPlace(FUNGUS_ROOM), false);
   for (const one of [true, false]) {
-    assert.equal(placeFor(key(fromWord('0,0,4')), one), FUNGUS_ROOM);
+    assert.equal(placeFor(key(fromWord('0,0,12')), one), FUNGUS_ROOM);
+    assert.notEqual(placeFor(key(fromWord('0,0,4')), one), FUNGUS_ROOM, 'where it first stood is not it');
     for (const w of FUNGUS_WORDS) assert.equal(placeFor(w, one), FUNGUS_ROOM, w);
   }
   assert.ok(clearOfOrigin(partition(FUNGUS_ROOM).cube));
