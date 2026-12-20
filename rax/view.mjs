@@ -152,7 +152,7 @@ import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './
 import { movementHints, touchTricks, trickHints, trickResult, trickEndLines, backflipPose, firstPersonFlip, flipEye, unbankSight } from './trick-hud.mjs';
 import { flipsDone, TRICK_GAMES } from './trick-calls.mjs';
 import { fallDepth } from './sfx.mjs';
-import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, obbyHint, flowerHint, headsHint, saberHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
+import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, obbyHint, flowerHint, headsHint, saberHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows, scrollbackLayout } from './hud.mjs';
 import * as initialStrips from './hud-strips.mjs';
 let { ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, connectionStrip, fitTopRight, askRows, colourRow, legendSpanRows } = initialStrips;
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
@@ -1533,6 +1533,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // own static imports still point to the page's original import map.
   let cards = initialScroll, schemeText = initialLines, scoreBoard = initialBoard;
   let ballEffects = initialEffects, chatLabels = initialLabels;
+  let historyLayout = scrollbackLayout(chatLabels.chatLayout);
   let lensWater = new LensWater();
   let drawMarquee = initialMarquee;
   let diveBasin = null, diveCliff = null; // 🤿
@@ -10022,7 +10023,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           while (count>1 && !placeMarker(W,H,{
             x:safeX,y:H/2-base-(count-1)*step,w,h:count*step+2*unit,
           },hudPack.taken,2*unit,hud)) count--;
-          page = chat.scroll.page(columns,count,chatLabels.chatLayout);
+          page = chat.scroll.page(columns,count,historyLayout);
         } else {
           page = [];
           for (const line of [...chat.lines].reverse()) {
@@ -10049,7 +10050,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           for (const {line,layout,row:k} of page) {
             const { rows, indent, pitch = 6 } = layout;
             const saying = chat.vox?.line === line ? chat.vox : null;
-            if (k === 0 || (chat.scroll && page.at(-1).line===line && page.at(-1).row===k)) chatLabels.drawChatLabel(pen, layout, chatLabels.chatColors(line, members), left, y);
+            if (k === 0 || (chat.scroll && page.at(-1).line===line && page.at(-1).row===k)) chatLabels.drawChatLabel(pen, layout.label ?? layout, chatLabels.chatColors(line, members), left, y);
             let end = left + indent * pitch * unit;
             for (const word of rows[k]) {
               const x = left + (indent + word.offset) * pitch * unit;
@@ -14247,6 +14248,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         next.dye = bowlDye;
         lensWater = next;
       }
+      if (next[4] !== chatLabels) historyLayout = scrollbackLayout(next[4].chatLayout);
       [cards, schemeText, scoreBoard, ballEffects, chatLabels] = next;
       if (sign) drawMarquee = sign.drawMarquee;
       if (hud) {

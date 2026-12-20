@@ -4,6 +4,22 @@ import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { HOLD_MS } from './controller.mjs';
 import { tint } from './paint.mjs';
 
+// Keep the timed label and use regular message glyphs when they fit
+// beside it without increasing the number of scrollback rows.
+export function scrollbackLayout(chatLayout) {
+  return (line, columns) => {
+    const label = chatLayout(line, columns);
+    if (label.pitch !== 1 || !label.stamp) return label;
+    const full = chatLayout({ ...line, receivedAt: undefined }, columns);
+    const pitch = full.pitch ?? 6;
+    if (pitch !== 6 || full.rows.length > label.rows.length) return label;
+    for (const row of full.rows) {
+      if (row.some(word => label.indent + (word.offset + word.width) * pitch > columns * 6)) return label;
+    }
+    return { ...label, label, rows: full.rows, indent: label.indent / pitch, pitch };
+  };
+}
+
 export const SPEECH_HOLD = .95;
 // Lower subtitles still follow only audible words.
 export function activeSpeechWord(vox) {
