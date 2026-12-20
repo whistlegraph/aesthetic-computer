@@ -4,10 +4,11 @@
 //   node rax/wire-cli.mjs --rows [minutes]    every five-second row as well
 //   node rax/wire-cli.mjs --json [minutes]    what the server said, as JSON
 // RAX_WIRE_URL points it elsewhere (default https://aesthetic.computer/rax/wire).
+import { stallCause, stallCauses } from './wire.mjs';
 const args = process.argv.slice(2);
 const minutes = Number(args.find((a) => /^\d+$/.test(a))) || 15;
 const base = process.env.RAX_WIRE_URL || 'https://aesthetic.computer/rax/wire';
-const res = await fetch(`${base}?minutes=${minutes}`, { headers: { 'cache-control': 'no-store' } });
+const res = await fetch(`${base}?minutes=${minutes}${args.includes('--rows') || args.includes('--json') ? '' : '&rows=0'}`, { headers: { 'cache-control': 'no-store' } });
 if (!res.ok) { console.error(`rax wire: ${res.status} from ${base}`); process.exit(1); }
 const data = await res.json();
 if (args.includes('--json')) { console.log(JSON.stringify(data, null, 2)); process.exit(0); }
@@ -16,9 +17,9 @@ const time = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minu
 const pad = (v, n) => String(v ?? '–').padStart(n);
 console.log(`📡 rax wire, the last ${data.minutes} min · ${data.pages.length} page(s) · ${data.lanes} datagram lane(s) open now`);
 console.log('');
-console.log('page    agent  seen   snap/s  late95  lateMax  wire  here  long/s  lane       udp1st  lead  stale  fix/min  fixMax  bodyBuf  dropped  rtt   udp   verdict');
+console.log('page    kind   after     agent  seen   snap/s  late95  lateMax  wire  here   srv   all  long/s  lane       udp1st  lead  stale  fix/min  fixMax  bodyBuf  dropped  rtt   udp   verdict');
 for (const p of data.pages)
-  console.log(`${p.session.padEnd(7)} ${(p.agent || '?').padEnd(6)} ${pad(p.seconds + 's', 5)}  ${pad(p.snapshotsPerSecond, 6)}  ${pad(p.late95 + 'ms', 6)}  ${pad(p.lateMax + 'ms', 7)}  ${pad(p.lateWire, 4)}  ${pad(p.lateOwn, 4)}  ${pad(p.longFramesPerSecond, 6)}  ${p.lane.padEnd(9)}  ${pad(p.udpFirst === null ? null : p.udpFirst + '%', 6)}  ${pad(p.udpLead === null ? null : p.udpLead + 'ms', 4)}  ${pad(p.udpStale, 5)}  ${pad(p.fixesPerMinute, 7)}  ${pad(p.fixMaxCm + 'cm', 6)}  ${pad(p.bodyDelayMax + 'ms', 7)}  ${pad(p.srvDropped, 7)}  ${pad(p.rtt + 'ms', 5)} ${pad(p.rttUdp == null ? null : p.rttUdp + 'ms', 5)} ${p.verdict}`);
+  console.log(`${p.session.padEnd(7)} ${(p.kind || '?').padEnd(6)} ${(p.after || '–').padEnd(9)} ${(p.agent || '?').padEnd(6)} ${pad(p.seconds + 's', 5)}  ${pad(p.snapshotsPerSecond, 6)}  ${pad(p.late95 + 'ms', 6)}  ${pad(p.lateMax + 'ms', 7)}  ${pad(p.lateWire, 4)}  ${pad(p.lateOwn, 4)}  ${pad(p.lateServer, 4)}  ${pad(p.lateShared, 4)}  ${pad(p.longFramesPerSecond, 6)}  ${p.lane.padEnd(9)}  ${pad(p.udpFirst === null ? null : p.udpFirst + '%', 6)}  ${pad(p.udpLead === null ? null : p.udpLead + 'ms', 4)}  ${pad(p.udpStale, 5)}  ${pad(p.fixesPerMinute, 7)}  ${pad(p.fixMaxCm + 'cm', 6)}  ${pad(p.bodyDelayMax + 'ms', 7)}  ${pad(p.srvDropped, 7)}  ${pad(p.rtt + 'ms', 5)} ${pad(p.rttUdp == null ? null : p.rttUdp + 'ms', 5)} ${p.verdict}`);
 const ballPages = data.pages.filter(p => p.ballFrames);
 if (ballPages.length) {
   console.log('\nRaxball  frames   skips  holds  jumpMax  gapMax  ageMax  udp/new   old   previews  confirms  rejects  echoMax');
@@ -26,11 +27,14 @@ if (ballPages.length) {
     console.log(`${p.session.padEnd(7)} ${pad(p.ballFrames, 7)} ${pad(p.ballSkips, 6)} ${pad(p.ballHolds, 6)} ${pad(p.ballJumpCm+'cm', 8)} ${pad(p.ballGapMs+'ms', 7)} ${pad(p.ballAgeMs+'ms', 7)} ${pad(p.ballFast+'/'+p.ballPackets, 8)} ${pad(p.ballOld, 5)} ${pad(p.ballPreviews, 10)} ${pad(p.ballConfirms, 9)} ${pad(p.ballRejects, 8)} ${pad(p.ballEchoMs+'ms', 8)}`);
 }
 console.log('');
-console.log(data.loop.length ? `🧊 the server's own clock came late ${data.loop.length}× (worst ${Math.max(...data.loop.map((r) => r.gap))} ms): ${data.loop.slice(-6).map((r) => `${time(r.at)} ${r.gap}ms`).join(', ')}`
+console.log(data.loop.length ? `🧊 the server's own clock came late ${data.loop.length}× (worst ${Math.max(...data.loop.map((r) => r.gap))} ms): ${data.loop.slice(-6).map((r) => `${time(r.at)} ${r.gap}ms ${stallCause(r)}`).join(', ')}`
   : '🧊 the server\'s own clock kept time (no tick over 100 ms late).');
+if (data.loop.length) console.log(`   made of: ${Object.entries(stallCauses(data.loop)).map(([cause, n]) => `${cause} ×${n}`).join(', ')}`);
 console.log(`
 late95/lateMax  how far behind the server's 60 Hz grid snapshots landed (95th, worst)
 wire / here     late snapshots the wire held up / that came with a long frame on the page
+after           how this page's connection before this one ended: restart, release, reload, dropped, closed, timed-out
+srv / all       of the wire's, those the server's own late clock explains / those every other page had too
 udp1st / lead   others' ticks the datagram lane brought before the socket, and by how much
 fix/min fixMax  how often and how far the server's word moved the page's own body
 bodyBuf         how far behind their newest word others were drawn (the most)

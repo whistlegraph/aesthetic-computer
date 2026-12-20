@@ -183,6 +183,12 @@ setInterval(() => tellApp('boot:heartbeat'), 8000);
 const stalls = new Stalls({ send: (m) => send(m) });
 // 📡 How each lane brings the room (wire.mjs): the ` panel's wire rows, and a row to the server every five seconds.
 const wire = new WireWatch();
+// 🙈 (A hidden page's messages are held back by the browser: none of them is measured, and the tally starts again when it is seen. wire.mjs rest.)
+document.addEventListener('visibilitychange', () => wire.rest());
+// 🚪 Why this page's last connection ended, said once on the first wire row of the next (wire.mjs WIRE_ENDS): a fixed word, kept over a reload.
+// A page that rejoins every quarter of a minute, or twice for one release, is then read off /wire and not guessed at.
+let endedWas = (() => { try { const was = sessionStorage.getItem('rax-ended'); sessionStorage.removeItem('rax-ended'); return was; } catch { return null; } })(), leavingFor = null;
+addEventListener('pagehide', () => { try { sessionStorage.setItem('rax-ended', leavingFor || 'reload'); } catch {} });
 let wireFrameAt = null, wireWork = 0;
 const view = await createView(document.getElementById('game'), () => stalls.submitted(), (hits, length, dt) => sfx.rainHits(hits, length, dt));
 bootMark('view');
@@ -1944,11 +1950,16 @@ const recovery = new RoomRecovery({
     // An incompatible release still waits for a safe break. A network
     // interruption alone never reloads the page or loses the TV profile.
     if (health?.pageBuild) {
+      // 🔁 The process that answers is a new one: its timeline replaces the old one's, whose announced stop otherwise still reads as
+      // "playing through an update" here, so the page came back into the room for ten seconds and was then reloaded for the same release
+      // (2026-12-19: two interruptions a deploy, measured on every page). Read first, a release's new page is taken while the room is still down.
+      if (!cueHost || cueHost === location.host) receiveTimeline(health.lifecycle);
       release.observe(health.pageBuild);
       if (release.target && (!release.live || health.pageLive?.base !== release.live.base) && !playingThroughUpdate()) {
         const play = await releaseJSON('./release-window').catch(() => null);
         if (!current()) return;
         if (play?.active === false && release.take(health.pageBuild)) {
+          leavingFor = 'release';
           keepLook();
           location.reload();
           return;
@@ -4678,7 +4689,7 @@ function connect(adopt = null) {
     if (data.type === 'snapshot') {
       // Measure both arrivals before discarding the older copy. Only a full
       // snapshot from the data channel enters this handler already parsed.
-      wire.snapshot(data.tick, messageAt, HZ * simulationRate, data.players.some((p, i) => p && i !== seat), !!e.parsed);
+      if (!document.hidden) wire.snapshot(data.tick, messageAt, HZ * simulationRate, data.players.some((p, i) => p && i !== seat), !!e.parsed);
       stalls.heard((1 / simulationRate - 1) * 1000 / HZ);
     }
     if (data.type === 'snapshot' && !document.hidden && sheetOpen) diagnostics.snapshot();
@@ -5049,6 +5060,7 @@ function connect(adopt = null) {
       return;
     }
     if (e) logNet(`socket closed ${e.code}${e.reason ? ' ' + e.reason : ''}${e.wasClean ? '' : ' (not clean)'}`, { bad: true });
+    endedWas = worldCues.stopAt ? 'restart' : !e ? 'timed-out' : e.wasClean ? 'closed' : 'dropped';
     // Rejoin as soon as the room answers. The release poll handles changed pages independently.
     recovery.lost(!e || !!worldCues.stopAt);
     if (locked() && !(snapshot && wristOut)) document.exitPointerLock(); // (⌚ reading the wrist, the mouse stays its pointer through the outage: let go, the lock's end would read as Escape and put it away)
@@ -8261,7 +8273,7 @@ function frame(now, xr) {
   const wireRow = wire.tick(now);
   if (wireRow && wireWatched && ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 2048)
     send({ type: 'wire-pace', ...wireRow, agent: AGENT, ...(Number.isFinite(connection.rtt) && { rtt: connection.rtt }),
-      ...(wireRow.udp && Number.isFinite(connection.udpRtt) && { rttUdp: connection.udpRtt }) });
+      ...(wireRow.udp && Number.isFinite(connection.udpRtt) && { rttUdp: connection.udpRtt }), ...(endedWas && { ended: endedWas }) }) && (endedWas = null);
   const gpu = canvas.raxStats?.gpu;
   view.sampleQuality(now, !xr && stalls.watched && sheetShown && sheetOpen, drawStats?.cpuMs || 0,
     gpu?.max || 0, gpu?.queued || 0);
@@ -8288,7 +8300,7 @@ function step(now, xr) {
   const elapsed = Math.max(0, (now - last) / 1000);
   const worldClock = roomUTC(now);
   if (!recovery.down && release.reloadAt && (!release.pushed || parked || ws?.readyState === WebSocket.OPEN) &&
-      release.due(worldClock, playingThroughUpdate()) && release.take()) {
+      release.due(worldClock, playingThroughUpdate()) && release.take() && (leavingFor = 'release')) {
     keepLook();
     location.reload();
     return;

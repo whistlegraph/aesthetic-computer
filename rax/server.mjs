@@ -64,7 +64,8 @@ import { ObjectStore } from './object-store.mjs';
 import { Builders, GUEST_BUILDS } from './builders.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { framePaceRow, stallRow } from './stalls.mjs';
-import { wireRow, wireSummary } from './wire.mjs';
+import { stallCauses, wireRow, wireSummary } from './wire.mjs';
+import { wireKeep } from './wire-keep.mjs';
 import { automatedVisit, visitReferrer } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
 import { createWalks } from './walks.mjs';
 import { entryCounts } from './entry-counts.mjs';
@@ -79,7 +80,7 @@ import { schemeFor } from './schemes.mjs';
 import { DIVE_ROOM, diveSpawn } from './dive.mjs';
 import { JUNGLE_ROOM, JUNGLE, jungleSpawn } from './jungle.mjs';
 import { handsValid, headValid } from './immersive.mjs';
-import { pageBuild, contentStamp, watchReleases } from './page-build.mjs';
+import { pageBuild, contentStamp, watchReleases, movingThroughRelease } from './page-build.mjs';
 import { createPublicKey, randomBytes, randomUUID, verify as verifySignature } from 'node:crypto';
 import { verifyAccount } from '../aesel/src/account-access.mjs';
 import { deviceAuthorization } from './pair-device.mjs';
@@ -408,8 +409,12 @@ export function createRaxServer({
   // including a new game starting during the countdown. The check expires
   // after the last interested browser stops asking.
   function releaseWindow(now) {
-    const active = !!lifecycle.stopAt || runningScheme();
-    if (active) reloadAt = roundResetAt = 0;
+    const playing = !!lifecycle.stopAt || runningScheme();
+    // 🏃 (Someone walking is not at a break either, for a minute at the most: page-build.mjs movingThroughRelease. 2026-12-19: three releases in twelve minutes reloaded the room eleven times, mid-bounce.)
+    const active = playing || movingThroughRelease(now, lifecycle.updateAt,
+      Array.from(connections, m => (m.seat >= 0 && m.lastSeatInputAt) || 0));
+    if (playing) reloadAt = roundResetAt = 0;
+    else if (active) reloadAt = 0;
     else if (!reloadAt || now > reloadAt + 2000) {
       const afterGame = windowActive || (roundResetAt && now - roundResetAt < 5000);
       reloadAt = now + (afterGame ? 1800 : 10000);
@@ -710,11 +715,20 @@ export function createRaxServer({
   const chatFilter = () => (chatFilterLoad ||= import('../shared/filter.mjs')
     .then((m) => (text) => { try { return String(m.filter(text)); } catch { return text; } })
     .catch(() => (text) => text));
-  const loopStalls = []; // 🧊 when this process's own clock came late (over 100 ms), newest last
+  // 📡 (Both lists are kept through a restart: wire-keep.mjs. A release used to empty them, and the hour asked for was the ten minutes since.)
+  const WIRE_ROWS = 6000, wireKept = wireKeep(stateDir && resolve(stateDir, 'wire'), { most: WIRE_ROWS }), wireWas = wireKept.load();
+  const loopStalls = wireWas.loop; // 🧊 when this process's own clock came late (over 100 ms), newest last
+  // ⏳ What a stop was made of (2026-12-19: the stops came with the joins, and nothing here said which part of a join). Since the loop
+  // last turned: the longest single piece of work on the thread and its name (a join, a page's word by its type, a request),
+  // and the longest collection of garbage. The turn before is counted apart: its ticks, their steps, and their snapshots and sends.
+  const held = { what: '', ms: 0, gc: 0 };
+  const holding = (what, began) => { const ms = performance.now() - began; if (ms > held.ms) { held.ms = ms; held.what = what; } };
+  const collections = new PerformanceObserver((list) => { for (const e of list.getEntries()) held.gc = Math.max(held.gc, e.duration); });
+  try { collections.observe({ entryTypes: ['gc'] }); } catch { /* a runtime that does not report its collections */ }
   const frameErrors = [];
   const framePace = []; // Five-second samples, independent of the stall budget.
   const stallLog = []; // 🧊 The newest stalls clients reported (GET /stalls).
-  const wirePace = []; // 📡 Five-second rows of how each page's lanes brought the room (wire.mjs; GET /wire).
+  const wirePace = wireWas.rows; // 📡 Five-second rows of how each page's lanes brought the room (wire.mjs; GET /wire).
   const lanes = new Set(); // 📡 the sockets with a datagram lane open (lith/rax-movement-peer.mjs: a port each, from 128)
   const LANE_DRONES = 48; // (signed-in drones may have one too, while this many or fewer are open: they watch bodies move)
   let stallRevision = 'local';
@@ -1554,7 +1568,7 @@ export function createRaxServer({
     if (path === '/stalls' && req.method === 'GET') {
       res
         .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-        .end(JSON.stringify({ building: builders.jobs.size, stalls: stallLog, framePace, loop: loopStalls, frameErrors, wire: wirePace, voiceService }));
+        .end(JSON.stringify({ building: builders.jobs.size, stalls: stallLog, framePace, loop: loopStalls, frameErrors, wire: wirePace.slice(-1000), voiceService }));
       return;
     }
     // 📡 How each page's lanes brought the room lately (wire.mjs): its rows, a
@@ -1562,10 +1576,11 @@ export function createRaxServer({
     // can be told from a page's machine and from the server. ?minutes=N (15).
     if (path === '/wire' && req.method === 'GET') {
       const minutes = Math.min(24 * 60, Math.max(1, Number(url.searchParams.get('minutes')) || 15)), since = Date.now() - minutes * 60000;
-      const rows = wirePace.filter((r) => r.at >= since);
+      const rows = wirePace.filter((r) => r.at >= since), loop = loopStalls.filter((r) => r.at >= since);
       res
         .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-        .end(JSON.stringify({ minutes, lanes: lanes.size, pages: wireSummary(rows), loop: loopStalls.filter((r) => r.at >= since), rows }));
+        .end(JSON.stringify({ minutes, lanes: lanes.size, pages: wireSummary(rows, loop), loop, causes: stallCauses(loop),
+          ...(url.searchParams.get('rows') !== '0' && { rows }) })); // (?rows=0: the lines a page and the late clocks alone)
       return;
     }
     // 🗺️ The map: every open block, who settled it, and the world's size.
@@ -1819,7 +1834,12 @@ export function createRaxServer({
       res.writeHead(500).end('Asset unavailable');
     }
   };
-  const server = http.createServer(handle);
+  const server = http.createServer((req, res) => {
+    // ⏳ (a request holds the thread only up to its first wait: that piece is what `held` can name, by the first two steps of its path)
+    const began = performance.now(), answer = handle(req, res);
+    holding('request:' + String(req.url).split('?')[0].split('/').slice(0, 3).join('/').slice(0, 40), began);
+    return answer;
+  });
   let stopWatching;
   server.once('listening', () => {
     lifecycle.startAt = Date.now() + 4000;
@@ -2316,6 +2336,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
       return;
     }
     if (ws.readyState !== WebSocket.OPEN) return;
+    const joinBegan = performance.now(); // ⏳ (everything from here to the socket's listener below runs in one piece)
     // (🏠 one room: whatever place in the world was asked for, it is the one room.)
     const roomId = placeFor(url.searchParams.get('room') || (oneRoom ? HOME_ROOM : 'lobby'), oneRoom);
     if (
@@ -3008,6 +3029,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
     let backupAt = -Infinity, feedback = false;
     let movementInput, movementAttempt = 0, movementAt = -Infinity, fastWindow = 0, fastCount = 0;
     ws.on('error', () => ws.terminate());
+    let wordType = ''; // ⏳ (the type of the word being taken, for `held` above)
     function receive(raw, fast = false) {
       const now = performance.now();
       if (now - windowAt >= 1000) {
@@ -3025,6 +3047,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
       let data;
       try {
         data = JSON.parse(raw.toString());
+        wordType = typeof data?.type === 'string' ? data.type.slice(0, 24) : '';
       } catch {
         if (!fast) ws.close(1008, 'Invalid JSON');
         return;
@@ -3238,10 +3261,12 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
         wireAt = now;
         const sent = ws.movementPeer?.take?.();
         const row = wireRow({ ...data, srvSent: sent?.sent ?? 0, srvDropped: sent?.dropped ?? 0, srvQueued: ws.bufferedAmount },
-          { session: stallSession, revision: stallRevision });
+          { session: stallSession, revision: stallRevision,
+            kind: member.ff1 ? 'ff1' : member.drone ? 'drone' : member.trial ? 'trial' : member.seat >= 0 ? 'seat' : 'watch' });
         if (row) {
           wirePace.push(row);
-          if (wirePace.length > 1000) wirePace.splice(0, wirePace.length - 1000);
+          wireKept.add(row);
+          if (wirePace.length > WIRE_ROWS) wirePace.splice(0, wirePace.length - WIRE_ROWS);
         }
         return;
       }
@@ -4089,7 +4114,8 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
       if (data?.type === 'ping' && Number.isFinite(data.at))
         send(ws, { type: 'pong', at: data.at, epoch: Date.now(), tick:room.match.tick });
     }
-    ws.on('message', raw => receive(raw));
+    ws.on('message', raw => { const began = performance.now(); wordType = ''; try { receive(raw); } finally { holding('word:' + wordType, began); } });
+    holding('join', joinBegan);
     ws.on('close', (code, reason) => {
       backups.reset(ws);
       ws.movementPeer?.close();
@@ -4466,7 +4492,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
   let previous = performance.now(),
     debt = 0;
   let diagnosticStart = previous, loopGapMaxMs = 0, tickMaxMs = 0;
-  let ranMs = 0; // (what the last turn of the loop below took itself)
+  let ranMs = 0, ranTicks = 0, ranStep = 0, ranSend = 0; // (what the last turn of the loop below took itself: in all, the ticks it ran, their steps, their snapshots and sends)
   const phaseTimer = setInterval(() => {
     if (!wss.clients.size) return;
     const phase = deployPhase();
@@ -4486,13 +4512,17 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
     // how much of the wait was this loop's last turn (the world's step, its
     // snapshots and sends): the rest was something else on the thread.
     if (now - previous > 100 && rooms.size) {
-      loopStalls.push({ at: Date.now(), gap: Math.round(now - previous), own: Math.round(ranMs), rooms: rooms.size, clients: wss.clients.size });
+      loopStalls.push({ at: Date.now(), gap: Math.round(now - previous), own: Math.round(ranMs), ticks: ranTicks, step: Math.round(ranStep), send: Math.round(ranSend),
+        ...(held.ms >= 5 && { held: held.what, heldMs: Math.round(held.ms) }), ...(held.gc >= 5 && { gc: Math.round(held.gc) }), rooms: rooms.size, clients: wss.clients.size });
+      wireKept.add(loopStalls.at(-1));
       if (loopStalls.length > 300) loopStalls.shift();
     }
     // After a stall the world catches up (to half a second): ticks lost here
     // would leave every player's commands waiting behind the world's clock.
     if (!stepping) debt += Math.min(500, now - previous) * simulationRate;
     previous = now;
+    held.what = ''; held.ms = held.gc = 0;
+    let stepMs = 0, sendMs = 0;
     const stepped = stepRequests.splice(0);
     for (const r of stepped) debt += r.ms * simulationRate; // (a slowed room steps less a frame: ramps hold offline)
     let ticksRun = 0;
@@ -4537,7 +4567,9 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
         else if (horde && key !== STAGE) room.match.zombies = horde.inRoom(key);
         const wasRun = room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null);
         const wasFinished = room.match.phase === 'finished';
+        const stepAt = performance.now();
         room.match.step();
+        stepMs += performance.now() - stepAt;
         if (key===STAGE && BARE_STAGE) paintWall.step(room,guests);
         if ((wasRun && !room.match.wave && room.match.openingWaveAt === null) ||
             (wasFinished && room.match.phase === 'countdown')) roundResetAt = Date.now();
@@ -4552,6 +4584,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
         if (room.match.bowlPaint && room.match.tick % (3*HZ) === 0)
           void Promise.all([paintStore.save(),platformStore.save()]).catch(e=>console.warn('[rax] bowl paint checkpoint:',e.message));
         // Every tick (60 Hz): smaller gaps to interpolate across.
+        const sendAt = performance.now();
         const state = room.match.snapshot();
         // Queue movement before serializing and recording the full snapshot.
         // The ordered copy goes out every tick, even when the lane is full.
@@ -4625,6 +4658,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
         }
         if (room.match.bowlPaint && room.match.tick % 3 === 0)
           for (const [ws,seat] of room.clients) sendRoomPaint(ws, room.match, seat);
+        sendMs += performance.now() - sendAt;
       }
       // Transfer after every room has advanced. Never simulate the same
       // body twice, even when both the shop and the source are awake.
@@ -4700,6 +4734,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
       }
     }
     ranMs = performance.now() - now;
+    ranTicks = ticksRun; ranStep = stepMs; ranSend = sendMs;
   }, 4);
 
   return {
@@ -4723,6 +4758,8 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
     pairing,
     ready,
     async close() {
+      wireKept.close();
+      collections.disconnect();
       station.close();
       for (const ws of tvWss.clients) ws.terminate();
       await new Promise(resolve => tvWss.close(resolve));

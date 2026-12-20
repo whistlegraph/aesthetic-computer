@@ -86,6 +86,19 @@ export class WireWatch {
     this.shown = null; // the last whole second, for the ` panel
   }
   each(fn) { fn(this.panel); fn(this.report); }
+  // 🙈 The page was hidden, or is seen again. A hidden page's messages are held
+  // back by the browser, some for minutes: what landed meanwhile says nothing
+  // of the wire (2026-12-19: one page's "worst late" read 207 s). The tallies
+  // begun are let go and the grid is found again from the next snapshot.
+  rest(now = this.now()) {
+    this.floor = this.floorNext = Infinity;
+    this.floorAt = now;
+    this.heardAt = null;
+    this.busyAt = -1e9;
+    this.bodyTicks.clear();
+    this.panel = new Tally(now, this.up);
+    this.report = new Tally(now, this.up);
+  }
   // A frame began `gap` after the last, and the one before it took `work`.
   frame(gap, work, now) {
     const long = gap > LATE_MS || work > LATE_MS;
@@ -217,13 +230,39 @@ export function browserFamily(ua) {
   if (/chrome|chromium|crios/i.test(ua)) return 'chrome';
   return /safari/i.test(ua) ? 'safari' : 'other';
 }
+// What sort of page a row is from, as the server knows it (never who): a body
+// in a seat, a guest's trial, a drone, an FF1's screen, or someone looking on.
+export const WIRE_KINDS = ['seat', 'trial', 'drone', 'ff1', 'watch'];
+// How the connection before this one ended, as the page saw it: the server said it was stopping, a release's new page was taken,
+// the page was reloaded or left, the socket was cut, it was closed in order, or the room went quiet and the page gave it up.
+export const WIRE_ENDS = ['restart', 'release', 'reload', 'dropped', 'closed', 'timed-out'];
+// 🧊 What one of the server's own stops was made of, from what its record counted (server.mjs `held`): a single named piece of
+// work between two turns of the loop, a collection of garbage, or the turn before it (the world's steps, or its snapshots and sends).
+// Half the gap is enough to name it; a stop none of them fills was something off this process's record.
+export function stallCause(stall) {
+  const { gap = 0, own = 0, step = 0, send = 0, heldMs = 0, gc = 0 } = stall || {};
+  if (heldMs * 2 >= gap && stall.held) return stall.held;
+  if (gc * 2 >= gap && gc > 0) return 'collection';
+  if (own * 2 >= gap && own > 0) return !(step > 0 || send > 0) ? 'the turn before' : step >= send ? 'the world’s step' : 'snapshots and sends';
+  return 'off the record';
+}
+// How many of the stops each cause made, most first.
+export function stallCauses(loop = []) {
+  const count = {};
+  for (const stall of loop) count[stallCause(stall)] = (count[stallCause(stall)] || 0) + 1;
+  return Object.fromEntries(Object.entries(count).sort((a, b) => b[1] - a[1]));
+}
+// A snapshot half a minute late is a page that was frozen, not a wire.
+const FROZEN_MS = 30000;
 const RTC_STATES = new Set(['idle', 'unsupported', 'requesting', 'negotiating', 'open', 'retry', 'fallback', 'closed']);
 const RTC_REASONS = new Set(['ineligible', 'capacity', 'not-ready', 'cooldown', 'server', 'no-offer',
   'signaling', 'negotiation', 'answer', 'timeout', 'ice-failed', 'disconnected', 'peer-closed',
   'channel-error', 'channel-closed', 'send', 'no-feedback']);
-export function wireRow(data, { at = Date.now(), session = '', revision = '' } = {}) {
-  if (!data || !Number.isFinite(data.ms) || data.ms < 1000 || data.ms > 60000) return null;
+export function wireRow(data, { at = Date.now(), session = '', revision = '', kind } = {}) {
+  if (!data || !Number.isFinite(data.ms) || data.ms < 1000 || data.ms > 60000 || data.lateMax > FROZEN_MS) return null;
   const row = { at, session, revision };
+  if (WIRE_KINDS.includes(kind)) row.kind = kind;
+  if (WIRE_ENDS.includes(data.ended)) row.ended = data.ended;
   for (const k of WIRE_NUMBERS) {
     const v = data[k];
     if (Number.isFinite(v) && v >= 0) row[k] = Math.min(600000, Math.round(v));
@@ -236,11 +275,38 @@ export function wireRow(data, { at = Date.now(), session = '', revision = '' } =
 
 // Rows read together, per page (session): what a person at that screen lived
 // through. `verdict` says which side the skips were on.
-export function wireSummary(rows) {
+// `loop`: this process's own late clocks ({ at, gap }), so a snapshot that was
+// late because the server sent it late is not put down to the wire. Late
+// snapshots in a row that spans one are the server's (`lateServer`, as many
+// as the clock missed and a few after). Late ones in a row where every other
+// page was late too, with no late clock on record, came from something the
+// pages share (`lateShared`): the server's turn running long under a busy
+// room, or its line. Both are the wire's count, told apart.
+const SHARED_MS = 2 * LATE_MS;
+export function wireSummary(rows, loop = []) {
   const by = new Map();
+  const others = (row) => {
+    const near = new Map();
+    for (const o of rows) {
+      if (o.session === row.session || Math.abs(o.at - row.at) > 2500) continue;
+      const had = near.get(o.session);
+      if (!had || Math.abs(o.at - row.at) < Math.abs(had.at - row.at)) near.set(o.session, o);
+    }
+    return [...near.values()];
+  };
   for (const row of rows) {
+    let server = 0, shared = 0;
+    if (row.wire > 0) {
+      const from = row.at - (row.ms || 0) - 500;
+      const missed = loop.reduce((n, l) => (l.at >= from && l.at <= row.at + 500 ? n + Math.ceil((l.gap * (row.hz || 60)) / 1000) + 6 : n), 0);
+      server = Math.min(row.wire, missed);
+      if (!server && row.late95 > SHARED_MS) {
+        const beside = others(row);
+        if (beside.length >= 2 && beside.every((o) => o.late95 > SHARED_MS)) shared = row.wire;
+      }
+    }
     const s = by.get(row.session) || { session: row.session, agent: row.agent, from: row.at, to: row.at, rows: 0, seconds: 0,
-      ws: 0, late95: [], lateMax: 0, wire: 0, own: 0, long: 0, frames: 0, udp: 0, first: 0, wsFirst: 0, lead: 0, stale: 0,
+      ws: 0, late95: [], lateMax: 0, wire: 0, own: 0, server: 0, shared: 0, long: 0, frames: 0, udp: 0, first: 0, wsFirst: 0, lead: 0, stale: 0,
       bodiesIn: 0, fixes: 0, fixMaxCm: 0, fixUdp: 0, delay: 0, guessed: 0, srvSent: 0, srvDropped: 0, rtt: [], rttUdp: [] };
     by.set(row.session, s);
     if (row.ballFrames != null) {
@@ -249,6 +315,9 @@ export function wireSummary(rows) {
       for (const k of ballPeaks) ball[k] = Math.max(ball[k], row[k] || 0);
     }
     if (row.rtcState && (!s.rtc || row.at >= s.rtc.at)) s.rtc = row;
+    s.server += server; s.shared += shared;
+    if (row.kind) s.kind = row.kind;
+    if (row.ended) s.ended = row.ended;
     s.from = Math.min(s.from, row.at); s.to = Math.max(s.to, row.at); s.rows++; s.seconds += (row.ms || 0) / 1000;
     for (const k of ['ws', 'wire', 'own', 'long', 'frames', 'first', 'wsFirst', 'stale', 'bodiesIn', 'fixes', 'fixUdp', 'guessed', 'srvSent', 'srvDropped']) s[k] += row[k] || 0;
     for (const k of RECOVERY) if (Number.isFinite(row[k])) s[k] = (s[k] || 0) + row[k];
@@ -263,9 +332,9 @@ export function wireSummary(rows) {
   return [...by.values()].map((s) => {
     const late = s.wire + s.own, minutes = Math.max(s.seconds / 60, 1 / 60);
     return {
-      session: s.session, agent: s.agent, from: s.from, to: s.to, seconds: Math.round(s.seconds),
+      session: s.session, agent: s.agent, ...(s.kind && { kind: s.kind }), ...(s.ended && { after: s.ended }), from: s.from, to: s.to, seconds: Math.round(s.seconds),
       snapshotsPerSecond: Math.round(s.ws / Math.max(1, s.seconds)), late95: median(s.late95), lateMax: s.lateMax,
-      lateWire: s.wire, lateOwn: s.own, longFramesPerSecond: +(s.long / Math.max(1, s.seconds)).toFixed(1),
+      lateWire: s.wire, lateOwn: s.own, lateServer: s.server, lateShared: s.shared, longFramesPerSecond: +(s.long / Math.max(1, s.seconds)).toFixed(1),
       ...(s.rtc && { rtcState: s.rtc.rtcState, rtcReason: s.rtc.rtcReason,
         rtcAttempts: s.rtc.rtcAttempts, rtcOpens: s.rtc.rtcOpens }),
       ...(s.packedIn !== undefined && { packedIn: s.packedIn, bodiesIn: s.bodiesIn }),
@@ -276,7 +345,8 @@ export function wireSummary(rows) {
       bodyDelayMax: s.delay, guessedFrames: s.guessed, srvSent: s.srvSent, srvDropped: s.srvDropped, rtt: median(s.rtt),
       ...(s.rttUdp.length && { rttUdp: median(s.rttUdp) }),
       ...s.ball,
-      verdict: !late ? 'clean' : s.own > s.wire * 2 ? 'this machine' : s.wire > s.own * 2 ? 'the wire' : 'both',
+      verdict: !late ? 'clean' : s.own > s.wire * 2 ? 'this machine' : s.wire <= s.own * 2 ? 'both'
+        : s.server * 2 > s.wire ? 'the server' : (s.server + s.shared) * 2 > s.wire ? 'every page at once' : 'the wire',
     };
   }).sort((a, b) => b.to - a.to);
 }

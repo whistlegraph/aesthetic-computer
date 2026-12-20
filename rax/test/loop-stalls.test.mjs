@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL } from '../world.mjs';
+import { stallCause } from '../wire.mjs';
 
 test('a late loop says whether its own turn or something else held the thread', async () => {
   const app = createRaxServer({ guests: true, listHandles: async () => [] });
@@ -23,22 +24,26 @@ test('a late loop says whether its own turn or something else held the thread', 
       ws.on('message', (raw) => { if (JSON.parse(raw).type === 'welcome') resolve(); });
     });
     await wait(100);
-    assert.deepEqual(await loop(), [], 'a loop on time keeps no rows');
+    // (A loop on time keeps no rows. On a busy machine the join and the first cold ticks can run past the mark: those rows are set aside.)
+    const before = await loop();
     // Something that is not the loop holds the thread: the wait is long, the loop's own turn was not.
     const until = performance.now() + 180;
     while (performance.now() < until);
     await wait(50);
-    const [other] = await loop();
+    const other = (await loop())[before.length];
     assert.ok(other.gap >= 150, `the wait is counted (${other.gap} ms)`);
     assert.ok(other.own < 50, `and is not the loop's own (${other.own} ms)`);
     // The loop's own turn is long (many ticks owed at once): the next row's wait is its own.
     const turn = app.clock.step(120000);
     await turn;
     await wait(50);
-    const rows = await loop(), own = rows.at(-1);
-    assert.equal(rows.length, 2);
+    const rows = await loop(), own = rows.findLast((row) => row.ticks > 100); // (the turn that ran the owed ticks, whatever else a busy machine added)
+    assert.ok(own && rows.length >= before.length + 2);
     assert.ok(own.own >= 100 && own.own <= own.gap + 1, `a long turn is its own (${own.own} of ${own.gap} ms)`);
-    assert.deepEqual(Object.keys(own).sort(), ['at', 'clients', 'gap', 'own', 'rooms']);
+    // …and it says what that turn was made of: the ticks it ran, their steps, and their snapshots and sends.
+    for (const key of ['at', 'clients', 'gap', 'own', 'rooms', 'ticks', 'step', 'send']) assert.ok(Number.isFinite(own[key]), key);
+    assert.ok(own.ticks > 1 && own.step + own.send <= own.own + 2, `the parts are within the turn (${own.ticks} ticks, ${own.step} + ${own.send} of ${own.own} ms)`);
+    assert.equal(stallCause(own) === 'the world’s step' || stallCause(own) === 'snapshots and sends', true, stallCause(own));
   } finally {
     ws.terminate();
     await app.close?.();

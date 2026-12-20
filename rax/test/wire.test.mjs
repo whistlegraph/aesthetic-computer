@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WireWatch, wireRow, wireSummary, WIRE_REPORT_MS } from '../wire.mjs';
+import { WireWatch, wireRow, wireSummary, WIRE_REPORT_MS, stallCause, stallCauses } from '../wire.mjs';
 import { BodyTracks, bodyRows, bodyRowsFor, interpolate, BODY_ROWS } from '../net.mjs';
 import { SeatClocks } from '../presentation.mjs';
 import { watch, LINKS } from './netcode-watch.mjs';
@@ -236,4 +236,62 @@ test('over a link that loses on the way down, the datagrams bring the others nea
   const [, up, down] = LINKS.find(([name]) => name === 'wifi, losing downlink');
   const socket = watch({ up, down, own: true }), both = watch({ up, down, own: true, datagrams: true });
   assert.ok(both.behind < socket.behind - 30, `${both.behind} against ${socket.behind}`);
+});
+
+test('a hidden page’s lateness is let go, and a frozen page’s row is refused', () => {
+  let now = 0;
+  const watch = new WireWatch(() => now);
+  for (let tick = 0; tick < 60; tick++) { now = tick * 1000 / 60; watch.socket(tick, now, 60, false); }
+  now = 200000; watch.socket(61, now, 60, false); // (the browser held this one back three minutes)
+  watch.rest();
+  for (let tick = 12000; tick < 12300; tick++) { now = 200000 + (tick - 12000) * 1000 / 60; watch.socket(tick, now, 60, false); }
+  const row = watch.tick(now + 100);
+  assert.equal(row.ws, 300);
+  assert.ok(row.lateMax < 5, 'the grid was found again: ' + row.lateMax);
+  assert.equal(wireRow({ ms: 5000, ws: 300, lateMax: 207000 }), null);
+  assert.equal(wireRow({ ms: 5000, ws: 300, lateMax: 900 }).lateMax, 900);
+});
+
+test('a row says what sort of page it came from, from a fixed list', () => {
+  assert.equal(wireRow({ ms: 5000 }, { kind: 'ff1' }).kind, 'ff1');
+  assert.equal(wireRow({ ms: 5000 }, { kind: '@someone' }).kind, undefined);
+  const [page] = wireSummary([wireRow({ ms: 5000, ws: 300 }, { at: 1, session: 'a', kind: 'watch' })]);
+  assert.equal(page.kind, 'watch');
+});
+
+test('late snapshots the server sent late are the server’s, and those every page had are told apart from one page’s wire', () => {
+  const row = (session, at, late95, wire, own = 0) => wireRow({ ms: 5000, ws: 300, late95, lateMax: late95 * 2, wire, own }, { at, session });
+  // The server's clock came 300 ms late at 9 s: three pages each have twenty late snapshots in that row.
+  const stalled = wireSummary(['a', 'b', 'c'].map((s) => row(s, 10000, 180, 20)), [{ at: 9000, gap: 300 }]);
+  assert.deepEqual(stalled.map((p) => [p.lateServer, p.verdict]), Array(3).fill([20, 'the server']));
+  // (a late clock accounts for the ticks it missed and a few after, not a whole bad row)
+  assert.equal(wireSummary([row('a', 10000, 180, 200)], [{ at: 9000, gap: 100 }])[0].lateServer, 12);
+  // No late clock on record, and all three were late together.
+  const together = wireSummary(['a', 'b', 'c'].map((s) => row(s, 10000, 90, 40)));
+  assert.deepEqual(together.map((p) => [p.lateServer, p.lateShared, p.verdict]), Array(3).fill([0, 40, 'every page at once']));
+  // One page late while the others were on time: its own wire.
+  const alone = wireSummary([row('a', 10000, 200, 60), row('b', 10000, 20, 2), row('c', 10000, 20, 2)]);
+  assert.deepEqual(alone.find((p) => p.session === 'a').verdict, 'the wire');
+  assert.equal(alone.find((p) => p.session === 'a').lateShared, 0);
+  // Two pages are not enough to say "every page".
+  assert.equal(wireSummary([row('a', 10000, 90, 40), row('b', 10000, 90, 40)])[0].verdict, 'the wire');
+  // A page's own long frames still come first.
+  assert.equal(wireSummary([row('a', 10000, 90, 4, 40)], [{ at: 9000, gap: 300 }])[0].verdict, 'this machine');
+});
+
+test('a row can say how the page’s last connection ended, from a fixed list', () => {
+  assert.equal(wireRow({ ms: 5000, ended: 'timed-out' }).ended, 'timed-out');
+  assert.equal(wireRow({ ms: 5000, ended: 'because @someone left' }).ended, undefined);
+  const pages = wireSummary([wireRow({ ms: 5000, ws: 300, ended: 'restart' }, { at: 1, session: 'a' }), wireRow({ ms: 5000, ws: 300 }, { at: 5001, session: 'a' })]);
+  assert.equal(pages[0].after, 'restart');
+});
+
+test('a stop of the server’s is named by what filled half of it', () => {
+  assert.equal(stallCause({ gap: 300, own: 2, held: 'join', heldMs: 280 }), 'join');
+  assert.equal(stallCause({ gap: 300, own: 2, held: 'word:account', heldMs: 20, gc: 190 }), 'collection');
+  assert.equal(stallCause({ gap: 120, own: 100, ticks: 7, step: 80, send: 15 }), 'the world’s step');
+  assert.equal(stallCause({ gap: 120, own: 100, ticks: 7, step: 20, send: 75 }), 'snapshots and sends');
+  assert.equal(stallCause({ gap: 120, own: 100 }), 'the turn before'); // (a record from before the parts were counted)
+  assert.equal(stallCause({ gap: 400, own: 3 }), 'off the record');
+  assert.deepEqual(stallCauses([{ gap: 300, held: 'join', heldMs: 280 }, { gap: 400, own: 3 }, { gap: 200, held: 'join', heldMs: 150 }]), { join: 2, 'off the record': 1 });
 });

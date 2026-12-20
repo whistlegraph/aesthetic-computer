@@ -99,3 +99,14 @@ test('only supported visual edits leave the running page compatible', async t =>
   now += 1100;
   assert.notEqual((await read()).live.base, mixed.live.base);
 });
+
+test('a refresh waits for a pause in walking, and for a minute at the most', async () => {
+  const { movingThroughRelease, HOLD_MOVE_MS, HOLD_MOST_MS } = await import('../page-build.mjs');
+  const arrived = 1_000_000;
+  assert.equal(movingThroughRelease(arrived + 500, arrived, [arrived + 400]), true); // (someone is walking)
+  assert.equal(movingThroughRelease(arrived + 500, arrived, [0, arrived - HOLD_MOVE_MS]), false); // (everyone has stood for three seconds)
+  assert.equal(movingThroughRelease(arrived + 500, arrived, []), false); // (an empty room)
+  assert.equal(movingThroughRelease(arrived - 1000, arrived, [arrived - 1100]), true); // (announced, not yet due)
+  assert.equal(movingThroughRelease(arrived + HOLD_MOST_MS, arrived, [arrived + HOLD_MOST_MS - 1]), false); // (a minute on, it waits no longer)
+  assert.equal(movingThroughRelease(5000, 0, [4999]), false); // (no release announced: walking holds nothing)
+});

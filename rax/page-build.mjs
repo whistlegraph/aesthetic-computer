@@ -29,6 +29,21 @@ export function watchReleases(root, changed) {
   };
 }
 
+// 🏃 A page's refresh waits for a break in a game (server.mjs releaseWindow).
+// It waits for a break in walking too: a body that gave input in the last
+// three seconds is not at one, so a refresh no longer cuts a jump or a run of
+// notes short, and releases that land while people keep moving are taken
+// together at the first pause. A minute after the release arrived the refresh
+// waits no longer, so a room that never stands still is still brought up to date.
+// `updateAt`: when this release was announced (0: none since this process began).
+// `inputs`: when each seated body last gave input.
+export const HOLD_MOVE_MS = 3000, HOLD_MOST_MS = 60000;
+export function movingThroughRelease(now, updateAt, inputs) {
+  if (!(updateAt > 0) || now - updateAt >= HOLD_MOST_MS) return false;
+  for (const at of inputs) if (now - at < HOLD_MOVE_MS) return true;
+  return false;
+}
+
 // Deploys may unpack identical files again. Timestamps tell us when to
 // recheck a file, but only different bytes should restart a player's page.
 export function pageBuild(root, assets, now = Date.now, liveModules = []) {
