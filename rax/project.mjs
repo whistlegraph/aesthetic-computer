@@ -658,9 +658,14 @@ export class Projector {
     // second buffer, over their distance, so the card can undo the
     // perspective (u/z, v/z, 1/z, layer).
     // ✏️ A shape the lens rings (its outline, drawn in the picture round what is seen of it) has its blue lifted by 4 under the texture's 8.
-    // Stereo shares this stream between both eyes. Its one textured
-    // surface is the walkway, addressed by the fragment's deck position.
-    const lift = this.lift, tex = this.layer >= 0 && (!this.immersive || this.layer === this.walkLayer) ? 8 : 0, blue = tex + this.blueMark; // (🔭 2: a thing the drone's scan leaves its own colours, 2026-11-30)
+    // Stereo shares this stream between both eyes. It has no separate UV
+    // buffer, so pass the flagstone's constant cell number in the blue mark.
+    const lift = this.lift, tex = this.layer >= 0 && (!this.immersive || this.layer === this.walkLayer) ? 8 : 0;
+    let blue = tex + this.blueMark;
+    if (this.immersive && this.layer>=0 && this.layer===this.flagstoneLayer) {
+      const band=Math.round((skin ? skin[s+2] : A[k0+4])/32);
+      if (band) blue=16 + 2*(2*Math.abs(band)-(band<0?1:2));
+    }
     if ((lift & 4) && this.screenBounds) {
       this.includeScreenPoint(ax, ay); this.includeScreenPoint(bx, by); this.includeScreenPoint(cx, cy);
     }

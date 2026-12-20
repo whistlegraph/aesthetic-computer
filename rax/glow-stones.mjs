@@ -2,6 +2,7 @@
 // and spray grain in the same place from the lip to the outside of the rail.
 import { PAD, padMounts } from './bell-grip.mjs';
 import { WALK } from './bowl-walk.mjs';
+import { stoneLevel } from './stone-song.mjs';
 import { PAINT_SCALE, PAINT_SIZE, PAINT_TILE, keyOf } from './bowl-paint.mjs';
 import { RIM_SCALE } from './bowl-surface.mjs';
 import { canvasInk, paintUniforms, PAINT_VECTORS } from './bowl-texture.mjs';
@@ -95,18 +96,60 @@ function throughGlass(key, source, fx, ink, out) {
 
 // The first vector identifies the walk's material and lets the lens skip
 // all bounce calculations while the piano rests. Each note is RGB + level.
-export const STONE_VECTORS=1+PAD.count;
+// One byte per flagstone, three bytes per exactly representable f32.
+// A single lookup keeps the cost independent of how many trails overlap.
+const palette=[[1,.49,.155],[.42,1,.44],[.14,.84,1],[.58,.43,1],[1,.29,.58]];
+const COLORS=1+PAD.count, SONG=COLORS+palette.length, FEET=SONG+48;
+const LIGHTS=4;
+export const STONE_VECTORS=FEET+LIGHTS;
+
+function songLights(data, trail, seconds, volumes, eye) {
+  data[2]=data[3]=0;
+  if (!trail?.size) return;
+  data.fill(0,SONG*4,FEET*4);
+  const near=[];
+  for (const cell of trail) {
+    const {id,fx,fy,fz}=cell, n=cell.step%5, level=stoneLevel(cell,seconds);
+    const weight=Math.round(level*50);
+    if (!weight || id>=(FEET-SONG)*12) continue;
+    data[2]=1;
+    data[SONG*4+Math.floor(id/3)]+=(50*n+weight)*256**(id%3);
+    if (level>.18 && volumes)
+      volumes.line([fx,fy+.04,fz],[fx,fy+.13,fz],.85,palette[n],level*.16);
+    if (level>.55) {
+      cell.distance=eye ? (fx-eye.x)**2+(fy-eye.y)**2+(fz-eye.z)**2 : 0;
+      near.push(cell);
+    }
+  }
+  if (near.length>LIGHTS) near.sort((a,b)=>a.distance-b.distance);
+  data[3]=Math.min(LIGHTS,near.length);
+  for (let i=0;i<data[3];i++) {
+    const cell=near[i], k=(FEET+i)*4;
+    data[k]=cell.fx; data[k+1]=cell.fy; data[k+2]=cell.fz; data[k+3]=cell.id;
+  }
+}
+
+export function singingStone(out,data,id) {
+  if (!data[2] || id<0 || id>=(FEET-SONG)*12) return false;
+  const code=(data[SONG*4+Math.floor(id/3)] >> (id%3*8)) & 255;
+  if (!code) return false;
+  const ink=palette[Math.floor((code-1)/50)];
+  out[0]=ink[0]; out[1]=ink[1]; out[2]=ink[2]; out[3]=((code-1)%50+1)/50;
+  return true;
+}
 export const noStones=new Float32Array(4*STONE_VECTORS);
 noStones[0]=-1;
 export function glowStones() {
   const data=noStones.slice(), fx=new Float32Array(4*PAINT_VECTORS), ink=new Float32Array(4);
   const colors=keys.map(({k})=>data.subarray(4*k+4,4*k+7));
   const generations=new Array(PAD.count).fill(null);
+  palette.forEach((color,i)=>data.set(color,(COLORS+i)*4));
   let paint;
-  return (layer, pads, seconds, source, drop, volumes)=>{
+  return (layer, pads, seconds, source, drop, volumes, trail, eye)=>{
     if (layer<0) return noStones;
     data[0]=layer;
-    data[1]=0;
+    songLights(data,trail,seconds,volumes,eye);
+    data[1]=data[3] ? 1 : 0;
     if (source!==paint) { paint=source; generations.fill(null); }
     let sampled=false;
     for (const key of keys) {
@@ -156,22 +199,48 @@ export function stoneShader(wgsl) {
     ${v} slab=grain*mix(hue,inlay,band)+vec3f(bevel*.15);
     return vec4f(mix(vec3f(.11,.13,.17),slab,pane),pane*(.105+.875*power));
   }
+  ${wgsl?'fn songColor(id: i32) -> vec4f':'vec4 songColor(int id)'} {
+    if (id<0 || id>=${(FEET-SONG)*12} || ${stones}[0].z<.5) { return vec4f(0.); }
+    ${i} unit=int(${stones}[${SONG}+id/12][(id/3)%4]);
+    ${i} code=((unit>>${wgsl?'u32(8*(id%3))':'(8*(id%3))'}) & 255)-1;
+    if (code<0) { return vec4f(0.); }
+    return vec4f(${stones}[${COLORS}+code/50].rgb,float(code%50+1)*.02);
+  }
+  ${wgsl?'fn songPane(band: f32, c: vec3f) -> vec4f':'vec4 songPane(float band, vec3 c)'} {
+    ${i} id=int(2.*abs(band)+step(.5,-band))-2;
+    ${u} note=songColor(id);
+    return vec4f(c*(1.14+.42*note.rgb)+.42*note.rgb,note.a*.81);
+  }
+  ${wgsl?'fn floorBounce(p: vec3f) -> vec3f':'vec3 floorBounce(vec3 p)'} {
+    ${wgsl?'var light':'vec3 light'}=vec3f(0.);
+    for (${wgsl?'var n':'int n'}=0; n<int(${stones}[0].w); n++) {
+      ${u} foot=${stones}[${FEET}+n];
+      ${v} delta=p-foot.xyz;
+      ${f} d=dot(delta.xz,delta.xz);
+      if (delta.y>.015 && delta.y<2. && d<1.21) {
+        ${u} note=songColor(int(foot.w));
+        light+=note.rgb*note.a*(1.-smoothstep(.04,1.21,d))*(1.-smoothstep(.1,2.,delta.y));
+      }
+    }
+    return min(light,vec3f(1.));
+  }
   // The two neighbouring lights meet smoothly. Distance above the walk
   // attenuates the bounce and downward-facing facets catch more of it.
   ${wgsl?'fn underLight(p: vec3f, normal: vec3f, eye: vec3f, upAxis: vec3f) -> vec3f':
     'vec3 underLight(vec3 p, vec3 normal, vec3 eye, vec3 upAxis)'} {
     ${f} h=p.y-${WALK.y};
     ${f} r=length(p.xz);
-    if (h<.002 || h>2.35 || abs(r-${PAD.r})>=1.66) { return vec3f(0.); }
+    ${f} facing=dot(normal,upAxis)*sign(dot(normal,eye))/max(1e-9,length(normal));
+    ${v} floorLight=floorBounce(p)*(.41+.25*facing);
+    if (h<.002 || h>2.35 || abs(r-${PAD.r})>=1.66) { return floorLight; }
     ${f} place=keyPlace(p.xz);
     ${i} k=int(floor(place))%${PAD.count};
     ${u} a=${stones}[1+k];
     ${u} b=${stones}[1+(k+1)%${PAD.count}];
     ${v} tint=mix(a.rgb*a.w,b.rgb*b.w,smoothstep(.12,.88,fract(place)));
     ${f} pool=1.-smoothstep(.71,1.66,abs(r-${PAD.r}));
-    ${f} facing=dot(normal,upAxis)*sign(dot(normal,eye))/max(1e-9,length(normal));
     ${f} falloff=(1.-smoothstep(1.45,2.35,h))/(1.+1.12*h*h);
-    return tint*pool*falloff*(.57+.38*facing);
+    return floorLight+tint*pool*falloff*(.57+.38*facing);
   }`;
   return wgsl ? code.replaceAll('int(','i32(').replaceAll('float(','f32(')
     : code.replaceAll('vec2f','vec2').replaceAll('vec3f','vec3').replaceAll('vec4f','vec4');
@@ -198,16 +267,26 @@ export function stonePixel(out, stones, x, z, pixels, at) {
   out[3]=pane*(.105+.875*power);
 }
 
+const tone=new Float32Array(4);
 export function underLight(out, stones, x, y, z, offset=0) {
+  let lit=false;
+  out[offset]=out[offset+1]=out[offset+2]=0;
+  for (let n=0;n<stones[3];n++) {
+    const k=4*(FEET+n), h=y-stones[k+1], d=(x-stones[k])**2+(z-stones[k+2])**2;
+    if (h<=.015 || h>=2 || d>=1.21 || !singingStone(tone,stones,stones[k+3])) continue;
+    const weight=tone[3]*(1-smooth((d-.04)/1.17))*(1-smooth((h-.1)/1.9));
+    for(let c=0;c<3;c++) out[offset+c]=Math.min(105,out[offset+c]+105*tone[c]*weight);
+    lit=true;
+  }
   const h=y-WALK.y;
-  if (h<.002 || h>2.35) return false;
+  if (h<.002 || h>2.35) return lit;
   const r=Math.sqrt(x*x+z*z);
-  if (Math.abs(r-PAD.r)>=1.66) return false;
+  if (Math.abs(r-PAD.r)>=1.66) return lit;
   const place=(Math.atan2(x,z)-start)/PAD.turn+PAD.count;
   const k=Math.floor(place)%PAD.count, a=4*(1+k), b=4*(1+(k+1)%PAD.count);
   const mix=smooth((place-Math.floor(place)-.12)/.76);
   const pool=1-smooth((Math.abs(r-PAD.r)-.71)/.95);
   const power=145*pool*(1-smooth((h-1.45)/.9))/(1+1.12*h*h);
-  for (let c=0;c<3;c++) out[offset+c]=power*(stones[a+c]*stones[a+3]*(1-mix)+stones[b+c]*stones[b+3]*mix);
+  for (let c=0;c<3;c++) out[offset+c]+=power*(stones[a+c]*stones[a+3]*(1-mix)+stones[b+c]*stones[b+3]*mix);
   return true;
 }

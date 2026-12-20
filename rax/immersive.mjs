@@ -159,6 +159,11 @@ void main() {
     float k=floor(c.r*.5+.25);
     c.r-=2.*k;
     alpha*=k<1.5 ? .42 : (k-1.)/8.;
+  } else if (color.b>15.5) {
+    int id=int(floor((color.b-16.)*.5+.2));
+    c.b-=float(16+2*id);
+    vec4 note=songColor(id);
+    c=mix(c,c*(1.14+.42*note.rgb)+.42*note.rgb,note.a*.81);
   } else if (color.b>7.5 && stones[0].x>=0.) {
     vec2 mapped=place.xz*${RIM_SCALE};
     vec4 grain=textureLod(mineral,fract(mapped/3.4),0.);

@@ -45,7 +45,11 @@ const mineral = (i, k) => palette[Math.floor(hash(i, k, 8) * palette.length)];
 // normally. Undoing the rotation recovers the shared paint coordinates.
 const angles = Array.from({length:16}, (_, i) => i * Math.PI / 8);
 const grainCos = angles.map(Math.cos), grainSin = angles.map(Math.sin);
+// A second, signed band identifies a single playable cell. Keep offsets
+// integral so repeat, mineral grain and shared spray coordinates stay put.
+export const stoneBand = id => (id % 2 ? -1 : 1) * (1 + (id >> 1));
 export function flagstoneGround(u, v, out = [0, 0], at = 0) {
+  v -= Math.round(v / 32) * 32;
   const band = Math.round(u / 64);
   const cos = grainCos[band] ?? Math.cos(band * Math.PI / 8);
   const sin = grainSin[band] ?? Math.sin(band * Math.PI / 8);
@@ -62,7 +66,7 @@ export function flagstoneGroundShader(wgsl) {
     ${decl} band = floor(uv.x / 64. + .5);
     ${decl} angle = band * ${Math.PI / 8};
     ${decl} x = (uv.x - band * 64.) * 1.7;
-    ${decl} z = uv.y * 1.7;
+    ${decl} z = (uv.y - floor(uv.y / 32. + .5) * 32.) * 1.7;
     return ${vec}(cos(angle)*x + sin(angle)*z, -sin(angle)*x + cos(angle)*z);
   }`;
 }
@@ -72,18 +76,22 @@ export function flagstoneGroundShader(wgsl) {
 // edges use identical interpolation along the surface, including the bevel.
 const lipRun = BOWL_LIP+extraRun(BOWL_LIP);
 const lipY = bowlHeight(BOWL_LIP,0,PAINT_HALF);
+// The play surface and the bevel follow exactly the same seam.
+export function lipCrossing(a,b,r,s) {
+  const start=r+extraRun(r), t=(lipRun-start)/(s+extraRun(s)-start);
+  const x=a[0]+(b[0]-a[0])*t, z=a[2]+(b[2]-a[2])*t, k=BOWL_LIP/Math.hypot(x,z);
+  return [x*k,z*k,t];
+}
 function foldLip(vertices, colors, put, panelEdge) {
   const r = vertices.map(([x,,z])=>Math.sqrt(x*x+z*z));
   const outer = r.map(d=>d>BOWL_LIP);
   if (outer[0]===outer[1] && outer[1]===outer[2]) return put(vertices,colors);
   const cut = (i,j) => {
     const a=vertices[i], b=vertices[j];
-    const start = r[i]+extraRun(r[i]), end = r[j]+extraRun(r[j]);
-    const t = (lipRun-start)/(end-start);
+    const [x,z,t] = lipCrossing(a,b,r[i],r[j]);
     const mix = (x,y) => x+(y-x)*t;
-    const x=mix(a[0],b[0]), z=mix(a[2],b[2]), k=BOWL_LIP/Math.hypot(x,z);
     const dip = n => vertices[n][1]-bowlHeight(r[n],0,PAINT_HALF);
-    const point = [x*k, lipY+mix(dip(i),dip(j)), z*k];
+    const point = [x, lipY+mix(dip(i),dip(j)), z];
     const channel = s => Math.round(mix((colors[i]>>s)&255,(colors[j]>>s)&255));
     return [point, channel(16)<<16 | channel(8)<<8 | channel(0)];
   };
@@ -104,7 +112,7 @@ function foldLip(vertices, colors, put, panelEdge) {
 
 // colorAt(i, k) and bankInset address a stone by its stable seed coordinates.
 // `half`: the disc's radius. `heightAt(x, z)`: the floor's height there (the bowl). `court`: where the bank begins.
-export function flagstones(half, heightAt, { court = half, size = 1.3, stone, colorAt, bankFace, bankInset, socket, onlyCell, bowlPaint = false, bevel = true } = {}) {
+export function flagstones(half, heightAt, { court = half, size = 1.3, stone, colorAt, bankFace, bankInset, socket, onlyCell, song, bowlPaint = false, bevel = true } = {}) {
   const insets = Array.isArray(bankInset) ? bankInset : bankInset ? [bankInset] : [];
   const sockets = Array.isArray(socket) ? socket : socket ? [socket] : [];
   // The floor's profile, unrolled: the distance along it (s) for each radius (r), and back.
@@ -160,6 +168,7 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
     const sector = p => Math.floor(Math.atan2(p.u, p.v) * 12 / Math.PI);
     seeds.sort((a, b) => sector(a) - sector(b) || (a.u*a.u + a.v*a.v) - (b.u*b.u + b.v*b.v));
   }
+  let cell = 0;
   for (const seed of seeds) {
     if (onlyCell && onlyCell !== seed.socket && (onlyCell.i !== seed.i || onlyCell.k !== seed.k)) continue;
     const range = sockets.some(p => Math.hypot(seed.u-p.u,seed.v-p.v) < 6) ? 4 : 2;
@@ -182,6 +191,9 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
     cu /= poly.length; cv /= poly.length;
     // Corners in the order the floor turns (as view.mjs's rings were): by angle about the stone's middle.
     poly.sort((p, q) => Math.atan2(p[0] - cu, p[1] - cv) - Math.atan2(q[0] - cu, q[1] - cv));
+    const onBank = rOf(Math.hypot(cu, cv)) > court - size;
+    const offset = song ? 32*stoneBand(cell) : 0;
+    if (song) song.capture(cell++,cu,cv,poly,place,onBank);
     if (seed.socket) {
       const socket = seed.socket;
       // Match the split grout edges of adjacent bank stones.
@@ -200,7 +212,6 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
     const base = shade(panel?.color ?? colorAt?.(seed.i, seed.k) ?? stone ?? mineral(seed.i, seed.k), f), middle = shade(base, 1.025), edge = shade(base, .72);
     const tinted = (c) => { const r = Math.min(255, Math.round(((c >> 16) & 255) * warm)); return (r << 16) | (c & 0xffff); };
     const mid = tinted(middle), rimInk = tinted(edge), face = tinted(base);
-    const onBank = rOf(Math.hypot(cu, cv)) > court - size;
     const band = Math.floor(16 * hash(seed.i, seed.k, 5));
     const cos = grainCos[band], sin = grainSin[band];
     const center = [cu, cv];
@@ -210,7 +221,7 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
       // face, including triangles that straddle two different bank grades.
       const uv = vertices.map(([x,y,z]) => {
         const k = bowlPaint ? stoneScale(Math.hypot(x,z),y) : 1;
-        return [band * 64 + (cos*x - sin*z)*k/1.7, (sin*x + cos*z)*k/1.7];
+        return [band * 64 + (cos*x - sin*z)*k/1.7, offset + (sin*x + cos*z)*k/1.7];
       });
       triangles.push([...vertices, colors, uv]);
     };

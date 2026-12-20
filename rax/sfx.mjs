@@ -4,6 +4,7 @@ import { ObbySpeakers } from './obby-speakers.mjs';
 import { FlowerMusic } from './flower-music.mjs';
 import { WaterSynth, ringDrain, strike, clockBeep } from './water-sfx.mjs';
 import { WALK } from './bowl-walk.mjs';
+import { stoneMidi } from './stone-song.mjs';
 import { shower } from './meteors.mjs';
 import { SHIP_SEA, APPROACH, breaker, DRAIN_AT, WASH_END, drainStrength, drainSurface, DRAIN_RADIUS, incomingWave, oilWave, poolBeat } from './bowl-ship.mjs';
 import { seaDub, SINK_BPM } from './gait.mjs';
@@ -1014,6 +1015,41 @@ export class Sfx {
       play: (hz, duration, options) => { const o = this.voice(hz, duration, {...options, bus:gain}); if (o) tones.push(o); }};
     live.push(struck);
     return struck;
+  }
+  // Soft mallet on stone. Let the octave carry low notes on tiny speakers,
+  // then let the fifth above it die out first. A skate across the court
+  // must never steal a held piano voice or leave a panner for every stone.
+  stone(cell, strength, local = false) {
+    if (!this.ready || !(strength > 0)) return;
+    const a=this.audio, t=a.currentTime, out=this.instrumentOutput();
+    const active=this.stoneNotes ??= new Set();
+    if (active.size >= 9) {
+      const first=active.values().next().value;
+      const oldest=Array.from(active).find(n=>!n.local) || (local && first);
+      if (!oldest) return;
+      active.delete(oldest);
+      oldest.gain.gain.setTargetAtTime(0,t,.014);
+      for (const o of oldest.tones) o.stop(t+.07);
+    }
+    const pan=this.positionedOutput(cell,4,out,'equalpower');
+    const gain=a.createGain(), tones=[], strike={gain,tones,local};
+    active.add(strike);
+    gain.connect(pan);
+    const hz=hzOf(stoneMidi(cell.step)), high=cell.step/23;
+    const low=unit((180-hz)/125);
+    const level=(.012+.019*unit(strength))*(1-.45*high)*(local ? 1 : .78);
+    const sound=(ratio, amplitude, decay, attack) => {
+      const osc=this.voice(hz*ratio,decay,{volume:level*amplitude, type:'sine', bus:gain, attack});
+      tones.push(osc);
+    };
+    sound(1,1-.29*low,1.95-.65*high,.012);
+    sound(2,.28+.55*low,.95-.34*high,.007);
+    sound(3,.115+.31*low,.48-.21*high,.004);
+    tones[0].onended=()=>{
+      active.delete(strike);
+      gain.disconnect();
+      if (pan!==out && pan!==this.silent) pan.disconnect();
+    };
   }
   // 🎹 A key of the walkway's piano under a foot (0 is A0), held for as long as the foot is on it (2026-12-19, @jeffrey: "can the notes have sustain"): `id` is whose foot, and keyOff with it lets the note go. `voice` is what the room has the piano voiced as (VOICES below). A note nobody lets go is let go after KEY_HOLD seconds.
   keyOn(id, at, key, strength, place = key, voice = 'piano') {

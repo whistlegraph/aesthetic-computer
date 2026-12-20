@@ -7,7 +7,7 @@ import { flagstoneGround } from './flagstones.mjs';
 import { stoneGlow, unlit } from './bowl-light.mjs';
 import { GLOW_INK } from './skate-bowl.mjs';
 import { PAINT_SIZE, PAINT_TILE, PAINT_PAD, keyOf } from './bowl-paint.mjs';
-import { noStones, stonePixel, underLight } from './glow-stones.mjs';
+import { noStones, singingStone, stonePixel, underLight } from './glow-stones.mjs';
 import { groundScale, RIM_SCALE } from './bowl-surface.mjs';
 import { BankGrain, canvasInk, paintUniforms, PAINT_VECTORS, isSprayInk } from './bowl-texture.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
@@ -158,7 +158,7 @@ export class CanvasScene {
     const { vertices, uvs, triangleCount } = this.scene;
     const { depth: depthBuffer, worldNear } = this, keepNear = spatial || daylight;
     const smokeColor = new Float32Array(4), stoneUV = new Float64Array(6);
-    const pane=new Float32Array(4), bounce=new Float32Array(9);
+    const pane=new Float32Array(4), tone=new Float32Array(4), bounce=new Float32Array(9);
     const uplight=stones[1] && metal?.seaEye && waves && !blueprint;
     // Reconstruct the three world positions once per face. The character's
     // facets are small enough to interpolate the bounce across each one.
@@ -212,6 +212,8 @@ export class CanvasScene {
       // Share one set of corner coordinates across the thousands of stone
       // faces that need paint or pool lighting. Keep full precision for UVs.
       const walk = picture && layer === stones[0];
+      const band=stones[2] && picture && layer===flagstoneLayer ? Math.round(uvs[uv+1]/uvs[uv+2]/32) : 0;
+      const sounding=band && singingStone(tone,stones,2*Math.abs(band)-(band<0?1:2));
       const stonePaint = walk || (picture && layer === flagstoneLayer && (night || game || this.bowlPaint?.tiles.size));
       if (stonePaint) {
         for (let j = 0; j < 6; j += 2) {
@@ -397,6 +399,11 @@ export class CanvasScene {
           }
           if (walk) {
             r+=(pane[0]-r)*pane[3]; g+=(pane[1]-g)*pane[3]; bl+=(pane[2]-bl)*pane[3];
+          } else if (sounding) {
+            const power=tone[3]*.81;
+            r+=power*(r*.14+tone[0]*(107+.42*r));
+            g+=power*(g*.14+tone[1]*(107+.42*g));
+            bl+=power*(bl*.14+tone[2]*(107+.42*bl));
           } else if (lit) {
             r+=(u*bounce[0]+v*bounce[3]+w*bounce[6])*(1-.68*r/255);
             g+=(u*bounce[1]+v*bounce[4]+w*bounce[7])*(1-.68*g/255);

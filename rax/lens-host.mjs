@@ -377,6 +377,7 @@ ${stoneShader(true)}
       }
       c=mix(c,paint.rgb,paint.a);
       if (walk) { pane=vec4f(c*(.24+1.24*tex.a),pane.w); }
+      else if (at==i32(layer.flagstone) && layer.stones[0].z>.5) { pane=songPane(floor(uv.y/32.+.5),c); }
     }
     if (layer.daylight < .5 && at == i32(layer.metal) && c.r < 1.5 && out.screen.r < .5) { c = metallic(c, tex.g, in.at, in.tex.z, slope); }
     // Surface tags stay below both scan (.2) and outline (.5) thresholds.

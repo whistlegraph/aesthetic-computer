@@ -619,6 +619,11 @@ the bend at the coping, and the walkway continues at the same pitch.
 Brush sizes and drips use distance along the stone. The raised platforms
 keep their own flat 1024 × 1024 map.
 
+Each flagstone in the bowl has a fixed note. Follow a fading trail to
+play the same melody again. The low notes start by the trampoline and
+climb the banks from G1 to D6, using the wind bells’ G, A, B, D and E.
+You hear other players’ steps from the stones they cross.
+
 The 56 stones around the bowl form a piano. Stand on a stone to hold
 its note. Spray paint on the walkway to tint the light it casts up onto
 you. The glow fades when the last player steps off.

@@ -2076,6 +2076,7 @@ function receivePads(run,tick,ack,life,now) {
 const stepChimes = windChimes();
 const ringBell = (at, step, strength, hand) => sfx.windBell(at, step, strength, hand);
 let pianoVoice = 'piano'; // 🎛️ what the room has the walkway's piano voiced as (bell-grip.mjs PIANO_VOICES)
+const ringStone = (cell, strength, id) => sfx.stone(cell, strength, id === seat);
 const stepPads = musicPads(), ringPad = (at, step, strength, place, id) => sfx.keyOn(id, at, step, strength, place, pianoVoice), releasePad = id => sfx.keyOff(id);
 sfx.onScore = (hz) => scoreNote(zoomNotes, hz, performance.now()); // 🎼 (what the camera's line sings is marked on the bottom line)
 const mouseSound = new MouseSound(sfx, { locked: () => document.pointerLockElement === canvas }).attach(document);
@@ -10139,7 +10140,8 @@ function step(now, xr) {
       }
       chimes = stepChimes(worldClock/1000, weather, ocean, placeOf(room), listening ? ringBell : null, held);
       chimes.pads = stepPads(worldClock/1000, bodies, listening ? ringPad : null, releasePad);
-    }
+      chimes.stones = view.stoneSong.step(worldClock/1000, bodies, listening ? ringStone : null);
+    } else view.stoneSong.reset();
     if (listening && ocean) {
       sfx.poolClock(ocean.wash);
       sfx.drain(ocean.wash);

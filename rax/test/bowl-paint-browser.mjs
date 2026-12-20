@@ -48,6 +48,25 @@ window.keyLight=async(color,pressed)=>{
     return [(1+q.x)/2,(1-q.y)/2];
   });
 };
+window.floorLight=async mode=>{
+  const p={x:0,y:CFG.eyeHeight,z:6,onGround:true}, q={...p,x:2};
+  const camera={x:.65,y:4,z:3,yaw:0,pitch:-53};
+  const chimes=[], windSeconds=Date.UTC(2026,11,13)/1000+99;
+  const song=view.stoneSong, both=new Map([[1,p],[2,q]]);
+  song.reset();
+  if (mode>0) song.step(windSeconds-1,both);
+  chimes.stones=song.step(windSeconds,mode===1 ? both : new Map());
+  if (mode===2) song.step(windSeconds+1,new Map());
+  for (let i=0;i<2;i++) {
+    view.render({players:[],seat:-1,me:null,half:STAGE_HALF,roomKey:STAGE,roof:true,stageScheme:'practice',camera,
+      chimes,windSeconds:windSeconds+(mode===2 ? 1 : 0),worldTime:10,bare:true,shadows:false,bowlPaint:new BowlPaint(),sunAt:0});
+    await new Promise(requestAnimationFrame);
+  }
+  return [p,q,{...p,x:-1.7}].map(body=>{
+    const {x,y,z}=song.under(body), at=window.raxProjector.project(x,y,z);
+    return [(1+at.x)/2,(1-at.y)/2];
+  });
+};
 window.draw=async(mode)=>{
   if (mode.ink==='blank') paint=new BowlPaint();
   else if (mode.ink) {
@@ -113,10 +132,10 @@ window.draw=async(mode)=>{
     paint.generation++;
   }
   if(mode==='region' || mode==='sharp') {
-    // First the middle and a clipped rectangular edge, then the rest
-    // of the atlas. Fixed ages also work on slow software GPUs.
+    // The larger trampoline covers the middle page. Pick the first
+    // adjacent strip of visible court and a clipped rectangular edge.
     for(const [i, ids] of pageTiles.entries()) {
-      if (mode==='region' && i!==Math.floor(PAGE_COUNT/2) && i!==Math.floor(PAGE_GRID/2)) continue;
+      if (mode==='region' && i!==Math.floor(PAGE_COUNT/2)+PAGE_GRID && i!==Math.floor(PAGE_GRID/2)) continue;
       mergeRegion(paint,i,new Map(ids.map(id=>[id,detail.get(id)])),-Infinity);
     }
   }
@@ -226,8 +245,7 @@ try {
       assert.ok(far<100,backend+' keeps the glow near the spray');
       if (blank) assert.ok(spill>100,backend+' lights the neighbouring stone');
     }
-    const key=async (color,pressed,name)=>{
-      const points=await page.evaluate(args=>keyLight(...args),[color,pressed]);
+    const samples=async (points,name)=>{
       const prefix=process.env.RAX_BOWL_PAINT_CAPTURE;
       const {data}=PNG.sync.read(await page.screenshot({path:prefix && prefix+'-'+backend+'-key-'+name+'.png'}));
       return points.map(([u,v])=>{
@@ -239,6 +257,7 @@ try {
         return rgb.map(Math.round);
       });
     };
+    const key=async (color,pressed,name)=>samples(await page.evaluate(args=>keyLight(...args),[color,pressed]),name);
     const idle=await key(null,false,'idle'), dry=await key(null,true,'dry');
     const red=await key(0xff2136,true,'red'), blue=await key(0x116dff,true,'blue');
     console.log(backend,{idle,dry,red,blue});
@@ -247,6 +266,15 @@ try {
     assert.ok(red[1][0]>blue[1][0]+16 && blue[1][2]>red[1][2]+16,backend+' casts painted light onto the player');
     assert.ok(blue[1][2]-red[1][2]>blue[2][2]-red[2][2],backend+' lights the body from below');
     assert.ok(Math.abs(dry[3][0]-idle[3][0])<18,backend+' leaves the next key at rest');
+    const floor=async mode=>samples(await page.evaluate(n=>floorLight(n),mode),'floor-'+mode);
+    const before=await floor(0), lit=await floor(1), fading=await floor(2);
+    const energy=rgb=>rgb[0]+rgb[1]+rgb[2];
+    console.log(backend,{before,lit,fading});
+    for (const i of [0,1]) {
+      assert.ok(energy(lit[i])>energy(fading[i])+35,backend+' holds both players’ stones');
+      assert.ok(energy(fading[i])>energy(before[i])+35,backend+' remembers the path');
+    }
+    assert.ok(Math.abs(energy(lit[2])-energy(before[2]))<35,backend+' keeps the rest of the floor quiet');
     const clean = await count(0), painted = await count(1);
     if (backend !== 'canvas2d') {
       assert(await count(5) > clean+50, backend+' restores the dense bowl');

@@ -40,6 +40,7 @@ import { GRIP, gripPose } from './obby-grip.mjs';
 import { obbySocket, obbyStones } from './obby-stones.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
+import { StoneSong } from './stone-song.mjs';
 import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL_SPEAKER, STONE_INLAY } from './bowl-walk.mjs';
 import { paintCase, paintGlass } from './no-paint-model.mjs';
@@ -955,7 +956,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const layer = textures.resolve(key);
     if (key === MATERIAL.metal && layer >= 0) visibleMetal = true;
     if (key === roofMaterial) roofLayer = layer;
-    if (key === flagstoneMaterial) flagstoneLayer = layer;
+    if (key === flagstoneMaterial) projector.flagstoneLayer = flagstoneLayer = layer;
     if (key === MATERIAL.cloth) softLayers[0] = layer; else if (key === MATERIAL.flesh) softLayers[1] = layer; else if (key === MATERIAL.bone) softLayers[2] = layer;
     if (key===stoneMaterial) stoneLayer=layer;
     return layer;
@@ -1221,6 +1222,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return [x*k/15 + (bowl?4:0), z*k/15];
   }) });
   // (✂️ `cut`: boxes taken out of it, cuts.mjs; `only`: just what was in them, the piece that falls away.)
+  const stoneSong = new StoneSong();
   let tileMesh, returnStones;
   const stoneScreens = new Map([
     ['pool-panel', {face:'dial', hz:20}],
@@ -1273,7 +1275,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           faces.face(a,b,c,panel,inks);
         });
         const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, {
-          court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS, bowlPaint:bowl,
+          court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS, bowlPaint:bowl, song:bowl && stoneSong,
           socket: bowl && [SERVE, OBBY_BUTTON, FLOWER_BUTTON, RACK, HEADS_BUTTON, ROCKET_BUTTON, JUNGLE_STONE], bevel,
         });
         if (tiles) {
@@ -13742,7 +13744,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
     }
     const presentAt = performance.now();
-    const stones = lightWalk(projector.walkLayer, chimes?.pads, windSeconds, paintedBowl, paintDrop, volumes);
+    const stones = lightWalk(projector.walkLayer, chimes?.pads, windSeconds, paintedBowl, paintDrop, volumes, chimes?.stones, eye);
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash,
       stones, textures.picture(walkMaterial), paintedBowl);
     else {
@@ -13855,7 +13857,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (host.present({ hudRuns: projector.hudRuns, clear: [...rgb(SIGNAL_GROUND), 1], lens: null }) !== false) onSubmit?.();
   }
   return {
-    canvas,
+    canvas, stoneSong,
     // ⏱️ Each frame's drawing is timed (eased): when it runs long the lens
     // halves edges less finely and, longer still, the shadows are left out,
     // so a heavy view is a plainer picture and never a stopped one.

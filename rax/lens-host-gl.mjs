@@ -352,6 +352,7 @@ void main() {
       }
       c=mix(c,paint.rgb,paint.a);
       if (walk) pane=vec4(c*(.24+1.24*texel.a),pane.w);
+      else if (at==flagstone && stones[0].z>.5) pane=songPane(floor(uv.y/32.+.5),c);
     }
     if (!daylight && at == int(metal) && c.r < 1.5 && screen < .5) c = metallic(c, texel.g, vAt, vTex.z, slope);
   }
