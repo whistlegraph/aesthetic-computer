@@ -31,7 +31,11 @@ function linkTitle(linked) {
   markTitle();
 }
 
-const show = (agents) => linkTitle(agents.length > 0);
+// 🤝 One link for the window: a world under the page reads the count here instead of opening its own (rax/client.mjs `linkAgents`).
+const show = (agents) => {
+  window.acAgentPresence = { room: currentRoom, agents: agents.length, linked: !!socket };
+  linkTitle(agents.length > 0);
+};
 
 function connect(room) {
   const dev = location.hostname === "localhost";

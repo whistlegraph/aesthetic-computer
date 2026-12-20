@@ -3325,6 +3325,8 @@ const $commonApi = {
             if (!Number.isFinite(serverTime)) throw Error("Invalid network clock response");
 
             networkClock.observe(t0, t1, serverTime);
+            // 🕰️ One network clock for the window: the page keeps this offset where a world under it can read it (bios.mjs `acClock`).
+            send({ type: "clock:offset", content: networkClock.now() - monotonicEpoch() });
             clockFetching = false;
             return true;
           });
@@ -12257,6 +12259,9 @@ async function makeFrame({ data: { type, content } }) {
     fpsHud.split = content.split;
     fpsHud.native = content.native || null; // The graph shows long frames itself.
     fpsHud.gc = 0;
+    // 🧮 This worker's share of the page's one frame record (bios.mjs `acRuntime`), also when its own readout is not drawn.
+    workTimeRoll();
+    if (workTime.last) send({ type: "fps:work", content: workTime.last });
     return;
   }
 

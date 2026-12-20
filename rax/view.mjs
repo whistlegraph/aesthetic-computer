@@ -11069,12 +11069,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (lanes.ballHolds) w.push({ icon: 'bang', label: 'hold', text: String(lanes.ballHolds), ink: BAD });
         }
       }
-      // 🧮 The page this world sits in, so one panel reads for the whole window: its display frames, frames over 50 ms, collections and memory.
+      // 🧮 The page this world sits in, so one panel reads for the whole window: its display frames, the worker's busy share and paint time, frames over 50 ms and memory.
       if (pageStats && !seats) {
         const p = group('page'), full = 60; // (the prompt's own loop aims at 60)
         p.push({ icon: 'clock', label: 'ac', value: Math.min(1, pageStats.fps / full), text: Math.round(pageStats.fps) + 'fps', ink: grade(1.45 - Math.min(1, pageStats.fps / full)) });
+        if (pageStats.work) {
+          p.push({ icon: 'fast', label: 'wk', value: pageStats.work.busy, text: Math.round(pageStats.work.busy * 100) + '%', ink: grade(pageStats.work.busy) });
+          p.push({ icon: 'box', label: 'pnt', value: Math.min(1, pageStats.work.paintMs / 16.7), text: pageStats.work.paintMs.toFixed(1) + 'ms', ink: grade(pageStats.work.paintMs / 16.7) });
+        }
         if (pageStats.long) p.push({ icon: 'bang', label: 'long', text: pageStats.long + ' ' + pageStats.worstMs + 'ms', ink: WARN });
-        if (pageStats.gc >= .5) p.push({ icon: 'wave', label: 'gc', value: Math.min(1, pageStats.gc / 10), text: pageStats.gc.toFixed(1), ink: grade(pageStats.gc / 10) });
         if (pageStats.mb) p.push({ icon: 'grid', label: 'mem', value: Math.min(1, pageStats.mb / 4096), text: pageStats.mb >= 1024 ? (pageStats.mb / 1024).toFixed(1) + 'G' : Math.round(pageStats.mb) + 'M' });
       }
       if (debugRate !== null || (physicsDebug && !seats)) {

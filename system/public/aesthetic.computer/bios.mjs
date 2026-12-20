@@ -2055,7 +2055,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       // 🧮 One record of this page's frames for every meter on it: the worker's readout below, and a world
       // under or over the paper, which shows these rows in its own panel (rax/client.mjs `pageStats`).
       window.acRuntime = { at: now, page: { fps: hudStats.rafs / seconds,
-        long: hudStats.long, worstMs: Math.round(hudStats.worst), gc: hudStats.gc / seconds,
+        long: hudStats.long, worstMs: Math.round(hudStats.worst), gc: hudStats.gc / seconds, work: hudStats.work || null,
         mb: ["web", "gpu", "app"].reduce((sum, name) => sum + (native?.[name]?.mb || 0), 0) || native?.heapMB || 0 } };
       hudStats.rafs = 0;
       try { send({ // The worker may not be up yet at boot.
@@ -17107,6 +17107,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         if(caption)contentHudLabel.setAttribute("aria-label",caption.replace(/:bpm\d+(?:\.\d+)?/,":bpm"+content.bpm));
       }
       dispatchEvent(new CustomEvent("ac-merry-tempo",{detail:content}));
+      return;
+    }
+    // 🧮 The worker's busy share and paint time, for the page's one frame record.
+    if (type === "fps:work") { hudStats.work = content; return; }
+    // 🕰️ The worker's network clock, kept on the window: a world under the paper tells the time by it instead of asking again (rax/client.mjs `syncClock`).
+    // (The page's own monotonic epoch stands in for the worker's: both count from the same wall clock.)
+    if (type === "clock:offset") {
+      if (Number.isFinite(content)) window.acClock = { offset: content, now: () => performance.timeOrigin + performance.now() + content };
       return;
     }
     if (type === "fps:hud:box") {

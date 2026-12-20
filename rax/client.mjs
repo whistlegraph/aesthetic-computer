@@ -969,6 +969,13 @@ const agentLink = { room: null, socket: null, agents: 0, tryAt: 0 };
 function linkAgents(handle, now) {
   const room = String(handle || '').toLowerCase().replace(/^@/, '');
   const fits = /^[a-z0-9_-]{1,32}$/.test(room) && !/^(localhost|127\.)/.test(location.hostname);
+  // 🤝 Under the prompt the page already holds this handle's link (lib/agent-presence.mjs): read its count and open no second socket.
+  const shared = hosted && fits ? sameOriginHost()?.acAgentPresence : null;
+  if (shared?.linked && shared.room === room) {
+    try { agentLink.socket?.close(); } catch {}
+    Object.assign(agentLink, { room, socket: null, agents: shared.agents, tryAt: 0 });
+    return;
+  }
   if (agentLink.room !== (fits ? room : null)) {
     try { agentLink.socket?.close(); } catch {}
     Object.assign(agentLink, { room: fits ? room : null, socket: null, agents: 0, tryAt: 0 });
@@ -2220,6 +2227,9 @@ let clockOffset = null;
 let netClock = false;
 const CLOCK_URL = /(^|\.)aesthetic\.computer$/.test(location.hostname) ? '/api/clock' : 'https://aesthetic.computer/api/clock';
 async function syncClock() {
+  // 🕰️ Under the prompt the page already keeps the network's time (bios.mjs `acClock`): one clock for the window, and no asking twice.
+  const shared = hosted && sameOriginHost()?.acClock;
+  if (shared) { clockOffset = shared.now() - Date.now(); netClock = true; return; }
   let best = null;
   for (let n = 0; n < 5; n++) {
     try {
