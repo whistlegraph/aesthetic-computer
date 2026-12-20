@@ -1,7 +1,7 @@
 // FF 0 is the sign on the stone. The simulation and the view always pose
 // the same painted strokes for each of the living sculptures.
 import { FLOWER_COUNT, flowerModel, flowerLevel } from './flower-cast.mjs';
-import { finishFlower, skinFlower } from './flower-finish.mjs';
+import { finishFlower, skinFlower, glowFlower, plainFlower } from './flower-finish.mjs';
 export { FLOWER_COUNT, flowerTitle } from './flower-cast.mjs';
 import { WINDUP, flowerPose, flowerRig, parts as names } from './flower-rig.mjs';
 
@@ -236,7 +236,7 @@ function fragments(f,i) {
     const local=v.map((n,k) => k%6 < 3 ? n-middle[k%6] : n);
     let depth=0;
     for (let k=2; k<local.length; k+=6) depth=Math.max(depth, local[k]);
-    return {x:middle[0],y:middle[1],z:middle[2],mesh:local,rest:depth+.01};
+    return {x:middle[0],y:middle[1],z:middle[2],mesh:plainFlower(local),rest:depth+.01};
   });
   detached.set(pose,pieces);
   return pieces;
@@ -273,11 +273,16 @@ export function drawFlower(draw, f, time, eye, {frame,shaders,pulse}={}) {
       if (age < FALL_SECONDS) fall(draw,f,i,age);
       return;
     }
-    const {mesh,marks}=ready ? frame.parts[i] : rig.part(i,age<.07);
-    if (f.number && eye && age>=.07) {
+    const flash=age<.07;
+    const {mesh,marks}=ready ? frame.parts[i] : rig.part(i,flash);
+    if (f.number && eye && !flash) {
       const part=flowerModel(f.number).parts[i];
       if (shaders) skinFlower(mesh,part,pose,pulse);
       else finishFlower(mesh,part.runs,pose,rig.mouth,eye);
+    } else if (eye && shaders) {
+      if (flash) glowFlower(mesh);
+      else plainFlower(mesh); // Unnumbered recordings have no pattern coordinates.
+      if (marks) plainFlower(marks);
     }
     draw(mesh,0,0,z,0,0,size,0);
     if (marks) draw(marks,0,0,z,0,0,size,0);

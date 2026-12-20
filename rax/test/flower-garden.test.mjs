@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
 import { Projector } from '../project.mjs';
 import { drawFlowerGarden } from '../flower-garden.mjs';
-import { drawFlower, flowerTargets, plantFlower, FLOWER_COUNT } from '../freaky-flower.mjs';
+import { drawFlowerFire } from '../flower-fire.mjs';
+import { drawFlower, flowerTargets, flowerVolley, plantFlower, FLOWER_COUNT } from '../freaky-flower.mjs';
 import {
   skinOf, setSkin, SKIN_FLOATS, PETAL_SURFACE, EYE_SURFACE, STEM_SURFACE, FACE_SURFACE,
+  FLOWER_GLOW_SURFACE, FLOWER_INK_SURFACE,
 } from '../skin.mjs';
 
 const eye={x:.5,y:1.7,z:-8};
@@ -15,14 +17,20 @@ const garden=(f,t,still=false,sparse=false)=>{
   return calls;
 };
 const tris=calls=>calls.reduce((n,[mesh])=>n+mesh.length/18,0);
+function checkSurface(mesh,tag) {
+  const skin=skinOf(mesh);
+  assert.equal(skin.length,mesh.length/18*SKIN_FLOATS);
+  for (let i=0;i<skin.length;i+=SKIN_FLOATS) assert.equal(skin[i],tag);
+}
 
 test('each recording grows in shared instances that sway, settle and fade with the root',()=>{
   const seeds=new Set();
   for (let n=1;n<=FLOWER_COUNT;n++) {
     const f=plantFlower(1,n);
     assert.equal(garden(f,1).length,0);
-    const alive=garden(f,4);
-    assert.ok(tris(alive)>tris(garden(f,1.7)) && tris(alive)<=10*88+16*21);
+    const growing=garden(f,1.7), alive=garden(f,4);
+    assert.ok(tris(alive)>tris(growing) && tris(alive)<=10*88+16*21);
+    for (const [mesh] of growing) checkSurface(mesh,FLOWER_INK_SURFACE);
     const sparse=garden(f,4,false,true);
     assert.ok(tris(sparse)<=700 && tris(sparse)<.66*tris(alive));
     for(const [mesh,x,y,z] of sparse)
@@ -32,6 +40,7 @@ test('each recording grows in shared instances that sway, settle and fade with t
     for(const mesh of meshes) {
       assert.ok(mesh.length>0 && mesh.length%18===0 && mesh.every(Number.isFinite));
       assert.ok(alive.filter(a=>a[0]===mesh).length>=2);
+      checkSurface(mesh,FLOWER_INK_SURFACE);
     }
     seeds.add(meshes[1]);
     assert.notEqual(garden(f,4.2)[0][7],alive[0][7]);
@@ -42,6 +51,36 @@ test('each recording grows in shared instances that sway, settle and fade with t
   }
   assert.equal(seeds.size,FLOWER_COUNT);
   assert.equal(garden({startedAt:0},4).length,0); // FF 80
+});
+
+test('only the hit flash and fire seeds glow, from windup through flight',()=>{
+  const f=plantFlower(0,80);
+  const draw=time=>{
+    const frame={}, meshes=[];
+    flowerTargets(f,time,frame);
+    const mouth=drawFlower(mesh=>meshes.push(mesh),f,time,eye,{frame,shaders:true});
+    return {meshes,mouth};
+  };
+  f.hit[1]=1;
+  checkSurface(draw(1.02).meshes[1],FLOWER_GLOW_SURFACE);
+  checkSurface(draw(1.09).meshes[1],PETAL_SURFACE);
+  f.hp[1]=0;
+  checkSurface(draw(1.2).meshes[1],FLOWER_INK_SURFACE);
+
+  f.charge={at:2,windup:.8,seat:0,...eye};
+  const {mouth}=draw(2.7);
+  const seeds=[];
+  drawFlowerFire(mesh=>seeds.push(mesh),f,2.7,mouth);
+  f.ball=flowerVolley(f,f.charge,mouth,2.8);
+  f.charge=null;
+  drawFlowerFire(mesh=>seeds.push(mesh),f,3,mouth);
+  assert.equal(seeds.length,6);
+  for (const mesh of seeds) checkSurface(mesh,FLOWER_GLOW_SURFACE);
+});
+
+test('the original unnumbered recording uses plain ink, including its motion lines',()=>{
+  const f=plantFlower(0,0);
+  drawFlower(mesh=>checkSurface(mesh,FLOWER_INK_SURFACE),f,1,eye,{shaders:true});
 });
 
 test('animated ink and aiming share one pose and the pigment coordinates stay on the original paint',()=>{

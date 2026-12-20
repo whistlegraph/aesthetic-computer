@@ -11,7 +11,10 @@ export const GLOSS_SURFACE = -5, IRIDESCENT_SURFACE = -6;
 // Procedural pigments have UVs in the drawing's bind pose. Keep them
 // below the object finishes so they never consume a texture layer.
 export const PETAL_SURFACE=-7, STEM_SURFACE=-8, EYE_SURFACE=-9, FACE_SURFACE=-10;
-export const isFlowerSurface = tag => tag<=PETAL_SURFACE && tag>=FACE_SURFACE;
+export const FLOWER_GLOW_SURFACE=-17; // Fire seeds and the brief white flash on a hit.
+export const FLOWER_INK_SURFACE=-18; // Plain garden and detached strokes.
+export const isFlowerSurface = tag => (tag<=PETAL_SURFACE && tag>=FACE_SURFACE) ||
+  tag===FLOWER_GLOW_SURFACE || tag===FLOWER_INK_SURFACE;
 // 🐟 The pool wildlife's skins (pool-shader.mjs), below the flowers': scales, hide, a shell's plates, a jellyfish's bell, a fin.
 export const SCALE_SURFACE=-11, HIDE_SURFACE=-12, SHELL_SURFACE=-13, JELLY_SURFACE=-14, FIN_SURFACE=-15;
 export const isLifeSurface = tag => tag<=SCALE_SURFACE && tag>=FIN_SURFACE;

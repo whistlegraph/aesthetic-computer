@@ -38,7 +38,7 @@ import { reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
 import { glassShader, FULL } from './glass.mjs';
 import { oceanShader, dropletShader } from './bowl-ship.mjs';
-import { GLASS_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, PETAL_SURFACE, SCALE_SURFACE, finishShader } from './skin.mjs';
+import { GLASS_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, SCALE_SURFACE, finishShader } from './skin.mjs';
 import { lifeShader } from './pool-shader.mjs';
 import { flowerShader } from './flower-shader.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
@@ -360,12 +360,17 @@ void main() {
     }
     if (!daylight && at == int(metal) && c.r < 1.5 && screen < .5) c = metallic(c, texel.g, vAt, vTex.z, slope);
   }
-  // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
-  if (vTex.w < ${SCALE_SURFACE + .5} && c.r < 1.5) {
+  bool worldLit = ${LIT} && !daylight;
+  bool flower = flowerSurface(vTex.w) && c.r < 1.5;
+  float flowerShade = 1.;
+  if (flower) {
+    vec4 bloom = flowerFinish(c, cross(stoneDX, stoneDY), eyePoint, lamp, vTex.w,
+      vTex.xy/invZ, max(length(uvDX),length(uvDY)), up, sky, worldLit);
+    c = bloom.rgb; flowerShade = bloom.a;
+  } else if (vTex.w < ${SCALE_SURFACE + .5} && c.r < 1.5) {
     c = lifeFinish(c, cross(stoneDX, stoneDY), eyePoint, lamp, vTex.w, vTex.xy/invZ, max(length(uvDX),length(uvDY)));
-  } else if (vTex.w < ${PETAL_SURFACE + .5} && c.r < 1.5) {
-    c = flowerFinish(c, cross(stoneDX, stoneDY), eyePoint, lamp, vTex.w, vTex.xy/invZ, max(length(uvDX),length(uvDY)));
   } else if (vTex.w < ${GLOSS_SURFACE + .5} && c.r < 1.5) { c = objectFinish(c, cross(stoneDX, stoneDY), eyePoint, lamp, vTex.w); }
+  // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
   if (abs(vTex.w - (${GLASS_SURFACE}.)) < .5) c = glassPixel(vTex.xy / invZ, eyePoint, stoneDX, stoneDY, uvDX, uvDY, scale, shift, lamp, sky, glassCrop);
   if (abs(vTex.w - (${OCEAN_SURFACE}.)) < .5) { c = oceanPixel(vTex.xy / invZ, c, eyePoint, up, east, lamp, sky, zenith, seaEye, max(length(uvDX),length(uvDY))); }
   if (seaBend > 0.) {
@@ -381,18 +386,21 @@ void main() {
   if (screen < .5 && outColor.a >= .99)
     outColor.rgb += bevel * (vec3(.12, .20, .23) + .14 * outColor.rgb);
   // ☀️ (lens-host.mjs: the face, lit; how much of it is not the sun's goes beside the screens' mark, under a half.)
-  if (${LIT} && !daylight && screen < .5 && outColor.a >= .99 && invZ > .0008 && abs(vTex.w - (${GLASS_SURFACE}.)) > .5 && abs(vTex.w - (${OCEAN_SURFACE}.)) > .5) {
-    float worn = floor(vTex.w + .5);
-    vec4 s = sunlit(outColor.rgb, eyePoint, stoneDX, stoneDY, vTex.w < -1.5 || (textured && (worn == soft.x || worn == soft.y || worn == soft.z)));
-    outColor.rgb = s.rgb;
-    outScreen.r = s.a * .45;
+  if (worldLit && screen < .5 && outColor.a >= .99 && invZ > .0008 && abs(vTex.w - (${GLASS_SURFACE}.)) > .5 && abs(vTex.w - (${OCEAN_SURFACE}.)) > .5) {
+    if (flower) outScreen.r = flowerShade * .45;
+    else {
+      float worn = floor(vTex.w + .5);
+      vec4 s = sunlit(outColor.rgb, eyePoint, stoneDX, stoneDY, vTex.w < -1.5 || (textured && (worn == soft.x || worn == soft.y || worn == soft.z)));
+      outColor.rgb = s.rgb; outScreen.r = s.a * .45;
+    }
   }
   if (matchInk && ring > .5) {
     float hit = smoothstep(1.48,1.98,ballLight.w);
     outColor.rgb = mix(outColor.rgb*1.22+vec3(.03,.14,.115),vec3(.96,1.,.94),.87*hit);
   } else if (screen < .5 && (midnight > 0. || gameLight > 0.)) {
     vec3 p = seaEye + vec3(dot(eyePoint,east),dot(eyePoint,up),dot(eyePoint,cross(up,east)));
-    outColor.rgb = courtLight(outColor.rgb,p,textured && int(vTex.w+.5)==flagstone,midnight,gameLight,goalWave,ballLight);
+    float night = flower && worldLit ? .20*midnight : midnight;
+    outColor.rgb = courtLight(outColor.rgb,p,textured && int(vTex.w+.5)==flagstone,night,gameLight,goalWave,ballLight);
   }
   if (pane.w > 0.) {
     outColor.rgb = mix(outColor.rgb,pane.rgb,pane.w);

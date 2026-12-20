@@ -2,6 +2,7 @@
 // They never enter the hit mesh. Each plant in the bed instances the same
 // 3D pen path, even while it is growing.
 import { model } from './paint.mjs';
+import { plainFlower } from './flower-finish.mjs';
 import { flowerLevel } from './flower-cast.mjs';
 import { flowerSeeds } from './flower-seeds.mjs';
 import { flowerScore, flowerPulse } from './flower-score.mjs';
@@ -43,12 +44,13 @@ function seed(number) {
   });
   // Keep the full, resident mesh for the entire fight. Short prefixes
   // are shared too, only while the recording is drawing itself in.
-  return seeds[number]=ends.map(end=>end===plant.length ? plant : plant.subarray(0,end));
+  plainFlower(plant);
+  return seeds[number]=ends.map(end=>end===plant.length ? plant : plainFlower(plant.subarray(0,end)));
 }
 
 let tuft;
 function grass() {
-  return tuft??=model(({tri,quad})=>{
+  return tuft??=plainFlower(model(({tri,quad})=>{
     for (let j=0;j<7;j++) {
       const a=j*2.4, x=.39*Math.sin(a), z=.39*Math.cos(a);
       const h=.41+.18*Math.sin(j*8), side=.075+.015*Math.cos(j);
@@ -58,7 +60,7 @@ function grass() {
       quad(l,m,n,r,[0x142a34,green,green,0x184344]);
       tri(m,[1.82*x,h,1.48*z],n,[green,j%3 ? 0xd1ff57 : 0x77ffed,green]);
     }
-  });
+  }));
 }
 
 export function drawFlowerGarden(draw,f,time,light,still=false,sparse=false) {

@@ -1,6 +1,7 @@
 // A hot seed. The little sparks pull inward on the inhale and peel off
 // behind the same seed in flight. The nose points along the actual shot.
 import { model } from './paint.mjs';
+import { glowFlower } from './flower-finish.mjs';
 import { WINDUP } from './flower-rig.mjs';
 import { fireDirections, fireballAt, flowerVolley, FIRE_RADIUS } from './freaky-flower.mjs';
 
@@ -31,6 +32,7 @@ function seed(draw, from, dir, time, heat, flying, size=FIRE_RADIUS) {
       tri(at(i-.12,r,d),at(i+.12,r,d),at(i,r+.38,d+(flying ? -.85 : 0)),i%2 ? 0xff6424 : 0xffed65);
     }
   });
+  glowFlower(mesh);
   draw(mesh,x,y,z,0,0,radius,0,false);
 }
 
