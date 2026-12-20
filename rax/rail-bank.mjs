@@ -60,10 +60,10 @@ export function railCases({quad},distant) {
     const base=corners.map(([dx,dy])=>pad(dx*1.18,dy*1.12,.018));
     for (let i=0;i<4;i++) {
       const j=(i+1)%4;
-      quad(front[i],front[j],base[j],base[i],i===0 ? 0xaba799 : 0x393634);
-      quad(base[i],base[j],pad(...corners[j],.17),pad(...corners[i],.17),0x343230);
+      quad(front[i],front[j],base[j],base[i],i===0 ? 0x8b8b8b : 0x444444);
+      quad(base[i],base[j],pad(...corners[j],.17),pad(...corners[i],.17),0x444444);
     }
-    quad(...front,0x504e4a);
+    quad(...front,0x888888);
     for (const dy of [-13,13])
       quad(pad(-8*side,dy,-.016),pad(-2*side,dy,-.016),pad(10*side,0,-.016),pad(4*side,0,-.016),0xffedc3);
   }

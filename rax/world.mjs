@@ -1321,6 +1321,8 @@ export function rayBox(origin, dir, box, max = 1000) {
   for (const axis of ['x', 'y', 'z']) {
     const lo = box[`${axis}Min`],
       hi = box[`${axis}Max`];
+    // A water level has no side faces. Missing bounds would poison the nearest hit with NaN.
+    if (!(lo <= hi)) return Infinity;
     if (Math.abs(dir[axis]) < 1e-8) {
       if (origin[axis] < lo || origin[axis] > hi) return Infinity;
     } else {
@@ -1332,6 +1334,19 @@ export function rayBox(origin, dir, box, max = 1000) {
     }
   }
   return near;
+}
+
+// Test the whole wind streak, including a thin obstacle between its endpoints.
+// With velocity as the direction, the ray parameter is in seconds.
+export function moteBlocked(x, y, z, wind, seconds, boxes) {
+  const start = { x:x-wind.x*seconds, y:y-wind.y*seconds, z:z-wind.z*seconds };
+  for (const b of boxes) {
+    if ((x < b.xMin && start.x < b.xMin) || (x > b.xMax && start.x > b.xMax) ||
+        (y < b.yMin && start.y < b.yMin) || (y > b.yMax && start.y > b.yMax) ||
+        (z < b.zMin && start.z < b.zMin) || (z > b.zMax && start.z > b.zMax)) continue;
+    if (rayBox(start, wind, b, seconds) <= seconds) return true;
+  }
+  return false;
 }
 
 // Stop the airborne mist at the first solid, without projecting it onto the floor.

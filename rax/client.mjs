@@ -45,7 +45,7 @@ import { SPIN, spinRpm } from './spin.mjs';
 import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
-import { FLOWER_BUTTON, atFlower, stoneEnabled } from './bank-stone.mjs';
+import { FLOWER_BUTTON, atFlower, facesStone, stoneEnabled } from './bank-stone.mjs';
 import { RACK, atRack, rackApproach, saberFor, rival, duelCount, duelState, saberEvent, saberMove } from './raxette.mjs';
 import { DuelPlayback, canPlayDuel } from './raxette-playback.mjs';
 import { duelPreview } from './raxette-preview.mjs';
@@ -56,7 +56,7 @@ import { DRONE, NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
 import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
-import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
+import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH, BOWL_SCREEN_REACH } from './panel.mjs';
 import { poolPiece } from './pieces/pool-panel.mjs';
 import { stoneIdle, stoneScreensaver } from './stone-screen.mjs';
 import { oskiePiece, oskiePad, wideScreen } from './pieces/oskie-panel.mjs';
@@ -145,10 +145,10 @@ import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cli
 import { GIB_ROOM, partition, crossing as partitionCrossing } from './partitions.mjs';
 import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
-import { atServe } from './bowl-soccer.mjs';
+import { atServe, SERVE } from './bowl-soccer.mjs';
 import { BowlPlayback, canPlayFlight, visibleBall } from './raxball-playback.mjs';
 import { trackBall, trackStride } from './raxball-preview.mjs';
-import { atObby, obbyWalls, wingPrize } from './obby.mjs';
+import { atObby, obbyWalls, wingPrize, OBBY_BUTTON } from './obby.mjs';
 import { PadPlayback } from './obby-playback.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
@@ -520,6 +520,18 @@ function paintAct({event}) {
       choosePaint(paintPadAt(dock.cursor.x,dock.cursor.y));
   }
 }
+const facingStone = stone => facesStone(player,stone,view.aimForward());
+let readyStone = null;
+function wakeStone(stone) {
+  const hot = !dock && panels.hot?.panel;
+  const screen = hot && (hot.jukebox || hot.id === 'pool-panel') ? 'screen:' + hot.id : null;
+  const next = stone?.startsWith('paint-') ? 'no-paint' : stone || screen;
+  if (next && next !== readyStone && sfx.ready) {
+    sfx.ringMove(4);
+    sfx.voice(880,.09,{volume:.01,type:'sine',at:.04});
+  }
+  readyStone = next;
+}
 function wallStone(x,y) {
   if (seat < 0 || !practiceHere() || !player?.alive || typing() || dock || deckOut() ||
       radial.open || chalkMode || down || replay || deathShow) return null;
@@ -530,12 +542,12 @@ function wallStone(x,y) {
       const pad=pointedPaint(x,y);
       if (pad) return pad.id;
     }
-    if (stoneEnabled(active, 'saber') && !holding() && snapshot.duel?.startedAt == null && atRack(player)) return 'saber';
+    if (stoneEnabled(active, 'saber') && !holding() && snapshot.duel?.startedAt == null && atRack(player) && facingStone(RACK)) return 'saber';
     if (wingPrize(snapshot.items || [],player)) return 'wings';
-    if (!active && !snapshot.obby && atObby(player) && !snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return 'obby';
-    if (stoneEnabled(active, 'flower') && !holding() && (!snapshot.flower || flowerStage(snapshot.flower) !== 'down') && atFlower(player)) return 'flower';
+    if (!active && !snapshot.obby && atObby(player) && facingStone(OBBY_BUTTON) && !snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return 'obby';
+    if (stoneEnabled(active, 'flower') && !holding() && (!snapshot.flower || flowerStage(snapshot.flower) !== 'down') && atFlower(player) && facingStone(FLOWER_BUTTON)) return 'flower';
   }
-  if (!active && balls[0]?.panels?.phase === 'ready' && atServe(player)) return 'soccer';
+  if (!active && balls[0]?.panels?.phase === 'ready' && atServe(player) && facingStone(SERVE)) return 'soccer';
   return null;
 }
 let flowerPressUntil = 0;
@@ -3082,7 +3094,10 @@ function carry(elapsed, now, turned) {
     dock.t = clamp(dock.t + (dock.way * dt) / (dock.way > 0 ? dock.seconds : dock.seconds * 0.8), 0, 1);
     const e = smooth(dock.t);
     const returning = dock.way < 0 && dock.bodyAt && player;
-    const from = returning ? { ...dock.returnEye,
+    // After a respawn the old camera offset no longer belongs to this position.
+    const moved = returning ? Math.hypot(player.x - dock.bodyAt.x, player.y - dock.bodyAt.y, player.z - dock.bodyAt.z) : 0;
+    const from = moved > 8 ? { x: player.x, y: player.y, z: player.z, yaw: dock.headYaw, pitch: dock.headPitch, zoom: 1 }
+      : returning ? { ...dock.returnEye,
       x: dock.returnEye.x + player.x - dock.bodyAt.x, y: dock.returnEye.y + player.y - dock.bodyAt.y,
       z: dock.returnEye.z + player.z - dock.bodyAt.z } : dock.from;
     dock.eye = glide(from, dock.to, e);
@@ -8363,6 +8378,7 @@ function step(now, xr) {
   if (gamepad.zoomClick || (!gamepad.zoomHeld && !gamepad.zoomRelease)) boomSticked = false;
   // Capture the control's meaning before it acts (B may warp and X may leave a screen this frame).
   const stone = wallStone();
+  wakeStone(stone);
   const fencing = heldKind()==='saber';
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
     screen: !!aimedDisplay(), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
@@ -9825,8 +9841,13 @@ function step(now, xr) {
     if (!screenFingers.size) {
       panels.point(inside ? {panel:inside,...dock.cursor,t:dock.to.back} : dock || lockOn ? null : onPanel);
     }
-    // 🧩 A piece on a panel is aimed at from any distance, as anything that stands here is.
-    if (seen) { nearest = seen.t; focusObject = seen.panel.label ? panelFocus(seen.panel) : onPanel ? null : focusObject; }
+    if (seen) {
+      nearest = seen.t;
+      // Spectators can still enter a game from across the bowl.
+      if (seat >= 0 && seen.t > BOWL_SCREEN_REACH && bankPanels.includes(seen.panel)) focusObject = null;
+      else if (seen.panel.label) focusObject = panelFocus(seen.panel);
+      else if (onPanel) focusObject = null;
+    }
     // The floor square under the crosshair, within reach, if nothing nearer.
     floorAim = null;
     if (dir.y < -0.02 && player) {
@@ -10476,6 +10497,7 @@ function step(now, xr) {
           ...(((freeWalk && player.freeWalk) || player.monowheel) && { yaw: player.yaw, pitch: player.pitch, lookYaw: yaw, lookPitch: pitch }), duck: !!player.duck, crouchT: player.crouchT, onGround: player.onGround, vy: player.vy }
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
     debug: !!scheme() && debugBoxes,
+    airBoxes: fixedBoxes,
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleEffect: seat < 0 ? smooth(droneIdleWeight) : 0,
     camera: useMirror ? null : bowlGuest ? (eyeZoom === 1 ? spectatorShot : { ...spectatorShot, focalLength: spectatorShot.focalLength * eyeZoom }) : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? dockCamera(dock, seat < 0 ? droneRoll : 0) : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
@@ -10538,6 +10560,7 @@ function step(now, xr) {
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
     bowlScheme: (then || liveBowl())?.bowlScheme,
+    readyStone,
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: then ? then.obby : livePads || snapshot?.obby,
     obbyTick: then ? tick : padTick,
     padSpeakers: sfx.obbySpeakers.frame(connected && !then && livePads,padTick),

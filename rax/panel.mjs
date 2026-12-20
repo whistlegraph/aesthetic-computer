@@ -308,6 +308,7 @@ export function createPanel({ id, piece, cols = 64, rows = 96, host = {}, ...pla
 // 🖱️ The page's panels and the one virtual mouse on them. Each frame the page
 // says where its aim meets a panel (`point`); a press there is `press` then
 // `release`, or `tap` for a key or a button that has no letting go.
+export const BOWL_SCREEN_REACH = 7; // metres to focus a screen from the bank
 export const PANEL_REACH = 3; // metres: an arm and a lean
 const TAP_MS = 130;
 export function createPanels() {

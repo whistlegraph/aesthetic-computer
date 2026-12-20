@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match, HEAD } from '../match.mjs';
-import { HZ, CFG, bodyBox, wallsOf, cityBoxes, rayBox, spawn } from '../world.mjs';
+import { HZ, CFG, bodyBox, wallsOf, cityBoxes, rayBox, moteBlocked, spawn } from '../world.mjs';
 import { objectBoxes } from '../objects.mjs';
 import { ENEMIES } from '../enemies.mjs';
 import { rackFor } from '../armory.mjs';
@@ -9,6 +9,25 @@ import { PICKUP, WATCHER, KINDS, biteReach, headRadius, cube, still, moving, lin
 
 // 🔲 What the debugging layer draws is what the room's sums use: each test here sets the drawn shape against the room itself.
 const box = ({ xMin, xMax, yMin, yMax, zMin, zMax }) => ({ xMin, xMax, yMin, yMax, zMin, zMax });
+test('water without side faces cannot hide the next screen along a ray', () => {
+  const eye={x:0,y:1,z:0}, look={x:.6,y:0,z:.8};
+  const pool={water:true,yMin:-2,yMax:2};
+  const panel={xMin:1,xMax:4,yMin:0,yMax:2,zMin:2,zMax:3};
+  assert.equal(rayBox(eye,look,pool), Infinity);
+  assert.equal(Math.min(...[pool,panel].map(b=>rayBox(eye,look,b))), 2.5);
+});
+
+test('a wind streak stops at a thin wall or a player even when both ends are clear', () => {
+  const wind={x:10,y:0,z:0}, t=.16;
+  const wall={xMin:0,xMax:.03,yMin:0,yMax:2,zMin:-1,zMax:1};
+  assert.ok(moteBlocked(.8,1,0,wind,t,[wall]));
+  assert.ok(moteBlocked(-.8,1,0,{...wind,x:-10},t,[wall]));
+  assert.ok(!moteBlocked(.8,2.1,0,wind,t,[wall]));
+  assert.ok(!moteBlocked(2,1,0,wind,t,[wall]));
+  assert.ok(!moteBlocked(.8,1,0,{x:10,y:8,z:0},t,[{...wall,yMin:.9}]));
+  assert.ok(moteBlocked(.8,1,0,wind,t,[bodyBox({x:0,y:CFG.eyeHeight,z:0})]));
+});
+
 const stage = () => {
   const m = new Match(), seat = m.join();
   m.waves = true; m.random = () => 0.25;

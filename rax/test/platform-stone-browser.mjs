@@ -27,6 +27,8 @@ try {
   browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu'] });
   for (const backend of ['webgpu', 'webgl2', 'canvas2d']) {
     const page = await browser.newPage({ viewport: { width: 600, height: 360 } });
+    // The moving platforms are part of the full stage. The default bowl has no decks.
+    await page.addInitScript(() => { globalThis.process = {env: {RAX_FULL_STAGE: '1'}}; });
     const errors = [];
     page.on('pageerror', (e) => {
       errors.push(e.message);

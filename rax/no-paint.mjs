@@ -1,6 +1,6 @@
 // The square cartridge and its controls share one plane. Anchor the bottom
 // row at jumping height on the southeast bank, with positive side to the left.
-import {panelHit} from './panel.mjs';
+import {panelHit,BOWL_SCREEN_REACH} from './panel.mjs';
 import {STONE_TRIM} from './bowl-walk.mjs';
 const yaw = 146, rad = yaw * Math.PI / 180;
 const nx = Math.sin(rad), nz = Math.cos(rad);
@@ -55,7 +55,7 @@ export function canReachPad(body, pad) {
 // `at` receives the point struck, in the screen's own pixels, for the hand drawn there.
 export function aimPaintTarget(eye, ray, at) {
   if (!eye || !ray) return;
-  const hit=panelHit(paintScreen,eye,ray,7);
+  const hit=panelHit(paintScreen,eye,ray,BOWL_SCREEN_REACH);
   if (hit && at) { at.x=hit.x; at.y=hit.y; }
   if (hit) return paintPadAt(hit.x,hit.y) || paintScreen;
 }

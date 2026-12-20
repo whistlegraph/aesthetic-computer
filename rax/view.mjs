@@ -88,7 +88,7 @@ import { FLOWER_BUTTON, atFlower, stoneEnabled } from './bank-stone.mjs';
 import { RACK, MOVES } from './raxette.mjs';
 import { saberLines, timingLabel } from './raxette-preview.mjs';
 import { saberSocket, saberRack, drawSabers } from './saber-model.mjs';
-import { flowerSocket, flowerStone } from './stone-plug.mjs';
+import { flowerSocket, flowerStone, stoneMesh, stonePlane } from './stone-plug.mjs';
 import { drawFlowerFire } from './flower-fire.mjs';
 import { drawFlowerGarden } from './flower-garden.mjs';
 import { FLOWER_KIND, drawFlower, flowerStage, flowerStats, isFlowerGun, nextFlower, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
@@ -579,7 +579,7 @@ import {
   CFG, SKY_ENTRY_HEIGHT, spawnPoint,
   direction,
   muzzleOf, muzzleAt,
-  wallsOf, rayBox, roofBoxes,
+  wallsOf, rayBox, roofBoxes, bodyBox, moteBlocked,
   along,
   clamp,
   PLATFORM_DEPTH,
@@ -1236,6 +1236,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     textures.register(name, paint);
   }
   const drawCovers = stoneCover(flagstoneMaterial);
+  const stoneNormals = { soccer: stonePlane(SERVE).normal, flower: stonePlane(FLOWER_BUTTON).normal, saber: stonePlane(RACK).normal, obby: stonePlane(OBBY_BUTTON).normal };
+  let nudgeFor = null, nudgeAt = 0;
   const drawObby = obbyStones(flagstoneMaterial);
   const drawFlowerStone = flowerStone(flagstoneMaterial);
   const drawRack = saberRack(flagstoneMaterial);
@@ -1270,8 +1272,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
             railGlass(tri,cabinetAt('panel:rail-sock-hop').face,games.key,true)));
           // Sleeping glass takes the same light as the stone behind it.
           for (const stone of stoneScreens.values()) {
-            const rim = distant => model(mesh=>stone.wall ? paintCase(mesh,distant) : stone.cabinet
-              ? railCases(mesh,distant) : faces.dialRim(mesh.quad,distant));
+            const rim = distant => stone.wall || stone.cabinet
+              ? stoneMesh(flagstoneMaterial, mesh => (stone.wall ? paintCase : railCases)(mesh, distant))
+              : model(({quad}) => faces.dialRim(quad,distant));
             stone.rim = rim(false);
             stone.farRim = rim(true);
             const glass = ambient => model(({tri})=>stone.wall ? paintGlass(tri,stone.key,ambient) : stone.cabinet
@@ -4010,6 +4013,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const deckRows=new Float32Array(DECK_COUNT*16), deckStamps=[];
   let stoneBoards=null,deckSurface,deckView,deckReceiver=null,deckAt=-Infinity,deckTriangles=0;
   let bankReflection, bankDrawing = false;
+  let reflectionHold = false;
   const LIVE_MIRROR = typeof location !== 'undefined' && new URLSearchParams(location.search).has('mirror');
   const BANK_BUDGET = 2; // ms of tracing a frame for the bowl's reflection
   let mirrorSurface, mirrorView, mirrorDrawing = false, mirrorReady = false, mirrorAt = -Infinity;
@@ -4020,6 +4024,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let tileWall = null, tileView = false, glassDrawing = false, glassHold = false, glassAlone = false, glassSide = 1, glassShown = -Infinity, glassFrame = GLASS_FULL; // (`glassAlone`: the shape at hand is in the glass and nowhere else)
   let tileBackdrop, tileResident;
   const glassOnly = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) => {
+    if (reflectionHold) return;
     const wall = tileView && made === tileWall;
     if (wall && tileBackdrop) made = tileBackdrop;
     const kept = beyondGlass(made, glassSide, x, y, z, yaw, pitch, scale, roll, tileView, wall);
@@ -4041,6 +4046,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return out;
   };
   const reflect = (made,x,y,z,yaw,pitch,scale,roll) => {
+    if (reflectionHold) return;
     if (deckReceiver) {
       const clipped=aboveDeck(made,deckReceiver.yMax+.002,y,pitch,scale,roll);
       if (clipped) deckView.draw(clipped,x,y,z,yaw,pitch,scale,roll);
@@ -4371,11 +4377,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     bops = [], // bops landed, by seat
     combos = [], // 🔗 a chain in the air, by seat: [how many, worth] or 0
     debug = false, // 🔲 a game's hitboxes and numbers
+    airBoxes = null,
     hitboxes = null, // 🔲 { fixed, open }: with the debugging layer, what the body is moved against here (client.mjs fixedBoxes, openEdges), so every volume the room's sums use is drawn as lines (hitboxes.mjs)
     boomLength = 4, // how far back the third-person camera sits
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     bowlScheme = null,
+    readyStone = null,
     rockets = [], balloons = null, flower = null, flowerPaint, flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
     members = [], tagMembers = members, departures = [], gibEvent = null,
@@ -5346,8 +5354,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const flipping = firstPersonFlip(flyer); // (its spread still widens the sight's gap)
     // 24 mm short-axis gate. The same lens fits landscape and portrait camera tapes.
     const shotFov = camera?.focalLength > 0 ? (2 * Math.atan(12 / camera.focalLength) * 180) / Math.PI : undefined;
+    // A docked view moves with the ship. Fade out the offshore horizon correction on approach.
+    const deckHeld = camera?.face ? (seat >= 0 ? 0 : 1 - (camera.flat || 0)) : 1;
     const offshore = ship && !xr && (orbit>0 || (camera && !camera.liveFollow && freeLook))
-      ? clamp((Math.hypot(eye.x,eye.z)-WALK.outer)/12,0,1) : 0;
+      ? clamp((Math.hypot(eye.x,eye.z)-WALK.outer)/12,0,1) * deckHeld : 0;
     let balance=0;
     if (offshore) {
       const next=seaEye(course,eye,offshore);
@@ -5829,6 +5839,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const glassHere = GLASS_STANDS && ship && half === STAGE_HALF && !ledges;
     glassSide = glassDistance(eye.x,eye.z) >= 0 ? 1 : -1;
     if (qualityLevel >= 3) slowDevice = true;
+    reflectionHold = false;
     glassDrawing = !blueprint && glassHere && !glassBroken && !slowDevice && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxGlass !== false &&
       Math.abs(glassDistance(eye.x,eye.z)) > GLASS.thick && Math.hypot(eye.x - GLASS.x, eye.z - GLASS.z) < 90 &&
       !projector.unseen(glassMeshes().plain, GLASS.x, 0, GLASS.z, GLASS.yaw, 0, 1, 0);
@@ -6137,11 +6148,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
           finally { projector.thin = thin; projector.resident = resident; }
         }
         if (bowl && BARE_STAGE) {
-          drawCovers(draw, soccer, raxball, stoneEnabled(bowlScheme, 'soccer'));
-          drawFlowerStone(draw, flower, worldTime, stoneEnabled(bowlScheme, 'flower'));
-          drawRack(draw,duel,stoneEnabled(bowlScheme, 'saber'));
+          // Nudge the stone along the slope normal. Reduced motion gives it a fixed offset.
+          if (readyStone !== nudgeFor) { nudgeFor = readyStone; nudgeAt = now; }
+          const nudged = (name, normal) => {
+            if (readyStone !== name) return draw;
+            const d = reducedMotion?.matches ? .014 : .012 + .008 * Math.sin(now / 260) + .035 * Math.exp(-(now - nudgeAt) / 200);
+            return (mesh, x = 0, y = 0, z = 0, ...rest) => draw(mesh, x + normal.x * d, y + normal.y * d, z + normal.z * d, ...rest);
+          };
+          drawCovers(nudged('soccer', stoneNormals.soccer), soccer, raxball, stoneEnabled(bowlScheme, 'soccer'));
+          drawFlowerStone(nudged('flower', stoneNormals.flower), flower, worldTime, stoneEnabled(bowlScheme, 'flower'));
+          drawRack(nudged('saber', stoneNormals.saber),duel,stoneEnabled(bowlScheme, 'saber'));
           drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
-          padInk=drawObby(draw, obby, obbyTick, reducedMotion?.matches,
+          padInk=drawObby(nudged('obby', stoneNormals.obby), obby, obbyTick, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
             !xr && obby ? (x,y,z,radius,level)=>{
               // Only the down-firing cone moves the air. Keep the pen still
@@ -8395,51 +8413,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (age > 1) effects.splice(i, 1);
       else draw(blast, e.at.x, e.at.y, e.at.z, 0, 0, (0.2 + age * 1.5) * (e.size || 1));
     }
-    if (deckReceiver) {
-      const index=deckIndex(deckReceiver);
-      deckSurface.present({clear:sky},DECK_MIRROR_LAYER+index);
-      reflectionRows(deckReceiver,deckView,deckRows);
-      deckStamps[index]=now;deckAt=now;deckTriangles=deckSurface.scene.triangleCount;
-      deckReceiver=null;
-    }
-    const bankReady=bankDrawing;
-    if (bankDrawing) {
-      bankDrawing=false;
-      // ⏱️ (The bank's reflection is traced a few milliseconds a frame, BANK_BUDGET, and sent to the card only when a whole pass is done: bank-reflection.mjs.)
-      const bank = bankReflection.render(projector, backend === 'canvas2d', BANK_BUDGET);
-      if (bank.fresh) host.texture(BANK_LAYER, bank);
-    }
-    if (mirrorDrawing) {
-      mirrorDrawing = false;
-      mirrorSurface.present({ clear: sky, lens: { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 } });
-      mirrorAt = now;
-      mirrorReady = true;
-    }
-    if (glassDrawing) {
-      glassDrawing = false;
-      const lens = { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 };
-      let metal;
-      if (tileView && waterSheet && incomingWave(course.wash).age >= 4) {
-        // Composite the same surface after the swimmers in each view. The
-        // retained pool fits inside the glass, but the incoming wave can cross it.
-        const reflected = course.surge || course.wash.age < FULL_AT
-          ? beyondGlass(waterSheet, glassSide, 0, 0, 0, 0, 0, 1, 0, true) : waterSheet;
-        if (reflected) {
-          mirrorView.resident = tileResident;
-          mirrorView.poolSheet = reflected;
-          try { mirrorView.draw(reflected); } finally { mirrorView.resident = null; }
-        }
-        lens.sx = -mirrorView.sx;
-        lens.sy = mirrorView.sy;
-        metal = shineOf(lamp, !lamp ? .8 : lamp === sunNow ? 1 : .5, -1, mirrorView);
-        const { x, y, z } = mirrorView.eye;
-        metal.seaEye = [x,y,z];
-        metal.zenith = today ? rgb(today.zenith) : sky.slice(0, 3);
-      }
-      mirrorSurface.present({ tiles: tileView, clear: sky, lens, metal, softLayers });
-      if (tileView) tileSample = glassFrame;
-      glassShown = now;
-    }
+    // Keep HUD geometry out of the reflections. Submit them after the world panels.
+    reflectionHold = true;
     filmActors = null;
     const faceCorners = deckIn && wristDrawn && !xr ? wristCorners(wristDrawn, 0).map(v => projector.project(...v, EYE_NEAR)) : null;
     if (readingDisplay && lensNow) {
@@ -12729,6 +12704,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const cx = eye.x, cy = eye.y, cz = eye.z, when = Date.now() / 1000, day = sun(phase());
       const count = Math.round(motes.length * Math.min(1, 0.35 + (weather.wind || 0) / 8 + (weather.gust || 0) / 24));
       const r = projector.right, ink = phase() > 0.27 && phase() < 0.73 ? 0xf2f6ff : 0x9fb0d0;
+      const stops = [];
+      const addStop = b => {
+        if (b.water || b.round || !(b.xMin <= b.xMax)) return;
+        if (cx > b.xMin && cx < b.xMax && cy > b.yMin && cy < b.yMax && cz > b.zMin && cz < b.zMax) return;
+        if (b.xMax > cx-18 && b.xMin < cx+18 && b.zMax > cz-18 && b.zMin < cz+18 &&
+            b.yMax > cy-4 && b.yMin < cy+12) stops.push(b);
+      };
+      airBoxes?.().forEach(addStop);
+      objectBoxes(solidObjects, worldTime).forEach(addStop);
+      for (let i=0; i<players.length; i++) {
+        const p = players[i];
+        if (p && p.alive !== false && i !== seat && p !== me) addStop(bodyBox(p));
+      }
       const m = model(({ quad }) => {
         for (let i = 0; i < count; i++) {
           const f = motes[i];
@@ -12740,6 +12728,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (f.z > 18) f.z -= 36; else if (f.z < -18) f.z += 36;
           if (f.y > 12) f.y -= 16; else if (f.y < -4 || cy + f.y < 0.2) f.y += 16;
           const x = cx + f.x, y = cy + f.y, z = cz + f.z, w = 0.012, tail = 0.16;
+          // The trail is longer than a time step, so this also catches a mote
+          // that crossed an entire wall between two pictures.
+          if (stops.length && moteBlocked(x, y, z, a, tail, stops)) {
+            f.x = (Math.random() - .5) * 36;
+            f.y = Math.random() * 16 - 4;
+            f.z = (Math.random() - .5) * 36;
+            continue;
+          }
           quad([x - r[0] * w, y - w, z - r[2] * w], [x + r[0] * w, y - w, z + r[2] * w],
             [x + r[0] * w - a.x * tail, y + w - a.y * tail, z + r[2] * w - a.z * tail], [x - r[0] * w - a.x * tail, y + w - a.y * tail, z - r[2] * w - a.z * tail], ink);
         }
@@ -12902,6 +12898,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       draw(cubeModel, 0, 7.5, 0, now / 4000, Math.sin(now / 5000) * 0.4);
     }
+    reflectionHold = false;
     // KidLisp walls: step each program about 20 times a second and lay its
     // pixels on the wall as a grid of cells, unmirrored from inside.
     for (const w of walls) {
@@ -13148,6 +13145,53 @@ export async function createView(canvas, onSubmit, onRainHits) {
           quad([x + cell / 2, y - row / 2, z], [x - cell / 2, y - row / 2, z], [x - cell / 2, y + row / 2, z], [x + cell / 2, y + row / 2, z], (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b));
         }
       }), p.x, p.y, p.z, yaw, pitch);
+    }
+    if (deckReceiver) {
+      const index=deckIndex(deckReceiver);
+      deckSurface.present({clear:sky},DECK_MIRROR_LAYER+index);
+      reflectionRows(deckReceiver,deckView,deckRows);
+      deckStamps[index]=now;deckAt=now;deckTriangles=deckSurface.scene.triangleCount;
+      deckReceiver=null;
+    }
+    let bankReady = false;
+    if (bankDrawing) {
+      bankDrawing=false;
+      // ⏱️ (The bank's reflection is traced a few milliseconds a frame, BANK_BUDGET, and sent to the card only when a whole pass is done: bank-reflection.mjs.)
+      const bank = bankReflection.render(projector, backend === 'canvas2d', BANK_BUDGET);
+      if (bank.fresh) host.texture(BANK_LAYER, bank);
+      // A trace can span frames. Canvas has no texture until the first pass finishes.
+      bankReady = !!bank.shown;
+    }
+    if (mirrorDrawing) {
+      mirrorDrawing = false;
+      mirrorSurface.present({ clear: sky, lens: { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 } });
+      mirrorAt = now;
+      mirrorReady = true;
+    }
+    if (glassDrawing) {
+      glassDrawing = false;
+      const lens = { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 };
+      let metal;
+      if (tileView && waterSheet && incomingWave(course.wash).age >= 4) {
+        // Composite the same surface after the swimmers in each view. The
+        // retained pool fits inside the glass, but the incoming wave can cross it.
+        const reflected = course.surge || course.wash.age < FULL_AT
+          ? beyondGlass(waterSheet, glassSide, 0, 0, 0, 0, 0, 1, 0, true) : waterSheet;
+        if (reflected) {
+          mirrorView.resident = tileResident;
+          mirrorView.poolSheet = reflected;
+          try { mirrorView.draw(reflected); } finally { mirrorView.resident = null; }
+        }
+        lens.sx = -mirrorView.sx;
+        lens.sy = mirrorView.sy;
+        metal = shineOf(lamp, !lamp ? .8 : lamp === sunNow ? 1 : .5, -1, mirrorView);
+        const { x, y, z } = mirrorView.eye;
+        metal.seaEye = [x,y,z];
+        metal.zenith = today ? rgb(today.zenith) : sky.slice(0, 3);
+      }
+      mirrorSurface.present({ tiles: tileView, clear: sky, lens, metal, softLayers });
+      if (tileView) tileSample = glassFrame;
+      glassShown = now;
     }
     if (modeBox) {
       const icon=model(({rect})=>{

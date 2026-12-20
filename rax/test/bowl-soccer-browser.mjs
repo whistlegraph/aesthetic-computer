@@ -90,7 +90,18 @@ try {
       return soccer?.phase==='ready' && Math.hypot(player.x-x, player.z-z)<3.2 && player.y<2;
     }, SERVE);
     await actor.evaluate(() => window.raxStatsPanel(true));
-    await actor.waitForFunction(hint, null, { timeout: 12000 });
+    const aim = Math.atan2(SERVE.x-here().x, SERVE.z-here().z)*180/Math.PI;
+    const faceServe = async () => {
+      await actor.evaluate(yaw => raxLook({yaw,pitch:0}), (aim+360)%360);
+      await actor.waitForFunction(hint, null, { timeout: 12000 });
+    };
+    await faceServe();
+    await actor.evaluate(yaw => raxLook({yaw,pitch:0}), aim+180);
+    await actor.waitForFunction(() => {
+      const regions = document.querySelector('#game').raxStats?.hudRegions;
+      return regions && !regions.some(r=>r.id==='serve-hint');
+    });
+    await faceServe();
     if (process.env.SERVE_CAPTURE) await actor.screenshot({path:process.env.SERVE_CAPTURE});
     console.log(key, here().x, here().y, here().z);
     if (key==='click') await actor.mouse.click(160,100);

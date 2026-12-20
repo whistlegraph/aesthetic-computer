@@ -20,6 +20,16 @@ export function atButton(p, button) {
     Math.abs(p.y-eyeHeightOf(p)-bowlHeight(p.x,p.z,STAGE_HALF)) < 1;
 }
 
+// Test horizontal aim within 70 degrees. Directly over the stone there is
+// no reliable bearing, so the player can press it from either side.
+export function facesStone(player, stone, aim) {
+  const dx = stone.x - player.x, dz = stone.z - player.z;
+  const distance = Math.hypot(dx,dz);
+  if (distance < .6) return true;
+  if (!aim) return false;
+  return dx*aim.x + dz*aim.z > .34 * distance * Math.hypot(aim.x,aim.z);
+}
+
 // The active stone stays available for joining the same game.
 export const stoneEnabled = (active, stone) => !active || active === stone;
 

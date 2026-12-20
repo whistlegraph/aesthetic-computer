@@ -27,7 +27,8 @@ handle** for pickups, scoring and other games. The server limits these seats
 to Origin and the shop. `RAX_GUEST_PLAY=0` returns them to spectator mode.
 `RAX_GUESTS=1` still grants unrestricted local play.
 
-Four faint marks in the bank open the Bowl games. The first valid press takes the court.
+Four faint marks in the bank open the Bowl games. Stand at a mark and face it: it
+nudges out of the stone with a soft tick and its prompt appears. The first valid press takes the court.
 The other stones go blank and their prompts disappear. A second player can
 still draw the other saber and teammates can join a running flower fight.
 The marks return when the game ends. A ball left for a minute

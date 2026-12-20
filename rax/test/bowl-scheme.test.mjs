@@ -12,7 +12,7 @@ const { playingScheme } = await import('../scheme-handoff.mjs');
 const { createRaxServer } = await import('../server.mjs');
 const { createBowlSoccer, SERVE } = await import('../bowl-soccer.mjs');
 const { OBBY_BUTTON } = await import('../obby.mjs');
-const { FLOWER_BUTTON, stoneEnabled } = await import('../bank-stone.mjs');
+const { FLOWER_BUTTON, facesStone, stoneEnabled } = await import('../bank-stone.mjs');
 const { RACK } = await import('../raxette.mjs');
 const { bowlHeight } = await import('../skate-bowl.mjs');
 const { flowerStone, stonePlane } = await import('../stone-plug.mjs');
@@ -24,6 +24,23 @@ if (context !== undefined) process.env.NODE_TEST_CONTEXT = context;
 
 const stones = { soccer: SERVE, flower: FLOWER_BUTTON, obby: OBBY_BUTTON, saber: RACK };
 const games = Object.keys(stones);
+test('the four game stones face the approaching player, including on a slope', () => {
+  for (const stone of Object.values(stones)) {
+    const p = { x:stone.x*.8, z:stone.z*.8 };
+    const angle = Math.atan2(stone.x-p.x,stone.z-p.z);
+    const look = degrees => {
+      const yaw = angle + degrees*Math.PI/180;
+      return { x:Math.sin(yaw)*.5, y:-Math.sqrt(.75), z:Math.cos(yaw)*.5 };
+    };
+    assert.equal(facesStone(p, stone, look(0)), true);
+    assert.equal(facesStone(p, stone, look(69)), true);
+    assert.equal(facesStone(p, stone, look(71)), false);
+    assert.equal(facesStone(p, stone, look(180)), false);
+    assert.equal(facesStone(p, stone, null), false);
+    assert.equal(facesStone(stone, stone, look(180)), true);
+  }
+});
+
 function place(m, seat, stone) {
   const button = stones[stone], scale = 1 - 2.65 / Math.hypot(button.x, button.z);
   const x = button.x * scale, z = button.z * scale;
