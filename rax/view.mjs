@@ -89,7 +89,7 @@ import { coarseLimbs, limbRows, objectProxyScale, WORLD_SCALES, SCREEN_SPAN, scr
 import { touchArt, pressedArt } from './touch-art.mjs';
 import { episodeInk } from './episode-hud.mjs';
 import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
-import { MeshShadow, shadowPoints, shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
+import { MeshShadow, shadowPoints, itemRenderer, revealHeight, shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
 import { describeCrossing } from './solids.mjs';
 import { gainInk, motionLines } from './hop-preview.mjs';
 import { ballLines } from './raxball-preview.mjs';
@@ -3701,8 +3701,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     renderBike(bikeFor(key, body, [], 'lid'), p.x + ahead.x * HINGE.z, base + bob + HINGE.y, p.z + ahead.z * HINGE.z, yawR, lean - up, 1, -bank);
   }
   // 🦋 The wing bag (wings.mjs) from its hinge at (x, y, z): the pack, and each side's two wings turned back about it by `fold` (0 spread, about 1.4 folded flat behind) and tipped up by `lift`. `lost`: hits the wings have taken. Each wing's colour goes by how face-on the eye sees it (iridBin), `shimmer` bins either way while it beats; an FF1 draws one cheap colour.
-  function drawWings(x, y, z, yaw, pitch, fold, lift, lost, shimmer = 0, close = false, trunkRoll = null, scale = 1) {
-    draw(packModel(model), x, y, z, yaw, pitch, scale, trunkRoll || 0);
+  function drawWings(drawPiece, x, y, z, yaw, pitch, fold, lift, lost, shimmer = 0, close = false, trunkRoll = null, scale = 1) {
+    drawPiece(packModel(model), x, y, z, yaw, pitch, scale, trunkRoll || 0);
     const e = projector.eye;
     for (const side of [1, -1]) for (const [part, turn, tip] of [['upper', 1, lift], ['lower', 0.8, -lift * 0.4]]) {
       const hinge = side * fold * turn;
@@ -3717,7 +3717,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         wr+=Math.atan2(sr*ch*cp+sh*sp,cr*cp);
       }
       const bin = ff1Player ? 0 : (iridBin(e, x, y, z, wy, wp) + Math.round(shimmer * Math.sin(performance.now() / 70 + side + turn * 3)) + IRID_BINS) % IRID_BINS;
-      draw(wingModel(model, part, side, lost, bin, !!ff1Player && !close), x, y, z, wy, wp, scale, wr);
+      drawPiece(wingModel(model, part, side, lost, bin, !!ff1Player && !close), x, y, z, wy, wp, scale, wr);
     }
   }
   // …on a body's back, as its trunk is turned and leaned: folded and breathing on the ground, spread in the air, one beat back and out at each flap with its tips kicked up, a fast flutter while it glides or flutters (faster on the envelope's push), and hanging shut when ruined.
@@ -3740,7 +3740,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
   });
-  function wornWings(p, i, base, yaw, lean, now, firstPerson = false, writing = 0, tilt = 0) {
+  function wornWings(drawPiece, p, i, base, yaw, lean, now, firstPerson = false, writing = 0, tilt = 0) {
     const w = wingBeats.get(i) || { fold: 1, flaps: 0, beatAt: -Infinity, t: now };
     const dt = Math.min(0.1, Math.max(0, (now - w.t) / 1000)), beat = (now - w.beatAt) / 320, ruined = !(p.wings > 0);
     if ((p.flaps || 0) > w.flaps) w.beatAt = now;
@@ -3757,7 +3757,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Tilt the leading edges over the shoulders as the wearer looks down.
     // The hinge stays on the back and ordinary flap and damage poses still apply.
     const glance = firstPerson ? (1-writing)*clamp((-(p.pitch || 0)-20)/35,0,1) : 0;
-    drawWings(p.x + Math.cos(yaw)*across + Math.sin(yaw)*ahead, base+up, p.z - Math.sin(yaw)*across + Math.cos(yaw)*ahead, yaw, lean, w.fold*(1-glance) - .92*glance, ruined ? -0.45 : 0.22 + kick, WINGS.hp - Math.max(0, p.wings || 0), flutters || beating ? 1 : 0, glance > 0, writing > .001 ? roll : null);
+    drawWings(drawPiece, p.x + Math.cos(yaw)*across + Math.sin(yaw)*ahead, base+up, p.z - Math.sin(yaw)*across + Math.cos(yaw)*ahead, yaw, lean, w.fold*(1-glance) - .92*glance, ruined ? -0.45 : 0.22 + kick, WINGS.hp - Math.max(0, p.wings || 0), flutters || beating ? 1 : 0, glance > 0, writing > .001 ? roll : null);
   }
   const guestEye = [], eyeStar = model(drawEyeStar);
   // A loose cluster on the glass. The middle stays legible as the drops run off.
@@ -4157,15 +4157,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🪽 While a death is seen from heaven the world comes in round the fallen body (death-show.mjs):
   // by 24 m chunks, a chunk drawn once the ring reaches its middle, dropping the last 40 m into place.
   let revealing = null;
-  const REVEAL_CHUNK = 24, REVEAL_DROP = 40, REVEAL_EDGE = 60;
-  const draw = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0, staticShadow = true, recorded = made) => {
+  const draw = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0, staticShadow = true, recorded = made, submitted = null) => {
     if (approachOnly) return;
     if (oldPatchKey !== null && skinOf(made)?.[0] === oldPatchKey) return;
     if (revealing) {
-      const cx = (Math.floor(x / REVEAL_CHUNK) + 0.5) * REVEAL_CHUNK, cz = (Math.floor(z / REVEAL_CHUNK) + 0.5) * REVEAL_CHUNK;
-      const past = revealing.r - Math.hypot(cx - revealing.x, cz - revealing.z);
-      if (past <= 0) return;
-      if (past < REVEAL_EDGE) { const k = 1 - past / REVEAL_EDGE; y += REVEAL_DROP * k * k; }
+      y = revealHeight(revealing, x, y, z);
+      if (y === null) return;
     }
     if (bodyFlip) [x, y, z, yaw, pitch, scale, roll] = bodyFlip(x, y, z, yaw, pitch, scale, roll);
     if (glassAlone) { if (glassDrawing) glassOnly(made, x, y, z, yaw, pitch, scale, roll); return; }
@@ -4182,12 +4179,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (filmActors) filmActors.push([recorded, x + m.sx, y + m.sy, z + m.sz, yaw, pitch, scale, roll]);
           projector.draw(made, x + m.sx, y + m.sy, z + m.sz, yaw, pitch, scale, roll);
           projector.bends = true;
+          if (casting && submitted) submitted(x + m.sx, y + m.sy, z + m.sz, yaw, pitch, scale, roll);
           return;
         }
     if (filmActors) filmActors.push([recorded, x, y, z, yaw, pitch, scale, roll]);
     reflect(made,x,y,z,yaw,pitch,scale,roll);
     if (roomRec) roomRec.push([made, x, y, z, yaw, pitch, scale, roll]);
     projector.draw(made, x, y, z, yaw, pitch, scale, roll, made === tileWall);
+    if (casting && submitted) submitted(x, y, z, yaw, pitch, scale, roll);
     if (casting && staticShadow && !pitch && !roll && boxesOf(made)) casters.push(made, x, y, z, yaw, scale);
   };
   // Raised screens render the recorded world from its own camera. Distant
@@ -6631,11 +6630,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     };
     drawWorld4();
+    const drawItem = itemRenderer(draw, casting ? playerCasters : null, eye, zoom, shadowReach);
     const drawThings1 = () => {
     section(1);
     // A thing standing on the ground, drawn where its block stands.
     scenery = inspectScenery ? { objects: [], screens: [], panels: [] } : null;
-    stand = (object, ox, oz, oy = 0) => {
+    stand = (object, ox, oz, oy = 0, drawModel = draw) => {
       oy += object.y || 0; // 🤖 (a build on a lab bay stands on the lab's floor)
       const distance = Math.hypot(ox + object.x - eye.x, oy - eye.y, oz + object.z - eye.z) / zoom;
       // Grow the distant silhouette within the detailed model before retiring
@@ -6651,16 +6651,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
           });
           distantModels.set(shape, proxy);
         }
-        draw(proxy, ox + object.x, oy, oz + object.z, 0, 0, proxyScale);
+        drawModel(proxy, ox + object.x, oy, oz + object.z, 0, 0, proxyScale);
         if (proxyScale === 1) return;
       }
       if (object.geometry.format === OBJECT_FORMAT) {
-        draw(
-          filmSource(object.geometry, distance < 22 ? worldTime : Math.floor(worldTime * 12) / 12),
-          ox + object.x,
-          oy,
-          oz + object.z,
-        );
+        const mesh = filmSource(object.geometry, distance < 22 ? worldTime : Math.floor(worldTime * 12) / 12);
+        if (drawModel === drawItem && object.geometry.animated) {
+          drawItem(mesh, ox + object.x, oy, oz + object.z, 0, 0, 1, 0, {animated: true});
+        } else drawModel(mesh, ox + object.x, oy, oz + object.z);
         if (distance < 22) drawHair(object.geometry, ox + object.x, oy, oz + object.z);
         return;
       }
@@ -6682,7 +6680,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (object.geometry.motion) {
         const pose = poseObject(object, worldTime);
         pose.geometry.boxes.forEach((b, i) =>
-          draw(
+          drawModel(
             cached.parts[i],
             ox + pose.x + b.x,
             oy + (pose.y || 0) + b.y,
@@ -6693,7 +6691,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             b.roll || 0,
           ),
         );
-      } else draw(cached.model, ox + object.x, oy, oz + object.z);
+      } else drawModel(cached.model, ox + object.x, oy, oz + object.z);
     };
     if (nadeArcDots && !bare) for (const point of nadeArcDots) {
       draw(shotMesh(tracer), point.x, point.y, point.z, 0, 0, .6, 0, false);
@@ -6826,12 +6824,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     filmActors = filmSample?.actors;
     for (const looseSkim of items || []) if (looseSkim.kind === 'skimboard') {
-      draw(skimboard ??= model(skimboardGeometry), looseSkim.x, looseSkim.y + .065,
+      drawItem(skimboard ??= model(skimboardGeometry), looseSkim.x, looseSkim.y + .065,
         looseSkim.z, Math.atan2(looseSkim.x,looseSkim.z) + Math.PI);
     }
     for (const it of items || []) if (it.kind === 'wrist' && it.wearer < 0 && !it.away) {
       const y = it.y + .18 + (reducedMotion?.matches ? 0 : .045 * Math.sin(worldTime * 3 + it.x));
-      draw(foldedWrist, it.x, y, it.z, Math.atan2(eye.x-it.x, eye.z-it.z) + Math.PI);
+      drawItem(foldedWrist, it.x, y, it.z, Math.atan2(eye.x-it.x, eye.z-it.z) + Math.PI);
       codeTags.push({id:it.id, x:it.x, y:y+.36, z:it.z, label:[['$'+WRIST_CODE,0x83ffcd,0x55c8a1]], compact:true, above:14, reach:8});
     }
     for (const it of items || []) if (it.loot==='obby' && it.wearer<0 && !it.away) {
@@ -6842,7 +6840,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const beat=still ? 0 : Math.sin(worldTime*6);
       const turn=still ? 0 : .34*Math.sin(worldTime*1.9);
       const height=it.y+(.94+.09*beat)*t*t;
-      drawWings(it.x,height,it.z,OBBY_BUTTON.bearing+Math.PI+turn*t,(1-open)*.65,
+      drawWings(drawItem,it.x,height,it.z,OBBY_BUTTON.bearing+Math.PI+turn*t,(1-open)*.65,
         1.25-open*(.96+.22*beat),.18*open,lost,still ? 0 : 1,false,null,.27+.73*open);
       if (it.popAt==null) {
         draw(prizeHalo,it.x,it.y+.065,it.z,still ? 0 : worldTime*1.15);
@@ -6861,12 +6859,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         // 🦋 A wing bag lying loose lies open, face up, breathing; worn, it is drawn on the back (wornWings).
         if (object.item === 'wings') {
-          if (!(it.wearer >= 0) && it.y > -10) drawWings(it.x, it.y + 0.14 + 0.02 * Math.sin(now / 500), it.z, 0.6, Math.PI / 2, 0.3 + 0.12 * Math.sin(now / 700), 0, WINGS.hp - (it.hp ?? WINGS.hp));
+          if (!(it.wearer >= 0) && it.y > -10) drawWings(drawItem, it.x, it.y + 0.14 + 0.02 * Math.sin(now / 500), it.z, 0.6, Math.PI / 2, 0.3 + 0.12 * Math.sin(now / 700), 0, WINGS.hp - (it.hp ?? WINGS.hp));
           continue;
         }
         // 🎧 Headphones lying loose sit on their cups, breathing; worn, they are drawn on the head (below, with it).
         if (object.item === 'phones') {
-          if (!(it.wearer >= 0) && it.y > -10) draw(phonesModel(model, object.tint), it.x, it.y - 1.46 + 0.012 * Math.sin(now / 600 + (object.tint || 0)), it.z, (now / 1000) * (it.spin || 0), 0, 1, 0, false);
+          if (!(it.wearer >= 0) && it.y > -10) drawItem(phonesModel(model, object.tint), it.x, it.y - 1.46 + 0.012 * Math.sin(now / 600 + (object.tint || 0)), it.z, (now / 1000) * (it.spin || 0));
           continue;
         }
         // In hand: follow the holder's aim; loose: tumble with its spin.
@@ -6942,7 +6940,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const [x,y,z]=gripPoint(hand,[0,-.135,0]);
             at={x,y,z};
           }
-          draw(sourceFrame(object.geometry,0).vertices,at.x,at.y,at.z,yaw,pitch,holder ? 1 : 1.28,roll);
+          drawItem(sourceFrame(object.geometry,0).vertices,at.x,at.y,at.z,yaw,pitch,holder ? 1 : 1.28,roll,{animated: !!object.geometry.animated});
           if (volumes && glowLight && it.sprayColor === GLOW_INK) {
             const can = lightTransform(at.x,at.y,at.z,yaw,pitch,holder ? 1 : 1.28,roll);
             volumes.line(can([0,.04,0]),can([0,.25,0]),holder ? .21 : .48,[.12,1,.5],.55*glowLight);
@@ -7089,12 +7087,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           const ink = object.noodleColor ?? NOODLE_COLORS[0];
           projector.ringed = !holder && ringTarget(object.id);
-          draw(model(mesh => paintNoodle(mesh, knots, ink)), 0, 0, 0, 0, 0, 1, 0, false);
+          // The noodle's vertices already include its world position.
+          const noodle = model(mesh => paintNoodle(mesh, knots, ink));
+          drawItem(noodle, 0, 0, 0, 0, 0, 1, 0, {animated: true, center: at});
           projector.ringed = false;
           continue;
         }
         if (object.item === 'chalk') {
-          const drawChalk=()=>draw(chalkShape.vertices,at.x,at.y,at.z,yaw,pitch,.8);
+          const drawChalk=()=>drawItem(chalkShape.vertices,at.x,at.y,at.z,yaw,pitch,.8,0,{animated: true});
           if(!holder && it.y>-10) {
             ringPickup(object.id,drawChalk);
             if(!(lensNow && projector.marks))
@@ -7129,7 +7129,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           projector.ringed = ringed;
           const shown = daylight && object.item === 'shoot' ? gunSprite(object.geometry, made, darkOutline) : made;
           const showGun = (pos,turn,tilt,scale,roll,item) => {
-            draw(shown,pos.x,pos.y,pos.z,turn,tilt,scale,roll,true,made);
+            drawItem(shown,pos.x,pos.y,pos.z,turn,tilt,scale,roll,{recorded: made, animated: !!object.geometry.animated});
             if (it.rocket && object.house) {
               draw(roxCase,pos.x,pos.y,pos.z,turn,tilt,scale,roll,false);
               draw(roxGlass,pos.x,pos.y,pos.z,turn,tilt,scale,roll,false);
@@ -7176,7 +7176,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
           }
         }
-        else { projector.ringed = ringTarget(object.id); stand(object, at.x - object.x, at.z - object.z, at.y); projector.ringed = false; }
+        else { projector.ringed = ringTarget(object.id); stand(object, at.x - object.x, at.z - object.z, at.y, drawItem); projector.ringed = false; }
         // ✨ A weapon lying loose glows, so it is known from the things that only stand there: two square rings of light turning about it, breathing, and a thin beam up from it.
         // (Its own outline, not a tower of light over it: every edge of every part of the thing, drawn a little proud of it in a yellow that breathes to white, so the highlight is the thing's own form.)
         if (highlight && !(lensNow && projector.marks)) // (Where the lens is not drawing, as in a headset: every edge of every part, as bars.)
@@ -7658,7 +7658,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     wearerFaceVisible=false;
     function drawWatch(pose, mine, out, index=seat, frame=null) {
       const args = [pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.scale];
-      draw(wristSlab, ...args);
+      drawItem(wristSlab, ...args);
       if (!out && !(mine && wristOpen)) {
         const c=projector.project(pose.x,pose.y,pose.z,EYE_NEAR);
         if (!c || Math.abs(c.x)>1.2 || Math.abs(c.y)>1.2) return;
@@ -7751,7 +7751,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const height = d => waterSurface(course,p.x+d*x,p.z+d*z,p.y);
         const pitch = Math.atan(height(-.5)-height(.5));
         const lean = (p.vx*z-p.vz*x)*.025;
-        draw(skimboard ??= model(skimboardGeometry),p.x,base,p.z,yaw,
+        drawItem(skimboard ??= model(skimboardGeometry),p.x,base,p.z,yaw,
           Math.max(-.45,Math.min(.45,pitch || 0)),1,Math.max(-.2,Math.min(.2,lean)));
       }
       if (p.bike) drawBike(p, i, base, now, far ? (far.name?.startsWith('@') ? far.name.slice(1) : null) : members.find((m) => m.seat === i)?.handle, far ? -1 : bikes.find((b) => b[5] === i)?.[6] ?? -1); // 🛵 (in first person too: the cabin is round you)
@@ -7956,9 +7956,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
             speechAnchor = { point, headSize };
           }
         }
-        if (p.wings !== undefined && !(p.bike && !p.monowheel)) wornWings(p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
+        const drawWearable = itemRenderer(draw, parts ? playerCasters : null, eye, zoom, shadowReach, parts);
+        if (p.wings !== undefined && !(p.bike && !p.monowheel)) wornWings(drawWearable, p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
         if (headed) draw(liveFace(p, i, f, far), hx, hb, hz, headYaw, headLean, headSize, headTilt);
-        if (headed && p.phones) draw(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, headSize, headTilt, false);
+        if (headed && p.phones) drawWearable(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, headSize, headTilt);
+        else if (p.phones && parts && !glassAlone && !approachOnly) {
+          // The first-person camera hides the head, but its shadow still casts.
+          const y = revealing ? revealHeight(revealing, hx, hb, hz) : hb;
+          if (y !== null) castPart(shadowPoints(phonesModel(model, p.phones)), hx, y, hz, headYaw, headLean, headSize, headTilt);
+        }
         // 🌊 …and the air about each cup is pushed by what plays in it (lens-host.mjs u.warble): this page's own ears side by side, anyone else's by the loudness the room passes on.
         if (headed && p.phones && !xr) {
           const own = (p.seat ?? i) === seat && earsEased, c = Math.cos(headYaw), sn = Math.sin(headYaw);
@@ -8356,7 +8362,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             // 🚁 A body left standing while its owner looks on as a drone (Y held, Q, or the seat let go) has its watch out with them: that is the drone (2026-12-09, @jeffrey: "holding y to switch to drone now should like remove watch right").
             const parkedOut = !far && !replaying && !!members?.find((m) => m?.seat === i)?.idle;
             const away = (!far && i === seat && deviceOut > DEVICE.bare) || (seen && seen.out > DEVICE.bare) || (downLeft > 0 && !lockK) || parkedOut;
-            if (!away) bone(wristBand, worn.on, elbow);
+            if (!away) bone(wristBand, worn.on, elbow, drawWearable);
             // 🎧 (The pair hear the watch over Bluetooth, phones.mjs phonesLink: no cord from the cup to the wrist.)
             const mine = !far && i === seat && !replaying;
             const fly = mine && deviceOut > DEVICE.bare ? deviceFlight(pose, projector.eye, projector.forward, deviceOut, [-right.x, 0, -right.z], null, lensOver || deviceOver(me, [projector.forward[0], projector.forward[2]])) : null;
@@ -8414,7 +8420,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               drawLegs(g.legs, air);
               if (g.unfold > 0.06) draw(deviceWing(g.unfold, Math.floor(now / 40)), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
               draw(deviceBelly(i), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
-            } else if (downLeft > 0 && downLeft < DEVICE.reform && away) draw(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch, 1 - downLeft / DEVICE.reform);
+            } else if (downLeft > 0 && downLeft < DEVICE.reform && away) drawWearable(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch, 1 - downLeft / DEVICE.reform);
 
             if (mine && me) wristSeen = { ...worn, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } }; // (the arm's own wrist: the eye's way in goes by it)
             // 👆 Where your own watch is on the glass while it is worn, for a finger to tap it open (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person"): the face's corners, in the picture's -1..1.

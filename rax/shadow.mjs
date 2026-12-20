@@ -152,6 +152,43 @@ export function shadowPoints(mesh) {
   return points;
 }
 
+// A hidden chunk submits neither its mesh nor its shadow.
+export function revealHeight(reveal, x, y, z) {
+  const chunk = 24, edge = 60, drop = 40;
+  const cx = (Math.floor(x / chunk) + .5) * chunk;
+  const cz = (Math.floor(z / chunk) + .5) * chunk;
+  const past = reveal.r - Math.hypot(cx - reveal.x, cz - reveal.z);
+  if (past <= 0) return null;
+  if (past >= edge) return y;
+  const k = 1 - past / edge;
+  return y + drop * k * k;
+}
+
+// Capture the submitted pose after world and body transforms. Animated
+// meshes may reuse their vertex buffer before the shadow pass runs.
+export function itemRenderer(draw, casters, eye, zoom, reach, parts = null) {
+  return (mesh, x, y, z, yaw = 0, pitch = 0, scale = 1, roll = 0,
+    { recorded = mesh, animated = false, center = null } = {}) => {
+    const submitted = casters && ((px, py, pz, turn, tilt, size, bank) => {
+      const distance = Math.hypot(px + (center ? center.x - x : 0) - eye.x,
+        pz + (center ? center.z - z : 0) - eye.z) / zoom;
+      if (!parts && distance > reach) return;
+      let points;
+      if (animated) {
+        points = new Float32Array(recorded.length / 2);
+        for (let i = 0, j = 0; i < recorded.length; i += 6) {
+          points[j++] = recorded[i]; points[j++] = recorded[i + 1]; points[j++] = recorded[i + 2];
+        }
+      } else points = shadowPoints(recorded);
+      const part = {points, start: 0, end: points.length, x: px, y: py, z: pz,
+        yaw: turn, pitch: tilt, scale: size, roll: bank};
+      if (parts) parts.push(part);
+      else casters.push({distance, parts: [part]});
+    });
+    draw(mesh, x, y, z, yaw, pitch, scale, roll, false, recorded, submitted);
+  };
+}
+
 // Project each section of a posed body onto the plane facing the light.
 // Split at the joints so a bent limb casts around the bend. Only the
 // outline needs walls, independent of how many triangles make up the skin.
