@@ -17,9 +17,16 @@ import { OUTPUTS, harnessRequest, inputContent, latestRun, readHarness, runHarne
 import { planMime, postMime } from "./mime.mjs";
 
 export * from "./harness-factory.mjs";
+export {usageCounts, usageReceipt, usageKey, inputSize, responseInput, sumUsage} from "./usage-receipt.mjs";
+export {ClaudeUsage} from "./claude-usage.mjs";
+export {usageBaseline} from "./usage-baseline.mjs";
+export {TaskHandoff, continuesTask} from "./task-handoff.mjs";
+export {indexSource, createSourceCache, sourcePage, pageText, sourceTool} from "./source-index.mjs";
+export {readSource, readSourceAsync, navigateSource, outlineText, symbolText, referencesText} from "./tools.mjs";
+export {sourceCommand} from "./source-command.mjs";
 export { ACSession } from "./ac-session.mjs";
 export { raxCoding, raxCoder } from "./rax-coding.mjs";
-export { createSurfaceControls } from "./surface-controls.mjs";
+export { createSurfaceControls, sampleRequest, sampleText } from "./surface-controls.mjs";
 export { printer, printerOutput } from "./printer.mjs";
 export * as utilitext from "./utilitext.mjs";
 

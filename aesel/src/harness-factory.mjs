@@ -16,7 +16,7 @@
 // audio/wav is a score this machine synthesizes. Inference is AC hosted, paid
 // in braincells by the @handle running it; nothing else needs installing.
 import {randomUUID} from "node:crypto";
-import {usageReceipt, usageCounts} from "./usage-receipt.mjs";
+import {usageReceipt, usageCounts, usageKey, responseInput, sumUsage} from "./usage-receipt.mjs";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, cpSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -300,9 +300,11 @@ export async function runHarness(harness, inputs, { infer, paint, cwd = process.
     renameSync(path.join(dir, "run.json.tmp"), path.join(dir, "run.json"));
   }
   function saveReceipt(receipt) {
-    const key = JSON.stringify([receipt.provider, receipt.providerResponseId || receipt.responseId || receipt.roundId]);
+    const key = usageKey(receipt) || randomUUID();
     receipts.set(key, {...receipt, turnId: receipt.turnId || runId});
     record.receipts = [...receipts.values()];
+    record.totals = sumUsage(record.receipts);
+    record.lastInput = responseInput(receipt) ?? record.lastInput ?? null;
     saveRecord();
   }
   try {

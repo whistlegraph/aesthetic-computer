@@ -1,9 +1,8 @@
-import {usageCounts, usageReceipt} from "./usage-receipt.mjs";
+import {inputSize, usageCounts, usageReceipt} from "./usage-receipt.mjs";
 // The live tool feed is disposable. What stays on the page is the turn's trail
 // (what kinds of work it did, counted) and its measured totals.
 const TOOL_TYPES = new Set(['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall']);
 export const FEED_LIMIT = 8;
-const number = value => Number.isFinite(value) && value >= 0 ? value : 0;
 const size = value => value >= 1e6 ? `${(value / 1e6).toFixed(1)}M` : value >= 1e3 ? `${(value / 1e3).toFixed(1)}k` : `${Math.round(value)}`;
 
 export function toolLabel(item) {
@@ -18,8 +17,9 @@ export function toolLabel(item) {
   // Tool names, never arguments or executable source.
   const name = String(item.tool || 'tool').split(' · ')[0].split('__').at(-1).replace(/^functions\./, '');
   const labels = { exec: 'using tools', exec_command: 'running a command', Bash: 'running a command',
-    Read: 'reading files', read_file: 'reading files', ac_symbol: 'reading source', ac_outline: 'reading source',
-    Grep: 'searching files', Glob: 'finding files', apply_patch: 'editing files', Write: 'writing files', Edit: 'editing files',
+    Read: 'reading files', read_file: 'reading files', ac_source: 'reading source', ac_symbol: 'reading source', ac_outline: 'reading source',
+    Grep: 'searching files', Glob: 'finding files', lookup_file: 'searching files', ac_references: 'finding references',
+    apply_patch: 'editing files', Write: 'writing files', Edit: 'editing files',
     ac_api: 'checking the API', ac_frame: 'looking at the preview', ac_preview: 'checking the preview',
     aesel_settings: 'checking Aesel', wait: 'waiting for a tool', write_stdin: 'checking a process' };
   return labels[name] || name.replace(/[^a-zA-Z0-9_-]/g, ' ').replace(/[_-]+/g, ' ').trim().slice(0, 60) || 'using a tool';
@@ -64,8 +64,8 @@ function toolKind(item) {
   const name = String(item.tool || '').split(' · ')[0];
   const mcp = /^mcp__(.+?)__/.exec(name);
   if (mcp) { const server = mcp[1].replace(/^claude_ai_/, ''); return [server, server, server]; }
-  if (name === 'Read') return ['read', 'file read', 'files read'];
-  if (name === 'Grep' || name === 'Glob') return ['search', 'search', 'searches'];
+  if (name === 'Read' || name === 'read_file') return ['read', 'file read', 'files read'];
+  if (['Grep', 'Glob', 'lookup_file', 'search'].includes(name)) return ['search', 'search', 'searches'];
   if (name === 'Agent' || name === 'Task') return ['agent', 'agent', 'agents'];
   return [name || 'tool', name || 'tool', name || 'tool'];
 }
@@ -118,19 +118,22 @@ export function recordToolActivity(state, item, completed = false, {detail = fal
 }
 
 export function measuredUsage(usage = {}) {
-  const input = number(usage.input_tokens ?? usage.inputTokens ?? usage.prompt_tokens);
-  const output = number(usage.output_tokens ?? usage.outputTokens ?? usage.completion_tokens);
-  // Anthropic's cache buckets are separate from input. Codex/OpenAI cached
-  // input and reasoning are subsets; adding them again would inflate the bill.
-  const cache = number(usage.cache_read_input_tokens ?? usage.cacheReadInputTokens)
-    + number(usage.cache_creation_input_tokens ?? usage.cacheCreationInputTokens);
-  const total = usage.total_tokens ?? usage.totalTokens;
+  const counts = usageCounts(usage);
   return {
-    tokens: total == null ? input + output + cache : number(total),
-    reasoning: number(usage.reasoning_output_tokens ?? usage.reasoningOutputTokens ?? usage.output_tokens_details?.reasoning_tokens ?? usage.completion_tokens_details?.reasoning_tokens),
-    usd: number(usage.cost ?? usage.costUSD),
-    metered: [total, usage.input_tokens, usage.inputTokens, usage.prompt_tokens, usage.output_tokens, usage.outputTokens, usage.completion_tokens].some(Number.isFinite),
+    tokens: counts.totalTokens ?? 0, reasoning: counts.reasoningTokens ?? 0,
+    usd: counts.costUSD ?? 0, metered: counts.totalTokens !== null,
   };
+}
+
+function addBuckets(turn, counts, lastInput) {
+  if (Number.isFinite(lastInput)) turn.lastInput = lastInput;
+  if (counts.input === null || counts.output === null ||
+      (counts.cacheRead === null && counts.cacheWrite === null)) return;
+  const split = turn.buckets ??= {input:0, cached:0, written:0, output:0};
+  split.input += counts.input;
+  split.cached += counts.cacheRead ?? 0;
+  split.written += counts.cacheWrite ?? 0;
+  split.output += counts.output;
 }
 
 function addUsage(state, usage) {
@@ -141,9 +144,10 @@ function addUsage(state, usage) {
   if (turn.receipt) turn.receipt.text = turnUsageText(turn);
 }
 
-export function recordTurnUsage(state, usage) {
+export function recordTurnUsage(state, usage, lastInput = inputSize(usageCounts(usage))) {
   const measured = measuredUsage(usage);
   if (state.turnActivity) {
+    addBuckets(state.turnActivity, usageCounts(usage), lastInput);
     if (Number.isFinite(usage.cost ?? usage.costUSD)) state.turnActivity.pricedReports++;
     else state.turnActivity.unpricedReports++;
   }
@@ -167,34 +171,25 @@ export function recordCodexUsage(state, params, model) {
   const delta = {...last};
   if (before) {
     delta.totalTokens = total.tokens - before.tokens;
-    for (const key of ["input", "output", "cacheRead", "cacheWrite"]) {
-      if (counts[key] !== null && Number.isFinite(before.counts?.[key])) delta[key] = Math.max(0, counts[key] - before.counts[key]);
+    for (const key of ["input", "output", "cacheRead", "cacheWrite", "reasoningTokens"]) {
+      if (Number.isFinite(counts[key]) && Number.isFinite(before.counts?.[key])) delta[key] = Math.max(0, counts[key] - before.counts[key]);
     }
   }
   if (state.turnActivity?.id === turnId) {
-    const turn = state.turnActivity;
-    if (delta.input !== null && delta.cacheRead !== null && delta.output !== null &&
-        delta.input + delta.cacheRead + delta.output === delta.totalTokens) {
-      const split = turn.codexTokens ??= {input: 0, cached: 0, output: 0};
-      split.input += delta.input;
-      split.cached += delta.cacheRead;
-      split.output += delta.output;
-    }
-    turn.lastInput = tokenUsage.last?.inputTokens;
-    const reasoning = before ? Math.max(0, total.reasoning - before.reasoning) : measuredUsage(tokenUsage.last).reasoning;
-    addUsage(state, {tokens: delta.totalTokens, metered: true, reasoning, usd: delta.costUSD || 0});
+    addBuckets(state.turnActivity, delta, inputSize(last));
+    addUsage(state, {tokens: delta.totalTokens, metered: true, reasoning: delta.reasoningTokens || 0, usd: delta.costUSD || 0});
   }
   // Codex normally reports only the lifetime watermark, without a response ID.
   return usageReceipt({provider: "codex", model, threadId, turnId, providerResponseId: responseId,
-    roundId: responseId || `codex-${threadId}-${total.tokens}`}, delta);
+    roundId: responseId || `codex-${threadId}-${total.tokens}`}, {...delta,lastInput:inputSize(last)});
 }
 
 export function turnUsageText(turn) {
   const seconds = Math.max(0, Math.round(((turn.finishedAt ?? Date.now()) - turn.startedAt) / 1000));
   const elapsed = seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
-  const split = turn.codexTokens;
-  const details = split && split.input + split.cached + split.output === turn.tokens
-    ? [`${size(split.input)} fresh`, `${size(split.cached)} cached`, `${size(split.output)} out`,
+  const split = turn.buckets;
+  const details = split && split.input + split.cached + split.written + split.output === turn.tokens
+    ? [`${size(split.input)} fresh`, `${size(split.cached)} cached`, split.written ? `${size(split.written)} written` : "", `${size(split.output)} out`,
        Number.isFinite(turn.lastInput) ? `${size(turn.lastInput)} last input` : '']
     : [];
   return [turn.status === 'interrupted' ? 'stopped' : turn.status === 'failed' ? 'failed' : '',

@@ -28,9 +28,20 @@ with tempfile.TemporaryDirectory(prefix='aesel-harness-') as tmp:
   send('fail switch');wait_for(lambda:b'Fixture provider unavailable' in output)
   old=len(rows());send('read settings');wait_for(lambda:len(rows())>old);assert rows()[-1]['result']['provider']=='codex'
   send('open settings');wait_for(lambda:b'aesel-settings:open' in output)
+  old=len(rows());send('/source piece.mjs #1');wait_for(lambda:b'export function paint' in output)
+  send('/source --width 12 piece.mjs #1');wait_for(lambda:'export funct…'.encode() in output)
+  send('/source --references piece.mjs wipe');wait_for(lambda:b'syntactic occurrences of wipe' in output)
+  assert len(rows())==old
+  send('/sample rax 2s abc1234');wait_for(lambda:b'30 draw fps' in output)
+  assert rows()[-1]['event']=='sample' and len(rows())==old+1
+  send('/handoff compare the next frame');wait_for(lambda:len(rows())>old+1)
+  carried=rows()[-1]['context'];assert 'compare the next frame' in carried and '"drawFps":30' in carried
+  assert 'export function paint' not in carried and 'switch provider' not in carried.split('Prior task (reference only')[-1]
+  send('/new');wait_for(lambda:len(rows())>old+2)
+  assert 'compare the next frame' not in rows()[-1]['context']
   assert piece.read_text()==source
   send('/quit');wait_for(lambda:child.poll() is not None);assert child.returncode==0
-  print('PASS real TUI: prompt routing, queued provider handoff, failed-switch rollback, direct Settings open, artwork unchanged')
+  print('PASS real TUI: queued provider switch, rollback, direct source and sample, task handoff, clean thread, artwork unchanged')
  finally:
   if child.poll() is None:child.kill();child.wait(timeout=5)
   os.close(master)

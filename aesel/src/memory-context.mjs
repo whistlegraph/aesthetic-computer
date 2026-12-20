@@ -200,9 +200,9 @@ export function withMemoryControls(base, memories, { sessionId = "" } = {}) {
     ...base,
     tools: async () => [...(await base?.tools?.() || []), ...(memories.available ? MEMORY_TOOLS : [])],
     has: (name) => (MEMORY_TOOL_NAMES.has(name) ? memories.available : Boolean(base?.has?.(name))),
-    run: async (name, input) => (MEMORY_TOOL_NAMES.has(name)
+    run: async (name, input, options) => (MEMORY_TOOL_NAMES.has(name)
       ? runMemoryTool(memories.current(), name, input || {}, { sessionId })
-      : base.run(name, input)),
+      : base.run(name, input, options)),
     close: () => base?.close?.(),
   };
 }

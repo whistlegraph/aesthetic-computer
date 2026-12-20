@@ -32,6 +32,7 @@ function send(message) {
 }
 
 const file = "/tmp/piece.mjs";
+let usageTurn = 0;
 const toolUseId = "toolu_1";
 // The real CLI honours --session-id and keeps a resumed id, and reports it
 // back on every turn's init.
@@ -64,6 +65,23 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return;
   }
 
+  if (message.type === "user" && process.env.FAKE_CLAUDE_METER) {
+    const n = ++usageTurn, model = "claude-fable-5-1", id = "message-" + n;
+    const usage = {input_tokens:2,cache_read_input_tokens:40,cache_creation_input_tokens:10,output_tokens:0};
+    send({type:"stream_event", event:{type:"message_start", message:{model,id,usage}}});
+    if (process.env.FAKE_CLAUDE_METER === "crash") {
+      process.exitCode = 1;
+      process.stdin.destroy();
+      return;
+    }
+    usage.output_tokens = 8;
+    send({type:"stream_event", event:{type:"message_delta",usage:{output_tokens:8}}});
+    send({type:"stream_event", event:{type:"message_stop"}});
+    send({type:"assistant", message:{id,model,usage,content:[]}});
+    send({type:"result",uuid:"r"+n,total_cost_usd:n*.25,usage,modelUsage:{[model]:{
+      inputTokens:n*2,cacheReadInputTokens:n*40,cacheCreationInputTokens:n*10,outputTokens:n*8,costUSD:n*.25}}});
+    return;
+  }
   // A turn the API refuses outright: a usage cap or a rate limit arrives as a
   // synthetic assistant message with no stream behind it, then an aborted
   // result. This is the shape two parallel sessions hit.

@@ -13,6 +13,8 @@
 // are done when the whole response is, and it cannot carry a reasoning model's
 // work across tool rounds.
 
+import { usageCounts } from "./usage-receipt.mjs";
+
 export const OPENAI_RESPONSES = "https://api.openai.com/v1/responses";
 
 const textOf = (content) => typeof content === "string" ? content
@@ -80,11 +82,13 @@ export function toResponsesRequest(body, { maxOutputTokens = 0, reasoning = null
 // OpenAI counts cached tokens inside input_tokens; Anthropic (and energy.mjs)
 // count them apart.
 export function toUsage(usage = {}) {
-  const cached = usage?.input_tokens_details?.cached_tokens;
+  const counts = usageCounts(usage, {inclusiveInput: true});
   return {
-    ...(Number.isFinite(usage?.input_tokens) && {input_tokens: Math.max(0, usage.input_tokens - (cached || 0))}),
-    ...(Number.isFinite(usage?.output_tokens) && {output_tokens: usage.output_tokens}),
-    ...(Number.isFinite(cached) && {cache_read_input_tokens: cached}),
+    ...(counts.input !== null && {input_tokens: counts.input}),
+    ...(counts.output !== null && {output_tokens: counts.output}),
+    ...(counts.cacheRead !== null && {cache_read_input_tokens: counts.cacheRead}),
+    ...(counts.cacheWrite !== null && {cache_creation_input_tokens: counts.cacheWrite}),
+    ...(counts.reasoningTokens != null && {output_tokens_details: {reasoning_tokens: counts.reasoningTokens}}),
   };
 }
 

@@ -134,7 +134,11 @@ a --piece path/to/fogozo.mjs        # reopen an existing piece and its versions
 piece, channel and QR. A new provider thread receives recent user/assistant
 context (up to 24,000 characters) and the current piece; provider thread IDs and
 tool history are not portable. A failed connection returns to the prior engine.
-`/new` starts a new thread on the current piece. `/backend` lists account options;
+`/new` starts a clean thread on the current piece. `/handoff [next check]`
+starts one with a short task record. It carries the goal, latest request,
+local Git revision, recent edits, check outcomes, last Rax sample and a
+bounded excerpt of the last reply when available. Aesel leaves interactive
+threads open until you choose to switch. `/backend` lists account options.
 `/model` accepts a model name for your own vendor CLI.
 
 AC braincell inference uses an automatic model. Saved manual model choices are
@@ -210,23 +214,51 @@ configuration — Codex is pinned to `on-request` approvals and a
 and `--strict-mcp-config` — so nothing but the person watching can approve a
 command in a session, and an `a` is never written to a settings file.
 
-On the Claude bridge the session also carries Aesel's own tools, served by
-`src/tools.mjs` as the one MCP server the strict config admits: `ac_api` (the
-piece API — runtime signatures, docs and real call sites, read off
-`lib/disk.mjs` and `lib/graph.mjs` by `bin/build-api-map.mjs` into
-`context/api.json`), `ac_examples` (pieces that call a symbol), `ac_outline`
-(a piece's top-level symbols with line spans) and `ac_symbol` (one symbol's
-source). They exist because the first ten sessions each spent six to twelve
-shell calls — `grep function circle( graph.mjs`, `sed -n 6590,6650p disk.mjs`,
-`grep -rn "synth({" disks/` — rebuilding the same picture before the first
-edit. The guides are inlined into the first turn for the same reason. All four
-tools are read-only and pre-allowed; `npm run context` rebuilds the map and
-`npm test` fails when it is stale.
+Codex runs commands inside an operating-system sandbox with the network off.
+On the Claude bridge, command access depends on approval. See
+[`docs/local-contract.md`](docs/local-contract.md).
 
-The two are not equivalent on containment. Codex runs commands inside an
-operating-system sandbox with the network off; Claude Code has no such sandbox,
-so on that bridge the approval prompt is the whole boundary. The difference is
-written down in [`docs/local-contract.md`](docs/local-contract.md).
+### Local source
+
+Use `/source rax/view.mjs paintClock` to find a literal, `/source rax/view.mjs #80-110`
+to read lines, or `/source more` to continue. These terminal commands make
+no model request. Quote a path that contains spaces. For declarations,
+try `/source --symbol rax/view.mjs paintClock`. Use `--outline` with an
+optional name filter or `--references` with an identifier. Ctrl+C stops
+a streaming read.
+
+Claude and Codex get `ac_source` from the built-in AC MCP server. Pass `file`
+with `text` or inclusive `start` and `end` lines. Searches default to six
+matching lines and two lines of context. Overlapping windows merge. For the
+next page, repeat the arguments with the returned `cursor`. An edit invalidates
+the cursor. Repeat reads of the same unfinished page trigger a short reminder
+with its continuation. Line reads preserve long lines across pages by default.
+
+Use `/source --width 240 rax/view.mjs #10-24,80-92` to preview several
+ranges at once. A trailing ellipsis marks a clipped line. Omit `--width`
+to read it in full. Both `ac_source` and `read_file` accept `width` and up to
+three additional ranges in `also`. Each range inherits the first file and
+width unless specified. All ranges share a single page budget and cursor.
+For example, an `ac_source` call can compare lines from two files.
+
+```json
+{"file":"rax/view.mjs","start":10,"end":24,"width":240,"also":[{"file":"rax/client.mjs","start":80,"end":92}]}
+```
+
+For JavaScript, `ac_outline` accepts a name filter that includes nested
+functions. `ac_symbol` reads a declaration. `ac_references` lists syntactic
+identifier occurrences and excludes comments and strings. It does not resolve
+scope. `ac_api` looks up the bundled API map and `ac_examples` finds call sites.
+Hosted workspaces use `lookup_file` with mode `literal`, `outline`, `symbol` or
+`references`, plus `read_file` for line ranges.
+
+The tools index files on demand and recheck file identity and timestamps on
+every read. The main cache holds up to 24 files and 24 MiB of text and line
+offsets. Literal and line reads above 8 MiB stream from disk. The JS parser
+loads only for structural queries. From the repository root, run
+`node aesel/bin/bench-source.mjs` to measure first and warm lookups, or
+`node aesel/bin/bench-workspace-lookup.mjs` to compare identical lines with
+a shell lookup. Neither benchmark calls a model.
 
 ## The session's piece, live on a phone
 
@@ -339,7 +371,20 @@ machine if the stick is lost.
 
 ## The RAX cockpit
 
-In Aesel chat, ask “connect to my AC Pane” to link the agent badge for your signed-in handle. Ask “connect to Rax” to reach your signed-in Rax tab. Press Enter in that tab to approve. You can then ask “what’s our FPS?” or “which renderer?” across turns. The tab supplies the measurement. Escape in Rax releases the connection.
+In Aesel chat, ask “connect to my AC Pane” to link the agent badge for your signed-in handle. Ask “connect to Rax” to reach your signed-in Rax tab. If the tab asks for approval, press Enter there. You can then ask “what’s our FPS?” or “which renderer?” across turns. The tab supplies the measurement. Escape in Rax releases the connection.
+
+`/sample rax 2s focused wait=5` measures two seconds in an approved tab
+without calling a model. Substitute `prompt` or `prompt-over-rax` and add a
+7–40 character commit prefix to require a particular loaded build. Ctrl+C cancels.
+The model can use the same read-only operation with `ac_surface` action `sample`.
+The result separates display callbacks from completed Rax draws, and reports
+the p95 callback gap and stall count. The previous reading appears only for
+the same tab, sampling duration, scene, focus, renderer, dimensions, pixel
+ratio and resting state. A stale build or an interrupted window yields no rate.
+
+Run `node aesel/test/rax-sample-browser.mjs 2 1 2` from the repository root
+to compare two pixel ratios in disposable Chrome contexts on a local server.
+The live tab keeps its own display settings.
 
 `/fly`, or the pink RAX on the status line, gives the terminal to the RAX
 cockpit: a screen for flying your own drone in rax. Aesel dials the rax
@@ -577,10 +622,25 @@ One transcript per session, whichever engine wrote it, lands under
 
 ### Comparing local TUI tool usage
 
-Local `response_receipt` events record fresh input, cache reads, cache writes, output and the provider’s reported price when available. A missing price means unknown. libaesel harness runs keep the same receipts in `runs/<run>/run.json`.
+Local `response_receipt` events record fresh input, cache reads, cache writes,
+output and any known price. Reasoning is part of output. Last input includes
+both cache buckets and describes the last complete request. The shared
+`usageCounts` and `sumUsage` helpers in `src/libaesel.mjs` keep these conventions
+across providers. Harness runs store receipts and totals in `runs/<run>/run.json`.
+
+Claude reports running USD estimates and model counters. Aesel takes the
+change since the last reading and reconciles it with streamed response IDs.
+Unseen work such as compaction appears separately if the counters cover it.
+For a saved thread, a local numeric baseline lets Aesel check whether a
+resume restored the counters. Private threads skip the disk cache. A missing
+or stale baseline can leave a turn unpriced. The local report reconstructs
+older estimates where possible and flags uncertain coverage. It never edits
+the transcript. These estimates are distinct from account charges.
 
 Run `ac metrics` to summarize this seat's existing TUI transcripts. `ac metrics --enable` collects additional local turn totals, tool outcomes, and repeated-call counts in new or reified non-private sessions. `ac metrics --disable` turns off that additional collection on the next launch. The report skips private sessions by default. `--include-private` explicitly includes their existing records in a local report.
 
 Use `ac metrics --days 7 --engine ac --json` for a weekly cohort. Add `--until 2026-12-01T00:00:00Z` for a previous interval or `--version VERSION` for a release. The JSON includes sample counts, p50 and p95 durations, returned bytes, known outcomes, and identical tool inputs repeated within a turn. Older records have lower coverage. Reported USD applies to model responses. A response containing several different tools appears once under `mixed tools`. Missing prices stay outside the priced count. Leading command names are hints from submitted commands; an executable receipt identifies the directly launched process.
 
-For a single file, `ac lookup FILE TEXT [CONTEXT [MATCHES]]` returns numbered lines around literal matches. In a hosted workspace, `lookup_file` runs the same lookup inside the existing process. The defaults are two lines of context and six matches. Results stop at the configured match or output limit.
+From a shell, `ac lookup FILE TEXT [CONTEXT [MATCHES [CURSOR]]]` uses the same
+local search. Library callers can use `readSourceAsync(cwd, args)` for files
+or `sourcePage(indexSource(text), args)` for an in-memory snapshot.

@@ -1,10 +1,15 @@
 import {fileURLToPath} from 'node:url';
 import {bothNames} from './env.mjs';
-import {browserServer} from './browser.mjs';
 
 // Bridge startup only needs process arguments, not the tool implementations.
 export const SERVER_NAME='ac';
 export const BROWSER_NAME='browser';
+// Keep the desktop downloader and TeX toolchain out of the shared tool list.
+export function browserServer(environment = {}) {
+  if ((environment.AESEL_BROWSER ?? process.env.AESEL_BROWSER) === "off") return null;
+  return { command: process.execPath, args: [fileURLToPath(new URL("./browser-mcp.mjs", import.meta.url))],
+    ...(process.versions.electron ? { env: { ELECTRON_RUN_AS_NODE: "1" } } : {}) };
+}
 export function codexMcpArgs(cwd,environment={}) {
   return Object.entries(mcpConfig(cwd,environment).mcpServers).flatMap(([name,config])=>[
     '-c',`mcp_servers.${name}.command=${JSON.stringify(config.command)}`,

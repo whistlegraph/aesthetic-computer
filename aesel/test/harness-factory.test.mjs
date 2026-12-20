@@ -170,6 +170,8 @@ test("libaesel keeps distinct response receipts through repair and preserves a p
   const run = await runHarness(harness,{texts:["private prompt"]},{infer:()=>streamText(response())});
   assert.equal(run.rounds,2);
   assert.equal(run.receipts.length,1);
+  assert.equal(run.lastInput,85);
+  assert.deepEqual([run.totals.input,run.totals.cacheRead,run.totals.output,run.totals.totalTokens,run.totals.costUSD],[10,75,2,87,.01]);
   const [r] = run.receipts;
   assert.deepEqual([r.provider,r.model,r.responseId,r.providerResponseId,r.totalTokens,r.costUSD],["openrouter","served","relay-id","provider-id",87,.01]);
   assert.ok(r.turnId && r.complete);
@@ -183,5 +185,6 @@ test("libaesel keeps distinct response receipts through repair and preserves a p
   const root=path.join(failed.dir,"runs");
   const saved=JSON.parse(readFileSync(path.join(root,readdirSync(root)[0],"run.json"),"utf8"));
   assert.equal(saved.receipts[0].totalTokens,87);
+  assert.equal(saved.totals.totalTokens,87);
   assert.equal(saved.file,null);
 });

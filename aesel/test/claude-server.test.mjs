@@ -339,3 +339,38 @@ test("a message steered after the turn closed opens a turn of its own", async (t
   assert.deepEqual(completed, started);
   assert.deepEqual(text, ["re:one", "re:two"]);
 });
+
+test("the bridge emits one receipt per response and resets running readings on a new CLI", async t=>{
+  const engine=bridge(t,{environment:{FAKE_CLAUDE_METER:"stream"}});
+  const events=[];
+  engine.on("notification",e=>events.push(e));
+  await engine.connect();
+  for (let i=0;i<3;i++) {
+    if(i===2) await engine.resumeThread(engine.threadId);
+    const done=new Promise(resolve=>{
+      function hear(e) {if(e.method==="turn/completed"){engine.off("notification",hear);resolve(e.params.turn);}}
+      engine.on("notification",hear);
+    });
+    await engine.startTurn("next");
+    const turn=await done;
+    assert.equal(turn.costUSD,.25);
+    assert.equal(turn.costScope,"turn");
+  }
+  const receipts=events.filter(e=>e.method==="inference/receipt");
+  assert.deepEqual(receipts.map(e=>e.params.totalTokens),[60,60,60]);
+  const usage=events.filter(e=>e.method==="turn/usage");
+  assert.deepEqual(usage.map(e=>[e.params.lastInput,e.params.usage.costUSD]),[[52,.25],[52,.25],[52,.25]]);
+  assert.ok(events.indexOf(receipts[0])<events.indexOf(usage[0]));
+});
+
+test("a lost Claude process checkpoints its incomplete response", async t=>{
+  const engine=bridge(t,{environment:{FAKE_CLAUDE_METER:"crash"}});
+  const events=[];
+  engine.on("notification",e=>events.push(e));
+  await engine.connect();
+  const done=new Promise(resolve=>engine.once("exit",resolve));
+  await engine.startTurn("go");
+  await done;
+  const receipts=events.filter(e=>e.method==="inference/receipt").map(e=>e.params);
+  assert.deepEqual(receipts.map(r=>[r.complete,r.totalTokens,r.costUSD]),[[false,52,null]]);
+});

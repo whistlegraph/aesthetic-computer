@@ -17,6 +17,23 @@ ACSession.prototype.read=()=>({access_token:'fixture',user:{sub:owner,handle:'te
 Audience.prototype.watch=()=>{};Diagnostics.prototype.watch=async()=>{};
 globalThis.fetch=async url=>{if(String(url).endsWith('/api/aesel-transcripts'))return {ok:true,json:async()=>({})};throw Error('Network disabled in harness fixture');};
 const log=value=>appendFileSync(process.env.AESEL_TEST_LOG,JSON.stringify(value)+'\n');
+globalThis.WebSocket = class {
+ readyState=1;
+ constructor(url) {
+  if (String(url).endsWith('/rax/agent')) queueMicrotask(()=>this.say({type:'lane:welcome'}));
+ }
+ say(value){this.onmessage?.({data:JSON.stringify(value)});}
+ send(raw){
+  const m=JSON.parse(raw);
+  if(m.type==='lane:hello') this.say({type:'lane:flying'});
+  if(m.type==='lane:do'&&m.verb==='perf'&&m.args[0]?.sampleMs){
+   log({event:'sample',target:m.args[0]});
+   this.say({type:'lane:done',id:m.id,result:{ok:true,mode:'cadence',scene:'rax',focused:true,renderer:'webgpu',
+    width:1280,height:720,dpr:1,resting:false,ms:2000,frames:240,draws:60,displayFps:120,drawFps:30,p95Ms:9,stalls:0,stallMs:50,revision:'abc1234',bootRevision:'abc1234'}});
+  }
+ }
+ close(){this.readyState=3;this.onclose?.({});}
+};
 class Engine extends EventEmitter{
  constructor(options){super();Object.assign(this,options);this.threadId='fixture';this.turns=0;}
  async connect(){if(this.model==='broken')throw Error('Fixture provider unavailable');log({event:'connected',context:this.developerInstructions,socket:this.environment.AESEL_HARNESS_SOCKET});return {model:this.model||'fixture-model'};}

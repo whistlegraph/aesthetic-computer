@@ -107,3 +107,58 @@ test("late Codex receipts and replayed provider response IDs count once", t=>{
   assert.equal(report.coverage.responses,2);
   assert.equal(report.coverage.cacheReadTokens,115);
 });
+
+test("Claude history uses process deltas before filters and respects explicit turn scope",t=>{
+  const root=temporary(t), dir=join(root,"cli");mkdirSync(dir);
+  writeFileSync(join(dir,"meta.json"),JSON.stringify({session_id:"cli",engine:"claude"}));
+  const events=[];
+  function turn(index,costUSD,scope,threadId="thread"){
+    const id="turn-"+index;
+    events.push({kind:"turn",id,status:"started"},
+      {kind:"response_receipt",turnId:id,threadId,provider:"anthropic",roundId:"r"+events.length,
+        input:2,cacheRead:10,cacheWrite:4,output:5,reasoningTokens:2,totalTokens:21,complete:true},
+      {kind:"turn",id,status:"completed",costUSD,costScope:scope,tokens:scope?21:21*index});
+  }
+  turn(1,4);turn(2,6);turn(3,7);
+  events.push({kind:"engine",status:"restarted",engine:"claude"});
+  turn(1,1);turn(2,1.25);turn(3,2,"turn");turn(4,3,"turn");
+  turn(9,900,undefined,"unknown-baseline");
+  writeFileSync(join(dir,"events.jsonl"),events.map((e,i)=>JSON.stringify({ts:i+1,...e})).join("\n"));
+  const r=aggregate({root});
+  assert.equal(r.totals.reportedUSD,13.25);
+  assert.equal(r.totals.turnsWithUSD,7);
+  assert.equal(r.coverage.claudeTurnsAdjusted,5);
+  assert.equal(r.coverage.claudeTurnsUnpriced,1);
+  assert.equal(r.totals.tokens,8*21);
+  assert.equal(r.byEngine.claude.reasoningTokens,16);
+  assert.equal(r.byEngine.claude.lastInput,16);
+  assert.equal(aggregate({root,since:4,until:7}).totals.reportedUSD,2);
+  const partial=aggregate({root,until:6});
+  assert.equal(partial.totals.open,1);
+  assert.equal(partial.totals.reportedUSD,4);
+  assert.equal(partial.totals.tokens,42);
+});
+
+test("a restored Claude thread keeps its previous watermark across launches and time filters",t=>{
+  const root=temporary(t);
+  for(const [name,ts,cost,extra] of [
+    ["a",1,4,{}], ["b",5,5.5,{}], ["c",9,null,{costScope:"turn",counterScope:"unknown",counterUSD:7}],
+    ["d",13,.25,{costScope:"turn",counterScope:"continued",counterUSD:7.25}],
+  ]) {
+    const dir=join(root,name);mkdirSync(dir);
+    writeFileSync(join(dir,"meta.json"),JSON.stringify({session_id:name,engine:"claude",started:new Date(ts).toISOString()}));
+    writeFileSync(join(dir,"events.jsonl"),[
+      {ts,kind:"turn",status:"started",id:"turn-1"},
+      {ts:ts+1,kind:"response_receipt",turnId:"turn-1",provider:"anthropic",threadId:"s",roundId:name,
+        input:1,output:10,reasoningTokens:3,totalTokens:11,complete:true},
+      {ts:ts+2,kind:"turn",status:"completed",id:"turn-1",costUSD:cost,reasoningTokens:7,...extra},
+    ].map(row=>JSON.stringify(row)).join("\n"));
+  }
+  const report=aggregate({root,since:5});
+  assert.equal(report.totals.reportedUSD,1.75);
+  assert.equal(report.totals.turnsWithUSD,2);
+  assert.equal(report.totals.tokens,33);
+  assert.equal(report.totals.reasoningTokens,21);
+  assert.equal(report.coverage.unpricedResumes,1);
+  assert.equal(aggregate({root,since:5,until:9}).totals.reportedUSD,1.5);
+});

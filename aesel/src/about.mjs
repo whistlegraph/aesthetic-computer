@@ -12,14 +12,17 @@ export function aboutMap() {
     "       └─ Your OpenAI key     · /backend openai",
     "",
     "MAKE    /medium picture|sound|paper|gameboy|nes|whistlegraph|piece · /types",
-    "MEASURE /performance · headless logic · /energy · estimated electricity",
+    "MEASURE /sample · Rax frames · /performance · headless logic · /energy",
     "WORK    /artifacts · /select UUID · /artifact",
     "RUN     !npm start · or just npm start · /jobs · /kill · no braincells",
     "FLEET   /agents · list, send, poke, close, new sessions across machines",
     "OUTPUT  /open · /export FILE · Pieces: /publish · /qr",
     "ACCOUNT /login · /profile · /logout",
     "PRIVACY /sharing · /transcript export FILE.aesel",
-    "THREAD  /model NAME · /backend NAME · /new",
+    "SOURCE  /source FILE [text or #start-end] · /source more",
+    "        /source --width 240 FILE #10-24,80-92",
+    "        /source --outline|--symbol|--references FILE [name]",
+    "THREAD  /model NAME · /backend NAME · /handoff [next check] · /new",
     "",
     "Switch engines with recent conversation and the selected artifact.",
     "Versions are saved on this computer; rollback makes a new version.",
@@ -34,12 +37,17 @@ export function aboutMap() {
 
 // Recent conversation is portable even when provider thread IDs are not.
 export function conversationHandoff(entries, limit = 24000) {
-  const turns = entries.filter(({ kind }) => kind === "user" || kind === "assistant")
-    .map(({ kind, text }) => JSON.stringify({ role: kind, content: text }));
   const kept = [];
   let size = 0;
-  for (const turn of turns.reverse()) {
-    const part = turn.length > limit ? turn.slice(0, limit) : turn;
+  for (let i=entries.length-1; i>=0; i--) {
+    const {kind, text, awaitingTurn, activityOnly} = entries[i];
+    if (awaitingTurn || activityOnly || !text || (kind !== "user" && kind !== "assistant")) continue;
+    let content = text.slice(0,limit);
+    let part = JSON.stringify({role:kind,content});
+    while (part.length>limit && content.length) {
+      content = content.slice(0,Math.floor(content.length*limit/part.length));
+      part = JSON.stringify({role:kind,content});
+    }
     if (size + part.length > limit) break;
     kept.unshift(part);
     size += part.length;

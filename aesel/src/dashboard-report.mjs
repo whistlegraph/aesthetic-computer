@@ -2,7 +2,7 @@
 // prompts, paths, tool results and raw session identifiers have no representation here.
 const toolNames = new Set([
   "bash","search","lookup_file","read_file","write_file","edit_file","aesel_settings",
-  "ac_api","ac_frame","ac_preview","ac_outline","ac_symbol","ac_references","edit_piece",
+  "ac_api","ac_frame","ac_preview","ac_outline","ac_symbol","ac_references","ac_source","ac_surface","read_tool_result","edit_piece",
   "write_piece","read_piece","artifact_create","other","shell","MCP tool","file change",
   "Read","Grep","Glob","Edit","Write","Bash","apply_patch","exec_command","unclassified tool",
 ]);

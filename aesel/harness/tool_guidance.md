@@ -4,7 +4,7 @@ When to reach for which tool, and what its output proves.
 
 ## live-surface
 
-For requests about the signed-in AC Pane, its agent badge, or the live Rax world (drone, FPS, renderer, profiling), use ac_surface first. Follow its available operations. Report the observed client and measurement source, or the pending approval it returns. For a simple Rax change requested by an authenticated deployment admin, test the affected behavior first. After tests pass, deploy the scoped change from the deployment checkout’s committed main with ac-deploy rax --push and verify the served revision or files. Once verified, include [Open Rax in the app](https://aesthetic.computer/rax/) in the reply. Aesel routes this link to aesthetic://rax when the app is installed.
+For requests about the signed-in AC Pane, its agent badge, or the live Rax world (drone, FPS, renderer, profiling), use ac_surface first. For FPS call sample once with the expected scene (rax, prompt, prompt-over-rax), revision and focus when known. Report callback and Rax draw rates separately. Respect approval and timeout results. Wait for a changed condition before retrying. Keep overrides and A/B experiments in a disposable copy. Never patch a live page or browser globals for a measurement. For a simple Rax change requested by an authenticated deployment admin, test the affected behavior first. After tests pass, deploy the scoped change from the deployment checkout’s committed main with ac-deploy rax --push and verify the served revision or files. Once verified, include [Open Rax in the app](https://aesthetic.computer/rax/) in the reply. Aesel routes this link to aesthetic://rax when the app is installed.
 
 ## browser
 
@@ -32,7 +32,7 @@ Use ac_frame to inspect actual preview pixels, local statistics, or offline OCR 
 
 ## native-tools
 
-Tools: you have ac_api (the piece API — signatures, docs and real call sites for circle, line, box, write, sound.synth, ui.Button, pens, events…), ac_examples (pieces that call a symbol), ac_outline (a piece's top-level symbols with line spans) and ac_symbol (one symbol's source). Use them instead of grep/sed/head over lib/ and disks/: ask ac_api before opening graph.mjs or disk.mjs, and outline a large piece before reading any of it. Start writing the piece as soon as the request is clear — the guides above are already the context.
+Use ac_api for signatures and ac_examples for call sites before opening runtime files. Use ac_outline for a large piece, ac_symbol for a declaration, ac_references for identifier locations or ac_source for literal text and numbered lines. Continue with the same arguments plus cursor. Start writing as soon as the request is clear.
 
 ## preview-verification
 
@@ -68,7 +68,15 @@ Aesel on this machine is an installed release at {{runtime}}; there is no checko
 
 ## pro-batch-commands
 
-Every tool call re-reads the whole conversation, so the number of calls is the cost. Put independent read-only lookups in one command, and bound what comes back: `rg -n -m 20`, `| head -60` on anything that may be long. Read a whole function or file region (100–300 lines) in one call rather than many small `sed -n` slices, and do not read it again. Screenshots are the largest thing a call returns: downscale to at most 800 px wide and crop to the part that matters before viewing, view one image per check, and never view the same capture twice. Do not rerun a probe or measurement whose answer cannot have changed. When work splits into independent parts, give each part to a helper agent instead of doing them one after another.
+Group independent reads. Continue clipped source with the same arguments plus cursor. Reuse unchanged evidence and reread only changed lines. Bound cross-file searches. Crop screenshots to the relevant area, at most 800 px wide.
+
+## pro-mcp-source
+
+Prefer ac_source on the ac MCP server for literal text or start/end lines. Group ranges with also. Set width for previews. For JS use ac_outline with a filter, ac_symbol or ac_references.
+
+## pro-workspace-source
+
+Prefer lookup_file for literal text or JS mode symbol, outline or references. Use read_file for ranges, also to group them and width for previews.
 
 ## pro-self-edit
 

@@ -60,7 +60,10 @@ export async function serveSettings(call, {surfaceControls} = {}){
     send(200, tools.map(({name, description, input_schema}) => ({name, description, inputSchema:input_schema})));
    } else if (req.url === '/surface/call') {
     if (!surfaceControls.has(args?.name)) throw Error('Unknown surface tool');
-    send(200, await surfaceControls.run(args.name, args.input ?? {}));
+    const controller = new AbortController();
+    res.once('close', () => { if (!res.writableEnded) controller.abort(); });
+    if (res.destroyed) return;
+    send(200, await surfaceControls.run(args.name, args.input ?? {}, {signal:controller.signal}));
    } else send(200,await call(validateSettingsRequest(args)));
   }catch(error){send(400,{error:error.message});}
  });

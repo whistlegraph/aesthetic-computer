@@ -107,3 +107,28 @@ test('upgrade uses the session control and reports what the host answers', async
  await assert.rejects(callSettings({action:'upgrade',model:'anything'}, {socket:bridge.socket}), /Only update/);
  await assert.rejects(createSettingsController({read:()=>({})}).call({action:'upgrade'}), /unavailable/);
 });
+
+test('MCP cancellation interrupts a pending control on the private session socket', {timeout:3000}, async t => {
+ const started = Promise.withResolvers(), cancelled = Promise.withResolvers();
+ const surfaceControls = {has: name => name === 'ac_surface', run: async (_, __, {signal}) => {
+  signal.addEventListener('abort', () => cancelled.resolve(), {once:true});
+  started.resolve();
+  await cancelled.promise;
+  signal.throwIfAborted();
+ }};
+ const bridge = await serveSettings(() => {}, {surfaceControls});
+ const previous = process.env.AESEL_HARNESS_SOCKET;
+ process.env.AESEL_HARNESS_SOCKET = bridge.socket;
+ t.after(async () => {
+  if (previous === undefined) delete process.env.AESEL_HARNESS_SOCKET;
+  else process.env.AESEL_HARNESS_SOCKET = previous;
+  await bridge.close();
+ });
+ const context = {surfaceToolNames:new Set(['ac_surface'])};
+ const pending = handle({id:123,method:'tools/call',params:{name:'ac_surface',arguments:{surface:'rax',action:'sample'}}},context);
+ await started.promise;
+ handle({method:'notifications/cancelled',params:{requestId:123}},context);
+ assert.equal(await pending, null);
+ await cancelled.promise;
+ assert.equal(context.pending.size, 0);
+});

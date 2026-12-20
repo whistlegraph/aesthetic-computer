@@ -46,6 +46,7 @@ import { harnessText } from "./harness-text.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { configuredJev } from "./jev-advisor.mjs";
 import { WORKSPACE_INSTRUCTIONS, WORKSPACE_TOOLS, WORKSPACE_TOOL_NAMES, runWorkspaceTool, toolboxInstructions, warmToolbox, contextMap } from "./workspace-tools.mjs";
+import {sourceReply} from "./source-index.mjs";
 
 const SITE = process.env.AESEL_SITE || "https://aesthetic.computer";
 
@@ -411,6 +412,7 @@ export class AcServer extends EventEmitter {
     this.surfaceOnly = !images.length && this.isSurfaceTurn(text);
     text = withCadence(text, cadence);
     this.toolInputs = this.toolMetrics ? new Set() : null;
+    this.sourceReads = {};
     this.jev?.beginTurn();
     this.pendingTriage = null;
     this.imageRequested = false;
@@ -828,7 +830,7 @@ export class AcServer extends EventEmitter {
     if(this.controls?.has(block.name)) {
       try {
         signal?.throwIfAborted();
-        const result=await this.controls.run(block.name,block.input||{});
+        const result=await this.controls.run(block.name,block.input||{},{signal});
         return {type:'tool_result',tool_use_id:block.id,content:JSON.stringify(result)};
       } catch(error) {
         return {type:'tool_result',tool_use_id:block.id,is_error:true,content:error.message};
@@ -989,11 +991,12 @@ export class AcServer extends EventEmitter {
     const input = block.input || {};
     const item = block.name === "bash" ? { id: itemId, type: "commandExecution", command: String(input.command || "") }
       : ["edit_file", "write_file"].includes(block.name) ? { id: itemId, type: "fileChange", path: String(input.path || ""), summary: "" }
-      : { id: itemId, type: "dynamicToolCall", tool: `${block.name} ${input.path || input.pattern || ""}`.trim() };
+      : { id: itemId, type: "dynamicToolCall", tool: [block.name, input.path || input.pattern].filter(Boolean).join(" · ") };
     this.emit("notification", { method: "item/started", params: { item } });
     try {
       signal?.throwIfAborted();
-      const content = await runWorkspaceTool(block.name, input, { cwd: this.cwd, sessionId:this.sessionId, signal, onSpawn, onExit, approve: (kind, subject) => this.#approve(kind, subject) });
+      const output = await runWorkspaceTool(block.name, input, { cwd: this.cwd, sessionId:this.sessionId, signal, onSpawn, onExit, approve: (kind, subject) => this.#approve(kind, subject) });
+      const content = ["read_file","lookup_file"].includes(block.name) ? sourceReply(this.sourceReads,output,input.path) : output;
       if (item.type === "commandExecution") this.emit("notification", { method: "item/commandExecution/outputDelta", params: { itemId, delta: content } });
       const exit = item.type === "commandExecution" ? /\[exit (\S+)\]$/.exec(content)?.[1] : undefined;
       this.emit("notification", { method: "item/completed", params: { item: item.type === "commandExecution"

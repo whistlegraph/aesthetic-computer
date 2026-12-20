@@ -7,8 +7,8 @@ export function toolActivity(item = {}) {
   if (item.type === 'fileChange' || /(?:^|__)(?:write_piece|Write|Edit|apply_patch)$/.test(name)) return "I'm editing the piece";
   if (/(?:^|__)ac_frame$/.test(name)) return "I'm looking at the preview";
   if (/(?:^|__)ac_preview$/.test(name)) return "I'm checking the preview";
-  if (/(?:^|__)(?:Read|read_file|ac_symbol|ac_outline)$/.test(name)) return "I'm reading the source";
-  if (/(?:^|__)(?:ac_api|ac_examples|ac_references|Grep|Glob)$/.test(name)) return "I'm looking up details";
+  if (/(?:^|__)(?:Read|read_file|ac_source|ac_symbol|ac_outline)$/.test(name)) return "I'm reading the source";
+  if (/(?:^|__)(?:ac_api|ac_examples|ac_references|lookup_file|Grep|Glob)$/.test(name)) return "I'm looking up details";
   if (item.type === 'commandExecution' || /(?:^|__)(?:Bash|exec_command)$/.test(name)) return "I'm running a command";
   return "I'm using a tool";
 }

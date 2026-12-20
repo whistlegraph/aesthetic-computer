@@ -74,19 +74,30 @@ test("pro on the aesthetic provider carries the OpenRouter bridge's workspace lo
   const { dir } = await tempPiece(t);
   const urls = [];
   let sent;
+  // Exercise the real extension composition without opening a browser or
+  // connecting to the machine's MCP servers.
+  const list = t.mock.method(McpTools.prototype, "tools", async function () {
+    assert.equal(this.cwd, dir);
+    return [{ name: "mcp__demo__ping", description: "ping", input_schema: { type: "object", properties: {} } }];
+  });
   const engine = new BACKENDS.ac.Engine({ cwd: dir, pro: true, token: async () => "tok", site: "https://relay.test",
-    fetch: async (url, o) => { urls.push(url); sent = JSON.parse(o.body); return sse(say("ok")); } });
+    fetch: async (url, o) => {
+      urls.push(url);
+      if (url.endsWith("/api/aesel-search")) return new Response(null,{status:403});
+      sent = JSON.parse(o.body); return sse(say("ok"));
+    } });
+  t.after(()=>engine.close());
   await engine.connect();
   assert.equal(engine.workspace, true);
   assert.equal(engine.rounds, 80);
-  assert.ok(engine.extensions instanceof McpTools, "the person's MCP servers load in pro");
-  engine.extensions = { tools: async () => [{ name: "mcp__demo__ping", description: "ping", input_schema: { type: "object", properties: {} } }], has: () => false, close() {} };
   await engine.startTurn("make a sheep png");
+  assert.equal(list.mock.callCount(),1);
   const names = sent.tools.map((tool) => tool.name);
-  for (const name of ["read_file", "search", "edit_file", "write_file", "bash", "close_session", "mcp__demo__ping"]) assert.ok(names.includes(name), name);
+  for (const name of ["lookup_file", "read_file", "search", "edit_file", "write_file", "bash", "close_session", "mcp__demo__ping"]) assert.ok(names.includes(name), name);
+  assert.ok(!names.includes("ac_web_search"));
   assert.ok(!names.includes("write_piece"), "a repository session does not rewrite a piece");
   assert.equal(sent.max_tokens, 32000);
-  assert.deepEqual(urls, ["https://relay.test/api/aesel-inference"], "only messages go to the relay");
+  assert.deepEqual(urls, ["https://relay.test/api/aesel-search","https://relay.test/api/aesel-inference"]);
 
   const piece = new BACKENDS.ac.Engine({ cwd: dir, token: async () => "tok" });
   await piece.connect();

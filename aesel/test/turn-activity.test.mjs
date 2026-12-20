@@ -42,7 +42,8 @@ test('Codex totals are differenced across rounds and turns, including after reif
   const update=(turn,tokens,reasoning,lastTokens,lastReasoning)=>recordCodexUsage(state,{threadId:'thread',turnId:turn,tokenUsage:{total:{totalTokens:tokens,reasoningOutputTokens:reasoning},last:{totalTokens:lastTokens,reasoningOutputTokens:lastReasoning}}});
   update('a',10000,1000,100,20); // Earlier history on resume is not charged to this turn.
   update('a',10000,1000,100,20); // Duplicate cumulative event.
-  update('a',10200,1040,200,40);
+  // The cumulative reading may cover multiple rounds between notifications.
+  assert.equal(update('a',10200,1040,110,15).reasoningTokens,40);
   const receipt=finishTurnActivity(state,'completed',5000);
   assert.equal(receipt.text,'0 tools · 5s · 300 tokens · 60 reasoning tokens');
   update('a',10250,1050,50,10); // A final reading may arrive just after completion.
@@ -79,6 +80,7 @@ test('Codex resume writes only fresh round usage and ignores repeated watermarks
   assert.equal(update(first,last),undefined);
   const next=update({inputTokens:1000,cachedInputTokens:750,outputTokens:250,totalTokens:1250},last);
   assert.deepEqual([next.input,next.cacheRead,next.output,next.totalTokens,next.costUSD],[50,150,50,250,null]);
+  assert.equal(next.lastInput,80);
   assert.equal(update(first,last),undefined);
   assert.equal(state.turnActivity.tokens,350);
   assert.match(finishTurnActivity(state,'completed').text, /70 fresh · 210 cached · 70 out · 80 last input/);

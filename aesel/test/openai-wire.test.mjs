@@ -8,12 +8,18 @@ import test from "node:test";
 import { BACKENDS, backendFor } from "../src/backends.mjs";
 import { OPENAI_KEY_MISSING, openAIKey, ownKeyBackends } from "../src/open-key.mjs";
 import { DEFAULT_OPENAI_MODEL } from "../src/open-models.mjs";
-import { toInput, toResponsesRequest, translateEvent, translateStream } from "../src/openai-wire.mjs";
+import { toInput, toResponsesRequest, toUsage, translateEvent, translateStream } from "../src/openai-wire.mjs";
 import { pickerModels } from "../src/provider-picker.mjs";
 import { validateDesktopSession } from "../src/desktop-session.mjs";
 
 const sse = (events) => events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
 const responseOf = (events) => new Response(sse(events), { status: 200, headers: { "Content-Type": "text/event-stream" } });
+
+test("OpenAI translation separates cached input and preserves the reasoning subset", () => {
+  assert.deepEqual(toUsage({input_tokens:90,input_tokens_details:{cached_tokens:72},
+    output_tokens:25,output_tokens_details:{reasoning_tokens:17}}),
+  {input_tokens:18,cache_read_input_tokens:72,output_tokens:25,output_tokens_details:{reasoning_tokens:17}});
+});
 async function readAll(stream) {
   const text = await new Response(stream).text();
   return text.split("\n").filter((l) => l.startsWith("data:")).map((l) => JSON.parse(l.slice(5)));
@@ -98,6 +104,9 @@ test("stream parsing: text, arguments sent whole, the output cap and failures", 
 });
 
 test("the openai backend runs AcServer's loop: a tool call, its result fed back, then the answer", async (t) => {
+  const previousBrowser = process.env.AESEL_BROWSER;
+  process.env.AESEL_BROWSER = "off";
+  t.after(() => { if (previousBrowser === undefined) delete process.env.AESEL_BROWSER; else process.env.AESEL_BROWSER = previousBrowser; });
   const dir = await mkdtemp(join(tmpdir(), "openai-wire-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await writeFile(join(dir, "README.md"), "fixture readme\n");
@@ -105,6 +114,7 @@ test("the openai backend runs AcServer's loop: a tool call, its result fed back,
   const replies = [responseOf(callRead()), responseOf(say("It says fixture readme."))];
   const engine = new BACKENDS.openai.Engine({ cwd: dir, pro: true, apiKey: "sk-test", jev: null,
     fetch: async (url, init) => { urls.push(url); auth.push(init.headers.Authorization); sent.push(JSON.parse(init.body)); return replies.shift(); } });
+  t.after(() => engine.close());
   const seen = [];
   engine.on("notification", ({ method, params }) => seen.push({ method, params }));
   // Reads need no approval; answer any that arrive.

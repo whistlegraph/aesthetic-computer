@@ -10,7 +10,7 @@ Usage: aesel [directory] [--runtime mjs|lisp|p5|l5]
        aesel dash [--snapshot FILE] [--json]
        aesel metrics --snapshot
        aesel metrics --enable | --disable
-       aesel lookup FILE TEXT [CONTEXT [MATCHES]]
+       aesel lookup FILE TEXT [CONTEXT [MATCHES [CURSOR]]]
        aesel --ac-os [aesel|room|gun|enemy]
        aesel doctor
        aesel amail [inbox|sent]       open AC mail in the terminal

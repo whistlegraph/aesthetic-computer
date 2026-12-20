@@ -23,8 +23,14 @@ export function metricsHTML(report) {
   const summary = [
     ["Turns", count(t.turns), count(c.sessionsWithTurns) + " sessions"],
     ["Observed tokens", t.turnsWithTokens ? count(t.tokens) : "—", ratio(t.turnsWithTokens,t.turns) + " turns"],
+    ...(Number.isFinite(t.lastInput) ? [["Last measured input",count(t.lastInput),"One complete request, including cache"]] : []),
+    ...(Number.isFinite(t.input) ? [["Fresh / cache read / cache write", [t.input, t.cacheRead, t.cacheWrite].map(count).join(" / "), "Recorded input tokens"]] : []),
+    ...(Number.isFinite(t.output) ? [["Output", count(t.output), Number.isFinite(t.reasoningTokens) ? count(t.reasoningTokens) + " reported reasoning tokens included" : "Recorded output tokens"]] : []),
     ["Reported cost", t.turnsWithUSD ? "$" + Number(t.reportedUSD).toFixed(5) : "—",
       ratio(t.turnsWithUSD,t.turns) + " turns · " + count(c.turnsWithPartialUSD) + " partially priced"],
+    ...(c.claudeTurnsAdjusted || c.claudeTurnsUnpriced ? [["Older Claude estimates", count(c.claudeTurnsAdjusted) + " reconstructed", count(c.claudeTurnsUnpriced) + " without a reliable baseline"]] : []),
+    ...(c.unpricedResumes ? [["Resumed turns", count(c.unpricedResumes) + " unpriced", "Missing or stale baseline"]] : []),
+    ...(c.remainderTokens ? [["Outside streamed responses", count(c.remainderTokens) + " tokens", "Included in total"]] : []),
     ["Submit to finish · p50 / p95", ms(t.submitToFinish.p50Ms) + " / " + ms(t.submitToFinish.p95Ms),
       ratio(t.submitToFinish.samples,t.turns) + " turns"],
   ];

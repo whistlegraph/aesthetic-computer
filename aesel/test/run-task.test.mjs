@@ -3,6 +3,11 @@ import {mkdtempSync,readFileSync,existsSync,lstatSync,readdirSync,writeFileSync}
 import {tmpdir} from 'node:os';import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {recorder,renderTrace,usageByTurn,copySurface,SURFACES} from '../src/run-task.mjs';
+
+test('task traces keep per-turn cache buckets and costs from Claude',()=>{
+ const usage={inputTokens:1,cacheReadInputTokens:100,cacheCreationInputTokens:2,outputTokens:5,reasoningOutputTokens:3,costUSD:.15};
+ assert.deepEqual(usageByTurn([{turn:1,method:'turn/usage',params:{usage}}]),{1:{rounds:1,input:1,cacheRead:100,cacheWrite:2,output:5,reasoningTokens:3,costUSD:.15}});
+});
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const events=[
  {turn:1,method:'whistlegraph/turn',params:{request:'a pink ball'}},

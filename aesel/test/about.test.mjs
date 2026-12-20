@@ -10,6 +10,8 @@ test("engine handoff carries recent user/assistant context, excluding tools and 
     { kind: "change", text: "TOOL PATH" },
     { kind: "error", text: "INTERNAL ERROR" },
     { kind: "notice", text: "SIGN IN URL" },
+    { kind: "user", text: "PRIVATE QUEUED INPUT", awaitingTurn:true },
+    { kind: "assistant", text: "PRIVATE PROGRESS", activityOnly:true },
   ]);
   assert.match(handoff, /keep the dots purple/);
   assert.match(handoff, /the dots are purple/);

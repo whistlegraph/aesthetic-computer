@@ -34,13 +34,14 @@ test("usage arrives under several spellings and reads the same", () => {
     cacheCreationInputTokens: 40,
   });
   assert.deepEqual(anthropic, cli);
-  assert.deepEqual(readUsage({ input_tokens: 5, cached_input_tokens: 7 }), {
+  assert.deepEqual(readUsage({ input_tokens: 12, cached_input_tokens: 7 }), {
     input: 5,
     output: 0,
     cacheRead: 7,
     cacheWrite: 0,
   });
   assert.deepEqual(readUsage({ input_tokens: -1, output_tokens: null }).input, 0);
+  assert.deepEqual(readUsage(anthropic), anthropic);
 });
 
 test("writing a token costs more than reading one, and reading a cached one costs least", () => {

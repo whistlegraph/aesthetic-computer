@@ -570,7 +570,9 @@ test("opted-in packed lookup receipts distinguish repeated calls from failures",
   assert.deepEqual(receipts.map(r=>[r.tool,r.origin,r.repeated,r.outcome]),[
     ["lookup_file","aesel",false,"ok"],["lookup_file","aesel",true,"ok"],["lookup_file","aesel",false,"failed"],
   ]);
-  assert.equal(receipts[0].resultBytes,Buffer.byteLength("1\tfirst\n2\tneedles\n3\tlast"));
+  const page = engine.messages.flatMap(message=>Array.isArray(message.content)?message.content:[]).find(block=>block.tool_use_id==="a");
+  assert.match(page.content,/^1\tfirst\n2\tneedles\n3\tlast\nrev [a-f0-9]{16}$/);
+  assert.equal(receipts[0].resultBytes,Buffer.byteLength(page.content));
   assert.doesNotMatch(JSON.stringify(receipts),/source\.txt|needles/);
 });
 

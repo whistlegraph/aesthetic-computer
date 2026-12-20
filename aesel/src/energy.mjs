@@ -44,6 +44,8 @@
 // hardware — so `/energy` leads with the ratio and treats the watt-hours as the
 // supporting detail.
 
+import { usageCounts } from "./usage-receipt.mjs";
+
 // Joules per output token: a floor that every model pays, plus a slope on
 // billions of active parameters. Anchored at 200B active ≈ 2.4 J/token, which
 // puts a 300-token answer at 0.2 Wh — inside the published per-prompt range.
@@ -117,17 +119,13 @@ function perOutputToken(active) {
 // Providers name these fields differently — Anthropic's cache pair, Codex's
 // `cached_input_tokens` — so every caller can hand over whatever it was given.
 export function readUsage(usage = {}) {
+  const counts = usageCounts(usage);
   const number = (value) => (Number.isFinite(value) && value > 0 ? Math.round(value) : 0);
   return {
-    input: number(usage.input_tokens ?? usage.inputTokens),
-    output: number(usage.output_tokens ?? usage.outputTokens),
-    cacheRead: number(
-      usage.cache_read_input_tokens ??
-        usage.cacheReadInputTokens ??
-        usage.cached_input_tokens ??
-        usage.cachedInputTokens,
-    ),
-    cacheWrite: number(usage.cache_creation_input_tokens ?? usage.cacheCreationInputTokens),
+    input: number(counts.input),
+    output: number(counts.output),
+    cacheRead: number(counts.cacheRead),
+    cacheWrite: number(counts.cacheWrite),
   };
 }
 

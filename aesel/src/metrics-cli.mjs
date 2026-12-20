@@ -6,8 +6,10 @@ import { configDir } from "./paths.mjs";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { Transcript, defaultRoot } from "./transcript.mjs";
+import { counterDelta } from "./claude-usage.mjs";
+import { tokenBuckets, responseInput, usageKey } from "./usage-receipt.mjs";
 
-const tools = new Set(("ac_surface read_tool_result bash search lookup_file read_file edit_file write_file aesel_settings ac_api ac_frame ac_preview ac_outline ac_symbol ac_references edit_piece write_piece read_piece artifact_create").split(" "));
+const tools = new Set(("ac_surface ac_source read_tool_result bash search lookup_file read_file edit_file write_file aesel_settings ac_api ac_frame ac_preview ac_outline ac_symbol ac_references edit_piece write_piece read_piece artifact_create").split(" "));
 const programs = new Set(("rg grep sed cat head tail ls find fd git jq node npm pnpm bun python python3 swift ffmpeg make ac").split(" "));
 const engines = new Set(["ac","claude","codex","open","openai"]);
 const origins = new Set(["aesel","packed","host","extension","unresolved"]);
@@ -30,6 +32,7 @@ function commandHint(input) {
 
 function bucket() {
   return { turns: 0, completed: 0, failed: 0, interrupted: 0, open: 0,
+    input: null, cacheRead: null, cacheWrite: null, output: null, reasoningTokens: null, lastInput: null,
     tokens: 0, turnsWithTokens: 0, reportedUSD: 0, turnsWithUSD: 0, elapsed: [] };
 }
 
@@ -43,12 +46,44 @@ function blankTurn(e, engine, submit) {
   return { id: e.id, start: e.ts, submit, engine: engines.has(e.engine) ? e.engine : engine, version: /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(e.version) ? e.version : "unknown", responses: new Map(), details: new Map(), calls: new Map() };
 }
 
+// Older Claude bridges stored the CLI's running total as the turn price.
+// Reconstruct deltas before applying date and version filters. No writes to
+// the transcript. An unidentified baseline cannot establish a turn price.
+function normalizeClaudeHistory(turns, watermarks) {
+  for (const t of turns) {
+    if (t.engine !== "claude") continue;
+    const rows = [...t.responses.values()];
+    const thread = rows.find(r => r.threadId)?.threadId;
+    const identified = thread && rows.every(r => r.provider === "anthropic" && r.threadId === thread);
+    const index = Number(/^turn-(\d+)$/.exec(t.id)?.[1]);
+    const previous = identified && watermarks.get(thread);
+    const next = previous && t.launch === previous.launch && index === previous.index + 1;
+    const resumed = previous && t.launch !== previous.launch && previous.at <= t.start;
+    const cost = t.end?.costUSD;
+    const scoped = t.end?.costScope === "turn";
+    const reading = scoped ? t.end.counterUSD : cost;
+    if (identified) watermarks.set(thread, {index, launch:t.launch, at:t.start, cost:numeric(reading) ? reading : null});
+    if (scoped) continue;
+    // A relaunched CLI may restore the same thread's total or reset it.
+    // Missing turns within a launch leave an unknown baseline.
+    const baseline = next ? previous.cost : resumed && numeric(previous.cost)
+      ? (cost < previous.cost ? 0 : previous.cost) : index === 1 && !previous ? 0 : null;
+    if (identified && t.end) t.end = {...t.end, tokens:null};
+    if (!numeric(cost)) continue;
+    const delta = identified ? counterDelta(cost, baseline) : null;
+    t.legacyUSD = delta === null ? "unknown" : "adjusted";
+    t.end = {...t.end, costUSD:delta};
+  }
+}
+
 export function aggregate({ root = defaultRoot(), since = -Infinity, until = Infinity, engineFilter, versionFilter, includePrivate = false, threadName, handleFilter } = {}) {
   const all = bucket(), byEngine = {}, byVersion = {}, byTool = {}, shellHints = {}, byMix = {};
   const coverage = { sessionsScanned: 0, sessionsWithTurns: 0, privateSkipped: 0, responses: 0, pricedResponses: 0,
     cacheReadTokens: 0, cacheWriteTokens: 0, responsesWithCacheRead: 0, responsesWithCacheWrite: 0, incompleteResponses: 0,
-    turnsWithPartialUSD: 0, legacyToolCalls: 0, detailedToolCalls: 0 };
-  const threads = [], countedResponses = new Set();
+    turnsWithPartialUSD: 0, legacyToolCalls: 0, detailedToolCalls: 0,
+    claudeTurnsAdjusted: 0, claudeTurnsUnpriced: 0, unpricedResumes: 0, remainderTokens: 0 };
+  const threads = [], countedResponses = new Set(), watermarks = new Map();
+  const lastInputAt = new WeakMap();
   let thread;
   function addTool(name, origin, elapsed, bytes, outcome, repeated) {
     const key = origin + "/" + name;
@@ -66,6 +101,10 @@ export function aggregate({ root = defaultRoot(), since = -Infinity, until = Inf
   function finish(t) {
     if (!t || t.start < since || t.start >= until || (engineFilter && t.engine !== engineFilter) || (versionFilter && t.version !== versionFilter)) return false;
     const end = t.end || {}, totals = [all, byEngine[t.engine] ||= bucket(), byVersion[t.version] ||= bucket()];
+    if (t.legacyUSD === "adjusted") coverage.claudeTurnsAdjusted++;
+    if (t.legacyUSD === "unknown") coverage.claudeTurnsUnpriced++;
+    if (end.counterScope === "unknown" && !numeric(end.costUSD)) coverage.unpricedResumes++;
+    if (thread) totals.push(thread);
     const responses = [];
     let replayTokens = 0, replayUSD = 0;
     for (const receipt of t.responses.values()) {
@@ -82,6 +121,24 @@ export function aggregate({ root = defaultRoot(), since = -Infinity, until = Inf
       responses.push(receipt);
     }
     const cost = responses.filter(r => numeric(r.costUSD));
+    for (const r of responses) {
+      if (r.scope === "turn-remainder") coverage.remainderTokens += tokenCount(r) || 0;
+      const size=responseInput(r), at=r.observedAt ?? r.ts ?? t.start;
+      if (numeric(size) && numeric(at)) for (const row of totals) {
+        if (at < (lastInputAt.get(row) ?? 0)) continue;
+        lastInputAt.set(row,at);
+        row.lastInput=size;
+      }
+      for (const field of tokenBuckets) {
+        if (numeric(r[field])) for (const row of totals) row[field] = (row[field] ?? 0) + r[field];
+      }
+    }
+    const observedReasoning=responses.map(r=>r.reasoningTokens).filter(numeric);
+    if (observedReasoning.length || (!replayTokens && numeric(end.reasoningTokens))) {
+      const reasoning=Math.max(observedReasoning.reduce((sum,n)=>sum+n,0),
+        !replayTokens && numeric(end.reasoningTokens) ? end.reasoningTokens : 0);
+      for (const row of totals) row.reasoningTokens=(row.reasoningTokens ?? 0)+reasoning;
+    }
     const tokenRows = responses.map(tokenCount).filter(numeric);
     const fromReceipts = tokenRows.length ? tokenRows.reduce((a,b) => a+b,0) : null;
     const tokens = numeric(end.tokens) ? Math.max(end.tokens-replayTokens, fromReceipts ?? 0) : fromReceipts;
@@ -130,7 +187,6 @@ export function aggregate({ root = defaultRoot(), since = -Infinity, until = Inf
       if (numeric(r.costUSD)) { group.pricedResponses++; group.reportedUSD += r.costUSD; }
     }
     if (thread) {
-      totals.push(thread);
       thread.lastAt = t.end?.ts ?? t.lastAt ?? t.start;
       thread.status = ["completed","failed","interrupted"].includes(end.status) ? end.status : "open";
     }
@@ -144,7 +200,7 @@ export function aggregate({ root = defaultRoot(), since = -Infinity, until = Inf
     return true;
   }
 
-  for (const meta of Transcript.list(root)) {
+  for (const meta of Transcript.list(root).sort((a,b) => String(a.started || "").localeCompare(String(b.started || "")))) {
     if (handleFilter && String(meta.handle || "").replace(/^@/, "") !== handleFilter) continue;
     if (meta.private && !includePrivate) { coverage.privateSkipped++; continue; }
     coverage.sessionsScanned++;
@@ -154,20 +210,26 @@ export function aggregate({ root = defaultRoot(), since = -Infinity, until = Inf
     }
     thread = threadName ? {...bucket(), name:threadName(meta.session_id), tools:0} : null;
     const turns = [], latestById = new Map();
-    let t, engine = engines.has(meta.engine) ? meta.engine : "other", submit, seen = false;
+    let t, engine = engines.has(meta.engine) ? meta.engine : "other", submit, seen = false, launch = {};
     for (const e of Transcript.read(meta.session_id, root)) {
+      if (e.ts >= until) continue;
       if (t && e.kind !== "turn" && e.kind !== "user" && e.ts < until) t.lastAt = e.ts;
-      if (e.kind === "engine" && engines.has(e.engine)) { engine = e.engine; if (e.status === "closed") submit = null; }
+      if (e.kind === "engine" && engines.has(e.engine)) {
+        engine = e.engine;
+        if (e.status === "closed") submit = null;
+        else launch = {};
+      }
       else if (e.kind === "user" && !e.steered) submit = e.ts;
       else if (e.kind === "turn" && e.status === "started") {
         t = blankTurn(e,engine,submit); submit = null;
+        t.launch = launch;
         turns.push(t); latestById.set(t.id,t);
       } else if (t && e.kind === "turn" && (!e.id || e.id === t.id)) {
         t.end = e; t = null;
-      } else if (e.kind === "response_receipt" && e.roundId) {
+      } else if (e.kind === "response_receipt" && usageKey(e)) {
         // Codex can send its final reading after turn/completed.
         const target = latestById.get(e.turnId);
-        target?.responses.set(e.providerResponseId ? JSON.stringify([e.provider, e.providerResponseId]) : e.roundId,e);
+        target?.responses.set(usageKey(e),e);
       } else if (t && e.turnId === t.id && e.kind === "tool_receipt" && e.toolId) t.details.set(e.toolId,e);
       else if (t && (e.kind === "tool_call" || e.kind === "tool_result") && typeof e.id === "string") {
         const pair = t.calls.get(e.id) || {};
@@ -176,6 +238,7 @@ export function aggregate({ root = defaultRoot(), since = -Infinity, until = Inf
         t.calls.set(e.id,pair);
       }
     }
+    normalizeClaudeHistory(turns, watermarks);
     for (const turn of turns) seen = finish(turn) || seen;
     if (seen) {
       coverage.sessionsWithTurns++;
@@ -206,9 +269,15 @@ export function weekSnapshot(until = Date.now(), root = defaultRoot(), {threadNa
 function display(report) {
   const {coverage:c,totals:t} = report;
   const ms = n => n === null ? "—" : (n/1000).toFixed(2)+"s";
+  const parts = [["input","fresh"],["cacheRead","cached"],["cacheWrite","written"],["output","out"],["reasoningTokens","reasoning within output"],["lastInput","last measured input"]]
+    .filter(([key]) => numeric(t[key])).map(([key,label]) => t[key].toLocaleString("en-US")+" "+label);
   return [
     `${c.sessionsWithTurns} local sessions with ${t.turns} turns · ${t.completed} completed · ${t.failed} failed · ${t.interrupted} interrupted · ${t.open} without a finish`,
-    `${t.tokens.toLocaleString("en-US")} observed tokens (${t.turnsWithTokens}/${t.turns} turns) · $${t.reportedUSD.toFixed(6)} reported (${t.turnsWithUSD}/${t.turns} turns)`,
+    `${t.tokens.toLocaleString("en-US")} observed tokens (${t.turnsWithTokens}/${t.turns} turns) · ${t.turnsWithUSD ? "$" + t.reportedUSD.toFixed(6) + " reported" : "price unknown"} (${t.turnsWithUSD}/${t.turns} turns)`,
+    ...(parts.length ? [parts.join(" · ")] : []),
+    ...(c.remainderTokens ? [c.remainderTokens.toLocaleString("en-US")+" tokens outside streamed responses (included)"] : []),
+    ...(c.unpricedResumes ? [c.unpricedResumes+" resumed turns without a reliable price"] : []),
+    ...(c.claudeTurnsAdjusted || c.claudeTurnsUnpriced ? [`Older Claude estimates · ${c.claudeTurnsAdjusted} reconstructed · ${c.claudeTurnsUnpriced} without a reliable baseline`] : []),
     `Submit to finish p50 ${ms(t.submitToFinish.p50Ms)} · p95 ${ms(t.submitToFinish.p95Ms)} · ${t.submitToFinish.samples} paired turns`,
     `${c.detailedToolCalls} detailed tool calls · ${c.legacyToolCalls} calls without detailed receipts · ${c.privateSkipped} private sessions skipped`, "",
     "Tool (origin)               Calls   p50      p95      Fail/known  Repeat/known  Result bytes",

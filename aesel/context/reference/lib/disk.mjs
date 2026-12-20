@@ -3325,6 +3325,8 @@ const $commonApi = {
             if (!Number.isFinite(serverTime)) throw Error("Invalid network clock response");
 
             networkClock.observe(t0, t1, serverTime);
+            // 🕰️ One network clock for the window: the page keeps this offset where a world under it can read it (bios.mjs `acClock`).
+            send({ type: "clock:offset", content: networkClock.now() - monotonicEpoch() });
             clockFetching = false;
             return true;
           });
@@ -4362,13 +4364,17 @@ const $commonApi = {
         // Transparent pixels must also clear the previous frame when the
         // canvas fills the screen. Use the same matte at every zoom level.
         wipe(theme[dark ? "dark" : "light"].wipeBG);
+        // A pixel transform previews a replacement. Drawing the original
+        // underneath reveals a second copy through rotated corners and
+        // changes translucent pixels between the preview and the bake.
+        const replace = system.nopaint.buffer?.replacesPainting && system.nopaint.is("painting");
         if (fullbleed) {
-          paste(system.painting);
+          if (!replace) paste(system.painting);
           paste(system.nopaint.buffer);
         } else {
           // If we are panned or the painting is a custom resolution.
 
-          paste(system.painting, x, y, system.nopaint.zoomLevel);
+          if (!replace) paste(system.painting, x, y, system.nopaint.zoomLevel);
 
           // Normal alpha blending for overlay buffer
           paste(system.nopaint.buffer, x, y, system.nopaint.zoomLevel);
@@ -12253,6 +12259,9 @@ async function makeFrame({ data: { type, content } }) {
     fpsHud.split = content.split;
     fpsHud.native = content.native || null; // The graph shows long frames itself.
     fpsHud.gc = 0;
+    // 🧮 This worker's share of the page's one frame record (bios.mjs `acRuntime`), also when its own readout is not drawn.
+    workTimeRoll();
+    if (workTime.last) send({ type: "fps:work", content: workTime.last });
     return;
   }
 

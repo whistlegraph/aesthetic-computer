@@ -25,7 +25,7 @@ export class RaxLink extends EventEmitter {
     this.handle = null;
     this.socket = null;
     this.next = 1;
-    this.pending = new Map(); // id → { resolve, timer }
+    this.pending = new Map(); // id → finish(result)
   }
 
   set(status, extra = {}) {
@@ -47,6 +47,7 @@ export class RaxLink extends EventEmitter {
   }
 
   async hear(raw) {
+    if (this.status === "ended") return;
     let message;
     try { message = JSON.parse(typeof raw === "string" ? raw : Buffer.from(raw).toString()); } catch { return; }
     switch (message?.type) {
@@ -61,13 +62,9 @@ export class RaxLink extends EventEmitter {
       case "lane:asking": return this.set("asking", { handle: message.handle || this.handle });
       case "lane:flying": return this.set("flying", { handle: message.handle || this.handle });
       case "lane:done": {
-        const call = this.pending.get(message.id);
-        if (!call) return;
-        this.pending.delete(message.id);
-        clearTimeout(call.timer);
-        return call.resolve(message.result ?? null);
+        return this.pending.get(message.id)?.(message.result ?? null);
       }
-      case "lane:ended": this.reason = message.reason || "ended"; return;
+      case "lane:ended": return this.finish(message.reason || "ended");
     }
   }
 
@@ -78,17 +75,31 @@ export class RaxLink extends EventEmitter {
 
   // One of the page's calls; always resolves, with { ok: false, error } when it could not be made.
   call(verb, ...args) {
+    return this.request(verb, args);
+  }
+
+  request(verb, args, { signal, timeoutMs = this.callMs } = {}) {
     if (!RAX_VERBS.includes(verb)) return Promise.resolve({ ok: false, error: `no such call: ${verb}` });
     if (this.status !== "flying") return Promise.resolve({ ok: false, error: this.status === "asking" ? "waiting for a yes in your rax tab" : "not flying" });
     const id = this.next++;
     return new Promise((resolve) => {
-      const timer = setTimeout(() => { if (this.pending.delete(id)) resolve({ ok: false, error: "no answer from rax" }); }, this.callMs);
-      timer.unref?.();
-      this.pending.set(id, { resolve, timer });
-      if (!this.send({ type: "lane:do", id, verb, args })) {
-        this.pending.delete(id);
+      const finish = result => {
+        if (!this.pending.delete(id)) return;
         clearTimeout(timer);
-        resolve({ ok: false, error: "the line to rax is down" });
+        signal?.removeEventListener("abort", cancel);
+        resolve(result);
+      };
+      const cancel = () => {
+        if (verb === "perf" && args[0]?.sampleMs !== undefined) this.send({ type: "lane:cancel", id });
+        finish({ ok: false, error: signal?.aborted ? "cancelled" : "no answer from rax" });
+      };
+      const timer = setTimeout(cancel, Math.min(timeoutMs, this.callMs));
+      timer.unref?.();
+      this.pending.set(id, finish);
+      if (signal?.aborted) return finish({ ok: false, error: "cancelled" });
+      signal?.addEventListener("abort", cancel, { once: true });
+      if (!this.send({ type: "lane:do", id, verb, args })) {
+        finish({ ok: false, error: "the line to rax is down" });
       }
     });
   }
@@ -104,8 +115,7 @@ export class RaxLink extends EventEmitter {
 
   finish(reason) {
     if (this.status === "ended") return;
-    for (const [, call] of this.pending) { clearTimeout(call.timer); call.resolve({ ok: false, error: reason }); }
-    this.pending.clear();
+    for (const finish of this.pending.values()) finish({ ok: false, error: reason });
     this.socket = null;
     this.set("ended", { reason });
   }

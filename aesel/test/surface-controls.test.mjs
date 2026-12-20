@@ -96,3 +96,105 @@ test("sign-out releases both links, including handshakes; a closed controller ca
   assert.equal(session.listenerCount("change"), 0);
   await assert.rejects(run("pane", "attach"), /closed/);
 });
+
+const sample = {
+  ok: true, mode: "cadence", scene: "prompt-over-rax", focused: true, revision: "abc123456", bootRevision: "abc123456",
+  width: 1200, height: 800, dpr: 2, renderer: "webgpu", resting: false,
+  ms: 2000, frames: 240, draws: 120, displayFps: 120, drawFps: 60, p95Ms: 8.4, stalls: 0, stallMs: 50,
+};
+
+test("one sample waits for a usable tab and compares matching windows only", async t => {
+  const { sockets, run, controls, session } = setup();
+  t.after(() => controls.close());
+  const first = run("rax", "sample", { scene: "prompt-over-rax", revision: "abc1234", focused: true });
+  const [socket] = sockets;
+  socket.say({ type: "lane:waiting" });
+  await Promise.resolve();
+  assert.deepEqual(socket.sent, []);
+  socket.say({ type: "lane:flying" });
+  const answer = async (pending, result) => {
+    await Promise.resolve();
+    const {verb, args, id} = socket.sent.at(-1);
+    assert.equal(verb, "perf");
+    assert.equal(args[0].ms, 0);
+    assert.ok(args[0].waitMs <= 5000);
+    socket.say({type:"lane:done",id,result});
+    return pending;
+  };
+  const a = await answer(first, { ...sample, userAgent: "private", chat: ["private"] });
+  assert.equal(socket.sent[0].args[0].revision, "abc1234");
+  assert.equal(a.displayFps, 120);
+  assert.equal(a.before, undefined);
+  assert.equal(a.userAgent, undefined);
+  assert.equal(a.chat, undefined);
+  const b = await answer(run("rax", "sample"), { ...sample, revision: "def4567", draws:140, drawFps: 70 });
+  assert.equal(b.before.drawFps, 60);
+  assert.equal(b.before.revision, "abc123456");
+  assert.equal(controls.lastSample().drawFps, 70);
+  const c = await answer(run("rax", "sample"), { ...sample, focused: false });
+  assert.equal(c.before, undefined);
+  const stale = await answer(run("rax", "sample", {revision:"1234567"}), sample);
+  assert.match(stale.error, /mismatched/);
+  const unsupported = await answer(run("rax", "sample"), {ok:true,mode:"frames",pace:{fps:114}});
+  assert.match(unsupported.error, /does not support/);
+  const timeout = await answer(run("rax", "sample"), {ok:false,mode:"cadence",error:"Wrong scene.",observed:sample});
+  assert.equal(timeout.error, "Wrong scene.");
+  assert.deepEqual(Object.keys(timeout.observed), ["scene", "revision", "focused"]);
+  assert.equal(timeout.displayFps, undefined);
+  for (const bad of [{draws: 1000}, {renderer: {raw:"private"}}, {focused:null}, {width:0}, {stalls:300}, {bootRevision:"\x1b[2J"}]) {
+    const invalid = await answer(run("rax","sample"),{...sample,...bad});
+    assert.match(invalid.error,/mismatched/);
+    assert.equal(invalid.drawFps,undefined);
+  }
+  const odd = await answer(run("rax","sample"),{ok:false,mode:"cadence",error:"oops\x1b[1m\n",observed:{scene:["raw"],revision:{handle:"private"}}});
+  assert.deepEqual(odd.observed,{});
+  assert.equal(odd.error,"oops [1m");
+  session.handle = "new";
+  session.emit("change");
+  assert.equal(controls.lastSample(), undefined);
+});
+
+test("a closed tab can be found again, a release or a pending consent cannot be bypassed", async t => {
+  const { sockets, run, controls } = setup();
+  t.after(() => controls.close());
+  const first = run("rax", "sample");
+  sockets[0].say({type:"lane:ended", reason:"the tab closed"});
+  assert.equal((await first).reason, "the tab closed");
+  const next = run("rax", "sample");
+  assert.equal(sockets.length, 2);
+  sockets[1].say({type:"lane:asking"});
+  assert.equal((await next).status, "asking");
+  assert.equal(sockets[1].sent.length, 0);
+  sockets[1].say({type:"lane:ended",reason:"the tab took the stick back"});
+  assert.equal((await run("rax","sample")).status, "ended");
+  assert.equal(sockets.length, 2);
+});
+
+test("timeouts and aborts do not leave a new tab search or sample running", async t => {
+  const { sockets, run, controls } = setup();
+  t.after(() => controls.close());
+  const expired = await run("rax", "sample", { waitSeconds: 0 });
+  assert.match(expired.error, /in time/);
+  assert.equal(expired.status,"idle");
+  assert.equal(expired.next,undefined);
+  assert.equal(sockets[0].readyState, 3);
+  for (const state of ["waiting","flying"]) {
+    const controller = new AbortController();
+    const pending = controls.run("ac_surface", {surface:"rax",action:"sample"}, {signal:controller.signal});
+    const socket = sockets.at(-1);
+    socket.say({type:"lane:" + state});
+    await Promise.resolve();
+    controller.abort();
+    await assert.rejects(pending, {name:"AbortError"});
+    if (state === "waiting") assert.equal(socket.readyState, 3);
+    else {
+      assert.deepEqual(socket.sent.at(-1), {type:"lane:cancel",id:socket.sent[0].id});
+      socket.say({type:"lane:done",id:socket.sent[0].id,result:sample});
+      assert.equal(controls.lastSample(), undefined);
+      assert.equal((await run("rax","status")).status, "flying");
+    }
+  }
+  await assert.rejects(run("rax","sample",{waitSeconds:31}), /0–30/);
+  await assert.rejects(run("rax","sample",{revision:"HEAD"}), /revision/);
+  await assert.rejects(run("rax","perf",{scene:"prompt"}), /sample/);
+});

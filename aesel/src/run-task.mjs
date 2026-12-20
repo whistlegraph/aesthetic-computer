@@ -21,6 +21,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { parse } from "../bin/sync-harness.mjs";
+import { usageCounts } from "./usage-receipt.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -118,13 +119,14 @@ export function usageByTurn(events) {
     if (e.method !== "turn/usage" || !e.params?.usage) continue;
     const u = (usage[e.turn] ??= { rounds: 0, input: 0, output: 0 });
     u.rounds += 1;
-    u.input += e.params.usage.input_tokens ?? 0;
-    u.output += e.params.usage.output_tokens ?? 0;
-    const counts = e.params.usage;
-    for (const [key, value] of [["cacheRead", counts.cache_read_input_tokens], ["cacheWrite", counts.cache_creation_input_tokens], ["costUSD", counts.cost]]) {
+    const counts = usageCounts(e.params.usage);
+    u.input += counts.input ?? 0;
+    u.output += counts.output ?? 0;
+    for (const key of ["cacheRead", "cacheWrite", "reasoningTokens", "costUSD"]) {
+      const value = counts[key];
       if (Number.isFinite(value)) u[key] = (u[key] ?? 0) + value;
     }
-    if (!Number.isFinite(counts.cost)) u.unpricedRounds = (u.unpricedRounds ?? 0) + 1;
+    if (counts.costUSD === null) u.unpricedRounds = (u.unpricedRounds ?? 0) + 1;
   }
   return usage;
 }

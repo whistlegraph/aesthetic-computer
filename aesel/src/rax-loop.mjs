@@ -4,6 +4,7 @@ import { existsSync, writeFileSync, unlinkSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { RAX_AGENT_URL } from "./rax-link.mjs";
+import { continuesTask } from "./task-handoff.mjs";
 
 export function raxLoop({ session, inbox, notify, watch = () => {}, provider = () => "aesel", machine = hostname().split(".")[0], connect = () => new WebSocket(RAX_AGENT_URL) }) {
   const flag = join(inbox.dir, "rax-loop");
@@ -131,6 +132,17 @@ export function ticketTask(text = "") {
 // fresh thread, so a follow-up is read with the request it amends.
 export const RECENT_TICKETS = 5;
 export const RECENT_TICKET_MS = 45 * 60 * 1000;
+
+// The watermark alone says nothing about whether the next request can
+// reuse the work. Keep the shared context for amendments and mixed batches.
+export function freshTicketNeeded(lastInput, lines, recent = []) {
+  if (!(lastInput > FRESH_TICKET_TOKENS) || !lines.length) return false;
+  const previous = recent.map(r => r.ticket + " " + r.task);
+  return lines.every(line => {
+    const task = ticketTask(line.text);
+    return task && !continuesTask(task, previous);
+  });
+}
 
 function earlier(recent) {
   const list = [].concat(recent || []).filter(r => r?.ticket && r?.task).slice(-RECENT_TICKETS);

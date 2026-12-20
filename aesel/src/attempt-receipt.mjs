@@ -1,4 +1,5 @@
 import {ReceiptCost} from './receipt-cost.mjs';
+import {usageCounts} from './usage-receipt.mjs';
 // Content-free, client-observed receipts. They are not authoritative billing.
 export const RECEIPT_LIMIT = 100;
 const number = n => Number.isFinite(n) && n >= 0 ? n : null;
@@ -52,11 +53,12 @@ export class AttemptReceipt {
     }
     if (round && method === 'model/reported') { round.reportedModel = label(params.reported); round.providerRequestID = label(params.providerRequestID) || round.providerRequestID; }
     if (round && method === 'turn/usage') {
-      const u = params.usage || {};
+      const u = usageCounts(params.usage);
+      const estimate = number(params.usage?.cost_estimate_usd);
       // Replace the round receipt; duplicate delivery never doubles totals.
-      round.usage = {inputTokens: number(u.input_tokens), outputTokens: number(u.output_tokens), costUSD: number(u.cost) ?? number(u.cost_estimate_usd), estimated: number(u.cost) === null && number(u.cost_estimate_usd) !== null,
-        cacheReadTokens: number(u.cache_read_input_tokens), cacheWriteTokens: number(u.cache_creation_input_tokens),
-        thinkingTokens: number(u.output_tokens_details?.thinking_tokens)};
+      round.usage = {inputTokens: u.input, outputTokens: u.output, costUSD: u.costUSD ?? estimate,
+        estimated: u.costUSD === null && estimate !== null,
+        cacheReadTokens: u.cacheRead, cacheWriteTokens: u.cacheWrite, thinkingTokens: u.reasoningTokens ?? null};
     }
     this.save();
   }

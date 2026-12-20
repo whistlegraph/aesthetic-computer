@@ -14,7 +14,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { browserServer } from "./browser.mjs";
+import { browserServer } from "./tool-config.mjs";
 
 const PROTOCOL = "2025-06-18";
 // Thirty-odd servers start at once here; a healthy one can need most of 6 s.

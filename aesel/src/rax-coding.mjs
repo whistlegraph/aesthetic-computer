@@ -1,6 +1,8 @@
 // A handle is resolved by Rax from the bearer on each request. A caller can
 // never pick the author, worker, deployment target or role in the payload.
 import { ACSession, SITE, USER_AGENT } from "./ac-session.mjs";
+import { indexSource, sourcePage, sourceReply } from "./source-index.mjs";
+import { previewWidth } from "./source-ranges.mjs";
 
 export function raxCoding({session = new ACSession(), fetchImpl = fetch} = {}) {
   async function request(path, task) {
@@ -32,44 +34,77 @@ const edits = object({edits:{type:"array",items:object({file:string,before:strin
 // The host supplies only public game sources at the exact base revision.
 // Tools have no paths on disk, shell, credentials or network access.
 const SOURCE_LIMIT = 80;
-function browse(sources) {
+function browse(sources, indexes) {
+  const paged = (properties,optional) => ({...object(properties),properties:{...properties,...optional,cursor:string}});
   const tools = [
-    {name:"rax_search",description:"Find a literal substring of 1 to 120 characters ignoring case. Empty file searches all sources. Share " + SOURCE_LIMIT + " calls with rax_read.",
-      inputSchema:object({text:string,file:string})},
-    {name:"rax_read",description:"Read exact source lines from a listed file, 1-based, inclusive, up to 180 per call. Share " + SOURCE_LIMIT + " calls with rax_search.",
-      inputSchema:object({file:string,start:{type:"integer"},end:{type:"integer"}})},
+    {name:"rax_search",description:"Find a case-insensitive literal, 1–120 characters. Empty file searches all sources. Repeat with cursor for more. Share " + SOURCE_LIMIT + " calls with rax_read.",
+      inputSchema:paged({text:string,file:string})},
+    {name:"rax_read",description:"Read source lines from a listed file, 1-based inclusive. Repeat with cursor for more. Share " + SOURCE_LIMIT + " calls with rax_search.",
+      inputSchema:paged({file:string,start:{type:"integer"},end:{type:"integer"}},{width:previewWidth})},
   ];
+  function docs(file) {
+    const source=sources.get(file);
+    let entry=indexes.get(file);
+    if (entry?.original.source!==source) {
+      entry={original:indexSource(source)};
+      indexes.set(file,entry);
+    }
+    return entry;
+  }
   let left = SOURCE_LIMIT;
-  function call(name,{file,text,start,end}) {
+  const cursors = new Map(), locations = new Map();
+  function invalid() { throw Object.assign(Error("Bad source request"),{code:"RAX_BAD_QUERY"}); }
+  function call(name,{file,text,start,end,cursor,width}={}) {
     if (!left) throw Object.assign(Error("Source lookup limit"),{code:"RAX_SOURCE_LIMIT"});
     left--;
     if (name === "rax_read" && sources.has(file) && Number.isSafeInteger(start) && start > 0 &&
         Number.isSafeInteger(end) && end >= start) {
-      return sources.get(file).split("\n").slice(start-1,Math.min(start+179,end)).join("\n").slice(0,18000);
+      let page;
+      try { page=sourcePage(docs(file).original,{start,end,limit:180,cursor,width},{numbered:false}); }
+      catch { return invalid(); }
+      return page.text+(page.next ? "\n… repeat with cursor "+page.next : "");
     }
-    if (name !== "rax_search" || typeof text !== "string" || !text || text.length > 120)
-      throw Object.assign(Error("Bad source request"),{code:"RAX_BAD_QUERY"});
+    if (name !== "rax_search" || typeof text !== "string" || !text || text.length > 120 || /[\r\n]/.test(text)) return invalid();
+    const resume=cursors.get(cursor);
+    if (cursor!==undefined && (!resume || resume.text!==text || resume.file!==file)) return invalid();
+    let skip=!!resume, chars=0;
     const matches = [], needle = text.toLowerCase();
-    for (const [path,source] of sources) {
+    for (const path of sources.keys()) {
       if (file && file !== path) continue;
-      const lines = source.split("\n");
-      for (let i=0;i<lines.length;i++) {
-        if (!lines[i].toLowerCase().includes(needle)) continue;
-        matches.push(path+":"+(i+1)+" "+lines[i].slice(0,240));
-        if (matches.length === 80) return matches.join("\n");
+      if (skip && path!==resume.path) continue;
+      const doc=docs(path);
+      doc.lower ??= indexSource(doc.original.source.toLowerCase());
+      const from=skip ? resume.line : 1;
+      skip=false;
+      for (const n of doc.lower.matches(needle,from)) {
+        const offset=Math.max(0,doc.lower.line(n).indexOf(needle)-80);
+        const row=path+":"+n+" "+(offset?"…":"")+doc.original.line(n).slice(offset,offset+240);
+        if (matches.length===80 || (matches.length && chars+row.length>6000)) {
+          const location=JSON.stringify([file,text,path,n]);
+          let next=locations.get(location);
+          if (!next) {
+            next=String(cursors.size+1);
+            cursors.set(next,{file,text,path,line:n});
+            locations.set(location,next);
+          }
+          return matches.join("\n")+"\n… repeat with cursor "+next;
+        }
+        matches.push(row);
+        chars+=row.length+1;
       }
     }
     return matches.join("\n") || "No matches";
   }
-  return {tools,call,sourceRemaining:()=>left};
+  return {tools,call:(name,args)=>sourceReply(cursors,call(name,args),args?.file),sourceRemaining:()=>left};
 }
 
 export function raxCoder({model, turn, progress = () => {}}) {
   return async ({task,reference,sources,writable,validate,onDecline}) => {
     const signal = AbortSignal.timeout(540000);
+    const indexes = new Map();
     const ask = async (instructions,content,schema,limit) => {
       const scope = " Only the listed writable files and tests can be read. If essential code is outside that list, decline. Budget your lookups and finalize from the available evidence.";
-      const reply = await turn({model,instructions:instructions+scope,content,signal,schema,limit,...browse(sources)});
+      const reply = await turn({model,instructions:instructions+scope,content,signal,schema,limit,...browse(sources,indexes)});
       return JSON.parse(reply.text);
     };
     const context = {task,reference,writable,tests:[...sources.keys()].filter(f=>f.startsWith("test/"))};

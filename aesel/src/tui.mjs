@@ -6,7 +6,9 @@ import {isOffline} from "./account-access.mjs";
 import {PIECE_VISUAL,PIECE_RESPONSIVE,PIECE_CLOCK,PIECE_SOUND,PIECE_PERFORMANCE,PIECE_REPLY} from './piece-prompt.mjs';
 import {createSettingsController,serveSettings,isHarnessRequest,isLiveSurfaceRequest,HARNESS_INSTRUCTIONS,PIECE_INSTRUCTIONS} from './harness-settings.mjs';
 import { liveChannel } from "./broadcast.mjs";
-import {createSurfaceControls} from './surface-controls.mjs';
+import {createSurfaceControls, sampleRequest, sampleText} from './surface-controls.mjs';
+import {TaskHandoff} from './task-handoff.mjs';
+import {usageBaseline} from './usage-baseline.mjs';
 import {notebookBindings,bindingRequest,editNotebookBinding} from './notebook-bindings.mjs';
 import {writeFileSync as writeBindingFile,renameSync as renameBindingFile,statSync as statBindingFile} from 'node:fs';
 import {conceptRequest} from './concept-request.mjs';
@@ -73,7 +75,7 @@ import { GENRES, genreFor } from "./genres.mjs";
 import { Amail } from "./amail.mjs";
 import { NetworkChat } from "./network-chat.mjs";
 import { Inbox } from "./inbox.mjs";
-import { raxLoop, ticketPrompt, ticketTask, TICKET_GATHER_MS, FRESH_TICKET_TOKENS, RECENT_TICKETS, RECENT_TICKET_MS } from "./rax-loop.mjs";
+import { raxLoop, ticketPrompt, ticketTask, freshTicketNeeded, TICKET_GATHER_MS, FRESH_TICKET_TOKENS, RECENT_TICKETS, RECENT_TICKET_MS } from "./rax-loop.mjs";
 import { LivePiece, pieceDirectory } from "./live.mjs";
 import { exampleConfig, resolveProfile } from "./profile.mjs";
 import { BOTTOM_ROWS, Layout, STATUS_FACTS } from "./layout.mjs";
@@ -693,6 +695,7 @@ function proInstructions() {
     harnessText("pro-identity", { cwd }),
     selfEditInstructions(cwd, aeselRoot, { maintainer: session.handle === "jeffrey" }),
     // One call per round is the largest cost a long session has.
+    ["claude", "codex"].includes(backend.id) ? harnessText("pro-mcp-source") : harnessText("pro-workspace-source"),
     harnessText("pro-batch-commands"),
     // What Aesel is for. Without this a model asked for "a jumping game" built
     // an HTML page, served it and read screenshots — nothing anyone could open
@@ -895,15 +898,16 @@ const inboxPoll = setInterval(() => {
 inboxPoll.unref?.();
 
 // One engine at a time, wired to the same handlers however it was built.
-function openEngine({ resume = "" } = {}) {
+function openEngine({ resume = "", fresh = false } = {}) {
   const opened = new backend.Engine({
     toolMetrics,
     cwd,
     pro,
     resumeThreadId: resume,
+    usageBaseline: backend.id === "claude" && !profile.private ? usageBaseline({ owner: session.read()?.user?.sub }) : null,
     model,
     effort,
-    recoveryInstructions: conversationHandoff([...archivedConversation, ...state.entries]) || "Continue the currently selected aesel artifact. This new aesel thread has no recorded user conversation yet.",
+    recoveryInstructions: !fresh && conversationHandoff([...archivedConversation, ...state.entries]) || "Continue the currently selected aesel artifact. This new aesel thread has no recorded user conversation yet.",
     developerInstructions: [
       developerInstructions(),
       ...(["claude", "codex"].includes(backend.id) ? [harnessText("live-surface")] : []),
@@ -997,6 +1001,13 @@ const harnessSettings=createSettingsController({
  },
 });
 const surfaceControls = createSurfaceControls({session});
+const checkpoint = new TaskHandoff(cwd);
+let offeredHandoff = false, sourceNext = null, sourceAbort = null;
+function resetSource() {
+  sourceAbort?.abort();
+  sourceAbort=null;
+  sourceNext=null;
+}
 // The memory tools travel with the surface tools, so every engine lists them.
 const sessionControls = withMemoryControls(surfaceControls, memories, {sessionId: slabSession.sessionId});
 const harnessBridge=await serveSettings(args=>harnessSettings.call(args), {surfaceControls: sessionControls});
@@ -1836,6 +1847,7 @@ async function restartInPlace() {
 }
 
 function interruptTurn() {
+  if (performanceAbort) return performanceAbort.abort();
   state.interruptFor="user";turnRecovery.reset();
   state.status = "interrupting";
   redraw();
@@ -1898,6 +1910,7 @@ startNativeGamepad();
   slabPalette.close();
   turnRecovery.reset();clearTimeout(reconnectTimer);
   performanceAbort?.abort();
+  resetSource();
   session.unwatch();
   const pending = autopublish.pending || autopublish.running;
   live.unwatch();
@@ -2523,14 +2536,17 @@ function handleNotification({ method, params = {} }) {
       break;
     case "turn/usage": {
       state.energy.add(params.model || state.model || model, params.usage);
-      recordTurnUsage(state, params.usage || {});
+      recordTurnUsage(state, params.usage || {}, params.lastInput);
       missions.board.usage(state.turnActivity);
       break;
     }
     case "thread/tokenUsage/updated": {
       const receipt = recordCodexUsage(state, params, params.model || state.model || model);
-      if (receipt) missions.board.usage(state.turnActivity);
-      if (receipt) transcript.event("response_receipt", receipt);
+      if (receipt) {
+        state.energy.add(receipt.model, receipt);
+        missions.board.usage(state.turnActivity);
+        transcript.event("response_receipt", receipt);
+      }
       break;
     }
     case "turn/progress":
@@ -2597,6 +2613,7 @@ function handleNotification({ method, params = {} }) {
         recordToolActivity(state, item, true, {detail: pro});
         const outcome = item.error || item.isError || String(item.status || "").startsWith("failed") || (Number.isFinite(item.exitCode) && item.exitCode !== 0) ? "failed"
           : item.exitCode === 0 || ["done","completed","success"].includes(item.status) ? "ok" : null;
+        checkpoint.observe(item, outcome);
         if (!process.env.AESEL_DESKTOP && item.id) updateEntry("tool-"+item.id,"tool",toolBufferLine(item,outcome==="failed"?"failed":"done"));
         transcript.event("tool_result", { id: item.id, name: summary.kind, ...(toolMetrics && { itemType: item.type, outcome }), summary: `${summary.text}${suffix}`, ...toolFacts(item, toolStarted.get(item.id)) });
         toolStarted.delete(item.id);
@@ -2620,19 +2637,35 @@ function handleNotification({ method, params = {} }) {
       turnRecovery.progress();
       // Some bridges put usage only on completion. Do not add it twice if
       // streamed usage already measured this turn.
-      if (params.turn?.usage && !state.turnActivity?.metered) recordTurnUsage(state, params.turn.usage);
+      if (params.turn?.usage && !state.turnActivity?.metered) {
+        state.energy.add(params.turn.model || state.model || model, params.turn.usage);
+        recordTurnUsage(state, params.turn.usage);
+      }
+      // A Claude result can price the turn without pricing every model.
+      if (params.turn?.costScope === "turn" && Number.isFinite(params.turn.costUSD) && state.turnActivity) {
+        state.spend.usd += params.turn.costUSD - state.turnActivity.usd;
+        state.spend.billed = true;
+        state.turnActivity.usd = params.turn.costUSD;
+        state.turnActivity.pricedReports = 1;
+        state.turnActivity.unpricedReports = 0;
+      }
+      if (state.turnActivity && Number.isFinite(params.turn?.reasoningTokens)) {
+        state.turnActivity.reasoning = Math.max(state.turnActivity.reasoning, params.turn.reasoningTokens);
+      }
       // Refused for braincells: the meter is stale by definition, so re-read it now.
       if (params.turn?.error?.billing) braincellsAt = 0;
       void refreshBraincells();
       // Asked to close out: let the goodbye land, then shut down.
       if (closeAfterTurn) setTimeout(() => void closeOut(), 900);
-      // Codex reports what it spent on the turn that closes rather than in a
-      // message of its own, so the meter reads it from here when it is there.
-      if (params.turn?.usage) state.energy.add(params.turn.model || state.model || model, params.turn.usage);
       const finalReply=state.entries.find(e=>e.id===state.activityMessageId);if(finalReply)delete finalReply.activityOnly;
+      checkpoint.finish(finalReply?.text, params.turn?.status || "completed");
       missions.board.usage(state.turnActivity);
       const usageReceipt = finishTurnActivity(state, params.turn?.status || 'completed');
       if (usageReceipt && !process.env.AESEL_DESKTOP) state.entries.push(usageReceipt);
+      if (pro && !offeredHandoff && checkpoint.task && !state.queued.length && state.turnActivity?.lastInput > FRESH_TICKET_TOKENS) {
+        offeredHandoff = true;
+        addEntry("notice", "Switching tasks? /handoff [next check] opens a fresh thread with a short record of this work.");
+      }
       state.activityText="";state.activityIntent="";state.activityStage="";state.activityMessageId=null;state.activityTools?.clear();state.toolsNow?.clear();state.toolNow="";
       state.busy = false;
       state.status = params.turn?.status === "failed" ? "failed" : "ready";
@@ -2667,6 +2700,8 @@ function handleNotification({ method, params = {} }) {
           partiallyPriced: Boolean(state.turnActivity.pricedReports && state.turnActivity.unpricedReports),
         }),
         ...(Number.isFinite(params.turn?.costUSD) && {costUSD: params.turn.costUSD}),
+        ...(Number.isFinite(params.turn?.reasoningTokens) && {reasoningTokens:params.turn.reasoningTokens}),
+        ...(params.turn?.costScope === "turn" && {costScope:"turn", counterScope:params.turn.counterScope, counterUSD:params.turn.counterUSD}),
         ...(failure ? { error: failure.message || JSON.stringify(failure) } : {}),
       });
       // Whatever the turn wrote goes out now rather than on the coalescing
@@ -3134,7 +3169,6 @@ async function restartEngine(note, nextBackend = backend, nextModel = model, nex
   let switchError=null;
   const previousBackend = backend, previousModel = model, previousLabel = state.model, previousEffort = effort;
   const previousHandoff = handoff;
-  handoff = conversationHandoff([...archivedConversation, ...state.entries]);
   backend = nextBackend;
   model = nextModel;
   effort = nextEffort;
@@ -3148,6 +3182,12 @@ async function restartEngine(note, nextBackend = backend, nextModel = model, nex
     // that never had one is answered with an error the CLI prints before it
     // exits. Engines that do not count turns resume as they always have.
     const resumable = nextBackend.id === previousBackend.id && nextBackend.id !== "ac" && previous.turns !== 0;
+    // Keep the prefix stable on a native resume. Claude has a separate
+    // recovery prompt if its saved conversation is missing. AC copies its
+    // existing messages. Other backends need a portable conversation.
+    const kept = (resumable && previous.threadId && ["claude","codex"].includes(nextBackend.id)) ||
+      (nextBackend.id === "ac" && previousBackend.id === "ac");
+    if (!kept) handoff = conversationHandoff([...archivedConversation, ...state.entries]) || previousHandoff;
     engine = openEngine({resume: resumable ? previous.threadId : ""});
     if(nextBackend.id === "ac" && previousBackend.id === "ac") { engine.messages = structuredClone(previous.messages); engine.turns = previous.turns; }
     const connection = await engine.connect();
@@ -3287,10 +3327,19 @@ async function syncArtifact() {
   redraw();
 }
 
-async function commandNew() {
+async function commandNew(nextCheck) {
   // /new is only a new thread: the piece, preview and published address stay.
   if (state.busy || liveOperation || manualPublishInFlight || autopublish.running || live.sending) {
     addEntry('notice','Wait for the current turn and uploads before starting a new thread.'); return redraw();
+  }
+  const carry = nextCheck !== undefined;
+  let context = "";
+  if (carry) {
+    let head;
+    try { head = execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { cwd, timeout: 800, encoding:"utf8", stdio:["ignore","pipe","ignore"] }).trim(); } catch {}
+    const next = nextCheck || state.plan?.find(step => step.status !== "done")?.text;
+    context = checkpoint.render({ head, next, sample: surfaceControls.lastSample() });
+    if (!context) { addEntry("notice", "No task recorded yet. Supply the next check after /handoff."); return redraw(); }
   }
   const previousEngine=engine, previousHandoff=handoff, previousArchive=archivedConversation;
   let candidate;
@@ -3300,21 +3349,26 @@ async function commandNew() {
     await transcriptPending;
     await replaceWork({
       archive:()=>archiveThread(captureDesktop()),
-      prepare:async()=>{ handoff='';archivedConversation=[]; },
-      connect:async()=>{ candidate=openEngine();await candidate.connect();return candidate; },
+      prepare:async()=>{ handoff=context;archivedConversation=[]; },
+      connect:async()=>{ candidate=openEngine({fresh:true});await candidate.connect();return candidate; },
       discard:async()=>candidate?.close(),
       restore:async()=>{ handoff=previousHandoff;archivedConversation=previousArchive; },
       accept:async next=>{engine=next;previousEngine.close();},
     });
     state.sessionId=randomUUID();state.eggName=proxEggName(state.sessionId);state.threadCode='';
     rememberThreadId(backend.id,engine.threadId,state.sessionId);void registerThread();
-    state.entries=[];
-    missions.board.dropQueue();
-    state.input='';state.cursor=0;state.queued=[];state.scrollOffset=0;state.plan=null;
+    state.entries=carry ? state.entries.filter(entry => entry.awaitingTurn) : [];
+    if (carry) addEntry("notice", "Fresh thread · task handoff ready" + (nextCheck ? " · " + nextCheck.slice(0, 140) : ""));
+    else {
+      missions.board.dropQueue();
+      state.input='';state.cursor=0;state.queued=[];
+      checkpoint.clear();surfaceControls.clearSamples();recentTickets=[];
+    }
+    state.turnActivity=null;offeredHandoff=false;resetSource();state.scrollOffset=0;state.plan=null;
     slabSession.connected(engine.threadId, backend.id);
     saveDesktopIdle();
   } catch(error) { addEntry('error',errorText(error)); }
-  finally { state.busy=false;state.status='ready';redraw(); }
+  finally { state.busy=false;state.status='ready';redraw();if(carry)drainQueue(); }
 }
 
 async function commandMedium(rest) {
@@ -3358,6 +3412,24 @@ async function commandPerformance(rest) {
   finally { performanceAbort = null; state.busy = false; state.status = "ready"; }
   redraw();
   drainQueue();
+}
+
+async function commandSample(rest) {
+  if (state.busy) { addEntry("notice", "Wait for the current turn before sampling."); return redraw(); }
+  performanceAbort = new AbortController();
+  state.busy = true; state.status = "sampling";
+  const id = addEntry("notice", "Waiting for a Rax frame sample…");
+  redraw();
+  try {
+    const result = await surfaceControls.run("ac_surface", sampleRequest(rest), { signal: performanceAbort.signal });
+    updateEntry(id, "notice", sampleText(result));
+  } catch (error) {
+    if (performanceAbort.signal.aborted) updateEntry(id, "notice", "Sample cancelled.");
+    else updateEntry(id, "error", errorText(error));
+  } finally {
+    performanceAbort = null; state.busy = false; state.status = "ready";
+    redraw(); drainQueue();
+  }
 }
 
 // Start the next queued line, if the turn that just ended left one. Routed back
@@ -3425,23 +3497,21 @@ function receiveInbox(message) {
   redraw();
 }
 
-// Take every queued Rax ticket at once. A thread that has grown large starts
-// fresh first, because each command re-reads the whole thread and a long one
-// makes every ticket after it slower and costlier. The last few tickets are
-// kept here, outside the thread, so a follow-up still finds its parent.
+// Take queued Rax tickets at once. Preserve the warm thread for amendments.
 let ticketGather = null, ticketsStarting = false, recentTickets = [];
 async function startTickets() {
   const lines = state.queued.filter((line) => line.inbox && line.ticketId);
   if (!lines.length) return;
   state.queued = state.queued.filter((line) => !lines.includes(line));
+  const now = Date.now();
+  const recent = recentTickets.filter(r => now - r.at < RECENT_TICKET_MS);
   ticketsStarting = true;
   try {
     const context = state.turnActivity?.lastInput || 0;
-    if (context > FRESH_TICKET_TOKENS && engine?.threadId && backend.id !== "ac") await freshTicketThread(context);
+    if (engine?.threadId && backend.id !== "ac" && freshTicketNeeded(context, lines, recent)) await freshTicketThread(context);
   } finally { ticketsStarting = false; }
   if (lines.length > 1) addEntry("notice", `Rax loop · ${lines.length} tickets in one turn`);
-  const now = Date.now();
-  const prompt = ticketPrompt(lines, recentTickets.filter((r) => now - r.at < RECENT_TICKET_MS));
+  const prompt = ticketPrompt(lines, recent);
   for (const line of lines) {
     const ticket = /^Rax ticket ([a-f0-9]{6})\./m.exec(String(line.text || "").replace(/^\[[^\]]*\]\s*/, ""))?.[1]
       || String(line.ticketId || "").replace(/^rax-/, "").slice(0, 6);
@@ -3464,7 +3534,7 @@ async function freshTicketThread(context) {
     await replaceWork({
       archive: () => archiveThread(captureDesktop()),
       prepare: async () => { handoff = ""; archivedConversation = []; },
-      connect: async () => { candidate = openEngine(); await candidate.connect(); return candidate; },
+      connect: async () => { candidate = openEngine({fresh:true}); await candidate.connect(); return candidate; },
       discard: async () => candidate?.close(),
       restore: async () => { handoff = previousHandoff; archivedConversation = previousArchive; },
       accept: async (next) => { engine = next; previousEngine.close(); },
@@ -3472,6 +3542,7 @@ async function freshTicketThread(context) {
     rememberThreadId(backend.id, engine.threadId, state.sessionId);
     slabSession.connected(engine.threadId, backend.id);
     addEntry("notice", `Rax loop · fresh thread (the last one had grown to ${Math.round(context / 1000)}k tokens)`);
+    checkpoint.clear();surfaceControls.clearSamples();offeredHandoff=false;resetSource();state.turnActivity=null;
     saveDesktopIdle();
     return true;
   } catch (error) {
@@ -3592,6 +3663,21 @@ async function submitInput(submittedText, submittedMessages = null) {
       return artifactOperation(()=>artifacts.run('generate',{provider:'openai',model:'gpt-image-2.6-flare',prompt:rest,...(command==='/edit-image'?{reference:'composite.png'}:{})},{paid:true}));
     }
     if (command === "/performance" || command === "/perf") return commandPerformance(rest);
+    if (command === "/sample") return commandSample(rest);
+    if (command === "/source") {
+      sourceAbort?.abort();
+      const controller = sourceAbort = new AbortController();
+      try {
+        const { sourceCommand } = await import("./source-command.mjs");
+        const result = await sourceCommand(cwd, text.slice(command.length), sourceNext, {signal:controller.signal});
+        controller.signal.throwIfAborted();
+        sourceNext = result.next;
+        addEntry("notice", result.text);
+      } catch (error) {
+        if (!controller.signal.aborted) { sourceNext = null; addEntry("error", errorText(error)); }
+      } finally { if (sourceAbort === controller) sourceAbort = null; }
+      return redraw();
+    }
     if (command === "/cadence") {
       if (rest === "on" || rest === "off") cadenceOn = rest === "on";
       if (!cadenceOn) pendingCadence = [];
@@ -3739,8 +3825,8 @@ async function submitInput(submittedText, submittedMessages = null) {
       addEntry(
         "notice",
         pro
-          ? "/ask [on|off] · /provider · /model [name] · /sound [on|off] · /mouse [on|off] · /layout · /laer · /amail · /inbox · /memory · /fly (the RAX cockpit) · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
-          : "/about · /fly (the RAX cockpit) · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /laer · /amail · /inbox · /memory · /agents · /mode · /sound [on|off] · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
+          ? "/ask [on|off] · /provider · /model [name] · /sound [on|off] · /mouse [on|off] · /layout · /laer · /amail · /inbox · /memory · /fly (the RAX cockpit) · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /source FILE [text or #start-end] · /sample [scene] [seconds] [revision] · /handoff [next check] · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
+          : "/about · /fly (the RAX cockpit) · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /laer · /amail · /inbox · /memory · /agents · /mode · /sound [on|off] · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /source FILE [text or #start-end] · /sample [scene] [seconds] [revision] · /handoff [next check] · /new · /clear · /quit   ctrl-c interrupts a running turn",
       );
       return redraw();
     }
@@ -3992,6 +4078,7 @@ async function submitInput(submittedText, submittedMessages = null) {
       return redraw();
     }
     if (command === "/new") return commandNew();
+    if (command === "/handoff") return commandNew(rest);
     // Pro hands an unknown command to the engine, which knows the user's own
     // skills and commands (/code-review, /simplify, a project skill) where
     // Aesel does not.
@@ -4056,6 +4143,7 @@ function inboxReport() {
 // Hand a line to the engine. A typed line was shown and remembered on the way
 // in; an inbox line was shown when it arrived and is nobody's to recall with ↑.
 async function startTurn(text, { from = "", recovery = false, ticketIds } = {}) {
+  if (!recovery && (from || ticketIds?.length)) checkpoint.clear();
   if (!recovery && recoveryPaused) missions.board.finish("stopped");
   if (ticketIds?.length) {
     // Reserve the turn before the asynchronous account check. Another ticket
@@ -4089,6 +4177,7 @@ async function startTurn(text, { from = "", recovery = false, ticketIds } = {}) 
     if (about) flash(`sent about ${about.name}`);
     if (recoveryRequest) recoveryRequest.about = about;
     transcript.event("user", { text, ...(about ? { about: about.path } : {}) });
+    if (!ticketIds?.length) checkpoint.begin(text);
     // Earlier sessions are searched before this message joins them.
     const recalled = memories.recall(text);
     if (recoveryRequest) recoveryRequest.memory = recalled.context;
@@ -4448,6 +4537,7 @@ function handleKey(input) {
   if (!state.approval && !state.question && ringKey(input)) return;
 
   if (input === "\u0003") {
+    if (sourceAbort) { sourceAbort.abort(); flash("Source read cancelled."); return redraw(); }
     if(turnRecovery.active||recoveryPaused){cancelRecovery();return;}
     if(turnRecovery.providerWaiting){turnRecovery.reset();recoveryPaused=true;}
     if(!state.busy&&state.queued.length){state.queued=[];clearTimeout(inputBatchTimer);inputBatchTimer=null;for(const entry of state.entries)delete entry.awaitingTurn;return redraw();}
@@ -4749,6 +4839,7 @@ nativeTerminalPhase('ready');
 // A sign-in or sign-out anywhere in the AC suite shows up here live.
 session.watch().on("change", () => {
   if (walletOwner() !== meterOwner) {
+    checkpoint.clear();recentTickets=[];resetSource();offeredHandoff=false;
     if (walletWait) void engine.interrupt();
     meterOwner = walletOwner();
     clearInterval(braincellsRoll); braincellsRoll = null;

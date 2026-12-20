@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { access, chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+export { browserServer } from "./tool-config.mjs";
 import { toolchainsDir } from "./paths.mjs";
 import { onPath } from "./media/tectonic.mjs";
 
@@ -81,12 +81,5 @@ export const TOOLS = [
 export function browserEnv(env = process.env) {
   const keep = ["HOME", "PATH", "LANG", "TZ", "TMPDIR", "XDG_CACHE_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR"];
   return { ...Object.fromEntries(keep.filter((key) => env[key]).map((key) => [key, env[key]])), LIGHTPANDA_DISABLE_TELEMETRY: "true" };
-}
-// The stdio MCP server that starts it (browser-mcp.mjs), or null when
-// AESEL_BROWSER=off.
-export function browserServer(environment = {}) {
-  if ((environment.AESEL_BROWSER ?? process.env.AESEL_BROWSER) === "off") return null;
-  return { command: process.execPath, args: [fileURLToPath(new URL("./browser-mcp.mjs", import.meta.url))],
-    ...(process.versions.electron ? { env: { ELECTRON_RUN_AS_NODE: "1" } } : {}) };
 }
 export const browserArgs = () => ["mcp", "--tools", TOOLS.join(","), "--log-level", "fatal"];

@@ -22,6 +22,11 @@ test('receipt boundary strips content and ignores client claims of acceptance',a
  assert.doesNotMatch(JSON.stringify(clean),/secret|samples|approved/);
  assert.throws(()=>validateReceipt({...r.value,status:'running'}));assert.throws(()=>validateReceipt({...r.value,rounds:Array(33).fill({})}));
 });
+test('rounds accept inclusive input and keep the reported reasoning subset',async()=>{
+ const r=await receiptFixture();r.request();
+ r.notify('turn/usage',{usage:{inputTokens:80,cachedInputTokens:60,outputTokens:15,reasoningOutputTokens:12,cost_estimate_usd:.1}});
+ assert.deepEqual(r.value.rounds[0].usage,{inputTokens:20,cacheReadTokens:60,cacheWriteTokens:null,outputTokens:15,thinkingTokens:12,costUSD:.1,estimated:true});
+});
 test('interrupted attempts survive a restart and acknowledgements suppress resending',async()=>{
  const s=storage(),journal=new ReceiptJournal(s,'piece');
  const r=new AttemptReceipt({journal,requestID,parent:0,parentHash:await hashSource('old'),path:'current',model:'tested/model'});r.request();

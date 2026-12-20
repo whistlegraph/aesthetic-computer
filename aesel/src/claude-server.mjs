@@ -36,7 +36,7 @@
 // docs/local-contract.md.
 import {spawnBridge as spawn} from './bridge-process.mjs';
 import { mcpConfig, SERVER_NAME, BROWSER_NAME } from "./tool-config.mjs";
-import {usageCounts, usageReceipt} from "./usage-receipt.mjs";
+import {ClaudeUsage} from "./claude-usage.mjs";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { createInterface } from "node:readline";
@@ -45,11 +45,7 @@ import { VERSION } from "./version.mjs";
 import { bothNames } from "./env.mjs";
 
 
-// What a session opens on. Fable is the model this harness was built for and
-// where it wants to land, but the account it runs on cannot bill Fable today
-// (`out_of_credits`, seven-day overage exhausted), and a default that greets
-// every session with a red error line is not a default. Opus until the credits
-// come back, then this goes straight back to "claude-fable-5-1".
+// Keep the provider default independent of the running account's balance.
 import {DEFAULT_CLAUDE_MODEL} from './provider-defaults.mjs';
 import {withCadence} from './keystroke-timing.mjs';
 export {DEFAULT_CLAUDE_MODEL};
@@ -93,6 +89,7 @@ export class ClaudeServer extends EventEmitter {
     tools = true,
     clientMcp = null,
     persistSession = true,
+    usageBaseline = null,
     passthrough = false,
   }) {
     super();
@@ -100,6 +97,7 @@ export class ClaudeServer extends EventEmitter {
     this.tools = tools;
     this.clientMcp = clientMcp;
     this.persistSession = persistSession;
+    this.usageBaseline = persistSession ? usageBaseline : null;
     this.command = command;
     this.args = args;
     this.environment = environment;
@@ -125,7 +123,7 @@ export class ClaudeServer extends EventEmitter {
     this.approvals = new Map();
     // Text streaming state for the message being written right now.
     this.messageId = "";
-    this.responseUsage = new Map();
+    this.meter = new ClaudeUsage();
     this.textItems = new Map();
     this.codeItems = new Map();
     this.streamedText = false;
@@ -178,8 +176,9 @@ export class ClaudeServer extends EventEmitter {
   }
 
   #openTurn() {
-    this.responseUsage.clear();
     this.turnId = `turn-${++this.turns}`;
+    this.meter.start(this.threadId, this.turnId);
+    this.messageId = "";
     const turn = { id: this.turnId, status: "inProgress", items: [] };
     this.emit("notification", { method: "turn/started", params: { turn } });
     return turn;
@@ -247,6 +246,7 @@ export class ClaudeServer extends EventEmitter {
 
   close() {
     if (this.closed) return;
+    this.#savePending();
     this.closed = true;
     this.child?.kill("SIGTERM");
   }
@@ -319,6 +319,10 @@ export class ClaudeServer extends EventEmitter {
   }
 
   #launch(resume) {
+    this.#savePending();
+    const local = this.meter.baseline();
+    const baseline = resume && (local?.threadId === resume ? local : this.usageBaseline?.read(resume));
+    this.meter = new ClaudeUsage({ resumeThreadId: resume, baseline });
     if (this.child) {
       this.restarting = true;
       this.child.kill("SIGTERM");
@@ -372,6 +376,7 @@ export class ClaudeServer extends EventEmitter {
     });
 
     createInterface({ input: child.stdout }).on("line", (line) => {
+      if (child !== this.child || this.closed) return;
       const trimmed = line.trim();
       if (!trimmed) return;
       try {
@@ -419,6 +424,7 @@ export class ClaudeServer extends EventEmitter {
 
   #fatal(error) {
     if (this.closed) return;
+    this.#savePending();
     this.emit("fatal", error);
   }
 
@@ -476,15 +482,19 @@ export class ClaudeServer extends EventEmitter {
     // message that arrived after the last turn closed, or a background task
     // reporting back. Give it a turn so the interface shows it.
     if (event.type === "message_start" && !this.turnId && !this.closed) this.#openTurn();
+    if (event.type === "message_stop") {
+      const params = this.meter.checkpoint(this.messageId, this.model);
+      if (params) this.emit("notification", {method:"inference/receipt", params});
+    }
     if (event.type === "message_start") {
       this.messageId = event.message?.id || `message-${Date.now()}`;
-      if (event.message?.id) this.#noteUsage(event.message.id, event.message.model, event.message.usage);
+      if (event.message?.id) this.meter.observe(event.message.id, event.message.model, event.message.usage);
       this.textItems.clear();
       this.codeItems.clear();
       this.streamedText = false;
       return;
     }
-    if (event.type === "message_delta" && event.usage) this.#noteUsage(this.messageId, null, event.usage);
+    if (event.type === "message_delta" && event.usage) this.meter.observe(this.messageId, null, event.usage);
     if (event.type === 'content_block_start' && event.content_block?.type === 'tool_use') {
       const tool=event.content_block.name.replace(/^mcp__phone__/, '');
       if (['Write','Edit','MultiEdit','write_piece','edit_piece'].includes(tool))
@@ -509,25 +519,15 @@ export class ClaudeServer extends EventEmitter {
     }
   }
 
-  #noteUsage(id, model, usage) {
-    if (!id || !usage) return;
-    const prior = this.responseUsage.get(id);
-    const counts = usageCounts(usage);
-    if (counts.totalTokens === null && counts.costUSD === null) return;
-    // Stream deltas and whole assistant blocks can repeat a message. Keep
-    // each counter's furthest reading even if a later copy is incomplete.
-    for (const [key, value] of Object.entries(prior?.counts || {})) {
-      if (value !== null) counts[key] = Math.max(value, counts[key] ?? 0);
+  #savePending() {
+    if (!this.turnId) return;
+    for (const params of this.meter.pending(this.model, false)) {
+      this.emit("notification", {method:"inference/receipt", params});
     }
-    counts.totalTokens = Math.max(counts.totalTokens || 0,
-      (counts.input || 0) + (counts.output || 0) + (counts.cacheRead || 0) + (counts.cacheWrite || 0));
-    // When the response was first seen: receipts are written together at the
-    // end of the turn, and this keeps each one's own moment.
-    this.responseUsage.set(id, {model: model || prior?.model, counts, at: prior?.at || Date.now()});
   }
 
   #assistant(message) {
-    if (!message.is_api_error_message) this.#noteUsage(message.message?.id, message.message?.model, message.message?.usage);
+    if (!message.is_api_error_message) this.meter.observe(message.message?.id, message.message?.model, message.message?.usage);
     const content = message.message?.content || [];
     // A rate limit, a usage cap, or a refused model comes back as a synthetic
     // assistant message with no stream behind it. It reads as an error, not as
@@ -662,41 +662,19 @@ export class ClaudeServer extends EventEmitter {
     this.turnId = null;
     this.textItems.clear();
     this.codeItems.clear();
-    // The CLI closes a turn with what it spent. `modelUsage` is keyed by the
-    // model that actually ran — which is not always the one asked for, and a
-    // fallback is exactly when the energy readout should not lie about which
-    // model it is describing.
-    const perModel = Object.entries(message.modelUsage || {});
-    if (perModel.length) {
-      for (const [model, usage] of perModel) {
-        this.emit("notification", { method: "turn/usage", params: { model, usage } });
-      }
-    } else if (message.usage) {
-      this.emit("notification", { method: "turn/usage", params: { model: this.model, usage: message.usage } });
-    }
-    const receipts = [];
-    for (const [providerResponseId, response] of this.responseUsage) {
-      const model = response.model || (perModel.length === 1 ? perModel[0][0] : this.model);
-      receipts.push({...usageReceipt({provider: "anthropic", model, threadId: this.threadId,
-        turnId: id, providerResponseId}, response.counts), ...(response.at && {observedAt: response.at})});
-    }
-    // Older CLI versions supply counters only in the result. Keep the scope
-    // explicit: one per-model summary may cover several inference responses.
-    const summaries = perModel.length ? perModel : receipts.length ? [] : [[this.model, message.usage || {}]];
-    for (const [model, usage] of summaries) {
-      if (receipts.some(receipt => receipt.model === model)) continue;
-      const counts = usageCounts(usage);
-      if (counts.totalTokens === null && counts.costUSD === null) continue;
-      receipts.push({...usageReceipt({provider: "anthropic", model, threadId: this.threadId, turnId: id,
-        roundId: `${message.uuid || randomUUID()}:${model}`}, counts), scope: "turn-model"});
-    }
-    for (const params of receipts) this.emit("notification", {method: "inference/receipt", params});
+    const {receipts, usage, costUSD, scope, reasoningTokens} = this.meter.finish(message, this.model);
+    const baseline = this.meter.baseline();
+    this.usageBaseline?.save(baseline);
+    for (const params of receipts) this.emit("notification", {method:"inference/receipt", params});
+    for (const params of usage) this.emit("notification", {method:"turn/usage", params});
     const aborted = String(message.terminal_reason || "").startsWith("aborted");
     const status = aborted ? "interrupted" : message.is_error ? "failed" : "completed";
     const turn = { id, status, items: [] };
-    const modelCosts = perModel.map(([, usage]) => usage.costUSD);
-    if (Number.isFinite(message.total_cost_usd)) turn.costUSD = message.total_cost_usd;
-    else if (modelCosts.length && modelCosts.every(Number.isFinite)) turn.costUSD = modelCosts.reduce((sum, cost) => sum + cost, 0);
+    turn.costScope = "turn";
+    turn.counterScope = scope;
+    if (baseline?.costUSD != null) turn.counterUSD = baseline.costUSD;
+    if (reasoningTokens != null) turn.reasoningTokens = reasoningTokens;
+    if (costUSD !== null) turn.costUSD = costUSD;
     if (status === "failed") {
       turn.error = { message: String(message.result || message.terminal_reason || "turn failed") };
     }

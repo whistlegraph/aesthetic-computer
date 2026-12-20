@@ -10,10 +10,11 @@
 // interface's approval drawer (`approve`), which honours the session's
 // auto-allow the same way it does for Claude and Codex.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import * as fs from "node:fs";
+import fs, { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, isAbsolute, resolve } from "node:path";
+import { filePage, pageText, readRangesAsync } from "./source-index.mjs";
+import { previewWidth, extraRanges } from "./source-ranges.mjs";
 
 // Cut every tool answer to this. A 9,000-line file read whole is a round that
 // costs more than the rest of the turn; the model is told how to page instead.
@@ -24,11 +25,13 @@ const COMMAND_TIMEOUT = 120000;
 export const WORKSPACE_TOOLS = [
   {
     name: "lookup_file",
-    description: "Find literal text in one file and read nearby numbered lines in one call. Runs inside Aesel. Use search for regexes or multiple files.",
+    description: "Fast local literal lookup. For JS, set mode to symbol, references or outline and give the name or filter as text. Repeat with cursor for more.",
     input_schema: { type: "object", properties: {
-      path: { type: "string" }, text: { type: "string", minLength: 1 },
+      path: { type: "string" }, text: { type: "string", maxLength: 4096 },
+      mode: { type: "string", enum: ["literal","symbol","outline","references"] },
       context: { type: "integer", minimum: 0, maximum: 12 },
       limit: { type: "integer", minimum: 1, maximum: 32 },
+      cursor: {type:"string"},
     }, required: ["path", "text"] },
   },
   {
@@ -40,6 +43,8 @@ export const WORKSPACE_TOOLS = [
         path: { type: "string", description: "Path, absolute or relative to the working directory." },
         offset: { type: "integer", description: "First line to return, 1-based." },
         limit: { type: "integer", description: "How many lines to return." },
+        width: previewWidth, also: extraRanges,
+        cursor: {type:"string", description:"Continue with the original arguments and this cursor."},
       },
       required: ["path"],
     },
@@ -127,6 +132,7 @@ function toolboxFor(dirs) {
 // Finds the toolbox off the main thread, so the first request has it ready.
 // The engine starts this when it connects.
 export function warmToolbox(env = process.env) {
+  if (!fs.promises?.access) return Promise.resolve(""); // Virtual piece filesystem.
   const path = String(env.PATH || "");
   if (toolboxes.has(path)) return Promise.resolve(toolboxes.get(path));
   const dirs = path.split(":").filter(Boolean);
@@ -188,6 +194,7 @@ function clip(text) {
 // Select the same first executable as PATH lookup and spawn that entry. Keep
 // the link name for argv[0]; realpath tells the receipt who supplied the file.
 function executableFor(command, cwd) {
+  if (!fs.accessSync) return null;
   for (const dir of TOOL_ENV.PATH.split(":")) {
     const path = resolve(cwd, dir, command);
     try {
@@ -240,41 +247,14 @@ function run(command, args, { cwd, signal, onSpawn, sessionId, timeout = COMMAND
   });
 }
 
-// Stream large files, stop after the requested matches and their trailing
-// context, and emit overlapping context once. No executable or regex compiler.
-export async function lookupFile(file, text, { context = 2, limit = 6, signal } = {}) {
+// Reuse the local index for source. Stream large logs without retaining them.
+export async function lookupFile(file, text, { context = 2, limit = 6, signal, cursor, paginate = false } = {}) {
   if (typeof text !== "string" || !text.length || /[\r\n]/.test(text)) throw Error("Supply literal text on one line.");
   if (!Number.isInteger(context) || context < 0 || context > 12 || !Number.isInteger(limit) || limit < 1 || limit > 32)
     throw Error("Use context 0–12 and limit 1–32.");
-  const { createInterface } = await import("node:readline");
-  signal?.throwIfAborted();
-  if (!fs.statSync(file).isFile()) throw Error("Choose a regular text file.");
-  const stream = fs.createReadStream(file, { encoding: "utf8", signal });
-  const lines = createInterface({ input: stream, crlfDelay: Infinity });
-  const before = [], output = [];
-  let number = 0, last = 0, matches = 0, through = 0, chars = 0;
-  function emit(n, line) {
-    if (n <= last) return;
-    if (last && n > last + 1) output.push("…");
-    const row = n + "\t" + line.slice(0, 1000) + (line.length > 1000 ? "…" : "");
-    output.push(row); chars += row.length + 1; last = n;
-  }
-  try {
-    for await (const line of lines) {
-      number++;
-      if (matches < limit && line.includes(text)) {
-        matches++; through = number + context;
-        for (const [n, previous] of before) emit(n, previous);
-      }
-      if (number <= through) emit(number, line);
-      if (chars >= MAX_OUTPUT || (matches === limit && number >= through)) break;
-      if (context) {
-        before.push([number, line.slice(0, 1001)]);
-        if (before.length > context) before.shift();
-      }
-    }
-  } finally { lines.close(); stream.destroy(); }
-  return output.length ? clip(output.join("\n")) : "No matches.";
+  const page = await filePage(file, {text,context,limit,cursor}, {maxChars:paginate?6000:MAX_OUTPUT, signal});
+  if (paginate) return pageText(page,{showRevision:"tail"});
+  return page.text || "No matches.";
 }
 
 // Run one workspace tool. `approve(kind, subject)` resolves true when the
@@ -282,14 +262,21 @@ export async function lookupFile(file, text, { context = 2, limit = 6, signal } 
 export async function runWorkspaceTool(name, input = {}, { cwd, sessionId, signal, approve, onSpawn, onExit }) {
   const at = (path) => resolve(cwd, isAbsolute(String(path)) ? String(path) : String(path || "."));
 
-  if (name === "lookup_file") return lookupFile(at(input.path), input.text, { context: input.context, limit: input.limit, signal });
+  if (name === "lookup_file") {
+    if (input.mode === undefined || input.mode === "literal") return lookupFile(at(input.path), input.text, { context:input.context, limit:input.limit, cursor:input.cursor, paginate:true, signal });
+    signal?.throwIfAborted();
+    const {navigateSource} = await import("./tools.mjs");
+    signal?.throwIfAborted();
+    return navigateSource(cwd,{...input,file:input.path});
+  }
   if (name === "read_file") {
-    const lines = readFileSync(at(input.path), "utf8").split("\n");
     const start = Math.max(1, Number(input.offset) || 1);
-    const count = Math.max(1, Number(input.limit) || DEFAULT_LINES);
-    const shown = lines.slice(start - 1, start - 1 + count).map((line, i) => `${start + i}\t${line}`);
-    const rest = lines.length - (start - 1 + shown.length);
-    return clip(shown.join("\n") + (rest > 0 ? `\n… ${rest} more lines; read again with offset ${start + shown.length}` : ""));
+    const count = Math.min(10000,Math.max(1, Number(input.limit) || DEFAULT_LINES));
+    const {width,cursor,also}=input;
+    const page = also===undefined
+      ? await filePage(at(input.path), {start,limit:count,cursor,width}, {signal})
+      : await readRangesAsync(at,{file:input.path,start,end:start+count-1,width,also,cursor},{signal});
+    return pageText(page,{showRevision:"tail"});
   }
 
   if (name === "search") {
