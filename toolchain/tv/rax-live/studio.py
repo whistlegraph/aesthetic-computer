@@ -12,8 +12,14 @@ from relay import config, exclusive_relay, youtube_target, read_target
 from simulcast import Output
 
 
+def without_youtube(directory):
+    """A show can leave YouTube out. Its marker is in place before the relay starts."""
+    return (directory / "no-youtube").is_file()
+
+
 def targets(directory):
-    result = {"youtube": youtube_target("youtube-whistlegraph-rax.json")}
+    result = {} if without_youtube(directory) else {
+        "youtube": youtube_target("youtube-whistlegraph-rax.json")}
     saved = (directory / "saved-inputs").is_file()
     keyfile = config.with_name("twitch-whistlegraph-rax.json") if saved else directory / "twitch.json"
     if keyfile.exists():
@@ -35,7 +41,10 @@ def targets(directory):
 
 
 def live_targets(directory, destinations):
-    if set(destinations) != {"youtube", "twitch", "tiktok"}:
+    if without_youtube(directory):
+        if set(destinations) != {"twitch", "tiktok"}:
+            sys.exit("Both studio inputs are required.")
+    elif set(destinations) != {"youtube", "twitch", "tiktok"}:
         sys.exit("All three studio inputs are required.")
     if (directory / "stop").exists():
         sys.exit("The show is over.")
@@ -85,7 +94,8 @@ def send(feed, directory, destinations, *, dual=False):
             outputs[name] = Output(name, destinations[name], routes[name])
             outputs[name].thread.start()
 
-        add("youtube")
+        if "youtube" in destinations:
+            add("youtube")
         # At initial connection keep the AAC lead-in. A later destination
         # must instead wait for the next independently decodable picture.
         for platform in ("twitch", "tiktok"):
@@ -116,8 +126,9 @@ def send(feed, directory, destinations, *, dual=False):
                 for name, output in outputs.items():
                     if packet.stream.type == "audio" or routes[name][0].index == packet.stream.index:
                         output.offer(packet)
-                yt = outputs["youtube"]
-                if not confirmed and yt.video and yt.audio:
+                # YouTube opens first. Without it the first output to open does.
+                first = next(iter(outputs.values()), None)
+                if not confirmed and first and first.video and first.audio:
                     print("rax video", flush=True)
                     confirmed = True
                 now = monotonic()

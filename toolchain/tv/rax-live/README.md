@@ -25,6 +25,7 @@ and cleanup. You can close the terminal. Keep that machine online.
 | `rax-tv studio --publish 45m --station` | **Go public** with the simplified station drawing, not the game. Uses both VPS cameras and all three saved inputs. Choose 3–120 minutes including setup. |
 | `rax-tv studio-status` | Check each destination, current viewers, resolution, packet flow and cutoff. A null viewer count means the platform has no fresh reading. |
 | `rax-tv studio-stop` | Stop the camera and end the show. Repeat after an interrupted cleanup. Saved keys remain on the relay. |
+| `rax-tv studio-stop --youtube` | End a YouTube event that an earlier show left open. A show on air stays on air. |
 
 Jasellite renders two camera angles from each Rax snapshot at 30 fps.
 Both follow @jeffrey and show the bowl when the player is away.
@@ -39,6 +40,14 @@ All three receive the same stereo AAC bell soundtrack. The native cameras
 exclude game audio, player voices, chat readers and desktop capture.
 The VPS enforces a separate runtime limit if the operator loses its connection.
 Check `studio-status` and run `studio-stop` after reconnecting.
+
+If only YouTube refuses to end, for example because its API quota for the
+day is used up, `studio-stop` still closes the camera, TikTok and the relay.
+It keeps the YouTube event alone in `youtube-pending.json`, and
+`studio-status` shows it as `youtubePending`. A show without YouTube can
+start in the meantime. A show with YouTube waits. Run
+`rax-tv studio-stop --youtube` when YouTube answers again. The quota resets
+at midnight Pacific time. You can also end the stream in YouTube Studio.
 
 Saved modes require all three inputs before scheduling a public YouTube
 event. They keep the existing Twitch and TikTok metadata. YouTube gets
@@ -55,6 +64,7 @@ public playback. Check the players after launch and after disconnect.
 | `rax-tv studio-check --gpu` | Check the remote GPU plan and saved inputs without renting. |
 | `rax-tv studio --publish 45m --rent-gpu` | Rent a DigitalOcean GPU for a public show. The full client runs in remote headless Chromium. TikTok gets the 720×1280 view. YouTube and Twitch get a 1280×720 view of the same game. |
 | `RAX_TV_GPU=l40s rax-tv studio --publish 45m --rent-gpu` | The same show on an L40S at up to $1.57/hour, for when DigitalOcean has no RTX 4000 to rent. Set it on `studio-check --gpu` too. `studio-stop` needs no setting. |
+| `RAX_TV_SKIP=youtube rax-tv studio --publish 45m --rent-gpu` | The same show on Twitch and TikTok only. It makes no YouTube request, so it starts when the YouTube API quota is used up or an earlier YouTube event is still open. It works with `--saved-inputs` and `--station` too, and not with the signed-in dashboards. Set it on `studio-check --gpu` too. `studio-stop` needs no setting. |
 | `rax-tv studio --publish until-cut --rent-gpu` | **Go public and rent until stopped.** No scheduled cutoff. Keep the operator online and use `rax-tv studio-stop` to end the show and release the GPU. Check `rax-tv remote-status` for cleanup. |
 | `RAX_TV_WIDE=1 rax-tv preview /tmp/rax.mkv` | Record five seconds of both views privately on this machine. The file holds two pictures and one stereo track. |
 | `rax-tv studio --publish 45m --saved-inputs` | Run the full local client using the saved inputs, with both views as above. Skip dashboard setup and player windows. LIVE Center still confirms and ends TikTok. |

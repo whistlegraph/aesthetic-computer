@@ -45,11 +45,12 @@ function cameraService(seconds, id) {
 
 // The temporary check has no path to a live relay. Even an interrupted
 // terminal leaves no persistent show or service on the VPS.
-export async function privateCheck(remote, {rehearsal = false, vps = false} = {}) {
+export async function privateCheck(remote, {rehearsal = false, vps = false, skip = false} = {}) {
   const archive = await studioArchive({rehearsal});
   const task = rehearsal
     ? cameraService(40)
-    : (vps ? vpsRequirements + " && " : "") + "touch saved-inputs && " + python + " studio.py check";
+    : (vps ? vpsRequirements + " && " : "") + "touch saved-inputs" + (skip ? " no-youtube" : "") +
+      " && " + python + " studio.py check";
   return remote(`set -euo pipefail
     umask 077
     work=$(mktemp -d)

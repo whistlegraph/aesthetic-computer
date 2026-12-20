@@ -80,6 +80,10 @@ case "${1:-status}" in
       ((minutes >= 3 && minutes <= 120)) || { echo 'Use 3 to 120 minutes'; exit 2; }
       runtime="$((minutes*60+90))s"
     fi
+    # RAX_TV_SKIP=youtube sends a saved-input show to Twitch and TikTok only.
+    [[ -z ${RAX_TV_SKIP:-} || $RAX_TV_SKIP == youtube ]] || { echo 'RAX_TV_SKIP accepts only youtube'; exit 2; }
+    [[ -z ${RAX_TV_SKIP:-} || ${4:-} == --rent-gpu || ${4:-} == --saved-inputs || ${4:-} == --station ]] ||
+      { echo 'RAX_TV_SKIP=youtube needs --rent-gpu, --saved-inputs or --station'; exit 2; }
     require_no_remote
     for other in rax-full-live rax-full-live-next rax-tv-follow rax-tv-studio; do
       if systemctl --user is-active --quiet "$other"; then echo 'A camera is already active'; exit 1; fi
@@ -92,18 +96,21 @@ case "${1:-status}" in
         --property=RuntimeMaxSec="$runtime" --property=TimeoutStopSec=360s \
         --property=KillMode=mixed --property=Restart=no --property=UMask=0077 \
         --setenv=PATH --setenv=SSH_AUTH_SOCK --setenv=RAX_TV_YOUTUBE_DIR --setenv=RAX_TV_INFO \
-        --setenv=RAX_TV_GPU --setenv=DISPLAY --setenv=WAYLAND_DISPLAY --setenv=XAUTHORITY \
+        --setenv=RAX_TV_GPU --setenv=RAX_TV_SKIP="${RAX_TV_SKIP:-}" --setenv=DISPLAY --setenv=WAYLAND_DISPLAY --setenv=XAUTHORITY \
         "$(command -v flock)" -n -F "$state/operator.lock" /bin/bash "$PWD/gpu-run" --studio "$3"
     fi
     display=(--setenv=DISPLAY --setenv=WAYLAND_DISPLAY --setenv=XAUTHORITY --setenv=RAX_TV_WALL)
     exec systemd-run --user --collect --unit=rax-tv-studio --working-directory="$PWD" \
       --property=RuntimeMaxSec="$runtime" --property=TimeoutStopSec=90s \
       --property=KillMode=mixed --property=CPUWeight=400 --property=UMask=0077 \
-      --setenv=PATH --setenv=SSH_AUTH_SOCK --setenv=RAX_TV_YOUTUBE_DIR --setenv=RAX_TV_INFO "${display[@]}" \
+      --setenv=PATH --setenv=SSH_AUTH_SOCK --setenv=RAX_TV_YOUTUBE_DIR --setenv=RAX_TV_INFO \
+      --setenv=RAX_TV_SKIP="${RAX_TV_SKIP:-}" "${display[@]}" \
       "$(command -v flock)" -n -F "$state/operator.lock" "$(readlink -f "$(command -v node)")" \
       "$PWD/studio-control.mjs" "${@:2}" ;;
   studio-stop)
-    [[ $# == 1 ]] || exit 2
+    [[ $# == 1 || ( $# == 2 && $2 == --youtube ) ]] || exit 2
+    # Only end a YouTube event that an earlier show left open. A show on air stays on air.
+    if [[ $# == 2 ]]; then exec node studio-control.mjs youtube-pending; fi
     if systemctl --user is-active --quiet rax-tv-studio; then
       systemctl --user stop rax-tv-studio
     fi
@@ -296,6 +303,8 @@ case "${1:-status}" in
       'rax-tv studio --publish 45m --rent-gpu   The real game on a paid GPU'
     printf '%s\n' 'rax-tv studio-key twitch         Save the Whistlegraph key privately on Jasellite' 'rax-tv studio --publish 15m --saved-inputs   Saved keys. LIVE Center confirms and ends TikTok' 'rax-tv studio --publish 45m     Share a local camera on YouTube, Twitch and TikTok' \
       'rax-tv studio-plan | studio-check | studio-status | studio-stop' \
+      'RAX_TV_SKIP=youtube rax-tv studio --publish 45m --rent-gpu   Twitch and TikTok only. Also for studio-check' \
+      'rax-tv studio-stop --youtube     End a YouTube event an earlier show left open. A show on air stays on air' \
       'rax-tv studio-wall [video-id]    Open three signed-in players without publishing' \
       'rax-tv studio-picture --check /path/photo.png | --set youtube|twitch|tiktok|all /path/photo.png'
     printf '%s\n' 'rax-tv remote --publish 45m     One paid RTX show, including setup time' \

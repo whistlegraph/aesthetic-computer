@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { freshRows, speakable } from "./studio-chat.mjs";
 import { twitchLine } from "./studio-listeners.mjs";
 import { createShow, dedicatedStream, transition, youtubeRow } from "./studio-youtube.mjs";
-import { currentViewers, pictureSize, receiving, studioMinutes, streamInfo } from "./studio-control.mjs";
+import { currentViewers, pictureSize, receiving, skipsYoutube, studioMinutes, streamInfo } from "./studio-control.mjs";
 import { studioSession } from "./studio.mjs";
 import { studioSound } from "./live-audio.mjs";
 import { visitingPlayer, patchHandles } from "./live-overlay.mjs";
@@ -21,8 +21,17 @@ test("studio starts only on an explicit timed command, isolates a private show",
   assert.match(studioSession("a".repeat(20)).command,/studio\.py live$/);
   assert.equal(studioMinutes("45m"),45);
   for (const s of ["24h","1m","0m","-2m","121m","45","1h"]) assert.throws(()=>studioMinutes(s));
-  for (const args of [["studio"],["studio","45m"],["studio","--publish","123m"],["studio-stop","no"]])
+  for (const args of [["studio"],["studio","45m"],["studio","--publish","123m"],["studio-stop","no"],
+       ["studio-stop","--youtube","now"]])
     await assert.rejects(promisify(execFile)(join(import.meta.dirname,"rax-tv"),args),e=>e.code===2);
+  // Only YouTube can sit a show out, and only a saved-input show can do without it.
+  assert.equal(skipsYoutube(undefined),false);
+  assert.equal(skipsYoutube(""),false);
+  assert.equal(skipsYoutube("youtube"),true);
+  for (const bad of ["twitch","tiktok","youtube,twitch","YouTube","1"]) assert.throws(()=>skipsYoutube(bad));
+  for (const [skip,args] of [["twitch",["studio","--publish","45m","--rent-gpu"]],["youtube",["studio","--publish","45m"]]])
+    await assert.rejects(promisify(execFile)(join(import.meta.dirname,"rax-tv"),args,
+      {env:{...process.env,RAX_TV_SKIP:skip}}),e=>e.code===2 && /RAX_TV_SKIP/.test(e.stdout));
   assert.throws(()=>studioSound("class Speaker{}"));
   const mixer=await readFile(new URL("../../../rax/sfx.mjs",import.meta.url),"utf8");
   assert.match(studioSound(mixer),/roomRadio\(speaker,[^\n]+\{ return;/);

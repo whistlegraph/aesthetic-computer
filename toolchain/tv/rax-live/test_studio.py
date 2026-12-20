@@ -86,6 +86,17 @@ def check_saved():
                 pass
             else:
                 raise AssertionError("Rejected insecure file")
+            # A show that leaves YouTube out never reads its input.
+            (folder / "no-youtube").touch()
+            twitch.chmod(0o600)
+            with patch("studio.youtube_target", side_effect=AssertionError("YouTube input read")):
+                assert list(targets(folder)) == ["twitch", "tiktok"]
+                assert set(live_targets(folder, targets(folder))) == {"twitch", "tiktok"}
+            with TestCase().assertRaisesRegex(SystemExit, "Both"):
+                live_targets(folder, {"tiktok": "test"})
+            with TestCase().assertRaisesRegex(SystemExit, "Both"):
+                live_targets(folder, {"youtube": "test", "twitch": "test", "tiktok": "test"})
+            (folder / "no-youtube").unlink()
             (folder / "saved-inputs").unlink()
             assert set(targets(folder)) == {"youtube"}
     print("Saved targets stay private and opt-in")
@@ -94,16 +105,17 @@ def check_saved():
 def check(preview):
     reference = fingerprint(preview)
     assert {p[0] for p in reference} == {"video", "audio"}
-    for allowed in ((), ("tiktok",), ("tiktok", "twitch")):
+    everyone = ("youtube", "twitch", "tiktok")
+    for wanted, allowed in ((everyone, ()), (everyone, ("tiktok",)), (everyone, ("tiktok", "twitch")),
+                            (everyone[1:], ("tiktok",)), (everyone[1:], ("tiktok", "twitch"))):
         with tempfile.TemporaryDirectory() as root:
             directory = Path(root)
-            destinations = {key: str(directory / (key + ".flv"))
-                            for key in ("youtube", "twitch", "tiktok")}
+            destinations = {key: str(directory / (key + ".flv")) for key in wanted}
             for name in allowed:
                 (directory / (name + ".go")).touch()
             with CameraFeed(io.FileIO(preview, "rb")) as feed:
                 outputs = send(feed, directory, destinations)
-            assert set(outputs) == {"youtube", *allowed}
+            assert set(outputs) == {*(set(wanted) & {"youtube"}), *allowed}
             health = json.loads((directory / "health").read_text())
             for name, filename in destinations.items():
                 if name not in outputs:

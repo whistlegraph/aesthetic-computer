@@ -138,5 +138,5 @@ export async function studioAudience({show,api,signal,chat=()=>"off",onTwitch,
     if (!show.tiktok) return null;
     const room=await tiktok();
     return room?.session===show.tiktok ? room : null;
-  }),poll("youtube",()=>youtubeAudience(api,show.event)),poll("twitch",twitch)]);
+  }),show.event && poll("youtube",()=>youtubeAudience(api,show.event)),poll("twitch",twitch)]);
 }

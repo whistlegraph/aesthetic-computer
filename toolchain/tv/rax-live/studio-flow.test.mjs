@@ -107,11 +107,12 @@ if (process.env.FAIL==="vps") {
   },30).unref();
 }
 const id="testvideo01", channelId="operator", streamId="camera";
-let phase=process.env.RECOVER ? "complete" : "ready", privacyStatus="public",
+let phase=process.env.RECOVER ? (process.env.RECOVER==="live" ? "live" : "complete") : "ready", privacyStatus="public",
     bound=process.env.RECOVER ? streamId : undefined;
 function broadcast(){return {id,snippet:{title:"raX origin bowl",channelId},status:{lifeCycleStatus:phase,privacyStatus},
  contentDetails:{boundStreamId:bound,enableAutoStart:false,enableAutoStop:false}};}
 globalThis.fetch=async (url,options)=>{
+ if(process.env.RAX_TV_SKIP==="youtube"){record("unwanted-youtube");throw Error("Unexpected request");}
  const u=new URL(url),resource=u.pathname.split("/").pop(),p=u.searchParams;
  const ok=data=>({ok:true,json:async()=>data});
  switch(resource) {
@@ -130,7 +131,11 @@ globalThis.fetch=async (url,options)=>{
   case "bind":
    if(process.env.FAIL==="bind") throw Error("Private provider failure");
    bound=p.get("streamId");record("bind");return ok(broadcast());
-  case "transition":phase=p.get("broadcastStatus");record("youtube-"+phase);return ok(broadcast());
+  case "transition":
+   if(process.env.FAIL==="gpu-quota" && p.get("broadcastStatus")==="complete"){
+    phase="live";record("quota");throw Error("Private provider failure");
+   }
+   phase=p.get("broadcastStatus");record("youtube-"+phase);return ok(broadcast());
   default:throw Error("Unexpected request");
  }
 };
@@ -145,16 +150,20 @@ switch(basename(process.argv[1])) {
   const command=args.at(-1);
   if(command.includes("hashlib"))console.log(createHash("sha256").update("test").digest("hex"));
   if(command.includes("studio.py check")){
+    // The real relay drops YouTube only when its marker is in the directory.
+    const marked=command.includes("touch saved-inputs no-youtube") || fs.existsSync("no-youtube");
     console.log(process.env.FAIL.endsWith("-missing") ? "Studio ready: youtube, tiktok" :
-      "Studio ready: youtube, twitch, tiktok");
+      marked ? "Studio ready: twitch, tiktok" : "Studio ready: youtube, twitch, tiktok");
   }
   if(command.includes("cat health")){
     const row={video:9,audio:6,age:.09,width:720,height:1280};
     const wide=/^(vps|gpu)/.test(process.env.FAIL) ? {...row,width:1280,height:720} : row;
     console.log(JSON.stringify({at:Date.now(),youtube:wide,twitch:wide,tiktok:row}));
   }
-  const target=command.match(/touch ([a-z.]+)/);
+  const target=command.match(/touch ([a-z.-]+)/);
   if(target)record("relay-"+target[1]);
+  if(command.includes("touch no-youtube"))fs.writeFileSync("no-youtube","1");
+  if(command.includes("rm -rf --"))fs.rmSync("no-youtube",{force:true});
   if(process.env.FAIL.startsWith("vps")){
    if(/npm install|playwright|chrome/.test(command))record("unwanted-browser");
    if(command.includes("systemd-run --user")){
@@ -199,7 +208,7 @@ switch(basename(process.argv[1])) {
 }
 `;
 for(const failure of ["none","draft","bind","after-click","saved","saved-auto","saved-stuck","vps","vps-missing","vps-interrupt","vps-offline",
-  "gpu","gpu-manual","gpu-missing","gpu-startup","gpu-cleanup"])test("isolated operator cycle — "+failure,async t=>{
+  "gpu","gpu-manual","gpu-missing","gpu-startup","gpu-cleanup","gpu-skip","saved-skip","vps-skip","gpu-quota"])test("isolated operator cycle — "+failure,async t=>{
   const root=await mkdtemp(join(tmpdir(),"studio-dry-"));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const save=(file,text,mode=0o600)=>writeFile(join(root,file),text,{mode});
@@ -225,13 +234,14 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
   await save("studio-audience.mjs",`
     export const audienceState=()=>({read:()=>({youtube:0,twitch:1,tiktok:2})});
     export async function studioAudience({show,signal}){
-      if (!show.published || !show.event || signal.aborted) throw Error("Unpublished show");
+      if (!show.published || (!show.event && show.youtube!==false) || signal.aborted) throw Error("Unpublished show");
       await new Promise(resolve=>signal.addEventListener("abort",resolve,{once:true}));
     }`);
   await save("studio-chat.mjs",`
     import {appendFileSync} from "node:fs";
-    export async function studioChat({local,manual}){
+    export async function studioChat({local,manual,event}){
       if(manual!==(process.env.FAIL==="gpu-manual")) throw Error("Wrong chat reader");
+      if(!event!==(process.env.RAX_TV_SKIP==="youtube")) throw Error("Wrong chat event");
       if(/^(vps|gpu)/.test(process.env.FAIL))appendFileSync("calls",local?"local-chat\\n":"relay-chat\\n");
       setTimeout(()=>process.kill(process.pid,"SIGTERM"),260);
     }`);
@@ -269,12 +279,69 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
     cwd:root,env:{HOME:root,PATH:join(root,"bin"),RAX_TV_INFO:join(root,"input.json"),RAX_TV_YOUTUBE_DIR:root,
       FAIL:failure,INVOCATION_ID:"a".repeat(32),RAX_TV_TIKTOK_WAIT_MS:"1",...env},timeout:15000
   }).then(r=>({...r,code:0}),err=>err);
-  const result=await invoke(["--publish",failure==="gpu-manual"?"until-cut":"3m",...flags]);
-  const success=["saved","saved-auto","saved-stuck","none","vps","gpu","gpu-manual"].includes(failure);
+  const skip=failure.endsWith("-skip");
+  const result=await invoke(["--publish",failure==="gpu-manual"?"until-cut":"3m",...flags],skip?{RAX_TV_SKIP:"youtube"}:{});
+  const success=["saved","saved-auto","saved-stuck","none","vps","gpu","gpu-manual"].includes(failure) || skip;
   assert.equal(result.code,success?0:1);
   assert.doesNotMatch(result.stdout+result.stderr,/Private provider failure|test-session|private key/);
   const log=(await readFile(join(root,"calls"),"utf8")).trim().split("\n");
   const dir=join(root,".local/state/rax-tv");
+  if(skip) {
+    // Twitch and TikTok alone. No YouTube request, event, link or saved video.
+    for(const word of ["unwanted-youtube","create","bind","youtube-live","youtube-complete","relay-youtube.public","privatize"])
+      assert.ok(!log.includes(word),word);
+    assert.deepEqual(JSON.parse(result.stdout.trim().split("\n").find(line=>line.startsWith("{"))),
+      {twitch:"https://www.twitch.tv/whistlegraph",tiktok:"https://www.tiktok.com/@whistlegraph/live"});
+    assert.deepEqual(await readdir(dir),[]);
+    const order=["relay-saved-inputs","relay-no-youtube","relay-tiktok.go","relay-tiktok.public","relay-twitch.go","relay-stop","keys-cleared","session-removed"];
+    assert.deepEqual(log.filter(word=>order.includes(word)),order);
+    assert.ok(log.indexOf("publish")<log.indexOf("relay-tiktok.public") && log.includes("stop"));
+    if(gpu) assert.deepEqual(log.filter(x=>["acquire","ready","activate","release","relay-chat"].includes(x)),
+      ["acquire","ready","activate","relay-chat","release"]);
+    if(vps) assert.ok(log.includes("vps-start") && log.includes("vps-stop"));
+    // The local dashboards cannot skip it, and nothing else can be skipped.
+    for(const [args,env] of [[["--publish","3m"],{RAX_TV_SKIP:"youtube"}],[["--publish","3m",...flags],{RAX_TV_SKIP:"twitch"}]]) {
+      const refused=await invoke(args,env);
+      assert.equal(refused.code,1);
+    }
+    assert.deepEqual(await readdir(dir),[]);
+    assert.equal((await readFile(join(root,"calls"),"utf8")).trim().split("\n").length,log.length);
+    return;
+  }
+  if(failure==="gpu-quota") {
+    // YouTube refuses to end. The rental, TikTok and the relay still close,
+    // and only the YouTube event stays behind.
+    const pending=join(dir,"youtube-pending.json");
+    assert.deepEqual((await readdir(dir)).sort(),["last-video","youtube-pending.json"]);
+    assert.deepEqual(JSON.parse(await readFile(pending,"utf8")).map(row=>[row.event.id,row.published]),[["testvideo01",true]]);
+    for(const word of ["quota","release","stop","keys-cleared","session-removed"]) assert.ok(log.includes(word),word);
+    assert.match(result.stderr,/YouTube did not end/);
+    const status=JSON.parse((await invoke(["status"])).stdout);
+    assert.deepEqual(status,{active:false,youtubePending:1});
+    // A full show waits for that event. A show without YouTube does not.
+    const full=await invoke(["--publish","3m","--rent-gpu"],{RECOVER:"live"});
+    assert.equal(full.code,1);
+    const calls=async()=>(await readFile(join(root,"calls"),"utf8")).trim().split("\n");
+    assert.equal((await calls()).filter(word=>word==="create").length,1);
+    const other=await invoke(["--publish","3m","--rent-gpu"],{RAX_TV_SKIP:"youtube"});
+    assert.equal(other.code,0);
+    assert.ok(!(await calls()).includes("unwanted-youtube"));
+    assert.equal((await calls()).filter(word=>word==="relay-twitch.go").length,2);
+    assert.deepEqual((await readdir(dir)).sort(),["last-video","youtube-pending.json"]);
+    // Still refused: the event stays. Once YouTube answers, it ends.
+    for(const command of ["youtube-pending","cleanup"]) {
+      const again=await invoke([command],{RECOVER:"live"});
+      assert.equal(again.code,1);
+      assert.ok(await readFile(pending,"utf8"));
+    }
+    const ended=await invoke(["youtube-pending"],{RECOVER:"live",FAIL:"gpu"});
+    assert.equal(ended.code,0);
+    assert.match(ended.stdout,/YouTube ended/);
+    assert.ok((await calls()).includes("youtube-complete"));
+    assert.deepEqual(await readdir(dir),["last-video"]);
+    assert.equal((await invoke(["cleanup"])).code,0);
+    return;
+  }
   if(failure==="gpu-cleanup") {
     assert.deepEqual((await readdir(dir)).sort(),["last-video","studio-event.json","studio.json"]);
     assert.ok(log.includes("release") && log.includes("youtube-complete"));
@@ -330,7 +397,7 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
     assert.equal(log.includes("publish"),failure==="saved");
     assert.ok(log.includes("stop"));
     assert.ok(!(await readdir(root)).includes("live"));
-    for(const word of ["relay-saved","youtube-live","relay-twitch.go","relay-tiktok.public","youtube-complete","relay-stop"])
+    for(const word of ["relay-saved-inputs","youtube-live","relay-twitch.go","relay-tiktok.public","youtube-complete","relay-stop"])
       assert.ok(log.includes(word),word);
   }else if(failure==="none"){
     assert.equal(await wallVideo(dir),"testvideo01");

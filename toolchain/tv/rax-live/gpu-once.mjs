@@ -168,7 +168,9 @@ async function stageRemote(name,handoff,session) {
     ${session ? `(cd ${session.directory}
       test -f saved-inputs
       test ! -e stop
-      ~/rax-live/toolchain/tv/rax-live/.venv/bin/python -B studio.py check | grep -Fxq 'Studio ready: youtube, twitch, tiktok')` : ""}
+      expect='Studio ready: youtube, twitch, tiktok'
+      if [[ -f no-youtube ]]; then expect='Studio ready: twitch, tiktok'; fi
+      ~/rax-live/toolchain/tv/rax-live/.venv/bin/python -B studio.py check | grep -Fxq "$expect")` : ""}
     mkdir -p -m700 "${dir}"`);
   await send("tar -xf - -C "+dir,archive);
   const pub = await remote(`umask 077
