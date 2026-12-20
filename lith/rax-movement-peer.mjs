@@ -1,12 +1,32 @@
 // Server-authoritative WebRTC negotiated on the player's existing /play socket.
+const peerOptions = () => ({
+  iceLite: true, iceServers: [], iceUseDefaultStunServer: false, icePortRange: [21000, 21127], maxMessageSize: 8192,
+  ...(process.env.RAX_RTC_BIND && { iceInterfaceAddresses: { udp4: process.env.RAX_RTC_BIND }, iceUseIpv6: false }),
+  iceAdditionalHostAddresses: process.env.RAX_RTC_ADDRESS ? [process.env.RAX_RTC_ADDRESS] : [],
+});
+
+// 🔥 Made ready before anybody plays (2026-12-19). The first lane after a restart loaded the library, made the process's one
+// DTLS certificate and set up its first peer on the game's thread, as the whole room rejoined: one `movement-open` held the
+// loop 136 ms on lith, with 300 ms stops beside it. A lane after the first is about 5 ms. So the server does all three once,
+// as it starts: a peer that offers and is closed. Resolves with what it took, in ms.
+export async function warmMovementPeer() {
+  const began = performance.now();
+  const { RTCPeerConnection, RTCDtlsTransport } = await import('werift');
+  await RTCDtlsTransport?.SetupCertificate?.();
+  const peer = new RTCPeerConnection(peerOptions());
+  try {
+    peer.createDataChannel('rax-movement', { ordered: false, maxRetransmits: 0 });
+    await peer.setLocalDescription(await peer.createOffer());
+  } finally {
+    await peer.close().catch(() => {});
+  }
+  return performance.now() - began;
+}
+
 export async function movementPeer({ offer, input, closed, onEnd }) {
   const { RTCPeerConnection } = await import('werift');
   if (closed()) return;
-  const peer = new RTCPeerConnection({
-    iceLite: true, iceServers: [], iceUseDefaultStunServer: false, icePortRange: [21000, 21127], maxMessageSize: 8192,
-    ...(process.env.RAX_RTC_BIND && { iceInterfaceAddresses: { udp4: process.env.RAX_RTC_BIND }, iceUseIpv6: false }),
-    iceAdditionalHostAddresses: process.env.RAX_RTC_ADDRESS ? [process.env.RAX_RTC_ADDRESS] : [],
-  });
+  const peer = new RTCPeerConnection(peerOptions());
   // Shared payload budget for corrections, bodies and balls, in bytes
   // per second. Optional flight updates leave headroom for the next tick.
   const rate = 24 * 1024, burst = 7000;

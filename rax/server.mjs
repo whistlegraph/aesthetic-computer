@@ -7,7 +7,7 @@ import { GIB_ROOM, PARTITIONS, latticeCentre, sightOffset, roundRouter } from '.
 import { readFace } from './wrist-share.mjs';
 import { movementBackups } from './movement-backup.mjs';
 import { MovementInput } from './movement-input.mjs';
-import { movementPeer } from '../lith/rax-movement-peer.mjs';
+import { movementPeer, warmMovementPeer } from '../lith/rax-movement-peer.mjs';
 import { timedMP3Blocks } from '../system/public/ac-radio/stream.mjs';
 import { stationFeeds } from '../system/public/aesthetic.computer/lib/station-feeds.mjs';
 import { POOL_PANEL, OSKIE_PANEL } from './bowl-walk.mjs';
@@ -725,6 +725,8 @@ export function createRaxServer({
   const holding = (what, began) => { const ms = performance.now() - began; if (ms > held.ms) { held.ms = ms; held.what = what; } };
   const collections = new PerformanceObserver((list) => { for (const e of list.getEntries()) held.gc = Math.max(held.gc, e.duration); });
   try { collections.observe({ entryTypes: ['gc'] }); } catch { /* a runtime that does not report its collections */ }
+  // 🔥 (the datagram lane's library, certificate and first peer are made now, before the first join: lith/rax-movement-peer.mjs)
+  if (movementRTC) void warmMovementPeer().then((ms) => console.log(`[rax] datagram lane warmed in ${Math.round(ms)} ms`), (e) => console.warn('[rax] datagram lane not warmed:', e.message));
   const frameErrors = [];
   const framePace = []; // Five-second samples, independent of the stall budget.
   const stallLog = []; // 🧊 The newest stalls clients reported (GET /stalls).

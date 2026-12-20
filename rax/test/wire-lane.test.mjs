@@ -196,3 +196,17 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
     app.server.close();
   }
 });
+
+test('the lane is made ready before the first join: a lane opened after the warming is quick', { skip: !werift && 'werift is not installed here' }, async () => {
+  const { movementPeer, warmMovementPeer } = await import('../../lith/rax-movement-peer.mjs');
+  const took = await warmMovementPeer();
+  assert.ok(Number.isFinite(took) && took >= 0);
+  // The library, the certificate and a first peer are behind it: an offer now is the cheap, later kind.
+  const began = performance.now();
+  let sdp = null;
+  const peer = await movementPeer({ offer: (text) => { sdp = text; }, input() {}, closed: () => false });
+  const lane = performance.now() - began;
+  assert.match(sdp, /^a=ice-lite\r?\nm=application/m);
+  assert.ok(lane < Math.max(60, took), `a lane after warming (${lane.toFixed(1)} ms) costs less than the warming did (${took.toFixed(1)} ms)`);
+  peer.close?.();
+});
