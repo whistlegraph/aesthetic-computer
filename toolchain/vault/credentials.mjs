@@ -13,6 +13,10 @@ export const X_ACCOUNTS = { promptdotac: "PROMPTDOTAC", whistlegraph: "WHISTLEGR
 // account: `openai:<account>` resolves OPENAI_API_KEY_<SUFFIX>.
 export const OPENAI_ACCOUNTS = { sosoft: "SOSOFT" };
 const SERVICES = {
+  "rax-discord": {
+    files: ["discord/.env"],
+    variants: [{ auth: "bot-token", keys: ["RAX_DISCORD_BOT_TOKEN", "RAX_DISCORD_CHANNEL_ID"] }],
+  },
   cloudflare: {
     files: ["cloudflare.env", "cloudflare/.env", "feed/.env", "lith/.env", ".env",
       ".devcontainer/envs/devcontainer.env", "oven/deploy.env", "nanos/conductor.env",
