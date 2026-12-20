@@ -1,5 +1,5 @@
 import { HZ, SCHEME_LEAD } from './world.mjs';
-import { reelAt, hatchPoint, HATCHES, HATCH_HOMES, REEL_STOPS } from './heads-round.mjs';
+import { reelAt, hatchPoint, HATCHES, HATCH_HOMES, HATCH_OPEN_TICKS, REEL_STOPS } from './heads-round.mjs';
 import { pickupAvailable } from './stage-furniture.mjs';
 import { ENEMIES } from './enemies.mjs';
 import { stonePlug, band } from './stone-plug.mjs';
@@ -59,12 +59,13 @@ export function hatchModels(texture) {
     });
     return {site,plug,pivot,normal,rimLight,rack,home:HATCH_HOMES[i]};
   });
-  return (draw,age,still,volumes,only=null)=>{
-    const t=still ? 1 : ease(clamp(age/(HZ*.41)));
+  return (draw,age,still,volumes,only=null,slide=null)=>{
+    const t=still ? 1 : ease(clamp(age/HATCH_OPEN_TICKS));
     for(const {site,plug,pivot,normal,rimLight,rack,home} of bays) {
       if (only && site!==only) continue;
       draw(rimLight,0,0,0,0,0,1,0,false);
-      if (t<1) {
+      if (slide) slide(draw,t);
+      else if (t<1) {
         const scale = 1-.21*t;
         const [x,y,z] = pivot.map((v,i)=>v*(1-scale)-[normal.x,normal.y,normal.z][i]*t*.29);
         draw(plug,x,y,z,0,0,scale);
@@ -77,11 +78,15 @@ export function hatchModels(texture) {
 
 // The Flower and Rocket panels lend guns immediately. Travel from the
 // actual opening to the moving hand without changing who can shoot.
-export function loanPose(site,age) {
-  if (!site || age>=HZ*.54) return null;
+export function loanPose(site,age,doorAge) {
+  // Keep the first Rox behind the moving door. The next one is already
+  // on the rails when a second player takes it.
+  const pop=doorAge==null ? age : doorAge-HATCH_OPEN_TICKS;
+  const reach=Math.min(age,pop);
+  if (!site || reach>=HZ*.54) return null;
   const slot=HATCHES.indexOf(site);
-  const pose=hatchPoint(slot,clamp(age/(HZ*.25)));
-  return {pose:{...pose,yaw:site.bearing+Math.PI/2,pitch:0},t:ease(clamp((age/HZ-.19)/.35))};
+  const pose=hatchPoint(slot,clamp(pop/(HZ*.25)));
+  return {pose:{...pose,yaw:site.bearing+Math.PI/2,pitch:0},t:ease(clamp((reach/HZ-.19)/.35))};
 }
 
 // Each reel has a fixed ten-pixel window. Crop both faces to it as they

@@ -23,7 +23,10 @@ export function playButtons({ body, skate, held, shot, ride, fencing, launcher, 
   ] : [];
   if (skate) caps.push(action('ollie', 0xffb764, 'ollie'));
   if (fencing === 'fight') caps.push(B('strike', 'KeyF', 'f', 0xff9dcb));
-  else if (launcher) caps.push(launcher==='wait' ? B('drop', 'KeyX', 'x', 0xc7b2ff) : B('fire', 'KeyF', 'f', 0xff9078));
+  else if (launcher) {
+    caps.push(B('fire', 'KeyF', 'f', 0xff9078));
+    if (launcher==='solo') caps.push(B('drop', 'KeyX', 'x', 0xc7b2ff));
+  }
   else if (face && !fencing) caps.push(action('focus', 0x8be2ff, 'focus'));
   else {
     if (body && !skate && !fencing) {

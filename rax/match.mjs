@@ -53,7 +53,7 @@ import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
 import { atJungleStone, doorOpen, popOut, DOOR_TICKS, POP_TICKS } from './jungle-door.mjs';
 import { approachHatch, hatchPoint, spinHeads } from './heads-round.mjs';
-import { Duel, saberFor, rival, launchers, isLauncher, ROCKET_SPEED } from './raxette.mjs';
+import { Duel, saberFor, rival, launchers, isLauncher, ROCKET_SPEED, ROCKET_CLIP } from './raxette.mjs';
 import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDrop, wingPrize } from './obby.mjs';
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -107,7 +107,8 @@ export const CLIP = 12;
 export const SCATTER = 7, SCATTER_SPREAD = 0.075, SCATTER_CLIP = 6, SCATTER_SECONDS = 0.8;
 export const RAIL_CLIP = 4, RAIL_SECONDS = 1.2, RAIL_RANGE = 64;
 // 🚀 A rox (armory.mjs): its rockets, the time before the next, and the part of its own blast its shooter is hurt by (a jump off one costs half).
-export const ROCKET_CLIP = 5, ROCKET_SECONDS = 0.8, ROCKET_SELF = 0.5, ROCKET_KNOCK = 20; // (its throw, metres a second at the burst's middle: any other blast's is 15)
+export { ROCKET_CLIP };
+export const ROCKET_SECONDS = 0.8, ROCKET_SELF = 0.5, ROCKET_KNOCK = 20; // (its throw, metres a second at the burst's middle: any other blast's is 15)
 const readyForFlower = p => p.alive && !p.skyEntry && !p.seaTicks && !p.frozen;
 const clipOf = (it) => (it.rocket ? ROCKET_CLIP : it.rail ? RAIL_CLIP : it.scatter ? SCATTER_CLIP : it.auto ? AUTO_CLIP : CLIP);
 export const AUTO_CLIP = 32, AUTO_SECONDS = 0.09; // 🔫 an SMG's magazine, and the time between its rounds
@@ -1263,6 +1264,9 @@ export class Match {
     });
   }
   rocketStart(holders) {
+    // A practice shot must never reach a new opponent. Both players
+    // start the countdown with a full clip and a fresh trigger.
+    this.rockets = this.rockets.filter(r=>!isLauncher(r.weaponId));
     // A rocket crosses the space between hands at the panel in under a
     // tenth of a second. Give each player half a second to dodge instead.
     const age=tide(this.now()/1000).age;
@@ -1271,12 +1275,13 @@ export class Match {
       const x=i ? 7.5 : -7.5, z=0;
       Object.assign(p,{x,z,y:Math.max(eyeHeightOf(p),bowlSurface(age,x,z)+.48),
         yaw:i ? 270 : 90,pitch:0,vx:0,vy:0,vz:0,onGround:!p.swimming,sitting:false});
-      Object.assign(this.held(seat),this.hand(p));
+      Object.assign(this.held(seat),this.hand(p),{ammo:ROCKET_CLIP,ready:this.tick+SCHEME_LEAD});
     });
   }
   liveLauncher(r) {
-    return this.duel.kind==='rocket' && this.duel.fighting(r.owner) &&
-      r.born>=this.duel.startedAt+SCHEME_LEAD && this.items.get(r.weaponId)?.holder===r.owner;
+    const gun = this.items.get(r.weaponId);
+    return this.duel.kind==='rocket' && this.duel.fighting(r.owner) && gun?.holder===r.owner &&
+      r.born >= (this.duel.startedAt==null ? gun.issuedAt : this.duel.startedAt+SCHEME_LEAD);
   }
   returnFlowerGun(it) {
     const seat = it.holder, s = this.seats[seat];
@@ -1666,8 +1671,8 @@ export class Match {
 
   aimFrom(p, f, h) {
     if (this.duel.kind==='rocket' && this.duel.fighting(p.seat)) {
-      const q = this.seats[rival(this.duel,p.seat)].player;
-      const t = Math.min(rayBox(p,f,bodyBox(q),160),this.firstSurface(p,f,160));
+      const q = this.seats[rival(this.duel,p.seat)]?.player;
+      const t = Math.min(q ? rayBox(p,f,bodyBox(q),160) : Infinity,this.firstSurface(p,f,160));
       return Number.isFinite(t) && t>.2 ? sightDirection(along(p,f,t),h) || f : f;
     }
     if (this.flower && isFlowerGun(this.held(p.seat)?.id)) return gunAim(p, f, h, this.flowerParts());
@@ -3725,10 +3730,10 @@ export class Match {
       ...(r.item && {item:r.item}), ...(rocket && {rocket}) });
     // Resolve the rival first, even if their seat number is higher. A
     // knockout ends this blast before recoil can kill the winner too.
-    const victims = duel ? [this.seats[rival(this.duel,r.owner)],this.seats[r.owner]] : this.seats.filter(Boolean);
+    const victims = duel ? [this.seats[rival(this.duel,r.owner)],this.seats[r.owner]] : this.seats;
     for (const s of victims) {
-      const p = s.player;
-      if (!p.alive || this.duel.fighting(p.seat)!==duel) continue;
+      const p = s?.player;
+      if (!p?.alive || this.duel.fighting(p.seat)!==duel) continue;
       const dx = p.x - r.x,
         dy = p.y - 0.7 - r.y,
         dz = p.z - r.z;

@@ -33,6 +33,7 @@ import { SprayCloud, SprayVisor, drawSprayReticle } from './spray-particles.mjs'
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, GLOW_INK, SPRAY_INK, sprayInk, washNozzle } from './skate-bowl.mjs';
 import { glassTexture, glowStones } from './glow-stones.mjs';
 import { hatchModels, headsLights, headsPanel, combatGuide, loanPose } from './heads-show.mjs';
+import { HATCH_OPEN_TICKS } from './heads-round.mjs';
 import { AFTERGLOW, drawRocketFight, rocketHighlight, rocketLights } from './rocket-show.mjs';
 import { bowlLights, bowlVolumes } from './bowl-light.mjs';
 import { LightVolumes, lightTransform } from './light-volume.mjs';
@@ -92,7 +93,7 @@ import { gainInk, motionLines } from './hop-preview.mjs';
 import { ballLines } from './raxball-preview.mjs';
 import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
 import { FLOWER_BUTTON, HEADS_BUTTON, atFlower, stoneEnabled } from './bank-stone.mjs';
-import { RACK, ROCKET_BUTTON, MOVES, isLauncher } from './raxette.mjs';
+import { RACK, ROCKET_BUTTON, ROCKET_CLIP, MOVES, isLauncher, rocketDoorTick } from './raxette.mjs';
 import { saberLines, timingLabel } from './raxette-preview.mjs';
 import { saberSocket, saberRack, drawSabers } from './saber-model.mjs';
 import { flowerSocket, flowerStone, headsSocket, headsStone, rocketSocket, rocketStone, stoneMesh, stonePlane, band } from './stone-plug.mjs';
@@ -191,6 +192,7 @@ export const LEGEND = {
     [['caps', 'CapsLock'], ' watch'],
     [['O', 'KeyO'], ' or ', ['/', 'Slash'], ' serve at R stone'],
     [['f','KeyF'], ' draw saber / strike'],
+    [['f','KeyF'], ' take Rox / fire'],
     [['g', 'KeyG'], ' build'],
     ['hold ', ['r', 'KeyR'], ' wrist'],
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
@@ -206,6 +208,7 @@ export const LEGEND = {
     'empty: [RT] punch',
     '[RT] serve at R stone',
     '[RT] draw saber / strike',
+    '[RT] take Rox / fire',
     '[A] or [R3] jump',
     '[LS] + [L3] dash',
     '[Y] ride or camera',
@@ -338,6 +341,7 @@ const sticklessLegend = (p) => [
   `[A] jump / [${p.use}] use`,
   `[${p.use}] serve at R stone`,
   `[${p.use}] draw saber / strike`,
+  `[${p.use}] take Rox / fire`,
   '[Y] ride or camera',
   `[${p.lock}] lock or go in`,
   '[B] release',
@@ -4620,7 +4624,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       flowerOffer, headsOffer, duelOffer, paintOffer, through, frameDt, previousOut, venting, lens, deviceCam, lensOver, onRim, gripShot, overboard, ownRaise,
       pulse, ground, groundEnemies, contacts, wristK, crossing, rawSink, returning, pull, sunk, saveSea, seaMix, flipping, curvature, hungNear, zoom, inPlay,
       tracking, f, right, up, practice, padInk, soccer, raxball, flowerLight, towerMat, combatRoof, hatchesOpen, launcherBay, loanSite, loanKind, loanAge,
-      availableBay, offerGun, bursts, courtLight, paintedBowl, paintDrop, glowLight, raisedDecks, worldWaves, qualityLevel, lights, volumes, worldScale,
+      availableBay, offerAge, bursts, courtLight, paintedBowl, paintDrop, glowLight, raisedDecks, worldWaves, qualityLevel, lights, volumes, worldScale,
       cloudStage, flashWash, grade, submerged, depth, showShop, under, tags, liveCamera, speaker, speech, talker, talking, waterSheet, focusedPickup,
       ringPickup, keepWorld, ballDt, matchInk, headInkOn, scenery, stand, faceYaw, facePitch, sprayHalf, gripOf, writingHands, chalkHudForm, grinding,
       muzzleGlint, gunSight, punchHands, poses, drawActor, posedLimb, paths, flight, ballPath, cut, glassSelf, lostLens, lensMark, aerosol, reflectedMist,
@@ -5602,16 +5606,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
     launcherBay = duel?.kind==='rocket' && !duel.result;
     loanSite = launcherBay ? ROCKET_BUTTON : flower && flowerStage(flower)!=='down' ? FLOWER_BUTTON : null;
     loanKind = launcherBay ? isLauncher : isFlowerGun;
-    loanAge = !loanSite ? 0 : launcherBay
-      ? waveTick-(items?.reduce((t,it)=>isLauncher(it.id) ? Math.min(t,it.issuedAt ?? waveTick-HZ) : t,waveTick) ?? waveTick-HZ)
-      : waveTick-flower.startedAt*HZ;
+    const doorTick = launcherBay ? rocketDoorTick(items) : undefined;
+    loanAge = !loanSite ? 0 : launcherBay ? waveTick-(doorTick ?? waveTick-HZ) : waveTick-flower.startedAt*HZ;
     availableBay = loanSite && (!launcherBay || duel.startedAt==null) && !holding && seat>=0 ? loanSite : null;
-    offerGun = !!availableBay || (launcherBay && duel.startedAt==null);
+    // Let the first loan clear the rails before the spare comes out.
+    offerAge = availableBay ? loanAge-HZ*.4-(launcherBay ? HATCH_OPEN_TICKS : 0) : 0;
     for (const b of rocketBursts) b.age=(now-b.born)/1000;
     while (rocketBursts.length && rocketBursts[0].age>=AFTERGLOW) rocketBursts.shift();
     bursts=replayBursts ?? rocketBursts;
     const fightLight=ship && practice && !blueprint && !daylight && !orbit && !xr?.mixed &&
-      rocketLights(duel,replayBursts ? trainingTick : waveTick,rockets,bursts,!!reducedMotion?.matches);
+      rocketLights(duel,replayBursts ? trainingTick : waveTick,rockets,bursts,!!reducedMotion?.matches,doorTick);
     courtLight = flowerLight || fightLight || (ship && headsRound && !blueprint && !daylight && !orbit && !xr?.mixed
       ? headsLights(headsRound,waveTick,heads,!!reducedMotion?.matches) : null);
     paintedBowl=roomKey===STAGE && bowlPaint;
@@ -6292,7 +6296,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             return (mesh, x = 0, y = 0, z = 0, ...rest) => draw(mesh, x + normal.x * d, y + normal.y * d, z + normal.z * d, ...rest);
           };
           drawCovers(nudged('soccer'), soccer, raxball, stoneEnabled(bowlScheme, 'soccer'));
-          if (loanSite) drawHatches(draw,loanAge,reducedMotion?.matches,volumes,loanSite);
+          if (loanSite) drawHatches(draw,loanAge,reducedMotion?.matches,volumes,loanSite,launcherBay && drawRocketStone.slide);
           if (loanSite!==FLOWER_BUTTON) drawFlowerStone(nudged('flower'), flower, worldTime, stoneEnabled(bowlScheme, 'flower'));
           drawHeadsStone(nudged('flying-heads'), stoneEnabled(bowlScheme, 'flying-heads'),
             readyStone === 'flying-heads', bowlScheme === 'flying-heads');
@@ -6892,7 +6896,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           continue;
         }
-        let gunRoll = 0;
+        let gunRoll = 0, onRocketRails = false;
         let chalkShape;
         if (object.item === 'chalk') {
           chalkShape=chalkForm(sourceFrame(object.geometry,worldTime).vertices,it.chalkLeft,it.chalkColor);
@@ -6964,8 +6968,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
             yaw = Math.atan2(dx,dz);
             pitch = -Math.atan2(dy,Math.hypot(dx,dz));
           }
-          const loan = loanSite && it.issuedAt!=null && loanKind(it.id) && !reducedMotion?.matches && !xr
-            ? loanPose(loanSite,waveTick-it.issuedAt) : null;
+          // An early shot puts the Rox in the hand on the same frame.
+          const loan = loanSite && it.issuedAt!=null && loanKind(it.id) && !reducedMotion?.matches && !xr &&
+            (!launcherBay || it.ammo===ROCKET_CLIP)
+            ? loanPose(loanSite,waveTick-it.issuedAt,launcherBay ? loanAge : undefined) : null;
+          onRocketRails = launcherBay && loanAge>=HATCH_OPEN_TICKS && loan?.t===0;
           const carry = carryPose(displayedGuns.get(object.id), { x: at.x, y: at.y, z: at.z, yaw, pitch }, it.holder, now,loan);
           if (it.grabber != null && it.holder < 0) {
             carry.hand = it.grabber;
@@ -7037,6 +7044,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           displayedGuns.get(object.id).renderPose = pose;
           yaw = pose.yaw; pitch = pose.pitch; gunRoll = pose.roll || 0;
         }
+        const loosePickup = pickupAvailable(it) && (object.item==='shoot' || tableNade(object));
+        const highlight = loosePickup || onRocketRails;
         if ((holder || it.spin || object.item === 'shoot' || tableNade(object)) && object.geometry.format === OBJECT_FORMAT) {
           // Animation moves the corners while their texture coordinates stay on the material.
           // sourceFrame reuses its vertex buffer, so sample the rest pose before the live pose.
@@ -7050,20 +7059,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
           setSkin(made, skin);
           metalNow ||= shineOf(lamp, !lamp ? 0.8 : lamp === sunNow ? 1 : 0.5); // ✨ (the moon's glint is half the sun's)
           // ✏️ A weapon lying loose is ringed by the lens: its outline drawn in the picture round what is seen of it (lens-host.mjs), a stencil's line that fits the form.
-          const loosePickup = pickupAvailable(it) && (object.item==='shoot' || tableNade(object));
-          const ringed = loosePickup && !!lensNow && projector.marks;
+          const ringed = highlight && !!lensNow && projector.marks;
           if (loosePickup && !it.onHatch && object.code) codeTags.push({compact:object.item!=='shoot', id: 'g' + it.id, x: at.x, y: at.y - 0.05, z: at.z, code: object.code, weapon: true }); // (under it: its goal marker, the icon and its metres, stands over it; 2026-12-03, @jeffrey: "can the metered distance and $ labels not overlap")
           projector.ringed = ringed;
           const shown = daylight && object.item === 'shoot' ? gunSprite(object.geometry, made, darkOutline) : made;
           draw(shown, at.x, at.y, at.z, yaw, pitch, 1, gunRoll, true, made);
-          if (offerGun && loanKind(it.id) && loanAge>HZ*.4) {
+          if (offerAge>0 && loanKind(it.id)) {
             // This copy belongs to the panel. A press assigns the next
             // loan on the server, without a loose gun on the floor.
-            const age = reducedMotion?.matches ? .25*HZ : Math.min(.25*HZ,loanAge-.4*HZ);
+            const age = reducedMotion?.matches ? .25*HZ : Math.min(.25*HZ,offerAge);
             const bay = loanPose(loanSite,age).pose;
             ringPickup(it.id,()=>draw(shown,bay.x,bay.y,bay.z,bay.yaw,0,.92,0,true,made));
             if (!(lensNow && projector.marks)) draw(outlineOf(object,0),bay.x,bay.y,bay.z,bay.yaw,0,.92);
-            offerGun=false;
+            offerAge=0;
           }
           projector.ringed = false;
           if (ringed) {
@@ -7097,7 +7105,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         else { projector.ringed = ringTarget(object.id); stand(object, at.x - object.x, at.z - object.z, at.y); projector.ringed = false; }
         // ✨ A weapon lying loose glows, so it is known from the things that only stand there: two square rings of light turning about it, breathing, and a thin beam up from it.
         // (Its own outline, not a tower of light over it: every edge of every part of the thing, drawn a little proud of it in a yellow that breathes to white, so the highlight is the thing's own form.)
-        if (pickupAvailable(it) && (object.item === 'shoot' || tableNade(object)) && !(lensNow && projector.marks)) // (Where the lens is not drawing, as in a headset: every edge of every part, as bars.)
+        if (highlight && !(lensNow && projector.marks)) // (Where the lens is not drawing, as in a headset: every edge of every part, as bars.)
         {
           // (It glistens, its yellow going to white and back; and now and then, for a blink, it glitches: the outline doubles to either side in cyan and magenta, like a picture come off its registration.)
           const spinYaw = yaw, y0 = at.y;

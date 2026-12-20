@@ -91,6 +91,19 @@ export function stonePlug(button, socketDepth=.28) {
   return {socket,plug,press,face,mark,rim,normal};
 }
 
+// Raxball and Rocket Fight slide their marked stone behind its neighbour.
+// Pull back first, then travel the full width along the bank at this bearing.
+export function slidingLid(site,normal,lid,depth) {
+  const r=Math.hypot(site.x,site.z), ux=site.z/r, uz=-site.x/r;
+  const ends=site.edge.map(([x,,z])=>x*ux+z*uz);
+  const width=Math.max(...ends)-Math.min(...ends)+.05;
+  return (draw,open)=>{
+    if (open>=1) return;
+    const recess=Math.min(1,open*4)*depth, slide=Math.max(0,(open-.25)/.75)*width;
+    draw(lid,ux*slide-normal.x*recess,-normal.y*recess,uz*slide-normal.z*recess);
+  };
+}
+
 const heads = stonePlug(HEADS_BUTTON);
 export const headsSocket = heads.socket;
 
@@ -115,7 +128,7 @@ export function headsStone(texture) {
 const south = stonePlug(FLOWER_BUTTON);
 export const flowerSocket = south.socket;
 
-const southwest = stonePlug(ROCKET_BUTTON);
+const southwest = stonePlug(ROCKET_BUTTON,1.3);
 export const rocketSocket = southwest.socket;
 
 export function rocketStone(texture) {
@@ -140,11 +153,14 @@ export function rocketStone(texture) {
     tri(point(-.11,-.43),point(.11,-.43),point(0,-.71),lit ? 0xffc32e : STONE_INK);
   });
   const idle=icon(false), ready=icon(true);
-  return (draw,duel,enabled=true,near=false) => {
+  const panel = (draw,duel,enabled=true,near=false) => {
     if (!enabled) return draw(plain,0,0,0);
     const active=duel?.kind==='rocket' && !duel.result;
     southwest.press(draw,near || active ? ready : idle,active ? 1 : 0);
   };
+  // Leave the sights behind the lid until it slides clear.
+  panel.slide = slidingLid(ROCKET_BUTTON,southwest.normal,ready,.12);
+  return panel;
 }
 
 export function flowerStone(texture) {

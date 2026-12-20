@@ -2,11 +2,19 @@
 // and returning players read the same moving reels from the simulation tick.
 import { HZ, SCHEME_LEAD } from './world.mjs';
 import { HEADS_BUTTON, FLOWER_BUTTON } from './bank-stone.mjs';
-import { RACK, ROCKET_BUTTON } from './raxette.mjs';
+import { RACK, ROCKET_BUTTON, rocketDoorTick } from './raxette.mjs';
 import { OBBY_BUTTON } from './obby.mjs';
 import { SERVE } from './bowl-soccer.mjs';
 
 export const HATCHES = [HEADS_BUTTON, OBBY_BUTTON, RACK, FLOWER_BUTTON, ROCKET_BUTTON, SERVE];
+export const HATCH_OPEN_TICKS = Math.round(HZ*.41);
+export function rocketDoorCue(before,now) {
+  if (!before || now.duel?.kind!=='rocket' || now.duel.result) return;
+  const start=rocketDoorTick(now.items);
+  if (start==null || now.tick<start || now.tick>=start+HATCH_OPEN_TICKS+.34*HZ) return;
+  if (rocketDoorTick(before.items)!==start) return now.tick-start<.34*HZ ? 'open' : undefined;
+  if (before.tick<start+HATCH_OPEN_TICKS && now.tick>=start+HATCH_OPEN_TICKS) return 'pop';
+}
 export const REEL_STOPS = [.85, 1.45, 2.05].map(t => Math.round(t * HZ));
 const faces = ['head','gnat','kite','head','bell','anvil'];
 export function spinHeads(start, random) {

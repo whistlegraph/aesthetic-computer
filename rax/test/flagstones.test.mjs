@@ -71,8 +71,10 @@ test('game stones have neutral seams and stay behind the skating surface', () =>
   }
   saberRack()(embedded);
   headsStone()(embedded,true,true,false);
-  rocketStone()(embedded);
-  rocketStone()(embedded,{kind:'rocket'});
+  const rocket=rocketStone();
+  rocket(embedded);
+  rocket(embedded,{kind:'rocket'});
+  for (const open of [0,.12,.25,.5,.75,1]) rocket.slide(embedded,open);
   const cover=stoneCover(), flower=flowerStone(), climb=obbyStones();
   cover(embedded);
   for (const serve of [0,.12,.25,.5,.75,1]) cover(embedded,{serve},{still:true});
@@ -106,6 +108,13 @@ test('the rocket mark lights in reach and while reserved, but stays hidden durin
   assert.ok(color);
   assert.equal(panel({kind:'rocket'}),near);
   assert.equal(panel({kind:'rocket',result:{winner:1}}),idle);
+  const slides=[];
+  for (const open of [0,.25,.75,1]) draw.slide((mesh,x,y,z)=>{
+    assert.equal(mesh,near);
+    slides.push(Math.hypot(x,y,z));
+  },open);
+  assert.equal(slides.length,3,'the open door leaves no visible lid');
+  assert.ok(slides[0]===0 && slides[1]>0 && slides[2]>slides[1]);
 });
 
 test('stone texture bands decode into reusable corner coordinates without rounding', () => {

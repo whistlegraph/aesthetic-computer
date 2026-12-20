@@ -126,7 +126,10 @@ export function createAgentSurface({ canvas, read, act }) {
     if (s.duel) {
       const {phase,count,fighters,winner} = s.duel;
       const rockets=s.duel.kind==='rocket', game=rockets ? 'Rocket Fight' : 'Raxette';
-      if (phase==='waiting') lines.push(game+' is waiting for the second player to '+(rockets ? 'take a launcher.' : 'draw a saber.'));
+      if (phase==='solo') lines.push(game+'. '+(fighters[0].launcher===s.you.holding
+        ? 'Solo practice. Choose Use to fire. Aim at your feet to rocket jump. Choose Drop to return the launcher.'
+        : 'Seat '+fighters[0].seat+' is practicing. Take the other launcher to join.'));
+      else if (phase==='waiting') lines.push(game+' is waiting for the second player to draw a saber.');
       else if (phase==='won') lines.push('Seat '+winner+' won '+game+'. Both '+(rockets ? 'launchers' : 'sabers')+' are back.');
       else if (count) lines.push(game+' starts in '+count+'.');
       else lines.push(game+'. '+fighters.map(f=>(rockets ? 'Seat '+f.seat : f.blade)+' '+f.health+' health').join(', ')+'.');

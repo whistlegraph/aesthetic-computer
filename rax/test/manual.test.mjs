@@ -38,7 +38,8 @@ test('the mounted Rax server serves the same current and retired schemes as read
   assert.match(html, /Gib T/);
   assert.match(html, /Rocket Fight/);
   assert.match(html, /rax rocket-fight/);
-  assert.match(controls, /Join Rocket Fight at the southwest stone/);
+  assert.match(html, /In solo play, press X or tap Drop to return the Rox/);
+  assert.match(controls, /Start or join Rocket Fight at the southwest stone/);
   assert.match(html, /Choose a color and size/);
   assert.match(html, /Support AC for \$8 a month/);
   assert.doesNotMatch(html, /matte print|laptop sleeve/i);

@@ -3,7 +3,7 @@ import { setSkin, skinOf, SKIN_FLOATS } from './skin.mjs';
 import { BALL } from './ball.mjs';
 import { SERVE, wallPoint } from './bowl-soccer.mjs';
 import { engrave, L8LY } from './stone-glyphs.mjs';
-import { stonePlug, band, STONE_INK } from './stone-plug.mjs';
+import { stonePlug, slidingLid, band, STONE_INK } from './stone-plug.mjs';
 
 const plum = 0x321452, citrus = 0xffed65, mint = 0x5affde, flame = 0xff5124;
 const letter = ['#####.','##..##','##..##','#####.','####..','##.##.','##..##'];
@@ -141,7 +141,6 @@ export function rollingBall(base) {
 }
 
 // Keep the launch and score plane independent of the stone's tilt.
-const {edge} = SERVE;
 const hatch = stonePlug(SERVE,1.3);
 export const stoneSocket = hatch.socket;
 
@@ -150,7 +149,7 @@ export function stoneCover(texture) {
   const plain = hatch.plug(texture);
   const lid = hatch.plug(texture,({quad,mark})=>
     engrave(quad,(u,v)=>mark(-.61*u,.61*v),L8LY,STONE_INK,null));
-  const ends=edge.map(p=>p[2]), travel=Math.max(...ends)-Math.min(...ends)+.05;
+  const slide = slidingLid(SERVE,normal,lid,.98);
   // The winning stone keeps its own irregular outline. The warm inner
   // edge stays visible as the lid slides back and when the pool fills.
   const trim = model(({quad}) => {
@@ -174,10 +173,6 @@ export function stoneCover(texture) {
       });
       draw(scraps,0,0,0);
     }
-    const open=panels?.serve || 0;
-    if (open<1) {
-      const recess=Math.min(1,open*4)*.98;
-      draw(lid,-normal.x*recess,-normal.y*recess,Math.max(0,(open-.25)/.75)*travel);
-    }
+    slide(draw,panels?.serve || 0);
   };
 }

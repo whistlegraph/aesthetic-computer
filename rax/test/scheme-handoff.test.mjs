@@ -288,13 +288,17 @@ for (const both of [true,false]) test('Raxette after a server update with '+(bot
   }
 });
 
-for (const both of [true,false]) test('a rocket in flight '+(both ? 'keeps the duel and cooldown' : 'expires with the missing fighter'), async t => {
+for (const [title,solo,resume] of [
+  ['keeps solo practice and cooldown',true,true],
+  ['keeps the duel and cooldown',false,true],
+  ['expires with the missing fighter',false,false],
+]) test('a rocket in flight '+title, async t => {
   const {room,enter,restart,step,active} = await stage(t);
   await enter('alpha');
-  await enter('bravo');
+  if (!solo) await enter('bravo');
   const m = room().match;
   m.tick = HZ;
-  for (const i of [0,1]) {
+  for (const i of solo ? [0] : [0,1]) {
     Object.assign(m.seats[i].player,{...rackApproach(i,'rocket'),y:CFG.eyeHeight,onGround:true,skyEntry:false});
     assert.ok(m.pressStone('rocket',i,0));
   }
@@ -302,20 +306,22 @@ for (const both of [true,false]) test('a rocket in flight '+(both ? 'keeps the d
   Object.assign(m.seats[0].player,{x:0,z:-6,yaw:0,pitch:0});
   m.useItem(m.seats[0],{use:true});
   assert.equal(m.rockets.length,1);
-  const {id,ammo,ready}=m.held(0);
+  const {id,ammo,ready,issuedAt}=m.held(0);
   await restart();
-  if (both) await enter('bravo');
+  if (resume && !solo) await enter('bravo');
   await enter('alpha');
-  if (!both) room().handoff.until = 0;
+  if (!resume) room().handoff.until = 0;
   await step();
   const next = room().match;
-  assert.equal(await active(),both);
-  if (both) {
+  assert.equal(await active(),resume);
+  if (resume) {
     assert.equal(next.bowlScheme,'rocket');
     assert.equal(next.held(0).id,id);
     assert.equal(next.held(0).ammo,ammo);
     assert.equal(next.held(0).ready,ready);
-    assert.ok(isLauncher(next.held(1)?.id));
+    assert.equal(next.held(0).issuedAt,issuedAt);
+    assert.equal(next.duel.startedAt==null,solo);
+    assert.equal(isLauncher(next.held(1)?.id),!solo);
     assert.equal(next.rockets[0]?.owner,0);
     assert.ok(next.liveLauncher(next.rockets[0]));
   } else {

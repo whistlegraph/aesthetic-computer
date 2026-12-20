@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {HZ} from '../world.mjs';
-import {ROCKET_SPEED,launchers} from '../raxette.mjs';
+import {ROCKET_BUTTON,ROCKET_SPEED,launchers} from '../raxette.mjs';
 import {rocketHit,rocketReport} from '../rocket-calls.mjs';
 import {rocketCloud,FIRE,EXHAUST,SOOT,GLARE,ROCKET_PHASE} from '../rocket-fire.mjs';
 import {cloudPixel} from '../smoke.mjs';
@@ -132,6 +132,15 @@ test('cloud phase, temperature and transparency survive float32 packing for all 
 test('a moving lamp becomes a heat pulse around the blast and leaves no persistent light',()=>{
   const lights=(shots,blasts,still=false)=>rocketLights(duel,180,shots,blasts,still);
   assert.equal(rocketLights(null,180,[shot],[],false),null);
+  const solo={kind:'rocket',holders:[0,null],startedAt:null};
+  assert.equal(rocketLights(solo,0,[],[],false,0).open,0);
+  const door=rocketLights(solo,HZ/2,[],[],false,0);
+  assert.equal(door.rocket,ROCKET_BUTTON);
+  assert.ok(door.heat>0);
+  assert.equal(rocketLights(solo,HZ/2,[shot],[],false,0).rocket,shot);
+  assert.equal(rocketLights(solo,HZ/2,[],[],true,0).heat,0);
+  assert.equal(rocketLights(solo,HZ,[],[],false,0).heat,0);
+  assert.equal(rocketLights({...duel,startedAt:HZ},HZ,[],[],false,0).open,1,'a second player keeps the lights on');
   const moving=lights([shot],[]);
   assert.equal(moving.rocket,shot);
   const flash=lights([],[burst(.09)]);

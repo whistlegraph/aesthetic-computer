@@ -4,7 +4,7 @@
 // RAX_TEST_RTT=350 delays both directions of the socket. With RAX_RTC=1
 // delay the snapshots and drop the first or all copies of the fast swing
 // with RAX_TEST_DROP_SWING=1 or RAX_TEST_DROP_SWING=all.
-// RAX_ROCKET_FIGHT=1 exercises the other two-player panel.
+// RAX_ROCKET_FIGHT=1 starts solo, then adds a second player for a duel.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -15,7 +15,7 @@ import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE } from '../world.mjs';
 import { tide } from '../bowl-ship.mjs';
-import { atRack, ROCKET_BUTTON, isLauncher } from '../raxette.mjs';
+import { atRack, ROCKET_BUTTON, ROCKET_CLIP, isLauncher } from '../raxette.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(),'raxette-'));
 const movementRTC=process.env.RAX_RTC==='1', rtt=Number(process.env.RAX_TEST_RTT) || 0;
@@ -72,32 +72,39 @@ try {
     assert.ok(atRack(match.seats[info.seat].player,rockets ? ROCKET_BUTTON : undefined));
     return page;
   }
-  async function press(page,device='keys') {
+  async function press(page,device='keys',returning=false) {
     const {width,height}=page.viewportSize();
     if (device==='touch') {
-      const button=await page.evaluate(()=>raxDebug().touchButtons.find(b=>b.name==='strike' || b.name==='fire'));
+      const button=await page.evaluate(back=>raxDebug().touchButtons.find(b=>
+        back ? b.name==='drop' : b.name==='strike' || b.name==='fire'),returning);
+      if (returning) assert.ok(button,'the solo launcher can be returned by touch');
       if (button) await page.touchscreen.tap(button.x+button.w/2,button.y+button.h/2);
       else await page.touchscreen.tap(width*.52,height*.49);
     }
-    else if (device==='click') await page.mouse.click(width/2,height/2);
-    else if (device==='use') await page.evaluate(()=>rax.use());
-    else if (device==='pad') await page.evaluate(async()=>{
+    else if (device==='click' && !returning) await page.mouse.click(width/2,height/2);
+    else if (device==='use') await page.evaluate(back=>back ? rax.drop() : rax.use(),returning);
+    else if (device==='pad') await page.evaluate(async button=>{
       const pad={id:'Xbox Controller',connected:true,index:0,mapping:'standard',
         buttons:Array.from({length:17},()=>({pressed:false,value:0})),axes:[0,0,0,0]};
       Object.defineProperty(navigator,'getGamepads',{value:()=>[pad],configurable:true});
       const frames=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
       await frames();
-      pad.buttons[7]={pressed:true,value:1};
+      pad.buttons[button]={pressed:true,value:1};
       await frames();
-      pad.buttons[7]={pressed:false,value:0};
+      pad.buttons[button]={pressed:false,value:0};
       await frames();
-    });
-    else await page.keyboard.press('KeyF');
+    },returning ? 2 : 7);
+    else await page.keyboard.press(returning ? 'KeyX' : 'KeyF');
   }
   const a=await enter('rose');
   const m=app.rooms.get(STAGE).match;
   const watchRockets=page=>page.evaluate(()=>{
-    const trace=window.rocketTrace={voice:[],launch:0,blast:0,motors:0,updates:0};
+    const trace=window.rocketTrace={voice:[],door:[],launch:0,blast:0,motors:0,updates:0};
+    const hatch=raxSfx.soccer.bind(raxSfx);
+    raxSfx.soccer=(cue,site)=>{
+      if (cue==='open' || cue==='pop') trace.door.push(cue);
+      return hatch(cue,site);
+    };
     const flight=raxSfx.rocketFlight.bind(raxSfx);
     raxSfx.rocketFlight=shots=>{
       flight(shots);
@@ -115,18 +122,46 @@ try {
       };
     }
   });
-  if (rockets) await watchRockets(a);
   await snap(a,'rack');
-  await press(a,input);
-  await a.waitForFunction(()=>rax.state().duel?.phase==='waiting');
-  if (input==='keys') {
-    await a.keyboard.press('KeyX');
+  const firstDraw=rockets ? 'solo' : 'waiting';
+  // Test the return first. A close practice shot can push the player
+  // beyond the stone's reach before they can take the next launcher.
+  if (rockets || input==='keys') {
+    await press(a,input);
+    await a.waitForFunction(phase=>rax.state().duel?.phase===phase,firstDraw);
+    if (input==='touch') await a.waitForFunction(()=>raxDebug().touchButtons.some(b=>b.name==='drop'));
+    await press(a,input,true);
     await a.waitForFunction(()=>!rax.state().duel && !rax.state().you.holding);
-    await press(a);
-    await a.waitForFunction(()=>rax.state().duel?.phase==='waiting');
   }
-  await delay(340);
-  await snap(a,'waiting');
+  if (rockets) await watchRockets(a);
+  await press(a,input);
+  await a.waitForFunction(phase=>rax.state().duel?.phase===phase,firstDraw);
+  if (rockets) {
+    assert.equal(m.count,1);
+    assert.match(await a.evaluate(()=>rax.describe()),/Solo practice/);
+    if (input==='touch') {
+      const buttons=await a.evaluate(()=>raxDebug().touchButtons.map(b=>b.name));
+      assert.ok(buttons.includes('fire') && buttons.includes('drop'));
+    }
+    if (capture) { await delay(165); await snap(a,'opening'); }
+    await a.waitForFunction(()=>rocketTrace.door.includes('pop'),null,{timeout:4000});
+    if (capture) { await delay(160); await snap(a,'pop'); }
+    await delay(600);
+    await snap(a,'solo');
+    assert.equal(m.rockets.length,0);
+    await press(a,input);
+    await a.waitForFunction(()=>rocketTrace.blast>0,null,{timeout:6000});
+    const solo=await a.evaluate(()=>rocketTrace);
+    assert.deepEqual(solo.door,['open','pop']);
+    assert.equal(solo.launch,1);
+    assert.equal(solo.blast,1);
+    assert.equal(m.held(0).ammo,ROCKET_CLIP-1);
+    assert.equal(m.duel.result,null);
+    await snap(a,'practice-shot');
+  } else {
+    await delay(340);
+    await snap(a,'waiting');
+  }
   const b=await enter('ice');
   if (rockets) await watchRockets(b);
   if (rockets) await b.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='rocket-gun'),null,{timeout:4500});
@@ -303,8 +338,9 @@ try {
       const seen=await tab.evaluate(async()=>({...rocketTrace,ready:raxSfx.ready,
         active:raxSfx.rocketMotors?.size,bank:(await raxSfx.rocketBank)?.duration}));
       console.log('rocket feedback',JSON.stringify(seen));
-      assert.equal(seen.launch,1);
-      assert.equal(seen.blast,1);
+      assert.equal(seen.launch,tab===a ? 2 : 1);
+      assert.equal(seen.blast,tab===a ? 2 : 1);
+      assert.deepEqual(seen.door,tab===a ? ['open','pop'] : []);
       if (seen.ready) {
         assert.equal(seen.motors,1);
         assert.ok(seen.updates>1);

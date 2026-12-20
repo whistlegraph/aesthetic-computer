@@ -2,7 +2,7 @@
 // debris, smoke and light are functions of the shot and its age, so seeking
 // a replay or dropping frames doesn't change the shape of the explosion.
 import { HZ } from './world.mjs';
-import { isLauncher, ROCKET_SPEED } from './raxette.mjs';
+import { isLauncher, ROCKET_BUTTON, ROCKET_SPEED } from './raxette.mjs';
 import { model, smallWidth } from './paint.mjs';
 import { rocketCloud, FIRE, SOOT, EXHAUST, GLARE } from './rocket-fire.mjs';
 import { rocketHit } from './rocket-calls.mjs';
@@ -31,16 +31,20 @@ export function replayRocketBursts(log,tick) {
   return [...bursts.values()].sort((a,b)=>a.tick-b.tick);
 }
 
-export function rocketLights(duel,tick,rockets,bursts,still) {
-  if (duel?.kind!=='rocket' || (!duel.result && duel.startedAt==null)) return null;
+export function rocketLights(duel,tick,rockets,bursts,still,doorTick) {
+  if (duel?.kind!=='rocket') return null;
+  const start=doorTick ?? duel.startedAt;
+  if (!duel.result && start==null) return null;
   const end=duel.result ? (tick-duel.result.endedAt)/HZ : -1;
-  const open=duel.result ? 1-smooth((end-1.4)/.95) : smooth((tick-duel.startedAt)/(.62*HZ));
+  const open=duel.result ? 1-smooth((end-1.4)/.95) : smooth((tick-start)/(.62*HZ));
   const beat=still ? 0 : tick/HZ*2;
   const pulse=still ? .5 : .5+.5*Math.cos(tau*beat);
   const last=bursts.at(-1);
-  const blast=last && last.age<.78 && (duel.result || last.tick>=duel.startedAt);
-  const at=(blast ? last.at : rockets.find(r=>isLauncher(r.weaponId))) || {x:0,y:0,z:0};
-  const heat=still ? 0 : blast ? (1-last.age/.78)**2 : at.dir ? .14 : 0;
+  const blast=last && last.age<.78 && (duel.result || last.tick>=(duel.startedAt ?? start));
+  // Light the dark socket as it opens, then give the light to the shot.
+  const at=(blast ? last.at : rockets.find(r=>isLauncher(r.weaponId))) || ROCKET_BUTTON;
+  const socket=doorTick==null || duel.result ? 0 : .14*(1-smooth(((tick-doorTick)/HZ-.55)/.45));
+  const heat=still ? 0 : blast ? (1-last.age/.78)**2 : at.dir ? .14 : socket;
   const wave=!still && blast ? 18*last.age : 0;
   return {rocket:at,open,beat,pulse,heat,wave,won:!!duel.result,still,power:open*(.82+.09*pulse),
     score:{lamp:[1,.27,.045],rim:[.04,.87,1]}};

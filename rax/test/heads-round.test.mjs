@@ -6,7 +6,8 @@ const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { Match, HEAD } = await import('../match.mjs');
 const { HZ, SCHEME_LEAD, STAGE, STAGE_HALF, roofBoxes, CFG } = await import('../world.mjs');
-const { HATCH_HOMES, HATCHES, REEL_STOPS, hatchPoint, reelAt, spinHeads, headsCues } = await import('../heads-round.mjs');
+const { HATCH_HOMES, HATCHES, HATCH_OPEN_TICKS, REEL_STOPS, hatchPoint, reelAt, spinHeads, headsCues, rocketDoorCue } = await import('../heads-round.mjs');
+const { ROCKET_BUTTON, launchers, rocketDoorTick } = await import('../raxette.mjs');
 const { carryPose } = await import('../sights.mjs');
 const { headsLights, combatGuide, loanPose } = await import('../heads-show.mjs');
 const { bowlLights, stoneGlow } = await import('../bowl-light.mjs');
@@ -151,6 +152,27 @@ test('each press deals exactly one wave, followed by a short result and an unloc
   m.random=()=>.99;
   assert.ok(m.pressStone('flying-heads',0,1));
   assert.notDeepEqual(m.headsRound.lineup,first.lineup);
+});
+
+test('the rocket stone slides clear before the Rox pops, once for both draws',()=>{
+  const slot=HATCHES.indexOf(ROCKET_BUTTON), open=HATCH_OPEN_TICKS;
+  const first={id:launchers[1],issuedAt:0}, second={id:launchers[0],issuedAt:HZ};
+  const at=(tick,items=[first])=>({duel:{kind:'rocket'},tick,items});
+  assert.equal(rocketDoorCue({},at(0)),'open');
+  assert.equal(rocketDoorCue(at(0),at(0)),undefined);
+  assert.equal(rocketDoorCue(at(open-1),at(open+1)),'pop');
+  assert.equal(rocketDoorCue(at(open),at(open+2)),undefined);
+  assert.equal(rocketDoorCue(null,at(open)),undefined);
+  assert.equal(rocketDoorCue({},at(HZ)),undefined);
+  assert.equal(rocketDoorTick([second,first]),0);
+  assert.equal(rocketDoorCue(at(HZ-1),at(HZ,[second,first])),undefined);
+  const pose=t=>loanPose(ROCKET_BUTTON,t,t);
+  assert.deepEqual(pose(open).pose,pose(0).pose);
+  const out=pose(open+HZ*.25);
+  assert.equal(out.pose.x,HATCH_HOMES[slot].x);
+  assert.equal(out.pose.z,HATCH_HOMES[slot].z);
+  assert.equal(pose(HZ),null);
+  assert.deepEqual(loanPose(ROCKET_BUTTON,0,HZ).pose,out.pose);
 });
 
 test('flower guns and launchers emerge from the right wall, then follow the moving hand',()=>{

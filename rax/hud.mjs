@@ -364,7 +364,7 @@ export function saberHint(input,action,rockets=false) {
   if (rockets) {
     if (action==='take') return use+' for Rocket Fight';
     if (action==='join') return use+' to join Rocket Fight';
-    if (action==='wait') return input==='pad' ? '[X] return launcher' : input==='keys' ? '{X} return launcher' : 'Drop to return launcher';
+    if (action==='solo') return input==='pad' ? '[X] return launcher' : input==='keys' ? '{X} return launcher' : 'Drop to return launcher';
     return null;
   }
   if (action==='take') return use+' to take a saber';
@@ -399,11 +399,10 @@ function controlAction(key, c) {
   if (key === 'R3') key = 'A';
   if (c.disabled) return null;
   if (c.rocketFight && !c.docked && !c.panel) {
-    if (key==='X' || key==='x') return c.rocketFight==='wait' ? 'return launcher' : null;
+    if (key==='X' || key==='x') return c.rocketFight==='solo' ? 'return launcher' : null;
     if (['f','RT','e','o','/'].includes(key)) {
       if (c.rocketFight==='take') return 'Rocket Fight';
       if (c.rocketFight==='join') return 'join fight';
-      if (c.rocketFight==='wait') return null;
     }
   }
   if (c.saber && !c.docked && !c.panel) {

@@ -98,6 +98,8 @@ export function duelObjective(duel,members,seat,players,tick,use='F') {
   const title=rockets ? 'ROCKET FIGHT' : 'RAXETTE';
   if (result) return {name:title,progress:'',count:0,result:true,won:seat===result.winner,
     action:name(result.winner)+' won!'};
+  if (rockets && duel.startedAt==null) return {name:title,progress:'Solo',count:0,
+    action:mine ? use+' to fire' : name(holders.find(id=>id!=null))+' is practicing'};
   if (duel.startedAt==null) return {name:title,progress:'1/2',count:0,
     action:mine ? 'Waiting for a rival' : name(holders.find(id=>id!=null))+' is ready'};
   const count=duelCount(duel,tick);

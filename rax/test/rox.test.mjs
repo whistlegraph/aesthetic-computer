@@ -24,7 +24,10 @@ test('the rox is a gun of its own: a rocket launcher with a barrel and sights', 
   assert.equal(held.ammo, ROCKET_CLIP);
   assert.equal(m.snapshot().items.find(i => i.id === gun.id).rocket, 1);
   assert.ok(muzzleOf(gun.geometry).z > 0.3, 'its mouth is well forward of the hand');
-  assert.ok(Number.isFinite(sightLine(sourceFrame(gun.geometry, 0).vertices)), 'something stands on its centre line to aim by');
+  const {vertices,boxes}=sourceFrame(gun.geometry,0);
+  assert.ok(Number.isFinite(sightLine(vertices)), 'something stands on its centre line to aim by');
+  const barrel=boxes.find(b=>b.d>.8);
+  assert.ok(barrel.y-barrel.h/2<=.33 && barrel.y+barrel.h/2>=.47, 'the tube joins the grips to the sights');
 });
 
 // (generate-short-code.mjs, strategy 3: a program of two to six lines is named by its lines' first letters.)

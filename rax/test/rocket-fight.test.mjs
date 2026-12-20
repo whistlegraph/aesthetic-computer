@@ -12,13 +12,13 @@ const { duelObjective } = await import('../scheme-line.mjs');
 const { Room } = await import('../room.mjs');
 if (context !== undefined) process.env.NODE_TEST_CONTEXT=context;
 
-function court() {
+function court(count=3) {
   const m=new Match();
   m.half=STAGE_HALF;
   m.now=()=>Date.UTC(2026,11,13);
   m.setWalls(roofBoxes(STAGE_HALF,STAGE));
   m.setStageScheme('practice');
-  for (let i=0;i<3;i++) Object.assign(m.seats[m.join()].player,{
+  for (let i=0;i<count;i++) Object.assign(m.seats[m.join()].player,{
     ...rackApproach(i,'rocket'),y:CFG.eyeHeight,onGround:true,skyEntry:false,vx:0,vy:0,vz:0,health:54});
   return m;
 }
@@ -36,6 +36,15 @@ function clear(m) {
   assert.deepEqual(m.duel.holders,[null,null]);
   assert.equal(m.bowlScheme,null);
 }
+
+test('both automatic approaches can reach the stone even if the walk stops .35 m short',()=>{
+  const m=court(2);
+  for (const s of m.seats.filter(Boolean)) {
+    const p=s.player, dx=p.x-ROCKET_BUTTON.x, dz=p.z-ROCKET_BUTTON.z;
+    const margin=.35/Math.hypot(dx,dz);
+    assert.ok(atRack({...p,x:p.x+dx*margin,z:p.z+dz*margin},ROCKET_BUTTON));
+  }
+});
 
 test('only a free hand in reach can reserve the rocket stone, and X releases its turn',()=>{
   const m=court(), p=m.seats[0].player, turn=m.bowlTurn;
@@ -63,7 +72,7 @@ test('only a free hand in reach can reserve the rocket stone, and X releases its
   assert.equal(saberFor(m.duel,0),undefined);
   assert.equal(p.health,54);
   press(m);
-  assert.equal(m.rockets.length,0);
+  assert.equal(m.rockets.length,1);
   press(m,0,{drop:true});
   clear(m);
   assert.equal(m.pressStone('rocket',1,turn),false);
@@ -71,6 +80,96 @@ test('only a free hand in reach can reserve the rocket stone, and X releases its
   m.tick+=SCHEME_IDLE;
   m.duel.step(m);
   clear(m);
+});
+
+test('one player can fire at the floor and rocket jump without a rival or a countdown',()=>{
+  const m=court(1), s=m.seats[0];
+  assert.equal(m.phase,'waiting');
+  assert.ok(take(m,0));
+  const {duel,tick,players}=m.snapshot();
+  const state=duelState(duel,tick,players,0);
+  assert.equal(state.phase,'solo');
+  assert.equal(state.opponent,null);
+  assert.equal(state.fighters.length,1);
+  const card=duelObjective(duel,[],0,players,tick,'RT');
+  assert.equal(card.progress,'Solo');
+  assert.equal(card.action,'RT to fire');
+  for (const extra of [{punch:true},{repeatUse:true},{use:false}]) press(m,0,extra);
+  assert.equal(m.rockets.length,0);
+  const {y,health}=s.player;
+  s.player.pitch=-89;
+  press(m);
+  press(m);
+  assert.equal(m.rockets.length,1);
+  assert.ok(m.liveLauncher(m.rockets[0]));
+  assert.equal(m.held(0).ammo,ROCKET_CLIP-1);
+  let top=y;
+  for (let i=0;i<HZ;i++) {
+    m.step();
+    top=Math.max(top,s.player.y);
+  }
+  assert.ok(top-y>CFG.jumpVelocity**2/(2*CFG.gravity));
+  assert.ok(s.player.health<health && s.player.health>0);
+  assert.deepEqual(m.events.find(e=>e.type==='blast').rocket.hits,[{seat:0,dmg:health-s.player.health}]);
+  assert.equal(m.duel.result,null);
+  assert.ok(m.held(0));
+  press(m,0,{drop:true});
+  clear(m);
+});
+
+test('solo shots pass through visitors and disappear when the second player joins',()=>{
+  for (const id of [0,1]) {
+    const m=court(), other=1-id, p=m.seats[id].player, visitor=m.seats[2].player;
+    assert.ok(take(m,id));
+    Object.assign(p,{x:0,z:-6,yaw:0,pitch:0});
+    Object.assign(visitor,{x:0,z:-3});
+    press(m,id);
+    const shot=m.rockets[0];
+    for (let i=0;i<10;i++) m.step();
+    assert.ok(shot.z>visitor.z);
+    m.explode({...shot,x:visitor.x,y:visitor.y-.7,z:visitor.z},2);
+    assert.equal(visitor.health,54);
+    assert.equal(visitor.vy,0);
+    assert.equal(m.rockets.length,1);
+    assert.ok(take(m,other));
+    assert.equal(m.rockets.length,0);
+    assert.ok(!m.liveLauncher(shot));
+    assert.equal(m.held(id).ammo,ROCKET_CLIP);
+    assert.equal(m.held(other).ammo,ROCKET_CLIP);
+    assert.equal(m.seats[id].player.health,100);
+    m.explode(shot,other);
+    assert.equal(m.seats[other].player.health,100);
+    press(m,id);
+    assert.equal(m.rockets.length,0,'a fresh three-count protects both players');
+    m.tick+=SCHEME_LEAD;
+    press(m,id);
+    assert.equal(m.rockets.length,1);
+  }
+});
+
+test('solo practice releases the court on inactivity or self-knockout without a win',()=>{
+  for (const cause of ['idle','knockout']) {
+    const m=court(1), p=m.seats[0].player, score=p.score;
+    assert.ok(take(m,0));
+    m.tick+=SCHEME_IDLE-1;
+    press(m);
+    assert.equal(m.duel.lastAction,m.tick);
+    m.tick++;
+    m.duel.step(m);
+    assert.ok(m.held(0));
+    if (cause==='idle') {
+      m.tick+=SCHEME_IDLE-1;
+      m.duel.step(m);
+    } else {
+      p.health=1;
+      m.explode({...m.rockets[0],x:p.x,y:p.y-.7,z:p.z},-1);
+      assert.equal(p.alive,false);
+    }
+    clear(m);
+    assert.equal(p.score,score);
+    assert.equal(m.duel.result,null);
+    assert.ok(!m.events.some(e=>e.type==='duelWon'));
+  }
 });
 
 test('the second launcher starts a three-count 15 metres apart, without blade playback',()=>{

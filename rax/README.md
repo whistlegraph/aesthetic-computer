@@ -51,7 +51,9 @@ In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Sw
 
 Press F, click, squeeze RT or tap Strike to slash. Move forward to thrust, jump to cut down or hold Duck to parry. Simultaneous hits clash. The first death ends the duel and returns both sabers to the wall.
 
-**Rocket Fight.** Open [the local rocket stone](http://127.0.0.1:8787/~rocket-fight) in two browser profiles or find the rocket between Raxball and Freaky Flower on the southwest bank. Each player takes a launcher with F, a click, RT or a tap. X returns it while you wait. The second player starts a three-count with the two of you facing each other 15 metres apart.
+**Rocket Fight.** Enter `rax rocket-fight`, open [the local rocket stone](http://127.0.0.1:8787/~rocket-fight) or find the rocket between Raxball and Freaky Flower on the southwest bank. Press F or RT, click or tap. The door slides open and the Rox pops into your hand. You can practice solo. Fire at your feet to rocket jump. Press X or tap Drop to return the Rox.
+
+When a second player takes a Rox, practice shots disappear. You face each other 15 metres apart with full health and five rockets each. Wait for the three-count.
 
 Fire with F, a click, RT or the Fire button. Dodge sideways. A direct hit wins, a nearby burst hurts and pushes you, and your own splash does half damage. A shot takes 0.8 seconds to recharge. Every fifth shot takes twice as long. Spectators can cross the court safely. The first death returns both launchers and clears the remaining duel rockets.
 
@@ -901,7 +903,7 @@ If the fast copies are lost and several snapshots arrive together, the rival's h
 
 Run `RAX_TEST_RTT=350 node rax/test/raxette-browser.mjs` for a delayed two-player duel. Run `RAX_RTC=1 RAX_TEST_DROP_SWING=1 node rax/test/raxette-browser.mjs` to test the retry or set `RAX_TEST_DROP_SWING=all` to exercise the ordered fallback.
 
-Run `RAX_ROCKET_FIGHT=1 node rax/test/raxette-browser.mjs` to play through a two-browser rocket fight. Add `RAXETTE_INPUT=touch` for a phone or `RAXETTE_INPUT=pad RAXETTE_FLOOD=1` for RT in the flooded bowl.
+Run `RAX_ROCKET_FIGHT=1 node rax/test/raxette-browser.mjs` to take a Rox, practice solo and play a duel in two browsers. Add `RAXETTE_INPUT=touch` for a phone or `RAXETTE_INPUT=pad RAXETTE_FLOOD=1` for RT in the flooded bowl.
 
 `node rax/test/raxball-watch.mjs` compares a pass against the undelayed room at 30, 60 and 120 FPS. `worstStepCm` is the largest error in one frame's displacement. `drift95Cm` measures how far the picture strays from the ball's actual position. `node --test rax/test/raxball-*.test.mjs` also checks local kicks, slower and angled confirmations, and the physics overlay.
 
@@ -1462,7 +1464,7 @@ node rax/test/favicon-browser.mjs
 
 Origin is a skate bowl afloat: the bowl is its own raft, a round tub in the sea. A swimmer jumps to leap out of the water, and with the butterfly wings on flaps up to the walkway. Its course follows the shared clock, and so do its slow spin, its drift off the course and its heave; the sea and the sky turn round the deck to match. `rax.state().voyage` reports latitude, longitude, heading and speed in metres per second, with `spin` (degrees from the course), `drift` (metres) and `heave` (metres).
 
-Each player enters the bowl wearing a wristband and adds one skateboard that anyone can ride. The glass, the headphones, the SMG, the wings and the rox are switched off (`glass.mjs` `GLASS_STANDS`, `bowl-walk.mjs` `PAD_ITEMS`).
+Each player enters the bowl wearing a wristband and adds one skateboard that anyone can ride. The glass, the headphones, the SMG and the wings are switched off (`glass.mjs` `GLASS_STANDS`, `bowl-walk.mjs` `PAD_ITEMS`). The southwest stone lends the Rox.
 
 When the pool timer reaches zero, its face slides open and water spirals into slots around the trampoline. Jump in the dry centre while the outer pool drains. Each clean rebound adds one to your combo. A partial bounce or leaving the mat clears it. The mat stays open until the next wave reaches it, then closes into the timer again. Skateboards roll straight across.
 

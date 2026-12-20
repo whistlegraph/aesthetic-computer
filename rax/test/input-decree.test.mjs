@@ -257,11 +257,25 @@ test('Raxette names the second draw, waiting return and strike on each input pat
   assert.match(readFileSync(here('index.html'),'utf8'),/Raxette/);
 });
 
+test('a solo Rox can fire or go back, and a duel keeps only fire', async () => {
+  const {saberHint,heldControlHints}=await import('../hud.mjs');
+  const actions=(rocketFight,key)=>heldControlHints({},0,'pad',[key],{rocketFight,item:true,gun:true}).map(h=>h.action);
+  assert.equal(saberHint('keys','solo',true),'{X} return launcher');
+  assert.equal(saberHint('touch','solo',true),'Drop to return launcher');
+  assert.deepEqual(actions('solo','X'),['return launcher']);
+  assert.deepEqual(actions('solo','RT'),['fire']);
+  assert.deepEqual(actions('fight','X'),[]);
+  assert.deepEqual(actions('fight','RT'),['fire']);
+  assert.match(table('### 5.3').find(r=>r[0]==='Rocket Fight')[1],/RT to fire/);
+  assert.match(readFileSync(here('index.html'),'utf8'),/Play solo .*tap Fire/);
+});
+
 test('platform layouts cover each play button on both sizes of glass', () => {
   const rows = table('### Player controls and platform layouts');
   for (const row of rows) assert.equal(row.length, 5);
   for (const [action, xbox, key, cap] of [
     ['Strike with a saber', 'RT', 'F', 'strike'],
+    ['Fire a rocket', 'RT', 'F', 'fire'], ['Return the Rox in solo play', 'X', 'X', 'drop'],
     ['Reach or use', 'RT', 'F', 'use'], ['Fire', 'RT', 'F', 'fire'], ['Board or leave a bike', 'Y', 'B', 'ride'],
     ['Focus a display', 'RB', 'F', 'focus'], ['Leave a display', 'B', 'Escape', 'back'],
     ['Zoom in a display', 'L3', 'Z', '2x'], ['Ollie', 'A', 'S', 'ollie'],
@@ -282,7 +296,7 @@ test('platform layouts cover each play button on both sizes of glass', () => {
   assert.deepEqual(names({body:true,held:true,shot:true}), ['jump','duck','fire','drop','talk']);
   assert.deepEqual(names({body:true,held:true,fencing:'wait'}), ['jump','duck','drop','talk']);
   assert.deepEqual(names({body:true,held:true,fencing:'fight'}), ['jump','duck','strike','talk']);
-  assert.deepEqual(names({body:true,held:true,shot:true,launcher:'wait'}), ['jump','duck','drop','talk']);
+  assert.deepEqual(names({body:true,held:true,shot:true,launcher:'solo'}), ['jump','duck','fire','drop','talk']);
   assert.deepEqual(names({body:true,held:true,shot:true,launcher:'fight'}), ['jump','duck','fire','talk']);
   assert.deepEqual(names({body:true,skate:true,face:true,held:true}), ['jump off','duck','ollie','focus','talk']);
   assert.deepEqual(names({body:true,docked:true,skate:true}), ['back','2x']);

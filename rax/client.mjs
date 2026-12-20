@@ -45,7 +45,7 @@ import { SPIN, spinRpm } from './spin.mjs';
 import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
-import { headsCues, REEL_STOPS, HATCH_HOMES } from './heads-round.mjs';
+import { headsCues, REEL_STOPS, HATCH_HOMES, rocketDoorCue } from './heads-round.mjs';
 import { FLOWER_BUTTON, HEADS_BUTTON, atFlower, atHeads, facesStone, stoneEnabled } from './bank-stone.mjs';
 import { RACK, ROCKET_BUTTON, atRack, rackApproach, saberFor, rival, duelCount, duelState, saberEvent, saberMove } from './raxette.mjs';
 import { rocketReport } from './rocket-calls.mjs';
@@ -4808,8 +4808,12 @@ function connect(adopt = null) {
       if (sheetOpen && !document.hidden && seat >= 0 && own?.alive) sfx.waveDing(data.waveCount);
     }
     if (snapshot?.duel?.kind==='rocket' && data.duel?.kind!=='rocket') sfx.stopRocketCalls();
-    if (data.duel?.kind==='rocket' || snapshot?.duel?.kind==='rocket')
-      sfx.rocketFlight(sheetOpen && !document.hidden && !replay && !deathShow && !secondPlayer ? data.rockets || [] : []);
+    if (data.duel?.kind==='rocket' || snapshot?.duel?.kind==='rocket') {
+      const audible=sheetOpen && !document.hidden && !replay && !deathShow && !secondPlayer;
+      sfx.rocketFlight(audible ? data.rockets || [] : []);
+      const cue=audible && rocketDoorCue(snapshot,data);
+      if (cue) sfx.soccer(cue,ROCKET_BUTTON);
+    }
     if (sheetOpen && !document.hidden && !replay && !deathShow && data.duel?.startedAt!=null &&
         (data.duel.holders.includes(seat) || (seat<0 && data.duel.kind==='rocket')) && snapshot) {
       const count=duelCount(data.duel,data.tick);
@@ -5371,7 +5375,7 @@ function heldKind() {
 }
 function rocketFight() {
   const duel=snapshot?.duel;
-  return duel?.kind==='rocket' && duel.holders.includes(seat) ? duel.startedAt==null ? 'wait' : 'fight' : null;
+  return duel?.kind==='rocket' && duel.holders.includes(seat) ? duel.startedAt==null ? 'solo' : 'fight' : null;
 }
 // 🔫 The held gun fires for as long as its trigger is held (an SMG: match.mjs `auto`).
 const heldAuto = () => seat >= 0 && !!snapshot?.items?.find((it) => it.holder === seat)?.auto;

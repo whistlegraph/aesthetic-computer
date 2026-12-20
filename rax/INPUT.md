@@ -105,8 +105,9 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Draw a Raxette saber at the east wall just south of the radio | RT | Click, F, O or / | Tap the rack | Tap the rack |
 | Strike with a saber | RT | Click, F or E | Strike | Strike |
 | Parry with a saber | Hold B and press RT | Hold Shift and press F | Hold Duck and tap Strike | Hold Duck and tap Strike |
-| Join Rocket Fight at the southwest stone | RT | Click, F, O or / | Tap the rocket | Tap the rocket |
+| Start or join Rocket Fight at the southwest stone | RT | Click, F, O or / | Tap the rocket | Tap the rocket |
 | Fire a rocket | RT | Click, F or E | Fire | Fire |
+| Return the Rox in solo play | X | X | Drop | Drop |
 | Raise OBBY at the butterfly stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Start or join Freaky Flowers at the south stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Start Flying Heads at the northeast head stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
@@ -218,9 +219,13 @@ If either player leaves, the duel ends without a winner.
 With the accessible controls, walk to **Raxette saber rack**, then choose **Use**.
 
 Enter `rax rocket-fight` or walk to the rocket between Raxball and Freaky Flower.
-Both players take a launcher. Press **X** or tap **Drop** to return yours while waiting.
-After the three-count, press **F**, click, press **RT** or tap **Fire**.
-Step sideways to dodge. Your own splash can hurt you. The first knockout wins.
+Click, tap or press **F** or **RT**. The door slides open and the Rox pops out.
+
+Press **F**, click, press **RT** or tap **Fire** to practice alone.
+Fire at your feet to jump. The blast can hurt you. Press **X** or tap **Drop** to return the Rox.
+
+When a second player takes a Rox, both players get full health and five rockets.
+Wait for the three-count. Step sideways to dodge. The first knockout wins.
 With the accessible controls, walk to **Rocket Fight panel**, then choose **Use**.
 
 Approach the faint Freaky Flowers lettering on the south wall empty-handed.
@@ -320,7 +325,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | --- | --- | --- | --- | --- |
 | A | 0 | jump | press | Jump on foot. Ollie on a skateboard. Press a screen or a panel. Select the item in focus. |
 | B | 1 | cancel | press | Go back one menu level. In Raxette, hold B and press RT to parry. On foot, tap to duck or stand. Hold B for 550 ms at rest to sit cross-legged. Walk or jump to stand. Cancel a build. Tap B to release a lock. With empty hands, aim at your build, hold RB and hold B for 600 ms to remove it. On the skateboard, hold to duck. Duck before an ollie to jump higher. Use **A**, **R3**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap the pal above the empty board. The board rolls on. |
-| X | 2 | prompt | press | Return a saber before the duel starts. Use the Gib sample in your sights. Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
+| X | 2 | prompt | press | Return a saber or Rox before the duel starts. Use the Gib sample in your sights. Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. Hold Y and move the left stick to adjust distance. Hold for 0.7 s without adjustment to switch roles when eligible. |
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
 | RB | 5 | focus | press | Tap to enter an aimed display or leave a focused display. Otherwise toggle combat tracking. Tap again within 150 ms to restore your previous aim. Hold for 180 ms to select a nearby enemy or, with a gun, another player. |
@@ -441,6 +446,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. In built-in games a single bumper changes titles. Press View to leave. Game controls take priority over Rax shortcuts. |
 | Skateboard | A or R3 ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
 | Raxette | Press RT to take one saber. After the countdown press RT to slash, move forward with RT to thrust, jump and press RT to cut down, or hold B and press RT to parry. |
+| Rocket Fight | Press RT to take a Rox. Release and press RT to fire. Press X to return the Rox in solo play. |
 | RAX BALL | At the west stone, press RT to serve when the hatch is ready. The countdown prevents a second serve. |
 | Golden eye at the bowl | The TV title stays open for sign-in. |
 | Drone | Press X to enter or leave a display. Point at a nearby drone and press B to warp to it. From open space, B takes you home. RT boosts forward. Boost into a balloon to pop it. Hold Y and push the left stick to zoom. Hold and release Y with the stick centered to take a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
@@ -525,7 +531,7 @@ also opens the menu. The in-game build prompt stays on G.
 | Input | Edge | Body on foot |
 | --- | --- | --- |
 | W A S D | hold | Move at the full pace. |
-| F, O or / | press | Serve RAX BALL at the west stone, draw a saber south of the radio or start Flying Heads at the northeast stone. In chat, these keys type text. |
+| F, O or / | press | Serve RAX BALL at the west stone, take a Rox at the southwest stone, draw a saber south of the radio or start Flying Heads at the northeast stone. In chat, these keys type text. |
 | M or tap the mic beside the portrait | press | As @jeffrey, toggle the microphone for private live captions. It starts off. |
 | Either Shift | hold | Duck on foot. Release to stand. On a bike, descend. |
 | Mouse | analog | Turn the eye. The pointer must be locked. |
@@ -541,7 +547,7 @@ also opens the menu. The in-game build prompt stays on G.
 | Caps Lock | on / off | Track the nearest eligible combat target. With a gun, you can target enemies and other players. In Flying Heads, you can also track enemies with empty hands or find your raised gun between waves. Office fights and drone training allow their active enemies. Turn Caps Lock off to release. |
 | F, E | press | Enter or leave a screen, interact, or use the item in hand. |
 | F or E, saber in hand | press | Slash. Move forward to thrust. Strike in the air to cut down. Hold Shift, C or Left Ctrl and strike to parry. |
-| X, item in hand | press | Return a saber while waiting for a rival. After the second draw, keep it until the duel ends. Drop other items. Hold Use and press X to throw it. |
+| X, item in hand | press | Return a saber or Rox before the duel starts. After the second draw, keep it until the duel ends. Drop other items. Hold Use and press X to throw it. |
 | X, riding with empty hands | press | Drop the board. |
 | Alt / Option | hold with WASD | Walk upright. |
 | C or Left Ctrl | hold | Duck on foot. Release to stand. |
@@ -606,6 +612,9 @@ On a skateboard, tap the rider above the empty board to jump off. If the board w
 
 At the crossed sabers, tap to draw one. Tap Drop to return it while you wait.
 When the second player draws, Strike replaces Drop. Hold Duck and tap Strike to parry.
+
+Tap the rocket to take a Rox. Tap Fire to shoot or Drop to return the Rox.
+When a second player joins Rocket Fight, hide Drop.
 
 When the player aims at a display, show the Focus eye in place of the Drop hand.
 
@@ -864,6 +873,7 @@ The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, 
 Run `node rax/test/no-paint-browser.mjs` with the No Paint product mounted to try two players, touch, keyboard, RT, simultaneous choices, jumps and late arrival.
 
 Run `node rax/test/raxette-browser.mjs` to play a local Raxette duel.
+Set `RAX_ROCKET_FIGHT=1` to test solo play and a two-player Rocket Fight.
 Set `RAXETTE_INPUT` to `click`, `pad`, `touch` or `use` for other controls.
 
 Use `node rax/test/gib-t-browser.mjs` for web controls. Set `GIB_T_FF1=1` for the TV and phone test. Set `GIB_T_MOBILE=1` for the touch test. All use a local Stripe fixture.

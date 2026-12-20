@@ -1,4 +1,4 @@
-// Raxette and Rocket Fight share a two-player reservation and round clock.
+// The second draw starts the duel clock. A lone Rox can already fire.
 // A saber has no loose or thrown state. It is on its hook or in one hand.
 import { bankButton, atButton } from './bank-stone.mjs';
 import { direction, eyeHeightOf, HZ, SCHEME_LEAD, SCHEME_CELEBRATION, SCHEME_IDLE } from './world.mjs';
@@ -8,13 +8,24 @@ import { direction, eyeHeightOf, HZ, SCHEME_LEAD, SCHEME_CELEBRATION, SCHEME_IDL
 export const RACK = bankButton(5*Math.PI/8);
 export const ROCKET_BUTTON = bankButton(-21*Math.PI/32);
 export const ROCKET_SPEED = 28; // metres per second, shared with the exhaust trail
+export const ROCKET_CLIP = 5;
 export const launchers = ['rocket-fight-0','rocket-fight-1'];
 export const isLauncher = id => launchers.includes(id);
+// Both players draw from the same opening. A later draw never replays it.
+export function rocketDoorTick(items) {
+  let first;
+  for (const it of items || []) if (isLauncher(it.id) && it.issuedAt!=null &&
+      (first==null || it.issuedAt<first)) first=it.issuedAt;
+  return first;
+}
 export function rackApproach(seat, kind='saber') {
   const stone = kind==='rocket' ? ROCKET_BUTTON : RACK;
   const side = (seat%2 ? -1 : 1) * (kind==='rocket' ? 1.35 : .85);
+  // The walk can stop .35 m short. Leave that much room inside the
+  // 3.2 m reach even on the wider approach to the rocket door.
+  const depth = kind==='rocket' ? 2.35 : 2.7;
   const nx = Math.sin(stone.bearing), nz = Math.cos(stone.bearing);
-  return {x:stone.x-2.7*nx+side*nz, z:stone.z-2.7*nz-side*nx};
+  return {x:stone.x-depth*nx+side*nz, z:stone.z-depth*nz-side*nx};
 }
 export const SABERS = [
   { id:'saber-rose', kind:'saber', color:0xff619b },
@@ -42,7 +53,7 @@ export function duelState(duel,tick,players,seat) {
   const rockets = duel.kind === 'rocket';
   return {
     ...(rockets && {kind:'rocket'}),
-    phase:duel.result ? 'won' : count == null ? 'waiting' : count ? 'countdown' : 'fight',
+    phase:duel.result ? 'won' : count == null ? (rockets ? 'solo' : 'waiting') : count ? 'countdown' : 'fight',
     count, opponent:rival(duel,seat),
     fighters:duel.holders.flatMap((id,i) => id == null ? [] :
       [{seat:id, health:players[id]?.health, ...(rockets ? {launcher:launchers[i]} :
@@ -126,7 +137,11 @@ export class Duel {
     if (returnGuns) this.onLaunchers([]);
   }
 
-  fighting(seat) { return this.startedAt != null && this.holders.includes(seat); }
+  // Solo rockets use the same isolated court as a pair. A lone saber
+  // still waits for its opponent before it can strike.
+  fighting(seat) {
+    return seat != null && (this.kind==='rocket' || this.startedAt!=null) && this.holders.includes(seat);
+  }
 
   take(match,seat,kind='saber') {
     if (!Number.isInteger(seat) || seat<0) return false;
@@ -175,11 +190,8 @@ export class Duel {
   use(match,p,c) {
     const i = this.holders.indexOf(p.seat);
     if (i < 0 || !p.alive) return;
-    if (this.startedAt == null) {
-      if (c.drop) this.reset();
-      return;
-    }
-    if (match.tick < this.startedAt+SCHEME_LEAD || !saberPress(p,c) || this.moves[i] ||
+    if (this.startedAt == null && c.drop) return this.reset();
+    if (!this.fighting(p.seat) || duelCount(this,match.tick) || !saberPress(p,c) || this.moves[i] ||
         (match.phase!=='playing' && match.phase!=='waiting')) return;
     if (this.kind==='rocket') {
       const gun = match.items.get(launchers[i]);
