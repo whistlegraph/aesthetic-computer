@@ -128,7 +128,7 @@ async function until(probe) {
   }
   assert.fail('Timed out waiting for ' + probe);
 }
-async function stage(t, guests = false) {
+async function stage(t, guests = false, subject = handle => 'account/'+handle) {
   const stateDir = await mkdtemp(join(tmpdir(),'rax-restart-'));
   let app;
   t.after(async () => {
@@ -141,7 +141,7 @@ async function stage(t, guests = false) {
       await app.close();
     }
     app = createRaxServer({guests,oneRoom:true,stateDir,listHandles:async()=>[],
-      resolveHandleColors:async()=>null,verifyIdentity:async token=>({sub:'account/'+token,handle:token})});
+      resolveHandleColors:async()=>null,verifyIdentity:async token=>({sub:subject(token),handle:token})});
     await app.ready;
     app.clock.stepping(true);
     app.server.listen(0,'127.0.0.1');
@@ -159,7 +159,7 @@ async function stage(t, guests = false) {
       {type:'identity',token,owner:'invented',x:19,y:25,z:20}));
     const reply = await until(()=>messages.find(m=>handle ? m.type==='presence' && m.self?.handle === handle : m.type==='identity'));
     const member = [...room().sessions.values()].find(m=>handle ? m.handle===handle && m.drone === extra.includes('drone=1') : m.owner===reply.owner);
-    return {socket,member,token:reply.token,get body(){return room().match.seats[member.seat];}};
+    return {socket,member,messages,token:reply.token,get body(){return room().match.seats[member.seat];}};
   }
   async function leave(client, deliberate = false) {
     if (deliberate) client.socket.close(1000,'left');
@@ -168,6 +168,62 @@ async function stage(t, guests = false) {
   }
   return {enter,leave,room,restart};
 }
+
+async function buyPop({socket,body,messages}, bops=20) {
+  body.bops=bops;
+  body.player.midlife={phase:'hall'};
+  const buy=JSON.stringify({type:'buy-pop',life:body.player.life});
+  socket.send(buy);
+  socket.send(buy);
+  socket.send(JSON.stringify({type:'ping',at:123}));
+  await until(()=>messages.find(m=>m.type==='pong' && m.at===123));
+  delete body.player.midlife;
+}
+
+test('Pop follows the buyer across a deliberate exit, renamed handle, new seat and restart',async t=>{
+  let original='alfa';
+  const {enter,leave,room,restart}=await stage(t,false,h=>h===original?'first-buyer':'other/'+h);
+  const a=await enter('alfa'), seat=a.member.seat;
+  await buyPop(a);
+  assert.equal(a.body.bops,12,'duplicate confirmation only spends once');
+  assert.equal(room().match.snapshot().players[seat].pop,true);
+  await leave(a,true);
+  const next=await enter('bravo');
+  assert.equal(next.member.seat,seat);
+  assert.ok(!next.body.pop);
+  await buyPop(next,7);
+  assert.ok(!next.body.pop);
+  assert.equal(next.body.bops,7);
+  const again=await enter('alfa');
+  assert.ok(again.body.pop);
+  await buyPop(again);
+  assert.equal(again.body.bops,20,'an owner cannot spend twice');
+  await restart();
+  original='renamed';
+  assert.ok(!(await enter('alfa')).body.pop,'reusing the old handle grants nothing');
+  assert.ok(!(await enter('bravo')).body.pop,'a failed purchase was never saved');
+  const renamed=await enter('renamed');
+  assert.ok(renamed.body.pop);
+  await leave(renamed,true);
+  await enter('renamed','&drone=1');
+  assert.ok(room().match.seats[room().parked.get('renamed').seat].pop);
+});
+
+test('an unrestricted guest keeps Pop with the issued guest identity alone',async t=>{
+  const {enter,restart}=await stage(t,true);
+  const guest=await enter(null);
+  await buyPop(guest,8);
+  assert.ok(guest.body.pop);
+  assert.equal(guest.body.bops,0);
+  await restart();
+  assert.ok(!(await enter(null)).body.pop);
+  const back=await enter(null,'',guest.token), body=back.body;
+  assert.ok(body.pop);
+  back.socket.send(JSON.stringify({type:'account',accessToken:'another'}));
+  await until(()=>back.member.handle==='another');
+  assert.equal(back.body,body);
+  assert.ok(!back.body.pop,'signing in on a shared screen does not inherit a guest purchase');
+});
 
 test('two players survive a real server restart in reverse seat order, then a second restart', async t => {
   const {enter,restart} = await stage(t);

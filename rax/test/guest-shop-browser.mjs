@@ -25,6 +25,7 @@ try {
   await once(app.server,'listening');
   browser=await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,
     args:['--enable-unsafe-swiftshader','--disable-background-timer-throttling',
+      ...(process.env.RAX_CHROME_CHANNEL && process.platform==='linux'?['--enable-gpu','--use-angle=gl']:[]),
       '--disable-renderer-backgrounding','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
   const base='http://127.0.0.1:'+app.server.address().port;
   const shot=async(page,name)=>{
@@ -95,6 +96,16 @@ try {
   assert.ok(await web.locator('#gib-item .proof').isHidden());
   await shot(web,'address-preview');
   await web.keyboard.press('Escape');
+  const popStand=page=>page.locator('.gib-wall[data-sku=pop]');
+  walker.bops=16;
+  await popStand(web).click();
+  await web.getByRole('button',{name:/^Get Pop,/}).click();
+  await web.getByRole('button',{name:/^Confirm Pop,/}).click();
+  await wait(()=>walker.pop,'Pop in the buyer’s mouth');
+  await web.locator('#gib-item').waitFor({state:'hidden'});
+  assert.equal(walker.bops,8);
+  assert.ok(await popStand(web).isHidden());
+  await shot(web,'buyer');
   Object.assign(walker.player,{x:.42,z:-1.88,pitch:0,yaw:0});
   await web.evaluate(()=>raxLook({yaw:180,pitch:-8}));
   const arrival=getSeat().player.life;
@@ -114,6 +125,12 @@ try {
   assert.doesNotMatch(await handle.getAttribute('aria-label'),/pick up items/);
   await shot(phone,'shared-phone');
   await shot(web,'shared-web');
+  if (capture) {
+    const {x,z}=walker.player;
+    Object.assign(walker.player,{x:getSeat().player.x,z:getSeat().player.z+1.15});
+    await shot(phone,'pop-in-mouth');
+    Object.assign(walker.player,{x,z});
+  }
   await phone.evaluate(()=>raxLook({yaw:25,pitch:-10}));
   await phone.locator('.gib-wall[data-sku=royal]').tap();
   await phone.locator('#gib-item .proof').waitFor({state:'visible'});
@@ -175,6 +192,14 @@ try {
   assert.equal(await naming.evaluate(()=>raxDebug().seat),slot);
   assert.equal(shop.match.seats[slot],beforeNaming);
   assert.ok(!beforeNaming.trial && [...shop.sessions.values()].some(m=>m.seat===slot && m.handle===chosen));
+  await web.close();
+  await wait(()=>!shop.sessions.has(other.ws),'buyer has left');
+  const returned=await visit(false,'~gib','walker');
+  await returned.locator('.gib-wall[data-sku=royal]').waitFor({state:'visible'});
+  assert.ok(await popStand(returned).isHidden());
+  assert.ok(await popStand(naming).isVisible(),'the other player can still buy Pop');
+  await shot(returned,'returning-buyer');
+  console.log('Pop stayed with the returning buyer and remained available to another player');
   assert.deepEqual(errors,[]);
   console.log('Numeric address, handle prompt and verified promotion in place passed');
 } catch (error) {

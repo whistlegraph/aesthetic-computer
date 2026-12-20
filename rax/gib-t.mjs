@@ -80,7 +80,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
 
   let current,layout,active=-1,aimed,selected,signature,art,size;
   let tv=false,mobile=false,landscape=false,relock=false,releasing=false,column=2;
-  let bops=0,owned=false,confirm=false;
+  let bops=0,confirm=false;
   let proof=false,link,pending,expiry,card,drawn,restoreFocus;
   const links=new Map(), controls=new Map();
   const button=(id,action,label=id)=>{
@@ -138,7 +138,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     update(id);
   }
   function buyPop() {
-    if(selected!==pop || owned) return;
+    if(selected!==pop || layout.pop) return;
     if(layout.trial) {
       close(false);
       relock=false;
@@ -161,13 +161,13 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     const labels={
       buy:needsSize?'Pick size':sub?'Subscribe':'Checkout',
       scan:'Get QR', proof:'Print', pay:sub?'Open AC':'Open Stripe', back:'Back',
-      pop:owned?'Equipped':layout.trial?'Get a handle':bops<POP_COST?'Need '+(POP_COST-bops)+' more bops':confirm?'Confirm Pop':'Get Pop',
+      pop:layout.trial?'Get a handle':bops<POP_COST?'Need '+(POP_COST-bops)+' more bops':confirm?'Confirm Pop':'Get Pop',
     };
     const disabled=new Set();
     if(pending || needsSize) { disabled.add('buy'); disabled.add('scan'); }
-    if(owned || (!layout.trial && bops<POP_COST)) disabled.add('pop');
+    if(!layout.trial && bops<POP_COST) disabled.add('pop');
     return {item:selected,handle:signature,size,tv,touch:mobile,landscape,localOnly,preview:preview(),proof,qr:link?.bitmap.width,
-      bops,owned,trial:layout.trial,labels,disabled,focus:idOf(document.activeElement),
+      bops,trial:layout.trial,labels,disabled,focus:idOf(document.activeElement),
       message:preview()?'Enter via bowl to print':message.textContent};
   }
 
@@ -259,7 +259,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     controls.get('pay')?.removeAttribute('href');
     message.textContent='';
   }
-  function close(restore=true) {
+  function close(restore=true,cue='back') {
     if(active<0) return;
     const request=pending;
     pending=null;
@@ -274,7 +274,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     active=-1;
     proof=confirm=false;
     if(restore) {
-      sound('back');
+      sound(cue);
       focus(canvas);
       if(relock) resume();
       relock=false;
@@ -441,6 +441,12 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
       }
       if(!frame) return;
       layout=view;
+      if(selected===pop && view.pop) close(true,'ready');
+      if(bops!==view.bops) {
+        bops=view.bops;
+        confirm=false;
+        if(selected===pop) update('pop');
+      }
       const {pixelScale,pointerBox,consoleMode,input,tvMode}=view;
       if(active<0) {
         mobile=!consoleMode && !!handheld();
@@ -490,13 +496,6 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
       if(wide!==landscape) {
         landscape=wide;
         if(selected?.color) update();
-      }
-      if(bops!==view.bops || owned!==view.pop) {
-        if(selected===pop && view.pop && !owned) sound('ready');
-        bops=view.bops;
-        owned=view.pop;
-        confirm=false;
-        if(selected===pop) update(owned?'close':'pop');
       }
       if(signature!==current.handle) {
         // Never reuse a checkout for artwork with different ink.

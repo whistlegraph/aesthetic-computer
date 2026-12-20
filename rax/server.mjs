@@ -31,7 +31,7 @@ import { createRequire } from 'node:module';
 import { attachSocketRoute } from '../lith/socket-routing.mjs';
 import { sharedZoom } from './flyover.mjs';
 import { Room, keepsSeat, microphoneAllowed } from './room.mjs';
-import { RejoinPositions } from './rejoin.mjs';
+import { RejoinPositions, rejoinKey } from './rejoin.mjs';
 import { SchemeHandoff, playingScheme } from './scheme-handoff.mjs';
 import { GeographyStore, fromWorld, BLOCK, LOTS, lot, blockAt, blockId, blockIndex, parseBlock, isGrounds } from './geography.mjs';
 import { edgeAt, landing, SPAN, wrap, onLap } from './park.mjs';
@@ -740,6 +740,8 @@ export function createRaxServer({
   const walks = createWalks({ directory: stateDir && resolve(stateDir, 'walks') });
   // 📋 Everyone who has been here, with their kills and deaths (scores.mjs), for the wrist's scores (2026-12-06, @jeffrey: "why doesnt scores show all users who have been in rax").
   const scores = new ScoreStore(stateDir);
+  const ownsPop = member => scores.pops.has(rejoinKey(member));
+  const handoff = new SchemeHandoff(stateDir);
   // 📼 Whole games, kept from the first wave to the last body down (tapes.mjs).
   const tapes = createTapes({ directory: stateDir && resolve(stateDir, 'tapes') });
   void tapes.ready();
@@ -763,7 +765,12 @@ export function createRaxServer({
   const stationKey = BARE_STAGE ? 'poolStation' : 'towerStation';
   const savedStation = () => store.data[stationKey] ?? (BARE_STAGE ? 'off' : 'ac');
   // 📋 Who came before the scores were kept, once: the handles the geography holds and everyone the walks still index.
-  void loaded.then(() => scores.backfill({ geography: geography.geography, walks: stateDir && resolve(stateDir, 'walks') }))
+  void loaded.then(() => {
+    // Rescue Pops still worn in a game saved by the seat-only shop.
+    for (const run of handoff.saved.values()) for (const {id, progress} of run.players)
+      if (progress.pop) scores.keepPop(id);
+    return scores.backfill({ geography: geography.geography, walks: stateDir && resolve(stateDir, 'walks') });
+  })
     .catch((e) => console.warn('[rax] the scores were not filled from the walks', e?.message));
   // 👹 The stage is cleared, once (2026-11-27): what was built on home, its standing screens and its floor's paint are taken out, each kept as the store keeps what is cleared (the builds among what was removed, the paint and screens under `cleared`), so all of it can be put back. After this the room is built in as before.
   void loaded.then(() => {
@@ -818,7 +825,6 @@ export function createRaxServer({
       if (list) data.screens[GROUND] = list.filter((s) => !(s.owner == null && /^lobby-/.test(s.id || '')));
     })).catch((e) => console.error('rax: lobby screens not removed:', e?.message || e));
   const positions = new RejoinPositions(stateDir);
-  const handoff = new SchemeHandoff(stateDir);
   const profiles = new Map();
   // Carry public RGBs across a rolling restart, never an identity or a seat.
   // Only a verified handle can use them, while its current palette loads.
@@ -2335,7 +2341,7 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','flying-he
     const openRoom = (key) => {
       if (rooms.has(key)) return rooms.get(key);
       if (rooms.size >= 96) return null;
-      rooms.set(key, new Room(send, { guests, connections }));
+      rooms.set(key, new Room(send, { guests, connections, ownsPop }));
       const opened = rooms.get(key);
       opened.key = key;
       opened.match.handleNeeded = seat => {
@@ -2668,10 +2674,10 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','flying-he
       const shop = destination === GIB_ROOM || fromKey === GIB_ROOM;
       const leavingSeat = from.match.seats[member.seat];
       if (shop && leavingSeat && !next.hasSpaceFor(member)) return false;
-      // Bops and a purchased Pop belong to this player. Inventory, movement
-      // commands and combo credit belong to the room they just left.
+      // Only the bank and best combo travel with the shop visit.
+      // The destination equips Pop from the buyer's permanent record.
       const wallet = shop && leavingSeat && {
-        bops:leavingSeat.bops || 0, best:leavingSeat.best || 0, pop:!!leavingSeat.pop,
+        bops:leavingSeat.bops || 0, best:leavingSeat.best || 0,
       };
       if (visit) position = openEntrance(position,next.match.seats);
       if (position.midlife) position.respawnAt = next.match.tick + 2;
@@ -3908,7 +3914,14 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','flying-he
         else send(ws, { type: 'build-result', rid: Builders.rid(data) || undefined, error: 'Spectators cannot build' });
       }
       if (data?.type === 'buy-pop') {
-        room.match.buyPop(member.seat, data.life);
+        const id = rejoinKey(member);
+        if (id && !scores.pops.has(id) && room.match.buyPop(member.seat, data.life)) {
+          scores.keepPop(id);
+          // A guest identity can also be seated in a different room.
+          for (const other of connections)
+            if (other !== member && other.seat >= 0 && rejoinKey(other) === id)
+              other.room.match.seats[other.seat].pop = true;
+        }
         return;
       }
       if (data?.type === 'gib-t') {

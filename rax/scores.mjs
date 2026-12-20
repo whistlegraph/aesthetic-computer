@@ -8,7 +8,7 @@
 // at a time, and walks.mjs keeps who came for `keepDays` only.
 //
 // One file, <state>/scores.json, written whole and swapped in:
-//   { v: 1, backfilled, people: { <key>: { name, k, d, at, pad?, rails? } } }
+//   { v: 1, backfilled, people: { <key>: { name, k, d, at, pad?, rails? } }, pops: [<rejoinKey>] }
 // A key is a handle in lower case, or `~` and a guest's drone name (no handle
 // holds a `~`). `name` is as shown: `@handle` or the drone's name. `at` is
 // when they were last here. Someone who has only walked about has k 0 and d 0.
@@ -26,6 +26,7 @@ export class ScoreStore {
     this.directory = directory;
     this.now = now;
     this.people = Object.create(null);
+    this.pops = new Set();
     this.backfilled = 0;
     this.revision = 0;
     this.saved = 0;
@@ -40,6 +41,8 @@ export class ScoreStore {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     try {
       const data = JSON.parse(await readFile(join(this.directory, 'scores.json'), 'utf8'));
+      if (Array.isArray(data?.pops)) for (const id of data.pops)
+        if (typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)) this.pops.add(id);
       for (const [key, p] of Object.entries(data?.people || {})) {
         if (typeof p?.name !== 'string') continue;
         const saved=this.people[key] = { name: p.name, k: Math.max(0, p.k | 0), d: Math.max(0, p.d | 0), at: Number(p.at) || 0, ...(Number.isInteger(p.pad) ? { pad: p.pad & 0xffffff } : {}) };
@@ -52,6 +55,13 @@ export class ScoreStore {
     } catch (e) {
       if (e.code !== 'ENOENT' && !(e instanceof SyntaxError)) throw e; // (a torn file starts again from the history)
     }
+  }
+  // Ownership follows the verified identity, separate from public score names.
+  keepPop(id) {
+    if (!id || this.pops.has(id)) return;
+    this.pops.add(id);
+    this.revision++;
+    void this.save();
   }
   person(who) {
     const key = keyOf(who);
@@ -153,7 +163,7 @@ export class ScoreStore {
     this.queue = this.queue.then(async () => {
       if (this.saved === this.revision) return;
       const revision = this.revision, path = join(this.directory, 'scores.json');
-      await writeFile(path + '.tmp', JSON.stringify({ v: 1, backfilled: this.backfilled, people: this.people }), { mode: 0o600 });
+      await writeFile(path + '.tmp', JSON.stringify({ v: 1, backfilled: this.backfilled, people: this.people, pops: [...this.pops] }), { mode: 0o600 });
       await rename(path + '.tmp', path);
       this.saved = revision;
     }).catch(() => {}); // A full disk loses a count, never the room.

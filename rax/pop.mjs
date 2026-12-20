@@ -1,4 +1,4 @@
-// A seat can spend its banked bops once. Pop is never a checkout SKU.
+// Each player buys Pop once with banked bops. It is never a checkout SKU.
 export const POP_COST = 8;
 
 // Strawberry swirl, shared by the shop and the corner of a player's mouth.

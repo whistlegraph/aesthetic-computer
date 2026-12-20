@@ -404,6 +404,21 @@ test('a trainer keeps its goal, hits and weapon but follows the new connection',
   assert.equal(n.training.kills,3);
 });
 
+test('a Pop worn in a legacy game save belongs to its buyer after the game ends',async t=>{
+  const {room,enter,restart,step}=await stage(t);
+  const first=await enter('pilot');
+  room().match.setStageScheme('flying-heads');
+  room().match.seats[first.member.seat].pop=true;
+  await restart();
+  const resumed=await enter('pilot');
+  await step();
+  assert.ok(room().match.seats[resumed.member.seat].pop);
+  resumed.ws.close(1000,'left');
+  await until(()=>!room()?.sessions.has(resumed.member.ws));
+  const next=await enter('pilot');
+  assert.ok(room().match.seats[next.member.seat].pop);
+});
+
 test('the wave, its countdown and living heads remain on the same simulation clock',async t=>{
   const {room,enter,restart,step} = await stage(t);
   await enter('pilot');

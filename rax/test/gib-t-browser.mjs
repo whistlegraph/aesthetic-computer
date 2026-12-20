@@ -422,7 +422,9 @@ async function exercise() {
     await tap(pop);
     if(mobile) await tap(pop); else await page.keyboard.press('Enter');
     await wait(()=>seat.pop);
-    await page.waitForFunction(()=>document.querySelector('#gib-item .pop').disabled);
+    await closed();
+    assert.ok(await sample('pop').isHidden(),'the buyer loses the Pop target');
+    assert.ok(await page.locator('#gib-item .pop:visible').count()===0);
     assert.equal(seat.bops,3);
     await shot('owned');
     if(ff1) await look();

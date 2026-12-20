@@ -252,12 +252,14 @@ function hitBox(p,mesh,x,y,z,yaw) {
 }
 
 let blanks;
-function drawTables(p,state,display,plates=true) {
+function drawTables(p,state,display,plates,wearingPop) {
   const meshes=display?.meshes ?? (blanks??=samples());
   if(display) display.hits.length=0;
   for(const t of tables) p.draw(top,-t.x,floor,t.z);
   for(const sample of exhibits) {
     const {table,index,item,x,y,z,yaw}=sample;
+    // Keep the other exhibits' indices stable across a purchase.
+    if (item===pop && wearingPop) continue;
     const mesh=meshes[index];
     p.draw(shadow,x,y,z,yaw);
     p.draw(mesh,x,y,z,yaw);
@@ -283,13 +285,13 @@ export function drawShop(projector,body,display,marquee,now,still) {
   p.draw(room.floor);
   p.draw(room.back);
   p.draw(room.bowl,-exit.x,exit.y,exit.z,Math.atan2(state.x-exit.x,exit.z-state.z),Math.PI/2,exit.radius);
-  drawTables(p,state,display,false);
+  drawTables(p,state,display,false,body.pop);
   if (marquee) drawMarquee(p,state,marquee,now,still);
 }
 
 const smooth=t=>t*t*(3-2*t);
 const unit=t=>Math.max(0,Math.min(1,t));
-export function drawMidlife(p,state,aspect,time,still,look=state,display=null) {
+export function drawMidlife(p,state,aspect,time,still,look=state,display=null,wearingPop=false) {
   p.look();
   p.planet=0;
   p.shiftX=p.shiftY=0;
@@ -321,5 +323,5 @@ export function drawMidlife(p,state,aspect,time,still,look=state,display=null) {
     const yaw=falling ? -(look.yaw||0)*Math.PI/180 : Math.atan2(-dx,dz);
     p.draw(room.bowl,-exit.x,exit.y,exit.z,yaw,Math.PI/2,exit.radius);
   }
-  drawTables(p,state,display);
+  drawTables(p,state,display,true,wearingPop);
 }

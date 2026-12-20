@@ -5726,7 +5726,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const display=depth.phase==='hall' && W>1 && H>1
         ? gib.hall(seat,me.life,roomKey,depth.kind,self?.seat===seat ? self : members.find(m=>m.seat===seat))
         : null;
-      drawMidlife(projector, depth, aspect, now/1000, reducedMotion?.matches, me.swimLook ?? me, display);
+      drawMidlife(projector, depth, aspect, now/1000, reducedMotion?.matches, me.swimLook ?? me, display, me.pop);
       if (marquee) drawMarquee(projector, depth, marquee, now, reducedMotion?.matches);
       const shop = showShop(display);
       if (thumb && stickRadius) projector.overlay(model(({rect})=>drawThumb(flip(rect))),W,H);

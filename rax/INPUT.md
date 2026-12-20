@@ -486,8 +486,8 @@ Choose a color and size for the Gib T. The print includes your @handle
 and its colors if you have one. Select **Print** or press X, L3 or Z to see the image.
 Escape, Backspace or B goes back one step.
 
-Select **Pop** twice to spend 8 banked bops on a lollipop. It stays on
-your face through respawns until you leave your seat.
+Select **Pop** twice to spend 8 banked bops on a lollipop. It disappears
+from your shop and stays in your mouth, even after you leave and return.
 
 For **Handle colors**, support AC for $8 a month. Select
 **Subscribe** or **Get QR**. Sign in to AC on the device you use to pay.

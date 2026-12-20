@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { drawMidlife, exhibits, samples } from '../gib-showroom.mjs';
+import { drawMidlife, drawShop, exhibits, pop, samples } from '../gib-showroom.mjs';
+import { shopCentre } from '../gib-place.mjs';
 import { gate, showroom, tables } from '../midlife.mjs';
 import { rack, orderable, product } from '../gib-t-product.mjs';
 import { Projector, LOOK_LENS } from '../project.mjs';
@@ -8,6 +9,36 @@ import { skinOf, SKIN_FLOATS } from '../skin.mjs';
 
 const keys=rack.map((_,i)=>100+i);
 const meshes=samples(keys);
+
+test('only the buyer loses the Pop, shadow, plate and hit while every other target stays put',()=>{
+  const p=new Projector(), frame={meshes,hits:[]}, draws=[];
+  p.draw=mesh=>draws.push(mesh);
+  const s={phase:'hall',kind:'water',x:0,y:0,z:tables[0].z-3.85};
+  const {index}=exhibits.find(e=>e.item===pop);
+  for (const shop of [false,true]) {
+    const body={x:0,y:1.6,z:s.z-shopCentre};
+    if (shop) p.camera(body,{...body,y:1.45,z:body.z+1},16/10);
+    const draw=wearing=>{
+      draws.length=0;
+      if (shop) drawShop(p,{...body,pop:wearing},frame);
+      else drawMidlife(p,s,16/10,0,true,s,frame,wearing);
+    };
+    draw(false);
+    const count=draws.length;
+    const before=frame.hits.slice();
+    assert.ok(before[index] && draws.includes(meshes[index]));
+    draw(true);
+    assert.equal(draws.length,count-(shop?2:3));
+    assert.ok(!draws.includes(meshes[index]));
+    assert.equal(frame.hits[index],undefined);
+    for (const e of exhibits) if (e.item!==pop) {
+      assert.ok(draws.includes(meshes[e.index]));
+      assert.deepEqual(frame.hits[e.index],before[e.index]);
+    }
+    draw(false);
+    assert.deepEqual(frame.hits,before);
+  }
+});
 
 test('the shirt, Pop and handle colors fit two tables with a clear aisle',()=>{
   const all=['royal','pop','handle-colors'];

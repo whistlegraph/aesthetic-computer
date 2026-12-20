@@ -156,7 +156,7 @@ export function paintHint(canvas,word) {
 }
 
 export function paintTag(canvas,tag,state,scale) {
-  const {item,handle,size,focus,labels,disabled,localOnly,proof,qr,message,bops,owned}=state;
+  const {item,handle,size,focus,labels,disabled,localOnly,proof,qr,message,bops}=state;
   const {w,h,targets,signature,detail,footer}=tag;
   const {rect,text}=pen(canvas,w,h,scale);
   const fill=(b,c)=>rect(b.x,b.y,b.w,b.h,c);
@@ -175,7 +175,7 @@ export function paintTag(canvas,tag,state,scale) {
     const dot=Math.min(signature.h===16?1.5:1,(signature.w-4)/handle.width);
     drawHandle(rect,handle,signature.x+(signature.w-dot*handle.width)/2,signature.y+signature.h/2-5*dot,dot);
   }
-  if(detail!==undefined) text(owned?'Equipped':state.trial?'Bops need a handle':bops+' bops in bank',
+  if(detail!==undefined) text(state.trial?'Bops need a handle':bops+' bops in bank',
     {x:4,y:detail,w:w-8,h:13},dim);
   for(const id of tag.rows.flat()) {
     if(id==='image') {

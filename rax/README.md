@@ -102,6 +102,7 @@ Your @handle and saved colors appear on the samples, close-ups and print
 files. Guests get an unsigned picture. Choose one of four colors and a size
 for the shirt. **Print**, X, L3 or Z shows the image. US shipping is included.
 Tax is calculated at checkout. Pop costs 8 banked bops and asks you to confirm.
+Buy it once and it stays in your mouth. It disappears from your shop alone.
 
 At **Handle colors**, select **Subscribe** or **Get QR** for $8 a month. The [AC support flow](../docs/monthly-handle-colors.md) verifies
 the account on the device that pays and returns to the handle editor. The picture stays in the game.
