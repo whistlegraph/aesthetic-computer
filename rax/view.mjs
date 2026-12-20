@@ -148,7 +148,7 @@ import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.
 import { VOX_ICON_H, VOX_INKS, voxIconBoxes } from './vox.mjs';
 import { unifontLine } from './unifont.mjs';
 import { glide } from './dock.mjs';
-import { signalOpacity, noSignalFrame, GROUND as SIGNAL_GROUND } from './no-signal.mjs';
+import { signalOpacity, noSignalFrame, reconnectLines, GROUND as SIGNAL_GROUND } from './no-signal.mjs';
 import { cursorOver, cursorCells, INKS as cursorInks } from './ac/lib/cursor-shape.mjs';
 
 // The HUD cannot sample the world behind it. Draw the shared cursor's solid
@@ -4520,6 +4520,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     orbit = 0, // 1: the far camera circling the room (behind the curtain); 0: the player's own.
     flyTo = null, // Where the flight in lands while the seat is still being granted.
     cornerScale = 1, // The curtain crosshair's breadth (1 at rest); the room scales with it.
+    reconnect = null,
     netLog = [], // The connection's own story, newest last, shown while it is down.
     connected = true,
     asleep = false, flight: hyperspace = 0, warpStrength = 0,
@@ -9023,7 +9024,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 📶 Headphones on: the Bluetooth rune in blue while they hear the watch, and cut through in red, blinking, while the link is dropped (client.mjs phonesLink).
         ...(phonesLink ? [{ symbol: phonesLink.linked ? 'bluetooth' : 'bluetooth-lost', c: phonesLink.linked ? 0x5aa9ff : Math.floor(now / 400) % 2 ? 0xff5a5f : 0x8a3438, w: phonesLink.linked ? 6 : 8, gap: 6 }] : []),
         { miniChart: true, w: 16, gap: 2 }, { readout: true, t: frameChart.fps ? frameChart.fps + 'fps' : '--fps', c: frameChart.ink, gap: 5 },
-        ...connectionStrip(topConnection),
+        // The reconnect panel already distinguishes the room, internet and AC.
+        ...connectionStrip(reconnect ? null : topConnection),
         ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
         ...clockTime,
       ];
@@ -11427,24 +11429,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
       netSince ??= now;
       const safeX = hud.safeX, safeY = hud.safeY;
       const cols = Math.max(12, Math.min(48, Math.floor((W - 2 * safeX) / (6 * unit))));
-      // Only this outage: from the first bad word after the last good one
-      // that came before it.
-      let from = 0;
-      netLog.forEach((l, i) => { if (l.good && netLog.slice(i + 1).some((x) => x.bad)) from = i + 1; });
-      const outage = netLog.slice(from).slice(-8);
-      const back = !!outage.at(-1) && !outage.at(-1).bad;
-      // Leave a column for the blinking cursor on narrow phones.
-      const updated = 'reconnecting after update';
-      const lines = !debug || now-netSince<5000 ? [{text:outageAge === null || cols <= updated.length ? 'reconnecting' : updated,color:THEME.dim}] : [
-        { text: outageAge === null ? 'room connection lost' : 'rax is shutting down', color: 0xff6b6b },
-        ...outage.map((l) => ({ text: `${l.when} ${l.text}`.slice(0, cols), color: l.bad ? 0xff6b6b : l.good ? 0x3fb950 : THEME.text })),
-        { text: back ? 'rebooting' : 'waiting for the server', color: THEME.dim },
-      ];
-      // Sixty letters a second, counted from the first line: a line that
-      // arrives late starts typing when the ones above it are done.
-      let budget = lines.length === 1 ? Infinity : Math.floor((outageAge ?? (now - netSince)) / 16);
+      const lines = reconnectLines(reconnect, cols, outageAge !== null);
+      const readings = lines.length;
+      if (debug && now - netSince >= 5000) {
+        // Keep the current measurements on screen above the socket log.
+        let from = 0;
+        netLog.forEach((l, i) => { if (l.good && netLog.slice(i + 1).some((x) => x.bad)) from = i + 1; });
+        for (const l of netLog.slice(from).slice(-6))
+          lines.push({ text: `${l.when} ${l.text}`.slice(0, cols-1), color:l.bad ? 0xff857e : l.good ? THEME.string : THEME.text });
+      }
+      let budget = Math.floor((outageAge ?? (now - netSince)) / 16);
       const shown = [];
       for (const l of lines) {
+        if (shown.length < readings) { shown.push({ ...l, done:true }); continue; }
         if (budget <= 0) break;
         shown.push({ ...l, text: l.text.slice(0, budget), done: budget >= l.text.length });
         budget -= l.text.length + 6;
@@ -13652,7 +13649,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let signalMesh = null, signalKey = '';
   function noSignalMesh(state, unit, now) {
     const W = layoutWidth, H = layoutHeight;
-    const f = noSignalFrame({ W, H, unit, now, since: state.since, mild: !!state.mild, cut: state.cut ?? null, line: state.line || '' });
+    const f = noSignalFrame({ W, H, unit, now, since: state.since, mild: !!state.mild, cut: state.cut ?? null, line: state.line || '', reconnect: state.reconnect });
     if (signalMesh && f.key === signalKey) return signalMesh;
     signalKey = f.key;
     return (signalMesh = model(({ rect, text, small }) => {

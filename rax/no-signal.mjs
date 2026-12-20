@@ -37,6 +37,28 @@ export function signalLine({ tries = 0, seconds = 0, online = true } = {}) {
   return `searching for nearest Aesthetic.Computer server...${tries > 1 ? `, try ${tries}` : ''}${s >= 3 ? `, ${s < 100 ? s + ' s' : Math.floor(s / 60) + ' min'}` : ''}`;
 }
 
+// One reading for the held room and the first connection. Only the
+// visual version counts down, so a screen reader hears changes once.
+export function reconnectNotice(links) {
+  return links && `Reconnecting. Internet ${links.internet}. AC ${links.ac}.`;
+}
+
+export function reconnectLines(links, cols = 48, update = false) {
+  const title = update ? 'reconnecting after update'
+    : links?.seconds > 0 ? `reconnecting in ${links.seconds}s` : 'reconnecting';
+  const lines = [{ text:title.length < cols ? title : 'reconnecting', color:THEME.text }];
+  if (!links) return lines;
+  const reading = (name, state, ms) => {
+    const label = name + ' ' + state;
+    const timed = Number.isFinite(ms) ? label + ' ' + ms + ' ms' : label;
+    const color = state === 'online' ? THEME.string
+      : state === 'checking' || state === 'waiting' ? THEME.verb : 0xff857e;
+    return { text:timed.length < cols ? timed : label, color };
+  };
+  lines.push(reading('internet', links.internet), reading('AC', links.ac, links.ms));
+  return lines;
+}
+
 export const GROUND = 0x06080e; // (the dark a wrist's face drops a row to: wrist.mjs wristSkizz)
 const BAR = 0x0c1019, BAR_EDGE = 0x1c2334, BAND = 0x10141f, RED = 0x5a1020, BLUE = 0x102a6a, AXES = { x: 0xe5322d, y: 0x2fbf3a, z: 0x3a5bff };
 const X_LEFT = 16, X_RIGHT = 22, X_MID = 5; // (where the mark's X stands in it, in its own pixels: rax-mark.mjs)
@@ -72,7 +94,7 @@ export function signalStrength() {
     return level;
   };
 }
-export function noSignalFrame({ W, H, unit = 1, now, since = now, mild = false, cut = null, line = '' }) {
+export function noSignalFrame({ W, H, unit = 1, now, since = now, mild = false, cut = null, line = '', reconnect = null }) {
   const u = Math.max(1, unit), frame = Math.floor(now / (mild ? 250 : 33)), t = Math.max(0, now - since) / 1000;
   const rects = [], words = [];
   const rect = (x, y, w, h, c) => { if (w > 0 && h > 0) rects.push(Math.round(x), Math.round(y), Math.round(w), Math.round(h), c); };
@@ -152,7 +174,9 @@ export function noSignalFrame({ W, H, unit = 1, now, since = now, mild = false, 
     };
     row([['no signal', THEME.key]], big);
     const size = Math.min(2 * u, H / 125);
-    if (line.startsWith('searching for nearest ')) {
+    if (reconnect) {
+      for (const {text, color} of reconnectLines(reconnect)) row([[text, color]], size);
+    } else if (line.startsWith('searching for nearest ')) {
       const stats = line.split(', ').slice(1);
       const pulse = mild || Math.floor(now / 650) % 2 === 0;
       row([['searching', THEME.verb], [' for nearest', THEME.key]], size);
@@ -166,5 +190,6 @@ export function noSignalFrame({ W, H, unit = 1, now, since = now, mild = false, 
       row(line.split(', ').map((text, i) => [i ? ', ' + text : text, i ? THEME.head : THEME.verb]), size);
     }
   }
-  return { rects, words, key: `${frame}:${W}:${H}:${u}:${line}` };
+  const status = reconnect ? JSON.stringify(reconnect) : line;
+  return { rects, words, key: `${frame}:${W}:${H}:${u}:${status}` };
 }

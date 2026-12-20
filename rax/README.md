@@ -489,6 +489,21 @@ victim, claim a hit, supply a position or choose their simulation delta.
 | Transport | Ordered WebSocket for the full game stream. Optional unordered WebRTC/UDP for movement input, local-player reconciliation, confirmed ball kicks, stops, Raxball flight, and Obby landings and lifts. Ball and pad updates carry a world tick so late copies cannot rewind playback. |
 | Obby | Local movement drives the clang, light, stroke and release. The server checks every step in an input batch, shares each impact with the room and awards the summit. Run `node rax/test/obby-latency-browser.mjs` with Chrome and the server’s WebRTC dependency to test delayed, duplicate and lost packets. |
 
+Keep the page open through a Wi-Fi outage. After three seconds without a
+room snapshot, Rax shows the connection status over the last view. After
+six seconds it replaces the silent socket. A new socket has ten seconds
+to deliver its first snapshot. Retries continue until the room responds
+or the player leaves. Returning to the page or coming online prompts an
+immediate check.
+
+**Internet** reports whether the browser is offline or can reach an AC
+service or the asset CDN. **AC** shows the response time of AC's health
+endpoint. “No reply” means the check was inconclusive. Only a fresh room
+snapshot clears the reconnecting screen.
+
+Run `node rax/test/reconnect-browser.mjs` for a paired FF1 session in
+Chromium. Set `RAX_OUTAGE_MS=660000` to stay offline past the position limit.
+
 A living player keeps their position and facing through a normal reset.
 After a disconnect or deploy, the server restores the same verified account
 in the same room for up to ten minutes. Guest rooms use the issued guest

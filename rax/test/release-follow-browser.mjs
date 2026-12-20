@@ -85,7 +85,7 @@ try {
       speak(line) {
         sessionStorage.spoken = JSON.stringify([...JSON.parse(sessionStorage.spoken || '[]'), line.text]);
         line.onstart?.();
-        line.onboundary?.({ name:'word', charIndex:line.text.indexOf('say') });
+        line.onboundary?.({ name:'word', charIndex:line.text.indexOf('pad') });
         window.finishLine = () => line.onend?.();
       },
     } });
@@ -121,7 +121,7 @@ try {
   await page.route('**/release-voice/*', route => {
     requests.push(scene);
     if (scene !== 'c') return route.fulfill({ status:503 });
-    return route.fulfill({ json:{ text:'Now the banks rise.', mp3, starts } });
+    return route.fulfill({ json:{ text:'The banks now rise.', mp3, starts } });
   });
   await page.route('**/release-window', route => route.fulfill({ json: { active, reset: 0, reloadAt } }));
   await page.route(/\/view\.mjs\?v=/, async route => {
@@ -221,7 +221,7 @@ try {
   await page.waitForFunction(() => window.sung.length);
   await page.waitForFunction(() => window.lit.length && !releaseShown.caption);
   assert.deepEqual(await page.evaluate(() => window.lit), starts.map((_, said) =>
-    ({ release:true, text:'Now the banks rise.', speaker:'@jeffrey', said })));
+    ({ release:true, text:'The banks now rise.', speaker:'@jeffrey', said })));
   assert.deepEqual(await page.evaluate(async starts => {
     const { vowelSpan } = await import('/release-voice.mjs');
     const rms = a => Math.sqrt(a.reduce((sum, v) => sum + v*v, 0) / a.length);

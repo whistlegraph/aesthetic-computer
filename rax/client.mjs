@@ -90,6 +90,7 @@ import { bodyBox, direction, rayBox, airSprayPoint, wallDistance, surfaceHit, wa
 import { createView } from './view.mjs';
 import { compactCommand, movementChannel } from './movement-channel.mjs';
 import { Connection } from './connection.mjs';
+import { RoomRecovery } from './reconnect.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
 import { wristVideo } from './reel-player.mjs';
 import { REEL_FPS } from './reel-format.mjs';
@@ -126,7 +127,7 @@ import { ballCalls } from './ball-calls.mjs';
 import { prepareReleaseVoice } from './release-voice.mjs';
 import { ReleaseFollower, RejoinStatus, WorldCues } from './release-follow.mjs';
 import { releaseNotice as initialNotice } from './release-notice.mjs';
-import { signalStrength, SIGNAL, signalStep, signalCut, signalLine, retryIn } from './no-signal.mjs';
+import { signalStrength, signalStep, signalCut, reconnectNotice } from './no-signal.mjs';
 import { createPairDesk, ff1Player, ff1Artwork, secondPlayer, localSeat, leaveSplit, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
 import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
@@ -1912,78 +1913,39 @@ function skizzOf(now, lost) {
 let lastSeat = -1; // The seat held last time, for the next flight in.
 let cornerScale = 1, shownCornerScale = 1; // The curtain crosshair's breadth, which the room follows.
 let connectAttempts = 0,
-  healthPoll = null,
-  silentSince = null,
   down = false,
   dustedAt = 0,
   mouseAt = null, // The free mouse's last place on the canvas (CSS px), and when.
   cursorAim = false;
-// Down: the socket is closed, or it is open but the server has said nothing
-// for three seconds (a restart in progress, or the network gone).
-function netDown(now) {
-  if (parked || ws?.left) return false; // Left on purpose: not an outage.
-  if (ws && ws.readyState === WebSocket.CLOSED) return true;
-  const open = ws?.readyState === WebSocket.OPEN;
-  if (open && roomUpdate.joining && roomUTC(now) < roomUpdate.joinUntil + 500) return false;
-  const silent = open && connection.lastSnapshot !== null && now - connection.lastSnapshot > 3000;
-  if (silent && silentSince === null) {
-    silentSince = now;
-    logNet('no word from the server for 3 s', { bad: true });
-  } else if (!silent) silentSince = null;
-  return silent;
-}
-// While the socket is down, ask the server's health every two seconds and
-// rejoin as soon as it answers.
-// ⏳ (2026-12-06: the first ten seconds as they were, then longer between, to eight seconds: no-signal.mjs retryIn. `healthTries`: askings since the socket went that got no answer. An asking gives up after four seconds, where it used to wait as long as the browser would.)
-let healthTries = 0, healthAsking = false;
-function watchHealth(soon = false) {
-  if (healthPoll || healthAsking) return;
-  const ask = async () => {
-    healthPoll = null;
-    if (ws && ws.readyState !== WebSocket.CLOSED) return;
-    healthAsking = true;
-    try {
-      const r = await fetch(new URL('./health', location.href), { cache: 'no-store', signal: AbortSignal.timeout(4000) });
-      if (r.ok) {
-        const h = await r.json().catch(() => ({}));
-        logNet(`server up: ${String(h.revision || '').slice(0, 10)}, building ${h.building ?? '?'}`, { good: true });
-        // A replacement server and page should bring the player back just once.
-        // A plain network interruption still reconnects the existing socket.
-        if (h.pageBuild && !parked && ws?.readyState === WebSocket.CLOSED) {
-          release.observe(h.pageBuild);
-          // A compatible visual update can arrive on the next poll after reconnect.
-          if (release.target && (!release.live || h.pageLive?.base !== release.live.base) && !playingThroughUpdate()) {
-            const play = await releaseJSON('./release-window').catch(()=>null);
-            if (play?.active === false && !parked && ws?.readyState === WebSocket.CLOSED && release.take(h.pageBuild)) {
-              keepLook();
-              location.reload();
-              return;
-            }
-          }
+// The browser can leave a broken socket OPEN across a Wi-Fi change.
+const recovery = new RoomRecovery({
+  health: new URL('./health', import.meta.url), log: logNet,
+  paused: () => !!film || (roomUpdate.joining && ws?.readyState === WebSocket.OPEN && roomUTC() < roomUpdate.joinUntil + 500),
+  restarting: () => roomUpdate.expected,
+  async rejoin(health, current) {
+    // An incompatible release still waits for a safe break. A network
+    // interruption alone never reloads the page or loses the TV profile.
+    if (health?.pageBuild) {
+      release.observe(health.pageBuild);
+      if (release.target && (!release.live || health.pageLive?.base !== release.live.base) && !playingThroughUpdate()) {
+        const play = await releaseJSON('./release-window').catch(() => null);
+        if (!current()) return;
+        if (play?.active === false && release.take(health.pageBuild)) {
+          keepLook();
+          location.reload();
+          return;
         }
-        healthAsking=false;
-        if (!parked && ws?.readyState === WebSocket.CLOSED) connect();
-        return;
       }
-      logNet(`server answered ${r.status} (restarting?)`, { bad: true });
-    } catch (error) {
-      logNet(`server unreachable: ${String(error?.message || error).slice(0, 40)}`, { bad: true });
     }
-    healthAsking = false;
-    healthPoll = setTimeout(ask, retryIn(++healthTries, Math.random, roomUpdate.expected));
-  };
-  healthPoll = setTimeout(ask, soon ? 0 : retryIn(healthTries));
-}
-// 📡 The network is back, or the page is looked at again: ask now, and count from the start again.
-function retryNow() {
-  if (!ws || ws.readyState !== WebSocket.CLOSED || parked || ws.left || healthAsking) return;
-  clearTimeout(healthPoll); healthPoll = null; healthTries = 0;
-  watchHealth(true);
-}
+    connect();
+  },
+});
+const retryNow = () => recovery.wake();
 addEventListener('online', retryNow);
+addEventListener('pageshow', retryNow);
+addEventListener('offline', () => { if (recovery.links) recovery.checkLinks(true); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) retryNow(); });
-// 📡 No signal (no-signal.mjs; 2026-12-06, @jeffrey: "i dont even see why we should load the world while offline"): no socket open past its grace and no picture held, so no world is drawn. `signal`: { since, shown, cutAt }, stepped each frame.
-let signal = { since: null, shown: false, cutAt: null }, socketAt = 0, openedAfter = 0; // (`socketAt`: when the socket now held was asked for; `openedAfter`: how many sockets had been asked for when one last opened)
+let signal = { since: null, shown: false, cutAt: null };
 const controller = new Controller({ doubleView: !!view.toggleWorldGlass });
 // A kiosk can show the code before the browser exposes the first gamepad.
 const tvMode = () => !!(consoleMode || controller.id);
@@ -3542,7 +3504,7 @@ const agentSurface = createAgentSurface({
     const me = selfMember || members.find((m) => (seat >= 0 ? m.seat === seat : false)) || null;
     const named = (m) => (m?.handle ? `@${m.handle}` : m?.name || 'someone');
     return {
-      room, lifecycle: { startAt: worldCues.startAt, stopAt: worldCues.stopAt, updateAt: worldCues.updateAt, utc: roomUTC() }, voyage: platformSlab()?.ship && room===STAGE ? voyage(roomUTC()/1000) : null, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : null, connected: ws?.readyState === WebSocket.OPEN && !!snapshot && stale !== room,
+      room, lifecycle: { startAt: worldCues.startAt, stopAt: worldCues.stopAt, updateAt: worldCues.updateAt, utc: roomUTC() }, voyage: platformSlab()?.ship && room===STAGE ? voyage(roomUTC()/1000) : null, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : null, connected: !recovery.down && ws?.readyState === WebSocket.OPEN && !!snapshot && stale !== room,
       seat, player, eye: seat < 0 ? freecam : null, yaw, pitch, balloons: snapshot?.balloons,
       officePatrol: snapshot?.officePatrol?.participants.includes(seat) ? snapshot.officePatrol : null,
       ...(snapshot?.flower && {flower:snapshot.flower, flowerParts:flowerTargets(snapshot.flower, snapshot.tick/HZ)}),
@@ -3575,7 +3537,7 @@ const agentSurface = createAgentSurface({
       ],
       half: half(), edges: aloft(room) ? [] : openEdges() || [], neighbours: park?.neighbours || null,
       said: chatLog.slice(-8).map((c) => ({ at: c.at, name: c.handle ? `@${c.handle}` : c.name || 'someone', text: c.text })),
-      notice: updateStatus?.spoken || updateStatus?.text || notice,
+      notice: updateStatus?.spoken || updateStatus?.text || reconnectNotice(recovery.links) || notice,
       voice: voiceAsk?.on && !voiceAsk.captionsOnly ? { level: voiceAsk.level, words: voiceAsk.interim(performance.now()) } : null,
     };
   },
@@ -4013,7 +3975,6 @@ function connect(adopt = null) {
   connectAttempts++;
   logNet(adopt ? `stepping into room ${room} (its door was open)` : `connecting to room ${room} (try ${connectAttempts})`);
   ws = adopt ? adopt.socket : new WebSocket(url);
-  socketAt = performance.now();
   const socket = ws;
   movement?.close();
   movementEpoch = 0;
@@ -4108,10 +4069,10 @@ function connect(adopt = null) {
     if (socket === ws && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'arrive', passage }));
   });
   socket.onopen = () => {
-    if (socket === ws) { bootMark('open'); logNet('socket open', { good: true }); healthTries = 0; openedAfter = connectAttempts; }
+    if (socket === ws) { bootMark('open'); logNet('socket open', { good: true }); }
   };
   socket.onmessage = (e) => {
-    if (socket !== ws) return;
+    if (socket !== ws || socket.left) return;
     const messageAt = performance.now();
     const data = e.parsed ?? JSON.parse(e.data); // (parsed: a snapshot off the datagram lane)
     if (data.type === 'aesel-board') { setMissionBoard(data.board); return; }
@@ -4811,6 +4772,7 @@ function connect(adopt = null) {
     const simAt = simulationTime(latestAt);
     rounds.heard(data.bullets, seat, simAt);
     connection.snapshot(data.tick, latestAt, HZ * simulationRate);
+    recovery.picture(latestAt);
     history.push(data);
     history = history.slice(-64);
     // 🎞️ The last six seconds are kept, to be shown again (the replay, below); and 🩸 the floor's stains as the room has them.
@@ -5002,7 +4964,15 @@ function connect(adopt = null) {
     diagnostics.max('messageMaxMs', performance.now() - messageAt);
     stalls.handled(data.type, performance.now() - messageAt);
   };
-  socket.onclose = (e) => {
+  // A dead route may never finish the WebSocket close handshake. Run the
+  // normal room cleanup once, without waiting for a close event.
+  recovery.watch(() => {
+    socket.onmessage = socket.onopen = socket.onerror = socket.onclose = null;
+    try { socket.close(); } catch {}
+    disconnected();
+  });
+  socket.onclose = disconnected;
+  function disconnected(e) {
     calls(null);
     lane.close();
     if (socket !== ws) return;
@@ -5015,10 +4985,11 @@ function connect(adopt = null) {
     voxLeave();
     agentFlight.reset(); // (the room ends an agent's lane with the socket)
     setMicIdentity(null);
-    if (e?.code === 4003 || e?.code === 4005) { sfx.quiet(); document.title = 'rax · closed'; ws = null; sentAway = true; return; } // (🚪 sent away by the keeper: no coming back on its own)
+    if (e?.code === 4003 || e?.code === 4005) { recovery.stop(); sfx.quiet(); document.title = 'rax · closed'; ws = null; sentAway = true; return; } // (🚪 sent away by the keeper: no coming back on its own)
     sfx.quiet();
     notepatScreen.leave();
     if (parked || socket.left) {
+      recovery.stop();
       // Our own leave: drop the seat quietly; the room stays as it was seen.
       setSeat(-1);
       player = null;
@@ -5033,11 +5004,11 @@ function connect(adopt = null) {
       void peekRoom();
       return;
     }
-    logNet(`socket closed ${e.code}${e.reason ? ' ' + e.reason : ''}${e.wasClean ? '' : ' (not clean)'}`, { bad: true });
+    if (e) logNet(`socket closed ${e.code}${e.reason ? ' ' + e.reason : ''}${e.wasClean ? '' : ' (not clean)'}`, { bad: true });
     // Rejoin as soon as the room answers. The release poll handles changed pages independently.
-    watchHealth(!!worldCues.stopAt);
+    recovery.lost(!e || !!worldCues.stopAt);
     if (locked() && !(snapshot && wristOut)) document.exitPointerLock(); // (⌚ reading the wrist, the mouse stays its pointer through the outage: let go, the lock's end would read as Escape and put it away)
-    notice = e.reason || 'DISCONNECTED — CLICK TO REJOIN';
+    notice = e?.reason || 'DISCONNECTED — CLICK TO REJOIN';
     heardRoom = null;
     prompt.busy = false;
     owner = null;
@@ -5053,9 +5024,10 @@ function connect(adopt = null) {
     members = [];
     selfMember = null;
     dropPicture();
-  };
+  }
   socket.onerror = () => {
-    if (socket === ws) logNet('socket error', { bad: true });
+    if (socket !== ws) return;
+    logNet('socket error', { bad: true });
     notice = 'SERVER UNAVAILABLE — CLICK TO RETRY';
   };
 }
@@ -8257,7 +8229,7 @@ function step(now, xr) {
   const asleep = !padFocused && !document.hidden && sheetOpen && !touch.active && !COARSE && !xr;
   const elapsed = Math.max(0, (now - last) / 1000);
   const worldClock = roomUTC(now);
-  if (release.reloadAt && (!release.pushed || parked || ws?.readyState === WebSocket.OPEN) &&
+  if (!recovery.down && release.reloadAt && (!release.pushed || parked || ws?.readyState === WebSocket.OPEN) &&
       release.due(worldClock, playingThroughUpdate()) && release.take()) {
     keepLook();
     location.reload();
@@ -8288,17 +8260,21 @@ function step(now, xr) {
   }
   // Down (socket dead or the server silent): every menu closes, the pad is
   // ignored and the HUD rests; only the way back to the paper stays open.
-  down = netDown(now);
+  down = recovery.down && !recovery.paused();
   try { (tvWindow().raxPadTints ??= {})[localSeat] = selfMember?.handle ? ownPadColour : undefined; } catch {} // 🎨 this view's player's pad colour, for the strip that names every pad (view.mjs)
-  // 📡 (And with no signal: the screen is up in place of the world. A pad is still heard there, for START; a flight in is not begun under it, so the first picture cuts straight in; a socket ten seconds in opening is given up, and the server asked again.)
-  // A socket without a first snapshot still needs the offline fallback.
-  const awaitingPicture = revealTrip != null && !snapshot;
-  signal = signalStep(signal, { now, wanted: sheetOpen && !!ws && !parked && !ws.left && !held && !xr && !film, open: !awaitingPicture && ws?.readyState === WebSocket.OPEN, closed: ws?.readyState === WebSocket.CLOSED, pictured: !!snapshot, online: navigator.onLine !== false });
-  if (signal.shown !== (canvas.dataset.signal === 'none')) canvas.dataset.signal = signal.shown ? 'none' : 'found'; // (said on the canvas, for a test or a script to read)
+  // Hold the last view on a dropout. Without a first picture, keep the
+  // no-signal screen up until the room actually sends one.
+  signal = signalStep(signal, { now, wanted: sheetOpen && !!ws && !parked && !ws.left && !held && !xr && !film,
+    open: !!snapshot && ws?.readyState === WebSocket.OPEN, closed: ws?.readyState === WebSocket.CLOSED,
+    pictured: !!snapshot, online: navigator.onLine !== false });
+  if (signal.shown !== (canvas.dataset.signal === 'none')) canvas.dataset.signal = signal.shown ? 'none' : 'found';
   if (signal.shown) {
     flightStarted = null;
-    if (ws.readyState === WebSocket.CONNECTING && now - socketAt > SIGNAL.stuck) ws.close();
+    recovery.checkLinks();
   }
+  const reconnect = (down || signal.shown) && recovery.links ? {
+    ...recovery.links, seconds: recovery.retryAt ? Math.max(0, Math.ceil((recovery.retryAt - now) / 1000)) : 0,
+  } : null;
   if (down || signal.shown) {
     if (radial.open) radial.close();
     if (prompt.open) prompt.open = false;
@@ -10693,11 +10669,11 @@ function step(now, xr) {
     peerWarpAmount: peerWarpHint.amount,
     builder,
     builderNames,
-    netLog,
-    connected: !down, // connecting counts; a dead or long-silent socket shows the log
+    netLog, reconnect,
+    connected: !down,
     offline: sheetOpen && down, outageAge: worldCues.stopAt ? Math.max(0, worldClock - worldCues.stopAt) : null,
     // 📡 (the screen in place of the world; or, briefly after, the fade over the first picture)
-    noSignal: signal.shown ? { since: signal.since, mild: reducedMotion.matches, hint: sheetShown, line: signalLine({ tries: connectAttempts - openedAfter + healthTries, seconds: (now - signal.since) / 1000, online: navigator.onLine !== false }) }
+    noSignal: signal.shown ? { since: signal.since, mild: reducedMotion.matches, hint: sheetShown, reconnect }
       : signalCut(signal, now) !== null && !reducedMotion.matches ? { cut: signalCut(signal, now) } : null,
     silence: roomDistortion(loss, now, reducedMotion.matches),
     wristSkizz: (skizzNow = skizzOf(now, loss)), wristHeld: wristOut && down && stale === room && sheetOpen && sheetShown && !xr && !film, // (⌚ `bare` hides the wrist with the panels; not one that was up when the room went)
@@ -10872,8 +10848,10 @@ function changeSheet(open, live = false) {
     if (locked()) document.exitPointerLock();
     if (!live) {
       sfx.quiet();
+      parked = true;
+      recovery.stop();
       if (ws && ws.readyState !== WebSocket.CLOSED) {
-        parked = ws.left = true;
+        ws.left = true;
         ws.close(1000,'left');
       }
     }

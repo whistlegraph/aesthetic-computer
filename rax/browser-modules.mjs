@@ -33,7 +33,7 @@ export const browserModules = [
   'objects',
   'object-language', 'goo',
   'prompt',
-  'connection',
+  'connection', 'reconnect',
   'account',
   'agent',
   'agent-flight',
