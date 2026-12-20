@@ -88,6 +88,26 @@ test('game stones have neutral seams and stay behind the skating surface', () =>
   assert.ok(switchDrawn);
 });
 
+test('the rocket mark lights in reach and while reserved, but stays hidden during another game', () => {
+  const draw = rocketStone();
+  function panel(duel,enabled=true,near=false) {
+    let mesh;
+    draw(m=>{ mesh=m; },duel,enabled,near);
+    return mesh;
+  }
+  const idle=panel(), near=panel(null,true,true), blank=panel(null,false,true);
+  assert.ok(blank.length<idle.length);
+  assert.equal(near.length,idle.length);
+  let color=false;
+  for (let i=3;i<idle.length;i+=6) {
+    assert.equal(idle[i],idle[i+1]);
+    if (near[i]!==near[i+1]) color=true;
+  }
+  assert.ok(color);
+  assert.equal(panel({kind:'rocket'}),near);
+  assert.equal(panel({kind:'rocket',result:{winner:1}}),idle);
+});
+
 test('stone texture bands decode into reusable corner coordinates without rounding', () => {
   const out = new Float64Array(6);
   for (let band = -1; band <= 16; band++) {

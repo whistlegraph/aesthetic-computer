@@ -113,26 +113,30 @@ export const rocketSocket = southwest.socket;
 
 export function rocketStone(texture) {
   const plain = southwest.plug(texture);
-  const rocket = southwest.plug(texture,({tri,quad,mark})=>{
+  // Like the heads panel, the carving takes on colour within reach.
+  const icon = lit => southwest.plug(texture,({tri,quad,mark})=>{
+    const hull=lit ? 0xfff7df : STONE_INK, fins=lit ? 0xff502b : STONE_INK;
     // Cut the window out of the hull so the same stone shows through it.
     const point = (x,y)=>mark(.8*x+.6*y-.05,.8*y-.6*x);
-    tri(point(-.18,.38),point(.18,.38),point(0,.7),STONE_INK);
+    tri(point(-.18,.38),point(.18,.38),point(0,.7),fins);
     for (const side of [-1,1]) {
       const p = (x,y)=>point(side*x,y);
       const rows = [[.38,.18,0],[.26,.22,0],[.22,.23,.08],[.15,.24,.11],
         [.08,.24,.08],[.04,.24,0],[-.27,.19,0]];
       for (let i=1; i<rows.length; i++) {
         const [a,b,c]=rows[i-1], [d,e,f]=rows[i];
-        quad(p(c,a),p(b,a),p(e,d),p(f,d),STONE_INK);
+        quad(p(c,a),p(b,a),p(e,d),p(f,d),hull);
       }
-      tri(p(.231,-.02),p(.18,-.27),p(.45,-.43),STONE_INK);
+      tri(p(.231,-.02),p(.18,-.27),p(.45,-.43),fins);
     }
-    quad(point(-.12,-.27),point(.12,-.27),point(.16,-.36),point(-.16,-.36),STONE_INK);
-    tri(point(-.11,-.43),point(.11,-.43),point(0,-.71),STONE_INK);
+    quad(point(-.12,-.27),point(.12,-.27),point(.16,-.36),point(-.16,-.36),lit ? 0x263953 : STONE_INK);
+    tri(point(-.11,-.43),point(.11,-.43),point(0,-.71),lit ? 0xffc32e : STONE_INK);
   });
-  return (draw,duel,enabled=true) => {
+  const idle=icon(false), ready=icon(true);
+  return (draw,duel,enabled=true,near=false) => {
     if (!enabled) return draw(plain,0,0,0);
-    southwest.press(draw,rocket,duel?.kind==='rocket' && !duel.result ? 1 : 0);
+    const active=duel?.kind==='rocket' && !duel.result;
+    southwest.press(draw,near || active ? ready : idle,active ? 1 : 0);
   };
 }
 

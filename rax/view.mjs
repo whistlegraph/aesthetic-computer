@@ -6188,7 +6188,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           drawHeadsStone(nudged('flying-heads', stoneNormals.heads), stoneEnabled(bowlScheme, 'flying-heads'),
             readyStone === 'flying-heads', bowlScheme === 'flying-heads');
           drawRack(nudged('saber', stoneNormals.saber),duel,stoneEnabled(bowlScheme, 'saber'));
-          drawRocketStone(nudged('rocket',stoneNormals.rocket),duel,stoneEnabled(bowlScheme,'rocket'));
+          drawRocketStone(nudged('rocket',stoneNormals.rocket),duel,stoneEnabled(bowlScheme,'rocket'),readyStone==='rocket');
           drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
           padInk=drawObby(nudged('obby', stoneNormals.obby), obby, obbyTick, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
