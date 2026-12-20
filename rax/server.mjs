@@ -1581,7 +1581,7 @@ export function createRaxServer({
       const rows = wirePace.filter((r) => r.at >= since), loop = loopStalls.filter((r) => r.at >= since);
       res
         .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-        .end(JSON.stringify({ minutes, lanes: lanes.size, pages: wireSummary(rows, loop), loop, causes: stallCauses(loop),
+        .end(JSON.stringify({ minutes, lanes: lanes.size, pages: wireSummary(rows, loop), loop, causes: stallCauses(loop), rowCount: rows.length,
           ...(url.searchParams.get('rows') !== '0' && { rows }) })); // (?rows=0: the lines a page and the late clocks alone)
       return;
     }

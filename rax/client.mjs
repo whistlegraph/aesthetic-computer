@@ -77,7 +77,7 @@ import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
 import { BARE_STAGE, HZ, DT, SWIM_TICKS, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, sampleWaveItems, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
-import { WireWatch, browserFamily } from './wire.mjs';
+import { WireWatch, browserFamily, engineNames } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud, shownCast } from './presentation.mjs';
 import { trackMotion } from './hop-preview.mjs';
@@ -8273,7 +8273,7 @@ function frame(now, xr) {
   const wireRow = wire.tick(now);
   if (wireRow && wireWatched && ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 2048)
     send({ type: 'wire-pace', ...wireRow, agent: AGENT, ...(Number.isFinite(connection.rtt) && { rtt: connection.rtt }),
-      ...(wireRow.udp && Number.isFinite(connection.udpRtt) && { rttUdp: connection.udpRtt }), ...(endedWas && { ended: endedWas }) }) && (endedWas = null);
+      ...(wireRow.udp && Number.isFinite(connection.udpRtt) && { rttUdp: connection.udpRtt }), ...(endedWas && { ended: endedWas }), ...(AGENT === 'other' && { engine: engineNames(navigator.userAgent) }) }) && (endedWas = null);
   const gpu = canvas.raxStats?.gpu;
   view.sampleQuality(now, !xr && stalls.watched && sheetShown && sheetOpen, drawStats?.cpuMs || 0,
     gpu?.max || 0, gpu?.queued || 0);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WireWatch, wireRow, wireSummary, WIRE_REPORT_MS, stallCause, stallCauses } from '../wire.mjs';
+import { WireWatch, wireRow, wireSummary, WIRE_REPORT_MS, stallCause, stallCauses, engineNames } from '../wire.mjs';
 import { BodyTracks, bodyRows, bodyRowsFor, interpolate, BODY_ROWS } from '../net.mjs';
 import { SeatClocks } from '../presentation.mjs';
 import { watch, LINKS } from './netcode-watch.mjs';
@@ -294,4 +294,14 @@ test('a stop of the server’s is named by what filled half of it', () => {
   assert.equal(stallCause({ gap: 120, own: 100 }), 'the turn before'); // (a record from before the parts were counted)
   assert.equal(stallCause({ gap: 400, own: 3 }), 'off the record');
   assert.deepEqual(stallCauses([{ gap: 300, held: 'join', heldMs: 280 }, { gap: 400, own: 3 }, { gap: 200, held: 'join', heldMs: 150 }]), { join: 2, 'off the record': 1 });
+});
+
+test('a browser no family names says what it is made of, by product names alone', () => {
+  const inApp = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 400.0.0.1 (iPhone16,2; en_US)';
+  assert.equal(engineNames(inApp), 'Mozilla AppleWebKit Mobile');
+  assert.equal(engineNames('node'), '');
+  assert.equal(wireRow({ ms: 5000, agent: 'other', engine: engineNames(inApp) }).engine, 'Mozilla AppleWebKit Mobile');
+  assert.equal(wireRow({ ms: 5000, agent: 'chrome', engine: 'Mozilla Chrome' }).engine, undefined); // (a known family needs no more said)
+  assert.equal(wireRow({ ms: 5000, agent: 'other', engine: 'Mozilla/5.0 (iPhone16,2; private)' }).engine, undefined);
+  assert.equal(wireSummary([wireRow({ ms: 5000, ws: 300, agent: 'other', engine: 'Mozilla AppleWebKit Mobile' }, { at: 1, session: 'a' })])[0].engine, 'Mozilla AppleWebKit Mobile');
 });

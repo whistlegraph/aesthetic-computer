@@ -166,10 +166,10 @@ async function raxWalks({ hours = 24, visit, points = 600, audienceOnly = false 
 async function raxWire({ minutes = 15, rows = false } = {}) {
   minutes = Number(minutes);
   if (!Number.isFinite(minutes) || minutes < 1 || minutes > 1440) throw new Error("minutes must be 1..1440");
-  const res = await fetch(`https://aesthetic.computer/rax/wire?minutes=${Math.round(minutes)}`, { headers: { "cache-control": "no-store" }, signal: AbortSignal.timeout(15_000) });
+  const res = await fetch(`https://aesthetic.computer/rax/wire?minutes=${Math.round(minutes)}${rows ? "" : "&rows=0"}`, { headers: { "cache-control": "no-store" }, signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`rax /wire answered ${res.status}${res.status === 404 ? " (not rolled out on lith yet)" : ""}`);
   const data = await res.json();
-  return rows ? data : { ...data, rows: undefined, rowCount: data.rows.length };
+  return rows ? data : { ...data, rows: undefined, rowCount: data.rowCount ?? data.rows?.length };
 }
 
 // 🎨 No Paint
@@ -661,10 +661,10 @@ const TOOLS = [
   },
   {
     name: "rax_wire",
-    description: "How rax's network lanes behaved for each page lately, from the rax server's own telemetry (rax/wire.mjs): per page (a visit, no handles) the snapshots a second over the ordered WebSocket, how late they landed against the server's 60 Hz grid (p95, worst), how many late ones the wire held up versus a long frame on that page ('here'), the long frames a second, whether the unordered WebRTC datagram lane was open, the share of other bodies' ticks it brought before the socket and by how many ms, how often and how far the server corrected the page's own body, how far behind others were drawn, datagrams the server dropped for budget, RTT, and a verdict (clean / the wire / this machine / both). Also the server's own late-clock stalls. Pass rows for every five-second row. Read-only.",
+    description: "How rax's network lanes behaved for each page lately, from the rax server's own telemetry (rax/wire.mjs): per page (a visit, no handles) the snapshots a second over the ordered WebSocket, how late they landed against the server's 60 Hz grid (p95, worst), how many late ones the wire held up versus a long frame on that page ('here'), the long frames a second, whether the unordered WebRTC datagram lane was open, the share of other bodies' ticks it brought before the socket and by how many ms, how often and how far the server corrected the page's own body, how far behind others were drawn, datagrams the server dropped for budget, RTT on the socket and on the datagram lane, what kind of page it is (seat / trial / drone / ff1 / watch), how its connection before this one ended (restart / release / reload / dropped / closed / timed-out), for an unrecognized browser the product names of its engine, and a verdict (clean / the wire / the server / every page at once / this machine / both). Also the server's own late-clock stalls, each with what it was made of (the ticks its turn ran, step and send ms, the longest named piece of work between turns, the longest garbage collection), and a count by cause. Rows are kept through server restarts. Pass rows for every five-second row. Read-only.",
     annotations: { readOnlyHint: true, destructiveHint: false },
     inputSchema: { type: "object", additionalProperties: false, properties: {
-      minutes: { type: "number", minimum: 1, maximum: 1440, description: "Lookback minutes; default 15 (the server keeps the newest 1000 rows)" },
+      minutes: { type: "number", minimum: 1, maximum: 1440, description: "Lookback minutes; default 15 (the server keeps the newest 6000 rows, about a day at most)" },
       rows: { type: "boolean", description: "Include every five-second row" },
     } },
   },

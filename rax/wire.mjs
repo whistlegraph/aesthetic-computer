@@ -230,6 +230,13 @@ export function browserFamily(ua) {
   if (/chrome|chromium|crios/i.test(ua)) return 'chrome';
   return /safari/i.test(ua) ? 'safari' : 'other';
 }
+// A browser none of the families above names says what it is made of: the product names of its user agent, without their
+// versions ("Mozilla AppleWebKit Mobile Instagram"). Never the whole string: names only, six at most.
+export function engineNames(ua) {
+  const names = [];
+  for (const [, name] of String(ua || '').matchAll(/([A-Za-z][A-Za-z.]{1,23})\//g)) if (!names.includes(name) && names.length < 6) names.push(name);
+  return names.join(' ').slice(0, 60);
+}
 // What sort of page a row is from, as the server knows it (never who): a body
 // in a seat, a guest's trial, a drone, an FF1's screen, or someone looking on.
 export const WIRE_KINDS = ['seat', 'trial', 'drone', 'ff1', 'watch'];
@@ -263,6 +270,7 @@ export function wireRow(data, { at = Date.now(), session = '', revision = '', ki
   const row = { at, session, revision };
   if (WIRE_KINDS.includes(kind)) row.kind = kind;
   if (WIRE_ENDS.includes(data.ended)) row.ended = data.ended;
+  if (data.agent === 'other' && typeof data.engine === 'string' && /^[A-Za-z. ]{1,60}$/.test(data.engine)) row.engine = data.engine;
   for (const k of WIRE_NUMBERS) {
     const v = data[k];
     if (Number.isFinite(v) && v >= 0) row[k] = Math.min(600000, Math.round(v));
@@ -318,6 +326,7 @@ export function wireSummary(rows, loop = []) {
     s.server += server; s.shared += shared;
     if (row.kind) s.kind = row.kind;
     if (row.ended) s.ended = row.ended;
+    if (row.engine) s.engine = row.engine;
     s.from = Math.min(s.from, row.at); s.to = Math.max(s.to, row.at); s.rows++; s.seconds += (row.ms || 0) / 1000;
     for (const k of ['ws', 'wire', 'own', 'long', 'frames', 'first', 'wsFirst', 'stale', 'bodiesIn', 'fixes', 'fixUdp', 'guessed', 'srvSent', 'srvDropped']) s[k] += row[k] || 0;
     for (const k of RECOVERY) if (Number.isFinite(row[k])) s[k] = (s[k] || 0) + row[k];
@@ -332,7 +341,7 @@ export function wireSummary(rows, loop = []) {
   return [...by.values()].map((s) => {
     const late = s.wire + s.own, minutes = Math.max(s.seconds / 60, 1 / 60);
     return {
-      session: s.session, agent: s.agent, ...(s.kind && { kind: s.kind }), ...(s.ended && { after: s.ended }), from: s.from, to: s.to, seconds: Math.round(s.seconds),
+      session: s.session, agent: s.agent, ...(s.kind && { kind: s.kind }), ...(s.ended && { after: s.ended }), ...(s.engine && { engine: s.engine }), from: s.from, to: s.to, seconds: Math.round(s.seconds),
       snapshotsPerSecond: Math.round(s.ws / Math.max(1, s.seconds)), late95: median(s.late95), lateMax: s.lateMax,
       lateWire: s.wire, lateOwn: s.own, lateServer: s.server, lateShared: s.shared, longFramesPerSecond: +(s.long / Math.max(1, s.seconds)).toFixed(1),
       ...(s.rtc && { rtcState: s.rtc.rtcState, rtcReason: s.rtc.rtcReason,
