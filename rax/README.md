@@ -634,6 +634,10 @@ The 56 stones around the bowl form a piano. Stand on a stone to hold
 its note. Spray paint on the walkway to tint the light it casts up onto
 you. The glow fades when the last player steps off.
 
+Aim straight up with a spray can and release. Drops fall back onto
+the painted pixels. Look up under the shower in first person to catch
+a few on your visor. They slide off in under two seconds.
+
 On a busy roof, `bowl-stream.mjs` starts with a 184 × 184 WebP preview. If sharp or the
 browser decoder is unavailable, the same grid travels as gzip. Preview
 pixels have revision zero and never serve as a base for shared strokes.

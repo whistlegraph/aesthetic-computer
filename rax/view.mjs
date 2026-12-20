@@ -29,7 +29,7 @@ import { bowlFocus } from './bowl-stream.mjs';
 import { fallingInk } from './bowl-drop.mjs';
 import { LensWater } from './lens-water.mjs';
 import { WaterMotion, contactLevelAt } from './water-motion.mjs';
-import { SprayCloud, drawSprayReticle } from './spray-particles.mjs';
+import { SprayCloud, SprayVisor, drawSprayReticle } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, GLOW_INK, SPRAY_INK, sprayInk, washNozzle } from './skate-bowl.mjs';
 import { glassTexture, glowStones } from './glow-stones.mjs';
 import { bowlLights, bowlVolumes } from './bowl-light.mjs';
@@ -2507,7 +2507,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return { lattice: SMOKE_GRAINS.map((grain) => SMOKE.levels.map((d) => smokePicture(n, lobes, inks, d, grain))), clear: Array.from({ length: SMOKE_STEPS }, (_, k) => smokeClear(n, lobes, inks, SMOKE_FADE ** k, 20)) };
   };
   const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map((c, n) => smokeModel(c, n));
-  const sprayCloud = new SprayCloud();
+  const sprayCloud = new SprayCloud(), visor = new SprayVisor();
   const bowlDye = new BowlDye();
   let dyePipe, pipeCycle, washFilter, filterInk;
   // 🦷 An enemy with a body of its own (enemies.mjs): its KidLisp, compiled once for each stage of it, and drawn as a built thing is.
@@ -8412,10 +8412,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // One opaque mesh for all cans. Each reflection sees the same grains.
     let aerosol = 0, reflectedMist = 0;
+    const inVisor = roomKey===STAGE && seat>=0 && tracking && me.alive && !me.skyEntry &&
+      !third && !headset && !docked && !deckIn && !replaying && !watchOnly && !blueprint && !submerged;
+    const glass = visor.frame(now,inVisor ? eye : null,projector,me?.life);
     if (blueprint || roomKey !== STAGE) sprayCloud.clear();
     else if (sprayCloud.grains.length) {
       const cloud = model(({box}) => {
-        aerosol = sprayCloud.draw(now, sprayHalf, box);
+        aerosol = sprayCloud.draw(now, sprayHalf, box, glass);
       });
       if (aerosol) {
         draw(cloud,0,0,0,0,0,1,0,false);
@@ -13533,6 +13536,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       filmActors = null;
       smokeShown.length = 0;
     }
+    if (visor.spots.length) {
+      const flecks=model(pen=>visor.draw(pen,Math.min(W,H),reducedMotion?.matches));
+      projector.overlay(flecks,W,H,true,.72*Math.min(1,(1850-now+visor.last)/450));
+    }
     if (lostLens && !xr) lostPicture(W,H,now);
     else if (lensMark) {
       const age = Math.max(0,(now-lensMark.born)/lensLife);
@@ -13794,7 +13801,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Local inspection only; no telemetry, labels or DOM overlays.
     canvas.raxStats = {
       paintDrop: paintDrop?.progress, paintLoading: !!paintedBowl?.loading,
-      reflectedMist, lostLens:!!lostLens, lensPaint:!!lensMark, wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size, wetPaint:paintedBowl?.pending?.size, aerosol,
+      reflectedMist, visorDrops:visor.spots.length, lostLens:!!lostLens, lensPaint:!!lensMark, wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size, wetPaint:paintedBowl?.pending?.size, aerosol,
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount,

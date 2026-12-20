@@ -35,7 +35,7 @@ try {
   await p.waitForFunction(()=>window.raxDebug?.().seat>=0 && raxDebug().orbitMix===0);
   const seat=await p.evaluate(()=>raxDebug().seat);
   const m=app.rooms.get(STAGE).match;
-  m.now=()=>Date.UTC(2026,11,13)+(SEA_PERIOD+75)*1000;
+  m.now=()=>Date.UTC(2026,11,13)+(SEA_PERIOD+99)*1000;
   m.washAshore(0,m.now()/1000);
   const can=[...m.items.values()].find(i=>i.kind==='spraypaint');
   can.holder=seat;
@@ -61,6 +61,18 @@ try {
   await p.mouse.up({button:'right'});
   assert.equal(await p.evaluate(()=>raxDebug().locked),false);
   await wait(()=>m.bowlPaint.tiles.size>0 && !can.sprayTip,'land after release');
+  await p.evaluate(()=>rax.look({yaw:0,pitch:85}));
+  await delay(320);
+  await p.keyboard.down('KeyF');
+  await wait(()=>can.sprayTip?.arc?.paint,'overhead fall');
+  assert.ok(Math.hypot(can.sprayTip.arc.x,can.sprayTip.arc.z+6)<.1);
+  assert.equal(await p.evaluate(()=>document.querySelector('#game').raxStats.visorDrops),0);
+  await delay(420);
+  await p.keyboard.up('KeyF');
+  await wait(()=>!can.sprayTip,'release overhead');
+  await p.waitForFunction(()=>document.querySelector('#game').raxStats.visorDrops>0,null,{timeout:5500});
+  await shot('visor');
+  await p.waitForFunction(()=>!document.querySelector('#game').raxStats.visorDrops,null,{timeout:5500});
   await p.evaluate(()=>rax.look({yaw:0,pitch:-30}));
   await p.keyboard.down('KeyZ');
   await p.keyboard.press('ArrowDown');
@@ -96,7 +108,7 @@ try {
   await wait(()=>!can.sprayTip,'finger release');
   assert.equal(can.holder,seat);
   assert.deepEqual(errors,[]);
-  console.log('Nozzle, size, delayed paint, keyboard, mouse, controller and two-finger controls passed.');
+  console.log('Nozzle, size, delayed paint, visor, keyboard, mouse, controller and two-finger controls passed.');
 } finally {
   await browser?.close();
   await app.close();

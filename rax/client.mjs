@@ -7,7 +7,7 @@ import { promptLayer, turnPaper } from './prompt-layer.mjs';
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
-import { sprayFlight } from './spray-flight.mjs';
+import { activeLaunch, sprayFlight, sprayTarget } from './spray-flight.mjs';
 import { sprayShape, spraySettings, bowlHeight, bowlPaintRay, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, sprayInk, canRideAndPaint, washNozzle } from './skate-bowl.mjs';
 import { BowlPaint, LocalBowlPaint } from './bowl-paint.mjs';
 import { bowlFocus, loadBowl, openBowl } from './bowl-stream.mjs';
@@ -5218,7 +5218,7 @@ function markOnBowl(pointer) {
   // Keep aiming along the actual sight line when no paintable surface is in reach.
   const eye=view.aimOrigin(), ray=pointer ? view.aimRay(pointer.x,pointer.y) : view.aimForward();
   if (!eye || !ray) return null;
-  const target=along(eye,ray,SPRAY_REACH);
+  const target=sprayTarget(eye,ray,player,SPRAY_REACH);
   return airSprayPoint(player,target,half(),[...fixedBoxes(),...objectBoxes(solids(),(snapshot?.tick || 0)/HZ)]);
 }
 function chalkContact(at,stone) {
@@ -9651,8 +9651,11 @@ function step(now, xr) {
           const hit=sprayEye(player,at,members,i=>i===seat ? player : snapshot?.players[i],worldClock/1000,half(),offlineEyes);
           const tip=sprayShape(player,hit?.tip ?? at,sprayCap);
           if (tip.air && !hit && !washing) {
-            const walls=fixedBoxes();
-            tip.arc=sprayFlight(player,tip,half(),[...walls,...objectBoxes(solids(),(snapshot?.tick||0)/HZ)],sprayWalk(walls));
+            tip.arc=activeLaunch(tip,seq+seat,can.sprayTip,chalkLocal.at(-1));
+            if (!tip.arc) {
+              const walls=fixedBoxes();
+              tip.arc=sprayFlight(player,tip,half(),[...walls,...objectBoxes(solids(),(snapshot?.tick||0)/HZ)],sprayWalk(walls),seq+seat);
+            }
           }
           if (washing) {
             // Only the room has the complete source pixels for a pressure pass.
@@ -9663,7 +9666,8 @@ function step(now, xr) {
             if (!chalkLocal.length || chalkLocal.at(-1).air) bowlPaint.last=null;
             bowlPaint.preview(now,tip,sprayInk(can.sprayColor,seq),sentSeq+seat,range,seq);
           }
-          chalkLocal = [{...tip,ink:washing ? washNozzle(can.id).ink : sprayInk(can.sprayColor,seq), ...(washing ? {washing:true} : {})}];
+          const stroke=Number.isInteger(tip.arc?.seed) ? tip.arc.seed-seat : seq;
+          chalkLocal = [{...tip,ink:washing ? washNozzle(can.id).ink : sprayInk(can.sprayColor,stroke), ...(washing ? {washing:true} : {})}];
           sfx.spray(at.pressure ?? 1);
           return {...at,...spraySettings(sprayCap)};
         }

@@ -83,6 +83,42 @@ function decode(text) {
 export const sprayRadius = (distance,pressure=1,size=0) => Math.min(1.45,
   (.082+.056*distance+.045*Math.max(0,distance-3))*(.65+.35*pressure)*sprayWidth(size));
 
+// A falling grain and the stroke on the server use this same mask.
+function sprayAmount(u,v,t,seed,pressure,density) {
+  if (t>=1) return 0;
+  const grain=hash(u,v,seed), mist=(1-t*t)**1.5;
+  if (grain>(.15+1.12*mist)*density) return 0;
+  return Math.round((38+176*mist)*pressure*(.84+.32*grain));
+}
+
+// Pick the centre of an inked pixel of a single airborne dab. Sampling a
+// few candidates avoids rasterizing a whole brush for each particle.
+export function landingPixel(arc,tip,radius) {
+  const {x,z,seed,distance}=arc;
+  const frame=bankFrame(x,z,radius+.02), mid=PAINT_SIZE/2;
+  const k=scale*paintScale(Math.hypot(x,z));
+  const pressure=(tip.pressure ?? 1)*.65, density=1/(1+.25*Math.max(0,distance-3));
+  const angle=arc.angle ?? tip.angle, fan=Number.isFinite(angle);
+  const c=fan ? Math.cos(angle) : 1, s=fan ? Math.sin(angle) : 0;
+  return (a,r)=>{
+    for (let i=0;i<10;i++,a+=2.4,r*=.84) {
+      const wide=r*Math.cos(a), short=r*Math.sin(a)/(fan ? 3 : 1);
+      const u=Math.floor(mid+(x+c*wide-s*short)*k);
+      const v=Math.floor(mid+(z+s*wide+c*short)*k);
+      const mx=(u+.5-mid)/scale, mz=(v+.5-mid)/scale;
+      const q=Math.hypot(mx,mz), inv=groundScale(q), reach=q*inv;
+      if (reach>WALK.outer) continue;
+      const px=mx*inv, pz=mz*inv;
+      const offset=frame ? extraRun(reach)-frame.base : 0;
+      const dx=px-x+offset*(frame?.nx ?? 0), dz=pz-z+offset*(frame?.nz ?? 0);
+      const across=fan ? dz*c-dx*s : 0;
+      const d=Math.sqrt(dx*dx+dz*dz+8*across*across);
+      if (sprayAmount(u,v,d/radius,seed,pressure,density)) return {x:px,z:pz};
+    }
+    return null;
+  };
+}
+
 // Use the first contact as the anchor so a slow sweep can't build a run.
 // Both the local preview and the room measure elapsed seconds, not frame count.
 export function wetSpray(owner, point, time, continuous) {
@@ -310,16 +346,8 @@ export class BowlPaint {
     const density = 1/(1+.25*Math.max(0,distance-3));
     // Finish with the main stroke so the room replicates both in one revision.
     if (run) this.drip(run,color);
-    this.segmentPixels(from || to,to,radius,color,'normal',(u,v,d)=>{
-      const t = d/radius;
-      if (t>=1) return;
-      const grain = hash(u,v,seed);
-      const mist = (1-t*t)**1.5;
-      if (grain > (.15+1.12*mist)*density) return;
-      // A wet center on contact, with room in the feathered edge for
-      // successive passes to build both coverage and opacity.
-      return Math.round((38+176*mist)*pressure*(.84+.32*grain));
-    }, run ? ['spray',from,to,color,seed,distance,run] : ['spray',from,to,color,seed,distance]);
+    this.segmentPixels(from || to,to,radius,color,'normal',
+      (u,v,d)=>sprayAmount(u,v,d/radius,seed,pressure,density), run ? ['spray',from,to,color,seed,distance,run] : ['spray',from,to,color,seed,distance]);
   }
   chalk(from, to, swatch, seat, speed = 2, pressure = 1, previousPressure = pressure) {
     const red = Math.round((swatch >> 16) * 0.64 + 255 * 0.36);

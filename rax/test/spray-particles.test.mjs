@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SprayCloud } from '../spray-particles.mjs';
+import { SprayCloud, SprayVisor } from '../spray-particles.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
 import { model, boxesOf } from '../paint.mjs';
 
@@ -83,4 +83,48 @@ test('a paused renderer resumes without a backlog and room changes clear the clo
   cloud.clear();
   assert.equal(sample(cloud,60001).length,0);
   assert.equal(cloud.nozzles.size,0);
+});
+
+test('a first-person visor catches only descending paint, even across a frame longer than the impact',()=>{
+  const visor=new SprayVisor(), cloud=new SprayCloud();
+  const eye={x:0,y:1.7,z:0}, axes={forward:[0,1,0],right:[1,0,0],up:[0,0,1]};
+  const drop={arc:true,tail:.085,born:0,flight:1,x:0,y:1.7,z:0,dx:0,dy:-1.7,dz:0,vx:0,vz:0,size:.02,ink:red};
+  const render=(now,life=1)=>cloud.draw(now,half,()=>{},visor.frame(now,eye,axes,life));
+  cloud.grains.push({...drop,x:.6},{...drop,tail:0},drop,drop);
+  render(0);
+  render(100);
+  assert.equal(visor.spots.length,0);
+  render(440);
+  render(760);
+  assert.equal(render(1100),0);
+  assert.equal(visor.spots.length,1);
+  assert.equal(visor.spots[0].ink,red);
+  const bead=still=>{
+    const tris=[];
+    visor.draw({tri:(...p)=>tris.push(p)},480,still);
+    for (const [a,b,c] of tris) for (const [x] of [a,b,c]) assert.ok(Math.abs(x)>12);
+    return tris[0][0][1];
+  };
+  const first=bead(false);
+  render(1350);
+  render(1650);
+  assert.ok(bead(false)<first);
+  assert.equal(bead(true),first);
+  for (let ms=1900;ms<=3100;ms+=300) render(ms);
+  assert.equal(visor.spots.length,0);
+  for (const reset of [()=>render(3250,2),()=>visor.frame(3300,null,axes,2)]) {
+    visor.spots.push({born:3100});
+    reset();
+    assert.equal(visor.spots.length,0);
+  }
+});
+
+test('drops outside the visor or behind the player leave the sight clean',()=>{
+  const visor=new SprayVisor(), cloud=new SprayCloud();
+  const axes={forward:[0,0,1],right:[1,0,0],up:[0,1,0]}, eye={x:0,y:1.7,z:0};
+  const drop={arc:true,tail:.085,born:0,flight:1,x:0,y:1.7,z:-.09,dx:0,dy:-1.7,dz:0,vx:0,vz:0,size:.02,ink:red};
+  cloud.grains.push(drop,{...drop,x:.2,z:.04},{...drop,z:.05,tail:0});
+  visor.frame(760,eye,axes,1);
+  cloud.draw(1100,half,()=>{},visor.frame(1100,eye,axes,1));
+  assert.equal(visor.spots.length,0);
 });

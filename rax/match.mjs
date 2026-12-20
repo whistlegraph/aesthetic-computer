@@ -14,7 +14,7 @@ import { cameraLenses, sprayEye } from './flyover.mjs';
 import { wetSpray, PAINT_HALF, PAINT_SIZE, PAINT_SCALE, PAINT_TILE, keyOf } from './bowl-paint.mjs';
 import { paintScale, RIM_SCALE } from './bowl-surface.mjs';
 import { washNozzle, sprayShape } from './skate-bowl.mjs';
-import { sprayFlight } from './spray-flight.mjs';
+import { launchTicks, sprayFlight } from './spray-flight.mjs';
 
 // Use ordinary tile edits so peers receive the exact displaced pigment, even
 // when they have not loaded the source tile yet.
@@ -474,14 +474,14 @@ export class Match {
     if (point.air && !hit && !nozzle) {
       // At most fifteen launches per can per second, even if a packet
       // brings several commands. Released paint outlives the trigger.
-      if (this.tick-can.arcAt < 4) return;
+      if (this.tick-can.arcAt < launchTicks) return;
       can.arcAt=this.tick;
-      const arc=sprayFlight(p,point,this.half,[...this.walls,...objectBoxes(this.objects,this.tick/HZ)],this.walkway ? WALK : null);
+      const arc=sprayFlight(p,point,this.half,[...this.walls,...objectBoxes(this.objects,this.tick/HZ)],this.walkway ? WALK : null,seq+p.seat);
       if (arc) {
         point={...point,arc};
         if (arc.paint) {
           const {x,y,z,seconds}=arc;
-          this.paintFlights.push({tick:this.tick+Math.max(1,Math.ceil(seconds*HZ)),ink,seed:seq+p.seat,
+          this.paintFlights.push({tick:this.tick+Math.max(1,Math.ceil(seconds*HZ)),ink,seed:arc.seed,
             point:sprayShape(p,{x,y,z,pressure:(point.pressure ?? 1)*.65},point),
             distance:arc.distance});
         }
