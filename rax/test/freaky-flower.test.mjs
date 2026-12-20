@@ -235,7 +235,7 @@ test('a single press equips every occupied seat in one broadcast and leaves opt-
   const m=origin(), all=[0];
   for (let seat; (seat=m.join())>=0;) all.push(seat);
   const updates=[];
-  m.onFlowerGuns=guns=>{updates.push(guns.length); m.setObjects(guns);};
+  m.onBowlGuns=guns=>{updates.push(guns.length); m.setObjects(guns);};
   assert.ok(m.pressFlower(0));
   assert.deepEqual(updates,[all.length]);
   assert.deepEqual(m.flowerPlayers().map(p=>p.seat),all);

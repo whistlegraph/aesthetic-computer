@@ -1,8 +1,9 @@
 import { HZ, SCHEME_LEAD } from './world.mjs';
-import { MOVES, saberMove, saberPress } from './raxette.mjs';
+import { MOVES, SABER_LAG_TICKS, saberMove, saberPress } from './raxette.mjs';
 
 const ms = 1000 / HZ;
-const sameFight = (a,b) => a?.startedAt != null && a.startedAt === b?.startedAt && b.holders?.length===2 &&
+const sameFight = (a,b) => a?.startedAt != null && a.kind!=='rocket' && b?.kind!=='rocket' &&
+  a.startedAt === b?.startedAt && b.holders?.length===2 &&
   a.holders.every((id,i)=>id===b.holders[i]);
 
 // A datagram can move two blades already on screen. Only a full snapshot
@@ -32,7 +33,7 @@ export class DuelPlayback {
   }
 
   receive(duel,{tick,seat,ack,life,now}) {
-    if (duel?.startedAt == null || !duel.holders.includes(seat)) {
+    if (duel?.startedAt == null || duel.kind==='rocket' || !duel.holders.includes(seat)) {
       if (this.duel) this.reset(false);
       return;
     }
@@ -45,6 +46,18 @@ export class DuelPlayback {
     const mine=duel.holders.indexOf(seat);
     this.moves=duel.holders.map((_,i)=>{
       const move=duel.moves?.[i], prior=this.moves[i];
+      // Ordered snapshots can deliver contact and the end of the swing
+      // together. Show the follow-through on the rival's hand for up to
+      // 150 ms. A guard, clash, interruption or new move always replaces it.
+      const stroke=i!==mine && (move || prior);
+      const spec=stroke && MOVES[stroke.name];
+      if (spec?.contact) {
+        const age=tick-stroke.at;
+        if (!move && (age<spec.ticks-1 || (now-prior.began)/ms>=spec.ticks)) return null;
+        const same=prior && prior.at===stroke.at && prior.name===stroke.name;
+        const shown=Math.max(Math.min(age,spec.contact),age-SABER_LAG_TICKS);
+        return {...stroke,began:Math.min(same ? prior.began : now,now-shown*ms)};
+      }
       if (!move) return null;
       const same=prior && prior.at===move.at && prior.name===move.name;
       const sample=now-(tick-move.at)*ms;

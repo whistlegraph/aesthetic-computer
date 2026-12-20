@@ -46,7 +46,7 @@ import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
 import { FLOWER_BUTTON, HEADS_BUTTON, atFlower, atHeads, facesStone, stoneEnabled } from './bank-stone.mjs';
-import { RACK, atRack, rackApproach, saberFor, rival, duelCount, duelState, saberEvent, saberMove } from './raxette.mjs';
+import { RACK, ROCKET_BUTTON, atRack, rackApproach, saberFor, rival, duelCount, duelState, saberEvent, saberMove } from './raxette.mjs';
 import { DuelPlayback, canPlayDuel } from './raxette-playback.mjs';
 import { duelPreview } from './raxette-preview.mjs';
 import { flowerPose, flowerRig } from './flower-rig.mjs';
@@ -212,10 +212,10 @@ const askedRoom = decodeURIComponent(location.pathname).match(/\/~([a-z0-9:,-]{1
 let visitJukebox = askedRoom==='jukebox';
 let visitTitle = visitJukebox ? jukeboxAt(Date.now()) : askedRoom;
 let automaticCart=visitTitle==='drift-carts';
-const rackAddress = 'raxette';
+const rackVisit = address => address==='raxette' ? 'saber' : address==='rocket-fight' ? 'rocket' : null;
 const paintAddress = 'nopaint';
 let visitPaint = askedRoom === paintAddress;
-let visitGarden = gameAddress(visitTitle), visitRack = askedRoom === rackAddress;
+let visitGarden = gameAddress(visitTitle), visitRack = rackVisit(askedRoom);
 const requestedRoom = visitGarden || visitRack || visitPaint ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
 // 🏷️ What this browser kept under the world's old name (dool, until
 // 2026-11-18) comes along: who you are, where you live, where you stood.
@@ -486,7 +486,7 @@ function approachPaint() {
 function choosePaint(pad) {
   if (!pad || seat<0 || !canReachPad(player,pad) || !practiceHere() || liveBowl()?.bowlScheme ||
       paintWall.panel.hidden || holding() || watchOnly || down || replay || deathShow || typing() ||
-      deckOut() || radial.open || chalkMode || saberFor(snapshot?.duel,seat)) return;
+      deckOut() || radial.open || chalkMode || snapshot?.duel?.holders.includes(seat)) return;
   const input=paintWall.input();
   if (input && send({type:'no-paint-press',in:room,action:pad.action,...input,
       bowlTurn:liveBowl()?.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})})) {
@@ -538,12 +538,13 @@ function wallStone(x,y) {
       radial.open || chalkMode || down || replay || deathShow) return null;
   const active = liveBowl()?.bowlScheme;
   if (BARE_STAGE && snapshot?.stageScheme === 'practice') {
-    if (saberFor(snapshot.duel,seat)) return null;
+    if (snapshot.duel?.holders.includes(seat)) return null;
     if (!active && !paintWall.panel.hidden && !holding()) {
       const pad=pointedPaint(x,y);
       if (pad) return pad.id;
     }
     if (stoneEnabled(active, 'saber') && !holding() && snapshot.duel?.startedAt == null && atRack(player) && facingStone(RACK)) return 'saber';
+    if (stoneEnabled(active, 'rocket') && !holding() && snapshot.duel?.startedAt == null && atRack(player,ROCKET_BUTTON) && facingStone(ROCKET_BUTTON)) return 'rocket';
     if (wingPrize(snapshot.items || [],player)) return 'wings';
     if (!active && !holding() && atHeads(player) && facingStone(HEADS_BUTTON)) return 'flying-heads';
     if (!active && !snapshot.obby && atObby(player) && facingStone(OBBY_BUTTON) && !snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return 'obby';
@@ -571,9 +572,9 @@ function pressWallStone(x,y) {
   const sent = !!stone && send({type:stone==='wings' ? 'wings-take' : stone+'-open', in:room,
     bowlTurn:liveBowl()?.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})});
   // A touch on a stone can precede the usual input that wakes sound.
-  if (sent && (stone==='obby' || stone==='flower' || stone==='saber' || stone==='flying-heads') && !sfx.ready) void sfx.wake();
+  if (sent && (stone==='obby' || stone==='flower' || stone==='saber' || stone==='rocket' || stone==='flying-heads') && !sfx.ready) void sfx.wake();
   if (sent && stone==='obby') padPlayback.press(performance.now());
-  if (sent && stone==='saber') tapWalk = tapShot = null;
+  if (sent && (stone==='saber' || stone==='rocket')) tapWalk = tapShot = null;
   if (sent && stone === 'flower') {
     flowerPressUntil = performance.now()+2500;
     sfx.flowerMusic.prepare();
@@ -1672,7 +1673,7 @@ const dropsBoard = () => dropQueued && ridingBoard() && !holding() && !wearing()
 // 🎯 The sights are up: the right button, Z, or the left trigger.
 const sightsUp = () => aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !ltCancelled);
 function vehicleAction() {
-  if (seat < 0 || !player?.alive || player.balloon || heldKind() === 'saber') return null;
+  if (seat < 0 || !player?.alive || player.balloon || snapshot?.duel?.holders.includes(seat)) return null;
   if (player.monowheel?.skates) return 'take off skates';
   if (player.bike) return player.monowheel ? 'leave ' + (player.monowheel.type || 'monowheel') : 'leave bike';
   if (room === BASEMENT) return canUseBoat(player) ? (player.boat ? 'leave boat' : 'board boat') : null;
@@ -2834,7 +2835,7 @@ function canHunt() {
 function canTarget(id) {
   if (!id || !canHunt()) return false;
   const actor = aimTargets.get(id);
-  if (heldKind() === 'saber') return !!actor?.body && id === 'seat:'+rival(snapshot.duel,seat);
+  if (snapshot?.duel?.holders.includes(seat)) return !!actor?.body && id === 'seat:'+rival(snapshot.duel,seat);
   if (isFlowerGun(heldItem()?.id)) return actor?.flowerPart != null;
   if (actor) return enemyTarget(id) || (!!actor.body && heldKind() === 'shoot');
   if (snapshot?.stageScheme !== 'flying-heads' || holding() || combatLockPending()) return false;
@@ -3551,7 +3552,9 @@ const agentSurface = createAgentSurface({
            !liveBowl()?.bowlScheme &&
              {id:'heads-stone',name:'Flying Heads stone',x:HEADS_BUTTON.x,y:HEADS_BUTTON.y,z:HEADS_BUTTON.z},
            stoneEnabled(liveBowl()?.bowlScheme, 'saber') &&
-             {id:'saber-rack',name:'Raxette saber rack',x:RACK.x,y:RACK.y+.25,z:RACK.z}].filter(Boolean) : [],
+             {id:'saber-rack',name:'Raxette saber rack',x:RACK.x,y:RACK.y+.25,z:RACK.z},
+           stoneEnabled(liveBowl()?.bowlScheme, 'rocket') &&
+             {id:'rocket-rack',name:'Rocket Fight panel',x:ROCKET_BUTTON.x,y:ROCKET_BUTTON.y+.25,z:ROCKET_BUTTON.z}].filter(Boolean) : [],
         (snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
       screens: [
         ...screens.map((s) => ({ id: `screen:${s.id}`, x: s.x, z: s.z, name: `the screen showing $${s.code}` })),
@@ -3600,7 +3603,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   visitTitle = visitJukebox ? jukeboxAt(roomUTC()) : to;
   visitGarden = gameAddress(visitTitle);
   automaticCart=visitTitle==='drift-carts';
-  visitRack = to === rackAddress;
+  visitRack = rackVisit(to);
   visitPaint = to === paintAddress;
   if (visitGarden || visitRack || visitPaint) to = STAGE;
   if (typeof to === 'string') to = placeFor(to); // (🏠 one room: nowhere else in the world to go)
@@ -4745,7 +4748,7 @@ function connect(adopt = null) {
       if (sheetOpen && !document.hidden && seat >= 0 && own?.alive) sfx.waveDing(data.waveCount);
     }
     if (sheetOpen && !document.hidden && !replay && !deathShow && data.duel?.startedAt!=null &&
-        saberFor(data.duel,seat) && snapshot) {
+        data.duel.holders.includes(seat) && snapshot) {
       const count=duelCount(data.duel,data.tick);
       if (count!==duelCount(snapshot.duel,snapshot.tick))
         sfx.voice(count ? 523 : 1046,count ? .15 : .43,{type:'sine',volume:.09});
@@ -5103,7 +5106,9 @@ canvas.addEventListener('click', (e) => {
   }
   if (!locked() && (canSpray() || gamePanel(keyPanel()))) return;
   if (!locked() && !touchy(e) && e.button === 0 && pressWallStone(e.offsetX,e.offsetY)) return;
-  if (!locked() && !touchy(e) && e.button === 0 && !typing() && !dock && heldKind()==='saber') useQueued = true;
+  // Taking the weapon can leave the mouse unlocked until the next click.
+  // That click still belongs to the duel.
+  if (!locked() && !touchy(e) && e.button === 0 && !typing() && !dock && snapshot?.duel?.holders.includes(seat)) useQueued = true;
   if (!locked() && !freeCursor && !touchy(e) && room === STAGE && !holding() && !wristControls() &&
       !typing() && !dock && !radial.open && player?.alive && !player.bike) {
     tapOrder(e.offsetX, e.offsetY, performance.now(), true);
@@ -5273,6 +5278,10 @@ function heldItem() {
 }
 function heldKind() {
   return heldItem()?.kind ?? null;
+}
+function rocketFight() {
+  const duel=snapshot?.duel;
+  return duel?.kind==='rocket' && duel.holders.includes(seat) ? duel.startedAt==null ? 'wait' : 'fight' : null;
 }
 // 🔫 The held gun fires for as long as its trigger is held (an SMG: match.mjs `auto`).
 const heldAuto = () => seat >= 0 && !!snapshot?.items?.find((it) => it.holder === seat)?.auto;
@@ -5620,9 +5629,9 @@ function tapWalkStep(now, elapsed, stick) {
     selectTarget('panel:'+paintScreen.id);
     return (tapWalk=null);
   }
-  if (tapWalk.rack && !stoneEnabled(liveBowl()?.bowlScheme, 'saber')) return (tapWalk = null);
+  if (tapWalk.rack && !stoneEnabled(liveBowl()?.bowlScheme, tapWalk.rack)) return (tapWalk = null);
   if (tapWalk.rack && player && !stick && far<.35 && !touch.look && !lockOn)
-    agentSurface.api.look('saber-rack');
+    agentSurface.api.look(tapWalk.rack+'-rack');
   if (tapWalk.board && player) {
     if (boardType(tapWalk.board) === 'skateboard') {
       if (player.bike) return (tapWalk = null);
@@ -5632,7 +5641,7 @@ function tapWalkStep(now, elapsed, stick) {
   if (Math.hypot(player.x - tapWalk.last.x, player.z - tapWalk.last.z) > 0.25) { tapWalk.last = { x: player.x, z: player.z }; tapWalk.stuckAt = now; }
   else if (now - tapWalk.stuckAt > 1000) return (tapWalk = null);
   if (!touch.look && !lockOn && now >= manualLookUntil && far > 1) {
-    const to = tapWalk.rack ? RACK : tapWalk.paint ? paintScreen : tapWalk;
+    const to = tapWalk.rack ? tapWalk.rack==='rocket' ? ROCKET_BUTTON : RACK : tapWalk.paint ? paintScreen : tapWalk;
     const want = (Math.atan2(to.x - player.x, to.z - player.z) * 180) / Math.PI, turn = ((want - yaw + 540) % 360) - 180;
     yaw = (yaw + tapTurn(turn, elapsed, 5) + 360) % 360;
   }
@@ -5642,7 +5651,7 @@ function tapWalkStep(now, elapsed, stick) {
   return { fwd: s.fwd * ease, right: s.right * ease };
 }
 // 🛵 Where a bike may be ridden (bike.mjs).
-const canBike = () => !!player && !saberFor(snapshot?.duel,seat) && rideable(fixedBoxes(), flat(), player);
+const canBike = () => !!player && !snapshot?.duel?.holders.includes(seat) && rideable(fixedBoxes(), flat(), player);
 // The home bar's inset, measured once from a probe (env() has no script API).
 const insetProbe = Object.assign(document.createElement('div'), { ariaHidden: 'true' });
 insetProbe.style.cssText = 'position:fixed;left:0;bottom:0;width:0;height:env(safe-area-inset-bottom,0px);padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);visibility:hidden;pointer-events:none;';
@@ -5690,6 +5699,7 @@ function playCaps() {
   return playButtons({ body, skate: skating(), held: body && holding(), face: aimedDisplay(),
     shot: heldKind() === 'shoot', ride: !!vehicleAction(),
     fencing: body && heldKind()==='saber' && (snapshot.duel.startedAt == null ? 'wait' : 'fight'),
+    launcher: body && rocketFight(),
     docked: dock?.way > 0, extended: dock?.extended });
 }
 const movePad = caps => pointerSource === 'touch' &&
@@ -8410,6 +8420,7 @@ function step(now, xr) {
   const stone = wallStone();
   wakeStone(stone);
   const fencing = heldKind()==='saber';
+  const launcher = rocketFight();
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
     screen: !!aimedDisplay(), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
     swimming: !!player?.swimming, disabled: !!(player?.seaTicks || player?.frozen || player?.limp),
@@ -8419,6 +8430,8 @@ function step(now, xr) {
     flyingHeads: stone === 'flying-heads',
     saber: stone === 'saber' ? snapshot.duel?.holders.some(id=>id!=null) ? 'join' : 'take' :
       fencing ? snapshot.duel.startedAt == null ? 'wait' : 'fight' : null,
+    rocketFight: stone === 'rocket' ? snapshot.duel?.holders.some(id=>id!=null) ? 'join' : 'take' :
+      launcher,
     flower: stone === 'flower' ? snapshot.flower ? 'join' : snapshot.flowerRetry || 'wake' : null,
     spray: canSpray(), noodle: seat >= 0 && objects.some((o) => o.noodle && snapshot?.items?.some((it) => it.id === o.id && it.holder === seat)), item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike, boat: !!player?.boat,
     board: player?.monowheel ? player.monowheel.type || 'monowheel' : null, air: player?.onGround === false,
@@ -8905,12 +8918,12 @@ function step(now, xr) {
     if (gamepad.prompt && (carried || ridingBoard())) {
       gamepad.prompt = false;
       dropQueued = true;
-      if (carried && !fencing && (rtState.down || firingKeys.size || mouseFiring || useQueued)) {
+      if (carried && !fencing && !launcher && (rtState.down || firingKeys.size || mouseFiring || useQueued)) {
         throwQueued = true;
         useQueued = false;
         nadeGrip = null;
       }
-    } else if (carried && !fencing && (firingKeys.size || mouseFiring || (controller.id && rtState.down))) {
+    } else if (carried && !fencing && !launcher && (firingKeys.size || mouseFiring || (controller.id && rtState.down))) {
       throwHint = firingKeys.size || mouseFiring ? '{x}' : '[X]';
     }
   }
@@ -9022,8 +9035,8 @@ function step(now, xr) {
     facedDuel = snapshot.duel.startedAt;
   }
   const offlineEyes = snapshot?.offlineEyes && new Set(snapshot.offlineEyes);
-  const shotActors = flowerGun ? flowerParts : gunHeld ? [...aimTargets.values()].filter(a => !a.vehicle && !a.body) : [];
-  if (gunHeld && !flowerGun && room === STAGE) {
+  const shotActors = flowerGun ? flowerParts : gunHeld && !launcher ? [...aimTargets.values()].filter(a => !a.vehicle && !a.body) : [];
+  if (gunHeld && !flowerGun && !launcher && room === STAGE) {
     const tv = tvEye && now-tvEye.at<1200 ? droneAt(tvEye,now) : null;
     for (const lens of cameraLenses(members,i=>i===seat ? player : snapshot?.players[i],worldClock/1000,half(),offlineEyes,tv))
       shotActors.push({id:'lens:'+lens.key,lens});
@@ -9043,8 +9056,9 @@ function step(now, xr) {
     const ray = sight ? view.aimRay(sight.x, sight.y, true) : direction(yaw,pitch);
     const origin = sight ? view.aimOrigin() : player;
     if (origin && ray) {
+      const players = flowerGun ? [] : launcher ? snapshot.players.map((p,i)=>i===opponent ? p : null) : snapshot.players;
       const contact = shotContact(origin, ray, { objects:solids(), time:snapshot.tick/HZ, half:half(), open:openEdges(),
-        slab:platformSlab(), actors:shotActors, players:flowerGun ? [] : snapshot.players, seat, identify:true });
+        slab:platformSlab(), actors:shotActors, players, seat, identify:true });
       if (sight) sightTarget = contact || along(origin,ray,160);
       aimedBoss = contact?.actorId;
     }
@@ -9697,7 +9711,14 @@ function step(now, xr) {
       readyMove = statsShown && duelPlayback.duel ? saberMove(player,c) : null;
       if (c.use && duelPlayback.duel && !replay && !deathShow) {
         const swing=duelPlayback.predict(player,c,simNow-debt*1000);
-        if (swing) swingSound(swing,player);
+        if (swing) {
+          swingSound(swing,player);
+          // Record the same body clock the view samples. A clumped frame
+          // may have more movement steps left before the picture is drawn.
+          const shown=bodies.sample(rival(duelPlayback.duel,seat),simNow,true);
+          if (shown && swing!=='parry')
+            c.saberStep=Math.max(0,Math.round(shown.tick+shown.ahead-debt*HZ));
+        }
       }
       if (balls[0]?.panels && !replay && !deathShow && !player.midlife && !player.skyEntry) {
         // The unacknowledged movement steps can reveal a stall before a
@@ -10253,13 +10274,14 @@ function step(now, xr) {
     }
     if (visitRack && sheetShown && connected && !joining() && !held && !typing() &&
         !watchOnly && room===STAGE && snapshot.stageScheme==='practice' && player?.alive && !player.skyEntry) {
+      const rack=visitRack;
       visitRack = false;
-      if (stoneEnabled(liveBowl()?.bowlScheme, 'saber') && !holding() && !player.bike && !dock) {
+      if (stoneEnabled(liveBowl()?.bowlScheme, rack) && !holding() && !player.bike && !dock) {
         // Opposite sides of the rack for successive arrivals. Any stick or
         // movement key takes over, just as it does after a tap on the floor.
-        agentSurface.api.look('saber-rack');
-        if (!atRack(player)) tapWalk = {...rackApproach(seat),y:0,
-          until:now+15000,last:{x:player.x,z:player.z},stuckAt:now,rack:true};
+        agentSurface.api.look(rack+'-rack');
+        if (!atRack(player,rack==='rocket' ? ROCKET_BUTTON : RACK)) tapWalk = {...rackApproach(seat,rack),y:0,
+          until:now+15000,last:{x:player.x,z:player.z},stuckAt:now,rack};
       }
     }
     if (visitGarden && sheetShown && connected && snapshot && !joining() && !watchOnly && !held && !typing()) {

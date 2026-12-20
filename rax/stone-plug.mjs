@@ -3,6 +3,7 @@ import { stoneScale } from './bowl-surface.mjs';
 import { bowlRay } from './skate-bowl.mjs';
 import { STAGE_HALF } from './world.mjs';
 import { FLOWER_BUTTON, HEADS_BUTTON } from './bank-stone.mjs';
+import { ROCKET_BUTTON } from './raxette.mjs';
 import { symbolSquares, SYMBOL_INKS } from './symbols.mjs';
 import { sculpture } from './flower-cast.mjs';
 import { resetAt } from './freaky-flower.mjs';
@@ -106,6 +107,34 @@ export function headsStone(texture) {
 
 const south = stonePlug(FLOWER_BUTTON);
 export const flowerSocket = south.socket;
+
+const southwest = stonePlug(ROCKET_BUTTON);
+export const rocketSocket = southwest.socket;
+
+export function rocketStone(texture) {
+  const plain = southwest.plug(texture);
+  const rocket = southwest.plug(texture,({tri,quad,mark})=>{
+    // Cut the window out of the hull so the same stone shows through it.
+    const point = (x,y)=>mark(.8*x+.6*y-.05,.8*y-.6*x);
+    tri(point(-.18,.38),point(.18,.38),point(0,.7),STONE_INK);
+    for (const side of [-1,1]) {
+      const p = (x,y)=>point(side*x,y);
+      const rows = [[.38,.18,0],[.26,.22,0],[.22,.23,.08],[.15,.24,.11],
+        [.08,.24,.08],[.04,.24,0],[-.27,.19,0]];
+      for (let i=1; i<rows.length; i++) {
+        const [a,b,c]=rows[i-1], [d,e,f]=rows[i];
+        quad(p(c,a),p(b,a),p(e,d),p(f,d),STONE_INK);
+      }
+      tri(p(.231,-.02),p(.18,-.27),p(.45,-.43),STONE_INK);
+    }
+    quad(point(-.12,-.27),point(.12,-.27),point(.16,-.36),point(-.16,-.36),STONE_INK);
+    tri(point(-.11,-.43),point(.11,-.43),point(0,-.71),STONE_INK);
+  });
+  return (draw,duel,enabled=true) => {
+    if (!enabled) return draw(plain,0,0,0);
+    southwest.press(draw,rocket,duel?.kind==='rocket' && !duel.result ? 1 : 0);
+  };
+}
 
 export function flowerStone(texture) {
   const plain = south.plug(texture);

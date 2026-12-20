@@ -165,6 +165,78 @@ test('simultaneous strikes clash without a seat-order advantage', () => {
   assert.ok(m.seats.slice(0,2).every(s=>s.player.health===100));
 });
 
+test('a delayed swing follows the displayed rival step through windup, never the client position', () => {
+  for (const scenario of ['delayed','no reference','low ping','early dodge','wall','warp','guard','future','old life']) {
+    const m=duel(), a=m.seats[0], b=m.seats[1];
+    positions(m,1.95);
+    a.link={rtt:scenario==='low ping' ? 0 : 90,jitter:0};
+    step(m,11);
+    if (scenario==='early dodge') b.player.z+=.2;
+    step(m);
+    // Contact is six steps after the displayed sample, so test the
+    // position at the end of that windup, not at the button press.
+    const seen=b.moves-MOVES.slash.contact;
+    press(m,0,{saberStep:scenario==='no reference' ? undefined : scenario==='future' ? b.moves+50 : seen,
+      position:{x:5,y:CFG.eyeHeight,z:4}});
+    if (scenario==='guard') press(m,1,{buttons:2});
+    for (let n=0; n<=MOVES.slash.contact; n++) {
+      if (scenario==='old life' && n===2) b.player.life++;
+      if (n) b.player.z+=scenario==='warp' ? .32 : .11;
+      step(m);
+      if (n===2 && scenario==='wall')
+        m.walls.push({xMin:4,xMax:6,yMin:0,yMax:4,zMin:4.21,zMax:4.26});
+      if (n<MOVES.slash.contact) assert.equal(b.player.health,100);
+    }
+    assert.equal(b.player.health,scenario==='delayed' ? 76 : 100,scenario);
+    assert.equal(m.events.some(e=>e.type==='saberClash'),scenario==='guard',scenario);
+    assert.equal(m.events.filter(e=>e.type==='saberMove' && e.seat===0).length,1);
+    assert.ok(b.player.z>4.4,'no rollback of the live body');
+  }
+});
+
+test('a retreat arriving in one packet gives the same contact as six separate steps', () => {
+  for (const batch of [1,3,6]) for (const delay of [0,5]) {
+    const m=duel(), b=m.seats[1];
+    positions(m,1.91);
+    m.seats[0].link={rtt:90,jitter:0};
+    const run=(n,fwd)=>m.input(1,Array.from({length:n},(_,j)=>
+      ({seq:b.ack+j+1,fwd,right:0,yaw:180,pitch:0})));
+    for (let i=0;i<7;i++) {
+      run(1,0);
+      step(m);
+    }
+    const start=b.moves;
+    press(m,0,{saberStep:start-delay});
+    for (let i=1;i<=MOVES.slash.contact;i++) {
+      if (i%batch===0) run(batch,-1);
+      step(m);
+    }
+    assert.equal(b.moves,start+6);
+    assert.ok(b.player.z>2+MOVES.slash.reach,'the rival moved beyond the blade');
+    step(m);
+    assert.equal(b.player.health,delay ? 76 : 100,`batch ${batch}, delay ${delay}`);
+  }
+});
+
+test('saber references stay bounded by the room clock and disappear with the duel', () => {
+  const c={seq:1,fwd:0,right:0,yaw:0,pitch:0,use:true};
+  for (const saberStep of [-1,2.5,Infinity,NaN,'1',null,Number.MAX_SAFE_INTEGER+1])
+    assert.equal(command({...c,saberStep}).saberStep,undefined);
+  assert.equal(command({...c,saberStep:2,use:false}).saberStep,undefined);
+  assert.equal(command({...c,saberStep:0}).saberStep,0);
+  const m=duel(), b=m.seats[1];
+  m.seats[0].link={rtt:600,jitter:50};
+  const seen=b.moves-20;
+  b.player.z=4.4;
+  step(m,12);
+  press(m,0,{saberStep:seen});
+  step(m,MOVES.slash.contact+1);
+  assert.equal(b.player.health,100,'no hit against a pose older than the cap');
+  assert.ok(!('trail' in m.duel.snapshot()));
+  m.duel.leave(1);
+  assert.deepEqual(m.duel.trail,[[],[]]);
+});
+
 test('a batched strike keeps its exact input and pose when the room confirms past that command',()=>{
   const m=duel(), v=new DuelPlayback();
   press(m,0,{use:false});

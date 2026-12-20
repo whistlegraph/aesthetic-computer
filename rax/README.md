@@ -27,13 +27,13 @@ handle** for pickups, scoring and other games. The server limits these seats
 to Origin and the shop. `RAX_GUEST_PLAY=0` returns them to spectator mode.
 `RAX_GUESTS=1` still grants unrestricted local play.
 
-Four faint marks in the bank open the Bowl games. Stand at a mark and face it: it
-nudges out of the stone with a soft tick and its prompt appears. The first valid press takes the court.
+Six marks in the bank open the Bowl games. Stand at a mark and face it.
+It nudges out of the stone with a soft tick and its prompt appears. The first valid press takes the court.
 The other stones go blank and their prompts disappear. A second player can
-still draw the other saber and teammates can join a running flower fight.
+still take the other saber or launcher. Teammates can join a running flower fight.
 The marks return when the game ends. A ball left for a minute
-without a kick returns to its hatch. Sabers return to the rack after a minute
-without a draw or a move.
+without a kick returns to its hatch. A minute without a draw, swing, parry or shot
+returns the dueling weapons to the bank.
 
 **Raxball.** Stand beside the smiling stone in the west bank and click or press F to serve. Run into the ball to kick it back through the opening. Mint arrows follow the ball, gold marks the goal and pink marks opponents. A harder kick rings louder. Reduced motion keeps the markers and skips the kick flash, goal wave and confetti.
 
@@ -44,6 +44,10 @@ In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Sw
 **Raxette.** Open [the local rack](http://127.0.0.1:8787/~raxette) in two browser profiles or enter `rax raxette` in the prompt. At the east wall in Origin, south of the radio, each player takes one saber with F, a click, RT or a tap. X returns the first saber while you wait. The second draw starts a three-count.
 
 Press F, click, squeeze RT or tap Strike to slash. Move forward to thrust, jump to cut down or hold Duck to parry. Simultaneous hits clash. The first death ends the duel and returns both sabers to the wall.
+
+**Rocket Fight.** Open [the local rocket stone](http://127.0.0.1:8787/~rocket-fight) in two browser profiles or find the rocket between Raxball and Freaky Flower on the southwest bank. Each player takes a launcher with F, a click, RT or a tap. X returns it while you wait. The second player starts a three-count with the two of you facing each other 15 metres apart.
+
+Fire with F, a click, RT or the Fire button. Dodge sideways. A direct hit wins, a nearby burst hurts and pushes you, and your own splash does half damage. A shot takes 0.8 seconds to recharge. Every fifth shot takes twice as long. Spectators can cross the court safely. The first death returns both launchers and clears the remaining duel rockets.
 
 **Obby.** Press F at the butterfly stone by the north mirror. Stand on a pad to draw one pink stroke of *Butterfly Cosplayer* as [@jeffrey sings](sounds/CREDITS.md). A quick tap plays the whole syllable. Stay on the pad to stretch the vowel and hear two voices join in harmony. Lift off to hear the end of the syllable.
 
@@ -859,7 +863,13 @@ During play the server offers a moving Raxball over UDP at up to 15 Hz. Each fli
 
 In Raxette, `raxette-playback.mjs` starts your swing and sound on the input step. The command sequence ties confirmation to that swing. The room decides hits, parries, knockback and wins. It offers both fighters the move or impact over UDP and repeats it two ticks later. The ordered snapshots carry the same moves and events. Each hand advances from its first sample and each sound plays once. The rival's body uses a two-tick buffer on a steady link. The usual buffer returns as packet gaps grow.
 
+Each strike can name the rival's displayed movement step. If contact misses in the live room, the server checks its own record of the rival after the swing's windup. It interpolates between steps that arrive together. The measured round trip and jitter bound the correction to at most 150 ms and 1.25 metres. Cover must be clear at both positions. Guards and simultaneous strikes resolve on the live tick.
+
+If the fast copies are lost and several snapshots arrive together, the rival's hand can finish its follow-through for up to 150 ms. A new move or reaction takes over immediately.
+
 Run `RAX_TEST_RTT=350 node rax/test/raxette-browser.mjs` for a delayed two-player duel. Run `RAX_RTC=1 RAX_TEST_DROP_SWING=1 node rax/test/raxette-browser.mjs` to test the retry or set `RAX_TEST_DROP_SWING=all` to exercise the ordered fallback.
+
+Run `RAX_ROCKET_FIGHT=1 node rax/test/raxette-browser.mjs` to play through a two-browser rocket fight. Add `RAXETTE_INPUT=touch` for a phone or `RAXETTE_INPUT=pad RAXETTE_FLOOD=1` for RT in the flooded bowl.
 
 `node rax/test/raxball-watch.mjs` compares a pass against the undelayed room at 30, 60 and 120 FPS. `worstStepCm` is the largest error in one frame's displacement. `drift95Cm` measures how far the picture strays from the ball's actual position. `node --test rax/test/raxball-*.test.mjs` also checks local kicks, slower and angled confirmations, and the physics overlay.
 

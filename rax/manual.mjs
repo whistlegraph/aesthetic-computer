@@ -20,6 +20,7 @@ export const manual = {
         { title: 'Handle colors', text: 'Support AC for $8 a month at the keyboard. Select Subscribe or Get QR. Sign in on the device you use to pay. The handle editor opens after you subscribe.' },
         { title: 'Pop', text: 'Choose Get Pop, then Confirm Pop to spend eight banked bops. The lollipop leaves your shop and stays in your mouth, even when you come back.' },
         { title: 'Raxette', text: 'Walk to the two sabers on the east wall in Origin, south of the radio. Each player draws one with F, a click, RT or a tap. X returns a saber while you wait. After the three-count, press F or RT, click or tap Strike to slash. Move forward to thrust, strike in the air to cut down or hold Duck and strike to parry. When either player dies, both sabers return.' },
+        { title: 'Rocket Fight', text: 'Find the rocket between Raxball and Freaky Flower on the southwest bank or enter rax rocket-fight. Each player takes a launcher with F, a click, RT or a tap. Press X to return yours while waiting. After the three-count, fire with F, a click, RT or the Fire button. Sidestep to dodge. A direct hit wins. Your own splash can hurt you.' },
         { id: 'oskie', title: 'Rail shooters', text: 'Find the six screens beside COP on the southwest bank. Press F at a screen, then fire to start. Aim with a mouse, touch, arrows or either stick. Fire with a click, Space or RT. Try rax ghost-post for the haunted stairs or rax sock-hop for a snowball fight. Each 30-second ride keeps your best score under your @handle.' },
       ],
     },

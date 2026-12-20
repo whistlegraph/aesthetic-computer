@@ -282,6 +282,8 @@ test('platform layouts cover each play button on both sizes of glass', () => {
   assert.deepEqual(names({body:true,held:true,shot:true}), ['jump','duck','fire','drop','talk']);
   assert.deepEqual(names({body:true,held:true,fencing:'wait'}), ['jump','duck','drop','talk']);
   assert.deepEqual(names({body:true,held:true,fencing:'fight'}), ['jump','duck','strike','talk']);
+  assert.deepEqual(names({body:true,held:true,shot:true,launcher:'wait'}), ['jump','duck','drop','talk']);
+  assert.deepEqual(names({body:true,held:true,shot:true,launcher:'fight'}), ['jump','duck','fire','talk']);
   assert.deepEqual(names({body:true,skate:true,face:true,held:true}), ['jump off','duck','ollie','focus','talk']);
   assert.deepEqual(names({body:true,docked:true,skate:true}), ['back','2x']);
   assert.deepEqual(names({docked:true,extended:true}), ['back','1x']);

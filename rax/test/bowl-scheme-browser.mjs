@@ -11,7 +11,7 @@ import { CFG, STAGE, STAGE_HALF } from '../world.mjs';
 import { HEADS_BUTTON } from '../bank-stone.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
 import { OBBY_BUTTON } from '../obby.mjs';
-import { atRack } from '../raxette.mjs';
+import { atRack, rackApproach } from '../raxette.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'bowl-stones-'));
 const capture = process.env.ART_CAPTURE;
@@ -68,7 +68,7 @@ try {
   const busy = await page.evaluate(() => ({text:rax.describe(), state:rax.state()}));
   assert.equal(busy.state.bowlScheme,'obby');
   assert.match(busy.text,/Obby is active/);
-  assert.doesNotMatch(busy.text,/Press the flower stone|Raxette saber rack/);
+  assert.doesNotMatch(busy.text,/Press the flower stone|Raxette saber rack|Rocket Fight panel/);
   await page.keyboard.press('KeyF');
   await page.waitForTimeout(180);
   assert.equal(await page.evaluate(() => window.presses), 0);
@@ -108,6 +108,16 @@ try {
     assert.equal(await page.evaluate(() => raxDebug().bowlTurn), 3);
     assert.ok(await page.evaluate(() => raxMovement().backupReceived) > received);
     assert.ok(held.length > 3);
+    // The rocket stone must suppress the saber rack on the backup too.
+    Object.assign(m.seats[other].player,{...rackApproach(other,'rocket'),
+      y:CFG.eyeHeight,onGround:true,skyEntry:false,vx:0,vy:0,vz:0});
+    assert.ok(m.pressStone('rocket',other,3));
+    await hint(false,'rocket');
+    await page.keyboard.press('KeyF');
+    assert.equal(await page.evaluate(() => window.presses),1);
+    m.useItem(m.seats[other],{drop:true});
+    await hint(true);
+    assert.equal(await page.evaluate(() => raxDebug().bowlTurn),4);
   } finally {
     primary.send = send;
     for (const args of held) send(...args);
@@ -142,7 +152,7 @@ try {
   await snap('heads-wave');
   for (const s of m.seats) if (s) m.damage(s.player.seat,150,-1);
   await page.waitForFunction(() => !raxDebug().bowlScheme && raxDebug().stageScheme === 'practice');
-  assert.equal(m.bowlTurn,5);
+  assert.equal(m.bowlTurn,6);
   assert.deepEqual(errors, []);
   console.log('Rack restored on both sockets. Flying Heads starts, arms the team and returns to practice.');
 } finally {

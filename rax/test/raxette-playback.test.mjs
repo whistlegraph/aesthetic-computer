@@ -86,6 +86,27 @@ test('a lost first swing is picked up mid-windup, and ordered copies cannot rewi
   assert.equal(v.frame(attack,600).moves[1],null);
 });
 
+test('a burst of ordered snapshots leaves a short follow-through without replaying the windup',()=>{
+  for (const name of ['slash','thrust','air']) {
+    const v=begin(), at=start.tick+1, {contact,ticks}=MOVES[name];
+    const move={name,at,seq:13}, attack=state(null,move);
+    const beforeEnd=ticks-2;
+    v.receive(attack,{...start,tick:at+contact+2,now:200});
+    const first=v.frame(attack,200).moves[1];
+    assert.ok(Math.abs(first.age-contact)<1e-6);
+    v.receive(attack,{...start,tick:at+beforeEnd,now:204});
+    const middle=v.frame(attack,205).moves[1];
+    assert.ok(middle.age>=first.age && middle.age<=beforeEnd);
+    v.receive(fight,{...start,tick:at+ticks,now:210});
+    const last=v.frame(fight,245).moves[1];
+    assert.ok(last.age>=middle.age && last.age>contact);
+    assert.equal(v.frame(fight,210+151).moves[1],null,'at most 150 ms more');
+    const next=state(null,{name:'parry',at:at+ticks+1});
+    v.receive(next,{...start,tick:at+ticks+1,now:250});
+    assert.equal(v.frame(next,250).moves[1].name,'parry','a new action takes priority');
+  }
+});
+
 test('fast saber poses are scoped to the same fighters, round, seat, life and input stream',()=>{
   const snapshot={tick:200,duel:fight,players:[body]};
   const p={...start,tick:203,duel:fight,blades:[]};

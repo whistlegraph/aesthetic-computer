@@ -1,4 +1,4 @@
-// Raxette. The two sabers are set into a single stone in the bank.
+// Raxette and Rocket Fight share a two-player reservation and round clock.
 // A saber has no loose or thrown state. It is on its hook or in one hand.
 import { bankButton, atButton } from './bank-stone.mjs';
 import { direction, eyeHeightOf, HZ, SCHEME_LEAD, SCHEME_CELEBRATION, SCHEME_IDLE } from './world.mjs';
@@ -6,24 +6,28 @@ import { direction, eyeHeightOf, HZ, SCHEME_LEAD, SCHEME_CELEBRATION, SCHEME_IDL
 // The dye faucet moves each wave. Halfway between the east and southeast
 // ports gives this stone the same clearance in either wave.
 export const RACK = bankButton(5*Math.PI/8);
-export function rackApproach(seat) {
-  const side = seat%2 ? -.85 : .85;
-  const nx = Math.sin(RACK.bearing), nz = Math.cos(RACK.bearing);
-  return {x:RACK.x-2.7*nx+side*nz, z:RACK.z-2.7*nz-side*nx};
+export const ROCKET_BUTTON = bankButton(-21*Math.PI/32);
+export const launchers = ['rocket-fight-0','rocket-fight-1'];
+export const isLauncher = id => launchers.includes(id);
+export function rackApproach(seat, kind='saber') {
+  const stone = kind==='rocket' ? ROCKET_BUTTON : RACK;
+  const side = (seat%2 ? -1 : 1) * (kind==='rocket' ? 1.35 : .85);
+  const nx = Math.sin(stone.bearing), nz = Math.cos(stone.bearing);
+  return {x:stone.x-2.7*nx+side*nz, z:stone.z-2.7*nz-side*nx};
 }
 export const SABERS = [
   { id:'saber-rose', kind:'saber', color:0xff619b },
   { id:'saber-ice', kind:'saber', color:0x53eaff },
 ];
-export function atRack(p) {
+export function atRack(p, stone=RACK) {
   if (!p?.alive || p.bike || p.boat || p.monowheel || p.balloon || p.limp || p.obbyGrip) return false;
   // The height of the pool changes through a wave. A swimmer at the
   // surface can still reach a hilt from inside the bowl.
   if (p.swimming) return !p.seaTicks && !p.frozen && !p.skyEntry &&
-    Math.hypot(p.x-RACK.x,p.z-RACK.z)<3.2 && Math.abs(p.y-RACK.y)<1.95;
-  return atButton(p,RACK);
+    Math.hypot(p.x-stone.x,p.z-stone.z)<3.2 && Math.abs(p.y-stone.y)<1.95;
+  return atButton(p,stone);
 }
-export const saberFor = (duel,seat) => Number.isInteger(seat) && duel ? SABERS[duel.holders.indexOf(seat)] : undefined;
+export const saberFor = (duel,seat) => Number.isInteger(seat) && duel && duel.kind!=='rocket' ? SABERS[duel.holders.indexOf(seat)] : undefined;
 export function rival(duel,seat) {
   const i = Number.isInteger(seat) && duel ? duel.holders.indexOf(seat) : -1;
   return i < 0 ? null : duel.holders[1-i];
@@ -34,11 +38,14 @@ export function duelCount(duel,tick) {
 
 export function duelState(duel,tick,players,seat) {
   const count = duelCount(duel,tick);
+  const rockets = duel.kind === 'rocket';
   return {
+    ...(rockets && {kind:'rocket'}),
     phase:duel.result ? 'won' : count == null ? 'waiting' : count ? 'countdown' : 'fight',
     count, opponent:rival(duel,seat),
     fighters:duel.holders.flatMap((id,i) => id == null ? [] :
-      [{seat:id, blade:SABERS[i].id, health:players[id]?.health, move:duel.moves?.[i]?.name}]),
+      [{seat:id, health:players[id]?.health, ...(rockets ? {launcher:launchers[i]} :
+        {blade:SABERS[i].id, move:duel.moves?.[i]?.name})}]),
     ...(duel.result && {winner:duel.result.winner}),
   };
 }
@@ -67,6 +74,10 @@ export function saberFacing(p, dx, dz, arc) {
   return f.x*dx + f.z*dz >= Math.cos(arc*Math.PI/180)*Math.hypot(dx,dz);
 }
 
+function clearPath(match,from,dx,dy,dz,range) {
+  return range < .01 || match.firstSurface(from,{x:dx/range,y:dy/range,z:dz/range},range) >= range-.02;
+}
+
 export function saberContact(match,p,q,move) {
   const dx = q.x-p.x, dz = q.z-p.z;
   const from = saberCenter(p);
@@ -74,34 +85,48 @@ export function saberContact(match,p,q,move) {
   const d = Math.hypot(dx,dz), range = Math.hypot(d,dy);
   if (d > move.reach || range > saberRange(move) || Math.abs(dy) > move.height ||
       !saberFacing(p,dx,dz,move.arc)) return false;
-  return range < .01 || match.firstSurface(from,{x:dx/range,y:dy/range,z:dz/range},range) >= range-.02;
+  return clearPath(match,from,dx,dy,dz,range);
 }
 
+// The rival is displayed on a delayed movement clock. Keep at most 150 ms
+// of server poses per fighter. Never roll back a body, a guard or a wall.
+export const SABER_LAG_TICKS = Math.round(.15*HZ);
+const TRAIL_SIZE = SABER_LAG_TICKS+1;
+const closePose = (a,b) => Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)<=1.25;
+
 export class Duel {
-  constructor() {
+  constructor(onLaunchers) {
+    this.onLaunchers = onLaunchers;
     this.reset();
   }
 
   reset(result = null) {
+    const returnGuns = this.kind==='rocket' && this.holders.some(id=>id!=null);
+    if (!result) this.kind = 'saber';
     this.holders = [null,null];
     this.moves = [null,null];
+    this.trail = [[],[]];
+    this.contactSteps = [null,null];
     this.startedAt = this.lastAction = null;
     this.result = result;
+    if (returnGuns) this.onLaunchers([]);
   }
 
   fighting(seat) { return this.startedAt != null && this.holders.includes(seat); }
 
-  take(match,seat) {
+  take(match,seat,kind='saber') {
     if (!Number.isInteger(seat) || seat<0) return false;
     const s = match.seats[seat], p = s?.player;
-    if (!match.slab?.ship || match.stageScheme !== 'practice' || !match.canPlay('saber') || this.startedAt != null ||
-        !['playing','waiting'].includes(match.phase) || !atRack(p) || s.grab || match.held(seat)) return false;
+    const stone = kind==='rocket' ? ROCKET_BUTTON : RACK;
+    if (!match.slab?.ship || match.stageScheme !== 'practice' || !match.canPlay(kind) || this.startedAt != null ||
+        !['playing','waiting'].includes(match.phase) || !atRack(p,stone) || s.grab || match.held(seat)) return false;
     // Prefer the nearer hilt. The second player can reach the remaining
     // blade from either side. Seat zero is a player, never an empty hook.
-    const side = (p.x-RACK.x)*Math.cos(RACK.bearing)-(p.z-RACK.z)*Math.sin(RACK.bearing);
+    const side = (p.x-stone.x)*Math.cos(stone.bearing)-(p.z-stone.z)*Math.sin(stone.bearing);
     const near = side >= 0 ? 0 : 1;
     const i = this.holders[near] == null ? near : 1-near;
     this.result = null;
+    this.kind = kind;
     this.holders[i] = seat;
     this.lastAction = match.tick;
     match.flowerWaiting.delete(s);
@@ -109,10 +134,14 @@ export class Duel {
     delete p.punchR;
     delete p.kickTick;
     delete p.kickSide;
-    match.emit('saberDraw', {seat, blade:i});
+    if (kind==='rocket') {
+      this.onLaunchers(this.holders);
+      match.emit('pickup',{seat,item:launchers[i]});
+    } else match.emit('saberDraw', {seat, blade:i});
     if (this.holders[1-i] != null) {
       this.startedAt = match.tick;
       for (const id of this.holders) match.seats[id].player.health = 100;
+      if (kind==='rocket') match.rocketStart(this.holders);
     }
     return true;
   }
@@ -136,11 +165,50 @@ export class Duel {
       if (c.drop) this.reset();
       return;
     }
-    if (match.tick < this.startedAt+SCHEME_LEAD || !saberPress(p,c) || this.moves[i]) return;
+    if (match.tick < this.startedAt+SCHEME_LEAD || !saberPress(p,c) || this.moves[i] ||
+        (match.phase!=='playing' && match.phase!=='waiting')) return;
+    if (this.kind==='rocket') {
+      const gun = match.items.get(launchers[i]);
+      if (gun?.holder!==p.seat || c.punch || match.tick<gun.ready || !gun.ammo) return;
+      match.fireGun(p,gun,c);
+      this.lastAction = match.tick;
+      return;
+    }
     this.lastAction = match.tick;
     const name = saberMove(p,c);
     this.moves[i] = {name, at:match.tick, seq:c.seq};
+    this.contactSteps[i] = c.saberStep == null || !MOVES[name].contact ? null : c.saberStep + MOVES[name].contact;
     match.emit('saberMove', {seat:p.seat, name, seq:c.seq, at:{x:p.x,y:p.y,z:p.z}});
+  }
+
+  contact(match,i,p,q,spec) {
+    if (saberContact(match,p,q,spec)) return true;
+    const step = this.contactSteps[i];
+    if (step == null || step >= match.seats[q.seat].moves) return false;
+    // The server measures the trip. Allow the two buffered steps shown
+    // during a duel, and cap both the age and distance of a correction.
+    const link = match.seats[p.seat].link;
+    const trip = (link?.rtt || 0) + (link?.jitter || 0);
+    const limit = Math.min(SABER_LAG_TICKS, 2 + Math.ceil(trip*HZ/1000));
+    const trail = this.trail[1-i];
+    let seen=trail[match.tick%TRAIL_SIZE];
+    for (let age=1; age<=limit; age++) {
+      const pose = trail[(match.tick-age)%TRAIL_SIZE];
+      if (!pose || pose.tick!==match.tick-age || pose.life!==q.life) break;
+      if (pose.step<step) {
+        // Several inputs can land in a single room tick. Match the view's
+        // interpolation between their two reported positions.
+        if (!closePose(pose,seen)) return false;
+        const t=(step-pose.step)/(seen.step-pose.step);
+        seen={...seen,x:pose.x+t*(seen.x-pose.x),y:pose.y+t*(seen.y-pose.y),z:pose.z+t*(seen.z-pose.z)};
+        break;
+      }
+      seen = pose;
+      if (pose.step===step) break;
+    }
+    if (!closePose(q,seen) || !saberContact(match,p,seen,spec)) return false;
+    const from=saberCenter(p), dx=q.x-p.x, dy=saberCenter(q).y-from.y, dz=q.z-p.z;
+    return clearPath(match,from,dx,dy,dz,Math.hypot(dx,dy,dz));
   }
 
   step(match) {
@@ -150,13 +218,19 @@ export class Duel {
       if (seat != null && !seats[seat]?.player.alive) return this.death(match,seat);
     }
     if (this.lastAction != null && tick - this.lastAction >= SCHEME_IDLE) return this.reset();
-    if (this.startedAt == null || !this.moves.some(Boolean)) return;
+    if (this.startedAt == null || this.kind==='rocket') return;
+    for (let i=0;i<2;i++) {
+      const {player:p,moves:step} = seats[this.holders[i]];
+      const pose = this.trail[i][tick%TRAIL_SIZE] ??= {};
+      Object.assign(pose,{tick,step,life:p.life,x:p.x,y:p.y,z:p.z,crouchT:p.crouchT,proneT:p.proneT});
+    }
+    if (!this.moves.some(Boolean)) return;
     const players = this.holders.map(id=>seats[id].player);
     const hits = this.moves.map((move,i) => {
       if (!move) return false;
       const spec = MOVES[move.name], age = tick-move.at;
       if (age >= spec.ticks-1) this.moves[i] = null;
-      return age===spec.contact && saberContact(match,players[i],players[1-i],spec);
+      return age===spec.contact && this.contact(match,i,players[i],players[1-i],spec);
     });
     if (!hits[0] && !hits[1]) return;
     const i = hits[0] ? 0 : 1, j = 1-i, p = players[i], q = players[j];
@@ -183,6 +257,7 @@ export class Duel {
   snapshot() {
     if (!this.result && this.holders[0]==null && this.holders[1]==null) return null;
     return {holders:this.holders.slice(), startedAt:this.startedAt,
+      ...(this.kind==='rocket' && {kind:'rocket'}),
       ...(this.moves.some(Boolean) && {moves:this.moves.slice()}),
       ...(this.result && {result:this.result})};
   }

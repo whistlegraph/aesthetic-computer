@@ -13,16 +13,16 @@ const { createRaxServer } = await import('../server.mjs');
 const { createBowlSoccer, SERVE } = await import('../bowl-soccer.mjs');
 const { OBBY_BUTTON } = await import('../obby.mjs');
 const { FLOWER_BUTTON, HEADS_BUTTON, facesStone, stoneEnabled } = await import('../bank-stone.mjs');
-const { RACK } = await import('../raxette.mjs');
+const { RACK, ROCKET_BUTTON } = await import('../raxette.mjs');
 const { bowlHeight } = await import('../skate-bowl.mjs');
-const { flowerStone, headsStone, stonePlane } = await import('../stone-plug.mjs');
+const { flowerStone, headsStone, rocketStone, stonePlane } = await import('../stone-plug.mjs');
 const { skinOf, SKIN_FLOATS } = await import('../skin.mjs');
 const { stoneCover } = await import('../soccer-panels.mjs');
 const { obbyStones } = await import('../obby-stones.mjs');
 const { saberRack } = await import('../saber-model.mjs');
 if (context !== undefined) process.env.NODE_TEST_CONTEXT = context;
 
-const stones = { soccer: SERVE, flower: FLOWER_BUTTON, obby: OBBY_BUTTON, saber: RACK, 'flying-heads': HEADS_BUTTON };
+const stones = { soccer: SERVE, flower: FLOWER_BUTTON, obby: OBBY_BUTTON, saber: RACK, 'flying-heads': HEADS_BUTTON, rocket: ROCKET_BUTTON };
 const games = Object.keys(stones);
 test('all game stones face the approaching player, including on a slope', () => {
   for (const stone of Object.values(stones)) {
@@ -59,7 +59,7 @@ function court() {
 }
 // Inspect each game separately so a display priority cannot hide an overlap.
 function running(m) {
-  return [m.obby && 'obby', m.flower && 'flower', m.duel.holders.some(x => x != null) && 'saber',
+  return [m.obby && 'obby', m.flower && 'flower', m.duel.holders.some(x => x != null) && m.duel.kind,
     m.bowlBall.active && 'soccer', m.training && 'training', m.waves && 'flying-heads'].filter(Boolean);
 }
 function* orders(keys) {
@@ -67,7 +67,7 @@ function* orders(keys) {
   for (const a of keys) for (const rest of orders(keys.filter(x => x !== a))) yield [a, ...rest];
 }
 
-test('all 120 same-tick orders admit exactly the first eligible game, including duplicate requests', () => {
+test('all 720 same-tick orders admit exactly the first eligible game, including duplicate requests', () => {
   let tried = 0;
   for (const order of orders(games)) {
     const m = court(), [first] = order;
@@ -88,7 +88,7 @@ test('all 120 same-tick orders admit exactly the first eligible game, including 
     assert.deepEqual(running(m), [first]);
     tried++;
   }
-  assert.equal(tried, 120);
+  assert.equal(tried, 720);
 });
 
 test('the head stone starts a shared countdown, ignores repeat presses and releases the court on defeat', () => {
@@ -201,12 +201,13 @@ test('one flower win returns every loan and blocks stale presses before the next
 
 test('each game mark is flat and gray, vanishes when locked and reuses the same stone', () => {
   const texture=27;
-  const cover=stoneCover(texture), flower=flowerStone(texture), heads=headsStone(texture), rack=saberRack(texture), pads=obbyStones(texture);
+  const cover=stoneCover(texture), flower=flowerStone(texture), heads=headsStone(texture), rocket=rocketStone(texture), rack=saberRack(texture), pads=obbyStones(texture);
   for (const [site,render] of [
     [SERVE, (draw,on) => cover(draw,null,null,on)],
     [FLOWER_BUTTON, (draw,on) => flower(draw,null,0,on)],
     [HEADS_BUTTON, (draw,on) => heads(draw,on,false,false)],
     [RACK, (draw,on) => rack(draw,null,on)],
+    [ROCKET_BUTTON, (draw,on) => rocket(draw,null,on)],
     [OBBY_BUTTON, (draw,on) => pads(draw,null,0,true,null,null,null,null,null,on)],
   ]) {
     const meshes = on => { const result=[]; render(m=>result.push(m),on); return result; };
@@ -243,7 +244,7 @@ test('each game mark is flat and gray, vanishes when locked and reuses the same 
   }
 });
 
-test('five simultaneous primary sockets cannot start competing games or revive a stale turn', {timeout:10000}, async t => {
+test('six simultaneous primary sockets cannot start competing games or revive a stale turn', {timeout:10000}, async t => {
   const app = createRaxServer({oneRoom:true, guests:true, movementRTC:true, listHandles:async()=>[]});
   const clients = [];
   t.after(async () => {
@@ -290,7 +291,7 @@ test('five simultaneous primary sockets cannot start competing games or revive a
     assert.equal(running(m).length, 1);
     const [winner] = running(m);
     assert.equal(m.snapshot().bowlScheme, winner);
-    if (winner === 'saber') m.duel.reset();
+    if (winner === 'saber' || winner === 'rocket') m.duel.reset();
     if (winner === 'flower') m.clearFlower();
     if (winner === 'obby') m.obby = null;
     if (winner === 'soccer') m.bowlBall.restore({...m.bowlBall.checkpoint(),phase:'ready'});

@@ -33,6 +33,8 @@ export function command(raw) {
     ...(raw.kick === true ? {kick:true} : {}),
     ...(Number.isInteger(raw.punch) && raw.punch >= 1 && raw.punch <= 3 ? { punch: raw.punch } : {}),
     use: raw.use === true,
+    // A reference to a rival's published movement step, never a position.
+    ...(raw.use === true && Number.isSafeInteger(raw.saberStep) && raw.saberStep >= 0 && {saberStep:raw.saberStep}),
     ...(raw.use === true && typeof raw.stageScheme === 'string' ? {stageScheme:raw.stageScheme.slice(0,32)} : {}),
     ...(raw.use === true && raw.repeatUse === true ? { repeatUse: true } : {}),
     ...((raw.use === true || raw.drop === true) && raw.sight && ['x', 'y', 'z'].every(k => Number.isFinite(raw.sight[k]) && Math.abs(raw.sight[k]) < 1e7)

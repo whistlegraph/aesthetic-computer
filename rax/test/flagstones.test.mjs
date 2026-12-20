@@ -8,15 +8,15 @@ import { SERVE } from '../bowl-soccer.mjs';
 import { stoneCover, stoneSocket } from '../soccer-panels.mjs';
 import { OBBY_BUTTON, Obby } from '../obby.mjs';
 import { obbySocket, obbyStones } from '../obby-stones.mjs';
-import { FLOWER_BUTTON } from '../bank-stone.mjs';
+import { FLOWER_BUTTON, HEADS_BUTTON } from '../bank-stone.mjs';
 import { plantFlower } from '../freaky-flower.mjs';
-import { flowerSocket, flowerStone } from '../stone-plug.mjs';
-import { RACK } from '../raxette.mjs';
+import { flowerSocket, flowerStone, headsSocket, headsStone, rocketSocket, rocketStone } from '../stone-plug.mjs';
+import { RACK, ROCKET_BUTTON } from '../raxette.mjs';
 import { saberRack, saberSocket } from '../saber-model.mjs';
 import { model } from '../paint.mjs';
 
-test('the four game stones fit their grout without moving the two touch screens', () => {
-  const stones = [SERVE,OBBY_BUTTON,FLOWER_BUTTON,RACK], edges = [];
+test('the six game stones fit their grout without moving the two touch screens', () => {
+  const stones = [SERVE,OBBY_BUTTON,FLOWER_BUTTON,RACK,HEADS_BUTTON,ROCKET_BUTTON], edges = [];
   const screens = (socket, bowlPaint = true) => {
     const triangles = [];
     flagstones(STAGE_HALF,(x,z)=>bowlHeight(x,z,STAGE_HALF), {
@@ -61,7 +61,7 @@ test('game stones have neutral seams and stay behind the skating surface', () =>
         'a game stone protrudes through the bank');
     }
   }
-  for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket]) {
+  for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket,headsSocket,rocketSocket]) {
     const mesh=model(socket);
     embedded(mesh);
     for (let i=3; i<mesh.length; i+=6) {
@@ -70,6 +70,9 @@ test('game stones have neutral seams and stay behind the skating surface', () =>
     }
   }
   saberRack()(embedded);
+  headsStone()(embedded,true,true,false);
+  rocketStone()(embedded);
+  rocketStone()(embedded,{kind:'rocket'});
   const cover=stoneCover(), flower=flowerStone(), climb=obbyStones();
   cover(embedded);
   for (const serve of [0,.12,.25,.5,.75,1]) cover(embedded,{serve},{still:true});

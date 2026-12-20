@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { BARE_STAGE, PLAIN_ROOF, HZ, MAX_PLAYERS, PROTOCOL } from './world.mjs';
 import { rejoinKey } from './rejoin.mjs';
 import { Obby } from './obby.mjs';
-import { MOVES } from './raxette.mjs';
+import { MOVES, isLauncher } from './raxette.mjs';
 import { houseSmg } from './armory.mjs';
 import { isFlowerGun } from './freaky-flower.mjs';
 import { TRAINING } from './drone-training.mjs';
@@ -86,7 +86,7 @@ function capture(room, now) {
   const training = m.training && pick(m.training, ['seat','weapon','goal','startedAt','kills','oneHit',
     'original','phase','since','life','to','emptyAt']);
   return {at:now, players, mode:m.stageScheme, arena:!!m.arena, round:pick(m,roundFields),
-    training, ball, duel:m.bowlScheme === 'saber' ? {...m.duel.snapshot(), lastAction:m.duel.lastAction} : undefined,
+    training, ball, duel:m.bowlScheme === m.duel.kind ? {...m.duel.snapshot(), lastAction:m.duel.lastAction} : undefined,
     obby:m.obby?.snapshot(m.seats), office:pick(m.officePatrol,['run','phase','participants','soldiers']),
     heads:m.heads.map(({box,collider,...h})=>h),
     flowerGuns:m.flowerGuns.map(({id,x,z})=>({id,x,z})),
@@ -165,11 +165,20 @@ function restore(room, run, returned, pausedMs) {
       m.duel.startedAt = duel.startedAt;
       m.duel.lastAction = Number.isSafeInteger(duel.lastAction) && duel.lastAction >= (duel.startedAt ?? 0) &&
         duel.lastAction <= m.tick ? duel.lastAction : m.tick;
-      if (fighting && Array.isArray(duel.moves) && duel.moves.length === 2 && duel.moves.every(move =>
+      if (duel.kind==='rocket') {
+        m.duel.kind='rocket';
+        m.setLaunchers(holders);
+        for (const seat of seats) {
+          const gun = m.held(seat);
+          const saved = run.items.find(it=>it.id===gun.id && it.holder===seat);
+          if (saved) Object.assign(gun,pick(saved,['ammo','ready']));
+        }
+      } else if (fighting && Array.isArray(duel.moves) && duel.moves.length === 2 && duel.moves.every(move =>
         move === null || (Object.hasOwn(MOVES,move.name) && Number.isSafeInteger(move.at) &&
           move.at <= m.tick && move.at >= duel.startedAt))) m.duel.moves = duel.moves;
     }
   }
+  m.rockets = m.rockets.filter(r=>!isLauncher(r.weaponId) || m.liveLauncher(r));
   if (run.ball) room.bowlBall?.restore(run.ball);
   else if (m.bowlScheme !== 'soccer') room.bowlBall?.reset();
   room.ballJoin = true;

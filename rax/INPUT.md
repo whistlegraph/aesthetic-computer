@@ -105,6 +105,8 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Draw a Raxette saber at the east wall just south of the radio | RT | Click, F, O or / | Tap the rack | Tap the rack |
 | Strike with a saber | RT | Click, F or E | Strike | Strike |
 | Parry with a saber | Hold B and press RT | Hold Shift and press F | Hold Duck and tap Strike | Hold Duck and tap Strike |
+| Join Rocket Fight at the southwest stone | RT | Click, F, O or / | Tap the rocket | Tap the rocket |
+| Fire a rocket | RT | Click, F or E | Fire | Fire |
 | Raise OBBY at the butterfly stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Start or join Freaky Flowers at the south stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Start Flying Heads at the northeast head stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
@@ -213,6 +215,12 @@ If both blades land together, they clash. Neither player loses health.
 When either player dies, the other wins. Both sabers return to the wall.
 If either player leaves, the duel ends without a winner.
 With the accessible controls, walk to **Raxette saber rack**, then choose **Use**.
+
+Enter `rax rocket-fight` or walk to the rocket between Raxball and Freaky Flower.
+Both players take a launcher. Press **X** or tap **Drop** to return yours while waiting.
+After the three-count, press **F**, click, press **RT** or tap **Fire**.
+Step sideways to dodge. Your own splash can hurt you. The first knockout wins.
+With the accessible controls, walk to **Rocket Fight panel**, then choose **Use**.
 
 Approach the faint Freaky Flowers lettering on the south wall empty-handed.
 One press faces you toward First Freak and gives each player without a saber a flower gun.

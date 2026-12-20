@@ -50,7 +50,7 @@ import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from
 import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
-import { Duel, saberFor, rival } from './raxette.mjs';
+import { Duel, saberFor, rival, launchers, isLauncher } from './raxette.mjs';
 import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDrop, wingPrize } from './obby.mjs';
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -81,7 +81,7 @@ import { command, commandActive, deviceBox, waveArt } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
-import { RACK_RETURN_SECONDS, chalkFor, houseSmg, waveSprays } from './armory.mjs';
+import { RACK_RETURN_SECONDS, chalkFor, houseSmg, houseRox, waveSprays } from './armory.mjs';
 import { NOODLE, waveNoodles, noodleReaches } from './noodle.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
 import { FIRE_RADIUS, FLOWER_GUN, FLOWER_KIND, IDLE_SECONDS, fireballAt, fireDirections, flowerFoot, flowerFrame, flowerSize,
@@ -198,7 +198,7 @@ export class Match {
     this.winner = null;
     this.seats = Array(MAX_PLAYERS).fill(null);
     this.flowerWaiting = new Set();
-    this.duel = new Duel();
+    this.duel = new Duel(holders=>this.setLaunchers(holders));
     this.flowerGuns = [];
     this.loot = [];
     this.rockets = [];
@@ -914,6 +914,7 @@ export class Match {
   }
 
   release(it, p, speed, lift, f = direction(p.yaw, p.pitch)) {
+    if (isLauncher(it.id)) return this.duel.leave(p.seat);
     if (isFlowerGun(it.id)) return this.returnFlowerGun(it);
     const h = this.hand(p);
     const seat = this.seats[p.seat];
@@ -1031,7 +1032,7 @@ export class Match {
     if (this.stageScheme && this.stageScheme !== 'practice') return this.stageScheme;
     if (this.flower) return 'flower';
     if (this.obby || this.loot.some(o => this.items.get(o.id)?.popAt != null)) return 'obby';
-    if (this.duel.holders.some(id => id != null)) return 'saber';
+    if (this.duel.holders.some(id => id != null)) return this.duel.kind;
     if (this.bowlBall?.active) return 'soccer';
     return null;
   }
@@ -1055,7 +1056,7 @@ export class Match {
     if (this.stageScheme !== 'practice' || !this.seats[seat] ||
         (turn !== undefined && turn !== this.bowlTurn) || !stoneEnabled(active, stone)) return false;
     // Validate and mutate synchronously, before accepting another event.
-    const started = stone === 'saber' ? this.duel.take(this, seat)
+    const started = stone === 'saber' || stone === 'rocket' ? this.duel.take(this, seat, stone)
       : stone === 'flower' ? this.pressFlower(seat)
       : stone === 'flying-heads' ? this.#pressHeads(seat)
       : stone === 'obby' ? this.pressObby(seat)
@@ -1183,8 +1184,42 @@ export class Match {
       }
     }
     this.flowerGuns = guns;
-    if (this.onFlowerGuns) this.onFlowerGuns(guns);
-    else this.setObjects((this.tapeObjects || []).filter(o => !isFlowerGun(o.id)).concat(guns));
+    this.setBowlGuns(guns);
+  }
+  // Only the active game can lend weapons. Rebuild the models for every
+  // viewer, but the server alone assigns hands, ammo and fire times.
+  setBowlGuns(guns) {
+    if (this.onBowlGuns) this.onBowlGuns(guns);
+    else this.setObjects((this.tapeObjects || []).filter(o => !isFlowerGun(o.id) && !isLauncher(o.id)).concat(guns));
+  }
+  setLaunchers(holders) {
+    const guns = [];
+    holders.forEach((seat,i)=>{
+      if (seat==null) return;
+      const {x,z}=this.seats[seat].player;
+      guns.push(houseRox({id:launchers[i],x,z}));
+    });
+    if (!guns.length) this.rockets = this.rockets.filter(r=>!isLauncher(r.weaponId));
+    this.setBowlGuns(guns);
+    holders.forEach((seat,i)=>{
+      if (seat!=null) Object.assign(this.items.get(launchers[i]),this.hand(this.seats[seat].player),{holder:seat});
+    });
+  }
+  rocketStart(holders) {
+    // A rocket crosses the space between hands at the panel in under a
+    // tenth of a second. Give each player half a second to dodge instead.
+    const age=tide(this.now()/1000).age;
+    holders.forEach((seat,i)=>{
+      const p=clearFootwork(this.seats[seat].player);
+      const x=i ? 7.5 : -7.5, z=0;
+      Object.assign(p,{x,z,y:Math.max(eyeHeightOf(p),bowlSurface(age,x,z)+.48),
+        yaw:i ? 270 : 90,pitch:0,vx:0,vy:0,vz:0,onGround:!p.swimming,sitting:false});
+      Object.assign(this.held(seat),this.hand(p));
+    });
+  }
+  liveLauncher(r) {
+    return this.duel.kind==='rocket' && this.duel.fighting(r.owner) &&
+      r.born>=this.duel.startedAt+SCHEME_LEAD && this.items.get(r.weaponId)?.holder===r.owner;
   }
   returnFlowerGun(it) {
     const seat = it.holder, s = this.seats[seat];
@@ -1318,7 +1353,7 @@ export class Match {
   useItem(s, c) {
     const p = s.player,
       it = this.held(p.seat);
-    if (it?.kind === 'saber') return this.duel.use(this,p,c);
+    if (this.duel.holders.includes(p.seat)) return this.duel.use(this,p,c);
     if (!p.alive || (c.punch && it && !c.drop)) return;
     // 🎐 Empty hands at a bell on the bowl's rail take its cord (bell-grip.mjs): one hand to a bell.
     if (c.use && !c.repeatUse && !c.drop && !it && !p.bell && !s.grab && this.slab?.ship && canRing(p)) {
@@ -1522,6 +1557,10 @@ export class Match {
       while (this.rockets.length > 12) this.rockets.shift();
       this.emit('launch', { seat: p.seat, at: h, rox: 1 });
       it.ammo--;
+      if (!it.ammo && isLauncher(it.id)) {
+        it.ready += Math.round(HZ * ROCKET_SECONDS);
+        it.ammo = ROCKET_CLIP;
+      }
       return;
     }
     if (it.rail) {
@@ -1571,6 +1610,11 @@ export class Match {
   }
 
   aimFrom(p, f, h) {
+    if (this.duel.kind==='rocket' && this.duel.fighting(p.seat)) {
+      const q = this.seats[rival(this.duel,p.seat)].player;
+      const t = Math.min(rayBox(p,f,bodyBox(q),160),this.firstSurface(p,f,160));
+      return Number.isFinite(t) && t>.2 ? sightDirection(along(p,f,t),h) || f : f;
+    }
     if (this.flower && isFlowerGun(this.held(p.seat)?.id)) return gunAim(p, f, h, this.flowerParts());
     const hit = this.lensContact(p,f,160);
     if (hit) return sightDirection(along(p,f,hit.distance),h) || f;
@@ -1675,7 +1719,7 @@ export class Match {
   hit(q, attacker, amount, dir, force, item) {
     // A bystander's fist cannot move or damage a duelist.
     if (this.duel.fighting(q.seat) &&
-        (attacker !== rival(this.duel,q.seat) || saberFor(this.duel,attacker).id !== item)) return;
+        (this.duel.kind!=='saber' || attacker !== rival(this.duel,q.seat) || saberFor(this.duel,attacker)?.id !== item)) return;
     q.vx += dir.x * force;
     q.vz += dir.z * force;
     q.vy += Math.max(0.3, dir.y) * force * 0.6;
@@ -1928,7 +1972,7 @@ export class Match {
       const f = direction(p.yaw, p.pitch);
       for (const o of this.seats) {
         const q = o?.player;
-        if (!q?.alive || q.seat === p.seat || !noodleReaches(p, f, q)) continue;
+        if (!q?.alive || q.seat === p.seat || this.duel.fighting(q.seat) || !noodleReaches(p, f, q)) continue;
         const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 1;
         q.vx += (dx / d) * NOODLE.shove;
         q.vz += (dz / d) * NOODLE.shove;
@@ -2820,9 +2864,9 @@ export class Match {
         if (input.freeWalk && (this.held(p.seat) || p.bike || p.balloon)) input = { ...input, freeWalk: false };
         // 🛵 On foot, get on a free ride. Riding, leave it to move on its own.
         let takeSkim;
-        const fencing = !!saberFor(this.duel,p.seat);
-        if (fencing && input.bike) input = {...input,bike:false};
-        if (!s.trial && course && p.swimming && !p.boat && p.alive && !fencing) {
+        const dueling = this.duel.holders.includes(p.seat);
+        if (dueling && input.bike) input = {...input,bike:false};
+        if (!s.trial && course && p.swimming && !p.boat && p.alive && !dueling) {
           const nearby = it => (input.bike || s.skimCooldown?.id !== it.id) &&
             Math.abs(p.y-it.y)<.9 && Math.hypot(p.x-it.x,p.z-it.z)<.85;
           takeSkim = this.looseSkims.find(nearby) || (this.skim && nearby(this.skim) ? this.skim : null);
@@ -3016,7 +3060,7 @@ export class Match {
         }
         if (s.ballSteps && p.alive)
           s.ballSteps.push({ x: p.x, y: p.y, z: p.z, vx: p.vx, vz: p.vz, life: p.life });
-        fire ||= !!c?.fire && !fencing;
+        fire ||= !!c?.fire && !dueling;
       }
       if (breath && !commands.length) p = { ...p, seaTicks:breath + 1 };
       // Crossing the ring on the last available tick still beats the deadline.
@@ -3584,10 +3628,15 @@ export class Match {
   }
 
   explode(r, direct) {
+    const duel = isLauncher(r.weaponId);
+    if (duel && !this.liveLauncher(r)) return;
     this.emit('blast', { at: { x: r.x, y: r.y, z: r.z }, seat: r.owner, ...(r.item ? { item: r.item } : {}) });
-    for (const s of this.seats.filter(Boolean)) {
+    // Resolve the rival first, even if their seat number is higher. A
+    // knockout ends this blast before recoil can kill the winner too.
+    const victims = duel ? [this.seats[rival(this.duel,r.owner)],this.seats[r.owner]] : this.seats.filter(Boolean);
+    for (const s of victims) {
       const p = s.player;
-      if (!p.alive || this.duel.fighting(p.seat)) continue;
+      if (!p.alive || this.duel.fighting(p.seat)!==duel) continue;
       const dx = p.x - r.x,
         dy = p.y - 0.7 - r.y,
         dz = p.z - r.z;
@@ -3599,7 +3648,8 @@ export class Match {
           : { x: 0, y: 1, z: 0 };
       if (
         p.seat !== direct &&
-        wallDistance(r, dir, distance, this.objects, this.tick / HZ, this.half) < distance - 0.05
+        (duel ? this.firstSurface(r,dir,distance) :
+          wallDistance(r, dir, distance, this.objects, this.tick / HZ, this.half)) < distance - 0.05
       )
         continue;
       const force = Math.max(0, 1 - distance / 4);
@@ -3619,6 +3669,7 @@ export class Match {
           at: { x: p.x, y: p.y - 0.8, z: p.z }, hit: { x: r.x, y: r.y, z: r.z }, dir: { x: dir.x, y: dir.y, z: dir.z } });
       }
     }
+    if (duel) return;
     for (const t of this.targets) {
       const c = this.targetCentre(t), distance = Math.hypot(c.x - r.x, c.y - r.y, c.z - r.z);
       if (distance < 4) this.strike(t, r.owner, Math.ceil(80 * Math.max(0.25, 1 - distance / 4)), { x: c.x, y: t.box.yMax, z: c.z });
@@ -3626,17 +3677,20 @@ export class Match {
   }
 
   stepRockets() {
+    if (!this.rockets.length) return;
     const remaining = [];
     for (const r of this.rockets) {
       if (this.phase !== 'playing' && this.phase !== 'waiting') break;
+      const duel = isLauncher(r.weaponId);
+      if (duel && !this.liveLauncher(r)) continue;
       const travel = 28 * DT;
-      let distance = (this.officeSolids.length && r.y < 0 ?
+      let distance = duel ? Math.min(travel,this.firstSurface(r,r.dir,travel)) : (this.officeSolids.length && r.y < 0 ?
         surfaceHit(r,r.dir,travel,this.objects,this.tick/HZ,this.half,this.open,this.slab,this.officeSolids)?.t ?? travel :
         wallDistance(r, r.dir, travel, this.objects, this.tick / HZ, this.half)),
         direct = -1;
       for (const s of this.seats.filter(Boolean)) {
         const p = s.player;
-        if (!p.alive || p.seat === r.owner) continue;
+        if (!p.alive || p.seat === r.owner || this.duel.fighting(p.seat)!==duel) continue;
         const d = rayBox(r, r.dir, bodyBox(p), travel);
         if (d < distance) {
           distance = d;
@@ -3644,11 +3698,11 @@ export class Match {
         }
       }
       let creature=null, balloon=null;
-      for (const z of this.creatureTargets(r, r.owner)) {
+      if (!duel) for (const z of this.creatureTargets(r, r.owner)) {
         const hit=actorRay(r,r.dir,z,distance);
         if (hit<distance) { distance=hit; direct=-1; creature=z; }
       }
-      if (this.balloons) for (const b of this.balloons.balls) {
+      if (!duel && this.balloons) for (const b of this.balloons.balls) {
         const hit = rayBalloon(r, r.dir, b, distance);
         if (hit < distance) { distance = hit; direct = -1; balloon = b; creature=null; }
       }
@@ -3660,7 +3714,8 @@ export class Match {
       if (distance < travel || this.tick - r.born > 3 * HZ) this.explode(r, direct);
       else remaining.push(r);
     }
-    this.rockets = this.phase === 'playing' || this.phase === 'waiting' ? remaining : [];
+    this.rockets = this.phase === 'playing' || this.phase === 'waiting'
+      ? remaining.filter(r=>!isLauncher(r.weaponId) || this.liveLauncher(r)) : [];
   }
 
   // ✈️ What is in the air, or lies where it was thrown: put by when a room
@@ -3681,14 +3736,16 @@ export class Match {
     const towerMat = this.stageScheme === 'tower-trampoline';
     const bowlMat = this.trampoline?.geometry === BOWL_TRAMPOLINE && this.trampoline.active; // 🤸 (the bowl's mat is kept only while it moves: at rest it is made again as it was)
     const bowlBall = this.bowlBall?.flight();
-    if (!bowlBall && !towerMat && !bowlMat && !this.rockets.length && !this.bullets.length && !loose.length && !chalk && !chalkStock.length) return null;
+    // A duel projectile must never become an unowned public blast.
+    const rockets = this.rockets.filter(r=>!isLauncher(r.weaponId));
+    if (!bowlBall && !towerMat && !bowlMat && !rockets.length && !this.bullets.length && !loose.length && !chalk && !chalkStock.length) return null;
     return {
       ...(bowlBall && {bowlBall}),
       ...(towerMat ? {stageScheme:this.stageScheme,trampoline:this.trampoline.snapshot()} : {}),
       ...(bowlMat ? {trampoline:this.trampoline.snapshot()} : {}),
       ...(chalk ? { chalk } : {}),
       ...(chalkStock.length ? {chalkStock} : {}),
-      rockets: this.rockets.map((r) => ({ x: r.x, y: r.y, z: r.z, dir: { ...r.dir }, age: this.tick - r.born })),
+      rockets: rockets.map((r) => ({ x: r.x, y: r.y, z: r.z, dir: { ...r.dir }, age: this.tick - r.born })),
       bullets: this.bullets.map((b) => ({ x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, bounces: b.bounces })),
       items: loose.map((it) => ({ id: it.id, x: it.x, y: it.y, z: it.z, vx: it.vx, vy: it.vy, vz: it.vz, spin: it.spin,
         ...(it.spent ? { spent: true } : {}), ...(it.kind === 'shoot' && it.ammo === 0 ? { ammo: 0 } : {}), ...(it.kind === 'wings' && it.hp < WINGS.hp ? { hp: it.hp } : {}), fuse: it.fuseAt ? Math.max(1, it.fuseAt - this.tick) : 0 })),

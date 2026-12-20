@@ -36,6 +36,9 @@ test('the mounted Rax server serves the same current and retired schemes as read
   assert.match(html, /Select Subscribe or Get QR/);
   assert.match(html, /@handle and its colors/);
   assert.match(html, /Gib T/);
+  assert.match(html, /Rocket Fight/);
+  assert.match(html, /rax rocket-fight/);
+  assert.match(controls, /Join Rocket Fight at the southwest stone/);
   assert.match(html, /Choose a color and size/);
   assert.match(html, /Support AC for \$8 a month/);
   assert.doesNotMatch(html, /matte print|laptop sleeve/i);

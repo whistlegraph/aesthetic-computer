@@ -4,6 +4,7 @@
 // RAX_TEST_RTT=350 delays both directions of the socket. With RAX_RTC=1
 // delay the snapshots and drop the first or all copies of the fast swing
 // with RAX_TEST_DROP_SWING=1 or RAX_TEST_DROP_SWING=all.
+// RAX_ROCKET_FIGHT=1 exercises the other two-player panel.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -13,11 +14,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE } from '../world.mjs';
-import { atRack } from '../raxette.mjs';
+import { atRack, ROCKET_BUTTON, isLauncher } from '../raxette.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(),'raxette-'));
 const movementRTC=process.env.RAX_RTC==='1', rtt=Number(process.env.RAX_TEST_RTT) || 0;
 const drop=process.env.RAX_TEST_DROP_SWING;
+const rockets=process.env.RAX_ROCKET_FIGHT==='1', address=rockets ? 'rocket-fight' : 'raxette';
 const app = createRaxServer({stateDir,guests:true,movementRTC,listHandles:async()=>['rose','ice'],
   verifyIdentity:async token=>({handle:token,sub:'test:'+token})});
 const input=process.env.RAXETTE_INPUT || 'keys', capture=process.env.ART_CAPTURE;
@@ -27,7 +29,7 @@ try {
   await app.ready;
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
-  const url = 'http://127.0.0.1:'+app.server.address().port+'/~raxette?debug&grain=0&lens=0'+(gl ? '&gl=1&fovea=0' : '');
+  const url = 'http://127.0.0.1:'+app.server.address().port+'/~'+address+'?debug&grain=0&lens=0'+(gl ? '&gl=1&fovea=0' : '');
   const args = !gl ? ['--disable-webgl'] : process.platform==='linux'
     ? ['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist'] : [];
   browser=await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,args});
@@ -39,7 +41,7 @@ try {
       backend:game?.raxStats?.backend,hud:game?.raxStats?.hudRegions?.map(r=>r.id)};
   });
   const snap = async (page,name) => {
-    if (capture) await page.screenshot({path:join(capture,'raxette-'+name+'.png')});
+    if (capture) await page.screenshot({path:join(capture,address+'-'+name+'.png')});
   };
   async function enter(name) {
     const hasTouch = name==='rose' && input==='touch';
@@ -54,18 +56,19 @@ try {
     match.lastWash=null;
     match.now=()=>Date.UTC(2026,11,13,0,0,process.env.RAXETTE_FLOOD ? 20 : 0);
     await page.evaluate(()=>document.querySelector('#game').setAttribute('data-inspect-hud',''));
-    await page.waitForFunction(()=>document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id==='saber-hint'),null,{timeout:18000});
+    await page.waitForFunction(id=>document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id===id),
+      rockets ? 'rocket-hint' : 'saber-hint',{timeout:18000});
     await delay(700);
     const info=await report(page);
     console.log('at rack',name,info.body,info.backend);
     if (gl) assert.equal(info.backend,'webgl2');
-    assert.ok(atRack(match.seats[info.seat].player));
+    assert.ok(atRack(match.seats[info.seat].player,rockets ? ROCKET_BUTTON : undefined));
     return page;
   }
   async function press(page,device='keys') {
     const {width,height}=page.viewportSize();
     if (device==='touch') {
-      const button=await page.evaluate(()=>raxDebug().touchButtons.find(b=>b.name==='strike'));
+      const button=await page.evaluate(()=>raxDebug().touchButtons.find(b=>b.name==='strike' || b.name==='fire'));
       if (button) await page.touchscreen.tap(button.x+button.w/2,button.y+button.h/2);
       else await page.touchscreen.tap(width*.52,height*.49);
     }
@@ -108,7 +111,7 @@ try {
   await snap(a,'fight');
   const first=await report(a), second=await report(b);
   console.log('fight',first.body,second.body);
-  const watch=movementRTC || rtt;
+  const watch=!rockets && (movementRTC || rtt);
   const restore=[];
   let copies=0, lost=0;
   if (watch) {
@@ -165,10 +168,38 @@ try {
       restore.push(()=>{lane.send=fast;});
     }
   }
-  await press(a,input);
-  await b.waitForFunction(()=>rax.state().you.health<100,null,{timeout:4000});
-  await a.waitForFunction(()=>rax.state().duel.fighters.some(f=>f.health<100));
-  await snap(a,'hit');
+  if (rockets) {
+    assert.ok(isLauncher(m.held(first.seat).id) && isLauncher(m.held(second.seat).id));
+    assert.equal(first.duel.kind,'rocket');
+    assert.ok(Math.hypot(first.body.x-second.body.x,first.body.z-second.body.z)>12);
+    assert.match(await a.evaluate(()=>rax.describe()),/Rocket Fight/);
+    assert.ok(!first.hud.includes('trigger-keys'),'the launcher cannot be dropped mid-round');
+    const gun=m.held(first.seat);
+    const fired=[];
+    const launch=m.fireGun.bind(m);
+    m.fireGun=(p,it,c)=>{
+      launch(p,it,c);
+      if (it===gun) fired.push(m.rockets.at(-1));
+    };
+    // Give the initial turn toward the rival time to settle.
+    await delay(550);
+    await press(a,input);
+    for (let i=0; !fired.length && i<40; i++) await delay(50);
+    assert.equal(fired.length,1,'one shot on the first press');
+    console.log('rocket direction',fired[0].dir);
+  } else {
+    let shown;
+    const use=m.duel.use.bind(m.duel);
+    m.duel.use=(match,p,c)=>{
+      if (p.seat===first.seat && c.use) shown=c.saberStep;
+      return use(match,p,c);
+    };
+    await press(a,input);
+    await b.waitForFunction(()=>rax.state().you.health<100,null,{timeout:4000});
+    await a.waitForFunction(()=>rax.state().duel.fighters.some(f=>f.health<100));
+    assert.ok(Number.isSafeInteger(shown) && shown>0,'the server received the displayed rival step');
+    await snap(a,'hit');
+  }
   if (watch) {
     await delay(250);
     for (const restoreLane of restore) restoreLane();
@@ -176,7 +207,8 @@ try {
       const {frames,sounds,rings,ordered}=await tab.evaluate(()=>bladeTrace);
       assert.equal(sounds.length,1);
       assert.equal(rings,1);
-      assert.ok(ordered && frames.length>=2 && frames.every((f,i)=>!i || f.age>=frames[i-1].age),'one continuous stroke');
+      assert.ok(ordered && frames.length>=2 && frames.every((f,i)=>!i || f.age>=frames[i-1].age),
+        `one continuous ${tab===a ? 'own' : 'rival'} stroke, ordered at ${ordered}, ages ${frames.map(f=>f.age.toFixed(2))}`);
       const early=tab===a || (movementRTC && drop!=='all');
       assert.equal(frames[0].at<ordered,early);
       if (early) assert.ok(sounds[0]<ordered);
@@ -189,14 +221,20 @@ try {
     if (movementRTC) assert.equal(copies,4,'two start packets per duelist');
     if (drop==='1') assert.equal(lost,2);
   }
-  for (let n=0; n<15 && m.duel.startedAt!=null; n++) {
+  for (let n=0; !rockets && n<15 && m.duel.startedAt!=null; n++) {
     await delay(490);
     if (m.duel.startedAt==null) break;
-    // Follow the knockback with a short step then thrust.
+    // Follow the knockback. Jump up the bank when the other player
+    // has been lifted above the reach of a level cut.
     const p=m.seats[first.seat].player, q=m.seats[second.seat].player;
     const distance=Math.hypot(p.x-q.x,p.z-q.z);
-    if (distance>1.85)
-      await a.evaluate(seconds=>{ void rax.move({fwd:.7,seconds}); },Math.min(.45,(distance-1.15)/7));
+    const uphill=q.y-p.y>.95;
+    if (distance>(uphill ? 1.25 : 1.85))
+      await a.evaluate(seconds=>{ void rax.move({fwd:.7,seconds}); },Math.min(.45,(distance-(uphill ? .85 : 1.15))/7));
+    if (uphill && p.onGround) {
+      await a.evaluate(()=>rax.jump());
+      await delay(115);
+    }
     await press(a,input);
   }
   await a.waitForFunction(()=>rax.state().duel?.phase==='won',null,{timeout:3000});
@@ -207,7 +245,8 @@ try {
   assert.equal(m.held(first.seat),null);
   assert.equal(m.held(second.seat),null);
   assert.deepEqual(errors,[]);
-  console.log('Raxette',input,'duel complete');
+  if (rockets) assert.equal(m.rockets.length,0);
+  console.log(address,input,'duel complete');
 } catch (error) {
   for (const [i,context] of (browser?.contexts() || []).entries()) for (const page of context.pages()) {
     console.error(await page.evaluate(()=>{
@@ -215,7 +254,7 @@ try {
       return {room:d?.room,seat:d?.seat,body:d?.player,holding:d?.holding,duel:d?.duel,
         hud:document.querySelector('#game')?.raxStats?.hudRegions?.map(r=>r.id)};
     }));
-    if (capture) await page.screenshot({path:join(capture,'raxette-failed-'+i+'.png')});
+    if (capture) await page.screenshot({path:join(capture,address+'-failed-'+i+'.png')});
   }
   throw error;
 } finally {

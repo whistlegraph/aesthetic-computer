@@ -2171,7 +2171,7 @@ const trialMessages = new Set([
   // this list, a guest's open, first input and first jump were dropped here before their handlers below (2026-12-19).
   'audience','entry-milestone',
 ]);
-const needsHandle = new Set(['soccer-open','flower-open','saber-open','flying-heads-open','wings-take','no-paint-press',
+const needsHandle = new Set(['soccer-open','flower-open','saber-open','rocket-open','flying-heads-open','wings-take','no-paint-press',
   'buy-pop','prompt','paint','restore','say','take-drone','drone-training']);
   const sendText = (ws, text, type) => {
     if (ws.readyState !== WebSocket.OPEN) return;
@@ -2411,9 +2411,9 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','flying-he
             opened.match.stageScheme === 'practice' && opened.bowlBall.playerBop(attacker, target);
           opened.callPlay = ballCommentary(ballVoice, HZ);
           opened.match.soccer = true;
-          store.flowerGuns = [];
-          opened.match.onFlowerGuns = guns => {
-            store.flowerGuns = guns;
+          store.bowlGuns = [];
+          opened.match.onBowlGuns = guns => {
+            store.bowlGuns = guns;
             builders.broadcast(STAGE);
           };
           store.waveItems = [];
@@ -3131,7 +3131,7 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','flying-he
         return;
       }
       if (data?.type === 'soccer-open' || data?.type === 'obby-open' || data?.type === 'flower-open' ||
-          data?.type === 'saber-open' || data?.type === 'flying-heads-open' || data?.type === 'wings-take') {
+          data?.type === 'saber-open' || data?.type === 'rocket-open' || data?.type === 'flying-heads-open' || data?.type === 'wings-take') {
         if (!room.handoff && member.ready && member.seat >= 0 && room.clients.get(ws) === member.seat &&
             room.match.stageScheme === 'practice' && (data.epoch === undefined || data.epoch === ws.movementEpoch)) {
           if (data.type === 'wings-take') room.match.takeWings(member.seat);
@@ -4553,7 +4553,7 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','flying-he
           let rows;
           // A slash connects after six ticks. Offer the two fighters the
           // action now and once more two ticks later if the first copy drops.
-          const blades=state.duel?.startedAt==null ? null : state.events.filter(e=>
+          const blades=state.duel?.startedAt==null || state.duel.kind==='rocket' ? null : state.events.filter(e=>
             (e.tick===state.tick || e.tick===state.tick-2) && saberEvent(e));
           for (const [ws, seat] of room.clients) {
             const lane = ws.movementPeer, udp = lane?.ready();

@@ -5,7 +5,7 @@ import { HZ, SCHEME_LEAD, SCHEME_CELEBRATION } from './world.mjs';
 import { atObby, climberPads, visitedPads, STONES } from './obby.mjs';
 import { butterflyFrame } from './stone-glyphs.mjs';
 import { raxballBoard } from './raxball-board.mjs';
-import { atRack, duelCount, SABERS, saberFor } from './raxette.mjs';
+import { atRack, duelCount, SABERS, ROCKET_BUTTON } from './raxette.mjs';
 import { FLOWER_COUNT, flowerStage, flowerTitle } from './freaky-flower.mjs';
 
 const phases = {
@@ -83,13 +83,13 @@ export function flowerObjective(flower) {
 export function duelObjective(duel,members,seat,players,tick,use='F') {
   if (!duel) return null;
   const {result,holders}=duel;
-  const mine=saberFor(duel,seat);
-  if (!mine && result?.winner!==seat && result?.loser!==seat && seat>=0 && !atRack(players[seat])) return null;
+  const rockets=duel.kind==='rocket', mine=holders.includes(seat);
+  if (!mine && result?.winner!==seat && result?.loser!==seat && seat>=0 && !atRack(players[seat],rockets ? ROCKET_BUTTON : undefined)) return null;
   const name=id=>{
     const m=members.find(m=>m.seat===id);
     return id===seat ? 'You' : m?.handle ? '@'+m.handle.slice(0,14) : 'P'+(id+1);
   };
-  const title='RAXETTE';
+  const title=rockets ? 'ROCKET FIGHT' : 'RAXETTE';
   if (result) return {name:title,progress:'',count:0,result:true,won:seat===result.winner,
     action:name(result.winner)+' won!'};
   if (duel.startedAt==null) return {name:title,progress:'1/2',count:0,
@@ -97,7 +97,8 @@ export function duelObjective(duel,members,seat,players,tick,use='F') {
   const count=duelCount(duel,tick);
   const fighters=holders.map((id,i)=>({name:name(id),hp:players[id]?.health ?? 0,color:SABERS[i].color}));
   const elapsed=tick-duel.startedAt-SCHEME_LEAD;
-  const tips=[use+' to slash', 'Forward + '+use+' thrust', 'Duck + '+use+' parry','Jump + '+use+' air cut'];
+  const tips=rockets ? [use+' to fire','Direct hit wins','Splash hurts you too'] :
+    [use+' to slash', 'Forward + '+use+' thrust', 'Duck + '+use+' parry','Jump + '+use+' air cut'];
   const matchup=fighters.map(f=>f.name).join(' vs ');
   const action=!mine || count || elapsed<0 ? matchup : tips[Math.floor(elapsed/(3*HZ))%tips.length];
   return {name:title,progress:fighters.map(f=>f.hp).join(' v '),count,action,fighters};
@@ -128,6 +129,7 @@ export function ballObjective(panel,members,seat,tick,combos=[]) {
 // One reading order, with a different material and ink for each activity.
 const themes = {
   RAXETTE: {paper:'scoreboard',icon:'sabers',title:0xffe29c,score:0xfff5dd,time:0x79f6d5,ink:0xfff5dd,shade:0x17142a},
+  'ROCKET FIGHT': {paper:'scoreboard',icon:'rocket',title:0xffab6b,score:0xfff5dd,time:0x79f6d5,ink:0xfff5dd,shade:0x241922},
   FF: {paper:'scoreboard', icon:'flower', title:0xff99cf, score:0xffdc67, time:0x79f6d5, ink:0xfff2ed, shade:0x17142a},
   OBBY: {paper:'scoreboard', icon:'butterfly', title:0xffedba, score:0xffcb55, time:0x79f6d5, ink:0xf4ead6, shade:0x17142a},
   'RAX BALL': {paper:'court', title:0xfff4d4, score:0xffce64, time:0x69f3df, ink:0xe6f0ff},

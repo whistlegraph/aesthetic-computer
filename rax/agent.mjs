@@ -106,10 +106,11 @@ export function createAgentSurface({ canvas, read, act }) {
     if (s.flowerRetry) lines.push(`Press the flower stone to fight flower ${s.flowerRetry}.`);
     if (s.duel) {
       const {phase,count,fighters,winner} = s.duel;
-      if (phase==='waiting') lines.push('Raxette is waiting for the second player to draw a saber.');
-      else if (phase==='won') lines.push('Seat '+winner+' won Raxette. Both sabers are back.');
-      else if (count) lines.push('Raxette starts in '+count+'.');
-      else lines.push('Raxette. '+fighters.map(f=>f.blade+' '+f.health+' health').join(', ')+'.');
+      const rockets=s.duel.kind==='rocket', game=rockets ? 'Rocket Fight' : 'Raxette';
+      if (phase==='waiting') lines.push(game+' is waiting for the second player to '+(rockets ? 'take a launcher.' : 'draw a saber.'));
+      else if (phase==='won') lines.push('Seat '+winner+' won '+game+'. Both '+(rockets ? 'launchers' : 'sabers')+' are back.');
+      else if (count) lines.push(game+' starts in '+count+'.');
+      else lines.push(game+'. '+fighters.map(f=>(rockets ? 'Seat '+f.seat : f.blade)+' '+f.health+' health').join(', ')+'.');
     }
     if (s.flower) lines.push(`Flower ${s.flower.number} of ${s.flower.total}, ${s.flower.title}, ${s.flower.stage}.`);
     if (s.dodgeAt != null) lines.push('Fireball! Sidestep now.');

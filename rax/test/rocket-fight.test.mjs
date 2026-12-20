@@ -1,0 +1,253 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+// Use the real Origin court, with the curved bank and the tide.
+const context=process.env.NODE_TEST_CONTEXT;
+delete process.env.NODE_TEST_CONTEXT;
+const { Match, ROCKET_CLIP, ROCKET_SECONDS } = await import('../match.mjs');
+const { CFG, HZ, STAGE_HALF, STAGE, SCHEME_LEAD, SCHEME_IDLE, roofBoxes } = await import('../world.mjs');
+const { ROCKET_BUTTON, rackApproach, atRack, saberFor, duelState, launchers, isLauncher } = await import('../raxette.mjs');
+const { DuelPlayback, canPlayDuel } = await import('../raxette-playback.mjs');
+const { duelObjective } = await import('../scheme-line.mjs');
+const { Room } = await import('../room.mjs');
+if (context !== undefined) process.env.NODE_TEST_CONTEXT=context;
+
+function court() {
+  const m=new Match();
+  m.half=STAGE_HALF;
+  m.now=()=>Date.UTC(2026,11,13);
+  m.setWalls(roofBoxes(STAGE_HALF,STAGE));
+  m.setStageScheme('practice');
+  for (let i=0;i<3;i++) Object.assign(m.seats[m.join()].player,{
+    ...rackApproach(i,'rocket'),y:CFG.eyeHeight,onGround:true,skyEntry:false,vx:0,vy:0,vz:0,health:54});
+  return m;
+}
+const take=(m,id)=>m.pressStone('rocket',id,m.bowlTurn);
+const press=(m,id=0,extra={})=>m.useItem(m.seats[id],{use:true,...extra});
+function fight() {
+  const m=court();
+  assert.ok(take(m,0) && take(m,1));
+  for (let n=0;n<SCHEME_LEAD;n++) m.step();
+  return m;
+}
+function clear(m) {
+  assert.ok(![...m.items.keys()].some(isLauncher));
+  assert.ok(!m.rockets.some(r=>isLauncher(r.weaponId)));
+  assert.deepEqual(m.duel.holders,[null,null]);
+  assert.equal(m.bowlScheme,null);
+}
+
+test('only a free hand in reach can reserve the rocket stone, and X releases its turn',()=>{
+  const m=court(), p=m.seats[0].player, turn=m.bowlTurn;
+  assert.ok(atRack(p,ROCKET_BUTTON));
+  for (const mod of [{x:0},{y:16},{boat:true},{frozen:true},{bike:true},{skyEntry:true}]) {
+    const before={...p};
+    Object.assign(p,mod);
+    assert.equal(take(m,0),false);
+    Object.assign(p,before);
+    for (const k in mod) if (!(k in before)) delete p[k];
+  }
+  m.seats[0].trial=true;
+  assert.equal(take(m,0),false);
+  delete m.seats[0].trial;
+  m.seats[0].grab='gun';
+  assert.equal(take(m,0),false);
+  delete m.seats[0].grab;
+  Object.assign(p,{swimming:true,onGround:false,y:3.03});
+  assert.ok(take(m,0));
+  assert.equal(take(m,0),false);
+  assert.equal(m.bowlScheme,'rocket');
+  assert.equal(m.canPlay('saber'),false);
+  assert.equal(m.held(0).id,launchers[0]);
+  assert.equal(m.held(0).code ?? m.tapeObjects.find(o=>o.id===launchers[0]).code,'rox');
+  assert.equal(saberFor(m.duel,0),undefined);
+  assert.equal(p.health,54);
+  press(m);
+  assert.equal(m.rockets.length,0);
+  press(m,0,{drop:true});
+  clear(m);
+  assert.equal(m.pressStone('rocket',1,turn),false);
+  assert.ok(take(m,1));
+  m.tick+=SCHEME_IDLE;
+  m.duel.step(m);
+  clear(m);
+});
+
+test('the second launcher starts a three-count 15 metres apart, without blade playback',()=>{
+  const m=court();
+  assert.ok(take(m,1) && take(m,0));
+  assert.equal(take(m,2),false);
+  const {players,duel,tick}=m.snapshot();
+  assert.equal(duel.kind,'rocket');
+  assert.deepEqual(duel.holders,[0,1]);
+  assert.equal(players[1].x-players[0].x,15);
+  assert.deepEqual(players.slice(0,2).map(p=>p.health),[100,100]);
+  const state=duelState(duel,tick,players,0);
+  assert.equal(state.phase,'countdown');
+  assert.equal(state.count,3);
+  assert.equal(state.opponent,1);
+  assert.deepEqual(state.fighters.map(f=>f.launcher),launchers);
+  const v=new DuelPlayback(), meta={seat:0,life:players[0].life,ack:0,tick,now:0};
+  v.receive(duel,meta);
+  assert.equal(v.duel,null);
+  assert.ok(!canPlayDuel({...meta,tick:tick+1,blades:[],duel},{duel,tick,players},0,1));
+  m.tick+=SCHEME_LEAD-1;
+  press(m);
+  assert.equal(m.rockets.length,0);
+  m.tick++;
+  const card=duelObjective(duel,[],0,players,m.tick,'RT');
+  assert.equal(card.name,'ROCKET FIGHT');
+  assert.equal(card.action,'RT to fire');
+  assert.equal(card.progress,'100 v 100');
+  assert.deepEqual(m.duel.moves,[null,null]);
+});
+
+test('a launcher fires once per press, respects cooldown and takes an extra beat to refill',()=>{
+  const m=fight(), gun=m.held(0), cadence=Math.round(HZ*ROCKET_SECONDS);
+  for (const extra of [{drop:true},{punch:true},{repeatUse:true},{use:false}]) press(m,0,extra);
+  assert.equal(m.rockets.length,0);
+  for (let n=1;n<=ROCKET_CLIP;n++) {
+    press(m);
+    const ready=m.tick+(n===ROCKET_CLIP ? 2 : 1)*cadence;
+    assert.equal(gun.ready,ready);
+    assert.equal(gun.ammo,n===ROCKET_CLIP ? ROCKET_CLIP : ROCKET_CLIP-n);
+    m.tick=ready-1;
+    press(m);
+    assert.equal(m.rockets.length,n);
+    m.tick++;
+  }
+  press(m);
+  assert.equal(gun.ammo,ROCKET_CLIP-1);
+  assert.ok(m.rockets.every(r=>r.weaponId===gun.id && r.owner===0));
+  assert.equal(m.flight()?.rockets.length || 0,0);
+});
+
+test('a real round takes flight, passes through spectators and ends the duel once',()=>{
+  for (const owner of [0,1]) {
+    const m=fight(), other=1-owner, a=m.seats[owner], b=m.seats[other], visitor=m.seats[2];
+    Object.assign(visitor.player,{x:0,y:CFG.eyeHeight,z:0,health:100});
+    const score=a.player.score;
+    press(m,owner);
+    for (let n=0;n<20;n++) m.step();
+    assert.equal(m.rockets.length,1);
+    assert.equal(b.player.health,100);
+    assert.equal(visitor.player.health,100);
+    Object.assign(visitor.player,{x:b.player.x,y:b.player.y,z:b.player.z+.6});
+    for (let n=0;n<18 && m.duel.startedAt!=null;n++) m.step();
+    assert.equal(visitor.player.health,100);
+    assert.equal(a.player.health,100);
+    assert.equal(b.player.alive,false,JSON.stringify({owner,yaw:a.player.yaw,shot:m.rockets[0]}));
+    assert.equal(a.player.score,score);
+    assert.deepEqual(m.snapshot().duel.result,{winner:owner,loser:other,endedAt:m.tick});
+    assert.equal(m.events.filter(e=>e.type==='duelWon').length,1);
+    assert.equal(m.seats[owner].kills,1);
+    assert.equal(m.seats[other].deaths,1);
+    clear(m);
+  }
+});
+
+test('a sidestep after launch dodges the shot, and a rematch cannot inherit it',()=>{
+  const m=fight(), b=m.seats[1];
+  const turn=m.bowlTurn;
+  press(m);
+  const shot=m.rockets[0];
+  for (let i=0;i<40;i++) {
+    m.input(1,[{seq:b.ack+1,yaw:270,pitch:0,fwd:0,right:1}]);
+    m.step();
+  }
+  assert.ok(Math.abs(b.player.z)>2);
+  assert.equal(b.player.health,100);
+  assert.equal(m.duel.fighting(1),true);
+  m.duel.leave(1);
+  clear(m);
+  for (const i of [0,1]) Object.assign(m.seats[i].player,{
+    ...rackApproach(i,'rocket'),vx:0,vy:0,vz:0,y:CFG.eyeHeight,onGround:true});
+  assert.equal(m.pressStone('rocket',0,turn),false);
+  assert.ok(take(m,0) && take(m,1));
+  m.tick+=SCHEME_LEAD;
+  m.explode(shot,1);
+  assert.equal(b.player.health,100);
+  assert.ok(m.duel.fighting(1));
+  assert.equal(m.held(0).ammo,ROCKET_CLIP);
+});
+
+test('cover stops both the projectile and splash, and public attacks cannot hit either fighter',()=>{
+  const m=fight();
+  m.walls.push({xMin:5.8,xMax:5.95,yMin:0,yMax:6,zMin:-3,zMax:3});
+  press(m);
+  for (let i=0;i<40;i++) m.step();
+  assert.equal(m.rockets.length,0);
+  const explosion=m.events.find(e=>e.type==='blast');
+  assert.ok(explosion && explosion.at.x<=5.8);
+  const q=m.seats[1].player;
+  assert.equal(q.health,100);
+  m.explode({...q,owner:2},1);
+  m.hit(q,2,34,{x:1,y:1,z:0},8,'poke');
+  assert.equal(q.health,100);
+  assert.equal(q.vx,0);
+});
+
+test('a bystander can only push a duelist with a pool noodle after the round',()=>{
+  for (const kind of ['rocket','saber']) {
+    const m=court();
+    for (const id of [0,1]) {
+      Object.assign(m.seats[id].player,rackApproach(id,kind));
+      assert.ok(m.pressStone(kind,id,m.bowlTurn));
+    }
+    m.tick+=SCHEME_LEAD;
+    const q=m.seats[1].player;
+    Object.assign(m.seats[2].player,{x:q.x,y:q.y,z:q.z-1,yaw:0,pitch:0});
+    const swing=()=>{
+      m.items.set('foam',{id:'foam',noodle:true,holder:2,swingAt:m.tick-HZ});
+      m.stepNoodles();
+    };
+    swing();
+    assert.equal(q.vz,0);
+    assert.ok(!m.events.some(e=>e.type==='noodleBop' && e.seat===1));
+    m.duel.leave(0);
+    swing();
+    assert.ok(q.vz>0);
+  }
+});
+
+test('a close burst throws its owner with half damage and simultaneous lethal splash awards one win',()=>{
+  const m=fight(), p=m.seats[0].player, q=m.seats[1].player;
+  press(m);
+  const burst={...m.rockets.pop(),x:p.x,y:p.y-.7,z:p.z};
+  m.explode(burst,-1);
+  assert.equal(p.health,60);
+  assert.ok(p.vy>0);
+  assert.equal(q.health,100);
+  p.health=1;
+  Object.assign(q,{x:p.x+.4,z:p.z,health:1});
+  m.explode(burst,-1);
+  assert.equal(p.health,1);
+  assert.equal(m.duel.result.winner,0);
+  assert.equal(m.deaths.length,1);
+  clear(m);
+});
+
+test('idle, stage change, parking and departure disarm in-flight rounds without a knockout',()=>{
+  for (const cause of ['idle','stage','park','leave']) {
+    const m=fight();
+    press(m);
+    const rocket=m.rockets[0], q=m.seats[1].player;
+    if (cause==='idle') {
+      m.tick=m.duel.lastAction+SCHEME_IDLE;
+      m.duel.step(m);
+    } else if (cause==='stage') m.setStageScheme('flying-heads');
+    else if (cause==='park') {
+      const room=new Room(()=>{});
+      room.match=m;
+      m.handover(0);
+      assert.equal(m.rockets.length,1);
+      room.park({seat:0,ws:{},handle:'pilot'});
+    } else m.leave(0);
+    if (cause==='stage') m.setStageScheme('practice');
+    clear(m);
+    m.explode(rocket,1);
+    assert.equal(q.health,100,cause);
+    assert.equal(m.duel.snapshot(),null);
+    assert.ok(!m.events.some(e=>e.type==='duelWon'));
+  }
+});
