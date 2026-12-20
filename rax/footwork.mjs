@@ -144,6 +144,7 @@ function dash(p, cmd, cfg, dir) {
   p.vx = FOOTWORK.dashSpeed * (forward * Math.sin(yaw) - right * Math.cos(yaw));
   p.vz = FOOTWORK.dashSpeed * (forward * Math.cos(yaw) + right * Math.sin(yaw));
   cfg.jumpVelocity = FOOTWORK.dashLift;
+  p.footAward = { name: 'side dash', seq: cmd.seq ?? (p.footAward?.seq ?? 0) + 1 };
 }
 
 // p and cfg belong to this invocation of world.move. Apply impulses before
