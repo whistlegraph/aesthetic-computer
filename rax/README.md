@@ -35,7 +35,7 @@ The marks return when the game ends. A ball left for a minute
 without a kick returns to its hatch. A minute without a draw, swing, parry or shot
 returns the dueling weapons to the bank.
 
-**Raxball.** Stand beside the smiling stone in the west bank and click or press F to serve. Run into the ball to kick it back through the opening. Mint arrows follow the ball, gold marks the goal and pink marks opponents. A harder kick rings louder. Reduced motion keeps the markers and skips the kick flash, goal wave and confetti.
+**Raxball.** Stand beside the smiling stone in the west bank and click or press F to serve. A glass dome closes over the bowl during the countdown and opens again after the goal. It leaves the lip at the bank's own angle, so the bowl and the glass make one sphere. The ball rebounds from the glass or rolls round the inside of it, and the glass lights where the ball comes near. Run into the ball to kick it back through the opening. Mint arrows follow the ball, gold marks the goal and pink marks opponents. A harder kick rings louder. Reduced motion keeps the markers and skips the kick flash, goal wave and confetti.
 
 Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. AesthetiVox sings the countdown, goal, winning handle and reset on a rising A major arpeggio. It occasionally calls who has the ball, based on the last kick. The server reuses recordings through the shared voice cache. Guests play without a spoken name.
 

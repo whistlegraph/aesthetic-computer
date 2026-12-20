@@ -16,6 +16,16 @@ for (let i = 0; i <= 8; i++) {
 }
 profile.push([1, lipHeight / 14]);
 
+// 🔮 Raxball's glass (2026-12-19, @jeffrey: "when raxball starts can it make
+// a glass dome over the bowl so the whole bowl is a sphere"): the sphere that
+// leaves the lip at the bank's own angle, so marble and glass are one curve.
+// Its middle is on the bowl's axis, `y` over the court; `lip` and `rim` say
+// where it stands on the marble.
+export function bowlDome(half) {
+  const k = half / 14, lean = BOWL_LIP / (bowlGrade(BOWL_LIP - 1e-9));
+  return { y: (lipHeight + lean) * k, radius: Math.hypot(BOWL_LIP, lean) * k, lip: lipHeight * k, rim: BOWL_LIP * k };
+}
+
 // The lighting normal follows the continuous quarter-pipe between contact rings.
 // Only the sloping marble receives it. The court, coping and raised wave decks are flat.
 export function marbleNormalShader(wgsl) {

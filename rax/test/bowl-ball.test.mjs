@@ -496,3 +496,33 @@ test('Raxball rebounds without held jump and counts landings, not triangular com
   match.join();
   assert.equal(game.panels.bops,undefined);
 });
+
+test('the glass dome turns a high shot back into the bowl', async () => {
+  const { bowlDome } = await import('../skate-bowl.mjs');
+  const { raxballFrame, domeMesh } = await import('../raxball-effects.mjs');
+  const dome = bowlDome(STAGE_HALF), limit = dome.radius - BALL.r;
+  // The glass leaves the lip where the marble ends, and stands straight up at its widest.
+  assert.ok(Math.abs(Math.hypot(dome.rim, dome.lip - dome.y) - dome.radius) < 1e-9);
+  assert.ok(Math.abs(bowlHeight(dome.rim, 0, STAGE_HALF) - dome.lip) < 1e-6);
+  const sim = createBowlBall({now:()=>dry, ballBodies:()=>[]});
+  const b = Object.assign(sim.ball, {x:0, y:3, z:0, vx:6, vy:30, vz:2});
+  let touched = false, peak = 0;
+  for (let i=0; i<900; i++) {
+    sim.step();
+    const far = Math.hypot(b.x, b.y - dome.y, b.z);
+    if (b.y > dome.lip) assert.ok(far <= limit + 1e-6);
+    if (far > limit - 1e-6 && b.y > dome.y) touched = true;
+    peak = Math.max(peak, b.y);
+  }
+  assert.ok(touched && peak < dome.y + dome.radius && sim.still());
+  // It is drawn from the count, whole in play, and lights where the ball meets it.
+  const sample = (phase, more = {}) => ({x:0, y:1, z:0, panels:{scheme:'soccer', phase, startedAt:0, ...more}});
+  assert.equal(domeMesh(raxballFrame(sample('countdown'), 0, false)), undefined);
+  const rising = domeMesh(raxballFrame(sample('countdown'), 40, false));
+  const whole = domeMesh(raxballFrame(sample('play'), 600, false));
+  assert.ok(rising.length > 0 && whole.length > rising.length - 48*36 && whole.length % 18 === 0);
+  assert.ok(whole.every((n, i) => i % 6 !== 3 || n > 1.5));
+  const near = {...sample('play'), x:0, y:dome.y + limit - .2, z:0};
+  assert.ok(domeMesh(raxballFrame(near, 600, false)).length === whole.length + 20*18);
+  assert.equal(domeMesh(raxballFrame(sample('scored', {winner:0, endedAt:600}), 600 + 3*HZ, false)), undefined);
+});

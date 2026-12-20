@@ -2,10 +2,12 @@ import { eyeHeightOf, HZ, SCHEME_LEAD, STAGE_HALF } from './world.mjs';
 import { SERVE } from './bowl-soccer.mjs';
 import { BALL } from './ball.mjs';
 import { model } from './paint.mjs';
+import { bowlDome } from './skate-bowl.mjs';
 
 const mint = 0x58ffda, pink = 0xff438e, gold = 0xffcc42;
 const party = [gold, mint, pink, 0x91aeff, 0xff762d, 0xfff8bd];
 const clamp = n => Math.max(0, Math.min(1, n));
+const smooth = n => clamp(n)**2 * (3-2*clamp(n));
 
 export const raxballRival = p => p?.alive && !p.midlife && !p.skyEntry && !p.seaTicks &&
   Math.hypot(p.x,p.z) < STAGE_HALF+1;
@@ -30,8 +32,76 @@ export function raxballFrame(sample, tick, still) {
     phase, still, power, elapsed, pop, play, scored, end, winner,
     ball:play ? sample : null, kick, strike, bop,
     wave:scored && !still && end<1.7 ? end*17 : 0,
+    // 🔮 The glass goes up with the count and comes down once the ball is home.
+    dome:still ? 1 : smooth(elapsed/1.7) * (done ? 1-smooth((end-(scored ? 2.25 : .45))/.65) : 1),
   };
 }
+
+// 🔮 The glass over the bowl (skate-bowl.mjs bowlDome; ball.mjs turns the ball
+// back off it): panes from the lip up to wherever it has closed to, ribs on
+// their joints and a lit edge while it is still closing. A red of 2k over
+// the colour says how far each is seen through (lens-host.mjs).
+const DOME = bowlDome(STAGE_HALF), DOME_FOOT = Math.atan2(DOME.lip-DOME.y, DOME.rim);
+const AROUND = 48, UP = 14, glass = 0xbfeaff, rib = 0xeafcff;
+const domePoint = (turn, lift, out = 0) => {
+  const r = DOME.radius - out, flat = r*Math.cos(lift);
+  return [flat*Math.cos(turn), DOME.y + r*Math.sin(lift), flat*Math.sin(turn)];
+};
+function sheer(mesh, from, to, k) {
+  for (let i = from+3; i < to; i += 6) mesh[i] += 2*k;
+}
+let whole;
+export function domeMesh(game) {
+  const open = game.dome;
+  if (!(open > .004)) return;
+  const closed = open > .999, ball = game.ball;
+  const gap = ball ? DOME.radius - Math.hypot(ball.x, ball.y-DOME.y, ball.z) - BALL.r : 9;
+  const touch = !game.still && ball?.y > DOME.lip && gap < 1.6 ? 1-Math.max(0,gap)/1.6 : 0;
+  if (closed && !touch && whole) return whole;
+  const top = DOME_FOOT + (Math.PI/2-DOME_FOOT)*open, tau = 2*Math.PI;
+  const rows = Math.max(1, Math.ceil(UP*open));
+  const mesh = model(({quad,tri}) => {
+    const lift = j => DOME_FOOT + (top-DOME_FOOT)*j/rows;
+    for (let j = 0; j < rows; j++) for (let i = 0; i < AROUND; i++) {
+      const a = tau*i/AROUND, b = tau*(i+1)/AROUND, low = lift(j), high = lift(j+1);
+      quad(domePoint(a,low), domePoint(b,low), domePoint(b,high), domePoint(a,high), (i+j)%2 ? glass : 0xa9dcf8);
+    }
+    // Twelve ribs up the glass and a ring every other course, a hand wide.
+    for (let i = 0; i < AROUND; i += 4) for (let j = 0; j < rows; j++) {
+      const a = tau*i/AROUND, w = .045/DOME.radius/Math.max(.08,Math.cos(lift(j)));
+      quad(domePoint(a-w,lift(j),.01), domePoint(a+w,lift(j),.01), domePoint(a+w,lift(j+1),.01), domePoint(a-w,lift(j+1),.01), rib);
+    }
+    const w = .045/DOME.radius;
+    for (let j = closed ? 2 : 0; j < rows; j += 2) for (let i = 0; i < AROUND; i++) {
+      const a = tau*i/AROUND, b = tau*(i+1)/AROUND, at = j ? lift(j) : DOME_FOOT+w;
+      quad(domePoint(a,at-w,.01), domePoint(b,at-w,.01), domePoint(b,at+w,.01), domePoint(a,at+w,.01), rib);
+    }
+    // The closing edge, bright while it travels.
+    if (!closed) for (let i = 0; i < AROUND; i++) {
+      const a = tau*i/AROUND, b = tau*(i+1)/AROUND, e = .16/DOME.radius;
+      quad(domePoint(a,top-e,.02), domePoint(b,top-e,.02), domePoint(b,top,.02), domePoint(a,top,.02), mint);
+    }
+    // Where the ball nears the glass, the glass lights under it.
+    if (touch) {
+      const far = Math.hypot(ball.x, ball.y-DOME.y, ball.z) || 1;
+      const n = [ball.x/far, (ball.y-DOME.y)/far, ball.z/far];
+      const side = Math.abs(n[1]) < .9 ? [0,1,0] : [1,0,0];
+      const u = unit(cross(n,side)), v = cross(n,u), r = .5+1.5*touch, R = DOME.radius-.03;
+      const rim = k => { const a = tau*k/20; return [0,1,2].map(c => R*n[c] + r*(Math.cos(a)*u[c]+Math.sin(a)*v[c]) + (c===1 ? DOME.y : 0)); };
+      const mid = [R*n[0], DOME.y+R*n[1], R*n[2]];
+      for (let k = 0; k < 20; k++) tri(mid, rim(k), rim(k+1), [0xffffff,mint,mint]);
+    }
+  });
+  const ribs = rows*AROUND*36, edgeAt = mesh.length - (touch ? 20*18 : 0), ribsEnd = edgeAt - (closed ? 0 : AROUND*36);
+  sheer(mesh, 0, ribs, 2);
+  sheer(mesh, ribs, ribsEnd, 4);
+  sheer(mesh, ribsEnd, edgeAt, 7);
+  sheer(mesh, edgeAt, mesh.length, 2+Math.round(4*touch));
+  if (closed && !touch) whole = mesh;
+  return mesh;
+}
+const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const unit = a => { const l = Math.hypot(...a) || 1; return a.map(n => n/l); };
 
 // A party streamer crossing the near plane can fill the entire screen.
 function coverage(camera,x,y,z) {

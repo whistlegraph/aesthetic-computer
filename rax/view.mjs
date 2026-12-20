@@ -9850,7 +9850,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (!at && about.length) { about=[]; at=fit(); }
             // Near the screen edge, allow a small sideways adjustment.
             if (!at && playerName) {
-              const near = placeMarker(W, H, { x:left, y:top, w:Math.ceil(2*reach+flagWidth), h:height }, occupied, 2*unit, hud);
+              const near = placeMarker(W, H, { x:left, y:top, w:Math.ceil(2*reach+flagWidth), h:(paperHandle ? 11 : 14)*unit }, occupied, 2*unit, hud);
               if (near && Math.abs(near.x-left) <= reach && Math.abs(near.y-top) <= 48*unit) at = near;
             }
             if (!at) continue;
@@ -13459,6 +13459,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           volumes.line(a,b,r,[1,.26,.035],.37);
       }
     }
+    // 🔮 Raxball's glass over the bowl, laid over the court and whoever is under it.
+    const dome = raxball && ballEffects.domeMesh(raxball);
+    if (dome) draw(dome,0,0,0,0,0,1,0,false);
     // Lay the translucent offshore plumes over the sky and sea, behind nearby spray.
     if (ship && orbit < 1 && !xr?.mixed && !blueprint)
       drawWaterFire(draw,course,windSeconds,clamp((sunNow?.y ?? 1)*3+.22,0,1));

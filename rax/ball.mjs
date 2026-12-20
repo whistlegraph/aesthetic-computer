@@ -5,7 +5,7 @@
 // speed, the same way a walker does, and where no block is open it comes
 // back off the line. Everyone within a block of it is told where it is, in
 // their own room's metres, so it is seen rolling over a seam from both sides.
-import { BOWL_COURT, bowlHeight, footing } from './skate-bowl.mjs';
+import { BOWL_COURT, bowlHeight, bowlDome, footing } from './skate-bowl.mjs';
 import { boardWaterline, tide } from './bowl-ship.mjs';
 import { DT, CFG, reflect, STAGE, STAGE_HALF } from './world.mjs';
 import { SPAN } from './park.mjs';
@@ -73,6 +73,7 @@ export function createBowlBall(match) {
     start: { room: STAGE, x: 3, z: -4 }, bowlAge: () => tide(match.now()/1000).age });
 }
 
+const DOME = bowlDome(STAGE_HALF);
 const floatAt = (b, age) => boardWaterline(age, b.x, b.z) + BALL.r * .6;
 function rollInBowl(b, age) {
   const radius = Math.hypot(b.x, b.z), limit = STAGE_HALF - BALL.r;
@@ -83,6 +84,20 @@ function rollInBowl(b, age) {
     if (outward > 0) {
       b.vx -= (1 + BOUNCE)*outward*x;
       b.vz -= (1 + BOUNCE)*outward*z;
+    }
+  }
+  // 🔮 Over the lip the glass closes the bowl (skate-bowl.mjs bowlDome): a
+  // hard shot comes back off it, and a slow one rolls round its inside.
+  if (b.y > DOME.lip) {
+    const dy = b.y - DOME.y, far = Math.hypot(b.x, dy, b.z), limit = DOME.radius - BALL.r;
+    if (far > limit) {
+      const normal = { x: -b.x/far, y: -dy/far, z: -b.z/far };
+      b.x = -normal.x * limit; b.y = DOME.y - normal.y * limit; b.z = -normal.z * limit;
+      const approach = -(b.vx*normal.x + b.vy*normal.y + b.vz*normal.z);
+      if (approach > 0) {
+        const v = reflect({x:b.vx,y:b.vy,z:b.vz}, normal, approach > 1.5 ? BOUNCE : 0, 1 - ROLL*DT);
+        b.vx = v.x; b.vy = v.y; b.vz = v.z;
+      }
     }
   }
   const floor = bowlHeight(b.x, b.z, STAGE_HALF) + BALL.r;
