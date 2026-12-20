@@ -1,5 +1,5 @@
 """Exercise real TUI settings handoff with offline engines and no user stores."""
-import os, pty, subprocess, tempfile, json, time, select, shutil, fcntl, termios, struct
+import errno, os, pty, subprocess, tempfile, json, time, select, shutil, fcntl, termios, struct
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix='aesel-harness-') as tmp:
@@ -13,9 +13,13 @@ with tempfile.TemporaryDirectory(prefix='aesel-harness-') as tmp:
   while time.monotonic()<until:
    if select.select([master],[],[],.05)[0]:
     try:output.extend(os.read(master,65536))
-    except OSError:break
+    except OSError as error:
+     if error.errno!=errno.EIO:raise
+     # A Linux PTY may close before poll observes the child's exit.
+     child.wait(timeout=max(0,until-time.monotonic()))
+     break
    if predicate():return
-  raise AssertionError(output.decode(errors='replace')[-7000:])
+  assert predicate(),output.decode(errors='replace')[-7000:]
  def rows():
   return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
  def send(value):os.write(master,(value+'\r').encode())
