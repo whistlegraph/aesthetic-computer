@@ -343,7 +343,8 @@ test('cross seas spin the bowl both ways without dragging the crest or snapping 
     assert.ok(Math.abs(delta(seaAngle(hit),seaAngle(crossing)))<1e-8);
     assert.ok(Math.abs(delta(at(-.001).spin,at(.001).spin))<.005);
   }
-  assert.ok(Math.max(...turns)>25 && Math.min(...turns)<-10);
+  // (The sea turns it now, by where each breaker finds the tub tilted: bowl-ship.mjs turnAt. The turns were a formula's, and larger.)
+  assert.ok(Math.max(...turns)>10 && Math.min(...turns)<-10, turns.join(', '));
   assert.deepEqual(voyage(start+SEA_PERIOD+8),first);
 });
 
@@ -768,4 +769,28 @@ test('swimmers tuck, link and open flips while dive and leap keep their own moti
   assert.ok(p.flipOpen.twist);
   assert.ok(!step({...p,frozen:true},12,1).footTrick);
   assert.ok(!step({...p,boat:true},12,1).footTrick);
+});
+
+test('the sea turns and pushes the tub: one pose from a cold start or a long watch, bounded, smooth, and never the same twice',()=>{
+  const delta=(a,b)=>((b-a+900)%360+360)%360-180, t=start+7*SEA_PERIOD+61.37;
+  // A late joiner works the pose out from nothing. One who has watched for minutes holds the same.
+  const cold=voyage(t);
+  for(let i=4000;i>0;i--) voyage(t-i/20);
+  assert.deepEqual(voyage(t),cold);
+  // About its steady course it is turned by a few degrees, a little faster as a breaker strikes, and it keeps near its route.
+  let before=voyage(t), fastest=0, widest=0, furthest=0;
+  const turns=[];
+  for(let i=1;i<=2*SEA_PERIOD*10;i++) {
+    const s=t+i/10, c=voyage(s), turned=delta(((s-Date.UTC(2026,11,13)/1000)*.595)%360,c.spin);
+    fastest=Math.max(fastest,Math.abs(delta(before.spin,c.spin))*10);
+    widest=Math.max(widest,Math.abs(turned));
+    furthest=Math.max(furthest,Math.hypot(c.drift[0],c.drift[1]));
+    if(i%100===0) turns.push(Math.round(turned*10));
+    before=c;
+  }
+  assert.ok(fastest>1.5 && fastest<14, String(fastest));
+  assert.ok(widest>8 && widest<60, String(widest));
+  assert.ok(furthest>3 && furthest<16, String(furthest));
+  // No two stretches of the watch turn it alike: nothing here repeats on a short clock.
+  assert.ok(new Set(turns).size>turns.length*.8);
 });

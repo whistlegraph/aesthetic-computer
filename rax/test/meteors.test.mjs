@@ -46,7 +46,8 @@ test('the large meteor descends, gives way to spray and clears', () => {
   const near=frames(73.3).find(d=>d.size>1);
   assert.ok(near.y<incoming[0].y && near.x>incoming[0].x);
   const splash=frames(74.15).find(d=>d.z===near.z);
-  assert.ok(splash && splash.y<near.y && splash.size===1);
+  // (The plume stands on the swell where it struck, which has moved since the meteor was a moment above it.)
+  assert.ok(splash && splash.y<near.y+.5 && splash.size===1);
   assert.deepEqual(frames(76),[]);
 });
 

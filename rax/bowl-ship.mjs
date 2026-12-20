@@ -233,12 +233,49 @@ for(let i=0;i<24;i++) {
   columns.push({x,z,draft:i%2 ? 2.25 : 3.45,
     phase:swells.map(w=>w.k*(x*w.x+z*w.z))});
 }
+// 🌀 What the swells do to the tub besides lifting it (2026-12-20, @jeffrey: "is the actual tilt and spin of rax bowl based on its surfing on the lower waves too? or is that faked?" … "Real Spin"). Its place and its turn were sines of the clock. Now both are bodies the sea pushes:
+// - Drift. Two swells of nearly one period beat, and where their crests fall together the sea pushes harder along them: the slow drift force of a wave group. It shoves the tub about its route, against the drag of the water and a soft pull back to the route.
+// - Turn. A wave under one side lifts that side, so the tub's buoyancy stands off its middle (floatAt). The same wave pushes the hull along, and a push that does not pass through the middle turns it. A breaker that strikes a tilted tub turns it the same way.
+// Each is a damped body with a short memory, rebuilt at any tick from a fixed stretch of the past with nothing carried over, so the server, a late joiner and a replay hold one pose (as floatAt does). A pull back to the route is what makes that memory short. The steady slow turn under it is still the clock's. The wind is not in it: each screen fetches its own weather, and the pose must be one.
+const SLOW_MEAN=[0,0];
+for(const w of swells) { SLOW_MEAN[0]+=w.height*w.height*w.x; SLOW_MEAN[1]+=w.height*w.height*w.z; }
+const beamOf=w=>1/(1+(w.k*waterlineRadius)**2);
+// The sea at the tub's middle: `slow`, the group's drift force less its mean, and `push`, the swells' own to-and-fro force on the hull.
+function seaPush(t,px,pz,out) {
+  let ec=0,es=0,bxc=0,bxs=0,bzc=0,bzs=0,fx=0,fz=0;
+  for(const w of swells) {
+    const phase=w.w*t+w.k*(px*w.x+(pz+t*speed)*w.z), c=w.height*Math.cos(phase), sn=w.height*Math.sin(phase);
+    ec+=c; es+=sn; bxc+=c*w.x; bxs+=sn*w.x; bzc+=c*w.z; bzs+=sn*w.z;
+    const f=sn*w.w*w.w*beamOf(w);
+    fx+=f*w.x; fz+=f*w.z;
+  }
+  out.slowX=ec*bxc+es*bxs-SLOW_MEAN[0]; out.slowZ=ec*bzc+es*bzs-SLOW_MEAN[1];
+  out.pushX=fx; out.pushZ=fz;
+  return out;
+}
+const DRIFT_RATE=5, DRIFT_SPAN=40*DRIFT_RATE, DRIFT={push:.3,drag:.2,pull:.02};
+const driftCache=new Map(), sea={};
+function driftAt(tick) {
+  if(driftCache.has(tick)) return driftCache.get(tick);
+  let x=0,z=0,vx=0,vz=0;
+  for(let ago=DRIFT_SPAN;ago>=0;ago--) {
+    seaPush((tick-ago)/DRIFT_RATE,x,z,sea);
+    vx+=(DRIFT.push*sea.slowX-DRIFT.drag*vx-DRIFT.pull*x)/DRIFT_RATE;
+    vz+=(DRIFT.push*sea.slowZ-DRIFT.drag*vz-DRIFT.pull*z)/DRIFT_RATE;
+    x+=vx/DRIFT_RATE; z+=vz/DRIFT_RATE;
+  }
+  const at=[x,z];
+  if(driftCache.size>=1024) driftCache.delete(driftCache.keys().next().value);
+  driftCache.set(tick,at);
+  return at;
+}
 function passage(t) {
-  let x=7*Math.sin(t/53)+3*Math.sin(t/23+.7), z=4*Math.sin(t/71+2);
+  const tick=Math.floor(t*DRIFT_RATE), f=t*DRIFT_RATE-tick, a=driftAt(tick), b=driftAt(tick+1);
+  let x=a[0]+f*(b[0]-a[0]), z=a[1]+f*(b[1]-a[1]);
   // The horizontal component of wave orbital motion leads the lift by
   // a quarter cycle. Only long swells carry the full beam sideways.
   for(const w of swells) {
-    const surge=w.height*Math.sin((w.w+w.k*w.z*speed)*t)/(1+(w.k*waterlineRadius)**2);
+    const surge=w.height*Math.sin((w.w+w.k*w.z*speed)*t)*beamOf(w);
     x+=w.x*surge; z+=w.z*surge;
   }
   const {age,cycle}=tide(t+epoch), bearing=incoming(cycle);
@@ -267,8 +304,11 @@ function pressure(tick) {
   const impact=Math.exp(-((age-4.83)**2)/.85);
   const load=smooth((age-5)/2)*retained(age);
   const tilt=.119*impact-.012*load;
-  const sample={heights,impact,load,tiltX:tilt*Math.sin(bearing),tiltZ:tilt*Math.cos(bearing)};
-  if(pressureCache.size>=256) pressureCache.delete(pressureCache.keys().next().value);
+  // (For the turn: the swells' push on the hull here, and the breaker's, which runs with its front.)
+  seaPush(t,x,z,sea);
+  const sample={heights,impact,load,tiltX:tilt*Math.sin(bearing),tiltZ:tilt*Math.cos(bearing),
+    pushX:sea.pushX-YAW.breaker*impact*Math.sin(bearing),pushZ:sea.pushZ-YAW.breaker*impact*Math.cos(bearing)};
+  if(pressureCache.size>=2048) pressureCache.delete(pressureCache.keys().next().value);
   pressureCache.set(tick,sample);
   return sample;
 }
@@ -276,7 +316,7 @@ function pressure(tick) {
 // server and a replay all obtain the same pose, including during a breaker.
 function floatAt(tick) {
   if(motionCache.has(tick)) return motionCache.get(tick);
-  let lift=0,sx=0,sz=0,vy=0,vx=0,vz=0;
+  let lift=0,sx=0,sz=0,vy=0,vx=0,vz=0,cx=0,cz=0;
   for(let ago=120;ago>=0;ago--) {
     const {heights,impact,load,tiltX,tiltZ}=pressure(tick-ago);
     let force=0, mx=0,mz=0;
@@ -291,28 +331,39 @@ function floatAt(tick) {
     vx+=(4.7*(mx*torque+tiltX)-2.18*vx)/rate;
     vz+=(4.7*(mz*torque+tiltZ)-2.18*vz)/rate;
     lift+=vy/rate; sx+=vx/rate; sz+=vz/rate;
+    // Where the buoyancy stands off the middle, as a share of the beam.
+    cx=mx*torque; cz=mz*torque;
   }
-  const pose={lift,sx,sz,vy,vx,vz};
-  if(motionCache.size>=64) motionCache.delete(motionCache.keys().next().value);
+  const pose={lift,sx,sz,vy,vx,vz,cx,cz};
+  if(motionCache.size>=2048) motionCache.delete(motionCache.keys().next().value);
   motionCache.set(tick,pose);
   return pose;
 }
+// The turn the sea has put on the tub, in degrees from its steady course, and how fast it is turning.
+const YAW={span:40*rate,gain:80,breaker:2,drag:.22,pull:.022,steady:.595};
+const turnCache=new Map();
+function turnAt(tick) {
+  if(turnCache.has(tick)) return turnCache.get(tick);
+  let angle=0,spin=0;
+  for(let ago=YAW.span;ago>=0;ago--) {
+    const k=tick-ago, {cx,cz}=floatAt(k), {pushX,pushZ}=pressure(k);
+    spin+=(YAW.gain*(cx*pushZ-cz*pushX)-YAW.drag*spin-YAW.pull*angle)/rate;
+    angle+=spin/rate;
+  }
+  if(turnCache.size>=64) turnCache.delete(turnCache.keys().next().value);
+  turnCache.set(tick,angle);
+  return angle;
+}
 function adrift(t) {
   const drift=passage(t), wash=tide(t+epoch), bearing=incoming(wash.cycle);
-  // A glancing blow adds or opposes the prevailing current. Differences
-  // of consecutive cosines sum the previous turns without replaying them.
-  const before=-16*Math.cos(bearing-bearingStep/2);
-  const after=-16*Math.cos(bearing+bearingStep/2);
-  const turn=9+after-before, progress=smooth((wash.age-4.5)/10);
-  const spin=(t*.55+16*Math.sin(t/97)+7*Math.sin(t/41+1.3)+3.4*Math.sin(t/9)
-    +9*wash.cycle+before+turn*progress)%360;
+  const tick=Math.floor(t*rate), f=t*rate-tick;
+  const turned=turnAt(tick), spin=(((t*YAW.steady+turned+f*(turnAt(tick+1)-turned))%360)+360)%360;
   wash.angle=bearing-spin*RAD;
   const angle=spin*RAD, ca=Math.cos(angle), sa=Math.sin(angle);
   const waves=swells.map(({w,k,x,z,height,sharp})=>{
     const phase=w*t+k*(x*drift[0]+z*(t*speed+drift[1]));
     return {phase:phase%(2*Math.PI), kx:k*(x*ca-z*sa), kz:k*(z*ca+x*sa),height,sharp,k};
   });
-  const tick=Math.floor(t*rate), f=t*rate-tick;
   const a=floatAt(tick), b=floatAt(tick+1);
   const lift=a.lift+f*(b.lift-a.lift), sx=a.sx+f*(b.sx-a.sx), sz=a.sz+f*(b.sz-a.sz);
   const pitch=Math.atan(sz), roll=-Math.atan(sx), yaw=-spin*RAD;
@@ -322,8 +373,7 @@ function adrift(t) {
   const up=[-c*sr+s*sp*cr,cp*cr,s*sr+c*sp*cr];
   const forward=[s*cp,-sp,c*cp];
   // A wide shot tracks the route while the vessel drifts within the frame.
-  const dx=drift[0]-5*Math.sin(t/53), dz=drift[1]-2.5*Math.sin(t/71+2);
-  const sway=[dx*ca-dz*sa,dz*ca+dx*sa];
+  const sway=[drift[0]*ca-drift[1]*sa,drift[1]*ca+drift[0]*sa];
   const rx=a.vx+f*(b.vx-a.vx), rz=a.vz+f*(b.vz-a.vz);
   const rates=[rx*ca-rz*sa,a.vy+f*(b.vy-a.vy),rz*ca+rx*sa];
   wash.slope=poolSlope(up,rates,wash.age);

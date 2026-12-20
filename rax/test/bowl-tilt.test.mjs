@@ -145,7 +145,8 @@ test('swimmers, boards, the camera, the dye and the animals read one surface', (
       const top = bowlSurface(wash,animal.x,animal.z), lean = poolLean(wash,animal.x,animal.z);
       assert.ok(animal.x === level[i].x && animal.z === level[i].z);
       if (!Number.isFinite(top)) return;
-      assert.ok(animal.y > top-.8 && animal.y < top+3.2, `${animal.kind} is at the surface`);
+      assert.ok(animal.y > top-.8 && animal.y < top+4, // (a minnow leaps in over a pool that is still filling, and the lean may stand the water low under it)
+        `${animal.kind} is at the surface`);
       if (age < DRAIN_AT && Math.abs(animal.y-level[i].y-lean) < 1e-9 && Math.abs(lean) > .05) riding++;
     });
   }
