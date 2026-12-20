@@ -39,6 +39,12 @@ returns the dueling weapons to the bank.
 
 Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. AesthetiVox sings the countdown, goal, winning handle and reset on a rising A major arpeggio. It occasionally calls who has the ball, based on the last kick. The server reuses recordings through the shared voice cache. Guests play without a spoken name.
 
+**Trick calls.** The same announcer calls tricks anywhere in Rax. On the trampoline he counts each clean rebound from one. In the air he counts linked flips from the second, then names the landing: “Triple backflip!” He also names a slide, wall run, dash, spin or board flip, at most once every eight seconds for the same move.
+
+AesthetiVox sings each count one step higher on A major pentatonic. His delivery gets louder and more excited at three, five and eight. Everyone nearby hears a call from where the player is.
+
+When a run of two or more bounces ends, he says the total. Rax saves a signed-in player’s longest run of bounces and longest run of flips, and ranks them. A few small lines above the sight show the run, your place and the three longest runs for four seconds. He calls “New best!” when you beat your own run and “New record!” when you beat everyone’s. Guests hear the calls but get no rank.
+
 In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Swim into the striped board to ride it. Press B to step off.
 
 **Raxette.** Open [the local rack](http://127.0.0.1:8787/~raxette) in two browser profiles or enter `rax raxette` in the prompt. At the east wall in Origin, south of the radio, each player takes one saber with F, a click, RT or a tap. X returns the first saber while you wait. The second draw starts a three-count.

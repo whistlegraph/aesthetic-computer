@@ -89,6 +89,7 @@ import { AeselQueue, STATUSES as QUEUE_STATUSES } from './aesel-queue.mjs';
 import { AskTapes, MAX_BYTES as ASK_AUDIO_MAX, audioKey, spacesStore, wavSeconds } from './ask-audio.mjs';
 import { ASKS } from './ask-word.mjs';
 import { ballCommentary, raxballVoice } from './raxball-voice.mjs';
+import { countKey, trickWatch } from './trick-calls.mjs';
 import { releaseSpeech } from './release-catalog.mjs';
 import { installedRelease } from './release-record.mjs';
 import { createChatVoices, releaseRecording } from './vox-line.mjs';
@@ -758,6 +759,19 @@ export function createRaxServer({
   const walks = createWalks({ directory: stateDir && resolve(stateDir, 'walks') });
   // 📋 Everyone who has been here, with their kills and deaths (scores.mjs), for the wrist's scores (2026-12-06, @jeffrey: "why doesnt scores show all users who have been in rax").
   const scores = new ScoreStore(stateDir);
+  // 🎙️ The announcer counts clean bounces and the flips in one air, and names a landed trick (trick-calls.mjs). A run that ends is ranked for a signed-in player, and the room hears where it placed.
+  function callTricks(room) {
+    room.trickWatch ??= trickWatch((seat, game, count) => {
+      const handle = room.members?.[seat]?.handle;
+      return handle ? scores.recordTrick(handle, game, count) : null;
+    });
+    for (const { name, ...call } of room.trickWatch(room.match.seats)) {
+      // Start each take now, and the next numbers with it: a count has no time to wait for a render.
+      const ahead = call.kind === 'count' ? [1, 2].map(n => countKey(call.count + n)).filter(Boolean) : [];
+      for (const key of [...call.keys, ...ahead]) ballVoice.trick?.(key);
+      room.match.emit('trickcall', call.kind === 'end' ? { ...call, top: scores.trickLeaders(call.game) } : call);
+    }
+  }
   const ownsPop = member => scores.pops.has(rejoinKey(member));
   const handoff = new SchemeHandoff(stateDir);
   // 📼 Whole games, kept from the first wave to the last body down (tapes.mjs).
@@ -4602,6 +4616,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
         if (horde && room.match.zombieKills.length) for (const id of room.match.zombieKills.splice(0)) horde.kill(id);
         walks.tick(key, room);
         scores.tally(room);
+        callTricks(room);
         if (!oneRoom && (key === GROUND || key === BASEMENT)) for (const m of room.sessions.values()) m.crossStairs?.();
         if (aloft(key)) for (const m of room.sessions.values()) m.crossWindow?.();
         for (const m of room.sessions.values())

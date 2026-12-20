@@ -1,11 +1,14 @@
 // Synthetic Pruttivox. Only game events can add lines to this bank.
 import { createHash } from 'node:crypto';
+import { callLine } from './trick-calls.mjs';
 
 const calls = new Map(Object.entries({
   ready: 'Ready.', set: 'Set.', go: 'Go!', goal: 'Goal!', reset: 'Reset.', bop: 'Bop!',
 }));
 
-async function renderSample(spoken) {
+// A level call, unless the line says otherwise: a count is said hotter the higher it goes (trick-calls.mjs).
+const LEVEL = { stability: .5, style: .1, speed: 1 };
+async function renderSample(spoken, delivery = LEVEL) {
   const voiceId = process.env.PRUTTI_ELEVENLABS_VOICE_ID;
   if (!voiceId) return null;
   const [{ MODEL }, { cachedVoiceSample }, { connect }] = await Promise.all([
@@ -13,8 +16,9 @@ async function renderSample(spoken) {
     import('../system/backend/voice-sample.mjs'),
     import('../system/backend/database.mjs'),
   ]);
+  const { stability, style, speed } = delivery;
   const body = { text: spoken, model_id: MODEL, voice_settings: {
-    stability: .5, similarity_boost: .9, style: .1, use_speaker_boost: true, speed: 1,
+    stability, similarity_boost: .9, style, use_speaker_boost: true, speed,
   } };
   const id = createHash('sha256').update(JSON.stringify(['raxball', voiceId, body])).digest('hex');
   const sample = await cachedVoiceSample((await connect()).db, {
@@ -29,16 +33,17 @@ async function renderSample(spoken) {
 
 export function raxballVoice(render = renderSample) {
   const bank = new Map();
-  function prepare(key, spoken) {
+  function prepare(key, spoken, delivery) {
     const old = bank.get(key);
     if (old && Date.now() < old.retry) return old.clip;
     const entry = { retry: Infinity };
-    entry.clip = Promise.resolve().then(() => render(spoken)).catch(() => null).then(clip => {
+    entry.clip = Promise.resolve().then(() => render(spoken, delivery)).catch(() => null).then(clip => {
       if (!clip) entry.retry = Date.now() + 30000;
       return clip;
     });
     bank.set(key, entry);
-    if (bank.size > 64) bank.delete(bank.keys().next().value);
+    // Room for a long count beside the calls and the names of a full court.
+    if (bank.size > 192) bank.delete(bank.keys().next().value);
     return entry.clip;
   }
   const valid = handle => typeof handle === 'string' && handle.length <= 16 && /^[a-z0-9]+([._][a-z0-9]+)*$/i.test(handle);
@@ -49,6 +54,11 @@ export function raxballVoice(render = renderSample) {
     prepare(key, say(handle) + ending);
     return key;
   }
+  // 🤸 A count, a landed trick or a finished run (trick-calls.mjs). The key alone says the words.
+  function trick(key) {
+    const line = callLine(key);
+    return line ? prepare(key, line.text, line.delivery) : undefined;
+  }
   return {
     winner: handle => named(handle, 'win-', ' wins.'),
     possession: handle => named(handle, 'has-', ' has the ball!'),
@@ -58,8 +68,9 @@ export function raxballVoice(render = renderSample) {
       prepare(key, say(attacker) + ' bopped ' + say(target) + '!');
       return key;
     },
+    trick,
     get(key) {
-      return calls.has(key) ? prepare(key, calls.get(key)) : bank.get(key)?.clip;
+      return calls.has(key) ? prepare(key, calls.get(key)) : bank.get(key)?.clip ?? trick(key);
     },
   };
 }

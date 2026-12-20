@@ -8,7 +8,7 @@
 // at a time, and walks.mjs keeps who came for `keepDays` only.
 //
 // One file, <state>/scores.json, written whole and swapped in:
-//   { v: 1, backfilled, aged, people: { <key>: { name, k, d, b, at, first, pad?, rails? } }, pops: [<rejoinKey>] }
+//   { v: 1, backfilled, aged, people: { <key>: { name, k, d, b, at, first, pad?, rails?, tricks? } }, pops: [<rejoinKey>] }
 // A key is a handle in lower case, or `~` and a guest's drone name (no handle
 // holds a `~`). `name` is as shown: `@handle` or the drone's name. `at` is
 // when they were last here. Someone who has only walked about has k 0 and d 0.
@@ -19,6 +19,7 @@
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { rides, rideFor } from './pieces/rail-rules.mjs';
+import { TRICK_GAMES, COUNT_MAX } from './trick-calls.mjs';
 
 const HANDLE = /^[a-z0-9._-]{1,64}$/i, GUEST = /^[a-z0-9-]{1,48}$/i;
 // Who a room's member is here: `{ handle }`, or a guest by its drone's `name`.
@@ -54,6 +55,10 @@ export class ScoreStore {
         if (p.rails && HANDLE.test(key)) for (const {slug} of rides) {
           const n=p.rails[slug];
           if (Number.isInteger(n) && n>0 && n<100000) (saved.rails ??= {})[slug]=n;
+        }
+        if (p.tricks && HANDLE.test(key)) for (const game of Object.keys(TRICK_GAMES)) {
+          const n=p.tricks[game];
+          if (Number.isInteger(n) && n>0 && n<=COUNT_MAX) (saved.tricks ??= {})[game]=n;
         }
       }
       this.backfilled = Number(data?.backfilled) || 0;
@@ -120,6 +125,37 @@ export class ScoreStore {
     return Object.values(this.people).filter(p=>p.rails?.[slug])
       .map(p=>[p.name,p.rails[slug]])
       .sort(([a,x],[b,y])=>y-x || a.localeCompare(b)).slice(0,3);
+  }
+  // 🤸 A finished run of bounces or flips (trick-calls.mjs): a handle's longest
+  // of each, ranked against everyone's. → { rank, best, record }: where their
+  // longest now stands, whether this run beat their own, and whether it beat
+  // everyone's. null for a guest or a run too short.
+  recordTrick(handle,game,count) {
+    const rules=TRICK_GAMES[game];
+    if (!handle || !HANDLE.test(handle) || !rules ||
+        !Number.isInteger(count) || count<rules.least || count>COUNT_MAX) return null;
+    const person=this.person({handle}), tricks=person.tricks ??= {};
+    const best=count > (tricks[game] || 0);
+    if (best) {
+      tricks[game]=count;
+      this.revision++;
+      void this.save();
+    }
+    // A tie shares a place, and matching the longest run is not a record.
+    let rank=1, alone=true;
+    for (const p of Object.values(this.people)) {
+      if (p===person) continue;
+      const theirs=p.tricks?.[game] || 0;
+      if (theirs > tricks[game]) rank++;
+      if (theirs >= count) alone=false;
+    }
+    return {rank,best,record:best && alone};
+  }
+  trickLeaders(game,limit=3) {
+    if (!TRICK_GAMES[game]) return [];
+    return Object.values(this.people).filter(p=>p.tricks?.[game])
+      .map(p=>[p.name,p.tricks[game]])
+      .sort(([a,x],[b,y])=>y-x || a.localeCompare(b)).slice(0,limit);
   }
   // Once a tick for a room: what each seat has gained since it was last read is its member's.
   // A seat is a new object each time someone sits (match.mjs join), so a count is never taken twice.

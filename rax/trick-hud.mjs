@@ -102,6 +102,19 @@ export function trickHints(p, input, touchScheme, locked, wall = true, stickless
 // A snapshot retains its last award. Announce it only on a new command
 // sequence in the same life; reopening a wrist or redrawing cannot replay it.
 export const TRICK_SHOWN_MS = 1600;
+export const TRICK_END_MS = 4200; // (how long a finished run's count, place and leaders stay up: view.mjs)
+
+// 🏅 A finished run of bounces or flips, as small lines over the sight: the
+// count with where it placed, then the three longest. `you` is the viewer's
+// own name as the board has it ('@handle'), to mark their row.
+export function trickEndLines(end, games, you = null) {
+  const game = games[end?.game];
+  if (!game || !(end.count > 0)) return null;
+  const place = end.rank ? (end.record ? 'new record' : end.best ? 'new best #' + end.rank : '#' + end.rank) : '';
+  const rows = (end.top || []).filter(row => typeof row?.[0] === 'string' && Number.isInteger(row[1]))
+    .map(([name, count], i) => ({ text: (i + 1) + ' ' + name.slice(0, 18) + ' ' + count, own: !!you && name.toLowerCase() === you.toLowerCase() }));
+  return { summary: 'x' + end.count + ' ' + (end.count === 1 ? game.one : game.many) + (place ? '  ' + place : ''), record: !!end.record, rows };
+}
 export function trickResult(state, p, seat, now) {
   const seq = Math.max(p?.bikeAward?.seq ?? -1, p?.footAward?.seq ?? -1);
   const epoch = p?.inputEpoch ?? 0;

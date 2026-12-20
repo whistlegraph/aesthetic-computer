@@ -120,10 +120,11 @@ import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, obbyTones, wristStations, wristBlipHz, radioPreview, fallDepth, edgeProximity } from './sfx.mjs';
 import { MouseSound } from './mouse-sound.mjs'; // 🖱️ the mouse heard: looking, clicks, drags, and what the cursor or aim comes onto (window.raxMouseSounds = false: off)
 import { kick } from './rumble.mjs';
-import { trickResult } from './trick-hud.mjs';
+import { trickResult, TRICK_END_MS } from './trick-hud.mjs';
 import { flutterLevel } from './wings.mjs';
 import { PHONES, easeLoud, phonesLink } from './phones.mjs';
 import { ballCalls } from './ball-calls.mjs';
+import { trickVoice } from './trick-voice.mjs';
 import { prepareReleaseVoice } from './release-voice.mjs';
 import { ReleaseFollower, RejoinStatus, WorldCues } from './release-follow.mjs';
 import { releaseNotice as initialNotice } from './release-notice.mjs';
@@ -4025,6 +4026,8 @@ function connect(adopt = null) {
   wire.reset();
   let ballClock = new BallClock();
   const calls = ballCalls(sfx, undefined, () => socket === ws && !replay && !deathShow && !voxLine && !updateVoice && !secondPlayer);
+  // 🎙️ The same announcer counts bounces and flips and names landed tricks, from where each body is (trick-voice.mjs).
+  const tricks = trickVoice(sfx, { available: () => socket === ws && !replay && !deathShow && !voxLine && !updateVoice && !secondPlayer });
   function receiveBalls(data, fast = false, repeated = false) {
     const now = performance.now(), sim = simulationTime(now);
     const at = ballClock.sample(data.tick, sim);
@@ -4990,6 +4993,13 @@ function connect(adopt = null) {
           setTimeout(() => sfx.stopScream(key), 1500);
         }
       }
+      if (event.type === 'trickcall') {
+        const body = event.seat;
+        tricks.hear(event, performance.now(), () => (body === seat ? player : snapshot?.players?.[body]) || null);
+        // 🏅 A run of yours that ended: how many, where it placed and who leads, for a few seconds (view.mjs).
+        if (event.kind === 'end' && body === seat) trickEnd = { game: event.game, count: event.count, rank: event.rank ?? null,
+          best: !!event.best, record: !!event.record, top: Array.isArray(event.top) ? event.top.slice(0, 3) : [], at: performance.now() };
+      }
       if (event.type === 'headpop') sfx.duckEnvironment();
       if (event.type === 'headbump' && event.at) sfx.headBump(event.at);
       if (event.type === 'soldierHit') sfx.creatureDink({...event, target:'soldier:'+event.soldier,material:'iron'});
@@ -5016,6 +5026,7 @@ function connect(adopt = null) {
       }
     }
     hitDing(dealt, seat);
+    tricks.frame(performance.now());
     diagnostics.max('messageMaxMs', performance.now() - messageAt);
     stalls.handled(data.type, performance.now() - messageAt);
   };
@@ -7176,6 +7187,7 @@ let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 let wristTab = 'xyz', wristPage = 0;
 // 📋 Everyone who has been in rax, as the server keeps them (scores.mjs): asked for when the scores tab opens, and again every few seconds while it is open.
 let scoreRoster = null, scoresAskedAt = -Infinity;
+let trickEnd = null; // 🏅 your last finished run of bounces or flips, and its place (trick-calls.mjs)
 // 🔎 Who the bodies here are (scores.mjs statsOf), asked for while the lens is closed and somebody else is in the room.
 let seatStats = new Map(), statsAskedAt = -Infinity;
 const askStats = (now = performance.now()) => { if (focusZoom > 1.25 && members.length > 1 && now - statsAskedAt >= 2000) { statsAskedAt = now; send({ type: 'stats' }); } return seatStats; };
@@ -10649,6 +10661,7 @@ function step(now, xr) {
     scheme: scheme(),
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],
+    trickEnd: trickEnd && performance.now() - trickEnd.at < TRICK_END_MS && !plan.replaying ? trickEnd : null,
     boomLength: (worn ? null : replayPass?.boom) ?? boomLength, // 🎬 (a replay's later passes stand the camera where they like)
     boomOrbit: replayPass && !worn ? replayPass.orbit : boomOrbit, // ⌚ (a worn tape's camera is the tape's own, on the wrist: the room's stays where it is)
     replayRate: replayPass?.rate ?? 1,

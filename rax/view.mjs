@@ -141,7 +141,8 @@ import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { DEPARTURE_MS, departureLabel, departureTrail } from './departure.mjs';
 import { emoteArm, emoteWeight, mouthPose, speechMouth } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
-import { movementHints, touchTricks, trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight } from './trick-hud.mjs';
+import { movementHints, touchTricks, trickHints, trickResult, trickEndLines, backflipPose, firstPersonFlip, flipEye, unbankSight } from './trick-hud.mjs';
+import { flipsDone, TRICK_GAMES } from './trick-calls.mjs';
 import { fallDepth } from './sfx.mjs';
 import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, obbyHint, flowerHint, headsHint, saberHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
 import * as initialStrips from './hud-strips.mjs';
@@ -4395,6 +4396,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     scheme = null, // 🎮 the room's scheme (schemes.mjs): its ledges, legend and what it hides
     bops = [], // bops landed, by seat
     combos = [], // 🔗 a chain in the air, by seat: [how many, worth] or 0
+    trickEnd = null, // 🏅 your run of bounces or flips that just ended: { game, count, rank, best, record, top } (trick-calls.mjs)
     debug = false, // 🔲 a game's hitboxes and numbers
     airBoxes = null,
     hitboxes = null, // 🔲 { fixed, open }: with the debugging layer, what the body is moved against here (client.mjs fixedBoxes, openEdges), so every volume the room's sums use is drawn as lines (hitboxes.mjs)
@@ -10947,17 +10949,29 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (!bare && !xr && !replaying && seat >= 0) {
       const bounce = ship && stageScheme === 'practice' && me?.alive && me.trampolineBeat;
       const combo = bounce?.streak > 0 && bounce.phase !== 'ready' ? 'x' + bounce.streak : bopCombo;
-      if (completedTrick || combo) {
+      // 🤸 The flips turned in this air, from the second, as the announcer counts them (trick-calls.mjs).
+      const turned = flipsDone(me), flips = turned >= 2 ? 'x' + turned + ' flips' : null;
+      // 🏅 A run that just ended: how many and where it placed, over the three longest (trick-hud.mjs).
+      const ended = trickEnd && trickEndLines(trickEnd, TRICK_GAMES, myHandle ? '@' + myHandle : null);
+      if (completedTrick || combo || flips || ended) {
         const u = hud.unit, y = Math.max(12 * u, Math.round(H * .07)) + 4 * u;
         const award = (id, label, top, ink) => hudOverlay(id, model(({ small }) => {
           shadowed(small, label, 0, top, u, ink);
         }), W, H);
+        let row = 0; // (each line stacks above the one before)
         if (combo) {
           const launch = bounce?.phase === 'rise' && bounce.progress < .25;
-          award(bopCombo ? 'bop-combo' : 'trampoline-combo', combo, y,
+          award(bopCombo ? 'bop-combo' : 'trampoline-combo', combo, y + 12 * u * row++,
             bopCombo ? 0xff7ab8 : launch ? 0xffd485 : 0x80fcd1);
         }
-        if (completedTrick) award('trick-award', completedTrick, y + (combo ? 12 * u : 0), 0xffd485);
+        if (flips) award('flip-combo', flips, y + 12 * u * row++, 0xff9bd3);
+        if (completedTrick) award('trick-award', completedTrick, y + 12 * u * row++, 0xffd485);
+        if (ended) hudOverlay('trick-end', model(({ small }) => {
+          // Read down from the run to the third place, the whole card above any live line.
+          let top = y + 12 * u * row + 10 * u * ended.rows.length;
+          shadowed(small, ended.summary, 0, top, u, ended.record ? 0xffd485 : 0x80fcd1);
+          for (const place of ended.rows) shadowed(small, place.text, 0, top -= 10 * u, u, place.own ? 0xfff4bc : 0xaebcc6);
+        }), W, H);
       }
     }
     // ⏳ A death being watched: the seconds until the body stands by itself, over a bar that runs down (death-show.mjs SHOW.watch). Nothing to press.

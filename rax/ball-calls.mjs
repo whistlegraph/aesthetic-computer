@@ -2,10 +2,11 @@ import { SERVE } from './bowl-soccer.mjs';
 import { voxArp } from './vox-arp.mjs';
 import { voiceBuffer } from './release-voice.mjs';
 import { HZ, SCHEME_LEAD } from './world.mjs';
+import { callMelody } from './trick-calls.mjs';
 
 // A rising A major arpeggio, with a little skip on “has the ball”.
 const notes = { ready: [57], set: [61], go: [64], goal: [69], reset: [57] };
-const melodyFor = key => notes[key] || (key.startsWith('bop') ? [61, 64, 69] :
+const melodyFor = key => notes[key] || callMelody(key) || (key.startsWith('bop') ? [61, 64, 69] :
   key.startsWith('has-') ? [64, 66, 61, 64] : [64, 69]);
 
 // Keep the quieter local harmony for browsers without the WASM singer.
@@ -34,7 +35,8 @@ export async function ballBuffer(key, data, signal, onDecoded) {
     const start = Math.round((data.starts[0] + .025) * rate);
     const step = Math.min(Math.round(.085 * rate), Math.floor((pcm.length - start - .05 * rate) / 3));
     const root = melodyFor(key)[0];
-    const arp = [57,61,64,69,73,76].filter(note => note >= root).slice(0,3);
+    // (a count sung at the top of the scale still gets its three plucks)
+    const arp = [57,61,64,69,73,76,81,85,88].filter(note => note >= root).slice(0,3);
     if (step > .035 * rate) {
       for (const [i, note] of arp.entries()) {
         const hz = 440 * 2 ** ((note - 69) / 12);
@@ -50,12 +52,14 @@ export async function ballBuffer(key, data, signal, onDecoded) {
 }
 
 const clips = new Map();
+// The announcer's takes, shared with the trick calls (trick-voice.mjs).
+export function loadCall(key) { return load(key); }
 function load(key) {
   if (!clips.has(key)) {
     const signal = AbortSignal.timeout(12000);
     const clip = {};
     clips.set(key, clip);
-    if (clips.size > 64) clips.delete(clips.keys().next().value);
+    if (clips.size > 128) clips.delete(clips.keys().next().value);
     // A slow singer should not cost us a call. Keep the decoded take
     // available until the sung one is ready, then retain only that one.
     let decoded;
