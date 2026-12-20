@@ -63,6 +63,7 @@ export function playComment(encoded) {
   globalThis.liveNarration?.stop();
   globalThis.liveNarration = null;
   if (!encoded || !game?.ready || globalThis.liveSpeaking?.()) return;
+  globalThis.liveCalling?.stop(); // (a viewer's words come before the camera's own call: live-call.mjs)
   const raw = atob(encoded);
   const pcm = new DataView(Uint8Array.from(raw, c => c.charCodeAt(0)).buffer);
   const audio = game.audio, buffer = audio.createBuffer(1, raw.length / 2, 48000);

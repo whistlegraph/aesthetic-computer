@@ -57,7 +57,7 @@ test("key removal requires one matching positive id, show name and public key",(
 
 test("the relay bundle contains the bridge and camera but excludes operator state",async()=>{
   const files = execFileSync("tar",["-tf","-"],{input:await relayArchive(),encoding:"utf8"}).trim().split("\n");
-  assert.equal(files.length,24);
+  assert.equal(files.length,26);
   for (const f of ["gpu-show.mjs","gpu.mjs","live-chat.mjs","gpu-camera.mjs","studio.mjs","relay.py"])
     assert.ok(files.includes("toolchain/tv/rax-live/"+f));
   assert.ok(files.every(f=>!/(?:\.env|identity|\.pem|\.pub|\.json|gpu-once|test|^\/|\.\.)/.test(f)));

@@ -8,6 +8,7 @@ import { hasCameraPicture, tidePicture, tideSound } from "./live-tide.mjs";
 import { chromium } from "playwright-core";
 import QRCode from "qrcode";
 import { installOverlay, patchView } from "./live-overlay.mjs";
+import { installCall, callVoice } from "./live-call.mjs";
 import { spawn, execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { once } from "node:events";
@@ -203,7 +204,10 @@ try {
       size: qr.size,
       modules: Array.from(qr.data),
       badge: process.env.RAX_TV_BADGE !== "off",
+      // 📣 Every two minutes the sign comes up for a quarter of one and the camera sings the watchers in.
+      ...(process.env.RAX_TV_CALL !== "off" && { call: { every: 120000, show: 15000, first: 40000 } }),
     });
+    if (process.env.RAX_TV_CALL !== "off") await page.addInitScript(installCall, callVoice);
     await cameraRoute(page, "**/view.mjs*", async (route) => {
       const response = await route.fetch();
       const source = await response.text();

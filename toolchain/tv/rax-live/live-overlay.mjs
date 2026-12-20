@@ -3,6 +3,11 @@
 // shows on the page, which the screencast films, while the camera tours an
 // empty bowl: nobody is playing, so the viewer is told how to come in. It
 // goes away when the camera has someone to follow.
+// With `call` ({ every, show, first } in ms) the camera also calls the people
+// watching in every so often, whoever is in the bowl (2026-12-19, @jeffrey:
+// "so they have a c2a who are lurking"): the sign comes up for `show` over a
+// player too, saying "come and play", and `liveCall` (live-call.mjs) sings
+// the line each time.
 // The sign is type set across the frame with no ground behind it, in the
 // manner of the game's guest title (rax/guest-title.mjs): every letter inked
 // round and dropped a hard shadow, "scan to enter" a letter to a lamp colour
@@ -11,7 +16,7 @@
 // its own screen, so the address is spelt as well.
 // `art` is { glyphs, mark, tiny }; left out, each comes from the game's
 // modules at `from`. Whatever cannot load is left off, down to the code alone.
-export function installOverlay({ modules, size, badge, art, from = "" }) {
+export function installOverlay({ modules, size, badge, art, from = "", call }) {
   globalThis.liveQR = { modules, size };
   if (!badge || globalThis.liveBadge) return;
   globalThis.liveBadge = true;
@@ -97,9 +102,13 @@ export function installOverlay({ modules, size, badge, art, from = "" }) {
     // The rows, top down: each its height, width, the gap under it and its pen.
     const rows = [];
     if (glyphs) {
-      // The dots of "empty..." come one at a time.
-      rows.push({ h: 16, w: wide("bowl is empty...") * 2, lead: 6,
-        draw: (pen, x, y, tick) => write(pen, "bowl is empty" + ".".repeat(1 + (tick >> 2) % 3), x, y, 2, SKY) });
+      // The dots of "empty..." come one at a time. Over a player the row asks the watcher in.
+      const said = ["bowl is empty", "come and play"], span = (text) => wide(text + "...") * 2;
+      rows.push({ h: 16, w: Math.max(...said.map(span)), lead: 6,
+        draw(pen, x, y, tick, busy) {
+          const text = said[+!!busy];
+          write(pen, text + ".".repeat(1 + (tick >> 2) % 3), x + Math.floor((this.w - span(text)) / 2), y, 2, SKY);
+        } });
       rows.push({ h: 32, w: wide("scan to enter") * 4, lead: 10,
         draw: (pen, x, y, tick) => write(pen, "scan to enter", x, y, 4, (i) => LAMPS[(((i - (tick >> 1)) % 6) + 6) % 6]) });
       const bang = wide("!") * 5, name = mark ? mark.w * 5 : wide("raX") * 5, tall = mark ? mark.h * 5 : 40;
@@ -126,11 +135,11 @@ export function installOverlay({ modules, size, badge, art, from = "" }) {
     } else rows.push({ h: frame, w: frame, lead: 0, draw: (pen, x, y, tick) => codeAt(pen, x, y, tick) });
     const inner = Math.max(...rows.map((row) => row.w));
     const W = edge + inner + edge, H = edge + rows.reduce((h, row) => h + row.h + row.lead, 0) + edge;
-    const paint = (pen, tick) => {
+    const paint = (pen, tick, busy) => {
       pen.clearRect(0, 0, W, H);
       let y = edge;
       for (const row of rows) {
-        row.draw(pen, edge + Math.floor((inner - row.w) / 2), y, tick);
+        row.draw(pen, edge + Math.floor((inner - row.w) / 2), y, tick, busy);
         y += row.h + row.lead;
       }
     };
@@ -169,12 +178,21 @@ export function installOverlay({ modules, size, badge, art, from = "" }) {
     let toured = -Infinity, since = null, tick = 0;
     if (tour) globalThis.liveTour = (...shot) => { toured = performance.now(); return tour(...shot); };
     sign.style.display = tour ? "none" : "block";
+    // The call: due every `every`, the first after `first`. It waits out the
+    // three seconds in which the bowl may or may not be empty.
+    let due = call ? performance.now() + (call.first ?? call.every) : Infinity, until = -Infinity;
     setInterval(() => {
       const now = performance.now(), empty = !tour || now - toured < 400;
       since = empty ? since ?? now : null;
-      const up = !tour || (empty && now - since >= 3000);
+      const vacant = !tour || (empty && now - since >= 3000);
+      if (now >= due && (vacant || !empty)) {
+        due = now + call.every;
+        until = now + call.show;
+        globalThis.liveCall?.();
+      }
+      const up = vacant || now < until;
       sign.style.display = up ? "block" : "none";
-      if (up) paint(pen, ++tick);
+      if (up) paint(pen, ++tick, !vacant);
     }, 125);
   };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", show);

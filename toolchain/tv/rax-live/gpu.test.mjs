@@ -63,7 +63,7 @@ test("the resident coordinator can sign only private, scoped challenges with its
 test("the upload has only camera code and no relay, order, tests or environment files",async()=>{
   const archive = await cameraArchive();
   const paths = execFileSync("tar",["-tf","-"],{input:archive,encoding:"utf8"}).trim().split("\n");
-  assert.equal(paths.length,18);
+  assert.equal(paths.length,20);
   assert.ok(paths.includes("toolchain/tv/rax-live/live-shop.mjs"));
   assert.ok(paths.includes("rax/film/camera.mjs"));
   assert.ok(paths.includes("toolchain/tv/rax-live/gpu-worker.mjs"));

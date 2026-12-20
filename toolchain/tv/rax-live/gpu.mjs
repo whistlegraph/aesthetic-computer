@@ -12,7 +12,7 @@ const run = promisify(execFile);
 const root = fileURLToPath(new URL("../../../",import.meta.url));
 const station = "toolchain/tv/rax-live/";
 const files = ["gpu-setup","gpu-worker.mjs","gpu-browser.mjs","full-client.mjs",
-  ...["audio","chat","director","overlay","pickup","recovery","shop","shot","sign","tide","timing","tour","voice"]
+  ...["audio","call","chant","chat","director","overlay","pickup","recovery","shop","shot","sign","tide","timing","tour","voice"]
     .map(name=>"live-"+name+".mjs")].map(file=>station+file);
 
 // Whitelist only code used by the spectator. Never ship the checkout, home,

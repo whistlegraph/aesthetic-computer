@@ -100,6 +100,75 @@ test("the sign is up only while the camera tours an empty bowl, and its lamps st
   assert.equal(drawn.length, painted);
 });
 
+// Two sky-coloured dots side by side: a letter two dots wide, which only the test's "c" is.
+const wideLetter = (drawn) => drawn.some(a => a[0] === "#bde9ff" && a[3] === 2 &&
+  drawn.some(b => b[0] === "#bde9ff" && b[3] === 2 && b[2] === a[2] && b[1] === a[1] + 2));
+
+test("with a call the sign comes up over a player every so often, and the camera sings", async () => {
+  let sung = 0;
+  const { page, root, drawn, clock, tick } = fakePage({ liveTour: () => "pose", liveCall: () => { sung++; } });
+  // A letter is known by its own dot, so a row can be read back: "c" for "come and play".
+  const glyphs = { ...art.glyphs, c: [2, 1, 0, 1, 3, [0xc0]] };
+  const context = { ...page, qr: { modules: [1], size: 1, badge: true, art: { ...art, glyphs }, call: { every: 60000, show: 8000, first: 20000 } } };
+  runInNewContext(`(${installOverlay})(qr)`, context);
+  await new Promise(setImmediate);
+  const [sign] = root.children;
+  const at = (ms) => { clock.now = ms; tick(); };
+  // A player is on camera the whole time: no tour frames.
+  at(1000); at(19900);
+  assert.equal(sign.style.display, "none");
+  assert.equal(sung, 0);
+  const before = drawn.length;
+  at(20000);
+  assert.equal(sign.style.display, "block");
+  assert.equal(sung, 1);
+  // The first row is "come and play": its "c" is two dots side by side in the sky colour.
+  assert.ok(wideLetter(drawn.slice(before)));
+  at(27900);
+  assert.equal(sign.style.display, "block");
+  at(28000);
+  assert.equal(sign.style.display, "none");
+  assert.equal(sung, 1);
+  at(79000);
+  assert.equal(sign.style.display, "none");
+  at(80000);
+  assert.equal(sign.style.display, "block");
+  assert.equal(sung, 2);
+});
+
+test("an empty bowl keeps its sign and its words, and is sung to on the same clock", async () => {
+  let sung = 0;
+  const { page, root, drawn, clock, tick } = fakePage({ liveTour: () => "pose", liveCall: () => { sung++; } });
+  const glyphs = { ...art.glyphs, c: [2, 1, 0, 1, 3, [0xc0]] };
+  const context = { ...page, qr: { modules: [1], size: 1, badge: true, art: { ...art, glyphs }, call: { every: 60000, show: 8000, first: 5000 } } };
+  runInNewContext(`(${installOverlay})(qr)`, context);
+  await new Promise(setImmediate);
+  const [sign] = root.children;
+  const frame = (ms) => { clock.now = ms; context.liveTour(); tick(); };
+  for (let ms = 1000; ms <= 4900; ms += 300) frame(ms);
+  assert.equal(sign.style.display, "block");
+  assert.equal(sung, 0);
+  const before = drawn.length;
+  frame(5000);
+  assert.equal(sung, 1);
+  // "bowl is empty" has no "c": the row is not the call's.
+  assert.ok(!wideLetter(drawn.slice(before)));
+  for (let ms = 5300; ms <= 20000; ms += 300) frame(ms);
+  assert.equal(sign.style.display, "block", "the sign stays after the call's own time");
+  assert.equal(sung, 1);
+  // A player is followed from here: the tour stops, and the next call comes over them.
+  clock.now = 64900; tick();
+  assert.equal(sign.style.display, "none");
+  clock.now = 65000; tick();
+  assert.equal(sung, 2);
+  assert.equal(sign.style.display, "block");
+  // A call that comes due while the bowl is still being judged empty waits for the answer.
+  frame(124000); frame(124300); frame(125000); frame(125300);
+  assert.equal(sung, 2);
+  for (let ms = 125600; ms <= 127100; ms += 300) frame(ms);
+  assert.equal(sung, 3);
+});
+
 test("without the game's font the framed code goes up alone", async () => {
   const { page, root } = fakePage();
   runInNewContext(`(${installOverlay})(qr)`, { ...page, qr: { modules: [1], size: 1, badge: true, from: "nowhere:" } });
