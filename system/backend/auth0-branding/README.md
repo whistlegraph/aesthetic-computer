@@ -65,8 +65,8 @@ The card is centred by CSS alone (a flex item with auto margins), so it stays
 centred when `fit.js` is off; the script only supplies the scale. The pane
 follows `prefers-color-scheme`, with the colours in `login.css` so Braincells
 keeps the light `card.css` base. Published 2026-12-12 as a style-only swap into
-the live template: the Rax drone badge block below was not live then and was
-left unpublished, so a full `publish.mjs --only template` will ship it too.
+the live template. On 2026-12-19 the whole template was published: the live
+source was read first and differed from this directory only by the code face.
 
 Rax device pairing uses the application metadata `rax_pair=device`. The shared
 browser client selects the same styling with the literal `ext-rax=pair`.
