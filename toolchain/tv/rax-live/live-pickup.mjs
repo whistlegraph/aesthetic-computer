@@ -115,12 +115,13 @@ export function patchPickup(source) {
       "pan.connect(destination || sightBus(a, 'radio:' + speaker, this.pulseMusic));",
       "pan.connect(globalThis.livePickup(pan, destination || sightBus(a, 'radio:' + speaker, this.pulseMusic), at));",
     ],
+    // (The spatial build of 2026-12-20 moved each source with position().)
     [
-      "existing.pan.setPosition(at.x, at.y, at.z);",
+      ["existing.pan.setPosition(at.x, at.y, at.z);", "position(existing.pan, at);"],
       "$& globalThis.liveAim(existing.pan, at);",
     ],
     [
-      "else pan.setPosition?.(p.x, p.y, p.z);",
+      ["else pan.setPosition?.(p.x, p.y, p.z);", "position(pan, p);"],
       "$& globalThis.liveAim(pan, p);",
     ],
     [
@@ -129,9 +130,10 @@ export function patchPickup(source) {
     ],
     ["if (v.pan.positionX) {", "globalThis.liveAim(v.pan, s); $&"],
   ];
-  for (const [from, to] of hooks) {
-    if (source.split(from).length !== 2)
-      throw Error("Rax pickup hook changed: " + from);
+  for (const [forms, to] of hooks) {
+    // Each known form of a line counts, and the one used appears exactly once.
+    const from = [forms].flat().find((form) => source.split(form).length === 2);
+    if (!from) throw Error("Rax pickup hook changed: " + [forms].flat()[0]);
     source = source.replace(from, to);
   }
   return source;
