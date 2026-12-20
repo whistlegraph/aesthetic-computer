@@ -3459,6 +3459,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const casters = [], actorCasters = [], playerCasters = [];
   const playerShadow = new MeshShadow();
   let casting = false;
+  // 🌑 The bowl's own wall casts too: its banks and walkway are drawn as faces, not boxes, so nothing of them was in the list above and a body's shadow lay alone on stone the rim should have had in shade already. The whole of what the bowl shades inside itself is what its lip hides of the sun, so the caster is a ring of plain boxes standing in the wall just behind the lip, their tops a little under the walkway's so neither lies in the other. (2026-12-19, @jeffrey: "our rax bowl doesnt get global illumination / shadows like the rest of the world".)
+  const RIM_SIDES = 32, RIM_TOP = WALK.y - 0.08, RIM_IN = WALK.inner + 0.06, RIM_DEEP = 0.5;
+  const rimBox = { x: 0, y: RIM_TOP / 2, z: RIM_IN + RIM_DEEP / 2, w: 2 * (RIM_IN + RIM_DEEP) * Math.tan(Math.PI / RIM_SIDES) + 0.02, h: RIM_TOP, d: RIM_DEEP };
+  let rimCasts = false;
   const SHADOW_BUDGET = 14000; // triangles of shadow volume in a frame, at most
   const SHADOW_SIGHT = 45; // metres from the eye a box still casts
   const SHADOW_MOST = 12000; // triangles in the frame the shadows may come to, once their long faces are halved for the lens
@@ -4913,6 +4917,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const shade = !blueprint && lamp && !headset && !xr && host.shadows && shadows && orbit < 0.6 ? shadeFor(lamp.y, lamp === sunNow ? undefined : MOON_SHADE) : null;
     casters.length = actorCasters.length = playerCasters.length = 0;
     casting = !!shade;
+    rimCasts = false;
     let eye = { x: 15, y: 19, z: -22 },
       aim = { x: 0, y: 0, z: 0 };
     let shotTarget = null, flightDirection = null, slideBank = 0;
@@ -6173,6 +6178,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         tileWall = (tileView || bowl) ? floor : null;
         tileBackdrop = tileView && glassDrawing ? arenaFor(cutKind + ':glass', false) : null;
         draw(floor);
+        rimCasts = casting && bowl && half === STAGE_HALF;
         if (rails && blueprint) {
           // Zero minimum pixel width keeps the original section. This mesh
           // stays fixed so the projector can reuse it like the bowl.
@@ -7710,6 +7716,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           draw(f.head, hx, hb, hz, headYaw, headLean, headSize, headTilt, false);
           if (hair) draw(hair, hx, hb, hz, headYaw, headLean, headSize, headTilt, false);
         }
+        // 🌑 The hair casts with the head it is on: its cut at rest (the strands are moved in place each frame, and the shade's outline is kept by the mesh), which the sway never leaves by much.
+        if (parts && hair && style?.mesh) castPart(shadowPoints(style.mesh), hx, hb, hz, headYaw, headLean, headSize, headTilt);
         // 🪞 The head is left out only for the eye that is in it. The glass sees the body from somewhere else, so there it keeps its head (and its eyes and phones) while the camera comes in to land. (2026-12-12, @jeffrey: "why does my head disappear when drone is close / if watching in mirror / while it is landing it pops off.")
         else if ((whole || tileView) && glassDrawing && !glassHold) {
           glassOnly(f.head, hx, hb, hz, headYaw, headLean, headSize, headTilt);
@@ -13562,7 +13570,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🌑 The shadow volumes go last in the stream; the host counts them in
     // its stencil and shades what lies inside (scene3d-webgpu.mjs).
     let shadow = null;
-    if (casting && (casters.length || ballCasters.length || actorCasters.length || playerCasters.length)) {
+    if (casting && (rimCasts || casters.length || ballCasters.length || actorCasters.length || playerCasters.length)) {
       const first = host.scene.triangleCount;
       // What the shadows may take of the frame: a share of it, so they cost no more than a few milliseconds to work out.
       const most = Math.min(first + Math.round(SHADOW_MOST * worldScale * worldScale), host.scene.maxTriangles - 64);
@@ -13594,6 +13602,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.horizon = Infinity; // (a solid is counted where it lies behind what is seen: its faces over the horizon are part of the count)
       projector.thin = null; // 🪡 (a solid's faces are counted in and out, pixel by pixel: one widened would count wrong)
       const lightYaw = Math.atan2(lamp.x, lamp.z), lightPitch = Math.acos(Math.min(1, lamp.y));
+      // 🌑 The bowl's rim first (rimBox, above): the side of the ring toward the light, each box's solid run far enough to cross the bowl. All of it or none: a ring with boxes missing would notch the shade's edge.
+      if (rimCasts) {
+        const before = host.scene.triangleCount, flat = Math.hypot(light.x, light.z);
+        const far = Math.min(reach(RIM_TOP, light), (2 * WALK.outer + 4) / Math.max(0.2, flat));
+        for (let k = 0; k < RIM_SIDES; k++) {
+          const a = (k + 0.5) * 2 * Math.PI / RIM_SIDES;
+          if (flat > 0.05 && (Math.sin(a) * light.x + Math.cos(a) * light.z) / flat > 0.15) continue; // (the far side's shade falls under its own walkway)
+          projector.draw(volumeFloats.subarray(0, shadowVolume(volumeFloats, 0, rimBox, 0, 0, 0, a, 1, light, 0.02, far)));
+          if (projector.overflow || host.scene.triangleCount > most) { host.scene.triangleCount = before; projector.overflow = false; break; }
+        }
+      }
       for (let i = 0; i < ballCasters.length; i += 3) {
         const before = host.scene.triangleCount;
         projector.draw(ballVolume, ballCasters[i], ballCasters[i+1], ballCasters[i+2], lightYaw, lightPitch);
