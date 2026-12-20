@@ -78,6 +78,37 @@ export function bounceClip(call, key, clip, sfx) {
   };
 }
 
+// Each listener controls the mat's voice independently. Its separate queue
+// lets the switch stop a run without interrupting tricks elsewhere.
+export function trampolineSpeaker(voice, enabled = true) {
+  let mat = null, at = null;
+  const onMat = p => p?.trampolineBeat || p?.trampoline;
+  return {
+    get enabled() { return enabled; },
+    get at() { return at; },
+    setMat(next) {
+      if (next === mat) return;
+      voice.clear();
+      mat = next;
+      at = mat && { x: mat.x, y: mat.height + .32, z: mat.z - mat.half - (mat.ring ?? .22) / 2 };
+    },
+    near(p) {
+      return !!(at && p?.alive && (onMat(p) || Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < 3));
+    },
+    toggle() {
+      enabled = !enabled;
+      if (!enabled) voice.clear();
+    },
+    hear(call, now, body) {
+      // A bounce run can end after its rider has already left the bed.
+      if (call.game !== 'bounce' && !onMat(body)) return false;
+      if (enabled && at) voice.hear(call, now, () => at);
+      return true;
+    },
+    frame(now) { if (enabled && at) voice.frame(now); },
+  };
+}
+
 // Sound each stroke of the bed once, including when snapshots repeat.
 export function soundMat(previous, contact, beat, sfx) {
   const phase = contact && beat?.phase === 'compress' ? 'load' : beat?.phase === 'rise' ? 'rebound' : null;

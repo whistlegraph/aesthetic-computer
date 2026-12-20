@@ -68,7 +68,7 @@ import { StageFlag } from './stage-flag.mjs';
 import { drawOffice, drawOfficeSoldier } from './office-props.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
 import { TRAMPOLINE, BOWL_TRAMPOLINE } from './trampoline.mjs';
-import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, videotramp, VIDEOTRAMP, trampolineShadow, BOWL_MAT_SIDES } from './trampoline-props.mjs';
+import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, videotramp, VIDEOTRAMP, trampolineShadow, BOWL_MAT_SIDES, matSpeakers } from './trampoline-props.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
 import { ErrorCorrectLevel } from './qr.mjs';
@@ -4534,6 +4534,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     scheme = null, // 🎮 the room's scheme (schemes.mjs): its ledges, legend and what it hides
     bops = [], // bops landed, by seat
     combos = [], // 🔗 a chain in the air, by seat: [how many, worth] or 0
+    matSpeaker = null,
     trickEnd = null, // 🏅 your run of bounces or flips that just ended: { game, count, rank, best, record, top } (trick-calls.mjs)
     debug = false, // 🔲 a game's hitboxes and numbers
     airBoxes = null,
@@ -6819,6 +6820,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           draw(made, ...lifePose(animal), 0, false);
         }
       }
+    }
+    if (matSpeaker?.at && trampoline != null) {
+      const { x, y, z } = matSpeaker.at;
+      draw(matSpeakers[Number(matSpeaker.enabled)], x, y, z);
     }
     if (!(roomKey === STAGE && BARE_STAGE) && towerMat && trampoline != null) {
       draw(towerTrampolineMat(trampoline),0,0,0,0,0,1,0,false);
@@ -9223,6 +9228,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 🏃 (The triple jump's standing tip, 'run, jump each landing', is no longer always there: a run on the ground opens it for RUN_TIP_MS, three times a visit and not twice in twenty seconds, after the first line has gone. The tricks that answer what the body is doing now stay as they are.)
         if (Math.hypot(me.vx || 0, me.vz || 0) > 2 && me.onGround !== false && runTips < 3 && now - runTipAt > 20000 && seatedAt !== null && now - seatedAt > INTRO_MS) { runTipAt = now; runTips++; }
         const hints = trickHints(me, input, touch?.scheme, lockedOn, besideWall(me), !!PROFILES[padLayoutShown()]).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
+        if (input === 'keys' && matSpeaker?.near(me))
+          hints.push('{k} ' + (matSpeaker.enabled ? 'mute' : 'unmute') + ' tramp announcer');
         for (const line of hints) rows.push(colourRow(hintSpans(line, THEME.text)));
         // A swim reminder and its flip combo share a baseline grid and move as one.
         if (hints.length && introRows && !footHint) {

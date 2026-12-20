@@ -12,7 +12,7 @@ import { sprayShape, spraySettings, bowlHeight, bowlPaintRay, bowlChalkPoint, BO
 import { BowlPaint, LocalBowlPaint } from './bowl-paint.mjs';
 import { bowlFocus, loadBowl, openBowl } from './bowl-stream.mjs';
 import { preloadBowl } from './bowl-cache.mjs';
-import { MatClock, soundMat, bounceClip } from './trampoline-clock.mjs';
+import { MatClock, soundMat, bounceClip, trampolineSpeaker } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
 import { skateCamera, ollieGesture } from './skateboard.mjs';
@@ -3259,6 +3259,7 @@ function lockScore(id, d) {
   return d + turn * 0.04 - (near ? 3 : 0);
 }
 // 🗣️ A trick done, said in @jeffrey's voice as it shows (2026-12-03, @jeffrey: "when trick is complete lets jeffrey eleven labs voice it"): rax/voice lines, matched by their words.
+let matSpeaker = null, matSpeakerEnabled = true;
 const trickHeard = {}, TRICK_WORDS = { '180': 'one eighty', '360': 'three sixty' };
 function sayTrick(p) {
   const name = trickResult(trickHeard, p, seat, performance.now());
@@ -4049,6 +4050,7 @@ function dropPicture(keepMotion = false) {
   history = [];
   player = null;
   snapshot = null;
+  matSpeaker?.setMat(null);
   rounds.clear();
   view.clearGore?.();
   if (!keepMotion) presentation.reset(null);
@@ -4138,13 +4140,17 @@ function connect(adopt = null) {
   wire.reset();
   let ballClock = new BallClock();
   const calls = ballCalls(sfx, undefined, () => socket === ws && !replay && !deathShow && !voxLine && !updateVoice && !secondPlayer);
-  // 🎙️ The same announcer counts bounces and flips and names landed tricks, from where each body is (trick-voice.mjs).
+  // The mat has its own spatial voice. Other tricks follow their riders.
   // hear prepares its clips synchronously, even when decoding finishes later.
   let preparingTrick = null;
-  const tricks = trickVoice(sfx, {
+  const trickOptions = {
     prepare: key => bounceClip(preparingTrick, key, loadCall(key), sfx),
     available: () => socket === ws && !replay && !deathShow && !voxLine && !updateVoice && !secondPlayer,
-  });
+  };
+  const tricks = trickVoice(sfx, trickOptions);
+  matSpeaker?.setMat(null);
+  const speaker = trampolineSpeaker(trickVoice(sfx, trickOptions), matSpeakerEnabled);
+  matSpeaker = speaker;
   function receiveBalls(data, fast = false, repeated = false) {
     const now = performance.now(), sim = simulationTime(now);
     const at = ballClock.sample(data.tick, sim);
@@ -4950,6 +4956,8 @@ function connect(adopt = null) {
       duelPlayback.receive(replay || deathShow ? null : data.duel,
         {tick:data.tick,seat,ack:data.acks[seat],life:own?.life,now:simulationTime(messageAt)});
     snapshot = data;
+    speaker.setMat(room === STAGE && data.trampoline != null && (practiceHere() || data.stageScheme === 'tower-trampoline')
+      ? trampolineGeometry(data.stageScheme, BARE_STAGE) : null);
     if (lockOn && wornTarget(lockOn.id)) selectTarget(null);
     if (room === STAGE && !practiceHere()) {
       towerDialPanel.hidden = true;
@@ -5141,7 +5149,9 @@ function connect(adopt = null) {
         const body = event.seat;
         preparingTrick = event;
         try {
-          tricks.hear(event, performance.now(), () => (body === seat ? player : snapshot?.players?.[body]) || null);
+          const now = performance.now();
+          if (!speaker.hear(event, now, data.players[body]))
+            tricks.hear(event, now, () => (body === seat ? player : snapshot?.players?.[body]) || null);
         } finally {
           preparingTrick = null;
         }
@@ -5180,6 +5190,7 @@ function connect(adopt = null) {
       if (report) sfx.rocketAnnounce(report);
     }
     tricks.frame(performance.now());
+    speaker.frame(performance.now());
     diagnostics.max('messageMaxMs', performance.now() - messageAt);
     stalls.handled(data.type, performance.now() - messageAt);
   };
@@ -5192,6 +5203,8 @@ function connect(adopt = null) {
   });
   socket.onclose = disconnected;
   function disconnected(e) {
+    speaker.setMat(null);
+    if (matSpeaker === speaker) matSpeaker = null;
     calls(null);
     lane.close();
     if (socket !== ws) return;
@@ -6693,6 +6706,16 @@ document.addEventListener('keydown', (e) => {
   const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
   // ❓ ? is the crib sheet (2026-12-06, @jeffrey: "entering '?' … could bring up a responsive cribsheet"): every key, as the wrist lists them, without going in to the wrist. Escape, spent on it, puts it away.
   if (e.key === '?' && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); if (!e.repeat) cribOpen = !cribOpen; return; }
+  if (e.code === 'KeyK' && matSpeaker?.near(player) && bodyCameraControls() && !cribOpen &&
+      !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.defaultPrevented && !e.isComposing &&
+      !e.target?.isContentEditable && !e.target?.matches?.('input, textarea, select')) {
+    e.preventDefault();
+    if (!e.repeat) {
+      matSpeaker.toggle();
+      matSpeakerEnabled = matSpeaker.enabled;
+    }
+    return;
+  }
   if (e.code === 'KeyM' && micAvailable() && !typing() && !dock && !radial.open && !chalkMode &&
       !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
     if (e.defaultPrevented || e.isComposing || e.target?.isContentEditable || e.target?.matches?.('input, textarea, select')) return;
@@ -10970,6 +10993,7 @@ function step(now, xr) {
     pilotOwnsScheme:!!myEye && (then || snapshot)?.training?.eye===myEye,
     trainingResult:(then || snapshot)?.trainingResults?.[seat],
     balloons: then ? then.balloons : renderedBalloons,
+    matSpeaker: then ? null : matSpeaker,
     trampoline: then ? then.trampoline : snapshot?.trampoline && (seat >= 0 ? predictedTrampoline || snapshot.trampoline : sampleTrampoline(history, tick)),
     nadeEffects: (then || snapshot)?.nadeEffects,
     // 🎞️ (In the replay the rounds are the ones that flew then, each where it was at that moment: a round is told with its speed, so between two tellings it is carried along it.)

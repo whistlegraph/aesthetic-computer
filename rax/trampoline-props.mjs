@@ -16,6 +16,16 @@ const steel = 0x80969f,
   foot = 0x364952,
   vinyl = 0xcd593d;
 
+// An inward-facing speaker on the far rim, with a lamp visible from above.
+export const matSpeakers = [0xe65b4c, 0x80fcd1].map(lamp => model(({ box }) => {
+  box(0, 0, 0, .46, .64, .25, 0x23303b, 0x10171e, foot);
+  box(0, -.06, .13, .38, .38, .025, 0x10171e);
+  for (let i = -3; i <= 3; i++)
+    box(0, -.06 + i * .046, .149, .34 - .014 * i * i, .017, .012, steel);
+  box(0, .214, .13, .22, .09, .025, 0x10171e);
+  box(0, .31, .117, .24, .044, .05, lamp, lamp, lamp);
+}));
+
 // The shadow system projects this footprint from the sprung surface to the actual roof.
 export const trampolineShadow = model(({ box }) => box(0, height - 0.05, 0, 2 * half, 0.1, 2 * half, 0));
 const chassis = model(({ box, quad }) => {
