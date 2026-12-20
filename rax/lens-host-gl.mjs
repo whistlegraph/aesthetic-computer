@@ -471,7 +471,14 @@ uniform sampler2D middleMask;
 uniform sampler2D farAir, middleAir;
 out vec4 outColor;
 vec2 turned(vec2 p) { return vec2(p.x, 1. - p.y); } // a picture's first row is its bottom one here
-float lit(bool within, vec2 p) { return within ? textureLod(middleLit, turned(p), 0.).a : textureLod(pictureLit, turned(p), 0.).a; }
+float litAt(bool within, vec2 p) { return within ? textureLod(middleLit, turned(p), 0.).a : textureLod(pictureLit, turned(p), 0.).a; }
+// 🌑 A shadow's edge eased over two picture texels, as on the card (lit in lens-host.mjs).
+float lit(bool within, vec2 p) {
+  float here = litAt(within, p);
+  if (qualityLevel >= 2.) return here;
+  vec2 px = 1. / vec2(within ? textureSize(middleLit, 0) : textureSize(pictureLit, 0));
+  return (2. * here + litAt(within, p + px) + litAt(within, p - px) + litAt(within, p + vec2(px.x, -px.y)) + litAt(within, p + vec2(-px.x, px.y))) / 6.;
+}
 vec3 look(vec2 p, bool within) { return within ? textureLod(middle, turned(p), 0.).rgb : textureLod(picture, turned(p), 0.).rgb; }
 float hudRing(vec2 ndc) {
   vec2 inner=(ndc-detailCenter)/max(.0001,fovea);

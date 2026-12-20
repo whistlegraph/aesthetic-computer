@@ -35,10 +35,15 @@ try {
     const url = await page.evaluate(([a, o]) => shadowFrame(a, o), [aa, over]);
     const { data } = PNG.sync.read(Buffer.from(url.split(',')[1], 'base64'));
     const levels = new Set();
-    for (let i = 0; i < data.length; i += 4) levels.add(data[i]);
-    assert.deepEqual([...levels].sort((a, b) => a - b), [64, 255], `shadow edge at aa=${aa}, over=${over}`);
+    let between = 0;
+    for (let i = 0; i < data.length; i += 4) { levels.add(data[i]); if (data[i] > 66 && data[i] < 253) between++; }
+    const sorted = [...levels].sort((a, b) => a - b);
+    assert.ok(sorted[0] >= 62 && sorted[0] <= 66 && sorted.at(-1) === 255, `shadow and light both reach their own level at aa=${aa}, over=${over}: ${sorted[0]}–${sorted.at(-1)}`);
+    assert.ok(between > 0, `the edge is eased at aa=${aa}, over=${over}`);
+    // The edge of this triangle is about 330 pixels long: eased over a few pixels, not blurred across the picture.
+    assert.ok(between < 330 * 5, `the eased band stays narrow at aa=${aa}, over=${over}: ${between} pixels`);
   }
-  console.log('WebGPU shadow edges contain only lit and shadowed pixels at normal resolution, full zoom sampling and 2× AA.');
+  console.log('WebGPU shadow edges ease over a narrow band at normal resolution, full zoom sampling and 2× AA.');
 } finally {
   await browser.close();
   await app.close();

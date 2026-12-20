@@ -642,9 +642,13 @@ fn filament(q:vec2f,k:u32)->f32 {
   let shade=exp(-1.85*band*band);
   return .98*info.y*(center+halo-shade)*(1.-.36*haze);
 }
-// Read one stencil texel even when the world colours are supersampled.
+// 🌑 A shadow's edge is eased over two picture texels: the stencil's own texel twice and its four diagonal neighbours once (2026-12-20, @jeffrey: "soften the shadow edge in our stenciled / global shadows"). Each is still one whole texel, so supersampled colours do not smear it further. The two slowest quality levels read the one texel.
 fn lit(t: texture_2d<f32>, at: vec2f) -> f32 {
-  return textureSampleLevel(t, shadowPoint, at, 0.).a;
+  let here = textureSampleLevel(t, shadowPoint, at, 0.).a;
+  if (u.qualityLevel >= 2.) { return here; }
+  let px = 1. / vec2f(textureDimensions(t));
+  return (2. * here + textureSampleLevel(t, shadowPoint, at + px, 0.).a + textureSampleLevel(t, shadowPoint, at - px, 0.).a
+    + textureSampleLevel(t, shadowPoint, at + vec2f(px.x, -px.y), 0.).a + textureSampleLevel(t, shadowPoint, at + vec2f(-px.x, px.y), 0.).a) / 6.;
 }
 fn look(at: vec2f, within: bool) -> vec3f {
   if (within) { return textureSampleLevel(middle, nearest, at, 0.).rgb; }
