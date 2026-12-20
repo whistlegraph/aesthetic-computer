@@ -11,11 +11,11 @@ const beside = (b, back = .8) => {
   return {alive:true,onGround:true,x:b.x*k,y:b.y-BELL_GRIP.hold,z:b.z*k,yaw:0,pitch:0,vx:0,vy:0,vz:0};
 };
 
-test('the bells stand a step apart and each is reached from beside it alone', () => {
+test('the bells stand in two groups at opposite ends of the bowl, a step and a half apart, and each is reached from beside it alone', () => {
   const bells = chimeMounts();
   for (const [n,b] of bells.entries()) {
     assert.equal(bellNear(beside(b)), n);
-    if (n) assert.ok(Math.hypot(b.x-bells[n-1].x,b.z-bells[n-1].z) < 1.3);
+    if (n) assert.ok(n === 3 ? Math.hypot(b.x-bells[2].x,b.z-bells[2].z) > 20 : Math.abs(Math.hypot(b.x-bells[n-1].x,b.z-bells[n-1].z)-1.5) < .2);
   }
   assert.equal(bellNear({...beside(bells[0]),x:0,z:0}), -1);
 });
@@ -59,8 +59,8 @@ test('the piano is two octaves across the bowl from the bells: white keys alone,
     assert.equal(padUnder({...stand(p),onGround:false}),-1);
   }
   for (const p of keys) assert.ok([0,2,4,5,7,9,11].includes(padMidi(p.k)%12));
-  // No key is within reach of a bell's cord, nor a quarter of the ring either side of them.
-  for (const b of chimeMounts()) for (const p of keys) assert.ok(Math.hypot(p.x-b.x,p.z-b.z) > 8);
+  // No key is within four metres of a bell: there is plain walkway between the piano's ends and the bells.
+  for (const b of chimeMounts()) for (const p of keys) assert.ok(Math.hypot(p.x-b.x,p.z-b.z) > 4);
   assert.equal(padUnder({x:0,y:WALK.y+1.7,z:0,onGround:true}),-1);
   // The whole strip is the key: at the bowl's lip, at the rail, and at the edge of its slice.
   const at = (yaw,r)=>({x:Math.sin(yaw)*r,y:WALK.y+1.7,z:Math.cos(yaw)*r,onGround:true});
@@ -118,4 +118,33 @@ test('the cast keeps this page’s own seat and empty seats as the room says', a
   assert.deepEqual(shownCast([mine,null,other], 0, i => i === 2 ? drawn : {x:9}), [mine,null,drawn]);
   assert.deepEqual(shownCast([mine,other], 0, () => null), [mine,other]);
   assert.deepEqual(shownCast(undefined, 0, () => drawn), []);
+});
+
+test('a key that is down shows its name turned to whoever looks: one reader, the average of several, and no turn for looks that cancel', async () => {
+  const { noteFacing } = await import('../pool-view.mjs');
+  const step = musicPads(), pads = padMounts(), p = pads[5];
+  const body = (dx,dz,yaw)=>({alive:true,onGround:true,x:p.x+dx,y:WALK.y+1.7,z:p.z+dz,yaw});
+  const near = (a,b)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b))) < 1e-6;
+  // Whoever stands on it reads along their own look.
+  assert.ok(near(noteFacing(p,new Map([[1,body(0,0,90)]])),Math.PI/2));
+  // One who looks at it from the south has the letter's head to the north; one who looks away does not count.
+  assert.ok(near(noteFacing(p,new Map([[1,body(0,-4,0)]])),0));
+  assert.equal(noteFacing(p,new Map([[1,body(0,-4,180)]])),null);
+  // Two at right angles: it lies between them. Two face to face: it is not turned.
+  assert.ok(near(noteFacing(p,new Map([[1,body(0,-4,0)],[2,body(-4,0,90)]])),Math.PI/4));
+  assert.equal(noteFacing(p,new Map([[1,body(0,-4,0)],[2,body(0,4,180)]])),null);
+  // The nearer reader counts for more.
+  const leaning = noteFacing(p,new Map([[1,body(0,-2,0)],[2,body(-9,0,90)]]));
+  assert.ok(leaning > 0 && leaning < Math.PI/4);
+  // It turns over a few frames, is shown while the key is down and a moment after, and a still pane shows none.
+  const on = new Map([[1,body(0,0,0)]]);
+  step(0,new Map([[1,body(3,0,0)]]));
+  let lit = step(.1,on)[5];
+  const first = lit.face;
+  on.get(1).yaw = 90;
+  for (let i=2;i<=60;i++) lit = step(i/10,on)[5];
+  assert.ok(Number.isFinite(first) && near(lit.face,Math.PI/2));
+  assert.equal(step(6.2,new Map())[5].face != null,true);
+  assert.equal(step(7,new Map())[5].face,null);
+  assert.ok(pads.filter(q=>!q.key).every(q=>step(8,new Map([[1,{...body(0,0,0),x:q.x,z:q.z}]]))[q.k].face == null));
 });

@@ -11,7 +11,8 @@ import { WALK } from './bowl-walk.mjs';
 
 // Five furin, one note of the room's pentatonic scale on each. A bracket
 // grows from a post and reaches .45 m along the rail to the pivot.
-export const CHIME = { fan: Math.PI/5, arm: .45, rise: 1.14, lip: .4, posts: [14.6,15.3,16,16.7,17.4], // (🎐 side by side, a step apart, so a few can play them together, on the bowl's beam, where the breeze of its own passage crosses them: 2026-12-19, @jeffrey: "more expressive and close together"; they were a fifth of the rail apart)
+// (🎐 Two groups at opposite ends of the bowl, one past each end of the floor piano, with plain walkway between (2026-12-20, @jeffrey: "the hand bells can be separated out a bit more and away from the piano / on opposite ends of bowl! / that frames the piano nicely and still gives some normal walkway area"). Within a group they are a step and a half apart, still near enough for a few to play together. They were five side by side on the beam, across from the piano.)
+export const CHIME = { fan: Math.PI/5, arm: .45, rise: 1.14, lip: .4, posts: [2.4,3.4,4.4,28.1,29.1],
   notes: ['G','A','B','D','E'] };
 function mount(post, step) {
   const yaw = post*Math.PI/32, tx = Math.cos(yaw), tz = -Math.sin(yaw);

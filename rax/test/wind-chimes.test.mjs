@@ -7,7 +7,7 @@ import { Sfx } from '../sfx.mjs';
 
 const start = Date.UTC(2026,11,17)/1000;
 const docked = {up:[0,1,0],right:[1,0,0],forward:[0,0,1],speed:0,heading:0};
-const breeze = {wind:10,gust:14,from:90};
+const breeze = {wind:10,gust:14,from:120};
 
 function sail(stride, weather, course) {
   const step = windChimes(), hits = [];
@@ -85,8 +85,8 @@ test('brackets sit on posts, meshes are reused and reduced motion keeps the chim
     const i=b.step*3;
     assert.ok(Math.abs(Math.hypot(b.x-.45*b.tx,b.z-.45*b.tz)-WALK.railAt)<1e-9);
     assert.ok(Math.abs(b.y-1.14-WALK.rail-WALK.y)<1e-9);
-    // (They stand a step apart now, to be played together: bell-grip.mjs CHIME.posts.)
-    assert.ok(Math.abs(b.yaw*32/Math.PI-16)<=1.4+1e-9);
+    // (Two groups, one past each end of the floor piano: bell-grip.mjs CHIME.posts.)
+    assert.ok(Math.min(Math.abs(b.yaw*32/Math.PI-3.4),Math.abs(b.yaw*32/Math.PI-28.6))<=1+1e-9);
     assert.equal(normal[i+1][7],b.cup);
     assert.equal(normal[i+2][7],b.sail);
     for (let j=i;j<i+3;j++) {
