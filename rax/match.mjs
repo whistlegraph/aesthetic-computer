@@ -86,7 +86,7 @@ import { NOODLE, waveNoodles, noodleReaches } from './noodle.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
 import { FIRE_RADIUS, FLOWER_GUN, FLOWER_KIND, IDLE_SECONDS, fireballAt, fireDirections, flowerFoot, flowerFrame, flowerSize,
   flowerStage, flowerStats, flowerTargets, flowerWalls, inFlowerFoot, isFlowerGun, nextFlower, plantFlower, resetAt, strikeFlower, trackFlower } from './freaky-flower.mjs';
-import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
+import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf, missionWave, missionBoss } from './enemies.mjs';
 import { clearFootwork } from './footwork.mjs';
 import { EMOTES, EMOTE_MOST } from './emotes.mjs';
 import { WINGS, endWings, wingHit } from './wings.mjs';
@@ -236,6 +236,9 @@ export class Match {
     this.zombieKills = [];
     // 👹 Heads (stepHeads): on where `waves` is set. They fly in from outside the room in waves and make for the nearest body; a round ends one, and one that reaches a body ends the body, which comes apart.
     this.waves = false;
+    // 🎯 A mission (startMission; jungle.mjs is the first): { name, waves, ladder, boss, again }. The heads come for that many waves and no more, and guns lie about to be taken up as in any room. `missionDone`: the tick its last wave was cleared, or null.
+    this.mission = null;
+    this.missionDone = null;
     this.heads = [];
     this.practiceDrone = null;
     this.nextPracticeDrone = 0;
@@ -1003,6 +1006,11 @@ export class Match {
     if (this.tick < (s.nextSafetyClick || 0)) return;
     s.nextSafetyClick = this.tick + Math.ceil(HZ / 3);
     this.emit('safety', { seat: s.player.seat });
+  }
+  startMission(mission) {
+    this.mission = mission;
+    this.missionDone = null;
+    this.waves = true;
   }
   waveDeckHeight() {
     return !BARE_STAGE && this.stageScheme === 'flying-heads' ? wavePlatformTop(this.wave, this.tick - this.waveChangedAt) : 0;
@@ -1967,7 +1975,7 @@ export class Match {
     const facing = direction(p.yaw, p.pitch);
     let best = null, bestCost = Infinity;
     for (const it of this.items.values()) {
-      if (this.waves && it.kind !== 'chalk') continue;
+      if (this.waves && !this.mission && it.kind !== 'chalk') continue;
       if ((it.kind !== 'shoot' && it.kind !== 'chalk' && !tableNade(it)) || it.holder >= 0 || it.grab || it.issuing || it.spent || it.fuseAt || it.awayUntil || it.y < -0.1 ||
           this.tick < (it.cool[p.seat] || 0) || Math.hypot(it.vx, it.vy, it.vz) >= PICKUP.slow) continue;
       const dx = it.x - p.x, dy = it.y + 0.16 - p.y, dz = it.z - p.z;
@@ -3272,14 +3280,25 @@ export class Match {
       this.emit('boss', { kind: record.id, wave: this.wave, at: { x, y, z } });
       this.bossOwed = null;
     }
-    if (ready && !this.heads.length && !this.headsOwed && !this.bossOwed) {
+    // 🎯 A mission cleared `again` seconds ago may be run again: the count starts over, and a gun in a hand starts it as the first did.
+    if (this.mission?.again && this.missionDone !== null && this.tick - this.missionDone >= this.mission.again * HZ) {
+      this.missionDone = null;
+      this.wave = 0; this.headAt = 0; this.openingWaveAt = null; this.waveChangedAt = this.tick;
+    }
+    // 🎯 A mission's last wave, and the boss that closed it, are gone: it is done, and no more come.
+    if (this.mission && this.missionDone === null && this.wave >= this.mission.waves && !this.heads.length && !this.headsOwed && !this.bossOwed) {
+      this.missionDone = this.tick;
+      this.emit('mission', { name: this.mission.name, waves: this.wave, again: this.mission.again || 0 });
+    }
+    if (ready && !this.heads.length && !this.headsOwed && !this.bossOwed && this.missionDone === null) {
       this.openingWaveAt = null;
       this.wave++;
       this.waveChangedAt = this.tick;
       this.refreshWaveWalls?.();
       this.headsOwed = HEAD.first + this.wave;
-      this.headQueue = waveOf(this.wave, this.headsOwed, this.random); // 🪜 which kind each of them is, in the order they come (enemies.mjs)
-      this.bossOwed = bossFor(this.wave);
+      this.headQueue = this.mission ? missionWave(this.mission, this.wave, this.headsOwed, this.random) : waveOf(this.wave, this.headsOwed, this.random); // 🪜 which kind each of them is, in the order they come (enemies.mjs; 🎯 a mission may have a ladder of its own)
+      this.headsOwed = this.headQueue.length || this.headsOwed;
+      this.bossOwed = this.mission ? missionBoss(this.mission, this.wave) : bossFor(this.wave);
       this.headAt = this.tick;
       this.emit('wave', { wave: this.wave, heads: this.headsOwed, lineup: this.headQueue.slice(), gapTicks: Math.round(HZ * HEAD.gap), ...(this.bossOwed ? { boss: this.bossOwed } : {}) });
     }
@@ -3763,6 +3782,7 @@ export class Match {
       ...(this.cuts.length ? { cuts: this.cuts } : {}), // ✂️ (cuts.mjs: each a box and the tick it is gone from)
       ...(this.adds.length ? { adds: this.adds } : {}), // 🧱 (and each box put in, with the tick it stands from)
       ...(this.flower && {flower:flowerFrame(this.flower,this.tick/HZ)}),
+      ...(this.mission && { mission: { name: this.mission.name, waves: this.mission.waves, done: this.missionDone !== null } }),
       ...(this.flowerRetry?.until>this.tick && {flowerRetry:this.flowerRetry.number}),
       ...(this.glassBrokenAt != null ? { glassBroken: this.glassBrokenAt } : {}), // 🪞 (the glass by the mat, broken: the tick it broke at)
       decalEpoch: this.decalEpoch,

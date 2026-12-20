@@ -36,7 +36,12 @@ const sight = [
   '..#ww#w#ww#', '...###w###', '.....###',
 ];
 const ride = ['#.............#', '#w###########w#', '.#wwwwwwwwwww#', '..###########', '...#v#...#v#', '...###...###'];
+const bubble = dot => [
+  '..###########', '.#wwwwwwwwwww#', '#wwwwwwwwwwwww#', '#wwDDwwDDwwDDw#', '#wwDDwwDDwwDDw#',
+  '#wwwwwwwwwwwww#', '.#wwwwwwwwwww#', '..####ww#####', '.....#ww#', '.....#w#', '.....##',
+].map(row => row.replaceAll('D', dot));
 const poses = {
+  talk: [[2,1,bubble('v')]],
   use: [[2,0,hand]],
   fire: [[3,0,sight]],
   ride: [[2,4,ride]],
@@ -155,6 +160,7 @@ const tuck = [
   '.####..####',
 ];
 const pressed = {
+  talk: [[2,2,bubble('y')]],
   use: [[2,1,hand], [6,5,['..#','.###','##y##','.###','..#']]],
   fire: [[3,1,sight], [7,5,['..y','.yry','yrwry','.yry','..y']]],
   ride: [[2,7,ride],[7,0,up]],

@@ -174,8 +174,133 @@ const BISHOP = `; Glass Bishop
   (orb -.12 .36 .26 .06 6)
   (orb .12 .36 .26 .06 6))`;
 
+// 🌴 The jungle's own (jungle.mjs, 2026-12-19): what comes at a body in the clearing behind the door in the pool. Records as the tower's are, stepped by the same laws; they close no wave of the tower's (not among BOSSES), only a mission's (missionWave, missionBoss).
+const MOSQUITO = `; Mosquito
+(move 0 (* .05 (sin (* time 21))) 0
+  (ink 58 46 40)
+  (slab -.13 -.14 -.26 .13 .14 .16)
+  (ink 150 44 40)
+  (orb 0 0 -.26 .19 6)
+  (ink 206 232 226)
+  (rotate z (* .4 (sin (* time 34))) (slab .1 .06 -.12 .4 .14 .1))
+  (rotate z (* -.4 (sin (* time 34))) (slab -.4 .06 -.12 -.1 .14 .1))
+  (ink 40 32 28)
+  (slab -.24 -.3 -.04 -.18 -.08 .02)
+  (slab .18 -.3 -.04 .24 -.08 .02)
+  (ink 232 214 120)
+  (slab -.02 -.03 .16 .02 .03 .5)
+  (ink 220 60 40)
+  (orb -.08 .07 .15 .06 6)
+  (orb .08 .07 .15 .06 6))`;
+const PARROT = `; Macaw
+(ink 214 48 44)
+(slab -.17 .06 -.3 .17 .46 .2)
+(ink 250 206 60)
+(slab -.1 .18 -.5 .1 .26 -.3)
+(ink 36 104 214)
+(move 0 .34 0
+  (rotate z (+ .24 (* .7 (sin (* time ${KITE_RATE}))))
+    (slab .1 -.05 -.2 .6 .07 .16))
+  (rotate z (- -.24 (* .7 (sin (* time ${KITE_RATE}))))
+    (slab -.6 -.05 -.2 -.1 .07 .16)))
+(ink 214 48 44)
+(orb 0 .44 .26 .17 6)
+(ink 244 238 220)
+(slab -.12 .42 .3 .12 .52 .4)
+(ink 40 34 30)
+(slab -.05 .3 .36 .05 .42 .52)
+(orb -.09 .49 .39 .035 6)
+(orb .09 .49 .39 .035 6)`;
+const BEETLE = `; Horn Beetle
+(move 0 (* .04 (sin (* time 3))) 0
+  (ink 30 96 72)
+  (slab -.5 -.1 -.5 .5 .38 .3)
+  (ink 52 148 104)
+  (slab -.46 .38 -.46 -.03 .48 .26)
+  (slab .03 .38 -.46 .46 .48 .26)
+  (ink 24 54 46)
+  (slab -.34 -.06 .3 .34 .3 .52)
+  (ink 20 30 28)
+  (slab -.06 .2 .5 .06 .3 .9)
+  (slab -.06 .3 .8 .06 .52 .9)
+  (slab -.62 -.3 -.3 -.5 -.1 -.2)
+  (slab .5 -.3 -.3 .62 -.1 -.2)
+  (slab -.62 -.3 .05 -.5 -.1 .15)
+  (slab .5 -.3 .05 .62 -.1 .15)
+  (ink 255 190 60)
+  (orb -.2 .16 .53 .07 6)
+  (orb .2 .16 .53 .07 6))`;
+const IDOL_WHOLE = `; Moss Idol
+(move 0 (* .08 (sin (* time 2))) 0
+  (ink 124 122 104)
+  (slab -1.1 -1.2 -.9 1.1 1.0 .9)
+  (ink 146 144 122)
+  (slab -1.25 1.0 -1.0 1.25 1.3 1.0)
+  (ink 84 122 58)
+  (slab -1.25 1.3 -1.0 -.2 1.42 .4)
+  (slab .5 1.3 -.6 1.25 1.4 1.0)
+  (slab -1.14 -.2 -.5 -1.1 .9 .5)
+  (ink 96 94 80)
+  (slab -.2 -.5 .9 .2 .35 1.1)
+  (ink 28 26 22)
+  (slab -.75 .3 .9 -.3 .62 .96)
+  (slab .3 .3 .9 .75 .62 .96)
+  (slab -.7 -.95 .9 .7 -.68 .96)
+  (ink 110 255 150)
+  (orb -.52 .46 .98 .11 6)
+  (orb .52 .46 .98 .11 6)
+  (ink 222 216 190)
+  (slab -.6 -.8 .92 -.42 -.68 .99)
+  (slab -.1 -.8 .92 .1 -.68 .99)
+  (slab .42 -.8 .92 .6 -.68 .99))`;
+const IDOL_CRACKED = `; Moss Idol cracked
+(move 0 (* .1 (sin (* time 5))) 0
+  (ink 112 110 94)
+  (slab -.9 -1.0 -.75 .9 .8 .75)
+  (ink 134 132 112)
+  (slab -1.0 .8 -.8 -.25 1.05 .8)
+  (ink 84 122 58)
+  (slab -1.0 1.05 -.8 -.4 1.14 .2)
+  (ink 20 18 14)
+  (slab -.07 -1.0 .75 .07 .8 .8)
+  (slab .2 .1 .75 .85 .2 .8)
+  (slab -.6 .28 .75 -.26 .52 .8)
+  (ink 110 255 150)
+  (orb -.43 .4 .8 .1 6)
+  (orb .48 .44 .4 .3 8)
+  (ink 222 216 190)
+  (slab -.5 -.68 .76 -.34 -.56 .82))`;
+const IDOL_HEART = `; Moss Idol heart
+(move 0 (* .06 (sin (* time 11))) 0
+  (ink 60 220 120)
+  (orb 0 0 0 .6 8)
+  (ink 210 255 190)
+  (orb 0 0 0 .32 8)
+  (ink 124 122 104)
+  (slab -.72 .28 -.2 -.5 .7 .2)
+  (slab .5 -.7 -.2 .72 -.28 .2)
+  (ink 84 122 58)
+  (slab -.72 .7 -.2 -.5 .78 .2)
+  (ink 20 40 26)
+  (orb -.22 .16 .54 .09 6)
+  (orb .22 .16 .54 .09 6))`;
+export const JUNGLE_ENEMIES = {
+  mosquito: { id: 'mosquito', tier: 'fodder', name: 'mosquito', hp: 1, r: 0.3, pace: 1.4, move: 'weave', body: MOSQUITO },
+  macaw: { id: 'macaw', tier: 'fodder', name: 'Macaw', hp: 1, r: 0.42, pace: 1.05, move: 'swoop', body: PARROT, centerY: 0.36,
+    voice: { wave: 'sawtooth', frequency: t => 620 + 180 * kiteStroke(t), gain: t => 0.2 + 0.2 * kiteStroke(t) } },
+  beetle: { id: 'beetle', material: 'iron', tier: 'tough', name: 'Horn Beetle', hp: 3, r: 0.6, pace: 0.8, move: 'drift', body: BEETLE },
+  'moss-idol': {
+    id: 'moss-idol', material: 'iron', tier: 'boss', name: 'Moss Idol', symbol: 'moss-idol',
+    stages: [
+      { name: 'whole', hp: 12, r: 1.5, move: 'drift', speed: 2.4, body: IDOL_WHOLE },
+      { name: 'cracked', hp: 8, r: 1.2, move: 'orbit', speed: 5, body: IDOL_CRACKED },
+      { name: 'heart', material: 'core', hp: 4, r: 0.7, move: 'seek', speed: 6.5, body: IDOL_HEART },
+    ],
+  },
+};
 // (code: each body published to AC's KidLisp store as @jeffrey, 2026-12-03, so an enemy is named by its $code in the world as a gun is: re-publish and change it when a body changes.)
 export const ENEMIES = {
+  ...JUNGLE_ENEMIES,
   // Record zero: what the tower has always thrown. One round, and it is drawn by the page's own head (no body).
   head: { id: 'head', tier: 'fodder', name: 'red head', hp: 1, r: 0.42, move: 'seek', body: null, face: HEAD_FACE },
   // Fodder, the second kind: small and quick, and it does not come straight (it weaves across its way).
@@ -217,6 +342,9 @@ export function waveOf(wave, count = wave + 1, random = Math.random) {
   for (let n = 0; n < elite; n++) list.push('bishop');
   return list;
 }
+// 🎯 A mission's own waves (match.mjs startMission): `ladder` names who comes in each wave, in order, and `boss` who closes the last. One with neither meets the tower's.
+export const missionWave = (mission, wave, count, random) => mission?.ladder?.[wave - 1]?.slice() || waveOf(wave, count, random);
+export const missionBoss = (mission, wave) => (mission?.boss ? (wave === mission.waves ? mission.boss : null) : bossFor(wave));
 
 // Non-flying enemy contacts in the same [id, x, y, z, yaw, kind] format as flying encounters.
 export function groundContacts(robots, patrol, neighbors) {

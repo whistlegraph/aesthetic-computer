@@ -266,6 +266,7 @@ test('platform layouts cover each play button on both sizes of glass', () => {
     ['Focus a display', 'RB', 'F', 'focus'], ['Leave a display', 'B', 'Escape', 'back'],
     ['Zoom in a display', 'L3', 'Z', '2x'], ['Ollie', 'A', 'S', 'ollie'],
     ['Jump off', 'L3', 'Space', 'jump off'], ['Drop held item', 'X', 'X', 'drop'],
+    ['Say something', '', 'T', 'talk'],
   ]) {
     const [,pad,keys,phone,tablet] = rows.find(([name]) => name === action);
     assert.ok(pad.includes(xbox) && keys.includes(key));
@@ -275,13 +276,13 @@ test('platform layouts cover each play button on both sizes of glass', () => {
   assert.deepEqual(names({body:false}), []);
   assert.deepEqual(names({guest:true}), ['hop']);
   assert.deepEqual(names({mirror:true}), ['play here']);
-  assert.deepEqual(names({body:true}), ['jump','duck','use']);
-  assert.deepEqual(names({body:true,ride:true}), ['jump','duck','ride']);
-  assert.deepEqual(names({body:true,held:true}), ['jump','duck','use','drop']);
-  assert.deepEqual(names({body:true,held:true,shot:true}), ['jump','duck','fire','drop']);
-  assert.deepEqual(names({body:true,held:true,fencing:'wait'}), ['jump','duck','drop']);
-  assert.deepEqual(names({body:true,held:true,fencing:'fight'}), ['jump','duck','strike']);
-  assert.deepEqual(names({body:true,skate:true,face:true,held:true}), ['jump off','duck','ollie','focus']);
+  assert.deepEqual(names({body:true}), ['jump','duck','use','talk']);
+  assert.deepEqual(names({body:true,ride:true}), ['jump','duck','ride','talk']);
+  assert.deepEqual(names({body:true,held:true}), ['jump','duck','use','drop','talk']);
+  assert.deepEqual(names({body:true,held:true,shot:true}), ['jump','duck','fire','drop','talk']);
+  assert.deepEqual(names({body:true,held:true,fencing:'wait'}), ['jump','duck','drop','talk']);
+  assert.deepEqual(names({body:true,held:true,fencing:'fight'}), ['jump','duck','strike','talk']);
+  assert.deepEqual(names({body:true,skate:true,face:true,held:true}), ['jump off','duck','ollie','focus','talk']);
   assert.deepEqual(names({body:true,docked:true,skate:true}), ['back','2x']);
   assert.deepEqual(names({docked:true,extended:true}), ['back','1x']);
 });

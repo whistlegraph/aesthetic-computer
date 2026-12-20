@@ -81,6 +81,11 @@ export const SYMBOLS = {
   anvil: ['.#####', '#####.', '..##..', '.####.'],
   bell: ['..#..', '.###.', '.#.#.', '#####', '..#..'],
   bishop: ['..#..', '.#.#.', '.##..', '..#..', '.###.', '#####'],
+  // 🌴 the jungle's (enemies.mjs JUNGLE_ENEMIES): a mosquito and its needle, a macaw with its wings up, a beetle and its horn, the idol's stone face
+  mosquito: ['#...#', '.###.', '..#..', '.###.', '..#..', '..#..'],
+  macaw: ['#.....#', '##.#.##', '.#####.', '..###..', '...#...', '..#.#..'],
+  beetle: ['..#...', '..##..', '.####.', '######', '######', '#.##.#'],
+  'moss-idol': ['.######.', '########', '#kk##kk#', '########', '###..###', '#k#kk#k#', '########', '.##..##.'],
   flower: ['....pp....', '.pppmmppp.', '.pm####mp.', 'pp#ok#ok#p', 'pm######mp', '.p#kkkk#p.', '.pp####pp.', '..pmccmp..', '.cc.cc.cc.', '...cccc...'],
   head: ['.######.', '########', '#ok##ok#', '########', '##kkkk##', '#okokok#', '.#kkkk#.', '..####..'],
   // a glass with its sand run half through: wait

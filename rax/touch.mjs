@@ -29,6 +29,8 @@ export function playButtons({ body, skate, held, shot, ride, fencing, face, dock
     }
     if (held) caps.push(B('drop', 'KeyX', 'x', 0xc7b2ff));
   }
+  // 💬 On a phone or a tablet there is no T to press: a cap that opens the line to say something, and the keyboard with it (2026-12-19, @jeffrey: "add a talk / chat button to ios screens/ipads so ouchjake can chat").
+  if (body) caps.push(action('talk', 0x9be7a0, 'talk'));
   return caps;
 }
 // 👆 A tap: a finger down and up again inside TAP_MS that went nowhere (TAP_PX). It still began a stick or a look, which did nothing in that time.

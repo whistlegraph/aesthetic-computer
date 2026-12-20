@@ -474,6 +474,7 @@ import * as initialLabels from './chat-label.mjs';
 import { handleInk, smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { broadcastMark, raxMarkTiny } from './rax-mark.mjs';
 import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
+import { JUNGLE_ROOM, paintJungle, paintPoolDoor } from './jungle.mjs'; // 🌴 the mission behind the door in the pool
 import { ballOf } from './planet.mjs';
 import { GIB_ROOM, PARTITIONS, partition, latticeCentre, sightOffset } from './partitions.mjs';
 import { middle as cubeMiddle } from './lattice.mjs';
@@ -1469,6 +1470,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let lensWater = new LensWater();
   let drawMarquee = initialMarquee;
   let diveBasin = null, diveCliff = null; // 🤿
+  let jungleGround = null, poolDoor = null; // 🌴
   // ✨ The glass by the mat, broken (glass.mjs): its shards on the court, and when they were last moved on.
   let glassShards = [], glassShardsAt = 0;
   // ✏️ What is aimed at or locked on to is ringed by the lens, as a loose weapon is: a stencil's line round what is seen of it (lens-host.mjs), in the crosshair's cyan. `targetRinged`: something was, this frame. (2026-12-12, @jeffrey: "targets shoudl alway be outlines stencil outlined i think".)
@@ -6138,7 +6140,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const bowl = roomKey===STAGE && !scheme && PLAIN_ROOF;
       const kind = `${half}:${bowl ? 'bowl' : scheme ? 'walled' : 'open'}:${orbit > 0.02 ? 'roof' : 'tower'}`;
       const cliff = roomKey === DIVE_ROOM && !scheme; // 🤿 (the cliff is its own ground: no block, no tower under it, no city)
+      const jungle = roomKey === JUNGLE_ROOM && !scheme; // 🌴 (and so is the clearing)
       if (cliff) draw(lensNow?.poolEye ? (diveBasin ||= model(mesh => paintDive(mesh, false))) : (diveCliff ||= model(paintDive)));
+      else if (jungle) draw(jungleGround ||= model(paintJungle));
       else {
         // ✂️ With boxes cut out of it (cuts.mjs), the room is built again without them, once for each set of cuts.
         // Share the stonework across Escape. Only the rail changes width.
@@ -6252,7 +6256,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🏙️ Round a roof, when the room is not the small thing behind the prompt: the city, a shape at a time. The shaft under the roof is not drawn at all while the eye is over the roof (it cannot be seen from there: only from the fire escape, in the air beside it, or from the street).
       const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
       // 🪨 (The bare roof is a disc in the clouds and nothing more: no tower under it, no lab, no street. 2026-12-05, @jeffrey: "lots of space under building too … still detritus like leftover from the skyscraper".)
-      const bareDisc = (roomKey === STAGE && BARE_STAGE) || cliff;
+      const bareDisc = (roomKey === STAGE && BARE_STAGE) || cliff || jungle;
       if (!bareDisc && roof && orbit > 0.02 && (Math.abs(eye.x) > half || Math.abs(eye.z) > half)) draw(city('shaftFar'));
       if (!bareDisc && !scheme && !(orbit > 0.02)) {
         const over = (eye.y > 0.05 && (PLAIN_ROOF && half === STAGE_HALF ? Math.hypot(eye.x, eye.z) < half + 0.5 : Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5)) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)
@@ -6509,6 +6513,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let muzzleGlint = null, gunSight = null, punchHands = null;
     const poses = new Map(items?.map(it => [it.id, it]));
     // The bowl keeps the decks without the tower furnishings.
+    if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme) draw(poolDoor ||= model(paintPoolDoor)); // 🌴 (the arch on the court, against the north bank: through it is the jungle)
     if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme) {
       const age = course && stageScheme === 'practice' ? course.wash.age : FULL_AT;
       const open = matOpening(age) === 1;

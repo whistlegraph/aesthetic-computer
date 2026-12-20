@@ -107,6 +107,7 @@ export const browserModules = [
   'prompt-layer', 'ac-window', // 🪟 whole AC pages on world panels
   'partitions', 'partition-chat', 'laklok-marquee', 'chat-label', 'chat-scroll', 'comment-voice', // 🧩 the cubes of the lattice that are rooms of their own, 💬 and a partition's chat joined to one of AC's
   'dive', // 🤿 the cliff over deep water: its measurements and drawing
+  'jungle', // 🌴 the mission behind the door in the pool: its measurements and drawing
   'solids',
   'sky',
   'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'gib-showroom', 'gib-place', 'gib-models', 'sea-return', 'gib-t', 'gib-t-product', 'gib-gear', 'gib-handle', 'gib-tag', 'gib-print', 'menu-controls', 'pop',

@@ -142,6 +142,7 @@ import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world pan
 import { contactLevelAt, feetWet } from './water-motion.mjs';
 import { surfAt, waterSurface, voyage } from './bowl-ship.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
+import { JUNGLE_ROOM, POOL_DOOR, JUNGLE_DOOR, inDoor } from './jungle.mjs'; // 🌴 the mission behind the door in the pool
 import { GIB_ROOM, partition, crossing as partitionCrossing } from './partitions.mjs';
 import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
@@ -2516,6 +2517,7 @@ const wristFrames = new Map();
 // Start opens the room menu; Back opens the $code history.
 // Short notices for finished or failed builds, newest last.
 let notices = [];
+let missionNoticeUntil = 0; // 🎯 a mission's last word stays up this long (jungle.mjs)
 // 🗺️ A real place is a room of its own (2026-11-30, @jeffrey: "a separate rax map from 'origin'"): its land, streets and buildings from open data (real-place.mjs, bin/osm-place.mjs), at ./places/<room>.json with its pictures in ./places/<room>/. Which rooms are places is said once by ./places/index.json (["name", …]); where there is none, no room is.
 let realPlace = null, realPlaceRoom = null, placeNames = null;
 fetch(new URL('./places/index.json', import.meta.url)).then((r) => (r.ok ? r.json() : [])).catch(() => []).then((names) => { placeNames = Array.isArray(names) ? names : []; });
@@ -4981,6 +4983,7 @@ function connect(adopt = null) {
       if (event.type === 'bosshit' && event.hp > 0) sfx.creatureDink(event);
       if (event.type === 'bossstage' || event.type === 'boss') sfx.blast();
       if (event.type === 'bossdown') sfx.blast();
+      if (event.type === 'mission') { notice = 'JUNGLE CLEARED' + (event.again ? ' — IT WAKES AGAIN IN ' + event.again + ' SECONDS' : '') + ' — THE ARCH LEADS HOME'; missionNoticeUntil = performance.now() + 7000; }
       if (event.type === 'downed' && event.eye === myEye) watchDroneDeath(event.at, performance.now(), !!event.crash);
       if (event.type === 'bop') {
         if (selfMember?.trial && !trialBopped && (event.attacker === seat || event.seat === seat)) {
@@ -5755,6 +5758,8 @@ function touchButton(button, isDown) {
     if (button.act === 'zoom') dock.extended = !dock.extended;
     if (button.act === 'focus') pressLock();
     if (button.act === 'ollie') queueJump();
+    // 💬 The line to say something, and on the lift, inside the gesture, the phone's keyboard with it.
+    if (button.act === 'talk' && seat >= 0 && !prompt.open && !chalkMode) { openSay(); softKeys.value = SOFT_FILL; softKeys.focus({ preventScroll: true }); }
     return;
   }
   if (button.act) return void (isDown || button.act());
@@ -5911,7 +5916,8 @@ canvas.addEventListener('pointerdown', (e) => {
     captureFinger(e.pointerId);
     return;
   }
-  if (chat.open && !liftLine && e.pointerType === 'touch' && e.isPrimary &&
+  // (💬 A finger on Send or Cancel presses it: it is not the start of a scroll through what was said.)
+  if (chat.open && !liftLine && e.pointerType === 'touch' && e.isPrimary && !touch.buttonAt(shownButtons(), e.offsetX, e.offsetY) &&
       !view.cornerHit(e.offsetX,e.offsetY) && !view.micHit(e.offsetX,e.offsetY)) {
     chatDrag = {id:e.pointerId, start:e.clientY, last:e.clientY, moved:false};
     captureFinger(e.pointerId);
@@ -10303,6 +10309,12 @@ function step(now, xr) {
   } else if (xr) releaseXRContacts();
   acWin.tick({ room, at: displayed || freecam, inside: dock?.way > 0 ? dock.id : null, now }); // 🪟
   partChat.tick(connected ? partition(room)?.chat : null); // 💬
+  // 🌴 A body that walks through the arch on the pool's court is in the jungle, and one that walks through the arch there is home again (jungle.mjs).
+  if (connected && seat >= 0 && player?.alive && !held && !query.has('film')) {
+    const arch = atPool() ? POOL_DOOR : room === JUNGLE_ROOM ? JUNGLE_DOOR : null;
+    if (arch && inDoor(arch, player)) travel(room === JUNGLE_ROOM ? HOME_ROOM : JUNGLE_ROOM);
+  }
+  if (missionNoticeUntil && now > missionNoticeUntil) { if (notice.startsWith('JUNGLE CLEARED')) notice = ''; missionNoticeUntil = 0; }
   // 🧭 An eye that flies into a partition's cube is in it, and one that flies out of it is home, at the same place in the lattice (partitions.mjs crossing).
   if (connected && seat < 0 && !dock && !held && !addressVisit && !query.has('film')) {
     const over = partitionCrossing(room, HOME_ROOM, freecam);

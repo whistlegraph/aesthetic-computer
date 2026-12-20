@@ -97,6 +97,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Pull camera back | Y + left stick down | Wheel down past 1× | Pinch together | Pinch together |
 | Bring camera in | Y + left stick up | Wheel up | Spread fingers | Spread fingers |
 | Drop held item | Tap X | Tap X | Drop | Drop |
+| Say something | — | T | Talk | Talk |
 | Open equipped wrist | Hold LB | Hold R or tap Tab without a target | Tap the watch | Tap the watch |
 | Serve RAX BALL at the west stone | RT | F, O or / | Tap the stone | Tap the stone |
 | Focus No Paint | Aim at the picture and press RT | Click the picture or aim and press F | Tap the picture | Tap the picture |
@@ -581,7 +582,7 @@ Use 68 pixel squares with a 10 pixel margin on iPhone. Use 80 pixel squares with
 Keep Play here wide enough for its label.
 Change the sprite on press. Keep the pose for 110 ms after release. End the input immediately.
 
-Keep Jump at the lower right and Duck to its left. Use the row above for equipment. Both rows stay above the home indicator and inside the safe area.
+Keep Jump at the lower right and Duck to its left. Use the row above for equipment. Put Talk after the equipment. A tap opens the chat line and the keyboard. Both rows stay above the home indicator and inside the safe area.
 
 If another screen controls your player in the bowl, tap **Play here** to take control. Keep the colors unchanged. Hide the zoom bar and the microphone start hint while you watch.
 
