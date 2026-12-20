@@ -24,6 +24,60 @@ export class MatClock {
   }
 }
 
+// Keep the sung number clear underneath a growing, increasingly ragged choir.
+// The extra voices enter on a fifth, an octave and a fourth. Their timing and
+// vibrato vary by count so even the top two notes of a long run keep changing.
+export function bounceChoir(samples, rate, count) {
+  const heat = Math.min(1, (count - 1) / 15);
+  const out = new Float32Array(samples.length);
+  const drive = 1 + 4 * heat;
+  for (let i = 0; i < samples.length; i++) {
+    const x = samples[i];
+    out[i] = x * (1 - .55 * heat) + .38 * heat * Math.tanh(x * drive);
+  }
+  for (const [entry, semitones, gain] of [[2, 7, .32], [5, 12, .25], [9, 5, .2]]) {
+    if (count < entry) continue;
+    const strength = Math.min(1, (count - entry + 1) / 8);
+    const delay = Math.round(rate * (.012 * entry + .004 * ((count * entry) % 5)));
+    const ratio = 2 ** (semitones / 12);
+    const wobble = 2 * Math.PI * (5 + (count + entry) % 9) / rate;
+    let pos = 0;
+    for (let i = delay; i < out.length && pos < samples.length - 1; i++) {
+      const j = Math.floor(pos);
+      const x = samples[j] + (samples[j + 1] - samples[j]) * (pos - j);
+      out[i] += gain * strength * x;
+      pos += ratio * (1 + .085 * heat * Math.sin(i * wobble));
+    }
+  }
+  for (let i = 0; i < out.length; i++) out[i] = Math.max(-1, Math.min(1, out[i]));
+  return out;
+}
+
+// Wrap only this queued take. The bank's shared clips also serve flip counts.
+// Follow both asynchronous versions so the plain fallback still works.
+export function bounceClip(call, key, clip, sfx) {
+  const n = call?.count;
+  if (call?.game !== 'bounce' || call.kind !== 'count' || !Number.isInteger(n) || n < 2 || n > 999 || key !== 'n-' + n) return clip;
+  let source, mixed;
+  function render(buffer) {
+    if (!buffer || !sfx.audio?.createBuffer) return buffer;
+    if (buffer === source) return mixed;
+    mixed = sfx.audio.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+      mixed.getChannelData(c).set(bounceChoir(buffer.getChannelData(c), buffer.sampleRate, n));
+    }
+    source = buffer;
+    return mixed;
+  }
+  return {
+    get buffer() { return render(clip.buffer); },
+    get decoded() { return render(clip.decoded); },
+    get failed() { return clip.failed; },
+    get decoding() { return clip.decoding; },
+    get ready() { return clip.ready; },
+  };
+}
+
 // Sound each stroke of the bed once, including when snapshots repeat.
 export function soundMat(previous, contact, beat, sfx) {
   const phase = contact && beat?.phase === 'compress' ? 'load' : beat?.phase === 'rise' ? 'rebound' : null;

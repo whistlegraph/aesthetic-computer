@@ -12,7 +12,7 @@ import { sprayShape, spraySettings, bowlHeight, bowlPaintRay, bowlChalkPoint, BO
 import { BowlPaint, LocalBowlPaint } from './bowl-paint.mjs';
 import { bowlFocus, loadBowl, openBowl } from './bowl-stream.mjs';
 import { preloadBowl } from './bowl-cache.mjs';
-import { MatClock, soundMat } from './trampoline-clock.mjs';
+import { MatClock, soundMat, bounceClip } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
 import { skateCamera, ollieGesture } from './skateboard.mjs';
@@ -128,7 +128,7 @@ import { kick } from './rumble.mjs';
 import { trickResult, TRICK_END_MS } from './trick-hud.mjs';
 import { flutterLevel } from './wings.mjs';
 import { PHONES, easeLoud, phonesLink } from './phones.mjs';
-import { ballCalls } from './ball-calls.mjs';
+import { ballCalls, loadCall } from './ball-calls.mjs';
 import { trickVoice } from './trick-voice.mjs';
 import { prepareReleaseVoice } from './release-voice.mjs';
 import { ReleaseFollower, RejoinStatus, WorldCues, reloadInOutage } from './release-follow.mjs';
@@ -4106,7 +4106,12 @@ function connect(adopt = null) {
   let ballClock = new BallClock();
   const calls = ballCalls(sfx, undefined, () => socket === ws && !replay && !deathShow && !voxLine && !updateVoice && !secondPlayer);
   // 🎙️ The same announcer counts bounces and flips and names landed tricks, from where each body is (trick-voice.mjs).
-  const tricks = trickVoice(sfx, { available: () => socket === ws && !replay && !deathShow && !voxLine && !updateVoice && !secondPlayer });
+  // hear prepares its clips synchronously, even when decoding finishes later.
+  let preparingTrick = null;
+  const tricks = trickVoice(sfx, {
+    prepare: key => bounceClip(preparingTrick, key, loadCall(key), sfx),
+    available: () => socket === ws && !replay && !deathShow && !voxLine && !updateVoice && !secondPlayer,
+  });
   function receiveBalls(data, fast = false, repeated = false) {
     const now = performance.now(), sim = simulationTime(now);
     const at = ballClock.sample(data.tick, sim);
@@ -5101,7 +5106,12 @@ function connect(adopt = null) {
       }
       if (event.type === 'trickcall') {
         const body = event.seat;
-        tricks.hear(event, performance.now(), () => (body === seat ? player : snapshot?.players?.[body]) || null);
+        preparingTrick = event;
+        try {
+          tricks.hear(event, performance.now(), () => (body === seat ? player : snapshot?.players?.[body]) || null);
+        } finally {
+          preparingTrick = null;
+        }
         // 🏅 A run of yours that ended: how many, where it placed and who leads, for a few seconds (view.mjs).
         if (event.kind === 'end' && body === seat) trickEnd = { game: event.game, count: event.count, rank: event.rank ?? null,
           best: !!event.best, record: !!event.record, top: Array.isArray(event.top) ? event.top.slice(0, 3) : [], at: performance.now() };
