@@ -2453,6 +2453,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   let overlayCanvasHeight = 0;
 
   let imageData;
+  // 🧺 The buffers of the last two pictures shown (`draw`): the older one is free to hold the copy kept for the worker.
+  let lastImageBuffer, spareImageBuffer;
   let fixedWidth, fixedHeight;
   let projectedWidth, projectedHeight;
   let canvasRect;
@@ -22981,8 +22983,24 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           imageData.data.buffer &&
           imageData.data.buffer.byteLength > 0
         ) {
+          // 🧺 The copy goes into a buffer this page already has: the one still
+          // waiting to be sent, else the picture before this one, which
+          // nothing shows any more. A new buffer every frame was the whole
+          // picture again in garbage, 165 MB a second with the prompt at
+          // 1278×700, and 80 ms a second of this thread making it
+          // (2026-12-20, the Linux app with the prompt over rax).
+          const shown = imageData.data, free = (buffer) =>
+            buffer && buffer !== shown.buffer && buffer.byteLength === shown.length;
+          const kept = free(screen.pixels?.buffer) ? screen.pixels
+            : free(spareImageBuffer) ? new Uint8ClampedArray(spareImageBuffer)
+            : new Uint8ClampedArray(shown.length);
+          kept.set(shown);
+          if (shown.buffer !== lastImageBuffer) {
+            spareImageBuffer = lastImageBuffer;
+            lastImageBuffer = shown.buffer;
+          }
           assign(screen, {
-            pixels: new Uint8ClampedArray(imageData.data),
+            pixels: kept,
             width: ctx.canvas.width,
             height: ctx.canvas.height,
           });
@@ -23318,6 +23336,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             blittedPixels.height === glazeComposite.height
           ) {
             Glaze.update(blittedPixels);
+          } else if (!ThreeD?.status?.alive && !webglCompositeActive &&
+              canvas.width === glazeComposite.width && canvas.height === glazeComposite.height) {
+            // 🧺 Nothing is laid under the picture, so the glaze reads the
+            // canvas itself: the copy through the composite was a second
+            // full-picture upload every frame (2026-12-20).
+            Glaze.update(canvas);
           } else {
             // Start from clear so a see-through frame cannot leave a trail.
             glazeCompositeCtx.clearRect(0, 0, glazeComposite.width, glazeComposite.height);
