@@ -7939,8 +7939,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           draw(f.head, hx, hb, hz, headYaw, headLean, headSize, headTilt, false);
           if (hair) draw(hair, hx, hb, hz, headYaw, headLean, headSize, headTilt, false);
         }
-        // 🌑 The hair casts with the head it is on: its cut at rest (the strands are moved in place each frame, and the shade's outline is kept by the mesh), which the sway never leaves by much.
-        if (parts && hair && style?.mesh) castPart(shadowPoints(style.mesh), hx, hb, hz, headYaw, headLean, headSize, headTilt);
         // 🪞 The head is left out only for the eye that is in it. The glass sees the body from somewhere else, so there it keeps its head (and its eyes and phones) while the camera comes in to land. (2026-12-12, @jeffrey: "why does my head disappear when drone is close / if watching in mirror / while it is landing it pops off.")
         else if ((whole || tileView) && glassDrawing && !glassHold) {
           glassOnly(f.head, hx, hb, hz, headYaw, headLean, headSize, headTilt);
@@ -7948,6 +7946,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           glassOnly(liveFace(p, i, f, far), hx, hb, hz, headYaw, headLean, headSize, headTilt);
           if (p.phones) glassOnly(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, headSize, headTilt);
         }
+        // (The cast stands after the glass's branch: between it and the `if (headed)` above, it took that branch's `else`, and a body with hair lost its head in every mirror. 2026-12-20, @jeffrey: "my head is missing from reflection also now")
+        // 🌑 The hair casts with the head it is on: its cut at rest (the strands are moved in place each frame, and the shade's outline is kept by the mesh), which the sway never leaves by much.
+        if (parts && hair && style?.mesh) castPart(shadowPoints(style.mesh), hx, hb, hz, headYaw, headLean, headSize, headTilt);
         if (parts) castPart(shadowPoints(f.head), hx, hb, hz, headYaw, headLean, headSize, headTilt);
         if (speech && !far && whole && headed && i === speaker) {
           const [dx, dy, dz] = turnedPoint([0, 1.62 * headSize, 0], headYaw, headLean, headTilt);
