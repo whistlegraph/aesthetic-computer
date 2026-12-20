@@ -19,7 +19,7 @@ export function compactCommand({ buttons, use, drop, duck, bike, fire, chalk, ..
   if (chalk) c.chalk = chalk;
   return c;
 }
-export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnection, { Socket = globalThis.WebSocket, singleProbe = false } = {}) {
+export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnection, { Socket = globalThis.WebSocket, singleProbe = false, onEcho } = {}) {
   let peer, channel, timer, disconnected, previous, previousEpoch, previousRoom;
   let state = 'idle', reason, attempt = 0, failures = 0, opens = 0, seated = false;
   const counts = { sent: 0, received: 0, repairs: 0, backupSent: 0, backupReceived: 0, packedIn: 0 };
@@ -176,7 +176,11 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
               if (data.length > 8192) return;
               try { packet = JSON.parse(data); } catch { return; }
             } else packet = decodeBodyPacket(data);
-            if (packet?.movementAck !== undefined) return receipt(packet, dc);
+            if (packet?.movementAck !== undefined) {
+              // 🕰️ The receipt hands back the stamp of the datagram it answers, with the room's clock: a round trip on the lane that waits behind nothing.
+              if (Number.isFinite(packet.at) && Number.isFinite(packet.utc)) onEcho?.(packet, performance.now());
+              return receipt(packet, dc);
+            }
             if (packet?.bodies && typeof data !== 'string') counts.packedIn++;
             if (packet && onState(packet, 'udp')) counts.received++;
           };
@@ -205,7 +209,9 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
         return;
       }
       if (channel.bufferedAmount > 4096) return 0;
-      const pack = batch => JSON.stringify({ type: 'input', epoch, in: room, seen, commands: batch });
+      // (`at`: when this datagram left, on this page's clock, for the server's receipt to hand back: connection.mjs echo.)
+      const at = Math.round(performance.now() * 10) / 10;
+      const pack = batch => JSON.stringify({ type: 'input', epoch, in: room, seen, at, commands: batch });
       // A 30 FPS client typically sends two ticks together. Repeat the
       // preceding batch if it fits. Split an oversized fresh batch so
       // detailed paint or held controls cannot strand the following ticks.

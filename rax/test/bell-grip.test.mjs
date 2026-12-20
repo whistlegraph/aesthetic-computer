@@ -85,3 +85,35 @@ test('a key sounds as a foot comes on to it and is held until the foot leaves; a
   step(1.5,new Map(),ring,release);
   assert.deepEqual(off,[7,7,7]);
 });
+
+test('a key under another body sounds when its picture steps on, not when the wire says it has', async () => {
+  const { SeatClocks, shownCast } = await import('../presentation.mjs');
+  const { interpolate } = await import('../net.mjs');
+  const step = musicPads(), pads = padMounts(), notes = [];
+  const at = k => ({alive:true,life:1,onGround:true,x:Math.sin(pads[k].yaw)*PAD.r,y:WALK.y+1.7,z:Math.cos(pads[k].yaw)*PAD.r,yaw:0,pitch:0,vx:0,vy:0,vz:0});
+  // Seat 1 stands on key 39 for 30 of its steps, then is on key 40. Its word comes a tick at a time.
+  const clocks = new SeatClocks(), history = [];
+  let rung = null, wireSaid = null;
+  for (let tick = 0; tick < 80; tick++) {
+    const now = tick*1000/60, players = [null, at(tick < 30 ? 39 : 40)];
+    history.push({tick, moves:[0,tick], players});
+    clocks.receive([0,tick], players, now);
+    if (tick === 30) wireSaid = now;
+    const cast = shownCast(players, 0, i => {
+      const own = clocks.sample(i, now);
+      return own && interpolate(history, own.tick, i, own.ahead, true);
+    });
+    step(now/1000, new Map([[1,cast[1]]]), (place,key,power,k) => { notes.push(k); rung ??= {now, shown: clocks.sample(1, now).tick}; });
+  }
+  assert.deepEqual(notes,[40]);
+  assert.ok(rung.now > wireSaid + 50, 'the note waits for the picture: '+(rung.now-wireSaid)+' ms');
+  assert.ok(rung.shown >= 29.5 && rung.shown < 31.5, 'and sounds as the drawn foot crosses: step '+rung.shown);
+});
+
+test('the cast keeps this page’s own seat and empty seats as the room says', async () => {
+  const { shownCast } = await import('../presentation.mjs');
+  const mine = {x:1}, other = {x:2}, drawn = {x:1.5};
+  assert.deepEqual(shownCast([mine,null,other], 0, i => i === 2 ? drawn : {x:9}), [mine,null,drawn]);
+  assert.deepEqual(shownCast([mine,other], 0, () => null), [mine,other]);
+  assert.deepEqual(shownCast(undefined, 0, () => drawn), []);
+});

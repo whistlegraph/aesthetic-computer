@@ -79,7 +79,7 @@ import { BARE_STAGE, HZ, DT, SWIM_TICKS, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL
 import { reconcile, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, sampleWaveItems, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
 import { WireWatch, browserFamily } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
-import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
+import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud, shownCast } from './presentation.mjs';
 import { trackMotion } from './hop-preview.mjs';
 import { openFF1Mic } from './mic-meter.mjs';
 import { VoiceAsk, WakeListener, LiveSpeech, connectFF1Voice } from './voice-ask.mjs';
@@ -1685,9 +1685,10 @@ function vehicleAction() {
 const FOLLOW_AFTER_MS = 6000;
 let following = false, followSaid = null, followLook = null, flownAt = -Infinity, followFlight = null, eyeCarried = false;
 // ⏱️ Someone else's body as it is shown now: in its own steps when the server counts them (smooth whatever its link did), else on the snapshots' ticks.
-function shownBody(i, tick, now) {
+// (`count`: false for a second reading in the same frame, so the wire's tally of delayed and guessed frames stays one a body a frame.)
+function shownBody(i, tick, now, count = true) {
   const own = bodies.sample(i, simulationTime(now), i===rival(duelPlayback.duel,seat));
-  if (own) wire.body(own.delay, own.ahead > 0);
+  if (own && count) wire.body(own.delay, own.ahead > 0);
   return own ? { p: interpolate(bodyTracks.track(i) || history, own.tick, i, own.ahead, true), guessed: own.ahead > 0 }
     : { p: interpolate(history, tick, i, playback.ahead || 0), guessed: (playback.ahead || 0) > 0 };
 }
@@ -4080,7 +4081,12 @@ function connect(adopt = null) {
     predictionLane = source;
     if (source === 'udp') wire.datagram('fix', state.tick);
     return true;
-  }, globalThis.RTCPeerConnection, { singleProbe: ff1Artwork });
+  }, globalThis.RTCPeerConnection, { singleProbe: ff1Artwork,
+    // 🕰️ The room's clock, set by the datagram lane's own round trip when it is open (2026-12-19, @jeffrey: "use udp for the music and great timing … so things can sync across screens"): the beat, the radio and the mat are all played by it.
+    onEcho: (echo, at) => {
+      if (socket === ws && connection.echo(echo.at, at, echo.utc))
+        matClock.hear(echo.tick, at, at - echo.at, HZ*simulationRate, true);
+    } });
   socket.onclose = socket.onerror = null;
   // The door was open: hear what the room said while it waited, then hand
   // in the passage (after this function has set the socket's ears).
@@ -8224,7 +8230,8 @@ function frame(now, xr) {
   if (movement) wire.lane(movement.status());
   const wireRow = wire.tick(now);
   if (wireRow && wireWatched && ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 2048)
-    send({ type: 'wire-pace', ...wireRow, agent: AGENT, ...(Number.isFinite(connection.rtt) && { rtt: connection.rtt }) });
+    send({ type: 'wire-pace', ...wireRow, agent: AGENT, ...(Number.isFinite(connection.rtt) && { rtt: connection.rtt }),
+      ...(wireRow.udp && Number.isFinite(connection.udpRtt) && { rttUdp: connection.udpRtt }) });
   const gpu = canvas.raxStats?.gpu;
   view.sampleQuality(now, !xr && stalls.watched && sheetShown && sheetOpen, drawStats?.cpuMs || 0,
     gpu?.max || 0, gpu?.queued || 0);
@@ -8808,8 +8815,11 @@ function step(now, xr) {
     swimChimed = true;
     sfx.midlifeChime();
   }
-  sfx.otherFalls(sheetOpen && fallsHere ? snapshot?.players : null, seat, TOWER_DROP, fallSlab?.ship);
-  sfx.otherHops(sheetOpen && room !== STAGE ? snapshot?.players : null, seat); // 🐇 (everyone else's jumps, where they jump)
+  // ⏱️ What a body sets off is heard when its picture gets there, not when the wire says so (2026-12-19, @jeffrey: "make sure things like the pads and triggerables dont get ahead of the player smoothing and movement"): the others are drawn a few steps behind their newest word, and more on a link that clumps, so a hop or a fall read off the newest snapshot sounded before the body left the ground.
+  const heardBodies = sheetOpen && snapshot && (fallsHere || room !== STAGE)
+    ? shownCast(snapshot.players, seat, i => shownBody(i, playback.tick ?? snapshot.tick, now, false).p) : null;
+  sfx.otherFalls(fallsHere ? heardBodies : null, seat, TOWER_DROP, fallSlab?.ship);
+  sfx.otherHops(room !== STAGE ? heardBodies : null, seat); // 🐇 (everyone else's jumps, where they jump)
   voxFrame(now);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
@@ -10031,9 +10041,10 @@ function step(now, xr) {
     const listening = at && listeningToWorld() && connected && !down && !replay && !watchingDeath() && !document.hidden;
     if (ocean && BARE_STAGE && atPool())
     {
-      // 🎐 Whose hands are on which bells (bell-grip.mjs): this body's own as it is predicted here, the others' as the room says.
+      // 🎐 Whose hands are on which bells (bell-grip.mjs): this body's own as it is predicted here, the others' as they are drawn (presentation.mjs shownCast), so a key lights and sounds under the foot that is seen on it and a bell swings with the hand that is seen to pull it.
       const held = new Map(), bodies = new Map();
-      for (const [i,q] of (snapshot?.players || []).entries()) {
+      const cast = shownCast(snapshot?.players, seat, i => shownBody(i, tick, now, false).p);
+      for (const [i,q] of cast.entries()) {
         const bell = (i === seat ? player : q)?.bell;
         if (bell && q?.alive !== false) held.set(bell.n, bell);
         if (q && q.alive !== false) bodies.set(i, i === seat && player ? player : q);

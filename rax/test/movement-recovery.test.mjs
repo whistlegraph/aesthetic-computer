@@ -184,3 +184,31 @@ test('a steady 300 ms RTT keeps the backup idle until the stream stalls', async 
   lane.close();
   assert.equal(backup.readyState, 3);
 });
+
+test('each datagram carries its own stamp and a receipt that hands it back reaches the clock', async t => {
+  const signals = [], sent = [], echoes = [];
+  const socket = { readyState: 1, bufferedAmount: 0, url: 'wss://example.test/rax/play?room=a', send: text => signals.push(JSON.parse(text)) };
+  let peer;
+  class Peer {
+    constructor() { peer = this; }
+    async setRemoteDescription() {}
+    async createAnswer() { return { sdp: 'ok' }; }
+    async setLocalDescription(data) { this.localDescription = data; }
+    close() {}
+  }
+  const lane = movementChannel(socket, () => false, Peer, { Socket: null, onEcho: (packet, at) => echoes.push([packet.at, packet.utc, packet.tick, at]) });
+  t.after(() => lane.close());
+  lane.start(true, 1);
+  await lane.offer('test', 1);
+  const dc = { readyState: 'open', bufferedAmount: 0, ordered: false, label: 'rax-movement', maxRetransmits: 0, send: text => sent.push(JSON.parse(text)) };
+  peer.ondatachannel({channel: dc});
+  const before = performance.now();
+  lane.flush(1, 'origin', batch(1, 3), 0);
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].at >= before - .1 && sent[0].at <= performance.now());
+  dc.onmessage({ data: JSON.stringify({ epoch: 1, room: 'origin', movementAck: 3, missing: false, at: sent[0].at, utc: 1797737000000, tick: 99 }) });
+  dc.onmessage({ data: JSON.stringify({ epoch: 1, room: 'origin', movementAck: 3, missing: false }) }); // (an older server: a receipt alone)
+  assert.equal(echoes.length, 1);
+  assert.deepEqual(echoes[0].slice(0, 3), [sent[0].at, 1797737000000, 99]);
+  assert.ok(echoes[0][3] >= sent[0].at);
+});

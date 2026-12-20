@@ -4066,7 +4066,11 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','flying-he
           fast === 'udp' && feedback && ws.movementPeer?.ready() ? ws.movementPeer : null;
         if (reply && (fast !== 'backup' || reply.bufferedAmount < 4096)) {
           const receipt = movementInput.receipt(room.match, member.seat, data.commands, now, fast);
-          if (receipt) reply.send(JSON.stringify({ epoch: ws.movementEpoch, room: key, ...receipt }));
+          // 🕰️ A datagram's own stamp goes back on its receipt with this room's clock and tick: the page times the trip on the lane that
+          // is held behind nothing, and sets its room clock by it (connection.mjs echo), so what is played by that clock lands together on every screen.
+          const echo = fast === 'udp' && Number.isFinite(data.at) && data.at >= 0 && data.at < 1e12
+            ? { at: data.at, utc: Date.now(), tick: room.match.tick } : null;
+          if (receipt) reply.send(JSON.stringify({ epoch: ws.movementEpoch, room: key, ...receipt, ...echo }));
         }
       }
       if (data?.type === 'ping' && Number.isFinite(data.at))

@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL } from '../world.mjs';
+import { Connection } from '../connection.mjs';
 import { movementChannel } from '../movement-channel.mjs';
 import { decodeBodyPacket } from '../body-packet.mjs';
 import { BodyTracks } from '../net.mjs';
@@ -49,6 +50,7 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
     // The watcher opens its lane as the page does (client.mjs), and keeps its tracks and its wire as the page does.
     const tracks = new BodyTracks(), wire = new WireWatch();
     let heard = 0, carried = 0;
+    const echoes = [];
     // First present an older page, then advertise binary support on reconnect.
     const signaling = {
       get readyState() { return watcher.ws.readyState; },
@@ -66,7 +68,7 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
       carried += tracks.datagram(state.tick, state.bodies, ownSeat).length;
       wire.datagram('bodies', state.tick, performance.now());
       return false;
-    }, werift.RTCPeerConnection);
+    }, werift.RTCPeerConnection, { onEcho: (echo, at) => echoes.push({ ...echo, heardAt: at }) });
     watcher.ws.on('word', (data) => {
       if (data.type === 'movement-offer') {
         const lines = data.sdp.split(/\r?\n/);
@@ -156,11 +158,20 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
     const track = tracks.track(walkSeat);
     assert.ok(track.at(-1).players[walkSeat].x !== track[0].players[walkSeat].x, 'the walker moved in the watcher\'s track');
     assert.equal(tracks.track(ownSeat), undefined);
+    // 🕰️ The watcher's own datagram comes back on its receipt with the room's clock: the lane's round trip, and the clock set by it.
+    const sentAt = Date.now();
+    assert.equal(lane.input(watcher.seen.welcome.movementEpoch, 'wirelane', [{ seq: 1, fwd: 0, right: 0, yaw: 0, pitch: 0, buttons: 0 }], 0), 1);
+    const echo = await until(() => echoes[0], 4000);
+    const clock = new Connection();
+    assert.equal(clock.echo(echo.at, echo.heardAt, echo.utc), true);
+    assert.ok(clock.udpRtt >= 0 && clock.udpRtt < 1000, 'a loopback trip: ' + clock.udpRtt);
+    assert.ok(echo.utc >= sentAt && echo.utc <= Date.now() && Number.isSafeInteger(echo.tick));
+    assert.ok(Math.abs(performance.now() + clock.utcOffset - Date.now()) < 1000, 'the room clock read off the lane agrees with this machine\'s');
     // Five seconds of the wire, sent up as the page does, and read back.
     wire.lane(lane.status());
     const row = wire.tick(performance.now() + 5000);
     row.ms = Math.max(1000, row.ms);
-    watcher.ws.send(JSON.stringify({ type: 'wire-pace', ...row, agent: 'other' }));
+    watcher.ws.send(JSON.stringify({ type: 'wire-pace', ...row, agent: 'other', rttUdp: clock.udpRtt }));
     const got = await until(async () => null, 300).catch(() => null);
     const res = await fetch(`http://127.0.0.1:${port}/wire`), wireData = await res.json();
     assert.equal(res.status, 200);
@@ -169,6 +180,7 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
     assert.ok(r.bodiesIn > 0 && r.ws > 0, JSON.stringify(r));
     assert.ok(r.srvSent > 0, 'the server counted what it sent down the lane');
     assert.equal(wireData.pages[0].lane, 'open');
+    assert.equal(wireData.pages[0].rttUdp, Math.round(clock.udpRtt));
     assert.equal(wireData.lanes, 1);
     assert.equal(wireData.pages[0].rtcState, 'open');
     assert.equal(wireData.pages[0].rtcAttempts, 2);

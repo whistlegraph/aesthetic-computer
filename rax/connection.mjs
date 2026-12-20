@@ -8,6 +8,7 @@ export class Connection {
     this.firstProbe = null;
     this.pending = new Map();
     this.rtt = null;
+    this.udpRtt = null;
     this.jitter = 0;
     this.lastReply = null;
     this.samples = 0;
@@ -31,11 +32,7 @@ export class Connection {
     this.pending.delete(at);
     const trip = now - at;
     if (!Number.isFinite(trip) || trip < 0 || trip > 5000) return false;
-    if (Number.isFinite(epoch)) {
-      this.timeSamples.push({ trip, offset: epoch - (at + trip / 2) });
-      if (this.timeSamples.length > 30) this.timeSamples.shift();
-      this.utcOffset = this.timeSamples.reduce((best, sample) => sample.trip <= best.trip ? sample : best).offset;
-    }
+    if (Number.isFinite(epoch)) this.time(trip, epoch - (at + trip / 2));
     if (this.rtt === null) this.rtt = trip;
     else {
       this.jitter += (Math.abs(trip - this.rtt) - this.jitter) * 0.15;
@@ -43,6 +40,24 @@ export class Connection {
     }
     this.samples++;
     this.lastReply = now;
+    return true;
+  }
+  // The room's clock is read off the quickest trip of the last thirty, whichever lane made it.
+  time(trip, offset) {
+    this.timeSamples.push({ trip, offset });
+    if (this.timeSamples.length > 30) this.timeSamples.shift();
+    this.utcOffset = this.timeSamples.reduce((best, sample) => sample.trip <= best.trip ? sample : best).offset;
+  }
+  // 🕰️ A round trip on the datagram lane (movement-channel.mjs onEcho): `at`
+  // as this page stamped the datagram, `epoch` the room's clock on its
+  // receipt. It goes straight to the server and waits behind no lost packet,
+  // so it is the shorter and the steadier trip, and the clock set by it is the
+  // truer one. The bars and the MS label stay the socket's.
+  echo(at, now, epoch) {
+    const trip = now - at;
+    if (!Number.isFinite(trip) || trip < 0 || trip > 5000 || !Number.isFinite(epoch)) return false;
+    this.time(trip, epoch - (at + trip / 2));
+    this.udpRtt = this.udpRtt === null ? trip : this.udpRtt + (trip - this.udpRtt) * 0.15;
     return true;
   }
   snapshot(tick, now, hz = 60) {

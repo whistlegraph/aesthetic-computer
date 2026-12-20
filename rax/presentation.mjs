@@ -288,6 +288,16 @@ export class SeatClocks {
   }
 }
 
+// 👣 The room's bodies as this page shows them: its own seat as the room says
+// (the page predicts that one itself), every other where it is drawn now
+// (`shown(seat)`, or the room's word when there is no picture of it yet).
+// What a body sets off by where it stands (a key under a foot, a bell in a
+// hand, a hop) is read from these, so it never happens ahead of the body seen
+// doing it. An empty seat stays empty whatever `shown` has left of it.
+export function shownCast(players, seat, shown) {
+  return (players || []).map((p, i) => (i === seat || !p ? p : shown(i) ?? p));
+}
+
 // Animate only confirmed mixer changes. Reconnecting establishes a silent baseline.
 export class VolumeHud {
   reset() {

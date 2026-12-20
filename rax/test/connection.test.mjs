@@ -202,3 +202,21 @@ test('two rooms and a late join receive identical process deadlines', async t =>
   await closing;
   assert.ok(Date.now() >= first.stopAt);
 });
+
+test('a datagram echo sets the room clock by the quicker trip and leaves the socket’s ping alone', () => {
+  const c = new Connection();
+  c.probe(0);
+  assert.equal(c.reply(0, 120, 5060), true); // (the socket: 120 ms round, so the room is 5000 ahead)
+  assert.equal(c.utcOffset, 5000);
+  assert.equal(c.echo(1000, 1064, 6030), true); // (the lane: 64 ms round, a truer 4998)
+  assert.equal(c.utcOffset, 4998);
+  assert.equal(c.udpRtt, 64);
+  assert.equal(c.rtt, 120);
+  assert.equal(c.samples, 1);
+  c.probe(2000);
+  c.reply(2000, 2300, 7200); // (a slow socket trip after it changes nothing)
+  assert.equal(c.utcOffset, 4998);
+  for (const bad of [[10, 5, 1], [0, 6000, 1], [0, 50, NaN], [NaN, 50, 1]]) assert.equal(c.echo(...bad), false);
+  c.reset();
+  assert.equal(c.udpRtt, null);
+});
