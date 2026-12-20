@@ -72,6 +72,31 @@ async function stage(t, guests = false) {
   return {room, enter, restart, active, step:()=>app.clock.step(17)};
 }
 
+test('a restart while a defeated flower falls preserves the next stone press', async t => {
+  const {room,enter,restart,active,step} = await stage(t);
+  await enter('alpha');
+  const m = room().match;
+  const stone = {x:0,y:CFG.eyeHeight,z:-10.05,onGround:true,skyEntry:false};
+  Object.assign(m.seats[0].player,stone);
+  assert.ok(m.pressFlower(0));
+  m.flower.hp=[0,0,0,0,1];
+  m.hitFlower({flowerPart:4,id:'flower:stem'},{x:0,y:1,z:5,owner:0},{x:0,y:0,z:1});
+  assert.equal(await active(),false);
+  await restart();
+  await enter('alpha');
+  await step();
+  const restored = room().match;
+  assert.deepEqual(restored.flower?.clearedBy,[0]);
+  assert.equal(restored.held(0),null);
+  restored.tick+=4*HZ;
+  restored.step();
+  assert.equal(restored.flower,null);
+  assert.equal(restored.snapshot().flowerRetry,2);
+  Object.assign(restored.seats[0].player,stone);
+  assert.ok(restored.pressFlower(0));
+  assert.equal(restored.flower.number,2);
+});
+
 test('a real server update keeps the flower fight, clock, hits and loadout in reverse arrival order', async t => {
   const {room,enter,restart,active,step} = await stage(t);
   const a = await enter('alpha'), b = await enter('bravo');

@@ -119,7 +119,7 @@ test('petals can break in any order, protected ink stops shots and falling ink l
   assert.equal(resetAt(m.flower), m.tick/HZ+3.5);
 });
 
-test('the loan clears First Freak by sight or lock, then carries through the pause into Simple Screamer', () => {
+test('clearing First Freak by sight or lock leaves Simple Screamer asleep until a new press', () => {
   for (const locked of [false,true]) {
     const m = room();
     const gun = [...m.items.values()].find(it => it.holder === 0);
@@ -146,16 +146,22 @@ test('the loan clears First Freak by sight or lock, then carries through the pau
     assert.ok(gun.ammo>0 && gun.ammo<=full);
     assert.equal(m.seats[0].kills, 1);
     assert.equal(flowerStage(m.flower), 'down');
+    assert.deepEqual(m.snapshot().flower.clearedBy,[0]);
+    assert.equal(m.held(0),null);
     const end = Math.round(resetAt(m.flower)*HZ);
     while (m.tick < end-1) m.step();
     assert.equal(flowerStage(m.flower), 'down');
     assert.equal(m.pressFlower(0), false);
-    assert.equal(m.held(0),gun);
-    m.step();
+    for (let i=0;i<=2*HZ;i++) m.step();
+    assert.equal(m.flower,null);
+    assert.equal(m.snapshot().flowerRetry,2);
+    assert.equal(m.held(0),null);
     assert.equal(m.walls.includes(flowerFoot), false);
+    Object.assign(m.seats[0].player,atStone);
+    assert.ok(m.pressFlower(0));
     assert.equal(m.flower.number,2);
     assert.deepEqual(m.flower.hp,flowerStats(m.flower).hp);
-    assert.equal(m.held(0),gun);
+    assert.ok(isFlowerGun(m.held(0).id));
     assert.equal(m.gunSafeFor(0), false);
   }
 });
@@ -238,10 +244,8 @@ test('a single press equips every occupied seat in one broadcast and leaves opt-
   const other=m.seats[1];
   m.useItem(other,{drop:true});
   assert.ok(!m.held(1));
-  m.flower={...m.flower,hp:[0,0,0,0,0],hit:Array(5).fill(m.tick/HZ)};
-  m.tick=Math.round(resetAt(m.flower)*HZ)-1;
   m.step();
-  assert.equal(m.flower.number,2);
+  assert.equal(m.flower.number,1);
   assert.equal(m.held(1),null);
   assert.deepEqual(updates,[all.length]);
   Object.assign(other.player,atStone);
@@ -271,7 +275,7 @@ test('a loan waits for landing, never transfers to a replacement, and late arriv
 });
 
 test('the borrowed SMG stows one carried item, then restores or drops it exactly once', () => {
-  for (const exit of ['drop','finish','idle','scheme','death','leave']) {
+  for (const exit of ['drop','win','finish','idle','scheme','death','leave']) {
     const m=origin(), seat=m.join(), s=m.seats[seat];
     Object.assign(s.player,atStone,{x:1.5});
     m.setObjects([houseSmg({id:'old',x:-2,z:4})]);
@@ -287,7 +291,7 @@ test('the borrowed SMG stows one carried item, then restores or drops it exactly
     assert.equal(m.snapshot().items.find(it=>it.id==='old').away,true);
     m.step();
     if (exit==='drop') m.useItem(s,{drop:true,use:true});
-    if (exit==='finish') {
+    if (exit==='win' || exit==='finish') {
       m.flower.hp=[0,0,0,0,1];
       m.hitFlower({flowerPart:4,id:'flower:stem'},{x:0,y:1,z:5,owner:0},{x:0,y:0,z:1});
       assert.deepEqual(m.flower.clearedBy,[0,seat]);
@@ -623,7 +627,7 @@ test('Plane Pals keeps both lower loops shootable while the head talks and recoi
   }
 });
 
-test('one stone press and a dodging borrower can beat the complete series in order', () => {
+test('a dodging borrower can beat the complete series one stone press per flower', () => {
   const m=origin();
   assert.ok(m.pressFlower(0));
   const gun=m.held(0), starts=[], clears=[], volleys=new Map();
@@ -633,7 +637,7 @@ test('one stone press and a dodging borrower can beat the complete series in ord
     if (number!==starts.at(-1)) {
       starts.push(number);
       assert.equal(number,starts.length);
-      assert.equal(m.held(0),gun);
+      assert.ok(isFlowerGun(m.held(0).id));
       assert.deepEqual(m.flower.hp,flowerStats(m.flower).hp);
       assert.ok(!charge && !ball);
     }
@@ -659,10 +663,17 @@ test('one stone press and a dodging borrower can beat the complete series in ord
     m.step();
     if (m.flower && flowerStage(m.flower)==='down' && clears.at(-1)!==number) {
       clears.push(number);
-      if (number===FLOWER_COUNT) assert.deepEqual(m.snapshot().flower.clearedBy,[0]);
+      assert.deepEqual(m.snapshot().flower.clearedBy,[0]);
       assert.equal(m.seats[0].kills,number);
-      assert.equal(m.held(0),number===FLOWER_COUNT ? null : gun);
+      assert.equal(m.held(0),null);
       end=m.tick;
+    }
+    if (!m.flower && number<FLOWER_COUNT) {
+      assert.equal(m.snapshot().flowerRetry,number+1);
+      assert.ok(!m.items.has(gun.id));
+      Object.assign(m.seats[0].player,atStone);
+      assert.equal(m.held(0),null,'empty hands after FF '+number);
+      assert.ok(m.pressFlower(0),'start FF '+(number+1));
     }
   }
   assert.deepEqual(starts,Array.from({length:FLOWER_COUNT},(_,i)=>i+1));
@@ -677,12 +688,11 @@ test('one stone press and a dodging borrower can beat the complete series in ord
   assert.equal(m.flower.number,1);
 });
 
-test('returning the last loan during a pause holds the next flower for one minute', () => {
+test('a win holds the next flower at the stone for one minute', () => {
   for (const action of ['resume','leave','expire','scheme']) {
     const m=room();
     for (const part of m.flowerParts()) for (let i=0;i<part.max;i++)
       m.hitFlower(part,{x:part.x,y:part.y,z:part.z,owner:0},{x:0,y:0,z:1});
-    m.useItem(m.seats[0],{drop:true,use:true});
     assert.equal(m.held(0),null);
     m.tick=Math.round(resetAt(m.flower)*HZ)-1;
     m.step();

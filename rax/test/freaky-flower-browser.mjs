@@ -81,7 +81,7 @@ try {
     else if (device === 'pad') await page.evaluate(async () => {
       const pad = {id:'Xbox Controller', connected:true, index:0, mapping:'standard',
         buttons:Array.from({length:17},()=>({pressed:false,value:0})), axes:[0,0,0,0]};
-      Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});
+      Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[pad]});
       const frames = () => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
       await frames();
       pad.buttons[7]={pressed:true,value:1};
@@ -174,8 +174,15 @@ try {
   assert.equal(m.seats[0].kills, 1);
   assert.equal(m.seats[1].kills || 0, 0);
   await snap('down');
-  assert.equal(await active(),true);
-  assert.equal(loans().length,2);
+  assert.equal(await active(),false);
+  assert.equal(loans().length,0);
+  await Promise.all([a,b].map(page => page.waitForFunction(() =>
+    !rax.state().flower && !rax.state().you.holding && rax.state().flowerRetry===2,
+    null,{timeout:10000})));
+  assert.match(await a.evaluate(()=>rax.describe()),/fight flower 2/);
+  await approach(a,0);
+  assert.equal(m.flower,null);
+  await press(a,input);
   await Promise.all([a,b].map(page => page.waitForFunction(() =>
     rax.state().flower?.number===2 && rax.state().nearby.some(p=>p.kind==='flower' && p.exposed),
     null,{timeout:10000})));
@@ -199,10 +206,9 @@ try {
   assert.ok(m.seats[0].player.health>0);
   assert.deepEqual(errors, []);
   assert.equal(m.flower.number,2);
-  await a.evaluate(()=>rax.drop());
   await a.waitForFunction(()=>!rax.state().you.holding,null,{timeout:3000});
   assert.equal(await active(),false);
-  console.log('FF 0–2 •',input,'• stone, turn, two loans, shared scoreboard, fireballs, dodges, five breaks, next flower, solo tracking');
+  console.log('FF 0–2 •',input,'• two loans, shared scoreboard, dodges, gear returned, second press, solo tracking');
 } catch (error) {
   const match = app.rooms.get(STAGE)?.match;
   console.error('Recent events', match?.events.slice(-10).map(e=>[e.tick,e.type,e.target]));

@@ -67,7 +67,9 @@ function validRun(run) {
 function capture(room, now) {
   const m = room.match;
   const ball = m.bowlBall?.checkpoint();
-  if (!playingScheme(m) && !m.loot?.length && !m.flowerRetry && !m.waves && m.stageScheme !== 'tower-trampoline' &&
+  // The guns return on the last hit, before the falling flower becomes a checkpoint.
+  if (!playingScheme(m) && !m.loot?.length && !m.flower?.clearedBy && !m.flowerRetry &&
+      !m.waves && m.stageScheme !== 'tower-trampoline' &&
       !ball?.scores && !ball?.bops && !m.officePatrol.phase) return;
   const players = [];
   for (const member of room.sessions.values()) {

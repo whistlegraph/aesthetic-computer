@@ -10330,7 +10330,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (statusPane?.mesh) labelOverlay(statusPane.mesh, W, H);
     const flowerHud = inFlower || (flower && flowerStage(flower)==='down' && atFlower(me));
-    const flowerCard = flowerHud && schemeText.flowerObjective(flower,worldTime);
+    const flowerCard = flowerHud && schemeText.flowerObjective(flower);
     // 👥 Who else is in the room, top right: each in their seat's colour, those only looking on in grey, under a count. Room asked of the pack, so the stats stand under it and nothing else lies on it.
     if ((!bare || idleCamera) && !xr && !radial) { // (🎥 the idle camera clears the screen of all but the code to join by)
       const mine = self?.handle?.toLowerCase() || null;
@@ -10338,7 +10338,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 📐 (As many as a quarter of the screen's height holds, ten at the most; the rest are a number.)
       const fits = Math.max(1, Math.min(10, Math.floor((H * 0.25) / (10 * hud.unit)) - 1)), others = everyone.slice(0, fits);
       // A charge can target any split, even when the room is shared.
-      if (flowerHud && !flowerCard?.count && !bare && !fallingNow && !replaying && !prompt?.open) encounterPanels.push(place => {
+      if (flowerHud && !bare && !fallingNow && !replaying && !prompt?.open) encounterPanels.push(place => {
         const stage = flowerStage(flower), left = flower.hp.slice(0,3).filter(Boolean).length;
         const seconds = Math.max(1,Math.ceil(resetAt(flower)-worldTime));
         const label = stage==='petals' ? 'break '+left+(left===1 ? ' petal' : ' petals') :

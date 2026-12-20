@@ -345,7 +345,7 @@ export function obbyHint(input,action) {
 
 export function flowerHint(input, action) {
   const use = input === 'pad' ? '[RT]' : input === 'keys' ? 'Click or {F}' : 'Tap';
-  if (typeof action === 'number') return use + ' to retry ff ' + action;
+  if (typeof action === 'number') return use + ' to fight ff ' + action;
   return use + (action === 'join' ? ' to join fight' : ' to wake flower');
 }
 
@@ -398,7 +398,7 @@ function controlAction(key, c) {
       return c.saber==='join' ? 'duel' : 'take saber';
   }
   if ((c.soccer || c.obby || c.flower) && !c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT'))
-    return typeof c.flower === 'number' ? 'retry' : c.flower || (c.obby==='wings' ? 'take' : c.obby ? 'raise' : 'serve');
+    return typeof c.flower === 'number' ? 'fight' : c.flower || (c.obby==='wings' ? 'take' : c.obby ? 'raise' : 'serve');
   if (c.swimming && !c.docked) {
     if (['LS','w','a','s','d'].includes(key)) return 'swim';
     if (['shift','ctrl','c'].includes(key) || (key === 'B' && !c.locked)) return 'dive';

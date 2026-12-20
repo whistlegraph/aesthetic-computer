@@ -15,13 +15,13 @@ const activities = [
   [{name:'WAVE',progress:'3',action:'8 left',count:0}, 'marquee'],
 ];
 
-test('the flower scoreboard names every fight through the dodge, countdown and final trophy', () => {
-  assert.equal(flowerObjective(null,0),null);
+test('each flower win keeps its name and trophy without a countdown', () => {
+  assert.equal(flowerObjective(null),null);
   for (let n=1;n<=FLOWER_COUNT;n++) {
-    const f=plantFlower(2,n), run=flowerObjective(f,3);
+    const f=plantFlower(2,n), run=flowerObjective(f);
     assert.equal(run.progress,n+'/16');
     assert.equal(run.action,flowerTitle(n));
-    assert.deepEqual(flowerObjective({...f,charge:{seat:0,at:6}},5),run);
+    assert.deepEqual(flowerObjective({...f,charge:{seat:0,at:6}}),run);
     for (const unit of [1,2]) for (const width of [104,164]) {
       const card=schemeDisplay({...run,width:width*unit,height:48*unit,unit});
       assert.ok(card.width<=width*unit);
@@ -34,23 +34,14 @@ test('the flower scoreboard names every fight through the dodge, countdown and f
       }
     }
     const down={...f,hp:Array(5).fill(0),hit:Array(5).fill(10)};
-    const ended=flowerObjective(down,10.3);
+    const ended=flowerObjective(down);
     assert.equal(ended.action,run.action);
-    assert.equal(ended.won,n===FLOWER_COUNT);
-    for (const t of [11,12,13]) {
-      const next=flowerObjective(down,t);
-      const card=schemeDisplay({...next,width:164,height:48,unit:1});
-      if (n<FLOWER_COUNT) {
-        assert.equal(next.progress,(n+1)+'/16');
-        assert.equal(next.action,flowerTitle(n+1));
-        assert.equal(card.digit.spans[0].text,String(14-t));
-      } else {
-        assert.equal(card.won,true);
-        assert.equal(card.digit,null);
-        assert.equal(next.action,'Snack Back');
-      }
-      drawSchemeCard(()=>{},card,0,0);
-    }
+    assert.equal(ended.progress,run.progress);
+    assert.equal(ended.count,0);
+    const card=schemeDisplay({...ended,width:164,height:48,unit:1});
+    assert.equal(card.won,true);
+    assert.equal(card.digit,null);
+    drawSchemeCard(()=>{},card,0,0);
   }
 });
 

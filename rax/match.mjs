@@ -1175,7 +1175,7 @@ export class Match {
     }
   }
   clearFlower(retry=null) {
-    // A wipe or a returned loan between fights leaves a short checkpoint.
+    // The stone holds the next flower after a win, or the same one after a wipe.
     // An empty room, a scheme change and the last victory clear it.
     this.flowerRetry = retry ? {number:retry,until:this.tick+IDLE_SECONDS*HZ} : null;
     if (!this.flower) return;
@@ -1790,13 +1790,13 @@ export class Match {
     const down = flowerStage(next) === 'down';
     this.emit(down ? 'bossdown' : 'bossstage', {kind:FLOWER_KIND, part:index, attacker:b.owner, at});
     if (!down) return;
+    const players=this.flowerPlayers();
     if (nextFlower(next)) {
-      // Surviving borrowers carry their loan through the short intermission.
-      for (const p of this.flowerPlayers()) p.health=Math.min(100,p.health+flowerStats(next).damage);
-    } else {
-      this.flower={...next,clearedBy:this.flowerPlayers().map(p=>p.seat)};
-      this.setFlowerGuns([]);
+      for (const p of players) p.health=Math.min(100,p.health+flowerStats(next).damage);
     }
+    // Keep the result visible to the fighters as their original gear comes back.
+    this.flower={...next,clearedBy:players.map(p=>p.seat)};
+    this.setFlowerGuns([]);
     this.streak(b);
     const seat = this.seats[b.owner];
     if (seat) seat.kills = (seat.kills || 0) + 1;
@@ -2653,9 +2653,7 @@ export class Match {
     if (this.flower) {
       if (this.flowerWaiting.size) this.lendFlowerGuns();
       if (this.tick >= Math.round(resetAt(this.flower)*HZ)) {
-        const next=flowerStage(this.flower)==='down' && nextFlower(this.flower);
-        if (next && this.flowerPlayers().length) this.flower=plantFlower(this.tick/HZ,next);
-        else this.clearFlower(next);
+        this.clearFlower(flowerStage(this.flower)==='down' ? nextFlower(this.flower) : null);
       } else if (!this.flower.rooted && flowerSize(this.flower,this.tick/HZ) === 1 &&
           !this.seats.some(s => s?.player.alive && inFlowerFoot(bodyBox(s.player))))
         this.flower = {...this.flower,rooted:true};

@@ -140,20 +140,23 @@ test('a late teammate joins the existing flower, retries and scores leave the id
   assert.equal(m.snapshot().bowlTurn, 3);
 });
 
-test('the last Flower loan opens the release window without overlapping the next game', () => {
+test('one flower win returns every loan and blocks stale presses before the next game', () => {
   const m = court();
   assert.ok(m.pressStone('flower', 1, 0));
   for (let i=0; i<HZ; i++) m.step();
   for (const part of m.flowerParts()) for (let i=0; i<part.max; i++)
     m.hitFlower(part, {x:part.x, y:part.y, z:part.z, owner:1}, {x:0,y:0,z:1});
   assert.ok(m.flower.hp.every(hp => !hp));
-  for (const seat of [0, 2, 3]) m.useItem(m.seats[seat], {drop:true});
-  assert.equal(playingScheme(m), true);
-  m.useItem(m.seats[1], {drop:true});
+  assert.deepEqual(m.flower.clearedBy,[0,1,2,3]);
+  assert.equal(m.flowerGuns.length,0);
+  for (const seat of [0, 1, 2, 3]) assert.equal(m.held(seat),null);
   assert.equal(playingScheme(m), false);
+  assert.equal(m.pressStone('flower', 1, 0), false);
   assert.equal(m.pressStone('obby', 2, 0), false);
   for (let i=0; m.flower && i<5*HZ; i++) m.step();
   assert.equal(m.snapshot().flowerRetry, 2);
+  place(m, 1, 'flower');
+  assert.equal(m.pressStone('flower', 1, 0), false);
   place(m, 2, 'obby');
   assert.ok(m.pressStone('obby', 2, 1));
   assert.deepEqual(running(m), ['obby']);

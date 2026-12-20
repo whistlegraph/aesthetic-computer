@@ -214,11 +214,12 @@ With the accessible controls, walk to **Raxette saber rack**, then choose **Use*
 
 Approach the faint Freaky Flowers lettering on the south wall empty-handed.
 One press faces you toward First Freak and gives each player without a saber a flower gun.
-The FF card shows the number, name and countdown to the next flower.
+The FF card shows the flower's number and name.
 Hold fire and press Tab to track the three outer parts, the face, then the stem.
 When the rising note sounds or the mouth glows, take a short step sideways.
 Later flowers send fireballs down both sides. Slip between them. Breaking the face stops new shots.
-Keep the gun through all 16 flowers. Press X to sit out and get your old item back.
+Each win returns your old item. Press the stone within a minute to fight the next flower.
+Press X to sit out and get your item back early.
 Press the stone to rejoin or start playing after a late arrival.
 If everyone falls, press the stone within a minute to retry that flower.
 With the accessible controls, walk to **flower stone**, then choose **Use**.

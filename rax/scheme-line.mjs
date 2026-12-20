@@ -6,7 +6,7 @@ import { atObby, climberPads, visitedPads, STONES } from './obby.mjs';
 import { butterflyFrame } from './stone-glyphs.mjs';
 import { raxballBoard } from './raxball-board.mjs';
 import { atRack, duelCount, SABERS, saberFor } from './raxette.mjs';
-import { FLOWER_COUNT, flowerStage, flowerTitle, nextFlower, resetAt } from './freaky-flower.mjs';
+import { FLOWER_COUNT, flowerStage, flowerTitle } from './freaky-flower.mjs';
 
 const phases = {
   approach: ['approach', 'Meet', 0x83c6ff, 'drone'],
@@ -72,17 +72,12 @@ export function obbyObjective(run,seat,player,tick=Infinity,still=false,members=
     action:won ? 'Summit' : summit ? 'Complete' : n ? STONES[n-1].y.toFixed(1)+' m' : 'Climb the spiral'};
 }
 
-// Keep the fallen flower's name through the hit, then use the scheme
-// countdown to introduce the next sculpture while the old pieces drop.
-export function flowerObjective(flower,time) {
+export function flowerObjective(flower) {
   if (!flower?.number) return null;
-  const down = flowerStage(flower)==='down';
-  const next = down && nextFlower(flower);
-  const preview = next && time-flower.hit[4]>=.85;
-  const number = preview ? next : flower.number;
-  const won = down && !next;
+  const {number} = flower;
+  const won = flowerStage(flower)==='down';
   return {name:'FF', progress:number+'/'+FLOWER_COUNT, action:flowerTitle(number),
-    count:preview ? Math.max(1,Math.ceil(resetAt(flower)-time)) : 0, result:won, won};
+    count:0, result:won, won};
 }
 
 export function duelObjective(duel,members,seat,players,tick,use='F') {

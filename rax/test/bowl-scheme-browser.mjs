@@ -76,7 +76,7 @@ try {
   m.obby.until = m.tick + 1;
   await hint(true);
   await snap('available-again');
-  assert.match(await page.evaluate(() => rax.describe()), /retry flower 2/);
+  assert.match(await page.evaluate(() => rax.describe()), /fight flower 2/);
   await page.keyboard.press('KeyF');
   await page.waitForFunction(() => raxDebug().bowlScheme === 'saber' && rax.state().duel?.phase === 'waiting');
   assert.equal(await page.evaluate(() => window.presses), 1);

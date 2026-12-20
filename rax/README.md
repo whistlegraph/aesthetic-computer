@@ -288,7 +288,7 @@ In Origin, walk up to the Freaky Flowers lettering on the south wall with empty 
 [FF 0, *Title Sign*](https://aesthetic.computer/ff~0) marks the start.
 Click, tap, press F or squeeze RT to wake [FF 1, *First Freak*](https://aesthetic.computer/ff~1).
 The stone turns you toward the flower and gives each player without a saber a flower SMG.
-The FF card shows the number and name, then counts down to the next flower.
+The FF card shows the flower's number and name through the end of the fight.
 Each flower greets you, inhales before a shot and screams as the seeds fly.
 The techno beat and dome lights follow your character’s pulse. Sprinting, firing
 and getting hurt push the tempo up. The flowers start at 112–142 BPM and can reach 176.
@@ -300,7 +300,9 @@ where you were at the warning. In water, swim sideways for half a second.
 FF 5 adds a shot on one flank. FF 9 fires a three-way spread. From FF 13 on,
 listen for a shorter second inhale. Breaking the face puts out all flying seeds.
 
-Each victory restores one hit of health and the next flower grows after 3.5 seconds.
+Each win returns your gear. Between fights, you recover one hit of health.
+Once the flower falls, press the stone within a minute to start the next one.
+After a minute or after FF 16, the stone starts again at FF 1.
 Press X to sit out and get your previous item back. Only players holding a flower
 gun take fireball damage. Press the same stone to join late or come back in.
 If the team falls, press the stone within a minute to retry the current flower.
