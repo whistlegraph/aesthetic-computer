@@ -70,13 +70,13 @@ import { noPaintDisplay } from './no-paint-client.mjs';
 import { paintScreen, paintPads, paintPadAt, paintApproach, aimPaintTarget, onPaintPad, canReachPad } from './no-paint.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER, OSKIE_PANEL } from './bowl-walk.mjs';
 import { windChimes, musicPads } from './pool-view.mjs';
-import { PIANO_VOICES, VOICE_PANEL } from './bell-grip.mjs';
-import * as voicePiece from './pieces/voice-panel.mjs';
+import { VOICE_PANEL } from './bell-grip.mjs';
+import { midiPadPiece } from './pieces/midi-pad.mjs';
+import { createWalkwayPiano } from './walkway-piano.mjs';
+import { GM_PROGRAM_NAMES, gmDigitSelection } from './ac/lib/notepat-programs.mjs';
 import { dockPose, dockCamera, peek, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
-import { midiPadPiece } from './pieces/midi-pad.mjs';
-import { GM_PROGRAM_NAMES, gmDigitSelection } from './ac/lib/notepat-programs.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
@@ -798,9 +798,10 @@ window.addEventListener('drop', e => {
   else gardenStatus('Choose an .oskie file');
 });
 const bankPanels = [poolPanel,paintWall.panel,...stationPanels];
-// 🎛️ The piano's voice, on the rail by the bells: chosen there for the whole room.
-const voicePanel = panels.mount({ id:'voice-panel', label:'piano voice', piece:voicePiece, ...VOICE_PANEL, deep:.02,
-  host:{ piano:{ voices:PIANO_VOICES, current:() => pianoVoice, pick:id => { send({ type:'piano-voice', voice:id, in:room }); sfx.ringBack?.(); } } } });
+// 🎛️ The piano's voice, on the rail by the bells: a General MIDI number typed on the pad there, for the whole room.
+const voicePanel = panels.mount({ id:'voice-panel', label:'piano voice', piece:midiPadPiece(), ...VOICE_PANEL, deep:.02,
+  host:{ midi:{ names:GM_PROGRAM_NAMES, select:gmDigitSelection, program:() => pianoVoice,
+    pick:program => send({ type:'piano-voice', voice:program, in:room }), tick:n => sfx.ringMove?.(n) } } });
 voicePanel.hidden = true;
 for (const p of bankPanels) p.hidden=true;
 window.addEventListener('pagehide', () => { gardenPanel.leave(); paintWall.leave(); arcade.pause(); drift.pause(); });
@@ -940,11 +941,6 @@ async function mountYard() {
     yardPanels.push(panels.mount({ id: board.id + '-sign', piece: signPiece('notepat', reset),
       x: board.x - (board.w / 2 - 0.6), y: board.y + board.h / 2 + 0.17, z: board.z,
       yaw: board.yaw, w: 1.2, h: 0.2, cols: 96, rows: 16, deep: 0.06 }));
-    // 🔌 The MIDI number pad, at the board's right edge as it is read: every General MIDI voice by its number.
-    yardPanels.push(panels.mount({ id: board.id + '-midi', label: 'midi voices', piece: midiPadPiece(),
-      x: board.x + board.w / 2 + 0.5, y: 1.35, z: board.z, yaw: board.yaw, w: 0.8, h: 1.2, cols: 64, rows: 96, deep: 0.06,
-      host: { midi: { names: GM_PROGRAM_NAMES, select: gmDigitSelection, program: () => notepatScreen.program,
-        pick: program => send({ type: 'notepat-program', program }), tick: n => sfx.ringMove(n) } } }));
     catchUp();
   } catch (e) { console.warn('rax: the yard\'s pieces did not load:', e?.message || e); }
 }
@@ -2097,9 +2093,10 @@ function receivePads(run,tick,ack,life,now) {
 }
 const stepChimes = windChimes();
 const ringBell = (at, step, strength, hand) => sfx.windBell(at, step, strength, hand);
-let pianoVoice = 'piano'; // 🎛️ what the room has the walkway's piano voiced as (bell-grip.mjs PIANO_VOICES)
+let pianoVoice = 0; // 🎛️ what the room has the walkway's piano voiced as: a General MIDI program, 0 to 127 (bell-grip.mjs)
+const walkwayPiano = createWalkwayPiano(sfx);
 const ringStone = (cell, strength, id) => sfx.stone(cell, strength, id === seat);
-const stepPads = musicPads(), ringPad = (at, step, strength, place, id) => sfx.keyOn(id, at, step, strength, place, pianoVoice), releasePad = id => sfx.keyOff(id);
+const stepPads = musicPads(), ringPad = (at, step, strength, place, id) => walkwayPiano.on(id, at, step, strength, place), releasePad = id => walkwayPiano.off(id);
 sfx.onScore = (hz) => scoreNote(zoomNotes, hz, performance.now()); // 🎼 (what the camera's line sings is marked on the bottom line)
 const mouseSound = new MouseSound(sfx, { locked: () => document.pointerLockElement === canvas }).attach(document);
 if (globalThis.navigator?.locks?.request && !ff1Player && new URLSearchParams(location.search).get('sound') !== 'all') {
@@ -3296,7 +3293,7 @@ let activeSeconds = 0; // Seconds of play this visit.
 const legendShown = () => seat >= 0;
 const send = (data) => {
   // 🧵 What is said of the body is said of a room: the socket stays when the body goes to the next, and a word for the room left is not the next one's.
-  if (data.type === 'notepat-watch' || data.type === 'notepat-key' || data.type === 'notepat-program' || data.type === 'input' || data.type === 'walk' || data.type === 'elevator' || data.type === 'panel') data = { ...data, in: room };
+  if (data.type === 'notepat-watch' || data.type === 'notepat-key' || data.type === 'input' || data.type === 'walk' || data.type === 'elevator' || data.type === 'panel') data = { ...data, in: room };
   if (
     ws?.readyState === WebSocket.OPEN &&
     (ws.bufferedAmount < (data.type === 'input' ? 65536 : 32768) || data.type === 'notepat-watch' || data.type === 'oskie-end' ||
@@ -4190,7 +4187,7 @@ function connect(adopt = null) {
       if (data.body) takeBody();
       return;
     }
-    if ((data.type === 'panels' || data.type === 'piano-voice') && PIANO_VOICES.includes(data.pianoVoice)) pianoVoice = data.pianoVoice;
+    if ((data.type === 'panels' || data.type === 'piano-voice') && Number.isInteger(data.pianoVoice)) walkwayPiano.voice(pianoVoice = data.pianoVoice);
     if ((data.type === 'panels' || data.type === 'tower-station') && typeof data.towerStation === 'string')
       towerChannel = wristStations.find(s => s.id === data.towerStation) || null;
     if (data.lifecycle) {

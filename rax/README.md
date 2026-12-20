@@ -381,7 +381,7 @@ The east side inside the plaza lobby has stairs marked B1. Walk down into the ba
 
 **Touch.** Drag the left stick to move. Swipe on the right to look, even before you start walking. Lift to stop. Tap Jump with the right thumb and land on someone to bop them. Use the hand above Jump to pick up or use an item. With a gun, hold Fire and drag to aim. Touch or drag directly on a screen. Each finger controls its own contact, so you can hold one note on a kiosk while sliding another. Tap the global x,y,z coordinates at the upper left to return to the prompt.
 
-The courtyard Notepat is one instrument for the lobby. Touch its keys, or aim at it and press F to play from your keyboard. Press Escape to step away. Other players see the same screen and hear the chord from the board. Joining mid-note picks up the held notes. The server remembers the instrument, octave and layout across restarts. The number pad at the board's right edge picks any of the 128 General MIDI voices: type its number, or step with `-` and `+`. Digit keys do the same while you play from your keyboard.
+The courtyard Notepat is one instrument for the lobby. Touch its keys, or aim at it and press F to play from your keyboard. Press Escape to step away. Other players see the same screen and hear the chord from the board. Joining mid-note picks up the held notes. The server remembers the instrument, octave and layout across restarts.
 
 **Controller.** Tap Y beside a free vehicle to board it, or tap Y while riding to get off. Elsewhere a tap switches first and third person. When eligible, hold Y for 0.7 seconds and release to switch between your body and drone. Hold Y and push the left stick up to bring the camera closer or down to back out. D-pad left and keyboard B also board or leave a vehicle. A jumps. Squeeze LT to zoom up to 2.5×. Screens sharpen and objects gain detail as they would if you walked closer. A drone enters an aimed screen with X or keyboard F.
 Aim at a display on foot and tap RB to enter. Elsewhere, tap RB to toggle auto-lock. Hold RB for 180 ms to acquire a nearby enemy. The right stick moves the reticle within
@@ -631,7 +631,9 @@ climb the banks from G1 to D6, using the wind bells’ G, A, B, D and E.
 You hear other players’ steps from the stones they cross.
 
 The 56 stones around the bowl form a piano. Stand on a stone to hold
-its note. Spray paint on the walkway to tint the light it casts up onto
+its note. The number pad on the rail by the bells picks its voice for the
+room from the 128 General MIDI instruments: type a number, or step with
+`-` and `+`. Spray paint on the walkway to tint the light it casts up onto
 you. The glow fades when the last player steps off.
 
 Aim straight up with a spray can and release. Drops fall back onto

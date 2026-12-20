@@ -31,14 +31,16 @@ const WHITE = [0,2,4,5,7,9,11];
 export const padMidi = k => { const d = PAD.count/2-Math.abs(k-PAD.count/2); return PAD.low+12*Math.floor(d/7)+WHITE[d%7]; };
 export const padMounts = () => Array.from({length:PAD.count}, (_,k) => {
   const yaw = PAD.at+(k-PAD.count/2)*PAD.turn;
-  // (`step`: the key as the piano counts it, 0 for A0: sfx.mjs keyOn.)
+  // (`step`: the key as the piano counts it, 0 for A0: walkway-piano.mjs.)
   return {k, yaw, x:Math.sin(yaw)*PAD.r, y:WALK.y+.012, z:Math.cos(yaw)*PAD.r, step:padMidi(k)-21, lit:-Infinity, held:0};
 });
 // 🎛️ What the piano is voiced as, chosen for the room on a panel on the rail beside the bells (2026-12-19, @jeffrey: "a panel on the side by radio that can pick the midi voice").
-export const PIANO_VOICES = Object.freeze(['piano','organ','marimba','strings','square','bells']);
+// It is a General MIDI program, 0 to 127, typed on a number pad there (pieces/midi-pad.mjs). The six names are what a room kept before the pad.
+const OLD_VOICES = { piano:0, organ:19, marimba:12, strings:48, square:80, bells:14 };
+export const pianoProgram = v => Number.isInteger(v) && v >= 0 && v <= 127 ? v : OLD_VOICES[v] ?? 0;
 const panelYaw = 13.55*Math.PI/32;
-export const VOICE_PANEL = Object.freeze({ x:Math.sin(panelYaw)*(WALK.railAt-.12), y:WALK.y+WALK.rail+.42, z:Math.cos(panelYaw)*(WALK.railAt-.12),
-  yaw:panelYaw*180/Math.PI, pitch:0, w:.5, h:.61, cols:64, rows:78 });
+export const VOICE_PANEL = Object.freeze({ x:Math.sin(panelYaw)*(WALK.railAt-.12), y:WALK.y+WALK.rail+.49, z:Math.cos(panelYaw)*(WALK.railAt-.12),
+  yaw:panelYaw*180/Math.PI, pitch:0, w:.5, h:.75, cols:64, rows:96 });
 // Which key a standing body's feet are on, or -1. A key is its whole slice of the walkway, from the bowl's lip to the rail, with no gap between it and the next (2026-12-19, @jeffrey: "can the hit area be the whole strip"); it was the drawn tile alone.
 export function padUnder(p) {
   if (p.onGround === false || !(p.y-WALK.y > .7 && p.y-WALK.y < 2.4)) return -1;

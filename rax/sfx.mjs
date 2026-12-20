@@ -16,16 +16,6 @@ import { bodyForm, emitter, returnMotion } from './sea-return.mjs';
 // One master gain over every voice and noise, so the world sits level with
 // the prompt's own sounds (2026-11-03). Tune here, not per sound.
 const MASTER = 1.8;
-// 🎛️ What the walkway's piano can be voiced as (bell-grip.mjs PIANO_VOICES): its tones as [ratio, level, wave], how fast it comes on, how long it takes to settle, how much of it is held under a foot, and how long it takes to go when let go.
-const KEY_HOLD = 7;
-const VOICES = {
-  piano:   { level: 1,   attack: .006, decay: .42, sustain: .22, release: .28, tones: [[1, 1], [2, .4], [3.003, .18]] },
-  organ:   { level: .55, attack: .025, decay: .08, sustain: .9,  release: .12, tones: [[1, 1], [2, .5], [3, .3], [4, .14]] },
-  marimba: { level: 1.1, attack: .003, decay: .13, sustain: .02, release: .12, tones: [[1, 1], [4, .32], [9.2, .06]] },
-  strings: { level: .6,  attack: .16,  decay: .3,  sustain: .85, release: .45, tones: [[1, 1, 'triangle'], [1.006, .85, 'triangle'], [2, .3]] },
-  square:  { level: .28, attack: .004, decay: .07, sustain: .6,  release: .07, tones: [[1, 1, 'square']] },
-  bells:   { level: .9,  attack: .004, decay: .6,  sustain: .06, release: .5,  tones: [[1, 1], [2.76, .45], [5.4, .2]] },
-};
 const PAD_GAIN = .82; // Butterfly speakers and their fallback instrument only.
 // Water layers overlap for seconds at a time. Trim the sources so other
 // sounds sharing the environmental bus keep their level.
@@ -1054,44 +1044,6 @@ export class Sfx {
       gain.disconnect();
       if (pan!==out && pan!==this.silent) pan.disconnect();
     };
-  }
-  // 🎹 A key of the walkway's piano under a foot (0 is A0), held for as long as the foot is on it (2026-12-19, @jeffrey: "can the notes have sustain"): `id` is whose foot, and keyOff with it lets the note go. `voice` is what the room has the piano voiced as (VOICES below). A note nobody lets go is let go after KEY_HOLD seconds.
-  keyOn(id, at, key, strength, place = key, voice = 'piano') {
-    if (!this.ready || !(strength > 0)) return;
-    this.keyOff(id);
-    const v = VOICES[voice] || VOICES.piano, a = this.audio, t = a.currentTime;
-    const hz = 27.5 * 2 ** (key / 12), high = unit(key / 87);
-    const volume = (.03 + .045 * unit(strength)) * (1 - .35 * high) * v.level * MASTER;
-    // (Under about C2 a small speaker has nothing of the note itself: its overtones carry it.)
-    const low = 1 - unit((key - 3) / 24);
-    const note = this.strike('key:' + place, at, KEY_HOLD);
-    for (const [n, [ratio, part, type = 'sine']] of v.tones.entries()) {
-      const o = a.createOscillator(), g = a.createGain(), peak = volume * part * (n ? 1 + .9 * low : 1 - .4 * low);
-      o.type = type;
-      o.frequency.value = hz * ratio;
-      g.gain.setValueAtTime(.0001, t);
-      g.gain.exponentialRampToValueAtTime(Math.max(.0002, peak), t + v.attack);
-      // (Each overtone dies sooner than the one under it, as a struck string's do; the note settles to what is held.)
-      g.gain.setTargetAtTime(peak * v.sustain / (1 + n * (1 - v.sustain)), t + v.attack, v.decay * (1.6 - high) / (1 + n * .6));
-      o.connect(g).connect(note.gain);
-      o.start(t);
-      o.stop(t + KEY_HOLD + v.release + .1);
-      note.tones.push(o);
-    }
-    note.release = v.release;
-    (this.keys ||= new Map()).set(id, note);
-  }
-  keyOff(id) {
-    const note = this.keys?.get(id);
-    if (!note) return;
-    this.keys.delete(id);
-    if (note.fading) return;
-    const t = this.audio.currentTime;
-    note.fading = true;
-    note.gain.gain.cancelScheduledValues(t);
-    note.gain.gain.setTargetAtTime(0, t, note.release / 3);
-    for (const o of note.tones) try { o.stop(t + note.release * 1.6); } catch {}
-    note.until = t + note.release * 1.6 + .05;
   }
   // (🎐 `hand`: rung by a hand on its cord, bell-grip.mjs: on the players' own lane, louder than the wind's, and brighter the harder it is struck.)
   windBell(at, step, strength, hand = false) {
