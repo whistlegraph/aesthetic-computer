@@ -57,6 +57,8 @@ export function poolView() {
 const { arm, rise, lip } = CHIME, contact = Math.asin((.14-.043)/lip);
 const colors = [0x26e4d2,0xff6c88,0x9ea0ff,0xff913d,0x92ed69];
 const hz = 60;
+const FLAP = 3.9; // the paper's own flap, radians a second: as fast as any wind can beat it
+const SAIL = .3; // the sail's breadth across the wind, in metres
 const ROCK = 2.2; // how hard the rocking rail throws the clapper: about a strike every six seconds across the five from the swell alone
 
 // The heavy cup and the long paper sail swing about the same pin. Only
@@ -71,7 +73,7 @@ export function windChimes() {
     if (reset) {
       // Settle into the current wind silently after a join or a suspended tab.
       tick = now-hz;
-      for (const b of bells) Object.assign(b,{cup:0,sail:0,v:0,w:0,last:-Infinity,carried:null});
+      for (const b of bells) Object.assign(b,{cup:0,sail:0,v:0,w:0,last:-Infinity,carried:null,shed:0});
     }
     while (tick < now) {
       const t = ++tick/hz;
@@ -90,13 +92,14 @@ export function windChimes() {
         b.carried = carried;
         b.v -= shove*.35/b.size;
         b.w -= shove/b.size;
-        const phase = b.step*2.4;
-        const flutter = (.5+.28*Math.sin(.63*t+phase+Math.sin(.21*t))+.22*Math.sin(1.13*t-phase)) *
-          Math.sin((3.9+.10*b.step)*t+phase+.68*Math.sin(.57*t-phase));
+        // 🍃 The paper sail sheds an eddy off each edge in turn, faster the harder the air crosses it (a plate's 0.15 of its speed over its breadth), so the wind itself sets the beat:
+        // a light air beats slowly, a fresher one faster, up to the paper's own flap, which a strong wind cannot hurry; from there the gusts (air.mjs) shape the ringing. (It was a fixed 3.9 a second whatever blew, 2026-12-20, @jeffrey: "materially based … as opposed to … fixed timing".)
+        b.shed += Math.min(2*Math.PI*.15*Math.abs(cross)/(SAIL*b.size), FLAP+.1*b.step)/hz;
+        const flutter = Math.sin(b.shed+b.step*2.4);
         b.v += (1.5*wind - 40*Math.sin(b.cup+lean)/b.size - 2.2*b.v)/hz;
         const hand = held?.get(b.step), pull = hand?.pull;
         if (pull != null) b.w += (420*(pull*BELL_GRIP.swing-b.sail) - 28*b.w)/hz;
-        else b.w += ((1.65+2.1*flutter)*wind - 18.2*Math.sin(b.sail+lean)/b.size - 1.1*b.w)/hz;
+        else b.w += ((1.65+1*flutter)*wind - 18.2*Math.sin(b.sail+lean)/b.size - 1.1*b.w)/hz;
         b.cup += b.v/hz;
         b.sail += b.w/hz;
         const gap = b.sail-b.cup;
