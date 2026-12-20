@@ -3344,7 +3344,8 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
         const sent = ws.movementPeer?.take?.();
         const held = ws.snapshotsHeld || 0;
         ws.snapshotsHeld = 0;
-        const row = wireRow({ ...data, srvSent: sent?.sent ?? 0, srvDropped: sent?.dropped ?? 0, srvQueued: ws.bufferedAmount, srvHeld: held },
+        // 📶 (`srvRtt`: this server's own ping to the page. The browser answers it off the page's drawing thread, so the page's `rtt` less this is the time its own frames add.)
+        const row = wireRow({ ...data, srvSent: sent?.sent ?? 0, srvDropped: sent?.dropped ?? 0, srvQueued: ws.bufferedAmount, srvHeld: held, ...(link && { srvRtt: link.rtt }) },
           { session: stallSession, revision: stallRevision,
             kind: member.ff1 ? 'ff1' : member.drone ? 'drone' : member.trial ? 'trial' : member.seat >= 0 ? 'seat' : 'watch' });
         if (row) {

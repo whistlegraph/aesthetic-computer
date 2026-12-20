@@ -27,6 +27,8 @@
 //         delay, ms, the most), and the frames it was guessed past that word.
 //   rtt   the socket's round trip (connection.mjs), and `rttUdp` the datagram
 //         lane's own, from the stamp a receipt hands back, when it is open.
+//         The page times both on its drawing thread, so a slow frame is in them:
+//         `srvRtt` is the server's own ping to the same page, without it.
 // The server adds its side of the lane to each row (server.mjs): datagrams it
 // sent and dropped for the budget, and the socket's backlog.
 export const WIRE_REPORT_MS = 5000, WIRE_PANEL_MS = 1000, LATE_MS = 25;
@@ -228,7 +230,7 @@ export const snapshotHeld = (queued, size) => queued > Math.max(32768, size * 24
 // The server's side: a row as a page sent it, kept only if it is one.
 export const WIRE_NUMBERS = ['ms', 'frames', 'long', 'ws', 'late50', 'late95', 'lateMax', 'clump', 'quiet', 'own', 'wire',
   'rtcAttempts', 'rtcOpens', 'backup', ...RECOVERY, 'udp', 'up', 'fixIn', 'bodiesIn', 'ballsIn', 'snapsIn', 'first', 'wsFirst', 'lead', 'stale',
-  'fixes', 'fixCm', 'fixMaxCm', 'fixUdp', 'delay', 'guessed', 'rtt', 'rttUdp', 'srvSent', 'srvDropped', 'srvQueued', 'srvHeld',
+  'fixes', 'fixCm', 'fixMaxCm', 'fixUdp', 'delay', 'guessed', 'rtt', 'rttUdp', 'srvRtt', 'srvSent', 'srvDropped', 'srvQueued', 'srvHeld',
   ...ballFields];
 const AGENTS = ['app', 'safari', 'chrome', 'firefox', 'opera', 'other'];
 export function browserFamily(ua) {
@@ -325,7 +327,7 @@ export function wireSummary(rows, loop = []) {
     }
     const s = by.get(row.session) || { session: row.session, agent: row.agent, from: row.at, to: row.at, rows: 0, seconds: 0,
       ws: 0, late95: [], lateMax: 0, wire: 0, own: 0, server: 0, shared: 0, long: 0, frames: 0, udp: 0, first: 0, wsFirst: 0, lead: 0, stale: 0,
-      bodiesIn: 0, fixes: 0, fixMaxCm: 0, fixUdp: 0, delay: 0, guessed: 0, srvSent: 0, srvDropped: 0, srvHeld: 0, rtt: [], rttUdp: [] };
+      bodiesIn: 0, fixes: 0, fixMaxCm: 0, fixUdp: 0, delay: 0, guessed: 0, srvSent: 0, srvDropped: 0, srvHeld: 0, rtt: [], rttUdp: [], srvRtt: [] };
     by.set(row.session, s);
     if (row.ballFrames != null) {
       const ball = s.ball ??= ballStats();
@@ -344,6 +346,7 @@ export function wireSummary(rows, loop = []) {
     s.late95.push(row.late95 || 0);
     if (Number.isFinite(row.rtt)) s.rtt.push(row.rtt);
     if (Number.isFinite(row.rttUdp)) s.rttUdp.push(row.rttUdp);
+    if (Number.isFinite(row.srvRtt)) s.srvRtt.push(row.srvRtt);
     s.lateMax = Math.max(s.lateMax, row.lateMax || 0); s.fixMaxCm = Math.max(s.fixMaxCm, row.fixMaxCm || 0); s.delay = Math.max(s.delay, row.delay || 0);
     if (row.udp) s.udp++;
   }
@@ -363,6 +366,8 @@ export function wireSummary(rows, loop = []) {
       fixesPerMinute: Math.round(s.fixes / minutes), fixMaxCm: s.fixMaxCm, fixByUdp: s.fixUdp,
       bodyDelayMax: s.delay, guessedFrames: s.guessed, srvSent: s.srvSent, srvDropped: s.srvDropped, srvHeld: s.srvHeld, rtt: median(s.rtt),
       ...(s.rttUdp.length && { rttUdp: median(s.rttUdp) }),
+      // 📶 The server's own ping to the page, and what the page's frames add on top of it (never under zero: the two are sampled apart).
+      ...(s.srvRtt.length && { srvRtt: median(s.srvRtt), rttOwn: Math.max(0, median(s.rtt) - median(s.srvRtt)) }),
       ...s.ball,
       verdict: !late ? 'clean' : s.own > s.wire * 2 ? 'this machine' : s.wire <= s.own * 2 ? 'both'
         : s.server * 2 > s.wire ? 'the server' : (s.server + s.shared) * 2 > s.wire ? 'every page at once' : 'the wire',

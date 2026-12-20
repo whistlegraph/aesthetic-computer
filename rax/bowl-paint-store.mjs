@@ -8,7 +8,18 @@ import { BowlPaint, PAINT_TILES, V1_TILES } from './bowl-paint.mjs';
 import { originalSamples, projectPainting } from './bowl-samples.mjs';
 import { pageOf, pageTiles, PREVIEW_BYTES, PREVIEW_SIZE, packPage, sampleTile, regionBytes } from './bowl-stream.mjs';
 
-const zip = promisify(gzip),
+// 🧵 One painting job at a time. Lith has two processors. A page that joins asks for every page of the painting at
+// once: four gzip jobs on the pool's four threads with a WebP beside them took both, and the room's clock stood still
+// for up to 0.8 s each time (2026-12-20, `held request:bowl-paint:page` with the thread itself idle). In a line the
+// same work takes one processor and the clock keeps the other; a job that fails does not stop the line.
+let line = Promise.resolve();
+export const paintLine = (job) => {
+  const run = line.then(job, job);
+  line = run.catch(() => {});
+  return run;
+};
+const gz = promisify(gzip),
+  zip = (data, options) => paintLine(() => gz(data, options)),
   unzip = promisify(gunzip);
 const legacy = 'bowl-paint-v1.json.gz';
 const plainText = /^[A-Za-z0-9+/=]*$/; // (base64: nothing JSON would escape)
@@ -17,9 +28,12 @@ const plainText = /^[A-Za-z0-9+/=]*$/; // (base64: nothing JSON would escape)
 // serve the exact same preview grid as gzip, and all authoritative tiles.
 let sharp;
 async function encodeWebP(pixels) {
-  sharp ??= createRequire(new URL('../system/package.json', import.meta.url))('sharp');
-  return sharp(pixels, {raw:{width:PREVIEW_SIZE, height:PREVIEW_SIZE, channels:4}})
-    .webp({quality:85, effort:3}).toBuffer();
+  if (!sharp) {
+    sharp = createRequire(new URL('../system/package.json', import.meta.url))('sharp');
+    sharp.concurrency(1); // (its own threads too: one, for the same reason)
+  }
+  return paintLine(() => sharp(pixels, {raw:{width:PREVIEW_SIZE, height:PREVIEW_SIZE, channels:4}})
+    .webp({quality:85, effort:3}).toBuffer());
 }
 export class BowlPaintStore {
   constructor(directory, platforms = false) {
