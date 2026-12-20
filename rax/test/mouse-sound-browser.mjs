@@ -2,16 +2,19 @@
 // while every AudioParam write is watched for a value that is not finite (one would silence the Mac).
 //   node rax/test/mouse-sound-browser.mjs
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
+import { raxballVoice } from '../raxball-voice.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-mouse-'));
-const app = createRaxServer({ guests: true, stateDir: dir, listHandles: async () => ['jeffrey'],
+const mp3 = readFileSync(new URL('../voice/clips/1-21f76cac.mp3',import.meta.url)).toString('base64');
+const ballVoice = raxballVoice(async () => ({ mp3, starts:[0] }));
+const app = createRaxServer({ ballVoice, guests: true, stateDir: dir, listHandles: async () => ['jeffrey'],
   verifyIdentity: async (token) => ({ handle: token, sub: `account:${token}` }) });
 await app.ready;
 app.server.listen(0, '127.0.0.1');
@@ -38,9 +41,12 @@ try {
     }
     const desc = Object.getOwnPropertyDescriptor(AudioParam.prototype, 'value');
     Object.defineProperty(AudioParam.prototype, 'value', { ...desc, set(v) { w.writes++; if (!Number.isFinite(v)) w.bad.push('value ' + v); desc.set.call(this, v); } });
-    // (headless has no pointer lock: say the canvas holds it while window.__lock is set)
+    // Headless Chrome can also acquire real pointer lock on the first click.
+    // Explicitly release it for the synthetic free-cursor drag.
     const lockDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'pointerLockElement');
-    Object.defineProperty(Document.prototype, 'pointerLockElement', { get() { return window.__lock ? document.querySelector('canvas') : lockDesc.get.call(this); } });
+    Object.defineProperty(Document.prototype, 'pointerLockElement', { get() {
+      return window.__lock == null ? lockDesc.get.call(this) : window.__lock ? document.querySelector('canvas') : null;
+    } });
   });
   await page.goto(`http://127.0.0.1:${app.server.address().port}/?debug`);
   for (const end = Date.now() + 20000; Date.now() < end; await delay(100)) { const s = await page.evaluate(() => window.rax?.state()); if (s?.connected && s.you.seated && s.you.x !== null) break; }

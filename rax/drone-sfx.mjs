@@ -9,6 +9,7 @@
 // consonants, a chirp between words), drawn once a line into a buffer and played through
 // the same panner. No network and no recordings: `LINES` below is all it can say.
 import { heard, sightBus, sightDrop, sightOpen } from './sound-sight.mjs';
+import { validPoint, position } from './spatial-audio.mjs';
 
 // What it says: [the words, how they sound]. Sounds are ARPAbet, a `|` between words.
 export const LINES = {
@@ -233,7 +234,7 @@ function droneVoice(sfx, key, kind) {
   const a = sfx.audio, t = a.currentTime, seed = seedOf(key);
   const pan = a.createPanner(), low = a.createBiquadFilter(), gain = a.createGain(), band = a.createBiquadFilter(), wash = a.createGain(), air = a.createBufferSource();
   const flutter = a.createOscillator(), depth = a.createGain();
-  Object.assign(pan, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, maxDistance: 60, rolloffFactor: 1.4 });
+  Object.assign(pan, { distanceModel: 'inverse', refDistance: 1, maxDistance: 60, rolloffFactor: 1.4 });
   low.type = 'lowpass'; low.frequency.value = 700; low.Q.value = .7;
   gain.gain.value = 0; wash.gain.value = 0; depth.gain.value = 0;
   const rotors = [['sawtooth', 1], ['sawtooth', 1], ['square', .45]].map(([type, level]) => {
@@ -259,7 +260,7 @@ function letGo(sfx, v) {
   const t = sfx.audio?.currentTime || 0;
   for (const g of [v.gain.gain, v.wash.gain, v.depth.gain]) g.setTargetAtTime(0, t, .04);
   for (const src of [...v.rotors, v.flutter, v.air]) src.stop(t + .3);
-  v.air.onended = () => { for (const node of [v.pan, v.low, v.gain, v.band, v.wash, v.depth]) node.disconnect(); };
+  v.air.onended = () => { sfx.spatial.release(v.pan); for (const node of [v.pan, v.low, v.gain, v.band, v.wash, v.depth]) node.disconnect(); };
   voices.delete(v.key); sightDrop(v.key);
   if (told.size > 64) told.clear();
   told.set(v.key, { state: v.state, saidAt: v.saidAt });
@@ -384,15 +385,16 @@ function wristSay(sfx, line, returning, buffer, at = null) {
   const start = Math.max(now, speech.end), src = a.createBufferSource(), gain = a.createGain();
   src.buffer = buffer;
   gain.gain.value = WRIST_VOICE.gain;
-  const L = a.listener, ear = { x: L.positionX?.value, y: L.positionY?.value, z: L.positionZ?.value }, real = (p) => !!p && [p.x, p.y, p.z].every(Number.isFinite);
-  const pan = real(at) && real(ear) && Math.hypot(at.x - ear.x, at.y - ear.y, at.z - ear.z) >= .5 && a.createPanner ? a.createPanner() : null;
+  const distance = validPoint(at) ? sfx.spatial.distance(at) : undefined;
+  const pan = distance >= .5 && a.createPanner ? a.createPanner() : null;
   if (pan) {
-    Object.assign(pan, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: WRIST_VOICE.near, maxDistance: 60, rolloffFactor: WRIST_VOICE.rolloff });
-    if (pan.positionX) { pan.positionX.value = at.x; pan.positionY.value = at.y; pan.positionZ.value = at.z; } else pan.setPosition?.(at.x, at.y, at.z);
+    Object.assign(pan, { distanceModel: 'inverse', refDistance: WRIST_VOICE.near, maxDistance: 60, rolloffFactor: WRIST_VOICE.rolloff });
+    position(pan, at);
+    sfx.spatial.focus(pan, distance, true);
     src.connect(gain).connect(pan).connect(sfx.output);
   } else src.connect(gain).connect(sfx.output);
   speech.sources.add(src);
-  src.onended = () => { speech.sources.delete(src); src.disconnect(); gain.disconnect(); pan?.disconnect(); };
+  src.onended = () => { speech.sources.delete(src); src.disconnect(); gain.disconnect(); pan?.disconnect(); if (pan) sfx.spatial.release(pan); };
   src.start(start);
   speech.end = start + src.buffer.duration + .045;
 }
@@ -429,7 +431,7 @@ export function droneSound(sfx, scene) {
   if (!sfx.ready || !sfx.audio?.createPanner) return;
   const a = sfx.audio, t = a.currentTime, L = a.listener;
   const ear = scene && L.positionX ? { x: L.positionX.value, y: L.positionY.value, z: L.positionZ.value } : null; // (SpatialTones keeps the ear at the eye)
-  if (!ear || ![ear.x, ear.y, ear.z].every(finite)) { for (const v of [...voices.values()]) letGo(sfx, v); return; }
+  if (!validPoint(ear)) { for (const v of [...voices.values()]) letGo(sfx, v); return; }
   const now = finite(scene.now) ? scene.now : performance.now();
   const shown = [];
   for (const d of scene.eyes?.values?.() || []) if (now - d.at < 1500) shown.push({ key: 'eye:' + d.id, kind: 'eye', x: d.x, y: d.y, z: d.z, following: !!d.following, fans: d.lostFans || 0 });
@@ -437,7 +439,7 @@ export function droneSound(sfx, scene) {
   for (const d of scene.devices || []) shown.push({ key: 'device:' + d.seat, kind: 'device', x: d.x, y: d.y, z: d.z, fans: 0 });
   for (const [id, x, y, z, , kind, , , , , , , lostFans] of scene.heads || [])
     if (kind === 'practice-drone' || kind === 'friendly-drone') shown.push({ key: 'head:' + id, kind, x, y, z, fans: lostFans || 0 });
-  const near = shown.filter(d => [d.x, d.y, d.z].every(finite)).map(d => ({ ...d, d: Math.hypot(d.x - ear.x, d.y - ear.y, d.z - ear.z) }))
+  const near = shown.filter(validPoint).map(d => ({ ...d, d: Math.hypot(d.x - ear.x, d.y - ear.y, d.z - ear.z) }))
     .filter(d => d.d < EARSHOT + 2).sort((p, q) => p.d - q.d).slice(0, VOICED);
   const run = scene.training || null;
   if (run) lastRun = run;
@@ -470,11 +472,10 @@ export function droneSound(sfx, scene) {
     if (d.fans > v.fans) wish(v, 'hurt', now);
     v.fans = d.fans;
     // 🛡️ (Inside the ear a sound has no side: HRTF there gives WebKit nothing to stand on, as sfx.mjs SpatialTones guards.)
-    if (d.d < .3 && v.pan.panningModel === 'HRTF') v.pan.panningModel = 'equalpower';
-    else if (d.d > .5 && v.pan.panningModel === 'equalpower') v.pan.panningModel = 'HRTF';
-    if (fresh && v.pan.positionX) { v.pan.positionX.value = d.x; v.pan.positionY.value = d.y; v.pan.positionZ.value = d.z; }
+    if (fresh) position(v.pan, d);
     else if (v.pan.positionX) { set(v.pan.positionX, d.x, t); set(v.pan.positionY, d.y, t); set(v.pan.positionZ, d.z, t); }
     else v.pan.setPosition?.(d.x, d.y, d.z);
+    sfx.spatial.focus(v.pan, d.d, false, .3, .5);
     const h = humOf({ speed: Math.hypot(v.vx, v.vy * .5, v.vz), climb: v.vy, away: v.away, distance: d.d, big: d.kind === 'practice-drone', small: d.kind === 'device', hurt: d.fans, seed: v.seed, talking: now < (v.talkUntil || 0) });
     set(v.rotors[0].frequency, h.pitch, t, .08); set(v.rotors[1].frequency, h.pitch * h.split, t, .08); set(v.rotors[2].frequency, h.pitch / 2, t, .08);
     set(v.low.frequency, h.cutoff, t, .12);

@@ -89,7 +89,7 @@ export function report(grams = 1.5, metres = 1.5, sr = 48000) {
 }
 
 export class SmashSfx {
-  // audio: the page's AudioContext. output(at): the node a sound at { x, y, z } goes to.
+  // output(at, refDistance, end) borrows a spatial bus through the last sample.
   constructor(audio, { output = () => audio.destination, most = 48, master = .5, perBlow = 6 } = {}) {
     Object.assign(this, { audio, output, most, master, perBlow, live: 0, hiss: null });
   }
@@ -102,14 +102,19 @@ export class SmashSfx {
   }
   // A blow, placed at `at`. Returns how many voices it used.
   hit(blow, at = null) {
-    const a = this.audio, t = a.currentTime, s = strike(blow), out = this.output(at);
+    if (this.live >= this.most) return 0;
+    const a = this.audio, t = a.currentTime, s = strike(blow);
+    const modes = s.modes.slice(0, Math.min(this.perBlow, this.most - this.live));
+    const tail = modes.reduce((end, m) => Math.max(end, Math.min(2.5, 6 * m.tau)), Math.max(.002, s.click.seconds) + .01);
+    const out = this.output(at, 2, t + tail);
+    if (!out) return 0;
     let used = 0;
-    for (const m of s.modes.slice(0, this.perBlow)) {
+    for (const m of modes) {
       if (this.live >= this.most || m.level < .004 || m.f > a.sampleRate * .45) break;
       const o = a.createOscillator(), g = a.createGain(), lasts = Math.min(2.5, 6 * m.tau);
       o.frequency.value = m.f; g.gain.setValueAtTime(m.level * this.master, t); g.gain.setTargetAtTime(0, t, m.tau);
       o.connect(g).connect(out); o.start(t); o.stop(t + lasts);
-      this.live++; used++; o.onended = () => { this.live--; };
+      this.live++; used++; o.onended = () => { this.live--; o.disconnect(); g.disconnect(); };
     }
     if (s.click.level > .004 && this.live < this.most) {
       // the click: noise as long as the touch, with nothing under what so short a blow can carry
@@ -117,7 +122,7 @@ export class SmashSfx {
       src.buffer = this.noise(); hp.type = 'highpass'; hp.frequency.value = Math.min(9000, .25 / s.touch);
       g.gain.setValueAtTime(s.click.level * this.master, t); g.gain.exponentialRampToValueAtTime(1e-4, t + lasts);
       src.connect(hp).connect(g).connect(out); src.start(t, Math.random() * .4, lasts + .01);
-      this.live++; used++; src.onended = () => { this.live--; };
+      this.live++; used++; src.onended = () => { this.live--; src.disconnect(); hp.disconnect(); g.disconnect(); };
     }
     return used;
   }
@@ -135,7 +140,11 @@ export class SmashSfx {
     buf.getChannelData(0).set(p.samples);
     const src = a.createBufferSource(), hp = a.createBiquadFilter(), g = a.createGain();
     src.buffer = buf; hp.type = 'highpass'; hp.frequency.value = 65; g.gain.value = this.master;
-    src.connect(hp).connect(g).connect(this.output(at)); src.start();
+    const now = a.currentTime, out = this.output(at, 2, now + buf.duration);
+    if (!out) return p;
+    src.connect(hp).connect(g).connect(out);
+    src.onended = () => { src.disconnect(); hp.disconnect(); g.disconnect(); };
+    src.start(now);
     return p;
   }
   // A gun: its muzzle blast is a small charge, a gram or two of TNT's worth for a rifle.
@@ -157,7 +166,11 @@ export class SmashSfx {
       g.gain.setValueAtTime(peak, t);
       this.lastShot = { g, peak, t: t + .035 };
     } else g.gain.value = levelAtEar;
-    src.connect(hp); last.connect(g).connect(this.output(at, 4)); src.start(t);
+    const out = this.output(at, 4, t + buf.duration / src.playbackRate.value);
+    if (!out) return buf;
+    src.connect(hp); last.connect(g).connect(out);
+    src.onended = () => { src.disconnect(); hp.disconnect(); if (last !== hp) last.disconnect(); g.disconnect(); };
+    src.start(t);
     return buf;
   }
   // The trigger's pressure now (0 to 1), a frame after a shot with `dyn`: the tail follows it. Held, it rings on; let back, it is let down.

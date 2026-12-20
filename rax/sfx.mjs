@@ -5,6 +5,7 @@ import { FlowerMusic } from './flower-music.mjs';
 import { CALL_SECONDS, ROCKET_CALLS } from './rocket-calls.mjs';
 import { rocketPulse } from './rocket-wave.mjs';
 import { isLauncher, ROCKET_SPEED } from './raxette.mjs';
+import { SpatialMixer, finiteAudioValue, validPoint, position } from './spatial-audio.mjs';
 import { WaterSynth, ringDrain, strike, clockBeep } from './water-sfx.mjs';
 import { AudioHealth, LEASE_END_SECONDS, LEASE_FADE_SECONDS, signalProbe } from './audio-health.mjs';
 import { WALK } from './bowl-walk.mjs';
@@ -91,7 +92,6 @@ export function dingNotes(dmg, kill = false) {
   const d = fin(dmg, 34);
   return [{ f: DING_STEPS.find(([under]) => d < under)[1], at: 0, lasts: 0.18 }];
 }
-const validPoint = p => p && [p.x, p.y, p.z].every(v => Number.isFinite(v) && Number.isFinite(Math.fround(v)));
 // 💓 How the body's own heart is heard from where the ear is (2026-12-10, @jeffrey: "can we make the user heartbeat spatial so its not as audible in 3rd person from drone view etc"). `body`: the chest; `ear`: the listener. Within HEART_IN of the chest the ear is in the body: full and in the middle of the head, as before (`place` null). Further out it sounds from the chest through the room's panner (positionedOutput: inverse from 2 m, rolloff 1.4, so about .4 at a third-person boom of 4 m and .15 at 10 m) and fades out between HEART_FADE and HEART_FAR, silent past that. `gain` is that whole falloff (what the panner takes off times the fade), for what the heart does to the mix; `fade` is the part the voices are scaled by, the panner taking the rest. Either point not finite: heard as in the body, as it was. Only finite numbers come out.
 export const HEART_IN = 1.2, HEART_FADE = 16, HEART_FAR = 25;
 export function heartHeard(body, ear) {
@@ -308,6 +308,15 @@ async function protectOutput(audio, input, volume, report, game, clipReady, swap
   return node;
 }
 
+// A pooled panner can outlive thousands of notes. Disconnect each finished
+// input promptly, even if its owner also uses onended to retire a voice.
+function retire(source, ...nodes) {
+  source.addEventListener?.('ended', () => {
+    source.disconnect();
+    for (const node of nodes) node.disconnect();
+  }, {once:true});
+}
+
 function holdGain(param, time) {
   if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(time);
   else {
@@ -428,6 +437,7 @@ export class Sfx {
         this.mix.connect(this.speakerMix);
         this.protected = protectOutput(a, this.paperMix(a, this.speakerMix), volume, count => {
           this.stopped = (this.stopped || 0) + count;
+          this.spatial.protect();
           this.health.count('invalidSamples', count);
           this.health.fault('invalid');
         },
@@ -516,6 +526,7 @@ export class Sfx {
     const t = this.audio.currentTime;
     if (t < this.nextFrame) return;
     this.nextFrame = t + 0.12;
+    this.mixer?.sweep();
     if (!this.masterVolume || this.masterVolume.gain.value >= .0001) this.health.lease(t);
     const g = (this.mix || this.output).gain;
     holdGain(g, t);
@@ -582,6 +593,7 @@ export class Sfx {
         stats = a.playbackStats;
         if (live) { dry = input?.(); heard = output?.(); }
       } catch {}
+      this.mixer?.observe(live, now, stats);
       const problem = this.health.poll({ now, time:t, state, stats,
         path: this.limiter?.port ? 'worklet' : this.limiter ? 'script' : 'pending',
         input:dry, output:heard, bed:live && t - this.bedAt < .4 });
@@ -596,12 +608,22 @@ export class Sfx {
     };
     setInterval(watch, 250);
     // (`raxAudio()` in the console or through acin_app: is the mixer alive, and what has it had to fix.)
-    try { window.raxAudio = () => ({ state: a.state, time: a.currentTime, limiter: this.limiter?.constructor?.name || null, stopped: this.stopped || 0, health:this.health.summary(), recoveries: this.recoveries || [] }); } catch {}
+    try { window.raxAudio = () => ({ state: a.state, time: a.currentTime, limiter: this.limiter?.constructor?.name || null, stopped: this.stopped || 0, health:this.health.summary(), spatial:this.mixer?.snapshot(), recoveries: this.recoveries || [] }); } catch {}
   }
   recovered(why) {
     (this.recoveries ||= []).push({ why, at: new Date().toISOString() });
     if (this.recoveries.length > 20) this.recoveries.shift();
     console.warn('RAX audio recovered:', why);
+  }
+  get spatial() {
+    if (this.mixer?.audio !== this.audio) this.mixer = new SpatialMixer(this.audio, this.health);
+    return this.mixer;
+  }
+  // Callers of this path start finite sounds and never disconnect the bus.
+  effectOutput(at, end, refDistance = 2, output = this.output, rolloff = 1.4, cheap = false) {
+    if (!at) return output;
+    if (sightOpen() && validPoint(at)) heard(null, 'sound', at, .6);
+    return this.spatial.effect(at, output, end, refDistance, rolloff, cheap);
   }
   get ready() {
     return this.audio?.state === 'running' && this.audible();
@@ -615,6 +637,8 @@ export class Sfx {
     volume *= MASTER;
     const a = this.audio,
       t = a.currentTime + at;
+    const output = this.effectOutput(place, t + duration + .02, 2, bus);
+    if (!output) return;
     const o = a.createOscillator(),
       g = a.createGain();
     o.type = type;
@@ -624,9 +648,9 @@ export class Sfx {
     g.gain.exponentialRampToValueAtTime(volume, t + attack);
     if (hold) g.gain.setValueAtTime(volume, t + hold / slow);
     g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-    const output = this.positionedOutput(place, 2, bus);
     if (pan && a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); o.connect(g).connect(p).connect(output); }
     else o.connect(g).connect(output);
+    retire(o, g);
     o.start(t);
     o.stop(t + duration + 0.02);
     return o;
@@ -903,16 +927,18 @@ export class Sfx {
     const buffer = this.rackBuffers?.get(scatter ? 'grate' : 'pipes');
     if (!buffer) return this.shot(arp, scatter, at, dyn);
     const auto = Number.isFinite(arp), audio = this.audio, now = Math.max(audio.currentTime, when);
-    const src = audio.createBufferSource(), gain = audio.createGain(), out = this.positionedOutput(at, 4);
+    const src = audio.createBufferSource(), gain = audio.createGain();
     const rate = (this.rate || 1) * (auto ? 1.4 * 2 ** ([0, 3, 7, 3][arp % 4] / 12) : 1);
     const duration = auto ? Math.min(0.28, buffer.duration / rate) : buffer.duration / rate;
+    const out = this.effectOutput(at, now + duration, 4);
+    if (!out) return;
     src.buffer = buffer;
     src.playbackRate.value = rate;
     gain.gain.value = (auto ? 0.22 : 0.52) * (0.65 + 0.35 * (dyn?.speed ?? 1));
     gain.gain.setValueAtTime(gain.gain.value, now + duration * (auto ? 0.48 : 0.9));
     gain.gain.linearRampToValueAtTime(0, now + duration);
     src.connect(gain).connect(out);
-    src.onended = () => { src.disconnect(); gain.disconnect(); if (out !== this.output && out !== this.silent) out.disconnect(); };
+    retire(src, gain);
     src.start(now);
     src.stop(now + duration);
   }
@@ -988,9 +1014,9 @@ export class Sfx {
       air.start(t, Math.random());
       tones[0].onended = () => {
         gain.disconnect();
-        if (out !== this.output) out.disconnect();
+        this.releasePositioned(out);
         voice.spark?.disconnect();
-        if (voice.source && voice.source !== this.output) voice.source.disconnect();
+        this.releasePositioned(voice.source);
       };
       voice = { tones, gain, out, throat, air, band, breath };
       this.screams.set(key, voice);
@@ -1023,13 +1049,15 @@ export class Sfx {
       if (voice.spark) {
         voice.spark.gain.setTargetAtTime(.022 * MASTER * Math.sin(Math.PI*form)**2, t, .035);
         if (voice.source.positionX && validPoint(tip)) {
+          this.spatial.focus(voice.source, this.spatial.distance(tip));
           for (const axis of ['x','y','z'])
             voice.source['position'+axis.toUpperCase()].setTargetAtTime(tip[axis], t, .018);
         }
       }
     }
-    if (at && voice.out.positionX) {
-      voice.out.positionX.value = at.x; voice.out.positionY.value = at.y; voice.out.positionZ.value = at.z;
+    if (voice.out.positionX && validPoint(at)) {
+      position(voice.out, at);
+      this.spatial.focus(voice.out, this.spatial.distance(at));
     }
     return true;
   }
@@ -1130,7 +1158,8 @@ export class Sfx {
       play(hz*2.71, .5, {type:'sine', volume:volume*(.24 + .14*unit(strength)), attack:.003});
       return;
     }
-    const bus = this.positionedOutput(at, 5, this.environmentOutput());
+    const bus = this.effectOutput(at, this.audio.currentTime + 3.25 / (this.rate || 1) + .02, 5, this.environmentOutput());
+    if (!bus) return;
     // A slowly beating pair under the short, inharmonic attack of the rim.
     this.voice(hz, 3.25, {type:'sine', bus, volume, attack:.006});
     this.voice(hz*1.003, 2.1, {type:'sine', bus, volume:volume*.37, attack:.008});
@@ -1224,12 +1253,13 @@ export class Sfx {
       gain.gain.exponentialRampToValueAtTime(.28 * MASTER, t + attack);
       const out = this.positionedOutput(at, 8);
       src.connect(gain).connect(out);
-      src.onended = () => { shake.stop(); shake.disconnect(); amount.disconnect(); gain.disconnect(); if (out !== this.output) out.disconnect(); };
+      src.onended = () => { shake.stop(); shake.disconnect(); amount.disconnect(); gain.disconnect(); this.releasePositioned(out); };
       src.start(t, .04 + Math.random() * .38); shake.start(t);
       voice = { src, gain, out, pitch, contour, started: t, attack, yelp }; this.screams.set(key, voice);
     }
-    if (at && voice.out.positionX) {
-      voice.out.positionX.value = at.x; voice.out.positionY.value = at.y; voice.out.positionZ.value = at.z;
+    if (voice.out.positionX && validPoint(at)) {
+      position(voice.out, at);
+      this.spatial.focus(voice.out, this.spatial.distance(at));
     }
     const age = t - voice.started, d = unit(depth), rush = unit((speed - 8) / 32);
     const bend = voice.contour === 0 ? .30 * Math.sin(Math.min(age * 3, Math.PI)) :
@@ -1247,7 +1277,9 @@ export class Sfx {
   // (`at`: where in the world, for anyone else's jump: otherHops. Your own is in your head.)
   hop(at = null, pad) {
     if (!this.ready) return;
-    const a = this.audio, t = a.currentTime, o = a.createOscillator(), g = a.createGain(), f = 250 * (0.97 + Math.random() * 0.06);
+    const a = this.audio, t = a.currentTime, out = this.effectOutput(at, t + .13, 3);
+    if (!out) return;
+    const o = a.createOscillator(), g = a.createGain(), f = 250 * (0.97 + Math.random() * 0.06);
     o.type = 'sawtooth';
     o.frequency.setValueAtTime(f, t);
     o.frequency.exponentialRampToValueAtTime(f * 1.55, t + 0.085);
@@ -1259,7 +1291,8 @@ export class Sfx {
       band.type = 'bandpass'; band.frequency.setValueAtTime(hz, t); band.frequency.linearRampToValueAtTime(hz * 1.25, t + 0.09); band.Q.value = q; lift.gain.value = level;
       o.connect(band).connect(lift).connect(g);
     }
-    g.connect(at ? this.positionedOutput(at, 3) : this.output);
+    g.connect(out);
+    retire(o, g);
     o.start(t); o.stop(t + 0.13);
   }
   // Hear the second press once, even when both jumps arrive in one snapshot.
@@ -1303,6 +1336,8 @@ export class Sfx {
   // 🎱 Two heads knock together: a short wooden clack, where they met.
   headBump(at) {
     if (!this.ready) return;
+    const out = this.effectOutput(at, this.audio.currentTime + .09);
+    if (!out) return;
     const a = this.audio, t = a.currentTime, o = a.createOscillator(), g = a.createGain();
     o.type = 'square';
     o.frequency.setValueAtTime(420, t);
@@ -1310,7 +1345,8 @@ export class Sfx {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.12 * MASTER, t + 0.004);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
-    o.connect(g).connect(this.positionedOutput(at));
+    o.connect(g).connect(out);
+    retire(o, g);
     o.start(t);
     o.stop(t + 0.09);
   }
@@ -1419,6 +1455,7 @@ export class Sfx {
     radio.ear?.disconnect();
     radio.wide?.out.disconnect();
     radio.level.disconnect();
+    this.spatial.release(radio.pan);
     radio.pan.disconnect();
   }
   // 🎧 Headphones on (phones.mjs): the wrist radio leaves the room. No panner folding it to one point by the watch: it goes straight into both ears, `PHONES.gain` louder, spread wide (widener) and with its bass up. Taken off, it goes back to the watch.
@@ -1519,24 +1556,26 @@ export class Sfx {
     const gain = (speaker === 'tower' ? .62 : .42) * volume;
     this.radios ||= new Map();
     const old = this.radios.get(speaker);
-    if (!at || !channel || !this.ready || old?.channel !== channel) this.stopRadio(speaker);
-    if (!at || !channel || !this.ready) return;
+    if (!validPoint(at) || !channel || !this.ready || old?.channel !== channel) this.stopRadio(speaker);
+    if (!validPoint(at) || !channel || !this.ready) return;
     const existing = this.radios.get(speaker);
     if (existing) {
       if (existing.volume !== volume) {
         existing.level.gain.setTargetAtTime(gain * (speaker === 'wrist' && this.phonesOn ? PHONES.gain : 1), this.audio.currentTime, .02);
         existing.volume = volume;
       }
-      existing.pan.setPosition(at.x, at.y, at.z);
+      position(existing.pan, at);
+      this.spatial.focus(existing.pan, this.spatial.distance(at), true);
       if (sightOpen()) heard('radio:' + speaker, 'radio', at, existing.playing ? .5 + .5 * volume : .2, { word: channel.label ? 'radio ' + channel.label : '', can: true }); // 👂
       return;
     }
     this.radioRetry ||= new Map();
     if ((this.radioRetry.get(speaker + channel.id) || 0) > performance.now()) return;
     const a = this.audio, pan = a.createPanner(), level = a.createGain();
-    Object.assign(pan, { channelCount: 1, channelCountMode: 'explicit', panningModel: 'HRTF',
+    Object.assign(pan, { channelCount: 1, channelCountMode: 'explicit',
       distanceModel: 'inverse', refDistance: speaker === 'tower' ? 3 : speaker === 'episode-wrist' ? 1.5 : .7, rolloffFactor: 1.25 });
-    pan.setPosition(at.x, at.y, at.z);
+    position(pan, at);
+    this.spatial.focus(pan, this.spatial.distance(at), true);
     // Duplicate mono broadcasts into L/R while retaining native stereo for the wrist scope.
     level.channelCount = 2; level.channelCountMode = 'explicit';
     level.gain.value = gain;
@@ -1578,19 +1617,23 @@ export class Sfx {
     const a = this.audio;
     if (!at) return output;
     if (!validPoint(at)) return (this.silent ||= a.createGain());
-    if (sightOpen()) heard(null, 'sound', at, .6); // 👂 (every one-shot with a place comes through here)
+    if (sightOpen()) heard(null, 'sound', at, .6);
     if (!a.createPanner) return output;
-    // A source inside the listener has no binaural direction.
-    const L = a.listener, lx = L.positionX ? L.positionX.value : NaN, ly = L.positionY ? L.positionY.value : NaN, lz = L.positionZ ? L.positionZ.value : NaN;
-    if (Math.hypot(at.x - lx, at.y - ly, at.z - lz) < 0.05) return output;
+    const distance = this.spatial.distance(at);
+    if (distance < .05) return output;
     const p = a.createPanner();
     this.health.count('panners');
-    // (HRTF, as the room's held tones are (SpatialTones): a sound is heard before, behind, over or under, not only to a side.)
-    Object.assign(p, { panningModel, distanceModel: 'inverse', refDistance, maxDistance: 60, rolloffFactor: 1.4 });
-    if (p.positionX) { p.positionX.value = at.x; p.positionY.value = at.y; p.positionZ.value = at.z; }
-    else p.setPosition?.(at.x, at.y, at.z);
+    Object.assign(p, { distanceModel:'inverse', refDistance, maxDistance:60, rolloffFactor:1.4 });
+    position(p, at);
+    if (panningModel === 'HRTF') this.spatial.focus(p, distance);
     p.connect(output);
     return p;
+  }
+  // An owned output can be the shared mix itself at the listener's centre.
+  releasePositioned(out) {
+    if (!out?.panningModel) return;
+    this.spatial.release(out);
+    out.disconnect();
   }
   speakerTime(now) {
     return speakerTime(this.audio, this.limiter?.bufferSize || 128, now);
@@ -1608,13 +1651,13 @@ export class Sfx {
     const began = when ?? (stress == null ? a.currentTime + .03 : harmonyTime(this, a.currentTime + stress) - stress);
     src.buffer = buffer;
     gain.gain.value = 0.9 * MASTER * volume;
-    if (pan) Object.assign(pan, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance, maxDistance: 80, rolloffFactor: 1.2 });
+    if (pan) Object.assign(pan, { distanceModel: 'inverse', refDistance, maxDistance: 80, rolloffFactor: 1.2 });
     const place = (p) => {
       if (!pan) return;
       const L = a.listener, ear = { x: L.positionX ? L.positionX.value : NaN, y: L.positionY ? L.positionY.value : NaN, z: L.positionZ ? L.positionZ.value : NaN };
       if (!validPoint(p) || (validPoint(ear) && Math.hypot(p.x - ear.x, p.y - ear.y, p.z - ear.z) < 0.5)) p = validPoint(ear) ? ear : { x: 0, y: 0, z: 0 };
-      if (pan.positionX) { pan.positionX.value = p.x; pan.positionY.value = p.y; pan.positionZ.value = p.z; }
-      else pan.setPosition?.(p.x, p.y, p.z);
+      position(pan, p);
+      this.spatial.focus(pan, this.spatial.distance(p), true, .5, .55);
     };
     place(at);
     src.connect(gain);
@@ -1645,6 +1688,7 @@ export class Sfx {
       over = true;
       this.scheduledSpeech.delete(voice);
       src.disconnect(); gain.disconnect(); pan?.disconnect();
+      if (pan) this.spatial.release(pan);
     };
     src.start(began);
     if (when != null) this.scheduledSpeech.add(voice);
@@ -1667,6 +1711,10 @@ export class Sfx {
     g.gain.exponentialRampToValueAtTime(unit(volume) * MASTER * (at ? 2.2 : 1), a.currentTime + 0.01);
     const out = this.positionedOutput(at);
     o.connect(g).connect(out);
+    o.onended = () => {
+      o.disconnect(); g.disconnect();
+      this.releasePositioned(out);
+    };
     o.start();
     let gone = false;
     return {
@@ -1771,21 +1819,24 @@ export class Sfx {
     volume *= MASTER;
     const a = this.audio,
       t = a.currentTime + at;
-    const buffer = a.createBuffer(1, Math.ceil(a.sampleRate * duration), a.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    const output = this.effectOutput(place, t + duration, 2, bus);
+    if (!output) return;
     const src = a.createBufferSource(),
       filter = a.createBiquadFilter(),
       g = a.createGain();
-    src.buffer = buffer;
+    // Start each burst at its own phase in the shared white noise.
+    src.buffer = this.goreNoise();
+    src.loop = true;
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(from, t);
     filter.frequency.exponentialRampToValueAtTime(to, t + duration);
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(Math.max(0.0001, volume), t + Math.min(0.002, duration / 4));
     g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-    src.connect(filter).connect(g).connect(this.positionedOutput(place,2,bus));
-    src.start(t);
+    src.connect(filter).connect(g).connect(output);
+    retire(src, filter, g);
+    src.start(t, Math.random() * src.buffer.duration);
+    src.stop(t + duration);
   }
 
   volumeTick(percent, direction) {
@@ -1914,7 +1965,6 @@ export class Sfx {
     if (!buffer) return;
     const t = a.currentTime;
     const bus = this.environmentOutput();
-    const out = this.positionedOutput(hit,2,bus,detail || d>10 ? 'equalpower' : 'HRTF');
     const source = a.createBufferSource(), gain = a.createGain();
     source.buffer = buffer;
     if (!detail) {
@@ -1923,12 +1973,10 @@ export class Sfx {
     }
     gain.gain.setValueAtTime(0,t);
     gain.gain.linearRampToValueAtTime(near*MASTER,t+.004);
+    const out = this.effectOutput(hit, t + buffer.duration / source.playbackRate.value, 2, bus, 1.4, detail || d > 10);
+    if (!out) return;
     source.connect(gain).connect(out);
-    source.onended = () => {
-      source.disconnect();
-      gain.disconnect();
-      if (out!==bus) out.disconnect();
-    };
+    retire(source, gain);
     source.start(t);
   }
   bubbles(hit) {
@@ -2097,14 +2145,14 @@ export class Sfx {
     this.clockTick = key;
     if (tick.beat > .3) return;
     const bus = this.environmentOutput(), out = this.positionedOutput({x:0,y:.1,z:0}, 5, bus);
-    strike(this.audio, out, (tick.left <= 5 ? .085 : .06)*MASTER, clockBeep(tick.left), () => { if (out !== bus) out.disconnect(); });
+    strike(this.audio, out, (tick.left <= 5 ? .085 : .06)*MASTER, clockBeep(tick.left), () => this.releasePositioned(out));
   }
   drain({age, cycle}) {
     // A resumed tab or a late join hears only the flow already in progress.
     if (this.ready && age >= DRAIN_AT && age < DRAIN_AT+.35 && cycle !== this.bellCycle) {
       this.bellCycle = cycle;
       const bus = this.environmentOutput(), out = this.positionedOutput({x:0,y:.02,z:0}, 4, bus);
-      ringDrain(this.audio, out, .12*MASTER, () => { if (out !== bus) out.disconnect(); });
+      ringDrain(this.audio, out, .12*MASTER, () => this.releasePositioned(out));
     }
     const left = WASH_END - age;
     if (!this.ready || age <= DRAIN_AT || left < .08) return;
@@ -2128,7 +2176,7 @@ export class Sfx {
         source.disconnect();
         filter.disconnect();
         gain.disconnect();
-        if (voice.out !== this.environment) voice.out?.disconnect();
+        this.releasePositioned(voice.out);
         if (this.drainVoice?.source === source) this.drainVoice = null;
       };
       source.start(t, age%source.buffer.duration);
@@ -2459,7 +2507,7 @@ export class Sfx {
   // (null until smash-sfx.mjs has come and the page has made a sound)
   smash() {
     if (!Smash || !this.ready) return null;
-    return (this.smashed ||= new Smash.SmashSfx(this.audio, { output: (at, refDistance) => this.positionedOutput(at, refDistance), most: 20, perBlow: 4, master: 0.1 * MASTER }));
+    return (this.smashed ||= new Smash.SmashSfx(this.audio, { output: (at, ref, end) => this.effectOutput(at, end, ref), most: 20, perBlow: 4, master: 0.1 * MASTER }));
   }
   blast() {
     this.duckEnvironment();
@@ -2470,7 +2518,8 @@ export class Sfx {
   // shock has a sharp leading edge and a longer bass reflection off stone.
   rocketLaunch(at) {
     if (!this.ready) return;
-    const bus=this.positionedOutput(at,7);
+    const bus=this.effectOutput(at, this.audio.currentTime + .52 / (this.rate || 1) + .02, 7);
+    if (!bus) return;
     this.duckEnvironment();
     this.voice(138,.28,{bus,slide:.33,volume:.13,attack:.003});
     this.noise(.095,{bus,from:6300,to:710,volume:.12});
@@ -2489,7 +2538,7 @@ export class Sfx {
       motors.delete(id);
     }
     for (const r of shots) {
-      if (!isLauncher(r.weaponId)) continue;
+      if (!isLauncher(r.weaponId) || !validPoint(r) || !validPoint(r.dir)) continue;
       let m=motors.get(r.id);
       if (!m) {
         const src=a.createBufferSource(), filter=a.createBiquadFilter(), amp=a.createGain();
@@ -2501,7 +2550,7 @@ export class Sfx {
         src.start(t); src.stop(t+3.15);
         src.onended=()=>{
           src.disconnect(); filter.disconnect(); amp.disconnect();
-          if (pan.positionX) pan.disconnect();
+          this.releasePositioned(pan);
           if (motors.get(r.id)===m) motors.delete(r.id);
         };
         m={src,filter,amp,pan,born:t};
@@ -2513,6 +2562,7 @@ export class Sfx {
       const whistle=1430+195*rocketPulse((t-m.born)*(this.rate || 1));
       m.filter.frequency.setTargetAtTime(whistle/(1-approach/343),t,.014);
       if (m.pan.positionX) {
+        this.spatial.focus(m.pan, Math.hypot(dx,dy,dz));
         m.pan.positionX.setTargetAtTime(r.x,t,.012);
         m.pan.positionY.setTargetAtTime(r.y,t,.012);
         m.pan.positionZ.setTargetAtTime(r.z,t,.012);
@@ -2573,7 +2623,8 @@ export class Sfx {
   }
   rocketBlast(at) {
     if (!this.ready) return;
-    const bus=this.positionedOutput(at,10);
+    const bus=this.effectOutput(at, this.audio.currentTime + .92 / (this.rate || 1) + .02, 10);
+    if (!bus) return;
     this.duckEnvironment();
     this.smash()?.blast({kg:1.2,metres:5},at);
     this.rocketResonance(at,bus);
@@ -2839,7 +2890,8 @@ export class Sfx {
   // soft edge still excites the high modes. The centre moves more mass.
   padStrike(place,hz,strength,impact,bus) {
     if (!this.ready) return;
-    bus ??= this.positionedOutput(place,3);
+    bus ??= this.effectOutput(place, this.audio.currentTime + .72 / (this.rate || 1) + .02, 3);
+    if (!bus) return;
     // The voice drops with pressure. Keep the ring below its consonants,
     // especially where the thin rim used to drown them out.
     const rim=1-unit(strength);
@@ -2886,7 +2938,8 @@ export class Sfx {
       // One spatial source for the strike, compressed air and resonating
       // shell. A dribble stays light, a hard shot rings across the bowl.
       const hit = Math.min(1, Math.hypot(vx, vy, vz) / 13);
-      const bus = this.positionedOutput(place, 4);
+      const bus = this.effectOutput(place, this.audio.currentTime + .25 / (this.rate || 1) + .02, 4);
+      if (!bus) return;
       this.noise(.046,{bus, volume:.064+.115*hit, from:2300+4400*hit, to:420});
       this.voice(173+68*hit,.16+.085*hit,{bus,volume:.11+.137*hit,sweep:.065,slide:.39,
         attack:.002,hold:.017,type:'sine'});
@@ -2923,10 +2976,8 @@ export class Sfx {
     this.goreEnds = (this.goreEnds || []).filter((end) => end > t);
     if (!always && this.goreEnds.length >= GORE_VOICES) return null;
     this.goreEnds.push(t + seconds);
-    const out = this.positionedOutput(at);
-    // (Heard across a roof: it falls away with distance more gently than a held tone does. A drop's tick is not worth HRTF.)
-    if ('refDistance' in out) { out.refDistance = 4; out.rolloffFactor = 1; if (cheap) out.panningModel = 'equalpower'; }
-    return out;
+    // The longest final thump can outlast the impact by 50 ms.
+    return this.effectOutput(at, t + seconds + .05, 4, this.output, 1, cheap);
   }
   // (One second of white noise, made once: every wet sound is a filtered stretch of it from a different place.)
   goreNoise() {
@@ -2954,6 +3005,7 @@ export class Sfx {
       lfo.start(t); lfo.stop(t + seconds + 0.03);
     }
     src.connect(filter).connect(g).connect(out);
+    retire(src, filter, g);
     src.start(t, Math.random() * 0.8); src.stop(t + seconds + 0.03);
   }
   // A thump: one oscillator that falls (or, a bubble, rises) from `from` to `to`.
@@ -2966,6 +3018,7 @@ export class Sfx {
     g.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume * MASTER), t + 0.005);
     g.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
     o.connect(g).connect(out);
+    retire(o, g);
     o.start(t); o.stop(t + seconds + 0.03);
   }
   // 💥 A body (or a head) comes apart: a low thump, a squelch over it (two bands of noise, shaken, falling), and two bubbles after. `size`: 1 a body, less a head.
@@ -3033,6 +3086,7 @@ export class Sfx {
     if (!this.ready) return;
     const hard = unit(impactSpeed / 100, 0.82);
     const out = this.goreOut(at, 0.6, { always: true }), t = this.audio.currentTime;
+    if (!out) return;
     this.thump(out, t, 0.19 + 0.23 * hard, 108, 38, 0.09 + 0.24 * hard);
     this.thump(out, t, 0.08 + 0.06 * hard, 210, 70, 0.06 + 0.14 * hard, 'triangle');
     // A broad midrange slap carries the impact on laptop speakers.
@@ -3120,7 +3174,10 @@ export class Sfx {
       this.voice(hz * 1.5, .065 - .039 * drive, {type:'triangle', slide:.55, attack, hold:sustain(.008), volume:(.009 + .028 * drive) * level, place, bus});
       this.voice(hz * .84, tail * .8, {type:'sine', slide:floor/hz, sweep:sweep * .8, attack, hold:sustain(.031), volume:(.044 + .028 * drive) * level, at:dub, place, bus});
     }
-    if (inhale && effort > 0.15) this.wet(this.positionedOutput(place), this.audio.currentTime, 0.48, { from: 760, to: 1280, q: 0.6, volume: 0.018 * effort * fade, attack: 0.14 });
+    if (inhale && effort > 0.15) {
+      const breath = this.effectOutput(place, now + .51);
+      if (breath) this.wet(breath, now, .48, { from:760, to:1280, q:.6, volume:.018 * effort * fade, attack:.14 });
+    }
   }
   promptDing() {
     this.voice(784,.32,{pan:-.85,volume:.055,type:'sine',attack:.004,hold:.035});
@@ -3209,6 +3266,7 @@ export class SpatialTones {
     this.sfx = sfx;
     this.max = voices;
     this.voices = new Map();
+    this.targets = new WeakMap();
   }
   update(sources, listener, time, beat = 0) {
     const a = this.sfx.audio;
@@ -3224,13 +3282,16 @@ export class SpatialTones {
     // was queued before, so automation timelines never pile up (WebKit keeps
     // them, and a long timeline costs on every frame) (2026-11-08).
     const glide = (param, value, k, eps) => {
-      if (!param || Math.abs(param.value - value) < eps) return;
+      // Compare with the last destination. The current value is still
+      // sliding toward it and would enqueue the same ramp every frame.
+      if (!param || Math.abs((this.targets.get(param) ?? param.value) - value) < eps) return;
+      this.targets.set(param, value);
       param.cancelScheduledValues(t);
       param.setTargetAtTime(value, t, k);
     };
     const set = (param, value) => glide(param, value, 0.05, 0.01);
     // Keep the last horizontal heading at the poles and rotate up with forward.
-    if (!validPoint(listener) || ![listener.fx, listener.fy, listener.fz].every(Number.isFinite)) { this.silence(); return; }
+    if (!validPoint(listener) || ![listener.fx, listener.fy, listener.fz].every(finiteAudioValue)) { this.silence(); return; }
     this.sfx.ear = { x: listener.x, y: listener.y, z: listener.z }; // (💓 where the ear is going, not where the slid listener has got to: Sfx.vitals)
     let { fx, fy, fz } = listener;
     const level = Math.hypot(fx, fz), heading = level > 1e-3 ? [fx / level, fz / level] : this.heading || [0, -1];
@@ -3238,7 +3299,7 @@ export class SpatialTones {
     const tip = hold(fy / (Math.hypot(fx, fy, fz) || 1), [-1, 1]), flat = Math.sqrt(1 - tip * tip);
     fx = heading[0] * flat; fy = tip; fz = heading[1] * flat;
     let ux = -fy * heading[0], uy = flat, uz = -fy * heading[1];
-    if (listener.up?.length === 3 && listener.up.every(Number.isFinite)) {
+    if (listener.up?.length === 3 && listener.up.every(finiteAudioValue)) {
       const [x, y, z] = listener.up;
       const dot = x * fx + y * fy + z * fz;
       const length = Math.hypot(x - dot * fx, y - dot * fy, z - dot * fz);
@@ -3277,13 +3338,17 @@ export class SpatialTones {
           gain = a.createGain(),
           pan = a.createPanner();
         osc.type = s.wave;
-        pan.panningModel = s.d < 0.05 ? 'equalpower' : 'HRTF';
+        position(pan, s);
         pan.distanceModel = 'inverse';
         pan.refDistance = 2;
         pan.maxDistance = 45;
         pan.rolloffFactor = 1.3;
         gain.gain.value = 0;
         osc.connect(gain).connect(pan).connect(this.out);
+        osc.onended = () => {
+          osc.disconnect(); gain.disconnect(); pan.disconnect();
+          this.sfx.spatial.release(pan);
+        };
         osc.start();
         v = { osc, gain, pan, wave: s.wave };
         this.voices.set(s.key, v);
@@ -3297,8 +3362,7 @@ export class SpatialTones {
       glide(v.gain.gain, level, 0.008, 0.0005);
       glide(v.osc.frequency, hold(s.frequency(time, beat), [20, 4000], 220), 0.004, 0.25);
       // Direction is undefined inside the listener. Hysteresis avoids toggling at its edge.
-      if (s.d < 0.05 && v.pan.panningModel === 'HRTF') v.pan.panningModel = 'equalpower';
-      else if (s.d > 0.10 && v.pan.panningModel === 'equalpower') v.pan.panningModel = 'HRTF';
+      this.sfx.spatial.focus(v.pan, s.d);
       if (v.pan.positionX) {
         set(v.pan.positionX, s.x);
         set(v.pan.positionY, s.y);

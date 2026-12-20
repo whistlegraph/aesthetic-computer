@@ -46,7 +46,7 @@ export const browserModules = [
   'touch', 'touch-art',
   'gyro',
   'immersive',
-  'sfx',
+  'sfx', 'spatial-audio',
   'water-sfx',
   'mouse-sound', // 🖱️ the mouse heard (client.mjs)
   'highlight',

@@ -8,7 +8,8 @@ import { createRaxServer } from '../server.mjs';
 
 const rows = [], errors = [];
 const script = process.env.RAX_SCRIPT_AUDIO === '1';
-const app = createRaxServer({guests:true, listHandles:async()=>[], diagnosticsEnabled:true,
+const app = createRaxServer({guests:true, listHandles:async()=>['tester'], diagnosticsEnabled:true,
+  verifyIdentity:async token=>({handle:token, sub:'test:'+token}),
   diagnosticWrite:row=>rows.push(row)});
 let browser;
 try {
@@ -19,9 +20,11 @@ try {
   browser = await chromium.launch({args:['--disable-webgl','--autoplay-policy=no-user-gesture-required']});
   const page = await browser.newPage({viewport:{width:800,height:450}});
   page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(()=>{ window.acTOKEN='tester'; });
   if (script) await page.addInitScript(()=>Object.defineProperty(AudioContext.prototype,'audioWorklet',{value:null}));
   await page.goto(base + '/?debug');
-  await page.waitForFunction(()=>window.rax?.state().you && window.raxSfx);
+  // A key on the guest title can be consumed before the mixer wakes.
+  await page.waitForFunction(()=>window.rax?.state().you?.seated && window.raxSfx);
   await page.keyboard.press('KeyZ');
   await page.waitForFunction(()=>window.raxSfx?.limiter && raxAudio().health?.state==='running' &&
     raxAudio().health.path!=='pending');

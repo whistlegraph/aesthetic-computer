@@ -1038,6 +1038,16 @@ can register even when the gap is under 50 ms.
 
 ## Operational diagnostics
 
+After audio starts, `window.raxAudio()?.spatial` shows local mixer counts.
+Up to eight fixed points and twelve independently positioned sources use
+HRTF. Nearby effects, speech and radio have reserved capacity. Repeated
+underruns switch the mix to stereo panning for five seconds. Continued
+underruns or a lagging audio clock also limit new effects. `skipped` counts
+refused layers.
+Run `node --test rax/test/spatial-audio.test.mjs` for allocation and recovery
+checks. `RAX_SPATIAL_STRESS=1 node rax/test/spatial-audio-browser.mjs`
+checks both ears and runs a muted twelve-second burst test.
+
 Set `RAX_DIAGNOSTICS=1` on the game server to enable private structured journal
 records prefixed `rax.diagnostic`. Off by default; nothing goes to PostHog.
 The welcome message enables the matching client sampler. Visible clients send
