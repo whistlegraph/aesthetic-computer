@@ -8,6 +8,8 @@ import { PROTOCOL, HOME_ROOM } from '../world.mjs';
 import { tide, SEA_PERIOD, WASH_AT } from '../bowl-ship.mjs';
 import { LocalBowlPaint, PAINT_TILE } from '../bowl-paint.mjs';
 import { openBowl, loadBowl } from '../bowl-stream.mjs';
+import { padMounts } from '../bell-grip.mjs';
+import { glowStones, underLight } from '../glow-stones.mjs';
 
 async function until(check) {
   const deadline = Date.now() + 5000;
@@ -183,6 +185,20 @@ test('live strokes pass an unacknowledged bulk tile and legacy viewers still con
     assert.ok(!matches(view.paint));
     ws.pong(view.ping);
     await until(() => matches(view.paint) && matches(legacy.paint));
+    // A fan landing on the walkway changes the light at a player's feet
+    // identically for a viewer replaying the stroke and one receiving RGBA.
+    const pads=padMounts(), key=pads[0];
+    key.held=1;
+    const spill=paint=>{
+      const rgb=[0,0,0];
+      assert.ok(underLight(rgb,glowStones()(2,pads,0,paint),key.x,key.y+.3,key.z));
+      return rgb;
+    };
+    const dry=spill(view.paint);
+    map.spray(null,{x:key.x,z:key.z,pressure:.65,size:2,fan:1,angle:0},0x1030ff,63,7.5);
+    await until(()=>matches(view.paint) && matches(legacy.paint));
+    assert.ok(spill(view.paint)[2]>dry[2]);
+    assert.deepEqual(spill(view.paint),spill(legacy.paint));
     assert.equal(legacy.strokes.length, 0);
     for (const [id,t] of map.tiles) for (const peer of [view,legacy])
       assert.deepEqual(peer.paint.tiles.get(id).bytes, t.bytes);
@@ -260,12 +276,15 @@ async function streamingRoom(t, intercept, interceptPreview) {
     await app.close();
   });
   await app.ready;
-  app.server.removeListener('request', app.handle);
+  // The server measures request time in a wrapper around app.handle.
+  // Intercept that listener so each download has only one response.
+  const [serve]=app.server.listeners('request');
+  app.server.removeListener('request',serve);
   app.server.on('request', (req, res) => {
     if (req.url.includes('/preview/') && interceptPreview?.(res)) return;
     const page = /\/page\/(\d+)\//.exec(req.url);
     if (page && intercept(Number(page[1]), res)) return;
-    void app.handle(req, res);
+    void serve(req, res);
   });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');

@@ -15,7 +15,10 @@ const pages = [], held = [], errors = [], replies = [], patches = [], requests =
 let browser, watcher, hold = true, previews = 0, webp = 0, corrupt = false, decoder;
 try {
   await app.ready;
-  app.server.removeListener('request', app.handle);
+  // The server measures request time in a wrapper around app.handle.
+  // Intercept that listener so each download has only one response.
+  const [serve]=app.server.listeners('request');
+  app.server.removeListener('request',serve);
   app.server.on('request', (req, res) => {
     const page = /\/bowl-paint\/.*\/page\/(\d+)\//.exec(req.url);
     if (req.url.includes('/preview/')) previews++;
@@ -27,11 +30,11 @@ try {
       pages.push(Number(page[1]));
       if (req.url.includes('/since/')) patches.push(req.url.split('/since/')[1]);
       if (hold) {
-        held.push(() => app.handle(req, res));
+        held.push(() => serve(req, res));
         return;
       }
     }
-    void app.handle(req, res);
+    void serve(req, res);
   });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
