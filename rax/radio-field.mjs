@@ -4,6 +4,19 @@ export const RADIO_RADIUS = 5.5;
 // The bass advances 18 cycles for every 25 carrier cycles.
 export const radioClock = seconds => seconds % (25 * 2 * Math.PI / 6);
 
+// Keep steady long-distance play quiet. The meter still shows the raw link,
+// and the speaker's bass drives its own field independently of interference.
+function interference(value, floor) {
+  const t = Math.max(0, Math.min(1, (value - floor) / (1 - floor)));
+  return .45 * t * t * (3 - 2 * t);
+}
+
+export function radioFeedback(link) {
+  if (!link) return null;
+  const delay = interference(link.delay, .3), uneven = interference(link.uneven, .14);
+  return delay || uneven ? { delay, uneven } : null;
+}
+
 export function projectRadio(camera, radio) {
   const wide = camera.card ? camera.stretch || 1 : 1;
   const radioProject = [(camera.shiftX || 0) / (camera.sx * wide), (camera.shiftY || 0) / (camera.sy * wide),

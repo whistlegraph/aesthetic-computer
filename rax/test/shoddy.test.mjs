@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Connection } from '../connection.mjs';
+import { radioFeedback } from '../radio-field.mjs';
 
 test('a good line is not shoddy; a late, uneven or slow one is', () => {
   const c = new Connection();
@@ -44,4 +45,28 @@ test('radio separates latency, queued sends and stale updates from irregular tim
   assert.equal(read(4000).label, 'STALLED', 'a first echo that never returns');
   c.reset();
   assert.equal(read(5000).label, '...');
+});
+
+test('the radio stays quiet at 200 ms without hiding ping, then eases in below half gain', () => {
+  const c = new Connection();
+  c.snapshot(0, 0);
+  c.rtt = 200;
+  c.arrivalJitter = 16;
+  const steady = Object.freeze(c.state(0, true));
+  assert.equal(steady.label, '200 MS');
+  assert.ok(steady.delay > .25 && steady.uneven > .1);
+  assert.equal(radioFeedback(steady), null);
+  assert.equal(radioFeedback(null), null);
+  c.arrivalJitter = 40;
+  const crackle = radioFeedback(c.state(0, true));
+  assert.equal(crackle.delay, 0);
+  assert.ok(crackle.uneven > .05 && crackle.uneven < .25);
+  c.arrivalJitter = 0;
+  c.rtt = 340;
+  const late = radioFeedback(c.state(0, true));
+  assert.ok(late.delay > .05 && late.delay < .25);
+  assert.equal(late.uneven, 0);
+  const stalled = radioFeedback(c.state(1800, true));
+  assert.ok(stalled.delay > late.delay && stalled.delay < .5);
+  assert.equal(stalled.uneven, 0);
 });

@@ -1288,8 +1288,9 @@ Beside ping, two twelve-pixel rows show the measured link to the game server.
 The upper row shortens with round-trip delay, stale updates, overdue echoes or a
 send backlog. The lower row shortens with uneven echo or world-update timing.
 Debug shows both jitter readings, the age of the latest update and queued bytes.
-Delay adds sparse amber lines and a quiet low G. Uneven delivery adds blue
-speckles, crackle and a fluttering fifth. A healthy link is quiet. STALLED and
+A steady 200 ms connection stays quiet. Longer delays gradually bring in
+amber lines and a low G. Pronounced jitter adds soft blue speckles, crackle
+and a fluttering fifth. STALLED and
 OFFLINE distinguish an unresponsive link from a closed socket.
 
 Oskiewar's inspected combat lane uses delayed-input rollback, redundant pad history,

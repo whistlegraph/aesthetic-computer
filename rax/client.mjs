@@ -90,6 +90,7 @@ import { bodyBox, direction, rayBox, airSprayPoint, wallDistance, surfaceHit, wa
 import { createView } from './view.mjs';
 import { compactCommand, movementChannel } from './movement-channel.mjs';
 import { Connection } from './connection.mjs';
+import { radioFeedback } from './radio-field.mjs';
 import { RoomRecovery } from './reconnect.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
 import { wristVideo } from './reel-player.mjs';
@@ -10491,7 +10492,7 @@ function step(now, xr) {
   const sampleStamp = seat >= 0 && connected && sheetOpen && !plan.replaying && now - stampAt >= 125;
   if (sampleStamp) stampAt = now;
   const link = (sheetOpen || (blueprint && statsShown)) ? connection.state(now, ws?.readyState === WebSocket.OPEN, ws?.bufferedAmount || 0) : null;
-  const radio = sheetOpen && link && ws?.readyState === WebSocket.OPEN && link.snapshotAge !== null && !down && !document.hidden ? link : null;
+  const radio = sheetOpen && link && ws?.readyState === WebSocket.OPEN && link.snapshotAge !== null && !down && !document.hidden ? radioFeedback(link) : null;
   sfx.shoddy(radio);
   const pointer = pointerSource === 'mouse' && !locked() ? mouseAt : null;
   const caps = shownButtons();
