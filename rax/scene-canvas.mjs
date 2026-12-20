@@ -5,6 +5,7 @@ import { BANK_LAYER } from './bank-reflection.mjs';
 import { DECK_MIRROR_LAYER } from './platform-material.mjs';
 import { flagstoneGround } from './flagstones.mjs';
 import { stoneGlow, unlit } from './bowl-light.mjs';
+import { GLOW_INK } from './skate-bowl.mjs';
 import { PAINT_SIZE, PAINT_TILE, PAINT_PAD, keyOf } from './bowl-paint.mjs';
 import { groundScale } from './bowl-surface.mjs';
 import { BankGrain, canvasInk, paintUniforms, PAINT_VECTORS, isSprayInk } from './bowl-texture.mjs';
@@ -52,9 +53,10 @@ export class CanvasScene {
   paintFx = new Float32Array(PAINT_VECTORS*4);
   sample = new Float32Array(4);
   bankGrain = new BankGrain();
-  setBowlPaint(source, drop) {
+  setBowlPaint(source, drop, darkness = 0) {
     const settled = this.bowlPaint===source && this.paintGeneration===source?.generation;
     this.bowlPaint=source;
+    this.darkness=darkness;
     this.paintGeneration=source?.generation;
     paintUniforms(this.paintFx, source, drop);
     this.movingInk = this.paintFx[0] > 0 || this.paintFx[2] < 1;
@@ -259,7 +261,7 @@ export class CanvasScene {
           let r = (u * ar + v * br + w * cr - 2 * opacityMark) * 255;
           let g = (u * ag + v * bg + w * cg - screenMark - portalBit) * 255;
           let bl = (u * ab + v * bb + w * cb - blueMark) * 255;
-          let alpha = materialAlpha;
+          let alpha = materialAlpha, phosphor = 0;
           if (smoke) {
             cloudPixel(flow, strength, g / 255, bl / 255, x, y, smokeColor);
             alpha = smokeColor[3];
@@ -329,11 +331,14 @@ export class CanvasScene {
                   const ink = this.sample;
                   canvasInk(ink,this.paintFx,pigment,id,x,y,tile.bytes,k);
                   const a=ink[3]/255;
+                  if (this.darkness && (ink[0]<<16 | ink[1]<<8 | ink[2])===GLOW_INK) phosphor=this.darkness*a;
                   r+=(ink[0]-r)*a; g+=(ink[1]-g)*a; bl+=(ink[2]-bl)*a;
                 } else {
                   const b=onStone ? tile.bytes : this.bankGrain.read(id,tile);
                   const a=b[k+3]/255;
-                  if (!onStone && a && isSprayInk(b[k]<<16 | b[k+1]<<8 | b[k+2])) {
+                  const rgb=b[k]<<16 | b[k+1]<<8 | b[k+2];
+                  if (!onStone && rgb===GLOW_INK) phosphor=this.darkness*a;
+                  if (!onStone && a && isSprayInk(rgb)) {
                     const seed = ((x*173+y*997+x*y*29)&255)/255;
                     const band = .5+.5*Math.sin(.113*x+.183*y);
                     const tint = .66+.3*band+.22*seed;
@@ -360,6 +365,13 @@ export class CanvasScene {
           } else if ((night || game) && z>=-.5 && !screenMark) {
             r*=1-.31*night; g*=1-.25*night; bl*=1-.085*night;
             if (stonePaint) { r+=glow[0]; g+=glow[1]; bl+=glow[2]; }
+          }
+          // Keep the luminous core on machines without filtered GPU textures.
+          if (phosphor) {
+            const hot=phosphor*phosphor;
+            r+=(18+193*hot-r)*phosphor;
+            g+=(255-g)*Math.min(1,1.6*phosphor);
+            bl+=(92+135*hot-bl)*phosphor;
           }
           depthBuffer[index] = z;
           if (keepNear) worldNear[index] = z < -.5 || screenMark ? -1 : invZ;

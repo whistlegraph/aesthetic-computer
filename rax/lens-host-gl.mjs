@@ -26,7 +26,7 @@ import { LIGHT_FLOATS } from './light-volume.mjs';
 import { lightVertexGL, lightFragmentGL, padShader, PAD_UV } from './light-shader.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
 import { groundScaleShader } from './bowl-surface.mjs';
-import { BowlUploads, sprayShader, PAINT_VECTORS, bowlInkShader } from './bowl-texture.mjs';
+import { BowlUploads, sprayShader, PAINT_VECTORS, bowlInkShader, glowShader, GLOW_SIZE } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 import { replayScene, uploadLensGeometry, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
@@ -70,6 +70,8 @@ void main() {
 // green over 3.5 is a screen's pixel, blue over 7.5 wears a texture.)
 const WORLD_FRAGMENT = `#version 300 es
 precision highp float;
+// The pigment grain hash needs 32-bit unsigned arithmetic.
+precision highp int;
 precision highp sampler2DArray;
 in vec3 vColor;
 in vec4 vTex;
@@ -84,7 +86,8 @@ uniform int roof;
 uniform bool mirrorReady;
 uniform vec4 glassCrop; // 🪞 (glass.mjs glassCrop)
 uniform sampler2D mirrorPicture;
-uniform sampler2D bowlPigment;
+uniform highp sampler2D bowlPigment;
+uniform highp sampler2D glowMap;
 uniform float washMix, flakeTime;
 uniform vec4 paintFx[${PAINT_VECTORS}];
 uniform sampler2D deckPigment;
@@ -166,8 +169,10 @@ ${cloudShader(false)}
 ${oceanShader(false)}
 ${seaWireShader(false)}
 ${bowlInkShader(false)}
+${glowShader(false)}
 void main() {
   float deposited = 0.;
+  vec2 emission = vec2(0.);
   vec3 wireWidth = vec3(0.);
   if (seaBend > 0.) wireWidth = fwidth(vEdge);
   // A shallow lit lip on broad facets. Subpixel triangles keep their material.
@@ -334,6 +339,7 @@ void main() {
         paint = bowlInk(ground,dot(eyePoint,up),coord,paint);
         if (paintFx[0].z < 1.) { deposited = smoothstep(0.,.52,paint.a); }
       }
+      emission = phosphor(coord,paint,washMix);
       c=mix(c,paint.rgb,paint.a);
     }
     if (!daylight && at == int(metal) && c.r < 1.5 && screen < .5) c = metallic(c, texel.g, vAt, vTex.z, slope);
@@ -369,6 +375,10 @@ void main() {
   } else if (screen < .5 && (midnight > 0. || gameLight > 0.)) {
     vec3 p = seaEye + vec3(dot(eyePoint,east),dot(eyePoint,up),dot(eyePoint,cross(up,east)));
     outColor.rgb = courtLight(outColor.rgb,p,textured && int(vTex.w+.5)==flagstone,midnight,gameLight,goalWave,ballLight);
+  }
+  if (emission.x + emission.y > 0.) {
+    outColor.rgb = afterglow(outColor.rgb,emission);
+    outScreen.r = mix(outScreen.r,.45,emission.x);
   }
 }`;
 // 🌑 The shade: where the stencil's count is not zero, the picture's fourth number is put out.
@@ -972,7 +982,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['midnight', 'gameLight', 'goalWave', 'ballLight', 'paperCorner', 'seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','flakeTime','washMix','paintFx[0]','deckPigment','stone','flagstone','soft','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
+const WORLD_NAMES = ['midnight', 'gameLight', 'goalWave', 'ballLight', 'paperCorner', 'seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','glowMap','flakeTime','washMix','paintFx[0]','deckPigment','stone','flagstone','soft','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -1086,12 +1096,17 @@ export class LensScene3DGL {
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, frame);
       gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.bowlTexture, 0);
       gl.clearBufferfv(gl.COLOR, 0, new Float32Array(4));
+      gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.glowTexture, 0);
+      gl.clearBufferfv(gl.COLOR, 0, new Float32Array(4));
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previous);
       gl.deleteFramebuffer(frame);
     });
     this.bowlTexture=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
     gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,BOWL_SIZE,2*BOWL_SIZE);
+    this.glowTexture=gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,this.glowTexture);
+    gl.texStorage2D(gl.TEXTURE_2D,1,gl.R8,GLOW_SIZE,2*GLOW_SIZE);
     const sampler = (filter) => {
       const made = gl.createSampler();
       gl.samplerParameteri(made, gl.TEXTURE_MAG_FILTER, filter); gl.samplerParameteri(made, gl.TEXTURE_MIN_FILTER, filter);
@@ -1278,6 +1293,9 @@ export class LensScene3DGL {
       gl.uniform4fv(P.at['paintFx[0]'],this.bowlUploads.uniforms);
       gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,this.deckTexture);gl.bindSampler(3,this.sampler);
       gl.uniform1i(P.at.deckPigment,3);
+      // Resident geometry uses 4. The lights reuse 5 between the two layers.
+      gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,this.glowTexture);gl.bindSampler(6,this.smooth);
+      gl.uniform1i(P.at.glowMap,6);
       gl.uniform1i(P.at.stone,stoneLayer);
       gl.uniform1i(P.at.flagstone,flagstoneLayer);
       gl.uniform3fv(P.at.soft, softLayers || [-1, -1, -1]); // 🧵 (the soft pictures' layers: sunlit)
@@ -1547,18 +1565,23 @@ export class LensScene3DGL {
       gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,PAINT_TILE,PAINT_TILE,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
     });
   }
-  setBowlPaint(source, drop) {
+  setBowlPaint(source, drop, darkness) {
     const {gl}=this;
-    this.bowlUploads.updateMetal(source,(x,y,bytes,width,height=width)=>{
+    this.bowlUploads.updateMetal(source,(x,y,bytes,width,height,glow)=>{
       gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
       gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,width,height,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
-    }, drop);
+      if (glow) {
+        gl.bindTexture(gl.TEXTURE_2D,this.glowTexture);
+        gl.texSubImage2D(gl.TEXTURE_2D,0,x/4,y/4,width/4,height/4,gl.RED,gl.UNSIGNED_BYTE,glow);
+      }
+    }, drop, darkness);
   }
   destroy() {
     const { gl } = this;
     this.resident?.destroy(); this.resident = null;
     gl.deleteTexture(this.deckTexture);
     gl.deleteTexture(this.bowlTexture);
+    gl.deleteTexture(this.glowTexture);
     this.canvas.removeEventListener('webglcontextlost', this.lost);
     clearTimeout(this.watching);
     for (const { resolve } of this.fences) resolve();

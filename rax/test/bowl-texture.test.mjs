@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { BankGrain, BowlUploads, flakeTile } from '../bowl-texture.mjs';
 import { LocalBowlPaint, PAINT_TILE, BOWL_SIZE, PAINT_TILES, paintSlot, keyOf, settledAlpha } from '../bowl-paint.mjs';
 import { originalSamples } from '../bowl-samples.mjs';
+import { GLOW_INK } from '../skate-bowl.mjs';
 
 const T = PAINT_TILE;
 function pixels(id) {
@@ -157,6 +158,35 @@ test('restores pace new tiles, preserve edits and reuse the previous atlas acros
   check(false);
   assert.equal(draw(2401),0);
   assert.equal(clears,1);
+});
+
+test('glow follows both halves of a dense wash and a complete scrub', () => {
+  const map = new LocalBowlPaint(), writes = [];
+  let clears = 0;
+  const uploads = new BowlUploads(true, () => clears++);
+  const draw = () => uploads.updateMetal(map, (x,y,bytes,w,h,glow) => {
+    assert.equal(glow.length,w*h/16);
+    writes.push([x,y,w,h,glow.reduce((sum,v)=>sum+v,0)]);
+  },null,1);
+  const ink = new Uint8Array(T*T*4);
+  ink.set([GLOW_INK>>16,GLOW_INK>>8&255,GLOW_INK&255,255],ink.length-4);
+  for (let id=0; id<130; id++) map.install(id,{rev:1,bytes:ink});
+  draw();
+  assert.deepEqual(writes.pop(),[0,0,BOWL_SIZE,BOWL_SIZE,130*15]);
+  for (const [revision,offset,amount] of [[2,BOWL_SIZE,11],[3,0,8]]) {
+    map.applyWash({revision,ids:[...map.tiles.keys()]},Infinity);
+    draw();
+    assert.deepEqual(writes.pop(),[0,offset,BOWL_SIZE,BOWL_SIZE,130*amount]);
+    assert.equal(uploads.washMix,offset ? 0 : 1);
+    map.fade.start=performance.now()-2500;
+    draw();
+    assert.equal(uploads.washMix,offset ? 1 : 0);
+    assert.equal(writes.length,0);
+  }
+  map.clear();
+  draw();
+  assert.equal(clears,1);
+  assert.equal(uploads.uniforms[6],0);
 });
 
 test('an expired preview removes only that tile, including at the edge of the walkway', () => {

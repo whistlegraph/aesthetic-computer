@@ -10,7 +10,7 @@ const fixture = `import {createView} from './view.mjs';
 import {STAGE,STAGE_HALF,CFG,skyEntry,spawn} from './world.mjs';
 import {BowlPaint,LocalBowlPaint,PAINT_SCALE,PAINT_SIZE,PAINT_TILE,PAINT_TILES} from './bowl-paint.mjs';
 import {paintScale} from './bowl-surface.mjs';
-import {bowlHeight} from './skate-bowl.mjs';
+import {bowlHeight,GLOW_INK} from './skate-bowl.mjs';
 import {PAGE_COUNT,PAGE_GRID,mergeRegion,pageTiles} from './bowl-stream.mjs';
 // Exercise the WebGPU paint pipeline on headless software adapters too.
 if (!location.search) {
@@ -24,6 +24,26 @@ if (!location.search) {
 }
 const view=await createView(document.querySelector('#game'));let paint=new BowlPaint(), detail;
 window.draw=async(mode)=>{
+  if (mode.ink==='blank') paint=new BowlPaint();
+  else if (mode.ink) {
+    // The same spray grains, one blue step apart. Only the phosphor
+    // should light the unpainted stone around the crescent at night.
+    paint=new BowlPaint();
+    const ink=mode.ink==='glow' ? GLOW_INK : GLOW_INK-1;
+    let seed=0;
+    const stroke=(a,b)=>paint.spray(a,b,ink,seed++,1.3);
+    const point=(x,z)=>({x,z:z+6.2});
+    const arc=j=>point(-.55+1.05*Math.cos(j*Math.PI/24),1.05*Math.sin(j*Math.PI/24));
+    const inner=j=>point(.60+1.10*Math.cos(j*Math.PI/48),1.05*Math.sin(j*Math.PI/48));
+    for (let i=0;i<32;i++) {
+      stroke(arc(8+i),arc(9+i));
+      stroke(inner(32+i),inner(33+i));
+    }
+    for (const [x,z,r] of [[.81,.17,.47],[1.66,.82,.17],[.28,-.56,.15]]) {
+      stroke(point(x-r,z),point(x+r,z));
+      stroke(point(x,z-r),point(x,z+r));
+    }
+  }
   if(mode===5) {
     const local = new LocalBowlPaint();
     for(let id=0;id<1114;id++) local.install(id,{rev:1,bytes:new Uint8Array(PAINT_TILE*PAINT_TILE*4)});
@@ -42,7 +62,7 @@ window.draw=async(mode)=>{
     paint.line({x:-.7,z:11.8},{x:.7,z:11.8},.26,0xff00ff,255);
     paint.line({x:0,z:11.1},{x:0,z:12.4},.26,0xff00ff,255);
   }
-  if(mode===2) paint=new BowlPaint();
+  if(mode===0 || mode===2) paint=new BowlPaint();
   if(mode===3) paint.spray({x:-15.2,z:-.7},{x:-15.2,z:.7},0xff00ff,71,1.7);
   // A raw texture disc on the steepest band tests the projection itself,
   // independently of any slope compensation in the brush.
@@ -78,11 +98,12 @@ window.draw=async(mode)=>{
   const player = typeof mode === 'string' ? skyEntry(spawn(0,2,STAGE_HALF),mode==='dive') : null;
   if (player && mode!=='sky') player.y = CFG.eyeHeight+15;
   if (player && mode!=='sky' && mode!=='dive') delete player.skyEntry;
-  // Hold the tide between waves so foam never covers the test mark.
-  const camera=player ? null : mode===9 ? {x:5.95,y:bowlHeight(r,0,14)+.29,z:11.9*c,yaw:30,pitch:-10} :
+  // Keep the fixed magenta thresholds in daylight and the tide between waves.
+  const camera=mode.ink ? {x:0,y:4.1,z:4.87,yaw:0,pitch:-72} :
+    player ? null : mode===9 ? {x:5.95,y:bowlHeight(r,0,14)+.29,z:11.9*c,yaw:30,pitch:-10} :
     (mode===3||mode===4) ? {x:-15.2,y:6.1,z:-.65,yaw:0,pitch:-72} : {x:0,y:4.6,z:8.1,yaw:0,pitch:-41};
-  for(let i=0;i<(player ? 3 : 6);i++){
-    view.render({players:player?[player]:[],seat:player?0:-1,me:player,half:STAGE_HALF,roomKey:STAGE,roof:true,stageScheme:'practice',camera,windSeconds:Date.UTC(2026,11,13)/1000+72,worldTime:10,bare:true,shadows:false,bowlPaint:paint});
+  for(let i=0;i<(player || mode.ink ? 3 : 6);i++){
+    view.render({players:player?[player]:[],seat:player?0:-1,me:player,half:STAGE_HALF,roomKey:STAGE,roof:true,stageScheme:'practice',camera,windSeconds:Date.UTC(2026,11,13)/1000+72,worldTime:10,bare:true,shadows:false,bowlPaint:paint,sunAt:mode.sun??.5});
     await new Promise(requestAnimationFrame);
   }
   return document.querySelector('#game').raxStats.backend;
@@ -91,7 +112,11 @@ try {
   await app.ready;
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu',...(process.platform==='darwin' ? [] : ['--use-angle=gl']),'--ignore-gpu-blocklist'] });
+  const native = process.env.RAX_XVFB==='1';
+  const gpu = native ? ['--ozone-platform=x11','--enable-gpu','--enable-features=Vulkan','--use-vulkan=native','--use-angle=vulkan']
+    : process.platform==='linux' ? ['--enable-gpu','--use-angle=gl'] : [];
+  browser = await chromium.launch({ channel:'chrome', headless:!native,
+    args:['--enable-unsafe-webgpu','--ignore-gpu-blocklist','--enable-unsafe-swiftshader',...gpu] });
   for (const backend of ['webgpu', 'webgl2', 'canvas2d']) {
     const page = await browser.newPage({ viewport: { width: 640, height: 360 } }),
       errors = [];
@@ -100,6 +125,7 @@ try {
       console.error(e.message);
     });
     page.on('console', (m) => {
+      if (/validation error|error while parsing WGSL|INVALID_OPERATION/i.test(m.text())) errors.push(m.text().slice(0,320));
       if (/shader|validat|texture binding|world.*error/i.test(m.text())) console.error(m.text());
     });
     if (backend === 'canvas2d')
@@ -149,6 +175,32 @@ try {
       }
       return n;
     };
+    const {width,height}=page.viewportSize();
+    for (const sun of (backend==='canvas2d' ? [.5,0] : [.5,.785,0])) {
+      const light=sun===.5 ? 'day' : sun ? 'dusk' : 'night';
+      const sample=async ink=>{
+        assert.equal(await page.evaluate(m=>draw(m),{ink,sun}),backend);
+        const prefix=process.env.RAX_BOWL_PAINT_CAPTURE;
+        const path=prefix && prefix+'-'+backend+'-'+ink+'-'+light+'.png';
+        return PNG.sync.read(await page.screenshot({path})).data;
+      };
+      const blank=light==='night' && backend!=='canvas2d' ? await sample('blank') : null;
+      const control=await sample('ordinary'), glow=await sample('glow');
+      let bright=0, spill=0, far=0, dimmed=0;
+      for (let i=0;i<glow.length;i+=4) {
+        if (control[i+1]-glow[i+1]>45) dimmed++;
+        if (glow[i+1]-control[i+1]<25 || glow[i+1]-glow[i]<25) continue;
+        bright++;
+        if (blank && Math.abs(control[i+1]-blank[i+1])<4 && Math.abs(control[i]-blank[i])<4) spill++;
+        const x=i/4%width, y=Math.floor(i/(4*width));
+        if (Math.abs(x-width/2)>width*.21 || Math.abs(y-height/2)>height*.27) far++;
+      }
+      console.log(backend,{sun,bright,spill,dimmed});
+      assert.ok(light==='day' ? bright<100 : bright>300,backend+' responds to '+light);
+      assert.ok(dimmed<100,backend+' keeps the phosphor grains bright');
+      assert.ok(far<100,backend+' keeps the glow near the spray');
+      if (blank) assert.ok(spill>100,backend+' lights the neighbouring stone');
+    }
     const clean = await count(0), painted = await count(1);
     if (backend !== 'canvas2d') {
       assert(await count(5) > clean+50, backend+' restores the dense bowl');

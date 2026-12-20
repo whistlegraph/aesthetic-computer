@@ -4,7 +4,7 @@ import { groundScale, paintScale } from './bowl-surface.mjs';
 import { originalSamples } from './bowl-samples.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { inkGrain, inkImpact } from './bowl-drop.mjs';
-import { bowlHeight, bowlRings, BOWL_LIP, RAINBOW, RAINBOW_CAN, SPRAY_INK, sprayColors, sprayInk } from './skate-bowl.mjs';
+import { bowlHeight, bowlRings, BOWL_LIP, GLOW_INK, RAINBOW, RAINBOW_CAN, SPRAY_INK, sprayColors, sprayInk } from './skate-bowl.mjs';
 
 const finishes = new Set([...sprayColors, SPRAY_INK]);
 for (let i=0;i<RAINBOW.length*10;i++) finishes.add(sprayInk(RAINBOW_CAN,i));
@@ -14,16 +14,62 @@ const prefixes = new Uint8Array(4096);
 for (const rgb of finishes) prefixes[rgb>>>12] = 1;
 export const isSprayInk = rgb => !!prefixes[rgb>>>12] && finishes.has(rgb);
 
-// The saved atlas contains only RGBA. Mark matching pigment in the low
+export const GLOW_SIZE = BOWL_SIZE / 4;
+
+// The saved atlas contains only RGBA. Mark metallic pigment in the low
 // opacity bit of the nearest-sampled GPU copy, once per dirty tile.
-export function flakeTile(bytes, out = new Uint8Array(bytes.length)) {
+export function flakeTile(bytes, out = new Uint8Array(bytes.length), glow, width) {
   if (out !== bytes) out.set(bytes);
+  glow?.fill(0);
   for (let k=3;k<bytes.length;k+=4) {
     if (!bytes[k]) continue;
     const rgb=bytes[k-3]<<16 | bytes[k-2]<<8 | bytes[k-1];
+    // One byte of light per 4x4 block. Sixteen four-bit contributions
+    // never overflow. Every upload starts and ends on whole blocks.
+    if (glow && rgb === GLOW_INK) {
+      const p=k>>2;
+      glow[((p/width)>>2)*(width>>2)+((p%width)>>2)] += bytes[k]>>4;
+    }
     out[k]=(bytes[k]&254) | Number(isSprayInk(rgb));
   }
   return out;
+}
+
+// Keep each grain sharp, but scatter its light over the stone in surface
+// coordinates. Four bilinear taps cross tile seams and follow the banks.
+// Both halves travel with the corresponding pigment through a wave.
+export function glowShader(wgsl) {
+  const f=wgsl?'let':'float', v=wgsl?'let':'vec2', c=wgsl?'let':'vec3';
+  const sample=wgsl?'textureSampleLevel(glowMap,glowFilter,':'textureLod(glowMap,';
+  const fx=wgsl?'layer.paintFx':'paintFx';
+  const swatch=[GLOW_INK>>16,GLOW_INK>>8&255,GLOW_INK&255].map(x=>x+'.').join(',');
+  const code=`
+  ${wgsl?'fn scatter(uv: vec2f) -> f32':'float scatter(vec2 uv)'} {
+    ${v} d=vec2f(.72/${GLOW_SIZE}.,.72/${GLOW_SIZE*2}.);
+    return .25*(${sample}uv+d,0.).r + ${sample}uv-d,0.).r +
+      ${sample}uv+vec2f(d.x,-d.y),0.).r + ${sample}uv+vec2f(-d.x,d.y),0.).r);
+  }
+  ${wgsl?'fn phosphor(coord: vec2f, paint: vec4f, wash: f32) -> vec2f':
+    'vec2 phosphor(vec2 coord, vec4 paint, float wash)'} {
+    ${f} night=${fx}[1].z;
+    if (night<=0.) { return vec2f(0.); }
+    ${v} cell=floor(coord*vec2f(${BOWL_SIZE}.,${2*BOWL_SIZE}.));
+    ${c} delta=paint.rgb*255.-vec3f(${swatch});
+    ${f} core=(1.-step(.25,dot(delta,delta)))*paint.a*(.82+.18*inkGrain(cell));
+    ${v} upper=coord+vec2f(0.,.5);
+    ${wgsl?'var':'float'} halo=0.;
+    if (wash<1.) { halo=scatter(coord)*(1.-wash); }
+    if (wash>0.) { halo+=scatter(upper)*wash; }
+    if (${fx}[0].y>.5) { halo*=inkDetail(cell,inkGrain(cell)); }
+    halo*=smoothstep(.80,.98,${fx}[0].z);
+    return vec2f(core,sqrt(halo))*night;
+  }
+  ${wgsl?'fn afterglow(lit: vec3f, light: vec2f) -> vec3f':'vec3 afterglow(vec3 lit, vec2 light)'} {
+    ${c} mint=mix(vec3f(.07,1.,.36),vec3f(.83,1.,.89),light.x*light.x);
+    ${c} grain=mix(lit,mint,min(1.,light.x*1.35));
+    return grain+vec3f(.025,.68,.32)*light.y*(1.-.75*light.x);
+  }`;
+  return wgsl ? code : code.replaceAll('vec2f','vec2').replaceAll('vec3f','vec3');
 }
 
 // Flakes stay fixed in the pigment. Their reflections travel as the viewer
@@ -304,26 +350,30 @@ export class BowlUploads {
     this.scrub = scrub;
     this.walkway = walkway;
   }
-  // Mark metallic pixels only in the GPU copy. Tile bytes belong to the
+  // Mark paint finishes only in the GPU copy. Tile bytes belong to the
   // shared painting, but an assembled rectangle is already a private copy.
-  updateMetal(source, write, drop) {
+  updateMetal(source, write, drop, darkness = 0) {
     this.scratch ??= new Uint8Array(this.clear.length);
     const settled = this.source===source && this.generation===source?.generation;
     if (!source || source!==this.source) this.grain=null;
-    let prepared;
-    this.update(source, (x,y,bytes,w,h) => {
-      if (bytes.length === this.scratch.length) write(x,y,flakeTile(bytes,this.scratch),w,h);
-      else {
-        this.grain=null;
-        if (bytes !== prepared) prepared = flakeTile(bytes,bytes);
-        write(x,y,prepared,w,h);
+    let prepared, glow;
+    const upload = (x,y,bytes,w,h=w) => {
+      const tile = bytes.length === this.scratch.length;
+      if (!tile) this.grain=null;
+      if (tile || bytes !== prepared) {
+        glow = tile ? (this.glowTile ??= new Uint8Array(PAINT_TILE*PAINT_TILE/16)) : new Uint8Array(w*h/16);
+        prepared = flakeTile(bytes,tile ? this.scratch : bytes,glow,w);
+        this.glowing ||= glow.some(Boolean);
       }
-    }, undefined, drop);
+      write(x,y,prepared,w,h,this.glowing ? glow : null);
+    };
+    this.update(source, upload, undefined, drop);
     if (this.walkway && source && settled && (!drop || drop.progress>=1)) {
       this.grain ??= new BankGrain();
-      this.grain.advance(source,(x,y,bytes)=>
-        write(x,y+(this.upper ? BOWL_SIZE : 0),flakeTile(bytes,bytes),PAINT_TILE));
+      this.grain.advance(source,(x,y,bytes)=>upload(x,y+(this.upper ? BOWL_SIZE : 0),bytes,PAINT_TILE));
     }
+    if (!source?.tiles.size) this.glowing = false;
+    this.uniforms[6] = this.glowing ? darkness : 0;
   }
   source = null;
   generation = -1;

@@ -1,7 +1,7 @@
 // One sparse surface grid for every pigment on the round roof.
 // Source-over keeps the order of overlapping marks.
 import { WALK } from './bowl-walk.mjs';
-import { BOWL_COURT, sprayWidth } from './skate-bowl.mjs';
+import { BOWL_COURT, GLOW_INK, sprayWidth } from './skate-bowl.mjs';
 import { PAINT_HALF, RIM_SCALE, extraRun, groundScale, paintScale, radiusAtRun } from './bowl-surface.mjs';
 
 export { PAINT_HALF };
@@ -171,6 +171,9 @@ export class BowlPaint {
       sa = amount / 255,
       remains = ((1 - sa) * b[i + 3]) / 255,
       a = sa + remains;
+    // Keep a phosphor grain's exact swatch when it covers more than the
+    // old pigment. A light dusting still blends at the feathered edge.
+    const phosphor = color === GLOW_INK && mode === 'normal' && sa >= remains;
     const backdropAlpha = b[i + 3] / 255;
     for (let k = 0; k < 3; k++) {
       const source = (color >> (16 - 8 * k)) & 255,
@@ -184,7 +187,7 @@ export class BowlPaint {
             ? (source * backdrop) / 255
             : source;
       const ink = source + (blended - source) * backdropAlpha;
-      b[i + k] = Math.round((ink * sa + backdrop * remains) / a);
+      b[i + k] = phosphor ? source : Math.round((ink * sa + backdrop * remains) / a);
     }
     b[i + 3] = Math.round(a * 255);
     tile.settled = false;

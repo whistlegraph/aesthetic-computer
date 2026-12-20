@@ -245,9 +245,13 @@ test('oldest rooftop pigment survives the 800-point history, a scheme change and
   assert.ok(sample(m2.bowlPaint, 1, 1)[3] > 0);
 });
 
+// Keep the marble dry for contact tests regardless of the live tide.
+const betweenWaves = () => Date.UTC(2026, 11, 13) + 72_000;
+
 test('normal running leaves spaced shoe treads, sliding draws continuous twin tracks and ends on stopping', () => {
   const m = new Match(),
     seat = m.join();
+  m.now = betweenWaves;
   m.half = STAGE_HALF;
   m.bowlPaint = new BowlPaint();
   m.setWalls([slabOf(STAGE_HALF)]);
@@ -279,6 +283,7 @@ test('straight braking leaves a central monowheel track and two rear skateboard 
   for (const type of ['monowheel', 'skateboard']) {
     const m = new Match(),
       seat = m.join();
+    m.now = betweenWaves;
     m.half = STAGE_HALF;
     m.bowlPaint = new BowlPaint();
     m.setWalls([{...slabOf(STAGE_HALF), round:STAGE_HALF}]);
@@ -306,6 +311,7 @@ test('straight braking leaves a central monowheel track and two rear skateboard 
 
 test('a rolling board paints four distinct wheel contacts and lifts both front wheels in a kickturn', () => {
   const m = new Match(), seat = m.join();
+  m.now = betweenWaves;
   m.half = STAGE_HALF;
   m.bowlPaint = new BowlPaint();
   m.setWalls([{...slabOf(STAGE_HALF), round:STAGE_HALF}]);

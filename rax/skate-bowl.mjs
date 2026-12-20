@@ -160,6 +160,9 @@ export function washNozzle(id) {
 }
 // Pattern IDs stay outside the packed RGB range.
 export const RAINBOW_CAN = -1, ZEBRA_CAN = -2;
+// A separate, non-metallic pigment. Its channel spread stays below the
+// wave's desaturation threshold, so the glow ages with the remaining alpha.
+export const GLOW_INK = 0xb1ffcb;
 // The can, the room and the paint renderer share the same swatches.
 export const sprayColors = [
   0xff1493, 0x40e0d0, 0xffd700,

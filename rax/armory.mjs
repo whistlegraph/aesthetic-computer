@@ -1,4 +1,4 @@
-import { RAINBOW, RAINBOW_CAN, ZEBRA_CAN, sprayColors } from './skate-bowl.mjs';
+import { GLOW_INK, RAINBOW, RAINBOW_CAN, ZEBRA_CAN, sprayColors } from './skate-bowl.mjs';
 import { CHALK_COLORS } from './bowl-chalk.mjs';
 import { rackSlotX, NADE_SLOTS, NADE_TABLE, nadeSlotX, GEAR_TABLE, gearSlotX } from './stage-furniture.mjs';
 import { PHONE_INKS } from './phones.mjs';
@@ -294,18 +294,22 @@ export function waveSprays(cycle, held) {
   // Regular courts alternate chalk and paint. Raxball passes twice the
   // wave number, so both advance one step per spray delivery.
   const drop = Math.floor(cycle / 2);
-  const start = drop * 2 % sprayColors.length;
+  const start = drop % sprayColors.length;
   const colors = sprayColors.slice(start).concat(sprayColors.slice(0, start))
     .filter(color => !used.has(color)).slice(0, 3);
   const patterns = drop % 2 ? [RAINBOW_CAN, ZEBRA_CAN] : [ZEBRA_CAN, RAINBOW_CAN];
   const pattern = patterns.find(color => !used.has(color));
-  return (pattern === undefined ? colors : [colors[0], pattern, colors[1]]).map(sprayCan);
+  const batch = pattern === undefined ? colors : [colors[0], pattern, colors[1]];
+  if (!used.has(GLOW_INK)) batch[2] = GLOW_INK;
+  return batch.map(sprayCan);
 }
 
 const sprayModels = new Map();
 const zebraBands = [0, 0xffffff, 0, 0xffffff, 0, 0xffffff, 0];
+const glowBands = [GLOW_INK, 0x102234, 0x102234, 0x38ff98, 0x102234, 0x102234, GLOW_INK];
 function sprayCan(sprayColor) {
-  const bands = sprayColor === RAINBOW_CAN ? RAINBOW : sprayColor === ZEBRA_CAN ? zebraBands : null;
+  const bands = sprayColor === GLOW_INK ? glowBands :
+    sprayColor === RAINBOW_CAN ? RAINBOW : sprayColor === ZEBRA_CAN ? zebraBands : null;
   const channels = c => [c >> 16, c >> 8 & 255, c & 255];
   const rgb = channels(bands?.[0] ?? sprayColor);
   const stripes = bands ? bands.map((c,i) => {

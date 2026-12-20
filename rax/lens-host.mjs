@@ -23,7 +23,7 @@ import { LIGHT_FLOATS } from './light-volume.mjs';
 import { lightWGSL, padShader, PAD_UV } from './light-shader.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
 import { groundScaleShader } from './bowl-surface.mjs';
-import { BowlUploads, sprayShader, PAINT_VECTORS, bowlInkShader } from './bowl-texture.mjs';
+import { BowlUploads, sprayShader, PAINT_VECTORS, bowlInkShader, glowShader, GLOW_SIZE } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
 import { reflectionSize } from './marble-mirror.mjs';
@@ -58,6 +58,8 @@ struct Scales { each: array<vec4f, ${TEXTURE_LAYERS}> }
 @group(0) @binding(5) var bowlPigment: texture_2d<f32>;
 @group(0) @binding(6) var deckPigment: texture_2d<f32>;
 @group(0) @binding(7) var<uniform> deckRows: array<vec4f,36>;
+@group(0) @binding(8) var glowMap: texture_2d<f32>;
+@group(0) @binding(9) var glowFilter: sampler;
 struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f, @location(1) tex: vec4f, @location(2) at: vec2f, @location(3) edge: vec3f, @location(4) wave: f32 }
 ${seaVertexShader(true)}
 @vertex fn vertex(@builtin(vertex_index) id: u32, @location(0) position: vec3f, @location(1) color: vec3f, @location(2) tex: vec4f) -> Vertex {
@@ -182,8 +184,10 @@ ${cloudShader(true)}
 ${oceanShader(true)}
 ${seaWireShader(true)}
 ${bowlInkShader(true)}
+${glowShader(true)}
 @fragment fn fragment(in: Vertex) -> Painted {
   var deposited = 0.;
+  var emission = vec2f(0.);
   var c = in.color;
   var out: Painted;
   out.screen = vec4f(0.);
@@ -361,6 +365,7 @@ ${bowlInkShader(true)}
         paint = bowlInk(ground,dot(eyePoint,layer.up),coord,paint);
         if (layer.paintFx[0].z < 1.) { deposited = smoothstep(0.,.52,paint.a); }
       }
+      emission = phosphor(coord,paint,layer.washMix);
       c=mix(c,paint.rgb,paint.a);
     }
     if (layer.daylight < .5 && at == i32(layer.metal) && c.r < 1.5 && out.screen.r < .5) { c = metallic(c, tex.g, in.at, in.tex.z, slope); }
@@ -405,6 +410,10 @@ ${bowlInkShader(true)}
     let p = layer.seaEye.xyz + vec3f(dot(eyePoint,layer.east.xyz),dot(eyePoint,layer.up),dot(eyePoint,cross(layer.up,layer.east.xyz)));
     let stone = textured && i32(in.tex.w + .5) == i32(layer.flagstone);
     out.color = vec4f(courtLight(out.color.rgb,p,stone,layer.midnight,layer.gameLight,layer.goalWave,layer.ballLight),out.color.a);
+  }
+  if (emission.x + emission.y > 0.) {
+    out.color = vec4f(afterglow(out.color.rgb,emission),out.color.a);
+    out.screen.r = mix(out.screen.r,.45,emission.x);
   }
   return out;
 }
@@ -1462,10 +1471,13 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.bowlUploads=new BowlUploads(true, () => {
       const encoder = device.createCommandEncoder();
       encoder.beginRenderPass({colorAttachments:[{view:this.bowlView, loadOp:'clear', storeOp:'store', clearValue:[0,0,0,0]}]}).end();
+      encoder.beginRenderPass({colorAttachments:[{view:this.glowView, loadOp:'clear', storeOp:'store', clearValue:[0,0,0,0]}]}).end();
       device.queue.submit([encoder.finish()]);
     });
     this.bowlTexture=device.createTexture({size:[BOWL_SIZE,2*BOWL_SIZE],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST|GPUTextureUsage.RENDER_ATTACHMENT});
     this.bowlView=this.bowlTexture.createView();
+    this.glowTexture=device.createTexture({size:[GLOW_SIZE,2*GLOW_SIZE],format:'r8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST|GPUTextureUsage.RENDER_ATTACHMENT});
+    this.glowView=this.glowTexture.createView();
     this.deckUploads=new BowlUploads();
     this.deckTexture=device.createTexture({size:[PAINT_SIZE,PAINT_SIZE],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
     this.deckPaintView=this.deckTexture.createView();
@@ -1497,6 +1509,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const mirror = !this.isReplayTarget && this.mirrorView || this.noMirror;
     for (const layer of this.layers) {
       const pictured = [{binding:7,resource:{buffer:this.deckBuffer}},{binding:6,resource:this.deckPaintView},{binding:5,resource:this.bowlView},{binding:4,resource:mirror}, { binding: 1, resource: this.pixel }, { binding: 2, resource: this.picturesView }, { binding: 3, resource: { buffer: this.scaleBuffer } }];
+      pictured.push({binding:8,resource:this.glowView},{binding:9,resource:this.smooth});
       layer.world = device.createBindGroup({ layout: worldPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] });
       layer.mark = markPipe ? device.createBindGroup({ layout: markPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }] }) : null;
       layer.solid = solidPipe ? device.createBindGroup({ layout: solidPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
@@ -1791,16 +1804,18 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   setPlatformPaint(source) {
     this.deckUploads.update(source,(x,y,bytes)=>this.device.queue.writeTexture({texture:this.deckTexture,origin:[x,y]},bytes,{bytesPerRow:PAINT_TILE*4},[PAINT_TILE,PAINT_TILE]));
   }
-  setBowlPaint(source, drop) {
-    this.bowlUploads.updateMetal(source,(x,y,bytes,width,height=width) => {
+  setBowlPaint(source, drop, darkness) {
+    this.bowlUploads.updateMetal(source,(x,y,bytes,width,height,glow) => {
       this.device.queue.writeTexture({texture:this.bowlTexture,origin:[x,y]},bytes,{bytesPerRow:width*4},[width,height]);
-    }, drop);
+      if (glow) this.device.queue.writeTexture({texture:this.glowTexture,origin:[x/4,y/4]},glow,{bytesPerRow:width/4},[width/4,height/4]);
+    }, drop, darkness);
   }
   releaseCamera() {
     this.lightBuffer?.destroy();
     this.strokeBuffer?.destroy();
     this.deckTexture.destroy();this.deckBuffer.destroy();
     this.bowlTexture.destroy();
+    this.glowTexture.destroy();
     this.mirrorTexture?.destroy();
     this.pictures.destroy();
     this.scaleBuffer.destroy();

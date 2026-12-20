@@ -8,11 +8,11 @@ import {BowlPaint,LocalBowlPaint,PAINT_SIZE,PAINT_TILE,keyOf} from '../bowl-pain
 import {paintScale} from '../bowl-surface.mjs';
 import {WALK,walkBoxes} from '../bowl-walk.mjs';
 import {sprayGrip,gripPoint} from '../sights.mjs';
-import { isSprayInk, flakeTile } from '../bowl-texture.mjs';
+import { isSprayInk, flakeTile, BowlUploads } from '../bowl-texture.mjs';
 import {sprayFor,waveSprays} from '../armory.mjs';
 import {sourceFrame} from '../object-language.mjs';
 import {CFG, HZ, MAX_PLAYERS, STAGE, STAGE_HALF, slabOf} from '../world.mjs';
-import {SPRAY_INK, SPRAY_REACH, bowlHeight, RAINBOW_CAN, ZEBRA_CAN, sprayInk} from '../skate-bowl.mjs';
+import {GLOW_INK, SPRAY_INK, SPRAY_REACH, bowlHeight, RAINBOW_CAN, ZEBRA_CAN, sprayInk, sprayColors} from '../skate-bowl.mjs';
 import {SEA_PERIOD, WASH_AT, breaker} from '../bowl-ship.mjs';
 
 function coverage(paint) {
@@ -65,8 +65,8 @@ test('each can has its own model and paints its own pigment',()=>{
       assert.equal(bytes[i-3]<<16 | bytes[i-2]<<8 | bytes[i-1],sprayInk(o.sprayColor,m.tick));
     }
   }
-  assert.equal(colors.size,6);
-  assert.equal(models.size,6);
+  assert.equal(colors.size,5,'the second delivery repeats the glow can');
+  assert.equal(models.size,colors.size);
 });
 
 test('distance widens a pass, pressure and repeat dabs build opacity',()=>{
@@ -267,7 +267,8 @@ test('spray drops alternate zebra and rainbow, skipping patterns already held', 
     for (let i=0;i<34;i++) {
       const colors = waveSprays(2*i+offset,[]).map(o=>o.sprayColor);
       assert.equal(colors[1],i%2 ? RAINBOW_CAN : ZEBRA_CAN);
-      assert.ok(colors[0]>=0 && colors[2]>=0 && colors[0]!==colors[2]);
+      assert.ok(sprayColors.includes(colors[0]));
+      assert.equal(colors[2],GLOW_INK);
     }
   }
   const zebra={sprayColor:ZEBRA_CAN}, rainbow={sprayColor:RAINBOW_CAN};
@@ -276,6 +277,9 @@ test('spray drops alternate zebra and rainbow, skipping patterns already held', 
   const solids=waveSprays(3,[zebra,rainbow]);
   assert.equal(solids.length,3);
   assert.ok(solids.every(o=>o.sprayColor>=0));
+  const held=waveSprays(3,[zebra,rainbow,{sprayColor:GLOW_INK}]);
+  assert.equal(new Set(held.map(o=>o.sprayColor)).size,3);
+  assert.ok(held.every(o=>sprayColors.includes(o.sprayColor)));
 });
 
 test('zebra sprays alternating bands with hard black and white edges', () => {
@@ -288,13 +292,59 @@ test('zebra sprays alternating bands with hard black and white edges', () => {
   }
 });
 
-test('all 35 cans, including every rainbow step, share the metallic finish', () => {
-  const colors = Array.from({length:17}, (_, i) => waveSprays(2*i+1, [])).flat().map(can => can.sprayColor);
-  assert.equal(new Set(colors).size, 35);
+test('all 35 metallic cans and the non-metallic glow can stay in rotation', () => {
+  const colors = Array.from({length:sprayColors.length}, (_, i) => waveSprays(2*i+1, [])).flat().map(can => can.sprayColor);
+  assert.equal(new Set(colors).size, 36);
   for (const color of [0,0xffffff,0xc0c0c0,0xff976b,0x00cdfb,0xba78ff,RAINBOW_CAN,ZEBRA_CAN]) assert.ok(colors.includes(color));
-  for (const color of colors) assert.ok(isSprayInk(sprayInk(color)));
+  for (const color of colors) assert.equal(isSprayInk(sprayInk(color)),color!==GLOW_INK);
   for (let i=0;i<70;i++) assert.ok(isSprayInk(sprayInk(RAINBOW_CAN,i)));
   assert.equal(sprayFor(STAGE)[0].sprayColor, colors[0]);
+});
+
+test('glow survives a shared stroke over old paint, a late join and weathering',()=>{
+  const room=new BowlPaint(), remote=new BowlPaint(), late=new LocalBowlPaint();
+  room.pixel(512,512,0xdc0034,255);
+  room.line({x:-.3,z:0},{x:.3,z:0},.3,0xdc0034,255);
+  for (const id of room.tiles.keys()) remote.apply(room.packet(id));
+  room.onStroke=(stroke,before,revision)=>remote.applyStroke({stroke,ids:before.map(([id])=>id),revision});
+  room.spray({x:-.3,z:0},{x:.3,z:0},GLOW_INK,98,1);
+  for (const [id,tile] of room.tiles) {
+    assert.deepEqual(remote.tiles.get(id).bytes,tile.bytes);
+    late.apply(room.packet(id));
+  }
+  const id=keyOf(512,512);
+  const sample=map=>[...map.tiles.get(id).bytes.slice(0,4)];
+  assert.deepEqual(sample(late),[177,255,203,255]);
+  room.weather();
+  late.applyWash({revision:room.revision,ids:[...room.tiles.keys()]},0);
+  assert.deepEqual(sample(late),sample(room));
+  assert.deepEqual(sample(room),[177,255,203,184]);
+});
+
+test('a glow map only lights exact pigment, honours opacity and clears on overpaint',()=>{
+  const map=new BowlPaint(), uploads=new BowlUploads(true), writes=[];
+  const draw=darkness=>uploads.updateMetal(map,(x,y,bytes,w,h,glow)=>writes.push(glow?.slice()),null,darkness);
+  for (let y=0;y<4;y++) for (let x=0;x<4;x++) map.pixel(x,y,GLOW_INK,255);
+  map.pixel(4,0,GLOW_INK-1,255);
+  map.pixel(4,4,GLOW_INK,128);
+  map.finish();
+  const saved=map.tiles.get(0).bytes.slice();
+  draw(0);
+  assert.equal(uploads.uniforms[6],0);
+  draw(.5);
+  assert.equal(uploads.uniforms[6],.5);
+  assert.equal(writes.length,1,'dusk lights an old stroke without uploading it again');
+  assert.deepEqual(map.tiles.get(0).bytes,saved);
+  const expected=new Uint8Array(64);
+  expected[0]=240; expected[9]=8;
+  assert.deepEqual(writes[0],expected);
+  for (let y=0;y<4;y++) for (let x=0;x<4;x++) map.pixel(x,y,SPRAY_INK,255);
+  map.finish(); draw();
+  expected[0]=0;
+  assert.deepEqual(writes[1],expected);
+  map.clear(); draw(1);
+  assert.deepEqual(writes[2],new Uint8Array(64));
+  assert.equal(uploads.uniforms[6],0);
 });
 
 test('only the uploaded copy carries the flake flag and clear pixels stay clear',()=>{

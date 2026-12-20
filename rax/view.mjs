@@ -29,7 +29,7 @@ import { fallingInk } from './bowl-drop.mjs';
 import { LensWater } from './lens-water.mjs';
 import { WaterMotion, contactLevelAt } from './water-motion.mjs';
 import { SprayCloud, drawSprayReticle } from './spray-particles.mjs';
-import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk, washNozzle } from './skate-bowl.mjs';
+import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, GLOW_INK, SPRAY_INK, sprayInk, washNozzle } from './skate-bowl.mjs';
 import { bowlLights, bowlVolumes } from './bowl-light.mjs';
 import { LightVolumes, lightTransform } from './light-volume.mjs';
 import * as initialEffects from './raxball-effects.mjs';
@@ -5531,7 +5531,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const progress = Math.max(0, (fall-paintStart)/(1-paintStart));
       paintDrop = {x:landing.x, z:landing.z, progress, eyeY:eye.y};
     } else paintStart = 0;
-    host.setBowlPaint?.(paintedBowl || null, paintDrop);
+    // Phosphor emerges with the stars, before the court lamps reach full power.
+    const glowLight = blueprint || daylight ? 0 : (today?.stars || 0) * (1 - orbit);
+    host.setBowlPaint?.(paintedBowl || null, paintDrop, glowLight);
     const raisedDecks = combatRoof && !BARE_STAGE;
     host.setPlatformPaint?.(raisedDecks ? platformPaint : null);
     const radioSeen = practice && !xr && !reducedMotion?.matches
@@ -6705,6 +6707,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
             at={x,y,z};
           }
           draw(sourceFrame(object.geometry,0).vertices,at.x,at.y,at.z,yaw,pitch,holder ? 1 : 1.28,roll);
+          if (volumes && glowLight && it.sprayColor === GLOW_INK) {
+            const can = lightTransform(at.x,at.y,at.z,yaw,pitch,holder ? 1 : 1.28,roll);
+            volumes.line(can([0,.04,0]),can([0,.25,0]),holder ? .21 : .48,[.12,1,.5],.55*glowLight);
+          }
           if (tip && !blueprint) {
             const start=gripPoint({...at,yaw,pitch,roll},[0,.353,.032]);
             const radius=tip.arc?.paint ?
