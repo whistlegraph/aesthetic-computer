@@ -58,7 +58,7 @@ import { DRONE, NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
 import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
-import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH, BOWL_SCREEN_REACH } from './panel.mjs';
+import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH, bowlFocusPanels } from './panel.mjs';
 import { poolPiece } from './pieces/pool-panel.mjs';
 import { stoneIdle, stoneScreensaver } from './stone-screen.mjs';
 import { oskiePiece, oskiePad, wideScreen } from './pieces/oskie-panel.mjs';
@@ -809,6 +809,7 @@ const bankPanels = [poolPanel,paintWall.panel,...stationPanels];
 const voicePanel = panels.mount({ id:'voice-panel', label:'piano voice', piece:midiPadPiece(), ...VOICE_PANEL, deep:.02,
   host:{ midi:{ names:GM_PROGRAM_NAMES, select:gmDigitSelection, program:() => pianoVoice,
     pick:program => send({ type:'piano-voice', voice:program, in:room }), tick:n => sfx.ringMove?.(n) } } });
+const bowlScreens = bowlFocusPanels(bankPanels, voicePanel);
 voicePanel.hidden = true;
 for (const p of bankPanels) p.hidden=true;
 window.addEventListener('pagehide', () => { gardenPanel.leave(); paintWall.leave(); arcade.pause(); drift.pause(); });
@@ -2969,7 +2970,7 @@ const airBefore = (face, most) => {
   const out = direction((face.yaw || 0) + 180, face.pitch || 0), side = direction((face.yaw || 0) + 90);
   // The rail stands beyond the old square room's wall. Check the actual
   // bowl and its solids on the way out from this face and on the way in.
-  const clear = bankPanels.includes(face)
+  const clear = bowlScreens.includes(face)
     ? origin => surfaceHit(origin, out, most, solids(), (snapshot?.tick || 0) / HZ, half(), null, platformSlab(), fixedBoxes())?.t ?? most
     : origin => airFrom(origin, out, most);
   return Math.min(...[-0.3, 0, 0.3].map((k) => clear({ x: face.x + out.x * 0.12 + side.x * face.w * k, y: face.y + out.y * .12, z: face.z + out.z * 0.12 + side.z * face.w * k }))) + 0.12;
@@ -10054,7 +10055,7 @@ function step(now, xr) {
     const ray = sight ? view.aimRay(sight.x, sight.y, true) : view.aimForward();
     const origin = ray ? view.aimOrigin() || aimer : aimer;
     const dir = ray || direction(yaw, pitch);
-    let nearest = bankPanels.some(p => !p.hidden && panelHit(p, origin, dir, 60))
+    let nearest = bowlScreens.aimed(origin, dir, 60)
       ? surfaceHit(origin, dir, 60, [], 0, half(), null, platformSlab())?.t ?? 60
       : wallDistance(origin, dir, 60, [], 0, half());
     for (const box of objectBoxes(solids(), worldTime)) {
@@ -10124,7 +10125,7 @@ function step(now, xr) {
     if (seen) {
       nearest = seen.t;
       // Spectators can still enter a game from across the bowl.
-      if (seat >= 0 && seen.t > BOWL_SCREEN_REACH && bankPanels.includes(seen.panel)) focusObject = null;
+      if (!bowlScreens.inReach(seen, seat)) focusObject = null;
       else if (seen.panel.label) focusObject = panelFocus(seen.panel);
       else if (onPanel) focusObject = null;
     }

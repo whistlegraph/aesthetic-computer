@@ -310,6 +310,17 @@ export function createPanel({ id, piece, cols = 64, rows = 96, host = {}, ...pla
 // `release`, or `tap` for a key or a button that has no letting go.
 export const BOWL_SCREEN_REACH = 7; // metres to focus a screen from the bank
 export const PANEL_REACH = 3; // metres: an arm and a lean
+
+// The MIDI pad shares the bank screens' sight lines and focus distance,
+// while keeping its own visibility and screen-sharing rules.
+export function bowlFocusPanels(bankPanels, voicePanel) {
+  const screens = [...bankPanels, voicePanel];
+  return {
+    includes: face => screens.includes(face),
+    aimed: (origin, dir, reach) => screens.some(p => !p.hidden && panelHit(p, origin, dir, reach)),
+    inReach: (hit, seat) => seat < 0 || hit.t <= BOWL_SCREEN_REACH || !screens.includes(hit.panel),
+  };
+}
 const TAP_MS = 130;
 export function createPanels() {
   const list = [];
