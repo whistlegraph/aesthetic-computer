@@ -48,6 +48,8 @@ import { bossCollider, actorRay } from './boss-shape.mjs';
 import { headsCues, REEL_STOPS, HATCH_HOMES } from './heads-round.mjs';
 import { FLOWER_BUTTON, HEADS_BUTTON, atFlower, atHeads, facesStone, stoneEnabled } from './bank-stone.mjs';
 import { RACK, ROCKET_BUTTON, atRack, rackApproach, saberFor, rival, duelCount, duelState, saberEvent, saberMove } from './raxette.mjs';
+import { rocketReport } from './rocket-calls.mjs';
+import { replayRocketBursts } from './rocket-show.mjs';
 import { DuelPlayback, canPlayDuel } from './raxette-playback.mjs';
 import { duelPreview } from './raxette-preview.mjs';
 import { flowerPose, flowerRig } from './flower-rig.mjs';
@@ -4801,11 +4803,20 @@ function connect(adopt = null) {
     } else if (data.waveCount > 0 && data.waveCount !== snapshot?.waveCount) {
       if (sheetOpen && !document.hidden && seat >= 0 && own?.alive) sfx.waveDing(data.waveCount);
     }
+    if (snapshot?.duel?.kind==='rocket' && data.duel?.kind!=='rocket') sfx.stopRocketCalls();
+    if (data.duel?.kind==='rocket' || snapshot?.duel?.kind==='rocket')
+      sfx.rocketFlight(sheetOpen && !document.hidden && !replay && !deathShow && !secondPlayer ? data.rockets || [] : []);
     if (sheetOpen && !document.hidden && !replay && !deathShow && data.duel?.startedAt!=null &&
-        data.duel.holders.includes(seat) && snapshot) {
+        (data.duel.holders.includes(seat) || (seat<0 && data.duel.kind==='rocket')) && snapshot) {
       const count=duelCount(data.duel,data.tick);
-      if (count!==duelCount(snapshot.duel,snapshot.tick))
+      const before=duelCount(snapshot.duel,snapshot.tick);
+      if (count!==before) {
         sfx.voice(count ? 523 : 1046,count ? .15 : .43,{type:'sine',volume:.09});
+        if (data.duel.kind==='rocket' && !secondPlayer && !voxLine && !updateVoice) {
+          if (count===3) sfx.rocketAnnounce({call:'ready'});
+          else if (count===0 && before===1) sfx.rocketAnnounce({call:'go'});
+        }
+      }
     }
     if (snapshot?.decalEpoch !== data.decalEpoch) {
       stains = [];
@@ -4937,7 +4948,11 @@ function connect(adopt = null) {
       }
       if (currentDecals && event.type === 'wave') waveScore = event;
       if (event.type === 'safety' && event.seat === seat) safetyClick(performance.now());
-      if (event.type === 'launch') sfx.launch(event.seat !== seat ? event.at : null, !!event.rox);
+      if (event.type === 'launch') {
+        const at=event.seat!==seat ? event.at : null;
+        if (event.launcher) sfx.rocketLaunch(at);
+        else sfx.launch(at,!!event.rox);
+      }
       // 🚀 (A rox going off is a shot to the hand and the eye as any gun's is: the trigger's kick, the card's cooling, the flash at its mouth.)
       if (event.type === 'launch' && event.rox) {
         if (event.seat === seat && seat >= 0) { kick.shot(false); ownShotAt = performance.now(); }
@@ -4954,7 +4969,8 @@ function connect(adopt = null) {
       if (event.type === 'punchHit') sfx.voice(112, .09, {type:'triangle', slide:.35, volume:.16, place:event.at});
       if (event.type === 'balloonpop') sfx.balloonPop(event.at);
       // 💥 (A drone's own burst is heard as one, below: its blast is not heard twice.)
-      if (event.type === 'blast' && !data.events.some((o) => o.type === 'downed' && o.at && event.at && Math.hypot(o.at.x - event.at.x, o.at.y - event.at.y, o.at.z - event.at.z) < 0.5)) sfx.blast();
+      if (event.type==='blast' && event.rocket) sfx.rocketBlast(event.at);
+      else if (event.type === 'blast' && !data.events.some((o) => o.type === 'downed' && o.at && event.at && Math.hypot(o.at.x - event.at.x, o.at.y - event.at.y, o.at.z - event.at.z) < 0.5)) sfx.blast();
       if (event.type === 'downed' && event.at) {
         const ear = seat < 0 ? freecam : player, far = ear ? Math.hypot(ear.x - event.at.x, ear.y - event.at.y, ear.z - event.at.z) : 20;
         sfx.droneBurst(event.at, Math.max(0, 1 - far / 40), !!event.solid);
@@ -4998,10 +5014,11 @@ function connect(adopt = null) {
       }
       if (event.type === 'throw') sfx.toss();
       if (event.type === 'hit') sfx.hit(event.seat === seat);
-      if (event.type === 'hit' && event.seat === seat && player) {
+      const splash=event.type==='blast' && event.rocket?.hits.some(h=>h.seat===seat && !h.ko);
+      if (((event.type==='hit' && event.seat===seat) || splash) && player) {
         face.hurtAt = performance.now();
-        const from = data.players[event.attacker];
-        if (from && event.attacker !== seat) {
+        const from = splash ? event.at : data.players[event.attacker];
+        if (from && (splash || event.attacker !== seat)) {
           // Which side the hit came from, relative to where you face.
           const to = (Math.atan2(from.x - player.x, from.z - player.z) * 180) / Math.PI;
           const rel = ((to - yaw + 540) % 360) - 180;
@@ -5064,6 +5081,10 @@ function connect(adopt = null) {
       }
     }
     hitDing(dealt, seat);
+    if (dealt.length && sheetOpen && !document.hidden && !replay && !secondPlayer && !voxLine && !updateVoice) {
+      const report=rocketReport(dealt,data.duel,seat);
+      if (report) sfx.rocketAnnounce(report);
+    }
     tricks.frame(performance.now());
     diagnostics.max('messageMaxMs', performance.now() - messageAt);
     stalls.handled(data.type, performance.now() - messageAt);
@@ -7722,10 +7743,12 @@ function replaySounds(again) {
     else if (e.type === 'bosshit' && e.hp > 0) sfx.creatureDink(e, view.wristSpeaker());
     else if (e.type === 'ricochet') sfx.ricochet(1, view.wristSpeaker());
     else if (e.type === 'gib') soundGib(e, view.wristSpeaker());
+    else if (e.type==='blast' && e.rocket) sfx.rocketBlast(view.wristSpeaker());
     else if (e.type === 'blast' || e.type === 'bossdown') sfx.blast();
     else if (e.type === 'headpop') sfx.gibBurst(view.wristSpeaker(), 1);
     else if (e.type === 'pickup') sfx.pickup(e.seat === seat);
     else if (e.type === 'wings-pop') sfx.obby('prize',e.at);
+    else if (e.type==='launch' && e.launcher) sfx.rocketLaunch(view.wristSpeaker());
     else if (e.type === 'launch') sfx.launch(e.rox ? view.wristSpeaker() : null, !!e.rox);
     else if (e.type === 'bounce') sfx.bounce();
   }
@@ -10758,6 +10781,7 @@ function step(now, xr) {
     realPlace: realPlaceHere(),
     farHands: [...farHands].filter(([id, h]) => now - h.at < 700 || void farHands.delete(id)).map(([, h]) => h),
     rockets: (then || snapshot)?.rockets || [],
+    replayBursts:shown!==null ? replayRocketBursts(replay?.log || replayLog,shown) : null,
     items: (then || snapshot)?.items,
     bowlScheme: (then || liveBowl())?.bowlScheme,
     readyStone, jungleDoor: snapshot?.jungleDoor || 0, jungleDoorOpened: snapshot?.jungleDoorOpened || 0, mission: snapshot?.mission || null,

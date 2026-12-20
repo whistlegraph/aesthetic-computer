@@ -14,7 +14,7 @@ export const browserModules = [
   'nade-throw',
   'pair-badge', 'guest-title', 'title-pad',
   'guest-eye',
-  'reticle',
+  'reticle', 'rocket-fire', 'rocket-show', 'rocket-calls',
   'pair-desk',
   'pair-view',
   'client', 'entry-client', 'release-catalog', 'release-notice',

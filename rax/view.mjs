@@ -33,6 +33,7 @@ import { SprayCloud, SprayVisor, drawSprayReticle } from './spray-particles.mjs'
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, GLOW_INK, SPRAY_INK, sprayInk, washNozzle } from './skate-bowl.mjs';
 import { glassTexture, glowStones } from './glow-stones.mjs';
 import { hatchModels, headsLights, headsPanel, combatGuide, loanPose } from './heads-show.mjs';
+import { AFTERGLOW, drawRocketFight, rocketHighlight, rocketLights } from './rocket-show.mjs';
 import { bowlLights, bowlVolumes } from './bowl-light.mjs';
 import { LightVolumes, lightTransform } from './light-volume.mjs';
 import * as initialEffects from './raxball-effects.mjs';
@@ -2680,6 +2681,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
   }
   const effects = [];
+  const rocketBursts = [];
   const soldierGesture = new Map();
   // 🎯 Damage numbers off a struck target: they rise and fade (match.mjs strike).
   const pops = [];
@@ -3461,7 +3463,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       gore.firework(e.at, { count: 7, blood: 0, speed: 4, parts: ['barrel', 'grip', 'plate', 'chip'], seat: -1, sound: 0, dry: true });
       burstColor(e.at.x, e.at.y, e.at.z, 8, flameChips);
     }
-    if (e.type === 'blast') {
+    if (e.type==='blast' && e.rocket) {
+      const born=performance.now();
+      rocketBursts.push({...e,born,age:0});
+      for (const hit of e.rocket.hits) if (!hit.ko) reactions.set(hit.seat,{hurtAt:born});
+    } else if (e.type === 'blast') {
       if (effects.length >= 24) effects.shift();
       effects.push({ at: e.at, born: performance.now() });
     }
@@ -4512,6 +4518,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     blare = null, ears = null, padSpeakers = null, // 🌊 (ears: this page's own headphones, each side's loudness and the bass: sfx.mjs phonesEars)
     // 🪽 (death-show.mjs: how far round the fallen body the world is in yet; whether it may stand again)
     replaying = false, // 🎞️ what is drawn is the last seconds before this body went down, played again
+    replayBursts = null,
     replayHeld = false, replayWhole = false, decks = [], wristFrames = null, shareWrist = null, wristTape = null, wristPreview = 0, deckIn = false, // ⌚ (what this body's wrist shows, and whether it is being gone in to: wrist.mjs)
     replayRate = 1, replayPass = 0, // 🎬 (how fast this pass of it goes, and which pass it is)
     stains = [], // 🩸 [x, z, size, shade]: what was spilled on the floor, as the room keeps it
@@ -5567,7 +5574,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       : waveTick-flower.startedAt*HZ;
     const availableBay = loanSite && (!launcherBay || duel.startedAt==null) && !holding && seat>=0 ? loanSite : null;
     let offerGun = !!availableBay || (launcherBay && duel.startedAt==null);
-    const courtLight = flowerLight || (ship && headsRound && !blueprint && !daylight && !orbit && !xr?.mixed
+    for (const b of rocketBursts) b.age=(now-b.born)/1000;
+    while (rocketBursts.length && rocketBursts[0].age>=AFTERGLOW) rocketBursts.shift();
+    const bursts=replayBursts ?? rocketBursts;
+    const fightLight=ship && practice && !blueprint && !daylight && !orbit && !xr?.mixed &&
+      rocketLights(duel,replayBursts ? trainingTick : waveTick,rockets,bursts,!!reducedMotion?.matches);
+    const courtLight = flowerLight || fightLight || (ship && headsRound && !blueprint && !daylight && !orbit && !xr?.mixed
       ? headsLights(headsRound,waveTick,heads,!!reducedMotion?.matches) : null);
     const paintedBowl=roomKey===STAGE && bowlPaint;
     if (paintedBowl?.loading) {
@@ -8563,7 +8575,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
     }
     for (const id of trails.keys()) if (!live.has(id)) trails.delete(id);
+    if (bursts.length || rockets.length) drawRocketFight({rockets,bursts,tick:trainingTick,
+      eye,camera:projector,draw,clouds:smokeShown,volumes,cheap:!projector.card || qualityLevel>=2,
+      still:!!reducedMotion?.matches});
     for (const r of rockets) {
+      if (isLauncher(r.weaponId)) continue;
       const yaw = Math.atan2(r.dir.x, r.dir.z), pitch = -Math.atan2(r.dir.y, Math.hypot(r.dir.x, r.dir.z));
       draw(shotMesh(rocket), r.x, r.y, r.z, yaw, pitch);
       draw(shotMesh(rocketFlame), r.x, r.y, r.z, yaw, pitch, 0.7 + 0.5 * Math.random(), 0, false);
@@ -13659,6 +13675,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('density', m, W, H, false, { avoid: [...nameBounds, ...markerObstacles] });
     }
     if (scanning) drawScanMarks();
+    if (bursts.length && !bare && !xr && !scanning && !replaying && !fallingNow &&
+        !daylight && !prompt?.open && !chat?.open && !wristOpen && !radial && !deckIn) {
+      const hit=rocketHighlight(bursts,seat,projector,W,H,hud,!!reducedMotion?.matches);
+      if (hit?.mark?.length) projector.overlay(hit.mark,W,H);
+      if (hit) hudOverlay('rocket-hit',hit.label,W,H,false,{avoid:[...nameBounds,...markerObstacles]});
+    }
     const pointers = raxball && objective?.name === 'RAX BALL' ? raxball :
       me?.alive && !replaying && !fallingNow && combatGuide(me,seat,hatchesOpen,items,heads,gunEquipped,flowerParts,duel,players,availableBay);
     if (pointers && !bare && !xr && !scanning &&
@@ -13971,7 +13993,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     },
     effect,
-    clearGore: keepPrint => { eyePaint.clear(); flashPulse = null; gore.clear(); lastPose.clear(); displayedGuns.clear(); gibWorld=impactRecord=null; if (!keepPrint) gib.clear(); }, // 🩸 (a room left: what fell there stays there)
+    clearGore: keepPrint => { eyePaint.clear(); flashPulse = null; rocketBursts.length=0; gore.clear(); lastPose.clear(); displayedGuns.clear(); gibWorld=impactRecord=null; if (!keepPrint) gib.clear(); }, // 🩸 (a room left: what fell there stays there)
     goreEvents: () => gore.takeEvents(), // 🔊 what gore did since last asked, for whoever has the sound (client.mjs)
     // 🖼️ The textures (textures.mjs): `stats()`, `config` for the bench, `register` for fn: sources.
     textures,

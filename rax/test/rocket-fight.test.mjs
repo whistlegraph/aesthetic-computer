@@ -128,6 +128,8 @@ test('a real round takes flight, passes through spectators and ends the duel onc
     Object.assign(visitor.player,{x:0,y:CFG.eyeHeight,z:0,health:100});
     const score=a.player.score;
     press(m,owner);
+    const {id,born,dir}=m.rockets[0];
+    assert.equal(m.events.find(e=>e.type==='launch').launcher,true);
     for (let n=0;n<20;n++) m.step();
     assert.equal(m.rockets.length,1);
     assert.equal(b.player.health,100);
@@ -140,6 +142,8 @@ test('a real round takes flight, passes through spectators and ends the duel onc
     assert.equal(a.player.score,score);
     assert.deepEqual(m.snapshot().duel.result,{winner:owner,loser:other,endedAt:m.tick});
     assert.equal(m.events.filter(e=>e.type==='duelWon').length,1);
+    const blast=m.snapshot().events.find(e=>e.type==='blast');
+    assert.deepEqual(blast.rocket,{id,born,dir,hits:[{seat:other,dmg:100,direct:true,ko:true}]});
     assert.equal(m.seats[owner].kills,1);
     assert.equal(m.seats[other].deaths,1);
     clear(m);
@@ -179,9 +183,11 @@ test('cover stops both the projectile and splash, and public attacks cannot hit 
   assert.equal(m.rockets.length,0);
   const explosion=m.events.find(e=>e.type==='blast');
   assert.ok(explosion && explosion.at.x<=5.8);
+  assert.deepEqual(explosion.rocket.hits,[]);
   const q=m.seats[1].player;
   assert.equal(q.health,100);
   m.explode({...q,owner:2},1);
+  assert.equal(m.events.findLast(e=>e.type==='blast').rocket,undefined);
   m.hit(q,2,34,{x:1,y:1,z:0},8,'poke');
   assert.equal(q.health,100);
   assert.equal(q.vx,0);
@@ -216,6 +222,7 @@ test('a close burst throws its owner with half damage and simultaneous lethal sp
   const burst={...m.rockets.pop(),x:p.x,y:p.y-.7,z:p.z};
   m.explode(burst,-1);
   assert.equal(p.health,60);
+  assert.deepEqual(m.events.findLast(e=>e.type==='blast').rocket.hits,[{seat:0,dmg:40}]);
   assert.ok(p.vy>0);
   assert.equal(q.health,100);
   p.health=1;
@@ -223,8 +230,23 @@ test('a close burst throws its owner with half damage and simultaneous lethal sp
   m.explode(burst,-1);
   assert.equal(p.health,1);
   assert.equal(m.duel.result.winner,0);
+  assert.deepEqual(m.events.findLast(e=>e.type==='blast').rocket.hits,[{seat:1,dmg:1,ko:true}]);
   assert.equal(m.deaths.length,1);
   clear(m);
+});
+
+test('rocket reports carry the actual health lost, the pre-impact jump and both splash victims',()=>{
+  const m=fight(), p=m.seats[0].player, q=m.seats[1].player;
+  press(m);
+  const r=m.rockets.pop();
+  Object.assign(q,{x:p.x+4,z:p.z});
+  m.explode({...r,x:p.x+2,y:p.y-.7,z:p.z},-1);
+  assert.deepEqual(m.events.findLast(e=>e.type==='blast').rocket.hits,
+    [{seat:1,dmg:40},{seat:0,dmg:20}]);
+  Object.assign(q,{onGround:false,vy:4});
+  m.explode({...r,x:q.x,y:q.y,z:q.z},1);
+  assert.deepEqual(m.events.findLast(e=>e.type==='blast').rocket.hits,
+    [{seat:1,dmg:60,direct:true,air:true,ko:true}]);
 });
 
 test('idle, stage change, parking and departure disarm in-flight rounds without a knockout',()=>{

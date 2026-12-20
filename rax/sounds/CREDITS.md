@@ -9,6 +9,9 @@ Set `OBBY_WHISPER=whisper` to check the recordings with the local OpenAI Whisper
 The Flying Heads announcer uses six original calls synthesized locally with eSpeak NG.
 Run `node rax/sounds/bake-heads-voice.mjs` with eSpeak NG and FFmpeg on PATH to rebuild `heads-voice.mp3`.
 
+Rocket Fight uses original eSpeak NG calls with a pitch bend, a lower double and a bowl echo.
+Run `node rax/sounds/bake-rocket-voice.mjs` with eSpeak NG and FFmpeg to rebuild `rocket-voice.mp3`.
+
 The 128 Freaky Flowers speak original lines synthesized locally with eSpeak NG.
 Run `node rax/sounds/bake-flower-voices.mjs` with eSpeak NG and FFmpeg on PATH
 to rebuild `flower-voices.mp3` and its [jaw animation](../flower-lines.mjs).

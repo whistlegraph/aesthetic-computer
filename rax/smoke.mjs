@@ -1,3 +1,5 @@
+import { rocketPixel, rocketShader, ROCKET_PHASE } from './rocket-fire.mjs';
+
 // 🌫️ Smoke
 // A puff of smoke as a small body of hot air, stepped each frame, and how
 // much of what is behind it shows through. Until 2026-11-29 a puff rode a
@@ -237,6 +239,7 @@ function wavePixel(t, u, v, out) {
 // Software counterpart of the two lens fragments. The rasterizer supplies the
 // same interpolated local coordinates and performs its regular scene depth test.
 export function cloudPixel(t, strength, x, y, pixelX, pixelY, out) {
+  if (t>=ROCKET_PHASE) return rocketPixel(t-ROCKET_PHASE,strength,x,y,out);
   if (t >= WAVE_PHASE) return wavePixel(t-WAVE_PHASE-24,x,y,out);
   if (t >= FIRE_PHASE) return firePixel(t-FIRE_PHASE,strength,x,y,out);
   x *= 2; y *= 2;
@@ -265,10 +268,12 @@ export function cloudShader(wgsl) {
   const vec2 = wgsl ? 'vec2f' : 'vec2', vec4 = wgsl ? 'vec4f' : 'vec4', f = wgsl ? 'let' : 'float';
   const decl = wgsl ? 'fn cloudPixel(mark: f32, p: vec2f, pixel: vec2f) -> vec4f'
     : 'vec4 cloudPixel(float mark, vec2 p, vec2 pixel)';
-  return `${decl} {
+  return `${rocketShader(wgsl)}
+  ${decl} {
     ${f} code = -mark - 8.;
     ${f} t = floor(code) / 24.;
     ${f} strength = clamp((fract(code) - .125) / .75, 0., 1.);
+    if (t >= ${ROCKET_PHASE}.) { return rocketPixel(t-${ROCKET_PHASE}.,strength,p); }
     if (t >= ${WAVE_PHASE}.) {
       ${f} age = t - ${WAVE_PHASE+24}.;
       ${f} x = (p.x-.5)*128.;

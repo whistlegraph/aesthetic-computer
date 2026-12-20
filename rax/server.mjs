@@ -183,6 +183,7 @@ const fixedAssets = new Map([
   ]),
   ['/sounds/bowl-groove.wav', ['sounds/bowl-groove.wav','audio/wav']],
   ['/sounds/heads-voice.mp3', ['sounds/heads-voice.mp3','audio/mpeg']],
+  ['/sounds/rocket-voice.mp3', ['sounds/rocket-voice.mp3','audio/mpeg']],
   ['/sounds/flower-voices.mp3', ['sounds/flower-voices.mp3','audio/mpeg']],
   ['/sounds/imab-pop.mp3', ['sounds/imab-pop.mp3','audio/mpeg']],
   ['/sounds/park-wheels.wav', ['sounds/park-wheels.wav', 'audio/wav']],

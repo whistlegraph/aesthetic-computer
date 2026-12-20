@@ -7,6 +7,7 @@ import { direction, eyeHeightOf, HZ, SCHEME_LEAD, SCHEME_CELEBRATION, SCHEME_IDL
 // ports gives this stone the same clearance in either wave.
 export const RACK = bankButton(5*Math.PI/8);
 export const ROCKET_BUTTON = bankButton(-21*Math.PI/32);
+export const ROCKET_SPEED = 28; // metres per second, shared with the exhaust trail
 export const launchers = ['rocket-fight-0','rocket-fight-1'];
 export const isLauncher = id => launchers.includes(id);
 export function rackApproach(seat, kind='saber') {

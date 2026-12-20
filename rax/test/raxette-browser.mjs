@@ -14,12 +14,18 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE } from '../world.mjs';
+import { tide } from '../bowl-ship.mjs';
 import { atRack, ROCKET_BUTTON, isLauncher } from '../raxette.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(),'raxette-'));
 const movementRTC=process.env.RAX_RTC==='1', rtt=Number(process.env.RAX_TEST_RTT) || 0;
 const drop=process.env.RAX_TEST_DROP_SWING;
 const rockets=process.env.RAX_ROCKET_FIGHT==='1', address=rockets ? 'rocket-fight' : 'raxette';
+// The physics, welcome packet and ping replies need the same tide. Freezing
+// only match.now can put a dry duel behind the client's water surface.
+const wallClock=Date.now;
+const shift=Math.round(((process.env.RAXETTE_FLOOD ? 16 : 78)-tide(wallClock()/1000).age)*1000);
+Date.now=()=>wallClock()+shift;
 const app = createRaxServer({stateDir,guests:true,movementRTC,listHandles:async()=>['rose','ice'],
   verifyIdentity:async token=>({handle:token,sub:'test:'+token})});
 const input=process.env.RAXETTE_INPUT || 'keys', capture=process.env.ART_CAPTURE;
@@ -48,13 +54,14 @@ try {
     const viewport=hasTouch ? {width:390,height:744} : {width:960,height:540};
     const page=await browser.newPage({viewport,hasTouch});
     page.on('pageerror',e=>{ errors.push(e.message);console.error(e.stack); });
+    page.on('console',msg=>{
+      if (/shader|validation error|INVALID_OPERATION|WGSL|WebGL.*off/i.test(msg.text())) console.log(msg.text().slice(0,640));
+    });
     if (!process.env.RAXETTE_GUESTS) await page.addInitScript(token=>{ window.acTOKEN=token; },name);
     await page.goto(url);
     await page.waitForFunction(()=>window.raxDebug?.().seat>=0 && raxDebug().player?.x!=null);
     if (movementRTC) await page.waitForFunction(()=>raxMovement().open);
     const match=app.rooms.get(STAGE).match;
-    match.lastWash=null;
-    match.now=()=>Date.UTC(2026,11,13,0,0,process.env.RAXETTE_FLOOD ? 20 : 0);
     await page.evaluate(()=>document.querySelector('#game').setAttribute('data-inspect-hud',''));
     await page.waitForFunction(id=>document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id===id),
       rockets ? 'rocket-hint' : 'saber-hint',{timeout:18000});
@@ -89,6 +96,26 @@ try {
   }
   const a=await enter('rose');
   const m=app.rooms.get(STAGE).match;
+  const watchRockets=page=>page.evaluate(()=>{
+    const trace=window.rocketTrace={voice:[],launch:0,blast:0,motors:0,updates:0};
+    const flight=raxSfx.rocketFlight.bind(raxSfx);
+    raxSfx.rocketFlight=shots=>{
+      flight(shots);
+      const active=raxSfx.rocketMotors?.size || 0;
+      trace.motors=Math.max(trace.motors,active);
+      if (active) trace.updates++;
+    };
+    for (const key of ['rocketLaunch','rocketBlast','rocketAnnounce']) {
+      const orig=raxSfx[key].bind(raxSfx);
+      raxSfx[key]=(...args)=>{
+        if (key==='rocketAnnounce') trace.voice.push(args[0]);
+        else if (key==='rocketLaunch') trace.launch++;
+        else trace.blast++;
+        return orig(...args);
+      };
+    }
+  });
+  if (rockets) await watchRockets(a);
   await snap(a,'rack');
   await press(a,input);
   await a.waitForFunction(()=>rax.state().duel?.phase==='waiting');
@@ -101,6 +128,7 @@ try {
   await delay(340);
   await snap(a,'waiting');
   const b=await enter('ice');
+  if (rockets) await watchRockets(b);
   if (rockets) await b.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='rocket-gun'),null,{timeout:4500});
   await snap(b,'join');
   await press(b);
@@ -182,6 +210,7 @@ try {
       await b.evaluate(yaw=>raxLook({yaw,pitch:0}),Math.atan2(second.body.x-first.body.x,second.body.z-first.body.z)*180/Math.PI);
       await b.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='rocket-target-edge'),null,{timeout:4500});
       await snap(b,'edge');
+      await b.evaluate(yaw=>raxLook({yaw,pitch:0}),second.body.yaw);
     }
     const gun=m.held(first.seat);
     const fired=[];
@@ -196,6 +225,10 @@ try {
     for (let i=0; !fired.length && i<40; i++) await delay(50);
     assert.equal(fired.length,1,'one shot on the first press');
     console.log('rocket direction',fired[0].dir);
+    if (capture) {
+      await delay(150);
+      await Promise.all([snap(a,'flight'),snap(b,'incoming')]);
+    }
   } else {
     let shown;
     const use=m.duel.use.bind(m.duel);
@@ -247,14 +280,42 @@ try {
     await press(a,input);
   }
   await a.waitForFunction(()=>rax.state().duel?.phase==='won',null,{timeout:3000});
-  await snap(a,'won');
+  // Read the result immediately. The match releases it after 2.4 seconds,
+  // which is shorter than the capture sequence on a software renderer.
   assert.deepEqual(m.duel.holders,[null,null]);
   assert.equal(m.duel.result.winner,first.seat);
   assert.equal(m.duel.result.loser,second.seat);
   assert.equal(m.held(first.seat),null);
   assert.equal(m.held(second.seat),null);
-  assert.deepEqual(errors,[]);
   if (rockets) assert.equal(m.rockets.length,0);
+  if (rockets) await a.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions.some(r=>r.id==='rocket-hit'),null,{timeout:3000});
+  await snap(a,'won');
+  if (rockets) {
+    if (capture) {
+      await delay(145);
+      await snap(a,'fire');
+      await delay(350);
+      await snap(a,'smoke');
+      await delay(790);
+      await snap(a,'embers');
+    }
+    for (const tab of [a,b]) {
+      const seen=await tab.evaluate(async()=>({...rocketTrace,ready:raxSfx.ready,
+        active:raxSfx.rocketMotors?.size,bank:(await raxSfx.rocketBank)?.duration}));
+      console.log('rocket feedback',JSON.stringify(seen));
+      assert.equal(seen.launch,1);
+      assert.equal(seen.blast,1);
+      if (seen.ready) {
+        assert.equal(seen.motors,1);
+        assert.ok(seen.updates>1);
+        assert.equal(seen.active,0);
+        assert.ok(Math.abs(seen.bank-12.5)<.04);
+      }
+      assert.equal(seen.voice.at(-1).call,'direct');
+      assert.equal(seen.voice.at(-1).finish,tab===a ? 'win' : 'loss');
+    }
+  }
+  assert.deepEqual(errors,[]);
   console.log(address,input,'duel complete');
 } catch (error) {
   for (const [i,context] of (browser?.contexts() || []).entries()) for (const page of context.pages()) {
@@ -269,5 +330,6 @@ try {
 } finally {
   await browser?.close();
   await app.close();
+  Date.now=wallClock;
   await rm(stateDir,{recursive:true,force:true});
 }

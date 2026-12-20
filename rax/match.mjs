@@ -53,7 +53,7 @@ import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
 import { atJungleStone, doorOpen, popOut, DOOR_TICKS, POP_TICKS } from './jungle-door.mjs';
 import { approachHatch, hatchPoint, spinHeads } from './heads-round.mjs';
-import { Duel, saberFor, rival, launchers, isLauncher } from './raxette.mjs';
+import { Duel, saberFor, rival, launchers, isLauncher, ROCKET_SPEED } from './raxette.mjs';
 import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDrop, wingPrize } from './obby.mjs';
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -1610,7 +1610,7 @@ export class Match {
     if (it.rocket) {
       this.rockets.push({ ...h, dir: g, owner: p.seat, born: this.tick, id: ++this.eventId, rox: true, weaponId: it.id });
       while (this.rockets.length > 12) this.rockets.shift();
-      this.emit('launch', { seat: p.seat, at: h, rox: 1 });
+      this.emit('launch', { seat: p.seat, at: h, rox: 1, ...(isLauncher(it.id) && {launcher:true}) });
       it.ammo--;
       if (!it.ammo && isLauncher(it.id)) {
         it.ready += Math.round(HZ * ROCKET_SECONDS);
@@ -3718,7 +3718,11 @@ export class Match {
   explode(r, direct) {
     const duel = isLauncher(r.weaponId);
     if (duel && !this.liveLauncher(r)) return;
-    this.emit('blast', { at: { x: r.x, y: r.y, z: r.z }, seat: r.owner, ...(r.item ? { item: r.item } : {}) });
+    // Keep the impact, the flight and the confirmed damage together. A
+    // knockout returns both guns before clients see this tick's snapshot.
+    const rocket = duel && {id:r.id, born:r.born, dir:r.dir, hits:[]};
+    this.emit('blast', { at: { x: r.x, y: r.y, z: r.z }, seat: r.owner,
+      ...(r.item && {item:r.item}), ...(rocket && {rocket}) });
     // Resolve the rival first, even if their seat number is higher. A
     // knockout ends this blast before recoil can kill the winner too.
     const victims = duel ? [this.seats[rival(this.duel,r.owner)],this.seats[r.owner]] : this.seats.filter(Boolean);
@@ -3743,12 +3747,18 @@ export class Match {
       const force = Math.max(0, 1 - distance / 4);
       if (p.wings > 0) this.tearWings(p, r.owner, r, distance < 2 ? 2 : 1); // 🦋
       const knock = r.rox ? ROCKET_KNOCK : 15;
+      const airborne = !p.onGround && !p.swimming && Math.abs(p.vy) > 1;
       p.vx += dir.x * force * knock;
       p.vz += dir.z * force * knock;
       p.vy += Math.max(0.3, dir.y) * force * knock;
       p.onGround = false;
       const dmg = p.seat === direct ? 100 : Math.ceil(80 * force * (r.rox && p.seat === r.owner ? ROCKET_SELF : 1)); // (🚀 a rox hurts its own shooter by half: a jump off one is paid for, not died of)
+      const before = p.health;
       this.damage(p.seat, dmg, r.owner);
+      if (rocket && before > p.health) rocket.hits.push({
+        seat:p.seat, dmg:before-p.health, ...(p.seat===direct && {direct:true}),
+        ...(airborne && {air:true}), ...(!p.alive && {ko:true}),
+      });
       if (dmg > 0 && r.owner >= 0 && r.owner !== p.seat) this.emit('dealt', { attacker: r.owner, dmg }); // (🔔 a blast's hurt has no 'hit': this says it to the shooter's page, for its ding)
       // 🩸 Close to a blast, a body comes all apart (gore.mjs); further off, it is thrown.
       if (!p.alive && !p.gibbed) {
@@ -3771,7 +3781,7 @@ export class Match {
       if (this.phase !== 'playing' && this.phase !== 'waiting') break;
       const duel = isLauncher(r.weaponId);
       if (duel && !this.liveLauncher(r)) continue;
-      const travel = 28 * DT;
+      const travel = ROCKET_SPEED * DT;
       let distance = duel ? Math.min(travel,this.firstSurface(r,r.dir,travel)) : (this.officeSolids.length && r.y < 0 ?
         surfaceHit(r,r.dir,travel,this.objects,this.tick/HZ,this.half,this.open,this.slab,this.officeSolids)?.t ?? travel :
         wallDistance(r, r.dir, travel, this.objects, this.tick / HZ, this.half)),

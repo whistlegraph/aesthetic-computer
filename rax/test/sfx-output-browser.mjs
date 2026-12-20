@@ -16,7 +16,7 @@ const server = createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/javascript');
     const base = shared.includes(req.url) ? new URL('../', dir) : dir;
     res.end(await readFile(new URL(req.url.slice(1), base)));
-  } else if (req.url === '/scream.mp3') {
+  } else if (req.url === '/scream.mp3' || req.url === '/sounds/rocket-voice.mp3') {
     res.setHeader('Content-Type', 'audio/mpeg');
     res.end(await readFile(new URL(req.url.slice(1), dir)));
   } else if (req.url === '/sounds/board-rev.wav' || req.url === '/sounds/park-wheels.wav') {
@@ -32,6 +32,44 @@ try {
     await chromium.launch({ headless: true, ...(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {}) });
   const page = await browser.newPage();
   await page.goto('http://127.0.0.1:' + server.address().port);
+  const rocket = await page.evaluate(async () => {
+    const {Sfx}=await import('/sfx.mjs');
+    const {CALL_SECONDS,ROCKET_CALLS}=await import('/rocket-calls.mjs');
+    const rate=48000;
+    const make=seconds=>{
+      const sfx=new Sfx(), audio=new OfflineAudioContext(1,rate*seconds,rate);
+      sfx.audio=audio; sfx.output=sfx.pulseAir=audio.destination;
+      Object.defineProperty(sfx,'ready',{value:true});
+      return sfx;
+    };
+    const rms=(wave,a,b,sr=rate)=>Math.sqrt(wave.subarray(a*sr,b*sr)
+      .reduce((sum,x)=>sum+x*x,0)/((b-a)*sr));
+    const voice=make(3);
+    voice.rocketAnnounce({call:'direct',finish:'win'});
+    const bank=await voice.rocketBank;
+    const calls=Object.keys(ROCKET_CALLS).map((_,i)=>rms(bank.getChannelData(0),
+      i*CALL_SECONDS,(i+1)*CALL_SECONDS,bank.sampleRate));
+    const words=(await voice.audio.startRendering()).getChannelData(0);
+    const effect=async fn=>{
+      const s=make(2);
+      fn(s);
+      const wave=(await s.audio.startRendering()).getChannelData(0);
+      return {attack:rms(wave,0,.12),body:rms(wave,.12,.27),tail:rms(wave,1.6,2),
+        peak:wave.reduce((v,x)=>Math.max(v,Math.abs(x)),0)};
+    };
+    return {calls,hit:rms(words,.13,.95),gap:rms(words,1.16,1.26),
+      win:rms(words,1.28,2.15),end:rms(words,2.6,3),
+      launch:await effect(s=>s.rocketLaunch(null)), blast:await effect(s=>s.rocketBlast(null)),
+      pass:await effect(s=>s.rocketFlight([{id:8,weaponId:'rocket-fight-1',
+        x:0,y:0,z:0,dir:{x:1,y:0,z:0}}]))};
+  });
+  console.log('rocket',rocket);
+  assert(rocket.calls.every(rms=>rms>.06 && rms<.25));
+  assert(rocket.hit>.04 && rocket.win>.04 && rocket.gap<.005 && rocket.end===0);
+  for(const fx of [rocket.launch,rocket.blast,rocket.pass]) {
+    assert(fx.attack>.004 && fx.peak<1 && fx.tail<.0001);
+  }
+  assert(rocket.blast.body>rocket.launch.body);
   const jumpCue = await page.evaluate(async () => {
     const { Sfx } = await import('/sfx.mjs');
     const rate = 48000, audio = new OfflineAudioContext(1, .4 * rate, rate);

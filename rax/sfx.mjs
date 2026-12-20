@@ -2,6 +2,8 @@ import { takeoffCards, hzOf } from './device.mjs';
 import { STONES, heldPads, padHz, padVolume, speakerDepth, stoneAt } from './obby.mjs';
 import { ObbySpeakers } from './obby-speakers.mjs';
 import { FlowerMusic } from './flower-music.mjs';
+import { CALL_SECONDS, ROCKET_CALLS } from './rocket-calls.mjs';
+import { isLauncher, ROCKET_SPEED } from './raxette.mjs';
 import { WaterSynth, ringDrain, strike, clockBeep } from './water-sfx.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { stoneMidi } from './stone-song.mjs';
@@ -491,6 +493,8 @@ export class Sfx {
     g.linearRampToValueAtTime(0, t + 0.52);
   }
   quiet() {
+    this.stopRocketCalls();
+    this.rocketFlight([]);
     this.obbySpeakers.clear();
     this.flowerMusic.clear();
     for (const voice of this.scheduledSpeech) voice.stop();
@@ -2432,6 +2436,111 @@ export class Sfx {
     this.duckEnvironment();
     this.noise(0.35, { volume: 0.05, from: 2400, to: 120 });
     this.smash()?.blast({ kg: 0.4, metres: 8 }); // 💥 a rocket's charge, heard across the room
+  }
+  // The click and motor share one panner at the tube. At impact, the
+  // shock has a sharp leading edge and a longer bass reflection off stone.
+  rocketLaunch(at) {
+    if (!this.ready) return;
+    const bus=this.positionedOutput(at,7);
+    this.duckEnvironment();
+    this.voice(138,.28,{bus,slide:.33,volume:.13,attack:.003});
+    this.noise(.095,{bus,from:6300,to:710,volume:.12});
+    this.noise(.48,{bus,from:520,to:3900,volume:.066,at:.035});
+    this.voice(390,.41,{bus,type:'sawtooth',slide:2.48,volume:.019,attack:.05,at:.03});
+  }
+  // A moving whistle. The change in radial velocity as a shot passes
+  // the listener bends the pitch down, even if the shot misses.
+  rocketFlight(shots) {
+    if (!shots.length && !this.rocketMotors?.size) return;
+    if (!this.ready) shots=[];
+    const motors=this.rocketMotors ??= new Map(), a=this.audio, t=a?.currentTime;
+    for (const [id,m] of motors) if (!shots.some(r=>r.id===id)) {
+      m.amp.gain.setTargetAtTime(0,t,.009);
+      m.src.stop(t+.055);
+      motors.delete(id);
+    }
+    for (const r of shots) {
+      if (!isLauncher(r.weaponId)) continue;
+      let m=motors.get(r.id);
+      if (!m) {
+        const src=a.createBufferSource(), filter=a.createBiquadFilter(), amp=a.createGain();
+        const pan=this.positionedOutput(r,3);
+        src.buffer=this.goreNoise(); src.loop=true;
+        filter.type='bandpass'; filter.Q.value=6;
+        amp.gain.value=0;
+        src.connect(filter).connect(amp).connect(pan);
+        src.start(t); src.stop(t+3.15);
+        src.onended=()=>{
+          src.disconnect(); filter.disconnect(); amp.disconnect();
+          if (pan.positionX) pan.disconnect();
+          if (motors.get(r.id)===m) motors.delete(r.id);
+        };
+        m={src,filter,amp,pan};
+        motors.set(r.id,m);
+      }
+      const L=a.listener;
+      const dx=(L.positionX?.value ?? 0)-r.x, dy=(L.positionY?.value ?? 0)-r.y, dz=(L.positionZ?.value ?? 0)-r.z;
+      const approach=ROCKET_SPEED*(dx*r.dir.x+dy*r.dir.y+dz*r.dir.z)/Math.max(.1,Math.hypot(dx,dy,dz));
+      m.filter.frequency.setTargetAtTime(1430/(1-approach/343),t,.014);
+      if (m.pan.positionX) {
+        m.pan.positionX.setTargetAtTime(r.x,t,.012);
+        m.pan.positionY.setTargetAtTime(r.y,t,.012);
+        m.pan.positionZ.setTargetAtTime(r.z,t,.012);
+      }
+      // Fade on a lost connection even if the room never sends the impact.
+      m.amp.gain.cancelScheduledValues(t);
+      m.amp.gain.setTargetAtTime(.19*MASTER,t,.018);
+      m.amp.gain.setTargetAtTime(0,t+.12,.055);
+    }
+  }
+  rocketBlast(at) {
+    if (!this.ready) return;
+    const bus=this.positionedOutput(at,10);
+    this.duckEnvironment();
+    this.smash()?.blast({kg:1.2,metres:5},at);
+    this.noise(.12,{bus,from:8100,to:620,volume:.13});
+    this.voice(168,.54,{bus,type:'sine',slide:.24,sweep:.23,volume:.19,attack:.004,hold:.055});
+    this.noise(.86,{bus,from:1670,to:80,volume:.145,at:.023});
+    this.noise(.75,{bus,from:670,to:92,volume:.064,at:.16});
+    for (let i=0;i<4;i++) this.noise(.065,{bus,from:5900-i*640,to:1900,volume:.024,at:.23+.074*i+.023*(i%2)});
+  }
+  stopRocketCalls() {
+    this.rocketSpeech?.forEach(source=>source.stop());
+    this.rocketSpeech=null;
+    this.rocketBusyUntil=0;
+  }
+  rocketAnnounce({call,finish}) {
+    if (!this.ready) return;
+    const a=this.audio, t=a.currentTime;
+    // A fast volley gets one hit call. The result always has priority.
+    if (!finish && call!=='ready' && t<this.rocketBusyUntil) return;
+    this.stopRocketCalls();
+    this.rocketBusyUntil=t+(call==='go' ? .4 : .85);
+    const playing=this.rocketSpeech=[];
+    this.rocketBank ??= fetch(new URL('./sounds/rocket-voice.mp3',import.meta.url))
+      .then(r=>r.ok ? r.arrayBuffer() : Promise.reject())
+      .then(bytes=>a.decodeAudioData(bytes))
+      .catch(()=>{ this.rocketBank=null; });
+    this.rocketBank.then(buffer=>{
+      if (!buffer || a!==this.audio || !this.ready || playing!==this.rocketSpeech || a.currentTime-t>.55) return;
+      const speak=(word,delay)=>{
+        const slot=Object.keys(ROCKET_CALLS).indexOf(word);
+        if (slot<0) return;
+        const source=a.createBufferSource(), gain=a.createGain();
+        source.buffer=buffer;
+        gain.gain.value=.4*MASTER;
+        source.connect(gain).connect(this.output);
+        source.onended=()=>{
+          source.disconnect();
+          gain.disconnect();
+          playing.splice(playing.indexOf(source),1);
+        };
+        source.start(a.currentTime+delay,slot*CALL_SECONDS,CALL_SECONDS);
+        playing.push(source);
+      };
+      speak(call,call==='ready' || call==='go' ? 0 : .115);
+      speak(finish,call ? 1.28 : .14);
+    });
   }
   // 💥 A drone going up (2026-11-30, @jeffrey: "sonification so its a nice explosion"): the charge's shock where it was, a crack of its shell, its rotors whining down as they fly off, and its pieces landing a moment later, steel and plastic, each its own ring.
   droneBurst(at = null, near = 1, solid = false) {

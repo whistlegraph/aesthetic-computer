@@ -43,6 +43,18 @@ try {
       // The bare bowl no longer includes the radio. Stage a fixed occluder instead.
       view.stage([{model:model(({box})=>box(0,0,0,.5,1.2,1.2,0x395481,0x2a364b,0x7182a2)),x:7.8,y:1.1,z:1.5}]);
       performance.now = () => 2000;
+      // Hold the camera and lighting still. Inspect the same rocket from
+      // the side, from ignition through the last smoke in its replay.
+      window.impact = (age,covered=false) => {
+        const at=covered ? {x:11.5,y:1.1,z:1.5} : {x:0,y:1.3,z:2};
+        const camera=covered ? {x:5.25,y:1.1,z:1.5,yaw:90,pitch:0} :
+          {x:0,y:2.1,z:-4,yaw:0,pitch:2};
+        const dir=covered ? {x:0,y:0,z:1} : {x:1,y:0,z:0}, id=13, born=HZ;
+        const rockets=age===-1 ? [{...at,id,dir,born,weaponId:'rocket-fight-0'}] : [];
+        const replayBursts=age>=0 ? [{at,tick:1.5*HZ,age,rocket:{id,born,dir,hits:[]}}] : [];
+        view.render({camera,roomKey:STAGE,roof:true,bare:true,shadows:false,
+          trainingTick:1.5*HZ,windSeconds,rockets,replayBursts});
+      };
       window.fire = (sunAt) => {
         const {right,up,forward,drift,heave} = voyage(windSeconds);
         const [x,y,z] = forward.map((v,i)=>v*(490-drift[1])-right[i]*drift[0]+up[i]*43);
@@ -91,6 +103,25 @@ try {
     assert(plume.pixels > 900 && plume.shades > 28 && evolution.pixels > 700);
     assert(exposed > 500 && cover < exposed * .1, 'foreground cabinet retains its pixels');
     assert(cabinet(inside) > 500, 'the cloud remains visible while flying through its center');
+    async function impact(age,covered=false) {
+      await page.evaluate(([t,cover])=>window.impact(t,cover),[age,covered]);
+      const path=process.env.ROCKET_PREVIEW && !covered ?
+        join(process.env.ROCKET_PREVIEW,engine+'-'+age+'.png') : undefined;
+      return PNG.sync.read(await page.screenshot({path}));
+    }
+    const blank=await impact(-2);
+    const jet=delta(blank,await impact(-1));
+    const burning=await impact(.22), hot=delta(blank,burning);
+    const cooled=await impact(.88), haze=delta(blank,cooled);
+    const faded=delta(blank,await impact(2.3));
+    const blocked=delta(await impact(-2,true),await impact(.22,true),302,184,338,214);
+    console.log(engine,'rocket',{jet,hot,haze,faded,blocked});
+    assert(jet.pixels>150 && jet.shades>10,'motor leaves a shaded exhaust trail');
+    assert(hot.pixels>7500 && hot.shades>60,'rocket blast has a textured fireball');
+    assert(haze.pixels>4000 && delta(burning,cooled).pixels>7000,'fire subsides into moving smoke');
+    // Ambient animation elsewhere in the stage can still change a few pixels.
+    assert(faded.pixels<hot.pixels*.02,'the last embers clear');
+    assert(blocked.pixels<50,'a blast behind cover does not shine through the cabinet');
     for (const sun of [.34,.84]) {
       await page.evaluate(sun=>window.fire(sun),sun);
       const {data}=PNG.sync.read(await page.screenshot());
