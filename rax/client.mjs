@@ -5604,7 +5604,7 @@ const sampleAudience = openingAudience(window, startRaxAudience, {
   socket: () => ws && !ws.left && ws.readyState <= WebSocket.OPEN ? ws : null,
   send: message => ws?.audienceIdentified && send(message),
 });
-const touchMode = () => (down || radial.open ? null : chalkMode ? 'chalk' : typing() ? 'typing' : 'play');
+const touchMode = () => (down || radial.open ? null : chalkMode ? 'chalk' : chat.open && !liftLine && !prompt.open ? 'saying' : typing() ? 'typing' : 'play'); // (💬 the elevator's line keeps cancel: a tap there is the car's)
 // 👆 A tap on the play surface is an order, as in a game of units: a place on the ground, and the body walks there; a gun lying loose, and it walks on to it (which takes it up); a head, with a gun in hand, and it turns to the head and fires. A stick moved, or a second tap, replaces the order.
 let tapWalk = null, tapShot = null, railFocus = null, manualLookUntil = 0;
 // A selected enemy takes priority. Keep the current wave target until another is clearly closer.
@@ -5808,10 +5808,10 @@ const movePad = caps => pointerSource === 'touch' &&
 const shownButtons = (includeShortcut = true) => {
   const mode = activeTouchMode();
   if (!mode) return [];
-  const keyboardUp = mode === 'typing';
+  const keyboardUp = mode === 'typing' || mode === 'saying';
   const caps = touchButtons(mode, canvas.clientWidth - rightInset, keyboardUp ? visibleHeight() : canvas.clientHeight, {
     context: mode === 'typing' && prompt.open && !prompt.busy ? [ringCap] : mode === 'play' ? playCaps() : [],
-    device: touchDevice, rightInset,
+    device: touchDevice, rightInset, leftInset,
     inset: keyboardUp && visibleHeight() < canvas.clientHeight ? 0 : bottomInset(),
   });
   if (room === GIB_ROOM && mode === 'play') {
@@ -5889,6 +5889,12 @@ function fingerSound([stick, look]) {
 }
 function touchButton(button, isDown) {
   if (!button || button.mouseLook) return; // Mouse capture belongs to the canvas click.
+  if (button.act === 'clear') { // 🧽 (the whole line, erased; it stays open, and the keyboard up)
+    if (isDown) return;
+    chat.text = ''; chat.cursor = 0;
+    saveSay();
+    return raiseSoftKeys();
+  }
   if (typeof button.act === 'string') {
     if (isDown || !playCaps().some(b => b.act === button.act)) return;
     // A touch in the app's iframe need not have keyboard focus.
@@ -6054,10 +6060,10 @@ canvas.addEventListener('pointerdown', (e) => {
     captureFinger(e.pointerId);
     return;
   }
-  // (💬 A finger on Send or Cancel presses it: it is not the start of a scroll through what was said.)
+  // (💬 A finger on Send or Clear presses it: it is not the start of a scroll through what was said, nor a tap to put the line away.)
   if (chat.open && !liftLine && e.pointerType === 'touch' && e.isPrimary && !touch.buttonAt(shownButtons(), e.offsetX, e.offsetY) &&
       !view.cornerHit(e.offsetX,e.offsetY) && !view.micHit(e.offsetX,e.offsetY)) {
-    chatDrag = {id:e.pointerId, start:e.clientY, last:e.clientY, moved:false};
+    chatDrag = {id:e.pointerId, start:e.clientY, last:e.clientY, moved:false, y:e.offsetY};
     captureFinger(e.pointerId);
     return;
   }
@@ -6265,8 +6271,13 @@ canvas.addEventListener('pointerup', (e) => {
   }
   if (capDrag?.id === e.pointerId) { capDrag=null; sightClick=true; return; }
   if (chatDrag?.id === e.pointerId) {
-    if (!chatDrag.moved && typing() && document.activeElement !== softKeys) raiseSoftKeys(); // 📱 (a tap on the open line: the keyboard again, if it was put away)
-    sightClick=chatDrag.moved;
+    // 💬 A tap puts the line away, its words kept for the next time it is opened (2026-12-20, @jeffrey: "why not just tap anywhere to close message"). It was the cancel cap, which is Escape, and Escape also leaves for the prompt. A tap on the line's own row, between Clear and Send, is a tap on what is being typed: the keyboard again, if it was put away.
+    if (!chatDrag.moved && chat.open) {
+      const send = shownButtons().find(b => b.name === 'send');
+      if (send && chatDrag.y >= send.y && chatDrag.y <= send.y + send.h) { if (document.activeElement !== softKeys) raiseSoftKeys(); } // (where the finger came down: WebKit gives a lift no place of its own)
+      else { chat.open = false; saveSay(); releaseInput(); syncSoftKeys(); }
+    }
+    sightClick=true;
     chatDrag=null;
     return;
   }

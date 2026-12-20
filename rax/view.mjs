@@ -4613,7 +4613,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       marginW, marginH, hud, paperHud, paperUnit, footInset, nameInset, wristFrame, promptX, promptY, bump, modeIcon, hudPack, W, H, pixel, showPair,
       showTitle, tvSubject, steam, thumb, stickRadius, PLACE_SYMBOLS, hostUpdate, flip, captionText, profileMember, profileIcon, donkeySpace, modeBox,
       sprayCan, spraying, heldChalk, showCardKeys, zoomClicked, rangeView, wristRange, clockInk, markers, markerObstacles, nameBounds, drawObjectLabels,
-      speechAnchor, speechPlaced, encounterPanels, lockedHead, lockedBracket, bracketInk, cornerHint, offerAt, buildLines, promptRows, promptRight, typing,
+      speechAnchor, speechPlaced, encounterPanels, lockedHead, lockedBracket, bracketInk, cornerHint, offerAt, buildLines, promptRows, promptRight, typing, sayTop,
       skyPhase, skyStep, today, plateBase, ringTarget, sunNow, lamp, shade, eye, aim, shotTarget, flightDirection, slideBank, serveOffer, obbyOffer,
       flowerOffer, headsOffer, duelOffer, paintOffer, through, frameDt, previousOut, venting, lens, deviceCam, lensOver, onRim, gripShot, overboard, ownRaise,
       pulse, ground, groundEnemies, contacts, wristK, crossing, rawSink, returning, pull, sunk, saveSea, seaMix, flipping, curvature, hungNear, zoom, inPlay,
@@ -4922,7 +4922,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     tapControlsVisible = showMouseLookShortcut;
     const columns = Math.max(1, Math.floor((layoutWidth - 2 * promptX) / (6 * hud.unit)));
     buildLines = bare || !builds.length ? [] : buildTextLines(builds, columns, now);
-    promptRows = 0, promptRight = 0, typing = false;
+    promptRows = 0, promptRight = 0, typing = false, sayTop = null; // (📱 sayTop: the top of a line typed over the phone's keyboard, in the overlay's own heights, for the chat that stands on it)
     // 🌞 In the world the room follows the world's own day (sky.mjs), the
     // same for everyone; behind the prompt's curtain it keeps the page's
     // theme, and a game arena its own.
@@ -8758,7 +8758,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const width = layoutWidth,
         height = layoutHeight;
       const { unit, safeX, safeY } = hud;
-      const columns = Math.max(12, Math.min(48, Math.floor((width - 2 * safeX - 16) / (6 * unit))));
+      // 📱 On a phone the line being said is typed beside send, over the keyboard (2026-12-20, @jeffrey: "just above keyboard next to send … is the proper way"), between it and clear (touch.mjs). The two caps stand on the keyboard's top edge while it is up (client.mjs, visibleHeight), so the line is read where the thumbs are and the chat stands on it, as a chat's line does. It wraps upward, short of the caps; the count of letters left is over its end, and only once few are (over the caps it made one box of the line and the caps, which the packer then moved off the screen). With no keyboard up the caps are at the screen's foot, where the body's own readout is, and the line is the top one as it is with keys.
+      const saying = !bare && !!chat?.open;
+      const sendCap = saying && touchButtons.find((b) => b.name === 'send'), clearCap = saying && touchButtons.find((b) => b.name === 'clear');
+      const byKeys = sendCap && clearCap && height - (sendCap.y + sendCap.h) * pixel > 80 * pixel
+        ? { left: Math.ceil((clearCap.x + clearCap.w) * pixel / unit + 4) * unit, right: sendCap.x * pixel - 4 * unit, top: sendCap.y * pixel, middle: (sendCap.y + sendCap.h / 2) * pixel }
+        : null;
+      const columns = byKeys
+        ? Math.max(8, Math.floor((byKeys.right - byKeys.left - 5 * unit) / (6 * unit))) // (the bubble at the caret is five pixels wider than a letter)
+        : Math.max(12, Math.min(48, Math.floor((width - 2 * safeX - 16) / (6 * unit))));
       const wrap = (line) => line.match(new RegExp(`.{1,${columns}}`, 'g')) || [''];
       const cursor = now % 1000 < 500 ? '_' : ' ';
       const pad = input === 'pad';
@@ -8774,7 +8782,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         prompt.text.slice(prompt.cursor);
       // 💬 Chat types on the same top line as a build, with a message bubble
       // where the build has its cube (2026-11-15).
-      const saying = !bare && !!chat?.open;
       const said = saying ? chat.text.slice(0, chat.cursor) + CARET + chat.text.slice(chat.cursor) : '';
       const bubbleSpans = (l) => {
         const at = l.indexOf(CARET);
@@ -9085,7 +9092,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🔘 (On a screen the controls would take more than a quarter of across, they are their keys alone: briefRow.)
       const rowPitch = (input === 'pad' ? 16 : 14) * unit;
       const brief = !prompt.open && !saying && Math.max(0, ...rows.map((row) => smallSpanWidth(row, unit))) > width * (crib ? 0.8 : 0.26); // (❓ the crib sheet asked for with ? keeps its words while it fits: it is the keys' own list, whatever hand is in use; a pad's buttons are said where they apply)
-      const roomRows = saying && !chat.lift
+      const roomRows = byKeys ? Math.max(2, Math.min(4, Math.floor((byKeys.middle - safeY) / (10 * unit)) - 2)) // (📱 four rows at most over the keyboard: the chat has the rest)
+        : saying && !chat.lift
         ? Math.max(2, Math.floor((height/2 - safeY) / (10*unit)) - 1)
         : Math.max(3, Math.floor((height - 2 * safeY) / (11 * unit)) - 3);
       // Keep the caret visible when editing the start of a long line on a phone.
@@ -9098,11 +9106,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         visible = visible.slice(-Math.max(1, Math.ceil(visible.length * (now - keymapOpenedAt) / 200)));
       // 🪟 In a split the rows for the controls in the hand (the sticks held, mostly) are the last in every view, on the same lines, and what is said of the thing in hand or aimed at stands over them (2026-12-06, @jeffrey: "hud elements align properly … vertically align too"). It was under them, so a view with a gun had its sticks a row higher than its neighbour's.
       if (seats && !prompt.open && !saying) visible = [...visible.filter(r => !r.sticks), ...visible.filter(r => r.sticks)];
-      promptRows = prompt.open || saying ? visible.length : 0;
+      promptRows = byKeys ? 0 : prompt.open || saying ? visible.length : 0;
+      const keysTop = byKeys ? Math.round((byKeys.middle - 6 * unit) / unit) * unit - (visible.length - 1) * 10 * unit : null; // (📱 the first row's top, from the screen's: the last row's letters are level with the caps' middle)
       // A phone has send and cancel as caps; the key hints are for keys.
       typing = (saying || (prompt.open && !radial && !prompt.busy)) && input !== 'touch';
       let enterHint = typing ? hintSpans(chat?.lift ? '{enter} ride / {up} {down} a floor' : saying ? '{enter} say' : '{enter} build', THEME.dim) : null;
-      const counting = saying && !chat.lift;
+      const counting = saying && !chat.lift && (!byKeys || CHAT_MAX - chat.text.length < 21);
       if (counting) {
         const left = Math.max(0, CHAT_MAX - chat.text.length);
         const count = { text: left + ' left', color: left === 0 ? 0xff7474 : left < 21 ? 0xffdc78 : 0x9be7a0 };
@@ -9110,7 +9119,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (smallSpanWidth(enterHint,unit) > width - promptX - safeX) enterHint = [count];
       }
       const hintWidth = enterHint ? smallSpanWidth(enterHint,unit) : 0;
-      const nextLine = counting && visible.some(row => row.some(s=>s.bubble!==undefined) &&
+      const nextLine = !byKeys && counting && visible.some(row => row.some(s=>s.bubble!==undefined) &&
         promptX + spanWidthOf(row,unit) + 4*unit + hintWidth > width - safeX);
       if (nextLine) promptRows++;
       // Prepare the corner rows at their preferred position. Pack them after the target and HUD.
@@ -9127,7 +9136,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
       const travel = visible.flatMap(row => row.filter(s => s.badge && held.analog?.[s.badge] != null).map(s => badgeTravel(s.badge)));
-      const key = JSON.stringify([visible, rowPitch, travel, chordFill, width, height, promptX, promptY, bump, prompt.open, saying, !!chat?.lift, !!radial, !!wallCode, enterHint, nextLine, legendAt?.x, legendAt?.y]);
+      const key = JSON.stringify([visible, rowPitch, travel, chordFill, width, height, promptX, promptY, bump, prompt.open, saying, !!chat?.lift, !!radial, !!wallCode, enterHint, nextLine, legendAt?.x, legendAt?.y, keysTop, byKeys?.right]);
       if (key !== promptKey) {
         promptKey = key;
         promptModel = model(({ rect: worldRect, text, small }) => {
@@ -9141,13 +9150,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
           panelTop = null;
           const widths = visible.map((spans) => spanWidthOf(spans, unit));
           if (panel) {
-            const ox = promptX, oy = promptY;
+            const ox = byKeys?.left ?? promptX, oy = keysTop ?? promptY;
             visible.forEach((spans, i) => {
               const y = height / 2 - oy - 2 * unit - i * 10 * unit;
               drawSpans({ rect, text }, spans, -width / 2 + ox + widths[i] / 2, y, unit, { shadow: INK });
               if (enterHint && spans.some((x) => x.wire !== undefined || x.bubble !== undefined)) {
-                const hx = -width/2 + ox + (nextLine ? 0 : widths[i] + 4*unit) + hintWidth/2;
-                const hy = nextLine ? height/2 - oy - (2+visible.length*10)*unit : y;
+                const hx = byKeys ? -width/2 + byKeys.right - hintWidth/2 : -width/2 + ox + (nextLine ? 0 : widths[i] + 4*unit) + hintWidth/2;
+                const hy = byKeys ? height/2 - oy + 8*unit : nextLine ? height/2 - oy - (2+visible.length*10)*unit : y;
                 drawSpans({ rect, text, small }, enterHint, hx, hy, unit, { shadow: INK, tiny: true });
               }
             });
@@ -9177,7 +9186,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       else if (legendAt) cornerHint = { mesh: promptModel, box: legendAt };
       else {
         const slot = hudOverlay('controls', promptModel, width, height, true, { bounds: { safeX: promptX, safeY: promptY } });
-        if (slot) promptRight = slot.at.x + slot.at.w;
+        if (slot && byKeys) sayTop = height / 2 - Math.min(keysTop - (enterHint ? 10 * unit : 0) + slot.dy, byKeys.top); // (the caps stand taller than one row of letters)
+        else if (slot) promptRight = slot.at.x + slot.at.w;
       }
     }
     };
@@ -9910,12 +9920,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const left = -W / 2 + safeX + 5*unit, step = 11 * unit;
         const chatWidth = Math.max(W * .55, Math.min(W * .78, 144 * unit));
         const columns = Math.max(12, Math.floor(chatWidth / (6 * unit)));
-        const base = Math.max(-H / 2 + safeY + 9 * unit, (panelTop ?? -Infinity) + 12 * unit) + 64 * unit;
+        const base = sayTop !== null ? sayTop + 12 * unit // (📱 on the line typed over the keyboard, which hides the foot of the screen)
+          : Math.max(-H / 2 + safeY + 9 * unit, (panelTop ?? -Infinity) + 12 * unit) + 64 * unit;
         let page;
         if (chat.scroll) {
           // Bound the window before building glyphs. A tall message must
           // remain readable even if the score and prompt share the HUD.
           let count = Math.max(1,Math.floor(.55*(H-2*safeY)/step));
+          if (sayTop !== null) count = Math.max(1, Math.min(count, Math.floor((H / 2 - safeY - 14 * unit - base) / step) + 1)); // (📱 no higher than under the top line)
           const w = (columns*6+23)*unit;
           while (count>1 && !placeMarker(W,H,{
             x:safeX,y:H/2-base-(count-1)*step,w,h:count*step+2*unit,

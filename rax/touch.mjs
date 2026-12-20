@@ -3,6 +3,8 @@ import { LOOK } from './controller.mjs';
 const B = (name, code, key, color) => ({ name, code, key, color });
 const buttons = {
   typing: [B('send', 'Enter', 'Enter', 0xffe066), B('cancel', 'Escape', 'Escape', 0xff6b6b)],
+  // 💬 Saying something (2026-12-20, @jeffrey: "do we need 'cancel' why not just tap anywhere to close message … have on bottom left a 'clear' button … to erase whole message"): send at the right, clear at the left, and the line typed between them. A tap anywhere else puts the line away with its words kept (client.mjs).
+  saying: [B('send', 'Enter', 'Enter', 0xffe066), { name: 'clear', color: 0xff6b6b, act: 'clear', left: true }],
   // Chalk in the air: hold draw and look around, then build what you drew.
   chalk: [B('build', 'Enter', 'Enter', 0xffe066), B('cancel', 'Escape', 'Escape', 0xff6b6b), B('draw', 'KeyC', 'c', 0xe8e8e8)],
   play: [],
@@ -62,7 +64,7 @@ export function appleTouchDevice(iphone, {userAgent, platform, maxTouchPoints}) 
       (platform === 'MacIntel' && maxTouchPoints > 1)) return 'ipad';
   return null;
 }
-export function touchButtons(mode, width, height, { context = [], inset = 0, device, rightInset = 0 } = {}) {
+export function touchButtons(mode, width, height, { context = [], inset = 0, device, rightInset = 0, leftInset = 0 } = {}) {
   if (!buttons[mode]) return [];
   const caps = [...buttons[mode], ...context];
   const play = mode === 'play', large = play && Math.min(width, height) >= 600;
@@ -83,7 +85,7 @@ export function touchButtons(mode, width, height, { context = [], inset = 0, dev
   const h = wide ? (large ? 54 : 46) : play ? w : 36;
   const right = Math.min(edge, width - margin - columns*w - (columns-1)*gap);
   return caps.map((b, i) => ({
-    ...b, x: width - right - w - (i % columns) * (w + gap),
+    ...b, x: b.left ? leftInset + margin : width - right - w - (i % columns) * (w + gap),
     y: height - inset - bottom - h - Math.floor(i / columns) * (h + gap), w, h,
   }));
 }

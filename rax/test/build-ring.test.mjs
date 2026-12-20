@@ -105,6 +105,13 @@ test('the play surface takes gestures all the way to the bottom corners; editor 
     const send = typing[0], finger = { pointerId: 2, clientX: send.x + 5, clientY: send.y + 5 };
     assert.equal(t.down(finger, w, h, 20, false, typing).name, 'send');
     assert.equal(t.up(finger, 40).name, 'send');
+    // 💬 Saying something: send at the right, clear at the left, both over the keyboard, with the line's room between them.
+    const saying = touchButtons('saying', w, h * 0.55, { leftInset: 12 });
+    assert.deepEqual(saying.map(b => [b.name, b.act ?? b.code]), [['send', 'Enter'], ['clear', 'clear']]);
+    const [say, clear] = saying;
+    assert.equal(clear.x, 22, 'clear stands in from the left edge and its inset');
+    assert.ok(clear.y === say.y && say.y + say.h <= h * 0.55 && say.x + say.w <= w, 'one row, in view');
+    assert.ok(say.x - (clear.x + clear.w) >= 120, 'a line can be typed between them');
   }
   assert.deepEqual(touchButtons('chalk', 390, 844).map(b => b.name), ['build', 'cancel', 'draw']);
 });
