@@ -134,3 +134,21 @@ test('the guide distinguishes idle polling, active asks, quick actions and concu
   finish({ok:true});
   await settle();
 });
+
+test('frame measurements do not animate the guide and stop on cancellation or release', async () => {
+  const sent = [], signals = [];
+  const api = { perf: (_, signal) => new Promise(resolve => {
+    signals.push(signal);
+    signal.addEventListener('abort', () => resolve({ok:false}));
+  }) };
+  const f = createAgentFlight({api, send: m => sent.push(m), now: () => 123});
+  f.hear({type:'agent-flying'});
+  for (const id of ['one', 'two']) f.hear({type:'agent-do', id, verb:'perf', args:[{sampleMs:1000}]});
+  assert.equal(f.working(), false);
+  f.hear({type:'agent-cancel', id:'two'});
+  assert.deepEqual(signals.map(s => s.aborted), [false, true]);
+  f.hear({type:'agent-gone'});
+  await Promise.resolve();
+  assert.deepEqual(signals.map(s => s.aborted), [true, true]);
+  assert.deepEqual(sent, []);
+});

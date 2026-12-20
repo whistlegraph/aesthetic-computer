@@ -237,6 +237,15 @@ export class AgentLane {
       if (m.type === 'lane:ack') lane.pending.get(m.id)?.(m.ok === true ? 'queued' : 'not queued');
       return;
     }
+    if (m.type === 'lane:cancel') {
+      for (const [key, doing] of this.doing) {
+        if (doing.lane !== lane || doing.id !== ID(m.id) || !doing.sample) continue;
+        this.timers.clearTimeout(doing.timer);
+        this.doing.delete(key);
+        this.sendTab(lane.tab, { type: 'agent-cancel', id: key });
+      }
+      return;
+    }
     if (m.type === 'lane:do') return this.call(lane, m);
   }
 
@@ -398,7 +407,8 @@ export class AgentLane {
     if ([...this.doing.values()].filter((d) => d.lane === lane).length >= L.MAX_IN_FLIGHT) return fail('too many calls at once');
     const key = token();
     const timer = this.timers.setTimeout(() => { if (this.doing.delete(key)) fail('the tab did not answer'); }, L.DO_MS);
-    this.doing.set(key, { lane, id, timer });
+    const sample = m.verb === 'perf' && args[0]?.sampleMs !== undefined;
+    this.doing.set(key, { lane, id, timer, sample });
     this.touch(lane);
     this.sendTab(lane.tab, { type: 'agent-do', id: key, verb: m.verb, args });
   }

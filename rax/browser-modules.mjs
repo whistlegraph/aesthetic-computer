@@ -35,7 +35,7 @@ export const browserModules = [
   'prompt',
   'connection', 'reconnect',
   'account',
-  'agent',
+  'agent', 'frame-sample',
   'agent-flight',
   'lattice',
   'controller',

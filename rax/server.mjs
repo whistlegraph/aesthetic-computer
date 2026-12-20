@@ -1867,7 +1867,7 @@ export function createRaxServer({
         observeBuild(page);
         body = String(body)
           .replace('<meta name="rax-debug-regions">', () => '<meta name="rax-debug-regions" content="'+PARTITIONS.map(p=>p.debug).filter(Boolean).join(',')+'">')
-          .replace('<meta name="rax-build">', () => `<meta name="rax-build" content="${build}" data-version="${version}" data-live='${JSON.stringify(live)}'>`)
+          .replace('<meta name="rax-build">', () => `<meta name="rax-build" content="${build}" data-version="${version}" data-revision="${version === 'local' ? version : page.sha}" data-live='${JSON.stringify(live)}'>`)
           .replace('{"imports":{', () => `{"imports":{${Object.entries(stamps).map(([name, v]) => `"./${name}":"./${name}?v=${v}",`).join('')}`)
           .replace('src="./client.mjs"', () => `src="./client.mjs?v=${stamps['client.mjs'] || 0}"`);
       }

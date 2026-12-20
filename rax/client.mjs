@@ -1770,6 +1770,7 @@ function logNet(text, flags = {}) {
 }
 const loadedPage = document.querySelector('meta[name="rax-build"]');
 const bootRevision = loadedPage?.dataset.version || null;
+const bootPageRevision = loadedPage?.dataset.revision || bootRevision;
 const release = new ReleaseFollower(loadedPage?.content, sessionStorage);
 const roomUpdate = new RejoinStatus();
 let releaseNotice = initialNotice, updateStatus = null;
@@ -1901,6 +1902,7 @@ async function installRelease(health) {
   if (!release.target || !await release.replace(health, installVisuals)) return;
   loadedPage.content = release.build;
   loadedPage.dataset.version = health.version;
+  loadedPage.dataset.revision = health.pageRevision || health.version;
   loadedPage.dataset.live = JSON.stringify(release.live);
   announcement = null;
   dingPending = true;
@@ -3587,8 +3589,17 @@ const placeName = (id) =>
   : aloft(id) ? (tower?.here?.number ? `Floor ${tower.here.number} of the tower${tower.here.handle ? `, @${tower.here.handle}'s` : ''}` : 'Up the tower')
   : inWorld(id) ? `Block ${id} of the park`
   : `The room ${id}`;
+let completedDraws = 0;
 const agentSurface = createAgentSurface({
   canvas,
+  sampleState: () => ({
+    scene: sheetOpen ? 'rax' : blueprint ? 'prompt-over-rax' : 'prompt',
+    hidden: document.hidden, away: away || sentAway || (sheetOpen && !sheetShown),
+    focused: windowFocused(), resting, draws: completedDraws,
+    renderer: canvas.raxStats?.backend ?? null,
+    revision: loadedPage?.dataset.revision || loadedPage?.dataset.version || null, bootRevision: bootPageRevision,
+    width: canvas.width, height: canvas.height, dpr: window.devicePixelRatio,
+  }),
   read: () => {
     const me = selfMember || members.find((m) => (seat >= 0 ? m.seat === seat : false)) || null;
     const named = (m) => (m?.handle ? `@${m.handle}` : m?.name || 'someone');
@@ -8431,6 +8442,7 @@ function frame(now, xr) {
   // host's page wears away when nothing on it draws (lib/decay.mjs).
   if (hosted && now - toldDrewAt > 1000) { toldDrewAt = now; toHost({ type: 'rax:sheet:drew' }); }
   const drawStats = canvas.raxStats !== previousDraw ? canvas.raxStats : null;
+  if (drawStats) completedDraws++;
   stalls.end({ work: performance.now() - began, render: drawStats?.cpuMs || 0, predict: predicted,
     sections: drawStats?.sectionMs, triangles: drawStats?.triangles, gpuMax: drawStats?.gpu?.max,
     presentMs: drawStats?.presentMs, gpuPending: drawStats?.gpu?.queued });

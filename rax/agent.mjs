@@ -25,8 +25,9 @@ const EDGE = { north: [0, 1], south: [0, -1], east: [1, 0], west: [-1, 0] };
 
 import { kick } from './rumble.mjs';
 import { CHAT_MAX } from './prompt.mjs';
+import { sampleFrames } from './frame-sample.mjs';
 
-export function createAgentSurface({ canvas, read, act }) {
+export function createAgentSurface({ canvas, read, act, sampleState }) {
   let goal = null; // { x, z, within, until, done, last, stuckAt }
   let held = null; // { fwd, right, until }
   const finish = (result) => {
@@ -234,7 +235,9 @@ export function createAgentSurface({ canvas, read, act }) {
       return { ok: true };
     },
     // ⏱️ How this tab is running, for an agent that cannot see the screen: the frame pace and what each part of a frame cost (always), and with `ms` the profiler's functions for that long (probe mode, which works on any page; the browser's own sampler wants ?profile). Read-only, changes nothing in the room.
-    async perf({ ms = 0, mode = 'probe', top = 12 } = {}) {
+    async perf(options = {}, signal) {
+      if (options.sampleMs !== undefined) return sampleFrames(sampleState, options, { signal });
+      const { ms = 0, mode = 'probe', top = 12 } = options;
       const w = globalThis;
       if (typeof w.raxFrames !== 'function') return { ok: false, error: 'this page has no frame stats yet' };
       const seconds = Math.min(Math.max(Number(ms) || 0, 0), 10000);

@@ -343,3 +343,20 @@ test('queue titles survive listener and server restarts for the same verified ac
   member.accountId = ACCOUNTS.b.sub;
   assert(update(await listen()).every(title => title === undefined));
 });
+
+test('cancel identifies only a sample on the caller’s own lane', async () => {
+  const { lane, tab, to } = setup();
+  const mine = tab('auth0|A', 'amy');
+  tab('auth0|B', 'bo');
+  const agent = await hello(lane, 'a'), other = await hello(lane, 'b');
+  agent.say({type:'lane:do', id:7, verb:'perf', args:[{ms:0,sampleMs:1000}]});
+  const asked = to(mine).at(-1);
+  other.say({type:'lane:cancel', id:7});
+  assert.equal(to(mine).at(-1), asked);
+  assert.equal(lane.status().calls, 1);
+  agent.say({type:'lane:cancel', id:7});
+  assert.deepEqual(to(mine).at(-1), {type:'agent-cancel',id:asked.id});
+  assert.equal(lane.status().calls, 0);
+  lane.hearTab(mine,{type:'agent-done',id:asked.id,result:'late'});
+  assert.equal(agent.last().type, 'lane:flying');
+});

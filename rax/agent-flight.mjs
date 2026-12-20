@@ -34,10 +34,13 @@ export function fitAnswer(result, max = ANSWER_BYTES) {
 export function createAgentFlight({ api, send, now = () => performance.now() }) {
   let flying = false, visibleUntil = 0;
   const active = new Set();
+  const samples = new Map();
 
   function reset() {
     if (!flying) return;
     flying = false;
+    for (const controller of samples.values()) controller.abort();
+    samples.clear();
     active.clear();
     visibleUntil = 0;
     try { api.stop(); } catch {}
@@ -57,7 +60,13 @@ export function createAgentFlight({ api, send, now = () => performance.now() }) 
     }
     const list = Array.isArray(args) ? args.slice(0, 2) : [];
     // Passive state polls must not keep the guide running between asks.
-    const command = !['state', 'stats', 'describe', 'stop'].includes(verb);
+    const sample = verb === 'perf' && list[0]?.sampleMs !== undefined;
+    const command = !sample && !['state', 'stats', 'describe', 'stop'].includes(verb);
+    if (sample) {
+      const controller = new AbortController();
+      samples.set(id, controller);
+      list[1] = controller.signal;
+    }
     const call = {};
     if (command) {
       active.add(call);
@@ -66,6 +75,7 @@ export function createAgentFlight({ api, send, now = () => performance.now() }) 
     let result;
     try { result = await api[verb](...list); } catch (error) { result = { ok: false, error: String(error?.message || error).slice(0, 200) }; }
     active.delete(call);
+    if (sample && !samples.delete(id)) return;
     send({ type: 'agent-done', id, result: fitAnswer(result) });
   }
 
@@ -75,6 +85,10 @@ export function createAgentFlight({ api, send, now = () => performance.now() }) 
       switch (data?.type) {
         case 'agent-flying': flying = true; return true;
         case 'agent-do': void run(data); return true;
+        case 'agent-cancel':
+          samples.get(data.id)?.abort();
+          samples.delete(data.id);
+          return true;
         case 'agent-gone': reset(); return true;
         default: return false;
       }
