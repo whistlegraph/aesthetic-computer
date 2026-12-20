@@ -306,12 +306,20 @@ export class CanvasScene {
             }
             if (onStone && deckRows){const k=108+4*slab;s=(deckRows[k]*pu+deckRows[k+1])*.52;t=(deckRows[k+2]*pv+deckRows[k+3])*.52;}
             if (walk) { s*=.5; t*=.5; }
+            const stadium=opacityMark && s>=-96 && s<=-93 && t>=-96 && t<=-93;
+            const led=stadium && s < -94.5;
             if (s < -0.001 || t < -0.001 || s > 1.001 || t > 1.001) { s -= Math.floor(s); t -= Math.floor(t); }
             const col = Math.min(picture.width - 1, Math.max(0, Math.floor(s * picture.width)));
             const row = Math.min(picture.height - 1, Math.max(0, Math.floor(t * picture.height)));
             const texel = (row * picture.width + col) * 4;
             if (picture.pixels[texel + 3] < 128) continue;
-            if (walk) {
+            if (stadium) {
+              // At software resolution use the mean area of a lit diode.
+              r=picture.pixels[texel]; g=picture.pixels[texel+1]; bl=picture.pixels[texel+2];
+              alpha=led ? .16+.62*(.49+.24*(.21*r+.72*g+.07*bl)/255) : .36;
+              alpha*=1-.91*smoothstep(.14,.33,invZ);
+              if (led) { r=Math.min(255,1.19*r); g=Math.min(255,1.19*g); bl=Math.min(255,1.19*bl); }
+            } else if (walk) {
               stonePixel(pane,stones,(pu-.5)*28/RIM_SCALE,(pv-.5)*28/RIM_SCALE,picture.pixels,texel);
               r=pane[0]; g=pane[1]; bl=pane[2];
             } else if (daylight && !screenMark && z >= -.5) {

@@ -64,7 +64,7 @@ import {
   MAX_PLAYERS,
   FIRE_COOLDOWN,
   spawn, spawnPoint,
-  move,
+  move, domeContact,
   direction,
   rayBox, airSprayPoint,
   wallDistance,
@@ -893,7 +893,8 @@ export class Match {
   }
 
   ballBodies() {
-    return this.seats.filter(s => s?.player.alive && !s.trial).map(s => {
+    return this.seats.filter(s => s?.player.alive && !s.trial &&
+      (!this.bowlBall?.active || this.bowlBall.playing(s))).map(s => {
       const p = s.player, steps = s.ballSteps;
       const end = steps?.at(-1);
       // A room change or a respawn can replace the body between the two clocks.
@@ -1079,6 +1080,15 @@ export class Match {
     if (!p.alive || this.inOffice(p) || Math.hypot(p.x,p.z) > TOWER_TRAMPOLINE.half) return;
     const top = trampolineHeight(this.trampoline,p.x,p.z,TOWER_TRAMPOLINE) + eyeHeightOf(p);
     if (p.y < top) Object.assign(p,{y:top,vy:0,onGround:true});
+  }
+  // A closed court uses the marble plane, also for projectiles, snapshots
+  // and flight files. Reopen with a fresh bed, never a suspended bounce.
+  lockBowlMat(closed) {
+    if (closed) {
+      if (this.trampoline?.geometry === BOWL_TRAMPOLINE) this.trampoline = null;
+    } else if (BARE_STAGE && this.stageScheme === 'practice' && !this.trampoline) {
+      this.trampoline = new Trampoline([],BOWL_TRAMPOLINE);
+    }
   }
   // The live games own the court. A lone saber reserves the rack for a
   // second player. Results, saved scores and flower retries are not games.
@@ -2591,6 +2601,7 @@ export class Match {
     const fresh = this.fresh(seat);
     const player = dropIn && !this.arena ? { ...skyEntry(fresh), respawnTick: this.tick } : fresh;
     this.seats[seat] = { player, ack: 0, queue: [], last: {}, joinedAt: this.tick };
+    this.bowlBall?.assign(this.seats[seat]);
     if (player.skyEntry) this.seats[seat].entryUntil = this.tick + 5*HZ;
     // Someone arriving never moves or stops whoever is already here: the
     // match is simply on (a round that ends still resets, with its countdown).
@@ -2949,11 +2960,12 @@ export class Match {
           s.combatRespawn = false;
           const fresh = this.fresh(p.seat, p.life + 1);
           // 🪂 A death that was watched is played where the body fell, and only then is the body dropped from the sky at its spawn (2026-12-06, @jeffrey: "it needs to play ur death THEN drop u to spawn"; before, the eye fell from heaven on to the death's own place first).
-          const dropIn = (p.fell || s.deathWatched) && !this.arena;
+          const dropIn = (p.fell || s.deathWatched) && !this.arena && !this.bowlBall?.active;
           s.deathWatched = false;
           p = { ...(dropIn ? skyEntry(fresh, s.player.drowned) : fresh), score: p.score, respawnTick: this.tick };
           if (!dropIn && !this.arena) p.sitting = true;
           s.player = p; // Wrist checks during this tick need the new life.
+          this.bowlBall?.assign(s);
           s.last = {};
         }
       }
@@ -3226,6 +3238,11 @@ export class Match {
       if (this.flower) this.stepFlower(front ? bowlLevel(front.age) : 0);
       this.stepBullets();
       this.stepBikes(seaSeconds);
+      // Balloons, vehicles and restored poses can move a body outside move().
+      if (this.bowlBall?.active) for (const s of this.seats) if (s) {
+        if (s.player.raxball !== this.bowlBall.playing(s)) this.bowlBall.assign(s);
+        else domeContact(s.player);
+      }
       if (seaSeconds != null && this.stageScheme === 'practice')
         this.drainDrops(front);
       if (this.waves) this.stepHeads();

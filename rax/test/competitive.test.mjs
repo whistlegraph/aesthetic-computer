@@ -107,6 +107,19 @@ test('all bowl games settle only the simulation outcome once under the same rule
   }
 });
 
+test('an account on the walk cannot turn solo Raxball into a verified match',()=>{
+  const {m, start, fair, step, scores} = court();
+  Object.assign(m.seats[1].player,{x:15,z:0,y:4.1+CFG.eyeHeight});
+  assert.equal(start('soccer').status,'practice');
+  assert.deepEqual(m.bowlBall.panels.players,[0]);
+  assert.equal(m.seats[1].player.raxball,false);
+  const saved=m.bowlBall.checkpoint();
+  m.bowlBall.restore({...saved,phase:'drop',lastTouch:0,winner:0,entry:{tick:2,x:0,y:0,z:0,dip:0}});
+  step();
+  assert.equal(fair.status.status,'practice');
+  assert.deepEqual(scores.standings('soccer'),[]);
+});
+
 test('a duplicate, solo run or unofficial clock cannot create verified wins',()=>{
   for (const settings of [{guests:true},{official:false},{count:1}]) {
     const {m,room,fair,start,scores} = court(settings);
@@ -520,6 +533,8 @@ test('two independent Raxballs and no live hints or flight copies to a spectator
   assert.ok(!m.bowlBall.active);
   assert.ok(origin.bowlBall.active);
   assert.deepEqual(app.scores.standings('soccer'),[]);
+  await until(()=>spectator.last('snapshot').court.status==='interrupted' &&
+    spectator.last('ball')?.panels.phase==='ready','spectator release');
   assert.equal(spectator.last('snapshot').court.status,'interrupted');
   assert.equal(spectator.last('ball').panels.phase,'ready');
 });

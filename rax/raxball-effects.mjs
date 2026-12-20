@@ -2,6 +2,7 @@ import { eyeHeightOf, HZ, SCHEME_LEAD, STAGE_HALF } from './world.mjs';
 import { SERVE } from './bowl-soccer.mjs';
 import { BALL } from './ball.mjs';
 import { model } from './paint.mjs';
+import { arrival } from './bowl-ship.mjs';
 import { bowlDome } from './skate-bowl.mjs';
 
 const mint = 0x58ffda, pink = 0xff438e, gold = 0xffcc42;
@@ -9,7 +10,7 @@ const party = [gold, mint, pink, 0x91aeff, 0xff762d, 0xfff8bd];
 const clamp = n => Math.max(0, Math.min(1, n));
 const smooth = n => clamp(n)**2 * (3-2*clamp(n));
 
-export const raxballRival = p => p?.alive && !p.midlife && !p.skyEntry && !p.seaTicks &&
+export const raxballRival = p => p?.alive && p.raxball !== false && !p.midlife && !p.skyEntry && !p.seaTicks &&
   Math.hypot(p.x,p.z) < STAGE_HALF+1;
 
 export function raxballFrame(sample, tick, still) {
@@ -50,21 +51,45 @@ const domePoint = (turn, lift, out = 0) => {
 function sheer(mesh, from, to, k) {
   for (let i = from+3; i < to; i += 6) mesh[i] += 2*k;
 }
-let whole;
-export function domeMesh(game) {
+const outsideDome = eye => eye && Math.hypot(eye.x,Math.max(0,eye.y-DOME.y),eye.z)>DOME.radius;
+// The top is a single panorama. The six low courses are four score
+// screens, centred on the cardinal axes and readable from the walk too.
+// Reserve UV ranges -96 and -94 for LED glass and sky in all three lenses.
+function pane(i,j,open,display,flip) {
+  if (!display) return;
+  const band=display.band ? 6 : 0, led=j<band;
+  const texture=led ? display.film : display.sky;
+  if (texture==null) return;
+  const span=led ? AROUND/4 : AROUND, offset=led ? -96 : -94;
+  const start=(i+(led ? span/2 : 0))%span;
+  const point=(u,row)=>{
+    const x=u/span, y=1-(Math.min(row,open*UP)-(led ? 0 : band))/(led ? band : UP-band);
+    // Stay within the first and last texel at the seam (the lens repeats).
+    return [offset+.002+.996*(led && flip ? 1-x : x),offset+.004+.992*y];
+  };
+  return {texture,uv:[point(start,j),point(start+1,j),point(start+1,j+1),point(start,j+1)]};
+}
+let whole, wholeKey;
+export function domeMesh(game,display,eye) {
   const open = game.dome;
   if (!(open > .004)) return;
   const closed = open > .999, ball = game.ball;
   const gap = ball ? DOME.radius - Math.hypot(ball.x, ball.y-DOME.y, ball.z) - BALL.r : 9;
   const touch = !game.still && ball?.y > DOME.lip && gap < 1.6 ? 1-Math.max(0,gap)/1.6 : 0;
-  if (closed && !touch && whole) return whole;
+  // An observer at the rail sees both faces. Draw the far half first
+  // and reverse only the near screens, keeping the far scores legible.
+  const facing=outsideDome(eye) ? (4+Math.round(Math.atan2(eye.z,eye.x)*2/Math.PI))%4 : -1;
+  const key=[display?.sky,display?.film,display?.band,facing].join('/');
+  if (closed && !touch && whole && key===wholeKey) return whole;
   const top = DOME_FOOT + (Math.PI/2-DOME_FOOT)*open, tau = 2*Math.PI;
   const rows = Math.max(1, Math.ceil(UP*open));
   const mesh = model(({quad,tri}) => {
-    const lift = j => DOME_FOOT + (top-DOME_FOOT)*j/rows;
-    for (let j = 0; j < rows; j++) for (let i = 0; i < AROUND; i++) {
+    const lift = j => DOME_FOOT + (Math.PI/2-DOME_FOOT)*Math.min(j/UP,open);
+    for (let k = 0; k < AROUND; k++) for (let j = 0; j < rows; j++) {
+      const i = (k+(facing+1)*AROUND/4)%AROUND;
       const a = tau*i/AROUND, b = tau*(i+1)/AROUND, low = lift(j), high = lift(j+1);
-      quad(domePoint(a,low), domePoint(b,low), domePoint(b,high), domePoint(a,high), (i+j)%2 ? glass : 0xa9dcf8);
+      quad(domePoint(a,low), domePoint(b,low), domePoint(b,high), domePoint(a,high),
+        (i+j)%2 ? glass : 0xa9dcf8,pane(i,j,open,display,facing>=0 && k>=AROUND*5/8 && k<AROUND*7/8));
     }
     // Twelve ribs up the glass and a ring every other course, a hand wide.
     for (let i = 0; i < AROUND; i += 4) for (let j = 0; j < rows; j++) {
@@ -97,9 +122,80 @@ export function domeMesh(game) {
   sheer(mesh, ribs, ribsEnd, 4);
   sheer(mesh, ribsEnd, edgeAt, 7);
   sheer(mesh, edgeAt, mesh.length, 2+Math.round(4*touch));
-  if (closed && !touch) whole = mesh;
+  if (closed && !touch) { whole = mesh; wholeKey=key; }
   return mesh;
 }
+// The sea crosses the cap on the same plane as the wash crossing the
+// court. Intersect that plane with the sphere to get the curved leading
+// edge. Behind it, water follows meridians downhill. Neither needs a
+// second copy of the pictures or a change to the ball's collision plane.
+const frontStart=arrival(DOME.radius), frontEnd=arrival(-DOME.radius);
+const angleSpan=Math.PI/2-DOME_FOOT;
+const beads=Array.from({length:216},(_,i)=>{
+  const turn=i*2.399963, lift=DOME_FOOT+angleSpan*(.14+.82*((i*.75487766)%1));
+  const [x,,z]=domePoint(turn,lift);
+  return {turn,lift,x,z,delay:(i*.52849%1)*2.6,life:2.5+6.8*(i*.38157%1),size:.018+.048*(i*.18346%1)};
+});
+export function wetDome(game, wash, eye) {
+  if (!wash || game.dome<=.004 || wash.age<frontStart || wash.age>frontEnd+12) return;
+  const {age,angle}=wash, nx=Math.sin(angle), nz=Math.cos(angle);
+  const top=DOME_FOOT+game.dome*angleSpan;
+  const outside=outsideDome(eye), skin=outside ? -.04 : .085;
+  const levels=[];
+  const mesh=model(({quad})=>{
+    const band=(a,b,c,d,ink,k)=>{
+      quad(a,b,c,d,ink);
+      levels.push(k);
+    };
+    // Thin ribbons of foam moving from the weather side to the lee.
+    if (age<frontEnd+1.5 && !game.still) {
+      const r=DOME.radius-skin, limit=DOME.y+DOME.radius*Math.sin(top);
+      const at=(u,lag)=>{
+        const t=(age-lag-frontStart)/(frontEnd-frontStart);
+        const along=r*(1-2*clamp(t));
+        const radius=Math.sqrt(Math.max(0,r*r-along*along));
+        const low=Math.asin(Math.min(1,(DOME.y-DOME.lip)/Math.max(.001,radius)));
+        const a=-low+u*(Math.PI+2*low);
+        const side=radius*Math.cos(a);
+        return [nx*along+nz*side,DOME.y+radius*Math.sin(a),nz*along-nx*side];
+      };
+      const edge=(i,j)=>{
+        const u=i/80, wave=.05*Math.sin(44*u+age*4)+.028*Math.sin(99*u-age*7);
+        return at(u,[.11,.15,.39,.96,1.22][j]+wave*(1+j*.42));
+      };
+      let left=[0,1,2,3,4].map(j=>edge(0,j));
+      for (let i=1;i<=80;i++) {
+        const right=left.map((_,j)=>edge(i,j));
+        for (let j=0;j<4;j++) {
+          const a=left[j],b=right[j],c=right[j+1],d=left[j+1];
+          if (Math.max(a[1],b[1],c[1],d[1])>limit+.01) continue;
+          if (j===3 && i%4) continue;
+          band(a,b,c,d,[0xf0ffff,0x70edff,0x1596d7,0xafffff][j],[6,4,2,2][j]);
+        }
+        left=right;
+      }
+    }
+    // Water beads cling briefly, accelerate down the glass and narrow
+    // as they drain. Each starts behind its own point of impact.
+    for (const bead of beads) {
+      const {turn,lift,x,z,delay,life,size}=bead;
+      const t=(age-arrival(nx*x+nz*z)-delay)/life;
+      if (t<=0 || t>=1) continue;
+      const s=game.still ? .48 : t;
+      const a=lift-(lift-DOME_FOOT)*s*s;
+      if (a>=top) continue;
+      const w=size*(1-.6*s)/Math.max(.7,DOME.radius*Math.cos(a));
+      const tail=Math.min(top,lift+.012,a+.03+.15*s), cap=Math.min(top,a+.015);
+      const p=(u,v)=>domePoint(turn+w*u,v,skin+(outside ? -.02 : .02));
+      const k=2+Math.round(2*smooth(t*9)*smooth((1-t)*5));
+      band(p(-1,a),p(1,a),p(.2,tail),p(-.2,tail),0x7cddef,2);
+      band(p(-1.5,a),p(0,Math.max(DOME_FOOT,a-.01)),p(1.5,a),p(0,cap),0xe0ffff,k);
+    }
+  });
+  for (let i=0;i<levels.length;i++) sheer(mesh,i*36,(i+1)*36,levels[i]);
+  return mesh.length ? mesh : undefined;
+}
+
 const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
 const unit = a => { const l = Math.hypot(...a) || 1; return a.map(n => n/l); };
 

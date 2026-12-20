@@ -42,6 +42,7 @@ import { AFTERGLOW, drawRocketFight, rocketHighlight, rocketLights } from './roc
 import { bowlLights, bowlVolumes } from './bowl-light.mjs';
 import { LightVolumes, lightTransform } from './light-volume.mjs';
 import * as initialEffects from './raxball-effects.mjs';
+import { createDomeDisplay } from './raxball-display.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { OBBY_BUTTON, OBBY_IDLE_SECONDS, STONES, wingDrop, obbyResetSeconds, stoneBox } from './obby.mjs';
 import { GRIP, gripPose } from './obby-grip.mjs';
@@ -68,7 +69,7 @@ import { StageFlag } from './stage-flag.mjs';
 import { drawOffice, drawOfficeSoldier } from './office-props.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
 import { TRAMPOLINE, BOWL_TRAMPOLINE } from './trampoline.mjs';
-import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, videotramp, VIDEOTRAMP, trampolineShadow, BOWL_MAT_SIDES, matSpeakers } from './trampoline-props.mjs';
+import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, kickoffCircle, videotramp, VIDEOTRAMP, trampolineShadow, BOWL_MAT_SIDES, matSpeakers } from './trampoline-props.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
 import { ErrorCorrectLevel } from './qr.mjs';
@@ -968,6 +969,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🖼️ Textures (textures.mjs): paintings, pictures and KidLisp, on the card's layers.
   const replayLayer = TEXTURE_LAYERS - 1, stampLayer = replayLayer - 1;
   const textures = createTextures({ host, layers: DYE_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
+  const domeDisplay = createDomeDisplay(textures);
   const gib = gibDisplay(textures);
   let impactRecord = null, gibWorld = null;
   const shirtKey = keyOf('fn:shirtqr:225');
@@ -6793,16 +6795,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The bowl keeps the decks without the tower furnishings.
     if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme) {
       const age = course && stageScheme === 'practice' ? course.wash.age : FULL_AT;
-      const opening = matOpening(age), open = opening === 1, cloth = open ? trampoline ?? [] : [];
+      const locked = bowlScheme === 'soccer' || soccer?.scheme === 'soccer';
+      const opening = locked ? 0 : matOpening(age), open = opening === 1, cloth = open ? trampoline ?? [] : [];
       // 📺 The videotramp: its piece is asked for only while the cloth can be seen (under the closed pool cover the program rests where it is), and until its first picture is on the card the mat is its plain rubber.
       const {x:ex,y:ey,z:ez} = projector.eye;
       if (opening > 0) textures.hint(videotrampKey, Math.hypot(Math.max(0, Math.hypot(ex-BOWL_TRAMPOLINE.x, ez-BOWL_TRAMPOLINE.z) - BOWL_TRAMPOLINE.half), ey));
       const playing = opening > 0 && textures.resolve(videotrampKey) >= 0;
-      const mat = bowlTrampolineMat(cloth, rubberKey, playing);
+      const mat = locked ? kickoffCircle() : bowlTrampolineMat(cloth, rubberKey, playing);
       draw(mat,0,0,0,0,0,1,0,false);
       const video = playing ? screen(videotramp(cloth, videotrampKey)) : null;
       if (video) draw(video,0,0,0,0,0,1,0,false);
-      const cover = poolCover(age, course ? poolInk(course.wash.cycle)[1] : 0x80fff0);
+      const cover = locked ? null : poolCover(age, course ? poolInk(course.wash.cycle)[1] : 0x80fff0);
       if (cover) draw(cover);
       if (gibWorld) { gibWorld.mat=mat; gibWorld.video=video; gibWorld.cover=cover; }
       // 🐟 What the wave brought (pool-life.mjs): drawn here, under the water sheet that is laid over the court last.
@@ -13912,8 +13915,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // 🔮 Raxball's glass over the bowl, laid over the court and whoever is under it.
-    const dome = raxball && ballEffects.domeMesh(raxball);
+    const programme = domeDisplay.show(raxball,soccer);
+    const dome = raxball && ballEffects.domeMesh(raxball,programme,projector.eye);
     if (dome) draw(dome,0,0,0,0,0,1,0,false);
+    const runoff = dome && ballEffects.wetDome(raxball,course.wash,projector.eye);
+    if (runoff) draw(runoff,0,0,0,0,0,1,0,false);
     // Lay the translucent offshore plumes over the sky and sea, behind nearby spray.
     if (ship && orbit < 1 && !xr?.mixed && !blueprint)
       drawWaterFire(draw,course,windSeconds,clamp((sunNow?.y ?? 1)*3+.22,0,1));
@@ -14310,7 +14316,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     clearGore: keepPrint => { eyePaint.clear(); flashPulse = null; rocketBursts.length=0; gore.clear(); lastPose.clear(); displayedGuns.clear(); gibWorld=impactRecord=null; if (!keepPrint) gib.clear(); }, // 🩸 (a room left: what fell there stays there)
     goreEvents: () => gore.takeEvents(), // 🔊 what gore did since last asked, for whoever has the sound (client.mjs)
     // 🖼️ The textures (textures.mjs): `stats()`, `config` for the bench, `register` for fn: sources.
-    textures,
+    textures, domeDisplay,
     // 🎭 Models put on the stage by hand (the texture bench, demos): each
     // { model, x, y, z, yaw, pitch, scale, roll, textures: [key] }, drawn
     // every frame after the room, its textures told how far off it is.
@@ -14551,6 +14557,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       mirrorSurface?.destroy();
       replaySurface?.destroy();
       for (const hair of hairByStyle.values()) hair.destroy();
+      domeDisplay.destroy();
       textures.destroy();
       host.destroy();
     },

@@ -157,6 +157,7 @@ const fixedAssets = new Map([
   ['/llms.txt', ['meta/llms.txt', 'text/plain; charset=utf-8']],
   ['/whistlegraph-butterfly.png', ['whistlegraph-butterfly.png', 'image/png']],
   ['/whistlegraph-factory.png', ['whistlegraph-factory.png', 'image/png']],
+  ['/raxball.webm', ['raxball.webm', 'video/webm']],
   ['/favicon.png', ['meta/favicon.png', 'image/png']],
   ['/favicon.ico', ['meta/favicon.png', 'image/png']],
   ['/apple-touch-icon.png', ['meta/apple-touch-icon.png', 'image/png']],
@@ -2526,7 +2527,8 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
           map.onStroke = (...args) => sendStroke(opened, map, ...args);
       }
       if (isBowl(key) && BARE_STAGE && PLAIN_ROOF) {
-        opened.bowlBall = opened.match.bowlBall = createBowlSoccer(opened.match);
+        opened.bowlBall = opened.match.bowlBall = createBowlSoccer(opened.match,
+          seat => [...opened.parked.values()].some(body => body.seat === seat));
         opened.match.onPlayerBop = (attacker, target) =>
           opened.match.stageScheme === 'practice' && opened.bowlBall.playerBop(attacker, target);
         opened.callPlay = ballCommentary(ballVoice, HZ);
@@ -2853,6 +2855,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       const body = room.match.seats[member.seat]?.player;
       if (body) {
         Object.assign(body, position);
+        room.bowlBall?.assign(room.match.seats[member.seat]);
         if (wallet) Object.assign(room.match.seats[member.seat], wallet);
         if (visit) visit.shopper = room.match.seats[member.seat];
         if (position.midlife) room.match.seats[member.seat].deathWatched = true;
@@ -3029,6 +3032,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         if (key === BASEMENT && body.x >= STAIR.left && body.x <= STAIR.right && body.z >= STAIR.landing && body.z <= STAIR.end)
           body.y += stairHeight(body.z);
       }
+      room.bowlBall?.assign(room.match.seats[member.seat]);
       arrive();
       void profile.promise.then((colors) => {
         if (colors) for (const current of rooms.values()) current.setHandleColors(handle, colors);

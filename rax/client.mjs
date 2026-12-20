@@ -232,7 +232,8 @@ let visitTitle = visitJukebox ? jukeboxAt(Date.now()) : askedRoom;
 let automaticCart=visitTitle==='drift-carts';
 // These addresses approach a stone with ordinary movement. The player
 // still has to press it, and the server still checks reach and turn.
-const rackVisit = address => address==='raxette' ? 'saber' : address==='rocket-fight' ? 'rocket' : null;
+const rackVisit = address => address==='raxette' ? 'saber' : address==='rocket-fight' ? 'rocket' :
+  address==='raxball' ? 'soccer' : null;
 const courtStones = new Map([
   ['rocket-fight','rocket'], ['raxette','saber'], ['raxball','soccer'],
   ['obby','obby'], ['flower','flower'], ['flying-heads','flying-heads'],
@@ -3367,6 +3368,13 @@ let activeSeconds = 0; // Seconds of play this visit.
 // (2026-11-08: jeffrey wants every action always in view; no hide key).
 const legendShown = () => seat >= 0;
 const send = (data) => {
+  if (data.type === 'say' && /^\s*\/dome\b/i.test(data.text)) {
+    view.domeDisplay.command(data.text,text=>{
+      streakNote = {text,until:performance.now()+3200,color:0x65ffda};
+      scrollback.push({at:performance.now(),seat:-1,name:'Raxball',text});
+    });
+    return true;
+  }
   // A report must never be sent as public chat, even to an older server.
   if (data.type === 'say' && /^\s*\/(report|standings)\b/i.test(data.text)) {
     return send({type:/^\s*\/report\b/i.test(data.text) ? 'court-report' : 'court-standings',
@@ -3553,6 +3561,7 @@ if (raxDebug) window.raxSeatIdle = () => { seatIdleAt = performance.now(); seatI
 if (raxDebug) window.raxSeatQuiet = (ms) => { seatActiveAt = Date.now() - ms; return true; }; // (?debug: the seat as if untouched for so long, for a test to see the countdown; the room's own clock is the test's to set)
 if (query.has('debug'))
   window.raxDebug = () => ({
+    dome:view.domeDisplay.status(),
     noPaint:paintWall.stats(),
     heldControls: CONTROL_KEYS.filter(code => keys.has(code)),
     episode: snapshot?.episode?.take, episodeWatching: showDeck.watching, episodePlayback: showDeck.playingTape, episodeSeconds: showDeck.elapsed == null ? null : showDeck.elapsed / HZ,
@@ -3664,7 +3673,7 @@ const agentSurface = createAgentSurface({
       seat, player, eye: seat < 0 ? freecam : null, yaw, pitch, balloons: snapshot?.balloons,
       officePatrol: snapshot?.officePatrol?.participants.includes(seat) ? snapshot.officePatrol : null,
       ...(snapshot?.flower && {flower:snapshot.flower, flowerParts:flowerTargets(snapshot.flower, snapshot.tick/HZ)}),
-      bowlScheme: liveBowl()?.bowlScheme, court:snapshot?.court,
+      bowlScheme: liveBowl()?.bowlScheme, court:snapshot?.court, soccer:balls[0]?.panels,
       flowerProgress: myFlowers(),
       ...(snapshot?.headsRound && {
         headsRound:{
@@ -10653,7 +10662,7 @@ function step(now, xr) {
       player?.alive && !player.skyEntry && !miniature) {
     const rack = visitRack;
     visitRack = false;
-    if (stoneEnabled(liveBowl()?.bowlScheme,rack) && !holding() && !player.bike && !dock) {
+    if (stoneEnabled(liveBowl()?.bowlScheme,rack) && player.raxball == null && !holding() && !player.bike && !dock) {
       agentSurface.api.look(stoneTarget(rack));
       if (!atRack(player,stoneSites[rack])) tapWalk = {...stoneApproach(seat,rack), y:0,
         until:now+15000, last:{x:player.x,z:player.z}, stuckAt:now, rack};

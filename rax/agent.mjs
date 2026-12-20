@@ -89,6 +89,8 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
       },
       ...(w.officePatrol && {officePatrol:{phase:w.officePatrol.phase, remaining:w.officePatrol.soldiers.length}}),
       ...(w.bowlScheme && {bowlScheme:w.bowlScheme}),
+      ...(w.bowlScheme === 'soccer' && w.soccer?.players &&
+        {raxball:{playing:w.soccer.players.includes(w.seat),players:[...w.soccer.players]}}),
       ...(w.court && {court:{...w.court, ...(w.court.winners && {winners:[...w.court.winners]})}}),
       ...(w.flowerProgress && {flowerProgress:{fought:[...w.flowerProgress.fought], beaten:[...w.flowerProgress.beaten]}}),
       ...(w.headsRound && {headsRound:w.headsRound}),
@@ -109,7 +111,8 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
     const lines = [];
     lines.push(`${s.place}. ${s.connected ? '' : 'Not connected. '}You are ${s.you.name || 'a guest'}${s.you.seated ? '' : ', looking on'}, facing ${s.you.facing}.`);
     if (s.bowlScheme === 'obby') lines.push('Obby is active in the bowl.');
-    if (s.bowlScheme === 'soccer') lines.push('Raxball is active in the bowl.');
+    if (s.bowlScheme === 'soccer') lines.push(s.raxball
+      ? (s.raxball.playing ? 'Playing Raxball.' : 'Watching Raxball.') : 'Raxball is active in the bowl.');
     if (s.bowlScheme === 'flying-heads') lines.push('Flying Heads is active in the bowl.');
     if (s.flowerProgress && (s.flower || s.nearby.some(item=>item.id==='flower-stone'))) {
       const {fought, beaten} = s.flowerProgress;

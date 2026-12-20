@@ -142,7 +142,7 @@ export function clearPass(b, seats) {
     return false;
   for (const s of seats) {
     const p = s?.player;
-    if (!p?.alive) continue;
+    if (!p?.alive || p.raxball === false) continue;
     const dx=p.x-x, dz=p.z-z;
     const t=Math.max(0, Math.min(COAST, (dx*vx+dz*vz)/speed2));
     const reach=KICK_REACH + COAST*Math.max(CFG.runSpeed,Math.hypot(p.vx || 0,p.vz || 0));
@@ -200,6 +200,7 @@ function meet(origin, dir, max, boxes) {
 // A body meets the ball as a wall that moves: the ball leaves with the
 // body's speed and half as much again, and a little of it goes up.
 export function kickBall(ball, p, dx = 0, dz = 0, intermediate = false) {
+  if (p.raxball === false) return;
   const bx = p.x + dx, bz = p.z + dz, feet = p.y - CFG.eyeHeight;
   if (ball.y - BALL.r > feet + 1.2 || ball.y + BALL.r < feet) return;
   let nx = ball.x - bx, nz = ball.z - bz;

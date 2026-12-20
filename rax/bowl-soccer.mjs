@@ -2,7 +2,8 @@
 // its position so a late arrival, a second camera and a tape see the same play.
 import { BALL, createBowlBall } from './ball.mjs';
 import { flagstones } from './flagstones.mjs';
-import { CFG, DT, STAGE_HALF, SCHEME_LEAD, SCHEME_CELEBRATION, SCHEME_IDLE } from './world.mjs';
+import { CFG, DT, STAGE_HALF, SCHEME_LEAD, SCHEME_CELEBRATION, SCHEME_IDLE,
+  insideRaxball, seatRaxball } from './world.mjs';
 
 import { bowlHeight, BOWL_COURT } from './skate-bowl.mjs';
 
@@ -30,7 +31,7 @@ export function insideSocket(u,v,margin = 0) {
     return (u-a)*(n-b) - (v-b)*(m-a) >= margin*Math.hypot(m-a,n-b);
   });
 }
-export const atServe = p => p?.alive && Math.hypot(p.x-x,p.z-z)<3.2 &&
+export const atServe = p => insideRaxball(p) && Math.hypot(p.x-x,p.z-z)<3.2 &&
   Math.abs(p.y-CFG.eyeHeight-bowlHeight(p.x,p.z,STAGE_HALF))<1;
 
 const ease = t => t*t*(3 - 2*t);
@@ -44,7 +45,7 @@ export const ballGallery = [
   ['bxb','@q13R608tx'], ['3sf','@m005e'], ['ugv','@jeffrey'],
 ].map(([code,artist])=>({code,artist}));
 
-export function createBowlSoccer(match) {
+export function createBowlSoccer(match, parked = () => false) {
   let painting = Math.floor(Math.random()*ballGallery.length);
   const physics = createBowlBall(match);
   const { ball } = physics;
@@ -54,6 +55,28 @@ export function createBowlSoccer(match) {
   let startedAt = 0, idle = 0;
   // A visit survives respawns. A replacement in the same seat starts fresh.
   const goals = new WeakMap(), bops = new WeakMap();
+  let players = new WeakSet(), emptyTicks = 0;
+  const playing = visit => players.has(visit) && !visit.trial;
+  function assign(visit) {
+    if (phase === 'ready' || !visit?.player) return;
+    seatRaxball(visit.player, playing(visit));
+    visit.ballSteps = null;
+  }
+  function setCourt(saved) {
+    match.lockBowlMat?.(phase !== 'ready');
+    players = new WeakSet();
+    emptyTicks = 0;
+    match.seats?.forEach((visit,i) => {
+      if (!visit?.player) return;
+      if (phase === 'ready') {
+        delete visit.player.raxball;
+        return;
+      }
+      if (!visit.trial && (Array.isArray(saved) ? saved.includes(i) :
+          !parked(i) && insideRaxball(visit.player))) players.add(visit);
+      assign(visit);
+    });
+  }
   let pendingBop, bop;
   let lastTouch = null, kicker, winner = null;
   const touch = () => match.seats && match.seats[lastTouch] !== kicker ? null : lastTouch;
@@ -61,6 +84,7 @@ export function createBowlSoccer(match) {
   // A timeout has no scorer. Retain prior goals for the next serve.
   const reset = () => {
     change('ready');
+    setCourt();
     opening = startedAt = idle = 0;
     entry = cue = bop = pendingBop = kicker = undefined;
     cleared = false;
@@ -69,16 +93,21 @@ export function createBowlSoccer(match) {
   };
   const idleOf = saved => Number.isSafeInteger(saved.idle) && saved.idle > 0 ? Math.min(saved.idle, SCHEME_IDLE) : 0;
   return {
-    ball, reset,
+    ball, reset, playing, assign,
+    watch(visit) {
+      if (!players.delete(visit)) return;
+      if (phase==='play' && kicker===visit) { lastTouch=null; kicker=undefined; }
+      assign(visit);
+    },
     get active() { return phase !== 'ready'; },
     get kicked() { return cue === 'kick'; },
     // A planned handoff has verified visits, unlike a loose ball left in an
     // empty room. Rebind the score and the last kick to the new seat objects.
     checkpoint() {
-      const {scores, bops} = this.panels;
+      const {scores, bops, players} = this.panels;
       return {phase, age, idle, opening, entry, cleared, startedAt, art:ballGallery[painting].code,
         ball:{x:ball.x, y:ball.y, z:ball.z, vx:ball.vx, vy:ball.vy, vz:ball.vz},
-        scores, bops, lastTouch:touch(), winner};
+        scores, bops, players, lastTouch:touch(), winner};
     },
     restore(run) {
       // Older saves could include a live shot and another game. Retain
@@ -89,6 +118,7 @@ export function createBowlSoccer(match) {
         idle = idleOf(run);
         ({phase, age, opening, entry, cleared, startedAt, lastTouch, winner} = run);
         Object.assign(ball, run.ball);
+        setCourt(run.players);
       }
       const original = ballGallery.findIndex(p => p.code === run.art);
       if (original >= 0) painting = original;
@@ -122,17 +152,21 @@ export function createBowlSoccer(match) {
       startedAt = match.tick-elapsed;
       cleared = saved.cleared === true;
       opening = phase === 'countdown' ? ease(Math.min(1,age/ticks(.22))) : 1;
+      // An empty-room flight has no surviving visits. Allow the loose
+      // ball to finish, then reopen the stone for a new kickoff.
+      setCourt([]);
     },
     playerBop(attacker, target) {
-      if (phase !== 'play') return false;
+      if (phase !== 'play' || !playing(attacker) || !playing(target)) return false;
       bops.set(attacker, (bops.get(attacker) || 0) + 1);
       // Count simultaneous hits, but give the announcer only one line.
       pendingBop ??= { attacker, target };
       return true;
     },
     get panels() {
-      const scores = [], hits = [];
+      const scores = [], hits = [], roster = [];
       match.seats?.forEach((visit,seat) => {
+        if (playing(visit)) roster.push(seat);
         if (goals.has(visit)) scores.push([seat,goals.get(visit)]);
         if (bops.has(visit)) hits.push([seat,bops.get(visit)]);
       });
@@ -141,7 +175,7 @@ export function createBowlSoccer(match) {
         ...(scores.length && {scores}),
         ...(hits.length && {bops:hits}),
         ...(bop && {bop}),
-        ...(phase !== 'ready' && {scheme:'soccer', lastTouch:current,
+        ...(phase !== 'ready' && {scheme:'soccer', players:roster, lastTouch:current,
           winner:current===winner ? winner : null, startedAt, painting:ballGallery[painting],
           ...(entry && {endedAt:entry.tick})}),
         ...(cue && {cue}) };
@@ -152,6 +186,7 @@ export function createBowlSoccer(match) {
       startedAt = match.tick || 0;
       idle = 0;
       change('countdown');
+      setCourt();
       return true;
     },
     step() {
@@ -178,6 +213,7 @@ export function createBowlSoccer(match) {
         }
       } else if (phase === 'play') {
         const moving = physics.step();
+        if (match.seats?.some(s=>s?.player) && !match.seats.some(playing)) emptyTicks++;
         idle = physics.kicked ? 0 : idle + 1;
         if (physics.kicked) {
           lastTouch = physics.kicker ?? null;
@@ -203,7 +239,7 @@ export function createBowlSoccer(match) {
           }
           change('drop');
           cue = 'net';
-        } else if (idle >= SCHEME_IDLE) {
+        } else if (idle >= SCHEME_IDLE || emptyTicks >= SCHEME_LEAD) {
           reset();
           return true;
         }

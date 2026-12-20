@@ -201,6 +201,7 @@ export class BowlPlayback {
   // two renders. Never apply a preview to an old image of the room.
   touch(b, player, seat, now, tick, rtt = 0, seq) {
     if (!this.canPreview(b,now) || seat < 0 || !player?.alive || now < this.quietUntil) return;
+    if (player.raxball===false || (b.panels.players && !b.panels.players.includes(seat))) return;
     // Use the pose we would draw at this footstep, including any correction
     // still easing out. Sampling here must not advance the display clock.
     const {age, position:flight} = this.pose(b,now,tick);

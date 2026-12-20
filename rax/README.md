@@ -72,7 +72,11 @@ prunes clips aged 24 hours on startup, on save and every 15 minutes.
 `RAX_COURT_REVIEW=0` disables new recording. Without a state directory,
 standings last only for the process and review is unavailable.
 
-**Raxball.** Stand beside the smiling stone in the west bank and click or press F to serve. A glass dome closes over the bowl during the countdown and opens again after the goal. It leaves the lip at the bank's own angle, so the bowl and the glass make one sphere. The ball rebounds from the glass or rolls round the inside of it, and the glass lights where the ball comes near. Run into the ball to kick it back through the opening. Mint arrows follow the ball, gold marks the goal and pink marks opponents. A harder kick rings louder. Reduced motion keeps the markers and skips the kick flash, goal wave and confetti.
+**Raxball.** Enter `rax raxball` or [walk to the stone](http://127.0.0.1:8787/~raxball). Click or press F by the smiling stone in the west bank. The countdown locks the living players in the bowl inside the glass and flattens the trampoline into the kickoff circle. Arrivals and visitors on the walk can watch and join the next serve. A respawn keeps your place. A replacement cannot inherit it. In `rax competitive`, both signed-in players must be inside at the serve for a verified win. The dome and floor release on reset.
+
+**The dome.** The sky and silent stadium loop show through glass. The clock, last kick and ball speed follow the game. A wave wets the panels and drains down them. Press T and type `/dome sky`, `/dome video`, `/dome glass` or `/dome both`. Use `/dome load` for a local panorama or video. Load one of each to combine them. Only this tab uses the files. `/dome reset` restores the originals. With reduced motion the screen holds a still frame.
+
+The ball rebounds from the glass or rolls round the inside of it, and the glass lights where the ball comes near. Run into the ball to kick it back through the opening. Mint arrows follow the ball, gold marks the goal and pink marks opponents. A harder kick rings louder. Reduced motion keeps the markers and skips the kick flash, goal wave and confetti.
 
 Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. AesthetiVox sings the countdown, goal, winning handle and reset on a rising A major arpeggio. It occasionally calls who has the ball, based on the last kick. The server reuses recordings through the shared voice cache. Guests play without a spoken name.
 

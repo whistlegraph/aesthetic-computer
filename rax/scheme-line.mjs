@@ -116,7 +116,8 @@ export function ballObjective(panel,members,seat,tick,combos=[]) {
   const {winner,phase,lastTouch,startedAt,endedAt,scores}=panel;
   const ready=phase==='ready', done=['drop','close','scored'].includes(phase);
   const totals=new Map(scores), hits=new Map(panel.bops);
-  const leaders=members.filter(m=>m.seat>=0).map(m=>({
+  const roster = !ready && panel.players;
+  const leaders=members.filter(m=>m.seat>=0 && (!roster || roster.includes(m.seat))).map(m=>({
     seat:m.seat, name:m.handle ? '@'+m.handle : 'P'+(m.seat+1),
     colors:m.handle && m.colors, own:m.seat===seat, active:m.seat===(done ? winner : lastTouch),
     goals:totals.get(m.seat) || 0,
@@ -127,9 +128,10 @@ export function ballObjective(panel,members,seat,tick,combos=[]) {
     p.rank=prior?.goals===p.goals && prior.bops===p.bops ? prior.rank : i+1;
   });
   const who=id=>id===seat ? 'You' : leaders.find(p=>p.seat===id)?.name || 'P'+(id+1);
+  const role = roster && (roster.includes(seat) ? 'Playing' : 'Watching');
   const action=ready ? 'Serve again' : done ? (winner==null ? 'No goal' : who(winner)+' scored!') :
-    lastTouch!=null ? 'Last kick  '+who(lastTouch) : 'Kick back into stone';
-  return {name:'RAX BALL',progress:ready?'Ready':winner==null?'0/1':'1/1',result:done,
+    lastTouch!=null ? 'Last kick  '+who(lastTouch) : role==='Watching' ? 'Enter before next serve' : 'Kick back into stone';
+  return {name:'RAX BALL',progress:ready?'Ready':role && !done ? role : winner==null?'0/1':'1/1',result:done,
     count:ready?0:undefined,elapsedTicks:ready?null:(endedAt ?? tick)-startedAt,
     won:done && winner!=null,action,leaders};
 }

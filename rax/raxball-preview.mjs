@@ -13,7 +13,7 @@ export function trackStride(last, stride) {
   const {player, tick, input} = stride;
   const next = last?.steps[0];
   const reuse = next && tick === last.tick+1 && tick % 4 &&
-    ['x','y','z','vx','vy','vz','life','bike'].every(k=>player[k]===next[k]) &&
+    ['x','y','z','vx','vy','vz','life','bike','raxball'].every(k=>player[k]===next[k]) &&
     ['fwd','right','yaw','pitch','buttons','freeWalk'].every(k=>input[k]===last.input[k]);
   return {...stride, input:heldControls(input), steps:reuse ? last.steps.slice(1) : []};
 }
@@ -56,7 +56,7 @@ export function trackBall(last, packet, playback, stride) {
   while (trail.length && at-trail[0].at > 1000) trail.shift();
   if (!trail.length || at-trail.at(-1).at >= 50 - 1e-6) trail.push({ at, center:here });
   const body = stride?.player, ball = pose.position;
-  const near = body && playback.canPreview(packet,at) && pose.age <= .25 &&
+  const near = body && body.raxball !== false && playback.canPreview(packet,at) && pose.age <= .25 &&
     Math.hypot(ball.x-body.x,ball.z-body.z) <= KICK_REACH + approach * (speed(ball) + Math.max(CFG.runSpeed,speed(body)));
   const forecast = playback.missedAt != null ? [] : projectBall(pose, near ? stride : null, playback.quietUntil);
   const reach = near && !speed(ball) && !ball.vy && !forecast.some(p=>p.kick);

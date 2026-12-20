@@ -243,6 +243,7 @@ void main() {
   }
   bool matchInk = c.b > 15.5;
   if (matchInk) c.b -= 16.;
+  float pictureAlpha = 1.;
   bool textured = c.b > 7.5;
   if (textured) c.b -= 8.;
   float ring = 0.; // ✏️ (lens-host.mjs: a blue over 3.5, under the texture's 8, is a shape the lens rings)
@@ -269,7 +270,21 @@ void main() {
     vec4 texel = textureLod(pictures, vec3(t * scales[at], float(at)), 0.);
     bool ball = uv.x < -62. && uv.x > -65. && uv.y < -62. && uv.y > -65.;
     if (!ball && texel.a < .5) discard;
-    if (ball) {
+    if (c.r>1.5 && uv.x>=-96. && uv.x<=-93. && uv.y>=-96. && uv.y<=-93.) {
+      // Raxball glass. Fade the individual diode gaps to their average
+      // coverage before the pitch falls below one pixel.
+      screen=1.; c=texel.rgb; pictureAlpha=.36;
+      if (uv.x < -94.5) {
+        vec2 pitch=vec2(160.,80.);
+        float footprint=max(length(uvDX*pitch),length(uvDY*pitch));
+        float led=1.-smoothstep(.31,.51,length(fract(t*pitch)-.5));
+        float cover=mix(led,.62,smoothstep(.16,.68,footprint));
+        pictureAlpha=.16+cover*(.49+.24*dot(c,vec3(.21,.72,.07)));
+        c=min(vec3(1.),c*(1.06+.22*cover));
+      }
+      // Leave a clear sightline from the rail through the nearest pane.
+      pictureAlpha*=1.-.91*smoothstep(.14,.33,invZ);
+    } else if (ball) {
       float grain = rubber(uv,uvDX,uvDY,stoneDX,stoneDY,eyePoint,lamp);
       c = min(vec3(1.),c*mix(vec3(.18,.08,.30),texel.rgb,texel.a)*grain);
       bevel = 0.;
@@ -385,7 +400,7 @@ void main() {
   float nv = sqrt(clamp(vTex.z * .5, 0., 1.)), hi = floor(nv * 255.) / 255.;
   outScreen = vec4(screen, hi, ring > .5 ? 1. : kept * .4, (nv - hi) * 255.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)
   if (matchInk) outScreen.b = ring > .5 ? .82 : .64;
-  outColor = vec4(c, 1.);
+  outColor = vec4(c, pictureAlpha);
   if (c.r > 1.5) { float k = floor(c.r * .5 + .25); outColor = vec4(c.r - 2. * k, c.gb, k < 1.5 ? .42 : (k - 1.) / 8.); } // 🌫️ (a red of 4 and up says how much: lens-host.mjs)
   if (screen < .5 && outColor.a >= .99)
     outColor.rgb += bevel * (vec3(.12, .20, .23) + .14 * outColor.rgb);

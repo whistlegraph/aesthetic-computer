@@ -201,6 +201,29 @@ export function towerTrampolineMat(state = []) {
 // (`BOWL_MAT_SIDES`: the straight cuts of its round rim; the court's hole is cut to the same count, view.mjs.)
 const sectors = 64, rings = 16, teal = 0x559b98;
 export const BOWL_MAT_SIDES = sectors;
+// The marble cutout is exactly the size of the outer pad. A flat inlay
+// replaces the entire sprung bed, including its frame, for Raxball.
+let kickoff;
+export function kickoffCircle() {
+  return kickoff ??= model(({tri,quad}) => {
+    const edge = BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring;
+    const at = (i,r,y=0) => [r*Math.sin(i*2*Math.PI/sectors),y,r*Math.cos(i*2*Math.PI/sectors)];
+    const ice = 0xc6fff4;
+    for (let i=0; i<sectors; i++) {
+      const ring = (a,b,ink) => quad(at(i,a),at(i,b),at(i+1,b),at(i+1,a),ink);
+      tri([0,0,0],at(i,.17),at(i+1,.17),ice);
+      ring(.17,2.28,0x146263);
+      ring(2.28,2.36,ice);
+      ring(2.36,edge-.15,0x155157);
+      ring(edge-.15,edge-.09,ice);
+      ring(edge-.09,edge,0x10333e);
+    }
+    for (const sign of [-1,1]) {
+      const near=.17*sign, far=(edge-.15)*sign;
+      quad([-.035,.003,near],[.035,.003,near],[.035,.003,far],[-.035,.003,far],ice);
+    }
+  });
+}
 // 📺 The videotramp (2026-12-19, @jeffrey: "can it be a live kidlisp $roz buffer … to center it on the tramp there … a 'videotramp' is what we can call it"): the cloth alone, wearing a running KidLisp piece as its picture (textures.mjs `$code`), the picture's middle on the mat's middle and its top to the north. It is a mesh of its own because it is a screen (view.mjs marks it: it gives its own light, where the frame round it takes the sun's), and the frame is then made without a cloth (`part`). `VIDEOTRAMP`: the piece and its pixels a side, fixed, so a bounce that takes the eye far off never starts the program again at another size.
 export const VIDEOTRAMP = '$roz:128';
 const SCREEN_INK = 0xdbdbdb; // (under white, so the lit side of a dent has somewhere to go)

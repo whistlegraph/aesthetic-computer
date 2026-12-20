@@ -485,7 +485,13 @@ test('the kick shares one spatial source and a hard shot has a stronger attack a
   const strike = vx => {
     const parts=[], sources=[], bus={};
     Sfx.prototype.soccer.call({
-      ready:true, positionedOutput(place) { sources.push(place); return bus; },
+      ready:true, audio:{currentTime:1},
+      effectOutput(place,end,distance) {
+        assert.ok(end>1.24 && end<1.30);
+        assert.equal(distance,4);
+        sources.push(place);
+        return bus;
+      },
       voice(hz,d,opts) { parts.push({hz,d,...opts}); },
       noise(d,opts) { parts.push({d,...opts}); },
     },'kick',{x:2,y:3,z:4,vx});

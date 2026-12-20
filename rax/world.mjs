@@ -4,8 +4,8 @@ import { flippingGun, gripPoint } from './sights.mjs';
 import { officeFurnitureBoxes } from './office-furniture.mjs';
 import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
-import { bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
-import { walkBoxes, railStop } from './bowl-walk.mjs';
+import { bowlDome, bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
+import { WALK, walkBoxes, railStop } from './bowl-walk.mjs';
 import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, openWater, deckWaterLevel, bowlSurface, matOpening, drainCurrent, boardWaterline, deckFeel } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
 import { isRideBoard, isRollerSkates, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
@@ -789,7 +789,88 @@ export function carryPad(p, pad) {
   return delta ? {...p,x:p.x+delta*pad.nx,z:p.z+delta*pad.nz,obbyRide:[pad.obby,pad.shift]} : p;
 }
 
+// The serve fixes which side of the glass each visit occupies.
+// The torso breaks a tie at the rim. Below the glass the bank closes the
+// court, including the small depression under a loaded trampoline.
+const cap = bowlDome(STAGE_HALF);
+export function insideRaxball(p) {
+  if (!p?.alive || p.skyEntry || p.midlife || p.seaTicks) return false;
+  const r = Math.hypot(p.x,p.z), eye = eyeHeightOf(p), middle = p.y-eye*.5;
+  const ground = r < BOWL_TRAMPOLINE.half ? -BOWL_TRAMPOLINE.pit : bowlHeight(p.x,p.z,STAGE_HALF);
+  return p.y-eye >= ground-.20 && r < cap.rim &&
+    (middle < cap.lip || Math.hypot(r,middle-cap.y) < cap.radius);
+}
+
+// Resolve a vertical capsule against the spherical cap. Inside, test the
+// head and stop at the coping. Outside, test the lowest part above the
+// equator so an airborne spectator can land on top. Keep tangential speed.
+export function domeContact(p) {
+  if (!p.alive || p.midlife || p.raxball == null) return p;
+  const inside = p.raxball, radius = CFG.playerRadius;
+  const feet = p.y-eyeHeightOf(p);
+  if (!inside && (p.seaTicks || p.y<0)) return p;
+  let dy = Math.max(0,(inside ? p.y+.2-radius : feet+radius)-cap.y);
+  let limit = cap.radius + (inside ? -radius : radius);
+  // The lower few courses flare out above the lip. A runner's feet
+  // there meet the narrower ring before their head reaches the wall.
+  if (inside && feet+radius<cap.y) {
+    const lower=cap.y-Math.max(cap.lip,feet+radius);
+    if (lower>dy) {
+      limit=Math.sqrt(limit*limit-lower*lower);
+      dy=0;
+    }
+  }
+  const far = Math.hypot(p.x,dy,p.z);
+  if (inside ? far <= limit : far >= limit) return p;
+  const nx = far ? p.x/far : 1, ny = far ? dy/far : 0, nz = far ? p.z/far : 0;
+  p.x = nx*limit;
+  p.z = nz*limit;
+  p.y += ny*(limit-far);
+  const normal = p.vx*nx + p.vy*ny + p.vz*nz;
+  if (inside ? normal > 0 : normal < 0) {
+    p.vx -= nx*normal;
+    p.vy -= ny*normal;
+    p.vz -= nz*normal;
+    if (!inside && ny > .6) {
+      p.onGround = true;
+      delete p.skyEntry;
+      delete p.reborn;
+    }
+  }
+  return p;
+}
+
+// A late spawn, a parked body or a spectator returning to a saved pose
+// inside the glass gets a place on the walk, facing the court.
+export function seatRaxball(p, playing) {
+  p.raxball = playing;
+  if (!p.alive) return;
+  const r = Math.hypot(p.x,p.z), eye = eyeHeightOf(p);
+  if (playing && r < BOWL_TRAMPOLINE.half && (p.trampoline || p.y < eye)) {
+    Object.assign(p,{y:eye,vy:0,onGround:true});
+  }
+  delete p.trampoline;
+  delete p.trampolineBeat;
+  if (!playing && r < cap.rim && p.y>=0 && !p.midlife && !p.seaTicks &&
+      (p.skyEntry || Math.hypot(r,Math.max(0,p.y-eye-cap.y)) < cap.radius)) {
+    const yaw = r ? Math.atan2(-p.x,-p.z) : (p.seat || 0)*Math.PI/4;
+    const walk = (WALK.inner+WALK.outer)/2;
+    Object.assign(p,{x:-Math.sin(yaw)*walk,z:-Math.cos(yaw)*walk,y:WALK.y+eye,
+      yaw:yaw*180/Math.PI,pitch:-12,vx:0,vy:0,vz:0,onGround:true});
+    delete p.skyEntry;
+    delete p.reborn;
+    delete p.swimming;
+  }
+  domeContact(p);
+}
+
 export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board, trampoline, seaSeconds) {
+  const closed = player.raxball != null && half === STAGE_HALF;
+  const next = moveBody(player,cmd,objects,time,fixed,flat,open,half,board,closed ? null : trampoline,seaSeconds);
+  return closed ? domeContact(next) : next;
+}
+
+function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, trampoline, seaSeconds) {
   if (cmd.rag && !flat && !player.bike && !player.boat && !player.balloon)
     cmd = { ...cmd, fwd: 0, right: 0, jumpPressed: false, buttons: player.swimming ? (cmd.buttons & 2) : 0 };
   const WALLS = wallsOf(half);

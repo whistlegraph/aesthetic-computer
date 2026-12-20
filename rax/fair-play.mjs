@@ -69,7 +69,7 @@ export class FairPlay {
     if (this.live || !Object.hasOwn(games, game) ||
         ((game === 'saber' || game === 'rocket') && m.duel.startedAt == null)) return;
     const roster = m.seats.flatMap((visit, seat) => {
-      if (!visit) return [];
+      if (!visit || (game === 'soccer' && !m.bowlBall.playing(visit))) return [];
       const member = signedPlayer(this.room, seat);
       return [{ seat, visit, account: member?.accountId, handle: member?.handle }];
     });
@@ -91,6 +91,7 @@ export class FairPlay {
     const r = this.live, m = this.room.match;
     if (!r) return;
     if (r.roster.some(({seat, visit, account}) => m.seats[seat] !== visit ||
+        (r.game === 'soccer' && m.bowlBall.active && !m.bowlBall.playing(visit)) ||
         signedPlayer(this.room, seat)?.accountId !== account)) {
       this.finish([], 'interrupted');
       m.duel.reset();

@@ -258,6 +258,7 @@ ${stoneShader(true)}
   }
   let matchInk = c.b > 15.5;
   if (matchInk) { c.b -= 16.; }
+  var pictureAlpha = 1.;
   let textured = c.b > 7.5;
   if (textured) { c.b -= 8.; }
   // ✏️ A blue over 3.5 (under the texture's 8) is a shape the lens rings: a 1 in the mask's third number, and round it the lens draws a line.
@@ -287,7 +288,19 @@ ${stoneShader(true)}
     let ball = uv.x < -62. && uv.x > -65. && uv.y < -62. && uv.y > -65.;
     if (!ball && tex.a < .5) { discard; }
     let flatMaterial = layer.daylight > .5 && out.screen.r < .5;
-    if (ball) {
+    if (c.r>1.5 && uv.x>=-96. && uv.x<=-93. && uv.y>=-96. && uv.y<=-93.) {
+      // Keep in step with the glass and LED pitch in lens-host-gl.mjs.
+      out.screen.r=1.; c=tex.rgb; pictureAlpha=.36;
+      if (uv.x < -94.5) {
+        let pitch=vec2f(160.,80.);
+        let footprint=max(length(uvDX*pitch),length(uvDY*pitch));
+        let led=1.-smoothstep(.31,.51,length(fract(t*pitch)-vec2f(.5)));
+        let cover=mix(led,.62,smoothstep(.16,.68,footprint));
+        pictureAlpha=.16+cover*(.49+.24*dot(c,vec3f(.21,.72,.07)));
+        c=min(vec3f(1.),c*(1.06+.22*cover));
+      }
+      pictureAlpha*=1.-.91*smoothstep(.14,.33,invZ);
+    } else if (ball) {
       let grain = rubber(uv,uvDX,uvDY,stoneDX,stoneDY,eyePoint,layer.lamp);
       c = min(vec3f(1.),c*mix(vec3f(.18,.08,.30),tex.rgb,tex.a)*grain);
       bevel = 0.;
@@ -416,7 +429,7 @@ ${stoneShader(true)}
   let nv = sqrt(clamp(in.tex.z * .5, 0., 1.));
   out.screen.g = floor(nv * 255.) / 255.;
   out.screen.a = (nv - out.screen.g) * 255.;
-  out.color = vec4f(c, 1.);
+  out.color = vec4f(c, pictureAlpha);
   if (c.r > 1.5) { let k = floor(c.r * .5 + .25); out.color = vec4f(c.r - 2. * k, c.gb, select((k - 1.) / 8., .42, k < 1.5)); }
   if (out.screen.r < .5 && out.color.a >= .99) {
     out.color = vec4f(out.color.rgb + bevel * (vec3f(.12, .20, .23) + .14 * out.color.rgb), out.color.a);

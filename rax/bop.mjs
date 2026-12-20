@@ -27,6 +27,7 @@ export const ducked = (q) => (q?.duck && q.onGround ? BOP.duck : 0);
 // Is `a` coming down onto `q`'s head?
 export function lands(a, q) {
   if (!a?.alive || !q?.alive || a.onGround || a.vy > -0.5 || a.vy - (q.vy || 0) > -0.5) return false;
+  if (a.raxball !== q.raxball) return false;
   const up = a.y - q.y + ducked(q);
   return up >= BOP.low && up <= BOP.high && Math.hypot(a.x - q.x, a.z - q.z) < BOP.reach;
 }
