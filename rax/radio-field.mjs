@@ -13,7 +13,8 @@ function interference(value, floor) {
 
 export function radioFeedback(link) {
   if (!link) return null;
-  const delay = interference(link.delay, .3), uneven = interference(link.uneven, .14);
+  // (A hitched frame stamps its snapshots late: up to 27 ms of that is not the link.)
+  const delay = interference(link.delay, .3), uneven = interference(link.uneven, .3);
   return delay || uneven ? { delay, uneven } : null;
 }
 

@@ -57,6 +57,9 @@ test('the radio stays quiet at 200 ms without hiding ping, then eases in below h
   assert.ok(steady.delay > .25 && steady.uneven > .1);
   assert.equal(radioFeedback(steady), null);
   assert.equal(radioFeedback(null), null);
+  c.rtt = 40;
+  c.arrivalJitter = 26;
+  assert.equal(radioFeedback(c.state(0, true)), null, 'a 40 ms line with hitched frames');
   c.arrivalJitter = 40;
   const crackle = radioFeedback(c.state(0, true));
   assert.equal(crackle.delay, 0);
