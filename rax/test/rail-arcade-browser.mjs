@@ -119,11 +119,12 @@ try {
   await app.ready; app.server.listen(0,'127.0.0.1'); await once(app.server,'listening');
   const base='http://127.0.0.1:'+app.server.address().port;
   const channel=process.env.RAX_CHROME_CHANNEL || undefined;
-  browser=await chromium.launch({channel,args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required',
+  const cpu=process.env.RAX_TEST_CPU==='1';
+  browser=await chromium.launch({channel,args:[cpu ? '--disable-webgl' : '--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required',
     ...(channel && process.platform==='linux'?['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist']:[]),
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
   const errors=[];
-  viewer=await browser.newPage({viewport:{width:1280,height:720}});
+  viewer=await browser.newPage({viewport:cpu ? {width:640,height:360} : {width:1280,height:720}});
   hosts=await browser.newPage();
   for (const p of [viewer,hosts]) {
     p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack?.slice(0,350));});
@@ -147,7 +148,7 @@ try {
       }
     };
   });
-  await viewer.goto(base+'/?debug&gl=1');
+  await viewer.goto(base+(cpu ? '/?debug&grain=0&lens=0' : '/?debug&gl=1'));
   await faceStone(app,viewer,OSKIE_PANEL);
   await viewer.waitForFunction(()=>raxOskie().sleeping);
   await hosts.addInitScript(probeGarden);
@@ -220,6 +221,7 @@ try {
     assert.ok(s.hits>=rides[i].goal);
     assert.equal(s.score,s.result.score);
     assert.equal(s.result.handle,handles[i]);
+    assert.equal(s.result.verification,'server-replayed');
     assert.deepEqual(seen.stats.rails[i].leaders,[['@'+handles[i],s.score]]);
   }
   await viewer.waitForFunction(()=>raxOskie().rails.every(s=>s.mode==='ready' && !s.remote));

@@ -32,6 +32,7 @@ export class RejoinPositions {
     return age >= 0 && age < lifetime;
   }
   record(member, seat, room, leaving, rows, at) {
+    if (room.match.competitive) return;
     const id = rejoinKey(member);
     if (!id || seat < 0) return;
     const pose = !leaving && room.match.returnPose(room.match.seats[seat]?.player);

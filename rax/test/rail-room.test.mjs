@@ -7,6 +7,9 @@ import {railRoom} from '../rail-room.mjs';
 import {ScoreStore} from '../scores.mjs';
 import {rides,targets,tick,fresh,start,duration,cooldown} from '../pieces/rail-rules.mjs';
 
+const player = handle => ({signedIn:!!handle,accountId:handle && 'account-'+handle,handle,seat:-1});
+const ticket = ws => ws.messages.findLast(m=>m.type==='rail-ready')?.id;
+
 function pool() {
   const scores=new ScoreStore();
   const room=railRoom(scores,(ws,text)=>{
@@ -15,8 +18,8 @@ function pool() {
     if (ws.metered) ws.bufferedAmount+=text.length;
     ws.messages.push(JSON.parse(text));
   });
-  function watch(at=0) {
-    const peer={messages:[],bytes:0,bufferedAmount:0};
+  function watch(at=0,handle=null) {
+    const peer={messages:[],bytes:0,bufferedAmount:0,member:player(handle)};
     room.watch(peer,true,at);
     return peer;
   }
@@ -26,7 +29,8 @@ function pool() {
 function pilot(room,ws,slug,handle) {
   const g=fresh(slug);
   start(g);
-  room.begin(ws,slug,handle,0);
+  const member=player(handle);
+  room.begin(ws,slug,member,0);
   return (frame,now)=>{
     const shots=[];
     while (g.frame<frame) {
@@ -40,7 +44,7 @@ function pilot(room,ws,slug,handle) {
       }
       tick(g,fire);
     }
-    room.pulse(ws,{slug,frame,shots,score:99999,handle:'spoof'},handle,now);
+    room.pulse(ws,{id:ticket(ws),slug,frame,shots,score:99999,handle:'spoof'},member,now);
     return g.score;
   };
 }
@@ -71,7 +75,10 @@ test('six simultaneous rides use snapshots, admit late watchers and replay score
     assert.equal(frames.at(-1).state.mode,'win');
     assert.equal(frames.at(-1).state.score,final[i]);
     assert.equal(peers[i].messages.some(m=>m.type==='rail-view' && m.slug===slug),false);
-    assert.equal(peers[i].messages.find(m=>m.type==='rail-result').best,final[i]);
+    const result=peers[i].messages.find(m=>m.type==='rail-result');
+    assert.equal(result.best,final[i]);
+    assert.equal(result.verification,'server-replayed');
+    assert.equal(result.id,ticket(peers[i]));
     assert.deepEqual(watch(31000).messages[0].rows[slug],best);
   }
   assert.equal(scores.people.spoof,undefined);
@@ -85,26 +92,27 @@ test('no handle means no ranking, even for a complete winning run',()=>{
   assert.equal(result.type,'rail-result');
   assert.ok(result.score>5000);
   assert.equal(result.best,null);
+  assert.equal(result.verification,'practice');
   assert.deepEqual(scores.rideLeaders('croak'),[]);
 });
 
 test('reject impossible shots, overspeed, wrong cabinet, wrong owner and changed identity',()=>{
   const {room,scores,watch}=pool();
-  const peer=watch(), watcher=watch(), slug='egg-moon';
-  room.begin(peer,slug,'yolk',0);
+  const peer=watch(0,'yolk'), watcher=watch(), slug='egg-moon';
+  room.begin(peer,slug,peer.member,0);
   const count=watcher.messages.length;
   for (const data of [
     {frame:0},{frame:5},{frame:6.5},{frame:duration},{frame:80},{slug:'croak'},
     {shots:'x'},{shots:[[1,15,99],[9,16,98]]},{shots:[[25,14,34]]},
     {shots:[[3,12,115]]},{shots:[[3,90,219]]},{shots:[[3,100,100.2]]},
     {shots:[[3,128,90,0]]},{shots:[[3,128,null]]},
-  ]) room.pulse(peer,{slug,frame:24,shots:[],...data},'yolk',400);
-  room.pulse(watcher,{slug,frame:24,shots:[]},'yolk',400);
-  room.pulse(peer,{slug,frame:24,shots:[]},'other',400);
+  ]) room.pulse(peer,{id:ticket(peer),slug,frame:24,shots:[],...data},peer.member,400);
+  room.pulse(watcher,{id:ticket(peer),slug,frame:24,shots:[]},peer.member,400);
+  room.pulse(peer,{id:ticket(peer),slug,frame:24,shots:[]},player('other'),400);
   assert.equal(watcher.messages.length,count);
-  room.pulse(peer,{slug,frame:24,shots:[[24,120,120]],score:75000},'yolk',400);
+  room.pulse(peer,{id:ticket(peer),slug,frame:24,shots:[[24,120,120]],score:75000},peer.member,400);
   assert.equal(watcher.messages.at(-1).state.score,0);
-  room.pulse(peer,{slug,frame:30,shots:[[29,120,120]]},'yolk',500);
+  room.pulse(peer,{id:ticket(peer),slug,frame:30,shots:[[29,120,120]]},peer.member,500);
   assert.equal(watcher.messages.length,count+1);
   room.expire(2100);
   assert.ok(room.riding(peer));
@@ -115,33 +123,64 @@ test('reject impossible shots, overspeed, wrong cabinet, wrong owner and changed
   assert.deepEqual(scores.rideLeaders(slug),[]);
 });
 
+test('a private run ID binds pulses to one account and visit, including a rematch',()=>{
+  const {room,watch}=pool();
+  const peer=watch(), viewer=watch(), slug='egg-moon', member=player('yolk');
+  const seats=[{}];
+  Object.assign(member,{room:{match:{seats}},seat:0});
+  room.begin(peer,slug,member,0);
+  const first=ticket(peer);
+  assert.ok(first);
+  assert.ok(!JSON.stringify(viewer.messages).includes(first));
+  room.begin(peer,slug,member,600);
+  const id=ticket(peer), before=viewer.messages.length;
+  assert.notEqual(id,first);
+  const send=id=>room.pulse(peer,{id,slug,frame:12,shots:[]},member,800);
+  send(first);
+  send(undefined);
+  member.accountId='another-account';
+  send(id);
+  member.accountId='account-yolk';
+  const original=seats[0];
+  seats[0]={};
+  send(id);
+  member.seat=-1;
+  send(id);
+  assert.equal(viewer.messages.length,before);
+  member.seat=0;
+  seats[0]=original;
+  send(id);
+  assert.equal(viewer.messages.at(-1).state.frame,12);
+  assert.equal(viewer.messages.length,before+1);
+});
+
 test('one owner at a time, congestion skips views, a departure frees the cabinet',()=>{
   const {room,watch}=pool();
-  const a=watch(), b=watch(), c=watch();
+  const a=watch(0,'one'), b=watch(0,'two'), c=watch();
   const slug='cow-tow';
   c.bufferedAmount=65536;
-  room.begin(a,slug,'one',0);
-  room.begin(b,slug,'two',1);
+  room.begin(a,slug,a.member,0);
+  room.begin(b,slug,b.member,1);
   assert.equal(b.messages.at(-1).handle,'one');
   assert.equal(c.messages.length,1);
   c.bufferedAmount=0;
-  room.pulse(a,{slug,frame:6,shots:[]},'one',100);
+  room.pulse(a,{id:ticket(a),slug,frame:6,shots:[]},a.member,100);
   assert.equal(c.messages.at(-1).state.frame,6);
   room.leave(a);
   assert.equal(c.messages.at(-1).type,'rail-end');
-  room.begin(b,slug,'two',550);
+  room.begin(b,slug,b.member,550);
   assert.equal(c.messages.at(-1).handle,'two');
   room.watch(b,false,560);
   assert.equal(c.messages.at(-1).type,'rail-end');
-  room.begin(a,slug,'one',650);
+  room.begin(a,slug,a.member,650);
   assert.equal(c.messages.at(-1).type,'rail-end');
 });
 
 test('a busy viewer gets a fair turn for all six stones, including the last two in each burst',()=>{
   const {room,watch}=pool(), viewer=watch(), clear=watch();
   const players=rides.map(({slug})=>{
-    const ws=watch();
-    room.begin(ws,slug,'pilot',0);
+    const ws=watch(0,'pilot');
+    room.begin(ws,slug,ws.member,0);
     return {ws,slug};
   });
   // The browser drains about four pictures out of every six between bursts.
@@ -149,7 +188,7 @@ test('a busy viewer gets a fair turn for all six stones, including the last two 
   for (let t=100;t<=7000;t+=100) {
     viewer.bufferedAmount=15800;
     room.expire(t);
-    for (const {ws,slug} of players) room.pulse(ws,{slug,frame:t*.06,shots:[]},'pilot',t);
+    for (const {ws,slug} of players) room.pulse(ws,{id:ticket(ws),slug,frame:t*.06,shots:[]},ws.member,t);
     assert.ok(viewer.bufferedAmount<16800);
   }
   const counts=rides.map(({slug})=>{
@@ -187,7 +226,7 @@ test('a congested screen keeps only its newest view and never replays one after 
   assert.equal(viewer.messages.at(-1).state.mode,'win');
   assert.equal(other.messages.length,before);
   viewer.bufferedAmount=65536;
-  room.begin(peer,slug,'yolk',30500);
+  room.begin(peer,slug,player('yolk'),30500);
   room.release(peer);
   viewer.bufferedAmount=0;
   room.expire(31000);

@@ -36,6 +36,42 @@ The marks return when the game ends. A ball left for a minute
 without a kick returns to its hatch. A minute without a draw, swing, parry or shot
 returns the dueling weapons to the bank.
 
+**Competitive play.** Enter `rax competitive` at the AC prompt or visit
+[the local court](http://127.0.0.1:8787/~competitive). Two different signed-in
+accounts with handles must be seated when the game starts. Use F, RT, a tap or
+a click at the stone. A second draw starts a duel. A replacement player or a
+server restart cancels a live round. Solo, guest-server and debug-clock games
+are practice. Origin stays open for creative tools, spectators and bots.
+
+| Go straight to a stone | Server result |
+| --- | --- |
+| `/~competitive:rocket-fight`, `/~competitive:raxette` | Duel winner |
+| `/~competitive:raxball` | Last player to touch the ball before the net |
+| `/~competitive:obby` | First to the summit |
+| `/~competitive:flower` | Fighters credited by the game on a clear |
+| `/~competitive:flying-heads` | Both seats on a shared win |
+
+Press T and enter `/standings` for verified wins. The server checks the
+players, round, clock and game outcome. A verified result cannot establish who
+operated the controls. The server limits each screen to its own view, including
+the text interface. Fully concealed players are withheld with up to 100 ms and
+0.75 m of lead at a corner. Spectators wait until play ends.
+
+With private review enabled, enter `/report` during play or within 15 seconds
+of the result, before the next round. Each participant can report once.
+Reports of the same moment share one clip. Each report or optional private
+server rule saves up to 12 seconds of recent poses,
+aim, game events and connection timing. Clips omit handles, account IDs, chat
+and voice. They stay out of public tapes. Reports never change a score or ban
+a player.
+
+On the server, `node rax/bin/court-review.mjs list` lists saved reviews.
+Use `show <clip-id>` to inspect one and `resolve <clip-id>` to delete it.
+The server keeps at most 64 clips under `RAX_STATE_DIR/court-review` and
+prunes clips aged 24 hours on startup, on save and every 15 minutes.
+`RAX_COURT_REVIEW=0` disables new recording. Without a state directory,
+standings last only for the process and review is unavailable.
+
 **Raxball.** Stand beside the smiling stone in the west bank and click or press F to serve. A glass dome closes over the bowl during the countdown and opens again after the goal. It leaves the lip at the bank's own angle, so the bowl and the glass make one sphere. The ball rebounds from the glass or rolls round the inside of it, and the glass lights where the ball comes near. Run into the ball to kick it back through the opening. Mint arrows follow the ball, gold marks the goal and pink marks opponents. A harder kick rings louder. Reduced motion keeps the markers and skips the kick flash, goal wave and confetti.
 
 Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. AesthetiVox sings the countdown, goal, winning handle and reset on a rising A major arpeggio. It occasionally calls who has the ball, based on the last kick. The server reuses recordings through the shared voice cache. Guests play without a spoken name.
@@ -222,7 +258,7 @@ COP and the six rides each have a [spoken story](pieces/rail-radio.mjs). At 16 s
 
 The [camera and hit test](pieces/rail-rules.mjs) share a world-space point on each model. The [renderer](pieces/rail-stage.mjs) clips faces at the near plane and tests inverse depth at each pixel. It keeps only nearby sections of the track and reuses a single colour and depth buffer for the pool previews.
 
-The focused stone runs its `.oskie` in the opaque player. Rax sends timed shots to the room, which replays the [shared rules](pieces/rail-rules.mjs) and saves the result under the connected account. COP, Bell Garden, Island Crisis and custom cartridges share a file loader and picture stream.
+The focused stone runs its `.oskie` in the opaque player. The server issues a private run ID tied to the account and seat or drone. It replays timed shots against the [shared rules](pieces/rail-rules.mjs) and labels the result `server-replayed`. A stale ID or a seat change cannot transfer a score. COP, Bell Garden, Island Crisis and custom cartridges share a file loader and picture stream.
 
 When a viewer’s connection fills up, the server keeps only the newest update per ride and sends the waiting screens in turn. Scores and exits go through immediately.
 

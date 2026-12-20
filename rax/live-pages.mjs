@@ -5,6 +5,13 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { contentStamp } from './page-build.mjs';
 
+// A catalog edit is applied without restarting the server. Keep the
+// vault mount, operator tools and score authorities off that hot path.
+const serverOnly = new Set(['server','room','match','scores','fair-play','competitive-view',
+  'court-review','rail-room','drift-room','scheme-handoff','rejoin']);
+const browserModule = name => typeof name === 'string' && /^([a-z0-9-]+\/)*[a-z0-9-]+$/.test(name) &&
+  !name.startsWith('private/') && !name.startsWith('bin/') && !serverOnly.has(name);
+
 export function livePages(root, warn = console.warn) {
   function page(file, valid) {
     const path = resolve(root, file);
@@ -44,7 +51,7 @@ export function livePages(root, warn = console.warn) {
   return {
     modules: page('browser-modules.mjs', m => Array.isArray(m.browserModules) &&
       ['client','view','release-catalog','release-notice'].every(name => m.browserModules.includes(name)) &&
-      m.browserModules.every(name => typeof name === 'string' && /^([a-z0-9-]+\/)*[a-z0-9-]+$/.test(name)) &&
+      m.browserModules.every(browserModule) &&
       Array.isArray(m.liveModules) && m.liveModules.every(file => file.endsWith('.mjs') &&
         m.browserModules.includes(file.slice(0,-4)))),
     manual: page('manual.mjs', m => Array.isArray(m.manual?.sections) && typeof m.renderManual === 'function'),

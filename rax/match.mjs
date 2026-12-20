@@ -367,6 +367,13 @@ export class Match {
     return true;
   }
 
+  // Only the balance travels to the shop or across a handoff. Lifetime
+  // stats count newly earned points on this visit, even after a purchase.
+  earnBops(s, points) {
+    s.bops = (s.bops || 0) + points;
+    s.earnedBops = (s.earnedBops || 0) + points;
+  }
+
   // 🔗 One more bop in the air: the k-th of a chain is worth k.
   chain(s) {
     s.combo = (s.combo || 0) + 1;
@@ -382,7 +389,7 @@ export class Match {
     // is bopped out of the air loses it.
     if (s.pending && (a.onGround || !a.alive)) {
       if (a.alive) {
-        s.bops = (s.bops || 0) + s.pending;
+        this.earnBops(s, s.pending);
         s.best = Math.max(s.best || 0, s.combo);
         this.emit('bank', { seat: a.seat, points: s.pending, combo: s.combo, count: s.bops });
       }
@@ -1113,6 +1120,7 @@ export class Match {
     this.headsResult = null;
     if (this.duel.result) this.duel.reset();
     this.#occupied = true;
+    this.onStone?.(stone);
     return true;
   }
   #pressHeads(seat) {
@@ -1430,7 +1438,7 @@ export class Match {
         return;
       }
     }
-    if (this.stageScheme && c.use && !c.repeatUse && !c.drop && !p.bike) {
+    if (!this.competitive && this.stageScheme && c.use && !c.repeatUse && !c.drop && !p.bike) {
       const f = direction(p.yaw, p.pitch);
       const mode = c.stageScheme ?? (this.stageScheme === 'practice' ? 'flying-heads' : null);
       const panelAvailable = BARE_STAGE
@@ -1912,9 +1920,9 @@ export class Match {
     return { body, target, watcher, zombie, wing, tore, balloon, device, lens:camera?.lens, surface, at, fan };
   }
   // 🛸 How far along a ray the room's first solid is, as a round finds it, or Infinity (net.mjs deviceStop).
-  firstSurface(from, dir, max) {
-    let t = surfaceHit(from, dir, max, this.objects, this.tick / HZ, this.half, this.open, this.slab, this.roundSolids(from))?.t ?? Infinity;
-    for (const wall of this.walls) if (!wall.water && !wall.slab) { const d = rayBox(from, dir, wall, max); if (d > 0) t = Math.min(t, d); } // (a wall the head is in stops nothing)
+  firstSurface(from, dir, max, cover) {
+    let t = surfaceHit(from, dir, max, this.objects, this.tick / HZ, this.half, this.open, this.slab, cover?.solids ?? this.roundSolids(from))?.t ?? Infinity;
+    for (const wall of cover?.walls ?? this.walls) if (!wall.water && !wall.slab) { const d = rayBox(from, dir, wall, max); if (d > 0) t = Math.min(t, d); } // (a wall the head is in stops nothing)
     return t;
   }
 
@@ -2053,7 +2061,7 @@ export class Match {
         q.vz += (dz / d) * NOODLE.shove;
         if (q.onGround) { q.vy = Math.max(q.vy || 0, NOODLE.hop); q.onGround = false; }
         // (A trial guest's bops are not kept, as with a head landed on; and a noodle is no part of a Raxball rally.)
-        if (!this.trialGuest(p.seat) && !this.trialGuest(q.seat)) s.bops = (s.bops || 0) + 1;
+        if (!this.trialGuest(p.seat) && !this.trialGuest(q.seat)) this.earnBops(s, 1);
         this.emit('noodleBop', { seat: q.seat, attacker: p.seat, item: it.id, count: s.bops || 0, at: { x: q.x, y: q.y + 0.1, z: q.z } });
       }
     }
@@ -2706,6 +2714,11 @@ export class Match {
     if (!s) return;
     // (lingerUntil: a death being watched from heaven is let go with the screen that watched it, else a body handed to nobody, a drone taken mid-fall, stayed down the whole LINGER_MOST: 2026-12-05, @jeffrey: "i just swapped to drone while dying / falling and now my body got stuck … please make sure that can't happen")
     Object.assign(s, { ack: 0, queue: [], last: {}, lingerUntil: 0 });
+    if (this.competitive) {
+      s.budget = s.quiet = 0;
+      delete s.autoFire;
+      delete s.link;
+    }
     // A new driver has no access to the previous driver's private print.
     if (!s.player.alive && s.player.midlife) {
       delete s.player.midlife;
@@ -2793,6 +2806,15 @@ export class Match {
       )
         continue;
       if (commandActive(c)) active = true;
+      // Check both on arrival and when consumed. A queued command must
+      // never become valid by guessing the next turn before a rematch.
+      if (this.competitive) {
+        c.bowlTurn = raw.bowlTurn === this.bowlTurn ? this.bowlTurn : -1;
+        // Touch translates a tap into angles before submission. Only the
+        // shared NPC assists can request a target, resolved by the server.
+        delete c.sight;
+        if (!this.flower && !this.headsRound) delete c.lock;
+      }
       if (s.trial || this.shop) {
         // Both movement transports enter here. Keep only locomotion,
         // camera and jumping (including the obby's ledge grip).
@@ -2838,7 +2860,7 @@ export class Match {
     if (this.obby && this.tick >= this.obby.until) {
       const won=this.obby.summitAt!=null;
       this.obby=null;
-      if (won) this.popWings();
+      if (won && !this.competitive) this.popWings();
     }
     if (this.flower) {
       if (this.flowerWaiting.size) this.lendFlowerGuns();
@@ -2890,13 +2912,17 @@ export class Match {
       // (up to INPUT_GRACE, the HORIZON), and a late burst spends it all at
       // once. Nobody gains time by it, and nothing waits in the queue after:
       // a backlog would be latency on every input for the rest of the visit.
-      s.budget = Math.min(INPUT_GRACE + 1, (s.budget || 0) + 1);
-      const take = Math.min(s.queue.length, Math.floor(s.budget));
+      // Keep at most 200 ms of late movement on the competitive court.
+      // Spread a burst over several ticks so collision and ball physics
+      // see intermediate poses. A sustained backlog cannot buy extra time.
+      const grace = this.competitive ? Math.ceil(HZ * .2) : INPUT_GRACE;
+      s.budget = Math.min(grace + 1, (s.budget || 0) + 1);
+      const take = Math.min(s.queue.length, Math.floor(s.budget), this.competitive ? 3 : INPUT_QUEUE);
       let commands = s.queue.splice(0, take);
       if (take) {
         s.budget -= take;
         s.quiet = 0;
-      } else if ((s.ack || s.owed) && (s.quiet || 0) < INPUT_GRACE) {
+      } else if ((s.ack || s.owed) && (s.quiet || 0) < grace) {
         s.quiet = (s.quiet || 0) + 1; // Late, not gone: hold still, keep the time.
       } else {
         // Nothing for a while (or never): the body runs on with no input,
@@ -2907,7 +2933,7 @@ export class Match {
       // A few left over (clocks differ a little): run them off slowly, a
       // twentieth faster than real time. INPUT_QUEUE bounds the backlog.
       // Only acknowledge an input after running it, including a clumped first packet.
-      if (s.queue.length) s.budget = Math.min(INPUT_GRACE + 1, s.budget + 0.05);
+      if (s.queue.length && !this.competitive) s.budget = Math.min(INPUT_GRACE + 1, s.budget + 0.05);
       let p = s.player;
       if (!p.alive && (this.phase === 'playing' || this.phase === 'waiting') &&
           this.tick >= p.respawnAt && !(s.lingerUntil > this.tick) &&
@@ -2942,7 +2968,11 @@ export class Match {
       // The football runs once per world tick. Keep the actual foot positions
       // when the movement budget replays several commands before it can look.
       s.ballSteps = commands.length > 1 ? [] : null;
-      for (const c of commands) {
+      for (let c of commands) {
+        if (c && this.competitive && c.bowlTurn !== this.bowlTurn) {
+          const {seq, yaw, pitch, fwd, right} = c;
+          c = {seq, yaw, pitch, fwd, right, buttons:0};
+        }
         if (c) {
           s.ack = c.seq;
           s.last = c;
@@ -3866,6 +3896,7 @@ export class Match {
   // Time stands still in between. Nobody's seat is remembered: a round
   // that flies again is nobody's.
   flight() {
+    if (this.competitive) return null;
     const loose = [...this.items.values()].filter((it) => !it.loot && it.holder < 0 && !(it.wearer >= 0) && !it.awayUntil &&
       (Math.abs(it.y - (it.shelf || 0)) > 0.01 || it.fuseAt || Math.hypot(it.x - it.home.x, it.z - it.home.z) > 0.01));
     const chalk = this.stageScheme && this.chalk.some(strokes => strokes.length) ? this.chalk : null;

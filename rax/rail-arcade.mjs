@@ -42,13 +42,13 @@ export function railArcade({panels,send,sound,renderer}) {
   function mount({ride,face}) {
     const {slug,title}=ride;
     const state={ride,rows:[],note:'',remote:null,paintAt:null,previewedAt:-Infinity,dirty:true,draws:0};
-    let game=fresh(slug), shots=[], last=0;
+    let game=fresh(slug), shots=[], last=0, run=null;
     function reset() {
       if (game.mode==='ride') send({type:'rail-stop'});
       game=fresh(slug);
       state.dirty=true;
       state.note='';
-      shots=[]; last=0;
+      shots=[]; last=0; run=null;
     }
     // These are the exact input steps that produced the returned picture.
     // Buffer only actual trigger events, never held keys or controller data.
@@ -60,7 +60,7 @@ export function railArcade({panels,send,sound,renderer}) {
         if (before!=='board' && game.mode==='board') state.readUntil=performance.now()+4000;
         if (before!=='ride') {
           if (game.mode==='ride') {
-            shots=[]; last=0;
+            shots=[]; last=0; run=null;
             state.note='LOCAL RUN';
             send({type:'rail-start',slug});
           }
@@ -68,8 +68,8 @@ export function railArcade({panels,send,sound,renderer}) {
         }
         const {frame,x,y}=game;
         if (game.fired===frame && shots.length<14) shots.push([frame,x,y]);
-        if (frame-last>=6 || frame===duration) {
-          if (send({type:'rail-pulse',slug,frame,shots})) { last=frame; shots=[]; }
+        if (run && (frame-last>=6 || frame===duration)) {
+          if (send({type:'rail-pulse',slug,id:run,frame,shots})) { last=frame; shots=[]; }
         }
       }
     }
@@ -108,8 +108,9 @@ export function railArcade({panels,send,sound,renderer}) {
     state.loaded=()=>local.hasPicture;
     state.play=(now,pad)=>local.tick(now,false,true,state.panel.pen,pad);
     state.game=()=>state.remote?.state || game;
+    state.ready=id=>{ if (game.mode==='ride') run=id; };
     state.result=data=>{
-      if (game.score!==data.score) return;
+      if (run!==data.id || game.score!==data.score) return;
       state.note=data.best==null ? 'LOCAL RUN' : '@'+data.handle+(data.improved ? ' NEW BEST' : ' BEST '+data.best);
       state.dirty=true;
     };
@@ -132,6 +133,7 @@ export function railArcade({panels,send,sound,renderer}) {
     }
     const slot=slots.get(data.slug);
     if (!slot) return;
+    if (data.type==='rail-ready') { slot.ready(data.id); return; }
     if (data.type==='rail-result') { slot.result(data); return; }
     if (data.type==='rail-end') slot.remote=null;
     if (data.type==='rail-view') {

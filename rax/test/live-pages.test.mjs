@@ -7,12 +7,16 @@ import { fileURLToPath } from 'node:url';
 import { serverFiles } from '../../lith/rax-build.mjs';
 import { livePages } from '../live-pages.mjs';
 import { liveModules } from '../browser-modules.mjs';
+import { existsSync } from 'node:fs';
 
 test('the deployment graph restarts simulation code and keeps replaceable views independent', () => {
   const process = new Set(serverFiles());
   const path = name => fileURLToPath(new URL('../' + name, import.meta.url));
-  for (const file of ['match.mjs','world.mjs','server.mjs','scheme-handoff.mjs'])
+  for (const file of ['match.mjs','world.mjs','server.mjs','scheme-handoff.mjs',
+      'fair-play.mjs','competitive-view.mjs','court-review.mjs'])
     assert.ok(process.has(path(file)), file);
+  const optional = path('private/fair-play/select.mjs');
+  assert.equal(process.has(optional),existsSync(optional));
   for (const file of ['client.mjs','view.mjs','release-follow.mjs','hud.mjs','textures.mjs',
       'prompt-layer.mjs','account.mjs',...liveModules])
     assert.ok(!process.has(path(file)), file);
@@ -22,6 +26,23 @@ test('the deployment graph restarts simulation code and keeps replaceable views 
     // being included in the hash that triggers a process change.
     assert.deepEqual(serverFiles(source).filter(dep => !process.has(dep)), [source]);
   }
+});
+
+test('a browser catalog cannot publish private code, review tools or score authorities', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'rax-catalog-'));
+  t.after(() => rm(root, { recursive:true, force:true }));
+  const pages = livePages(root, () => {});
+  const write = async name => {
+    const modules = ['client','view','release-catalog','release-notice',name];
+    await writeFile(join(root,'browser-modules.mjs'),
+      'export const browserModules='+JSON.stringify(modules)+', liveModules=[];');
+    return pages.modules(m=>m.browserModules.at(-1));
+  };
+  assert.equal(await write('private/fair-play/select'),null);
+  assert.equal(await write('pieces/rail-rules'),'pieces/rail-rules');
+  for (const name of ['fair-play','private/other','bin/court-review','court-review','match','scores','rail-room'])
+    assert.equal(await write(name),'pieces/rail-rules');
+  assert.equal(await write('world'),'world');
 });
 
 test('stateless pages apply new bytes and keep the last usable version across bad edits', async t => {

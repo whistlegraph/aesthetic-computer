@@ -36,7 +36,8 @@ export class MovementInput {
     if (fast) {
       for (const raw of commands) {
         if (raw?.seq >= next && raw.seq < next + 32 && !this.waiting.has(raw.seq) && command(raw))
-          this.waiting.set(raw.seq, raw);
+          this.waiting.set(raw.seq, match.competitive && raw.bowlTurn !== match.bowlTurn
+            ? {...raw, bowlTurn:-1} : raw);
       }
     }
     while (this.waiting.has(next)) {

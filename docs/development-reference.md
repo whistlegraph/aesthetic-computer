@@ -140,6 +140,29 @@ entries always win over the auto-scan.
 See [`WRITE-A-PIECE.md`](../WRITE-A-PIECE.md) for the end-user `source` / `publish`
 flow and [`CLAUDE.md`](../CLAUDE.md) for the full piece API surface.
 
+### Fair play across AC
+
+For a shared win, record, unlock or reward, decide what the server can
+establish. A login identifies the submitter. The server assigns the result
+label and chooses which standings or rewards the result can affect.
+
+| Result | Evidence | Example |
+| --- | --- | --- |
+| `server-verified` | The server ran the game and decided the outcome. | [Rax court](../rax/fair-play.mjs) |
+| `server-replayed` | The server computed the score from timed actions. | [Rail games](../rax/rail-room.mjs) |
+| `player-reported` | The server checked the submitted total's shape and range. Keep it in separate standings. | [Nom scores](../system/netlify/functions/nom-scores.mjs) |
+
+Bind a verified run to its participants, a server-issued ID, clock and rules
+version. Test duplicate delivery, rematches, changes of control and restart.
+Award a result once. Keep a spendable balance separate from lifetime earnings.
+
+Assume the player can read and change browser code. Limit what reaches every
+screen, including audio events, movement updates, replays, spectator views and
+text controls. See [Rax visibility](../rax/competitive-view.mjs). Keep private
+review rules on the server in [private products](private-products.md).
+Legal inputs alone cannot establish unaided play. Keep reports private and
+time-limited, with human review before any sanction.
+
 ### Piece-Log Debugging (client-side errors)
 
 Every piece load gets a fresh `pieceId` and a 2-second-batched wrapper around `console.log` / `warn` / `error` / `info` is installed in [`system/public/aesthetic.computer/lib/disk.mjs`](../system/public/aesthetic.computer/lib/disk.mjs) . Events are POSTed to `/api/piece-log` ([`netlify/functions/piece-log.mjs`](../system/netlify/functions/piece-log.mjs)) and stored in MongoDB in the `piece-runs` collection with phases `start` / `log` / `error` / `complete`.

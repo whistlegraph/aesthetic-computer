@@ -21,6 +21,10 @@ import { join } from 'node:path';
 import { rides, rideFor } from './pieces/rail-rules.mjs';
 import { TRICK_GAMES, COUNT_MAX } from './trick-calls.mjs';
 import { FLOWER_COUNT } from './flower-cast.mjs';
+import { games, RULES } from './fair-play.mjs';
+
+const savedRounds = 256;
+const roundId = id => typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id);
 
 const flowerNumber = n => Number.isInteger(n) && n >= 1 && n <= FLOWER_COUNT;
 function flowerList(list, include = []) {
@@ -40,6 +44,8 @@ export class ScoreStore {
     this.people = Object.create(null);
     this.pops = new Set();
     this.flowers = new Map();
+    this.court = new Map();
+    this.rounds = new Set();
     this.backfilled = 0;
     this.aged = 0; // when the history was last read for who came first
     this.revision = 0;
@@ -55,6 +61,19 @@ export class ScoreStore {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     try {
       const data = JSON.parse(await readFile(join(this.directory, 'scores.json'), 'utf8'));
+      if (data.court?.rules === RULES) {
+        if (Array.isArray(data.court.rounds))
+          this.rounds = new Set(data.court.rounds.slice(-savedRounds).filter(roundId));
+        for (const [id, row] of Object.entries(data.court.players || {})) {
+          if (!/^[a-f0-9]{64}$/.test(id) || !HANDLE.test(row?.handle || '')) continue;
+          const wins = {};
+          for (const game of Object.keys(games)) {
+            const n = row.wins?.[game];
+            if (Number.isSafeInteger(n) && n > 0) wins[game] = n;
+          }
+          this.court.set(id, {handle:row.handle, wins});
+        }
+      }
       if (Array.isArray(data?.pops)) for (const id of data.pops)
         if (typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)) this.pops.add(id);
       for (const [id, entry] of Object.entries(data?.flowers || {})) {
@@ -80,6 +99,30 @@ export class ScoreStore {
     } catch (e) {
       if (e.code !== 'ENOENT' && !(e instanceof SyntaxError)) throw e; // (a torn file starts again from the history)
     }
+  }
+  // Only the live server can settle a round. Keep a small retry window
+  // with the totals in the same atomic write, including shared clears.
+  recordWins({id, game, rules, start, end}, players) {
+    if (!roundId(id) || this.rounds.has(id) || rules !== RULES || !Object.hasOwn(games, game) ||
+        !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start ||
+        !players.length || players.length > 2 || new Set(players.map(p => p.id)).size !== players.length ||
+        players.some(p => !/^[a-f0-9]{64}$/.test(p.id) || !HANDLE.test(p.handle || ''))) return false;
+    this.rounds.add(id);
+    if (this.rounds.size > savedRounds) this.rounds.delete(this.rounds.values().next().value);
+    for (const {id, handle} of players) {
+      const wins = this.court.get(id)?.wins || {};
+      wins[game] = (wins[game] || 0) + 1;
+      this.court.set(id, {handle, wins});
+    }
+    this.revision++;
+    void this.save();
+    return true;
+  }
+  standings(game, limit = 5) {
+    if (!Object.hasOwn(games, game)) return [];
+    return [...this.court.values()].filter(p => p.wins[game])
+      .map(p => ['@' + p.handle, p.wins[game]])
+      .sort((a,b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit);
   }
   // Ownership follows the verified identity, separate from public score names.
   keepPop(id) {
@@ -187,10 +230,11 @@ export class ScoreStore {
   // A seat is a new object each time someone sits (match.mjs join), so a count is never taken twice.
   // Once a second, everyone with a screen on the room is seen, seated or looking on from a drone.
   tally(room, at = this.now()) {
+    if (room.match.competitive) return;
     for (const [seat, s] of room.match.seats.entries()) {
       const who = s && room.members?.[seat];
       if (!who) continue;
-      const was = this.seats.get(s), k = s.kills || 0, d = s.deaths || 0, b = s.bops || 0;
+      const was = this.seats.get(s) || s.restoredCounts, k = s.kills || 0, d = s.deaths || 0, b = s.earnedBops || 0;
       if (was && was[0] === k && was[1] === d && was[2] === b) continue;
       this.seats.set(s, [k, d, b]);
       this.count(who, k - (was?.[0] || 0), d - (was?.[1] || 0), at, b - (was?.[2] || 0));
@@ -241,6 +285,7 @@ export class ScoreStore {
       await writeFile(path + '.tmp', JSON.stringify({
         v: 1, backfilled: this.backfilled, aged: this.aged, people: this.people,
         pops: [...this.pops], flowers: Object.fromEntries(this.flowers),
+        court: { rules:RULES, players:Object.fromEntries(this.court), rounds:[...this.rounds] },
       }), { mode: 0o600 });
       await rename(path + '.tmp', path);
       this.saved = revision;

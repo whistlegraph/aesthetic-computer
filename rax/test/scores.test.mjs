@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { ScoreStore } from '../scores.mjs';
+import { Match } from '../match.mjs';
 import { scoreList, wristPiece, WRIST_MENU_COLS } from '../wrist.mjs';
 import { painter } from '../panel.mjs';
 import { screenRows } from '../screen-lod.mjs';
@@ -45,6 +46,33 @@ test('a seat\'s kills and deaths are its member\'s, kept after they stand up and
   await again.load();
   assert.deepEqual(again.rows(), scores.rows(), 'the same list after a restart');
   await again.close();
+});
+
+test('the shop balance and restored scores never count as new earnings', () => {
+  const scores = new ScoreStore(), match = new Match(), who = {handle:'Ada'};
+  const room = {match, members:[who]};
+  const stats = () => {
+    scores.tally(room);
+    const {b,k,d} = scores.person(who);
+    return [b,k,d];
+  };
+  const seat = match.seats[0] = {kills:2,deaths:1};
+  match.earnBops(seat,8);
+  assert.deepEqual(stats(),[8,2,1]);
+  // Walk through the shop, buy a pop and go back to the bowl.
+  const shop = match.seats[0] = {bops:seat.bops};
+  assert.deepEqual(stats(),[8,2,1]);
+  shop.bops -= 5;
+  const back = match.seats[0] = {bops:shop.bops};
+  match.earnBops(back,2);
+  assert.equal(back.bops,5);
+  assert.deepEqual(stats(),[10,2,1]);
+  const restored = match.seats[0] = {kills:2,deaths:1,bops:back.bops,restoredCounts:[2,1,0]};
+  assert.deepEqual(stats(),[10,2,1]);
+  restored.kills++;
+  match.earnBops(restored,1);
+  assert.deepEqual(stats(),[11,3,1]);
+  assert.deepEqual(stats(),[11,3,1]);
 });
 
 test('flower attempts and wins survive reload privately and are idempotent', async t => {

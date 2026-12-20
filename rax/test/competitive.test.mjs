@@ -1,0 +1,675 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { mkdtemp, readFile, readdir, stat, utimes, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { WebSocket } from 'ws';
+
+// Run on the shipping bowl, including the tide and the actual six stones.
+const context = process.env.NODE_TEST_CONTEXT;
+delete process.env.NODE_TEST_CONTEXT;
+const { COMPETITIVE, STAGE, HZ, CFG, STAGE_HALF, roofBoxes, PROTOCOL, SCHEME_LEAD } = await import('../world.mjs');
+const { Room } = await import('../room.mjs');
+const { CourtReview, trimClips } = await import('../court-review.mjs');
+const { ScoreStore } = await import('../scores.mjs');
+const { FairPlay, games, RULES } = await import('../fair-play.mjs');
+const { canSee, courtView } = await import('../competitive-view.mjs');
+const { createRaxServer } = await import('../server.mjs');
+const { createBowlSoccer, SERVE } = await import('../bowl-soccer.mjs');
+const { BALL } = await import('../ball.mjs');
+const { RACK, ROCKET_BUTTON } = await import('../raxette.mjs');
+const { OBBY_BUTTON } = await import('../obby.mjs');
+const { FLOWER_BUTTON, HEADS_BUTTON } = await import('../bank-stone.mjs');
+const { bowlHeight } = await import('../skate-bowl.mjs');
+const { bodyRows, BodyTracks } = await import('../net.mjs');
+const { MovementInput } = await import('../movement-input.mjs');
+const { rejoinKey } = await import('../rejoin.mjs');
+if (context !== undefined) process.env.NODE_TEST_CONTEXT = context;
+
+const stones = {rocket:ROCKET_BUTTON, soccer:SERVE, saber:RACK, obby:OBBY_BUTTON, flower:FLOWER_BUTTON, 'flying-heads':HEADS_BUTTON};
+const dry = () => Date.UTC(2026,11,13);
+const wall = {xMin:-.2,xMax:.2,zMin:-4,zMax:4,yMin:0,yMax:6};
+function place(m, seat, game) {
+  const stone = stones[game], scale = 1 - 2.65/Math.hypot(stone.x,stone.z);
+  const x = stone.x*scale, z = stone.z*scale;
+  Object.assign(m.seats[seat].player, {x, z, y:CFG.eyeHeight+bowlHeight(x,z,STAGE_HALF),
+    vx:0,vy:0,vz:0,onGround:true,skyEntry:false,alive:true});
+}
+function joinPlayer(room, handle, accountId = 'test-'+handle) {
+  const r = room.add({}, true);
+  Object.assign(r,{handle,accountId,ready:true,signedIn:true});
+  room.assign(handle);
+  return r;
+}
+function court({guests=false, count=2, official=true, scores=new ScoreStore(), review} = {}) {
+  const room = new Room(()=>{}, {guests, competitive:true});
+  room.key = COMPETITIVE;
+  const m = room.match;
+  m.half = STAGE_HALF;
+  m.now = dry;
+  m.setWalls(roofBoxes(STAGE_HALF, COMPETITIVE));
+  m.setStageScheme('practice');
+  m.soccer = true;
+  m.bowlBall = createBowlSoccer(m);
+  const fair = room.fairPlay = new FairPlay(room,scores,{official,review});
+  const players = Array.from({length:count},(_,i) => joinPlayer(room,'player'+i));
+  const start = (game='rocket') => {
+    const turn = m.bowlTurn;
+    for (const seat of game==='rocket' || game==='saber' ? [0,1] : [0]) {
+      place(m,seat,game);
+      assert.ok(m.pressStone(game,seat,turn),game+' '+seat);
+    }
+    return fair.status;
+  };
+  const step = () => { m.bowlBall.step(); m.step(); fair.step(); m.syncBowl(); };
+  return {room,m,fair,scores,players,start,step};
+}
+
+test('all bowl games settle only the simulation outcome once under the same rules',()=>{
+  assert.deepEqual(Object.keys(games).sort(), Object.keys(stones).sort());
+  for (const game of Object.keys(games)) {
+    const {m,fair,scores,start,step} = court();
+    const original = start(game);
+    assert.equal(original.status,'live',game);
+    assert.equal(original.rules,RULES);
+    assert.equal(m.pressStone(game,0,0),false,'previous turn');
+    assert.equal(m.flight(),null);
+    assert.deepEqual(scores.standings(game),[]);
+    m.tick += SCHEME_LEAD;
+    if (game==='rocket' || game==='saber') m.damage(1,1000,0);
+    if (game==='obby') Object.assign(m.obby,{summitAt:m.tick,winner:m.seats[0]});
+    if (game==='flower') m.flower.clearedBy = [0];
+    if (game==='flying-heads') m.resetWaves('won');
+    if (game==='soccer') {
+      for (let i=0;i<4*HZ && m.bowlBall.panels.phase !== 'play';i++) step();
+      assert.equal(m.bowlBall.panels.phase,'play');
+      Object.assign(m.bowlBall.ball,{x:-9,y:BALL.r,z:SERVE.z,vx:0,vy:0,vz:0});
+      m.seats[0].ballSteps = [{life:m.seats[0].player.life,x:-8.45,y:CFG.eyeHeight,z:SERVE.z,vx:-6,vz:0},
+        {life:m.seats[0].player.life,x:-8,y:CFG.eyeHeight,z:SERVE.z}];
+      Object.assign(m.seats[0].player,{x:-8,y:CFG.eyeHeight,z:SERVE.z});
+      step();
+      assert.equal(m.bowlBall.panels.lastTouch,0);
+      for (let i=0;i<5*HZ && m.bowlBall.panels.phase==='play';i++) step();
+      assert.equal(m.bowlBall.panels.winner,0);
+    }
+    for (let i=0;i<10;i++) fair.step();
+    assert.equal(fair.status.id,original.id);
+    assert.equal(fair.status.status,'verified',game);
+    assert.equal(fair.status.verification,'server-verified');
+    assert.deepEqual(fair.status.winners,game==='flying-heads' ? [0,1] : [0]);
+    assert.deepEqual(scores.standings(game),game==='flying-heads' ? [['@player0',1],['@player1',1]] : [['@player0',1]]);
+    assert.ok(!JSON.stringify(fair.status).includes('test-player'));
+  }
+});
+
+test('a duplicate, solo run or unofficial clock cannot create verified wins',()=>{
+  for (const settings of [{guests:true},{official:false},{count:1}]) {
+    const {m,room,fair,start,scores} = court(settings);
+    assert.equal(start('obby').status,'practice');
+    Object.assign(m.obby,{summitAt:m.tick,winner:m.seats[0]});
+    fair.step();
+    assert.deepEqual(scores.standings('obby'),[]);
+    assert.equal(room.stand(room.add({},true)),false);
+  }
+  const {room,m,fair,scores} = court({count:1});
+  assert.equal(joinPlayer(room,'alias','test-player0').seat,-1);
+  place(m,0,'rocket');
+  assert.ok(m.pressStone('rocket',0,0));
+  assert.equal(fair.live,null);
+  m.damage(0,1000,0);
+  fair.step();
+  assert.deepEqual(scores.standings('rocket'),[]);
+});
+
+test('a new visit cannot inherit a round or the last touch, while same-account handover keeps it',()=>{
+  for (const game of Object.keys(games)) {
+    const {room,m,fair,scores,players,start} = court();
+    const {id} = start(game);
+    const next = joinPlayer(room,'player0');
+    assert.equal(next.seat,0);
+    assert.equal(players[0].seat,-1);
+    assert.equal(fair.live?.id,id);
+    const queued = joinPlayer(room,'third');
+    assert.equal(queued.seat,-1);
+    room.remove(players[1].ws);
+    assert.equal(queued.seat,1);
+    assert.equal(fair.status.status,'interrupted',game);
+    assert.equal(m.bowlScheme,null);
+    assert.equal(m.bowlBall.active,false);
+    assert.equal(m.flight(),null);
+    fair.step();
+    assert.deepEqual(scores.standings(game),[]);
+  }
+});
+
+test('the atomic score file separates normal scores, verified wins, versions and retries',async t=>{
+  const dir = await mkdtemp(join(tmpdir(),'rax-standings-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const scores = new ScoreStore(dir);
+  const {start,fair,m,players} = court({scores});
+  scores.count({handle:'player0'},42);
+  start();
+  m.tick += SCHEME_LEAD;
+  m.damage(1,1000,0);
+  fair.step();
+  const receipt = fair.status, row = {id:rejoinKey(players[0]),handle:'player0'};
+  assert.equal(scores.recordWins(receipt,[row]),false);
+  await scores.close();
+  assert.ok(!(await readFile(join(dir,'scores.json'),'utf8')).includes('test-player'));
+  const next = new ScoreStore(dir);
+  await next.load();
+  assert.equal(next.recordWins(receipt,[row]),false);
+  assert.deepEqual(next.standings('rocket'),[['@player0',1]]);
+  assert.equal(next.person({handle:'player0'}).k,42);
+  assert.equal(next.recordWins({...receipt,id:'a'.repeat(36)},[row]),false);
+  assert.equal(next.recordWins({...receipt,id:randomUUID(),rules:0},[row]),false);
+  assert.equal(next.recordWins({...receipt,id:randomUUID(),game:'__proto__'},[row]),false);
+  await next.close();
+});
+
+test('cover withholds a body, hand, attack, pickup, bike and movement rows from every projected view',()=>{
+  const {m,start,room} = court();
+  start();
+  const other = m.seats[1].player;
+  Object.assign(other,{x:6.12345,z:0});
+  m.setWalls([...m.walls,wall]);
+  const at = {x:other.x,y:other.y,z:other.z};
+  m.emit('launch',{seat:1,at,rox:1,launcher:true});
+  m.emit('shot',{seat:1,at,beam:at});
+  m.emit('blast',{seat:0,at:{x:-4,y:2,z:0},rocket:{hits:[{seat:1,at}]}});
+  const full = m.snapshot();
+  full.items.push({id:'borrowed',wearer:1,...at},{id:'grabbing',grabber:1,...at});
+  full.bikes = [['bike',at.x,at.y,at.z,0,1]];
+  full.rockets = [{owner:1,...at},{owner:1,x:-4,y:2,z:0}];
+  full.bullets = [{owner:1,...at}];
+  full.duel.moves = [{name:'slash'},{name:'parry'}];
+  full.stains = [at];
+  const view = courtView(room,full,0), waiting = courtView(room,full,-1);
+  assert.equal(view.court.status,'live');
+  assert.equal(view.players[1],null);
+  assert.equal(view.players[0].seat,0);
+  assert.equal(bodyRows(view).length,1);
+  assert.equal(view.items.length,1);
+  assert.equal(view.items[0].holder,0);
+  assert.deepEqual(view.duel.moves,[{name:'slash'},null]);
+  assert.equal(view.rockets.length,1);
+  assert.equal(view.rockets[0].x,-4);
+  assert.equal(view.bullets.length,0);
+  assert.equal(view.events.find(e=>e.type==='launch').at,undefined);
+  assert.ok(!JSON.stringify(view).includes(String(at.x)));
+  assert.ok(!JSON.stringify(waiting).includes(String(at.x)));
+  assert.ok(waiting.players.every(p=>p===null));
+  assert.deepEqual(bodyRows(waiting),[]);
+  assert.equal(waiting.duel,undefined);
+  assert.ok([waiting.items,waiting.events,waiting.bullets,waiting.rockets].every(list=>!list.length));
+  assert.equal(full.players[1].x,at.x);
+  assert.ok(courtView(room, full, 1).players[1]);
+  assert.equal(courtView({match:{competitive:false}},full,0),full);
+  const tracks = new BodyTracks();
+  tracks.snapshot(full,0);
+  tracks.snapshot(view,0);
+  assert.equal(tracks.track(1),undefined);
+  assert.deepEqual(tracks.datagram(m.tick+1,bodyRows(full),0),[]);
+  Object.assign(other,{x:-2,z:2});
+  const retry = courtView(room,m.snapshot(),0);
+  assert.equal(retry.players[1].x,-2);
+  assert.equal(retry.events.find(e=>e.type==='launch').at,undefined);
+  assert.ok(!JSON.stringify(retry.events).includes(String(at.x)));
+  assert.ok(!retry.events.some(e=>e.type==='shot'));
+});
+
+test('corner lead at 30, 80 and 150 ms RTT stays bounded, including jitter and missing samples',()=>{
+  for (const rtt of [30,80,150,5000]) {
+    const {m,start} = court();
+    start();
+    const eye = m.seats[0].player, p = m.seats[1].player;
+    m.seats[0].link = {rtt,jitter:12};
+    m.setWalls([...m.walls,wall]);
+    Object.assign(eye,{x:-3,z:3.75});
+    Object.assign(p,{x:3,z:3.75});
+    assert.equal(canSee(m,eye,p),false);
+    eye.vz = p.vz = 6;
+    assert.equal(canSee(m,eye,p),true,'about to emerge at '+rtt);
+    eye.z = p.z = 1.5;
+    eye.vz = p.vz = 100;
+    assert.equal(canSee(m,eye,p),false,'far from corner at '+rtt);
+    eye.vz = p.vz = 0;
+    eye.z = p.z = 4.01;
+    assert.equal(canSee(m,eye,p),true);
+    eye.z = p.z = 0;
+    eye.x = -.3;
+    eye.vx = 60;
+    assert.equal(canSee(m,eye,p),false,'no extrapolation through a wall');
+  }
+});
+
+test('discarding distant walls gives the same visibility as testing every solid',()=>{
+  const {m,start} = court();
+  start();
+  m.setWalls([...m.walls,wall]);
+  const full = m.firstSurface.bind(m);
+  const eye = m.seats[0].player, other = m.seats[1].player;
+  m.firstSurface = (from,dir,distance,cover)=>{
+    const selected = full(from,dir,distance,cover);
+    assert.equal(selected,full(from,dir,distance));
+    return selected;
+  };
+  for (let i=0;i<48;i++) {
+    const angle = i*Math.PI/24;
+    Object.assign(eye,{x:11*Math.sin(angle),z:11*Math.cos(angle),y:1.7,vx:4,vz:-2});
+    Object.assign(other,{x:-eye.x,z:-eye.z,y:1.7+i%4,proneT:i%2,vx:0,vz:3});
+    canSee(m,eye,other);
+  }
+});
+
+test('visibility errors fail closed and pause verification',t=>{
+  const {m,start,fair,room,scores} = court();
+  start();
+  t.mock.method(console,'warn',()=>{});
+  m.firstSurface = ()=>NaN;
+  const view = courtView(room,m.snapshot(),0);
+  assert.equal(view.players[1],null);
+  assert.equal(view.court.status,'practice');
+  m.damage(1,1000,0);
+  fair.step();
+  assert.deepEqual(scores.standings('rocket'),[]);
+  assert.equal(fair.paused,true);
+});
+
+const input = (seq, bowlTurn=0, fields={}) => ({seq,bowlTurn,yaw:90,pitch:0,fwd:0,right:0,buttons:0,...fields});
+test('a late, duplicate or cross-turn action cannot fire, alter aim or buy extra movement',()=>{
+  const {m,start,step} = court();
+  const lane = new MovementInput(), s = m.seats[0];
+  s.budget = 120;
+  lane.receive(m,0,1,[input(1,0,{use:true})],'udp');
+  start();
+  assert.equal(s.budget,0);
+  m.tick += SCHEME_LEAD;
+  step();
+  assert.equal(m.rockets.length,0);
+  const fire = input(2, m.bowlTurn, {use:true,sight:{x:-14,y:2,z:-14}});
+  lane.receive(m,0,1,[fire],'backup');
+  lane.receive(m,0,1,[fire],false);
+  assert.equal(s.queue[0].sight,undefined);
+  step();
+  assert.equal(m.rockets.length,1);
+  assert.ok(m.rockets[0].dir.x>.9);
+  assert.equal(s.ack,2);
+  let seq = 3;
+  for (let i=0;i<120;i++) {
+    m.input(0, [input(seq++),input(seq++)]);
+    step();
+  }
+  assert.equal(s.ack,122);
+  assert.equal(s.moves,122);
+  const idle = court();
+  idle.m.input(0,[input(1)]);
+  for (let i=0;i<2*HZ;i++) idle.step();
+  assert.ok(idle.m.seats[0].budget<=12);
+  idle.m.input(0,Array.from({length:12},(_,i)=>input(i+2)));
+  idle.step();
+  assert.equal(idle.m.seats[0].ack,4);
+  const future = court();
+  future.m.input(0,[input(1,1,{use:true})]);
+  future.start();
+  future.m.tick += SCHEME_LEAD;
+  future.step();
+  assert.equal(future.m.rockets.length,0);
+  const gap = court(), delayed = new MovementInput();
+  delayed.receive(gap.m,0,2,[input(2,1,{use:true})],'udp');
+  gap.start();
+  gap.m.tick += SCHEME_LEAD;
+  delayed.receive(gap.m,0,2,[input(1,1)],'udp');
+  gap.step(); gap.step();
+  assert.equal(gap.m.seats[0].ack,2);
+  assert.equal(gap.m.rockets.length,0);
+});
+
+async function until(check, description='server response') {
+  const end = performance.now() + 4000;
+  while (performance.now() < end) {
+    const result = check();
+    if (result) return result;
+    await delay(5);
+  }
+  assert.fail('Timed out waiting for '+description);
+}
+async function listen(t, {persist=false,deaths}={}) {
+  const sockets = [];
+  const stateDir = persist ? await mkdtemp(join(tmpdir(),'rax-report-')) : undefined;
+  const fetchHere = globalThis.fetch;
+  t.mock.method(globalThis,'fetch',async (...args) => {
+    if (String(args[0]).startsWith('http://127.0.0.1:')) return fetchHere(...args);
+    return new Response('{}',{status:404});
+  });
+  const app = createRaxServer({guests:false, movementRTC:true, oneRoom:true, listHandles:async()=>[],
+    verifyIdentity:async token=>({sub:'test-account-'+token,handle:token}),
+    resolveHandleColors:async()=>null, stateDir, deaths});
+  app.clock.stepping(true);
+  t.after(async()=>{
+    for (const socket of sockets) socket.terminate();
+    await app.close();
+    if (stateDir) await rm(stateDir,{recursive:true,force:true});
+  });
+  await app.ready;
+  app.server.listen(0,'127.0.0.1');
+  await once(app.server,'listening');
+  const host = '127.0.0.1:'+app.server.address().port;
+  async function open(query, handle) {
+    const ws = new WebSocket('ws://'+host+'/play?'+query,
+      handle ? {headers:{authorization:'Bearer '+handle}} : {});
+    sockets.push(ws);
+    ws.messages = [];
+    ws.on('message',raw=>ws.messages.push(JSON.parse(raw)));
+    ws.last = type => ws.messages.findLast(m=>m.type===type);
+    ws.write = data=>ws.send(JSON.stringify(data));
+    await once(ws,'open');
+    return ws;
+  }
+  async function enter(name,room=COMPETITIVE,extra='') {
+    const ws = await open('room='+room+'&protocol='+PROTOCOL+extra,name);
+    await until(()=>ws.last('snapshot'));
+    if (name) await until(()=>ws.last('presence')?.self?.handle===name,'identity');
+    const role = ws.last('role') || ws.last('welcome');
+    ws.epoch = role.movementEpoch;
+    ws.seat = role.seat;
+    ws.request = (type, fields={})=>ws.write({type,epoch:ws.epoch,in:room,...fields});
+    return ws;
+  }
+  const step = async (n=1) => {
+    await app.clock.step(n*1000/HZ+.001);
+    await delay(10);
+  };
+  return {app,open,enter,step,stateDir,get:path=>fetch('http://'+host+path)};
+}
+
+test('signed court projects initial, reconnect, movement, rescue, and spectator frames before encoding',async t=>{
+  const recorded = [];
+  const deaths = {read:async()=>null, count:async handle=>recorded.push(handle)};
+  const {app,open,enter,step,get} = await listen(t,{deaths});
+  const a = await enter('rose'), b = await enter('ice');
+  const court = app.rooms.get(COMPETITIVE), m = court.match;
+  m.now = dry;
+  assert.equal(a.seat,0);
+  assert.equal(b.seat,1);
+  for (const ws of [a,b]) place(m,ws.seat,'rocket');
+  a.request('rocket-open',{bowlTurn:0,epoch:a.epoch-1});
+  a.request('rocket-open',{bowlTurn:0,in:STAGE});
+  a.request('rocket-open');
+  a.request('rocket-open',{bowlTurn:1});
+  a.request('ping',{at:1});
+  await until(()=>a.last('pong'));
+  assert.equal(m.bowlScheme,null);
+  a.request('rocket-open',{bowlTurn:0});
+  b.request('rocket-open',{bowlTurn:0});
+  await until(()=>court.fairPlay.live);
+  m.setWalls([...m.walls,wall]);
+  await step(6);
+  const initial = await until(()=>a.last('snapshot')?.court?.status==='live' && a.last('snapshot'));
+  assert.equal(initial.players[1],null);
+  assert.equal(b.last('snapshot').players[0],null);
+  assert.equal(initial.items.length,1);
+  assert.ok(a.last('objects').objects.every(o=>o.x===0 && o.z===0));
+  const watch = await enter(null,COMPETITIVE,'&watch=1');
+  const trial = await enter(null,COMPETITIVE,'&trial=1&stay=1');
+  const next = await enter('waiting');
+  for (const ws of [watch,trial,next]) {
+    assert.equal(ws.seat,-1);
+    assert.ok(ws.last('snapshot').players.every(p=>!p));
+    ws.request('guest-play');
+    ws.request('take-body');
+    ws.request('take-drone');
+    ws.request('input',{commands:[input(1,1,{use:true})]});
+    ws.request('say',{text:'/report private-test'});
+    ws.request('debug-die');
+  }
+  a.request('movement-backup');
+  const ticket = await until(()=>a.last('movement-ticket'));
+  const backup = await open('movement=backup');
+  backup.send(ticket.ticket);
+  await until(()=>backup.messages.some(msg=>msg.ready===a.epoch));
+  const client = [...court.sessions.values()].find(x=>x.seat===0).ws;
+  const fast = [];
+  const peer = {ready:()=>true,send:raw=>fast.push(JSON.parse(raw)),snapshot:raw=>fast.push(JSON.parse(raw)),close:()=>{}};
+  client.movementPeer = peer;
+  backup.write({type:'input',in:COMPETITIVE,epoch:a.epoch,seen:0,commands:[input(1,1)]});
+  await until(()=>client.backupUntil);
+  await step(3);
+  const rescue = await until(()=>backup.messages.find(p=>p.players),'rescue');
+  assert.equal(rescue.players[1],null);
+  assert.deepEqual(rescue.bodies,[]);
+  assert.ok(!fast.some(p=>p.bodies?.length || p.snapshot?.players[1]));
+  assert.ok(!watch.messages.some(s=>s.type==='ball' || s.type==='said' || s.type==='beyond'));
+  assert.equal(m.count,2);
+  for (const path of ['/people','/geography','/map','/tapes']) {
+    const reply = await get(path);
+    assert.equal(reply.status,200,path);
+    const body = await reply.text();
+    assert.ok(!body.includes('"room":"competitive"'),path);
+  }
+  const reconnect = await enter('rose');
+  assert.equal(reconnect.seat,0);
+  assert.ok(reconnect.messages.filter(s=>s.type==='snapshot').every(s=>!s.players[1]));
+  assert.equal(court.fairPlay.live.id,initial.court.id);
+  await step();
+  assert.equal(reconnect.last('snapshot').players[1],null);
+  assert.ok(!JSON.stringify(reconnect.messages).includes('test-account-'));
+  m.setWalls(roofBoxes(STAGE_HALF, COMPETITIVE));
+  await step();
+  assert.ok(reconnect.last('snapshot').players[1]);
+  assert.ok(watch.last('snapshot').players.every(p=>!p));
+  m.tick += SCHEME_LEAD;
+  m.damage(1,1000,0);
+  await step();
+  assert.equal(reconnect.last('snapshot').court.status,'verified');
+  assert.equal(watch.last('snapshot').court.status,'verified');
+  assert.ok(watch.last('snapshot').players[0]);
+  reconnect.request('court-standings');
+  assert.match((await until(()=>reconnect.last('court-reply'))).text,/Rocket Fight @rose 1/);
+  assert.deepEqual(app.scores.standings('rocket'),[['@rose',1]]);
+  assert.deepEqual(recorded,[]);
+  assert.ok(!app.scores.rows().some(([,k,d])=>k || d));
+  assert.ok(!a.messages.some(x=>x.type==='court-reply'));
+  assert.ok(!a.messages.some(x=>x.type==='said'));
+});
+
+test('two independent Raxballs and no live hints or flight copies to a spectator',async t=>{
+  const {app,enter,step} = await listen(t);
+  const a = await enter('one'), b = await enter('two'), spectator = await enter(null,COMPETITIVE,'&watch=1');
+  const publicPlayer = await enter('sun',STAGE);
+  const room = app.rooms.get(COMPETITIVE), origin = app.rooms.get(STAGE), m = room.match;
+  m.now = origin.match.now = dry;
+  place(m,0,'soccer');
+  place(origin.match,publicPlayer.seat,'soccer');
+  const fast = [];
+  for (const [ws, seat] of room.clients) ws.movementPeer = {
+    ready:()=>true, send:raw=>fast.push([seat,JSON.parse(raw)]), close:()=>{},
+  };
+  a.request('soccer-open',{bowlTurn:0});
+  await until(()=>room.fairPlay.live);
+  a.request('say',{text:'/report this is never public'});
+  spectator.request('soccer-open',{bowlTurn:1});
+  await step(2);
+  assert.equal(m.bowlBall.panels.phase,'countdown');
+  assert.equal(origin.bowlBall.panels.phase,'ready');
+  assert.equal(publicPlayer.last('ball').panels.phase,'ready');
+  assert.equal(a.last('ball').panels.phase,'countdown');
+  assert.equal(b.last('ball').panels.phase,'countdown');
+  assert.ok(fast.some(([seat,p])=>seat===1 && p.ball));
+  assert.ok(!fast.some(([seat])=>seat===-1));
+  assert.equal(spectator.last('ball'),undefined);
+  assert.ok(spectator.last('balls-away'));
+  assert.ok(!spectator.last('said'));
+  publicPlayer.request('soccer-open',{bowlTurn:0});
+  await until(()=>origin.bowlBall.active);
+  await step();
+  assert.equal(origin.match.bowlTurn,0);
+  assert.equal(m.bowlTurn,1);
+  assert.equal(m.bowlBall.panels.startedAt,0);
+  assert.notEqual(origin.bowlBall.panels.startedAt,0);
+  assert.ok(!publicPlayer.last('snapshot').court);
+  assert.equal(b.last('snapshot').court.status,'live');
+  b.terminate();
+  await until(()=>m.count===1);
+  await step();
+  assert.ok(!m.bowlBall.active);
+  assert.ok(origin.bowlBall.active);
+  assert.deepEqual(app.scores.standings('soccer'),[]);
+  assert.equal(spectator.last('snapshot').court.status,'interrupted');
+  assert.equal(spectator.last('ball').panels.phase,'ready');
+});
+
+test('the review buffer only saves bounded gameplay, rejects impersonation and expires closed clips',async t=>{
+  const dir = await mkdtemp(join(tmpdir(),'rax-review-'));
+  const review = new CourtReview(dir,()=>false);
+  t.after(async()=>{await review.close();await rm(dir,{recursive:true,force:true});});
+  const {m,room,players,start,step} = court({review});
+  const {id} = start();
+  m.emit('say',{text:'private text',tape:'audio',seat:1});
+  players[0].token='not-a-credential';
+  for (let i=0;i<14*HZ;i++) step();
+  assert.ok(review.clip.frames.length>100);
+  assert.ok(review.clip.frames.length<=180);
+  assert.ok(review.clip.frames[0].tick>=2*HZ);
+  assert.equal(review.report(players[0],'another'),false);
+  const spectator = joinPlayer(room,'visitor');
+  assert.equal(review.report(spectator,id),false);
+  assert.equal(review.report({...players[0]},id),false);
+  await assert.rejects(readdir(review.directory),{code:'ENOENT'});
+  assert.equal(await review.report(players[0],id),true);
+  assert.equal(await review.report(players[0],id),false);
+  assert.equal(await review.report(players[1],id),true);
+  const path = join(review.directory,id+'.json');
+  assert.deepEqual(await readdir(review.directory),[id+'.json']);
+  assert.equal((await stat(review.directory)).mode & 0o777,0o700);
+  assert.equal((await stat(path)).mode & 0o777,0o600);
+  const clip = await readFile(path,'utf8');
+  assert.doesNotMatch(clip,/private text|audio|not-a-credential|test-player|player0|visitor|token|commands|chat/);
+  assert.equal(JSON.parse(clip).id,id);
+  await utimes(path,1,1);
+  await writeFile(join(review.directory,'unrelated'),'leave alone');
+  await trimClips(review.directory);
+  assert.deepEqual(await readdir(review.directory),['unrelated']);
+});
+
+test('reporting early cannot suppress a later report or the review of the finish',async t=>{
+  const dir = await mkdtemp(join(tmpdir(),'rax-windows-'));
+  const review = new CourtReview(dir,()=>true);
+  t.after(async()=>{await review.close();await rm(dir,{recursive:true,force:true});});
+  const {m,start,step,fair,players} = court({review});
+  const {id} = start();
+  step();
+  const first = review.report(players[0],id);
+  assert.equal(review.report(players[0],id),false);
+  for (let i=0;i<13*HZ;i++) step();
+  const second = review.report(players[1],id);
+  m.tick++;
+  m.emit('blast',{seat:0});
+  m.damage(1,1000,0);
+  fair.step();
+  assert.deepEqual(await Promise.all([first,second,review.queue]),[true,true,true]);
+  const clips = await Promise.all((await readdir(review.directory)).map(async name=>{
+    const clip = JSON.parse(await readFile(join(review.directory,name),'utf8'));
+    assert.equal(name,clip.id+'.json');
+    assert.equal(clip.round,id);
+    assert.ok(clip.frames.length<=180);
+    return clip;
+  }));
+  clips.sort((a,b)=>a.frames.at(-1).tick-b.frames.at(-1).tick);
+  assert.deepEqual(clips.map(clip=>clip.frames.at(-1).tick),[1,m.tick-1,m.tick]);
+  assert.ok(clips[1].frames[0].tick>1);
+  assert.equal(clips[2].result.status,'verified');
+});
+
+test('a private review can be read and resolved locally without changing standings',async t=>{
+  const dir = await mkdtemp(join(tmpdir(),'rax-selected-'));
+  const review = new CourtReview(dir,()=>true);
+  t.after(async()=>{await review.close();await rm(dir,{recursive:true,force:true});});
+  const {m,start,step,scores,fair} = court({review});
+  const {id} = start();
+  for (let i=0;i<4;i++) step();
+  m.tick+=SCHEME_LEAD+1;
+  m.emit('blast',{seat:0});
+  m.damage(1,1000,0);
+  fair.step();
+  assert.ok(await review.queue);
+  assert.equal(review.clip.frames.at(-1).tick,m.tick);
+  assert.equal(fair.status.status,'verified');
+  const tool = fileURLToPath(new URL('../bin/court-review.mjs',import.meta.url));
+  const run = (...args)=>execFileSync(process.execPath,[tool,...args],{
+    env:{RAX_STATE_DIR:dir},encoding:'utf8',stdio:'pipe',
+  });
+  assert.ok(run('list').includes(id));
+  assert.throws(()=>run('resolve','../scores'));
+  const text = run('show',id);
+  assert.match(text,/Rocket Fight .* verified/);
+  assert.match(text,/RTT .* jitter/);
+  assert.match(text,/blast seat 0/);
+  assert.doesNotMatch(text,/test-player|player0/);
+  assert.ok(run('resolve',id).includes(id));
+  assert.throws(()=>run('show',id));
+  assert.match(run('list'),/No reviews/);
+  assert.deepEqual(scores.standings('rocket'),[['@player0',1]]);
+  for (let i=0;i<66;i++) await writeFile(join(review.directory,randomUUID()+'.json'),'{}');
+  assert.equal((await trimClips(review.directory)).length,64);
+  assert.equal((await readdir(review.directory)).length,64);
+});
+
+test('a reported or selected round cannot penalize a player or enter public tapes',async t=>{
+  const {app,enter,step,get,stateDir:dir} = await listen(t,{persist:true});
+  const a = await enter('rose'), b = await enter('ice');
+  const watch = await enter(null,COMPETITIVE,'&watch=1');
+  const {match:m,fairPlay:fair} = app.rooms.get(COMPETITIVE);
+  m.now = dry;
+  for (const ws of [a,b]) { place(m,ws.seat,'rocket'); ws.request('rocket-open',{bowlTurn:0}); }
+  await until(()=>fair.live);
+  const id = fair.live.id, file = id+'.json';
+  await step(8);
+  watch.request('court-report',{id});
+  assert.match((await until(()=>watch.last('court-reply'))).text,/No eligible/);
+  a.request('court-report',{id, text:'private note', winner:1});
+  assert.match((await until(()=>a.last('court-reply'))).text,/private review/);
+  assert.ok(!b.last('court-reply') && !b.last('said'));
+  m.tick += SCHEME_LEAD;
+  m.damage(1,1000,0);
+  await step();
+  assert.equal(fair.status.status,'verified');
+  assert.equal(m.count,2);
+  const path = join(dir,'court-review',file);
+  assert.doesNotMatch(await readFile(path,'utf8'),/private note|rose|ice|test-account/);
+  for (const route of ['/private/fair-play/select.mjs','/fair-play.mjs','/competitive-view.mjs','/court-review.mjs',
+                       '/court-review/'+file,'/tapes/'+id]) {
+    const res = await get(route);
+    assert.equal(res.status,404,route);
+  }
+  assert.ok(!(await (await get('/tapes')).text()).includes(id));
+});
+
+test('turning off private recordings leaves the game and its result available',async t=>{
+  const prior = process.env.RAX_COURT_REVIEW;
+  process.env.RAX_COURT_REVIEW = '0';
+  t.after(()=>{
+    if (prior === undefined) delete process.env.RAX_COURT_REVIEW;
+    else process.env.RAX_COURT_REVIEW = prior;
+  });
+  const {app,enter,step,stateDir} = await listen(t,{persist:true});
+  const a = await enter('one'), b = await enter('two');
+  const {match:m,fairPlay:fair} = app.rooms.get(COMPETITIVE);
+  m.now = dry;
+  for (const ws of [a,b]) { place(m,ws.seat,'rocket'); ws.request('rocket-open',{bowlTurn:0}); }
+  await until(()=>fair.live);
+  await step(5);
+  assert.equal(a.last('snapshot').court.review,false);
+  a.request('court-report',{id:fair.live.id});
+  assert.match((await until(()=>a.last('court-reply'))).text,/unavailable/);
+  m.tick += SCHEME_LEAD;
+  m.damage(1,1000,0);
+  await step();
+  assert.equal(fair.status.status,'verified');
+  await assert.rejects(readdir(join(stateDir,'court-review')),{code:'ENOENT'});
+});

@@ -637,6 +637,7 @@ kidlisp/build/
 /system/public/papers.aesthetic.computer/thumbs/*.jpg
 
 # private-products: generated boundary
+/rax/private/fair-play/
 /system/netlify/functions/sotce-net.mjs
 /system/netlify/functions/SOTCE-NET-AGENTS.md
 /system/backend/sotce-photo.mjs

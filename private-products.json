@@ -2,6 +2,11 @@
   "version": 1,
   "vault": "aesthetic-computer-vault",
   "products": {
+    "rax-fair-play": {
+      "include": [
+        "rax/private/fair-play/**"
+      ]
+    },
     "sotce-net": {
       "include": [
         "system/netlify/functions/sotce-net.mjs",

@@ -14,12 +14,14 @@ export const keepsSeat = r => !!(r.ready && r.signedIn && r.accountId && r.handl
 export class Room {
   // `guests` is unrestricted local play. A public trial is a distinct,
   // limited seat, granted by the server to an active game page.
-  constructor(send, { guests = true, connections = new Set(), ownsPop } = {}) {
+  constructor(send, { guests = true, connections = new Set(), ownsPop, competitive = false } = {}) {
     this.send = send;
     this.connections = connections;
     this.guests = guests;
     this.ownsPop = ownsPop;
     this.match = new Match();
+    this.match.competitive = competitive;
+    this.capacity = competitive ? 2 : MAX_PLAYERS;
     this.clients = new Map();
     this.sessions = new Map();
     // 🧍 Bodies with nobody at them: person → { seat, about }. A body stays in the world while its screen looks on as a drone (server.mjs `take-drone`); it stands idle, and is taken up again by its own handle.
@@ -69,7 +71,7 @@ export class Room {
   // 🧍 A screen that looks on and has no body anywhere is given one, standing idle.
   stand(r) {
     const key = this.person(r);
-    if (this.handoff || r.seat >= 0 || r.seatExpired || this.parked.has(key)) return false;
+    if (this.match.competitive || this.handoff || r.seat >= 0 || r.seatExpired || this.parked.has(key)) return false;
     const seat = this.match.join();
     if (!(seat >= 0)) return false;
     this.parked.set(key, { seat, about: this.public(r), lastInputAt: Date.now() });
@@ -125,14 +127,20 @@ export class Room {
   // A transfer must keep the body, including its score. A waiting trial
   // can't push a player out, but a handle gets the same priority as on join.
   hasSpaceFor(r) {
-    if (this.handoff) return false;
+    if (this.handoff || this.match.competitive) return false;
     if (this.match.seats.includes(null) || this.parked.has(this.person(r))) return true;
     return !!r.handle && this.match.seats.some(s=>s?.trial);
   }
   assignLocal(winners) {
     const latest = new Map();
+    const accounts = new Set();
     for (const r of this.sessions.values()) {
       if (!r.ready || r.seatExpired || (r.handle ? winners.get(r.handle.toLowerCase()) !== r : !this.guests && !r.trial)) continue;
+      if (this.match.competitive) {
+        if (r.drone || r.trial || (!this.guests && !(r.signedIn && r.accountId && r.handle))) continue;
+        if (r.accountId && accounts.has(r.accountId)) continue;
+        if (r.accountId) accounts.add(r.accountId);
+      }
       latest.set(this.person(r), r);
     }
     for (const [key, r] of latest) {
@@ -151,7 +159,7 @@ export class Room {
     // Authentication may finish after an entire queue has connected.
     // Keep occupied seats first, then fill vacancies in arrival order.
     const candidates = [...latest.values()];
-    const capacity = MAX_PLAYERS - this.parked.size;
+    const capacity = this.capacity - this.parked.size;
     if (candidates.length > capacity)
       candidates.sort((a,b) => Number(!!a.trial) - Number(!!b.trial) ||
         Number(b.seat >= 0) - Number(a.seat >= 0));
@@ -195,6 +203,7 @@ export class Room {
           role: r.seat < 0 ? 'spectator' : 'player',
         });
     }
+    this.fairPlay?.checkRoster();
   }
   setHandleColors(handle, colors) {
     // A drone can leave its body on another floor before the palette arrives.

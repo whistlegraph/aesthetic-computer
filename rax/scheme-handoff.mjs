@@ -140,6 +140,8 @@ function restore(room, run, returned, pausedMs) {
   for (const {seat,player,progress} of run.players) {
     if (!returned.has(seat)) continue;
     const s = m.seats[seat] = {...pick(progress,progressFields), player};
+    // Lifetime totals already include events before this process started.
+    s.restoredCounts = [s.kills || 0, s.deaths || 0, 0];
     m.handover(seat);
   }
   // The ordinary flight file has no owners. Replace its projectiles once,
@@ -272,6 +274,7 @@ export class SchemeHandoff {
     if (!this.path) return;
     const pending = new Map(this.saved);
     for (const [key,room] of rooms) {
+      if (room.match.competitive) continue;
       const run = room.handoff?.run ?? capture(room,this.now());
       if (run) pending.set(key,run);
     }

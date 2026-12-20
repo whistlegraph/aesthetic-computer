@@ -1,8 +1,14 @@
 // One owner per rail, six independent clocks. No images or client scores
 // cross this lane. Spectators can paint any snapshot without earlier packets.
 import {rides,rideFor,fresh,start,tick,duration,cooldown} from './pieces/rail-rules.mjs';
+import {randomUUID} from 'node:crypto';
+import {RULES} from './fair-play.mjs';
 
 const timeout=2500;
+// An authenticated drone can also play a cabinet. Taking a seat changes
+// the visit and invalidates old pulses just like changing accounts.
+const visitOf = m => m.seat >= 0 ? m.room.match.seats[m.seat] : m;
+const handleOf = m => m.signedIn && m.accountId && !m.trial ? m.handle : null;
 export function railRoom(scores,sendText) {
   const watchers=new Set(), running=new Map(), owned=new Map();
   const starts=new WeakMap(), boards=new Map();
@@ -79,8 +85,10 @@ export function railRoom(scores,sendText) {
     sendText(ws,JSON.stringify({type:'rail-boards',rows}));
     for (const run of running.values()) if (run.ws!==ws) sendText(ws,JSON.stringify(view(run)));
   }
-  function begin(ws,slug,handle,now) {
+  function begin(ws,slug,member,now) {
     if (!rideFor(slug) || !watchers.has(ws) || now-(starts.get(ws) ?? -Infinity)<500) return;
+    const visit=visitOf(member);
+    if (!visit) return;
     starts.set(ws,now);
     expire(now);
     const other=running.get(slug);
@@ -91,14 +99,18 @@ export function railRoom(scores,sendText) {
     release(ws);
     const game=fresh(slug);
     start(game);
-    const run={ws,game,handle,start:now,last:now};
+    const run={ws,game,handle:handleOf(member),start:now,last:now,id:randomUUID(),
+      visit,account:member.accountId};
     running.set(slug,run);
     owned.set(ws,run);
+    sendText(ws,JSON.stringify({type:'rail-ready',slug,id:run.id,rules:RULES}));
     broadcast(view(run),ws);
   }
-  function pulse(ws,{slug,frame,shots},handle,now) {
+  function pulse(ws,{slug,frame,shots,id},member,now) {
     const run=owned.get(ws);
-    if (!run || run.game.slug!==slug || run.handle!==handle) return;
+    if (!run || run.game.slug!==slug || run.id!==id || run.handle!==handleOf(member) ||
+        run.visit!==visitOf(member) || run.account!==member.accountId) return;
+    const {handle}=run;
     const g=run.game;
     if (now-run.last>=timeout || now-run.start>60000) return release(ws);
     // Allow normal frame and network jitter, never a submitted final state.
@@ -129,7 +141,8 @@ export function railRoom(scores,sendText) {
         broadcast({type:'rail-boards',rows:{[slug]:leaders(slug)}});
       }
       const best=handle ? scores.person({handle})?.rails?.[slug] ?? 0 : null;
-      sendText(ws,JSON.stringify({type:'rail-result',slug,handle,best,score:g.score,improved}));
+      sendText(ws,JSON.stringify({type:'rail-result',slug,id:run.id,rules:RULES,
+        verification:handle ? 'server-replayed' : 'practice',handle,best,score:g.score,improved}));
       release(ws);
     }
     broadcast(view(run,notes),ws);

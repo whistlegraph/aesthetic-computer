@@ -89,6 +89,7 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
       },
       ...(w.officePatrol && {officePatrol:{phase:w.officePatrol.phase, remaining:w.officePatrol.soldiers.length}}),
       ...(w.bowlScheme && {bowlScheme:w.bowlScheme}),
+      ...(w.court && {court:{...w.court, ...(w.court.winners && {winners:[...w.court.winners]})}}),
       ...(w.flowerProgress && {flowerProgress:{fought:[...w.flowerProgress.fought], beaten:[...w.flowerProgress.beaten]}}),
       ...(w.headsRound && {headsRound:w.headsRound}),
       ...(w.duel && {duel:w.duel}),
@@ -133,7 +134,8 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
       else if (phase==='waiting') lines.push(game+' is waiting for the second player to draw a saber.');
       else if (phase==='won') lines.push('Seat '+winner+' won '+game+'. Both '+(rockets ? 'launchers' : 'sabers')+' are back.');
       else if (count) lines.push(game+' starts in '+count+'.');
-      else lines.push(game+'. '+fighters.map(f=>(rockets ? 'Seat '+f.seat : f.blade)+' '+f.health+' health').join(', ')+'.');
+      else lines.push(game+'. '+fighters.map(f=>(rockets ? 'Seat '+f.seat : f.blade)+
+        (f.health == null ? ' out of sight' : ' '+f.health+' health')).join(', ')+'.');
     }
     if (s.flower) lines.push(`Flower ${s.flower.number} of ${s.flower.total}, ${s.flower.title}, ${s.flower.stage}.`);
     if (s.dodgeAt != null) lines.push('Fireball! Sidestep now.');

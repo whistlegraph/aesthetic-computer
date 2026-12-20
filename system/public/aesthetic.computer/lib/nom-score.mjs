@@ -13,16 +13,24 @@ export function clearPoints(level, beatsLeft) {
   return board * 250 + beats * 10;
 }
 
-export function normalizeNomRun(value = {}) {
-  const score = Math.trunc(Number(value.score));
+// Legacy clients also send decimal strings. Reject implicit conversions
+// from e.g. booleans, empty fields or arrays and never round a submission.
+function integer(value) {
+  if (typeof value === "string" && /^\d+$/.test(value)) value = Number(value);
+  return Number.isSafeInteger(value) ? value : NaN;
+}
+
+export function normalizeNomRun(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const score = integer(value.score);
   // Levels and correct answers are Nom's shape, not every game's. A catching
   // game or a survival run has a score and nothing else, and should not have to
   // invent numbers that mean nothing to it — so an absent field takes the
   // identity value rather than failing. A field that IS sent is still checked,
   // so `level: 0` remains the error it always was.
   const blank = (field) => field === undefined || field === null;
-  const level = blank(value.level) ? 1 : Math.trunc(Number(value.level));
-  const correct = blank(value.correct) ? 0 : Math.trunc(Number(value.correct));
+  const level = blank(value.level) ? 1 : integer(value.level);
+  const correct = blank(value.correct) ? 0 : integer(value.correct);
   if (
     !Number.isFinite(score) || score < 0 || score > NOM_SCORE_LIMIT ||
     !Number.isFinite(level) || level < 1 || level > 10_000 ||

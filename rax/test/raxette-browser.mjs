@@ -1,5 +1,6 @@
 // node rax/test/raxette-browser.mjs
-// Two separate browser identities share Origin. No client position or
+// RAX_COMPETITIVE=1 checks both players' verified receipts on the court.
+// Two separate browser identities share a bowl. No client position or
 // damage overrides. Both players enter by the same address.
 // RAX_TEST_RTT=350 delays both directions of the socket. With RAX_RTC=1
 // delay the snapshots and drop the first or all copies of the fast swing
@@ -13,10 +14,11 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
-import { STAGE } from '../world.mjs';
+import { STAGE, COMPETITIVE } from '../world.mjs';
 import { tide } from '../bowl-ship.mjs';
 import { atRack, ROCKET_BUTTON, ROCKET_CLIP, isLauncher } from '../raxette.mjs';
 
+const competitive=process.env.RAX_COMPETITIVE==='1', room=competitive ? COMPETITIVE : STAGE;
 const stateDir = await mkdtemp(join(tmpdir(),'raxette-'));
 const movementRTC=process.env.RAX_RTC==='1', rtt=Number(process.env.RAX_TEST_RTT) || 0;
 const drop=process.env.RAX_TEST_DROP_SWING;
@@ -26,7 +28,7 @@ const rockets=process.env.RAX_ROCKET_FIGHT==='1', address=rockets ? 'rocket-figh
 const wallClock=Date.now;
 const shift=Math.round(((process.env.RAXETTE_FLOOD ? 16 : 78)-tide(wallClock()/1000).age)*1000);
 Date.now=()=>wallClock()+shift;
-const app = createRaxServer({stateDir,guests:true,movementRTC,listHandles:async()=>['rose','ice'],
+const app = createRaxServer({stateDir,guests:!competitive,resolveHandleColors:async()=>null,movementRTC,listHandles:async()=>['rose','ice'],
   verifyIdentity:async token=>({handle:token,sub:'test:'+token})});
 const input=process.env.RAXETTE_INPUT || 'keys', capture=process.env.ART_CAPTURE;
 const gl=!!process.env.RAXETTE_GL, errors=[];
@@ -35,7 +37,7 @@ try {
   await app.ready;
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
-  const url = 'http://127.0.0.1:'+app.server.address().port+'/~'+address+'?debug&grain=0&lens=0'+(gl ? '&gl=1&fovea=0' : '');
+  const url = 'http://127.0.0.1:'+app.server.address().port+'/~'+(competitive ? room+':' : '')+address+'?debug&grain=0&lens=0'+(gl ? '&gl=1&fovea=0' : '');
   const args = !gl ? ['--disable-webgl'] : process.platform==='linux'
     ? ['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist'] : [];
   browser=await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,args});
@@ -58,10 +60,11 @@ try {
       if (/shader|validation error|INVALID_OPERATION|WGSL|WebGL.*off/i.test(msg.text())) console.log(msg.text().slice(0,640));
     });
     if (!process.env.RAXETTE_GUESTS) await page.addInitScript(token=>{ window.acTOKEN=token; },name);
+    if (competitive) await page.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:') ? r.continue() : r.abort());
     await page.goto(url);
     await page.waitForFunction(()=>window.raxDebug?.().seat>=0 && raxDebug().player?.x!=null);
     if (movementRTC) await page.waitForFunction(()=>raxMovement().open);
-    const match=app.rooms.get(STAGE).match;
+    const match=app.rooms.get(room).match;
     await page.evaluate(()=>document.querySelector('#game').setAttribute('data-inspect-hud',''));
     await page.waitForFunction(id=>document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id===id),
       rockets ? 'rocket-hint' : 'saber-hint',{timeout:18000});
@@ -97,7 +100,7 @@ try {
     else await page.keyboard.press(returning ? 'KeyX' : 'KeyF');
   }
   const a=await enter('rose');
-  const m=app.rooms.get(STAGE).match;
+  const m=app.rooms.get(room).match;
   const watchRockets=page=>page.evaluate(()=>{
     const trace=window.rocketTrace={voice:[],door:[],launch:0,blast:0,motors:0,updates:0};
     const hatch=raxSfx.soccer.bind(raxSfx);
@@ -205,7 +208,7 @@ try {
         sample();
       },first.seat);
     }
-    for (const ws of app.rooms.get(STAGE).clients.keys()) {
+    for (const ws of app.rooms.get(room).clients.keys()) {
       const send=ws.send.bind(ws), emit=ws.emit.bind(ws), wait=rtt ? rtt/2 : 225;
       ws.send=(text,...args)=>{
         if (typeof text!=='string' || !text.startsWith('{"type":"snapshot",')) return send(text,...args);
@@ -349,6 +352,21 @@ try {
       }
       assert.equal(seen.voice.at(-1).call,'direct');
       assert.equal(seen.voice.at(-1).finish,tab===a ? 'win' : 'loss');
+    }
+  }
+  if (competitive) {
+    const receipts=await Promise.all([a,b].map(tab=>tab.evaluate(()=>rax.state().court)));
+    assert.equal(receipts[0].status,'verified');
+    assert.equal(receipts[0].game,rockets ? 'rocket' : 'saber');
+    assert.deepEqual(receipts[0],receipts[1]);
+    await a.keyboard.press('t');
+    await a.keyboard.type('/standings');
+    await a.keyboard.press('Enter');
+    await a.waitForFunction(()=>rax.describe().includes('@rose 1'),null,{timeout:4000});
+    if (receipts[0].review) {
+      await b.evaluate(()=>rax.say('/report'));
+      await b.waitForFunction(()=>rax.describe().includes('private review'),null,{timeout:4000});
+      assert.ok(!await a.evaluate(()=>rax.state().said.some(line=>line.text.includes('/report'))));
     }
   }
   assert.deepEqual(errors,[]);

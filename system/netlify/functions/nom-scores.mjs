@@ -15,12 +15,13 @@ const GAMES = new Set([
   "kokazo", // catching game — scores only, no level or correct count
 ]);
 
-function gameFrom(event, body = {}) {
-  return String(body.game || event.queryStringParameters?.game || "dannom").toLowerCase();
-}
+// A verified handle identifies the submitter. The server has no input
+// history for these games, including for runs saved before this label.
+const verification = "player-reported";
 
 function publicRow(row, rank) {
   return {
+    verification,
     rank,
     handle: row.handle,
     colors: Array.isArray(row.colors) ? row.colors : null,
@@ -33,15 +34,20 @@ function publicRow(row, rank) {
 
 export async function handler(event) {
   let body = {};
+  let run;
   if (event.httpMethod === "POST") {
     try {
       body = JSON.parse(event.body || "{}");
     } catch {
       return respond(400, { message: "Bad JSON." });
     }
-  }
+    run = normalizeNomRun(body);
+    if (!run) return respond(400, { message: "Need valid { score, level, correct }." });
+  } else if (event.httpMethod !== "GET")
+    return respond(405, { message: "Method Not Allowed" });
 
-  const game = gameFrom(event, body);
+  const name = body.game ?? event.queryStringParameters?.game ?? "dannom";
+  const game = typeof name === "string" && name.toLowerCase();
   if (!GAMES.has(game)) return respond(400, { message: "Unknown Nom game." });
 
   const database = await connect();
@@ -56,14 +62,8 @@ export async function handler(event) {
         .sort({ score: -1, level: -1, correct: -1, when: 1 })
         .limit(10)
         .toArray();
-      return respond(200, { game, scores: rows.map((row, index) => publicRow(row, index + 1)) });
+      return respond(200, { game, verification, scores: rows.map((row, index) => publicRow(row, index + 1)) });
     }
-
-    if (event.httpMethod !== "POST")
-      return respond(405, { message: "Method Not Allowed" });
-
-    const run = normalizeNomRun(body);
-    if (!run) return respond(400, { message: "Need valid { score, level, correct }." });
 
     let user;
     try {
@@ -100,7 +100,7 @@ export async function handler(event) {
       .toArray();
     const rank = ranked.findIndex((row) => row.user === user.sub) + 1;
     const saved = improved ? next : prior;
-    return respond(200, { ok: true, improved, rank: rank || null, run: publicRow(saved, rank || null) });
+    return respond(200, { ok: true, verification, improved, rank: rank || null, run: publicRow(saved, rank || null) });
   } finally {
     await database.disconnect();
   }

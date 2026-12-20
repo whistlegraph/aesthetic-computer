@@ -6,6 +6,7 @@ libraries, shared identities, media formats, and client protocols.
 
 | Product | Private implementation |
 | --- | --- |
+| rax-fair-play | Server-only selection of competitive rounds for review |
 | sotce-net | Diary, photo editor, membership application |
 | choir | Native app, site, API and curator |
 | mime | MIME and the retiring Whistlegraph app, their services and release tools |

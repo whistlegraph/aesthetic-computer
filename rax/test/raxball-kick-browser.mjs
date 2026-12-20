@@ -1,3 +1,4 @@
+// RAX_COMPETITIVE=1 checks two signed players on the competitive court.
 // Delay only ball packets by default. RAX_TEST_RTT=200 adds 100 ms on
 // both directions of the socket, including movement input and pings.
 // Add RAX_TEST_SPIKE=1 to shoot before the new ping has been measured.
@@ -9,16 +10,23 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
-import { STAGE, CFG, HZ } from '../world.mjs';
+import { STAGE, COMPETITIVE, CFG, HZ } from '../world.mjs';
 import { SERVE } from '../bowl-soccer.mjs';
-import { BALL } from '../ball.mjs';
+import { BALL, FLIGHT_TICKS } from '../ball.mjs';
+import { tide } from '../bowl-ship.mjs';
 
+const competitive = process.env.RAX_COMPETITIVE === '1';
+const room = competitive ? COMPETITIVE : STAGE;
 const movementRTC = process.env.RAX_RTC === '1';
 const dropKick = process.env.RAX_TEST_DROP_KICK;
 const roundTrip = Number(process.env.RAX_TEST_RTT) || 0;
 const spike = process.env.RAX_TEST_SPIKE === '1';
 const preview = process.env.RAX_TEST_PREVIEW === '1';
-const app = createRaxServer({guests:true, movementRTC, listHandles:async()=>['tester','watcher'],
+if (competitive) {
+  const clock = Date.now, shift = Math.round((78-tide(clock()/1000).age)*1000);
+  Date.now = () => clock()+shift;
+}
+const app = createRaxServer({guests:!competitive, resolveHandleColors:async()=>null, movementRTC, listHandles:async()=>['tester','watcher'],
   verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
 const errors = [];
 let browser;
@@ -27,6 +35,7 @@ async function join(handle) {
   const page = await browser.newPage({viewport:{width:384,height:240}});
   page.on('pageerror',error=>errors.push(error.message));
   await page.addInitScript(name=>{ window.acTOKEN=name; },handle);
+  if (competitive) await page.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:') ? r.continue() : r.abort());
   await page.route('**/view.mjs*', async route => {
     const source = new URL(route.request().url());
     if (source.searchParams.has('original')) return route.continue();
@@ -56,7 +65,8 @@ async function join(handle) {
         return view;
       }`});
   });
-  await page.goto('http://127.0.0.1:'+app.server.address().port+'/?debug&gl=1');
+  await page.goto('http://127.0.0.1:'+app.server.address().port+'/'+(competitive ? '~'+room : '')+
+    (process.env.RAX_TEST_CPU ? '?debug&grain=0&lens=0' : '?debug&gl=1'));
   await page.waitForFunction(()=>window.raxDebug?.().seat>=0 && raxDebug().player);
   if (movementRTC) await page.waitForFunction(()=>raxMovement().open);
   await page.mouse.click(192,120);
@@ -68,21 +78,27 @@ try {
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
   browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,
-    args:[...(process.platform==='linux'?['--enable-gpu','--use-angle=gl']:[]),'--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
+    args:[...(process.env.RAX_TEST_CPU ? ['--disable-webgl'] : process.platform==='linux'?['--enable-gpu','--use-angle=gl']:[]),'--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
   const page = await join('tester');
-  const observer = process.env.RAX_TEST_OBSERVER==='1' && await join('watcher');
+  const observer = (competitive || process.env.RAX_TEST_OBSERVER==='1') && await join('watcher');
   const tabs = observer ? [page,observer] : [page];
   const seat = await page.evaluate(()=>raxDebug().seat);
-  const {match,clients,bowlBall:game} = app.rooms.get(STAGE);
-  match.now = () => Date.UTC(2026,11,13);
-  const player = match.seats[seat].player;
-  Object.assign(player,{x:0,z:0,y:CFG.eyeHeight,vx:0,vy:0,vz:0,skyEntry:false,onGround:true});
+  const {match,clients,bowlBall:game} = app.rooms.get(room);
+  if (!competitive) match.now = () => Date.UTC(2026,11,13);
   if (observer) {
     const other = await observer.evaluate(()=>raxDebug().seat);
     assert.notEqual(other,seat);
     Object.assign(match.seats[other].player,{x:7,z:3,y:CFG.eyeHeight,vx:0,vy:0,vz:0,skyEntry:false,onGround:true});
   }
-  assert.ok(game.open({x:-10.2,y:CFG.eyeHeight,z:SERVE.z,alive:true}));
+  // Each simulation step replaces the pose. Fetch it after the last await.
+  const player = match.seats[seat].player;
+  Object.assign(player,{x:0,z:0,y:CFG.eyeHeight,vx:0,vy:0,vz:0,skyEntry:false,onGround:true});
+  if (competitive) {
+    Object.assign(player,{x:-10.2,z:SERVE.z});
+    assert.ok(player.alive);
+    assert.ok(match.pressStone('soccer',seat,match.bowlTurn), match.stageScheme+' / '+match.bowlScheme);
+    Object.assign(player,{x:0,z:0});
+  } else assert.ok(game.open({x:-10.2,y:CFG.eyeHeight,z:SERVE.z,alive:true}));
   for (let i=0;i<4*HZ;i++) game.step();
   const start = preview ? 3.65 : 1.65;
   Object.assign(game.ball,{x:0,y:BALL.r,z:start,vx:0,vy:0,vz:0});
@@ -173,7 +189,10 @@ try {
     for (let i=1;i<hits.length;i++) assert.ok(hits[i].z>=hits[i-1].z-.04,'no rewind on confirmation');
     if (!movementRTC || dropKick==='all') assert.ok(hits.every(p=>p.at>=echo || p.owner==null),
       'a later flight cannot take possession ahead of a missing strike');
-    else assert.ok(hits.some(p=>p.at<echo && p.owner===seat),'the fast lane confirmed the strike');
+    // A lost kick waits up to a flight interval, then a render frame.
+    // At short delays either lane can legitimately win that race.
+    else if (dropKick!=='1' || delay > (FLIGHT_TICKS+2)*1000/HZ)
+      assert.ok(hits.some(p=>p.at<echo && p.owner===seat),'the fast lane confirmed the strike');
     return {hits,sounds};
   };
   const {hits,sounds} = await check(page);
@@ -197,25 +216,35 @@ try {
     await page.waitForFunction(()=>raxDebug().ballPreview===null);
   }
   await page.waitForFunction(()=>window.raxWire()?.ballFrames>0);
-  // Wait for the real five-second report. A preview and its echo may land
-  // in different windows, so check the room's per-page totals.
-  const until = performance.now()+12000;
-  let stats;
-  while (!stats?.ballConfirms && performance.now()<until) {
-    await page.waitForTimeout(250);
+  if (competitive) {
+    const receipts = await Promise.all(tabs.map(tab=>tab.evaluate(()=>rax.state().court)));
+    assert.deepEqual(receipts[0],receipts[1]);
+    assert.equal(receipts[0].game,'soccer');
+    assert.equal(receipts[0].status,'live');
+    // The court does not take public per-page telemetry.
     const {pages} = await (await fetch(new URL('/wire',page.url()))).json();
-    stats = pages.find(p=>p.ballConfirms);
+    assert.equal(pages.length,0);
+  } else {
+    // Wait for the real five-second report. A preview and its echo may land
+    // in different windows, so check the room's per-page totals.
+    const until = performance.now()+12000;
+    let stats;
+    while (!stats?.ballConfirms && performance.now()<until) {
+      await page.waitForTimeout(250);
+      const {pages} = await (await fetch(new URL('/wire',page.url()))).json();
+      stats = pages.find(p=>p.ballConfirms);
+    }
+    assert.ok(stats?.ballConfirms,'the page reported its confirmed kick');
+    // The shot can rebound into the same player before the report closes.
+    assert.ok(stats.ballPreviews>=stats.ballConfirms+stats.ballRejects);
+    assert.ok(stats.ballPackets>0 && stats.ballFrames>0);
+    assert.ok(stats.ballAgeMs<=450);
+    if (!movementRTC || dropKick==='all') assert.ok(stats.ballEchoMs>=delay/2);
+    if (movementRTC) assert.ok(stats.ballFast>0 && stats.ballOld>0);
+    else assert.equal(stats.ballFast,0);
+    console.log('Wire report',stats.ballFrames,'frames,',stats.ballFast,'fast updates,',
+      stats.ballEchoMs,'ms echo,',stats.ballHolds,'holds,',stats.ballSkips,'skips,',longest,'B max flight.');
   }
-  assert.ok(stats?.ballConfirms,'the page reported its confirmed kick');
-  // The shot can rebound into the same player before the report closes.
-  assert.ok(stats.ballPreviews>=stats.ballConfirms+stats.ballRejects);
-  assert.ok(stats.ballPackets>0 && stats.ballFrames>0);
-  assert.ok(stats.ballAgeMs<=450);
-  if (!movementRTC || dropKick==='all') assert.ok(stats.ballEchoMs>=delay/2);
-  if (movementRTC) assert.ok(stats.ballFast>0 && stats.ballOld>0);
-  else assert.equal(stats.ballFast,0);
-  console.log('Wire report',stats.ballFrames,'frames,',stats.ballFast,'fast updates,',
-    stats.ballEchoMs,'ms echo,',stats.ballHolds,'holds,',stats.ballSkips,'skips,',longest,'B max flight.');
   assert.deepEqual(errors,[]);
   console.log(roundTrip ? (spike ? 'Sudden socket RTT' : 'Socket RTT') : 'Ordered ball delay',roundTrip || delay,'ms. First contact shown',Math.round(echo-hits[0].at),
     'ms before echo. Sound lead',Math.round(echo-sounds[0]),'ms.');

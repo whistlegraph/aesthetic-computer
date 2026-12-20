@@ -74,6 +74,9 @@ export const HOME_ROOM = 'origin';
 export const PLAZA = 'lobby', PLAZA_WORD = 'plaza';
 // Home's circular stage. The gun rack on the south side faces the floor.
 export const STAGE = HOME_ROOM;
+// A separate court with Origin's geometry and clock. It has no neighbours.
+export const COMPETITIVE = 'competitive';
+export const isBowl = room => room === STAGE || room === COMPETITIVE;
 export const STAGE_SPEAKER = Object.freeze({ x: STAGE_RADIO.x - .26, y: STAGE_RADIO.faceY, z: STAGE_RADIO.z + .285 });
 export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: STAGE_RADIO.faceY, z: STAGE_RADIO.z - .325, yaw: STAGE_RADIO.yaw, pitch: 0, w: .38, h: .463, cols: 64, rows: 78 });
 // ✨ In the one room everyone builds, and what is built is a conjuring: it
@@ -117,7 +120,7 @@ export const TOWER_HALF = WORLD;
 // (The plain roof is a little larger than a room made by name, 2026-11-28: ten metres to an edge from its middle, twenty across.)
 // ⭕ (…and round, and larger again, 2026-11-29, @jeffrey: "make the building circular and larger so we can bunny hop more": a disc fourteen metres from its middle to its edge, twenty-eight across, with no corner to stop a run that curves. A room made by name keeps its square.)
 export const STAGE_HALF = TOWER_TRAMPOLINE.half;
-export const halfOf = (room) => (room === JUNGLE_ROOM ? JUNGLE.half : room === FUNGUS_ROOM ? FUNGUS.half : room === HOME_ROOM && PLAIN_ROOF ? STAGE_HALF : room === BASEMENT ? SEA_HALF : room === 'lobby' || /^(floor-|roof$)/.test(room || '') ? TOWER_HALF : WORLD);
+export const halfOf = (room) => (room === JUNGLE_ROOM ? JUNGLE.half : room === FUNGUS_ROOM ? FUNGUS.half : isBowl(room) && PLAIN_ROOF ? STAGE_HALF : room === BASEMENT ? SEA_HALF : room === 'lobby' || /^(floor-|roof$)/.test(room || '') ? TOWER_HALF : WORLD);
 // The farthest a point in any room can be from its middle.
 export const MAX_HALF = Math.max(WORLD, TOWER_HALF, SEA_HALF);
 export const SCREEN = 40;
@@ -374,8 +377,9 @@ function officeRoof(half) {
 const trampolineRoofs = new Map(), trainingRoofs = new Map(), bareRoofs = new Map();
 const roofs = new Map(), practiceRoofs = new Map(), combatRoofs = new Map();
 let jungleRoof = null, fungusRoof = null;
-export const stagePractice = (room, scheme) => room === STAGE && (scheme == null || scheme === 'practice' || scheme === TRAINING);
+export const stagePractice = (room, scheme) => isBowl(room) && (scheme == null || scheme === 'practice' || scheme === TRAINING);
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
+  if (room === COMPETITIVE) room = STAGE;
   if (room === GIB_ROOM) return shopWalls;
   if (room === STAGE && BARE_STAGE) {
     // 🛤️ (the bare roof is its block and, round the bowl's lip, the walkway: bowl-walk.mjs; and on the court by the mat, the glass: glass.mjs)
