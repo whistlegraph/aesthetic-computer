@@ -15,7 +15,6 @@ import { readFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   installGameAudio,
-  studioSound,
   patchHostAudio,
   patchFootfalls,
 } from "./live-audio.mjs";
@@ -183,7 +182,9 @@ try {
     const page = await browser.newPage({ viewport });
     await page.addInitScript(nativeCameraPixels);
     page.on("pageerror", (e) => console.error(e.message.slice(0, 120)));
-    await installGameAudio(page, sound, studio ? studioSound : undefined);
+    // Every show carries the bowl's radio: the tower on any of its three
+    // stations, and the wrists that play RAX RADIO out loud.
+    await installGameAudio(page, sound);
     // Load the same camera modules as the tests, only in the broadcast tab.
     // Keep them available when a stage recovery replaces the document.
     for (const [url, file] of [

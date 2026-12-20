@@ -76,8 +76,11 @@ The full client runs one 720 × 1280, 30 fps camera and stereo encoder on
 the selected NVIDIA GPU. Jasellite relays the same packets to all three
 platforms. Only `--rent-gpu` places an order for a Studio show.
 The shot shows the featured player's handle when visible. The mix includes
-game sound and player speech. It excludes desktop audio, microphones,
-radio and the combined viewer chat.
+game sound, player speech and the bowl's radio: the tower speaker on
+whichever of its three stations it is tuned to, and any wrist that plays
+RAX RADIO out loud. KPBJ and r8Dio are other broadcasters' programmes, so a
+platform can mute or flag a show that carries them. The mix excludes desktop
+audio, microphones and the combined viewer chat.
 
 For the local dashboard mode, use a Linux Wayland desktop with systemd, NVENC, FFmpeg, Node 24, SSH,
 Google Chrome, Python with AT-SPI and Pillow, wl-clipboard and ydotoold.

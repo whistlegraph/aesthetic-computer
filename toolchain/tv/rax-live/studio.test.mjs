@@ -11,7 +11,6 @@ import { twitchLine } from "./studio-listeners.mjs";
 import { createShow, dedicatedStream, transition, youtubeRow } from "./studio-youtube.mjs";
 import { currentViewers, pictureSize, receiving, skipsYoutube, studioMinutes, streamInfo } from "./studio-control.mjs";
 import { studioSession } from "./studio.mjs";
-import { studioSound } from "./live-audio.mjs";
 import { visitingPlayer, patchHandles } from "./live-overlay.mjs";
 
 test("studio starts only on an explicit timed command, isolates a private show",async()=>{
@@ -32,9 +31,15 @@ test("studio starts only on an explicit timed command, isolates a private show",
   for (const [skip,args] of [["twitch",["studio","--publish","45m","--rent-gpu"]],["youtube",["studio","--publish","45m"]]])
     await assert.rejects(promisify(execFile)(join(import.meta.dirname,"rax-tv"),args,
       {env:{...process.env,RAX_TV_SKIP:skip}}),e=>e.code===2 && /RAX_TV_SKIP/.test(e.stdout));
-  assert.throws(()=>studioSound("class Speaker{}"));
+  // Every show carries the bowl's radio. The camera loads the game's mixer as it is,
+  // and the game mixes the tower and the public wrists for a live camera.
   const mixer=await readFile(new URL("../../../rax/sfx.mjs",import.meta.url),"utf8");
-  assert.match(studioSound(mixer),/roomRadio\(speaker,[^\n]+\{ return;/);
+  assert.match(mixer,/^\s*roomRadio\(speaker,[^\n{]+\{$/m);
+  const camera=await readFile(new URL("./full-client.mjs",import.meta.url),"utf8");
+  assert.match(camera,/installGameAudio\(page, sound\);/);
+  assert.doesNotMatch(camera,/studioSound/);
+  const game=await readFile(new URL("../../../rax/client.mjs",import.meta.url),"utf8");
+  assert.match(game,/globalThis\.liveQR && watchOnly && room === STAGE\) \{\s*liveRadios\(sfx,/);
 });
 
 test("studio status shows only fresh per-platform counts and keeps zero distinct from unknown",()=>{

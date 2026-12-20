@@ -1,12 +1,5 @@
 import { installPickup, patchPickup, patchMovingPickup } from "./live-pickup.mjs";
 import { cameraRoute } from "./live-recovery.mjs";
-// Mute radio receivers in the broadcast camera alone. Both renderers
-// keep the game's SFX, synths and player voices.
-export function studioSound(body) {
-  const receiver = /^(\s*)roomRadio\(speaker,[^\n{]+\{/m;
-  if (!receiver.test(body)) throw Error("Rax radio mixer changed");
-  return body.replace(receiver, "$& return;");
-}
 // Tap only the dedicated Rax client's protected output. Never open a capture device.
 export async function installGameAudio(page, mix, prepare = source => source) {
   await page.exposeBinding("raxPCM", ({ frame }, encoded, endTime, sampleEnd, epoch) => {
