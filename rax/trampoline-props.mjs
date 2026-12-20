@@ -187,43 +187,24 @@ export function towerTrampolineMat(state = []) {
   towerKey=key;
   return towerMesh;
 }
-// A fresh cut of coloured rubber appears when the pool drains. Everyone
-// sees the same pieces, including a player arriving halfway through a wave.
-const sectors = 40, rings = 8;
-const palettes = [
-  [0x292049,0x5843a8,0x139899,0x62dcba,0xf86265,0xffbc63],
-  [0x21274e,0x275fb4,0x28b6dc,0x8cecc6,0xe05292,0xfdb06a],
-  [0x38203f,0x923760,0xf06150,0xf5af4d,0x358f9f,0x7cdec4],
-  [0x242244,0x6c3997,0xdc5487,0xff935b,0x45a892,0xdaed82],
-];
-function bowlPattern(cycle, rubber) {
+// One sheet of muted teal rubber stays in the bowl through every wash.
+const sectors = 40, rings = 8, teal = 0x559b98;
+function bowlBed(rubber) {
   const g = BOWL_TRAMPOLINE, cloth = g.half - .09, pad = g.half + g.ring;
-  const palette = palettes[(cycle >>> 0) % palettes.length];
-  let seed = Math.imul(cycle + 1, 0x9e3779b1);
-  const random = () => (seed = (Math.imul(seed,1664525) + 1013904223) >>> 0) / 4294967296;
-  const twist = (random()<.5 ? -1 : 1) * (.75 + random()*.4);
   const at = (i,r,y=0) => {
-    const a = 2*Math.PI*i/sectors + twist*Math.max(0,1-r/cloth);
+    const a = 2*Math.PI*i/sectors;
     return [g.x+r*Math.sin(a), y, g.z+r*Math.cos(a)];
   };
   // Raxball's rubber shader recognises UVs between -65 and -62. Keep
   // its studs in one continuous sheet across all the seams and bounces.
   const uv = ([x,,z]) => [-63.5 + (x-g.x)*.8, -63.5 + (z-g.z)*.8];
   const nodes = Array.from({length:rings+1}, (_,n) => Array.from({length:sectors}, (_,i) => at(i,n*cloth/rings)));
-  const bands = [];
-  let color = Math.floor(random()*palette.length);
-  while (bands.length<sectors) {
-    for (let k=2+Math.floor(random()*5);k>0;k--) bands.push(palette[color]);
-    color = (color+1+Math.floor(random()*(palette.length-1))) % palette.length;
-  }
   const surface = model(({tri,quad}) => {
     for (let n=1; n<=rings; n++) for (let i=0; i<sectors; i++) {
       const j=(i+1)%sectors, a=nodes[n-1][i], b=nodes[n][i], c=nodes[n][j], d=nodes[n-1][j];
-      const band=bands[(i+Math.floor(random()*1.6))%sectors];
-      const ink=tint(random()<.23 ? palette[Math.floor(random()*palette.length)] : band, .82+.18*random());
       const skin=rubber==null ? null : {texture:rubber,uv:[uv(a),uv(b),uv(c),uv(d)]};
-      if (n===1) tri(a,b,c,ink,skin);
-      else quad(a,b,c,d,ink,skin);
+      if (n===1) tri(a,b,c,teal,skin);
+      else quad(a,b,c,d,teal,skin);
     }
     for (let i=0; i<sectors; i++) {
       const j=(i+1)%sectors;
@@ -250,20 +231,20 @@ function bowlPattern(cycle, rubber) {
     if (!points.has(key)) points.set(key,{x,z,vertices:[]});
     points.get(key).vertices.push(i);
   }
-  return {cycle,rubber,surface,points:[...points.values()]};
+  return {rubber,surface,points:[...points.values()]};
 }
 
-let pattern, bowlMesh, bowlKey;
-export function bowlTrampolineMat(state = [], rubber, cycle = 0) {
-  if (!pattern || cycle!==pattern.cycle || rubber!==pattern.rubber) {
-    pattern=bowlPattern(cycle,rubber);
+let bed, bowlMesh, bowlKey;
+export function bowlTrampolineMat(state = [], rubber) {
+  if (!bed || rubber!==bed.rubber) {
+    bed=bowlBed(rubber);
     bowlMesh=null;
   }
   const packed = state.heights ? state.snapshot() : state;
   const key = packed.filter((_,i) => !(i % 2)).map((h) => Math.round(h * 500)).join(',');
   if (bowlMesh && key === bowlKey) return bowlMesh;
   bowlKey = key;
-  const {surface,points}=pattern;
+  const {surface,points}=bed;
   if (!packed.length) return bowlMesh=surface;
   const mesh=surface.slice(), skin=skinOf(surface);
   if (skin) setSkin(mesh,skin);

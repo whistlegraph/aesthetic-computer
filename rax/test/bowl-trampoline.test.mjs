@@ -52,9 +52,9 @@ test('the round mat fits inside the court', () => {
   assert.equal(trampolineHeight([], 0, 0, mat), 0);
 });
 
-test('the open mat is one sheet of Raxball rubber, with fresh colours after each wash', () => {
-  const rubber=12, rest=bowlTrampolineMat([],rubber,41), skin=skinOf(rest);
-  assert.equal(bowlTrampolineMat([],rubber,41),rest);
+test('the open mat is one solid colour across the entire sheet of Raxball rubber', () => {
+  const rubber=12, rest=bowlTrampolineMat([],rubber), skin=skinOf(rest);
+  assert.equal(bowlTrampolineMat([],rubber),rest);
   const colors=new Set();
   for (let n=0,s=0;n<rest.length;n+=18,s+=SKIN_FLOATS) {
     for (let j=0;j<3;j++) {
@@ -70,17 +70,18 @@ test('the open mat is one sheet of Raxball rubber, with fresh colours after each
       colors.add(rest.slice(i+3,i+6).join(','));
     }
   }
-  assert.ok(colors.size>30);
-  assert.notDeepEqual(bowlTrampolineMat([],rubber,42),rest);
-  assert.equal(skinOf(bowlTrampolineMat()),null,'untextured preview');
-  assert.deepEqual(bowlTrampolineMat([],rubber,41),rest,'same wash upon rejoining');
+  assert.equal(colors.size,1);
+  const preview=bowlTrampolineMat();
+  assert.equal(skinOf(preview),null,'untextured preview');
+  assert.deepEqual(preview,rest,'preview uses the same colour');
+  assert.deepEqual(bowlTrampolineMat([],rubber),rest,'same bed upon rejoining');
 });
 
-test('a bounce carries the colours and studs down with the bed and leaves both rails in place', () => {
+test('a bounce shades the rubber and carries its studs down while both rails stay in place', () => {
   const bed=new Trampoline([],mat);
   bed.press(.03,-.05,-400);
   for (let i=0;i<5;i++) bed.step([],1/HZ);
-  const rest=bowlTrampolineMat([],12,1), dip=bowlTrampolineMat(bed,12,1);
+  const rest=bowlTrampolineMat([],12), dip=bowlTrampolineMat(bed,12);
   assert.equal(skinOf(dip),skinOf(rest));
   assert.ok(dip[1]<-.2);
   for (let i=0;i<dip.length;i+=6) {
@@ -89,8 +90,10 @@ test('a bounce carries the colours and studs down with the bed and leaves both r
     assert.equal(dip[i+2],z);
     const y=Math.hypot(x,z)<mat.half-.01 ? trampolineHeight(bed,x,z) : rest[i+1];
     assert.ok(Math.abs(dip[i+1]-y)<1e-6);
+    const shade=1+.65*(y-rest[i+1]);
+    for (let k=i+3;k<i+6;k++) assert.ok(Math.abs(dip[k]-rest[k]*shade)<1e-6);
   }
-  assert.equal(bowlTrampolineMat([],12,1),rest);
+  assert.equal(bowlTrampolineMat([],12),rest);
 });
 
 test('a walker steps on to the mat off the court with no step, and the cloth gives under the feet', () => {
