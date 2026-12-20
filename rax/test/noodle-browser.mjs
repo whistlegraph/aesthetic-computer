@@ -8,8 +8,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {createRaxServer} from '../server.mjs';
-import {STAGE,HZ} from '../world.mjs';
-import {SEA_PERIOD,WASH_AT} from '../bowl-ship.mjs';
+import {CFG,STAGE,HZ} from '../world.mjs';
+import {SEA_PERIOD,WASH_AT,WASH_END} from '../bowl-ship.mjs';
 import {NOODLE} from '../noodle.mjs';
 
 const stateDir=await mkdtemp(join(tmpdir(),'rax-noodle-'));
@@ -40,20 +40,23 @@ try {
   const page=await open('tester'), far=await open('other');
   const seat=await page.evaluate(()=>window.raxDebug().seat), there=await far.evaluate(()=>window.raxDebug().seat);
   const match=app.rooms.get(STAGE).match;
+  match.waveDeliveries=true;
   const cycle=match.lastWash+1;
   const crest=Date.UTC(2026,11,13)+(cycle*SEA_PERIOD+WASH_AT)*1000;
   match.now=()=>crest+9000;
-  await page.waitForFunction(()=>window.rax.state().objects?.some?.(o=>o.noodle) ?? true,null,{timeout:20000}).catch(()=>{});
-  await page.waitForTimeout(1500);
+  await page.waitForFunction(()=>window.rax.state().nearby.some(o=>o.id?.startsWith('noodle-wave-')),null,{timeout:20000});
   const noodles=[...match.items.values()].filter(it=>it.noodle);
   assert.equal(noodles.length,2,'the wave brought two');
   await page.evaluate(id=>window.rax.look(id),noodles[0].id).catch(()=>{});
   await page.waitForTimeout(700);
   await shot(page,'afloat');
-  // Put the two bodies face to face on the court and one noodle in a hand.
-  match.now=()=>crest+45000; // (the water gone)
-  const me=match.seats[seat].player, you=match.seats[there].player;
-  const stand=()=>{ Object.assign(me,{x:0,z:-3,vx:0,vz:0}); Object.assign(you,{x:0,z:-1.4,vx:0,vz:0}); };
+  // Stand on dry stone, clear of the trampoline, for a level swing.
+  match.now=()=>crest+(WASH_END-WASH_AT+1)*1000;
+  const health=match.seats[there].player.health;
+  const stand=()=> {
+    for (const [i,z] of [[seat,-3],[there,-1.4]])
+      Object.assign(match.seats[i].player,{x:6,y:CFG.eyeHeight,z,vx:0,vy:0,vz:0,onGround:true,swimming:false,skyEntry:false});
+  };
   stand();
   Object.assign(noodles[0],{holder:seat});
   await page.evaluate(()=>window.rax.look({yaw:0,pitch:0}));
@@ -68,7 +71,7 @@ try {
   await page.mouse.up();
   await page.waitForTimeout(600);
   assert.ok((match.seats[seat].bops || 0)>before,'the swing landed and was counted');
-  assert.equal(you.health,match.seats[there].player.health);
+  assert.equal(match.seats[there].player.health,health);
   assert.ok(match.events.some(e=>e.type==='noodleBop' && e.seat===there && e.attacker===seat));
   // The lens closed on the other body: who they are, under their name.
   stand();

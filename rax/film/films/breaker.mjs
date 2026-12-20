@@ -2,7 +2,7 @@
 // (2026-12-13, @jeffrey: "why dont you consider a new reel / play using the bowl" — after two trial reels of the dive
 // lost most people in the first seconds: the action is in the first frame, there is no screen in it, and it is short.)
 import { HZ } from '../../world.mjs';
-import { tide, WASH_AT } from '../../bowl-ship.mjs';
+import { tide, SEA_PERIOD, WASH_AT } from '../../bowl-ship.mjs';
 import { aim, turn } from '../camera.mjs';
 import { clock } from '../clock.mjs';
 
@@ -76,9 +76,9 @@ function watchPoint(actor, where) {
 
 // 🌊 The sea on the room's own ticks (so slow motion slows it too), set so the board's breaker comes `lead` seconds from now.
 function seaFrom(match, lead) {
-  const now = Date.now() / 1000, here = tide(now), epoch = now - here.cycle * 60 - here.age;
-  const c = tide(now - WASH_AT).cycle, k = c % 2 ? c + 1 : c + 2; // (the next even cycle past the real one: a board)
-  const wash = epoch + k * 60 + WASH_AT, tick0 = match.tick;
+  const now = Date.now() / 1000, { cycle, age } = tide(now - WASH_AT);
+  const k = cycle % 2 ? cycle + 1 : cycle + 2;
+  const wash = now - age + (k - cycle) * SEA_PERIOD, tick0 = match.tick;
   match.now = () => (wash - lead) * 1000 + ((match.tick - tick0) * 1000) / HZ;
   match.lastWash = k - 1; // (so the jump to this time brings no wash of its own)
   return k;
@@ -197,6 +197,7 @@ export default {
     if (!prutti.body().swimming) throw Error(`@prutti did not reach the sea (at ${JSON.stringify(prutti.at)})`);
     cue('splash', prutti);
     cue('underwaterCry', prutti);
+    match.waveDeliveries = true; // Only this film's private room needs the scripted board return.
     seaFrom(match, BREAKER_AFTER + 1.4); // (on the cut to the water: the sea moves on unseen, and the board's breaker is due)
     // ☁️ He has eight seconds at sea, then sinks (world.mjs SWIM_TICKS) and drops back in out of the sky (match.mjs reborn): heard from here on.
     const reborn = (async () => { for (let i = 0; i < 60 * 30 && !(prutti.body().y > 12); i++) await wait(1 / 60); return prutti.body().y > 12; })();

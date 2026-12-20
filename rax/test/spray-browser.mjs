@@ -44,6 +44,7 @@ try {
   await wait(()=>window.raxDebug?.()?.seat>=0 && window.rax?.state().you.x!=null);
   const seat=await page.evaluate(()=>window.raxDebug().seat);
   const match=app.rooms.get(STAGE).match;
+  match.waveDeliveries=true;
   // Cross the next spray wave on the room clock, after the browser has joined.
   const cycle=match.lastWash + (match.lastWash % 2 === 0 ? 1 : 2);
   const crest=Date.UTC(2026,11,13)+(cycle*SEA_PERIOD+WASH_AT)*1000;

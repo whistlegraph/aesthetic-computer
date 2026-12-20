@@ -294,6 +294,7 @@ test('only nighttime spray waves bring glow, and a held can survives sunrise', (
 
 test('a late tick uses sunset at the wave, not the time of the tick', () => {
   const m=new Match();
+  m.waveDeliveries=true;
   m.half=STAGE_HALF;
   m.setStageScheme('practice');
   m.setWalls([{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true}]);

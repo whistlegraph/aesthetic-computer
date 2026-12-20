@@ -95,6 +95,31 @@ function capture(room, now) {
     bullets:m.bullets.map(b => pick(b,projectileFields)), rockets:m.rockets.map(r => pick(r,projectileFields))};
 }
 
+// A restart can cross the change in bowl rules. Player-launched skims and
+// the wrist running a drone lesson are independent of the next delivery.
+function discardWaveGear(m, run, pilot) {
+  delete m.waveItems;
+  delete m.backwash;
+  delete m.skim;
+  if (!pilot || !run.items.some(it => it.kind === 'wrist' && it.wearer === run.training.seat))
+    delete m.washedWrist;
+  const waveSkim = id => typeof id === 'string' && id.startsWith('skimboard-wave-');
+  m.looseSkims = m.looseSkims.filter(it => !waveSkim(it.id));
+  for (const {seat, player, progress} of run.players) {
+    // An orphaned bike flag would spawn a replacement on the first tick.
+    if (m.bikes.some(b => b.washed && b.rider === seat)) {
+      player.bike = false;
+      delete player.monowheel;
+    }
+    if (waveSkim(progress.skimId)) {
+      delete progress.skimId;
+      delete player.boat;
+    }
+    if (waveSkim(progress.skimCooldown?.id)) delete progress.skimCooldown;
+  }
+  m.bikes = m.bikes.filter(b => !b.washed);
+}
+
 function restore(room, run, returned, pausedMs) {
   const m = room.match;
   // Mode changes set up the current walls and the right loan rack. Restore
@@ -104,6 +129,7 @@ function restore(room, run, returned, pausedMs) {
   if (pilot) m.training = {...run.training, eye:pilot.eye, name:pilot.droneName || 'Drone'};
   if (run.mode) m.setStageScheme(run.mode === TRAINING && !pilot ? 'practice' : run.mode);
   Object.assign(m, pick(run.round, roundFields));
+  if (m.slab?.ship && !m.waveDeliveries) discardWaveGear(m,run,pilot);
   if (!pilot) m.practiceDrone = m.trainingSpawn = null;
   if (!returned.has(m.winner)) m.winner = null;
   if (m.flower?.clearedBy) m.flower.clearedBy = m.flower.clearedBy.filter(i => returned.has(i));

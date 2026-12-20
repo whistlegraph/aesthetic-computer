@@ -359,6 +359,7 @@ const cargo = items => Array.from(items).filter(o => o.id.startsWith('spray-wave
 async function waveMatch() {
   const {BowlPaint} = await import('../bowl-paint.mjs');
   const m = new Match(), store = new ObjectStore();
+  m.waveDeliveries = true;
   m.half = H;
   m.bowlPaint = new BowlPaint();
   m.setStageScheme('practice');

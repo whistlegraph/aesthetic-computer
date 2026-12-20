@@ -202,6 +202,7 @@ test('a real server update keeps the flower fight, clock, hits and loadout in re
   assert.equal(a.messages.find(m=>m.type==='restart').keepingGame,true);
   assert.equal(await active(),true,'the reconnect gap is not a free reload window');
   const second = await enter('bravo');
+  room().match.waveDeliveries = true; // This fixture restores a stowed spray can.
   await step();
   assert.equal(second.member.seat,-1);
   assert.ok(room().handoff);
@@ -348,6 +349,7 @@ test('only returning borrowers keep their Flower weapons and stowed items', asyn
   const first = await enter('first');
   const visitor = await enter('visitor');
   const camera = await enter('watcher',{drone:true});
+  room().match.waveDeliveries = true;
   await step();
   assert.equal(first.member.seat,-1);
   room().handoff.until = 0;
@@ -431,11 +433,18 @@ test('an older overlapping save restores the climber and scores, with the ball s
   assert.equal(n.obby.snapshot(n.seats).scores,undefined);
 });
 
-test('Raxball alone restores its scores, last touch and clock', async t => {
+test('Raxball restores scores, last touch and clock without old wave pickups', async t => {
   const {room,enter,restart,step} = await stage(t);
   await enter('alpha');
   const m = room().match;
   m.tick = 340;
+  m.waveDeliveries = true;
+  m.washAshore(0);
+  m.random = () => 0;
+  m.washWrist(10);
+  assert.ok(m.items.has('bowl-wrist') && m.skim && m.bikes.length && m.waveItems.length);
+  m.bikes[0].rider = 0;
+  Object.assign(m.seats[0].player,{bike:true,monowheel:{type:'skateboard',speed:0}});
   m.bowlBall.restore({...m.bowlBall.checkpoint(),phase:'play',opening:1,startedAt:40,age:110,
     ball:{x:0,y:4,z:0,vx:.5,vy:0,vz:0},scores:[[0,2]],bops:[[0,3]],lastTouch:0});
   await restart();
@@ -443,6 +452,10 @@ test('Raxball alone restores its scores, last touch and clock', async t => {
   await step();
   const n = room().match;
   assert.equal(n.bowlScheme,'soccer');
+  assert.deepEqual(n.snapshot().items,[]);
+  assert.deepEqual(n.bikes,[]);
+  assert.ok(!n.seats[0].player.bike && !n.seats[0].player.monowheel);
+  assert.ok(!n.backwash && !n.waveItems?.length);
   assert.equal(n.bowlBall.panels.phase,'play');
   assert.equal(n.bowlBall.panels.startedAt,40);
   assert.equal(n.bowlBall.panels.lastTouch,0);
@@ -452,6 +465,29 @@ test('Raxball alone restores its scores, last touch and clock', async t => {
   n.join();
   assert.equal(n.bowlBall.panels.scores,undefined);
   assert.equal(n.bowlBall.panels.lastTouch,null);
+});
+
+test('a flooded restart drops old wave skims but keeps a player-launched board', async t => {
+  const {room,enter,restart,step} = await stage(t);
+  const flooded = () => Date.UTC(2026,11,13) + 20000;
+  await enter('alpha');
+  const m = room().match;
+  m.now = flooded;
+  m.obby = new Obby(0);
+  m.washAshore(1);
+  const seat = m.seats[0];
+  Object.assign(seat.player,{x:2,y:3.03,z:0,skyEntry:false,onGround:false,boat:true});
+  seat.skimId = m.skim.id;
+  m.looseSkims.push({...m.skim,id:'skimboard-wave-0',x:-4,z:0},
+    {...m.skim,id:'skimboard-ride-1',x:-7,z:0});
+  m.skim = null;
+  await restart();
+  await enter('alpha');
+  const next = room().match;
+  next.now = flooded;
+  await step();
+  assert.ok(!next.seats[0].player.boat && !next.seats[0].skimId);
+  assert.deepEqual(next.snapshot().items.map(it=>it.id),['skimboard-ride-1']);
 });
 
 for (const swimming of [false,true])
