@@ -3934,7 +3934,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       udp: ['#...#', '..#..', '#...#', '..#..', '#...#'], fix: ['..#..', '.....', '#.#.#', '.....', '..#..'], here: ['#####', '#...#', '#.#.#', '#...#', '#####'],
     };
   })();
-  const chartInk = new Map([['frame',0xb7d7ff],['link',0x84e0d6],['wire',0x9fd0ff],['motion',0xd3b4ff],['air',0xb8dba4],['stall',0xffc77e]]);
+  const chartInk = new Map([['frame',0xb7d7ff],['link',0x84e0d6],['wire',0x9fd0ff],['page',0xf2c9a0],['motion',0xd3b4ff],['air',0xb8dba4],['stall',0xffc77e]]);
   const plateInk = {
     handle: 0xd3b4ff, peers: 0xd3b4ff, 'player-name': 0xd3b4ff,
     'drone-name': 0x9ce4dc, 'drone-marker': 0x9ce4dc, network: 0x9ce4dc, connection: 0x9ce4dc,
@@ -4503,6 +4503,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     devLog = [],
     below60Ms = 0, stallNote = '', physicsDebug = null, debugRate = null,
     lanes = null, // 📡 the last second of each lane (wire.mjs reading): drawn as the ` panel's wire group
+    pageStats = null, // 🧮 the host page's own frames (bios.mjs `acRuntime`): drawn as the ` panel's page group
     chat = null,
     tower = null, // 🏢 { count, top, here: { number, handle, colors }, lift } where a car stands
     skyline = null, // 🏢 the tower seen from this room: { top, dx, dy, dz } (dy is the plaza's height from here)
@@ -11067,6 +11068,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
           w.push({ icon: 'age', label: 'gap', value: Math.min(1, lanes.ballGapMs / 250), text: lanes.ballGapMs + 'ms', ink: grade(lanes.ballGapMs / 250) });
           if (lanes.ballHolds) w.push({ icon: 'bang', label: 'hold', text: String(lanes.ballHolds), ink: BAD });
         }
+      }
+      // 🧮 The page this world sits in, so one panel reads for the whole window: its display frames, frames over 50 ms, collections and memory.
+      if (pageStats && !seats) {
+        const p = group('page'), full = 60; // (the prompt's own loop aims at 60)
+        p.push({ icon: 'clock', label: 'ac', value: Math.min(1, pageStats.fps / full), text: Math.round(pageStats.fps) + 'fps', ink: grade(1.45 - Math.min(1, pageStats.fps / full)) });
+        if (pageStats.long) p.push({ icon: 'bang', label: 'long', text: pageStats.long + ' ' + pageStats.worstMs + 'ms', ink: WARN });
+        if (pageStats.gc >= .5) p.push({ icon: 'wave', label: 'gc', value: Math.min(1, pageStats.gc / 10), text: pageStats.gc.toFixed(1), ink: grade(pageStats.gc / 10) });
+        if (pageStats.mb) p.push({ icon: 'grid', label: 'mem', value: Math.min(1, pageStats.mb / 4096), text: pageStats.mb >= 1024 ? (pageStats.mb / 1024).toFixed(1) + 'G' : Math.round(pageStats.mb) + 'M' });
       }
       if (debugRate !== null || (physicsDebug && !seats)) {
         const motion = group('motion');

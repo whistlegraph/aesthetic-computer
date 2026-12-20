@@ -2013,7 +2013,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // which can see its processes — memory and CPU (window.acNativeStats).
   // A collection is counted by its finalizer callbacks: a sentinel is dropped
   // every 100 ms, only a GC can finalize it, and one GC finalizes a batch.
-  const hudStats = { gc: 0, lastGcAt: 0, long: 0, worst: 0, lastRaf: 0, native: null, nativeAt: 0 };
+  const hudStats = { gc: 0, lastGcAt: 0, long: 0, worst: 0, lastRaf: 0, native: null, nativeAt: 0, rafs: 0 };
   let hudTimer = null, hudSentinel = null, hudRegistry = null, hudRaf = null;
   window.acNativeStats = (stats) => {
     hudStats.native = stats;
@@ -2041,6 +2041,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         if (gap > hudStats.worst) hudStats.worst = gap;
       }
       hudStats.lastRaf = now;
+      hudStats.rafs += 1;
       hudRaf = requestAnimationFrame(frame);
     };
     hudRaf = requestAnimationFrame(frame);
@@ -2051,6 +2052,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       let native = now - hudStats.nativeAt < 2000 ? hudStats.native : null;
       const memory = performance.memory; // Chromium only.
       if (!native && memory) native = { heapMB: Math.round(memory.usedJSHeapSize / 1048576) };
+      // 🧮 One record of this page's frames for every meter on it: the worker's readout below, and a world
+      // under or over the paper, which shows these rows in its own panel (rax/client.mjs `pageStats`).
+      window.acRuntime = { at: now, page: { fps: hudStats.rafs / seconds,
+        long: hudStats.long, worstMs: Math.round(hudStats.worst), gc: hudStats.gc / seconds,
+        mb: ["web", "gpu", "app"].reduce((sum, name) => sum + (native?.[name]?.mb || 0), 0) || native?.heapMB || 0 } };
+      hudStats.rafs = 0;
       try { send({ // The worker may not be up yet at boot.
         type: "fps:stats",
         content: {

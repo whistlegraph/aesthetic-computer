@@ -1857,6 +1857,11 @@ addEventListener('storage', event => {
   if (event.key === chartKey || event.key === null) readStats();
 });
 function toggleStats() { setStats(!statsShown); }
+// 🧮 The host page keeps one record of its own frames (bios.mjs `acRuntime`), fresh twice a second while the meter is on.
+function pageStats() {
+  const record = sameOriginHost()?.acRuntime;
+  return record && performance.now() - record.at < 2000 ? record.page : null;
+}
 function setDebugBoxes(on) {
   debugBoxes = on;
   boxesUntil = on ? Date.now() + debugLifetime : 0;
@@ -10918,6 +10923,7 @@ function step(now, xr) {
     debugRate: debugClock ? simulationRate : null,
     below60Ms: stalls.below60Ms,
     lanes: statsShown ? wire.reading() : null, // 📡 the ` panel's wire rows (wire.mjs)
+    pageStats: statsShown && hosted ? pageStats() : null, // 🧮 the page this world sits in: the panel's page rows
     stallNote: stalls.note(),
     walls,
     cube: miniature ? [] : cube,
