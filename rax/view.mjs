@@ -1,10 +1,11 @@
 import { exitTarget } from './prompt-layer.mjs';
 import { CHAT_MAX } from './prompt.mjs';
 import { pullSeconds, gate as shopGate } from './midlife.mjs';
-import { drawShop } from './gib-showroom.mjs';
+import { drawShop, gibScreen } from './gib-showroom.mjs';
 import { drawMidlife, gibDisplay } from './midlife-view.mjs';
 import { popOnFace } from './pop.mjs';
-import { renderImpact, seaImpact } from './gib-print.mjs';
+import { renderImpact, seaImpact, filmLight } from './gib-print.mjs';
+import { gibLead, gibReplay } from './gib-replay.mjs';
 import { makeGuestTitle, titleLayout, padLayout as titlePadLayout, steamCard, steamControl } from './guest-title.mjs';
 import { guestLenses, guestEyeKey } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
@@ -1038,6 +1039,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, visibleMetal = false;
   const softLayers = [-1, -1, -1]; // 🧵 (cloth, flesh and bone, the pictures a body wears: the lit world keeps them matte and round, lens-host.mjs sunlit)
   projector.textures = (key) => {
+    // There are no mirror stones in the shop. Leave the wrist's own
+    // texture free so it can play independently of the wall.
+    if (key === gibScreen) return DECK_MIRROR_LAYER;
     const layer = textures.resolve(key);
     if (key === MATERIAL.metal && layer >= 0) visibleMetal = true;
     if (key === roofMaterial) roofLayer = layer;
@@ -4386,9 +4390,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (e.type === 'shot' && e.age < 0.1) fd(muzzleFlare, e.at.x, e.at.y, e.at.z, 0, 0, 1 - e.age * 10);
     }
   }
-  let replaySurface, replayCamera, wristStamp;
+  let replaySurface, replayCamera, cinemaCamera, wristStamp;
   let lastPicture = null;
-  function drawReplayFace(quad, live, frame, aspect) {
+  function replayScene(camera, live, aspect) {
+    const lens = camera.replayCamera(tapeShot(live), aspect, live.zoom ?? 1, backend !== 'canvas2d');
+    camera.replaySky(live.scenery ? live.scenery.dome : roomSky);
+    drawTapeActors((...part) => camera.draw(...part), live, live.time);
+    for (const part of live.roomParts || live.scenery?.parts || roomParts) camera.draw(...part);
+    lens.time ??= live.time;
+    const metal = live.scenery?.film ? filmLight(camera) : null;
+    return { lens, clear: live.scenery?.sky || sky, roofLayer, softLayers, metal };
+  }
+  function renderReplay(live, frame, aspect, layer) {
     if (!replaySurface) {
       replaySurface = host.replayTarget();
       replayCamera = new Projector(replaySurface.scene);
@@ -4396,16 +4409,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
       replayCamera.marks = true;
     }
     if (!lastPicture || lastPicture.recording !== live.recording || lastPicture.frame !== frame ||
-        lastPicture.zoom !== live.zoom || lastPicture.aspect !== aspect) {
+        lastPicture.zoom !== live.zoom || lastPicture.aspect !== aspect || lastPicture.layer !== layer) {
       replaySurface.scene.beginFrame();
-      const lens = replayCamera.replayCamera(tapeShot(live), aspect, live.zoom ?? 1, backend !== 'canvas2d');
-      replayCamera.replaySky(live.scenery ? live.scenery.dome : roomSky);
-      drawTapeActors((...part) => replayCamera.draw(...part), live, live.time);
-      for (const part of live.roomParts || live.scenery?.parts || roomParts) replayCamera.draw(...part);
-      lens.time ??= live.time;
-      replaySurface.present({ lens, clear: live.scenery?.sky || sky, roofLayer, softLayers }, replayLayer);
-      lastPicture = { recording: live.recording, frame, zoom: live.zoom, aspect };
+      replaySurface.present(replayScene(replayCamera, live, aspect), layer);
+      lastPicture = { recording: live.recording, frame, zoom: live.zoom, aspect, layer };
     }
+  }
+  function projectFilm(reel, now, still, aspect) {
+    const live = reel.read(now, still);
+    renderReplay(live, live.frame, aspect, DECK_MIRROR_LAYER);
+    return !!replaySurface.flipY;
+  }
+  function drawReplayFace(quad, live, frame, aspect) {
+    renderReplay(live, frame, aspect, replayLayer);
     for (const p of quad) projector.includeScreenPoint(p.x, p.y);
     replayQuad(quad, replayLayer, replaySurface.flipY);
     if (live.hud) {
@@ -4527,7 +4543,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     readyStone = null,
     rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, mission = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
-    members = [], tagMembers = members, departures = [], gibEvent = null,
+    members = [], tagMembers = members, departures = [], gibEvent = null, gibLog = null,
     self = null,
     connection,
     joinURL,
@@ -5053,6 +5069,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
     approachOnly = false;
     projector.hudRuns = !xr && backend !== 'canvas2d' ? hudRuns : null;
     if (noSignal && noSignal.cut == null && !xr) { drawNoSignal(noSignal, hud, now, input === 'touch' && freeCursor ? 'keys' : input); return true; } // 📡 (no signal: no world, below)
+    // Inspect the wall with the original geometry at the player's full
+    // resolution. The live room and its input camera stay where they were.
+    if (!xr && gibShop?.watching && roomKey === GIB_ROOM && me?.alive &&
+        gib.frame?.reel && gib.frame.room === roomKey && gib.frame.seat === seat && gib.frame.life === me.life) {
+      host.resident?.begin();
+      if (!cinemaCamera) {
+        cinemaCamera = new Projector(host.scene);
+        cinemaCamera.textures = projector.textures;
+        cinemaCamera.marks = true;
+      }
+      gibShop.show(gib.frame,{pointerBox});
+      const full = replayScene(cinemaCamera, gib.frame.reel.read(now, false, true), aspect);
+      if (host.present(full) !== false) onSubmit?.();
+      return true;
+    }
     screenBounds[0] = screenBounds[1] = Infinity;
     screenBounds[2] = screenBounds[3] = -Infinity;
     // 🌑 Shadows follow the sun itself, not the sky's three-second pictures.
@@ -5856,7 +5887,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const world={...gibWorld,parts:gibWorld.parts.slice(),solids:goreSolids(solidObjects)};
         for (const surface of [world.mat,world.video,world.cover,world.decks])
           if (surface) world.parts.push([surface]);
-        impactRecord={body,event,world,seat,tick:depth.tick,room:roomKey,life:me.life};
+        impactRecord={body,event,world,seat,tick:depth.tick,room:roomKey,life:me.life,
+          lead:gibLead(gibLog,event,me.life)};
       }
       if (impactRecord && gibEvent && gibEvent.tick===depth.tick && gibEvent.seat===seat)
         impactRecord.event=gibEvent;
@@ -5923,15 +5955,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const nearRing=depth.forward>.18 && depth.z>shopGate.z-3 && Math.abs(depth.x)<shopGate.radius+1;
       if ((depth.phase==='hall' || nearRing) && W>1 && H>1 && impactRecord && !impactRecord.drawn && !gib.frame) {
         impactRecord.drawn=true;
-        const figure=fighterFor(seat,members.find(m=>m.seat===seat)?.colors);
+        const member=members.find(m=>m.seat===seat);
+        const figure=fighterFor(seat,member?.colors);
+        let angle;
         try {
-          renderImpact(host,gib,impactRecord,figure,goreModels,textures,backend!=='canvas2d');
+          angle=renderImpact(host,gib,impactRecord,figure,goreModels,textures,backend!=='canvas2d');
         } catch (error) {
           console.warn('Gib T impact unavailable',error?.name);
         } finally {
           host.beginFrame();
           hudRuns.length=0;
         }
+        gib.film(impactRecord,gibReplay(impactRecord,member,angle));
       }
       // Draw the live stroke through both dissolves. The first visible
       // opening already has a position, heading and a moving camera.
@@ -6323,7 +6358,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const display = gibShop && me?.alive && seat >= 0 && W>1 && H>1
         ? gib.hall(seat,me.life,roomKey,gib.frame?.kind,self?.seat===seat ? self : members.find(m=>m.seat===seat))
         : null;
-      drawShop(projector,me ?? eye,display,marquee,now,reducedMotion?.matches);
+      drawShop(projector,me ?? eye,display,marquee,now,reducedMotion?.matches,projectFilm);
       const shop = showShop(display);
       if (shop) hudPack.claim('gib-item',shop.region);
     }

@@ -111,11 +111,13 @@
   /* Only the visible sample and its own tag receive touches. The aisle
      and the rest of the camera stay live while a choice or code is up. */
   .gib-displays { position:fixed; inset:0; z-index:4; pointer-events:none; }
-  .gib-wall, #gib-item, #gib-item :is(button,a,.qr) {
+  .gib-wall, #gib-replay, #gib-item, #gib-item :is(button,a,.qr) {
     position:absolute; box-sizing:border-box; padding:0; margin:0; border:0;
     color:transparent; font-size:1px; background:transparent; touch-action:manipulation;
   }
-  .gib-wall { pointer-events:auto; }
+  .gib-wall, #gib-replay { pointer-events:auto; }
+  #gib-replay[aria-expanded=false]:is(.aimed,:focus-visible,:hover) { outline:2px solid #ffdf90; outline-offset:2px; }
+  #gib-replay[aria-expanded=true] { outline:none; }
   .gib-wall canvas {
     position:absolute; pointer-events:none; image-rendering:pixelated;
   }
@@ -133,7 +135,7 @@
   #gib-item .image canvas { object-fit:contain; image-rendering:auto; }
   #gib-item [hidden], #gib-item[hidden], .gib-wall[hidden], .gib-wall canvas[hidden] { display:none !important; }
   html:root body #gib-item { cursor:auto !important; }
-  html:root body #gib-item :is(button:not(:disabled),a,button *), html:root body .gib-wall { cursor:pointer !important; }
+  html:root body #gib-item :is(button:not(:disabled),a,button *), html:root body :is(.gib-wall,#gib-replay) { cursor:pointer !important; }
   #gib-item :focus-visible { outline:var(--dot) solid white; outline-offset:calc(-1 * var(--dot)); }
   @media (hover:hover) {
     .gib-wall:hover { outline:2px solid #ffdf90; outline-offset:2px; }

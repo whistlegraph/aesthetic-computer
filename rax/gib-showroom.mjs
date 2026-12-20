@@ -5,6 +5,8 @@ import { model, smallWidth, tint } from './paint.mjs';
 import { rack, shopName } from './gib-t-product.mjs';
 import { mockup } from './gib-models.mjs';
 import { raxMark } from './rax-mark.mjs';
+import { screen } from './project.mjs';
+import { keyOf } from './texture-keys.mjs';
 
 const {width,ceiling,end,exit}=showroom, floor=exit.y;
 const water={deep:0x041937,shade:0x09537e,accent:0x16a9e7,glow:0x81f7ff,sky:0xb8efff,glass:0x649dcc};
@@ -272,9 +274,35 @@ function drawTables(p,state,display,plates,wearingPop) {
   }
 }
 
+// A private film covers the back-wall mark, between the ticker and exit.
+export const gibScreen=keyOf('fn:gib-screen');
+const filmW=7.2, filmH=2.72, filmY=floor+1.93, filmZ=end-.24;
+const corners=[[1,1],[-1,1],[-1,-1],[1,-1]].map(([x,y])=>[x*filmW/2,y*filmH/2,0]);
+const screens=[false,true].map(flip=>screen(model(({quad})=>{
+  quad(...corners,0xffffff,{texture:gibScreen,uv:flip?[[0,1],[1,1],[1,0],[0,0]]:undefined});
+})));
+const bezel=model(({box,quad})=>{
+  box(0,0,.065,filmW+.2,filmH+.2,.11,0x101521,0x29354a);
+  box(0,0,.125,filmW+.26,filmH+.26,.025,0x657080);
+  const y=-filmH/2-.2;
+  for (const s of [-1,1])
+    quad([0,y-.22,0],[s*.36,y+.01,0],[s*.36,y+.13,0],[0,y-.1,0],0x101521);
+});
+
+function drawFilm(p,display,now,still,projectFilm) {
+  display.screenHit=hitBox(p,screens[0],0,filmY,filmZ,0);
+  if (!display.screenHit && !corners.some(([x,y])=>{
+    const point=p.project(x,y+filmY,filmZ);
+    return point && Math.abs(point.x)<1 && Math.abs(point.y)<1;
+  })) return;
+  const flip=projectFilm(display.reel,now,still,filmW/filmH);
+  p.draw(bezel,0,filmY,filmZ);
+  p.draw(screens[+flip],0,filmY,filmZ);
+}
+
 // Keep the game's own camera, including prediction, lens, aspect and
 // interpolation. Translate the gallery and all hit tests by the same amount.
-export function drawShop(projector,body,display,marquee,now,still) {
+export function drawShop(projector,body,display,marquee,now,still,projectFilm) {
   const state=shopPose(body,display?.kind);
   const room=interior(state.kind==='air'?air:water);
   const p={
@@ -284,6 +312,7 @@ export function drawShop(projector,body,display,marquee,now,still) {
   p.draw(room.gallery);
   p.draw(room.floor);
   p.draw(room.back);
+  if (display?.reel && projectFilm) drawFilm(p,display,now,still,projectFilm);
   p.draw(room.bowl,-exit.x,exit.y,exit.z,Math.atan2(state.x-exit.x,exit.z-state.z),Math.PI/2,exit.radius);
   drawTables(p,state,display,false,body.pop);
   if (marquee) drawMarquee(p,state,marquee,now,still);

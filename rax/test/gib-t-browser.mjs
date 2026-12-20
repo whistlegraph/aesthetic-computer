@@ -213,6 +213,7 @@ async function exercise() {
     assert.ok(test(),JSON.stringify({state:swim(),errors}));
   };
   const tag=page.locator('#gib-item'), samples=page.locator('.gib-wall');
+  const film=page.locator('#gib-replay');
   const sample=sku=>page.locator('.gib-wall[data-sku="'+sku+'"]');
   const buy=tag.locator('.buy'), qr=tag.locator('.qr'), image=tag.locator('.image canvas');
   const tap=async node=>mobile?node.tap():node.click();
@@ -232,6 +233,7 @@ async function exercise() {
   assert.ok(await tag.isHidden());
   assert.equal(await page.locator('#gib-offer,#gib-shop,.gib-product,dialog[open]').count(),0);
   const life=seat.player.life;
+  assert.ok(await film.isHidden());
   seat.bops=3;
   if(air){
     const p=seat.player;
@@ -287,6 +289,73 @@ async function exercise() {
     await wait(()=>Math.abs(Math.sin((swim().yaw-yaw)*Math.PI/360))<.002);
     await delay(120);
   };
+  // The private replay opens in this seat's canvas without inspecting,
+  // ordering or sending a shirt. Closing it returns to the same spot.
+  await film.waitFor({state:'visible'});
+  const here=swim();
+  const changes=(a,b)=>{
+    assert.equal(a.data.length,b.data.length);
+    let moving=0;
+    for(let i=0;i<a.data.length;i+=4) if(Math.abs(a.data[i]-b.data[i])>15) moving++;
+    return moving/(a.width*a.height);
+  };
+  const checkWall=!mobile && !ff1 && !software && !air;
+  if(checkWall) {
+    const {x,y,width,height}=await film.boundingBox();
+    const clip={x:x+5,y:y+5,width:width-10,height:height-10};
+    const wall=async()=>PNG.sync.read(await page.screenshot({clip}));
+    const first=await wall();
+    await delay(650);
+    const playing=changes(first,await wall());
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await delay(300);
+    const poster=await wall();
+    await delay(650);
+    const paused=changes(poster,await wall());
+    assert.ok(playing>paused+.01,`wall movement ${playing}, reduced motion ${paused}`);
+    // Opening it explicitly may still play the full replay.
+  }
+  if(mobile) await page.setViewportSize({width:390,height:844});
+  if(ff1 || impact==='shot') {
+    await look();
+    await page.locator('#gib-replay.aimed').waitFor();
+    if(ff1) await press(7);
+    else await page.keyboard.press('f');
+  } else await tap(film);
+  await page.waitForFunction(()=>document.querySelector('#gib-replay').ariaExpanded==='true');
+  await delay(200);
+  const screen=await film.boundingBox();
+  assert.deepEqual(screen,await page.locator('#game').boundingBox());
+  assert.ok(await tag.isHidden());
+  assert.equal(await page.locator('.gib-wall:visible').count(),0);
+  if(other) {
+    assert.ok(await other.locator('#gib-replay').isHidden());
+    const yaw=await other.evaluate(()=>raxDebug().yaw);
+    await page.evaluate(()=>{pads[1].axes[2]=.75; testPad.axes[1]=-.75;});
+    await other.waitForFunction(y=>Math.abs(raxDebug().yaw-y)>1,yaw);
+    await page.evaluate(()=>{pads[1].axes[2]=0; testPad.axes[1]=0;});
+  }
+  await shot('replay');
+  const one=PNG.sync.read(await page.screenshot({clip:screen}));
+  await delay(2300);
+  const two=PNG.sync.read(await page.screenshot({clip:screen}));
+  assert.ok(changes(one,two)>.008,'the full replay is moving');
+  await shot('impact');
+  if(ff1) await press(1);
+  else if(mobile) await tap(film);
+  else await page.keyboard.press('Escape');
+  await sample('royal').waitFor({state:'visible'});
+  assert.equal(await film.getAttribute('aria-expanded'),'false');
+  assert.ok(await film.isVisible(),'the same film stays on the wall after viewing');
+  assert.equal(member.room.key,GIB_ROOM);
+  assert.equal(seat.player.life,life);
+  assert.ok(Math.hypot(swim().x-here.x,swim().z-here.z)<.05);
+  assert.equal(tickets,0);
+  assert.equal(posts.length,0);
+  if(checkWall) await page.emulateMedia({reducedMotion:'no-preference'});
+  if(mobile) await page.setViewportSize({width:960,height:600});
+  await page.evaluate(({yaw,pitch})=>raxLook({yaw,pitch}),here);
+  await delay(160);
   const show=async (sku,how)=>{
     if(ff1 || how) {
       await look(sku);
@@ -332,6 +401,7 @@ async function exercise() {
     assert.equal(returned.bops||0,seat.bops||0);
     await closed();
     await wait(()=>closedFeeds===feeds);
+    assert.ok(await film.isHidden());
     assert.equal(await page.locator('.gib-wall:visible').count(),0);
     assert.equal(await tag.locator('.image canvas,.qr canvas,a[href]').count(),0);
     assert.deepEqual(errors,[]);
@@ -452,6 +522,7 @@ async function exercise() {
     assert.equal(await tag.locator('.qr,.pay,.buy,.scan,a,.pop,[aria-pressed]').count(),0);
     assert.doesNotMatch(await tag.innerText(),/Stripe|Printful|\$|checkout|phone/i);
   } else {
+    assert.doesNotMatch(await tag.locator('.terms').textContent(),/Enter through/,'the film still has its print');
     assert.equal(await active(),'M');
     if(!ff1) assert.ok(await buy.isDisabled());
     assert.ok(await scan.isDisabled());

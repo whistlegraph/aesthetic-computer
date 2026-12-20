@@ -8,9 +8,9 @@ export { drawMidlife } from './gib-showroom.mjs';
 
 // Only the dedicated square camera can supply the print. Keep the live
 // lens, dissolves, overlays and saved ocean out of its render pass.
-export function printScene({clear,lens},width) {
-  return {clear,worldOnly:true,hudRuns:[],
-    lens:{sx:lens.sx,sy:lens.sy,range:lens.range,time:lens.time,wide:1,lens:0,
+export function printScene({clear,lens,metal},width) {
+  return {clear,worldOnly:true,hudRuns:[],metal,
+    lens:{sx:lens.sx,sy:lens.sy,range:lens.range,time:lens.time,wide:1,lens:0,lit:!!metal,
       baseWidth:width,hudWidth:width,aa:1,over:1,worldScale:1,smooth:true,qualityLevel:0,
       mist:0,dof:0,flow:0,crossing:0,saveSea:false},
   };
@@ -47,7 +47,7 @@ export function gibDisplay(textures) {
     const paint=(pixels,width,height)=>{
       if(last===revision) return false;
       last=revision;
-      if(!frame) { pixels.fill(0); return; }
+      if(!frame?.printable) { pixels.fill(0); return; }
       const mini=document.createElement('canvas');
       mini.width=width;
       mini.height=height;
@@ -101,6 +101,12 @@ export function gibDisplay(textures) {
   }
   return {
     get frame() { return frame; },
+    film({seat,life,room,event},reel) {
+      if(!reel) return;
+      // A failed print readback needn't take the in-world camera with it.
+      frame ??= display(null,seat,life,room,event.water?'water':'air');
+      frame.reel=reel;
+    },
     // Only the original local seat can carry its captured image. No
     // pixels or print reference ever travel over the room connection.
     enter(print,seat,room) {

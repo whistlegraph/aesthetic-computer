@@ -8540,7 +8540,7 @@ function step(now, xr) {
   if (gibShop.pad(gamepad)) {
     // The D-pad operates the sample. Both sticks still belong to the room.
     const {fwd,right,lookX,lookY,density,densityHeld}=gamepad;
-    gamepad = { ...neutralPad(), fwd,right,lookX,lookY,density,densityHeld };
+    gamepad = gibShop.watching ? neutralPad() : { ...neutralPad(), fwd,right,lookX,lookY,density,densityHeld };
   }
   if (gamepad.lt>.06 && !gamepad.densityHeld && canSpray()) {
     const size=Number(gamepad.dup)-Number(gamepad.ddown);
@@ -11059,6 +11059,7 @@ function step(now, xr) {
     poolSurface: poolPanel.hidden ? null : pool.surface,
     panels: panels.list.filter((p) => !p.hidden).concat(sceneryPanels),
     bare: !!feedCamera || !!attract || !!xr || orbit > 0 || !sheetOpen || !sheetShown || down || !!film,
+    gibLog:player?.midlife ? replayLog : null,
     gibEvent:player?.midlife?.kind==='air' && view.gib.frame?.kind!=='air'
       ? snapshot?.events?.find(e=>e.type==='gib' && !e.zombie && e.seat===seat && e.tick===player.midlife.tick) : null,
     held: {

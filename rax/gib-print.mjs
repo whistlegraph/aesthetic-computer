@@ -6,7 +6,7 @@ import { oceanGrid, waterSurface } from './bowl-ship.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { setSkin } from './skin.mjs';
 
-export function impactParts(event, body, {solids=[],half,slab}={}) {
+export function impactMotion(event, body) {
   // The event fixes the impact in room metres, even when the last rendered
   // pose was several ticks behind. The same death always has the same pose.
   let seed = Math.imul(event.tick+1,2654435761) ^ Math.imul(event.seat+1,1597334677);
@@ -26,11 +26,21 @@ export function impactParts(event, body, {solids=[],half,slab}={}) {
     gore.firework(at,{dir:{x:dir.x/length,y:dir.y/length,z:dir.z/length},
       seat:event.seat,count:9,blood:18,speed:7,parts:event.mirror?['glass']:['meat'],sound:0});
   }
+  return gore;
+}
+
+export function impactTick(event,body) {
   // A fast-moving ragdoll can leave the hit behind in a few ticks.
   const speed=Math.hypot(body.vx || 0,body.vy || 0,body.vz || 0);
   let ticks=event.kind==='blast' ? 5 : 8;
-  if (gore.dolls.length && event.kind!=='landing' && speed>0)
+  if (event.kind!=='blast' && event.kind!=='landing' && speed>0)
     ticks=Math.max(1,Math.min(ticks,Math.floor(35/speed)));
+  return ticks;
+}
+
+export function impactParts(event, body, {solids=[],half,slab}={}) {
+  const gore=impactMotion(event,body);
+  const ticks=impactTick(event,body);
   for (let i=0;i<ticks;i++) gore.step(1/60,solids,half,slab);
   // Doll meshes pivot at the feet. Frame the actual joints and any
   // detached limbs, leaving the smaller fragments free to fly out of shot.
@@ -90,9 +100,23 @@ export function visibleImpact({vertices:v,triangleCount},bodyEnd) {
   return body>=12 && room>=60;
 }
 
-export function renderImpact(host,gib,{event,body,world,life,room,seat},figure,models,textures,gpu) {
-  if (!world?.parts.length || world.life!==life || world.room!==room || world.seat!==seat ||
-      event.seat!==seat) return;
+// Both cameras need their own light in eye coordinates. Without a lamp
+// the material pass leaves only ambient light on the face and clothes.
+export function filmLight(camera) {
+  const axes=[camera.right,camera.up,camera.forward];
+  const up=axes.map(axis=>axis[1]);
+  return {layer:-1,east:axes.map(axis=>axis[0]),up,
+    lamp:[up[0]-.45,up[1]+.22,up[2]-.95],power:.72};
+}
+
+export function sameImpact({event,world,life,room,seat}) {
+  return !!world?.parts.length && world.life===life && world.room===room &&
+    world.seat===seat && event.seat===seat;
+}
+
+export function renderImpact(host,gib,record,figure,models,textures,gpu) {
+  if (!sameImpact(record)) return;
+  const {event,body,world,life,room,seat}=record;
   const {points,parts}=impactParts(event,body,world);
   if(!points.length || !points.every(p=>Number.isFinite(p.x+p.y+p.z))) return;
   const p=new Projector(host.scene);
@@ -125,8 +149,9 @@ export function renderImpact(host,gib,{event,body,world,life,room,seat},figure,m
     if(!visibleImpact(host.scene,bodyEnd)) continue;
     for(const g of parts) if(debris(g)) draw(g);
     p.replaySky(world.dome);
-    gib.capture(host,{clear:world.sky,lens:{sx:p.sx,sy:p.sy,range:p.range,time:world.time}},
+    gib.capture(host,{clear:world.sky,metal:filmLight(p),lens:{sx:p.sx,sy:p.sy,range:p.range,time:world.time}},
       seat,life,room,event.water?'water':'air');
-    return;
+    // Keep the unobstructed side of the impact for the shop's second camera.
+    return {yaw:yaw+turn,lift:angle};
   }
 }

@@ -58,6 +58,13 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     <div class="message visually-hidden" role="status" aria-live="polite"></div>`;
   const ink=tag.querySelector('.ink'), terms=tag.querySelector('.terms'), message=tag.querySelector('.message');
   const items=localOnly?exhibits.filter(e=>orderable(e.item)):exhibits;
+  const film=document.createElement('button');
+  film.id='gib-replay';
+  film.hidden=true;
+  film.setAttribute('aria-label','Watch your slow-motion replay');
+  film.setAttribute('aria-expanded','false');
+  film.onclick=()=>watching ? closeFilm() : watch();
+  layer.append(film);
   const displays=items.map(({item,index})=>{
     const node=document.createElement('button');
     node.className='gib-wall';
@@ -80,7 +87,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
 
   let current,layout,active=-1,aimed,selected,signature,art,size;
   let tv=false,mobile=false,landscape=false,relock=false,releasing=false,column=2;
-  let bops=0,confirm=false;
+  let bops=0,confirm=false,watching=false;
   let proof=false,link,pending,expiry,card,drawn,restoreFocus;
   const links=new Map(), controls=new Map();
   const button=(id,action,label=id)=>{
@@ -249,8 +256,37 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
   }
   function inspect() {
     if(aimed===undefined || active>=0) return false;
+    if(aimed===film) return watch();
     open(aimed);
     return active>=0;
+  }
+  function watch() {
+    if(watching || film.hidden || !current?.reel || active>=0) return false;
+    relock=document.pointerLockElement===canvas;
+    release();
+    current.reel.restart();
+    watching=true;
+    for(const node of displays) node.hidden=true;
+    film.style.zIndex='';
+    film.classList.remove('aimed');
+    film.setAttribute('aria-label','Return to the Gib Room');
+    film.setAttribute('aria-expanded','true');
+    focus(film);
+    sound('open');
+    if(relock && document.pointerLockElement===canvas) document.exitPointerLock();
+    return true;
+  }
+  function closeFilm(restore=true) {
+    if(!watching) return;
+    watching=false;
+    film.setAttribute('aria-label','Watch your slow-motion replay');
+    film.setAttribute('aria-expanded','false');
+    if(restore) {
+      sound('back');
+      focus(canvas);
+      if(relock) resume();
+    }
+    relock=false;
   }
   function resetLink() {
     clearTimeout(expiry);
@@ -412,9 +448,12 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
   }
   return {
     inspect,
-    get open(){return active>=0;},
+    get open(){return active>=0 || watching;},
+    get watching(){return watching;},
     get label(){
       if(!current) return '';
+      if(watching) return 'Slow-motion replay. Tap, B or Escape returns to the Gib Room.';
+      if(aimed===film && !this.open) return 'Slow-motion replay. Tap the screen or press F, E, X or RT to watch.';
       if(localOnly) return this.open?'Gib pic. B or Escape closes.':'Gib Room. Aim at a print and press X, F or E, or tap it.';
       if(link) return controls.get('qr').getAttribute('aria-label');
       if(this.open && preview()) return tag.getAttribute('aria-label')+'. '+terms.textContent;
@@ -430,6 +469,8 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     show(frame,view) {
       if(!current && !frame) return;
       if(frame!==current) {
+        closeFilm(false);
+        film.hidden=true;
         close(false);
         relock=false;
         links.clear();
@@ -440,6 +481,11 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
         for(const node of displays) node.hidden=true;
       }
       if(!frame) return;
+      if(watching) {
+        const {left:x,top:y,width:w,height:h}=view.pointerBox;
+        place(film,{x,y,w,h});
+        return;
+      }
       layout=view;
       if(selected===pop && view.pop) close(true,'ready');
       if(bops!==view.bops) {
@@ -454,6 +500,14 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
       }
       const hits=frame.hits.map((hit,i)=>!displays[i] || (localOnly && !frame.printable && orderable(items[i].item)) ? null : hit);
       aimed=aimedItem(hits);
+      const screen=active<0 && frame.reel && sampleRect(frame.screenHit,view);
+      film.hidden=!screen;
+      if(screen) {
+        if(aimed===undefined && aimedItem([frame.screenHit])===0) aimed=film;
+        place(film,screen,1,pointerBox.left,pointerBox.top);
+        film.style.zIndex=String(Math.round(1000-100*frame.screenHit.depth));
+        film.classList.toggle('aimed',aimed===film);
+      }
       const labels=[];
       const scale=pixelScale*(view.unit || 1);
       const snap=x=>Math.round(x*devicePixelRatio)/devicePixelRatio;
@@ -514,7 +568,13 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     },
     key(e) {
       if(!current || e.metaKey || e.ctrlKey || e.altKey) return false;
-      if(displays.includes(e.target) && ['Enter','NumpadEnter','Space'].includes(e.code)) {
+      if(watching) {
+        if(!e.repeat && ['Escape','Backspace','KeyF','KeyE','Enter','NumpadEnter','Space'].includes(e.code)) closeFilm();
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return true;
+      }
+      if((e.target===film || displays.includes(e.target)) && ['Enter','NumpadEnter','Space'].includes(e.code)) {
         e.stopPropagation();
         return true;
       }
@@ -537,6 +597,10 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     pad(input) {
       if(releasing && (input.backHeld || input.hold || input.zoomHeld)) return true;
       releasing=false;
+      if(watching) {
+        if(input.cancel || input.select) { releasing=true; closeFilm(); }
+        return true;
+      }
       if(active<0) {
         if(!current || !(input.use || input.prompt) || aimed===undefined) return false;
         useControls('pad');
