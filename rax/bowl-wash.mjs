@@ -1,7 +1,7 @@
 // The wave and drain are in the same deck coordinates as the skaters.
 import { OCEAN_SURFACE } from './skin.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
-import { fireColumn } from './smoke.mjs';
+import { fireColumn, waveFireMark } from './smoke.mjs';
 import { FULL_AT, DRAIN_AT, DYE_AT, DYE_X, DYE_SIZE, SHIP_SEA, arrival, frontHeight, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, bowlSurface, drainStrength, drainCurrent, drainSurface, DRAIN_RADIUS, matOpening, washRadius, WASH_END } from './bowl-ship.mjs';
 import { SprayCloud, sprayPeriod } from './spray-particles.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
@@ -403,24 +403,67 @@ export function spindrift(course,emit) {
   }
 }
 
+// The oil is a separate translucent mesh. Draw it after the water so the
+// sun, fog and the Canvas pool's opacity never dim the flame. Each cross
+// section has a hot ridge with a tongue above it and light on both slopes.
+export function waveFire(course) {
+  const {age:t, angle:front, cycle}=incomingWave(course.wash);
+  if (!oilWave(cycle) || t>=11) return null;
+  const marker=waveFireMark(t);
+  // The widest crest has 112 spans and the court has 64. Three quads
+  // per span, each drawn as two triangles of six floats per vertex.
+  const data=new Float32Array(((t<8 ? 112 : 0)+(t>=4.97 ? 64 : 0))*3*36);
+  const lights=[];
+  let count=0, prev, start;
+  function face(row,j,k) {
+    for (const vertex of [prev[j],row[j],row[k],prev[j],row[k],prev[k]]) {
+      data.set(vertex,count);
+      count+=6;
+    }
+  }
+  function section(i,x,y,z,a,w,h) {
+    const sn=Math.sin(a), cs=Math.cos(a);
+    const p=(d,dy,v)=>[x+sn*d,y+dy,z+cs*d,marker,.5+i/128,v];
+    const lean=w*(.21*Math.sin(1.8*i+3*t)+.11*Math.sin(4.9*i-7*t));
+    const foot=p(0,0,0), tip=p(lean,h*(1+.1*Math.sin(2.3*i+5*t)),1);
+    const row=[p(-w,-.17*h,-1),foot,p(w,-.17*h,-1),tip];
+    if (prev) {
+      face(row,0,1);
+      face(row,1,2);
+      face(row,1,3);
+    }
+    // A few depth-tested strokes let the heat spill beyond the flame.
+    if (!prev || i%4===0) {
+      const point=[x,y+h*.16,z];
+      if (prev) lights.push([start,point,h*.87]);
+      start=point;
+    }
+    prev=row;
+  }
+  if (t<8) for (let i=-56;i<=56;i++) {
+    const a=i/56*1.48, angle=front+a, {crest,height}=breaker(t,a);
+    if (height<=2 || crest<=WALK.outer) { prev=null; continue; }
+    const x=Math.sin(angle)*crest, z=Math.cos(angle)*crest;
+    section(i,x,openWater(course,x,z)+height-.32,z,angle,Math.min(2.5,crest*.028),height*.48);
+  }
+  if (t>=4.97) {
+    prev=null;
+    const s=Math.sin(front), c=Math.cos(front), along=oilFront(t), level=bowlLevel(t);
+    for (let i=-32;i<=32;i++) {
+      const x=i*.52, r=Math.hypot(x,along);
+      if (r>WALK.outer) continue;
+      const u=c*x+s*along,v=c*along-s*x;
+      const bed=r>WALK.inner?WALK.y:bowlHeight(u,v,WALK.inner);
+      section(i,u,frontHeight(t,along,bed,level)+.06,v,front,.85,1.55+.15*Math.sin(i*1.4+t*4));
+    }
+  }
+  return count ? {mesh:data.slice(0,count),lights} : null;
+}
+
 export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
   const {age:t, angle:front, cycle}=incomingWave(course.wash);
   if(t>=WASH_END && !course.surge) return;
   const burning=oilWave(cycle);
-  // Two layers of flame over a dark strip. Keep them out of the water
-  // shader so the oil reads the same on the horizon and on the court.
-  function flame(x,y,z,a,w,h,i) {
-    const dx=Math.cos(a), dz=-Math.sin(a);
-    const p=(u,v,d)=>[x+dx*u-dz*d,y+v,z+dz*u+dx*d];
-    const flicker=.78+.22*Math.sin(i*21+13*t), lean=.43*w*Math.cos(4*i+7*t);
-    quad(p(-w,0,-w),p(-w,0,w),p(w,0,w),p(w,0,-w),0x211625);
-    const b=w*.87, top=h*flicker;
-    quad(p(-b,0,0),p(lean-b*.18,top,0),p(lean+b*.18,top*.8,0),p(b,0,0),0xff5014);
-    for(const side of [-1,1]) {
-      quad(p(-b*.64,0,side*.06),p(lean*.4,top*.64,side*.06),
-        p(b*.28,top*.3,side*.06),p(b*.7,0,side*.06),0xffd242);
-    }
-  }
   // Steepen the approaching face as it reaches the rim. Its base disappears
   // below the sea plane on both sides. Whitecaps follow the broken ridge.
   if(t<8) {
@@ -428,10 +471,6 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
     for(let i=-56;i<=56;i++) {
       const a=i/56*1.48, angle=front+a, x=Math.sin(angle),z=Math.cos(angle);
       const wave=breaker(t,a), {crest,height}=wave;
-      if(burning && height>2 && crest>WALK.outer) {
-        const y=openWater(course,x*crest,z*crest)+height-.34;
-        flame(x*crest,y,z*crest,angle,crest*.018, .31*height,i);
-      }
       const row=[];
       for(const d of [-9,-6,-4,-2.5,-1.2,-.5,0,.65,1.7,3,5,8,12,17,23]) {
         const r=Math.max(WALK.outer-.12,crest+d);
@@ -493,16 +532,6 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
   }
   // Lace on the advancing front. Each fleck runs with the water rather
   // than staying attached to a particular stone.
-  if(burning && t<11) {
-    const s=Math.sin(front), c=Math.cos(front), along=oilFront(t);
-    for(let i=-32;i<=32;i++) {
-      const x=i*.52, r=Math.hypot(x,along);
-      if(r>WALK.outer) continue;
-      const u=c*x+s*along,v=c*along-s*x;
-      const bed=r>WALK.inner?WALK.y:bowlHeight(u,v,WALK.inner);
-      flame(u,frontHeight(t,along,bed,level)+.06,v,front,.44,1.05+.28*Math.sin(i*7+t),i);
-    }
-  }
   if(!burning && t<11) for(let i=0;i<245;i++) {
     const x=16*Math.sin(i*17.34), z=WALK.outer-(t-5)*6.1+.72*Math.cos(i*31+t*2);
     const r=Math.hypot(x,z);

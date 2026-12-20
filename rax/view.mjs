@@ -43,7 +43,7 @@ import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL_SPEAKER, STONE_INLAY } from './bowl-walk.mjs';
 import { paintCase, paintGlass } from './no-paint-model.mjs';
 import { cabinetAt, railCases, railGlass } from './rail-bank.mjs';
-import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
+import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, waveFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, refreshBankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
@@ -1462,7 +1462,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // stands on it (within `hold` of its middle) is drawn with it.
   let hungNow = [];
   const oceans = [];
-  let washMesh, washFrame, washShaded, dryCycle;
+  let washMesh, washFire, washFrame, washShaded, dryCycle;
   const lensSpray = sprayLens();
   // Resolve the score layout and the paint functions together. A module's
   // own static imports still point to the page's original import map.
@@ -5941,6 +5941,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           washShaded = projector.card;
           const dye = bowlDye.grid.size ? bowlDye : null;
           if (washShaded && !course.surge) host.texture(DYE_LAYER,bowlDye.picture(course.wash));
+          washFire = waveFire(course);
           washMesh = model(mesh=>paintWash(mesh,course,washShaded,dye,waterMotion.wake));
           // Canvas uses the same quarter-opacity marker as the ocean shader.
           if (!washShaded && age >= 8 && age < WASH_END)
@@ -5956,7 +5957,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           host.texture(DYE_LAYER,bowlDye.picture(course.wash));
           dryCycle = cycle;
         }
-        washMesh = washFrame = null;
+        washMesh = washFire = washFrame = null;
       }
     }
     if (!blueprint && cloudStage && today && orbit < 1 && !xr?.mixed) {
@@ -13237,7 +13238,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (reflected) {
           mirrorView.resident = tileResident;
           mirrorView.poolSheet = reflected;
-          try { mirrorView.draw(reflected); } finally { mirrorView.resident = null; }
+          try {
+            mirrorView.draw(reflected);
+            if (washFire) {
+              const fire=beyondGlass(washFire.mesh,glassSide,0,0,0,0,0,1,0,true);
+              if (fire) mirrorView.draw(fire);
+            }
+          } finally { mirrorView.resident = null; }
         }
         lens.sx = -mirrorView.sx;
         lens.sy = mirrorView.sy;
@@ -13428,6 +13435,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (waterSheet) {
       projector.poolSheet = waterSheet;
       draw(waterSheet,0,0,0,0,0,1,0,false);
+      if (washFire) {
+        draw(washFire.mesh,0,0,0,0,0,1,0,false);
+        if (volumes) for (const [a,b,r] of washFire.lights)
+          volumes.line(a,b,r,[1,.26,.035],.37);
+      }
     }
     // Lay the translucent offshore plumes over the sky and sea, behind nearby spray.
     if (ship && orbit < 1 && !xr?.mixed && !blueprint)

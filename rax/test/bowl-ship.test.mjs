@@ -5,13 +5,13 @@ import { SHIP_SEA, shipBoxes, seaLegs, voyage, openWater, oceanGrid, surfAt, sea
 import { Match } from '../match.mjs';
 import { reconcile, movementCorrection } from '../net.mjs';
 import { BowlPaint } from '../bowl-paint.mjs';
-import { BowlDye, drawWaterFire, paintWash, poolCover, spindrift, washMist, seaMist, sprayLens, WASH_END } from '../bowl-wash.mjs';
+import { BowlDye, drawWaterFire, waveFire, paintWash, poolCover, spindrift, washMist, seaMist, sprayLens, WASH_END } from '../bowl-wash.mjs';
 import { GIB_PARTITION, inactiveRegion, PARTITIONS } from '../partitions.mjs';
 import { newRig, stepRig, standOf } from '../gait.mjs';
 import { footing } from '../skate-bowl.mjs';
 import { WALK, walkBoxes } from '../bowl-walk.mjs';
 import { fallDepth, Sfx } from '../sfx.mjs';
-import { incomingWave, breaker, oilFront } from '../bowl-ship.mjs';
+import { incomingWave, breaker, oilFront, oilContact } from '../bowl-ship.mjs';
 
 test('a jump over the rail starts one cry before splashdown, while hops and swimming stay quiet', () => {
   const walls = [{ ...slabOf(STAGE_HALF), round: STAGE_HALF, ship: true }, ...shipBoxes, ...walkBoxes()];
@@ -244,11 +244,31 @@ test('the foghorn precedes the same offshore crest that crosses the rim',()=>{
     const {crest}=breaker(age,0), u=crest*Math.sin(angle), v=crest*Math.cos(angle);
     assert.ok(crest>80 && waterSurface(c,u,v)-openWater(c,u,v)>11);
     for(const t of [-6.9,7.5]) {
-      let flames=0;
-      paintWash({quad(a,b,c,d,ink){ if(ink===0xff5014) flames++; },tri(){}},at(t),true);
-      assert.equal(flames>0,i===2);
+      assert.equal(!!waveFire(at(t)),i===2);
     }
   }
+});
+
+test('the glowing ridge follows the moving oil across the court and clears with it',()=>{
+  const at=age=>voyage(start+2*SEA_PERIOD+age);
+  for (const t of [5.8,7.6,8.5,9.6]) {
+    const c=at(t), {mesh,lights}=waveFire(c);
+    assert.ok(mesh.length && mesh.every(Number.isFinite));
+    assert.deepEqual(waveFire(c).mesh,mesh);
+    assert.ok(lights.length>0 && lights.length<=16);
+    assert.ok(lights.every(([a,b,r])=>r>0 && [a,b].every(([x,,z])=>oilContact(c.wash,x,z))));
+    let feet=0;
+    const {angle}=c.wash;
+    for (let i=0;i<mesh.length;i+=6) {
+      assert.ok(mesh[i+3]<-8, 'fire uses the emissive material');
+      if (mesh[i+5]!==0) continue;
+      const along=mesh[i]*Math.sin(angle)+mesh[i+2]*Math.cos(angle);
+      assert.ok(Math.abs(along-oilFront(c.wash.age))<1e-5);
+      feet++;
+    }
+    assert.ok(feet>0);
+  }
+  for (const t of [-24,11,20,50,90]) assert.equal(waveFire(at(t)),null);
 });
 
 test('the burning front kills once, a jump clears it and ordinary water stays safe',()=>{
@@ -294,7 +314,6 @@ test('breakers sweep the rim and the same side rises, sprays and lifts swimmers'
     assert.equal(waterSurface(c,-25*x,-25*z),openWater(c,-25*x,-25*z));
     let top=-Infinity, dot, surface;
     paintWash({quad:(...args)=>{
-      if([0xff5014,0xffd242,0x211625].includes(args[4])) return;
       for(const [u,y,v] of args.slice(0,4)) if(y>top) {
         top=y;
         dot=(u*x+v*z)/Math.hypot(u,v);

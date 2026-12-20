@@ -14,11 +14,18 @@ let browser;
 try {
   await app.ready; app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
   const base = 'http://127.0.0.1:' + app.server.address().port;
-  browser = await chromium.launch({channel:'chrome', args:['--enable-unsafe-webgpu']});
+  const native=process.env.RAX_XVFB==='1';
+  const gpu=native ? ['--ozone-platform=x11','--enable-gpu','--enable-features=Vulkan','--use-vulkan=native','--use-angle=vulkan']
+    : process.platform==='linux' ? ['--enable-gpu','--use-angle=gl'] : [];
+  browser = await chromium.launch({channel:'chrome',headless:!native,
+    args:['--enable-unsafe-webgpu','--ignore-gpu-blocklist','--enable-unsafe-swiftshader',...gpu]});
   for (const engine of ['webgpu','webgl2','canvas2d']) {
     const page = await browser.newPage({viewport:{width:640,height:400}});
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
+    page.on('console', message => {
+      if (/validation error|error while parsing WGSL|INVALID_OPERATION/i.test(message.text())) errors.push(message.text().slice(0,320));
+    });
     await page.route('**/smoke-fixture?*', route => route.fulfill({contentType:'text/html', body:`<style>*{margin:0}canvas{width:100vw;height:100vh;display:block;image-rendering:pixelated}</style><canvas></canvas>
       <script type="importmap">{"imports":{"/system/public/aesthetic.computer/lib/pmove.mjs":"./pmove.mjs","/system/public/aesthetic.computer/lib/gamepad.mjs":"./gamepad.mjs","/system/public/aesthetic.computer/lib/note-colors.mjs":"./note-colors.mjs"}}</script>`}));
     await page.goto(base + '/smoke-fixture?grain=0&lens=0&fovea=0&planet=0&sun=.42');
@@ -29,9 +36,9 @@ try {
         HTMLCanvasElement.prototype.getContext = function(kind,...args) { return kind.startsWith('webgl') ? null : get.call(this,kind,...args); };
       }
       localStorage.setItem('rax:glaze','off');
-      const { createView } = await import('./view.mjs'), { STAGE, HZ } = await import('./world.mjs');
+      const { createView } = await import('./view.mjs'), { STAGE, STAGE_HALF, slabOf, HZ } = await import('./world.mjs');
       const canvas = document.querySelector('canvas'), view = await createView(canvas);
-      const {model} = await import('./paint.mjs'), {voyage} = await import('./bowl-ship.mjs');
+      const {model} = await import('./paint.mjs'), {voyage, SEA_PERIOD, oilFront, incomingWave} = await import('./bowl-ship.mjs');
       const windSeconds = Date.UTC(2026,11,14)/1000+40;
       // The bare bowl no longer includes the radio. Stage a fixed occluder instead.
       view.stage([{model:model(({box})=>box(0,0,0,.5,1.2,1.2,0x395481,0x2a364b,0x7182a2)),x:7.8,y:1.1,z:1.5}]);
@@ -42,6 +49,15 @@ try {
         const camera = {x:0,y:18,z:0,yaw:Math.atan2(x,z)*180/Math.PI,
           pitch:Math.atan2(y-18+heave,Math.hypot(x,z))*180/Math.PI,focalLength:64};
         view.render({camera,roof:true,roomKey:STAGE,bare:true,shadows:false,windSeconds,sunAt});
+      };
+      window.breakerFire = (age,sunAt) => {
+        const seconds=Date.UTC(2026,11,13)/1000+2*SEA_PERIOD+age;
+        const {angle}=incomingWave(voyage(seconds).wash);
+        const d=age<0 ? 0 : oilFront(age)-7;
+        const camera={x:d*Math.sin(angle),y:age<0 ? 6 : 2.4,z:d*Math.cos(angle),
+          yaw:angle*180/Math.PI,pitch:age<0 ? 4 : -5};
+        view.render({windSeconds:seconds,camera,roomKey:STAGE,half:STAGE_HALF,roof:true,
+          shotSlab:{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true},bare:true,stageScheme:'practice',shadows:false,sunAt});
       };
       window.frame = (age, pos, close = false) => {
         const at = close ? {x:pos,y:.75,z:1.5} : {x:3,y:.2,z:1};
@@ -81,6 +97,20 @@ try {
       let flame=0;
       for(let i=0;i<data.length;i+=4) if (data[i]>200 && data[i]-data[i+2]>110) flame++;
       assert.ok(flame>300,engine+' visible offshore fire at sun '+sun+' ('+flame+' pixels)');
+    }
+    // On the approach, in daylight and after the Canvas water turns translucent.
+    for (const [age,sun] of [[-12,.84],[6.75,.43],[8.15,.84]]) {
+      await page.evaluate(([t,s])=>window.breakerFire(t,s),[age,sun]);
+      const {data,width}=PNG.sync.read(await page.screenshot());
+      const hot=new Set(), amber=new Set();
+      for (let i=0;i<data.length;i+=4) {
+        const r=data[i],g=data[i+1],b=data[i+2];
+        if (r<210 || r-b<80 || g-b<14) continue;
+        if (g>180) hot.add((i/4)%width);
+        if (g<145) amber.add((i/4)%width);
+      }
+      assert.ok(hot.size>width*.28 && amber.size>width*.28,
+        `${engine} fire at ${age}s spans ${hot.size} hot and ${amber.size} orange columns`);
     }
     assert.deepEqual(errors,[]);
     await page.close();

@@ -362,7 +362,7 @@ export class CanvasScene {
             r=(1-flash)*(1.22*r+8)+245*flash;
             g=(1-flash)*(1.22*g+36)+255*flash;
             bl=(1-flash)*(1.22*bl+29)+240*flash;
-          } else if ((night || game) && z>=-.5 && !screenMark) {
+          } else if ((night || game) && z>=-.5 && !screenMark && !(smoke && smokeColor[0]-smokeColor[2]>=.06)) {
             r*=1-.31*night; g*=1-.25*night; bl*=1-.085*night;
             if (stonePaint) { r+=glow[0]; g+=glow[1]; bl+=glow[2]; }
           }

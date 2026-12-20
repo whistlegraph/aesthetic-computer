@@ -210,9 +210,34 @@ function firePixel(time, daylight, u, y, out) {
   return out;
 }
 
+// The next band follows the breaker from 24 seconds before impact. The
+// signed height runs down the water below zero and up the flame above it.
+const WAVE_PHASE = FIRE_PHASE + 32;
+export const waveFireMark = age => -8 - (WAVE_PHASE+24)*24 - Math.floor(age*24) - .5;
+
+function wavePixel(t, u, v, out) {
+  const x=(u-.5)*128, h=Math.abs(v);
+  const curl=Math.sin(1.7*x+6*h-3*t)+.5*Math.sin(3.1*x-9*h+6*t);
+  const w=x+(.04+.24*h)*curl;
+  const fold=Math.sin(5.2*w-6*h+3*t+1.3*curl);
+  const lick=Math.sin(11.3*w-15*h+9*t+1.5*fold);
+  const spark=Math.sin(26*w-37*h+22*t+2.4*lick);
+  const flow=.27*curl+.41*fold+.23*lick+.09*spark;
+  const fuel=.81+.36*flow-h*(v<0 ? 3.6+.48*spark : 1.68-.52*flow);
+  const hot=Math.min(1,Math.max(0,fuel*1.32));
+  const glow=(1-h)**4*(.86+.25*flow);
+  const alpha=(1-Math.exp(-5*hot-1.8*glow))*Math.min(1,Math.max(0,(1-h)*8));
+  out[0]=1;
+  out[1]=Math.min(1,.105+.14*glow+1.04*hot*hot);
+  out[2]=.019+.58*hot**5;
+  out[3]=alpha<.013 ? 0 : alpha;
+  return out;
+}
+
 // Software counterpart of the two lens fragments. The rasterizer supplies the
 // same interpolated local coordinates and performs its regular scene depth test.
 export function cloudPixel(t, strength, x, y, pixelX, pixelY, out) {
+  if (t >= WAVE_PHASE) return wavePixel(t-WAVE_PHASE-24,x,y,out);
   if (t >= FIRE_PHASE) return firePixel(t-FIRE_PHASE,strength,x,y,out);
   x *= 2; y *= 2;
   const bend = Math.sin(x * 3.1 + y * 1.8 + t * .63);
@@ -244,6 +269,25 @@ export function cloudShader(wgsl) {
     ${f} code = -mark - 8.;
     ${f} t = floor(code) / 24.;
     ${f} strength = clamp((fract(code) - .125) / .75, 0., 1.);
+    if (t >= ${WAVE_PHASE}.) {
+      ${f} age = t - ${WAVE_PHASE+24}.;
+      ${f} x = (p.x-.5)*128.;
+      ${f} h = abs(p.y);
+      ${f} curl = sin(1.7*x+6.*h-3.*age)+.5*sin(3.1*x-9.*h+6.*age);
+      ${f} w = x+(.04+.24*h)*curl;
+      ${f} fold = sin(5.2*w-6.*h+3.*age+1.3*curl);
+      ${f} lick = sin(11.3*w-15.*h+9.*age+1.5*fold);
+      ${f} spark = sin(26.*w-37.*h+22.*age+2.4*lick);
+      ${f} flow = .27*curl+.41*fold+.23*lick+.09*spark;
+      ${f} fuel = .81+.36*flow-h*mix(3.6+.48*spark,1.68-.52*flow,step(0.,p.y));
+      ${f} hot = clamp(fuel*1.32,0.,1.);
+      ${f} glow = (1.-h)*(1.-h)*(1.-h)*(1.-h)*(.86+.25*flow);
+      ${f} opacity = (1.-exp(-5.*hot-1.8*glow))*clamp(8.*(1.-h),0.,1.);
+      // Sparse coverage on the fringe leaves the sky and mist depth intact.
+      ${f} noise = fract(52.9829189 * fract(dot(floor(pixel), ${vec2}(.06711056, .00583715))));
+      if (opacity < .04 + .14*noise) { return ${vec4}(0.); }
+      return ${vec4}(1., min(1.,.105+.14*glow+1.04*hot*hot),.019+.58*hot*hot*hot*hot*hot,max(.16,opacity));
+    }
     if (t >= ${FIRE_PHASE}.) {
       ${f} phase = (t - ${FIRE_PHASE}.) * .19634954;
       ${f} h = p.y;

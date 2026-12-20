@@ -109,3 +109,23 @@ test('the offshore fire has an emissive base and a cooler plume that thins downw
   assert.equal(at(0,-.33,.6)[3],0);
   assert.notDeepEqual(at(.33,.2,.6), smoke);
 });
+
+test('the burning wave has a hot core, a moving orange fringe and fading light on the water', async()=>{
+  const {waveFireMark,cloudPixel}=await import('../smoke.mjs');
+  const sample=(age,u,h)=>{
+    const code=-waveFireMark(age)-8;
+    return cloudPixel(Math.floor(code)/24,(code%1-.125)/.75,u,h,0,0,[]);
+  };
+  for (const age of [-18,-.1,0,7.5,9.5]) {
+    const core=sample(age,.5,0);
+    assert.ok(core[0]>.95 && core[1]>.55 && core[2]<.65 && core[3]>.95);
+    for (const h of [-1,1]) assert.equal(sample(age,.5,h)[3],0);
+    const glow=sample(age,.5,-.4);
+    assert.ok(glow[0]>glow[1] && glow[1]>glow[2] && glow[3]>0 && glow[3]<.6);
+    const row=t=>Array.from({length:80},(_,i)=>sample(t,.4+i/400,.45));
+    const edge=row(age);
+    assert.ok(edge.some(p=>p[3]>.85) && edge.some(p=>p[3]<.25));
+    assert.notDeepEqual(edge,row(age+.25));
+    assert.deepEqual(edge,row(age));
+  }
+});
