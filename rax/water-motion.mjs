@@ -87,14 +87,14 @@ export class WaterMotion {
     this.particles.push({x,y,z,size,vx,vz,vy:.22+size*16,life:2.8,air:true});
   }
 
-  seed(age) {
-    const rand = this.random, flow = drainStrength(age);
+  seed(wash) {
+    const age = wash.age, rand = this.random, flow = drainStrength(age);
     const a = turn*rand(), radius = Math.min(11.5,washRadius(age));
     // The intake entrains short clusters of air near the surface.
     const inlet = rand()<.45*flow;
     const r = inlet ? DRAIN_RADIUS+.18+1.7*rand() : radius*(rand()<.36 ? rand() : Math.sqrt(rand()));
     const x = Math.sin(a)*r, z = Math.cos(a)*r;
-    const level = bowlSurface(age,x,z), floor = bowlHeight(x,z,WALK.inner);
+    const level = bowlSurface(wash,x,z), floor = bowlHeight(x,z,WALK.inner);
     if (level-floor < .055) return;
     const size = Math.min(.014+.045*rand()**2,(level-floor)*.28);
     const y = floor + size + (level-floor-2*size)*(inlet ? 1-rand()**2 : rand());
@@ -116,7 +116,7 @@ export class WaterMotion {
       this.bodies.clear();
       this.births = 0;
       dt = 0;
-      if (course && age>WASH_AT-1 && age<WASH_END) for(let i=0;i<230;i++) this.seed(age);
+      if (course && age>WASH_AT-1 && age<WASH_END) for(let i=0;i<230;i++) this.seed(course.wash);
     }
     if (this.wake) {
       if (!course || !bowlLevel(age) || this.wake.life<=0) this.wake = null;
@@ -142,7 +142,7 @@ export class WaterMotion {
       if (p.life<=0) continue;
       if (p.air) {
         const deck = course && p.y>=0;
-        const current = flow && deck && drainCurrent(age,p.x,p.z);
+        const current = flow && deck && drainCurrent(course.wash,p.x,p.z);
         p.vx *= drag;
         p.vz *= drag;
         p.x += ((current?.x || 0)+p.vx+.06*Math.sin(9*p.life+p.z))*dt;
@@ -196,7 +196,7 @@ export class WaterMotion {
       this.births += dt*(135+100*flow);
       while (this.births>=1) {
         this.births--;
-        this.seed(age);
+        this.seed(course.wash);
       }
     }
   }

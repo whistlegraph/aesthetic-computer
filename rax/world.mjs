@@ -710,7 +710,7 @@ export function wadeWeight(depth) {
 // A board can float in water too shallow to swim in. Allow for rounded
 // snapshots and a tick of receding water when testing the deck height.
 const deckAfloat = (sea, x, y, z) => sea &&
-  Math.max(0, y - CFG.eyeHeight) <= boardWaterline(sea.wash.age, x, z) + .02;
+  Math.max(0, y - CFG.eyeHeight) <= boardWaterline(sea.wash, x, z) + .02;
 
 // A broad box finds nearby ledges. A cut stone only catches a foot over
 // one of its visible triangles, including on its points and petals.
@@ -1033,7 +1033,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     // Apply drag relative to the water before pmove handles collisions.
     // Its velocity lerp multiplies the incoming velocity by hVelDecay.
     const inside = body.y >= 0 && Math.hypot(body.x,body.z) < half;
-    const current = inside ? drainCurrent(sea.wash.age,body.x,body.z) : seaCurrent(sea,body.x,body.z);
+    const current = inside ? drainCurrent(sea.wash,body.x,body.z) : seaCurrent(sea,body.x,body.z);
     if (player.boat && !inside) {
       // Carve downhill on the swell. The breaking front carries the rider inward.
       const slope = {};
@@ -1233,7 +1233,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const outside = slab?.ship && (next.y < 0 || Math.hypot(next.x,next.z) > half);
   const washedOff = skating && !outside && deckAfloat(sea, next.x, next.y, next.z);
   const level = sea && !outside && (!riding || washedOff) && !next.balloon && !next.skyEntry
-    ? bowlSurface(sea.wash.age,next.x,next.z) : -Infinity;
+    ? bowlSurface(sea.wash,next.x,next.z) : -Infinity;
   let bed = level > 0 ? Math.max(floor,bowlHeight(next.x,next.z,slab.round)) : 0;
   // The submerged petal is shallow footing from above. A swimmer under
   // its rim still swims, and a jumper can leave it on a normal arc.
@@ -1247,7 +1247,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const inBowl = level > bed + swimDepth;
   // Catch the last few centimetres of buoyancy lag on the bank or
   // falling tide. A deliberate leap still follows its airborne arc.
-  if (player.swimming && level > 0 && !inBowl && next.vy <= 0 && next.y <= bed + eyeHeightOf(next) + .12) {
+  // (A hand's width: the pool also falls away as the bowl rolls.)
+  if (player.swimming && level > 0 && !inBowl && next.vy <= 0 && next.y <= bed + eyeHeightOf(next) + .2) {
     next.y = bed + eyeHeightOf(next);
     next.vy = 0;
     next.onGround = true;

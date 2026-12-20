@@ -693,19 +693,19 @@ test('a wave unseats the rider, floats the board and leaves it rideable after dr
 });
 
 test('prediction rejects a floating deck in the shallows and allows jumping over water', async () => {
-  const {boardWaterline} = await import('../bowl-ship.mjs');
+  const {boardWaterline, voyage} = await import('../bowl-ship.mjs');
   const epoch = Date.UTC(2026,11,13)/1000;
   const board = ['skateboard-1',3,CFG.eyeHeight,0,0,-1,-1];
   const cmd = {yaw:0,pitch:0,buttons:0,fwd:1,right:0};
   const step = (p,age,bike=false) => move(p,{...cmd,bike},[],0,roof,false,null,H,board,null,epoch+age);
   const rider = step(body(3,0),5,true);
   assert.ok(rider.bike);
-  board[2] += boardWaterline(10,3,0);
+  board[2] += boardWaterline(voyage(epoch+10).wash,3,0);
   assert.ok(!step(body(3,0),10,true).bike);
   assert.ok(!step(rider,10).bike);
   const airborne = step({...rider,y:CFG.eyeHeight+4,onGround:false,vy:-1},15);
   assert.ok(airborne.bike);
-  const landing = step({...airborne,y:CFG.eyeHeight+2.45},15);
+  const landing = step({...airborne,y:CFG.eyeHeight+boardWaterline(voyage(epoch+15).wash,airborne.x,airborne.z)-.02},15);
   assert.ok(!landing.bike && !landing.monowheel);
 });
 

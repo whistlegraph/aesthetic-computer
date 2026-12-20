@@ -462,7 +462,7 @@ function centre(kind, wash, i, n, age) {
   const out = smooth((age - begin - HOP) / SETTLE);
   x = sin * LAND + (x - sin * LAND) * out; z = cos * LAND + (z - cos * LAND) * out;
   leap *= out;
-  const floor = bowlHeight(x, z, WALK.inner), top = bowlSurface(age, x, z);
+  const floor = bowlHeight(x, z, WALK.inner), top = bowlSurface({age, slope:wash.slope}, x, z);
   let y;
   if (Number.isFinite(top) && top - floor > .12) {
     const room = top - floor;

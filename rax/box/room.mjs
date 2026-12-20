@@ -127,6 +127,8 @@ export class Pool {
   draw(host,p,age,cycle) {
     const course=voyage(Date.UTC(2026,11,13)/1000+age);
     course.wash.cycle=cycle;
+    // The box stands on a table, not at sea: its pool lies level.
+    delete course.wash.slope;
     const ink=poolInk(cycle)[1];
     p.draw(this.basin);
     p.draw(bowlTrampolineMat(),0,.002,0);

@@ -47,7 +47,7 @@ function washPaint(paint, p, point, nozzle) {
 }
 import { BOWL_COURT, bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
-import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline } from './bowl-ship.mjs';
+import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline, poolLean } from './bowl-ship.mjs';
 import { clock, skyOf, skyAt } from './sky.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
@@ -684,9 +684,9 @@ export class Match {
 
   // Released decks coast on the water independently of incoming wave cargo.
   stepLooseSkims(course) {
-    const age = course.wash.age;
+    const wash = course.wash;
     this.looseSkims = this.looseSkims.filter(it => {
-      if (it.offshore ? this.tick >= it.expires : !bowlLevel(age)) return false;
+      if (it.offshore ? this.tick >= it.expires : !bowlLevel(wash.age)) return false;
       const x = it.x + it.vx*DT, z = it.z + it.vz*DT;
       if (it.offshore) {
         if (Math.hypot(x,z) > this.half || it.y < 0) {
@@ -697,13 +697,13 @@ export class Match {
         it.vx *= .90;
         it.vz *= .90;
       } else {
-        if (Number.isFinite(bowlSurface(age,x,z))) {
+        if (Number.isFinite(bowlSurface(wash,x,z))) {
           it.x = x;
           it.z = z;
         } else {
           it.vx = it.vz = 0;
         }
-        const level = bowlSurface(age,it.x,it.z);
+        const level = bowlSurface(wash,it.x,it.z);
         if (Number.isFinite(level)) it.y = level;
       }
       return true;
@@ -712,23 +712,24 @@ export class Match {
 
   // Resolve pickups and mounts first. Float the rest, then slow the spiral
   // at the grate so loose gear leaves the jumping surface clear.
-  drainDrops(age) {
-    const level = bowlLevel(age);
+  drainDrops(wash) {
+    const age = wash.age, level = bowlLevel(age);
     if (!level) { this.skim = null; return; }
     const flow = drainStrength(age);
     const sweep = (item, board) => {
       // The incoming wave already sets the height as cargo clears the bank.
       if (item.drifting) return;
       const base = board ? CFG.eyeHeight : 0;
-      const y = item.y - base;
-      if (y < -.5 || y > level + .1 || item.backAt || item.awayUntil ||
-          bowlHeight(item.x,item.z,this.half) >= level) return;
+      // The pool stands higher on the low side of a rolling bowl.
+      const y = item.y - base, top = level + poolLean(wash,item.x,item.z);
+      if (y < -.5 || y > top + .1 || item.backAt || item.awayUntil ||
+          bowlHeight(item.x,item.z,this.half) >= top) return;
       if (board) delete item.coast;
       else {
         item.vx *= .90;
         item.vz *= .90;
       }
-      const current = drainCurrent(age,item.x,item.z);
+      const current = drainCurrent(wash,item.x,item.z);
       if (current) {
         const r = Math.hypot(item.x,item.z);
         const dt = DT * clamp((r - DRAIN_RADIUS - (board ? .65 : .08))*3,0,1);
@@ -739,8 +740,8 @@ export class Match {
         if (board) item.yaw -= current.turn*dt*180/Math.PI;
       }
       const bed = bowlHeight(item.x,item.z,this.half);
-      const water = board ? boardWaterline(age,item.x,item.z) :
-        bowlSurface(age,item.x,item.z) - floatDepth(item);
+      const water = board ? boardWaterline(wash,item.x,item.z) :
+        bowlSurface(wash,item.x,item.z) - floatDepth(item);
       item.vy = 0;
       item.y = base + Math.max(bed,water);
     };
@@ -1269,11 +1270,11 @@ export class Match {
     this.rockets = this.rockets.filter(r=>!isLauncher(r.weaponId));
     // A rocket crosses the space between hands at the panel in under a
     // tenth of a second. Give each player half a second to dodge instead.
-    const age=tide(this.now()/1000).age;
+    const {wash}=voyage(this.now()/1000);
     holders.forEach((seat,i)=>{
       const p=clearFootwork(this.seats[seat].player);
       const x=i ? 7.5 : -7.5, z=0;
-      Object.assign(p,{x,z,y:Math.max(eyeHeightOf(p),bowlSurface(age,x,z)+.48),
+      Object.assign(p,{x,z,y:Math.max(eyeHeightOf(p),bowlSurface(wash,x,z)+.48),
         yaw:i ? 270 : 90,pitch:0,vx:0,vy:0,vz:0,onGround:!p.swimming,sitting:false});
       Object.assign(this.held(seat),this.hand(p),{ammo:ROCKET_CLIP,ready:this.tick+SCHEME_LEAD,shotAt:null});
     });
@@ -1398,7 +1399,7 @@ export class Match {
       it.x=x-5.2*t*Math.sin(bearing);
       it.z=z-5.2*t*Math.cos(bearing);
       // Launch above the full pool and settle on the current waterline.
-      const surface=bowlSurface(tide(this.now()/1000).age,it.x,it.z);
+      const surface=bowlSurface(voyage(this.now()/1000).wash,it.x,it.z);
       const floor=Math.max(0,surface-floatDepth(it));
       it.y=y+(floor-y)*t+14*t*(1-t);
       if (age<WING_POP_TICKS) return true;
@@ -3184,7 +3185,7 @@ export class Match {
       this.stepBullets();
       this.stepBikes(seaSeconds);
       if (seaSeconds != null && this.stageScheme === 'practice')
-        this.drainDrops(tide(seaSeconds).age);
+        this.drainDrops(front);
       if (this.waves) this.stepHeads();
       if (officePlayers.length) {
         this.officePatrol.step(officePlayers, this.tick, this.officeCover, (soldier, p, dir) => {

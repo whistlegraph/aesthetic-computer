@@ -24,7 +24,7 @@ test('swim out over the bank, plant both feet, wade and walk clear without falli
     const age = 15+i*DT;
     p = step(p,i,age);
     const bed = bowlHeight(p.x,p.z,STAGE_HALF);
-    const depth = bowlSurface(age,p.x,p.z)-bed;
+    const depth = bowlSurface(voyage(epoch+age).wash,p.x,p.z)-bed;
     if (p.swimming) {
       assert.ok(depth>1.22);
       seen.add('swim');
@@ -43,8 +43,9 @@ test('the same forward input speeds up as the water drains',()=>{
     for (let i=0;i<36;i++) p = step(p,i,age);
     assert.equal(!!p.swimming,age===15);
     assert.equal(p.onGround,age!==15);
-    return p.vz;
-  });
+    // The pool leans with the roll, so order the runs by the water actually underfoot.
+    return {vz:p.vz, depth:Math.max(0,deckWaterLevel(voyage(epoch+age),p.x,p.z))};
+  }).sort((a,b)=>b.depth-a.depth).map(run=>run.vz);
   assert.ok(speeds.every((s,i)=>!i || s>speeds[i-1]),speeds.join(', '));
   assert.ok(speeds.at(-1)>10);
 });

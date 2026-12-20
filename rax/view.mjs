@@ -4739,7 +4739,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     ledges = scheme?.ledges || null;
     start = performance.now(),
       now = start;
-    bowlDye.advance(now,course?.wash.age ?? 0);
+    bowlDye.advance(now,course?.wash ?? 0);
     waterMotion.advance(now,roomKey,course,contactLevel,onSplash,onBubbles);
     if (course || Number.isFinite(waterLevelIn(roomKey))) {
       for (const [index,p] of players.entries()) waterMotion.body(index,index===seat && me ? me : p);

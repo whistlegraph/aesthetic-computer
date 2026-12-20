@@ -2,7 +2,7 @@
 import { OCEAN_SURFACE } from './skin.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
 import { fireColumn, waveFireMark } from './smoke.mjs';
-import { FULL_AT, DRAIN_AT, DYE_AT, DYE_X, DYE_SIZE, SHIP_SEA, arrival, frontHeight, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, bowlSurface, drainStrength, drainCurrent, drainSurface, DRAIN_RADIUS, matOpening, washRadius, WASH_END } from './bowl-ship.mjs';
+import { FULL_AT, DRAIN_AT, DYE_AT, DYE_X, DYE_SIZE, SHIP_SEA, arrival, frontHeight, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, bowlSurface, drainStrength, drainCurrent, drainSurface, drainShare, DRAIN_RADIUS, matOpening, washRadius, WASH_END } from './bowl-ship.mjs';
 import { SprayCloud, sprayPeriod } from './spray-particles.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
@@ -22,6 +22,8 @@ const shade=t=>water[Math.max(0,Math.min(water.length-1,Math.floor(t)))];
 const funnel=[.23,.53,.93,1.33,1.73,2.13,2.53].map(d=>DRAIN_RADIUS+d);
 const court=[0,...[.1,.22,.36,.52,.68,.84].map(k=>k*DRAIN_RADIUS),DRAIN_RADIUS,...funnel,...[6,7.6,9].filter(r=>r>funnel.at(-1)+.3),...bowlRings(WALK.inner).slice(1),15,WALK.outer];
 const heights=court.map(r=>r>WALK.inner?WALK.y:bowlHeight(r,0,WALK.inner));
+// Each ring's level pool and how much of a lean reaches it, refilled every frame.
+const profile=new Float64Array(court.length), share=new Float64Array(court.length);
 export { WASH_END };
 
 // A deterministic palette of CSS named colours. Keep the same dye for
@@ -207,7 +209,8 @@ export class BowlDye {
     for (let i=Math.floor(x);i<=Math.ceil(x);i++) for (let j=Math.floor(z);j<=Math.ceil(z);j++)
       this.add(this.grid,i,j,pigment,dose*(1-Math.abs(x-i))*(1-Math.abs(z-j)));
   }
-  advance(now, age) {
+  advance(now, wash) {
+    const age = wash.age ?? wash;
     if (this.at===null || now<this.at || now-this.at>3000 || bowlLevel(age)<=.05) {
       this.grid.clear();
       this.at=now;
@@ -222,8 +225,8 @@ export class BowlDye {
       const next=new Map();
       for (const cell of this.grid.values()) {
         const [,,,,x,z]=cell;
-        if (cell[3]<.002 || !Number.isFinite(bowlSurface(age,x,z))) continue;
-        const flow=drainCurrent(age,x,z);
+        if (cell[3]<.002 || !Number.isFinite(bowlSurface(wash,x,z))) continue;
+        const flow=drainCurrent(wash,x,z);
         const dx=Math.tanh(flow?.x || 0)*dt, dz=Math.tanh(flow?.z || 0)*dt;
         this.add(next,x,z,cell,retain-4*spread-Math.abs(dx)-Math.abs(dz));
         this.add(next,x+1,z,cell,spread+Math.max(0,dx));
@@ -266,7 +269,7 @@ export class BowlDye {
     return this;
   }
   pigment(wash,x,y,z) {
-    if (!wash || !(y>0) || !Number.isFinite(bowlSurface(wash.age,x,z))) return 0;
+    if (!wash || !(y>0) || !Number.isFinite(bowlSurface(wash,x,z))) return 0;
     const ink=pipeInk(wash,x,z,0);
     return this.grid.size ? this.shade(x,z,ink) : ink;
   }
@@ -530,7 +533,13 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
   const level=bowlLevel(t);
   const remaining=Math.max(0,Math.min(1,(WASH_END-t)/8));
   const radius=washRadius(t), flow=drainStrength(t);
-  const profile=court.map(r=>drainSurface(t,r));
+  // The pool leans with the world's gravity (bowl-ship.mjs poolSlope), so
+  // each spoke has its own waterline: high on the low bank, dry on the high.
+  const slope=course.wash.slope, leanX=slope ? slope[0] : 0, leanZ=slope ? slope[1] : 0;
+  for(let j=0;j<court.length;j++) {
+    profile[j]=drainSurface(t,court[j]);
+    share[j]=court[j]<=WALK.inner ? drainShare(t,court[j]) : 0;
+  }
 
   let prev;
   for(let i=0;i<=96;i++) {
@@ -549,10 +558,10 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
       const along=r*Math.cos(a), age=t-arrival(along);
       const edge=t<13 ? Math.exp(-((age-.42)**2)/.13) : 0;
       const retreat=smooth((radius+.5-r)/.65);
-      const fill=profile[j];
+      const lean=(leanX*u+leanZ*v)*share[j];
       // Once the crest has passed, the banks emerge where the actual
       // waterline meets the stone. Cap small waves in the last thin film.
-      const surface=t<13 ? frontHeight(t,along,h,level) : fill;
+      const surface=t<13 ? frontHeight(t,along,h,level+lean) : profile[j]+lean;
       const chop=Math.min(.012*remaining,Math.max(0,surface-h)*.18)*ripples;
       const wave=wake && surface>h ? Math.max(-.22,Math.min(.22,wake.sample(u,v))) : 0;
       const y=(surface+chop+wave*Math.min(1,(surface-h)*4))*retreat+(h-.04)*(1-retreat);

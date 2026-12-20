@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../match.mjs';
 import { STAGE_HALF, slabOf, HZ } from '../world.mjs';
-import { WASH_AT, WASH_END, voyage, waterSurface } from '../bowl-ship.mjs';
+import { WASH_AT, WASH_END, voyage, waterSurface, bowlSurface } from '../bowl-ship.mjs';
 
 function pool() {
   const m = new Match();
@@ -42,7 +42,8 @@ test('jumping off leaves the same floating skimboard for another swimmer', () =>
   const [loose] = decks();
   assert.equal(loose.id,wave.id);
   assert.equal(loose.holder,-1);
-  assert.ok(Math.abs(loose.y-2.55)<.01);
+  // It floats on the leaning pool, not at the level of a still one.
+  assert.ok(Math.abs(loose.y-bowlSurface(voyage(m.now()/1000).wash,loose.x,loose.z))<.01);
   assert.ok(Math.hypot(loose.x-jump.x,loose.z-jump.z)<.5);
   const other = swimmer(loose.x,loose.z);
   assert.ok(step(other,1).boat);

@@ -2,7 +2,7 @@ import { OCEAN_SURFACE } from './skin.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { WALK } from './bowl-walk.mjs';
-import { bowlHeight } from './skate-bowl.mjs';
+import { bowlHeight, BOWL_COURT } from './skate-bowl.mjs';
 
 // One texel per metre, centred on the grate with a clear border.
 export const DYE_LAYER = BANK_LAYER - 1, DYE_SIZE = 32;
@@ -98,21 +98,47 @@ export const matOpening = age => age < DRAIN_AT
 // Draw down the centre all the way to the slotted rim. Beyond the
 // funnel, keep the shallower vortex that drives the rotating current.
 const head = (level, flow) => Math.min(.32, level*.16)*flow*flow;
-export function drainSurface(age, r) {
+// The share of the pool left standing at a radius once the mat opens.
+export const drainShare = (age, r) => age <= DRAIN_AT ? 1
+  : 1 - matOpening(age)*(1-smooth((r-DRAIN_RADIUS)/2.15));
+// `lean` is the height the tilted pool adds at this point (poolLean).
+export function drainSurface(age, r, lean = 0) {
   const level = bowlLevel(age);
-  if (age <= DRAIN_AT) return level;
-  const pool = level - head(level, drainStrength(age))/(1 + r*r/(core*core));
-  return pool * (1 - matOpening(age)*(1-smooth((r-DRAIN_RADIUS)/2.15)));
+  if (age <= DRAIN_AT) return level + lean;
+  const pool = level + lean - head(level, drainStrength(age))/(1 + r*r/(core*core));
+  return pool * drainShare(age, r);
 }
+
+// The pool settles to the world's gravity, not to the deck: its surface
+// is the sea's level plane seen from the tilted bowl. The water arrives
+// a moment after the deck moves, so it is the plane of POOL_LAG ago.
+// A plane through the centre adds as much as it takes away over any
+// disc about the centre, so the bowl holds the same water at any tilt.
+// It may not stand above the lip, nor leave the court dry at its edge.
+export const POOL_LAG = .35;
+export function poolSlope(up, rates, age) {
+  const level = bowlLevel(age);
+  if (!level) return [0,0];
+  const x = -(up[0]-POOL_LAG*rates[0])/up[1], z = -(up[2]-POOL_LAG*rates[2])/up[1];
+  const limit = Math.min(drainSurface(age,BOWL_COURT)/BOWL_COURT, (WALK.y-level)/WALK.inner);
+  const steep = Math.hypot(x,z), k = steep > limit ? Math.max(0,limit)/steep : 1;
+  return [x*k, z*k];
+}
+// Every reader takes the wash of a course. A bare age is a level pool,
+// for a caller with a clock and no deck under it.
+const ageOf = wash => wash.age ?? wash;
+// The height the lean adds at a point of the pool. None past the lip.
+export const poolLean = (wash, x, z) => wash.slope && x*x+z*z < WALK.inner*WALK.inner
+  ? wash.slope[0]*x + wash.slope[1]*z : 0;
 
 // Water retained above the marble. The outer sea never leaks up through
 // dry deck, even when a swell passes the rim.
-export function bowlSurface(age, x, z) {
-  const level = bowlLevel(age);
-  if (!level) return -Infinity;
+export function bowlSurface(wash, x, z) {
+  const age = ageOf(wash);
+  if (!bowlLevel(age)) return -Infinity;
   const r = Math.hypot(x,z);
   if (r >= WALK.inner || r >= washRadius(age)) return -Infinity;
-  const y = drainSurface(age, r);
+  const y = drainSurface(age, r, poolLean(wash,x,z));
   return y > bowlHeight(x,z,WALK.inner) ? y : -Infinity;
 }
 
@@ -143,21 +169,22 @@ export function deckWaterLevel(course,x,z) {
     if (!depth) return -Infinity;
     return (r>WALK.inner ? WALK.y : bowlHeight(x,z,WALK.inner))+depth;
   }
-  const fill = bowlSurface(age,x,z);
+  const fill = bowlSurface(course.wash,x,z);
   if (age < 4 || age >= 13) return fill;
   const r = Math.hypot(x,z);
   if (r >= WALK.outer) return -Infinity;
   const bed = r > WALK.inner ? WALK.y : bowlHeight(x,z,WALK.inner);
-  const y = frontHeight(age,x*Math.sin(angle)+z*Math.cos(angle),bed,bowlLevel(age));
+  // The pool leans as it fills. The sheet on the walk does not.
+  const y = frontHeight(age,x*Math.sin(angle)+z*Math.cos(angle),bed,bowlLevel(age)+poolLean(course.wash,x,z));
   return y > bed ? y : -Infinity;
 }
 
 // A loose deck floats with its wheels just below the surface.
-export const boardWaterline = (age,x,z) => bowlSurface(age,x,z) - .08;
+export const boardWaterline = (wash,x,z) => bowlSurface(wash,x,z) - .08;
 
-export function drainCurrent(age,x,z) {
-  const flow = drainStrength(age);
-  if (!flow || !Number.isFinite(bowlSurface(age,x,z))) return null;
+export function drainCurrent(wash,x,z) {
+  const age = ageOf(wash), flow = drainStrength(age);
+  if (!flow || !Number.isFinite(bowlSurface(wash,x,z))) return null;
   const r = Math.hypot(x,z);
   // Converging flow accelerates toward the outlet, then turns downward
   // inside the grate. Neither component is singular at the centre.
@@ -299,6 +326,7 @@ function adrift(t) {
   const sway=[dx*ca-dz*sa,dz*ca+dx*sa];
   const rx=a.vx+f*(b.vx-a.vx), rz=a.vz+f*(b.vz-a.vz);
   const rates=[rx*ca-rz*sa,a.vy+f*(b.vy-a.vy),rz*ca+rx*sa];
+  wash.slope=poolSlope(up,rates,wash.age);
   const meteor=meteorPass(wash);
   const surge=meteor && meteor.dt>=0 ? meteor : undefined;
   return {meteor,surge,spin,drift,sway,heave:-lift,pitch,roll,right,up,forward,wash,waves,rates,

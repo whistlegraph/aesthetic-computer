@@ -900,13 +900,14 @@ test('an equipped winner keeps their pair and another player can claim the drop'
   assert.equal(partner.player.wings,WINGS.hp);
 });
 
-test('a swimmer can collect the floating drop, even if the winner has left',()=>{
+test('a swimmer can collect the floating drop, even if the winner has left',async()=>{
   const {match,seat,other,partner,id}=finishWithPartner();
   match.leave(seat);
   match.now=()=>dry+20000;
   for(let i=0;i<WING_POP_TICKS+HZ;i++) match.step();
   const bag=match.items.get(id);
-  assert.ok(Math.abs(bag.y-(bowlLevel(20)-.04))<.01);
+  const {voyage,bowlSurface}=await import('../bowl-ship.mjs');
+  assert.ok(Math.abs(bag.y-(bowlSurface(voyage(match.now()/1000).wash,bag.x,bag.z)-.04))<.01);
   Object.assign(partner.player,{x:bag.x,z:bag.z,y:bag.y+.5,swimming:true,onGround:false});
   match.stepItems();
   assert.equal(bag.wearer,-1);
