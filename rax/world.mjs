@@ -588,8 +588,8 @@ function climbFacade(slab, player, next, cmd, feet) {
 
 // Stand back from the middle along the seat's yaw, so every spawn faces in.
 // Seats past the first eight take an inner ring, turned half a step.
-// 🤸 Round the mat, not on it (2026-12-06, @jeffrey: "yeah go ahead"): on the bare roof every arrival was the middle, which is now the cloth — a first jump was a trampoline's, the eye sat low, and two on one screen stood inside each other. A seat stands on the stone a mat's width from the middle, facing in at the mat and whoever else has arrived; the second eight a step and a half further out, between them. Server and page both ask here, and a sky drop comes down on the same spot.
-export const BOWL_SPAWN = Object.freeze({ near: 2 * BOWL_TRAMPOLINE.half, far: 2 * BOWL_TRAMPOLINE.half + 1.4 });
+// 🤸 Round the mat, not on it (2026-12-06, @jeffrey: "yeah go ahead"): on the bare roof every arrival was the middle, which is now the cloth — a first jump was a trampoline's, the eye sat low, and two on one screen stood inside each other. A seat stands on the stone 1.8 m out from the mat's rim (a mat's width from the middle, when the mat was half as wide), facing in at the mat and whoever else has arrived; the second eight a step and a half further out, between them. Server and page both ask here, and a sky drop comes down on the same spot.
+export const BOWL_SPAWN = Object.freeze({ near: BOWL_TRAMPOLINE.half + 1.8, far: BOWL_TRAMPOLINE.half + 3.2 });
 export function spawnPoint(seat, half = WORLD) {
   const outer = seat < SPAWN_YAWS.length, bowl = BARE_STAGE && half === STAGE_HALF;
   const yaw = SPAWN_YAWS[seat % SPAWN_YAWS.length] + (outer ? 0 : 22.5);

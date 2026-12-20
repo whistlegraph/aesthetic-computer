@@ -18,7 +18,9 @@ function smooth(t) {
 const point=(a,r,h)=>[Math.sin(a)*r,h,Math.cos(a)*r];
 const water=[0x104555,0x13586b,0x156d80,0x198392,0x2097a2,0x37b4b7,0x66cdd0,0x93ddd8,0xbfeee4,0xe7fff6];
 const shade=t=>water[Math.max(0,Math.min(water.length-1,Math.floor(t)))];
-const court=[0,.28,.65,1.15,DRAIN_RADIUS,2.1,2.4,2.8,3.2,3.6,4,4.4,6,7.6,9,...bowlRings(WALK.inner).slice(1),15,WALK.outer];
+// (The rings follow the drain, whatever the mat's width: evenly inside it, then close together across the funnel beyond its rim: bowl-ship.mjs drainSurface.)
+const funnel=[.23,.53,.93,1.33,1.73,2.13,2.53].map(d=>DRAIN_RADIUS+d);
+const court=[0,...[.1,.22,.36,.52,.68,.84].map(k=>k*DRAIN_RADIUS),DRAIN_RADIUS,...funnel,...[6,7.6,9].filter(r=>r>funnel.at(-1)+.3),...bowlRings(WALK.inner).slice(1),15,WALK.outer];
 const heights=court.map(r=>r>WALK.inner?WALK.y:bowlHeight(r,0,WALK.inner));
 export { WASH_END };
 

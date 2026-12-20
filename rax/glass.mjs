@@ -43,13 +43,14 @@ import { WALK } from './bowl-walk.mjs';
 
 // Where it stands: its middle across (x) and its plane (z), in the room's
 // metres; how wide and how tall the whole of it is, rim and all; how thick;
-// and the rim's breadth. It stands on the court (y 0: skate-bowl.mjs), 4.8 m
-// north of the mat's middle (trampoline.mjs BOWL_TRAMPOLINE), clear of the
-// ring the bodies arrive on (world.mjs BOWL_SPAWN).
-export const GLASS = Object.freeze({ x: 0, z: 4.8, yaw: 66 * Math.PI / 180, w: 4, h: 5, thick: 0.1, rim: 0.08 });
+// and the rim's breadth. It stands on the court (y 0: skate-bowl.mjs), 6.6 m
+// north of the mat's middle (trampoline.mjs BOWL_TRAMPOLINE: its near end a
+// metre off the mat's rim, as it was 4.8 m north of the mat half as wide),
+// clear of the ring the bodies arrive on (world.mjs BOWL_SPAWN).
+export const GLASS = Object.freeze({ x: 0, z: 6.6, yaw: 66 * Math.PI / 180, w: 4, h: 5, thick: 0.1, rim: 0.08 });
 
 // Landscape listening tablet, east of the glass and facing the mat.
-export const BOWL_TABLET = Object.freeze({x:2.83, y:1.17, z:6.04});
+export const BOWL_TABLET = Object.freeze({x:2.83, y:1.17, z:7.84});
 export const STAMPLE_TABLET = Object.freeze({...BOWL_TABLET, x:BOWL_TABLET.x + 1.12});
 export const BEAT_TABLET = Object.freeze({...BOWL_TABLET, x:BOWL_TABLET.x + 2.24});
 export const tabletFeet = [BOWL_TABLET, STAMPLE_TABLET, BEAT_TABLET].map(({x,z}) =>

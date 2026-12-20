@@ -4,7 +4,8 @@ const MAX_IMPACT = 42;
 export const TRAMPOLINE = Object.freeze({ x: 3.6, z: 3.6, half: 2.7, height: 2.55, size: 7 });
 export const TOWER_TRAMPOLINE = Object.freeze({ x: 0, z: 0, half: 14, height: 2.55, size: 7, round: true });
 // 🤸 The bowl's mat (2026-12-06, @jeffrey: "lets put a trampoline in center of bowl right now … it should be built into the bowl so you can skate over it"): sunk in the middle of the court, its rest surface the court's own floor. `flush`: nothing fits under it. `pit`: how far down the floor is under it, to a body on foot (world.mjs move; a wheel rolls over the court as if no mat were there). `ring`: the width of the pad drawn round it, level with the stone. `dip`: how far the cloth can go down, short of the pit's floor.
-export const BOWL_TRAMPOLINE = Object.freeze({ x: 0, z: 0, half: 1.8, height: 0, size: 7, round: true, flush: true, pit: 0.44, ring: 0.14, dip: 0.42,
+// 🫧 Twice as wide and one smooth sheet (2026-12-19, @jeffrey: "can the tramp be smooth shaded now … so it looks really cool when u bounce … like twice the current diameter"). `smooth`: the disk is laid on the lattice without the old creases along its diagonals, and the cloth between nodes is a curve through them where a mat's is flat cells (gridPoint, trampolineHeight), so the feet ride the same rounded dent the light is worked out on (trampoline-props.mjs bowlTrampolineMat).
+export const BOWL_TRAMPOLINE = Object.freeze({ x: 0, z: 0, half: 3.6, height: 0, size: 7, round: true, smooth: true, flush: true, pit: 0.44, ring: 0.14, dip: 0.42,
   // 🌀 Its spring (2026-12-07, @jeffrey: "can we improve the spring on the tamp … longer springiness … more dynmaic wooomp"): softer and less damped than a mat's (Trampoline.step: `tension` between nodes, `stiffness` back to rest, `damping`), a landing that throws the cloth harder (`thump`), and a body that rides it down for longer before it goes (`release` ticks, where a mat's is TRAMPOLINE_TIMING's).
   tension: 72, stiffness: 46, damping: 2.2, thump: 1.5, release: 18,
   // Extra takeoff speed (m/s) fades toward the rail. The return builds on
@@ -56,6 +57,12 @@ function radiusAt(g, x, z) {
 // keeps the ring fixed at every angle and uses the same compact wire format.
 function gridPoint(g, x, z) {
   const dx = x - g.x, dz = z - g.z, side = Math.max(Math.abs(dx), Math.abs(dz));
+  if (g.smooth) {
+    // (The elliptical map of a disk onto a square: the same pinned rim at every angle, round in the middle, and no fold anywhere inside.)
+    const far = Math.max(g.half, Math.hypot(dx, dz)), u = dx / far, v = dz / far, mid = (size - 1) / 2;
+    const arm = (a, b) => (Math.sqrt(Math.max(0, 2 + a*a - b*b + 2*Math.SQRT2*a)) - Math.sqrt(Math.max(0, 2 + a*a - b*b - 2*Math.SQRT2*a))) / 2;
+    return [clamp(mid + mid * arm(u, v), 0, size-1), clamp(mid + mid * arm(v, u), 0, size-1)];
+  }
   const scale = (g.round && side ? Math.hypot(dx, dz) / side : 1) * (size - 1) / (2 * g.half);
   const mid = (size - 1) / 2;
   return [clamp(mid + dx * scale, 0, size-1), clamp(mid + dz * scale, 0, size-1)];
@@ -67,12 +74,18 @@ function displacement(state, i, j) {
   if (!state || i <= 0 || j <= 0 || i >= size - 1 || j >= size - 1) return 0;
   return state.heights ? state.heights[j * size + i] : (state[((j - 1) * (size - 2) + i - 1) * 2] || 0) / 1000;
 }
+// (Catmull-Rom: the curve through four nodes in a row, between the middle two.)
+const curve = (p, q, r, s, t) => q + .5 * t * (r - p + t * (2*p - 5*q + 4*r - s + t * (3*(q - r) + s - p)));
 export function trampolineHeight(state, x, z, geometry = state?.geometry || TRAMPOLINE) {
   const [u, v] = gridPoint(geometry, x, z),
     i = Math.floor(u),
     j = Math.floor(v),
     a = u - i,
     b = v - j;
+  if (geometry.smooth) {
+    const row = (n) => curve(displacement(state, i-1, n), displacement(state, i, n), displacement(state, i+1, n), displacement(state, i+2, n), a);
+    return geometry.height + clamp(curve(row(j-1), row(j), row(j+1), row(j+2), b), -geometry.dip, 0.42);
+  }
   return (
     geometry.height +
     (1 - b) * ((1 - a) * displacement(state, i, j) + a * displacement(state, i + 1, j)) +

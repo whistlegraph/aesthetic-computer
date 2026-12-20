@@ -188,7 +188,9 @@ export function towerTrampolineMat(state = []) {
   return towerMesh;
 }
 // One sheet of muted teal rubber stays in the bowl through every wash.
-const sectors = 40, rings = 8, teal = 0x559b98;
+// (`BOWL_MAT_SIDES`: the straight cuts of its round rim; the court's hole is cut to the same count, view.mjs.)
+const sectors = 64, rings = 16, teal = 0x559b98;
+export const BOWL_MAT_SIDES = sectors;
 function bowlBed(rubber) {
   const g = BOWL_TRAMPOLINE, cloth = g.half - .09, pad = g.half + g.ring;
   const at = (i,r,y=0) => {
@@ -197,12 +199,18 @@ function bowlBed(rubber) {
   };
   // Raxball's rubber shader recognises UVs between -65 and -62. Keep
   // its studs in one continuous sheet across all the seams and bounces.
-  const uv = ([x,,z]) => [-63.5 + (x-g.x)*.8, -63.5 + (z-g.z)*.8];
+  // (The mat is wider than that window: each face is slid back into it by
+  // whole repeats of the studs, RUBBER_REPEAT, which leaves no seam.)
+  const uvs = (...face) => {
+    const slide = (k) => Math.round(face.reduce((sum,p) => sum + (p[k]-(k ? g.z : g.x))*.8, 0)/face.length/RUBBER_REPEAT)*RUBBER_REPEAT;
+    const sx = slide(0), sz = slide(2);
+    return face.map(([x,,z]) => [-63.5 + (x-g.x)*.8 - sx, -63.5 + (z-g.z)*.8 - sz]);
+  };
   const nodes = Array.from({length:rings+1}, (_,n) => Array.from({length:sectors}, (_,i) => at(i,n*cloth/rings)));
   const surface = model(({tri,quad}) => {
     for (let n=1; n<=rings; n++) for (let i=0; i<sectors; i++) {
       const j=(i+1)%sectors, a=nodes[n-1][i], b=nodes[n][i], c=nodes[n][j], d=nodes[n-1][j];
-      const skin=rubber==null ? null : {texture:rubber,uv:[uv(a),uv(b),uv(c),uv(d)]};
+      const skin=rubber==null ? null : {texture:rubber,uv:n===1 ? uvs(a,b,c) : uvs(a,b,c,d)};
       if (n===1) tri(a,b,c,teal,skin);
       else quad(a,b,c,d,teal,skin);
     }
@@ -234,6 +242,16 @@ function bowlBed(rubber) {
   return {rubber,surface,points:[...points.values()]};
 }
 
+// 🫧 Smooth shading (2026-12-19, @jeffrey: "can the tramp be smooth shaded now … so it looks really cool when u bounce"): every corner that meets at a point of the cloth takes the one light, worked out from the cloth's own slope there, so a dent is a rounded bowl of light and shadow with no face showing. `MAT_SUN`: where that light comes from (fixed: the cloth at rest is one flat colour under any sky); `MAT_CONTRAST`: how hard a slope turns it.
+export const RUBBER_REPEAT = 1/15; // (the studs repeat every 1/30 across and 2/30 along: platform-material.mjs ballRubberShader)
+const MAT_SUN = [-.49, .78, .39], MAT_CONTRAST = 2, REACH = .09;
+export function bowlMatLight(state, x, z) {
+  const h = (dx,dz) => trampolineHeight(state,x+dx,z+dz,BOWL_TRAMPOLINE);
+  const y = h(0,0), sx = (h(REACH,0)-h(-REACH,0))/(2*REACH), sz = (h(0,REACH)-h(0,-REACH))/(2*REACH);
+  const facing = (MAT_SUN[1] - sx*MAT_SUN[0] - sz*MAT_SUN[2]) / Math.hypot(sx,1,sz) / MAT_SUN[1];
+  return Math.max(.42, Math.min(1.7, (1 + .3*y) * (1 + MAT_CONTRAST*(facing-1)))); // (a little darker with depth, as it was all there was before; the slope does the rest)
+}
+
 let bed, bowlMesh, bowlKey;
 export function bowlTrampolineMat(state = [], rubber) {
   if (!bed || rubber!==bed.rubber) {
@@ -249,7 +267,7 @@ export function bowlTrampolineMat(state = [], rubber) {
   const mesh=surface.slice(), skin=skinOf(surface);
   if (skin) setSkin(mesh,skin);
   for (const {x,z,vertices} of points) {
-    const y=trampolineHeight(state,x,z,BOWL_TRAMPOLINE), light=1+.65*y;
+    const y=trampolineHeight(state,x,z,BOWL_TRAMPOLINE), light=bowlMatLight(state,x,z);
     for (const i of vertices) {
       mesh[i+1]=y;
       mesh[i+3]*=light;

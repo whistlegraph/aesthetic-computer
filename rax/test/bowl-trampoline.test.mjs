@@ -8,7 +8,7 @@ const { Match } = await import('../match.mjs');
 const { ObjectStore } = await import('../object-store.mjs');
 const { BARE_STAGE, STAGE, STAGE_HALF, CFG, HZ, MAX_PLAYERS, direction, move, spawn, spawnPoint, skyEntry, roofBoxes } = await import('../world.mjs');
 const { Trampoline, BOWL_TRAMPOLINE: mat, trampolineGeometry, trampolineHeight } = await import('../trampoline.mjs');
-const { bowlTrampolineMat } = await import('../trampoline-props.mjs');
+const { bowlTrampolineMat, bowlMatLight, RUBBER_REPEAT } = await import('../trampoline-props.mjs');
 const { skinOf, SKIN_FLOATS } = await import('../skin.mjs');
 const { WASH_AT, DRAIN_AT, WASH_END, SEA_PERIOD, DRAIN_RADIUS, arrival, matOpening, bowlSurface } = await import('../bowl-ship.mjs');
 const { WALK, walkTop } = await import('../bowl-walk.mjs');
@@ -47,7 +47,7 @@ function walker(p, bed = new Trampoline([], mat)) {
 
 test('the round mat fits inside the court', () => {
   assert.deepEqual([mat.x, mat.z, mat.height], [0, 0, 0]);
-  assert.ok(2 * mat.half >= 3 && 2 * mat.half <= 4 && mat.half + mat.ring < BOWL_COURT / 2);
+  assert.ok(2 * mat.half >= 7 && 2 * mat.half <= 8 && mat.half + mat.ring < BOWL_COURT / 2);
   assert.ok(mat.dip < mat.pit && mat.pit < 0.46, 'the pit does not come out under the disc');
   assert.equal(trampolineHeight([], 0, 0, mat), 0);
 });
@@ -66,7 +66,8 @@ test('the open mat is one solid colour across the entire sheet of Raxball rubber
       if (skin[s]!==rubber) continue;
       const u=skin[s+1+2*j],v=skin[s+2+2*j];
       assert.ok(u>-65 && u<-62 && v>-65 && v<-62,'outside the rubber shader range');
-      assert.ok(Math.abs(u+63.5-x*.8)<1e-5 && Math.abs(v+63.5-z*.8)<1e-5);
+      // (slid into the shader's window by whole repeats of the studs: the sheet has no seam)
+      for (const off of [u+63.5-x*.8, v+63.5-z*.8]) assert.ok(Math.abs(off/RUBBER_REPEAT-Math.round(off/RUBBER_REPEAT))<1e-3);
       colors.add(rest.slice(i+3,i+6).join(','));
     }
   }
@@ -90,16 +91,25 @@ test('a bounce shades the rubber and carries its studs down while both rails sta
     assert.equal(dip[i+2],z);
     const y=Math.hypot(x,z)<mat.half-.01 ? trampolineHeight(bed,x,z) : rest[i+1];
     assert.ok(Math.abs(dip[i+1]-y)<1e-6);
-    const shade=1+.65*(y-rest[i+1]);
+    const shade=Math.hypot(x,z)<mat.half-.01 ? bowlMatLight(bed,x,z) : 1;
     for (let k=i+3;k<i+6;k++) assert.ok(Math.abs(dip[k]-rest[k]*shade)<1e-6);
+  }
+  // Smooth: the light turns with the slope of the dent, bright on the side that faces it, and no face shows.
+  const lit=[-1,1].map(s=>bowlMatLight(bed,.03+s*1.1,-.05));
+  assert.ok(bowlMatLight([],1,1)===1 && Math.abs(lit[0]-lit[1])>.15, `the two sides of the dent ${lit}`);
+  const tones=new Map();
+  for (let i=0;i<dip.length;i+=6) if (Math.hypot(dip[i],dip[i+2])<mat.half-.1) {
+    const at=dip[i]+','+dip[i+2], tone=dip[i+3]/rest[i+3];
+    assert.ok(Math.abs((tones.get(at)??tone)-tone)<1e-6, 'every corner at a point of the cloth takes the one light');
+    tones.set(at,tone);
   }
   assert.equal(bowlTrampolineMat([],12),rest);
 });
 
 test('a walker steps on to the mat off the court with no step, and the cloth gives under the feet', () => {
-  const w = walker(body(0, -4));
+  const w = walker(body(0, -mat.half - 2.2));
   let on = null;
-  for (let i = 0; i < 200 && Math.hypot(w.p.x, w.p.z) > 0.2; i++) {
+  for (let i = 0; i < 400 && Math.hypot(w.p.x, w.p.z) > 0.2; i++) {
     const was = w.p;
     w.step({ fwd: 0.4 });
     assert.ok(w.p.onGround && Math.abs(feet(w.p) - feet(was)) < 0.03, `no step at z=${w.p.z.toFixed(2)}`);
@@ -110,7 +120,7 @@ test('a walker steps on to the mat off the court with no step, and the cloth giv
   for (let i = 0; i < 40; i++) w.step();
   assert.ok(feet(w.p) < -0.02 && feet(w.p) > -0.2 && w.p.trampolineBeat.phase === 'ready', 'standing sinks it a little and launches nothing');
   // Off the far side, back on the stone.
-  for (let i = 0; i < 200 && w.p.z < 3; i++) w.step({ fwd: 0.4 });
+  for (let i = 0; i < 400 && w.p.z < mat.half + 1.2; i++) w.step({ fwd: 0.4 });
   assert.ok(w.p.onGround && !w.p.trampoline && feet(w.p) === 0);
 });
 
@@ -197,7 +207,7 @@ test('a seat arrives on the stone round the mat: no two in one place, each facin
   for (const [i, p] of spots.entries()) {
     const r = Math.hypot(p.x, p.z), f = direction(p.yaw);
     assert.deepEqual([p.x, p.z, p.yaw], Object.values(spawnPoint(i, H)), 'the match and the page ask the one function');
-    assert.ok(r >= 2.6 && r > mat.half + mat.ring + CFG.playerRadius && r < BOWL_COURT / 2, `seat ${i} at ${r.toFixed(2)} m`);
+    assert.ok(r >= 2.6 && r > mat.half + mat.ring + CFG.playerRadius && r < BOWL_COURT - 3, `seat ${i} at ${r.toFixed(2)} m`);
     assert.ok(Math.abs(f.x * p.x + f.z * p.z + r) < 1e-3, `seat ${i} looks at the middle`);
     for (const q of spots.slice(0, i)) assert.ok(Math.hypot(p.x - q.x, p.z - q.z) >= 1, `seats ${i} and ${q.seat} apart`);
   }
@@ -540,7 +550,7 @@ test('the mat closes under the next crest, then springs while the outer pool is 
   assert.equal(matOpening(DRAIN_AT),0);
   assert.equal(matOpening(DRAIN_AT+1.25),1);
   assert.equal(bowlSurface(DRAIN_AT+3,mat.half,0),-Infinity);
-  assert.ok(bowlSurface(DRAIN_AT+3,5,0)>2);
+  assert.ok(bowlSurface(DRAIN_AT+3,mat.half+3.2,0)>2);
   assert.ok(!p.swimming && p.trampoline);
   let peak = 0;
   for (let i=0;i<2*HZ;i++) {
@@ -561,7 +571,7 @@ test('the drain gathers gear dropped in the water around the grate and leaves it
   advance(0,.1);
   advance(0,DRAIN_AT-WASH_AT);
   const board = m.bikes[0];
-  Object.assign(board,{x:5,z:0,y:2.47+CFG.eyeHeight});
+  Object.assign(board,{x:mat.half+3.2,z:0,y:2.47+CFG.eyeHeight});
   const start = {...board};
   drain(0,DRAIN_AT,DRAIN_AT+5);
   assert.ok(board.y>CFG.eyeHeight+1 && board.yaw!==start.yaw && radius(board)<radius(start));
@@ -572,7 +582,7 @@ test('the drain gathers gear dropped in the water around the grate and leaves it
   advance(1,.1);
   advance(1,DRAIN_AT-WASH_AT);
   const [can,...loose] = cargo(m.items.values());
-  for (const [i,o] of [can,...loose].entries()) Object.assign(o,{x:5,z:(i-1)*3,y:2.34});
+  for (const [i,o] of [can,...loose].entries()) Object.assign(o,{x:mat.half+3.2,z:(i-1)*3,y:2.34});
   drain(1,DRAIN_AT,DRAIN_AT+3);
   assert.ok(can.y>1 && radius(can)<radius(can.home));
   const seat = m.join();

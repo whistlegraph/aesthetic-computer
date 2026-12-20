@@ -531,8 +531,8 @@ test('the counter retracts and both water meshes leave the jumping surface clear
   };
   const cover=age=>poolCover(age,0x66ffff);
   assert.equal(inner(cover(DRAIN_AT)),0);
-  const half=inner(cover(DRAIN_AT+.625));
-  assert.ok(half>.85 && half<.95);
+  const half=inner(cover(DRAIN_AT+.625))/(DRAIN_RADIUS-.07); // (of the mat's own radius: half open)
+  assert.ok(half>.47 && half<.53);
   assert.equal(cover(DRAIN_AT+1.25),null);
   assert.equal(cover(SEA_PERIOD-.1),null);
   assert.equal(inner(cover(WASH_AT)),0);
@@ -574,14 +574,14 @@ test('the drain lowers the surface and carries swimmers around and inward, but t
   const course=voyage(start+DRAIN_AT+6);
   assert.ok(waterSurface(course,0,0)<waterSurface(course,0,4)-.2);
   const swim=fwd=>{
-    let p={...spawn(0),x:0,z:5,y:3.03,onGround:false,swimming:true};
+    let p={...spawn(0),x:0,z:DRAIN_RADIUS+3.13,y:3.03,onGround:false,swimming:true};
     for(let i=DRAIN_AT*HZ;i<=(DRAIN_AT+6)*HZ;i++) {
       p=move(p,{seq:i,yaw:0,pitch:0,fwd,right:0,buttons:0},[],i/HZ,walls,false,null,STAGE_HALF,null,null,start+i/HZ);
     }
     return p;
   };
   const drift=swim(0), escape=swim(1);
-  assert.ok(drift.swimming && drift.x < -1 && Math.hypot(drift.x,drift.z)<4.8);
+  assert.ok(drift.swimming && drift.x < -1 && Math.hypot(drift.x,drift.z)<DRAIN_RADIUS+2.93);
   assert.ok(!escape.swimming && escape.z>10);
 });
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CFG, DT, STAGE, STAGE_HALF, move, spawn, slabOf } from '../world.mjs';
-import { DRAIN_AT, WASH_END, SEA_PERIOD, bowlSurface, deckWaterLevel, drainCurrent, voyage } from '../bowl-ship.mjs';
+import { DRAIN_AT, DRAIN_RADIUS, WASH_END, SEA_PERIOD, bowlSurface, deckWaterLevel, drainCurrent, voyage } from '../bowl-ship.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
 import { WaterMotion } from '../water-motion.mjs';
 
@@ -39,7 +39,7 @@ test('swim out over the bank, plant both feet, wade and walk clear without falli
 
 test('the same forward input speeds up as the water drains',()=>{
   const speeds = [15,draining(.55),draining(.625),draining(.7),draining(.8),WASH_END,SEA_PERIOD+3].map(age=>{
-    let p = {...spawn(0),z:-1};
+    let p = {...spawn(0),z:DRAIN_RADIUS-2.87}; // (off the dry mat and into the water round its rim)
     for (let i=0;i<36;i++) p = step(p,i,age);
     assert.equal(!!p.swimming,age===15);
     assert.equal(p.onGround,age!==15);
@@ -186,9 +186,10 @@ test('only air near a flowing intake drives the drain resonance',()=>{
     return hits;
   }
   assert.deepEqual(intake(15,20,.5),[]);
-  assert.deepEqual(intake(DRAIN_AT+6,20,5),[]);
+  const near = DRAIN_RADIUS+1.03;
+  assert.deepEqual(intake(DRAIN_AT+6,20,DRAIN_RADIUS+3.13),[]);
   assert.deepEqual(intake(DRAIN_AT+6,20,.5),[]);
-  const [sparse] = intake(DRAIN_AT+6,2,2.9), [dense] = intake(DRAIN_AT+6,20,2.9);
+  const [sparse] = intake(DRAIN_AT+6,2,near), [dense] = intake(DRAIN_AT+6,20,near);
   assert.equal(dense.kind,'drain');
   assert.ok(dense.density>sparse.density && dense.power>sparse.power);
 });
