@@ -22,7 +22,7 @@ import { episodeDeck, liveRadios } from './episode-deck.mjs';
 import { voxArp } from './vox-arp.mjs';
 import { voiceURL, voiceAhead, decodeVoice } from './vox-fetch.mjs';
 import { chatSong } from './vox-song.mjs';
-import { SPEECH_HOLD, joinCode, guestViewHint, mirrorViewHint } from './hud.mjs';
+import { SPEECH_HOLD, joinCode, guestViewHint, mirrorViewHint, typedChatText } from './hud.mjs';
 import { voxWordAt } from './vox.mjs';
 import { skateRoom, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
@@ -6760,7 +6760,7 @@ document.addEventListener('keydown', (e) => {
       const taking = liftLine && /^(?:take|claim)\s+#?(\d{1,6})$/i.exec(text);
       if (taking) send({ type: 'take-floor', number: Number(taking[1]) });
       else if (text && !broadcast.command(text) && !soundCommand(text) && !episodeCommand(text) && !voiceCommand(text)) {
-        const sent = send(liftLine ? { type: 'elevator', to: text.replace(/^(?:floor|go)\s+/i, '') } : { type: 'say', text });
+        const sent = send(liftLine ? { type: 'elevator', to: text.replace(/^(?:floor|go)\s+/i, '') } : { type: 'say', text: typedChatText(text).slice(0, CHAT_MAX) });
         if (sent && !liftLine && /^aesel\s+(?:codex\s+)?login$/i.test(text) && navigator.userActivation?.isActive)
           loginGesture = performance.now() + 5000;
       }

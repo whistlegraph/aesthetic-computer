@@ -4,6 +4,11 @@ import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { HOLD_MS } from './controller.mjs';
 import { tint } from './paint.mjs';
 
+// Repair joined Aesel request openers only when a request follows.
+export function typedChatText(text) {
+  return text.replace(/^(aesel)(maybe|can|please)(?=\s+\S)/i, '$1 $2');
+}
+
 // Keep the timed label and use regular message glyphs when they fit
 // beside it without increasing the number of scrollback rows.
 export function scrollbackLayout(chatLayout) {
