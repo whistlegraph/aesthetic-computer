@@ -188,7 +188,7 @@ tellApp('boot:heartbeat');
 // app loads the page again only when it stops. A room slow to let us in, or
 // a picture gone quiet, is not a hung page.
 setInterval(() => tellApp('boot:heartbeat'), 8000);
-const stalls = new Stalls({ send: (m) => send(m) });
+const stalls = new Stalls({ send: (m) => send(m), audio: () => sfx.health });
 // 📡 How each lane brings the room (wire.mjs): the ` panel's wire rows, and a row to the server every five seconds.
 const wire = new WireWatch();
 // 🙈 (A hidden page's messages are held back by the browser: none of them is measured, and the tally starts again when it is seen. wire.mjs rest.)
@@ -3626,7 +3626,7 @@ const agentSurface = createAgentSurface({
       else if (what === 'drop') dropQueued = true;
       else if (what === 'jump') queueJump();
     },
-    say: (text) => !/^\s*\/tiktok(?:\s|$)/i.test(text) && (episodeCommand(text) || voiceCommand(text) || send({ type: 'say', text: text.slice(0, CHAT_MAX) })),
+    say: (text) => !/^\s*\/tiktok(?:\s|$)/i.test(text) && (soundCommand(text) || episodeCommand(text) || voiceCommand(text) || send({ type: 'say', text: text.slice(0, CHAT_MAX) })),
     elevator: (to) => send({ type: 'elevator', to }),
     signIn: () => askAccount('account'),
     drone: () => takeDrone(),
@@ -3919,6 +3919,14 @@ function toggleEpisode() {
   if (showDeck.watching) showDeck.stop();
   else if (snapshot?.episode) showDeck.follow();
   else void showDeck.play(room);
+}
+// Last-mile failures can be audible to a player even when the browser's
+// graph and clock look healthy. Mark the next sample without posting chat.
+function soundCommand(text) {
+  if (text.trim().toLowerCase() !== '/nosound') return false;
+  sfx.health.report();
+  streakNote = { text:'audio report queued', until:performance.now()+1800, color:0x65d9ff };
+  return true;
 }
 function episodeCommand(text) {
   if (!/^\/episode(?:\s|$)/i.test(text)) return false;
@@ -6610,7 +6618,7 @@ document.addEventListener('keydown', (e) => {
       const text = chat.text.trim();
       const taking = liftLine && /^(?:take|claim)\s+#?(\d{1,6})$/i.exec(text);
       if (taking) send({ type: 'take-floor', number: Number(taking[1]) });
-      else if (text && !broadcast.command(text) && !episodeCommand(text) && !voiceCommand(text)) {
+      else if (text && !broadcast.command(text) && !soundCommand(text) && !episodeCommand(text) && !voiceCommand(text)) {
         const sent = send(liftLine ? { type: 'elevator', to: text.replace(/^(?:floor|go)\s+/i, '') } : { type: 'say', text });
         if (sent && !liftLine && /^aesel\s+(?:codex\s+)?login$/i.test(text) && navigator.userActivation?.isActive)
           loginGesture = performance.now() + 5000;

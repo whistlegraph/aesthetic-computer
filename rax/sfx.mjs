@@ -5,6 +5,7 @@ import { FlowerMusic } from './flower-music.mjs';
 import { CALL_SECONDS, ROCKET_CALLS } from './rocket-calls.mjs';
 import { isLauncher, ROCKET_SPEED } from './raxette.mjs';
 import { WaterSynth, ringDrain, strike, clockBeep } from './water-sfx.mjs';
+import { AudioHealth, LEASE_END_SECONDS, LEASE_FADE_SECONDS, signalProbe } from './audio-health.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { stoneMidi } from './stone-song.mjs';
 import { shower } from './meteors.mjs';
@@ -220,11 +221,17 @@ async function protectOutput(audio, input, volume, report, game, clipReady, swap
     game.connect(n, 0, 1);
     n.connect(volume);
     n.port.onmessage = e => typeof e.data === 'number' ? report(e.data) : clipReady(e.data);
-    n.onprocessorerror = () => {
-      try { input.disconnect(n); game.disconnect(n); n.disconnect(); } catch {}
+    n.replaceLimiter = why => {
       if (node !== n) return;
-      swapped(node = fresh(), 'limiter processor failed');
+      const next = fresh();
+      node = next;
+      for (const source of [input, game]) try { source.disconnect(n); } catch {}
+      n.disconnect();
+      n.port.postMessage({ dispose:true });
+      n.port.close();
+      swapped(next, why);
     };
+    n.onprocessorerror = () => n.replaceLimiter('limiter processor failed');
     return n;
   };
   if (audio.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
@@ -232,9 +239,13 @@ async function protectOutput(audio, input, volume, report, game, clipReady, swap
     registerProcessor('rax-limiter', class extends AudioWorkletProcessor {
       constructor() { super(); this.limiter = new Limiter(sampleRate); this.bad = 0; this.reportAt = 0;
         this.ring = new Ring(sampleRate);
-        this.port.onmessage = e => { this.clip = e.data; };
+        this.port.onmessage = e => {
+          if (e.data.dispose) this.done = true;
+          else this.clip = e.data;
+        };
       }
       process(ins, outs) {
+        if (this.done) return false;
         this.ring.write(ins[1], currentFrame);
         if (this.clip && currentFrame >= this.clip.end) {
           const { id, start, end } = this.clip;
@@ -257,7 +268,6 @@ async function protectOutput(audio, input, volume, report, game, clipReady, swap
     finally { URL.revokeObjectURL(url); }
   }
   if (!node) {
-    const limiter = new StereoLimiter(audio.sampleRate);
     const ring = new ReplaySoundRing(audio.sampleRate);
     const inputs = audio.createChannelMerger(4);
     for (const [source, offset] of [[input, 0], [game, 2]]) {
@@ -265,21 +275,34 @@ async function protectOutput(audio, input, volume, report, game, clipReady, swap
       source.connect(split); split.connect(inputs, 0, offset); split.connect(inputs, 1, offset + 1);
     }
     let clip;
-    node = audio.createScriptProcessor(512, 4, 2);
-    node.requestClip = request => { clip = request; };
-    inputs.connect(node);
-    node.onaudioprocess = ({ inputBuffer, outputBuffer }) => {
-      const frame = Math.round(audio.currentTime * audio.sampleRate);
-      ring.write([inputBuffer.getChannelData(2), inputBuffer.getChannelData(3)], frame);
-      if (clip && frame >= clip.end) {
-        clipReady({ id: clip.id, channels: ring.read(clip.start, clip.end) }); clip = null;
-      }
-      const bad = limiter.process([inputBuffer.getChannelData(0), inputBuffer.getChannelData(1)],
-        [outputBuffer.getChannelData(0), outputBuffer.getChannelData(1)]);
-      if (bad) report(bad);
+    const fallback = () => {
+      const limiter = new StereoLimiter(audio.sampleRate);
+      const n = audio.createScriptProcessor(512, 4, 2);
+      n.requestClip = request => { clip = request; };
+      inputs.connect(n);
+      n.onaudioprocess = ({ inputBuffer, outputBuffer }) => {
+        const frame = Math.round(audio.currentTime * audio.sampleRate);
+        ring.write([inputBuffer.getChannelData(2), inputBuffer.getChannelData(3)], frame);
+        if (clip && frame >= clip.end) {
+          clipReady({ id: clip.id, channels: ring.read(clip.start, clip.end) }); clip = null;
+        }
+        const bad = limiter.process([inputBuffer.getChannelData(0), inputBuffer.getChannelData(1)],
+          [outputBuffer.getChannelData(0), outputBuffer.getChannelData(1)]);
+        if (bad) report(bad);
+      };
+      n.connect(volume);
+      n.replaceLimiter = why => {
+        if (node !== n) return;
+        node = fallback();
+        inputs.disconnect(n);
+        n.disconnect();
+        n.onaudioprocess = null;
+        swapped(node,why);
+      };
+      return n;
     };
+    node = fallback();
   }
-  if (node.requestClip) node.connect(volume); // (the worklet's fresh() wires its own)
   volume.connect(audio.destination);
   return node;
 }
@@ -330,6 +353,7 @@ export function radioTiming(audio, utc, clock, next, duration, limiterFrames, no
 export class Sfx {
   constructor({ audible = () => true, clock = Date.now, musicClock = clock } = {}) {
     this.audio = null;
+    this.health = new AudioHealth();
     this.audible = audible;
     this.clock = clock;
     this.musicClock = musicClock;
@@ -401,16 +425,27 @@ export class Sfx {
         // Keep the paper filter, limiter, master volume and explicit quiet().
         this.speakerMix = a.createGain();
         this.mix.connect(this.speakerMix);
-        this.protected = protectOutput(a, this.paperMix(a, this.speakerMix), volume, count => { this.stopped = (this.stopped || 0) + count; },
+        this.protected = protectOutput(a, this.paperMix(a, this.speakerMix), volume, count => {
+          this.stopped = (this.stopped || 0) + count;
+          this.health.count('invalidSamples', count);
+          this.health.fault('invalid');
+        },
           this.output, ({ id, channels }) => {
             if (this.pendingClip?.id !== id) return;
             const buffer = a.createBuffer(2, channels[0].length, a.sampleRate);
             channels.forEach((ch, i) => buffer.copyToChannel(ch, i));
             this.pendingClip.buffer = buffer;
             this.pendingClip = null;
-          }, (node, why) => { this.limiter = node; this.recovered(why); })
+          }, (node, why) => {
+            this.limiter = node;
+            if (why === 'limiter processor failed') {
+              this.health.count('processorErrors');
+              this.health.fault('processor');
+            }
+            this.recovered(why);
+          })
           .then(node => { this.limiter = node; })
-          .catch(error => console.warn('RAX audio output unavailable', error));
+          .catch(error => { this.health.fault('output'); console.warn('RAX audio output unavailable', error); });
         this.heal();
         // Warm one band or profile per idle slice. A first contact can still
         // request any missing bands immediately.
@@ -419,7 +454,11 @@ export class Sfx {
       }
       this.loadScream();
       if (this.audio.state !== 'running') return this.audio.resume().catch(() => {});
-    } catch {}
+    } catch {
+      this.health.state ||= 'starting';
+      this.health.path ||= 'pending';
+      this.health.fault('output');
+    }
     return Promise.resolve();
   }
   captureClip(before, after) {
@@ -476,11 +515,12 @@ export class Sfx {
     const t = this.audio.currentTime;
     if (t < this.nextFrame) return;
     this.nextFrame = t + 0.12;
+    if (!this.masterVolume || this.masterVolume.gain.value >= .0001) this.health.lease(t);
     const g = (this.mix || this.output).gain;
     holdGain(g, t);
     g.linearRampToValueAtTime(1, t + 0.015);
-    g.setValueAtTime(1, t + 0.45);
-    g.linearRampToValueAtTime(0, t + 0.52);
+    g.setValueAtTime(1, t + LEASE_FADE_SECONDS);
+    g.linearRampToValueAtTime(0, t + LEASE_END_SECONDS);
   }
   quiet() {
     this.stopRocketCalls();
@@ -488,6 +528,8 @@ export class Sfx {
     this.obbySpeakers.clear();
     this.flowerMusic.clear();
     for (const voice of this.scheduledSpeech) voice.stop();
+    this.health.reset();
+    this.health.state = 'parked';
     this.boardRev();
     this.wheelMotor();
     this.stopRadio();
@@ -503,26 +545,57 @@ export class Sfx {
   }
   heal() {
     const a = this.audio;
+    let retryAt = 0;
     const again = () => {
-      if (this.audible() && a.state !== 'running' && a.state !== 'closed' && !document.hidden)
+      if (this.audible() && a.state !== 'running' && a.state !== 'closed' && !document.hidden) {
+        retryAt = performance.now()+2000;
         a.resume().catch(() => {});
+      }
     };
-    a.addEventListener('statechange', () => setTimeout(again, 120));
+    a.addEventListener('statechange', () => {
+      if (this.health.lastLease != null && this.audible() && a.state !== 'running' && !this.restarting)
+        this.health.fault(a.state);
+      setTimeout(again, 120);
+    });
+    a.addEventListener('error', () => this.health.fault('device'));
     for (const type of ['focus', 'pageshow', 'pointerdown', 'keydown']) addEventListener(type, again, true);
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.quiet(); else again(); });
     addEventListener('pagehide', () => this.quiet());
     navigator.mediaDevices?.addEventListener?.('devicechange', () => setTimeout(again, 300));
     // 🧊 A context can say `running` with its clock stopped (a WebKit audio-thread timeout, coreaudiod ClientTimeout, 2026-12-02): resume() is a no-op then, so a suspend first restarts the render.
-    let clock = -1;
+    let input, output;
+    try {
+      input = signalProbe(a, this.output);
+      output = signalProbe(a, this.masterVolume);
+    } catch {} // Clock and device checks still work without analyser nodes.
     const watch = () => {
-      again();
-      const frozen = a.state === 'running' && a.currentTime === clock && this.audible() && !document.hidden;
-      clock = a.currentTime;
-      if (frozen) a.suspend().then(() => a.resume()).then(() => this.recovered('clock frozen'), () => {});
+      const now = performance.now(), t = a.currentTime;
+      // An initial interruption can happen before the first frame lease.
+      if (a.state !== 'running' && !this.restarting && now >= retryAt) again();
+      const state = !this.audible() || document.hidden ? 'parked' :
+        this.masterVolume.gain.value < .0001 ? 'muted' :
+        this.health.lastLease == null ? 'starting' : a.state;
+      const live = state === 'running' && t - this.health.lastLease < LEASE_FADE_SECONDS;
+      let stats, dry, heard;
+      try {
+        stats = a.playbackStats;
+        if (live) { dry = input?.(); heard = output?.(); }
+      } catch {}
+      const problem = this.health.poll({ now, time:t, state, stats,
+        path: this.limiter?.port ? 'worklet' : this.limiter ? 'script' : 'pending',
+        input:dry, output:heard, bed:live && t - this.bedAt < .4 });
+      if (problem === 'silent-output' && this.limiter?.replaceLimiter) {
+        this.limiter.replaceLimiter('silent output');
+      } else if ((problem === 'clock' || problem === 'silent-mix') && !this.restarting) {
+        this.restarting = true;
+        a.suspend().then(() => {
+          if (this.audible() && !document.hidden) return a.resume().then(() => this.recovered(problem));
+        }).catch(() => {}).finally(() => { this.restarting = false; });
+      }
     };
-    setInterval(watch, 2000);
+    setInterval(watch, 250);
     // (`raxAudio()` in the console or through acin_app: is the mixer alive, and what has it had to fix.)
-    try { window.raxAudio = () => ({ state: a.state, time: a.currentTime, limiter: this.limiter?.constructor?.name || null, stopped: this.stopped || 0, recoveries: this.recoveries || [] }); } catch {}
+    try { window.raxAudio = () => ({ state: a.state, time: a.currentTime, limiter: this.limiter?.constructor?.name || null, stopped: this.stopped || 0, health:this.health.summary(), recoveries: this.recoveries || [] }); } catch {}
   }
   recovered(why) {
     (this.recoveries ||= []).push({ why, at: new Date().toISOString() });
@@ -1510,6 +1583,7 @@ export class Sfx {
     const L = a.listener, lx = L.positionX ? L.positionX.value : NaN, ly = L.positionY ? L.positionY.value : NaN, lz = L.positionZ ? L.positionZ.value : NaN;
     if (Math.hypot(at.x - lx, at.y - ly, at.z - lz) < 0.05) return output;
     const p = a.createPanner();
+    this.health.count('panners');
     // (HRTF, as the room's held tones are (SpatialTones): a sound is heard before, behind, over or under, not only to a side.)
     Object.assign(p, { panningModel, distanceModel: 'inverse', refDistance, maxDistance: 60, rolloffFactor: 1.4 });
     if (p.positionX) { p.positionX.value = at.x; p.positionY.value = at.y; p.positionZ.value = at.z; }

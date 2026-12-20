@@ -69,7 +69,7 @@ export const browserModules = [
   'planet',
   'lens-host', 'lens-host-gl', 'lens-grade', 'scene-canvas', // 🔭 the lens on the card: WebGPU, and WebGL 2 where there is none
   'flyover', // 🛫 a drone's idle tour // 🔭 the lens on the card // 🌍 the small planet's sums (project.mjs, view.mjs, freecam.mjs)
-  'diagnostics-client',
+  'diagnostics-client', 'audio-health',
   'stalls',
   'wire', // 📡 the wire, watched: each lane's numbers, for the ` panel and /wire
   'profiler',

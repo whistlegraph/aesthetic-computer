@@ -3319,6 +3319,11 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
         const row = framePaceRow(data, { session: stallSession });
         if (row) {
           paceAt = now;
+          // A sample with an audio fault is also kept in the private journal.
+          if (row.audio?.fault) {
+            row.revision = stallRevision;
+            diagnostics.emit('audio.sample', { session: ws.diagnosticSession, audio: row.audio });
+          }
           framePace.push(row);
           if (framePace.length > 500) framePace.shift();
         }

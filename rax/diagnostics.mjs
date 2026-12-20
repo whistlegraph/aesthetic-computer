@@ -1,9 +1,10 @@
 // Private operational summaries. Opt in with RAX_DIAGNOSTICS=1; no content,
 // handles, room names, owner tokens, URLs, stacks or provider error text.
 import { randomUUID } from 'node:crypto';
+import { audioRow } from './audio-health.mjs';
 
 const events = new Set(['build.accepted', 'build.phase', 'build.finished', 'build.rejected',
-  'build.publication', 'client.sample', 'server.sample', 'connection.closed']);
+  'build.publication', 'client.sample', 'audio.sample', 'server.sample', 'connection.closed']);
 const enums = {
   outcome: ['committed', 'failed', 'cancelled', 'timeout', 'disconnected', 'shutdown', 'published'],
   phase: ['connecting', 'generating', 'correcting', 'validating', 'waiting'],
@@ -57,6 +58,7 @@ export function createDiagnostics({ enabled = process.env.RAX_DIAGNOSTICS === '1
         revision: /^[a-f0-9]{7,40}$/i.test(revision) ? revision : 'local' };
       for (const [key, value] of Object.entries(fields)) {
         if (['id', 'session'].includes(key) && uuid(value)) row[key] = value;
+        else if (key === 'audio' && event === 'audio.sample') row.audio = audioRow(value);
         else if (key === 'buildIds' && Array.isArray(value)) row[key] = value.filter(uuid).slice(0, 12);
         else if (key === 'code' && typeof value === 'string' && /^[a-z0-9]{2,16}$/i.test(value)) row[key] = value;
         else if (enums[key]?.includes(value)) row[key] = value;

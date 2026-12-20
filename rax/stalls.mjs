@@ -12,6 +12,8 @@
 //   gpu  the graphics card fell behind: a frame we handed it took this long
 //        to be finished, with `queued` more waiting behind it
 //   draw  callbacks ran but one or more produced no scene before the next submission
+import { audioRow, CLIENT_AGENTS } from './audio-health.mjs';
+
 export const QUIET_MS = 160;
 export const STALL_MS = 50;
 export const RENDER_SECTIONS = ['world', 'things', 'shadows', 'heads', 'bodies+wrist', 'drones', 'rounds', 'hud+card'];
@@ -29,8 +31,9 @@ export function cause({ gap, work = 0, render = 0, message = 0, messageType = ''
 }
 
 export class Stalls {
-  constructor({ send = () => {}, now = () => performance.now() } = {}) {
+  constructor({ send = () => {}, now = () => performance.now(), audio } = {}) {
     this.send = send;
+    this.audio = audio;
     this.now = now;
     this.list = []; // The newest few, for the HUD.
     this.count = 0;
@@ -176,7 +179,8 @@ export class Stalls {
         this.watchedMs += this.windowMs;
         if (fps < 60) this.below60Ms += this.windowMs;
         if (this.watchedMs - this.lastPaceMs >= 5000) {
-          this.lastPaceMs = this.watchedMs;
+          const health = this.audio?.(), audio = health?.summary();
+          if (audio?.fault && CLIENT_AGENTS.includes(context.agent)) audio.agent = context.agent;
           const timings = {};
           if (this.draws) {
             const mean = (sum) => Math.round(100 * sum / this.draws) / 100;
@@ -197,8 +201,14 @@ export class Stalls {
             this.draws = this.renderTotal = this.triangleTotal = this.gpuMax = 0;
           }
           const slow = this.slowRow();
-          this.send({ type: 'frame-pace', fps, ...timings, ...(slow && { slow }), watchedMs: Math.round(this.watchedMs),
+          const sent = this.send({ type: 'frame-pace', fps, ...timings, ...(audio && {audio}), ...(slow && { slow }), watchedMs: Math.round(this.watchedMs),
             below60Ms: Math.round(this.below60Ms), qualityLevel: context.qualityLevel, backend: context.backend });
+          // send() declines when the socket is congested. Retain evidence
+          // through the next one-second window instead of dropping the fault.
+          if (sent !== false) {
+            this.lastPaceMs = this.watchedMs;
+            if (audio) health.clear();
+          }
         }
         this.windowMs = this.windowFrames = 0;
       }
@@ -279,6 +289,8 @@ export function framePaceRow(data, { at = Date.now(), session = '' } = {}) {
       !Number.isSafeInteger(data.below60Ms) || data.below60Ms < 0 || data.below60Ms > data.watchedMs ||
       !Number.isInteger(data.fps) || data.fps < 0 || data.fps > 1000 || !validQuality(data.qualityLevel)) return null;
   const row = { at, session, fps: data.fps, watchedMs: data.watchedMs, below60Ms: data.below60Ms, qualityLevel: data.qualityLevel };
+  const audio = audioRow(data.audio);
+  if (audio) row.audio = audio;
   if (ENUMS.backend.includes(data.backend)) row.backend = data.backend;
   // Older clients have no breakdown. Never echo arbitrary keys or strings.
   const ms = (v) => Number.isFinite(v) && v >= 0 && v <= 60000;
