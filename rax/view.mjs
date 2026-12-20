@@ -152,7 +152,7 @@ import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { DEPARTURE_MS, departureLabel, departureTrail } from './departure.mjs';
 import { emoteArm, emoteWeight, mouthPose, speechMouth } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
-import { movementHints, touchTricks, trickHints, trickResult, trickEndLines, backflipPose, firstPersonFlip, flipEye, unbankSight } from './trick-hud.mjs';
+import { movementHints, touchTricks, trickHints, trickResult, trickEndLines, trampolineCombo, backflipPose, firstPersonFlip, flipEye, unbankSight } from './trick-hud.mjs';
 import { flipsDone, TRICK_GAMES } from './trick-calls.mjs';
 import { fallDepth } from './sfx.mjs';
 import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, obbyHint, flowerHint, headsHint, saberHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows, scrollbackLayout } from './hud.mjs';
@@ -11380,23 +11380,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // One small line just above the sight. A trick stacks above a live combo.
     if (!bare && !xr && !replaying && seat >= 0) {
-      const bounce = ship && stageScheme === 'practice' && me?.alive && me.trampolineBeat;
-      const combo = bounce?.streak > 0 && bounce.phase !== 'ready' ? 'x' + bounce.streak : bopCombo;
+      const combo = trampolineCombo(me);
       // 🤸 The flips turned in this air, from the second, as the announcer counts them (trick-calls.mjs).
       const turned = flipsDone(me), flips = turned >= 2 ? 'x' + turned + ' flips' : null;
       // 🏅 A run that just ended: how many and where it placed, over the three longest (trick-hud.mjs).
       const ended = trickEnd && trickEndLines(trickEnd, TRICK_GAMES, myHandle ? '@' + myHandle : null);
-      if (completedTrick || combo || flips || ended) {
+      if (completedTrick || combo || bopCombo || flips || ended) {
         const u = hud.unit, y = Math.max(12 * u, Math.round(H * .07)) + 4 * u;
         const award = (id, label, top, ink) => hudOverlay(id, model(({ small }) => {
           shadowed(small, label, 0, top, u, ink);
         }), W, H);
         let row = 0; // (each line stacks above the one before)
         if (combo) {
-          const launch = bounce?.phase === 'rise' && bounce.progress < .25;
-          award(bopCombo ? 'bop-combo' : 'trampoline-combo', combo, y + 12 * u * row++,
-            bopCombo ? 0xff7ab8 : launch ? 0xffd485 : 0x80fcd1);
+          const bounce = me.trampolineBeat;
+          const launch = bounce.phase === 'rise' && bounce.progress < .25;
+          award('trampoline-combo', combo, y + 12 * u * row++, launch ? 0xffd485 : 0x80fcd1);
         }
+        if (bopCombo) award('bop-combo', bopCombo, y + 12 * u * row++, 0xff7ab8);
         if (flips) award('flip-combo', flips, y + 12 * u * row++, 0xff9bd3);
         if (completedTrick) award('trick-award', completedTrick, y + 12 * u * row++, 0xffd485);
         if (ended) hudOverlay('trick-end', model(({ small }) => {

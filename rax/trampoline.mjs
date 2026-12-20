@@ -220,7 +220,8 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTic
   const top = trampolineHeight(bed, next.x, next.z),
     feet = prev.y - oldEye;
   const prior = prev.trampoline,
-    last = prev.trampolineBeat;
+    last = prev.trampolineBeat,
+    rebounds = last?.rebounds ?? 0;
   const held = cmd.noInput ? !!(prior?.held ?? last?.held) : !!(cmd.buttons & 1);
   const stepOn = prev.onGround && radiusAt(bed.geometry, prev.x, prev.z) >= bed.geometry.half && feet >= top - 0.29 && feet <= top + 0.03;
   const stood = prev.onGround && Math.abs(feet - top) < 0.015;
@@ -243,7 +244,7 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTic
     next.trampolineBeat = {
       phase: rising ? 'rise' : 'fall',
       progress: clamp(rising ? 1 - next.vy / launch : -next.vy / launch, 0, 1),
-      result:last.result, streak:last.streak, held, launch, load:last.load,
+      result:last.result, streak:last.streak, rebounds, held, launch, load:last.load,
     };
     return;
   }
@@ -284,12 +285,14 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTic
     next.vy = clamp(kick, 1, bed.geometry.maxLaunch ?? 36);
     next.onGround = false;
     bed.press(next.x, next.z, -next.vy * .16 / dt);
-    next.trampolineBeat = { phase: 'rise', progress: 0, result, streak, load, held, launch: next.vy };
+    next.trampolineBeat = { phase: 'rise', progress: 0, result, streak,
+      rebounds: Math.min(Number.MAX_SAFE_INTEGER, rebounds + 1), load, held, launch: next.vy };
     return;
   }
   next.vy = 0;
   next.onGround = true;
   next.trampoline = {impact: bouncing ? impact : 0, ticks, charge, top, held, origin, pushTicks};
   next.trampolineBeat = {phase: origin == null ? 'ready' : 'compress', progress: ticks / release, load,
+    rebounds: origin == null ? 0 : rebounds,
     result: last?.result || null, streak: last?.streak || 0, launch: last?.launch || 0};
 }

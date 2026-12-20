@@ -1,6 +1,11 @@
 import { FOOTWORK } from './footwork.mjs';
 import { WINGS } from './wings.mjs';
 
+export function trampolineCombo(p) {
+  const beat = p?.trampolineBeat;
+  return p?.alive && beat?.phase !== 'ready' && beat?.rebounds > 0 ? 'x' + beat.rebounds : null;
+}
+
 function moveControl(input,stickless) {
   return input === 'keys' ? '{w}{a}{s}{d}' : stickless ? '[DV] / [L] / [R]' : '[LS]';
 }
