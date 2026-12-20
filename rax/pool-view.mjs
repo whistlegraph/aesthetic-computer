@@ -1,6 +1,6 @@
 import { airAt } from './air.mjs';
 import { CHIME, BELL_GRIP, chimeMounts, padMounts, padUnder } from './bell-grip.mjs';
-import { fromDeck } from './bowl-ship.mjs';
+import { fromDeck, SHIP_SEA } from './bowl-ship.mjs';
 import {rowboatGeometry} from './ride-geometry.mjs';
 import { model, tint } from './paint.mjs';
 import { POOL, deck, seaStairs, scaffold, windowFrame, mooredBoats } from './basement.mjs';
@@ -57,6 +57,7 @@ export function poolView() {
 const { arm, rise, lip } = CHIME, contact = Math.asin((.14-.043)/lip);
 const colors = [0x26e4d2,0xff6c88,0x9ea0ff,0xff913d,0x92ed69];
 const hz = 60;
+const ROCK = 2.2; // how hard the rocking rail throws the clapper: about a strike every six seconds across the five from the swell alone
 
 // The heavy cup and the long paper sail swing about the same pin. Only
 // contact with the inner rim transfers momentum and makes a sound.
@@ -70,7 +71,7 @@ export function windChimes() {
     if (reset) {
       // Settle into the current wind silently after a join or a suspended tab.
       tick = now-hz;
-      for (const b of bells) Object.assign(b,{cup:0,sail:0,v:0,w:0,last:-Infinity});
+      for (const b of bells) Object.assign(b,{cup:0,sail:0,v:0,w:0,last:-Infinity,carried:null});
     }
     while (tick < now) {
       const t = ++tick/hz;
@@ -82,6 +83,13 @@ export function windChimes() {
           (air.z-course.forward[2]*course.speed)*b.dz;
         const wind = Math.tanh(cross/1.65);
         const lean = Math.atan2(course.up[0]*b.dx+course.up[2]*b.dz,course.up[1]);
+        // 🛶 The bowl rocks under them, as it does under its water (bowl-ship.mjs `rates`): the rail carries each pin sideways along its hinge,
+        // faster the higher it stands over the waterline, and what hangs from the pin is left behind. The light clapper is thrown further than the heavy cup, so a hard roll rings the bells with no wind at all.
+        const rates = course.rates, carried = rates ? (b.y-SHIP_SEA.level)*(rates[0]*b.dx+rates[2]*b.dz) : 0;
+        const shove = b.carried == null ? 0 : (carried-b.carried)*ROCK;
+        b.carried = carried;
+        b.v -= shove*.35/b.size;
+        b.w -= shove/b.size;
         const phase = b.step*2.4;
         const flutter = (.5+.28*Math.sin(.63*t+phase+Math.sin(.21*t))+.22*Math.sin(1.13*t-phase)) *
           Math.sin((3.9+.10*b.step)*t+phase+.68*Math.sin(.57*t-phase));

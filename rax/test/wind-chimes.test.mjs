@@ -32,6 +32,19 @@ test('a stationary, sheltered rail is quiet, the sailing bowl makes its own bree
   assert.ok(sail(4,null,null).length>0);
 });
 
+test('the rocking bowl rings its bells with no wind and no way on, and a level one stays quiet',()=>{
+  const step = windChimes(), level = windChimes();
+  let rocked = 0, bells;
+  for (let i=0;i<=30*60*60;i+=2) {
+    const t = start+i/60, course = {...voyage(t),speed:0};
+    bells = step(t,null,course,null,()=>rocked++);
+    level(t,null,{...course,rates:[0,0,0]},null,()=>assert.fail('rang without a roll'));
+  }
+  // A handful a minute: the swell is heard, and it never becomes a peal.
+  assert.ok(rocked > 60 && rocked < 900, String(rocked));
+  assert.ok(bells.every(b=>Number.isFinite(b.sail) && Number.isFinite(b.cup)));
+});
+
 test('all five chimes strike at the same instants at 60 and 15 fps in the same wind',()=>{
   const hits = sail(1,breeze,docked);
   assert.deepEqual(sail(4,breeze,docked),hits);
