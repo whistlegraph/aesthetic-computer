@@ -7,6 +7,29 @@ import { hairStyle as defaultHairStyle } from '../hair.mjs';
 // view here too, so the test also works directly with node --test.
 const { hairStyle } = await import('../view.mjs');
 
+test('Holybeavis gets a yellow bowl cut with a level fringe above both eyes', () => {
+  const style = hairStyle('HolyBeavis');
+  assert.equal(style, hairStyle('holybeavis'));
+  assert.equal(style.rigid, true);
+  for (const other of ['holybeavis2', 'guest:holybeavis', '@holybeavis'])
+    assert.equal(hairStyle(other), null);
+  const { mesh } = style, fringe = new Set();
+  assert.ok(mesh.every(Number.isFinite));
+  let left = 0, right = 0, top = 0;
+  for (let i = 0; i < mesh.length; i += 6) {
+    const [x, y, z, r, g, b] = mesh.subarray(i, i + 6);
+    assert.ok(r > .6 && g > b + .3 && r >= g);
+    if (z > .14) {
+      assert.ok(y > 1.68);
+      if (y < 1.71) fringe.add(x);
+    }
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.max(top, y);
+  }
+  assert.ok(fringe.size >= 7 && left < -.24 && right > .24 && top > 1.92);
+});
+
 test('Cheese alone gets a black spiky crown that clears the eyes', () => {
   const style = hairStyle('cheese');
   assert.ok(style);

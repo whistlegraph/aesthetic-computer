@@ -470,13 +470,45 @@ function spikyHair([root, band, back, front, light, shine, tipFront = front, tip
   }
   return { mesh: new Float32Array(vertices), lift: .12 + flare, rigid: true };
 }
-const spikes = new Map([
+// A blunt fringe across the brow, curving down behind the ears. Each
+// section catches a streak of lemon light from crown to cut edge.
+function bowlCut() {
+  const mesh = model(({ tri, quad }) => {
+    const locks = 28, crown = [0, 1.972, -.024];
+    const section = i => {
+      const angle = i * 2 * Math.PI / locks, x = Math.sin(angle), z = Math.cos(angle);
+      const edge = 1.703 - .074 * Math.max(0, .6 - z) / 1.6 + .005 * Math.sin(5 * angle);
+      const point = (width, height, depth, shift = 0) => [width * x, height, depth * z + shift];
+      return [point(.105, 1.956, .098, -.018), point(.198, 1.908, .179, -.009),
+        point(.248, 1.824, .221), point(.257, edge + .013, .231),
+        point(.248, edge, .224), point(.158, edge + .003, .135)];
+    };
+    for (let i = 0; i < locks; i++) {
+      const a = section(i), b = section(i + 1);
+      const light = .93 + .07 * Math.sin(i * 2.4);
+      const ink = [0xffed31, 0xfffa72, 0xffe708, 0xffd009, 0xfab000, 0xb56705].map(c => tint(c, light));
+      tri(crown, a[0], b[0], [0xffdd17, ink[0], ink[0]]);
+      for (let j = 1; j < a.length; j++) {
+        if (j === 3) {
+          // A tapered amber groove between locks, flush with the fringe.
+          const width = .16 + .09 * Math.sin(i * 3.73);
+          const tip = a[j].map((v, k) => v + (b[j][k] - v) * width);
+          tri(a[j-1], a[j], tip, [ink[j-1], 0xb96b00, 0xffbb00]);
+          quad(a[j-1], b[j-1], b[j], tip, [ink[j-1], ink[j-1], ink[j], ink[j]]);
+        } else quad(a[j-1], b[j-1], b[j], a[j], [ink[j-1], ink[j-1], ink[j], ink[j]]);
+      }
+    }
+  });
+  return { mesh, lift: .05, rigid: true };
+}
+const rigidCuts = new Map([
+  ['holybeavis', bowlCut()],
   ['cheese', spikyHair([.035, .045, .055, .075, .095, .11].map(s => [s, s, s * 1.15]))],
   ['whisper', spikyHair([0xce176c, 0xe92783, 0xf93996, 0xff55ad, 0xff79bf, 0xff94d1, 0xffb6da, 0xff54ac].map(rgb), .055)],
 ]);
 
 export function hairStyle(handle) {
-  return spikes.get(typeof handle === 'string' && handle.toLowerCase()) ?? defaultHairStyle(handle);
+  return rigidCuts.get(typeof handle === 'string' && handle.toLowerCase()) ?? defaultHairStyle(handle);
 }
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
 import { FACE_COLS, FACE_ROWS, scaleFace, encodeFace, readFace } from './wrist-share.mjs';
