@@ -4521,7 +4521,8 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','rocket-op
         room.match.devices = [...room.sessions.values()].filter((m) => m.device && room.match.hasWrist(m.seat) && Date.now() - m.device.at < DEVICE_FRESH_MS && room.match.seats[m.seat]?.player?.alive)
           .map((m) => ({ seat: m.seat, x: m.device.x, y: m.device.y, z: m.device.z })); // 🛸 the devices out behind their bodies, for rounds to meet
         room.match.roofBound = !oneRoom && !satellite && key !== ROOF && !!tower.tower.top && !room.match.arena;
-        if (room.match.balloons) {
+        // Wave deliveries use the same sunrise and sunset as the room's sky.
+        if (room.match.balloons || room.match.onWaveItems) {
           const second = Math.floor(room.match.now() / 1000);
           if (room.weatherSecond !== second) {
             room.match.weather = weatherAt(weather, second);

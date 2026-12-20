@@ -291,18 +291,18 @@ export function nadesFor(room) {
 }
 
 // Upright aerosol can. The last band is the crimp, above it the nozzle.
-export function waveSprays(cycle, held) {
+export function waveSprays(cycle, held, night = false) {
   const used = new Set(held.map(can => can.sprayColor));
   // Regular courts alternate chalk and paint. Raxball passes twice the
   // wave number, so both advance one step per spray delivery.
   const drop = Math.floor(cycle / 2);
-  const start = drop % sprayColors.length;
+  const start = drop * (night ? 1 : 2) % sprayColors.length;
   const colors = sprayColors.slice(start).concat(sprayColors.slice(0, start))
     .filter(color => !used.has(color)).slice(0, 3);
   const patterns = drop % 2 ? [RAINBOW_CAN, ZEBRA_CAN] : [ZEBRA_CAN, RAINBOW_CAN];
   const pattern = patterns.find(color => !used.has(color));
   const batch = pattern === undefined ? colors : [colors[0], pattern, colors[1]];
-  if (!used.has(GLOW_INK)) batch[2] = GLOW_INK;
+  if (night && !used.has(GLOW_INK)) batch[2] = GLOW_INK;
   return batch.map(sprayCan);
 }
 

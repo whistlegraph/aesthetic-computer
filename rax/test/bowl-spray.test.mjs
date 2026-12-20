@@ -51,7 +51,7 @@ test('each can has its own model and paints its own pigment',()=>{
   const m=new Match();
   const colors=new Set(), models=new Set();
   for(const wave of [1,3]) {
-    m.washAshore(wave,wave*SEA_PERIOD);
+    m.washAshore(wave,Date.UTC(2026,11,13,8)/1000+wave*SEA_PERIOD);
     m.setObjects(m.waveItems);
     for(const o of m.waveItems.filter(o=>!o.noodle)) { // (🍝 the wave's noodles come with them: noodle.test.mjs)
       const can=m.items.get(o.id);
@@ -262,13 +262,66 @@ test('air spray stops at solids, coats the shared eye and breaks a wet stroke',(
   assert.equal(from,null);
 });
 
+test('only nighttime spray waves bring glow, and a held can survives sunrise', () => {
+  const midnight=Date.UTC(2026,11,13,8)/1000; // Los Angeles in December
+  for (const soccer of [false,true]) {
+    const m=new Match(), seat=m.join();
+    m.soccer=soccer;
+    m.weather={rise:7/24,set:17/24};
+    m.onWaveItems=items=>m.setObjects(items);
+    let cycle=soccer ? 0 : 1;
+    const delivery=seconds=>{
+      const wave=cycle;
+      cycle+=soccer ? 1 : 2;
+      m.washAshore(wave,midnight+seconds);
+      const cans=m.snapshot().items.filter(it=>it.id.startsWith('spray-wave-'+wave+'-'));
+      assert.equal(cans.length,3);
+      return cans.find(it=>it.sprayColor===GLOW_INK);
+    };
+    assert.equal(delivery(17*3600-1),undefined);
+    assert.ok(delivery(17*3600),'sunset');
+    assert.ok(delivery(24*3600),'midnight');
+    const sunrise=(24+7)*3600;
+    assert.ok(delivery(sunrise-1),'just before sunrise');
+    assert.equal(delivery(sunrise),undefined,'sunrise');
+    const held=delivery((24+17)*3600);
+    m.items.get(held.id).holder=seat;
+    assert.equal(delivery((24+18)*3600),undefined,'no duplicate while held at night');
+    assert.equal(delivery(sunrise+24*3600),undefined);
+    assert.equal(m.items.get(held.id).holder,seat);
+  }
+});
+
+test('a late tick uses sunset at the wave, not the time of the tick', () => {
+  const m=new Match();
+  m.half=STAGE_HALF;
+  m.setStageScheme('practice');
+  m.setWalls([{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true}]);
+  m.bowlPaint=new BowlPaint();
+  m.onWaveItems=items=>m.setObjects(items);
+  // Wave 15 lands at 16:49:55 in Los Angeles. Sunset is five seconds later.
+  m.weather={rise:7/24,set:(16*60+50)/1440};
+  const advance=(cycle,age)=>{
+    m.now=()=>Date.UTC(2026,11,13)+(cycle*SEA_PERIOD+WASH_AT+age)*1000;
+    m.step();
+  };
+  advance(15,-.1);
+  advance(15,8);
+  assert.equal(m.waveItems.filter(o=>o.item==='spraypaint').length,3);
+  assert.ok(!m.waveItems.some(o=>o.sprayColor===GLOW_INK));
+  advance(17,0);
+  assert.equal(m.waveItems.filter(o=>o.sprayColor===GLOW_INK).length,1);
+});
+
 test('spray drops alternate zebra and rainbow, skipping patterns already held', () => {
   for (const offset of [0,1]) { // Raxball and the alternating chalk court
     for (let i=0;i<34;i++) {
-      const colors = waveSprays(2*i+offset,[]).map(o=>o.sprayColor);
+      const colors = waveSprays(2*i+offset,[],true).map(o=>o.sprayColor);
       assert.equal(colors[1],i%2 ? RAINBOW_CAN : ZEBRA_CAN);
       assert.ok(sprayColors.includes(colors[0]));
       assert.equal(colors[2],GLOW_INK);
+      const day=waveSprays(2*i+offset,[],false).map(o=>o.sprayColor);
+      assert.deepEqual(day,[sprayColors[2*i%sprayColors.length],colors[1],sprayColors[(2*i+1)%sprayColors.length]]);
     }
   }
   const zebra={sprayColor:ZEBRA_CAN}, rainbow={sprayColor:RAINBOW_CAN};
@@ -277,7 +330,7 @@ test('spray drops alternate zebra and rainbow, skipping patterns already held', 
   const solids=waveSprays(3,[zebra,rainbow]);
   assert.equal(solids.length,3);
   assert.ok(solids.every(o=>o.sprayColor>=0));
-  const held=waveSprays(3,[zebra,rainbow,{sprayColor:GLOW_INK}]);
+  const held=waveSprays(3,[zebra,rainbow,{sprayColor:GLOW_INK}],true);
   assert.equal(new Set(held.map(o=>o.sprayColor)).size,3);
   assert.ok(held.every(o=>sprayColors.includes(o.sprayColor)));
 });
@@ -293,7 +346,7 @@ test('zebra sprays alternating bands with hard black and white edges', () => {
 });
 
 test('all 35 metallic cans and the non-metallic glow can stay in rotation', () => {
-  const colors = Array.from({length:sprayColors.length}, (_, i) => waveSprays(2*i+1, [])).flat().map(can => can.sprayColor);
+  const colors = Array.from({length:sprayColors.length}, (_, i) => waveSprays(2*i+1, [], true)).flat().map(can => can.sprayColor);
   assert.equal(new Set(colors).size, 36);
   for (const color of [0,0xffffff,0xc0c0c0,0xff976b,0x00cdfb,0xba78ff,RAINBOW_CAN,ZEBRA_CAN]) assert.ok(colors.includes(color));
   for (const color of colors) assert.equal(isSprayInk(sprayInk(color)),color!==GLOW_INK);

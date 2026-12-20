@@ -285,8 +285,8 @@ Walk onto a skateboard or a pair of roller skates to ride.
 Waves scatter pickups around the rim. Look for the pink and mint
 boots there. Skates turn tighter than a board. Press B to step off.
 
-Look for the dark can with mint rings. Its pale green paint glows
-after dark. A spray delivery brings one unless someone already holds it.
+Nighttime spray waves bring a dark can with mint rings unless someone
+already holds one. Its pale green paint glows after dark.
 The patterned can alternates between rainbow and zebra. Rainbow fades
 through colors. Zebra paints black and white stripes.
 

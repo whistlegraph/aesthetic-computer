@@ -48,6 +48,7 @@ function washPaint(paint, p, point, nozzle) {
 import { BOWL_COURT, bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
 import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline } from './bowl-ship.mjs';
+import { clock, skyOf, skyAt } from './sky.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
 import { Duel, saberFor, rival, launchers, isLauncher } from './raxette.mjs';
@@ -592,7 +593,7 @@ export class Match {
   }
 
   // Raxball gets fresh cans every wave. Other courts alternate chalk and paint.
-  washAshore(cycle) {
+  washAshore(cycle, landed = this.now() / 1000) {
     const chalk = !this.soccer && cycle % 2 === 0;
     const kind = chalk ? 'chalk' : 'spraypaint';
     // A player's can or chalk remains theirs while the stone has it.
@@ -618,7 +619,10 @@ export class Match {
       this.skim = {id:'skimboard-wave-' + cycle, kind:'skimboard', holder:-1,
         x:Math.sin(a)*radius, z:Math.cos(a)*radius, y:bowlLevel(WASH_AT), vx:0, vz:0, spin:0};
     }
-    const batch = chalk ? chalkFor(STAGE) : waveSprays(this.soccer ? 2*cycle : cycle, cargo);
+    // Use the bowl's sunset and sunrise at the instant the wave landed,
+    // even when the first tick after the wash comes late.
+    const night = !skyAt(skyOf(clock(landed * 1000), this.weather?.rise, this.weather?.set)).day;
+    const batch = chalk ? chalkFor(STAGE) : waveSprays(this.soccer ? 2*cycle : cycle, cargo, night);
     const start = chalk ? (cycle / 2 * 3) % batch.length : 0;
     for (const lane of [-1, 0, 1]) {
       const {a, radius, x, z} = rimDrop(cycle, (lane+1)*3 + (chalk ? 1 : 0));
@@ -2769,7 +2773,7 @@ export class Match {
       if (this.lastWash != null && wash > this.lastWash) {
         this.cleanBowl({ wave: true });
         if (this.stageScheme === 'practice') {
-          if (this.soccer || this.onWaveItems) this.washAshore(wash);
+          if (this.soccer || this.onWaveItems) this.washAshore(wash, seaSeconds-age);
           this.washWrist(seaSeconds-age);
         }
       }
