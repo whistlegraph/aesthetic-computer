@@ -140,14 +140,16 @@ export function patchPickup(source) {
 // Use the screen speech bus, which bypasses both HRTF and underwater
 // muffling but keeps the limiter. Other players still speak from their mouths.
 export function patchHostVoice(source) {
-  const voice = /my\.voice = sfx\.speech\(buffer, (voxMouth\((?:line|my\.seat)\)), \{ volume: quiet \? \.56 : 1 \}\);/g;
+  // (The singing build of 2026-12-20 renamed quiet to jeffrey and added a
+  // stress option. Both forms are accepted, and the option is kept.)
+  const voice = /my\.voice = sfx\.speech\(buffer, (voxMouth\((?:line|my\.seat)\)), \{ volume: (quiet|jeffrey) \? \.56 : 1((?:, [a-z]+: [^}]+?)?) \}\);/g;
   if (source.match(voice)?.length !== 1)
     throw Error("Rax host voice hook changed");
   return source.replace(
     voice,
-    `my.voice = quiet
-    ? sfx.speech(globalThis.liveCenter(sfx.audio, buffer), null, { spatial: false, volume: .56 })
-    : sfx.speech(buffer, $1);`,
+    `my.voice = $2
+    ? sfx.speech(globalThis.liveCenter(sfx.audio, buffer), null, { spatial: false, volume: .56$3 })
+    : sfx.speech(buffer, $1, { volume: 1$3 });`,
   );
 }
 
