@@ -1835,7 +1835,7 @@ function arrivalFlight(now) {
   if (secondPlayer && (flightLanded !== null || (flightStarted === null && connection.lastSnapshot !== null))) splitLanded();
   return Math.max(own, splitFlight());
 }
-let statsShown = false;
+let statsShown = false, wiresSaid = false;
 const chartKey = 'ac:fps-hud';
 const debugLifetime = 60000;
 let boxesUntil = 0;
@@ -11089,6 +11089,11 @@ function step(now, xr) {
   if (revealTrip != null && (connected || signal.shown)) {
     toHost({ type: 'rax:sheet:ready', trip: revealTrip });
     revealTrip = null;
+  }
+  // 🕸️ Tell the prompt once that this world is drawn with WebGPU: its paper goes see-through over it (lib/rax-sheet.mjs `layWires`).
+  if (hosted && !wiresSaid && canvas.raxStats?.backend) {
+    wiresSaid = true;
+    if (canvas.raxStats.backend === 'webgpu') toHost({ type: 'rax:sheet:wires' });
   }
   // The profiler belongs to the world. Let its pixels through both
   // translucent layers without copying them into Prompt's frame buffer.

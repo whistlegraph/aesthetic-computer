@@ -44,6 +44,18 @@ if (overGame) addEventListener("message", e => {
 });
 
 let frame, blueprint = false, gameChart = false;
+// 🕸️ A guest that draws with WebGPU says so (`rax:sheet:wires`), and the paper is see-through over its
+// live world from then on, as it is after a return from the world: one renderer and one meter under
+// the prompt (2026-12-20, @jeffrey: "shouldnt it always default to our wgpu renderer in prompt").
+let wires = false;
+function layWires() {
+  if (!wires || blueprint || !said || away || visiting || overGame || state !== "parked") return;
+  blueprint = true;
+  const s = stage();
+  if (s) s.style.opacity = ".76";
+  placeCursor();
+  post({ type: "rax:sheet", open: false, blueprint: true });
+}
 let state = "cold"; // cold | parked | moving | open
 let pausedLoop = false;
 let awaitingCaret = 0, caretTrip = 0;
@@ -711,6 +723,7 @@ addEventListener("message", (e) => {
   const d = e.data || {};
   if (d.type === "rax:sheet:chart") return showChart(d.box);
   if (d.type === "rax:sheet:ready") return worldReady(d.trip);
+  if (d.type === "rax:sheet:wires") { wires = true; return layWires(); }
   if (d.type === "rax:sheet:hello") {
     said = true;
     liveEntry = !!d.liveEntry;
@@ -793,6 +806,7 @@ function offstage(on) {
   // with the prompt even when the guest hasn't answered yet.
   if (frame && !said) loading(!away);
   if (said) post({ type: "rax:sheet", away });
+  layWires(); // (back on the prompt)
 }
 
 // 🌌 The space outside rax (the uni piece) is paper over the world too. It
