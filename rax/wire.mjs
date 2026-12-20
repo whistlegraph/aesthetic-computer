@@ -218,10 +218,17 @@ export class WireWatch {
   reading() { return this.shown; }
 }
 
+// 🚰 Whether this tick's snapshot waits its turn out (server.mjs). On 2026-12-20 the server stood 170–195 KB behind to a
+// seat in the US, a camera in Toronto and a guest in Malaysia in the same five seconds: the stall was this box's, not
+// theirs. Each page then got two to four seconds of old ticks in order, and all three were closed as "too slow" at
+// once. A snapshot is the whole room and the next one replaces it, so past about 0.4 s of them queued (24 ticks, and
+// never under 32 KB, which a late clock's catch-up ticks reach by themselves) the new one is not added to the pile.
+export const snapshotHeld = (queued, size) => queued > Math.max(32768, size * 24);
+
 // The server's side: a row as a page sent it, kept only if it is one.
 export const WIRE_NUMBERS = ['ms', 'frames', 'long', 'ws', 'late50', 'late95', 'lateMax', 'clump', 'quiet', 'own', 'wire',
   'rtcAttempts', 'rtcOpens', 'backup', ...RECOVERY, 'udp', 'up', 'fixIn', 'bodiesIn', 'ballsIn', 'snapsIn', 'first', 'wsFirst', 'lead', 'stale',
-  'fixes', 'fixCm', 'fixMaxCm', 'fixUdp', 'delay', 'guessed', 'rtt', 'rttUdp', 'srvSent', 'srvDropped', 'srvQueued',
+  'fixes', 'fixCm', 'fixMaxCm', 'fixUdp', 'delay', 'guessed', 'rtt', 'rttUdp', 'srvSent', 'srvDropped', 'srvQueued', 'srvHeld',
   ...ballFields];
 const AGENTS = ['app', 'safari', 'chrome', 'firefox', 'opera', 'other'];
 export function browserFamily(ua) {
@@ -318,7 +325,7 @@ export function wireSummary(rows, loop = []) {
     }
     const s = by.get(row.session) || { session: row.session, agent: row.agent, from: row.at, to: row.at, rows: 0, seconds: 0,
       ws: 0, late95: [], lateMax: 0, wire: 0, own: 0, server: 0, shared: 0, long: 0, frames: 0, udp: 0, first: 0, wsFirst: 0, lead: 0, stale: 0,
-      bodiesIn: 0, fixes: 0, fixMaxCm: 0, fixUdp: 0, delay: 0, guessed: 0, srvSent: 0, srvDropped: 0, rtt: [], rttUdp: [] };
+      bodiesIn: 0, fixes: 0, fixMaxCm: 0, fixUdp: 0, delay: 0, guessed: 0, srvSent: 0, srvDropped: 0, srvHeld: 0, rtt: [], rttUdp: [] };
     by.set(row.session, s);
     if (row.ballFrames != null) {
       const ball = s.ball ??= ballStats();
@@ -331,7 +338,7 @@ export function wireSummary(rows, loop = []) {
     if (row.ended) s.ended = row.ended;
     if (row.engine) s.engine = row.engine;
     s.from = Math.min(s.from, row.at); s.to = Math.max(s.to, row.at); s.rows++; s.seconds += (row.ms || 0) / 1000;
-    for (const k of ['ws', 'wire', 'own', 'long', 'frames', 'first', 'wsFirst', 'stale', 'bodiesIn', 'fixes', 'fixUdp', 'guessed', 'srvSent', 'srvDropped']) s[k] += row[k] || 0;
+    for (const k of ['ws', 'wire', 'own', 'long', 'frames', 'first', 'wsFirst', 'stale', 'bodiesIn', 'fixes', 'fixUdp', 'guessed', 'srvSent', 'srvDropped', 'srvHeld']) s[k] += row[k] || 0;
     for (const k of RECOVERY) if (Number.isFinite(row[k])) s[k] = (s[k] || 0) + row[k];
     s.lead += (row.lead || 0) * (row.first || 0);
     s.late95.push(row.late95 || 0);
@@ -354,7 +361,7 @@ export function wireSummary(rows, loop = []) {
       lane: s.udp === s.rows ? 'open' : s.udp ? 'sometimes' : 'closed',
       udpFirst: s.first + s.wsFirst ? Math.round((100 * s.first) / (s.first + s.wsFirst)) : null, udpLead: s.first ? Math.round(s.lead / s.first) : null, udpStale: s.stale,
       fixesPerMinute: Math.round(s.fixes / minutes), fixMaxCm: s.fixMaxCm, fixByUdp: s.fixUdp,
-      bodyDelayMax: s.delay, guessedFrames: s.guessed, srvSent: s.srvSent, srvDropped: s.srvDropped, rtt: median(s.rtt),
+      bodyDelayMax: s.delay, guessedFrames: s.guessed, srvSent: s.srvSent, srvDropped: s.srvDropped, srvHeld: s.srvHeld, rtt: median(s.rtt),
       ...(s.rttUdp.length && { rttUdp: median(s.rttUdp) }),
       ...s.ball,
       verdict: !late ? 'clean' : s.own > s.wire * 2 ? 'this machine' : s.wire <= s.own * 2 ? 'both'

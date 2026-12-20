@@ -17,9 +17,9 @@ const time = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minu
 const pad = (v, n) => String(v ?? '–').padStart(n);
 console.log(`📡 rax wire, the last ${data.minutes} min · ${data.pages.length} page(s) · ${data.lanes} datagram lane(s) open now`);
 console.log('');
-console.log('page    kind   after     agent  seen   snap/s  late95  lateMax  wire  here   srv   all  long/s  lane       udp1st  lead  stale  fix/min  fixMax  bodyBuf  dropped  rtt   udp   verdict');
+console.log('page    kind   after     agent  seen   snap/s  late95  lateMax  wire  here   srv   all  long/s  lane       udp1st  lead  stale  fix/min  fixMax  bodyBuf  dropped   held  rtt   udp   verdict');
 for (const p of data.pages)
-  console.log(`${p.session.padEnd(7)} ${(p.kind || '?').padEnd(6)} ${(p.after || '–').padEnd(9)} ${(p.agent || '?').padEnd(6)} ${pad(p.seconds + 's', 5)}  ${pad(p.snapshotsPerSecond, 6)}  ${pad(p.late95 + 'ms', 6)}  ${pad(p.lateMax + 'ms', 7)}  ${pad(p.lateWire, 4)}  ${pad(p.lateOwn, 4)}  ${pad(p.lateServer, 4)}  ${pad(p.lateShared, 4)}  ${pad(p.longFramesPerSecond, 6)}  ${p.lane.padEnd(9)}  ${pad(p.udpFirst === null ? null : p.udpFirst + '%', 6)}  ${pad(p.udpLead === null ? null : p.udpLead + 'ms', 4)}  ${pad(p.udpStale, 5)}  ${pad(p.fixesPerMinute, 7)}  ${pad(p.fixMaxCm + 'cm', 6)}  ${pad(p.bodyDelayMax + 'ms', 7)}  ${pad(p.srvDropped, 7)}  ${pad(p.rtt + 'ms', 5)} ${pad(p.rttUdp == null ? null : p.rttUdp + 'ms', 5)} ${p.verdict}${p.engine ? ` (${p.engine})` : ''}`);
+  console.log(`${p.session.padEnd(7)} ${(p.kind || '?').padEnd(6)} ${(p.after || '–').padEnd(9)} ${(p.agent || '?').padEnd(6)} ${pad(p.seconds + 's', 5)}  ${pad(p.snapshotsPerSecond, 6)}  ${pad(p.late95 + 'ms', 6)}  ${pad(p.lateMax + 'ms', 7)}  ${pad(p.lateWire, 4)}  ${pad(p.lateOwn, 4)}  ${pad(p.lateServer, 4)}  ${pad(p.lateShared, 4)}  ${pad(p.longFramesPerSecond, 6)}  ${p.lane.padEnd(9)}  ${pad(p.udpFirst === null ? null : p.udpFirst + '%', 6)}  ${pad(p.udpLead === null ? null : p.udpLead + 'ms', 4)}  ${pad(p.udpStale, 5)}  ${pad(p.fixesPerMinute, 7)}  ${pad(p.fixMaxCm + 'cm', 6)}  ${pad(p.bodyDelayMax + 'ms', 7)}  ${pad(p.srvDropped, 7)}  ${pad(p.srvHeld, 5)}  ${pad(p.rtt + 'ms', 5)} ${pad(p.rttUdp == null ? null : p.rttUdp + 'ms', 5)} ${p.verdict}${p.engine ? ` (${p.engine})` : ''}`);
 const ballPages = data.pages.filter(p => p.ballFrames);
 if (ballPages.length) {
   console.log('\nRaxball  frames   skips  holds  jumpMax  gapMax  ageMax  udp/new   old   previews  confirms  rejects  echoMax');
@@ -39,6 +39,7 @@ udp1st / lead   others' ticks the datagram lane brought before the socket, and b
 fix/min fixMax  how often and how far the server's word moved the page's own body
 bodyBuf         how far behind their newest word others were drawn (the most)
 dropped         datagrams the server held back for the lane's budget
+held            snapshots the server kept off a backed-up socket, sending the newest once it cleared
 rtt / udp       the round trip on the socket, and on the datagram lane when it is open (the room clock is set by the quicker)`);
 if (args.includes('--rows'))
   for (const r of data.rows) {

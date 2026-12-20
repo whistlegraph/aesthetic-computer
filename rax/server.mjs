@@ -65,7 +65,7 @@ import { ObjectStore } from './object-store.mjs';
 import { Builders, GUEST_BUILDS } from './builders.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { framePaceRow, stallRow } from './stalls.mjs';
-import { stallCauses, wireRow, wireSummary } from './wire.mjs';
+import { stallCauses, wireRow, wireSummary, snapshotHeld } from './wire.mjs';
 import { wireKeep } from './wire-keep.mjs';
 import { automatedVisit, visitReferrer } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
 import { createWalks } from './walks.mjs';
@@ -3334,7 +3334,9 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
         if (now - wireAt < 4000) return;
         wireAt = now;
         const sent = ws.movementPeer?.take?.();
-        const row = wireRow({ ...data, srvSent: sent?.sent ?? 0, srvDropped: sent?.dropped ?? 0, srvQueued: ws.bufferedAmount },
+        const held = ws.snapshotsHeld || 0;
+        ws.snapshotsHeld = 0;
+        const row = wireRow({ ...data, srvSent: sent?.sent ?? 0, srvDropped: sent?.dropped ?? 0, srvQueued: ws.bufferedAmount, srvHeld: held },
           { session: stallSession, revision: stallRevision,
             kind: member.ff1 ? 'ff1' : member.drone ? 'drone' : member.trial ? 'trial' : member.seat >= 0 ? 'seat' : 'watch' });
         if (row) {
@@ -4737,6 +4739,9 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
           const lane = ws.movementPeer;
           if (datagram && lane?.snapshot && ws.movementEpoch)
             lane.snapshot('{"epoch":' + ws.movementEpoch + ',"room":' + JSON.stringify(key) + ',"snapshot":' + datagram + '}');
+          // 🚰 A snapshot is the whole room again and the next tick's replaces it, so one that would only wait in a
+          // backed-up pipe is held back: the page gets the newest when the pipe clears, not seconds of old ticks in order.
+          if (snapshotHeld(ws.bufferedAmount, snap.length)) { ws.snapshotsHeld = (ws.snapshotsHeld || 0) + 1; continue; }
           sendText(ws, snap, state.type);
         }
         if (room.match.bowlPaint && room.match.tick % 3 === 0)
