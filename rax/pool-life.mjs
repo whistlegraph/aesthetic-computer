@@ -8,15 +8,19 @@
 //
 // A visit: they come over the lip on the breaker as the bowl fills, swim the
 // thirty seconds the clock counts, and at the bell go round and down the drain.
-import { sourceGeometry } from './object-language.mjs';
+import { sourceGeometry, sourceFrame } from './object-language.mjs';
+import { objectLight } from './object-compiler.mjs';
+import { setSkin, finishTag, SKIN_FLOATS, SMOOTH_SURFACE, GLOSS_SURFACE, SCALE_SURFACE, HIDE_SURFACE, SHELL_SURFACE, JELLY_SURFACE, FIN_SURFACE } from './skin.mjs';
 import { FULL_AT, DRAIN_AT, WASH_END, DRAIN_RADIUS, bowlSurface } from './bowl-ship.mjs';
 import { bowlHeight } from './skate-bowl.mjs';
 import { WALK } from './bowl-walk.mjs';
 
-// (Units are metres. `big` is how much larger each is drawn than written: the pool is twenty metres across and seen from its rim.
+// (Units are metres. `big` is how large each is drawn against how it is written: near life size (2026-12-20, @jeffrey: "make them smaller").
 // The dyed sheet over the court is nearly opaque from above, so they keep to the surface, backs and fins through it, and jump.)
+// `wear` is its skin (pool-shader.mjs): what its body is made of, what its thin parts are, and any ink that is something else.
+// An animal with none keeps the finishes its program names.
 export const POOL_LIFE = {
-  goldfish: { mid: .4, big: 1.7, source: `; Goldfish
+  goldfish: { mid: .4, big: 1, wear: { body: 'scale', fin: 'fin' }, source: `; Goldfish
 (let wag (* .5 (sin (* time 9))))
 (move 0 .4 0
   (material gloss)
@@ -46,7 +50,7 @@ export const POOL_LIFE = {
     (ink 255 255 255) (orb (* sign .095) .05 .2 .045 5)
     (ink 20 20 30) (orb (* sign .125) .05 .21 .022 4)))` },
 
-  angelfish: { mid: .65, big: 1.5, source: `; Angelfish
+  angelfish: { mid: .65, big: .9, wear: { body: 'scale', fin: 'fin' }, source: `; Angelfish
 (let wag (* .4 (sin (* time 7))))
 (move 0 .65 0
   (material gloss)
@@ -75,7 +79,7 @@ export const POOL_LIFE = {
     (ink 255 120 40) (orb (* sign .07) .06 .19 .04 5)
     (ink 15 15 25) (orb (* sign .09) .06 .2 .02 4)))` },
 
-  minnow: { mid: .3, big: 2, source: `; Minnow
+  minnow: { mid: .3, big: 1.1, wear: { body: 'scale', fin: 'fin' }, source: `; Minnow
 (let wag (* .6 (sin (* time 13))))
 (move 0 .3 0
   (material iridescent)
@@ -93,7 +97,7 @@ export const POOL_LIFE = {
     (let sign (- (* side 2) 1))
     (ink 15 20 40) (orb (* sign .06) .02 .17 .024 4)))` },
 
-  turtle: { mid: .65, big: 1.3, source: `; Sea turtle
+  turtle: { mid: .65, big: .85, wear: { body: 'hide', fin: 'hide', inks: { '46,132,88': 'shell', '122,196,110': 'shell' } }, source: `; Sea turtle
 (let stroke (sin (* time 2.4)))
 (move 0 .65 0
   (ink 46 132 88)
@@ -126,7 +130,7 @@ export const POOL_LIFE = {
         (move (* sign .2) 0 0 (scale 1 .2 .6 (orb 0 0 0 .22 5))))))
   (move 0 -.04 -.6 (scale .5 .4 1.4 (orb 0 0 0 .1 4))))` },
 
-  jellyfish: { mid: 1, big: 1.4, source: `; Jellyfish
+  jellyfish: { mid: 1, big: .85, wear: { body: 'jelly', fin: 'jelly' }, source: `; Jellyfish
 (let beat (sin (* time 2.2)))
 (move 0 1 0
   (material iridescent)
@@ -161,7 +165,7 @@ export const POOL_LIFE = {
           (ink 255 255 255)
           (capsule 0 0 0 0 -.6 0 .06 3))))))` },
 
-  dolphin: { mid: .7, big: 1.3, source: `; Dolphin
+  dolphin: { mid: .7, big: .9, wear: { body: 'hide', fin: 'hide' }, source: `; Dolphin
 (let kick (sin (* time 6)))
 (move 0 .7 0
   (material gloss)
@@ -196,7 +200,7 @@ export const POOL_LIFE = {
           (tri 0 0 .1  0 0 -.14  .44 0 -.3)
           (tri 0 0 .1  -.44 0 -.3  0 0 -.14))))))` },
 
-  ray: { mid: 1, big: 1.3, source: `; Manta ray
+  ray: { mid: 1, big: .9, wear: { body: 'hide', fin: 'hide' }, source: `; Manta ray
 (let flap (sin (* time 2.6)))
 (move 0 1 0
   (ink 40 52 86)
@@ -226,7 +230,7 @@ export const POOL_LIFE = {
     (rotate y (* .25 (sin (* time 1.7)))
       (capsule 0 0 0 0 0 -.9 .04 3))))` },
 
-  duck: { mid: .3, big: 1.5, source: `; Rubber duck
+  duck: { mid: .3, big: .9, source: `; Rubber duck
 (let nod (* .12 (sin (* time 3.1))))
 (move 0 .3 0 (rotate x (* .06 (sin (* time 2.3)))
   (material gloss)
@@ -255,6 +259,133 @@ export function poolShape(kind) {
   let shape = shapes.get(kind);
   if (!shape) shapes.set(kind, shape = sourceGeometry({ name: kind, source: POOL_LIFE[kind].source }));
   return shape;
+}
+
+// 🎨 An animal as it is drawn: the program's own triangles, made smooth and given a skin.
+// The program's inks are taken unlit. A round part (an orb, a wide capsule) has its corners' normals
+// averaged and each triangle cut in four, once or twice over, the new corners pushed out on to the
+// curve those normals describe; a flat part (a slab, a fin) is left as written. The light is then laid on corner by
+// corner, so a body is shaded smoothly across its facets. Each triangle's skin and its place on
+// it are found once, in the rest pose, and go with the part as it swims.
+const UNLIT = { material: 'emissive' }, SURFACES = { scale: SCALE_SURFACE, hide: HIDE_SURFACE, shell: SHELL_SURFACE, jelly: JELLY_SURFACE, fin: FIN_SURFACE };
+const CURVE = .7; // how far a new corner goes out to the curve
+const lives = new Map();
+function surfaceOf(wear, part, finish, ink) {
+  if (finish === 'emissive') return SMOOTH_SURFACE;
+  if (!wear) return finish ? finishTag(finish) : SMOOTH_SURFACE;
+  if (part.long < .13) return GLOSS_SURFACE; // an eye
+  return SURFACES[wear.inks?.[ink] || (part.thin ? wear.fin : wear.body)];
+}
+// Each welded corner's normal, summed from the faces round it (so a large face weighs more).
+function cornerNormals(v, life) {
+  const { group, normals } = life;
+  normals.fill(0);
+  for (let i = 0, c = 0; i < v.length; i += 18, c += 3) {
+    const ax = v[i + 6] - v[i], ay = v[i + 7] - v[i + 1], az = v[i + 8] - v[i + 2], bx = v[i + 12] - v[i], by = v[i + 13] - v[i + 1], bz = v[i + 14] - v[i + 2];
+    const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+    for (let k = 0; k < 3; k++) { const g = group[c + k] * 3; normals[g] += nx; normals[g + 1] += ny; normals[g + 2] += nz; }
+  }
+}
+const unit = (a, o) => { const l = Math.hypot(a[o], a[o + 1], a[o + 2]) || 1; a[o] /= l; a[o + 1] /= l; a[o + 2] /= l; };
+// A triangle being cut, one record a depth: its corners (P), their normals (N) and inks (K), and the three corners made between them (MP, MN, MK).
+const CUTS = Array.from({ length: 3 }, () => ({ P: new Float32Array(9), N: new Float32Array(9), K: new Float32Array(9), MP: new Float32Array(9), MN: new Float32Array(9), MK: new Float32Array(9) }));
+// The corner between corners j and k: half way, then out towards the planes their normals lie on.
+function between({ P, N, K, MP, MN, MK }, j, k, o) {
+  j *= 3; k *= 3; o *= 3;
+  let dj = 0, dk = 0;
+  for (let a = 0; a < 3; a++) { MP[o + a] = (P[j + a] + P[k + a]) / 2; MN[o + a] = N[j + a] + N[k + a]; MK[o + a] = (K[j + a] + K[k + a]) / 2; }
+  for (let a = 0; a < 3; a++) { dj += (MP[o + a] - P[j + a]) * N[j + a]; dk += (MP[o + a] - P[k + a]) * N[k + a]; }
+  for (let a = 0; a < 3; a++) MP[o + a] -= CURVE * (dj * N[j + a] + dk * N[k + a]) / 2;
+  unit(MN, o);
+}
+// Fill `life.out` from the program's frame `v`; in the rest pose, with `skin`, each triangle's place on its skin too.
+function dress(life, v, skin) {
+  const { out, parts, group, normals } = life, sun = objectLight;
+  let o = 0, s = 0, part;
+  const put = (P, Q, K, i) => {
+    const lit = .5 + .5 * Math.max(0, (Q[i] * sun[0] + Q[i + 1] * sun[1] + Q[i + 2] * sun[2] + .35) / 1.35);
+    out[o++] = P[i]; out[o++] = P[i + 1]; out[o++] = P[i + 2];
+    out[o++] = K[i] * lit; out[o++] = K[i + 1] * lit; out[o++] = K[i + 2] * lit;
+    if (!skin) return;
+    const tag = part.surface;
+    if (tag === SCALE_SURFACE || tag === HIDE_SURFACE) { skin[s++] = P[i + 2]; skin[s++] = Math.abs(Math.atan2(Q[i], Q[i + 1])) / Math.PI; }
+    else if (tag === SHELL_SURFACE || tag === JELLY_SURFACE) { skin[s++] = P[i]; skin[s++] = P[i + 2]; }
+    else if (tag === FIN_SURFACE) { skin[s++] = P[i + part.axes[0]]; skin[s++] = P[i + part.axes[1]]; }
+    else { skin[s++] = 0; skin[s++] = 0; }
+  };
+  // One triangle in four, `cuts` times over.
+  const cut = (depth, cuts) => {
+    const at = CUTS[depth], { P, N, K, MP, MN, MK } = at;
+    if (!cuts) {
+      if (skin) skin[s++] = part.surface;
+      put(P, N, K, 0); put(P, N, K, 3); put(P, N, K, 6);
+      return;
+    }
+    between(at, 0, 1, 0); between(at, 1, 2, 1); between(at, 2, 0, 2);
+    const next = CUTS[depth + 1];
+    // (Each child's corners: a number is a corner of this triangle, a number from 3 one of the three made.)
+    for (const child of QUARTERS) {
+      for (let c = 0; c < 3; c++) {
+        const made = child[c] >= 3, from = (made ? child[c] - 3 : child[c]) * 3;
+        for (let a = 0; a < 3; a++) {
+          next.P[c * 3 + a] = (made ? MP : P)[from + a]; next.N[c * 3 + a] = (made ? MN : N)[from + a]; next.K[c * 3 + a] = (made ? MK : K)[from + a];
+        }
+      }
+      cut(depth + 1, cuts - 1);
+    }
+  };
+  cornerNormals(v, life);
+  const { P, N, K } = CUTS[0];
+  for (part of parts) for (let i = part.start, c = part.start / 6; i < part.end; i += 18, c += 3) {
+    for (let k = 0; k < 3; k++) for (let a = 0; a < 3; a++) { P[k * 3 + a] = v[i + k * 6 + a]; K[k * 3 + a] = v[i + k * 6 + 3 + a]; }
+    if (part.cuts) for (let k = 0; k < 3; k++) { for (let a = 0; a < 3; a++) N[k * 3 + a] = normals[group[c + k] * 3 + a]; unit(N, k * 3); }
+    else {
+      // A flat face: the one normal at all three corners.
+      const ax = P[3] - P[0], ay = P[4] - P[1], az = P[5] - P[2], bx = P[6] - P[0], by = P[7] - P[1], bz = P[8] - P[2];
+      N[0] = ay * bz - az * by; N[1] = az * bx - ax * bz; N[2] = ax * by - ay * bx;
+      unit(N, 0);
+      N[3] = N[6] = N[0]; N[4] = N[7] = N[1]; N[5] = N[8] = N[2];
+    }
+    cut(0, part.cuts);
+  }
+}
+const QUARTERS = [[0, 3, 5], [3, 1, 4], [5, 4, 2], [3, 4, 5]];
+function lifeOf(kind) {
+  let life = lives.get(kind);
+  if (life) return life;
+  const shape = poolShape(kind), frame = sourceFrame(shape, 0, true, UNLIT), v = frame.vertices, { wear, big } = POOL_LIFE[kind];
+  const group = new Int32Array(v.length / 6), parts = [];
+  let groups = 0;
+  frame.ranges.forEach(([start, end], n) => {
+    const seen = new Map(), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = start; i < end; i += 6) {
+      const key = Math.round(v[i] * 2e3) + ',' + Math.round(v[i + 1] * 2e3) + ',' + Math.round(v[i + 2] * 2e3);
+      if (!seen.has(key)) seen.set(key, groups++);
+      group[i / 6] = seen.get(key);
+      for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], v[i + a]); hi[a] = Math.max(hi[a], v[i + a]); }
+    }
+    const size = hi.map((h, a) => h - lo[a]), axes = [0, 1, 2].sort((a, b) => size[b] - size[a]);
+    const ink = [3, 4, 5].map(a => Math.round(v[start + a] * 255)).join(',');
+    // A round part (an orb, a wide capsule) is anything with eight faces or more that is not a box: cut once, and twice when it is a body.
+    const faces = (end - start) / 18, round = faces >= 8 && !(faces === 12 && seen.size === 8);
+    const part = { start, end, long: size[axes[0]], thin: size[axes[2]] < .2 * size[axes[0]], axes, cuts: !round ? 0 : size[axes[0]] * big >= .6 ? 2 : 1 };
+    part.surface = surfaceOf(wear, part, frame.materials.get(n), ink);
+    parts.push(part);
+  });
+  life = { shape, parts, group, normals: new Float32Array(groups * 3), time: null };
+  const triangles = parts.reduce((n, part) => n + (part.end - part.start) / 18 * 4 ** part.cuts, 0);
+  life.out = new Float32Array(triangles * 18);
+  life.skin = new Float32Array(triangles * SKIN_FLOATS);
+  dress(life, v, life.skin);
+  setSkin(life.out, life.skin);
+  lives.set(kind, life);
+  return life;
+}
+// The mesh of one kind at `time`, and its skin. (All of a kind swim on the one clock, so it is made once a frame.)
+export function lifeMesh(kind, time) {
+  const life = lifeOf(kind);
+  if (life.time !== time) { dress(life, sourceFrame(life.shape, time, true, UNLIT).vertices); life.time = time; }
+  return { vertices: life.out, skin: life.skin };
 }
 
 // What each wave brings: a school of one small fish, and one visit by something larger.

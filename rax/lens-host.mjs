@@ -33,7 +33,8 @@ import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
 import { GooPass, gooShader } from './goo.mjs';
 import { glassShader, FULL } from './glass.mjs';
 import { oceanShader, dropletShader } from './bowl-ship.mjs';
-import { GLASS_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, PETAL_SURFACE, finishShader } from './skin.mjs';
+import { GLASS_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, PETAL_SURFACE, SCALE_SURFACE, finishShader } from './skin.mjs';
+import { lifeShader } from './pool-shader.mjs';
 import { flowerShader } from './flower-shader.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 import { Resident, RESIDENT_VERTEX } from './resident.mjs';
@@ -169,6 +170,7 @@ ${marbleNormalShader(true)}
 ${sprayShader(true)}
 ${finishShader(true)}
 ${flowerShader(true)}
+${lifeShader(true)}
 fn throughPortal(at: vec2f, invZ: f32) -> bool {
   let ray = at * layer.portalMap.xy + layer.portalMap.zw;
   let axis = layer.portalFoot.xy - layer.portalHead.xy;
@@ -388,7 +390,9 @@ ${stoneShader(true)}
       if (at == i32(layer.metal)) { out.screen.b = .08; }
     }
   }
-  if (in.tex.w < ${PETAL_SURFACE + .5} && c.r < 1.5) {
+  if (in.tex.w < ${SCALE_SURFACE + .5} && c.r < 1.5) {
+    c = lifeFinish(c, cross(stoneDX, stoneDY), eyePoint, layer.lamp, in.tex.w, in.tex.xy/invZ, max(length(uvDX),length(uvDY)));
+  } else if (in.tex.w < ${PETAL_SURFACE + .5} && c.r < 1.5) {
     c = flowerFinish(c, cross(stoneDX, stoneDY), eyePoint, layer.lamp, in.tex.w, in.tex.xy/invZ, max(length(uvDX),length(uvDY)));
   } else if (in.tex.w < ${GLOSS_SURFACE + .5} && c.r < 1.5) { c = objectFinish(c, cross(stoneDX, stoneDY), eyePoint, layer.lamp, in.tex.w); }
   // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.

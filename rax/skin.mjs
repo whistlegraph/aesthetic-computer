@@ -12,7 +12,12 @@ export const GLOSS_SURFACE = -5, IRIDESCENT_SURFACE = -6;
 // below the object finishes so they never consume a texture layer.
 export const PETAL_SURFACE=-7, STEM_SURFACE=-8, EYE_SURFACE=-9, FACE_SURFACE=-10;
 export const isFlowerSurface = tag => tag<=PETAL_SURFACE && tag>=FACE_SURFACE;
-export const isObjectSurface = tag => tag === SMOOTH_SURFACE || tag === GLOSS_SURFACE || tag === IRIDESCENT_SURFACE || isFlowerSurface(tag);
+// 🐟 The pool wildlife's skins (pool-shader.mjs), below the flowers': scales, hide, a shell's plates, a jellyfish's bell, a fin.
+export const SCALE_SURFACE=-11, HIDE_SURFACE=-12, SHELL_SURFACE=-13, JELLY_SURFACE=-14, FIN_SURFACE=-15;
+export const isLifeSurface = tag => tag<=SCALE_SURFACE && tag>=FIN_SURFACE;
+// A pigment is drawn from the UVs its triangles carry, with no picture.
+export const isPigmentSurface = tag => isFlowerSurface(tag) || isLifeSurface(tag);
+export const isObjectSurface = tag => tag === SMOOTH_SURFACE || tag === GLOSS_SURFACE || tag === IRIDESCENT_SURFACE || isPigmentSurface(tag);
 export const finishTag = name => name === 'gloss' ? GLOSS_SURFACE : name === 'iridescent' ? IRIDESCENT_SURFACE : name === 'emissive' ? SMOOTH_SURFACE : -1;
 export const OCEAN_SURFACE = -4; // Deck slopes, white water and a travelling ripple field.
 export const GLASS_SURFACE = -3; // 🪞 The glass (glass.mjs): untextured, its u, v the metres across the pane, and the card's shader makes it a mirror.

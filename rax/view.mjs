@@ -52,7 +52,7 @@ import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL
 import { paintCase, paintGlass } from './no-paint-model.mjs';
 import { cabinetAt, railCases, railGlass } from './rail-bank.mjs';
 import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, waveFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
-import { poolLife, lifePose } from './pool-life.mjs';
+import { poolLife, lifePose, lifeMesh } from './pool-life.mjs';
 import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, refreshBankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
@@ -6716,7 +6716,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         let swum;
         for (const animal of poolLife(course.wash)) {
           let made = (swum ||= new Map()).get(animal.shape);
-          if (!made) swum.set(animal.shape, made = filmSource(animal.shape, worldTime));
+          if (!made) {
+            // (Its own smooth mesh and skin, pool-life.mjs lifeMesh, in place of the program's facets and finishes.)
+            const { vertices, skin } = lifeMesh(animal.kind, worldTime);
+            swum.set(animal.shape, made = filmSource(animal.shape, worldTime, vertices));
+            setSkin(made, skin);
+          }
           draw(made, ...lifePose(animal), 0, false);
         }
       }

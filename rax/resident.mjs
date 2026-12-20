@@ -25,7 +25,8 @@
 
 import { seaVertexShader } from './sea-return.mjs';
 import { NEAR, SHARE } from './planet.mjs';
-import { SKIN_FLOATS, isObjectSurface, OCEAN_SURFACE } from './skin.mjs';
+import { SKIN_FLOATS, isObjectSurface, OCEAN_SURFACE, PETAL_SURFACE } from './skin.mjs';
+// (A pigment, PETAL_SURFACE and below, is drawn from its triangles' UVs as a picture is: skin.mjs isPigmentSurface.)
 
 export const RESIDENT_STILL = 3; // frames a shape must be drawn unchanged before it is kept on the card
 export const RESIDENT_LEAST = 48; // faces: a smaller shape is as soon drawn in the page
@@ -376,7 +377,7 @@ void main() {
     vec4 v = vec4(f[k], f[k + 1], f[k + 2], 1.);
     p[j] = vec3(dot(inst[0], v), dot(inst[1], v), dot(inst[2], v));
     c[j] = vec3(f[k + 3], f[k + 4], f[k + 5]);
-    uv[j] = (worn >= 0. || worn == ${OCEAN_SURFACE}.) ? vec2(g[so + 1 + j * 2], g[so + 2 + j * 2]) : vec2(0.);
+    uv[j] = (worn >= 0. || worn == ${OCEAN_SURFACE}. || worn <= ${PETAL_SURFACE}.) ? vec2(g[so + 1 + j * 2], g[so + 2 + j * 2]) : vec2(0.);
   }
   vec3 q[4]; vec3 qc[4]; vec2 quv[4];
   int kept = 0;
@@ -439,7 +440,7 @@ void main() {
   vec3 colour = qc[ids[corner]];
   float w = 1. / max(1e-4, z[corner]);
   vTex = vec4(0., 0., w, worn);
-  if (worn >= 0. || worn == ${OCEAN_SURFACE}.) vTex = vec4(quv[ids[corner]] * w, w, worn);
+  if (worn >= 0. || worn == ${OCEAN_SURFACE}. || worn <= ${PETAL_SURFACE}.) vTex = vec4(quv[ids[corner]] * w, w, worn);
   vec3 bent = bendSea(mine, vTex);
   vWave = bent.z;
   gl_Position = vec4((bent.xy - detailCenter) * zoom, depth, 1.); // (the page's depth as it is: WebGL's picture runs -1 to 1, WebGPU's 0 to 1)
@@ -491,7 +492,7 @@ fn residentDepth(z: f32) -> f32 {
     let v = vec4f(residentShape[k], residentShape[k + 1u], residentShape[k + 2u], 1.);
     p[j] = vec3f(dot(inst.r0, v), dot(inst.r1, v), dot(inst.r2, v));
     c[j] = vec3f(residentShape[k + 3u], residentShape[k + 4u], residentShape[k + 5u]);
-    if (worn >= 0. || worn == ${OCEAN_SURFACE}.) { uv[j] = vec2f(residentShape[skin + 1u + j * 2u], residentShape[skin + 2u + j * 2u]); }
+    if (worn >= 0. || worn == ${OCEAN_SURFACE}. || worn <= ${PETAL_SURFACE}.) { uv[j] = vec2f(residentShape[skin + 1u + j * 2u], residentShape[skin + 2u + j * 2u]); }
   }
   // What is left past the near plane (project.mjs put: each corner after where its edge from the one before crosses).
   var q: array<vec3f, 4>;
@@ -573,7 +574,7 @@ fn residentDepth(z: f32) -> f32 {
   let colour = qc[ids[corner]];
   let w = 1. / max(1e-4, z[corner]);
   out.tex = vec4f(0., 0., w, worn);
-  if (worn >= 0. || worn == ${OCEAN_SURFACE}.) { out.tex = vec4f(quv[ids[corner]] * w, w, worn); }
+  if (worn >= 0. || worn == ${OCEAN_SURFACE}. || worn <= ${PETAL_SURFACE}.) { out.tex = vec4f(quv[ids[corner]] * w, w, worn); }
   let bent = bendSea(mine, out.tex);
   out.wave = bent.z;
   out.position = vec4f((bent.xy - layer.detailCenter) * layer.zoom, depth * .5 + .5, 1.);

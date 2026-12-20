@@ -38,7 +38,8 @@ import { reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
 import { glassShader, FULL } from './glass.mjs';
 import { oceanShader, dropletShader } from './bowl-ship.mjs';
-import { GLASS_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, PETAL_SURFACE, finishShader } from './skin.mjs';
+import { GLASS_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, PETAL_SURFACE, SCALE_SURFACE, finishShader } from './skin.mjs';
+import { lifeShader } from './pool-shader.mjs';
 import { flowerShader } from './flower-shader.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 import { cloudShader } from './smoke.mjs';
@@ -168,6 +169,7 @@ ${marbleNormalShader(false)}
 ${sprayShader(false)}
 ${finishShader(false)}
 ${flowerShader(false)}
+${lifeShader(false)}
 ${glassShader(false)}
 ${cloudShader(false)}
 ${oceanShader(false)}
@@ -359,7 +361,9 @@ void main() {
     if (!daylight && at == int(metal) && c.r < 1.5 && screen < .5) c = metallic(c, texel.g, vAt, vTex.z, slope);
   }
   // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
-  if (vTex.w < ${PETAL_SURFACE + .5} && c.r < 1.5) {
+  if (vTex.w < ${SCALE_SURFACE + .5} && c.r < 1.5) {
+    c = lifeFinish(c, cross(stoneDX, stoneDY), eyePoint, lamp, vTex.w, vTex.xy/invZ, max(length(uvDX),length(uvDY)));
+  } else if (vTex.w < ${PETAL_SURFACE + .5} && c.r < 1.5) {
     c = flowerFinish(c, cross(stoneDX, stoneDY), eyePoint, lamp, vTex.w, vTex.xy/invZ, max(length(uvDX),length(uvDY)));
   } else if (vTex.w < ${GLOSS_SURFACE + .5} && c.r < 1.5) { c = objectFinish(c, cross(stoneDX, stoneDY), eyePoint, lamp, vTex.w); }
   if (abs(vTex.w - (${GLASS_SURFACE}.)) < .5) c = glassPixel(vTex.xy / invZ, eyePoint, stoneDX, stoneDY, uvDX, uvDY, scale, shift, lamp, sky, glassCrop);

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { POOL_LIFE, LIFE_IN, poolShape, poolCast, poolLife, lifePose } from '../pool-life.mjs';
+import { POOL_LIFE, LIFE_IN, poolShape, poolCast, poolLife, lifePose, lifeMesh } from '../pool-life.mjs';
+import { skinOf, SKIN_FLOATS, isLifeSurface, isObjectSurface, isPigmentSurface, isFlowerSurface, SCALE_SURFACE, SHELL_SURFACE, JELLY_SURFACE, HIDE_SURFACE, FIN_SURFACE, GLOSS_SURFACE } from '../skin.mjs';
+import { lifeShader } from '../pool-shader.mjs';
 import { sourceFrame } from '../object-language.mjs';
 import { FULL_AT, DRAIN_AT, WASH_END, DRAIN_RADIUS, bowlSurface } from '../bowl-ship.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
@@ -122,4 +124,46 @@ test('the drawn pose turns a body about its own centre', () => {
   // Nose straight down (view.mjs draw: a positive pitch lowers +z): the model's up is then +z of the world.
   const [x, y, z] = lifePose({x:0, y:2, z:0, yaw:0, pitch:Math.PI/2, scale:2, mid:.5});
   assert.ok(Math.abs(x) < 1e-9 && Math.abs(y-2) < 1e-9 && Math.abs(z+1) < 1e-9);
+});
+
+test('each is drawn smooth, in a skin of its own, and near life size', () => {
+  const wears = { goldfish: [SCALE_SURFACE, FIN_SURFACE], angelfish: [SCALE_SURFACE, FIN_SURFACE], minnow: [SCALE_SURFACE, FIN_SURFACE],
+    turtle: [SHELL_SURFACE, HIDE_SURFACE], jellyfish: [JELLY_SURFACE], dolphin: [HIDE_SURFACE], ray: [HIDE_SURFACE], duck: [GLOSS_SURFACE] };
+  for (const kind of Object.keys(POOL_LIFE)) {
+    const written = sourceFrame(poolShape(kind), 1.3).vertices.length / 18;
+    const { vertices, skin } = lifeMesh(kind, 1.3), tris = vertices.length / 18;
+    // Round parts are cut finer than they were written; nothing is lost.
+    assert.ok(tris > written && tris <= 4096, kind + ' ' + tris);
+    assert.equal(skin.length, tris * SKIN_FLOATS);
+    assert.equal(skinOf(vertices), skin);
+    assert.ok(vertices.every(Number.isFinite) && skin.every(Number.isFinite), kind);
+    const tags = new Set();
+    for (let i = 0; i < skin.length; i += SKIN_FLOATS) { tags.add(skin[i]); assert.ok(isObjectSurface(skin[i]), kind + ' ' + skin[i]); }
+    for (const tag of wears[kind]) assert.ok(tags.has(tag), kind + ' wears ' + tag);
+    // Light is laid on corner by corner: a round body has many shades, where a facet has one.
+    let varied = 0;
+    for (let i = 0; i < vertices.length; i += 18) if (Math.abs(vertices[i + 3] - vertices[i + 9]) + Math.abs(vertices[i + 4] - vertices[i + 10]) > 1e-4) varied++;
+    assert.ok(varied > tris / 4, kind + ' is shaded across its faces');
+    // It swims: the mesh moves with the clock, its skin stays where it was laid in the rest pose.
+    const before = vertices.slice(), laid = skin.slice();
+    assert.equal(lifeMesh(kind, 1.3).vertices, vertices);
+    assert.deepEqual(vertices, before);
+    assert.notDeepEqual(lifeMesh(kind, 1.9).vertices.slice(), before);
+    assert.deepEqual(lifeMesh(kind, 1.9).skin, laid);
+    assert.ok(POOL_LIFE[kind].big <= 1.1, kind + ' is no larger than written');
+  }
+});
+
+test('the pigments sit below the flowers and both hosts get the same shader', () => {
+  for (const tag of [SCALE_SURFACE, HIDE_SURFACE, SHELL_SURFACE, JELLY_SURFACE, FIN_SURFACE]) {
+    assert.ok(isLifeSurface(tag) && isPigmentSurface(tag) && isObjectSurface(tag) && !isFlowerSurface(tag));
+  }
+  assert.ok(!isLifeSurface(GLOSS_SURFACE) && !isLifeSurface(FIN_SURFACE - 1));
+  const wgsl = lifeShader(true), glsl = lifeShader(false);
+  assert.match(wgsl, /^fn lifeFinish\(/);
+  assert.match(glsl, /^vec3 lifeFinish\(/);
+  assert.ok(!/vec[23]f|\blet\b/.test(glsl) && !/\b(float|vec3|vec2) /.test(wgsl.replace(/^fn [^{]+/, '')));
+  // The same arithmetic, line for line.
+  const plain = text => text.replace(/^[^{]+/, '').replace(/\b(let|float|vec2|vec3) (?=\w+ =)/g, '').replaceAll('vec3f', 'vec3').replaceAll('vec2f', 'vec2');
+  assert.equal(plain(wgsl), plain(glsl));
 });
