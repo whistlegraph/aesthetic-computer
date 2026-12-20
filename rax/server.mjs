@@ -71,6 +71,7 @@ import { automatedVisit, visitReferrer } from '../system/public/aesthetic.comput
 import { createWalks } from './walks.mjs';
 import { entryCounts } from './entry-counts.mjs';
 import { ScoreStore } from './scores.mjs';
+import { StageActions } from './stage-actions.mjs';
 import { originEpisode, lines as episodeLines } from './origin-episode.mjs';
 import { createTapes } from './tapes.mjs';
 import { labBuilder, inLab, LAB_BAYS, bayAt, MAX_PLAYERS, HZ, HORIZON, DEBUG_RATES, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE, TOWER_DIAL } from './world.mjs';
@@ -766,6 +767,7 @@ export function createRaxServer({
   const walks = createWalks({ directory: stateDir && resolve(stateDir, 'walks') });
   // 📋 Everyone who has been here, with their kills and deaths (scores.mjs), for the wrist's scores (2026-12-06, @jeffrey: "why doesnt scores show all users who have been in rax").
   const scores = new ScoreStore(stateDir);
+  const stageActions = new StageActions();
   // 🎙️ The announcer counts clean bounces and the flips in one air, and names a landed trick (trick-calls.mjs). A run that ends is ranked for a signed-in player, and the room hears where it placed.
   function callTricks(room) {
     room.trickWatch ??= trickWatch((seat, game, count) => {
@@ -1697,6 +1699,7 @@ export function createRaxServer({
           .map((m, i, all) => ({ drone: m.droneName, handle: m.handle, room: m.room.key, where: m.ff1Where || null, country: m.country || null, sameNetworkAs: all.filter((o) => o !== m && o.ip && o.ip === m.ip).map((o) => o.droneName) })) // (🔎 which screens share a network, never the address);
         const body = await pages.map(({peopleNow}) => JSON.stringify({
           ...peopleNow({ geography: geography.geography, tower: tower.tower, seated, watching, ball: ball.ball, match, names }),
+          ...(url.searchParams.get('actions') === '1' && {actions:stageActions.read(rooms.get(STAGE))}),
           ff1Sessions,
         }));
         return sendPage(res, body, 'application/json', true);
@@ -2479,6 +2482,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
       { const made = rooms.get(key); made.match.nameOf = (seat) => { const m = made.members?.[seat]; return m ? (m.handle ? `@${m.handle}` : m.name || null) : null; }; }
       rooms.get(key).match.half = halfOf(key);
       if (key === STAGE) {
+        opened.match.onAction = (type, fields) => stageActions.record(opened, type, fields);
         opened.match.bowlPaint = paintStore.map;
         opened.match.guestSessions = () => opened.sessions.values();
         opened.match.liveLens = () => {

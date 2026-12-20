@@ -492,6 +492,7 @@ export class Match {
     if (!point.air && nozzle) washPaint(this.bowlPaint,p,point,nozzle);
     else if (!point.air) this.bowlPaint.spray(join ? last : null,point,ink,this.tick+p.seat,range,
       wetSpray(can,point,this.tick/HZ,join));
+    if (!nozzle && !join) this.onAction?.('paint', {seat:p.seat, detail:'spraypaint'});
     can.painter = p.seat;
     can.sprayTip = {...point, ink, ...(nozzle ? {washing:true} : {})};
     can.paintAt = this.tick;
@@ -534,6 +535,7 @@ export class Match {
       else paint.chalk(last,point,color,seat,speed,point.pressure,last?.pressure);
       if (stick) stick.paintAt=this.tick;
     }
+    if (!last && stick) this.onAction?.('paint', {seat, detail:'chalk'});
     stroke.push(point);
     this.chalkOps.push([seat, strokes.length - 1, point.x, point.y, point.z, ...(stick ? [point.color, ...(point.platform ? [point.platform] : [])] : [])]);
     // Keep the newest 800 points per player.
@@ -1106,6 +1108,7 @@ export class Match {
       : stone === 'obby' ? this.pressObby(seat)
       : stone === 'soccer' && this.bowlBall?.open(this.seats[seat].player);
     if (!started) return false;
+    this.onAction?.(active ? 'join' : 'start', {seat, detail:stone});
     this.headsResult = null;
     if (this.duel.result) this.duel.reset();
     this.#occupied = true;
@@ -1439,7 +1442,10 @@ export class Match {
         const limit = (panel.z + panel.face - p.z) / f.z;
         const boxes = [...this.walls, ...objectBoxes(this.objects, this.tick / HZ)];
         if (!boxes.some(b => b.fixture !== 'schemeSwitch' && rayBox(p, f, b, limit) < limit)) {
+          const changed = this.stageScheme !== mode;
           this.setStageScheme(mode);
+          if (changed && mode !== 'practice' && this.stageScheme === mode)
+            this.onAction?.('start', {seat:p.seat, detail:mode});
           return;
         }
       }
@@ -2810,6 +2816,7 @@ export class Match {
 
   emit(type, fields) {
     if (type === 'downed') this.droneDown?.(fields);
+    this.onAction?.(type, fields);
     this.events.push({ id: ++this.eventId, tick: this.tick, type, ...fields });
     this.events = this.events.slice(-32);
   }
@@ -2995,6 +3002,7 @@ export class Match {
               }
             }
             if (course && !before.boat && p.boat) {
+              this.onAction?.('ride', {seat:p.seat, detail:'skimboard'});
               // B can launch a fresh board. Only a nearby pickup consumes a loose one.
               s.skimId = takeSkim?.id ?? `skimboard-ride-${++this.nextSkim}`;
               if (takeSkim) {
@@ -3091,6 +3099,7 @@ export class Match {
             }
           }
           if (board && p.bike) {
+            this.onAction?.('ride', {seat:p.seat, detail:isRollerSkates(board) ? 'skates' : boardType(board) || 'bike'});
             delete board.coast;
             board.rider = p.seat;
             board.lidAt = this.tick;
@@ -3106,6 +3115,7 @@ export class Match {
             p = { ...p, fell:true, drowned:true, health:0, alive:false, vx:0, vy:0, vz:0,
               respawnAt:this.tick + Math.round(sinkSeconds * HZ) };
             this.deaths.push({ seat:p.seat, attacker:-1, fell:true });
+            this.onAction?.('frag', {seat:p.seat, drowned:true});
             s.deaths = (s.deaths || 0) + 1;
             s.last = {};
           } else if (p.alive && (p.y < FALL_Y || cloudFall)) {
@@ -3167,6 +3177,7 @@ export class Match {
     }
     this.duel.step(this);
     this.obby?.step(this);
+    if (this.obby?.summitAt === this.tick) this.onAction?.('summit', {seat:this.obby.winner?.player.seat});
     for (const d of this.drones) stepDrone(d, this.tick);
     if (this.waves) this.aimHeads();
     const running = this.phase === 'playing' || this.phase === 'waiting';
@@ -3246,6 +3257,7 @@ export class Match {
     s.sideDroneStowed=false;
     delete s.trainingResult;
     this.setStageScheme(TRAINING);
+    this.onAction?.('start', {seat, detail:TRAINING});
     const from=origin || this.trainerSpot(p,4,55);
     this.trainingSpawn={x:from.x,y:from.y,z:from.z,lostFans:from.lostFans || 0};
     this.training.to=spot;

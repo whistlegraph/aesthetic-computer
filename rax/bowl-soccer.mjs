@@ -197,7 +197,10 @@ export function createBowlSoccer(match) {
           entry = { tick:match.tick, x: ball.x, y: ball.y, z: ball.z, dip };
           Object.assign(ball, {vx:0, vy:0, vz:0});
           winner = touch();
-          if (winner != null && kicker) goals.set(kicker,(goals.get(kicker) || 0)+1);
+          if (winner != null && kicker) {
+            goals.set(kicker,(goals.get(kicker) || 0)+1);
+            match.onAction?.('goal', {seat:winner});
+          }
           change('drop');
           cue = 'net';
         } else if (idle >= SCHEME_IDLE) {
