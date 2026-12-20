@@ -46,42 +46,44 @@ test('a drawn cord strikes the cup, and harder for a faster hand', () => {
   assert.ok(hits.every(h=>h.n===2-5 && h.hand && h.power>0 && h.power<=1));
 });
 
-test('the piano goes round in a ring with no seam: white keys alone, C2 across the bowl, C6 before the bells', () => {
-  const pads = padMounts(), n = pads.length;
-  assert.equal(n,56);
-  assert.equal(padMidi(0),36); assert.equal(padMidi(n/2),84);
+test('the piano is two octaves across the bowl from the bells: white keys alone, C4 in the middle, C6 at each end, and the glass by the bells is still', () => {
+  const pads = padMounts(), n = pads.length, keys = pads.filter(p=>p.key);
+  assert.equal(n,56); assert.equal(keys.length,29);
+  assert.equal(padMidi(0),60); assert.equal(padMidi(14),84); assert.equal(padMidi(42),84);
+  assert.deepEqual([...new Set(keys.map(p=>padMidi(p.k)))].sort((a,b)=>a-b),[60,62,64,65,67,69,71,72,74,76,77,79,81,83,84]);
+  const stand = p => ({x:Math.sin(p.yaw)*PAD.r,y:WALK.y+1.7,z:Math.cos(p.yaw)*PAD.r,onGround:true});
   for (const p of pads) {
-    const gap = Math.abs(padMidi(p.k)-padMidi((p.k+1)%n));
-    assert.ok(gap === 1 || gap === 2);
-    assert.ok([0,2,4,5,7,9,11].includes(padMidi(p.k)%12));
     assert.equal(padMidi(p.k),padMidi((n-p.k)%n));
     assert.equal(p.step,padMidi(p.k)-21);
-    assert.equal(padUnder({x:Math.sin(p.yaw)*PAD.r,y:WALK.y+1.7,z:Math.cos(p.yaw)*PAD.r,onGround:true}),p.k);
-    assert.equal(padUnder({x:Math.sin(p.yaw)*PAD.r,y:WALK.y+1.7,z:Math.cos(p.yaw)*PAD.r,onGround:false}),-1);
+    assert.equal(padUnder(stand(p)),p.key ? p.k : -1);
+    assert.equal(padUnder({...stand(p),onGround:false}),-1);
   }
+  for (const p of keys) assert.ok([0,2,4,5,7,9,11].includes(padMidi(p.k)%12));
+  // No key is within reach of a bell's cord, nor a quarter of the ring either side of them.
+  for (const b of chimeMounts()) for (const p of keys) assert.ok(Math.hypot(p.x-b.x,p.z-b.z) > 8);
   assert.equal(padUnder({x:0,y:WALK.y+1.7,z:0,onGround:true}),-1);
   // The whole strip is the key: at the bowl's lip, at the rail, and at the edge of its slice.
   const at = (yaw,r)=>({x:Math.sin(yaw)*r,y:WALK.y+1.7,z:Math.cos(yaw)*r,onGround:true});
-  assert.equal(padUnder(at(pads[39].yaw,WALK.inner+.05)),39);
-  assert.equal(padUnder(at(pads[39].yaw,WALK.outer-.05)),39);
-  assert.equal(padUnder(at(pads[39].yaw+PAD.turn*.49,PAD.r)),39);
-  assert.equal(padUnder(at(pads[39].yaw,WALK.inner-.2)),-1);
+  assert.equal(padUnder(at(pads[44].yaw,WALK.inner+.05)),44);
+  assert.equal(padUnder(at(pads[44].yaw,WALK.outer-.05)),44);
+  assert.equal(padUnder(at(pads[44].yaw+PAD.turn*.49,PAD.r)),44);
+  assert.equal(padUnder(at(pads[44].yaw,WALK.inner-.2)),-1);
 });
 
 test('a key sounds as a foot comes on to it and is held until the foot leaves; a body found standing there is not sounded', () => {
   const step = musicPads(), pads = padMounts(), notes = [], off = [];
   const ring = (at,key,power,k,id)=>notes.push([k,power,key,id]), release = id=>off.push(id);
   const on = (k,onGround=true)=>new Map([[7,{x:Math.sin(pads[k].yaw)*PAD.r,y:WALK.y+1.7,z:Math.cos(pads[k].yaw)*PAD.r,onGround}]]);
-  step(1,on(39),ring,release);
+  step(1,on(44),ring,release);
   assert.deepEqual(notes,[]);
-  step(1.1,on(40),ring,release);
-  assert.equal(step(1.2,on(40),ring,release)[40].held,1);
+  step(1.1,on(45),ring,release);
+  assert.equal(step(1.2,on(45),ring,release)[45].held,1);
   assert.deepEqual(off,[7]); // (the key it was found on is let go, though it was never sounded)
-  step(1.3,on(41,false),ring,release);
-  const lit = step(1.4,on(41),ring,release);
-  assert.deepEqual(notes,[[40,.55,pads[40].step,7],[41,1,pads[41].step,7]]);
+  step(1.3,on(46,false),ring,release);
+  const lit = step(1.4,on(46),ring,release);
+  assert.deepEqual(notes,[[45,.55,pads[45].step,7],[46,1,pads[46].step,7]]);
   assert.deepEqual(off,[7,7]);
-  assert.equal(lit[41].lit,1.4);
+  assert.equal(lit[46].lit,1.4);
   step(1.5,new Map(),ring,release);
   assert.deepEqual(off,[7,7,7]);
 });
@@ -91,11 +93,11 @@ test('a key under another body sounds when its picture steps on, not when the wi
   const { interpolate } = await import('../net.mjs');
   const step = musicPads(), pads = padMounts(), notes = [];
   const at = k => ({alive:true,life:1,onGround:true,x:Math.sin(pads[k].yaw)*PAD.r,y:WALK.y+1.7,z:Math.cos(pads[k].yaw)*PAD.r,yaw:0,pitch:0,vx:0,vy:0,vz:0});
-  // Seat 1 stands on key 39 for 30 of its steps, then is on key 40. Its word comes a tick at a time.
+  // Seat 1 stands on key 44 for 30 of its steps, then is on key 45. Its word comes a tick at a time.
   const clocks = new SeatClocks(), history = [];
   let rung = null, wireSaid = null;
   for (let tick = 0; tick < 80; tick++) {
-    const now = tick*1000/60, players = [null, at(tick < 30 ? 39 : 40)];
+    const now = tick*1000/60, players = [null, at(tick < 30 ? 44 : 45)];
     history.push({tick, moves:[0,tick], players});
     clocks.receive([0,tick], players, now);
     if (tick === 30) wireSaid = now;
@@ -105,7 +107,7 @@ test('a key under another body sounds when its picture steps on, not when the wi
     });
     step(now/1000, new Map([[1,cast[1]]]), (place,key,power,k) => { notes.push(k); rung ??= {now, shown: clocks.sample(1, now).tick}; });
   }
-  assert.deepEqual(notes,[40]);
+  assert.deepEqual(notes,[45]);
   assert.ok(rung.now > wireSaid + 50, 'the note waits for the picture: '+(rung.now-wireSaid)+' ms');
   assert.ok(rung.shown >= 29.5 && rung.shown < 31.5, 'and sounds as the drawn foot crosses: step '+rung.shown);
 });

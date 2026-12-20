@@ -23,16 +23,19 @@ function mount(post, step) {
 export const chimeMounts = () => CHIME.posts.map(mount);
 const MOUNTS = chimeMounts();
 
-// 🎹 A piano in the walkway's floor, all the way round the bowl (2026-12-19, @jeffrey: "line the whole perimeter with musical pads … so you can go around the whole ring and maybe it plays a whole piano"). It goes in a ring with no seam: from C2 across the bowl it rises four octaves each way round to C6 before the bells, so either way round is the same scale ("so its not like low low then jump to super high … it would be like symmetrical"). White keys alone for now, 56 of them, each a wide slice of the walkway ("perhaps we shouldnt include semitones either for now"). A foot put on a key sounds it for as long as it stands there.
-export const PAD = { count: 56, low: 36, at: Math.PI/2, r: (WALK.inner+WALK.railAt)/2 };
+// 🎹 A piano in the walkway's floor (2026-12-19, @jeffrey: "line the whole perimeter with musical pads"). The walkway is 56 slices of glass all the way round. The piano is the half of them across the bowl from the bells, two octaves as Notepat has them (2026-12-20, @jeffrey: "can the bells be organized away from midi floor piano and can midi floor piano be only two octaves like notepat"; it was four octaves and went the whole way round, under the bells too). From C4 across the bowl it rises each way round to C6, so either way round is the same scale ("it would be like symmetrical"). White keys alone, 29 of them ("perhaps we shouldnt include semitones either for now"). A foot put on a key sounds it for as long as it stands there; the glass by the bells is still.
+export const PAD = { count: 56, span: 14, low: 60, at: Math.PI/2, r: (WALK.inner+WALK.railAt)/2 };
 PAD.turn = 2*Math.PI/PAD.count;
 const WHITE = [0,2,4,5,7,9,11];
-// The note at a place (MIDI): highest at the middle place, before the bells.
-export const padMidi = k => { const d = PAD.count/2-Math.abs(k-PAD.count/2); return PAD.low+12*Math.floor(d/7)+WHITE[d%7]; };
+// How many slices a slice is from the lowest key, which lies across the bowl from the bells; a slice further than `span` is no key.
+export const padReach = k => PAD.count/2-Math.abs(k-PAD.count/2);
+export const padKey = k => padReach(k) <= PAD.span;
+// The note at a place (MIDI): highest at the two ends of the piano.
+export const padMidi = k => { const d = Math.min(padReach(k),PAD.span); return PAD.low+12*Math.floor(d/7)+WHITE[d%7]; };
 export const padMounts = () => Array.from({length:PAD.count}, (_,k) => {
   const yaw = PAD.at+(k-PAD.count/2)*PAD.turn;
   // (`step`: the key as the piano counts it, 0 for A0: walkway-piano.mjs.)
-  return {k, yaw, x:Math.sin(yaw)*PAD.r, y:WALK.y+.012, z:Math.cos(yaw)*PAD.r, step:padMidi(k)-21, lit:-Infinity, held:0};
+  return {k, yaw, x:Math.sin(yaw)*PAD.r, y:WALK.y+.012, z:Math.cos(yaw)*PAD.r, step:padMidi(k)-21, key:padKey(k), lit:-Infinity, held:0};
 });
 // 🎛️ What the piano is voiced as, chosen for the room on a panel on the rail beside the bells (2026-12-19, @jeffrey: "a panel on the side by radio that can pick the midi voice").
 // It is a General MIDI program, 0 to 127, typed on a number pad there (pieces/midi-pad.mjs). The six names are what a room kept before the pad.
@@ -47,7 +50,8 @@ export function padUnder(p) {
   const r = Math.hypot(p.x,p.z);
   if (r < WALK.inner || r > WALK.outer) return -1;
   const k = Math.round((Math.atan2(p.x,p.z)-PAD.at)/PAD.turn+PAD.count/2);
-  return ((k%PAD.count)+PAD.count)%PAD.count;
+  const slice = ((k%PAD.count)+PAD.count)%PAD.count;
+  return padKey(slice) ? slice : -1;
 }
 // The cord is held this far down from the pin; a hand reaches it from this near.
 

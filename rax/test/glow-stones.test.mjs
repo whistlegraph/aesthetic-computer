@@ -40,12 +40,13 @@ test('the last foot releases the light, including a silent join and a disappeari
 
 test('all the glass panels share the piano hit boundary from the lip to the outside edge',()=>{
   const light=glowStones(), out=new Float32Array(4), grain=[225,230,235];
-  for (const {k} of mounts) {
+  for (const {k} of mounts.filter(m=>m.key)) {
     const pads=musicPads()(6,new Map([[1,foot(k)]]));
     const stones=light(7,pads,6);
     const strength=(r,t)=>{
       const p=foot(k,r-PAD.r,t);
-      assert.equal(padUnder(p),(k+Math.round(t)+PAD.count)%PAD.count);
+      const under=(k+Math.round(t)+PAD.count)%PAD.count;
+      assert.equal(padUnder(p),mounts[under].key ? under : -1);
       stonePixel(out,stones,p.x,p.z,grain,0);
       return out[3];
     };
@@ -56,6 +57,17 @@ test('all the glass panels share the piano hit boundary from the lip to the outs
       }
     }
   }
+});
+
+test('the glass by the bells is one still pane with no joints, and no foot lights it',()=>{
+  const light=glowStones(), out=new Float32Array(4), grain=[225,230,235];
+  const pads=musicPads()(6,new Map([[1,foot(28)]])), stones=light(7,pads,6);
+  for (const k of [20,28,36]) for (const t of [0,.5]) {
+    const p=foot(k,0,t);
+    stonePixel(out,stones,p.x,p.z,grain,0);
+    assert.ok(Math.abs(out[3]-.105)<.001);
+  }
+  assert.equal(padLevel(pads[28],6),0);
 });
 
 test('a shared spray pass recolours only light passing through the painted stones',()=>{

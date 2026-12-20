@@ -185,15 +185,17 @@ export function stoneShader(wgsl) {
     ${f} r=length(p);
     ${f} along=r-${WALK.inner}.;
     ${f} side=abs(fract(place+.5)-.5);
-    ${f} edge=min((.5-side)*r*${PAD.turn},min(along,${WALK.outer}-r));
+    // The glass by the bells is no key: one still pane with no joints.
+    ${f} still=step(${PAD.span}.5,float(min(k,${PAD.count}-k)));
+    ${f} edge=min(mix((.5-side)*r*${PAD.turn},1.,still),min(along,${WALK.outer}-r));
     ${f} aa=clamp(width,.009,.075);
     ${f} pane=smoothstep(.022-aa,.023+aa,edge);
     ${f} bevel=1.-smoothstep(.014,.055+aa,abs(edge-.059));
-    ${f} band=1.-smoothstep(.029-aa,.038+aa,abs(along-.235));
+    ${f} band=(1.-still)*(1.-smoothstep(.029-aa,.038+aa,abs(along-.235)));
     ${f} c=1.-step(.5,float(k%7));
     ${f} core=1.-smoothstep(.0,1.25,3.5*side*side+.71*(r-${PAD.r})*(r-${PAD.r}));
     ${f} power=key.w*(.71+.29*core);
-    ${v} pearl=vec3f(.58,.70,.73)*(.94+.06*float(k%2));
+    ${v} pearl=vec3f(.58,.70,.73)*mix(.94+.06*float(k%2),.7,still);
     ${v} hue=mix(pearl,vec3f(.25)+key.rgb*.85,power);
     ${v} inlay=mix(hue*.68,vec3f(1.,.68,.21),c);
     ${v} slab=grain*mix(hue,inlay,band)+vec3f(bevel*.15);
@@ -252,13 +254,14 @@ export function stonePixel(out, stones, x, z, pixels, at) {
   const place=(Math.atan2(x,z)-start)/PAD.turn+PAD.count;
   const k=Math.round(place)%PAD.count, i=4*(k+1), side=Math.abs(place-Math.round(place));
   const r=Math.sqrt(x*x+z*z), along=r-WALK.inner;
-  const edge=Math.min((.5-side)*r*PAD.turn,along,WALK.outer-r);
+  const still=Math.min(k,PAD.count-k)>PAD.span;
+  const edge=Math.min(still ? 1 : (.5-side)*r*PAD.turn,along,WALK.outer-r);
   const pane=smooth((edge-.012)/.021), bevel=1-smooth((Math.abs(edge-.059)-.014)/.051);
-  const band=1-smooth((Math.abs(along-.235)-.019)/.029);
+  const band=still ? 0 : 1-smooth((Math.abs(along-.235)-.019)/.029);
   const core=1-smooth((3.5*side*side+.71*(r-PAD.r)**2)/1.25);
   const power=stones[i+3]*(.71+.29*core);
   for (let c=0;c<3;c++) {
-    const pearl=[.58,.70,.73][c]*(.94+.06*(k%2));
+    const pearl=[.58,.70,.73][c]*(still ? .7 : .94+.06*(k%2));
     const hue=pearl+(.25+stones[i+c]*.85-pearl)*power;
     const inlay=k%7 ? hue*.68 : [1,.68,.21][c];
     const slab=pixels[at+c]*(hue+(inlay-hue)*band)+bevel*38;
