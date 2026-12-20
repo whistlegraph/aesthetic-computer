@@ -36,13 +36,15 @@ function orchestra() {
 const mouth=()=>({x:0,y:5,z:3});
 
 test('each live FF sings its own line and moves its jaw without audio',()=>{
-  const {audio}=orchestra(), words=new Set();
+  const {audio}=orchestra(), words=new Set(), tunes=new Set();
   let beat=Infinity;
   for(let n=1;n<=FLOWER_COUNT;n++) {
     const f=plantFlower(10,n), score=flowerScore(n);
-    assert.ok(score.beat<beat);
+    if (n<=16) assert.ok(score.beat<beat);
+    assert.ok(score.beat>=60/142 && score.beat<=60/112);
     beat=score.beat;
     words.add(score.words);
+    tunes.add(score.call.map(note=>score.root+note).join(','));
     assert.equal(score.jaw.length,40);
     const t=HELLO+score.jaw.indexOf(Math.max(...score.jaw))/40;
     assert.ok(flowerPose(f,10+t).talk>.37);
@@ -56,6 +58,7 @@ test('each live FF sings its own line and moves its jaw without audio',()=>{
     }
   }
   assert.equal(words.size,FLOWER_COUNT);
+  assert.equal(tunes.size,FLOWER_COUNT);
   assert.equal(flowerScore(0),null);
 });
 

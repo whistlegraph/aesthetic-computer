@@ -321,12 +321,15 @@ listen for a shorter second inhale. Breaking the face puts out all flying seeds.
 
 Each win returns your gear. Between fights, you recover one hit of health.
 Once the flower falls, press the stone within a minute to start the next one.
-After a minute or after FF 16, the stone starts again at FF 1.
+After a minute without a press, the stone starts again at FF 1.
+The fights get harder through [FF 16, *Snack Back*](https://aesthetic.computer/ff~16).
+The remaining flowers keep its health, damage and firing pace.
 Press X to sit out and get your previous item back. Only players holding a flower
 gun take fireball damage. Press the same stone to join late or come back in.
 If the team falls, press the stone within a minute to retry the current flower.
 A minute without a hit ends an idle fight.
-After [FF 16, *Snack Back*](https://aesthetic.computer/ff~16), the stone rearms in 12 seconds.
+After [FF 128, *Squiggle Destroyer Ultimate*](https://aesthetic.computer/ff~128),
+the stone rearms in 12 seconds and the next press starts FF 1.
 
 The [stroke selections](bin/flower-strokes.mjs) isolate each flower from its Wand scene.
 Run `node rax/bin/bake-flowers.mjs` from the repository root to rebuild the meshes.

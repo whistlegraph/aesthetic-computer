@@ -1,6 +1,6 @@
 // FF 0 is the sign on the stone. The simulation and the view always pose
-// the same painted strokes for each of the sixteen living sculptures.
-import { FLOWER_COUNT, flowerModel } from './flower-cast.mjs';
+// the same painted strokes for each of the living sculptures.
+import { FLOWER_COUNT, flowerModel, flowerLevel } from './flower-cast.mjs';
 import { finishFlower, skinFlower } from './flower-finish.mjs';
 export { FLOWER_COUNT, flowerTitle } from './flower-cast.mjs';
 import { WINDUP, flowerPose, flowerRig, parts as names } from './flower-rig.mjs';
@@ -18,7 +18,7 @@ export const FLOWER_HP = [12, 12, 12, 18, 6]; // unnumbered FF 80 tapes
 // both flanks on FF 9, then a quick second inhale from FF 13 on.
 const rounds=Array.from({length:FLOWER_COUNT+1},(_,n)=>{
   if (!n) return {hp:FLOWER_HP,speed:FIRE_SPEED,damage:FIRE_DAMAGE,windup:WINDUP,wait:1.15,first:1.1};
-  const k=n-1, petal=5+Math.ceil(k*2/3);
+  const k=flowerLevel(n)-1, petal=5+Math.ceil(k*2/3);
   return {
     hp:[petal,petal,petal,9+k+Math.floor(k/4),3+Math.floor(k/3)],
     speed:11+.64*k, damage:24+2*k, windup:.99-.029*k,
@@ -86,7 +86,8 @@ export function flowerVolley(f,aim,mouth,time) {
   };
   const ball={...mouth,at:time,seat:aim.seat,dir:direction(0),speed:flowerStats(f).speed};
   if (aim.radius) ball.radius=aim.radius;
-  const gap=f.number>=5 ? 4.65-.09*Math.max(0,f.number-9) : 0;
+  // Leave room for a quarter-second sidestep between the two nearest shots.
+  const gap=f.number>=5 ? 4.65-.09*Math.min(5,Math.max(0,f.number-9)) : 0;
   if (gap) {
     ball.flanks=f.number>=9 ? [direction(-gap),direction(gap)] :
       [direction(f.volley%2 ? -gap : gap)];

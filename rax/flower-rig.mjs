@@ -1,6 +1,6 @@
 // Skin the Wand strokes once for both rendering and ray tests.
 // Coordinates are in the bind pose. +X is screen left from the south stone.
-import { flowerModel } from './flower-cast.mjs';
+import { flowerModel, flowerLevel } from './flower-cast.mjs';
 import { ff80 } from './ff80-mesh.mjs';
 import { flowerScore, flowerPulse, syllable, howlLength } from './flower-score.mjs';
 
@@ -181,7 +181,7 @@ function seriesRig({number,gaze,heat,kick,blink,talk=0,howl=0,beat=0,sore=0,tilt
   const sway=Math.sin(time*(1.22+.63*voice)+number), breath=Math.sin(time*2.6);
   // Leave the painted foot at the stone. Gather the upper stem on the
   // inhale, lean into the throw, then rock back as the jaw flies open.
-  const reach=number/16, drive=heat*heat*(.28+.61*reach)-kick*(.16+.25*reach);
+  const reach=flowerLevel(number)/16, drive=heat*heat*(.28+.61*reach)-kick*(.16+.25*reach);
   const stalk=bone(root,[.13,0,5.73],gaze?.yaw||0,.023*breath,(.039+.046*reach)*sway);
   const bend=bone(stalk,[.13,2.8,4.8],0,.037*(heat-kick)+.037*sore-.019*beat,
     .02*sway+.042*howl*breath,(gaze?.tuck||0)-drive+.12*breath);

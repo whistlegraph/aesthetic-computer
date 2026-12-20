@@ -270,6 +270,15 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
     return span(text,color);
   };
   const title = row(bareTitle.map(s=>fit(s,s.color)),unit);
+  // Keep long flower names legible in a narrow split, including FF 128.
+  if (name==='FF' && actionWidth*unit>room && height>=30*unit) {
+    const wrap=text=>row([span(text,result ? 0xffd485 : THEME.string)],unit);
+    for (let i=action.lastIndexOf(' ');i>0;i=action.lastIndexOf(' ',i-1)) {
+      const task=wrap(action.slice(0,i)), extra=wrap(action.slice(i+1));
+      const w=Math.max(title.width,task.width,extra.width);
+      if (w<=room) return {title,task,rows:[extra],digit,inset,width:inset+w,height:30*unit};
+    }
+  }
   const task = row(syllable && actionWidth*unit<=room ? instruction :
     [fit(label,result ? 0xffd485 : THEME.string)],unit);
   return {title,task,rows:[],digit,inset,width:inset+Math.max(title.width,task.width),height:20*unit};

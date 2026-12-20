@@ -577,17 +577,21 @@ test('late joiners see the same falling pieces and older recordings can use hit 
   assert.deepEqual(draw(expired,when+4),draw(m.flower,when+4));
 });
 
-test('FF 0 is the sign. All 16 living rigs put the locks on visible, breakable paint', () => {
-  assert.equal(FLOWER_COUNT,16);
+test('FF 0 is the sign. All living rigs put the locks on visible, breakable paint', () => {
+  assert.equal(FLOWER_COUNT,128);
   assert.equal(flowerTitle(0),'Title Sign');
   assert.equal(flowerTitle(1),'First Freak');
   assert.equal(flowerTitle(16),'Snack Back');
+  assert.equal(flowerTitle(80),'Low Poly');
+  assert.equal(flowerTitle(128),'Squiggle Destroyer Ultimate');
   const eye={...atStone,seat:0};
   for (let number=1;number<=FLOWER_COUNT;number++) {
     let f=plantFlower(0,number);
     for (let j=0;j<HZ;j++) f=trackFlower(f,[eye],j/HZ,1/HZ);
     const stats=flowerStats(f);
-    if (number>1) {
+    if (number>16) {
+      assert.deepEqual(stats,flowerStats({number:16}));
+    } else if (number>1) {
       const prev=flowerStats({number:number-1});
       assert.ok(stats.hp.reduce((a,b)=>a+b)>prev.hp.reduce((a,b)=>a+b));
       assert.ok(stats.wait<prev.wait && stats.windup<prev.windup);
@@ -632,7 +636,7 @@ test('a dodging borrower can beat the complete series one stone press per flower
   assert.ok(m.pressFlower(0));
   const gun=m.held(0), starts=[], clears=[], volleys=new Map();
   let sign=1, until=0, lastCharge, lastShot, end;
-  for (let seq=1;seq<210*HZ && m.flower;seq++) {
+  for (let seq=1;seq<(20*FLOWER_COUNT+RESET_SECONDS)*HZ && m.flower;seq++) {
     const {number,charge,ball}=m.flower;
     if (number!==starts.at(-1)) {
       starts.push(number);

@@ -56,7 +56,6 @@ export function flowerCry(audio, number, cue) {
 export class FlowerMusic {
   constructor(sfx) {
     this.sfx=sfx;
-    this.cries=new Map();
   }
 
   // The rest of the band is local synthesis. A missing bank only costs
@@ -97,7 +96,7 @@ export class FlowerMusic {
     const mix=audio.createGain(), band=audio.createGain();
     band.connect(mix).connect(output);
     const beats=handoff??age/score.beat;
-    this.run={audio,mix,band,score,number:f.number,start:f.startedAt,
+    this.run={audio,mix,band,score,cries:new Map(),number:f.number,start:f.startedAt,
       age,bpm,beats,next:Math.max(0,Math.floor(beats*2)),broken:0,
       sung:age>HELLO+.19 || handoff!=null && age>=HELLO-ahead};
     return this.run;
@@ -118,10 +117,9 @@ export class FlowerMusic {
   }
 
   cry(cue,volume,age,at,duration,mouth) {
-    const run=this.run, {audio,number}=run;
-    const id=number+cue;
-    if (!this.cries.has(id)) this.cries.set(id,flowerCry(audio,number,cue));
-    const voice=this.cries.get(id);
+    const {audio,number,cries}=this.run;
+    if (!cries.has(cue)) cries.set(cue,flowerCry(audio,number,cue));
+    const voice=cries.get(cue);
     return this.sing(voice,volume,age,at,duration||voice.duration,0,mouth);
   }
 

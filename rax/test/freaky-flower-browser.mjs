@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
-import { flowerStats, flowerStage, isFlowerGun } from '../freaky-flower.mjs';
+import { FLOWER_COUNT, flowerStats, flowerStage, isFlowerGun } from '../freaky-flower.mjs';
 import { STAGE, CFG } from '../world.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(),'rax-flowers-'));
@@ -31,17 +31,17 @@ try {
     const viewport = touch ? {width:390,height:744} : process.env.FLOWER_GL ? {width:480,height:300} : {width:960,height:540};
     const page = await browser.newPage({viewport,hasTouch:touch});
     page.on('pageerror', e => {errors.push(e.message);console.error(e.stack);});
-    await page.addInitScript(token => {
+    await page.addInitScript(({token,count}) => {
       window.acTOKEN=token;
       // Hear the real decoded one-second slots, including any double starts.
       window.flowerVoices=[];
       const start=AudioBufferSourceNode.prototype.start;
       AudioBufferSourceNode.prototype.start=function(...args) {
-        if (Math.abs(this.buffer?.duration-16)<.05 && args[2]<=.95)
+        if (Math.abs(this.buffer?.duration-count)<.05 && args[2]<=.95)
           window.flowerVoices.push(Math.floor(args[1]));
         return start.apply(this,args);
       };
-    },name);
+    },{token:name,count:FLOWER_COUNT});
     await page.goto(url);
     await page.waitForFunction(() => window.raxDebug?.().seat >= 0 && raxDebug().player?.x != null);
     await page.evaluate(() => document.querySelector('#game').setAttribute('data-inspect-hud',''));
@@ -137,7 +137,7 @@ try {
   await press(a,input);
   await snap('start');
   assert.deepEqual(await a.evaluate(()=>rax.state().flower),
-    {number:1,total:16,title:'First Freak',stage:'petals'});
+    {number:1,total:FLOWER_COUNT,title:'First Freak',stage:'petals'});
   const hasScheme = page => page.waitForFunction(() =>
     rax.state().you.holding?.startsWith('house-ff80-smg-') &&
     document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id==='scheme'),null,{timeout:5000});
@@ -208,7 +208,24 @@ try {
   assert.equal(m.flower.number,2);
   await a.waitForFunction(()=>!rax.state().you.holding,null,{timeout:3000});
   assert.equal(await active(),false);
-  console.log('FF 0–2 •',input,'• two loans, shared scoreboard, dodges, gear returned, second press, solo tracking');
+  // Jump the room's checkpoint to the last flower. The simulation test
+  // takes every step in between. Here both browsers must see the same
+  // three-digit counter and the last decoded slot must actually play.
+  await a.waitForFunction(()=>rax.state().flowerRetry===3,null,{timeout:10000});
+  m.flowerRetry.number=FLOWER_COUNT;
+  await approach(a,0);
+  await press(a,input);
+  await Promise.all([hasScheme(a),hasScheme(b)]);
+  for (const page of [a,b]) {
+    assert.deepEqual(await page.evaluate(()=>rax.state().flower),
+      {number:128,total:128,title:'Squiggle Destroyer Ultimate',stage:'petals'});
+  }
+  await a.waitForFunction(()=>!!raxDebug().flower?.ball,null,{timeout:5000});
+  await snap('last');
+  if (['keys','click','touch'].includes(input))
+    assert.deepEqual(await a.evaluate(()=>window.flowerVoices),[0,1,127]);
+  assert.deepEqual(errors,[]);
+  console.log('FF 0–2 and 128 •',input,'• two loans, shared scoreboard, dodges, gear returned, second press, solo tracking, final greeting');
 } catch (error) {
   const match = app.rooms.get(STAGE)?.match;
   console.error('Recent events', match?.events.slice(-10).map(e=>[e.tick,e.type,e.target]));

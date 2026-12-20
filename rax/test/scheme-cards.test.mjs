@@ -19,14 +19,17 @@ test('each flower win keeps its name and trophy without a countdown', () => {
   assert.equal(flowerObjective(null),null);
   for (let n=1;n<=FLOWER_COUNT;n++) {
     const f=plantFlower(2,n), run=flowerObjective(f);
-    assert.equal(run.progress,n+'/16');
+    assert.equal(run.progress,n+'/'+FLOWER_COUNT);
     assert.equal(run.action,flowerTitle(n));
     assert.deepEqual(flowerObjective({...f,charge:{seat:0,at:6}}),run);
     for (const unit of [1,2]) for (const width of [104,164]) {
       const card=schemeDisplay({...run,width:width*unit,height:48*unit,unit});
       assert.ok(card.width<=width*unit);
-      assert.equal(card.title.spans.map(s=>s.text).join(''),'FF '+n+'/16');
-      assert.equal(card.task.spans[0].text,flowerTitle(n));
+      assert.equal(card.title.spans.map(s=>s.text).join(''),'FF '+n+'/'+FLOWER_COUNT);
+      assert.ok(card.height<=48*unit);
+      assert.equal([card.task,...card.rows].map(line=>line.spans[0].text).join(' '),flowerTitle(n));
+      for (const line of [card.title,card.task,...card.rows])
+        assert.ok(line.width+card.inset<=card.width);
       if (width===164) {
         assert.equal(card.theme.icon,'flower');
         assert.equal(card.digit,null);

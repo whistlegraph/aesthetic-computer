@@ -2,6 +2,7 @@
 // They never enter the hit mesh. Each plant in the bed instances the same
 // 3D pen path, even while it is growing.
 import { model } from './paint.mjs';
+import { flowerLevel } from './flower-cast.mjs';
 import { flowerSeeds } from './flower-seeds.mjs';
 import { flowerScore, flowerPulse } from './flower-score.mjs';
 
@@ -65,10 +66,10 @@ export function drawFlowerGarden(draw,f,time,light,still=false,sparse=false) {
   if (!score) return;
   const age=time-f.startedAt, fade=f.hp[4] ? 1 : 1-ease((time-f.hit[4]-.45)/1.15);
   if (age<=0 || !fade) return;
-  const rows=seeds[f.number] || seed(f.number), level=(f.number-1)/15;
+  const rows=seeds[f.number] || seed(f.number), rank=flowerLevel(f.number)-1, level=rank/15;
   const pulse=still ? 0 : light?.pulse ?? flowerPulse(age/score.beat);
   const beat=still ? 0 : light?.beat ?? age/score.beat;
-  const pairs=2+Math.floor((f.number-1)/5), tufts=5+Math.floor(3*level);
+  const pairs=2+Math.floor(rank/5), tufts=5+Math.floor(3*level);
   const width=2.85+level*1.86;
   // Keep the central lane clear so the stem is always easy to read.
   // Drop alternate instances at a distance or under frame pressure.
