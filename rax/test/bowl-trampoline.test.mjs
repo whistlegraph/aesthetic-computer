@@ -8,7 +8,8 @@ const { Match } = await import('../match.mjs');
 const { ObjectStore } = await import('../object-store.mjs');
 const { BARE_STAGE, STAGE, STAGE_HALF, CFG, HZ, MAX_PLAYERS, direction, move, spawn, spawnPoint, skyEntry, roofBoxes } = await import('../world.mjs');
 const { Trampoline, BOWL_TRAMPOLINE: mat, trampolineGeometry, trampolineHeight } = await import('../trampoline.mjs');
-const { bowlTrampolineMat, bowlMatLight, RUBBER_REPEAT } = await import('../trampoline-props.mjs');
+const { bowlTrampolineMat, bowlMatLight, RUBBER_REPEAT, videotramp, VIDEOTRAMP } = await import('../trampoline-props.mjs');
+const { parseName } = await import('../textures.mjs');
 const { skinOf, SKIN_FLOATS } = await import('../skin.mjs');
 const { WASH_AT, DRAIN_AT, WASH_END, SEA_PERIOD, DRAIN_RADIUS, arrival, matOpening, bowlSurface } = await import('../bowl-ship.mjs');
 const { WALK, walkTop } = await import('../bowl-walk.mjs');
@@ -104,6 +105,42 @@ test('a bounce shades the rubber and carries its studs down while both rails sta
     tones.set(at,tone);
   }
   assert.equal(bowlTrampolineMat([],12),rest);
+});
+
+test('the videotramp is the cloth alone, wearing a running piece centred on the mat, inside a frame made without a cloth', () => {
+  assert.deepEqual(parseName(VIDEOTRAMP), {kind:'kidlisp', ref:'roz', still:false, size:128});
+  const piece=77, cloth=mat.half-.09, rest=videotramp([],piece), skin=skinOf(rest);
+  assert.equal(videotramp([],piece),rest);
+  let middle=false;
+  for (let n=0,s=0;n<rest.length;n+=18,s+=SKIN_FLOATS) {
+    assert.equal(skin[s],piece);
+    for (let j=0;j<3;j++) {
+      const i=n+6*j, x=rest[i], z=rest[i+2], u=skin[s+1+2*j], v=skin[s+2+2*j];
+      assert.ok(Math.hypot(x,z)<=cloth+1e-6 && rest[i+1]===0);
+      assert.ok(u>=0 && u<=1 && v>=0 && v<=1, 'the picture is not repeated');
+      assert.ok(Math.abs(u-.5-x/(2*cloth))<1e-6 && Math.abs(v-.5+z/(2*cloth))<1e-6, 'north is the top of the picture');
+      if (!x && !z) middle = Math.abs(u-.5)<1e-9 && Math.abs(v-.5)<1e-9;
+    }
+  }
+  assert.ok(middle, 'the middle of the picture is the middle of the mat');
+  const frame=bowlTrampolineMat([],12,true), whole=bowlTrampolineMat([],12);
+  assert.equal(frame.length+rest.length, whole.length);
+  for (let i=0;i<frame.length;i+=6) assert.ok(Math.hypot(frame[i],frame[i+2])>cloth-1e-3, 'no cloth in the frame');
+  const bed=new Trampoline([],mat);
+  bed.press(.03,-.05,-400);
+  for (let i=0;i<5;i++) bed.step([],1/HZ);
+  const dip=videotramp(bed,piece), rim=bowlTrampolineMat(bed,12,true);
+  assert.equal(skinOf(dip),skin);
+  assert.ok(dip[1]<-.2);
+  for (let i=0;i<dip.length;i+=6) {
+    assert.ok(Math.abs(dip[i+1]-trampolineHeight(bed,dip[i],dip[i+2]))<1e-6);
+    for (let k=i+3;k<i+6;k++) assert.ok(dip[k]<=1.45 && Math.abs(dip[k]-Math.min(1.45,rest[k]*bowlMatLight(bed,dip[i],dip[i+2])))<1e-6);
+  }
+  // Where the springs meet the cloth, the frame goes down with it.
+  const edge=[]; for (let i=0;i<rim.length;i+=6) if (Math.abs(Math.hypot(rim[i],rim[i+2])-cloth)<1e-3) edge.push(rim[i+1]-trampolineHeight(bed,rim[i],rim[i+2]));
+  assert.ok(edge.length && edge.every(d=>Math.abs(d)<1e-6));
+  assert.equal(videotramp([],piece),rest);
+  assert.deepEqual(bowlTrampolineMat([],12),whole);
 });
 
 test('a walker steps on to the mat off the court with no step, and the cloth gives under the feet', () => {

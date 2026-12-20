@@ -60,7 +60,7 @@ import { StageFlag } from './stage-flag.mjs';
 import { drawOffice, drawOfficeSoldier } from './office-props.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
 import { TRAMPOLINE, BOWL_TRAMPOLINE } from './trampoline.mjs';
-import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, trampolineShadow, BOWL_MAT_SIDES } from './trampoline-props.mjs';
+import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, videotramp, VIDEOTRAMP, trampolineShadow, BOWL_MAT_SIDES } from './trampoline-props.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
 import { ErrorCorrectLevel } from './qr.mjs';
@@ -3515,6 +3515,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   rubber.still = true;
   textures.register('rubber',rubber);
   const rubberKey = keyOf('fn:rubber:8');
+  const videotrampKey = keyOf(VIDEOTRAMP);
   const ballFor = () => ballModel ||= raxBall(rubberKey);
   for (const {code} of ballGallery) textures.register('ball-'+code,ballSwatch(code));
   let printedBall, surfaceKey;
@@ -5685,7 +5686,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           dir:{x:me.vx,y:me.vy,z:me.vz},
         };
         const world={...gibWorld,parts:gibWorld.parts.slice(),solids:goreSolids(solidObjects)};
-        for (const surface of [world.mat,world.cover,world.decks])
+        for (const surface of [world.mat,world.video,world.cover,world.decks])
           if (surface) world.parts.push([surface]);
         impactRecord={body,event,world,seat,tick:depth.tick,room:roomKey,life:me.life};
       }
@@ -6549,12 +6550,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The bowl keeps the decks without the tower furnishings.
     if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme) {
       const age = course && stageScheme === 'practice' ? course.wash.age : FULL_AT;
-      const open = matOpening(age) === 1;
-      const mat = bowlTrampolineMat(open ? trampoline ?? [] : [], rubberKey);
+      const opening = matOpening(age), open = opening === 1, cloth = open ? trampoline ?? [] : [];
+      // 📺 The videotramp: its piece is asked for only while the cloth can be seen (under the closed pool cover the program rests where it is), and until its first picture is on the card the mat is its plain rubber.
+      const {x:ex,y:ey,z:ez} = projector.eye;
+      if (opening > 0) textures.hint(videotrampKey, Math.hypot(Math.max(0, Math.hypot(ex-BOWL_TRAMPOLINE.x, ez-BOWL_TRAMPOLINE.z) - BOWL_TRAMPOLINE.half), ey));
+      const playing = opening > 0 && textures.resolve(videotrampKey) >= 0;
+      const mat = bowlTrampolineMat(cloth, rubberKey, playing);
       draw(mat,0,0,0,0,0,1,0,false);
+      const video = playing ? screen(videotramp(cloth, videotrampKey)) : null;
+      if (video) draw(video,0,0,0,0,0,1,0,false);
       const cover = poolCover(age, course ? poolInk(course.wash.cycle)[1] : 0x80fff0);
       if (cover) draw(cover);
-      if (gibWorld) { gibWorld.mat=mat; gibWorld.cover=cover; }
+      if (gibWorld) { gibWorld.mat=mat; gibWorld.video=video; gibWorld.cover=cover; }
       // 🐟 What the wave brought (pool-life.mjs): drawn here, under the water sheet that is laid over the court last.
       // (All of one kind swim on the same clock, so each kind's program is run once a frame.)
       if (course && stageScheme === 'practice') {

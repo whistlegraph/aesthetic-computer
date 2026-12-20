@@ -22,6 +22,8 @@ export const loaders = {
   image: (url, size) => picture(url, size),
   async kidlisp(code, { width, height }) {
     const { kidlispWall } = await import('./kidlisp-wall.mjs');
-    return kidlispWall(code, { width, height, logical: Math.max(128, width, height) }); // (the program runs on the texture's own grid, not on 320 across and shrunk: a quarter the work at 160)
+    // ($roz is kept here, so the videotramp and the wrist run with no request to the store: roz-wallpaper.mjs.)
+    const source = code === 'roz' ? (await import('./roz-wallpaper.mjs')).ROZ_SOURCE : null;
+    return kidlispWall(code, { width, height, source, logical: Math.max(128, width, height) }); // (the program runs on the texture's own grid, not on 320 across and shrunk: a quarter the work at 160)
   },
 };
