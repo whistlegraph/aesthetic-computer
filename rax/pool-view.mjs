@@ -173,6 +173,7 @@ function makeChimes() {
 // 🎹 The piano in the floor (bell-grip.mjs padMounts): whose feet are on which key. A note begins as a foot comes on to a key (`ring`) and is let go as it leaves (`release`): it is held for as long as the foot is there. A body first seen standing on one is not sounded, and one that lands on it from the air is louder.
 export function musicPads() {
   const pads = padMounts(), on = new Map(), air = new Map();
+  let before = null;
   return function step(seconds, bodies, ring, release) {
     for (const [id,k] of on) if (!bodies.has(id)) { if (k >= 0) release?.(id); on.delete(id); air.delete(id); }
     // Keep a long note luminous until the last foot leaves, even with the
@@ -194,9 +195,68 @@ export function musicPads() {
       on.set(id,k);
       air.set(id,p.onGround === false);
     }
+    const dt = before == null ? 1 : Math.max(0,Math.min(.25,seconds-before));
+    before = seconds;
+    for (const p of pads) if (p.key && seconds-p.lit < NAME_SECONDS) faceNote(p,bodies,dt);
+      else p.face = null;
     return pads;
   };
 }
+// 🔤 The name of a key that is down, on a small screen under its glass (2026-12-20, @jeffrey: "can it shw notes ur playing as u press / like how notepat does / on the floor under u … be like a screen under the panel"). It is turned to be read by whoever looks at it: every body with the key in the cone of its look draws the letter's head away from itself, nearer bodies and straighter looks more, and the screen takes the sum ("its global rotation so if multiple viewers … are on it it balances that awareness and rotates to average … 'aware' as a panel / of the cones of viewers"). The bodies are the room's own, so every screen shows the letter turned the same way. With no one looking, or with looks that cancel, it stays as it was.
+const NAME_SECONDS = .57, NAME_TURN = 7, NAME_FAR = 16, NAME_CONE = .2;
+export function noteFacing(p, bodies) {
+  let x = 0, z = 0;
+  for (const b of bodies.values()) {
+    if (!b || b.alive === false) continue;
+    const dx = p.x-b.x, dz = p.z-b.z, far = Math.hypot(dx,dz);
+    if (far > NAME_FAR) continue;
+    const yaw = (b.yaw || 0)*Math.PI/180, lx = Math.sin(yaw), lz = Math.cos(yaw);
+    // Whoever stands on the key reads it at their feet, along their own look.
+    if (far < .9) { x += lx; z += lz; continue; }
+    const cone = (lx*dx+lz*dz)/far;
+    if (cone <= NAME_CONE) continue;
+    const weight = (cone-NAME_CONE)/(1-NAME_CONE)/(1+far*.35);
+    x += weight*dx/far; z += weight*dz/far;
+  }
+  return Math.hypot(x,z) < .08 ? null : Math.atan2(x,z);
+}
+function faceNote(p, bodies, dt) {
+  const to = noteFacing(p,bodies);
+  // (Unread yet, it is laid to be read from the bowl's middle.)
+  if (p.face == null) { p.face = to ?? p.yaw; return; }
+  if (to == null) return;
+  const turn = Math.atan2(Math.sin(to-p.face),Math.cos(to-p.face));
+  p.face += turn*(1-Math.exp(-NAME_TURN*dt));
+}
+const GLYPHS = { C:'01110 10001 10000 10000 10000 10001 01110', D:'11100 10010 10001 10001 10001 10010 11100', E:'11111 10000 10000 11110 10000 10000 11111',
+  F:'11111 10000 10000 11110 10000 10000 10000', G:'01110 10001 10000 10111 10001 10001 01110', A:'01110 10001 10001 11111 10001 10001 10001', B:'11110 10001 10001 11110 10001 10001 11110' };
+const NAME_INKS = [0xff9c2e,0xff4a6b,0xc461ff,0x6394ff,0x1febff,0x24ff9e,0xa8ff45];
+let names;
+function makeNames() {
+  // Flat on the floor, the letter's head to +z; a dark plate with a lit rim is the screen.
+  names = [...WHITE].map((letter,n)=>model(({box})=>{
+    const ink = NAME_INKS[n], cell = .074, rows = GLYPHS[letter].split(' ');
+    box(0,0,0,.6,.006,.74,tint(ink,.5),tint(ink,.5),tint(ink,.5));
+    box(0,.003,0,.55,.006,.69,0x0b0a16,0x0b0a16,0x0b0a16);
+    for (const [j,row] of rows.entries()) for (let i=0;i<5;i++) {
+      if (row[i] !== '1') continue;
+      let run = 1;
+      while (row[i+run] === '1') run++;
+      box(NAME_HAND*(i+(run-1)/2-2)*cell,.007,(3-j)*cell,run*cell,.006,cell,ink,ink,0xffffff);
+      i += run;
+    }
+  }));
+}
+const NAME_HAND = -1; // (the lens draws +x to the left of one who looks along +z)
+function drawNames(draw, pads, seconds) {
+  if (!names) makeNames();
+  for (const p of pads) {
+    if (p.face == null) continue;
+    const age = seconds-p.lit, level = p.held ? 1 : 1-Math.max(0,Math.min(1,age/NAME_SECONDS))**2;
+    if (level > .02) draw(names[WHITE_STEPS.indexOf((p.step+21)%12)],p.x,p.y+.012,p.z,p.face,0,.35+.65*level,0,false);
+  }
+}
+const WHITE_STEPS = [0,2,4,5,7,9,11];
 // 🎹 A small keyboard over a bell as it is struck, the key of its note lit in the bell's own colour (2026-12-19, @jeffrey: "when hitting the bell can it show a small music piano icon showing what note is being struck … like little piano notes"). It faces whoever looks, rises a little and is gone in a second.
 const NOTE_SECONDS = 1.1, WHITE = 'CDEFGAB', BLACK = [0,1,3,4,5];
 function makePianos() {
@@ -212,6 +272,7 @@ export function drawChimes(draw, bells, reducedMotion, eye = null, seconds = 0) 
   if (!bells) return;
   if (!bracket) makeChimes();
   if (!pianos) makePianos();
+  if (bells.pads) drawNames(draw,bells.pads,seconds);
   for (const b of bells) {
     const age = seconds-b.rang;
     if (eye && age >= 0 && age < NOTE_SECONDS) {
