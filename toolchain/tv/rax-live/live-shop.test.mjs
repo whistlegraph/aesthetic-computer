@@ -96,13 +96,24 @@ test("the seatless lens renders its own sample without a local shopping session"
   const client=patchShopClient(preferCloseCamera(get("client")));
   assert.match(client,/liveShop: visit\?\.pose/);
   const view=patchShopView(get("view"));
-  const branch=view.slice(view.indexOf("const visit = seat === -1"),view.indexOf("const depth = seat >= 0 && !xr"));
+  const branch=view.slice(view.indexOf("const visit = seat === -1"),view.search(/(?:const )?depth = seat >= 0 && !xr/));
   assert.match(branch,/drawMidlife\(projector, visit, .*visit, display\)/);
   assert.match(branch,/renderImpact\(host, target,/);
   assert.match(client,/liveSeat: visit\?\.member\.seat/);
   assert.doesNotMatch(branch,/gibShop|\bgib\b|\.hall\(|\.ticket\(|\.proof\(|\.handle\b|host\.canvas/);
   assert.throws(()=>patchShopClient(""),/camera/);
   assert.throws(()=>patchShopView(""),/renderer/);
+  // No name is shared between the rewritten lines: they can be in different parts of the frame.
+  assert.doesNotMatch(view,/\bliveStage\b/);
+  assert.match(view,/liveWorld = \(seat === -1 && !xr && !replaying && !blueprint\) \? \{ parts:roomRec/);
+  // A frame drawn in parts: the visit's return has to end the frame, not the part.
+  const flat=get("view").replace(/\n    const drawSetup\d+ = \(\) => \{\n/g,"\n").replace(/\n    \};\n    drawSetup\d+\(\);\n/g,"\n")
+    .replace(/\n    depth = seat >= 0 && !xr/,"\n    const depth = seat >= 0 && !xr");
+  const inParts=/\n    depth = seat >= 0 && !xr/.test(get("view"));
+  assert.equal(/if \(drawSetup\d+\(\) === 'live'\) return;/.test(view),inParts);
+  assert.equal(/return 'live';\n    \}\n    depth = seat/.test(view),inParts);
+  if (inParts) assert.match(patchShopView(flat),/onSubmit\?\.\(\);\n      return;\n    \}\n    const depth = seat/);
+  if (inParts) assert.throws(()=>patchShopView(get("view").replace(/\n    drawSetup\d+\(\);\n/g,"\n")),/renderer/);
 });
 
 test("the tabletop uses the new world render for each visit and falls back before upload or if empty", t => {

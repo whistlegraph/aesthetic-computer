@@ -12,10 +12,18 @@ const dir = join(homedir(), ".cache", "rax-tv");
 const marker = join(dir, "tiktok-live");
 const run = promisify(execFile);
 
+// The room comes as the live page's embedded state, or as the answer of the
+// public room address that page itself asks (the same user and liveRoom).
+function roomInfo(text) {
+  const raw = text.match(/<script\b[^>]*\bid="SIGI_STATE"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+  if (raw) return JSON.parse(raw).LiveRoom?.liveRoomUserInfo;
+  let answer;
+  try { answer = JSON.parse(text); } catch { throw Error("No room data"); }
+  if (answer?.statusCode !== 0 || !answer.data) throw Error("No room data");
+  return answer.data;
+}
 function publicRoom(html) {
-  const raw = html.match(/<script\b[^>]*\bid="SIGI_STATE"[^>]*>([\s\S]*?)<\/script>/)?.[1];
-  if (!raw) throw Error("No room data");
-  const info = JSON.parse(raw).LiveRoom?.liveRoomUserInfo;
+  const info = roomInfo(html);
   if (info?.user?.uniqueId !== channel || String(info.user.id) !== "6747493538319287301")
     throw Error("Unknown channel");
   if (info.liveRoom?.status === 4) return null;
@@ -24,8 +32,10 @@ function publicRoom(html) {
 }
 
 export const isPublic = html => !!publicRoom(html);
+// TikTok answers a plain request for the live page itself with a wait page
+// (since 2026-12-20), so the room address is asked.
 async function page() {
-  const result = await fetch("https://www.tiktok.com/@" + channel + "/live", {
+  const result = await fetch("https://www.tiktok.com/api-live/user/room/?aid=1988&sourceType=54&uniqueId=" + channel, {
     headers: { "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36" },
     signal: AbortSignal.timeout(7000),
   });

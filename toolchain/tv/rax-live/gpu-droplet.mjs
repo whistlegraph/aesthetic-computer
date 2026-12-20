@@ -11,15 +11,17 @@ import { promisify } from "node:util";
 
 // The RTX 4000 is the plan. DigitalOcean sometimes has none to rent in any
 // region (2026-12-19: the order was refused for an hour-long show), so
-// RAX_TV_GPU=l40s names one approved fallback at about twice the rate. The
-// operator chooses it for one show; nothing falls back by itself.
+// RAX_TV_GPU=l40s or rtx6000 names an approved fallback at about twice the
+// rate. The operator chooses it for one show; nothing falls back by itself.
 const plans = Object.freeze({
   rtx4000:{slug:"gpu-4000adax1-20gb", maxHourly:0.76, bootMs:300000},
   // (Its first order was granted and then not up in five minutes.)
   l40s:{slug:"gpu-l40sx1-48gb", maxHourly:1.57, bootMs:600000},
+  // (2026-12-20: no region had either of those; this one was offered in tor1.)
+  rtx6000:{slug:"gpu-6000adax1-48gb", maxHourly:1.57, bootMs:600000},
 });
 const chosen = plans[process.env.RAX_TV_GPU || "rtx4000"];
-if (!chosen) throw Error("Use RAX_TV_GPU=rtx4000 or RAX_TV_GPU=l40s");
+if (!chosen) throw Error("Use RAX_TV_GPU=rtx4000, l40s or rtx6000");
 export const plan = Object.freeze({
   ...chosen, region:"tor1",
   image:"gpu-h100x1-base", tag:"rax-live-rtx",

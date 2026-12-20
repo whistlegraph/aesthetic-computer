@@ -962,7 +962,9 @@ try {
   const reason = /Join Origin/.test(text) ? "host" : /audio/i.test(text) ? "audio" :
     /capture|film|picture|Render size/i.test(text) ? "picture" :
     /Spectator|Camera not ready|Rax camera|seat/i.test(text) ? "stage" :
-    /disconnected/.test(text) ? "encoder" : "camera";
+    /disconnected/.test(text) ? "encoder" :
+    // (A card that does not draw, a page that never became the camera, a game line the camera rewrites that moved.)
+    /NVIDIA WebGL/.test(text) ? "renderer" : /Timeout/.test(text) ? "timeout" : /changed/.test(text) ? "changed" : "camera";
   if (following && process.connected)
     await new Promise(done => process.send({type:"fault",reason},done)).catch(() => {});
   throw error;

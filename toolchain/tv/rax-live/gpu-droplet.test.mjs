@@ -175,13 +175,14 @@ test("network and delete failures retain the order for explicit recovery",async 
   }
 });
 
-test("RAX_TV_GPU=l40s rents the fallback, and no other name is a plan", async () => {
+test("RAX_TV_GPU=l40s or rtx6000 rents a fallback, and no other name is a plan", async () => {
   const { execFileSync } = await import("node:child_process");
   const show = (gpu) => execFileSync(process.execPath, ["--input-type=module", "-e",
     'import {plan} from "./gpu-droplet.mjs"; console.log(plan.slug, plan.maxHourly, plan.region)'],
     { cwd: import.meta.dirname, env: { ...process.env, ...(gpu ? { RAX_TV_GPU: gpu } : {}) }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const clean = { ...process.env }; delete clean.RAX_TV_GPU;
   assert.equal(show("l40s"), "gpu-l40sx1-48gb 1.57 tor1");
+  assert.equal(show("rtx6000"), "gpu-6000adax1-48gb 1.57 tor1");
   assert.equal(show("rtx4000"), "gpu-4000adax1-20gb 0.76 tor1");
   assert.throws(() => show("h100"), /RAX_TV_GPU/);
 });

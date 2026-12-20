@@ -88,7 +88,7 @@ export function bridgeCamera(source, {relay = openRelay, sign = signChallenge, n
       else if (message?.type === "chat" && ["off","waiting","incoming","lost"].includes(message.state))
         camera.emit("message",{type:"chat",state:message.state});
       else if (message?.type === "fault" &&
-          ["host","audio","picture","stage","encoder","camera"].includes(message.reason))
+          ["host","audio","picture","stage","encoder","renderer","timeout","changed","camera"].includes(message.reason))
         camera.emit("message",{type:"fault",reason:message.reason});
       else if (message?.type === "receipt" && ["join","comment","host","voice"].includes(message.kind))
         camera.emit("message",{type:"receipt",kind:message.kind});

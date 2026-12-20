@@ -344,3 +344,13 @@ test("an unavailable plan stays idle and never falls back to a different camera"
   assert.equal(state.cameras.length,0);
   await station.close();
 });
+
+test("the room address answer reads like the page", () => {
+  const user = {uniqueId:"whistlegraph",id:"6747493538319287301"};
+  const answer = (status,streamId,statusCode=0) => JSON.stringify({statusCode,data:{user,liveRoom:{status,streamId}}});
+  assert.equal(isPublic(answer(4,"0")),false);
+  assert.equal(isPublic(answer(2,"123")),true);
+  assert.throws(() => isPublic(answer(2,"123",10000)),/No room data/);
+  assert.throws(() => isPublic("<html>Please wait...</html>"),/No room data/);
+  assert.throws(() => isPublic(JSON.stringify({statusCode:0,data:{user:{...user,id:"1"},liveRoom:{status:2,streamId:"123"}}})),/Unknown channel/);
+});

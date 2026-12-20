@@ -108,13 +108,21 @@ export function publicSamples({ textures, butterfly, samples, exhibits, printSce
 }
 
 export function patchShopView(source) {
-  const hook = "const depth = seat >= 0 && !xr && !replaying && !camera && me?.midlife;";
+  // The frame is one function, or one function drawn in parts (drawSetup1 …).
+  // In a part the line is an assignment, and a return there ends only the part.
+  const at = /(const )?depth = seat >= 0 && !xr && !replaying && !camera && me\?\.midlife;/.exec(source);
+  const hook = at?.[0] ?? "";
+  let part = null;
+  if (at && !at[1]) {
+    for (const [, name] of source.slice(0, at.index).matchAll(/\n    const (drawSetup\d+) = \(\) => \{\n/g)) part = name;
+    if (!part || source.indexOf("\n    " + part + "();\n") < at.index) throw Error("Rax Gib Room renderer changed");
+  }
   const init = "const butterflyKey = keyOf('url:' + new URL('./whistlegraph-butterfly.png', import.meta.url));";
   const record = "roomRec = deathScenery?.parts || (keepWorld ||";
   const keep = "gibWorld=keepWorld ?";
-  const mat = "if (gibWorld) { gibWorld.mat=mat; gibWorld.cover=cover; }";
+  const mat = /if \(gibWorld\) \{ gibWorld\.mat=mat; (?:gibWorld\.video=video; )?gibWorld\.cover=cover; \}/.exec(source)?.[0] ?? "";
   const decks = "if (gibWorld) gibWorld.decks=decks;";
-  if (![hook, init, record, keep, mat, decks, "drawMidlife(projector, depth,", "renderImpact(host,"].every(s => source.includes(s)))
+  if (![hook, init, record, keep, mat, decks, "drawMidlife(projector, depth,", "renderImpact(host,"].every(s => s && source.includes(s)))
     throw Error("Rax Gib Room renderer changed");
   source = `import { samples as liveSamples, exhibits as liveExhibits } from './gib-showroom.mjs';
 import { printScene as liveScene } from './midlife-view.mjs';
@@ -125,13 +133,15 @@ import { printScene as liveScene } from './midlife-view.mjs';
   const liveTable = (` + publicSamples + `)({ textures, butterfly: butterflyKey,
     samples: liveSamples, exhibits: liveExhibits, printScene: liveScene });
   let liveWorld;`);
-  source = source.replace(record, `const liveStage = seat === -1 && !xr && !replaying && !blueprint;
-    roomRec = deathScenery?.parts || (liveStage || keepWorld ||`);
-  source = source.replace(keep, `liveWorld = liveStage ? { parts:roomRec, sky, dome:roomSky, course,
+  // (Written out at each use: the two lines can sit in different parts of the frame.)
+  const liveStage = "(seat === -1 && !xr && !replaying && !blueprint)";
+  source = source.replace(record, `roomRec = deathScenery?.parts || (` + liveStage + ` || keepWorld ||`);
+  source = source.replace(keep, `liveWorld = ` + liveStage + ` ? { parts:roomRec, sky, dome:roomSky, course,
       time:windSeconds, half, slab:scheme ? null : slabOf(half), room:roomKey } : null;
     ` + keep);
   source = source.replace(mat, mat + " if (liveWorld) Object.assign(liveWorld, {mat, cover});");
   source = source.replace(decks, decks + " if (liveWorld) liveWorld.decks=decks;");
+  if (part) source = source.replace("\n    " + part + "();\n", "\n    if (" + part + "() === 'live') return;\n");
   return source.replace(hook, `const visit = seat === -1 && !xr && !replaying && camera?.liveShop;
     if (!visit && seat === -1) liveTable.reset();
     if (visit) {
@@ -168,7 +178,7 @@ import { printScene as liveScene } from './midlife-view.mjs';
       });
       const clear = visit.kind === 'air' ? (visit.y < 0 ? [1,.61,.27,1] : [.12,.025,.15,1]) : [.012,.082,.16,1];
       if (host.present({clear,lens:lensNow,hudRuns:projector.hudRuns}) !== false) onSubmit?.();
-      return;
+      return` + (part ? " 'live'" : "") + `;
     }
     ` + hook);
 }
