@@ -5,7 +5,7 @@ import { setImmediate as settle } from "node:timers/promises";
 import { followStation } from "./follow.mjs";
 import { followPlay } from "./live-presence.mjs";
 import { signChallenge } from "./live-sign.mjs";
-import { isPublic } from "./live-status.mjs";
+import { isPublic, roomAudience } from "./live-status.mjs";
 
 test("public LIVE needs the expected account, an active room and a real stream ID", () => {
   const room = (status, streamId, uniqueId = "whistlegraph", id = "6747493538319287301") => {
@@ -353,4 +353,19 @@ test("the room address answer reads like the page", () => {
   assert.throws(() => isPublic(answer(2,"123",10000)),/No room data/);
   assert.throws(() => isPublic("<html>Please wait...</html>"),/No room data/);
   assert.throws(() => isPublic(JSON.stringify({statusCode:0,data:{user:{...user,id:"1"},liveRoom:{status:2,streamId:"123"}}})),/Unknown channel/);
+});
+test("a reduced room answer still names the LIVE by its room id", () => {
+  const user = {uniqueId:"whistlegraph",id:"6747493538319287301",roomId:"7585000000000000001"};
+  const answer = (liveRoom, who = user) => JSON.stringify({statusCode:0,data:{user:who,liveRoom}});
+  const reduced = {status:2,startTime:0,liveRoomStats:{enterCount:0,userCount:0}};
+  assert.equal(isPublic(answer(reduced)),true);
+  const sample = roomAudience(answer(reduced));
+  assert.equal(sample.viewers,undefined);
+  // The full answer for the same LIVE keeps the same session and its count.
+  const full = roomAudience(answer({status:2,streamId:"123",liveRoomStats:{userCount:7}}));
+  assert.equal(full.session,sample.session);
+  assert.equal(full.viewers,7);
+  assert.notEqual(roomAudience(answer(reduced,{...user,roomId:"7585000000000000002"})).session,sample.session);
+  assert.throws(() => isPublic(answer(reduced,{...user,roomId:""})),/Unknown room state/);
+  assert.equal(isPublic(answer({status:4})),false);
 });

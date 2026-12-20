@@ -27,7 +27,12 @@ function publicRoom(html) {
   if (info?.user?.uniqueId !== channel || String(info.user.id) !== "6747493538319287301")
     throw Error("Unknown channel");
   if (info.liveRoom?.status === 4) return null;
-  if (info.liveRoom?.status === 2 && /^[1-9][0-9]*$/.test(String(info.liveRoom.streamId))) return info.liveRoom;
+  // Since 2026-12-20 TikTok often answers without the stream id, the stream
+  // data or a real viewer count, but still with the account's room id. One
+  // room id names one LIVE, so it identifies the broadcast in both answers.
+  const id = /^[1-9][0-9]*$/, room = String(info.user.roomId), stream = String(info.liveRoom?.streamId);
+  if (info.liveRoom?.status === 2 && (id.test(room) || id.test(stream)))
+    return { ...info.liveRoom, key: id.test(room) ? "room:" + room : stream, reduced: !id.test(stream) };
   throw Error("Unknown room state");
 }
 
@@ -50,8 +55,9 @@ export const checkPublic = async () => isPublic(await page());
 export function roomAudience(html) {
   const room = publicRoom(html);
   if (!room) return null;
-  return {session:createHash("sha256").update(channel+":"+room.streamId).digest("hex"),
-    viewers:room.liveRoomStats?.userCount};
+  // (A reduced answer counts 0 viewers whoever is watching: say unknown.)
+  return {session:createHash("sha256").update(channel+":"+room.key).digest("hex"),
+    viewers:room.reduced ? undefined : room.liveRoomStats?.userCount};
 }
 export const publicAudience = async () => roomAudience(await page());
 export const publicSession = async () => (await publicAudience())?.session ?? null;
