@@ -10,10 +10,13 @@ import { paintPads, onPaintPad, canReachPad, paintLimit, paintFrame, between, ex
 const valid=n=>Number.isSafeInteger(n) && n>=0 && n<Number.MAX_SAFE_INTEGER;
 function validPaper(p) {
   return valid(p?.round) && valid(p.turn) && Array.isArray(p.marks) && p.marks.length<=paintLimit &&
+    (p.base===undefined || p.base==='blank' || p.base==='garden') &&
     p.marks.every((a,i)=>Array.isArray(a) && a.length===2 && valid(a[0]) && a[0]<p.turn &&
       (i===0 || a[0]>p.marks[i-1][0]) && valid(a[1]) && a[1]===paintFrame(a[1]+between-1,a[0]));
 }
-const fresh = round=>({round,turn:0,marks:[]});
+const fresh = round=>({round,turn:0,marks:[],base:'blank'});
+// Earlier scores started on illustrated paper. Preserve it once a mark was kept.
+const restore = p=>({...p,base:p.base ?? (p.marks.length ? 'garden':'blank')});
 const whole = p=>validPaper(p) && p.marks.length===paintLimit;
 // The newest paintings a single request may list.
 export const galleryPage=100;
@@ -29,8 +32,8 @@ export function noPaintRoom(directory,sendText) {
     try {
       const state=JSON.parse(await readFile(file,'utf8'));
       if (state.version!==1 || !validPaper(state.paper)) throw Error('Bad saved score');
-      paper=state.paper;
-      if (validPaper(state.previous)) previous=state.previous;
+      paper=restore(state.paper);
+      if (validPaper(state.previous)) previous=restore(state.previous);
     } catch (error) {
       if (error.code!=='ENOENT') {
         console.warn('No Paint wall unavailable:',error.message);
@@ -41,7 +44,7 @@ export function noPaintRoom(directory,sendText) {
     try {
       const state=JSON.parse(await readFile(shelf,'utf8'));
       if (state.version!==1 || !Array.isArray(state.paintings)) throw Error('Bad shelf');
-      gallery=state.paintings.filter(p=>whole(p) && valid(p.finishedAt));
+      gallery=state.paintings.filter(p=>whole(p) && valid(p.finishedAt)).map(restore);
     } catch (error) {
       if (error.code!=='ENOENT') {
         console.warn('Raxbowl paintings unavailable:',error.message);
@@ -54,7 +57,7 @@ export function noPaintRoom(directory,sendText) {
   }
   function keep(p,finishedAt=Date.now()) {
     if (!gallery || gallery.some(g=>g.round===p.round)) return;
-    gallery.push({round:p.round,turn:p.turn,marks:p.marks.map(m=>[...m]),finishedAt});
+    gallery.push({round:p.round,turn:p.turn,marks:p.marks.map(m=>[...m]),base:p.base,finishedAt});
     gallery.sort((a,b)=>a.round-b.round);
     if (!shelf) return;
     const bytes=JSON.stringify({version:1,paintings:gallery});
@@ -117,7 +120,8 @@ export function noPaintRoom(directory,sendText) {
     for (const [ws,seat] of room.clients) {
       if (seat<0) continue;
       const p=match.seats[seat]?.player;
-      if (!p?.alive || p.skyEntry || !seated(room,ws,seat,guests) || !available(match)) {
+      // Buoyancy can lift a swimmer through a pad without a jump.
+      if (!p?.alive || p.skyEntry || p.swimming || !seated(room,ws,seat,guests) || !available(match)) {
         contacts.delete(ws);
         continue;
       }
@@ -156,7 +160,7 @@ export function noPaintRoom(directory,sendText) {
   }
   return {load,step,press,leave:ws=>{sent.delete(ws);contacts.delete(ws);},
     flush:()=>Promise.all([saving,kept]), state:()=>structuredClone(paper),
-    // Finished paintings, newest first: {number, round, turn, marks, finishedAt}. A painting's number is its round plus one.
+    // Finished paintings, newest first: {number, round, turn, base, marks, finishedAt}. A painting's number is its round plus one.
     paintings(limit=galleryPage,before=Infinity) {
       const all=gallery || [], list=all.filter(p=>p.round+1<before).slice(-Math.max(1,Math.min(galleryPage,limit))).reverse();
       return {total:all.length,limit:paintLimit,paintings:list.map(p=>({number:p.round+1,...structuredClone(p)}))};

@@ -1,7 +1,7 @@
 // The square cartridge and its controls share one plane. Anchor the bottom
 // row at jumping height on the southeast bank, with positive side to the left.
 import {panelHit,BOWL_SCREEN_REACH} from './panel.mjs';
-import {STONE_TRIM} from './bowl-walk.mjs';
+import {STONE_TRIM,WALK} from './bowl-walk.mjs';
 const yaw = 146, rad = yaw * Math.PI / 180;
 const nx = Math.sin(rad), nz = Math.cos(rad);
 const at = (r, side) => ({x: r*nx + side*nz, z: r*nz - side*nx});
@@ -47,9 +47,11 @@ export function onPaintPad(pad,x,z,feet=0,radius=.4) {
   return u>=0 && v>=0;
 }
 export function canReachPad(body, pad) {
-  return !!body?.alive && !body.skyEntry && !body.seaTicks && !body.swimming &&
+  // Only swimmers overboard have seaTicks. A tilted pool can lift a
+  // swimmer's eyes half a metre above the rim.
+  return !!body?.alive && !body.skyEntry && !body.seaTicks &&
     !body.frozen && !body.bike && !body.balloon && !body.trampoline &&
-    Math.hypot(body.x-pad.x,body.z-pad.z)<5.7 && body.y>0 && body.y<3.65;
+    Math.hypot(body.x-pad.x,body.z-pad.z)<5.7 && body.y>0 && body.y<(body.swimming ? WALK.y+.5 : 3.65);
 }
 
 // `at` receives the point struck, in the screen's own pixels, for the hand drawn there.

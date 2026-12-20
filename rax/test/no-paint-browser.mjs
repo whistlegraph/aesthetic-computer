@@ -10,7 +10,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright';
 import {createRaxServer} from '../server.mjs';
 import {STAGE} from '../world.mjs';
-import {SEA_PERIOD} from '../bowl-ship.mjs';
+import {SEA_PERIOD,voyage,waterSurface} from '../bowl-ship.mjs';
 import {paintPads,paintScreen,onPaintPad,canReachPad,paintApproach,lastFrame} from '../no-paint.mjs';
 
 const stateDir=await mkdtemp(join(tmpdir(),'rax-nopaint-'));
@@ -131,11 +131,28 @@ try {
   await snap(a,'focus');
   await delay(450);
   assert.equal((await report(a)).wall.draws,opening.draws,'still wall sent extra frames');
+  // Bring the tide up under the player. F should enter the picture from
+  // the water without voting, and the same swimmer can keep the first mark.
+  await leave(a);
+  const match=app.rooms.get(STAGE).match, seat=await a.evaluate(()=>raxDebug().seat);
+  // On this pass the full bowl tilts toward the painting.
+  match.now=()=>Date.UTC(2026,11,13)+(6*SEA_PERIOD+27)*1000;
+  const {x,z}=match.seats[seat].player;
+  const level=waterSurface(voyage(match.now()/1000),x,z);
+  await a.waitForFunction(level=>raxDebug().player.y>level+.4,level,{timeout:6000});
+  assert.ok(match.seats[seat].player.swimming);
+  await a.evaluate(()=>rax.look('no-paint'));
+  await a.waitForFunction(()=>raxDebug().focus==='panel:no-paint');
+  await a.keyboard.press('KeyF');
+  await focused(a);
+  assert.equal((await report(a)).wall.turn,opening.turn,'focus made a choice');
+  await snap(a,'swimming');
   await a.keyboard.press('ArrowRight');
   await a.waitForFunction(()=>raxDebug().noPaint.aim==='paint');
   await snap(a,'paint');
   await a.keyboard.press('Enter');
   await choice(a,1);
+  assert.ok(match.seats[seat].player.swimming);
   assert.equal((await report(a)).wall.kept,1);
   await heard(a,[[659.25,'screen']]);
   await snap(a,'accepted');

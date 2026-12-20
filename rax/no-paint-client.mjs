@@ -52,7 +52,7 @@ export function noPaintDisplay({panels,sound,renderer,act}) {
         kind:data.round!==current.round ? 'new' : data.marks.length===data.limit ? 'done' : data.action};
     }
     started=now-data.age*1000/60;
-    current={round:data.round,turn:data.turn,marks:data.marks,limit:data.limit,
+    current={round:data.round,turn:data.turn,marks:data.marks,base:data.base,limit:data.limit,
       complete:data.marks.length===data.limit,action:data.action};
     sentFrame=undefined;
   }

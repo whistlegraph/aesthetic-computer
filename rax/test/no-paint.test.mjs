@@ -4,6 +4,7 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {CFG} from '../world.mjs';
+import {bowlLevel,FULL_AT} from '../bowl-ship.mjs';
 import {createPanels,painter,panelAxes,panelHit} from '../panel.mjs';
 import {bowlHeight} from '../skate-bowl.mjs';
 import {paintButtons,paintGlass,handPose} from '../no-paint-model.mjs';
@@ -191,7 +192,7 @@ test('one decision per turn and only compact, server-timed scores on change or j
   step();
   assert.equal(send(b,'paint'),false);
   assert.equal(packets.length,6);
-  assert.deepEqual(wall.state(),{round:0,turn:1,marks:[[0,lastFrame]]});
+  assert.deepEqual(wall.state(),{round:0,turn:1,marks:[[0,lastFrame]],base:'blank'});
   assert.equal(packets.at(-1)[1].player,0);
   step(60);
   assert.equal(send(a,'no',first),false);
@@ -210,11 +211,33 @@ test('one decision per turn and only compact, server-timed scores on change or j
   assert.equal(packets.at(-1)[1].age,77);
   assert.equal(packets.length,10);
 });
+test('a bowl swimmer can focus and choose, but floating up into a pad never votes',()=>{
+  const {a,wall,step,match,send}=setup();
+  const p=match.seats[0].player;
+  Object.assign(p,paintApproach(0),{swimming:true,onGround:false,y:bowlLevel(FULL_AT)+.48});
+  step();
+  assert.ok(paintPads.every(pad=>canReachPad(p,pad)));
+  p.y=3.85; // The water leans toward the screen as the ship rolls.
+  assert.ok(paintPads.every(pad=>canReachPad(p,pad)));
+  assert.equal(canReachPad({...p,swimming:false},paintPads[0]),false);
+  assert.equal(canReachPad({...p,y:5},paintPads[0]),false);
+  assert.ok(send(a,'no'));
+  step(60);
+  Object.assign(p,{x:paintPads[1].x,z:paintPads[1].z,y:CFG.eyeHeight,vy:3});
+  step();
+  p.y+=.4;
+  step();
+  assert.equal(wall.state().turn,1);
+  p.seaTicks=1;
+  assert.equal(send(a,'paint'),false);
+  delete p.seaTicks;
+  assert.ok(send(a,'paint'));
+});
 test('no remote presses, no overlapping bowl games, no stale life or entry',()=>{
   const {a,room,wall,step,send,match}=setup();
   const p=match.seats[0].player;
   step();
-  for (const key of ['bike','swimming','seaTicks','frozen','skyEntry','trampoline','balloon']) {
+  for (const key of ['bike','seaTicks','frozen','skyEntry','trampoline','balloon']) {
     p[key]=true;assert.equal(send(a,'no'),false);delete p[key];
   }
   p.alive=false;
@@ -236,7 +259,7 @@ test('no remote presses, no overlapping bowl games, no stale life or entry',()=>
   assert.equal(send(a,'no'),false);
   step();
   assert.ok(send(a,'no'));
-  assert.deepEqual(wall.state(),{round:0,turn:1,marks:[]});
+  assert.deepEqual(wall.state(),{round:0,turn:1,marks:[],base:'blank'});
 });
 test('a fresh landing counts once, walking, standing and concurrent jumps do not repeat it',()=>{
   const {wall,step,match,room,b,send}=setup();
@@ -300,6 +323,21 @@ test('Spin keeps going while a completed stroke rests',()=>{
   assert.notEqual(paintFrame(720,spin),paintFrame(721,spin));
   assert.equal(paintFrame(720,spin),paintFrame(720+2160,spin));
 });
+test('older paintings keep their original paper while an empty wall starts blank',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'rax-no-paint-legacy-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const previous={round:0,turn:paintLimit,marks:paintOrder.map((_,i)=>[i,1])};
+  for (const marks of [[],[[0,42]]]) {
+    const paper={round:1,turn:1,marks};
+    await writeFile(join(dir,'no-paint.json'),JSON.stringify({version:1,paper,previous}));
+    const s=setup(dir);
+    await s.wall.load();
+    s.step();
+    assert.equal(s.packets[0][1].base,marks.length?'garden':'blank');
+    assert.equal(s.wall.paintings().paintings[0].base,'garden');
+    await s.wall.flush();
+  }
+});
 test('save, rejoin and a full 37-mark picture with a deliberate next round',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'rax-no-paint-test-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -329,7 +367,7 @@ test('save, rejoin and a full 37-mark picture with a deliberate next round',asyn
   assert.ok(s.send(s.b,'paint'));
   s.step(200);
   assert.equal(s.send(s.a,'paint',final),false);
-  assert.deepEqual(s.wall.state(),{round:1,turn:0,marks:[]});
+  assert.deepEqual(s.wall.state(),{round:1,turn:0,marks:[],base:'blank'});
   await s.wall.flush();
   // An unfinished round is not a painting. The next finished one is listed first.
   assert.equal(s.wall.paintings().total,1);

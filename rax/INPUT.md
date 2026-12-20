@@ -257,12 +257,13 @@ When everyone leaves an unfinished climb, the OBBY RESET bar counts down 30 seco
 Land on a stone or grab its rim to cancel the countdown.
 At zero, the spiral folds down from the summit and the spikes sink into the pool.
 
-Enter `rax nopaint` to walk to the southeast bank in Origin and focus the shared screen.
+Enter `rax nopaint` to reach the shared screen on the southeast bank in Origin.
+Aim at the picture and press **F** to focus, even while swimming. Each round starts on blank paper.
 **No** skips the current brush. **Paint** keeps the frame the room is showing.
 Press **N** or controller **B** for No. Press **P** or controller **A** for Paint.
 You can also tap or click a choice, or select with left and right and confirm with **Enter** or **RT**.
 The room plays one low note for No or one high note for Paint when it accepts the choice.
-Press **Escape** or **View** to step back. From the bowl you can focus the picture or choose directly
+Press **Escape** or **View** to step back. From the bowl you can choose directly
 by jumping at a button, clicking it, tapping it, or aiming at it and pressing **F** or **RT**.
 With accessible controls, walk to **No button** or **Paint button** and choose **Use**.
 The screen stays visible to everybody. Walking past a button leaves it alone.

@@ -41,15 +41,15 @@ try {
   const info=await page.evaluate(async()=>{
     const {createPanels}=await import('/panel.mjs');
     const {noPaintDisplay}=await import('/no-paint-client.mjs');
-    const {paintOrder}=await import('/no-paint.mjs');
+    const {paintOrder,between}=await import('/no-paint.mjs');
     const wall=noPaintDisplay({panels:createPanels(),sound:()=>({ready:false}),renderer:'webgpu'});
     const eye={x:3,y:2,z:-5},dir={x:.58,z:-.81};
     const next=()=>new Promise(resolve=>setTimeout(resolve,14));
     const launch=performance.now();
     let retries=0, marks=[];
-    const submit=async(turn,frame)=>{
+    const submit=async(turn,frame,base='blank')=>{
       const start=performance.now();
-      wall.receive({round:0,turn,marks,age:frame+17,limit:37});
+      wall.receive({round:0,turn,marks,base,age:frame<0 ? 0:frame+between-1,limit:37});
       do {
         const now=performance.now();
         wall.tick(now,eye,dir);
@@ -64,6 +64,15 @@ try {
     try {
       const first=await submit(0,144);
       const ms=Math.round(performance.now()-launch);
+      // Inspect the paper between suggestions, above the brush label.
+      const plain=()=>{
+        const pixels=wall.panel.pixels.subarray(0,128*112*4);
+        return pixels.every((value,i)=>value===pixels[i%4]);
+      };
+      await submit(0,-1,'garden');
+      const illustrated=!plain();
+      await submit(0,-1);
+      const blank=plain();
       const frames=new Set();
       for (let t=0; t<paintOrder.length; t++) {
         const picture=await submit(t,100);
@@ -74,12 +83,13 @@ try {
       const final=complete.checksum;
       wall.leave();
       const back=await submit(37,0);
-      return {ms,retries,first:first.checksum,frames:frames.size,final,joined:back.checksum};
+      return {ms,retries,first:first.checksum,illustrated,blank,frames:frames.size,final,joined:back.checksum};
     } finally {wall.leave();}
   });
   console.log(info);
   assert.equal(info.retries,2);
   assert.equal(loads,4);
+  assert.ok(info.illustrated && info.blank,'the wall must distinguish old paintings from new paper');
   assert.equal(info.frames,37);
   assert.equal(info.final,info.joined);
   assert.deepEqual(errors,[]);
