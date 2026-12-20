@@ -501,7 +501,48 @@ function bowlCut() {
   });
   return { mesh, lift: .05, rigid: true };
 }
+// A swept violet crown gathered into a high ponytail with a turquoise tie.
+function ponytail() {
+  const mesh = model(({ tri, quad }) => {
+    const sides = 16;
+    const ring = (y, z, width, rise, depth) => Array.from({ length: sides }, (_, i) => {
+      const angle = 2 * Math.PI * i / sides, s = Math.sin(angle);
+      return [width * Math.cos(angle), y + rise * s, z + depth * s];
+    });
+    const sweep = (rings, tip, tie = -1) => {
+      for (let i = 0; i < sides; i++) {
+        const j = (i + 1) % sides;
+        const light = .8 + .2 * Math.cos(i * 2.4);
+        const ink = tint(i % 4 === 1 ? 0x8054bd : 0x392653, light);
+        for (let k = 0; k < rings.length - 1; k++) {
+          const a = rings[k], b = rings[k + 1];
+          quad(a[i], b[i], b[j], a[j], k === tie ? tint(0x36f5d2, light) : ink);
+        }
+        const end = rings[rings.length - 1];
+        tri(end[i], tip, end[j], ink);
+      }
+    };
+    sweep([
+      ring(1.675, 0, .242, .058, .218),
+      ring(1.814, -.006, .25, .018, .223),
+      ring(1.905, -.025, .205, 0, .18),
+      ring(1.952, -.065, .112, 0, .098),
+    ], [0, 1.968, -.1]);
+    // Rotate the cross sections from vertical at the tie to horizontal at the tip.
+    sweep([
+      ring(1.862, -.137, .112, .09, 0),
+      ring(1.901, -.227, .073, .071, 0),
+      ring(1.923, -.284, .073, .071, 0),
+      ring(1.942, -.367, .114, .102, -.018),
+      ring(1.873, -.469, .107, .061, -.082),
+      ring(1.725, -.509, .085, .012, -.08),
+      ring(1.557, -.482, .054, -.014, -.051),
+    ], [.035, 1.423, -.535], 1);
+  });
+  return { mesh, lift: .06, rigid: true };
+}
 const rigidCuts = new Map([
+  ['ouchjake', ponytail()],
   ['holybeavis', bowlCut()],
   ['cheese', spikyHair([.035, .045, .055, .075, .095, .11].map(s => [s, s, s * 1.15]))],
   ['whisper', spikyHair([0xce176c, 0xe92783, 0xf93996, 0xff55ad, 0xff79bf, 0xff94d1, 0xffb6da, 0xff54ac].map(rgb), .055)],
