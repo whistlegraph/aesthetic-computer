@@ -4,6 +4,7 @@ import { walkBoxes } from '../bowl-walk.mjs';
 import { Match } from '../match.mjs';
 import { CFG, DT, PAX_PULL_TICKS, move, slabOf, spawn, STAGE_HALF as half } from '../world.mjs';
 import { bowlHeight, footing, strideScale } from '../skate-bowl.mjs';
+import { deckFeel, voyage } from '../bowl-ship.mjs';
 import { ANKLE, LEG, newRig, stepRig, standOf } from '../gait.mjs';
 
 const walls = [{...slabOf(half),round:half,ship:true}];
@@ -19,8 +20,11 @@ test('the grounded stride responds to the grade along the path and the moving de
   assert.ok(step(at(12),1).vz < step(at(0),1).vz);
   assert.notEqual(step(at(0),1,1).vz,step(at(0),1,8).vz);
   assert.equal(step(at(0),0,1).vz,0);
+  // In the air the stride is not a climb: over the bank it is the stride over the flat. What the sea changes there is the fall itself, by the deck's own pull (bowl-ship.mjs deckFeel, 2026-12-20; before it an airborne body felt no sea, and this line held the two seas equal).
   const air={...at(12),onGround:false,vy:3};
-  assert.equal(step(air,1,1).vz,step(air,1,8).vz);
+  assert.equal(step(air,1).vz,step({...at(0),onGround:false,vy:3},1).vz);
+  for (const sea of [1,8]) assert.equal(step(air,0,sea).vz,deckFeel(voyage(sea),0,12).z*CFG.gravity*DT);
+  assert.notEqual(step(air,0,1).vz,step(air,0,8).vz);
 });
 
 test('a full-speed approach slows into a climb, crests and follows the bank back down',()=>{

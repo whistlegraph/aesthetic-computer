@@ -6,7 +6,7 @@ import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
-import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, openWater, deckWaterLevel, bowlSurface, matOpening, drainCurrent, boardWaterline } from './bowl-ship.mjs';
+import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, openWater, deckWaterLevel, bowlSurface, matOpening, drainCurrent, boardWaterline, deckFeel } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
 import { isRideBoard, isRollerSkates, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
@@ -707,6 +707,9 @@ export function wadeWeight(depth) {
   return t*(2-t);
 }
 
+// Metres from an obby stone inside which the deck's motion is not felt in the air: the longest leap between two of them, and its run-up.
+const OBBY_CALM = 7;
+
 // A board can float in water too shallow to swim in. Allow for rounded
 // snapshots and a tick of receding water when testing the deck height.
 const deckAfloat = (sea, x, y, z) => sea &&
@@ -787,7 +790,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     cmd = { ...cmd, fwd: 0, right: 0, jumpPressed: false, buttons: player.swimming ? (cmd.buttons & 2) : 0 };
   const WALLS = wallsOf(half);
   const slab = fixed.find((b) => b.slab) || null;
-  const sea = slab?.ship && Number.isFinite(seaSeconds) ? voyage(seaSeconds) : null;
+  // (The sea's clock, or a pose of the bowl itself: the tests hold the deck level with one.)
+  const sea = !slab?.ship ? null : Number.isFinite(seaSeconds) ? voyage(seaSeconds) : seaSeconds?.up ? seaSeconds : null;
   // The closed counter supports feet at court height. Never carry a
   // pending bounce through a wave, even before the pool is deep enough to swim.
   if (sea && trampoline?.geometry === BOWL_TRAMPOLINE && matOpening(sea.wash.age) < 1)
@@ -827,6 +831,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // 🌊 Water among the room's solids (the inner sea's POOL, or the cliff's basin: dive.mjs): a body in it swims.
   const water = fixed.find((b) => b.water) || null, poolRoom = !!water;
   if (slab?.ship && !player.leapt && player.seaTicks >= SWIM_TICKS) return sink(player,cmd);
+  // 🪨 (Round the stones of a live obby run a jump is the jump its course was set for: deckFeel, below.)
+  const byStones = !!sea && fixed.some((b) => b.obby && Math.hypot(Math.max(b.xMin - player.x, 0, player.x - b.xMax), Math.max(b.zMin - player.z, 0, player.z - b.zMax)) < OBBY_CALM);
   if (slab?.towerOffice) {
     // Keep distant office furniture out of the repeated per-body contact and
     // ledge passes. Include the reach of a climb and the full upcoming stride.
@@ -856,6 +862,13 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // and on the ground the head is lower (bop.mjs).
   const duck = flat && !!cmd.duck;
   const afloat = (poolRoom || slab?.ship) && (player.swimming || player.boat);
+  // 🛹 On the bowl's deck a body feels the deck move (bowl-ship.mjs deckFeel; 2026-12-20, @jeffrey: "really simmed … using the skateboard and jumping etc very interesting"): in the air it falls toward the low side of a rolled deck, longer over one dropping away.
+  // On foot and on a skateboard, over the court and inside the rail. Feet on the ground grip it and feel nothing. Left as they were: a swimmer and a skimboard (the water has them), a jump within a leap of an obby stone (its jumps are set to the centimetre, obby.mjs), a balloon, a body dropping in from the sky, the mat's bounce, a bike and a monowheel, and a board's air off the lip, which the bowl brings back round by itself (skateboard.mjs advanceBowl).
+  const feel = sea && !poolRoom && !afloat && !flat && !player.balloon && !player.skyEntry && !player.trampoline && !player.trampolineBeat &&
+    !player.leapt && !player.seaTicks && !player.frozen && !byStones && !(player.bike && player.monowheel?.type !== 'skateboard') && !player.monowheel?.pipe &&
+    player.y >= 0 && Math.hypot(player.x, player.z) <= half ? deckFeel(sea, player.x, player.z) : null;
+  if (feel && !player.onGround && (feel.x || feel.z))
+    player = {...player, vx:(player.vx || 0) + feel.x*CFG.gravity*DT, vz:(player.vz || 0) + feel.z*CFG.gravity*DT};
   // On the ship the watercraft is a skimboard. Leave parked rides alone.
   const skimToggle = sea && !poolRoom && afloat && cmd.bike && !player.bike && !player.balloon;
   if (skimToggle) cmd = {...cmd, bike:false};
@@ -1001,6 +1014,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
       ...(player.shut > 0 ? [CAR_DOOR] : [])], // 🛗 riding: the car's door is shut for this body (`shut` ticks to go)
   };
   lastObstacles = cfg.obstacles;
+  if (feel) cfg.gravity *= feel.y;
   const body = { ...player, onGround: grounded };
   // Moss grips when you let go. A run-up and a jump keep their normal speed.
   if (support?.obby && !cmd.fwd && !cmd.right && !wheel && !afloat) cfg.groundFriction *= 1.3;

@@ -7,6 +7,7 @@
 // like how oskiewar boards have".) Server and client both step it: keep it pure.
 import { wheelGrade } from './monowheel.mjs';
 import { bowlHeight, bowlGrade } from './skate-bowl.mjs';
+import { DECK_FEEL } from './bowl-ship.mjs';
 
 export const SKATE = {
   wheel: .07, // wheel radius, metres (the roll of the drawn wheels)
@@ -174,9 +175,12 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet, seaUp) {
   const crouch = !cmd.duck ? 0 : p.onGround ? Math.min(SKATE.wind, (old.crouch || 0) + dt) : old.crouch || 0;
   // ⛰️ On the bowl's own surface: the height under the wheels, and how much the surface turns over the step just rolled.
   const h = half && p.onGround && r <= half ? bowlHeight(p.x, p.z, half) : 0, riding = Math.abs(feet - h) < .05 && !!half && p.onGround && r <= half;
+  // 🌊 Carried off by the sea alone (bowl-ship.mjs DECK_FEEL): a board that rolled away from a stand with nothing asked of it. Its rider is only standing there, and does not pump (SKATE.auto) until a push, a turn, a crouch or a jump says they are skating. It starts only from a stand on the flat court: a board that stalls up a wall and rolls back is still being skated.
+  const asked = drive || cmd.push || flickPush || stroke || shove || cmd.duck || jumpHeld || Math.abs(right) > .08;
+  const adrift = !!seaUp && !p.riderless && p.onGround && !asked && (!!old.adrift || (Math.abs(speed) <= .2 && riding && h < .02 && Math.abs(grade) < .02));
   if (p.onGround) {
     const v = Math.abs(speed);
-    const drag = SKATE.drag + (p.riderless ? SKATE.looseDrag : 0);
+    const drag = SKATE.drag + (p.riderless || adrift ? SKATE.looseDrag : 0); // (adrift, the feet are only resting on it: it runs as loose as a board by itself, and the sea sways it about the court where it would have run it up the walls)
     speed -= Math.sign(speed) * Math.min(v, (SKATE.roll + drag * v) * dt);
     // The stick along the way it rolls: through a bank that pumps (the knees
     // loading the transition); against it, the board powerslides to a stop.
@@ -185,7 +189,7 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet, seaUp) {
       braking = true;
       slide = Math.max(-1, Math.min(1, right / .7)); // (across as well: the board comes side-on and the wheels scrub)
       speed -= Math.sign(speed) * Math.min(Math.abs(speed), (SKATE.brake + (SKATE.slide - SKATE.brake) * Math.abs(slide)) * dt);
-    } else if (v > .5 && half && (along > .5 || (SKATE.auto && !p.riderless && along > -.3 && riding && !bail && v * v / 2 + SKATE.gravity * h < SKATE.gravity * (lipHeight(half) + SKATE.autoAir)))) {
+    } else if (v > .5 && half && (along > .5 || (SKATE.auto && !p.riderless && !adrift && along > -.3 && riding && !bail && v * v / 2 + SKATE.gravity * h < SKATE.gravity * (lipHeight(half) + SKATE.autoAir)))) {
       const a = p.yaw * rad, back = v * level * dt * Math.sign(speed);
       const bend = Math.abs(Math.atan(grade) - Math.atan(wheelGrade(p.x - Math.sin(a) * back, p.z - Math.cos(a) * back, p.yaw, half)));
       speed += Math.sign(speed) * Math.min(SKATE.pump * v, SKATE.legs / v) * bend * (along > .5 ? along : 1);
@@ -196,9 +200,10 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet, seaUp) {
     else speed -= SKATE.gravity * grade / Math.hypot(1, grade) * dt;
     // Project gravity along the wheels in the tilting deck frame. The
     // marble rise above already accounts for the vertical component.
-    if (seaUp && riding && !braking && Math.abs(speed) > .2) {
+    // 🛹 A board with feet on it rolls off from a stand as the deck tips (2026-12-20, @jeffrey: "really simmed"): it waited for .2 m/s of its own, so a rider at rest on the court felt no sea. A board left by itself still waits, and so comes to rest where it was left.
+    if (seaUp && riding && !braking && (Math.abs(speed) > .2 || !p.riderless)) {
       const a = p.yaw * rad;
-      speed -= SKATE.gravity * dt * (seaUp[0]*Math.sin(a) + seaUp[2]*Math.cos(a)) / Math.hypot(1, grade);
+      speed -= DECK_FEEL * SKATE.gravity * dt * (seaUp[0]*Math.sin(a) + seaUp[2]*Math.cos(a)) / Math.hypot(1, grade);
     }
     speed = Math.max(-TOP, Math.min(TOP, speed));
   }
@@ -224,8 +229,10 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet, seaUp) {
   turn += wobble * SKATE.sway * Math.cos(shake) * dt;
   // 🌊 The fall line: across a bank gravity pulls the board's line downhill, so a carve up the wall comes round and back down by itself.
   const across = p.onGround && half ? wheelGrade(p.x, p.z, p.yaw + 90, half) : 0;
-  if (across) {
-    const pull = SKATE.gravity * across / (1 + grade * grade + across * across) / Math.max(v * Math.cos(Math.atan(grade)), SKATE.pivot) / rad * dt;
+  // 🛹 The rolling deck is a bank too (bowl-ship.mjs DECK_FEEL): its low side draws a carve round, on the flat court as on the wall. Only a board that is rolling: at rest side-on the wheels hold, where on a wall the nose swings down.
+  const b = (p.yaw + 90) * rad, tipped = seaUp && riding && !pipe ? DECK_FEEL * (seaUp[0] * Math.sin(b) + seaUp[2] * Math.cos(b)) * Math.min(1, v / SKATE.pivot) : 0;
+  if (across || tipped) {
+    const pull = SKATE.gravity * (across / (1 + grade * grade + across * across) + tipped) / Math.max(v * Math.cos(Math.atan(grade)), SKATE.pivot) / rad * dt;
     turn -= (fakie ? -1 : 1) * Math.max(-SKATE.kickturn * dt, Math.min(SKATE.kickturn * dt, pull));
   }
   const leanTarget = p.onGround ? right * Math.max(.45, Math.min(1, v / 4)) + wobble * .3 * Math.sin(shake) : 0;
@@ -258,6 +265,7 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet, seaUp) {
       ...(out ? { out: true } : {}),
       ...(up ? { up: true } : {}),
       ...(braking ? { braking: true } : {}),
+      ...(adrift ? { adrift: true } : {}),
       speed,
       lean,
       charge: 0,

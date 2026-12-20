@@ -376,11 +376,27 @@ function adrift(t) {
   const sway=[drift[0]*ca-drift[1]*sa,drift[1]*ca+drift[0]*sa];
   const rx=a.vx+f*(b.vx-a.vx), rz=a.vz+f*(b.vz-a.vz);
   const rates=[rx*ca-rz*sa,a.vy+f*(b.vy-a.vy),rz*ca+rx*sa];
+  // How fast those rates are changing: the tub's own acceleration over this step of its float (deckFeel, below).
+  const ax=(b.vx-a.vx)*rate, az=(b.vz-a.vz)*rate;
+  const accel=[ax*ca-az*sa,(b.vy-a.vy)*rate,az*ca+ax*sa];
   wash.slope=poolSlope(up,rates,wash.age);
   const meteor=meteorPass(wash);
   const surge=meteor && meteor.dt>=0 ? meteor : undefined;
-  return {meteor,surge,spin,drift,sway,heave:-lift,pitch,roll,right,up,forward,wash,waves,rates,
+  return {meteor,surge,spin,drift,sway,heave:-lift,pitch,roll,right,up,forward,wash,waves,rates,accel,
     ripples:[drift[0]+(t*.55)%(20*Math.PI),drift[1]+(t*(speed+1.25))%(20*Math.PI)]};
+}
+
+// 🛹 What a body on the deck feels of the deck's own motion (2026-12-20, @jeffrey: "i want the hull and water etc to really be really simmed / that would make stuff like using the skateboard and jumping etc very interesting"). The court is drawn level and everything on it is reckoned in its own metres, so a body in the air fell straight down the deck's own y whatever the sea was doing. Now it falls the way the world's down points from a tilted deck, and weighs what a deck that is rising or dropping away makes it weigh.
+// `DECK_FEEL` is the one strength of all of it: 0 is the level, steady deck it was, 1 the sea's own. It scales the pull on a body in the air (world.mjs move) and on a skateboard's wheels and line (skateboard.mjs skateDrive).
+export const DECK_FEEL = 1;
+// The game's gravity is 28 m/s², its swells are in real metres: the deck's rise is weighed against the Earth's 9.81, so a deck dropping away at 1 m/s² takes a tenth of a body's weight, as it would at sea.
+const EARTH = 9.81;
+// In shares of the room's own gravity at a place on the deck: `x` and `z`, the pull along the court toward its low side; `y`, the weight straight into it (1 on a level, steady deck).
+// The rise is the tub's heave and, out from the middle, what its rolling adds there (seaLegs, below). The pose is the clock's alone, so the server and every screen get one answer.
+export function deckFeel(course, x, z) {
+  const [ux,uy,uz]=course.up, [ax,ay,az]=course.accel;
+  const weight=Math.max(0,1+(ay+x*ax+z*az)/EARTH);
+  return {x:-DECK_FEEL*weight*ux, y:1+DECK_FEEL*(weight*uy-1), z:-DECK_FEEL*weight*uz};
 }
 
 // World up in the rider's frame, leading the tilt slightly so the body
