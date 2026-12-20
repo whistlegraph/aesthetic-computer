@@ -867,7 +867,8 @@ function theme(value) {
 }
 
 window.acRaxSheet = {
-  get profiling() { return gameChart && !away && (overGame || blueprint); },
+  // One meter: wherever the Rax world is the prompt's ground, its panel is the meter and AC's own graph is not drawn (2026-12-20, @jeffrey: "can we get rid of the old prompt one i guess / fold them in"; the two overlapped). Over a game that is always, from the first frame and not from the game's first word; on AC's own page, from the moment the world says it draws with WebGPU, before the paper has gone see-through.
+  get profiling() { return !away && (overGame || (gameChart && (blueprint || wires))); },
   toggleProfiler() {
     if (overGame) game("toggle-chart");
     else post({ type: "rax:sheet", toggleChart: true });
