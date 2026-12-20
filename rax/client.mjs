@@ -5166,6 +5166,7 @@ canvas.addEventListener('click', (e) => {
     return;
   }
   if (performance.now() - headsetTappedAt < 450) return;
+  if (performance.now() < softHeldUntil) return; // (the click of a tap that began on the Talk cap's input)
   if (!locked() && view.pairHit(e.offsetX, e.offsetY)) {
     if (secondPlayer) {
       const pair = pairDesk.want(ws, true);
@@ -5822,15 +5823,45 @@ const softKeys = Object.assign(document.createElement('input'), {
   type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, enterKeyHint: 'send', tabIndex: -1,
 });
 softKeys.setAttribute('autocorrect', 'off');
-softKeys.setAttribute('aria-hidden', 'true');
-// Sixteen pixels so iOS never zooms to it; unseen and untouchable.
-softKeys.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;font-size:16px;border:0;padding:0;pointer-events:none;';
+softKeys.setAttribute('aria-label', 'Say something');
+// 📱 The phone's keyboard (2026-12-19, @jeffrey: "fix mobile rax chat it doesnt open mobile keyboard … look into prompt.mjs and how it opens ios keyboard"). Two things are the prompt's (bios.mjs, its software keyboard input): the input rests at the page's top corner, so the keyboard coming up has nowhere to push the page (it was at the foot, and the typed line is the top one), and any lift on the open line asks for it again. One is this page's own: while the Talk cap shows, the input lies over it, unseen, so the finger that presses Talk is a finger on a text input, which a phone answers with its keyboard whatever it makes of a focus asked for from a script.
+// Sixteen pixels so iOS never zooms to it.
+const SOFT_REST = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;font-size:16px;border:0;margin:0;padding:0;pointer-events:none;';
+softKeys.style.cssText = SOFT_REST;
 document.body.append(softKeys);
 const SOFT_FILL = '  '; // Something for backspace to delete.
 const syncSoftKeys = () => {
   softKeys.value = SOFT_FILL;
   if (!typing() && document.activeElement === softKeys) softKeys.blur();
 };
+const raiseSoftKeys = () => { softKeys.value = SOFT_FILL; softKeys.focus({ preventScroll: true }); };
+// Where the input lies: over `cap` (the Talk cap, in the canvas's own pixels), or at rest. (Left where it is for a moment after a finger came down on it: the tap's click is still to come, and belongs to the input, not to the world behind it.)
+let softOver = '', softPressed = false, softHeldUntil = 0;
+function placeSoftKeys(cap) {
+  if (performance.now() < softHeldUntil) return;
+  const at = cap ? [cap.x, cap.y, cap.w, cap.h].join() : '';
+  if (at === softOver) return;
+  softOver = at;
+  const box = cap && canvas.getBoundingClientRect();
+  softKeys.style.cssText = SOFT_REST + (cap ? `left:${box.left + cap.x}px;top:${box.top + cap.y}px;width:${cap.w}px;height:${cap.h}px;pointer-events:auto;touch-action:manipulation;-webkit-touch-callout:none;cursor:pointer;` : '');
+}
+const canSay = () => seat >= 0 && !prompt.open && !chalkMode && !radial.open;
+softKeys.addEventListener('pointerdown', () => { softPressed = true; softHeldUntil = performance.now() + 600; });
+softKeys.addEventListener('pointercancel', () => { softPressed = false; softHeldUntil = 0; });
+softKeys.addEventListener('pointerup', () => {
+  softPressed = false;
+  if (softOver) raiseSoftKeys(); // (a second finger's tap, the other thumb being on the stick, makes no click of its own: asked for here, inside the lift, as the prompt does)
+});
+softKeys.addEventListener('click', () => { softHeldUntil = 0; });
+softKeys.addEventListener('focus', () => {
+  if (!typing()) {
+    if (!canSay()) return softKeys.blur();
+    openSay();
+  }
+  softKeys.value = SOFT_FILL;
+});
+// A keyboard that pushed the page up anyway is answered: the typed line is the top one.
+window.visualViewport?.addEventListener('scroll', () => { if (typing() && window.visualViewport.offsetTop > 0 && document.activeElement === softKeys) window.scrollTo(0, 0); });
 softKeys.addEventListener('keydown', (e) => {
   e.stopPropagation(); // Letters and backspace come by `input`, where every phone agrees.
   if (['Enter', 'Escape', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
@@ -5864,17 +5895,15 @@ function touchButton(button, isDown) {
     if (button.act === 'focus') pressLock();
     if (button.act === 'ollie') queueJump();
     // 💬 The line to say something, and on the lift, inside the gesture, the phone's keyboard with it.
-    if (button.act === 'talk' && seat >= 0 && !prompt.open && !chalkMode) { openSay(); softKeys.value = SOFT_FILL; softKeys.focus({ preventScroll: true }); }
+    if (button.act === 'talk' && canSay()) { openSay(); raiseSoftKeys(); } // (a mouse or a pen on the cap; a finger lands on the input over it: placeSoftKeys)
     return;
   }
   if (button.act) return void (isDown || button.act());
   pressKey(isDown ? 'keydown' : 'keyup', button.code, button.key);
   if (isDown) return;
   // On the lift, inside the gesture, so the phone lets its keyboard up.
-  if (typing()) {
-    softKeys.value = SOFT_FILL;
-    softKeys.focus({ preventScroll: true });
-  } else syncSoftKeys();
+  if (typing()) raiseSoftKeys();
+  else syncSoftKeys();
 }
 function screenTargets(only = null) {
   const targets = [];
@@ -6232,6 +6261,7 @@ canvas.addEventListener('pointerup', (e) => {
   }
   if (capDrag?.id === e.pointerId) { capDrag=null; sightClick=true; return; }
   if (chatDrag?.id === e.pointerId) {
+    if (!chatDrag.moved && typing() && document.activeElement !== softKeys) raiseSoftKeys(); // 📱 (a tap on the open line: the keyboard again, if it was put away)
     sightClick=chatDrag.moved;
     chatDrag=null;
     return;
@@ -10571,6 +10601,7 @@ function step(now, xr) {
   sfx.shoddy(radio);
   const pointer = pointerSource === 'mouse' && !locked() ? mouseAt : null;
   const caps = shownButtons();
+  placeSoftKeys(pointerSource === 'touch' && !typing() && document.activeElement !== softKeys && canSay() ? caps.find(b => b.act === 'talk') : null);
   const hovered = pointer && touch.buttonAt(caps, pointer.x, pointer.y);
   mouseSound.frame(hovered ? hovered.name || hovered : null, pointerSource === 'mouse' ? focusObject?.id ?? null : null);
   const filmFrame = replayLog.at(-1);
@@ -10853,7 +10884,7 @@ function step(now, xr) {
     touch: touch.state(movePad(caps)),
     showMouseLookShortcut: showMouseLookShortcut(),
     mouseLookHovered: !!hovered?.mouseLook,
-    touchButtons: caps.filter(b => !b.mouseLook).map((b) => ({ ...b, hovered: b === hovered, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),
+    touchButtons: caps.filter(b => !b.mouseLook).map((b) => ({ ...b, hovered: b === hovered, held: [...touch.pressed.values()].some((p) => p.name === b.name) || (softPressed && b.act === 'talk') })),
     input: controlMode(), // (🎮 a pad remembered from before the reload counts until it is pressed again, or the keys are)
     physicsDebug: statsShown && !plan.replaying && player?.alive && (!player.bike || skating())
       ? { grounded: player.onGround, speed: Math.hypot(player.vx, player.vz), vy: player.vy, hop, fraction: debt / DT } : null,
