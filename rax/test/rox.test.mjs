@@ -23,7 +23,7 @@ test('the rox is a gun of its own: a rocket launcher with a barrel and sights', 
   assert.equal(gun.first, '$rox');
   assert.equal(held.ammo, ROCKET_CLIP);
   assert.equal(m.snapshot().items.find(i => i.id === gun.id).rocket, 1);
-  assert.ok(muzzleOf(gun.geometry).z > 0.3, 'its mouth is well forward of the hand');
+  assert.deepEqual(muzzleOf(gun.geometry),{y:.4,z:.627},'the new sleeve preserves the launch point');
   const {vertices,boxes}=sourceFrame(gun.geometry,0);
   assert.ok(Number.isFinite(sightLine(vertices)), 'something stands on its centre line to aim by');
   const barrel=boxes.find(b=>b.d>.8);

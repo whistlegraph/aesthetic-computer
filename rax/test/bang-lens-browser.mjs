@@ -9,7 +9,10 @@ const app = createRaxServer({guests:true});
 await app.ready;
 app.server.listen(0,'127.0.0.1');
 await once(app.server,'listening');
-const browser = await chromium.launch({channel:'chrome',args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const native = process.env.RAX_XVFB==='1';
+const gpu = native ? ['--ozone-platform=x11','--enable-gpu','--enable-features=Vulkan','--use-vulkan=native','--use-angle=vulkan'] : [];
+const browser = await chromium.launch({channel:'chrome',headless:!native,
+  args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader','--ignore-gpu-blocklist',...gpu]});
 try {
   for (const backend of ['Canvas','WebGPU','WebGL']) {
     const page = await browser.newPage();
@@ -30,7 +33,7 @@ try {
         await host.ready;
       } else host = await (await import('./lens-host-gl.mjs')).LensScene3DGL.create(canvas);
       host.resize(128,96);
-      window.picture = ({bang, depth, warble, spray, pulse, saveSea, crossing, still, seaBend, seaFront, eyeX=0, offset=0, water=0, flow=0, paving=false, calmSea=false})=>{
+      window.picture = ({bang, depth, rocketWaves, warble, spray, pulse, saveSea, crossing, still, seaBend, seaFront, eyeX=0, offset=0, water=0, flow=0, paving=false, calmSea=false})=>{
         host.beginFrame();
         const tri = (a,b,c,ink=180)=>host.scene.triangle(...a,0,...b,0,...c,0,ink,ink,ink,128,96);
         tri([0,0],[128,0],[0,96],4); tri([0,96],[128,0],[128,96],4);
@@ -42,7 +45,7 @@ try {
           host.scene.uvs[i+1] = paving ? 0 : -1;
           if (paving) host.scene.uvs[i-2] = Math.floor(i/24)%16 * 64/depth;
         }
-        const lens = {spray,pulse,water,flow,calmSea,saveSea, crossing, still, seaBend, seaFront, sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,warble,warbleBass:[.8,.9,0,0]};
+        const lens = {spray,pulse,water,flow,calmSea,saveSea, crossing, still, seaBend, seaFront, sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,rocketWaves,warble,warbleBass:[.8,.9,0,0]};
         // Aim down at the bowl from twelve metres above its centre.
         const metal = {layer:-1, east:[1,0,0], up:[0,0,-1], seaEye:[eyeX,12,0], shift:[0,0],lamp:[0,0,-1]};
         host.present({metal,flagstoneLayer:paving ? 0 : -1,clear:[0,0,0,1],lens: backend === 'Canvas' ? null : lens, worldWaves:lens});
@@ -67,6 +70,23 @@ try {
         if (surfaceDepth===6) assert(shell>22 && elsewhere<12,backend+' intersecting surface '+shell+'/'+elsewhere);
         else assert.equal(shell+elsewhere,0,backend+' foreground/sky/distant surface at '+surfaceDepth);
       }
+    }
+    // A shell in the air pulls the background through it. A surface in
+    // front shields the picture. The next frame must clear both sources.
+    const blast = async (depth, rocketWaves) => PNG.sync.read(Buffer.from((await page.evaluate(
+      args=>window.picture(args), {depth,rocketWaves})).split(',')[1],'base64')).data;
+    const one=[-2.5,0,6,1.6,0,0,0,0], two=[...one.slice(0,4),2.5,0,6,1.6];
+    for (const depth of [0,2,6,12]) {
+      const clear=await blast(depth), left=await blast(depth,one), both=await blast(depth,two);
+      let moved=0,second=0;
+      for (let i=0;i<clear.length;i+=4) {
+        const x=(i/4)%128;
+        if (Math.abs(left[i]-clear[i])>12) { assert(x<64,backend+' wave on left'); moved++; }
+        if (Math.abs(both[i]-left[i])>12) { assert(x>=64,backend+' wave on right'); second++; }
+      }
+      if (depth<6) assert.equal(moved+second,0,backend+' wave behind foreground');
+      else assert(moved>30 && second>30,backend+' two rocket waves '+moved+'/'+second);
+      assert.deepEqual(await blast(depth),clear,backend+' rocket waves cleared');
     }
     // Independent ear levels move their own half of the view. Clearing the source
     // on the following frame must also clear the previous uniform on the GPU.
@@ -121,7 +141,9 @@ try {
       assert.deepEqual((await earFrame([])).data,silent.data);
       // Identical striped pictures. Change only the distance of one side
       // of the crossing at a time. A flat screen wipe cannot pass this.
-      const cross = async (sea, sky, still = false, offset = 4, phase = .34) => PNG.sync.read(Buffer.from(
+      // At mid-dissolve either depth mask can move the dim stripes by
+      // more than the 20 levels the difference check below requires.
+      const cross = async (sea, sky, still = false, offset = 4, phase = .5) => PNG.sync.read(Buffer.from(
         (await page.evaluate(([sea,sky,still,offset,phase]) => {
           window.picture({depth:sea, saveSea:true});
           return window.picture({depth:sky, crossing:phase, still, offset});

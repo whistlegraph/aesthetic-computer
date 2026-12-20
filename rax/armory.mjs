@@ -111,14 +111,15 @@ const RAILGUN = `; Railgun
   (slab -.007 .38 .65 .007 .42 .68))`;
 let railGeometry;
 
-// 🚀 The rox (2026-12-12, @jeffrey: "can we make a $rox in rax thats a rocket / like classic quake rocket / which can be used for rocket jumping / and shooting / in the raxbowl"): one fat tube with a flared mouth, a grip under it and one ahead, an orange band, sights on top. One pull sends a rocket (match.mjs fireGun, `rocket`) that bursts where it lands and throws whoever is near, its own shooter too: fired at the feet it is a jump.
-// (Six lines, and the first three begin r, o, x: the KidLisp store names a short program by its lines' first letters, generate-short-code.mjs.)
-const ROX = `; rox: a rocket launcher, to shoot with and to jump off
-; one fat tube with a flared mouth, five rockets in it
-; x across, y up, z down the barrel
-(move 0 0 (* -.05 (abs (sin (* time 2)))) (ink 74 66 58) (slab -.035 0 -.03 .035 .33 .06) (slab -.03 .12 .24 .03 .33 .31) (ink 104 98 90) (capsule 0 .40 -.34 0 .40 .50 .16 6) (ink 58 52 48) (capsule 0 .40 -.40 0 .40 -.33 .184 6) (capsule 0 .40 .47 0 .40 .53 .188 6)
-  (ink 214 92 40) (capsule 0 .40 .02 0 .40 .08 .17 6) (ink black) (orb 0 .40 .565 .062 6) (orb 0 .40 -.405 .05 6)
-  (ink 150 152 158) (slab -.03 .47 -.16 -.012 .545 -.12) (slab .012 .47 -.16 .03 .545 -.12) (slab -.007 .47 .40 .007 .525 .43) (ink 255 190 60) (slab -.007 .525 .40 .007 .54 .43))`;
+// The pearl shell, swept grips, two rear ears and forward post are the
+// actual $rox program. Keep its six lines for the KidLisp short code.
+// Only the front sleeve slides. The grip and the live display stay fixed.
+const ROX = `; rox
+; one pocket rocket with five charges
+; x across, y up, z along the barrel
+(ink 35 28 69) (slab -.034 0 -.052 .034 .108 .026) (capsule 0 .065 -.013 0 .332 .055 .084 6) (capsule 0 .162 .216 0 .335 .316 .062 6) (ink 255 65 104) (slab -.036 .018 -.056 .036 .05 .03) (slab -.019 .211 .083 .019 .291 .105)
+(ink 37 29 69) (capsule 0 .4 -.269 0 .4 .547 .16 8) (ink 226 239 255) (capsule 0 .4 -.16 0 .4 .212 .211 8) (ink 250 65 103) (capsule 0 .4 -.191 0 .4 -.16 .213 8) (ink 78 244 248) (capsule 0 .4 -.212 0 .4 -.191 .19 8) (capsule 0 .4 .212 0 .4 .227 .19 8) (ink 105 101 170) (capsule 0 .4 -.263 0 .4 -.212 .179 8)
+(move 0 0 (* -.05 (abs (sin (* time 2)))) (ink 211 231 255) (capsule 0 .4 .27 0 .4 .424 .174 8) (ink 255 72 100) (capsule 0 .4 .433 0 .4 .513 .191 8) (ink 58 51 99) (capsule 0 .4 .512 0 .4 .54 .169 8) (ink 103 252 250) (capsule 0 .4 .54 0 .4 .55 .153 8)) (ink 15 11 35) (capsule 0 .4 .558 0 .4 .582 .09 8) (ink 42 32 82) (slab -.037 .482 -.105 -.017 .534 -.068) (slab .017 .482 -.105 .037 .534 -.068) (slab -.008 .47 .38 .008 .529 .408) (ink 89 255 239) (slab -.008 .529 .38 .008 .541 .408)`;
 let roxGeometry;
 
 // 🦋 The butterfly-wing backpack (wings.mjs): a purple pack, two orange wings a side, upper and lower. Worn on the back, not held; view.mjs draws it from wings.mjs, this is what the store lists and the lens scans.
@@ -221,7 +222,7 @@ export const houseSmg = ({ id, x, z }) => ({ id, owner: HOUSE, x, z, item: 'shoo
 
 // 🚀 The Rox, lent by the rocket stone in the bowl.
 export const houseRox = ({ id, x, z }) => ({ id, owner: HOUSE, x, z, item: 'shoot', rocket: true, effect: null, house: true,
-    version: 2, code: 'rox', first: '$rox', geometry: roxGeometry ||= sourceGeometry({ name: 'Rox', source: fitItemSource(ROX) }) });
+    version: 3, code: 'rox', first: '$rox', geometry: roxGeometry ||= sourceGeometry({ name: 'Rox', source: fitItemSource(ROX) }) });
 
 // A room's house things, shaped as the store lists a room's things.
 

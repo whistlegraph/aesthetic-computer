@@ -47,7 +47,7 @@ import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
 import { headsCues, REEL_STOPS, HATCH_HOMES, rocketDoorCue } from './heads-round.mjs';
 import { FLOWER_BUTTON, HEADS_BUTTON, atFlower, atHeads, facesStone, stoneEnabled } from './bank-stone.mjs';
-import { RACK, ROCKET_BUTTON, atRack, rackApproach, saberFor, rival, duelCount, duelState, saberEvent, saberMove } from './raxette.mjs';
+import { RACK, ROCKET_BUTTON, rocketCooldown, atRack, rackApproach, saberFor, rival, duelCount, duelState, saberEvent, saberMove } from './raxette.mjs';
 import { rocketReport } from './rocket-calls.mjs';
 import { replayRocketBursts } from './rocket-show.mjs';
 import { DuelPlayback, canPlayDuel } from './raxette-playback.mjs';
@@ -10760,7 +10760,7 @@ function step(now, xr) {
       : snapshot.waveCount ? { text: 'first wave', silent: true, symbol: 'wait', count: String(snapshot.waveCount), color: 0xffe066, tag: 'clock', reducedMotion: reducedMotion.matches, edgeOnly: true } : null) : null),
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, bikes: crew?.board ? [...(shownBikes || []), crew.board] : shownBikes || [],
-    trigger: !gunHeld && seat < 0 && !screenHasControls ? droneCard() : gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (firingKeys.size || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldRocket() ? 800 : heldRail() ? 1200 : heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldRocket() ? 'rocket' : heldRail() ? 'railgun' : heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
+    trigger: !gunHeld && seat < 0 && !screenHasControls ? droneCard() : gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (firingKeys.size || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldRocket() ? 1000*rocketCooldown(heldItem()) : heldRail() ? 1200 : heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldRocket() ? 'rocket' : heldRail() ? 'railgun' : heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     glassBroken: snapshot?.glassBroken != null, // 🪞 the glass by the mat, broken (glass.mjs)
     adds: snapshot?.adds?.length ? cutsDone(snapshot.adds, tick) : null, addsComing: snapshot?.adds?.length ? cutsComing(snapshot.adds, tick) : null, // 🧱 boxes put in, and those on their way
     cuts: snapshot?.cuts?.length ? cutsDone(snapshot.cuts, tick) : null, cutsComing: snapshot?.cuts?.length ? cutsComing(snapshot.cuts, tick) : null, // ✂️ boxes of the room taken out, and those it is warned of (cuts.mjs)

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {HZ} from '../world.mjs';
 import {ROCKET_BUTTON,ROCKET_SPEED,launchers} from '../raxette.mjs';
 import {rocketHit,rocketReport} from '../rocket-calls.mjs';
-import {rocketCloud,FIRE,EXHAUST,SOOT,GLARE,ROCKET_PHASE} from '../rocket-fire.mjs';
+import {rocketCloud,rocketPixel,FIRE,EXHAUST,SOOT,GLARE,ROCKET_PHASE} from '../rocket-fire.mjs';
+import {rocketBend,rocketWaves,pressureRadius} from '../rocket-wave.mjs';
 import {cloudPixel} from '../smoke.mjs';
 import {bowlLights,stoneGlow} from '../bowl-light.mjs';
 import {AFTERGLOW,drawRocketFight,replayRocketBursts,rocketLights,rocketPlume,
@@ -16,6 +17,72 @@ const rival={seat:1,dmg:57}, recoil={seat:0,dmg:28};
 const burst=(age,hits=[rival])=>({type:'blast',tick:HZ/2,id:81,at,seat:0,age,
   rocket:{id:80,dir,born:0,hits}});
 const duel={kind:'rocket',startedAt:0,holders:[0,1]};
+
+test('pressure travels out from both impacts and clears on a seek or reduced motion',()=>{
+  const lens={...camera,eye:{x:1,y:1,z:2},right:[1,0,0],up:[0,1,0]};
+  const events=[burst(.18),{...burst(.05),at:{x:-1,y:3,z:9}}];
+  const waves=rocketWaves(lens,events);
+  assert.deepEqual(waves,[-2,2,7,pressureRadius(.05),1,0,4,pressureRadius(.18)]);
+  assert.deepEqual(rocketWaves(lens,events),waves);
+  assert.equal(rocketWaves(lens,events,true),undefined);
+  assert.equal(rocketWaves(lens,[burst(-.01),burst(.61)]),undefined);
+  assert.equal(rocketWaves({...lens,forward:[0,0,-1]},events),undefined);
+  for (let i=1;i<=60;i++) assert.ok(pressureRadius(i/100)>pressureRadius((i-1)/100));
+});
+
+test('the front pushes, the wake pulls, and a foreground surface screens both',()=>{
+  const bend=(x,depth)=>rocketBend([0,0,6,2,0,0,0,0],x,0,depth,[0,0,0]);
+  // Ray tangent to the sphere at a distance of two metres from its centre.
+  const ray=2/Math.sqrt(6*6-2*2);
+  const [push,y,light]=bend(ray,12);
+  assert.ok(push>5 && push<9 && !y && light>.5);
+  assert.ok(bend(-ray,12)[0]<-5);
+  assert.ok(bend(.2,12)[0]<0);
+  assert.deepEqual(bend(ray,1),[0,0,0]);
+  assert.deepEqual(bend(1,6),[0,0,0]);
+});
+
+test('a hot core has a thin cool edge that follows the turbulent flame',()=>{
+  const pixel=(x,y)=>rocketPixel(.8,1,x,y,[0,0,0,0]);
+  const [r,g,b]=pixel(0,0);
+  assert.ok(r>.95 && g>b);
+  let rim=0, edge=0;
+  for (let j=-30;j<=30;j++) for (let i=-30;i<=30;i++) {
+    const [r,g,b,a]=pixel(i/30,j/30);
+    if (a>.15 && b>r+.08 && b>g) {
+      assert.ok(Math.hypot(i,j)>10);
+      rim++;
+    }
+    if (a>.15) edge++;
+  }
+  assert.ok(rim>25 && rim<edge*.25,'rim leaves the fire warm');
+});
+
+test('one impact shares a rim tint across its flames, with the same core and opacity on every shot',()=>{
+  const shotTint=(id,age=.14)=>{
+    const e=burst(age), tints=new Set();
+    e.rocket.id=id;
+    rocketPlume(e,(kind,...args)=>{if (kind===FIRE) tints.add(args.at(-1));});
+    assert.equal(tints.size,1);
+    return [...tints][0];
+  };
+  const color=id=>{
+    const card=rocketCloud(FIRE,.2,1,shotTint(id));
+    const phase=Math.floor(-card[3]-8)/24;
+    return (x,y)=>cloudPixel(phase,1,x,y,10,20,[0,0,0,0]);
+  };
+  const violet=color(80), blue=color(84);
+  assert.deepEqual(violet(0,0),blue(0,0));
+  let changed=0;
+  for (let i=-20;i<=20;i++) for (let j=-20;j<=20;j++) {
+    const a=violet(i/20,j/20), b=blue(i/20,j/20);
+    assert.equal(a[3],b[3]);
+    if (a[3]>.15 && a[0]-b[0]>.05) changed++;
+  }
+  assert.ok(changed>12);
+  assert.equal(new Set([80,81,82,83,84].map(id=>shotTint(id))).size,5);
+  assert.equal(shotTint(84),shotTint(84,.42));
+});
 
 test('the room confirms one call per impact and a different finish for each player',()=>{
   const call=(...hits)=>rocketHit(burst(0,hits))?.call;

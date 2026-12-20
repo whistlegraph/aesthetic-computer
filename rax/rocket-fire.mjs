@@ -5,10 +5,11 @@ export const ROCKET_PHASE = 864; // beyond the burning wave (800..835)
 export const FIRE=0, SOOT=1, EXHAUST=2, GLARE=3;
 const clamp = x=>Math.max(0,Math.min(1,x));
 const cards = new Map();
-export function rocketCloud(kind, life, density=1) {
+export function rocketCloud(kind, life, density=1, tint=0) {
   // Four seconds of phase space per material, 96 timesteps in a puff's
   // lifetime. The fractional field is coverage, independent of lifetime.
-  const phase=24*ROCKET_PHASE + 96*kind + Math.round(clamp(life)*95);
+  // Extra banks select the flame's rim colour without shifting its age.
+  const phase=24*ROCKET_PHASE + 96*(kind+4*tint) + Math.round(clamp(life)*95);
   const alpha=Math.round(clamp(density)*32), key=phase*33+alpha;
   if (cards.has(key)) return cards.get(key);
   const mark=-8-phase-.125-.75*alpha/32;
@@ -26,7 +27,8 @@ export function rocketCloud(kind, life, density=1) {
 export function rocketPixel(phase, density, x, y, out) {
   const rr=x*x+y*y;
   if (rr>=1) { out[3]=0; return out; }
-  const kind=Math.floor(phase/4), t=(phase-kind*4)*(24/95);
+  const track=Math.floor(phase/4), tint=Math.floor(track/4), kind=track-4*tint;
+  const t=(phase-track*4)*(24/95);
   if (kind===GLARE) {
     const core=Math.exp(-16*rr);
     out[0]=1; out[1]=.39+.6*core; out[2]=.065+.72*core;
@@ -48,10 +50,15 @@ export function rocketPixel(phase, density, x, y, out) {
     const heat=clamp(1.58-1.46*t-.84*r+.82*flow+.08*d);
     const gold=heat*heat, white=gold*gold*heat;
     const ash=(.068+.26*light)*(1-.7*heat);
-    out[0]=Math.min(1,ash+heat*3.6);
-    out[1]=Math.min(1,ash+1.14*gold+.095*heat);
-    out[2]=Math.min(1,ash+.018+.8*white);
-    out[3]=clamp(density*cloud*(1.14+.2*heat));
+    // The thin skin of hot gas catches violet and ice blue. Trace the
+    // moving folds of the flame, never the circular edge of its card.
+    const lip=clamp(1-Math.abs(depth-.175)*6.7);
+    const edge=lip*lip*clamp(1.5-1.85*t)*clamp(3*r-1);
+    const ice=clamp(.22+.12*tint+.4*a+.15*c);
+    out[0]=Math.min(1,ash+heat*3.6)*(1-.6*edge*ice);
+    out[1]=Math.min(1,ash+1.14*gold+.095*heat+(.25+.65*ice)*edge);
+    out[2]=Math.min(1,ash+.018+.8*white+.94*edge);
+    out[3]=clamp(density*cloud*(1.14+.2*heat+.6*edge));
   } else {
     const exhaust=kind===EXHAUST, gray=exhaust ? .39+.48*light : .09+.32*light;
     const ember=exhaust ? Math.max(0,1-t*5) : (1-t)**3*clamp(.56-y+.48*flow);
@@ -71,8 +78,10 @@ export function rocketShader(wgsl) {
   return `${signature} {
     ${f} rr=dot(p,p);
     if (rr>=1.) { return ${v}(0.); }
-    ${f} kind=floor(phase*.25);
-    ${f} t=(phase-kind*4.)*(24./95.);
+    ${f} track=floor(phase*.25);
+    ${f} tint=floor(track*.25);
+    ${f} kind=track-4.*tint;
+    ${f} t=(phase-track*4.)*(24./95.);
     if (kind==3.) {
       ${f} core=exp(-16.*rr);
       ${f} halo=(1.-rr)*(1.-rr);
@@ -96,9 +105,13 @@ export function rocketShader(wgsl) {
       ${f} gold=heat*heat;
       ${f} white=gold*gold*heat;
       ${f} ash=(.068+.26*light)*(1.-.7*heat);
-      ${f} opacity=density*cloud*(1.14+.2*heat);
+      ${f} lip=clamp(1.-abs(depth-.175)*6.7,0.,1.);
+      ${f} edge=lip*lip*clamp(1.5-1.85*t,0.,1.)*clamp(3.*r-1.,0.,1.);
+      ${f} ice=clamp(.22+.12*tint+.4*a+.15*c,0.,1.);
+      ${f} opacity=density*cloud*(1.14+.2*heat+.6*edge);
       if (opacity<.015) { return ${v}(0.); }
-      return min(${v}(1.),${v}(ash+heat*3.6,ash+1.14*gold+.095*heat,ash+.018+.8*white,opacity));
+      return min(${v}(1.),${v}(min(1.,ash+heat*3.6)*(1.-.6*edge*ice),
+        ash+1.14*gold+.095*heat+(.25+.65*ice)*edge,ash+.018+.8*white+.94*edge,opacity));
     }
     ${f} exhaust=step(1.5,kind);
     ${f} gray=mix(.09+.32*light,.39+.48*light,exhaust);

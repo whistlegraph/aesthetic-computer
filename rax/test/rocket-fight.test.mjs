@@ -10,6 +10,7 @@ const { ROCKET_BUTTON, rackApproach, atRack, saberFor, duelState, launchers, isL
 const { DuelPlayback, canPlayDuel } = await import('../raxette-playback.mjs');
 const { duelObjective } = await import('../scheme-line.mjs');
 const { Room } = await import('../room.mjs');
+const { roxState, roxDisplay } = await import('../rox-model.mjs');
 if (context !== undefined) process.env.NODE_TEST_CONTEXT=context;
 
 function court(count=3) {
@@ -135,6 +136,7 @@ test('solo shots pass through visitors and disappear when the second player join
     assert.equal(m.rockets.length,0);
     assert.ok(!m.liveLauncher(shot));
     assert.equal(m.held(id).ammo,ROCKET_CLIP);
+    assert.equal(m.snapshot().items.find(it=>it.id===m.held(id).id).shotAt,undefined);
     assert.equal(m.held(other).ammo,ROCKET_CLIP);
     assert.equal(m.seats[id].player.health,100);
     m.explode(shot,other);
@@ -203,6 +205,8 @@ test('the second launcher starts a three-count 15 metres apart, without blade pl
 
 test('a launcher fires once per press, respects cooldown and takes an extra beat to refill',()=>{
   const m=fight(), gun=m.held(0), cadence=Math.round(HZ*ROCKET_SECONDS);
+  const display=()=>m.snapshot().items.find(it=>it.id===gun.id);
+  assert.equal(display().shotAt,undefined,'countdown is not a reload');
   for (const extra of [{drop:true},{punch:true},{repeatUse:true},{use:false}]) press(m,0,extra);
   assert.equal(m.rockets.length,0);
   for (let n=1;n<=ROCKET_CLIP;n++) {
@@ -210,10 +214,23 @@ test('a launcher fires once per press, respects cooldown and takes an extra beat
     const ready=m.tick+(n===ROCKET_CLIP ? 2 : 1)*cadence;
     assert.equal(gun.ready,ready);
     assert.equal(gun.ammo,n===ROCKET_CLIP ? ROCKET_CLIP : ROCKET_CLIP-n);
+    const item=display();
+    assert.equal(item.shotAt,m.tick);
+    const fired=roxState(item,m.tick), half=roxState(item,(ready+m.tick)/2);
+    assert.deepEqual(fired,{face:'squint',cells:ROCKET_CLIP-n,charge:0});
+    assert.equal(half.charge,4);
+    assert.equal(half.cells,n===ROCKET_CLIP ? 2 : gun.ammo);
+    assert.equal(roxState(item,m.tick,true).face,'o');
+    const mesh=roxDisplay(item,m.tick);
+    assert.ok(mesh.every(Number.isFinite));
+    assert.equal(mesh,roxDisplay(item,m.tick),'replay the same face');
+    assert.notEqual(mesh,roxDisplay(item,ready));
     m.tick=ready-1;
     press(m);
     assert.equal(m.rockets.length,n);
     m.tick++;
+    assert.equal(display().shotAt,undefined);
+    assert.deepEqual(roxState(display(),m.tick,true),{face:'smile',cells:gun.ammo,charge:8});
   }
   press(m);
   assert.equal(gun.ammo,ROCKET_CLIP-1);

@@ -135,19 +135,24 @@ export function rocketStone(texture) {
   const plain = southwest.plug(texture);
   // Like the heads panel, the carving takes on colour within reach.
   const icon = lit => southwest.plug(texture,({tri,quad,mark})=>{
-    const hull=lit ? 0xfff7df : STONE_INK, fins=lit ? 0xff502b : STONE_INK;
-    // Cut the window out of the hull so the same stone shows through it.
+    const hull=lit ? 0xe5f4ff : STONE_INK, fins=lit ? 0xff3969 : STONE_INK;
     const point = (x,y)=>mark(.8*x+.6*y-.05,.8*y-.6*x);
     tri(point(-.18,.38),point(.18,.38),point(0,.7),fins);
     for (const side of [-1,1]) {
       const p = (x,y)=>point(side*x,y);
-      const rows = [[.38,.18,0],[.26,.22,0],[.22,.23,.08],[.15,.24,.11],
-        [.08,.24,.08],[.04,.24,0],[-.27,.19,0]];
-      for (let i=1; i<rows.length; i++) {
-        const [a,b,c]=rows[i-1], [d,e,f]=rows[i];
-        quad(p(c,a),p(b,a),p(e,d),p(f,d),hull);
-      }
-      tri(p(.231,-.02),p(.18,-.27),p(.45,-.43),fins);
+      // Fit the visor and each eye into the same flat inlay as the hull.
+      const band=(y,w,v,h,ink)=>quad(p(0,y),p(w,y),p(h,v),p(0,v),ink);
+      const glass=lit ? 0x211c48 : 0x545454;
+      band(.38,.18,.26,.22,hull);
+      band(.26,.22,.20,.23,glass);
+      quad(p(0,.20),p(.058,.20),p(.04,.10),p(0,.10),glass);
+      quad(p(.058,.20),p(.106,.20),p(.088,.10),p(.04,.10),lit ? 0x69ffef : 0x767676);
+      quad(p(.106,.20),p(.23,.20),p(.24,.10),p(.088,.10),glass);
+      band(.10,.24,.04,.24,glass);
+      band(.04,.24,-.17,.208,hull);
+      band(-.17,.208,-.22,.20,lit ? 0x4aedef : STONE_INK);
+      band(-.22,.20,-.27,.19,hull);
+      tri(p(.231,-.02),p(.19,-.27),p(.45,-.43),fins);
     }
     quad(point(-.12,-.27),point(.12,-.27),point(.16,-.36),point(-.16,-.36),lit ? 0x263953 : STONE_INK);
     tri(point(-.11,-.43),point(.11,-.43),point(0,-.71),lit ? 0xffc32e : STONE_INK);

@@ -14,6 +14,7 @@ import { OskiewarScene3D } from './engine/scene3d.mjs';
 
 import { unlens } from './planet.mjs';
 import { gradeChannel } from './lens-grade.mjs';
+import { rocketBend } from './rocket-wave.mjs';
 import { radioTravel } from './radio-field.mjs';
 import { cloudPixel } from './smoke.mjs';
 
@@ -149,7 +150,7 @@ export class CanvasScene {
     this.rgba.fill(this.rgba[0], 1);
     const waves = blueprint ? null : worldWaves || lens;
     if (blueprint) daylight = false;
-    const spatial = !!(waves?.radioSource || waves?.bang?.[3] || waves?.warble?.length);
+    const spatial = !!(waves?.radioSource || waves?.bang?.[3] || waves?.rocketWaves || waves?.warble?.length);
     if (spatial || daylight) {
       if (this.worldNear?.length !== width * height) this.worldNear = new Float32Array(width * height);
       else this.worldNear.fill(0);
@@ -517,13 +518,14 @@ export class CanvasScene {
   // pixel on that surface so a wave behind the watch or a wall cannot pull it along.
   warpWorld(waves) {
     const {width, height, data} = this.image;
-    const {radioSource, radioProject = [0,0,0,0], bang, sx, sy, lens = 0} = waves;
+    const {radioSource, radioProject = [0,0,0,0], bang, rocketWaves, sx, sy, lens = 0} = waves;
+    const wave = rocketWaves && [0,0,0], unit = (waves.unit || 1/320)*width;
     const [ox, oy] = radioProject;
     const bangReach = bang?.[3] ? bang[3] + (.30 + bang[3] * .06) : 0;
     let left = 0, right = width, top = 0, bottom = height;
     // A radial lens keeps rays on their side of the optical axis. A single
     // source wholly on one side cannot displace pixels on the other side.
-    if (!waves.warble?.length && !!radioSource !== !!bangReach && sx > 0 && sy > 0 && lens < 1) {
+    if (!wave && !waves.warble?.length && !!radioSource !== !!bangReach && sx > 0 && sy > 0 && lens < 1) {
       const [x, y, z, radius] = radioSource || bang;
       const r = radioSource ? radius : bangReach;
       if (z + r <= 0) return;
@@ -543,7 +545,7 @@ export class CanvasScene {
     // speaker and the wavefront can move without solving the lens again.
     // Fill on demand and keep doubles so sampling rounds to the same pixel.
     let factors;
-    if (lens && (radioSource || bangReach)) {
+    if (lens && (radioSource || bangReach || wave)) {
       const rays = this.waveRays ??= { factors: new Float64Array(width * height) };
       if (rays.sx !== sx || rays.sy !== sy || rays.ox !== ox || rays.oy !== oy || rays.lens !== lens) {
         rays.factors.fill(0);
@@ -568,11 +570,11 @@ export class CanvasScene {
       const z = 1 / near[i];
       const radioHere = radioSource && Math.abs(z - radioSource[2]) < radioSource[3];
       const bangHere = bangReach && Math.abs(z - bang[2]) < bangReach;
-      if (!radioHere && !bangHere && !rings.length) continue;
+      if (!radioHere && !bangHere && !wave && !rings.length) continue;
       const qx = (2 * (x + .5) / width - 1) / sx - ox;
       const qy = (1 - 2 * (y + .5) / height) / sy - oy;
       let k = 1;
-      if (factors && (radioHere || bangHere)) {
+      if (factors && (radioHere || bangHere || wave)) {
         k = factors[i];
         if (!k) {
           const r = Math.hypot(qx,qy);
@@ -581,6 +583,11 @@ export class CanvasScene {
       }
       const rayX = qx * k, rayY = qy * k;
       let offsetX = 0, offsetY = 0;
+      if (wave) {
+        rocketBend(rocketWaves,rayX,rayY,z,wave);
+        offsetX = wave[0]*unit;
+        offsetY = wave[1]*unit;
+      }
       if (radioHere) {
         const dx = rayX * z - radioSource[0], dy = rayY * z - radioSource[1], dz = z - radioSource[2];
         const d2 = dx*dx + dy*dy + dz*dz;
@@ -620,11 +627,14 @@ export class CanvasScene {
         offsetY -= uy*push;
       }
       const nextX = Math.round(x + offsetX), nextY = Math.round(y + offsetY);
-      if ((nextX === x && nextY === y) || nextX < 0 || nextX >= width || nextY < 0 || nextY >= height) continue;
+      const crest = wave ? wave[2] : 0;
+      if ((!crest && nextX === x && nextY === y) || nextX < 0 || nextX >= width || nextY < 0 || nextY >= height) continue;
       const j = nextY * width + nextX;
       if (near[j] <= .00001 || Math.abs(1 / near[j] - z) >= Math.max(.35,z * .12)) continue;
       const to = i * 4, from = j * 4;
-      data[to] = src[from]; data[to+1] = src[from+1]; data[to+2] = src[from+2];
+      data[to] = src[from]+14*crest;
+      data[to+1] = src[from+1]+48*crest;
+      data[to+2] = src[from+2]+61*crest;
     }
   }
 

@@ -28,8 +28,9 @@ server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 let browser;
 try {
+  const channel=process.env.RAX_CHROME_CHANNEL || (existsSync('/Applications/Google Chrome.app') ? 'chrome' : undefined);
   browser = process.env.RAX_WEBKIT === '1' ? await webkit.launch() :
-    await chromium.launch({ headless: true, ...(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {}) });
+    await chromium.launch({ headless: true, channel });
   const page = await browser.newPage();
   await page.goto('http://127.0.0.1:' + server.address().port);
   const rocket = await page.evaluate(async () => {
@@ -636,4 +637,30 @@ try {
     await writeFile(process.env.RAX_BOARD_AUDITION,bytes);
   }
   console.log('sampled board rev', {peak:rev.peak,tap:rev.tap,held:rev.held,quiet:rev.quiet});
+  // The ring travels out from each impact, stays local to the correct
+  // side of the room and finishes even if there is no further snapshot.
+  const rings=await page.evaluate(async()=>{
+    const {Sfx}=await import('/sfx.mjs');
+    const hz=48000;
+    const render=async (x,rate=1)=>{
+      const fx=new Sfx(), audio=new OfflineAudioContext(2,2*hz,hz);
+      fx.audio=audio; fx.output=audio.destination; fx.rate=rate;
+      const at={x,y:0,z:-4};
+      fx.rocketResonance(at,fx.positionedOutput(at,10));
+      const buffer=await audio.startRendering();
+      const l=buffer.getChannelData(0), r=buffer.getChannelData(1);
+      const rms=(s,a,b)=>Math.sqrt(s.subarray(a*hz,b*hz).reduce((v,n)=>v+n*n,0)/((b-a)*hz));
+      const width=l.map((v,i)=>v-r[i]);
+      return {l:rms(l,.04,.28),r:rms(r,.04,.28),spread:rms(width,.16,.52),
+        after:rms(l,1,1.3),quiet:rms(l,1.9,2)+rms(r,1.9,2),
+        peak:l.reduce((v,n,i)=>Math.max(v,Math.abs(n),Math.abs(r[i])),0)};
+    };
+    return [await render(-5),await render(5),await render(0),await render(-5,.5)];
+  });
+  console.log('rocket resonance',rings);
+  const [west,east,straight,slowed]=rings;
+  assert(west.l>west.r && east.r>east.l);
+  assert(straight.spread>.001 && straight.after===0);
+  assert(slowed.after>.001);
+  for (const fx of rings) assert(fx.quiet===0 && fx.peak<.45 && fx.peak>.02);
 } finally { await browser?.close(); server.close(); }

@@ -34,6 +34,8 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRin
 import { glassTexture, glowStones } from './glow-stones.mjs';
 import { hatchModels, headsLights, headsPanel, combatGuide, loanPose } from './heads-show.mjs';
 import { HATCH_OPEN_TICKS } from './heads-round.mjs';
+import { rocketWaves } from './rocket-wave.mjs';
+import { roxCase, roxGlass, roxDisplay } from './rox-model.mjs';
 import { AFTERGLOW, drawRocketFight, rocketHighlight, rocketLights } from './rocket-show.mjs';
 import { bowlLights, bowlVolumes } from './bowl-light.mjs';
 import { LightVolumes, lightTransform } from './light-volume.mjs';
@@ -5661,6 +5663,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         innerRadius: BARE_STAGE ? 1 : 0, clock: radioClock(worldTime), origin: BARE_STAGE ? POOL_SPEAKER : STAGE_SPEAKER } : null;
     radioLook = radioSeen;
     worldWaves = { pulse, ...projectRadio(projector, radioSeen), radio: radioSeen, sx: projector.sx, sy: projector.sy, lens: projector.lens };
+    if (bursts.length && !blueprint && !xr) {
+      worldWaves.rocketWaves = rocketWaves(projector, bursts, !!reducedMotion?.matches);
+      if (worldWaves.rocketWaves) worldWaves.unit = 1 / (layoutWidth * Math.sqrt(zoom));
+    }
     qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     lights = bowlLights(blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball, courtLight);
     volumes = ship && (practice || hatchesOpen) && projector.card && !blueprint && !daylight && !orbit
@@ -7075,13 +7081,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (loosePickup && !it.onHatch && object.code) codeTags.push({compact:object.item!=='shoot', id: 'g' + it.id, x: at.x, y: at.y - 0.05, z: at.z, code: object.code, weapon: true }); // (under it: its goal marker, the icon and its metres, stands over it; 2026-12-03, @jeffrey: "can the metered distance and $ labels not overlap")
           projector.ringed = ringed;
           const shown = daylight && object.item === 'shoot' ? gunSprite(object.geometry, made, darkOutline) : made;
-          draw(shown, at.x, at.y, at.z, yaw, pitch, 1, gunRoll, true, made);
+          const showGun = (pos,turn,tilt,scale,roll,item) => {
+            draw(shown,pos.x,pos.y,pos.z,turn,tilt,scale,roll,true,made);
+            if (it.rocket && object.house) {
+              draw(roxCase,pos.x,pos.y,pos.z,turn,tilt,scale,roll,false);
+              draw(roxGlass,pos.x,pos.y,pos.z,turn,tilt,scale,roll,false);
+              const leds=roxDisplay(item,trainingTick,!!reducedMotion?.matches);
+              draw(screen(leds),pos.x,pos.y,pos.z,turn,tilt,scale,roll,false);
+            }
+          };
+          showGun(at,yaw,pitch,1,gunRoll,it);
           if (offerAge>0 && loanKind(it.id)) {
             // This copy belongs to the panel. A press assigns the next
             // loan on the server, without a loose gun on the floor.
             const age = reducedMotion?.matches ? .25*HZ : Math.min(.25*HZ,offerAge);
             const bay = loanPose(loanSite,age).pose;
-            ringPickup(it.id,()=>draw(shown,bay.x,bay.y,bay.z,bay.yaw,0,.92,0,true,made));
+            ringPickup(it.id,()=>showGun(bay,bay.yaw,0,.92,0,{}));
             if (!(lensNow && projector.marks)) draw(outlineOf(object,0),bay.x,bay.y,bay.z,bay.yaw,0,.92);
             offerAge=0;
           }
@@ -12521,7 +12536,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           for (let k=0;k<magazine;k++) {
             const row=Math.floor(k/ammoColumns), columns=Math.min(magazine-row*ammoColumns,ammoColumns);
             const x=Math.round(20-(columns*3-1)/2)+(k%ammoColumns)*3, bottom=-16-row*8;
-            const color=k>=rounds ? 0x3a3f50 : rounds<=3 ? 0xff5a5f : 0xffc400;
+            const color=k>=rounds ? 0x3a3f50 : kind==='rocket' ? (rounds===1 ? 0xff4873 : 0x69ffef) : rounds<=3 ? 0xff5a5f : 0xffc400;
             px(x,bottom,2,4,color,0); px(x,bottom+4,1,1,color,0);
           }
         }
@@ -12546,11 +12561,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           px(14, 2, 8, 1, dark); px(21, 3, 1, 4, dark);
           muzzle = sx + cols + 7; muzzleY = 11;
         } else if (kind === 'rocket') {
-          const tube = 0x68625a, band = 0xd65c28;
-          px(sx + cols + 2, 10, 9, 6, tube); px(sx + cols + 11, 9, 2, 8, 0x3a3430); px(sx + cols + 12, 11, 1, 4, 0x10131c); // the tube on past the window, and its flared mouth
-          px(0, 9, 4, 8, 0x3a3430); px(sx + 12, 8, 3, 1, band, 0); // the flare behind, and the band
-          px(6, 7, 22, 2, dark); for (let r = 0; r < 7; r++) px(7, 6 - r, 5, 1, r % 2 ? 0x4a4f5e : dark); // the frame and the grip
-          for (let r = 0; r < 5; r++) px(24, 6 - r, 4, 1, r % 2 ? 0x4a4f5e : dark); // the grip ahead
+          const pearl=0xe2efff, band=0xff4873, glow=0x69ffef;
+          px(sx+cols+2,11,10,5,pearl); px(sx+cols+8,10,3,7,band,0); px(sx+cols+12,11,1,5,glow);
+          px(0,10,4,7,0x716da9); px(2,10,1,7,glow,0); px(sx+1,9,cols,1,pearl,0);
+          px(6,7,22,2,0x716da9);
+          for (let r=0;r<7;r++) px(8-Math.floor(r/3),6-r,5,1,r===5 ? band : dark);
+          for (let r=0;r<5;r++) px(25-Math.floor(r/2),6-r,4,1,dark);
           muzzle = sx + cols + 13; muzzleY = 12;
         } else if (kind === 'railgun') {
           px(sx + cols + 2, 15, 9, 1, dark); px(sx + cols + 2, 11, 9, 1, dark);

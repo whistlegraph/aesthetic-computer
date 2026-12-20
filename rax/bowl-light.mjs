@@ -57,10 +57,10 @@ export function stoneGlow(out,x,z,lights) {
   if (ball<=-6) {
     const heat=-6-ball, d=Math.hypot(x-bx,by,z-bz);
     const crest=wave ? Math.max(0,1-Math.abs(d-wave)/.56) : 0;
-    const fire=heat*game*(585/(1+.42*d*d)+212*crest);
-    out[0]=strength*(1-.96*cool)+fire;
-    out[1]=strength*(.27+.6*cool)+fire*.46;
-    out[2]=strength*(.045+.955*cool)+fire*.085;
+    const fire=heat*game*398/(1+.42*d*d), rim=heat*game*158*crest;
+    out[0]=strength*(1-.96*cool)+fire+.38*rim;
+    out[1]=strength*(.27+.6*cool)+fire*.39+.69*rim;
+    out[2]=strength*(.045+.955*cool)+fire*.085+rim;
     return;
   }
   if (ball<0) {
@@ -129,8 +129,8 @@ export function bowlLightShader(wgsl) {
       ${f} heat=-6.-orb.w;
       ${f} d=length(p-orb.xyz);
       ${f} ring=step(.001,wave)*(1.-smoothstep(.03,.58,abs(d-wave)));
-      ${f} glow=heat*game*(2.65/(1.+.42*d*d)+.95*ring);
-      lit+=${v}(1.,.46,.085)*glow*(.74+.48*ink);
+      ${f} glow=1.8/(1.+.42*d*d);
+      lit+=(${v}(1.,.39,.085)*glow+${v}(.38,.69,1.)*.71*ring)*heat*game*(.74+.48*ink);
     }
     if (game > 0. && orb.w >= 0.) {
       ${color} toGoal = p - ${v}(${SERVE.x},${SERVE.y},${SERVE.z});

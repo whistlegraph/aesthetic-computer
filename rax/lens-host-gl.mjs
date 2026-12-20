@@ -1,6 +1,7 @@
 import { returnShader, seaVertexShader, seaWireShader } from './sea-return.mjs';
 import { GooPass, gooVertexGL, gooFragmentGL } from './goo.mjs';
 import { lensScales } from './screen-lod.mjs';
+import { rocketWaveShader } from './rocket-wave.mjs';
 import { gradeShader } from './lens-grade.mjs';
 import { blueprintInk, outlineShader } from './outline.mjs';
 import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
@@ -455,7 +456,7 @@ uniform vec2 lost; // 📉 no word from the server: how far gone, and whether it
 uniform vec4 screenBounds, glassBounds;
 uniform vec3 radio;
 uniform vec4 radioSource, radioProject;
-uniform vec4 bang, warble[4];
+uniform vec4 bang, warble[4], rocketWaves[2];
 uniform vec2 warbleBass;
 uniform float hudPixel;
 uniform float pivot, reach, unit, chroma; // 🎥 the body's distance (0: the eye's own), the smear's most in pixels; 🌈 one of the screen's pixels, and the lens's colour split (lens-host.mjs)
@@ -501,6 +502,7 @@ vec3 shadeAt(vec2 p, bool within) {
 float inverseZ(vec4 m) { float g = m.g + m.a / 255.; return 2. * g * g; }
 float nearness(vec2 p, bool within) { return inverseZ(maskAt(p, within)); }
 ${gradeShader(false)}
+${rocketWaveShader(false)}
 ${outlineShader(false)}
 ${returnShader(false)}
 float air(vec2 p, bool within) {
@@ -804,6 +806,23 @@ void main() {
     }
   }
   vec2 bend = radioBend;
+  float crest = 0.;
+  if (rocketWaves[0].w > 0.) {
+    vec2 here = within ? sharpAt : farAt;
+    float invZ = nearness(here, within);
+    if (invZ > .0001 && masked(here, within) < .5) {
+      vec3 ray = vec3(straight - radioProject.xy, 1.);
+      vec3 wave = rocketBend(rocketWaves[0], ray, 1. / invZ);
+      if (rocketWaves[1].w > 0.) wave += rocketBend(rocketWaves[1], ray, 1. / invZ);
+      vec2 offset = wave.xy * unit;
+      vec2 probe = here + offset * farWidth / (within ? max(fovea,.0001) : 1.);
+      float other = nearness(probe, within);
+      if (other > .00001 && abs(1./other - 1./invZ) < max(.35, .12/invZ) && masked(probe, within) < .5) {
+        bend += offset;
+        crest = wave.z;
+      }
+    }
+  }
   if (bang.w > 0.) {
     vec2 here = within ? sharpAt : farAt;
     float invZ = nearness(here, within);
@@ -957,6 +976,7 @@ void main() {
     float thing = step(.2, ringed(within ? sharpAt : farAt, within));
     rgb = mix(rgb, camera * vignette + vec3(.17, .46, .36) * edge * .6 + vec3(.01, .06, .05) * sweep * .6, scan * .55 * (1. - thing));
   }
+  rgb += vec3(.055,.19,.24) * crest;
   if (radioStrength > .02) {
     vec2 pixel = floor(pos);
     float beat = floor(time * 10.);
@@ -1068,7 +1088,7 @@ export class LensScene3DGL {
     this.scene.hudGoo = new GooPass();
     this.gooProgram = program(gl, gooVertexGL, gooFragmentGL, ['field[0]', 'world']);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['firstPerson', 'blueprint', 'daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'foveated', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['firstPerson', 'blueprint', 'daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'foveated', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'rocketWaves[0]', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'bokeh', 'water', 'undertow', 'crossing', 'spray', 'pulse', 'filmMap', 'poolEye', 'poolR', 'poolU', 'poolF', 'poolBounds', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -1453,6 +1473,7 @@ export class LensScene3DGL {
     for (let i = 0; i < Math.min(4, l.warble?.length || 0); i++) this.warbleSources.set(l.warble[i], 4 * i);
     gl.uniform4fv(u['warble[0]'], this.warbleSources);
     gl.uniform2f(u.warbleBass, l.warbleBass?.[0] || 0, l.warbleBass?.[1] || 0);
+    gl.uniform4fv(u['rocketWaves[0]'], l.rocketWaves || [0,0,0,0,0,0,0,0]);
     gl.uniform4fv(u.bang, l.bang || [0, 0, 0, 0]);
     gl.uniform4fv(u.radioSource, l.radioSource || [0, 0, 0, 0]);
     gl.uniform4fv(u.radioProject, l.radioProject || [0, 0, 0, 0]);

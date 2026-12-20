@@ -53,7 +53,7 @@ import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
 import { atJungleStone, doorOpen, popOut, DOOR_TICKS, POP_TICKS } from './jungle-door.mjs';
 import { approachHatch, hatchPoint, spinHeads } from './heads-round.mjs';
-import { Duel, saberFor, rival, launchers, isLauncher, ROCKET_SPEED, ROCKET_CLIP } from './raxette.mjs';
+import { Duel, saberFor, rival, launchers, isLauncher, ROCKET_SPEED, ROCKET_CLIP, ROCKET_SECONDS, rocketCooldown } from './raxette.mjs';
 import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDrop, wingPrize } from './obby.mjs';
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -107,8 +107,8 @@ export const CLIP = 12;
 export const SCATTER = 7, SCATTER_SPREAD = 0.075, SCATTER_CLIP = 6, SCATTER_SECONDS = 0.8;
 export const RAIL_CLIP = 4, RAIL_SECONDS = 1.2, RAIL_RANGE = 64;
 // 🚀 A rox (armory.mjs): its rockets, the time before the next, and the part of its own blast its shooter is hurt by (a jump off one costs half).
-export { ROCKET_CLIP };
-export const ROCKET_SECONDS = 0.8, ROCKET_SELF = 0.5, ROCKET_KNOCK = 20; // (its throw, metres a second at the burst's middle: any other blast's is 15)
+export { ROCKET_CLIP, ROCKET_SECONDS };
+export const ROCKET_SELF = 0.5, ROCKET_KNOCK = 20; // (its throw, metres a second at the burst's middle: any other blast's is 15)
 const readyForFlower = p => p.alive && !p.skyEntry && !p.seaTicks && !p.frozen;
 const clipOf = (it) => (it.rocket ? ROCKET_CLIP : it.rail ? RAIL_CLIP : it.scatter ? SCATTER_CLIP : it.auto ? AUTO_CLIP : CLIP);
 export const AUTO_CLIP = 32, AUTO_SECONDS = 0.09; // 🔫 an SMG's magazine, and the time between its rounds
@@ -1275,7 +1275,7 @@ export class Match {
       const x=i ? 7.5 : -7.5, z=0;
       Object.assign(p,{x,z,y:Math.max(eyeHeightOf(p),bowlSurface(age,x,z)+.48),
         yaw:i ? 270 : 90,pitch:0,vx:0,vy:0,vz:0,onGround:!p.swimming,sitting:false});
-      Object.assign(this.held(seat),this.hand(p),{ammo:ROCKET_CLIP,ready:this.tick+SCHEME_LEAD});
+      Object.assign(this.held(seat),this.hand(p),{ammo:ROCKET_CLIP,ready:this.tick+SCHEME_LEAD,shotAt:null});
     });
   }
   liveLauncher(r) {
@@ -1603,7 +1603,7 @@ export class Match {
 
   fireGun(p, it, c) {
     const f = direction(p.yaw, p.pitch);
-    it.ready = this.tick + Math.round(HZ * (it.rocket ? ROCKET_SECONDS : it.rail ? RAIL_SECONDS : it.scatter ? SCATTER_SECONDS : it.auto ? AUTO_SECONDS : 0.3));
+    if (!it.rocket) it.ready = this.tick + Math.round(HZ * (it.rail ? RAIL_SECONDS : it.scatter ? SCATTER_SECONDS : it.auto ? AUTO_SECONDS : 0.3));
     // 🎹 An SMG's rounds are counted while the trigger stays down, so everyone hears the same step of its arpeggio; a breath, and it starts over.
     if (it.auto) { it.run = this.tick - (it.shotAt ?? -Infinity) > HZ * 0.4 ? 0 : (it.run || 0) + 1; it.shotAt = this.tick; }
     const h = muzzleAt(p, it.muzzle, c.sight); // (out of the barrel's end, where the model shows its hole)
@@ -1617,10 +1617,9 @@ export class Match {
       while (this.rockets.length > 12) this.rockets.shift();
       this.emit('launch', { seat: p.seat, at: h, rox: 1, ...(isLauncher(it.id) && {launcher:true}) });
       it.ammo--;
-      if (!it.ammo && isLauncher(it.id)) {
-        it.ready += Math.round(HZ * ROCKET_SECONDS);
-        it.ammo = ROCKET_CLIP;
-      }
+      if (!it.ammo && isLauncher(it.id)) it.ammo=ROCKET_CLIP;
+      it.shotAt=this.tick;
+      it.ready=this.tick+Math.round(HZ*rocketCooldown(it));
       return;
     }
     if (it.rail) {
@@ -3990,6 +3989,7 @@ export class Match {
         ...(it.grab ? { grabber: it.grab.seat, reach: Math.min(1, (this.tick - it.grab.start) / it.grab.ticks) } : {}),
         ...(it.onHatch && {onHatch:true}),
         ...(it.issuedAt!=null && it.holder>=0 && {issuedAt:it.issuedAt}),
+        ...(it.rocket && it.shotAt!=null && this.tick<it.ready && {shotAt:it.shotAt}),
         ...(it.stageSlot != null ? { stageSlot: it.stageSlot } : {}), ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.rail ? { rail: 1 } : {}), ...(it.rocket ? { rocket: 1 } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
         ...(it.kind === 'wings' ? { wearer: it.wearer, hp: it.hp } : {}),
         ...(it.loot && {loot:it.loot}),

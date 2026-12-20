@@ -8,9 +8,12 @@ import { direction, eyeHeightOf, HZ, SCHEME_LEAD, SCHEME_CELEBRATION, SCHEME_IDL
 export const RACK = bankButton(5*Math.PI/8);
 export const ROCKET_BUTTON = bankButton(-21*Math.PI/32);
 export const ROCKET_SPEED = 28; // metres per second, shared with the exhaust trail
-export const ROCKET_CLIP = 5;
+export const ROCKET_CLIP = 5, ROCKET_SECONDS = .8;
 export const launchers = ['rocket-fight-0','rocket-fight-1'];
 export const isLauncher = id => launchers.includes(id);
+// Firing the last round returns the ammo count to five immediately,
+// but the new clip needs a second beat before it can fire.
+export const rocketCooldown = it => ROCKET_SECONDS*(isLauncher(it.id) && it.ammo===ROCKET_CLIP ? 2 : 1);
 // Both players draw from the same opening. A later draw never replays it.
 export function rocketDoorTick(items) {
   let first;

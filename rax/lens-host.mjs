@@ -1,5 +1,6 @@
 import { returnShader, seaVertexShader, seaWireShader } from './sea-return.mjs';
 import { lensScales } from './screen-lod.mjs';
+import { rocketWaveShader } from './rocket-wave.mjs';
 import { gradeShader } from './lens-grade.mjs';
 import { blueprintInk, outlineShader } from './outline.mjs';
 import { strokeWGSL } from './hud-strokes.mjs';
@@ -458,7 +459,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // Coordinates and widths are in the 320 × 200 reference view. Depth is
 // internal to the eye. The world depth buffer only affects visibility.
 const FLOW_DT = 1/120, DRAG = .5;
-const LENS_BYTES = 512, MAX_POINTS = 12, STRAND_FLOATS = (2+MAX_POINTS)*4;
+const LENS_BYTES = 544, MAX_POINTS = 12, STRAND_FLOATS = (2+MAX_POINTS)*4;
 const FLOATERS = [
   // opacity, depth, depth change end to end, flexibility, [x,y,radius]...
   [.86,.24,.16,.84,[[39,53,.55],[42,55,1],[43,59,1.4],[42,62,1.2],[39,63,1.1],
@@ -607,7 +608,7 @@ export class FloaterDrift {
 
 const LENS = `
 struct Floater { bounds: vec4f, info: vec4f, points: array<vec4f,${MAX_POINTS}> }
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, firstPerson: f32, crossing: vec4f, pulse: vec2f, sun: f32, foveated: f32, fibres: array<Floater,${FLOATERS.length}> }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, firstPerson: f32, crossing: vec4f, pulse: vec2f, sun: f32, foveated: f32, rocketWaves: array<vec4f, 2>, fibres: array<Floater,${FLOATERS.length}> }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -934,6 +935,7 @@ fn spill(at: vec2f, px: vec2f, within: bool) -> vec3f {
   return sum / 8.;
 }
 ${gradeShader(true)}
+${rocketWaveShader(true)}
 ${dropletShader(true)}
 struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @location(1) @interpolate(flat) capture: u32 }
 @vertex fn vertex(@builtin(vertex_index) i: u32, @builtin(instance_index) capture: u32) -> Out {
@@ -1056,6 +1058,23 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
     }
   }
   var bend = radioBend;
+  var crest = 0.;
+  if (u.rocketWaves[0].w > 0.) {
+    let here = select(farAt, sharpAt, within);
+    let invZ = nearness(here, within);
+    if (invZ > .0001 && masked(here, within) < .5) {
+      let ray = vec3f(flat - u.radioProject.xy, 1.);
+      var wave = rocketBend(u.rocketWaves[0], ray, 1. / invZ);
+      if (u.rocketWaves[1].w > 0.) { wave += rocketBend(u.rocketWaves[1], ray, 1. / invZ); }
+      let offset = wave.xy * u.unit;
+      let probe = here + offset * farWidth / select(1., max(u.fovea,.0001), within);
+      let other = nearness(probe, within);
+      if (other > .00001 && abs(1./other - 1./invZ) < max(.35, .12/invZ) && masked(probe, within) < .5) {
+        bend += offset;
+        crest = wave.z;
+      }
+    }
+  }
   if (u.bang.w > 0.) {
     let here = select(farAt, sharpAt, within);
     let invZ = nearness(here, within);
@@ -1236,6 +1255,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
     let thing = step(.2, ringed(select(farAt, sharpAt, within), within));
     rgb = mix(rgb, camera * vignette + vec3f(.17, .46, .36) * edge * .6 + vec3f(.01, .06, .05) * sweep * .6, u.scan * .55 * (1. - thing));
   }
+  rgb += vec3f(.055,.19,.24) * crest;
   if (radioStrength > .02) {
     let pixel = floor(in.position.xy);
     let beat = floor(u.time * 10.);
@@ -1703,7 +1723,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0,
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
       ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), l.poolTime || 0, ...(l.poolU || [0,0,0]), Number(!!l.blueprint), ...(l.poolF || [0,0,0]), l.radio?.innerRadius || 0, ...(l.poolBounds || [0,0,0,0]), l.spray ? 1/l.spray.width : 0, l.spray ? 1/l.spray.height : 0, Number(glass), Number(glass && !!l.firstPerson), this.undertow ? l.crossing : 0, Number(!l.still), Number(!!l.calmSea), l.flow || 0,
-      l.pulse?.[0] || 0, l.pulse?.[1] || 0, l.floaterSun ?? .5, Number(!!core)])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
+      l.pulse?.[0] || 0, l.pulse?.[1] || 0, l.floaterSun ?? .5, Number(!!core), ...(l.rocketWaves || [0,0,0,0,0,0,0,0])])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
     if (glass && l.grain > 0) device.queue.writeBuffer(this.uniform,LENS_BYTES,this.drift.step(l));
     if ((!l.blueprint || l.paperCorner) && deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null;

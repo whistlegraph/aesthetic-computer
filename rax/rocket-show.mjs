@@ -5,6 +5,7 @@ import { HZ } from './world.mjs';
 import { isLauncher, ROCKET_BUTTON, ROCKET_SPEED } from './raxette.mjs';
 import { model, smallWidth } from './paint.mjs';
 import { rocketCloud, FIRE, SOOT, EXHAUST, GLARE } from './rocket-fire.mjs';
+import { pressureRadius, rocketPulse } from './rocket-wave.mjs';
 import { rocketHit } from './rocket-calls.mjs';
 
 const clamp=t=>Math.max(0,Math.min(1,t));
@@ -45,33 +46,54 @@ export function rocketLights(duel,tick,rockets,bursts,still,doorTick) {
   const at=(blast ? last.at : rockets.find(r=>isLauncher(r.weaponId))) || ROCKET_BUTTON;
   const socket=doorTick==null || duel.result ? 0 : .14*(1-smooth(((tick-doorTick)/HZ-.55)/.45));
   const heat=still ? 0 : blast ? (1-last.age/.78)**2 : at.dir ? .14 : socket;
-  const wave=!still && blast ? 18*last.age : 0;
+  const wave=!still && blast ? pressureRadius(last.age) : 0;
   return {rocket:at,open,beat,pulse,heat,wave,won:!!duel.result,still,power:open*(.82+.09*pulse),
     score:{lamp:[1,.27,.045],rim:[.04,.87,1]}};
 }
 
-// A red ogive, brass bands, four split fins and a white-hot nozzle.
-const missile=model(({box,quad,tri})=>{
-  const ring=(n,r,z)=>[r*Math.sin(n*tau/8),r*Math.cos(n*tau/8),z];
-  for (let i=0;i<8;i++) {
-    const tube=(a,b,r,s,ink)=>quad(ring(i,r,a),ring(i+1,r,a),ring(i+1,s,b),ring(i,s,b),ink);
-    tube(-.25,.13,.083,.097,[0xffedce,0xd7d8db,0x705268,0x322a46][Math.floor(i/2)]);
-    tube(.085,.13,.104,.104,0xffb427);
-    tube(.13,.245,.097,.064,i<3 ? 0xff5536 : 0xc51c3b);
-    tri(ring(i,.064,.245),ring(i+1,.064,.245),[0,0,.36],i<3 ? 0xffae59 : 0xff3e20);
-    tube(-.32,-.24,.11,.082,0x54435b);
-    tube(-.33,-.302,.111,.111,0xff9816);
-    tri(ring(i,.1,-.33),ring(i+1,.1,-.33),[0,0,-.36],0xfffada);
+// The round carries the launcher's colours. Swept fins and the bright
+// exhaust ring give it a silhouette from behind, the shooter's usual view.
+const missile=model(({quad,tri})=>{
+  const rim=(n,r,z)=>[r*Math.sin(n*tau/12),r*Math.cos(n*tau/12),z];
+  const mint=0x66fff4, berry=0xff3969;
+  for (let i=0;i<12;i++) {
+    const tube=(a,b,r,s,ink,end=ink)=>quad(rim(i,r,a),rim(i+1,r,a),rim(i+1,s,b),rim(i,s,b),[ink,ink,end,end]);
+    const shell=[0xfffbec,0xb7cbff,0x7274ba,0x494079,0x979bd9,0xf6f5ff][i>>1];
+    tube(-.26,-.208,.086,.113,0x251939,0x6a5aa5);
+    tube(-.208,-.18,.113,.117,mint);
+    tube(-.18,-.02,.117,.127,shell);
+    tube(-.02,.114,.127,.124,0x332b56,0x100f2e);
+    tube(.114,.135,.124,.118,shell);
+    tube(.135,.235,.118,.089,berry,i<4 ? 0xffac7b : 0xe12261);
+    tri(rim(i,.089,.235),rim(i+1,.089,.235),[0,0,.365],[berry,berry,0xffdb94]);
+    tube(-.31,-.26,.115,.086,0x7761a1,0x2f2a4b);
+    tube(-.334,-.31,.116,.115,berry);
+    tube(-.34,-.334,.08,.116,0xf9fbff,mint);
+    tri(rim(i,.08,-.34),rim(i+1,.08,-.34),[0,0,-.364],0xffffd2);
   }
-  for (const side of [-1,1]) {
-    box(.12*side,0,-.19,.15,.023,.176,0xff5339,0x96233c,0xffb12d);
-    box(0,.12*side,-.19,.023,.15,.176,0xff5339,0x96233c,0xffb12d);
+  for (const sign of [-1,1]) {
+    // Narrow eyes on the curved glass of both flanks.
+    for (const side of [-1,1]) {
+      const p=(y,z)=>[sign*(.128-Math.abs(y)*.26),side*y,z];
+      quad(p(.012,.042),p(.065,.06),p(.065,.085),p(.012,.068),mint);
+    }
+    for (const across of [true,false]) {
+      const p=(u,v,z)=>across ? [u*sign,v,z] : [v,u*sign,z];
+      const root=p(.09,0,-.055), end=p(.27,0,-.343), back=p(.1,0,-.26);
+      for (const face of [-1,1]) {
+        const ridge=p(.14,.026*face,-.205), tip=p(.255,0,-.285);
+        tri(root,ridge,tip,[0xffd58d,berry,0xff735e]);
+        tri(tip,ridge,end,[mint,0xc22067,mint]);
+        tri(back,end,ridge,[0x6b3290,berry,0xbd1553]);
+        tri(root,back,ridge,0xec3661);
+      }
+    }
   }
 });
 const jet=model(({tri})=>{
-  for (let i=0;i<8;i++) {
-    const p=n=>[.094*Math.sin(n*tau/8),.094*Math.cos(n*tau/8),0];
-    tri(p(i),p(i+1),[0,0,-(i%2 ? .92 : .63)],[0xfffffe,0xfff9d4,0xff761a]);
+  for (let i=0;i<12;i++) {
+    const p=n=>[.088*Math.sin(n*tau/12),.088*Math.cos(n*tau/12),0];
+    tri(p(i),p(i+1),[0,0,-(i%2 ? .87 : .58)],[0x75faff,0xfffff8,0xff792c]);
   }
 });
 
@@ -92,11 +114,13 @@ export function rocketWake(at,dir,flight,age,seed,emit,cheap=false) {
 export function rocketPlume(e,emit,cheap,still) {
   const {at,age,rocket}=e, seed=rocket.id*.735, scale=still ? .8 : 1.17;
   if (age<0 || age>=AFTERGLOW) return;
+  // Each shot keeps the same rim through all its lobes and replays.
+  const tint=rocket.id%5;
   const lift=age*age*.76;
   if (age<.7) {
     // A single luminous pressure front breaks into faster rising lobes.
     const t=age/.7, r=.36+1.64*(1-Math.exp(-15*age));
-    emit(FIRE,t,1-smooth((t-.56)/.44),at.x,at.y+.2+lift,at.z,r*scale,seed+.28*t);
+    emit(FIRE,t,1-smooth((t-.56)/.44),at.x,at.y+.2+lift,at.z,r*scale,seed+.28*t,tint);
     if (!still && age<.25) emit(GLARE,t,.96*(1-age/.25)**2,at.x,at.y+.14,at.z,3.75,0);
   }
   for (let i=0;i<(cheap ? 6 : 11);i++) {
@@ -110,7 +134,7 @@ export function rocketPlume(e,emit,cheap,still) {
     const y=at.y+.15+(.54+.65*b)*reach+dt*(.75+.38*k);
     const flame=dt/(.61+.14*b), soot=dt/(1.89+.25*k);
     const radius=scale*(.24+(.96+.28*b)*(1-Math.exp(-11*dt)));
-    if (flame<1) emit(FIRE,flame,.95*(1-smooth((flame-.57)/.43)),x,y,z,radius,a+k*dt);
+    if (flame<1) emit(FIRE,flame,.95*(1-smooth((flame-.57)/.43)),x,y,z,radius,a+k*dt,tint);
     if (soot<1 && dt>.14) emit(SOOT,soot,.74*smooth((dt-.14)/.37)*(1-smooth((soot-.27)/.73)),
       x+.28*dt*dt,y+dt*.71,z+.14*dt,radius*(1+.66*soot),a+.36*k*dt);
   }
@@ -158,19 +182,19 @@ export function rocketSparks(e,camera,cheap,emit,volumes) {
 
 export function drawRocketFight({rockets,bursts,tick,eye,camera,draw,clouds,cheap,still,volumes}) {
   const f=camera.forward;
-  const emit=(kind,life,alpha,x,y,z,r,roll)=>{
+  const emit=(kind,life,alpha,x,y,z,r,roll,tint)=>{
     const far=(x-eye.x)*f[0]+(y-eye.y)*f[1]+(z-eye.z)*f[2];
     // Don't let the camera fly inside a flat wall of smoke. In particular,
     // leave the bore and the reticle clear when looking along one's trail.
     const weight=alpha*smooth((far/r-.25)/1.1);
     if (far<.12 || weight<.025) return;
-    clouds.push([far,rocketCloud(kind,life,weight),x,y,z,r,roll]);
+    clouds.push([far,rocketCloud(kind,life,weight,tint),x,y,z,r,roll]);
   };
   for (const r of rockets) if (isLauncher(r.weaponId)) {
     const {x,y,z,dir}=r, yaw=Math.atan2(dir.x,dir.z), pitch=-Math.atan2(dir.y,Math.hypot(dir.x,dir.z));
     const flight=Math.max(0,(tick-r.born)/HZ);
-    const burn=still ? 1 : 1+.12*Math.cos(flight*75);
-    draw(missile,x,y,z,yaw,pitch,1,still ? 0 : flight*9,false);
+    const burn=still ? 1 : 1+.14*rocketPulse(flight);
+    draw(missile,x,y,z,yaw,pitch,1,still ? 0 : flight*6,false);
     draw(jet,x-dir.x*.33,y-dir.y*.33,z-dir.z*.33,yaw,pitch,burn,0,false);
     if (!still) {
       const toward=clamp(-(f[0]*dir.x+f[1]*dir.y+f[2]*dir.z));

@@ -3,6 +3,7 @@ import { STONES, heldPads, padHz, padVolume, speakerDepth, stoneAt } from './obb
 import { ObbySpeakers } from './obby-speakers.mjs';
 import { FlowerMusic } from './flower-music.mjs';
 import { CALL_SECONDS, ROCKET_CALLS } from './rocket-calls.mjs';
+import { rocketPulse } from './rocket-wave.mjs';
 import { isLauncher, ROCKET_SPEED } from './raxette.mjs';
 import { WaterSynth, ringDrain, strike, clockBeep } from './water-sfx.mjs';
 import { AudioHealth, LEASE_END_SECONDS, LEASE_FADE_SECONDS, signalProbe } from './audio-health.mjs';
@@ -2501,13 +2502,14 @@ export class Sfx {
           if (pan.positionX) pan.disconnect();
           if (motors.get(r.id)===m) motors.delete(r.id);
         };
-        m={src,filter,amp,pan};
+        m={src,filter,amp,pan,born:t};
         motors.set(r.id,m);
       }
       const L=a.listener;
       const dx=(L.positionX?.value ?? 0)-r.x, dy=(L.positionY?.value ?? 0)-r.y, dz=(L.positionZ?.value ?? 0)-r.z;
       const approach=ROCKET_SPEED*(dx*r.dir.x+dy*r.dir.y+dz*r.dir.z)/Math.max(.1,Math.hypot(dx,dy,dz));
-      m.filter.frequency.setTargetAtTime(1430/(1-approach/343),t,.014);
+      const whistle=1430+195*rocketPulse((t-m.born)*(this.rate || 1));
+      m.filter.frequency.setTargetAtTime(whistle/(1-approach/343),t,.014);
       if (m.pan.positionX) {
         m.pan.positionX.setTargetAtTime(r.x,t,.012);
         m.pan.positionY.setTargetAtTime(r.y,t,.012);
@@ -2519,11 +2521,60 @@ export class Sfx {
       m.amp.gain.setTargetAtTime(0,t+.12,.055);
     }
   }
+  // A resonating shell under the dry crack. The upper partials carry the
+  // pitch bends on small speakers. Render once, then play at replay speed.
+  rocketResonance(at,bus) {
+    const a=this.audio, rate=this.rate || 1;
+    if (this.rocketTone?.sampleRate!==a.sampleRate) {
+      this.rocketTone=a.createBuffer(1,Math.ceil(.84*a.sampleRate),a.sampleRate);
+      const samples=this.rocketTone.getChannelData(0);
+      let phase=0;
+      for (let i=0;i<samples.length;i++) {
+        const t=i/a.sampleRate, pulse=rocketPulse(t), tail=1-i/samples.length;
+        const pitch=(69+154*Math.exp(-7*t))*(1+.24*pulse*tail);
+        phase+=2*Math.PI*pitch/a.sampleRate;
+        const ring=Math.sin(phase*2+1.6*pulse)+.5*Math.sin(phase*3+.6*pulse);
+        const envelope=Math.min(1,t/.032)*tail*tail*(.78+.22*pulse);
+        samples[i]=envelope*(Math.sin(phase)+.54*ring);
+      }
+    }
+    const play=(out,delay,speed,volume)=>{
+      const src=a.createBufferSource(), gain=a.createGain();
+      src.buffer=this.rocketTone;
+      src.playbackRate.value=rate*speed;
+      gain.gain.value=MASTER*volume;
+      src.connect(gain).connect(out);
+      src.onended=()=>{
+        src.disconnect();
+        gain.disconnect();
+        if (out!==bus && out.positionX) out.disconnect();
+      };
+      src.start(a.currentTime+delay/rate);
+    };
+    play(bus,0,1,.071);
+    if (!validPoint(at) || !a.createPanner) return;
+    // Two softer reflections spread to opposite sides of the impact.
+    // Keep them in the room so they follow a turn of the listener's head.
+    const dx=at.x-(a.listener.positionX?.value ?? 0), dz=at.z-(a.listener.positionZ?.value ?? 0);
+    const d=Math.hypot(dx,dz), x=d>.01 ? -dz/d : 1, z=d>.01 ? dx/d : 0;
+    for (const side of [-1,1]) {
+      const delay=side<0 ? .047 : .083;
+      const start={x:at.x+side*x*.32,y:at.y,z:at.z+side*z*.32};
+      const pan=this.positionedOutput(start,8,this.output,'equalpower');
+      if (pan.positionX) {
+        const t=a.currentTime+delay/rate;
+        pan.positionX.setTargetAtTime(at.x+side*x*6,t,.14/rate);
+        pan.positionZ.setTargetAtTime(at.z+side*z*6,t,.14/rate);
+      }
+      play(pan,delay,side<0 ? .94 : 1.06,.022);
+    }
+  }
   rocketBlast(at) {
     if (!this.ready) return;
     const bus=this.positionedOutput(at,10);
     this.duckEnvironment();
     this.smash()?.blast({kg:1.2,metres:5},at);
+    this.rocketResonance(at,bus);
     this.noise(.12,{bus,from:8100,to:620,volume:.13});
     this.voice(168,.54,{bus,type:'sine',slide:.24,sweep:.23,volume:.19,attack:.004,hold:.055});
     this.noise(.86,{bus,from:1670,to:80,volume:.145,at:.023});
