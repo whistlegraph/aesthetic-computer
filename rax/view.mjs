@@ -99,7 +99,7 @@ import { RACK, ROCKET_BUTTON, ROCKET_CLIP, MOVES, isLauncher, rocketDoorTick } f
 import { saberLines, timingLabel } from './raxette-preview.mjs';
 import { saberSocket, saberRack, drawSabers } from './saber-model.mjs';
 import { flowerSocket, flowerStone, headsSocket, headsStone, rocketSocket, rocketStone, stoneMesh, stonePlane, band } from './stone-plug.mjs';
-import { drawFlowerFire } from './flower-fire.mjs';
+import { drawFlowerFire, flowerBurn } from './flower-fire.mjs';
 import { drawFlowerGarden } from './flower-garden.mjs';
 import { FLOWER_KIND, drawFlower, flowerStage, flowerStats, isFlowerGun, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
 import { HudStrokes } from './hud-strokes.mjs';
@@ -7511,7 +7511,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const points = shadowPoints(mesh);
         parts.push({points, start:0, end:points.length, x,y,z,yaw,pitch,scale,roll});
       }, flower, worldTime, daylight || blueprint ? null : eye,
-        {frame:flowerPaint,shaders:backend!=='canvas2d',pulse:flowerLight?.pulse});
+        {frame:flowerPaint,shaders:backend!=='canvas2d',pulse:flowerLight?.pulse,
+          burn:flower.number && !blueprint && flowerBurn(smokeShown,eye,projector.forward,worldTime,
+            sparse || !projector.card,!!reducedMotion?.matches)});
       drawFlowerFire(draw,flower,worldTime,mouth);
       if (parts?.length) playerCasters.push({distance:Math.hypot(eye.x,eye.z), parts});
     }

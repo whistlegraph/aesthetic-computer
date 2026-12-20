@@ -1,6 +1,6 @@
 // Keep the physical performance on room time. The band and house lights
 // can follow the listener's pulse without ever moving a target.
-import { flowerLines } from './flower-lines.mjs';
+import { flowerLines, protestLines, protestCast } from './flower-lines.mjs';
 
 // Give the stone time to turn the camera and the flower time to grow.
 export const HELLO = .55;
@@ -138,7 +138,17 @@ const cast = [null,
 ].map((row,i)=>{
   if (!row) return null;
   const [lamp,rim,root,hz,gloss,answer,call,bpm=110+i*2]=row;
-  return {lamp:colors(lamp),rim:colors(rim),root,hz,gloss,answer,call,beat:60/bpm,
+  const protests=protestCast[i].map(([slot,pitch],line)=>{
+    // Fit the four pitches into the recorded phrase. Use the same
+    // playback clock to animate the mouth on clients without sound.
+    const jaw=Array.from(protestLines[slot][1],c=>parseInt(c,16)/15);
+    const rates=call.map(n=>2**(Math.min(n,12)/18));
+    if (line) rates.reverse();
+    const mean=rates.reduce((a,b)=>a+b)/rates.length;
+    const speed=2**((pitch-56)/110), step=(jaw.findLastIndex(v=>v>0)+1)/160/speed;
+    return {slot,jaw,step,speed,rates:rates.map(r=>r*speed/mean)};
+  });
+  return {lamp:colors(lamp),rim:colors(rim),root,hz,gloss,answer,call,beat:60/bpm,protests,
     words:flowerLines[i][0],jaw:Array.from(flowerLines[i][1],c=>parseInt(c,16)/15)};
 });
 export const flowerScore = number=>cast[number];
@@ -151,6 +161,17 @@ export function flowerTempo(score,heart) {
   return 60/score.beat+.425*push;
 }
 export const howlLength = score=>score.beat*1.85;
+
+export function protestJaw(line,age) {
+  if (age<0 || age>=4*line.step) return 0;
+  let position=0;
+  for (const rate of line.rates) {
+    position+=rate*Math.min(line.step,age);
+    age-=line.step;
+    if (age<=0) break;
+  }
+  return syllable(line,HELLO+position);
+}
 
 // Lead the audible attack a fraction, and let the jaw close a little late.
 export function syllable(score,age) {

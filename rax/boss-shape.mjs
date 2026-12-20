@@ -53,14 +53,49 @@ export function bossCollider(head, time = 0, age) {
   }
   return { box, mesh };
 }
-// Double-sided Möller–Trumbore. The bounds reject distant shots before the
-// triangle loop, including pellets testing other enemies in the same tick.
 export function actorRay(from, dir, actor, limit = Infinity) {
   if (actor.droneScale) return droneContact(from,dir,actor,limit,actor.droneScale).distance;
   const hull = actor.collider;
   const broad = rayBox(from, dir, hull?.box || actor.box, limit);
   if (!hull || !Number.isFinite(broad)) return broad;
-  const v = hull.mesh;
+  if (!hull.margin) return meshRay(from,dir,hull.mesh,limit);
+  // Only catch a graze on a clean miss. Check ahead of the current bullet
+  // step so a ribbon's margin can't steal a direct hit on another petal
+  // or let a shot through a protected face. Never advance beyond this step.
+  const direct=meshRay(from,dir,hull.mesh,Infinity);
+  if (direct!==Infinity) return direct<=limit ? direct : Infinity;
+  const graze=edgeRay(from,dir,hull.mesh,hull.margin,limit);
+  if (graze===Infinity) return Infinity;
+  for (const other of hull.ink) {
+    if (other.mesh===hull.mesh || rayBox(from,dir,other.box,Infinity)===Infinity) continue;
+    if (meshRay(from,dir,other.mesh,Infinity)!==Infinity) return Infinity;
+  }
+  return graze;
+}
+
+// Project each edge onto the plane perpendicular to the unit shot ray.
+// Use the depth of its closest point, so narrow strokes still have holes
+// and a shot has to travel all the way to the paint.
+function edgeRay(from,dir,v,radius,limit) {
+  let nearest=Infinity;
+  for (let i=0;i<v.length;i+=3) {
+    const j=i%9===6 ? i-6 : i+3;
+    const x=v[i]-from.x, y=v[i+1]-from.y, z=v[i+2]-from.z;
+    const u=v[j]-v[i], w=v[j+1]-v[i+1], h=v[j+2]-v[i+2];
+    const a=x*dir.x+y*dir.y+z*dir.z, b=u*dir.x+w*dir.y+h*dir.z;
+    if (Math.min(a,a+b)>limit || Math.max(a,a+b)<0) continue;
+    const length2=u*u+w*w+h*h-b*b;
+    const t=length2<1e-12 ? Number(b<0) : Math.max(0,Math.min(1,(a*b-x*u-y*w-z*h)/length2));
+    const d=a+t*b;
+    if (d<0 || d>limit || d>=nearest) continue;
+    const dx=x+t*u-d*dir.x, dy=y+t*w-d*dir.y, dz=z+t*h-d*dir.z;
+    if (dx*dx+dy*dy+dz*dz<=radius*radius) nearest=d;
+  }
+  return nearest;
+}
+
+// Double-sided Möller–Trumbore.
+function meshRay(from,dir,v,limit) {
   let nearest = Infinity;
   for (let i = 0; i < v.length; i += 9) {
     const ax = v[i],

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
 import { Projector } from '../project.mjs';
 import { drawFlowerGarden } from '../flower-garden.mjs';
-import { drawFlowerFire } from '../flower-fire.mjs';
+import { drawFlowerFire, flowerBurn } from '../flower-fire.mjs';
 import { drawFlower, flowerTargets, flowerVolley, plantFlower, FLOWER_COUNT } from '../freaky-flower.mjs';
 import {
   skinOf, setSkin, SKIN_FLOATS, PETAL_SURFACE, EYE_SURFACE, STEM_SURFACE, FACE_SURFACE,
@@ -76,6 +76,29 @@ test('only the hit flash and fire seeds glow, from windup through flight',()=>{
   drawFlowerFire(mesh=>seeds.push(mesh),f,3,mouth);
   assert.equal(seeds.length,6);
   for (const mesh of seeds) checkSurface(mesh,FLOWER_GLOW_SURFACE);
+});
+
+test('one wounded part darkens and burns as it loses health on both rendering paths',()=>{
+  for (const shaders of [true,false]) {
+    const f=plantFlower(0,1);
+    const draw=hp=>{
+      f.hp[0]=hp;
+      f.hit[0]=hp===5 ? null : 2;
+      const meshes=[], frame={}, clouds=[];
+      flowerTargets(f,3,frame);
+      drawFlower(mesh=>meshes.push(mesh),f,3,eye,{frame,shaders,
+        burn:flowerBurn(clouds,eye,[0,0,1],3,false,false)});
+      assert.ok(clouds.every(([d,m,...p])=>d>0 && m.every(Number.isFinite) && p.every(Number.isFinite)));
+      return {meshes,count:clouds.length};
+    };
+    const clean=draw(5), warm=draw(4), charred=draw(1);
+    assert.equal(clean.count,0);
+    assert.ok(charred.count>warm.count && warm.count>0);
+    assert.deepEqual(clean.meshes[1],charred.meshes[1]);
+    const cool=({meshes})=>meshes[0].reduce((s,v,i)=>s+(i%6>=4 ? v : 0),0);
+    assert.ok(cool(clean)>cool(warm) && cool(warm)>cool(charred));
+    assert.deepEqual(draw(5),clean);
+  }
 });
 
 test('the original unnumbered recording uses plain ink, including its motion lines',()=>{

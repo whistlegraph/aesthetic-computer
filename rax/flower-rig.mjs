@@ -2,7 +2,7 @@
 // Coordinates are in the bind pose. +X is screen left from the south stone.
 import { flowerModel, flowerLevel } from './flower-cast.mjs';
 import { ff80 } from './ff80-mesh.mjs';
-import { flowerScore, flowerPulse, syllable, howlLength } from './flower-score.mjs';
+import { flowerScore, flowerPulse, syllable, howlLength, protestJaw } from './flower-score.mjs';
 
 export const parts = ['left', 'top', 'right', 'face', 'stem'];
 export const WINDUP = .8;
@@ -88,6 +88,10 @@ export function flowerPose(f,time) {
   // Freeze these values with a detached brush stroke, just like its gaze.
   const elapsed=Math.max(0,time-f.startedAt);
   pose.talk=syllable(score,elapsed);
+  if (f.protest && f.hp[3]) {
+    const line=score.protests[f.protest.line];
+    pose.talk=Math.max(pose.talk,protestJaw(line,time-f.protest.at));
+  }
   if (f.gaze && !f.charge && age<howlLength(score)) {
     const t=age/howlLength(score), vibrato=Math.sin(2*Math.PI*(3+f.number%3)*t);
     pose.howl=Math.min(1,t*18,(1-t)*7)*(.78+.2*vibrato);
@@ -95,6 +99,20 @@ export function flowerPose(f,time) {
   pose.beat=flowerPulse(elapsed/score.beat);
   pose.sore=0;
   pose.tilt=0;
+  // Keep the recoil in the shared skeleton. A round in flight and a
+  // detached stroke both see exactly the same bend as the camera.
+  for (let i=0;i<5;i++) {
+    if (!f.hp[i] || f.hit[i]==null) continue;
+    const t=(time-f.hit[i])/.26;
+    if (t<=0 || t>=1) continue;
+    const recoil=Math.sin(2*Math.PI*t)*(1-t)**2*1.65;
+    (pose.recoil??=[])[i]=recoil;
+    if (i===4) continue;
+    const wince=Math.min(1,t*5)*(1-t*t)**2;
+    pose.blink=Math.max(pose.blink,(f.hp[i]%2 ? .87 : .42)*wince);
+    pose.talk=Math.max(pose.talk,(i===3 ? 1 : .82)*wince);
+    pose.tilt+=(i===0 ? 1 : i===2 ? -1 : f.hp[i]%2 ? .6 : -.6)*.48*recoil;
+  }
   for (let i=0;i<3;i++) {
     if (f.hp[i]) continue;
     const t=time-f.hit[i], wince=t>0 && t<.45 ? Math.sin(Math.PI*t/.45) : 0;
@@ -175,7 +193,7 @@ function lookAt(head,eye,gaze,open) {
   return [move(whole),move(true)];
 }
 
-function seriesRig({number,gaze,heat,kick,blink,talk=0,howl=0,beat=0,sore=0,tilt=0,bare=0},time) {
+function seriesRig({number,gaze,heat,kick,blink,talk=0,howl=0,beat=0,sore=0,tilt=0,bare=0,recoil},time) {
   const model=flowerModel(number), {neck,mouth}=model;
   const score=flowerScore(number), voice=score.hz/320;
   const sway=Math.sin(time*(1.22+.63*voice)+number), breath=Math.sin(time*2.6);
@@ -183,19 +201,20 @@ function seriesRig({number,gaze,heat,kick,blink,talk=0,howl=0,beat=0,sore=0,tilt
   // inhale, lean into the throw, then rock back as the jaw flies open.
   const reach=flowerLevel(number)/16, drive=heat*heat*(.28+.61*reach)-kick*(.16+.25*reach);
   const stalk=bone(root,[.13,0,5.73],gaze?.yaw||0,.023*breath,(.039+.046*reach)*sway);
-  const bend=bone(stalk,[.13,2.8,4.8],0,.037*(heat-kick)+.037*sore-.019*beat,
-    .02*sway+.042*howl*breath,(gaze?.tuck||0)-drive+.12*breath);
+  const stemHit=recoil?.[4]||0, faceHit=recoil?.[3]||0;
+  const bend=bone(stalk,[.13,2.8,4.8],0,.037*(heat-kick)+.037*sore-.019*beat+.09*stemHit,
+    .02*sway+.042*howl*breath+.11*stemHit,(gaze?.tuck||0)-drive+.12*breath+.24*(stemHit+faceHit));
   talk=Math.max(talk,.76*howl);
   // Look up on a syllable. Pull back from the side that was hit, then
   // hunch forward once the face loses its last cover.
-  const nod=.105*heat-.16*kick+.09*talk+.13*sore-.041*bare;
+  const nod=.105*heat-.16*kick+.09*talk+.13*sore-.041*bare+.145*faceHit;
   const roll=.044*sway+.125*tilt+talk*.105*(number%2 ? 1 : -1)+.023*beat;
   const head=bone(bend,neck,0,(gaze?.pitch||0)+nod,roll);
   const gape=Math.max(heat,kick,talk,sore,howl);
   const open=.06+.94*(1-blink)*(1-.24*heat+.25*kick+.2*talk+.09*howl-.12*bare);
   const jaw=bone(head,mouth,0,-.14*gape,.045*kick);
   const [x,y,z]=head.at(mouth);
-  function part(i,flash=false) {
+  function part(i,flash=false,damage=0) {
     const {points,indices,runs,ends,aim}=model.parts[i];
     let move, expression;
     if (i===4) {
@@ -212,12 +231,13 @@ function seriesRig({number,gaze,heat,kick,blink,talk=0,howl=0,beat=0,sore=0,tilt
       expression={face:number===14 ? cheek : head.at,eyeL:l[0],eyeR:r[0],pupilL:l[1],pupilR:r[1],jaw:speak};
     } else {
       const side=1-i, wave=Math.sin(time*(2.6+.37*i)+i);
-      const flare=.072*heat-.13*kick+.072*talk+.034*beat-.081*sore;
+      const hit=recoil?.[i]||0;
+      const flare=.072*heat-.13*kick+.072*talk+.034*beat-.081*sore-.12*hit;
       // Plane Pals has two long loops growing out of the lower stem.
       // Nodding those from the face pivot sweeps them behind the stem.
       const petal=number===14 && i<2
-        ? bone(bend,[.13,3.3,5.73],.034*wave,0,.038*wave+.12*flare)
-        : bone(head,neck,side*(.057*wave+.08*heat),side ? 0 : .065*wave+flare,.053*wave+side*flare);
+        ? bone(bend,[.13,3.3,5.73],.034*wave,.11*hit,.038*wave+.12*flare,.14*hit)
+        : bone(head,neck,side*(.057*wave+.08*heat+.17*hit),side ? 0 : .065*wave+flare+.29*hit,.053*wave+side*flare);
       move=petal.at;
     }
     const posed=[], mesh=new Float32Array(indices.length*6);
@@ -225,7 +245,15 @@ function seriesRig({number,gaze,heat,kick,blink,talk=0,howl=0,beat=0,sore=0,tilt
     for (const {name,color,until,end} of runs) {
       const apply=move||expression[name];
       while (posed.length<until) posed.push(apply(points[posed.length]));
-      const rgb=flash ? color.map(c=>.7+.3*c) : color;
+      // Heat the dye, then char it. Keep eyes and teeth legible on the
+      // last hit. Never write the damage back to the shared palette.
+      let rgb=color;
+      if (damage && (i!==3 || name==='face')) {
+        const [r,g,b]=color, heat=damage*(1.6-.6*damage);
+        const ember=.56+.44*Math.max(r,g,b);
+        rgb=mix(color,[ember*(1.36-.86*damage),.27*(1-damage)+.035,.047],heat);
+      }
+      if (flash) rgb=rgb.map(c=>c+(.58-.26*damage)*(1-c));
       while (j<end) {
         const p=posed[indices[j++]];
         mesh[k++]=p[0]; mesh[k++]=p[1]; mesh[k++]=p[2];

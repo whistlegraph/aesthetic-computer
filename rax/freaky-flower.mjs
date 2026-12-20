@@ -46,6 +46,12 @@ export function flowerSize(f, time) {
   const t = Math.max(0, Math.min(1, (time - f.startedAt - .14) / .68));
   return t*t*(3-2*t);
 }
+export function flowerMouth(f,time,frame) {
+  const rig=frame?.f===f && frame.time===time ? frame.rig : flowerRig(flowerPose(f,time),time);
+  const {x,y,z}=rig.mouth, size=flowerSize(f,time);
+  // The greeting starts before the sprout reaches its full height.
+  return size===1 ? rig.mouth : {x:x*size,y:y*size,z:z*size+5.73*(1-size)};
+}
 export function flowerStage({hp}) {
   if (hp[0] || hp[1] || hp[2]) return 'petals';
   return hp[FACE] ? 'face' : hp[STEM] ? 'stem' : 'down';
@@ -58,6 +64,10 @@ export function strikeFlower(f, part, seconds) {
   hp[part]--;
   hit[part] = seconds;
   const next = { ...f, hp, hit };
+  // One shared cue for the jaw and the voice, even across a burst of
+  // hits from several players. Leave the greeting and final fall clear.
+  if (f.number && hp[FACE] && seconds-f.startedAt>1.55 && seconds-(f.protest?.at??-Infinity)>1.65)
+    next.protest={at:seconds, line:f.protest?.line===0 || !f.protest && part===FACE ? 1 : 0};
   if (!hp[part]) {
     // A detached stroke keeps the pose at separation, even as the head turns.
     next.breaks = {...f.breaks, [part]:flowerPose(f,seconds)};
@@ -171,7 +181,12 @@ export function trackFlower(f,players,time,dt,waterLevel=0) {
   return next;
 }
 
-function target(part, index, exposed, max) {
+function paintPart(rig,f,i,time) {
+  const flash=f.hit[i]!=null && time-f.hit[i]<.07;
+  return rig.part(i,flash,1-f.hp[i]/flowerStats(f).hp[i]);
+}
+
+function target(part, index, exposed, max, margin, ink) {
   const v = part.mesh, mesh = new Float32Array(v.length/2);
   const box = {xMin:Infinity, yMin:Infinity, zMin:Infinity, xMax:-Infinity, yMax:-Infinity, zMax:-Infinity};
   for (let k=0,j=0; k<v.length; k+=6,j+=3) {
@@ -184,9 +199,17 @@ function target(part, index, exposed, max) {
   }
   const [x,y,z] = part.anchor;
   const name = names[index];
+  const collider={box,mesh};
+  if (ink) ink.push({box,mesh});
+  if (exposed && margin) {
+    collider.margin=margin;
+    collider.ink=ink;
+    collider.box={xMin:box.xMin-margin,xMax:box.xMax+margin,
+      yMin:box.yMin-margin,yMax:box.yMax+margin,zMin:box.zMin-margin,zMax:box.zMax+margin};
+  }
   return {id:'flower:'+name, name:index<FACE ? name+' petal' : name,
     flowerPart:index, exposed, max, material:'glass',
-    x, y, z, box, collider:{box,mesh}};
+    x, y, z, box:collider.box, collider};
 }
 
 export function flowerTargets(f, time, frame) {
@@ -194,14 +217,16 @@ export function flowerTargets(f, time, frame) {
   if (flowerSize(f,time) < 1 || !f.hp[STEM]) return [];
   const stage = flowerStage(f), targets = [];
   const pose=flowerPose(f,time), rig=flowerRig(pose,time);
+  const model=f.number && flowerModel(f.number), ink=model ? [] : null;
   // The client poses these same triangles for aim and for the camera.
   // Share one frame, never a previous tick or a server snapshot's ink.
   if (frame) Object.assign(frame,{f,time,pose,rig,parts:[]});
   names.forEach((name,i) => {
     if (!f.hp[i]) return;
-    const part=rig.part(i,!!frame && f.hit[i]!=null && time-f.hit[i]<.07);
+    const part=frame ? paintPart(rig,f,i,time) : rig.part(i);
     if (frame) frame.parts[i]=part;
-    targets.push(target(part,i,stage===(i<FACE ? 'petals' : name),flowerStats(f).hp[i]));
+    targets.push(target(part,i,stage===(i<FACE ? 'petals' : name),flowerStats(f).hp[i],
+      model && model.parts[i].margin,ink));
   });
   return targets;
 }
@@ -227,7 +252,7 @@ function fragments(f,i) {
   // Recordings made before the rig only have the hit times.
   const pose = f.breaks?.[i] || flowerPose(f,f.hit[i]);
   if (detached.has(pose)) return detached.get(pose);
-  const {mesh,ends} = flowerRig(pose,f.hit[i]).part(i);
+  const {mesh,ends} = flowerRig(pose,f.hit[i]).part(i,false,1);
   const pieces = (i < FACE ? [mesh.length] : ends).map((end,j) => {
     const v = mesh.subarray(ends[j-1] || 0,end);
     const middle=[0,0,0];
@@ -241,7 +266,7 @@ function fragments(f,i) {
   detached.set(pose,pieces);
   return pieces;
 }
-function fall(draw, f, i, age) {
+function fall(draw, f, i, age, burn) {
   const pieces=fragments(f,i);
   for (const [j,piece] of pieces.entries()) {
     const t = age - (i===STEM ? (pieces.length-j)*Math.min(.012,.48/pieces.length) : 0);
@@ -256,12 +281,13 @@ function fall(draw, f, i, age) {
     const size = Math.min(1,Math.max(0,(land+1.05-u)*2));
     if (!size) continue;
     const spin = (i % 2 ? -1 : 1) * (2.2 + Math.cos(k)) * flight;
-    draw(piece.mesh, x+vx*flight, Math.max(piece.rest,y+vy*flight-4.905*flight*flight)+bounce,
-      piece.z+vz*flight, spin, Math.PI/2*flight/land, size, spin);
+    const px=x+vx*flight, py=Math.max(piece.rest,y+vy*flight-4.905*flight*flight)+bounce, pz=piece.z+vz*flight;
+    draw(piece.mesh,px,py,pz,spin,Math.PI/2*flight/land,size,spin);
+    if (burn && j===0 && age<1.05) burn(px,py,pz,1-age/1.05,i);
   }
 }
 
-export function drawFlower(draw, f, time, eye, {frame,shaders,pulse}={}) {
+export function drawFlower(draw, f, time, eye, {frame,shaders,pulse,burn}={}) {
   const size = flowerSize(f,time);
   if (!size) return;
   const z = 5.73*(1-size); // The bottom stroke stays planted as the flower grows.
@@ -270,11 +296,21 @@ export function drawFlower(draw, f, time, eye, {frame,shaders,pulse}={}) {
   names.forEach((_,i) => {
     const age = f.hit[i] == null ? Infinity : Math.max(0,time-f.hit[i]);
     if (!f.hp[i]) {
-      if (age < FALL_SECONDS) fall(draw,f,i,age);
+      if (age < FALL_SECONDS) fall(draw,f,i,age,burn);
       return;
     }
     const flash=age<.07;
-    const {mesh,marks}=ready ? frame.parts[i] : rig.part(i,flash);
+    const {mesh,marks,anchor}=ready ? frame.parts[i] : paintPart(rig,f,i,time);
+    if (burn && f.hit[i]!=null) {
+      const damage=1-f.hp[i]/flowerStats(f).hp[i];
+      const heat=Math.min(1,damage+.42*Math.max(0,1-age/.42));
+      burn(...anchor,heat,i);
+      // Spread to more of the original stroke as the part loses health.
+      for (let j=1;j<=damage*4;j++) {
+        const k=6*Math.floor(mesh.length/6*((.382*j+.27*i)%1));
+        burn(mesh[k],mesh[k+1],mesh[k+2],heat*.72,i+5*j);
+      }
+    }
     if (f.number && eye && !flash) {
       const part=flowerModel(f.number).parts[i];
       if (shaders) skinFlower(mesh,part,pose,pulse);

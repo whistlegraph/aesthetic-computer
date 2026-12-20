@@ -118,12 +118,13 @@ export function skinFlower(mesh,part,pose,pulse=pose.beat) {
   const {lamp,rim,gloss}=flowerScore(pose.number);
   const power=.12*pulse+.13*(pose.howl||pose.talk), heat=pose.heat**2+.3*pose.kick;
   let i=0;
-  for (const {name,color,end} of part.runs) {
-    const jaw=name==='jaw', low=color[0]+color[1]+color[2]<.45;
+  for (const {name,end} of part.runs) {
+    // Use the posed colour, including the part's current burn level.
+    const jaw=name==='jaw', low=mesh[i+3]+mesh[i+4]+mesh[i+5]<.45;
     const hot=heat*(jaw ? .76 : name==='face' ? .19 : .065);
     const tint=low ? .08 : 1;
     const lift=1+.085*pulse;
-    const channel=c=>Math.min(1.2,color[c]*lift+tint*(power*lamp[c]+
+    const channel=c=>Math.min(1.2,mesh[i+3+c]*lift+tint*(power*lamp[c]+
       .068*gloss*rim[c]+hot*(c===0 ? 1 : c===1 ? .49 : .09)));
     const r=channel(0),g=channel(1),b=channel(2);
     for (;i<end*6;i+=6) {

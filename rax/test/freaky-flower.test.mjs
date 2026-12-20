@@ -616,6 +616,72 @@ test('FF 0 is the sign. All living rigs put the locks on visible, breakable pain
   }
 });
 
+test('small targets catch close shots through all five stages without enlarging protected parts',()=>{
+  const eye={x:0,y:1.65,z:-10.05};
+  for (let number=1;number<=FLOWER_COUNT;number++) {
+    const f={...plantFlower(0,number),gaze:{...eye,yaw:0,pitch:-.3,tuck:0}};
+    for (const stage of [0,3,4]) {
+      f.hp.fill(0,0,stage);
+      f.hit.fill(0,0,stage);
+      const parts=flowerTargets(f,4);
+      assert.equal(parts.length,5-stage);
+      for (const p of parts) {
+        const {margin}=p.collider;
+        if (!p.exposed) {
+          assert.equal(margin,undefined);
+          continue;
+        }
+        assert.ok(margin>=.08 && margin<=.30);
+        // Circle the lock with real sight rays, including all nearer ink.
+        let hits=0;
+        for (let j=0;j<24;j++) {
+          const a=j*Math.PI/12;
+          const dir=sightDirection({...p,x:p.x+.2*Math.sin(a),y:p.y+.2*Math.cos(a)},eye);
+          const d=actorRay(eye,dir,p);
+          if (Number.isFinite(d) && parts.every(q=>q===p || actorRay(eye,dir,q,d)>=d)) hits++;
+        }
+        const floor=[4,6,7,78,108,117].includes(number) ? 20 : 9;
+        assert.ok(hits>=floor,'FF '+number+' '+p.name+' caught '+hits+'/24');
+      }
+    }
+  }
+});
+
+test('a graze waits for the painted edge and never steals a direct shot or fills a large gap',()=>{
+  const dir={x:0,y:0,z:1}, from={x:0,y:0,z:0};
+  const box={xMin:-2,xMax:2,yMin:-2,yMax:2,zMin:2.8,zMax:3.2};
+  const mesh=new Float32Array([.1,-1,3, .1,1,3, 1,0,3, -1,-1,3, -1,1,3, -2,0,3]);
+  const collider={box,mesh,margin:.2,ink:[]};
+  assert.equal(actorRay(from,dir,{collider},2.99),Infinity);
+  assert.equal(actorRay(from,dir,{collider},3),3);
+  assert.equal(actorRay({...from,x:-.5},dir,{collider}),Infinity);
+  // Even if the other part is a whole simulation step farther away.
+  collider.ink.push({box:{...box,zMin:4,zMax:4},mesh:new Float32Array([-1,-1,4,1,-1,4,0,1,4])});
+  assert.equal(actorRay(from,dir,{collider},3.1),Infinity);
+});
+
+test('ordinary hits wince and spring back on the shared rig without moving the foot',()=>{
+  const f=plantFlower(0,7);
+  for (const i of [0,1,2,3,4]) {
+    const start=i<3 ? 0 : i;
+    f.hp.fill(0,0,start);
+    f.hit.fill(0,0,start);
+    const hurt=strikeFlower(f,i,4);
+    const pose=flowerPose(hurt,4.06);
+    if (i<4) assert.ok(pose.blink>.3 && pose.talk>.6);
+    assert.ok(pose.recoil[i]>.8);
+    const rest=flowerTargets(f,4.06), moved=flowerTargets(hurt,4.06);
+    const mesh=parts=>parts.find(p=>p.flowerPart===i).collider.mesh;
+    assert.notDeepEqual(mesh(moved),mesh(rest));
+    if (i===4) for (let j=0;j<mesh(rest).length;j+=3) {
+      if (mesh(rest)[j+1]<.16) assert.deepEqual(mesh(moved).slice(j,j+3),mesh(rest).slice(j,j+3));
+    }
+    // The body settles while the mouth is still finishing the line.
+    assert.equal(flowerPose(hurt,4.3).recoil,undefined);
+    assert.deepEqual(flowerPose(hurt,5.1),flowerPose(f,5.1));
+  }
+});
+
 test('Plane Pals keeps both lower loops shootable while the head talks and recoils', () => {
   for (const [yaw,pitch] of [[-.2,-.32],[0,-.3],[.2,-.33],[.1,-.48],[0,-.2]]) {
     const eye={x:Math.tan(yaw)*15.78,y:1.7,z:pitch<-.4 ? -5.5 : -10.05};

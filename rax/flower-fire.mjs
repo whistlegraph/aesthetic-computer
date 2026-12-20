@@ -4,6 +4,35 @@ import { model } from './paint.mjs';
 import { glowFlower } from './flower-finish.mjs';
 import { WINDUP } from './flower-rig.mjs';
 import { fireDirections, fireballAt, flowerVolley, FIRE_RADIUS } from './freaky-flower.mjs';
+import { fireColumn } from './smoke.mjs';
+import { rocketCloud, FIRE, GLARE } from './rocket-fire.mjs';
+
+// Anchor a plume to the posed stroke, even on a spinning fragment.
+// The same fire as the burning sea, with a white-hot foot and sparks
+// that rise through the slower smoke. Sort it with the room's clouds.
+export function flowerBurn(clouds,eye,forward,time,cheap,still) {
+  const clock=still ? 0 : time;
+  return (x,y,z,heat,seed)=>{
+    if (heat<.07) return;
+    const far=(x-eye.x)*forward[0]+(y-eye.y)*forward[1]+(z-eye.z)*forward[2];
+    if (far<.35) return;
+    const scale=Math.min(1,far*.55)*(.16+.84*heat);
+    const phase=seed*3.883, flick=clock*9+phase;
+    const height=scale*(2.62+.26*Math.sin(flick));
+    clouds.push([far,fireColumn(clock*1.6+phase,.55),x,y-.13*scale,z,height,.12*Math.sin(phase)]);
+    clouds.push([far,rocketCloud(FIRE,.22+.09*Math.cos(flick),.87),x,y,z,.31*scale,flick*.31]);
+    clouds.push([far,rocketCloud(GLARE,0,.55),x,y+.14*scale,z,.94*scale,0]);
+    if (still || cheap) return;
+    for (let j=0;j<5;j++) {
+      const a=phase+j*2.4, t=(clock*(.83+.14*Math.sin(a))+j*.618+seed*.173)%1;
+      const dx=.23*Math.cos(a)+.25*t*Math.sin(flick-4*t), dz=.23*Math.sin(a);
+      const h=t*(1.75+.34*Math.sin(a));
+      const depth=far+scale*(dx*forward[0]+h*forward[1]+dz*forward[2]);
+      clouds.push([depth,rocketCloud(GLARE,0,1-t*t),x+dx*scale,y+h*scale,z+dz*scale,
+        scale*(.071+.026*Math.sin(a)),a]);
+    }
+  };
+}
 
 function seed(draw, from, dir, time, heat, flying, size=FIRE_RADIUS) {
   const {x,y,z} = from;

@@ -52,8 +52,7 @@ import { rocketReport } from './rocket-calls.mjs';
 import { replayRocketBursts } from './rocket-show.mjs';
 import { DuelPlayback, canPlayDuel } from './raxette-playback.mjs';
 import { duelPreview } from './raxette-preview.mjs';
-import { flowerPose, flowerRig } from './flower-rig.mjs';
-import { flowerStage, flowerTargets, flowerWalls, isFlowerGun } from './freaky-flower.mjs';
+import { flowerMouth, flowerStage, flowerTargets, flowerWalls, isFlowerGun } from './freaky-flower.mjs';
 import { cube as actorBox, watcherBox, headRadius, shotContact } from './hitboxes.mjs';
 import { DRONE, NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
@@ -10339,9 +10338,9 @@ function step(now, xr) {
       const prior = panes?.[localSeat];
       const handoff = prior && prior.flower===bloom.startedAt ? prior.flowerBeat : undefined;
       flowerBeat = sfx.flowerMusic.sync(hearFlower && lead==null ? bloom : null,worldTime,
-        () => flowerPaint?.rig?.mouth ?? flowerRig(flowerPose(bloom,worldTime),worldTime).mouth,
+        () => flowerMouth(bloom,worldTime,flowerPaint),
         !!(wrist && wristVolume || nearTower && volume && towerChannel || voxLine || updateVoice),
-        seat>=0 ? view.heartRate(seat) : undefined,handoff);
+        seat>=0 ? view.heartRate(seat) : undefined,handoff,flowerParts.at(-1));
       if (lead!=null) flowerBeat=panes[lead].flowerBeat;
     }
     phonesLoud = easeLoud(phonesLoud, inPhones ? sfx.phonesLevel() : 0, elapsed);

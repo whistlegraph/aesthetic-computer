@@ -18,37 +18,41 @@ export function flowerLights(f,time,still=false,bandBeat) {
   let broken=f.startedAt;
   for(let i=0;i<5;i++) if(!f.hp[i]) broken=Math.max(broken,f.hit[i]);
   const dt=time-broken;
-  return {score,beat,pulse,heat,open,still,won:down>=0,
+  return {number:f.number,score,beat,pulse,heat,open,still,won:down>=0,
     wave:!still && dt>0 && dt<1.2 ? dt*18 : 0, power:open*(.8+.16*pulse+.04*heat)};
 }
 
-// Precompute a pair of curved beams for each bay of the sky mesh.
-// The points of the original dome stay exactly on the horizon as it fades.
-let rays;
-function pattern(bands) {
-  if (rays?.length===bands.length/2) return rays;
-  rays=new Float32Array(bands.length/2);
+// Four families of ceiling, with a different number of ribs, curvature
+// and orientation for each sculpture. Other games keep the house lights.
+function ceiling(bands,number) {
+  const style=(number-1)%4, ribs=number ? 5+(number*5%6) : 8;
+  const turn=number ? tau*((number*.382)%1) : 0;
+  const curl=number ? .8+.07*(number%9) : 1;
+  const rays=new Float32Array(bands.length/2);
   for (let i=0,k=0;i<bands.length;i+=6) {
     const angle=Math.atan2(bands[i+2],bands[i]), h=clamp(bands[i+1]/2350);
-    const arch=Math.sin(angle*8+h*3);
+    const bend=style===0 ? Math.sin(h*6)*2 : style===1 ? -h*13 :
+      style===2 ? Math.cos(12*h)*3 : style===3 ? h*9 : h*3;
+    const arch=Math.sin((angle-turn)*ribs+bend*curl);
     rays[k++]=.075+.83*(1-h)**2;
     rays[k++]=(.5+.5*arch)**2*(.82-.46*h);
     rays[k++]=(.5-.5*arch)**2*(.76-.28*h);
   }
-  return rays;
-}
-
-// Chains of diamonds hanging from the same eight ribs. Run the accent
-// along one string and back down the other, one trip every four beats.
-function makeLamps() {
   const all=[];
   const at=(a,h)=>[2350*Math.cos(h)*Math.cos(a),2350*Math.sin(h),2350*Math.cos(h)*Math.sin(a)];
-  for(let b=0;b<8;b++) for(const side of [-1,1]) {
+  for(let b=0;b<ribs;b++) for(const side of [-1,1]) {
     let prev;
     for(let n=0;n<17;n++) {
-      const t=n/16, h=.105+t*1.37, a=tau*b/8+side*(.021+.31*Math.sin(Math.PI*t**.83));
+      const t=n/16, h=.105+t*1.37, base=turn+tau*b/ribs;
+      const loop=.021+.31*Math.sin(Math.PI*t**.83);
+      // Petal arches, twin spirals, diamond lattice, braided waves.
+      const path=style===0 ? side*loop*8/ribs :
+        style===1 ? 1.65*t+side*.12 :
+        style===2 ? side*(Math.abs((n%8)-4)/4-.5)*tau/ribs :
+        style===3 ? -.99*t+side*.23*Math.sin(t*3*Math.PI) : side*loop;
+      const a=base+path*curl;
       const r=(n%4===0 ? .018 : .008)/(1+.4*t);
-      const w=r/Math.cos(h), s=(.004+.003*Math.sin(3*t))/Math.cos(h);
+      const w=r/Math.cos(h), s=(number ? .009 : .004+.003*Math.sin(3*t))/Math.cos(h);
       const points=[at(a-w,h),at(a,h+r*1.68),at(a+w,h),at(a,h-r*1.68)];
       const pair=[at(a-s,h),at(a+s,h)];
       const center=n%4===0 ? points[0].map((v,i)=>(v+points[2][i])*.5) : null;
@@ -56,13 +60,15 @@ function makeLamps() {
       prev=pair;
     }
   }
-  return all;
+  return {rays,lamps:all,ribs,number};
 }
-let lamps;
+let dome;
 export function flowerDome(base,light,glint) {
   if (!light) return base;
   const {open,beat,pulse,heat,score:{rim,lamp},won}=light;
-  const bands=base[0].slice(), weights=pattern(bands);
+  const bands=base[0].slice(), number=light.number || 0;
+  if (dome?.number!==number || dome.rays.length!==bands.length/2) dome=ceiling(bands,number);
+  const {rays:weights,lamps,ribs}=dome;
   const power=.65+.11*pulse+.12*heat;
   for (let i=3,k=0;i<bands.length;i+=6) {
     const glow=weights[k++], left=weights[k++], right=weights[k++];
@@ -73,11 +79,10 @@ export function flowerDome(base,light,glint) {
       bands[i+c]+=(v-bands[i+c])*open;
     }
   }
-  lamps??=makeLamps();
-  const bulbs=new Float32Array(lamps.length*36), arcs=new Float32Array((lamps.length-16)*36);
+  const bulbs=new Float32Array(lamps.length*36), arcs=new Float32Array((lamps.length-2*ribs)*36);
   let k=0, j=0;
   for (const {points,ribbon,side,t,center} of lamps) {
-    const u=.5+.5*Math.cos(tau*(t*.75-side*beat*.25));
+    const u=.5+.5*Math.cos(tau*(t*(.75+.25*(number%4))-side*beat*.25));
     const accent=u**6, width=open*(.66+.56*accent);
     const color=side>0 ? lamp : rim;
     if (glint && center) glint(center,won ? [1,1,.22] : color,width*(.38+1.32*accent));
