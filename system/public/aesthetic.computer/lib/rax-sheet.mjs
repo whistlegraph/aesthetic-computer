@@ -49,7 +49,7 @@ let frame, blueprint = false, gameChart = false;
 // the prompt (2026-12-20, @jeffrey: "shouldnt it always default to our wgpu renderer in prompt").
 let wires = false;
 function layWires() {
-  if (!wires || blueprint || !said || away || visiting || overGame || state !== "parked") return;
+  if (!wires || !confirmed || blueprint || !said || away || visiting || overGame || state !== "parked") return;
   blueprint = true;
   const s = stage();
   if (s) s.style.opacity = ".76";
@@ -357,6 +357,7 @@ function warm() {
   clearTimeout(earlyTimer);
   ensure();
   if (!said && !away) loading(true);
+  layWires();
 }
 
 // ⚡ The guest is started by bios as the page boots, before the prompt piece
@@ -365,10 +366,13 @@ function warm() {
 // `warm` then confirms it; a prompt that never asks for it (a theme of its
 // own) has it taken away again.
 let confirmed = false, earlyTimer = 0;
-export function raxSheetEarly() {
+// 🌍 Under any other piece the world loads too, off stage and still (`offstage`), and is kept: the prompt, or a
+// landing, finds it already there (2026-12-20, @jeffrey: "lets try and always load rax from now on").
+export function raxSheetEarly({ under = false } = {}) {
   if (overGame || window.frameElement?.dataset?.raxWindow || frame) return;
+  if (under) away = true;
   ensure();
-  earlyTimer = setTimeout(() => { if (!confirmed && state === "parked") abandon(); }, 8000);
+  if (!under) earlyTimer = setTimeout(() => { if (!confirmed && state === "parked") abandon(); }, 8000);
 }
 function abandon() {
   for (const el of [frame, fold, underside, cursor]) el?.remove();

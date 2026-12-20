@@ -1063,8 +1063,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   import("./lib/headers.mjs").then(({ headers }) => headers(), () => {});
   loadWhenIdle();
   // 🎯 On the prompt the rax world goes in now, alongside it, not once the prompt piece has booted (lib/rax-sheet.mjs raxSheetEarly).
-  if (!window.frameElement && ["", "prompt"].includes(parsed?.text || "") && !decodeURIComponent(location.pathname).includes(":"))
-    import("./lib/rax-sheet.mjs").then((m) => m.raxSheetEarly?.(), () => {});
+  // 🌍 Under any other piece it loads too, off stage and still, so the world is one step away from everywhere. Not in a frame,
+  // a preview or an icon, and not where memory is short.
+  const onPrompt = ["", "prompt"].includes(parsed?.text || "");
+  const worldUnder = !onPrompt && !/[?&](?:icon|preview|nogap|tv|film|console|player)\b/.test(location.search) && !(navigator.deviceMemory < 4);
+  if (!window.frameElement && (onPrompt ? !decodeURIComponent(location.pathname).includes(":") : worldUnder))
+    import("./lib/rax-sheet.mjs").then((m) => m.raxSheetEarly?.({ under: !onPrompt }), () => {});
   setTimeout(pieceShown, 8000); // In case no piece ever reports itself ready.
 
   const workerBundleParam = new URLSearchParams(window.location.search).get("workerbundle");
