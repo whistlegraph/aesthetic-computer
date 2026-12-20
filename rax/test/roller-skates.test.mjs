@@ -32,7 +32,7 @@ test('wave gear stays separated on the rim through arrival and replacement', () 
     for (const age of [0, 3, 8]) {
       m.driftAshore(age);
       const gear = [...m.items.values(), ...m.bikes.filter(b=>b.washed)];
-      assert.equal(gear.length, 6);
+      assert.equal(gear.length, 8); // (🍝 two pool noodles with every wave: noodle.mjs)
       assert.equal(gear.filter(isRollerSkates).length, 1);
       for (const [i,o] of gear.entries()) {
         const r = Math.hypot(o.x,o.z);

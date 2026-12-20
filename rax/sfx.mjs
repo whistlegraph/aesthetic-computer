@@ -2461,6 +2461,17 @@ export class Sfx {
   poke() {
     this.noise(0.14, { volume: 0.035, from: 800, to: 4000 });
   }
+  // 🍝 A pool noodle through the air: a hollow whoosh, low, with the tube's own note under it.
+  noodleSwing(place = null) {
+    this.noise(0.2, { volume: 0.04, from: 240, to: 1300, place });
+    this.voice(150, 0.18, { type: 'sine', slide: 1.7, volume: 0.02, place });
+  }
+  // And landed: foam on a head. A dull thwack, then the tube ringing down like a tuned pipe.
+  noodleBop(place = null, mine = false) {
+    this.noise(0.05, { volume: 0.06, from: 900, to: 180, place });
+    this.voice(mine ? 247 : 196, 0.2, { type: 'triangle', slide: 0.62, volume: 0.07, place });
+    this.voice(mine ? 494 : 392, 0.09, { type: 'sine', slide: 0.8, volume: 0.025, at: 0.03, place });
+  }
   toss() {
     this.noise(0.25, { volume: 0.025, from: 400, to: 2400 });
     this.voice(300, 0.2, { slide: 1.6, volume: 0.015 });

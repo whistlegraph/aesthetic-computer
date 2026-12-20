@@ -82,6 +82,7 @@ import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS, chalkFor, houseSmg, waveSprays } from './armory.mjs';
+import { NOODLE, waveNoodles, noodleReaches } from './noodle.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
 import { FIRE_RADIUS, FLOWER_GUN, FLOWER_KIND, IDLE_SECONDS, fireballAt, fireDirections, flowerFoot, flowerFrame, flowerSize,
   flowerStage, flowerStats, flowerTargets, flowerWalls, inFlowerFoot, isFlowerGun, nextFlower, plantFlower, resetAt, strikeFlower, trackFlower } from './freaky-flower.mjs';
@@ -148,7 +149,7 @@ function coastingBoard(b, rider) {
   };
 }
 
-const floatDepth = item => item.kind === 'skimboard' ? 0 : item.kind === 'chalk' || item.loot ? .04 : .21;
+const floatDepth = item => item.kind === 'skimboard' ? 0 : item.noodle ? NOODLE.floats : item.kind === 'chalk' || item.loot ? .04 : .21;
 
 // Stagger lanes so chalk and paint from consecutive waves can coexist.
 // Even the outermost pair stays inside the handrail during arrival.
@@ -592,8 +593,10 @@ export class Match {
     const chalk = !this.soccer && cycle % 2 === 0;
     const kind = chalk ? 'chalk' : 'spraypaint';
     // A player's can or chalk remains theirs while the stone has it.
-    const cargo = (this.waveItems || []).filter(o => (!this.soccer && o.item !== kind) ||
-      this.items.get(o.id)?.holder >= 0 || this.seats.some(s=>s?.flowerStowed?.id === o.id));
+    const kept = o => this.items.get(o.id)?.holder >= 0 || this.seats.some(s=>s?.flowerStowed?.id === o.id);
+    const cargo = (this.waveItems || []).filter(o => !o.noodle && ((!this.soccer && o.item !== kind) || kept(o)));
+    // 🍝 Two pool noodles ride in on every wave (noodle.mjs). One in a hand stays there.
+    const noodles = (this.waveItems || []).filter(o => o.noodle && kept(o));
     const drops = [];
     // Replace only loose wave gear. Keep worn pairs and borrowed decks.
     this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0 || (!this.soccer && !chalk && !isRollerSkates(b)));
@@ -620,6 +623,13 @@ export class Match {
       cargo.push({...batch.at((start+lane+1) % batch.length), id, x, z});
       drops.push({id, a, radius, lane, board:false});
     }
+    waveNoodles(cycle, noodles).forEach((noodle, k) => {
+      const {a, radius, x, z} = rimDrop(cycle, (k ? 7 : 4) - (chalk ? 1 : 0)); // (the slots this wave's cans or chalk leave free)
+      const id = `noodle-wave-${cycle}-${k}`;
+      noodles.push({...noodle, id, x, z});
+      drops.push({id, a, radius, lane:k ? 1 : -1, board:false});
+    });
+    cargo.push(...noodles);
     this.waveItems = cargo;
     this.onWaveItems?.(cargo);
     this.backwash = drops;
@@ -816,10 +826,10 @@ export class Match {
         : o.item === 'spraypaint' ? {sprayColor:o.sprayColor ?? SPRAY_INK} : {};
       const shelf = o.stageSlot != null || (this.waves && o.item==='chalk') ? this.waveDeckHeight() : o.house ? o.shelf || 0 : 0;
       if (it?.kind==='chalk' && it.holder<0 && !it.awayUntil && it.x===it.home.x && it.z===it.home.z && Math.abs(it.y-it.shelf)<.08) it.y=shelf;
-      if (it) Object.assign(it, { ...pigment, kind: o.item, rail: !!o.rail, rocket: !!o.rocket, auto: !!o.auto, scatter: !!o.scatter, effect: o.effect || null, home: { x: o.x, z: o.z }, shelf, house: !!o.house, carried: !!o.carried, stageSlot: o.stageSlot, twin: o.twin || null, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
+      if (it) Object.assign(it, { ...pigment, kind: o.item, noodle: !!o.noodle, rail: !!o.rail, rocket: !!o.rocket, auto: !!o.auto, scatter: !!o.scatter, effect: o.effect || null, home: { x: o.x, z: o.z }, shelf, house: !!o.house, carried: !!o.carried, stageSlot: o.stageSlot, twin: o.twin || null, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
       else
         this.items.set(o.id, {
-          muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null, ammo: o.item === 'shoot' ? clipOf(o) : 0, spent: false, rail: !!o.rail, rocket: !!o.rocket, auto: !!o.auto, scatter: !!o.scatter,
+          muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null, ammo: o.item === 'shoot' ? clipOf(o) : 0, spent: false, noodle: !!o.noodle, rail: !!o.rail, rocket: !!o.rocket, auto: !!o.auto, scatter: !!o.scatter,
           ...pigment, id: o.id, kind: o.item, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, stageSlot: o.stageSlot, twin: o.twin || null, fuseAt: 0, awayUntil: o.trainingLoan ? Number.MAX_SAFE_INTEGER : 0,
           x: o.x, y: o.trainingLoan ? -50 : shelf, z: o.z, shelf,
           vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, cool: {}, ready: 0,
@@ -1400,6 +1410,11 @@ export class Match {
       }
       else if (it.effect === 'explode') it.fuseAt = this.tick + Math.round(HZ * 1.6);
       this.emit('throw', { seat: p.seat, item: it.id });
+    } else if (it.noodle) {
+      // 🍝 A pool noodle (noodle.mjs): the arm swings, and the foam arrives a moment later (stepNoodles).
+      it.ready = this.tick + Math.round(HZ * NOODLE.rest);
+      it.swingAt = this.tick;
+      this.emit('poke', { seat: p.seat, noodle: true, at: { x: p.x, y: p.y - 0.3, z: p.z } });
     } else {
       // Poke: whoever is in front, within reach, takes it.
       const f = direction(p.yaw, p.pitch);
@@ -1891,6 +1906,30 @@ export class Match {
     if (it.house) it.awayUntil = this.tick + 3 * HZ;
     else { it.awayUntil = this.tick + 600 * HZ; this.broken.push(it.id); } // (out of sight until the server has taken it out)
     if (it.twin) this.deal(it, 3 * HZ);
+  }
+
+  // 🍝 The swings in the air: each lands once, on everyone in front of it. Nobody is hurt.
+  // The bopped body is nudged away and up a little, and the bop is the bopper's (the same count a head landed on adds to).
+  stepNoodles() {
+    for (const it of this.items.values()) {
+      if (it.swingAt == null) continue;
+      const s = this.seats[it.holder], p = s?.player;
+      if (!p?.alive) { delete it.swingAt; continue; }
+      if (this.tick - it.swingAt < Math.round(HZ * NOODLE.contact)) continue;
+      delete it.swingAt;
+      const f = direction(p.yaw, p.pitch);
+      for (const o of this.seats) {
+        const q = o?.player;
+        if (!q?.alive || q.seat === p.seat || !noodleReaches(p, f, q)) continue;
+        const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 1;
+        q.vx += (dx / d) * NOODLE.shove;
+        q.vz += (dz / d) * NOODLE.shove;
+        if (q.onGround) { q.vy = Math.max(q.vy || 0, NOODLE.hop); q.onGround = false; }
+        // (A trial guest's bops are not kept, as with a head landed on; and a noodle is no part of a Raxball rally.)
+        if (!this.trialGuest(p.seat) && !this.trialGuest(q.seat)) s.bops = (s.bops || 0) + 1;
+        this.emit('noodleBop', { seat: q.seat, attacker: p.seat, item: it.id, count: s.bops || 0, at: { x: q.x, y: q.y + 0.1, z: q.z } });
+      }
+    }
   }
 
   stepMelee(s) {
@@ -2999,6 +3038,7 @@ export class Match {
     for (const s of shots) this.shoot(s);
     if (this.phase === 'playing' || this.phase === 'waiting') {
       for (const s of this.seats) if (s && (s.player.punchL != null || s.player.punchR != null || s.player.kickTick != null)) this.stepMelee(s);
+      this.stepNoodles();
       this.trampoline?.step(this.seats.map(s => s?.player), 1/HZ);
       this.balloons?.step(this.tick, this.seats, this.weather, (type, fields) => this.emit(type, fields), this.now() / 1000);
       this.stepRockets();

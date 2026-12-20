@@ -53,7 +53,7 @@ test('each can has its own model and paints its own pigment',()=>{
   for(const wave of [1,3]) {
     m.washAshore(wave,wave*SEA_PERIOD);
     m.setObjects(m.waveItems);
-    for(const o of m.waveItems) {
+    for(const o of m.waveItems.filter(o=>!o.noodle)) { // (🍝 the wave's noodles come with them: noodle.test.mjs)
       const can=m.items.get(o.id);
       colors.add(o.sprayColor);
       models.add(sourceFrame(o.geometry).vertices.slice(3,6).join(','));

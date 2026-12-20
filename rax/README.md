@@ -157,6 +157,10 @@ The wrist and tabletop radio share a muted, six-frame-per-second rendering of @j
 
 A pale rim marks the radio, No Paint and the arcade in the bowl. Their screens look like stone until someone uses them. Walk up to the No Paint buttons to see both choices before jumping.
 
+**Pool noodles.** Each wave that fills the bowl brings two foam noodles. Walk into one to pick it up. Use it (click, E or RT) to swing: anybody in front of you is bopped. A bop hurts nobody, nudges them, and adds to your bop count. X drops the noodle.
+
+**Who is that.** Close the lens (Z, scroll or LT) on another player. A line under their name shows how long they have been a raxer, their total bops, kills and deaths, heart rate and health.
+
 **Pool radio.** Look for a glint in the stone on the east wall. A tap wakes the dial without tuning. The stone returns eight seconds after leaving focus or thirty seconds after a tap from outside. Playback continues. While focused, eight idle seconds bring up the live KidLisp visualizer. Aim or walk up without interrupting the picture. Tap once to reveal the controls and again to use them. **Viz** beside volume saves your preference on this device. It starts off if you prefer reduced motion. The visualizer reads the station’s stereo signal without using the microphone.
 
 Run `node rax/test/radio-visualizer-browser.mjs` for a stereo MP3 playback test with Playwright and FFmpeg. Set `RAX_LIVE_RADIO_TEST=1` to use the broadcasts. Both runs check the height of the trace in [@jeffrey’s `$2rv`](https://aesthetic.computer/$2rv) against the receiver’s `amp`.

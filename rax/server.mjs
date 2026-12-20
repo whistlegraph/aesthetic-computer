@@ -3960,6 +3960,12 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','flying-he
         member.padColourAt = Date.now();
         send(ws, { type: 'pad-colour', colour: scores.setPad(member.handle, data.colour) });
       }
+      // 🔎 A lens closed on somebody asks who they are (view.mjs, the lines under a name): for each body seated here, how long they have been a raxer and their counts. Once a second at most.
+      if (data?.type === 'stats' && member.ready && !(Date.now() - member.statsAt < 1000)) {
+        member.statsAt = Date.now();
+        scores.tally(room);
+        send(ws, { type: 'stats', rows: room.members.map((m, seat) => m && scores.statsOf(m, seat)).filter(Boolean) });
+      }
       if (data?.type === 'scores' && member.ready && !(Date.now() - member.scoresAt < 1000)) {
         member.scoresAt = Date.now();
         send(ws, { type: 'scores', rows: scores.rows() });

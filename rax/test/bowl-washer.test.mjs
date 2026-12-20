@@ -17,7 +17,7 @@ function sample(map,u,v) {
 test('wave nozzles clear locally or push pigment across a tile seam and peers converge', () => {
   const m = new Match();
   m.washAshore(1);
-  const cans = m.waveItems;
+  const cans = m.waveItems.filter(o=>!o.noodle); // (🍝 the wave's noodles come with them: noodle.test.mjs)
   assert.deepEqual(cans.map(c=>washNozzle(c.id).name),['acid','pressure washer','wide rinse']);
   const p = {seat:0,x:-2,y:1,z:0}, point = {x:0,y:0,z:0};
   for (const object of cans) {

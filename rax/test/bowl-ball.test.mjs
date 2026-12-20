@@ -194,7 +194,7 @@ test('a new player sees the closed panel and an empty court', {timeout:8000}, as
     const skim = () => match.snapshot().items.find(o=>o.kind==='skimboard');
     assert.equal(skim().id,'skimboard-wave-0');
     assert.ok(match.items.get('bowl-wrist')?.drifting);
-    assert.ok(match.waveItems.every(o=>o.item==='spraypaint'));
+    assert.ok(match.waveItems.every(o=>o.item==='spraypaint' || o.noodle)); // (🍝 noodle.mjs)
     const cans = () => [...match.items.values()].filter(o=>o.kind==='spraypaint');
     assert.equal(cans().length,3);
     assert.equal(new Set(cans().map(o=>o.sprayColor)).size,3);
@@ -232,7 +232,7 @@ test('a new player sees the closed panel and an empty court', {timeout:8000}, as
     clock+=SEA_PERIOD*1000-41000;
     match.step();
     assert.equal(skim().id,'skimboard-wave-2');
-    assert.ok(match.waveItems.every(o=>o.item==='spraypaint'));
+    assert.ok(match.waveItems.every(o=>o.item==='spraypaint' || o.noodle)); // (🍝 noodle.mjs)
   } finally {
     ws?.close();
     await app.close();

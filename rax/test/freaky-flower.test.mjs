@@ -322,14 +322,14 @@ test('the next tide keeps a spray can stowed behind a flower gun', () => {
   assert.ok(m.pressFlower(0));
   assert.ok(isFlowerGun(m.held(seat).id));
   m.washAshore(2);
-  assert.equal(m.waveItems.length,4);
+  assert.equal(m.waveItems.filter(o=>!o.noodle).length,4); // (🍝 the wave's noodles come with them: noodle.test.mjs)
   assert.ok(m.snapshot().items.find(it=>it.id===can.id)?.away);
   m.useItem(m.seats[seat],{drop:true});
   assert.equal(m.held(seat),can);
   assert.equal(can.sprayColor,pigment);
   m.washAshore(3);
   assert.equal(m.held(seat),can);
-  assert.equal(m.waveItems.length,4);
+  assert.equal(m.waveItems.filter(o=>!o.noodle).length,4);
 });
 
 test('the loan passes through friends, cannot be thrown at them, and expires when abandoned', () => {

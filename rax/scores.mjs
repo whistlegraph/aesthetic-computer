@@ -8,10 +8,14 @@
 // at a time, and walks.mjs keeps who came for `keepDays` only.
 //
 // One file, <state>/scores.json, written whole and swapped in:
-//   { v: 1, backfilled, people: { <key>: { name, k, d, at, pad?, rails? } }, pops: [<rejoinKey>] }
+//   { v: 1, backfilled, aged, people: { <key>: { name, k, d, b, at, first, pad?, rails? } }, pops: [<rejoinKey>] }
 // A key is a handle in lower case, or `~` and a guest's drone name (no handle
 // holds a `~`). `name` is as shown: `@handle` or the drone's name. `at` is
 // when they were last here. Someone who has only walked about has k 0 and d 0.
+// `b` is their bops (heads landed on, and pool noodles landed: match.mjs) and
+// `first` is when they were first here, as far back as anything kept says
+// (2026-12-19, @jeffrey: "when zooming in on a user show how long they have
+// been a raxer for / their total bop count").
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { rides, rideFor } from './pieces/rail-rules.mjs';
@@ -28,6 +32,7 @@ export class ScoreStore {
     this.people = Object.create(null);
     this.pops = new Set();
     this.backfilled = 0;
+    this.aged = 0; // when the history was last read for who came first
     this.revision = 0;
     this.saved = 0;
     this.queue = Promise.resolve();
@@ -45,13 +50,14 @@ export class ScoreStore {
         if (typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)) this.pops.add(id);
       for (const [key, p] of Object.entries(data?.people || {})) {
         if (typeof p?.name !== 'string') continue;
-        const saved=this.people[key] = { name: p.name, k: Math.max(0, p.k | 0), d: Math.max(0, p.d | 0), at: Number(p.at) || 0, ...(Number.isInteger(p.pad) ? { pad: p.pad & 0xffffff } : {}) };
+        const saved=this.people[key] = { name: p.name, k: Math.max(0, p.k | 0), d: Math.max(0, p.d | 0), b: Math.max(0, p.b | 0), at: Number(p.at) || 0, first: Number(p.first) || 0, ...(Number.isInteger(p.pad) ? { pad: p.pad & 0xffffff } : {}) };
         if (p.rails && HANDLE.test(key)) for (const {slug} of rides) {
           const n=p.rails[slug];
           if (Number.isInteger(n) && n>0 && n<100000) (saved.rails ??= {})[slug]=n;
         }
       }
       this.backfilled = Number(data?.backfilled) || 0;
+      this.aged = Number(data?.aged) || 0;
     } catch (e) {
       if (e.code !== 'ENOENT' && !(e instanceof SyntaxError)) throw e; // (a torn file starts again from the history)
     }
@@ -67,18 +73,19 @@ export class ScoreStore {
     const key = keyOf(who);
     if (!key) return null;
     const name = who.handle ? '@' + who.handle : who.name;
-    return (this.people[key] ||= (this.revision++, { name, k: 0, d: 0, at: 0 }));
+    return (this.people[key] ||= (this.revision++, { name, k: 0, d: 0, b: 0, at: 0, first: 0 }));
   }
   // They are here, or were at `at`. A minute is fine enough for "most recent".
   seen(who, at = this.now()) {
     const p = this.person(who);
+    if (p && at > 1 && (!p.first || at < p.first)) { p.first = at; this.revision++; } // (1: a place kept with no date)
     if (p && (!p.at || at - p.at >= 60000)) { p.at = at; this.revision++; }
     return p;
   }
-  count(who, kills = 0, deaths = 0, at = this.now()) {
+  count(who, kills = 0, deaths = 0, at = this.now(), bops = 0) {
     const p = this.person(who);
-    if (!p || !(kills > 0 || deaths > 0)) return p;
-    p.k += Math.max(0, kills); p.d += Math.max(0, deaths); p.at = Math.max(p.at, at);
+    if (!p || !(kills > 0 || deaths > 0 || bops > 0)) return p;
+    p.k += Math.max(0, kills); p.d += Math.max(0, deaths); p.b += Math.max(0, bops); p.at = Math.max(p.at, at);
     this.revision++;
     return p;
   }
@@ -121,15 +128,20 @@ export class ScoreStore {
     for (const [seat, s] of room.match.seats.entries()) {
       const who = s && room.members?.[seat];
       if (!who) continue;
-      const was = this.seats.get(s), k = s.kills || 0, d = s.deaths || 0;
-      if (was && was[0] === k && was[1] === d) continue;
-      this.seats.set(s, [k, d]);
-      this.count(who, k - (was?.[0] || 0), d - (was?.[1] || 0), at);
+      const was = this.seats.get(s), k = s.kills || 0, d = s.deaths || 0, b = s.bops || 0;
+      if (was && was[0] === k && was[1] === d && was[2] === b) continue;
+      this.seats.set(s, [k, d, b]);
+      this.count(who, k - (was?.[0] || 0), d - (was?.[1] || 0), at, b - (was?.[2] || 0));
       this.seen(who, at);
     }
     if (at - (this.looked.get(room) || 0) < 1000) return;
     this.looked.set(room, at);
     for (const m of room.sessions?.values() || []) if (m.ready) this.seen({ handle: m.handle, name: m.droneName }, at);
+  }
+  // 🔎 One body, for the lens closed on it: [seat, first here, bops, kills, deaths]. (First here is no later than last here: someone kept before firsts were has only that.)
+  statsOf(who, seat) {
+    const p = this.person(who);
+    return p ? [seat, p.first || p.at || 0, p.b, p.k, p.d] : null;
   }
   // Everyone, for the wire: [name, kills, deaths, last here], most kills first, then whoever was here last.
   rows(limit = 2000) {
@@ -139,7 +151,7 @@ export class ScoreStore {
   // 🕰️ Who came before this was kept, once: every handle the geography holds
   // (a home, or where its avatar rests) and everyone the walks still index.
   async backfill({ geography = null, walks = null } = {}) {
-    if (this.backfilled) return 0;
+    if (this.backfilled && this.aged) return 0; // (read once more after firsts were kept, for the earliest day each was here)
     const before = Object.keys(this.people).length;
     for (const [handle, h] of Object.entries(geography?.homes || {})) this.seen({ handle }, Number(h?.at) || 1);
     for (const [handle, r] of Object.entries(geography?.rests || {})) this.seen({ handle }, Number(r?.at) || 1);
@@ -153,7 +165,8 @@ export class ScoreStore {
         if (row?.e === 'who' && (row.handle || row.drone)) this.seen(row.handle ? { handle: row.handle } : { name: row.drone }, Number(row.t) || 1);
       }
     }
-    this.backfilled = this.now();
+    this.backfilled ||= this.now();
+    this.aged = this.now();
     this.revision++;
     await this.save();
     return Object.keys(this.people).length - before;
@@ -163,7 +176,7 @@ export class ScoreStore {
     this.queue = this.queue.then(async () => {
       if (this.saved === this.revision) return;
       const revision = this.revision, path = join(this.directory, 'scores.json');
-      await writeFile(path + '.tmp', JSON.stringify({ v: 1, backfilled: this.backfilled, people: this.people, pops: [...this.pops] }), { mode: 0o600 });
+      await writeFile(path + '.tmp', JSON.stringify({ v: 1, backfilled: this.backfilled, aged: this.aged, people: this.people, pops: [...this.pops] }), { mode: 0o600 });
       await rename(path + '.tmp', path);
       this.saved = revision;
     }).catch(() => {}); // A full disk loses a count, never the room.

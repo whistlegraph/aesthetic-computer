@@ -4435,7 +4435,7 @@ function connect(adopt = null) {
     }
     if (data.type === 'tv-status') return broadcast.receive(data);
     if (data.type === 'presence') {
-      members = data.members; roomSpectators=data.spectators || 0;
+      members = data.members; roomSpectators=data.spectators || 0; seatStats = new Map(); statsAskedAt = -Infinity;
       if (departures.length) showDepartures(departures.filter(d => !d.handle || !members.some(m => m.handle?.toLowerCase() === d.handle.toLowerCase())));
       for (const [index,frame] of wristFrames) {
         const wearer=members.find(m=>m.seat===index);
@@ -4478,6 +4478,7 @@ function connect(adopt = null) {
       if (data.colour === null && ownPadColour === undefined && local !== null) send({ type: 'pad-colour', colour: local });
       ownPadColour = Number.isInteger(data.colour) ? data.colour : null;
     }
+    if (data.type === 'stats' && Array.isArray(data.rows)) seatStats = new Map(data.rows.map(([at, since, bops, kills, deaths]) => [at, { since, bops, kills, deaths }]));
     if (data.type === 'scores' && Array.isArray(data.rows)) scoreRoster = data.rows; // 📋 everyone who has been in rax (scores.mjs)
     if (data.type === 'gib-t') gibShop.ticket(data);
     if (data.type === 'deaths' && Number.isFinite(data.deaths)) deathCount = data.deaths; // ☠️ this handle's deaths in rax, from the database (deaths.mjs)
@@ -4928,7 +4929,12 @@ function connect(adopt = null) {
       if (event.type === 'bitewarn' && event.seat === seat) {
         sfx.voice(420, 0.11, { place: event.at, type: 'triangle', slide: 1.8, volume: 0.085 });
       }
-      if (event.type === 'poke') sfx.poke();
+      if (event.type === 'poke') { if (event.noodle) sfx.noodleSwing(event.at); else sfx.poke(); }
+      if (event.type === 'noodleBop') { // 🍝 (noodle.mjs)
+        sfx.noodleBop(event.at, event.attacker === seat);
+        if (event.attacker === seat) face.grinAt = performance.now();
+        if (event.seat === seat) { face.hurtAt = performance.now(); face.hurtSide = 0; }
+      }
       if (event.type === 'throw') sfx.toss();
       if (event.type === 'hit') sfx.hit(event.seat === seat);
       if (event.type === 'hit' && event.seat === seat && player) {
@@ -7137,6 +7143,9 @@ let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 let wristTab = 'xyz', wristPage = 0;
 // 📋 Everyone who has been in rax, as the server keeps them (scores.mjs): asked for when the scores tab opens, and again every few seconds while it is open.
 let scoreRoster = null, scoresAskedAt = -Infinity;
+// 🔎 Who the bodies here are (scores.mjs statsOf), asked for while the lens is closed and somebody else is in the room.
+let seatStats = new Map(), statsAskedAt = -Infinity;
+const askStats = (now = performance.now()) => { if (focusZoom > 1.25 && members.length > 1 && now - statsAskedAt >= 2000) { statsAskedAt = now; send({ type: 'stats' }); } return seatStats; };
 const askScores = (now = performance.now()) => { if (now - scoresAskedAt >= 5000) { scoresAskedAt = now; send({ type: 'scores' }); } };
 const pendingDeaths = new Set();
 const reel = wristVideo(sfx);
@@ -8405,7 +8414,7 @@ function step(now, xr) {
     saber: stone === 'saber' ? snapshot.duel?.holders.some(id=>id!=null) ? 'join' : 'take' :
       fencing ? snapshot.duel.startedAt == null ? 'wait' : 'fight' : null,
     flower: stone === 'flower' ? snapshot.flower ? 'join' : snapshot.flowerRetry || 'wake' : null,
-    spray: canSpray(), item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike, boat: !!player?.boat,
+    spray: canSpray(), noodle: seat >= 0 && objects.some((o) => o.noodle && snapshot?.items?.some((it) => it.id === o.id && it.holder === seat)), item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike, boat: !!player?.boat,
     board: player?.monowheel ? player.monowheel.type || 'monowheel' : null, air: player?.onGround === false,
     pipeAir: !!player?.monowheel?.pipe?.air, carryingGear: holding() || wearing(),
     cameraStick: false, fists: emptyHandsOnFoot() && !player.balloon && !wristControls(),
@@ -10687,6 +10696,7 @@ function step(now, xr) {
     lockCursor: lockOn?.cursor,
     screenCursor: dock && !dock.id.startsWith('panel:') ? dock : null,
     wristTab: !replay?.held ? wristTab : null,
+    seatStats: askStats(),
     scoreRoster, scorePage: (deckOut() && wristTab === 'scores' && !replay?.held && askScores(), wristPage),
     wristCursor: (deckOut() !== wristCursorFor && (wristCursorFor = deckOut()) && (wristCursor = { x: 0, y: 0 }), deckOut() ? wristCursor : null),
     wristPressure: wristInput ? rt : 0,

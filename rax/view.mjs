@@ -72,6 +72,7 @@ import { SHIRT, shirtCode, backPatchEdge, createTextures, keyOf } from './textur
 import { wearAll, objectSkin, skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
 import { loaders as textureLoaders } from './texture-loaders.mjs';
 import { BOP, DRONE, ducked } from './bop.mjs';
+import { NOODLE, NOODLE_COLORS, newNoodle, stepNoodle, whackNoodle, looseNoodle, paintNoodle, swingPose } from './noodle.mjs';
 import { groundsOf, promenade, GROUNDS, SPAN } from './park.mjs';
 import { CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, carSolids, carScreenSolids, CAR_SCREEN_Z, STOREY, ATRIUM, SLAB, LEG, storeyOf, storeyAt, heightOf, LOBBY_FRONT, DOOR, DOOR_HEIGHT, PLANTERS, PLANTER, roofSolids, standsOn } from './elevator.mjs';
 import { RENDER_SECTIONS as SECTIONS } from './stalls.mjs';
@@ -3310,6 +3311,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     projector.overlay(lensStatic.frames[reducedMotion?.matches ? 0 : Math.floor(now/105)%4],W,H);
   }
+  const noodleSwings = new Map(), noodleFoam = new Map(); // 🍝 seat → when its noodle was last swung; a noodle's id → its foam (noodle.mjs)
   const throwsAt = new Map(); // 🤾 seat → when it last threw (performance.now): its arm swings through
   function effect(e) {
     if (e.type === 'throw' && e.seat >= 0) throwsAt.set(e.seat, performance.now());
@@ -3405,6 +3407,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       pops.push({ x: e.at.x + (near % 3 - 1) * 0.35, y: e.at.y, z: e.at.z, label: String(e.amount) + (e.crit ? '!' : ''), crit: e.crit, attacker: e.attacker, born: performance.now() });
     }
     if (e.at && e.type === 'bop') burst(e.at.x, e.at.y, e.at.z, 14, 0.8);
+    if (e.type === 'poke' && e.noodle) noodleSwings.set(e.seat, performance.now());
+    if (e.at && e.type === 'noodleBop') {
+      burst(e.at.x, e.at.y, e.at.z, 8, 0.6);
+      // The foam comes back off the head it met.
+      const foam = noodleFoam.get(e.item), grip = foam?.p[0];
+      if (grip) { const dx = grip[0] - e.at.x, dz = grip[2] - e.at.z, d = Math.hypot(dx, dz) || 1; whackNoodle(foam, [dx / d * 5, 4, dz / d * 5]); }
+    }
     if (e.at && e.type === 'removed') burst(e.at.x, e.at.y, e.at.z, 24, 1.3);
     if (e.at && e.type === 'dust') burst(e.at.x, e.at.y, e.at.z, 3, 0.25);
     // A broken boss stage leaves a burst and smoke at the hit.
@@ -4425,6 +4434,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     lockCursor = null,
     screenCursor = null,
     wristTab = null, // 📑 the wrist's tab now: 'radio', 'replay' or 'scores' (client.mjs)
+    seatStats = null, // 🔎 seat → { since, bops, kills, deaths }, as the server keeps them (scores.mjs statsOf): shown under a name the lens is closed on
     scoreRoster = null, scorePage = 0, // 📋 everyone who has been in rax, as the server keeps them (scores.mjs rows), and the page of them that is open
     wristPiece = null, // 🧩 the wrist's menu, a piece painted on its face (wrist.mjs wristPiece; client.mjs), while the wrist is up
     wristPressure = 0, wristPushHint = '',
@@ -6669,7 +6679,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             hy = gunYaw; hp = gunPitch;
           } else if (it.holder === seat) gunYaw = null;
           // 🎯 The zoom is the gun brought up to the eye (2026-11-29, @jeffrey: "can our zoom also be the ADS, where the gun moves up"): as the lens closes the thing in hand comes from the hip, low and to the right, up and across to under the line of sight, stops trailing the look and stops riding the walk. It goes by the zoom's own amount, so a slow scroll is a slow raise, and it fires the same wherever it is on the way.
-          const sights = own && object.item !== 'chalk' && object.item !== 'spraypaint' ? Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)) : 0, ads = object.item === 'shoot' ? gunRaise : aimWeight(sights);
+          const sights = own && object.item !== 'chalk' && object.item !== 'spraypaint' && !object.noodle ? Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)) : 0, ads = object.item === 'shoot' ? gunRaise : aimWeight(sights);
           if (ads > 0) { hy += (((holder.yaw - hy + 540) % 360) - 180) * ads; hp += (holder.pitch - hp) * ads; }
           const f = direction(hy, hp), r = direction(hy - 90), aside = 0.3 * (1 - ads), sightLow = ads > 0 && object.geometry?.format === OBJECT_FORMAT ? Math.min(0.5, topOfModel(sourceFrame(object.geometry, modelTime).vertices) + 0.045) : ADS_LOW, low = 0.55 - (0.55 - sightLow) * ads, bob = own ? (bobUp * 0.6 - Math.abs(bobSide) * 0.25) * (1 - Math.max(ads, bobCalm)) : 0;
           at = {
@@ -6825,6 +6835,32 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
             gripOf.set(carry.hand, grip);
           }
+        }
+        // 🍝 A pool noodle is drawn as its foam (noodle.mjs): in a hand, a chain held at the grip that sags, lags behind a swing and shivers off a bop; loose, a bowed tube on the water.
+        if (object.noodle) {
+          if (it.away || it.y < -10) { noodleFoam.delete(object.id); continue; }
+          let knots;
+          if (holder) {
+            const swung = noodleSwings.get(it.holder), turn = swingPose(swung == null ? -1 : (now - swung) / 1000);
+            const aim = direction((yaw * 180) / Math.PI - turn.yaw, Math.max(-80, Math.min(80, (-pitch * 180) / Math.PI + turn.pitch)));
+            const root = [at.x - aim.x * 0.12, at.y - aim.y * 0.12, at.z - aim.z * 0.12], dir = [aim.x, aim.y, aim.z];
+            let foam = noodleFoam.get(object.id);
+            if (!foam) noodleFoam.set(object.id, foam = newNoodle(root, dir));
+            const feet = holder.y - eyeHeightOf(holder);
+            stepNoodle(foam, root, dir, reducedMotion?.matches ? 0 : camDt, holder.swimming ? null : () => feet);
+            if (reducedMotion?.matches) Object.assign(foam, newNoodle(root, dir));
+            knots = foam.p;
+          } else {
+            noodleFoam.delete(object.id);
+            let turn = 0;
+            for (let k = 0; k < object.id.length; k++) turn += object.id.charCodeAt(k);
+            knots = looseNoodle(at.x, at.y, at.z, yaw + turn, worldTime, !it.spin);
+          }
+          const ink = object.noodleColor ?? NOODLE_COLORS[0];
+          projector.ringed = !holder && ringTarget(object.id);
+          draw(model(mesh => paintNoodle(mesh, knots, ink)), 0, 0, 0, 0, 0, 1, 0, false);
+          projector.ringed = false;
+          continue;
         }
         if (object.item === 'chalk') {
           const drawChalk=()=>draw(chalkShape.vertices,at.x,at.y,at.z,yaw,pitch,.8);
@@ -8558,7 +8594,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ].filter((x) => x.block || x.text);
       };
       const named = (o) => (!ship && o.code ? `$${o.code}` : o.name || o.geometry?.name || "object");
-      const verb = holding && ({ shoot: 'shoot', poke: 'poke', throw: 'throw', spraypaint: 'spray' }[holding.item] || 'use');
+      const verb = holding && (holding.noodle ? 'bop' : { shoot: 'shoot', poke: 'poke', throw: 'throw', spraypaint: 'spray' }[holding.item] || 'use');
       const sprayHint = !spraying ? null : spraySight?.adjusting ?
         (pad ? 'D-pad up/down size, left/right turn' : input==='touch' ? 'up/down size, left/right turn' : 'wheel size, left/right turn') :
         pad ? '[LT] nozzle' : input==='touch' ? '2nd finger for nozzle' : `RMB nozzle  {l} ${washNozzle(sprayCan.id).name}`;
@@ -9521,6 +9557,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...(!ledges && p && stats ? where(p) : []),
         ...(ledges || n ? [[n+' bop'+(n===1?'':'s'), THEME.dim]] : []), ...more,
       ];
+      // How long ago `since` was, in its largest unit.
+      const ago = (since) => {
+        const hours = (Date.now() - since) / 3600000, days = hours / 24;
+        return hours < 1 ? 'new today' : days < 1 ? Math.floor(hours) + 'h' : days < 60 ? Math.floor(days) + 'd' : days < 365 ? Math.floor(days / 30.44) + 'mo' : Math.floor(days / 365.25) + 'y ' + Math.floor((days % 365.25) / 30.44) + 'mo';
+      };
+      const aboutSeat = (seat, kept, rig, body) => [
+        ...(kept?.since > 0 ? [['raxer ' + ago(kept.since), 0x8fd3ff]] : []),
+        ...(kept ? [[kept.bops + ' bop' + (kept.bops === 1 ? '' : 's'), 0xffe066]] : []),
+        ...(kept && (kept.kills || kept.deaths) ? [[kept.kills + 'k ' + kept.deaths + 'd', THEME.dim]] : []),
+        ...(body?.alive && rig?.bpm ? [[Math.round(rig.bpm) + ' bpm', rig.heartPhase % 1 < 0.2 ? 0xff797e : 0xad525f]] : []),
+        ...(body?.alive && Number.isFinite(body.health) ? [[Math.max(0, Math.round(body.health)) + ' hp', body.health < 35 ? 0xff6b6b : 0x3fb950]] : []),
+      ];
       const place = (small, parts, left, y, right = Infinity) => {
         for (const [t, c, gap = 6] of parts) { // (a part may say how far the next stands from it: the clock's own parts stand close)
           const width = smallWidth(t)*unit;
@@ -9737,12 +9785,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
               t.platforms ? 7*t.platforms.length*unit : (t.spans ? spanWidthOf(t.spans, unit) : label.length*6*unit)/2 + 3*unit;
             const flagWidth = country ? 12*unit : 0;
             let parts = t.at && !plainTags && !paperHandle ? details(t.at, bops[t.seat] || 0) : [];
+            // 🔎 The lens closed on somebody (2026-12-19, @jeffrey: "when zooming in on a user show how long they have been a raxer for / their total bop count … and other interesting stats … like heartrate"): a second line under their name.
+            let about = member && t.at && !plainTags && !paperHandle && nearZoom > 1.25 && Math.abs(point.x) < 0.25 * W && point.y > -0.25 * H // (the name stands over the head, so a body filling the lens has it high in the picture)
+              ? aboutSeat(t.seat, seatStats?.get(t.seat), rigs.get(t.seat), players[t.seat]) : [];
+            const widthOf = (list) => list.reduce((w,[text]) => w + (smallWidth(text)+6)*unit, 0);
             const left = Math.floor(W/2 + point.x - reach - flagWidth), top = Math.floor(H/2 - point.y - 2*unit);
             const playerName = playerTag && member;
-            const height = (paperHandle ? 11 : 14)*unit;
             const fit = () => {
-              const extra = parts.reduce((w,[text]) => w + (smallWidth(text)+6)*unit, 0);
-              const box = { x:left, y:top, w:Math.ceil(2*reach+flagWidth+extra), h:height };
+              const height = (paperHandle ? 11 : about.length ? 24 : 14)*unit;
+              const extra = widthOf(parts);
+              const box = { x:left, y:top, w:Math.ceil(Math.max(2*reach+flagWidth+extra, about.length ? reach+widthOf(about)/2 : 0)), h:height };
               if (box.w > W-2*hud.safeX) return null;
               box.x = clamp(left,hud.safeX,W-hud.safeX-box.w);
               if (Math.abs(box.x-left)>12*unit) return null;
@@ -9768,6 +9820,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             };
             let at = fit();
             if (!at && parts.length) { parts=[]; at=fit(); }
+            if (!at && about.length) { about=[]; at=fit(); }
             // Near the screen edge, allow a small sideways adjustment.
             if (!at && playerName) {
               const near = placeMarker(W, H, { x:left, y:top, w:Math.ceil(2*reach+flagWidth), h:height }, occupied, 2*unit, hud);
@@ -9823,6 +9876,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               text(label, x, y, 0, unit, t.departure ? PAPER : t.guestEye || t.featured ? 0xffdf45 : t.label ? (t.mine ? 0xff3296 : 0xb56bff) : PAPER);
             }
             if (parts.length) place(small, parts, x + reach, y);
+            if (about.length) place(small, about, x - widthOf(about)/2 + 3*unit, y - 10*unit);
             if (stats) meshPlate(t.departure ? 'departure-name' : t.drone ? 'drone-name' : t.spans ? 'world-label' : 'player-name', inkSince(start));
           }
         }, billboardInk(W, H, nearby, unit, light));
