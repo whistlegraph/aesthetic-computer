@@ -94,6 +94,7 @@ import { CHAT_MAX, Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
 import { bodyBox, direction, rayBox, airSprayPoint, wallDistance, surfaceHit, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
 import { createView } from './view.mjs';
+import { routeRace } from './route-race-client.mjs';
 import { compactCommand, movementChannel } from './movement-channel.mjs';
 import { Connection } from './connection.mjs';
 import { radioFeedback } from './radio-field.mjs';
@@ -1436,6 +1437,8 @@ if (!ONE_ROOM && !roamed && lastPlace && room !== lastPlace)
     setTimeout(() => {
       if (!roamed && room !== lastPlace && accountExpected()) travel(lastPlace, false);
     }, ms);
+let regional;
+window.raxRoutes = () => regional?.status() || {};
 let movement, movementEpoch = 0, predictionTick = -1, predictionLane = 'ws';
 const bodyTracks = new BodyTracks(); // 📡 each other body's words from either lane (net.mjs), for shownBody
 window.raxMovement = () => movement?.status() || { open: false, sent: 0, received: 0 };
@@ -4198,6 +4201,12 @@ function connect(adopt = null) {
   const socket = ws;
   flowerRecord = null;
   movement?.close();
+  regional?.close();
+  const race = regional = routeRace(socket, (state, host, epoch) => {
+    if (socket === ws && socket.readyState === WebSocket.OPEN && epoch === movementEpoch &&
+        room === STAGE && seat >= 0 && state.players[seat] && !passage && !held)
+      socket.onmessage?.({ parsed:state, route:host });
+  });
   movementEpoch = 0;
   predictionTick = -1;
   bowlCorrection = null;
@@ -4320,6 +4329,7 @@ function connect(adopt = null) {
     if (data.type === 'movement-unavailable') { lane.unavailable(data.attempt, data.reason); return; }
     if (data.movementEpoch && ['welcome', 'role', 'arrival'].includes(data.type)) {
       movementEpoch = data.movementEpoch || 0;
+      race.start(data.raceHosts, movementEpoch);
       ballClock = new BallClock();
       bowlPlayback.reset();
       duelPlayback.reset();
@@ -4889,9 +4899,9 @@ function connect(adopt = null) {
     // the last picture instead of showing an unrelated spawn for a frame.
     if (data.type === 'snapshot' && roomUpdate.joining && stale === room) return;
     if (data.type === 'snapshot') {
-      // Measure both arrivals before discarding the older copy. Only a full
-      // snapshot from the data channel enters this handler already parsed.
-      if (!document.hidden) wire.snapshot(data.tick, messageAt, HZ * simulationRate, data.players.some((p, i) => p && i !== seat), !!e.parsed);
+      // Count arrivals before the monotonic tick check discards late copies.
+      race.heard(e.route ?? (e.parsed ? 'udp' : 'ws'), data.tick, messageAt);
+      if (!document.hidden && !e.route) wire.snapshot(data.tick, messageAt, HZ * simulationRate, data.players.some((p, i) => p && i !== seat), !!e.parsed);
       stalls.heard((1 / simulationRate - 1) * 1000 / HZ);
     }
     if (data.type === 'snapshot' && !document.hidden && sheetOpen) diagnostics.snapshot();
@@ -4950,7 +4960,7 @@ function connect(adopt = null) {
       if (prediction && diagnostics.enabled) diagnostics.values.snapshotsCoalesced++;
       resetPrediction ||= !!snapshot && predictsMovement(data.phase) !== predictsMovement(snapshot.phase);
       prediction = data;
-      predictionLane = e.parsed ? 'udp' : 'ws';
+      predictionLane = e.route ?? (e.parsed ? 'udp' : 'ws');
     }
     if (!netClock && Number.isFinite(data.epoch)) { // (until aesthetic.computer's own clock has answered: syncClock)
       const offset = data.epoch - Date.now();
@@ -5282,6 +5292,7 @@ function connect(adopt = null) {
     if (matSpeaker === speaker) matSpeaker = null;
     calls(null);
     lane.close();
+    race.close();
     if (socket !== ws) return;
     broadcast.clear();
     bowlTransfer?.abort();
@@ -10192,9 +10203,11 @@ function step(now, xr) {
     presentation.step(player);
   }
   // A blocked game socket must not block a working movement path. The
-  // server deduplicates the two copies under the same simulation budget.
-  if (seat >= 0 && player && movementEpoch && pending.length)
+  // server deduplicates all copies under the same simulation budget.
+  if (seat >= 0 && player && movementEpoch && pending.length) {
     movement?.flush(movementEpoch, room, pending, snapshot?.tick, connection);
+    if (room === STAGE) regional?.flush(movementEpoch, room, pending, compactCommand, connection);
+  }
   // Keep the ordered copy going in batches of twelve (match.mjs INPUT_BATCH).
   if (seat >= 0 && player && pending.length && pending.at(-1).seq > sentSeq) {
     const due = pending.filter((c) => c.seq > sentSeq);

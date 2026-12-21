@@ -1,0 +1,227 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import { WebSocket } from 'ws';
+import { createRaxServer } from '../server.mjs';
+import { PROTOCOL, STAGE } from '../world.mjs';
+import { routeRace, RACE_HOSTS } from '../route-race-client.mjs';
+
+const until = async (test, expected) => {
+  const until = Date.now() + 3500;
+  while (Date.now() < until) {
+    if (test()) return;
+    await delay(10);
+  }
+  assert.fail(expected);
+};
+
+test('two relays race a single seat, ordered input and snapshots survive late copies and resets', async (t) => {
+  const apps = [],
+    sockets = [];
+  const listen = async (options) => {
+    const app = createRaxServer({ guests: true, listHandles: async () => [], ...options });
+    apps.push(app);
+    await app.ready;
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    app.url = 'ws://127.0.0.1:' + app.server.address().port;
+    return app;
+  };
+  function connect(url) {
+    const ws = new WebSocket(url, { origin: 'https://rax.ac' });
+    sockets.push(ws);
+    ws.on('error', () => {});
+    return ws;
+  }
+  let race;
+  t.after(async () => {
+    race?.close();
+    for (const s of sockets) s.terminate();
+    for (const app of apps.reverse()) await app.close();
+  });
+  const hosts = RACE_HOSTS.slice(0, 2),
+    regions = new Map();
+  for (const host of hosts)
+    regions.set(
+      host,
+      await listen({
+        onlyRooms: ['east'],
+        linkFrom: ['127.0.0.1'],
+        origins: ['rax.ac'],
+      }),
+    );
+  const home = await listen({
+    movementRTC: true,
+    raceHosts: hosts,
+    origins: ['rax.ac'],
+    linkURL: (host) => regions.get(host).url + '/link',
+  });
+  // A browser cannot impersonate home, even from an allowed link IP.
+  const fake = connect(regions.get(hosts[0]).url + '/link?race=1');
+  await until(() => fake.readyState === WebSocket.CLOSED, 'browser feed rejected');
+  const url = home.url + '/play?room=' + STAGE + '&protocol=' + PROTOCOL;
+  const player = connect(url);
+  let welcome,
+    latest = -1;
+  const ordered = new Map(),
+    copies = new Map(),
+    paths = new Map();
+  function accept(m, source) {
+    race.heard(source, m.tick, performance.now());
+    if (m.tick > latest) latest = m.tick;
+  }
+  race = routeRace(
+    player,
+    (m, host) => {
+      copies.set(m.tick, m);
+      accept(m, host);
+    },
+    {
+      connect: (host) => {
+        const ws = connect(regions.get(host).url + '/race');
+        paths.set(host, ws);
+        return ws;
+      },
+    },
+  );
+  player.on('message', (raw) => {
+    const m = JSON.parse(raw);
+    if (m.type === 'welcome') welcome = m;
+    if (m.type === 'snapshot') {
+      ordered.set(m.tick, m);
+      accept(m, 'ws');
+    }
+  });
+  await until(() => welcome, 'seated welcome');
+  assert.deepEqual(welcome.raceHosts, hosts);
+  const watcher = connect(url + '&watch=1');
+  let observer;
+  watcher.on('message', (raw) => {
+    const m = JSON.parse(raw);
+    if (m.type === 'welcome') observer = m;
+  });
+  await until(() => observer, 'observer welcome');
+  assert.equal(observer.raceHosts, undefined);
+  const { seat, movementEpoch: epoch } = welcome;
+  // No state or control is granted before a valid primary claims this socket.
+  const unbound = connect(regions.get(hosts[0]).url + '/race');
+  const [hello] = await once(unbound, 'message');
+  const { id } = JSON.parse(hello);
+  assert.equal(id.length, 36);
+  let leaked = false;
+  unbound.on('message', () => {
+    leaked = true;
+  });
+  watcher.send(JSON.stringify({ type: 'race-bind', host: hosts[0], id, epoch: observer.movementEpoch }));
+  player.send(JSON.stringify({ type: 'race-bind', host: hosts[0], id, epoch: epoch + 1 }));
+  race.start([...hosts, 'invalid.example'], epoch);
+  await until(() => hosts.every((host) => race.status()[host]?.received > 2), 'both relays received snapshots');
+  assert.equal(paths.size, 2);
+  assert.equal(leaked, false);
+  unbound.terminate();
+  const tick = [...copies.keys()].find((k) => ordered.has(k));
+  assert.deepEqual(copies.get(tick), ordered.get(tick));
+  const room = home.rooms.get(STAGE),
+    body = room.match.seats[seat];
+  assert.equal(room.clients.size, 2);
+  for (const region of regions.values()) assert.equal(region.rooms.has(STAGE), false);
+  const [primary] = room.clients.keys(),
+    original = primary.send.bind(primary);
+  const held = [];
+  primary.send = (text, ...options) => {
+    if (JSON.parse(text).type === 'snapshot') held.push([text, ...options]);
+    else original(text, ...options);
+  };
+  const command = (seq) => ({
+    type: 'input',
+    epoch,
+    in: STAGE,
+    commands: [{ seq, fwd: 1, right: 0, yaw: 10, pitch: 1, fire: true, use: true }],
+  });
+  const first = JSON.stringify(command(1)),
+    second = JSON.stringify(command(2));
+  const apply = room.match.input.bind(room.match),
+    accepted = [];
+  room.match.input = (who, commands) => {
+    const active = apply(who, commands);
+    if (active) accepted.push(...commands.filter((c) => c.fire).map((c) => c.seq));
+    return active;
+  };
+  const [a, b] = paths.values();
+  a.send(JSON.stringify({ ...command(1), epoch: epoch + 1 }));
+  a.send(JSON.stringify({ ...command(1), in: 'east' }));
+  a.send(second);
+  await delay(70);
+  assert.equal(body.ack, 0);
+  race.flush(epoch, STAGE, command(1).commands, (c) => c);
+  await until(() => body.ack === 2 && copies.get(latest)?.acks[seat] === 2, 'regional input repaired the gap');
+  assert.ok(held.length);
+  assert.ok(hosts.some((h) => race.status()[h].wins > 0));
+  player.send(first);
+  player.send(second);
+  primary.send = original;
+  for (const args of held) original(...args);
+  await until(() => hosts.some((h) => race.status()[h].maxLeadMs > 20), 'paired lead');
+  assert.equal(body.ack, 2);
+  assert.equal(body.queue.length, 0);
+  assert.deepEqual(accepted, [1, 2]);
+  a.terminate();
+  b.send(JSON.stringify(command(3)));
+  await until(() => body.ack === 3, 'remaining relay still delivers');
+  room.send(primary, { type: 'role', seat, role: 'player' });
+  await until(() => b.readyState === WebSocket.CLOSED, 'old seat routes revoked');
+  player.send(JSON.stringify(command(4)));
+  await delay(50);
+  assert.equal(body.ack, 3);
+  player.send(JSON.stringify({ ...command(4), epoch: epoch + 1 }));
+  await until(() => body.ack === 4, 'ordered connection still works');
+});
+
+test('slow routes sample, then a competitive tick restores full delivery', () => {
+  const sent = [],
+    host = RACE_HOSTS[0];
+  const socket = { readyState: 1, send: (text) => sent.push(text), close() {} };
+  const r = routeRace({ readyState: 1, send() {} }, () => {}, { connect: () => socket });
+  r.start([host], 7);
+  const deliver = (m) => socket.onmessage({ data: JSON.stringify(m) });
+  deliver({ id: 'x'.repeat(36) });
+  deliver({ ready: true });
+  for (let tick = 1; tick <= 60; tick++) {
+    r.heard('ws', tick, 20 * tick);
+    r.heard(host, tick, 20 * tick + 55);
+  }
+  assert.deepEqual(sent, ['sample']);
+  const pending = Array.from({ length: 8 }, (_, i) => ({ seq: i + 15 }));
+  r.flush(7, STAGE, pending, (c) => c);
+  assert.deepEqual(JSON.parse(sent.pop()).commands, pending);
+  r.heard(host, 90, 1800);
+  r.heard('ws', 90, 1840);
+  r.heard('udp', 89, 1900);
+  assert.deepEqual(sent, ['sample', 'race']);
+  assert.equal(r.status()[host].wins, 1);
+  assert.equal(r.status()[host].meanLeadMs, 40);
+  assert.equal(r.status().udp.wins, 0);
+  r.close();
+});
+
+test('a break in snapshots wakes sampling immediately, an old epoch cannot send', () => {
+  const sent = [],
+    host = RACE_HOSTS[0];
+  const socket = { readyState: 1, send: (text) => sent.push(text), close() {} };
+  const r = routeRace({ readyState: 1, send() {} }, () => {}, { connect: () => socket });
+  r.start([host], 9);
+  socket.onmessage({ data: JSON.stringify({ id: 'x'.repeat(36) }) });
+  socket.onmessage({ data: JSON.stringify({ ready: true }) });
+  for (let tick = 1; tick <= 60; tick++) {
+    r.heard('ws', tick, 20 * tick);
+    r.heard(host, tick, 20 * tick + 50);
+  }
+  const gap = { lastSnapshot: performance.now() - 80, rtt: 20 };
+  r.flush(8, STAGE, [{ seq: 3 }], (c) => c, gap);
+  assert.deepEqual(sent, ['sample']);
+  r.flush(9, STAGE, [{ seq: 4 }], (c) => c, gap);
+  assert.equal(sent[1], 'race');
+  assert.deepEqual(JSON.parse(sent[2]).commands, [{ seq: 4 }]);
+  r.close();
+});

@@ -596,15 +596,47 @@ positions, deaths, deliberate exits and modes with assigned spawns use
 the normal spawn. The browser uses its last view while it waits for the
 server. Only server positions can enter `rejoin-positions.json`.
 
-Each WebSocket receives full JSON at 60 Hz. With `permessage-deflate`, the
-server can reuse recent snapshots and ball updates on that connection.
-Only those messages and large public paint and chalk updates enter the
+Each game WebSocket receives full JSON at 60 Hz. Snapshot and ball frames
+under 8 KiB bypass deflate so they don't queue behind compression work.
+With `permessage-deflate`, larger snapshots and ball updates can reuse
+recent frames. Only these and large public paint and chalk updates enter the
 compression history. Private replies bypass compression. Incoming messages
 use independent dictionaries. Reconnecting starts fresh. Clients can request
 `server_no_context_takeover` or decline compression.
 
 Run `node --test rax/test/snapshot-compression.test.mjs` to compare socket
 bytes, check identical snapshots in all three modes and verify movement acknowledgements.
+
+Run `node rax/test/load-rocket.mjs` to compare compression with two players
+and two spectators on loopback. Each pass runs for 15 seconds. The four
+values for each timing or size are the median, p95, p99 and maximum.
+
+### Racing paths to Origin
+
+Deploy the updated satellite code first. On the Origin process, set
+`RAX_RTC=1` and `RAX_RACE_HOSTS=kc.rax.ac,nj.rax.ac,ams.rax.ac` to offer
+all three paths, or list a subset. An empty list disables racing. A satellite
+accepts the dedicated `/rax/link?race=1` stream from its configured home
+addresses. Its normal rooms and world link continue separately.
+
+A visible, seated Origin page opens `/rax/race` on each offered host and
+returns a single-use socket ID through its primary connection. A new seat
+or room revokes the binding. Only shared Origin snapshots up to 16 KiB
+and sequenced input race. The first newer tick wins. The same simulation
+consumes each command once. Auth, chat, private views, scores and other game
+events stay on the primary connection. Losing the primary still requires
+a normal reconnect.
+
+After 60 consecutive arrivals over 30 ms behind, the browser asks the relay
+for one snapshot in 30. An arrival within 10 ms of the winner restores full
+rate. A 75 ms break in snapshots also wakes the relays during play.
+A growing input backlog can trigger repair even while sampling.
+`window.raxRoutes()` reports counts and winning leads in milliseconds
+against the ordered copy. These measurements stay on the page and include
+only matching ticks for lead calculations.
+
+Run `node --test rax/test/route-race.test.mjs` for two relays, a primary
+stall, reordered commands, recovery and seat revocation.
 
 ### Local first
 

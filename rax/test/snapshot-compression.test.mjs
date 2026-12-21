@@ -50,9 +50,24 @@ test('moving players share exact ordered snapshots with plain, independent and s
   const room = app.rooms.get(STAGE);
   const privateReply = { type: 'remember-tv', grant: 'test-only-'.repeat(80) };
   room.send([...room.clients.keys()].at(-1), privateReply);
+  const small = { type:'ball', tick:1, padding:'s'.repeat(1000) };
+  const large = { type:'ball', tick:2, padding:'L'.repeat(10000) };
+  const got = [];
+  streaming.ws.on('message', raw => {
+    const d = JSON.parse(raw);
+    if (d.type === 'ball' && d.padding) got.push(d);
+  });
+  for (const d of [small, large]) room.send([...room.clients.keys()].at(-1), d);
   await delay(300);
   streaming.socket.off('data', record);
   assert.ok(Buffer.concat(chunks).includes(JSON.stringify(privateReply)));
+  assert.deepEqual(got, [small, large]);
+  assert.ok(Buffer.concat(chunks).includes(JSON.stringify(small)));
+  assert.ok(!Buffer.concat(chunks).includes(JSON.stringify(large)));
+  assert.ok([...streaming.snapshots.values()].some(s => Buffer.byteLength(s) < 8192 && Buffer.concat(chunks).includes(s)));
+  // Force a large public state to check compression and movement together.
+  const snapshot = room.match.snapshot.bind(room.match);
+  room.match.snapshot = () => ({ ...snapshot(), padding: 'x'.repeat(10000) });
   for (const c of clients) {
     c.snapshots.clear();
     c.start = c.socket.bytesRead;

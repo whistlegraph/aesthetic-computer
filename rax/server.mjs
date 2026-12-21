@@ -5,6 +5,8 @@ import { emoteOf } from './emotes.mjs';
 import { openEntrance, shopSpawn, shopEntry, throughShopExit, shopExit } from './gib-place.mjs';
 import { GIB_ROOM, PARTITIONS, latticeCentre, sightOffset, roundRouter } from './partitions.mjs';
 import { readFace } from './wrist-share.mjs';
+import { raceHome, raceRelay } from './route-race.mjs';
+import { RACE_HOSTS } from './route-race-client.mjs';
 import { movementBackups } from './movement-backup.mjs';
 import { MovementInput } from './movement-input.mjs';
 import { movementPeer, warmMovementPeer } from '../lith/rax-movement-peer.mjs';
@@ -65,6 +67,8 @@ import { BowlPaintStore } from './bowl-paint-store.mjs';
 import { pageTiles } from './bowl-stream.mjs';
 // 📦 The most a snapshot may be and still go down the datagram lane whole (2026-12-14: 964 bytes in a quiet room).
 const SNAPSHOT_DATAGRAM = 1150;
+// Avoid queuing each small tick behind async zlib work on the shared pool.
+const COMPRESS_GAME_BYTES = 8 * 1024;
 import { ObjectStore } from './object-store.mjs';
 import { Builders, GUEST_BUILDS } from './builders.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
@@ -351,6 +355,7 @@ export function createRaxServer({
   // 🔗 The link between hosts: a satellite takes it only from these addresses
   // (lith's own); lith dials each satellite at `linkURL`.
   linkFrom = (process.env.RAX_LINK_FROM || '').split(',').filter(Boolean),
+  raceHosts = (process.env.RAX_RACE_HOSTS || '').split(','),
   linkURL = (host) => `wss://${host}/rax/link`,
   fetchPassage = async (host, receipt) => {
     const r = await fetch(`https://${host}/rax/passage?receipt=${encodeURIComponent(receipt)}`, { signal: AbortSignal.timeout(4000) });
@@ -1927,6 +1932,9 @@ export function createRaxServer({
     },
   });
   const backups = movementBackups(WebSocketServer);
+  const routes = !satellite && movementRTC ? RACE_HOSTS.filter(host => raceHosts.includes(host)) : [];
+  const race = routes.length ? raceHome(WebSocket, routes, linkURL) : null;
+  const relay = satellite ? raceRelay(WebSocketServer) : null;
   const builderWss = new WebSocketServer({
     noServer: true,
     maxPayload: 32768,
@@ -2100,6 +2108,10 @@ export function createRaxServer({
         socket.destroy();
         return;
       }
+      if (url.searchParams.get('race') === '1') {
+        if (origin) return socket.destroy();
+        return linkWss.handleUpgrade(req, socket, head, relay.attach);
+      }
       linkWss.handleUpgrade(req, socket, head, (ws) => hearLink(ws, homeHost));
       return;
     }
@@ -2131,7 +2143,7 @@ export function createRaxServer({
       return;
     }
     if (
-      url.pathname !== `${prefix}/play` ||
+      (url.pathname !== `${prefix}/play` && url.pathname !== `${prefix}/race`) ||
       (origin && origin.host !== req.headers.host && !origins.includes(origin.host.replace(VIEW_HOST, 'rax.ac')))
     ) {
       socket.destroy();
@@ -2145,6 +2157,8 @@ export function createRaxServer({
         ws.close(4005, 'read only');
       });
     }
+    if (url.pathname === `${prefix}/race`)
+      return relay ? relay.upgrade(req, socket, head) : socket.destroy();
     if (url.searchParams.get('movement') === 'backup')
       return backups.upgrade(req, socket, head);
     const audienceAllowed = ['https://aesthetic.computer', 'https://rax.ac', 'https://www.aesthetic.computer'].includes(origin?.origin.replace(VIEW_HOST, 'rax.ac')) &&
@@ -2162,7 +2176,7 @@ export function createRaxServer({
     detach.push(
       attachSocketRoute(
         host,
-        [prefix, ...(alias ? [alias] : [])].flatMap((p) => [`${p}/play`, `${p}/builder`, `${p}/link`, `${p}/agent`, `${p}/tv`]),
+        [prefix, ...(alias ? [alias] : [])].flatMap((p) => [`${p}/play`, `${p}/race`, `${p}/builder`, `${p}/link`, `${p}/agent`, `${p}/tv`]),
         upgrade,
         {
           allowQuery: true,
@@ -2174,7 +2188,9 @@ export function createRaxServer({
   // identity, chat, and other private replies out even when they are large.
   const publicBulk = new Set(['bowl-paint', 'platform-paint', 'chalk', 'chalk-ops']);
   const writeFrame = (ws, text, type) => {
-    const compress = type === 'snapshot' || type === 'ball' || (text.length >= 512 && publicBulk.has(type));
+    const compress = type === 'snapshot' || type === 'ball'
+      ? Buffer.byteLength(text) >= COMPRESS_GAME_BYTES
+      : text.length >= 512 && publicBulk.has(type);
     ws.send(text, { compress });
   };
   const send = (ws, data) => {
@@ -2185,9 +2201,11 @@ export function createRaxServer({
     }
     if (movementRTC && ['welcome', 'role', 'arrival'].includes(data.type)) {
       backups.reset(ws);
+      race?.reset(ws);
       ws.movementEpoch = (ws.movementEpoch || 0) + 1;
       ws.movementSeen = undefined;
-      data = { ...data, movementEpoch: ws.movementEpoch, movementRecovery: 1 };
+      data = { ...data, movementEpoch: ws.movementEpoch, movementRecovery: 1,
+        ...(race && rooms.get(STAGE)?.clients.get(ws) >= 0 && { raceHosts: routes }) };
     }
     if (data.type === 'role' && data.seat < 0) {
       notepat.release(ws);
@@ -2288,7 +2306,7 @@ const courtMessages = new Set([
 const trialPlace = place => place === STAGE || place === GIB_ROOM;
 const trialMessages = new Set([
   'identity','account','account-none','handle-check','pair','arrive','take-body','guest-play','seat-active',
-  'input','movement-open','movement-answer','movement-backup','ping','reticle','pad','device',
+  'input','movement-open','movement-answer','movement-backup','race-bind','ping','reticle','pad','device',
   'frame-pace','wire-pace','stall','diagnostic','shapes-kept','shapes-lost','scores',
   'bowl-resume','bowl-restored','bowl-wash-ready','linger','obby-open','gib-t',
   // 📏 Counting, not play: the walk log's audience row and the labelled-link milestones (entry-counts.mjs). Left off
@@ -3185,7 +3203,11 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         messages = 0;
       }
       // (A link that held its messages back delivers seconds of them at once: that is not a flood.)
-      if (fast) {
+      if (fast === 'race') {
+        // Each regional socket already has a separate rate limit. Do not
+        // consume the UDP or ordered budgets with duplicate commands.
+        if (key !== STAGE) return;
+      } else if (fast) {
         if (now - fastWindow >= 1000) { fastWindow = now; fastCount = 0; }
         if (++fastCount > 120) return;
       } else if (++messages > 600) {
@@ -3200,6 +3222,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         if (!fast) ws.close(1008, 'Invalid JSON');
         return;
       }
+      if (fast === 'race' && data?.type !== 'input') return;
       if (key === COMPETITIVE && !courtMessages.has(data?.type)) return;
       if (!fast && data?.type === 'handle-check') {
         // The Prompt just closed. Re-read only this connection's verified
@@ -3240,8 +3263,13 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
           if (fast === 'backup') {
             ws.backupSeen = Math.max(ws.backupSeen ?? 0, data.seen);
             ws.backupUntil = now + 250;
-          } else ws.movementSeen = Math.max(ws.movementSeen ?? 0, data.seen);
+          } else if (fast === 'udp') ws.movementSeen = Math.max(ws.movementSeen ?? 0, data.seen);
         }
+      } else if (data?.type === 'race-bind') {
+        if (race && key === STAGE && ws.movementEpoch && member.ready && member.seat >= 0 &&
+            room.clients.get(ws) === member.seat && race.bind(ws, data, raw => receive(raw, 'race')))
+          movementInput ??= new MovementInput();
+        return;
       } else if (data?.type === 'movement-backup') {
         if (!movementRTC || !ws.movementEpoch || data.epoch !== ws.movementEpoch || now - backupAt < 2500 ||
             !member.ready || member.seat < 0 || room.clients.get(ws) !== member.seat) return;
@@ -4296,6 +4324,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
     holding('join', joinBegan);
     ws.on('close', (code, reason) => {
       backups.reset(ws);
+      race?.reset(ws);
       ws.movementPeer?.close();
       lanes.delete(ws);
       agentLane.tabGone(ws);
@@ -4852,6 +4881,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
           .map(m => ({id:m.eye, name:m.droneName || 'spectator', x:m.look.x, y:m.look.y, z:m.look.z, yaw:m.look.yaw, pitch:m.look.pitch || 0})) : [];
         if (!views) {
           shared.text = JSON.stringify(full);
+          if (key === STAGE) race?.frame(shared.text, full.tick);
           tapes.frame(key, room.match, shared.text, room.members, room.tapeBalls, episode, eyes);
         }
         for (const [ws, seat] of room.clients) {
@@ -4979,6 +5009,8 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       for (const feed of radioFeeds.values()) closeStation(feed);
       for (const feed of new Set(radioFeeds.values())) for (const out of feed.captions?.clients || []) out.end();
       linking = false;
+      race?.close();
+      relay?.close();
       for (const ws of links.keys()) ws.terminate();
       builders.close();
       stopDevLog();
