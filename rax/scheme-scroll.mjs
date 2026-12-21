@@ -2,12 +2,13 @@ import {hintSpans,drawSpans,spanWidth} from './highlight.mjs';
 import { drawSchemeLine as initialLine } from './scheme-line.mjs';
 import { drawRaxballBoard as initialBoard } from './raxball-board.mjs';
 import { SYMBOLS, symbolSquares } from './symbols.mjs';
-import { IMAB, strokeCut } from './stone-glyphs.mjs';
+import { obbyScore, strokeCut } from './stone-glyphs.mjs';
 import { seatColor } from './world.mjs';
 
 // Pixel version of the inlay. The climber can read it even when looking
 // ahead to the next jump. Keep the two tiny eyes a pixel apart.
-function drawButterfly(stamp,cx,cy,frame,size=24) {
+function drawWhistlegraph(stamp,cx,cy,frame,size=24) {
+  const {paths}=obbyScore(frame.song), fire=frame.song==='fire';
   const thick=Math.round(size/26), shift=Math.floor(thick/2);
   function trace(path,color,layer,width=thick,through=Infinity) {
     const offset=Math.floor(width/2);
@@ -19,12 +20,12 @@ function drawButterfly(stamp,cx,cy,frame,size=24) {
       // mouth get a row of breathing room inside its outline.
       const head=v>.24 && Math.abs(u)<.08, face=head && v<.48 && Math.abs(u)<.035;
       let a=cx+Math.round(u*size), b=cy-Math.round(v*size);
-      if (size===24) {
+      if (!fire && size===24) {
         const column=head ? Math.max(-3,Math.min(3,Math.round(u*60))) : Math.round(u*30);
         a=cx+(face ? Math.sign(u) : column);
         // Reserve a pixel above the feet for the last bend of the body.
         b=cy+(v<-.14 ? Math.round(2-v*20) : -Math.round(v*(face ? 21.5 : 24)));
-      } else if (head) {
+      } else if (!fire && head) {
         const eye=shift+1, half=Math.max(eye+thick+1,Math.round(size*.09));
         a=cx+Math.sign(u)*(face ? eye : half);
         const top=cy-Math.round(.5*size);
@@ -51,15 +52,15 @@ function drawButterfly(stamp,cx,cy,frame,size=24) {
     return [x,y];
   }
   if (frame.i>=0 && frame.phase<1 && !(frame.settled & (1<<frame.i))) {
-    trace(IMAB[frame.i],0x80688e,6,thick+2);
-    trace(IMAB[frame.i],0x07081c,5);
+    trace(paths[frame.i],0x80688e,6,thick+2);
+    trace(paths[frame.i],0x07081c,5);
   }
-  for (let i=0;i<IMAB.length;i++) if (frame.settled & (1<<i)) trace(IMAB[i],0xffefa7,4);
+  for (let i=0;i<paths.length;i++) if (frame.settled & (1<<i)) trace(paths[i],0xffefa7,4);
   if (!frame.phase) return;
-  const [x,y]=trace(IMAB[frame.i],0xff89c6,3,thick,strokeCut(frame));
+  const [x,y]=trace(paths[frame.i],fire ? 0xff963c : 0xff89c6,3,thick,strokeCut(frame));
   if(frame.phase<1) {
-    stamp(x-thick,y-shift,2*thick+1,thick,0xff89c6,2);
-    stamp(x-shift,y-thick,thick,2*thick+1,0xff89c6,2);
+    stamp(x-thick,y-shift,2*thick+1,thick,fire ? 0xff963c : 0xff89c6,2);
+    stamp(x-shift,y-thick,thick,2*thick+1,fire ? 0xff963c : 0xff89c6,2);
     stamp(x-shift,y-shift,thick,thick,0xffffff,1);
   }
 }
@@ -136,7 +137,7 @@ export function drawSchemeCard(rect, card, left, top, open = 1, drawSchemeLine =
     clipped(left+x*u,top-(y+bh)*u,layer*.000001,bw*u,bh*u,ink);
   if (card.traceSize) {
     const cx=17, cy=Math.floor((height-(card.stack ? 11 : 0))/2);
-    drawButterfly(stamp,cx,cy,card.butterfly,card.traceSize);
+    drawWhistlegraph(stamp,cx,cy,card.butterfly,card.traceSize);
     if (card.stack)
       drawSchemeLine(clipped,task,left+cx*u-Math.floor(task.width/(2*u))*u,top-(height-15)*u,theme.shade,u);
     const y=Math.floor((height-11*card.rows.length-9)/2);
@@ -184,7 +185,7 @@ export function drawSchemeCard(rect, card, left, top, open = 1, drawSchemeLine =
   if (digit) {
     drawSchemeLine(clipped,digit,left+cx*u+digit.offset,top-(cy-11)*u,edge,u);
   } else if (card.butterfly) {
-    drawButterfly(stamp,cx,cy,card.butterfly,card.traceSize);
+    drawWhistlegraph(stamp,cx,cy,card.butterfly,card.traceSize);
   } else if (!card.flowers) {
     const icon = card.won ? 'trophy' : theme.icon;
     const rows=SYMBOLS[icon];

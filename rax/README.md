@@ -98,17 +98,17 @@ When a second player takes a Rox, practice shots disappear. You face each other 
 
 Fire with F, a click, RT or the Fire button. Dodge sideways. A direct hit wins, a nearby burst hurts and pushes you, and your own splash does half damage. A shot takes 0.8 seconds to recharge. Every fifth shot takes twice as long. Spectators can cross the court safely. The first death returns both launchers and clears the remaining duel rockets.
 
-**Obby.** Press F at the butterfly stone by the north mirror. Stand on a pad to draw one pink stroke of *Butterfly Cosplayer* as [@jeffrey sings](sounds/CREDITS.md). A quick tap plays the whole syllable. Stay on the pad to stretch the vowel and hear two voices join in harmony. Lift off to hear the end of the syllable.
+**Obby.** Press F at the stone by the north mirror. Climb *Butterfly Cosplayer* with @jeffrey, then *Sad Campfire* with Alex Freundlich. Each landing draws one stroke and plays [one sung syllable](sounds/CREDITS.md). A quick tap plays the whole syllable. Stay on the pad to stretch the vowel and hear two voices join in harmony. Lift off to hear the end of the syllable.
 
 Each glossy pad shows the earlier marks in gold and one dark groove for the next stroke. The pad dips and tips toward your feet. Two people on opposite sides balance the tilt and press it deeper. The last foot off releases the light and chord. Jump as it springs back for a little extra lift.
 
-The butterfly on the wall lights up under each player. Gold strokes show the pads reached so far. Your score keeps your own marks, including gaps. The leaderboard shows the highest pad and the number of distinct pads each player reached.
+The drawing on the wall lights up under each player. Gold strokes show the pads reached so far. Your score keeps your own marks, including gaps. The leaderboard shows the highest pad and the number of distinct pads each player reached.
 
 When a wave fills the bowl, the five lowest pads rise and the spikes retract. Stand on the first flower to push its speaker underwater. The voice and clang muffle as it sinks and brighten as it comes up.
 
 Hard falls ring louder and give a stronger controller pulse. The center has a deep thump and sings at full volume. The rim has a brighter clang and sings at 28%. The pads rise in triplets and the harmonies enter on sixteenth notes at 120 BPM on the AC clock. Your feet play immediately.
 
-At the summit the butterfly takes flight and the pads split apart from the top down. Once the last pad folds, the butterfly panel opens, spits out a pair of [butterfly wings](https://aesthetic.computer/$5g3) and closes. Anyone nearby can take them with F, a click, a tap or RT. Press X with empty hands to drop them. Loose wings disappear after 30 seconds.
+At the summit the drawing comes to life and the pads split apart from the top down. Once the last pad folds, the stone panel opens, spits out a pair of [butterfly wings](https://aesthetic.computer/$5g3) and closes. Anyone nearby can take them with F, a click, a tap or RT. Press X with empty hands to drop them. Loose wings disappear after 30 seconds.
 
 Reduce Motion keeps the sound and steady lights. After 30 seconds with no feet or hands on the stones, the spiral folds away quietly without a reward.
 
@@ -439,14 +439,15 @@ Run `node rax/bin/bake-flowers.mjs` from the repository root to rebuild the mesh
 The little plants around the roots replay strokes from the original Wand recordings.
 Rebuild those paths with `node rax/bin/bake-flower-seeds.mjs`.
 
-In Origin, walk to the butterfly stone just right of the north mirror. Click, tap, press F or squeeze RT.
-The wall maps the 20 steps of *Butterfly Cosplayer* clockwise from the lower left.
+In Origin, walk to the carved stone just right of the north mirror. Click, tap, press F or squeeze RT.
+The wall maps the steps of the current Whistlegraph clockwise from the lower left.
 Each face marks a player. Only occupied steps and their strokes light up.
 Copper marks show past landings. The number records the highest step reached this round.
-As the 20 steps rise, jump to your right and follow the arrows to the crystal
-27.2 metres above the bowl. Your foot moves the pink line on the stone and in your score badge.
+Jump to your right and follow the arrows to the crystal. *Butterfly Cosplayer* climbs
+20 steps to 27.2 metres. *Sad Campfire* climbs 32 steps to 43.52 metres.
+Your foot moves the line on the stone and in your score badge.
 The badge saves your landings in gold, even after a fall. Skip a pad and its stroke stays
-empty until you go back for it. The final three add the eyes and mouth.
+empty until you go back for it.
 At the summit everyone sees the winner's drawing.
 Jump over the lip to land on the moss. The sides and underside follow the moving petals and star points.
 Release movement to brake. Each stone lights up underneath and holds a note while you stand on it.
@@ -457,15 +458,14 @@ You have 2.2 seconds to pull up. Hold Jump for 0.45 seconds to fill the bar or p
 A long fall starts with a yelp. A lower pad can catch you. Fall onto the red spikes on the
 pool bottom and you gib. People walking below can watch the lights safely.
 The first person to land on the crystal stone wins. The spikes sink immediately.
-After 2.4 seconds the spiral folds from the top down. The butterfly panel in the bank opens
+After 2.4 seconds the spiral folds from the top down. The stone panel in the bank opens
 and launches a pair of wings into the bowl. Walk or swim over and press F, click, tap or squeeze
 RT to take them. Press Jump in the air to flap or hold it to glide.
-Once the panel closes, press the butterfly again to start a fresh climb.
+Once the panel closes, press the stone again to start the next song. A win on *Sad Campfire* brings back *Butterfly Cosplayer*.
 If everyone leaves before the summit, a shared 30-second countdown starts.
-Land on a stone or grab a rim to cancel it. At zero the spiral folds away from the top down.
+Land on a stone or grab a rim to cancel it. At zero the spiral folds away from the top down. The same song waits for another try.
 
-The carvings come from two Whistlegraphs. [Butterfly Cosplayer](https://whistlegraph.org/imab)
-opens the climb. [Lately When I Fly](https://whistlegraph.org/l8ly) marks the Rax Ball hatch and ball.
+The climbs follow [Butterfly Cosplayer](https://whistlegraph.org/imab) and [Sad Campfire](https://whistlegraph.org/fire). [Lately When I Fly](https://whistlegraph.org/l8ly) marks the Rax Ball hatch and ball.
 
 Walk up to the RAX BALL dispenser in the courtyard to roll out a ball. Step away
 and return for another. Everyone nearby can kick the balls across park boundaries.
@@ -916,6 +916,8 @@ page. Set `WALL_PREVIEW` to a path prefix to save title and attract screenshots.
 ## Chat voices
 
 With sound on, room chat plays from each character in order with timed captions. Press the speaker beside a line to replay or stop it.
+
+With Alex’s permission on record, set `ALEXF_ELEVENLABS_VOICE_ID` and `ELEVENLABS_API_KEY` on the Rax server to enable his voice for his own signed-in @alexf room chat. Without both settings he keeps his stock voice.
 
 @cheese sings in Jessica’s ElevenLabs voice and @jeffrey sings in his own. AesthetiVox holds the vowels to fit the bowl’s sixteenth notes at 120 BPM, using the same G pentatonic scale as the stones. If the browser can’t sing a line, it plays the spoken take. Other players and seated guests keep one of ten stock voices by handle or drone name.
 

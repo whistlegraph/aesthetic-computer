@@ -1,5 +1,5 @@
 // Exercise the actual MP3, resampler and Web Audio loop/release behavior,
-// without needing an audio device or landing on twenty stones in real time.
+// without needing an audio device or landing on every stone in real time.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -14,20 +14,20 @@ try {
   browser=await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined});
   const page=await browser.newPage();
   await page.goto('http://127.0.0.1:'+app.server.address().port+'/health');
-  for (const rate of [44100,48000]) {
-    const notes=await page.evaluate(async rate=>{
+  for (const song of ['imab','fire']) for (const rate of [44100,48000]) {
+    const notes=await page.evaluate(async ({rate,song})=>{
       const {ObbySpeakers}=await import('./obby-speakers.mjs');
-      const {STONES}=await import('./obby.mjs');
+      const {stonesFor}=await import('./obby.mjs'), stones=stonesFor({song});
       const sfx={ready:true,positionedOutput:()=>sfx.output};
       const speakers=new ObbySpeakers(sfx), results=[];
-      for (let n=1;n<=STONES.length;n++) {
+      for (let n=1;n<=stones.length;n++) {
         const audio=sfx.audio=new OfflineAudioContext(3,rate*3,rate);
         const merger=audio.createChannelMerger(3);
         merger.connect(audio.destination);
         sfx.output=audio.createGain();
         sfx.output.connect(merger,0,0);
-        await speakers.prepare();
-        if (!speakers.strike(n,STONES[n-1],1)) throw Error('Missing syllable '+n);
+        await speakers.prepare(song);
+        if (!speakers.strike(n,stones[n-1],1)) throw Error('Missing syllable '+n);
         const voice=speakers.voices.get(n);
         // Listen to the single playhead separately from the backing pair.
         voice.src.connect(merger,0,2);
@@ -70,7 +70,7 @@ try {
         const attack=rms(y.slice(0,first).map((v,i)=>v-x[i]));
         // Both f sounds have to survive the plate and the room. Keep
         // the breath within 12 dB of the vowel but softer than it.
-        if (n===6 || n===8) {
+        if (song==='imab' && (n===6 || n===8)) {
           const level=(a,b)=>rms(x.subarray((voice.start+a)*rate,(voice.start+b)*rate));
           const ratio=level(.018,.105)/level(.15,.225);
           if (!(ratio>.25 && ratio<1)) throw Error('Unbalanced f on pad '+n+' at '+rate+' Hz: '+ratio);
@@ -133,9 +133,9 @@ try {
           ending:rms(mix.subarray(lift,lift+rate/4)),silent:rms(mix.subarray(lift+rate))});
       }
       return results;
-    },rate);
+    },{rate,song});
     for (const note of notes) {
-      const info=JSON.stringify({rate,...note});
+      const info=JSON.stringify({song,rate,...note});
       assert.ok(!note.changed && note.attack<.0001 && note.tail<.0001,info);
       assert.ok(note.coda<.001 && note.floor>.02,info);
       assert.ok(note.seam<.035 && note.dc<.005,info);
@@ -151,27 +151,27 @@ try {
     const chord=Math.max(...notes.map(note=>note.chordDb)).toFixed(3);
     const shift=Math.max(...notes.map(note=>note.shift)).toFixed(2);
     const change=Math.max(...notes.map(note=>Math.abs(note.change))).toFixed(2);
-    console.log(notes.length,'sung attacks, holds, releases and rests passed at',rate,'Hz.',
+    console.log(song,notes.length,'sung attacks, holds, releases and rests passed at',rate,'Hz.',
       'Maximum shift',shift,'semitones,',change,'dB. Maximum ripple',worst,'dB lead,',chord,'dB chord.');
 
     // Compare quick taps and releases just before the first repeat with
     // the decoded bank. Neither should introduce a glide or a chord.
-    await page.evaluate(async rate=>{
+    await page.evaluate(async ({rate,song})=>{
       const {ObbySpeakers}=await import('./obby-speakers.mjs');
-      const {STONES}=await import('./obby.mjs');
+      const {stonesFor}=await import('./obby.mjs'), stones=stonesFor({song});
       const {attackDelay,voiceMillis}=await import('./stone-glyphs.mjs');
       const sfx={ready:true,positionedOutput:()=>sfx.output};
       const s=new ObbySpeakers(sfx);
-      for (const {n} of STONES) for (const quick of [true,false]) {
+      for (const {n} of stones) for (const quick of [true,false]) {
         const audio=sfx.audio=new OfflineAudioContext(2,rate*1.2,rate);
         const channels=audio.createChannelMerger(2);
         channels.connect(audio.destination);
         sfx.output=audio.createGain();
         sfx.output.connect(channels,0,0);
-        await s.prepare();
-        s.strike(n,STONES[n-1],1);
+        await s.prepare(song);
+        s.strike(n,stones[n-1],1);
         const v=s.voices.get(n);
-        const count=Math.round((attackDelay+voiceMillis(n-1)/1000)*rate);
+        const count=Math.round((attackDelay+voiceMillis(n-1,song)/1000)*rate);
         const ref=audio.createBufferSource();
         ref.buffer=audio.createBuffer(1,count,rate);
         ref.buffer.copyToChannel(s.bank.getChannelData(0).subarray((n-1)*rate,(n-1)*rate+count),0);
@@ -191,19 +191,19 @@ try {
         if (!(error<.0001 && peak(.16*rate,count)>.05 && !peak(count+.01*rate)))
           throw Error('Tap on pad '+n+' failed at '+rate+' Hz, RMS error '+error);
       }
-    },rate);
-    console.log('All 20 taps and pre-loop lifts played the full recording once at',rate,'Hz.');
+    },{rate,song});
+    console.log(song,notes.length,'taps and pre-loop lifts played the full recording once at',rate,'Hz.');
 
     // Hold one vowel through a dip and a drain. Record the same complete
     // chord on the other channel just before the flower's moving filter.
-    const dip=await page.evaluate(async rate=>{
+    const dip=await page.evaluate(async ({rate,song})=>{
       const {ObbySpeakers}=await import('./obby-speakers.mjs');
       const audio=new OfflineAudioContext(2,rate*3,rate);
       const channels=audio.createChannelMerger(2), out=audio.createGain();
       out.connect(channels,0,0);
       channels.connect(audio.destination);
       const s=new ObbySpeakers({audio,ready:true,positionedOutput:()=>out});
-      await s.prepare();
+      await s.prepare(song);
       const dry={y:3.14,water:2.55}, wet={y:2.4,water:2.55};
       s.strike(1,dry,1);
       s.voices.get(1).gain.connect(channels,0,1);
@@ -218,21 +218,21 @@ try {
       const held=x=>rms(x.subarray(rate,1.4*rate));
       return {before:rms(delta.subarray(0,.7*rate)),after:rms(delta.subarray(2.5*rate)),
         db:20*Math.log10(held(mix)/held(ref)),peak:mix.reduce((p,v)=>Math.max(p,Math.abs(v)),0)};
-    },rate);
+    },{rate,song});
     assert.ok(dip.before<.0001 && dip.after<.0001 && Number.isFinite(dip.db) && dip.db<-6 && dip.peak<1,JSON.stringify(dip));
     console.log('Held chord dropped',(-dip.db).toFixed(1),'dB underwater and recovered at',rate,'Hz.');
 
-    const stress=await page.evaluate(async rate=>{
+    const stress=await page.evaluate(async ({rate,song})=>{
       const {ObbySpeakers}=await import('./obby-speakers.mjs');
-      const {STONES}=await import('./obby.mjs');
+      const {stonesFor}=await import('./obby.mjs'), stones=stonesFor({song});
       const audio=new OfflineAudioContext(2,rate*3,rate);
       const stereo=audio.createChannelMerger(2), out=audio.createGain();
       out.connect(stereo,0,0);
       stereo.connect(audio.destination);
       const s=new ObbySpeakers({audio,ready:true,positionedOutput:()=>out},.5);
-      await s.prepare();
+      await s.prepare(song);
       const hit=n=>{
-        s.strike(n,STONES[n-1],1);
+        s.strike(n,stones[n-1],1);
         const v=s.voices.get(n);
         v.blend.connect(stereo,0,1);
         return v;
@@ -249,7 +249,7 @@ try {
           play([1,11,90,.4],[2,3,58]);
           held=s.voices.get(11)===lead && s.holding(11);
         }],
-        [1.83,()=>play([1,11,90,.4])],          // only "just" remains
+        [1.83,()=>play([1,11,90,.4])],          // only pad eleven remains
         [2.1,()=>{hit(7);s.clear();}],          // a hit in the reset frame
       ];
       const turns=events.map(([t,act])=>audio.suspend(t).then(()=>{act();return audio.resume();}));
@@ -258,7 +258,7 @@ try {
         Math.round(from*rate),Math.round(to*rate)).reduce((max,x)=>Math.max(max,Math.abs(x)),0);
       return {held,short:peak(0,.1,.8)>.05 && peak(0,.86,.91)===0,early:peak(1,0,1.1),full:peak(0,0,3),chord:peak(1,1.5,1.8),
         solo:peak(1,1.97,2.08),reset:peak(0,2.15,3),tail:peak(1,2.2,3),left:s.voices.size};
-    },rate);
+    },{rate,song});
     assert.ok(stress.held && stress.short && stress.early===0 && stress.full<1 &&
       stress.chord>.01 && stress.solo>.01 && !stress.reset && !stress.tail && !stress.left,JSON.stringify(stress));
     console.log('Tap, re-strike, shared pad, two pads and mid-attack reset passed at',rate,'Hz.');

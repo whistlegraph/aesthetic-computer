@@ -66,6 +66,7 @@ export const SYMBOLS = {
   rocket: ['..ooooo.....', '.okkkkkoorr.', 'rocckccocrrk', '.okkkkkoorr.', '..nnnnnng...', '..##..gg....', '.##.........', '............'],
   railgun: ['............', 'gg######gggg', '##cccccccccc', '..######gggg', '..##........', '.##.........', '............', '............'],
   shotgun: ['............', 'ww########gg', 'www#######..', '.www..ww....', '..ww..ww....', '...w........', '............', '............'],
+  campfire: ['....a....','..a.aa.a.','..aaaaaa.','..ayyyya.','.aykykyya','.ayyyayya','..aaaaaa.','wwwwwwwww','ooow.wwww'],
   butterfly: ['...yyy...', 'yy.yky.yy', 'y.yyyyy.y', 'y..y.y..y', '.yyy.yyy.', 'y..yyy..y', 'yyy#.#yyy', '...#.#...', '...###...'],
   soccer: ['...kkk...', '.ooogooo.', '.oogkgoo.', 'kogkkkgok', 'kogkkkgok', 'kookkkook', '.ogooogo.', '.kgooogk.', '...ggg...'],
   trophy: ['.yyyyyyy.', 'yyoyyygyy', 'y.yyyyg.y', 'yyoyyygyy', '..yyyyg..', '....y....', '...yyy...', '..yyyyy..'],

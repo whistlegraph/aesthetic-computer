@@ -1,6 +1,6 @@
 import { HZ } from './world.mjs';
 import { addLoad, gripLoad, landingKick, loadSpring, padLoad } from './obby-spring.mjs';
-import { STONES, OBBY_BUTTON, heldPads, padStrength, padImpact, padVolume,
+import { stonesFor, OBBY_BUTTON, heldPads, padStrength, padImpact, padVolume,
   stoneAt, settledStones, riseTick, RISE_MS } from './obby.mjs';
 
 // Inputs predict only our own foot. The room still owns everyone else's
@@ -26,8 +26,8 @@ export class PadPlayback {
     this.next=0;
     this.timed=false;
   }
-  press(now) {
-    this.sfx.obbySpeakers.prepare();
+  press(now,song) {
+    this.sfx.obbySpeakers.prepare(song);
     if (!this.sfx.ready || now-this.pressed<300) return;
     this.sfx.obby('press',OBBY_BUTTON);
     this.pressed=now;
@@ -44,7 +44,7 @@ export class PadPlayback {
     let row=null, spring;
     const key=n || prior[1], anchor=run.springs?.[key];
     if (n) {
-      const stone=STONES[n-1], place=stoneAt(stone,run,tick);
+      const stone=stonesFor(run)[n-1], place=stoneAt(stone,run,tick);
       const strength=padStrength(stone,place,p), impact=padImpact(before);
       const foot=padLoad(stone,place,p);
       // Pulling up moves one rider's weight from their hands to their feet.
@@ -57,7 +57,7 @@ export class PadPlayback {
     } else {
       if (!p.onGround) row=[this.seat,key,null];
       if (anchor && prior[2]!=null) {
-        const stone=STONES[key-1];
+        const stone=stonesFor(run)[key-1];
         let load=anchor[1]>1 ? addLoad(anchor.slice(1,4),padLoad(stone,stoneAt(stone,run,tick),before),-1) : undefined;
         if (p.obbyGrip?.n===key) load=addLoad(load,gripLoad(stone,p.obbyGrip));
         spring=loadSpring(anchor,tick,HZ,load);
@@ -76,7 +76,7 @@ export class PadPlayback {
   receive(run,{tick,seat,ack,life,rate=1,now=performance.now(),roomTick=tick}) {
     if (!run) { if (this.run) this.clear(); return; }
     if (tick<=this.tick) return;
-    this.sfx.obbySpeakers.prepare();
+    this.sfx.obbySpeakers.prepare(run.song);
     const same=this.run?.startedAt===run.startedAt;
     if (!same) {
       const press=now-this.pressed>4000 && tick-run.startedAt<HZ/2;
@@ -102,8 +102,8 @@ export class PadPlayback {
     if (last && roomTick-tick<HZ/2) {
       const struck=new Set();
       const play=(who,n,at,strength,impact)=>{
-        const finish=who===seat && seat>=0 && run.winner===seat && run.summitAt===at && n===STONES.length;
-        const place=stoneAt(STONES[n-1],run,at);
+        const finish=who===seat && seat>=0 && run.winner===seat && run.summitAt===at && n===stonesFor(run).length;
+        const place=stoneAt(stonesFor(run)[n-1],run,at);
         if (who===seat && predicted && (this.pending || predicted.row?.[1]===n)) {
           struck.add(n);
           if (finish) this.sfx.obby('crown',place,n,strength);
@@ -134,27 +134,27 @@ export class PadPlayback {
   }
   rise(run,tick,last,rate,roomTick) {
     const sfx=this.sfx;
-    if (this.next>=STONES.length) return;
+    if (this.next>=stonesFor(run).length) return;
     // Film can set a different date or stop its simulation entirely.
     this.timed=rate===1 && run.riseAt!=null &&
       Math.abs(run.riseAt-sfx.musicClock()-(riseTick(run,0)-roomTick)*1000/HZ)<2000;
     if (!this.timed) {
       const n=settledStones(run,tick);
       if (last && sfx.ready && roomTick-tick<HZ/2 && n>this.next && n>settledStones(last,this.tick))
-        sfx.obby('rise',stoneAt(STONES[n-1],run,tick),n);
+        sfx.obby('rise',stoneAt(stonesFor(run)[n-1],run,tick),n);
       this.next=Math.max(this.next,n);
     }
   }
   // Keep scheduling between packets. Compensate for the device's output
   // latency and skip missed beats without quantizing a player's attack.
   schedule(now) {
-    if (!this.timed || this.next>=STONES.length || !this.sfx.ready) return;
+    if (!this.timed || this.next>=stonesFor(this.run).length || !this.sfx.ready) return;
     const {run,sfx}=this, clock=sfx.musicClock();
     const lead=sfx.audio.currentTime-sfx.speakerTime(now);
-    while (this.next<STONES.length) {
+    while (this.next<stonesFor(run).length) {
       const i=this.next, delay=(run.riseAt+i*RISE_MS-clock)/1000-lead;
       if (delay>.18) break;
-      if (delay>=-.025) sfx.obby('rise',stoneAt(STONES[i],run,riseTick(run,i)),i+1,1,0,Math.max(0,delay));
+      if (delay>=-.025) sfx.obby('rise',stoneAt(stonesFor(run)[i],run,riseTick(run,i)),i+1,1,0,Math.max(0,delay));
       this.next++;
     }
   }

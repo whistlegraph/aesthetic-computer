@@ -643,7 +643,7 @@ function pressWallStone(x,y) {
     bowlTurn:liveBowl()?.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})});
   // A touch on a stone can precede the usual input that wakes sound.
   if (sent && (stone==='obby' || stone==='flower' || stone==='saber' || stone==='rocket' || stone==='flying-heads' || stone==='jungle') && !sfx.ready) void sfx.wake();
-  if (sent && stone==='obby') padPlayback.press(performance.now());
+  if (sent && stone==='obby') padPlayback.press(performance.now(),snapshot?.obbySong);
   if (sent && (stone==='saber' || stone==='rocket')) tapWalk = tapShot = null;
   if (sent && stone === 'flower') {
     flowerPressUntil = performance.now()+2500;
@@ -11251,7 +11251,7 @@ function step(now, xr) {
     bowlScheme: (then || liveBowl())?.bowlScheme,
     readyStone, jungleDoor: snapshot?.jungleDoor || 0, jungleDoorOpened: snapshot?.jungleDoorOpened || 0, mission: snapshot?.mission || null,
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: then ? then.obby : livePads || snapshot?.obby,
-    obbyTick: then ? tick : padTick,
+    obbySong: (then || snapshot)?.obbySong, obbyTick: then ? tick : padTick,
     padSpeakers: sfx.obbySpeakers.frame(connected && !then && livePads,padTick),
     trainingTick:(then || snapshot)?.tick, trainingPulse:!then && now-trainingCueAt<700,
     pilotOwnsScheme:!!myEye && (then || snapshot)?.training?.eye===myEye,

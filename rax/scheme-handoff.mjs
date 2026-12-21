@@ -31,7 +31,7 @@ export function playingScheme(m) {
 const roundFields = [
   'tick','phase','until','winner','eventId','wave','waveChangedAt','openingWaveAt',
   'headsRound','headsOwed','headAt','headId','headQueue','bossOwed','drones','flower','lastFlower',
-  'practiceDrone','trainingSpawn','nextPracticeDrone','trainingSupplyAt',
+  'obbySong','practiceDrone','trainingSpawn','nextPracticeDrone','trainingSupplyAt',
   'lastWash','washedWrist','waveItems','backwash','paintFlights','bikes','bikeId','skim','looseSkims','nextSkim',
 ];
 const progressFields = ['kills','deaths','bops','combo','pending','best','pop','moves','entryUntil','sideDroneStowed',
@@ -68,7 +68,7 @@ function capture(room, now) {
   const m = room.match;
   const ball = m.bowlBall?.checkpoint();
   // The guns return on the last hit, while the defeated flower is still falling.
-  if (!playingScheme(m) && !m.loot?.length && !m.flower?.clearedBy &&
+  if (!playingScheme(m) && m.obbySong!=='fire' && !m.loot?.length && !m.flower?.clearedBy &&
       !m.waves && m.stageScheme !== 'tower-trampoline' &&
       !ball?.scores && !ball?.bops && !m.officePatrol.phase) return;
   const players = [];

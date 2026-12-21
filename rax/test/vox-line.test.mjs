@@ -214,3 +214,38 @@ test('the voice cache bounds concurrent renders and releases audio on eviction a
   voices.close();
   assert.equal((await voices.clip(last.audio.slice(4))), null);
 });
+
+test('only the verified seated @alexf can use his configured chat voice', async t => {
+  const saved=process.env;
+  process.env={...saved};
+  t.after(()=>{process.env=saved;});
+  const calls=[];
+  const chat=createChatVoices(async (url,options)=>{
+    calls.push({url,...options});
+    return Response.json({audio:'c3RvY2s=',audio_base64:'dm9pY2U=',alignment});
+  });
+  t.after(()=>chat.close());
+  const message={seat:0,handle:'AlexF',text};
+  process.env.ELEVENLABS_API_KEY='test-key';
+  delete process.env.ALEXF_ELEVENLABS_VOICE_ID;
+  const say=async (m,handle)=>{
+    const line=await chat.request(m,undefined,handle).line;
+    assert.deepEqual(line.words,voiceFrom(reply).words);
+    assert.match(line.audio,/^vox\//);
+    return (await chat.clip(line.audio.slice(4))).toString();
+  };
+  assert.equal(await say(message,'AlexF'),'stock');
+  process.env.ALEXF_ELEVENLABS_VOICE_ID='test-voice';
+  assert.equal(await say(message),'stock');
+  assert.equal(await say({...message,name:'AlexF',handle:null},'AlexF'),'stock');
+  assert.equal(await say({...message,seat:-1},'AlexF'),'stock');
+  assert.equal(await say({...message,source:'tiktok-host'},'AlexF'),'stock');
+  assert.equal(await say(message,'other'),'stock');
+  assert.equal(await say(message,'AlexF'),'voice');
+  assert.equal(await say(message,'AlexF'),'voice');
+  const direct=calls.filter(c=>c.url.includes('api.elevenlabs.io'));
+  assert.equal(direct.length,1);
+  assert.ok(direct[0].url.endsWith('/test-voice/with-timestamps'));
+  assert.equal(direct[0].headers['xi-api-key'],'test-key');
+  assert.equal(JSON.parse(direct[0].body).text,text);
+});

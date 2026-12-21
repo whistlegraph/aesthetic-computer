@@ -84,8 +84,8 @@ test('Studio stock speech shares a capped render and falls back locally without 
   assert.deepEqual((await a.line).words.map(w=>w.w),['Hello']);
   assert.equal((await voices.clip(a.voiceId)).toString(),'abc');
   await voices.request({...row,studio:false}).line;
-  await voices.request({...row,source:'youtube',text:'Again'}).line;
-  await voices.request({...row,source:'twitch',text:'Hey'}).line;
+  await voices.request({...row,source:'youtube',name:'YouTube @jeffrey',text:'Again'}).line;
+  await voices.request({...row,source:'twitch',name:'Twitch @jeffrey',text:'Hey'}).line;
   assert.deepEqual(fallback,['Hello','Again','Hey']);
   assert.equal(calls.length,2);
   assert.equal(calls[0].provider,'eleven');

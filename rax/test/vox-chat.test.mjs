@@ -16,18 +16,23 @@ async function waitFor(check) {
 }
 
 test('a room hears its players and guests once each, in the voice the server selects', async t => {
+  const env=process.env;
+  process.env={...env,ELEVENLABS_API_KEY:'test-key',ALEXF_ELEVENLABS_VOICE_ID:'test-personal'};
+  t.after(()=>{process.env=env;});
   const requests = [], clients = [], gate = Promise.withResolvers();
   const remote = 'https://art.aesthetic.computer/tts-cache/jeffrey/test.mp3';
   const app = createRaxServer({
     prefix: '/rax', guests: true, listHandles: async () => [], resolveHandleColors: async () => null,
     verifyIdentity: async handle => ({ handle, sub: 'test:' + handle }),
-    sayFetch: async (_, { body }) => {
+    sayFetch: async (url, { body }) => {
       const request = JSON.parse(body);
       requests.push(request);
       if (requests.length === 1) await gate.promise; // the first render is the slowest
-      const chars = [...request.from];
+      const chars = [...(request.from ?? request.text)];
       const alignment = { characters: chars, character_start_times_seconds: chars.map((_, i) => i * .1),
         character_end_times_seconds: chars.map((_, i) => (i + 1) * .1) };
+      if (url.endsWith('/test-personal/with-timestamps'))
+        return Response.json({audio_base64:Buffer.from('personal').toString('base64'),alignment});
       return { ok: true, json: async () => request.provider === 'jeffrey' ? { url: remote, alignment }
         : { audio: Buffer.from(request.voice).toString('base64'), alignment } };
     },
@@ -63,7 +68,7 @@ test('a room hears its players and guests once each, in the voice the server sel
   nova.send(say);
   nova.send(say); // rate limited
   keeper.send(say);
-  guest.send({ ...say, text: 'hello fuck there' });
+  guest.send({ ...say, handle:'alexf', verifiedHandle:'alexf', text: 'hello fuck there' });
   await waitFor(() => guest.said.length === 3 && requests.length === 3);
   assert.equal(guest.voiced.length, 0, 'speech synthesis never holds back text');
   assert.equal(requests.filter(r => r.provider === 'jeffrey').length, 1);
@@ -118,6 +123,14 @@ test('a room hears its players and guests once each, in the voice the server sel
   assert.equal(other.said[0].text, masked);
   assert.equal(other.voiced[0].text, masked);
   assert.equal(requests.at(-1).from, masked);
+
+  const alex=await enter('alexf','elsewhere');
+  alex.send(say); // A forged handle on the packet cannot override the account.
+  await waitFor(()=>alex.voiced.length);
+  assert.equal(requests.at(-1).text,'hello there');
+  assert.equal(alex.said[0].handle,'alexf');
+  assert.equal(await (await fetch('http://'+host+'/rax/'+alex.voiced[0].audio)).text(),'personal');
+  assert.ok(!JSON.stringify(alex.voiced).includes('test-personal'));
 });
 
 test('a missing or throwing filter drops the line before chat and voice, then chat recovers', async t => {

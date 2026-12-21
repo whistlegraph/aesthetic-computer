@@ -1389,7 +1389,7 @@ export class Match {
   pressObby(seat) {
     if (this.bowlScheme || !this.slab?.ship || this.stageScheme !== 'practice' ||
         !atObby(this.seats[seat]?.player)) return false;
-    this.obby = new Obby(this.tick,this.now());
+    this.obby = new Obby(this.tick,this.now(),this.obbySong);
     return true;
   }
   setLoot(ids) {
@@ -2870,6 +2870,8 @@ export class Match {
     }
     if (this.obby && this.tick >= this.obby.until) {
       const won=this.obby.summitAt!=null;
+      // A timeout retries the same score. Only the first summit advances the room.
+      if (won) this.obbySong=this.obby.song==='fire' ? 'imab' : 'fire';
       this.obby=null;
       if (won && !this.competitive) this.popWings();
     }
@@ -4029,7 +4031,8 @@ export class Match {
       ...(this.nadeEffects.length ? { nadeEffects: this.nadeEffects.slice() } : {}),
       ...(this.stageScheme ? { stageScheme: this.stageScheme, ...(this.waves ? { waveChangedAt: this.waveChangedAt } : {}), ...(this.openingWaveAt !== null ? { schemeStartTick: this.openingWaveAt } : {}) } : {}),
       ...(this.officePatrol.phase ? {officePatrol:this.officePatrol.snapshot()} : {}),
-      ...(this.obby ? {obby:this.obby.snapshot(this.seats)} : {}),
+      ...(this.obby ? {obby:this.obby.snapshot(this.seats)} :
+        this.obbySong==='fire' ? {obbySong:this.obbySong} : {}),
       ...(this.balloons ? { balloons: this.balloons.snapshot() } : {}),
       ...(this.trampoline ? { trampoline: this.trampoline.snapshot() } : {}),
       ...(this.cuts.length ? { cuts: this.cuts } : {}), // ✂️ (cuts.mjs: each a box and the tick it is gone from)

@@ -8,6 +8,7 @@ import { padOutline, padPoint, padRide, padTop } from './obby-shapes.mjs';
 import { addLoad, gripLoad, landingKick, loadSpring, padLoad, springPose } from './obby-spring.mjs';
 import { carryGrip } from './obby-grip.mjs';
 import { bankButton, atButton } from './bank-stone.mjs';
+import { obbyScore } from './stone-glyphs.mjs';
 import { BPM } from './object-language.mjs';
 
 // Half a radian to the right of north leaves the silvered tiles intact.
@@ -40,29 +41,29 @@ export function wingPrize(items,p) {
   }
   return best;
 }
-// @jeffrey's Notepat hook in pop/imab/melody.json, one note per mark.
-export const MELODY = Object.freeze([
-  60,67,60,60,60, 60,72,60,60,60,
-  67,65,64,62, 64,64,62,60,60,60,
-]);
-export const padHz = n => 440*2**((MELODY[n-1]-69)/12);
+export const MELODY = obbyScore().melody;
+export const padHz = (n,song) => 440*2**((obbyScore(song).melody[n-1]-69)/12);
 
 // Keep the first flower entirely above the flat court, even at full sway.
 // The next few jumps spiral out as they clear the bank.
 const outerTrack = 9.2;
-export const STONES = MELODY.map((_,i) => {
+const spiral = melody => melody.map((_,i) => {
   const angle = bearing - .32 - i*2*Math.PI/perTurn;
   const nx = Math.sin(angle), nz = Math.cos(angle);
   const track = Math.min(outerTrack,7.9+.33*i);
   const x = track*nx, z = track*nz;
-  const y = (i+1)*rise, summit = i === MELODY.length-1;
-  const climb = i/(MELODY.length-1), heat = Math.min(1, Math.max(0,(i-5)/10));
+  const y = (i+1)*rise, summit = i === melody.length-1;
+  const climb = i/(melody.length-1), heat = Math.min(1, Math.max(0,(i-5)/10));
   const radius = summit ? 2.25 : 2.11-.42*climb;
   const sway = summit ? 0 : .06+.85*climb**1.65;
   const speed = 2*Math.PI/((6-3.4*climb)*HZ);
-  const outline = padOutline(i,radius,angle-Math.PI/2-Math.PI/perTurn);
+  const outline = padOutline(i,radius,angle-Math.PI/2-Math.PI/perTurn,summit);
   return {x,y,z,n:i+1,angle,nx,nz,track,radius,heat,sway,speed,summit,outline};
 });
+
+export const STONES = spiral(MELODY);
+const fireStones = spiral(obbyScore('fire').melody);
+export const stonesFor = run => run?.song==='fire' ? fireStones : STONES;
 
 // The resting speaker hangs 55 cm below the ink. Lift the bottom five
 // steps with the pool and taper back to the fixed upper spiral. The
@@ -115,8 +116,8 @@ export const riseTick = (run,i) => first(run)+i*stagger(run);
 export const OBBY_IDLE_SECONDS = 30;
 // 'until' is the end of the animation. Give climbers the full idle
 // interval before the first stone moves or loses its collision surface.
-const fold = press+travel+(STONES.length-1)*retreat;
-const lifetime = OBBY_IDLE_SECONDS*HZ+fold;
+const fold = run => press+travel+(stonesFor(run).length-1)*retreat;
+const lifetime = run => OBBY_IDLE_SECONDS*HZ+fold(run);
 const clamp = t => Math.max(0,Math.min(1,t));
 const ease = t => t*t*(3-2*t);
 
@@ -124,7 +125,7 @@ const ease = t => t*t*(3-2*t);
 // Keep it quiet during a normal jump between stones. Zero means folding.
 export function obbyResetSeconds(run,tick) {
   if (!run || run.summitAt!=null || run.hanging || tick>=run.until || run.steps.some(([, ,at])=>at!=null)) return null;
-  const left = run.until-fold-tick;
+  const left = run.until-fold(run)-tick;
   if (run.steps.length && left>(OBBY_IDLE_SECONDS-1)*HZ) return null;
   return Math.min(OBBY_IDLE_SECONDS, Math.max(0, Math.ceil(left/HZ)));
 }
@@ -152,7 +153,7 @@ export function spikeRise(run,tick) {
   return dry*(run.summitAt==null ? stoneRise(run,tick,0) : ease(clamp(1-(tick-run.summitAt)/travel)));
 }
 export function settledStones(run, tick) {
-  return run ? Math.max(0, Math.min(STONES.length, 1+Math.floor(phase(run,tick)))) : 0;
+  return run ? Math.max(0, Math.min(stonesFor(run).length, 1+Math.floor(phase(run,tick)))) : 0;
 }
 
 // All visitors and all commands in a tick share one set of moving walls.
@@ -161,8 +162,8 @@ export function obbyWalls(walls, run, tick) {
   const count = settledStones(run,tick);
   if (!count) return walls;
   let entry = cache.get(walls);
-  if (entry?.count !== count || entry.tick !== tick || entry.start !== run.startedAt || entry.springs!==run.springs || entry.floodAt!==run.floodAt) {
-    entry = {count,tick,start:run.startedAt,springs:run.springs,floodAt:run.floodAt,walls:[...walls,...STONES.slice(0,count).map(s=>stoneBox(s,run,tick))]};
+  if (entry?.count !== count || entry.tick !== tick || entry.song !== run.song || entry.start !== run.startedAt || entry.springs!==run.springs || entry.floodAt!==run.floodAt) {
+    entry = {count,tick,song:run.song,start:run.startedAt,springs:run.springs,floodAt:run.floodAt,walls:[...walls,...stonesFor(run).slice(0,count).map(s=>stoneBox(s,run,tick))]};
     cache.set(walls,entry);
   }
   return entry.walls;
@@ -175,7 +176,7 @@ function foothold(p, count, run, tick) {
   const n = p.obbyRide?.[0] || (lift && feet<(floatingSteps+1)*rise
     ? Math.max(1,1+Math.round((feet-rise-lift)/(rise-lift/floatingSteps))) : Math.round(feet/rise));
   if (n < 1 || n > count) return 0;
-  const pad=stoneBox(STONES[n-1],run,tick);
+  const pad=stoneBox(stonesFor(run)[n-1],run,tick);
   return overLedge(pad,p) && Math.abs(feet-padTop(pad,p))<=.03 ? n : 0;
 }
 
@@ -235,7 +236,7 @@ export function spikeHit(before,p,run,tick,visit) {
 // local prediction and for checkpoints saved before the wall kept a score.
 export function visitedPads(run) {
   let marks=run.visited || 0;
-  for (const [,n] of run.steps) if (STONES[n-1]) marks|=1<<(n-1);
+  for (const [,n] of run.steps) if (stonesFor(run)[n-1]) marks|=1<<(n-1);
   return marks;
 }
 
@@ -244,7 +245,7 @@ export function visitedPads(run) {
 export function climberPads(run) {
   const scores=new Map(run.scores);
   for (const [seat,n] of run.steps) {
-    if (STONES[n-1]) scores.set(seat,(scores.get(seat) || 0) | (1<<(n-1)));
+    if (stonesFor(run)[n-1]) scores.set(seat,(scores.get(seat) || 0) | (1<<(n-1)));
   }
   return scores;
 }
@@ -252,7 +253,7 @@ export function climberPads(run) {
 // A visit owns its foothold and score. The wall belongs to the round.
 export class Obby {
   static restore(run, seats, pausedMs = 0) {
-    const game = new Obby(run.startedAt);
+    const game = new Obby(run.startedAt,undefined,run.song);
     game.until = run.until;
     game.visited = visitedPads(run);
     game.springs = run.springs;
@@ -271,9 +272,10 @@ export class Obby {
       if (seats[i]) game.steps.set(seats[i], {n, landed, strength, air:landed == null});
     return game;
   }
-  constructor(tick,epoch) {
+  constructor(tick,epoch,song) {
+    this.song=song==='fire' ? 'fire' : 'imab';
     this.startedAt = tick;
-    this.until = tick+lifetime;
+    this.until = tick+lifetime(this);
     this.steps = new WeakMap();
     this.scores = new WeakMap();
     this.visited = 0;
@@ -290,7 +292,7 @@ export class Obby {
   // Observe the actual movement steps, including a touch and another
   // jump in the same server tick. Only the room can award the summit.
   contact(s,p,tick,before,count=settledStones(this,tick)) {
-    const prior=this.steps.get(s);
+    const stones=stonesFor(this), prior=this.steps.get(s);
     const playing=p?.alive && !p.skyEntry && !p.swimming;
     if (!playing || !p.onGround) {
       if (prior && !prior.air) this.changedAt=tick;
@@ -305,12 +307,12 @@ export class Obby {
       return false;
     }
     if (prior?.n===n && !prior.air) return true;
-    if (n===STONES.length && this.summitAt==null) {
+    if (n===stones.length && this.summitAt==null) {
       this.summitAt=tick;
       this.winner=s;
-      this.until=tick+SCHEME_CELEBRATION+fold;
+      this.until=tick+SCHEME_CELEBRATION+fold(this);
     }
-    const stone=STONES[n-1], centre=stoneAt(stone,this,tick), strength=padStrength(stone,centre,p);
+    const stone=stones[n-1], centre=stoneAt(stone,this,tick), strength=padStrength(stone,centre,p);
     this.steps.set(s,{n,landed:tick,strength});
     const bit=1<<(n-1);
     this.visited|=bit;
@@ -324,7 +326,7 @@ export class Obby {
   }
   step({seats,tick}) {
     if (this.hitTick!==tick) this.hits=this.kicks=null;
-    const count = settledStones(this,tick);
+    const stones=stonesFor(this), count=settledStones(this,tick);
     const loads={};
     let occupied=false;
     for (const s of seats) {
@@ -335,7 +337,7 @@ export class Obby {
         // course open without sounding a note or claiming a new landing.
         const grip=p.obbyGrip;
         if (grip && grip.n<=count) {
-          const stone=STONES[grip.n-1];
+          const stone=stones[grip.n-1];
           s.player=p=carryGrip(p,stoneBox(stone,this,tick),CFG.eyeHeight);
           loads[grip.n]=addLoad(loads[grip.n],gripLoad(stone,grip));
           occupied=true;
@@ -343,10 +345,10 @@ export class Obby {
       }
       // A quiet connection can have no movement commands for several ticks.
       const riding = p?.onGround && p.obbyRide?.[0];
-      if (riding && riding<=count) s.player = p = carryPad(p,stoneBox(STONES[riding-1],this,tick));
+      if (riding && riding<=count) s.player = p = carryPad(p,stoneBox(stones[riding-1],this,tick));
       if (this.contact(s,p,tick,null,count)) {
         occupied=true;
-        const n=this.steps.get(s).n, stone=STONES[n-1];
+        const n=this.steps.get(s).n, stone=stones[n-1];
         // A restored or newly placed player can be standing on a stone
         // before their first movement command supplies a ride transform.
         if (riding!==n) s.player={...p,obbyRide:padRide(stoneBox(stone,this,tick),p)};
@@ -363,7 +365,7 @@ export class Obby {
     this.kicks=null;
     this.springs=springs;
     // Once someone wins, even a second landing or grip can't reopen the course.
-    if (occupied && this.summitAt==null) this.until=tick+lifetime;
+    if (occupied && this.summitAt==null) this.until=tick+lifetime(this);
   }
   snapshot(seats) {
     const steps = [], scores = [];
@@ -382,6 +384,7 @@ export class Obby {
       steps.push(row);
     });
     return {startedAt:this.startedAt, until:this.until, steps, summitAt:this.summitAt,
+      ...(this.song==='fire' && {song:this.song}),
       ...(this.visited && {visited:this.visited}),
       ...(scores.length && {scores}),
       ...(this.floodAt!=null && {floodAt:this.floodAt}),
@@ -403,7 +406,7 @@ export function heldPads(run,players) {
   const down = new Map();
   players?.fill(0);
   for (const [seat,n,at] of run.steps) {
-    if (!STONES[n-1] || at==null) continue;
+    if (!stonesFor(run)[n-1] || at==null) continue;
     if (players) players[n-1]|=1<<seat;
     if (at > (down.get(n) ?? -1)) down.set(n,at);
   }

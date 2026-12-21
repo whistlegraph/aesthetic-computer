@@ -48,6 +48,24 @@ function timed(audio, alignment) {
   return { audio, words, duration: words.at(-1).e };
 }
 
+// This voice has no public /api/say selector. Only the room can match a
+// seated account to it. Keep the key and voice ID off the wire to clients.
+async function alexLine(text,ask,signal,local,voiceId,apiKey) {
+  const endpoint='https://api.elevenlabs.io/v1/text-to-speech/'+encodeURIComponent(voiceId)+'/with-timestamps';
+  const res=await ask(endpoint,{
+    method:'POST',signal,redirect:'error',
+    headers:{'Content-Type':'application/json','xi-api-key':apiKey},
+    body:JSON.stringify({text,model_id:'eleven_v4',voice_settings:{
+      ...chatDelivery,similarity_boost:.85,use_speaker_boost:true,
+    }}),
+  });
+  if (!res.ok) return null;
+  const {audio_base64,alignment}=await res.json();
+  if (typeof audio_base64!=='string' || audio_base64.length>1024*1024) return null;
+  const bytes=Buffer.from(audio_base64,'base64'), voice=timed(local,alignment);
+  return voice && bytes.length ? {voice,bytes} : null;
+}
+
 async function render(text, spec, ask, signal, local) {
   // Legacy /api/say archives every POST but refuses PUT. A rolling release
   // cannot accidentally send a temporary line to the public archive.
@@ -93,12 +111,15 @@ export function createChatVoices(ask, readComment, viewerCharacters = 0) {
     clips.delete(entry.id);
     clearTimeout(entry.timer);
   }
-  function request(message, present = () => true) {
+  function request(message, present = () => true, verifiedHandle) {
     const external = externalChat(message.source);
+    const { ALEXF_ELEVENLABS_VOICE_ID: alexId, ELEVENLABS_API_KEY: apiKey } = process.env;
+    const alex = !message.source && !message.studio && message.seat >= 0 && verifiedHandle?.toLowerCase()==='alexf' &&
+      message.handle===verifiedHandle && !!alexId && !!apiKey;
     const spec = external ? commentLine(message) : chatVoice(message);
     if (external && (!readComment || !spec)) return {};
     const key = external ? JSON.stringify([message.studio ? 'studio' : 'viewer', spec.name, spec.text])
-      : JSON.stringify([spec.provider, spec.voice, message.text]);
+      : JSON.stringify(alex ? ['alexf',alexId,message.text] : [spec.provider,spec.voice,message.text]);
     if (said.has(key)) return { line: said.get(key).line };
     if (closed.signal.aborted) return { line: Promise.resolve(null) };
     if (said.size >= KEPT) {
@@ -110,7 +131,9 @@ export function createChatVoices(ask, readComment, viewerCharacters = 0) {
     said.set(key, entry);
     const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(25000)]);
     const audio = 'vox/' + entry.id;
-    const response = external ? viewer(spec, audio, signal, present, message.studio) : render(message.text, spec, ask, signal, audio);
+    const response = external ? viewer(spec, audio, signal, present, message.studio)
+      : alex ? alexLine(message.text,ask,signal,audio,alexId,apiKey)
+      : render(message.text, spec, ask, signal, audio);
     entry.line = response.catch(() => null).then(result => {
       if (!result || !present() || signal.aborted) {
         forget(key, entry);

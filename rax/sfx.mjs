@@ -1,5 +1,5 @@
 import { takeoffCards, hzOf } from './device.mjs';
-import { STONES, heldPads, padHz, padVolume, speakerDepth, stoneAt } from './obby.mjs';
+import { stonesFor, heldPads, padHz, padVolume, speakerDepth, stoneAt } from './obby.mjs';
 import { ObbySpeakers, harmonyTime } from './obby-speakers.mjs';
 import { FlowerMusic } from './flower-music.mjs';
 import { CALL_SECONDS, ROCKET_CALLS } from './rocket-calls.mjs';
@@ -19,7 +19,7 @@ import { bodyForm, emitter, returnMotion } from './sea-return.mjs';
 // One master gain over every voice and noise, so the world sits level with
 // the prompt's own sounds (2026-11-03). Tune here, not per sound.
 const MASTER = 1.8;
-const PAD_GAIN = .82; // Butterfly speakers and their fallback instrument only.
+const PAD_GAIN = .82; // Whistlegraph speakers and their fallback instrument only.
 // Water layers overlap for seconds at a time. Trim the sources so other
 // sounds sharing the environmental bus keep their level.
 const SURF_GAIN = .5, BREAKER_GAIN = .4, DRAIN_GAIN = .2;
@@ -2891,7 +2891,7 @@ export class Sfx {
       this.voice(112,.26,{place,type:'sine',volume:.14,slide:.42});
     } else {
       const rise = cue === 'rise', finish = cue === 'summit';
-      const hz = padHz(step);
+      const hz = padHz(step,this.obbySpeakers?.song);
       if (finish || cue==='crown') this.voice(hz*.75,1.1,{place,type:'sine',volume:.064*strength,at:.075});
       if (cue==='crown') return;
       const bus=step===1 && !rise ? this.obbySpeakers?.firstKey?.(place)?.filter : null;
@@ -3227,12 +3227,12 @@ export function obbyTones(run,tick,speakers) {
   const sources = [];
   for (const n of heldPads(run).keys()) {
     if (speakers?.holding(n)) continue;
-    const stone = STONES[n-1];
+    const stone = stonesFor(run)[n-1];
     const place=stoneAt(stone,run,tick), {x,y,z}=place;
     const level=padVolume(run,n)*(1-.58*speakerDepth(place));
     sources.push({key:'pad:'+n, kind:'pad', x,y,z,
       wave:stone.heat>.5 ? 'triangle' : 'sine',
-      frequency:()=>padHz(n), gain:()=>PAD_GAIN*(.30-.14*stone.heat)*level});
+      frequency:()=>padHz(n,run.song), gain:()=>PAD_GAIN*(.30-.14*stone.heat)*level});
   }
   return sources;
 }

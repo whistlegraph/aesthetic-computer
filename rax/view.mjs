@@ -47,7 +47,7 @@ import { neonDrawer, trimSign } from './neon.mjs';
 import * as initialEffects from './raxball-effects.mjs';
 import { createDomeDisplay } from './raxball-display.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
-import { OBBY_BUTTON, OBBY_IDLE_SECONDS, STONES, wingDrop, obbyResetSeconds, stoneBox } from './obby.mjs';
+import { OBBY_BUTTON, OBBY_IDLE_SECONDS, stonesFor, wingDrop, obbyResetSeconds, stoneBox } from './obby.mjs';
 import { GRIP, gripPose } from './obby-grip.mjs';
 import { obbySocket, obbyStones } from './obby-stones.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
@@ -4481,7 +4481,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     bowlScheme = null,
     readyStone = null,
-    rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, mission = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
+    rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, mission = null, obby = null, obbySong, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
     members = [], tagMembers = members, departures = [], gibEvent = null, gibLog = null,
     self = null,
@@ -5077,7 +5077,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (deviceFlies) third = deviceOut > DEVICE.eye; // (🎬 the picture is the eye's through the arm's raise and the device's lift, device.mjs BEATS, and the device's from its rise on, out and back)
     // Walking off usually leaves the player's eyes facing away from
     // both hands. Frame the catch without changing their aim or zoom.
-    onRim = g => gripPose(g,obby ? stoneBox(STONES[g.n-1],obby,obbyTick) : STONES[g.n-1]);
+    const pads=stonesFor(obby ?? {song:obbySong});
+    onRim = g => {
+      const pad=pads[g.n-1];
+      return pad ? gripPose(g,obby ? stoneBox(pad,obby,obbyTick) : pad) : null;
+    };
     gripShot = me?.alive && me.obbyGrip && !xr && !camera && !orbit && !docked && !deckIn && !wristIn
       ? onRim(me.obbyGrip) : null;
     if (gripShot) third=true;
@@ -6405,7 +6409,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const reach=Math.min(1.12,1.13*radius/at.depth);
               const push=.64*level*Math.min(1,7/at.depth);
               if (push>.04) warbleSeen.push([at.x,at.y,reach,push]);
-            } : null, items?.find(it=>it.loot==='obby' && it.popAt!=null)?.popAt, volumes, stoneEnabled(bowlScheme, 'obby'));
+            } : null, items?.find(it=>it.loot==='obby' && it.popAt!=null)?.popAt, volumes, stoneEnabled(bowlScheme, 'obby'), obbySong);
         }
         if (tileView) projector.draw(tileMesh,0,0,0,0,0,1,0);
         // 🚧 A cut the room is warned of stands cordoned off, its bars blinking, faster in its last three seconds; when its tick comes what was in it falls away.
@@ -9141,7 +9145,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (held.context?.saber || held.context?.rocketFight)
           duelOffer = saberHint(device,held.context.saber || held.context.rocketFight,!!held.context.rocketFight);
         if (held.context?.soccer) serveOffer = serveHint(device);
-        if (held.context?.obby) obbyOffer = obbyHint(device,held.context.obby);
+        if (held.context?.obby) obbyOffer = obbyHint(device,held.context.obby,obbySong);
         if (held.context?.flyingHeads) headsOffer = headsHint(device);
         if (held.context?.flower) flowerOffer = flowerHint(device,held.context.flower);
         // Sleeping glass hides its cursor. Put the actual control and
@@ -11454,7 +11458,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // Rebuild only when the visible second, pen, task or layout changes.
       const key=JSON.stringify([W,H,x,y,u,width,height,credit,open,objective.name,objective.action,
         objective.progress,objective.count,objective.result,objective.won,objective.pulse,objective.leaders,
-        objective.butterfly?.i,objective.butterfly?.phase,objective.settled,Math.floor((objective.elapsedTicks || 0)/HZ)]);
+        objective.butterfly?.song,objective.butterfly?.i,objective.butterfly?.phase,objective.settled,Math.floor((objective.elapsedTicks || 0)/HZ)]);
       if (schemeInk?.key!==key || schemeInk.collection!==objective.collection) {
         const card=schemeText.schemeDisplay({...objective,credit,width,height,unit:u},scoreBoard.raxballBoard);
         const mesh=model(({rect})=>{
@@ -11490,12 +11494,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const at=hudPack.reserve('obby-reset','tr',w,h);
       if (at) {
         const left=at.x-W/2, top=H/2-at.y;
-        if (obbyClock?.remaining!==remaining || obbyClock.left!==left || obbyClock.top!==top || obbyClock.u!==u) {
+        if (obbyClock?.song!==obby.song || obbyClock?.remaining!==remaining || obbyClock.left!==left || obbyClock.top!==top || obbyClock.u!==u) {
           const color=remaining>10 ? 0x58ffda : remaining>5 ? 0xffd561 : 0xff74b6;
           const mesh=model(({rect:raw,small})=>{
             const rect=flip(raw);
             rect(left,top-h,.000004,w,h,0x0e142e);
-            drawSymbol(rect,'butterfly',left+3*u,top-2*u,u,color,false);
+            drawSymbol(rect,obby.song==='fire' ? 'campfire' : 'butterfly',left+3*u,top-2*u,u,color,false);
             const label=remaining ? 'OBBY RESET' : 'OBBY RESETTING';
             small(label,left+(15+smallWidth(label)/2)*u,top-3*u,0,u,remaining ? 0xe0ebff : color);
             if (remaining) {
@@ -11506,7 +11510,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               rect(left,top-h,.000002,Math.round(w/u*remaining/OBBY_IDLE_SECONDS)*u,2*u,color);
             }
           });
-          obbyClock={remaining,left,top,u,mesh};
+          obbyClock={song:obby.song,remaining,left,top,u,mesh};
         }
         projector.overlay(obbyClock.mesh,W,H);
       }

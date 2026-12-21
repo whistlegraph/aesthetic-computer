@@ -392,6 +392,24 @@ test('a cached bank from the longer climb cannot shift the syllables',async t=>{
   assert.equal(s.strike(n,place,1),false);
 });
 
+test('late downloads cannot replace a new climb or block it with a retry',async t=>{
+  const s=instrument(), pending=[];
+  s.bank=null;
+  t.mock.method(globalThis,'fetch',url=>new Promise(resolve=>pending.push({url,resolve})));
+  const first=s.prepare(), fire=s.prepare('fire'), next=s.prepare();
+  assert.ok(pending[1].url.pathname.endsWith('/sounds/fire.mp3'));
+  const ok={ok:true,arrayBuffer:async()=>new ArrayBuffer(1)};
+  pending[0].resolve(ok);
+  pending[1].resolve({ok:false});
+  await Promise.all([first,fire]);
+  assert.equal(s.bank,null);
+  assert.equal(s.prepare(),next);
+  pending[2].resolve(ok);
+  await next;
+  assert.equal(s.notes.length,STONES.length);
+  assert.equal(s.retryAt,0);
+});
+
 test('loading is shared, a missed attack is never replayed, and failed requests back off',async t=>{
   const s=instrument();
   s.bank=null;

@@ -1,7 +1,7 @@
 import { HZ, seatColor } from './world.mjs';
-import { butterfly, butterflyFrame, engrave, IMAB, penStroke, strokeCut, strokeDuration, strokeFrames } from './stone-glyphs.mjs';
+import { obbyScore, strokeFrame, engrave, IMAB, penStroke, strokeCut, strokeDuration } from './stone-glyphs.mjs';
 import { model, smallGlyphs, smallWidth, tint } from './paint.mjs';
-import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
+import { OBBY_BUTTON, stonesFor, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
 import { band, stonePlane, stonePlug, STONE_INK } from './stone-plug.mjs';
 import { stoneSign } from './neon.mjs';
 import { keyOf } from './texture-keys.mjs';
@@ -39,17 +39,17 @@ function wingHatch(ready) {
 // Keep the original aspect ratio and set the lyric below the feet.
 // Both face the next jump and ride the same spring as the stone.
 // Give the eyes and mouth an extra pixel below the head on small pads.
-const faceOffset=i=>i>=IMAB.length-3 ? .02 : 0;
-const figure=(project,i)=>(u,v,h,mark=i)=>project(.78*u,.14+.78*(v-faceOffset(mark)),h);
-function lyric(quad,project,i,tip) {
-  const text=butterfly[i][0], width=smallWidth(text), pixel=.03;
+const faceOffset=(i,fire)=>!fire && i>=IMAB.length-3 ? .02 : 0;
+const figure=(project,i,fire)=>(u,v,h,mark=i)=>project(.78*u,.14+.78*(v-faceOffset(mark,fire)),h);
+function lyric(quad,{project,text,width,fire},tip) {
+  const pixel=Math.min(.03,1/width);
   const at=(x,y)=>project((x-width/2)*pixel,-.325+y*pixel,tip==null ? 0 : 2);
   let x=0;
   for (const ch of text) {
     const {advance,rects}=smallGlyphs[ch];
     for (const {left,right,y,h} of rects) {
       const a=x+left, b=x+right;
-      const ink=tip==null ? 0x9589b4 : a<=tip && tip<b ? 0xfffbbe : 0xff9bd3;
+      const ink=tip==null ? 0x9589b4 : a<=tip && tip<b ? 0xfffbbe : fire ? 0xffa450 : 0xff9bd3;
       quad(at(a,y),at(b,y),at(b,y+h),at(a,y+h),ink);
     }
     x+=advance;
@@ -58,14 +58,15 @@ function lyric(quad,project,i,tip) {
 
 // Use the same ribbon for the empty groove, moving pen and gold inlay.
 // Thinner cuts keep the eyes separate from each other and the head.
-const strokeWeight=i=>i>=IMAB.length-3 ? .57 : i>=2 && i<=4 ? .79 : 1.04;
-function carving(quad,face,i) {
-  const guide=[IMAB[i]], project=figure(face,i), weight=strokeWeight(i);
+const strokeWeight=(i,fire)=>fire ? (i>=14 && i<=20 || i>=30 ? .56 : .9)
+  : i>=IMAB.length-3 ? .57 : i>=2 && i<=4 ? .79 : 1.04;
+function carving(quad,{paths,project:face,fire},i) {
+  const guide=[paths[i]], project=figure(face,i,fire), weight=strokeWeight(i,fire);
   engrave(quad,project,guide,null,0x685681,false,weight*.8);
   engrave(quad,(u,v)=>project(u,v,.5),guide,0x060618,null,false,weight);
   for (let j=0;j<i;j++) {
-    const prior=figure(face,j);
-    engrave(quad,(u,v)=>prior(u,v,2),[IMAB[j]],paper,null,false,strokeWeight(j));
+    const prior=figure(face,j,fire);
+    engrave(quad,(u,v)=>prior(u,v,2),[paths[j]],paper,null,false,strokeWeight(j,fire));
   }
 }
 
@@ -73,8 +74,8 @@ function carving(quad,face,i) {
 // so it stays legible from a grazing angle across the pool.
 function write(quad,project,frame) {
   if (!frame.phase) return;
-  const cut=strokeCut(frame);
-  engrave(quad,project,[IMAB[frame.i]],rose,null,false,strokeWeight(frame.i),cut);
+  const cut=strokeCut(frame), fire=frame.song==='fire';
+  engrave(quad,project,[obbyScore(frame.song).paths[frame.i]],fire ? ember : rose,null,false,strokeWeight(frame.i,fire),cut);
   if (frame.phase===1) return;
   const [x,y] = penStroke(frame,cut).at(-1);
   for (const [r,h,ink] of [[.042,2,0xca276a],[.027,3,0xfffbbe]])
@@ -83,21 +84,22 @@ function write(quad,project,frame) {
 
 // Read clockwise from the first flower to the sun. The little stones have
 // the same outlines as the platforms, even for the last tiny facial marks.
-function scoreMap({quad,tri,face},visited,players) {
+function scoreMap({quad,tri,face},visited,players,stones,paths,fire) {
+  const spacing=fire ? .65 : 1;
   const point=(x,y,h)=>face(-x,y,h);
   const rect=(x,y,w,h,d,ink)=>quad(point(x,y,d),point(x+w,y,d),
     point(x+w,y+h,d),point(x,y+h,d),ink);
-  for (let i=0;i<STONES.length;i++) {
-    const stone=STONES[i], down=players[i], passed=visited & (1<<i);
-    const a=(i/(STONES.length-1)-.5)*4.88;
+  for (let i=0;i<stones.length;i++) {
+    const stone=stones[i], down=players[i], passed=visited & (1<<i);
+    const a=(i/(stones.length-1)-.5)*4.88;
     const x=.666*Math.sin(a), y=.035+.696*Math.cos(a);
     if (passed) {
-      const stroke=(u,v,h)=>point(1.26*u,.055+1.04*(v-faceOffset(i)),.013+.004*h);
-      engrave(quad,stroke,[IMAB[i]],down ? null : 0xd89a63,0x241d30,false,
-        i>=STONES.length-3 ? .65 : .87);
+      const stroke=(u,v,h)=>point((fire ? 1 : 1.26)*u,.055+1.04*(v-faceOffset(i,fire)),.013+.004*h);
+      engrave(quad,stroke,[paths[i]],down ? null : 0xd89a63,0x241d30,false,
+        fire ? strokeWeight(i,true) : i>=stones.length-3 ? .65 : .87);
     }
     const adjacent=players[i-1] || players[i+1];
-    const r=(down ? adjacent ? .084 : .098 : .071)/stone.radius;
+    const r=spacing*(down ? adjacent ? .084 : .098 : .071)/stone.radius;
     const pad=stone.outline.map(([u,v])=>point(x+r*u,y+r*v,.009));
     const centre=point(x,y,.014);
     const colors=down ? [0x29dabb,0xcffff6,0xcffff6] :
@@ -109,7 +111,7 @@ function scoreMap({quad,tri,face},visited,players) {
     const seats=[];
     for (let bits=down,s=0;bits;bits>>>=1,s++) if (bits&1) seats.push(s);
     const cols=Math.ceil(Math.sqrt(seats.length)), rows=Math.ceil(seats.length/cols);
-    const size=Math.min(.104,(adjacent ? .116 : .19)/cols);
+    const size=spacing*Math.min(.104,(adjacent ? .116 : .19)/cols);
     seats.forEach((seat,j)=>{
       const count=Math.min(cols,seats.length-Math.floor(j/cols)*cols);
       const u=x+(j%cols-count/2)*size, v=y+(rows/2-Math.floor(j/cols)-1)*size;
@@ -120,7 +122,7 @@ function scoreMap({quad,tri,face},visited,players) {
   }
 
   // The highest landing survives a jump, a fall or a player leaving.
-  const score=(32-Math.clz32(visited))+'/'+STONES.length, unit=.03;
+  const score=(32-Math.clz32(visited))+'/'+stones.length, unit=.03;
   let left=.075-smallWidth(score)*unit/2;
   for (const ch of score) {
     for (const r of smallGlyphs[ch].rects)
@@ -132,10 +134,11 @@ function scoreMap({quad,tri,face},visited,players) {
 // Cache the moving ink separately from the room's faces and high score.
 // Two people can draw their strokes without rebuilding the stone.
 function wallStroke(frame) {
-  const point=(u,v,h)=>north.face(-1.26*u,.055+1.04*(v-faceOffset(frame.i)),.021+.004*h);
+  const fire=frame.song==='fire';
+  const point=(u,v,h)=>north.face(-(fire ? 1 : 1.26)*u,.055+1.04*(v-faceOffset(frame.i,fire)),.021+.004*h);
   const cut=strokeCut(frame), path=penStroke(frame,cut);
-  const mesh=model(({quad})=>engrave(quad,point,[IMAB[frame.i]],0xf4ffec,0x29dabb,false,
-    frame.i>=STONES.length-3 ? .65 : 1.1,cut));
+  const mesh=model(({quad})=>engrave(quad,point,[obbyScore(frame.song).paths[frame.i]],0xf4ffec,0x29dabb,false,
+    fire ? strokeWeight(frame.i,true) : frame.i>=IMAB.length-3 ? .65 : 1.1,cut));
   return {mesh,path:path.map(([u,v])=>point(u,v,2))};
 }
 
@@ -153,16 +156,18 @@ function spikeBed({tri,quad}) {
 // Put the head towards the next landing. The summit faces the direction
 // of arrival. A common scale leaves room for the completed figure and nib
 // even at the deepest notch of an irregular rim.
-function stoneFace(stone,i) {
-  const next=STONES[i+1] ?? stone, from=stone.summit ? STONES[i-1] : stone;
+function stoneFace(stone,i,stones,score,fire) {
+  const next=stones[i+1] ?? stone, from=stone.summit ? stones[i-1] : stone;
   const yaw=Math.atan2(next.x-from.x,next.z-from.z), dx=Math.sin(yaw), dz=Math.cos(yaw);
   const inner=Math.min(...stone.outline.map(([x,z])=>Math.hypot(x,z)));
   const size=inner*1.63;
   const project=(u,v,h)=>[size*(-dz*u+dx*v),.012+.005*h,size*(dx*u+dz*v)];
-  return {project,figure:figure(project,i),yaw,size,width:smallWidth(butterfly[i][0])};
+  const text=score.marks[i][0];
+  return {project,figure:figure(project,i,fire),yaw,size,text,width:smallWidth(text),
+    fire,paths:score.paths,pose:fire ? flame : wings};
 }
 
-const mint=0x8bfbe2, rose=0xff80c7, paper=0xfff1b2, blue=0x342a59;
+const ember=0xff903a, mint=0x8bfbe2, rose=0xff80c7, paper=0xfff1b2, blue=0x342a59;
 const vinyl=keyOf('fn:vinyl:128');
 const clamp=t=>Math.min(1,Math.max(0,t));
 const ease=t=>clamp(t)**2*(3-2*clamp(t));
@@ -211,18 +216,18 @@ function cone({quad,tri},stone,ink,level) {
     tri(dome[(j+1)%dome.length],dome[j],[0,h-.11,0],[ink,ink,paper]);
 }
 
-function slab(stone,i,project) {
-  const ink=stone.summit ? gold : stone.heat>.54 ? 0xe274ae : 0x58baba;
+function slab(stone,i,face) {
+  const ink=stone.summit ? gold : face.fire ? blend(0xe04833,0xffad37,stone.heat) : stone.heat>.54 ? 0xe274ae : 0x58baba;
   return model(mesh=>{
     shell(mesh,stone,ink);
     cone(mesh,stone,tint(ink,.55),0);
-    carving(mesh.quad,project,i);
-    lyric(mesh.quad,project,i);
+    carving(mesh.quad,face,i);
+    lyric(mesh.quad,face);
   });
 }
 
-function keyLight(stone) {
-  const ink=rose, base=0x63336a, white=0xfffadd;
+function keyLight(stone,fire) {
+  const ink=fire ? ember : rose, base=0x63336a, white=0xfffadd;
   const ring=(s,y)=>rim(stone,s,y);
   const lit=model(({quad})=>{
     band(quad,ring(.926,.004),ring(1.005,-.01),[ink,ink,white,white]);
@@ -261,14 +266,15 @@ function keyLight(stone) {
 const pinkLight=[1,.14,.54], amberLight=[1,.54,.17], warmWhite=[1,.89,.68];
 function padLight(volumes,stone,face,pose,frame,down,level) {
   const {eye}=volumes.camera;
+  const color=face.fire ? amberLight : pinkLight;
   const {x,y,z,pitch,roll}=pose, {n,radius}=stone;
   const distance=Math.hypot(eye.x-x,eye.y-y,eye.z-z);
   if (!down && !frame?.phase && (eye.y<y || distance>12 || volumes.quality>=2)) return;
   const world=lightTransform(x,y,z,0,pitch,1,roll);
   if (down) {
     const lamp=world([0,-.66,0]);
-    volumes.beam(lamp,world([0,-Math.min(y,3.6),0]),.27*radius,.81*radius,pinkLight,.39+.14*level,n);
-    if (eye.y<y-.42) volumes.glint(lamp,.75*radius,pinkLight,.68);
+    volumes.beam(lamp,world([0,-Math.min(y,3.6),0]),.27*radius,.81*radius,color,.39+.14*level,n);
+    if (eye.y<y-.42) volumes.glint(lamp,.75*radius,color,.68);
   }
   if (eye.y<y-.25 || distance>24) return;
   function path(points,color,width,power,i=n-1) {
@@ -282,12 +288,12 @@ function padLight(volumes,stone,face,pose,frame,down,level) {
   }
   // Only lit ribbons scatter. A dark groove never projects a future mark.
   if (volumes.quality<2 && distance<12)
-    for (let i=0;i<n-1;i++) path(IMAB[i],amberLight,.084,down ? .28 : .13,i);
+    for (let i=0;i<n-1;i++) path(face.paths[i],amberLight,.084,down ? .28 : .13,i);
   if (frame?.phase) {
-    const tip=path(penStroke(frame),pinkLight,.124,.74);
+    const tip=path(penStroke(frame),color,.124,.74);
     const pulse=volumes.still ? .5 : .5+.5*Math.sin(4*volumes.time+n);
     volumes.glint(tip,face.size*(.18+.05*pulse),warmWhite,.88);
-    if (down && distance<10) volumes.beam(tip,[tip[0],tip[1]+.84,tip[2]],.19,.43,pinkLight,.27,n+32);
+    if (down && distance<10) volumes.beam(tip,[tip[0],tip[1]+.84,tip[2]],.19,.43,color,.27,n+32);
   }
 }
 
@@ -338,8 +344,29 @@ function wings(flap) {
   return poses[index]={mesh,outlines};
 }
 
-function flight(draw,volumes,flap,x,y,z,yaw,pitch,scale,roll) {
-  const {mesh,outlines}=wings(flap);
+// The log and face stay still as the three tips flicker independently.
+const flames=[];
+function flame(pulse) {
+  const index=Math.round(32*clamp(pulse));
+  if (flames[index]) return flames[index];
+  const outlines=[];
+  const mesh=model(({quad})=>{
+    const project=(u,v,h)=>{
+      const tip=clamp((v-.19)/.26)**2, wave=Math.sin(8*u+index/7);
+      return [-u+.042*tip*wave,v+.09*tip*wave,h*.004];
+    };
+    for (const [i,path] of obbyScore('fire').paths.entries()) {
+      const ink=i>=21 ? paper : i>=14 ? gold : ember;
+      if (i>=8 && i<=13) outlines.push({points:path.map(([u,v])=>project(u,v,0)),color:amberLight});
+      for (const side of [-1,1])
+        engrave(quad,(u,v,h)=>project(u,v,side*(h+1)),[path],ink,0x37152e,false,strokeWeight(i,true));
+    }
+  });
+  return flames[index]={mesh,outlines};
+}
+
+function flight(draw,volumes,pose,flap,x,y,z,yaw,pitch,scale,roll) {
+  const {mesh,outlines}=pose(flap);
   draw(mesh,x,y,z,yaw,pitch,scale,roll);
   if (!volumes || volumes.quality>=2 || scale<.2) return;
   const {eye}=volumes.camera;
@@ -356,10 +383,10 @@ function flight(draw,volumes,flap,x,y,z,yaw,pitch,scale,roll) {
   }
 }
 
-// Bake the resting butterfly into pad coordinates once. A tilted gold
-// stone can then carry the entire drawing until the wings lift off.
-function restingWings(face) {
-  const mesh=wings(0).mesh.slice();
+// Bake the resting drawing into pad coordinates once so it can tilt
+// with the gold stone until it lifts off.
+function restingFigure(face) {
+  const mesh=face.pose(0).mesh.slice();
   for (let j=0;j<mesh.length;j+=6) {
     const [x,,z]=face.project(-mesh[j],mesh[j+1],0);
     mesh[j]=x;
@@ -369,15 +396,15 @@ function restingWings(face) {
   return mesh;
 }
 
-const summit=STONES.at(-1), hatch=.78;
-function takeOff(draw,volumes,face,age,left) {
+const hatch=.78;
+function takeOff(draw,volumes,face,summit,age,left) {
   const t=age-hatch;
   if (t<=0 || left<=0) return;
   const lift=ease((t-.12)/.62), fly=ease((t-1)/3);
   const a=face.yaw-1.35*fly, d=5.3*ease(t/.55)+6*fly;
   const size=(face.size+1.85*lift+3.4*fly)*ease(left/.48);
   const flap=(.47-.43*Math.cos(t*9.5))*lift;
-  flight(draw,volumes,flap,summit.x+d*Math.sin(a),summit.y+.03+(2.3+.21*Math.sin(t*5))*lift+6*fly,
+  flight(draw,volumes,face.pose,flap,summit.x+d*Math.sin(a),summit.y+.03+(2.3+.21*Math.sin(t*5))*lift+6*fly,
     summit.z+d*Math.cos(a),a+.22*Math.sin(t*2.4),Math.PI/2*(1-lift),size,.14*Math.sin(t*3));
 }
 
@@ -415,7 +442,7 @@ function release(draw,volumes,stone,face,place,t,left) {
   const scale=face.size*(1+.65*lift)*ease((1.58-t)/.55)*ease(left/.4);
   const flap=(.48-.42*Math.cos(11*t+stone.n))*lift;
   const a=stone.angle-1.22*u, d=(stone.track+place.shift)*(1-.64*u);
-  flight(draw,volumes,flap,Math.sin(a)*d,y+.03+2.12*lift+4.2*u,Math.cos(a)*d,
+  flight(draw,volumes,face.pose,flap,Math.sin(a)*d,y+.03+2.12*lift+4.2*u,Math.cos(a)*d,
     face.yaw-2.6*u,Math.PI/2*(1-lift),scale,.26*Math.sin(t*5)*lift);
 }
 
@@ -434,9 +461,9 @@ export function padStrokes() {
     }
     const prior=last;
     last=Math.max(last,tick);
-    for (const {n} of STONES) {
+    for (const {n} of stonesFor(run)) {
       if (!held.has(n)) { heads.delete(n); continue; }
-      const length=strokeDuration(n);
+      const length=strokeDuration(n,run.song);
       let from=speakers?.get(n)?.position;
       if (from==null) {
         // The newest foot needn't be the first. Keep drawing when a
@@ -447,7 +474,7 @@ export function padStrokes() {
       }
       const position=still ? length : Math.min(length,Math.max(0,from));
       heads.set(n,position);
-      frames.set(n,butterflyFrame(n,position));
+      frames.set(n,strokeFrame(n,position,still,run.song));
     }
     return frames;
   };
@@ -455,30 +482,40 @@ export function padStrokes() {
 
 export function obbyStones(texture) {
   const plain=north.plug(texture);
+  const courses=new Map();
+  return (draw,run,tick,still,lights,speakers,pressure,popAt,volumes,enabled=true,nextSong)=>{
+    if (!enabled) return draw(plain,0,0,0);
+    const song=run?.song ?? nextSong ?? 'imab';
+    if (!courses.has(song)) courses.set(song,course(texture,song));
+    return courses.get(song)(draw,run,tick,still,lights,speakers,pressure,popAt,volumes);
+  };
+}
+
+function course(texture,song) {
+  const stones=stonesFor({song}), score=obbyScore(song), fire=song==='fire';
   const ready=north.plug(texture,({quad,mark})=>
-    engrave(quad,(u,v)=>mark(-1.4*u,1.18*v+.115),IMAB,STONE_INK,null,false,.8));
-  stoneSign('obby',north.plane,[ready],[ready],{pitch:.075});
-  const drawHatch=wingHatch(ready), gem=crystal(), players=new Uint16Array(STONES.length);
-  const faces=STONES.map(stoneFace);
+    engrave(quad,(u,v)=>mark(-(fire ? 1.18 : 1.4)*u,1.18*v+.115),score.paths,STONE_INK,null,false,.8));
+  stoneSign('obby',north.plane,[ready],[ready],{pitch:.075,...(fire && {ink:ember,bulbs:0xe84e22})});
+  const drawHatch=wingHatch(ready), gem=crystal(), players=new Uint16Array(stones.length);
+  const faces=stones.map((stone,i)=>stoneFace(stone,i,stones,score,fire));
   const strokes=padStrokes();
   let bed,wall;
-  return (draw,run,tick,still,lights,speakers,pressure,popAt,volumes,enabled = true) => {
-    if (!enabled || !run || popAt!=null) {
+  return (draw,run,tick,still,lights,speakers,pressure,popAt,volumes) => {
+    if (!run || popAt!=null) {
       if (wall) { strokes(null,tick); wall=null; }
-      if (!enabled) return draw(plain,0,0,0);
       if (popAt!=null) return drawHatch(draw,tick-popAt,still);
       return draw(ready,0,0,0);
     }
     const held=heldPads(run,players), visited=visitedPads(run);
     if (wall?.visited!==visited || players.some((bits,i)=>bits!==wall.players[i]))
-      wall={visited,players:players.slice(),mesh:north.plug(texture,m=>scoreMap(m,visited,players))};
+      wall={visited,players:players.slice(),mesh:north.plug(texture,m=>scoreMap(m,visited,players,stones,score.paths,fire))};
     const frames=strokes(run,tick,held,still,speakers);
     north.press((mesh,x,y,z)=>{
       draw(mesh,x,y,z);
       for (const frame of frames.values()) {
         if (!frame.phase) continue;
         const marks=faces[frame.i].wall ??= [];
-        const mark=marks[Math.round(strokeFrames[frame.i]*frame.phase)] ??= wallStroke(frame);
+        const mark=marks[Math.round(score.frames[frame.i]*frame.phase)] ??= wallStroke(frame);
         draw(mark.mesh,x,y,z);
         if (!volumes || volumes.quality>=2) continue;
         let last;
@@ -494,8 +531,8 @@ export function obbyStones(texture) {
     if (rise===1 || (!still && rise>0)) draw(bed ??= model(spikeBed),0,-.75*(1-rise),0);
 
     const win=run.summitAt!=null && !still, age=(tick-run.summitAt)/HZ, left=(run.until-tick)/HZ;
-    for (let i=0;i<STONES.length;i++) {
-      const stone=STONES[i], face=faces[i];
+    for (let i=0;i<stones.length;i++) {
+      const stone=stones[i], face=faces[i];
       const {angle,track,radius,n}=stone;
       // The cascade follows the room's actual loss of footholds. Idle
       // resets still fold quietly, and reduced motion has no debris.
@@ -509,7 +546,7 @@ export function obbyStones(texture) {
       if (t<=0 || (still && t<1)) break;
       const pose=stoneAt(stone,run,tick);
       const {x,y,z,shift,pitch=0,roll=0}=pose;
-      face.slab ??= slab(stone,i,face.project);
+      face.slab ??= slab(stone,i,face);
       if (t<1) {
         const a=angle+.38*(1-t), r=(track+shift)*(.76+.24*t);
         const start=Math.max(.96,obbyWater(run,tick)+.14);
@@ -521,12 +558,12 @@ export function obbyStones(texture) {
       const place=mesh=>pitch || roll ? draw(mesh,x,y,z,0,pitch,1,roll) : draw(mesh,x,y,z);
       const down=held.has(n), voice=down && speakers?.get(n);
       // A wave of completed drawings runs down the spiral before it opens.
-      const finished=win && age>hatch+.071*(STONES.length-n);
+      const finished=win && age>hatch+.071*(stones.length-n);
       if (finished) {
         place(face.gold ??= model(m=>shell(m,stone,gold)));
         if (!stone.summit) {
-          if (pitch || roll) place(face.resting ??= restingWings(face));
-          else draw(wings(0).mesh,x,y+.025,z,face.yaw,Math.PI/2,face.size);
+          if (pitch || roll) place(face.resting ??= restingFigure(face));
+          else draw(face.pose(0).mesh,x,y+.025,z,face.yaw,Math.PI/2,face.size);
         }
       } else place(face.slab);
 
@@ -534,7 +571,7 @@ export function obbyStones(texture) {
       if (volumes && !finished) padLight(volumes,stone,face,pose,frame,down,voice?.level ?? 0);
       if (!finished && frame?.phase) {
         const marks=face.strokes ??= [];
-        const mark=marks[Math.round(strokeFrames[i]*frame.phase)] ??= model(({quad})=>
+        const mark=marks[Math.round(score.frames[i]*frame.phase)] ??= model(({quad})=>
           write(quad,(u,v,h)=>face.figure(u,v,h+2),frame));
         place(mark);
       }
@@ -542,10 +579,10 @@ export function obbyStones(texture) {
       // those letters across pen positions.
       if (!finished && frame) {
         const tip=Math.floor(frame.phase*face.width), words=face.words ??= [];
-        place(words[tip] ??= model(({quad})=>lyric(quad,face.project,i,tip)));
+        place(words[tip] ??= model(({quad})=>lyric(quad,face,tip)));
       }
       if (down) {
-        const key=face.key ??= keyLight(stone);
+        const key=face.key ??= keyLight(stone,fire);
         place(key.lit);
         lights?.push([key.spill,x,0,z]);
         if (!volumes) lights?.push(pitch || roll ? [key.rays,x,y,z,0,pitch,roll] : [key.rays,x,y,z,0]);
@@ -559,7 +596,7 @@ export function obbyStones(texture) {
       if (stone.summit && run.summitAt==null && !run.steps.some(([,step])=>step===n))
         draw(gem,x,y+1.4+(still ? 0 : .1*Math.sin(tick/22)),z,still ? 0 : tick/45);
     }
-    if (win) takeOff(draw,volumes,faces.at(-1),age,left);
+    if (win) takeOff(draw,volumes,faces.at(-1),stones.at(-1),age,left);
     return frames;
   };
 }

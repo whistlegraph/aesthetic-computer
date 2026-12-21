@@ -217,8 +217,8 @@ test('harder falls excite the plate and edge hits ring brighter at the point of 
   assert.deepEqual([4,0,-7,-25].map(vy=>padImpact({vy})),[0,0,.5,1]);
   function strike(level,speed,sung=false) {
     const calls=[],bus={};
-    Sfx.prototype.padStrike.call({ready:true,obbySpeakers:{bank:sung},
-      positionedOutput:p=>{assert.equal(p,STONES[0]);return bus;},
+    Sfx.prototype.padStrike.call({ready:true,audio:{currentTime:0},obbySpeakers:{bank:sung},
+      effectOutput:p=>{assert.equal(p,STONES[0]);return bus;},
       voice:(hz,d,opts)=>calls.push({...opts,hz,d}), noise:(d,opts)=>calls.push({...opts,d})},
       STONES[0],261,level,speed);
     assert.ok(calls.every(c=>c.bus===bus && !c.at));

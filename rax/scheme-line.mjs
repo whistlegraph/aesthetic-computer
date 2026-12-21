@@ -2,8 +2,8 @@ import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { THEME } from './highlight.mjs';
 import { glyphs } from './chunky-font.mjs';
 import { HZ, SCHEME_LEAD, SCHEME_CELEBRATION } from './world.mjs';
-import { atObby, climberPads, visitedPads, STONES } from './obby.mjs';
-import { butterflyFrame } from './stone-glyphs.mjs';
+import { atObby, climberPads, visitedPads, stonesFor } from './obby.mjs';
+import { strokeFrame } from './stone-glyphs.mjs';
 import { raxballBoard } from './raxball-board.mjs';
 import { atRack, duelCount, SABERS, ROCKET_BUTTON } from './raxette.mjs';
 import { FLOWER_COUNT, flowerStage, flowerTitle } from './freaky-flower.mjs';
@@ -28,11 +28,11 @@ export function schemeHeadline(run, result, heldGun) {
 
 // The first summit wins. Until then, compare the highest landing, then
 // the number of different stones played. A tie gets one shared rank.
-function obbyLeaders(scores,winner,seat,members) {
+function obbyLeaders(scores,winner,seat,members,stones) {
   const leaders=[];
   for (const [id,bits] of scores) {
     const high=32-Math.clz32(bits);
-    if (!STONES[high-1]) continue;
+    if (!stones[high-1]) continue;
     let pads=0;
     for (let b=bits;b;b&=b-1) pads++;
     const member=members.find(m=>m.seat===id);
@@ -50,26 +50,27 @@ function obbyLeaders(scores,winner,seat,members) {
 // The stones are shared, but the score follows the person doing the jump.
 export function obbyObjective(run,seat,player,tick=Infinity,still=false,members=[],strokes) {
   if (!run || seat < 0 || !player?.alive) return null;
+  const stones=stonesFor(run);
   const [,n=0,landed] = run.steps.find(([s])=>s===seat) || [];
   const summit=run.summitAt!=null;
-  const won=summit ? run.winner===seat : n===STONES.length && run.predicted!==seat;
+  const won=summit ? run.winner===seat : n===stones.length && run.predicted!==seat;
   if (summit && tick-run.summitAt>=SCHEME_CELEBRATION) return null;
-  if (n ? !STONES[n-1] : !won && !player.obbyGrip && !atObby(player)) return null;
-  const scores=climberPads(run), leaders=obbyLeaders(scores,run.winner,seat,members);
+  if (n ? !stones[n-1] : !won && !player.obbyGrip && !atObby(player)) return null;
+  const scores=climberPads(run), leaders=obbyLeaders(scores,run.winner,seat,members,stones);
   // At the wall follow the room until your first landing. The final
   // card shows the winner's drawing, including any gaps in their route.
-  const step=summit ? STONES.length : n;
+  const step=summit ? stones.length : n;
   const start=summit ? run.steps.find(([,k,t])=>k===step && t!=null)?.[2] : landed;
   const marks=scores.get(summit ? run.winner : seat) ?? visitedPads(run);
   // A lift reveals your saved gold mark, even if another rider is
   // still drawing on the same stone.
   const settled=start==null ? marks : marks & ~(1<<(step-1));
   const active=start!=null ? strokes?.get(step) : null;
-  const butterfly=active ?? (step ? butterflyFrame(step,start==null ? 0 : (tick-start)/HZ,still)
-    : {i:-1,phase:0,syllable:''});
-  return {name:'OBBY', progress:step+'/'+STONES.length, count:0, won, butterfly, settled, leaders,
+  const butterfly=active ?? (step ? strokeFrame(step,start==null ? 0 : (tick-start)/HZ,still,run.song)
+    : {i:-1,phase:0,syllable:'',...(run.song && {song:run.song})});
+  return {name:'OBBY', progress:step+'/'+stones.length, count:0, won, butterfly, settled, leaders,
     syllable:butterfly.syllable || null,
-    action:won ? 'Summit' : summit ? 'Complete' : n ? STONES[n-1].y.toFixed(1)+' m' : 'Climb the spiral'};
+    action:won ? 'Summit' : summit ? 'Complete' : n ? stones[n-1].y.toFixed(1)+' m' : 'Climb the spiral'};
 }
 
 export function flowerCollection(collection) {
@@ -156,7 +157,8 @@ const row = (spans, scale) => ({spans, unit:scale, font:regular,
 // Leave room for the next jump. Keep the leader and, when possible, the
 // local climber on screen even in a full room. Ranks stay room-wide.
 function obbyCard({progress,action,won,butterfly,syllable,leaders,width,height,unit}) {
-  const theme=themes.OBBY, pink=0xff9bd3;
+  const stones=stonesFor(butterfly), fire=butterfly.song==='fire';
+  const theme=fire ? {...themes.OBBY,icon:'campfire'} : themes.OBBY, pink=fire ? 0xffac62 : 0xff9bd3;
   const available=Math.floor(width/unit), h=Math.floor(height/unit);
   const measure=text=>lineWidth([{text}],regular)-1;
   const name=p=>p.own ? 'You' : p.name;
@@ -165,8 +167,8 @@ function obbyCard({progress,action,won,butterfly,syllable,leaders,width,height,u
     while (text && measure(text+'.')>room) text=text.slice(0,-1);
     return text ? text+'.' : '';
   };
-  const best=p=>STONES[p.high-1].y.toFixed(1)+'m';
-  const title=span(won ? 'WON ' : 'OBBY ',theme.title), score=span(progress,theme.score);
+  const best=p=>stones[p.high-1].y.toFixed(1)+'m';
+  const title=span(won ? 'WON ' : fire ? 'FIRE ' : 'OBBY ',theme.title), score=span(progress,theme.score);
   const word=span(syllable || butterfly.syllable,pink);
   if (available<121 || h<36) {
     // A short split screen has just two text lines.

@@ -8,13 +8,13 @@ const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { STAGE, STAGE_HALF, CFG, HZ, MAX_PLAYERS, seatColor, SCHEME_CELEBRATION, roofBoxes, move, eyeHeightOf, overLedge } = await import('../world.mjs');
 const { Match } = await import('../match.mjs');
-const { OBBY_BUTTON, STONES, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, stoneRise, stoneFoldAt, settledStones,
+const { OBBY_BUTTON, STONES, stonesFor, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, stoneRise, stoneFoldAt, settledStones,
   WING_POP_TICKS, speakerDepth, obbyWater, spikeRise,
   obbyWalls, atObby, obbyStep, stoneAt, stoneBox, heldPads, visitedPads, padHz, padStrength, padVolume, obbyResetSeconds } = await import('../obby.mjs');
 const { SERVE } = await import('../bowl-soccer.mjs');
 const { bowlLevel } = await import('../bowl-ship.mjs');
 const { WINGS } = await import('../wings.mjs');
-const { IMAB, L8LY, padGlyph, butterfly, butterflyFrame, engrave, penStroke, strokeDuration } = await import('../stone-glyphs.mjs');
+const { IMAB, L8LY, obbyScore, padGlyph, butterfly, butterflyFrame, engrave, penStroke, strokeDuration } = await import('../stone-glyphs.mjs');
 const { smallGlyphs, smallWidth } = await import('../paint.mjs');
 const { Sfx, obbyTones, fallDepth } = await import('../sfx.mjs');
 const { GRIP, gripPose, carryGrip } = await import('../obby-grip.mjs');
@@ -816,6 +816,62 @@ function finishWithPartner(equipped=false) {
   assert.equal(bag.z,OBBY_BUTTON.z);
   return {match,seat,other,visitor,partner,id:bag.id};
 }
+
+test('winning advances the room to Alex’s 32 marks, a timeout retries, then Butterfly returns',()=>{
+  const {match,seat,visitor}=finishWithPartner();
+  assert.equal(match.snapshot().obbySong,'fire');
+  for (let i=0;i<WING_POP_TICKS;i++) match.step();
+  const press=()=>{
+    Object.assign(visitor.player,start,{obbyRide:undefined,vy:0,alive:true,skyEntry:false});
+    assert.ok(match.pressObby(seat));
+    assert.equal(match.obby.song,'fire');
+  };
+  press();
+  match.tick=match.obby.until-1;
+  match.step();
+  assert.equal(match.obby,null);
+  press();
+  const render=obbyStones(), score=obbyScore('fire');
+  const stones=stonesFor(match.obby);
+  assert.equal(stones.length,32);
+  assert.equal(score.marks.length,stones.length);
+  match.tick+=7*HZ;
+  assert.equal(match.walls.filter(w=>w.obby).length,32);
+  for (const [i,stone] of stones.entries()) {
+    const {n}=stone;
+    const at=stoneAt(stone,match.obby,match.tick+1);
+    Object.assign(visitor.player,{x:at.x,y:at.y+CFG.eyeHeight,z:at.z,onGround:true,obbyRide:undefined});
+    match.step();
+    const run=match.snapshot().obby;
+    assert.equal(run.song,'fire');
+    assert.equal(run.winner,stone.summit ? seat : undefined);
+    assert.equal(visitedPads(run)>>>0,2**n-1);
+    assert.equal(obbyTones(run,match.tick)[0].frequency(),padHz(n,'fire'));
+    const frames=render(()=>{},run,match.tick,true);
+    const card=obbyObjective(run,seat,visitor.player,match.tick,true,[],frames);
+    assert.equal(card.progress,n+'/32');
+    assert.equal(card.syllable,score.marks[i][0]);
+    assert.equal(card.leaders[0].pads,n);
+    assert.deepEqual(penStroke(card.butterfly),score.paths[i]);
+    assert.ok(!stone.summit || n===32);
+  }
+  const final=JSON.parse(JSON.stringify(match.snapshot().obby));
+  const restored=Obby.restore(final,match.seats).snapshot(match.seats);
+  assert.equal(restored.song,'fire');
+  assert.equal(restored.visited>>>0,0xffffffff);
+  assert.equal(restored.winner,seat);
+  assert.equal(obbyObjective(restored,seat,visitor.player,match.tick).syllable,'ry');
+  const meshes=[];
+  render(mesh=>meshes.push(mesh),restored,match.tick+HZ,false);
+  assert.ok(meshes.length>32 && meshes.every(m=>m.every(Number.isFinite)));
+  match.tick=match.obby.until-1;
+  match.step();
+  for (let i=0;i<WING_POP_TICKS;i++) match.step();
+  Object.assign(visitor.player,start,{obbyRide:undefined,vy:0,alive:true,skyEntry:false});
+  assert.ok(match.pressObby(seat));
+  assert.equal(stonesFor(match.obby),STONES);
+  assert.equal(match.snapshot().obby.song,undefined);
+});
 
 test('the engraved butterfly retracts into the socket, leaves a hole and comes back',()=>{
   const render=obbyStones();

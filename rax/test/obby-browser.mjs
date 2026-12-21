@@ -308,7 +308,8 @@ async function pressStone(app,browser,climbRoute) {
         assert.ok(Math.abs(await ratio.jsonValue()-soft[1])<.001);
       }
       for (const page of [actor,viewer]) {
-        const {visited,scores}=await page.evaluate(()=>raxDebug().obby);
+        const {visited,scores,song}=await page.evaluate(()=>raxDebug().obby);
+        assert.equal(song,undefined);
         assert.equal(visited,3);
         assert.deepEqual(scores,[[seat,1],[partner,2]]);
       }
@@ -488,7 +489,9 @@ async function pressStone(app,browser,climbRoute) {
     },start);
   const again=match.obby.startedAt;
   for (const page of [actor,viewer]) {
-    const {visited,scores}=await page.evaluate(()=>raxDebug().obby);
+    const {visited,scores,song}=await page.evaluate(()=>raxDebug().obby);
+    assert.equal(song,'fire');
+    await page.waitForFunction(()=>raxSfx.obbySpeakers.song==='fire' && raxSfx.obbySpeakers.notes.length===32);
     assert.equal(visited || 0,0);
     assert.equal(scores,undefined);
   }

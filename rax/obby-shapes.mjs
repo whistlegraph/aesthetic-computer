@@ -31,8 +31,10 @@ const outlines = [
   star(12,.79),                                                // sun
 ];
 
-export function padOutline(i,radius,heading) {
-  const profile = outlines[i];
+// The longer climb adds twelve sparks before the summit sun.
+const sparks=Array.from({length:12},(_,i)=>star(5+i,.69+.04*Math.sin(i)));
+export function padOutline(i,radius,heading,summit=i===outlines.length-1) {
+  const profile = summit ? outlines.at(-1) : i<outlines.length-1 ? outlines[i] : sparks[i-outlines.length+1];
   return profile.map((reach,j)=>{
     const a = heading-turn*j/profile.length;
     return [radius*reach*Math.sin(a),radius*reach*Math.cos(a)];

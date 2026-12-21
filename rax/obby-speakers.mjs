@@ -1,11 +1,18 @@
-import { MELODY, STONES, heldPads, padHz, stoneAt, padVolume, speakerDepth } from './obby.mjs';
+import { stonesFor, heldPads, padHz, stoneAt, padVolume, speakerDepth } from './obby.mjs';
 import { BPM } from './object-language.mjs';
-import { attackDelay, strokeDuration, voiceMillis } from './stone-glyphs.mjs';
+import { obbyScore, attackDelay, strokeDuration, voiceMillis } from './stone-glyphs.mjs';
 import { HZ } from './world.mjs';
 
-// The middle number is the Notepat melody, which the syllable itself is
-// sung on (sounds/bake-imab.mjs). The softer pair sings the other two parts.
+// The middle number is the lead. The softer pair sings the other two
+// parts, in B for Alex's recording and C for Jeffrey's Notepat melody.
 const voicings = {
+  47: [3,4,5], // F# B D#
+  49: [4,6,5], // F# C# A#
+  51: [4,5,6], // B D# F#
+  54: [4,6,5], // B F# D#
+  56: [4,5,6], // E G# B
+  58: [4,5,6], // F# A# C#
+  59: [5,8,6], // D# B F#
   60: [3,4,5], // G C E
   62: [4,6,5], // G D B
   64: [4,5,6], // C E G
@@ -105,9 +112,9 @@ export function sungPeriod(x,at,period) {
 }
 
 // Where one syllable's second of sound holds its vowel: [first sample, length, cycles].
-export function heldLoop(x,i,rate) {
-  const period=rate/padHz(i+1), cycles=loopCycles(period,2*voicings[MELODY[i]][1]);
-  const word=voiceMillis(i)/1000, rough=Math.round(cycles*period);
+export function heldLoop(x,i,rate,song) {
+  const period=rate/padHz(i+1,song), cycles=loopCycles(period,2*voicings[obbyScore(song).melody[i]][1]);
+  const word=voiceMillis(i,song)/1000, rough=Math.round(cycles*period);
   // A quick tap (an eighth of a second) has to be up before the first repeat.
   // On lift the word goes on from the loop, so leave it a tenth of a second of ending.
   let last=Math.round((attackDelay+word)*rate);
@@ -119,14 +126,14 @@ export function heldLoop(x,i,rate) {
   return [vowelLoop(x,from,to-size,size,Math.round(.075*rate)),size,cycles];
 }
 
-function note(audio,bank,i) {
+function note(audio,bank,i,song) {
   const rate=bank.sampleRate, buffer=audio.createBuffer(1,rate,rate);
   const x=buffer.getChannelData(0);
   x.set(bank.getChannelData(0).subarray(i*rate,(i+1)*rate));
 
-  const hz=padHz(i+1);
-  const [a,melody,b]=voicings[MELODY[i]];
-  const [first,size,cycles]=heldLoop(x,i,rate);
+  const hz=padHz(i+1,song);
+  const [a,melody,b]=voicings[obbyScore(song).melody[i]];
+  const [first,size,cycles]=heldLoop(x,i,rate,song);
   const loopEnd=(first+size)/rate;
   const level=rms(x.subarray(first,first+size));
   const base=hz/(2*melody);
@@ -136,14 +143,16 @@ function note(audio,bank,i) {
   // fundamental, from the AesthetiVox vowel kept after the word.
   const harmony=audio.createBuffer(1,Math.round(rate/base),rate);
   const out=harmony.getChannelData(0);
-  const under=vowelWave(x,.976*rate,rate/hz,out.length,2*a,3);
-  const over=vowelWave(x,.976*rate,rate/hz,out.length,2*b,3);
+  // Keep the analysis window inside the last 40 ms, even on B2.
+  const radius=Math.min(3,Math.floor(.020*hz));
+  const under=vowelWave(x,.976*rate,rate/hz,out.length,2*a,radius);
+  const over=vowelWave(x,.976*rate,rate/hz,out.length,2*b,radius);
   // A thin octave over the melody, as a treble line sits on a choir.
-  const sheen=vowelWave(x,.976*rate,rate/hz,out.length,4*melody,3);
+  const sheen=vowelWave(x,.976*rate,rate/hz,out.length,4*melody,radius);
   const scale=Math.min(5,level/(rms(under)||1));
   for (let j=0;j<out.length;j++) out[j]=scale*(.17*under[j]+.15*over[j]+.08*sheen[j]);
 
-  const end=Math.round((attackDelay+voiceMillis(i)/1000)*rate);
+  const end=Math.round((attackDelay+voiceMillis(i,song)/1000)*rate);
   x.fill(0,end);
   return {buffer,harmony,end:end/rate,loopStart:first/rate,loopEnd,
     speed:hz/sungHz,harmonySpeed:harmony.duration*base,level:Math.min(1,level*4.4)};
@@ -167,7 +176,7 @@ export function harmonyTime(sfx,vowel) {
   return audible+(Math.ceil(earliest/unit)*unit-clock)/1000;
 }
 
-// One second of @jeffrey's voice per Whistlegraph stroke.
+// One second of recorded voice per Whistlegraph stroke.
 // Measure before panning so someone across the bowl
 // sees the same cone excursion as the person who landed on the stone.
 const frames = 60;
@@ -177,7 +186,7 @@ function coneLevel(energy,count) {
 
 export function coneLevels(buffer) {
   const samples=buffer.getChannelData(0), rate=buffer.sampleRate;
-  const levels=new Float32Array(STONES.length*frames);
+  const levels=new Float32Array(Math.round(buffer.duration)*frames);
   for (let i=0; i<levels.length; i++) {
     const start=Math.round(i*rate/frames), end=Math.min(samples.length,Math.round((i+1)*rate/frames));
     let energy=0;
@@ -214,28 +223,42 @@ export class ObbySpeakers {
     this.wet=hall;
     this.voices=new Map();
     this.notes=[];
+    this.song='imab';
+    this.generation=0;
   }
 
   // The switch gives us the whole rise to load the bank. Keep the normal
   // struck note if the connection is slow, never play a late syllable.
-  prepare() {
+  prepare(song='imab') {
+    if (this.song!==song) {
+      this.clear();
+      this.generation++;
+      this.song=song;
+      this.notes=[];
+      this.levels=this.bank=this.loading=null;
+      this.retryAt=0;
+    }
     const audio=this.sfx.audio;
     if (!audio || this.bank || this.retryAt>Date.now()) return;
+    const generation=this.generation;
     return this.loading ??= (async()=>{
       try {
-        const response=await fetch(new URL('./sounds/imab-pop.mp3',import.meta.url));
+        const score=obbyScore(song);
+        const response=await fetch(new URL('./sounds/'+score.bank,import.meta.url));
         if (!response.ok) throw Error('Obby samples unavailable');
         const bank=await audio.decodeAudioData(await response.arrayBuffer());
-        if (bank.numberOfChannels!==1 || Math.abs(bank.duration-STONES.length)>.05)
+        // A slow fetch from a previous round must never replace this singer.
+        if (this.generation!==generation) return;
+        if (bank.numberOfChannels!==1 || Math.abs(bank.duration-score.marks.length)>.05)
           throw Error('Obby samples do not match this score');
         this.levels=coneLevels(bank);
         // Decode and shape the loops during the rise, never on a footfall.
-        this.notes=STONES.map((_,i)=>note(audio,bank,i));
+        this.notes=score.marks.map((_,i)=>note(audio,bank,i,song));
         this.bank=bank;
       } catch {
-        this.retryAt=Date.now()+15000;
+        if (this.generation===generation) this.retryAt=Date.now()+15000;
       } finally {
-        this.loading=null;
+        if (this.generation===generation) this.loading=null;
       }
     })();
   }
@@ -348,18 +371,18 @@ export class ObbySpeakers {
     for (const [n,at] of heldPads(run)) {
       // A corrected lift can arrive while a short tap is still ringing.
       if (this.holding(n) || (this.voices.size>=8 && !this.voices.has(n))) continue;
-      this.play(n,stoneAt(STONES[n-1],run,tick),padVolume(run,n),Math.max(0,(tick-at)/HZ));
+      this.play(n,stoneAt(stonesFor(this)[n-1],run,tick),padVolume(run,n),Math.max(0,(tick-at)/HZ));
     }
   }
 
   strike(n,place,strength) {
-    if (!this.bank || !this.sfx.ready || !STONES[n-1]) return false;
+    if (!this.bank || !this.sfx.ready || !stonesFor(this)[n-1]) return false;
     return this.play(n,place,strength);
   }
 
   play(n,place,strength,joinAt) {
     const a=this.sfx.audio;
-    const key=this.notes[n-1] ??= note(a,this.bank,n-1);
+    const key=this.notes[n-1] ??= note(a,this.bank,n-1,this.song);
     const joining=joinAt!=null;
     const offset=Math.min(joinAt ?? 0,key.loopStart);
     this.release(n);
@@ -417,7 +440,7 @@ export class ObbySpeakers {
     if (!run || !this.sfx.ready) { this.clear(); return null; }
     const t=this.sfx.audio.currentTime;
     if (this.flower) {
-      const place=stoneAt(STONES[0],run,tick);
+      const place=stoneAt(stonesFor(this)[0],run,tick);
       this.dampen(place);
       moveSpeaker(this.flower.pan,place,t);
     }
@@ -425,14 +448,14 @@ export class ObbySpeakers {
     const now=this.sfx.speakerTime(performance.now());
     const active=new Map();
     for (const [n,v] of this.voices) {
-      if (n!==1) moveSpeaker(v.pan,stoneAt(STONES[n-1],run,tick),t);
+      if (n!==1) moveSpeaker(v.pan,stoneAt(stonesFor(this)[n-1],run,tick),t);
       if (v.released) continue;
       const age=now-v.start;
       // During output latency keep the cone still, with no synthesized
       // attack ahead of the word.
       const {loopStart,level}=this.notes[n-1];
       // The pen can still be moving after the voice reaches the loop.
-      const position=Math.min(strokeDuration(n),(v.joinAt ?? 0)+Math.max(0,age));
+      const position=Math.min(strokeDuration(n,this.song),(v.joinAt ?? 0)+Math.max(0,age));
       if (age<0) { active.set(n,{age:0,position,level:0}); continue; }
       const i=(n-1)*frames+Math.floor(position*frames);
       active.set(n,{age,position,level:(position>=loopStart ? level : this.levels[i])*v.strength});

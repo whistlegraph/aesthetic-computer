@@ -202,6 +202,7 @@ const fixedAssets = new Map([
   ['/sounds/flower-voices.mp3', ['sounds/flower-voices.mp3','audio/mpeg']],
   ['/sounds/flower-protests.mp3', ['sounds/flower-protests.mp3','audio/mpeg']],
   ['/sounds/imab-pop.mp3', ['sounds/imab-pop.mp3','audio/mpeg']],
+  ['/sounds/fire.mp3', ['sounds/fire.mp3','audio/mpeg']],
   ['/sounds/park-wheels.wav', ['sounds/park-wheels.wav', 'audio/wav']],
   ['/sounds/board-rev.wav', ['sounds/board-rev.wav', 'audio/wav']],
   ...['pipes', 'grate', 'water'].map(name => [`/sounds/${name}.mp3`, [`sounds/${name}.mp3`, 'audio/mpeg']]),
@@ -2239,9 +2240,10 @@ export function createRaxServer({
   function sayInRoom(room, member, text, source) {
     const who = room.public(member);
     const present = () => room.sessions.get(member.ws) === member && member.seat === who.seat && member.handle === who.handle;
-    void speakInRoom(room, { type: 'said', seat: who.seat, handle: who.handle, name: who.name, colors: who.colors, text, ...(source && { source }) }, present);
+    void speakInRoom(room, { type: 'said', seat: who.seat, handle: who.handle, name: who.name, colors: who.colors, text, ...(source && { source }) }, present,
+      !source && member.signedIn && member.accountId ? member.handle : null);
   }
-  async function speakInRoom(room, message, present) {
+  async function speakInRoom(room, message, present, verifiedHandle) {
     // Load lazily so a missing dependency cannot take down the game. Nothing
     // reaches the room, voice cache or synthesizer if moderation is offline.
     try {
@@ -2272,7 +2274,7 @@ export function createRaxServer({
       return true;
     }
     const requested = performance.now();
-    const { voiceId, line } = speech.request(message, present);
+    const { voiceId, line } = speech.request(message, present, verifiedHandle);
     if (line) message.lineId = randomUUID();
     if (voiceId) message.voiceId = voiceId;
     for (const client of listeners) send(client, hears(client) ? message : shown);
