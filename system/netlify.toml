@@ -409,7 +409,7 @@ included_env_vars = ["MONGODB_CONNECTION_STRING", "MONGODB_NAME"]
 # Chat messages in the reader's language (translate chip in chat + laklok)
 external_node_modules = ["mongodb", "mongodb-connection-string-url"]
 included_files = ["backend/**/*.mjs"]
-included_env_vars = ["MONGODB_CONNECTION_STRING", "MONGODB_NAME", "ANTHROPIC_API_KEY", "ANTHROPIC_CREDITS_KEY", "OPENROUTER_API_KEY"]
+included_env_vars = ["MONGODB_CONNECTION_STRING", "MONGODB_NAME", "ANTHROPIC_API_KEY", "ANTHROPIC_CREDITS_KEY", "OPENROUTER_API_KEY", "OPENROUTER_TRANSLATE_KEY"]
 [functions.pruttivox]
 # Speak a @prutti chat message in his consented voice clone (word-timed)
 external_node_modules = ["mongodb", "mongodb-connection-string-url"]

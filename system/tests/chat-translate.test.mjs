@@ -153,6 +153,9 @@ test("providers reads the keys in order and skips a missing one", () => {
   assert.equal(list[0].headers["x-api-key"], "sk-1111");
   assert.equal(list[1].headers.Authorization, "Bearer or-2222");
   assert.deepEqual(providers({}), []);
+  const capped = providers({ OPENROUTER_API_KEY: "or-shared", OPENROUTER_TRANSLATE_KEY: "or-capped" });
+  assert.equal(capped.length, 1);
+  assert.equal(capped[0].headers.Authorization, "Bearer or-capped", "translation spends its own capped key");
 });
 
 test("readerLang folds a browser tag into a served language", () => {

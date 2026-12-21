@@ -38,7 +38,9 @@ const REST_MS = 10 * 60_000; // a provider that failed sits out this long
 
 // Who translates, in order: Anthropic on AC's keys, then OpenRouter. Keys
 // lapse (the credits key stopped answering in December 2026), so a failure
-// moves on to the next rather than ending the ask.
+// moves on to the next rather than ending the ask. OpenRouter is asked on its
+// own capped key ($5 a month) so translation can never drain the account
+// every product shares; the shared key stands in only where that one is unset.
 export function providers(env = process.env) {
   const out = [];
   for (const key of new Set([env.ANTHROPIC_CREDITS_KEY, env.ANTHROPIC_API_KEY])) {
@@ -50,13 +52,14 @@ export function providers(env = process.env) {
       headers: { "x-api-key": key },
     });
   }
-  if (env.OPENROUTER_API_KEY) {
+  const router = env.OPENROUTER_TRANSLATE_KEY || env.OPENROUTER_API_KEY;
+  if (router) {
     out.push({
       name: "openrouter",
       url: "https://openrouter.ai/api/v1/messages",
       model: "anthropic/claude-haiku-4.5",
       headers: {
-        Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
+        Authorization: `Bearer ${router}`,
         "HTTP-Referer": "https://aesthetic.computer",
         "X-Title": "chat-translate",
       },
