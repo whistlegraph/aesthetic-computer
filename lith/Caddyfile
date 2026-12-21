@@ -1877,6 +1877,38 @@ www.notepaint.art {
     redir https://notepaint.art{uri} 301
 }
 
+# --- ca.rax.ac: rax's game socket, straight to this box ---
+# Through Cloudflare one connection in two from Los Angeles went by way of
+# Dublin, Paris or London and kept it: 150-370 ms where the straight road is
+# 20-40 (2026-12-21, @jeffrey). A grey-cloud name, so it is a certificate of
+# its own, and it answers one thing: the /rax/play socket of a page on rax.ac.
+# The rax process hears what it would from the edge: the page's own host, the
+# caller's real address, and the country the page was told (its own flag only).
+# rax/direct.mjs opens it and goes back to the edge when it does not answer.
+ca.rax.ac {
+    import lith_access_log
+    tls {
+        issuer acme {
+            dir https://acme-v02.api.letsencrypt.org/directory
+        }
+        protocols tls1.2 tls1.3
+    }
+    @game {
+        path /rax/play
+        header Connection *Upgrade*
+        header Upgrade websocket
+        header_regexp page Origin ^https://((?:p[2-4][.])?rax[.]ac)$
+    }
+    handle @game {
+        reverse_proxy localhost:8786 {
+            header_up Host {re.page.1}
+            header_up Cf-Connecting-Ip {remote_host}
+            header_up Cf-Ipcountry {query.country}
+        }
+    }
+    respond 404
+}
+
 # --- gym.anthonyzollo.com ---
 # Anthony's zone CNAMEs this host to lith.aesthetic.computer. Unlike AC's
 # Cloudflare-origin-cert catch-all, this external hostname needs its own public

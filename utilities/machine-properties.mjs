@@ -88,4 +88,5 @@ export const excludedHosts = {
   "p2.rax.ac": "rax.ac under another name: a split screen's second view, loaded there so the browser gives it a process of its own.",
   "p3.rax.ac": "As p2.rax.ac, for the third view.",
   "p4.rax.ac": "As p2.rax.ac, for the fourth view.",
+  "ca.rax.ac": "rax's game socket straight to its server, without the edge; no pages.",
 };
