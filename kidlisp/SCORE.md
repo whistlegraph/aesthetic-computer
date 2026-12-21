@@ -46,6 +46,7 @@ Every implementation in the monorepo, with claimed conformance level and current
 | **Rattle** | [`kidlisp/rattle/`](rattle/README.md) | unclaimed | experimental | Offline `numeric-v1` compiler and `$roz` sampling and blending contracts for x86-64 Linux (§9) |
 | **WebGPU benchmark** | `kidlisp/benchmarks/raytrace-gpu.mjs` | unclaimed | experimental | f32 WGSL ray kernel lowered from the numeric plan; bounded handwritten scene host, CPU fallback (§9) |
 | **WebGPU feedback graph** | `kidlisp/graph/` | unclaimed | experimental | Pinned `$roz` reference controls → ordered integer GPU effects; persistent buffers and 2D preview (§9) |
+| **Rax videotramp** | [`rax/videotramp.mjs`](../rax/videotramp.mjs) | unclaimed | shipping | Reference KidLisp controls for `$roz`, `$berz` and `$bop` at 128 × 128 with WebGPU feedback and CPU fallback. [Pixel checks](rattle/README.md#rax-release) |
 | **Playdate** | `kidlisp-playdate/` | unclaimed | experimental | C runtime for Panic Playdate |
 | **Game Boy** | `kidlisp-gameboy/` | unclaimed | experimental | GBDK C + asm |
 | **N64** | `kidlisp-n64/` | unclaimed | experimental | Bare-metal asm exploration |

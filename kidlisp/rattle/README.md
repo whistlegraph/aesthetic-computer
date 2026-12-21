@@ -68,7 +68,7 @@ shipping KidLisp runtime.
 
 ## The Bowl videotramp
 
-The live mat runs the [pinned program](../../rax/roz-wallpaper.mjs) at
+The live mat starts with the [pinned $roz program](../../rax/roz-wallpaper.mjs) at
 128 × 128. Each spin or zoom reads a source pixel for each destination.
 After spin then zoom, pixel `i` reads `spin[zoom[i]]`. Rattle builds a table
 for each whole spin step. The [AnTT proof](roz/crate/specs/Lib.antt) shows
@@ -135,21 +135,35 @@ with `xvfb-run -a -s '-screen 0 1280x900x24'`.
 
 ### Rax release
 
-The [Bowl loader](../../rax/roz-tramp.mjs) attaches the graph to Rax's
-device and allocated layer. It loads the built module only for the live
-`$roz:128` texture on WebGPU. A shader or setup failure restarts the picture
-on the CPU. A device loss follows Rax's normal renderer recovery. Other
-screens and WebGL continue to use the ordinary KidLisp screen.
+The [Bowl loader](../../rax/texture-loaders.mjs) attaches the chosen kernel to
+Rax's device and allocated layer. Only live `$roz:128` uses the Rattle tables.
+The other [pinned scores](../../rax/videotramp.mjs) use a separate
+[line kernel](../../rax/line-kernel.mjs) outside the Rattle proof. Each tick
+writes one opaque ink and four packed coordinates per line. A dispatch stamps
+the lines and a second updates the feedback. The result copies directly to
+the mat's texture layer. A shader or setup failure restarts the picture on
+the CPU. WebGL and Canvas use the ordinary KidLisp screen.
 
-After changing the source, shaders or tables, rebuild the lazy module from
+- `$berz` draws 100 lines with one ink. The lookup applies spin 1 then zoom
+  1.05, rounding between effects. The display wipe resets the blur accumulator
+  every frame, so blur 1 stays below the software renderer's threshold.
+- `$bop` starts on purple and adds one line per frame. Blur 5 clamps at the
+  edges and rounds once per axis. Tests check the integer weights against
+  the Gaussian for every possible pair of neighbour differences.
+
+After changing the `$roz` source, shaders or tables, rebuild the lazy module from
 the Rattle output. The check independently reconstructs the tables in JS.
 The browser test runs separate CPU and GPU interpreters on a common clock
-and seed for 600 updates, compares each texture digest and checks recovery
-from an invalidated GPU texture.
+and seed for 600 updates per score, compares each texture digest and checks
+recovery from an invalidated GPU texture. The client test switches pieces
+with the keyboard and checks that the commands stay local.
 
 ```sh
 node kidlisp/rattle/roz/bake.mjs fused.bin
 node kidlisp/rattle/roz/bake.mjs --check
-node --test rax/test/roz-tramp.test.mjs
+node --test rax/test/roz-tramp.test.mjs rax/test/videotramp.test.mjs
 node rax/test/roz-tramp-browser.mjs
+node rax/test/videotramp-browser.mjs
+RAX_TEST_GL=1 node rax/test/videotramp-browser.mjs
+RAX_TEST_GPU=1 node rax/test/videotramp-browser.mjs
 ```

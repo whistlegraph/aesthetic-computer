@@ -2670,8 +2670,11 @@ async function route($, text) {
     return true;
   } else if (slug === "rax" || slug === "dool") { // (dool: its name until 2026-11-18)
     // `rax <room>` (aesthetic.computer/rax~room) drops into that room.
+    const target = params.join(" ").trim().toLowerCase();
+    const tramp = /^tramp(?:\s+|:)\$?(roz|berz|bop)$/.exec(target);
+    if (tramp) return enterRax(`tramp:${tramp[1]}`);
     const room = /^[a-z0-9-]{1,32}$/.test(params[0] || "") ? params[0] : undefined;
-    return enterRax(raxAddress(params.join(" ")) || room);
+    return enterRax(raxAddress(target) || room);
   } else if (slug === "botbop") {
     // 🤖 rax's side-on arena (rax/bop.mjs); `botbop <name>`
     // (aesthetic.computer/botbop~name) is a room of its own.

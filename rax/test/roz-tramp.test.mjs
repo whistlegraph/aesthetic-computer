@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTextures, keyOf } from '../textures.mjs';
 import { VIDEOTRAMP } from '../trampoline-props.mjs';
+import { TRAMP_SOURCES, trampTexture } from '../videotramp.mjs';
 import { ROZ_SOURCE } from '../roz-wallpaper.mjs';
 import { program, tableDigest } from '../roz-kernel.mjs';
 
@@ -26,9 +27,9 @@ function rig({ webgpu = true, setup } = {}) {
       async kidlisp(code, { width, height }) {
         return { width, height, step: () => new Uint8ClampedArray(width * height * 4) };
       },
-      async videotramp(h) {
+      async videotramp(h, code) {
         assert.equal(h, host);
-        log.push(['setup']);
+        log.push(['setup', code]);
         return setup ? setup(gpu) : gpu;
       },
     },
@@ -37,11 +38,22 @@ function rig({ webgpu = true, setup } = {}) {
   return { textures, gpu, key, open, log };
 }
 
-test('only the live $roz:128 mat asks for the baked kernel', async () => {
+test('only the pinned live mat sizes ask for their own GPU kernel', async () => {
   assert.equal(program, ROZ_SOURCE);
   assert.match(tableDigest, /^[0-9a-f]{64}$/);
-  for (const name of ['$roz', '$roz:64', '$roz:still:128', '$bop:128', VIDEOTRAMP]) {
-    const { open, textures, log } = rig({ webgpu: name !== VIDEOTRAMP });
+  for (const code of Object.keys(TRAMP_SOURCES)) {
+    const { open, textures, log } = rig();
+    await open(keyOf(trampTexture(code)));
+    textures.tick(1);
+    assert.deepEqual(log, [['setup', code], ['gpu', 0]]);
+    textures.destroy();
+    const cpu = rig({ webgpu: false });
+    await cpu.open(keyOf(trampTexture(code)));
+    cpu.textures.tick(1);
+    assert.deepEqual(cpu.log, [['cpu', 0]]);
+  }
+  for (const name of ['$roz', '$roz:64', '$roz:still:128', '$berz:still:128', '$bop:256', '$pie:128']) {
+    const { open, textures, log } = rig();
     await open(keyOf(name));
     textures.tick(1);
     assert.deepEqual(log, [['cpu', 0]]);
@@ -66,11 +78,11 @@ test('the mat respects distance, holds busy feedback and reacquires an evicted l
   t.tick(51);
   t.tick(52); t.tick(53);
   assert.equal(t.sources()[0].layer, -1);
-  await open(keyOf('$bop:128'));
+  await open(keyOf('$pie:128'));
   t.tick(54);
   t.resolve(key);
   t.tick(101);
-  assert.deepEqual(log, [['setup'], ['gpu', 0], ['gpu', 0], ['cpu', 0], ['gpu', 1]]);
+  assert.deepEqual(log, [['setup', 'roz'], ['gpu', 0], ['gpu', 0], ['cpu', 0], ['gpu', 1]]);
   assert.equal(t.sources()[0].frames, 3);
   t.destroy(); t.destroy();
   assert.equal(log.filter(([what]) => what === 'dispose').length, 1);
@@ -101,5 +113,5 @@ test('a graph that finishes loading after the view closes is released', async ()
   textures.destroy();
   complete();
   await flush();
-  assert.deepEqual(log, [['setup'], ['dispose']]);
+  assert.deepEqual(log, [['setup', 'roz'], ['dispose']]);
 });

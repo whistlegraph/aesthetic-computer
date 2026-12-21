@@ -225,7 +225,7 @@ export function kickoffCircle() {
   });
 }
 // 📺 The videotramp (2026-12-19, @jeffrey: "can it be a live kidlisp $roz buffer … to center it on the tramp there … a 'videotramp' is what we can call it"): the cloth alone, wearing a running KidLisp piece as its picture (textures.mjs `$code`), the picture's middle on the mat's middle and its top to the north. It is a mesh of its own because it is a screen (view.mjs marks it: it gives its own light, where the frame round it takes the sun's), and the frame is then made without a cloth (`part`). `VIDEOTRAMP`: the piece and its pixels a side, fixed, so a bounce that takes the eye far off never starts the program again at another size.
-export const VIDEOTRAMP = '$roz:128';
+export { VIDEOTRAMP } from './videotramp.mjs';
 const SCREEN_INK = 0xdbdbdb; // (under white, so the lit side of a dent has somewhere to go)
 function bowlBed(rubber, part = 'whole', video = null, announcer) {
   const g = BOWL_TRAMPOLINE, cloth = g.half - .09, pad = g.half + g.ring;

@@ -72,7 +72,8 @@ import { StageFlag } from './stage-flag.mjs';
 import { drawOffice, drawOfficeSoldier } from './office-props.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
 import { TRAMPOLINE, BOWL_TRAMPOLINE } from './trampoline.mjs';
-import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, kickoffCircle, videotramp, VIDEOTRAMP, trampolineShadow, BOWL_MAT_SIDES, matSpeakers } from './trampoline-props.mjs';
+import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, kickoffCircle, videotramp, trampolineShadow, BOWL_MAT_SIDES, matSpeakers } from './trampoline-props.mjs';
+import { createVideotramp } from './videotramp.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
 import { ErrorCorrectLevel } from './qr.mjs';
@@ -3580,7 +3581,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   rubber.still = true;
   textures.register('rubber',rubber);
   const rubberKey = keyOf('fn:rubber:8');
-  const videotrampKey = keyOf(VIDEOTRAMP);
+  const tramp = createVideotramp(textures);
   const ballFor = () => ballModel ||= raxBall(rubberKey);
   for (const {code} of ballGallery) textures.register('ball-'+code,ballSwatch(code));
   let printedBall, surfaceKey;
@@ -6747,8 +6748,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const opening = locked ? 0 : matOpening(age), open = opening === 1, cloth = open ? trampoline ?? [] : [];
       // 📺 The videotramp: its piece is asked for only while the cloth can be seen (under the closed pool cover the program rests where it is), and until its first picture is on the card the mat is its plain rubber.
       const {x:ex,y:ey,z:ez} = projector.eye;
-      if (opening > 0) textures.hint(videotrampKey, Math.hypot(Math.max(0, Math.hypot(ex-BOWL_TRAMPOLINE.x, ez-BOWL_TRAMPOLINE.z) - BOWL_TRAMPOLINE.half), ey));
-      const playing = opening > 0 && textures.resolve(videotrampKey) >= 0;
+      const videotrampKey = opening > 0 ? tramp.resolve(Math.hypot(Math.max(0, Math.hypot(ex-BOWL_TRAMPOLINE.x, ez-BOWL_TRAMPOLINE.z) - BOWL_TRAMPOLINE.half), ey)) : null;
+      const playing = videotrampKey !== null;
       const mat = locked ? kickoffCircle() : bowlTrampolineMat(cloth, rubberKey, playing, matSpeaker?.enabled);
       draw(mat,0,0,0,0,0,1,0,false);
       const video = playing ? screen(videotramp(cloth, videotrampKey)) : null;
@@ -14149,7 +14150,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     clearGore: keepPrint => { eyePaint.clear(); flashPulse = null; rocketBursts.length=0; gore.clear(); lastPose.clear(); displayedGuns.clear(); gibWorld=impactRecord=null; if (!keepPrint) gib.clear(); }, // 🩸 (a room left: what fell there stays there)
     goreEvents: () => gore.takeEvents(), // 🔊 what gore did since last asked, for whoever has the sound (client.mjs)
     // 🖼️ The textures (textures.mjs): `stats()`, `config` for the bench, `register` for fn: sources.
-    textures, domeDisplay,
+    textures, domeDisplay, tramp,
     // 🎭 Models put on the stage by hand (the texture bench, demos): each
     // { model, x, y, z, yaw, pitch, scale, roll, textures: [key] }, drawn
     // every frame after the room, its textures told how far off it is.

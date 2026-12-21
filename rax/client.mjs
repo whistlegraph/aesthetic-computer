@@ -16,6 +16,7 @@ import { bowlFocus, loadBowl, openBowl } from './bowl-stream.mjs';
 import { preloadBowl } from './bowl-cache.mjs';
 import { MatClock, soundMat, bounceClip, trampolineSpeaker } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
+import { trampAddress, trampTexture } from './videotramp.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
 import { skateCamera, ollieGesture } from './skateboard.mjs';
 import { rebuilt, cutsDone, cutsComing } from './cuts.mjs';
@@ -254,7 +255,9 @@ function stoneApproach(seat, stone) {
 const paintAddress = 'nopaint';
 let visitPaint = askedRoom === paintAddress;
 let visitGarden = gameAddress(visitTitle), visitRack = courtVisit(askedRoom) || rackVisit(askedRoom);
-const requestedRoom = courtVisit(askedRoom) ? COMPETITIVE : visitGarden || visitRack || visitPaint ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
+const visitTramp = trampAddress(askedRoom);
+if (visitTramp) view.tramp.select(visitTramp);
+const requestedRoom = courtVisit(askedRoom) ? COMPETITIVE : visitGarden || visitRack || visitPaint || visitTramp ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
 // 🏷️ What this browser kept under the world's old name (dool, until
 // 2026-11-18) comes along: who you are, where you live, where you stood.
 try {
@@ -3409,6 +3412,14 @@ let activeSeconds = 0; // Seconds of play this visit.
 // (2026-11-08: jeffrey wants every action always in view; no hide key).
 const legendShown = () => seat >= 0;
 const send = (data) => {
+  if (data.type === 'say') {
+    const text = view.tramp.command(data.text);
+    if (text) {
+      streakNote = {text,until:performance.now()+3200,color:0x65ffda};
+      scrollback.push({at:performance.now(),seat:-1,name:'Videotramp',text});
+      return true;
+    }
+  }
   if (data.type === 'say' && /^\s*\/dome\b/i.test(data.text)) {
     view.domeDisplay.command(data.text,text=>{
       streakNote = {text,until:performance.now()+3200,color:0x65ffda};
@@ -3613,6 +3624,7 @@ if (raxDebug) window.raxSeatQuiet = (ms) => { seatActiveAt = Date.now() - ms; re
 if (query.has('debug'))
   window.raxDebug = () => ({
     dome:view.domeDisplay.status(),
+    tramp:{ code:view.tramp.code, ...view.textures.sources().find(s => s.name === trampTexture(view.tramp.code)) },
     noPaint:paintWall.stats(),
     heldControls: CONTROL_KEYS.filter(code => keys.has(code)),
     episode: snapshot?.episode?.take, episodeWatching: showDeck.watching, episodePlayback: showDeck.playingTape, episodeSeconds: showDeck.elapsed == null ? null : showDeck.elapsed / HZ,
@@ -3811,6 +3823,11 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   automaticCart=visitTitle==='drift-carts';
   visitRack = courtVisit(to) || rackVisit(to);
   visitPaint = to === paintAddress;
+  const trampVisit = trampAddress(to);
+  if (trampVisit) {
+    view.tramp.select(trampVisit);
+    to = STAGE;
+  }
   if (courtVisit(to)) to = COMPETITIVE;
   else if (visitGarden || visitRack || visitPaint) to = STAGE;
   if (typeof to === 'string') to = placeFor(to); // (🏠 one room: nowhere else in the world to go)

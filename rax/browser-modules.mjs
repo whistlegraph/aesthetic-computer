@@ -57,7 +57,8 @@ export const browserModules = [
   'pad-art', // 🎮 the drawing of the pad in the hand (view.mjs's controls)
   'death-reel', 'demo-camera', 'reel-format', 'reel-player',
   'boss-shape', 'wrist-share', 'wrist-pickup', 'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
-  'kidlisp-wall', 'roz-wallpaper', 'roz-tramp', 'roz-kernel', 'radio-visualizer',
+  'kidlisp-wall', 'roz-wallpaper', 'radio-visualizer',
+  'videotramp', 'tramp-gpu', 'roz-tramp', 'roz-kernel', 'line-tramp', 'line-kernel',
   'screen-lod',
   'ball', 'bowl-soccer', 'trick-calls', 'trick-voice', 'soccer-panels', 'bowl-light', 'light-volume', 'light-shader', 'raxball-effects', 'raxball-playback', 'raxball-board',
   'bank-stone', 'stone-plug', 'heads-round', 'heads-show', 'raxette', 'raxette-playback', 'saber-model', 'ff80-mesh', 'flower-meshes', 'flower-cast', 'flower-rig', 'flower-fire', 'freaky-flower',

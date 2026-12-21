@@ -3,6 +3,8 @@
 // (lens-host.mjs `texture`). Pictures are shrunk on the way in to fit the
 // size asked for, keeping their shape; KidLisp runs in kidlisp-wall.mjs, as
 // the world's screens do.
+import { TRAMP_SOURCES } from './videotramp.mjs';
+
 const AC = 'https://aesthetic.computer';
 
 async function picture(url, size) {
@@ -18,16 +20,15 @@ async function picture(url, size) {
 }
 
 export const loaders = {
-  async videotramp(host) {
-    const { videotramp } = await import('./roz-tramp.mjs');
-    return videotramp(host);
+  async videotramp(host, code = 'roz') {
+    const { videotramp } = code === 'roz' ? await import('./roz-tramp.mjs') : await import('./line-tramp.mjs');
+    return videotramp(host, code);
   },
   painting: (code, size) => picture(`${AC}/media/paintings/${encodeURIComponent(code)}.png`, size),
   image: (url, size) => picture(url, size),
   async kidlisp(code, { width, height }) {
     const { kidlispWall } = await import('./kidlisp-wall.mjs');
-    // ($roz is kept here, so the videotramp and the wrist run with no request to the store: roz-wallpaper.mjs.)
-    const source = code === 'roz' ? (await import('./roz-wallpaper.mjs')).ROZ_SOURCE : null;
+    const source = Object.hasOwn(TRAMP_SOURCES, code) ? TRAMP_SOURCES[code] : null;
     return kidlispWall(code, { width, height, source, logical: Math.max(128, width, height) }); // (the program runs on the texture's own grid, not on 320 across and shrunk: a quarter the work at 160)
   },
 };

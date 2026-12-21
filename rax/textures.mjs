@@ -24,6 +24,7 @@
 import { joinPatchNight, joinPatchQr, labelFuzz } from './hud.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
 import { keyOf, nameOf } from './texture-keys.mjs';
+import { TRAMP_SIDE, trampTexture } from './videotramp.mjs';
 export { keyOf, nameOf };
 
 // Size (pixels a side) and steps a second, by how far off it is seen (metres).
@@ -195,10 +196,10 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
       else if (s.kind === 'kidlisp') {
         // Start the active interpreter first. Each instance consumes a random
         // seed at construction, including the CPU screen kept for fallback.
-        if (!destroyed && s.name === '$roz:128' && size === 128 && !stillOf(s) &&
+        if (!destroyed && s.name === trampTexture(s.ref) && size === TRAMP_SIDE && !stillOf(s) &&
             host?.device && host.pictures && host.textureScale && loaders.videotramp) {
           try {
-            const gpu = await loaders.videotramp(host);
+            const gpu = await loaders.videotramp(host, s.ref);
             if (destroyed) gpu?.dispose();
             else s.gpu = gpu;
           } catch { /* Use the ordinary screen below. */ }

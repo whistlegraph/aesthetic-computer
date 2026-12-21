@@ -222,10 +222,21 @@ Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs
 
 The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)
 
-The Bowl’s videotramp runs the same piece at 128 × 128. On WebGPU, KidLisp
-chooses the drawing commands and one compute pass updates the feedback.
-The mat holds its last picture while the GPU is busy. Other renderers and
-failed GPU setup use the CPU screen. [Rebuild and test the baked tables](../kidlisp/rattle/README.md#rax-release).
+The Bowl’s videotramp starts on `$roz`. Press T and enter `/tramp $berz`
+for flashing black and white lines, `/tramp $bop` for trails on purple, or
+`/tramp $roz` to go back. The choice stays in this tab. Each piece resumes
+where you left it. The mat pauses under the pool cover and during Raxball.
+
+From the AC prompt use [`rax tramp berz`](https://aesthetic.computer/rax~tramp~berz),
+[`rax tramp bop`](https://aesthetic.computer/rax~tramp~bop) or
+[`rax tramp roz`](https://aesthetic.computer/rax~tramp~roz).
+On the local server open [`$berz`](http://127.0.0.1:8787/~tramp:berz),
+[`$bop`](http://127.0.0.1:8787/~tramp:bop) or [`$roz`](http://127.0.0.1:8787/~tramp:roz).
+
+The [three scores](videotramp.mjs) run at 128 × 128 without a store request.
+KidLisp chooses the drawing commands. WebGPU updates the pixels on the
+Bowl’s device and holds the last picture while busy. WebGL, Canvas and GPU
+failures use the CPU screen. [Renderer checks](../kidlisp/rattle/README.md#rax-release).
 
 A pale rim marks the radio, No Paint and the arcade in the bowl. Their screens look like stone until someone uses them. Walk up to the No Paint buttons to see both choices before jumping.
 

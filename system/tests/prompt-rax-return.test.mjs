@@ -19,7 +19,10 @@ test("submitting a Rax command leaves the prompt blank and the command in histor
   await prompt_boot(api, {}, undefined, halt);
   const { input } = api.system.prompt;
   const act = (name, data) => input.act({ ...api, event: { is: s => s === name, ...data } });
-  for (const [command, room] of [["rax", undefined], ["rax plaza", "plaza"], ["botbop", "botbop"], ["origin", "origin"]]) {
+  for (const [command, room] of [
+    ["rax", undefined], ["rax plaza", "plaza"], ["botbop", "botbop"], ["origin", "origin"],
+    ["rax tramp berz", "tramp:berz"], ["rax tramp $bop", "tramp:bop"], ["rax tramp:roz", "tramp:roz"],
+  ]) {
     await act("keyboard:open");
     await act("prompt:text:replace", { text: command, cursor: command.length });
     messages.length = 0;
