@@ -729,7 +729,7 @@ export function createRaxServer({
   const diagnostics = createDiagnostics({ enabled: diagnosticsEnabled, write: diagnosticWrite });
   // One short-lived ticket per voiced chat line. The room can wait for it on
   // HTTP while synthesis runs, without queuing MP3s ahead of game snapshots.
-  const speech = createChatVoices(sayFetch, readComment, viewerCharacters);
+  const speech = createChatVoices(sayFetch, readComment, viewerCharacters, stateDir);
   const recording = releaseRecording();
   // Elapsed time to the timed MP3, including storage. No line or session data.
   const voiceService = { requests:0, failures:0, totalMs:0, maxMs:0 };
@@ -2241,9 +2241,9 @@ export function createRaxServer({
     const who = room.public(member);
     const present = () => room.sessions.get(member.ws) === member && member.seat === who.seat && member.handle === who.handle;
     void speakInRoom(room, { type: 'said', seat: who.seat, handle: who.handle, name: who.name, colors: who.colors, text, ...(source && { source }) }, present,
-      !source && member.signedIn && member.accountId ? member.handle : null);
+      !source && member.signedIn ? member.accountId : null);
   }
-  async function speakInRoom(room, message, present, verifiedHandle) {
+  async function speakInRoom(room, message, present, verifiedAccountId) {
     // Load lazily so a missing dependency cannot take down the game. Nothing
     // reaches the room, voice cache or synthesizer if moderation is offline.
     try {
@@ -2274,7 +2274,7 @@ export function createRaxServer({
       return true;
     }
     const requested = performance.now();
-    const { voiceId, line } = speech.request(message, present, verifiedHandle);
+    const { voiceId, line } = speech.request(message, present, verifiedAccountId);
     if (line) message.lineId = randomUUID();
     if (voiceId) message.voiceId = voiceId;
     for (const client of listeners) send(client, hears(client) ? message : shown);

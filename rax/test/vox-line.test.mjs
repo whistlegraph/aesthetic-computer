@@ -225,24 +225,29 @@ test('only the verified seated @alexf can use his configured chat voice', async 
     return Response.json({audio:'c3RvY2s=',audio_base64:'dm9pY2U=',alignment});
   });
   t.after(()=>chat.close());
-  const message={seat:0,handle:'AlexF',text};
+  const message={seat:0,handle:'alexf',text};
   process.env.ELEVENLABS_API_KEY='test-key';
   delete process.env.ALEXF_ELEVENLABS_VOICE_ID;
-  const say=async (m,handle)=>{
-    const line=await chat.request(m,undefined,handle).line;
+  delete process.env.ALEXF_ACCOUNT_ID;
+  const say=async (m,id)=>{
+    const line=await chat.request(m,undefined,id).line;
     assert.deepEqual(line.words,voiceFrom(reply).words);
     assert.match(line.audio,/^vox\//);
     return (await chat.clip(line.audio.slice(4))).toString();
   };
-  assert.equal(await say(message,'AlexF'),'stock');
+  assert.equal(await say(message,'account-a'),'stock');
   process.env.ALEXF_ELEVENLABS_VOICE_ID='test-voice';
+  assert.equal(await say(message,'account-a'),'stock');
+  process.env.ALEXF_ACCOUNT_ID='account-a';
+  assert.equal(await say(message,'alexf'),'stock');
+  assert.equal(await say({...message,handle:'newname'},'account-a'),'stock');
   assert.equal(await say(message),'stock');
-  assert.equal(await say({...message,name:'AlexF',handle:null},'AlexF'),'stock');
-  assert.equal(await say({...message,seat:-1},'AlexF'),'stock');
-  assert.equal(await say({...message,source:'tiktok-host'},'AlexF'),'stock');
+  assert.equal(await say({...message,name:'AlexF',handle:null},'account-a'),'stock');
+  assert.equal(await say({...message,seat:-1},'account-a'),'stock');
+  assert.equal(await say({...message,source:'tiktok-host'},'account-a'),'stock');
   assert.equal(await say(message,'other'),'stock');
-  assert.equal(await say(message,'AlexF'),'voice');
-  assert.equal(await say(message,'AlexF'),'voice');
+  assert.equal(await say(message,'account-a'),'voice');
+  assert.equal(await say(message,'account-a'),'voice');
   const direct=calls.filter(c=>c.url.includes('api.elevenlabs.io'));
   assert.equal(direct.length,1);
   assert.ok(direct[0].url.endsWith('/test-voice/with-timestamps'));

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
@@ -17,12 +20,15 @@ async function waitFor(check) {
 
 test('a room hears its players and guests once each, in the voice the server selects', async t => {
   const env=process.env;
-  process.env={...env,ELEVENLABS_API_KEY:'test-key',ALEXF_ELEVENLABS_VOICE_ID:'test-personal'};
+  process.env={...env,ELEVENLABS_API_KEY:'test-key'};
+  const stateDir=mkdtempSync(join(tmpdir(),'rax-voice-'));
+  t.after(()=>rmSync(stateDir,{recursive:true}));
+  writeFileSync(join(stateDir,'voices.env'),'ALEXF_ACCOUNT_ID=test:alexf\nALEXF_ELEVENLABS_VOICE_ID=test-personal\n');
   t.after(()=>{process.env=env;});
   const requests = [], clients = [], gate = Promise.withResolvers();
   const remote = 'https://art.aesthetic.computer/tts-cache/jeffrey/test.mp3';
   const app = createRaxServer({
-    prefix: '/rax', guests: true, listHandles: async () => [], resolveHandleColors: async () => null,
+    prefix: '/rax', guests: true, stateDir, listHandles: async () => [], resolveHandleColors: async () => null,
     verifyIdentity: async handle => ({ handle, sub: 'test:' + handle }),
     sayFetch: async (url, { body }) => {
       const request = JSON.parse(body);
@@ -68,7 +74,7 @@ test('a room hears its players and guests once each, in the voice the server sel
   nova.send(say);
   nova.send(say); // rate limited
   keeper.send(say);
-  guest.send({ ...say, handle:'alexf', verifiedHandle:'alexf', text: 'hello fuck there' });
+  guest.send({ ...say, handle:'alexf', verifiedAccountId:'test:alexf', text: 'hello fuck there' });
   await waitFor(() => guest.said.length === 3 && requests.length === 3);
   assert.equal(guest.voiced.length, 0, 'speech synthesis never holds back text');
   assert.equal(requests.filter(r => r.provider === 'jeffrey').length, 1);
@@ -130,7 +136,7 @@ test('a room hears its players and guests once each, in the voice the server sel
   assert.equal(requests.at(-1).text,'hello there');
   assert.equal(alex.said[0].handle,'alexf');
   assert.equal(await (await fetch('http://'+host+'/rax/'+alex.voiced[0].audio)).text(),'personal');
-  assert.ok(!JSON.stringify(alex.voiced).includes('test-personal'));
+  assert.doesNotMatch(JSON.stringify([alex.said,alex.voiced]),/test-personal|test:alexf|test-key/);
 });
 
 test('a missing or throwing filter drops the line before chat and voice, then chat recovers', async t => {

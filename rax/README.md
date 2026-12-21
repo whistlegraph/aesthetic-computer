@@ -917,7 +917,7 @@ page. Set `WALL_PREVIEW` to a path prefix to save title and attract screenshots.
 
 With sound on, room chat plays from each character in order with timed captions. Press the speaker beside a line to replay or stop it.
 
-With Alex’s permission on record, set `ALEXF_ELEVENLABS_VOICE_ID` and `ELEVENLABS_API_KEY` on the Rax server to enable his voice for his own signed-in @alexf room chat. Without both settings he keeps his stock voice.
+Only messages from the signed-in @alexf account can use Alex’s voice. With his permission, set `ALEXF_ACCOUNT_ID` and `ALEXF_ELEVENLABS_VOICE_ID` in a private `voices.env` in the Rax state directory, then restart Rax. Without that file Rax reads the same settings from the server environment. The API key stays in the server’s `ELEVENLABS_API_KEY`. Missing settings or a reassigned handle keep the stock voice.
 
 @cheese sings in Jessica’s ElevenLabs voice and @jeffrey sings in his own. AesthetiVox holds the vowels to fit the bowl’s sixteenth notes at 120 BPM, using the same G pentatonic scale as the stones. If the browser can’t sing a line, it plays the spoken take. Other players and seated guests keep one of ten stock voices by handle or drone name.
 

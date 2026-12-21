@@ -1,5 +1,8 @@
 // One render per voice and filtered line, shared by every screen in the room.
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseEnv } from 'node:util';
 import { voxWords } from '../system/public/aesthetic.computer/lib/vox.mjs';
 import { commentLine, externalChat } from './comment-voice.mjs';
 
@@ -81,9 +84,25 @@ async function render(text, spec, ask, signal, local) {
   return voice ? { voice, bytes } : null;
 }
 
+// A handle can be renamed or reassigned. Bind a personal voice to the
+// verified account as well. A Rax-only restart can reload its private IDs.
+function roomVoiceSettings(stateDir) {
+  if (stateDir) {
+    try { return parseEnv(readFileSync(join(stateDir, 'voices.env'), 'utf8')); }
+    catch (error) {
+      if (error.code !== 'ENOENT') {
+        console.warn('rax: cannot read voices.env, personal chat voice disabled');
+        return {};
+      }
+    }
+  }
+  return process.env;
+}
+
 // Only the unguessable /vox/ address and timings travel on the movement
 // socket. The same MP3 serves the initial download and stock voice replays.
-export function createChatVoices(ask, readComment, viewerCharacters = 0) {
+export function createChatVoices(ask, readComment, viewerCharacters = 0, stateDir) {
+  const settings = roomVoiceSettings(stateDir);
   // A positive character allowance opts into stock voices for Studio only.
   // Reserve before awaiting I/O. Timeout and failure still consume the allowance.
   let remaining = Number.isSafeInteger(viewerCharacters) && viewerCharacters > 0 ? viewerCharacters : 0;
@@ -111,11 +130,12 @@ export function createChatVoices(ask, readComment, viewerCharacters = 0) {
     clips.delete(entry.id);
     clearTimeout(entry.timer);
   }
-  function request(message, present = () => true, verifiedHandle) {
+  function request(message, present = () => true, verifiedAccountId) {
     const external = externalChat(message.source);
-    const { ALEXF_ELEVENLABS_VOICE_ID: alexId, ELEVENLABS_API_KEY: apiKey } = process.env;
-    const alex = !message.source && !message.studio && message.seat >= 0 && verifiedHandle?.toLowerCase()==='alexf' &&
-      message.handle===verifiedHandle && !!alexId && !!apiKey;
+    const { ALEXF_ELEVENLABS_VOICE_ID: alexId, ALEXF_ACCOUNT_ID: owner } = settings;
+    const apiKey = process.env.ELEVENLABS_API_KEY;
+    const alex = !message.source && !message.studio && message.seat >= 0 && message.handle === 'alexf' &&
+      !!owner && verifiedAccountId === owner && !!alexId && !!apiKey;
     const spec = external ? commentLine(message) : chatVoice(message);
     if (external && (!readComment || !spec)) return {};
     const key = external ? JSON.stringify([message.studio ? 'studio' : 'viewer', spec.name, spec.text])
