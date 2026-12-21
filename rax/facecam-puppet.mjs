@@ -33,11 +33,11 @@ export function puppetSlot(pack, width, height, {safeX, unit}) {
 
 // Like the avatar in the world, the face is made of flat ink patches in
 // head space. Keep the eyelids independent and open the jaw below the lip.
-function expression(p, light, keep) {
+function expression(p, light, keep, hideEyes) {
   return model(({rect}) => {
     const dark = light ? PAPER : INK;
     const bar = (x,y,w,h,ink,z=.19) => rect(x-w/2,y-h/2,z,w,h,ink);
-    for (const side of [-1,1]) {
+    if (!hideEyes) for (const side of [-1,1]) {
       const x = side*.092, blink = side < 0 ? p.left : p.right;
       const h = .016+.067*(1-blink);
       if (light) bar(x,1.625,.108,h+.019,PAPER,.187);
@@ -107,7 +107,7 @@ export function puppetPixels(target, {pose:p}, fighter, hair, phones, keep = {})
   part(fighter.head, 'head');
   if (hair) part(hair.mesh);
   if (phones) part(phonesModel(model,phones));
-  part(expression(p, fighter.lightMouth, keep), 'face');
+  part(expression(p, fighter.lightMouth, keep, hair?.hideEyes), 'face');
   for (let i=0; i<pixels.length; i++) {
     if (pixels[i] >= 0) {
       // Bound the ink cache even when a gradient moves a fraction of a pixel.

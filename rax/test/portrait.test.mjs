@@ -58,6 +58,24 @@ test('damage tints only the current portrait and leaves the cached colours intac
   assert.deepEqual(portraitMesh(sprite, 0, 0, 1), saved);
 });
 
+test('zero eye height preserves expressions and the eyeless portrait skips the X marks', () => {
+  const {eyeY} = createPortraits(hairStyle)('alexf', pink);
+  const marks = [], px = (...args) => marks.push(args);
+  const rect = portraitFace(px, eyeY, true, false, true);
+  for (const mouth of ['smile', 'wince', 'talk', 2]) {
+    marks.length = 0;
+    avatarFace(rect, -3, 3, 0, mouth, false);
+    const lips = marks.splice(0);
+    assert.ok(lips.length > 0);
+    avatarFace(rect, 3, -3, .07, mouth, false);
+    assert.deepEqual(marks.slice(4), lips);
+  }
+  marks.length = 0;
+  assert.equal(portraitFace(px, eyeY, false, false, true), null);
+  assert.equal(marks.length, 1);
+  assert.ok(marks[0][1] < eyeY);
+});
+
 test('gaze, smiles, frowns and candy fit even under tall hair', () => {
   const portrait = createPortraits(hairStyle);
   for (const handle of [null, 'jeffrey', 'fifi']) for (const phones of [0, 1]) {

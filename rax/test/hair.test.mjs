@@ -86,3 +86,31 @@ test('Reira wears the same cut in pink', () => {
   }
   assert.ok(lit > 100);
 });
+
+test("AlexF's dark locks swing below the shoulders while the gray mustache stays put", () => {
+  const style = hairStyle('AlexF');
+  assert.equal(hairStyle('alexf'), style);
+  assert.equal(style.hideEyes, true);
+  for (const handle of ['alexf2', 'guest:alexf', '@alexf', 'lenko'])
+    assert.ok(!hairStyle(handle)?.hideEyes);
+  const hair = new PalHair(null, style);
+  const {mesh} = style;
+  hair.pose(10, 1, {x:0,y:1.7,z:0}, 0, 0, 0);
+  const turned = hair.pose(40, 1, {x:0,y:1.7,z:0,vx:6}, .7, 0, 0);
+  const tips = new Set(), mustache = new Set();
+  for (let i=0; i<mesh.length; i+=6) {
+    const [x,y,z,r,g,b] = mesh.subarray(i,i+6);
+    if (y < 1.05 && turned[i] !== x) {
+      assert.ok(Math.max(r,g,b) < .45);
+      tips.add(Math.sign(x));
+    }
+    if (y > 1.51 && y < 1.62 && z > .14 && r > .4) {
+      assert.ok(r === g && g === b);
+      assert.deepEqual(turned.subarray(i,i+3), mesh.subarray(i,i+3));
+      mustache.add(Math.sign(x));
+    }
+  }
+  assert.deepEqual(tips, new Set([-1,1]));
+  assert.deepEqual(mustache, new Set([-1,0,1]));
+  hair.destroy();
+});
