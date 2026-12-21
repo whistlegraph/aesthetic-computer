@@ -86,7 +86,7 @@ AesthetiVox sings each count one step higher on A major pentatonic. His delivery
 
 When a run of two or more bounces ends, he says the total. Rax saves a signed-in player’s longest run of bounces and longest run of flips, and ranks them. A few small lines above the sight show the run, your place and the three longest runs for four seconds. He calls “New best!” when you beat your own run and “New record!” when you beat everyone’s. Guests hear the calls but get no rank.
 
-Waves still fill and drain Raxbowl and fade the paint. Item deliveries are paused.
+In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Swim into the striped board to ride it. Press B to step off.
 
 **Raxette.** Open [the local rack](http://127.0.0.1:8787/~raxette) in two browser profiles or enter `rax raxette` in the prompt. At the east wall in Origin, south of the radio, each player takes one saber with F, a click, RT or a tap. X returns the first saber while you wait. The second draw starts a three-count.
 
@@ -112,7 +112,7 @@ At the summit the butterfly takes flight and the pads split apart from the top d
 
 Reduce Motion keeps the sound and steady lights. After 30 seconds with no feet or hands on the stones, the spiral folds away quietly without a reward.
 
-With a [`$tab`](https://aesthetic.computer/$tab) drone equipped, press Tab to open the screen. Scroll down to pull the camera back and up to return.
+A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl. Walk or swim up to it to wear it. Tab opens the screen. Scroll down to pull the camera back and up to return. X drops the drone with empty hands. Step away before picking it up again.
 
 Five brass bells hang along the bowl’s outer rail. Wind and the motion of the bowl swing the paper strips. Each clapper sounds its own note when it hits the rim, even with the radio off. Reduce Motion keeps the bells still and the sound on.
 
@@ -239,6 +239,8 @@ Bowl’s device and holds the last picture while busy. WebGL, Canvas and GPU
 failures use the CPU screen. [Renderer checks](../kidlisp/rattle/README.md#rax-release).
 
 A pale rim marks the radio, No Paint and the arcade in the bowl. Their screens look like stone until someone uses them. Walk up to the No Paint buttons to see both choices before jumping.
+
+**Pool noodles.** Each wave that fills the bowl brings two foam noodles. Walk into one to pick it up. Use it (click, E or RT) to swing: anybody in front of you is bopped. A bop hurts nobody, nudges them, and adds to your bop count. X drops the noodle.
 
 **Who is that.** Close the lens (Z, scroll or LT) on another player. A line under their name shows how long they have been a raxer, their total bops, kills and deaths, heart rate and health.
 

@@ -11,7 +11,7 @@ const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { createBowlSoccer, SERVE, GOAL, insideSocket, atServe } = await import('../bowl-soccer.mjs');
 const { BALL, createBowlBall, ballAt } = await import('../ball.mjs');
-const { SEA_PERIOD, WASH_AT, WASH_END } = await import('../bowl-ship.mjs');
+const { SEA_PERIOD } = await import('../bowl-ship.mjs');
 const { CFG, HZ, STAGE, STAGE_HALF, move, slabOf, spawn } = await import('../world.mjs');
 const { bowlHeight } = await import('../skate-bowl.mjs');
 const { createRaxServer } = await import('../server.mjs');
@@ -161,7 +161,7 @@ test('a second push cannot replace the retry needed to play a lost fast kick', {
   assert.ok(next.flight.vx>first.ball.vx);
 });
 
-test('the court starts empty and stays empty across waves, even on a wrist roll', {timeout:8000}, async () => {
+test('the court starts empty and each wave brings gear ashore', {timeout:8000}, async () => {
   const app = createRaxServer({guests:true,listHandles:async()=>[]});
   let ws;
   try {
@@ -184,29 +184,10 @@ test('the court starts empty and stays empty across waves, even on a wrist roll'
     assert.equal(typeof match.onWaveItems,"function");
     const court = [...match.items.values()].filter(o => Math.hypot(o.x,o.z) <= STAGE_HALF);
     assert.equal(court.length, 0);
-    let clock=dry+(WASH_AT-.1)*1000;
+    let clock=dry+9900;
     match.now=()=>clock;
     match.lastWash=null;
-    match.random=()=>0;
-    match.step();
-    for (const cycle of [0,1,2,5]) {
-      match.bowlPaint.spray(null,{x:0,z:0},0xff0088,42,1);
-      const before=match.bowlPaint.revision;
-      for (const age of [WASH_AT+.1, WASH_AT+9, WASH_END+1]) {
-        clock=dry+(cycle*SEA_PERIOD+age)*1000;
-        match.step();
-        assert.equal(match.lastWash,cycle);
-        assert.deepEqual(match.snapshot().items,[]);
-        assert.deepEqual(match.bikes,[]);
-        assert.deepEqual(app.store.objects(STAGE).filter(o=>o.item),[]);
-      }
-      assert.ok(match.bowlPaint.wash.revision>before,'the wave still weathers paint');
-    }
-
-    // Exercise the old delivery mechanics explicitly while distribution is paused.
-    match.waveDeliveries=true;
-    clock=dry+9900;
-    match.lastWash=null;
+    match.random=()=>0; // include the occasional wrist
     match.step();
     clock+=200;
     match.step();
@@ -544,4 +525,25 @@ test('the glass dome turns a high shot back into the bowl', async () => {
   const near = {...sample('play'), x:0, y:dome.y + limit - .2, z:0};
   assert.ok(domeMesh(raxballFrame(near, 600, false)).length === whole.length + 20*18);
   assert.equal(domeMesh(raxballFrame(sample('scored', {winner:0, endedAt:600}), 600 + 3*HZ, false)), undefined);
+});
+
+test('waves bring no gear into a competitive room', async () => {
+  const {Match}=await import('../match.mjs'), {BowlPaint}=await import('../bowl-paint.mjs');
+  for (const competitive of [false,true]) {
+    const m=new Match();
+    m.competitive=competitive;
+    m.half=STAGE_HALF;
+    m.bowlPaint=new BowlPaint();
+    m.setStageScheme('practice');
+    m.setWalls([{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true}]);
+    m.onWaveItems=items=>m.setObjects(items);
+    let clock=dry+9900;
+    m.now=()=>clock;
+    m.step();
+    clock+=200;
+    m.step();
+    assert.equal(m.lastWash,0);
+    assert.equal(m.items.size>0,!competitive);
+    assert.equal(m.bikes.length>0,!competitive);
+  }
 });

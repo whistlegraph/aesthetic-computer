@@ -211,7 +211,7 @@ export class Match {
     this.eventId = 0;
     // Items: transient pose and physics for objects that can be picked up.
     this.items = new Map();
-    this.waveDeliveries = false; // Keep the tide running while bowl pickups are on hold.
+    this.waveDeliveries = true; // Each wave brings gear ashore. False keeps the tide without it.
     this.looseSkims = [];
     this.nextSkim = 0;
     this.wristMode = 'attached';
@@ -2893,7 +2893,7 @@ export class Match {
       const {cycle: wash, age} = tide(seaSeconds-WASH_AT);
       if (this.lastWash != null && wash > this.lastWash) {
         this.cleanBowl({ wave: true });
-        if (this.waveDeliveries && this.stageScheme === 'practice') {
+        if (this.waveDeliveries && !this.competitive && this.stageScheme === 'practice') {
           if (this.soccer || this.onWaveItems) this.washAshore(wash, seaSeconds-age);
           this.washWrist(seaSeconds-age);
         }

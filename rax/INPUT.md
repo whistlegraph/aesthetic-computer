@@ -187,9 +187,12 @@ A fresh visit starts with the same first-person drop as a sky respawn.
 Reduced motion skips the drop. When you return from Prompt, you keep your place.
 Roll the mouse wheel up to zoom in and down to zoom out.
 
-Waves bring no pickups for now. With the default `RAX_BOWL_WRIST=pickup`,
-the `$tab` drone stays out of the bowl. Use `attached` for a permanent wrist or `off` for none.
+A wash can bring one `$tab` drone into the bowl. Walk or swim within 1.5 m to wear it.
 
+Drop other gear first, then press X to pull it off with your right hand.
+Step away before you take it again. Another player can take it immediately.
+
+The bowl defaults to `RAX_BOWL_WRIST=pickup`. Use `attached` for a permanent wrist or `off` for none.
 In the water, hold X to pull yourself onto the walkway.
 
 **🪞 Just watching** means another screen controls your player. Press **Q**
@@ -297,10 +300,13 @@ enter `rax floss-boss`, `rax egg-moon`, `rax sock-hop`, `rax croak`,
 Release and fire again after the high scores appear to replay.
 
 Walk onto a skateboard or a pair of roller skates to ride.
-Skates turn tighter than a board. Press B to step off.
+Waves scatter pickups around the rim. Look for the pink and mint
+boots there. Skates turn tighter than a board. Press B to step off.
 
-The dark can with mint rings holds pale green paint that glows after dark.
-Rainbow fades through colors. Zebra paints black and white stripes.
+Nighttime spray waves bring a dark can with mint rings unless someone
+already holds one. Its pale green paint glows after dark.
+The patterned can alternates between rainbow and zebra. Rainbow fades
+through colors. Zebra paints black and white stripes.
 
 Walk over a spray can to pick it up. Drag on the marble with
 a mouse or finger. In mouse-look, hold the left button and turn. F, E or

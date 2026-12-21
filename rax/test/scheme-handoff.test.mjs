@@ -433,7 +433,8 @@ test('an older overlapping save restores the climber and scores, with the ball s
   assert.equal(n.obby.snapshot(n.seats).scores,undefined);
 });
 
-test('Raxball restores scores, last touch and clock without old wave pickups', async t => {
+for (const paused of [false,true])
+test(`Raxball restores scores, last touch and clock ${paused ? 'without old' : 'with its'} wave pickups`, async t => {
   const {room,enter,restart,step} = await stage(t);
   await enter('alpha');
   const m = room().match;
@@ -449,13 +450,21 @@ test('Raxball restores scores, last touch and clock without old wave pickups', a
     ball:{x:0,y:4,z:0,vx:.5,vy:0,vz:0},scores:[[0,2]],bops:[[0,3]],lastTouch:0});
   await restart();
   await enter('alpha');
-  await step();
   const n = room().match;
+  if (paused) n.waveDeliveries = false;
+  await step();
   assert.equal(n.bowlScheme,'soccer');
-  assert.deepEqual(n.snapshot().items,[]);
-  assert.deepEqual(n.bikes,[]);
-  assert.ok(!n.seats[0].player.bike && !n.seats[0].player.monowheel);
-  assert.ok(!n.backwash && !n.waveItems?.length);
+  if (paused) {
+    assert.deepEqual(n.snapshot().items,[]);
+    assert.deepEqual(n.bikes,[]);
+    assert.ok(!n.seats[0].player.bike && !n.seats[0].player.monowheel);
+    assert.ok(!n.backwash && !n.waveItems?.length);
+  } else {
+    assert.equal(n.waveItems.filter(o=>o.item==='spraypaint').length,3);
+    assert.ok(n.waveItems.every(o=>n.items.has(o.id)));
+    assert.equal(n.bikes.find(b=>b.washed && b.rider===0)?.id,'skateboard-wave-0');
+    assert.equal(n.seats[0].player.monowheel?.type,'skateboard');
+  }
   assert.equal(n.bowlBall.panels.phase,'play');
   assert.equal(n.bowlBall.panels.startedAt,40);
   assert.equal(n.bowlBall.panels.lastTouch,0);
@@ -467,7 +476,7 @@ test('Raxball restores scores, last touch and clock without old wave pickups', a
   assert.equal(n.bowlBall.panels.lastTouch,null);
 });
 
-test('a flooded restart drops old wave skims but keeps a player-launched board', async t => {
+test('with deliveries paused, a flooded restart drops old wave skims but keeps a player-launched board', async t => {
   const {room,enter,restart,step} = await stage(t);
   const flooded = () => Date.UTC(2026,11,13) + 20000;
   await enter('alpha');
@@ -485,6 +494,7 @@ test('a flooded restart drops old wave skims but keeps a player-launched board',
   await enter('alpha');
   const next = room().match;
   next.now = flooded;
+  next.waveDeliveries = false;
   await step();
   assert.ok(!next.seats[0].player.boat && !next.seats[0].skimId);
   assert.deepEqual(next.snapshot().items.map(it=>it.id),['skimboard-ride-1']);
