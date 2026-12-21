@@ -74,9 +74,21 @@ function twitchReader(signal) {
     await page.goto("https://www.twitch.tv/whistlegraph",{waitUntil:"domcontentloaded",timeout:16000});
     return Promise.race([sample.promise,delay(7500,undefined,{signal,ref:false})]);
   }
+  // Say once a show why Twitch has no count. Every retry after stays quiet.
+  let told=false;
+  const tell=why=>{
+    if (!told && !signal.aborted) console.warn("Twitch audience unavailable: "+why);
+    told=true;
+  };
   return async()=>{
-    try { return await read(); }
-    catch { await close(); }
+    try {
+      const sample=await read();
+      if (sample===undefined) tell("no count on the channel page");
+      return sample;
+    } catch (error) {
+      tell(String(error?.message ?? error).split("\n")[0].slice(0,200));
+      await close();
+    }
   };
 }
 

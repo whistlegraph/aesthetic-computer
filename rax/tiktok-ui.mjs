@@ -53,7 +53,7 @@ export function tiktokBadge(phase, chat, gpu, quality) {
 }
 
 const platforms = [['tiktok','TikTok'], ['youtube','YouTube'], ['twitch','Twitch']];
-function liveBadges(studio) {
+export function liveBadges(studio) {
   const channels = [];
   for (const [platform, name] of platforms) {
     if (!Object.hasOwn(studio, platform)) continue;

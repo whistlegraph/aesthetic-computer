@@ -2888,6 +2888,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let panelTop = null;
   let objectHintSpans = null; // What the highlighted object offers, drawn at the object.
   let previousRegions = [], screenFrame = null, frameLayoutKey = '', handleRect = null, micRect = null, broadcastRect = null;
+  let wallDrawn = null, wallBeside = null; // 📺 the TV wall's last mesh, kept until a line, a count or the layout changes, and the room beside the title
   const overlayBounds = new WeakMap();
   let headsetRects = [];
   let wristHitBox = null;
@@ -4528,7 +4529,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     spectator = false, spectatorFocus = null,
     idleCamera = null, idleEffect = 0,
     trial = null, gate = null, // 'account' | 'handle': what a visitor needs before a seat.
-    tvMode = false, guestLogin = null, titleInput = null, steamMode = null, guestHint = null, mirrorHint = null, pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
+    tvMode = false, tvWall = null, guestLogin = null, titleInput = null, steamMode = null, guestHint = null, mirrorHint = null, pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
     controller,
     padLayout = 'standard', // 🎮 'm30' or 'dpad': a pad with no sticks, and the hints are said in its buttons
     call = null, // 📞 the words being said this moment (voice.mjs `saying`): the speaker's picture and the words, top left
@@ -9985,7 +9986,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('profile-caption', mesh, W, H);
     }
     drawWorldNames = undefined;
-    const chatting = !bare && chat && (chat.open || chat.lines.length);
+    const chatting = !bare && chat && (chat.open || (!tvWall && chat.lines.length)); // (📺 a TV wall shows the lines itself, below)
     if (!episodeCamera && !xr && (tags.length || ownTag || chatting || ride)) {
       const { unit } = hud;
       // 📍 World position in metres (x y z), small, after a handle: yours
@@ -10325,9 +10326,73 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     };
     drawHud1();
+    // 📺 Signed out on the TV's title or in attract mode: each live service's
+    // audience over the latest chat, the room's and the show's alike, bottom
+    // left above the footer, in the same place in both (stream-wall.mjs).
+    // Placed after the title, which keeps the middle. The mesh is rebuilt only
+    // when a line, a count or the layout changes: the FF1 has no frame to spare.
+    const drawStreamWall = () => {
+      const u = hud.unit, step = 11 * u, lines = tvWall.lines, channels = tvWall.channels ?? [];
+      // Beside a centered title. Attract mode keeps the title's width, so
+      // the lines never rewrap between the two.
+      const title = hudPack.taken.find(r => r.id === 'guest-title');
+      const beside = title && title.x > W / 5 ? title.x - hud.safeX - 4 * u : null;
+      if (beside && (wallBeside?.W !== W || wallBeside.H !== H || wallBeside.w !== beside)) wallBeside = { W, H, w: beside };
+      const room = wallBeside?.W === W && wallBeside.H === H ? wallBeside.w : W * .24;
+      const columns = Math.max(16, Math.min(40, Math.floor(Math.min(W * .3, room) / (6 * u))));
+      let tiles = 0;
+      for (const { value } of channels) tiles += 23 + (value === null ? 6 : smallWidth(value));
+      const w = Math.max(columns * 6 + 2, tiles) * u, head = channels.length ? 16 * u : 0;
+      const rowsOf = line => chatLabels.chatLayout(line, columns, true).rows.length;
+      let from = 0, rows = 0, at = null, h = 0;
+      for (const line of lines) rows += rowsOf(line);
+      while (rows > 10) rows -= rowsOf(lines[from++]);
+      for (;;) {
+        h = head + (rows ? (rows - 1) * step + 10 * u : 0);
+        if (h) at = hudPack.reserve('stream-wall', 'bl', w, h, H - hud.safeY - 16 * u - h);
+        if (at || from === lines.length) break;
+        rows -= rowsOf(lines[from++]);
+      }
+      if (!at) return;
+      const d = wallDrawn;
+      if (d?.wall !== tvWall || d.from !== from || d.x !== at.x || d.y !== at.y || d.W !== W || d.H !== H || d.u !== u || d.ink !== THEME.text) {
+        const x0 = at.x - W / 2, top = H / 2 - at.y;
+        const mesh = model(({ rect, text, small }) => {
+          const paint = flip(rect), pen = { rect: paint, text, small, unit: u };
+          let x = x0;
+          for (const { platform, value } of channels) {
+            const width = value === null ? 6 : smallWidth(value), wide = 21 + width;
+            paint(x, top - 14 * u, 0.000004, wide * u, 14 * u, 0x10131c);
+            drawSymbol(paint, platform, x + 2 * u, top - 2 * u, u);
+            if (value === null) paint(x + 15 * u, top - 8 * u, 0, 6 * u, 2 * u, 0xc3ccda);
+            else shadowed(small, value, x + (15 + width / 2) * u, top - 4 * u, u, 0xffffff);
+            paint(x + (wide - 4) * u, top - 4 * u, 0, 2 * u, 2 * u, 0xff637b);
+            x += (wide + 2) * u;
+          }
+          // Newest at the foot, as in the room's own chat.
+          let y = top - h + 8 * u;
+          for (let i = lines.length - 1; i >= from; i--) {
+            const line = lines[i], layout = chatLabels.chatLayout(line, columns, true);
+            for (let k = layout.rows.length - 1; k >= 0; k--) {
+              if (!k) chatLabels.drawChatLabel(pen, layout, chatLabels.chatColors(line, members), x0, y);
+              for (const word of layout.rows[k])
+                chatLabels.drawChatLetters(pen, word.letters, x0 + (layout.indent + word.offset) * layout.pitch * u, y, THEME.text);
+              y += step;
+            }
+          }
+        });
+        wallDrawn = { wall: tvWall, from, x: at.x, y: at.y, W, H, u, ink: THEME.text, mesh };
+      }
+      // Attract mode draws the world alone, as a camera does. Not the wall.
+      const worldOnly = projector.worldOnly;
+      projector.worldOnly = false;
+      projector.overlay(wallDrawn.mesh, W, H);
+      projector.worldOnly = worldOnly;
+    };
     // Fit the guest sign and pad only after both footer corners are claimed.
     const drawHud2 = () => {
     if (joinPatch && guestFooter) haveJoinPatch = layoutJoinPatch(W,H);
+    if (tvWall && !xr) drawStreamWall();
     if (!titleSign) guestSign = null;
     chalkBox = undefined;
     if (heldChalk && !bare && !radial && !xr) {

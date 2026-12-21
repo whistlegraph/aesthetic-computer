@@ -18,7 +18,7 @@ export const browserModules = [
   'pair-desk',
   'pair-view',
   'client', 'entry-client', 'release-catalog', 'release-notice',
-  'view', 'tiktok-ui',
+  'view', 'tiktok-ui', 'stream-wall',
   'departure',
   'spectate', 'spectator-state', 'spectator-scene', 'spectator-models',
   'pool-view', 'glow-stones', 'stone-song', 'neon',

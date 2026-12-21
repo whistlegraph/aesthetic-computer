@@ -47,10 +47,20 @@ export function broadcastOwner(member, room) {
     keepsSeat(member) && member.micAccount === member.accountId;
 }
 
-export function tiktokStation({ keys, origin, send, now = Date.now }) {
-  let worker, lastReport;
+// The studio's public audience counts are no secret: each service shows them
+// on its own page. Keep the latest, and say when they change or end.
+export function tiktokStation({ keys, origin, send, audience: told = () => {}, now = Date.now }) {
+  let worker, lastReport, counts = null, countsKey = 'null';
   const timer = setInterval(tick, 1000);
   timer.unref();
+
+  function count(studio = null) {
+    const key = JSON.stringify(studio);
+    if (key === countsKey) return;
+    counts = studio;
+    countsKey = key;
+    told(counts);
+  }
 
   function currentOwner() {
     const room = origin();
@@ -62,6 +72,7 @@ export function tiktokStation({ keys, origin, send, now = Date.now }) {
     if (worker && (worker.readyState !== 1 || time - lastReport >= 8000)) {
       worker.terminate();
       worker = null;
+      count();
     }
     if (worker) {
       const playing = !!owner && Number.isFinite(owner.tvPlayedAt) &&
@@ -76,7 +87,9 @@ export function tiktokStation({ keys, origin, send, now = Date.now }) {
     ws.on('error', () => {});
     ws.on('close', () => {
       clearTimeout(deadline);
-      if (worker === ws) worker = null;
+      if (worker !== ws) return;
+      worker = null;
+      count();
     });
     ws.on('message', raw => {
       if (ws.readyState !== 1) return;
@@ -98,6 +111,7 @@ export function tiktokStation({ keys, origin, send, now = Date.now }) {
       const next = tvReport(data);
       if (!next) return ws.close(1008);
       lastReport = now();
+      count(next.studio);
       // Waiting for the next heartbeat would cost a second of Cancel time.
       const owner = currentOwner();
       if (owner) send(owner.ws, { type: 'tv-status', ...next });
@@ -110,5 +124,5 @@ export function tiktokStation({ keys, origin, send, now = Date.now }) {
     send(worker, { type: 'tv-mode', enabled });
   }
 
-  return { attach, control, close: () => clearInterval(timer) };
+  return { attach, control, audience: () => counts, close: () => clearInterval(timer) };
 }

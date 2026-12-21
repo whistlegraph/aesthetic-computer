@@ -1,5 +1,6 @@
 import { ChatScroll } from './chat-scroll.mjs';
 import { tiktokPanel } from './tiktok-ui.mjs';
+import { streamWall } from './stream-wall.mjs';
 import { createGibShop } from './gib-t.mjs';
 import { warning as swimWarning } from './midlife.mjs';
 import { commentVoice, externalChat } from './comment-voice.mjs';
@@ -1218,6 +1219,11 @@ let boostPressure = 0, chaseMix = 0;
 let droneRoll = 0; // radians your own drone is rolled over
 let ownLostFans=0;
 let tvEye = null;
+// 📺 Signed out on the TV's title or in attract mode, the room sends this page
+// the show's public chat and counts (stream-wall.mjs). The socket asked, and
+// the socket that said yes: only a yes draws the wall.
+const wall = streamWall();
+let wallAsked = null, wallTold = null;
 let beyond = new Map(), drones = new Map(), myEye = null, droneView = false; // droneView: looking on, from behind your own drone
 // The eye a little behind and above your own drone, along the way it looks.
 let droneBoom = 1.6;
@@ -3593,7 +3599,7 @@ if (query.has('debug'))
     simulationRate, hop, ballPreview, saberPreview, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt, voiceTiming,
-    attract: attract?.kind ?? null,
+    attract: attract?.kind ?? null, streamWall: !!wallTold && wallTold === ws,
     trial:!!selfMember?.trial, ghostOf, guestMode, guestHopping: !!hopping, eyeZoom, guestLogin: !attract && titleControls() ? 'title' : null, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
@@ -4643,6 +4649,11 @@ function connect(adopt = null) {
       if (member) member.reticle = data.stamp;
     }
     if (data.type === 'tv-status') return broadcast.receive(data);
+    if (data.type === 'stream-audience') {
+      // The room says yes with the counts, and again whenever they change.
+      if (wallAsked === ws) { wallTold = ws; wall.audience(data.studio); }
+      return;
+    }
     if (data.type === 'presence') {
       members = data.members; roomSpectators=data.spectators || 0; seatStats = new Map(); statsAskedAt = -Infinity;
       if (departures.length) showDepartures(departures.filter(d => !d.handle || !members.some(m => m.handle?.toLowerCase() === d.handle.toLowerCase())));
@@ -4760,8 +4771,9 @@ function connect(adopt = null) {
       const line = { ...data, label, at: messageAt, seat: -1, text: 'left Rax' };
       showDepartures([...departures, line].slice(-8));
     }
+    const shownOnly = data.studio && seat < 0;
     if (data.type === 'said' && typeof data.text === 'string' &&
-        !(externalChat(data.source) && (muteLiveComments || (data.studio && seat < 0)))) {
+        !(externalChat(data.source) && (muteLiveComments || (shownOnly && wallTold !== ws)))) {
       if (data.name === 'Aesel' && data.seat === -1 && !data.source && !data.handle) {
         const login = /^auth\.openai\.com\/codex\/device · ([A-Z0-9]{4,6}-[A-Z0-9]{4,6})$/.exec(data.text);
         if (login) { showLogin(login[1]); return; }
@@ -4770,7 +4782,7 @@ function connect(adopt = null) {
       scrollback.push({ at: performance.now(), receivedAt: Date.now(), room, handle: data.handle || null, name: data.name || null,
         lineId: data.lineId, voiceId: data.voiceId, ahead: sfx.ready && data.voiceId && (hearStudio || !externalChat(data.source)) ? voiceAhead(socket.url, data.voiceId) : null,
         source: data.source, colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }, true);
-      if (externalChat(data.source) && hearStudio && !data.lineId) readIncoming(data);
+      if (externalChat(data.source) && hearStudio && !data.lineId && !shownOnly) readIncoming(data);
       if (seat >= 0 && data.seat === seat) liveComments.stop(false);
       sfx.ringMove(data.seat === seat ? 5 : 8);
       // 💬 (this page's own line, taken by the room: said in the partition's chat too, with where its body stands in the lattice)
@@ -9530,6 +9542,17 @@ function step(now, xr) {
     walk: WALK, aspect: canvas.width / Math.max(1, canvas.height), heads: renderedHeads, ocean,
   });
   if (attract) hopping = guestPose = null;
+  // Ask each socket when this page starts or stops being a signed-out TV
+  // title. A new socket starts without it, so it is asked again.
+  const wallWs = connected && titleControls() && room === STAGE && !guestPair?.userCode && !guestPair?.checking ? ws : null;
+  if (wallWs !== wallAsked) {
+    if (wallWs) { if (send({ type: 'stream-wall', on: true })) wallAsked = wallWs; }
+    else {
+      if (wallAsked === ws) send({ type: 'stream-wall', on: false });
+      wallAsked = wallTold = null;
+      wall.clear();
+    }
+  }
   const mirrorSeat = bowlGuest ? -1 : ownMirror >= 0 ? ownMirror : ghostOf;
   // The TikTok operator installs its subject picker and mirror cuts above.
   // Override both during a wrist shot, including the spatial audio subject.
@@ -11001,6 +11024,7 @@ function step(now, xr) {
     gate: seat < 0 ? gate : null,
     pair: guestPair,
     tvMode: tvMode(),
+    tvWall: wallTold && wallTold === ws && wallAsked === ws ? wall.read(chatLog, now, tvEye && now - tvEye.at < 1200 ? tvEye.platforms : null) : null,
     titleInput: attract ? null : titleInput,
     guestLogin: !attract && bowlGuest && !selfMember?.handle && !globalThis.liveSubjectSeat && tvMode() ? 'title' : null,
     guestHint: guestControls() ? guestViewHint(pointerSource) : null,

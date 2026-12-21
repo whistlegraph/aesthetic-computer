@@ -119,6 +119,12 @@ The gold eye shows each confirmed destination. The signed-in Origin host
 also sees separate TikTok, YouTube and Twitch viewer counts in the upper
 right. A dash means the current count is unavailable. A zero is the value
 reported by the platform. The studio badges have no auto-start or stop controls.
+A signed-out TV shows the same counts and the combined chat, as text only, on
+its title and in attract mode (the TV wall in `rax/README.md`). The counts
+reach Rax on the signed station connection (`studio-audience.mjs`), with no
+change to the relay. The Twitch count needs `playwright-core` and Google
+Chrome on the relay host. If the relay cannot read it, the service log says
+`Twitch audience unavailable` once for the show.
 
 For an open-ended rental the Linux operator reads YouTube's public Live
 chat in Chrome on a private display. Install Google Chrome and `xvfb-run`

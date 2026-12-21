@@ -2207,7 +2207,13 @@ export function createRaxServer({
     writeFrame(ws, JSON.stringify(data), data.type);
   };
   const sendSnapshot = (ws, room) => send(ws, courtView(room, room.match.snapshot(), room.clients.get(ws)));
-  const station = tiktokStation({ keys: cameraKeys, origin: () => rooms.get(STAGE), send });
+  // 📺 A TV nobody is signed in to shows the show's public counts on its
+  // title and in attract mode (stream-wall.mjs), as soon as they change.
+  const station = tiktokStation({ keys: cameraKeys, origin: () => rooms.get(STAGE), send,
+    audience: studio => {
+      const room = rooms.get(STAGE);
+      if (room) for (const [ws, m] of room.sessions) if (m.streamWall) send(ws, { type: 'stream-audience', studio });
+    } });
   // Broadcast speech independently of the private Aesel receipt.
   // Derive the identity and mouth exclusively from the current player.
   function sayInRoom(room, member, text, source) {
@@ -2229,18 +2235,27 @@ export function createRaxServer({
     }
     // Never put merged service chat into the camera or a spectator replay.
     // Check seats again when synthesis finishes, including after a handoff.
-    const listening = client => {
-      if (!message.studio) return room.clients.has(client);
+    // A signed-out TV's title shows it too, but only a seat ever hears it.
+    const seated = client => {
       const seat = room.clients.get(client);
       return seat >= 0 && room.sessions.get(client)?.seat === seat;
     };
+    const wall = client => room.clients.get(client) === -1 && !!room.sessions.get(client)?.streamWall;
+    const hears = client => !message.studio || seated(client);
+    const listening = client => message.studio ? seated(client) || wall(client) : room.clients.has(client);
     const listeners = [...room.clients.keys()].filter(listening);
     if (!listeners.length) return false;
+    // The wall's copy carries no voice to fetch or play.
+    const shown = message.studio ? { ...message } : message;
+    if (!listeners.some(hears)) {
+      for (const client of listeners) send(client, shown);
+      return true;
+    }
     const requested = performance.now();
     const { voiceId, line } = speech.request(message, present);
     if (line) message.lineId = randomUUID();
     if (voiceId) message.voiceId = voiceId;
-    for (const client of listeners) send(client, message);
+    for (const client of listeners) send(client, hears(client) ? message : shown);
     if (!line) return true;
     if (voiceId) line.then(voice => {
       const ms = Math.round(performance.now() - requested);
@@ -2254,7 +2269,7 @@ export function createRaxServer({
     room.voiceTail = Promise.all([room.voiceTail, line]).then(([, voice]) => {
       if (!voice || !present()) return;
       const voiced = { type: 'voiced', lineId: message.lineId, seat: message.seat, text: message.text, voiceId, ...voice };
-      for (const client of listeners) if (listening(client)) send(client, voiced);
+      for (const client of listeners) if (listening(client) && hears(client)) send(client, voiced);
     });
     return true;
   }
@@ -3447,6 +3462,13 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         if (!reader || !watching || key !== STAGE || member.seat >= 0) return;
         if (data.type === 'studio-proof') reader.prove(data.proof);
         else void reader.comment(data).catch(() => {});
+        return;
+      }
+      // 📺 A signed-out TV's title and attract mode (stream-wall.mjs). Never
+      // a camera, a film or a seat: those keep speakInRoom's rule.
+      if (data?.type === 'stream-wall') {
+        member.streamWall = data.on === true && !watching && key === STAGE && member.seat < 0 && !member.handle;
+        if (member.streamWall) send(ws, { type: 'stream-audience', studio: station.audience() });
         return;
       }
       // Only the current signed camera can relay a public TikTok comment.

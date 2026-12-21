@@ -795,6 +795,42 @@ play flag once per second and the owner’s pause or resume requests.
 Run `node --test rax/test/tiktok-{eye,station}.test.mjs` to check the signed
 camera, chat and controls.
 
+### The TV wall
+
+A TV that nobody is signed in to shows the show on its title and in attract
+mode. One tile for each live service gives its viewer count. Under the tiles
+is the latest chat, newest at the foot. Room chat and Studio comments share
+the column, and each comment has its service's mark. The column is at the
+bottom left, beside the title and above the footer, in the same place in both
+modes. A line stays for one minute. The column shows six lines at most.
+
+While the page shows the TV title (`titleControls()`), it sends `stream-wall`.
+It sends it again on each new socket. The server agrees only for a
+signed-out page in Origin with no seat and no `watch=1`, and replies with
+`stream-audience`. It sends Studio comments to that page as text only, with
+no `lineId` or `voiceId` and no `voiced`. When no seat can hear a comment, the
+server renders no voice for it.
+
+The counts come from the signed operator connection on `/rax/tv`. The relay's
+`tv-status` reports already carry `studio` counts (`studio-audience.mjs`). The
+station keeps the latest counts. It sends `stream-audience` to each wall when
+a count changes, and `null` when the operator connection ends. A dash means
+the service is live and its count is unknown. A dash is never a zero. A
+service that the public camera confirms and that has no count shows a dash.
+
+The stream camera never shows the wall. TikTok and Twitch show their own chat
+and counts, and the camera never carries one service's chat to another.
+
+Rax and the relay have no Twitch API credentials. The relay reads the Twitch
+count from the public channel page in headless Chrome (`twitchReader`). If it
+cannot, it logs `Twitch audience unavailable` once for each show, and the TV
+shows a dash. To use the Helix API instead (`GET /helix/streams?user_login=whistlegraph`,
+`viewer_count`), get a Twitch app client ID and secret for an app access token.
+
+Run `node --test rax/test/studio-chat.test.mjs` to check the routing. Run
+`RAX_CHROME_CHANNEL=chrome node rax/test/stream-wall-browser.mjs` to check the
+page. Set `WALL_PREVIEW` to a path prefix to save title and attract screenshots.
+
 ## Chat voices
 
 With sound on, room chat plays from each character in order with timed captions. Press the speaker beside a line to replay or stop it.
@@ -803,7 +839,7 @@ With sound on, room chat plays from each character in order with timed captions.
 
 Each viewer has a colored @tag. A local voice reads the name and message. The same display name keeps its pitch, pace and voice. Join notices, links, markup and spam stay silent. Use `/livevoice off` to keep reading without automatic playback in this tab. Resume with `/livevoice on`.
 
-The TikTok-only camera hears its own viewer comments. Only verified host events can speak as the seated host. In Studio, one gold eye shows the confirmed platform badges. A separately authenticated reader brings YouTube, Twitch and TikTok comments to seated Origin players. The camera and spectators receive neither the combined messages nor their speech. Each platform keeps its own native replies.
+The TikTok-only camera hears its own viewer comments. Only verified host events can speak as the seated host. In Studio, one gold eye shows the confirmed platform badges. A separately authenticated reader brings YouTube, Twitch and TikTok comments to seated Origin players, and as text only to a signed-out TV's title (see The TV wall). The camera, films and other spectators receive neither the combined messages nor their speech. Each platform keeps its own native replies.
 
 Studio can use stock ElevenLabs voices with `RAX_STUDIO_ELEVEN_CHARS` set to a positive integer on the Rax server. This opts into sending the filtered display tag and message through AC's room speech endpoint to ElevenLabs. The character allowance covers all Studio requests in that server process and resets on restart. Attempts count even on failure. The default is zero. Lines over 140 characters including the spoken tag, failed requests and lines beyond the allowance use eSpeak NG. The TikTok-only reader stays local.
 
