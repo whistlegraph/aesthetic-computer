@@ -171,27 +171,40 @@ export function createWalks({ directory, now = Date.now, keepDays = 35, flushMs 
   };
 }
 
-// A day's .motion file → Map(visit → [{t, x, y, z, yaw, pitch}]), every tick.
-export function readMotion(buffer, into = new Map()) {
+// Scan the fixed headers before inflating anything. A frame covers at most
+// two seconds. A single-visit query can skip every other compressed body.
+export function* motionFrames(buffer, visit) {
   for (let at = 0; at + 22 <= buffer.length;) {
     const length = buffer.readUInt32LE(at);
     if (length < 18 || at + 4 + length > buffer.length) break; // a torn tail
     const id = buffer.toString('ascii', at + 4, at + 12);
+    if (visit && id !== visit) { at += 4 + length; continue; }
     const start = buffer.readDoubleLE(at + 12);
     const count = buffer.readUInt16LE(at + 20);
-    const raw = inflateRawSync(buffer.subarray(at + 22, at + 4 + length));
+    yield { id, start, count, body: buffer.subarray(at + 22, at + 4 + length) };
     at += 4 + length;
-    const samples = into.get(id) || into.set(id, []).get(id);
-    const last = [0, 0, 0, 0, 0];
-    for (let i = 0, k = 0; i < count; i++) {
-      for (let f = 0; f < 5; f++) {
-        let u = 0, shift = 0, b;
-        do { b = raw[k++]; u += (b & 127) * 2 ** shift; shift += 7; } while (b & 128);
-        last[f] += (u >>> 1) ^ -(u & 1);
-      }
-      const [x, y, z, yaw, pitch] = last.map((n, f) => n / SCALE[f]);
-      samples.push({ t: Math.round(start + (i * 1000) / HZ), x, y, z, yaw, pitch });
+  }
+}
+
+export function visitFrame({ start, count, body }, sample) {
+  const raw = inflateRawSync(body);
+  const last = [0, 0, 0, 0, 0];
+  for (let i = 0, k = 0; i < count; i++) {
+    for (let f = 0; f < 5; f++) {
+      let u = 0, shift = 0, b;
+      do { b = raw[k++]; u += (b & 127) * 2 ** shift; shift += 7; } while (b & 128);
+      last[f] += (u >>> 1) ^ -(u & 1);
     }
+    const [x, y, z, yaw, pitch] = last.map((n, f) => n / SCALE[f]);
+    sample({ t: Math.round(start + (i * 1000) / HZ), x, y, z, yaw, pitch });
+  }
+}
+
+// A day's .motion file → Map(visit → [{t, x, y, z, yaw, pitch}]), every tick.
+export function readMotion(buffer, into = new Map()) {
+  for (const frame of motionFrames(buffer)) {
+    const samples = into.get(frame.id) || into.set(frame.id, []).get(frame.id);
+    visitFrame(frame, point => samples.push(point));
   }
   return into;
 }

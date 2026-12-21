@@ -9,8 +9,9 @@
 // Reads RAX_STATE_DIR (default ~/.local/share/rax), where the server writes.
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { once } from 'node:events';
 import { stateHome } from './env.mjs';
-import { readMotion, readWalks, walkAudience } from './walks.mjs';
+import { motionFrames, visitFrame, readWalks, walkAudience } from './walks.mjs';
 
 const dir = join(stateHome(), 'walks');
 const args = process.argv.slice(2);
@@ -19,20 +20,58 @@ const sources = args.includes('--sources');
 const json = sources || args.includes('--json');
 const want = sources ? null : flag('--path') || flag('--visit') || null;
 const hours = want ? 35 * 24 : Number(json ? flag('--hours') : args[0]) || 24;
-const points = Math.max(2, Math.min(5000, Number(flag('--points')) || 600));
+const points = Math.max(2, Math.min(5000, Math.floor(Number(flag('--points'))) || 600));
 const until = Date.now(), since = until - hours * 3600000;
 const summaryOnly = sources || args.includes('--audience');
 // Look back a day for the first observation of connections spanning the cutoff.
 const first = new Date(since - (sources ? 86400000 : 0)).toISOString().slice(0, 10);
 const names = (await readdir(dir).catch(() => [])).filter((n) => n.slice(0, 10) >= first).sort();
-const lines = [], motion = new Map();
+const lines = [];
 for (const name of names) {
-  if (name.endsWith('.jsonl')) lines.push(...(await readFile(join(dir, name), 'utf8')).split('\n'));
-  if (!summaryOnly && name.endsWith('.motion')) readMotion(await readFile(join(dir, name)), motion);
+  if (!name.endsWith('.jsonl')) continue;
+  for (const line of (await readFile(join(dir, name), 'utf8')).split('\n'))
+    if (!want || line.includes(want)) lines.push(line);
 }
-const audience = walkAudience(lines, since, until, { sources });
+const audience = want ? null : walkAudience(lines, since, until, { sources });
+const index = new Map(summaryOnly ? [] : readWalks(lines).filter(v => !want || v.id === want).map(v => [v.id, v]));
+const path = [];
+let step = 1;
+const files = [];
+async function* frames() {
+  for (const name of files) yield* motionFrames(await readFile(join(dir, name)), want);
+}
+if (index.size) {
+  const target = index.get(want);
+  const day = t => new Date(t).toISOString().slice(0, 10);
+  const firstDay = target ? day(target.start) : first;
+  const lastDay = target?.left ? day(target.end) : day(until);
+  for (const name of names)
+    if (name.endsWith('.motion') && name.slice(0, 10) >= firstDay && name.slice(0, 10) <= lastDay) files.push(name);
+  // Count the requested visit from headers only. Preserve both endpoints
+  // without retaining all its poses, even when the visit spans days.
+  let total = 0;
+  if (want && json) {
+    for await (const frame of frames()) total += frame.count;
+    step = Math.max(1, Math.ceil((total - 1) / (points - 1)));
+  }
+  const previous = new Map();
+  for await (const frame of frames()) {
+    const v = index.get(frame.id);
+    if (!v) continue;
+    visitFrame(frame, p => {
+      // A live log may have grown since the header pass.
+      if (want && json && v.ticks >= total) return;
+      const prev = previous.get(v);
+      if (prev) v.distance += Math.hypot(p.x - prev.x, p.z - prev.z);
+      previous.set(v, p);
+      if (want && json && (v.ticks % step === 0 || v.ticks === total - 1)) path.push(p);
+      v.ticks++;
+      v.end = Math.max(v.end, p.t);
+    });
+  }
+}
 const audienceNote = 'Foreground Rax observations on lith. First control per connection, attributed at input time. Guest profiles can reconnect, share a browser, clear storage or sign in. Handles and profiles can overlap. Null means no coverage in this window.';
-const visits = summaryOnly ? [] : readWalks(lines, motion).filter((v) => v.end >= since);
+const visits = [...index.values()].filter((v) => v.end >= since);
 const row = (v) => ({ visit: v.id, room: v.room, who: v.who, ...(v.drone && { drone: v.drone }), ...(v.surface && { surface: v.surface }), guest: v.guest, seated: v.seated,
   country: v.country ?? null, referrerHost: v.referrerHost ?? null,
   entered: new Date(v.start).toISOString(), seconds: Math.round((v.end - v.start) / 1000),
@@ -42,11 +81,21 @@ if (summaryOnly) {
 } else if (want) {
   const v = visits.find((v) => v.id === want);
   if (!v) { console.error(`No visit ${want}`); process.exit(1); }
-  const path = motion.get(v.id) || [];
-  if (!json) console.log(JSON.stringify({ ...v, path }));
-  else {
-    const step = Math.max(1, Math.ceil(path.length / points));
-    console.log(JSON.stringify({ ...row(v), every: step, path: path.filter((_, i) => i % step === 0 || i === path.length - 1)
+  if (!json) {
+    // Stream --path with stdout backpressure. A long visit can have millions of ticks.
+    process.stdout.write(JSON.stringify(v).slice(0, -1) + ',"path":[');
+    let sent = 0;
+    for await (const frame of frames()) {
+      if (sent >= v.ticks) break;
+      const chunk = [];
+      visitFrame(frame, p => {
+        if (sent < v.ticks) chunk.push((sent++ ? ',' : '') + JSON.stringify(p));
+      });
+      if (!process.stdout.write(chunk.join(''))) await once(process.stdout, 'drain');
+    }
+    console.log(']}');
+  } else {
+    console.log(JSON.stringify({ ...row(v), every: step, path: path
       .map((p) => [p.t, p.x, p.y, p.z, p.yaw]), columns: ['t', 'x', 'y', 'z', 'yaw'] }));
   }
 } else if (json) {

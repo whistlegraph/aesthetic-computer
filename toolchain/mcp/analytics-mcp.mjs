@@ -23,6 +23,7 @@ import { fisheryOptions } from "../analytics/human-fishery.mjs";
 import { recognitionReportOptions } from "../analytics/network-recognition.mjs";
 import { vaultPath } from "../vault/credentials.mjs";
 import { tezosRevenue } from "../analytics/tezos-revenue.mjs";
+import { lithReports, reportSchedule } from "../analytics/report-schedule.mjs";
 import { socialReport } from "../analytics/social-report.mjs";
 import { nopaintReportOptions, nopaintSummary } from "../analytics/nopaint.mjs";
 import { searchConsole, sitemaps, analytics as googleAnalytics, searchSummary, SEARCH_SITES } from "../analytics/google-search.mjs";
@@ -153,7 +154,7 @@ async function raxWalks({ hours = 24, visit, points = 600, audienceOnly = false 
   if (!Number.isFinite(hours) || hours <= 0 || hours > 840) throw new Error("hours must be 1..840");
   if (!Number.isInteger(points) || points < 2 || points > 5000) throw new Error("points must be 2..5000");
   if (visit !== undefined && !/^[a-f0-9]{8}$/.test(visit)) throw new Error("visit must be an 8-character visit id");
-  const remote = `cd /opt/ac && node rax/walks-cli.mjs --json ${audienceOnly ? "--audience " : ""}${visit ? `--visit ${visit} --points ${points}` : `--hours ${hours}`}`;
+  const remote = `cd /opt/ac && node --max-old-space-size=192 rax/walks-cli.mjs --json ${audienceOnly ? "--audience " : ""}${visit ? `--visit ${visit} --points ${points}` : `--hours ${hours}`}`;
   const { stdout } = await pexec("ssh", ["-i", sshKey(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", LITH, remote],
     { timeout: 90_000, maxBuffer: 32 * 1024 * 1024 });
   const result = JSON.parse(stdout.slice(stdout.indexOf("{")));
@@ -195,20 +196,16 @@ const checkedHours = (hours, max = 840) => {
   return hours;
 };
 
-// The report is as slow as its slowest part, so each part gets a deadline and
-// comes back `unavailable` past it. `timings` (seconds) names the slow one.
-// Healthy lith parts take 4 to 8 s for a day's window when they all run at
-// once, so the deadline sits well above that: it is for a stalled part, not a
-// slow one. A longer window always builds live (the snapshot holds only the
-// 24-hour report) and scans more rows, so the deadline grows by 3 s per day of
-// window: 15 s up to five days, 90 s at thirty. A fixed 15 s once cost a
-// 30-day report five of its parts.
+// Time each part from its actual start. A day's window gets 15 seconds,
+// increasing to 90 seconds at thirty days. The overall cap includes the
+// wait for Lith so stalled work cannot outlive the snapshot timer's budget.
 const partDeadlineMs = hours => Math.min(90_000, Math.max(15_000, hours / 24 * 3_000));
 
 // The parts by name. The jasellite timer builds the first set: lith, public
 // APIs, and the social accounts whose env files are copied there. The second
 // set decrypts vault files with the GPG key, which stays on the Macs.
-const SNAPSHOT_PARTS = ["visits", "referrers", "pieces", "audience", "rax", "handles", "braincells", "nopaint", "tezos", "iosUsage", "social"];
+const SNAPSHOT_PARTS = [...lithReports, "tezos", "social"];
+const schedule = reportSchedule();
 const VAULT_PARTS = ["search", "googleAnalytics", "appStore", "review"];
 
 // Apple's numbers lag a day and arrive sparse, so the app parts read at
@@ -268,7 +265,7 @@ async function keptPart(name, build) {
   return { value: kept.value, at: kept.at };
 }
 
-// Run the named parts at once. Each gets the deadline and a timing in seconds.
+// Count queue time separately. Leave headroom for the timer's 120s limit.
 // A part past its deadline keeps running, so with `keep` its answer is still
 // on disk for the next call.
 async function runParts(names, { hours = 24, scope = "all" } = {}, { keep = false } = {}) {
@@ -276,13 +273,25 @@ async function runParts(names, { hours = 24, scope = "all" } = {}, { keep = fals
   const deadline = partDeadlineMs(hours);
   const values = {}, timings = {}, kept = {};
   await Promise.all(names.map(async name => {
-    const began = Date.now();
-    let timer;
+    const queued = Date.now();
+    let began = queued, timer, expired = false, limit;
     const late = new Promise(resolve => {
-      timer = setTimeout(() => resolve({ unavailable: `no answer within ${deadline / 1000} s` }), deadline);
+      limit = ms => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          expired = true;
+          resolve({ unavailable: `no answer within ${ms / 1000} s` });
+        }, ms);
+      };
+      limit(lithReports.includes(name) ? 90_000 : deadline);
     });
     const failed = error => ({ unavailable: String(error.message || error) });
-    const build = async () => reportPart(name, { hours, scope });
+    const build = () => schedule(name, async () => {
+      if (expired) return;
+      began = Date.now();
+      limit(Math.max(1, Math.min(deadline, 90_000 - (began - queued))));
+      return reportPart(name, { hours, scope });
+    });
     const work = (keep && name !== "appStore" ? keptPart(name, build) : build().then(value => ({ value })))
       .then(answer => answer, error => ({ value: failed(error) }));
     const answer = await Promise.race([work, late.then(value => ({ value }))]);
