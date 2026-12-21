@@ -6,7 +6,11 @@ export const RACE_HOSTS = ['kc.rax.ac', 'nj.rax.ac', 'ams.rax.ac'];
 export function routeRace(
   primary,
   deliver,
-  { connect = (host) => new WebSocket(`wss://${host}/rax/race`), page = globalThis.document } = {},
+  {
+    connect = (host) => new WebSocket(`wss://${host}/rax/race`),
+    page = globalThis.document,
+    limitStalledReplay = false,
+  } = {},
 ) {
   let epoch,
     hosts = [],
@@ -23,7 +27,10 @@ export function routeRace(
   }
   function open(host, failures = 0) {
     if (primary.readyState !== 1 || page?.hidden) return;
-    const r = { slow: 0, sent: 0, ready: false, sampling: false };
+    const r = {
+      slow: 0, sent: 0, ready: false, sampling: false,
+      probing: false, resumeFrom: 0, catchUpThrough: 0, nextExtra: 0,
+    };
     routes.set(host, r);
     const current = () => routes.get(host) === r && primary.readyState === 1;
     function retry() {
@@ -97,23 +104,47 @@ export function routeRace(
         // A one-way stall may leave snapshots arriving with a frozen ack.
         if (r.sampling && pending.length < threshold) continue;
         const first = pending[0].seq;
-        if (first !== r.first || now - r.since > 250) {
-          if (first === r.first) r.sent = first - 1;
+        // If snapshots and acknowledgements both stop on an embedded FF1,
+        // probe with the oldest input. Rewinding every 250 ms can keep the
+        // relay sending the same prefix while new commands wait behind it.
+        const advanced = first !== r.first;
+        // A gap partway through recovery can fill the server's 32-command
+        // reorder window. Shorten the wait only after an ack has advanced
+        // since the restart and snapshots are still arriving.
+        const repairing = r.catchUpThrough && first > r.resumeFrom && !stalled;
+        const retry = !advanced && now - r.since > (repairing ? 125 : 250);
+        const resume = r.probing && (advanced || !stalled);
+        const probe = limitStalledReplay && retry && stalled && r.sent >= first;
+        if (resume) {
+          r.resumeFrom = first;
+          r.catchUpThrough = Math.max(r.catchUpThrough, r.sent);
+        }
+        if (first > r.catchUpThrough) r.catchUpThrough = 0;
+        if (advanced || retry || resume) {
+          if (resume || (retry && !probe && r.sent >= r.catchUpThrough)) r.sent = first - 1;
           r.first = first;
           r.since = now;
+          r.probing = probe;
         }
-        const at = Math.max(0, r.sent + 1 - first);
-        if (at >= pending.length) continue;
-        const commands = pending.slice(at, at + 12).map(compact);
-        let text;
-        while (commands.length) {
-          text = JSON.stringify({ type: 'input', epoch, in: room, commands });
-          if (text.length <= 1200 || encoder.encode(text).length <= 3500) break;
-          commands.pop();
+        // After feedback returns, refill any gaps from the oldest pending
+        // command. Limit catch-up to one extra batch every 34 ms.
+        for (let pass = 0; pass < 2; pass++) {
+          if (pass && (r.sent >= r.catchUpThrough || now < r.nextExtra || r.ws.bufferedAmount > 4096)) break;
+          const at = probe ? 0 : Math.max(0, r.sent + 1 - first);
+          if (at >= pending.length) break;
+          const commands = pending.slice(at, at + (probe ? 1 : 12)).map(compact);
+          let text;
+          while (commands.length) {
+            text = JSON.stringify({ type: 'input', epoch, in: room, commands });
+            if (text.length <= 1200 || encoder.encode(text).length <= 3500) break;
+            commands.pop();
+          }
+          if (!commands.length) break;
+          r.ws.send(text);
+          if (probe) break;
+          if (pass) r.nextExtra = now + 34;
+          r.sent = commands.at(-1).seq;
         }
-        if (!commands.length) continue;
-        r.ws.send(text);
-        r.sent = commands.at(-1).seq;
       }
     },
     // Pair copies by authoritative tick on this browser's monotonic clock.

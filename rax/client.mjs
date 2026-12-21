@@ -4259,7 +4259,7 @@ function connect(adopt = null) {
     if (socket === ws && socket.readyState === WebSocket.OPEN && epoch === movementEpoch &&
         room === STAGE && seat >= 0 && state.players[seat] && !passage && !held)
       socket.onmessage?.({ parsed:state, route:host });
-  });
+  }, { limitStalledReplay: ff1Artwork });
   movementEpoch = 0;
   predictionTick = -1;
   bowlCorrection = null;

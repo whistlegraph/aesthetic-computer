@@ -6,6 +6,8 @@ import { WebSocket } from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL, STAGE } from '../world.mjs';
 import { routeRace, RACE_HOSTS } from '../route-race-client.mjs';
+import { MovementInput } from '../movement-input.mjs';
+import { Match } from '../match.mjs';
 
 const until = async (test, expected) => {
   const until = Date.now() + 3500;
@@ -224,4 +226,116 @@ test('a break in snapshots wakes sampling immediately, an old epoch cannot send'
   assert.equal(sent[1], 'race');
   assert.deepEqual(JSON.parse(sent[2]).commands, [{ seq: 4 }]);
   r.close();
+});
+
+function relayForTest(t, limitStalledReplay) {
+  const packets = [];
+  const ws = {
+    readyState: 1, bufferedAmount: 0, close() {},
+    send(text) {
+      const { commands } = JSON.parse(text);
+      assert.ok(Buffer.byteLength(text) <= 3500 && commands.length <= 12);
+      packets.push(commands);
+    },
+  };
+  const race = routeRace({ readyState: 1, send() {} }, () => {}, { connect: () => ws, limitStalledReplay });
+  t.after(() => race.close());
+  race.start([RACE_HOSTS[0]], 1);
+  ws.onmessage({ data: JSON.stringify({ id: 'x'.repeat(36) }) });
+  ws.onmessage({ data: JSON.stringify({ ready: true }) });
+  const flush = (pending, lastSnapshot) => race.flush(1, STAGE, pending, (c) => c, { lastSnapshot, rtt: 90 });
+  return { ws, flush, packets };
+}
+
+const walking = (seq) => ({ seq, yaw: 0, pitch: 0, fwd: 1, right: 0 });
+
+test('FF1 relay probes a stalled link without starving new commands', (t) => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const { flush, packets } = relayForTest(t, true);
+  const pending = [];
+  for (let seq = 1; seq <= 180; seq++) {
+    now = seq * 1000 / 60;
+    pending.push(walking(seq));
+    flush(pending, 0);
+  }
+  const copies = packets.flat().map((c) => c.seq);
+  assert.deepEqual([...new Set(copies)], pending.map((c) => c.seq));
+  assert.ok(copies.length > 180 && copies.length <= 192);
+  assert.ok(copies.filter((n) => n === 1).length > 1);
+});
+
+test('FF1 relay refills missing commands in order after a blackout and respects socket pressure', (t) => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const { ws, flush, packets } = relayForTest(t, true);
+  const pending = [], match = new Match(), seat = match.join(), receiver = new MovementInput();
+  const direct = new Match();
+  assert.equal(direct.join(), seat);
+  const body = match.seats[seat];
+  for (let tick = 1; tick <= 180; tick++) {
+    now = tick * 1000 / 60;
+    const input = walking(tick);
+    pending.push(input);
+    direct.input(seat, [input]);
+    direct.step();
+    while (pending[0]?.seq <= body.ack) pending.shift();
+    // Establish the seat before the outage. The match starts accruing
+    // simulation time only when the first input arrives.
+    const blackout = tick > 5 && tick <= 125;
+    ws.bufferedAmount = tick === 126 ? 5000 : 0;
+    flush(pending, blackout ? 5 * 1000 / 60 : now);
+    if (tick === 126) assert.equal(packets.length, 0);
+    assert.ok(packets.length <= 2);
+    for (const batch of packets.splice(0)) {
+      if (blackout) continue;
+      receiver.receive(match, seat, 1, batch, 'race');
+    }
+    match.step();
+    assert.ok(body.ack <= tick);
+    if (tick === 126) assert.equal(body.ack, 5);
+  }
+  assert.equal(body.ack, 180);
+  assert.equal(body.queue.length, 0);
+  assert.equal(receiver.waiting.size, 0);
+  assert.deepEqual(body.player, direct.seats[seat].player);
+});
+
+test('FF1 repairs a second gap once snapshots and acknowledgements have resumed', (t) => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const { flush, packets } = relayForTest(t, true);
+  const pending = Array.from({ length: 36 }, (_, i) => walking(i + 1));
+  for (const time of [0, 20, 40, 300]) {
+    now = time;
+    flush(pending, 0);
+  }
+  assert.deepEqual(packets.at(-1), [walking(1)]);
+  now = 310;
+  flush(pending, now);
+  // The first batch made it through, but the second went missing.
+  const remaining = pending.slice(12);
+  now = 327;
+  flush(remaining, now);
+  packets.length = 0;
+  now = 451;
+  flush(remaining, now);
+  assert.equal(packets.length, 0);
+  now = 453;
+  flush(remaining, now);
+  assert.deepEqual(packets.flat(), remaining);
+});
+
+test('default routes and a live FF1 snapshot stream retain full input repair', (t) => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const normal = relayForTest(t);
+  const ff1 = relayForTest(t, true);
+  const pending = Array.from({ length: 24 }, (_, i) => walking(i + 1));
+  for (const time of [0, 16, 300, 316]) {
+    now = time;
+    normal.flush(pending, 0);
+    ff1.flush(pending, now);
+  }
+  for (const { packets } of [normal, ff1]) assert.deepEqual(packets.flat(), [...pending, ...pending]);
 });
