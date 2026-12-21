@@ -145,6 +145,7 @@ async function boot({ api, debug, send, hud, handle, user, authorize }) {
 
   await chat.boot(api, client.system, {
     maxChars: 4096,
+    translate: false, // a private bridge, not a chat room: nothing to look up
     submitHandler: async (text) => {
       if (!isAdmin || !token) { pushSystem("not authorized."); return; }
       if (text === "/reset") return reset();

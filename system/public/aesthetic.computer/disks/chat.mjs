@@ -49,6 +49,7 @@ import { emojiDraftLayout, emojiMetrics, hasEmoji } from "./common/laklok-emoji.
 import { cssColors } from "../lib/num.mjs";
 import { iOS } from "../lib/platform.mjs";
 import { VOX_ICON_W, VOX_INKS, voxIconBoxes, voxTokenize, voxWordAt } from "../lib/vox.mjs";
+import { createTranslator } from "../lib/chat-translate.mjs";
 import { AGENT_MARK, drawAgentMark, linkAgents } from "../lib/agent-mark.mjs";
 
 // 🎨 A chatter may dye their own words with `\red\…\reset\` — that's a feature
@@ -461,12 +462,29 @@ function voxAudioSource(link) {
 }
 
 // A message's tappable width. `layout.width` measures the text box alone, but
-// the vox chip rides past the timestamp beyond that edge — without this the
-// tap and hover gates never reach the chip on a message whose last line is
-// shorter than its widest one.
+// the vox and translate chips ride past the timestamp beyond that edge —
+// without this the tap and hover gates never reach a chip on a message whose
+// last line is shorter than its widest one.
 function messageHitWidth(layout) {
   const voxRight = layout.vox ? layout.vox.x + layout.vox.width : 0;
-  return Math.max(layout.width, voxRight, layout.comments ? layout.comments.x + layout.comments.width : 0);
+  const trRight = layout.tr ? layout.tr.x + layout.tr.width : 0;
+  return Math.max(layout.width, voxRight, trRight, layout.comments ? layout.comments.x + layout.comments.width : 0);
+}
+
+// 🌐 The translate chip, last in the tail: the language a tap shows, on a
+// small plate. Blue while the original shows, amber while a translation does.
+let translator = null; // (made in boot; lib/chat-translate.mjs)
+const TR_PAD = 2;
+const TR_INKS = {
+  rest: { plate: [30, 60, 90], label: [130, 200, 240] },
+  over: { plate: [45, 90, 130], label: [200, 240, 255] },
+  translated: { plate: [90, 60, 20], label: [255, 200, 110] },
+  translatedOver: { plate: [130, 90, 30], label: [255, 230, 170] },
+};
+
+function overChip(box, layout, e, pad = 0) {
+  const x = layout.x + box.x;
+  return e.x > x - pad && e.x < x + box.width + pad && e.y > box.y - pad && e.y < box.y + box.height + pad;
 }
 
 function voxStop() {
@@ -539,6 +557,8 @@ function voxWordElementsFor(message) {
   const token = vox.tokens?.[vox.wordIndex];
   const tb = message.tb;
   if (!token || !tb?.charMap) return [];
+  // The voice speaks the original; a translation on screen has other words.
+  if (translator && translator.text(message) !== message.text) return [];
   const from = token.start + vox.prefix;
   const to = token.end + vox.prefix;
   // A word living inside a parsed element (a spoken URL, say) keeps that
@@ -949,6 +969,12 @@ async function boot(
   const client = otherChat || chat;
   chatClient = client;
   installChatTestHook({ debug, query });
+
+  // 🌐 `options.translate`: `{ auto: ["da"] }` shows those languages already
+  // translated; `false` leaves the room without chips.
+  translator = options?.translate === false
+    ? null
+    : createTranslator({ auto: options?.translate?.auto || [], onChange: () => refresh(client) });
 
   // Store typeface name from options if provided
   if (options?.typeface) {
@@ -2044,6 +2070,20 @@ function paint(
       else if (layout.vox.linked) voxColor = layout.vox.over ? [150, 240, 255] : [80, 185, 220];
       else voxColor = layout.vox.over ? VOX_INKS.over : VOX_INKS.rest;
       voxIcon(ink, voxColor, voxX + VOX_HIT_PAD, timestampY);
+    }
+
+    // 🌐 Translate chip, after the timestamp (and the vox chip): a plate with
+    // its corners cut, the language code on it.
+    if (layout.tr) {
+      const tr = layout.tr;
+      const trX = layout.vox ? x + layout.vox.x + layout.vox.width + VOX_CHIP_GAP : tsX + timestampWidth + VOX_CHIP_GAP;
+      tr.x = trX - x; // Stored relative, like `timestamp.x`.
+      tr.y = timestampY;
+      const c = tr.translated
+        ? (tr.over ? TR_INKS.translatedOver : TR_INKS.translated)
+        : (tr.over ? TR_INKS.over : TR_INKS.rest);
+      ink(...c.plate).box(trX + 1, timestampY - 1, tr.width - 2, 10).box(trX, timestampY, tr.width, 8);
+      ink(...c.label).write(tr.label, { x: trX + TR_PAD, y: timestampY }, undefined, undefined, false, "MatrixChunky8");
     }
 
     lastAgo = ago;
@@ -4028,6 +4068,16 @@ function act(
             }
           }
 
+          // 🌐 The translate chip arms the same way.
+          const trBox = message.layout.tr;
+          if (trBox) {
+            trBox.over = overChip(trBox, message.layout, e);
+            if (trBox.over) {
+              message.clicked = true;
+              break;
+            }
+          }
+
           const commentBox = message.layout.comments;
           if (commentBox && e.x >= message.layout.x + commentBox.x && e.x < message.layout.x + commentBox.x + commentBox.width && e.y >= commentBox.y && e.y < commentBox.y + commentBox.height) {
             message.clicked = true;
@@ -4249,6 +4299,14 @@ function act(
               clickedInteractiveElement = true;
               continue; // Next message; this one is handled.
             }
+          }
+
+          // 🌐 Flip between the original and the translation.
+          if (message.layout.tr && overChip(message.layout.tr, message.layout, e, 2)) {
+            beep();
+            translator?.flip(message);
+            clickedInteractiveElement = true;
+            continue;
           }
 
           // Check each interactive element for hit detection
@@ -4770,6 +4828,11 @@ function act(
               e.y < voxBox.y + voxBox.height;
             if (voxBox.over) hoveredAnyElement = true;
           }
+          const trBox = message.layout.tr;
+          if (trBox) {
+            trBox.over = overChip(trBox, message.layout, e);
+            if (trBox.over) hoveredAnyElement = true;
+          }
 
           // Check timestamp hover
           const timestamp = message.layout.timestamp;
@@ -4888,6 +4951,7 @@ function act(
           if (message.layout.vox) {
             message.layout.vox.over = false;
           }
+          if (message.layout.tr) message.layout.tr.over = false;
         }
       }
 
@@ -5046,6 +5110,9 @@ function act(
 }
 
 function sim({ api, num, send, net, store }) {
+  // 🌐 Ask about the messages on screen (the ones with a layout).
+  translator?.want(chatClient?.messages, (m) => m.layout);
+
   // 🗣️ Advance the vox karaoke while a message is being spoken. Chat's
   // paint loop is already continuous, so changing state here is enough; an
   // extra needsPaint request only schedules work the normal frame pump is
@@ -5931,7 +5998,8 @@ function computeMessagesHeight({ text, screen, typeface }, chat, defaultTypeface
     // null in config means "use system default" - NOT the user's current selection!
     const msgTypefaceName = msgFontConfig.typeface; // null = system default typeface
     const fontRowHeight = msgFontConfig.rowHeight ?? systemDefaultRowHeight;
-    message._emojiText = showEmoji && hasEmoji(message.text)
+    const words = translator ? translator.text(message) : message.text; // 🌐 or its translation
+    message._emojiText = showEmoji && hasEmoji(words)
       ? emojiMetrics(text, msgTypefaceName, fontRowHeight) : null;
     const msgRowHeight = message._emojiText?.rowHeight ?? fontRowHeight;
     
@@ -5950,7 +6018,7 @@ function computeMessagesHeight({ text, screen, typeface }, chat, defaultTypeface
     // Use plain handle for layout (colors applied during rendering)
     // 🔗 A link to a piece here reads as the word you would type: 'sack 9ty'*
     // (the * says it was shortened), and a tap goes there inside AC.
-    const short = shortenPieceLinks(message.text);
+    const short = shortenPieceLinks(words);
     const fullMessage = message.from + " " + short.text + countSuffix + ytSuffix;
     const bounds = screen.width - leftMargin - (chat.commentCounts ? 28 : 0);
     const pos = { x: leftMargin, y: 0 };
@@ -6146,6 +6214,19 @@ function computeMessagesLayout({ screen, text, typeface }, chat, defaultTypeface
           linked: !!linked, // Paint reads this; a tap re-reads the message.
         }
       : undefined;
+    // 🌐 The translate chip rides last; paint places it, like the vox chip.
+    const tr = translator?.chip(msg);
+    const trChip = tr
+      ? {
+          x: 0,
+          y: timestamp.y,
+          width: text.width(tr.label, "MatrixChunky8") + TR_PAD * 2,
+          height: 8,
+          label: tr.label,
+          translated: tr.translated,
+          over: msg.lastLayout?.tr?.over || false,
+        }
+      : undefined;
     let timestampColor = [100 / 1.3, 100 / 1.3, 145 / 1.3];
     
     // Calculate box dimensions based on per-message rowHeight
@@ -6160,6 +6241,7 @@ function computeMessagesLayout({ screen, text, typeface }, chat, defaultTypeface
       height: boxHeight, // Use our calculated height instead of tb.box.height
       timestamp,
       vox: voxChip,
+      tr: trChip,
       timestampColor,
       msgColor,
       inBox,

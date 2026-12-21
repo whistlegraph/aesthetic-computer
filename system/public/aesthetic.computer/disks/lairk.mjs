@@ -117,7 +117,7 @@ function boot({ api, Form, debug, send, hud, store, colon, params, get: getter, 
 
   client = new Chat(debug, send);
   client.connect("clock"); // Same room as laklok. (DB stays `chat-clock`.)
-  chat.boot(api, client.system, { emoji: true });
+  chat.boot(api, client.system, { emoji: true, translate: { auto: ["da"] } }); // 🌐 as laklok
   hud.qr(null); // chat.boot stamps an aesthetic.computer/chat QR; lairk doesn't want it.
   hud.label("lairk");
 

@@ -405,6 +405,11 @@ included_env_vars = ["CONTEXT", "AUTH0_M2M_CLIENT_ID", "AUTH0_M2M_SECRET", "MONG
 external_node_modules = ["mongodb", "mongodb-connection-string-url"]
 included_files = ["backend/**/*.mjs"]
 included_env_vars = ["MONGODB_CONNECTION_STRING", "MONGODB_NAME"]
+[functions.chat-translate]
+# Chat messages in the reader's language (translate chip in chat + laklok)
+external_node_modules = ["mongodb", "mongodb-connection-string-url"]
+included_files = ["backend/**/*.mjs"]
+included_env_vars = ["MONGODB_CONNECTION_STRING", "MONGODB_NAME", "ANTHROPIC_API_KEY", "ANTHROPIC_CREDITS_KEY", "OPENROUTER_API_KEY"]
 [functions.pruttivox]
 # Speak a @prutti chat message in his consented voice clone (word-timed)
 external_node_modules = ["mongodb", "mongodb-connection-string-url"]
@@ -1949,6 +1954,10 @@ status = 200
 [[redirects]]
 from = "/api/boot-log"
 to = "/.netlify/functions/boot-log"
+status = 200
+[[redirects]]
+from = "/api/chat-translate"
+to = "/.netlify/functions/chat-translate"
 status = 200
 [[redirects]]
 from = "/api/pruttivox"

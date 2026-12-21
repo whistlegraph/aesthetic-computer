@@ -146,7 +146,9 @@ async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, n
   client.system.commentInstance = "clock";
   lakDemo = [...(colon || []), ...(params || [])].includes("demo");
   if (!lakDemo) client.connect("clock"); // Connect to 'clock' chat. (DB stays `chat-clock`.)
-  await chat.boot(api, client.system, { emoji: true, radioCommands: false, onAction: name => laklokAction(api, name) }); // Use default font
+  // 🌐 Danish lines arrive in the reader's language (English, mostly); the chip
+  // at the end of a line flips back to the original.
+  await chat.boot(api, client.system, { emoji: true, radioCommands: false, translate: { auto: ["da"] }, onAction: name => laklokAction(api, name) }); // Use default font
   if (lakDemo) stageDemo();
 
   // 🚫 chat.boot stamps an aesthetic.computer/chat QR to the LEFT of the HUD label; clear
