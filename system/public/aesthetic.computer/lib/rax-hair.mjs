@@ -24,6 +24,7 @@ const cuts = new Map([
   ['jeffrey', () => bob(JEFFREY_HAIR)],
   ['lenko', () => bob({ H: 0x060609, h: 0x131318, l: 0x303039 })],
   ['reira', () => bob({ H: 0xb3246b, h: 0xf2579f, l: 0xffa3d3 })], // pink (2026-12-19, @jeffrey)
+  ['alexf', alexf],
   ['fifi', afro],
 ]);
 const LOCKS = 24, POINTS = 7, SIZE = LOCKS * POINTS * 4;
@@ -107,6 +108,70 @@ function bob({ H: shadow, h: base, l: shine }) {
     }
   });
   return {rest, mesh, bindings:new Uint16Array(bindings)};
+}
+
+function alexf() {
+  const rest = new Float32Array(SIZE), bindings = [];
+  const mesh = model(({quad,tri}) => {
+    crown(quad, 0x241d20, 0x554141);
+    // The silver mustache stays with the face, ahead of the moving
+    // strands in the buffer. Sweep each half out to a turned-up tip.
+    const sections = [ // x, height, depth, radius
+      [0, 1.575, .185, .024], [.038, 1.576, .183, .037],
+      [.076, 1.561, .174, .035], [.108, 1.544, .161, .024],
+      [.139, 1.544, .145, .013], [.161, 1.565, .126, 0],
+    ];
+    for (const side of [-1,1]) {
+      let prev;
+      for (const [x,y,z,r] of sections) {
+        const ring = Array.from({length:8}, (_,k) =>
+          [side*x, y + r*cos(k*PI/4), z + .9*r*sin(k*PI/4)]);
+        if (prev) for (let k=0; k<8; k++) {
+          const next = (k+1)%8;
+          const ink = tint(0xc6c6c6, .75+.25*cos((k+.5)*PI/4));
+          if (r) quad(prev[k],ring[k],ring[next],prev[next],ink);
+          else tri(prev[k],ring[k],prev[next],ink);
+        }
+        prev = ring;
+      }
+    }
+    // Broad waves down the back, with the front locks falling forward
+    // over the shoulders. Each pair of spans shares a spring link.
+    const step = (2*PI-1.8)/LOCKS, spans = 2*(POINTS-1);
+    const inks = [0x302327, 0x584347, 0x161216];
+    for (let i=0; i<LOCKS; i++) {
+      const a = .9 + (i+.5)*step, side = sin(a), forward = cos(a);
+      const length = .84 - .1*forward + .045*sin(i*2.4);
+      const front = Math.max(0,forward);
+      let prev, last;
+      for (let j=0; j<=spans; j++) {
+        const t = j/spans, id = i*POINTS+Math.round(j/2);
+        const wave = sin(t*3.8*PI + forward + .42*sin(i*1.4) - .85);
+        const flare = Math.min(1,t*4), drape = Math.min(1,t*t*4);
+        const radius = .217 + .008*cos(i*5) + flare*(.056 + .031*wave);
+        const sweep = .043*flare*sin(t*3.6*PI + side*1.4 + .55*sin(i*.84));
+        const x = (radius - .056*front*drape)*side + sweep*forward**2;
+        const y = 1.759 - length*t;
+        const z = -.014 + (.19 + .06*flare)*forward + .115*front*(1-front)*drape - sweep*side*(1-1.6*front);
+        if (j%2 === 0) rest.set([x,y,z,t], id*4);
+        const width = (.034 + .013*flare)*(1-.96*t**8);
+        const row = [-1,-.18,.12,1].map((s,k) => {
+          const ridge = k===1 || k===2 ? .013 : 0;
+          return [x + s*width*forward + ridge*side, y, z - s*width*side + ridge*forward];
+        });
+        if (prev) {
+          const light = .82 + .22*wave + .15*cos(i*3.7);
+          for (let k=0;k<3;k++) {
+            quad(prev[k],prev[k+1],row[k+1],row[k],tint(inks[k],light));
+            bindings.push(last,last,id, last,id,id);
+          }
+        }
+        prev = row;
+        last = id;
+      }
+    }
+  });
+  return {rest, mesh, bindings:new Uint16Array(bindings), hideEyes:true};
 }
 
 // Fifi's afro. Overlapping curls follow short spring guides around the

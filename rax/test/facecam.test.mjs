@@ -146,6 +146,10 @@ test('a live HUD mesh follows the model, hair, headphones and expressions inside
   assert.notDeepEqual(first,image(rest,blue));
   assert.notDeepEqual(first,image(rest,pink,hair));
   assert.notDeepEqual(image(rest,pink,hair),image(rest,pink,hair,1));
+  const alex = hairStyle('alexf');
+  const still = image(rest,pink,alex);
+  assert.deepEqual(image({...rest,left:1,brow:1,gazeX:1},pink,alex),still);
+  assert.notDeepEqual(image({...rest,jaw:1},pink,alex),still);
   for (const state of ['preview','starting','search']) image(asleep,blue,hairStyle('fifi'),1,state);
   assert.deepEqual(first,image());
 });

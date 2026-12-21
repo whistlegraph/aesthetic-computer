@@ -769,13 +769,14 @@ function screamFace(depth, now) {
   return depth < .07 ? startled : depth < .18 ? gasp : Math.floor(now / 120) % 2 ? screamRound : screamOpen;
 }
 
-function drawCryPortrait(px, depth, wet, now, still) {
+function drawCryPortrait(px, depth, wet, now, still, hideEyes) {
   const beat = still ? 0 : now;
   const shake = still || wet || depth < .18 ? 0 : Math.floor(beat / 60) % 2 ? 1 : -1;
   const rows = wet && depth > .08 ? humming : screamFace(wet ? 1 : depth, beat);
   const ink = wet ? 0x83faff : 0xffe066;
   px(0, 0, 24, 24, wet ? 0x052344 : 0x380c28, .000003);
-  for (let r = 0; r < rows.length; r++) {
+  // The first five rows of each expression contain only the eyes.
+  for (let r = hideEyes ? 5 : 0; r < rows.length; r++) {
     for (let c = 0; c < rows[r].length; c++) {
       if (rows[r][c] === '#') px(1 + shake + c*2, 21 - r*2, 2, 2, ink);
     }
@@ -2767,7 +2768,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   const headNod = (p) => Math.max(-0.45, Math.min(0.85, -(p.pitch || 0) * 0.6 * Math.PI / 180));
   let eyeAim = null; // Normalized pointer position, positive right and up in the portrait.
-  function eyeFor(p, i, now, faceState, mouth, light, spriteRect) {
+  function eyeFor(p, i, now, faceState, mouth, light, style, spriteRect) {
+    if (style?.hideEyes) return eyes(0, 0, 0, mouth, light, p.pop, spriteRect);
     const pitched = ((p.lookPitch ?? p.pitch ?? 0) + headNod(p) * 180 / Math.PI) / 40;
     const own = faceState && i === faceState.seat, aim = own && eyeAim;
     const dy = aim ? aim.y : pitched;
@@ -4173,7 +4175,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   // Raised screens render the recorded world from its own camera. Distant
   // wrist faces use the map. Front-camera and XR feeds use the geometry inset.
-  const tapeBody = (fd, p, i, now, f, rigPrefix, grip, hair) => {
+  const tapeBody = (fd, p, i, now, f, rigPrefix, grip, style, hair = style?.mesh) => {
     if (p.bikeTurn && p.bike) p = { ...p, yaw: p.yaw + p.bikeTurn };
     if (p.spinTurn && !p.bike) p = { ...p, yaw: p.yaw + p.spinTurn }; // 🌀 (spin.mjs)
     if (p.monowheel) p = {...p, yaw:boardShoulderYaw(p), y:p.y+boardDeckHeight(p.monowheel)-boardCrouch(p)};
@@ -4191,7 +4193,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const head = headOnNeck(p.x, base, p.z, {yaw, lean:rig.lean, tilt:rig.tilt}, {yaw, lean:headLean, tilt:headTilt});
     fd(f.head, ...head, yaw, headLean, 1, headTilt);
     if (hair) fd(hair, ...head, yaw, headLean, 1, headTilt);
-    fd(eyeFor(p, i, now, null, mouthPose(p, now), f.lightMouth), ...head, yaw, headLean, 1, headTilt);
+    fd(eyeFor(p, i, now, null, mouthPose(p, now), f.lightMouth, style), ...head, yaw, headLean, 1, headTilt);
     const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; fd(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
     for (const side of [-1, 1]) {
       const turn = rig.phase + (side === 1 ? Math.PI : 0), swing = Math.sin(turn) * rig.amp * (rig.back ? -1 : 1), lift = rig.ground === false ? 0.2 : Math.max(0, Math.cos(turn)) * rig.amp * 0.17;
@@ -4277,7 +4279,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const p = i === live.as && !corpse ? follow : q;
       if (p?.alive && Number.isFinite(p.x)) {
         const member = live.members?.find(m => m.seat === i);
-        tapeBody(fd, p, i, now, fighterFor(i, member?.colors), rigPrefix, null, hairStyle(member?.handle)?.mesh);
+        tapeBody(fd, p, i, now, fighterFor(i, member?.colors), rigPrefix, null, hairStyle(member?.handle));
       }
     }); // (the one the tape follows is seen to its end: `me`, alive, in its own seat's place)
     for (const [id, hx, hy, hz, hyaw, kind, stage, age] of live.heads || []) {
@@ -6007,10 +6009,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         windSeconds, {day:sun(phase())});
       return palHair.pose(now, `${roomKey}:${member.seat}:${p.life}`, p, yaw, pitch, roll, wind);
     }
-    function liveFace(p, i, f, far = false, spriteRect) {
+    function liveFace(p, i, f, far, style, spriteRect) {
       const reaction = far || replaying ? null : face?.seat === i ? face : reactions.get(i);
       const mouth = mouthPose(p, now, reaction, worldTime * HZ, !far && i === talker ? talking : null);
-      return eyeFor(p, i, now, far ? null : face, mouth, f.lightMouth, spriteRect);
+      return eyeFor(p, i, now, far ? null : face, mouth, f.lightMouth, style, spriteRect);
     }
     // 🌍 The block underfoot, then every open block around it where it
     // stands: one continuous ground.
@@ -7934,12 +7936,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (bankDrawing) {
             bankReflection.add(f.head,x,y,z,trunkYaw,nod);
             if (hair) bankReflection.add(hair,x,y,z,trunkYaw,nod);
-            bankReflection.add(liveFace(p, i, f, far),x,y,z,trunkYaw,nod);
+            bankReflection.add(liveFace(p, i, f, far, style),x,y,z,trunkYaw,nod);
           }
           for (const camera of [mirrorDrawing && mirrorView, deckReceiver && deckView]) if(camera) {
             camera.draw(f.head,x,y,z,trunkYaw,nod);
             if (hair) camera.draw(hair,x,y,z,trunkYaw,nod);
-            camera.draw(liveFace(p, i, f, far),x,y,z,trunkYaw,nod);
+            camera.draw(liveFace(p, i, f, far, style),x,y,z,trunkYaw,nod);
           }
         }
         const aimPose = far ? 0 : (gripOf.get(i)?.raise || 0);
@@ -7972,7 +7974,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         else if ((whole || tileView) && glassDrawing && !glassHold) {
           glassOnly(f.head, hx, hb, hz, headYaw, headLean, headSize, headTilt);
           if (hair) glassOnly(hair, hx, hb, hz, headYaw, headLean, headSize, headTilt);
-          glassOnly(liveFace(p, i, f, far), hx, hb, hz, headYaw, headLean, headSize, headTilt);
+          glassOnly(liveFace(p, i, f, far, style), hx, hb, hz, headYaw, headLean, headSize, headTilt);
           if (p.phones) glassOnly(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, headSize, headTilt);
         }
         // (The cast stands after the glass's branch: between it and the `if (headed)` above, it took that branch's `else`, and a body with hair lost its head in every mirror. 2026-12-20, @jeffrey: "my head is missing from reflection also now")
@@ -7988,7 +7990,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         const drawWearable = itemRenderer(draw, parts ? playerCasters : null, eye, zoom, shadowReach, parts);
         if (p.wings !== undefined && !(p.bike && !p.monowheel)) wornWings(drawWearable, p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
-        if (headed) draw(liveFace(p, i, f, far), hx, hb, hz, headYaw, headLean, headSize, headTilt);
+        if (headed) draw(liveFace(p, i, f, far, style), hx, hb, hz, headYaw, headLean, headSize, headTilt);
         if (headed && p.phones) drawWearable(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, headSize, headTilt);
         else if (p.phones && parts && !glassAlone && !approachOnly) {
           // The first-person camera hides the head, but its shadow still casts.
@@ -8520,8 +8522,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🪞 In the glass a body seen through its own eye is whole, head and all, where it stands (tapeBody: as a wrist's tape draws one), and nowhere else.
     if (glassSelf && me && me.alive !== false) {
       const member = members.find(m => m.seat === seat);
-      tapeBody(glassOnly, me, seat, now, fighterFor(seat, member?.colors), 'glass', gripOf.get(seat),
-        liveHair(member, me, me.yaw * Math.PI / 180, headNod(me), 0));
+      const style = hairStyle(member?.handle);
+      tapeBody(glassOnly, me, seat, now, fighterFor(seat, member?.colors), 'glass', gripOf.get(seat), style,
+        liveHair(member, me, me.yaw * Math.PI / 180, headNod(me), 0, style));
     }
     const drawDrones = () => {
     section(5);
@@ -12816,9 +12819,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       let cryDepth = null;
       if (wetCry) cryDepth = sinkPhase(wearer);
       else if (ship ? !wearer?.seaTicks : roof && !cloudStage) cryDepth = fallDepth(wearer, TOWER_DROP, ship);
+      const member = members.find(m => m.seat === face.seat) ?? (self?.seat === face.seat ? self : null);
+      const style = hairStyle(member?.handle);
       let sprite, fighter;
       if (cryDepth === null) {
-        const member = members.find(m => m.seat === face.seat) ?? (self?.seat === face.seat ? self : null);
         fighter = fighterFor(face.seat, member?.colors);
         sprite = portraitFor(member?.handle, fighter, wearer?.phones);
         const first = host.scene.triangleCount;
@@ -12847,9 +12851,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
           });
         }
-        if (cryDepth !== null) return drawCryPortrait(px, cryDepth, wetCry, now, reducedMotion?.matches);
-        const patches = portraitFace(px, sprite.eyeY, face.alive, fighter.lightMouth);
-        if (patches) liveFace(wearer || { yaw: 0, ...face }, face.seat, fighter, false, patches);
+        if (cryDepth !== null) return drawCryPortrait(px, cryDepth, wetCry, now, reducedMotion?.matches, style?.hideEyes);
+        const patches = portraitFace(px, sprite.eyeY, face.alive, fighter.lightMouth, style?.hideEyes);
+        if (patches) liveFace(wearer || { yaw: 0, ...face }, face.seat, fighter, false, style, patches);
       }, undefined, portraitKeep);
       if (stats || inspectHud) hudParts.push({ id: 'avatar', parent: 'portrait', ...hudBounds(m, W, H) });
       projector.overlay(m, W, H);

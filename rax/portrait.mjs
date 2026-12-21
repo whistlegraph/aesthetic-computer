@@ -79,11 +79,11 @@ export function portraitMesh(sprite, x, y, unit) {
 
 // Keep the world's gaze, mouth poses and candy on a pixel grid. Give the
 // glints and the thinnest strokes at least one pixel even on a tall cut.
-export function portraitFace(px, eyeY, alive, light) {
+export function portraitFace(px, eyeY, alive, light, hideEyes) {
   const tall = eyeY <= 10, center = tall ? 12 : 13;
   if (alive === false) {
     const ink = light ? 0xffe5ee : 0x181818, spread = tall ? 2 : 3;
-    for (const eye of [center-spread, center+spread]) for (const k of [-1, 0, 1]) {
+    if (!hideEyes) for (const eye of [center-spread, center+spread]) for (const k of [-1, 0, 1]) {
       px(eye+k, eyeY+k, 1, 1, ink);
       if (k) px(eye-k, eyeY+k, 1, 1, ink);
     }

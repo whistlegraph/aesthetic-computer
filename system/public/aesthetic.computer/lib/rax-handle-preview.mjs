@@ -161,7 +161,7 @@ export function handlePreview(canvas, sampleFrame, handle) {
     }
     const blink = !reduced.matches && t % 4.2 > 4.07;
     avatarFace(rect, Math.round(lookX * 3), Math.round(lookY * 3),
-      blink ? .012 : .07, mouth, player.light, 0x120c21, 0xfffff4);
+      style?.hideEyes ? 0 : blink ? .012 : .07, mouth, player.light, 0x120c21, 0xfffff4);
   }
 
   function body(p, x, y, lean, t, mouth) {

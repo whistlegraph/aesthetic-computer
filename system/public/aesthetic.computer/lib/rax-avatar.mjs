@@ -89,9 +89,10 @@ export function lightMouth(center) {
 }
 
 // Eye and expression patches in head space. Gaze ranges from -3 to 3.
+// Zero eye height leaves just the mouth, including during a blink.
 export function avatarFace(rect, xStep, yStep, h, mouth, light, eye = 0x181818, pupil = 0xffffff) {
   const bottom = 1.59 + (.07 - h) / 2;
-  for (const left of [-.14, .05]) {
+  if (h > 0) for (const left of [-.14, .05]) {
     rect(left, bottom, .19, .09, h, eye);
     if (h > .012) {
       const size = Math.min(.022, h - .008);
