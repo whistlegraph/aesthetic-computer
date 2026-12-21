@@ -99,6 +99,7 @@ import { objectBoxes } from './objects.mjs';
 import { bodyBox, direction, rayBox, airSprayPoint, wallDistance, surfaceHit, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
 import { createView } from './view.mjs';
 import { routeRace } from './route-race-client.mjs';
+import { gameSocket } from './direct.mjs';
 import { compactCommand, movementChannel } from './movement-channel.mjs';
 import { Connection } from './connection.mjs';
 import { radioFeedback } from './radio-field.mjs';
@@ -4029,7 +4030,7 @@ function warmUp(to) {
   if (warm.has(to) || warm.size >= 3) return;
   const url = playURL(to, import.meta.url);
   url.search = new URLSearchParams({ room: to, protocol: PROTOCOL, paint: 'surface', wait: '1', ...(accountExpected() ? { account: '1' } : {}) });
-  const entry = { socket: new WebSocket(url), words: [], ready: false };
+  const entry = { socket: gameSocket(url), words: [], ready: false };
   warm.set(to, entry);
   entry.socket.onmessage = (e) => {
     if (typeof e.data !== 'string' || e.data.startsWith('{"type":"snapshot"')) return; // the room's motion is not kept
@@ -4308,7 +4309,7 @@ function connect(adopt = null) {
   }
   connectAttempts++;
   logNet(adopt ? `stepping into room ${room} (its door was open)` : `connecting to room ${room} (try ${connectAttempts})`);
-  ws = adopt ? adopt.socket : new WebSocket(url);
+  ws = adopt ? adopt.socket : gameSocket(url);
   const socket = ws;
   flowerRecord = null;
   movement?.close();
@@ -4426,7 +4427,7 @@ function connect(adopt = null) {
     if (socket === ws && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'arrive', passage }));
   });
   socket.onopen = () => {
-    if (socket === ws) { bootMark('open'); logNet('socket open', { good: true }); }
+    if (socket === ws) { bootMark('open'); logNet(socket.straight ? 'socket open, straight to california' : 'socket open', { good: true }); }
   };
   socket.onmessage = (e) => {
     if (socket !== ws || socket.left) return;

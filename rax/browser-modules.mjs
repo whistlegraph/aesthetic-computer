@@ -31,7 +31,7 @@ export const browserModules = [
   'facecam', 'facecam-worker', 'facecam-pose', 'facecam-puppet',
   'mic-meter', 'mic-worklet', 'browser-speech', 'voice-ask', 'voice-tape', 'ask-word',
   'hop-preview', 'raxball-preview', 'raxball-display', 'raxette-preview',
-  'net', 'movement-channel', 'movement-standby', 'route-race-client', 'body-packet',
+  'net', 'movement-channel', 'movement-standby', 'route-race-client', 'direct', 'body-packet',
   'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-ship', 'bowl-wash', 'pool-life', 'meteors', 'water-motion', 'lens-water', 'cuts', 'rope', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'glass', 'flagstones', 'bowl-paint', 'spray-particles', 'spray-flight', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
   'objects',
   'object-language', 'goo',
