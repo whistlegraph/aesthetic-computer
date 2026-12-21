@@ -53,3 +53,21 @@ test('the rim speaker stops current and queued calls while leaving off-mat trick
   assert.equal(speaker.near(rider), false);
   assert.equal(speaker.at, null);
 });
+
+test('the Bowl announcer follows the closest part of the rim, including during a call',()=>{
+  let where;
+  const ear={x:7,z:0};
+  const speaker=trampolineSpeaker({clear(){},hear(call,now,source){where=source;}},true,()=>ear);
+  const mat=BOWL_TRAMPOLINE, r=mat.half+mat.ring/2;
+  speaker.setMat(mat);
+  speaker.hear({game:'bounce'},0);
+  for (const [x,z] of [[1,0],[0,1],[-1,0],[0,-1]]) {
+    Object.assign(ear,{x:7*x,z:7*z});
+    const p=where();
+    assert.ok(Math.hypot(p.x-r*x,p.z-r*z)<1e-9);
+    assert.ok(p.y<.02);
+    assert.ok(speaker.near({...p,y:1.7,alive:true}));
+  }
+  ear.x=ear.z=0;
+  assert.equal(Math.hypot(where().x,where().z),0);
+});

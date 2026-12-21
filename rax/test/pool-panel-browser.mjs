@@ -90,6 +90,13 @@ try {
   await page.keyboard.press('f');
   await page.waitForFunction(() => raxDebug().dock?.id === 'panel:pool-panel' && raxDebug().dock.t === 1);
   if (process.env.ART_CAPTURE) await page.screenshot({path:process.env.ART_CAPTURE+'.dock.png'});
+  // Tap the announcer switch on the docked glass with a station playing.
+  for (const value of ['0','100']) {
+    await page.mouse.click(300,266,{delay:80});
+    await page.waitForFunction(v=>localStorage.getItem('rax:tramp-voice-volume')===v,value);
+    assert.equal(await page.evaluate(()=>raxSfx.radios.get('tower').channel.id),'kpbj');
+    assert.deepEqual(other.events,['kpbj']);
+  }
   other.send({ type:'look', x:POOL_PANEL.x-2, y:POOL_PANEL.y, z:0, yaw:90 });
   other.send({ type:'tower-station', station:'off' });
   await page.waitForFunction(() => !raxSfx.radios.has('tower'));

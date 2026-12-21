@@ -46,6 +46,15 @@ const notes = [
   [1,.61,.18], [1,.29,.42], [.77,.38,1], [.39,.58,1],
   [.12,.92,1], [.14,1,.62], [.66,1,.27]
 ];
+const GLYPHS = { C:'01110 10001 10000 10000 10000 10001 01110', D:'11100 10010 10001 10001 10001 10010 11100', E:'11111 10000 10000 11110 10000 10000 11111',
+  F:'11111 10000 10000 11110 10000 10000 10000', G:'01110 10001 10000 10111 10001 10001 01110', A:'01110 10001 10001 11111 10001 10001 10001', B:'11110 10001 10001 11110 10001 10001 11110' };
+// Each active key carries a reading direction and two exact integer masks.
+// Split the 35 pixels after row four to keep both halves exact in f32.
+const glyphs = [...'CDEFGAB'].map(letter => {
+  const bits = [...GLYPHS[letter].replaceAll(' ','')].reverse().join('');
+  return [parseInt(bits.slice(-20),2), parseInt(bits.slice(0,-20),2)];
+});
+const cell = .13;
 const keys=padMounts().map(p=>{
   const x=Math.sin(p.yaw), z=Math.cos(p.yaw);
   const at=r=>[x*r,WALK.y+.075,z*r];
@@ -101,7 +110,9 @@ function throughGlass(key, source, fx, ink, out) {
 const palette=[[1,.49,.155],[.42,1,.44],[.14,.84,1],[.58,.43,1],[1,.29,.58]];
 const COLORS=1+PAD.count, SONG=COLORS+palette.length, FEET=SONG+48;
 const LIGHTS=4;
-export const STONE_VECTORS=FEET+LIGHTS;
+const FACES=FEET+LIGHTS;
+export const STONE_VECTORS=FACES+2*PAD.span+1;
+const faceSlot=k=>4*(FACES+(k+PAD.span)%PAD.count);
 
 function songLights(data, trail, seconds, volumes, eye) {
   data[2]=data[3]=0;
@@ -144,6 +155,9 @@ export function glowStones() {
   const colors=keys.map(({k})=>data.subarray(4*k+4,4*k+7));
   const generations=new Array(PAD.count).fill(null);
   palette.forEach((color,i)=>data.set(color,(COLORS+i)*4));
+  for (const key of keys) if (key.key) {
+    data.set(glyphs[Math.min(key.k,PAD.count-key.k)%7],faceSlot(key.k)+2);
+  }
   let paint;
   return (layer, pads, seconds, source, drop, volumes, trail, eye)=>{
     if (layer<0) return noStones;
@@ -157,6 +171,11 @@ export function glowStones() {
       data[k*4+7]=level;
       if (!level) continue;
       data[1]=1;
+      if (key.key) {
+        const at=faceSlot(k), yaw=pads[k].face ?? key.yaw;
+        data[at]=Math.sin(yaw);
+        data[at+1]=Math.cos(yaw);
+      }
       const color=colors[k];
       if (generations[k]!==source?.generation || source?.fade || source?.detail || drop) {
         if (!sampled) { paintUniforms(fx,source,drop); sampled=true; }
@@ -199,7 +218,23 @@ export function stoneShader(wgsl) {
     ${v} hue=mix(pearl,vec3f(.25)+key.rgb*.85,power);
     ${v} inlay=mix(hue*.68,vec3f(1.,.68,.21),c);
     ${v} slab=grain*mix(hue,inlay,band)+vec3f(bevel*.15);
-    return vec4f(mix(vec3f(.11,.13,.17),slab,pane),pane*(.105+.875*power));
+    ${wgsl?'var':'vec3'} glassColor=mix(vec3f(.11,.13,.17),slab,pane);
+    if (key.w>0. && still<.5) {
+      ${u} face=${stones}[${FACES}+(k+${PAD.span})%${PAD.count}];
+      ${f} yaw=(${start})+float(k)*${PAD.turn};
+      ${wgsl?'let':'vec2'} d=(p-vec2f(sin(yaw),cos(yaw))*${PAD.r})/${cell};
+      // Looking toward +z, screen right is -x. Only the glyph turns.
+      ${i} col=int(floor(2.5+dot(d,vec2f(-face.y,face.x))));
+      ${i} row=int(floor(3.5-dot(d,face.xy)));
+      if (col>=0 && col<5 && row>=0 && row<7) {
+        ${i} bit=row*5+col;
+        ${i} mask=int(face[2+bit/20]);
+        if (((mask >> ${wgsl?'u32(bit%20)':'(bit%20)'}) & 1)!=0) {
+          glassColor=mix(glassColor,vec3f(.035,.047,.10),key.w);
+        }
+      }
+    }
+    return vec4f(glassColor,pane*(.105+.875*power));
   }
   ${wgsl?'fn songColor(id: i32) -> vec4f':'vec4 songColor(int id)'} {
     if (id<0 || id>=${(FEET-SONG)*12} || ${stones}[0].z<.5) { return vec4f(0.); }
@@ -268,6 +303,15 @@ export function stonePixel(out, stones, x, z, pixels, at) {
     out[c]=[28,33,43][c]*(1-pane)+slab*pane;
   }
   out[3]=pane*(.105+.875*power);
+  if (still || !stones[i+3]) return;
+  const j=faceSlot(k), sin=stones[j], cos=stones[j+1];
+  const dx=(x-keys[k].x)/cell, dz=(z-keys[k].z)/cell;
+  const col=Math.floor(2.5-dx*cos+dz*sin), row=Math.floor(3.5-dx*sin-dz*cos);
+  if (col<0 || col>=5 || row<0 || row>=7) return;
+  const bit=row*5+col;
+  if ((stones[j+2+Math.floor(bit/20)] >> (bit%20)) & 1) {
+    for (let c=0;c<3;c++) out[c]+=([9,12,26][c]-out[c])*stones[i+3];
+  }
 }
 
 const tone=new Float32Array(4);

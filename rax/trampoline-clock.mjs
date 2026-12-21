@@ -80,9 +80,19 @@ export function bounceClip(call, key, clip, sfx) {
 
 // Each listener controls the mat's voice independently. Its separate queue
 // lets the switch stop a run without interrupting tricks elsewhere.
-export function trampolineSpeaker(voice, enabled = true) {
+export function trampolineSpeaker(voice, enabled = true, listener = () => null) {
   let mat = null, at = null;
   const onMat = p => p?.trampolineBeat || p?.trampoline;
+  // A circular grille sounds closest at the lip facing the listener.
+  // Blend across the centre so a crossing cannot flip the pan in one frame.
+  function source() {
+    if (!mat?.flush) return at;
+    const ear = listener();
+    if (!Number.isFinite(ear?.x) || !Number.isFinite(ear?.z)) return at;
+    const dx = ear.x - mat.x, dz = ear.z - mat.z;
+    const scale = (mat.half + mat.ring/2) / Math.max(1.2, Math.hypot(dx,dz));
+    return { x:mat.x + dx*scale, y:at.y, z:mat.z + dz*scale };
+  }
   return {
     get enabled() { return enabled; },
     get at() { return at; },
@@ -90,10 +100,16 @@ export function trampolineSpeaker(voice, enabled = true) {
       if (next === mat) return;
       voice.clear();
       mat = next;
-      at = mat && { x: mat.x, y: mat.height + .32, z: mat.z - mat.half - (mat.ring ?? .22) / 2 };
+      at = mat && { x: mat.x, y: mat.height + (mat.flush ? .01 : .32), z: mat.z - mat.half - (mat.ring ?? .22) / 2 };
     },
     near(p) {
-      return !!(at && p?.alive && (onMat(p) || Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < 3));
+      if (!at || !p?.alive) return false;
+      if (onMat(p)) return true;
+      if (mat.flush) {
+        const r = Math.hypot(p.x - mat.x, p.z - mat.z);
+        return Math.hypot(r - mat.half - mat.ring/2, p.y - at.y) < 3;
+      }
+      return Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < 3;
     },
     toggle() {
       enabled = !enabled;
@@ -102,7 +118,7 @@ export function trampolineSpeaker(voice, enabled = true) {
     hear(call, now, body) {
       // A bounce run can end after its rider has already left the bed.
       if (call.game !== 'bounce' && !onMat(body)) return false;
-      if (enabled && at) voice.hear(call, now, () => at);
+      if (enabled && at) voice.hear(call, now, source);
       return true;
     },
     frame(now) { if (enabled && at) voice.frame(now); },

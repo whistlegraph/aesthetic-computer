@@ -133,13 +133,16 @@ export function poolSlides(files = mimeSlides, read = readSlide) {
 // The left edges follow the bevel. The right edges leave a bay for the
 // physical speaker cones. Drawing and picking share these scan lines.
 const mint = '#89ffe1', coal = '#091726', amber = '#ffbb61';
+const stationTop = 51, stationStep = 27;
 function rowAt(y) {
   const [l,r] = poolSpan(y);
-  if (y >= 55 && y < 145) {
-    const i = Math.floor((y-55)/30);
-    return {l:l+8, r:151-Math.floor((y-55)*.11), id:'station'+i};
+  const offset = y - stationTop;
+  if (offset >= 0 && offset < stationStep*3 && offset%stationStep < 25) {
+    const i = Math.floor(offset/stationStep);
+    return {l:l+8, r:151-Math.floor(offset*.11), id:'station'+i};
   }
-  if (y >= 151 && y < 177) return {l:l+10,r:r-10,id:'volume',viz:144};
+  if (y >= 132 && y < 154) return {l:l+10,r:166,id:'announcer'};
+  if (y >= 157 && y < 179) return {l:l+10,r:r-10,id:'volume',viz:144};
   if (y >= 182 && y < 207) return {l:l+10,r:r-10,id:'tabs'};
 }
 function control(x,y,tab,privateFeed) {
@@ -154,7 +157,7 @@ function control(x,y,tab,privateFeed) {
     if (x < row.viz-3) return x < (row.l+row.viz)/2 ? 'down' : 'up';
     return;
   }
-  if ((y-55)%30 < 27) return row.id;
+  return row.id;
 }
 
 export function poolPiece(radio) {
@@ -199,6 +202,7 @@ export function poolPiece(radio) {
         volume = Math.max(0,Math.min(100,volume+(id === 'up' ? 10 : -10)));
         radio.saveVolume?.(volume);
       } else if (id === 'visualizer') viz.toggle(timeNow());
+      else if (id === 'announcer') radio.toggleAnnouncer?.();
       else tab = id;
     },
     paint(api) {
@@ -225,6 +229,7 @@ export function poolPiece(radio) {
       }
       if (!dirty && now < next) return false;
       const selected = radio.current();
+      const announces = radio.announcer?.() ?? true;
       const signal = tab === 'radio' ? radio.signal(viz.active ? 20 : 10) : null;
       if (viz.paint(api, selected?.id, selected && volume ? signal : null, now)) {
         dirty = false;
@@ -255,11 +260,13 @@ export function poolPiece(radio) {
             const active = (name === 'Aesel' ? 'asks' : name.toLowerCase()) === tab;
             ink(active ? amber : '#284156').box(row.l+i*dx,y,dx-2,1);
           });
+        } else if (tab === 'radio' && row.id === 'announcer') {
+          ink(pressed === 'announcer' ? amber : announces ? mint : '#284156').box(row.l,y,row.r-row.l,1);
         } else if (tab === 'radio' && row.id === 'volume') {
           ink('#203e50').box(row.l,y,row.viz-row.l-3,1);
           ink(pressed === 'visualizer' ? amber : viz.enabled ? mint : '#284156').box(row.viz,y,row.r-row.viz,1);
-        } else if (tab === 'radio' && (y-55)%30 < 27) {
-          const i = Math.floor((y-55)/30);
+        } else if (tab === 'radio') {
+          const i = Number(row.id.slice(7));
           const on = radio.stations()[i]?.id === selected?.id;
           ink(pressed === row.id ? amber : on ? mint : '#17374b').box(row.l,y,row.r-row.l,1);
           ink(on ? coal : mint).box(row.l+3,y,2,1);
@@ -292,16 +299,19 @@ export function poolPiece(radio) {
         ink(i<33 ? mint : amber).box(60+i*2,39-h,1,2*h);
       }
       radio.stations().forEach((station,i) => {
-        const y=68+i*30, row=rowAt(y);
+        const y=stationTop+12+i*stationStep, row=rowAt(y);
         const size=text.width(station.label,2) <= row.r-row.l-16 ? 2 : 1;
         label(station.label,(row.l+row.r)/2+2,y-4*size,size,
           selected?.id === station.id || pressed === row.id ? coal : '#f7f5e7');
       });
-      label('-',42,155,2,mint);
-      label('+',127,155,2,mint);
-      for (let i=0;i<10;i++) ink(i*10<volume ? mint : '#45606e').box(55+i*6,160-i/2,4,8+i/2);
-      const row = rowAt(164);
-      label(viz.enabled ? 'Viz on' : 'Viz off', (row.viz+row.r)/2, 160, 1,
+      label('-',42,159,2,mint);
+      label('+',127,159,2,mint);
+      for (let i=0;i<10;i++) ink(i*10<volume ? mint : '#45606e').box(55+i*6,164-i/2,4,8+i/2);
+      const voice = rowAt(143);
+      label(announces ? 'Tramp voice on' : 'Tramp voice off', (voice.l+voice.r)/2, 135, 2,
+        announces || pressed === 'announcer' ? coal : '#fff5df');
+      const row = rowAt(168);
+      label(viz.enabled ? 'Viz on' : 'Viz off', (row.viz+row.r)/2, 164, 1,
         viz.enabled || pressed === 'visualizer' ? coal : '#fff5df');
     },
   };

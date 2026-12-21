@@ -109,3 +109,30 @@ test('the glass has stable facets and transmits pigment without holes',()=>{
   const transmission=a.filter((_,k)=>k%4===3);
   assert.ok(Math.min(...transmission)>127 && new Set(transmission).size>60);
 });
+
+test('the notes turn in the glass without moving its joints, light or edges',()=>{
+  const light=glowStones(), grain=[224,224,224], out=new Float32Array(4);
+  for (const {k,x,z} of mounts.filter(p=>p.key)) {
+    const pads=musicPads()(6,new Map([[1,foot(k)]]));
+    const read=(yaw)=>{
+      pads[k].face=yaw;
+      const stones=light(1,pads,6), rows=[];
+      for (let j=-3;j<=3;j++) {
+        let row='';
+        for (let i=-2;i<=2;i++) {
+          stonePixel(out,stones,x-.13*(i*Math.cos(yaw)+j*Math.sin(yaw)),
+            z+.13*(i*Math.sin(yaw)-j*Math.cos(yaw)),grain,0);
+          assert.ok(out[3]>.8);
+          row+=out[0]===9 ? '#' : '.';
+        }
+        rows.push(row);
+      }
+      return rows;
+    };
+    const upright=read(0);
+    assert.deepEqual(read(Math.PI/4),upright);
+    assert.deepEqual(read(Math.PI/2),upright);
+    assert.ok(upright.join('').includes('#'));
+    if (k%7===0) assert.deepEqual(upright,['.###.','#...#','#....','#....','#....','#...#','.###.']);
+  }
+});

@@ -6801,7 +6801,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const {x:ex,y:ey,z:ez} = projector.eye;
       if (opening > 0) textures.hint(videotrampKey, Math.hypot(Math.max(0, Math.hypot(ex-BOWL_TRAMPOLINE.x, ez-BOWL_TRAMPOLINE.z) - BOWL_TRAMPOLINE.half), ey));
       const playing = opening > 0 && textures.resolve(videotrampKey) >= 0;
-      const mat = locked ? kickoffCircle() : bowlTrampolineMat(cloth, rubberKey, playing);
+      const mat = locked ? kickoffCircle() : bowlTrampolineMat(cloth, rubberKey, playing, matSpeaker?.enabled);
       draw(mat,0,0,0,0,0,1,0,false);
       const video = playing ? screen(videotramp(cloth, videotrampKey)) : null;
       if (video) draw(video,0,0,0,0,0,1,0,false);
@@ -6824,7 +6824,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
     }
-    if (matSpeaker?.at && trampoline != null) {
+    if (!(roomKey === STAGE && BARE_STAGE) && matSpeaker?.at && trampoline != null) {
       const { x, y, z } = matSpeaker.at;
       draw(matSpeakers[Number(matSpeaker.enabled)], x, y, z);
     }

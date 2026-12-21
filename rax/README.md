@@ -82,7 +82,7 @@ Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. Aes
 
 **Trick calls.** The same announcer calls tricks anywhere in Rax. On the trampoline he counts each clean rebound from one. In the air he counts linked flips from the second, then names the landing: “Triple backflip!” He also names a slide, wall run, dash, spin or board flip, at most once every eight seconds for the same move.
 
-AesthetiVox sings each count one step higher on A major pentatonic. His delivery gets louder and more excited at three, five and eight. Everyone nearby hears a call from where the player is.
+AesthetiVox sings each count one step higher on A major pentatonic. His delivery gets louder and more excited at three, five and eight. In the Bowl, trampoline calls come from the rim. Switch **Tramp voice** on the Pool Radio or press **K** by the mat. The setting stays on this device and leaves the station and other trick calls alone.
 
 When a run of two or more bounces ends, he says the total. Rax saves a signed-in player’s longest run of bounces and longest run of flips, and ranks them. A few small lines above the sight show the run, your place and the three longest runs for four seconds. He calls “New best!” when you beat your own run and “New record!” when you beat everyone’s. Guests hear the calls but get no rank.
 
@@ -676,8 +676,8 @@ play the same melody again. The low notes start by the trampoline and
 climb the banks from G1 to D6, using the wind bells’ G, A, B, D and E.
 You hear other players’ steps from the stones they cross.
 
-The 56 stones around the bowl form a piano. Stand on a stone to hold
-its note. The number pad on the rail by the bells picks its voice for the
+The glass walkway opposite the bells is a piano. Stand on a key to hold
+its note. The letter turns in the glass toward the people looking at it. The number pad on the rail by the bells picks its voice for the
 room from the 128 General MIDI instruments: type a number, or step with
 `-` and `+`. Spray paint on the walkway to tint the light it casts up onto
 you. The glow fades when the last player steps off.

@@ -227,7 +227,7 @@ export function kickoffCircle() {
 // 📺 The videotramp (2026-12-19, @jeffrey: "can it be a live kidlisp $roz buffer … to center it on the tramp there … a 'videotramp' is what we can call it"): the cloth alone, wearing a running KidLisp piece as its picture (textures.mjs `$code`), the picture's middle on the mat's middle and its top to the north. It is a mesh of its own because it is a screen (view.mjs marks it: it gives its own light, where the frame round it takes the sun's), and the frame is then made without a cloth (`part`). `VIDEOTRAMP`: the piece and its pixels a side, fixed, so a bounce that takes the eye far off never starts the program again at another size.
 export const VIDEOTRAMP = '$roz:128';
 const SCREEN_INK = 0xdbdbdb; // (under white, so the lit side of a dent has somewhere to go)
-function bowlBed(rubber, part = 'whole', video = null) {
+function bowlBed(rubber, part = 'whole', video = null, announcer) {
   const g = BOWL_TRAMPOLINE, cloth = g.half - .09, pad = g.half + g.ring;
   const at = (i,r,y=0) => {
     const a = 2*Math.PI*i/sectors;
@@ -264,7 +264,7 @@ function bowlBed(rubber, part = 'whole', video = null) {
         quad(at(i,r,.003),at(i,s,.003),at(j,s,.003),at(j,r,.003),ink);
       for (const k of [i,i+.5])
         quad(at(k,inner,.004),at(k+.1,outer,.004),at(k+.23,outer,.004),at(k+.13,inner,.004),
-          i%5 ? 0x7d959c : 0xffbb66);
+          i%8 < 2 && announcer != null ? (announcer ? 0x80fcd1 : 0xe65b4c) : i%5 ? 0x7d959c : 0xffbb66);
     }
   });
   // Sample each cloth point once, including where the spring meets the
@@ -277,7 +277,7 @@ function bowlBed(rubber, part = 'whole', video = null) {
     if (!points.has(key)) points.set(key,{x,z,vertices:[]});
     points.get(key).vertices.push(i);
   }
-  return {rubber,part,video,surface,points:[...points.values()]};
+  return {rubber,part,video,announcer,surface,points:[...points.values()]};
 }
 
 // 🫧 Smooth shading (2026-12-19, @jeffrey: "can the tramp be smooth shaded now … so it looks really cool when u bounce"): every corner that meets at a point of the cloth takes the one light, worked out from the cloth's own slope there, so a dent is a rounded bowl of light and shadow with no face showing. `MAT_SUN`: where that light comes from (fixed: the cloth at rest is one flat colour under any sky); `MAT_CONTRAST`: how hard a slope turns it.
@@ -312,10 +312,10 @@ function sprung(slot, state) {
 }
 const mat = {}, tv = {};
 // (`bare`: the frame alone, the videotramp's cloth being drawn over its middle.)
-export function bowlTrampolineMat(state = [], rubber, bare = false) {
+export function bowlTrampolineMat(state = [], rubber, bare = false, announcer) {
   const part = bare ? 'frame' : 'whole';
-  if (!mat.bed || rubber!==mat.bed.rubber || part!==mat.bed.part) {
-    mat.bed=bowlBed(rubber,part);
+  if (!mat.bed || rubber!==mat.bed.rubber || part!==mat.bed.part || announcer!==mat.bed.announcer) {
+    mat.bed=bowlBed(rubber,part,null,announcer);
     mat.mesh=null;
   }
   return sprung(mat,state);

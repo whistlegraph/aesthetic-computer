@@ -705,7 +705,14 @@ const towerDialPanel = panels.mount({
 });
 const saver = stoneScreensaver(roomUTC);
 const paintRest = stoneIdle(saver), gameRest = stoneIdle(saver);
+let matSpeaker = null, matSpeakerEnabled = radioVolume('tramp-voice') > 0;
+function toggleMatSpeaker() {
+  matSpeaker?.toggle();
+  matSpeakerEnabled = matSpeaker?.enabled ?? !matSpeakerEnabled;
+  saveRadioVolume('tramp-voice', matSpeakerEnabled ? 100 : 0);
+}
 const pool = poolPiece({
+  announcer: () => matSpeakerEnabled, toggleAnnouncer: toggleMatSpeaker,
   ...roomRadio, clock: roomUTC, saver,
   focused: () => (dock?.face === poolPanel && dock.way > 0) || mirroredScreen?.face === poolPanel || attract?.panel === POOL_PANEL,
   visible: () => poolPanel.previewHz !== 0,
@@ -3276,7 +3283,6 @@ function lockScore(id, d) {
   return d + turn * 0.04 - (near ? 3 : 0);
 }
 // 🗣️ A trick done, said in @jeffrey's voice as it shows (2026-12-03, @jeffrey: "when trick is complete lets jeffrey eleven labs voice it"): rax/voice lines, matched by their words.
-let matSpeaker = null, matSpeakerEnabled = true;
 const trickHeard = {}, TRICK_WORDS = { '180': 'one eighty', '360': 'three sixty' };
 function sayTrick(p) {
   const name = trickResult(trickHeard, p, seat, performance.now());
@@ -4201,7 +4207,7 @@ function connect(adopt = null) {
   };
   const tricks = trickVoice(sfx, trickOptions);
   matSpeaker?.setMat(null);
-  const speaker = trampolineSpeaker(trickVoice(sfx, trickOptions), matSpeakerEnabled);
+  const speaker = trampolineSpeaker(trickVoice(sfx, trickOptions), matSpeakerEnabled, () => sfx.ear);
   matSpeaker = speaker;
   function receiveBalls(data, fast = false, repeated = false) {
     const now = performance.now(), sim = simulationTime(now);
@@ -6767,10 +6773,7 @@ document.addEventListener('keydown', (e) => {
       !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.defaultPrevented && !e.isComposing &&
       !e.target?.isContentEditable && !e.target?.matches?.('input, textarea, select')) {
     e.preventDefault();
-    if (!e.repeat) {
-      matSpeaker.toggle();
-      matSpeakerEnabled = matSpeaker.enabled;
-    }
+    if (!e.repeat) toggleMatSpeaker();
     return;
   }
   if (e.code === 'KeyM' && micAvailable() && !typing() && !dock && !radial.open && !chalkMode &&

@@ -12,6 +12,7 @@ function listener(room, preferences = {}) {
   const piece = poolPiece({
     focused:preferences.focused, visible:preferences.visible, now:preferences.now,
     initialVolume: preferences.volume,
+    announcer:()=>!preferences.muted, toggleAnnouncer:()=>{preferences.muted=!preferences.muted;},
     saveVolume: volume => preferences.volume = volume,
     clock:preferences.now || (() => 0), signal:() => ({}), stations:() => stations,
     status:() => room.station || 'off',
@@ -186,4 +187,25 @@ test('pool volume and mute follow one listener across reloads', () => {
   assert.equal(listener(room, device).piece.volume,0);
   assert.equal(listener(room).piece.volume,1);
   assert.equal(room.station,'kpbj');
+});
+
+test('the radio toggles only this listener’s trampoline voice',()=>{
+  const room={station:'ac'}, mine={volume:60}, theirs={volume:40};
+  const a=listener(room,mine), b=listener(room,theirs);
+  a.tap(98,143,200);
+  assert.ok(!mine.muted);
+  const before=a.panel.pixels.slice();
+  a.tap(98,143);
+  assert.equal(mine.muted,true);
+  assert.notDeepEqual(a.panel.pixels,before);
+  assert.equal(room.station,'ac');
+  assert.equal(a.piece.volume,.6);
+  assert.equal(b.piece.volume,.4);
+  assert.ok(!theirs.muted);
+  a.tap(150,194);
+  a.tap(98,143);
+  assert.equal(mine.muted,true);
+  a.tap(80,194);
+  a.tap(98,143);
+  assert.equal(mine.muted,false);
 });
