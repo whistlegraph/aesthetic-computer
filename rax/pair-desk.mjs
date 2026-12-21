@@ -76,9 +76,22 @@ const SHARED_KEYS = ['raxLocalSlots', 'raxHudSeats', 'raxPadTags', 'raxSplitArri
 const OWN_ROWS = ['raxHudSeats', 'raxPadTints', 'raxSeatActive']; // (each view writes its own seat's entry of these)
 const SAID_BY_ANY = ['raxBoxesUntil', 'raxSoloPosition']; // (any view may change these for all)
 let forwardedPad = null;
+// 🪪 A television's sign-in for a seat: the grant its phone gave, and the owner it was given to. The server takes the two together or not at all, so they are kept and handed on together.
+function seatProfile(s) {
+  try {
+    const at = 'rax:player' + (s + 1) + ':', owner = localStorage.getItem(at + 'rax-owner'), grant = localStorage.getItem(at + 'rax:tv-grant');
+    return owner && /^[a-f0-9]{64}$/.test(grant || '') ? { owner, grant } : null;
+  } catch { return null; }
+}
+function keepSeatProfile(s, profile) {
+  if (typeof profile?.owner !== 'string' || !profile.owner || profile.owner.length > 200 || !/^[a-f0-9]{64}$/.test(profile.grant || '')) return;
+  const at = 'rax:player' + (s + 1) + ':';
+  localStorage.setItem(at + 'rax-owner', profile.owner);
+  localStorage.setItem(at + 'rax:tv-grant', profile.grant);
+}
 if (apart && friendly(parentOrigin)) try {
-  const { raxGrant } = JSON.parse(window.name || '{}'), key = 'rax:player' + (localSeat + 1) + ':rax:tv-grant';
-  if (/^[a-f0-9]{64}$/.test(raxGrant || '') && !localStorage.getItem(key)) localStorage.setItem(key, raxGrant);
+  const { raxGrant, raxOwner } = JSON.parse(window.name || '{}');
+  if (!seatProfile(localSeat)) keepSeatProfile(localSeat, { owner: raxOwner, grant: raxGrant });
   window.name = '';
 } catch {}
 if (apart && friendly(parentOrigin)) {
@@ -94,12 +107,15 @@ if (apart && friendly(parentOrigin)) {
       if (mine !== undefined && shared[key]) shared[key][localSeat] = mine;
     }
   });
-  let landedSaid = 0, fresh = true;
+  let landedSaid = 0, fresh = true, profileSaid = 'null';
   const say = () => {
     const report = { type: 'rax:view', seat: localSeat, fresh, pads: Array.from(navigator.getGamepads?.() || []).filter(p => p?.connected && p.index === shared.raxPad).length };
     try {
       report.rows = JSON.stringify(Object.fromEntries(OWN_ROWS.map(key => [key, shared[key]?.[localSeat] ?? null])));
       if (shared.raxSeatLetGo?.[localSeat]) { report.letGo = true; shared.raxSeatLetGo[localSeat] = false; }
+      // (Signed in or out here: the first view keeps it too, for a view of this seat made another way.)
+      const profile = JSON.stringify(seatProfile(localSeat));
+      if (profile !== profileSaid) report.profile = profileSaid = profile;
       const arrival = shared.raxSplitArrival;
       if (arrival?.landed && arrival.seat === localSeat && landedSaid !== arrival.at) { report.landed = arrival.landed; landedSaid = arrival.at; }
       for (const key of SAID_BY_ANY) { const json = JSON.stringify(shared[key]); if (json !== heard[key]) { (report.said ??= {})[key] = json; heard[key] = json; } }
@@ -115,6 +131,16 @@ export function leaveSplit(href) { if (apart) window.parent.postMessage({ type: 
 // Where this view's pane stands on the television, in its pixels.
 export const paneOffset = () => apart ? shared.raxPane : { left: window.frameElement?.offsetLeft || 0, top: window.frameElement?.offsetTop || 0 };
 const slots = [null, null, null, null], frames = [null, null, null, null]; // (four views at most: a quarter of the screen each)
+// 🎮 Which pad sat in which seat, by the pad's name, kept over a restart: a seat has its own sign-in, so a pad that came back to another seat would play as somebody else. (Its number is the browser's, and good only until the browser closes.)
+const SEAT_PADS = 'rax:seat-pads';
+export function seatForPad(id, name, { slots, preferred, names }) {
+  const free = s => slots[s] === null;
+  const byNumber = preferred.findIndex((p, s) => p === id && free(s));
+  if (byNumber >= 0) return byNumber;
+  const byName = names.findIndex((n, s) => n && n === name && free(s) && preferred[s] === null);
+  return byName >= 0 ? byName : slots.indexOf(null);
+}
+const seatPads = [null, null, null, null];
 const preferred = [null, null, null, null], lastBattery = [null, null, null, null];
 let previousPads = null;
 const padActivity = new Map();
@@ -152,6 +178,9 @@ function activePads(pads, now) {
 if (ff1Player && !secondPlayer) {
   try { const saved = JSON.parse(window.sessionStorage.getItem('rax:pad-slots'));
     if (Array.isArray(saved)) saved.slice(0, 4).forEach((v, i) => { if (Number.isInteger(v)) preferred[i] = v; });
+  } catch {}
+  try { const saved = JSON.parse(window.localStorage.getItem(SEAT_PADS));
+    if (Array.isArray(saved)) saved.slice(0, 4).forEach((v, i) => { if (typeof v === 'string') seatPads[i] = v; });
   } catch {}
 }
 export const tvWindow = () => apart ? shared : secondPlayer ? window.parent : window;
@@ -199,10 +228,11 @@ export function updateSplit(pads, room, now = performance.now()) {
   for (let s = 0; s < slots.length; s++) if (!ids.includes(slots[s])) slots[s] = null;
   for (const id of ids) {
     if (slots.includes(id)) continue;
-    const kept = preferred.findIndex((p,s) => p === id && slots[s] === null);
-    const seat = kept < 0 ? slots.indexOf(null) : kept;
-    if (seat >= 0) slots[seat] = preferred[seat] = id;
+    const name = Array.from(pads).find(p => p?.index === id)?.id || null;
+    const seat = seatForPad(id, name, { slots, preferred, names: seatPads });
+    if (seat >= 0) { slots[seat] = preferred[seat] = id; seatPads[seat] = name; }
   }
+  try { window.localStorage.setItem(SEAT_PADS, JSON.stringify(seatPads)); } catch {}
   try { window.sessionStorage.setItem('rax:pad-slots', JSON.stringify(preferred)); } catch {}
   previousPads = key;
   const active = window.raxLocalSlots = slots.map((id,s) => id === null ? -1 : s).filter(s => s >= 0);
@@ -245,7 +275,8 @@ export function updateSplit(pads, room, now = performance.now()) {
         for (const [k, v] of Object.entries({ seat: s, pad: slots[s], tw: innerWidth, th: innerHeight, td: topDensity() })) if (v !== null) url.searchParams.set(k, v);
         frame.dataset.raxApart = '1';
         // 🪪 (The sign-in this television remembers for that seat goes with it once: the new address has its own storage, and would ask them to pair again.)
-        try { const grant = localStorage.getItem('rax:player' + (s + 1) + ':rax:tv-grant'); if (/^[a-f0-9]{64}$/.test(grant || '')) frame.name = JSON.stringify({ raxGrant: grant }); } catch {}
+        const profile = seatProfile(s);
+        if (profile) frame.name = JSON.stringify({ raxGrant: profile.grant, raxOwner: profile.owner });
         keepApart(frame, s);
       }
       frame.src = url.href; document.body.append(frame);
@@ -318,6 +349,10 @@ if (ff1Player && !secondPlayer && globalThis.window) addEventListener('message',
   said.wantsPad = d.pads === 0;
   try {
     for (const [key, row] of Object.entries(JSON.parse(d.rows || '{}'))) if (OWN_ROWS.includes(key)) (window[key] ??= key === 'raxHudSeats' ? [null, null, null, null] : {})[s] = row ?? undefined;
+    if (typeof d.profile === 'string') {
+      const profile = JSON.parse(d.profile);
+      if (profile) keepSeatProfile(s, profile); else localStorage.removeItem('rax:player' + (s + 1) + ':rax:tv-grant');
+    }
     if (d.letGo) (window.raxSeatLetGo ??= {})[s] = true;
     const arrival = window.raxSplitArrival;
     if (d.landed && arrival && !arrival.landed && arrival.seat === s) arrival.landed = d.landed;

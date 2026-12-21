@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { padLabel } from '../controller.mjs';
 import { SEAT_IDLE_MS, SEAT_WARN_MS, commandActive, seatIdleSeconds, command } from '../net.mjs';
-import { splitFlightAt } from '../pair-desk.mjs';
+import { seatForPad, splitFlightAt } from '../pair-desk.mjs';
 import { Match } from '../match.mjs';
 
 const XBOX_BT = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)';
@@ -64,4 +64,15 @@ test('every view flies from the moment a half is added and lands on its first pi
   const stuck = { seat: 1, at: 0, landed: 0 };
   assert.equal(splitFlightAt(stuck, 5999), 1);
   assert.equal(splitFlightAt(stuck, 6420), 0);
+});
+
+test('a pad comes back to its own seat after a restart, whoever presses first', () => {
+  const none = [null, null, null, null], names = ['8BitDo', 'Xbox', null, null];
+  assert.equal(seatForPad(1, 'Xbox', { slots: none, preferred: none, names }), 1);
+  assert.equal(seatForPad(0, '8BitDo', { slots: [null, 1, null, null], preferred: [null, 1, null, null], names }), 0);
+  assert.equal(seatForPad(2, 'M30', { slots: none, preferred: none, names }), 0, 'a pad not seen before takes the first free seat');
+  assert.equal(seatForPad(5, 'Xbox', { slots: none, preferred: [null, null, 5, null], names }), 2, 'the number holds while the browser is open');
+  const twins = ['Xbox', 'Xbox', null, null];
+  assert.equal(seatForPad(0, 'Xbox', { slots: none, preferred: none, names: twins }), 0);
+  assert.equal(seatForPad(1, 'Xbox', { slots: [0, null, null, null], preferred: [0, null, null, null], names: twins }), 1);
 });
