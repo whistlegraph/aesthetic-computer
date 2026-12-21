@@ -2,13 +2,12 @@
 // Draw its small transferable bitmap even while the first piece is loading.
 import { glyphs, ascent } from "./chunky-font.mjs";
 
-// Fit diagnostics in the upper half of the piece's drawing area. Keep the
-// sample and tick full size even when the extra process rows don't fit.
-export function layoutPieceMeter(chart, rows, { width, height }) {
+// Fit the shared panel above the piece controls, even on narrow screens.
+export function layoutPieceMeter(chart, rows, { width, height, backend }) {
   const badge = width < 280 || height < 132;
   const short = height < 250;
   const fit = chart.layout(rows, {
-    screenW: Math.min(width, badge ? 52 : short ? 66 : Infinity),
+    screenW: width, backend,
     screenH: badge ? Math.min(height, 21) : Math.floor(height / 2),
     top: badge ? 3 : short ? 8 : 21,
     margin: short || badge ? 3 : 6,
@@ -18,7 +17,7 @@ export function layoutPieceMeter(chart, rows, { width, height }) {
 }
 
 export function renderFrameMeter(chart, layout) {
-  const { width, height, left, top, rows } = layout;
+  const { width, height, left, top } = layout;
   const pixels = new Uint8ClampedArray(width * height * 4);
   function box(x, y, w, h, color, layer, alpha = 1) {
     const r = color >> 16, g = (color >> 8) & 255, b = color & 255;
@@ -53,6 +52,21 @@ export function renderFrameMeter(chart, layout) {
       if (x >= width) break;
     }
   }
-  chart.draw({ box, text }, rows, layout);
+  chart.draw({
+    box,
+    measure(value) {
+      let span = -1;
+      for (const ch of value) span += (glyphs[ch] || glyphs["?"])[4];
+      return span;
+    },
+    band(start, end, ink) {
+      box(0, start, width, end - start, 0x111a28, 0, .74);
+      box(0, start, width, end - start, ink, 0, .09);
+    },
+    text(value, x, y, ink) {
+      text(value, x + 1, y + 1, 0x181818);
+      text(value, x, y, ink);
+    },
+  }, layout);
   return { left, top, width, height, pixels };
 }

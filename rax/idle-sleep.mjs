@@ -20,8 +20,9 @@ export function idleSleep({ quiet = 4000 } = {}) {
 }
 
 // AC can sit in a visible split while another window has the keyboard.
-// Keep the display rate in focus and target 60 fps alongside other apps.
-export const APP_PAPER_FPS = 60;
+// A visible app follows the shared display clock even without keyboard focus.
+// Zero has the same meaning as frameClock.cap(name, 0).
+export const APP_PAPER_FPS = 0;
 export const BACKGROUND_PAPER_FPS = 6;
 
 // Carry fractional display frames across draws. After a stall, start
@@ -29,6 +30,10 @@ export const BACKGROUND_PAPER_FPS = 6;
 export function livePaperPacer() {
   let due = 0, interval = 0;
   return (now, ceiling) => {
+    if (ceiling === 0) {
+      due = interval = 0;
+      return true;
+    }
     const step = 1000 / ceiling;
     if (step !== interval || now - due >= step) due = now;
     interval = step;

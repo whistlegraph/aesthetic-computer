@@ -1770,12 +1770,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (e.persisted && document.documentElement.dataset.acWag) nativeWag(true);
   });
   let frameMeterCanvas;
+  // A worker frame may arrive after the Rax sheet took over the panel.
+  const pieceMeterOn = () => fpsHud.on && !window.acRaxSheet?.profiling;
+  function clearFrameMeter() {
+    frameMeterCanvas?.remove();
+    frameMeterCanvas = undefined;
+  }
   function presentFrameMeter({ reelMeter: meter, width, height }) {
-    if (!fpsHud.on) {
-      frameMeterCanvas?.remove();
-      frameMeterCanvas = undefined;
-      return;
-    }
+    if (!pieceMeterOn()) return clearFrameMeter();
     if (!meter || !width || !height) return; // Keep the last sample during a card load.
     if (!frameMeterCanvas) {
       frameMeterCanvas = document.createElement("canvas");
@@ -2003,7 +2005,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     on = splitPeer || !!on;
     if (on === fpsHud.on) return;
     fpsHud.on = on;
-    if (!on) presentFrameMeter({});
+    if (!on) clearFrameMeter();
     if (persist) try { localStorage.setItem("ac:fps-hud", on ? "1" : "0"); } catch {}
     hudSampling(on);
   }
@@ -7359,7 +7361,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         content: {
           needsRender,
           updateCount,
-          fpsHud: fpsHud.on && !window.acRaxSheet?.profiling, // Keep the live Rax chart through Escape.
+          fpsHud: pieceMeterOn(),
+          fpsStats: fpsHud.on, // Keep measuring worker time when Rax draws the panel.
           pixels: pixelsBuffer,
           audioTime: audioContext?.currentTime || 0,
           audioBpm: sound.bpm, // TODO: Turn this into a messaging thing.
@@ -16443,6 +16446,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       // 🎞️ Cap render framerate if maxfps was requested (e.g. 60 for calm display mode)
       if (resolution.maxfps && Number.isFinite(resolution.maxfps) && resolution.maxfps > 0) {
         Loop.frameRate(resolution.maxfps);
+        window.acFrameClock?.cap("rax", resolution.maxfps);
         const msg = `maxfps: ${resolution.maxfps}fps cap applied`;
         console.log(`🎞️ ${msg}`);
         window.parent?.postMessage({ type: "boot-log", message: msg }, "*");
@@ -17118,8 +17122,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       return;
     }
     if (type === "fps:hud:box") {
-      window.acReleaseMeter = content;
-      Glaze.hud?.(content); // A cached, older glaze module has no hud yet.
+      // The last bitmap outlives the worker's drawing surface. Retire it
+      // when the worker releases its rectangle, including on a sheet handoff.
+      if (!content || !pieceMeterOn()) clearFrameMeter();
+      window.acReleaseMeter = pieceMeterOn() ? content : null;
+      Glaze.hud?.(window.acReleaseMeter); // A cached, older glaze module has no hud yet.
       return;
     }
 

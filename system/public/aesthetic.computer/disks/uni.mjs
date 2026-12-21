@@ -36,6 +36,7 @@ export async function boot({ gpuFrame, store, send, jump, params=[] }) {
     if (id!==bootId) return;
     atlas = makeAtlas();
     cockpit = new Cockpit(saved,{
+      drawsMeter: true, // AC draws the panel. The standalone cockpit draws its own.
       save(ship) { store[flightKey] = ship; store.persist(flightKey,"session"); },
       // The room opens under this page, as it does under the prompt (lib/rax-sheet.mjs).
       visit: room => sheet(send,"visit",room || undefined),
@@ -51,6 +52,10 @@ export async function boot({ gpuFrame, store, send, jump, params=[] }) {
   } catch (e) { if (id===bootId) error = e.message; }
 }
 
+export function frameMeterRows() {
+  return cockpit?.meterRows() ?? [];
+}
+
 export function paint({ screen, gpuFrame, wipe, hud, send, handle }) {
   if (!cockpit || !gpuFrame.available) {
     wipe(8,14,32).ink(166,214,198).write(error || (cockpit?"Waiting for GPU":"Loading uni"),{center:"xy"});
@@ -64,7 +69,6 @@ export function paint({ screen, gpuFrame, wipe, hud, send, handle }) {
   cockpit.setProfiler(Boolean(hud?.frameChartBounds?.()));
   cockpit.backend=gpuFrame.backend;
   cockpit.software=gpuFrame.software;
-  if(cockpit.profiler) cockpit.timing=gpuFrame.timing;
   cockpit.pads=[...pads.values()];
   cockpit.step(previous ? (now-previous)/1000 : 0,now); previous = now;
   const frame = cockpit.draw(screen.width,screen.height,now);

@@ -1,19 +1,148 @@
-// 📊 The fps HUD widget, one for every surface (disk.mjs for pieces and the
-// prompt, rax/view.mjs for rax). Each samples only its own paints and hands
-// over its own rows; this file owns how it looks and where it sits.
-//
-// A row is a meter { label, value (0–1), text }, drawn as a short label, a
-// bar and its number, or a plain string for a line of words. The widget hangs
-// in the top-right corner, `margin` from the edges, and fits the room it is
-// given: on a narrow screen the graph and bars get shorter, on a short one
-// the bottom rows go first, and with no room at all only the fps shows.
-const WIDE = 74, NARROW = 30; // widget widths, in pixels of its own
-const HEAD = 11, GRAPH_H = 12, ROW = 10, PAD = 3;
-const green = 0x77dda2, amber = 0xffcf69, red = 0xff8580;
-const back = 0x131a24, well = 0x243245, dim = 0x8796a8, words = 0xc5d5e5;
-const frameInk = ms => ms <= 18 ? green : ms <= 34 ? amber : red;
-const meterInk = v => v < 0.6 ? green : v < 0.85 ? amber : red;
-const MAX_COLUMNS = WIDE - 18;
+// One frame history and panel for AC pieces, the prompt and Rax. Each
+// painter supplies its own pixels or triangles and measures its own font.
+const WIDE = 62, MID = 44, PAD = 2, HEAD = 10, ROW = 9;
+const GOOD = 0x77dda2, WARN = 0xffcf69, BAD = 0xff8580, WELL = 0x1c2633;
+const DIM = 0x8796a8, VALUE = 0xd9eef5, INK = 0x181818;
+const frameInk = ms => ms <= 18 ? GOOD : ms <= 34 ? WARN : BAD;
+const MAX_COLUMNS = 56;
+const CHART_MARKS = (() => {
+  const turn = rows => rows.map(r => [...r].reverse().join('')), flipped = rows => [...rows].reverse();
+  const n = ['..#..', '.###.', '#.#.#', '..#..', '..#..'], e = ['..#..', '...#.', '#####', '...#.', '..#..'], ne = ['.####', '...##', '..#.#', '.#..#', '#....'];
+  return {
+    n, e, ne, s: flipped(n), w: turn(e), nw: turn(ne), se: flipped(ne), sw: turn(flipped(ne)),
+    clock: ['.###.', '#.#.#', '#.##.', '#...#', '.###.'], grid: ['#.#.#', '.#.#.', '#.#.#', '.#.#.', '#.#.#'],
+    tri: ['..#..', '..#..', '.#.#.', '.#.#.', '#####'], box: ['#####', '#...#', '#...#', '#...#', '#####'],
+    echo: ['.#...', '####.', '.....', '.####', '...#.'], wave: ['.#...', '#.#..', '#.#.#', '..#.#', '...#.'],
+    age: ['#####', '..#..', '#.#.#', '.###.', '..#..'], queue: ['#####', '.....', '.###.', '.....', '..#..'],
+    fast: ['#.#..', '.#.#.', '..#.#', '.#.#.', '#.#..'], ground: ['..#..', '.###.', '..#..', '.#.#.', '#####'],
+    air: ['..#..', '.###.', '..#..', '.#.#.', '.....'], hop: ['.###.', '#...#', '#...#', '.....', '#...#'],
+    plus: ['..#..', '..#..', '#####', '..#..', '..#..'], bang: ['..#..', '..#..', '..#..', '.....', '..#..'],
+    udp: ['#...#', '..#..', '#...#', '..#..', '#...#'], fix: ['..#..', '.....', '#.#.#', '.....', '..#..'], here: ['#####', '#...#', '#.#.#', '#...#', '#####'],
+  };
+})();
+export const chartInk = new Map([['frame',0xb7d7ff],['link',0x84e0d6],['wire',0x9fd0ff],['page',0xf2c9a0],['motion',0xd3b4ff],['air',0xb8dba4],['stall',0xffc77e]]);
+
+export function panelWidth(room) {
+  return Math.max(0, Math.min(room >= 240 ? WIDE : MID, room));
+}
+
+// Fold lower groups into a row of pips with the worst reading, then
+// omit groups where space runs out. Keep the headline above the controls.
+export function fitFramePanel(groups, width, room, backend) {
+  const shown = [];
+  let height = HEAD;
+  for (const group of groups) {
+    if (!group.rows.length || height + ROW > room) continue;
+    shown.push({ ...group, folded: true });
+    height += ROW;
+  }
+  if (width >= 34 && shown.length === groups.length) {
+    for (const group of shown) {
+      const extra = (group.rows.length - 1) * ROW;
+      if (height + extra > room) break;
+      height += extra;
+      group.folded = false;
+    }
+  }
+  let y = HEAD;
+  for (const group of shown) {
+    group.y = y;
+    y += group.folded ? ROW : group.rows.length * ROW;
+  }
+  return { width, height, shown, omitted: groups.length - shown.length, backend };
+}
+
+function drawPanel(frameChart, { box, text, measure, band }, fit) {
+  const { width, height, backend, shown } = fit, fps = frameChart.fps;
+  const names = width >= WIDE, bars = width >= 34, spark = width >= 30;
+  if (band) {
+    band(0, shown[0]?.y ?? height, chartInk.get('frame'));
+    for (const [i, group] of shown.entries()) band(group.y, shown[i + 1]?.y ?? height, group.ink);
+  }
+  const mark = (name, x, y, color) => (CHART_MARKS[name] || CHART_MARKS.box).forEach((row, r) => {
+    for (let c = 0; c < row.length; c++) if (row[c] === '#') { box(x + c + 1, y + r + 1, 1, 1, INK, 3); box(x + c, y + r, 1, 1, color, 1); }
+  });
+  // The head: the pace, and the last frames beside it, a column each, the line across at 60 a second.
+  const pace = fit.idle ? 'idle' : fps ? String(fps) : '--', paceW = measure(pace);
+  text(pace, PAD, 1, fit.idle ? DIM : frameChart.ink);
+  const tag = backend === 'webgpu' ? 'wgpu' : backend === 'webgl2' ? 'wgl2' : '2d';
+  const stack = PAD + paceW + 3 + measure(tag) + PAD <= width ? tag : '';
+  const stackW = stack ? measure(stack) + 3 : 0;
+  if (stack) text(stack, PAD + paceW + 3, 1, backend === 'webgpu' ? 0x5ee08a : backend === 'webgl2' ? 0xffc04d : 0xff5a4d);
+  const gone = fit.omitted, more = gone && width >= 44 ? '+' + gone : '', moreW = more ? measure(more) + 2 : 0; // (groups left out for want of room, counted)
+  if (more) text(more, width - PAD - moreW + 2, 1, DIM);
+  const gx = PAD + paceW + 3 + stackW, gw = width - PAD - moreW - gx, gh = 7;
+  if (spark && gw >= 6) {
+    const high = ms => Math.min(gh, Math.max(1, Math.round(ms / 33.4 * 4)));
+    box(gx, 1, gw, gh, WELL, 4);
+    box(gx, 1 + gh - high(1000 / 60), gw, 1, 0x3b4d63, 3);
+    frameChart.spark(gw, (i, ms, ink) => box(gx + i, 1 + gh - high(ms), 1, high(ms), ink, 2));
+  }
+  let y = HEAD;
+  const valueW = Math.max(12, ...shown.flatMap(g => g.rows.map(r => r.text ? measure(r.text) : 0)));
+  for (const g of shown) {
+    if (g.folded) {
+      // One row for the group: a pip a reading, and the worst one's number.
+      const rank = r => r.ink === BAD ? 2 : r.ink === WARN ? 1 : 0, worst = g.rows.reduce((w, r) => rank(r) > rank(w) ? r : w, g.rows[0]);
+      mark(worst.icon || 'box', PAD, y + 2, g.ink);
+      const label = worst.text || '', labelW = label ? measure(label) : 0, pipsEnd = width - PAD - (labelW ? labelW + 2 : 0);
+      let px = PAD + 7;
+      for (const r of g.rows) { if (px + 3 > pipsEnd) break; box(px + 1, y + 4, 3, 3, INK, 3); box(px, y + 3, 3, 3, r.ink ?? g.ink, 1); px += 4; }
+      if (label) text(label, width - PAD - labelW, y, worst.ink ?? VALUE);
+      y += ROW;
+      continue;
+    }
+    for (const r of g.rows) {
+      if (r.icon) mark(r.icon, PAD, y + 2, r.words ? r.ink : g.ink);
+      if (r.words != null) {
+        const x = r.icon ? PAD + 7 : PAD;
+        // Text drawn as geometry has no bitmap edge to clip to.
+        let line = r.words.slice(0, width);
+        while (line && measure(line) > width - PAD - x) line = line.slice(0, -1);
+        if (line) text(line, x, y, r.icon ? 0xffd9c2 : VALUE);
+        y += ROW;
+        continue;
+      }
+      let x = PAD + 7;
+      if (names) { text(r.label, x, y, g.ink); x += 18; }
+      const tw = measure(r.text), bx = x, bw = width - PAD - valueW - 2 - bx;
+      text(r.text, width - PAD - tw, y, r.ink && r.ink !== GOOD ? r.ink : VALUE);
+      if (bars && bw >= 5 && (r.value != null || r.swing != null || r.parts)) {
+        box(bx, y + 3, bw, 3, WELL, 3);
+        if (r.parts) {
+          // (Parts of a whole, each at least a column when it is there.)
+          const sum = r.parts.reduce((n, [v]) => n + v, 0) || 1;
+          let px = bx;
+          for (const [v, color] of r.parts) { const w = v ? Math.max(1, Math.min(bx + bw - px, Math.round(v / sum * bw))) : 0; box(px, y + 3, w, 3, color, 2); px += w; }
+        } else if (r.centered) {
+          box(bx + Math.floor(bw / 2), y + 2, 1, 5, DIM, 2);
+          box(bx + Math.round(Math.max(0, Math.min(1, r.value)) * (bw - 1)), y + 2, 1, 5, r.ink ?? g.ink, 1);
+        } else if (r.swing != null) {
+          // (A reading either side of nothing: from the middle out, a tick at the middle.)
+          const mid = bx + Math.floor(bw / 2), w = Math.round(Math.abs(r.swing) * Math.floor(bw / 2));
+          box(r.swing < 0 ? mid - w : mid + 1, y + 3, w, 3, r.swing < 0 ? 0xffa4ae : g.ink, 2);
+          box(mid, y + 2, 1, 5, DIM, 1);
+        } else if (r.value > 0) box(bx, y + 3, Math.max(1, Math.round(Math.min(1, r.value) * bw)), 3, r.ink ?? g.ink, 2);
+      }
+      y += ROW;
+    }
+  }
+}
+
+const marks = { wk: 'fast', pnt: 'box', cpu: 'fast', gpu: 'tri', mem: 'grid', pitch: 'wave' };
+function layout(rows = [], { screenW = Infinity, screenH = Infinity, top = 6, margin = 6, backend = '2d' } = {}) {
+  const width = panelWidth(screenW - 2 * margin);
+  const room = screenH - top - margin;
+  const kept = width < 34 ? [] : rows.slice(0, Math.max(0, Math.floor((room - HEAD) / ROW)));
+  const readings = kept.map(row => typeof row === 'string' ? { words: row } : {
+    icon: marks[row.label] || 'box', ...row,
+    ink: row.ink ?? (row.value < .6 ? GOOD : row.value < .85 ? WARN : BAD),
+  });
+  const groups = readings.length ? [{ ink: chartInk.get('page'), rows: readings }] : [];
+  const fit = fitFramePanel(groups, width, room, backend);
+  return { ...fit, rows: kept, graph: width >= 30, left: Math.max(0, screenW - width - margin),
+    top: Math.max(0, Math.min(top, screenH - fit.height)) };
+}
 
 export function createFrameChart() {
   const gaps = new Float32Array(MAX_COLUMNS);
@@ -34,76 +163,10 @@ export function createFrameChart() {
     previous = now;
   }
 
-  // Where the widget goes and what fits, for a screen `screenW` × `screenH`
-  // in the widget's pixels. `top` keeps it under whatever else owns the
-  // top-right (rax's hints); `margin` is the gap from the edges.
-  function layout(rows = [], { screenW = Infinity, screenH = Infinity, top = 6, margin = 6 } = {}) {
-    const width = Math.max(NARROW, Math.min(WIDE, Math.floor(screenW - margin * 2)));
-    margin = Math.max(0, Math.min(margin, Math.floor((screenW - width) / 2)));
-    const room = screenH - top - margin;
-    const graph = room >= HEAD + GRAPH_H + PAD * 2 && width >= 34;
-    let height = graph ? HEAD + GRAPH_H + PAD * 2 : HEAD + 1;
-    const kept = [];
-    for (const row of rows) {
-      if (!graph || width < 50 || height + ROW + 1 > room) break; // Too narrow for a bar.
-      kept.push(row);
-      height += ROW;
-    }
-    if (kept.length) height += 1; // Room under the last row's descenders.
-    return {
-      width, height, rows: kept, graph,
-      left: Math.max(0, screenW - width - margin),
-      top: Math.max(0, Math.min(top, screenH - height)),
-    };
-  }
-
-  // Draws at (0, 0) of the widget; the caller's `box` and `text` move it to
-  // `layout.left`, `layout.top`. Without a layout it draws at full size.
-  function draw({ box, text }, rows = [], fit = layout(rows)) {
-    const { width, height, graph } = fit;
-    // The panel and its wells let the piece show through, where the surface
-    // can blend (`box`'s last argument, 0–1); marks and words stay solid.
-    box(0, 0, width, height, back, 0, 0.7);
-    const mean = count ? elapsed / count : 0;
-    const label = fit.idle ? (width >= 60 ? '0 fps idle' : 'idle') : mean ? Math.round(1000 / mean) + ' fps' : '– fps';
-    text(label, PAD, 2, mean && !fit.idle ? frameInk(mean) : dim);
-    if (!graph) return;
-
-    const columns = width - 18, graphY = HEAD + 1, graphX = PAD;
-    box(graphX, graphY, columns, GRAPH_H, well, 1, 0.6);
-    const tall = gap => Math.min(GRAPH_H, Math.max(1, Math.round(gap / 50 * GRAPH_H)));
-    const shown = Math.min(count, columns);
-    for (let i = 0; i < shown; i++) {
-      const gap = gaps[(head + MAX_COLUMNS - shown + i) % MAX_COLUMNS], h = tall(gap);
-      box(graphX + columns - shown + i, graphY + GRAPH_H - h, 1, h, frameInk(gap), 2);
-    }
-    // The 60 tick sits outside the graph so it never hides a short frame.
-    const y = graphY + GRAPH_H - tall(1000 / 60);
-    box(graphX + columns, y, 2, 1, dim, 2);
-    text('60', graphX + columns + 3, y - 3, dim);
-
-    // Label, bar, number: the number's column holds four glyphs ("644M").
-    const barX = 23, numberW = 21, barW = width - barX - numberW - 2;
-    fit.rows.forEach((row, i) => {
-      const ry = HEAD + GRAPH_H + PAD * 2 + i * ROW;
-      if (typeof row === 'string') return text(row, PAD, ry, words);
-      const value = Math.max(0, Math.min(1, row.value || 0));
-      text(row.label, PAD, ry, dim);
-      const start = row.centered ? 29 : barX;
-      const span = Math.max(1, barW - (start - barX));
-      box(start, ry + 3, span, 3, well, 1, 0.6);
-      if (row.centered) {
-        box(start + Math.round((span - 1) / 2), ry + 2, 1, 5, dim, 2);
-        box(start + Math.round(value * (span - 1)), ry + 2, 1, 5, row.ink, 3);
-      } else if (value > 0) {
-        box(start, ry + 3, Math.max(1, Math.round(value * span)), 3, row.ink ?? meterInk(value), 2);
-      }
-      if (row.text) text(row.text, width - numberW, ry, words);
-    });
-  }
-  return { sample, reset, layout, draw, width: WIDE,
+  return { sample, reset, layout, width: WIDE,
+    draw(painter, fit) { drawPanel(this, painter, fit); },
     get fps() { return elapsed > 0 ? Math.round(count * 1000 / elapsed) : 0; },
-    get ink() { return count ? frameInk(elapsed / count) : dim; },
+    get ink() { return count ? frameInk(elapsed / count) : DIM; },
     spark(columns, drawColumn) {
       const n = Math.min(count, columns);
       for (let i = 0; i < n; i++) {

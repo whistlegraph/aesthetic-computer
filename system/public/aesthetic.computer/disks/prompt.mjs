@@ -291,10 +291,8 @@ let ruler = false; // Paint a line down the center of the display.
 let firstActivation = true; // 🏳️ Used to trigger a startup 🔊🎆
 let handleOnboarding = false; // 🪪 Sent here to claim a handle (`prompt~handle `).
 
-// 📊 FPS Meter state
-let fpsTimestamps = [];
-let currentFps = 0;
-let showFpsMeter = false; // Hidden by default; toggle with backtick key
+// The browser test hook counts prompt paints independently of the page HUD.
+let fpsTimestamps;
 
 // 🚫 Content ticker controls
 const DISABLE_CONTENT_TICKER = false;
@@ -1503,13 +1501,14 @@ async function boot({
       needsPaint();
       return flairEnabled;
     };
+    fpsTimestamps = [];
     window.__acPromptTest = () => {
       const input = system?.prompt?.input;
       const ac = handleAutocomplete;
       return {
         input: input?.text ?? null,
         flair: flairEnabled,
-        fps: currentFps,
+        fps: fpsTimestamps.length,
         curtainHoverTarget,
         kidlispMode: !!system?.prompt?.kidlispMode,
         deprecateUniticker: DEPRECATE_UNITICKER,
@@ -5904,12 +5903,10 @@ function paint($) {
   // Time-based animation counter (used by both MOTD and ghost hint)
   const now = performance.now();
 
-  // 📊 FPS calculation using rolling window
-  fpsTimestamps.push(now);
-  while (fpsTimestamps.length > 0 && fpsTimestamps[0] < now - 1000) {
-    fpsTimestamps.shift();
+  if (fpsTimestamps) {
+    fpsTimestamps.push(now);
+    while (fpsTimestamps[0] < now - 1000) fpsTimestamps.shift();
   }
-  currentFps = fpsTimestamps.length;
 
   if (!lastMotdTime) lastMotdTime = now;
   const deltaTime = (now - lastMotdTime) / 1000; // Convert to seconds
@@ -7907,39 +7904,6 @@ function paint($) {
         screen.width / 2 - 1,
         screen.height,
       );
-    }
-  }
-
-  // 📊 FPS Meter - own backtick (`) toggle, independent of flair; hides while the
-  // prompt is focused (typing). Uses the same padding metrics as the version /
-  // notepat TextButtonSmall buttons (2px pad, 11px tall). Sits to the left of the
-  // version button when it's present; when flair is off (version button hidden)
-  // it auto-centers where that button sat. While still loading (flair on but the
-  // version button hasn't appeared yet) it stays hidden rather than flashing.
-  {
-    const canType = $.system.prompt.input?.canType;
-    const cBox = commitBtn && !commitBtn.btn.disabled ? commitBtn.btn.box : null;
-    if (false && showFpsMeter && !canType && (cBox || !flairEnabled)) { // Retired: bios's FPS HUD (fps:hud).
-      const fpsText = `${currentFps} fps`;
-      const fpsColor = currentFps >= 55 ? [0, 200, 100, 220] :
-                       currentFps >= 30 ? [255, 200, 0, 220] : [255, 60, 60, 220];
-      const fpsTextWidth = $.text.box(
-        fpsText, undefined, undefined, undefined, undefined, "MatrixChunky8",
-      ).box.width;
-      const padX = 2, padY = 2, ch = 7;     // TextButtonSmall metrics
-      const boxW = fpsTextWidth + padX * 2;
-      const boxH = ch + padY * 2;           // 11
-      let boxX, boxY;
-      if (cBox) {
-        boxX = cBox.x - 4 - boxW;           // 4px gap before the version button
-        boxY = cBox.y;
-      } else {
-        // Flair off → version button gone; auto-center where it sat.
-        boxX = Math.floor((screen.width - boxW) / 2);
-        boxY = screen.height - 20;          // same baseline as the version button
-      }
-      $.ink(0, 0, 0, 150).box(boxX, boxY, boxW, boxH);
-      $.ink(fpsColor).write(fpsText, { x: boxX + padX, y: boxY + padY }, undefined, undefined, false, "MatrixChunky8");
     }
   }
 

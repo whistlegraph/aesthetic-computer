@@ -15,6 +15,7 @@ import { Controller, LOOK, TURN_RIM, TURN_BOOST, TURN_RAMP } from "../../../../r
 import { AXIS } from "../../../../rax/symbols.mjs";
 import { ROW, placeSpans, topLeft } from "../../../../rax/hud-strips.mjs";
 import { drawSpans, smallSpanWidth } from "../../../../rax/highlight.mjs";
+import { smallWidth } from "../../../../rax/paint.mjs";
 import { INK, actionRow, drawCard, drawFoot, drawTopRight, legendRows, painter, readHandleColors } from "./strips.mjs";
 import { dashLayout } from "./dash.mjs";
 
@@ -77,6 +78,16 @@ export class Cockpit {
   setProfiler(on) {
     if (on===this.profiler) return;
     this.profiler=on; this.timing=null; this.lastBuild=0; this.frameChart.reset();
+  }
+
+  meterRows() {
+    if (!this.profiler || !this.scene) return [];
+    const rows = ["Build " + this.lastBuild.toFixed(1) + "ms"];
+    if (this.software) rows.unshift("CPU");
+    if (this.timing) rows.push(this.timing.kind + " " + this.timing.ms.toFixed(1) + "ms");
+    const { count, batches } = this.scene;
+    rows.push(count + (count === 1 ? " face" : " faces"), batches + (batches === 1 ? " draw" : " draws"));
+    return rows;
   }
 
   // Back from the room: the ship is moored where the drone was last flown.
@@ -328,7 +339,7 @@ export class Cockpit {
     if (this.label) shadowed(f,this.label,m,m,type.ink,type.shade);
     // The top right is rax's line: the build, the frame meter and the time (strips.mjs).
     this.frameChart.sample(now);
-    const clock=w>=120 ? drawTopRight(f,{width:w,safeX:m,safeY:m,release:this.release,frameChart:this.frameChart,now}) : null;
+    const clock=w>=120 ? drawTopRight(f,{width:w,safeX:m,safeY:m,release:this.release,frameChart:this.profiler ? null : this.frameChart,now}) : null;
     // The top left is laid out as rax's is (rax/hud-strips.mjs): the place as x,y,z
     // in the axes' colours, then a dim hint, here the chart's; all of it takes the tap.
     const [px,py,pz]=s.position, [ix,iy,iz]=type.axis;
@@ -354,15 +365,20 @@ export class Cockpit {
     if (this.profiler) {
       const build=performance.now()-start;
       this.lastBuild=this.lastBuild?this.lastBuild*.9+build*.1:build;
-      const rows=[this.backend==="webgpu"?(this.software?"WGPU (CPU)":"WGPU"):this.backend==="webgl2"?"WebGL2":"GPU frame",
-        "Build "+this.lastBuild.toFixed(1)+"ms"];
-      if(this.timing) rows.push(this.timing.kind+" "+this.timing.ms.toFixed(1)+"ms");
-      rows.push(scene.count+" faces",scene.batches+" draws");
-      const fit=this.frameChart.layout(rows,{screenW:w,screenH:h,top:clock?clock.y+clock.h+2:w<220?top+14:m,margin:m}); // (under the top right's line)
+      if (this.host.drawsMeter) return f;
+      const rows = this.meterRows();
+      const fit=this.frameChart.layout(rows,{backend:this.backend,screenW:w,screenH:h,top:clock?clock.y+clock.h+2:w<220?top+14:m,margin:m}); // (under the top right's line)
       this.frameChart.draw({
         box:(x,y,bw,bh,c,layer,alpha=1)=>{ f.ink(...rgb(c),255*alpha); f.box(fit.left+x,fit.top+y,bw,bh); },
-        text:(str,x,y,c)=>label(f,str,fit.left+x,fit.top+y,rgb(c))
-      },rows,fit);
+        measure:smallWidth,
+        band:(top,end)=>{ f.ink(17,26,40,200); f.box(fit.left,fit.top+top,fit.width,end-top); },
+        text(str,x,y,c) {
+          const cx = fit.left + x + smallWidth(str) / 2, top = -fit.top - y - 1;
+          p.small(str,cx+1,top-1,2,1,INK);
+          p.small(str,cx,top,0,1,c);
+        }
+      },fit);
+      p.paint();
     }
     return f;
   }

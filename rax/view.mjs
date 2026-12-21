@@ -81,7 +81,7 @@ import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
 import { defaultPixelDensity, savedPixelDensity, savePixelDensity } from './ac/lib/pixel-density.mjs';
 import { projectPixelFrame } from './ac/lib/pixel-frame.mjs';
 import { avatarParts, avatarPaint, avatarFace, lightMouth as needsLightMouth, createSwathe, sdOval, sdTube, smin, SOFT_LIGHT, swell } from './ac/lib/rax-avatar.mjs';
-import { createFrameChart } from './ac/lib/frame-chart.mjs';
+import { createFrameChart, panelWidth, fitFramePanel, chartInk } from './ac/lib/frame-chart.mjs';
 import { apart, ff1Player, localSeat, paneOffset, preferredPad, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
 import { createSplitDisplay, FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 import { SHIRT, shirtCode, backPatchEdge, createTextures, keyOf } from './textures.mjs';
@@ -2819,7 +2819,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return defaultDensity;
   };
   const frameChart = createFrameChart();
-  let playChart = null;
+  let playChart = null, chartMesh = null;
   let idleWarning = null;
   let watchDescription = null;
   let lastChartFrame = null, statusDescription = null, statusPaintAt = -Infinity;
@@ -3920,23 +3920,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }));
   // 🔲 Lines in the world, for the hitboxes: each [x0, y0, z0, x1, y1, z1, ink] is two thin slats crossed along it, seen from either side, so it shows from any way round. A slat is as wide as three thousandths of how far its end is from `at` (the eye), and never thinner than that at a metre and a half: about the same on the screen near and far. A long line is cut in lengths of six metres, so its width follows the eye along it.
   const WIRE_FAR = 90, WIRE_WIDE = 0.003, WIRE_PIECE = 6;
-  // 🔣 The ` panel's marks, five rows each: what a reading is, in place of its name.
-  const CHART_MARKS = (() => {
-    const turn = rows => rows.map(r => [...r].reverse().join('')), flipped = rows => [...rows].reverse();
-    const n = ['..#..', '.###.', '#.#.#', '..#..', '..#..'], e = ['..#..', '...#.', '#####', '...#.', '..#..'], ne = ['.####', '...##', '..#.#', '.#..#', '#....'];
-    return {
-      n, e, ne, s: flipped(n), w: turn(e), nw: turn(ne), se: flipped(ne), sw: turn(flipped(ne)),
-      clock: ['.###.', '#.#.#', '#.##.', '#...#', '.###.'], grid: ['#.#.#', '.#.#.', '#.#.#', '.#.#.', '#.#.#'],
-      tri: ['..#..', '..#..', '.#.#.', '.#.#.', '#####'], box: ['#####', '#...#', '#...#', '#...#', '#####'],
-      echo: ['.#...', '####.', '.....', '.####', '...#.'], wave: ['.#...', '#.#..', '#.#.#', '..#.#', '...#.'],
-      age: ['#####', '..#..', '#.#.#', '.###.', '..#..'], queue: ['#####', '.....', '.###.', '.....', '..#..'],
-      fast: ['#.#..', '.#.#.', '..#.#', '.#.#.', '#.#..'], ground: ['..#..', '.###.', '..#..', '.#.#.', '#####'],
-      air: ['..#..', '.###.', '..#..', '.#.#.', '.....'], hop: ['.###.', '#...#', '#...#', '.....', '#...#'],
-      plus: ['..#..', '..#..', '#####', '..#..', '..#..'], bang: ['..#..', '..#..', '..#..', '.....', '..#..'],
-      udp: ['#...#', '..#..', '#...#', '..#..', '#...#'], fix: ['..#..', '.....', '#.#.#', '.....', '..#..'], here: ['#####', '#...#', '#.#.#', '#...#', '#####'],
-    };
-  })();
-  const chartInk = new Map([['frame',0xb7d7ff],['link',0x84e0d6],['wire',0x9fd0ff],['page',0xf2c9a0],['motion',0xd3b4ff],['air',0xb8dba4],['stall',0xffc77e]]);
   const plateInk = {
     handle: 0xd3b4ff, peers: 0xd3b4ff, 'player-name': 0xd3b4ff,
     'drone-name': 0x9ce4dc, 'drone-marker': 0x9ce4dc, network: 0x9ce4dc, connection: 0x9ce4dc,
@@ -9433,7 +9416,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
         // 📶 Headphones on: the Bluetooth rune in blue while they hear the watch, and cut through in red, blinking, while the link is dropped (client.mjs phonesLink).
         ...(phonesLink ? [{ symbol: phonesLink.linked ? 'bluetooth' : 'bluetooth-lost', c: phonesLink.linked ? 0x5aa9ff : Math.floor(now / 400) % 2 ? 0xff5a5f : 0x8a3438, w: phonesLink.linked ? 6 : 8, gap: 6 }] : []),
-        { miniChart: true, w: 16, gap: 2 }, { readout: true, t: frameChart.fps ? frameChart.fps + 'fps' : '--fps', c: frameChart.ink, gap: 5 },
+        ...(!stats ? [
+          { miniChart: true, w: 16, gap: 2 },
+          { readout: true, t: frameChart.fps ? frameChart.fps + 'fps' : '--fps', c: frameChart.ink, gap: 5 },
+        ] : []),
         // The reconnect panel already distinguishes the room, internet and AC.
         ...connectionStrip(reconnect ? null : topConnection),
         ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
@@ -11161,17 +11147,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Keep the space above the graph when the clock or invitation
     // disappears. Release it on resize or when the graph is closed.
     if (grid && !seats) {
-      if (blueprint) chartTop = Math.max(chartTop, hud.safeY + (badgeHeight + 3) * hud.unit);
+      // Reserve the prompt badge on both sides of Escape so the chart
+      // and the opening in the paper land on the same pixels.
+      if (blueprint || stats) chartTop = Math.max(chartTop, hud.safeY + (badgeHeight + 3) * hud.unit);
       if (stats && playChart?.width === W && playChart.height === H)
         chartTop = Math.max(chartTop, playChart.top);
       if (playChart?.top !== chartTop || playChart.width !== W || playChart.height !== H)
         playChart = { width: W, height: H, top: chartTop };
     } else playChart = null;
-    // 📊 The ` panel (2026-12-06, @jeffrey: "smallen the ` perf profiler make it more graphic"): rax's own, drawn here. It was the widget every AC piece has (frame-chart.mjs), 74 wide with a word and a number a row under a heading for each group. Now one head row holds the pace and its graph, and each reading is a mark, a bar and a number on its group's band.
-    // In a small window it gives up words before readings ("it should abbreviate then truncate or hide unnecessary parts and summarize them"): the short names go first, then a group folds to one row of pips, a pip a reading in its own green, amber or red beside the worst one's number; groups fold from the bottom, and with no room for a row only the pace is left.
+    // Rax supplies scene readings and draws the shared AC panel as a HUD mesh.
     if (stats && (!seats || side === tvWindow().raxLocalSlots.at(-1))) {
       const { unit } = hud, at = camera || me;
-      const GOOD = 0x77dda2, WARN = 0xffcf69, BAD = 0xff8580, WELL = 0x1c2633, DIM = 0x8796a8, VALUE = 0xd9eef5;
+      const GOOD = 0x77dda2, WARN = 0xffcf69, BAD = 0xff8580;
       const grade = v => v < .6 ? GOOD : v < .85 ? WARN : BAD; // (a reading's own colour: how near its limit it runs)
       const shortCount = n => n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
       const signed = (n, d = 1) => (n >= 0 ? '+' : '') + n.toFixed(d);
@@ -11217,7 +11204,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       // 🧮 The page this world sits in, so one panel reads for the whole window: its display frames, the worker's busy share and paint time, frames over 50 ms and memory.
       if (pageStats && !seats) {
-        const p = group('page'), full = 60; // (the prompt's own loop aims at 60)
+        const p = group('page'), full = 60; // The same reference line as the sparkline.
         p.push({ icon: 'clock', label: 'ac', value: Math.min(1, pageStats.fps / full), text: Math.round(pageStats.fps) + 'fps', ink: grade(1.45 - Math.min(1, pageStats.fps / full)) });
         if (pageStats.work) {
           p.push({ icon: 'fast', label: 'wk', value: pageStats.work.busy, text: Math.round(pageStats.work.busy * 100) + '%', ink: grade(pageStats.work.busy) });
@@ -11252,10 +11239,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       // 📐 (It ends over the controls: the room it is given is only as far as the legend's top where the two share a column.)
       const legendBox = cornerHint?.box, sw = Math.floor(W / unit), margin = Math.floor(hud.safeX / unit), top0 = Math.ceil(chartTop / unit);
-      const WIDE = 62, MID = 44, PAD = 2, HEAD = 10, ROW = 9;
-      const room = sw - 2 * margin;
-      const width = Math.max(Math.min(room, 22), Math.min(room >= 240 ? WIDE : MID, room)); // (the short names only where the window is wide enough to spare them)
-      const names = width >= WIDE, bars = width >= 34, spark = width >= 30;
+      const width = panelWidth(sw - 2 * margin);
       const right = W - hud.safeX;
       let floor = H - hud.safeY;
       if (legendBox && legendBox.x + legendBox.w > right - (width + 12)*unit)
@@ -11266,7 +11250,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       floor = floor / unit - top0;
       if (stallNote) {
-        const stall = group('stall'), wide = width - 2 * PAD - 7;
+        const stall = group('stall'), wide = width - 11;
         let line = '';
         for (const word of stallNote.split(' ')) {
           if (line && smallWidth(line + ' ' + word) > wide) { stall.push({ words: line }); line = ''; }
@@ -11276,86 +11260,35 @@ export async function createView(canvas, onSubmit, onRainHits) {
         stall[0].icon = 'bang';
         for (const row of stall) row.ink = BAD;
       }
-      // (Fold from the bottom until it fits; then leave the last groups out.)
-      const tall = () => HEAD + groups.reduce((sum, g) => sum + (g.gone ? 0 : g.folded ? ROW : g.rows.length * ROW), 0);
-      for (let i = groups.length - 1; i >= 0 && (tall() > floor || !bars); i--) groups[i].folded = true;
-      for (let i = groups.length - 1; i >= 0 && tall() > floor; i--) groups[i].gone = true;
-      const shown = groups.filter(g => !g.gone), height = tall();
+      const fit = fitFramePanel(groups, width, floor, backend);
+      const { shown, height } = fit;
       const chart = hudPack.place('debug-chart', { x: right - width*unit, y: top0*unit, w: width*unit, h: height*unit });
       if (chart) {
         const left = chart.x - W / 2, top = H / 2 - chart.y;
-        const fps = frameChart.fps;
-        const m = model(({ rect: worldRect, small }) => {
-          const rect = flip(worldRect);
-          const box = (x, y, w, h, color, z = 2) => w > 0 && h > 0 && rect(left + x * unit, top - (y + h) * unit, z * 0.000001, w * unit, h * unit, color);
-          const text = (line, x, y, color) => shadowed(small, line, left + (x + smallWidth(line) / 2) * unit, top - (y + 1) * unit, unit, color);
-          const mark = (name, x, y, color) => (CHART_MARKS[name] || CHART_MARKS.box).forEach((row, r) => {
-            for (let c = 0; c < row.length; c++) if (row[c] === '#') { box(x + c + 1, y + r + 1, 1, 1, INK, 3); box(x + c, y + r, 1, 1, color, 1); }
-          });
-          // The head: the pace, and the last frames beside it, a column each, the line across at 60 a second.
-          const pace = fps ? String(fps) : '--', paceW = smallWidth(pace);
-          text(pace, PAD, 1, frameChart.ink);
-          // 🚦 What is drawing, as a light, in the profiler only (2026-12-06, @jeffrey: "what renderer we used in sort of red light / green light way … it should say wgpu … only necessary in the profiler"): green the GPU's own path, amber WebGL, red the canvas.
-          const stack = backend === 'webgpu' ? 'wgpu' : backend === 'webgl2' ? 'wgl2' : '2d', stackW = smallWidth(stack) + 3;
-          text(stack, PAD + paceW + 3, 1, backend === 'webgpu' ? 0x5ee08a : backend === 'webgl2' ? 0xffc04d : 0xff5a4d);
-          const gone = groups.length - shown.length, more = gone ? '+' + gone : '', moreW = more ? smallWidth(more) + 2 : 0; // (groups left out for want of room, counted)
-          if (more) text(more, width - PAD - moreW + 2, 1, DIM);
-          const gx = PAD + paceW + 3 + stackW, gw = width - PAD - moreW - gx, gh = 7;
-          if (spark && gw >= 6) {
-            const high = ms => Math.min(gh, Math.max(1, Math.round(ms / 33.4 * 4)));
-            box(gx, 1, gw, gh, WELL, 4);
-            box(gx, 1 + gh - high(1000 / 60), gw, 1, 0x3b4d63, 3);
-            frameChart.spark(gw, (i, ms, ink) => box(gx + i, 1 + gh - high(ms), 1, high(ms), ink, 2));
-          }
-          let y = HEAD;
-          const valueW = Math.max(12, ...shown.flatMap(g => g.rows.map(r => r.text ? smallWidth(r.text) : 0)));
-          for (const g of shown) {
-            g.y = y;
-            if (g.folded) {
-              // One row for the group: a pip a reading, and the worst one's number.
-              const rank = r => r.ink === BAD ? 2 : r.ink === WARN ? 1 : 0, worst = g.rows.reduce((w, r) => rank(r) > rank(w) ? r : w, g.rows[0]);
-              mark(worst.icon || 'box', PAD, y + 2, g.ink);
-              const label = worst.text || '', labelW = label ? smallWidth(label) : 0, pipsEnd = width - PAD - (labelW ? labelW + 2 : 0);
-              let px = PAD + 7;
-              for (const r of g.rows) { if (px + 3 > pipsEnd) break; box(px + 1, y + 4, 3, 3, INK, 3); box(px, y + 3, 3, 3, r.ink ?? g.ink, 1); px += 4; }
-              if (label) text(label, width - PAD - labelW, y, worst.ink ?? VALUE);
-              y += ROW;
-              continue;
-            }
-            for (const r of g.rows) {
-              if (r.icon) mark(r.icon, PAD, y + 2, r.words ? r.ink : g.ink);
-              if (r.words) { text(r.words, PAD + 7, y, 0xffd9c2); y += ROW; continue; }
-              let x = PAD + 7;
-              if (names) { text(r.label, x, y, g.ink); x += 18; }
-              const tw = smallWidth(r.text), bx = x, bw = width - PAD - valueW - 2 - bx;
-              text(r.text, width - PAD - tw, y, r.ink && r.ink !== GOOD ? r.ink : VALUE);
-              if (bars && bw >= 5 && (r.value != null || r.swing != null || r.parts)) {
-                box(bx, y + 3, bw, 3, WELL, 3);
-                if (r.parts) {
-                  // (Parts of a whole, each at least a column when it is there.)
-                  const sum = r.parts.reduce((n, [v]) => n + v, 0) || 1;
-                  let px = bx;
-                  for (const [v, color] of r.parts) { const w = v ? Math.max(1, Math.min(bx + bw - px, Math.round(v / sum * bw))) : 0; box(px, y + 3, w, 3, color, 2); px += w; }
-                } else if (r.swing != null) {
-                  // (A reading either side of nothing: from the middle out, a tick at the middle.)
-                  const mid = bx + Math.floor(bw / 2), w = Math.round(Math.abs(r.swing) * Math.floor(bw / 2));
-                  box(r.swing < 0 ? mid - w : mid + 1, y + 3, w, 3, r.swing < 0 ? 0xffa4ae : g.ink, 2);
-                  box(mid, y + 2, 1, 5, DIM, 1);
-                } else if (r.value > 0) box(bx, y + 3, Math.max(1, Math.round(Math.min(1, r.value) * bw)), 3, r.ink ?? g.ink, 2);
-              }
-              y += ROW;
-            }
-          }
-        }, undefined, filmActors ? null : chartKeep);
-        const backing = model(({ rect }) => {
-          const band = (y0, y1, ink) => rect(-left - width * unit, top - y1 * unit, .09, width * unit, (y1 - y0) * unit, blendInk(plateBase, ink, .34));
-          band(0, shown[0]?.y ?? height, chartInk.get('frame'));
-          for (const [i, g] of shown.entries()) band(g.y, shown[i + 1]?.y ?? height, g.ink);
-        }, undefined, filmActors ? null : chartBackKeep);
-        projector.overlay(backing, W, H, true, .25);
-        projector.overlay(m, W, H);
-      }
-    }
+        // Sample and submit every frame. Rebuild the glyphs at the AC
+        // meter's 10 Hz, or immediately if the sheet changes their bounds.
+        if (!chartMesh || now - chartMesh.at >= 100 || filmActors || seats ||
+            chartMesh.left !== left || chartMesh.top !== top || chartMesh.unit !== unit ||
+            chartMesh.width !== width || chartMesh.height !== height || chartMesh.backend !== backend ||
+            chartMesh.stallNote !== stallNote || chartMesh.blueprint !== blueprint) {
+          const face = model(({ rect: worldRect, small }) => {
+            const rect = flip(worldRect);
+            const box = (x, y, w, h, color, z = 2) => w > 0 && h > 0 && rect(left + x * unit, top - (y + h) * unit, z * 0.000001, w * unit, h * unit, color);
+            const text = (line, x, y, color) => shadowed(small, line, left + (x + smallWidth(line) / 2) * unit, top - (y + 1) * unit, unit, color);
+            frameChart.draw({ box, text, measure: smallWidth }, fit);
+          }, undefined, filmActors ? null : chartKeep);
+          const backing = model(({ rect }) => {
+            const band = (y0, y1, ink) => rect(-left - width * unit, top - y1 * unit, .09, width * unit, (y1 - y0) * unit, blendInk(plateBase, ink, .34));
+            band(0, shown[0]?.y ?? height, chartInk.get('frame'));
+            for (const [i, g] of shown.entries()) band(g.y, shown[i + 1]?.y ?? height, g.ink);
+          }, undefined, filmActors ? null : chartBackKeep);
+          chartMesh = { face, backing, at: now, left, top, unit, width, height, backend, stallNote, blueprint };
+        }
+        projector.overlay(chartMesh.backing, W, H, true, .25);
+        projector.overlay(chartMesh.face, W, H);
+        if (filmActors || seats) chartMesh = null;
+      } else chartMesh = null;
+    } else chartMesh = null;
     // The two tracks use the same tick scale. The white cursor is the
     // visible hand, amber while pending. The dot below is the latest sample.
     if (paths?.duel && !radial) {

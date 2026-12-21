@@ -2666,7 +2666,7 @@ let preloadPromises = {};
 let inFocus;
 const frameChart = createFrameChart();
 let merryLabelCache;
-const fpsHud = { on: false, meterAt: -Infinity, gc: 0, lastGcAt: 0, sentinel: null, native: null, box: null };
+const fpsHud = { on: false, sampling: false, meterAt: -Infinity, gc: 0, lastGcAt: 0, sentinel: null, native: null, box: null };
 
 // ⏱️ Where the worker's time goes, for the fps HUD: each second, how much of
 // it the worker was busy (every message, timed where it arrives) and how long
@@ -2832,8 +2832,9 @@ function layoutFrameMeter(now, cached) {
   workTimeRoll();
   const viewport = module?.frameMeterViewport?.(screen);
   const widthPx = viewport?.w || screen.width, heightPx = viewport?.h || screen.height;
-  const rows = [...fpsHudMeters(heightPx < 250), ...(HEAT_MODE ? heatRows() : [])];
-  const fit = layoutPieceMeter(frameChart, rows, { width: widthPx, height: heightPx });
+  const { rows, backend } = fpsHudMeters(heightPx < 250);
+  if (HEAT_MODE) rows.push(...heatRows());
+  const fit = layoutPieceMeter(frameChart, rows, { width: widthPx, height: heightPx, backend });
   fit.idle = idle;
   const { left, top, width, height } = fit;
   fpsHud.bounds = { x: left, y: top, w: width, h: height };
@@ -2847,12 +2848,14 @@ function layoutFrameMeter(now, cached) {
 
 function fpsHudMeters(short) {
   const rows = [], w = workTime.last, native = fpsHud.native;
+  let backend = "2d";
   const mb = (n) => n >= 1024 ? `${(n / 1024).toFixed(1)}G` : `${Math.round(n)}M`;
   const now = performance.now();
   const guest = fpsHud.oskie;
   const timing = $commonApi.gpuFrame.timing;
   if (guest && now - fpsHud.oskieAt < 1400) {
-    rows.push(guest.backend === "WebGPU" ? "WebGPU" : "WebGL2", guest.width + "x" + guest.height, guest.triangles + " tris");
+    backend = guest.backend === "WebGPU" ? "webgpu" : "webgl2";
+    rows.push(guest.width + "x" + guest.height, guest.triangles + " tris");
     if (guest.backend === "WebGPU") {
       rows.push((Number.isFinite(guest.gpuMs) ? guest.gpuMs.toFixed(2) : "–") + " ms GPU");
     }
@@ -2862,11 +2865,13 @@ function fpsHudMeters(short) {
     } else rows.push("– game fps", "– ms CPU");
     if (guest.fx) rows.push((guest.audioMs == null ? "–" : guest.audioMs.toFixed(1)) + " ms aud", guest.fx);
   } else if (timing?.frame && now - fpsHud.gpuAt < 1800) {
-    rows.push("WebGPU");
+    backend = $commonApi.gpuFrame.backend || "webgpu";
     if (!short) rows.push(timing.frame.width + "x" + timing.frame.height);
     rows.push(timing.ms.toFixed(2) + " ms " + timing.kind);
     if (!short) rows.push(Math.round(timing.frame.vertexBytes / 1024) + " KiB verts");
   }
+  // A piece can add scene readings to the panel without drawing over it.
+  if (typeof module?.frameMeterRows === "function") rows.push(...module.frameMeterRows());
   if (fpsHud.split) rows.push("P" + fpsHud.split.pane + " " + (fpsHud.split.authority || "syncing"));
   if (fpsHud.split && Number.isFinite(fpsHud.deckPitch)) {
     const stopped = fpsHud.deckPitch === 0;
@@ -2877,12 +2882,13 @@ function fpsHudMeters(short) {
       text:stopped ? "hold" : shift, ink:0xffa3cf});
   }
   if (fpsHud.tapeFps > 0) {
-    rows.push("WebGPU", Math.round(fpsHud.tapeFps) + " tape fps");
+    backend = "webgpu";
+    rows.push(Math.round(fpsHud.tapeFps) + " tape fps");
     if (fpsHud.split?.width) rows.push(fpsHud.split.width + "x" + fpsHud.split.height);
   }
   if (w) {
     rows.push({ label: "wk", value: w.busy, text: `${Math.round(w.busy * 100)}%` });
-    rows.push({ label: "pnt", value: w.paintMs / 16.7, text: `${w.paintMs.toFixed(1)}` });
+    rows.push({ label: "pnt", value: w.paintMs / 16.7, text: `${w.paintMs.toFixed(1)}ms` });
   }
   for (const [label, name] of [["cpu", "web"], ["gpu", "gpu"]]) {
     const proc = native?.[name];
@@ -2890,7 +2896,7 @@ function fpsHudMeters(short) {
   }
   const memory = ["web", "gpu", "app"].reduce((sum, name) => sum + (native?.[name]?.mb || 0), 0) || native?.heapMB;
   if (memory) rows.push({ label: "mem", value: memory / 4096, text: mb(memory) });
-  return rows;
+  return { rows, backend };
 }
 
 // This worker's own collections, counted the way bios counts the page's: a
@@ -11206,7 +11212,7 @@ if (isWorker) {
     if (e.data?.type?.startsWith?.("daw:") && logs.daw) {
       console.log("🎹 WORKER:", e.data?.type, e.data);
     }
-    if (!fpsHud.on) return void makeFrame(e);
+    if (!fpsHud.sampling) return void makeFrame(e);
     const started = performance.now();
     makeFrame(e);
     const ms = performance.now() - started; // up to its first await
@@ -14625,7 +14631,7 @@ async function makeFrame({ data: { type, content } }) {
       // } else
 
       if (content.updateCount > 0 && paintCount > 0n) {
-        const simStarted = fpsHud.on ? performance.now() : 0;
+        const simStarted = fpsHud.sampling ? performance.now() : 0;
         if (simStarted) workTime.steps += content.updateCount;
         // Run `sim` the number of times as requested from `bios`.
         for (let i = content.updateCount; i--; ) {
@@ -15238,6 +15244,8 @@ async function makeFrame({ data: { type, content } }) {
       // what paint sees, as sim and act do (2026-11-08: paint always read
       // undefined, so nothing could rest in a background window).
       $api.inFocus = content.inFocus ?? inFocus;
+      // The page may display worker timings inside Rax's panel.
+      fpsHud.sampling = content.fpsStats === true || content.fpsHud === true;
       if ((content.fpsHud === true) !== fpsHud.on) {
         fpsHud.on = content.fpsHud === true;
         frameChart.reset();
@@ -15692,7 +15700,7 @@ async function makeFrame({ data: { type, content } }) {
 
             // Always call paint() - piece paints underneath, GOL overlays on top
             heat.paintStart = performance.now();
-            if (fpsHud.on) workTime.paintStart = heat.paintStart;
+            if (fpsHud.sampling) workTime.paintStart = heat.paintStart;
             // 🔲 A piece with its own resolution paints in its own buffer.
             const ownScreen = paint !== defaults.paint ? ownFrame() : null;
             const trueScreen = $api.screen;

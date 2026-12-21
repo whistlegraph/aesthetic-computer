@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { idleSleep, livePaperPacer, APP_PAPER_FPS, BACKGROUND_PAPER_FPS } from '../idle-sleep.mjs';
 
-test('an unfocused visible app targets 60 fps, hidden and browser backgrounds keep six', () => {
-  for (const [cap,expected] of [[APP_PAPER_FPS,60],[BACKGROUND_PAPER_FPS,6]]) {
+test('the visible app follows every refresh, hidden and browser backgrounds keep six', () => {
+  for (const [cap,expected] of [[APP_PAPER_FPS,Infinity],[BACKGROUND_PAPER_FPS,6]]) {
     for (const hz of [30, 60, 90, 120, 144, 165, 240]) {
       const due = livePaperPacer();
       let count = 0;
@@ -11,6 +11,15 @@ test('an unfocused visible app targets 60 fps, hidden and browser backgrounds ke
       assert.equal(count, Math.min(hz,expected)*10, hz + ' Hz');
     }
   }
+});
+
+test('a window resumes on the very next display frame after a background interval', () => {
+  const due = livePaperPacer();
+  assert.ok(due(1000, BACKGROUND_PAPER_FPS));
+  assert.ok(!due(1010, BACKGROUND_PAPER_FPS));
+  for (let t = 1015; t < 1040; t += 5) assert.ok(due(t, APP_PAPER_FPS));
+  assert.ok(due(1040, BACKGROUND_PAPER_FPS));
+  assert.ok(!due(1045, BACKGROUND_PAPER_FPS));
 });
 
 test('the background view skips missed draws after a pause', () => {

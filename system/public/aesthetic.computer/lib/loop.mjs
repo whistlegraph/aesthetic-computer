@@ -7,9 +7,8 @@ import { pageClock } from "./frame-clock.mjs";
 // ever happen once per display refresh.
 
 const updateFps = /*120*/120; // This is constant and should be used for interpolation.
-let renderFps = 165; // This is a maximum and will vary across environments.
 const updateRate = 1000 / updateFps;
-let renderRate = 1000 / renderFps;
+let renderRate = 0; // Every display refresh unless the caller requests a cap.
 let updateTime = 0;
 let renderTime = 0;
 let lastNow;
@@ -159,7 +158,7 @@ function loop(now, XR = false) {
   const delta = now - lastNow;
 
   updateTime += delta;
-  renderTime += delta;
+  if (renderRate) renderTime += delta;
   lastNow = now;
 
   let updateTimes = 0;
@@ -169,12 +168,8 @@ function loop(now, XR = false) {
     updateTime -= updateRate;
   }
 
-  let needsRender = false;
-
-  if (renderTime >= renderRate) {
-    needsRender = true;
-    renderTime -= renderRate;
-  }
+  const needsRender = !renderRate || renderTime >= renderRate;
+  if (renderRate && needsRender) renderTime %= renderRate;
 
   updateAndRender(needsRender, updateTimes, now);
 
@@ -237,11 +232,10 @@ function resume() {
 }
 
 // Update the frame rate.
-function frameRate(n = 165) {
-  if (renderFps === n) return; // Skip if framerate hasn't changed
-  renderFps = n;
-  if (renderFps !== 165) console.log("🎞️ FPS:", renderFps);
-  renderRate = 1000 / renderFps;
+function frameRate(n) {
+  const rate = Number.isFinite(n) && n > 0 ? 1000 / n : 0;
+  if (rate === renderRate) return;
+  renderRate = rate;
   renderTime = 0;
 }
 

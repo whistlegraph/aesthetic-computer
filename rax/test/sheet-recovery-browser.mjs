@@ -9,7 +9,24 @@ await app.ready; app.server.listen(0, '127.0.0.1'); await once(app.server, 'list
 const base = `http://127.0.0.1:${app.server.address().port}`;
 const browser = await chromium.launch({ args:['--enable-unsafe-webgpu'], headless: true });
 try {
-  const page = await browser.newPage({ viewport: { width: 465, height: 390 } });
+  const errors = [];
+  const entries=[], peeks=[];
+  async function newGuest() {
+    const page = await browser.newPage({ viewport: { width: 465, height: 390 } });
+    page.on('websocket',ws=>{
+      const url=new URL(ws.url());
+      if(url.pathname.endsWith('/play') && url.searchParams.get('entry')==='sky') entries.push(url.pathname);
+    });
+    page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
+    await page.route('**/rax/rax-corner.mjs', async route=>route.fulfill({contentType:'text/javascript',
+      body:await readFile(new URL('../../system/public/aesthetic.computer/lib/rax-corner.mjs',import.meta.url),'utf8')}));
+    const clock = await readFile(new URL('../../system/public/aesthetic.computer/lib/frame-clock.mjs', import.meta.url), 'utf8');
+    await page.route('**/frame-clock.mjs', route => route.fulfill({ contentType: 'text/javascript', body: clock }));
+    const sheet = await readFile(new URL('../../system/public/aesthetic.computer/lib/rax-sheet.mjs', import.meta.url), 'utf8');
+    await page.route('**/sheet.mjs', route => route.fulfill({ contentType: 'text/javascript', body: sheet.replace('embed=prompt','embed=prompt&debug') }));
+    return page;
+  }
+  let page = await newGuest();
   // The same raw FF1 pad is visible to the prompt and its same-origin Rax frame.
   await page.addInitScript(() => {
     if (window === top) window.ff1Pad = {
@@ -23,14 +40,27 @@ try {
     window.pollCount=0;
     top.ff1Pad.buttons[11] = { pressed, value: Number(pressed) };
   }, pressed);
-  const errors = [];
-  const entries=[], peeks=[];
   page.on('request', req=>{
     if(new URL(req.url()).pathname.endsWith('/room')) peeks.push(req.url());
   });
-  // Hold the first room messages beyond the prompt's caret timeout.
+  // Hold both ways the first live picture can reach the prompt. A WebGPU
+  // preview can otherwise uncover the world before the first room message.
   await page.addInitScript(() => {
-    if (window === top || !location.search.includes('embed=prompt')) return;
+    if (window === top) {
+      let preview;
+      const hold = event => {
+        if (event.data?.type !== 'rax:sheet:wires') return;
+        event.stopImmediatePropagation();
+        preview = event;
+      };
+      addEventListener('message', hold);
+      window.releasePreview = () => {
+        removeEventListener('message', hold);
+        if (preview) dispatchEvent(preview);
+      };
+      return;
+    }
+    if (!location.search.includes('embed=prompt')) return;
     window.WebSocket = class extends WebSocket {
       constructor(...args) {
         super(...args);
@@ -39,25 +69,19 @@ try {
         const hold = event => { event.stopImmediatePropagation(); held.push(event); };
         this.addEventListener('message', hold);
         top.releaseRoom = () => {
+          top.releasePreview();
           this.removeEventListener('message', hold);
           for (const event of held) this.dispatchEvent(event);
         };
       }
     };
   });
-  page.on('websocket',ws=>{
-    const url=new URL(ws.url());
-    if(url.pathname.endsWith('/play') && url.searchParams.get('entry')==='sky') entries.push(url.pathname);
-  });
-  page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
-  await page.route('**/rax/rax-corner.mjs', async route=>route.fulfill({contentType:'text/javascript',
-    body:await readFile(new URL('../../system/public/aesthetic.computer/lib/rax-corner.mjs',import.meta.url),'utf8')}));
-  const sheet = await readFile(new URL('../../system/public/aesthetic.computer/lib/rax-sheet.mjs', import.meta.url), 'utf8');
-  await page.route('**/sheet.mjs', route => route.fulfill({ contentType: 'text/javascript', body: sheet.replace('embed=prompt','embed=prompt&debug') }));
   await page.route('**/host', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html>
     <div id="aesthetic-computer">prompt</div><script type="module">
     import {raxSheet} from '/rax/sheet.mjs';
     window.acFrameGrid={left:0,top:0,pixel:3,width:155,height:130};
+    import {frameClock} from '/frame-clock.mjs';
+    window.acFrameClock=frameClock();
     window.sheet=raxSheet;window.pauses=0;window.resumes=0;window.paints=0;
     window.acPAUSE=()=>{window.__acLoopPaused=true;window.pauses++};
     window.acRESUME=()=>{window.__acLoopPaused=false;window.resumes++};
@@ -69,6 +93,10 @@ try {
     </script>` }));
   await page.goto(base + '/host');
   await page.waitForFunction(() => window.guestMessages?.length === 1);
+  const raxCap = () => window.acFrameClock.report().members.find(m => m.name === 'rax')?.fps;
+  await page.waitForFunction(() => window.acFrameClock.report().members.some(m => m.name === 'rax'));
+  assert.equal(await page.evaluate(raxCap), 0, 'the visible prompt follows every display frame');
+  await page.evaluate(() => window.acFrameClock.cap('rax', 90));
   await start(true);
   await page.waitForFunction(()=>window.pollCount>=2 && document.hasFocus());
   await start(false);
@@ -137,12 +165,17 @@ try {
   assert.equal(await page.evaluate(()=>document.querySelector('iframe').style.clipPath),'');
   await frame.waitForFunction(()=>document.querySelector('canvas').raxStats.bare);
   await page.waitForFunction(()=>window.acRaxSheet.profiling && document.getElementById('aesthetic-computer').style.clipPath);
+  assert.equal(await page.evaluate(raxCap), 90, 'reloading the guest and returning to the prompt preserve an explicit cap');
   const paperChart=await frame.evaluate(chart);
   assert.deepEqual([paperChart.x,paperChart.y],[playChart.x,playChart.y]);
   await page.evaluate(()=>acRaxSheet.toggleProfiler());
   await page.waitForFunction(()=>!document.getElementById('aesthetic-computer').style.clipPath);
   assert.equal(await frame.evaluate(chart),undefined);
   assert.ok(live.length && live.every(ws=>app.rooms.get(STAGE).clients.has(ws)),'no socket closed on Escape');
+  // The standalone case needs a fresh sky drop. Reusing the hosted
+  // guest can restore its saved camera when the server recognizes it.
+  await page.close();
+  page = await newGuest();
   await page.route(/\/prompt:noglaze(\?[^/]*)?$/,route=>route.fulfill({contentType:'text/html',body:`<!doctype html>
     <input><script type="module">
     import {raxSheet} from '/rax/sheet.mjs';

@@ -59,7 +59,10 @@ export function drawTopRight(f, { width, safeX, safeY, release, frameChart, now 
   const clock = clockSpans(new Date(Math.floor(Date.now() / 1000) * 1000));
   const line = [
     ...(release?.version ? [{ badge: release.version, hash: release.version, commit: release.commit, w: badgeWidth(release.version), gap: 6 }] : []),
-    { miniChart: true, w: 16, gap: 2 }, { t: frameChart.fps ? frameChart.fps + "fps" : "--fps", c: frameChart.ink, gap: 5 },
+    ...(frameChart ? [
+      { miniChart: true, w: 16, gap: 2 },
+      { t: frameChart.fps ? frameChart.fps + "fps" : "--fps", c: frameChart.ink, gap: 5 },
+    ] : []),
     ...clock,
   ];
   const { line: shown, wide } = fitTopRight(line, clock, width - 2 * safeX, partWidth);
