@@ -70,6 +70,29 @@ test('the audio clock fades stalled simulation frames to zero and parking preven
   assert.equal(sfx.ready, false);
 });
 
+test('reconnecting plays one quiet sine, with no overlap or repeated notes during retries', () => {
+  const sfx = new Sfx(), notes = [];
+  sfx.audio = { state: 'running', currentTime: 0 };
+  sfx.voice = (hz, duration, options) => notes.push({ hz, duration, ...options });
+  for (const age of [0, .01, .02, 0]) sfx.down(age);
+  assert.equal(notes.length, 0, 'brief dropout');
+  sfx.down(.04);
+  assert.equal(notes.length, 1);
+  const note = notes[0];
+  assert.equal(note.type, 'sine');
+  assert.ok(!note.slide && note.volume <= .01 && note.attack >= .1 && note.duration < 1.5);
+  sfx.down(0);
+  sfx.audio.currentTime = .4;
+  sfx.down(.05);
+  assert.equal(notes.length, 1, 'the previous note is still fading');
+  sfx.audio.currentTime = 30;
+  sfx.down(1);
+  assert.equal(notes.length, 1, 'still offline');
+  sfx.down(0);
+  sfx.down(.04);
+  assert.equal(notes.length, 2, 'a later outage can sound again');
+});
+
 test('the audible heartbeat ducks radio and air on the same two strokes and returns both to unity', () => {
   const room = new Sfx(), tones = [];
   room.audio = {state:'running', currentTime:3};
