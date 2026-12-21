@@ -21,11 +21,25 @@ export function profile(vertices, { cols = 20, rows = 20, view = 'front' } = {})
   for (let i = 0; i < n * 18; i += 6) { const [x, y] = seen(i); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   const scale = Math.min((cols - 0.001) / Math.max(1e-6, x1 - x0), (rows - 0.001) / Math.max(1e-6, y1 - y0));
   const ox = (cols - (x1 - x0) * scale) / 2, oy = (rows - (y1 - y0) * scale) / 2;
-  for (let t = 0; t < n; t++) {
-    const i = t * 18, p = [seen(i), seen(i + 6), seen(i + 12)].map(([x, y, z]) => [ox + (x - x0) * scale, oy + (y1 - y) * scale, z]);
+  paintProfile({ cols, rows, pixels, depth }, vertices, k => {
+    const [x, y, z] = seen(k);
+    return [ox + (x - x0) * scale, oy + (y1 - y) * scale, z];
+  });
+  return { cols, rows, pixels };
+}
+
+const byte = v => Math.round(Math.max(0, Math.min(1, v)) * 255);
+const channelAt = (v, i, a, b, c) => byte(a * v[i] + b * v[i+6] + c * v[i+12]);
+
+// Several parts can share one pixel grid and depth buffer. Project each
+// vertex into pixel coordinates, with increasing z towards the viewer.
+// Smooth shading preserves a wearer's colours between the mesh vertices.
+export function paintProfile({ cols, rows, pixels, depth }, vertices, project, smooth = false) {
+  for (let i = 0; i + 17 < vertices.length; i += 18) {
+    const p = [project(i), project(i + 6), project(i + 12)];
     const area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
     if (Math.abs(area) < 1e-9) continue;
-    const ink = (Math.round(Math.min(1, Math.max(0, vertices[i + 3])) * 255) << 16) | (Math.round(Math.min(1, Math.max(0, vertices[i + 4])) * 255) << 8) | Math.round(Math.min(1, Math.max(0, vertices[i + 5])) * 255);
+    const ink = smooth ? 0 : (byte(vertices[i+3]) << 16) | (byte(vertices[i+4]) << 8) | byte(vertices[i+5]);
     const cx0 = Math.max(0, Math.floor(Math.min(p[0][0], p[1][0], p[2][0]))), cx1 = Math.min(cols - 1, Math.floor(Math.max(p[0][0], p[1][0], p[2][0])));
     const cy0 = Math.max(0, Math.floor(Math.min(p[0][1], p[1][1], p[2][1]))), cy1 = Math.min(rows - 1, Math.floor(Math.max(p[0][1], p[1][1], p[2][1])));
     for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
@@ -33,8 +47,11 @@ export function profile(vertices, { cols = 20, rows = 20, view = 'front' } = {})
       const a = ((p[1][0] - px) * (p[2][1] - py) - (p[2][0] - px) * (p[1][1] - py)) / area, b = ((p[2][0] - px) * (p[0][1] - py) - (p[0][0] - px) * (p[2][1] - py)) / area, c = 1 - a - b;
       if (a < -1e-6 || b < -1e-6 || c < -1e-6) continue;
       const z = a * p[0][2] + b * p[1][2] + c * p[2][2], at = cy * cols + cx;
-      if (z > depth[at]) { depth[at] = z; pixels[at] = ink; }
+      if (!(z > depth[at])) continue;
+      depth[at] = z;
+      pixels[at] = smooth
+        ? (channelAt(vertices, i+3, a, b, c) << 16) | (channelAt(vertices, i+4, a, b, c) << 8) | channelAt(vertices, i+5, a, b, c)
+        : ink;
     }
   }
-  return { cols, rows, pixels };
 }

@@ -1,10 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { profile } from '../profile.mjs';
+import { profile, paintProfile } from '../profile.mjs';
 import { sourceGeometry, sourceFrame } from '../object-language.mjs';
 import { ENEMIES } from '../enemies.mjs';
 import { rackFor } from '../armory.mjs';
 import { STAGE } from '../world.mjs';
+
+test('parts of a portrait share depth and interpolate colours at pixel centres', () => {
+  const target = {cols:2, rows:2, pixels:new Int32Array(4).fill(-1), depth:new Float32Array(4).fill(-Infinity)};
+  const face = [0,0,0, 1,0,0, 2,0,0, 0,1,0, 0,2,0, 0,0,1];
+  const paint = (depth, smooth) => paintProfile(target, face, i => [face[i], face[i+1], depth], smooth);
+  paint(1, true);
+  paint(0, false);
+  assert.equal(target.pixels[0], 0x804040);
+  paint(2, false);
+  assert.equal(target.pixels[0], 0xff0000);
+  assert.equal(target.pixels[3], -1);
+});
 
 // 🖼️ A flat picture is taken from the model itself: every enemy with a body has a face, every gun a side.
 test('every enemy with a body has a picture from its own model, and it moves', () => {

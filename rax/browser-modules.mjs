@@ -123,7 +123,7 @@ export const browserModules = [
   'symbols', // ✳️ rax's own small marks (view.mjs draws them)
   'real-place', // 🗺️ a real place's land, streets and buildings, drawn when a page asks for one (?place=; bin/osm-place.mjs)
   'sights', // 🎯 a gun held by its own sights (view.mjs)
-  'profile', // 🖼️ a thing's flat picture, taken from its model (view.mjs)
+  'profile', 'portrait', // 🖼️ flat pictures taken from the models (view.mjs)
   'rumble', // 🫨 a controller's motors, on a hit, a death and your own shot (the Mac app plays the trigger motors)
   'voice', 'vox-arp', 'vox-fetch', 'vox-song', 'release-voice', 'ball-calls', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
   'enemies', // 👹 enemies as records: their names, laws and KidLisp bodies (match.mjs steps them, view.mjs draws them)

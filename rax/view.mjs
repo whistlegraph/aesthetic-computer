@@ -399,6 +399,7 @@ function flightDashBacking(left,top,w,h,unit,ink=0x18212b) {
 import { radialSlots, ringGeometry } from './radial.mjs';
 import { AIM_HEAD, aimWeight, reachGrip, aimedGrip, carryPose, flippingGun, gripPoint, sprayGrip, THROW_SWING, throwSwing } from './sights.mjs';
 import { profile } from './profile.mjs';
+import { createPortraits, portraitMesh, portraitTint, portraitFace } from './portrait.mjs';
 import {
   THEME,
   codeSpans,
@@ -789,66 +790,6 @@ function drawCryPortrait(px, depth, wet, now, still) {
   } else if (depth >= .18) px(9+shake, 5, 6, 2, 0xff5378);
 }
 
-// ✂️ The portrait's cut, out here by itself so the engine compiles it fully (inside the frame's one long function it ran slowly: a function that long is never optimised, 2026-12-06). The faces of `tris` from `first` to `end` (eighteen numbers a face) are cut to the square, put in the portrait's place and added to `scene`.
-const clipA = new Float64Array(64), clipB = new Float64Array(64); // (a triangle and the most corners four cuts can give it, kept and used again)
-function cutPortrait(tris, first, end, scene, cx, cy, sx, sy, depthBase, redden, grey, pixX, pixY) {
-  const v = scene.vertices, tinted = redden || grey;
-  for (let k = first; k < end; k += 18) {
-    const x0 = tris[k], y0 = tris[k + 1], x1 = tris[k + 6], y1 = tris[k + 7], x2 = tris[k + 12], y2 = tris[k + 13];
-    if ((x0 > 1 && x1 > 1 && x2 > 1) || (x0 < -1 && x1 < -1 && x2 < -1) || (y0 > 1 && y1 > 1 && y2 > 1) || (y0 < -1 && y1 < -1 && y2 < -1)) continue;
-    let src = tris, from = k, n = 3;
-    if (!(x0 >= -1 && x0 <= 1 && x1 >= -1 && x1 <= 1 && x2 >= -1 && x2 <= 1 && y0 >= -1 && y0 <= 1 && y1 >= -1 && y1 <= 1 && y2 >= -1 && y2 <= 1)) {
-      let a = clipA, b = clipB;
-      for (let c = 0; c < 18; c++) a[c] = tris[k + c];
-      for (let e = 0; e < 4 && n >= 3; e++) {
-        const axis = e >> 1, side = e & 1 ? 1 : -1;
-        let m = 0;
-        for (let i = 0; i < n; i++) {
-          const ai = i * 6, bi = ((i + 1) % n) * 6, av = a[ai + axis], bv = a[bi + axis];
-          const ina = av * side <= 1, inb = bv * side <= 1;
-          if (ina) { for (let c = 0; c < 6; c++) b[m * 6 + c] = a[ai + c]; m++; }
-          if (ina !== inb) {
-            const t = (side - av) / (bv - av);
-            for (let c = 0; c < 6; c++) b[m * 6 + c] = a[ai + c] + (a[bi + c] - a[ai + c]) * t;
-            m++;
-          }
-        }
-        const swap = a; a = b; b = swap; n = m;
-      }
-      if (n < 3) continue;
-      src = a; from = 0;
-    }
-    const depth = depthBase;
-    for (let i = 1; i + 1 < n; i++) {
-      if (scene.triangleCount >= scene.maxTriangles) break;
-      // 🔬 A face that lies between the picture's pixels is left out: the card would draw nothing for it (a face is drawn where it covers a pixel's centre), and of the room behind a head, in a picture the size of a thumb, most are such (2026-12-06, measured in a split on jastow: 6 to 10 thousand faces a view each frame for the portrait, of 15 thousand in all, sent to the card to draw a few hundred pixels).
-      const ob = from + i * 6, oc = ob + 6;
-      const ax = src[from], bx = src[ob], qx = src[oc], ay = src[from + 1], by = src[ob + 1], qy = src[oc + 1];
-      const loX = (cx + (ax < bx ? (ax < qx ? ax : qx) : (bx < qx ? bx : qx)) * sx) * pixX + pixX - 0.52, hiX = (cx + (ax > bx ? (ax > qx ? ax : qx) : (bx > qx ? bx : qx)) * sx) * pixX + pixX - 0.48;
-      if (Math.ceil(loX) > Math.floor(hiX)) continue;
-      const loY = (cy + (ay < by ? (ay < qy ? ay : qy) : (by < qy ? by : qy)) * sy) * pixY + pixY - 0.52, hiY = (cy + (ay > by ? (ay > qy ? ay : qy) : (by > qy ? by : qy)) * sy) * pixY + pixY - 0.48;
-      if (Math.ceil(loY) > Math.floor(hiY)) continue;
-      let at = scene.triangleCount++ * 18;
-      for (let j = 0; j < 3; j++) {
-        const o = from + (j === 0 ? 0 : i + j - 1) * 6, p3 = src[o + 3], p4 = src[o + 4], p5 = src[o + 5];
-        v[at++] = cx + src[o] * sx;
-        v[at++] = cy + src[o + 1] * sy;
-        v[at++] = depth + src[o + 2] * 0.0005;
-        if (tinted) {
-          const l = (p3 + p4 + p5) / 3, r = p3 + (l - p3) * grey, g = p4 + (l - p4) * grey, bl = p5 + (l - p5) * grey;
-          v[at++] = r + (1 - r) * redden;
-          v[at++] = g * (1 - redden * 0.7);
-          v[at++] = bl * (1 - redden * 0.7);
-        } else {
-          v[at++] = p3;
-          v[at++] = p4;
-          v[at++] = p5;
-        }
-      }
-    }
-  }
-}
-
 export async function createView(canvas, onSubmit, onRainHits) {
   let host, backend;
   let lost = false;
@@ -1068,10 +1009,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   let staged = []; // 🎭 (stage)
   projector.marks = true; // 📺 screens tagged for the lens's glaze (lens-host.mjs)
-  const facecam = new Projector(host.scene);
-  let camRoom = null; // (the portrait's room, as last cut to its square: { at, lay, data })
-  let camTris = null, camWhole = null, camWholeData = null; // (the whole portrait as last drawn, in a split: { at, lay, data })
-  let camYaw = null, camAt0 = 0; // 📷 (the face cam's own heading, which comes round after the head's: face cam below)
+  const portraitFor = createPortraits(hairStyle);
+  const portraitKeep = {}; // Frame, hearts and face patches are copied into the HUD each frame.
   // A small studio: a floor marked only by faint dots every two metres, four
   // plain walls and a low ceiling, all at the world's edges.
   const ROOM_HEIGHT = 4;
@@ -2194,7 +2133,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     fighter.gripMeshes.set(socket, made);
     return made;
   }
-  // 🧸 One skin a body (2026-11-29, @jeffrey: "the pill guy shapes — I wish the bodies were fully connected … like the oskiewar bodies"): the trunk and the four limbs are one surface, drawn once a frame. Each limb is a single tube of rings from a root deep in the trunk out through the shoulder or the hip, down the upper bone, round the elbow or the knee and down the lower bone to the wrist or the ankle, so there is no seam where a limb leaves the trunk or where its two bones meet. At a joint the tube does not break: its middle runs on a curve from a little before the joint to a little after it (a quadratic through the joint), its rings turned along the curve, so a bend is a soft hose's bend, as Gumby's. Each ring is turned from the one before it (carried along the tube, not set afresh), so a limb never wrings. The whole body is lit by one light in its own frame, the trunk's shading moved with its lean, so a limb is shaded as the trunk beside it is and the pieces no longer show by their light. The head, the hands and the shoes stay parts of their own, as they are in oskiewar's fighter. The ring sizes follow oskiewar's (xbox/live/oskiewar-fighter.mjs, the `thigh`, `shin`, `upper-arm` and `forearm` profiles and its `knee` and `elbow` balls: fullest a third of the way down a bone, narrowing to the joint below, the joint itself as full as the bone's end), at rax's rounder girth. The rig, its joints and its lengths are as they were: only the skin over them is new. (The separate soft parts stay, for the tape's small figures, the face camera and gore.)
+  // 🧸 One skin a body (2026-11-29, @jeffrey: "the pill guy shapes — I wish the bodies were fully connected … like the oskiewar bodies"): the trunk and the four limbs are one surface, drawn once a frame. Each limb is a single tube of rings from a root deep in the trunk out through the shoulder or the hip, down the upper bone, round the elbow or the knee and down the lower bone to the wrist or the ankle, so there is no seam where a limb leaves the trunk or where its two bones meet. At a joint the tube does not break: its middle runs on a curve from a little before the joint to a little after it (a quadratic through the joint), its rings turned along the curve, so a bend is a soft hose's bend, as Gumby's. Each ring is turned from the one before it (carried along the tube, not set afresh), so a limb never wrings. The whole body is lit by one light in its own frame, the trunk's shading moved with its lean, so a limb is shaded as the trunk beside it is and the pieces no longer show by their light. The head, the hands and the shoes stay parts of their own, as they are in oskiewar's fighter. The ring sizes follow oskiewar's (xbox/live/oskiewar-fighter.mjs, the `thigh`, `shin`, `upper-arm` and `forearm` profiles and its `knee` and `elbow` balls: fullest a third of the way down a bone, narrowing to the joint below, the joint itself as full as the bone's end), at rax's rounder girth. The rig, its joints and its lengths are as they were: only the skin over them is new. (The separate soft parts stay, for the tape's small figures, the portrait sprite and gore.)
   const FLESH_SIDES = 10, FLESH_COS = Float64Array.from({ length: FLESH_SIDES }, (_, j) => Math.cos((j / FLESH_SIDES) * Math.PI * 2)), FLESH_SIN = Float64Array.from({ length: FLESH_SIDES }, (_, j) => Math.sin((j / FLESH_SIDES) * Math.PI * 2));
   // (A limb's rings, root to end, as [where, how far, radius]: `where` 0, 1 and 2 are the stretch from the root in the trunk to the shoulder or the hip, the upper bone and the lower bone; -1 and -2 are the bends at the shoulder or the hip and at the elbow or the knee, `how far` through each. The forearm stays under 0.061 m, well inside the wrist's face, which stands WRIST.proud off its line.)
   const ARM_RINGS = [[0, 0, 0.045], [0, 1, 0.066], [-1, 0.5, 0.072], [1, 0, 0.071], [1, 0.4, 0.07], [1, 1, 0.061], [-2, 0.25, 0.059], [-2, 0.5, 0.058], [-2, 0.75, 0.057], [2, 0, 0.056], [2, 0.3, 0.06], [2, 0.8, 0.05], [2, 1, 0.046]];
@@ -2785,18 +2724,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // Keep the sockets fixed on the face. Cache pupil positions in seven steps per axis.
   const eyeModels = new Map();
   const reactions = new Map();
-  function eyes(dx, dy, h, mouth, light, pop) {
+  function eyes(dx, dy, h, mouth, light, pop, spriteRect) {
     const xStep = Math.round(clamp(dx, -1, 1) * 3), yStep = Math.round(clamp(dy, -1, 1) * 3);
-    const key = `${xStep}|${yStep}|${h}|${mouth}|${light}|${!!pop}`;
-    let m = eyeModels.get(key);
-    if (!m) {
-      if (eyeModels.size >= 512) eyeModels.delete(eyeModels.keys().next().value);
-      m = model(({ rect }) => {
-        avatarFace(rect, xStep, yStep, h, mouth, light);
-        if (pop) popOnFace(rect);
-      });
-      eyeModels.set(key, m);
+    const key = !spriteRect && `${xStep}|${yStep}|${h}|${mouth}|${light}|${!!pop}`;
+    const cached = key && eyeModels.get(key);
+    if (cached) return cached;
+    function paint(rect) {
+      avatarFace(rect, xStep, yStep, h, mouth, light);
+      if (pop) popOnFace(rect);
     }
+    if (spriteRect) return paint(spriteRect);
+    if (eyeModels.size >= 512) eyeModels.delete(eyeModels.keys().next().value);
+    const m = model(({ rect }) => paint(rect));
+    eyeModels.set(key, m);
     return m;
   }
   const blinking = (now, seat) => (now + seat * 1700) % 4200 < 130;
@@ -2822,7 +2762,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   const headNod = (p) => Math.max(-0.45, Math.min(0.85, -(p.pitch || 0) * 0.6 * Math.PI / 180));
   let eyeAim = null; // Normalized pointer position, positive right and up in the portrait.
-  function eyeFor(p, i, now, faceState, mouth, light) {
+  function eyeFor(p, i, now, faceState, mouth, light, spriteRect) {
     const pitched = ((p.lookPitch ?? p.pitch ?? 0) + headNod(p) * 180 / Math.PI) / 40;
     const own = faceState && i === faceState.seat, aim = own && eyeAim;
     const dy = aim ? aim.y : pitched;
@@ -2830,7 +2770,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const dx = aim ? aim.x : turn / (Math.PI / 4) - (own ? (faceState.turn || 0) * 1.4 : 0);
     const hurt = mouth === 'wince';
     const h = hurt ? 0.02 : blinking(now, i) ? 0.012 : 0.07;
-    return eyes(dx, dy, h, mouth, light, p.pop);
+    return eyes(dx, dy, h, mouth, light, p.pop, spriteRect);
   }
   const metalSkins = new WeakMap();
   const objectModels = new WeakMap(),
@@ -4745,7 +4685,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       faceCorners, faceBounds, wristRect, completedTrick, bopCombo, cornerRows, cornerCompact, clockFace, askPitch, askLines, clockBox, chartTop, besideX,
       portraitX, portraitY, vitalsTop, readingColumns, drawWorldNames, chalkBox, triggerBox, gunInset, ammoColumns, cardKeys, cardKeysBox, zoomStage, rideHint,
       mirrorHold, codeURL, codeTag, codeSize, codeLabel, tagSize, tagHeight, drawTagQr, codeAt, fallingNow, waveGoal, flowerCard, objective, onPanel, stamp,
-      sheetAim, sheetFlying, warpLabel, hintOpacity, targetHintMesh, wetCry, cryDepth, bankReady, showTargetNav, shadow;
+      sheetAim, sheetFlying, warpLabel, hintOpacity, targetHintMesh, bankReady, showTargetNav, shadow;
     const drawSetup1 = () => {
     revealing = reveal;
     ship = roomKey===STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !realPlace && !basement && !park?.neighbours && !(tower?.here?.number>0);
@@ -4973,7 +4913,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const debugPlates = stats ? [] : undefined;
     const handleActive = !!(trial?.reason || trial?.opening);
     let handleMesh;
-    const hudParts = []; // The portrait camera is a child of the portrait reservation.
+    const hudParts = []; // The avatar and hearts share the portrait reservation.
     function textPlate(id, bounds) {
       if (!debugPlates || !bounds?.w || !bounds.h) return;
       const pad = hud.unit;
@@ -6078,10 +6018,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         windSeconds, {day:sun(phase())});
       return palHair.pose(now, `${roomKey}:${member.seat}:${p.life}`, p, yaw, pitch, roll, wind);
     }
-    function liveFace(p, i, f, far = false) {
+    function liveFace(p, i, f, far = false, spriteRect) {
       const reaction = far || replaying ? null : face?.seat === i ? face : reactions.get(i);
       const mouth = mouthPose(p, now, reaction, worldTime * HZ, !far && i === talker ? talking : null);
-      return eyeFor(p, i, now, far ? null : face, mouth, f.lightMouth);
+      return eyeFor(p, i, now, far ? null : face, mouth, f.lightMouth, spriteRect);
     }
     // 🌍 The block underfoot, then every open block around it where it
     // stands: one continuous ground.
@@ -6369,7 +6309,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 📼 (What the room is made of is kept while a tape is to be drawn on the wrist this frame: the tape is of this room.)
     roomParts.length = 0;
     keepWorld = roomKey !== GIB_ROOM && seat>=0 && me?.alive && !me.midlife && !xr && !camera && !replaying && !blueprint && !orbit;
-    roomRec = deathScenery?.parts || (keepWorld || (wristShown?.live && !wristShown.live.scenery && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) || (face && me && !bare) ? roomParts : null);
+    roomRec = deathScenery?.parts || (keepWorld || (wristShown?.live && !wristShown.live.scenery && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) ? roomParts : null);
     if (roomKey === GIB_ROOM) {
       const display = gibShop && me?.alive && seat >= 0 && W>1 && H>1
         ? gib.hall(seat,me.life,roomKey,gib.frame?.kind,self?.seat===seat ? self : members.find(m=>m.seat===seat))
@@ -9873,7 +9813,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (meter && !face && !bare && !scheme && !clockBox && !seats && !ff1Player) {
         hudOverlay('ping', model(({ rect: raw, text, small }) => {
           const rect = flip(raw);
-          // No face cam to sit under: shadowed text right-aligned under the QR, coloured by health.
+          // Without a portrait, align the text under the QR and colour it by health.
           const ping = (connection?.label || '').toLowerCase();
           const bars = connection?.bars || 0;
           const good = 0x3fb950, fair = 0xffe066, poor = 0xff6b6b;
@@ -12944,136 +12884,32 @@ export async function createView(canvas, onSubmit, onRainHits) {
       );
       hudOverlay('build-notices', m, W, H);
     }
-    wetCry = ship && me?.swimming && !!me.seaTicks;
-    cryDepth = face && me && !bare && (ship || (roof && !cloudStage))
-      ? (wetCry ? sinkPhase(me) : ship ? overboard : fallDepth(me, TOWER_DROP)) : null;
-    if (face && me && !bare && cryDepth === null) {
-      const { unit } = hud;
-      const S = 24 * unit, x0 = portraitX, y0 = portraitY;
-      // 📷 A real camera on your own head (2026-11-29, @jeffrey: "can we make the avatar in bottom left actually the face / more of a real camera on the face … less of an abstraction"). It stands a metre off, a little above the eyes and a quarter turn to one side, so the head's side and its brain show and it reads as a thing and not a flat card. It is a hand-held camera: it comes round after the head, so a turn is seen as the head turning in it before the camera catches up, and a hit shakes it.
-      const base = me.y - CFG.eyeHeight,
-        yawR = (me.yaw * Math.PI) / 180;
-      const dt = Math.min(0.2, Math.max(0, (now - camAt0) / 1000));
-      camAt0 = now;
-      if (camYaw === null || !Number.isFinite(camYaw)) camYaw = me.yaw;
-      const behind = ((me.yaw - camYaw + 540) % 360) - 180; // (how far the head has turned past the camera, -180 to 180)
-      camYaw = me.yaw - Math.max(-50, Math.min(50, behind * Math.exp(-dt * 3.5))); // (never more than half way to the head's profile)
-      // 🕺 The body as the world has it this frame (rigOf, read and not stepped): the trunk leans about the feet, and the head on its neck leans with it and nods the way you look.
-      const rig = rigs.get(face.seat), lean = rig?.lean || 0, NECK = 1.38;
-      const nod = lean * 0.55 + Math.max(-1, Math.min(1, -(me.pitch || 0) / 90)) * 0.35;
-      const ahead = direction(me.yaw, 0);
-      const neck = { x: me.x + ahead.x * NECK * Math.sin(lean), y: base + NECK * Math.cos(lean), z: me.z + ahead.z * NECK * Math.sin(lean) };
-      const headAt = [neck.x - ahead.x * NECK * Math.sin(nod), neck.y - NECK * Math.cos(nod), neck.z - ahead.z * NECK * Math.sin(nod)]; // (where the head's feet would be, so it turns about its neck)
-      const sitter = members.find(m => m.seat === face.seat);
-      const style = hairStyle(sitter?.handle), lift = style?.lift ?? 0;
-      const middle = { x: neck.x + ahead.x * 0.2 * Math.sin(nod), y: neck.y + 0.18 + lift, z: neck.z + ahead.z * 0.2 * Math.sin(nod) };
-      const hurtFor = (now - face.hurtAt) / 1000, shake = hurtFor < 0.4 ? (1 - hurtFor / 0.4) * 0.05 : 0;
-      const off = direction(camYaw + 22, 0), jolt = () => (Math.random() - 0.5) * 2 * shake;
-      const camAt = { x: middle.x + off.x * 1.05 + jolt(), y: middle.y + 0.24 + jolt(), z: middle.z + off.z * 1.05 + jolt() };
-      const start = host.scene.triangleCount;
-      facecam.camera(camAt, { x: middle.x, y: middle.y - 0.02, z: middle.z }, 1);
-      // A long lens: about eighty centimetres top to bottom at the head, the brain's top to the shoulders, so the head is two thirds of the frame's height.
-      const zoom = 2.7 / (1 + 2*lift);
-      facecam.sx *= zoom;
-      facecam.sy *= zoom;
-      const fd = (...a) => facecam.draw(...a);
-      // 🌍 Behind the head, the world itself (2026-12-06, @jeffrey: "render the avatar camera background as an actual camera view in the world … not this more abstract thing"): this frame's sky and the room as it was drawn (`roomParts`, the tape's own record), from this camera. With no sky dome, the sky's colour fills the frame.
-      // 🩸 What it feels, in the picture's own colours: a red flash as it is hit, a slow red pulse as its health runs low, and grey when it is dead.
-      const flash = hurtFor < 0.35 ? (1 - hurtFor / 0.35) * 0.55 : 0, hp = face.health ?? 100;
-      const redden = Math.max(flash, hp < 35 ? (0.5 + 0.5 * Math.sin(now / 160)) * 0.25 * (1 - hp / 35) : 0), grey = face.alive === false ? 0.75 : 0;
-      // ⏱️ The room behind the head is turned and cut ten times a second and kept between (2026-12-06, on the FF1 in split screen it was a tenth of the whole frame's work, every frame, for a picture the size of a thumb); the body in front is drawn every frame.
-      const lay = [lift, S / W, S / H, (2 * (W / 2 + x0) + S) / W - 1, (2 * y0 + S) / H, projector.under || 0].join();
-      const kept = !redden && !grey && camRoom && camRoom.lay === lay && now >= camRoom.at && now - camRoom.at < 100 ? camRoom : null;
-      // ⏱️ In a split the whole portrait, head and all, is drawn fifteen times a second and laid down again as it was between (2026-12-06: with four views it was a seventh of the main thread: the body's soft parts turned, cut to the square and scaled every frame in each view, for a picture the size of a thumb). A hit or a death is still drawn the frame it happens.
-      const whole = seats && !redden && !grey && camWhole && camWhole.lay === lay && now >= camWhole.at && now - camWhole.at < 66 ? camWhole : null;
-      portrait: {
-      if (whole) {
-        const n = Math.min(whole.data.length / 18, host.scene.maxTriangles - host.scene.triangleCount);
-        host.scene.vertices.set(whole.data.subarray(0, n * 18), host.scene.triangleCount * 18);
-        host.scene.triangleCount += n;
-        projector.markOverlay(start);
-        break portrait;
-      }
-      let skyBack = false;
-      if (!kept) {
-        const skyFrom = host.scene.triangleCount;
-        facecam.replaySky(roomSky);
-        skyBack = host.scene.triangleCount === skyFrom;
-        if (roomParts.length) for (const part of roomParts) fd(...part);
-        else fd(arena);
-      }
-      const roomEnd = host.scene.triangleCount - start; // (the room's triangles come first: they are laid behind the body's, so a wall between this camera and the head never covers the face)
-      // (Not the KidLisp walls: a billboard forty metres off is thousands of faces, and every one of them was turned, cut to the cam's little square and thrown away, each frame, to be a few pixels behind a head.)
-      for (const o of objects)
-        if (!o.item && o.geometry.format === OBJECT_FORMAT) fd(sourceFrame(o.geometry, worldTime).vertices, o.x, 0, o.z);
-      const fs = fighterFor(face.seat, sitter?.colors);
-      const hair = liveHair(sitter, me, yawR, nod, rig?.tilt || 0, style);
-      fd(fs.torso, me.x, base, me.z, yawR, lean);
-      // (Its shoulders: the tops of its two upper arms, hanging from where the world hangs them.)
-      for (const s of [-1, 1]) fd(fs.upperArm, me.x + ahead.z * 0.27 * s + ahead.x * NECK * Math.sin(lean) * 0.92, base + 1.27 * Math.cos(lean), me.z - ahead.x * 0.27 * s + ahead.z * NECK * Math.sin(lean) * 0.92, yawR, Math.PI / 2);
-      fd(fs.head, ...headAt, yawR, nod);
-      if (hair) fd(hair, ...headAt, yawR, nod);
-      fd(liveFace(me, face.seat, fs), ...headAt, yawR, nod);
-      // Into the frame: clip each triangle to the cam's square (so big ones
-      // keep correct depth and nothing spills), scale it into the portrait,
-      // and pull it in front of the world.
-      const v = host.scene.vertices,
-        sx = S / W,
-        sy = S / H,
-        cx = (2 * (W / 2 + x0) + S) / W - 1,
-        cy = (2 * y0 + S) / H;
-      const trisLength = (host.scene.triangleCount - start) * 18;
-      if (!camTris || camTris.length < trisLength) camTris = new v.constructor(trisLength + 18 * 512); // (one buffer that only grows, not a copy a frame)
-      camTris.set(v.subarray(start * 18, start * 18 + trisLength));
-      const tris = camTris.subarray(0, trisLength);
-      host.scene.triangleCount = start;
-      if (kept) {
-        const n = Math.min(kept.data.length / 18, host.scene.maxTriangles - host.scene.triangleCount);
-        v.set(kept.data.subarray(0, n * 18), host.scene.triangleCount * 18);
-        host.scene.triangleCount += n;
-      }
-      const roomFrom = host.scene.triangleCount;
-      const keepRoom = () => { if (!kept && !redden && !grey) camRoom = { at: now, lay, data: v.slice(roomFrom * 18, host.scene.triangleCount * 18) }; };
-      if (skyBack) for (const three of [[[-1, -1], [1, -1], [1, 1]], [[-1, -1], [1, 1], [-1, 1]]]) {
-        if (host.scene.triangleCount >= host.scene.maxTriangles) break;
-        let at = host.scene.triangleCount++ * 18;
-        for (const [x, y] of three) { v[at++] = cx + x * sx; v[at++] = cy + y * sy; v[at++] = 0.00100005 - (projector.under || 0); v[at++] = sky[0] * (1 - grey * 0.5); v[at++] = sky[1] * (1 - grey * 0.5); v[at++] = sky[2] * (1 - grey * 0.5); }
-      }
-      // ⏱️ Cut with no garbage (2026-12-06, on the FF1 in split screen this loop was a quarter of the main thread: three arrays made for every triangle, and more for every edge it was cut on). A triangle wholly off one side is left out at once, one wholly in the square goes over as it is, and only one that crosses an edge is cut, in two kept buffers.
-      const under = projector.under || 0, room18 = Math.min(roomEnd * 18, tris.length), pixX = host.canvas.width / 2, pixY = host.canvas.height / 2;
-      cutPortrait(tris, 0, room18, host.scene, cx, cy, sx, sy, 0.0005 - under, redden, grey, pixX, pixY); // (the room first, a little behind)
-      keepRoom();
-      cutPortrait(tris, room18, tris.length, host.scene, cx, cy, sx, sy, -under, redden, grey, pixX, pixY);
-      if (seats && !redden && !grey) {
-        // (Kept in one buffer that only grows: a fresh copy each time was itself a tenth of the portrait's cost.)
-        const from = start * 18, length = host.scene.triangleCount * 18 - from;
-        if (!camWholeData || camWholeData.length < length) camWholeData = new v.constructor(length + 18 * 512);
-        camWholeData.set(v.subarray(from, from + length));
-        camWhole = { at: now, lay, data: camWholeData.subarray(0, length) };
-      }
-      projector.markOverlay(start);
-      }
-    }
     };
     drawHud9();
     const drawHud10 = () => {
-    if (face && !bare) {
-      // A face cam, bottom left above your handle: its frame, health bar and lines. The picture in it is the camera on your own head (📷 above); only with no body in the world is it the pixel portrait drawn here, in the player's own look.
+    if (face && !bare && !xr && !projector.worldOnly) {
       const { unit } = hud;
-      const x0 = portraitX, y0 = portraitY;
-      const hurt = (now - face.hurtAt) / 1000,
-        grin = (now - face.grinAt) / 1000;
-      const blink = now % 4200 < 130;
-      const hp = face.health ?? 100;
-      const look = hurt < 0.6 ? face.hurtSide : Math.max(-1, Math.min(1, Math.round((face.turn || 0) * 1.4)));
-      // Looking up or down lifts or lowers the face by a pixel (pitch < 0 is down).
-      const tilt = Math.max(-1, Math.min(1, Math.round((face.pitch || 0) / 35)));
-      const bob = Math.round(Math.sin(now / 700) * 0.6) * unit;
+      const x0 = portraitX, y0 = portraitY, hp = face.health ?? 100;
+      // A mirror or a replay can put another player's body in the camera.
+      const wearer = me && (me.seat ?? seat) === face.seat ? me : players[face.seat];
+      const wetCry = ship && wearer?.swimming && !!wearer.seaTicks;
+      let cryDepth = null;
+      if (wetCry) cryDepth = sinkPhase(wearer);
+      else if (ship ? !wearer?.seaTicks : roof && !cloudStage) cryDepth = fallDepth(wearer, TOWER_DROP, ship);
+      let sprite, fighter;
+      if (cryDepth === null) {
+        const member = members.find(m => m.seat === face.seat) ?? (self?.seat === face.seat ? self : null);
+        fighter = fighterFor(face.seat, member?.colors);
+        sprite = portraitFor(member?.handle, fighter, wearer?.phones);
+        const first = host.scene.triangleCount;
+        projector.overlay(portraitMesh(sprite, x0, y0, unit), W, H);
+        portraitTint(host.scene, first, face, now, reducedMotion?.matches);
+      }
       const m = model(({ rect: worldRect }) => {
         const rect = flip(worldRect);
         const px = (x, y, w, h, c, z = 0) => rect(x0 + x * unit, y0 + y * unit, z, w * unit, h * unit, c);
-        // Frame around the cam: slate, flashing red when hurt.
-        const edge = hurt < 0.35 ? 0xff6b6b : 0x5a5f70;
+        // The rim flashes red on a hit.
+        const edge = now - face.hurtAt < 350 ? 0xff6b6b : 0x5a5f70;
         px(0, -2, 26, 1, INK);
         px(25, -1, 1, 25, INK);
         px(-1, -1, 26, 1, edge);
@@ -13092,50 +12928,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           });
         }
         if (cryDepth !== null) return drawCryPortrait(px, cryDepth, wetCry, now, reducedMotion?.matches);
-        if (me) return;
-        px(0, 0, 24, 24, 0x15171e, 0.000003);
-        // Shoulders in the seat colour.
-        px(3, 0, 18, 5, face.seat >= 0 ? seatColor(face.seat) : 0xc0c0c0, 0.000002);
-        // Head: the player's white block with a shaded side.
-        const hx = 6, hy = 5 + bob / unit;
-        px(hx, hy, 12, 13, 0xf2f2f2, 0.000002);
-        px(hx + 10, hy, 2, 13, 0xc0c0c0, 0.000001);
-        if (!face.alive) {
-          // X eyes.
-          for (const ex of [hx + 2, hx + 7])
-            for (let k = 0; k < 3; k++) {
-              px(ex + k, hy + 9 - k, 1, 1, INK);
-              px(ex + 2 - k, hy + 9 - k, 1, 1, INK);
-            }
-          px(hx + 4, hy + 3, 4, 1, INK);
-          return;
-        }
-        // Bruises as health drops.
-        if (hp < 60) px(hx + 1, hy + 4, 2, 2, 0x8a6aa8, 0.000001);
-        if (hp < 35) px(hx + 8, hy + 10, 2, 2, 0x8a6aa8, 0.000001);
-        if (hp < 20) px(hx + 5, hy + 11, 1, 2, 0xb33a3a, 0.000001);
-        // Eyes: squint when hurt, closed on a blink, else looking left/right.
-        const ex = [hx + 2 + look, hx + 7 + look], ey = hy + tilt;
-        for (const x of ex) {
-          if (hurt < 0.6) px(x, ey + 8, 3, 1, INK);
-          else if (blink) px(x, ey + 8, 3, 1, INK);
-          else px(x, ey + 7, 2, 3, INK);
-        }
-        // Mouth: grin, grimace, frown when low, else a line.
-        if (grin < 1.2) {
-          px(hx + 3, hy + 3, 6, 1, INK);
-          px(hx + 2, hy + 4, 1, 1, INK);
-          px(hx + 9, hy + 4, 1, 1, INK);
-        } else if (hurt < 0.6) {
-          px(hx + 3, hy + 3, 6, 2, INK);
-          px(hx + 4, hy + 3, 4, 1, 0xf2f2f2);
-        } else if (hp < 35) {
-          px(hx + 4, hy + 4, 4, 1, INK);
-          px(hx + 3, hy + 3, 1, 1, INK);
-          px(hx + 8, hy + 3, 1, 1, INK);
-        } else px(hx + 4, hy + 3, 4, 1, INK);
-
-      });
+        const patches = portraitFace(px, sprite.eyeY, face.alive, fighter.lightMouth);
+        if (patches) liveFace(wearer || { yaw: 0, ...face }, face.seat, fighter, false, patches);
+      }, undefined, portraitKeep);
       if (stats || inspectHud) hudParts.push({ id: 'avatar', parent: 'portrait', ...hudBounds(m, W, H) });
       projector.overlay(m, W, H);
     }

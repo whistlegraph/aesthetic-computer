@@ -344,7 +344,10 @@ enters a screen or uses the item in hand. Press X to drop an item or board. G op
 the build prompt, T opens chat, Tab opens the wrist radio, $ opens build history, the wheel controls camera distance. Escape returns to the prompt.
 Click again to resume. No mouse is needed: a control key engages the keyboard without capturing
 the pointer, and the arrow keys turn and tilt. The opening guide lasts 14 seconds. Pause for 2.5 seconds to see the movement controls again. Afterward, using a key, stick, trigger or button shows its action at the lower right. Simultaneous actions stack, held controls stay lit and released taps linger for 850 ms.
-Handles float above players. A compact room list and connection meter are
+Handles float above players. The 24×24 portrait above your handle comes from
+your character model. Each view keeps up to 32 sprites in memory across rooms,
+keyed by handle, palette and headphones. Expressions and damage stay live.
+A compact room list and connection meter are
 rendered in the engine, with no DOM overlays. The aim point sits at the ray's
 impact in the world. The canvas retains an accessible control description.
 The renderer follows canvas resizes, adapts portrait camera framing and draws
@@ -532,7 +535,7 @@ cyan, your feet in yellow, and a line of numbers.
 
 A room like this is a **scheme** (`schemes.mjs`; the word for a thing to play in rax, the written form of it: one playing of a scheme is a run, or a match): one object naming its ledges,
 its camera (botbop's frames whoever is near enough to bop), its own legend, and
-the parts of rax's interface it does without (the reticle, the face cam, the
+the parts of rax's interface it does without (the reticle, the portrait, the
 floor aim, the build hint). Add a scheme there and the client and view follow.
 
 ## Game

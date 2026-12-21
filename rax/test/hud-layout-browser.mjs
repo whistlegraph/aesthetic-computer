@@ -43,6 +43,12 @@ window.frame = async ({stats, peer, extra, paper = null}) => {
 window.bopFrame = (combo, score) => frame({stats:false, extra:{
   roomKey:'botbop', scheme:botbop, bops:[score], combos:[combo], legend:false,
 }});
+window.bowlPortrait = handle => {
+  const member = {...self, handle, colors:[{r:68,g:170,b:255}]};
+  return frame({extra:{roomKey:STAGE, stageScheme:'practice', half:STAGE_HALF, roof:true,
+    face:{seat:0, health:100, alive:true, grinAt:-10000, hurtAt:-10000},
+    worldTime:1, windSeconds:Date.UTC(2026,11,13)/1000+95, self:member, members:[member]}});
+};
 // A view over four overlapping players, from the bowl and its outer walk.
 window.crowd = async (outside, paper = false) => {
   const me = {...spawn(0), alive:true, x:outside ? STAGE_HALF+.4 : STAGE_HALF-.1,
@@ -106,6 +112,23 @@ try {
     assert.equal(eyeTop + eyeBottom, plusTop + plusBottom, 'eye centered on plus');
     assert.equal(handleTop, 7, 'same name row from either seat');
   }
+  // The Bowl's wash once hid the face but left its frame and hearts intact.
+  // Look for Fifi's yellow hair inside the frame, then change only the handle.
+  const yellowHair = async handle => {
+    const {grid,hudRegions} = await tv.evaluate(h => bowlPortrait(h), handle);
+    const box = hudRegions.find(r => r.id === 'avatar');
+    const unit = box.w/27, scale = 1280/grid.width;
+    const {data} = PNG.sync.read(await tv.screenshot({clip:{
+      x:(box.x+unit)*scale, y:(box.y+unit)*scale, width:24*unit*scale, height:24*unit*scale,
+    }}));
+    let yellow = 0;
+    for (let i = 0; i < data.length; i += 4)
+      if (data[i] > 185 && data[i+1] > 145 && data[i+2] < 100) yellow++;
+    return yellow / (data.length/4);
+  };
+  assert.ok(await yellowHair('fifi') > .15, 'the portrait stays above the pool tint');
+  assert.ok(await yellowHair('lenko') < .01, 'different hair on the same palette');
+  assert.ok(await yellowHair('Fifi') > .15, 'return to the first portrait');
   await finishRenderPage(tv);
   await page.bringToFront();
   for (const [width,height] of [[465,388],[320,520],[880,460],[392,300]]) {
