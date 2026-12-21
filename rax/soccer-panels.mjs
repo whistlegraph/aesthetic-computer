@@ -4,6 +4,7 @@ import { BALL } from './ball.mjs';
 import { SERVE, wallPoint } from './bowl-soccer.mjs';
 import { engrave, L8LY } from './stone-glyphs.mjs';
 import { stonePlug, slidingLid, band, STONE_INK } from './stone-plug.mjs';
+import { stoneSign } from './neon.mjs';
 
 const plum = 0x321452, citrus = 0xffed65, mint = 0x5affde, flame = 0xff5124;
 const letter = ['#####.','##..##','##..##','#####.','####..','##.##.','##..##'];
@@ -149,6 +150,7 @@ export function stoneCover(texture) {
   const plain = hatch.plug(texture);
   const lid = hatch.plug(texture,({quad,mark})=>
     engrave(quad,(u,v)=>mark(-.61*u,.61*v),L8LY,STONE_INK,null));
+  stoneSign('soccer',hatch.plane,[lid],[lid],{pitch:.06});
   const slide = slidingLid(SERVE,normal,lid,.98);
   // The winning stone keeps its own irregular outline. The warm inner
   // edge stays visible as the lid slides back and when the pool fills.

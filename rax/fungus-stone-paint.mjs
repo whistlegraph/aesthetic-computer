@@ -1,6 +1,7 @@
 // 🎨 The picture stone, drawn (view.mjs): the stone and the picture cut in it.
 // What it is and where: fungus-stone.mjs.
 import { stonePlug } from './stone-plug.mjs';
+import { stoneSign } from './neon.mjs';
 import { DRAWING_STONE, DRAWING_PICTURE, DRAWING_INKS } from './fungus-stone.mjs';
 
 const plug = stonePlug(DRAWING_STONE);
@@ -23,5 +24,6 @@ export function drawingStone(texture) {
     });
   });
   const idle = icon(false), ready = icon(true);
+  stoneSign('drawing', plug.plane, [idle, ready], [ready], { pitch: 0.094 });
   return (draw, near, pressed) => plug.press(draw, near ? ready : idle, pressed ? 1 : 0);
 }

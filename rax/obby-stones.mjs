@@ -3,6 +3,7 @@ import { butterfly, butterflyFrame, engrave, IMAB, penStroke, strokeCut, strokeD
 import { model, smallGlyphs, smallWidth, tint } from './paint.mjs';
 import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
 import { band, stonePlane, stonePlug, STONE_INK } from './stone-plug.mjs';
+import { stoneSign } from './neon.mjs';
 import { keyOf } from './texture-keys.mjs';
 import { blend } from './sky.mjs';
 import { lightTransform } from './light-volume.mjs';
@@ -456,6 +457,7 @@ export function obbyStones(texture) {
   const plain=north.plug(texture);
   const ready=north.plug(texture,({quad,mark})=>
     engrave(quad,(u,v)=>mark(-1.4*u,1.18*v+.115),IMAB,STONE_INK,null,false,.8));
+  stoneSign('obby',north.plane,[ready],[ready],{pitch:.075});
   const drawHatch=wingHatch(ready), gem=crystal(), players=new Uint16Array(STONES.length);
   const faces=STONES.map(stoneFace);
   const strokes=padStrokes();

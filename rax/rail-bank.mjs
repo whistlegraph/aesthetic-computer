@@ -48,10 +48,11 @@ export function railGlass(tri,face,texture,glaze=false,ambient=false) {
     tri(at(128,128),at(...a),at(...b),white,{texture,uv:[[.5,.5],uv(a),uv(b)]});
   }
 }
+const caseAt=project(OSKIE_PANEL);
+export const caseRing=(size,z)=>rim.map(a=>caseAt(...a,size,z)); // (the trim's outline, also neon.mjs's)
 export function railCases({quad},distant) {
-  const at=project(OSKIE_PANEL);
-  const ring=(size,z)=>rim.map(a=>at(...a,size,z));
-  stoneTrim(quad,ring,.10,distant);
+  const at=caseAt;
+  stoneTrim(quad,caseRing,.10,distant);
   for (const side of [-1,1]) {
     const x=128+side*156;
     const pad=(dx,dy,z)=>at(x+dx,128+dy,0,z);

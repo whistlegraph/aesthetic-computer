@@ -1,5 +1,6 @@
 import { model, tint } from './paint.mjs';
 import { stonePlug, band, stoneMesh, STONE_INK } from './stone-plug.mjs';
+import { stoneSign } from './neon.mjs';
 import { RACK, SABERS, MOVES } from './raxette.mjs';
 import { gripPoint } from './sights.mjs';
 import { clamp } from './world.mjs';
@@ -59,6 +60,9 @@ export function saberRack(texture) {
       tri(p(-.031,1.13),p(.031,1.13),p(0,1.38),STONE_INK);
     });
   });
+  // The ring hangs on the rack, and each saber's outline lights in its own colour while it is there.
+  stoneSign('saber',rack.plane,[ready]);
+  inlays.forEach((inlay,i) => stoneSign('saber',rack.plane,[inlay],[inlay],{pitch:.07,bulbs:null,ink:SABERS[i].color}));
   return (draw,duel,enabled = true) => {
     draw(enabled ? ready : stone);
     if (!enabled) return;

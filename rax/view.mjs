@@ -41,6 +41,7 @@ import { roxCase, roxGlass, roxDisplay } from './rox-model.mjs';
 import { AFTERGLOW, drawRocketFight, rocketHighlight, rocketLights } from './rocket-show.mjs';
 import { bowlLights, bowlVolumes } from './bowl-light.mjs';
 import { LightVolumes, lightTransform } from './light-volume.mjs';
+import { neonDrawer, trimSign } from './neon.mjs';
 import * as initialEffects from './raxball-effects.mjs';
 import { createDomeDisplay } from './raxball-display.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
@@ -52,8 +53,8 @@ import { flagstones, holed } from './flagstones.mjs';
 import { StoneSong } from './stone-song.mjs';
 import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL_SPEAKER, STONE_INLAY } from './bowl-walk.mjs';
-import { paintCase, paintGlass } from './no-paint-model.mjs';
-import { cabinetAt, railCases, railGlass } from './rail-bank.mjs';
+import { paintCase, paintGlass, paintRing } from './no-paint-model.mjs';
+import { cabinetAt, caseRing, railCases, railGlass } from './rail-bank.mjs';
 import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, waveFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { poolLife, lifePose, lifeMesh } from './pool-life.mjs';
 import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
@@ -1357,6 +1358,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const drawHatches = hatchModels(flagstoneMaterial);
   const drawRack = saberRack(flagstoneMaterial);
   const drawRocketStone = rocketStone(flagstoneMaterial);
+  const neon = neonDrawer({ far: ff1Player ? 0 : undefined }); // 🌃 (neon.mjs: the bank's signs after sunset; the art computer draws them all coarse)
   const obbyLights = [];
   const lightVolumes = new LightVolumes();
   const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false, { handrail = true, bevel = true } = {}) =>
@@ -1387,12 +1389,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (host.glaze) games.snow = screen(model(({tri})=>
             railGlass(tri,cabinetAt('panel:rail-sock-hop').face,games.key,true)));
           // Sleeping glass takes the same light as the stone behind it.
-          for (const stone of stoneScreens.values()) {
+          for (const [id,stone] of stoneScreens) {
             const rim = distant => stone.wall || stone.cabinet
               ? stoneMesh(flagstoneMaterial, mesh => (stone.wall ? paintCase : railCases)(mesh, distant))
               : model(({quad}) => faces.dialRim(quad,distant));
             stone.rim = rim(false);
             stone.farRim = rim(true);
+            trimSign(id, stone.wall ? paintRing : stone.cabinet ? caseRing : faces.dialRing, [stone.rim, stone.farRim]); // 🌃
             const glass = ambient => model(({tri})=>stone.wall ? paintGlass(tri,stone.key,ambient) : stone.cabinet
               ? railGlass(tri,stone.cabinet,stone.key,host.glaze,ambient) : faces[stone.face](tri,stone.key,ambient));
             stone.ambient = glass(true);
@@ -6441,23 +6444,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (!d) return draw;
             return (mesh, x = 0, y = 0, z = 0, ...rest) => draw(mesh, x + normal.x * d, y + normal.y * d, z + normal.z * d, ...rest);
           };
-          drawCovers(nudged('soccer'), soccer, raxball, stoneEnabled(bowlScheme, 'soccer'));
+          // 🌃 After sunset a stone that can be pressed wears its LED sign (neon.mjs), moved as the stone moves.
+          const lit = name => neon.set(nudged(name), projector.card ? glowLight : 0, now, !!reducedMotion?.matches, volumes, eye);
+          drawCovers(lit('soccer'), soccer, raxball, stoneEnabled(bowlScheme, 'soccer'));
           if (loanSite) drawHatches(draw,loanAge,reducedMotion?.matches,volumes,loanSite,launcherBay && drawRocketStone.slide);
-          if (loanSite!==FLOWER_BUTTON) drawFlowerStone(nudged('flower'), flower, worldTime, stoneEnabled(bowlScheme, 'flower'));
-          drawHeadsStone(nudged('flying-heads'), stoneEnabled(bowlScheme, 'flying-heads'),
+          if (loanSite!==FLOWER_BUTTON) drawFlowerStone(lit('flower'), flower, worldTime, stoneEnabled(bowlScheme, 'flower'));
+          drawHeadsStone(lit('flying-heads'), stoneEnabled(bowlScheme, 'flying-heads'),
             readyStone === 'flying-heads', bowlScheme === 'flying-heads');
-          drawRack(nudged('saber'),duel,stoneEnabled(bowlScheme, 'saber'));
-          if (!launcherBay) drawRocketStone(nudged('rocket'),duel,stoneEnabled(bowlScheme,'rocket'),readyStone==='rocket');
+          drawRack(lit('saber'),duel,stoneEnabled(bowlScheme, 'saber'));
+          if (!launcherBay) drawRocketStone(lit('rocket'),duel,stoneEnabled(bowlScheme,'rocket'),readyStone==='rocket');
           { // 🚪 The palm stone, and the stones of the bank parted round it while the door is open (jungle-door.mjs).
             const tick = worldTime * HZ, gap = doorGap(jungleDoor, tick, jungleDoorOpened);
             if (gap > 0) {
               draw(wallDoorway ||= doorway());
               wallLeaves ||= [doorLeaf(flagstoneMaterial, -1), doorLeaf(flagstoneMaterial, 1)];
               for (const side of [-1, 1]) { const at = leafSlide(side, gap); draw(wallLeaves[side < 0 ? 0 : 1], at.x, 0, at.z); }
-            } else drawJungleStone(nudged('jungle'), true, readyStone === 'jungle', doorOpen(jungleDoor, tick));
+            } else drawJungleStone(lit('jungle'), true, readyStone === 'jungle', doorOpen(jungleDoor, tick));
           }
-          drawDrawingStone(nudged('drawing'), readyStone === 'drawing', false); // ✏️ (the picture stone: fungus-stone.mjs)
-          padInk=drawObby(nudged('obby'), obby, obbyTick, reducedMotion?.matches,
+          drawDrawingStone(lit('drawing'), readyStone === 'drawing', false); // ✏️ (the picture stone: fungus-stone.mjs)
+          padInk=drawObby(lit('obby'), obby, obbyTick, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
             !xr && obby ? (x,y,z,radius,level)=>{
               // Only the down-firing cone moves the air. Keep the pen still
@@ -13624,7 +13629,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const pixel = 2 * far * zoom / (projector.sy * Math.min(host.canvas.height,rows));
         const rim = !sleeping && stone.controlsRim ? stone.controlsRim :
           pixel*THIN > STONE_INLAY ? stone.farRim : stone.rim;
-        if (rim) draw(rim,0,0,0);
+        if (rim) neon.set(draw, projector.card ? glowLight : 0, now, !!reducedMotion?.matches, volumes, eye)(rim,0,0,0); // 🌃 (and its ring of bulbs after sunset)
         if (scenery) scenery.panels.push({id:p.id,x:p.x,y:p.y,z:p.z,cols:p.cols});
       } else if (!p.texturedFace) {
         let kept = panelModels.get(p.id);

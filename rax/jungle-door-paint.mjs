@@ -6,6 +6,7 @@ import { bowlHeight } from './skate-bowl.mjs';
 import { stonePlug, stoneMesh } from './stone-plug.mjs';
 import { symbolSquares } from './symbols.mjs';
 import { model } from './paint.mjs';
+import { stoneSign } from './neon.mjs';
 import { JUNGLE_STONE, WALL_DOOR, DOOR_AXES } from './jungle-door.mjs';
 
 const { n, t } = DOOR_AXES;
@@ -21,6 +22,7 @@ export function jungleStone(texture) {
     });
   });
   const idle = icon(false), ready = icon(true);
+  stoneSign('jungle', plug.plane, [idle, ready], [ready], { pitch: 0.12 });
   return (draw, enabled, near, pressed) => (enabled ? plug.press(draw, near ? ready : idle, pressed ? 1 : 0) : draw(plain, 0, 0, 0));
 }
 // A point of the door: r out from the centre, u along the bank, lifted off the stone.

@@ -284,16 +284,17 @@ export function poolFaces() {
     }
   };
   // Follow the actual split edges of the dial, just inside the bevel.
-  function dialRim(quad,distant,controls=false) {
+  const dialRing=(size,z,scale=1)=>faces.get(POOL_INSET).map(({corners:[a,b]})=>{
     const {normal,depth}=POOL_INSET;
+    const t=scale*(STONE_TRIM-size)/(2*Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]));
+    return b.map((n,i)=>n+(a[i]-n)*t+(z-depth/2-.009)*normal[i]);
+  });
+  function dialRim(quad,distant,controls=false) {
     // The station title and side rails use all but four texels of the dial.
     const scale=controls ? 4*POOL_PANEL.w/POOL_PANEL.cols / (STONE_TRIM/2) : 1;
-    stoneTrim(quad,(size,z)=>faces.get(POOL_INSET).map(({corners:[a,b]})=>{
-      const t=scale*(STONE_TRIM-size)/(2*Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]));
-      return b.map((n,i)=>n+(a[i]-n)*t+(z-depth/2-.009)*normal[i]);
-    }),0,distant);
+    stoneTrim(quad,(size,z)=>dialRing(size,z,scale),0,distant);
   }
-  return {face,mural,dial:glass(radio),dialRim};
+  return {face,mural,dial:glass(radio),dialRim,dialRing};
 }
 
 // Rectangular stencils, including the west-bank sign, also cover bevels.

@@ -645,7 +645,7 @@ Rax tries WebGPU, then WebGL 2. If both fail, a 2D canvas draws the same
 projected world and HUD with a software depth buffer and textured triangles.
 The software path uses a lower resolution and omits lens effects and shadows.
 
-The world dims around Los Angeles midnight. Lights under the coping spill onto the bowl floor. Both GPU renderers draw extra samples in the middle of the view and soften motion toward the edges. The center resolution scales down under load. The HUD and in-world screens keep their own pixels.
+The world dims around Los Angeles midnight. Lights under the coping spill onto the bowl floor. After sunset the bank's game stones and its three screens light up one by one as LED signs (`neon.mjs`): each stone's picture becomes a matrix of lit dots on a faint lightbox in front of the carving, a ring of bulbs chases round its edge, and a tube of coloured light runs along the ring. A sign flickers for a second when it strikes. A pressed or sliding stone carries its sign. By day nothing changes, and reduced motion holds the ring still. Both GPU renderers draw extra samples in the middle of the view and soften motion toward the edges. The center resolution scales down under load. The HUD and in-world screens keep their own pixels.
 
 `raxball-playback.mjs` previews a local kick using the same contact, bank and water physics as the room. The room owns possession and scoring. An unfinished serve or ball in play pauses when the room empties. The room checkpoint keeps the ball and its painting across restarts without assigning a former player's kick or points to a new occupant.
 

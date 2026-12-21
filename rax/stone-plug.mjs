@@ -7,6 +7,7 @@ import { ROCKET_BUTTON } from './raxette.mjs';
 import { symbolSquares, SYMBOL_INKS } from './symbols.mjs';
 import { sculpture } from './flower-cast.mjs';
 import { resetAt } from './freaky-flower.mjs';
+import { stoneSign } from './neon.mjs';
 
 const stone = 0x888888;
 export const STONE_INK = 0x686868;
@@ -53,7 +54,7 @@ export function stoneMesh(texture, build) {
 }
 
 export function stonePlug(button, socketDepth=.28) {
-  const {point,rim,normal} = stonePlane(button);
+  const plane = stonePlane(button), {point,rim,normal} = plane;
   // Leave room for the live climbing score and keep the flat mark just
   // clear of the face so the two planes never fight at a grazing angle.
   const inset=.925, faceDepth=-.032;
@@ -88,7 +89,7 @@ export function stonePlug(button, socketDepth=.28) {
     const depth = -.065*amount;
     draw(mesh,normal.x*depth,normal.y*depth,normal.z*depth);
   }
-  return {socket,plug,press,face,mark,rim,normal};
+  return {socket,plug,press,face,mark,rim,normal,plane};
 }
 
 // Raxball and Rocket Fight slide their marked stone behind its neighbour.
@@ -119,6 +120,7 @@ export function headsStone(texture) {
     });
   });
   const idle = icon(false), ready = icon(true);
+  stoneSign('flying-heads',heads.plane,[idle,ready],[ready],{pitch:.12});
   return (draw,enabled,near,active) => {
     if (!enabled) return draw(plain,0,0,0);
     heads.press(draw,near ? ready : idle,active ? 1 : 0);
@@ -158,6 +160,7 @@ export function rocketStone(texture) {
     tri(point(-.11,-.43),point(.11,-.43),point(0,-.71),lit ? 0xffc32e : STONE_INK);
   });
   const idle=icon(false), ready=icon(true);
+  stoneSign('rocket',southwest.plane,[idle,ready],[ready],{pitch:.08});
   const panel = (draw,duel,enabled=true,near=false) => {
     if (!enabled) return draw(plain,0,0,0);
     const active=duel?.kind==='rocket' && !duel.result;
@@ -179,6 +182,7 @@ export function flowerStone(texture) {
         tri(v[indices[i]],v[indices[i+1]],v[indices[i+2]],STONE_INK);
     }
   });
+  stoneSign('flower',south.plane,[sign],[sign],{pitch:.038});
   return (draw,flower,time,enabled = true) => {
     if (!enabled) return draw(plain,0,0,0);
     const t = flower ? Math.max(0, Math.min(1,(time-flower.startedAt)*6,(resetAt(flower)-time)*4)) : 0;

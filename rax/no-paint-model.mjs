@@ -15,6 +15,7 @@ export function paintGlass(tri,texture,ambient=false) {
 export function paintCase({quad},distant) {
   stoneTrim(quad,glass,.26,distant);
 }
+export const paintRing=glass; // (the trim's outline, for neon.mjs)
 
 // 👆 No Paint's own hand, from its public cursor sheet: leaning left, upright
 // and leaning right. The palm keeps its place and only the finger wags.
