@@ -77,7 +77,7 @@ import { VOICE_PANEL } from './bell-grip.mjs';
 import { midiPadPiece } from './pieces/midi-pad.mjs';
 import { createWalkwayPiano } from './walkway-piano.mjs';
 import { GM_PROGRAM_NAMES, gmDigitSelection } from './ac/lib/notepat-programs.mjs';
-import { dockPose, dockCamera, peek, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
+import { dockPose, dockCamera, dockSwim, arcadeExitKey, peek, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
@@ -3197,6 +3197,10 @@ function comeOut() {
   if (!dock) return;
   liftPieceKeys();
   dock.way = -1;
+  if (dock.face.jukebox) {
+    for (const [id, finger] of screenFingers) if (finger.panel === dock.face) endScreenFinger(id, finger);
+    if (panels.hot?.panel === dock.face) { panels.release(); panels.point(null); }
+  }
   if (padHolds || keyHolds) { padHolds = keyHolds = false; panels.release(); }
 }
 let screenPress = null;
@@ -6982,6 +6986,11 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyZ' && (e.metaKey || e.ctrlKey || e.altKey)) return;
   // The focused piece receives the other keys. Escape leaves and Tab opens the prompt.
   const inside = keyPanel();
+  if (arcadeExitKey(inside, e)) {
+    e.preventDefault();
+    if (!e.repeat) leaveScreen();
+    return;
+  }
   if (inside?.jukebox && !customGame() && !e.metaKey && !e.ctrlKey && !e.altKey &&
       (e.code==='BracketLeft' || e.code==='BracketRight')) {
     e.preventDefault();
@@ -10245,6 +10254,11 @@ function step(now, xr) {
       c.yaw = aim.yaw;
       c.pitch = clamp(aim.pitch,-85,85);
       delete c.sight;
+    }
+    if (dock && seat >= 0 && sheetOpen && !down && !away && !resting && !document.hidden &&
+        !held && !replay && !xr && !flat() && !c.stageScheme) {
+      const stroke = dockSwim(dock, player, c);
+      if (stroke) Object.assign(c, stroke);
     }
     if (player?.midlife || (player?.seaTicks >= SWIM_TICKS && !player.leapt)) {
       // Only direct strokes count here. In particular, discard any tap path

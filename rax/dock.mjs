@@ -7,6 +7,29 @@
 
 import { panelAxes } from './panel.mjs';
 
+// Hold the swimmer's original viewing spot using ordinary movement input.
+// The camera can be many metres from the body while reading a screen.
+export function dockSwim(dock, player, cmd) {
+  const at = dock?.bodyAt;
+  if (!at || dock.way <= 0 || !player?.alive || !player.swimming || player.boat ||
+      player.bike || player.monowheel || player.balloon || player.frozen || player.limp ||
+      player.seaTicks || player.midlife || cmd.fwd || cmd.right || cmd.buttons || cmd.bike) return null;
+  const dx = at.x - player.x, dz = at.z - player.z;
+  // Don't chase a stale position after a respawn or warp.
+  if (!(Math.hypot(dx, dz) <= 8)) return null;
+  const x = dx * 1.5 - player.vx * .24, z = dz * 1.5 - player.vz * .24;
+  const scale = 1 / Math.max(1, Math.hypot(x, z));
+  const angle = cmd.yaw * Math.PI / 180;
+  return {
+    fwd: (x * Math.sin(angle) + z * Math.cos(angle)) * scale,
+    right: (-x * Math.cos(angle) + z * Math.sin(angle)) * scale,
+  };
+}
+
+export function arcadeExitKey(panel, event) {
+  return !!panel?.jukebox && event.code === 'KeyF' && !event.altKey && !event.ctrlKey && !event.metaKey;
+}
+
 // Where the eye stands to have a face fill the picture, and how far the lens
 // closes on it. `scale` is the picture's own (view.mjs `scale()`: a thing one
 // metre off the middle at one metre away lands `sx` of the half-width across,
