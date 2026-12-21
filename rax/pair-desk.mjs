@@ -264,8 +264,11 @@ export function updateSplit(pads, room, now = performance.now()) {
 // 📨 The first view's side of the views apart: it says what is shared to each (only what has changed since it last said it), hears each one's own part, and reads a pad for a view whose browser will not show it one.
 const apartSaid = new Map(); // frame → { key: json last said, heardAt }
 let apartTimer = null, padLoop = 0;
+const APART_SILENCE_MS = 3000;
 function keepApart(frame, seat) {
-  apartSaid.set(frame, { made: performance.now(), heard: 0, wantsPad: false });
+  const said = { made: performance.now(), loaded: 0, heard: 0, wantsPad: false };
+  apartSaid.set(frame, said);
+  frame.addEventListener('load', () => { said.loaded = performance.now(); });
   apartTimer ??= setInterval(sayApart, 50);
 }
 const topDensity = () => { try { return localStorage.getItem('ac-density'); } catch { return null; } }; // (the grain chosen on this screen is every view's: each address keeps its own storage)
@@ -277,7 +280,8 @@ function sayApart() {
     const s = frames.indexOf(frame);
     if (s < 0 || !frame.isConnected) { apartSaid.delete(frame); continue; }
     // A view that never answers (the address is not there, or the browser will not load it) is made again as a frame of this address, and no more are tried apart.
-    if (!said.heard && now - said.made > 12000) {
+    // (One that has loaded speaks at once, so silence after that is a page the browser put there instead: the FF1's player does. No use waiting the whole twelve seconds.)
+    if (!said.heard && (now - said.made > 12000 || (said.loaded && now - said.loaded > APART_SILENCE_MS))) {
       console.warn('rax: the view at ' + frame.src + ' did not answer; splitting within this page instead.');
       apartFailed = true; apartSaid.delete(frame); frame.remove(); frames[s] = null; previousPads = null;
       continue;
@@ -309,7 +313,7 @@ if (ff1Player && !secondPlayer && globalThis.window) addEventListener('message',
   if (!said || e.origin !== new URL(frame.src).origin || !d) return;
   if (d.type === 'rax:leave') { try { const to = new URL(d.href); if (['aesthetic.computer', 'rax.ac', location.hostname].includes(to.hostname)) location.assign(to.href); } catch {} return; }
   if (d.type !== 'rax:view' || d.seat !== s) return;
-  if (d.fresh) for (const key of Object.keys(said)) if (!['made', 'heard', 'wantsPad'].includes(key)) delete said[key]; // (a view newly loaded has heard nothing)
+  if (d.fresh) for (const key of Object.keys(said)) if (!['made', 'loaded', 'heard', 'wantsPad'].includes(key)) delete said[key]; // (a view newly loaded has heard nothing)
   said.heard = performance.now();
   said.wantsPad = d.pads === 0;
   try {

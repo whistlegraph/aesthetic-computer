@@ -81,7 +81,8 @@
     transition:opacity 180ms ease-out;
   }
   html.rax-boot.rax-ready::after { opacity:0 }
-  iframe[data-rax-second-pad] { background:#10121c; color-scheme:dark }
+  /* Only a view with its own canvas. One drawn on the shared canvas lies over its picture: any background here hides it. */
+  iframe[data-rax-apart] { background:#10121c; color-scheme:dark }
   @media (prefers-reduced-motion: reduce) { html.rax-boot::after { transition:none } }
   /* The world draws its own pointers. The Mac app sets AC's pointer on every element, as important: its rule is put in after this page's own, so this one is the more exact of the two (:root) and says none, as important. */
   html:root, html:root body, html:root body * { cursor: none !important; }
