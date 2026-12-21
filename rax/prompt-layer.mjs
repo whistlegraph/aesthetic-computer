@@ -13,6 +13,10 @@ export const exitTarget = globalThis.raxSteam === true ? 'menu' : 'prompt';
 // Start the cross-site frame while the world modules are loading. The game
 // takes over this same frame, including a grid measured before it arrived.
 let pageLayer;
+// The standalone development server serves the game but may have no AC
+// Prompt. A loaded iframe can just be a 404. Wait for Prompt's own handshake.
+const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(globalThis.location?.hostname);
+export const promptUnavailable = () => loopback && !!pageLayer && !pageLayer.ready;
 export function preparePrompt(density) {
   if (pageLayer || exitTarget === 'menu') return;
   pageLayer = createLayer({ density });
@@ -39,7 +43,7 @@ function createLayer(game) {
     const { promptAccount } = await import('./account.mjs');
     return promptAccount(...args);
   };
-  const origin = /^(localhost|127\.0\.0\.1|aesthetic\.computer)$/.test(location.hostname)
+  const origin = loopback || location.hostname === 'aesthetic.computer'
     ? location.origin : 'https://aesthetic.computer';
   let frame, open = false, ready = false, piece = false, previous, chartBox = null, paperGrid;
   const send = () => {
@@ -110,6 +114,7 @@ function createLayer(game) {
       display();
       send();
       if (open) { sendChart(); frame.contentWindow.focus(); }
+      else if (loopback && game.enter && location.pathname === '/prompt') restore();
     }
     if (action==='piece') { piece=!!value; update(); }
     if (action==='show' && open) {
@@ -124,6 +129,10 @@ function createLayer(game) {
   function show(push=true) {
     if (open) return;
     warm();
+    if (promptUnavailable()) {
+      game.unavailable?.();
+      return;
+    }
     if (push) {
       previous={href:location.href,state:history.state};
       history.pushState({raxPrompt:true},'', '/prompt' + location.search); // (the address keeps its words, ?console=ff1 among them, for a reload: restore)
@@ -148,6 +157,7 @@ function createLayer(game) {
   // preexisting bugs": a reload there was rax.ac/prompt, a 404).
   function restore() {
     if (open || location.pathname !== '/prompt') return false;
+    if (promptUnavailable()) { warm(); return false; }
     previous = {href: '/' + location.search, state: null};
     history.replaceState({raxPrompt:true}, '', location.href);
     show(false);
@@ -159,7 +169,7 @@ function createLayer(game) {
     send();
     return {warm,show,retune,restore,chart(box) { chartBox = box; sendChart(); }};
   }
-  return {warm,attach};
+  return {warm,attach,get ready() { return ready; }};
 }
 
 // Warm paper follows the same lower-right crease in either hosting direction.

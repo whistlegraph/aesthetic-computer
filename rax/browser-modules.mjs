@@ -28,6 +28,7 @@ export const browserModules = [
   'bowl-stream', 'bowl-drop', 'bowl-cache', 'bowl-surface', 'bowl-samples',
   'project',
   'presentation',
+  'facecam', 'facecam-worker', 'facecam-pose', 'facecam-puppet',
   'mic-meter', 'mic-worklet', 'browser-speech', 'voice-ask', 'voice-tape', 'ask-word',
   'hop-preview', 'raxball-preview', 'raxball-display', 'raxette-preview',
   'net', 'movement-channel', 'movement-standby', 'route-race-client', 'body-packet',

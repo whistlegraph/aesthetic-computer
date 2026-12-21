@@ -1,0 +1,146 @@
+import { asleep, easePose, previewPose, rest } from './facecam-pose.mjs';
+
+// The command belongs to the keyboard or touch chat line, never to a remote
+// agent, caption, replay, room message or URL. Visiting ~facecam only previews.
+export const facecamCommand = text => /^\s*\/facecam\b/i.test(text);
+export function facecamAddress(word) {
+  const match = /^facecam(?::([a-z0-9-]{1,32}))?$/.exec(word);
+  return match && {handle:match[1] || null};
+}
+
+export function createFacecam({ announce, available, preview = false }) {
+  let session = null;
+  const pose = {...rest};
+  let last = 0;
+
+  function stop(text) {
+    const old = session;
+    session = null;
+    preview = false;
+    if (old) {
+      clearTimeout(old.timeout);
+      if (old.tick != null) {
+        if (old.video.cancelVideoFrameCallback) old.video.cancelVideoFrameCallback(old.tick);
+        else cancelAnimationFrame(old.tick);
+      }
+      old.worker?.terminate();
+      old.stream?.getTracks().forEach(track => track.stop());
+      old.video.srcObject = null;
+      Object.assign(pose, rest);
+      last = 0;
+    }
+    if (text) announce(text);
+  }
+
+  async function start() {
+    if (session) return;
+    if (!available()) return announce('Join Rax to use facecam');
+    if (!navigator.mediaDevices?.getUserMedia || !globalThis.Worker ||
+        !globalThis.OffscreenCanvas || !globalThis.createImageBitmap)
+      return announce('Facecam needs a camera-enabled browser on HTTPS or localhost');
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    const fromPreview = preview;
+    preview = false;
+    const run = session = {video, at:-Infinity, target:asleep, ready:false};
+    const fail = text => {
+      if (session !== run) return;
+      stop(text);
+      preview = fromPreview;
+    };
+    const deadline = ms => {
+      clearTimeout(run.timeout);
+      run.timeout = setTimeout(() => fail('Facecam timed out'), ms);
+    };
+    announce('Facecam · allow camera access');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio:false, video:{facingMode:'user', width:{ideal:960}, height:{ideal:720}, frameRate:{ideal:30,max:30}},
+      });
+      // Permission can arrive long after a stop, tab switch or second start.
+      if (session !== run) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      run.stream = stream;
+      if (!available()) return stop();
+      const track = stream.getVideoTracks()[0];
+      track.addEventListener('ended', () => fail('Facecam disconnected'), {once:true});
+      deadline(45000);
+      video.srcObject = stream;
+      await video.play();
+      if (session !== run) return;
+      announce('Loading face puppet');
+      const worker = run.worker = new Worker(new URL('./facecam-worker.mjs', import.meta.url));
+      let sentAt = -Infinity, frame = -1;
+      const next = () => {
+        run.tick = video.requestVideoFrameCallback
+          ? video.requestVideoFrameCallback(sample)
+          : requestAnimationFrame(sample);
+      };
+      // One bitmap in flight. Return to the newest video frame on each reply.
+      async function sample(now, metadata) {
+        if (session !== run) return;
+        if (!available()) return stop();
+        const number = metadata?.presentedFrames ?? (video.getVideoPlaybackQuality?.().totalVideoFrames || video.currentTime);
+        if (now - sentAt < 28 || video.readyState < 2 || frame === number) return next();
+        sentAt = now;
+        frame = number;
+        let image;
+        try {
+          image = await createImageBitmap(video);
+          if (session !== run) return image.close();
+          worker.postMessage({image, at:now}, [image]);
+        } catch {
+          image?.close();
+          fail('Facecam lost the camera');
+        }
+      }
+      worker.onerror = worker.onmessageerror = () => fail('Face tracker unavailable');
+      worker.onmessage = ({data}) => {
+        if (session !== run) return;
+        if (data.error) return fail('Face tracker unavailable');
+        if (data.ready) {
+          run.ready = true;
+          announce(data.shoulders === false ? 'Facecam on · face only' : 'Facecam on · K or tap to stop');
+        } else if (data.pose) {
+          run.target = data.pose;
+          run.at = performance.now();
+        }
+        deadline(6000);
+        next();
+      };
+    } catch (error) {
+      fail(error?.name === 'NotAllowedError' ? 'Camera access denied' :
+        error?.name === 'NotFoundError' ? 'No camera found' : 'Camera unavailable or busy');
+    }
+  }
+
+  function showPreview() {
+    stop();
+    preview = true;
+  }
+
+  function command(text, trusted) {
+    if (!facecamCommand(text)) return false;
+    const action = text.trim().toLowerCase().slice(8).trim();
+    if (!trusted) return true;
+    if (action === 'off' || (!action && session)) stop('Facecam off');
+    else if (action === 'preview') showPreview();
+    else if (!action || action === 'on') void start();
+    else announce('/facecam on, off or preview');
+    return true;
+  }
+
+  function frame(now, still) {
+    if (preview) return {state:'preview', pose:still ? {...rest, smile:.8} : previewPose(now)};
+    if (!session) return null;
+    const seen = now - session.at < 240;
+    easePose(pose, seen ? session.target : asleep, now - last);
+    last = now;
+    return {state:seen ? 'live' : session.ready ? 'search' : 'starting', pose};
+  }
+
+  return { stop, command, showPreview, frame, get previewing() { return preview; }, get capturing() { return !!session; } };
+}

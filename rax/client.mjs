@@ -5,7 +5,7 @@ import { liveChannels } from './live-channels.mjs';
 import { createGibShop } from './gib-t.mjs';
 import { warning as swimWarning } from './midlife.mjs';
 import { commentVoice, externalChat } from './comment-voice.mjs';
-import { promptLayer, turnPaper } from './prompt-layer.mjs';
+import { promptLayer, promptUnavailable, turnPaper } from './prompt-layer.mjs';
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
@@ -90,6 +90,8 @@ import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud, shownCast } from './presentation.mjs';
 import { trackMotion } from './hop-preview.mjs';
 import { openFF1Mic } from './mic-meter.mjs';
+import { createFacecam, facecamAddress, facecamCommand } from './facecam.mjs';
+import { handleColors } from './handle-style.mjs';
 import { VoiceAsk, WakeListener, LiveSpeech, connectFF1Voice } from './voice-ask.mjs';
 import { VoiceTape } from './voice-tape.mjs';
 import { CHAT_MAX, Prompt } from './prompt.mjs';
@@ -255,9 +257,10 @@ function stoneApproach(seat, stone) {
 const paintAddress = 'nopaint';
 let visitPaint = askedRoom === paintAddress;
 let visitGarden = gameAddress(visitTitle), visitRack = courtVisit(askedRoom) || rackVisit(askedRoom);
+let visitFacecam = facecamAddress(askedRoom);
 const visitTramp = trampAddress(askedRoom);
 if (visitTramp) view.tramp.select(visitTramp);
-const requestedRoom = courtVisit(askedRoom) ? COMPETITIVE : visitGarden || visitRack || visitPaint || visitTramp ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
+const requestedRoom = courtVisit(askedRoom) ? COMPETITIVE : visitGarden || visitRack || visitPaint || visitFacecam || visitTramp ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
 // 🏷️ What this browser kept under the world's old name (dool, until
 // 2026-11-18) comes along: who you are, where you live, where you stood.
 try {
@@ -292,7 +295,9 @@ const gameLabel = canvas.getAttribute('aria-label');
 const playLabel = window.raxSteam ? gameLabel
   .replace('Escape returns to the prompt', 'Escape opens the game menu')
   .replace('return to the prompt', 'open the game menu') : gameLabel;
-const trialLabel = 'Rax guest. WASD moves, mouse aims and Space jumps. On touch, drag the left stick to move and swipe right of it to look. Jump to bop other players. Both players need handles to score. Play the Whistlegraph obby, or press H or tap Get a handle for items and other games.';
+const localLabel = gameLabel.replace('Escape returns to the prompt', 'Escape releases the mouse')
+  .replace('Tap the upper-left rax label to return to the prompt.', '');
+const trialLabel = 'Rax guest. WASD moves, mouse aims and Space jumps. K toggles the local face puppet. On touch, drag the left stick to move and swipe right of it to look. Jump to bop other players. Both players need handles to score. Play the Whistlegraph obby, or press H or tap Get a handle for items and other games.';
 const guestLabels = {
   title: 'Rax gold eye. Scan the code under raX to log in.',
   play: 'Rax gold eye. Tap Start to play as a guest or scan the code under raX to log in.',
@@ -453,7 +458,7 @@ window.addEventListener('keydown', e => {
     handleButton.click();
     return;
   }
-  if ((e.target === steamLink || e.target === steamSwitch || e.target === handleButton) &&
+  if ((e.target === steamLink || e.target === steamSwitch || e.target === handleButton || e.target === facecamButton) &&
       (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) {
     e.stopImmediatePropagation();
     return;
@@ -2646,6 +2651,50 @@ function showHandleControl(bounds) {
   if (handleButton.ariaLabel !== label) handleButton.ariaLabel=label;
   Object.assign(handleButton.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'});
 }
+const facecamButton = document.getElementById('facecam-switch');
+const facecamStatus = document.getElementById('facecam-status');
+// A named preview borrows only a public haircut and palette. It never
+// changes the player, session, seat or the character seen by the room.
+let puppetLook = null;
+function previewLook(handle) {
+  const look = puppetLook = handle ? {handle} : null;
+  if (look) handleColors(handle).then(colors => { look.colors = colors; });
+}
+if (visitFacecam) previewLook(visitFacecam.handle);
+const facecam = createFacecam({
+  preview:!!visitFacecam,
+  available:() => sheetOpen && sheetShown && !document.hidden && !inHeadset && !film &&
+    seat >= 0 && !down && ws?.readyState === WebSocket.OPEN,
+  announce(text) {
+    facecamStatus.textContent = text;
+    streakNote = {text, until:performance.now()+3000, color:0x84ffcf};
+  },
+});
+// Keep the mat speaker shortcut in ordinary play. A camera visit or
+// active puppet keeps K even when the player moves onto the trampoline.
+const puppetKey = () => !!visitFacecam || facecam.previewing || facecam.capturing;
+function showFacecamControl(bounds) {
+  if (!bounds) {
+    if (!facecamButton.hidden) facecamButton.hidden = true;
+    return;
+  }
+  if (facecamButton.hidden) facecamButton.hidden = false;
+  const label = facecam.capturing ? 'Stop facecam' : 'Start facecam';
+  if (facecamButton.ariaLabel !== label) facecamButton.ariaLabel = label;
+  const {left,top,width,height} = bounds;
+  Object.assign(facecamButton.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'});
+}
+facecamButton.onclick = e => {
+  if (facecamButton.hidden || !e.isTrusted) return;
+  facecam.command('/facecam', true);
+  canvas.focus();
+};
+function closeFacecam() {
+  facecam.stop();
+  showFacecamControl(null);
+  facecamStatus.textContent = '';
+}
+window.addEventListener('pagehide', closeFacecam);
 const steamLink = document.getElementById('steam-link');
 const steamSwitch = document.getElementById('steam-switch');
 let steamQR = false, steamPressed = false;
@@ -3412,6 +3461,7 @@ let activeSeconds = 0; // Seconds of play this visit.
 // (2026-11-08: jeffrey wants every action always in view; no hide key).
 const legendShown = () => seat >= 0;
 const send = (data) => {
+  if (data.type === 'say' && facecamCommand(data.text)) return false;
   if (data.type === 'say') {
     const text = view.tramp.command(data.text);
     if (text) {
@@ -3470,6 +3520,7 @@ const broadcast = tiktokPanel({
 // The next animation frame may be minutes away when a tab goes to sleep.
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
+  if (facecam.capturing) closeFacecam();
   if (!gardenPanel.hidden) garden.pause();
   arcade.pause();
   drift.pause();
@@ -3828,6 +3879,12 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
     view.tramp.select(trampVisit);
     to = STAGE;
   }
+  visitFacecam = facecamAddress(to);
+  if (visitFacecam) {
+    previewLook(visitFacecam.handle);
+    if (!facecam.capturing) facecam.showPreview();
+    to = STAGE;
+  }
   if (courtVisit(to)) to = COMPETITIVE;
   else if (visitGarden || visitRack || visitPaint) to = STAGE;
   if (typeof to === 'string') to = placeFor(to); // (🏠 one room: nowhere else in the world to go)
@@ -4182,6 +4239,7 @@ function dropPicture(keepMotion = false) {
 }
 function setSeat(next) {
   if (next !== seat) broadcast.clear();
+  if (next < 0 && facecam.capturing) closeFacecam();
   // A screen entered on foot has no drone home. End the old camera's
   // glide and release its controls before the new seat can draw a frame.
   if (next !== seat && dock) {
@@ -4217,7 +4275,7 @@ const coldBowl = () => !connectAttempts && room === STAGE && BARE_STAGE && !held
   !visitGarden && !visitRack && !visitPaint && !addressVisit && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
 function connect(adopt = null) {
   bowlTransfer?.abort();
-  setMicIdentity(null);
+  setMediaIdentity(null);
   bootMark('connect');
   const url = playURL(room, import.meta.url); // (a room kept on another box opens there: world.mjs ROOM_HOSTS)
   // 🔐 Signed in on this page: fetch the token while the socket opens, and
@@ -4552,7 +4610,7 @@ function connect(adopt = null) {
       if (data.code) warmSignIn();
       return;
     }
-    if (data.type === 'gate' || (data.type === 'auth' && data.state === 'failed')) setMicIdentity(null);
+    if (data.type === 'gate' || (data.type === 'auth' && data.state === 'failed')) setMediaIdentity(null);
     if (data.type === 'gib-full')
       warpMessage(data.entering ? 'Shop full. Try the ring again later.' : 'Room full. Stay in the hole to wait for a place.');
     if (data.type === 'handle-needed') remindGuest(data.reason || 'items');
@@ -4735,7 +4793,7 @@ function connect(adopt = null) {
         }
         chatAccount = account;
       }
-      setMicIdentity(data.self);
+      setMediaIdentity(data.self);
       selfMember = data.self ? {...data.self} : null;
       broadcast.read();
       if (selfMember) delete selfMember.micGrant;
@@ -5356,7 +5414,7 @@ function connect(adopt = null) {
     drift.pause();
     voxLeave();
     agentFlight.reset(); // (the room ends an agent's lane with the socket)
-    setMicIdentity(null);
+    setMediaIdentity(null);
     if (e?.code === 4003 || e?.code === 4005) { recovery.stop(); sfx.quiet(); document.title = 'rax · closed'; ws = null; sentAway = true; return; } // (🚪 sent away by the keeper: no coming back on its own)
     sfx.quiet();
     notepatScreen.leave();
@@ -5809,9 +5867,11 @@ function captureFinger(id) {
 // action, and a held button is a held key. A hidden field raises the phone's
 // keyboard for the build prompt and chat; what it types arrives as keys too.
 const synthetic = new WeakSet();
-function pressKey(type, code, key) {
+const softSubmits = new WeakSet();
+function pressKey(type, code, key, source) {
   const e = new KeyboardEvent(type, { code, key, bubbles: true, cancelable: true });
   synthetic.add(e);
+  if (source?.isTrusted && code === 'Enter') softSubmits.add(e);
   document.dispatchEvent(e);
 }
 const typing = () => prompt.open || chat.open;
@@ -6113,14 +6173,14 @@ softKeys.addEventListener('keydown', (e) => {
   e.stopPropagation(); // Letters and backspace come by `input`, where every phone agrees.
   if (['Enter', 'Escape', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
     e.preventDefault();
-    pressKey('keydown', e.key, e.key);
+    pressKey('keydown', e.key, e.key, e);
     syncSoftKeys();
   }
 });
 softKeys.addEventListener('keyup', (e) => e.stopPropagation());
 softKeys.addEventListener('input', (e) => {
   if (e.inputType === 'deleteContentBackward') pressKey('keydown', 'Backspace', 'Backspace');
-  else if (e.inputType === 'insertLineBreak') pressKey('keydown', 'Enter', 'Enter');
+  else if (e.inputType === 'insertLineBreak') pressKey('keydown', 'Enter', 'Enter', e);
   else for (const ch of e.data || '') pressKey('keydown', '', ch);
   syncSoftKeys();
 });
@@ -6130,7 +6190,7 @@ function fingerSound([stick, look]) {
   if (!!touch.stick !== stick) sfx.voice(touch.stick ? 660 : 440, 0.045, { volume: 0.03, type: 'square' });
   if (!!touch.look !== look) sfx.voice(touch.look ? 990 : 660, 0.045, { volume: 0.03, type: 'square' });
 }
-function touchButton(button, isDown) {
+function touchButton(button, isDown, source) {
   if (!button || button.mouseLook) return; // Mouse capture belongs to the canvas click.
   if (button.act === 'clear') { // 🧽 (the whole line, erased; it stays open, and the keyboard up)
     if (isDown) return;
@@ -6152,7 +6212,7 @@ function touchButton(button, isDown) {
     return;
   }
   if (button.act) return void (isDown || button.act());
-  pressKey(isDown ? 'keydown' : 'keyup', button.code, button.key);
+  pressKey(isDown ? 'keydown' : 'keyup', button.code, button.key, source);
   if (isDown) return;
   // On the lift, inside the gesture, so the phone lets its keyboard up.
   if (typing()) raiseSoftKeys();
@@ -6385,7 +6445,7 @@ canvas.addEventListener('pointerdown', (e) => {
   const cap = touch.buttonAt(caps, e.offsetX, e.offsetY);
   if (cap) {
     e.preventDefault(); captureFinger(e.pointerId);
-    touchButton(touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), false, caps), true);
+    touchButton(touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), false, caps), true, e);
     return;
   }
   // ⌚ The wrist out (a death's tape, or tapped open): a tap on its face presses there, anywhere else puts it away.
@@ -6469,7 +6529,7 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   const had = [!!touch.stick, !!touch.look];
   const flight = e.pointerType === 'touch' && (seat < 0 || (player?.midlife && touch.scheme === 'tap')) && !typing() && !radial.open && !dock && !deckOut();
-  touchButton(touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), radial.open, caps, flight), true);
+  touchButton(touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), radial.open, caps, flight), true, e);
   // In stick mode a short, stationary tap can still take a wall gun.
   // TouchPad cancels the tap on a drag, hold or pinch. Never fire here.
   if (touch.scheme==='sticks' && !holding() && snapshot?.headsRound && !snapshot.headsRound.result) {
@@ -6592,7 +6652,7 @@ canvas.addEventListener('pointerup', (e) => {
   if (!touchy(e)) return;
   if (gunFinger === e.pointerId) { gunFinger = null; mouseFiring = false; return; }
   const had = [!!touch.stick, !!touch.look];
-  touchButton(touch.up(e, performance.now()), false);
+  touchButton(touch.up(e, performance.now()), false, e);
   fingerSound(had);
 });
 canvas.addEventListener('pointercancel', (e) => {
@@ -6846,18 +6906,22 @@ document.addEventListener('keydown', (e) => {
   const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
   // ❓ ? is the crib sheet (2026-12-06, @jeffrey: "entering '?' … could bring up a responsive cribsheet"): every key, as the wrist lists them, without going in to the wrist. Escape, spent on it, puts it away.
   if (e.key === '?' && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); if (!e.repeat) cribOpen = !cribOpen; return; }
-  if (e.code === 'KeyK' && matSpeaker?.near(player) && bodyCameraControls() && !cribOpen &&
+  if (e.code === 'KeyK' && !puppetKey() && matSpeaker?.near(player) && bodyCameraControls() && !cribOpen &&
       !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.defaultPrevented && !e.isComposing &&
       !e.target?.isContentEditable && !e.target?.matches?.('input, textarea, select')) {
     e.preventDefault();
     if (!e.repeat) toggleMatSpeaker();
     return;
   }
-  if (e.code === 'KeyM' && micAvailable() && !typing() && !dock && !radial.open && !chalkMode &&
+  const cameraKey = e.code === 'KeyK' && sheetOpen && seat >= 0 && !wristControls() && !cribOpen && !inHeadset;
+  if ((cameraKey || (e.code === 'KeyM' && micAvailable())) && !typing() && !dock && !radial.open && !chalkMode &&
       !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
     if (e.defaultPrevented || e.isComposing || e.target?.isContentEditable || e.target?.matches?.('input, textarea, select')) return;
     e.preventDefault();
-    if (e.isTrusted && !e.repeat) toggleMic();
+    if (e.isTrusted && !e.repeat) {
+      if (cameraKey) facecam.command('/facecam', true);
+      else toggleMic();
+    }
     return;
   }
   if (watchingDeath() && e.code === 'Space' && !typing()) {
@@ -6896,7 +6960,8 @@ document.addEventListener('keydown', (e) => {
       const text = chat.text.trim();
       const taking = liftLine && /^(?:take|claim)\s+#?(\d{1,6})$/i.exec(text);
       if (taking) send({ type: 'take-floor', number: Number(taking[1]) });
-      else if (text && !broadcast.command(text) && !soundCommand(text) && !episodeCommand(text) && !voiceCommand(text)) {
+      else if (text && !facecam.command(text, e.isTrusted || softSubmits.has(e)) &&
+          !broadcast.command(text) && !soundCommand(text) && !episodeCommand(text) && !voiceCommand(text)) {
         const sent = send(liftLine ? { type: 'elevator', to: text.replace(/^(?:floor|go)\s+/i, '') } : { type: 'say', text: typedChatText(text).slice(0, CHAT_MAX) });
         if (sent && !liftLine && /^aesel\s+(?:codex\s+)?login$/i.test(text) && navigator.userActivation?.isActive)
           loginGesture = performance.now() + 5000;
@@ -8262,7 +8327,8 @@ function voiceCommand(text) {
   aeselNote(voiceAsk.command(asked[1] || ''));
   return true;
 }
-function setMicIdentity(member) {
+function setMediaIdentity(member) {
+  if (facecam.capturing && (!member || member.handle !== selfMember?.handle)) closeFacecam();
   if (!member?.signedIn || member.handle !== selfMember?.handle) clearLogin();
   // A handle alone isn't proof. The private grant belongs to this connection.
   const grant = member?.signedIn === true && member.handle?.toLowerCase() === 'jeffrey'
@@ -8281,9 +8347,11 @@ const micOn = () => !!(voiceAsk?.on || micEvents);
 // FF1's separately operated headset helper verifies its own session.
 Object.defineProperty(window, 'raxMicrophoneGrant', {value: () => micVisible() && (ff1Player || micOn()) ? micGrant : null});
 window.addEventListener('storage', e => {
-  if (!micGrant || (e.key !== null && e.key !== 'session-aesthetic' && !e.key.startsWith('@@auth0spajs@@'))) return;
+  if (e.key !== null && e.key !== 'session-aesthetic' && !e.key.startsWith('@@auth0spajs@@')) return;
   if (e.oldValue === e.newValue && e.key !== null) return;
-  setMicIdentity(null);
+  if (facecam.capturing) closeFacecam();
+  if (!micGrant) return;
+  setMediaIdentity(null);
   ws?.close(4000, 'account changed');
 });
 function toggleMic() {
@@ -11175,6 +11243,7 @@ function step(now, xr) {
     trainingResult:(then || snapshot)?.trainingResults?.[seat],
     balloons: then ? then.balloons : renderedBalloons,
     matSpeaker: then ? null : matSpeaker,
+    puppetKey: puppetKey(),
     trampoline: then ? then.trampoline : snapshot?.trampoline && (seat >= 0 ? predictedTrampoline || snapshot.trampoline : sampleTrampoline(history, tick)),
     nadeEffects: (then || snapshot)?.nadeEffects,
     // 🎞️ (In the replay the rounds are the ones that flew then, each where it was at that moment: a round is told with its speed, so between two tellings it is carried along it.)
@@ -11394,7 +11463,13 @@ function step(now, xr) {
     scene.gibShop = gibShop;
     scene.marquee = laklok.display;
   } else gibShop.show(null);
+  // Only the local HUD sees a pose. Keep it out of snapshots and replays.
+  if (seat >= 0 && !scene.bare && !scene.replaying && !camera.rolling && !useMirror && !signal.shown) {
+    scene.facecam = facecam.frame(now, reducedMotion.matches);
+    if (scene.facecam && puppetLook) scene.facecam.look = puppetLook;
+  }
   view.render(scene);
+  showFacecamControl(scene.facecam && view.facecamBounds());
   if (!readPair) pairVoice.clear();
   const steamControl = scene.steamMode && view.steamBounds();
   showSteamControl(steamControl);
@@ -11413,7 +11488,7 @@ function step(now, xr) {
     pairShown ? guestPair.userCode ? 'Check the sign-in code on your phone before continuing.' :
       'Enter the four-digit sign-in code on your phone.' :
     (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || (!scene.bare && (scene.mirrorHint?.label ||
-    guestLabels[watching ? 'watch' : scene.guestStart ? 'play' : scene.guestLogin])) || (scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : playLabel);
+    guestLabels[watching ? 'watch' : scene.guestStart ? 'play' : scene.guestLogin])) || (scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : promptUnavailable() ? localLabel : playLabel);
   const description = scene.guestLive && !scene.bare ? label + ' ' + scene.guestLive.label : label;
   if (canvas.ariaLabel !== description) canvas.ariaLabel = description;
   if (bootCover && ((connected && snapshot) || signal.shown)) {
@@ -11486,6 +11561,7 @@ function changeSheet(open, live = false) {
   if (!open || opening) setFreeCursor(false);
   if (!open) {
     sheetShown = false;
+    closeFacecam();
     pairVoice.clear();
     handleCue.clear();
     showHandleControl(null);
@@ -11536,6 +11612,16 @@ const paper = !hosted && promptLayer({
   grid: g => view.grid(g),
   toggleChart: toggleStats,
   enter: () => changeSheet(false,true),
+  unavailable() {
+    // Keep the local game, seat and camera alive. Escape still dismisses
+    // controls and frees a captured mouse even without an AC server.
+    if (wristControls()) stowDeck();
+    chat.open = cribOpen = false;
+    chalkMode = null;
+    closeBuild();
+    if (locked()) document.exitPointerLock();
+    canvas.focus();
+  },
   cover(value) {
     away = value;
     if (value) { chartClip = ''; sfx.quiet(); }
@@ -11601,9 +11687,9 @@ if (hosted) {
 } else {
   connect();
   if (window === top && !query.has('film') && !secondPlayer && !consoleMode &&
-      ['aesthetic.computer','rax.ac'].includes(location.hostname)) {
+      (promptUnavailable() || ['aesthetic.computer','rax.ac'].includes(location.hostname))) {
     // Reuse the early frame or start it here if the page did not.
-    if (location.hostname === 'rax.ac') paper.warm();
+    if (promptUnavailable() || location.hostname === 'rax.ac') paper.warm();
     else setTimeout(paper.warm, 350);
   }
   // Keep the detected controls on direct entry and reload. A desktop click

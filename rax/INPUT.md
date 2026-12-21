@@ -567,6 +567,8 @@ also opens the menu. The in-game build prompt stays on G.
 | Q | press | Switch between body and free drone when eligible. |
 | B | press | Board or leave a vehicle. |
 | T, Enter | press | T opens chat. Enter presses the aimed panel, asks for a floor in the lift, or opens chat. It does not fire a gun. |
+| K | press | Toggle the local camera. Near the trampoline K controls the announcer unless you opened a facecam address or the puppet is on. Use /facecam to start there. |
+| /facecam or tap the puppet | chat or tap | Enter /facecam preview to see the puppet. Tap it or enter /facecam to start or stop the camera. Keep both shoulders in view to track them. |
 | /tiktok or tap the TikTok badge | chat or tap | As @jeffrey in Origin, check the camera and GPU cost. Tap Cancel or type /tiktok off to stop and pause. Use /tiktok on to resume. Tap Center or type /tiktok center to open LIVE Center. |
 | /livevoice off, /livevoice on | chat | Mute or resume incoming viewer voices in this tab. The text stays visible. |
 | Wheel, swipe, arrows, Page Up / Down | chat | Scroll through the chat received in this tab. Up and down move one row. Home and End jump to the first and latest messages when the input is empty. |
@@ -579,7 +581,7 @@ also opens the menu. The in-game build prompt stays on G.
 | Shift+P | press | Toggle world glass on WebGPU. It starts on, smoothing jagged edges and softening peripheral detail. The HUD stays sharp. |
 | Backslash | press | Toggle outline rendering. The world and HUD follow the system light or dark appearance. |
 | Shift+Backslash | press in debug | Cycle a standalone debug server through 1×, ½×, ¼×, and ⅛× simulation speed. |
-| Escape | press | Open Prompt over the running room. Sound continues. |
+| Escape | press | Open Prompt over the running room. Sound continues. If local Prompt is unavailable, release the mouse and stay in Rax. |
 
 - On a balloon string, W and S climb and descend. A and D steer. Space catches a nearby string, vaults at the knot, or releases elsewhere. Duck on the crown to squash the balloon. Release to rebound, or move backward while ducking to climb down.
 - Acquiring a target with Caps Lock, a click or Tab MUST NOT fire. Only a use press repeats an SMG.

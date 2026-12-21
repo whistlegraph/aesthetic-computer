@@ -372,6 +372,25 @@ the pointer, and the arrow keys turn and tilt. The opening guide lasts 14 second
 Handles float above players. The 24×24 portrait above your handle comes from
 your character model. Each view keeps up to 32 sprites in memory across rooms,
 keyed by handle, palette and headphones. Expressions and damage stay live.
+
+**Face puppet.** With a seat, press **K** to start or stop the camera. Keep
+both shoulders in view. The puppet at the lower right follows your eyes,
+mouth, head and shoulders. Tap it to stop. Hiding Rax or disconnecting stops
+capture too. Near the trampoline, **K** controls the announcer unless
+you opened a facecam address or the puppet is already on. Use `/facecam`
+to start there.
+
+Enter `rax facecam` at the AC prompt or visit `/~facecam` to preview the
+animation before turning on the camera. Tap **start cam** to begin.
+`/~facecam:jeffrey` previews @jeffrey’s public colors and hair on your local
+puppet. Your seat and identity stay the same. In chat, use `/facecam` to
+toggle, `/facecam off` to stop or `/facecam preview` for the animation.
+
+Use HTTPS or localhost. Close other camera previews if the device is busy.
+After permission, the browser loads MediaPipe from jsDelivr and the face
+and pose models from Google Storage. Tracking runs locally without a
+microphone. Frames and poses stay out of room messages and replays.
+
 A compact room list and connection meter are
 rendered in the engine, with no DOM overlays. The aim point sits at the ray's
 impact in the world. The canvas retains an accessible control description.
@@ -1594,6 +1613,8 @@ system's label on every AC piece, SCREEN.md). The host answers with
 the world too; the open world is one history entry at `/rax/`.
 
 On rax.ac, Escape or the rax label opens `/prompt` over the live room.
+On localhost, Rax waits for Prompt to signal it is ready. When running
+the game alone, Escape releases the mouse and keeps the room open.
 The embedded Prompt paints once while transparent, then pauses until opened.
 Rax handles sign-in and returns to `/prompt`. Run
 `node rax/test/prompt-account-browser.mjs` to check both paths in Chrome.

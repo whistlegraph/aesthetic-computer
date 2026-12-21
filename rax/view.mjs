@@ -1,4 +1,4 @@
-import { exitTarget } from './prompt-layer.mjs';
+import { exitTarget, promptUnavailable } from './prompt-layer.mjs';
 import { CHAT_MAX } from './prompt.mjs';
 import { pullSeconds, gate as shopGate } from './midlife.mjs';
 import { drawShop, gibScreen } from './gib-showroom.mjs';
@@ -206,7 +206,7 @@ export const LEGEND = {
     ['hold ', ['r', 'KeyR'], ' wrist'],
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
     [['$', 'Digit4'], ' wrist history'],
-    [['t', 'KeyT'], ' chat'],
+    [['t', 'KeyT'], ' chat / ', ['k', 'KeyK'], ' facecam'],
     [['enter', 'Enter'], ' chat'],
     [['esc', 'Escape'], ' ' + exitTarget],
     [['?', 'Slash'], ' all keys'],
@@ -402,6 +402,7 @@ function flightDashBacking(left,top,w,h,unit,ink=0x18212b) {
 import { radialSlots, ringGeometry } from './radial.mjs';
 import { AIM_HEAD, aimWeight, reachGrip, aimedGrip, carryPose, flippingGun, gripPoint, sprayGrip, THROW_SWING, throwSwing } from './sights.mjs';
 import { profile } from './profile.mjs';
+import { createPuppet, puppetSlot } from './facecam-puppet.mjs';
 import { createPortraits, portraitMesh, portraitTint, portraitFace } from './portrait.mjs';
 import {
   THEME,
@@ -1013,6 +1014,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let staged = []; // 🎭 (stage)
   projector.marks = true; // 📺 screens tagged for the lens's glaze (lens-host.mjs)
   const portraitFor = createPortraits(hairStyle);
+  let puppet, facecamBounds;
   const portraitKeep = {}; // Frame, hearts and face patches are copied into the HUD each frame.
   // A small studio: a floor marked only by faint dots every two metres, four
   // plain walls and a low ceiling, all at the world's edges.
@@ -4457,6 +4459,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     trial = null, gate = null, // 'account' | 'handle': what a visitor needs before a seat.
     tvMode = false, tvWall = null, guestLogin = null, guestStart = false, guestLive = null, titleInput = null, steamMode = null, guestHint = null, mirrorHint = null, pair = null, onPairCode = null,
     controller,
+    facecam = null, puppetKey = false,
     padLayout = 'standard', // 🎮 'm30' or 'dpad': a pad with no sticks, and the hints are said in its buttons
     call = null, // 📞 the words being said this moment (voice.mjs `saying`): the speaker's picture and the words, top left
     padSaid = null, // 🎮 { id, layout, text }: the pad in the hand, drawn over the controls bottom right, with its name for a few seconds after it is first touched
@@ -4700,7 +4703,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       wheelDevice = null;
     }
     fallenWrist = deckIn && replayHeld && !replayWhole && me && !me.alive && !xr && !bare;
-    steamBounds = guestHopY = handleBounds = null;
+    steamBounds = guestHopY = handleBounds = facecamBounds = null;
     wristOpen = !!(deckIn && (me?.alive || fallenWrist) && !xr && (!bare || wristHeld));
     skizz = skizzNow;
     readingDisplay = wristOpen || !!(docked && !xr && (!bare || (watchOnly && camera?.face)));
@@ -9165,7 +9168,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 🏃 (The triple jump's standing tip, 'run, jump each landing', is no longer always there: a run on the ground opens it for RUN_TIP_MS, three times a visit and not twice in twenty seconds, after the first line has gone. The tricks that answer what the body is doing now stay as they are.)
         if (Math.hypot(me.vx || 0, me.vz || 0) > 2 && me.onGround !== false && runTips < 3 && now - runTipAt > 20000 && seatedAt !== null && now - seatedAt > INTRO_MS) { runTipAt = now; runTips++; }
         const hints = trickHints(me, input, touch?.scheme, lockedOn, besideWall(me), !!PROFILES[padLayoutShown()]).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
-        if (input === 'keys' && matSpeaker?.near(me))
+        if (input === 'keys' && !puppetKey && matSpeaker?.near(me))
           hints.push('{k} ' + (matSpeaker.enabled ? 'mute' : 'unmute') + ' tramp announcer');
         for (const line of hints) rows.push(colourRow(hintSpans(line, THEME.text)));
         // A swim reminder and its flip combo share a baseline grid and move as one.
@@ -9354,7 +9357,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const padTag = seats && tv?.raxPadTags?.[side];
       if (padTag) label.push({ text: padTag.t + (worldPosition ? ' ' : ''), color: padTag.c, gap: 0 });
       if (worldPosition) label.push(...placeSpans(worldPosition, AXIS, THEME.dim, H > W && !seats));
-      const hint = !startProgress && ((seats && secondPlayer) || (input === 'touch' && !freeCursor)) ? [] : hintSpans(startProgress || input === 'pad' ? (HOSTED ? '[START] to ' + exitTarget : 'hold [START] to ' + exitTarget) : docked && !watchOnly ? '{esc} leave screen' : '{esc} to ' + exitTarget, THEME.dim);
+      const hint = promptUnavailable() && !docked ? (input === 'keys' ? hintSpans('{esc} release mouse', THEME.dim) : []) :
+        !startProgress && ((seats && secondPlayer) || (input === 'touch' && !freeCursor)) ? [] : hintSpans(startProgress || input === 'pad' ? (HOSTED ? '[START] to ' + exitTarget : 'hold [START] to ' + exitTarget) : docked && !watchOnly ? '{esc} leave screen' : '{esc} to ' + exitTarget, THEME.dim);
       for (const span of hint) if (span.badge === 'START') span.progress = startProgress;
       const hintW = smallSpanWidth(hint, unit);
       const wide = spanWidthOf(label, unit);
@@ -9654,6 +9658,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const slot = hudOverlay('cancel-hint', cancel, W, H);
       if (slot) chartTop = Math.max(chartTop, slot.at.y + slot.at.h + 2*unit);
     }
+    // Touch buttons are fixed. Give the cropped puppet the bottom edge
+    // before the profile and its readings pick a free spot on small phones.
+    const puppetBox = facecam && seat >= 0 && !bare && !xr && !blueprint && !replaying && !projector.worldOnly &&
+      !prompt?.open && !chat?.open && !radial && !readingDisplay && !mirrored
+      ? puppetSlot(hudPack, W, H, hud) : null;
     const drawHud1 = () => {
     section(7);
     // Measure the same identity row for layout, rendering and pointer input.
@@ -10639,6 +10648,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     drawTagQr = !!tagSlot;
     if (!tagSlot && codeLabel) tagSlot = freeTag(labelWidth, tagHeight);
     codeAt = tagSlot;
+    if (puppetBox) {
+      const member = facecam.look ?? members.find(m => m.seat === seat) ?? self;
+      const fighter = fighterFor(seat, member?.colors);
+      puppet ??= createPuppet();
+      projector.overlay(puppet(facecam, fighter, hairStyle(member?.handle), me?.phones, puppetBox, W, H, hud.unit, now), W, H);
+      const sx = pointerBox.width/W, sy = pointerBox.height/H;
+      const {x,y,w,h} = puppetBox;
+      facecamBounds = {left:pointerBox.left+x*sx, top:pointerBox.top+y*sy, width:w*sx, height:h*sy};
+    }
     // (A $code in a goal is said as code is: the sigil dim, the name in the green of things made.)
     const goalSpans = (g) => [{ text: g.text, color: g.color }, ...(g.code ? (g.code[0] === '$' ? [{ text: ' $', color: 0x5fd0d6 }, { text: g.code.slice(1), color: 0x7dff7a }] : [{ text: ' ' + g.code, color: 0x7dff7a }]) : []),
       ...(g.count ? [{ text: '  ' + g.count, color: 0xffffff }] : []), ...(g.sub ? [{ text: '  ' + g.sub, color: THEME.dim }] : [])];
@@ -14055,7 +14073,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     projector.under = 1;
     projector.overlay(noSignalMesh(state, unit, now), W, H);
     cornerRect = null;
-    if (state.hint && !secondPlayer) {
+    if (state.hint && !secondPlayer && !promptUnavailable()) {
       const hint = hintSpans(input === 'pad' ? (HOSTED ? '[START] to ' + exitTarget : 'hold [START] to ' + exitTarget) : input === 'touch' ? 'to ' + exitTarget : '{esc} to ' + exitTarget, THEME.dim);
       const w = smallSpanWidth(hint, unit);
       cornerRect = { x: safeX, y: safeY, w: input === 'touch' ? Math.max(w, 44 * unit) : w, h: input === 'touch' ? 44 * unit : 10 * unit };
@@ -14187,6 +14205,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The camera's eye and the unit ray through a CSS point on the canvas,
     // so a free mouse aims where it points instead of at the view's centre.
     steamBounds: () => steamBounds,
+    facecamBounds: () => facecamBounds,
     handleBounds: () => handleBounds,
     guestHopY: () => guestHopY,
     hudPixel: () => canvas.clientWidth / Math.max(1, layoutWidth),
