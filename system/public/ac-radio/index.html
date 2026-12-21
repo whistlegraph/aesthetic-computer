@@ -27,18 +27,34 @@ summary {cursor:pointer;margin:.8rem 0}
 a {color:inherit}
 select {font:inherit;width:100%}
 #track {margin-bottom:.6rem}
+h2 {font-size:1.35rem;margin:2.4rem 0 .6rem}
+ol, ul {list-style:none;margin:0;padding:0}
+li {display:flex;flex-wrap:wrap;gap:.1rem .8rem;align-items:baseline;padding:.5rem 0;border-top:1px solid #45403d}
+li span {color:#c9bfb1;font-size:.87rem}
+li :last-child {margin-left:auto}
+li :only-child {margin-left:0}
+li[aria-current] {color:#f6dd8b}
+code {overflow-wrap:anywhere}
 </style>
 </head>
 <body>
 <main>
   <h1>RAX RADIO</h1><p id="track"></p>
-  <div class="cue"><button id="replay" type="button">Replay Jeffrey’s transition</button><a href="/rax-radio/transition.mp3" download="RAX-RADIO-Jeffrey-to-Marimbaba.mp3">MP3</a></div>
+  <div class="cue"><button id="replay" type="button">Replay Jeffrey’s transition</button><a href="/rax-radio/transition.mp3" download="RAX-RADIO-Jeffrey.mp3">MP3</a></div>
   <div id="channels"></div>
   <fieldset aria-label="Guest crossfader"><div class="controls">
     <label>KPBJ ↔ r8Dio<input id="crossfader" type="range" min="-1" max="1" value="0" step=".01"></label>
     <label>Fade time<select id="fade"><option value=".1">Cut</option><option value="1" selected>1 second</option><option value="2">2 seconds</option><option value="4">4 seconds</option></select></label>
   </div></fieldset>
   <p id="credits"></p>
+  <section id="recent" hidden><h2>Recently played</h2><ol></ol></section>
+  <section id="rotation" hidden><h2>In rotation</h2><ol></ol></section>
+  <section><h2>Where to listen</h2><ul>
+    <li><b>This page</b><span><a href="https://aesthetic.computer/raxradio">aesthetic.computer/raxradio</a></span></li>
+    <li><b>Aesthetic Computer</b><span>type <code>raxradio</code> at the <a href="https://aesthetic.computer">prompt</a></span></li>
+    <li><b>In raX</b><span>the radio in the bowl’s east wall, at <a href="https://rax.ac">rax.ac</a></span></li>
+    <li><b>Any radio or music app</b><span>open <a href="/api/radio-live/rax"><code>https://aesthetic.computer/api/radio-live/rax</code></a></span></li>
+  </ul></section>
 </main>
 <template id="channel">
 <fieldset>
@@ -253,25 +269,65 @@ document.addEventListener("pointerup", () => home.joinMixer());
 document.addEventListener("keydown", () => home.joinMixer());
 home.start(false);
 async function update() {
-  if (home.isPreview()) {
-    document.querySelector("#track").textContent = "Jeffrey → Marimbaba";
-    document.querySelector("#credits").textContent = "Jeffrey’s station ID over Marimbaba by Aesthetic Dot Computer.";
-    return;
-  }
   try {
     const response = await fetch("/api/rax-radio-now-playing", {signal:AbortSignal.timeout(4000)});
     if (!response.ok) throw Error();
-    const s = await response.json();
-    if (home.isPreview()) return;
-    document.querySelector("#track").textContent = [s.title, s.artist].filter(Boolean).join(" · ");
+    const now = await response.json();
+    const s = home.isPreview() ? now.replay || { title: "Jeffrey · replay" } : now;
+    const track = document.querySelector("#track");
+    const label = [s.title, s.artist].filter(Boolean).join(" · ");
+    if (s.releaseUrl?.startsWith("https://netlabel.nela.computer/artists/")) {
+      const link = track.querySelector("a") || document.createElement("a");
+      link.href = s.releaseUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = label;
+      if (!link.isConnected) track.replaceChildren(link);
+    } else track.textContent = label;
     document.querySelector("#credits").textContent = s.credits || "";
   } catch {
     document.querySelector("#track").textContent = "RAX RADIO is off air";
     document.querySelector("#credits").textContent = "";
   }
 }
+// 📜 The loop and the play log. Written again only when they change, so a reader keeps their place.
+let listed = "";
+const clockTime = new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" });
+function songRow(song, note) {
+  const row = document.createElement("li"), title = document.createElement("b"), artist = document.createElement("span"), aside = document.createElement("span");
+  if (["https://netlabel.nela.computer/artists/", "https://open.spotify.com/"].some((at) => song.releaseUrl?.startsWith(at))) {
+    const link = document.createElement("a");
+    Object.assign(link, { href: song.releaseUrl, target: "_blank", rel: "noopener noreferrer", textContent: song.title });
+    title.append(link);
+  } else title.textContent = song.title;
+  artist.textContent = song.artist || "";
+  aside.textContent = note;
+  row.append(title, artist, aside);
+  return row;
+}
+async function updateLists() {
+  try {
+    const response = await fetch("/rax-radio/rotation.json", { signal: AbortSignal.timeout(4000) });
+    if (!response.ok) return;
+    const text = await response.text();
+    if (text === listed) return;
+    const { songs, current, next, recent } = JSON.parse(text);
+    listed = text;
+    const length = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+    document.querySelector("#rotation ol").replaceChildren(...songs.map((song, i) => {
+      const row = songRow(song, i === current ? "On air" : i === next ? "Up next" : length(song.duration));
+      if (i === current) row.setAttribute("aria-current", "true");
+      return row;
+    }));
+    document.querySelector("#recent ol").replaceChildren(...recent.map((song) => songRow(song, clockTime.format(song.at))));
+    document.querySelector("#rotation").hidden = !songs.length;
+    document.querySelector("#recent").hidden = !recent.length;
+  } catch {} // (the last lists stay up)
+}
 update();
+updateLists();
 setInterval(update, 5000);
+setInterval(updateLists, 5000);
 </script>
 </body>
 </html>

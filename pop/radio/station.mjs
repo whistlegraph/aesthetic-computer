@@ -132,6 +132,7 @@ function djCues(item) {
   });
 }
 
+const RECENT = 8; // songs kept in the play log
 function serve() {
   const listeners = new Set(), captioners = new Set();
   let duration = 0;
@@ -155,6 +156,19 @@ function serve() {
     clips.set("/ac-radio/transition.mp3", readFileSync(join(cache, dj.demoFile)));
     clips.set("/ac-radio/jeffrey.mp3", readFileSync(join(cache, dj.voiceFile)));
   }
+  // 📜 Every song in the loop, in order, and the last ones that played. The links between them are the DJ's, not songs.
+  const isSong = (item) => !item.transition && typeof item.dj !== "string";
+  const songs = program.filter(isSong);
+  const song = ({ title, artist, credits, releaseUrl, duration }) => ({ title, artist, credits, releaseUrl, duration: duration / 1000 });
+  const played = []; // (newest first, the one on air at the top; kept since the process started)
+  let logged;
+  const log = (item) => {
+    if (item === logged) return;
+    logged = item;
+    if (!isSong(item)) return;
+    played.unshift({ ...song(item), at: Date.now() });
+    played.length = Math.min(played.length, RECENT + 1);
+  };
   let start = performance.now();
   const playhead = () => Math.floor(performance.now() - start);
   const trackAt = (ms) => program.find((item) => item.end > ms % duration);
@@ -174,6 +188,7 @@ function serve() {
   });
   setInterval(() => {
     const now = playhead();
+    log(trackAt(now));
     // Resume at the live edge after sleep or a period with no listeners.
     if (!listeners.size || now - next > 1000) { next = now; resumed = true; }
     while (listeners.size && next < now) {
@@ -243,9 +258,17 @@ function serve() {
       const now = playhead();
       const item = trackAt(now);
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
-        station: "RAX RADIO", title: item.title, artist: item.artist, credits: item.credits,
+        station: "RAX RADIO", title: item.title, artist: item.artist, credits: item.credits, releaseUrl: item.releaseUrl,
         elapsed: (now % duration - item.start) / 1000,
         duration: item.duration / 1000, levels: item.levels,
+      }));
+    } else if (path === "/ac-radio/rotation.json") {
+      const item = trackAt(playhead());
+      // (During a link, the song it leads into is next.)
+      const after = songs.find((s) => s.start > item.start) || songs[0];
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        songs: songs.map(song), current: songs.indexOf(item), next: songs.indexOf(after),
+        recent: played.filter((p, i) => i || !isSong(item)).slice(0, RECENT),
       }));
     } else if (path === "/ac-radio/stream.mjs") {
       res.writeHead(200, { "Content-Type": "text/javascript" })

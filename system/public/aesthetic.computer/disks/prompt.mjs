@@ -2689,6 +2689,10 @@ async function route($, text) {
     if (openExternalFromIframe(oskieUrl)) return true;
     jump(oskieUrl);
     return true;
+  } else if (slug === "raxradio" || slug === "rax-radio") {
+    // 📻 RAX RADIO: the station, its rotation and what just played
+    jump(`${siteBase}/rax-radio/`);
+    return true;
   } else if (slug === "papers") {
     // 📄 Jump to Papers site
     jump(`https://papers.aesthetic.computer`);

@@ -2927,6 +2927,11 @@ void draw() {
         desc: "Aesthetic.computer news.",
         done: true,
       },
+      raxradio: {
+        sig: "raxradio",
+        desc: "Listen to RAX RADIO and see what's in rotation.",
+        done: true,
+      },
       papers: {
         sig: "papers",
         desc: "Open papers.aesthetic.computer.",
