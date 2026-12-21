@@ -14,8 +14,9 @@ const jobID = s => typeof s === 'string' && /^[a-f0-9]{16}$/.test(s);
 // Reuse work across a transient network loss. On process restart the
 // adapter can recover the exact commit from its private Git ref.
 export function askWorker({ machine = hostname().split('.')[0], token, adapter, model, codexAccount, code = false,
-  connect = () => new WebSocket(RAX_AGENT_URL), log = () => {} }) {
-  let socket, current, pulse, stopped = false;
+  connect = () => new WebSocket(RAX_AGENT_URL), log = () => {}, busyWait = 60000 }) {
+  let socket, current, pulse, stopped = false, busy = false;
+  const quit = new AbortController();
   let pending = Promise.resolve();
   const own = ws => ws === socket && ws.readyState === 1 && !stopped;
   const send = (ws, m) => { if (own(ws)) ws.send(JSON.stringify(m)); };
@@ -119,7 +120,12 @@ export function askWorker({ machine = hostname().split('.')[0], token, adapter, 
           send(ws,{type:'lane:login',id:m.id,ready});
         }
         else if (m?.type === 'lane:ended') {
-          retry = m.reason === 'idle';
+          // Another listener holds the slot: the keeper's Aesel terminal, or
+          // our own last socket, which Rax drops only after its idle timeout.
+          // Wait and try again. Any other end, such as aesel stop, is final.
+          busy = m.reason === 'Another session is listening';
+          retry = busy || m.reason === 'idle';
+          if (m.reason !== 'idle') log('ended',m.reason);
           ws.close();
         } else if (listening && ['lane:job','lane:deploy','lane:settled'].includes(m?.type)) {
           pending = pending.then(() => run(ws,m)).catch(() => ws.close());
@@ -129,10 +135,14 @@ export function askWorker({ machine = hostname().split('.')[0], token, adapter, 
   }
   return {
     async start() {
-      while (!stopped && await listen()) await delay(3000);
+      while (!stopped && await listen()) {
+        const wait = busy ? busyWait : 3000;
+        busy = false;
+        await delay(wait,undefined,{signal:quit.signal}).catch(() => {});
+      }
       await pending;
     },
-    close() { stopped = true; socket?.close(); },
+    close() { stopped = true; quit.abort(); socket?.close(); },
   };
 }
 

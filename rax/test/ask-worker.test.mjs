@@ -55,9 +55,9 @@ async function room(t) {
     method,headers:{authorization:'Bearer keeper','content-type':'application/json'},
     body:body && JSON.stringify(body),
   });
-  function start(adapter,model,codexAccount,code) {
+  function start(adapter,model,codexAccount,code,options) {
     const worker = askWorker({machine:'worker',token:async () => 'keeper',adapter,model,codexAccount,code,
-      connect:() => new WebSocket('ws://'+host+'/agent')});
+      connect:() => new WebSocket('ws://'+host+'/agent'),...options});
     const done = worker.start();
     const close = () => {worker.close();return done;};
     stop.push(close);
@@ -75,6 +75,24 @@ test('only the keeper can see the active model in status, without creating an as
   assert.equal(await until(keeper.receipt),'Listening · 0 waiting · gpt-6.3-astra');
   assert.equal(guest.receipt(),undefined);
   assert.deepEqual((await (await request('')).json()).asks,[]);
+});
+
+test('a worker waits while the slot is taken, then listens, and aesel stop stays final',async t => {
+  const {signIn,start} = await room(t);
+  const keeper = await signIn('keeper');
+  const leave = start({},'gpt-6.3-astra');
+  await until(() => keeper.board()?.machine === 'worker');
+  const logs = [];
+  start({},'gpt-6.3-astra',undefined,undefined,{machine:'backup',busyWait:20,log:(...a) => logs.push(a.join(' '))});
+  await until(() => logs.filter(l => l === 'ended Another session is listening').length >= 2);
+  assert.equal(keeper.board()?.machine,'worker');
+  await leave();
+  await until(() => keeper.board()?.machine === 'backup');
+  keeper.send({type:'say',text:'aesel stop'});
+  await until(() => logs.includes('ended Stopped in Rax'));
+  await delay(200);
+  assert.equal(logs.at(-1),'ended Stopped in Rax');
+  assert.equal(logs.filter(l => l === 'listening backup').length,1);
 });
 
 test('Codex sign-in is private, unblocks pending asks and leaves explicit settings available',async t => {
