@@ -115,7 +115,10 @@ echo. **Reply** opens that site's own chat with the browser's current
 login. **Page** returns to the site's controls. The extension never sends
 a message. Set `RAX_TV_WALL=0` to skip opening the players at startup.
 
-The gold eye shows each confirmed destination. The signed-in Origin host
+The gold eye shows each confirmed destination. The signed-out title and
+the periodic “come and play” sign show @whistlegraph once alongside the
+live TikTok, Twitch and YouTube destinations. Both hide the live listing
+when the camera stops reporting. The signed-in Origin host
 also sees separate TikTok, YouTube and Twitch viewer counts in the upper
 right. A dash means the current count is unavailable. A zero is the value
 reported by the platform. The studio badges have no auto-start or stop controls.

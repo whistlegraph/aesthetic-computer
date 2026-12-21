@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { model, skinOf } from "../../../rax/paint.mjs";
+import { liveChannels } from "../../../rax/live-channels.mjs";
 import { bend } from "../../../rax/spine.mjs";
 import { backPatch, installOverlay, patchView } from "./live-overlay.mjs";
 import QRCode from "qrcode";
@@ -134,6 +135,40 @@ test("with a call the sign comes up over a player every so often, and the camera
   at(80000);
   assert.equal(sign.style.display, "block");
   assert.equal(sung, 2);
+});
+
+test("a call follows the public channels without moving the scan code or extending its clock", async () => {
+  let live;
+  const { page, root, drawn, clock, tick } = fakePage({ liveTour: () => "pose", raxLiveSign: () => live?.row });
+  const qr = { modules: [1], size: 1, badge: true, art, call: { every: 60000, first: 1000, show: 8000 } };
+  runInNewContext(`(${installOverlay})(qr)`, { ...page, qr });
+  await new Promise(setImmediate);
+  const [sign] = root.children;
+  const bounds = () => [sign.width,sign.style.left,sign.style.top];
+  const initial = bounds(), height = sign.height;
+  const frame = now => {
+    drawn.length = 0;
+    clock.now = now;
+    tick();
+    return drawn.find(([ink]) => ink === "#e62268");
+  };
+  const code = frame(1000);
+  live = liveChannels(["youtube","tiktok","twitch"]);
+  assert.deepEqual(frame(2000),code);
+  assert.deepEqual(bounds(),initial);
+  assert.ok(sign.height > height);
+  assert.ok(drawn.some(([ink]) => ink === "#bd1747"));
+  live = liveChannels(["twitch"]);
+  assert.deepEqual(frame(3000),code);
+  assert.ok(drawn.some(([ink]) => ink === "#d9beff"));
+  assert.ok(!drawn.some(([ink]) => ink === "#ffb9c6"));
+  live = null;
+  assert.deepEqual(frame(4000),code);
+  assert.equal(sign.height,height);
+  assert.ok(!drawn.some(([ink]) => ink === "#bd1747"));
+  assert.equal(sign.style.display,"block");
+  frame(9000);
+  assert.equal(sign.style.display,"none");
 });
 
 test("an empty bowl keeps its sign and its words, and is sung to on the same clock", async () => {

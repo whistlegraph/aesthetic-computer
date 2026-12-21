@@ -118,6 +118,20 @@ Five brass bells hang along the bowl’s outer rail. Wind and the motion of the 
 
 Clearing the bowl’s outer rail speeds up your heartbeat. In first person the edges pulse red as you sink, flash once at flatline, then pulse cyan as you drop back in. Turn on Reduce Motion on your device to keep the sound without the pulses or flash.
 
+On TV, guests start on the gold eye. Tap **Start** to play. Hold **Back (View) + Start**
+for 1.5 seconds to give up the guest seat and return to the title. Holding Start
+alone opens Prompt.
+
+Scan the QR or open the address under it to sign in. The confirmation code
+lights up one character at a time as the screen quietly reads it aloud.
+The voice uses a local recording, pauses four seconds between passes and
+stops when the code leaves the screen. Split-screen confirmations take
+turns. The idle QR stays quiet.
+
+When @whistlegraph is live, the signed-out title and the broadcast's
+periodic invitation show which of TikTok, Twitch and YouTube are live.
+The sign disappears when the camera stops reporting.
+
 After 12 idle seconds on the TV guest title, the sign-in card clears for
 24 seconds of live camera shots, player POVs and a tour of the bowl.
 Move a stick or press a button to bring the card back. Reduce Motion keeps
@@ -333,7 +347,7 @@ For hands-free Aesel requests, enter `/voice on` or `/voice local`, then start t
 Every binding and every number that defines the feel is laid down in
 [INPUT.md](INPUT.md), The Rax IO Decree; the notes here are a summary of it.
 
-**[Gold eye](INPUT.md#gold-eye-spectator-controls).** Tap or click the world, press V, or tap Y on a controller to change view. Cycle through orbit, each player's view from behind, and an overview of the bowl. Press B on the controller title to start watching.
+**[Gold eye](INPUT.md#gold-eye-spectator-controls).** Outside TV mode, tap or click the world, press V, or tap Y on a controller to change view. Cycle through orbit, each player's view from behind, and an overview of the bowl.
 
 Face the head carved into the northeast bowl wall between the mirror and the radio. With empty hands, click, tap, press F or squeeze RT when it turns red. Three reels pick one shared wave of Flying Heads. During the three-second spin, follow the gold arrows to a gun at any of six wall openings. Walk up or reach with F, E or RT. Each hatch refills during the fight. Pink arrows point out the heads. Clear all three or lose the whole team and the bowl returns to practice. Press the stone again to roll a new round.
 
@@ -1517,6 +1531,8 @@ Set `RAX_FF1_DEVICE` if you use a different name.
 - On the FF1, two visible gamepads split Rax side by side. A third pad opens a third seat. The status bar shows the pad and its connection type when known. With a seat open it says “connect pad to splitscreen.” If the artwork frame blocks gamepad input, the bar says so. One WebGPU canvas draws the local cameras. When one player dies, the survivor gets more room until respawn. The TV shares one status bar, clock, and debug chart. Hold both sticks on either pad to toggle debug for both. Each seat has its own controls, action rumble and identity. In a handle-only room, each player can sign in with their own on-screen pairing code. On the guest title, scan the code under raX or type the address beneath it. One remaining pad gets the full screen.
 - To reconnect a Bluetooth pad automatically, install `rax/bin/ff1-pad-link.py` in `~/.local/bin` and `rax/bin/ff1-pad-link.service` in `~/.config/systemd/user`, then run `systemctl --user enable --now ff1-pad-link`. While no matching pad is connected, the service scans automatically. It retries a known Xbox or 8BitDo pad using its saved Bluetooth pairing. When the first controller connects, the service starts the installed Rax game window. With the FF1 powered on, press Xbox to wake a paired pad. After 180 seconds without controller input, the FF1 disconnects the idle pad and keeps its pairing. Held controls count as activity. Once the pad has stopped advertising, waking it makes it eligible for reconnection. The game’s status bar shows when the browser can read the pad. Set `RAX_FF1_PAD_NAMES` to a regular expression to match other pads.
 - `node rax/test/ff1-embed-browser.mjs` checks that Rax connects and draws in a cross-origin artwork frame with gamepads blocked.
+- `node rax/test/guest-title-browser.mjs` checks guest play and return to the title with a controller. `node rax/test/pair-code-browser.mjs` checks the confirmation voice and highlights against the rendered pixels.
+- `node rax/test/guest-live-browser.mjs` checks the title and periodic broadcast sign with a local test camera that changes destinations and stops reporting.
 
 ### Signing a screen in from a phone
 

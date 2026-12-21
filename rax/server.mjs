@@ -196,6 +196,7 @@ const fixedAssets = new Map([
   ['/sounds/bowl-groove.wav', ['sounds/bowl-groove.wav','audio/wav']],
   ['/sounds/heads-voice.mp3', ['sounds/heads-voice.mp3','audio/mpeg']],
   ['/sounds/handle-voice.mp3', ['sounds/handle-voice.mp3','audio/mpeg']],
+  ['/sounds/pair-voice.mp3', ['sounds/pair-voice.mp3','audio/mpeg']],
   ['/sounds/rocket-voice.mp3', ['sounds/rocket-voice.mp3','audio/mpeg']],
   ['/sounds/flower-voices.mp3', ['sounds/flower-voices.mp3','audio/mpeg']],
   ['/sounds/flower-protests.mp3', ['sounds/flower-protests.mp3','audio/mpeg']],
@@ -3240,10 +3241,25 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         return;
       }
       if (!fast && data?.type === 'guest-play') {
-        if (canTrial() && !member.handle && !member.trial && !member.ff1 && !member.drone) {
+        if (canTrial() && !member.handle && !member.trial && !member.drone) {
+          // The TV has put its sign-in card away. An old scan must not
+          // sign in the next person using this controller.
+          pairing.drop(ws);
           member.trial = true;
           room.assign();
           if (member.seat >= 0) sendSnapshot(ws, room);
+        }
+        return;
+      }
+      if (!fast && data?.type === 'guest-watch') {
+        // Release the trial entirely, including a place in a full room.
+        // Never park a guest body or touch a verified account.
+        if (member.trial && !member.handle && !member.signedIn) {
+          member.trial = false;
+          member.seatExpired = member.drone = false;
+          room.assign();
+          gate();
+          sendSnapshot(ws, room);
         }
         return;
       }

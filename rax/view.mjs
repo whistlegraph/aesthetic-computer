@@ -6,7 +6,9 @@ import { drawMidlife, gibDisplay } from './midlife-view.mjs';
 import { popOnFace } from './pop.mjs';
 import { renderImpact, seaImpact, filmLight } from './gib-print.mjs';
 import { gibLead, gibReplay } from './gib-replay.mjs';
-import { makeGuestTitle, titleLayout, padLayout as titlePadLayout, steamCard, steamControl } from './guest-title.mjs';
+import { makeGuestTitle, guestPlayHint, titleLayout, padLayout as titlePadLayout, steamCard, steamControl } from './guest-title.mjs';
+import { pairCard } from './pair-card.mjs';
+import { guestLiveSign } from './live-channels.mjs';
 import { makeHandleHint } from './handle-hint.mjs';
 import { guestLenses, guestEyeKey } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
@@ -4469,7 +4471,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     spectator = false, spectatorFocus = null,
     idleCamera = null, idleEffect = 0,
     trial = null, gate = null, // 'account' | 'handle': what a visitor needs before a seat.
-    tvMode = false, tvWall = null, guestLogin = null, titleInput = null, steamMode = null, guestHint = null, mirrorHint = null, pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
+    tvMode = false, tvWall = null, guestLogin = null, guestStart = false, guestLive = null, titleInput = null, steamMode = null, guestHint = null, mirrorHint = null, pair = null, onPairCode = null,
     controller,
     padLayout = 'standard', // 🎮 'm30' or 'dpad': a pad with no sticks, and the hints are said in its buttons
     call = null, // 📞 the words being said this moment (voice.mjs `saying`): the speaker's picture and the words, top left
@@ -9070,6 +9072,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const learning = now - (seatedAt ?? now) < INTRO_MS;
       const footLines = movementHints(me, input, { still, learning, tried, equipped:equipped && !me?.paxPull, locked:lockedOn,
         touchScheme:touch?.scheme, stickless:!!PROFILES[padLayoutShown()] });
+      if (trial && !self?.signedIn && tvMode && input === 'pad' && learning && footLines.length && !debugHold)
+        footLines.push('hold [BACK] + [START] title');
       introRows = showLegend && !bare && !returnToKeys && !scheme && !me?.trampolineBeat &&
         !asleep && !saying && !radial && !docked && !replaying && !crib && !chalkMode && !car && !gate && !screenCursor &&
         !(wristIn > 0.6) && !deckIn && !wristPreview && seatedAt !== null && footLines.length
@@ -9641,11 +9645,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     drawRounds2();
     inviteRect = null;
     pairAt = null;
-    let titleSign, haveJoinPatch;
+    let titleSign, playHint, liveSign, haveJoinPatch;
     const ownEye = watchOnly && !mirrored && !bare && !xr &&
       (roomKey === STAGE || (profileMember && !profileMember.handle));
     const guestFooter = ownEye || guestLogin || steamMode;
     const joinPatch = (!bare || idleCamera) && !xr && !radial;
+    // Give an active confirmation first choice of space, ahead of the QR.
+    const confirmation = showPair && !bare && !prompt?.open && !chat?.open && !wristOpen &&
+      pairCard(hudPack, W, H, hud, pair, now);
     if (joinPatch && !guestFooter) haveJoinPatch = layoutJoinPatch(W,H);
 
     // Ask rows can change without a keystroke. Place cancel independently of the cached text.
@@ -10333,6 +10340,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const drawHud2 = () => {
     if (joinPatch && guestFooter) haveJoinPatch = layoutJoinPatch(W,H);
     if (tvWall && !xr) drawStreamWall();
+    if (guestLive && showPair && haveJoinPatch && !bare) liveSign = guestLiveSign(hudPack,W,H,guestLive);
     if (!titleSign) guestSign = null;
     chalkBox = undefined;
     if (heldChalk && !bare && !radial && !xr) {
@@ -10966,6 +10974,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         steamBounds = {mode:steamMode,left:pointerBox.left+x*sx,top:pointerBox.top+y*sy,width:w*sx,height:h*sy};
         projector.overlay(steam.mesh,W,H);
       }
+      if (playHint) projector.overlay(playHint,W,H);
+      if (liveSign) projector.overlay(liveSign,W,H);
       if (titleSign) titleSign(projector, now, reducedMotion?.matches, titleInput);
       else if (haveJoinPatch) {
         const fuzz = inviteMesh.backing; // (a few frames of the label's static, in turn: hud.mjs labelFuzz)
@@ -10992,6 +11002,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (stats || inspectHud) hudParts.push({id:scan?'steam-qr':'pair', parent:'guest-title', ...layout.qr});
             const { x, y, w, h } = layout.at;
             const padAt = titleInput && titlePadLayout(hudPack,W,H,steam?.at,2*hud.unit);
+            if (guestStart && !scan) playHint = guestPlayHint(hudPack,W,H);
             const key = [card.url, card.address, card.number, W, H, x, y, w, h, padAt?.x, padAt?.y, padAt?.u].join(':');
             if (guestSign?.key !== key) guestSign = {key, draw:makeGuestTitle(W, H, layout, cells, card, padAt)};
             titleSign = guestSign.draw;
@@ -11001,7 +11012,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const metrics = joinPatchQr(matrix, unit);
         const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
         const addressRow = login && pair.address ? '/' + pair.address : '';
-        const check = login && !pair.userCode && ((pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null)); // (a scanned code's letters are shown big in the middle, not here: `pair.userCode` below)
+        const check = login && !pair.userCode && pair.needsHandle ? 'claim @handle' : null;
         const brand = (!login || pair.address) && joinBrand;
         const firstRowH = brand ? brand.h + 1 : 10;
         const checkRow = check && check !== caption && (!addressRow || check !== pair.address) ? check : null;
@@ -11694,7 +11705,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('now-playing', m, W, H);
     }
     // 🪑 The seat let go after three idle minutes (room.mjs expireIdleSeats): said once on a small badge in the middle of the picture, a little over the crosshair, with the key that takes it back under it. It was a line of chat from "rax" up the left side (2026-12-05, @jeffrey: "i dont like rax seat released message formatting or placement or design", "more front and center", "a border and border radius").
-    if (seatNotice && !bare && !xr && !radial && seatNotice.out < 1) {
+    if (seatNotice && !confirmation && !bare && !xr && !radial && seatNotice.out < 1) {
       const { unit } = hud, pad = 5 * unit;
       const back = input === 'pad' ? 'hold [Y] return' : input === 'touch' ? '' : '{q} return';
       const title = [{ text: 'seat released', color: 0xffdb99 }];
@@ -11755,52 +11766,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }), W, H, false, see);
       }
     }
-    if (showPair && pair.userCode && !(seatNotice && seatNotice.out < 1)) {
-      const { unit } = hud, pad = 10 * unit, day = paletteName === 'day';
-      const letters = pair.userCode.includes('-') ? pair.userCode : pair.userCode.slice(0, 4) + ' ' + pair.userCode.slice(4); // (two fours, as the eye takes them)
-      const secs = Math.max(0, Math.ceil((pair.until - performance.now()) / 1000));
-      const [sideL, sideR, sideUnder, sideOver] = day ? [0x0fae8a, 0xe6368f, 0x6a45e6, 0xe59a00] : [0x4df0c0, 0xff5fb4, 0x8f6bff, 0xffd866];
-      const plate = day ? [0xf6eeff, 0xf6eeff, 0xe6d9f8, 0xe6d9f8] : [0x2b1040, 0x2b1040, 0x170a24, 0x170a24];
-      const letterShadow = day ? 0xcdbbe6 : INK;
-      const title = [{ text: 'sign in code', color: day ? 0x9a6a00 : 0xffdb99 }];
-      const under = [{ text: 'same on your phone? tap continue   ', color: day ? 0x5a4a6e : THEME.dim }, { text: Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0'), color: day ? 0x9a6a00 : 0xffd866 }];
-      const textW = Math.max(spanWidthOf(title, unit), smallSpanWidth(under, unit));
-      // 🔤 The code in GNU Unifont, a cell to a letter (2026-12-19, @jeffrey: "can the rax sign in codes … displayed on tv be in gnu unifont and also in gnu unifont on the auth0 entry"): the letters the phone sets it in on hi.aesthetic.computer (system/public/auth0/card.css), so the two are compared shape for shape. It was the HUD's own small letters, up to six times over.
-      // (As big as a whole unit step lets it be: four units a pixel at most, within six tenths of the picture's width and half its height. A capital stands ten rows, from the cell's fifth.)
-      const code = unifontLine(letters, true), capTop = 4, capRows = 10;
-      const k = Math.max(1, Math.min(4, Math.floor((W * 0.6) / (code.width * unit)), Math.floor((H * 0.5 - 37 * unit) / (capRows * unit))));
-      const big = k * unit, wide = code.width * big;
-      const bigTop = 18 * unit, underTop = bigTop + capRows * big + 6 * unit;
-      const w = Math.ceil(Math.max(textW, wide) / unit) * unit + 2 * pad, h = underTop + 13 * unit;
-      const at = hudPack.place('pair-code', { x: Math.round((W - w) / 2 / unit) * unit, y: Math.max(hud.safeY, Math.round((H * 0.38 - h / 2) / unit) * unit), w, h }); // (over the middle, clear of a body standing there)
-      if (at) {
-        const left = at.x - W / 2, top = H / 2 - at.y, bottom = top - h, cx = left + w / 2;
-        projector.overlay(model(({ quad }) => {
-          const x0 = -left - unit, x1 = -(left + w) + unit, z = .000004;
-          quad([x1, bottom + unit, z], [x0, bottom + unit, z], [x0, top - unit, z], [x1, top - unit, z], plate);
-        }), W, H);
-        projector.overlay(model(({ rect: worldRect, text, small }) => {
-          const paint = flip(worldRect), pen = { rect: paint, text, small };
-          // (The frame of the QR: each side its own colour, no pixel at the corners, and the side's colour a pixel in at each.)
-          paint(left, bottom + unit, .000003, unit, h - 2 * unit, sideL);
-          paint(left + w - unit, bottom + unit, .000003, unit, h - 2 * unit, sideR);
-          paint(left + unit, bottom, .000003, w - 2 * unit, unit, sideUnder);
-          paint(left + unit, top - unit, .000003, w - 2 * unit, unit, sideOver);
-          for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]])
-            paint(left + unit + x * (w - 3 * unit), top - 2 * unit - y * (h - 3 * unit), .000001, unit, unit, x ? sideR : sideL);
-          drawSpans(pen, title, cx, top - 5 * unit, unit, { shadow: letterShadow });
-          // (The first four in the frame's mint, the last four in its pink, each over its shadow a pixel down and across, as the HUD's small letters are.)
-          const x0 = cx - wide / 2, y0 = top - bigTop + capTop * big;
-          code.letters.forEach((pixels, i) => {
-            const color = i < code.letters.length / 2 ? sideL : sideR;
-            for (const [x, y] of pixels) {
-              paint(x0 + x * big + unit, y0 - (y + 1) * big - unit, .000002, big, big, letterShadow);
-              paint(x0 + x * big, y0 - (y + 1) * big, 0, big, big, color);
-            }
-          });
-          drawSpans(pen, under, cx, top - underTop, unit, { shadow: letterShadow, tiny: true });
-        }), W, H);
-      }
+    if (confirmation) {
+      const active = onPairCode?.(confirmation.letters) ?? -1;
+      projector.overlay(confirmation.draw(active), W, H);
     }
     // Brief optical streak across the shooter's own view of the muzzle.
     if (muzzleGlint) {

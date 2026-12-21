@@ -46,7 +46,7 @@ try {
   await page.addInitScript(()=>{
     if (window !== top) return;
     localStorage.setItem('rax:pad-lock','on');
-    window.pad={connected:false,id:'Xbox Wireless Controller',index:0,mapping:'standard',
+    window.pad={connected:sessionStorage.getItem('test-pad')==='on',id:'Xbox Wireless Controller',index:0,mapping:'standard',
       axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
     Object.defineProperty(navigator,'getGamepads',{value:()=>pad.connected?[pad]:[]});
   });
@@ -128,7 +128,8 @@ try {
     const sign = hudRegions.find(r=>r.id === 'guest-title');
     assert.ok(sign, 'the QR stays on the raX title');
     assert.equal(await page.locator('#game').getAttribute('aria-label'), steam ?
-      'Scan for raX on Steam. Press B to return to sign-in.' : 'Rax gold eye. Scan the code under raX to log in.');
+      'Scan for raX on Steam. Press B to return to sign-in.' : 'Rax gold eye. Tap Start to play as a guest or scan the code under raX to log in.');
+    assert.equal(hudRegions.some(r=>r.id==='guest-start'),!steam);
     const qr = codes[0];
     assert.equal(qr.parent,sign.id);
     const pad = hudRegions.find(r=>r.id==='title-pad');
@@ -153,7 +154,7 @@ try {
     const capture = process.env.RAX_TITLE_CAPTURE;
     // In headless Chromium a software WebGPU adapter can present a black
     // compositor frame. Read the FF1 display canvas on the same animation frame.
-    const pixels = process.env.RAX_TITLE_GPU ? Buffer.from(await page.evaluate(()=>new Promise(resolve=>{
+    const pixels = engine==='webgpu' ? Buffer.from(await page.evaluate(()=>new Promise(resolve=>{
       requestAnimationFrame(()=>{
         const source=document.querySelector('canvas[data-rax-display]');
         const copy=document.createElement('canvas');
@@ -226,6 +227,7 @@ try {
   await pressTitleButton(2);
   await page.waitForFunction(()=>document.querySelector('#game').ariaLabel.startsWith('Scan for raX'));
   await checkCode('steam',true);
+  await pressTitleButton(9);
   await pressTitleButton(1);
   await checkCode('restored');
   // A real trial guest in the first seat should get the middle of the TV.
@@ -300,6 +302,57 @@ try {
   await pressTitleButton(0);
   await checkTitle();
   assert.equal(await page.evaluate(()=>raxDebug().seat),-1);
+  const origin=app.rooms.get(STAGE);
+  const screen=[...origin.sessions.values()].find(m=>m.ff1);
+  const buttons = (down,...indices)=>page.evaluate(async ({down,indices})=>{
+    for (const index of indices) Object.assign(pad.buttons[index],{pressed:down,value:Number(down)});
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  },{down,indices});
+  for (let round=0;round<2;round++) {
+    if (!round) {
+      await buttons(true,9);
+      assert.equal(await page.evaluate(()=>raxDebug().seat),-1,'Start waits for release');
+      await buttons(false,9);
+    } else {
+      // A browser may first expose a controller on the Start press itself.
+      await page.evaluate(async()=>{
+        pad.connected=false;
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        pad.connected=true;
+        Object.assign(pad.buttons[9],{pressed:true,value:1});
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        Object.assign(pad.buttons[9],{pressed:false,value:0});
+      });
+    }
+    await page.waitForFunction(()=>raxDebug().seat>=0 && raxDebug().trial && raxDebug().alive && !raxDebug().watchOnly);
+    assert.ok(screen.trial && origin.match.trialGuest(screen.seat));
+    assert.equal(await page.evaluate(()=>raxDebug().guestCodeReady),false);
+    assert.ok(await steamSwitch.isHidden());
+    assert.match(await page.locator('#game').getAttribute('aria-label'),/Hold Back and Start/);
+    if (!round && process.env.RAX_TITLE_CAPTURE) await page.screenshot({path:process.env.RAX_TITLE_CAPTURE+'playing.png'});
+    const from=await page.evaluate(()=>{pad.axes[1]=-.85; return raxDebug().player;});
+    await page.waitForFunction(({x,z})=>Math.hypot(raxDebug().player.x-x,raxDebug().player.z-z)>.1,from);
+    await page.evaluate(()=>{pad.axes[1]=0;});
+    if (!round) {
+      await buttons(true,8,9);
+      await buttons(false,9,8);
+      assert.ok(screen.trial && screen.seat>=0,'a short chord keeps the body');
+    }
+    await buttons(true,8,9);
+    if (!round && process.env.RAX_TITLE_CAPTURE) {
+      await page.waitForTimeout(600);
+      await page.screenshot({path:process.env.RAX_TITLE_CAPTURE+'leaving.png'});
+    }
+    await page.waitForFunction(()=>raxDebug().watchOnly && raxDebug().seat<0 && !raxDebug().trial);
+    // Let go of Back first, leaving Start down. Neither release can join again.
+    await buttons(false,8);
+    await buttons(false,9);
+    await waitForTitle();
+    assert.ok(origin.sessions.has(screen.ws) && !screen.trial && screen.seat<0);
+    assert.equal(origin.match.count,0);
+    assert.equal(await page.evaluate(()=>raxDebug().guestMode),'orbit');
+    assert.ok(!await page.evaluate(()=>history.state?.raxPrompt));
+  }
   await page.route('**/prompt*',route=>route.fulfill({contentType:'text/html',body:'<body>Prompt</body>'}));
   await page.evaluate(()=>{
     window.dings=0;
@@ -322,9 +375,24 @@ try {
   assert.equal(await page.evaluate(()=>dings),1);
   assert.ok(await page.evaluate(()=>holdMs>=650));
   assert.ok(await page.evaluate(()=>pans.some(node=>node.pan.value<-.8)));
-  await page.evaluate(()=>Object.assign(pad.buttons[9],{pressed:false,value:0}));
+  await page.evaluate(()=>{
+    Object.assign(pad.buttons[9],{pressed:false,value:0});
+    sessionStorage.setItem('test-pad','on');
+  });
+  await page.unroute('**/prompt*');
+  // A controller present at ordinary web startup also selects the TV title.
+  await page.goto(entry.replace('console=ff1&',''));
+  await waitForTitle();
+  assert.equal(await page.evaluate(()=>raxDebug().seat),-1);
+  await buttons(true,9);
+  await buttons(false,9);
+  await page.waitForFunction(()=>raxDebug().trial && raxDebug().seat>=0);
+  await page.evaluate(()=>sessionStorage.removeItem('test-pad'));
+  await page.reload();
+  await page.waitForFunction(()=>window.raxDebug?.().trial && raxDebug().seat>=0);
+  assert.equal(await page.evaluate(()=>document.querySelector('#game').raxStats.tvMode),false);
   assert.deepEqual(errors,[]);
-  console.log('Golden eye title stays open through B, A, Enter and Backspace.');
+  console.log('Start plays a guest, Back + Start restores the gold eye, and holding Start alone opens Prompt.');
 } finally {
   await browser?.close();
   await app.close();

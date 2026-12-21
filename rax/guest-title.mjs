@@ -75,6 +75,28 @@ export function steamControl(W, H, mode, pixelScale, right, bottom) {
   return lastSteam = { key, at, mesh };
 }
 
+// Fit the action around the pad and the fixed scan area, including in a split.
+let lastPlay;
+export function guestPlayHint(pack, W, H) {
+  const spans = hintSpans('[START] play', 0xffe566);
+  for (let u = W >= 600 && H >= 300 ? 2 : 1; u >= 1; u--) {
+    const w = smallSpanWidth(spans, u) + 4*u, h = 14*u;
+    const at = pack.reserve('guest-start', 'br', w, h);
+    if (!at) continue;
+    const key = [W,H,u,at.x,at.y,padLayoutShown()].join('/');
+    if (lastPlay?.key !== key) {
+      const mesh = model(({rect:raw,small,text}) => {
+        const rect = (x,y,z,w,h,c) => raw(-x-w,y,z,w,h,c);
+        const left = at.x-W/2, top = H/2-at.y;
+        rect(left,top-h,.000004,w,h,ink);
+        drawSpans({rect,small,text},spans,left+w/2,top-4*u,u,{tiny:true,shadow:null});
+      });
+      lastPlay = {key,mesh};
+    }
+    return lastPlay.mesh;
+  }
+}
+
 // Reserve the title and its lamps together before placing any world labels.
 // A narrow split view drops the wings before shrinking the QR.
 export function titleLayout(pack, W, H, cells, hud, address = '0000', withPad = false, steam = null, corner = false) {
@@ -147,8 +169,10 @@ function paintCode(W, H, layout, cells, pair) {
       paint(qr.x-W/2+x*pitch, H/2-qr.y-(y+1)*pitch, 0, pitch, pitch, color);
     }
     const suffix = pair.address ? '/' + pair.address : String(pair.number ?? '');
-    const left = cx - W/2 - Math.round(((pair.address ? domain.w+1 : 0) + smallWidth(suffix))*font/2);
+    const width = ((pair.address ? domain.w+1 : 0) + smallWidth(suffix))*font;
+    const left = cx - W/2 - Math.round(width/2);
     const top = H/2 - layout.at.y - layout.at.h + 8*font;
+    paint(left-font,top-8*font,.000004,width+2*font,9*font,ink);
     const label = (dx,dy,z,shade) => {
       let pen = left+dx;
       if (pair.address) {
@@ -158,7 +182,7 @@ function paintCode(W, H, layout, cells, pair) {
       }
       for (let i=0; i<suffix.length; i++) {
         const width = smallWidth(suffix[i])*font;
-        const color = suffix[i] === '/' ? 0xff87cd : i <= 2 ? 0x80ffe0 : 0xbde9ff;
+        const color = suffix[i] === '/' ? 0xffb5df : i <= 2 ? 0xbaffed : 0xdcf5ff;
         small(suffix[i], pen+width/2, top+dy, z, font, shade ?? color);
         pen += width + font;
       }

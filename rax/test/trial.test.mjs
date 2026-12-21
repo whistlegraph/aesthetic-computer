@@ -191,6 +191,59 @@ test('only game pages in the bowl or shop can take a trial seat',async t=>{
   assert.equal((await off.connect()).welcome.seat,-1);
 });
 
+test('a signed-out TV can trade its gold eye for a trial and back on the same socket',async t=>{
+  const {app,connect}=await fixture(t);
+  const {welcome,seen,send,until}=await connect({trial:0});
+  assert.ok(welcome.guestPlay);
+  assert.equal(welcome.seat,-1);
+  send({type:'identity',surface:'ff1'});
+  await until(m=>m.type==='identity');
+  const room=app.rooms.get(STAGE), [screen]=room.sessions.values();
+  assert.ok(screen.ff1 && !screen.trial && screen.seat<0);
+  const owner=screen.owner;
+  for (let i=0;i<2;i++) {
+    seen.length=0;
+    send({type:'pair'});
+    const pair=await until(m=>m.type==='pair' && m.code);
+    send({type:'guest-play'});
+    const seated=await until(m=>m.self?.trial && m.self.seat>=0);
+    assert.ok(room.match.trialGuest(seated.self.seat));
+    assert.equal((await app.pairing.approve(pair.code,'old-scan','phone')).status,410);
+    seen.length=0;
+    send({type:'guest-watch'});
+    await until(m=>m.type==='role' && m.seat===-1);
+    await until(m=>m.type==='gate' && m.needs==='account');
+    const eye=await until(m=>m.self?.seat===-1 && !m.self.trial);
+    assert.equal(eye.self.owner,owner);
+    assert.ok(!eye.self.drone && !eye.self.canTakeBody);
+    assert.equal(room.match.count,0);
+    assert.equal(room.parked.size,0);
+  }
+  // A late release must never sign out a player who has since paired.
+  send({type:'pair'});
+  const fresh=await until(m=>m.type==='pair' && m.code);
+  assert.equal((await app.pairing.approve(fresh.code,'walker','phone')).status,200);
+  await until(m=>m.self?.handle==='walker' && m.self.seat>=0);
+  send({type:'guest-watch'});
+  send({type:'guest-play'});
+  send({type:'ping',at:731});
+  await until(m=>m.type==='pong' && m.at===731);
+  assert.ok(screen.seat>=0 && !screen.trial && screen.handle==='walker');
+});
+
+test('a TV play request respects spectator-only connections and disabled guest play',async t=>{
+  for (const guestPlay of [true,false]) {
+    const {app,connect}=await fixture(t,guestPlay);
+    for (const options of guestPlay ? [{watch:1},{wait:1},{stay:0}] : [{}]) {
+      const {send,until}=await connect({trial:0,...options});
+      send({type:'identity',surface:'ff1'});
+      send({type:'guest-play'});
+      await until(m=>m.type==='identity');
+      assert.equal(app.rooms.get(STAGE).match.count,0);
+    }
+  }
+});
+
 test('a full shop returns the visitor to their game, a full exit waits for a place',async t=>{
   // Keep all 32 local clients reading while the runner is under load.
   // Compression and its worker queue are not part of seat assignment.

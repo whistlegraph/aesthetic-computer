@@ -12,7 +12,8 @@ import { raxMarkTiny } from '../rax-mark.mjs';
 import { createRaxServer } from '../server.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-ff1-test-'));
-const app = createRaxServer({ stateDir: dir });
+// A spectator-only room keeps the desktop QR available without a controller.
+const app = createRaxServer({ stateDir: dir, guests:false, guestPlay:false });
 await app.ready;
 const player = createServer((_req, res) => {
   res.setHeader('Content-Type', 'text/html');
@@ -129,6 +130,15 @@ try {
   }));
   await tv.waitForFunction(statusIncludes, 'P1 Xbox');
   await tv.waitForFunction(statusIncludes, 'add a pad to splitscreen');
+  await tv.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='guest-title'));
+  assert.equal(await tv.evaluate(()=>document.querySelector('#game').raxStats.hudRegions.some(r=>r.id==='guest-start')),false);
+  await tv.evaluate(async()=>{
+    for (const pressed of [true,false]) {
+      window.testPads[0].buttons[9]={pressed,value:Number(pressed)};
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+    }
+  });
+  assert.equal(await tv.evaluate(()=>window.rax.state().you.seated),false);
   await tv.evaluate(() => window.testPads.length = 0);
   await tv.waitForFunction(() => !document.querySelector('#rax-tv-status-description')?.textContent.includes('P1 Xbox'));
   await tv.waitForFunction(statusIncludes, 'add a pad to splitscreen');

@@ -33,7 +33,13 @@ Spectators, Prompt previews and FF1 titles keep their controls.
 
 ### Golden eye title and pairing
 
-The TV icon appears at the top right on FF1, in console mode or with a detected controller. Guests see the large title in TV mode, even before an FF1 exposes its first controller. The title owns the controller. Scan the QR under raX to sign in. A, R3, B, Enter and Backspace leave the title in place. Hold START or press Escape for the prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
+The TV icon appears at the top right on FF1, in console mode or with a detected controller. Guests start on the gold eye. Tap Start to play as a guest when the play hint is visible. Hold Back (View) and Start together for 1.5 seconds to give up the guest body and return to the title.
+
+Scan the QR under raX to sign in. The address stays quiet. While a confirmation is on screen, the game softly reads each character and highlights it. It pauses between groups and waits four seconds before repeating. Start cannot take a seat during confirmation.
+
+On the signed-out title, show @whistlegraph once alongside the live TikTok, Twitch and YouTube destinations. Hide the sign during confirmation and when the camera stops reporting live destinations.
+
+A, R3, B, Enter and Backspace leave the sign-in title in place. Hold Start alone or press Escape for Prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
 
 Keep the guest name and gold eye at bottom left and the Steam logo at bottom right. Both corners stay fixed as the HUD changes. On TV, press X or select the logo to show the Steam QR code. Press B or X to restore sign-in. Show one code at a time. On the web, select the logo to open Steam in a new tab. Hide the Steam control in the Steam launcher and during play.
 
@@ -43,7 +49,7 @@ The left stick and D-pad move the glass. The right stick adjusts its spread and 
 A button press sounds once and lights the QR frame. Keep the code fixed. With reduced motion, the glass stays still.
 
 Hold L3 + R3 for 600 ms to toggle performance stats. Hold Start for 700 ms to return to Prompt.
-Hold View + Start for 1500 ms to sign out of this screen.
+For a signed-in player, hold View + Start for 1500 ms to sign out of this screen.
 View + D-pad up or down changes density. Hold all four face buttons for fullscreen.
 
 ### Gold eye spectator controls
@@ -332,7 +338,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | Use the Gib sample in your sights. Draw a saber at the rack south of the radio or strike during a duel. Raise OBBY at the butterfly stone, serve RAX BALL at the west stone or start Flying Heads at the northeast stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun or nade takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Double-tap to toggle world glass on WebGPU. Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
-| START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
+| START | 9 | start | release | Tap to play from the TV title or open the wrist’s `$` tab in play. Hold for Prompt. |
 | L3 | 10 | zoomClick | press | Inspect the selected print. Toggle 2× inside a display. Jump off a skateboard with your momentum. On foot, tilt and click to dash. |
 | R3 | 11 | jump | press | Same as A for jump, ollie, select, press and hold. With an active FF1 voice connection, a tap acts on release and a 1.2 s hold toggles voice. |
 | DUP | 12 | dup | press | Move menu focus up. Open Train in drone mode over the bowl. |
@@ -348,7 +354,7 @@ Sticks:
 Chords:
 - On WebGPU, press VIEW again within 300 ms of releasing it to toggle world glass. A single tap waits out that window. Other renderers act immediately.
 - VIEW held + DUP makes the picture sharper. VIEW held + DDOWN makes it more coarse. That VIEW does not fill the screen when it is released.
-- Hold VIEW + START together for 1500 ms to sign the player of this view out, on the same meter. A shorter press of both does nothing. A television forgets its paired sign-in, as `forget tv` does at the prompt. A page with its own account signs that account out. A guest sees no meter. macOS takes this pair for its own controller shortcuts, so the chord is for televisions.
+- Hold VIEW + START together for 1500 ms. A shorter press of both does nothing. For a TV guest in play, the meter says “title” and the hold releases the seat. For a signed-in player, the meter says “log out”. A television forgets its paired sign-in, as `forget tv` does at the prompt. A page with its own account signs that account out. macOS can take this chord for its own controller shortcuts.
 - Hold A + B + X + Y together for 600 ms to toggle full screen once, on the same meter. While all four are down none acts alone (B's remove, X's drop, Y's drone). A browser can refuse full screen from a pad; the log says `full screen refused`.
 - Hold L3 + R3 (both sticks pressed in) together for 600 ms to toggle debug once. Release both to rearm. (It was VIEW + START until 2026-11-30, which macOS's own controller shortcuts took.)
 - Hold Y and push the left stick up to move from behind the body into first person. Keep pushing to aim down the sights of a held gun. Empty hands stop at 1×. Push down to back through first person and out again. Releasing Y after adjusting keeps the chosen view.
@@ -432,6 +438,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | B, on a skateboard | — | duck until release | — |
 | RB | enter or leave a display, otherwise toggle auto-lock | lock on to the nearest enemy | 180 ms |
 | START, standalone | toggle wrist history | go to the prompt | `HOLD_MS.leave` |
+| START, guest TV title | play as a guest | go to the prompt | `HOLD_MS.leave` |
 | Y | ride a nearby vehicle, step off, or change the camera | become a drone; as a drone, take your body back | `HOLD_MS.drone` |
 
 - The trigger of a gun has travel (section 8.5). It is not a tap and not a hold.
@@ -448,7 +455,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Raxette | Press RT to take one saber. After the countdown press RT to slash, move forward with RT to thrust, jump and press RT to cut down, or hold B and press RT to parry. |
 | Rocket Fight | Press RT to take a Rox. Release and press RT to fire. Press X to return the Rox in solo play. |
 | RAX BALL | At the west stone, press RT to serve when the hatch is ready. The countdown prevents a second serve. |
-| Golden eye at the bowl | The TV title stays open for sign-in. |
+| Golden eye at the bowl | Tap Start to play or scan the QR to sign in. |
 | Drone | Press X to enter or leave a display. Point at a nearby drone and press B to warp to it. From open space, B takes you home. RT boosts forward. Boost into a balloon to pop it. Hold Y and push the left stick to zoom. Hold and release Y with the stick centered to take a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
 | Balloon | Press A beside the string to grab it. Stick forward climbs, back descends and sideways steers. Press A at the knot to vault onto the crown, or lower down to let go. Duck on the crown to hang underneath again. |
@@ -760,7 +767,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Hold Y for a drone | 700 ms | controller.mjs | `drone: 700` |
 | VIEW double-tap window | 300 ms | controller.mjs | `VIEW_DOUBLE_MS = 300` |
 | Hold A + B + X + Y for full screen | 600 ms | controller.mjs | `full: 600` |
-| Hold VIEW + START to sign out | 1500 ms | controller.mjs | `signOut: 1500` |
+| Hold VIEW + START for the title or sign-out | 1500 ms | controller.mjs | `signOut: 1500` |
 | Shortest hold that shows the meter | 110 ms | client.mjs | `now - since < 110` |
 | Tap on glass, longest time | 280 ms | touch.mjs | `TAP_MS = 280` |
 | Tap on glass, longest travel | 12 px | touch.mjs | `TAP_PX = 12` |

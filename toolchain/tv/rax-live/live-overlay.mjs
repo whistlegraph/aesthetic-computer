@@ -135,15 +135,23 @@ export function installOverlay({ modules, size, badge, art, from = "", call }) {
     } else rows.push({ h: frame, w: frame, lead: 0, draw: (pen, x, y, tick) => codeAt(pen, x, y, tick) });
     const inner = Math.max(...rows.map((row) => row.w));
     const W = edge + inner + edge, H = edge + rows.reduce((h, row) => h + row.h + row.lead, 0) + edge;
-    const paint = (pen, tick, busy) => {
+    const paint = (pen, tick, busy, live) => {
       pen.clearRect(0, 0, W, H);
       let y = edge;
       for (const row of rows) {
         row.draw(pen, edge + Math.floor((inner - row.w) / 2), y, tick, busy);
         y += row.h + row.lead;
       }
+      if (live) {
+        const left = Math.floor((W-live.w)/2), top = H + 2;
+        const css = color => "#" + color.toString(16).padStart(6,"0");
+        live.draw((x,y,w,h,color) => {
+          pen.fillStyle = css(color);
+          pen.fillRect(left+x,top+y,w,h);
+        }, (name,x,y,color) => letters(pen,name,left+x,top+y,1,css(color)));
+      }
     };
-    return { W, H, paint };
+    return { W, H, paint, hasType: !!glyphs };
   };
   // Whole screen pixels to a dot, as the game's own HUD. A portrait frame is
   // filled side to side, 13% down, below the host row TikTok draws; a wide
@@ -159,7 +167,7 @@ export function installOverlay({ modules, size, badge, art, from = "", call }) {
   };
   const show = async () => {
     const load = (file, pick) => import(from + file).then(pick, () => null);
-    const { W, H, paint } = compose(art ?? {
+    const { W, H, paint, hasType } = compose(art ?? {
       glyphs: await load("/chunky-font.mjs", (m) => m.glyphs),
       mark: await load("/rax-mark.mjs", (m) => m.raxMark({ glitch: 0, shadow: false })),
       tiny: await load("/rax-mark.mjs", (m) => m.raxMarkTiny({ suffix: ".ac" })),
@@ -167,7 +175,19 @@ export function installOverlay({ modules, size, badge, art, from = "", call }) {
     const sign = document.createElement("canvas");
     sign.id = "live-badge"; sign.width = W; sign.height = H;
     const pen = sign.getContext("2d");
-    paint(pen, 0);
+    // The signed camera's public destinations can change mid-call. Extend
+    // the sign downwards so the QR and its scan margin never move.
+    const draw = (tick, busy) => {
+      const live = hasType && globalThis.raxLiveSign?.();
+      const row = live && live.w <= W ? live : null;
+      const height = H + (row ? row.h + edge : 0);
+      if (sign.height !== height) {
+        sign.height = height;
+        place(sign);
+      }
+      paint(pen, tick, busy, row);
+    };
+    draw(0, false);
     place(sign);
     addEventListener("resize", () => place(sign));
     document.documentElement.append(sign);
@@ -192,7 +212,7 @@ export function installOverlay({ modules, size, badge, art, from = "", call }) {
       }
       const up = vacant || now < until;
       sign.style.display = up ? "block" : "none";
-      if (up) paint(pen, ++tick, !vacant);
+      if (up) draw(++tick, !vacant);
     }, 125);
   };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", show);
@@ -291,12 +311,13 @@ export function patchHandles(source) {
   // Use Rax's own occlusion, mobile margins, collision checks, coloured
   // handle font and head positions. Never re-enable the normal chat HUD.
   const hooks = [
-    ["else if (i !== seat) tags.push({ seat: i, x: p.x, y: tagY, z: p.z, at: p });",
+    // Keep the ordinary tag's fields, including the TV title's featured flag.
+    ["else if (i !== seat) tags.push({ seat: i, x: p.x, y: tagY, z: p.z, at: p",
      `else if (liveCamera && headed && i === globalThis.station?.subject) {
           const [dx,dy,dz] = turnedPoint([0,1.62*headSize,0],headYaw,headLean,headTilt);
           tags.push({seat:i, x:hx+dx, y:hb+dy, z:hz+dz, at:p,
             liveRadius:.335*headSize + (style?.lift || 0)});
-        } else if (!liveCamera && i !== seat) tags.push({seat:i,x:p.x,y:tagY,z:p.z,at:p});`],
+        } else if (!liveCamera && i !== seat) tags.push({ seat: i, x: p.x, y: tagY, z: p.z, at: p`],
     ["return { x, y: y + 10 * unit };",
      `if (liveCamera && t.liveRadius) {
           const radius = Math.ceil(t.liveRadius * projector.sy * H / (2*s.depth));

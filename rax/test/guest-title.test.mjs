@@ -4,11 +4,47 @@ import { createPack, joinCode } from '../hud.mjs';
 import { ErrorCorrectLevel } from '../qr.mjs';
 import { GooPass } from '../goo.mjs';
 import { drawTitlePad, titlePadArt } from '../title-pad.mjs';
-import { titleLayout, makeGuestTitle, padLayout, steamCard, steamControl } from '../guest-title.mjs';
+import { titleLayout, makeGuestTitle, guestPlayHint, padLayout, steamCard, steamControl } from '../guest-title.mjs';
+import { liveChannels, guestLiveSign } from '../live-channels.mjs';
 
 const pair = { url: 'https://rax.ac/pair#preview', address: '9411' };
 const cells = joinCode(pair.url, ErrorCorrectLevel.L);
 const hud = {safeX: 6, safeY: 6};
+
+test('the public sign lists confirmed destinations once and ignores all other fields', () => {
+  for (const names of [undefined, [], ['instagram'], ['unknown'], {youtube:21}, 'tiktok'])
+    assert.equal(liveChannels(names),null);
+  const full = liveChannels(['youtube','twitch','tiktok','youtube','unknown']);
+  assert.equal(full.label,'@whistlegraph is live on TikTok, Twitch, YouTube.');
+  assert.equal(full,liveChannels(['tiktok','twitch','youtube']));
+  for (const art of [full.stack, full.row, full.compact]) {
+    const words=[];
+    art.draw((x,y,w,h)=>assert.ok(x>=0 && y>=0 && x+w<=art.w && y+h<=art.h),word=>words.push(word));
+    assert.deepEqual(words.slice(0,2),['LIVE','@whistlegraph']);
+    assert.deepEqual(words.slice(2),art===full.compact ? [] : ['TikTok','Twitch','YouTube']);
+  }
+  assert.equal(liveChannels(['twitch']).label,'@whistlegraph is live on Twitch.');
+});
+
+test('the live sign keeps the QR, handle, controller and Start fixed in every TV pane', () => {
+  const live=liveChannels(['tiktok','twitch','youtube']);
+  for (const [w,h] of [[640,360],[320,360],[320,180],[240,270],[180,320]]) for (const corner of [true,false]) {
+    const safe=4+Math.max(4,Math.ceil(Math.min(w,h)*.025));
+    const inset={unit:1,safeX:safe,safeY:safe};
+    const pack=createPack(w,h,inset);
+    pack.claim('status',{x:safe,y:safe,w:w-2*safe,h:12});
+    pack.claim('handle',{x:safe,y:h-safe-14,w:64,h:14});
+    const steam=steamControl(w,h,'title',2,safe,safe);
+    assert.ok(titleLayout(pack,w,h,cells,inset,pair.address,true,steam.at,corner));
+    assert.ok(padLayout(pack,w,h,steam.at));
+    assert.ok(guestPlayHint(pack,w,h));
+    const before=structuredClone(pack.taken);
+    assert.ok(guestLiveSign(pack,w,h,live));
+    assert.deepEqual(pack.taken.slice(0,-1),before);
+    assert.equal(pack.taken.at(-1).id,'guest-live');
+    assert.deepEqual(pack.overlaps(),[]);
+  }
+});
 
 test('Steam and Back keep the same corner and leave the controller above them', () => {
   for (const [W,H,scale] of [[640,360,1],[640,360,3],[320,180,2]]) {
@@ -30,6 +66,10 @@ test('Steam and Back keep the same corner and leave the controller above them', 
       assert.ok(pad.y+pad.h<y);
       controller ??= pad;
       assert.deepEqual(pad,controller);
+      if (card === pair) {
+        assert.ok(guestPlayHint(pack,W,H));
+        assert.ok(pack.taken.some(r=>r.id==='guest-start'));
+      }
       assert.deepEqual(pack.overlaps(),[]);
     }
   }
@@ -60,6 +100,7 @@ test('a TV following a guest keeps the full scan margin in the upper left and th
     assert.equal(qr.w,qr.h);
     assert.ok(rect.x<=qr.x && rect.y<=qr.y && rect.x+rect.w>=qr.x+qr.w && rect.y+rect.h>qr.y+qr.h);
     assert.ok(padLayout(pack,W,H,steam.at));
+    assert.ok(guestPlayHint(pack,W,H));
     assert.deepEqual(pack.overlaps(),[]);
   }
 });
@@ -115,6 +156,7 @@ test('the FF1 title fits each player’s pad and Steam link without shrinking th
     else assert.deepEqual(layout,normal);
     const pad = padLayout(pack,w,h,steam.at);
     assert.ok(pad && pad.y+pad.h<steam.at.y);
+    assert.ok(guestPlayHint(pack,w,h));
     assert.ok(pack.taken.some(r=>r.id==='steam-link'));
     assert.deepEqual(pack.overlaps(),[]);
   }

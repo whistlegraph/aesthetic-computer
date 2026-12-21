@@ -11,6 +11,8 @@ The guest alert in `handle-voice.mp3` sings “Get a handle!” in PruttiVox, th
 The Flying Heads announcer uses six original calls synthesized locally with eSpeak NG.
 Run `node rax/sounds/bake-heads-voice.mjs` with eSpeak NG and FFmpeg on PATH to rebuild `heads-voice.mp3`.
 
+The screen pairing voice in `pair-voice.mp3` is the English alphabet and digits, synthesized offline with eSpeak NG. Rebuild with `node rax/sounds/bake-pair-voice.mjs` and FFmpeg on PATH.
+
 Rocket Fight uses original eSpeak NG calls with a pitch bend, a lower double and a bowl echo.
 Run `node rax/sounds/bake-rocket-voice.mjs` with eSpeak NG and FFmpeg to rebuild `rocket-voice.mp3`.
 

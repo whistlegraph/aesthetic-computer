@@ -8,9 +8,26 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { createPairing, ipOf } from '../pairing.mjs';
+import { createPairDesk } from '../pair-desk.mjs';
 import { pairNumber, CODE } from '../pair-number.mjs';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL } from '../world.mjs';
+
+test('an explicit return to the eye asks for a fresh code immediately, once', () => {
+  const desk = createPairDesk(), sent = [];
+  const ws = {readyState:1,send:word=>sent.push(JSON.parse(word).type)};
+  desk.want(ws,true,0);
+  desk.want(ws,true,1400);
+  assert.deepEqual(sent,[], 'wait out a room change');
+  desk.want(ws,true,1501);
+  desk.hear(ws,{code:'old',number:'1234',ttl:120000},1502);
+  assert.ok(desk.want(ws,true,1503));
+  desk.want(ws,false,2000);
+  desk.hear(ws,{code:'late',number:'5678',ttl:120000},2001);
+  assert.equal(desk.want(ws,true,4000,true),null);
+  desk.want(ws,true,4016,true);
+  assert.deepEqual(sent,['pair','pair']);
+});
 
 const accounts = { 'phone-token': { sub: 'acct-jo', handle: 'jo' }, 'new-token': { sub: 'acct-new', handle: '' } };
 const verify = async (token) => {

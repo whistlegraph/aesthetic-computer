@@ -1,6 +1,7 @@
 import { ChatScroll } from './chat-scroll.mjs';
 import { tiktokPanel } from './tiktok-ui.mjs';
 import { streamWall } from './stream-wall.mjs';
+import { liveChannels } from './live-channels.mjs';
 import { createGibShop } from './gib-t.mjs';
 import { warning as swimWarning } from './midlife.mjs';
 import { commentVoice, externalChat } from './comment-voice.mjs';
@@ -139,6 +140,7 @@ import { ReleaseFollower, RejoinStatus, WorldCues, reloadInOutage } from './rele
 import { releaseNotice as initialNotice } from './release-notice.mjs';
 import { signalStrength, signalStep, signalCut, reconnectNotice } from './no-signal.mjs';
 import { createPairDesk, ff1Player, ff1Artwork, secondPlayer, localSeat, leaveSplit, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
+import { createPairVoice } from './pair-voice.mjs';
 import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
 // was fetched before the room could start at all, about 0.4 s of the way in
@@ -290,6 +292,8 @@ const playLabel = window.raxSteam ? gameLabel
 const trialLabel = 'Rax guest. WASD moves, mouse aims and Space jumps. On touch, drag the left stick to move and swipe right of it to look. Jump to bop other players. Both players need handles to score. Play the Whistlegraph obby, or press H or tap Get a handle for items and other games.';
 const guestLabels = {
   title: 'Rax gold eye. Scan the code under raX to log in.',
+  play: 'Rax gold eye. Tap Start to play as a guest or scan the code under raX to log in.',
+  trial: 'Rax guest. Move with the left stick, look with the right stick and jump with A. Hold Back and Start together for 1.5 seconds to return to the gold eye.',
   watch: 'Rax gold eye. Tap the gold eye, tap or click the world, press V, or tap Y on a controller to change view. Pinch to zoom. Tap the upper-left corner, press Escape or hold Start to ' + (window.raxSteam ? 'open the game menu.' : 'return to Prompt.'),
 };
 pagePointer.setAttribute('aria-hidden', 'true');
@@ -2525,6 +2529,9 @@ const joining = () => !addressVisit && seat < 0 && (performance.now() < joiningU
 let gate = null;
 // 📱 Signed out and looking on, a phone can sign this tab in (pair-desk.mjs).
 const pairDesk = createPairDesk();
+const pairVoice = createPairVoice(sfx);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pairVoice.clear(); });
+addEventListener('pagehide', pairVoice.clear);
 let gamepad;
 // FF1 can lose persistent storage during a refresh. Keep the two halves
 // together in the current seat's tab. Never combine two different owners.
@@ -2578,10 +2585,26 @@ function signOut() {
 const handleButton = document.getElementById('trial-handle');
 const handleCue = handleAlert(sfx);
 let trialBopped = false, guestPlay = false, accountUnlock = false;
-const wantsTrial = () => sheetOpen && !consoleMode && !ff1Player && !secondPlayer &&
+// A choice belongs to this view, including through a reconnect or a trip
+// to Prompt. A fresh TV always opens on the eye, even in split screen.
+let tvTrial = null;
+const trialPage = () => sheetOpen &&
   !query.has('film') && !addressVisit && !visitPaint && !visitGarden && !visitRack &&
   !window.raxSteam && !globalThis.liveSubjectSeat &&
   (room === STAGE || room === GIB_ROOM);
+// connect() can run before the first controller frame, or under Prompt.
+const wantsTrial = () => trialPage() && (tvTrial ?? (!consoleMode && !ff1Player && !secondPlayer &&
+  (room !== STAGE || !readGamepads(padBrowser()).some(p => p?.connected && p.id && p.axes.length >= 2))));
+const tvGuestBody = () => tvMode() && selfMember?.trial && !selfMember.signedIn && !selfMember.handle;
+function watchAsGuest() {
+  if (room === GIB_ROOM) setTimeout(() => travel(STAGE, false), 0);
+  else if (!send({type:'guest-watch'})) return;
+  tvTrial = false;
+  trialBopped = false;
+  handleCue.clear();
+  guestMode = 'orbit';
+  eyeZoom = 1;
+}
 function remindGuest(reason) {
   if (!selfMember?.trial || selfMember.handle) return false;
   if (!document.hidden) handleCue.remind(reason, performance.now());
@@ -2639,6 +2662,9 @@ function showSteamControl(bounds) {
 }
 let guestPair = null;
 const titleControls = () => guestInBowl() && tvMode() && sheetOpen && !globalThis.liveSubjectSeat;
+const canStartGuest = () => titleControls() && guestPlay && trialPage() && gate === 'account' &&
+  !selfMember?.signedIn && !selfMember?.trial && !down && !typing() && !steamQR &&
+  !guestPair?.userCode && !guestPair?.checking && !guestPair?.needsHandle;
 let joinURL = null; // (set once the world's shape is known, below: addressOf)
 let members = [], roomSpectators = 0;
 const wristFrames = new Map();
@@ -3409,6 +3435,11 @@ const send = (data) => {
   }
   return false;
 };
+// Both the guest title and the broadcast invitation use the room's signed
+// camera. The operator's private status and audience counts stay separate.
+const publicLive = (now = performance.now()) => room === STAGE && ws?.readyState === WebSocket.OPEN &&
+  tvEye && now - tvEye.at < 1200 ? liveChannels(tvEye.platforms) : null;
+if (globalThis.liveBadge) globalThis.raxLiveSign = () => publicLive()?.row;
 const broadcast = tiktokPanel({
   camera: () => tvEye && performance.now() - tvEye.at < 1200 ? tvEye.platforms : undefined,
   eligible: () => room === STAGE && seat >= 0 && selfMember?.signedIn && selfMember.seat === seat &&
@@ -4406,6 +4437,7 @@ function connect(adopt = null) {
     }
     if (data.type === 'seat-idle') {
       seatIdleAt = performance.now(); // (said on its own plate at the foot of the screen: view.mjs seatNotice)
+      if (tvGuestBody()) watchAsGuest();
       // Only an actual server expiry can release a shared bowl seat. Keep
       // the first pad's right to rejoin with A while another pad plays.
       if (ff1Player && !secondPlayer && room===STAGE && tvWindow().raxLocalSlots?.length>1)
@@ -8726,6 +8758,9 @@ function step(now, xr) {
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
   controller.latchable = false; // The rim sprints. L3 dashes.
   gamepad = controller.sample((down && !signal.shown) || xr || !sheetOpen ? [] : pads, padFocused);
+  // A shop sample or cabinet can own the sticks, but the guest can still
+  // give up the body with the same two-button hold.
+  const guestPad = tvGuestBody() ? gamepad : null;
   if (gibShop.pad(gamepad)) {
     // The D-pad operates the sample. Both sticks still belong to the room.
     const {fwd,right,lookX,lookY,density,densityHeld}=gamepad;
@@ -8768,8 +8803,11 @@ function step(now, xr) {
       }
       titleInput.bump = Math.max(0, 1 - (now-titleBumpAt)/320);
     }
-    const {startHeld,worldGlass,debug,debugProgress,fullscreen,fullProgress,density,densityHeld} = gamepad;
-    gamepad = {...neutralPad(),startHeld,worldGlass,debug,debugProgress,fullscreen,fullProgress,density,densityHeld};
+    const {start,startHeld,worldGlass,debug,debugProgress,fullscreen,fullProgress,density,densityHeld} = gamepad;
+    // Some browsers expose a pad for the first time on this press. Count
+    // even a single frame of Start, while keeping Back + Start consumed.
+    const firstStart = pressed === (1 << BUTTON.START) && !(padButtons & (1 << BUTTON.VIEW)) && !controller.both;
+    gamepad = {...neutralPad(),start,startHeld:startHeld || firstStart,worldGlass,debug,debugProgress,fullscreen,fullProgress,density,densityHeld};
   } else if (gardenActive || gardenReleasing) {
     // The cartridge owns both sticks. Consume View and the jukebox buttons here,
     // including its delayed release, before Rax can see a tap or double tap.
@@ -8911,7 +8949,7 @@ function step(now, xr) {
   if ((!sfx.ready && ((sticksNow && !sticksMoving) || (gamepad.startHeld && holds.start.since == null))) || gamepad.focus || gamepad.zoomClick || gamepad.use || gamepad.select || gamepad.jump || gamepad.prompt || gamepad.cancel || gamepad.start) void sfx.wake();
   sticksMoving = sticksNow;
   // ➡️ Right on the d-pad opens the $ (not while locked on, where it steps the lock, nor while typing); once open the d-pad moves in it.
-  // Tapping Start opens wrist history. Holding it leaves for the prompt.
+  // Resolve Start on release so holding it never also takes a guest seat.
   {
     const h = holdTap(holds.start, gamepad.startHeld, now, HOLD_MS.leave);
     startProgress = h.since == null ? +h.fired : (now-h.since)/HOLD_MS.leave;
@@ -8919,7 +8957,10 @@ function step(now, xr) {
       if (sheetOpen && !blueprint) sfx.promptDing();
       leave();
     }
-    else if (gamepad.start && h.tap && !dock && !prompt.open && !radial.open) { toggleWristPage('history'); }
+    else if (gamepad.start && h.tap && !dock && !prompt.open && !radial.open) {
+      if (!titlePad) toggleWristPage('history');
+      else if (canStartGuest() && send({type:'guest-play'})) tvTrial = true;
+    }
   }
   const riding = seat >= 0 && hasCar() && inCar(player);
   if (gamepad.dright && !dock && !lockOn && !prompt.open && !radial.open) { toggleWristPage('history'); }
@@ -8979,8 +9020,8 @@ function step(now, xr) {
   if (debugStep < 0) debugLabel = statsShown ? 'hide debug' : 'show debug';
   // 🖥️ A + B + X + Y held is full screen (controller.mjs), on the same meter and clicks.
   if (debugStep < 0) fullLabel = document.fullscreenElement || document.webkitFullscreenElement ? 'leave full screen' : 'full screen';
-  // 🚪 Back + Start held signs this view's player out (signOut, above), on the same meter and clicks. Nobody signed in: nothing shows, and nothing happens.
-  const debugHold = gamepad.signOutProgress != null && selfMember?.handle ? { label: 'log out', progress: gamepad.signOutProgress, chord: '([BACK] + [START])' }
+  const exitPad = guestPad || gamepad;
+  const debugHold = exitPad.signOutProgress != null && (guestPad || selfMember?.handle) ? { label: guestPad ? 'title' : 'log out', progress: exitPad.signOutProgress, chord: '([BACK] + [START])' }
     : gamepad.debugProgress != null ? { label: debugLabel, progress: gamepad.debugProgress }
     : gamepad.fullProgress != null ? { label: fullLabel, progress: gamepad.fullProgress } : null;
   const nextDebugStep = debugHold ? Math.floor(debugHold.progress * 5) : -1;
@@ -8991,7 +9032,10 @@ function step(now, xr) {
   }
   debugStep = nextDebugStep;
   if (gamepad.debug) toggleStats();
-  if (gamepad.signOut) signOut();
+  if (exitPad.signOut) {
+    if (guestPad) watchAsGuest();
+    else signOut();
+  }
   if (wristEntry) {
     if (down || xr || dock || radial.open || typing() || !player?.alive || player.bike || !sheetOpen || !padFocused) wristEntry = null;
     else if (gamepad.cancel) { wristEntry = null; gamepad.cancel = false; }
@@ -9534,7 +9578,10 @@ function step(now, xr) {
     hopping=null;
   }
   if (guestMode==='nopaint' || guestMode==='jukebox') ghostOf=-1;
-  guestPair = pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen);
+  // A trial waiting for a seat has already given up its QR. Once the
+  // guest returns to the eye we know this isn't a gate between rooms.
+  const needsPair = seat < 0 && !selfMember?.trial && gate === 'account' && !held && !film && sheetOpen;
+  guestPair = pairDesk.want(ws, needsPair, now, tvTrial === false && room === STAGE);
   const tvOrbit = bowlGuest && guestMode === 'orbit' && titleControls() && !steamQR && !guestPair?.userCode && !guestPair?.checking;
   const walker = tvGuest(now, tvOrbit ? ghostOf : -1, members, snapshot?.players);
   if (walker >= 0 && walker !== ghostOf) {
@@ -10922,6 +10969,7 @@ function step(now, xr) {
       }
     }
   }
+  let pairShown = false, readPair = false;
   const scene = {
     departures: exits,
     broadcast: broadcast.read(),
@@ -11036,10 +11084,18 @@ function step(now, xr) {
       ? handleCue.read(now, !!dock) : null,
     gate: seat < 0 ? gate : null,
     pair: guestPair,
+    onPairCode: letters => {
+      pairShown = true;
+      readPair = !voxLine && !updateVoice && !micVox && !document.hidden && !signal.shown;
+      return readPair ? pairVoice.read(letters, guestPair.until, now, ff1Player && tvWindow(), localSeat) : -1;
+    },
     tvMode: tvMode(),
     tvWall: wallTold && wallTold === ws && wallAsked === ws ? wall.read(chatLog, now, tvEye && now - tvEye.at < 1200 ? tvEye.platforms : null) : null,
     titleInput: attract ? null : titleInput,
     guestLogin: !attract && bowlGuest && !selfMember?.handle && !globalThis.liveSubjectSeat && tvMode() ? 'title' : null,
+    guestStart: !attract && canStartGuest(),
+    guestLive: guestPair && !selfMember?.signedIn && !attract && !typing() && !steamQR &&
+      !guestPair.checking && !guestPair.userCode && !guestPair.needsHandle ? publicLive(now) : null,
     guestHint: guestControls() ? guestViewHint(pointerSource) : null,
     mirrorHint: ownMirror >= 0 && useMirror && !typing() && !radial.open && !deckOut() && !dock &&
       mirrorViewHint(pointerSource, holdMeter?.label === 'body' && holdMeter.progress === 1),
@@ -11317,6 +11373,7 @@ function step(now, xr) {
     scene.marquee = laklok.display;
   } else gibShop.show(null);
   view.render(scene);
+  if (!readPair) pairVoice.clear();
   const steamControl = scene.steamMode && view.steamBounds();
   showSteamControl(steamControl);
   const handleControl = scene.trial && view.handleBounds();
@@ -11331,9 +11388,12 @@ function step(now, xr) {
   const steamLabel = steamControl?.mode === 'scan' ? 'Scan for raX on Steam. Press B to return to sign-in.' : '';
   const shopLabel = gibShop.label;
   const label = attract ? 'raX TV. Press a button or move a stick to show sign-in.' :
+    pairShown ? guestPair.userCode ? 'Check the sign-in code on your phone before continuing.' :
+      'Enter the four-digit sign-in code on your phone.' :
     (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || (!scene.bare && (scene.mirrorHint?.label ||
-    guestLabels[watching ? 'watch' : scene.guestLogin])) || (scene.trial ? trialLabel : playLabel);
-  if (canvas.ariaLabel !== label) canvas.ariaLabel = label;
+    guestLabels[watching ? 'watch' : scene.guestStart ? 'play' : scene.guestLogin])) || (scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : playLabel);
+  const description = scene.guestLive && !scene.bare ? label + ' ' + scene.guestLive.label : label;
+  if (canvas.ariaLabel !== description) canvas.ariaLabel = description;
   if (bootCover && ((connected && snapshot) || signal.shown)) {
     bootCover = false;
     requestAnimationFrame(()=>document.documentElement.classList.add('rax-ready'));
@@ -11404,6 +11464,7 @@ function changeSheet(open, live = false) {
   if (!open || opening) setFreeCursor(false);
   if (!open) {
     sheetShown = false;
+    pairVoice.clear();
     handleCue.clear();
     showHandleControl(null);
     clearLogin();
