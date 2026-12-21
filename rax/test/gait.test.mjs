@@ -232,9 +232,9 @@ function atEdge(p, seconds=2, hz=60, reduced=false) {
   for(let i=0;i<hz*2;i++) edgeIdle(g,p,i/hz*1000,i/hz,1,true,reduced);
   return edgeIdle(g,p,2000,seconds,1,true,reduced);
 }
-function wrist(e, shoulder, side=1) {
+function wrist(e, shoulder, side=1, whole=true) {
   const to = [0,0,0];
-  edgeArm(e,side,to,[0,0,-1],shoulder,{x:0,z:1},{x:-1,z:0},true);
+  edgeArm(e,side,to,[0,0,-1],shoulder,{x:0,z:1},{x:-1,z:0},whole);
   assert.ok(Math.hypot(...to.map((v,i)=>v-shoulder[i])) < .58);
   return to;
 }
@@ -254,10 +254,18 @@ test('the lip has a lookout, a low brace and a prone chin prop on the room clock
   assert.ok(wrist(flat,[0,0,0],-1)[2]<.1);
 });
 
+test('the bowl lookout keeps the right hand down in first person', () => {
+  for (const reduced of [false,true]) {
+    const edge = atEdge(lip,2,60,reduced);
+    const shoulder = [-.27,lip.y-.43,lip.z];
+    assert.ok(wrist(edge,shoulder,1,false)[1] < shoulder[1]-.4);
+  }
+});
+
 test('both hands find the rail, then one drops to the middle bar when ducking', () => {
-  for(const crouchT of [0,1]) for(const side of [-1,1]) {
+  for(const whole of [false,true]) for(const crouchT of [0,1]) for(const side of [-1,1]) {
     const p = {...lip,z:WALK.railAt-.4,crouchT,y:lip.y-crouchT*.5};
-    const [x,y,z] = wrist(atEdge(p),[-side*.27,p.y-.43,p.z+.12],side);
+    const [x,y,z] = wrist(atEdge(p),[-side*.27,p.y-.43,p.z+.12],side,whole);
     assert.ok(Math.abs(Math.hypot(x,z)-WALK.railAt)<1e-6);
     const height = crouchT && side<0 ? .525 : WALK.rail;
     assert.ok(Math.abs(y-WALK.y-height-.047)<1e-6);

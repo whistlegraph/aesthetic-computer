@@ -188,10 +188,12 @@ export function edgeIdle(g, p, now, seconds, seat, free, reduced = false) {
 export function edgeArm(e, side, to, pole, shoulder, ahead, right, whole) {
   const {w,rail,up,low,prone,sway,scan} = e;
   const lead = side === 1;
-  const forward = (lead ? .32 : .09)*up + (lead ? .36 : .20)*low + (lead ? .23 : .07)*prone;
-  const rise = (lead ? .30 : -.46)*up + (lead ? -.17 : -.41)*low +
+  // Shading the eyes puts the glove in the first-person camera.
+  const shieldEyes = whole && lead;
+  const forward = (shieldEyes ? .32 : .09)*up + (lead ? .36 : .20)*low + (lead ? .23 : .07)*prone;
+  const rise = (shieldEyes ? .30 : -.46)*up + (lead ? -.17 : -.41)*low +
     (lead ? .32 + .052*sway : .18)*prone;
-  const outside = (lead ? -.19+.05*scan : .09)*up + (lead ? .04 : -.10)*low + (lead ? .07 : -.16)*prone;
+  const outside = (shieldEyes ? -.19+.05*scan : .09)*up + (lead ? .04 : -.10)*low + (lead ? .07 : -.16)*prone;
   const r = Math.hypot(shoulder[0],shoulder[2]);
   const distance = Math.abs(WALK.railAt-r);
   const contact = rail ? Math.max(0,Math.min(1,(.49-distance)/.12))*(1-prone) : 0;
