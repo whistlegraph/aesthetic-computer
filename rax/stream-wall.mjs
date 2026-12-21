@@ -1,17 +1,17 @@
 import { liveBadges } from './tiktok-ui.mjs';
+import { studioPlatforms } from './studio-platforms.mjs';
 
 // 📺 A TV nobody is signed in to keeps the room's chat and the live show's
 // public comments on its title and through attract mode, beside each live
 // service's audience. Text only: comments are heard at player seats.
 export const WALL_LINES = 6, WALL_MS = 60000;
-const services = ['tiktok', 'youtube', 'twitch'];
 
 // The room relays the signed station's latest counts, or null once they end.
 // A missing count stays distinct from an actual zero.
 export function wallCounts(studio) {
   if (!studio || typeof studio !== 'object' || Array.isArray(studio)) return null;
   const counts = {};
-  for (const name of services) {
+  for (const name of studioPlatforms) {
     if (!Object.hasOwn(studio, name)) continue;
     const n = studio[name];
     counts[name] = Number.isInteger(n) && n >= 0 && n < 1e9 ? n : null;

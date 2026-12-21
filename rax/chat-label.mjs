@@ -2,6 +2,7 @@ import { handleInk, INK, PAPER, ASK_MARK, askFaces, smallGlyphs, smallWidth } fr
 import { Ask } from './ask-word.mjs';
 import { symbolSquares } from './symbols.mjs';
 import { commentProfile } from './comment-voice.mjs';
+import { externalChat, viewerLabel } from './studio-platforms.mjs';
 
 const segmenter = Intl.Segmenter && new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const layouts = new WeakMap();
@@ -30,8 +31,8 @@ function cells(s, matrix) {
 export function chatLayout(line, columns, compact = false) {
   const saved = layouts.get(line);
   if (saved?.columns === columns && saved.compact === compact) return saved;
-  const platform = ['tiktok','youtube','twitch'].includes(line.source) ? line.source : null;
-  const title = platform ? (line.name || '@viewer').replace(/^(TikTok|YouTube|Twitch) /, '') :
+  const platform = externalChat(line.source) ? line.source : null;
+  const title = platform ? viewerLabel(platform, line.name || '@viewer') :
     line.handle ? '@' + line.handle : line.name || 'guest ' + (line.seat + 1);
   const stamp = clock(line.receivedAt, columns >= 17);
   const matrix = !!stamp, pitch = matrix ? 1 : 6, space = matrix ? 3 : 1;
@@ -89,7 +90,7 @@ export function chatLayout(line, columns, compact = false) {
 }
 
 export function chatColors(line, members) {
-  if (['tiktok','youtube','twitch'].includes(line.source) || !line.handle) return null;
+  if (externalChat(line.source) || !line.handle) return null;
   if (line.colors?.length) return line.colors;
   // Partition chat can arrive without colors. A seat may have changed owners.
   return members.find(m => m.handle?.toLowerCase() === line.handle.toLowerCase())?.colors || [];

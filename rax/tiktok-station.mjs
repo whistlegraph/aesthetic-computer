@@ -1,5 +1,6 @@
 import { randomBytes, verify } from 'node:crypto';
 import { keepsSeat } from './room.mjs';
+import { externalChat } from './studio-platforms.mjs';
 
 // The operator connection never joins a room. It learns one bit about the
 // owner and sends a small, private status back to the screen holding the body.
@@ -21,7 +22,7 @@ export function tvReport(data) {
     // Presence means a confirmed public channel. A missing measurement is
     // distinct from an actual zero. Never forward provider objects.
     for (const [name, count] of Object.entries(data.studio)) {
-      if (!['tiktok','youtube','twitch'].includes(name) ||
+      if (!externalChat(name) ||
           (count !== null && (!Number.isInteger(count) || count < 0 || count > 999999999))) return;
       report.studio[name] = count;
     }

@@ -1,7 +1,6 @@
 import { randomBytes, verify } from 'node:crypto';
 import { viewerName } from './tiktok-chat.mjs';
-
-const platforms = new Map([['tiktok', 'TikTok'], ['youtube', 'YouTube'], ['twitch', 'Twitch']]);
+import { externalChat, studioNames } from './studio-platforms.mjs';
 
 // A reader authenticates separately from the physical eye. It can never
 // move the camera, claim a seat, issue commands, or speak as an AC user.
@@ -25,9 +24,9 @@ export function studioReader({room, ws, keys, send, speak, fresh, now = Date.now
     send(ws, { type:'studio-ready' });
   }
   async function comment(data) {
-    const source = data.source, name = platforms.get(source);
+    const source = data.source;
     const eye = room.tvEye?.ws;
-    if (!name || !current(eye, source) || now() < next ||
+    if (!externalChat(source) || !current(eye, source) || now() < next ||
         typeof data.user !== 'string' || typeof data.text !== 'string' ||
         data.user.length > 128 || data.text.length > 280) return;
     const user = viewerName(data.user);
@@ -35,7 +34,7 @@ export function studioReader({room, ws, keys, send, speak, fresh, now = Date.now
     if (!user || !text || (data.join && (source !== 'tiktok' || text !== '+1 👋'))) return;
     next = now() + 700;
     if (!fresh(source + ':' + user, text, now())) return;
-    const message = { type:'said', source, studio:true, seat:-1, name:name + ' @' + user, text };
+    const message = { type:'said', source, studio:true, seat:-1, name:studioNames[source] + ' @' + user, text };
     // Use Rax's local stock voice with the same audience as the text.
     // The reader can never nominate its own audio, player ID or role.
     if (await speak(room, message, () => current(eye, source))) send(ws, {type:'studio-receipt',source});

@@ -27,7 +27,7 @@ try {
   await page.goto('http://'+host+'/~origin?debug',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>window.raxDebug?.().seat>=0);
   await page.locator('#game').evaluate(el=>el.setAttribute('data-inspect-hud',''));
-  let studio={tiktok:12,youtube:0,twitch:3};
+  let studio={tiktok:12,youtube:0,twitch:3,instagram:1};
   async function chat() {
     const room=app.rooms.get('origin');
     const host=[...room.sessions.values()].find(m=>m.handle==='jeffrey' && m.seat>=0);
@@ -36,6 +36,7 @@ try {
       ['tiktok','TikTok @luna','Can you do a kickflip?'],
       ['youtube','YouTube @sky','Nice landing!'],
       ['twitch','Twitch @bird','Try the blue ramp 🛹'],
+      ['instagram','Instagram @ink','Love the new colors!'],
     ]) {
       room.send(host.ws,{type:'said',source,studio:true,seat:-1,name,text});
     }
@@ -53,13 +54,14 @@ try {
   });
   for (const [width,height,tiktok] of [[1280,720,12],[390,800,7],[320,568,12345]]) {
     await page.setViewportSize({width,height});
-    studio={tiktok,youtube:0,twitch:width<390 ? null : 3};
+    studio={tiktok,youtube:0,twitch:width<390 ? null : 3,instagram:width<390 ? null : 1};
     await page.waitForFunction(count=>document.querySelector('#rax-broadcast').textContent.includes('TikTok '+count+' viewers')
       && document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id==='studio'),tiktok,{timeout:12000});
     if (width===1280) await chat();
     await page.waitForTimeout(300);
     const label=await page.locator('#rax-broadcast').textContent();
     assert.ok(label.includes('YouTube 0 viewers'));
+    assert.ok(label.includes(width<390 ? 'Instagram viewer count unavailable' : 'Instagram 1 viewer'));
     assert.ok(label.includes(width<390 ? 'Twitch viewer count unavailable' : 'Twitch 3 viewers'));
     const {card,grid,overlaps}=await page.locator('#game').evaluate(el=>{
       const {grid,hudRegions}=el.raxStats;

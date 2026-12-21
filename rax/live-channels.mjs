@@ -1,13 +1,15 @@
 import { model, smallWidth } from './paint.mjs';
 import { symbolSquares } from './symbols.mjs';
+import { studioNames } from './studio-platforms.mjs';
 
 // The public destinations in toolchain/tv/rax-live/wall/layout.mjs share
 // one handle. Only confirmed names from the room's camera reach the sign.
 const handle = '@whistlegraph';
 const services = [
-  ['tiktok', 'TikTok', 0x8dffef],
-  ['twitch', 'Twitch', 0xd9beff],
-  ['youtube', 'YouTube', 0xffb9c6],
+  ['tiktok', studioNames.tiktok, 0x8dffef],
+  ['twitch', studioNames.twitch, 0xd9beff],
+  ['youtube', studioNames.youtube, 0xffb9c6],
+  ['instagram', studioNames.instagram, 0xff9bd1],
 ];
 const cache = new Map();
 export function liveChannels(platforms) {
@@ -27,6 +29,7 @@ export function liveChannels(platforms) {
 function sign(channels, layout) {
   const stacked = layout === 'stack', icons = layout === 'compact';
   const line = icons ? 16*channels.length-6 : channels.reduce((n,[,name])=>n + 13 + smallWidth(name) + 6,-6);
+  const listWidth = Math.max(...channels.map(([, name]) => 13 + smallWidth(name)));
   const header = 27 + smallWidth(handle);
   const w = 8 + (stacked ? smallWidth(handle) : Math.max(header,line));
   const h = stacked ? 28 + 12 * channels.length : 29;
@@ -38,7 +41,7 @@ function sign(channels, layout) {
     rect(start,0,flag,12,0xbd1747);
     text('LIVE',start + Math.floor((flag-smallWidth('LIVE'))/2),3,white);
     text(handle,stacked ? 4 : start+27,stacked ? 15 : 3,white);
-    let x = stacked ? Math.floor((w-40)/2) : Math.floor((w-line)/2), y = stacked ? 26 : 15;
+    let x = stacked ? Math.floor((w-listWidth)/2) : Math.floor((w-line)/2), y = stacked ? 26 : 15;
     for (const [key,name,ink] of channels) {
       symbolSquares(key,white,(dx,dy,color)=>rect(x+dx,y+dy,1,1,color));
       if (!icons) text(name,x+13,y+2,ink);

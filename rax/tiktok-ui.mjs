@@ -1,3 +1,5 @@
+import { studioNames } from './studio-platforms.mjs';
+
 // Keep status and controls out of the room chat and the spectator camera.
 const labels = new Map(Object.entries({
   offline: 'offline', armed: 'auto', paused: 'paused', test: 'test ready',
@@ -52,7 +54,7 @@ export function tiktokBadge(phase, chat, gpu, quality) {
     left:center ? gpu.remaining : undefined, detail:'RTX 4000  ' + price };
 }
 
-const platforms = [['tiktok','TikTok'], ['youtube','YouTube'], ['twitch','Twitch']];
+const platforms = Object.entries(studioNames);
 export function liveBadges(studio) {
   const channels = [];
   for (const [platform, name] of platforms) {

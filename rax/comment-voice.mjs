@@ -1,4 +1,5 @@
-export const externalChat = source => ['tiktok', 'youtube', 'twitch'].includes(source);
+import { externalChat, viewerLabel } from './studio-platforms.mjs';
+export { externalChat };
 
 // A camera label is a tag, never an AC account or a personal voice selector.
 // Derive the same stock timbre when the viewer returns, without a user table.
@@ -18,7 +19,8 @@ export function commentLine(message) {
   // Skip join notices, links, markup, control sequences and repeated spam.
   if (text.length > 140 || !/\p{L}/u.test(text) ||
       /^[\/!]|https?:|www\.|\w+\.\w{2,}|[\p{C}<>\[\]]|(.)\1{5,}/iu.test(text)) return null;
-  const name = String(message.name || '').replace(/^(?:TikTok|YouTube|Twitch) @/, '').normalize('NFKC').slice(0, 64);
+  const label = viewerLabel(message.source, String(message.name || ''));
+  const name = (externalChat(message.source) ? label.replace(/^@/, '') : label).normalize('NFKC').slice(0, 64);
   const tag = name.replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || (name && 'Viewer');
   return { name, tag, text, ...commentProfile(name) };
 }

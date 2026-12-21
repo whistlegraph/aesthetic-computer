@@ -12,8 +12,8 @@ import { ChatScroll } from "../chat-scroll.mjs";
 import { SYMBOLS } from "../symbols.mjs";
 import { streamWall, wallCounts, WALL_LINES, WALL_MS } from "../stream-wall.mjs";
 
-const platforms=["tiktok","youtube","twitch"];
-const names=["TikTok","YouTube","Twitch"];
+const platforms=["tiktok","youtube","twitch","instagram"];
+const names=["TikTok","YouTube","Twitch","Instagram"];
 
 test("studio identity is separate from the eye and chat is audible only at player seats", {timeout:16000}, async () => {
   const {publicKey,privateKey}=generateKeyPairSync("ed25519");
@@ -56,17 +56,21 @@ test("studio identity is separate from the eye and chat is audible only at playe
     assert.equal(impostor["studio-ready"],undefined);
     const row={type:"studio-comment",source:"twitch",user:"@guest",text:"a fresh line",seat:0,handle:"jeffrey"};
     reader.send(row);
-    const pose={type:"tv-eye",pose:[0,2,4,180,0],platforms};
+    const pose={type:"tv-eye",pose:[0,2,4,180,0],platforms:platforms.slice(0,3)};
     eye.send({...pose,proof:prove("tiktok",eye.welcome.cameraChallenge)});
     tick=setInterval(()=>eye.send(pose),150);
     await until(()=>guest.beyond?.tvPlatforms?.length===3);
-    assert.deepEqual(guest.beyond.tvPlatforms,platforms);
-    reader.send({...row,source:"instagram"});
+    assert.deepEqual(guest.beyond.tvPlatforms,platforms.slice(0,3));
+    reader.send({...row,source:"instagram"}); // The signed eye has not confirmed it yet.
+    reader.send({...row,source:"constructor"});
     impostor.send(row);
     guest.send(row);
     eye.send(row);
     await delay(140);
     assert.equal(player.rows.length,0);
+    pose.platforms=platforms;
+    await until(()=>guest.beyond?.tvPlatforms?.includes("instagram"));
+    reader.send({...row,source:"instagram",join:true,text:"+1 👋"});
     for (const [index,source] of platforms.entries()) {
       if (index) await delay(770);
       reader.send({...row,source});
@@ -79,7 +83,7 @@ test("studio identity is separate from the eye and chat is audible only at playe
     assert.deepEqual(reader.receipts,platforms);
     await delay(770);
     reader.send({...row,user:"p.h.4.g.0.t",text:"hey Ph4G07"});
-    await until(()=>player.rows.length===4 && other.rows.length===4);
+    await until(()=>player.rows.length===5 && other.rows.length===5);
     assert.equal(player.rows.at(-1).name,"Twitch @___________");
     assert.equal(player.rows.at(-1).text,"hey ______");
     assert.deepEqual(player.rows,other.rows);
@@ -90,7 +94,7 @@ test("studio identity is separate from the eye and chat is audible only at playe
     await delay(750);
     reader.send({...row,text:"after camera left"});
     await delay(100);
-    assert.equal(player.rows.length,4);
+    assert.equal(player.rows.length,5);
   } finally {
     clearInterval(tick);
     for (const {ws} of peers) ws.close();
@@ -98,7 +102,7 @@ test("studio identity is separate from the eye and chat is audible only at playe
   }
 });
 
-test("three source marks with one label each, silent arrivals and ordered speech",async()=>{
+test("four source marks with one label each, silent arrivals and ordered speech",async()=>{
   const spoken=[],scroll=new ChatScroll();
   const voice=commentVoice({SpeechSynthesisUtterance:class {constructor(t){this.text=t;}},
     speechSynthesis:{getVoices:()=>[{lang:"en",localService:true}],speak:l=>spoken.push(l),cancel(){}}});
@@ -109,19 +113,19 @@ test("three source marks with one label each, silent arrivals and ordered speech
     assert.equal(layout.name.map(g=>g.ch).join(""),"@guest");
     const inks=new Set();
     drawChatLabel({unit:1,rect:(x,y,z,w,h,ink)=>inks.add(ink),text(){}},layout,null,0,0);
-    assert.ok(inks.has([0x41f8f9,0xff5a5f,0x9146ff][i]));
+    assert.ok(inks.has([0x41f8f9,0xff5a5f,0x9146ff,0xff78c8][i]));
     assert.ok(SYMBOLS[source].every(r=>r.length===10));
     scroll.push(row,true);
     for (const text of ["+1 👋","https://example.com","/voice on"]) voice.say({...row,text},1);
     voice.say(row,1);
   }
   assert.equal(spoken.length,1);
-  for(let i=0;i<3;i++) {
+  for(let i=0;i<platforms.length;i++) {
     assert.equal(spoken[i]?.text,"guest says, channel "+i);
     spoken[i].onend();
     await delay(60);
   }
-  assert.equal(spoken.length,3);
+  assert.equal(spoken.length,platforms.length);
   scroll.muteComments();
   assert.equal(scroll.recent.length,0);
 });
@@ -167,7 +171,7 @@ test("a signed-out TV wall shows stream chat and counts, silently; cameras, film
     await until(()=>wall.audience.length===1);
     assert.equal(wall.audience[0],null);
     // The signed station's counts reach the wall when they change, not every report.
-    let studio={tiktok:1234,twitch:null};
+    let studio={tiktok:1234,twitch:null,instagram:7};
     station=new WebSocket(host+"/tv");
     station.on("message",raw=>{
       const m=JSON.parse(raw);
@@ -175,7 +179,7 @@ test("a signed-out TV wall shows stream chat and counts, silently; cameras, film
       else if (m.type==="tv-presence") station.send(JSON.stringify({type:"tv-status",phase:"live",chat:"incoming",studio}));
     });
     await until(()=>wall.audience.at(-1)?.tiktok===1234);
-    assert.deepEqual(wall.audience.at(-1),{tiktok:1234,twitch:null});
+    assert.deepEqual(wall.audience.at(-1),{tiktok:1234,twitch:null,instagram:7});
     studio={tiktok:1300,twitch:7};
     await until(()=>wall.audience.at(-1)?.twitch===7);
     const heard=wall.audience.length;
@@ -224,16 +228,16 @@ test("a signed-out TV wall shows stream chat and counts, silently; cameras, film
 
 test("the wall keeps one object until a line or count changes, and falls back to the camera's services", () => {
   assert.equal(wallCounts([1]),null);
-  assert.deepEqual(wallCounts({tiktok:3,twitch:-1,instagram:9}),{tiktok:3,twitch:null});
+  assert.deepEqual(wallCounts({tiktok:3,twitch:-1,instagram:9,other:2}),{tiktok:3,twitch:null,instagram:9});
   const wall=streamWall(), log=[];
   assert.equal(wall.read(log,0,null),null);
   const camera=wall.read(log,0,["tiktok","instagram"]);
-  assert.deepEqual(camera.channels.map(c=>[c.platform,c.value]),[["tiktok",null]]);
+  assert.deepEqual(camera.channels.map(c=>[c.platform,c.value]),[["tiktok",null],["instagram",null]]);
   wall.audience({tiktok:5});
   assert.deepEqual(wall.read(log,0,["tiktok","twitch"]).channels.map(c=>[c.platform,c.value]),[["tiktok","5"],["twitch",null]]);
-  wall.audience({tiktok:12,youtube:0,twitch:3});
+  wall.audience({tiktok:12,youtube:0,twitch:3,instagram:2});
   const counted=wall.read(log,0,["tiktok"]);
-  assert.deepEqual(counted.channels.map(c=>c.value),["12","0","3"]);
+  assert.deepEqual(counted.channels.map(c=>c.value),["12","0","3","2"]);
   for (let i=0;i<WALL_LINES+2;i++) log.push({at:i*1000,source:"tiktok",name:"TikTok @v"+i,text:"line "+i,seat:-1});
   const full=wall.read(log,8000,null);
   assert.equal(full.lines.length,WALL_LINES);

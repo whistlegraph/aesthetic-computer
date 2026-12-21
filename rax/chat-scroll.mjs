@@ -1,4 +1,5 @@
 import { chatLayout } from './chat-label.mjs';
+import { externalChat } from './studio-platforms.mjs';
 
 // The last eight messages carry playback state and transient notices. Only
 // received chat ages into scrollback. Nothing is sent or written to storage.
@@ -29,7 +30,7 @@ export class ChatScroll {
   muteComments() {
     for (const group of [this.older, this.recent]) {
       let kept = 0;
-      for (const line of group) if (!['tiktok','youtube','twitch'].includes(line.source)) group[kept++] = line;
+      for (const line of group) if (!externalChat(line.source)) group[kept++] = line;
       group.length = kept;
     }
     this.end();

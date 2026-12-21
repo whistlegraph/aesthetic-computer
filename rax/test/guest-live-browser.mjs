@@ -44,14 +44,14 @@ try {
     if (packet.type==='welcome') resolve(packet);
   }));
   const proof=sign(null,Buffer.from('rax:tiktok:'+welcome.cameraChallenge),privateKey).toString('base64');
-  let platforms=['youtube','tiktok','twitch','unknown'];
+  let platforms=['youtube','tiktok','twitch','instagram','unknown'];
   const send=proof=>camera.send(JSON.stringify({type:'tv-eye',pose:[1,3,-2,45,-15],proof,platforms}));
   send(proof);
   timer=setInterval(()=>send(),250);
   await page.waitForFunction(()=>region('guest-live'));
   assert.deepEqual(await fixed(),anchors);
   const label=()=>page.locator('#game').getAttribute('aria-label');
-  assert.match(await label(),/@whistlegraph is live on TikTok, Twitch, YouTube/);
+  assert.match(await label(),/@whistlegraph is live on TikTok, Twitch, YouTube, Instagram/);
   await shot(page,'live-title');
 
   // A confirmation owns the sign-in screen until it clears.
@@ -91,6 +91,7 @@ try {
     return false;
   };
   await tv.waitForFunction(hasRow);
+  assert.ok(await tv.evaluate(()=>window.raxLiveSign().w <= document.getElementById('live-badge').width));
   const showing=await badge.boundingBox();
   const height=await badge.evaluate(c=>c.height);
   await shot(tv,'live-call');

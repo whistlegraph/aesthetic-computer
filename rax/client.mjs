@@ -3439,7 +3439,12 @@ const send = (data) => {
 // camera. The operator's private status and audience counts stay separate.
 const publicLive = (now = performance.now()) => room === STAGE && ws?.readyState === WebSocket.OPEN &&
   tvEye && now - tvEye.at < 1200 ? liveChannels(tvEye.platforms) : null;
-if (globalThis.liveBadge) globalThis.raxLiveSign = () => publicLive()?.row;
+// Existing camera overlays have 160 pixels beside the QR margin. Use the
+// compact marks if the four channel names would hide the entire sign.
+if (globalThis.liveBadge) globalThis.raxLiveSign = (width = 160) => {
+  const live = publicLive();
+  return live && (live.row.w <= width ? live.row : live.compact);
+};
 const broadcast = tiktokPanel({
   camera: () => tvEye && performance.now() - tvEye.at < 1200 ? tvEye.platforms : undefined,
   eligible: () => room === STAGE && seat >= 0 && selfMember?.signedIn && selfMember.seat === seat &&

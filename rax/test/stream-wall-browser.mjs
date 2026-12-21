@@ -53,7 +53,7 @@ try {
   const regions = () => page.evaluate(() => document.querySelector('#game').raxStats?.hudRegions?.map(r => r.id) ?? []);
 
   station = new WebSocket('ws://' + host + '/tv');
-  let studio = { tiktok:1234, twitch:56 };
+  let studio = { tiktok:1234, twitch:56, instagram:17 };
   station.on('message', raw => {
     const m = JSON.parse(raw);
     if (m.type === 'tv-challenge') station.send(JSON.stringify({ type:'tv-auth', proof:prove('tv-control', m.nonce) }));
@@ -63,18 +63,19 @@ try {
   const [reader, eye] = await Promise.all([connect(query + '&camera=studio-chat'), connect(query + '&camera=tiktok')]);
   reader.send({ type:'studio-proof', proof:prove('studio-chat', reader.welcome.studioChallenge) });
   await until(() => reader['studio-ready']);
-  const pose = { type:'tv-eye', pose:[0, 9, -14, 0, -30], platforms:['tiktok', 'twitch'] };
+  const pose = { type:'tv-eye', pose:[0, 9, -14, 0, -30], platforms:['tiktok', 'twitch', 'instagram'] };
   eye.send({ ...pose, proof:prove('tiktok', eye.welcome.cameraChallenge) });
   tick = setInterval(() => eye.send(pose), 150);
   // With nobody playing, the stream's comments reach the wall, and only the wall.
   for (const [source, user, text] of [['tiktok', 'luna', 'can you do a kickflip?'], ['twitch', 'fern', 'the bowl looks so good tonight 🌙'],
-    ['tiktok', 'moss_44', 'hello from Tokyo']]) {
+    ['instagram', 'moss_44', 'hello from Tokyo']]) {
     await delay(760);
     reader.send({ type:'studio-comment', source, user, text });
   }
   await until(() => reader.receipts === 3);
   await until(async () => (await regions()).includes('stream-wall'));
-  await until(() => frames.filter(f => f.type === 'said').length === 3 && frames.some(f => f.type === 'stream-audience' && f.studio?.twitch === 56));
+  await until(() => frames.filter(f => f.type === 'said').length === 3 && frames.some(f => f.type === 'stream-audience' && f.studio?.twitch === 56 && f.studio?.instagram === 17));
+  assert.ok(frames.some(f => f.type === 'said' && f.source === 'instagram' && f.name === 'Instagram @moss_44'));
   // Any input brings the title back from attract mode. The wall stays.
   const title = async name => {
     await page.evaluate(() => dispatchEvent(new Event('focus')));

@@ -129,7 +129,7 @@ stops when the code leaves the screen. Split-screen confirmations take
 turns. The idle QR stays quiet.
 
 When @whistlegraph is live, the signed-out title and the broadcast's
-periodic invitation show which of TikTok, Twitch and YouTube are live.
+periodic invitation show which of TikTok, Twitch, YouTube and Instagram are live.
 The sign disappears when the camera stops reporting.
 
 After 12 idle seconds on the TV guest title, the sign-in card clears for
@@ -848,8 +848,9 @@ camera, chat and controls.
 
 A TV that nobody is signed in to shows the show on its title and in attract
 mode. One tile for each live service gives its viewer count. Under the tiles
-is the latest chat, newest at the foot. Room chat and Studio comments share
-the column, and each comment has its service's mark. The column is at the
+is the latest chat, newest at the foot. Studio accepts TikTok, YouTube, Twitch
+and Instagram comments while the signed camera confirms that service is live.
+Each Studio comment carries its service's mark. The column is at the
 bottom left, beside the title and above the footer, in the same place in both
 modes. A line stays for one minute. The column shows six lines at most.
 
@@ -867,8 +868,8 @@ a count changes, and `null` when the operator connection ends. A dash means
 the service is live and its count is unknown. A dash is never a zero. A
 service that the public camera confirms and that has no count shows a dash.
 
-The stream camera never shows the wall. TikTok and Twitch show their own chat
-and counts, and the camera never carries one service's chat to another.
+The stream camera never shows the wall. Each service shows its own chat and
+counts. The camera never carries one service's chat to another.
 
 Rax and the relay have no Twitch API credentials. The relay reads the Twitch
 count from the public channel page in headless Chrome (`twitchReader`). If it

@@ -12,22 +12,23 @@ const cells = joinCode(pair.url, ErrorCorrectLevel.L);
 const hud = {safeX: 6, safeY: 6};
 
 test('the public sign lists confirmed destinations once and ignores all other fields', () => {
-  for (const names of [undefined, [], ['instagram'], ['unknown'], {youtube:21}, 'tiktok'])
+  for (const names of [undefined, [], ['unknown'], {youtube:21}, 'tiktok'])
     assert.equal(liveChannels(names),null);
-  const full = liveChannels(['youtube','twitch','tiktok','youtube','unknown']);
-  assert.equal(full.label,'@whistlegraph is live on TikTok, Twitch, YouTube.');
-  assert.equal(full,liveChannels(['tiktok','twitch','youtube']));
+  const full = liveChannels(['youtube','twitch','instagram','tiktok','youtube','unknown']);
+  assert.equal(full.label,'@whistlegraph is live on TikTok, Twitch, YouTube, Instagram.');
+  assert.equal(full,liveChannels(['tiktok','twitch','youtube','instagram']));
   for (const art of [full.stack, full.row, full.compact]) {
     const words=[];
     art.draw((x,y,w,h)=>assert.ok(x>=0 && y>=0 && x+w<=art.w && y+h<=art.h),word=>words.push(word));
     assert.deepEqual(words.slice(0,2),['LIVE','@whistlegraph']);
-    assert.deepEqual(words.slice(2),art===full.compact ? [] : ['TikTok','Twitch','YouTube']);
+    assert.deepEqual(words.slice(2),art===full.compact ? [] : ['TikTok','Twitch','YouTube','Instagram']);
   }
+  assert.equal(liveChannels(['instagram']).label,'@whistlegraph is live on Instagram.');
   assert.equal(liveChannels(['twitch']).label,'@whistlegraph is live on Twitch.');
 });
 
 test('the live sign keeps the QR, handle, controller and Start fixed in every TV pane', () => {
-  const live=liveChannels(['tiktok','twitch','youtube']);
+  const live=liveChannels(['tiktok','twitch','youtube','instagram']);
   for (const [w,h] of [[640,360],[320,360],[320,180],[240,270],[180,320]]) for (const corner of [true,false]) {
     const safe=4+Math.max(4,Math.ceil(Math.min(w,h)*.025));
     const inset={unit:1,safeX:safe,safeY:safe};

@@ -1,5 +1,6 @@
 import { freshComments, viewerName, hostComment } from './tiktok-chat.mjs';
 import { studioReader } from './studio-reader.mjs';
+import { studioPlatforms } from './studio-platforms.mjs';
 import { broadcastOwner, tiktokStation } from './tiktok-station.mjs';
 import { emoteOf } from './emotes.mjs';
 import { openEntrance, shopSpawn, shopEntry, throughShopExit, shopExit } from './gib-place.mjs';
@@ -3550,7 +3551,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         }
         if (!cameraVerified || !Array.isArray(data.pose) || data.pose.length !== 5 ||
             !data.pose.every(n => Number.isFinite(n) && Math.abs(n) <= 50000)) return;
-        const platforms = ['tiktok','youtube','twitch','instagram'].filter(name =>
+        const platforms = studioPlatforms.filter(name =>
           Array.isArray(data.platforms) ? data.platforms.includes(name) : name === 'tiktok');
         room.tvEye = { ws, at: Date.now(), pose: data.pose, platforms };
         return;
