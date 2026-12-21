@@ -116,9 +116,9 @@ export function bridgeCamera(source, {relay = openRelay, sign = signChallenge, n
         // During a handoff another destination can start before YouTube
         // acknowledges the first muxed packet. Keep the latest public set,
         // but never let a destination update acknowledge video.
-        if (studio && line.length<=30 && line.startsWith("public ")) {
+        if (studio && line.length<=38 && line.startsWith("public ")) {
           const names=line.slice(7).split(" ");
-          const allowed=["youtube","tiktok","twitch"];
+          const allowed=["youtube","tiktok","twitch","instagram"];
           if (line==="public " || names.every(name=>allowed.includes(name))) {
             platforms=allowed.filter(name=>names.includes(name));
             return;

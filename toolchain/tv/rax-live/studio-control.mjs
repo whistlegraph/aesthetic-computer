@@ -2,6 +2,7 @@
 // raw API responses, chat data, the stream URL or any channel keys.
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
+import { EventEmitter } from "node:events";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -72,7 +73,7 @@ export function studioMinutes(value) {
   return minutes;
 }
 // The station and the rented GPU both send a landscape and a portrait picture.
-const vpsSize = {youtube:"1280x720",twitch:"1280x720",tiktok:"720x1280"};
+const vpsSize = {youtube:"1280x720",twitch:"1280x720",tiktok:"720x1280",instagram:"720x1280"};
 const twoViews = mode => mode==="vps" || mode==="gpu";
 export function pictureSize(row) {
   if (Number.isSafeInteger(row?.width) && row.width>0 && row.width<=8192 &&
@@ -96,10 +97,16 @@ async function loadShow() {
       (show.event && !/^[\w-]{11}$/.test(show.event.id))) throw Error("Invalid show");
   return show;
 }
-async function save(show) {
-  const tmp=file+"."+show.session+".tmp";
-  await writeFile(tmp,JSON.stringify(show),{mode:0o600});
-  await rename(tmp,file);
+// An Instagram preview and a late TikTok confirmation can finish together.
+let saving=Promise.resolve();
+function save(show) {
+  const write=saving.then(async()=>{
+    const tmp=file+"."+show.session+".tmp";
+    await writeFile(tmp,JSON.stringify(show),{mode:0o600});
+    await rename(tmp,file);
+  });
+  saving=write.catch(()=>{});
+  return write;
 }
 async function waitFor(check,ms,signal=stop.signal) {
   const end=Date.now()+ms;
@@ -111,6 +118,7 @@ async function waitFor(check,ms,signal=stop.signal) {
   throw Error("Timeout");
 }
 const targets = ["youtube","twitch","tiktok"];
+const allTargets = [...targets, "instagram"];
 // RAX_TV_SKIP=youtube leaves YouTube out of a saved-input show. Its API quota
 // can run out while Twitch and TikTok are fine. The show records the choice.
 export function skipsYoutube(value=process.env.RAX_TV_SKIP) {
@@ -126,7 +134,7 @@ export function currentViewers(row,now=Date.now()) {
   if (!Number.isSafeInteger(row?.at) || row.at>now || now-row.at>=15000 ||
       !row.studio || typeof row.studio!=="object" || Array.isArray(row.studio)) return null;
   const counts={};
-  for (const name of targets) {
+  for (const name of allTargets) {
     if (!Object.hasOwn(row.studio,name)) continue;
     const n=row.studio[name];
     counts[name]=Number.isInteger(n) && n>=0 && n<1e9 ? n : null;
@@ -139,7 +147,8 @@ async function saveViewers(show,studio) {
   await rename(tmp,path);
 }
 const links = show=>({...(show.event && {youtube:videoLink(show.event.id)}),twitch:"https://www.twitch.tv/whistlegraph",
-  tiktok:"https://www.tiktok.com/@whistlegraph/live"});
+  tiktok:"https://www.tiktok.com/@whistlegraph/live",
+  ...(show.instagram?.phase==="live" && {instagram:"https://www.instagram.com/whistlegraph/live/"})});
 async function parked() {
   if (!await exists(pendingFile)) return [];
   const rows=JSON.parse(await readFile(pendingFile,"utf8"));
@@ -163,6 +172,7 @@ async function status() {
     show.event?showStatus(api,show.event).catch(()=>null):null,
     publicSession().then(s=>s?show.tiktok===s:false,()=>null),
     show.saved ? null : desktop("twitch-status",show).then(s=>s==="live" ? true : s==="offline" ? false : null,()=>null)]);
+  const outputs=show.instagram ? allTargets : targets;
   const running=await active("rax-tv-studio");
   const viewers=running && show.published ? await readFile(viewerFile(show),"utf8")
     .then(JSON.parse).then(row=>currentViewers(row)).catch(()=>null) : null;
@@ -172,8 +182,9 @@ async function status() {
   return {active:running,camera:show.mode || "local",until:show.manual ? null : new Date(show.until).toISOString(),
     youtube,tiktok,twitch:twitch ?? (Number.isInteger(viewers?.twitch) ? true : null),
     twitchConfirmedAt:show.twitchConfirmedAt,viewers,
-    relay:Object.fromEntries(targets.map(name=>[name,receiving(health,name,Date.now(),show.mode)])),
-    resolution:Object.fromEntries(targets.map(name=>[name,pictureSize(health?.[name])])),
+    ...(show.instagram && {instagram:show.instagram.phase,instagramMode:show.instagram.mode}),
+    relay:Object.fromEntries(outputs.map(name=>[name,receiving(health,name,Date.now(),show.mode)])),
+    resolution:Object.fromEntries(outputs.map(name=>[name,pictureSize(health?.[name])])),
     ...(show.youtube===false && {skipped:["youtube"]}),...pending,
     ...(show.event && {links:links(show)})};
 }
@@ -214,6 +225,7 @@ async function prepare(show) {
   if (show.saved) await at(show.session,"touch saved-inputs");
   else await desktop("prepare",show);
   if (show.youtube===false) await at(show.session,"touch no-youtube");
+  if (show.instagram) await at(show.session,"touch instagram.enabled");
   const ready=await at(show.session,"~/rax-live/toolchain/tv/rax-live/.venv/bin/python -B studio.py check");
   verifyInputs(ready,show.youtube===false);
 }
@@ -258,32 +270,38 @@ async function endTikTok(show) {
   await waitFor(async()=>await publicSession()===null,25000,null);
 }
 
-async function finishChannels(show,camera) {
+async function finishChannels(show,camera,instagramTask) {
   if (!show.event && await exists(eventFile)) show.event=JSON.parse(await readFile(eventFile,"utf8"));
   if ((show.event || show.youtube===false) && !show.tiktok && show.requestedTikTok &&
       Date.now()-show.requestedTikTok<45000 &&
       (show.saved || await desktop("status",show).catch(()=>"")==="LIVE"))
     show.tiktok=await publicSession().catch(()=>null);
   await save(show);
-  const close=Promise.allSettled([endYoutube(show),endTikTok(show)]);
+  const closeInstagram=async()=>{
+    if (!show.instagram) return;
+    await instagramTask;
+    const {endInstagram}=await import("./studio-instagram.mjs");
+    await endInstagram(show,remote);
+  };
+  const close=Promise.allSettled([endYoutube(show),endTikTok(show),closeInstagram()]);
   // Let the dashboards end a healthy feed. Bound transmission even if a
   // dashboard changed, an auth grant expired or the network is down.
   await Promise.race([close,sleep(2500,undefined,{ref:false})]);
   if (camera && camera.exitCode===null) camera.kill("SIGTERM");
   await at(show.session,"touch stop").catch(()=>{});
-  const [yt,tt]=await close;
+  const [yt,tt,ig]=await close;
   const unknown=show.requestedTikTok && !show.tiktok &&
     await publicSession().then(value=>value!==null,()=>true);
   const localDone=await remote("test ! -e "+directory(show.session)+
-    " || (cd "+directory(show.session)+" && rm -f twitch.json tiktok/key.json)").then(()=>true,()=>false);
-  if (yt.status!=="fulfilled" || tt.status!=="fulfilled" || !localDone || unknown) {
-    console.error(JSON.stringify({youtube:yt.status,tiktok:tt.status,relaySecretsRemoved:localDone}));
+    " || (cd "+directory(show.session)+" && rm -f twitch.json tiktok/key.json instagram.tmp instagram.go)").then(()=>true,()=>false);
+  if (yt.status!=="fulfilled" || tt.status!=="fulfilled" || ig.status!=="fulfilled" || !localDone || unknown) {
+    console.error(JSON.stringify({youtube:yt.status,tiktok:tt.status,instagram:ig.status,relaySecretsRemoved:localDone}));
     const error=Error("Cleanup pending");
-    error.youtubeOnly=yt.status!=="fulfilled" && tt.status==="fulfilled" && localDone && !unknown;
+    error.youtubeOnly=yt.status!=="fulfilled" && tt.status==="fulfilled" && ig.status==="fulfilled" && localDone && !unknown;
     throw error;
   }
 }
-async function finish(show,camera,gpu) {
+async function finish(show,camera,gpu,instagramTask) {
   // A failed API call must never keep the rental running. Preserve both
   // journals until the camera and the channels have finished separately.
   const stopCamera=async()=>{
@@ -293,7 +311,7 @@ async function finish(show,camera,gpu) {
     const {recover}=await import("./gpu-once.mjs");
     return recover(show.session);
   };
-  const [source,channels]=await Promise.allSettled([stopCamera(),finishChannels(show,camera)]);
+  const [source,channels]=await Promise.allSettled([stopCamera(),finishChannels(show,camera,instagramTask)]);
   for (const suffix of ["",".tmp"]) await unlink(viewerFile(show)+suffix).catch(()=>{});
   if (source.status!=="fulfilled") console.error("Camera cleanup pending. Run rax-tv studio-stop.");
   // The camera, TikTok and the relay are closed and only YouTube refused.
@@ -326,7 +344,15 @@ async function publish(minutes,profilePath,option) {
   const show={mode,saved,session:randomBytes(10).toString("hex"),until:manual ? null : until,
     ...(manual && {manual:true}),...(skip && {youtube:false}),brand:await loadBrand(),
     invocation:process.env.INVOCATION_ID};
-  let camera,chat,gpu,audience,tiktokPending=false;
+  let camera,chat,gpu,audience,instagramTask,instagramClient,tiktokPending=false;
+  const instagramMode=process.env.RAX_TV_INSTAGRAM;
+  if (instagramMode) {
+    if (mode!=="gpu" || manual || !["api","producer"].includes(instagramMode))
+      throw Error("Instagram needs a timed GPU studio");
+    const {checkInstagram}=await import("./studio-instagram.mjs");
+    instagramClient=await checkInstagram(instagramMode);
+    show.instagram={mode:instagramMode,title:show.brand.title,phase:"requested"};
+  }
   const validate=()=>{if(stop.signal.aborted || Date.now()+5000>=until)throw Error("Show ended");};
   const verified=await check(skip);
   validate();
@@ -431,13 +457,21 @@ async function publish(minutes,profilePath,option) {
     if (!saved && process.env.RAX_TV_WALL!=="0" && !stop.signal.aborted)
       void openWall(show.event.id).catch(()=>console.warn("Open the players with rax-tv studio-wall"));
     let chatState="off";
-    if (mode!=="vps") chat=studioChat({id:show.session,event:show.event,signal:stop.signal,api,manual,local:mode==="local",
+    const instagramEvents=show.instagram && new EventEmitter();
+    if (mode!=="vps") chat=studioChat({id:show.session,event:show.event,signal:stop.signal,api,manual,local:mode==="local",instagramEvents,
       onTikTok:state=>{chatState=state;}})
       .catch(()=>{chatState="lost";console.warn("Studio chat unavailable");});
     const counts=audienceState();
     audience=studioAudience({show,api,signal:stop.signal,state:counts,chat:()=>chatState,
       onTwitch:show.twitchConfirmedAt ? undefined : ()=>at(show.session,"touch twitch.public")})
       .catch(()=>console.warn("Audience unavailable"));
+    if (show.instagram) {
+      const {runInstagram}=await import("./studio-instagram.mjs");
+      instagramTask=runInstagram(show,{client:instagramClient,signal:stop.signal,save,remote,
+        receiving:async()=>receiving(await relayHealth(show.session),"instagram",Date.now(),mode),
+        audience:sample=>counts.update("instagram",sample),events:instagramEvents})
+        .catch(()=>console.warn("Instagram cleanup pending. The primary channels continue."));
+    }
     let lastHealthy=Date.now();
     while (!stop.signal.aborted) {
       await sleep(Math.min(6000,Math.max(0,until-Date.now())),null,{signal:stop.signal}).catch(()=>{});
@@ -462,7 +496,7 @@ async function publish(minutes,profilePath,option) {
   } finally {
     stop.abort();
     clearTimeout(timer);
-    try {await finish(show,camera,gpu);}
+    try {await finish(show,camera,gpu,instagramTask);}
     finally {await Promise.all([chat,audience]);}
   }
 }

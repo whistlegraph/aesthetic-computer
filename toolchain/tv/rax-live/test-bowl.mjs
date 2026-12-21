@@ -1,5 +1,5 @@
 // Exercise the browser, a real local Origin server, camera proof, reader
-// proof, three sample sources and the room’s real local voice encoder.
+// proof, four sample sources and the room’s real local voice encoder.
 import { chromium } from "playwright-core";
 import WebSocket from "ws";
 import { sign,generateKeyPairSync } from "node:crypto";
@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createRaxServer } from "../../../rax/server.mjs";
 import { originQuery } from "../../../rax/spectator-state.mjs";
+import { instagramComments } from "./studio-instagram-chat.mjs";
+import { freshRows } from "./studio-chat.mjs";
 
 
 const {privateKey,publicKey}=generateKeyPairSync("ed25519");
@@ -16,8 +18,8 @@ const prove=(domain,nonce)=>sign(null,Buffer.from("rax:"+domain+":"+nonce),priva
 let paidCalls=0;
 const app=createRaxServer({guests:true,viewerCharacters:0,cameraKeys:[publicKey],listHandles:async()=>[],
   sayFetch:async()=>{paidCalls++;throw Error("External comments should never use paid TTS");}});
-const sources=["youtube","twitch","tiktok"];
-const texts=["Turn left at the blue gate.","A little more spray!","Take us back to the Bowl."];
+const sources=["youtube","twitch","tiktok","instagram"];
+const texts=["Turn left at the blue gate.","A little more spray!","Take us back to the Bowl.","I like the pink rail."];
 const peers=[],errors=[];
 let timer,browser;
 try {
@@ -86,7 +88,7 @@ try {
   const pose={type:"tv-eye",pose:[body.x,2.85,body.z+4.5,180,0],platforms:sources};
   eye.send({...pose,proof:prove("tiktok",eye.welcome.cameraChallenge)});
   timer=setInterval(()=>eye.send(pose),120);
-  await until(()=>reader.beyond?.tvPlatforms?.length===3);
+  await until(()=>reader.beyond?.tvPlatforms?.length===sources.length);
   if(process.env.RAX_BOWL_MOVIE) {
     await page.evaluate(async()=>{
       await raxSfx.protected;
@@ -109,13 +111,18 @@ try {
     });
     await sleep(620);
   }
+  const incoming=instagramComments(), filter=freshRows();
+  incoming({kind:"api",rows:[]});
   for(const [i,source] of sources.entries()){
-    const row={source,user:["moss","fern","lark"][i],text:texts[i]};
+    const row=source==="instagram" ? filter(incoming({kind:"api",rows:[
+      {id:"12345678",from:{username:"ink"},timestamp:new Date().toISOString(),text:texts[i]}]})[0])
+      : {source,user:["moss","fern","lark"][i],text:texts[i]};
+    assert.equal(row.source,source);
     reader.send({type:"studio-comment",...row});
     await page.waitForFunction(text=>rax.state().said.some(line=>line.text===text),row.text,{timeout:5500});
     await sleep(820);
   }
-  await page.waitForFunction(()=>heard.length===3,null,{timeout:17000});
+  await page.waitForFunction(count=>heard.length===count,sources.length,{timeout:24000});
   if(process.env.RAX_BOWL_PREVIEW)await page.screenshot({path:process.env.RAX_BOWL_PREVIEW});
   const heard=await page.evaluate(()=>window.heard);
   if(process.env.RAX_BOWL_MOVIE) {
@@ -137,14 +144,14 @@ try {
   await until(()=>delivered.includes(muted));
   await page.waitForFunction(text=>rax.state().said.some(line=>line.text===text),muted,{timeout:3500});
   await sleep(850);
-  assert.equal(await page.evaluate(()=>window.heard.length),3);
+  assert.equal(await page.evaluate(()=>window.heard.length),sources.length);
   await setVoice("on");
   reader.send({type:"studio-comment",source:"twitch",user:"fern",text:"Welcome back to the Bowl."});
-  await page.waitForFunction(()=>heard.length===4,null,{timeout:5500});
+  await page.waitForFunction(count=>heard.length===count+1,sources.length,{timeout:5500});
   assert.equal(paidCalls,0);
   for(const p of peers)assert.equal(p.heard,0);
   assert.deepEqual(errors,[]);
-  console.log("All three comments displayed and played in order. Voice off/on passed. No watcher delivery or paid TTS.",JSON.stringify(heard));
+  console.log("All four comments displayed and played in order. Voice off/on passed. No watcher delivery or paid TTS.",JSON.stringify(heard));
 } finally {
   clearInterval(timer);
   for(const p of peers)p.ws.terminate();

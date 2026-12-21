@@ -21,7 +21,8 @@ test("studio starts only on an explicit timed command, isolates a private show",
   assert.equal(studioMinutes("45m"),45);
   for (const s of ["24h","1m","0m","-2m","121m","45","1h"]) assert.throws(()=>studioMinutes(s));
   for (const args of [["studio"],["studio","45m"],["studio","--publish","123m"],["studio-stop","no"],
-       ["studio-stop","--youtube","now"]])
+       ["studio-stop","--youtube","now"],["studio","--publish","until-cut","--rent-gpu","--instagram"],
+       ["studio","--publish","3m","--station","--instagram"],["studio-check","--instagram"]])
     await assert.rejects(promisify(execFile)(join(import.meta.dirname,"rax-tv"),args),e=>e.code===2);
   // Only YouTube can sit a show out, and only a saved-input show can do without it.
   assert.equal(skipsYoutube(undefined),false);
@@ -44,8 +45,8 @@ test("studio starts only on an explicit timed command, isolates a private show",
 
 test("studio status shows only fresh per-platform counts and keeps zero distinct from unknown",()=>{
   const at=45500;
-  const sample={at,studio:{tiktok:0,twitch:2,youtube:null,other:99},chat:"discard"};
-  assert.deepEqual(currentViewers(sample,at+14999),{tiktok:0,twitch:2,youtube:null});
+  const sample={at,studio:{tiktok:0,twitch:2,youtube:null,instagram:4,other:99},chat:"discard"};
+  assert.deepEqual(currentViewers(sample,at+14999),{tiktok:0,twitch:2,youtube:null,instagram:4});
   assert.deepEqual(currentViewers({at,studio:{youtube:-1,twitch:"3",tiktok:1e9}},at),
     {tiktok:null,twitch:null,youtube:null});
   for(const row of [null,{at},{at,studio:[]},{...sample,at:at+1},{...sample,at:at-15000}])
@@ -65,7 +66,7 @@ test("only current public IRC and YouTube text becomes a guest voice",()=>{
   assert.equal(youtubeRow({...entry,snippet:{...entry.snippet,type:"messageDeletedEvent"}},now-500,now),undefined);
   const fresh=freshRows(()=>now);
   const twitch=twitchLine(line), youtube=youtubeRow(entry,now-500,now);
-  for(const row of [twitch,youtube,{source:"tiktok",user:"guest",text:"a blue bowl",at:now}]) {
+  for(const row of [twitch,youtube,{source:"instagram",user:"guest",text:"a blue bowl",at:now},{source:"tiktok",user:"guest",text:"a blue bowl",at:now}]) {
     const actual=fresh({...row,hostId:"fake",handle:"jeffrey",seat:3,colors:["pink"]});
     assert.equal(actual.source,row.source);
     assert.equal(actual.user,"guest");
@@ -137,7 +138,7 @@ test("only a verified dedicated input is bound and only the requested event can 
     if(resource==="liveBroadcasts" && params.broadcastStatus) return {items:params.broadcastStatus==="upcoming"?
       [{status:{privacyStatus:"private"},contentDetails:{boundStreamId:streamId,enableAutoStart:auto}}]:[]};
     if(resource==="liveBroadcasts" && method==="POST") {
-      assert.equal(body.snippet.title,"raX bowl cam");
+      assert.equal(body.snippet.title,"raX");
       assert.ok(body.snippet.description.includes("#InteractiveArt"));
       assert.equal(body.contentDetails.enableAutoStart,false);
       writes++;

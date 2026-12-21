@@ -45,6 +45,10 @@ case "${1:-status}" in
   tiktok-check)
     [[ $# == 1 ]] || exit 2
     exec node studio-tiktok.mjs check ;;
+  instagram-check)
+    [[ $# == 1 || ( $# == 2 && $2 == --producer ) ]] || exit 2
+    if [[ $# == 2 ]]; then exec node studio-instagram.mjs producer; fi
+    exec node studio-instagram.mjs api ;;
   tiktok-signin)
     # TikTok refuses a sign-in from a headless browser. Sign in once in a
     # window that keeps its cookies where the headless browser reads them.
@@ -63,6 +67,14 @@ case "${1:-status}" in
     exec node studio-picture.mjs "$@" ;;
   studio-check)
     vps_renamed "${2:-}"
+    if [[ $# == 3 && $2 == --gpu ]]; then
+      case "$3" in
+        --instagram) node studio-instagram.mjs api ;;
+        --instagram-producer) node studio-instagram.mjs producer ;;
+        *) exit 2 ;;
+      esac
+      set -- "$1" "$2"
+    fi
     [[ $# == 1 || ( $# == 2 && ( $2 == --station || $2 == --gpu || $2 == --saved-inputs ) ) ]] || exit 2
     exec node studio-control.mjs check "${@:2}" ;;
   studio-status|studio-rehearse)
@@ -70,6 +82,15 @@ case "${1:-status}" in
     exec node studio-control.mjs "${1#studio-}" ;;
   studio)
     vps_renamed "${4:-}"
+    instagram=""
+    if [[ $# == 5 && $4 == --rent-gpu && $3 != until-cut ]]; then
+      case "$5" in
+        --instagram) instagram=api ;;
+        --instagram-producer) instagram=producer ;;
+        *) exit 2 ;;
+      esac
+      set -- "$1" "$2" "$3" "$4"
+    fi
     if [[ $# == 4 && $2 == --publish && $3 == until-cut && $4 == --rent-gpu ]]; then
       runtime=infinity
       echo 'GPU rental has no scheduled cutoff. Billing continues until release. Use rax-tv studio-stop to end it.' >&2
@@ -90,12 +111,14 @@ case "${1:-status}" in
     done
     mkdir -p -m 700 "$state"
     [[ ! -e "$state/order.json" ]] || { echo "Check the previous GPU order first" >&2; exit 1; }
+    if [[ -n $instagram ]]; then node studio-instagram.mjs "$instagram"; fi
     if [[ $# == 4 ]]; then node studio-control.mjs inputs; fi
     if [[ ${4:-} == --rent-gpu ]]; then
       exec systemd-run --user --collect --unit=rax-tv-studio --working-directory="$PWD" \
         --property=RuntimeMaxSec="$runtime" --property=TimeoutStopSec=360s \
         --property=KillMode=mixed --property=Restart=no --property=UMask=0077 \
         --setenv=PATH --setenv=SSH_AUTH_SOCK --setenv=RAX_TV_YOUTUBE_DIR --setenv=RAX_TV_INFO \
+        --setenv=RAX_TV_INSTAGRAM="$instagram" --setenv=AC_VAULT \
         --setenv=RAX_TV_GPU --setenv=RAX_TV_SKIP="${RAX_TV_SKIP:-}" --setenv=DISPLAY --setenv=WAYLAND_DISPLAY --setenv=XAUTHORITY \
         "$(command -v flock)" -n -F "$state/operator.lock" /bin/bash "$PWD/gpu-run" --studio "$3"
     fi
@@ -300,7 +323,10 @@ case "${1:-status}" in
       'rax-tv studio-check --gpu | --station   Check saved inputs without publishing or renting' \
       'rax-tv tiktok-check | tiktok-signin     Headless LIVE Center sign-in state, or sign in once in a window' \
       'rax-tv studio --publish 45m --station   Simplified station drawing, not the game' \
-      'rax-tv studio --publish 45m --rent-gpu   The real game on a paid GPU'
+      'rax-tv studio --publish 45m --rent-gpu   The real game on a paid GPU' \
+      'rax-tv instagram-check [--producer]    Check Whistlegraph without publishing' \
+      'rax-tv studio --publish 45m --rent-gpu --instagram   Add Instagram via the Live API' \
+      'rax-tv studio --publish 45m --rent-gpu --instagram-producer   Use signed-in desktop Chrome'
     printf '%s\n' 'rax-tv studio-key twitch         Save the Whistlegraph key privately on Jasellite' 'rax-tv studio --publish 15m --saved-inputs   Saved keys. LIVE Center confirms and ends TikTok' 'rax-tv studio --publish 45m     Share a local camera on YouTube, Twitch and TikTok' \
       'rax-tv studio-plan | studio-check | studio-status | studio-stop' \
       'RAX_TV_SKIP=youtube rax-tv studio --publish 45m --rent-gpu   Twitch and TikTok only. Also for studio-check' \

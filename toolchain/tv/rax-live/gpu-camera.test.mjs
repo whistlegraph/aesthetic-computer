@@ -42,14 +42,14 @@ test("the studio GPU learns only platforms confirmed by its own relay",async()=>
   output.stdout.write("rax video\n");
   await settle();
   pulse();
-  for(const label of ["youtube private","tiktok youtube","twitch youtube tiktok",""]) {
+  for(const label of ["youtube private","tiktok youtube","twitch youtube tiktok","twitch youtube tiktok instagram",""]) {
     output.stdout.write("public "+label+"\n");
     await settle();
     pulse();
   }
   const rows=gpu.read().toString().trim().split("\n").map(row=>JSON.parse(row));
-  assert.deepEqual(rows.map(row=>row.platforms),[[],[],[],["youtube","tiktok"],["youtube","tiktok","twitch"],[]]);
-  assert.deepEqual(rows.map(row=>row.live),[false,false,false,true,true,false]);
+  assert.deepEqual(rows.map(row=>row.platforms),[[],[],[],["youtube","tiktok"],["youtube","tiktok","twitch"],["youtube","tiktok","twitch","instagram"],[]]);
+  assert.deepEqual(rows.map(row=>row.live),[false,false,false,true,true,true,false]);
   camera.stop();
 });
 

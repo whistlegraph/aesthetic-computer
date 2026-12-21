@@ -3,6 +3,7 @@ from collections import deque
 from threading import Condition, Thread
 from time import monotonic
 import sys
+import ssl
 
 import av
 
@@ -69,7 +70,11 @@ class Output:
     def write(self):
         while (packet := self.take()) is not None:
             try:
-                with av.open(self.target, mode="w", format="flv", timeout=(5, 5)) as out:
+                options = {}
+                if self.name == "instagram":
+                    options = {"tls_verify": "1", "ca_file": ssl.get_default_verify_paths().cafile,
+                               "flush_packets": "1", "flvflags": "no_duration_filesize"}
+                with av.open(self.target, mode="w", format="flv", timeout=(5, 5), options=options) as out:
                     tracks = {s.index: out.add_stream_from_template(s) for s in self.streams}
                     # Both FLV and the dual-camera pipe use one millisecond clock
                     # for both tracks. Rebase both together on reconnect.

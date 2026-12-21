@@ -111,10 +111,36 @@ let phase=process.env.RECOVER ? (process.env.RECOVER==="live" ? "live" : "comple
     bound=process.env.RECOVER ? streamId : undefined;
 function broadcast(){return {id,snippet:{title:"raX origin bowl",channelId},status:{lifeCycleStatus:phase,privacyStatus},
  contentDetails:{boundStreamId:bound,enableAutoStart:false,enableAutoStop:false}};}
+let igStatus, polls=0;
 globalThis.fetch=async (url,options)=>{
  if(process.env.RAX_TV_SKIP==="youtube"){record("unwanted-youtube");throw Error("Unexpected request");}
  const u=new URL(url),resource=u.pathname.split("/").pop(),p=u.searchParams;
  const ok=data=>({ok:true,json:async()=>data});
+ if(u.hostname==="graph.facebook.com" && process.env.FAIL==="gpu-instagram"){
+   if(options.headers.Authorization!=="Bearer fake-grant")throw Error("Unexpected grant");
+   const row={id:"90001",live_status:igStatus,live_title:"raX origin bowl",
+     live_url:"https://www.instagram.com/whistlegraph/live/",current_live_viewer_count:5,
+     ingest_state:"RECEIVING",ingest_is_ready_to_start:true,ingest_video_width:720,
+     ingest_video_height:1280,ingest_last_heartbeat_time:Math.floor(Date.now()/1000)};
+   if(resource==="me")return ok({instagram_business_account:{id:"70001"}});
+   if(resource==="70001")return ok({id:"70001",username:"whistlegraph",followers_count:2000});
+   if(resource==="live_media"){
+     if(options.method==="GET")return ok({data:igStatus?[row]:[]});
+     if(igStatus || options.body.get("title")!==row.live_title)throw Error("Wrong preview");
+     igStatus="PREVIEW";record("ig-preview");
+     return ok({id:row.id,status:"preview",ingest_url:"rtmps://live-upload.instagram.com:443/rtmp/",
+       ingest_key:"90001.sample"});
+   }
+   if(resource===row.id){
+     if(options.method==="GET")return ok(row);
+     const action=options.body.get("status");
+     igStatus=action==="started"?"STARTED":"STOPPED";record("ig-"+action);
+     return ok({success:true});
+   }
+   if(resource==="comments" && options.method==="GET" && igStatus==="STARTED")
+     return ok({data:polls++?[{id:"60001",username:"ink",text:"test-guest",timestamp:new Date().toISOString()}]:[]});
+   throw Error("Unexpected Instagram request");
+ }
  switch(resource) {
   case "token":return ok({access_token:"test",expires_in:300});
   case "channels":return ok({items:[{id:channelId,snippet:{customUrl:"@whistlegraph"}}]});
@@ -158,7 +184,7 @@ switch(basename(process.argv[1])) {
   if(command.includes("cat health")){
     const row={video:9,audio:6,age:.09,width:720,height:1280};
     const wide=/^(vps|gpu)/.test(process.env.FAIL) ? {...row,width:1280,height:720} : row;
-    console.log(JSON.stringify({at:Date.now(),youtube:wide,twitch:wide,tiktok:row}));
+    console.log(JSON.stringify({at:Date.now(),youtube:wide,twitch:wide,tiktok:row,instagram:row}));
   }
   const target=command.match(/touch ([a-z.-]+)/);
   if(target)record("relay-"+target[1]);
@@ -208,7 +234,7 @@ switch(basename(process.argv[1])) {
 }
 `;
 for(const failure of ["none","draft","bind","after-click","saved","saved-auto","saved-stuck","vps","vps-missing","vps-interrupt","vps-offline",
-  "gpu","gpu-manual","gpu-missing","gpu-startup","gpu-cleanup","gpu-skip","saved-skip","vps-skip","gpu-quota"])test("isolated operator cycle — "+failure,async t=>{
+  "gpu","gpu-instagram","gpu-manual","gpu-missing","gpu-startup","gpu-cleanup","gpu-skip","saved-skip","vps-skip","gpu-quota"])test("isolated operator cycle — "+failure,async t=>{
   const root=await mkdtemp(join(tmpdir(),"studio-dry-"));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const save=(file,text,mode=0o600)=>writeFile(join(root,file),text,{mode});
@@ -216,6 +242,12 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
   for(const file of ["studio-control.mjs","studio-vps.mjs","studio-wall.mjs","studio-picture.mjs","studio-info.json","studio-info.mjs","studio-youtube.mjs","studio.mjs","wall/layout.mjs"])
     await copyFile(join(import.meta.dirname,file),join(root,file));
   await copyFile(join(import.meta.dirname,"studio-chrome"),join(root,"studio-chrome"));
+  if(failure==="gpu-instagram"){
+    for(const file of ["studio-instagram.mjs","studio-instagram-chat.mjs"])
+      await copyFile(join(import.meta.dirname,file),join(root,file));
+    await mkdir(join(root,"whistlegraph"));
+    await save("whistlegraph/instagram.env","WHISTLEGRAPH_IG_LIVE_PAGE_TOKEN=fake-grant");
+  }
   for(const name of ["ssh","tar","python3","xrandr","google-chrome","systemd-run"])
     await save("bin/"+name,"#!"+process.execPath+"\n"+fakeCommand,0o700);
   await save("network.mjs",provider);
@@ -232,18 +264,25 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
       return existsSync("live")?"test-session":null;
     }`);
   await save("studio-audience.mjs",`
-    export const audienceState=()=>({read:()=>({youtube:0,twitch:1,tiktok:2})});
+    export const audienceState=()=>({read:()=>({youtube:0,twitch:1,tiktok:2}),update:()=>{}});
     export async function studioAudience({show,signal}){
       if (!show.published || (!show.event && show.youtube!==false) || signal.aborted) throw Error("Unpublished show");
       await new Promise(resolve=>signal.addEventListener("abort",resolve,{once:true}));
     }`);
   await save("studio-chat.mjs",`
     import {appendFileSync} from "node:fs";
-    export async function studioChat({local,manual,event}){
+    export async function studioChat({local,manual,event,instagramEvents}){
       if(manual!==(process.env.FAIL==="gpu-manual")) throw Error("Wrong chat reader");
       if(!event!==(process.env.RAX_TV_SKIP==="youtube")) throw Error("Wrong chat event");
       if(/^(vps|gpu)/.test(process.env.FAIL))appendFileSync("calls",local?"local-chat\\n":"relay-chat\\n");
-      setTimeout(()=>process.kill(process.pid,"SIGTERM"),260);
+      if(process.env.FAIL==="gpu-instagram"){
+        instagramEvents.once("comment",row=>{
+          if(row.source==="instagram" && row.user==="ink" && row.text==="test-guest")
+            appendFileSync("calls","ig-chat\\n");
+          process.kill(process.pid,"SIGTERM");
+        });
+        setTimeout(()=>process.kill(process.pid,"SIGTERM"),8500).unref();
+      } else setTimeout(()=>process.kill(process.pid,"SIGTERM"),260);
     }`);
   // The headless LIVE Center browser of a saved-input show.
   await save("studio-tiktok.mjs",`
@@ -277,11 +316,12 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
   const flags=vps?["--station"]:gpu?["--rent-gpu"]:failure.startsWith("saved")?["--saved-inputs"]:[];
   const invoke=(args,env={})=>run(process.execPath,["--import","./network.mjs","studio-control.mjs",...args],{
     cwd:root,env:{HOME:root,PATH:join(root,"bin"),RAX_TV_INFO:join(root,"input.json"),RAX_TV_YOUTUBE_DIR:root,
+      ...(failure==="gpu-instagram" && {AC_VAULT:root,RAX_TV_INSTAGRAM:"api"}),
       FAIL:failure,INVOCATION_ID:"a".repeat(32),RAX_TV_TIKTOK_WAIT_MS:"1",...env},timeout:15000
   }).then(r=>({...r,code:0}),err=>err);
   const skip=failure.endsWith("-skip");
   const result=await invoke(["--publish",failure==="gpu-manual"?"until-cut":"3m",...flags],skip?{RAX_TV_SKIP:"youtube"}:{});
-  const success=["saved","saved-auto","saved-stuck","none","vps","gpu","gpu-manual"].includes(failure) || skip;
+  const success=["saved","saved-auto","saved-stuck","none","vps","gpu","gpu-instagram","gpu-manual"].includes(failure) || skip;
   assert.equal(result.code,success?0:1);
   assert.doesNotMatch(result.stdout+result.stderr,/Private provider failure|test-session|private key/);
   const log=(await readFile(join(root,"calls"),"utf8")).trim().split("\n");
@@ -354,6 +394,13 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
     assert.match(await readFile(join(root,"calls"),"utf8"),/recover[\s\S]*session-removed/);
     assert.deepEqual(await readdir(dir),["last-video"]);
     return;
+  }
+  if(failure==="gpu-instagram"){
+    assert.doesNotMatch(result.stdout+result.stderr,/test-guest|fake-grant|90001[.]sample/);
+    const order=["relay-instagram.enabled","acquire","relay-twitch.go","ig-preview","ig-started",
+      "ig-chat","ig-ended","relay-instagram.stop","session-removed"];
+    assert.deepEqual(log.filter(line=>order.includes(line)),order);
+    assert.ok(log.indexOf("relay-instagram.public")>log.indexOf("ig-started"));
   }
   assert.deepEqual(await readdir(dir),success?["last-video"]:[]);
   assert.deepEqual(log.slice(-2),["keys-cleared","session-removed"]);

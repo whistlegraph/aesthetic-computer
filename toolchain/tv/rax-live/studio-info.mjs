@@ -24,6 +24,6 @@ if (import.meta.main) {
   try {
     const {title,description,tags}=await loadBrand();
     console.log(JSON.stringify({youtube:{title,description},twitch:{title,category:"Art",tags},
-      tiktok:{title,topic:"Gaming | Others"}},null,2));
+      tiktok:{title,topic:"Gaming | Others"},instagram:{title}},null,2));
   } catch {console.error("Check studio-info.json or RAX_TV_INFO.");process.exitCode=1;}
 }

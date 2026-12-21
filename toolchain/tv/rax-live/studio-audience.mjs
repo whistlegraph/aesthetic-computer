@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { connectStation } from "./follow.mjs";
 import { publicAudience } from "./live-status.mjs";
 
-const periods = {tiktok:15000, youtube:30000, twitch:30000};
+const periods = {tiktok:15000, youtube:30000, twitch:30000, instagram:15000};
 function count(value) {
   if (typeof value==="string" && /^\d{1,9}$/.test(value)) value=Number(value);
   return Number.isInteger(value) && value>=0 && value<1e9 ? value : null;

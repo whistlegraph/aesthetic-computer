@@ -1,4 +1,4 @@
-"""Route one or two Rax cameras to isolated YouTube, Twitch and TikTok writers."""
+"""Route one or two Rax cameras to isolated platform writers."""
 import json
 import os
 from pathlib import Path
@@ -51,6 +51,31 @@ def live_targets(directory, destinations):
     return destinations
 
 
+def instagram_target(directory):
+    """Consume a single private handoff after the operator has opened a preview."""
+    path = directory / "instagram.go"
+    try:
+        url = read_target(path)
+        if not re.fullmatch(r"rtmps://live-upload\.instagram\.com:443/rtmp/"
+                            r"[A-Za-z0-9_-][A-Za-z0-9_.-]{4,255}(?:\?[A-Za-z0-9_.=%&~+:/-]{1,2048})?", url):
+            raise ValueError("Unexpected Instagram input")
+        return url
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def publicly_live(directory, name):
+    marker = directory / (name + ".public")
+    if name != "instagram":
+        return marker.is_file()
+    # Instagram status is reconfirmed by the operator. Expire the badge if
+    # its session goes stale while the other writers are still healthy.
+    try:
+        return 0 <= time() - marker.stat().st_mtime < 45
+    except OSError:
+        return False
+
+
 def health(directory, outputs):
     now = monotonic()
     summary = {"at": int(time() * 1000)}
@@ -89,10 +114,14 @@ def send(feed, directory, destinations, *, dual=False):
     probe = {"fpsprobesize": "2", "analyzeduration": "80000"}
     with av.open(feed, format="matroska" if dual else "flv", buffer_size=4096, container_options=probe) as source:
         routes = tracks(source, dual)
+        instagram = dual and (directory / "instagram.enabled").is_file()
+        if instagram:
+            routes["instagram"] = routes["tiktok"]
 
-        def add(name):
-            outputs[name] = Output(name, destinations[name], routes[name])
-            outputs[name].thread.start()
+        def add(name, target=None):
+            writer = Output(name, target or destinations[name], routes[name])
+            writer.thread.start()
+            outputs[name] = writer
 
         if "youtube" in destinations:
             add("youtube")
@@ -123,6 +152,19 @@ def send(feed, directory, destinations, *, dual=False):
                                 routes[platform][0].index == packet.stream.index and
                                 (directory / (platform+".go")).is_file()):
                             add(platform)
+                    # Join at the next portrait IDR. A bad optional handoff or
+                    # a platform outage must leave the primary outputs alone.
+                    if instagram and routes["instagram"][0].index == packet.stream.index:
+                        if (directory / "instagram.stop").exists():
+                            instagram = False
+                            if "instagram" in outputs:
+                                outputs.pop("instagram").finish()
+                        elif "instagram" not in outputs and (directory / "instagram.go").is_file():
+                            try:
+                                add("instagram", instagram_target(directory))
+                            except (Exception, SystemExit):
+                                instagram = False
+                                print("Instagram input unavailable", file=sys.stderr)
                 for name, output in outputs.items():
                     if packet.stream.type == "audio" or routes[name][0].index == packet.stream.index:
                         output.offer(packet)
@@ -137,7 +179,7 @@ def send(feed, directory, destinations, *, dual=False):
                     last_health = now
                     ready = " ".join(name for name, out in outputs.items()
                                      if out.video and out.audio and now-out.last_media < 3
-                                     and (directory / (name+".public")).is_file())
+                                     and publicly_live(directory, name))
                     if ready != public:
                         public = ready
                         print("public " + public, flush=True)

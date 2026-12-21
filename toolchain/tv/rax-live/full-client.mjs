@@ -77,7 +77,7 @@ if (following) {
     playing = msg.present === true;
     publicRoom = msg.live === true;
     if (gpuStudio) {
-      studioPublic = ["youtube","tiktok","twitch"].filter(name =>
+      studioPublic = ["youtube","tiktok","twitch","instagram"].filter(name =>
         publicRoom && Array.isArray(msg.platforms) && msg.platforms.includes(name));
       publicRoom = studioPublic.length > 0;
     }
@@ -621,7 +621,7 @@ try {
     );
     if (studio) createInterface({input:relay.stdout}).on("line", line => {
       if (line.startsWith("public ")) studioPublic = line.slice(7).split(" ")
-        .filter(name => ["youtube","twitch","tiktok"].includes(name));
+        .filter(name => ["youtube","twitch","tiktok","instagram"].includes(name));
     });
     relay.stdin.on("error", () => {});
   }

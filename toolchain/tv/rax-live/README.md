@@ -1,4 +1,4 @@
-## YouTube, Twitch and TikTok
+## YouTube, Twitch, TikTok and Instagram
 
 Run `./rax-tv` here, or put a symlink to it on PATH. Use `--rent-gpu`
 to show the real game. `--station` shows a simplified drawing of the bowl from
@@ -104,6 +104,43 @@ Profile pictures stay unchanged by default. Use `rax-tv studio-picture
 to the publish command updates all three. Changes persist across shows.
 If one submission fails, check earlier submissions in their dashboards.
 
+### Instagram Live
+
+Instagram is optional on timed GPU shows. Choose one mode for Whistlegraph.
+
+| Mode | Check without renting or publishing | Public show with a paid GPU |
+| --- | --- | --- |
+| Live API | `rax-tv studio-check --gpu --instagram` | `rax-tv studio --publish 45m --rent-gpu --instagram` |
+| Live Producer | `rax-tv studio-check --gpu --instagram-producer` | `rax-tv studio --publish 45m --rent-gpu --instagram-producer` |
+
+`rax-tv instagram-check` checks just the [Live API](https://developers.facebook.com/documentation/instagram-platform/live-api/get-started/).
+It runs without a browser. In the private vault's `whistlegraph/instagram.env`,
+set `WHISTLEGRAPH_IG_LIVE_PAGE_TOKEN` to a linked Page token with
+`instagram_basic` and `instagram_content_publish`. For a Facebook User
+token, also set `WHISTLEGRAPH_IG_LIVE_USER_ID` to the linked
+`instagram_business_account.id`. A regular Instagram Login token cannot
+start a Live API broadcast.
+
+`rax-tv instagram-check --producer` checks the Instagram Login grant, saved
+stream preset and desktop tools. Publishing opens signed-in Chrome on a
+spare workspace and operates Live Producer automatically. Use Chrome on
+X11 under Wayland with Python AT-SPI, `wmctrl`, `xprop`, `gdbus` and
+`wl-clipboard`. Keep a plain text clipboard available for the title.
+The operator checks the profile, public audience and preset before sending
+the camera. It restores the clipboard if the title is still there.
+
+The relay sends the same portrait H.264 and stereo AAC packets directly
+to TikTok and Instagram. The Instagram badge appears after live confirmation.
+`studio-status` shows the phase and packet flow. `studio-stop` ends all
+outputs. If Instagram drops out, the other channels continue.
+
+Rax reads [public live comments](https://developers.facebook.com/documentation/instagram-platform/live-api/engagement-and-moderation/)
+into the signed room. An empty API response can also mean missing access.
+Live Producer can then read visible comment rows from its own live dialog.
+The reader skips history, filters duplicates and sends guest labels only.
+Check the `instagram` comments and delivered counts in the operator's
+`Readers` log after a new comment. There is no transcript or reply to Instagram.
+
 ### Chrome players
 
 Keep `wall/` in a stable directory. On `chrome://extensions`, enable
@@ -117,9 +154,9 @@ a message. Set `RAX_TV_WALL=0` to skip opening the players at startup.
 
 The gold eye shows each confirmed destination. The signed-out title and
 the periodic “come and play” sign show @whistlegraph once alongside the
-live TikTok, Twitch and YouTube destinations. Both hide the live listing
+live TikTok, Twitch, YouTube and Instagram destinations. Both hide the live listing
 when the camera stops reporting. The signed-in Origin host
-also sees separate TikTok, YouTube and Twitch viewer counts in the upper
+also sees per-platform viewer counts in the upper
 right. A dash means the current count is unavailable. A zero is the value
 reported by the platform. The studio badges have no auto-start or stop controls.
 A signed-out TV shows the same counts and the combined chat, as text only, on

@@ -14,7 +14,7 @@ import { signChallenge } from "./live-sign.mjs";
 import { studioSession } from "./studio.mjs";
 import { youtubeApi, myChannel, listenYoutube } from "./studio-youtube.mjs";
 
-const networks = ["tiktok","youtube","twitch"];
+const networks = ["tiktok","youtube","twitch","instagram"];
 const pause=(ms,signal)=>wait(ms,null,{signal}).catch(()=>{});
 
 export function freshRows(now=Date.now) {
@@ -141,7 +141,7 @@ export async function hostRoom(state,signal,url=originSocket) {
   }
 }
 
-export async function studioChat({id,event,signal,local=true,api=youtubeApi(),onTikTok,manual=false}) {
+export async function studioChat({id,event,signal,local=true,api=youtubeApi(),onTikTok,manual=false,instagramEvents}) {
   const {directory}=studioSession(id);
   // A show can leave YouTube out. It has no event then, and no YouTube chat.
   if (event && await myChannel(api)!==event.channelId) throw Error("Wrong chat channel");
@@ -183,11 +183,19 @@ export async function studioChat({id,event,signal,local=true,api=youtubeApi(),on
   }
   const report=()=>console.log("Readers",JSON.stringify({count,eye:active(),host:state.playing,
     mode:state.forward?"bowl":local?"local":"silent"}));
+  const instagramComment=row=>{if(row?.source==="instagram")push(row);};
+  const instagramStatus=value=>status("instagram",value);
+  instagramEvents?.on("comment",instagramComment);
+  instagramEvents?.on("status",instagramStatus);
   const timer=setInterval(report,15000);
   try {
     await Promise.all([publicReaders(directory,push,status,signal),hostRoom(state,signal),
       youtube?.(api,event,push,s=>status("youtube",s),signal),drain()]);
-  } finally {clearInterval(timer);report();}
+  } finally {
+    instagramEvents?.off("comment",instagramComment);
+    instagramEvents?.off("status",instagramStatus);
+    clearInterval(timer);report();
+  }
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
