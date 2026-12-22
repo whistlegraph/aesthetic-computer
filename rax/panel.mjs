@@ -311,6 +311,11 @@ export function createPanel({ id, piece, cols = 64, rows = 96, host = {}, ...pla
 export const BOWL_SCREEN_REACH = 7; // metres to focus a screen from the bank
 export const PANEL_REACH = 3; // metres: an arm and a lean
 
+// Sad Campfire's broad facing cone overlaps the Oskie panel.
+export function campfireTarget(display) {
+  return display ? null : 'campfire';
+}
+
 // The MIDI pad shares the bank screens' sight lines and focus distance,
 // while keeping its own visibility and screen-sharing rules.
 export function bowlFocusPanels(bankPanels, voicePanel) {

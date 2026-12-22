@@ -62,7 +62,7 @@ import { DRONE, NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
 import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
-import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH, BOWL_SCREEN_REACH, bowlFocusPanels } from './panel.mjs';
+import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH, BOWL_SCREEN_REACH, bowlFocusPanels, campfireTarget } from './panel.mjs';
 import { poolPiece } from './pieces/pool-panel.mjs';
 import { stoneIdle, stoneScreensaver } from './stone-screen.mjs';
 import { oskiePiece, oskiePad, wideScreen } from './pieces/oskie-panel.mjs';
@@ -605,7 +605,7 @@ function wallStone(x,y) {
     if (!active && !holding() && atHeads(player) && facingStone(HEADS_BUTTON)) return 'flying-heads';
     if (room === STAGE && !doorOpen(snapshot.jungleDoor, snapshot.tick) && atJungleStone(player) && facingStone(JUNGLE_STONE)) return 'jungle'; // 🚪
     if (room === STAGE && !holding() && atDrawingStone(player) && facingStone(DRAWING_STONE)) return 'drawing'; // ✏️
-    if (!active && !snapshot.obby && atObby(player,'fire') && facingStone(FIRE_BUTTON)) return 'campfire';
+    if (!active && !snapshot.obby && atObby(player,'fire') && facingStone(FIRE_BUTTON)) return campfireTarget(aimedDisplay());
     if (!active && !snapshot.obby && atObby(player) && facingStone(OBBY_BUTTON) && !snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return 'obby';
     if (stoneEnabled(active, 'flower') && !holding() && (!snapshot.flower || flowerStage(snapshot.flower) !== 'down') && atFlower(player) && facingStone(FLOWER_BUTTON)) return 'flower';
   }
