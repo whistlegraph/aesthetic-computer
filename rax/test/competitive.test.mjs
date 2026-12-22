@@ -203,13 +203,14 @@ test('cover withholds a body, hand, attack, pickup, bike and movement rows from 
   full.bullets = [{owner:1,...at}];
   full.duel.moves = [{name:'slash'},{name:'parry'}];
   full.stains = [at];
-  full.obby={steps:[[1,2,10]],lifts:{2:{pilot:1,along:.6,side:-1,speed:4,drift:.2}}};
+  full.obby={song:'fire',steps:[[1,2,10]],scores:[[1,2]],hits:[[1,2,1,.5]]};
   const view = courtView(room,full,0), waiting = courtView(room,full,-1);
   assert.equal(view.court.status,'live');
   assert.equal(view.players[1],null);
   assert.deepEqual(view.obby.steps,[]);
-  assert.deepEqual(view.obby.lifts[2],{pilot:null,along:.6,side:-1,speed:0,drift:0});
-  assert.equal(full.obby.lifts[2].pilot,1);
+  assert.deepEqual(view.obby.scores,[]);
+  assert.deepEqual(view.obby.hits,[]);
+  assert.deepEqual(full.obby.steps,[[1,2,10]]);
   assert.equal(view.players[0].seat,0);
   assert.equal(bodyRows(view).length,1);
   assert.equal(view.items.length,1);

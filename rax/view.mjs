@@ -50,7 +50,7 @@ import * as initialEffects from './raxball-effects.mjs';
 import { createDomeDisplay, domeCameraKey } from './raxball-display.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { drawTorch } from './torch.mjs';
-import { FIRE_BUTTON, OBBY_BUTTON, OBBY_IDLE_SECONDS, stonesFor, nextFirePad, fireRole, wingDrop, obbyResetSeconds, stoneBox } from './obby.mjs';
+import { FIRE_BUTTON, OBBY_BUTTON, OBBY_IDLE_SECONDS, stonesFor, nextFirePad, wingDrop, obbyResetSeconds, stoneBox } from './obby.mjs';
 import { GRIP, gripPose } from './obby-grip.mjs';
 import { fireSocket, obbySocket, obbyStones } from './obby-stones.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
@@ -4779,10 +4779,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     ship = roomKey===STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !realPlace && !basement && !park?.neighbours && !(tower?.here?.number>0);
     barOpen = ship && stageScheme==='practice' && !bowlScheme;
     atBar = barOpen && seat>=0 && me?.alive && (me.highBar || (!holding && canReachBar(me)));
-    // A tenth of a second of pitch at the far end of the course can
-    // move the water through the rider. Draw the sea on the pad clock.
-    if (ship && obby?.song==='fire' && Number.isFinite(obby.seaAt))
-      windSeconds=obby.seaAt+obbyTick/HZ;
     course = ship ? voyage(windSeconds,focusedBowl) : null;
     skyPose = course && skyFrame(course);
     bankOf = p => {
@@ -5282,15 +5278,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // (2026-12-03, @jeffrey: "there is still skipping on the camera while falling". The new place was told by how far the camera trailed, over four metres, and a fall off the roof trails that far from about 35 m down: the camera was put back on the body, trailed off again, and was put back, a 4 m jump every fifth frame to the street. Now the body's own step tells a new place, and the trail is held to CAM_TRAIL metres, so a fast fall carries the camera that far behind it, smoothly.)
       if (third) {
         const CAM_TRAIL = 3;
-        // Trail a rider's steps, leaving the motion of the deck out of the camera spring.
-        const ride=me.obbyRide;
-        if (ride?.[5]!=null && ride[0]===camFrom?.deck?.[0]) {
-          for (const [axis,i] of [['x',5],['y',2],['z',6]]) {
-            const d=ride[i]-camFrom.deck[i];
-            camFrom[axis]+=d;
-            camFrom.body[axis]+=d;
-          }
-        }
         if (!camFrom?.body || Math.hypot(camFrom.body.x - origin.x, camFrom.body.y - origin.y, camFrom.body.z - origin.z) > 8) camFrom = { ...origin };
         else {
           // (It trails by the body's speed over eleven whatever the frame took: the body is followed along the step it made in the frame, not from where it ended. Followed from the end, a run trailed 0.83 m at sixty frames a second and 0.68 m over a frame three times as long, so each slow frame pulled the camera 5 cm up on the body. 2026-12-06.)
@@ -5300,7 +5287,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (trail > CAM_TRAIL) for (const a of ['x', 'y', 'z']) camFrom[a] = origin[a] + (camFrom[a] - origin[a]) * (CAM_TRAIL / trail);
         }
         camFrom.body = { x: origin.x, y: origin.y, z: origin.z };
-        camFrom.deck=ride;
       } else camFrom = null;
       if (!third) boomWasThird = false;
       if (third) {
@@ -5475,7 +5461,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     };
     if (drawSetup2()) return;
-    let ridingFire;
     const drawSetup3 = () => {
     const steadyMount = reducedMotion?.matches && camera?.steadyYaw != null;
     const cameraAim = camera && direction(steadyMount ? camera.steadyYaw : camera.yaw, steadyMount ? camera.steadyPitch : camera.pitch);
@@ -5702,15 +5687,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const deckHeld = camera?.face ? (seat >= 0 ? 0 : 1 - (camera.flat || 0)) : 1;
     const offshore = ship && !xr && (orbit>0 || (camera && !camera.liveFollow && freeLook))
       ? clamp((Math.hypot(eye.x,eye.z)-WALK.outer)/12,0,1) * deckHeld : 0;
-    // The rider is already positioned on the sea. Level the lens only.
-    ridingFire = course && !xr && !camera && obby?.song==='fire' && (me?.obbyRide || me?.obbyGrip)
-      ? clamp((Math.hypot(me.x,me.z)-WALK.outer)/35,0,1) : 0;
     let balance=0;
     if (offshore) {
       const next=seaEye(course,eye,offshore);
       aim={...aim,x:aim.x+(next.x-eye.x),y:aim.y+(next.y-eye.y),z:aim.z+(next.z-eye.z)};
       eye=next;
-    } else if(!ridingFire && course && freeLook && !camera && !third && me && !reducedMotion?.matches) {
+    } else if(course && freeLook && !camera && !third && me && !reducedMotion?.matches) {
       // Let the head balance against roll without moving the aiming ray.
       const dx=aim.x-eye.x,dz=aim.z-eye.z;
       const bank=(course.up[0]*dz-course.up[2]*dx)/Math.max(.001,Math.hypot(dx,aim.y-eye.y,dz));
@@ -5729,7 +5711,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       slideBank=balance=0;
     }
     projector.camera(eye, aim, aspect, windowStep ? 0 : chase ? balance : (roll + slideBank + balance)*(1-(barShot?.grip || 0)), chase?74:shotFov ?? lookFov);
-    if (offshore || ridingFire) stabilize(projector,course,offshore || ridingFire);
+    if (offshore) stabilize(projector,course,offshore);
     else if (course && freeLook && !camera && third && me?.monowheel?.type==='skateboard')
       stabilize(projector,course,.45);
     // 🤸 In a flip the eye turns with the body, about the hip, by the body's own turn (trick-hud.mjs turnView):
@@ -6354,7 +6336,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           setSkin(oceanMesh.vertices,oceanMesh.skin);
         }
         const hz = !blueprint && qualityLevel >= 3 ? (qualityLevel === 4 ? 20 : 30) : 45;
-        const frame=ridingFire ? windSeconds*hz : Math.floor(windSeconds*hz);
+        const frame=Math.floor(windSeconds*hz);
         if (oceanMesh.frame!==frame || oceanMesh.hz!==hz || oceanMesh.card!==projector.card) {
           oceanMesh.hz=hz;
           oceanMesh.frame=frame;
@@ -9703,8 +9685,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       const still = now - movedAt > STILL_MS;
       const learning = now - (seatedAt ?? now) < INTRO_MS;
-      const campfire=obby?.song==='fire' && (me?.obbyRide || nextFirePad(obby,seat,me)) && obby;
-      const footLines = atBar || barShot ? [] : movementHints(me, input, { still, learning, tried, campfire, equipped:equipped && !me?.paxPull, povkite, third, locked:lockedOn,
+      const footLines = atBar || barShot ? [] : movementHints(me, input, { still, learning, tried, equipped:equipped && !me?.paxPull, povkite, third, locked:lockedOn,
         touchScheme:touch?.scheme, stickless:!!PROFILES[padLayoutShown()] });
       if (trial && !self?.signedIn && tvMode && input === 'pad' && learning && footLines.length && !debugHold)
         footLines.push('hold [BACK] + [START] title');
@@ -9821,7 +9802,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           !returnToKeys && !chalkMode && !crib && !screenCursor && !held.context?.panel && !wallCode && !building) {
         // 🏃 (The triple jump's standing tip, 'run, jump each landing', is no longer always there: a run on the ground opens it for RUN_TIP_MS, three times a visit and not twice in twenty seconds, after the first line has gone. The tricks that answer what the body is doing now stay as they are.)
         if (Math.hypot(me.vx || 0, me.vz || 0) > 2 && me.onGround !== false && runTips < 3 && now - runTipAt > 20000 && seatedAt !== null && now - seatedAt > INTRO_MS) { runTipAt = now; runTips++; }
-        const hints = atBar || barShot || focusedBowl || race?.mine || campfire ? [] : trickHints(me, input, touch?.scheme, lockedOn, besideWall(me), !!PROFILES[padLayoutShown()]).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
+        const hints = atBar || barShot || focusedBowl || race?.mine ? [] : trickHints(me, input, touch?.scheme, lockedOn, besideWall(me), !!PROFILES[padLayoutShown()]).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
         if (!atBar && !barShot && focusedBowl && race && !race.mine && !race.near && !me.pole && !me.skyEntry &&
             !me.seaTicks && input!=='touch' && seatedAt!=null && now-seatedAt<16000)
           hints.push((input==='pad' ? '[Y]' : '{Y}')+' build');
@@ -9840,7 +9821,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         !scheme?.legend && !debugHold && !densityHeld && !chalkMode;
       const captions = heldControlHints(recentControls, now, input,
         input === 'pad' ? held.logical || [] : held.keys || [],
-        showHeld ? { ...held.context, car, campfire:fireRole(obby,me) } : null);
+        showHeld ? { ...held.context, car } : null);
       if (captions.length) {
         const mouseShortcut = returnToKeys ? rows.shift() : null;
         for (const row of captions.slice(-5)) {
@@ -11128,7 +11109,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const touchAction = touchButtons.find(b => b.held)?.name ??
       (lastButton && now - lastButton.at < 3000 ? lastButton.name : null);
     const tips = !bare && !watchOnly && !mirrored && !replaying && !radial && !scheme?.flat &&
-      !atBar && !barShot && !focusedBowl && !fireRole(obby,me) && touchButtons.some(b => b.name === 'duck') ? touchTricks(me, touchAction) : [];
+      !atBar && !barShot && !focusedBowl && touchButtons.some(b => b.name === 'duck') ? touchTricks(me, touchAction) : [];
     if (tips.length) {
       const { unit } = hud, first = touchButtons[0];
       const wide = Math.max(...tips.map(smallWidth)) * unit;

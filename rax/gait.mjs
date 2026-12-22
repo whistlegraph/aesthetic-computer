@@ -2,7 +2,6 @@
 //
 // A foot that is down is a place on the ground, kept until it is lifted: the body goes over it, the leg is run from the hip to it (two bones and a knee), and so it cannot slide. Which foot is down is counted by the ground covered, not the clock: a step is so many metres long at a speed (stepOf), a foot stands for so many of them (stanceOf), and the two feet are half a stride apart. Under about 2 m/s each foot stands for more than half the stride and there are always one or two down (a walk); over it less than half, and between two footfalls there is neither (a run). A foot in the air is carried from where it left the ground to where it next comes down, ahead of its hip along the way the body is truly going: so a strafe steps sideways and a walk backwards steps back, with no cycle of their own. A body that stops keeps its feet where they are, then brings them under it one at a time; one that turns where it stands steps round.
 import { BOWL_LIP, bowlHeight, footing } from './skate-bowl.mjs';
-import { padOffset } from './obby-shapes.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { CFG, direction, eyeHeightOf, KICK, SWIM_TICKS, sinkPhase } from './world.mjs';
 
@@ -58,40 +57,10 @@ export const headOnNeck = (x, y, z, trunk, head) => {
 //   twist   shoulders against hips, and the arms against the legs
 //   gait    its feet (stepGait, below)
 export const newRig = (p, now) => ({ at: now - 16, dt: 0, x: p.x, z: p.z, yaw: (p.yaw * Math.PI) / 180, phase: 0, hip: 0, vf: 0, vs: 0, lean: 0, leanV: 0, tilt: 0, tiltV: 0, dip: 0, dipV: 0, air: false, vy: 0, amp: 0, slide: 0, slideLead: 1, cutLoad: 0, gait: newGait() });
-
-// Move the previous body and its planted shoes with the pad before
-// measuring a stride. Stepping to the next pad still moves the legs.
-function rideDeck(r,ride) {
-  const [,,,roll,pitch,x,z,yaw]=ride;
-  const pad={roll,pitch,yaw}, old=r.deck;
-  if (old?.[0]===ride[0]) {
-    const follow=point=>{
-      const [u,v]=padOffset(old,pad,point.x-old[5],point.z-old[6]);
-      point.x=x+u;
-      point.z=z+v;
-    };
-    follow(r);
-    if (r.gait.set) {
-      follow(r.gait);
-      for (const foot of r.gait.feet) {
-        follow(foot);
-        foot.yaw+=yaw-old[7];
-      }
-    }
-  }
-  const c=Math.cos(yaw), s=Math.sin(yaw);
-  const u=Math.tan(roll)/Math.cos(pitch), v=-Math.tan(pitch);
-  const dx=u*c+v*s, dz=v*c-u*s;
-  return {deck:true,dx,dz,gx:dx,gz:dz};
-}
-
 export function stepRig(r, p, now, bank = null) {
   if (now === r.at) return r; // (asked twice in one frame)
   const yaw = (p.yaw * Math.PI) / 180, dt = Math.min(0.05, Math.max(0.001, (now - r.at) / 1000));
   r.at = now; r.dt = dt;
-  const deck=p.onGround && p.obbyRide?.[5]!=null ? p.obbyRide : null;
-  if (deck) bank=rideDeck(r,deck);
-  r.deck=deck;
   const fwd = direction(p.yaw), right = direction(p.yaw - 90);
   let vx = (p.x - r.x) / dt, vz = (p.z - r.z) / dt;
   const relocated = Math.hypot(vx, vz) > 30;
@@ -542,11 +511,11 @@ export function standOf(r, p, base, now, seed = 0, loose = false, floor = base, 
   base += (Math.max(floor + .19 - top, base - .13) - base) * r.slide;
   // Solve contacts on the actual rings before bending either knee. A steep
   // step shortens the reach and the lower planted foot brings the hips down.
-  const contacts = bank && !r.slide && (bank.deck || Math.hypot(bank.x,bank.z) > bank.half*.65) && g.feet.map((f,i) => {
+  const contacts = bank && !r.slide && Math.hypot(bank.x,bank.z) > bank.half*.65 && g.feet.map((f,i) => {
     const {x,z,half} = bank;
     let u = f.x, v = f.z;
-    const height = () => bank.deck ? floor+(u-p.x)*bank.dx+(v-p.z)*bank.dz : Math.hypot(u,v) > half ? bowlHeight(half,0,half) : bowlHeight(u,v,half);
-    if (!bank.deck && Math.abs(height()-floor) > .22) {
+    const height = () => Math.hypot(u,v) > half ? bowlHeight(half,0,half) : bowlHeight(u,v,half);
+    if (Math.abs(height()-floor) > .22) {
       // Shorten only the radial reach so the feet keep their lateral spacing.
       const radius = Math.hypot(u,v);
       let lo = Math.hypot(x,z), hi = radius;
@@ -558,7 +527,7 @@ export function standOf(r, p, base, now, seed = 0, loose = false, floor = base, 
     }
     const y = height();
     if (f.down) base -= sinkFor(Math.hypot(u-hips[i][0],v-hips[i][1]),base+top-y-ANKLE);
-    const {dx,dz} = bank.deck ? bank : footing(u,v,half);
+    const {dx,dz} = footing(u,v,half);
     const along = dx*Math.sin(f.yaw) + dz*Math.cos(f.yaw);
     const across = dx*Math.cos(f.yaw) - dz*Math.sin(f.yaw);
     return {u,v,y,pitch:-Math.atan(along),roll:Math.atan2(across,Math.hypot(1,along))};

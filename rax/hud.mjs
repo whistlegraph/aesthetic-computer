@@ -456,11 +456,6 @@ function controlAction(key, c) {
     if (c.soccer || c.obby || c.flower || c.flyingHeads)
       return c.flyingHeads ? 'spin' : typeof c.flower === 'number' ? 'fight' : c.flower || (c.obby==='wings' ? 'take' : c.obby ? 'raise' : 'serve');
   }
-  if (c.campfire && !c.docked && !c.panel) {
-    if (['LS','w','a','s','d'].includes(key)) return null; // The steering hint includes the destination.
-    if (key==='A' || key==='space') return c.campfire==='pilot' ? 'brake' : null;
-    if (key==='shift' || key==='ctrl' || key==='c' || (key==='B' && !c.locked)) return c.campfire==='ferry' ? null : 'step off';
-  }
   if (c.swimming && !c.docked) {
     if (['LS','w','a','s','d'].includes(key)) return 'swim';
     if (['shift','ctrl','c'].includes(key) || (key === 'B' && !c.locked)) return 'dive';
@@ -527,7 +522,7 @@ function controlAction(key, c) {
 }
 
 export function heldControlHints(memory, now, input, controls, context) {
-  const scope = context && !context.disabled && `${input}:${context.drone ? 'drone' : context.board || (context.bike ? 'bike' : context.boat ? 'boat' : context.rope ? 'rope' : context.crown ? 'crown' : 'body')}:${context.layout || ''}:${context.wrist !== false}:${!!context.povkite}:${!!context.swimming}:${!!context.soccer}:${context.obby || ''}:${context.campfire || ''}:${context.flower || ''}:${!!context.flyingHeads}:${context.door?.action || ''}`;
+  const scope = context && !context.disabled && `${input}:${context.drone ? 'drone' : context.board || (context.bike ? 'bike' : context.boat ? 'boat' : context.rope ? 'rope' : context.crown ? 'crown' : 'body')}:${context.layout || ''}:${context.wrist !== false}:${!!context.povkite}:${!!context.swimming}:${!!context.soccer}:${context.obby || ''}:${context.flower || ''}:${!!context.flyingHeads}:${context.door?.action || ''}`;
   if (memory.scope !== scope) { memory.scope = scope; memory.controls = new Map(); }
   if (!scope) return [];
   const keys = new Set(input === 'keys' ? controls.map(code => KEY_CONTROLS[code]).filter(Boolean) : controls);

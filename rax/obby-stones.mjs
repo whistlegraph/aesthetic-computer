@@ -2,7 +2,6 @@ import { HZ, seatColor } from './world.mjs';
 import { obbyScore, strokeFrame, engrave, IMAB, penStroke, strokeCut, strokeDuration } from './stone-glyphs.mjs';
 import { model, smallGlyphs, smallWidth, tint } from './paint.mjs';
 import { fireLetters } from './fire-lettering.mjs';
-import { fireHeading } from './obby-shapes.mjs';
 import { drawTorch } from './torch.mjs';
 import { FIRE_BUTTON, OBBY_BUTTON, stonesFor, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
 import { band, stonePlane, stonePlug, STONE_INK } from './stone-plug.mjs';
@@ -173,7 +172,7 @@ function spikeBed({tri,quad}) {
 function stoneFace(stone,i,stones,score,fire) {
   const next=stones[i+1] ?? stone, from=stone.summit ? stones[i-1] : stone;
   const bearing=Math.atan2(next.x-from.x,next.z-from.z);
-  const yaw=fire ? fireHeading(i,bearing) : bearing, dx=Math.sin(yaw), dz=Math.cos(yaw);
+  const yaw=stone.heading ?? bearing, dx=Math.sin(yaw), dz=Math.cos(yaw);
   const inner=Math.min(...stone.outline.map(([x,z])=>Math.hypot(x,z)));
   const size=inner*1.63;
   const project=(u,v,h)=>[size*(-dz*u+dx*v),.012+.005*h,size*(dx*u+dz*v)];
@@ -305,7 +304,7 @@ function keyLight(stone,fire) {
   return {lit,rays,spill,cones:[]};
 }
 
-const dockLight=[.04,1,.77], pinkLight=[1,.14,.54], amberLight=[1,.54,.17], warmWhite=[1,.89,.68];
+const rimLight=[.04,1,.77], pinkLight=[1,.14,.54], amberLight=[1,.54,.17], warmWhite=[1,.89,.68];
 function padLight(volumes,stone,face,pose,frame,down,level) {
   const {eye}=volumes.camera;
   const color=face.fire ? amberLight : pinkLight;
@@ -534,8 +533,8 @@ export function obbyStones(texture,song='imab') {
 }
 
 // The destination wears the same mint as its scheme pointers. Trace the
-// cut edge on top and underneath so a higher berth reads from below too.
-function dockingLight(stone) {
+// cut edge on top and underneath so a higher step reads from below too.
+function targetLight(stone) {
   return model(({quad})=>{
     const ring=(s,y)=>rim(stone,s,y);
     band(quad,ring(.87,.016),ring(.93,.028),[0x095056,0x095056,mint,mint]);
@@ -597,15 +596,11 @@ function course(texture,song,north) {
         continue;
       }
       const t=stoneRise(run,tick,i);
-      if (t<=0 || (still && t<1)) break;
+      if (t<=0 || ((still || fire) && t<1)) break;
       const pose=stoneAt(stone,run,tick);
       const {x,y,z,shift,yaw=0,pitch=0,roll=0}=pose;
       face.slab ??= slab(stone,i,face);
       if (t<1) {
-        if (fire) {
-          draw(face.slab,x,y-2*(1-t),z,yaw,0,t);
-          continue;
-        }
         const a=angle+.38*(1-t), r=(track+shift)*(.76+.24*t);
         const start=Math.max(.96,obbyWater(run,tick)+.14);
         draw(face.slab,r*Math.sin(a),y-Math.min(y-start,4.5)*(1-t),
@@ -626,12 +621,12 @@ function course(texture,song,north) {
       } else place(face.slab);
 
       if (fire && n===goal && run.summitAt==null) {
-        place(face.dock ??= dockingLight(stone));
+        place(face.target ??= targetLight(stone));
         if (volumes && volumes.quality<2) {
           const world=lightTransform(x,y,z,yaw,pitch,1,roll);
           const ring=(face.edge ??= rim(stone,1.02,.03)).map(p=>world(p));
           for (let j=0;j<ring.length;j++)
-            volumes.line(ring[j],ring[(j+1)%ring.length],.12,dockLight,.65);
+            volumes.line(ring[j],ring[(j+1)%ring.length],.12,rimLight,.65);
         }
       }
       const frame=frames.get(n);

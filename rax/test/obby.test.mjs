@@ -10,15 +10,15 @@ const { STAGE, STAGE_HALF, CFG, HZ, MAX_PLAYERS, seatColor, SCHEME_CELEBRATION, 
 const { Match } = await import('../match.mjs');
 const { FIRE_BUTTON, OBBY_BUTTON, STONES, stonesFor, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, stoneRise, stoneFoldAt, settledStones,
   WING_POP_TICKS, speakerDepth, obbyWater, spikeRise,
-  obbyWalls, atObby, obbyStep, stoneAt, stoneBox, fireRiderAt, fireRole, nextFirePad, heldPads, visitedPads, padHz, padStrength, padVolume, obbyResetSeconds } = await import('../obby.mjs');
+  obbyWalls, atObby, obbyStep, stoneAt, stoneBox, nextFirePad, heldPads, visitedPads, padHz, padStrength, padVolume, obbyResetSeconds } = await import('../obby.mjs');
 const { SERVE } = await import('../bowl-soccer.mjs');
-const { bowlLevel, FIRE_NORTH, seaPoint, voyage } = await import('../bowl-ship.mjs');
+const { bowlLevel } = await import('../bowl-ship.mjs');
 const { WINGS } = await import('../wings.mjs');
 const { IMAB, L8LY, obbyScore, padGlyph, butterfly, butterflyFrame, engrave, penStroke, strokeDuration } = await import('../stone-glyphs.mjs');
 const { smallGlyphs, smallWidth } = await import('../paint.mjs');
 const { Sfx, obbyTones, fallDepth } = await import('../sfx.mjs');
 const { GRIP, gripPose, carryGrip } = await import('../obby-grip.mjs');
-const { edgePoint, insideOutline, padContact, padPoint, padRide, padTop } = await import('../obby-shapes.mjs');
+const { edgePoint, insideOutline, padContact, padTop } = await import('../obby-shapes.mjs');
 const { obbyStones, padStrokes } = await import('../obby-stones.mjs');
 const { stonePlane } = await import('../stone-plug.mjs');
 const { flagstones } = await import('../flagstones.mjs');
@@ -875,10 +875,9 @@ test('Sad Campfire has a separate socket, 32 marks, and an independent retry',()
   assert.equal(match.snapshot().obby.song,undefined);
 });
 
-test('each Campfire scheme marks only the next actual pad, including a moving one',()=>{
+test('each Campfire climber sees the next pad through takeoff and the current rim on a grab',()=>{
   const game=new Obby(0,dry,'fire'), tick=8*HZ;
-  const run={...game.snapshot([]),steps:[[0,7,tick-40],[1,8,tick-20]],
-    lifts:{8:{n:8,at:tick-20,along:.22,side:-1,pilot:1,speed:3,drift:0}}};
+  const run={...game.snapshot([]),steps:[[0,7,tick-40],[1,8,tick-20]]};
   const stones=stonesFor(run), draw=obbyStones(undefined,'fire');
   const marks=(n,still)=>{
     const calls=[];
@@ -892,6 +891,11 @@ test('each Campfire scheme marks only the next actual pad, including a moving on
       const goal=nextFirePad(run,seat,body), at=stoneAt(goal,run,tick);
       assert.equal(goal,stones[seat+7]);
       const card=obbyObjective(run,seat,body,tick,still);
+      assert.equal(card.action,'Jump to pad '+goal.n);
+      assert.equal(nextFirePad(run,seat,{alive:true,onGround:false}),goal);
+      const grip={alive:true,obbyGrip:{n:seat+7}};
+      assert.equal(nextFirePad(run,seat,grip),stones[seat+6]);
+      assert.equal(obbyObjective(run,seat,grip,tick,still).action,'Hold Jump');
       assert.deepEqual(card.pointers,{scheme:'campfire',targets:[{n:goal.n,x:at.x,y:at.y,z:at.z,r:goal.radius}]});
       const extra=marks(goal.n,still).filter(c=>!normal.has(c.mesh));
       assert.equal(extra.length,1);
@@ -907,39 +911,27 @@ test('each Campfire scheme marks only the next actual pad, including a moving on
   assert.equal(nextFirePad({...run,summitAt:tick},0,atBank),undefined);
 });
 
-test('the lit Campfire rim and collision polygon turn together on a loaded pad',async()=>{
-  const {lightTransform}=await import('../light-volume.mjs');
-  const run=new Obby(0,dry,'fire');
-  run.springs={};
-  for (const stone of stonesFor(run).slice(5)) {
-    run.springs[stone.n]=[520,1,.53,-.41,0,0,0,18,0,0];
-    const pad=stoneBox(stone,run,537);
-    const project=lightTransform(pad.x,pad.yMax,pad.z,pad.yaw,pad.pitch,1,pad.roll);
-    for (const [i,[u,v]] of stone.outline.entries()) {
-      const [x,y,z]=project([u,0,v]), [a,b]=pad.outline[i];
-      assert.ok(Math.hypot(x-pad.x-a,z-pad.z-b,y-padTop(pad,{x,z}))<1e-6);
-      assert.ok(Math.hypot(a,b)<=stone.radius+1e-6);
-      assert.ok(insideOutline(pad.outline,a*.995,b*.995));
-      assert.ok(!insideOutline(pad.outline,a*1.005,b*1.005));
+test('the Campfire route stays above the bowl and each lit rim matches a fixed collision polygon',()=>{
+  const run=new Obby(0,dry,'fire'), stones=stonesFor(run), walls=[];
+  const pads=obbyWalls(walls,run,8*HZ);
+  assert.equal(pads.length,32);
+  assert.equal(spikeRise(run,8*HZ),0);
+  assert.equal(obbyWalls(walls,run,12*HZ),pads);
+  for (const [i,stone] of stones.entries()) {
+    const {x,y,z,radius,outline}=stone;
+    assert.ok(Math.hypot(x,z)+radius<13);
+    const pad=pads[i];
+    assert.equal(pad.outline,outline);
+    assert.equal(pad.yMax,y);
+    for (const [u,v] of outline) {
+      assert.ok(Math.hypot(u,v)<=radius+1e-6);
+      assert.ok(insideOutline(pad.outline,u*.995,v*.995));
+      assert.ok(!insideOutline(pad.outline,u*1.005,v*1.005));
     }
-  }
-});
-
-test('a foot on the offshore pad stays planted across presentation lag and the return flight',()=>{
-  const run=new Obby(0,dry,'fire');
-  const {n}=stonesFor(run).at(-1);
-  for (const stone of stonesFor(run).slice(-2)) {
-    if (stone.n===n) run.summitAt=600;
-    for (let tick=600;tick<1200;tick+=3) {
-      const at=stoneBox(stone,run,tick);
-      const [u,v]=padPoint(at,.2,-.3);
-      const p={alive:true,onGround:true,x:at.x+u,y:at.yMax+CFG.eyeHeight,z:at.z+v};
-      p.obbyRide=padRide(at,p);
-      const t=tick-6.5;
-      const target=stoneAt(stone,run,t), shown=fireRiderAt(p,run,t);
-      assert.ok(Math.abs(shown.y-CFG.eyeHeight-target.y)<1e-6);
-      const [x,z]=padPoint(target,.2,-.3);
-      assert.ok(Math.hypot(shown.x-target.x-x,shown.z-target.z-z)<1e-6);
+    for (const tick of [8*HZ,15*HZ,20*HZ]) {
+      const state={...run,floodAt:0,springs:{[stone.n]:[tick-8,1,.53,-.41,0,0,0,18,0,0]},summitAt:19*HZ};
+      assert.deepEqual(stoneAt(stone,state,tick),{x,y,z,shift:0});
+      assert.deepEqual(stoneBox(stone,state,tick),pad);
     }
   }
 });
@@ -951,29 +943,13 @@ function campfire(seconds=0) {
   assert.ok(match.pressObby(seat));
   const run=match.obby, stones=stonesFor(run);
   let seq=0;
-  const advance=(fwd=0,right=0,buttons=0,yaw)=>{
-    const p=visitor.player;
-    const goal=stones[p.obbyRide?.[0] || 0];
-    const to=goal && stoneAt(goal,run,match.tick+1);
-    yaw??=to ? Math.atan2(to.x-p.x,to.z-p.z)*180/Math.PI : 0;
-    match.input(seat,[{...idle,fwd,right,buttons,yaw,seq:++seq}]);
+  const advance=(cmd={})=>{
+    match.input(seat,[{...idle,...cmd,seq:++seq}]);
     match.step();
     assert.ok(visitor.player.alive);
     return visitor.player;
   };
-  const driveTo=n=>{
-    for (let i=0;i<180 && visitor.player.obbyRide?.[0]!==n;i++) {
-      const p=advance(1);
-      if (n===1 && !p.obbyRide) continue;
-      assert.ok(p.onGround && !p.obbyGrip && !p.vy);
-      assert.equal(fallDepth(p,100,true),null);
-      const box=stoneBox(stones[p.obbyRide[0]-1],run,match.tick);
-      assert.ok(overLedge(box,p));
-      assert.ok(Math.abs(padTop(box,p)+eyeHeightOf(p)-p.y)<1e-6);
-    }
-    assert.equal(visitor.player.obbyRide?.[0],n,'arrive on pad '+n);
-  };
-  return {match,seat,visitor,run,stones,advance,driveTo};
+  return {match,seat,visitor,run,stones,advance};
 }
 
 test('the Campfire switch stays within reach when the pool raises a swimmer above the bank',()=>{
@@ -990,181 +966,66 @@ test('the Campfire switch stays within reach when the pool raises a swimmer abov
   assert.equal(match.obby.song,'fire');
 });
 
-test('wading onto the first lift works as a wave rises and drains underfoot',()=>{
-  for (const age of [9,9.5,49,51,53]) {
-    const {visitor,advance,driveTo}=campfire(age);
+for (const [tide,age] of [['dry',100],['full',15]]) {
+  test('one ordinary jump per Campfire pad reaches the torch above the '+tide+' bowl',()=>{
+    const {match,seat,visitor,run,stones,advance}=campfire(age);
     for (let i=0;i<HZ;i++) advance();
-    driveTo(1);
-    assert.equal(visitor.player.fireLift.n,1);
+    for (const stone of stones) {
+      const from=visitor.player;
+      const yaw=Math.atan2(stone.x-from.x,stone.z-from.z)*180/Math.PI;
+      // Run a few frames, jump once, then let go on landing.
+      for (let t=0;t<2*HZ;t++) {
+        const p=advance({fwd:1,yaw,buttons:t===3 ? 1 : 0});
+        if (t>3 && p.onGround) break;
+      }
+      assert.deepEqual(visitor.player.obbyRide,[stone.n,0],'land on pad '+stone.n);
+      for (let i=0;i<24;i++) advance();
+      const snap=match.snapshot().obby;
+      assert.equal(nextFirePad(snap,seat,visitor.player),stones[stone.n]);
+      assert.equal(heldPads(snap).size,1);
+      assert.equal(run.winner,stone.summit ? visitor : undefined);
+      assert.equal(visitedPads(snap)>>>0,2**stone.n-1);
+      assert.equal(match.loot.length,stone.summit ? 1 : 0);
+    }
+    const torch=match.held(seat);
+    assert.equal(torch.kind,'torch');
+    const {x,y,z}=visitor.player;
+    while (match.tick<run.summitAt+SCHEME_CELEBRATION-1) advance();
+    assert.deepEqual([visitor.player.x,visitor.player.y,visitor.player.z],[x,y,z]);
+    assert.ok(Math.hypot(x,z)<13);
+    while (match.obby) advance();
+    assert.equal(match.held(seat),torch);
+    assert.equal(match.loot.length,1);
+    match.useItem(visitor,{drop:true});
+    assert.equal(torch.holder,-1);
+    for (let i=0;i<HZ;i++) advance();
+    Object.assign(visitor.player,{x:torch.x,z:torch.z,y:torch.y+CFG.eyeHeight});
+    assert.ok(match.takeTorch(seat));
+    assert.equal(match.held(seat),torch);
+  });
+}
+
+test('two climbers share a level step through a tide without moving each other',()=>{
+  const {match,seat,visitor,stones,advance}=campfire(7);
+  const other=match.join(), friend=match.seats[other];
+  const {x,y,z}=stones[0];
+  match.tick=HZ;
+  for (const [i,s] of [visitor,friend].entries())
+    Object.assign(s.player,{x:x+i*.8,y:y+CFG.eyeHeight,z,onGround:true,skyEntry:false});
+  for (let t=0;t<50*HZ;t++) {
+    const p=advance();
+    assert.deepEqual(p.obbyRide,[1,0]);
+    assert.deepEqual([p.x,p.y,p.z],[x,y+CFG.eyeHeight,z]);
+    assert.equal(match.obby.springs,undefined);
   }
-});
-
-test('walk aboard, steer all 32 Campfire pads without jumping, then ride the torch home',()=>{
-  const {match,seat,visitor,run,stones,advance,driveTo}=campfire();
-  assert.equal(spikeRise(run,7*HZ),0);
-  for (let i=0;i<HZ;i++) advance();
-  for (const stone of stones) {
-    driveTo(stone.n);
-    const snap=match.snapshot().obby;
-    assert.equal(nextFirePad(snap,seat,visitor.player),stones[stone.n]);
-    assert.equal(fireRole(snap,visitor.player),stone.summit ? 'ferry' : 'pilot');
-    assert.equal(heldPads(snap).size,1);
-    assert.equal(run.winner,stone.summit ? visitor : undefined);
-    assert.equal(visitedPads(snap)>>>0,2**stone.n-1);
-  }
-  const fire=seaPoint(voyage(match.now()/1000),0,FIRE_NORTH);
-  assert.ok(Math.hypot(visitor.player.x-fire.x,visitor.player.z-fire.z)<8);
-  const torch=match.held(seat);
-  assert.equal(torch.kind,'torch');
-  assert.equal(run.visited>>>0,0xffffffff);
-  for (let i=0;i<10*HZ;i++) {
-    advance(1,1,1);
-    assert.equal(visitor.player.obbyRide?.[0],32);
-  }
-  assert.ok(Math.hypot(visitor.player.x,visitor.player.z)<7);
-  while (match.obby) advance();
-  assert.equal(match.held(seat),torch);
-  assert.equal(match.loot.length,1);
-  match.useItem(visitor,{drop:true});
-  assert.equal(torch.holder,-1);
-  for (let i=0;i<HZ;i++) advance();
-  Object.assign(visitor.player,{x:torch.x,z:torch.z,y:torch.y+CFG.eyeHeight});
-  assert.ok(match.takeTorch(seat));
-  assert.equal(match.held(seat),torch);
-});
-
-test('swim aboard and lift in place even with Jump held, then steer, brake and reverse',()=>{
-  const {match,visitor,run,advance,driveTo}=campfire(12);
-  for (let i=0;i<HZ;i++) advance();
-  assert.ok(visitor.player.swimming);
-  driveTo(1);
-  const start=visitor.player.y, landed=run.steps.get(visitor).landed;
-  for (let i=0;i<HZ;i++) advance(0,0,1);
-  assert.ok(visitor.player.y>start+1);
-  assert.equal(visitor.player.fireLift.along,0);
-  assert.equal(visitor.player.fireLift.side,0);
-  assert.equal(run.steps.get(visitor).landed,landed);
-  assert.equal(run.steps.get(visitor).air,undefined);
-  for (let i=0;i<18;i++) advance(1);
-  const mid=visitor.player.fireLift;
-  assert.ok(mid.along>.1 && mid.along<.6);
-  const parked=JSON.stringify(match.snapshot().obby);
-  for (let i=0;i<45;i++) advance();
-  const stopped=visitor.player.fireLift.along;
-  assert.ok(stopped>mid.along && stopped<.7);
-  assert.equal(advance().fireLift.along,stopped);
-  for (let i=0;i<15;i++) advance(-1);
-  assert.ok(visitor.player.fireLift.along<stopped);
-  assert.equal(run.steps.get(visitor).landed,landed);
-  assert.equal(JSON.parse(parked).lifts[1].along,mid.along);
-  driveTo(2);
-  assert.equal(run.lifts[1].back,match.tick);
-  for (let i=0;i<HZ;i++) advance();
-  assert.equal(run.lifts[1],undefined);
-});
-
-test('a shared lift carries the passenger and hands over steering without resetting',()=>{
-  const {match,seat,visitor,run,stones,advance}=campfire();
-  const other=match.join(), passenger=match.seats[other];
-  match.tick=7*HZ;
-  const stone=stones[10], at=stoneAt(stone,run,match.tick+1);
-  for (const s of [visitor,passenger])
-    Object.assign(s.player,{x:at.x+(s===visitor ? 0 : .5),z:at.z,y:at.y+CFG.eyeHeight,
-      vy:0,onGround:true,skyEntry:false});
-  match.step();
-  for (let seq=1;seq<=36;seq++) {
-    match.input(other,[{...idle,seq,fwd:-1,right:1}]);
-    advance(1);
-    assert.equal(run.lifts[11].pilot,seat);
-    assert.equal(passenger.player.fireLift,undefined);
-    assert.equal(fireRole(run,passenger.player),'passenger');
-    const box=stoneBox(stone,run,match.tick), p=passenger.player;
-    assert.ok(Math.abs(Math.hypot(p.x-box.x,p.z-box.z)-.5)<.02);
-    assert.ok(Math.abs(padTop(box,p)+eyeHeightOf(p)-p.y)<1e-6);
-  }
-  const snapshot=match.snapshot().obby, kept=snapshot.lifts[11];
-  assert.equal(obbyObjective(snapshot,other,passenger.player,match.tick).action,'Passenger on pad 11');
-  assert.equal(obbyObjective(snapshot,seat,visitor.player,match.tick).action,'Steer to pad 12');
-  assert.ok(kept.along>.2 && kept.along<.7);
-  assert.equal(heldPads(snapshot).size,1);
-  const resumed=Obby.restore(JSON.parse(JSON.stringify(snapshot)),match.seats);
-  assert.deepEqual(resumed.lifts,run.lifts);
-  assert.deepEqual(stoneAt(stone,resumed,match.tick),stoneAt(stone,run,match.tick));
-  match.leave(seat);
-  match.step();
-  assert.equal(passenger.player.fireLift.pilot,other);
-  assert.equal(fireRole(run,passenger.player),'pilot');
-  assert.equal(run.lifts[11].along,kept.along);
-  assert.equal(kept.pilot,seat);
-  const {dx,dz}=stoneBox(stone,run,match.tick+1).span;
-  for (let seq=37;seq<=60;seq++) {
-    match.input(other,[{...idle,seq,fwd:1,yaw:Math.atan2(dx,dz)*180/Math.PI}]);
-    match.step();
-  }
-  assert.ok(run.lifts[11].along>kept.along);
-});
-
-test('hold Duck to walk off a lift, even while braking',()=>{
-  const {match,run,visitor,advance,driveTo}=campfire();
-  match.tick=7*HZ;
-  driveTo(1);
-  for (let i=0;i<8;i++) advance(0,0,2);
-  assert.ok(visitor.player.crouchT>.5);
-  for (let i=0;i<12;i++) advance();
-  assert.equal(visitor.player.crouchT,0);
-  assert.equal(visitor.player.obbyRide[0],1);
-  for (let i=0;i<120 && visitor.player.obbyRide;i++) advance(-1,0,3);
-  assert.ok(!visitor.player.obbyRide && !visitor.player.fireLift);
-  assert.ok(visitor.player.vy<=0 && !visitor.player.obbyGrip);
-  assert.equal(run.lifts[1].back,match.tick);
-  assert.equal(fireRole(run,visitor.player),undefined);
-});
-
-test('an occupied pad stays offshore when the torch departs',()=>{
-  const {match,run,stones}=campfire();
-  match.tick=7*HZ;
-  const last=stones.at(-2), t=match.tick+4*HZ;
-  run.lifts={31:{n:31,at:match.tick,along:1,side:0,pilot:1}};
-  const offshore=stoneAt(last,run,t);
-  run.summitAt=match.tick;
-  assert.deepEqual(stoneAt(last,run,t),offshore);
-});
-
-test('brake stops the pad immediately and a stopped foot never triggers a transfer',()=>{
-  const {match,visitor,run,advance,driveTo}=campfire();
-  match.tick=7*HZ;
-  driveTo(1);
-  for (let i=0;i<18;i++) advance(1);
-  const {along,side}=visitor.player.fireLift;
-  for (let i=0;i<HZ;i++) advance(1,1,1);
-  assert.deepEqual([run.lifts[1].along,run.lifts[1].side],[along,side]);
-  assert.equal(run.lifts[1].speed,0);
-  assert.equal(run.lifts[1].drift,0);
-  for (let i=0;i<90 && run.lifts[1].along<1;i++) advance(1);
-  assert.equal(run.lifts[1].along,1);
-  for (let i=0;i<HZ;i++) advance();
-  assert.equal(visitor.player.obbyRide[0],1);
-  driveTo(2);
-});
-
-test('a missed dock needs a course correction before the torch is awarded',()=>{
-  const {match,visitor,run,stones,advance,driveTo}=campfire();
-  match.tick=7*HZ;
-  const at=stoneAt(stones.at(-2),run,match.tick+1);
-  Object.assign(visitor.player,{x:at.x,z:at.z,y:at.y+CFG.eyeHeight});
-  match.step();
-  for (let i=0;i<160;i++) {
-    const {dx,dz}=stoneBox(stones.at(-2),run,match.tick+1).span;
-    advance(1,.32,0,Math.atan2(dx,dz)*180/Math.PI);
-  }
-  assert.equal(visitor.player.obbyRide[0],31);
-  assert.ok(visitor.player.fireLift.side>3);
-  assert.equal(visitor.player.fireLift.along,1);
-  assert.equal(run.winner,undefined);
-  assert.equal(match.loot.length,0);
-  driveTo(32);
-  assert.equal(run.winner,visitor);
-  assert.equal(match.loot.length,1);
+  const still=friend.player;
+  const jumping=advance({buttons:1});
+  assert.ok(jumping.vy>0 && !jumping.onGround);
+  assert.deepEqual(friend.player.obbyRide,[1,0]);
+  assert.deepEqual([friend.player.x,friend.player.y,friend.player.z],[still.x,still.y,still.z]);
+  const snap=match.snapshot().obby;
+  assert.equal(snap.steps.find(([i])=>i===seat)[2],null);
+  assert.equal(heldPads(snap).size,1);
 });
 
 test('the engraved butterfly retracts into the socket, leaves a hole and comes back',()=>{
@@ -2174,15 +2035,10 @@ test('a shared 30 second idle clock restarts on the last foot off, then folds fr
   assert.equal(obbyResetSeconds(match.snapshot().obby,match.tick),30);
 });
 
-test('a held button changes meaning on boarding, handing over and riding the ferry',()=>{
+test('jump and duck keep their ordinary bindings during a Campfire climb',()=>{
   for (const [input,keys] of [['pad',['A','B']],['keys',['Space','ShiftLeft']]]) {
-    const memory={};
-    const actions=campfire=>heldControlHints(memory,1,input,keys,{campfire}).map(r=>r.action);
-    assert.deepEqual(actions(),['jump','duck']);
-    assert.deepEqual(actions('pilot'),['brake','step off']);
-    assert.deepEqual(actions('passenger'),['step off']);
-    assert.deepEqual(actions('ferry'),[]);
-    assert.deepEqual(actions(),['jump','duck']);
+    const hints=heldControlHints({},1,input,keys,{obby:true});
+    assert.deepEqual(hints.map(r=>r.action),['jump','duck']);
   }
 });
 

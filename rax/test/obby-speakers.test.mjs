@@ -456,22 +456,23 @@ test('the fallback plays a pitched attack at the landing gain and rising stones 
   assert.equal(strikes[0][2],.28);
 });
 
-test('Campfire moves one sustained voice with the driven lift and releases it at the next pad',()=>{
-  const s=instrument(), fire={song:'fire',startedAt:0,seaAt:Date.UTC(2026,11,13)/1000};
+test('Campfire holds one voice at the fixed landing and releases it on takeoff',()=>{
+  const s=instrument(), fire={song:'fire',startedAt:0,steps:[[1,6,400]]};
   s.song='fire';
-  s.sync({...fire,steps:[[1,6,400]]},400);
+  s.sync(fire,400);
   const voice=s.voices.get(6);
   assert.ok(voice);
-  const ride={...fire,steps:[[1,6,400]],lifts:{6:{n:6,at:400,along:.5,side:.4}}};
-  s.sync(ride,450);
+  s.sync(fire,450);
   assert.equal(s.voices.get(6),voice);
   assert.ok(s.holding(6));
-  const [tone]=obbyTones(ride,450);
-  const at=stoneAt(stonesFor(ride)[5],ride,450);
+  const [tone]=obbyTones(fire,450);
+  const at=stoneAt(stonesFor(fire)[5],fire,400);
   assert.deepEqual([tone.x,tone.y,tone.z],[at.x,at.y,at.z]);
-  s.frame(ride,450);
+  s.frame(fire,450);
   assert.equal(voice.pan.positionX.target[0],tone.x);
   assert.equal(voice.pan.positionZ.target[0],tone.z);
-  s.sync({...fire,steps:[[1,7,482]]},482);
-  assert.ok(!s.holding(6) && s.holding(7));
+  s.sync({...fire,steps:[[1,6,null]]},451);
+  assert.ok(!s.holding(6));
+  s.sync({...fire,steps:[[1,7,487]]},487);
+  assert.ok(s.holding(7));
 });

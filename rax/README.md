@@ -238,17 +238,17 @@ When a second player takes a Rox, practice shots disappear. You face each other 
 
 Fire with F, a click, RT or the Fire button. Dodge sideways. Rockets bounce off the open trampoline. A direct hit knocks out either player, even the shooter. A nearby burst hurts and pushes you, and your own splash does half damage. A shot takes 0.8 seconds to recharge. Every fifth shot takes twice as long. Spectators can cross the court safely. The first death returns both launchers and clears the remaining duel rockets.
 
-**Obby.** Press F at the butterfly by the north mirror to climb *Butterfly Cosplayer* with @jeffrey. The southwest bank has its own stone for [*Sad Campfire*](https://rax.ac/~sad-campfire) with Alex Freundlich. Each landing draws one stroke and plays [one sung syllable](sounds/CREDITS.md). A quick tap plays the whole syllable. Stay on the pad to stretch the vowel and hear two voices join in harmony. On Butterfly, lift off to hear the end of the syllable. On Campfire, Alex’s voice travels with your pad until you step across.
+**Obby.** Press F at the butterfly by the north mirror to climb *Butterfly Cosplayer* with @jeffrey. The southwest bank has its own stone for [*Sad Campfire*](https://rax.ac/~sad-campfire) with Alex Freundlich. Each landing draws one stroke and plays [one sung syllable](sounds/CREDITS.md). A quick tap plays the whole syllable. Stay on the pad to stretch the vowel and hear two voices join in harmony. Jump off to hear the end of the syllable.
 
-Each pad shows the earlier marks in gold and one dark groove for the next stroke. The pad dips and tips toward your feet. Two people on opposite sides balance the tilt and press it deeper. The last foot off releases the light. On Butterfly it also releases the chord. Jump as the flower springs back for a little extra lift.
+Each pad shows the earlier marks in gold and one dark groove for the next stroke. On Butterfly, the pad dips and tips toward your feet. Two people on opposite sides balance the tilt and press it deeper. The last foot off releases the light. On Butterfly it also releases the chord. Jump as the flower springs back for a little extra lift.
 
 The drawing on the wall lights up under each player. Gold strokes show the pads reached so far. Your score keeps your own marks, including gaps. The leaderboard shows the highest pad and the number of distinct pads each player reached.
 
-When a wave fills the bowl, the five lowest pads rise and the spikes retract. Stand on the first flower to push its speaker underwater. The voice and clang muffle as it sinks and brighten as it comes up.
+When a wave fills the bowl, the five lowest flowers rise and the spikes retract. Stand on the first flower to push its speaker underwater. The voice and clang muffle as it sinks and brighten as it comes up.
 
-Hard falls ring louder and give a stronger controller pulse. The center has a deep thump and sings at full volume. The rim has a brighter clang and sings at 28%. The pads rise in triplets and the harmonies enter on sixteenth notes at 120 BPM on the AC clock. Your feet play immediately.
+Hard falls ring louder and give a stronger controller pulse. The center has a deep thump and sings at full volume. The rim has a brighter clang and sings at 28%. The pads appear in triplets and the harmonies enter on sixteenth notes at 120 BPM on the AC clock. Your feet play immediately.
 
-On *Sad Campfire*, walk or swim onto the first pad. It lifts under your feet. Steer with WASD or the left stick toward the pad with the mint rim. Follow the arrow at the edge of the screen if you lose sight of it. Release to slow down or hold Space, A or Brake to stop. Keep moving toward the next pad as the rims meet to step across. Hold Duck and move to step off early. The first person to reach the fire offshore gets a lit torch. The last panel lifts and flies back to the bowl. Press X to drop the torch. A nearby player with an empty hand can take it with F, a click, a tap or RT.
+On *Sad Campfire*, jump between fixed pads above the bowl. The mint rim marks the next jump. Follow the arrow at the edge of the screen if you lose sight of it. The first person to land on the last pad gets a lit torch. Press X to drop the torch. A nearby player with an empty hand can take it with F, a click, a tap or RT.
 
 At the *Butterfly Cosplayer* summit the drawing comes to life and the pads split apart from the top down. Once the last pad folds, the stone panel opens, spits out a pair of [butterfly wings](https://aesthetic.computer/$5g3) and closes. Anyone nearby can take them with F, a click, a tap or RT. Press X with empty hands to drop them. Loose wings disappear after 30 seconds.
 
@@ -644,8 +644,8 @@ In Origin, walk to the butterfly by the north mirror or the campfire on the sout
 The wall maps the steps of the current Whistlegraph clockwise from the lower left.
 Each face marks a player. Only occupied steps and their strokes light up.
 Copper marks show past landings. The number records the highest step reached this round.
-In *Sad Campfire*, steer 32 singing pads from the bowl to the fire on the water.
-The first person aboard pilots the pad. When they leave, a passenger takes the controls. Empty pads return for the next rider.
+In *Sad Campfire*, jump up a spiral of 32 fixed singing pads above the bowl.
+The first person to land on the top step gets the torch.
 The drawing and current syllable appear above the route. Spectators can follow the same score.
 Campfire’s charred pads carry the gold lettering from Alex’s recording.
 The drawing saves your landings in gold, even after a fall. Skip a pad and its stroke stays

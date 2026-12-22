@@ -235,31 +235,23 @@ test('harder falls excite the plate and edge hits ring brighter at the point of 
   assert.ok(rimMix[3].volume/rimMix[1].volume>centerMix[3].volume/centerMix[1].volume);
 });
 
-test('predicting Campfire steering keeps the original stroke, note and load until docking',async()=>{
-  const {heldPads,predictedLifts,stonesFor}=await import('../obby.mjs');
+test('Campfire predicts the next jump and syllable without moving either pad',async()=>{
+  const {heldPads,stonesFor}=await import('../obby.mjs');
   const {pads,receive,cues}=rig();
-  const fire={song:'fire',seaAt:Date.UTC(2026,11,13)/1000,springs:{6:[400,1,0,0,1,0,0,0,0,0]}};
+  const fire={song:'fire'};
   receive(410,0,[[seat,6,400,.8]],null,fire);
-  const stones=stonesFor(fire), p={alive:true,seat,life,onGround:true,obbyRide:[6]};
-  p.fireLift={n:6,at:400,pilot:seat,along:.5,side:1};
-  pads.predict(p,p,1,438);
-  const run=predictedLifts(pads.run,p), at=stoneAt(stones[5],run,438);
-  assert.equal(pads.run.lifts,undefined,'leave the received snapshot intact');
-  assert.deepEqual(run.steps,[[seat,6,400,.8]]);
-  assert.equal(heldPads(run).get(6),400);
-  assert.equal(obbyObjective(run,seat,p,438).butterfly.phase,1);
-  assert.ok(Math.hypot(at.x-stoneAt(stones[5],fire,438).x,at.z-stoneAt(stones[5],fire,438).z)>6);
-  assert.equal(cues.length,0);
-  pads.predict(p,{...p,...stoneAt(stones[6],fire,439),obbyRide:[7],fireLift:{n:7,at:439,pilot:seat}},2,439);
-  assert.equal(heldPads(pads.run).get(7),439);
-  assert.equal(pads.run.lifts[6].back,439);
-  assert.equal(pads.run.springs[6][1],0);
-  assert.equal(fire.springs[6][1],1);
+  const stones=stonesFor(fire), p={alive:true,seat,life,onGround:true,obbyRide:[6,0]};
+  const air={...p,onGround:false,obbyRide:undefined};
+  pads.predict(p,air,1,438);
+  assert.equal(heldPads(pads.run).size,0);
+  assert.equal(obbyObjective(pads.run,seat,air,438).pointers.targets[0].n,7);
+  const next={...p,...stoneAt(stones[6],fire,473),obbyRide:[7,0]};
+  pads.predict(air,next,2,473);
+  receive(474,1,[[seat,6,null]],null,fire);
+  assert.equal(heldPads(pads.run).get(7),473);
+  assert.equal(pads.run.springs,undefined);
   assert.deepEqual(cues.map(c=>[c.cue,c.n]),[['land',7]]);
-  receive(440,1,[[seat,6,400,.8]],null,fire);
-  assert.equal(heldPads(pads.run).get(7),439);
-  assert.equal(pads.run.lifts[6].back,439);
-  assert.equal(pads.run.springs[6][1],0);
-  receive(441,2,[[seat,7,441]],[[seat,7,1,0]],fire);
+  receive(475,2,[[seat,7,475]],[[seat,7,1,0]],fire);
   assert.equal(cues.length,1);
+  assert.equal(pads.pending,null);
 });

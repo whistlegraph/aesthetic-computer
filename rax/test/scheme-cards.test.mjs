@@ -421,7 +421,7 @@ test('long names and chains clear both number columns and the clock at every den
   }
 });
 
-test('the centred score follows a spectator’s climber or the latest voice on a Campfire lift',async()=>{
+test('the centred score follows a spectator’s climber or the latest voice on a Campfire pad',async()=>{
   const {obbySinger}=await import('../scheme-line.mjs');
   const {drawKaraoke}=await import('../scheme-scroll.mjs');
   const {fireLetters}=await import('../fire-lettering.mjs');

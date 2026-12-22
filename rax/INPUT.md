@@ -127,8 +127,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Return the Rox in solo play | X | X | Drop | Drop |
 | Raise OBBY at the butterfly stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Start Sad Campfire at the southwest campfire stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
-| Steer a Campfire pad | Left stick | WASD | Left stick | Left stick |
-| Brake on a Campfire pad | A | Space | Brake | Brake |
+| Jump to the next Campfire pad | A or R3 | Space | Jump | Jump |
 | Start or join Freaky Flowers at the south stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Start Flying Heads at the northeast head stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Step through the Jungle window at the west-northwest palm | RT | Click, F, O or / | Tap the window | Tap the window |
@@ -299,12 +298,9 @@ With the accessible controls, walk to **flower stone**, then choose **Use**.
 Choose **Step left** or **Step right** when you hear the warning.
 
 In Origin, press the campfire on the southwest bank to start *Sad Campfire*.
-Walk or swim onto the first pad. It rises as you board.
-Follow the arrows to the pad with the mint rim. Steer with the movement controls.
-Release to slow down or hold Brake to stop. If you miss, steer back into line.
-Keep moving toward the next pad where the rims meet to step across and sing the next syllable.
-Hold Duck and move to step off early. If you share a pad, the first person aboard steers until they leave.
-The first rider to reach the fire gets a torch and a ride home.
+Jump to the pad with the mint rim. The arrows point to it when it’s out of sight.
+All 32 pads stay fixed above the bowl. Hold Jump to pull up if you catch a rim.
+The first person to land on the last pad gets a torch.
 
 In Origin, press the butterfly etched just right of the north mirror. The first step rises on your right.
 Stand on a pad to fill its dark groove with pink. The wall and your score follow the stroke.

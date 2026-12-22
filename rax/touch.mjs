@@ -9,7 +9,7 @@ const buttons = {
   chalk: [B('build', 'Enter', 'Enter', 0xffe066), B('cancel', 'Escape', 'Escape', 0xff6b6b), B('draw', 'KeyC', 'c', 0xe8e8e8)],
   play: [],
 };
-export function playButtons({ body, highBar, barLayout, campfire, skate, held, shot, ride, fencing, launcher, face, docked, extended, mirror, guest, remote, build }) {
+export function playButtons({ body, highBar, barLayout, skate, held, shot, ride, fencing, launcher, face, docked, extended, mirror, guest, remote, build }) {
   const action = (name, color, act) => ({ name, color, act });
   if (guest) return [action('hop', 0xbda8ff, 'hop')];
   if (mirror) return [{ ...action('play here', 0x90ef9c, 'play-here'), label: 'Play here' }];
@@ -20,11 +20,7 @@ export function playButtons({ body, highBar, barLayout, campfire, skate, held, s
   const jump=B(skate ? 'jump off' : 'jump', 'Space', ' ', 0xffe066);
   if (body && remote==='driving') return [jump,B('boost','ShiftLeft','Shift',0xff9078),B('back','KeyB','b',0x8be2ff)];
   const caps = [];
-  if (body && campfire!=='ferry') {
-    if (campfire==='pilot') caps.push(B('brake', 'Space', ' ', 0xffe066));
-    else if (!campfire) caps.push(jump);
-    caps.push(B('duck', 'ShiftLeft', 'Shift', 0xb0e9ab));
-  }
+  if (body) caps.push(jump,B('duck', 'ShiftLeft', 'Shift', 0xb0e9ab));
   if (body && highBar) caps.push(B('drop','KeyX','x',0xc7b2ff));
   if (body && (highBar || barLayout)) return [...caps,action('talk',0x9be7a0,'talk')];
   if (body && remote==='held') return [...caps,B('drive','KeyF','f',0x8be2ff),B('drop','KeyX','x',0xc7b2ff)];

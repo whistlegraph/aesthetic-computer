@@ -181,7 +181,7 @@ import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat
 import { atServe, SERVE } from './bowl-soccer.mjs';
 import { BowlPlayback, canPlayFlight, visibleBall } from './raxball-playback.mjs';
 import { trackBall, trackStride } from './raxball-preview.mjs';
-import { atObby, fireRiderAt, fireRole, predictedLifts, obbyWalls, stonesFor, stoneAt, wingPrize, torchPrize, OBBY_BUTTON, FIRE_BUTTON } from './obby.mjs';
+import { atObby, obbyWalls, stonesFor, stoneAt, wingPrize, torchPrize, OBBY_BUTTON, FIRE_BUTTON } from './obby.mjs';
 import { PadPlayback } from './obby-playback.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
@@ -1063,8 +1063,7 @@ let matSoundPhase = null;
 function queueJump() {
   // Two taps can arrive before the next physics step. Send each on its own
   // tick and let the predicted takeoff decide whether the second one sounds.
-  if (!jumpPresses && player?.airJump == null && !player?.trampolineBeat && !player?.obbyGrip &&
-      !(player?.obbyRide && snapshot?.obby?.song==='fire'))
+  if (!jumpPresses && player?.airJump == null && !player?.trampolineBeat && !player?.obbyGrip)
     sfx.jump(player?.obbyRide?.[0]);
   const onFoot = player?.onGround && (!player.bike || (bikeQueued && skating())) && !flat();
   jumpPresses = Math.min(jumpPresses + 1, onFoot ? 2 : 1);
@@ -6628,7 +6627,7 @@ function playCaps() {
   if (watchingOwnBody() && !dock) return playButtons({ mirror:true });
   const body = seat >= 0 && player?.alive;
   if (seat >= 0 && !body) return [];
-  return playButtons({ body, highBar:!!player?.highBar, barLayout:!!player?.flipOpen?.bar, campfire:fireRole(snapshot?.obby,player), skate: skating(), held: body && holding(), face: aimedDisplay(),
+  return playButtons({ body, highBar:!!player?.highBar, barLayout:!!player?.flipOpen?.bar, skate: skating(), held: body && holding(), face: aimedDisplay(),
     remote: player?.remote!=null ? (player.rcDrive?'driving':'held') : reachRemote() ? 'near' : null,
     build: room===STAGE && BARE_STAGE && !liveBowl()?.bowlScheme && !holding() && buildBodyReady(),
     shot: heldKind() === 'shoot', ride: !!vehicleAction(),
@@ -10796,7 +10795,7 @@ function step(now, xr) {
         1,
       ) * aimPace,
       // Holding jump also controls a ride, a trampoline bounce or an airborne climb.
-      buttons: jumpQueued || (!screenHasControls && ((!skating() && keys.has('Space')) || gamepad.hold) && (!!player?.bike || !!player?.trampoline || !!player?.fireLift || player?.onGround === false)) ? 1 : 0,
+      buttons: jumpQueued || (!screenHasControls && ((!skating() && keys.has('Space')) || gamepad.hold) && (!!player?.bike || !!player?.trampoline || player?.onGround === false)) ? 1 : 0,
       use: (throwQueued || ((nade ? !!nadeGrip?.released : useQueued || !!continuingFire) && !safety)) && !screenHasControls,
       ...(canPunch && punchQueued && !dropQueued && !pendingScheme ? {punch:punchQueued} : {}),
       ...(pullingNade ? {nadePull:true} : {}),
@@ -11094,18 +11093,12 @@ function step(now, xr) {
   const worldTime = tick / HZ;
   // The ordinary remote playback buffer trails the feet by at least six
   // ticks. Drive the active pad and the pen with the movement clock instead.
-  let livePads = !replay && !deathShow && snapshot?.obby && padPlayback.run;
+  const livePads = !replay && !deathShow && snapshot?.obby && padPlayback.run;
   if (connected && livePads) padPlayback.schedule(now);
   const padTick = !livePads ? tick :
-    livePads.song==='fire' && livePads.summitAt!=null ? Math.max(livePads.summitAt,tick) :
-    player?.obbyRide && (livePads.summitAt==null || livePads.song==='fire')
+    player?.obbyRide && livePads.summitAt==null
     ? Math.max(padPlayback.tick,Math.max(snapshot.tick,predictionTick)+pending.length)
     : Math.max(padPlayback.tick,Math.min(padPlayback.tick+6,matClock.tick(now) ?? tick));
-  // Render the ship, ocean, floating pads and rider at the same fractional
-  // instant. Leave prediction and deliberately frozen film clocks alone.
-  if (livePads?.song==='fire' && Math.abs(livePads.seaAt+padTick/HZ-worldClock/1000)<2)
-    livePads={...livePads,seaAt:worldClock/1000-padTick/HZ};
-  livePads=predictedLifts(livePads,player);
   const shownHeads = renderedHeads;
   focusObject = null;
   // 🚁 Looking on with the mouse free, the lens is in focus on what the mouse is over, not where the sight is, coming to it as an eye does; over nothing, far off (2026-12-10, @jeffrey: "in drone / spectator mode, hovering should adjust focal depth of field").
@@ -11266,13 +11259,6 @@ function step(now, xr) {
   const retainPeer = canOfferWarp && !focusObject && !lockOn && aimTargets.get(peerWarpHint.id)?.peerWarp;
   peerWarpHint.update(hoverPeer,retainPeer,now,!!lockOn);
   const displayed = presentation.sample(debt / DT, elapsed);
-  const rider = fireRiderAt(player,livePads,padTick);
-  if (rider && displayed) {
-    displayed.x=rider.x;
-    displayed.y=rider.y;
-    displayed.z=rider.z;
-    displayed.obbyRide=rider.obbyRide;
-  }
   if (raxDebug) window.raxShown = displayed ? [displayed.x, displayed.y, displayed.z] : null; // (?debug: where the body is drawn this frame, for a test to read: test/fall-browser.mjs)
   if (raxDebug) window.raxReplayDbg = { has: !!replay, alive: player?.alive, seat, log: replayLog.length, first: replayLog[0]?.tick, last: replayLog.at(-1)?.tick, died: replay?.tick, since: replay ? Math.round(now - replay.at) : null };
   // 👂 A drone with its lens held sees where the sounds are (sound-sight.mjs): asked for here, before each sound below is set, so each can say its place.
@@ -11482,16 +11468,7 @@ function step(now, xr) {
     if (shown !== null) return replayBody(i, shown); // 🎞️ (everyone as they were)
     if (i === seat) return interpolate(history, tick, i);
     const { p, guessed } = shownBody(i, tick, now);
-    const body=remoteEase.sample(i,p,guessed,elapsed);
-    if (livePads?.song==='fire' && body?.alive) {
-      // Restore the last measured contact, before interpolation mixed
-      // coordinates from two different positions of the deck.
-      const measured=snapshot.players[i];
-      const samePad=body.obbyRide && body.obbyRide[0]===measured?.obbyRide?.[0];
-      const at=fireRiderAt(samePad ? measured : body,livePads,padTick);
-      if (at) return {...body,x:at.x,y:at.y,z:at.z,obbyRide:at.obbyRide};
-    }
-    return body;
+    return remoteEase.sample(i,p,guessed,elapsed);
   }) : [];
   if (raxDebug) window.raxOthersShown = shownPlayers.map((p, i) => (i !== seat && p ? [p.x, p.z, p.yaw] : null)); // 📡 (?debug: where the others are drawn this frame, for a test to measure how evenly they move)
   // 🤖 Drones glide between the two snapshots around the playback tick.

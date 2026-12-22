@@ -146,19 +146,18 @@ async function pressStone(app,browser,climbRoute) {
     const pad = {id:'Xbox Controller', connected:true, index:0, mapping:'standard',
       buttons:Array.from({length:17},()=>({pressed:false,value:0})), axes:[0,0,0,0]};
     Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});
-    window.steer=down=>{pad.axes[1]=down ? -1 : 0;};
-    window.pressTrigger = async () => {
-      pad.buttons[7]={pressed:true,value:1};
+    window.pressButton = async i => {
+      pad.buttons[i]={pressed:true,value:1};
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
-      pad.buttons[7]={pressed:false,value:0};
+      pad.buttons[i]={pressed:false,value:0};
     };
   });
   const place = ({x,y,z},who=seat) => Object.assign(match.seats[who].player, {x,z,y:y+CFG.eyeHeight,
-    vx:0,vy:0,vz:0,onGround:true,skyEntry:false,obbyRide:undefined,fireLift:undefined});
+    vx:0,vy:0,vz:0,onGround:true,skyEntry:false,obbyRide:undefined,obbyGrip:undefined});
   const press = async () => {
     const {width,height} = actor.viewportSize();
     if (touch) return actor.touchscreen.tap(width/2,height/2);
-    if (process.env.OBBY_INPUT === 'pad') return actor.evaluate(()=>pressTrigger());
+    if (process.env.OBBY_INPUT === 'pad') return actor.evaluate(()=>pressButton(7));
     if (process.env.OBBY_INPUT === 'click') return actor.mouse.click(width/2,height/2);
     return actor.keyboard.press('KeyF');
   };
@@ -552,6 +551,8 @@ async function pressStone(app,browser,climbRoute) {
     }
     await actor.evaluate(()=>window.raxStatsPanel(false));
   }
+  // Leave room for the target brackets beside the score and the debug HUD.
+  if (!capture) await actor.setViewportSize(touch ? {width:390,height:844} : {width:640,height:420});
   const fireYaw=FIRE_BUTTON.bearing*180/Math.PI;
   const beach={x:10.05*Math.sin(FIRE_BUTTON.bearing),z:10.05*Math.cos(FIRE_BUTTON.bearing),y:0};
   // The Shift chords for the film clock can also trigger Duck's triple
@@ -584,69 +585,46 @@ async function pressStone(app,browser,climbRoute) {
     const at=stoneAt(stone,fire,match.tick), p=match.seats[seat].player;
     await actor.evaluate(yaw=>raxLook({yaw,pitch:-15}),Math.atan2(at.x-p.x,at.z-p.z)*180/Math.PI+turn);
   };
-  const finger=touch && await actor.context().newCDPSession(actor);
-  const steer=async down=>{
-    if (finger) {
-      const drag=(type,y)=>finger.send('Input.dispatchTouchEvent',{type,touchPoints:y ? [{x:56,y}] : []});
-      if (!down) return drag('touchEnd');
-      await drag('touchStart',350);
-      return drag('touchMove',290);
-    }
-    if (process.env.OBBY_INPUT==='pad') return actor.evaluate(down=>window.steer(down),down);
-    return actor.keyboard[down?'down':'up']('KeyW');
-  };
-  const steerTo=async n=>{
-    await steer(true);
-    try {
-      await actor.waitForFunction(([who,k])=>raxDebug().obby?.steps.some(([i,n,t])=>i===who && n===k && t!=null),
-        [seat,n],{timeout:8000});
-    } catch (cause) {
-      const {player,yaw,pitch,heldControls,obby}=await actor.evaluate(()=>raxDebug());
-      throw Error('Steering to '+n+' '+JSON.stringify({player,yaw,pitch,heldControls,obby,room:match.snapshot().obby}),{cause});
-    } finally { await steer(false); }
-  };
-  await lookAt(stonesFor(fire)[0]);
+  const stones=stonesFor(fire);
+  const onPad=([who,k,after])=>raxDebug().obby?.steps.some(([i,n,t])=>i===who && n===k && t!=null && t>after);
+  await lookAt(stones[0]);
   await actor.waitForFunction(guide,'campfire-pad');
-  await steerTo(1);
-  for (const page of [actor,viewer])
-    await page.waitForFunction(who=>raxDebug().obby?.lifts?.[1]?.pilot===who,seat);
-  await lookAt(stonesFor(fire)[1],160);
+  place(stones[0]);
+  for (const page of [actor,viewer]) await page.waitForFunction(onPad,[seat,1,-1]);
+  await lookAt(stones[1],160);
   await actor.waitForFunction(guide,'campfire-pad-edge');
+  const firstLanding=fire.steps.get(match.seats[seat]).landed;
   if (touch) {
-    const brake=await actor.evaluate(()=>raxDebug().touchButtons.find(b=>b.name==='brake'));
-    assert.ok(brake);
-    await actor.touchscreen.tap(brake.x+brake.w/2,brake.y+brake.h/2);
-  } else await actor.keyboard.press('Space');
-  await actor.waitForTimeout(1000);
-  assert.equal(match.seats[seat].player.obbyRide[0],1);
-  await lookAt(stonesFor(fire)[1]);
+    const jump=await actor.evaluate(()=>raxDebug().touchButtons.find(b=>b.name==='jump'));
+    assert.ok(jump);
+    await actor.touchscreen.tap(jump.x+jump.w/2,jump.y+jump.h/2);
+  } else if (process.env.OBBY_INPUT==='pad') await actor.evaluate(()=>pressButton(0));
+  else await actor.keyboard.press('Space');
+  // A new landing on the same key confirms Jump still works while on a pad.
+  for (const page of [actor,viewer]) await page.waitForFunction(onPad,[seat,1,firstLanding]);
+  assert.deepEqual(match.seats[seat].player.obbyRide,[1,0]);
+  assert.equal(fire.springs,undefined);
+  await lookAt(stones[1]);
   await actor.waitForFunction(guide,'campfire-pad');
-  await shot('steer');
-  await steerTo(2);
-  await viewer.waitForFunction(who=>raxDebug().obby?.lifts?.[2]?.pilot===who,seat);
+  await shot('campfire-steps');
   await actor.waitForFunction(start=>raxDebug().tick>start+420,fire.startedAt);
-  // Freeze the deck at the test clock while placing the last foot.
-  const at=stoneAt(end,fire,match.tick), prev=stoneAt(stonesFor(fire).at(-2),fire,match.tick);
-  place(prev);
-  await actor.waitForFunction(seat=>raxDebug().obby?.steps.some(([i,n,t])=>i===seat && n===31 && t!=null),seat);
-  await actor.evaluate(yaw=>raxLook({yaw,pitch:-6}),Math.atan2(at.x-prev.x,at.z-prev.z)*180/Math.PI);
-  await shot('approach-fire');
+  place(stones.at(-2));
+  await actor.waitForFunction(onPad,[seat,31,-1]);
+  await lookAt(end);
   await actor.waitForFunction(guide,'campfire-pad');
-  await steerTo(32);
+  await shot('campfire-summit');
+  place(end);
   for (const page of [actor,viewer]) await page.waitForFunction(i=>window.torch?.holder===i,seat,{timeout:8000});
-  assert.equal(await actor.evaluate(guide,'campfire-pad'),false);
+  await actor.waitForFunction(()=>!document.querySelector('#game').raxStats.hudRegions.some(r=>r.id==='campfire-pad'));
   if (touch) {
     const buttons=await actor.evaluate(()=>raxDebug().touchButtons.map(b=>b.name));
-    assert.ok(buttons.includes('drop'));
-    assert.ok(!buttons.some(name=>['jump','brake','duck'].includes(name)));
+    for (const name of ['jump','duck','drop']) assert.ok(buttons.includes(name));
   }
   await shot('torch');
-  await actor.waitForFunction(()=>Math.hypot(raxDebug().player.x,raxDebug().player.z)<8,null,{timeout:16000});
   assert.equal(match.held(seat).kind,'torch');
-  await shot('home');
-  await shot('home-side',{x:-1,y:5.4,z:-2,yaw:-150,pitch:-6});
+  assert.ok(Math.hypot(match.seats[seat].player.x,match.seats[seat].player.z)<13);
   assert.deepEqual(errors,[]);
-  console.log('OBBY shared summit, wall drop, manual pickup, replay, spike death, idle reset, Sad Campfire and torch flight passed in Chrome with',process.env.OBBY_INPUT || 'F');
+  console.log('OBBY shared summit, wall drop, manual pickup, replay, spike death, idle reset, Sad Campfire jumps and summit torch passed in Chrome with',process.env.OBBY_INPUT || 'F');
 }
 
 if (import.meta.main) await playObby();

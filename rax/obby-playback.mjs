@@ -1,24 +1,15 @@
 import { HZ } from './world.mjs';
-import { returnLift } from './obby-lift.mjs';
 import { addLoad, gripLoad, landingKick, loadSpring, padLoad } from './obby-spring.mjs';
 import { stonesFor, obbyButton, heldPads, padStrength, padImpact, padVolume,
   stoneAt, settledStones, riseTick, RISE_MS } from './obby.mjs';
 
 // Inputs predict only our own foot. The room still owns everyone else's
 // pressure, the walls, the winner and the end of the climb.
-function withFoot(run,seat,{row,n,spring,departed}) {
+function withFoot(run,seat,{row,n,spring}) {
   const steps=run.steps.filter(([i])=>i!==seat);
   if (row) steps.push(row);
-  let springs=spring ? {...run.springs,[n]:spring} : run.springs;
-  let lifts=run.lifts;
-  // A transfer has no airborne tick. Release the old pad on the same
-  // frame as the next attack, unless another rider is still there.
-  if (departed && !steps.some(([,k,t])=>k===departed.n && t!=null)) {
-    const old=departed.n;
-    lifts={...lifts,[old]:departed};
-    if (springs?.[old]) springs={...springs,[old]:loadSpring(springs[old],departed.back,HZ)};
-  }
-  return {...run,steps,springs,lifts,predicted:seat};
+  const springs=spring ? {...run.springs,[n]:spring} : run.springs;
+  return {...run,steps,springs,predicted:seat};
 }
 
 export class PadPlayback {
@@ -55,11 +46,13 @@ export class PadPlayback {
     if (n) {
       const stone=stonesFor(run)[n-1], place=stoneAt(stone,run,tick);
       const strength=padStrength(stone,place,p), impact=padImpact(before);
-      const foot=padLoad(stone,place,p);
-      // Pulling up moves one rider's weight from their hands to their feet.
-      let load=anchor?.slice(1,4);
-      if (before.obbyGrip?.n===n && load?.[0]) load=addLoad(load,gripLoad(stone,before.obbyGrip,place.yaw),-1);
-      spring=loadSpring(anchor,tick,HZ,addLoad(load,foot),landingKick(foot,impact));
+      if (run.song!=='fire') {
+        const foot=padLoad(stone,place,p);
+        // Pulling up moves one climber's weight from their hands to their feet.
+        let load=anchor?.slice(1,4);
+        if (before.obbyGrip?.n===n && load?.[0]) load=addLoad(load,gripLoad(stone,before.obbyGrip),-1);
+        spring=loadSpring(anchor,tick,HZ,addLoad(load,foot),landingKick(foot,impact));
+      }
       row=[this.seat,n,tick,strength];
       this.hit(padVolume(run,n)>0,n,place,strength,impact,false);
       this.rumble?.(strength,impact);
@@ -70,13 +63,11 @@ export class PadPlayback {
       if (anchor && prior[2]!=null) {
         const stone=stonesFor(run)[key-1];
         let load=anchor[1]>1 ? addLoad(anchor.slice(1,4),padLoad(stone,stoneAt(stone,run,tick),before),-1) : undefined;
-        if (p.obbyGrip?.n===key) load=addLoad(load,gripLoad(stone,p.obbyGrip,stoneAt(stone,run,tick).yaw));
+        if (p.obbyGrip?.n===key) load=addLoad(load,gripLoad(stone,p.obbyGrip));
         spring=loadSpring(anchor,tick,HZ,load);
       }
     }
-    const lift=before.fireLift;
-    const departed=lift && lift.n!==n && lift.n===prior?.[1] ? returnLift(lift,tick) : null;
-    this.pending={seq,row,n:key,spring,departed};
+    this.pending={seq,row,n:key,spring};
     this.run=withFoot(run,this.seat,this.pending);
     this.sfx.obbySpeakers.sync(this.run,tick);
   }

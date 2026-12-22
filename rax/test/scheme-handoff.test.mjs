@@ -576,7 +576,29 @@ test(`a restart keeps the same quest drop in the opening and after pickup ${swim
   assert.ok(next.seats[0].player.wings>0);
 });
 
-test('a restart during the Campfire flight keeps the rider and one lit torch',async t=>{
+test('a restart brings a rider from the old offshore route onto the same fixed step',async t=>{
+  const {room,enter,restart,step}=await stage(t);
+  await enter('alpha');
+  const m=room().match;
+  m.tick=8*HZ;
+  m.obby=new Obby(0,m.now(),'fire');
+  const n=18, {x,y,z}=stonesFor(m.obby)[n-1];
+  Object.assign(m.seats[0].player,{x:221,y:12,z:101,onGround:true,skyEntry:false,
+    obbyRide:[n,0,10,0,0,221,101,0],fireLift:{n,pilot:0}});
+  const snap=m.obby.snapshot(m.seats);
+  m.obby.snapshot=()=>({...snap,seaAt:m.now()/1000,lifts:{[n]:{n,pilot:0}},steps:[[0,n,m.tick]]});
+  await restart();
+  await enter('alpha');
+  await step();
+  const match=room().match, p=match.seats[0].player;
+  assert.deepEqual([p.x,p.y,p.z],[x,y+CFG.eyeHeight,z]);
+  assert.deepEqual(p.obbyRide,[n,0]);
+  assert.equal(p.fireLift,undefined);
+  assert.equal(match.obby.snapshot(match.seats).lifts,undefined);
+  assert.equal(match.obby.steps.get(match.seats[0]).n,n);
+});
+
+test('a restart at the Campfire summit keeps the climber on the last pad with one lit torch',async t=>{
   const {room,enter,restart,step}=await stage(t);
   const now=()=>Date.UTC(2026,11,13);
   await enter('alpha');
@@ -584,12 +606,11 @@ test('a restart during the Campfire flight keeps the rider and one lit torch',as
   m.now=now;
   m.tick=7*HZ;
   m.obby=new Obby(0,now(),'fire');
-  m.obby.followPool(m.tick,null,now()/1000);
   const end=stoneAt(stonesFor(m.obby).at(-1),m.obby,m.tick);
   Object.assign(m.seats[0].player,{x:end.x,y:end.y+CFG.eyeHeight,z:end.z,onGround:true,skyEntry:false});
   m.step();
   const id=m.held(0).id, won=m.obby.summitAt;
-  for (let t=0;t<4*HZ;t++) m.step();
+  for (let t=0;t<HZ;t++) m.step();
   await restart();
   await enter('alpha');
   const n=room().match;
@@ -599,10 +620,11 @@ test('a restart during the Campfire flight keeps the rider and one lit torch',as
   assert.equal(n.seats[0].player.obbyRide[0],32);
   assert.equal(n.held(0).id,id);
   assert.equal(n.held(0).kind,'torch');
+  const {x,y,z}=n.seats[0].player;
+  assert.deepEqual([x,y,z],[end.x,end.y+CFG.eyeHeight,end.z]);
   while(n.obby) n.step();
   assert.equal(n.loot.length,1);
-  const {x,z}=n.seats[0].player;
-  assert.ok(Math.hypot(x,z)<8);
+  assert.equal(n.held(0).id,id);
 });
 
 test('a trainer keeps its goal, hits and weapon but follows the new connection',async t=>{

@@ -170,7 +170,7 @@ const fireTemplate = (() => {
   const a=vertex(-.35,0), b=vertex(.35,0), c=vertex(.93,1), d=vertex(-.35,1);
   return new Float32Array([...a,...b,...c,...a,...c,...d]);
 })();
-// From the last Campfire pads the base spans most of the lens. Short
+// Up close the base of the fire spans most of the lens. Short
 // triangles keep the plume coordinates intact at the near clip plane.
 const nearFire=(()=>{
   const grid=[], point=(i,j)=>{

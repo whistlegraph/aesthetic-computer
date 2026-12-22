@@ -62,31 +62,24 @@ const spark = [
   [.53,-.69],[.12,-.85],[-.31,-.81],[-.68,-.59],[-.85,-.2],[-.79,.25],
   [-.61,.54],[-.33,.71],
 ];
-export const fireHeading = (i,heading)=>i<4 ? heading : 0;
 export function fireOutline(i,radius,heading,summit) {
   const profile=summit ? flame : [flame,coal,spark,log][i%4];
-  const a=fireHeading(i,heading), dx=Math.sin(a), dz=Math.cos(a);
+  const dx=Math.sin(heading), dz=Math.cos(heading);
   return profile.map(([u,v])=>[radius*(-dz*u+dx*v),radius*(dx*u+dz*v)]);
 }
 
 // Horizontal projection of the tilted face. Keep the rim, the foot and
 // the stone's mesh in the same roll-then-pitch coordinate system.
-export function padPoint(pad,x,z) {
-  const u=x*Math.cos(pad.roll || 0);
-  const v=z*Math.cos(pad.pitch || 0)+x*Math.sin(pad.roll || 0)*Math.sin(pad.pitch || 0);
-  if (!pad.yaw) return [u,v];
-  const s=Math.sin(pad.yaw), c=Math.cos(pad.yaw);
-  return [u*c+v*s,v*c-u*s];
+export function padPoint({roll=0,pitch=0},x,z) {
+  return [x*Math.cos(roll),z*Math.cos(pitch)+x*Math.sin(roll)*Math.sin(pitch)];
 }
 
-// Undo the previous tilt and heading, then project the same local
-// contact onto the new face. Body physics and planted shoes share this.
+// Undo the previous tilt before projecting the same contact onto the new face.
 export function padOffset(ride,pad,x,z) {
-  const [,,,roll=0,pitch=0,,,yaw=pad.yaw || 0]=ride;
-  const c=Math.cos(yaw), s=Math.sin(yaw);
-  const u=(x*c-z*s)/Math.cos(roll);
-  const v=(z*c+x*s-u*Math.sin(roll)*Math.sin(pitch))/Math.cos(pitch);
-  return padPoint(pad,u,v);
+  const [,,,roll=0,pitch=0]=ride;
+  const u=x/Math.cos(roll);
+  const v=(z-u*Math.sin(roll)*Math.sin(pitch))/Math.cos(pitch);
+  return pad.spring ? padPoint(pad,u,v) : [u,v];
 }
 
 export function padTop(pad,p) {
@@ -94,7 +87,6 @@ export function padTop(pad,p) {
 }
 
 export function padRide(pad,p) {
-  if (pad.moving) return [pad.obby,pad.shift,padTop(pad,p),pad.roll,pad.pitch,pad.x,pad.z,pad.yaw];
   return pad.spring ? [pad.obby,pad.shift,padTop(pad,p),pad.roll,pad.pitch] : [pad.obby,pad.shift];
 }
 

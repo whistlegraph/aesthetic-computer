@@ -492,18 +492,16 @@ test('focused-bowl interrupts each game in place and rejects stale presses after
   }
 });
 
-test('focus closes Sad Campfire and clears a torch and a moving lift', () => {
+test('focus closes Sad Campfire and clears the torch and the player’s foothold', () => {
   const m = court(), p = m.seats[0].player;
   Object.assign(p, {x:10*Math.sin(FIRE_BUTTON.bearing),z:10*Math.cos(FIRE_BUTTON.bearing)});
   assert.ok(m.pressStone('obby',0,m.bowlTurn));
   assert.equal(m.obby.song,'fire');
   m.lightTorch(0);
   assert.equal(m.held(0)?.kind,'torch');
-  p.fireLift = {n:1, along:.5, side:.24};
   p.obbyRide = [1,0];
   m.setFocusedBowl(true);
   assert.equal(m.obby,null);
-  assert.equal(p.fireLift,undefined);
   assert.equal(p.obbyRide,undefined);
   assert.equal(m.pressObby(0),false);
   m.lightTorch(0);

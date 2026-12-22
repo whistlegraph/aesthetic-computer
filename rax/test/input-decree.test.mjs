@@ -325,9 +325,6 @@ test('platform layouts cover each play button on both sizes of glass', () => {
   assert.deepEqual(names({guest:true}), ['hop']);
   assert.deepEqual(names({mirror:true}), ['play here']);
   assert.deepEqual(names({body:true}), ['jump','duck','use','talk']);
-  assert.deepEqual(names({body:true,campfire:'pilot'}), ['brake','duck','use','talk']);
-  assert.deepEqual(names({body:true,campfire:'passenger'}), ['duck','use','talk']);
-  assert.deepEqual(names({body:true,campfire:'ferry',held:true}), ['use','drop','talk']);
   assert.deepEqual(names({body:true,ride:true}), ['jump','duck','ride','talk']);
   assert.deepEqual(names({body:true,held:true}), ['jump','duck','use','drop','talk']);
   assert.deepEqual(names({body:true,held:true,shot:true}), ['jump','duck','fire','drop','talk']);
@@ -341,7 +338,7 @@ test('platform layouts cover each play button on both sizes of glass', () => {
 });
 
 test('each play action has its own pixel drawing inside the button', () => {
-  const states = [{body:true,campfire:'pilot'},{body:true,ride:true},{body:true,held:true,shot:true},{guest:true}, {mirror:true}, {body:true,held:true}, {body:true,fencing:'fight'}, {body:true,skate:true,face:true}, {docked:true}, {docked:true,extended:true}];
+  const states = [{body:true,ride:true},{body:true,held:true,shot:true},{guest:true}, {mirror:true}, {body:true,held:true}, {body:true,fencing:'fight'}, {body:true,skate:true,face:true}, {docked:true}, {docked:true,extended:true}];
   const names = new Set(states.flatMap(playButtons).map(b => b.name));
   assert.deepEqual(new Set(touchArt.keys()), names);
   assert.equal(new Set([...touchArt.values()].map(runs => JSON.stringify(runs))).size, names.size);

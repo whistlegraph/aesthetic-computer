@@ -1184,7 +1184,7 @@ export class Match {
       if (p.bike) { p.bike = false; delete p.monowheel; clearBikeTricks(p); }
       if (p.boat) { delete p.boat; p.swimming = true; }
       if (p.wings !== undefined) { delete p.wings; endWings(p); }
-      for (const key of ['bell','phones','loud','obbyRide','obbyGrip','fireLift','punchL','punchR','kickTick','raxRadio','paxPull','tabFit'])
+      for (const key of ['bell','phones','loud','obbyRide','obbyGrip','punchL','punchR','kickTick','raxRadio','paxPull','tabFit'])
         delete p[key];
       for (const key of ['skimId','skimCooldown','autoFire','trainingResult','flowerStowed','bopRest'])
         delete s[key];
@@ -3142,7 +3142,7 @@ export class Match {
     const seaSeconds = this.slab?.ship ? this.now()/1000 : null;
     const course = seaSeconds == null ? null : voyage(seaSeconds,this.focusedBowl);
     const front = course?.wash;
-    this.obby?.followPool(this.tick,front,seaSeconds);
+    this.obby?.followPool(this.tick,front);
     if (!course) this.looseSkims.length = 0;
     else if (this.looseSkims.length) this.stepLooseSkims(course);
     if (seaSeconds != null && this.bowlPaint) {

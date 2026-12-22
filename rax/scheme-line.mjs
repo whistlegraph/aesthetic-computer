@@ -2,7 +2,7 @@ import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { THEME } from './highlight.mjs';
 import { glyphs } from './chunky-font.mjs';
 import { HZ, SCHEME_LEAD, SCHEME_CELEBRATION } from './world.mjs';
-import { atObby, climberPads, visitedPads, stonesFor, nextFirePad, fireRole, stoneAt, stoneRise } from './obby.mjs';
+import { atObby, climberPads, visitedPads, stonesFor, nextFirePad, stoneAt, stoneRise } from './obby.mjs';
 import { strokeFrame } from './stone-glyphs.mjs';
 import { raxballBoard } from './raxball-board.mjs';
 import { atRack, duelCount, SABERS, ROCKET_BUTTON } from './raxette.mjs';
@@ -85,13 +85,9 @@ export function obbyObjective(run,seat,player,tick=Infinity,still=false,members=
     const {x,y,z}=stoneAt(target,run,tick);
     pointers={scheme:'campfire',targets:[{x,y,z,r:target.radius,n:target.n}]};
   }
-  let action=won ? 'Summit' : summit ? 'Complete' : n ? stones[n-1].y.toFixed(1)+' m' : 'Climb the spiral';
-  if (run.song==='fire') {
-    if (won) action='Ride home';
-    else if (!summit) action=!target ? 'At the fire' : run.lifts?.[target.n] ? 'Wait for pad '+target.n :
-      fireRole(run,player)==='passenger' ? 'Passenger on pad '+n :
-      landed!=null ? 'Steer to pad '+target.n : 'Step on pad '+target.n;
-  }
+  const action=won ? 'Summit' : summit ? 'Complete' : target ?
+    (player.obbyGrip ? 'Hold Jump' : 'Jump to pad '+target.n) :
+    n ? stones[n-1].y.toFixed(1)+' m' : 'Climb the spiral';
   return {name:'OBBY', pointers, progress:step+'/'+stones.length, count:0, won, butterfly, settled, leaders,
     syllable:butterfly.syllable || null,action};
 }

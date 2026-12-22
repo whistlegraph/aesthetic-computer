@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { BARE_STAGE, PLAIN_ROOF, HZ, MAX_PLAYERS, PROTOCOL } from './world.mjs';
 import { rejoinKey } from './rejoin.mjs';
 import { Obby } from './obby.mjs';
+import { restoreLiftRiders } from './obby-lift.mjs';
 import { MOVES, isLauncher } from './raxette.mjs';
 import { houseSmg } from './armory.mjs';
 import { isFlowerGun } from './freaky-flower.mjs';
@@ -181,7 +182,10 @@ function restore(room, run, returned, pausedMs) {
   if (m.flower && !loans.size && !m.flowerWaiting.size && !m.flower.clearedBy) m.clearFlower();
   // Earlier releases could save overlapping runs. Preserve an existing
   // loadout first, then a climb, a valid pair and finally an open hatch.
-  if (run.obby && run.mode === 'practice' && !m.flower) m.obby = Obby.restore(run.obby,m.seats,pausedMs);
+  if (run.obby && run.mode === 'practice' && !m.flower) {
+    restoreLiftRiders(run.obby,m.seats,m.tick);
+    m.obby = Obby.restore(run.obby,m.seats,pausedMs);
+  }
   // A reservation follows its holder. A started bout needs the same pair.
   // A missing fighter cannot turn a running duel into a new reservation.
   const duel = run.duel, holders = duel?.holders;

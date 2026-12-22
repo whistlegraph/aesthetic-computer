@@ -109,12 +109,6 @@ function project(room, s, seat, court) {
     own.obby = {...s.obby};
     for (const key of ['steps','scores','hits'])
       if (s.obby[key]) own.obby[key] = s.obby[key].filter(([i]) => visible(i));
-    // Preserve the collision surface without identifying a hidden pilot.
-    if (s.obby.lifts) {
-      own.obby.lifts={...s.obby.lifts};
-      for (const [n,lift] of Object.entries(s.obby.lifts))
-        if (!visible(lift.pilot)) own.obby.lifts[n]={...lift,pilot:null,speed:0,drift:0};
-    }
   }
   if (s.heads) own.heads = s.heads.filter(row => visible(row[8]));
   // A projectile that has cleared cover is a visible threat in its own right.

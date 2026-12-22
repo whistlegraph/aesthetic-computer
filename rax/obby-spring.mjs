@@ -18,10 +18,9 @@ export function padLoad(stone,centre,p) {
 }
 
 // A climber hanging by both hands pulls at the rim, without playing a note.
-export function gripLoad(stone,grip,yaw=0) {
-  const [u,v]=edgePoint(stone.outline,grip.u);
-  const c=Math.cos(yaw), s=Math.sin(yaw);
-  return weight(stone,u*c+v*s,v*c-u*s);
+export function gripLoad(stone,grip) {
+  const [x,z]=edgePoint(stone.outline,grip.u);
+  return weight(stone,x,z);
 }
 
 export function addLoad(load,foot,amount=1) {
