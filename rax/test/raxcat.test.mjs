@@ -1,0 +1,205 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { WALK } from '../bowl-walk.mjs';
+import { voyage, SEA_PERIOD, deckWaterLevel } from '../bowl-ship.mjs';
+import { chimeMounts, VOICE_PANEL } from '../bell-grip.mjs';
+import { Raxcat, CAT, MOOD, POSE, PERCHES, catAt, unpackCat, nearCat } from '../raxcat.mjs';
+import { RAXCAT_BODIES, RAXCAT_COAT } from '../raxcat-body.mjs';
+import { sourceGeometry, sourceFrame, sourceStates } from '../object-language.mjs';
+import { browserModules } from '../browser-modules.mjs';
+import { playButtons } from '../touch.mjs';
+
+// The same cat every run.
+const dice = (seed = 7) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const dry = { wash: null };
+const beside = (cat, seat = 0, off = 1) => {
+  const at = catAt(cat), r = Math.hypot(at.x, at.z) - off;
+  return { seat, alive: true, x: Math.sin(cat.a) * r, y: WALK.y + 1.7, z: Math.cos(cat.a) * r, vx: 0, vz: 0 };
+};
+
+test('she begins asleep on the rail and never leaves the walkway in an hour of her own choices', () => {
+  const cat = new Raxcat(dice()), seen = new Set(), poses = new Set();
+  assert.equal(cat.mood, MOOD.loaf);
+  assert.equal(catAt(cat).y, WALK.y + WALK.rail);
+  let loafing = 0;
+  for (let tick = 0; tick < 60 * 3600; tick++) {
+    cat.step([], dry);
+    const at = catAt(cat), r = Math.hypot(at.x, at.z);
+    assert.ok(r >= WALK.inner + .3 && r <= WALK.railAt + .001, `at ${r} m in mood ${cat.mood}`);
+    assert.ok(at.y >= WALK.y - .001 && at.y <= WALK.y + WALK.rail + .4, `at height ${at.y}`);
+    // Anywhere off the rail she is down on the deck, or in the air between them.
+    if (cat.mood !== MOOD.hop) assert.ok(Math.abs(r - CAT.rail) < .001 ? at.y === WALK.y + WALK.rail : at.y === WALK.y);
+    seen.add(cat.mood); poses.add(cat.pose);
+    if (cat.mood === MOOD.loaf) loafing++;
+  }
+  for (const mood of [MOOD.loaf, MOOD.sit, MOOD.prowl, MOOD.zoom, MOOD.hop]) assert.ok(seen.has(mood), `never in mood ${mood}`);
+  assert.deepEqual([...poses].sort(), [POSE.loaf, POSE.sit, POSE.stand]);
+  // Lounging is what she mostly does.
+  assert.ok(loafing > 60 * 3600 * .35, `lounged for ${Math.round(loafing / 36 / 60)}% of the hour`);
+});
+
+test('her perches are clear of the bells and the voice panel on the rail', () => {
+  const hung = [...chimeMounts(), VOICE_PANEL].map(o => Math.atan2(o.x, o.z));
+  for (const a of PERCHES) for (const yaw of hung) {
+    const gap = Math.abs(((a - yaw + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI);
+    assert.ok(gap * WALK.railAt > 3, `perch ${a} is ${gap * WALK.railAt} m from something on the rail`);
+  }
+});
+
+test('a hand is welcome until she has had enough, and then she swats and is gone', () => {
+  const cat = new Raxcat(dice());
+  cat.energy = .2;
+  const p = beside(cat);
+  assert.equal(cat.pet({ ...p, x: 0, z: 0 }), null, 'out of reach');
+  assert.equal(cat.pet({ ...p, alive: false }), null);
+  const took = [];
+  for (let i = 0; i < 8 && took.at(-1) !== 'swat'; i++) {
+    took.push(cat.pet(p));
+    for (let t = 0; t < 20; t++) cat.step([{ player: p }], dry);
+  }
+  assert.deepEqual(took, ['purr', 'purr', 'purr', 'purr', 'swat']);
+  assert.equal(cat.pet(p), null, 'she cannot be touched while she swats');
+  // Down off the rail and away round the walkway.
+  const from = cat.a;
+  let ran = false;
+  for (let t = 0; t < 240; t++) { cat.step([{ player: p }], dry); ran ||= cat.mood === MOOD.zoom && cat.speed === CAT.run; }
+  assert.ok(ran);
+  assert.equal(catAt(cat).y, WALK.y);
+  assert.notEqual(cat.a, from);
+  assert.equal(cat.pet(beside(cat)), cat.mood === MOOD.zoom ? null : cat.pet(beside(cat)));
+});
+
+test('left alone after a stroke she goes back to what she was doing, and her patience returns', () => {
+  const cat = new Raxcat(dice());
+  cat.energy = 0;
+  const p = beside(cat);
+  assert.equal(cat.pet(p), 'purr');
+  assert.equal(cat.mood, MOOD.purr);
+  assert.equal(cat.friend, 0);
+  for (let t = 0; t < CAT.purr * 60 + 1; t++) cat.step([], dry);
+  assert.equal(cat.mood, MOOD.loaf);
+  assert.equal(cat.pose, POSE.loaf);
+  for (let t = 0; t < CAT.calm * 60; t++) cat.step([], dry);
+  assert.equal(cat.patience, 1);
+});
+
+test('wound up, she may refuse the first hand', () => {
+  let swats = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const cat = new Raxcat(dice(seed));
+    cat.energy = 1;
+    if (cat.pet(beside(cat)) === 'swat') swats++;
+  }
+  assert.ok(swats > 8 && swats < 32, `${swats} of 40`);
+});
+
+test('she keeps off a wet deck', () => {
+  // A moment of the voyage with water over the walkway.
+  let course = null;
+  for (let s = 0; s < SEA_PERIOD && !course; s += .25) {
+    const c = voyage(s, false);
+    if (c?.wash && deckWaterLevel(c, 0, CAT.lane) > WALK.y + .1) course = c;
+  }
+  assert.ok(course, 'the voyage puts water on the deck');
+  const cat = new Raxcat(dice());
+  Object.assign(cat, { a: 0, r: CAT.lane, h: 0, mood: MOOD.zoom, pose: POSE.stand, until: 600, energy: 1 });
+  for (let t = 0; t < 60; t++) cat.step([], course);
+  assert.equal(catAt(cat).y, WALK.y + WALK.rail);
+  for (let t = 0; t < 60 * 120; t++) { cat.step([], course); assert.ok(cat.mood === MOOD.hop || catAt(cat).y === WALK.y + WALK.rail); }
+});
+
+test('she walks over to someone standing still on the walkway and sits looking at them', () => {
+  let visits = 0;
+  for (let seed = 1; seed <= 30 && !visits; seed++) {
+    const cat = new Raxcat(dice(seed)), a = cat.a + 2, r = CAT.lane;
+    const p = { seat: 3, alive: true, x: Math.sin(a) * r, y: WALK.y + 1.7, z: Math.cos(a) * r, vx: 0, vz: 0 }, seats = [, , , { player: p }];
+    cat.energy = 0;
+    for (let t = 0; t < 60 * 600 && !visits; t++) {
+      cat.step(seats, dry);
+      if (cat.mood !== MOOD.zoom) cat.energy = 0;
+      const at = catAt(cat);
+      if (cat.mood === MOOD.sit && at.y === WALK.y && Math.hypot(at.x - p.x, at.z - p.z) < 1.6) {
+        visits++;
+        const want = Math.atan2(p.x - at.x, p.z - at.z);
+        assert.ok(Math.abs(Math.sin((cat.yaw - want) / 2)) < .3, 'she faces them');
+        assert.ok(nearCat(unpackCat(cat.snapshot()), p));
+      }
+    }
+  }
+  assert.ok(visits);
+});
+
+test('the row the room sends is whole numbers and reads back to within a centimetre', () => {
+  const cat = new Raxcat(dice());
+  for (let t = 0; t < 4000; t++) cat.step([], dry);
+  const row = cat.snapshot(), back = unpackCat(row), at = catAt(cat);
+  assert.equal(row.length, 7);
+  assert.ok(row.every(Number.isInteger));
+  for (const k of ['x', 'y', 'z']) assert.ok(Math.abs(back[k] - at[k]) <= .0051);
+  assert.equal(back.mood, cat.mood);
+  assert.equal(back.pose, cat.pose);
+  assert.equal(nearCat(null, beside(cat)), false);
+});
+
+test('her three bodies are admitted, wear the running piece and read what she is doing', () => {
+  assert.ok(browserModules.includes('raxcat') && browserModules.includes('raxcat-body'));
+  // A touch screen has no F: within reach of her the use key is a cap named for what it does.
+  assert.deepEqual(playButtons({ body: true, build: true, cat: true }).find(b => b.name === 'pet'), { name: 'pet', code: 'KeyF', key: 'f', color: 0xffb0d0 });
+  assert.ok(!playButtons({ body: true, build: true }).some(b => b.name === 'pet'));
+  const shapes = RAXCAT_BODIES.map(source => sourceGeometry({ name: 'Raxcat', source }));
+  assert.equal(shapes.length, 3);
+  for (const shape of shapes) {
+    const frame = sourceFrame(shape, 0, true, undefined, { hit: 9, hurt: 0, speed: 0, distance: 0 });
+    assert.ok([...frame.materials.values()].includes('$raxcat'));
+    assert.ok(frame.wraps.size >= 5);
+    for (const state of ['hit', 'hurt']) assert.ok(sourceStates(shape).includes(state));
+    // Ears flat and a paw up when she swats, and a purr that moves her.
+    const rest = Float32Array.from(frame.vertices);
+    for (const state of [{ hit: 9, hurt: 1, speed: 0, distance: 0 }, { hit: 0, hurt: 0, speed: 0, distance: 0 }])
+      assert.notDeepEqual(Float32Array.from(sourceFrame(shape, .1, true, undefined, state).vertices), Float32Array.from(sourceFrame(shape, .1, true, undefined, { hit: 9, hurt: 0, speed: 0, distance: 0 }).vertices));
+    assert.ok(rest.length);
+  }
+  // Only a cat that is moving moves her legs.
+  const stand = shapes[POSE.stand], at = (state) => Float32Array.from(sourceFrame(stand, 0, true, undefined, state).vertices);
+  assert.deepEqual(at({ hit: 9, hurt: 0, speed: 0, distance: 1 }), at({ hit: 9, hurt: 0, speed: 0, distance: 1.2 }));
+  assert.notDeepEqual(at({ hit: 9, hurt: 0, speed: 1, distance: 1 }), at({ hit: 9, hurt: 0, speed: 1, distance: 1.2 }));
+});
+
+test('the room keeps her in the bowl, sends her to every screen and gives a use press to her', async () => {
+  const { Match } = await import('../match.mjs');
+  const { slabOf, STAGE_HALF } = await import('../world.mjs');
+  const m = new Match(), seat = m.join();
+  m.random = dice(11);
+  assert.equal(m.snapshot().cat, undefined, 'no walkway, no cat');
+  m.setWalls([{ ...slabOf(STAGE_HALF), round: STAGE_HALF, ship: true }]);
+  m.step();
+  assert.equal(m.snapshot().cat, undefined, 'not on a stage that is not the bowl at rest');
+  m.setStageScheme('practice');
+  m.step();
+  assert.ok(m.catHere);
+  const row = m.snapshot().cat;
+  assert.equal(row.length, 7);
+  assert.equal(unpackCat(row).y, WALK.y + WALK.rail);
+  // A hand from the far side of the bowl gets nothing; beside her, a purr.
+  // (The room makes each body afresh every step, so it is found again each time.)
+  const body = () => m.seats[seat].player, press = (seq) => {
+    // (Let go and press again: a held key strokes her once.)
+    for (const use of [false, true]) { m.input(seat, [{ seq: seq * 2 + use, yaw: 0, pitch: 0, fwd: 0, right: 0, use }]); m.step(); }
+  };
+  m.cat.energy = 0;
+  Object.assign(body(), { x: -Math.sin(m.cat.a) * CAT.lane, z: -Math.cos(m.cat.a) * CAT.lane, y: WALK.y + 1.7 });
+  press(1);
+  assert.equal(m.events.some(e => e.type === 'pet'), false);
+  const { x, y, z } = beside(m.cat, seat);
+  Object.assign(body(), { x, y, z });
+  press(2);
+  const pet = m.events.find(e => e.type === 'pet');
+  assert.ok(pet, 'the press reached her');
+  assert.equal(pet.took, 'purr');
+  assert.equal(pet.seat, seat);
+  assert.ok(Math.hypot(pet.at.x - x, pet.at.z - z) < CAT.reach);
+  assert.equal(unpackCat(m.snapshot().cat).mood, MOOD.purr);
+  // She is not in a competitive room.
+  m.competitive = true;
+  assert.equal(m.snapshot().cat, undefined);
+});

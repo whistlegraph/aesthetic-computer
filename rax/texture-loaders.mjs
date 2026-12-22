@@ -4,6 +4,9 @@
 // size asked for, keeping their shape; KidLisp runs in kidlisp-wall.mjs, as
 // the world's screens do.
 import { TRAMP_SOURCES } from './videotramp.mjs';
+import { RAXCAT_COAT } from './raxcat-body.mjs';
+// Pieces whose source is kept here, so they run with no network.
+const PINNED = { ...TRAMP_SOURCES, [RAXCAT_COAT.code]: RAXCAT_COAT.source };
 
 const AC = 'https://aesthetic.computer';
 
@@ -28,7 +31,7 @@ export const loaders = {
   image: (url, size) => picture(url, size),
   async kidlisp(code, { width, height }) {
     const { kidlispWall } = await import('./kidlisp-wall.mjs');
-    const source = Object.hasOwn(TRAMP_SOURCES, code) ? TRAMP_SOURCES[code] : null;
+    const source = Object.hasOwn(PINNED, code) ? PINNED[code] : null;
     return kidlispWall(code, { width, height, source, logical: Math.max(128, width, height) }); // (the program runs on the texture's own grid, not on 320 across and shrunk: a quarter the work at 160)
   },
 };

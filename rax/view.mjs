@@ -148,6 +148,8 @@ try {
 import { poseObject, objectBoxes, distantBoxes } from './objects.mjs';
 import { OBJECT_FORMAT, sourceFrame, sourceTree, sourceHair, sourceGeometry, sourceStates } from './object-language.mjs';
 import { groundContacts, ENEMIES, jawPhase } from './enemies.mjs';
+import { MOOD } from './raxcat.mjs';
+import { RAXCAT_BODIES } from './raxcat-body.mjs';
 import { packReticle, reticleRuns } from './reticle.mjs';
 import { AXIS, mapIconSquares, symbolSquares } from './symbols.mjs';
 import { flagSquares, FLAG_W } from './flags.mjs';
@@ -2615,6 +2617,35 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (creatures.size > 256) for (const [key, old] of creatures) if (time - old.time > 5) creatures.delete(key);
     return state;
   }
+  // 🐈 Raxcat (raxcat.mjs). The room sends where she is, which way she faces and what she is doing, some times a second.
+  // The page eases her between those and keeps what her bodies read (raxcat-body.mjs): the step she is on, and how long since a hand left her.
+  const CAT_SIZE = 1.3;
+  let catShapes = null;
+  const catSeen = { state: { hit: 9, hurt: 0, speed: 0, distance: 0 } };
+  function catBody(pose) {
+    // (A body the dialect lifted to stand on the ground is put back down by as much.)
+    catShapes ||= RAXCAT_BODIES.map((source) => {
+      const shape = sourceGeometry({ name: 'Raxcat', source });
+      return { shape, lift: shape.source === source ? 0 : +/\(move \S+ (\S+)/.exec(shape.source)?.[1] || 0 };
+    });
+    return catShapes[pose] || catShapes[0];
+  }
+  function catShown(cat, time) {
+    const c = catSeen, state = c.state, dt = time - (c.time ?? time);
+    // (First seen, a tape wound back, or a long way off: she is put there.)
+    if (c.time === undefined || dt < 0 || dt > .5 || Math.hypot(cat.x - c.x, cat.z - c.z) > 4) Object.assign(c, { x: cat.x, y: cat.y, z: cat.z, yaw: cat.yaw });
+    else if (dt > 0) {
+      const k = 1 - Math.exp(-dt * 14), swing = ((cat.yaw - c.yaw + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+      c.x += (cat.x - c.x) * k; c.y += (cat.y - c.y) * k; c.z += (cat.z - c.z) * k;
+      c.yaw += swing * (1 - Math.exp(-dt * 10));
+      state.distance += cat.speed * dt;
+      state.speed += (cat.speed - state.speed) * k;
+      state.hit = cat.mood === MOOD.purr ? 0 : Math.min(60, state.hit + dt);
+    }
+    state.hurt = cat.mood === MOOD.swat ? 1 : 0;
+    c.time = time;
+    return c;
+  }
   // ✳️ One of rax's own symbols (symbols.mjs), eight squares a side, its top left at (left, top): each square `cell` across, with the dark of the screen's letters behind it one down and one over.
   const drawSymbol = (rect, name, left, top, cell, color = 0xffffff, shadow = true) => symbolSquares(name, color, (c, r, ink) => {
     if (shadow) rect(left + (c + 1) * cell, top - (r + 2) * cell, 0.000002, cell, cell, INK);
@@ -3427,6 +3458,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   function emitEffect(e) {
     if (e.type === 'throw' && e.seat >= 0) throwsAt.set(e.seat, performance.now());
+    // 🐈 (Raxcat's purr is grinned at, and her swat is winced at.)
+    if (e.type === 'pet' && e.seat >= 0) reactions.set(e.seat, e.took === 'swat' ? { hurtAt: performance.now() } : { grinAt: performance.now() });
     if (e.type === 'pickup' || e.type === 'hit' || e.type === 'soldierStrike' || e.type === 'bop' || e.type === 'frag') {
       const at = performance.now();
       if (e.seat >= 0) {
@@ -4593,6 +4626,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     focusedBowl = false,
     sunglasses,
     rc = null,
+    cat = null, // 🐈 Raxcat as the room last sent her (raxcat.mjs unpackCat)
     readyStone = null,
     rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, survival = null, matPhase = null, trampoline = null, trampBowl = null, nadeEffects = [], stageScheme = 'practice', jungleRun = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '', fieldResult = null,
@@ -8048,6 +8082,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (lockedOn && focusObject?.id === 'soldier:' + soldier.id || !lockedOn && aimHeadId === 'soldier:' + soldier.id) {
         lockedHead = {name:'Office soldier',hp:soldier.hp,max:soldier.max,x:soldier.x,y:soldier.y-.4,z:soldier.z};
       }
+    }
+    if (cat) {
+      const { shape, lift } = catBody(cat.pose), at = catShown(cat, worldTime);
+      const frame = sourceFrame(shape, worldTime, true, undefined, at.state);
+      drawActor(filmSource(shape, worldTime, frame.vertices, Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z), true),
+        at.x, at.y - lift * CAT_SIZE, at.z, at.yaw, 0, CAT_SIZE, 0, frame.boxes);
     }
     posedLimb = (loose, flesh, limb, a, b, c) => {
       loose?.blendLimb(limb, a, b, c);

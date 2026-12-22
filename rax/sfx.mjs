@@ -2920,6 +2920,15 @@ export class Sfx {
     this.voice(pitch, 0.23, { type: 'sine', volume: 0.075 });
     this.voice(pitch * 2, 0.08, { type: 'sine', volume: 0.025 });
   }
+  // 🐈 Raxcat under a hand (raxcat.mjs pet), heard from where she is: a chirp and a long purr when she lets it, a hiss and a short yowl when she does not.
+  cat(took, at = null) {
+    if (took === 'swat') {
+      this.noise(0.24, { place: at, volume: 0.03, from: 7600, to: 3200 });
+      return void this.voice(760, 0.2, { place: at, volume: 0.02, type: 'sawtooth', slide: 0.55, at: 0.03 });
+    }
+    this.voice(560, 0.13, { place: at, volume: 0.022, type: 'sine', slide: 1.45 });
+    for (let i = 0; i < 44; i++) this.voice(46 + 5 * Math.sin(i * 0.4), 0.05, { place: at, volume: 0.02 * Math.min(1, (44 - i) / 12), type: 'triangle', at: 0.14 + i * 0.044, attack: 0.004 });
+  }
   pickup(mine) {
     if (!mine) return;
     this.voice(note(4), 0.07, { volume: 0.03 });

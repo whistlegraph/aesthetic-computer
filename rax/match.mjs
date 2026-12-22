@@ -85,6 +85,7 @@ import {
  HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, clearHand, actionRay, actionOrigin, eyeTurn, onSlab, overLedge, BARE_STAGE, EVENT_TICKS } from './world.mjs';
 import { airAt } from './air.mjs';
 import { RemoteRace } from './rc-cars.mjs';
+import { Raxcat, catAt } from './raxcat.mjs';
 import { highBarWalls } from './high-bar.mjs';
 import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
 import { command, commandActive, deviceBox, waveArt, bowlMovement } from './net.mjs';
@@ -1233,6 +1234,9 @@ export class Match {
   canPlay(stone) {
     return !this.focusedBowl && stoneEnabled(this.bowlScheme, stone);
   }
+  get catHere() {
+    return !!this.slab?.ship && !this.competitive && this.stageScheme === 'practice';
+  }
   // A turn includes the idle approach and the run it starts. Two players
   // can draw sabers together. A delayed press from that turn cannot start
   // a fresh run after the last player drops out, even within the same tick.
@@ -1604,6 +1608,11 @@ export class Match {
         this.emit('pickup', { seat: p.seat, bell: n }); // (heard and grinned at as any thing taken in hand is)
         return;
       }
+    }
+    // 🐈 An empty hand near Raxcat strokes her. Whether she lets it is up to her (raxcat.mjs pet).
+    if (c.use && !c.repeatUse && !c.drop && !it && !p.bell && !s.grab && this.cat && this.catHere) {
+      const took = this.cat.pet(p);
+      if (took) return void this.emit('pet', { seat: p.seat, took, at: catAt(this.cat) });
     }
     if (!this.competitive && this.stageScheme && c.use && !c.repeatUse && !c.drop && !p.bike) {
       const {origin, dir:f} = actionRay(p);
@@ -3513,6 +3522,8 @@ export class Match {
       if (this.bowlScheme || this.competitive) this.#clearRace();
       else this.rc.step(this.seats,this.tick,course,this.onLap);
     }
+    // 🐈 Raxcat is on the walkway for as long as the walkway is there (raxcat.mjs). She is kept while it is away, and is found where she was.
+    if (this.catHere) (this.cat ??= new Raxcat(this.random)).step(this.seats,course);
     this.duel.step(this);
     this.obby?.step(this);
     if (this.obby?.summitAt === this.tick) {
@@ -4360,6 +4371,7 @@ export class Match {
       type: 'snapshot',
       ...(this.focusedBowl && {bowlMode:FOCUSED_BOWL}),
       ...(this.rc && {rc:this.rc.snapshot()}),
+      ...(this.cat && this.catHere && {cat:this.cat.snapshot()}),
       ...(bowlScheme && {bowlScheme}),
       ...(this.headsRound ? {headsRound:this.headsRound} :
         !bowlScheme && this.headsResult && this.tick-this.headsResult.ended < HZ*3 ? {headsRound:this.headsResult} : {}),

@@ -168,6 +168,7 @@ import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world pan
 import { contactLevelAt, feetWet } from './water-motion.mjs';
 import { surfAt, waterSurface, bowlBuildHeight, voyage, tide, matCountdown } from './bowl-ship.mjs';
 import { nearbyRemote, unpackCar, driveCar, rcHandset } from './rc-cars.mjs';
+import { unpackCat, nearCat, MOOD } from './raxcat.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { JUNGLE, JUNGLE_ROOM, inHole, catBox, isCat } from './jungle.mjs';
 import { jungleSound } from './jungle-art.mjs';
@@ -1889,6 +1890,15 @@ function reachRemote() {
   if (cars && player?.remote==null && rcReady())
     return nearbyRemote(cars,player,voyage(roomUTC()/1000,focusedBowl()));
 }
+// 🐈 Raxcat as a frame has her (raxcat.mjs), or null where she is not. The room moves her and decides what a hand gets.
+let catRow, catNow = null, catInReach = false;
+function catOf(frame = snapshot) {
+  if (!frame?.cat || !isBowl(room)) return null;
+  if (frame !== snapshot) return unpackCat(frame.cat);
+  if (frame.cat !== catRow) catNow = unpackCat(catRow = frame.cat);
+  return catNow;
+}
+const reachCat = () => seat >= 0 && !holding() && player?.remote == null && !player?.bell && nearCat(catOf(), player);
 // Walk around the mast and trampoline. The player takes the jump.
 function approachHighBar(now) {
   if (player.highBar) return;
@@ -3990,6 +4000,7 @@ if (query.has('debug'))
     seat,
     builds: builds.rows(),
     rc: snapshot?.rc && {cars:rcCars(),remote:player?.remote,driving:!!player?.rcDrive,near:reachRemote()?.id},
+    cat: catOf() && {...catOf(),near:reachCat()},
     highBar:player?.highBar, barReach:canReachBar(player) && highBarOpen() && !holding(), barLayout:!!player?.flipOpen?.bar,
     room, park, home, tower, ride, bowlMode: liveBowl()?.bowlMode, bowlScheme: liveBowl()?.bowlScheme, bowlTurn: liveBowl()?.bowlTurn || 0, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower, duel: snapshot?.duel,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
@@ -4135,6 +4146,7 @@ const agentSurface = createAgentSurface({
         (rcCars() || []).filter(c=>c.owner<0).map(c=>({
           id:'rc-remote-'+c.id, name:'RC remote', x:c.rx, z:c.rz,
         })),
+        catOf() ? [{id:'raxcat', name:['Raxcat, asleep','Raxcat, sitting','Raxcat, walking','Raxcat, running','Raxcat, purring','Raxcat, swatting','Raxcat, leaping'][catOf().mood] || 'Raxcat', x:catOf().x, y:catOf().y, z:catOf().z}] : [],
         BARE_STAGE && room===STAGE && snapshot?.stageScheme==='practice'
           ? fieldDoors.map(({id,label,site:{x,y,z}})=>({id:stoneTarget(id),name:label+' window',x,y,z})) : [],
         BARE_STAGE && isBowl(room) && !focusedBowl() && snapshot?.stageScheme === 'practice' ?
@@ -6653,6 +6665,7 @@ function playCaps() {
   return playButtons({ body, highBar:!!player?.highBar, barLayout:!!player?.flipOpen?.bar, skate: skating(), held: body && holding(), face: aimedDisplay(),
     remote: player?.remote!=null ? (player.rcDrive?'driving':'held') : reachRemote() ? 'near' : null,
     build: room===STAGE && BARE_STAGE && !liveBowl()?.bowlScheme && !holding() && buildBodyReady(),
+    cat: reachCat(),
     shot: heldKind() === 'shoot', ride: !!vehicleAction(),
     fencing: body && heldKind()==='saber' && (snapshot.duel.startedAt == null ? 'wait' : 'fight'),
     launcher: body && rocketFight(),
@@ -8769,6 +8782,10 @@ function replaySounds(again) {
     else if (e.type === 'blast' || e.type === 'bossdown') sfx.blast();
     else if (e.type === 'headpop') sfx.gibBurst(view.wristSpeaker(), 1);
     else if (e.type === 'pickup') sfx.pickup(e.seat === seat);
+    else if (e.type === 'pet') {
+      sfx.cat(e.took, e.at);
+      if (e.took === 'swat' && e.seat === seat) streakNote = { text: 'Raxcat has had enough', until: performance.now() + 2600, color: 0xffb0d0 };
+    }
     else if (e.type === 'wings-pop') sfx.obby('prize',e.at);
     else if (e.type==='launch' && e.launcher) sfx.rocketLaunch(view.wristSpeaker());
     else if (e.type === 'launch') sfx.launch(e.rox ? view.wristSpeaker() : null, !!e.rox);
@@ -11384,6 +11401,9 @@ function step(now, xr) {
         if (q && q.alive !== false) bodies.set(i, i === seat && player ? player : q);
       }
       chimes = stepChimes(worldClock/1000, weather, ocean, placeOf(room), listening ? ringBell : null, held);
+      // 🐈 (Raxcat's feet play the floor piano as anybody's do: she is given a standing body's height while she is down on the deck.)
+      const puss = catOf();
+      if (puss && puss.y < WALK.y + .3) bodies.set('raxcat', { x: puss.x, y: WALK.y + 1.2, z: puss.z, onGround: puss.mood !== MOOD.hop });
       chimes.pads = stepPads(worldClock/1000, bodies, listening ? ringPad : null, releasePad);
       chimes.stones = view.stoneSong.step(worldClock/1000, bodies, listening ? ringStone : null);
     } else view.stoneSong.reset();
@@ -12011,6 +12031,7 @@ function step(now, xr) {
     focusedBowl: (then || liveBowl())?.bowlMode === FOCUSED_BOWL,
     sunglasses: (isBowl(room) || room === GIB_ROOM) && seat >= 0 ? lensFor(snapshot?.players?.[seat]?.sunglasses) || null : undefined,
     rc:raceView(then || snapshot,ocean),
+    cat: catOf(then || snapshot),
     readyStone, jungleRun: (then || snapshot)?.jungle?.runners[seat >= 0 ? seat : trailLead(shownPlayers || [])?.seat],
     portalView: !archived && !then ? showWindow(simNow) : null,
     windowStep: !archived && !then && !inHeadset && !reducedMotion.matches ? windowStep : null,
@@ -12288,10 +12309,14 @@ function step(now, xr) {
     ? 'RC car. Steer with WASD or the left stick. Jump with Space or A. Boost with Shift or RT. B or Back returns to the remote.'
     : scene.rc.mine ? 'RC remote. Press F, RT or Drive to race. X or Drop puts it down.'
     : reachRemote() ? 'RC remote nearby. Press Y or tap Take.' : '');
+  const catLabel = !scene.bare && !dock && reachCat() ? 'Raxcat is here. Press F, RT or Use to pet her.' : '';
+  // (Said on the screen once, as a hand first comes within reach of her.)
+  if (catLabel && !catInReach) streakNote = { text: 'Raxcat · ' + (scene.input === 'touch' ? 'tap pet' : (scene.input === 'pad' ? 'RT' : 'F') + ' to pet her'), until: performance.now() + 2600, color: 0xffb0d0 };
+  catInReach = !!catLabel;
   const label = attract ? 'raX TV. Press a button or move a stick to show sign-in.' :
     pairShown ? guestPair.userCode ? 'Check the sign-in code on your phone before continuing.' :
       'Enter the four-digit sign-in code on your phone.' :
-    barLabel || trampLabel || (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || remoteLabel || (!scene.bare && (scene.mirrorHint?.label ||
+    barLabel || trampLabel || (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || remoteLabel || catLabel || (!scene.bare && (scene.mirrorHint?.label ||
     guestLabels[watching ? (watchingPaint && guestPair?.url ? 'nopaint' : 'watch') : scene.guestStart ? 'play' : scene.guestLogin])) || (focusedBowl() ? 'Focused bowl. WASD moves, mouse aims and Space jumps.' + kiteLabel : scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : promptUnavailable() ? localLabel : playLabel);
   const description = scene.guestLive && !scene.bare ? label + ' ' + scene.guestLive.label : label;
   if (canvas.ariaLabel !== description) canvas.ariaLabel = description;

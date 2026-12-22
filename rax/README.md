@@ -1744,6 +1744,17 @@ has come. `(move 0 0 (* -.3 (max 0 (- 1 (* 5 hit)))) ...)` knocks a body back
 for a fifth of a second. These states change the drawing only. The room's hit
 boxes use the body at rest. A placed object reads every state at rest.
 
+Raxcat is the first wanderer of the bowl (`raxcat.mjs`). The room runs her and
+no player steers her. She sleeps on the rail, walks the walkway, sits by a
+player who stands still, and runs round the walkway when she is rested. Water
+on the deck sends her up to the rail. Press Use with an empty hand beside her
+to stroke her. She purrs until her patience ends. Then she swats and runs. A
+rested cat can refuse the first hand. Her three bodies are KidLisp
+(`raxcat-body.mjs`) and read the same four states: `speed` and `distance` move
+her legs, `hit` is 0 while she purrs and `hurt` is 1 while she swats. Her coat
+is the piece `$raxcat`, kept in that file and worn as a living skin. Her feet
+play the floor piano. She is not in a competitive room.
+
 `(patch [segments] ...)` takes sixteen xyz control points in four rows.
 The bicubic Bézier surface uses `2 × segments²` triangles, with 1–8 segments
 per side and a default of 6. See the curved screen in [Hermit](examples/hermit.lisp).
