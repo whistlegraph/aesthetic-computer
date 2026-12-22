@@ -19,8 +19,10 @@ try {
   await app.ready;
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
-  browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,
-    args:['--enable-unsafe-swiftshader','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+  const channel = process.env.RAX_CHROME_CHANNEL || undefined;
+  const gl = channel && process.platform === 'linux';
+  const graphics = gl ? ['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist'] : ['--enable-unsafe-swiftshader'];
+  browser = await chromium.launch({channel, args:[...graphics,'--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
   const page = await browser.newPage({...devices['iPhone 13'], viewport:{width:390,height:844}, deviceScaleFactor:1});
   const errors = [];
   page.on('pageerror',e=>{errors.push(e.message); console.error(e.message);});
@@ -34,13 +36,13 @@ try {
     return {yaw:d.yaw,pitch:d.pitch,player:d.player,seat:d.seat,third:d.third,buttons:d.touchButtons,
       pad:d.touchPad,walking:d.walkingToPoint,keys:d.heldControls};});
   const center = (b,id) => ({id,x:b.x+b.w/2,y:b.y+b.h/2});
-  await page.goto('http://127.0.0.1:'+app.server.address().port+'/?debug');
+  await page.goto('http://127.0.0.1:'+app.server.address().port+'/?debug'+(gl ? '&gl=1' : ''));
   await page.waitForFunction(()=>window.raxDebug?.().touchPad?.home && raxDebug().player && raxDebug().orbitMix===0);
   // A fresh arrival drops in from the sky. Test jump height from the floor.
   await page.waitForFunction(()=>raxDebug().player.y<1.9);
   await page.waitForTimeout(500);
   const initial = await data();
-  assert.equal(initial.third,false);
+  assert.equal(initial.third,true);
   assert.ok(initial.pitch>-20 && initial.pitch<=0, 'the view comes up on landing');
   assert.match(await page.locator('#game').getAttribute('aria-label'),/drag the left stick/);
   assert.equal(initial.pad.scheme,'sticks');

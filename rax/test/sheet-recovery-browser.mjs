@@ -202,7 +202,9 @@ try {
   console.log('First and last entry frames',frames[0],frames.at(-1));
   assert.ok(frames[0].y>10 && frames[0].eye>10,'start in the sky');
   assert.equal(frames[0].pitch,SKY_ENTRY_PITCH);
-  assert.ok(frames.every(f=>f.offset<.5 && Math.abs(f.eye-f.y)<1.5 && !f.third && !f.orbit),'the eye stays on the descending body');
+  assert.ok(frames.every(f=>f.third && !f.orbit && Math.hypot(f.offset,f.eye-f.y)>1),
+    'the kite follows the body from the first frame of the drop');
+  await page.waitForFunction(()=>raxDebug().pitch > -20 && raxDebug().third && raxDebug().deviceProgress===1);
   const drops=entries.length;
   await page.mouse.click(220,180);
   await page.waitForFunction(()=>window.raxDebug().locked && window.raxDebug().audible);

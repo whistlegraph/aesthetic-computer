@@ -165,16 +165,16 @@ Use R1 for RB and L2 for LT. On a standard Nintendo layout use button positions.
 
 On an M30, Z focuses, C presses, X + Y gives the L3 click and X + R zooms. Tap X alone to drop.
 
-Everyone starts in first person in the bowl. Guests and signed-in players carry a **Pocket POVkite**. Pull back from 1× to unfold it. Pull back again to let out more wire. Reverse the gesture to reel it in. On touch, lift both fingers between launch and adjustment.
+Guests and signed-in players start in third person in the bowl. The **Pocket POVkite** flies behind you. Reel it in for first person. Pull back from 1× to launch it again. On touch, lift both fingers between launch and adjustment.
 
-The kite follows your body and supplies the third-person view. Other players see the kite and wire. Shots pass through both. The kite grants no wrist controls or free flight.
+The kite drifts and tilts. Zoom in to steady it. Reduce Motion keeps the view steady. Other players see the kite and its string. Shots pass through both. The kite grants no wrist controls or free flight.
 
 Put on a wrist drone to return to first person. While you wear it, the same gestures fly that drone. A protected court or a fixed camera keeps its own view.
 
 A player who pulls the camera back still controls the body. A free drone moves independently.
 The wheel is the only direct mouse or keyboard control for third person.
 
-A Y tap uses a nearby vehicle or RC handset first. In the bowl with empty hands, tap Y away from vehicles to build. Outside the bowl the controller tap still changes view. Idle time MUST NOT move a seated player's camera or launch either device. Spectator tours are separate.
+A Y tap uses a nearby vehicle or RC handset first. In the bowl with empty hands, tap Y away from vehicles to build. Outside the bowl the controller tap still changes view. Idle time MUST NOT change your view mode or launch either device. Spectator tours are separate.
 
 This decree covers
 - the bindings of the pad, the keys, the mouse and the glass
@@ -217,7 +217,7 @@ Claim format: `Rax IO Decree '26: Pad + Keys + Glass + Feel`.
 - A latch stays on after the button is released.
 - Standalone: rax is the top page. Hosted: rax is in a frame below the AC prompt.
 
-A fresh visit starts with the same first-person drop as a sky respawn.
+On a fresh visit, the kite follows you down from the sky.
 Reduced motion skips the drop. When you return from Prompt, you keep your place.
 Roll the mouse wheel up to zoom in and down to zoom out.
 
@@ -708,7 +708,7 @@ Hide play buttons on the title, in menus and on controller input.
 
 ### 7.1 Movement and aim
 
-On a phone or tablet, start in first person. The view rises as you descend
+On a phone or tablet, start in third person. The view rises as you descend
 into Origin. A camera swipe takes over at once. Either thumb can go down first.
 Each keeps its job even if it crosses the center. A tap or hold on the
 ground leaves the player still.

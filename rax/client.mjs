@@ -322,13 +322,13 @@ const playLabel = window.raxSteam ? gameLabel
   .replace('return to the prompt', 'open the game menu') : gameLabel;
 const localLabel = gameLabel.replace('Escape returns to the prompt', 'Escape releases the mouse')
   .replace('Tap the upper-left rax label to return to the prompt.', '');
-const kiteLabel = ' Scroll down or pinch together on the right to launch the Pocket POVkite. Scroll up or spread to reel it in. On a controller, hold Y and move the left stick down or up.';
+const kiteLabel = ' You start in third person with the Pocket POVkite. Scroll up or spread two fingers on the right for first person. Scroll down or pinch to fly it again. On a controller, hold Y and move the left stick up or down.';
 const trialLabel = 'Rax guest. WASD moves, mouse aims and Space jumps.' + kiteLabel + ' K toggles the local face puppet. On touch, drag the left stick to move and swipe right of it to look. Jump to bop other players. Both players need handles to score. Play the Whistlegraph obby, or press H or tap Get a handle for items and other games.';
 const guestLabels = {
   nopaint: 'Watching No Paint. Select or scan the QR code to sign in and paint. Click the world, press V or tap Y to step back.',
   title: 'Rax gold eye. Scan the code under raX to log in.',
   play: 'Rax gold eye. Tap Start to play as a guest or scan the code under raX to log in.',
-  trial: 'Rax guest. Move with the left stick, look with the right stick and jump with A. Hold Y and move the left stick down to launch the Pocket POVkite or up to reel it in. Hold Back and Start together for 1.5 seconds to return to the gold eye.',
+  trial: 'Rax guest. Move with the left stick, look with the right stick and jump with A. You start in third person with the Pocket POVkite. Hold Y and move the left stick up for first person or down to fly the kite again. Hold Back and Start together for 1.5 seconds to return to the gold eye.',
   watch: 'Rax gold eye. Tap the gold eye, tap or click the world, press V, or tap Y on a controller to change view. Pinch to zoom. Tap the upper-left corner, press Escape or hold Start to ' + (window.raxSteam ? 'open the game menu.' : 'return to Prompt.'),
 };
 pagePointer.setAttribute('aria-hidden', 'true');
@@ -1528,6 +1528,7 @@ const predictedSelfBops = new Set();
 let yaw = 0,
   pitch = 0,
   third = false,
+  preferKite = true,
   latestAt = 0,
   trainingCueAt = -Infinity,
   eventId = 0;
@@ -1560,6 +1561,7 @@ function chooseThird(value) {
   if (left) { streakNote = { text: `device rebuilding ${Math.ceil(left / 1000)}`, until: performance.now() + 1200, color: 0x65d9ff }; return; }
   wheelCamera = null;
   if (value) releaseAim();
+  if (hasPovkite()) preferKite = value;
   third = value;
 }
 let bowlPaint = null, platformPaint = null, bowlTransfer = null;
@@ -3986,6 +3988,7 @@ if (query.has('debug'))
     freeCursor, controlMode:controlMode(), pointerSource, touchButtons: shownButtons().map(({ name, x, y, w, h }) => ({ name, x, y, w, h })),
     origin: view.aimOrigin(),
     forward: view.aimForward(),
+    up: view.cameraUp(),
     floorAim,
     corrections: { ...corrections },
     bodies: snapshot?.players?.flatMap((p,i)=>p?.alive?[i]:[]) || [],
@@ -7914,7 +7917,7 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 // 🎥 In third person the wheel (or two fingers on a trackpad) moves the camera
 // in and out along its boom: up is closer. The distance is kept for next time.
 const BOOM_MIN = 1.5, BOOM_MAX = 14, BOOM_NEAR = 0.45; // (BOOM_NEAR: the nearest a scroll brings it, just behind the head: a pad's steps and what is kept for next time stop at BOOM_MIN)
-let boomLength = 4;
+let boomLength = POVKITE.near;
 // 🎮 L3 held, the right stick moves the third-person camera in and out (up is closer);
 // L3 clicked alone steps it out through these distances and round again.
 const BOOM_STEPS = [2, 4, 7, 11];
@@ -9228,6 +9231,13 @@ function applyPrediction() {
   const back = changedLife && !carried && outageLook?.room === room && Date.now() - outageLook.at < 10 * 60000 ? outageLook : null; // 🧊 (set down again after an outage, wherever the room puts it: looking where it looked)
   if (changedLife && outageLook) { outageLook = null; try { sessionStorage.removeItem('rax-look'); } catch {} }
   if (back?.wrist && own.alive && !own.bike) raiseKeptWrist(back.wrist); // ⌚ (and its wrist up as it was)
+  // Wait for the body's equipment and camera rules. Enter with the sail
+  // already out, and respect a player who reeled it in before respawning.
+  if (changedLife && !carried && preferKite && hasPovkite() && !inHeadset &&
+      !own.tabFit && !own.paxPull && !droneIsOpponent()) {
+    third = thirdBeforeLock = true;
+    boomLength = Math.max(POVKITE.near, boomLength);
+  }
   if (player.midlife && !wasSwimming) {
     // Face the entrance on arrival, independent of the direction of the fall.
     if (lockOn) selectTarget(null);
@@ -9236,7 +9246,7 @@ function applyPrediction() {
     if (lockOn) selectTarget(null);
     yaw = own.yaw;
     pitch = SKY_ENTRY_PITCH;
-    if (isBowl(room) && pointerSource === 'touch' && !third && !own.reborn) {
+    if (isBowl(room) && (third || (pointerSource === 'touch' && !own.reborn))) {
       if (reducedMotion.matches) pitch = -9;
       else arrivalPitch = pitch;
     }
@@ -9993,10 +10003,10 @@ function step(now, xr) {
     sfx.midlifeChime();
   }
   // ⏱️ What a body sets off is heard when its picture gets there, not when the wire says so (2026-12-19, @jeffrey: "make sure things like the pads and triggerables dont get ahead of the player smoothing and movement"): the others are drawn a few steps behind their newest word, and more on a link that clumps, so a hop or a fall read off the newest snapshot sounded before the body left the ground.
-  const heardBodies = sheetOpen && snapshot && (fallsHere || !isBowl(room))
+  const soundCast = sheetOpen && snapshot && (fallsHere || !isBowl(room))
     ? shownCast(snapshot.players, seat, i => shownBody(i, playback.tick ?? snapshot.tick, now, false).p) : null;
-  sfx.otherFalls(fallsHere ? heardBodies : null, seat, TOWER_DROP, fallSlab?.ship);
-  sfx.otherHops(!isBowl(room) ? heardBodies : null, seat); // 🐇 (everyone else's jumps, where they jump)
+  sfx.otherFalls(fallsHere ? soundCast : null, seat, TOWER_DROP, fallSlab?.ship);
+  sfx.otherHops(!isBowl(room) ? soundCast : null, seat); // 🐇 (everyone else's jumps, where they jump)
   voxFrame(now);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
@@ -10085,10 +10095,9 @@ function step(now, xr) {
     }
   }
   const meleeLock = third && lockOn && emptyHandsOnFoot() && !dock;
-  // In portrait the initial dive points at your feet. Raise the eye
-  // with the last part of the descent, unless the player has taken aim.
+  // Bring the horizon up on the way down. Looking or aiming takes over.
   if (arrivalPitch !== null) {
-    if (!player?.alive || pointerSource !== 'touch' || third || dock || lockOn || typing() ||
+    if (!player?.alive || dock || lockOn || typing() || sightsUp() ||
         touch.look || touch.pinch || pad.dx || pad.dy || pitch !== arrivalPitch) arrivalPitch = null;
     else {
       const t = player.skyEntry ? clamp((player.y - CFG.eyeHeight) / 18, 0, 1) : 0;

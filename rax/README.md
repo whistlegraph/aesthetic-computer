@@ -254,9 +254,9 @@ At the *Butterfly Cosplayer* summit the drawing comes to life and the pads split
 
 Reduce Motion keeps the sound and steady lights. After 30 seconds with no feet or hands on the stones, the spiral folds away quietly without a reward.
 
-**Pocket POVkite.** You start in first person. Scroll down past 1× to pull a kite from your pocket. Its little camera shows you from behind. Scroll farther to let out the wire or up to reel it in. On a controller, hold Y and move the left stick down or up. On touch, pinch together or spread on the right side. Guests get one too.
+**Pocket POVkite.** You start in third person, including as a guest. Scroll up to reel the kite in for first person. Scroll down to fly it again or let out more string. On a controller, hold Y and move the left stick up or down. On touch, spread or pinch two fingers on the right.
 
-Others see the kite and its wire. Shots pass through both.
+The camera drifts and banks gently. Zoom in to steady it, or use Reduce Motion for a steady view. Others see the kite and its string. Shots pass through both.
 
 A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl. Walk or swim up to it to wear it. The same controls now fly the wrist drone, which can be shot down. Tab opens the screen. X drops the drone with empty hands. Step away before picking it up again.
 

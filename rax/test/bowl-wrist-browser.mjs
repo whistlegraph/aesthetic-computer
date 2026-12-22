@@ -32,6 +32,8 @@ try {
   const match=app.rooms.get(STAGE).match;
   assert.equal(match.wristMode,'pickup');
   match.now=()=>Date.UTC(2026,11,13,0,1,30);
+  await wait(()=>raxDebug().povkite && raxDebug().third && raxDebug().deviceProgress===1);
+  assert.ok([...app.rooms.get(STAGE).sessions.values()].some(m=>m.seat===seat && m.handle==='tester'));
   await page.mouse.click(320,200);
   const first=async()=>{
     await page.waitForTimeout(450);
@@ -41,6 +43,8 @@ try {
     });
     assert.deepEqual(values,[seat,false,false,false,0]);
   };
+  await page.mouse.wheel(0,-120);
+  await wait(()=>!raxDebug().third && !raxDebug().deviceProgress);
   await page.keyboard.press('KeyV');
   await page.mouse.wheel(0,-120);
   await wait(()=>window.raxDebug().fov>1.1);

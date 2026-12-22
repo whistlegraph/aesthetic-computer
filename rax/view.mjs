@@ -15,7 +15,7 @@ import { guestLenses, guestEyeKey } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
 import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-models.mjs";
 import { DEVICE, BEATS, paxPullPose, soundPaxPull, tabFitPose, soundTabFit, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
-import { POVKITE, KITE_SOCKET, drawKitePocket, drawPovkite, kiteFlight, kiteReach } from './povkite.mjs';
+import { POVKITE, KITE_SOCKET, drawKitePocket, drawPovkite, kiteFlight, kiteReach, kiteWind, kiteDrift, kiteString } from './povkite.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import * as initialBoard from './raxball-board.mjs';
 import * as initialScroll from './scheme-scroll.mjs';
@@ -2032,6 +2032,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let deathWristRise = 0, wristAlerts = null, wearerFaceVisible = false;
   // 🛸 The same screen off the arm (device.mjs; 2026-12-06, @jeffrey: "what if the drone and the wrist watch are THE SAME OBJECT"): `deviceOut` is how far it is out to the third-person camera, 0 docked to 1; `deviceAsked` where it was last sent; its rotors by how far open and which of two frames.
   let deviceOut = 0, deviceAsked = false, ventAt = -Infinity, ventPuffAt = -Infinity, returningToWrist = false;
+  let kiteWasAvailable = false;
   // 🛸 The others' devices as they are drawn here, by seat: { out, at, f } (how far out, where, and the way its camera looks), each flown off its body's forearm and back by this page's own clock from the place the room last told (client.mjs `devices`); and a plate under each in its body's colour.
   const devicesSeen = new Map(), deviceBellies = new Map(), kiteModels = new Map();
   const kitePocket = model(drawKitePocket);
@@ -3961,7 +3962,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return seen;
   }
   function drawDeviceLine(key, anchor, flight, eye, right, floor) {
-    const end = flight.plug || flight.at.map((v, i) => v + flight.along * (i === 1 ? -.045 : right[i] * .09)), at = performance.now();
+    const end = flight.at.map((v, i) => v + flight.along * (i === 1 ? -.045 : right[i] * .09)), at = performance.now();
     const kept = tethers.get(key), line = tetherStep(kept && at - kept.drawnAt < 250 ? kept : null, anchor, end, camDt, { still: !!reducedMotion?.matches, floor });
     line.drawnAt = at;
     tethers.set(key, line);
@@ -3974,11 +3975,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }) : line.at;
     drawCable(points, eye, .0032, .28);
   }
-  function drawCable(points, eye, thickness, minDistance) {
+  function drawCable(points, eye, thickness, minDistance, ink) {
     const first = points[0], last = points[points.length - 1];
     if (Math.hypot(last[0] - first[0], last[1] - first[1], last[2] - first[2]) < .025) return;
     const lines = [];
-    for (let i = 1; i < points.length; i++) lines.push([...points[i - 1], ...points[i], i % 3 === 0 ? 0xcad8d8 : 0x495565]);
+    for (let i = 1; i < points.length; i++) lines.push([...points[i - 1], ...points[i], ink ?? (i % 3 === 0 ? 0xcad8d8 : 0x495565)]);
     projector.draw(wireMesh(lines, eye, thickness, minDistance));
     if (glassDrawing) glassOnly(wireMesh(lines, mirrorView.eye, thickness, minDistance)); // 🪞 (a device's line is in the glass too, as thick there as the glass's own eye sees it)
   }
@@ -4801,6 +4802,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       gore.land({...p.landingDeath, seat:p.seat});
     equipped = seat < 0 || (me?.wrist ?? !(roomKey === STAGE && BARE_STAGE));
     povkite = povkite && !equipped && me?.alive && !xr && !camera && !docked && !orbit && !replaying;
+    // The first playable frame can follow a Prompt flyover. Start behind
+    // the body then. Only a manual launch should travel out of the pocket.
+    if (povkite && !kiteWasAvailable && third) {
+      deviceOut = 1;
+      camFrom = null;
+      boomWasThird = false;
+    }
+    kiteWasAvailable = povkite;
     if (!equipped) {
       if (!povkite) { third = false; deviceOut = 0; }
       deckIn = false;
@@ -5328,6 +5337,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const side = shoulder * Math.min(1.1, 0.26 * boom) * (1 - Math.min(1, Math.abs(boomOrbit) / 45)); // (swung round, it looks at the body from where it is: no shoulder)
           eye.x += (-dir.z / level) * side;
           eye.z += (dir.x / level) * side;
+        }
+        // Float the lens before the collision checks. Leave the body's
+        // aim point alone, even as the horizon rolls under the crosshair.
+        if (povkite && level > 1e-4 && !gripShot && !poleShot && !windowStep && !reducedMotion?.matches) {
+          const rx = -dir.z / level, rz = dir.x / level;
+          const trail = (camFrom.x - origin.x)*rx + (camFrom.z - origin.z)*rz;
+          const drift = kiteDrift(kiteWind(worldTime, seat), boom, nearZoom, trail);
+          eye.x += rx*drift.side;
+          eye.z += rz*drift.side;
+          eye.y += drift.rise;
+          slideBank += drift.roll * deviceCam;
         }
         // (Drawn in close, under a metre or so, it rises a little as it comes, so the last of the way in is over the back of the head and not through the skull.)
         eye.y += 0.22 * (1 - Math.min(1, boom / 1.2)) * (boomOrbit ? 0 : 1);
@@ -8537,10 +8557,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const left = [-right.x, 0, -right.z];
           const gaze = direction(p.lookYaw ?? p.yaw, p.lookPitch ?? p.pitch);
           const look = ownCamera && !whole ? projector.forward : [gaze.x, gaze.y, gaze.z];
+          const wind = reducedMotion?.matches ? null : kiteWind(worldTime, i);
           kite = { out:kiteOut, pocket, eye:eyeAt, look, left, own:ownCamera,
             over:ownCamera && lensOver || deviceOver({x:eyeAt[0], y:eyeAt[1], z:eyeAt[2]}, look),
             lens:ownCamera ? [eye.x,eye.y,eye.z] : seen.at, forward:ownCamera ? projector.forward : seen.f,
-            wave:reducedMotion?.matches ? 0 : Math.sin(now*.003 + i*2) };
+            wind, wave:wind?.bank ?? 0 };
           if (kiteOut < .68 && !blackout && !bodyFlip && !loose && !gymnast && !rim && !wall && !p.pole && !p.balloon &&
               !heldGrip?.support && !heldGrip?.supportHand && !writing && !flail)
             kiteHand = kiteReach(kiteOut, pocket, eyeAt, look, left);
@@ -9031,7 +9052,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             bodyFlip = armTurn;
           }
         }
-        // A flip moves the pocket end of the wire. Keep the camera at the
+        // A flip moves the pocket end of the string. Keep the camera at the
         // actual lens in world space, even if its owner is outside the frame.
         if (kite && kiteOut > .12) {
           const turn = bodyFlip, hold = glassHold;
@@ -9040,12 +9061,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           glassHold = false;
           const fly = kiteFlight(kite);
           const { at, yaw, pitch, roll, scale } = fly;
-          fly.plug = turnedPoint(KITE_SOCKET,yaw,pitch,roll).map((v,k) => at[k]+scale*v);
-          drawDeviceLine('kite:'+i, kite.pocket, fly, eye, kite.left, floorY);
+          const knot = turnedPoint(KITE_SOCKET,yaw,pitch,roll).map((v,k) => at[k]+scale*v);
+          drawCable(kiteString(kite.pocket, knot, kite.wind, floorY), eye, POVKITE.thread, .12, POVKITE.ink);
           const made = kiteModel(i, fly.open);
           if (fly.hidden) reflect(made, ...at, yaw, pitch, scale, roll);
           else draw(made, ...at, yaw, pitch, scale, roll, false);
-          if (ownCamera) wristRange = Math.hypot(...fly.plug.map((v,k) => v-kite.pocket[k]));
+          if (ownCamera) wristRange = Math.hypot(...knot.map((v,k) => v-kite.pocket[k]));
           glassHold = hold;
           bodyFlip = turn;
         }

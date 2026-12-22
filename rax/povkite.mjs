@@ -1,5 +1,5 @@
 // Pocket POVkite. The glove pulls the folded sail by its spine. Once the
-// sail opens, the wire stays at the hip and both hands are free again.
+// sail opens, the string stays at the hip and both hands are free again.
 import { BEATS, DEVICE, beat } from './device.mjs';
 
 export const POVKITE = {
@@ -7,10 +7,51 @@ export const POVKITE = {
   rate: DEVICE.rate * DEVICE.time / .95,
   open: [.29, .47],
   release: .43,
-  pocket: [.236, .865, -.069], // Wire guide on the left hip, relative to the trunk.
+  pocket: [.236, .865, -.069], // String guide on the left hip, relative to the trunk.
+  thread: .0016,
+  ink: 0xe3344a,
 };
 
 const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+
+// Each sail catches a different part of the breeze. Use the room's clock
+// so the sail, lens and string bank together on screens at any frame rate.
+export function kiteWind(seconds, seat) {
+  const a = seconds * .93 + seat * 2.4, b = seconds * 1.61 - seat * 1.3;
+  return {
+    sway: .72*Math.sin(a) + .28*Math.sin(b + .6),
+    lift: .64*Math.sin(b - .8) + .36*Math.sin(.57*a + .4),
+    bank: .68*Math.cos(a - .4) + .32*Math.cos(b + .7),
+    ripple: 4.7*seconds + seat,
+  };
+}
+
+// More line gives the lens more room to wander. The camera leans into a
+// change of direction, then levels as it catches up. Zoom steadies it.
+export function kiteDrift(wind, span, zoom, trail) {
+  const free = 1 - beat(zoom, [1, 2.25]);
+  const swing = free * Math.min(1.8, Math.sqrt(span / POVKITE.near));
+  return {
+    side: .15 * wind.sway * swing,
+    rise: .085 * wind.lift * swing,
+    roll: (.031 * wind.bank + .016 * Math.tanh(2 * trail)) * free,
+  };
+}
+
+// A taut thread bows slightly in the breeze. Both knots stay pinned.
+export function kiteString(from, to, wind, floor = -Infinity) {
+  const dx = to[0]-from[0], dy = to[1]-from[1], dz = to[2]-from[2];
+  const bow = Math.min(.32, .059*Math.hypot(dx, dy, dz));
+  const flat = Math.hypot(dx, dz) || 1;
+  const points = [from];
+  for (let i = 1; i < 12; i++) {
+    const t = i/12, sag = bow * 4*t*(1-t);
+    const across = wind ? sag * (.44*wind.sway + .065*Math.sin(9*t - wind.ripple)) : 0;
+    points.push([from[0]+t*dx + across*dz/flat, Math.max(floor, from[1]+t*dy-sag), from[2]+t*dz - across*dx/flat]);
+  }
+  points.push(to);
+  return points;
+}
 
 // The arm solver takes a cuff position, not the centre of the mitten.
 export function kiteReach(out, pocket, eye, look, left) {
@@ -27,7 +68,7 @@ export function kiteReach(out, pocket, eye, look, left) {
 }
 
 // The camera looks back at the hand, turns over the left shoulder, then
-// points along the actual view ray. Only the sail rocks, never the picture.
+// points along the actual view ray. The lens already includes the drift.
 export function kiteFlight({ out, pocket, hand, eye, look, left, over, lens, forward, own, wave }) {
   const open = beat(out, POVKITE.open), launch = beat(out, [.33, .49]);
   const climb = beat(out, BEATS.climb), glide = beat(out, BEATS.glide);
@@ -44,13 +85,13 @@ export function kiteFlight({ out, pocket, hand, eye, look, left, over, lens, for
     at, yaw, pitch: (.22 - pitch)*(1-turn) + pitch*turn,
     roll: -.24*(1-open) + .13*wave*open,
     scale: beat(out, [.12, .25]) * (.42 + .15*open + .43*climb),
-    open, flutter: launch,
+    open,
     hidden: own && (out >= BEATS.glide[0] || (out > DEVICE.eye &&
       Math.hypot(...at.map((x, i) => x - lens[i])) < DEVICE.lens)),
   };
 }
 
-// A stitched pocket with a bright lip and a little guide for the wire.
+// A stitched pocket with a bright lip and a little guide for the string.
 export function drawKitePocket({ box, tri }) {
   const cloth = 0x24283c, trim = 0x45496c;
   box(.188, .78, -.014, .086, .148, .164, cloth, trim, trim);
@@ -62,7 +103,7 @@ export function drawKitePocket({ box, tri }) {
 }
 
 // A folded diamond with four fabric panels and a small, forward-facing webcam.
-// The lens looks down local -Z. The lower spar carries the cable socket.
+// The lens looks down local -Z. The lower spar carries the string.
 export const KITE_SOCKET = [0, -.105, -.015];
 export function drawPovkite({ tri, quad, box }, open, ink) {
   const dark = 0x192039, rim = 0xfff7dc;

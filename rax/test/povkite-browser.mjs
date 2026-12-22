@@ -34,6 +34,8 @@ try {
       viewport:phone ? {width:390, height:844} : {width:680, height:420} });
     page.setDefaultTimeout(20000);
     page.on('pageerror', e => { errors.push(e.message); console.error(e.stack); });
+    // The frame guard catches render errors before they become page errors.
+    page.on('console', m => { if (m.type()==='error' && m.text().includes('rax frame')) errors.push(m.text()); });
     await page.route('**/*', r => r.request().url().startsWith(base) ? r.continue() : r.abort());
     await page.addInitScript(() => {
       window.RTCPeerConnection = undefined;
@@ -45,6 +47,10 @@ try {
     });
     await page.goto(base + '/?debug&lens=0&grain=0' + (gl ? '&gl=1' : ''));
     await page.waitForFunction(() => window.raxDebug?.().povkite);
+    assert.deepEqual(await page.evaluate(() => {
+      const d = raxDebug();
+      return [d.third, d.deviceProgress, d.boomLength];
+    }), [true, 1, POVKITE.near], 'the first body frame comes from the airborne kite');
     const seat = await page.evaluate(() => raxDebug().seat);
     const room = app.rooms.get(STAGE);
     assert.equal(room.match.focusedBowl, focused);
@@ -74,21 +80,57 @@ try {
       if (out) assert.equal(owner.device.kite, true);
       assert.deepEqual(room.match.devices, []);
     };
-    await view(false);
+    await view(true);
     const nearRemote = await page.evaluate(() => raxDebug().rc?.near != null);
     assert.match(await page.locator('#game').getAttribute('aria-label'), nearRemote ? /RC remote nearby/ : /Pocket POVkite/);
-    return { page, view };
+    const respawn = async out => {
+      const x = body.player.x > 0 ? -1 : 1;
+      body.player = { ...room.match.fresh(seat, body.player.life + 1), x };
+      await page.waitForFunction(x => Math.abs(raxDebug().player.x-x)<.05, x);
+      await view(out);
+    };
+    return { page, view, respawn };
   };
 
-  const { page, view } = await guest();
+  const { page, view, respawn } = await guest();
   await page.mouse.click(340,210);
+  await page.waitForFunction(() => raxDebug().locked);
   await page.evaluate(() => raxLook({yaw:0, pitch:-8}));
+  // Observe the rendered horizon, independent of yaw and pitch.
+  await page.evaluate(() => {
+    window.kiteRoll = () => {
+      const {forward:f, up} = raxDebug();
+      return (f.x*up[2] - f.z*up[0]) / Math.hypot(f.x, f.z);
+    };
+  });
+  const start = await page.evaluate(() => ({roll:kiteRoll(), x:raxDebug().origin.x}));
+  await page.waitForFunction(p => Math.abs(kiteRoll()-p.roll) > .004 &&
+    Math.abs(raxDebug().origin.x-p.x) > .025, start);
+  assert.deepEqual(await page.evaluate(() => [raxDebug().yaw,raxDebug().pitch]), [0,-8]);
+  const rightClick = async out => {
+    await page.mouse.down({button:'right'});
+    await page.waitForFunction(() => raxDebug().fov > 2.35);
+    assert.equal(await page.evaluate(async () => (await import('./sound-sight.mjs')).sightOpen()), out);
+    if (out) assert.ok(await page.evaluate(() => Math.abs(kiteRoll()) < .0001));
+    await view(out);
+    await page.mouse.up({button:'right'});
+    await page.waitForFunction(() => raxDebug().fov === 1);
+    assert.equal(await page.evaluate(async () => (await import('./sound-sight.mjs')).sightOpen()), false);
+    assert.deepEqual(errors, []);
+  };
+  await rightClick(true);
   await page.keyboard.press('KeyQ');
   await page.keyboard.press('Tab');
   await page.waitForTimeout(200);
+  await view(true);
+  await page.mouse.wheel(0,-48);
   await view(false);
+  await rightClick(false);
+  await respawn(false);
+  console.log('Third-person entry and right-click zoom in both views passed.');
   await page.mouse.wheel(0,48);
   await view(true);
+  await respawn(true);
   assert.equal(await page.evaluate(() => raxDebug().boomLength), POVKITE.near);
   const z = await page.evaluate(() => raxDebug().player.z);
   await page.keyboard.down('KeyW');
@@ -107,7 +149,7 @@ try {
   await page.waitForFunction(() => raxDebug().deviceProgress > .2);
   await page.mouse.wheel(0,-100);
   await view(false);
-  console.log('Guest wheel launch, wire, recall and reversal passed.');
+  console.log('Guest wheel launch, string, recall and reversal passed.');
 
   const stick = (held,y) => page.evaluate(([held,y]) => {
     window.padOn = true;
@@ -128,6 +170,10 @@ try {
   console.log('Y and left stick launch and recall passed.');
 
   const phone = await guest(true);
+  assert.ok(await phone.page.evaluate(() => {
+    const {forward:f, up} = raxDebug();
+    return Math.abs(f.x*up[2] - f.z*up[0]) < .0001;
+  }), 'Reduce Motion holds the horizon level');
   const cdp = await phone.page.context().newCDPSession(phone.page);
   const pinch = async out => {
     const points = d => [{id:1, x:285-d, y:350}, {id:2, x:285+d, y:350}];
@@ -139,6 +185,7 @@ try {
     await send('touchEnd', []);
     await phone.view(out);
   };
+  await pinch(false);
   await pinch(true);
   await pinch(false);
   console.log('Touch pinch and spread with reduced motion passed.');

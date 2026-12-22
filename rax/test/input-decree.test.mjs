@@ -177,12 +177,16 @@ test('the IO decree separates body camera, spectator and free flight controls', 
   assert.match(client, /guestInBowl\(\).*KeyV.*nextGuestShot/);
   assert.match(legend, /wheel: camera/);
   assert.doesNotMatch(legend, /KeyV.*camera/);
-  assert.match(canvas, /scroll down or pinch together on the right to launch the Pocket POVkite/);
-  assert.match(canvas, /scroll up or spread to reel it in/);
+  assert.match(decree, /Guests and signed-in players start in third person/);
+  for (const label of [canvas, client]) {
+    assert.match(label, /start in third person with the Pocket POVkite/);
+    assert.match(label, /Scroll up or spread two fingers on the right for first person/);
+    assert.match(label, /Scroll down or pinch to fly it again/);
+  }
   assert.match(legend, /wheel: POVkite/);
   assert.match(legend, /hold \[Y\] \+ \[LS\] POVkite/);
   const manual = readFileSync(here('manual.mjs'), 'utf8');
-  assert.match(manual, /Scroll down to pull back, up to return/);
+  assert.match(manual, /Scroll up for first person, down to pull back/);
   assert.match(client, /rax-local-idle[^{]+\{\s*if \(room === STAGE\) return;/);
 });
 
