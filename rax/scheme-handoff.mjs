@@ -105,12 +105,7 @@ function discardWaveGear(m, run, pilot) {
     delete m.washedWrist;
   const waveSkim = id => typeof id === 'string' && id.startsWith('skimboard-wave-');
   m.looseSkims = m.looseSkims.filter(it => !waveSkim(it.id));
-  for (const {seat, player, progress} of run.players) {
-    // An orphaned bike flag would spawn a replacement on the first tick.
-    if (m.bikes.some(b => b.washed && b.rider === seat)) {
-      player.bike = false;
-      delete player.monowheel;
-    }
+  for (const {player, progress} of run.players) {
     if (waveSkim(progress.skimId)) {
       delete progress.skimId;
       delete player.boat;
@@ -151,6 +146,7 @@ function restore(room, run, returned, pausedMs) {
   m.bullets = run.bullets.filter(b => returned.has(b.owner) || !isFlowerGun(b.weaponId)).map(projectile);
   for (const {seat} of run.players) if (!returned.has(seat)) m.removeBowlBoard(seat);
   for (const bike of m.bikes) if (!returned.has(bike.rider)) bike.rider = -1;
+  m.reconcileBoardRiders();
   if (m.waveItems) m.onWaveItems?.(m.waveItems);
   // Only rebuild a loan for a returning borrower. A missing person's own
   // stowed item stays in its new build's ordinary rack.

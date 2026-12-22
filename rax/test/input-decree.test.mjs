@@ -276,7 +276,7 @@ test('platform layouts cover each play button on both sizes of glass', () => {
   for (const [action, xbox, key, cap] of [
     ['Strike with a saber', 'RT', 'F', 'strike'],
     ['Fire a rocket', 'RT', 'F', 'fire'], ['Return the Rox in solo play', 'X', 'X', 'drop'],
-    ['Reach or use', 'RT', 'F', 'use'], ['Fire', 'RT', 'F', 'fire'], ['Board or leave a bike', 'Y', 'B', 'ride'],
+    ['Reach or use', 'RT', 'F', 'use'], ['Fire', 'RT', 'F', 'fire'], ['Mount or leave a monowheel', 'Y', 'B', 'ride'],
     ['Focus a display', 'RB', 'F', 'focus'], ['Leave a display', 'B', 'Escape', 'back'],
     ['Zoom in a display', 'L3', 'Z', '2x'], ['Ollie', 'A', 'S', 'ollie'],
     ['Jump off', 'L3', 'Space', 'jump off'], ['Drop held item', 'X', 'X', 'drop'],

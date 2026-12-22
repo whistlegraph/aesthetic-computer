@@ -17,9 +17,8 @@ test('each seat gets bindings for its movement context and input device', () => 
   assert.deepEqual(trickHints(player, 'touch', 'tap'), []);
   const bike = { ...player, bike: true };
   assert.deepEqual(trickHints(bike, 'touch', 'tap'), []);
-  assert.match(trickHints(bike, 'touch', 'sticks').join(), /stick/);
-  assert.match(trickHints({ ...bike, bikeSpinLeft: 130, bikeGesture: { holding: true } }, 'pad').join(), /180.*360/);
-  assert.deepEqual(trickHints({ ...bike, bikeSpinLeft: 130, bikeGesture: { extended: true } }, 'pad'), []);
+  assert.deepEqual(trickHints(bike, 'touch', 'sticks'), []);
+  assert.deepEqual(trickHints(bike, 'pad'), []);
 });
 test('confirmed trick names belong to one seat and life and expire without replaying', () => {
   const state = {};

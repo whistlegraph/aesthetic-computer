@@ -70,15 +70,7 @@ export function trickHints(p, input, touchScheme, locked, wall = true, stickless
     if (speed > 6) return ['hold speed for turbo'];
     return []; // The mount legend already shows drive, carve and jump.
   }
-  if (p.bike) {
-    if (!pad && !keys && touchScheme !== 'sticks') return [];
-    const stick = pad ? '[LS]' : 'stick';
-    if (p.bikeSpinLeft > 0)
-      return p.bikeGesture?.holding && !p.bikeGesture.extended ? ['release: 180 / hold: 360'] : [];
-    return keys
-      ? ['{a}{a} or {d}{d} dash', '{a}{d}{a} spin / hold for 360']
-      : [stick + ' flick twice one side: dash', stick + ' left-right-left: spin'];
-  }
+  if (p.bike) return [];
   if (!pad && !keys) return [];
   if (p.boat || p.balloon || p.seaTicks || p.limp || p.frozen || p.layout || p.prone) return [];
   const jump = pad ? '[A]' : '{space}', crouch = pad ? '[B]' : '{shift}';

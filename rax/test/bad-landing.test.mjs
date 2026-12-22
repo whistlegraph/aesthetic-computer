@@ -72,10 +72,10 @@ test('flat hard contact hurts once, soft and upright contacts leave health intac
     assert.equal(land(...scenario).seats[0].player.health, 100);
 });
 
-test('vehicle speed uses 3D velocity for cabin, both boards, boat, balloon and drone', () => {
+test('vehicle speed uses 3D velocity for skates, both boards, boat, balloon and drone', () => {
   const p = { alive: true, vx: -3, vy: 4, vz: 0, y: 8 };
   for (const type of [
-    { bike: true },
+    { bike: true, monowheel: { type: 'skateboard', skates: true } },
     { bike: true, monowheel: { type: 'monowheel' } },
     { bike: true, monowheel: { type: 'skateboard' } },
     { boat: true },
@@ -83,6 +83,7 @@ test('vehicle speed uses 3D velocity for cabin, both boards, boat, balloon and d
   ])
     assert.deepEqual(vehicleGauge({ ...p, ...type }), { mph: 5 * 2.23694 });
   assert.equal(vehicleGauge(p), null);
+  assert.equal(vehicleGauge({ ...p, bike: true }), null);
   assert.equal(vehicleGauge({ ...p, bike: true, alive: false }), null);
   assert.ok(vehicleGauge(p, true).rpm > 0 && vehicleGauge(p, true).feet > 24);
 });

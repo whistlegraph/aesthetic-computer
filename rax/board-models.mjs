@@ -124,16 +124,16 @@ export function boardMeshes(type, turbo) {
 
 // The room already replicates the vehicle id, pose and rider together in its bike tuple.
 export function boardObject(row, type, eyeHeight) {
-  if (!row || row[5] >= 0) return null;
+  if (!row || row[5] >= 0 || !BOARD_ASSETS[type]) return null;
   const [id, x, riderY, z, yaw, rider] = row,
-    asset = isRollerSkates(id) ? {name:'Roller skates'} : BOARD_ASSETS[type] || {name:'Cabin hoverbike',code:'te7'};
+    asset = isRollerSkates(id) ? {name:'Roller skates'} : BOARD_ASSETS[type];
   const base = riderY - eyeHeight,
     angle = (yaw * Math.PI) / 180;
-  const length = isRollerSkates(id) ? .22 : !type ? 1.15 : type === 'monowheel' ? .71 : .56, width = isRollerSkates(id) ? .28 : type ? .23 : .38;
+  const length = isRollerSkates(id) ? .22 : type === 'monowheel' ? .71 : .56, width = isRollerSkates(id) ? .28 : .23;
   const dx = Math.abs(Math.sin(angle)) * length + Math.abs(Math.cos(angle)) * width;
   const dz = Math.abs(Math.cos(angle)) * length + Math.abs(Math.sin(angle)) * width;
-  const yMin=type ? base : base-.65;
-  const yMax=base+(isRollerSkates(id) ? .41 : !type ? 1.88 : type==='monowheel' ? asset.radius*2 : .22);
+  const yMin=base;
+  const yMax=base+(isRollerSkates(id) ? .41 : type==='monowheel' ? asset.radius*2 : .22);
   return {
     id,
     vehicle: true,

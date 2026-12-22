@@ -53,7 +53,7 @@ export function command(raw) {
     drop: raw.drop === true,
     duck: raw.duck === true,
     ...(raw.sit === true ? { sit: true } : {}),
-    bike: raw.bike === true, // 🛵 get on or off the cabin bike (bike.mjs)
+    bike: raw.bike === true, // Mount or leave a board or boat.
     ...(raw.push === true ? { push: true } : {}), // 🛹 a foot push on the skateboard (skateboard.mjs)
     ...(raw.flip === true ? { flip: true } : {}), // 🛹 a kickflip, in the air
     ...(Number.isInteger(raw.raxRadio) && raw.raxRadio >= 0 && raw.raxRadio <= 100 ? { raxRadio: raw.raxRadio } : {}),

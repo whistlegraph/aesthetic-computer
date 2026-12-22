@@ -98,7 +98,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Look | Right stick | Mouse or arrows | Swipe right side | Swipe right side |
 | Reach or use | RT | F or E | Use | Use |
 | Fire | RT | F or E | Fire | Fire |
-| Board or leave a bike | Y | B | Ride | Ride |
+| Mount or leave a monowheel | Y | B | Ride | Ride |
 | Jump | A or R3 | Space | Jump | Jump |
 | Dash on foot | Tilt the left stick and click L3 | Tap W, A, S or D twice | — | — |
 | Duck on foot | Tap B to toggle | Hold C, Shift or Left Ctrl | Hold Duck | Hold Duck |
@@ -391,8 +391,6 @@ Double-tap B on the ground to lie prone and crawl. In the air, double-tap B to l
 | Air or swimming flip | Hold B and point the left stick. | Hold C, Shift or Left Ctrl and use WASD. |
 | Air tuck | In the air, hold B with the left stick centred. | In the air, hold C, Shift or Left Ctrl with WASD released. |
 | Wall run and wall jump | Jump alongside a wall and hold the left stick forward along it. Tap A again to kick away. | Jump alongside a wall and hold W along it. Tap Space again to kick away. |
-| Bike side dash | Flick the left stick twice to the same side, releasing between flicks. | Double-tap A or D. |
-| Bike 180 and 360 | Flick left–right–left or right–left–right for a 180. Hold the final direction to continue into a 360. | Tap A–D–A or D–A–D. Hold the final key for the 360. |
 
 On foot, tap B once to stay down. Tap it again after the trick window to stand.
 Hold B at rest for 550 ms to sit. Walk or jump to get up.
@@ -405,7 +403,7 @@ Hold duck alone in midair to tuck or in water to dive. In water, hold B with the
 
 Point forward for a frontflip, back for a backflip, or sideways for a sideflip. Diagonal input tilts the axis. Hold both controls through a turn to start another if you have enough airtime. Change direction between turns to mix flips. Centre the stick or release WASD to finish in a tuck.
 
-The speedometer reads miles per hour on a skateboard, monowheel, cabin bike, boat, balloon, and drone. It includes vertical speed. In drone mode the lower-center dash shows speed in mph, rotor speed in rpm and altitude in feet. A hard floor landing while laid out starts costing health around 28 game mph. Head-first contact starts around 18 mph and can end a run around 35 mph. After a fatal landing, you have four seconds to enter the Gib Room. The trampoline absorbs the fall.
+The speedometer reads miles per hour on a skateboard, monowheel, pair of roller skates, boat, balloon, and drone. It includes vertical speed. In drone mode the lower-center dash shows speed in mph, rotor speed in rpm and altitude in feet. A hard floor landing while laid out starts costing health around 28 game mph. Head-first contact starts around 18 mph and can end a run around 35 mph. After a fatal landing, you have four seconds to enter the Gib Room. The trampoline absorbs the fall.
 
 ### Tower arrangements
 
@@ -465,7 +463,6 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Drone | Press X to enter or leave a display. Point at a nearby drone and press B to warp to it. From open space, B takes you home. RT boosts forward. Boost into a balloon to pop it. Hold Y and push the left stick to zoom. Hold and release Y with the stick centered to take a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
 | Balloon | Press A beside the string to grab it. Stick forward climbs, back descends and sideways steers. Press A at the knot to vault onto the crown, or lower down to let go. Duck on the crown to hang underneath again. |
-| Bike | A held lifts the bike. B held lowers it. B does not remove an object. Tap Y or DLEFT to get off. |
 | Down | Respawn is automatic. The wrist opens afterward. B closes it. |
 | wrist `$` tab | Move the wrist pointer with the left stick. A or RT chooses. B or START closes. |
 | Wrist | Left stick points. Right stick walks. LT zooms at the pointer. A or RT pushes. B leaves. Map shows your heading and distance to the roof edge. The $ tab restores builds. |
@@ -546,10 +543,10 @@ also opens the menu. The in-game build prompt stays on G.
 | W A S D | hold | Move at the full pace. |
 | F, O or / | press | Serve RAX BALL at the west stone, take a Rox at the southwest stone, draw a saber south of the radio or start Flying Heads at the northeast stone. In chat, these keys type text. |
 | M or tap the mic beside the portrait | press | As @jeffrey, toggle the microphone for private live captions. It starts off. |
-| Either Shift | hold | Duck on foot. Release to stand. On a bike, descend. |
+| Either Shift | hold | Duck on foot. Release to stand. |
 | Mouse | analog | Turn the eye. The pointer must be locked. |
 | Arrow keys | hold | Turn and tilt, including while reading the wrist. |
-| Space | press | Jump off a skateboard or jump on foot. Held in the air: climb a ledge. On a bike: go up. |
+| Space | press | Jump off a skateboard or jump on foot. Held in the air: climb a ledge. |
 | Left mouse button | press, hold | On the balloon stage, reach for the gun in view. With an item in hand, use it or fire it. An SMG repeats. |
 | Middle mouse button | press | Toggle tracking as a drone or with a gun. Empty-handed clicks leave tracking unchanged. It does not fire. |
 | Free mouse look control | Drag or double-click | Drag the mint brackets (the crosshair with a gun) to choose a spot. Double-click anywhere in the world to face that spot and resume mouse-look. |
@@ -744,7 +741,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 - A jump is a press. A held button MUST NOT jump again when the body lands.
 - After a jump or dash on foot, press jump once more anytime before landing. The second jump has full lift even in a long fall. Wings flap instead and a wall run gives a wall kick.
 - After a jump off the home roof, steer into the building wall to catch it. Keep pressing inward to climb and pull over the rim. Add sideways movement to traverse. Release or steer away to drop.
-- A held jump counts in the air, where it climbs a ledge, and on a bike.
+- A held jump counts in the air, where it climbs a ledge, and on a monowheel.
 - Outside the Botbop arena and active RAX BALL play, hold jump as you land on a head to bounce high enough to bop it again. Release for a normal bounce or steer away to land and bank the combo.
 - NOTE: the height of one jump is 10² / (2 x 28) = 1.79 m. This value is calculated, not measured.
 

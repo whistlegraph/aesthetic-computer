@@ -316,14 +316,16 @@ test('house pickup codes distinguish loose tools, moored boats and boardable veh
   const {sourceGeometry}=await import('../object-language.mjs');
   const objects=[...chalkFor('origin'),...nadesFor('origin')];
   assert.deepEqual(objects.map(o=>[o.code,o.first]),[...Array(7).fill(['vwh','$vwh']),['3mv','$3mv'],['5sn','$5sn'],['dwz','$dwz']]);
-  for(const [type,code] of [['monowheel','6oj'],['skateboard','m9o'],[null,'te7']]){
-    const row=['vehicle',0,1.7,0,0,-1];
+  for(const [type,code] of [['monowheel','6oj'],['skateboard','m9o']]){
+    const row=[type+'-1',0,1.7,0,0,-1];
     assert.equal(boardObject(row,type,1.7).code,code);
     row[5]=2;
     assert.equal(boardObject(row,type,1.7),null);
   }
   assert.deepEqual(mooredBoats([{...berths[0],boat:true}]).map(b=>[b.id,b.code]),[['rowboat-2','7sl']]);
-  for(const type of ['rowboat','hoverbike']) assert(sourceGeometry({source:rideSource(type)}).boxes.length>3);
+  assert(sourceGeometry({source:rideSource('rowboat')}).boxes.length>3);
+  assert.equal(rideSource('hoverbike'),null);
+  assert.equal(boardObject(['bike-1',0,2.7,0,0,-1],null,1.7),null);
 });
 
 test('charged full throttle reaches 89 mph on flat ground without an instantaneous boost', () => {

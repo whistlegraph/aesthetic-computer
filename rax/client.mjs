@@ -1480,7 +1480,7 @@ function hasWrist() {
   return seat >= 0 && (snapshot?.players?.[seat]?.wrist ?? !(isBowl(room) && BARE_STAGE && PLAIN_ROOF));
 }
 function canLaunchFromWrist() {
-  return hasWrist() && bodyCameraControls() && (!player.bike || player.monowheel) && !deviceDownLeft(seat)
+  return hasWrist() && bodyCameraControls() && !deviceDownLeft(seat)
     && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player))));
 }
 // 🛸 Training against your own drone (drone-training.mjs): the drone is what is attacking you, so it is not the camera behind you. (2026-12-12, @jeffrey: "when ur playing against ur own drone you obviously cant be in 3rd persin / cuz its attacking you...")
@@ -1518,7 +1518,7 @@ function padHold(label, state, held, ms) {
 let useQueued = false,
   dropQueued = false,
   throwQueued = false, keyXPressed = false,
-  bikeQueued = false; // 🛵 B was pressed: on or off the bike with the next command
+  bikeQueued = false; // Apply the ride action with the next command.
 // Several duck taps can arrive between frames. Send one per movement command.
 let posturePresses = 0;
 let crouchToggled = false, sitPressAt = null, sitQueued = false, sitWasCrouched = false;
@@ -1768,15 +1768,14 @@ let flowerRecord = null;
 const myFlowers = () => selfMember?.signedIn && selfMember.handle && flowerRecord?.handle === selfMember.handle
   ? flowerRecord.progress : null;
 let ownPadColour; // 🎨 the signed-in player's pad colour as the room keeps it (a number, null for none, undefined before it is told): it goes with the handle, not the pad (pad-colour.mjs)
-const mayBoardBike = (row) => !row[0].startsWith('bike-@') || row[0].slice(6) === selfMember?.handle?.toLowerCase();
-const nearbyBike = (p, bikes = snapshot?.bikes) => mountTarget(bikes, p, mayBoardBike);
+const nearbyBike = (p, bikes = snapshot?.bikes) => mountTarget(bikes, p);
 // 🏃 Walk onto a free skateboard and you are on it, with no key (bike.mjs steppedOn). Off one, the body must get clear of the boards before the next is stepped on, so getting off is not getting on again.
 let stepArmed = true;
 function stepsOnBoard() {
   if (seat < 0 || !player?.alive || player.balloon || room === BASEMENT) return false;
   if (player.bike) return (stepArmed = false);
   if (!stepArmed) { stepArmed = clearOfBoards(snapshot?.bikes, player); return false; }
-  return !!steppedOn(snapshot?.bikes, player, mayBoardBike) && canBike();
+  return !!steppedOn(snapshot?.bikes, player) && canBike();
 }
 // X drops carried gear first. With empty hands it leaves the board in place.
 const ridingBoard = () => seat >= 0 && !!player?.alive && !!player.monowheel;
@@ -1786,13 +1785,12 @@ const sightsUp = () => aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !lt
 function vehicleAction() {
   if (focusedBowl() || seat < 0 || !player?.alive || player.balloon || snapshot?.duel?.holders.includes(seat)) return null;
   if (player.monowheel?.skates) return 'take off skates';
-  if (player.bike) return player.monowheel ? 'leave ' + (player.monowheel.type || 'monowheel') : 'leave bike';
+  if (player.monowheel) return 'leave ' + (player.monowheel.type || 'monowheel');
   if (room === BASEMENT) return canUseBoat(player) ? (player.boat ? 'leave boat' : 'board boat') : null;
   if (atPool() && (player.swimming || player.boat)) return player.boat ? 'leave skimboard' : 'ride skimboard';
-  const bike = boardable(snapshot?.bikes, player, mayBoardBike);
+  const bike = boardable(snapshot?.bikes, player);
   if (!bike || !canBike()) return null;
-  const type = boardType(bike);
-  return type ? 'ride ' + type : 'board bike';
+  return 'ride ' + boardType(bike);
 }
 // 🪞 A drone signed in as someone who walks here on another screen follows that body and looks where it looks, from just behind it. Its own stick, keys or look take it back; let go for a few seconds, it follows again.
 const FOLLOW_AFTER_MS = 6000;
@@ -2927,7 +2925,7 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
     });
   }
   for (const row of snapshot?.bikes || []) {
-    if (row[5] >= 0 || (seat >= 0 && !mayBoardBike(row))) continue;
+    if (row[5] >= 0) continue;
     if (boardType(row) === 'skateboard' && !sightsUp()) continue; // 🛹 (a skateboard is not picked out by a look alone: only with the sights up. 2026-12-13, @jeffrey: "disable the object highlighting on it / unless right click / ads sights is enabled")
     const board = boardObject(row, boardType(row), CFG.eyeHeight);
     if (board) add(board.id, board.name, board, board.box);
@@ -2998,7 +2996,7 @@ function aimedActor(from, ray, reach, minCosine = 0.9986) {
 function wornTarget(id) {
   const item = snapshot?.items?.find(it => it.id === id);
   if (item && (item.wearer >= 0 || ((item.kind === 'shoot' || item.kind === 'chalk' || item.effect) && !pickupAvailable(item)))) return true;
-  if(snapshot?.bikes?.some(row=>row[0]===id && (row[5]>=0 || seat>=0 && !mayBoardBike(row)))) return true;
+  if(snapshot?.bikes?.some(row=>row[0]===id && row[5]>=0)) return true;
   return id?.startsWith('rowboat-') && !mooredBoats(snapshot?.players||[]).some(b=>b.id===id);
 }
 function spotOf(id) {
@@ -6014,8 +6012,8 @@ function tapOrder(x, y, now, pickupOnly = false) {
       return;
     }
   }
-  // 🛵 A free bike tapped: walked to, and got in to.
-  for (const b of snapshot?.bikes || []) if (!pickupOnly && b[5] < 0 && mayBoardBike(b) && !player.bike && near({ x: b[1], y: b[2] - (isRideBoard(b) ? 1.42 : .9), z: b[3] }) > 0.99) {
+  // Walk to a tapped board.
+  for (const b of snapshot?.bikes || []) if (!pickupOnly && b[5] < 0 && isRideBoard(b) && !player.bike && near({ x: b[1], y: b[2] - 1.42, z: b[3] }) > 0.99) {
     tapWalk = { x: b[1], z: b[3], y: b[2] - eyeHeight(), grab: true, board: b[0], until: now + 15000, last: { x: player.x, z: player.z }, stuckAt: now };
     inputAt = now; return;
   }
@@ -6091,7 +6089,7 @@ function tapWalkStep(now, elapsed, stick) {
   const s = tapSteer(player, yaw, tapWalk), ease = Math.min(1, tapWalk.paint ? far/1.8 : far / 0.8 + 0.35);
   return { fwd: s.fwd * ease, right: s.right * ease };
 }
-// 🛵 Where a bike may be ridden (bike.mjs).
+// Board mounts also respect the room and duel rules.
 const canBike = () => !!player && !snapshot?.duel?.holders.includes(seat) && rideable(fixedBoxes(), flat(), player);
 // The home bar's inset, measured once from a probe (env() has no script API).
 const insetProbe = Object.assign(document.createElement('div'), { ariaHidden: 'true' });
@@ -7200,7 +7198,7 @@ document.addEventListener('keydown', (e) => {
       firingKeys.add(e.code);
     } else { if (holding()) firingKeys.add(e.code); useQueued = true; }
   }
-  // 🛵 B: on or off your cabin bike (bike.mjs). Space lifts it, shift lets it sink.
+  // B and D-pad left share the ride action.
   if (seat >= 0 && e.code === 'KeyB' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) bikeQueued = true;
   // Focused screens keep their own navigation. Only a combat lock cycles.
   if (lockOn && !deckOut() && !e.repeat && !typing() &&
@@ -7964,7 +7962,7 @@ function toggleWristPage(tab = null) {
 function watchTape(source) {
   if (!hasWrist()) return false;
   if (deckOut()) { stowDeck(); return true; }
-  if (player?.bike || wristXr) { sfx.refuse(); logNet(player?.bike ? 'no wrist on a bike' : 'no wrist in a headset'); return true; } // (its arms are on the bars, or are its own: there is no wrist to go in to, and it says so; it is never shown any other way)
+  if (player?.bike || wristXr) { sfx.refuse(); logNet(player?.bike ? 'no wrist while riding' : 'no wrist in a headset'); return true; }
   if (replay || seat < 0 || player?.alive === false || dock || typing()) return false;
   // ⌚ The wrist comes up on a hold, from the keys and from a pad alike, with the same bar filling as it is held (HOLD_MS.wrist); let go early and it goes back down (2026-12-06, @jeffrey: "why does wrist come up on toggle on controller as opposed to hold"; earlier the same day R had been made a tap to match LB, the wrong way round).
   wristEntry = { at: performance.now(), pad: source === 'pad' }; sfx.sleeve();
@@ -9103,7 +9101,6 @@ function step(now, xr) {
   }
   const riding = seat >= 0 && hasCar() && inCar(player);
   if (gamepad.dright && !dock && !lockOn && !prompt.open && !radial.open) { toggleWristPage('history'); }
-  // 🛵 Left on the d-pad: on or off the cabin bike (as B is on the keys). A held lifts it, B held lets it sink.
   if (gamepad.dleft && seat >= 0 && !dock && !lockOn && !prompt.open && !radial.open) bikeQueued = true;
   // A short Y gesture is resolved on release. A held gesture is consumed even
   // if a frame spans the threshold, the seat changes, or the pad disconnects.
@@ -9641,7 +9638,7 @@ function step(now, xr) {
     const target = spotOf(lockOn.id), from = player || freecam; // (a drone turns its eye to it)
     if (!target) selectTarget(null);
     // 🎮 (2026-12-02, @jeffrey: "rb sort of goes wild … when no enemies are on screen … spinning in air"): an auto-lock (Caps Lock, or RB on
-    // a pad) does not turn the eye of someone on a bike, who flies where they look; and no lock turns it round a thing nearly straight
+    // a pad) does not turn the eye of a rider steering a board; and no lock turns it round a thing nearly straight
     // under or over them, whose bearing swings right round at every small move.
     else if (!deckOut() && !tapShot && !(lockOn.keyboard && player?.bike)) {
       const dx = target.x - from.x, dz = target.z - from.z, dy = target.y - from.y;
@@ -10103,7 +10100,7 @@ function step(now, xr) {
     const target = railTarget();
     if (target) tapped = railStep(target, elapsed);
   }
-  // 🎯 The gun brought up is a slower walk (2026-11-29, @jeffrey: "when aiming down 'ads' can we not have bob / force a slower walk speed"): with the lens closed to AIM_FULL the body goes at AIM_PACE of its pace, eased in as the lens closes. A bike flies as it did, and a screen gone in to is not aiming. Nor is a lens closed over empty hands, or a thing that is not a gun: that is reading a far screen, and the walk is the walk (2026-11-29: any zoom slowed it).
+  // 🎯 The gun brought up is a slower walk (2026-11-29, @jeffrey: "when aiming down 'ads' can we not have bob / force a slower walk speed"): with the lens closed to AIM_FULL the body goes at AIM_PACE of its pace, eased in as the lens closes. Riding and using screens keep their usual speed. Nor is a lens closed over empty hands, or a thing that is not a gun: that is reading a far screen, and the walk is the walk (2026-11-29: any zoom slowed it).
   const aimRaise = player?.bike || dock || heldKind() !== 'shoot' ? 0 : clamp((focusZoom - 1) / (AIM_FULL - 1), 0, 1);
   const aimPace = 1 - (1 - AIM_PACE) * aimRaise;
   const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
@@ -10180,7 +10177,7 @@ function step(now, xr) {
         -1,
         1,
       ) * aimPace,
-      // 🦘 A jump is a press, on the keys as on a pad (2026-11-29: Space held jumped again at every landing and A held did not). Held on, the button still counts where a hold is meant: on a bike, which it lifts, and off the ground, where it climbs a ledge (world.mjs), for both. On the ground it is the press alone.
+      // Holding jump also controls a ride, a trampoline bounce or an airborne climb.
       buttons: jumpQueued || (!screenHasControls && ((!skating() && keys.has('Space')) || gamepad.hold) && (!!player?.bike || !!player?.trampoline || player?.onGround === false)) ? 1 : 0,
       use: (throwQueued || ((nade ? !!nadeGrip?.released : useQueued || !!continuingFire) && !safety)) && !screenHasControls,
       ...(canPunch && punchQueued && !dropQueued && !pendingScheme ? {punch:punchQueued} : {}),
@@ -10225,7 +10222,7 @@ function step(now, xr) {
         } else if (chalkLocal.length) chalkLocal = [];
         return at;
       })(),
-      bike: (bikeQueued && !!vehicleAction()) || stepsOnBoard() || dropsBoard(), // 🛵 (on foot: only beside a free bike, as the room judges it)
+      bike: (bikeQueued && !!vehicleAction()) || stepsOnBoard() || dropsBoard(),
       duck: !!player?.bike && (shiftHeld || gamepad.backHeld),
       ...(flipQueued && skating() ? { flip: true } : {}),
     };

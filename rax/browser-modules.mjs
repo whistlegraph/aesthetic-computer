@@ -121,7 +121,7 @@ export const browserModules = [
   'ywft-bold', 'ywft-hud', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)
   'unifont', // 🔤 GNU Unifont for nearby $labels and the mirror hint (bin/unifont-font.mjs)
   'orbits', // 🪐 the planets going round (view.mjs's sky)
-  'bike', 'bike-decor', 'monowheel', 'skateboard', 'skateboard-model', 'skate-sfx', 'no-signal', 'device', 'drone-sfx', 'sound-sight', 'pad-colour', 'board-models', 'trampoline', 'trampoline-clock', 'trampoline-props', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
+  'bike', 'monowheel', 'skateboard', 'skateboard-model', 'skate-sfx', 'no-signal', 'device', 'drone-sfx', 'sound-sight', 'pad-colour', 'board-models', 'trampoline', 'trampoline-clock', 'trampoline-props', 'handle-style',
   'skin', 'texture-keys', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube
   'smash', 'smash-sfx', // 💥 what breaks, lands and goes off, and its sound (sfx.mjs fetches it)
   'symbols', // ✳️ rax's own small marks (view.mjs draws them)

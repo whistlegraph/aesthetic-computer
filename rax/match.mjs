@@ -74,10 +74,10 @@ import {
   reflect,
   WORLD, STAGE,
   CFG,
-  annexOf, PLAIN_ROOF, inTowerOffice,
+  PLAIN_ROOF, inTowerOffice,
   stepLifts,
   cityBoxes,
- HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, onSlab, overLedge, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE, EVENT_TICKS } from './world.mjs';
+ HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, onSlab, overLedge, BARE_STAGE, EVENT_TICKS } from './world.mjs';
 import { airAt } from './air.mjs';
 import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
 import { command, commandActive, deviceBox, waveArt, bowlMovement } from './net.mjs';
@@ -93,7 +93,7 @@ import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf, missionWave, missionB
 import { clearFootwork } from './footwork.mjs';
 import { EMOTES, EMOTE_MOST } from './emotes.mjs';
 import { WINGS, endWings, wingHit } from './wings.mjs';
-import { BIKE, bikeYaw, clearBikeTricks, rideable, mountTarget, jumpsOffBoard } from './bike.mjs';
+import { bikeYaw, clearBikeTricks, mountTarget, jumpsOffBoard } from './bike.mjs';
 import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from './bop.mjs';
 import { ROUND_SPEED, PICKUP, bodyRay, NECK, biteY, biteReach, biteWindupMs, gunAim, lockDirection, sightDirection, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
 
@@ -193,7 +193,7 @@ export class Match {
     this.officePatrol = new OfficePatrol();
     this.officeSolids = [];
     this.officeCover = [];
-    this.bikes = []; // 🛵 the cabin bikes standing in this room (bike.mjs): { id, x, y, z, yaw, rider, vy, lidAt, home }
+    this.bikes = []; // Boards and skates: { id, x, y, z, yaw, rider, vy, lidAt, home }
     this.bikeId = 0;
     this.open = null; // The sides that lead to a neighbour (world.mjs move).
     this.half = WORLD; // The room's half-width (world.mjs halfOf); the server sets it.
@@ -1210,7 +1210,7 @@ export class Match {
         delete s.skimCooldown;
       }
     }
-    if (mode !== TRAINING && (mode !== 'practice' || this.soccer)) this.bikes = this.bikes.filter(b => !isRideBoard(b));
+    if (mode !== TRAINING && (mode !== 'practice' || this.soccer)) this.bikes.length = 0;
     this.waveChangedAt = this.tick;
     for (const s of this.seats.filter(Boolean)) {
       const balloon = this.balloons?.balls.find(b => b.id === s.player.balloon);
@@ -2704,38 +2704,33 @@ export class Match {
     this.bikes.splice(this.bikes.indexOf(remove), 1);
   }
 
-  // 🛵 A bike for each body here, four at the most, parked in a row beside where bodies arrive: there to be walked up to and got in to. (Not in a room where none may be ridden.)
+  // Only the furnished stage has fixed board bays.
   parkBikes() {
     if (this.shop || this.focusedBowl) return;
-    if (this.stageScheme === 'practice' || this.stageScheme === TRAINING) {
-      for (const {id, ...at} of BARE_STAGE ? [] : WHEEL_BAYS) {
+    if (!BARE_STAGE && (this.stageScheme === 'practice' || this.stageScheme === TRAINING)) {
+      for (const {id, ...at} of WHEEL_BAYS) {
         if (this.bikes.some(b => b.id === id)) continue;
         const home = {...at, y:CFG.eyeHeight};
         this.bikes.push({id, ...home, home, rider:-1, vy:0, lidAt:-999});
       }
     }
-    if (this.walls.some((b) => b.lab)) this.parkLabBikes();
-    if (this.arena || !rideable(this.walls, false)) return;
-    if (PLAIN_ROOF && this.walls.some((b) => b.slab)) return; // (a plain roof has no bikes: @jeffrey, 2026-11-28, with their tower gone)
-    while (this.bikes.length < Math.min(4, this.count)) {
-      // (On a roof with the annex they stand on the second tower's roof: the way to a bike is down the stairs, along the hall and up the lift.)
-      const n = this.bikes.length, at = spawn(0, 0, this.half), A = this.walls.some((b) => b.lift) ? annexOf(this.half) : null;
-      const home = A ? { x: A.bikes.x + n * A.bikes.gap, y: A.bikes.y + CFG.eyeHeight + BIKE.hover + BIKE.seat, z: A.bikes.z, yaw: 0 }
-        : { x: at.x + 2.6 + n * 1.7, y: at.y + BIKE.hover + BIKE.seat, z: at.z - 1.2, yaw: 0 };
-      this.bikes.push({ id: `bike-${++this.bikeId}`, ...home, rider: -1, vy: 0, lidAt: -999, home });
+  }
+
+  // Old saves can contain cabin bikes. If a ride disappears, put its
+  // rider back on foot. Never infer a new vehicle from a player flag.
+  reconcileBoardRiders() {
+    if (!this.bikes.every(isRideBoard)) this.bikes = this.bikes.filter(isRideBoard);
+    for (const s of this.seats) {
+      const p = s?.player;
+      if (!p?.bike) continue;
+      if (p.monowheel && this.bikes.some(b => b.rider === p.seat &&
+          boardType(b) === p.monowheel.type && isRollerSkates(b) === !!p.monowheel.skates)) continue;
+      p.bike = false;
+      delete p.monowheel;
+      clearBikeTricks(p);
     }
   }
-  // 🤖 The lab's own bikes (world.mjs LAB_BAYS, 2026-12-02, @jeffrey: "put @dreamdealer and @jeffrey's cabin bikes in the hangar … and tag them as such"):
-  // each owned bay has its owner's bike parked on its socket, nose to the mouth, kept there whoever else is about. Only its owner gets in
-  // (`mayBoard`, set by the server, which knows whose body is in each seat); a page tags it by its id, `bike-@handle`.
-  parkLabBikes() {
-    if (!LAB_OPEN) return;
-    for (const bay of LAB_BAYS) {
-      if (!bay.owner || this.bikes.some((b) => b.owner === bay.owner)) continue;
-      const home = { x: bay.x, y: LAB.floor + BIKE.hover + BIKE.seat + CFG.eyeHeight, z: bay.z, yaw: 180 };
-      this.bikes.push({ id: `bike-@${bay.owner}`, ...home, rider: -1, vy: 0, lidAt: -999, home, owner: bay.owner });
-    }
-  }
+
   releaseBike(b, p) {
     Object.assign(b, { x: p.x, y: p.y, z: p.z, yaw: bikeYaw(p), rider: -1, vy: 0, lidAt: this.tick });
     if (p.monowheel?.type === 'skateboard' && !p.monowheel.skates) b.coast = coastingBoard(b, p);
@@ -2744,10 +2739,7 @@ export class Match {
   // Each tick, follow the rider, coast or fall. Lost vehicles return home.
   stepBikes(seaSeconds) {
     this.parkBikes();
-    for (const s of this.seats) {
-      const p = s?.player;
-      if (p?.bike && p.alive && !this.bikes.some((b) => b.rider === p.seat)) this.bikes.push({ id: `bike-${++this.bikeId}`, x: p.x, y: p.y, z: p.z, yaw: bikeYaw(p), rider: p.seat, vy: 0, lidAt: -999, home: null }); // (a body that came in already riding)
-    }
+    this.reconcileBoardRiders();
     const slab = this.walls.find((b) => b.slab);
     for (const b of this.bikes) {
       const p = b.rider >= 0 ? this.seats[b.rider]?.player : null;
@@ -2768,12 +2760,11 @@ export class Match {
         else b.coast = next;
         continue;
       }
-      const parkedHeight = CFG.eyeHeight + (isRideBoard(b) ? 0 : BIKE.seat + BIKE.hover);
-      const feet = b.y - parkedHeight;
+      const feet = b.y - CFG.eyeHeight;
       let floor = slab && !(onSlab(slab, b.x, b.z) && feet > -0.5) ? FALL_Y - CFG.eyeHeight : 0;
-      if (isRideBoard(b) && slab?.round && onSlab(slab, b.x, b.z) && feet >= -.5) floor = bowlHeight(b.x,b.z,slab.round);
+      if (slab?.round && onSlab(slab, b.x, b.z) && feet >= -.5) floor = bowlHeight(b.x,b.z,slab.round);
       for (const w of [...this.walls, ...objectBoxes(this.objects, this.tick / HZ)]) if (!w.ceiling && !w.slab && b.x >= w.xMin && b.x <= w.xMax && b.z >= w.zMin && b.z <= w.zMax && w.yMax <= feet + 0.3) floor = Math.max(floor, w.yMax);
-      const rest = floor + parkedHeight;
+      const rest = floor + CFG.eyeHeight;
       if (b.y > rest + 0.001) { b.vy -= CFG.gravity * DT; b.y = Math.max(rest, b.y + b.vy * DT); if (b.y === rest) b.vy = 0; }
       else b.vy = 0;
       if (b.y < FALL_Y + 6 && b.home) b.backAt = this.tick + HZ * 4; // (at the street: back where it was parked, in a while)
@@ -3076,7 +3067,7 @@ export class Match {
         }
         let board = null;
         if (input.bike && !p.bike && !(this.slab?.ship && (p.swimming || p.boat)) && !this.walls.some((b) => b.water)) {
-          board = mountTarget(this.bikes, p, k => !k.owner || this.mayBoard?.(p.seat, k.owner), this.tick);
+          board = mountTarget(this.bikes, p, null, this.tick);
           if (!board) input = { ...input, bike: false };
         }
         else if (input.bike && p.bike) {
@@ -3210,7 +3201,7 @@ export class Match {
             }
           }
           if (board && p.bike) {
-            this.onAction?.('ride', {seat:p.seat, detail:isRollerSkates(board) ? 'skates' : boardType(board) || 'bike'});
+            this.onAction?.('ride', {seat:p.seat, detail:isRollerSkates(board) ? 'skates' : boardType(board)});
             delete board.coast;
             board.rider = p.seat;
             board.lidAt = this.tick;
@@ -4126,7 +4117,7 @@ export class Match {
       until: this.until,
       winner: this.winner,
       players: this.seats.map((s,i) => s && { ...s.player, ...(s.pop && {pop:true}), wrist:this.hasWrist(i), kills: s.kills || 0, deaths: s.deaths || 0 }),
-      // 🛵 [id, x, y, z, yaw, rider's seat or -1, ticks since its cabin was let go or -1] of each bike in the room.
+      // [id, x, y, z, yaw, rider seat or -1, ticks since mount or release or -1]
       ...(this.bikes.length ? { bikes: this.bikes.map(b => bikeRow(b, this.tick)) } : {}),
       // 👹 [id, x, y, z, yaw] of each head in the air, and the wave they are. (🩹 One that takes more than one hit carries [kind, stage, age, bite seat or null, hits left, hits it took whole] after: view.mjs bars it.)
       ...(this.waves ? { heads: this.heads.map((h) => [h.id, Math.round(h.x * 100) / 100, Math.round(h.y * 100) / 100, Math.round(h.z * 100) / 100, Math.round(h.yaw), ...((h.max || 0) > 1 ? [h.kind || 'head', h.stage || 0, h.bite ? 1 : Math.min(1, (this.tick - h.born) / HZ), h.bite ? h.bite.seat : null, h.boss ? h.hp : h.shots, h.max] : h.bite ? [h.kind || 'head', h.stage || 0, 1, h.bite.seat] : this.tick - h.born < HZ * 0.4 ? [h.kind || 'head', h.stage || 0, (this.tick - h.born) / HZ] : h.kind ? [h.kind, h.stage || 0] : [])]), wave: this.wave, left: this.heads.length + this.headsOwed + (this.bossOwed ? 1 : 0), ...(this.heads.some((h) => h.boss) ? { boss: (({ kind, stage, hp, max }) => ({ kind, stage, hp, max }))(this.heads.find((h) => h.boss)) } : this.bossOwed ? { bossNext: this.bossOwed } : {}), ...(this.heads.some((h) => h.tier === 'elite') ? { elite: (({ kind, shots, max }) => ({ kind, stage: 0, hp: shots, max }))(this.heads.find((h) => h.tier === 'elite')) } : {}), armed: this.wave > 0 || this.openingWaveAt !== null || this.hasHeldGun(), waveCount: this.openingWaveAt === null ? 0 : Math.max(0, Math.ceil((this.openingWaveAt - this.tick) / HZ)) } : {}),

@@ -344,7 +344,7 @@ test('rax mounts below a prefix and shares HTTP and WebSockets without taking ov
     for (const m of text.matchAll(/(?:^|\n)\s*(?:import|export)\s[^'"]*?from\s*['"]\.\/([^'"]+)['"]/g)) queue.push(new URL(m[1], `http://x/${file}`).pathname.slice(1));
     for (const m of text.matchAll(/import\(\s*['"]\.\/([^'"]+)['"]\s*\)/g)) queue.push(new URL(m[1], `http://x/${file}`).pathname.slice(1));
   }
-  for (const module of ['orbits', 'bike', 'bike-decor', 'departure', 'handle-style', 'skin', 'textures', 'texture-loaders', 'kidlisp-wall'])
+  for (const module of ['orbits', 'bike', 'departure', 'handle-style', 'skin', 'textures', 'texture-loaders', 'kidlisp-wall'])
     assert.ok(seen.has(`${module}.mjs`), `${module}.mjs is reached from client.mjs`);
   assert.equal((await fetch(`${base}/rax/texture-demo.mjs`)).status, 200); // (the bench's, not the page's)
   const health = await (await fetch(`${base}/rax/health`)).json();

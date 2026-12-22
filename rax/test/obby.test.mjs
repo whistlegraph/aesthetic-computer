@@ -1219,18 +1219,14 @@ test('a prone player fits below the first flower and can stand once clear',()=>{
   assert.ok(!p.prone && p.vy>0);
 });
 
-test('the flying bike stops at the underside for as long as it thrusts up',()=>{
+test('the Origin bowl drops a stale ride when the rider enters an obby',()=>{
   const {match,seat,visitor}=origin();
-  match.pressObby(seat);
-  match.tick=6*HZ;
-  const walls=match.walls, b=walls.find(b=>b.obby===4);
-  let p={...visitor.player,x:b.x,z:b.z,y:b.yMin-.55,vy:6,onGround:false,bike:true};
-  for(let i=0;i<HZ/2;i++) {
-    p=move(p,{...idle,buttons:1},[],0,walls,false,null,STAGE_HALF);
-    assert.ok(p.bike && p.y+.3<=b.yMin+1e-8);
-  }
-  assert.equal(p.y,b.yMin-.3);
-  assert.equal(p.vy,0);
+  assert.ok(match.pressObby(seat));
+  const ids = match.bikes.map(b=>b.id);
+  Object.assign(visitor.player,{bike:true,monowheel:{type:'skateboard',speed:0,roll:0}});
+  match.step();
+  assert.ok(!visitor.player.bike && !visitor.player.monowheel);
+  assert.deepEqual(match.snapshot().bikes?.map(row=>row[0]) || [], ids);
 });
 
 test('an airborne approach catches every rim at body height, Duck and passive contact skip the grip',()=>{

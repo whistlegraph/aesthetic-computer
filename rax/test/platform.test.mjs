@@ -106,7 +106,7 @@ test('a ledge is climbed: from the fire escape, facing the roof, a jump held goe
   assert.ok(r.y < 0.5, `not lifted: y ${r.y}`);
 });
 
-test('the annex: through the gate in the east rail, down the stairs, along the glass hall to the second tower, and up its lift to the roof where the bikes stand', async () => {
+test('the annex: through the gate in the east rail, down the stairs, along the glass hall to the second tower, and up its lift to the roof', async () => {
   const { annexOf, liftAt, stepLifts, LIFT_MS } = await import('../world.mjs');
   const fixed = roofBoxes(WORLD), A = annexOf(WORLD), east = { yaw: 90, pitch: 0, right: 0, buttons: 0, fwd: 1 };
   stepLifts(0);
@@ -119,7 +119,7 @@ test('the annex: through the gate in the east rail, down the stairs, along the g
   for (let ms = 0; ms <= LIFT_MS.low + LIFT_MS.up + 500; ms += 1000 / 60) { stepLifts(ms); p = move(p, still, [], 0, fixed); }
   assert.equal(liftAt(LIFT_MS.low + LIFT_MS.up + 500).part, 'high');
   assert.ok(p.onGround && Math.abs(p.y - CFG.eyeHeight - A.tower.top) < 0.02, `carried to the roof: y ${p.y}`);
-  // Off it on to the roof, toward where the bikes are.
+  // Step off the lift onto the roof.
   for (let i = 0; i < 24; i++) p = move(p, { yaw: 270, pitch: 0, right: 0, buttons: 0, fwd: 1 }, [], 0, fixed);
   assert.ok(p.x < A.lift.x0 && p.onGround && Math.abs(p.y - CFG.eyeHeight - A.tower.top) < 0.01, `standing on the second roof: x ${p.x} y ${p.y}`);
   stepLifts(0);

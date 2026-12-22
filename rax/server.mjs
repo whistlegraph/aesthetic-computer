@@ -2573,8 +2573,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         opened.match.spawnAt = seat => openEntrance(shopSpawn(seat),opened.match.seats);
       }
       opened.match.routeRound = roundRouter(key, HOME_ROOM, HORIZON);
-      // 🤖 Whose body is in a seat, for the lab's owned bikes (match.mjs parkLabBikes): only its owner gets in.
-      opened.match.mayBoard = (seat, owner) => [...opened.sessions.values()].some((m) => m.seat === seat && m.handle?.toLowerCase() === owner);
+
       const bodySeatFor = m => {
         if (m.seat>=0) return m.seat;
         const person=opened.person(m);
@@ -3037,7 +3036,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       const {block, local} = fromWorld(p);
       const height = cellOf(key).h;
       relocate(blockId(block), { ...local, y: height + p.y, yaw: p.yaw, pitch: p.pitch,
-        vx: p.vx, vy: p.vy, vz: p.vz, onGround: false, bike: !!p.bike && !p.monowheel }, { told: {ack: seat.ack} });
+        vx: p.vx, vy: p.vy, vz: p.vz, onGround: false }, { told: {ack: seat.ack} });
     };
     member.crossStairs = () => {
       if (!stays || !member.owner || member.seat < 0 || (key !== GROUND && key !== BASEMENT)) return;
@@ -4080,7 +4079,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
           let spot = landing(p, edge);
           const inWall = (q) => wallsFor(destination).some((b) => q.x + 0.4 > b.xMin && q.x - 0.4 < b.xMax && q.z + 0.4 > b.zMin && q.z - 0.4 < b.zMax);
           if (inWall(spot)) spot = landing({ ...p, x: clamp(p.x, -halfOf(key) + 0.4, halfOf(key) - 0.4), z: clamp(p.z, -halfOf(key) + 0.4, halfOf(key) - 0.4) }, edge);
-          position = { ...spot, y: p.y, vx: p.vx, vy: p.vy, vz: p.vz, onGround: p.onGround, bike: !!p.bike && !p.monowheel };
+          position = { ...spot, y: p.y, vx: p.vx, vy: p.vy, vz: p.vz, onGround: p.onGround };
           walked = room.match.seats[member.seat].ack;
         }
         // 🧵 On a socket that stays, the body is in the next room now. `ack` is the last command this room ran.

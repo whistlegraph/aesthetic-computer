@@ -3,7 +3,7 @@
 // the sky's day (sky.mjs) there is nothing to store or send: any two clients
 // agree. Pure, so the sky, the map and (later) travel read the same sums.
 // (2026-11-27: the planets are no longer drawn from this clockwork. They
-// hang in home's own air as places a bike flies to: HUNG, at the foot.)
+// hang in home's own air. See HUNG below.)
 //
 // Orbits are on rails, not gravity: nothing drifts, nothing collides, and a
 // time always gives the same sky. Years are squashed to minutes and the
@@ -18,9 +18,6 @@ import { PLANET } from './planet.mjs';
 import { SPAN, LAP } from './park.mjs';
 
 export const HOME = 'home';
-// Neighbourhoods, not a solar system (2026-11-24): little worlds hung a
-// stone's throw apart, so a bike (14 m/s) is at the next one in a few
-// seconds at their nearest, and they visibly swing round while you watch.
 export const AU = 180; // home's distance from the sun, metres
 export const YEAR_MS = 12 * 60 * 1000; // home's year: once round the sun
 
@@ -106,8 +103,7 @@ export function sunFrom(from = HOME, now = Date.now(), phase = 0.5) {
 // 🪐 Hung (2026-11-27). The other planets are places now, not lights: small
 // balls hung in home's own air, a short flight from the tower, in the same
 // metres as everything else (x east, z north from the plaza's middle, y up
-// to the ball's middle). A cabin bike (bike.mjs) is pointed at one and flown
-// there; nothing is crossed on the way. Each is solid, and the top of it is
+// to the ball's middle). Each is solid, and the top of it is
 // ground: a body stands and walks there as far as CAP of the way to its
 // edge, past which it is too steep and the body falls, back to home.
 // (They do not go round. The clockwork above is kept, and is not drawn:
@@ -121,8 +117,7 @@ export const CAP = 0.92;
 // The planets as a room has them: in its own metres (`cell` is its place on
 // the lattice, `h` how high its floor is), each with the box round it, for
 // whatever asks a room's solids only for boxes. Only those within `reach`
-// of the room's middle along the ground (a bike may be a block past an edge
-// before the next room has it).
+// of the room's middle along the ground.
 const LAND = LAP * SPAN;
 const lap = (n) => n - Math.round(n / LAND) * LAND;
 export function hungFor(cell, h = 0, reach = 48) {

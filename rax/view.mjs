@@ -23,7 +23,7 @@ import { skateHeadLead } from './skateboard.mjs';
 import { cutKey, cutMesh, drawCordon, drawAdd } from './cuts.mjs';
 import { boardType, isRollerSkates, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { poseSkateboard, skateTip, DECK_UP, skateFoot, rollerFoot, surfaceBank, BOARD_STEP, footLift } from './skateboard-model.mjs';
-import {cabinGeometry,HINGE,rideSource,skimboardGeometry} from './ride-geometry.mjs';
+import {rideSource,skimboardGeometry} from './ride-geometry.mjs';
 import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-models.mjs';
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
@@ -116,8 +116,7 @@ import { phase, stepOf, skyAt, STEPS, blend as blendInk } from './sky.mjs';
 import { drawMeteors } from './meteors.mjs';
 import { bowlSkyFlares, skyDome, ROCKET_SKY } from './sky-dome.mjs';
 import { flowerLights, flowerDome } from './flower-dome.mjs';
-import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
-import { BIKE, lidAt, LID_OPEN, hopAt, boardable } from './bike.mjs';
+import { hopAt, boardable } from './bike.mjs';
 import { WINGS, WING_CODE, wingModel, packModel, iridBin, IRID_BINS, flutterLevel } from './wings.mjs';
 import { PHONES, headWarp, phonesModel } from './phones.mjs';
 // 🧱 `localStorage["rax:solids"] = "on"` audits every model as it is built:
@@ -205,7 +204,7 @@ export const LEGEND = {
     [['f','KeyF'], ' take Rox / fire'],
     [['g', 'KeyG'], ' build'],
     ['hold ', ['r', 'KeyR'], ' wrist'],
-    PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
+    [['del', ['Delete', 'Backspace']], ' remove'],
     [['$', 'Digit4'], ' wrist history'],
     [['t', 'KeyT'], ' chat / ', ['k', 'KeyK'], ' facecam'],
     [['enter', 'Enter'], ' chat'],
@@ -232,17 +231,9 @@ export const LEGEND = {
     'your build: [RB] + hold [B] remove',
     'hold [LB] wrist',
     ...START_ROWS,
-    ...(PLAIN_ROOF ? [] : ['[D<] bike: [A] up / hold [B] down']),
   ],
   touch: [],
 };
-// 🤖 In the lab, where the owned bikes are (world.mjs LAB_BAYS): the bike's row comes back, which the plain roof leaves out.
-const LAB_LEGEND = {
-  keys: LEGEND.keys.map((row) => (row[0]?.[0] === 'del' ? [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'] : row)),
-  pad: [...LEGEND.pad.filter((row) => !row.startsWith('[D<] bike')), '[D<] bike'],
-  touch: [],
-};
-// 🛵 On a bike (2026-12-02, @jeffrey: "on the bikes … the controls dont have buttons like aim … its kinda janky"): what flies it, row for row.
 const WHEEL_LEGEND = {
   keys: [[['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' steer'], [['shift', ['ShiftLeft','ShiftRight']], ' pump'],
     [['space', 'Space'], ' jump'], [['b', 'KeyB'], ' step off']],
@@ -289,23 +280,6 @@ const SKATE_LEGEND = {
 };
 const ROLLER_LEGEND = {...SKATE_LEGEND, keys:SKATE_LEGEND.keys.filter(row => row[0]?.[1] !== 'KeyC')};
 const rideLegend = p => p.monowheel?.skates ? ROLLER_LEGEND : p.monowheel?.type === 'skateboard' ? SKATE_LEGEND : WHEEL_LEGEND;
-const BIKE_LEGEND = {
-  keys: [
-    [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' fly / mouse aim'],
-    [['space', 'Space'], ' up / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' down'],
-    [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['z', 'KeyZ'], ' zoom'],
-    [['caps', 'CapsLock'], ' watch / ', ['[', 'BracketLeft'], [']', 'BracketRight'], ' switch'],
-    [['b', 'KeyB'], ' get off / wheel: camera'],
-  ],
-  pad: [
-    '[LS] fly / [RS] aim',
-    '[A] up / hold [B] down',
-    '[RT] use / [LT] zoom',
-    '[RB] auto-lock / [D>] switch',
-    '[Y] get off',
-  ],
-  touch: [],
-};
 // ⌚ The wrist's controls, while the eye is in at it (2026-11-29, @jeffrey: "it should be clear when in the screen view what the controls are … how to click or go back and how to still walk"): its pointer, a press, the way out, and walking on with it up. On a pad the sticks have changed places (client.mjs).
 const WRIST_LEGEND = {
   keys: [
@@ -358,7 +332,7 @@ const sticklessLegend = (p) => [
   '[X] drop',
   ...START_ROWS.map((row) => row.replace(' / [D>] $ wrist', '').replace('[D>] ', '')),
   'hold [X]: [L] wrist / [R] zoom',
-  PLAIN_ROOF ? 'hold [X]: [D>] $ wrist' : 'hold [X]: [D>] $ wrist / [D<] bike',
+  'hold [X]: [D>] $ wrist',
 ];
 const sticklessDrone = (p) => [
   '[D+] move / [L] [R] strafe',
@@ -373,7 +347,7 @@ function legendRows(input, held = {}, table = LEGEND) {
   const profile = input === 'pad' && PROFILES[padLayoutShown()];
   const own = profile && (table === LEGEND ? sticklessLegend(profile) : (table === DRONE_LEGEND || table === CONSOLE_DRONE_LEGEND) ? sticklessDrone(profile) : null);
   const lines = own || table[input] || table.keys;
-  const available = held.context?.wrist === false && [LEGEND, LAB_LEGEND, SKATE_LEGEND, ROLLER_LEGEND, WHEEL_LEGEND].includes(table)
+  const available = held.context?.wrist === false && [LEGEND, SKATE_LEGEND, ROLLER_LEGEND, WHEEL_LEGEND].includes(table)
     ? lines.flatMap(row => {
         if (row === 'hold [X]: [L] wrist / [R] zoom') return ['hold [X]: [R] zoom'];
         if (row === '[Y] ride or camera' && held.context.vehicle) return ['[Y] ' + held.context.vehicle];
@@ -1231,9 +1205,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           box((x0 + x1) / 2, T.top - 0.15, (z0 + z1) / 2, x1 - x0, 0.3, z1 - z0, p.floor, p.walls.east, p.walls.north);
         // The lift's four guides, from the lobby's floor to over the roof.
         for (const x of [L.x0, L.x1]) for (const z of [L.z0, L.z1]) box(x, (A.hallY + T.top + 2.6) / 2, z, 0.1, T.top + 2.6 - A.hallY, 0.1, frame, frame, frame);
-        // A line of lamps along the lobby's ceiling, and the pads the bikes stand on.
+        // A line of lamps along the lobby's ceiling.
         for (let x = T.x0 + 2; x < L.x0; x += 3) box(x, wallTop - 0.05, cz, 1.2, 0.06, 0.3, 0xfff1c8, 0xfff1c8, 0xfff1c8);
-        for (let n = 0; n < 4; n++) box(A.bikes.x + n * A.bikes.gap, T.top + 0.01, A.bikes.z, 1.1, 0.02, 2.4, 0xffe066, 0xffe066, 0xffe066);
       }
       if (part === 'clock' && !PLAIN_ROOF) {
         const c = CLOCK, wide = 2 * c.r + 2.4, shade = 0x444a59;
@@ -3609,43 +3582,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     box(0, height / 2, 0, width, height, depth, 0x26adc2, 0x185a6b, 0xc7f5ed);
     box(-width / 2, 0.55, 0, 0.06, 0.78, 0.72, 0x142329, 0x142329, 0x27404b);
   });
-  // 🛵 A cabin bike (bike.mjs): a long low body on two hover wheels, a glass
-  // cabin of four posts and a roof over the seat, and down each side under
-  // the windows a panel wearing one of the rider's #paintings
-  // (bike-decor.mjs). Its origin is the rider's feet; it faces +z. Made once
-  // a rider and look, and kept.
-  const bikeModels = new Map();
-  // (Two parts: the hull, and the cabin over it (posts, roof, windscreen rail), which is made about its hinge at the foot of the tail posts so that it can be flipped up and back to let a body in or out.)
-
-  function bikeFor(key, body, sides, part = 'hull') {
-    key = `${key}:${part}`;
-    if (bikeModels.has(key)) return bikeModels.get(key);
-    const made = model(({box,quad})=>{
-      cabinGeometry(box,body,part,tint(body,.55),tint(body,.8),tint(body,1.1));
-      if(part==='lid') return;
-      const keel=-BIKE.seat;
-      // The side panels, under the windows: a painting each, or the body's own colour.
-      const y0 = keel + 0.4, y1 = 0.62, z0 = -0.6, z1 = 0.6;
-      for (const sx of [1, -1]) {
-        const x = sx * 0.33, cells = sides[sx > 0 ? 0 : 1] || sides[0];
-        if (!cells) continue;
-        const X = x + sx * 0.003, dz = (z1 - z0) / DECOR_COLS, dy = (y1 - y0) / DECOR_ROWS;
-        for (let r = 0; r < DECOR_ROWS; r++)
-          for (let c = 0; c < DECOR_COLS; c++) {
-            const ink = cells[r][c];
-            if (ink === null) continue;
-            // Read from outside: left to right is -z on the +x side and +z on the -x side.
-            const za = sx > 0 ? z1 - (c + 1) * dz : z0 + c * dz, zb = za + dz;
-            const ya = y1 - (r + 1) * dy, yb = ya + dy;
-            if (sx > 0) quad([X, ya, za], [X, ya, zb], [X, yb, zb], [X, yb, za], ink);
-            else quad([X, ya, zb], [X, ya, za], [X, yb, za], [X, yb, zb], ink);
-          }
-      }
-    });
-    bikeModels.set(key, made);
-    return made;
-  }
-  // (`since`: ticks since its cabin was let go, as the room says of it (bike.mjs lidAt), or -1: shut.)
   // (A kickflip lifts the rider off the deck as it turns over under the feet.)
   function boardCrouch(p) {
     const ride = p.monowheel;
@@ -3659,7 +3595,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   // 🏔️ How a skateboard lies on the ground under it (skateboard-model.mjs surfaceBank): `bank`, turned over to the bank across it; `tip`, its leading end lifted with the weight back on the tail (the stick held back: skateboard.mjs `braking`); `along`, `across`, the grades the rider's body leans to. Each comes on and goes over a moment, so leaving a wall does not snap it level. (`key`: whose board, for what is kept of it; none, it is as the ground is now.)
   const boardLays = new Map();
-  let boardLayNow = null; // (the one the body about to be drawn has: drawBike lays its board by it)
+  let boardLayNow = null; // (the one the body about to be drawn has: drawBoard lays its board by it)
   function boardLay(p, key, now) {
     const ride = p.monowheel, grounded = p.onGround !== false && !ride.pipe?.air;
     const along = grounded ? Math.tan(ride.slope || 0) : 0, across = grounded ? wheelGrade(p.x, p.z, p.yaw + 90, STAGE_HALF) : 0;
@@ -3676,32 +3612,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let skimboard;
   const boardShoulderYaw = p => p.yaw + (p.monowheel.skates ? 0 : p.monowheel.type === 'skateboard' ? 26 : 82);
   const boardDeckHeight = ride => ride.type === 'skateboard' ? DECK_UP + .014 + (ride.flip ? .16 * Math.sin(Math.PI * ride.flip) : 0) : .367;
-  function drawBike(p, i, base, now, handle, since = -1, renderBike = draw) {
-    if (p.monowheel) {
-      const type = p.monowheel.type || 'monowheel', asset = BOARD_ASSETS[type], parts = type === 'skateboard' ? null : boardMeshes(type, p.monowheel.turbo);
-      const heading = p.yaw * Math.PI/180;
-      const slope = p.monowheel.slope ?? Math.atan(wheelGrade(p.x,p.z,p.yaw,STAGE_HALF));
-      const bank = (p.monowheel.lean || 0) * .23;
-      if (type === 'skateboard') { const lay = boardLayNow || boardLay(p); return poseSkateboard(renderBike, p.x, base, p.z, heading, slope, p.monowheel, lay.bank, lay.tip); }
-      renderBike(parts.deck,p.x,base+asset.radius,p.z,heading,-slope,1,bank);
-      for (const offset of asset.axles) {
-        const along = offset*Math.cos(slope);
-        renderBike(parts.tire,p.x+Math.sin(heading)*along,base+asset.radius+offset*Math.sin(slope),
-          p.z+Math.cos(heading)*along,heading,(p.monowheel.roll || 0)-slope,1,bank);
-      }
-      return;
+  function drawBoard(p, base, renderBike = draw) {
+    const type = p.monowheel?.type;
+    if (type !== 'skateboard' && type !== 'monowheel') return;
+    const heading = p.yaw * Math.PI/180;
+    const slope = p.monowheel.slope ?? Math.atan(wheelGrade(p.x,p.z,p.yaw,STAGE_HALF));
+    const bank = (p.monowheel.lean || 0) * .23;
+    if (type === 'skateboard') { const lay = boardLayNow || boardLay(p); return poseSkateboard(renderBike, p.x, base, p.z, heading, slope, p.monowheel, lay.bank, lay.tip); }
+    const asset = BOARD_ASSETS[type], parts = boardMeshes(type, p.monowheel.turbo);
+    renderBike(parts.deck,p.x,base+asset.radius,p.z,heading,-slope,1,bank);
+    for (const offset of asset.axles) {
+      const along = offset*Math.cos(slope);
+      renderBike(parts.tire,p.x+Math.sin(heading)*along,base+asset.radius+offset*Math.sin(slope),
+        p.z+Math.cos(heading)*along,heading,(p.monowheel.roll || 0)-slope,1,bank);
     }
-    const decor = decorFor(handle);
-    const body = decor?.body ?? seatColor(i);
-    const key = `${handle || 'guest'}:${body}:${decor?.version || 0}`;
-    const yawR = (p.yaw * Math.PI) / 180, ahead = direction(p.yaw), side = direction(p.yaw - 90);
-    const along = (p.vx || 0) * ahead.x + (p.vz || 0) * ahead.z, across = (p.vx || 0) * side.x + (p.vz || 0) * side.z;
-    const lean = Math.max(-0.35, Math.min(0.35, -(p.vy || 0) * 0.03 + along * 0.004));
-    const bank = Math.max(-0.4, Math.min(0.4, across * 0.03));
-    const bob = Math.sin(now / 420 + i) * 0.03;
-    renderBike(bikeFor(key, body, decor?.sides || []), p.x, base + bob, p.z, yawR, lean, 1, -bank);
-    const open = lidAt(since), up = open * open * (3 - 2 * open) * LID_OPEN;
-    renderBike(bikeFor(key, body, [], 'lid'), p.x + ahead.x * HINGE.z, base + bob + HINGE.y, p.z + ahead.z * HINGE.z, yawR, lean - up, 1, -bank);
   }
   // 🦋 The wing bag (wings.mjs) from its hinge at (x, y, z): the pack, and each side's two wings turned back about it by `fold` (0 spread, about 1.4 folded flat behind) and tipped up by `lift`. `lost`: hits the wings have taken. Each wing's colour goes by how face-on the eye sees it (iridBin), `shimmer` bins either way while it beats; an FF1 draws one cheap colour.
   function drawWings(drawPiece, x, y, z, yaw, pitch, fold, lift, lost, shimmer = 0, close = false, trunkRoll = null, scale = 1) {
@@ -4300,9 +4224,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const r of live.rockets || []) fd(rocket, r.x, r.y, r.z, Math.atan2(r.dir.x, r.dir.z));
     for (const b of live.balls || []) fd(ballFor(), b.x, b.y, b.z, Math.atan2(b.vx, b.vz), worldTime * Math.hypot(b.vx, b.vz) / BALL.r);
     for (const d of live.drones || []) fd(droneModel(), d.x, d.y, 0, Math.sign(d.dir) * Math.PI / 2);
-    for (const [index, b] of (live.bikes || []).entries()) {
-      const rider = live.players[b[5]], bike = rider || { x: b[1], y: b[2], z: b[3], yaw: b[4], monowheel:isRideBoard(b) ? {type:boardType(b), skates:isRollerSkates(b)} : null };
-      drawBike(bike.bikeTurn ? { ...bike, yaw: bike.yaw + bike.bikeTurn } : bike, b[5] < 0 ? index : b[5], bike.y - CFG.eyeHeight, now, null, b[6], fd);
+    for (const b of live.bikes || []) {
+      if (!isRideBoard(b)) continue;
+      const rider = live.players[b[5]] || { x: b[1], y: b[2], z: b[3], yaw: b[4], monowheel:{type:boardType(b), skates:isRollerSkates(b)} };
+      drawBoard(rider.bikeTurn ? {...rider, yaw:rider.yaw + rider.bikeTurn} : rider, rider.y - CFG.eyeHeight, fd);
     }
     const positions = new Map((live.items || []).map(it => [it.id, it]));
     for (const o of live.objects || []) {
@@ -4577,7 +4502,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     replayHeld = false, replayWhole = false, decks = [], wristFrames = null, shareWrist = null, wristTape = null, wristPreview = 0, deckIn = false, // ⌚ (what this body's wrist shows, and whether it is being gone in to: wrist.mjs)
     replayRate = 1, replayPass = 0, // 🎬 (how fast this pass of it goes, and which pass it is)
     stains = [], // 🩸 [x, z, size, shade]: what was spilled on the floor, as the room keeps it
-    bikes = [], // 🛵 the bikes standing in the room: [id, x, y, z, yaw, rider, since] (match.mjs snapshot)
+    bikes = [], // 🛵 boards and skates in the room: [id, x, y, z, yaw, rider, since] (match.mjs snapshot)
     tapTo = null, // 👆 { x, y, z, grab }: where a tap has sent the body
     trigger = null, // 🔫 { curve, breakAt, resetAt, armed, firedAt }: the right trigger's pressure lately, with a gun in hand
     stage = false, // 👹 the room is the stage: painting and building are off
@@ -4876,7 +4801,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heldChalk = seat >= 0 && items?.find(it=>it.holder===seat && it.kind==='chalk');
     showCardKeys = trigger && !trigger.scan && !bare && !radial && !xr && input !== 'touch' && !isLauncher(holding?.id);
     zoomClicked = zoomClickAge < 330;
-    rangeView = deviceOut > 0 || wheelDevice != null || droneBody >= 0 || (third && me?.alive && (!me.bike || me.monowheel));
+    rangeView = deviceOut > 0 || wheelDevice != null || droneBody >= 0 || (third && me?.alive);
     wristRange = null;
     clockInk = null;
     markers = [], markerObstacles = [], nameBounds = [];
@@ -5057,8 +4982,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     frameDt = Math.max(0, (camNow - (camAt || camNow)) / 1000);
     camDt = Math.min(.1, frameDt); camAt = camNow;
     if (!me) chalkEyeBend = 0;
-    // 🛸 The device goes out as the picture goes behind the body and docks as it comes back to the eye (device.mjs). The picture stays behind the body until it has docked: the camera comes in with it. (`deviceCam`: how far out of the head the camera is; 1 where there is no device, on a bike and in a headset, which are as they were.)
-    const deviceFlies = equipped && !!me && seat >= 0 && !xr && (!me.bike || !!me.monowheel) && !(devicesDown?.get(seat) > 0); // (🛹 on a board and a monowheel it flies as on foot: the view from behind is the device's there too; the cabin bike is as it was) // (shot down, there is none: it is gone at once, not docked, and a camera that is behind the body anyway is as it was before the device)
+    // The camera follows the device until it docks or is shot down.
+    const deviceFlies = equipped && !!me && seat >= 0 && !xr && !(devicesDown?.get(seat) > 0);
     const pullTime = !replaying && me?.alive ? (me.paxPull || 0)/PAX_PULL_TICKS : 0;
     if (pullTime > lastPull) soundPaxPull(lastPull,pullTime,cue=>onDevice?.(cue));
     lastPull=pullTime;
@@ -5095,8 +5020,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     overboard = ship && !me?.seaTicks ? fallDepth(me, TOWER_DROP, true) : null;
     ownRaise = 0, pulse = null;
     if (me) {
-      // 🤸 (Hopping in to a bike, the eye goes with the body: bike.mjs hopAt. The sightline is still the seat's.)
-      const hopping = me.bike ? hopAt(bikes.find((b) => b[5] === seat), me) : null;
+      // The eye follows the hop onto the board.
+      const hopping = me.monowheel ? hopAt(bikes.find((b) => b[5] === seat), me) : null;
       const dir = direction(me.lookYaw ?? me.yaw, me.lookPitch ?? me.pitch),
         origin = hopping || { x: me.x, y: me.y, z: me.z };
       eye = origin;
@@ -7378,7 +7303,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     for(const row of bikes) {
       const vehicle=boardObject(row,boardType(row),CFG.eyeHeight);
-      if(vehicle?.code && (!vehicle.id.startsWith('bike-@') || seat<0 || vehicle.id.slice(6)===self?.handle?.toLowerCase()))
+      if(vehicle?.code)
         codeTags.push({...vehicle,y:vehicle.box.yMax,weapon:true,compact:true});
     }
     // 👂 While a drone holds its lens (the scan, below), each sound source is named over it as a $label is (2026-12-09, @jeffrey: "with the labels working like how $ labels work"): in a face for how near it is, faded at the eye, kept clear of the HUD, the crosshair and each other; the one aimed at by whose it is and what, in white, the rest by their one word in their ring's colour.
@@ -7531,25 +7456,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
     drawThings2();
     const drawShadows = () => {
     section(2);
-    // 🛵 The bikes nobody is in: parked, or left where someone got out (and falling, if that was in the air), each with its cabin as it is.
-    // 🤖 (A lab bike, `bike-@handle` (match.mjs parkLabBikes), is drawn in its owner's own look and tagged as theirs.)
     filmActors = filmSample?.actors;
-    bikes.forEach((b, n) => {
-      if (b[5] >= 0) return;
-      const ownedBy = typeof b[0] === 'string' && b[0].startsWith('bike-@') ? b[0].slice(6) : null;
-      const render=()=>drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0, monowheel:isRideBoard(b) ? {type:boardType(b), skates:isRollerSkates(b)} : null }, n, b[2] - CFG.eyeHeight, now, ownedBy, b[6]);
-      if (boardType(b) === 'skateboard') return render();
-      if(!ownedBy || seat<0 || ownedBy===self?.handle?.toLowerCase()) {
-        ringPickup(b[0],render);
-        if(!(lensNow && projector.marks))
-          draw(rideOutline(boardType(b)||'hoverbike',focusObject?.id===b[0]?2:0),b[1],b[2]-CFG.eyeHeight,b[3],b[4]*Math.PI/180);
-      } else render();
-      if (ownedBy) tags.push({
-        spans: [{ text: 'bike  ', color: THEME.verb }, { text: '@' + ownedBy, color: THEME.key }],
-        x: b[1], y: b[2] + 0.55, z: b[3], at: { x: b[1], y: b[2], z: b[3] },
-      });
+    bikes.forEach(b => {
+      const type = boardType(b);
+      if (b[5] >= 0 || !type) return;
+      const render = () => drawBoard({ x:b[1], y:b[2], z:b[3], yaw:b[4],
+        monowheel:{type, skates:isRollerSkates(b)} }, b[2] - CFG.eyeHeight);
+      if (type === 'skateboard') return render();
+      ringPickup(b[0],render);
+      if (!(lensNow && projector.marks))
+        draw(rideOutline(type,focusObject?.id===b[0]?2:0),b[1],b[2]-CFG.eyeHeight,b[3],b[4]*Math.PI/180);
     });
-    // Bay signs hang high at the back. The bike tag travels with the cabin.
+    // Bay signs hang high at the back.
     if (PLAIN_ROOF && roomKey === STAGE && inLab(eye)) for (const b of LAB_BAYS) {
       const at = { x: b.x, y: LAB.floor + 5.5, z: b.z + b.d / 2 };
       tags.push({ ...at, at, spans: [
@@ -7823,7 +7741,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         drawItem(skimboard ??= model(skimboardGeometry),p.x,base,p.z,yaw,
           Math.max(-.45,Math.min(.45,pitch || 0)),1,Math.max(-.2,Math.min(.2,lean)));
       }
-      if (p.bike) drawBike(p, i, base, now, far ? (far.name?.startsWith('@') ? far.name.slice(1) : null) : members.find((m) => m.seat === i)?.handle, far ? -1 : bikes.find((b) => b[5] === i)?.[6] ?? -1); // 🛵 (in first person too: the cabin is round you)
+      if (p.bike && p.monowheel) drawBoard(p, base);
       boardLayNow = null;
       const watch = (i === seat && !far) ? equipped : p.wrist !== false;
       if (!watch) devicesSeen.delete(i);
@@ -7836,7 +7754,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       // 👀 A head turns before its body (2026-12-10, @jeffrey: "heads don't really turn left or right"): where a body looks, its head looks at once, and the body comes round
       // after it only once the head has turned past 35° on it, on a spring, as people turn eyes, then head, then trunk. Facing where it goes when it moves, or where its gun
-      // points when it holds one; not through its own eye, nor on a bike, a board, a wall, a balloon or mid-trick. (Its look stays the aim's: `lookYaw`.)
+      // points when it holds one; not through its own eye, nor on a board, a wall, a balloon or mid-trick. (Its look stays the aim's: `lookYaw`.)
       const rim = p.obbyGrip && p.alive ? onRim(p.obbyGrip) : null;
       if (rim) p={...p,yaw:Math.atan2(rim.nx,rim.nz)*180/Math.PI,pitch:12-30*rim.effort};
       const aimYaw = p.yaw;
@@ -7849,8 +7767,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🌀 A spinning body is turned off its aim, head and all (spin.mjs): after the head's own turn is taken, so the head goes round with it.
       if (p.spinTurn && !p.bike) p = { ...p, yaw: p.yaw + p.spinTurn, lookYaw: (p.lookYaw ?? aimYaw) + p.spinTurn };
       const yaw = p.yaw * Math.PI / 180;
-      // 🤸 Getting in to a bike the body is drawn on its way: up from where it stood, over the side and down on to the seat (bike.mjs hopAt). The bike is where it is; only the body hops.
-      { const hop = !far && p.bike && !p.monowheel ? hopAt(bikes.find((b) => b[5] === i), p) : null; if (hop) { p = { ...p, x: hop.x, z: hop.z }; base = hop.y - CFG.eyeHeight; } }
       // 👟 Through its own eye a body sees itself when it looks down: its trunk, its arms and its legs, striding (no head, which the eye is in; the arm on a gun is drawn with the gun). Not in a headset, whose hands are its own.
       // 🎬 (A film looking out of this body's eyes, film/camera.mjs `eye`, sees it as a body sees itself: set back from the eye, no head, no name, its hands up in the picture.)
       const filmEye = !far && !!globalThis.raxFilmEye && member?.handle?.toLowerCase() === globalThis.raxFilmEye;
@@ -7858,7 +7774,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const loose = !far && (p.ragAmount ?? p.rag) ? livingRagPose(p, i, base, now, worldTime) : null;
       if (!far && !loose) livingDolls.delete(i);
       if (glassDrawing && !whole && !tileView) glassHold = glassSelf = true; // 🪞 (set back and headless, as through its own eye, is not how the glass shows it: below)
-      if (whole || filmEye || (!xr && i === seat && (!p.bike || p.monowheel))) { // (🛹 on a board the rider looks down at its own legs and the deck)
+      if (whole || filmEye || (!xr && i === seat)) { // (🛹 on a board the rider looks down at its own legs and the deck)
         bodyFlip = whole ? backflipPose(p, base) : null;
         const distance = casting ? Math.hypot(p.x - eye.x, p.z - eye.z) / zoom : Infinity;
         const parts = distance <= shadowReach ? [] : null;
@@ -8027,7 +7943,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         }
         const drawWearable = itemRenderer(draw, parts ? playerCasters : null, eye, zoom, shadowReach, parts);
-        if (p.wings !== undefined && !(p.bike && !p.monowheel)) wornWings(drawWearable, p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
+        if (p.wings !== undefined) wornWings(drawWearable, p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
         if (headed) draw(liveFace(p, i, f, far, style), hx, hb, hz, headYaw, headLean, headSize, headTilt);
         if (headed && p.phones) drawWearable(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, headSize, headTilt);
         else if (p.phones && parts && !glassAlone && !approachOnly) {
@@ -9094,9 +9010,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // something to pick up: with a gun in hand or in the crosshair you still
       // walk, jump and build, so the legend stays and the item's line joins it.
       const moded = !!(objectHint || drawing || carry);
-      // 🧭 (When the body was sat down in, and got on its bike: the first line and the bike's keys are timed from these.)
+      // Time the introductory and ride controls from seating and mounting.
       if (legend && me?.alive) seatedAt ??= now; else if (!me) seatedAt = null;
-      if (me?.bike) bikedAt ??= now; else bikedAt = null;
+      if (me?.monowheel) bikedAt ??= now; else bikedAt = null;
       // (Only looking at a thing, a screen among them, is not a mode either: the legend stays and the thing's line joins it. Locked on or gone in, its own controls take over.)
       const itemOnly = !drawing && (!objectHint || (!lockedOn && !docked));
       const showLegend = legend && (!moded || itemOnly) && !spectator && !wallCode && !prompt.open && !building;
@@ -9165,10 +9081,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
               // The controls for the hand in use, until the player has played
               // a while (H, on the keys, brings them back).
               // ⌚ In at the wrist, every key for the hand in use, and under them the wrist's own (always shown there: it is a different way of holding the controls). This is where the whole list lives now; walking, the corner holds none of it (2026-12-03).
-              ...(((wristIn > 0.6 && wristTab === 'radio') || crib) && !xr && input !== 'touch' && !scheme?.legend && me?.alive && !replaying ? legendRows(crib && !(wristIn > 0.6) ? 'keys' : input, held, me?.monowheel ? rideLegend(me) : me?.bike ? BIKE_LEGEND : PLAIN_ROOF && inLab(me) ? LAB_LEGEND : LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
+              ...(((wristIn > 0.6 && wristTab === 'radio') || crib) && !xr && input !== 'touch' && !scheme?.legend && me?.alive && !replaying ? legendRows(crib && !(wristIn > 0.6) ? 'keys' : input, held, me?.monowheel ? rideLegend(me) : LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
               ...(wristIn > 0.6 && !xr ? legendRows(input === 'touch' ? 'keys' : input, held, WRIST_LEGEND) : []),
-              // (A game's legend is its whole hint, and stays; a bike's keys stand a few seconds after getting on.)
-              ...(showLegend && !(wristIn > 0.6 && !xr) && (scheme?.legend || (!crib && me?.bike && now - (bikedAt ?? -Infinity) < BIKE_KEYS_MS)) ? legendRows(input, held, scheme?.legend || (me?.monowheel ? rideLegend(me) : BIKE_LEGEND)) : []),
+              // (A game's legend is its whole hint, and stays; a board's keys stand a few seconds after getting on.)
+              ...(showLegend && !(wristIn > 0.6 && !xr) && (scheme?.legend || (!crib && me?.monowheel && now - (bikedAt ?? -Infinity) < BIKE_KEYS_MS)) ? legendRows(input, held, scheme?.legend || rideLegend(me)) : []),
               // 🧭 (Looking on as a drone, locked on, in at a screen, chalk in hand or riding the lift: none of it is said here any more. A mode's keys stand at the foot of the screen (footRows), what is locked on or aimed at says its keys under the crosshair (crossRows), 2026-12-03, @jeffrey: "should go too".)
             ];
       const modeLines = (text, lead) => text.split('\n').map((l, i) => i === 0 && lead && text.includes('\n') ? [{ text: l, color: THEME.verb }] : colourRow(hintSpans(l, confirming ? 0xff6b6b : THEME.text)));
@@ -10490,14 +10406,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // Movement has its own visible control. Teach the camera once.
-    const nearOwnBike = seat >= 0 && me?.alive && !me.bike && myHandle &&
-      boardable(bikes.filter(b => b[0] === 'bike-@' + myHandle.toLowerCase()), me);
     const gestureHint = freeCursor && touch?.untaught === 'pinch to zoom' ? null : touch?.untaught;
-    const nearWheel = seat >= 0 && me?.alive && !me.bike && boardable(bikes.filter(isRideBoard), me);
-    const vehicleName = nearWheel ? 'board' : nearOwnBike ? 'bike' : null;
-    rideHint = vehicleName && (input === 'pad' ? '[Y] ride ' + vehicleName
-      : input === 'keys' ? '{B} ride ' + vehicleName
-      : (freeCursor ? 'click ' : 'tap ') + vehicleName + ' to ride');
+    const nearWheel = seat >= 0 && me?.alive && !me.bike && boardable(bikes, me);
+    rideHint = nearWheel && (input === 'pad' ? '[Y] ride board'
+      : input === 'keys' ? '{B} ride board'
+      : (freeCursor ? 'click ' : 'tap ') + 'board to ride');
     const tapSay = !held.context?.saber && !held.context?.rocketFight && !held.context?.noPaint && touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch
       ? holding?.item === 'chalk' ? 'drag on the bowl to draw' : rideHint || gestureHint : null;
     const lastButton = touch?.lastButton;

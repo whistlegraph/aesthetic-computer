@@ -7,7 +7,10 @@ export const WHEEL_BAYS = [
   { id: 'skateboard-1', x: -7, z: 4.2, yaw: 0 },
 ];
 export const isMonowheel = (board) => boardType(board) === 'monowheel';
-const rideId = board => typeof board === 'string' ? board : Array.isArray(board) ? board[0] : board?.id;
+const rideId = board => {
+  const id = typeof board === 'string' ? board : Array.isArray(board) ? board[0] : board?.id;
+  return typeof id === 'string' ? id : undefined;
+};
 export const isRollerSkates = board => !!rideId(board)?.startsWith('skates-');
 export const boardType = (board) => {
   const id = rideId(board);

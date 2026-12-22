@@ -721,6 +721,25 @@ function visit(room,account,handle=account) {
   return r;
 }
 
+test('a restart strips parked and ridden cabins before the first snapshot', async t => {
+  const dir = await temporary(t), old = arena();
+  const rider = visit(old,'pilot').seat;
+  const p = old.match.seats[rider].player;
+  Object.assign(p, {bike:true, bikeTurn:90, bikeSpinLeft:45});
+  const pose = {x:p.x,y:p.y,z:p.z,yaw:p.yaw,vy:0,lidAt:-999};
+  old.match.bikes.push({...pose,id:'bike-1',rider}, {...pose,id:'bike-@pilot',rider:-1});
+  await new SchemeHandoff(dir).save([[old.key,old]]);
+  const next = arena(), resume = new SchemeHandoff(dir);
+  resume.open(next);
+  assert.ok(resume.claim(visit(next,'pilot')));
+  assert.equal(resume.waiting(next),false);
+  const first = next.match.snapshot();
+  assert.equal(first.bikes,undefined);
+  assert.ok(!first.players[rider].bike && !first.players[rider].bikeTurn && !first.players[rider].bikeSpinLeft);
+  next.match.step();
+  assert.deepEqual(next.match.bikes,[]);
+});
+
 test('an unclaimed seat times out without giving the next person its combo or accepting a matching handle',async t=>{
   const dir = await temporary(t);
   let at=20000;

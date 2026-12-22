@@ -31,12 +31,8 @@ radius, north-west of the tower, and `brume`, 7.5 m, south-east and higher.
 They are places in the same world as everything else, in the same metres, and
 they do not move.
 
-- **Getting there.** Get on a cabin bike (B), look at one and go. The bike
-  crosses block lines at any height (`park.mjs` `edgeAt`); a body on foot
-  still crosses on the ground.
-- **On one.** A planet is solid. A bike comes to rest hovering on its top.
-  Off the bike a body stands and walks on the top, out to 0.92 of the radius
-  (`CAP`). Past that it is too steep: the body falls to the land below.
+- **On one.** A player can walk on top of a planet out to 0.92 of its radius
+  (`CAP`). Beyond that, the slope sends the player back to the land below.
 - **Where they are kept.** Each stands over the middle of one block and fits
   inside it. A room has the planets near it among its solids (`hungFor`), as
   balls: `world.mjs` `move` runs the same sums on the server and the page.

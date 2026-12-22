@@ -21,7 +21,7 @@ import { catchRim, stepGrip } from './obby-grip.mjs';
 import { clearPinch, insideOutline, padContact, padPoint, padRide, padTop } from './obby-shapes.mjs';
 import { clearSpin } from './spin.mjs';
 import { descent, swim } from './midlife.mjs';
-import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable, jumpsOffBoard } from './bike.mjs';
+import { clearBikeTricks, rideable, jumpsOffBoard } from './bike.mjs';
 import { topOf } from './orbits.mjs';
 import { fromKey as cubeOf } from './lattice.mjs';
 import { shopWalls } from './gib-place.mjs';
@@ -204,8 +204,8 @@ export const ESCAPE_DROP = 2.6, ESCAPE_WIDE = 2.4, ESCAPE_STEPS = 10, ESCAPE_RAI
 export const OFFICE_DOOR = 1.1, OFFICE_WALL = 0.3;
 // Whether a point is in the office (under the roof, over its floor, inside its walls): the camera is the body's own eye there.
 export const inOffice = (p, half = WORLD) => !PLAIN_ROOF && !!p && p.y < 0 && p.y > -ESCAPE_DROP - 0.5 && Math.abs(p.x) < half && Math.abs(p.z) < half;
-// 🌉 The annex (2026-11-28): on from the office. On the fire escape's east side a gate in the rail opens on stairs going down, to a glass hallway a storey lower, which runs east to a second tower. In at that tower's foot is a lobby, and in the lobby a lift, with a screen, that rides up through the roof and down again by the room's clock: five seconds at the foot, three going up, five at the top, three coming down. On that roof the bikes stand.
-// Everything about where it is, for a roof of this half-width: the gate's span along z, the stairs' and the hall's along x, the hall's floor, the tower's footprint and its roof's height, the lift's pad, and where the bikes are parked.
+// 🌉 The annex (2026-11-28): on from the office. On the fire escape's east side a gate in the rail opens on stairs going down, to a glass hallway a storey lower, which runs east to a second tower. In at that tower's foot is a lobby, and in the lobby a lift, with a screen, that rides up through the roof and down again by the room's clock: five seconds at the foot, three going up, five at the top, three coming down.
+// Everything about where it is, for a roof of this half-width: the gate's span along z, the stairs' and the hall's along x, the hall's floor, the tower's footprint and its roof's height and the lift's pad.
 // (A body's moves come in bursts, several in one tick and none in the next, and the pad moves every tick: it holds a body standing on it from this far under or over its feet.)
 export const LIFT_HOLD = 0.7;
 export const LIFT_MS = { low: 5000, up: 3000, high: 5000, down: 3000 };
@@ -214,7 +214,7 @@ export function annexOf(half = WORLD) {
   const stairs = { x0: out, x1: out + steps * run, steps, run, rise: (landing - hallY) / steps };
   const tower = { x0: stairs.x1 + 16, x1: stairs.x1 + 28, z0: -12, z1: 0, top: 2 };
   const lift = { x0: tower.x1 - 4.4, x1: tower.x1 - 1.6, z0: -7.4, z1: -4.6 };
-  return { gate: { z0: -7, z1: -5 }, landing, hallY, stairs, hall: { x0: stairs.x1, x1: tower.x0, tall: 2.4 }, tower, lift, bikes: { x: tower.x0 + 2, z: tower.z0 + 2.2, y: tower.top, gap: 1.7 } };
+  return { gate: { z0: -7, z1: -5 }, landing, hallY, stairs, hall: { x0: stairs.x1, x1: tower.x0, tall: 2.4 }, tower, lift };
 }
 // How high the lift's floor is, `ms` on the room's clock; and which part of its round it is in (with the seconds left of that part).
 export function liftAt(ms, half = WORLD) {
@@ -259,8 +259,7 @@ export function cityBoxes(half = WORLD) {
 // 🚧 (Shut for now, 2026-12-03, @jeffrey: "deprecate the hangar for now just keep the building solid": no lab, mouth, apron or stair, and no bikes parked in it; the round tower is whole up to the roof. `true` brings it all back.)
 export const LAB_OPEN = false;
 export const LAB = Object.freeze({ floor: -8.4, radius: STAGE_HALF - SHAFT_INSET, wall: 0.8, mouth: 0.45, pillars: 96, steps: 32, stairIn: STAGE_HALF + 0.1, stairOut: STAGE_HALF + 1.4, stairFrom: Math.PI - 0.5, stairRun: 0.64, apron: { x0: -7, x1: 7.8, z0: -16.6, z1: -12 } });
-// Where each of the floor's socket bays is: a row of bike-sized rectangles across the north half, facing the mouth. A bay with an
-// `owner` has that handle's own cabin bike parked in it (match.mjs parkLabBikes); the others are open to both builders.
+// The old socket bays still identify stored lab builds.
 export const LAB_BAYS = Object.freeze([[-7.5, null], [-2.5, 'jeffrey'], [2.5, 'dreamdealer'], [7.5, 'oskie']].map(([x, owner], k) => Object.freeze({ k, x, z: 5.5, w: 3.2, d: 5, owner })));
 // 🤖 Who builds in the lab (2026-12-02, @jeffrey: "its for both of us"): what they build on a bay stays, while the rest of the origin stays shut.
 export const LAB_BUILDERS = Object.freeze(['jeffrey', 'dreamdealer']);
@@ -633,8 +632,6 @@ export function spawn(seat, life = 1, half = WORLD) {
 // `half` is the room's half-width (halfOf).
 const CAR_DOOR = carDoor();
 const NO_HUNG = [];
-// A bike against a planet is a ball this big, its middle this far under the eyes: on top that leaves it hovering as it does over the land (bike.mjs hover + seat).
-const BIKE_MIDDLE = 1.3, BIKE_ROUND = 1.4;
 // 🧱 The solids of the last move, for asking whether a body stands by a wall (the HUD's hint, on the page; a server's last move is anyone's).
 let lastObstacles = [];
 export const besideWall = (p) => !!p && wallBeside(p, lastObstacles, CFG.playerRadius);
@@ -968,7 +965,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     delete player.freeWalk;
   }
   // 🪐 The planets hung over this room (orbits.mjs hungFor) are balls among
-  // its solids, not boxes: a bike is kept out of them, their tops are ground.
+  // its solids. Their tops are ground.
   const hung = fixed.some((b) => b.ball) ? fixed.filter((b) => b.ball) : NO_HUNG;
   if (hung.length) fixed = fixed.filter((b) => !b.ball);
   // 🌊 Water among the room's solids (the inner sea's POOL, or the cliff's basin: dive.mjs): a body in it swims.
@@ -988,9 +985,9 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     fixed = fixed.filter((b) => !b.slab && !(b.obby && player.skyEntry) && (!(b.walk || b.ship || b.obby) ||
       (b.xMax >= player.x - reach && b.xMin <= player.x + reach && b.zMax >= player.z - reach && b.zMin <= player.z + reach)));
   }
-  // 🤸 The bowl's sunk mat (trampoline.mjs BOWL_TRAMPOLINE): to a body on foot the floor under it is a pit, so the cloth is what the feet meet. A wheel, a bike and a body dropped in from the sky find the court's own floor there.
+  // 🤸 The bowl's sunk mat (trampoline.mjs BOWL_TRAMPOLINE): to a body on foot the floor under it is a pit, so the cloth is what the feet meet. A board and a body dropped in from the sky find the court's own floor there.
   const pit = trampoline?.geometry.pit && !player.skyEntry ? trampoline.geometry : null;
-  const inPit = p => !!pit && !riding && Math.hypot(p.x - pit.x, p.z - pit.z) < pit.half;
+  const inPit = p => !!pit && !wheel && Math.hypot(p.x - pit.x, p.z - pit.z) < pit.half;
   const roofAt = p => {
     if (inPit(p)) return -pit.pit;
     return slab?.round ? bowlHeight(p.x, p.z, slab.round) : 0;
@@ -1006,7 +1003,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   const duck = flat && !!cmd.duck;
   const afloat = (poolRoom || slab?.ship) && (player.swimming || player.boat);
   // 🛹 On the bowl's deck a body feels the deck move (bowl-ship.mjs deckFeel; 2026-12-20, @jeffrey: "really simmed … using the skateboard and jumping etc very interesting"): in the air it falls toward the low side of a rolled deck, longer over one dropping away.
-  // On foot and on a skateboard, over the court and inside the rail. Feet on the ground grip it and feel nothing. Left as they were: a swimmer and a skimboard (the water has them), a jump within a leap of an obby stone (its jumps are set to the centimetre, obby.mjs), a balloon, a body dropping in from the sky, the mat's bounce, a bike and a monowheel, and a board's air off the lip, which the bowl brings back round by itself (skateboard.mjs advanceBowl).
+  // On foot and on a skateboard, over the court and inside the rail. Feet on the ground grip it and feel nothing. Left as they were: a swimmer and a skimboard (the water has them), a jump within a leap of an obby stone (its jumps are set to the centimetre, obby.mjs), a balloon, a body dropping in from the sky, the mat's bounce, a monowheel, and a board's air off the lip, which the bowl brings back round by itself (skateboard.mjs advanceBowl).
   const feel = sea && !poolRoom && !afloat && !flat && !player.balloon && !player.skyEntry && !player.trampoline && !player.trampolineBeat &&
     !player.leapt && !player.seaTicks && !player.frozen && !byStones && !(player.bike && player.monowheel?.type !== 'skateboard') && !player.monowheel?.pipe &&
     player.y >= 0 && Math.hypot(player.x, player.z) <= half ? deckFeel(sea, player.x, player.z) : null;
@@ -1017,15 +1014,14 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   if (skimToggle) cmd = {...cmd, bike:false};
   const solid = fixed.some((b) => b.platform || b.stair || b.ceiling) ? fixed.filter((b) => !b.platform && !b.stair && !b.ceiling && !b.water) : fixed,
     ledges = duck ? [] : fixed.filter((b) => b.platform || b.stair);
-  // 🛵 The cabin bike (bike.mjs): B gets on and off; on it the body flies,
-  // hovering over the highest thing under it, and a build stops it.
-  // (Getting on is judged where the body stands; once on, only water or a side-on arena takes the bike away: a roof just stops it rising.)
+  // A mount needs an actual board. A missing target can occur during replay.
   if (cmd.bike && !player.bike && boardType(board) === 'skateboard') {
     const [x,y,z] = Array.isArray(board) ? board.slice(1,4) : [board.x,board.y,board.z];
     if (player.swimming || deckAfloat(sea, x, y, z)) board = null;
   }
-  const riding = cmd.bike ? !player.bike && board !== null && rideable(fixed, flat, player) : !!player.bike && !flat && !poolRoom;
-  const wheel = riding && (player.monowheel || (!player.bike && isRideBoard(board)));
+  const wheel = cmd.bike
+    ? !player.bike && isRideBoard(board) && rideable(fixed, flat, player)
+    : !!player.bike && !!player.monowheel && !flat && !poolRoom;
   if (wheel && !player.bike) {
     const [x,y,z,parkedYaw] = Array.isArray(board) ? board.slice(1,5) : [board.x,board.y,board.z,board.yaw];
     const yaw = boardType(board) === 'skateboard' ? (Number.isFinite(cmd.yaw) ? cmd.yaw : player.yaw) : parkedYaw;
@@ -1034,61 +1030,6 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     return clearFootwork({...player, x,y,z,yaw, pitch:0, vx:0,vy:0,vz:0, sitting:false, bike:true, onGround:true,
       ...(player.swimming && {swimming:false, poolJump:false}),
       monowheel:{type:boardType(board), ...(isRollerSkates(board) ? {skates:true} : {}), speed, lean:0, charge:0, turbo:false, roll:0}});
-  }
-  if (riding && !wheel) {
-    if (!player.bike) player = clearFootwork({ ...player, sitting: false });
-    // Boarding moves the rider to the parked seat. Walking momentum and flight
-    // input only belong to their respective sides of that handoff.
-    if (!player.bike && board) {
-      const [x, y, z, yaw] = Array.isArray(board) ? board.slice(1, 5) : [board.x, board.y, board.z, board.yaw];
-      return { ...player, x, y, z, yaw, vx: 0, vy: 0, vz: 0, bike: true, onGround: false };
-    }
-    const buildings = slab ? cityBoxes(half) : [];
-    if (player.sitting) player = { ...player, sitting: false };
-    const keel = feet - (player.bike ? BIKE.hover + BIKE.seat : 0);
-    let below = slab && (!onSlab(slab, player.x, player.z) || keel < roofAt(player) - 0.3) ? -TOWER_DROP : roofAt(player);
-    for (const b of [...boxes, ...fixed, ...buildings]) if (!b.ceiling && under(b, player) && b.yMax <= keel + 0.3) below = Math.max(below, b.yMax);
-    // 🪐 Over a planet's top, that is what it hovers on (so it comes down to rest there, and does not slide off the round of it).
-    for (const b of hung) { const top = topOf(b, player.x, player.z); if (top !== null && player.y - BIKE_MIDDLE > b.y) below = Math.max(below, top); }
-    const next = fly(player, cmd, below, DT, CFG.eyeHeight);
-    // What stops it: builds, and the room's own walls (glass, the car, a dispenser), its keel to the top of its cabin.
-    // A move is refused only if it comes nearer than the bike's half-width to
-    // one, or goes further in; along a wall it slides, and away it is free
-    // (so a bike that drifted in close is never stuck there).
-    const walls = [...buildings, ...boxes, ...solid.filter((b) => !b.water)];
-    const depth = (b, q) => Math.max(b.xMin - 0.6 - q.x, q.x - b.xMax - 0.6, b.zMin - 0.6 - q.z, q.z - b.zMax - 0.6);
-    const level = (b, q) => q.y - CFG.eyeHeight - 0.9 < b.yMax - 0.3 && q.y + 0.3 > b.yMin;
-    const blocked = (q) => walls.some((b) => level(b, q) && depth(b, q) < 0 && depth(b, q) < depth(b, player) - 1e-9);
-    if (blocked(next)) {
-      if (!blocked({ ...next, z: player.z })) { next.z = player.z; next.vz = 0; }
-      else if (!blocked({ ...next, x: player.x })) { next.x = player.x; next.vx = 0; }
-      else { next.x = player.x; next.z = player.z; next.vx = next.vz = 0; }
-    }
-    // The slab is a floor from above and a ceiling from below, up to its real rim.
-    if (slab && onSlab(slab, next.x, next.z)) {
-      if (!onSlab(slab, player.x, player.z) && player.y + 0.3 > slab.yMin && keel < slab.yMax - 0.3) {
-        next.x = player.x; next.z = player.z; next.vx = next.vz = 0;
-      } else if (player.y + 0.3 <= slab.yMin + 1e-8 && next.y + 0.3 > slab.yMin) {
-        next.y = slab.yMin - 0.3; next.vy = Math.min(0, next.vy);
-      }
-    }
-    // A roof stops it rising (the cabin's top is just over the eyes).
-    for (const b of fixed) if (b.ceiling && under(b, next) && player.y + 0.3 <= b.yMin && next.y + 0.3 > b.yMin) { next.y = b.yMin - 0.3; next.vy = Math.min(0, next.vy); }
-    blockStones(ledges,player,next,keel,next.y-CFG.eyeHeight-BIKE.hover-BIKE.seat,.6,.3);
-    // 🪐 A planet stops it: the bike (a ball about its seat) is kept clear of the planet's, and slides round it. On top that is its hover.
-    for (const b of hung) {
-      const dx = next.x - b.x, dy = next.y - BIKE_MIDDLE - b.y, dz = next.z - b.z, d = Math.hypot(dx, dy, dz), need = b.r + BIKE_ROUND;
-      if (d >= need || d < 1e-6 || (dy > 0 && topOf(b, next.x, next.z) !== null)) continue; // (over its top the hover holds it: above)
-      const nx = dx / d, ny = dy / d, nz = dz / d, into = next.vx * nx + next.vy * ny + next.vz * nz;
-      next.x = b.x + nx * need; next.y = b.y + ny * need + BIKE_MIDDLE; next.z = b.z + nz * need;
-      if (into < 0) { next.vx -= into * nx; next.vy -= into * ny; next.vz -= into * nz; }
-    }
-    if (!slab) {
-      const past = (side) => open?.includes(side) ? OVERRUN : 0;
-      next.x = clamp(next.x, -half + 0.4 - past('west'), half - 0.4 + past('east'));
-      next.z = clamp(next.z, -half + 0.4 - past('south'), half - 0.4 + past('north'));
-    }
-    return finishBikeStep(player, next);
   }
   if (wheel) {
     if (player.monowheel.type !== 'skateboard') {
@@ -1126,7 +1067,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     if (jumping) cmd = { ...cmd, bike: false, jumpPressed: player.onGround };
     player = clearBikeTricks({ ...player, bike: false, onGround: jumping && player.onGround });
     delete player.monowheel;
-  } // got off (or rode somewhere a bike is not): from here the body falls
+  }
   // (🛗 A lift's pad moves under the feet between one tick and the next: it is still what the body stands on a little way off it, and it is asked before the floor it rises from.)
   const support = ledges.find((b) => b.lift && under(b, player) && Math.abs(feet - b.yMax) < LIFT_HOLD) || [...boxes, ...ledges].find((b) => under(b, player) && Math.abs(feet - padTop(b,player)) < 0.02);
   // 🪐 Standing on a planet: its top under the feet is the ground.
@@ -1173,7 +1114,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   if (body.reborn && body.skyEntry && body.vy < 0 && slab?.ship) {
     cfg.gravity *= Math.max(0, 1 + body.vy / 32);
   }
-  if (grounded && !afloat && !wheel && !riding && !body.frozen && (sea || poolRoom)) {
+  if (grounded && !afloat && !wheel && !body.frozen && (sea || poolRoom)) {
     const level = poolRoom ? water.level : deckWaterLevel(sea,body.x,body.z);
     const wet = wadeWeight(level - feet);
     if (wet) {
@@ -1389,7 +1330,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   // The deck separates a temporary swimming pool from the open sea.
   const outside = slab?.ship && (next.y < 0 || Math.hypot(next.x,next.z) > half);
   const washedOff = skating && !outside && deckAfloat(sea, next.x, next.y, next.z);
-  const level = sea && !outside && (!riding || washedOff) && !next.balloon && !next.skyEntry
+  const level = sea && !outside && (!wheel || washedOff) && !next.balloon && !next.skyEntry
     ? bowlSurface(sea.wash,next.x,next.z) : -Infinity;
   let bed = level > 0 ? Math.max(floor,bowlHeight(next.x,next.z,slab.round)) : 0;
   // The submerged petal is shallow footing from above. A swimmer under
@@ -1412,7 +1353,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   }
   const surface = inBowl ? {level, bottom:bed} :
     outside && sea ? {...SHIP_SEA, level:waterSurface(sea,next.x,next.z,next.y)} : SHIP_SEA;
-  if (sea && !poolRoom && (inBowl || outside) && !riding && !next.balloon &&
+  if (sea && !poolRoom && (inBowl || outside) && !wheel && !next.balloon &&
       (player.boat || (skimToggle && player.swimming && player.y >= surface.level - .6))) {
     const pressed = !!(cmd.buttons & 1);
     const leap = player.boat && pressed && !player.poolJump;
@@ -1458,7 +1399,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   // Leave rising jumps free to clear the lip and Duck free to slip past.
   const walkedOff = support?.obby && grounded && !next.onGround && !under(support,next);
   const rim = walkedOff ? support : side || (!next.onGround && missedRim);
-  if (rim && rim.obby!==next.obbyDrop && footwork && !riding && next.vy<=0 &&
+  if (rim && rim.obby!==next.obbyDrop && footwork && next.vy<=0 &&
       !(cmd.buttons&2) && !cmd.rag && !next.limp && !next.prone && !next.layout &&
       !next.balloon && !next.wings && !next.skyEntry && !next.trampoline) {
     clearFootwork(next);

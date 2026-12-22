@@ -1,4 +1,4 @@
-// node rax/test/monowheel-browser.mjs
+// RAX_FULL_STAGE=1 node rax/test/monowheel-browser.mjs
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -41,7 +41,13 @@ try {
         super(...args);
         this.addEventListener('message', (ev) => {
           const data = JSON.parse(ev.data);
-          if (data.type === 'snapshot') window.testSnapshot = data;
+          if (data.type !== 'snapshot') return;
+          // Simulate a page briefly receiving snapshots from the old room.
+          if (data.bikes) {
+            data.bikes.push(['bike-1',3,2.7,3.4,0,-1,-1], ['bike-@wheelpilot',3,2.7,3.2,0,-1,-1]);
+            Object.defineProperty(ev,'data',{value:JSON.stringify(data)});
+          }
+          window.testSnapshot = data;
         });
       }
     };
@@ -81,6 +87,10 @@ try {
     },index);
   }
   await stand(3,3);
+  // Old cabins must leave B idle and Y available for the camera.
+  await page.keyboard.press('b');
+  await page.waitForFunction(() => !!document.querySelector('#game').raxStats);
+  assert.ok(await page.evaluate(() => !raxDebug().player.bike && !document.querySelector('#game').raxStats.rideHint));
   const initial = await page.evaluate(() => raxDebug().third);
   assert.equal((await tap(3)).third,initial);
   await page.waitForFunction(before => raxDebug().third !== before, initial);
@@ -188,22 +198,6 @@ try {
   await page.keyboard.up('w');
   await tap(14);
   await page.waitForFunction(() => !testSnapshot.players[raxDebug().seat].bike);
-  // A normal cabin vehicle has the same input path, without a forced chase camera.
-  const cabin = {id:'bike-cabin-test',x:2,y:2.7,z:-6,yaw:0,rider:-1,vy:0,lidAt:-9999};
-  match.bikes.push(cabin);
-  await stand(cabin.x,cabin.z+.5);
-  const beforeCabin = await page.evaluate(() => raxDebug().third);
-  await tap(3);
-  await page.waitForFunction(() => testSnapshot.bikes.find(b => b[0]==='bike-cabin-test')?.[5] === raxDebug().seat);
-  assert.equal(await page.evaluate(() => raxDebug().third),beforeCabin);
-  await page.keyboard.press('b');
-  await page.waitForFunction(() => !testSnapshot.players[raxDebug().seat].bike);
-  const other = {...cabin,id:'bike-@other',owner:'other',x:5,z:5,rider:-1};
-  match.bikes.push(other);
-  await stand(other.x,other.z+.4);
-  await tap(3);
-  await page.waitForFunction(before => raxDebug().third !== before,beforeCabin);
-  assert.equal(other.rider,-1,'an unavailable bike leaves Y available for camera');
   assert.deepEqual(errors, []);
   console.log('Y tap switches POV or boards/leaves vehicles, Y hold transfers body/drone without a tap, D-pad and keyboard aliases work.');
 } finally {

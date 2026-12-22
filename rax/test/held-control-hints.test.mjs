@@ -29,13 +29,13 @@ test('each gesture keeps the context it began in; screens, drones, rack and ridi
   assert.deepEqual(sample('RT', {stage: true, gun: true}), ['fire']);
   assert.deepEqual(sample('RT', {stage: true, item: true, throwable: true}), ['throw']);
   assert.deepEqual(sample('B', {crown: true}), ['duck']);
-  for (const action of ['ride monowheel','leave skateboard','board bike','leave boat']) {
+  for (const action of ['ride monowheel','leave skateboard','ride skimboard','leave boat']) {
     assert.deepEqual(sample('Y', {vehicle:action}),[action]);
   }
   assert.deepEqual(sample('Y', {}),['camera']);
-  const riding = {}, rider = {signedIn:true,vehicle:'leave bike'};
-  assert.equal(heldControlHints(riding,0,'pad',['Y'],rider)[0].action,'leave bike');
-  assert.equal(heldControlHints(riding,700,'pad',['Y'],rider)[0].action,'leave bike');
+  const riding = {}, rider = {signedIn:true,vehicle:'leave monowheel'};
+  assert.equal(heldControlHints(riding,0,'pad',['Y'],rider)[0].action,'leave monowheel');
+  assert.equal(heldControlHints(riding,700,'pad',['Y'],rider)[0].action,'leave monowheel');
   const lock = {};
   assert.equal(heldControlHints(lock, 1, 'pad', ['RB'], {drone: true})[0].action, 'watch');
   assert.equal(heldControlHints(lock, 181, 'pad', ['RB'], {drone: true})[0].action, 'target nearest');
@@ -75,7 +75,7 @@ test('wrist shortcuts leave the HUD when the device comes off', () => {
 test('held controls change with the vehicle even if B stays down across the mount', () => {
   const state = {};
   const actions = (keys, context) => heldControlHints(state, 10, 'pad', keys, context).map(row => row.action);
-  assert.deepEqual(actions(['B'], {bike:true}), ['down']);
+  assert.deepEqual(actions(['B'], {}), ['duck']);
   assert.deepEqual(actions(['LS','A','B','X'], {bike:true, board:'skateboard'}), ['push / carve','ollie','duck','drop']);
   assert.deepEqual(actions(['LS','A','B'], {bike:true, board:'monowheel'}), ['drive / steer','jump','pump']);
   assert.deepEqual(heldControlHints({}, 0, 'pad', ['A','B','X'], {board:'skateboard', panel:true, carryingGear:true}).map(row => row.action), ['push','duck','drop']);

@@ -464,7 +464,7 @@ function controlAction(key, c) {
   }
   switch (key) {
     case 'LS': case 'w': case 'a': case 's': case 'd':
-      return c.docked ? 'look' : c.rope ? 'climb / steer' : c.crown ? 'steer' : c.boat ? 'row' : c.bike || c.drone ? 'fly' : 'move';
+      return c.docked ? 'look' : c.rope ? 'climb / steer' : c.crown ? 'steer' : c.boat ? 'row' : c.drone ? 'fly' : 'move';
     case 'left': case 'right': return c.docked ? 'cursor' : c.locked ? 'switch target' : 'look';
     case 'RS': if (c.cameraStick) return c.third ? 'zoom / orbit' : c.gun ? 'zoom / aim' : 'camera zoom';
       return c.docked || c.locked ? 'cursor' : 'look';
@@ -474,10 +474,10 @@ function controlAction(key, c) {
     case 'z': return 'zoom';
     case 'RB': return c.docked ? 'leave screen' : !c.drone && c.screen ? 'enter screen' : c.gun ? 'hunt' : 'watch'; // (the lock is a watch with empty hands and a hunt over a gun, 2026-12-12)
     case 'caps': return c.gun ? 'hunt' : 'watch';
-    case 'A': return c.docked || c.panel ? 'push' : c.drone ? (c.locked ? 'orbit' : null) : c.bike ? 'up' : c.boat ? 'swim' : c.rope ? 'vault / release' : 'jump';
-    case 'space': return c.drone ? null : c.bike ? 'up' : c.boat ? 'swim' : c.rope ? 'vault / release' : 'jump';
+    case 'A': return c.docked || c.panel ? 'push' : c.drone ? (c.locked ? 'orbit' : null) : c.boat ? 'swim' : c.rope ? 'vault / release' : 'jump';
+    case 'space': return c.drone ? null : c.boat ? 'swim' : c.rope ? 'vault / release' : 'jump';
     case 'B': return c.docked ? 'leave screen' : c.drone ? (c.peer ? 'warp to drone' : c.locked ? 'release' : 'warp home') :
-      c.locked ? 'release' : c.bike ? 'down' : 'duck';
+      c.locked ? 'release' : 'duck';
     case 'X': case 'x': return c.docked ? (c.drone ? 'leave screen' : null) : c.drone ? (c.screen ? 'enter screen' : null) : c.item || c.carryingGear || c.board ? 'drop' : null;
     case 'Y': return c.vehicle || (c.drone ? (c.canTake ? 'hold to take body' : null) : c.wrist === false ? null : 'camera');
     case 'L3': return c.docked ? 'zoom' : c.drone || c.bike ? null : 'dash';
@@ -490,7 +490,7 @@ function controlAction(key, c) {
     case 'D^': case 'Dv': return c.car ? 'floor' : null;
     case 'alt': return !c.drone && !c.bike && !c.docked && !c.swimming && !c.boat ? 'walk' : null;
     case 'c': return !c.drone && !c.bike && !c.docked ? 'duck' : null;
-    case 'shift': case 'ctrl': return c.drone ? null : c.bike ? 'down' : 'duck';
+    case 'shift': case 'ctrl': return c.drone ? null : 'duck';
     case 'b': return c.drone ? (c.peer ? 'warp to drone' : 'warp home') : c.vehicle || null;
     case 'o': return c.drone && c.locked ? 'orbit' : null;
     case 'q': return c.drone ? (c.canTake ? 'take body' : null) : (c.canChooseDrone ? 'drone' : null);
