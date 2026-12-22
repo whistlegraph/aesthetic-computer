@@ -3,6 +3,9 @@
 const consonants = 'bcdfghjklmnprstvwxyz';
 const vowels = 'aeiou';
 const syllables = consonants.length * vowels.length;
+const spelling = new RegExp('^(?:[' + consonants + '][' + vowels + ']){2,3}$');
+export const isGuestName = name => typeof name === 'string' && spelling.test(name);
+
 export function guestName(owner, used = new Set()) {
   if (typeof owner !== 'string' || !owner) return null;
   let hash = 2166136261;

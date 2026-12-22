@@ -708,9 +708,13 @@ long tokens are redacted on the server before anything is sent.
 Share the page URL to invite another player. Use `~your-room` after the address
 (`rax.ac/~your-room`) for a separate room; a place in the world is never in the address; there is no weapon selection. A localhost invite works only on the same
 machine. The corner join code is retired for now, ahead of rax joining the AC
-homepage. Guests are named from their identity (two words, the same in every
-room) and may start five builds a day; signed-in players spend their own
-braincells.
+homepage. Guests keep their generated name across rooms and may start five
+builds a day. Signed-in players spend their own braincells.
+
+The optional `/people?actions=1` feed lists players in Raxbowl, its window
+destinations and the Gib Shop. Each guest keeps the same numbered key while
+traveling. The roster and recent actions include the guest’s public name
+once assigned. Protected matches withhold the feed.
 
 Open two live clients side by side in one desktop window:
 

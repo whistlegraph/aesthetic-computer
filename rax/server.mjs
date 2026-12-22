@@ -97,7 +97,7 @@ import { ZombieWaves } from './zombie-waves.mjs';
 import { Trampoline } from './trampoline.mjs';
 import { JUNGLE_ROOM } from './jungle.mjs';
 import { popOut } from './jungle-door.mjs';
-import { portalArrival, windowById } from './bowl-windows.mjs';
+import { bowlWindows, portalArrival, windowById } from './bowl-windows.mjs';
 import { canStep, tellWindows, windowAim } from './window-view.mjs';
 import { FUNGUS_ROOM, FUNGUS_ARRIVALS, fungusSpawn } from './fungus-room.mjs';
 import { DRAWN_MISSION } from './enemies.mjs';
@@ -793,6 +793,7 @@ export function createRaxServer({
   // 📋 Everyone who has been here, with their kills and deaths (scores.mjs), for the wrist's scores (2026-12-06, @jeffrey: "why doesnt scores show all users who have been in rax").
   const scores = new ScoreStore(stateDir);
   const stageActions = new StageActions();
+  const publicRooms = [STAGE, GIB_ROOM, ...bowlWindows.map(w => w.to)];
   // Turning off recording must not leave old reviews on disk forever.
   const reviews = stateDir && !satellite ? new CourtReview(stateDir) : null;
   const review = !guests && !debugClock && process.env.RAX_COURT_REVIEW !== '0' ? reviews : null;
@@ -1837,7 +1838,9 @@ export function createRaxServer({
           .map((m, i, all) => ({ drone: m.droneName, handle: m.handle, room: m.room.key, where: m.ff1Where || null, country: m.country || null, sameNetworkAs: all.filter((o) => o !== m && o.ip && o.ip === m.ip).map((o) => o.droneName) })) // (🔎 which screens share a network, never the address);
         const body = await pages.map(({peopleNow}) => JSON.stringify({
           ...peopleNow({ geography: geography.geography, tower: tower.tower, seated, watching, ball: ball.ball, match, names }),
-          ...(!origin?.match.competitive && url.searchParams.get('actions') === '1' && {actions:stageActions.read(origin)}),
+          ...(!origin?.match.competitive && url.searchParams.get('actions') === '1' && {
+            actions:{...stageActions.read(origin), players:stageActions.players(rooms, publicRooms)}
+          }),
           // Only the four public audience measurements, never the operator report.
           studio: station.audience(),
           ff1Sessions,
