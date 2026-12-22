@@ -64,14 +64,15 @@ function piecesOf(v) {
   return balls;
 }
 
-function outside(pieces, c, m, pr, scaleX, scaleY, shiftX, shiftY, near) {
+function outside(pieces, c, m, pr, scaleX, scaleY, shiftX, shiftY, near, eyes) {
   const px = pieces[c], py = pieces[c + 1], pz = pieces[c + 2], rr = pieces[c + 3] * pr;
   const vz = px * m[8] + py * m[9] + pz * m[10] + m[11];
   let out = vz + rr < near;
   if (!out) {
     const vx = (px * m[0] + py * m[1] + pz * m[2] + m[3]) * scaleX + shiftX * vz, vy = (px * m[4] + py * m[5] + pz * m[6] + m[7]) * scaleY + shiftY * vz;
     const dx = Math.abs(vx) - vz, dy = Math.abs(vy) - vz, nx = 1 - (vx < 0 ? -shiftX : shiftX), ny = 1 - (vy < 0 ? -shiftY : shiftY);
-    out = (dx > 0 && dx * dx > rr * rr * (scaleX * scaleX + nx * nx)) || (dy > 0 && dy * dy > rr * rr * (scaleY * scaleY + ny * ny)); // (unseen's own test, a piece at a time)
+    const r = eyes ? rr + eyes.gap + eyes.turn*(vz+rr) : rr;
+    out = (dx > 0 && dx * dx > r * r * (scaleX * scaleX + nx * nx)) || (dy > 0 && dy * dy > r * r * (scaleY * scaleY + ny * ny)); // (unseen's own test, a piece at a time)
   }
   return out;
 }
@@ -79,10 +80,10 @@ function outside(pieces, c, m, pr, scaleX, scaleY, shiftX, shiftY, near) {
 // On the card, skip only the largest hidden run. At most one extra
 // draw and no change to the mesh, instance, skin, or triangle order.
 const MIN_SKIP = 512;
-function trimArena(resident, pieces, m, scale, sx, sy, ox, oy) {
+function trimArena(resident, pieces, m, scale, sx, sy, ox, oy, eyes) {
   let start = 0, skip = 0, count = 0;
   for (let c = 0; c <= pieces.length; c += 4) {
-    if (c < pieces.length && outside(pieces, c, m, scale, sx, sy, ox, oy, NEAR)) continue;
+    if (c < pieces.length && outside(pieces, c, m, scale, sx, sy, ox, oy, NEAR, eyes)) continue;
     if (c - start > count) { skip = start; count = c - start; }
     start = c + 4;
   }
@@ -130,6 +131,19 @@ export class Projector {
     if (this.wideFor !== reach || this.wideLens !== lens) { this.wideFor = reach; this.wideLens = lens; this.widest = widest(reach, lens); }
     return this.widest;
   }
+  // Reject a shape only if it misses both cones. The extra angular
+  // margin grows with depth, the distance to each pupil is constant.
+  setEyeCones(cones) {
+    this.eyeBounds = cones && {
+      gap: Math.abs(cones[0][0]),
+      turn: Math.max(...cones.map(([x,inv,yaw,pitch]) => Math.hypot(x*inv-yaw,pitch))),
+      scale: Math.max(this.sx,this.sy)*(this.card ? this.stretch || 1 : 1),
+    };
+  }
+  eyeEdge(depth) {
+    const e = this.eyeBounds;
+    return e ? 1+e.scale*(e.gap/depth+e.turn) : 1;
+  }
   // Is all of this model out of the picture: over the horizon, past the far
   // side of the ball, or off to one side of where the eye looks? (By the
   // ball round its corners, before any corner is worked on.)
@@ -153,6 +167,7 @@ export class Projector {
       // touching its triangles. This matters for each narrow split viewport.
       const z = wx * f[0] + wy * f[1] + wz * f[2];
       if (z + r < NEAR) return true;
+      if (this.eyeBounds) r += this.eyeBounds.gap + this.eyeBounds.turn*(z+r);
       const right = this.right, up = this.up, stretch = this.card ? this.stretch || 1 : 1;
       const sx = this.sx * stretch, sy = this.sy * stretch;
       const ox = this.shiftX || 0, oy = this.shiftY || 0;
@@ -165,6 +180,7 @@ export class Projector {
         (dy > 0 && dy * dy > r * r * (sy * sy + ny * ny));
     }
     const far = Math.hypot(wx, wy, wz);
+    if (this.eyeBounds) r += this.eyeBounds.gap + this.eyeBounds.turn*(far+r);
     if (far <= r) return false;
     const a = this.wide() + Math.asin(r / far);
     return a < Math.PI && (wx * f[0] + wy * f[1] + wz * f[2]) / far < Math.cos(a);
@@ -215,6 +231,7 @@ export class Projector {
     this.markOverlay(first);
   }
   camera(eye, target, aspect, roll = 0, shortFov, viewUp) {
+    this.eyeBounds = null;
     this.eye = eye;
     let x = target.x - eye.x,
       y = target.y - eye.y,
@@ -449,7 +466,9 @@ export class Projector {
       ax = (x0 * k0 * sx) / z0 + ox; ay = (y0 * k0 * sy) / z0 + oy; bx = (x1 * k1 * sx) / z1 + ox; by = (y1 * k1 * sy) / z1 + oy;
       cx = (x2 * k2 * sx) / z2 + ox; cy = (y2 * k2 * sy) / z2 + oy;
       // Wholly off one side of the picture: not drawn.
-      if (!wide && ((ax < -1 && bx < -1 && cx < -1) || (ax > 1 && bx > 1 && cx > 1) || (ay < -1 && by < -1 && cy < -1) || (ay > 1 && by > 1 && cy > 1))) return;
+      const edge = this.eyeBounds ? this.eyeEdge(Math.min(z0,z1,z2)) : 1;
+      if (!wide && ((ax < -edge && bx < -edge && cx < -edge) || (ax > edge && bx > edge && cx > edge) ||
+          (ay < -edge && by < -edge && cy < -edge) || (ay > edge && by > edge && cy > edge))) return;
     } else {
       if (!wide && b0 && b1 && b2) return;
       if (!b0) { const k = this.bend(x0 / z0, y0 / z0); ax = (x0 * k * sx) / z0 + ox; ay = (y0 * k * sy) / z0 + oy; }
@@ -473,8 +492,9 @@ export class Projector {
       for (let j = 0; j < kept; j++) {
         const z = q[j * 3 + 2], k = this.bend(q[j * 3] / z, q[j * 3 + 1] / z);
         const px = (q[j * 3] = (q[j * 3] * k * sx) / z + ox), py = (q[j * 3 + 1] = (q[j * 3 + 1] * k * sy) / z + oy);
-        if (px < -1) left++; else if (px > 1) right++;
-        if (py < -1) low++; else if (py > 1) high++;
+        const edge = this.eyeEdge(z);
+        if (px < -edge) left++; else if (px > edge) right++;
+        if (py < -edge) low++; else if (py > edge) high++;
       }
       if (!wide && (left === kept || right === kept || low === kept || high === kept)) return;
     }
@@ -801,7 +821,7 @@ export class Projector {
         this.resident.add(vertices, m, lift, this.blueMark, this, skin, skin && !water ? this.worn(skin) : null, this.skyLayer || 0, ocean, sheet)) {
       if (fixed && vertices.length >= MIN_SKIP * 18) {
         const pieces = piecesOf(vertices), stretch = this.stretch || 1;
-        if (pieces) trimArena(this.resident, pieces, m, Math.abs(scale), this.sx * stretch, this.sy * stretch, this.shiftX || 0, this.shiftY || 0);
+        if (pieces) trimArena(this.resident, pieces, m, Math.abs(scale), this.sx * stretch, this.sy * stretch, this.shiftX || 0, this.shiftY || 0, this.eyeBounds);
       }
       // The grid surrounds the viewer out to the horizon. Use the full
       // depth range without rescanning every vertex for a bounding box.
@@ -834,7 +854,7 @@ export class Projector {
         }
       }
       if (pieces && i % (CHUNK * 18) === 0) {
-        const out = outside(pieces, i / (CHUNK * 18) * 4, m, pr, scaleX, scaleY, shiftX, shiftY, near);
+        const out = outside(pieces, i / (CHUNK * 18) * 4, m, pr, scaleX, scaleY, shiftX, shiftY, near, this.eyeBounds);
         if (out) { i += CHUNK * 18 - 18; continue; }
       }
       // Check depth first. Only fill the scratch polygon for clipping,
@@ -861,8 +881,9 @@ export class Projector {
         const px = vx0 * scaleX / d0 + shiftX, py = vy0 * scaleY / d0 + shiftY;
         const qx = vx1 * scaleX / d1 + shiftX, qy = vy1 * scaleY / d1 + shiftY;
         const rx = vx2 * scaleX / d2 + shiftX, ry = vy2 * scaleY / d2 + shiftY;
-        if ((px < -1 && qx < -1 && rx < -1) || (px > 1 && qx > 1 && rx > 1) ||
-            (py < -1 && qy < -1 && ry < -1) || (py > 1 && qy > 1 && ry > 1)) continue;
+        const edge = this.eyeBounds ? this.eyeEdge(Math.min(d0,d1,d2)) : 1;
+        if ((px < -edge && qx < -edge && rx < -edge) || (px > edge && qx > edge && rx > edge) ||
+            (py < -edge && qy < -edge && ry < -edge) || (py > edge && qy > edge && ry > edge)) continue;
         if (this.scene.triangleCount >= this.scene.maxTriangles) { this.overflow = true; return; }
         this.emit(px, py, d0, qx, qy, d1, rx, ry, d2, i + 3, i + 9, i + 15, 1, vertices, skin, s);
         continue;

@@ -27,6 +27,7 @@ try {
     await page.goto('http://127.0.0.1:'+app.server.address().port+'/light-test');
     const results=await page.evaluate(async backend=>{
       const {LightVolumes}=await import('./light-volume.mjs');
+      const {eyeCones}=await import('./binocular.mjs');
       const canvas=document.querySelector('canvas');
       let host;
       if (backend==='WebGPU') {
@@ -39,7 +40,7 @@ try {
       const volumes=new LightVolumes();
       const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
       const checks=[];
-      for (const [width,height,fovea] of [[128,96,.45],[160,120,0]]) {
+      for (const [width,height,fovea] of [[128,96,.45],[160,120,0]]) for (const stereo of [false,true]) {
         host.resize(width,height);
         ctx.canvas.width=width;
         ctx.canvas.height=height;
@@ -56,7 +57,8 @@ try {
             host.scene.uvs[i]=1/depth;
             host.scene.uvs[i+1]=-1;
           }
-          const lens={sx:1,sy:1,wide:1,lens:0,fovea,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/width};
+          const lens={firstPerson:stereo,cones:stereo ? eyeCones(6) : null,
+            sx:1,sy:1,wide:1,lens:0,fovea,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/width};
           host.present({volumes,lens,clear:[0,0,0,1]});
           ctx.drawImage(canvas,0,0);
           return ctx.getImageData(0,0,width,height).data;
@@ -67,7 +69,7 @@ try {
         const dx=i=>on[i]-plain[i];
         const mid=red(width/2,0);
         const lamp=render(6,'lamp'), fire=render(6,'blob');
-        checks.push({fovea,lamp:lamp[mid]-plain[mid],fire:fire[mid]-plain[mid],
+        checks.push({fovea,stereo,lamp:lamp[mid]-plain[mid],fire:fire[mid]-plain[mid],
           lampHidden:render(2,'lamp').every((v,i)=>v===near[i]),
           fireHidden:render(2,'blob').every((v,i)=>v===near[i]),occluded:near.every((v,i)=>v===hidden[i]),reset:plain.every((v,i)=>v===off[i]),
           center:dx(mid),green:dx(mid+1),blue:dx(mid+2),wide:dx(red(width/5|0,0)),

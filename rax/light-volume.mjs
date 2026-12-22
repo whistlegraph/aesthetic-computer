@@ -40,17 +40,19 @@ export class LightVolumes {
     if (Math.max(az+r,bz+s)<.08) return;
     const ax=x*right[0]+y*right[1]+z*right[2], ay=x*up[0]+y*up[1]+z*up[2];
     const bx=u*right[0]+v*right[1]+w*right[2], by=u*up[0]+v*up[1]+w*up[2];
+    const eyes=this.camera.eyeBounds;
+    const offset=eyes ? eyes.gap/Math.max(.05,Math.min(az-r,bz-s))+eyes.turn : 0;
     const far=Math.max(az+r,bz+s);
-    if (Math.min(ax-r,bx-s)>far*this.width || Math.max(ax+r,bx+s)<-far*this.width ||
-        Math.min(ay-r,by-s)>far*this.height || Math.max(ay+r,by+s)<-far*this.height) return;
+    if (Math.min(ax-r,bx-s)>far*(this.width+offset) || Math.max(ax+r,bx+s)<-far*(this.width+offset) ||
+        Math.min(ay-r,by-s)>far*(this.height+offset) || Math.max(ay+r,by+s)<-far*(this.height+offset)) return;
     const dx=Math.max(.01,az),dy=Math.max(.01,bz);
     const ea=r/Math.max(.01,az-r),eb=s/Math.max(.01,bz-s);
     const ra=(1+Math.abs(ax/dx))*ea,rb=(1+Math.abs(bx/dy))*eb;
     const sa=(1+Math.abs(ay/dx))*ea,sb=(1+Math.abs(by/dy))*eb;
-    const left=Math.max(-this.width,Math.min(ax/dx-ra,bx/dy-rb));
-    const rightEdge=Math.min(this.width,Math.max(ax/dx+ra,bx/dy+rb));
-    const bottom=Math.max(-this.height,Math.min(ay/dx-sa,by/dy-sb));
-    const top=Math.min(this.height,Math.max(ay/dx+sa,by/dy+sb));
+    const left=Math.max(-this.width,Math.min(ax/dx-ra,bx/dy-rb)-offset);
+    const rightEdge=Math.min(this.width,Math.max(ax/dx+ra,bx/dy+rb)+offset);
+    const bottom=Math.max(-this.height,Math.min(ay/dx-sa,by/dy-sb)-offset);
+    const top=Math.min(this.height,Math.max(ay/dx+sa,by/dy+sb)+offset);
     if (rightEdge<=left || top<=bottom) return;
     const d=this.data ??= new Float32Array(limit*LIGHT_FLOATS);
     let i=this.count++*LIGHT_FLOATS;

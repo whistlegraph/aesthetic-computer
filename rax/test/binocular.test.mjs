@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { avatarFace } from '../../system/public/aesthetic.computer/lib/rax-avatar.mjs';
-import { binocularView, eyeSpread, faceSample } from '../binocular.mjs';
+import { binocularView, eyeCones, EyeMotion, faceSample } from '../binocular.mjs';
 import { unlens } from '../planet.mjs';
 import { portraitFace } from '../portrait.mjs';
 import { Projector, LOOK_FOV, LOOK_LENS } from '../project.mjs';
 
-const gaze = (pitch, zoom = 1, still = false) => binocularView(pitch, zoom, 1.7, [.8,.5,.3], still);
+const gaze = (pitch, zoom = 1) => binocularView(pitch, zoom, 1.7, [.8,.5,.3]);
 const cover = (view, x, y) => faceSample(view, x, y, []);
 
 test('the near face enters on a downward glance and fades out as zoom closes', () => {
@@ -60,17 +60,70 @@ test('a ray hits the same edge through the short-axis lens on wide and tall scre
   }
 });
 
-test('only close, off-axis details split and reduced motion keeps the face', () => {
-  const view = gaze(-85), {eyes} = view;
-  assert.equal(eyeSpread(eyes, 2, 0), 0);
-  assert.equal(eyeSpread(eyes, 1/1.7, 1), 0);
-  assert.equal(eyeSpread(eyes, 1/4, 1), 0);
-  assert.equal(eyeSpread(binocularView(-85, 1, .8, [0,0,0]).eyes, 1/.8, 1), 0);
-  assert.ok(eyeSpread(eyes, 2, 1) > eyeSpread(eyes, 1, 1));
-  assert.ok(eyeSpread(eyes, 1, 1) > 0);
-  const still = gaze(-85, 1, true);
-  assert.equal(eyeSpread(still.eyes, 2, 1), 0);
-  assert.equal(cover(still, .25, -.55), cover(view, .25, -.55));
+test('two sight lines cross on the aim plane and reverse sides beyond it', () => {
+  for (const focus of [.8,2,7.5,60]) {
+    const [left,right] = eyeCones(focus);
+    assert.equal(right[0]-left[0],.064);
+    const ray = ([x,inv,yaw],z) => x+z*(yaw-x*inv);
+    assert.equal(ray(left,focus),0);
+    assert.equal(ray(right,focus),0);
+    assert.ok(ray(left,focus/2)<0 && ray(right,focus/2)>0);
+    assert.ok(ray(left,focus*2)>0 && ray(right,focus*2)<0);
+  }
+});
+
+function pose(x,y,z,angle=0) {
+  const p = new Projector({});
+  p.camera({x,y,z},{x:x-Math.sin(angle),y,z:z+Math.cos(angle)},1.6,0,LOOK_FOV);
+  return p;
+}
+
+test('the eyes pursue independently during turns, steps, jumps and forward travel', () => {
+  const home = pose(0,0,0);
+  const steer = (p) => {
+    const m = new EyeMotion();
+    assert.deepEqual(m.step('bowl',0,home,1,6),eyeCones(6));
+    const pair = m.step('bowl',1/60,p,1,6);
+    for (const eye of pair) {
+      assert.ok(Math.abs(eye[2])<=.028);
+      assert.ok(Math.abs(eye[3])<=.014);
+    }
+    assert.notDeepEqual(pair[0].slice(2),pair[1].slice(2));
+    for (let i=0;i<60;i++) m.step('bowl',1/60,p,1,6);
+    for (const eye of m.step('bowl',1/60,p,1,6)) assert.ok(Math.hypot(...eye.slice(2))<1e-6);
+    return pair;
+  };
+  for (const [x,y,z,turn] of [[0,0,0,.07],[-.04,0,0,0]]) {
+    const [l,r] = steer(pose(x,y,z,turn));
+    assert.ok(l[2]<0 && r[2]<0);
+  }
+  const jump = steer(pose(0,.1,0));
+  assert.ok(jump[0][3]<0 && jump[1][3]<0);
+  const run = steer(pose(0,0,.15));
+  assert.ok(run[0][2]>0 && run[1][2]<0);
+});
+
+test('the same movement has the same response across frame rates and resets on cuts', () => {
+  function run(hz) {
+    const m = new EyeMotion();
+    let pair;
+    for (let i=0;i<=hz/4;i++) pair=m.step('a',1/hz,pose(i/hz,0,0),1,4);
+    return pair;
+  }
+  for (const hz of [60,120]) for (const i of [0,1]) assert.ok(Math.abs(run(hz)[i][2]-run(20)[i][2]) < 1e-10);
+  const m = new EyeMotion(), at = pose(0,0,0), p = pose(.1,0,0);
+  const step = (key,p,dt=1/60,zoom=1,still=false) => m.step(key,dt,p,zoom,4,still);
+  assert.deepEqual(step('a',at),eyeCones(4));
+  assert.notDeepEqual(step('a',p),eyeCones(4));
+  assert.deepEqual(step('a',at,.5),eyeCones(4));
+  assert.deepEqual(step('a',pose(3,0,0)),eyeCones(4));
+  assert.deepEqual(step('b',p),eyeCones(4));
+  assert.equal(step(null,p),null);
+  assert.deepEqual(step('b',at),eyeCones(4));
+  assert.equal(step('b',p,.01,1,true),null);
+  assert.deepEqual(step('b',at),eyeCones(4));
+  assert.ok(Math.abs(step('b',at,.01,1.05)[0][0]+.016)<1e-10);
+  assert.equal(step('b',p,.01,1.1),null);
 });
 
 test('convergence moves the pupils inward, respects a blink and stays inside both sockets', () => {

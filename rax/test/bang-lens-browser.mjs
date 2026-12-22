@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
 import { chestPulse } from '../gait.mjs';
-import { binocularView, faceSample } from '../binocular.mjs';
+import { binocularView, eyeCones, faceSample } from '../binocular.mjs';
 import { lensWide, unlens } from '../planet.mjs';
 import { LOOK_LENS } from '../project.mjs';
 import { PNG } from 'pngjs';
@@ -36,7 +36,7 @@ try {
         await host.ready;
       } else host = await (await import('./lens-host-gl.mjs')).LensScene3DGL.create(canvas);
       host.resize(128,96);
-      window.picture = ({bang, depth, firstPerson, binocular, projection, rocketWaves, warble, spray, pulse, saveSea, crossing, still, seaBend, seaFront, eyeX=0, offset=0, water=0, flow=0, paving=false, calmSea=false})=>{
+      window.picture = ({bang, depth, firstPerson, binocular, cones, occluder=false, projection, rocketWaves, warble, spray, pulse, saveSea, crossing, still, seaBend, seaFront, eyeX=0, offset=0, water=0, flow=0, paving=false, calmSea=false})=>{
         host.beginFrame();
         const tri = (a,b,c,ink=180)=>host.scene.triangle(...a,0,...b,0,...c,0,ink,ink,ink,128,96);
         tri([0,0],[128,0],[0,96],4); tri([0,96],[128,0],[128,96],4);
@@ -48,13 +48,28 @@ try {
           host.scene.uvs[i+1] = paving ? 0 : -1;
           if (paving) host.scene.uvs[i-2] = Math.floor(i/24)%16 * 64/depth;
         }
+        // From the middle of the head, the green target is completely
+        // hidden by the blue post. Both eyes can see around its edges.
+        if (occluder) {
+          host.scene.triangleCount=0;
+          const bar = (w,z,d,color) => {
+            for (const [x,y] of [[-w,-1],[w,-1],[-w,1],[-w,1],[w,-1],[w,1]]) {
+              host.scene.vertices.set([x,y,z,...color],6*index);
+              host.scene.uvs.set([0,0,1/d,-1],4*index++);
+            }
+            host.scene.triangleCount=index/3;
+          };
+          let index=0;
+          bar(.024,.4,1.7,[0,1,0]);
+          bar(.030,.1,.5,[0,0,1]);
+        }
         // A translucent room tint covers the whole software HUD. Its
         // depth must not replace the stripes before the eyes resolve.
         if (firstPerson && backend === 'Canvas') {
           host.scene.vertices.set([-1,-1,-.9999,4,1,0, 3,-1,-.9999,4,1,0, -1,3,-.9999,4,1,0],
             host.scene.triangleCount++ * 18);
         }
-        const lens = {firstPerson,binocular,spray,pulse,water,flow,calmSea,saveSea, crossing, still, seaBend, seaFront, sx:1,sy:1,wide:1,lens:0,...projection,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,rocketWaves,warble,warbleBass:[.8,.9,0,0]};
+        const lens = {firstPerson,binocular,cones,spray,pulse,water,flow,calmSea,saveSea, crossing, still, seaBend, seaFront, sx:1,sy:1,wide:1,lens:0,...projection,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,rocketWaves,warble,warbleBass:[.8,.9,0,0]};
         // Aim down at the bowl from twelve metres above its centre.
         const metal = {layer:-1, east:[1,0,0], up:[0,0,-1], seaEye:[eyeX,12,0], shift:[0,0],lamp:[0,0,-1]};
         host.present({metal,flagstoneLayer:paving ? 0 : -1,clear:[0,0,0,1],lens: backend === 'Canvas' ? null : lens, worldWaves:lens});
@@ -62,12 +77,35 @@ try {
       };
     },backend);
     const frame = async (bang,depth) => PNG.sync.read(Buffer.from((await page.evaluate(input=>window.picture(input),{bang,depth})).split(',')[1],'base64'));
-    // Two blurred red edges against neutral vertical stripes. The face
-    // stays put when depth changes. Only foreground stripes should split.
-    const glance = async (depth, binocular, projection) => PNG.sync.read(Buffer.from((await page.evaluate(
-      input => window.picture(input), {depth, firstPerson:true, binocular, projection})).split(',')[1], 'base64')).data;
-    const down = binocularView(-85, 1, 1.7, [1,0,0]), reduced = binocularView(-85, 1, 1.7, [1,0,0], true);
-    const base = await glance(.5), face = await glance(.5, reduced), both = await glance(.5, down);
+    const cones=eyeCones(1.7);
+    const sight = async (input) => PNG.sync.read(Buffer.from((await page.evaluate(
+      input=>window.picture(input),input)).split(',')[1],'base64')).data;
+    const blocked=await sight({occluder:true,firstPerson:true});
+    const visible=await sight({occluder:true,firstPerson:true,cones});
+    const center=4*(128*48+64);
+    console.log(backend,'sees the target behind the post through two eyes');
+    assert.ok(blocked[center+2]-blocked[center+1]>90, backend+' post covers the target from the centre');
+    assert.ok(visible[center+1]-visible[center+2]>90, backend+' two eyes see the hidden target '+visible.slice(center,center+3));
+    assert.deepEqual(await sight({occluder:true,cones}),await sight({occluder:true}),backend+' no eye passes in third person');
+    // Check convergence on a striped plane and a downward glance separately.
+    const glance = (depth,binocular,projection,pair) => sight({depth,firstPerson:true,binocular,projection,cones:pair});
+    // Moving just one eye steers its side more strongly, even with
+    // no glasses and a level chin. The fixation remains legible.
+    const level=await glance(1.7,null,null,cones);
+    for (const side of [-1,1]) {
+      const drift=[.021,-.006];
+      const moved=await glance(1.7,null,null,eyeCones(1.7,1,side<0?drift:undefined,side>0?drift:undefined));
+      let own=0,other=0,core=0;
+      for(let x=5;x<123;x++) {
+        const i=4*(128*48+x), delta=Math.abs(moved[i]-level[i]);
+        if(Math.abs(x-63.5)<6) core+=delta;
+        else if((x-63.5)*side>32) own+=delta;
+        else if((x-63.5)*side<-32) other+=delta;
+      }
+      assert.ok(own>200 && own>other*3 && core<own*.28,backend+' side '+side+' differences '+[own,other,core]);
+    }
+    const reduced = binocularView(-85, 1, 1.7, [1,0,0]);
+    const base = await glance(.5), face = await glance(.5, reduced), both = await glance(.5, reduced,null,cones);
     for (const x of [48, 79]) {
       const i = 4*(128*74+x);
       assert.ok(face[i] > face[i+2] + 65, backend+' sees nose at '+x);
@@ -76,13 +114,13 @@ try {
     let split = 0;
     for (let y=0; y<48; y++) for (let x=0; x<128; x++) {
       const i = 4*(128*y+x);
-      if (Math.abs(both[i]-face[i]) < 8) continue;
-      assert.ok(Math.hypot((x-63.5)/64,(y-47.5)/48) > .2, backend+' clear aim');
+      if (Math.abs(both[i]-face[i]) < 16) continue;
+      assert.ok(Math.hypot((x-63.5)/64,(y-47.5)/48) > .12, backend+' clear aim '+[x,y,both[i],face[i]]);
       split++;
     }
     assert.ok(split > 1000, backend+' foreground split '+split);
-    assert.deepEqual(await glance(2, down), await glance(2, reduced), backend+' far stripes stay fused');
-    assert.deepEqual(await glance(.5), base, backend+' reset on looking up');
+    assert.deepEqual(level,await glance(1.7),backend+' plane of fixation stays single');
+    assert.deepEqual(await glance(.5), base, backend+' reset on leaving first person');
     // Change only the nose colour. The red difference isolates the two
     // silhouettes even where a portrait lens compresses the lower face.
     const sx = 1.1, sy = .56;

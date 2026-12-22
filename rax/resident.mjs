@@ -1,3 +1,4 @@
+import { eyeVertexGL } from './eye-fusion.mjs';
 // 🧱 Resident shapes: a shape that stays as it is (the arena, the tower's
 // floors, the offices, the props) is sent to the card once and kept there,
 // and each frame only where it stands is sent: twenty numbers a time it is
@@ -338,6 +339,7 @@ precision highp float;
 precision highp int;
 uniform highp sampler2D shapeData;
 ${seaVertexShader(false)}
+${eyeVertexGL}
 uniform vec4 frame[5]; // range, split, thin0, thin1, thin2
 uniform vec4 inst[5]; // three rows of the turn to the eye, marks, lens
 uniform float zoom;
@@ -443,7 +445,7 @@ void main() {
   if (worn >= 0. || worn == ${OCEAN_SURFACE}. || worn <= ${PETAL_SURFACE}.) vTex = vec4(quv[ids[corner]] * w, w, worn);
   vec3 bent = bendSea(mine, vTex);
   vWave = bent.z;
-  gl_Position = vec4((bent.xy - detailCenter) * zoom, depth, 1.); // (the page's depth as it is: WebGL's picture runs -1 to 1, WebGPU's 0 to 1)
+  gl_Position = vec4((projectEye(bent.xy, w) - detailCenter) * zoom, depth, 1.); // (the page's depth as it is: WebGL's picture runs -1 to 1, WebGPU's 0 to 1)
   vColor = vec3(colour.r, colour.g + marks.x, colour.b + marks.y + (worn >= 0. ? 8. : 0.));
   vEdge = vec3(corner == 0 ? 1. : 0., corner == 1 ? 1. : 0., corner == 2 ? 1. : 0.);
   vAt = mine;
@@ -577,7 +579,7 @@ fn residentDepth(z: f32) -> f32 {
   if (worn >= 0. || worn == ${OCEAN_SURFACE}. || worn <= ${PETAL_SURFACE}.) { out.tex = vec4f(quv[ids[corner]] * w, w, worn); }
   let bent = bendSea(mine, out.tex);
   out.wave = bent.z;
-  out.position = vec4f((bent.xy - layer.detailCenter) * layer.zoom, depth * .5 + .5, 1.);
+  out.position = vec4f((projectEye(bent.xy, w) - layer.detailCenter) * layer.zoom, depth * .5 + .5, 1.);
   // 🖼️ A textured face's blue is lifted by 8 and its place on the texture goes over its distance (project.mjs emit): u/z, v/z, 1/z, layer.
   out.color = vec3f(colour.r, colour.g + inst.marks.x, colour.b + inst.marks.y + select(0., 8., worn >= 0.));
   out.edge = vec3f(select(0., 1., corner == 0u), select(0., 1., corner == 1u), select(0., 1., corner == 2u));

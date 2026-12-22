@@ -10,23 +10,70 @@ const smooth = (a, b, x) => {
   return t*t*(3-2*t);
 };
 
-export function binocularView(pitch, zoom, focus, color, still) {
+// Off-axis pinholes. In head space the centre ray of each cone starts at
+// (x,0,0) and travels along (-x/focus + yaw, pitch, 1). Parallel image
+// planes keep a level horizon and zero disparity on the plane of fixation.
+// Translate vertices *before* rasterization, including corners clipped at
+// the near plane. Each depth test can reveal something hidden to the other.
+export function eyeCones(focus, strength = 1, left = [0,0], right = [0,0]) {
+  const inv = 1 / Math.max(.8, focus);
+  return [[-halfGap*strength, inv, left[0]*strength, left[1]*strength],
+          [ halfGap*strength, inv, right[0]*strength, right[1]*strength]];
+}
+
+export class EyeMotion {
+  left = [0,0];
+  right = [0,0];
+  // Track the actual camera pose so steps, roll and travelling platforms
+  // work with a mouse, a touch screen or a controller. Never feed these
+  // small rotations back into the action ray or the next camera pose.
+  step(key, dt, {eye, forward, right, up}, zoom, focus, still) {
+    const strength = 1 - smooth(1, 1.1, zoom);
+    if (!key || still || !strength) {
+      this.key = null;
+      return null;
+    }
+    const last = this.pose;
+    const dx = eye.x-last?.x, dy = eye.y-last?.y, dz = eye.z-last?.z;
+    const along = a => dx*a[0] + dy*a[1] + dz*a[2];
+    const turn = a => last.f[0]*a[0] + last.f[1]*a[1] + last.f[2]*a[2];
+    if (key !== this.key || !last || dt >= .15 || turn(forward) < .8 ||
+        dx*dx+dy*dy+dz*dz > 4) {
+      this.left.fill(0);
+      this.right.fill(0);
+    } else if (dt > 0) {
+      // Give the right eye a longer response time. A turn favours the
+      // leading eye. Forward motion asks the two to turn inward.
+      const x = (turn(right) - .20*along(right)) / dt;
+      const y = (turn(up) - .24*along(up)) / dt;
+      const approach = along(forward)/dt;
+      const lead = Math.tanh(x*.75);
+      const follow = (gaze, side, time) => {
+        const ease = 1 - Math.exp(-dt/(time + side*.014*lead));
+        const yaw = .022*Math.tanh(x*.49) - side*.006*Math.tanh(approach*.27);
+        const pitch = .014*Math.tanh(y*.58);
+        gaze[0] += (yaw-gaze[0])*ease;
+        gaze[1] += (pitch-gaze[1])*ease;
+      };
+      follow(this.left, -1, .043);
+      follow(this.right, 1, .096);
+    }
+    this.key = key;
+    this.pose = {x:eye.x, y:eye.y, z:eye.z, f:[...forward]};
+    return eyeCones(focus, strength, this.left, this.right);
+  }
+}
+
+export function binocularView(pitch, zoom, focus, color) {
   const amount = smooth(28, 68, -pitch) * (1 - smooth(1, 1.1, zoom));
   if (!amount) return null;
   const angle = -Math.max(-85, pitch)*DEG - headNod(pitch);
   const invFocus = 1 / Math.max(.8, focus);
   return {
     skin: [...color, amount],
-    eyes: [Math.sin(angle), Math.cos(angle), invFocus, still ? 0 : halfGap*amount],
+    eyes: [Math.sin(angle), Math.cos(angle), invFocus, 0],
     converge: Math.round(3 * amount * smooth(40, 83, -pitch)),
   };
-}
-
-// Horizontal displacement in the flat view. The two sight lines meet
-// at the focus distance. Suppress disparity around the aim point.
-export function eyeSpread(eyes, invZ, radius) {
-  const gap = eyes[3] * Math.max(0, invZ - eyes[2]);
-  return gap * smooth(.8, 1.55, invZ) * smooth(.20, .65, radius);
 }
 
 // Rotate the undistorted sight ray back into the head and intersect the
@@ -84,11 +131,5 @@ ${wgsl ? 'fn lowerFace(ray: vec2f, world: vec3f) -> vec3f' : 'vec3 lowerFace(vec
   ${f} shade = (1.-smoothstep(.008,.16,abs(fold)))*(1.-smoothstep(.06,.5,abs(x-.19)));
   ${f} light = .32 + .48*smoothstep(-.4, .24, z-.35*x*x) + .31*ridge - .22*shade;
   return mix(world, ${u}skin.rgb * light + ${rgb}(.18*ridge), ${u}skin.a * mix(nose, 1., cheek));
-}
-// Split the paired aperture taps in the wide texture's coordinates.
-// The sightline and everything at or beyond the focal plane stay fused.
-${wgsl ? 'fn eyeSpread(invZ: f32, radius: f32) -> f32' : 'float eyeSpread(float invZ, float radius)'} {
-  ${f} gap = ${u}eyes.w * max(0., invZ - ${u}eyes.z);
-  return .5 * ${u}sx * ${u}wide * gap * smoothstep(.8, 1.55, invZ) * smoothstep(.20, .65, radius);
 }`;
 }

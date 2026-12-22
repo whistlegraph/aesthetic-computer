@@ -159,7 +159,7 @@ import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, edgeIdle, edgeA
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { monotoneLayers } from './outline.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
-import { binocularView, headNod } from './binocular.mjs';
+import { binocularView, EyeMotion, headNod } from './binocular.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { DEPARTURE_MS, departureLabel, departureTrail } from './departure.mjs';
 import { emoteArm, emoteWeight, mouthPose, speechMouth } from './emotes.mjs';
@@ -3108,6 +3108,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let stainKey = '', stainModel = null; // 🩸 the floor's stains, made again only when one is added
   let brokeAt = 0; // 💥 when this body came apart: its crosshair comes apart with it
   // 🎥 The camera as a thing with weight (2026-11-28): the frame's own seconds; the spot a third-person camera hangs from, which follows the body a moment late; a walker's bob (how far round its stride it is, and how much of one there is); the gun in a first-person hand, which comes round after the eye; the way the camera faced last frame (the lens smears by how far it has turned since); and how far off the thing in the middle of the picture is (the lens is in focus there).
+  const eyeMotion = new EyeMotion();
   let camAt = 0, camDt = 0, camFrom = null, bobUp = 0, bobSide = 0, swayYaw = 0, swayPitch = 0, bobCalm = 0, gunYaw = null, gunPitch = 0, lastForward = null, focusFar = 20;
   let smearEye = null; // 🎥 where the eye was last frame (the lens smears by how far it has gone, as well as turned)
   let lastBarGrip = null;
@@ -5893,6 +5894,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     radioLook = radioSeen;
     const firstPerson = tracking && !third && !headset && !docked && !deckIn && !replaying && me.alive;
     worldWaves = { firstPerson, pulse, ...projectRadio(projector, radioSeen), radio: radioSeen, sx: projector.sx, sy: projector.sy, lens: projector.lens };
+    const direct = firstPerson && !readingDisplay && !approachScene && !spectator && !watchOnly &&
+      !mirrored && !daylight && !blueprint && !bare && !me.skyEntry;
+    worldWaves.cones = eyeMotion.step(direct && roomKey + '/' + seat, frameDt, projector,
+      zoom, focusFar, reducedMotion?.matches);
+    projector.setEyeCones(worldWaves.cones);
     if (bursts.length && !blueprint && !xr) {
       worldWaves.rocketWaves = rocketWaves(projector, bursts, !!reducedMotion?.matches);
       if (worldWaves.rocketWaves) worldWaves.unit = 1 / (layoutWidth * Math.sqrt(zoom));
@@ -8304,7 +8310,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // shadows keep the whole head, with the same inward glance.
         if (worldWaves.firstPerson && i === seat && !far && !whole && !headed && !writing &&
             !wristIn && !readingDisplay && !seaMix && !watchOnly && !mirrored && !blueprint && !daylight && !p.skyEntry) {
-          worldWaves.binocular = binocularView(barEye?.pitch ?? me.lookPitch ?? me.pitch, nearZoom, focusFar, f.skin, reducedMotion?.matches);
+          worldWaves.binocular = binocularView(barEye?.pitch ?? me.lookPitch ?? me.pitch, nearZoom, focusFar, f.skin);
           if (lensNow) lensNow.binocular = worldWaves.binocular;
         }
         const style = hairStyle(handle);

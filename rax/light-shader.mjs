@@ -6,7 +6,7 @@ layout(location=0) in vec4 bounds;
 layout(location=1) in vec4 start;
 layout(location=2) in vec4 end;
 layout(location=3) in vec4 ink;
-uniform vec4 camera;
+uniform vec4 camera, cone;
 uniform vec3 detail;
 out vec2 tangentRay;
 flat out vec4 a, b, tint;
@@ -14,12 +14,15 @@ void main() {
   vec2 corner=vec2(gl_VertexID & 1,gl_VertexID >> 1);
   tangentRay=mix(bounds.xy,bounds.zw,corner);
   gl_Position=vec4((tangentRay*camera.xy+camera.zw-detail.xy)*detail.z,0.,1.);
-  a=start; b=end; tint=ink;
+  tangentRay+=cone.zw-vec2(cone.x*cone.y,0.);
+  a=start; a.x-=cone.x;
+  b=end; b.x-=cone.x;
+  tint=ink;
 }`;
 
 const vertexWGSL=`
 // Same prefix as the world's Layer uniform.
-struct Camera { zoom:f32, metal:f32, scale:vec2f, up:vec3f, shiftX:f32, lamp:vec3f, shiftY:f32, sky:vec4f, center:vec2f }
+struct Camera { zoom:f32, metal:f32, scale:vec2f, up:vec3f, shiftX:f32, lamp:vec3f, shiftY:f32, sky:vec4f, center:vec2f, pad:vec2f, cone:vec4f }
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var worldMask: texture_2d<f32>;
 struct Light {
@@ -34,7 +37,9 @@ struct Light {
   let corner=vec2f(f32(i & 1u),f32(i >> 1u));
   let p=mix(bounds.xy,bounds.zw,corner);
   let uv=p*camera.scale+vec2f(camera.shiftX,camera.shiftY);
-  return Light(vec4f((uv-camera.center)*camera.zoom,0.,1.),p,a,b,tint);
+  let offset=vec4f(camera.cone.x,0.,0.,0.);
+  let ray=p+camera.cone.zw-vec2f(camera.cone.x*camera.cone.y,0.);
+  return Light(vec4f((uv-camera.center)*camera.zoom,0.,1.),ray,a-offset,b-offset,tint);
 }`;
 
 // The radial cross-section of three box blurs has a closed form. Use
@@ -46,6 +51,7 @@ function shader(wgsl) {
   const header=wgsl? vertexWGSL : `#version 300 es
 precision highp float;
 uniform highp sampler2D worldMask;
+uniform vec4 cone;
 in vec2 tangentRay;
 flat in vec4 a,b,tint;
 out vec4 color;`;
@@ -76,7 +82,8 @@ out vec4 color;`;
     // Intersect the ray with the volume, then integrate only as far as
     // the nearest surface. A rider can pass between a bulb and the eye.
     ${f} g=mask.g+mask.a/255.;
-    ${f} surface=1./max(2.*g*g*ray.z,1e-6);
+    ${f} range=${wgsl?'select(2.,20.,camera.cone.x!=0.)':'cone.x==0. ? 2. : 20.'};
+    ${f} surface=1./max(range*g*g*ray.z,1e-6);
     if (tint.w>3.5 && tint.w<4.5) {
       // Point lights colour the actual surface, including behind the
       // source and when the camera is inside the light's radius.

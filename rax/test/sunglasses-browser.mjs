@@ -23,13 +23,14 @@ function sample({data,width,height},x0,y0,x1,y1) {
   }
   return sum.map(v=>v/n);
 }
-// Sample in the original 16:10 view, centred inside the resized canvas.
+// Sample the same ray on the short-axis camera after a resize. Tall
+// screens crop the temples. Wide ones see past both pairs of hinge pins.
 function frameInk(image,x,y) {
-  const {width,height}=image, unit=Math.min(width/16,height/10);
-  const w=16*unit/width, h=10*unit/height;
+  const {width,height}=image, unit=Math.min(width,height);
+  const w=unit/width, h=unit/height;
   return Math.max(...sample(image,.5+(x-.004)*w,.5+(y-.004)*h,.5+(x+.004)*w,.5+(y+.004)*h));
 }
-const bridge=image=>frameInk(image,0,-.426);
+const brow=image=>frameInk(image,0,-.478);
 const sky=image=>sample(image,.41,.17,.59,.27);
 
 const backend=process.env.RAX_LENS_BACKEND || 'webgl2', gpu=backend==='webgpu';
@@ -107,11 +108,11 @@ try {
   const [r,g]=sky(rose), [cr,cg,cb]=sky(clear), [br,,bb]=sky(blue);
   assert.ok(r-g>cr-cg+22,'rose warms the world');
   assert.ok(bb-br>cb-cr+22,'blue cools the world');
-  assert.ok(bridge(rose)<70 && bridge(blue)<70 && bridge(clear)>100,'the bridge disappears on removal');
+  assert.ok(brow(rose)<110 && brow(blue)<110 && brow(clear)>145,'the brow disappears on removal');
   for(const name of ['yellow','orange','dark']) {
     await wear(name);
     const image=await shoot(name);
-    assert.ok(bridge(image)<70);
+    assert.ok(brow(image)<110);
     const [red,green,b]=sky(image);
     if(name==='dark') assert.ok(red+green+b<.83*(cr+cg+cb));
     else assert.ok(red-b>cr-cb+18);
@@ -119,17 +120,18 @@ try {
   await wear('rose');
   await scrollCamera(page);
   await page.waitForFunction(()=>raxDebug().third && raxDebug().deviceProgress>.9);
-  assert.ok(bridge(await shoot('third'))>85,'the drone has no sunglasses');
+  assert.ok(brow(await shoot('third'))>145,'the drone has no sunglasses');
   await scrollCamera(page,false);
   await page.waitForFunction(()=>!raxDebug().third && raxDebug().deviceProgress<.01);
   await page.evaluate(()=>raxLook({yaw:54,pitch:5}));
-  assert.ok(bridge(await shoot('turn'))<70);
+  assert.ok(brow(await shoot('turn'))<110);
   // Use the full 480-column software grid so the status strip clears the brow.
   for(const [name,width,height] of [['portrait',410,820],['square',640,640],['wide',1440,540],['restored',1120,700]]) {
     await page.setViewportSize({width,height});
     const image=await shoot(name);
-    assert.ok(bridge(image)<70 && frameInk(image,0,.319)<70,name+' brow and nose');
-    assert.ok(frameInk(image,-.486,0)<70 && frameInk(image,.486,0)<70,name+' left and right rims');
+    assert.ok(frameInk(image,0,-.468)<125 && frameInk(image,0,.48)<85,name+' brow and lower rims');
+    if (name==='wide') assert.ok(frameInk(image,-.825,0)<80 && frameInk(image,.825,0)<80,'both temples');
+    if (name==='portrait') assert.ok(frameInk(image,0,-.63)>150,'clear sky above the brow');
   }
   console.log(backend,'saved pair, five tints, removal, drone, turn and frame proportions after resize passed');
 } finally {

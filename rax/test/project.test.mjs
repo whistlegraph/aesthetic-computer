@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Projector, LOOK_FOV, LOOK_LENS, screen } from '../project.mjs';
+import { eyeCones } from '../binocular.mjs';
 import { NEAR } from '../planet.mjs';
 import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
 
@@ -21,6 +22,24 @@ test('projection keeps rightward movement on the camera right and preserves dept
   assert.ok(scene.vertices[20] > near);
   assert.ok(near > 0 && near < 1);
 });
+test('a near triangle still visible to one eye survives camera culling', () => {
+  for (const card of [true,false]) for (const side of [1,-1]) {
+    const {scene,p}=setup();
+    p.card=card;
+    const corner=triangle([side*.51,0,.5],[side*.52,.02,.5],[side*.52,0,.5]);
+    p.draw(corner);
+    assert.equal(scene.triangleCount,0);
+    p.setEyeCones(eyeCones(8));
+    p.draw(corner);
+    assert.equal(scene.triangleCount,1);
+    p.draw(corner,side*.5,0,0);
+    assert.equal(scene.triangleCount,1,'cull beyond both eyes');
+    p.camera({x:0,y:0,z:0},{x:0,y:0,z:1},1);
+    p.draw(corner);
+    assert.equal(scene.triangleCount,1,'independent camera resets the field');
+  }
+});
+
 test('HUD ranges merge adjacent overlays and stop at world triangles and the frame budget', () => {
   const { scene, p } = setup(5);
   const face = triangle([0, 0, 0], [1, 0, 0], [0, 1, 0]);

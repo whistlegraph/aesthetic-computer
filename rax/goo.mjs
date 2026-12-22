@@ -46,10 +46,12 @@ export class GooPass {
     if (z1 <= z0) return true;
     const sx = p.sx * (p.stretch || 1), sy = p.sy * (p.stretch || 1);
     const tx = p.shiftX || 0, ty = p.shiftY || 0;
-    const left = Math.max(-1, tx + sx * x0 / (x0 < 0 ? z0 : z1));
-    const right = Math.min(1, tx + sx * x1 / (x1 > 0 ? z0 : z1));
-    const bottom = Math.max(-1, ty + sy * y0 / (y0 < 0 ? z0 : z1));
-    const top = Math.min(1, ty + sy * y1 / (y1 > 0 ? z0 : z1));
+    const eyes = p.eyeBounds;
+    const margin = eyes ? eyes.gap/z0 + eyes.turn : 0;
+    const left = Math.max(-1, tx - sx*margin + sx * x0 / (x0 < 0 ? z0 : z1));
+    const right = Math.min(1, tx + sx*margin + sx * x1 / (x1 > 0 ? z0 : z1));
+    const bottom = Math.max(-1, ty - sy*margin + sy * y0 / (y0 < 0 ? z0 : z1));
+    const top = Math.min(1, ty + sy*margin + sy * y1 / (y1 > 0 ? z0 : z1));
     if (left >= right || bottom >= top) return true;
     const area = (right-left)*(top-bottom) / 4;
     if (this.area + area > 3) return false;
@@ -239,13 +241,13 @@ struct GooPixel {
 // For the marquee a near miss supplies a soft rim. The world path
 // still discards every miss, including the pixels behind a portal.
 struct GooTrace { travel: f32, gap: f32 }
-fn gooTrace(id: u32, ray: vec3f, halo: bool) -> GooTrace {
+fn gooTrace(id: u32, origin:vec3f, ray: vec3f, halo: bool) -> GooTrace {
   let span = fields[id].span;
   var travel = span.x / ray.z;
   let end = span.y / ray.z;
   var closest = GooTrace(0., 1e6);
   for (var step = 0; step < 56 && travel <= end; step++) {
-    let d = abs(gooSample(id, ray * travel, false).distance);
+    let d = abs(gooSample(id, origin + ray * travel, false).distance);
     if (d < max(.00004, travel * .00018)) { return GooTrace(travel, 0.); }
     if (halo && d < closest.gap) { closest = GooTrace(travel, d); }
     travel += d;
@@ -268,7 +270,7 @@ fn gooWorldAt(at: vec2f) -> vec3f {
 }
 @fragment fn gooHudFragment(in: GooRay) -> @location(0) vec4f {
   let ray = normalize(in.ray);
-  let trace = gooTrace(in.id, ray, true);
+  let trace = gooTrace(in.id, vec3f(0.), ray, true);
   let reach = fields[in.id].span.z;
   if (trace.gap >= reach) { discard; }
   let p = ray * trace.travel;
@@ -290,21 +292,22 @@ fn gooWorldAt(at: vec2f) -> vec3f {
 }
 @fragment fn gooFragment(in: GooRay) -> GooPixel {
   let id = in.id;
-  let ray = normalize(in.ray);
-  let trace = gooTrace(id, ray, false);
+  let origin = vec3f(layer.cone.x,0.,0.);
+  let ray = normalize(in.ray + vec3f(layer.cone.zw-vec2f(layer.cone.x*layer.cone.y,0.),0.));
+  let trace = gooTrace(id, origin, ray, false);
   if (trace.gap > 0.) { discard; }
-  let p = ray * trace.travel;
+  let p = origin + ray * trace.travel;
   let style = fields[id].style;
   let invZ = 1. / p.z;
   if (style.w > 0. && layer.portalHead.w > 0.) {
     let camera = fields[id].camera;
-    if (throughPortal(in.ray.xy * camera.xy + camera.zw, invZ)) { discard; }
+    if (throughPortal(p.xy * invZ * camera.xy + camera.zw, invZ)) { discard; }
   }
   let color = gooSurface(gooSample(id, p, true), p, style.z, layer.lamp);
   let range = fields[id].depth;
   var depth = range.x - range.y * invZ;
   if (p.z > style.x) { depth = select(${SHARE}, range.z - range.w * invZ, p.z >= style.y); }
-  let nv = sqrt(clamp(invZ * .5, 0., 1.));
+  let nv = sqrt(clamp(invZ * select(.5,.05,layer.cone.x!=0.), 0., 1.));
   let high = floor(nv * 255.) / 255.;
   return GooPixel(vec4f(color, 1.), vec4f(0., high, 0., (nv-high)*255.), depth * .5 + .5);
 }`;

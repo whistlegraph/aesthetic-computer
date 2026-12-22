@@ -978,12 +978,15 @@ Life changes snap only when the body really was set down elsewhere.
 `paint.mjs` builds solid-color models and geometry from the shared Oskiewar
 5x7 block font. `project.mjs` clips faces at the near plane and projects them
 into the shared triangle stream. The GPU hosts add textures, material shading and lens effects.
-Look down in first person to see your body past the soft edges of your nose.
-The lens projects both eyes through the wide field of view. Close objects
-separate slightly in the periphery while the aim point stays clear. Your
-pupils turn inward in the portrait and reflections. Zooming in fades the
-effect out. Reduced motion keeps nearby objects single. These visual
-effects leave collision and hit detection unchanged.
+In first person, two eyes 64 mm apart look at the same point under the
+crosshair. Each draws the room with its own depth test, so you can see
+around narrow objects. The eyes follow turns and steps at slightly different
+rates and settle together. Each looks through its own sunglass lens when
+you wear a pair. Rotating the screen changes how much of the frames you see
+while preserving their proportions. Look down to see your body past the
+soft edges of your nose. Zoom eases back to a single view. Reduced motion
+keeps it steady. The HUD draws once and hit detection uses the original
+sightline.
 
 The bowl and walkway share a 1472 × 1472 paint texture. The court keeps
 its original 36.57 pixels per metre. On each conical band, `bowl-surface.mjs`

@@ -2,8 +2,8 @@ import { returnShader, seaVertexShader, seaWireShader } from './sea-return.mjs';
 import { lensScales } from './screen-lod.mjs';
 import { rocketWaveShader } from './rocket-wave.mjs';
 import { gradeShader } from './lens-grade.mjs';
+import { eyePasses, fusionShader, fusionParams, eyeVertexWGSL } from './eye-fusion.mjs';
 import { binocularShader } from './binocular.mjs';
-import { sunglassShader } from './sunglass-lens.mjs';
 import { blueprintInk, outlineShader } from './outline.mjs';
 import { strokeWGSL } from './hud-strokes.mjs';
 // 🔭 The lens, done to the finished picture on the card.
@@ -54,7 +54,7 @@ export const TEXTURE_SIZE = 256, TEXTURE_LAYERS = 64;
 // (zoom: 1 for the whole picture; for the middle one, drawn larger, how many times.)
 const world = `
 // ✨ (After zoom, what metal shines by; see metallic. metal: the texture layer that is metal this frame, -1 for none. scale, shift: a place in the picture is a tangent off the eye's line times scale, plus shift. up, lamp: the world's up and the way to the sun or moon, as the eye has them (x right, y up, z ahead). sky: its colour, and in its fourth number how strong the lamp is.)
-struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, blueprint: f32, seaBend: f32, glassCrop: vec4f, seaEye: vec4f, washMix: f32, paperLens: f32, paperEdge: vec2f, flakeTime: f32, midnight: f32, gameLight: f32, goalWave: f32, ballLight: vec4f, paintFx: array<vec4f,${PAINT_VECTORS}>, soft: vec4f, stones: array<vec4f,${STONE_VECTORS}>, blackout: array<vec4f,${BEAM_SLOTS}> }
+struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, cone: vec4f, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, blueprint: f32, seaBend: f32, glassCrop: vec4f, seaEye: vec4f, washMix: f32, paperLens: f32, paperEdge: vec2f, flakeTime: f32, midnight: f32, gameLight: f32, goalWave: f32, ballLight: vec4f, paintFx: array<vec4f,${PAINT_VECTORS}>, soft: vec4f, stones: array<vec4f,${STONE_VECTORS}>, blackout: array<vec4f,${BEAM_SLOTS}> }
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var pixel: sampler;
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
@@ -69,11 +69,12 @@ struct Scales { each: array<vec4f, ${TEXTURE_LAYERS}> }
 @group(0) @binding(10) var portalPicture: texture_2d<f32>;
 struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f, @location(1) tex: vec4f, @location(2) at: vec2f, @location(3) edge: vec3f, @location(4) wave: f32 }
 ${seaVertexShader(true)}
+${eyeVertexWGSL}
 @vertex fn vertex(@builtin(vertex_index) id: u32, @location(0) position: vec3f, @location(1) color: vec3f, @location(2) tex: vec4f) -> Vertex {
   var out: Vertex;
   let bent = bendSea(position.xy, tex);
   out.wave = bent.z;
-  out.position = vec4f((bent.xy - layer.detailCenter) * layer.zoom, position.z * .5 + .5, 1.);
+  out.position = vec4f((projectEye(bent.xy, tex.z) - layer.detailCenter) * layer.zoom, position.z * .5 + .5, 1.);
   if (position.z < -.5) { out.position = vec4f(2., 2., 2., 1.); } // the HUD's: not in the world's picture
   out.color = color;
   out.tex = tex;
@@ -264,7 +265,7 @@ ${stoneShader(true)}
     if (out.color.a <= 0.) { discard; }
     // Fire emits through the haze. Cool smoke and spray still take the sky tint.
     out.screen.r = step(.06, out.color.r - out.color.b);
-    let nv = sqrt(clamp(in.tex.z * .5, 0., 1.));
+    let nv = sqrt(clamp(in.tex.z * select(.5,.05,layer.cone.x!=0.), 0., 1.));
     out.screen.g = floor(nv * 255.) / 255.;
     out.screen.a = (nv - out.screen.g) * 255.;
     return out;
@@ -439,7 +440,7 @@ ${stoneShader(true)}
   }
   if (out.screen.b == 0. && (in.tex.w == ${OCEAN_SURFACE}. || in.tex.w == ${GLASS_SURFACE}.)) { out.screen.b = .08; }
   // 🌫️ How near, in two bytes: the root in the green and the rest of it in the fourth. In one byte the far land came in steps, and the air drew them as stripes (2026-11-30).
-  let nv = sqrt(clamp(in.tex.z * .5, 0., 1.));
+  let nv = sqrt(clamp(in.tex.z * select(.5,.05,layer.cone.x!=0.), 0., 1.));
   out.screen.g = floor(nv * 255.) / 255.;
   out.screen.a = (nv - out.screen.g) * 255.;
   out.color = vec4f(c, pictureAlpha);
@@ -486,6 +487,11 @@ ${stoneShader(true)}
   return out;
 }
 // 🌑 Where a shadow falls the picture's fourth number is put out (it is 1 everywhere else); the lens darkens by it.
+// The stencil cover belongs to the whole attachment. Never project
+// it from a pupil using a world triangle's UV buffer.
+@vertex fn cover(@location(0) p:vec3f) -> @builtin(position) vec4f {
+  return vec4f(p.xy, p.z*.5+.5, 1.);
+}
 @fragment fn shaded() -> Painted { var out: Painted; out.color = vec4f(0.); out.screen = vec4f(0.); return out; }`;
 const hud = `
 struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
@@ -506,7 +512,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // Coordinates and widths are in the 320 × 200 reference view. Depth is
 // internal to the eye. The world depth buffer only affects visibility.
 const FLOW_DT = 1/120, DRAG = .5;
-const LENS_BYTES = 624, MAX_POINTS = 12, STRAND_FLOATS = (2+MAX_POINTS)*4;
+const LENS_BYTES = 592, MAX_POINTS = 12, STRAND_FLOATS = (2+MAX_POINTS)*4;
 const FLOATERS = [
   // opacity, depth, depth change end to end, flexibility, [x,y,radius]...
   [.86,.24,.16,.84,[[39,53,.55],[42,55,1],[43,59,1.4],[42,62,1.2],[39,63,1.1],
@@ -655,7 +661,7 @@ export class FloaterDrift {
 
 const LENS = `
 struct Floater { bounds: vec4f, info: vec4f, points: array<vec4f,${MAX_POINTS}> }
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, firstPerson: f32, crossing: vec4f, pulse: vec2f, sun: f32, foveated: f32, rocketWaves: array<vec4f, 2>, skin: vec4f, eyes: vec4f, shadeTint: vec4f, shadeFit: vec4f, shadeWash: vec4f, fibres: array<Floater,${FLOATERS.length}> }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, firstPerson: f32, crossing: vec4f, pulse: vec2f, sun: f32, foveated: f32, rocketWaves: array<vec4f, 2>, skin: vec4f, eyes: vec4f, shadeFit: vec4f, fibres: array<Floater,${FLOATERS.length}> }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -666,7 +672,6 @@ struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dit
 @group(0) @binding(7) var atmosphere: sampler;
 @group(0) @binding(8) var undertow: texture_2d<f32>;
 @group(0) @binding(9) var filmMap: texture_2d<f32>;
-@group(0) @binding(10) var shadeFace: texture_2d<f32>;
 fn filament(q:vec2f,k:u32)->f32 {
   let box=u.fibres[k].bounds;
   if(any(q<box.xy)||any(q>box.zw)){return 0.;}
@@ -791,7 +796,7 @@ fn filmBlur(at: vec2f, px: vec2f, within: bool, depth: f32) -> vec3f {
   return mix(back / nb, front / max(nf, 1e-4), clamp(nf / f32(taps), 0., 1.));
 }
 // 🎥 glide: how the eye's own travel moves what is here, for each unit of nearness (the fragment's, from u.slide).
-fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, rayRadius: f32, glide: vec2f, glasses: vec3f) -> vec3f {
+fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f, glasses: f32) -> vec3f {
   // Tighten the blend between enlarged world texels. The cubic stays
   // between its neighbors and uses the original single color sample.
   // Keep depth, the shutter and the HUD on their original coordinates.
@@ -809,7 +814,7 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, rayRadius: f32, glide: vec
   // (What is near the thing looked at is as sharp as it is: only past a band round the focus does a thing begin to soften. And the picture softens toward its edges whatever is there, as an eye's does. 2026-11-28: it had no band and everything but the one distance was soft.)
   let surface = maskAt(at, within, nearest);
   let depth = inverseZ(surface);
-  let gaze = max(sightline(rim), sunglassFocus(glasses,depth));
+  let gaze = max(sightline(rim), glasses*(.98-.42*smoothstep(.10,.50,abs(depth-u.focus))));
   // 🎥 The smear is the turn and the travel both, each thing by its own distance (2026-12-03, @jeffrey: "especially in 3rd person id say motion blur is less convincing"): a far thing moves on the screen by the turn alone, a near one by the travel too, so a camera swung round the body (u.pivot metres off) leaves the body still and streaks what is past it. What stands at the body's distance goes with it (the body, and a run's own motion, are carried), and what is nearer than a metre or so is the hands, carried with the eye, so they are not smeared by the turn either. The whole is held to u.reach pixels of the screen, however far in the lens is.
   let carried = 1. - smoothstep(1., 1.6, depth);
   let held = select(1., smoothstep(.1, .4, abs(1. - depth * u.pivot)), u.pivot > 0.);
@@ -876,15 +881,13 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, rayRadius: f32, glide: vec
     let gain = .68 * acuity * (1. - smoothstep(.09, .24, abs(high)));
     c += vec3f(clamp(high, -.055, .055) * gain) * n;
   }
-  let spread = select(0., eyeSpread(depth, rayRadius) / select(1., max(.0001, u.fovea), within), eye);
-  if (travel > .35 || aperture > .4 || spread > 0.) {
+  if (travel > .35 || aperture > .4) {
     let budget = select(12, 8, travel > .35);
     // The in-focus footprint already used four samples. Keep that budget.
     let taps = select(max(4, select(budget, 6, u.worldGlass > .5) - 2 * i32(u.qualityLevel)), 4, fine);
     for (var i = 0; i < taps; i++) {
       let t = (f32(i) + .5) / f32(taps);
       var sampleAt = at + turn * t;
-      sampleAt.x += select(spread, -spread, (i & 1) == 1);
       if (aperture > .4) {
         if (u.worldGlass > .5) {
           sampleAt += lensTap(i, eye && taps == 6) * aperture * px;
@@ -986,7 +989,6 @@ fn spill(at: vec2f, px: vec2f, within: bool) -> vec3f {
 }
 ${gradeShader(true)}
 ${binocularShader(true)}
-${sunglassShader(true)}
 ${rocketWaveShader(true)}
 ${dropletShader(true)}
 struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @location(1) @interpolate(flat) capture: u32 }
@@ -1027,11 +1029,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   if (u.blueprint > .5) {
     return vec4f(look(.5 + ndc*vec2f(.5,-.5), false), 1.);
   }
-  var glasses = vec3f(0.);
-  if (u.shadeTint.a > 0.) {
-    glasses = sunglassFrame(screen);
-    ndc *= 1. - .017*u.shadeFit.w*smoothstep(-.19,-.02,glasses.z)*(1.-smoothstep(.0,.06,glasses.z));
-  }
+  let glasses = u.shadeFit.w*(1.-smoothstep(.56,1.14,t));
   var drops = vec4f(0.);
   var film = vec4f(0.);
   if (u.spray.y > 0.) {
@@ -1217,11 +1215,11 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
     rgb = mix(rgb,outlineInk(base,dark),coverage);
     if (masked(p, within) > .5) { rgb = base; }
   } else {
-    rgb = soft(select(farBent, sharpBent, within), px0, within, length(in.at), t, glide, glasses);
+    rgb = soft(select(farBent, sharpBent, within), px0, within, length(in.at), glide, glasses);
     if (within && detail < 1.) {
       var wideColor: vec3f;
-      if (u.foveated > .5 && u.qualityLevel >= 2. && u.shadeTint.a == 0.) { wideColor = glassLook(farBent,false); }
-      else { wideColor = soft(farBent, farWidth, false, length(in.at), t, glide, glasses); }
+      if (u.foveated > .5 && u.qualityLevel >= 2. && u.shadeFit.w == 0.) { wideColor = glassLook(farBent,false); }
+      else { wideColor = soft(farBent, farWidth, false, length(in.at), glide, glasses); }
       rgb = mix(wideColor, rgb, detail);
     }
     // 💡 A lamp (u.lamp: where it is in the eye's own metres, how far it reaches; u.lampColor: its colour and strength): each visible surface lit by how near it is, so it falls on the floor and on whoever walks under it, every frame (2026-12-05, @jeffrey: "can we add dynamic light / a spot light or lamp light on the disk?").
@@ -1382,7 +1380,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   if (worldGrade > 0. && u.dither == 0.) {
     rgb += vec3f(worldGrade * printNoise(in.position.xy, slope));
   }
-  if (u.shadeTint.a > 0.) { rgb = throughGlass(rgb,glasses); }
   return vec4f(rgb,1.);
 }`;
 
@@ -1493,7 +1490,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const worldModule = device.createShaderModule({ code: world }), hudModule = device.createShaderModule({ code: hud }), lensModule = device.createShaderModule({ code: LENS + strokeWGSL });
     const fragment = GPUShaderStage.FRAGMENT;
     const lensBindings = device.createBindGroupLayout({entries:[
-      ...[0,3,5,6,8,9,10].map(binding=>({binding,visibility:fragment,texture:{}})),
+      ...[0,3,5,6,8,9].map(binding=>({binding,visibility:fragment,texture:{}})),
       ...[1,4,7].map(binding=>({binding,visibility:fragment,sampler:{}})),
       {binding:2,visibility:fragment,buffer:{type:'uniform'}},
     ]});
@@ -1502,7 +1499,10 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       layout: lensLayout, vertex: { module: lensModule, entryPoint: 'vertex' }, fragment: { module: lensModule, entryPoint: 'fragment', targets: [{ format: target }] },
       primitive, depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'always' },
     });
+    const fusion = device.createShaderModule({code:fusionShader(true)});
     const made = [
+      device.createRenderPipelineAsync({ layout:'auto', primitive, vertex:{module:fusion,entryPoint:'vertex'},
+        fragment:{module:fusion,entryPoint:'fragment',targets:[{format},{format:MASK}]} }),
       device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: worldModule, entryPoint: 'vertex', buffers: worldBuffers }, fragment: { module: worldModule, entryPoint: 'fragment', targets: [{ format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }, { format: MASK }] }, primitive, depthStencil: depth }),
       device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: hudModule, entryPoint: 'vertex', buffers }, fragment: { module: hudModule, entryPoint: 'fragment', targets: [{ format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }] }, primitive, depthStencil: depth }),
       device.createRenderPipelineAsync(lensPipeline(format)),
@@ -1525,7 +1525,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       // The shade: one triangle over the picture, marking it wherever the count is not zero.
       const inside = { compare: 'not-equal', failOp: 'keep', passOp: 'keep', depthFailOp: 'keep' };
       made.push(device.createRenderPipelineAsync({
-        layout: 'auto', vertex: { module: worldModule, entryPoint: 'vertex', buffers: worldBuffers }, fragment: { module: worldModule, entryPoint: 'shaded', targets: [{ format, writeMask: GPUColorWrite.ALPHA }, { format: MASK, writeMask: 0 }] }, primitive,
+        layout: 'auto', vertex: { module: worldModule, entryPoint: 'cover', buffers }, fragment: { module: worldModule, entryPoint: 'shaded', targets: [{ format, writeMask: GPUColorWrite.ALPHA }, { format: MASK, writeMask: 0 }] }, primitive,
         depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'less', stencilFront: inside, stencilBack: inside, stencilWriteMask: 0 },
       }));
     }
@@ -1540,7 +1540,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       fragment:{module:light,entryPoint:'fragment',targets:[{format,
         blend:{color:{srcFactor:'one',dstFactor:'one'},alpha:{srcFactor:'zero',dstFactor:'one'}}}]},
     });
-    this.ready = Promise.all([this.ready, volumes, ...made]).then(([, lightPipe, worldPipe, hudPipe, lensPipe, gooPipe, gooHudPipe, solidPipe, markPipe]) => {
+    this.ready = Promise.all([this.ready, volumes, ...made]).then(([, lightPipe, fusionPipe, worldPipe, hudPipe, lensPipe, gooPipe, gooHudPipe, solidPipe, markPipe]) => {
+      this.fusionPipe = fusionPipe;
       this.lightPipe=lightPipe;
       this.gooPipe = gooPipe; this.gooHudPipe = gooHudPipe;
       this.worldPipe = worldPipe; this.hudPipe = hudPipe; this.lensPipe = lensPipe; this.solidPipe = solidPipe || null; this.markPipe = markPipe || null;
@@ -1598,8 +1599,13 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // Two pictures of the world: the whole of it, and its middle larger.
     this.undertow = null;
     this.drift = new FloaterDrift();
-    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 272 + (PAINT_VECTORS+STONE_VECTORS+BEAM_SLOTS)*16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
-    if (!this.isReplayTarget) this.scene.goo = new GooPass(device, this.gooPipe, this.layers, this.gooHudPipe);
+    const camera = () => ({zoom: device.createBuffer({
+      size: 288 + (PAINT_VECTORS+STONE_VECTORS+BEAM_SLOTS)*16,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    })});
+    this.layers = [camera(), camera()];
+    this.cameras = [...this.layers, camera(), camera()];
+    if (!this.isReplayTarget) this.scene.goo = new GooPass(device, this.gooPipe, this.cameras, this.gooHudPipe);
     this.bindWorldLayers();
   }
   attachResident(pipe) {
@@ -1609,14 +1615,13 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.bindWorldLayers();
   }
   bindWorldLayers() {
-    const {device,worldPipe,markPipe,solidPipe} = this;
+    const {device,worldPipe,solidPipe} = this;
     const mirror = !this.isReplayTarget && this.mirrorView || this.noMirror;
-    for (const layer of this.layers) {
+    for (const layer of this.cameras) {
       const pictured = [{binding:7,resource:{buffer:this.deckBuffer}},{binding:6,resource:this.deckPaintView},{binding:5,resource:this.bowlView},{binding:4,resource:mirror}, { binding: 1, resource: this.pixel }, { binding: 2, resource: this.picturesView }, { binding: 3, resource: { buffer: this.scaleBuffer } }];
       pictured.push({binding:8,resource:this.glowView},{binding:9,resource:this.smooth});
       pictured.push({binding:10,resource:!this.isReplayTarget && this.portalView || this.noMirror});
       layer.world = device.createBindGroup({ layout: worldPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] });
-      layer.mark = markPipe ? device.createBindGroup({ layout: markPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }] }) : null;
       layer.solid = solidPipe ? device.createBindGroup({ layout: solidPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
       layer.resident = this.resident ? device.createBindGroup({ layout: this.residentPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
     }
@@ -1630,7 +1635,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // device queue and finish submitting before the other view begins its frame.
     const camera = Object.create(LensScene3D.prototype);
     for (const key of ['device', 'format', 'depthFormat', 'shadows', 'glaze', 'optics', 'worldPipe', 'hudPipe',
-      'lensPipe', 'lightPipe', 'gooPipe', 'gooHudPipe', 'strokePipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
+      'lensPipe', 'fusionPipe', 'lightPipe', 'gooPipe', 'gooHudPipe', 'strokePipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
       camera[key] = this[key];
     camera.canvas = canvas;
     camera.scene = new this.scene.constructor({ maxTriangles: this.scene.maxTriangles });
@@ -1718,29 +1723,62 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     };
   }
   // The textures the world is drawn into, each with its own depth: made again when a size changes.
-  room(sizes, smooth) {
-    const max = this.device.limits.maxTextureDimension2D;
+  releasePictures(layer) {
+    layer.picture?.destroy();
+    layer.mask?.destroy();
+    layer.depth?.destroy();
+    if (layer.eyes) {
+      for (const eye of layer.eyes) this.releasePictures(eye);
+      layer.pair.destroy();
+      layer.eyes = layer.fusion = null;
+    }
+  }
+  target(layer, size) {
+    const attachment = format => this.device.createTexture({size, format,
+      usage:GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING});
+    layer.picture = attachment(this.format);
+    layer.view = layer.picture.createView();
+    layer.mask = attachment(MASK);
+    layer.maskView = layer.mask.createView();
+    layer.light = null;
+    return layer;
+  }
+  room(sizes, smooth, stereo) {
+    const {device} = this;
+    const max = device.limits.maxTextureDimension2D;
     let changed = false;
     this.layers.forEach((layer, n) => {
       const w = Math.min(max, Math.max(1, Math.round(this.canvas.width * sizes[n]))), h = Math.min(max, Math.max(1, Math.round(this.canvas.height * sizes[n])));
-      if (layer.picture && layer.picture.width === w && layer.picture.height === h) return;
-      changed = true;
-      layer.picture?.destroy(); layer.depth?.destroy(); layer.mask?.destroy();
-      layer.picture = this.device.createTexture({ size: [w, h], format: this.format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-      layer.depth = this.device.createTexture({ size: [w, h], format: this.depthFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT });
-      layer.mask = this.device.createTexture({ size: [w, h], format: MASK, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }); // 📺 where the screens are
-      layer.maskView = layer.mask.createView();
-      layer.light=null;
-      layer.view = layer.picture.createView();
-      layer.depthView = layer.depth.createView();
+      if (layer.picture?.width !== w || layer.picture.height !== h) {
+        changed = true;
+        this.releasePictures(layer);
+        this.target(layer, [w,h]);
+        layer.depth = device.createTexture({size:[w,h], format:this.depthFormat, usage:GPUTextureUsage.RENDER_ATTACHMENT});
+        layer.depthView = layer.depth.createView();
+      }
+      if (stereo && !layer.eyes) {
+        layer.eyes = [0,1].map(() => this.target({}, [w,h]));
+        layer.pair = device.createBuffer({size:112, usage:GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+      }
+      if (stereo && (!layer.fusion || layer.face !== this.shadeFace || layer.mono !== (stereo.length === 1))) {
+        layer.face = this.shadeFace;
+        layer.mono = stereo.length === 1;
+        const left = layer.eyes[0], right = layer.mono ? left : layer.eyes[1];
+        layer.fusion = device.createBindGroup({layout:this.fusionPipe.getBindGroupLayout(0), entries:[
+          {binding:0,resource:{buffer:layer.pair}},
+          {binding:1,resource:left.view}, {binding:2,resource:right.view},
+          {binding:3,resource:left.maskView}, {binding:4,resource:right.maskView},
+          {binding:5,resource:this.smooth}, {binding:6,resource:this.sampler},
+          {binding:7,resource:this.shadeFace?.createView() || left.view},
+        ]});
+      }
     });
     if (changed || !this.bind || this.bindSmooth !== smooth || this.boundSea !== this.undertow) {
       this.bind = this.device.createBindGroup({ layout: this.lensPipe.getBindGroupLayout(0), entries: [
         { binding: 0, resource: this.layers[0].view }, { binding: 1, resource: smooth ? this.smooth : this.sampler }, { binding: 2, resource: { buffer: this.uniform } }, { binding: 3, resource: this.layers[1].view }, { binding: 4, resource: this.sampler },
         { binding: 5, resource: this.layers[0].maskView }, { binding: 6, resource: this.layers[1].maskView }, { binding: 7, resource: this.smooth },
         { binding: 8, resource: this.undertow?.view || this.layers[0].view },
-        { binding: 9, resource: this.filmMap?.createView() || this.layers[0].view },
-        { binding: 10, resource: this.shadeFace?.createView() || this.layers[0].view }] });
+        { binding: 9, resource: this.filmMap?.createView() || this.layers[0].view }] });
     }
     this.boundSea = this.undertow;
     this.bindSmooth = smooth;
@@ -1774,7 +1812,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       }
       device.queue.writeTexture({texture:this.filmMap},rgba,{bytesPerRow:width*4},[width,height]);
     }
-    const shades = !worldOnly && l.firstPerson && l.shades;
+    const cones = !worldOnly && eyePasses(l);
+    const shades = cones && l.shades;
     const face = shades?.picture;
     if (face && (face !== this.shadeImage || face.version !== this.shadeVersion)) {
       const {width,height,rgba} = face;
@@ -1787,7 +1826,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       this.shadeImage=face;
       this.shadeVersion=face.version;
     }
-    this.room(sizes, aa > 1 || !!l.smooth);
+    this.room(sizes, aa > 1 || !!l.smooth, cones);
     this.worldPixels = { far: [this.layers[0].picture.width, this.layers[0].picture.height], middle: [this.layers[1].picture.width, this.layers[1].picture.height], fovea, center: l.detailCenter || [0, 0] }; // 🪡 (what the world was drawn at: view.mjs widens slivers to its pixels)
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
     const { worldCount, shadowFirst, hudFirst, hudCount } = uploadLensGeometry(scene, cast?.first ?? scene.triangleCount, hudRuns, worldOnly,
@@ -1802,14 +1841,23 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), l.poolTime || 0, ...(l.poolU || [0,0,0]), Number(!!l.blueprint), ...(l.poolF || [0,0,0]), l.radio?.innerRadius || 0, ...(l.poolBounds || [0,0,0,0]), l.spray ? 1/l.spray.width : 0, l.spray ? 1/l.spray.height : 0, Number(glass), Number(glass && !!l.firstPerson), this.undertow ? l.crossing : 0, Number(!l.still), Number(!!l.calmSea), l.flow || 0,
       l.pulse?.[0] || 0, l.pulse?.[1] || 0, l.floaterSun ?? .5, Number(!!core), ...(l.rocketWaves || [0,0,0,0,0,0,0,0]),
       ...(l.binocular?.skin || [0,0,0,0]), ...(l.binocular?.eyes || [0,0,0,0]),
-      ...(shades?.tint || [0,0,0,0]), ...(shades?.fit || [0,0,0,0]), ...(shades?.wash || [0,0,0,0])])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
+      ...(shades?.fit || [0,0,0,0])])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
     if (glass && l.grain > 0) device.queue.writeBuffer(this.uniform,LENS_BYTES,this.drift.step(l));
     if ((!l.blueprint || l.paperCorner) && deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const flakeTime = (l.time ?? performance.now()/1000) % 1000;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
-    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), l.blueprint ? Math.max(1, l.wire || 1) : 0, l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix, l.paperCorner?.[2] || 0, l.paperCorner?.[0] || 0, l.paperCorner?.[1] || 0, flakeTime, ...lights, ...this.bowlUploads.uniforms]));
-    if (fovea) device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([1 / fovea, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), l.blueprint ? Math.max(1, l.wire || 1) : 0, l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix, 0, 0, 0, flakeTime, ...lights, ...this.bowlUploads.uniforms]));
+    const packet = (zoom, center, paper) => new Float32Array([zoom, ...shine, ...center, Number(!!l.asleep), roofLayer, 0,0,0,0,
+      ...(m?.zenith || clear.slice(0,3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer,
+      ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight),
+      l.blueprint ? Math.max(1,l.wire || 1) : 0, l.seaBend || 0, ...glassCrop,
+      ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix,
+      paper?.[2] || 0, paper?.[0] || 0, paper?.[1] || 0, flakeTime, ...lights, ...this.bowlUploads.uniforms]);
+    const packets = [packet(1, [0,0], l.paperCorner)];
+    if (fovea) packets.push(packet(1/fovea, l.detailCenter || [0,0]));
+    const sun = LIT && lens && metal && !m && new Float32Array([...metal.up, metal.shift?.[0] || 0,
+      ...metal.lamp, metal.shift?.[1] || 0, clear[0], clear[1], clear[2], metal.power || 0]);
+    const soft = LIT && new Float32Array([...(softLayers || [-1,-1,-1]), 0]);
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     scene.goo?.upload();
     if (volumes?.count) {
@@ -1820,10 +1868,21 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const sheet = residents ? this.resident.sheetStart(hudRuns) : null;
     const encoder = device.createCommandEncoder();
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.
-    for (const layer of fovea ? this.layers : [this.layers[0]]) {
+    const draw = (layer, target, n, cone) => {
+      const buffer = layer.zoom;
+      packets[n].set(cone, 20);
+      device.queue.writeBuffer(buffer, 0, packets[n]);
+      if (sun) device.queue.writeBuffer(buffer, 16, sun);
+      if (soft) device.queue.writeBuffer(buffer, 272 + PAINT_VECTORS*16, soft);
+      device.queue.writeBuffer(buffer, 288 + PAINT_VECTORS*16, stones);
+      if (l.blackout || layer.hasBeam) {
+        device.queue.writeBuffer(buffer, 288 + (PAINT_VECTORS+STONE_VECTORS)*16, l.blackout || darkOff);
+        layer.hasBeam=!!l.blackout;
+      }
+
       const pass = encoder.beginRenderPass({
-        colorAttachments: [{ view: layer.view, clearValue: clear, loadOp: 'clear', storeOp: 'store' }, { view: layer.maskView, clearValue: [0, 0, 0, 0], loadOp: 'clear', storeOp: l.blueprint && !strokes ? 'discard' : 'store' }],
-        depthStencilAttachment: { view: layer.depthView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', ...stencil },
+        colorAttachments: [{ view: target.view, clearValue: clear, loadOp: 'clear', storeOp: 'store' }, { view: target.maskView, clearValue: [0, 0, 0, 0], loadOp: 'clear', storeOp: l.blueprint && !strokes ? 'discard' : 'store' }],
+        depthStencilAttachment: { view: this.layers[n].depthView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', ...stencil },
       });
       // 🧱 (The resident shapes first, the page's after: what is drawn over them, the see-through and the smoke, is still laid over what is there.)
       if (residents && layer.resident) { pass.setPipeline(this.residentPipe); pass.setBindGroup(0, layer.resident); this.resident.encode(pass); }
@@ -1844,19 +1903,35 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       }
       if (cast && this.solidPipe && this.markPipe) {
         pass.setPipeline(this.solidPipe); pass.setBindGroup(0, layer.solid); pass.setVertexBuffer(0, this.buffer); pass.setVertexBuffer(1, this.uvBuffer); pass.setStencilReference(0); pass.draw(cast.count * 3, 1, shadowFirst * 3);
-        pass.setPipeline(this.markPipe); pass.setBindGroup(0, layer.mark); pass.setVertexBuffer(0, this.cover); pass.setVertexBuffer(1, this.uvBuffer); pass.setStencilReference(0); pass.draw(3);
+        pass.setPipeline(this.markPipe); pass.setVertexBuffer(0, this.cover); pass.setStencilReference(0); pass.draw(3);
       }
       pass.end();
       if (volumes?.count) {
-        layer.light ??= device.createBindGroup({layout:this.lightPipe.getBindGroupLayout(0),entries:[
-          {binding:0,resource:{buffer:layer.zoom}},{binding:1,resource:layer.maskView}]});
-        const glow=encoder.beginRenderPass({colorAttachments:[{view:layer.view,loadOp:'load',storeOp:'store'}]});
+        target.light ??= device.createBindGroup({layout:this.lightPipe.getBindGroupLayout(0),entries:[
+          {binding:0,resource:{buffer:layer.zoom}},{binding:1,resource:target.maskView}]});
+        const glow=encoder.beginRenderPass({colorAttachments:[{view:target.view,loadOp:'load',storeOp:'store'}]});
         glow.setPipeline(this.lightPipe);
-        glow.setBindGroup(0,layer.light);
+        glow.setBindGroup(0,target.light);
         glow.setVertexBuffer(0,this.lightBuffer);
         glow.draw(4,volumes.count);
         glow.end();
       }
+    };
+    for (let n=0; n<packets.length; n++) {
+      const layer = this.layers[n];
+      if (cones) {
+        draw(layer, layer.eyes[0], n, cones[0]);
+        if (cones[1]) draw(this.cameras[n+2], layer.eyes[1], n, cones[1]);
+        device.queue.writeBuffer(layer.pair, 0, new Float32Array(fusionParams(l,n && fovea,cones)));
+        const fuse = encoder.beginRenderPass({colorAttachments:[
+          {view:layer.view,loadOp:'clear',storeOp:'store'},
+          {view:layer.maskView,loadOp:'clear',storeOp:'store'},
+        ]});
+        fuse.setPipeline(this.fusionPipe);
+        fuse.setBindGroup(0,layer.fusion);
+        fuse.draw(3);
+        fuse.end();
+      } else draw(layer, layer, n, [0,0,0,0]);
     }
     // Save one lensed frame before drawing any HUD. Only the crossing
     // allocates a texture. Bind it for reading on the following frame.
@@ -1871,19 +1946,6 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       copy.setPipeline(this.lensPipe); copy.setBindGroup(0, this.bind); copy.draw(3, 1, 0, 1); copy.end();
       this.undertow = {texture,view};
     }
-    // ☀️ The sun's way for the lit faces, where nothing metal brought it (m, above, is null then, and the layers were written without it): up, the lamp and its power, over their own places in each layer's numbers.
-    if (LIT && lens && metal && !m) {
-      const sun = new Float32Array([...metal.up, metal.shift?.[0] || 0, ...metal.lamp, metal.shift?.[1] || 0, clear[0], clear[1], clear[2], metal.power || 0]);
-      for (const layer of this.layers) device.queue.writeBuffer(layer.zoom, 16, sun);
-    }
-    for (const layer of this.layers) {
-      device.queue.writeBuffer(layer.zoom, 272 + PAINT_VECTORS*16, stones);
-      if (l.blackout || layer.hasBeam) {
-        device.queue.writeBuffer(layer.zoom, 272 + (PAINT_VECTORS+STONE_VECTORS)*16, l.blackout || darkOff);
-        layer.hasBeam=!!l.blackout;
-      }
-    }
-    if (LIT) { const soft = new Float32Array([...(softLayers || [-1, -1, -1]), 0]); for (const layer of this.layers) device.queue.writeBuffer(layer.zoom, 256 + PAINT_VECTORS * 16, soft); } // 🧵 (the soft pictures' layers: sunlit)
     // 2. Through the lens to the screen, then the HUD over it, straight.
     let pass = encoder.beginRenderPass({
       colorAttachments: [{ view: this.outputView ?? this.context.getCurrentTexture().createView(), clearValue: clear, loadOp: 'clear', storeOp: 'store' }],
@@ -1961,7 +2023,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.filmMap?.destroy();
     this.shadeFace?.destroy();
     this.undertow?.texture.destroy();
-    for (const layer of this.layers) { layer.picture?.destroy(); layer.depth?.destroy(); layer.mask?.destroy(); layer.zoom.destroy(); }
+    for (const layer of this.layers) this.releasePictures(layer);
+    for (const camera of this.cameras) camera.zoom.destroy();
   }
   destroy() {
     this.releaseCamera();

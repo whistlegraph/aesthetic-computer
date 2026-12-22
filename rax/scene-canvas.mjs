@@ -14,8 +14,9 @@ import { OskiewarScene3D } from './engine/scene3d.mjs';
 
 import { lensScale, unlens } from './planet.mjs';
 import { gradeChannel } from './lens-grade.mjs';
-import { eyeSpread, faceSample } from './binocular.mjs';
-import { SUNGLASS_ASPECT, REFLECTION_HEIGHT } from './sunglass-lens.mjs';
+import { faceSample } from './binocular.mjs';
+import { sunglassRay, transmit } from './sunglass-lens.mjs';
+import { eyePasses } from './eye-fusion.mjs';
 import { rocketBend } from './rocket-wave.mjs';
 import { radioTravel } from './radio-field.mjs';
 import { cloudPixel } from './smoke.mjs';
@@ -153,7 +154,9 @@ export class CanvasScene {
     const waves = blueprint ? null : worldWaves || lens;
     if (blueprint) daylight = false;
     const spatial = !!(waves?.radioSource || waves?.bang?.[3] || waves?.rocketWaves || waves?.warble?.length);
-    const keepNear = spatial || daylight || !!waves?.binocular?.eyes[3] || !!waves?.blackout;
+    const cones = !worldOnly && eyePasses(waves);
+    const stereo = cones?.length === 2;
+    const keepNear = spatial || daylight || !!cones || !!waves?.blackout;
     if (keepNear) {
       if (this.worldNear?.length !== width * height) this.worldNear = new Float32Array(width * height);
       else this.worldNear.fill(0);
@@ -172,11 +175,25 @@ export class CanvasScene {
     // Keep HUD depth out of the world until every world surface is drawn,
     // preserving submission order within each pass just like the GPU.
     const passes = worldOnly ? 1 : 2;
-    for (let pass = 0; pass < passes; pass++) for (let tri = 0, run = 0; tri < triangleCount; tri++) {
-      // Resolve both eyes before a transparent HUD tint can replace the world depth.
-      if (tri === 0 && pass === 1 && waves?.blackout) this.drawFlashlight(waves);
-      if (tri === 0 && pass === 1 && waves?.binocular) this.drawBinocular(waves);
-      if (tri === 0 && pass === 1 && waves?.firstPerson && waves.shades) this.drawSunglasses(waves.shades);
+    const sky = this.rgba[0];
+    const eyes = stereo && this.projectEyes(waves);
+    // -1 and 0 draw left and right through the same software rasterizer.
+    // Keep the winning colour and inverse depth, then clear for the other.
+    for (let pass = stereo ? -1 : 0; pass < passes; pass++) for (let tri = 0, run = 0; tri < triangleCount; tri++) {
+      if (tri === 0 && pass === 0 && stereo) {
+        if (waves.blackout) this.drawFlashlight(waves);
+        eyes.left.set(data);
+        eyes.depthL.set(worldNear);
+        this.rgba.fill(sky);
+        marks?.fill(0);
+        depthBuffer.fill(Infinity);
+        worldNear.fill(0);
+      }
+      if (tri === 0 && pass === 1) {
+        if (waves?.blackout) this.drawFlashlight(waves);
+        if (cones) this.fuseEyes(waves, cones, eyes);
+        if (waves?.binocular) this.drawBinocular(waves);
+      }
       if (worldOnly && tri === hudRuns?.[run]) {
         tri = hudRuns[run+1]-1;
         run += 2;
@@ -184,9 +201,12 @@ export class CanvasScene {
       }
       const a = tri * 18, b = a + 6, c = b + 6;
       if ((vertices[a+2] < -.5) !== (pass === 1)) continue;
-      const ax = (1 + vertices[a]) * width / 2, ay = (1 - vertices[a + 1]) * height / 2;
-      const bx = (1 + vertices[b]) * width / 2, by = (1 - vertices[b + 1]) * height / 2;
-      const cx = (1 + vertices[c]) * width / 2, cy = (1 - vertices[c + 1]) * height / 2;
+      const paired = stereo && pass !== 1;
+      const points = paired ? eyes.points[pass+1] : vertices;
+      const i0 = paired ? tri*6 : a, i1 = paired ? i0+2 : b, i2 = paired ? i0+4 : c;
+      const ax = (1 + points[i0]) * width / 2, ay = (1 - points[i0+1]) * height / 2;
+      const bx = (1 + points[i1]) * width / 2, by = (1 - points[i1+1]) * height / 2;
+      const cx = (1 + points[i2]) * width / 2, cy = (1 - points[i2+1]) * height / 2;
       const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
       if (!area) continue;
       const x0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - 0.5));
@@ -246,7 +266,7 @@ export class CanvasScene {
       const ab = vertices[a + 5], bb = vertices[b + 5], cb = vertices[c + 5];
       const near0 = uvs[uv + 2], near1 = uvs[uv + 6], near2 = uvs[uv + 10];
       let lit=false;
-      if (uplight && !walk && !pass && !screenMark && !smoke && !opacityMark) {
+      if (uplight && !walk && pass !== 1 && !screenMark && !smoke && !opacityMark) {
         bounce.fill(0);
         for (let j=0;j<3;j++) {
           const iz=uvs[uv+4*j+2];
@@ -433,7 +453,8 @@ export class CanvasScene {
             bl+=(92+135*hot-bl)*phosphor;
           }
           depthBuffer[index] = z;
-          if (keepNear) worldNear[index] = z < -.5 || screenMark ? -1 : invZ;
+          // Keep a screen's exclusion flag and its true depth until fusion.
+          if (keepNear) worldNear[index] = z < -.5 ? -1 : screenMark ? paired ? -1-invZ : -1 : invZ;
           const p = index * 4;
           if (alpha === 1) {
             data[p] = r; data[p+1] = g; data[p+2] = bl;
@@ -560,70 +581,15 @@ export class CanvasScene {
     }
   }
 
-  // The fallback has no extra focus plane. Resolve a small, bounded
-  // contrast boost on its native pixel grid before drawing the HUD.
-  drawSunglasses({tint,fit,picture,wash}) {
-    const {width,height,data}=this.image, stride=4*width;
-    if(wash) for(let p=0;p<data.length;p+=4) {
-      data[p]+=wash[3]*(255*wash[0]-data[p]);
-      data[p+1]+=wash[3]*(255*wash[1]-data[p+1]);
-      data[p+2]+=wash[3]*(255*wash[2]-data[p+2]);
-    }
-    const source=this.copyWorld();
-    const [turn,tilt,sun,settled]=fit;
-    const frameHeight=Math.min(height,width/SUNGLASS_ASPECT), frameWidth=frameHeight*SUNGLASS_ASPECT;
-    const face=picture.rgba, amount=tint[3]*1.49;
-    for(let col=0;col<width;col++) {
-      const u=(2*col+1-width)/frameWidth, x=Math.abs(u)*(1-.06*(1-settled)), side=Math.sign(u);
-      const brow=.955-.126*(1-smoothstep(0,.21,x))-.044*x*x;
-      const nose=-.935+.32*(1-smoothstep(0,.19,x))+.084*x*x;
-      const dx=u-side*.741-.046*turn;
-      for(let row=0;row<height;row++) {
-        const y=(height-2*row-1)/frameHeight+.045*tilt+.12*(1-settled), p=row*stride+4*col;
-        const a=x-.949-.042*y+.255, b=Math.max(y-brow,nose-y)+.255;
-        const edge=(a>0 && b>0 ? Math.sqrt(a*a+b*b) : Math.max(a,b))-.255;
-        if(edge>=.079) continue;
-        const rim=smoothstep(-.025,.012,edge)*(1-smoothstep(.044,.079,edge));
-        const bevel=1-smoothstep(0,.025,Math.abs(edge+.013));
-        const light=1-.105*smoothstep(-.30,0,edge);
-        const luma=.2126*source[p]+.7152*source[p+1]+.0722*source[p+2];
-        let reflection=0, i=0;
-        if(x>.38 && edge<0) {
-          const dy=y+.033+.085*tilt;
-          const fx=.5-(dx*(1.06+.44*dy*dy)+side*.123*dy*dy)*SUNGLASS_ASPECT/REFLECTION_HEIGHT;
-          const fy=.5-(dy*(1+side*.64*dx)-side*.17*dx)/REFLECTION_HEIGHT;
-          if(fx>=0 && fx<1 && fy>=0 && fy<1) {
-            i=4*(Math.floor(fy*picture.height)*picture.width+Math.floor(fx*picture.width));
-            reflection=face[i+3]/255*(.21+.136*sun+.11*side*turn)*smoothstep(.38,.65,x)
-              *(1-smoothstep(.26,.48,Math.abs(fy-.5)))*(1-smoothstep(-.21,-.015,edge));
-          }
-        }
-        const core=x*x+y*y<.55 && row>0 && row<height-1 && col>0 && col<width-1;
-        for(let channel=0;channel<3;channel++) {
-          const k=p+channel, hue=tint[channel], pixel=source[k];
-          let color=pixel;
-          if(core) {
-            const mean=(source[k-stride]+source[k+stride]+source[k-4]+source[k+4])*.25;
-            color+=Math.max(-14,Math.min(14,(pixel-mean)*.36));
-          }
-          if(edge<0) color=light*((1-amount)*color+amount*(.78*color+.22*luma)*hue+
-            hue*(4.59+.16*luma)*(1-.68*pixel/255));
-          color+=reflection*(face[i+channel]*(.76+.41*hue)+8*hue-color);
-          data[k]=pixel+settled*(color+rim*(10+18*hue-color)+bevel*39*hue-pixel);
-        }
-      }
-    }
-  }
-
-  drawBinocular({binocular, sx, sy, lens}) {
-    const {width, height, data} = this.image, near = this.worldNear;
-    const {eyes} = binocular, color = [0,0,0];
-    // Sample the inverse lens by squared radius. Interpolation skips a
-    // Newton solve per pixel on the first glance, resize and zoom.
+  // Canvas receives lensed vertices. Recover the original sight lines
+  // before translating each corner, then apply the same lens to each eye.
+  // A table of radius squared avoids a Newton solve at each vertex/pixel.
+  rayScale({sx,sy,lens}) {
+    if (!lens) return () => 1;
     const limit = Math.ceil(1/(sx*sx) + 1/(sy*sy));
     const rays = this.eyeRays ??= {k: new Float64Array(4097)};
     const scale = (rays.k.length - 1)/limit;
-    if (lens && (rays.limit !== limit || rays.lens !== lens)) {
+    if (rays.limit !== limit || rays.lens !== lens) {
       rays.limit = limit;
       rays.lens = lens;
       rays.k[0] = 1;
@@ -632,35 +598,117 @@ export class CanvasScene {
         rays.k[j] = unlens(r, lens)/r;
       }
     }
-    const src = eyes[3] && this.copyWorld();
-    // Canvas triangles already have the lens applied. Project each eye's
-    // offset through the same curve, including the bend in the vertical.
-    const sample = (x, y) => {
-      const k = lensScale(x, y, lens);
-      const col = Math.floor((1 + x*k*sx)*width/2), row = Math.floor((1 - y*k*sy)*height/2);
-      return col >= 0 && col < width && row >= 0 && row < height ? row*width + col : -1;
+    return (x,y) => {
+      const t = (x*x+y*y)*scale, j = Math.floor(t);
+      if (j+1 >= rays.k.length) {
+        const r = Math.sqrt(t/scale);
+        return unlens(r,lens)/r;
+      }
+      return rays.k[j] + (rays.k[j+1]-rays.k[j])*(t-j);
     };
-    const threshold = Math.max(.8, eyes[2]);
-    for (let y = src ? 0 : height >> 1; y < height; y++) {
-      const qy = (1 - 2*(y+.5)/height)/sy;
-      for (let x = 0; x < width; x++) {
-        const i = y*width+x, split = src && near[i] > threshold;
-        if (qy >= 0 && !split) continue;
-        const qx = (2*(x+.5)/width - 1)/sx;
-        let k = 1;
-        if (lens) {
-          const t = (qx*qx + qy*qy)*scale, j = Math.floor(t);
-          k = rays.k[j] + (rays.k[j+1] - rays.k[j])*(t-j);
+  }
+
+  projectEyes(waves) {
+    const {sx,sy,lens,cones} = waves;
+    const {vertices,uvs,triangleCount} = this.scene;
+    const n = this.depth.length;
+    const eyes = this.eyePair ??= {};
+    if (eyes.depthL?.length !== n) {
+      eyes.depthL = new Float32Array(n);
+      eyes.depthR = new Float32Array(n);
+      eyes.left = new Uint8ClampedArray(n*4);
+    }
+    const count = triangleCount*6;
+    if (!eyes.points || eyes.points[0].length < count) {
+      eyes.points = cones.map(() => new Float32Array(count + 6000));
+    }
+    const k = this.rayScale(waves);
+    for (let i=0, u=2, j=0; j<count; i+=6, u+=4, j+=2) {
+      if (vertices[i+2] < -.5) continue;
+      const x = vertices[i]/sx, y = vertices[i+1]/sy;
+      const m = k(x,y);
+      for (let side=0; side<2; side++) {
+        const cone = cones[side], dst = eyes.points[side];
+        const rx = x*m + cone[0]*(cone[1]-uvs[u])-cone[2], ry = y*m-cone[3];
+        const bend = lensScale(rx,ry,lens);
+        dst[j] = rx*bend*sx;
+        dst[j+1] = ry*bend*sy;
+      }
+    }
+    return eyes;
+  }
+
+  fuseEyes(waves, cones, eyes) {
+    const {width,height,data} = this.image;
+    const {sx,sy,lens,shades} = waves;
+    const a=cones[0], b=cones[1] || a;
+    const hitL=[0,0,0], hitR=[0,0,0];
+    const k = this.rayScale(waves), right = this.copyWorld();
+    const near = this.worldNear;
+    const left = eyes ? eyes.left : right;
+    if (eyes) eyes.depthR.set(near);
+    const depth = d => d<0 ? -1-d : d;
+    const sample = (x,y) => {
+      const m = lensScale(x,y,lens);
+      const col = Math.floor((1+x*m*sx)*width/2), row = Math.floor((1-y*m*sy)*height/2);
+      return col>=0 && col<width && row>=0 && row<height ? row*width+col : -1;
+    };
+    for (let row=0; row<height; row++) for (let col=0; col<width; col++) {
+      const i = row*width+col;
+      const x = ((2*col+1)/width-1)/sx, y = (1-(2*row+1)/height)/sy;
+      const m = k(x,y), rx=x*m, ry=y*m;
+      const periphery = smoothstep(.12,.92,Math.sqrt(rx*rx+ry*ry));
+      const dl = eyes ? depth(eyes.depthL[i]) : 0;
+      const dr = eyes ? depth(eyes.depthR[i]) : 0;
+      let d = Math.max(dl,dr);
+      const parallax = a[0]*(a[1]-d);
+      const keep = periphery*Math.min(.56,.018/Math.max(.0001,Math.abs(parallax)))*smoothstep(.14,.95,Math.abs(d-a[1]));
+      const shift = parallax*(1-keep), follow=1-.91*periphery;
+      const kl = shades ? sunglassRay(hitL,rx,ry,-1,a,shades.fit) : 1;
+      const kr = shades ? sunglassRay(hitR,rx,ry,1,b,shades.fit) : 1;
+      const lx = rx*kl-a[2]*follow, ly = ry*kl-a[3]*follow;
+      const rx0 = rx*kr-b[2]*follow, ry0 = ry*kr-b[3]*follow;
+      let l = sample(lx+shift,ly), r = sample(rx0-shift,ry0);
+      let weight = smoothstep(-1.25,1.25,rx);
+      if (eyes && l>=0 && r>=0) {
+        // Same correspondence test as the GPU. Try the far surface if
+        // neither projected ray found the foreground silhouette.
+        const tolerance=Math.max(.06,.14*d);
+        if (Math.abs(dl-dr)>tolerance &&
+            Math.max(depth(eyes.depthL[l]),depth(eyes.depthR[r]))<d-tolerance) {
+          d=Math.min(dl,dr);
+          const retry=a[0]*(a[1]-d)*(1-keep);
+          l=sample(lx+retry,ly);
+          r=sample(rx0-retry,ry0);
         }
-        const rx = qx*k, ry = qy*k, p = 4*i;
-        const alpha = qy < 0 ? faceSample(binocular, rx, ry, color) : 0;
-        if (split && alpha < 1) {
-          const gap = eyeSpread(eyes, Math.min(2, near[i]), Math.sqrt(rx*rx + ry*ry));
-          const a = sample(rx-gap, ry), b = sample(rx+gap, ry);
-          if (a !== b && near[a] >= 0 && near[b] >= 0) {
-            for (let c=0; c<3; c++) data[p+c] = .5*src[p+c] + .25*(src[4*a+c]+src[4*b+c]);
-          }
-        }
+        const ml=Math.abs(depth(eyes.depthL[l])-d), mr=Math.abs(depth(eyes.depthR[r])-d);
+        const confidence=smoothstep(.07,.35,Math.abs(ml-mr)/Math.max(.4,d));
+        weight+=confidence*((ml>mr ? 1 : 0)-weight);
+      }
+      if (l<0) { l=i; weight=1; }
+      if (r<0) { r=i; weight=0; }
+      if (eyes) {
+        const z=weight>.5 ? eyes.depthR[r] : eyes.depthL[l];
+        near[i]=z<0 ? -1 : z;
+      }
+      if (shades) {
+        transmit(hitL,-1,left,4*l,shades);
+        transmit(hitR, 1,right,4*r,shades);
+        for (let c=0; c<3; c++) data[4*i+c]=hitL[c]*(1-weight)+hitR[c]*weight;
+      } else {
+        for (let c=0; c<3; c++) data[4*i+c]=left[4*l+c]*(1-weight)+right[4*r+c]*weight;
+      }
+    }
+  }
+
+  drawBinocular(waves) {
+    const {width,height,data} = this.image;
+    const {sx,sy,binocular} = waves, color = [0,0,0], scale = this.rayScale(waves);
+    for (let y=height>>1; y<height; y++) {
+      const qy = (1-2*(y+.5)/height)/sy;
+      for (let x=0; x<width; x++) {
+        const qx = (2*(x+.5)/width-1)/sx, k = scale(qx,qy), p = 4*(y*width+x);
+        const alpha = qy < 0 ? faceSample(binocular, qx*k, qy*k, color) : 0;
         if (alpha) for (let c=0; c<3; c++) data[p+c] += alpha*(color[c]*255-data[p+c]);
       }
     }

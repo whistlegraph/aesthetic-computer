@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { sunglassView } from '../sunglass-lens.mjs';
+import { eyeCones } from '../binocular.mjs';
+import { eyePasses } from '../eye-fusion.mjs';
+import { sunglassRay, sunglassView } from '../sunglass-lens.mjs';
 import { lensFor } from '../sunglasses.mjs';
 
 // Mirror the server's /engine route for a headless software replay.
@@ -99,23 +101,36 @@ test('a translucent HUD drawn before a cabinet still shows its picture on the so
   assert.deepEqual([...host.image.data],[255,0,0,255]);
 });
 
-test('resizing around the rose frames keeps the rims and reflections in place', () => {
+test('each temple follows its eye and a steady pair keeps its shape across aspect ratios', () => {
   const scene = Object.create(CanvasScene.prototype);
   const face = {width: 8, height: 8, rgba: Uint8Array.from({length: 8*8*4}, (_, i) => i%4 === 3 ? 255 : i)};
   const shades = sunglassView(lensFor('rose'), face, [0,0,1], true);
+  const [left,right] = eyeCones(2);
+  const hit = (side,cone) => {
+    const result=[];
+    sunglassRay(result,side*1.3,.17,side,cone,shades.fit);
+    return result;
+  };
+  assert.deepEqual(hit(-1,left),hit(1,right));
+  const [drift,rest] = eyeCones(2,1,[.02,.008]);
+  assert.notDeepEqual(hit(-1,drift),hit(-1,left));
+  assert.deepEqual(hit(1,rest),hit(1,right));
+  // Keep the same pixels per unit of angle. Extra width or height reveals
+  // more outside the temples or brow, without changing either lens.
   function draw(width, height) {
     const data = new Uint8ClampedArray(width*height*4).fill(180);
     scene.image = {width, height, data};
-    scene.drawSunglasses(shades);
+    const lens = {sx:180/width,sy:180/height,lens:0,firstPerson:true,shades,still:true};
+    scene.fuseEyes(lens,eyePasses(lens));
     return data;
   }
-  const reference = draw(320, 200);
-  assert.ok(reference[(15*320+160)*4] < 70, 'the bridge is visible');
-  for (const [width,height] of [[320,640], [320,320], [640,200]]) {
+  const reference = draw(400, 200);
+  assert.ok(reference[(7*400+200)*4] < 85, 'the brow is visible');
+  for (const [width,height] of [[400,640], [400,400], [640,200]]) {
     const data = draw(width, height);
     for (let y = 0; y < 200; y++) {
-      const start = 4*((y+(height-200)/2)*width+(width-320)/2);
-      assert.deepEqual(data.subarray(start,start+320*4), reference.subarray(y*320*4,(y+1)*320*4));
+      const start = 4*((y+(height-200)/2)*width+(width-400)/2);
+      assert.deepEqual(data.subarray(start,start+400*4), reference.subarray(y*400*4,(y+1)*400*4));
     }
   }
 });
