@@ -53,6 +53,28 @@ export async function ballBuffer(key, data, signal, onDecoded) {
   return audio;
 }
 
+// Prutti's takes can end in 200 ms of silence. Protect the last consonant
+// and any trailing harmony while making that pause available for speech.
+export function audibleDuration(buffer) {
+  const pcm = buffer.getChannelData?.(0);
+  if (!pcm) return buffer.duration;
+  let end = pcm.length;
+  while (end && Math.abs(pcm[end - 1]) < .002) end--;
+  return Math.min(buffer.duration, end / buffer.sampleRate + .04);
+}
+
+// Keep a brisk reading for short flights. The tablet's tape transport
+// changes the pace without raising the pitch.
+async function briefLesson(buffer) {
+  const { TapeStretch } = await import('./tape-stretch.mjs');
+  const rate = buffer.sampleRate, pcm = buffer.getChannelData(0);
+  const speed = 1.25, length = Math.ceil(audibleDuration(buffer) * rate / speed);
+  const take = new AudioBuffer({ numberOfChannels: 1, length, sampleRate: rate });
+  const out = take.getChannelData(0), tape = new TapeStretch(rate, rate);
+  for (let i = 0; i < length; i++) out[i] = tape.read(pcm, i * speed, speed, 1);
+  return take;
+}
+
 const clips = new Map();
 // The announcer's takes, shared with the trick calls (trick-voice.mjs).
 export function loadCall(key) { return load(key); }
@@ -69,7 +91,11 @@ function load(key) {
     clip.ready = fetch(new URL('./raxball-voice/' + key, import.meta.url), { signal })
       .then(res => res.ok ? res.json() : Promise.reject())
       .then(data => ballBuffer(key, data, signal, buffer => { clip.decoded = buffer; decoded(); }))
-      .then(buffer => { clip.buffer = buffer; delete clip.decoded; })
+      .then(async buffer => {
+        clip.buffer = buffer;
+        delete clip.decoded;
+        if (key.startsWith('math-')) clip.brief = await briefLesson(buffer).catch(() => null);
+      })
       .catch(() => { clip.failed = true; clips.delete(key); decoded(); });
   }
   return clips.get(key);

@@ -9,6 +9,7 @@ import { spawn, move } from '../world.mjs';
 import { ScoreStore } from '../scores.mjs';
 import { raxballVoice } from '../raxball-voice.mjs';
 import { trickVoice } from '../trick-voice.mjs';
+import { BOWL_TRAMPOLINE } from '../trampoline.mjs';
 import { trickEndLines } from '../trick-hud.mjs';
 import { bounceCounter, LEVELS } from '../trampoline-combo.mjs';
 import { awardParts, callHeat, callLine, callMelody, COUNT_MAX, countKey, endKey, flipsDone, lessonKey, numberWords, seatWatch,
@@ -228,7 +229,7 @@ function matSpeaker(clips = {}) {
     sfx.audio.currentTime = ms / 1000;
     const side = n && math ? bounceCounter(n, width, 360, 4).sides[1] : null;
     const player = { alive: true, life, trampolineBeat: { phase, progress, launch, streak: n } };
-    voice.bounce(ms, player, side, rate);
+    voice.bounce(ms, player, side, rate, undefined, BOWL_TRAMPOLINE.release);
   }
   const echo = (ms, count, seat = 1, game = 'bounce') => {
     sfx.audio.currentTime = ms / 1000;
@@ -311,6 +312,24 @@ test('teach after the number, only while the equation is visible and the explana
   draw(3700, 10);
   assert.equal(keys().at(-1), 'n-10', 'unmuting cannot revive the explanation');
   voice.clear();
+});
+
+test('a short reading can use the quiet tail of the count and finish before the next takeoff', () => {
+  // Durations of the production three and sigma recordings. The number
+  // has 200 ms of quiet at the end, the last harmony ends at 680 ms.
+  const pcm = new Float32Array(880);
+  pcm.fill(.1, 40, 680);
+  const { draw, keys } = matSpeaker({
+    'n-3': { buffer: { key: 'three', duration: .88, sampleRate: 1000, getChannelData: () => pcm } },
+    'math-sigma-2': { buffer: { key: 'full', duration: 2.48 }, brief: { key: 'brief', duration: 1.94 } },
+  });
+  draw(0, 3, { launch: 36 });
+  draw(640, 3, { launch: 36, progress: .5 });
+  assert.deepEqual(keys(), ['three']);
+  draw(780, 3, { launch: 36, progress: .61 });
+  assert.deepEqual(keys(), ['three', 'brief']);
+  draw(2870, 4);
+  assert.deepEqual(keys(), ['three', 'brief', 'n-4']);
 });
 
 test('the lesson follows the equation that fits, even when a different one was prefetched', () => {

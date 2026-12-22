@@ -66,7 +66,7 @@ try {
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {
       for (const [key, clip] of clips) {
-        if (matches(this.buffer, key, clip.buffer) || matches(this.buffer, key, clip.decoded)) {
+        if (matches(this.buffer, key, clip.buffer) || matches(this.buffer, key, clip.decoded) || this.buffer === clip.brief) {
           const { trampolineBeat, hudRegions } = game.raxStats;
           const visible = hudRegions?.some(r => r.id === 'trampoline-combo');
           window.takes.push([key, visible ? trampolineBeat.rebounds : null]);

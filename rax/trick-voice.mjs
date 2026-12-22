@@ -1,9 +1,9 @@
 // 🎙️ One announcer per body. The local mat follows the displayed flight.
 // The room supplies other players' tricks, landed names and ranked results.
-import { loadCall } from './ball-calls.mjs';
+import { audibleDuration, loadCall } from './ball-calls.mjs';
 import { bounceCount, callLine, countKey, lessonKey } from './trick-calls.mjs';
 import { bounceMath } from './trampoline-combo.mjs';
-import { CFG } from './world.mjs';
+import { CFG, HZ } from './world.mjs';
 
 // How long a line may wait for its turn, and for its sung take, in ms.
 const LIFE = { count: 800, lesson: 1600, trick: 1500, end: 2600, best: 4200, record: 4200 };
@@ -22,9 +22,14 @@ function discard(seat, matches) {
   seat.waiting = seat.waiting.filter(line => !matches(line));
 }
 
-// Leave the compression stroke quiet. The next number always gets takeoff.
-function fits(beat, rate, duration) {
-  return beat?.phase === 'rise' && duration + .1 <= (2 - beat.progress) * beat.launch / (CFG.gravity * rate);
+// The counter stays up through compression. Leave room for the audio
+// pickup and a tick of uncertainty before the next takeoff.
+function lessonTake(beat, rate, release, clip, buffer) {
+  if (beat?.phase !== 'rise') return null;
+  const flight = (2 - beat.progress) * beat.launch / CFG.gravity;
+  const room = (flight + release / HZ) / rate - .08;
+  if (buffer.duration <= room) return buffer;
+  return clip.brief?.duration <= room ? clip.brief : null;
 }
 
 export function trickVoice(sfx, { prepare = loadCall, available = () => true, localSeat = () => -1 } = {}) {
@@ -75,7 +80,7 @@ export function trickVoice(sfx, { prepare = loadCall, available = () => true, lo
 
   // Called after drawing, with the actual equation that fit beside the count.
   // A rollback onto the same takeoff must not say it again.
-  function bounce(now, player, side, rate = 1, where = () => run?.player) {
+  function bounce(now, player, side, rate = 1, where = () => run?.player, release = 0) {
     const id = localSeat(), count = id >= 0 ? bounceCount(player) : 0;
     const phase = player?.trampolineBeat?.phase;
     const sameRider = run && id === run.seat && player?.alive && player.life === run.life;
@@ -107,6 +112,7 @@ export function trickVoice(sfx, { prepare = loadCall, available = () => true, lo
     }
     run.player = player;
     run.rate = rate;
+    run.release = release;
     if (run.equation !== side?.line) run.equation = null;
     frame(now, run);
   }
@@ -135,18 +141,19 @@ export function trickVoice(sfx, { prepare = loadCall, available = () => true, lo
       if (!line || current < seat.until) continue;
       // Check local audio on a drawn frame, never on an async decode or a packet.
       if (line.flight ? line.flight !== shown : run && line.game === 'bounce') continue;
-      const buffer = line.clip.buffer || (now - line.at >= SING[line.kind] && line.clip.decoded);
-      if (line.kind === 'lesson' && (!run.said || !run.equation || (buffer && !fits(run.player.trampolineBeat, run.rate, buffer.duration)))) {
-        seat.waiting.shift();
-        continue;
-      }
+      let buffer = line.clip.buffer || (now - line.at >= SING[line.kind] && line.clip.decoded);
       if (!buffer) continue;
+      if (line.kind === 'lesson') {
+        buffer = run.said && run.equation && lessonTake(run.player.trampolineBeat, run.rate, run.release, line.clip, buffer);
+        if (!buffer) { seat.waiting.shift(); continue; }
+      }
       const voice = sfx.speech(buffer, seat.where?.() ?? null, { spatial: true, volume: VOLUME[line.heat], refDistance: 6 });
       if (!voice) continue;
       if (line.flight && line.kind === 'count') run.said = true;
       seat.playing = seat.waiting.shift();
       seat.voice = voice;
-      seat.until = (voice.began ?? current) + buffer.duration + .02;
+      const duration = line.flight && line.kind === 'count' ? audibleDuration(buffer) : buffer.duration;
+      seat.until = (voice.began ?? current) + duration + .02;
     }
   }
 
