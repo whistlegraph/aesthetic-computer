@@ -429,9 +429,9 @@ After 2.5 seconds without movement, show WASD or the left stick again, even afte
 
 In the AC app and under the prompt, Ctrl or Cmd with +, − or 0 enlarges pixels, shrinks them or resets the density. The top of the screen briefly shows the new density. Left Ctrl works as a duck key only in a standalone browser.
 
-Hold J to go limp. Release J to straighten and swim or stand. A third quick tap of B after the lay does the same and holds it. Tap B again to stand.
+Hold J to go limp. Your head and first-person view turn with your torso. Release J to straighten and swim or stand.
 
-Double-tap B on the ground to lie prone and crawl. In the air, double-tap B to lay out flat. Triple-tap B to enter rag mode on the ground or in the air. Tap B again to straighten. C, Shift and left Ctrl use the same gesture on keys. A hard flat or head-first landing costs health, and a fatal impact leaves a ragdoll to watch.
+Double-tap B on the ground to lie prone and crawl. In the air, double-tap B to lay out flat. Triple-tap B to stay limp on the ground or in the air. Tap B again to straighten. C, Shift and left Ctrl use the same gesture on keys. A hard flat or head-first landing costs health, and a fatal impact leaves a ragdoll to watch.
 
 | Move | Xbox | Keyboard |
 | --- | --- | --- |

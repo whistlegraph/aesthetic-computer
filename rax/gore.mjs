@@ -74,7 +74,11 @@ const unit = (a, or = v(0, 1, 0)) => { const l = len(a); return l > 1e-6 ? v(a.x
 // The three angles view.mjs's draw takes (project.mjs: yaw · pitch · roll)
 // for a frame whose local x, y, z go along X, Y, Z.
 export function anglesOf(X, Y, Z) {
-  const pitch = Math.asin(Math.max(-1, Math.min(1, -Z.y)));
+  const level = Math.hypot(Z.x, Z.z);
+  const pitch = Math.atan2(-Z.y, level);
+  // When the face points straight up or down the shoulders still tell us
+  // which way the body lies. The forward axis alone has lost its heading.
+  if (level < 1e-7) return { yaw: Math.atan2(-X.z, X.x), pitch, roll: 0 };
   return { yaw: Math.atan2(Z.x, Z.z), pitch, roll: Math.atan2(X.y, Y.y) };
 }
 // A frame from an up direction and a near-sideways one.

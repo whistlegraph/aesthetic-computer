@@ -587,7 +587,8 @@ import { BlackoutBlood, wetFloor } from './blackout-blood.mjs';
 import { drawZombie, survivalObjective } from './zombie-art.mjs';
 import { fieldModel, drawZombieGates, foundryBed, foundryLight, steelTexture, sandstoneTexture } from './battlefield-art.mjs';
 import { middle as cubeMiddle } from './lattice.mjs';
-import { Gore, pose as ragPose } from './gore.mjs';
+import { Gore } from './gore.mjs';
+import { livingRagPose, ragCamera } from './rag-view.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
 
 const inviteCode = joinCode('https://rax.ac/', ErrorCorrectLevel.L);
@@ -2381,58 +2382,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const gore = new Gore();
   const blood = new BlackoutBlood();
   const livingDolls = new Map();
-  function livingRagPose(p, i, base, now, worldTime) {
-    let live = livingDolls.get(i);
-    if (!live || live.life !== p.life || now-live.seen > 350) {
-      const sim = new Gore(), origin = p.onGround ? 0 : 6;
-      const doll = sim.ragdoll(ragPose({ x: 0, base: origin, z: 0, yaw: p.yaw }), { x: 0, y: 0, z: 0 }, i);
-      // Give the unsupported limbs their takeoff momentum around the hips.
-      for (const [j, joint] of Object.values(doll.points).entries()) {
-        joint.was.x -= .016*Math.sin(1.7*j+i);
-        joint.was.z -= .018*Math.cos(1.3*j-i);
-      }
-      live = { sim, doll, life: p.life, seen: now, clock: worldTime, owed: 0 };
-      livingDolls.set(i, live);
-    }
-    live.seen = now;
-    live.owed += Math.min(.1, Math.max(0, worldTime-live.clock));
-    live.clock = worldTime;
-    while (live.owed >= 1/120) {
-      live.owed -= 1/120;
-      // The server moves the swimmer. The living joints trail the same moving pelvis.
-      const ps = live.doll.points, lift = p.onGround ? 0 : 6.8 - ps.pelvis.at.y;
-      for (const pt of Object.values(ps)) { pt.at.y += lift; pt.was.y += lift; }
-      for (const [n, name] of ['handL','handR','footL','footR'].entries()) {
-        const at = ps[name].at, phase = worldTime*7 + i*1.8 + n*2.3;
-        at.x += .00065*Math.cos(phase); at.y += .0008*Math.sin(phase*1.3);
-      }
-      live.sim.stepDoll(live.doll, 1/120, [], 0);
-    }
-    const pelvis = live.doll.points.pelvis.at;
-    const dy = p.onGround ? base : base + .8 - pelvis.y;
-    const origin = [p.x - pelvis.x, dy, p.z - pelvis.z];
-    const point = v => [v.x + origin[0], v.y + origin[1], v.z + origin[2]];
-    const joints = Object.fromEntries(Object.entries(live.doll.points).map(([name, joint]) => [name, point(joint.at)]));
-    const [torso, head] = live.sim.draws();
-    const t = p.ragAmount ?? 1, weight = t * t * (3 - 2*t);
-    function blendFrame(part, x, y, z, yaw, pitch, roll) {
-      const pos = point(part);
-      return [x + (pos[0]-x)*weight, y + (pos[1]-y)*weight, z + (pos[2]-z)*weight,
-        yaw + wrapRad(part.yaw-yaw)*weight, pitch + wrapRad(part.pitch-pitch)*weight,
-        roll + wrapRad(part.roll-roll)*weight];
-    }
-    function blendLimb(index, root, bend, tip) {
-      const side = index % 2 ? 'R' : 'L', arm = index < 2;
-      const a = joints[(arm ? 'shoulder' : 'hip') + side], c = joints[(arm ? 'hand' : 'foot') + side];
-      for (let k = 0; k < 3; k++) {
-        const flex = bend[k] - (root[k] + tip[k]) / 2;
-        bend[k] += ((a[k] + c[k]) / 2 + flex*.22 - bend[k])*weight;
-        root[k] += (a[k]-root[k])*weight;
-        tip[k] += (c[k]-tip[k])*weight;
-      }
-    }
-    return { torso, head, blendFrame, blendLimb };
-  }
   // (A target's box is bigger than its straw man: blood would hang in the air beside it.)
   let goreFrom = null, goreList = [];
   const goreSolids = (list) => (list === goreFrom ? goreList : (goreFrom = list, goreList = list.filter((o) => !o.target)));
@@ -4767,7 +4716,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       portraitX, portraitY, vitalsTop, readingColumns, drawWorldNames, chalkBox, triggerBox, gunInset, ammoColumns, cardKeys, cardKeysBox, zoomStage, rideHint,
       mirrorHold, codeURL, codeTag, codeSize, codeLabel, tagSize, tagHeight, drawTagQr, codeAt, fallingNow, waveGoal, flowerCard, objective, onPanel, stamp,
       sheetAim, sheetFlying, warpLabel, hintOpacity, targetHintMesh, bankReady, showTargetNav, shadow, race, remoteVisible, chase,
-      barOpen, atBar, barShot;
+      barOpen, atBar, barShot, ragShot;
     const yard = scheme ? null : battlefield(roomKey, survival?.space);
     const blackout = yard?.key===BLACKOUT.key;
     const closeKit = blackout && !third && seat>=0 && me?.alive && !xr && !camera && !replaying && !orbit;
@@ -5704,13 +5653,26 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🤸 In a flip the eye turns with the body, about the hip, by the body's own turn (trick-hud.mjs turnView):
     // the picture is then what the head sees, however it was looking when it left the ground.
     sideBank = 0;
+    // Solve the local doll once, before projection. Drawing reuses this exact
+    // pose, even on the first frame of a tumble or a landing.
+    if (flyer && (me.ragAmount ?? me.rag) && seat >= 0 && !me.highBar && !camera && !watchOnly &&
+        !idleCamera && !chase && !docked && !deckIn && !wristIn && !seaMix && !me.midlife && !replaying) {
+      const loose = livingRagPose(livingDolls, me, seat, now, worldTime, shotSlab?.round);
+      ragShot = ragCamera(loose, eye, projector);
+      // Let the ragdoll take over the aerial layout without a second tilt.
+      if (!barShot && me.layoutT) eyeFlip = eyeTurn({...me,layoutT:me.layoutT*(1-loose.weight)});
+      const [x,y,z] = ragShot.forward;
+      eye = ragShot.eye;
+      aim = along(eye,{x,y,z},1);
+      shotTarget = null;
+    }
     // Solve arms and held items against the eye before rotation. The
     // projector sees the resulting rig after exactly one turn.
-    rigView = eyeFlip ? {eye, forward:projector.forward, right:projector.right, up:projector.up} : projector;
-    const flipped = turnView(eyeFlip, eye, projector);
+    rigView = ragShot || (eyeFlip ? {eye, forward:projector.forward, right:projector.right, up:projector.up} : projector);
+    const flipped = turnView(eyeFlip,eye,rigView) || ragShot;
     if (flipped) {
       eye = flipped.eye;
-      aim = eyeFlip.position(aim);
+      if (eyeFlip) aim = eyeFlip.position(aim);
       projector.eye = eye;
       projector.forward = flipped.forward; projector.right = flipped.right; projector.up = flipped.up;
       // (How far the picture is turned about its middle, for the sight that keeps to the world: unbankSight.)
@@ -5721,7 +5683,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // 👻 Head, chest, feet and both shoulders: what the eye must still see.
-    if (me && !me.pole && !barShot && ((through && !camera && seat >= 0 && me.alive !== false) || camera?.cinematic) && orbit <= 0 && wristK < 0.3) { // (🚁 only a body that is there: not looking on, not down. 2026-12-10) // (⌚ not from the wrist: the body is behind that eye, and its own forearm is not to be looked through)
+    if (me && !me.pole && !barShot && !ragShot && ((through && !camera && seat >= 0 && me.alive !== false) || camera?.cinematic) && orbit <= 0 && wristK < 0.3) { // (🚁 only a body that is there: not looking on, not down. 2026-12-10) // (⌚ not from the wrist: the body is behind that eye, and its own forearm is not to be looked through)
       const r = projector.right, feet = me.y - eyeHeightOf(me);
       const turn = playerTurn(me);
       const samples = [
@@ -5805,7 +5767,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🔎 (2026-12-03, @jeffrey: "we should consider our zoom level in our post processing alot": the lens closed on a thing, a small turn sweeps many pixels, so the most a smear may run is held in the screen's pixels and shortened as the lens closes; the colour split and the radio's boil are measured in the screen's pixels too, a little finer as it closes.)
     // The rail and both hands stay still in the eye, even at the fastest
     // part of a giant. Keep the scenery's motion from blurring the grip.
-    const smearMost = (18 - 13*(barShot?.grip || 0)) / Math.sqrt(zoom);
+    const smearMost = (18 - 13*(barShot?.grip || ragShot?.loose.weight || 0)) / Math.sqrt(zoom);
     if (tracking && lastForward && camDt > 0 && camDt < .1) {
       const dotLast = axis => lastForward[0] * axis[0] + lastForward[1] * axis[1] + lastForward[2] * axis[2];
       const ahead = dotLast(f), shutter = Math.min(1, 1 / (75 * camDt));
@@ -8206,11 +8168,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const whole = !filmEye && !!(far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7));
       const barEye = !whole && i===seat ? barShot : null;
       if (barEye) p={...p,pitch:barEye.pitch};
-      const loose = !far && (p.ragAmount ?? p.rag) ? livingRagPose(p, i, base, now, worldTime) : null;
+      const ragEye = !far && i === seat ? ragShot : null;
+      const loose = ragEye?.loose || (!far && (p.ragAmount ?? p.rag)
+        ? livingRagPose(livingDolls, p, i, now, worldTime, shotSlab?.round) : null);
       if (!far && !loose) livingDolls.delete(i);
-      if (glassDrawing && !whole && !tileView) glassHold = glassSelf = true; // 🪞 (set back and headless, as through its own eye, is not how the glass shows it: below)
+      if (glassDrawing && !whole && !tileView && !loose) glassHold = glassSelf = true; // 🪞 (set back and headless, as through its own eye, is not how the glass shows it: below)
       if (whole || filmEye || (!xr && i === seat)) { // (🛹 on a board the rider looks down at its own legs and the deck)
-        bodyFlip = whole || camera || orbit ? backflipPose(p, base) : eyeFlip;
+        const posture = loose && p.layoutT ? {...p,layoutT:p.layoutT*(1-loose.weight)} : p;
+        bodyFlip = whole || camera || orbit ? backflipPose(posture, base) : eyeFlip;
         const distance = casting ? Math.hypot(p.x - eye.x, p.z - eye.z) / zoom : Infinity;
         const parts = distance <= shadowReach ? [] : null;
         if (parts) playerCasters.push({distance, parts, film:gibLayer && gibFrame});
@@ -8295,7 +8260,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist + headLead * .3 * Math.PI / 180;
         // 🧸 The trunk and the limbs are one skin (fleshFor, above): posed here, given each limb's joints below, drawn once they all are. (Through its own eye too: looking down, its chest and belly are under it.)
         const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${f.key}`, f);
-        const torso = loose?.blendFrame(loose.torso, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
+        const torso = loose?.blendFrame('torso', p.x, base, p.z, trunkYaw, rig.lean, rig.tilt, ragEye?.neck);
         if (torso) fleshPose(flesh, ...torso);
         else fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
         if (p.medallion) {
@@ -8313,12 +8278,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // shadows keep the whole head, with the same inward glance.
         if (worldWaves.firstPerson && i === seat && !far && !whole && !headed && !writing &&
             !wristIn && !readingDisplay && !seaMix && !watchOnly && !mirrored && !blueprint && !daylight && !p.skyEntry) {
-          worldWaves.binocular = binocularView(barEye?.pitch ?? me.lookPitch ?? me.pitch, nearZoom, focusFar, f.skin);
+          const pitch = (barEye?.pitch ?? me.lookPitch ?? me.pitch) * (1 - (ragEye?.loose.weight || 0));
+          worldWaves.binocular = binocularView(pitch, nearZoom, focusFar, f.skin);
           if (lensNow) lensNow.binocular = worldWaves.binocular;
         }
         const style = hairStyle(handle);
         const hair = far ? style?.mesh : liveHair(member, p, aimYaw * Math.PI / 180, headNod(p.pitch), rig.tilt, style);
-        if ((mirrorDrawing || bankDrawing || deckReceiver) && !headed && !bodyFlip) {
+        if ((mirrorDrawing || bankDrawing || deckReceiver) && !headed && !bodyFlip && !loose) {
           // The head mesh is rooted at the feet. Tilt it about the neck and lean
           // over the polished surface so the eyes can be seen past the chest.
           const nod = Math.max(0, -p.pitch * Math.PI / 180) * .9;
@@ -8354,9 +8320,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         // 🦒 The head turns about the top of the neck, not about the feet (gait.mjs headOnNeck): leaned less than the trunk, it stays on it.
         if (barEye) {headYaw=barEye.headYaw; headLean=barEye.lean;}
-        const [nx, nb, nz] = headOnNeck(p.x, base, p.z, { yaw: trunkYaw, lean: rig.lean, tilt: rig.tilt }, { yaw: headYaw, lean: headLean, tilt: headTilt });
-        let hx = nx + (warp?.x || 0), hb = nb + (warp?.y || 0), hz = nz + (warp?.z || 0);
-        if (loose) [hx, hb, hz, headYaw, headLean, headTilt] = loose.blendFrame(loose.head, hx, hb, hz, headYaw, headLean, headTilt);
+        if (loose) [headYaw,headLean,headTilt] = ragEye ? ragEye.head.slice(3) : loose.blendAngles('head',headYaw,headLean,headTilt);
+        const [tx,ty,tz,tyaw,tlean,ttilt] = torso || [p.x,base,p.z,trunkYaw,rig.lean,rig.tilt];
+        const [nx,nb,nz] = headOnNeck(tx,ty,tz, {yaw:tyaw,lean:tlean,tilt:ttilt}, {yaw:headYaw,lean:headLean,tilt:headTilt});
+        const sway = ragEye ? 0 : 1 - (loose?.weight || 0);
+        let hx = nx + (warp?.x || 0)*sway, hb = nb + (warp?.y || 0)*sway, hz = nz + (warp?.z || 0)*sway;
         const headSize = growth(form, .51);
         hb += chest*(1-headSize);
         // First person clips the head. The shop camera sees the same neck
@@ -8373,8 +8341,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           draw(f.head, hx, hb, hz, headYaw, headLean, headSize, headTilt, false);
           if (hair) draw(hair, hx, hb, hz, headYaw, headLean, headSize, headTilt, false);
         }
-        else if (bodyFlip && (mirrorDrawing || bankDrawing || deckReceiver || (glassDrawing && !glassHold))) {
-          const pose = bodyFlip(hx,hb,hz,headYaw,headLean,headSize,headTilt);
+        else if ((loose || bodyFlip) && (mirrorDrawing || bankDrawing || deckReceiver || (glassDrawing && !glassHold))) {
+          let pose = [hx,hb,hz,headYaw,headLean,headSize,headTilt];
+          if (bodyFlip) pose = bodyFlip(...pose);
           reflect(f.head,...pose);
           if (hair) reflect(hair,...pose);
           reflect(liveFace(p,i,f,far,style),...pose);
@@ -14796,7 +14765,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     },
     effect,
-    clearGore: keepPrint => { eyePaint.clear(); flashPulse = null; rocketBursts.length=0; gore.clear(); blood.clear(); lastPose.clear(); displayedGuns.clear(); gibWorld=impactRecord=null; if (!keepPrint) gib.clear(); }, // 🩸 (a room left: what fell there stays there)
+    clearGore: keepPrint => { eyePaint.clear(); flashPulse = null; rocketBursts.length=0; gore.clear(); blood.clear(); livingDolls.clear(); lastPose.clear(); displayedGuns.clear(); gibWorld=impactRecord=null; if (!keepPrint) gib.clear(); }, // 🩸 (a room left: what fell there stays there)
     goreEvents: () => gore.takeEvents(), // 🔊 what gore did since last asked, for whoever has the sound (client.mjs)
     // 🖼️ The textures (textures.mjs): `stats()`, `config` for the bench, `register` for fn: sources.
     textures, domeDisplay, tramp,

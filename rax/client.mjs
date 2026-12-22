@@ -10776,10 +10776,9 @@ function step(now, xr) {
     pendingScheme = null;
     // Holding jump in the air climbs ledges. Only a new press triggers a trick.
     if ((c.buttons & 1) && (!player?.bike || (skating() && c.bike)) && !flat()) c.jumpPressed = jumpQueued;
-    if (!typing() && keys.has('KeyJ')) c.rag = true;
+    if (keys.has('KeyJ') && !typing() && !selfMember?.trial && room !== GIB_ROOM) c.rag = true;
     if (posturePresses) { c.posturePress = true; posturePresses--; }
     // 🎧 (No more than every PHONES.every ms, and only while the room has it otherwise.)
-    if (!typing() && keys.has('KeyJ')) c.rag = true;
     const onAir = hasWrist() && radioChannel?.id === 'ac' && !player?.phones ? wristVolume : 0;
     if (onAir !== (player?.raxRadio ?? 0)) c.raxRadio = onAir;
     if (player?.phones) { const loud = Math.round(phonesLoud * 100); if (loud !== (player.loud ?? -1) && now - loudAt >= PHONES.every) { c.loud = loud; loudAt = now; } }

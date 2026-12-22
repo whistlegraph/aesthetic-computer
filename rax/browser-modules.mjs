@@ -84,7 +84,7 @@ export const browserModules = [
   'frame-guard', // 🩹 frames that throw in a row: shed what is optional, then say so
   'idle-sleep', // 🌙 the room under a still prompt holds its picture
   'rounds', // 🔫 rounds in flight, flown on and fired at once
-  'gore', // 🩸 ragdolls, gibs, spurts and splats
+  'gore', 'rag-view', // 🩸 ragdolls, gibs, spurts and splats
   'park',
   'bop',
   'noodle', // 🍝 pool noodles: their measurements and the foam the page steps
