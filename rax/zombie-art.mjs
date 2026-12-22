@@ -116,6 +116,7 @@ export function survivalObjective({phase,wave,total,foes,until,kills},tick,me) {
   const action=danger ? 'Dodge the spit!' : phase==='fight' ? foes.length+(foes.length===1 ? ' zombie left' : ' zombies left')
     : phase==='break' ? 'Clear! Next wave in '+seconds
     : phase==='ready' ? 'Zombies in '+seconds
-    : (phase==='won' ? 'Survived! ' : 'Team down. ')+kills+(kills===1 ? ' kill' : ' kills');
-  return {name:'WAVE',progress,action,count:phase==='lost' || phase==='won' ? seconds : 0};
+    : kills+(kills===1 ? ' kill' : ' kills')+' / Bowl in '+seconds;
+  const result=phase==='won' ? ' WON' : phase==='lost' ? ' LOST' : '';
+  return {name:'WAVE',progress:progress+result,action,count:0};
 }

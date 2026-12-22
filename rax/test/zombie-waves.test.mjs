@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FOUNDRY, SILT, PARTITIONS } from '../partitions.mjs';
-import { battlefield, fieldSpawn, fieldCommand, fieldWord, zombieField, FOUNDRY_MAT } from '../battlefields.mjs';
+import { BLACKOUT, battlefield, fieldSpawn, fieldCommand, fieldWord, zombieField, FOUNDRY_MAT } from '../battlefields.mjs';
 import { CFG, HOME_ROOM, HZ, MAX_PLAYERS, halfOf, placeFor, roofBoxes, bodyBox, surfaceHit } from '../world.mjs';
 import { Trampoline } from '../trampoline.mjs';
 import { Match } from '../match.mjs';
@@ -11,7 +11,7 @@ import { sampleSurvival, survivalObjective, drawZombie } from '../zombie-art.mjs
 
 const up={x:0,y:0,z:1};
 function game(part,count=1) {
-  const room=part.name+'-zombies', field=battlefield(room);
+  const room=part===BLACKOUT ? part.key : part.name+'-zombies', field=battlefield(room);
   const m=new Match();
   m.half=halfOf(room);
   m.setWalls(roofBoxes(m.half,room));
@@ -139,7 +139,7 @@ for (const part of [FOUNDRY,SILT]) {
     assert.equal(m.seats[1].player.vz,0);
   });
 
-  test(name+'a death with a surviving teammate respawns armed, a wipe restarts the run',()=>{
+  test(name+'a teammate respawns armed, a wipe holds the result until departure',()=>{
     const m=game(part,2), w=start(m), old=m.held(0);
     Object.assign(m.seats[0].player,{x:0,z:0,y:CFG.eyeHeight});
     m.damage(0,100,-1);
@@ -154,14 +154,15 @@ for (const part of [FOUNDRY,SILT]) {
     m.step();
     assert.equal(w.phase,'lost');
     assert.equal(w.foes.length,0);
+    assert.equal(m.fieldReturnAt,m.tick+5*HZ);
     advance(m,7*HZ);
-    assert.equal(w.phase,'fight');
+    assert.equal(w.phase,'lost');
     assert.equal(w.wave,1);
     assert.equal(w.kills,0);
-    assert.ok(players(m).every(p=>p.health===100 && m.held(p.seat)));
-    m.seats[1].player.health=26;
+    assert.ok(players(m).every(p=>!p.alive && !p.midlife));
     m.leave(0);
-    assert.equal(m.seats[1].player.health,26);
+    assert.equal(w.phase,'lost');
+    assert.equal(m.fieldReturnAt,w.until);
     m.leave(1);
     assert.equal(w.phase,'ready');
     assert.equal(w.foes.length,0);
@@ -256,7 +257,7 @@ test('all four silhouettes render, interpolate across north, and disappear on th
   }
 });
 
-test('a clear heals survivors, preserves the team tally, then starts a fresh run after wave five',()=>{
+test('a clear heals survivors and holds the final score for the trip back to Raxbowl',()=>{
   const m=game(SILT), w=start(m), p=players(m)[0];
   p.health=57;
   for(let i=1;i<=5;i++){
@@ -267,19 +268,24 @@ test('a clear heals survivors, preserves the team tally, then starts a fresh run
     w.step(m);
     assert.equal(w.phase,i===5 ? 'won' : 'break');
     assert.equal(p.health,i===1 ? 87 : 100);
-    assert.equal(w.until-m.tick,(i===5 ? 7 : 4)*HZ);
+    assert.equal(w.until-m.tick,(i===5 ? 5 : 4)*HZ);
     if(i===5) assert.equal(w.kills,40);
     m.tick=w.until;
     w.step(m);
   }
-  assert.equal(w.kills,0);
-  assert.equal(w.wave,1);
-  assert.equal(w.phase,'fight');
-  assert.ok(w.foes.every(z=>Number(z.id.slice(1))>40));
+  assert.equal(w.kills,40);
+  assert.equal(w.wave,5);
+  assert.equal(w.phase,'won');
+  assert.equal(w.foes.length,0);
+  assert.equal(m.fieldReturnAt,m.tick);
+  assert.match(survivalObjective(w.snapshot(),m.tick-3*HZ,p).action,/40 kills.*Bowl in 3/);
+  m.leave(0);
+  assert.equal(m.fieldReturnAt,0);
+  assert.equal(w.phase,'ready');
 });
 
 test('a player can complete each court with ordinary shots, respecting cover and fire rate',()=>{
-  for(const part of [FOUNDRY,SILT]) {
+  for(const part of [FOUNDRY,SILT,BLACKOUT]) {
     const m=game(part),w=m.survival;
     for(let i=0;i<120*HZ && !['won','lost'].includes(w.phase);i++) {
       const p=m.seats[0].player, gun=m.held(0);

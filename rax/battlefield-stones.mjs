@@ -1,16 +1,17 @@
-// Two pairs on the east bank. Each aperture replaces one whole flagstone
-// in both bowl modes. All four lead out of the bowl without changing its game.
+// The two east-bank pairs and the north flashlight each replace one whole
+// flagstone in both bowl modes. Travel leaves the bowl game running.
 import { bankButton, atDoorStone, facesStone } from './bank-stone.mjs';
 import { FOUNDRY, SILT } from './partitions.mjs';
+import { BLACKOUT } from './battlefields.mjs';
 import { stonePlug } from './stone-plug.mjs';
 import { stoneSign } from './neon.mjs';
 import { model } from './paint.mjs';
 import { screen } from './project.mjs';
 
 function entrance(part, bearing, neighbour, zombies) {
-  const site=bankButton(bearing,[neighbour]);
-  const id=part.name+(zombies ? '-zombies' : '');
-  const label=(part===FOUNDRY ? 'Foundry' : 'Silt')+(zombies ? ' Zombies' : ' PvP');
+  const site=bankButton(bearing,neighbour==null ? [] : [neighbour]);
+  const id=part===BLACKOUT ? part.key : part.name+(zombies ? '-zombies' : '');
+  const label=part===BLACKOUT ? 'Blackout Zombies' : (part===FOUNDRY ? 'Foundry' : 'Silt')+(zombies ? ' Zombies' : ' PvP');
   // Keep the same reach as the Jungle door as a wave lifts and sets down a player.
   const near=p=>atDoorStone(p,site);
   return Object.freeze({id,site,part,label,zombies,near,to:zombies ? id : part.key});
@@ -21,7 +22,9 @@ function pair(part, green, red) {
   return [entrance(part,a,b,true),entrance(part,b,a,false)];
 }
 
-export const fieldDoors=Object.freeze([...pair(FOUNDRY,63,75), ...pair(SILT,132,160)]);
+export const fieldDoors=Object.freeze([
+  ...pair(FOUNDRY,63,75), ...pair(SILT,132,160), entrance(BLACKOUT,1.5*Math.PI/180,null,true),
+]);
 export const fieldDoor=id=>fieldDoors.find(d=>d.id===id);
 
 // At the edges of the two reach circles, use the stone in the player's
@@ -45,7 +48,9 @@ const letters={
   D:['110','101','101','101','110'], R:['110','101','110','101','101'],
   Y:['101','101','010','010','010'], S:['111','100','111','001','111'],
   I:['111','010','010','010','111'], L:['100','100','100','100','111'],
-  T:['111','010','010','010','010'],
+  T:['111','010','010','010','010'], B:['110','101','110','101','110'],
+  A:['010','101','111','101','101'], C:['111','100','100','100','111'],
+  K:['101','101','110','101','101'],
 };
 const walker=[
   '..ggg..ggg..',
@@ -71,12 +76,25 @@ const sights=[
   '...rrwwrr...',
   '.....ww.....',
 ];
+const torch=[
+  '...y.y.y....',
+  '..y..y..y...',
+  '...yyyyy....',
+  '...wwwww....',
+  '...wkkkw....',
+  '....www.....',
+  '....wyw.....',
+  '....wkw.....',
+  '....wkw.....',
+  '....www.....',
+];
 const inks={g:0x71e363,a:0xc3ff81,k:0x1d142d,y:0xffff51,w:0xfff5d1,r:0xff5143};
 
 export function makeFieldStones(texture) {
   return fieldDoors.map(({id,site,part,zombies})=>{
-    const plug=stonePlug(site), steel=part===FOUNDRY;
-    const trim=steel ? 0xff9736 : 0x49dcff, tile=steel ? 0x422433 : 0x132f57;
+    const plug=stonePlug(site), steel=part===FOUNDRY, dark=part===BLACKOUT;
+    const trim=dark ? 0xd495ff : steel ? 0xff9736 : 0x49dcff;
+    const tile=dark ? 0x341854 : steel ? 0x422433 : 0x132f57;
     function rect(quad,x,y,w,h,ink,depth=.009) {
       const {face}=plug;
       quad(face(x,y,depth),face(x+w,y,depth),face(x+w,y-h,depth),face(x,y-h,depth),ink);
@@ -101,7 +119,7 @@ export function makeFieldStones(texture) {
       }
       const top=(steel ? 6 : 3)*px;
       rect(quad,-top,4*px,2*top,px,border);
-      (zombies ? walker : sights).forEach((row,i)=>{
+      (dark ? torch : zombies ? walker : sights).forEach((row,i)=>{
         for(let j=0;j<row.length;j++) if(inks[row[j]])
           rect(quad,(5-j)*px,(3-i)*px,px,px,inks[row[j]]);
       });

@@ -22,6 +22,7 @@ export { unlens, lensWide } from './planet.mjs';
 import { DECK_COUNT, DECK_MIRROR_LAYER, flagstoneLightShader, ballRubberShader } from './platform-material.mjs';
 import { stoneShader, noStones, STONE_VECTORS } from './glow-stones.mjs';
 import { bowlLightShader, unlit } from './bowl-light.mjs';
+import { blackoutShader, darkOff, BEAM_SLOTS } from './blackout-light.mjs';
 import { LIGHT_FLOATS } from './light-volume.mjs';
 import { lightWGSL, padShader, PAD_UV } from './light-shader.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
@@ -52,7 +53,7 @@ export const TEXTURE_SIZE = 256, TEXTURE_LAYERS = 64;
 // (zoom: 1 for the whole picture; for the middle one, drawn larger, how many times.)
 const world = `
 // ✨ (After zoom, what metal shines by; see metallic. metal: the texture layer that is metal this frame, -1 for none. scale, shift: a place in the picture is a tangent off the eye's line times scale, plus shift. up, lamp: the world's up and the way to the sun or moon, as the eye has them (x right, y up, z ahead). sky: its colour, and in its fourth number how strong the lamp is.)
-struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, blueprint: f32, seaBend: f32, glassCrop: vec4f, seaEye: vec4f, washMix: f32, paperLens: f32, paperEdge: vec2f, flakeTime: f32, midnight: f32, gameLight: f32, goalWave: f32, ballLight: vec4f, paintFx: array<vec4f,${PAINT_VECTORS}>, soft: vec4f, stones: array<vec4f,${STONE_VECTORS}> }
+struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, blueprint: f32, seaBend: f32, glassCrop: vec4f, seaEye: vec4f, washMix: f32, paperLens: f32, paperEdge: vec2f, flakeTime: f32, midnight: f32, gameLight: f32, goalWave: f32, ballLight: vec4f, paintFx: array<vec4f,${PAINT_VECTORS}>, soft: vec4f, stones: array<vec4f,${STONE_VECTORS}>, blackout: array<vec4f,${BEAM_SLOTS}> }
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var pixel: sampler;
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
@@ -163,6 +164,7 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
 // is not drawn at all, so a painting's empty parts are holes.
 ${flagstoneLightShader(true)}
 ${bowlLightShader(true)}
+${blackoutShader(true)}
 ${padShader(true)}
 ${flagstoneGroundShader(true)}
 ${groundScaleShader(true)}
@@ -436,7 +438,11 @@ ${stoneShader(true)}
     out.color = vec4f(out.color.rgb + bevel * (vec3f(.12, .20, .23) + .14 * out.color.rgb), out.color.a);
   }
   // ☀️ The face, lit (sunlit, above): not the sky's own dome, a screen, a thing seen through, the glass or the sea, which are light or carry their own. How much of it is not the sun's goes beside the screens' mark, under a half, where the lens's shadow reads it. The court's own lights (below) fall on it after.
-  if (worldLit && out.screen.r < .5 && out.color.a >= .99 && invZ > .0008 && abs(in.tex.w - (${GLASS_SURFACE}.)) > .5 && abs(in.tex.w - (${OCEAN_SURFACE}.)) > .5) {
+  if (layer.blackout[0].x > .5 && out.screen.r < .5) {
+    let dark = pumpLight(out.color.rgb,eyePoint,cross(stoneDX,stoneDY),layer.east.xyz,layer.up,layer.seaEye.xyz,layer.blackout[0]);
+    out.color = vec4f(dark,out.color.a);
+    out.screen.r = .44;
+  } else if (worldLit && out.screen.r < .5 && out.color.a >= .99 && invZ > .0008 && abs(in.tex.w - (${GLASS_SURFACE}.)) > .5 && abs(in.tex.w - (${OCEAN_SURFACE}.)) > .5) {
     if (flower) { out.screen.r = flowerShade * .45; }
     else {
       let worn = floor(in.tex.w + .5);
@@ -1573,7 +1579,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // Two pictures of the world: the whole of it, and its middle larger.
     this.undertow = null;
     this.drift = new FloaterDrift();
-    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 272 + (PAINT_VECTORS+STONE_VECTORS)*16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
+    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 272 + (PAINT_VECTORS+STONE_VECTORS+BEAM_SLOTS)*16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
     if (!this.isReplayTarget) this.scene.goo = new GooPass(device, this.gooPipe, this.layers, this.gooHudPipe);
     this.bindWorldLayers();
   }
@@ -1833,7 +1839,13 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       const sun = new Float32Array([...metal.up, metal.shift?.[0] || 0, ...metal.lamp, metal.shift?.[1] || 0, clear[0], clear[1], clear[2], metal.power || 0]);
       for (const layer of this.layers) device.queue.writeBuffer(layer.zoom, 16, sun);
     }
-    for (const layer of this.layers) device.queue.writeBuffer(layer.zoom, 272 + PAINT_VECTORS*16, stones);
+    for (const layer of this.layers) {
+      device.queue.writeBuffer(layer.zoom, 272 + PAINT_VECTORS*16, stones);
+      if (l.blackout || layer.hasBeam) {
+        device.queue.writeBuffer(layer.zoom, 272 + (PAINT_VECTORS+STONE_VECTORS)*16, l.blackout || darkOff);
+        layer.hasBeam=!!l.blackout;
+      }
+    }
     if (LIT) { const soft = new Float32Array([...(softLayers || [-1, -1, -1]), 0]); for (const layer of this.layers) device.queue.writeBuffer(layer.zoom, 256 + PAINT_VECTORS * 16, soft); } // 🧵 (the soft pictures' layers: sunlit)
     // 2. Through the lens to the screen, then the HUD over it, straight.
     let pass = encoder.beginRenderPass({

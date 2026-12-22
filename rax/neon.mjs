@@ -36,6 +36,7 @@ export const NEON = Object.freeze({
   'no-paint': { ring: 0xfff06a },
   'foundry-zombies': {ring:0x8dff78}, foundry: {ring:0xff8736},
   'silt-zombies': {ring:0x8dff78}, silt: {ring:0x49dcff},
+  blackout: {ring:0xd495ff},
 });
 const ORDER = Object.keys(NEON);
 

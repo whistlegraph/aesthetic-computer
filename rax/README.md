@@ -24,14 +24,15 @@ stage guide, controls, agent examples and the retired flying-head scheme.
 On the east bank of Raxbowl, face the green zombie for co-op or the red crosshair for PvP.
 The orange letters read **Foundry** and the blue letters read **Silt**. Sign in with a handle,
 drop anything you're carrying, and click, tap, press **F** or squeeze **RT**. These stones
-work in both bowl modes. Only you change rooms. The bowl, Foundry, Silt,
-Fungushead and the Gib Shop each keep their own scenery, drones and shots.
+work in both bowl modes. The purple flashlight on the north bank leads to **Blackout**.
+Only you change rooms. The bowl, Foundry, Silt, Blackout, Fungushead and the Gib Shop
+each keep their own scenery, drones and shots.
 
 To walk straight to a stone, enter `rax foundry-zombies-door`, `rax silt-zombies-door`,
-`rax foundry-door` or `rax silt-door` at the AC prompt.
+`rax foundry-door`, `rax silt-door` or `rax blackout-door` at the AC prompt.
 To jump to PvP, press **T**, type `/foundry` or `/silt`, then press **Enter**.
 Use `/maps` for directions and `/bowl` to return. These commands stay out of chat.
-Both partitions have 16 starts. Walk over a weapon to pick it up, click or press F to fire, and press X to drop it.
+Both PvP partitions have 16 starts. Walk over a weapon to pick it up, click or press F to fire, and press X to drop it. The announcer calls match point. At ten frags everyone returns to Raxbowl after a five-second score display.
 
 - [Foundry](http://127.0.0.1:8787/~foundry) · `rax foundry` · `0,0,7`. Take the stairs to the steel galleries or hold Space at the centre of the spring and steer onto the bridge. A second bounce reaches the high landings. Rox rockets rebound off the mat.
 - [Silt](http://127.0.0.1:8787/~silt) · `rax silt` · `0,0,-7`. Cross the market through either tiled gate. Drop into the central opening and follow the blue lines under the bridges to the stairs at either end.
@@ -45,9 +46,18 @@ Join the same room to face five waves together or play solo. Weapons refill auto
 Shots pass through teammates. Your own rockets can still hurt you. Aim for the head,
 watch for runners, and step out of the green rings before spit lands.
 Clear a wave for up to 30 health. You respawn while a teammate survives.
-A team wipe or a win starts a new run after seven seconds.
+The announcer calls each wave and the result. After the last wave or a team wipe,
+everyone returns to Raxbowl in five seconds.
 
-Run `node --test rax/test/{battlefields,battlefield-stones,zombie-waves}.test.mjs` for the stones, movement and combat. Use `node rax/test/battlefield-stones-browser.mjs` for the walk and press, or `node rax/test/battlefields-browser.mjs` for two-player checks.
+**[Blackout](http://127.0.0.1:8787/~blackout)** runs the same five waves inside Pump House 06.
+Enter `rax blackout` or type `/blackout` in chat. Use the flashlight in your left hand to
+find the infected. Press **L** to switch it off or on. Click, tap Fire, press **F** or
+squeeze **RT** for the revolver. It reloads after six shots. Press **X** to reload early.
+One headshot drops a brute. The skulls and rib cages are editable KidLisp objects in
+`rax/blackout-creature.mjs`.
+
+Run `node --test rax/test/{battlefields,battlefield-stones,zombie-waves,blackout,blackout-enemies,field-calls}.test.mjs` for the stones, movement and combat.
+Use `node rax/test/battlefield-stones-browser.mjs` for the walk and press, `node rax/test/battlefields-browser.mjs` for co-op and PvP, `node rax/test/blackout-browser.mjs` for lighting and reloads, and `node rax/test/field-return-browser.mjs` for spoken results and group returns.
 
 **Focused bowl.** `npm run rax` starts in `focused-bowl` unless the keeper
 has saved a mode. For an open local session with no saved setting use

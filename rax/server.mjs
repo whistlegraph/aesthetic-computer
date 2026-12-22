@@ -210,6 +210,7 @@ const fixedAssets = new Map([
   ['/sounds/handle-voice.mp3', ['sounds/handle-voice.mp3','audio/mpeg']],
   ['/sounds/pair-voice.mp3', ['sounds/pair-voice.mp3','audio/mpeg']],
   ['/sounds/rocket-voice.mp3', ['sounds/rocket-voice.mp3','audio/mpeg']],
+  ['/sounds/field-voice.mp3', ['sounds/field-voice.mp3','audio/mpeg']],
   ['/sounds/flower-voices.mp3', ['sounds/flower-voices.mp3','audio/mpeg']],
   ['/sounds/flower-protests.mp3', ['sounds/flower-protests.mp3','audio/mpeg']],
   ['/sounds/imab-pop.mp3', ['sounds/imab-pop.mp3','audio/mpeg']],
@@ -3037,7 +3038,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       if (visit) position = openEntrance(position,next.match.seats);
       if (position.midlife) position.respawnAt = next.match.tick + 2;
       // 🎒 What is in hand goes over with the hand (object-store.mjs carry).
-      const heldId = !shop && !from.match.jungle && member.seat >= 0 ? from.match.held(member.seat)?.id : null;
+      const heldId = !shop && !from.match.jungle && !from.match.slab?.fieldKey && member.seat >= 0 ? from.match.held(member.seat)?.id : null;
       send(ws, { type: 'travel', room: destination, here: true, at: position, ...told });
       letGo();
       from.remove(ws, true);
@@ -3116,6 +3117,16 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       } else delete member.shopRetry;
     };
     member.followBody = (destination, position) => relocate(destination, position);
+    let returnSent=false;
+    member.returnFromField = source => {
+      if (room!==source || returnSent) return;
+      // Leave the destination spawn intact. No gun, fallen body, stale aim
+      // or upper walkway altitude should travel into the bowl.
+      if (!relocate(STAGE, {}, {told:{at:null}})) {
+        returnSent=true;
+        send(ws,{type:'travel',room:STAGE});
+      }
+    };
     member.jungleBite = run => {
       const at = popOut();
       if (relocate(STAGE, {...at, y:at.y+CFG.eyeHeight, pitch:0, onGround:true, skyEntry:false},
@@ -5035,6 +5046,13 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         const stepAt = performance.now();
         room.match.step();
         stepMs += performance.now() - stepAt;
+        const back=room.match.fieldReturnAt;
+        if (back && room.match.tick>=back) {
+          // Removing the last player clears the field. Snapshot the entire
+          // party first so a second player or accompanying eye is not lost.
+          for (const m of [...room.sessions.values()]) if (m.ready) m.returnFromField?.(room);
+          continue;
+        }
         if (key===STAGE && BARE_STAGE) paintWall.step(room,guests);
         if ((wasRun && !room.match.wave && room.match.openingWaveAt === null) ||
             (wasFinished && room.match.phase === 'countdown')) roundResetAt = Date.now();

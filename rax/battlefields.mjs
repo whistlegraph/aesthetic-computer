@@ -1,8 +1,13 @@
-// Two open-air partitions. Coordinates are in metres, with +z north. The
+// Two open-air partitions and a sealed pump house. Coordinates are in metres, with +z north. The
 // renderer and both simulations use the same boxes, including the undersides
 // of the bridges. The low point of each room is its slab at y = 0.
 import { FOUNDRY, SILT } from './partitions.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
+
+// Blackout is isolated from the lattice and always runs the co-op rules.
+export const BLACKOUT = Object.freeze({name:'blackout',key:'blackout',half:13});
+export const REVOLVER = Object.freeze({shots:6, reload:1.38, interval:.34});
+export const revolverId = id => typeof id==='string' && id.startsWith('house-blackout-');
 
 export const FOUNDRY_MAT = Object.freeze({
   ...BOWL_TRAMPOLINE, half: 2.4, startBoost: 8, returnBoost: 4, maxLaunch: 24,
@@ -34,8 +39,8 @@ function build(part, height, layout) {
   layout({ block, stairs, start, arches });
   return Object.freeze({
     ...part, boxes:Object.freeze(boxes), slab:boxes[0],
-    sun:part===FOUNDRY ? .785 : .395,
-    weather:Object.freeze(part===FOUNDRY
+    sun:part===BLACKOUT ? .5 : part===FOUNDRY ? .785 : .395,
+    weather:Object.freeze(part===BLACKOUT ? {rain:0,snow:0,cloud:1,wind:0,gust:0,from:0} : part===FOUNDRY
       ? {rain:.66, snow:0, cloud:.83, wind:3, gust:5, from:285}
       : {rain:0, snow:0, cloud:.05, wind:1.2, gust:2, from:155}),
     starts:Object.freeze(starts), arches:Object.freeze(arches),
@@ -140,14 +145,41 @@ function silt({block, stairs, start, arches}) {
   start(-11.9,-7.5,3,42); start(11.9,7.5,3,222);
 }
 
+// Pump House 06. A long sight line, two loops through the pump bays and
+// short blind corners between the tanks. Keep the roof in the shared world
+// so high shots, jump clearance, shadows and pathfinding see the same space.
+function blackout({block,start}) {
+  block('ceiling',-12.5,12.5,-12.5,12.5,5.6,6);
+  for (const s of [-1,1]) {
+    for (const z of [-4.6,4.6])
+      block('pier',s*3.65-.58,s*3.65+.58,z-.64,z+.64,0,5.6);
+    for (const z of [-6.9,6.9])
+      block('tank',s*8.35-1.25,s*8.35+1.25,z-1.55,z+1.55,0,3.65);
+    block('pump',s*7.3-1.8,s*7.3+1.8,-1.16,1.16,0,2.55);
+    block('locker',s*4.7-1.85,s*4.7+1.85,s*11.9-.6,s*11.9+.6,0,2.7);
+    block('locker',s*11.9-.6,s*11.9+.6,-s*3.5-1.55,-s*3.5+1.55,0,2.7);
+  }
+  start(0,-9.25,0,0,-5); start(1.8,-9.25,0,-9,-5);
+  start(-1.8,-9.25,0,9,-5); start(0,-6.8,0,0,-5);
+  for (const s of [-1,1]) {
+    start(s*4.85,-8.8,0,-s*23,-5);
+    start(s*10.9,-9.95,0,-s*36,-5);
+    start(s*5.6,3.05,0,-s*105,-4);
+    start(s*10.95,9.7,0,-s*135,-5);
+    start(s*5.5,9.4,0,-s*148,-4);
+    start(s*1.4,8.3,0,-s*169,-5);
+  }
+}
+
 // Each co-op game has its own clock and socket, separate from PvP and the bowl.
-export const zombieField = room => room === 'foundry-zombies' ? FOUNDRY : room === 'silt-zombies' ? SILT : null;
+export const zombieField = room => room===BLACKOUT.key ? BLACKOUT : room === 'foundry-zombies' ? FOUNDRY : room === 'silt-zombies' ? SILT : null;
 export function fieldWord(room) {
   return zombieField(room) ? room : battlefield(room)?.name;
 }
 export function fieldCommand(text, here, home) {
   const line = text.trim().toLowerCase().replace(/\s+/g,' ');
   if (line === '/bowl') return home;
+  if (line==='/blackout' || line==='/zombies blackout' || (line==='/zombies' && here===BLACKOUT.key)) return BLACKOUT.key;
   if (line === '/zombies') return (battlefield(here)?.name ?? FOUNDRY.name)+'-zombies';
   for (const part of [FOUNDRY,SILT]) {
     if (line === '/'+part.name) return part.key;
@@ -157,9 +189,10 @@ export function fieldCommand(text, here, home) {
   return null;
 }
 
-let steel, stone;
+let steel, stone, dark;
 export function battlefield(room) {
   room = zombieField(room)?.key ?? room;
+  if (room === BLACKOUT.key) return dark ??= build(BLACKOUT,6,blackout);
   if (room === FOUNDRY.key) return steel ??= build(FOUNDRY, 9.4, foundry);
   if (room === SILT.key) return stone ??= build(SILT, 8, silt);
   return null;

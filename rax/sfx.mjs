@@ -3,6 +3,7 @@ import { stonesFor, heldPads, padHz, padVolume, speakerDepth, soundingRun, voice
 import { ObbySpeakers, harmonyTime } from './obby-speakers.mjs';
 import { FlowerMusic } from './flower-music.mjs';
 import { CALL_SECONDS, ROCKET_CALLS } from './rocket-calls.mjs';
+import { FIELD_CALLS, FIELD_SECONDS } from './field-calls.mjs';
 import { rocketPulse } from './rocket-wave.mjs';
 import { isLauncher, ROCKET_SPEED } from './raxette.mjs';
 import { SpatialMixer, finiteAudioValue, validPoint, position } from './spatial-audio.mjs';
@@ -538,6 +539,7 @@ export class Sfx {
     g.linearRampToValueAtTime(0, t + LEASE_END_SECONDS);
   }
   quiet() {
+    this.stopFieldCall();
     this.stopRocketCalls();
     this.rocketFlight([]);
     this.obbySpeakers.clear();
@@ -2577,6 +2579,55 @@ export class Sfx {
     this.noise(.86,{bus,from:1670,to:80,volume:.145,at:.023});
     this.noise(.75,{bus,from:670,to:92,volume:.064,at:.16});
     for (let i=0;i<4;i++) this.noise(.065,{bus,from:5900-i*640,to:1900,volume:.024,at:.23+.074*i+.023*(i%2)});
+  }
+  revolverShot(place,dyn) {
+    if (!this.ready) return;
+    this.duckEnvironment();
+    if (sightOpen()) heard(null,'shot',place,1);
+    this.smash()?.shot({grams:10,metres:1.2,level:.86,dyn},place);
+    this.noise(.046,{place,from:8400,to:870,volume:.19});
+    this.voice(145,.19,{place,type:'sine',slide:.32,sweep:.085,volume:.165,attack:.002});
+    // A sharp return from the pump bays and a lower one from the shutters.
+    for (const [at,gain] of [[.046,.09],[.122,.055],[.216,.027]]) {
+      this.noise(.21,{place,at,from:2900,to:170,volume:gain});
+      this.voice(103,.22,{place,at,type:'sine',slide:.56,volume:gain*.68});
+    }
+  }
+  revolverReload(place) {
+    if (!this.ready) return;
+    for(const [at,hz] of [[.04,1250],[.16,810],[.72,1280],[.83,735],[1.17,480],[1.28,1580]]) {
+      this.noise(.055,{place,at,from:6400,to:740,volume:.07});
+      this.voice(hz,.079,{place,at,type:'triangle',slide:.7,attack:.001,volume:.056});
+    }
+    for (let i=0;i<6;i++)
+      this.voice(3060-121*(i%4),.14,{place,at:.29+.051*i,type:'sine',attack:.002,volume:.022});
+  }
+  stopFieldCall() {
+    this.fieldSpeech?.source?.stop();
+    this.fieldSpeech=null;
+  }
+  fieldAnnounce(cue) {
+    const slot=Object.keys(FIELD_CALLS).indexOf(cue);
+    if (slot<0 || !this.ready) return;
+    this.stopFieldCall();
+    const a=this.audio, call=this.fieldSpeech={}, time=a.currentTime;
+    this.fieldBank ??= fetch(new URL('./sounds/field-voice.mp3',import.meta.url))
+      .then(r=>r.ok ? r.arrayBuffer() : Promise.reject())
+      .then(bytes=>a.decodeAudioData(bytes))
+      .catch(()=>{ this.fieldBank=null; });
+    this.fieldBank.then(buffer=>{
+      if (!buffer || !this.ready || a!==this.audio || call!==this.fieldSpeech || a.currentTime-time>2) return;
+      const source=call.source=a.createBufferSource(), gain=a.createGain();
+      source.buffer=buffer;
+      gain.gain.value=.47*MASTER;
+      source.connect(gain).connect(this.output);
+      source.onended=()=>{
+        source.disconnect();
+        gain.disconnect();
+        if (this.fieldSpeech===call) this.fieldSpeech=null;
+      };
+      source.start(a.currentTime+.05,slot*FIELD_SECONDS,FIELD_SECONDS);
+    });
   }
   stopRocketCalls() {
     this.rocketSpeech?.forEach(source=>source.stop());

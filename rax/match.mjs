@@ -6,6 +6,7 @@ import { CUT, cutBox, addBox, cutsDone, rebuilt, holeAt } from './cuts.mjs';
 import { TRAINING, TRAINING_GUN, trainingOptions, trainingLoan, trainingWeapon } from './drone-training.mjs';
 import { CHALK_COLORS, CHALK_METRES } from './bowl-chalk.mjs';
 import { OfficePatrol } from './office-patrol.mjs';
+import { REVOLVER, revolverId } from './battlefields.mjs';
 import { landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
 import { SKATE } from './skateboard.mjs';
@@ -113,7 +114,7 @@ export const RAIL_CLIP = 4, RAIL_SECONDS = 1.2, RAIL_RANGE = 64;
 export { ROCKET_CLIP, ROCKET_SECONDS };
 export const ROCKET_SELF = 0.5, ROCKET_KNOCK = 20; // (its throw, metres a second at the burst's middle: any other blast's is 15)
 const readyForFlower = p => p.alive && !p.skyEntry && !p.seaTicks && !p.frozen;
-const clipOf = (it) => (it.rocket ? ROCKET_CLIP : it.rail ? RAIL_CLIP : it.scatter ? SCATTER_CLIP : it.auto ? AUTO_CLIP : CLIP);
+const clipOf = (it) => (revolverId(it.id) ? REVOLVER.shots : it.rocket ? ROCKET_CLIP : it.rail ? RAIL_CLIP : it.scatter ? SCATTER_CLIP : it.auto ? AUTO_CLIP : CLIP);
 export const AUTO_CLIP = 32, AUTO_SECONDS = 0.09; // 🔫 an SMG's magazine, and the time between its rounds
 const AUTO_TICKS = Math.round(HZ * AUTO_SECONDS);
 // At most half a second of confirmed fire can wait for its normal world tick.
@@ -1571,6 +1572,10 @@ export class Match {
     // A selection that arrived after the player or panel moved is spent here.
     if (c.stageScheme !== undefined) return;
     if (c.drop) {
+      if (revolverId(it?.id)) {
+        if (!it.reloadUntil && it.ammo<REVOLVER.shots) this.reloadRevolver(it);
+        return;
+      }
       if (isFlowerGun(it?.id)) return this.returnFlowerGun(it);
       // 🦋 (X drops the gun first, then the bag: 2026-12-03, @jeffrey: "if you have a gun and a bag you drop the gun first, then the bag"; 🎧 the headphones last)
       const bag = !it && (this.worn(p.seat, 'wings') || this.worn(p.seat, 'phones') || this.worn(p.seat, 'wrist'));
@@ -1613,6 +1618,7 @@ export class Match {
     if (!c.use || it.kind === 'torch' || it.kind === 'chalk' || it.kind === 'spraypaint') return;
     if (it.justGrabbed && c.repeatUse) return;
     it.justGrabbed = false;
+    if (it.reloadUntil) return;
     if (it.kind === 'shoot' && it.ammo === 0) {
       if (this.jungle) return this.safetyClick(s);
       if (c.repeatUse) return;
@@ -1735,9 +1741,19 @@ export class Match {
     this.fireGun({ ...p, yaw: aim.yaw, pitch: aim.pitch }, gun, aim);
   }
 
+  reloadRevolver(it) {
+    it.ready=it.reloadUntil=this.tick+Math.round(HZ*REVOLVER.reload);
+    this.emit('reload',{seat:it.holder,at:{x:it.x,y:it.y,z:it.z}});
+  }
+
   fireGun(p, it, c) {
+    const revolver=revolverId(it.id);
+    if (revolver) {
+      if (it.reloadUntil || !it.ammo || this.tick<it.ready) return;
+      it.shotAt=this.tick;
+    }
     const {origin, dir:f} = actionRay(p);
-    if (!it.rocket) it.ready = this.tick + Math.round(HZ * (it.rail ? RAIL_SECONDS : it.scatter ? SCATTER_SECONDS : it.auto ? AUTO_SECONDS : 0.3));
+    if (!it.rocket) it.ready = this.tick + Math.round(HZ * (revolver ? REVOLVER.interval : it.rail ? RAIL_SECONDS : it.scatter ? SCATTER_SECONDS : it.auto ? AUTO_SECONDS : 0.3));
     // 🎹 An SMG's rounds are counted while the trigger stays down, so everyone hears the same step of its arpeggio; a breath, and it starts over.
     if (it.auto) { it.run = this.tick - (it.shotAt ?? -Infinity) > HZ * 0.4 ? 0 : (it.run || 0) + 1; it.shotAt = this.tick; }
     const h = muzzleAt(p, it.muzzle, c.sight, this.slab); // (out of the barrel's end, where the model shows its hole)
@@ -1786,9 +1802,10 @@ export class Match {
         safeUntil: this.tick + Math.round(HZ * 0.25), bounces: 0, id: ++this.eventId, tally, weaponId:it.id, ...(follow && {follow:c.lock}) });
     }
     while (this.bullets.length > 36) this.bullets.shift();
-    this.emit('shot', { seat: p.seat, at: h, ...(this.balloons ? { rack: true } : {}), ...(it.auto ? { arp: it.run } : {}), ...(it.scatter ? { scatter: 1 } : {}) });
+    this.emit('shot', { seat: p.seat, at: h, ...(this.balloons ? { rack: true } : {}), ...(it.auto ? { arp: it.run } : {}), ...(it.scatter ? { scatter: 1 } : {}), ...(revolver && {revolver:true}) });
     it.ammo--;
-    if (!it.ammo && (this.survival || isFlowerGun(it.id))) it.ammo = clipOf(it);
+    if (!it.ammo && revolver) this.reloadRevolver(it);
+    else if (!it.ammo && (this.survival || isFlowerGun(it.id))) it.ammo = clipOf(it);
     if (!it.ammo && this.training?.seat===p.seat && this.training.weapon===trainingWeapon(it)) this.training.emptyAt=this.tick;
   }
 
@@ -1863,6 +1880,7 @@ export class Match {
   creatureImpact(h, b, dir, hp) {
     const record = ENEMIES[h.kind];
     this.emit('bosshit', {
+      ...(h.infected && revolverId(b.weaponId) && {blackout:h.kind}),
       at: {x:b.x, y:b.y, z:b.z}, dir: {x:dir.x, y:dir.y, z:dir.z},
       target:h.id, material:h.material || record?.stages?.[h.stage]?.material || record?.material || 'flesh',
       hp, max:h.max || 1, attacker:b.owner, dmg:Math.round(100 / Math.max(1,h.max || 1)),
@@ -2140,7 +2158,12 @@ export class Match {
     // 🪜 …and what takes more than one round (a tough one, an elite) takes this one, and the round stops in it; its last round ends it as any head's does.
     if (zombie?.infected) {
       if (zombie.shot) return true;
-      if (!this.survival.hit(zombie,b,hitZone(zombie,b)==='head')) {
+      const head=hitZone(zombie,b)==='head', revolver=revolverId(b.weaponId);
+      if (revolver) {
+        b.power=head ? 5 : 2;
+        this.stain(zombie.x,zombie.z,head ? 1.3 : .78,dir,zombie.y);
+      }
+      if (!this.survival.hit(zombie,b,head)) {
         this.creatureImpact(zombie,b,dir,zombie.shots);
         return true;
       }
@@ -2162,6 +2185,7 @@ export class Match {
       if (zombie.head) this.emit('headpop', { at: { x: zombie.x, y: zombie.y, z: zombie.z }, attacker: b.owner, dir: { x: dir.x, y: dir.y, z: dir.z }, yaw: zombie.yaw || 0,
         off: { x: Math.max(-1, Math.min(1, (b.x - zombie.x) / HEAD.r)), y: Math.max(-1, Math.min(1, (b.y - zombie.y) / HEAD.r)), z: Math.max(-1, Math.min(1, (b.z - zombie.z) / HEAD.r)) } });
       else this.emit('gib', { seat: 3, zombie: true, attacker: b.owner, kind: 'shot', zone: hitZone(zombie, b),
+        ...(zombie.infected && revolverId(b.weaponId) && {blackout:zombie.kind}),
         at: { x: zombie.x, y: zombie.y - 0.8, z: zombie.z }, hit: { x: b.x, y: b.y, z: b.z }, dir: { x: dir.x, y: dir.y, z: dir.z } });
       // (The round goes on through it, to whatever is behind: it was stopped here until 2026-11-28.)
     }
@@ -2299,6 +2323,8 @@ export class Match {
   // A fallen player's weapon goes straight back to the rack. A teammate
   // can still swap weapons deliberately by dropping one and grabbing another.
   returnSurvivalGun(it) {
+    delete it.reloadUntil;
+    delete it.shotAt;
     const s=this.seats[it.holder];
     if (s?.autoFire?.gun===it) delete s.autoFire;
     Object.assign(it,{holder:-1,x:it.home.x,z:it.home.z,y:it.shelf || 0,
@@ -2314,6 +2340,10 @@ export class Match {
     for (const s of this.seats) if (s?.player && (s.player.phones !== undefined || s.player.loud !== undefined) && !this.worn(s.player.seat, 'phones')) { delete s.player.phones; delete s.player.loud; } // (🎧 and loud only with a pair on)
     for (const it of this.items.values()) {
       if (it.issuing) continue;
+      if (it.reloadUntil && this.tick>=it.reloadUntil) {
+        it.ammo=REVOLVER.shots;
+        delete it.reloadUntil;
+      }
       if (it.loot && this.stepLoot(it)) continue;
       if ((it.stageSlot != null && !this.headsRound) || (it.kind==='chalk' && this.waves)) {
         if (it.holder < 0 && !it.awayUntil && it.rackAt == null && it.x === it.home.x && it.z === it.home.z && Math.abs(it.y - it.shelf) < .09) it.y = waveDeck;
@@ -2744,6 +2774,14 @@ export class Match {
     return this.seats.filter(Boolean).length;
   }
 
+  // Freeze a field's result while its players read the score. The host
+  // returns the room to Raxbowl together, even if one player leaves first.
+  get fieldReturnAt() {
+    if (!this.slab?.fieldKey) return 0;
+    if (this.survival) return this.survival.ended ? this.survival.until : 0;
+    return this.phase==='finished' ? this.until : 0;
+  }
+
   // Many players share one room. The second arrival starts a match; anyone
   // after that drops into the match already running instead of resetting it.
   join(dropIn = false) {
@@ -2918,7 +2956,7 @@ export class Match {
       if (this.stageScheme === 'flying-heads') this.resetWaves();
       this.clearDecals();
     }
-    if (this.count >= 2 || this.arena) return;
+    if (this.count >= 2 || this.arena || (this.count && this.fieldReturnAt)) return;
     this.phase = 'waiting';
     if (this.survival) return;
     this.winner = null;
@@ -3034,6 +3072,7 @@ export class Match {
     if (this.cuts.length && cutsDone(this.cuts, this.tick).length !== this.cutsNow.length) this.cutsNow = cutsDone(this.cuts, this.tick);
     if (this.adds.length && cutsDone(this.adds, this.tick).length !== this.addsNow.length) this.addsNow = cutsDone(this.adds, this.tick);
     this.tick++;
+    if (this.fieldReturnAt) return;
     if (this.paintFlights.length) {
       let keep=0;
       for (const drop of this.paintFlights) {
@@ -3952,7 +3991,8 @@ export class Match {
     p.health = Math.max(0, p.health - amount);
     if (p.health) return;
     p.alive = false;
-    p.midlife = falling(this.tick);
+    // A field death stays in the match for its respawn or final score.
+    if (!this.slab?.fieldKey) p.midlife = falling(this.tick);
     const duel = this.duel.fighting(seat);
     this.duel.death(this,seat);
     this.seats[seat].combatRespawn = this.stageScheme === 'flying-heads' || !!this.slab?.fieldKey;
@@ -4291,7 +4331,8 @@ export class Match {
         ...(it.grab ? { grabber: it.grab.seat, reach: Math.min(1, (this.tick - it.grab.start) / it.grab.ticks) } : {}),
         ...(it.onHatch && {onHatch:true}),
         ...(it.issuedAt!=null && it.holder>=0 && {issuedAt:it.issuedAt}),
-        ...(it.rocket && it.shotAt!=null && this.tick<it.ready && {shotAt:it.shotAt}),
+        ...((it.rocket || revolverId(it.id)) && it.shotAt!=null && this.tick<it.ready && {shotAt:it.shotAt}),
+        ...(it.reloadUntil && {reloadUntil:it.reloadUntil}),
         ...(it.stageSlot != null ? { stageSlot: it.stageSlot } : {}), ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.rail ? { rail: 1 } : {}), ...(it.rocket ? { rocket: 1 } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
         ...(it.kind === 'wings' ? { wearer: it.wearer, hp: it.hp } : {}),
         ...(it.loot && {loot:it.loot}),

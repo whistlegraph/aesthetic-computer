@@ -17,9 +17,9 @@ import { DRAWING_STONE } from '../fungus-stone.mjs';
 import { model } from '../paint.mjs';
 import { signOf } from '../neon.mjs';
 
-test('four east bank stones enter the same rooms as the commands',()=>{
-  assert.deepEqual(fieldDoors.map(d=>d.id),['foundry-zombies','foundry','silt-zombies','silt']);
-  assert.equal(new Set(fieldDoors.map(d=>d.to)).size,4);
+test('east and north bank stones enter the same rooms as the commands',()=>{
+  assert.deepEqual(fieldDoors.map(d=>d.id),['foundry-zombies','foundry','silt-zombies','silt','blackout']);
+  assert.equal(new Set(fieldDoors.map(d=>d.to)).size,5);
   for (const door of fieldDoors) {
     const {id,site,to,label}=door;
     assert.equal(fieldDoor(id),door);

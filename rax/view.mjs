@@ -559,7 +559,12 @@ import { JUNGLE_STONE, doorGap, doorOpen } from './jungle-door.mjs';
 import { jungleSocket, jungleStone, doorway, doorLeaf, leafSlide } from './jungle-door-paint.mjs';
 import { ballOf } from './planet.mjs';
 import { GIB_ROOM, FOUNDRY, PARTITIONS, partition, latticeCentre, sightOffset } from './partitions.mjs';
-import { battlefield, fieldCommand } from './battlefields.mjs';
+import { BLACKOUT, battlefield, fieldCommand, revolverId } from './battlefields.mjs';
+import { pumpHouse, pumpLights } from './blackout-art.mjs';
+import { pumpBeam } from './blackout-light.mjs';
+import { drawKit, flashlight } from './blackout-kit.mjs';
+import { drawBlackoutZombie } from './blackout-enemies.mjs';
+import { BlackoutBlood, wetFloor } from './blackout-blood.mjs';
 import { drawZombie, survivalObjective } from './zombie-art.mjs';
 import { fieldModel, foundryBed, foundryLight, steelTexture, sandstoneTexture } from './battlefield-art.mjs';
 import { middle as cubeMiddle } from './lattice.mjs';
@@ -1541,6 +1546,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let paletteName = null, arena, skyModel, sky;
   const arenas = new Map(); // a plain room's walls and floor, by palette and half-width
   const fieldMeshes = new Map();
+  let pumpMeshes;
   const fieldMesh = (field, far=false) => {
     const key = field.key + (far ? ':far' : '');
     if (!fieldMeshes.has(key)) fieldMeshes.set(key,fieldModel(field,far));
@@ -2338,6 +2344,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     })])),
   };
   const gore = new Gore();
+  const blood = new BlackoutBlood();
   const livingDolls = new Map();
   function livingRagPose(p, i, base, now, worldTime) {
     let live = livingDolls.get(i);
@@ -3414,6 +3421,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       soldierGesture.delete(e.soldier);
       gore.firework(e.at, {dir:e.dir, count:5, blood:4, speed:4, parts:['plate','meat']});
     }
+    if (e.blackout && e.dir && e.at && (e.type==='gib' || e.type==='bosshit')) {
+      blood.hit(e,performance.now(),!!reducedMotion?.matches);
+      if (e.type==='gib') {
+        const head=e.zone==='head';
+        gore.firework(e.hit||e.at,{dir:e.dir,count:head ? 8 : 4,blood:head ? 29 : 16,
+          speed:head ? 7 : 4,parts:['meat'],seat:-1,sound:.76});
+        return;
+      }
+    }
     if (e.at && (e.type === 'bosshit' || e.type === 'soldierHit') && e.hp > 0) {
       gore.creatureHit(e.type === 'soldierHit' ? {...e,material:'iron'} : e);
       if (sparkles.length < 400) sparkles.push({...e.at, vx:-(e.dir?.x || 0), vy:-(e.dir?.y || 0),
@@ -4427,7 +4443,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     rc = null,
     readyStone = null,
     rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, survival = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, jungleRun = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
-    status = '',
+    status = '', fieldResult = null,
     members = [], tagMembers = members, departures = [], gibEvent = null, gibLog = null,
     self = null,
     connection,
@@ -4590,6 +4606,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     builds = [], // 🧱 this page's own builds, each with its state (client.mjs buildRows): { state, text, note, phase, parts, seconds, tries, name, where, version }
     worldTime = 0, obbyTick = worldTime*HZ,
     locked = false, bikeLock = null,
+    flashlightOn = true,
     shotFlashes = [], // 💥 the last moments' shots (client.mjs)
     flash = null, // ⎋ { color, at }: a step of Escape just taken, shown around the screen
     legend = false, crib = false, // (`crib`: the whole key list asked for with ?, client.mjs)
@@ -4623,6 +4640,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       mirrorHold, codeURL, codeTag, codeSize, codeLabel, tagSize, tagHeight, drawTagQr, codeAt, fallingNow, waveGoal, flowerCard, objective, onPanel, stamp,
       sheetAim, sheetFlying, warpLabel, hintOpacity, targetHintMesh, bankReady, showTargetNav, shadow, race, remoteVisible, chase;
     const yard = scheme ? null : battlefield(roomKey);
+    const blackout = yard?.key===BLACKOUT.key;
+    const closeKit = blackout && !third && seat>=0 && me?.alive && !xr && !camera && !replaying && !orbit;
+    const revolver = blackout && seat>=0 && items?.find(it=>it.holder===seat && revolverId(it.id));
+    const revolverHint = !revolver ? null : revolver.reloadUntil ? 'reloading' : input==='pad'
+      ? '[RT] fire / [X] reload' : input==='touch' ? null : '{l} light / click or {f} fire / {x} reload';
+    let shotAge=Infinity, lightEye;
     const drawSetup1 = () => {
     revealing = reveal;
     ship = roomKey===STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !realPlace && !basement && !park?.neighbours && !(tower?.here?.number>0);
@@ -5722,9 +5745,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (worldWaves.rocketWaves) worldWaves.unit = 1 / (layoutWidth * Math.sqrt(zoom));
     }
     qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
-    lights = bowlLights(blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball, courtLight);
+    lights = bowlLights(blackout || blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball, courtLight);
     volumes = (survival || yard?.key === FOUNDRY.key || roomKey === JUNGLE_ROOM || ship && (practice || hatchesOpen)) && projector.card && !blueprint && !daylight && !orbit
       ? lightVolumes.begin(projector,worldTime,!!reducedMotion?.matches,qualityLevel) : null;
+    if (blackout) {
+      const [x,y,z]=projector.forward;
+      lightEye={...eye,forward:{x,y,z},light:flashlightOn?1:0};
+      shotAge=(now-(shotFlashes.findLast(f=>f.seat===seat)?.at ?? -Infinity))/1000;
+      pumpLights(volumes,worldTime,!!reducedMotion?.matches);
+      sky=[.002,.004,.008,1];
+    }
     if (ship && volumes) bowlVolumes(volumes,lights,courtLight);
     if (yard?.key === FOUNDRY.key && volumes) foundryLight(yard,volumes);
     worldScale = WORLD_SCALES[qualityLevel];
@@ -5732,6 +5762,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const core = !parked && !headset && !orbit && !ff1Player && !replaying && !camera?.focalLength &&
       !camera?.aperture && !daylight && !blueprint && !readingDisplay;
     lensNow = projector.card ? { squint: !xr && !deckIn && !docked && !third && me?.alive && !camera?.focalLength ? Math.max(0, Math.min(1,(nearZoom-1)/1.5)) : 0, daylight, darkOutline, asleep, qualityLevel, worldScale, iphoneDisplay, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, core, lit: LIT, fovea: parked || headset ? 0 : FOVEA ?? (core ? .36 : .5), aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
+    if (blackout) {
+      const spark=Math.max(0,1-shotAge/.145)*(reducedMotion?.matches ? .24 : 1);
+      const beam=pumpBeam(lightEye,survival?.foes,spark);
+      if (lensNow) {
+        lensNow.blackout=beam;
+        lensNow.chroma=0;
+        lensNow.grain=Math.min(.035,lensNow.grain);
+      } else worldWaves.blackout=beam;
+    }
     // The screen glow washes pale ink out on cream paper. Read the original
     // pixels in close-up, then bring the glass back on the way out.
     if (readingPaint && lensNow) Object.assign(lensNow, {glaze:0, chroma:0});
@@ -6187,6 +6226,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🩸 The floor's stains, as the room keeps them (the same for everyone there): each a blot of a few dark red patches, a hair over the floor, its shape its own.
     if (stains.length && !(practice ? paintedBowl : roomKey===STAGE && platformPaint)) {
       const key = `${roomKey}:${stains.length}:${stains.at(-1).join(',')}`;
+      if (blackout && stainKey!==key) {
+        stainModel=wetFloor(stains);
+        stainKey=key;
+      }
       if (stainKey !== key) {
         stainKey = key;
         // (One picture, not a heap of shapes: every stain is put down on a grid of quarter-metre squares over the floor, the darkest winning where they lie on one another, and the grid is drawn as runs of squares, a row at a time, one face each. A hundred and sixty stains were thirty-two hundred triangles turned every frame; so drawn they are a few hundred, however many there are, and never more than the grid holds.)
@@ -6344,7 +6387,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const jungle = roomKey === JUNGLE_ROOM && !scheme; // 🌴 (and so is the clearing)
       const fungus = roomKey === FUNGUS_ROOM && !scheme; // ✏️ (and the drawing's floor)
       if (yard) {
-        draw(fieldMesh(yard));
+        if (blackout) {
+          pumpMeshes??=pumpHouse(yard);
+          for (const mesh of pumpMeshes) draw(mesh,0,0,0,0,0,1,0,false);
+        } else draw(fieldMesh(yard));
         if (yard.key === FOUNDRY.key) draw(foundryBed(trampoline),0,0,0,0,0,1,0,false);
       } else if (cliff) draw(lensNow?.poolEye ? (diveBasin ||= model(mesh => paintDive(mesh, false))) : (diveCliff ||= model(paintDive)));
       else if (fungus) draw(fungusGround ||= model(paintFungusRoom));
@@ -6929,6 +6975,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const object of objects) {
       if (object.item) {
         if (orbit >= 0.94 && object.item === 'shoot') continue;
+        if (blackout && revolverId(object.id) && ((closeKit && object.id===revolver?.id) || !(poses.get(object.id)?.holder>=0))) continue;
         const it = poses.get(object.id) || (!items && { x: object.x, y: object.y || 0, z: object.z, holder: -1 });
         if (!it) continue;
         if ((object.item === 'wings' || object.item === 'phones') && object.code && !(it.wearer >= 0) && it.y > -10) {
@@ -7601,9 +7648,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drawFlowerFire(draw,flower,worldTime,mouth);
       if (parts?.length) playerCasters.push({distance:Math.hypot(eye.x,eye.z), parts});
     }
+    if (blackout) blood.draw(draw,now,!!reducedMotion?.matches);
+    if (closeKit) drawKit(draw,eye,projector,revolver,waveTick,now,shotAge,ownRaise,
+      Math.hypot(me.vx||0,me.vz||0),!!reducedMotion?.matches,flashlightOn ? volumes : null);
     for (const z of survival?.foes || []) {
-      drawZombie(drawActor,z,waveTick,volumes);
-      if ((lockedOn ? focusObject?.id : aimHeadId) === 'zombie:' + z.id)
+      if (blackout) drawBlackoutZombie(drawActor,z,waveTick,volumes,lightEye);
+      else drawZombie(drawActor,z,waveTick,volumes);
+      if (!blackout && (lockedOn ? focusObject?.id : aimHeadId) === 'zombie:' + z.id)
         lockedHead = {name:z.kind,hp:z.hp,max:z.max,x:z.x,y:z.y-.4,z:z.z};
     }
     if (roomKey === STAGE && eye.y < 0) for (const soldier of officePatrol?.soldiers || []) {
@@ -7738,6 +7789,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       goreAt = t;
       gore.step(dt, goreSolids(solidObjects), half, scheme ? null : slabOf(half));
       for (const g of gore.draws()) {
+        if (blackout && g.part.startsWith('splat')) continue;
         const fig = g.seat === undefined ? null : fighterFor(g.seat, members.find(m => m.seat === g.seat));
         const m = fig?.[g.part] || goreModels[g.part];
         if (m) draw(m, g.x, g.y, g.z, g.yaw, g.pitch, g.scale, g.roll);
@@ -7828,6 +7880,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         }
       }
+      if (!far && closeKit && i===seat) continue;
       if (!far && xr && xr.rideSeat === i) continue; // (🧍 the headset rides in this body's head: it is not drawn round the eye)
       if (p.bike && p.bikeTurn) p = { ...p, yaw: p.yaw + p.bikeTurn };
       const member = far ? null : members.find(m => m.seat === i);
@@ -8429,6 +8482,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               hand.y=wrist[1]+.57*(hand.y-wrist[1]);
               hand.z=wrist[2]+.57*(hand.z-wrist[2]);
             }
+            if (blackout && side===-1) flashlight(drawPart,[hand.x,hand.y+.095,hand.z],yaw,-(p.pitch||0)*Math.PI/180);
             if (torch) drawTorch(drawPart,volumes,hand.x,hand.y,hand.z,torchTime,1,bodyFlip);
             drawPart(torch || punching || (stripping && pull.grasp) ? f.fist : f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
             if (stripping && pull.pull>0) {
@@ -9020,7 +9074,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         (pad ? 'D-pad up/down size, left/right turn' : input==='touch' ? 'up/down size, left/right turn' : 'wheel size, left/right turn') :
         pad ? '[LT] nozzle' : input==='touch' ? '2nd finger for nozzle' : `RMB nozzle  {l} ${washNozzle(sprayCan.id).name}`;
       const carry = holding && !isLauncher(holding.id) && !docked && !deckIn && !wristPreview
-        ? spraying ? sprayHint : holding.item === 'chalk'
+        ? revolver ? revolverHint : spraying ? sprayHint : holding.item === 'chalk'
           ? pad ? '[RT] draw' : third && freeCursor && pointerSource==='mouse' ? 'drag a chalk path' : 'drag to draw'
           : pad
           ? `[RT] ${verb} / [X] drop`
@@ -10498,7 +10552,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Leave the lower center to equipment. A touch fires directly on the card.
     cardKeys = null, cardKeysBox = null;
     if (triggerBox && showCardKeys) {
-      cardKeys = hintSpans(input === 'pad' ? '[RT] fire / [X] drop' : 'click or {f} fire / {x} drop', THEME.dim);
+      cardKeys = hintSpans(revolverHint || (input === 'pad' ? '[RT] fire / [X] drop' : 'click or {f} fire / {x} drop'), THEME.dim);
       const w = Math.ceil(smallSpanWidth(cardKeys, hud.unit)), h = 12 * hud.unit;
       // 🪟 (In a split the card's keys stand over the card they are for, in the middle, and not in the bottom right corner: there they pushed that view's own control rows a line higher than its neighbours'.)
       const keysAt = seats ? { x: Math.round(triggerBox.x + (triggerBox.w - w) / 2), y: triggerBox.y - h - 2 * hud.unit, w, h } : { x: layoutWidth-hud.safeX-w, y: layoutHeight-hud.safeY-h-12*hud.unit, w, h };
@@ -11568,6 +11622,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         input==='pad' ? PROFILES[padLayoutShown()]?.use || 'RT' : input==='touch' && !freeCursor ? duel.kind==='rocket' ? 'Tap' : 'Strike' : 'F');
     if (survival && !offline) {
       objective = survivalObjective(survival,waveTick,me);
+    } else if (fieldResult && !offline) {
+      objective=fieldResult;
     } else if (bout && !fallingNow) {
       objective = bout;
     } else if (flowerCard && !fallingNow) {
@@ -12807,7 +12863,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         }
         if (rounds === 0) {
-          const label = 'THROW!', width = smallWidth(label) + 4;
+          const label = revolver ? 'RELOAD' : 'THROW!', width = smallWidth(label) + 4;
           px(20 - width / 2, -18, width, 9, 0x272331, 0);
           small(label, gx + 20 * unit, y - 10 * unit, -0.000001, unit,
             Math.floor(now / 400) % 2 ? 0xffbd51 : 0xfff5bb);
@@ -14162,9 +14218,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (count > 0) shadow = { first, count, shade };
     }
     casting = false;
-    if (ship || visibleMetal || roofLayer >= 0 || flagstoneLayer >= 0 || LIT) {
+    if (ship || blackout || visibleMetal || roofLayer >= 0 || flagstoneLayer >= 0 || LIT) {
       metalNow ||= shineOf(lamp, !lamp ? .8 : lamp === sunNow ? 1 : .5);
-      if (ship) metalNow.seaEye=[eye.x,eye.y,eye.z];
+      if (ship || blackout) metalNow.seaEye=[eye.x,eye.y,eye.z];
       metalNow.zenith = today ? rgb(today.zenith) : sky.slice(0, 3);
     }
     // 🌊 In first person the cups are either side of the eye: the air at the left and right of the view is pushed by each ear.
@@ -14361,7 +14417,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     },
     effect,
-    clearGore: keepPrint => { eyePaint.clear(); flashPulse = null; rocketBursts.length=0; gore.clear(); lastPose.clear(); displayedGuns.clear(); gibWorld=impactRecord=null; if (!keepPrint) gib.clear(); }, // 🩸 (a room left: what fell there stays there)
+    clearGore: keepPrint => { eyePaint.clear(); flashPulse = null; rocketBursts.length=0; gore.clear(); blood.clear(); lastPose.clear(); displayedGuns.clear(); gibWorld=impactRecord=null; if (!keepPrint) gib.clear(); }, // 🩸 (a room left: what fell there stays there)
     goreEvents: () => gore.takeEvents(), // 🔊 what gore did since last asked, for whoever has the sound (client.mjs)
     // 🖼️ The textures (textures.mjs): `stats()`, `config` for the bench, `register` for fn: sources.
     textures, domeDisplay, tramp,

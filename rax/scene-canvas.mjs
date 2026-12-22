@@ -152,7 +152,7 @@ export class CanvasScene {
     const waves = blueprint ? null : worldWaves || lens;
     if (blueprint) daylight = false;
     const spatial = !!(waves?.radioSource || waves?.bang?.[3] || waves?.rocketWaves || waves?.warble?.length);
-    const keepNear = spatial || daylight || !!waves?.binocular?.eyes[3];
+    const keepNear = spatial || daylight || !!waves?.binocular?.eyes[3] || !!waves?.blackout;
     if (keepNear) {
       if (this.worldNear?.length !== width * height) this.worldNear = new Float32Array(width * height);
       else this.worldNear.fill(0);
@@ -173,6 +173,7 @@ export class CanvasScene {
     const passes = worldOnly ? 1 : 2;
     for (let pass = 0; pass < passes; pass++) for (let tri = 0, run = 0; tri < triangleCount; tri++) {
       // Resolve both eyes before a transparent HUD tint can replace the world depth.
+      if (tri === 0 && pass === 1 && waves?.blackout) this.drawFlashlight(waves);
       if (tri === 0 && pass === 1 && waves?.binocular) this.drawBinocular(waves);
       if (worldOnly && tri === hudRuns?.[run]) {
         tri = hudRuns[run+1]-1;
@@ -531,6 +532,30 @@ export class CanvasScene {
     if (this.wavePicture?.length !== data.length) this.wavePicture = new Uint8ClampedArray(data.length);
     this.wavePicture.set(data);
     return this.wavePicture;
+  }
+
+  // Resolve after the depth test, before HUD ink. Projecting at each
+  // vertex instead would leave the centre of a large wall entirely dark.
+  drawFlashlight({sx,sy,blackout:[,on,flash]}) {
+    const {width,height,data}=this.image, near=this.worldNear;
+    for (let y=0;y<height;y++) {
+      const ry=(1-(2*y+1)/height)/sy;
+      for (let x=0;x<width;x++) {
+        const i=y*width+x, inv=near[i];
+        if (!(inv>0)) continue;
+        const z=1/inv, d=Math.max(.1,z-.32);
+        const dx=((((2*x+1)/width-1)/sx)*z+.265)/d-.046;
+        const dy=(ry*z+.154)/d-.027;
+        const r=dx*dx+dy*dy;
+        const lamp=on*(1-smoothstep(.124,.227,r))*(.74+.63*(1-smoothstep(.014,.08,r)))/
+          (1+.008*d*d)*(1-smoothstep(14,24,d));
+        const hand=1-smoothstep(.7,1,z), fire=flash*Math.max(0,1-d*.085);
+        const j=i*4;
+        data[j]=data[j]*(.034+.49*hand+lamp+1.85*fire)+2+76*fire;
+        data[j+1]=data[j+1]*(.052+.58*hand+.94*lamp+.93*fire)+3+39*fire;
+        data[j+2]=data[j+2]*(.08+.71*hand+.8*lamp+.35*fire)+4+11*fire;
+      }
+    }
   }
 
   drawBinocular({binocular, sx, sy, lens}) {

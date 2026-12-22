@@ -8,6 +8,7 @@ import { commentVoice, externalChat } from './comment-voice.mjs';
 import { promptLayer, promptUnavailable, turnPaper } from './prompt-layer.mjs';
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleSurvival } from './zombie-art.mjs';
+import { FieldCalls } from './field-calls.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
 import { activeLaunch, sprayFlight, sprayTarget } from './spray-flight.mjs';
@@ -170,7 +171,7 @@ import { DRAWING_STONE, atDrawingStone } from './fungus-stone.mjs'; // ✏️ th
 import { cameraRoom, trailLead, trailShot } from './trail-cam.mjs'; // 🎥
 import { JUNGLE_STONE, atJungleStone, doorOpen, inWallDoor } from './jungle-door.mjs';
 import { GIB_ROOM, FOUNDRY, SILT, partition, crossing as partitionCrossing } from './partitions.mjs';
-import { battlefield, fieldCommand, fieldWord, zombieField, FOUNDRY_MAT } from './battlefields.mjs';
+import { BLACKOUT, REVOLVER, revolverId, battlefield, fieldCommand, fieldWord, zombieField, FOUNDRY_MAT } from './battlefields.mjs';
 import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { atServe, SERVE } from './bowl-soccer.mjs';
@@ -599,7 +600,7 @@ function paintAct({event}) {
   }
 }
 const facingStone = stone => facesStone(player,stone,view.aimForward());
-let readyStone = null;
+let readyStone = null, flashlightOn = true, fieldCalls=null;
 function wakeStone(stone) {
   const hot = !dock && panels.hot?.panel;
   const screen = hot && (hot.jukebox || hot.id === 'pool-panel') ? 'screen:' + hot.id : null;
@@ -3197,6 +3198,13 @@ function canTarget(id) {
   }
   if (snapshot?.duel?.holders.includes(seat)) return !!actor?.body && id === 'seat:'+rival(snapshot.duel,seat);
   if (isFlowerGun(heldItem()?.id)) return actor?.flowerPart != null;
+  if (room===BLACKOUT.key && actor && id.startsWith('zombie:')) {
+    if (!flashlightOn) return false;
+    const eye=view.aimOrigin(), f=view.aimForward();
+    if (!eye || !f) return false;
+    const x=actor.x-eye.x,y=actor.y+.4-eye.y,z=actor.z-eye.z,d=Math.hypot(x,y,z);
+    if (d>22 || x*f.x+y*f.y+z*f.z<.91*d) return false;
+  }
   if (actor) return enemyTarget(id) || (!!actor.body && heldKind() === 'shoot');
   if (snapshot?.stageScheme !== 'flying-heads' || holding() || combatLockPending()) return false;
   const item = snapshot.items?.find(it => it.id === id);
@@ -3954,6 +3962,7 @@ tidyAddress();
 // agent read the same state the eye does, and press the same inputs.
 const placeName = (id) =>
   id === HOME_ROOM ? `The origin, cube ${cubeFull(ORIGIN)}, an open platform`
+  : id===BLACKOUT.key ? 'Blackout, flashlight zombie survival'
   : zombieField(id) ? (zombieField(id) === FOUNDRY ? 'Foundry' : 'Silt') + ', cooperative zombie survival'
   : id === FOUNDRY.key ? 'Foundry, steel galleries around a trampoline'
   : id === SILT.key ? 'Silt, a market above a dry watercourse'
@@ -4074,6 +4083,7 @@ function placePath() {
 }
 let enteringPrint = null, shopCrossing = false;
 function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false, gib = null) {
+  if (to!==room) flashlightOn=true;
   visitJukebox = to==='jukebox';
   visitTitle = visitJukebox ? jukeboxAt(roomUTC()) : to;
   visitGarden = gameAddress(visitTitle);
@@ -4390,7 +4400,7 @@ function mapCommand(text) {
     return true;
   }
   if (!/^\/(?:maps|zombies)(?:\s|$)/i.test(text)) return false;
-  streakNote = {text:'/foundry  /silt  /zombies [foundry|silt]  /bowl', until:performance.now()+6500};
+  streakNote = {text:'/foundry  /silt  /zombies [map]  /blackout  /bowl', until:performance.now()+6500};
   return true;
 }
 
@@ -4475,6 +4485,7 @@ function setSeat(next) {
 // What was known of a room's match goes when the body leaves it: its
 // snapshots, its count of commands, what was predicted in it.
 function unseat(keepMotion = false, keepPicture = false) {
+  fieldCalls=null;
   broadcast.clear();
   puppets.clear();
   sfx.quiet();
@@ -5399,6 +5410,11 @@ function connect(adopt = null) {
       duelPlayback.receive(replay || deathShow ? null : data.duel,
         {tick:data.tick,seat,ack:data.acks[seat],life:own?.life,now:simulationTime(messageAt)});
     if (data.bowlMode === FOCUSED_BOWL && snapshot?.bowlMode !== FOCUSED_BOWL) leaveBowlActivities();
+    const field=battlefield(room);
+    if (field && sheetOpen && !document.hidden && !secondPlayer && sfx.ready && seat>=0) {
+      const cue=(fieldCalls??=new FieldCalls()).read(field.name,data,seat);
+      if (cue) sfx.fieldAnnounce(cue);
+    }
     if (data.survival && !replay && !deathShow && sfx.ready && !document.hidden) {
       for (const z of data.survival.foes) {
         if (!z.wind || (snapshot?.tick ?? 0)>=z.wind.start) continue;
@@ -5549,8 +5565,11 @@ function connect(adopt = null) {
       if (event.type === 'shot' && !heardHere) {
         const at = event.seat !== seat ? event.at : null, dynamics = event.seat === seat ? shotDynamics() : null;
         if (event.rack && !event.beam) sfx.rackShot(event.arp, !!event.scatter, at, dynamics);
+        else if (event.revolver) sfx.revolverShot(at,dynamics);
         else sfx.shot(event.arp, !!event.scatter, at, dynamics, !!event.beam);
       }
+      if (event.type==='reload' && room===BLACKOUT.key)
+        sfx.revolverReload(event.seat===seat ? null : event.at);
       if (event.type === 'bitewarn' && event.seat === seat) {
         sfx.voice(420, 0.11, { place: event.at, type: 'triangle', slide: 1.8, volume: 0.085 });
       }
@@ -6310,6 +6329,8 @@ function runToward(x, y, now) {
 // (Each frame: the stick the order holds, or null. It ends on arriving, on a thumb taking the stick, when the body has not moved for a second, or after a quarter minute. With no finger looking round, the body turns to face where it is going.)
 function tapWalkStep(now, elapsed, stick) {
   if (!tapWalk) return null;
+  if (tapWalk.via && player && Math.hypot(tapWalk.x-player.x,tapWalk.z-player.z)<.95)
+    Object.assign(tapWalk,tapWalk.via,{via:null});
   const far = player ? Math.hypot(tapWalk.x - player.x, tapWalk.z - player.z) : 0;
   if (tapWalk.remote!=null) {
     const car=rcCars()?.[tapWalk.remote];
@@ -7413,6 +7434,17 @@ document.addEventListener('keydown', (e) => {
     }
     // 💬 Anywhere else Enter opens the chat line, as T does (2026-11-29: it opened the build prompt, which is G now).
     if (!radial.open && !chalkMode) openSay();
+    return;
+  }
+  if (room===BLACKOUT.key && e.code==='KeyL' && seat>=0 && !e.repeat && !typing() && !radial.open &&
+      !e.metaKey && !e.ctrlKey && !e.altKey && !deckOut() && !dock) {
+    flashlightOn=!flashlightOn;
+    if (sfx.ready) sfx.ringMove(flashlightOn ? 4 : 2);
+    if (!flashlightOn) {
+      if (lockOn?.id?.startsWith('zombie:')) selectTarget(null);
+      streakNote={text:'L  flashlight on',until:performance.now()+1800};
+    }
+    e.preventDefault();
     return;
   }
   if ((e.key === '/' || e.code === 'KeyO' || e.code === 'KeyF') && !e.repeat && !e.altKey && !e.metaKey &&
@@ -9738,8 +9770,10 @@ function step(now, xr) {
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
   if (sfx.ready && isBowl(room) && !focusedBowl() && !liveBowl()?.bowlScheme && !snapshot?.flower && atFlower(player)) sfx.flowerMusic.prepare();
-  const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;
-  const emptyGun = gunAmmo === 0;
+  const firearm = gunHeld ? snapshot?.items?.find(it=>it.holder===seat) : null;
+  const gunAmmo = firearm?.ammo;
+  const revolver = revolverId(firearm?.id);
+  const emptyGun = gunAmmo===0 || !!firearm?.reloadUntil;
   const officeCombat = room === STAGE && inTowerOffice(player) && snapshot?.officePatrol?.phase === 'active';
   const flowerGun = gunHeld && isFlowerGun(heldItem()?.id);
   const safety = gunHeld && !flowerGun && !emptyGun && !officeCombat && !heldRocket() && (!snapshot?.glassSafeOff?.includes(seat) && ((snapshot?.training && snapshot.training.seat!==seat) || (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0))));
@@ -10713,7 +10747,7 @@ function step(now, xr) {
     if (c.use && !c.drop && !c.stageScheme && !emptyGun && player?.alive && gunHeld) {
       lastShotAt = performance.now();
       // 🔊 Your own shot is heard as the trigger breaks, not a round trip later when the room says it went off (2026-12-04, @jeffrey: "why do bullet sounds feel delayed when i shoot"). Not a coded gun's (the room picks its note) nor the rail's; the room's echo of it is then not played again.
-      const cool = heldScatter() ? 800 : heldAuto() ? 90 : 300, coded = objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code;
+      const cool = revolver ? REVOLVER.interval*1000 : heldScatter() ? 800 : heldAuto() ? 90 : 300, coded = objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code;
       // (Not with the safety on, where the room only clicks. An SMG's note is the room's count of its run, counted here the same way: match.mjs it.run.)
       const safe = safety;
       if (!heldRail() && !coded && !safe && lastShotAt - heardShotAt >= cool - 8) {
@@ -10721,11 +10755,12 @@ function step(now, xr) {
         heardShotAt = lastShotAt;
         heardShots.push(lastShotAt);
         if (snapshot?.balloons) sfx.rackShot(arp, heldScatter(), null, shotDynamics());
+        else if (revolver) sfx.revolverShot(null,shotDynamics());
         else sfx.shot(arp, heldScatter(), null, shotDynamics(), false);
         kick.shot(arp !== null);
       }
       if (!heldRail() && !heldRocket()) rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, simNow, heldMuzzle(),
-        heldAuto() ? 90 : heldScatter() ? 800 : undefined, shotHeads, c.lock && aimTargets.get(c.lock), c.sight, platformSlab());
+        revolver ? REVOLVER.interval*1000 : heldAuto() ? 90 : heldScatter() ? 800 : undefined, shotHeads, c.lock && aimTargets.get(c.lock), c.sight, platformSlab());
     }
     presentation.step(player);
   }
@@ -10766,7 +10801,8 @@ function step(now, xr) {
         (snapshot.phase === 'countdown'
           ? `${seconds}`
           : snapshot.phase === 'finished'
-            ? `${snapshot.winner === seat ? 'YOU WIN' : 'OPPONENT WINS'} · ${seconds}`
+            ? `${snapshot.winner === seat ? 'YOU WIN' : 'OPPONENT WINS'} · ${battlefield(room) ? 'BOWL IN ' : ''}${seconds}`
+            : snapshot.survival?.phase==='lost' ? ''
             : player && !player.alive
               ? 'RESPAWNING'
               : !engaged() && !touch.active && !controller.id
@@ -11266,8 +11302,13 @@ function step(now, xr) {
     if ((fieldDoor(rack) || stoneEnabled(liveBowl()?.bowlScheme,rack)) && player.raxball == null && !holding() && !player.bike && !dock) {
       agentSurface.api.look(stoneTarget(rack));
       const near = doorReach[rack]?.(player) ?? atRack(player,stoneSites[rack]);
-      if (!near) tapWalk = {...stoneApproach(seat,rack), y:0,
-        until:now+15000, last:{x:player.x,z:player.z}, rack};
+      if (!near) {
+        const to=stoneApproach(seat,rack);
+        // Approach the north bank around the trampoline and the centre mast.
+        const route=rack===BLACKOUT.key && player.z<0
+          ? {x:player.x<0 ? -5.8 : 5.8,z:0,via:to} : to;
+        tapWalk = {...route, y:0, until:now+15000, last:{x:player.x,z:player.z}, rack};
+      }
     }
   }
   if (!hideBank && sheetOpen && !document.hidden && !down) {
@@ -11550,6 +11591,10 @@ function step(now, xr) {
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
     officePatrol: then ? then.officePatrol : officePatrol,
     survival: then ? then.survival : survival,
+    fieldResult: snapshot?.phase==='finished' && battlefield(room) && !then ? {
+      name:'PVP',progress:seat<0 ? 'OVER' : snapshot.winner===seat ? 'WIN' : 'LOSS',
+      action:'Back to bowl in '+seconds,count:0,
+    } : null,
     flower: (then || snapshot)?.flower,
     flowerPaint, flowerParts, flowerBeat: then ? undefined : flowerBeat,
     duel: then ? then.duel : duelPlayback.frame(snapshot?.duel,simNow),
@@ -11818,7 +11863,8 @@ function step(now, xr) {
     face: seat >= 0 && (player || held) && scheme()?.hud?.face !== false ? { ...face, health: (player || held).health, alive: (player || held).alive, seat, pitch, turn: gamepad.lookX + (keys.has('KeyA') || keys.has('ArrowLeft') ? -0.5 : 0) + (keys.has('KeyD') || keys.has('ArrowRight') ? 0.5 : 0) } : null,
     devLog: sheetOpen ? devLog.filter((d) => now - d.at < 120000).map((d) => ({ ...d, age: (now - d.at) / 1000 })) : [],
     owner,
-    focusObject: focusObject || (peerWarpHint.amount > 0 ? aimTargets.get(peerWarpHint.id) : null),
+    focusObject: room===BLACKOUT.key && focusObject?.id?.startsWith('zombie:') ? null :
+      focusObject || (peerWarpHint.amount > 0 ? aimTargets.get(peerWarpHint.id) : null),
     peerWarpAmount: peerWarpHint.amount,
     builder,
     builderNames,
@@ -11855,6 +11901,7 @@ function step(now, xr) {
     worldTime: archived ? episodePicture.tick / HZ : worldTime,
     locked: locked(),
     flash: escFlash,
+    flashlightOn,
     shotFlashes: now - (shotFlashes.at(-1)?.at ?? -Infinity) < 300 ? shotFlashes : [],
     legend: sheetOpen && sheetShown && seat >= 0 && legendShown(),
     crib: cribOpen && sheetOpen && sheetShown,

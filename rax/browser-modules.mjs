@@ -14,7 +14,7 @@ export const browserModules = [
   'nade-throw',
   'pair-badge', 'guest-title', 'title-pad', 'handle-alert', 'handle-hint',
   'guest-eye', 'live-channels',
-  'reticle', 'rocket-fire', 'rocket-show', 'rocket-calls', 'rocket-wave', 'rox-model',
+  'reticle', 'rocket-fire', 'rocket-show', 'rocket-calls', 'field-calls', 'rocket-wave', 'rox-model',
   'pair-desk',
   'pair-card',
   'pair-voice',
@@ -113,6 +113,7 @@ export const browserModules = [
   'partitions', 'partition-chat', 'laklok-marquee', 'chat-label', 'chat-scroll', 'comment-voice', // 🧩 the cubes of the lattice that are rooms of their own, 💬 and a partition's chat joined to one of AC's
   'dive', // 🤿 the cliff over deep water: its measurements and drawing
   'fungus-room', 'fungus-stone', 'fungus-stone-paint', // ✏️ Fungushead's room, out of the drawing: its measurements and drawing, and the picture stone in the bowl that leads to it
+  'blackout-light', 'blackout-enemies', 'blackout-creature', 'blackout-art', 'blackout-kit', 'blackout-blood',
   'battlefields', 'battlefield-art', 'battlefield-stones', 'zombie-art', // Foundry and Silt
   'jungle', 'jungle-art', 'jungle-door', 'jungle-door-paint', 'trail-cam',
   'solids',

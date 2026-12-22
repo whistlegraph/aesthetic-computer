@@ -25,6 +25,7 @@ import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 import { DECK_MIRROR_LAYER, flagstoneLightShader, ballRubberShader } from './platform-material.mjs';
 import { stoneShader, noStones, STONE_VECTORS } from './glow-stones.mjs';
 import { bowlLightShader, unlit } from './bowl-light.mjs';
+import { blackoutShader, darkOff, BEAM_SLOTS } from './blackout-light.mjs';
 import { LIGHT_FLOATS } from './light-volume.mjs';
 import { lightVertexGL, lightFragmentGL, padShader, PAD_UV } from './light-shader.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
@@ -108,7 +109,7 @@ uniform float metal; // ✨ the texture layer that is metal this frame (-1: none
 uniform vec2 scale, shift;
 uniform vec3 up, east, lamp, seaEye;
 uniform float midnight, gameLight, goalWave;
-uniform vec4 ballLight;
+uniform vec4 ballLight, blackout[${BEAM_SLOTS}];
 uniform vec4 sky;
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outScreen;
@@ -162,6 +163,7 @@ vec3 metallic(vec3 c, float grain, vec2 at, float near, vec2 slope) {
 }
 ${flagstoneLightShader(false)}
 ${bowlLightShader(false)}
+${blackoutShader(false)}
 ${padShader(false)}
 ${flagstoneGroundShader(false)}
 ${groundScaleShader(false)}
@@ -406,7 +408,10 @@ void main() {
   if (screen < .5 && outColor.a >= .99)
     outColor.rgb += bevel * (vec3(.12, .20, .23) + .14 * outColor.rgb);
   // ☀️ (lens-host.mjs: the face, lit; how much of it is not the sun's goes beside the screens' mark, under a half.)
-  if (worldLit && screen < .5 && outColor.a >= .99 && invZ > .0008 && abs(vTex.w - (${GLASS_SURFACE}.)) > .5 && abs(vTex.w - (${OCEAN_SURFACE}.)) > .5) {
+  if (blackout[0].x > .5 && screen < .5) {
+    outColor.rgb = pumpLight(outColor.rgb,eyePoint,cross(stoneDX,stoneDY),east,up,seaEye,blackout[0]);
+    outScreen.r = .44;
+  } else if (worldLit && screen < .5 && outColor.a >= .99 && invZ > .0008 && abs(vTex.w - (${GLASS_SURFACE}.)) > .5 && abs(vTex.w - (${OCEAN_SURFACE}.)) > .5) {
     if (flower) outScreen.r = flowerShade * .45;
     else {
       float worn = floor(vTex.w + .5);
@@ -1066,7 +1071,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['midnight', 'gameLight', 'goalWave', 'ballLight', 'paperCorner', 'seaBend', 'seaFront', 'blueprint', 'wire', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','glowMap','flakeTime','washMix','paintFx[0]','stones[0]','deckPigment','stone','flagstone','soft','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
+const WORLD_NAMES = ['blackout[0]', 'midnight', 'gameLight', 'goalWave', 'ballLight', 'paperCorner', 'seaBend', 'seaFront', 'blueprint', 'wire', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','glowMap','flakeTime','washMix','paintFx[0]','stones[0]','deckPigment','stone','flagstone','soft','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -1393,6 +1398,7 @@ export class LensScene3DGL {
       gl.uniform1f(w.seaBend, l.seaBend || 0);
       gl.uniform1f(w.seaFront, l.seaFront ?? 0);
       gl.uniform3fv(w.seaEye, m?.seaEye || [0,0,0]);
+      gl.uniform4fv(w['blackout[0]'], l.blackout || darkOff);
       gl.uniform1f(w.midnight, lights[0]);
       gl.uniform1f(w.gameLight, lights[1]);
       gl.uniform1f(w.goalWave, lights[2]);

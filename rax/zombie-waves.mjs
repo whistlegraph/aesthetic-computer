@@ -1,7 +1,8 @@
-// Server-side paths and wave clock. The two co-op rooms borrow the courts,
+// Server-side paths and wave clock. The co-op rooms borrow the courts,
 // never the park horde, other players' weapons or the PvP score limit.
 import { CFG, HZ, bodyBox, surfaceHit } from './world.mjs';
 import { FOUNDRY } from './partitions.mjs';
+import { BLACKOUT } from './battlefields.mjs';
 
 const LAST = 5, CELL = .5, RADIUS = .34;
 const routes = new WeakMap();
@@ -62,12 +63,17 @@ function paths(field) {
   }
   // Full rooms occupy all the weapon racks. Add a sparse set of clear
   // spawn points between racks, so nobody has to share a spawn with a foe.
-  const entries = nodes.filter(p=>p.i%6===2 && p.j%6===2 && p.edges.length>=6);
+  const spacing=field.key===BLACKOUT.key ? 4 : 6;
+  const entries = nodes.filter(p=>p.i%spacing===2 && p.j%spacing===2 && p.edges.length>=6);
   for (const p of field.starts) {
     const node=closest(p.x,p.floor+CFG.eyeHeight,p.z);
     if (!entries.includes(node)) entries.push(node);
   }
-  const map = {nodes,closest,entries};
+  // One silhouette in the opening beam. Skip this entrance when a player
+  // has already reached the centre of the pump house.
+  const aisle=field.key===BLACKOUT.key ? closest(.25,CFG.eyeHeight,1.75) : null;
+  if (aisle && !entries.includes(aisle)) entries.push(aisle);
+  const map = {nodes,closest,entries,aisle};
   routes.set(field,map);
   return map;
 }
@@ -170,7 +176,9 @@ export class ZombieWaves {
     const candidates=starts.map((_,i)=>{
       const at=starts[(offset+i)%starts.length];
       const d=Math.min(...players.map(p=>Math.hypot(at.x-p.x,at.y-p.y,at.z-p.z)));
-      return {at,priority:Math.min(10,d)+(d>5 ? 8 : 0)-i*.005};
+      const first=this.wave===1 && at===this.paths.map.aisle && d>6;
+      const room=this.paths.map.aisle && d<3 ? -8 : 0;
+      return {at,priority:first ? 30 : Math.min(10,d)+(d>5 ? 8 : room)-i*.005};
     });
     for (let i=0;i<count;i++) {
       // Spread entries round the map, with a preference for open ground
@@ -240,9 +248,11 @@ export class ZombieWaves {
     }
     this.paths.walk(z,type.speed+.1*(this.wave-1),this.foes);
   }
+  get ended() { return this.phase==='lost' || this.phase==='won'; }
   step(m) {
-    const players=m.seats.filter(s=>s?.player.alive).map(s=>s.player);
     if (!m.count) { if (this.until || this.wave) this.reset(); return; }
+    if (this.ended) return;
+    const players=m.seats.filter(s=>s?.player.alive).map(s=>s.player);
     if (this.phase==='fight') {
       if (m.tick%12===0) this.paths.aim(players);
       for (const z of this.foes) this.pursue(m,z,players);
@@ -250,17 +260,13 @@ export class ZombieWaves {
       if (!wiped && this.foes.length) return;
       this.foes=[];
       this.phase=wiped ? 'lost' : this.wave===LAST ? 'won' : 'break';
-      this.until=m.tick+(this.phase==='break' ? 4 : 7)*HZ;
+      this.until=m.tick+(this.phase==='break' ? 4 : 5)*HZ;
       m.bullets.length=m.rockets.length=0;
       for (const p of players) if (p.alive) p.health=Math.min(100,p.health+30);
       return;
     }
     if (!this.until) this.until=m.tick+4*HZ;
     if (m.tick<this.until || !players.length) return;
-    if (this.phase==='lost' || this.phase==='won') {
-      this.reset();
-      for (const p of players) p.health=100;
-    }
     this.start(m,players);
   }
   snapshot() {

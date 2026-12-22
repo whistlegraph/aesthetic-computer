@@ -13,7 +13,7 @@ import { STAGE, STAGE_RACK, MAX_PLAYERS } from './world.mjs';
 import { JUNGLE_ROOM, jungleSpawn, jungleGun } from './jungle.mjs';
 import { FUNGUS_ROOM, FUNGUS_GUNS } from './fungus-room.mjs';
 import { FOUNDRY } from './partitions.mjs';
-import { battlefield } from './battlefields.mjs';
+import { BLACKOUT, battlefield } from './battlefields.mjs';
 import { sourceGeometry, fitItemSource } from './object-language.mjs';
 
 export const HOUSE = 'house';
@@ -162,6 +162,24 @@ const shotgun = () => (pump ||= sourceGeometry({ name: 'Shotgun', source: fitIte
 const smg = () => (burst ||= sourceGeometry({ name: 'SMG', source: fitItemSource(SMG) }));
 const pistol = () => (geometry ||= sourceGeometry({ name: 'Pistol', source: fitItemSource(PISTOL) }));
 
+// The six chambers, frame and rifled barrel share their muzzle with the shot.
+// The cylinder is a separate rotating mesh in the first-person close-up.
+let sixGun;
+const revolver=()=>sixGun ||= sourceGeometry({name:'Revolver',source:fitItemSource(`; Revolver
+(ink 57 32 23) (slab -.042 0 -.078 .042 .225 .053)
+(ink 107 63 38) (capsule 0 .047 -.048 0 .227 .03 .062 8)
+(ink 77 91 107) (slab -.05 .20 -.071 .05 .353 .172)
+(ink 42 47 56) (capsule 0 .299 .03 0 .299 .148 .082 8)
+(ink 139 149 157) (slab -.029 .371 -.08 .029 .39 .183)
+(ink 99 112 132) (capsule 0 .338 .164 0 .338 .45 .041 8)
+(ink 24 29 39) (slab -.023 .274 .17 .023 .32 .427)
+(ink 178 157 85) (slab -.013 .376 .371 .013 .41 .418)
+(ink 10 12 14) (capsule 0 .338 .48 0 .338 .49 .021 8)
+(ink 89 98 106) (capsule 0 .124 .051 0 .124 .129 .014 6)
+(capsule 0 .124 .129 0 .21 .142 .014 6)
+(ink 179 123 53) (capsule 0 .17 .087 0 .213 .089 .012 6)
+(ink 70 79 90) (slab -.016 .344 -.111 .016 .407 -.057)`) });
+
 // Hand contacts in the animated handle's local frame, relative to its center.
 const pistolGrip = {
   part: 0,
@@ -238,6 +256,10 @@ export function rackFor(room, combatSlots = null, hatches = null) {
   if (room === JUNGLE_ROOM) return Array.from({length: MAX_PLAYERS}, (_, seat) =>
     scatter({id: jungleGun(seat), ...jungleSpawn(seat)}));
   const field = battlefield(room);
+  if (field?.key===BLACKOUT.key) return field.starts.map(({x,z,floor},i)=>({
+    id:'house-blackout-'+i,x,z,shelf:floor,owner:HOUSE,item:'shoot',effect:null,house:true,
+    version:1,grip:pistolGrip,geometry:revolver(),first:'Revolver',
+  }));
   if (field) return field.starts.map(({x,z,floor}, i) => {
     const make = field.key === FOUNDRY.key ? houseRox : i % 8 < 4 ? houseSmg : scatter;
     return {...make({id:`house-${field.name}-${i}`, x, z}), shelf:floor};
