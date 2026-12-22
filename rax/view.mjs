@@ -176,6 +176,7 @@ let { ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, connectionStrip, fi
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { VOX_ICON_H, VOX_INKS, voxIconBoxes } from './vox.mjs';
 import { unifontLine } from './unifont.mjs';
+import { worldFace, worldLabel, drawWorldLabel, handleSpans } from './world-label.mjs';
 import { glide } from './dock.mjs';
 import { signalOpacity, noSignalFrame, reconnectLines, GROUND as SIGNAL_GROUND } from './no-signal.mjs';
 import { cursorOver, cursorCells, INKS as cursorInks } from './ac/lib/cursor-shape.mjs';
@@ -2869,6 +2870,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   const handleColorsOf = (handle, colors) => (Array.isArray(colors) && colors.length ? colors.slice(0, String(handle).length + 1) : null) || [];
   const codeTags = []; // 🏷️ (this frame's $codes over things: loose guns, enemies)
+  let nameFaces = new Map();
   const tagFaces = new Map(), hitFlash = new Map(); // 🔤 (each label's face last frame, by what it names; 🩹 each enemy's hits left as last seen, and when they last fell)
   let seatedAt = null, bikedAt = null, runTips = 0, runTipAt = -Infinity, introRows = null, movedAt = -Infinity;
   const recentControls = {};
@@ -7819,8 +7821,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!s || Math.abs(s.x) > 1.05 || Math.abs(s.y) > 1.05) continue;
         const was = t.id && tagFaces.get(t.id);
         const fade = Math.max(0, Math.min(1, (far - .7) / 1.1)); // (1 out to 1.8 m, none at 0.7 m)
-        const tinyAt = reach * .45, bigAt = reach * .16, slack = (v, w) => (was === undefined ? v : v * (1 + .1 * w));
-        const face = t.compact ? (far>tinyAt ? 0 : 1) : fade < 1 ? 2 : (was === 0 ? far > slack(tinyAt, -1) : far > slack(tinyAt, was > 0 ? 1 : 0)) ? 0 : (was === 2 ? far < slack(bigAt, 1) : far < slack(bigAt, -1)) ? 2 : 1;
+        const face = worldFace(far, was, reach, t.compact);
         if (t.id) seen.set(t.id, face);
         const level = Math.round(fade * 16);
         if (!level) continue;
@@ -7828,14 +7829,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const spans = t.label ? t.label.map(([text, bright, dark]) => ({ text, color: dim ? dark : bright })) : !t.code || ship ? [] : t.weapon
           ? [{ text: '$', color: [0xffd485, 0xb08a3e][dim] }, { text: t.code, color: [0xfff3b0, 0xc9b26a][dim] }]
           : [{ text: '$', color: [0xff6b6b, 0xa84444][dim] }, { text: t.code, color: [0xffb0b0, 0xc06a6a][dim] }];
-        const words = spans.map((sp) => sp.text).join(''); // (what the label says: a $code, or a sound's name)
-        const line = face === 2 && words ? unifontLine(words) : null;
-        const w = !words ? 0 : face === 0 ? Math.ceil(smallSpanWidth(spans, u)) : face === 1 ? Math.ceil(spanWidthOf(spans, u)) : line.width * u;
+        const lettering = worldLabel(spans, face, u), w = lettering.width;
+        const hasText = spans.length > 0;
         // (Where the letters stand, as `y` in each face's own terms, and the box they fill, top and foot, in screen units up from the middle: an enemy's grow up from the foot, a gun's down from the top.)
         const sx = Math.round((s.x * layoutWidth) / 2), sy = Math.round((s.y * layoutHeight) / 2);
         let y = sy + (t.above ?? (t.weapon ? -12 : 8)) * u;
         if (face === 2) y += (t.weapon ? 3 : 6) * u;
-        let top = !words ? sy : face === 2 ? y : y + u, foot = !words ? sy : face === 2 ? y - 15 * u : y - 8 * u;
+        let top = !hasText ? sy : face === 2 ? y : y + u, foot = !hasText ? sy : face === 2 ? y - 15 * u : y - 8 * u;
         let bar = null;
         if (t.hits && (t.hits.boss || t.hits.left < t.hits.most)) {
           const { left, most } = t.hits, segs = most <= 12, bw = segs ? most * 4 - 1 : 24;
@@ -7844,9 +7844,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (t.id) hitFlash.set(t.id, { left, at, seen: now });
           bar = { w: (bw + 2) * u, left, most, segs, bw, flash: now - at < 150 };
         }
-        if (bar) bar.top = words ? foot - 2 * u : sy;
+        if (bar) bar.top = hasText ? foot - 2 * u : sy;
         const wide = Math.max(w, bar ? bar.w : 0), low = bar ? bar.top - 4 * u : foot;
-        tags.push({ far, sx, sy, y, top, low, wide, spans, line, face, level, bar, weapon: t.weapon });
+        tags.push({ far, sx, sy, y, top, low, wide, lettering, level, bar, weapon: t.weapon });
       }
       for (const [id] of tagFaces) if (!seen.has(id)) tagFaces.delete(id);
       for (const [id, k] of seen) tagFaces.set(id, k);
@@ -7881,17 +7881,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 if (BAYER4[(cx & 3) + ((cy & 3) << 2)] < t.level) mirror(x + i, y + j, z, u, u, c);
               }
             };
-            if (t.line) {
-              let pen = t.sx - Math.round(t.line.width / 2) * u, i = 0;
-              const inks = t.spans.flatMap((sp) => Array.from(sp.text, () => sp.color)); // (a letter's colour: its span's)
-              for (const pixels of t.line.letters) {
-                const ink = inks[i++] ?? inks[inks.length - 1];
-                for (const [x, y] of pixels) {
-                  rect(pen + x * u + u, t.y - y * u - u, 0.000002, u, u, INK);
-                  rect(pen + x * u, t.y - y * u, 0.000001, u, u, ink);
-                }
-              }
-            } else if (t.spans.length) drawSpans({ rect: mirror, text, small }, t.spans, t.sx, t.y, u, { shadow: INK, tiny: t.face === 0 });
+            drawWorldLabel({ rect, text, small }, t.lettering, t.sx, t.y, u);
             if (t.bar) {
               const { w, bw, left, most, segs, flash } = t.bar, x0 = t.sx - Math.round(w / 2 / u) * u, y0 = t.bar.top - 4 * u, f = Math.max(0, left / most);
               const mix = (a, b, k) => [16, 8, 0].reduce((c, sh) => c | (Math.round(((a >> sh) & 255) + (((b >> sh) & 255) - ((a >> sh) & 255)) * k) << sh), 0);
@@ -7961,7 +7951,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Bay signs hang high at the back.
     if (PLAIN_ROOF && roomKey === STAGE && inLab(eye)) for (const b of LAB_BAYS) {
       const at = { x: b.x, y: LAB.floor + 5.5, z: b.z + b.d / 2 };
-      tags.push({ ...at, at, spans: [
+      tags.push({ ...at, at, faceKey:b, spans: [
         { text: 'bay ', color: THEME.head }, { text: String(b.k + 1) + '  ', color: THEME.number },
         b.owner ? { text: '@' + b.owner, color: THEME.key } : { text: 'open', color: THEME.string },
       ] });
@@ -9150,7 +9140,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (const m of members) {
         if (!m.guestView || m.seat >= 0 || m.handle) continue;
         const shot = shown.get(guestEyeKey(m.guestView));
-        if (shot) tags.push({ guestEye: true, label: m.name || 'guest', x: shot.x, y: shot.y, z: shot.z, radius: shot.r });
+        if (shot) tags.push({ guestEye: true, faceKey:shot.key, label: m.name || 'guest', x: shot.x, y: shot.y, z: shot.z, radius: shot.r });
       }
     }
     // 🚁 Piloted quadcopters, hovering with a small bob,
@@ -10789,9 +10779,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const wet = Math.max(weather?.rain || 0, weather?.snow || 0);
         const light = Math.max(0.68, 0.82 + 0.18 * daylight - 0.08 * cloud - 0.06 * wet);
         const nearby = [];
-        const names = model(({ rect, text, handleText, small, inkOffset, inkSince }) => {
+        const seenFaces = new Map();
+        const names = model(({ rect, text, small, inkOffset, inkSince }) => {
+          const pen = { rect:(x,y,z,w,h,c) => rect(-x-w,y,z,w,h,c), text, small };
+          const handlePen = { ...pen, text:(s,x,y,z,u,c) => text(s,x,y,z,u,c,true) };
           const occupied = [...blocks, ...nameBounds];
-          for (const t of tags) t.distance2 = (t.x - eye.x) ** 2 + (t.z - eye.z) ** 2;
+          for (const t of tags) t.distance2 = (t.x - eye.x) ** 2 + (t.y - eye.y) ** 2 + (t.z - eye.z) ** 2;
           tags.sort((p, q) => !!q.featured - !!p.featured || p.distance2 - q.distance2);
           for (const t of tags) {
             if (t.pop) continue;
@@ -10806,18 +10799,29 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const label = t.label || (member?.handle ? `@${member.handle}` : member?.name || `guest ${t.seat + 1}`);
             // 🏳️ Where they connect from (server.mjs, from Cloudflare): a small flag just before the name. (The US is the hand-drawn one the clock wears, symbols.mjs.)
             const country = t.spans || paperHandle ? null : t.country || (t.seat >= 0 ? members.find((m) => m.seat === t.seat)?.country : null);
+            // Measure the actual font before fitting the flag, labels and second row.
+            let lettering;
+            if (!t.platforms && !paperHandle) {
+              const key = t.departure ?? t.seat ?? t.faceKey ?? t.label;
+              const face = worldFace(Math.sqrt(t.distance2), nameFaces.get(key));
+              seenFaces.set(key, face);
+              const color = t.departure ? PAPER : t.guestEye || t.featured ? 0xffdf45 : t.label ? (t.mine ? 0xff3296 : 0xb56bff) : PAPER;
+              const spans = t.spans || (member?.handle ? handleSpans(label, member.colors) : [{text:label, color}]);
+              lettering = worldLabel(spans, face, unit);
+            }
+            const lift = lettering?.line ? 6*unit : 0;
             const reach = paperHandle ? (smallWidth(label)/2 + 1)*unit :
-              t.platforms ? 7*t.platforms.length*unit : (t.spans ? spanWidthOf(t.spans, unit) : label.length*6*unit)/2 + 3*unit;
+              t.platforms ? 7*t.platforms.length*unit : lettering.width/2 + 3*unit;
             const flagWidth = country ? 12*unit : 0;
             let parts = t.at && !plainTags && !paperHandle ? details(t.at, bops[t.seat] || 0) : [];
             // 🔎 The lens closed on somebody (2026-12-19, @jeffrey: "when zooming in on a user show how long they have been a raxer for / their total bop count … and other interesting stats … like heartrate"): a second line under their name.
             let about = member && t.at && !plainTags && !paperHandle && nearZoom > 1.25 && Math.abs(point.x) < 0.25 * W && point.y > -0.25 * H // (the name stands over the head, so a body filling the lens has it high in the picture)
               ? aboutSeat(t.seat, seatStats?.get(t.seat), rigs.get(t.seat), players[t.seat]) : [];
             const widthOf = (list) => list.reduce((w,[text]) => w + (smallWidth(text)+6)*unit, 0);
-            const left = Math.floor(W/2 + point.x - reach - flagWidth), top = Math.floor(H/2 - point.y - 2*unit);
+            const left = Math.floor(W/2 + point.x - reach - flagWidth), top = Math.floor(H/2 - point.y - lift - 2*unit);
             const playerName = playerTag && member;
             const fit = () => {
-              const height = (paperHandle ? 11 : about.length ? 24 : 14)*unit;
+              const height = (paperHandle ? 11 : about.length ? 24 : 14)*unit + lift;
               const extra = widthOf(parts);
               const box = { x:left, y:top, w:Math.ceil(Math.max(2*reach+flagWidth+extra, about.length ? reach+widthOf(about)/2 : 0)), h:height };
               if (box.w > W-2*hud.safeX) return null;
@@ -10848,11 +10852,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (!at && about.length) { about=[]; at=fit(); }
             // Near the screen edge, allow a small sideways adjustment.
             if (!at && playerName) {
-              const near = placeMarker(W, H, { x:left, y:top, w:Math.ceil(2*reach+flagWidth), h:(paperHandle ? 11 : 14)*unit }, occupied, 2*unit, hud);
+              const near = placeMarker(W, H, { x:left, y:top, w:Math.ceil(2*reach+flagWidth), h:(paperHandle ? 11 : 14)*unit + lift }, occupied, 2*unit, hud);
               if (near && Math.abs(near.x-left) <= reach && Math.abs(near.y-top) <= 48*unit) at = near;
             }
             if (!at) continue;
-            const x = point.x + at.x-left, y = point.y - (at.y-top);
+            const x = point.x + at.x-left, y = point.y + lift - (at.y-top);
             occupied.push(at);
             nameBounds.push({ id: t.departure ? 'departure-name' : t.drone ? 'drone-name' : t.spans ? 'world-label' : 'player-name', ...at });
             nearby.length = 0;
@@ -10862,49 +10866,36 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
             const start = stats && inkOffset();
             if (t.featured) {
-              // Keep the handle's own colours against both sky and stone.
-              rect(W/2-at.x-at.w, y-9*unit, .000004, at.w, 11*unit, 0x151823);
               for (let row=0; row<3; row++)
-                rect(-x-(3-row)*unit, y-(10+row)*unit, 0, (6-2*row)*unit, unit, 0xffdf45);
+                rect(-x-(3-row)*unit, y-lift-(10+row)*unit, 0, (6-2*row)*unit, unit, 0xffdf45);
             }
             if (country) {
-              const flagRight = x - (label.length * 6 * unit) / 2 - 3 * unit;
-              const dot = (c, r, color, w) => rect(-(flagRight - (w - c) * unit + unit), y - (r + 1) * unit, 0, unit, unit, color);
+              const flagRight = x - reach;
+              const dot = (c, r, color, w) => rect(-(flagRight - (w - c) * unit + unit), y - lift/2 - (r + 1) * unit, 0, unit, unit, color);
               if (country === 'US') symbolSquares('us', PAPER, (c, r, color) => dot(c, r, color, 8));
               else flagSquares(country, (c, r, color) => dot(c, r, color, FLAG_W));
             }
-            if (t.departure && label === t.departure.label)
-              rect(-x - reach, y - 9 * unit, .000004, 2 * reach, 11 * unit, 0x151823);
             if (t.platforms) {
               t.platforms.forEach((platform,i) => {
                 const center = -x + (i-(t.platforms.length-1)/2)*14*unit;
-                // Same screen-facing plane as guest names, with a dark tile against the sky.
-                rect(center - 5*unit, y - 9*unit, 0.000004, 10*unit, 12*unit, 0x090913);
-                rect(center - 6*unit, y - 8*unit, 0.000004, 12*unit, 10*unit, 0x090913);
-                symbolSquares(platform, PAPER, (c, r, color) =>
-                  rect(center + (4-c)*unit, y + (1-r)*unit, 0, unit, unit, color));
+                symbolSquares(platform, PAPER, (c, r, color) => {
+                  rect(center + (3-c)*unit, y - r*unit, .000002, unit, unit, INK);
+                  rect(center + (4-c)*unit, y + (1-r)*unit, 0, unit, unit, color);
+                });
               });
-            } else if (t.spans) {
-              rect(-x - reach, y - 8 * unit, 0.000004, 2 * reach, 11 * unit, 0x151823);
-              drawSpans({ text }, t.spans, x, y, unit, { shadow: INK });
             } else if (paperHandle) {
               // MatrixChunky8, pixel-aligned with a one-cell soft edge.
               const center = at.x + at.w/2 - W/2;
               small(label, center - unit, y, .000002, unit, 0x16365a);
               small(label, center + unit, y, .000002, unit, 0x16365a);
               small(label, center, y, 0, unit, 0x6ba9cf);
-            } else if (member?.handle) {
-              handleText(label, x + unit, y - unit, 0.000002, unit, shadowInk(label));
-              handleText(label, x, y, 0, unit, member.colors);
-            } else {
-              text(label, x + unit, y - unit, 0.000002, unit, INK);
-              text(label, x, y, 0, unit, t.departure ? PAPER : t.guestEye || t.featured ? 0xffdf45 : t.label ? (t.mine ? 0xff3296 : 0xb56bff) : PAPER);
-            }
-            if (parts.length) place(small, parts, x + reach, y);
-            if (about.length) place(small, about, x - widthOf(about)/2 + 3*unit, y - 10*unit);
+            } else drawWorldLabel(member?.handle ? handlePen : pen, lettering, x, y, unit);
+            if (parts.length) place(small, parts, x + reach, y - lift/2);
+            if (about.length) place(small, about, x - widthOf(about)/2 + 3*unit, y - lift - 10*unit);
             if (stats) meshPlate(t.departure ? 'departure-name' : t.drone ? 'drone-name' : t.spans ? 'world-label' : 'player-name', inkSince(start));
           }
         }, billboardInk(W, H, nearby, unit, light));
+        nameFaces = seenFaces;
         projector.overlay(names, W, H);
       };
     }

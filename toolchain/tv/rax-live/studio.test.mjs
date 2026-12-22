@@ -86,6 +86,8 @@ test("portrait name follows only the filmed player, with no alternate identity o
   const source=await readFile(new URL("../../../rax/view.mjs",import.meta.url),"utf8");
   const patched=patchHandles(source);
   assert.match(patched,/liveRadius/);
+  assert.doesNotMatch(patched,/const band = 0x100f1d/);
+  assert.match(patched,/drawWorldLabel\(member/);
   assert.match(patched,/finally \{ projector.worldOnly = worldOnly/);
   assert.match(patched,/liveCamera \|\| t.spans \|\| paperHandle/);
   assert.equal(patchHandles("changed"),"changed");

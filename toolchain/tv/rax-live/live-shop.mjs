@@ -120,7 +120,7 @@ export function patchShopView(source) {
   const init = "const butterflyKey = keyOf('url:' + new URL('./whistlegraph-butterfly.png', import.meta.url));";
   const record = "roomRec = deathScenery?.parts || (keepWorld ||";
   const keep = "gibWorld=keepWorld ?";
-  const mat = /if \(gibWorld\) \{ gibWorld\.mat=mat; (?:gibWorld\.video=video; )?gibWorld\.cover=cover; \}/.exec(source)?.[0] ?? "";
+  const mat = /if \(gibWorld\) \{ gibWorld\.mat=mat; (?:gibWorld\.video=video; )?gibWorld\.cover=cover; (?:gibWorld\.trampRing=ring; )?\}/.exec(source)?.[0] ?? "";
   const decks = "if (gibWorld) gibWorld.decks=decks;";
   if (![hook, init, record, keep, mat, decks, "drawMidlife(projector, depth,", "renderImpact(host,"].every(s => s && source.includes(s)))
     throw Error("Rax Gib Room renderer changed");

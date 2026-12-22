@@ -341,15 +341,18 @@ export function patchHandles(source) {
      "const unit = liveCamera ? Math.max(2, Math.round(W / 190)) : hud.unit * (globalThis.raxTagScale || 1);"],
     ["if (t.pop) continue;", `if (t.pop || (liveCamera && !(${visitingPlayer})(t, globalThis.station, tagMembers, !!speech, globalThis.liveStandby, globalThis.livePOV))) continue;`],
     ["const country = t.spans || paperHandle", "const country = liveCamera || t.spans || paperHandle"],
+    // Keep the name clear of the QR sign and the small portrait invitation.
+    ["const occupied = [...blocks, ...nameBounds];",
+     `const occupied = [...blocks, ...nameBounds];
+          if (liveCamera) for (const id of ["live-badge", "live-play-link"]) {
+            const sign = document.getElementById(id);
+            if (!sign || sign.style.display === "none") continue;
+            const r = sign.getBoundingClientRect();
+            occupied.push({x:r.left*W/innerWidth, y:r.top*H/innerHeight,
+              w:r.width*W/innerWidth, h:r.height*H/innerHeight});
+          }`],
     ["let parts = t.at && !plainTags", "let parts = !liveCamera && t.at && !plainTags"],
     ["member?.name || `guest ${t.seat + 1}`", "(!liveCamera && member?.name) || `guest ${t.seat + 1}`"],
-    ["if (t.departure && label === t.departure.label)",
-     `if (liveCamera && playerName) {
-              const band = 0x100f1d;
-              rect(-x-reach+unit, y-10*unit, .000006, 2*reach-2*unit, 13*unit, band);
-              rect(-x-reach, y-9*unit, .000006, 2*reach, 11*unit, band);
-            }
-            if (t.departure && label === t.departure.label)`],
   ];
   // If a newly deployed game changes a hook, keep the camera online and
   // leave the film's hidden tags untouched until all hooks match again.
