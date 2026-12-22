@@ -9610,8 +9610,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Touch buttons are fixed. Give the cropped puppet the bottom edge
     // before the profile and its readings pick a free spot on small phones.
-    const puppetBox = facecam && seat >= 0 && !bare && !xr && !blueprint && !replaying && !projector.worldOnly &&
-      !prompt?.open && !chat?.open && !radial && !readingDisplay && !mirrored
+    const remotePuppet = facecam?.state === 'remote';
+    const puppetBox = facecam && !xr && !blueprint && !replaying && !prompt?.open && !chat?.open && !radial &&
+      (remotePuppet || (seat >= 0 && !bare && !projector.worldOnly && !readingDisplay && !mirrored))
       ? puppetSlot(hudPack, W, H, hud) : null;
     const drawHud1 = () => {
     section(7);
@@ -10597,12 +10598,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
     codeAt = tagSlot;
     if (puppetBox) {
       const member = facecam.look ?? members.find(m => m.seat === seat) ?? self;
-      const fighter = fighterFor(seat, member);
+      const actor = remotePuppet ? member.seat : seat;
+      const fighter = fighterFor(actor, member);
       puppet ??= createPuppet();
-      projector.overlay(puppet(facecam, fighter, hairStyle(member?.handle), me?.phones, puppetBox, W, H, hud.unit, now), W, H);
-      const sx = pointerBox.width/W, sy = pointerBox.height/H;
-      const {x,y,w,h} = puppetBox;
-      facecamBounds = {left:pointerBox.left+x*sx, top:pointerBox.top+y*sy, width:w*sx, height:h*sy};
+      const pair = remotePuppet ? players[actor]?.phones : me?.phones;
+      const mesh = puppet(facecam, fighter, hairStyle(member?.handle), pair && phonesModel(model,pair),
+        puppetBox, W, H, hud.unit, now);
+      // Attract and the broadcast camera suppress the normal controls.
+      const worldOnly = projector.worldOnly;
+      projector.worldOnly = false;
+      try { projector.overlay(mesh, W, H); }
+      finally { projector.worldOnly = worldOnly; }
+      if (!remotePuppet) {
+        const sx = pointerBox.width/W, sy = pointerBox.height/H;
+        const {x,y,w,h} = puppetBox;
+        facecamBounds = {left:pointerBox.left+x*sx, top:pointerBox.top+y*sy, width:w*sx, height:h*sy};
+      }
     }
     // (A $code in a goal is said as code is: the sigil dim, the name in the green of things made.)
     const goalSpans = (g) => [{ text: g.text, color: g.color }, ...(g.code ? (g.code[0] === '$' ? [{ text: ' $', color: 0x5fd0d6 }, { text: g.code.slice(1), color: 0x7dff7a }] : [{ text: ' ' + g.code, color: 0x7dff7a }]) : []),

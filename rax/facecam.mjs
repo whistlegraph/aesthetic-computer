@@ -1,4 +1,5 @@
 import { asleep, easePose, previewPose, rest } from './facecam-pose.mjs';
+import { packPose } from './facecam-live.mjs';
 
 // The command belongs to the keyboard or touch chat line, never to a remote
 // agent, caption, replay, room message or URL. Visiting ~facecam only previews.
@@ -8,16 +9,22 @@ export function facecamAddress(word) {
   return match && {handle:match[1] || null};
 }
 
-export function createFacecam({ announce, available, preview = false }) {
+export function createFacecam({ announce, available, preview = false, canShare = () => false, publish }) {
   let session = null;
   const pose = {...rest};
   let last = 0;
+
+  function withdraw(run) {
+    if (run.sent) publish(null);
+    run.sent = false;
+  }
 
   function stop(text) {
     const old = session;
     session = null;
     preview = false;
     if (old) {
+      withdraw(old);
       clearTimeout(old.timeout);
       if (old.tick != null) {
         if (old.video.cancelVideoFrameCallback) old.video.cancelVideoFrameCallback(old.tick);
@@ -32,9 +39,15 @@ export function createFacecam({ announce, available, preview = false }) {
     if (text) announce(text);
   }
 
-  async function start() {
-    if (session) return;
+  async function start(sharing) {
     if (!available()) return announce('Join Rax to use facecam');
+    if (sharing && !canShare()) return announce('Sign in to share outside a ranked round');
+    if (session) {
+      if (!sharing) withdraw(session);
+      session.sharing = sharing;
+      announce(sharing ? 'Puppet live to spectators · K to stop' : 'Facecam private');
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia || !globalThis.Worker ||
         !globalThis.OffscreenCanvas || !globalThis.createImageBitmap)
       return announce('Facecam needs a camera-enabled browser on HTTPS or localhost');
@@ -43,7 +56,7 @@ export function createFacecam({ announce, available, preview = false }) {
     video.playsInline = true;
     const fromPreview = preview;
     preview = false;
-    const run = session = {video, at:-Infinity, target:asleep, ready:false};
+    const run = session = {video, at:-Infinity, target:asleep, ready:false, sharing, sentAt:-Infinity};
     const fail = text => {
       if (session !== run) return;
       stop(text);
@@ -53,7 +66,7 @@ export function createFacecam({ announce, available, preview = false }) {
       clearTimeout(run.timeout);
       run.timeout = setTimeout(() => fail('Facecam timed out'), ms);
     };
-    announce('Facecam · allow camera access');
+    announce(sharing ? 'Share puppet with spectators · allow camera' : 'Facecam · allow camera access');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio:false, video:{facingMode:'user', width:{ideal:960}, height:{ideal:720}, frameRate:{ideal:30,max:30}},
@@ -103,10 +116,21 @@ export function createFacecam({ announce, available, preview = false }) {
         if (data.error) return fail('Face tracker unavailable');
         if (data.ready) {
           run.ready = true;
-          announce(data.shoulders === false ? 'Facecam on · face only' : 'Facecam on · K or tap to stop');
+          announce(run.sharing ? 'Puppet live to spectators · K to stop' :
+            data.shoulders === false ? 'Facecam private · face only' :
+            canShare() ? 'Private · /facecam live to share' : 'Facecam private · K or tap to stop');
         } else if (data.pose) {
           run.target = data.pose;
           run.at = performance.now();
+          if (run.sharing) {
+            if (!available() || !canShare()) return stop('Facecam off');
+            if (run.at-run.sentAt >= 65) {
+              run.sentAt = run.at;
+              if (publish(packPose(data.pose))) run.sent = true;
+            }
+          }
+        } else if (run.sent && performance.now()-run.at >= 240) {
+          withdraw(run);
         }
         deadline(6000);
         next();
@@ -128,8 +152,8 @@ export function createFacecam({ announce, available, preview = false }) {
     if (!trusted) return true;
     if (action === 'off' || (!action && session)) stop('Facecam off');
     else if (action === 'preview') showPreview();
-    else if (!action || action === 'on') void start();
-    else announce('/facecam on, off or preview');
+    else if (!action || action === 'on' || action === 'live') void start(action === 'live');
+    else announce('/facecam on, live, off or preview');
     return true;
   }
 
@@ -139,8 +163,9 @@ export function createFacecam({ announce, available, preview = false }) {
     const seen = now - session.at < 240;
     easePose(pose, seen ? session.target : asleep, now - last);
     last = now;
-    return {state:seen ? 'live' : session.ready ? 'search' : 'starting', pose};
+    return {state:seen ? 'live' : session.ready ? 'search' : 'starting', pose, sharing:session.sharing};
   }
 
-  return { stop, command, showPreview, frame, get previewing() { return preview; }, get capturing() { return !!session; } };
+  return { stop, command, showPreview, frame, get previewing() { return preview; },
+    get capturing() { return !!session; }, get sharing() { return !!session?.sharing; } };
 }

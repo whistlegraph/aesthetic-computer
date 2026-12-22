@@ -110,6 +110,7 @@ import { installedRelease } from './release-record.mjs';
 import { createChatVoices, releaseRecording } from './vox-line.mjs';
 import { localComments } from './vox-comment.mjs';
 import { validReticle } from './reticle.mjs';
+import { validPose } from './facecam-live.mjs';
 import { gibTKey, issueGibT, phoneProof } from './gib-t-ticket.mjs';
 import { createPairing, ipOf, jsonBody } from './pairing.mjs';
 import { createCommunalNotepat } from './communal-notepat.mjs';
@@ -2728,6 +2729,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
     const webAccount = !nativeAccount && url.searchParams.get('account') === '1';
     // 🎬 watch=1 looks on without ever taking a seat (a film's camera).
     const watching = url.searchParams.get('watch') === '1';
+    ws.puppets = url.searchParams.get('puppets') === '1';
     ws.paintPages = url.searchParams.get('paint') === 'surface';
     ws.flatPaint = url.searchParams.get('paint') === 'pages';
     let cameraChallenge = watching && key === STAGE && url.searchParams.get('camera') === 'tiktok'
@@ -2913,7 +2915,18 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         (side === 0 && height === 0 && front <= Math.max(panel.w, panel.h) * 1.2 + .85);
     };
 
+    // Transient spectator overlay only. The verified controller supplies
+    // the motion, the room supplies the actor. Never queue it on a slow link.
+    let lastPuppet = -Infinity, puppetOn = false;
+    function relayPuppet(pose) {
+      puppetOn = pose !== null;
+      const text = JSON.stringify({type:'facecam-pose', seat:member.seat, handle:member.handle, pose});
+      for (const [viewer,seat] of room.clients)
+        if (seat < 0 && viewer.puppets && viewer !== ws && viewer.bufferedAmount < 32768)
+          sendText(viewer, text, 'facecam-pose');
+    }
     const letGo = () => {
+      if (puppetOn && member.seat >= 0) relayPuppet(null);
       leaveBowlScreens(ws);
       notepat.leave(ws);
       for (const [finger, {id, actor}] of pressing) {
@@ -3491,6 +3504,17 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       if (data?.type === 'input' && (data.epoch !== undefined || room.match.competitive) && data.epoch !== ws.movementEpoch) return;
       if (data?.type === 'input' && room.match.competitive &&
           (data.in !== key || !member.ready || room.clients.get(ws) !== member.seat)) return;
+      if (data?.type === 'facecam-pose') {
+        if (data.in !== key || !member.ready || !member.signedIn || !member.accountId ||
+            !member.handle || member.seat < 0 || room.clients.get(ws) !== member.seat) return;
+        if (data.pose === null) {
+          if (puppetOn) relayPuppet(null);
+        } else if (now-lastPuppet >= 50 && validPose(data.pose)) {
+          lastPuppet = now;
+          relayPuppet(data.pose);
+        }
+        return;
+      }
       // 🎮 A pad touched, as it names itself: kept with the visit (walks.mjs).
       if (data?.type === 'reticle') {
         if (member.seat < 0 || room.clients.get(ws) !== member.seat || !member.ready ||

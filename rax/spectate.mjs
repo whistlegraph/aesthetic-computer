@@ -18,13 +18,17 @@ import {
 } from "./spectator-scene.mjs";
 import { wasmProjector } from "./wasm/project.mjs";
 import { createPack } from "./hud-pack.mjs";
+import { livePuppets } from "./facecam-live.mjs";
 
 const canvas = document.querySelector("canvas");
+const rooftop = canvas.ariaLabel;
 const status = document.querySelector("#status");
 const coordinates = ["x", "y", "z"].map((id) => document.getElementById(id));
 // The spectator has its own DOM HUD. Repack when a status message wraps,
 // including during startup or a disconnect. In a full window use document flow.
 const panels = [...document.querySelectorAll("header, footer")];
+const puppets = livePuppets();
+let puppet, loading, puppetBox;
 function layoutHud() {
   const pack = createPack(canvas.clientWidth, canvas.clientHeight, {
     safeX: 12, safeY: 12, gap: 8,
@@ -35,6 +39,7 @@ function layoutHud() {
       Math.ceil(width), Math.ceil(height));
   });
   const fits = slots.every(Boolean);
+  puppetBox = fits && puppet?.layout(pack, canvas.clientWidth, canvas.clientHeight);
   document.body.toggleAttribute("data-packed", fits);
   if (fits) panels.forEach((panel, i) => {
     panel.style.setProperty("--x", slots[i].x + "px");
@@ -122,12 +127,26 @@ async function start() {
   setTimeout(pollMap, 30000);
   const url = new URL("./play", import.meta.url);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  url.search = originQuery;
+  url.search = originQuery + "&puppets=1";
   function watch() {
     if (stopped) return;
     socket = new WebSocket(url);
-    socket.onmessage = (e) => hearOrigin(state, e.data, performance.now());
+    socket.onmessage = ({data}) => {
+      const now = performance.now();
+      if (data.startsWith('{"type":"facecam-pose"')) {
+        puppets.receive(JSON.parse(data), state.members, now);
+        // Keep the camera read-only and load the animated avatar only on demand.
+        loading ??= import("./spectator-puppet.mjs").then(({ spectatorPuppet }) => {
+          puppet = spectatorPuppet(host.scene);
+          layoutHud();
+        });
+        return;
+      }
+      hearOrigin(state, data, now);
+      if (data.startsWith('{"type":"presence"')) puppets.prune(state.members, now);
+    };
     socket.onclose = () => {
+      puppets.clear();
       state = originState();
       if (!stopped) setTimeout(watch, 1500);
     };
@@ -159,6 +178,10 @@ async function start() {
         [...state.standing, ...state.objects],
         now,
       );
+    const face = puppetBox && puppets.frame(state.members, now);
+    if (face) puppet.draw(face, puppetBox, width, height, now);
+    const description = face ? rooftop + " · @" + face.look.handle + " live puppet" : rooftop;
+    if (canvas.ariaLabel !== description) canvas.ariaLabel = description;
     host.present({ clear: [43 / 255, 55 / 255, 77 / 255, 1] });
     status.textContent =
       state.lastSnapshot && now - state.lastSnapshot < 2000

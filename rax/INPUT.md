@@ -573,6 +573,7 @@ also opens the menu. The in-game build prompt stays on G.
 | T, Enter | press | T opens chat. Enter presses the aimed panel, asks for a floor in the lift, or opens chat. It does not fire a gun. |
 | K | press | Toggle the local camera. Near the trampoline K controls the announcer unless you opened a facecam address or the puppet is on. Use /facecam to start there. |
 | /facecam or tap the puppet | chat or tap | Enter /facecam preview to see the puppet. Tap it or enter /facecam to start or stop the camera. Keep both shoulders in view to track them. |
+| /facecam live | chat | Share your signed-in puppet with spectators, attract screens and the stream camera in this room. /facecam on returns to private tracking. K stops both. |
 | /tiktok or tap the TikTok badge | chat or tap | As @jeffrey in Origin, check the camera and GPU cost. Tap Cancel or type /tiktok off to stop and pause. Use /tiktok on to resume. Tap Center or type /tiktok center to open LIVE Center. |
 | /livevoice off, /livevoice on | chat | Mute or resume incoming viewer voices in this tab. The text stays visible. |
 | Wheel, swipe, arrows, Page Up / Down | chat | Scroll through the chat received in this tab. Up and down move one row. Home and End jump to the first and latest messages when the input is empty. |

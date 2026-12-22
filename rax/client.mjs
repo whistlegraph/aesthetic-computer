@@ -91,6 +91,7 @@ import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentat
 import { trackMotion } from './hop-preview.mjs';
 import { openFF1Mic } from './mic-meter.mjs';
 import { createFacecam, facecamAddress, facecamCommand } from './facecam.mjs';
+import { livePuppets } from './facecam-live.mjs';
 import { handleColors } from './handle-style.mjs';
 import { VoiceAsk, WakeListener, LiveSpeech, connectFF1Voice } from './voice-ask.mjs';
 import { VoiceTape } from './voice-tape.mjs';
@@ -2663,10 +2664,13 @@ function previewLook(handle) {
   if (look) handleColors(handle).then(colors => { look.colors = colors; });
 }
 if (visitFacecam) previewLook(visitFacecam.handle);
+const puppets = livePuppets();
 const facecam = createFacecam({
   preview:!!visitFacecam,
   available:() => sheetOpen && sheetShown && !document.hidden && !inHeadset && !film &&
     seat >= 0 && !down && ws?.readyState === WebSocket.OPEN,
+  canShare:() => selfMember?.signedIn && selfMember.handle && selfMember.seat === seat && snapshot?.court?.status !== 'live',
+  publish:pose => send({type:'facecam-pose', in:room, pose}),
   announce(text) {
     facecamStatus.textContent = text;
     streakNote = {text, until:performance.now()+3000, color:0x84ffcf};
@@ -3519,6 +3523,7 @@ const send = (data) => {
   if (
     ws?.readyState === WebSocket.OPEN &&
     (ws.bufferedAmount < (data.type === 'input' ? 65536 : 32768) || data.type === 'notepat-watch' || data.type === 'oskie-end' ||
+      (data.type === 'facecam-pose' && data.pose === null) ||
       data.type==='rail-stop' || (data.type==='rail-watch' && !data.on) ||
       data.type==='drift-stop' || (data.type==='drift-watch' && !data.on) ||
       (data.type === 'notepat-key' && data.way === 'up') || (data.type === 'panel' && data.name === 'lift'))
@@ -3925,6 +3930,8 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   if (typeof to === 'string') to = placeFor(to); // (🏠 one room: nowhere else in the world to go)
   if (to === room && focusedBowl()) visitGarden = visitJukebox = visitRack = visitPaint = automaticCart = false;
   if (!/^[a-z0-9-]{1,32}$/.test(to) || to === room) return;
+  if (facecam.sharing) closeFacecam();
+  puppets.clear();
   // 🚶 The body goes on between the two rooms (held): it keeps walking by its
   // own commands, which the next room runs when it seats it. A walk across
   // a block's edge keeps its motion and the commands the old room never ran.
@@ -4278,8 +4285,8 @@ function setSeat(next) {
   // A phone can sign the spectator in without a navigation. Walk the new
   // player up to the painting they were watching, without casting a vote.
   if (seat < 0 && next >= 0 && guestMode === 'nopaint' && !focusedBowl()) visitPaint = true;
-  if (next !== seat) broadcast.clear();
-  if (next < 0 && facecam.capturing) closeFacecam();
+  if (next !== seat) { broadcast.clear(); puppets.clear(); }
+  if ((next < 0 || next !== seat) && facecam.capturing) closeFacecam();
   // A screen entered on foot has no drone home. End the old camera's
   // glide and release its controls before the new seat can draw a frame.
   if (next !== seat && dock) {
@@ -4293,6 +4300,7 @@ function setSeat(next) {
 // snapshots, its count of commands, what was predicted in it.
 function unseat(keepMotion = false, keepPicture = false) {
   broadcast.clear();
+  puppets.clear();
   sfx.quiet();
   padPlayback.clear();
   hop = null;
@@ -4322,6 +4330,7 @@ function connect(adopt = null) {
   // ask the server to keep the seat for the handle (no guest name first).
   const account = accountExpected() ? accountToken() : null;
   url.search = new URLSearchParams({ room, protocol: PROTOCOL, mirror: '1', stay: '1', ...(passage ? { passage } : {}), ...(account ? { account: '1' } : {}), ...(query.has('film') || camFollow === 'signed' || (!account && addressVisit) ? { watch: '1' } : {}) }); // (stay: one socket from room to room)
+  if (!query.has('film')) url.searchParams.set('puppets','1');
   guestPlay = false;
   if (wantsTrial()) url.searchParams.set('trial','1');
   if (!adopt && coldBowl()) {
@@ -4472,6 +4481,10 @@ function connect(adopt = null) {
     if (socket !== ws || socket.left) return;
     const messageAt = performance.now();
     const data = e.parsed ?? JSON.parse(e.data); // (parsed: a snapshot off the datagram lane)
+    if (data.type === 'facecam-pose') {
+      if (seat < 0 && !film && !document.hidden) puppets.receive(data, members, messageAt);
+      return;
+    }
     if (data.type === 'aesel-board') { setMissionBoard(data.board); return; }
     if (data.type === 'ask-tape') { postAskTape(data); return; }
     if (agentFlight.hear(data)) return;
@@ -4818,6 +4831,7 @@ function connect(adopt = null) {
     }
     if (data.type === 'presence') {
       members = data.members; roomSpectators=data.spectators || 0; seatStats = new Map(); statsAskedAt = -Infinity;
+      puppets.prune(members,messageAt);
       if (departures.length) showDepartures(departures.filter(d => !d.handle || !members.some(m => m.handle?.toLowerCase() === d.handle.toLowerCase())));
       for (const [index,frame] of wristFrames) {
         const wearer=members.find(m=>m.seat===index);
@@ -8386,7 +8400,7 @@ function voiceCommand(text) {
   return true;
 }
 function setMediaIdentity(member) {
-  if (facecam.capturing && (!member || member.handle !== selfMember?.handle)) closeFacecam();
+  if (facecam.capturing && (!member || member.handle !== selfMember?.handle || (facecam.sharing && !member.signedIn))) closeFacecam();
   if (!member?.signedIn || member.handle !== selfMember?.handle) clearLogin();
   // A handle alone isn't proof. The private grant belongs to this connection.
   const grant = member?.signedIn === true && member.handle?.toLowerCase() === 'jeffrey'
@@ -11558,13 +11572,18 @@ function step(now, xr) {
     scene.gibShop = gibShop;
     scene.marquee = laklok.display;
   } else gibShop.show(null);
-  // Only the local HUD sees a pose. Keep it out of snapshots and replays.
+  // A preview look is local. The audience always sees the sharing player's
+  // own character, even when the camera is following someone else.
   if (seat >= 0 && !scene.bare && !scene.replaying && !camera.rolling && !useMirror && !signal.shown) {
     scene.facecam = facecam.frame(now, reducedMotion.matches);
-    if (scene.facecam && puppetLook) scene.facecam.look = puppetLook;
+    if (scene.facecam && !scene.facecam.sharing && puppetLook) scene.facecam.look = puppetLook;
+  } else if (seat < 0 && connected && sheetOpen && sheetShown && !down && !signal.shown &&
+      !film && !xr && !scene.replaying && !archived && !feedCamera && !camera.rolling &&
+      !globalThis.liveStandby && (!scene.bare || attract || globalThis.liveSubjectSeat)) {
+    scene.facecam = puppets.frame(members, now, followedSeat >= 0 ? followedSeat : ghostOf);
   }
   view.render(scene);
-  showFacecamControl(scene.facecam && view.facecamBounds());
+  showFacecamControl(seat >= 0 && scene.facecam && view.facecamBounds());
   if (!readPair) pairVoice.clear();
   const steamControl = scene.steamMode && view.steamBounds();
   showSteamControl(steamControl);

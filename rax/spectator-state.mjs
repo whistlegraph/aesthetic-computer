@@ -10,6 +10,7 @@ const placed = (p) => p && Number.isFinite(p.x) && Number.isFinite(p.z);
 export function originState() {
   return {
     names: new Map(),
+    members: [],
     models: new Map(),
     standing: [],
     players: [],
@@ -43,6 +44,7 @@ export function hearOrigin(state, raw, now) {
     return;
   }
   if (data.type === "presence" && Array.isArray(data.members)) {
+    state.members = data.members;
     state.names = new Map(
       data.members
         .filter((m) => m?.seat >= 0)

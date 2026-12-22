@@ -8,6 +8,8 @@ import { chromium } from 'playwright-core';
 import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { originQuery } from '../spectator-state.mjs';
+import { packPose } from '../facecam-live.mjs';
+import { previewPose } from '../facecam-pose.mjs';
 
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 const prove = (domain, nonce) => sign(null, Buffer.from('rax:' + domain + ':' + nonce), privateKey).toString('base64');
@@ -15,7 +17,7 @@ const app = createRaxServer({ cameraKeys:[publicKey], guests:false, guestPlay:tr
   verifyIdentity:async token=>({handle:token,sub:'test:'+token}), resolveHandleColors:async()=>null,
   readComment:null, sayFetch:async()=>{ throw Error('No voice in this test'); } });
 const shots = process.env.WALL_PREVIEW, errors = [], frames = [], sockets = [];
-let browser, station, tick;
+let browser, station, tick, puppetTimer;
 async function until(check, ms = 30000) {
   for (const end = Date.now() + ms; Date.now() < end; await delay(50)) if (await check()) return;
   assert.fail('Timed out: ' + check);
@@ -38,7 +40,8 @@ try {
     return peer;
   }
   browser = await chromium.launch({ channel:process.env.RAX_CHROME_CHANNEL,
-    args: shots ? ['--enable-unsafe-webgpu','--ignore-gpu-blocklist','--use-angle=metal'] : ['--enable-unsafe-swiftshader'] });
+    args: process.platform === 'linux' ? ['--disable-webgl'] :
+      shots ? ['--enable-unsafe-webgpu','--ignore-gpu-blocklist','--use-angle=metal'] : ['--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport:{ width:1280, height:720 } });
   page.on('pageerror', e => errors.push(e.message));
   page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
@@ -89,6 +92,10 @@ try {
   const player = await connect(query.replace('&watch=1', '') + '&account=1');
   player.send({ type:'account', accessToken:'sue' });
   await until(() => player.presence?.self?.seat >= 0);
+  const share = pose => player.send({type:'facecam-pose',in:key,pose});
+  puppetTimer = setInterval(() => share(packPose(previewPose(performance.now()))),100);
+  await until(async () => (await regions()).includes('facecam'));
+  assert.ok(await page.locator('#facecam-switch').isHidden());
   player.send({ type:'say', text:'welcome in, chat!' });
   await delay(760);
   reader.send({ type:'studio-comment', source:'twitch', user:'bird', text:'try the blue ramp' });
@@ -96,10 +103,15 @@ try {
   // Text only: the wall never fetches or plays a comment's voice.
   assert.ok(frames.every(f => f.type !== 'voiced' && !(f.studio && (f.lineId || f.voiceId))));
   await title('-title.png');
+  assert.ok((await regions()).includes('facecam'));
   await page.waitForFunction(() => window.raxDebug?.().attract && window.raxDebug().streamWall, null, { timeout:60000 });
   await page.waitForTimeout(2500);
   assert.ok((await regions()).includes('stream-wall'));
+  assert.ok((await regions()).includes('facecam'));
   if (shots) await page.screenshot({ path:shots + '-attract.png' });
+  clearInterval(puppetTimer);
+  share(null);
+  await until(async () => !(await regions()).includes('facecam'));
   // Counts end with the station. The public camera's services stay, without numbers.
   station.close();
   await until(() => frames.at(-1)?.type === 'stream-audience' && frames.at(-1).studio === null);
@@ -110,6 +122,7 @@ try {
   assert.deepEqual(errors, []);
   console.log('The TV wall showed room and stream chat with counts on the title and in attract mode.');
 } finally {
+  clearInterval(puppetTimer);
   clearInterval(tick);
   station?.terminate();
   for (const ws of sockets) ws.terminate();

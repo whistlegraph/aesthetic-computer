@@ -426,10 +426,22 @@ animation before turning on the camera. Tap **start cam** to begin.
 puppet. Your seat and identity stay the same. In chat, use `/facecam` to
 toggle, `/facecam off` to stop or `/facecam preview` for the animation.
 
+**Share with spectators.** K starts privately. While signed in and seated,
+type `/facecam live` in chat to start sharing or make your current puppet
+public. **LIVE** appears over your puppet. Spectators in the same room,
+including the TV title, attract mode and a running stream camera, see the
+puppet labeled with your own handle. If several players share, the camera
+prefers the player it follows. A broadcast can be recorded by its viewers.
+Use `/facecam on` to go private while tracking, or **K** to stop completely.
+Sharing ends when you hide Rax, leave the room or lose your seat.
+Ranked rounds block sharing.
+
 Use HTTPS or localhost. Close other camera previews if the device is busy.
 After permission, the browser loads MediaPipe from jsDelivr and the face
 and pose models from Google Storage. Tracking runs locally without a
-microphone. Frames and poses stay out of room messages and replays.
+microphone. Only live sharing sends the 15 animation controls. Camera
+frames and landmarks stay on the device. Rax leaves the controls out
+of snapshots and replays.
 
 A compact room list and connection meter are
 rendered in the engine, with no DOM overlays. The aim point sits at the ray's

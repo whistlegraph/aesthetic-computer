@@ -7,6 +7,7 @@ import { createPuppet, puppetSlot, SIDE } from '../facecam-puppet.mjs';
 import { createPack } from '../hud-pack.mjs';
 import { hairStyle } from '../hair.mjs';
 import { model, tint } from '../paint.mjs';
+import { phonesModel } from '../phones.mjs';
 
 function result(shapes = {}, rotation = {}) {
   const data = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
@@ -125,7 +126,7 @@ test('a live HUD mesh follows the model, hair, headphones and expressions inside
   const draw = createPuppet(), box = {x:550,y:270,w:80,h:90};
   let now = 0;
   function image(pose=rest,body=pink,hair=null,phones=0,state='live') {
-    const mesh = draw({pose,state},body,hair,phones,box,640,360,1,now+=34).slice();
+    const mesh = draw({pose,state},body,hair,phones && phonesModel(model,phones),box,640,360,1,now+=34).slice();
     assert.ok(mesh.length > 0 && mesh.length % 18 === 0);
     let left = Infinity, right = -Infinity;
     for (let i=0; i<mesh.length; i+=6) {

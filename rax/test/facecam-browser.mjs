@@ -7,13 +7,16 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
+import { originQuery } from '../spectator-state.mjs';
+import { validPose } from '../facecam-live.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(),'rax-facecam-test-'));
 const app = createRaxServer({stateDir, guests:true, oneRoom:true, listHandles:async()=>[],
   resolveHandleColors:async()=>null, verifyIdentity:async handle=>({handle,sub:'test:'+handle})});
 const errors = [], downloads = [], looks = [];
-let browser;
+let browser, watcher;
 try {
   await app.ready;
   app.server.listen(0,'127.0.0.1');
@@ -47,10 +50,11 @@ try {
       if (window !== top) return;
       window.acTOKEN = 'walker';
       window.RTCPeerConnection = undefined;
-      const log = window.camTest = {requests:[],tracks:[],workers:0,frames:0,busy:0,queued:0,leaks:0};
+      const log = window.camTest = {requests:[],tracks:[],workers:0,frames:0,busy:0,queued:0,leaks:0,poses:[]};
       const send = WebSocket.prototype.send;
       WebSocket.prototype.send = function(data) {
-        if (typeof data === 'string' && /facecam|gazeX|pucker|faceLandmarks|bodyRoll|shrug/i.test(data)) log.leaks++;
+        if (typeof data === 'string' && data.startsWith('{"type":"facecam-pose"')) log.poses.push(JSON.parse(data));
+        else if (typeof data === 'string' && /facecam|gazeX|pucker|faceLandmarks|bodyRoll|shrug/i.test(data)) log.leaks++;
         return send.call(this,data);
       };
       window.Worker = class extends Worker {
@@ -193,6 +197,50 @@ try {
   });
   await checkStopped(page);
   assert.ok(await button.isHidden());
+  // Keep ordinary K, previews and remote commands private. An explicit
+  // local command can share an existing capture without reopening it.
+  assert.deepEqual(await page.evaluate(()=>camTest.poses),[]);
+  const received = [];
+  watcher = new WebSocket(origin.replace('http:','ws:')+'/play?'+originQuery+'&puppets=1');
+  watcher.on('message',raw=>{
+    const data = JSON.parse(raw);
+    if (data.type === 'facecam-pose') received.push(data);
+  });
+  await once(watcher,'open');
+  await page.evaluate(()=>window.rax.say('/facecam live'));
+  await page.keyboard.press('k');
+  await page.waitForFunction(()=>camTest.workers===1);
+  const requests = await page.evaluate(()=>camTest.requests.length);
+  await command('/facecam live');
+  await page.waitForFunction(()=>camTest.poses.length>=3);
+  assert.equal(await page.evaluate(()=>camTest.requests.length),requests);
+  await command('/facecam on');
+  await page.waitForFunction(()=>camTest.poses.at(-1)?.pose===null);
+  const stopped = await page.evaluate(()=>camTest.poses.length);
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(()=>camTest.poses.length),stopped);
+  assert.equal(await page.evaluate(()=>camTest.workers),1);
+  assert.ok(received.length>=2);
+  assert.ok(received.slice(0,-1).every(m=>m.handle==='walker' && validPose(m.pose)));
+  assert.equal(received.at(-1).pose,null);
+  await command('/facecam live');
+  await page.waitForFunction(n=>camTest.poses.length>n,stopped);
+  await page.keyboard.press('k');
+  await checkStopped(page);
+  await page.waitForFunction(()=>camTest.poses.at(-1)?.pose===null);
+  assert.ok(await page.evaluate(()=>camTest.poses.every(p=>Object.keys(p).join(',')==='type,in,pose')));
+  await page.keyboard.press('k');
+  await page.waitForFunction(()=>camTest.workers===1);
+  await page.waitForTimeout(450);
+  assert.equal(await page.evaluate(()=>camTest.poses.at(-1).pose),null);
+  await page.keyboard.press('k');
+  await checkStopped(page);
+  const beforeLive = await page.evaluate(()=>camTest.poses.length);
+  await command('/facecam live');
+  await page.waitForFunction(n=>camTest.poses.length>n,beforeLive);
+  await page.evaluate(()=>camTest.tracks.at(-1).dispatchEvent(new Event('ended')));
+  await checkStopped(page);
+  await page.waitForFunction(()=>camTest.poses.at(-1)?.pose===null);
   await page.close();
 
   const phone = await visit(true,'/');
@@ -221,8 +269,9 @@ try {
   await checkStopped(phone);
   assert.deepEqual(downloads,[]);
   assert.deepEqual(errors,[]);
-  console.log('Local facecam preview, consent, cancellation, frame pacing, cleanup and touch layout passed.');
+  console.log('Private preview, consent, spectator sharing, cancellation, cleanup and touch layout passed.');
 } finally {
+  watcher?.terminate();
   await browser?.close();
   await app.close();
   await rm(stateDir,{recursive:true,force:true});

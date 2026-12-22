@@ -1,6 +1,5 @@
 import { model, smallWidth } from './paint.mjs';
 import { paintProfile } from './profile.mjs';
-import { phonesModel } from './phones.mjs';
 
 export const SIDE = 84;
 const INK = 0x21182e, PAPER = 0xfff8ed;
@@ -106,7 +105,7 @@ export function puppetPixels(target, {pose:p}, fighter, hair, phones, keep = {})
   }
   part(fighter.head, 'head');
   if (hair) part(hair.mesh);
-  if (phones) part(phonesModel(model,phones));
+  if (phones) part(phones);
   part(expression(p, fighter.lightMouth, keep, hair?.hideEyes), 'face');
   for (let i=0; i<pixels.length; i++) {
     if (pixels[i] >= 0) {
@@ -128,10 +127,12 @@ export function createPuppet() {
   let last = -Infinity, key, cached;
   return (frame, fighter, hair, phones, box, W, H, unit, now) => {
     const {x,y,w,h} = box;
-    const next = [frame.state, fighter.key, phones, x,y,w,h,W,H,unit].join('|');
-    if (key === next && cached.hair === hair && now >= last && now-last < 32) return cached.mesh;
+    const next = [frame.state, frame.sharing, frame.look?.handle, fighter.key, x,y,w,h,W,H,unit].join('|');
+    if (key === next && cached.hair === hair && cached.phones === phones && now >= last && now-last < 32) return cached.mesh;
     const pixels = puppetPixels(target, frame, fighter, hair, phones, face);
-    const text = {preview:'K start cam',starting:'cancel',search:'no face'}[frame.state];
+    const text = frame.state === 'remote' ? '@' + frame.look.handle
+      : frame.sharing && frame.state === 'live' ? 'LIVE'
+      : {preview:'K start cam',starting:'cancel',search:'no face'}[frame.state];
     const scale = w/SIDE;
     const mesh = model(({rect,small}) => {
       const left = x-W/2, bottom = H/2-y-h;
@@ -150,7 +151,7 @@ export function createPuppet() {
         const u = Math.min(unit, w/(smallWidth(text)+4));
         const span = (smallWidth(text)+4)*u;
         pixel((w-span)/2,w,span,10*u,INK,.000003);
-        small(text,left+w/2,bottom+w+8*u,0,u,frame.state === 'preview' ? 0x84ffcf : 0xffda86);
+        small(text,left+w/2,bottom+w+8*u,0,u,frame.state === 'preview' || frame.state === 'remote' ? 0x84ffcf : 0xffda86);
       } else {
         // A mint camera lamp stays visible even when the face is still.
         pixel(w-10*unit,4*unit,10*unit,7*unit,INK,.000002);
@@ -158,7 +159,7 @@ export function createPuppet() {
         pixel(w-3*unit,6*unit,2*unit,3*unit,0x84ffcf,0);
       }
     }, undefined, hud);
-    cached = {hair, mesh};
+    cached = {hair, phones, mesh};
     key = next;
     last = now;
     return mesh;
