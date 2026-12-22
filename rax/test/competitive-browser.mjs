@@ -36,6 +36,9 @@ try {
   browser = await chromium.launch({args:['--disable-webgl']});
   const partner = await enter('rose');
   await partner.waitForFunction(()=>rax.state().you.seated);
+  const idle = await partner.evaluate(()=>rax.state());
+  assert.equal(idle.court.status,'waiting');
+  assert.equal(idle.notice,null);
   for (const [word,game,hint] of [['raxball','soccer','serve'],['obby','obby','obby'], ['sad-campfire','obby','obby'],
     ['flower','flower','flower'],['flying-heads','flying-heads','heads']]) {
     const page = await enter('ice',word);

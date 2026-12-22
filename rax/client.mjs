@@ -4232,10 +4232,7 @@ function courtNote() {
   if (c.status === 'practice') return 'Practice · No wins recorded';
   if (c.status === 'live') return c.review ? 'Competitive · T /report last 12s' : 'Competitive · T /standings';
   if (c.status === 'ended') return 'Round ended · T /standings';
-  if (!c.official || seat < 0) return '';
-  if (dock?.face === paintWall.panel) return c.review ? '12s review buffer' : '';
-  if (c.review) return 'Two players to score · 12s review buffer';
-  return 'Competitive · Two signed-in players to score';
+  return '';
 }
 function episodeStatus(text) {
   scrollback.push({at:performance.now(), seat:-1, name:'VHS', text});
