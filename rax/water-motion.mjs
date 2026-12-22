@@ -1,6 +1,6 @@
 // Water contacts are reconstructed from the displayed bodies. This works
 // for predicted steps, interpolated neighbours and recordings alike.
-import { deckWaterLevel, waterSurface, bowlLevel, bowlSurface, poolCurrent, drainStrength, DRAIN_RADIUS, washRadius, WASH_AT, WASH_END } from './bowl-ship.mjs';
+import { deckWaterLevel, waterSurface, bowlLevel, bowlSurface, poolCurrent, drainStrength, DRAIN_RADIUS, washRadius, WASH_AT, WASH_END, SKYLIGHT } from './bowl-ship.mjs';
 import { bowlHeight } from './skate-bowl.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { ANKLE } from './gait.mjs';
@@ -9,6 +9,7 @@ import { waterLevelIn } from './dive.mjs';
 
 export function contactLevelAt(course,room,p) {
   if (!course) return waterLevelIn(room);
+  if (p.skylight) return SKYLIGHT.level;
   return (p.y ?? 0)>=0 && Math.hypot(p.x,p.z)<WALK.outer
     ? deckWaterLevel(course,p.x,p.z) : waterSurface(course,p.x,p.z,p.y);
 }
@@ -292,7 +293,15 @@ export class WaterMotion {
       if (now>=b.breath) {
         b.breath = now+95;
         const a = (p.yaw || 0)*Math.PI/180;
-        for(let i=0;i<4;i++) this.bubble(p.x+Math.sin(a)*.22+(rand()-.5)*.36,
+        if (p.skylight) {
+          // Let a fine trail rise past each cheek, clear of the view towards the light.
+          const dx = Math.sin(a), dz = Math.cos(a);
+          for (const side of [-1,1]) {
+            const offset = side*(.18+.06*rand());
+            this.bubble(p.x+dx*.2+dz*offset,p.y-.12-rand()*.13,p.z+dz*.2-dx*offset,
+              .007+.012*rand(),.4*dz*side,-.4*dx*side);
+          }
+        } else for(let i=0;i<4;i++) this.bubble(p.x+Math.sin(a)*.22+(rand()-.5)*.36,
           p.y-rand()*.4,p.z+Math.cos(a)*.22+(rand()-.5)*.36,.014+.037*rand(),rand()-.5,rand()-.5);
       }
     }

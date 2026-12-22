@@ -1919,7 +1919,7 @@ function raceView(frame,course) {
   return {cars,mine,driving,canTake:frame===snapshot && !mine && rcReady(),record:frame.rc.record,tick:frame.tick};
 }
 function vehicleAction() {
-  if (focusedBowl() || seat < 0 || !player?.alive || player.remote!=null || player.balloon || snapshot?.duel?.holders.includes(seat)) return null;
+  if (player?.skylight || focusedBowl() || seat < 0 || !player?.alive || player.remote!=null || player.balloon || snapshot?.duel?.holders.includes(seat)) return null;
   if (player.monowheel?.skates) return 'take off skates';
   if (player.monowheel) return 'leave ' + (player.monowheel.type || 'monowheel');
   if (room === BASEMENT) return canUseBoat(player) ? (player.boat ? 'leave boat' : 'board boat') : null;
@@ -8192,7 +8192,7 @@ function hudPosition(p, lift = 0, sky = plazaFrom()) {
 }
 function watchData(p) {
   const phase = query.has('sun') ? Number(query.get('sun')) : skyPhase();
-  return { xyz:wristXYZ(hudPosition(p, liftAt(performance.now()))), theme:wristTheme(sun(phase), weather?.cloud, p?.y < (p && platformSlab()?.ship ? waterSurface(voyage(roomUTC()/1000,focusedBowl()),p.x,p.z) : waterLevelIn(room))) };
+  return { xyz:wristXYZ(hudPosition(p, liftAt(performance.now()))), theme:wristTheme(sun(phase), weather?.cloud, p?.y < (p && platformSlab()?.ship ? waterSurface(voyage(roomUTC()/1000,focusedBowl()),p.x,p.z,p.y) : waterLevelIn(room))) };
 }
 function wristMenuNow() {
   if (watchingDeath() && reel.active) return reel;
@@ -11118,7 +11118,7 @@ function step(now, xr) {
   {
     const at = view.aimOrigin() || (seat < 0 ? freecam : displayed || player);
     if (ocean && listeningToWorld() && !document.hidden) sfx.breaker(ocean.wash);
-    sfx.waterAt(at && listeningToWorld() ? immersion((ocean ? waterSurface(ocean,at.x,at.z) : waterLevelIn(room)), at.y) : 0);
+    sfx.waterAt(at && listeningToWorld() ? immersion((ocean ? waterSurface(ocean,at.x,at.z,at.y) : waterLevelIn(room)), at.y) : 0);
     const listening = at && listeningToWorld() && connected && !down && !replay && !watchingDeath() && !document.hidden;
     if (ocean && BARE_STAGE && atPool() && !focusedBowl())
     {
@@ -12019,7 +12019,8 @@ function step(now, xr) {
   if (handleCue.painted(!!handleControl, now, reducedMotion.matches,
       !voxLine && !updateVoice && !secondPlayer && !micVox)) openHandleAccount();
   const approach = !scene.bare && seat>=0 && (inShop ? 'hall' : player?.midlife?.phase);
-  const roomLabel = approach==='fall' ? 'Move forward through the “o” in “gib shop”.' :
+  const roomLabel = !scene.bare && seat>=0 && player?.skylight ? 'Under the trampoline. Swim to the circle of light and jump to get out.' :
+    approach==='fall' ? 'Move forward through the “o” in “gib shop”.' :
     approach==='sink' ? 'Swim forward through the “o” in “gib shop”.' :
     approach==='hall' && !gibShop.open ?
       'Walk past the tables and drop through the “o” in “rax bowl” at the far end to return.' : '';

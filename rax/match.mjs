@@ -49,7 +49,7 @@ function washPaint(paint, p, point, nozzle) {
 }
 import { BOWL_COURT, bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
-import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline, poolLean, matOpening } from './bowl-ship.mjs';
+import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline, poolLean, matOpening, matCountdown, skylightRadius, SKYLIGHT } from './bowl-ship.mjs';
 import { clock, skyOf, skyAt } from './sky.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
@@ -68,7 +68,7 @@ import {
   MAX_PLAYERS,
   FIRE_COOLDOWN,
   spawn, spawnPoint,
-  move, domeContact,
+  move, domeContact, surfaceSwimmer,
   direction,
   rayBox, airSprayPoint,
   wallDistance,
@@ -316,6 +316,7 @@ export class Match {
     const {x, y, z, yaw, pitch} = p;
     if (![x,y,z,yaw,pitch].every(Number.isFinite)) return null;
     return {x, y, z, yaw, pitch, onGround:!!p.onGround, crouchT:p.crouchT || 0,
+      ...(p.skylight && {skylightCycle:matCountdown(tide(this.now()/1000)).round}),
       ...(p.sitting && {sitting:true}), ...(p.proneT && {proneT:p.proneT, prone:!!p.prone})};
   }
 
@@ -335,7 +336,17 @@ export class Match {
     const walls = this.walls, slab = walls.find(b => b.slab);
     const height = eyeHeightOf(pose), feet = y - height;
     let floor = -Infinity;
-    if (slab) {
+    if (saved.skylightCycle!=null) {
+      // A reconnect can keep a swim after the cloth returns, until the
+      // next cover. Keep the ordinary solid and headroom checks below.
+      const wash = tide(this.now()/1000);
+      const limit = y>SKYLIGHT.ceiling ? SKYLIGHT.rim : SKYLIGHT.radius;
+      if (!slab?.ship || this.trampoline?.geometry!==BOWL_TRAMPOLINE ||
+          matOpening(wash.age)<1 || saved.skylightCycle!==matCountdown(wash).round || y>=height || pose.onGround ||
+          Math.hypot(x,z)>limit-CFG.playerRadius+.001) return false;
+      floor = SKYLIGHT.bottom;
+      pose.skylight = pose.swimming = true;
+    } else if (slab) {
       if (onSlab(slab,x,z)) floor = slab.round ? bowlHeight(x,z,slab.round) : 0;
       if (holeAt(slab,x,z,floor)) floor = -Infinity;
     } else {
@@ -1280,6 +1291,7 @@ export class Match {
     for (const s of this.seats.filter(Boolean)) {
       const balloon = this.balloons?.balls.find(b => b.id === s.player.balloon);
       if (balloon) this.balloons.release(s.player, balloon);
+      surfaceSwimmer(s.player);
       delete s.player.trampoline;
       delete s.player.trampolineBeat;
       delete s.player.balloonVault;
@@ -3246,7 +3258,7 @@ export class Match {
         let takeSkim;
         const dueling = this.duel.holders.includes(p.seat);
         if ((dueling || p.remote!=null) && input.bike) input = {...input,bike:false};
-        if (!s.trial && course && p.swimming && !p.boat && p.alive && !dueling && p.remote==null) {
+        if (!s.trial && course && p.swimming && !p.skylight && !p.boat && p.alive && !dueling && p.remote==null) {
           const nearby = it => (input.bike || s.skimCooldown?.id !== it.id) &&
             Math.abs(p.y-it.y)<.9 && Math.hypot(p.x-it.x,p.z-it.z)<.85;
           takeSkim = this.looseSkims.find(nearby) || (this.skim && nearby(this.skim) ? this.skim : null);
@@ -4119,7 +4131,7 @@ export class Match {
     const mat = this.trampoline;
     if (this.slab?.ship && mat?.geometry === BOWL_TRAMPOLINE) {
       const wash = front ?? voyage(this.now() / 1000, this.focusedBowl).wash;
-      if (wash.pool || matOpening(wash.age) < 1) return null;
+      if (wash.pool || matOpening(wash.age) < 1 || skylightRadius(wash)) return null;
     }
     return mat;
   }

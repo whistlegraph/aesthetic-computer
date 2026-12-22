@@ -101,6 +101,16 @@ const core = BOWL_TRAMPOLINE.half;
 export const DRAIN_RADIUS = core + BOWL_TRAMPOLINE.ring / 2;
 export const matOpening = age => age < DRAIN_AT
   ? smooth((arrival(0)-age)/.65) : smooth((age-DRAIN_AT)/1.25);
+// The counter uncovers the trampoline first. At peak flow the cloth itself
+// draws back for the last eleven seconds of the drain. Only entry is timed.
+export const SKYLIGHT = Object.freeze({
+  start:DRAIN_AT+5, rim:core-BOWL_TRAMPOLINE.springs,
+  radius:7.8, level:-.34, ceiling:-.46, bottom:-4.6,
+});
+export const skylightRadius = wash => wash.pool ? 0 :
+  SKYLIGHT.rim*smooth(Math.min(wash.age-SKYLIGHT.start, WASH_END-wash.age));
+export const belowSkylight = (wash,x,y,z) => !wash.pool && y<0 && y>=SKYLIGHT.bottom &&
+  x*x+z*z < SKYLIGHT.radius**2 && matOpening(wash.age)===1;
 // Draw down the centre all the way to the slotted rim. Beyond the
 // funnel, keep the shallower vortex that drives the rotating current.
 const head = (level, flow) => Math.min(.32, level*.16)*flow*flow;
@@ -574,6 +584,7 @@ export function seaCurrent(course,x,z) {
 }
 export function waterSurface(course,x,z,y=0) {
   const r=Math.hypot(x,z);
+  if (belowSkylight(course.wash,x,y,z) || r<skylightRadius(course.wash)) return SKYLIGHT.level;
   if(y>=0 && course.wash.pool && r<WALK.outer) return bowlSurface(course.wash,x,z);
   if(y>=0 && r<(course.surge ? WALK.outer : WALK.inner)) {
     const level=deckWaterLevel(course,x,z);
@@ -716,6 +727,9 @@ export function oceanGrid(blueprint = false, level = 0) {
   }
   function update(course,eye,shaded=true) {
     const offshore=Math.hypot(eye.x,eye.z)>40;
+    // The first three rings normally lie hidden in the hull. Lower
+    // them past the pool floor wherever the skylight exposes it.
+    const poolVisible=!offshore && (skylightRadius(course.wash)>0 || belowSkylight(course.wash,eye.x,eye.y,eye.z));
     const cx=offshore?Math.round(eye.x/4)*4:0, cz=offshore?Math.round(eye.z/4)*4:0;
     const c=Math.cos(course.spin*RAD),s=Math.sin(course.spin*RAD);
     if(!blueprint) for(let j=0;j<course.waves.length;j++) {
@@ -741,7 +755,7 @@ export function oceanGrid(blueprint = false, level = 0) {
           surface[offset+3]+=slope.crest;
         }
         const height=blueprint ? waveHeight(course,x,z,null,0,ring.heights) : surface[offset];
-        const cap = course.wash.pool && radius<WALK.outer
+        const cap = poolVisible && radius<=9 ? SKYLIGHT.bottom-.1 : course.wash.pool && radius<WALK.outer
           ? Math.min(WALK.y-.18, -.35+Math.max(0,radius-11.8)*1.7)
           : -.35+Math.max(0,radius-11.8)*1.7;
         const y=Math.min(height,cap);
@@ -878,6 +892,40 @@ export function oceanShader(wgsl) {
     ${v} north=cross(up,east);
     ${v} atSea=origin+${v3}(dot(eye,east),dot(eye,up),dot(eye,north));
     ${wgsl?'let':'vec2'} slope=2.*field.rg-${v2}(1.);
+    // Inside the hull the two sheets carry the phase and aperture in
+    // place of sea slopes. Project the same moving highlights on the tiles.
+    if (field.b < -.5) {
+      ${f} t=field.r*62.831853;
+      ${f} w=seaNoise(p+${v2}(.4*sin(.7*t),.3*cos(t)),37.);
+      ${f} h=seaNoise(p.yx+${v2}(.5*cos(.4*t),.4*sin(.6*t)),23.);
+      ${wgsl?'let':'vec2'} q=p+${v2}(.83*w+.24*sin(2.*p.y+t),.91*h+.18*cos(2.5*p.x-.8*t));
+      ${f} a=sin(4.8*q.x+2.*q.y+.6*t)+cos(5.*q.y-.7*t);
+      ${f} b=sin(3.6*q.y-3.7*q.x+.3*t)+cos(5.*q.x+.9*t);
+      ${f} line=1.-smoothstep(.005,.21+1.6*footprint,abs(a*b));
+      ${f} shine=line*mid*(.32+.68*fine)*smoothstep(-.75,.35,h+.3*w);
+      ${f} reach=length(p);
+      if (field.b < -1.5) {
+        ${f} flash=shine*(1.-smoothstep(3.,7.,reach));
+        if (flash<.15) { discard; }
+        return ${v3}(4.54+2.*floor(3.7*flash),1.,.95);
+      }
+      ${f} below=step(0.,dot(eye,up));
+      ${f} grazing=1.-abs(dot(normalize(eye),up));
+      ${f} glow=1.-smoothstep(.18,3.75,reach+.29*a+.16*b);
+      ${f} edge=reach-${SKYLIGHT.rim}*field.g;
+      ${f} lip=1.-smoothstep(.01,.14,abs(edge));
+      // Viewed from below, the returning fabric filters the light
+      // through its weave. The exit stays bright on a dark crossing.
+      ${f} shade=below*smoothstep(0.,.09,edge);
+      ${f} weave=fine*abs(sin(q.x*29.)*sin(q.y*29.));
+      ${f} sun=clamp(.25+.76*glow+.34*w+.19*h,0.,1.);
+      ${f} light=clamp(.72*shine+.45*lip+.73*below*pow(sun,3.),0.,1.);
+      ${v} blue=mix(${v3}(.012,.36,.64),${v3}(.045,.98,1.),sun);
+      ${v} pane=mix(blue,${v3}(.92,1.,.97),light)*
+        mix(${v3}(1.),${v3}(.94,.65+.23*weave,1.),shade);
+      ${f} opacity=clamp(2.+floor(4.2*light+grazing*2.8+below*(3.1+sun)),2.,8.);
+      return ${v3}(2.*opacity+pane.r,pane.gb);
+    }
     ${f} grade=length(slope);
     ${wgsl?'let':'vec2'} along=slope/max(.12,grade);
     ${wgsl?'let':'vec2'} across=${v2}(-along.y,along.x);

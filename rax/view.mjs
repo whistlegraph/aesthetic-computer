@@ -63,8 +63,9 @@ import { drawWalk, glassPanels, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL_
 import { paintCase, paintGlass, paintRing } from './no-paint-model.mjs';
 import { cabinetAt, caseRing, railCases, railGlass } from './rail-bank.mjs';
 import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, trampRing, paintDyePipe, paintJet, drawWaterFire, waveFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
-import { poolLife, lifePose, lifeMesh } from './pool-life.mjs';
-import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, matCountdown, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
+import { skylightPool, skylightRays, skylightWater, skylightSignal } from './skylight.mjs';
+import { poolLife, lifePose, lifeMesh, skylightLife } from './pool-life.mjs';
+import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, matCountdown, SKYLIGHT, SEA_PERIOD, skylightRadius, belowSkylight, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, refreshBankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -77,7 +78,7 @@ import { StageFlag } from './stage-flag.mjs';
 import { drawOffice, drawOfficeSoldier } from './office-props.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
 import { TRAMPOLINE, BOWL_TRAMPOLINE } from './trampoline.mjs';
-import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, kickoffCircle, videotramp, trampolineShadow, BOWL_MAT_SIDES, matSpeakers } from './trampoline-props.mjs';
+import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, kickoffCircle, videotramp, retractingMat, trampolineShadow, BOWL_MAT_SIDES, matSpeakers } from './trampoline-props.mjs';
 import { createVideotramp } from './videotramp.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
@@ -671,7 +672,7 @@ import {
   TOWER_HALF,
   SCREEN,
   TILE_COLORS,
-  CFG, SKY_ENTRY_HEIGHT, spawnPoint,
+  CFG, SKY_ENTRY_HEIGHT, spawnPoint, canExitSkylight,
   direction,
   muzzleOf, muzzleAt, actionRay, handPose, playerTurn, eyeTurn,
   wallsOf, rayBox, roofBoxes, bodyBox, moteBlocked,
@@ -1401,7 +1402,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const repeats = Math.round(2*Math.PI*W/6.5), u = k*repeats/sides, v = (k+1)*repeats/sides;
             quad([x0,y0,z0],[x1,y0,z1],[x1,top,z1],[x0,top,z0],tint(0x827e77,lit),
               {texture:masonryMaterial, uv:[[u,0],[v,0],[v,(top-y0)/6.5],[u,(top-y0)/6.5]]});
-            tri([0,y0,0],[x1,y0,z1],[x0,y0,z0],0x706d69,
+            // The pool supplies the ceiling inside the hull.
+            if (bowl && !focusedBowl) {
+              const [u,v]=rim(k,SKYLIGHT.radius), [s,t]=rim(k+1,SKYLIGHT.radius);
+              quad([u,y0,v],[s,y0,t],[x1,y0,z1],[x0,y0,z0],0x706d69,
+                {texture:masonryMaterial, uv:[[u/6.5,v/6.5],[s/6.5,t/6.5],[x1/6.5,z1/6.5],[x0/6.5,z0/6.5]]});
+            } else tri([0,y0,0],[x1,y0,z1],[x0,y0,z0],0x706d69,
               {texture:masonryMaterial, uv:[[0,0],[x1/6.5,z1/6.5],[x0/6.5,z0/6.5]]});
           } else {
             quad([x0,y0,z0],[x1,y0,z1],[x1,top,z1],[x0,top,z0],tint(k%2 ? p.walls.east : p.walls.north,lit));
@@ -1528,6 +1534,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // stands on it (within `hold` of its middle) is drawn with it.
   let hungNow = [];
   const oceans = [];
+  const skylightBuffer = {};
   let washMesh, washFire, washFrame, washShaded, dryCycle;
   const washKeep = {}, clockKeep = {}, chartKeep = {}, chartBackKeep = {}; // 🧊 (paint.mjs `keep`: these three are made every frame and drawn in it. A film holds its frames, so it takes new ones.)
   const lensSpray = sprayLens();
@@ -4722,7 +4729,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       pulse, ground, groundEnemies, contacts, wristK, crossing, rawSink, returning, pull, sunk, saveSea, seaMix, flipping, eyeFlip, rigView, curvature, hungNear, zoom, inPlay,
       tracking, f, right, up, practice, padInk, soccer, raxball, flowerLight, towerMat, combatRoof, hatchesOpen, launcherBay, loanSite, loanKind, loanAge,
       availableBay, offerAge, bursts, courtLight, rocketOpen, paintedBowl, paintDrop, glowLight, raisedDecks, worldWaves, qualityLevel, lights, volumes, worldScale,
-      cloudStage, flashWash, grade, submerged, depth, showShop, under, tags, liveCamera, speaker, speech, talker, talking, waterSheet, focusedPickup,
+      cloudStage, flashWash, grade, submerged, depth, showShop, under, tags, liveCamera, speaker, speech, talker, talking, waterSheet, skylight, underSkylight, focusedPickup,
       ringPickup, keepWorld, ballDt, matchInk, headInkOn, scenery, stand, faceYaw, facePitch, sprayHalf, gripOf, torchHands, torchTime, writingHands, chalkHudForm, grinding,
       muzzleGlint, gunSight, punchHands, poses, drawActor, posedLimb, paths, flight, ballPath, cut, glassSelf, lostLens, lensMark, aerosol, reflectedMist,
       faceCorners, faceBounds, wristRect, completedTrick, bopCombo, cornerRows, cornerCompact, clockFace, askPitch, askLines, clockBox, chartTop, besideX,
@@ -5318,6 +5325,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (deviceCam < 1) {
           const over = lensOver = deviceOver(origin, [dir.x, dir.z]);
           for (const k of ['x', 'y', 'z']) { const from = origin[k] + (over[k] - origin[k]) * lens.rise; eye[k] = from + (eye[k] - from) * lens.glide; }
+        }
+        if (me.skylight) {
+          // Keep the shoulder camera inside the hull. Follow a departing
+          // swimmer through the neck before extending the boom above deck.
+          const r=Math.hypot(eye.x,eye.z);
+          const neck=me.y>SKYLIGHT.ceiling-.2;
+          const limit=(neck ? SKYLIGHT.rim : SKYLIGHT.radius)-.18;
+          if (r>limit) { eye.x*=limit/r; eye.z*=limit/r; }
+          eye.y=clamp(eye.y,SKYLIGHT.bottom+.18,neck ? Math.max(me.y,0) : SKYLIGHT.ceiling-.18);
         }
         through = true;
       }
@@ -5923,7 +5939,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (flashWash > .001) grade += ` contrast(${(1 - flashWash) / (1 + flashWash)}) brightness(${1 + flashWash})`;
     if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash}) brightness(${1 + fallWash * (today?.day ? .64 : -.25)})`;
     const waterLevel = waterAt(eye);
-    const inBowlWater = ship && eye.y >= 0 && Math.hypot(eye.x,eye.z) < WALK.inner;
+    underSkylight = ship && belowSkylight(course.wash,eye.x,eye.y,eye.z);
+    const inBowlWater = underSkylight || ship && eye.y >= 0 && Math.hypot(eye.x,eye.z) < WALK.inner;
     submerged = readingBank ? 0 : immersion(waterLevel, eye.y) * (inBowlWater ? .65 : 1);
     if (lensNow && motion) {
       lensNow.seaBend = motion.bend;
@@ -6074,7 +6091,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       casting = false; // (no world: no shadow volumes over the picture)
       return depth.kind==='air' ? (depth.y<0 ? [1,.61,.27,1] : [.12,.025,.15,1]) : [.012,.082,.16,1];
     };
-    if (submerged && !lensNow) grade += ` brightness(${1 - submerged * 0.20}) sepia(${submerged * 0.5}) hue-rotate(${submerged * 105}deg)`;
+    if (submerged && !lensNow && !underSkylight) grade += ` brightness(${1 - submerged * 0.20}) sepia(${submerged * 0.5}) hue-rotate(${submerged * 105}deg)`;
     // (The software ocean tint belongs to the frame before the approach.)
     grade = blueprint || approachScene ? '' : grade.trim();
     if (canvas.style.filter !== grade) canvas.style.filter = grade;
@@ -6932,16 +6949,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const locked = bowlScheme === 'soccer' || soccer?.scheme === 'soccer';
       const wash = !locked && stageScheme === 'practice' && course?.wash;
       const age = wash ? wash.age : FULL_AT;
-      const opening = locked ? 0 : matOpening(age), open = opening === 1, cloth = open ? trampoline ?? [] : [];
+      const opening = locked ? 0 : matOpening(age);
+      const hole = wash ? skylightRadius(wash) : 0;
+      const below = opening && underSkylight;
+      const cloth = opening === 1 && !hole ? trampoline ?? [] : [];
+      if (hole || below) {
+        const time = reducedMotion?.matches ? 0 : wash.cycle*SEA_PERIOD+age;
+        skylight = {time,hole};
+        draw(skylightPool(),0,0,0,0,0,1,0,false);
+      }
       const countdown = wash && matCountdown(wash);
       if (countdown) tramp.update(countdown.round);
       // 📺 The videotramp: its piece is asked for only while the cloth can be seen (under the closed pool cover the program rests where it is), and until its first picture is on the card the mat is its plain rubber.
       const {x:ex,y:ey,z:ez} = projector.eye;
-      const videotrampKey = opening > 0 ? tramp.resolve(Math.hypot(Math.max(0, Math.hypot(ex-BOWL_TRAMPOLINE.x, ez-BOWL_TRAMPOLINE.z) - BOWL_TRAMPOLINE.half), ey), reducedMotion?.matches) : null;
+      const videotrampKey = opening > 0 && !below && hole < SKYLIGHT.rim ? tramp.resolve(Math.hypot(Math.max(0, Math.hypot(ex-BOWL_TRAMPOLINE.x, ez-BOWL_TRAMPOLINE.z) - BOWL_TRAMPOLINE.half), ey), reducedMotion?.matches) : null;
       const playing = videotrampKey !== null;
-      const mat = locked ? kickoffCircle() : bowlTrampolineMat(cloth, rubberKey, playing, matSpeaker?.enabled);
+      const mat = locked ? kickoffCircle() : bowlTrampolineMat(cloth, rubberKey, playing || !!hole || !!below, matSpeaker?.enabled);
       draw(mat,0,0,0,0,0,1,0,false);
-      const video = playing ? screen(videotramp(cloth, videotrampKey)) : null;
+      const signal = opening && skylightSignal(age);
+      if (signal) draw(signal,0,0,0,0,0,1,0,false);
+      const video = hole && hole < SKYLIGHT.rim && !below ? screen(retractingMat(hole,videotrampKey))
+        : playing ? screen(videotramp(cloth, videotrampKey)) : null;
       if (video) draw(video,0,0,0,0,0,1,0,false);
       const cover = locked ? null : poolCover(age, course ? poolInk(course.wash.cycle)[1] : 0x80fff0);
       if (cover) draw(cover);
@@ -6954,7 +6982,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // (All of one kind swim on the same clock, so each kind's program is run once a frame.)
       if (course && stageScheme === 'practice') {
         let swum;
-        for (const animal of poolLife(course.wash)) {
+        const animals = poolLife(course.wash);
+        if (skylight) animals.push(...skylightLife(skylight.time));
+        for (const animal of animals) {
           let made = (swum ||= new Map()).get(animal.shape);
           if (!made) {
             // (Its own smooth mesh and skin, pool-life.mjs lifeMesh, in place of the program's facets and finishes.)
@@ -9323,7 +9353,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ? warpOffer || confirming || (lockedOn && capsMode && pad ? '[RB] release' : lockedOn && !capsMode ? (pad ? '[B] release' : input === 'touch' ? 'release' : '{esc} release') : whose(focusObject)) : null; // (🎮 on a pad with auto-lock on, RB tapped lets it go)
       objectHintSpans = localOffer && !held.context?.saber && !held.context?.rocketFight ? hintSpans(localOffer, THEME.text) : null;
       // In the car the floor comes first: before paint, and on touch too.
-      const waterHint = basement && me && (me.boat ? 'move to row / jump to swim'
+      const waterHint = me?.skylight && me.swimming ?
+        canExitSkylight(me) ?
+          (input === 'touch' ? 'jump out' : pad ? '[A] jump out' : '{space} jump out') : 'swim to the light'
+        : basement && me && (me.boat ? 'move to row / jump to swim'
         : me.y < POOL.level + 2 && berths.some(b => Math.hypot(me.x-b.x,me.z-b.z)<0.86) ? 'jump to board'
         : me.swimming ? 'look down and swim to dive' : null);
       // 🧭 What can be done here and now is said under the crosshair, as a thing aimed at says its offer: the water, a world panel's press, what is in the hand when it is no gun (a gun's keys are over its card). The corner keeps only a mode's own (locked on, in at a screen, chalk, the lift). The floor's paint and the build key are on the wrist's list, not standing in a corner (2026-12-03).
@@ -14120,6 +14153,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Light falling through the climbers and onto the pool floor.
     for (const [mesh,x,y,z,angle,pitch=0,roll=0] of obbyLights) draw(mesh,x,y,z,angle,pitch,1,roll,false);
     obbyLights.length=0;
+    if (skylight) {
+      const {time,hole} = skylight;
+      if (volumes) skylightRays(time,volumes);
+      const pane = skylightWater(time,hole,projector.card && !blueprint && !xr,filmActors ? null : skylightBuffer);
+      draw(pane,0,0,0,0,0,1,0,false);
+    }
     // Composite the translucent sheet over the court, its paint and swimmers.
     if (waterSheet) {
       projector.poolSheet = waterSheet;

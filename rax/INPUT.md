@@ -468,6 +468,8 @@ Chalk settles into the marble grain across the floor, banks and lip. Cross chalk
 
 ### Trampoline
 
+In the open bowl, the centre mat pulls back five seconds after the pool timer reaches zero. Drop through on foot before the drain ends. Swim forward and look down to dive or up to rise. Under the circle of light, tap **Space**, **A** or **Jump** to spring out, even after the mat returns.
+
 Walk up the steps on the west side of the orange-rimmed trampoline northeast of the bowl’s centre. You can also walk underneath the frame. Hold **A** or **Space** as your feet touch the mat. The bar fills as the cloth compresses, and the mat springs back automatically. Catch the start of contact for maximum lift. A later squeeze gives a smaller push. You can keep holding through successive landings to climb higher. Listen for the downward pitch on compression and the wobble on rebound. The centre gives the most lift. Duck on the mat and release duck for a higher starting bounce.
 
 ### 5.2 Hold, tap, latch

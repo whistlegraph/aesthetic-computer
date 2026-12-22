@@ -499,6 +499,27 @@ export function poolLife(wash) {
   return out;
 }
 
+// The smaller school stays in the hull between waves. The turtle cuts
+// across the circle of light while the fish swim around its edge.
+export function skylightLife(time) {
+  const out=[];
+  function swim(kind,a,r,y,scale,sign) {
+    const x=r*Math.sin(a), z=r*Math.cos(a);
+    out.push({kind,shape:poolShape(kind),mid:POOL_LIFE[kind].mid,x,y,z,
+      yaw:a+sign*Math.PI/2,pitch:0,scale});
+  }
+  swim('turtle',time*.34,2,-2.5+.36*Math.sin(.7*time),1.25,1);
+  for (let i=0;i<6;i++) {
+    const a=-time*.53+i*.21;
+    swim('goldfish',a,3.65+.6*Math.sin(i*8+a),-1.85+.45*Math.cos(i*4+2*a),.73+.06*i,-1);
+  }
+  for (let i=0;i<3;i++) {
+    const a=time*.13+i*2.1;
+    swim('jellyfish',a,5.7,-2.25+.56*Math.sin(a*5),.86,1);
+  }
+  return out;
+}
+
 // The pose to hand `draw` (view.mjs): a shape turns about its own ground, so step back from the centre by `mid`.
 export function lifePose({ x, y, z, yaw, pitch, scale, mid }) {
   const h = mid * scale, sp = Math.sin(pitch);

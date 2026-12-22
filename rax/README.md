@@ -1847,7 +1847,9 @@ Origin is a skate bowl afloat: the bowl is its own raft, a round tub in the sea.
 
 Each player enters the bowl wearing a wristband and adds one skateboard that anyone can ride. The glass, the headphones, the SMG and the wings are switched off (`glass.mjs` `GLASS_STANDS`, `bowl-walk.mjs` `PAD_ITEMS`). The southwest stone lends the Rox.
 
-When the pool timer reaches zero, its face slides open and water spirals into slots around the trampoline. Jump in the dry centre while the outer pool drains. Each clean rebound adds one to your combo. A partial bounce or leaving the mat clears it. The mat stays open until the next wave reaches it, then closes into the timer again. Skateboards roll straight across.
+When the pool timer reaches zero, its face slides open and water spirals into slots around the trampoline. Each clean rebound adds one to your combo. A partial bounce or leaving the mat clears it. Skateboards roll straight across.
+
+Five seconds into the drain the cloth pulls back for eleven seconds. Drop through on foot to swim with the turtle under the deck. Look down or up as you swim forward to dive or rise. Tap Jump under the circle of light to spring out. You can stay after the trampoline returns. The next wave lifts you back to the court when the timer closes.
 
 A body that goes over the rail is not lost. Its drone leaves it and keeps over the walkway on the body's bearing, with its string let down. That drone is the body's own camera, off the wrist, and the string is its lead: the picture is taken from it, looking down the string, until the body is back on the deck (`device.mjs` `stringView`). Hold the drop key (X, or the pad's drop) to climb the string, whatever is in the hand: nothing is dropped while the string is down. Hold jump as well to climb twice as fast. Let go to drop off; under the drone that is on to the deck (`rope.mjs`).
 

@@ -228,7 +228,7 @@ export function kickoffCircle() {
 export { VIDEOTRAMP } from './videotramp.mjs';
 const SCREEN_INK = 0xdbdbdb; // (under white, so the lit side of a dent has somewhere to go)
 function bowlBed(rubber, part = 'whole', video = null, announcer) {
-  const g = BOWL_TRAMPOLINE, cloth = g.half - .09, pad = g.half + g.ring;
+  const g = BOWL_TRAMPOLINE, cloth = g.half - g.springs, pad = g.half + g.ring;
   const at = (i,r,y=0) => {
     const a = 2*Math.PI*i/sectors;
     return [g.x+r*Math.sin(a), y, g.z+r*Math.cos(a)];
@@ -326,6 +326,30 @@ export function videotramp(state = [], video) {
     tv.mesh=null;
   }
   return sprung(tv,state);
+}
+
+// Gather the picture into concentric folds at the springs. The inner
+// edge carries the centre of the video all the way out to the rim.
+export function retractingMat(hole, video) {
+  const rim=BOWL_TRAMPOLINE.half-BOWL_TRAMPOLINE.springs;
+  const fold=Math.min(.08,hole*.2,(rim-hole)*.2);
+  const ink=video==null ? teal : SCREEN_INK;
+  return model(({quad})=>{
+    const row=(j,i)=>{
+      const u=j/6, r=hole+(rim-hole)*u, a=i*2*Math.PI/sectors;
+      const x=Math.sin(a), z=Math.cos(a);
+      return {p:[x*r,j%2 ? -fold : 0,z*r], uv:[.5+x*u*.5,.5-z*u*.5]};
+    };
+    for (let i=0;i<sectors;i++) {
+      let a=row(0,i), b=row(0,i+1);
+      for (let j=1;j<=6;j++) {
+        const c=row(j,i), d=row(j,i+1);
+        quad(a.p,c.p,d.p,b.p,j%2 ? tint(ink,1-.34*fold/.08) : ink,
+          video==null ? null : {texture:video,uv:[a.uv,c.uv,d.uv,b.uv]});
+        a=c; b=d;
+      }
+    }
+  });
 }
 export function drawTrampoline(draw, state) {
   draw(chassis, x, 0, z);

@@ -68,7 +68,7 @@ export const canUseBoat = p => !!p && !abovePool(p) &&
 // (`water` is the room's: the inner sea's by default, or another's, as the cliff's basin: dive.mjs.)
 // 🐬 Jump at the surface leaps a swimmer out of the water (2026-12-13, @jeffrey: "you should be able to jump / butterfly out of the water"): up at `LEAP` m/s, a little more than a jump off stone, and in the air from then (`leapt`) until it comes down to the water again. Wings flap from there (wings.mjs).
 export const LEAP = 12;
-export function floatInPool(previous, next, cmd, dt, water = POOL) {
+export function floatInPool(previous, next, cmd, dt, water = POOL, tread = water.level + .48) {
   const pressed = !!(cmd.buttons & 1);
   if (previous.leapt && !next.onGround && (next.vy > 0 || next.y > water.level + 0.48)) {
     next.boat = false; next.swimming = false; next.poolJump = pressed; next.leapt = true;
@@ -96,7 +96,7 @@ export function floatInPool(previous, next, cmd, dt, water = POOL) {
     // Keep the incoming vertical momentum. Drag and buoyancy arrest a fall, then lift
     // the swimmer. Holding dive moves the resting depth down with each stroke.
     const bed = water.bottom + 1.55;
-    const target = diving ? Math.max(bed, Math.min(water.level - 0.45, previous.y - 0.50)) : water.level + 0.48;
+    const target = diving ? Math.max(bed, Math.min(water.level - 0.45, previous.y - 0.50)) : tread;
     const omega = 6.5, displacement = previous.y - target;
     const velocity = Math.max(-48, Math.min(12, previous.vy || 0));
     const b = velocity + omega * displacement, decay = Math.exp(-omega * dt);
