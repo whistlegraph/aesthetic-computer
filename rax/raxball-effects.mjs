@@ -58,12 +58,21 @@ const outsideDome = eye => eye && Math.hypot(eye.x,Math.max(0,eye.y-DOME.y),eye.
 function pane(i,j,open,display,flip) {
   if (!display) return;
   const band=display.band ? 6 : 0, led=j<band;
-  const texture=led ? display.film : display.sky;
+  // With live coverage, the first course carries the score strip and
+  // the five above it sample the camera's full render target directly.
+  const live=led && display.camera!=null;
+  const camera=live && j>0;
+  const texture=camera ? display.camera : led ? display.film : display.sky;
   if (texture==null) return;
   const span=led ? AROUND/4 : AROUND, offset=led ? -96 : -94;
   const start=(i+(led ? span/2 : 0))%span;
   const point=(u,row)=>{
-    const x=u/span, y=1-(Math.min(row,open*UP)-(led ? 0 : band))/(led ? band : UP-band);
+    const x=u/span, v=Math.min(row,open*UP);
+    let y=1-(v-(led ? 0 : band))/(led ? band : UP-band);
+    if (camera) {
+      y=(v-1)/(band-1);
+      if (!display.flipY) y=1-y;
+    } else if (live) y=1-v*27/128;
     // Stay within the first and last texel at the seam (the lens repeats).
     return [offset+.002+.996*(led && flip ? 1-x : x),offset+.004+.992*y];
   };
@@ -79,7 +88,7 @@ export function domeMesh(game,display,eye) {
   // An observer at the rail sees both faces. Draw the far half first
   // and reverse only the near screens, keeping the far scores legible.
   const facing=outsideDome(eye) ? (4+Math.round(Math.atan2(eye.z,eye.x)*2/Math.PI))%4 : -1;
-  const key=[display?.sky,display?.film,display?.band,facing].join('/');
+  const key=[display?.sky,display?.film,display?.camera,display?.flipY,display?.band,facing].join('/');
   if (closed && !touch && whole && key===wholeKey) return whole;
   const top = DOME_FOOT + (Math.PI/2-DOME_FOOT)*open, tau = 2*Math.PI;
   const rows = Math.max(1, Math.ceil(UP*open));
@@ -91,13 +100,18 @@ export function domeMesh(game,display,eye) {
       quad(domePoint(a,low), domePoint(b,low), domePoint(b,high), domePoint(a,high),
         (i+j)%2 ? glass : 0xa9dcf8,pane(i,j,open,display,facing>=0 && k>=AROUND*5/8 && k<AROUND*7/8));
     }
-    // Twelve ribs up the glass and a ring every other course, a hand wide.
-    for (let i = 0; i < AROUND; i += 4) for (let j = 0; j < rows; j++) {
-      const a = tau*i/AROUND, w = .045/DOME.radius/Math.max(.08,Math.cos(lift(j)));
-      quad(domePoint(a-w,lift(j),.01), domePoint(a+w,lift(j),.01), domePoint(a+w,lift(j+1),.01), domePoint(a-w,lift(j+1),.01), rib);
+    // Keep the ribs at the edges of the live picture, clear of the ball.
+    for (let j = 0; j < rows; j++) {
+      const screens=display?.camera!=null && j<6;
+      const step=screens ? AROUND/4 : 4;
+      for (let i = screens ? step/2 : 0; i < AROUND; i += step) {
+        const a = tau*i/AROUND, w = .045/DOME.radius/Math.max(.08,Math.cos(lift(j)));
+        quad(domePoint(a-w,lift(j),.01), domePoint(a+w,lift(j),.01), domePoint(a+w,lift(j+1),.01), domePoint(a-w,lift(j+1),.01), rib);
+      }
     }
     const w = .045/DOME.radius;
     for (let j = closed ? 2 : 0; j < rows; j += 2) for (let i = 0; i < AROUND; i++) {
+      if (display?.camera!=null && j>0 && j<6) continue;
       const a = tau*i/AROUND, b = tau*(i+1)/AROUND, at = j ? lift(j) : DOME_FOOT+w;
       quad(domePoint(a,at-w,.01), domePoint(b,at-w,.01), domePoint(b,at+w,.01), domePoint(a,at+w,.01), rib);
     }

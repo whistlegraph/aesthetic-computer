@@ -21,6 +21,9 @@ async function enter(token) {
   const tab=await browser.newPage({viewport:cpu ? {width:640,height:360}:{width:1184,height:666}});
   // Enable Chrome's chooser interception before the first keyboard gesture.
   tab.on('filechooser',()=>{});
+  tab.on('request',r=>{
+    if (new URL(r.url()).pathname.endsWith('/raxball.webm')) errors.push('Requested the old reel');
+  });
   tab.on('pageerror',e=>{errors.push(e.message); console.log('page error',e.message);});
   tab.on('console',msg=>{if(/shader|validation error|INVALID_OPERATION|WGSL|WebGL.*off/i.test(msg.text())) console.log(msg.text().slice(0,480));});
   await tab.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:') ? r.continue():r.abort());
@@ -28,7 +31,27 @@ async function enter(token) {
   await tab.goto('http://127.0.0.1:'+app.server.address().port+'/~raxball?debug&grain=0&lens=0'+
     (gpu || cpu ? '':'&gl=1&fovea=0'));
   await tab.waitForFunction(()=>window.rax?.state().you.seated);
-  await tab.evaluate(()=>document.querySelector('#game').setAttribute('data-inspect-hud',''));
+  await tab.evaluate(async()=>{
+    document.querySelector('#game').setAttribute('data-inspect-hud','');
+    // Record the geometry submitted to both projectors, before clipping.
+    const {Projector}=await import('./project.mjs');
+    const {skinOf}=await import('./skin.mjs');
+    const {nameOf}=await import('./texture-keys.mjs');
+    const draw=Projector.prototype.draw;
+    let court;
+    window.matchesOnGlass=0;
+    Projector.prototype.draw=function(mesh,x,y,z,...pose) {
+      if (this.ringed==='ball') {
+        if (this===window.raxProjector) court={mesh,x,y,z};
+        else if (court?.mesh===mesh && x===court.x && y===court.y && z===court.z) {
+          const code=raxDebug().soccer?.painting?.code;
+          const name=nameOf(skinOf(mesh)?.[0]);
+          if (code && (name==='#'+code+':256' || name==='fn:ball-'+code+':12')) window.matchesOnGlass++;
+        }
+      }
+      return draw.call(this,mesh,x,y,z,...pose);
+    };
+  });
   return tab;
 }
 const note = tab=>tab.evaluate(()=>{
@@ -72,13 +95,16 @@ try {
   Object.assign(p,{life:p.life+1,x:-2,z:-5.6,y:CFG.eyeHeight,vx:0,vy:0,vz:0,yaw:0,pitch:13,onGround:true});
   await page.waitForFunction(()=>raxDebug().dome.playing && raxDebug().dome.time>.12);
   await snap(page,'kickoff',{yaw:0,pitch:-15});
-  await page.waitForFunction(()=>raxDebug().soccer?.phase==='play');
+  await page.waitForFunction(()=>raxDebug().soccer?.phase==='play' && window.matchesOnGlass>=2);
+  assert.equal((await note(page)).dome.camera,'ball');
   await snap(page,'stadium',{yaw:0,pitch:18});
   if (gpu) assert.equal((await note(page)).backend,'webgpu');
   await snap(page,'side',{yaw:-90,pitch:25});
   const guest=await enter('sun');
   await guest.waitForFunction(()=>rax.state().raxball?.playing===false);
+  await guest.waitForFunction(()=>window.matchesOnGlass>=2);
   const watching=await note(guest);
+  assert.ok(watching.dome.camera);
   assert.ok(Math.hypot(watching.pos.x,watching.pos.z)>14);
   await snap(guest,'watching');
   await guest.close();
@@ -93,6 +119,7 @@ try {
   await snap(page,'runoff',{yaw:0,pitch:24});
   await select('glass');
   await snap(page,'glass');
+  assert.equal((await note(page)).dome.camera,undefined);
   await select('sky');
   await snap(page,'sky');
   await select('video');
@@ -103,11 +130,17 @@ try {
   await page.waitForFunction(()=>raxDebug().dome.sky);
   await load('raxball.webm');
   await page.waitForFunction(()=>raxDebug().dome.playing && raxDebug().dome.video);
+  await page.waitForFunction(()=>!raxDebug().dome.camera);
   await snap(page,'local');
+  await page.evaluate(()=>rax.say('/dome live'));
+  await page.waitForFunction(()=>raxDebug().dome.camera && !raxDebug().dome.video && raxDebug().dome.sky);
   await page.evaluate(()=>rax.say('/dome reset'));
   await page.waitForFunction(()=>!raxDebug().dome.video && !raxDebug().dome.sky);
   await page.emulateMedia({reducedMotion:'reduce'});
-  await page.waitForFunction(()=>!raxDebug().dome.playing);
+  await page.waitForFunction(()=>!raxDebug().dome.playing && raxDebug().dome.camera);
+  const held=(await note(page)).dome.frames;
+  await page.waitForTimeout(350);
+  assert.equal((await note(page)).dome.frames,held);
   await page.emulateMedia({reducedMotion:'no-preference'});
   await page.waitForFunction(()=>raxDebug().dome.playing);
   bowlBall.reset();

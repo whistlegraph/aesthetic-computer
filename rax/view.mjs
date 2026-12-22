@@ -45,7 +45,7 @@ import { bowlLights, bowlVolumes } from './bowl-light.mjs';
 import { LightVolumes, lightTransform } from './light-volume.mjs';
 import { neonDrawer, trimSign } from './neon.mjs';
 import * as initialEffects from './raxball-effects.mjs';
-import { createDomeDisplay } from './raxball-display.mjs';
+import { createDomeDisplay, domeCameraKey } from './raxball-display.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { drawTorch } from './torch.mjs';
 import { FIRE_BUTTON, OBBY_BUTTON, OBBY_IDLE_SECONDS, stonesFor, wingDrop, obbyResetSeconds, stoneBox } from './obby.mjs';
@@ -898,6 +898,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const replayLayer = TEXTURE_LAYERS - 1, stampLayer = replayLayer - 1;
   const textures = createTextures({ host, layers: DYE_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
   const domeDisplay = createDomeDisplay(textures);
+  let domeSurface, domeCamera;
   const gib = gibDisplay(textures);
   let impactRecord = null, gibWorld = null;
   const shirtKey = keyOf('fn:shirtqr:225');
@@ -973,9 +974,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, visibleMetal = false;
   const softLayers = [-1, -1, -1]; // 🧵 (cloth, flesh and bone, the pictures a body wears: the lit world keeps them matte and round, lens-host.mjs sunlit)
   projector.textures = (key) => {
-    // There are no mirror stones in the shop. Leave the wrist's own
-    // texture free so it can play independently of the wall.
-    if (key === gibScreen) return DECK_MIRROR_LAYER;
+    // The shop, Raxball and the raised combat decks are mutually exclusive.
+    // Keep the wrist and RC camera layers free in all three.
+    if (key === gibScreen || key === domeCameraKey) return DECK_MIRROR_LAYER;
     const layer = textures.resolve(key);
     if (key === MATERIAL.metal && layer >= 0) visibleMetal = true;
     if (key === roofMaterial) roofLayer = layer;
@@ -6539,12 +6540,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if ((matchInk || headInkOn) && lensNow && !bare) lensNow.ring ??= [0,1,1,1];
     };
     drawWorld3();
+    let matchBallMesh;
     function drawBall(ball) {
       const {id,x,y,z} = ball;
       if (!ballRoll.has(id)) ballRoll.set(id,rollingBall(ballFor()));
       const day = Math.min(1, Math.max(0, (sunNow?.y ?? 1) * 2 + 0.15));
       const skin = ball.panels?.painting ? printedBall : ballFor();
       const mesh = ballRoll.get(id)(ball,ballDt,eye,lamp,day,skin);
+      if (raxball && ball===balls[0]) matchBallMesh=mesh;
       const recorded = filmActors ? mesh.slice() : mesh;
       if (filmActors) setSkin(recorded,skinOf(mesh));
       projector.ringed = matchInk && raxball.ball === ball ? 'ball' : false;
@@ -13864,7 +13867,46 @@ export async function createView(canvas, onSubmit, onRainHits) {
         },hudPack),W,H);
     }
     // 🔮 Raxball's glass over the bowl, laid over the court and whoever is under it.
-    const programme = domeDisplay.show(raxball,soccer);
+    // Only the court goes to the stadium camera. Reuse this frame's rolled
+    // mesh, including its painting, without advancing the ball a second time.
+    const programme = domeDisplay.show(raxball,soccer,shot=>{
+      if (!domeSurface) {
+        domeSurface=host.replayTarget();
+        domeCamera=new Projector(domeSurface.scene);
+        domeCamera.textures=key=>textures.resolve(key);
+      }
+      domeSurface.scene.beginFrame();
+      const lens=domeCamera.replayCamera(shot,2.5,1,backend!=='canvas2d');
+      lens.aa=1;
+      lens.ring=[0,1,1,1];
+      domeCamera.halvings=0;
+      const take=(...args)=>domeCamera.draw(...args);
+      if (matchBallMesh) {
+        const {x,y,z}=balls[0];
+        domeCamera.ringed='ball';
+        take(matchBallMesh,x,y,z);
+        domeCamera.ringed=false;
+      }
+      take(kickoffCircle());
+      drawCovers(take,soccer,raxball);
+      for (const i of soccer.players || []) {
+        const p=i===seat && me ? me : players[i];
+        if (!ballEffects.raxballRival(p)) continue;
+        const member=members.find(m=>m.seat===i);
+        tapeBody(take,p,i,now,fighterFor(i,member),'stadium',null,hairStyle(member?.handle));
+      }
+      if (tileWall) take(tileWall);
+      domeCamera.replaySky(roomSky);
+      if (waterSheet) {
+        domeCamera.poolSheet=waterSheet;
+        take(waterSheet);
+      }
+      const metal=filmLight(domeCamera);
+      metal.shift=[0,0];
+      metal.seaEye=[shot.eye.x,shot.eye.y,shot.eye.z];
+      domeSurface.present({lens,lights,metal,clear:sky,roofLayer,flagstoneLayer,softLayers},DECK_MIRROR_LAYER);
+      return !!domeSurface.flipY;
+    },backend==='canvas2d' || slowDevice ? 10 : 20);
     const dome = raxball && ballEffects.domeMesh(raxball,programme,projector.eye);
     if (dome) draw(dome,0,0,0,0,0,1,0,false);
     const runoff = dome && ballEffects.wetDome(raxball,course.wash,projector.eye);
@@ -14509,6 +14551,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       mirrorSurface?.destroy();
       replaySurface?.destroy();
       for (const hair of hairByStyle.values()) hair.destroy();
+      domeSurface?.destroy();
       domeDisplay.destroy();
       textures.destroy();
       host.destroy();

@@ -2,6 +2,9 @@
 // and ball. A local file never becomes a room asset or a chat message.
 import {keyOf} from './texture-keys.mjs';
 import {SCHEME_LEAD, HZ} from './world.mjs';
+import {SERVE} from './bowl-soccer.mjs';
+
+export const domeCameraKey=keyOf('fn:rax-camera');
 
 const skyKey=keyOf('fn:raxsky:256'), filmKey=keyOf('fn:raxscreen:256');
 const lead=SCHEME_LEAD/HZ;
@@ -15,6 +18,47 @@ export function stadiumLine(game, panel) {
     'KICK  P'+(panel.lastTouch+1) : count == null ? 'RAX BALL' : count+' PLAYER'+(count===1?'':'S');
   const b=game.ball;
   return [left,label,b ? Math.round(Math.hypot(b.vx,b.vy,b.vz)*3.6)+' KM/H' : game.end>=0 ? 'FINAL' : 'LIVE'];
+}
+
+// A single broadcast for the four faces. Cut on the match clock so a
+// spectator joining mid-play sees the same angle as the players. Track the
+// displayed ball, including its bank rebounds and local kick prediction.
+export function stadiumShot(game) {
+  const t=Math.max(0,game.pop);
+  const b=game.ball || SERVE;
+  const angle=game.ball ? Math.floor(t/5)%3 : -1;
+  const aim={x:b.x,y:b.y,z:b.z};
+  let eye, kind, height, up;
+  if (angle<0) {
+    kind='hatch';
+    eye={x:SERVE.x+4.6,y:SERVE.y+2.1,z:SERVE.z-1.8};
+    height=3.8;
+  } else if (angle===0) {
+    kind='ball';
+    const a=.24*t-.66;
+    eye={x:b.x+1.9*Math.cos(a),y:b.y+1.06,z:b.z+1.9*Math.sin(a)};
+    // A ball can pass directly beneath the camera as it reaches the bank.
+    // Keep a heading through that crossing instead of flipping the horizon.
+    up=[-Math.cos(a),0,-Math.sin(a)];
+    height=1.22;
+  } else if (angle===1) {
+    kind='sideline';
+    eye={x:.62*b.x-2.8,y:b.y+2.5,z:.62*b.z-4.4};
+    aim.y+=.42;
+    up=[2.8,0,4.4];
+    height=3.25;
+  } else {
+    kind='overhead';
+    eye={x:.55*b.x+2.3,y:b.y+7.8,z:.55*b.z+2.8};
+    up=[0,0,1];
+    height=5.4;
+  }
+  // Stay inside the rising bank. Compensate for the changing distance so
+  // a trip along the wall never makes the ball tiny or crops its shell.
+  const k=Math.min(1,10.5/Math.hypot(eye.x,eye.z));
+  eye.x*=k; eye.z*=k;
+  const distance=Math.hypot(eye.x-aim.x,eye.y-aim.y,eye.z-aim.z);
+  return {kind,eye,aim,up,look:{scale:2*distance/height,bend:0,dof:0}};
 }
 
 // A seamless mountain horizon. The sun and the star field mark the
@@ -65,7 +109,8 @@ function picture(draw,hz) {
 
 export function createDomeDisplay(textures) {
   let mode='both', game, panel, video, customSky, customFilm, picker;
-  let skyDirty=true, lastFrame, running=false, pending=false, generation=0, failed=false;
+  let skyDirty=true, lastFrame, running=false, generation=0;
+  let feed, frames=0;
   const sky=picture(ctx=>{
     if (!skyDirty) return false;
     dusk(ctx);
@@ -80,7 +125,7 @@ export function createDomeDisplay(textures) {
   },10);
   const film=picture(ctx=>{
     if (!game) return false;
-    const live=video?.readyState>=2 && !failed;
+    const live=video?.readyState>=2;
     const line=stadiumLine(game,panel);
     const frame=line.join('/')+'/'+(live ? Math.floor(video.currentTime*30) : '-');
     if (lastFrame===frame) return false;
@@ -90,10 +135,6 @@ export function createDomeDisplay(textures) {
       const w=video.videoWidth,h=video.videoHeight;
       const k=Math.min(256/w,102/h), dx=w*k, dy=h*k;
       ctx.drawImage(video,(256-dx)/2,(102-dy)/2,dx,dy);
-    } else {
-      ctx.fillStyle='#4e2d98';ctx.fillRect(0,0,256,102);
-      ctx.fillStyle='#81ffde';ctx.font='italic 900 40px sans-serif';ctx.textAlign='center';
-      ctx.fillText('RAX BALL',128,67,232);
     }
     ctx.fillStyle=game.scored ? '#ffca55':'#35ffd0';
     ctx.fillRect(0,101,256,2);
@@ -115,7 +156,8 @@ export function createDomeDisplay(textures) {
       video.load();
     }
     video=null;
-    pending=running=failed=false;
+    running=false;
+    feed=null;
     lastFrame=null;
   }
   function run(on) {
@@ -127,32 +169,21 @@ export function createDomeDisplay(textures) {
   // Browsers can suspend the render loop before the next show() call.
   const hide=()=>{ if (document.hidden) run(false); };
   globalThis.document?.addEventListener('visibilitychange',hide);
-  async function load(notify) {
-    const epoch=generation;
-    pending=true;
-    try {
-      // Keep the little reel locally seekable even on a host without Range.
-      const file=customFilm || await fetch(new URL('./raxball.webm',import.meta.url))
-        .then(r=>{ if(!r.ok) throw Error(); return r.blob(); });
-      if (epoch!==generation) return;
-      video=document.createElement('video');
-      video.muted=true;
-      video.loop=true;
-      video.playsInline=true;
-      video.preload='auto';
-      video.onloadeddata=()=>{ if (customFilm) notify?.('Local video ready'); };
-      video.onerror=()=>{
-        if (customFilm) {
-          stop(); customFilm=null;
-          notify?.('That video could not play. Using the stadium reel.');
-        } else failed=true;
-      };
-      video.src=URL.createObjectURL(file);
-    } catch {
-      if (epoch===generation) failed=true;
-    } finally {
-      if (epoch===generation) pending=false;
-    }
+  function load(file,notify) {
+    stop();
+    customFilm=file;
+    mode='both';
+    video=document.createElement('video');
+    video.muted=true;
+    video.loop=true;
+    video.playsInline=true;
+    video.preload='auto';
+    video.onloadeddata=()=>notify('Local video ready');
+    video.onerror=()=>{
+      stop(); customFilm=null;
+      notify('That video could not play. Back to the live camera.');
+    };
+    video.src=URL.createObjectURL(file);
   }
   function pick(notify) {
     const epoch=generation;
@@ -169,8 +200,7 @@ export function createDomeDisplay(textures) {
       picker.value='';
       if (!file || epoch!==generation) return;
       if (file.type.startsWith('video/')) {
-        stop(); customFilm=file; mode='both';
-        await load(notify);
+        load(file,notify);
       } else {
         const image=new Image(), url=URL.createObjectURL(file);
         try {
@@ -194,26 +224,37 @@ export function createDomeDisplay(textures) {
     command(text,notify) {
       const word=text.trim().toLowerCase().slice(5).trim() || 'both';
       if (word==='load') { pick(notify); return; }
-      if (word==='reset') {
-        stop(); customSky=customFilm=null; skyDirty=true; mode='both';
+      if (word==='reset' || word==='live') {
+        stop(); customFilm=null; mode='both';
+        if (word==='reset') { customSky=null; skyDirty=true; }
       } else if (modes.includes(word)) mode=word;
-      else { notify('/dome  both · sky · video · glass · load · reset'); return; }
-      notify('Dome · '+(mode==='both' ? 'sky + video' : mode));
+      else { notify('/dome  live · both · sky · video · glass · load · reset'); return; }
+      const source=customFilm ? 'video' : 'live camera';
+      notify('Dome · '+(mode==='both' ? 'sky + '+source : mode==='video' ? source : mode));
     },
-    show(next,score) {
+    show(next,score,shoot,hz=20) {
       game=next; panel=score;
       const lit=!!game && !document.hidden && (mode==='both'||mode==='video');
-      if (lit && !video && !pending && !failed) void load();
       run(lit && !game.still);
+      if (!lit || video?.readyState>=2) feed=null;
+      else if (!feed || feed.start!==panel.startedAt || game.elapsed<feed.time ||
+          (game.still ? game.phase==='play' && feed.phase!=='play' : game.elapsed-feed.time>=1/hz)) {
+        const shot=stadiumShot(game);
+        const flipY=shoot(shot);
+        feed={start:panel.startedAt,time:game.elapsed,phase:game.phase,angle:shot.kind,flipY};
+        frames++;
+      }
       if (!game) return;
       const layer=key=>{
         textures.hint(key,0);
         return textures.resolve(key)>=0 ? key : null;
       };
       return {sky:mode==='both'||mode==='sky' ? layer(skyKey) : null,
-        film:lit ? layer(filmKey) : null, band:mode!=='sky'};
+        film:lit ? layer(filmKey) : null, band:mode!=='sky',
+        camera:feed ? domeCameraKey : null, flipY:feed?.flipY};
     },
-    status:()=>({mode,playing:!!video && !video.paused && video.readyState>=2,
-      time:video?.currentTime,sky:!!customSky,video:!!customFilm,active:!!game}),
+    status:()=>({mode,playing:feed ? !game.still && !document.hidden : !!video && !video.paused && video.readyState>=2,
+      time:feed?.time ?? video?.currentTime, camera:feed?.angle, frames,
+      sky:!!customSky,video:!!customFilm,active:!!game}),
   };
 }

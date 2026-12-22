@@ -232,6 +232,51 @@ test('glass, panorama, video and both use the same geometry, clock and transluce
   }
 });
 
+test('the broadcast tracks the displayed ball and keeps a heading over the bank',async()=>{
+  const {stadiumShot}=await import('../raxball-display.mjs');
+  const {Projector}=await import('../project.mjs');
+  const camera=new Projector({});
+  assert.equal(stadiumShot({pop:-1}).kind,'hatch');
+  for (const [pop,kind] of [[0,'ball'],[5,'sideline'],[10,'overhead'],[15,'ball']]) {
+    for (const [x,z] of [[0,0],[SERVE.x,SERVE.z],[10.5*Math.cos(-.66),10.5*Math.sin(-.66)],
+        [2.3/.45,2.8/.45],[0,13.4]]) {
+      const ball={x,z,y:bowlHeight(x,z,STAGE_HALF)+BALL.r};
+      const shot=stadiumShot({pop,ball});
+      assert.equal(shot.kind,kind);
+      assert.equal(shot.aim.x,ball.x);
+      assert.equal(shot.aim.z,ball.z);
+      assert.ok(shot.eye.y>bowlHeight(shot.eye.x,shot.eye.z,STAGE_HALF));
+      camera.replayCamera(shot,2.5,1,false);
+      for (const axis of [camera.right,camera.up,camera.forward]) assert.ok(Math.abs(Math.hypot(...axis)-1)<1e-6);
+      const centre=camera.project(x,ball.y,z);
+      assert.ok(centre && Math.abs(centre.x)<.5 && Math.abs(centre.y)<.5);
+    }
+  }
+});
+
+test('the camera and score have separate UVs and only the live picture flips on WebGL',async()=>{
+  const {domeMesh}=await import('../raxball-effects.mjs');
+  const {skinOf}=await import('../skin.mjs');
+  const game={dome:1};
+  const display={sky:1,film:2,camera:3,band:true};
+  const normal=skinOf(domeMesh(game,display));
+  const flipped=skinOf(domeMesh(game,{...display,flipY:true}));
+  const count=[0,0,0,0];
+  for (let i=0;i<normal.length;i+=7) {
+    const key=normal[i];
+    if (key<0) continue;
+    count[key]++;
+    assert.equal(flipped[i],key);
+    for (let v=i+2;v<=i+6;v+=2) {
+      assert.equal(normal[v-1],flipped[v-1]);
+      if (key===3) assert.ok(Math.abs(normal[v]+flipped[v]+191)<.0001);
+      else assert.equal(normal[v],flipped[v]);
+      if (key===2) assert.ok(normal[v]+96>.78);
+    }
+  }
+  assert.deepEqual(count,[0,48*2*8,48*2,48*2*5]);
+});
+
 test('the moving crest follows the ship bearing over the glass and leaves runoff after it passes',async()=>{
   const {wetDome}=await import('../raxball-effects.mjs');
   const {arrival}=await import('../bowl-ship.mjs');
