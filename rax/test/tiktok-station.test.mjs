@@ -52,10 +52,10 @@ test('only a verified body and accepted input in Origin can request a camera', {
     };
     const input = (tab, seq, fwd = 1) => tab.send({type:'input',
       commands:[{seq,fwd,right:0,yaw:0,pitch:0}]});
-    const prove = (tab, domain = 'tv-control') => {
+    const prove = (tab, domain = 'tv-control', source) => {
       const nonce = tab.latest('tv-challenge').nonce;
       const proof = sign(null, Buffer.from('rax:' + domain + ':' + nonce), privateKey).toString('base64');
-      tab.send({type:'tv-auth',proof});
+      tab.send({type:'tv-auth',proof,source});
       return proof;
     };
     const forged = await open('tv', 'tv-challenge');
@@ -129,6 +129,24 @@ test('only a verified body and accepted input in Origin can request a camera', {
     const late = await player('late', 'studio');
     assert.deepEqual(late.latest('presence').studio,studio);
     assert.equal(late.latest('tv-status'),undefined);
+    const extra = await open('tv','tv-challenge');
+    prove(extra,'tv-control','instagram');
+    await until(()=>extra.latest('tv-presence'));
+    assert.equal(extra.latest('tv-presence').playing,false);
+    const report = studio=>extra.send({type:'tv-status',phase:'unknown',chat:'off',studio});
+    report({instagram:null});
+    await until(()=>late.latest('stream-audience')?.studio?.instagram===null);
+    assert.deepEqual(late.latest('stream-audience').studio,{...studio,instagram:null});
+    report({instagram:0});
+    await until(()=>host.latest('tv-status')?.studio?.instagram===0);
+    assert.deepEqual(host.latest('tv-status').studio,{...studio,instagram:0});
+    audience = {...studio,instagram:3};
+    status();
+    await until(()=>late.latest('stream-audience')?.studio?.instagram===3);
+    report({instagram:12});
+    report({twitch:77});
+    assert.equal((await once(extra.ws,'close'))[0],1008);
+    assert.deepEqual(late.latest('stream-audience').studio,audience);
     audience = undefined;
     status();
     await until(() => late.latest('stream-audience')?.studio === null);
@@ -162,7 +180,7 @@ test('a signed-in viewer has counts but no controls and loses them on sign-out',
   panel.audience({twitch:0,instagram:null,youtube:12,tiktok:2});
   assert.equal(panel.read().channels.length,4);
   assert.match(announced.at(-1),/Twitch 0 viewers/);
-  assert.match(announced.at(-1),/Instagram viewer count unavailable/);
+  assert.match(announced.at(-1),/Instagram live, viewer count unavailable/);
   panel.command('/tiktok off');
   panel.command('/tiktok center');
   assert.deepEqual(sent,[]);
@@ -223,7 +241,7 @@ test('studio cards pair a service with its own count and expire without claiming
   panel.receive(live);
   assert.deepEqual(panel.read().channels.map(c=>[c.platform,c.value]),
     [['tiktok','21'],['youtube','0'],['twitch',null]]);
-  assert.deepEqual(labels,['Live. TikTok 21 viewers. YouTube 0 viewers. Twitch viewer count unavailable']);
+  assert.deepEqual(labels,['Live. TikTok 21 viewers. YouTube 0 viewers. Twitch live, viewer count unavailable']);
   panel.tap('menu');
   panel.command('/tiktok off');
   assert.equal(panel.read().buttons,undefined);

@@ -960,8 +960,8 @@ response, browser assets and two-player connection at the public URL.
 ## Live viewers
 
 When you're signed in with a handle, the top right shows one badge per live
-channel. Each number is the current audience on that service. A dash means
-the service hasn't supplied a count. The badges disappear when the show ends.
+channel. Each number is the current audience on that service. A **LIVE** label means
+the service hasn't supplied a count. Zero is a measured audience. The badges disappear when the show ends.
 
 ## TikTok LIVE in Origin
 
@@ -1020,9 +1020,10 @@ server renders no voice for it.
 The counts come from the signed operator connection on `/rax/tv`. The relay's
 `tv-status` reports already carry `studio` counts (`studio-audience.mjs`). The
 station keeps the latest counts. It sends `stream-audience` to each wall when
-a count changes, and `null` when the operator connection ends. A dash means
-the service is live and its count is unknown. A dash is never a zero. A
-service that the public camera confirms and that has no count shows a dash.
+a count changes, and `null` when the operator connection ends. A confirmed channel with
+no fresh count displays **LIVE**. A separate signed Instagram reader can
+supply that channel while the primary station is connected. It has no
+camera controls and cannot replace an existing count.
 
 The stream camera never shows the wall. Each service shows its own chat and
 counts. The camera never carries one service's chat to another.

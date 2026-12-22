@@ -131,6 +131,11 @@ the camera. It restores the clipboard if the title is still there.
 
 The relay sends the same portrait H.264 and stereo AAC packets directly
 to TikTok and Instagram. The Instagram badge appears after live confirmation.
+Live Producer reads the number next to the viewer icon in the verified
+broadcast dialog. When the number is missing the badge reads **LIVE**.
+For an Instagram broadcast joined separately, the signed station accepts
+`source: "instagram"` on a second connection. It supplies only that count
+and disconnects with the primary station.
 `studio-status` shows the phase and packet flow. `studio-stop` ends all
 outputs. If Instagram drops out, the other channels continue.
 
@@ -157,7 +162,7 @@ the periodic “come and play” sign show @whistlegraph once alongside the
 live TikTok, Twitch, YouTube and Instagram destinations. Both hide the live listing
 when the camera stops reporting. The signed-in Origin host
 also sees per-platform viewer counts in the upper
-right. A dash means the current count is unavailable. A zero is the value
+right. **LIVE** means the current count is unavailable. A zero is the value
 reported by the platform. The studio badges have no auto-start or stop controls.
 A signed-out TV shows the same counts and the combined chat, as text only, on
 its title and in attract mode (the TV wall in `rax/README.md`). The counts

@@ -255,7 +255,7 @@ export function stationRoute(url=stationUrl) {
 // The same authenticated, low-bandwidth socket works from Jastow or a GPU VM.
 // The web page never receives an ingest URL, SSH access or a TikTok session.
 export function connectStation(station, {
-  url = stationUrl, sign = signChallenge,
+  url = stationUrl, sign = signChallenge, source,
 } = {}) {
   const socket = new WebSocket(url, { handshakeTimeout: 8000, maxPayload: 1024 });
   let challenged = false, signed = false;
@@ -269,7 +269,7 @@ export function connectStation(station, {
       if (!challenged && data.type === "tv-challenge") {
         challenged = true;
         const proof = await sign(data.nonce, "tv-control");
-        send({ type: "tv-auth", proof });
+        send({ type: "tv-auth", proof, source });
         signed = true;
       } else if (signed && ["tv-presence", "tv-mode"].includes(data.type)) {
         if (data.type === "tv-presence") socket.linked = true;

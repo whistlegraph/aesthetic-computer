@@ -9527,7 +9527,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // concurrent audience, even when the cards wrap on a narrow display.
       const u = hud.unit, right = W / 2 - hud.safeX, top = H / 2 - chartTop;
       const tiles = broadcast.channels.map(({platform, value}) => {
-        const width = value === null ? 6 : smallWidth(value);
+        value ??= 'LIVE';
+        const width = smallWidth(value);
         return { platform, value, width, wide: 17 + width };
       });
       // This row sits below the prompt and clock. It can use the full
@@ -9548,8 +9549,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           for (const {platform, value, width, wide} of line.tiles) {
             paint(left, y - 12*u, 0.000004, wide*u, 12*u, 0x10131c);
             drawSymbol(paint, platform, left + u, y - u, u);
-            if (value === null) paint(left + 13*u, y - 7*u, 0, 6*u, 2*u, 0xc3ccda);
-            else shadowed(small, value, left + (13 + width/2)*u, y - 3*u, u, 0xffffff);
+            shadowed(small, value, left + (13 + width/2)*u, y - 3*u, u, value === 'LIVE' ? 0xff637b : 0xffffff);
             paint(left + (wide-3)*u, y - 3*u, 0, 2*u, 2*u, 0xff637b);
             left += (wide + 2)*u;
           }
@@ -10267,7 +10267,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const room = wallBeside?.W === W && wallBeside.H === H ? wallBeside.w : W * .24;
       const columns = Math.max(16, Math.min(40, Math.floor(Math.min(W * .3, room) / (6 * u))));
       let tiles = 0;
-      for (const { value } of channels) tiles += 23 + (value === null ? 6 : smallWidth(value));
+      for (const { value } of channels) tiles += 23 + smallWidth(value ?? 'LIVE');
       const w = Math.max(columns * 6 + 2, tiles) * u, head = channels.length ? 16 * u : 0;
       const rowsOf = line => chatLabels.chatLayout(line, columns, true).rows.length;
       let from = 0, rows = 0, at = null, h = 0;
@@ -10286,12 +10286,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const mesh = model(({ rect, text, small }) => {
           const paint = flip(rect), pen = { rect: paint, text, small, unit: u };
           let x = x0;
-          for (const { platform, value } of channels) {
-            const width = value === null ? 6 : smallWidth(value), wide = 21 + width;
+          for (const { platform, value:count } of channels) {
+            const value = count ?? 'LIVE', width = smallWidth(value), wide = 21 + width;
             paint(x, top - 14 * u, 0.000004, wide * u, 14 * u, 0x10131c);
             drawSymbol(paint, platform, x + 2 * u, top - 2 * u, u);
-            if (value === null) paint(x + 15 * u, top - 8 * u, 0, 6 * u, 2 * u, 0xc3ccda);
-            else shadowed(small, value, x + (15 + width / 2) * u, top - 4 * u, u, 0xffffff);
+            shadowed(small, value, x + (15 + width / 2) * u, top - 4 * u, u, value === 'LIVE' ? 0xff637b : 0xffffff);
             paint(x + (wide - 4) * u, top - 4 * u, 0, 2 * u, 2 * u, 0xff637b);
             x += (wide + 2) * u;
           }

@@ -250,7 +250,9 @@ export function producer(call, cfg, browser = dashboard) {
       requireThat(state.account === cfg.user && state.id === id);
       // Instagram Login lists previews too. Only a LIVE indicator and an
       // active End control on our scoped producer confirm the public state.
-      return {status:await browser("status", state), viewers:null};
+      const {status, viewers}=await browser("sample", state);
+      return {status, viewers:status==="STARTED" && Number.isInteger(viewers) &&
+        viewers>=0 && viewers<1e9 ? viewers : null};
     },
     async comments(state) {
       requireThat(state.account === cfg.user && numeric(state.id));

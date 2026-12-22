@@ -61,8 +61,8 @@ try {
     await page.waitForTimeout(300);
     const label=await page.locator('#rax-broadcast').textContent();
     assert.ok(label.includes('YouTube 0 viewers'));
-    assert.ok(label.includes(width<390 ? 'Instagram viewer count unavailable' : 'Instagram 1 viewer'));
-    assert.ok(label.includes(width<390 ? 'Twitch viewer count unavailable' : 'Twitch 3 viewers'));
+    assert.ok(label.includes(width<390 ? 'Instagram live, viewer count unavailable' : 'Instagram 1 viewer'));
+    assert.ok(label.includes(width<390 ? 'Twitch live, viewer count unavailable' : 'Twitch 3 viewers'));
     const {card,grid,overlaps}=await page.locator('#game').evaluate(el=>{
       const {grid,hudRegions}=el.raxStats;
       const card=hudRegions.find(r=>r.id==='studio');

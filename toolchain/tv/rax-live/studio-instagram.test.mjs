@@ -171,6 +171,7 @@ function producerSetup() {
     if (task==="ready") return config.canStart;
     if (task==="publish") {config.status="STARTED";return true;}
     if (task==="status") return config.status;
+    if (task==="sample") return {status:config.status,viewers:config.viewers};
     if (task==="comments") return [{username:"guest",text:"Test comment"}];
     if (task==="end") config.room=null;
     return true;
@@ -183,9 +184,13 @@ test("Live Producer verifies the preset, publishes once and only stops the match
   const s=show("producer");
   await joinInstagram(s,options);
   assert.equal(s.instagram.phase,"live");
-  assert.deepEqual(actions,["check","open","prepare","ready","publish","status"]);
+  assert.deepEqual(actions,["check","open","prepare","ready","publish","sample"]);
   assert.ok(!JSON.stringify(saves).includes(key));
-  assert.deepEqual(await options.client.sample(s.instagram),{status:"STARTED",viewers:null});
+  for (const viewers of [undefined,0,14,-1,1e9,"3"]) {
+    config.viewers=viewers;
+    assert.deepEqual(await options.client.sample(s.instagram),
+      {status:"STARTED",viewers:[0,14].includes(viewers) ? viewers : null});
+  }
   assert.equal((await options.client.comments(s.instagram)).kind,"producer");
   config.media = [{id:"123456"}];
   assert.equal((await options.client.comments(s.instagram)).kind,"api");

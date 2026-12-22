@@ -197,8 +197,31 @@ def buttons(root, label):
         n.get_state_set().contains(A.StateType.ENABLED) for n in matches) else [])
 
 
+def viewer_count(root):
+    # Only read the number paired with the eye in the Live Producer dialog.
+    # There are also numbers in the clock, comments and reaction counts.
+    counts = set()
+    for row in items(root, "section"):
+        if row.get_child_count() != 2:
+            continue
+        icon, label = row.get_child_at_index(0), row.get_child_at_index(1)
+        if not icon or not label or label.get_role_name() != "static":
+            continue
+        if not label.get_state_set().contains(A.StateType.SHOWING):
+            continue
+        if not items(icon, "image", "Viewer count icon"):
+            continue
+        text = (label.get_name() or "").strip()
+        if re.fullmatch(r"[0-9]{1,9}|[0-9]{1,3}(?:,[0-9]{3}){1,2}", text):
+            counts.add(int(text.replace(",", "")))
+    return counts.pop() if len(counts) == 1 else None
+
+
 def status(window):
-    root = dialog(window)
+    return live_status(dialog(window))
+
+
+def live_status(root):
     if items(root, "static", "LIVE") and buttons(root, "End live video"):
         return "STARTED"
     if items(root, "entry", "Stream key") and items(root, "button", "Go live"):
@@ -287,6 +310,17 @@ def main(task, params):
         return bool(poll(lambda: window not in windows(), 6))
     if task == "prepare":
         return prepare(window, params["title"], params["preset"])
+    if task == "sample":
+        root = dialog(window)
+        state = live_status(root)
+        count = None
+        if state == "STARTED":
+            try:
+                count = viewer_count(root)
+            except Exception:
+                # A refresh can detach the counter without ending the show.
+                pass
+        return {"status": state, "viewers": count}
     if task == "status":
         return status(window)
     if task == "comments":

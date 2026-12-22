@@ -35,6 +35,23 @@ def message(text="nice turn", *extra, visible=True, picture="ink", role="list it
 
 
 class Producer(TestCase):
+    def test_only_the_visible_live_counter(self):
+        def row(value, visible=True, icon="Viewer count icon"):
+            return Node("section", "", Node("section", "", Node("image", icon)),
+                        Node("static", value, visible=visible))
+        def sample(*rows):
+            root = Node("dialog", "", Node("static", "LIVE"), Node("button", "End live video"),
+                        Node("static", "123"), row("44", icon="Likes"), *rows)
+            with patch.object(producer, "dialog", return_value=root):
+                return producer.main("sample", {"window":{}})
+        for value, expected in [("0",0), ("1,240",1240), ("3K",None), ("–",None), ("1,2",None)]:
+            self.assertEqual(sample(row(value)), {"status":"STARTED", "viewers":expected})
+        self.assertIsNone(sample(row("3"), row("4"))["viewers"])
+        self.assertIsNone(sample()["viewers"])
+        self.assertEqual(sample(row("5"), row("4", False))["viewers"], 5)
+        with patch.object(producer, "dialog", return_value=Node("dialog", "", row("7"))):
+            self.assertEqual(producer.main("sample", {"window":{}}), {"status":"UNKNOWN","viewers":None})
+
     def test_only_visible_matching_comments(self):
         for role in ("list item", "article", "comment"):
             self.assertEqual(producer.comment(message(role=role)), {"username":"ink", "text":"nice turn"})

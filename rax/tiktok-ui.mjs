@@ -62,7 +62,7 @@ export function liveBadges(studio) {
     const count = studio[platform];
     const value = count === null ? null : count < 10000 ? String(count) :
       count < 1000000 ? Math.floor(count / 1000) + 'K' : Math.floor(count / 1000000) + 'M';
-    channels.push({ platform, value, label: name + (count === null ? ' viewer count unavailable' :
+    channels.push({ platform, value, label: name + (count === null ? ' live, viewer count unavailable' :
       ' ' + count + (count === 1 ? ' viewer' : ' viewers')) });
   }
   return channels.length ? {channels, text:'Live. ' + channels.map(c => c.label).join('. ')} : null;

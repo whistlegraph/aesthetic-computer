@@ -52,6 +52,9 @@ export function broadcastOwner(member, room) {
 // on its own page. Keep the latest, and say when they change or end.
 export function tiktokStation({ keys, origin, send, audience: told = () => {}, now = Date.now }) {
   let worker, lastReport, counts = null, countsKey = 'null';
+  // Live Producer can join an existing GPU show on its own connection.
+  // It can supply Instagram only, and never receives controls or owner activity.
+  let producer, producerAt, instagram, primary;
   const timer = setInterval(tick, 1000);
   timer.unref();
 
@@ -63,6 +66,21 @@ export function tiktokStation({ keys, origin, send, audience: told = () => {}, n
     told(counts);
   }
 
+  function combined() {
+    return primary && instagram !== undefined && !Object.hasOwn(primary,'instagram')
+      ? { ...primary, instagram } : primary;
+  }
+  function disconnectProducer() {
+    const socket = producer;
+    producer = instagram = undefined;
+    socket?.terminate();
+    count(primary);
+  }
+  function disconnectStation() {
+    worker = primary = undefined;
+    disconnectProducer();
+  }
+
   function currentOwner() {
     const room = origin();
     return room && [...room.sessions.values()].find(r => broadcastOwner(r, room));
@@ -72,8 +90,11 @@ export function tiktokStation({ keys, origin, send, audience: told = () => {}, n
     const time = now();
     if (worker && (worker.readyState !== 1 || time - lastReport >= 8000)) {
       worker.terminate();
-      worker = null;
-      count();
+      disconnectStation();
+    }
+    if (producer) {
+      if (producer.readyState !== 1 || time - producerAt >= 8000) disconnectProducer();
+      else send(producer, { type:'tv-presence', playing:false });
     }
     if (worker) {
       const playing = !!owner && Number.isFinite(owner.tvPlayedAt) &&
@@ -88,20 +109,28 @@ export function tiktokStation({ keys, origin, send, audience: told = () => {}, n
     ws.on('error', () => {});
     ws.on('close', () => {
       clearTimeout(deadline);
-      if (worker !== ws) return;
-      worker = null;
-      count();
+      if (worker === ws) disconnectStation();
+      else if (producer === ws) disconnectProducer();
     });
     ws.on('message', raw => {
       if (ws.readyState !== 1) return;
       let data;
       try { data = JSON.parse(raw); } catch { return ws.close(1008); }
-      if (worker !== ws) {
+      if (worker !== ws && producer !== ws) {
         if (data?.type !== 'tv-auth' || typeof data.proof !== 'string' ||
             !/^[A-Za-z0-9+/]{86}==$/.test(data.proof)) return ws.close(1008);
         const proof = Buffer.from(data.proof, 'base64');
         const message = Buffer.from('rax:tv-control:' + nonce);
         if (!keys.some(key => verify(null, message, key, proof))) return ws.close(1008);
+        if (data.source === 'instagram') {
+          if (!worker || producer) return ws.close(1013, 'Producer unavailable');
+          clearTimeout(deadline);
+          producer = ws;
+          producerAt = now();
+          send(ws, { type:'tv-presence', playing:false });
+          return;
+        }
+        if (data.source !== undefined) return ws.close(1008);
         if (worker) return ws.close(1013, 'Station in use');
         clearTimeout(deadline);
         worker = ws;
@@ -111,7 +140,16 @@ export function tiktokStation({ keys, origin, send, audience: told = () => {}, n
       }
       const next = tvReport(data);
       if (!next) return ws.close(1008);
+      if (ws === producer) {
+        if (!next.studio || Object.keys(next.studio).some(name => name !== 'instagram')) return ws.close(1008);
+        producerAt = now();
+        instagram = next.studio.instagram;
+        count(combined());
+        return;
+      }
       lastReport = now();
+      primary = next.studio;
+      if (primary) next.studio = combined();
       count(next.studio);
       // Waiting for the next heartbeat would cost a second of Cancel time.
       const owner = currentOwner();
