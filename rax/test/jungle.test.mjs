@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { Match, SCATTER_CLIP, SCATTER } = await import('../match.mjs');
-const { HZ, halfOf, roofBoxes, placeFor, STAGE, STAGE_HALF } = await import('../world.mjs');
+const { HZ, move, halfOf, roofBoxes, placeFor, STAGE, STAGE_HALF } = await import('../world.mjs');
 const { rackFor } = await import('../armory.mjs');
 const { isRideBoard } = await import('../monowheel.mjs');
-const { JUNGLE, JUNGLE_ROOM, JUNGLE_DOOR, JUNGLE_HOLE, JUNGLE_COINS, JUNGLE_DENS, JUNGLE_CHEST, trailX, hasCoin, jungleGun, inHole, jungleSpawn, jungleBoxes, jungleTrees } = await import('../jungle.mjs');
+const { JUNGLE, JUNGLE_ROOM, JUNGLE_DOOR, JUNGLE_HOLE, JUNGLE_COINS, JUNGLE_DENS, JUNGLE_CHEST, trailX, trailY, jungleProgress, jungleComplete, hasCoin, jungleGun, inHole, jungleSpawn, jungleBoxes, jungleTrees } = await import('../jungle.mjs');
 const { atJungleStone, popOut } = await import('../jungle-door.mjs');
 if (context !== undefined) process.env.NODE_TEST_CONTEXT = context;
 
@@ -31,7 +31,7 @@ test('the jungle is a room with a size and solids of its own: one trail, walled 
     for (const side of [-1,1]) assert.ok(jungleBoxes().some(b => b.jungle==='thicket' && inside(b,side*(JUNGLE.trail+1),z,0)));
   }
   for (const c of JUNGLE_DENS)
-    for (const b of jungleBoxes()) assert.ok(!inside(b,c.x,c.z,.55));
+    for (const b of jungleBoxes()) assert.ok(!inside(b,c.x,c.z,.55) || b.stair);
 });
 
 test('the way home is backed by a solid stone and the treasure hole is a separate exit', () => {
@@ -81,6 +81,35 @@ function trail(award) {
 function command(m, seat, input) {
   m.input(seat, [{seq:m.seats[seat].ack+1, fwd:0, right:0, yaw:0, pitch:0, ...input}]);
 }
+
+test('each ridge supports jumps both ways and a dropped shotgun can be retrieved at the summit', () => {
+  const m=trail(), seat=m.join(), s=m.seats[seat];
+  m.jungle.cats.fill(null);
+  for (const [start,summit,end,height] of [[-35,-25,-13,2.4],[-9,4,22,3.3],[26,39,55,3.6]]) {
+    assert.ok(Math.abs(trailY(summit)-height)<.001);
+    for (const fwd of [1,-1]) {
+      let z=fwd>0 ? start-5 : end+5;
+      let p={...s.player,x:0,z,y:EYE,vz:10*fwd,onGround:true};
+      for (let t=0;t<2*HZ;t++) {
+        const jump=t%42===0;
+        p=move(p,{buttons:+jump,jumpPressed:jump,yaw:0,pitch:0,fwd,right:0},[],t/HZ,m.walls,false,null,m.half);
+        assert.ok(p.y-EYE>=trailY(p.z)-.001,'above ground at '+p.z);
+      }
+      assert.ok(fwd*(p.z-z)>16);
+    }
+    const gun=m.held(seat);
+    Object.assign(s.player,{x:0,z:summit,y:height+EYE});
+    command(m,seat,{drop:true});
+    m.step();
+    s.player.x=-3.75;
+    for (let i=0;i<2*HZ;i++) m.step();
+    assert.ok(Math.abs(gun.y-trailY(gun.z))<.04);
+    assert.equal(gun.holder,-1);
+    Object.assign(s.player,{x:gun.x,z:gun.z,y:trailY(gun.z)+EYE});
+    m.step();
+    assert.equal(m.held(seat),gun);
+  }
+});
 
 test('one shotgun per runner, a full tube at entry, and no wave timer', () => {
   const m = trail();
@@ -146,7 +175,7 @@ test('gold refills a shell, once per coin per runner, even across both halves of
   gun.ammo=0;
   const stand = (s,i) => {
     const {x,z}=JUNGLE_COINS[i];
-    Object.assign(s.player,{x,z});
+    Object.assign(s.player,{x,z,y:trailY(z)+EYE});
     m.step();
   };
   const before=m.snapshot().jungle.runners[a];
@@ -219,7 +248,7 @@ for (const kind of ['tiger','panther']) test('one '+kind+' bite ends a full-heal
   const m = trail();
   const seat=m.join(), s=m.seats[seat];
   const den = JUNGLE_DENS.find(c=>c.kind===kind);
-  Object.assign(s.player, {x:den.x,z:den.z-6});
+  Object.assign(s.player, {x:den.x,z:den.z-6,y:trailY(den.z-6)+EYE});
   const phases = new Set();
   for (let k=0; k<HZ*3 && s.player.alive; k++) {
     assert.equal(s.player.health,100);
@@ -238,6 +267,81 @@ for (const kind of ['tiger','panther']) test('one '+kind+' bite ends a full-heal
   assert.equal(s.player.alive,false);
   assert.equal(s.deaths,1);
   assert.equal(m.snapshot().jungle.runners[seat].bitten,kind);
+});
+
+function takeGold(m,s,skip=-1) {
+  JUNGLE_COINS.forEach(({x,z},i)=>{
+    if (i===skip) return;
+    Object.assign(s.player,{x,z,y:trailY(z)+EYE});
+    m.jungle.collect(m,s);
+  });
+}
+function approachChest(s) {
+  Object.assign(s.player,{x:JUNGLE_CHEST.x,z:JUNGLE_CHEST.z-2,y:EYE+JUNGLE_CHEST.y});
+}
+
+test('seven cats and 59 coins keep the chest locked until the missed coin is recovered', () => {
+  const awards=[], m=trail((...args)=>awards.push(args));
+  const a=m.join(), b=m.join(), first=m.seats[a], second=m.seats[b];
+  m.jungle.cats.fill(null);
+  takeGold(m,first,32);
+  takeGold(m,second);
+  approachChest(first); approachChest(second);
+  m.step();
+  const [waiting,won]=m.snapshot().jungle.runners;
+  assert.equal(waiting.gold,59);
+  const info=jungleProgress(waiting,first.player,6);
+  assert.deepEqual([info.coins,info.cats,info.icon,info.status],['59/60','7/7','lock','locked']);
+  assert.match(info.hint,/^coin \d+m back$/);
+  assert.equal(waiting.opened,0);
+  assert.ok(m.held(a) && !first.medallion);
+  assert.ok(won.opened && second.medallion);
+  assert.deepEqual(awards,[[b,60]]);
+  const coin=JUNGLE_COINS[32];
+  Object.assign(first.player,{x:coin.x,z:coin.z,y:EYE+trailY(coin.z)});
+  m.step();
+  assert.equal(first.run.gold,60);
+  assert.equal(m.jungle.cleared,7,'no respawn while backtracking');
+  assert.equal(first.run.opened,0,'the runner must still return to the chest');
+  approachChest(first);
+  m.step(); m.step();
+  assert.deepEqual(awards,[[b,60],[a,60]]);
+  assert.ok(first.medallion && !m.held(a));
+  const c=m.join();
+  const fresh=m.snapshot().jungle.runners;
+  assert.equal(fresh[c].cleared,0);
+  assert.equal(fresh[a].cleared,7,'a winner keeps a finished score');
+  assert.equal(fresh[b].cleared,7);
+});
+
+test('60 coins cannot bypass a living cat, even with previous kills on the scoreboard', () => {
+  const awards=[], m=trail((...args)=>awards.push(args));
+  const seat=m.join(), s=m.seats[seat], gun=m.held(seat);
+  m.jungle.cats.fill(null,1);
+  s.kills=10;
+  takeGold(m,s);
+  approachChest(s);
+  gun.ammo=0; gun.ready=m.tick+1;
+  for (let k=0;k<2*HZ;k++) m.step();
+  const run=m.snapshot().jungle.runners[seat];
+  assert.equal(run.cleared,6);
+  assert.equal(jungleComplete(run.gold,run.cleared),false);
+  assert.equal(run.opened,0);
+  assert.equal(gun.ammo,0);
+  assert.equal(jungleProgress(run,s.player,gun.ammo).hint,'reloading');
+  m.step();
+  assert.equal(gun.ammo,1,'one spare shell after the final coin');
+  assert.equal(jungleProgress(run,s.player,gun.ammo).hint,'defeat every cat');
+  assert.match(jungleProgress(run,s.player,gun.ammo,m.snapshot().jungle.cats).hint,/^cat [0-9]+m back$/);
+  assert.ok(!s.medallion && !awards.length);
+  const b=m.join();
+  assert.equal(m.snapshot().jungle.runners[b].cleared,6,'a new teammate joins this hunt');
+  m.jungle.cats[0]=null;
+  m.step();
+  assert.ok(s.medallion);
+  assert.deepEqual(awards,[[seat,60]]);
+  assert.equal(m.seats[b].run.opened,0);
+  assert.equal(m.seats[b].run.gold,0);
 });
 
 test('run the entire coin line, shoot both species and open the treasure once', () => {

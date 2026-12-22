@@ -14,6 +14,8 @@ The guest alert in `handle-voice.mp3` sings “Get a handle!” in PruttiVox, th
 
 No Paint plays the button and brush recordings from the [2021 Construct export](../../system/public/nopaint.art/media/). [The sound list](../no-paint-sound.mjs) maps each action to its original recording.
 
+The Jungle’s tigers and panthers use two calls from [Short lion roars](https://freesound.org/people/craigsmith/sounds/675443/) by craigsmith, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The first 2.55 seconds of the [mono take](../../pop/marimba/samples/zoo/lion.wav) were filtered, faded and encoded as `jungle-roar.mp3`. Each species plays a different section at its own pitch.
+
 The Flying Heads announcer uses six original calls synthesized locally with eSpeak NG.
 Run `node rax/sounds/bake-heads-voice.mjs` with eSpeak NG and FFmpeg on PATH to rebuild `heads-voice.mp3`.
 

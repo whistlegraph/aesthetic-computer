@@ -1,7 +1,8 @@
 // 🌴 The animated parts of the trail. Draw the same cut of gold on the
 // chest, the coins and the runner's chain. All meshes are made once.
-import { JUNGLE_CHEST, JUNGLE_COINS, JUNGLE_HOLE, hasCoin } from './jungle.mjs';
+import { JUNGLE_CHEST, JUNGLE_COINS, JUNGLE_HOLE, hasCoin, trailY } from './jungle.mjs';
 import { model } from './paint.mjs';
+import { wornChain } from './jungle-medallion.mjs';
 
 const TAU = Math.PI*2;
 const gold=0xffcf23, light=0xffee71, shine=0xffffda, amber=0xf28709, bronze=0xa64709;
@@ -31,18 +32,29 @@ function disc({quad,tri}, x,y,z,r, jewel=false) {
   }
 }
 
-function chain(mesh,r,x,y,z) {
+function chain(mesh,r,offsets) {
   const {box}=mesh;
-  // Alternating face-on and edge-on links, tucked into the collar.
+  // The chest shows the whole prize. On the body each link gets its
+  // own origin so the two strands can follow the weight of the stone.
   for (const side of [-1,1]) for (let k=1;k<=8;k++) {
-    const t=k/8, px=x+side*t*r*1.53, py=y+r*(.96+t*1.83), pz=z-r*.95*t*t;
+    if (offsets) offsets.push(mesh.inkOffset());
+    const t=k/8, px=offsets ? 0 : side*t*r*1.53, py=offsets ? 0 : r*(.96+t*1.83), pz=offsets ? 0 : -r*.95*t*t;
     box(px,py,pz,r*(k%2 ? .28:.17),r*.36,r*.24,k%2 ? gold : light,amber,shine);
     if (k%2) box(px,py,pz+r*.13,r*.12,r*.16,r*.025,bronze);
   }
-  box(x,y+r,z,.38*r,.5*r,.25*r,gold,amber,light);
-  disc(mesh,x,y,z,r,true);
+  if (offsets) offsets.push(mesh.inkOffset());
+  box(0,r,0,.38*r,.5*r,.25*r,gold,amber,light);
+  disc(mesh,0,0,0,r,true);
 }
-export const wornMedallion = () => model(mesh=>chain(mesh,.113,0,1.027,.193));
+export function wornMedallion() {
+  const offsets=[];
+  const source=model(mesh=>{
+    // Keep the full arc inside the cached mesh bounds.
+    for (const p of [[-.32,.87,0],[.32,1.43,.52]]) mesh.tri(p,p,p,gold);
+    chain(mesh,.113,offsets);
+  });
+  return wornChain(source,offsets);
+}
 
 function chestBase({box}) {
   box(0,.45,0,2.27,.87,1.29,end,iron,wood);
@@ -147,8 +159,8 @@ function drawCat(draw,parts,x,y,z,yaw,phase,time,volumes) {
   const part=(mesh,dx,dy,dz,pitch=0,turn=0) =>
     draw(mesh,x+dx*c+dz*s,y+dy+bob,z+dz*c-dx*s,yaw+turn,pitch);
   part(parts.body,0,0,0,leap ? -.1 : .055*swing);
-  part(parts.face,0,.127+.015*swing,.626,leap ? -.1 : 0);
-  part(parts.jaw,0,-.088,.797,leap ? .74 : moving ? .27+.078*swing : .04);
+  part(parts.face,0,.127+.015*swing,.626,crouch ? -.2 : leap ? -.1 : 0);
+  part(parts.jaw,0,-.088,.797,crouch ? .69+.06*Math.sin(time*41) : leap ? .74 : moving ? .27+.078*swing : .04);
   if (volumes && phase) for (const side of [-1,1]) {
     const eye=[x+side*.21*c+1.04*s, y+.23+bob, z+1.04*c-side*.21*s];
     volumes.glint(eye,.27,parts.eyes,.42);
@@ -171,7 +183,7 @@ export function jungleArt() {
   });
   const shadow=model(({box})=>box(0,0,0,.49,.01,.245,0x6b492e,0x6b492e,0x65472c));
   const base=model(chestBase), lid=model(chestLid);
-  const medallion=model(mesh=>chain(mesh,.36,0,0,0));
+  const medallion=model(mesh=>chain(mesh,.36));
   const parts = {tiger:catParts(TIGER),panther:catParts(PANTHER)};
   return {
     cat(draw,kind,x,y,z,yaw,phase,time,volumes) {
@@ -183,12 +195,13 @@ export function jungleArt() {
       if (volumes) for(let z=-57,i=0;z<58;z+=13,i++) {
         if (Math.abs(z-eye.z)>33) continue;
         const side=i%2 ? -1 : 1;
-        volumes.beam([.6*side,6,z-2],[-3*side,.13,z],.39,1.48,[.64,.99,.76],.063,i+40);
+        const floor=trailY(z);
+        volumes.beam([.6*side,floor+6,z-2],[-3*side,floor+.13,z],.39,1.48,[.64,.99,.76],.063,i+40);
       }
       if (!run?.opened) for (const [i,p] of JUNGLE_COINS.entries()) {
         if (hasCoin(run,i) || Math.abs(p.z-eye.z)>42) continue;
         const a = t*3.35+i*.81, y=p.y+.074*Math.sin(a);
-        draw(shadow,p.x,.039,p.z);
+        draw(shadow,p.x,trailY(p.z)+.039,p.z);
         draw(coin,p.x,y,p.z,still ? .2 : a,0,1,0,false);
         const glint=Math.max(0,Math.cos(2*a))**12;
         if (volumes) volumes.glint([p.x,y,p.z],.84,glow,.22+glint*.19);
@@ -205,12 +218,16 @@ export function jungleArt() {
         }
       }
       if (!open) return;
-      const rise = still ? 1 : unit((openedFor-.22)/.7);
-      const height=y+.88+.79*(1-(1-rise)**3)+.045*Math.sin(t*3);
-      if (rise>0) draw(medallion,x,height,z,Math.PI+.36*Math.sin(t*3),0,rise,0,false);
+      // The large jewel swings about the midpoint of its top links
+      // as the lid rises, then settles under its own weight.
+      const age=Math.max(0,openedFor-.22), rise=still ? 1 : unit(age/.7);
+      const length=.36*2.79, swing=still ? 0 : .39*Math.exp(-age*1.22)*Math.sin(age*Math.sqrt(9.81/length));
+      const offset=length*rise*Math.sin(swing);
+      const height=y+.88+.79*(1-(1-rise)**3)+length*rise*(1-Math.cos(swing));
+      if (rise>0) draw(medallion,x-offset,height,z,Math.PI,0,rise,swing,false);
       if (volumes) {
         volumes.glint([x,y+1.08,z],1.27,glow,.64*k);
-        volumes.glint([x,height,z-.17],.56,jade,.53*rise);
+        volumes.glint([x-offset,height,z-.17],.56,jade,.53*rise);
         volumes.glint([JUNGLE_HOLE.x,.3,JUNGLE_HOLE.z],1.73,jade,.57);
       }
       for (let i=0;i<10;i++) {
@@ -233,10 +250,8 @@ export function jungleSound(sfx, event, seat) {
     const hz=[880,1109,1319,1760,1319,1109][(event.gold-1)%6];
     sfx.voice(hz,.105,{type:'sine',volume:.074,slide:1.012});
     sfx.voice(hz*1.5,.13,{type:'triangle',at:.034,volume:.041});
-  } else if(event.type==='jungle-growl') {
-    const hz=event.kind==='panther' ? 117 : 83;
-    sfx.noise(.47,{place,from:530,to:108,volume:.14});
-    for(let i=0;i<4;i++) sfx.voice(hz-i*9,.19,{place,at:i*.075,slide:.69,volume:.055,type:'sawtooth'});
+  } else if(event.type==='jungle-roar') {
+    sfx.jungleRoar(event.kind,place);
   } else if(event.type==='jungle-hit') {
     sfx.noise(.14,{place,from:900,to:122,volume:.1});
     if (own) sfx.voice(370,.15,{slide:2,volume:.06});

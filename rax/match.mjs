@@ -54,7 +54,7 @@ import { clock, skyOf, skyAt } from './sky.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
 import { popOut } from './jungle-door.mjs';
-import { jungleSpawn, jungleGun } from './jungle.mjs';
+import { jungleSpawn, jungleGun, trailY } from './jungle.mjs';
 import { JungleRun } from './jungle-run.mjs';
 import { approachHatch, hatchPoint, spinHeads } from './heads-round.mjs';
 import { Duel, saberFor, rival, launchers, isLauncher, ROCKET_SPEED, ROCKET_CLIP, ROCKET_SECONDS, rocketCooldown } from './raxette.mjs';
@@ -2528,7 +2528,9 @@ export class Match {
           if (sp < 0.01) break;
           const dir = { x: it.vx / sp, y: it.vy / sp, z: it.vz / sp },
             travel = (sp * DT) / steps;
-          const hit = surfaceHit(it, dir, travel, this.objects, time, this.half, null, this.slab?.round || this.slab?.fieldKey ? this.slab : null, tableNade(it) || it.stageSlot != null ? this.walls.filter(b => !b.slab && !b.water) : (it.kind === 'chalk' || it.kind === 'shoot') ? this.waveSolids : []);
+          const cover = this.slab?.trail ? this.walls : tableNade(it) || it.stageSlot != null
+            ? this.walls.filter(b => !b.slab && !b.water) : (it.kind === 'chalk' || it.kind === 'shoot') ? this.waveSolids : [];
+          const hit = surfaceHit(it, dir, travel, this.objects, time, this.half, null, this.slab?.round || this.slab?.fieldKey ? this.slab : null, cover);
           if (hit) {
             Object.assign(it, along(it, dir, Math.max(0, hit.t - 0.02)));
             const v = reflect({ x: it.vx, y: it.vy, z: it.vz }, hit.normal, 0.42, 0.85);
@@ -2541,7 +2543,7 @@ export class Match {
         }
       }
       const support = (it.kind === 'chalk' || it.kind === 'shoot') && paintPlatformAt(this.waveSolids,it.x,it.z,previousY,Infinity);
-      let ground = this.slab?.round ? bowlHeight(it.x, it.z, this.slab.round) : 0;
+      let ground = this.slab?.trail ? trailY(it.z) : this.slab?.round ? bowlHeight(it.x, it.z, this.slab.round) : 0;
       // A gun dropped in the watercourse stays below the bridge.
       if (this.slab?.fieldKey) for (const b of this.walls)
         if (b.yMax <= previousY + .01 && b.yMax > ground && overLedge(b,it)) ground = b.yMax;
@@ -2601,7 +2603,7 @@ export class Match {
       if (this.balloons && (it.kind === 'shoot' || tableNade(it))) continue;
       // 🛤️ (Up on the bowl's walkway and its bank a thing is as high as the lip: it is taken by a body standing level with it, as on a wave's deck.)
       if (it.loot) continue; // Quest drops require a deliberate pickup.
-      const raised = !!this.slab?.fieldKey || it.stageSlot != null || (this.walkway && it.y >= PICKUP.under) || (it.kind === 'wrist' && this.slab?.ship);
+      const raised = !!this.slab?.trail || !!this.slab?.fieldKey || it.stageSlot != null || (this.walkway && it.y >= PICKUP.under) || (it.kind === 'wrist' && this.slab?.ship);
       if (!it.fuseAt && !it.spent && (raised || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.wearer === -1;

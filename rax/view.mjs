@@ -576,7 +576,7 @@ import * as initialLabels from './chat-label.mjs';
 import { handleInk, smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { broadcastMark, raxMarkTiny } from './rax-mark.mjs';
 import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
-import { JUNGLE, JUNGLE_ROOM, JUNGLE_COINS, JUNGLE_CHEST, JUNGLE_DENS, paintJungle, paintHole, isCat } from './jungle.mjs';
+import { JUNGLE, JUNGLE_ROOM, JUNGLE_COINS, JUNGLE_CHEST, JUNGLE_DENS, jungleProgress, paintJungle, paintHole, isCat } from './jungle.mjs';
 import { jungleArt, wornMedallion } from './jungle-art.mjs';
 import { FUNGUS_ROOM, paintFungusRoom } from './fungus-room.mjs'; // ✏️ Fungushead's room, out of the drawing
 import { DRAWING_STONE } from './fungus-stone.mjs';
@@ -8380,11 +8380,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const torso = loose?.blendFrame('torso', p.x, base, p.z, trunkYaw, rig.lean, rig.tilt, ragEye?.neck);
         if (torso) fleshPose(flesh, ...torso);
         else fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
+        fleshBreathe(flesh, rig, base, now, Math.max(0, -(p.pitch || 0)) * Math.PI / 180);
         if (p.medallion) {
           const [x,y,z,turn,lean,tilt] = torso || [p.x,base,p.z,trunkYaw,rig.lean,rig.tilt];
-          draw(goldChain ||= wornMedallion(), x,y,z,turn,lean,1,tilt,false);
-        }
-        fleshBreathe(flesh, rig, base, now, Math.max(0, -(p.pitch || 0)) * Math.PI / 180);
+          const mesh=(goldChain ||= wornMedallion())(flesh,now,p.life,reducedMotion?.matches);
+          draw(mesh,x,y,z,turn,lean,1,tilt,false);
+        } else if (flesh.medallion) delete flesh.medallion;
         if (flesh.hem) swingHem(flesh.hem, rig, now);
         // Only an outside camera needs clearance from the head. Leaning down
         // to draw moves the eye past that distance while it is still first person.
@@ -11558,25 +11559,35 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.overlay(panel, W, H);
       });
       if (jungleRun && !bare && !prompt?.open && !replaying) encounterPanels.push(place => {
-        const u = hud.unit, { gold, opened, bitten } = jungleRun;
-        const distance = Math.ceil(Math.hypot(eye.x-JUNGLE_CHEST.x, eye.z-JUNGLE_CHEST.z));
-        const left = gold + '/' + JUNGLE_COINS.length;
-        const right = bitten ? bitten + ' bite' : opened ? 'gold medallion' : distance + 'm';
-        const hint = bitten ? '' : opened ? 'exit behind chest' : ammo===0 ? 'pick up gold to reload' : eye.z < -55 ? 'coins reload   one bite kills' : '';
-        const a = smallWidth(left), b = smallWidth(right), span = (28+a+b)*u;
-        const at = place('jungle', Math.max(span,smallWidth(hint)*u)+4*u, (hint ? 21 : 11)*u);
+        const u=hud.unit;
+        const {coins,cats,icon,status,hint,locked,ready}=jungleProgress(jungleRun,me || eye,ammo,heads);
+        const rows=[
+          ['coin',coins,0xffe562],
+          ['tiger',cats,0xffae75],
+          [icon,status,locked || jungleRun.bitten ? 0xff7868 : ready ? 0x79ffdc : PAPER],
+        ];
+        // Drop the secondary hint, then the distance, before sacrificing
+        // either counter on a small screen.
+        let span=(rows.reduce((n,[,label])=>n+16+smallWidth(label),0)-6)*u;
+        let at=hint && place('jungle', Math.max(span,smallWidth(hint)*u)+4*u,21*u);
+        const showHint=!!at;
+        if (!at) at=place('jungle',span+4*u,11*u);
+        if (!at) {
+          span-=(16+smallWidth(rows.pop()[1]))*u;
+          at=place('jungle',span+4*u,11*u);
+        }
         if (!at) return;
-        const x = at.x+at.w/2-W/2, y = H/2-at.y-2*u;
-        const start = Math.round(x-span/2 + W/2)-W/2;
-        const hintWidth = smallWidth(hint)*u;
-        const hintX = Math.round(x-hintWidth/2 + W/2)-W/2+hintWidth/2;
-        const panel = model(({small,rect:raw}) => {
-          const rect = flip(raw);
-          drawSymbol(rect,'coin',start,y+u,u);
-          shadowed(small,left,start+(10+a/2)*u,y,u,0xffe562);
-          drawSymbol(rect,bitten || (opened ? 'medallion' : 'chest'),start+(18+a)*u,y+u,u);
-          shadowed(small,right,start+(28+a+b/2)*u,y,u,bitten ? 0xff6753 : opened ? 0xffe562 : PAPER);
-          if (hint) shadowed(small,hint,hintX,y-10*u,u,PAPER);
+        const y=H/2-at.y-2*u;
+        const panel=model(({small,rect:raw})=>{
+          const rect=flip(raw);
+          let pen=Math.round(at.x+(at.w-span)/2)-W/2;
+          for (const [symbol,label,color] of rows) {
+            const w=smallWidth(label);
+            drawSymbol(rect,symbol,pen,y+u,u,color);
+            shadowed(small,label,pen+(10+w/2)*u,y,u,color);
+            pen+=(16+w)*u;
+          }
+          if (showHint) shadowed(small,hint,Math.round(at.x+at.w/2)-W/2,y-10*u,u,PAPER);
         });
         meshPlate('jungle',panel);
         projector.overlay(panel,W,H);

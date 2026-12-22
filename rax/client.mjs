@@ -10009,6 +10009,7 @@ function step(now, xr) {
   voxFrame(now);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
+  if (snapshot?.jungle && sfx.ready) sfx.prepareJungle();
   if (sfx.ready && isBowl(room) && !focusedBowl() && !liveBowl()?.bowlScheme && !snapshot?.flower && atFlower(player)) sfx.flowerMusic.prepare();
   const firearm = gunHeld ? snapshot?.items?.find(it=>it.holder===seat) : null;
   const gunAmmo = firearm?.ammo;

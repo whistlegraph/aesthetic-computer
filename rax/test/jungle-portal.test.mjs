@@ -11,7 +11,7 @@ const { CFG, HZ, STAGE, STAGE_HALF, direction, roofBoxes } = await import('../wo
 const { JUNGLE_DOOR, JUNGLE_ROOM } = await import('../jungle.mjs');
 const { bowlWindows, bankWindow, homeWindow, windowById, portalYaw, portalTurn, portalCommand,
   portalPoint, portalVector, portalArrival, stepCamera, nearHome, aimsHome }=await import('../bowl-windows.mjs');
-const { canStep, windowFrame, tellWindows }=await import('../window-view.mjs');
+const { canStep, windowAim, windowFrame, tellWindows }=await import('../window-view.mjs');
 const { roomWindows, portalCamera } = await import('../jungle-portal.mjs');
 const { bowlHeight } = await import('../skate-bowl.mjs');
 const { Projector } = await import('../project.mjs');
@@ -101,6 +101,24 @@ function bowl() {
   const p=Object.assign(m.seats[seat].player,bank(2),{skyEntry:false,y:CFG.eyeHeight});
   return {room:{match:m,key:STAGE,members:[]},m,p,seat};
 }
+
+test('looking through the palm in third person follows the camera while the body faces away',()=>{
+  const {room,m,p,seat}=bowl(), s=m.seats[seat];
+  const aim={yaw:p.yaw,pitch:-8,freeWalk:true};
+  Object.assign(p,{yaw:180,pitch:0,freeWalk:true});
+  s.last=aim;
+  room.clients=new Map([[{bufferedAmount:0},seat]]);
+  const frames=[];
+  tellWindows(new Map([[STAGE,room]]),false,(_,frame)=>frames.push(frame));
+  assert.deepEqual(frames.map(f=>f.id),['jungle']);
+  const {yaw,pitch}=windowAim(s);
+  const next=portalArrival(w,{...p,yaw,pitch},false);
+  near(next.yaw%360,0);
+  near(next.pitch,-8);
+  assert.equal(p.yaw,180);
+  p.freeWalk=false;
+  assert.equal(windowAim(s),p);
+});
 
 test('only the actual nearby seat can use an available window',()=>{
   const {room,m,p,seat}=bowl();

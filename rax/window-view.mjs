@@ -11,6 +11,12 @@ const r=n=>Math.round(n*100)/100;
 const xyz=p=>({x:r(p.x),y:r(p.y),z:r(p.z)});
 const flight=p=>({id:p.id,born:p.born,dir:xyz(p.dir),coop:p.coop || undefined});
 
+// In third person the body faces its stride. Look through the window
+// and step out of it along the camera direction from the same input.
+export function windowAim({player,last}) {
+  return player.freeWalk && last?.freeWalk ? last : player;
+}
+
 export function canStep(room,seat,w) {
   const m=room.match, s=m.seats[seat], p=s?.player;
   if (!w || room.handoff || m.competitive || !p?.alive || s.trial || p.skyEntry || p.frozen ||
@@ -105,7 +111,8 @@ export function tellWindows(rooms,focused,send) {
     for (const [ws,seat] of to.clients) {
       const p=to.match.seats[seat]?.player;
       if (!p?.alive || ws.bufferedAmount>65536) continue;
-      const aim=direction(p.yaw,p.pitch);
+      const {yaw,pitch}=windowAim(to.match.seats[seat]);
+      const aim=direction(yaw,pitch);
       const w=back ? home : bankWindow(p,aim,focused);
       if (!w || (back && (Math.hypot(p.x-w.home.x,p.z-w.home.z)>16 || aim.z>.2))) continue;
       send(ws,windowFrame(rooms.get(back ? STAGE : w.to),w,back,p,focused));

@@ -25,6 +25,7 @@ try {
   const gl = !!process.env.RAX_GL;
   const args = !gl ? ['--disable-webgl'] : process.platform === 'linux'
     ? ['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist'] : [];
+  args.push('--autoplay-policy=no-user-gesture-required');
   browser = await chromium.launch({ channel: process.env.RAX_CHROME_CHANNEL || undefined, args });
   if (capture) await mkdir(capture, { recursive: true });
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
@@ -88,10 +89,24 @@ try {
 
   // Play the second attempt solely through the same look, move and fire
   // controls as a player. Choose each turn from the coins the eye reports.
-  await page.goto(base+'/~jungle'+(gl ? '?gl=1&fovea=0' : ''));
+  await page.goto(base+'/~jungle?debug'+(gl ? '&gl=1&fovea=0' : ''));
   await until('a fresh run',()=>body(JUNGLE_ROOM)?.alive && !body(STAGE));
   const next = app.rooms.get(JUNGLE_ROOM).match.seats.find(Boolean);
   await page.waitForFunction(()=>window.rax?.state()?.jungle?.gold===0);
+  await page.evaluate(async()=>{
+    document.querySelector('#game').setAttribute('data-inspect-hud','');
+    await window.raxSfx.wake();
+    const roar=raxSfx.jungleRoar.bind(raxSfx);
+    window.roars=[];
+    raxSfx.jungleRoar=(kind,place)=>{
+      window.roars.push({kind,place});
+      roar(kind,place);
+    };
+  });
+  await page.waitForFunction(()=>raxSfx.roars?.duration>=2.53 &&
+    document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id==='jungle'));
+  const start=await page.evaluate(()=>rax.state().jungle);
+  assert.deepEqual([start.gold,start.total,start.cleared,start.totalCats,start.locked],[0,60,0,7,true]);
   await delay(700);
   await page.evaluate(()=>{
     const api=window.rax, shot=new Set();
@@ -131,6 +146,11 @@ try {
   assert.equal(next.kills,JUNGLE_DENS.length);
   assert.equal(next.medallion,true);
   await until('the medallion is worn',()=>page.evaluate(()=>window.rax.state().you.medallion));
+  const won=await page.evaluate(()=>rax.state().jungle);
+  assert.deepEqual([won.gold,won.cleared,won.locked],[60,7,false]);
+  const roars=await page.evaluate(()=>window.roars);
+  assert.deepEqual(roars.map(r=>r.kind),JUNGLE_DENS.map(d=>d.kind));
+  assert.ok(roars.every(r=>Number.isFinite(r.place?.z)));
   await delay(1300);
   await snap('treasure');
   // Step round the chest to the exit. All the way home on foot.

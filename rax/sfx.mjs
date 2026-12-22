@@ -932,6 +932,46 @@ export class Sfx {
     this.boardRevVoice = { source, gain, pitch };
     source.start(t);
   }
+  prepareJungle() {
+    if (!this.audio || this.roars || this.roarLoading || performance.now() < (this.roarRetry || 0)) return;
+    this.roarLoading=fetch(new URL('./sounds/jungle-roar.mp3',import.meta.url))
+      .then(response=>{
+        if (!response.ok) throw Error('Jungle audio unavailable');
+        return response.arrayBuffer();
+      })
+      .then(bytes=>this.audio.decodeAudioData(bytes))
+      .then(buffer=>{ this.roars=buffer; })
+      .catch(()=>{ this.roarRetry=performance.now()+10000; })
+      .finally(()=>{ this.roarLoading=null; });
+  }
+  jungleRoar(kind,place) {
+    if (!this.ready) return;
+    const panther=kind==='panther';
+    // Never play a late warning. Use a short growl on a cold download.
+    if (!this.roars) {
+      this.noise(.47,{place,from:530,to:108,volume:.18});
+      this.voice(panther ? 117 : 83,.48,{place,slide:.62,volume:.075,type:'sawtooth'});
+      return;
+    }
+    // Two calls in the same take. A sharp bark for the panther and
+    // the longer, lower roar for the tiger.
+    const audio=this.audio, now=audio.currentTime;
+    const [offset,length,pitch]=panther ? [0,.76,1.09] : [.98,1.55,.89];
+    const rate=pitch*(this.rate || 1), end=now+length/rate;
+    const out=this.effectOutput(place,end+.02,8,this.output,1.05);
+    if (!out) return;
+    const source=audio.createBufferSource(), gain=audio.createGain();
+    source.buffer=this.roars;
+    source.playbackRate.value=rate;
+    gain.gain.setValueAtTime(0,now);
+    gain.gain.linearRampToValueAtTime(.56*MASTER,now+.015);
+    gain.gain.setValueAtTime(.56*MASTER,end-.11);
+    gain.gain.linearRampToValueAtTime(0,end);
+    source.connect(gain).connect(out);
+    retire(source,gain);
+    source.start(now,offset);
+    source.stop(end);
+  }
   prepareRack() {
     if (!this.audio || this.rackLoading || performance.now() < (this.rackRetry || 0)) return;
     this.rackBuffers ||= new Map();

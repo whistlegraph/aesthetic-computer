@@ -31,7 +31,7 @@ import { shopWalls } from './gib-place.mjs';
 import { GIB_ROOM, inactiveRegion, partitionKey } from './partitions.mjs';
 import { DIVE_ROOM, diveBoxes } from './dive.mjs';
 import { battlefield } from './battlefields.mjs';
-import { JUNGLE_ROOM, JUNGLE, jungleBoxes } from './jungle.mjs'; // 🌴 the mission behind the door in the pool
+import { JUNGLE_ROOM, JUNGLE, jungleBoxes, trailY } from './jungle.mjs'; // 🌴 the mission behind the door in the pool
 import { FUNGUS_ROOM, FUNGUS, fungusBoxes } from './fungus-room.mjs'; // ✏️ Fungushead's room, out of the drawing
 import { DEFAULT_CFG, newState, pmove } from '../system/public/aesthetic.computer/lib/pmove.mjs';
 
@@ -416,7 +416,7 @@ export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsed
     if (!frames.has(decks)) frames.set(decks,[...base, ...decks]);
     return frames.get(decks);
   }
-  if (room === JUNGLE_ROOM) return (jungleRoof ||= [slabOf(half), ...jungleBoxes()]); // 🌴 (the clearing: its block, and on it the thicket, trunks, stones and ruin)
+  if (room === JUNGLE_ROOM) return (jungleRoof ||= [{...slabOf(half), trail:true}, ...jungleBoxes()]); // 🌴 (the clearing: its block, and on it the thicket, trunks, stones and ruin)
   if (room === FUNGUS_ROOM) return (fungusRoof ||= [slabOf(half), ...fungusBoxes()]); // ✏️ (the drawing's floor: its block, its walls and what stands on it)
   if (room === DIVE_ROOM) return diveBoxes(); // 🤿 (the cliff over the basin: its ledge, face, walls, steps and water, and no block)
   if (PLAIN_ROOF && !roofs.has(half)) roofs.set(half, [slabOf(half), ...(half === STAGE_HALF ? labBoxes() : [])]); // (the block and, under the round one, the lab)
@@ -1035,6 +1035,10 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     const reach = 1.6 + Math.hypot(player.vx || 0,player.vz || 0)*DT;
     fixed = fixed.filter(b => !b.slab && (!b.office ||
       (b.xMax >= player.x-reach && b.xMin <= player.x+reach && b.zMax >= player.z-reach && b.zMin <= player.z+reach)));
+  } else if (slab?.trail) {
+    // The terraced ground is continuous, even mid-jump. Keep the boxes
+    // for shot and dropped items, without treating them as one-way ledges.
+    fixed = fixed.filter(b => !b.slab && b.jungle !== 'terrace');
   } else if (slab) {
     // 🛤️ (Of the bowl's walkway, bowl-walk.mjs, only the cells within a stride of the body: there are hundreds round the ring.)
     const reach = 1.6 + Math.hypot(player.vx || 0, player.vz || 0) * DT;
@@ -1049,6 +1053,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   const roofAt = p => {
     if (inHole(p)) return ABYSS;
     if (inPit(p)) return -pit.pit;
+    if (slab?.trail) return trailY(p.z);
     return slab?.round ? bowlHeight(p.x, p.z, slab.round) : 0;
   };
   // ✂️ (A cut through the floor is a hole in it: cuts.mjs.)
@@ -1280,6 +1285,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   // Shared step-up, landing and head collision; generated boxes are solid on all sides.
   const nextFeet = next.y - eyeHeightOf(next);
   let floor = groundAt(next);
+  if (slab?.trail && nextFeet < floor && next.vy > 0) next.y = floor + eyeHeightOf(next);
   // (Off a platform's edge the top is ground only to a body that was above it: one fallen past is not lifted back.)
   if (slab && (slab.round || floor === 0) && feet < -0.32 && !inPit(next)) floor = ABYSS;
   for (const b of boxes) {

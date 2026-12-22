@@ -98,7 +98,7 @@ import { Trampoline } from './trampoline.mjs';
 import { JUNGLE_ROOM } from './jungle.mjs';
 import { popOut } from './jungle-door.mjs';
 import { portalArrival, windowById } from './bowl-windows.mjs';
-import { canStep, tellWindows } from './window-view.mjs';
+import { canStep, tellWindows, windowAim } from './window-view.mjs';
 import { FUNGUS_ROOM, FUNGUS_ARRIVALS, fungusSpawn } from './fungus-room.mjs';
 import { DRAWN_MISSION } from './enemies.mjs';
 import { handsValid, headValid } from './immersive.mjs';
@@ -218,6 +218,7 @@ const fixedAssets = new Map([
   ['/sounds/flower-protests.mp3', ['sounds/flower-protests.mp3','audio/mpeg']],
   ['/sounds/imab-pop.mp3', ['sounds/imab-pop.mp3','audio/mpeg']],
   ['/sounds/fire.mp3', ['sounds/fire.mp3','audio/mpeg']],
+  ['/sounds/jungle-roar.mp3', ['sounds/jungle-roar.mp3','audio/mpeg']],
   ['/sounds/park-wheels.wav', ['sounds/park-wheels.wav', 'audio/wav']],
   ['/sounds/board-rev.wav', ['sounds/board-rev.wav', 'audio/wav']],
   ...['pipes', 'grate', 'water'].map(name => [`/sounds/${name}.mp3`, [`sounds/${name}.mp3`, 'audio/mpeg']]),
@@ -3584,7 +3585,8 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         }
         const s=room.match.seats[seat];
         const target=rooms.get(destination);
-        const at=portalArrival(w,s.player,back,target?.match.seats,target?.bowlBall?.active);
+        const {yaw,pitch}=windowAim(s);
+        const at=portalArrival(w,{...s.player,yaw,pitch},back,target?.match.seats,target?.bowlBall?.active);
         if (!relocate(destination,at,{told:{window:w.id,ack:s.ack}}))
           send(ws,{type:'window-blocked',id:w.id,full:true});
         return;

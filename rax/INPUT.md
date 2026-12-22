@@ -252,8 +252,10 @@ window to step through. Use the same control at the window behind you to step ho
 Drop a held item with **X** or tap **Drop** before entering the drawing or a battlefield.
 
 Enter `rax jungle` to start the trail directly.
-Run over the coins to reload your shotgun. Aim at a tiger or panther and fire before it bites.
-A single bite sends you back to the bowl. Walk up to the treasure chest to put on the gold medallion.
+Run over coins to reload your shotgun. When a tiger or panther roars, fire before it pounces.
+One bite sends you back to the bowl. Collect all 60 coins and defeat all 7 cats to open the chest.
+Each runner collects their own coins. The group shares the cat count.
+Walk up to the unlocked chest to put on the gold medallion.
 Go around the chest and step into the opening behind it to return to the bowl.
 
 Enter `rax raxette` or walk to the crossed sabers on the east wall in Origin, south of the radio.

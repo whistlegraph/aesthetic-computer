@@ -417,9 +417,11 @@ A pale rim marks the radio, No Paint and the arcade in the bowl. Their screens l
 
 **Jungle.** Enter `rax jungle` or go to [the trail](http://127.0.0.1:8787/~jungle). With a handle, use `rax jungle-door` to approach the green palm in the open bowl. Press F to step through the window from the bank or the water.
 
-Follow the 60 gold coins north with a six-shell pump shotgun. Each coin tops up one missing shell. Aim and fire at the tigers and panthers before they pounce. One bite sends you straight back to the bowl. Runners can clear the trail together and each collect the same gold.
+Follow the coins over three ridges. Each coin refills one missing shell in your six-shot shotgun. Listen for a roar and shoot before the cat pounces. One bite sends you straight back to the bowl.
 
-Reach the chest in the ruins to wear its gold medallion. The hole behind it leads back to the bowl. Use the window at the start to leave early.
+The chest opens only when you have all 60 coins and the group has defeated all 7 cats. Both counts appear above the trail. You can go back for missed coins. Defeated cats stay gone for the run.
+
+Walk up to the chest to put on the gold medallion. Its chain swings as you move. The hole behind the chest leads back to the bowl. Use the window at the start to leave early.
 
 Run `node --test rax/test/jungle*.test.mjs` for the rules, `node rax/test/jungle-portal-browser.mjs` for the two-way multiplayer crossing and `node rax/test/jungle-browser.mjs` for the full treasure run.
 The portal check uses Canvas by default. Set `RAX_GL=1` for WebGL 2 and simulated stereo views or `RAX_GPU=1` for WebGPU.

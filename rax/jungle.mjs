@@ -10,28 +10,81 @@ export const JUNGLE = Object.freeze({
 });
 export const JUNGLE_CHEST = Object.freeze({ x: 0, y: .3, z: 63.6, reach: 3.1 });
 
-// A winding line of sixty coins. Keep the ends straight for the first
-// shotgun blast and the approach to the chest. The path follows the gold.
-const bends = [0, 0, 2.6, -.9, -2.8, 1.5, 2.9, 0, -2.4, 1.9, -1.8, 0, 0];
+// A coin sits halfway across a tread, never on the seam between two.
+// Shots, paws and feet all meet the same 30 cm stone steps.
+const ridges = [
+  {start:-35, end:-13, steps:8},
+  {start:-9, end:22, steps:11},
+  {start:26, end:55, steps:12},
+];
+export function trailY(z) {
+  const tread=Math.round(z);
+  for (const {start,end,steps} of ridges) {
+    if (tread>=start && tread<=end) return .3*Math.min(steps,tread-start+1,end-tread+1);
+  }
+  return 0;
+}
+
+// Turn across the ridges and back into the hollows. Keep the first
+// encounter in sight from the window and the last few coins on the flat.
+const bends = [
+  [-60,0],[-52,0],[-43,2.5],[-36,-.9],[-29,-3.05],[-21,2.95],
+  [-15,.4],[-9,-2.9],[-2,2.65],[5,-2.8],[13,3.05],[20,-1.2],
+  [26,-3],[33,2.85],[40,-2.8],[48,2.95],[55,-1.8],[60,0],
+];
 export function trailX(z) {
-  const d = Math.max(0, Math.min(bends.length - 1, (z + 60) / 10));
-  const i = Math.floor(d), t = d - i;
-  return bends[i] + ((bends[i+1] ?? 0) - bends[i]) * t*t*(3-2*t);
+  if (z<=bends[0][0]) return 0;
+  for (let i=1;i<bends.length;i++) {
+    const [end,x]=bends[i];
+    if (z>end) continue;
+    const [start,from]=bends[i-1], t=(z-start)/(end-start);
+    return from+(x-from)*t*t*(3-2*t);
+  }
+  return 0;
 }
 export const JUNGLE_COINS = Object.freeze(Array.from({ length: 60 }, (_, i) => {
   const z = -60 + JUNGLE.spacing*i;
-  return Object.freeze({ x: trailX(z), y: .76, z });
+  return Object.freeze({ x: trailX(z), y: trailY(z)+.76, z });
 }));
-export const hasCoin = (run, i) => !!(run?.taken[i >>> 5] & (1 << (i & 31)));
+export const hasCoin = (run, i) => !!(run?.taken?.[i >>> 5] & (1 << (i & 31)));
 
-// A hunter waits at each of these places. No clock or kill count holds up
-// the next encounter. A panther springs from the side and closes faster.
+// A panther springs from the side and closes faster than a tiger.
 export const JUNGLE_DENS = Object.freeze([
   ['tiger', -1.35, -37], ['panther', 3.1, -19], ['tiger', -2.6, -2],
   ['tiger', 2.3, 14], ['panther', -3.2, 29], ['tiger', 2.7, 43],
   ['panther', -1.6, 56],
 ].map(([kind,x,z]) => Object.freeze({kind,x,z})));
+export const jungleComplete = (gold,cleared) => gold===JUNGLE_COINS.length && cleared===JUNGLE_DENS.length;
 export const isCat = kind => kind === 'tiger' || kind === 'panther';
+
+// Count each player's own gold and the whole party's hunt. Looking back
+// from the ruins, point out the closest missing coin along the trail.
+export function jungleProgress(run,body,ammo,actors=[]) {
+  const {gold,cleared=0,bitten,opened}=run;
+  const ready=jungleComplete(gold,cleared);
+  const distance=Math.hypot(body.x-JUNGLE_CHEST.x,body.z-JUNGLE_CHEST.z);
+  const locked=!opened && !ready && distance<JUNGLE_CHEST.reach+1.5;
+  const icon=bitten || (opened ? 'medallion' : locked ? 'lock' : 'chest');
+  const status=bitten ? 'bite' : opened ? 'won' : locked ? 'locked' : Math.ceil(distance)+'m';
+  let hint='';
+  if (opened) hint='exit behind chest';
+  else if (!bitten) {
+    const missed=gold<JUNGLE_COINS.length && JUNGLE_COINS.findLast((p,i)=>p.z<body.z-1.7 && !hasCoin(run,i));
+    if (missed) hint='coin '+Math.ceil(Math.hypot(body.x-missed.x,body.z-missed.z))+'m back';
+    else if (ready) hint='reach the chest';
+    else if (ammo===0) hint=gold===JUNGLE_COINS.length ? 'reloading' : 'coins reload';
+    else if (locked && gold<JUNGLE_COINS.length) hint='collect every coin';
+    else if (locked) {
+      let nearest=Infinity;
+      for (const [,x,,z,,kind] of actors)
+        if (isCat(kind) && z<body.z-1.7) nearest=Math.min(nearest,Math.hypot(body.x-x,body.z-z));
+      hint=nearest<Infinity ? 'cat '+Math.ceil(nearest)+'m back' : 'defeat every cat';
+    }
+    else if (body.z< -55) hint='coins reload   one bite kills';
+  }
+  return {coins:gold+'/'+JUNGLE_COINS.length,cats:cleared+'/'+JUNGLE_DENS.length,
+    ready,locked,icon,status,hint};
+}
 
 // Body and head together, with the long axis turning with the cat. The
 // page uses the same bounds for the sights as the server does for shot.
@@ -68,8 +121,8 @@ const RUIN = Object.freeze({ x: 0, z: 63, wide: 8, deep: 7, rise: JUNGLE_CHEST.y
 const PILLARS = Object.freeze([[-3.3, 60, 3.6], [3.3, 60, 3.6], [-3, 65, 2.2], [3, 65, 3.6], [-4.6, 62, 0.9], [4.6, 62, 2.9]]
   .map(([x, z, tall]) => Object.freeze({ x, z, tall, r: 0.34 })));
 // Leave the inside of every bend clear for a runner following the coins.
-const STONES = Object.freeze([[-3,-56], [-3,-44], [3.5,-32], [2.7,-25], [-3.4,-14], [-3.1,-7],
-  [-3.4,6], [3.5,19], [3.1,25], [-3.4,33], [-3.55,39], [3.5,49], [3.6,55]]
+const STONES = Object.freeze([[-3,-56], [-3,-44], [3.5,-32], [-3.4,-25], [-3.4,-14], [3.1,-7],
+  [3.4,6], [3.5,19], [3.1,25], [-3.4,33], [3.55,39], [-3.5,49], [3.6,55]]
   .map(([x,z],i) => Object.freeze({x,z,w:1.4+.25*(i%3),h:.9+.24*(i%4),d:1.2})));
 const POSTS = Object.freeze([-51, -23, 8, 37, 53].flatMap(z =>
   [-1, 1].map(side => Object.freeze({ x: side * 5.2, z, tall: 3.6, r: .3 }))));
@@ -101,10 +154,13 @@ export function jungleBoxes() {
   const { half: h, thicket: T } = JUNGLE, list = [];
   const W = JUNGLE.trail;
   list.push(box(-h, h, 0, T.tall, h - T.deep, h, { jungle: 'thicket' }), box(-h, h, 0, T.tall, -h, -h + T.deep, { jungle: 'thicket' }));
-  list.push(box(W, h, 0, T.tall, -h, h, { jungle: 'thicket' }), box(-h, -W, 0, T.tall, -h, h, { jungle: 'thicket' }));
-  for (const q of POSTS) list.push(box(q.x - q.r, q.x + q.r, 0, q.tall, q.z - q.r, q.z + q.r, { jungle: 'post' }));
-  for (const t of jungleTrees()) list.push(box(t.x - t.r, t.x + t.r, 0, t.tall, t.z - t.r, t.z + t.r, { jungle: 'trunk' }));
-  for (const s of STONES) list.push(box(s.x - s.w / 2, s.x + s.w / 2, 0, s.h, s.z - s.d / 2, s.z + s.d / 2, { jungle: 'stone' }));
+  const canopy=T.tall+Math.max(...ridges.map(r=>.3*r.steps));
+  list.push(box(W, h, 0, canopy, -h, h, { jungle: 'thicket' }), box(-h, -W, 0, canopy, -h, h, { jungle: 'thicket' }));
+  for (const {start,end} of ridges) for (let z=start;z<=end;z++)
+    list.push(box(-W,W,0,trailY(z),z-.5,z+.5,{jungle:'terrace',stair:true}));
+  for (const q of POSTS) list.push(box(q.x - q.r, q.x + q.r, 0, q.tall+trailY(q.z), q.z - q.r, q.z + q.r, { jungle: 'post' }));
+  for (const t of jungleTrees()) list.push(box(t.x - t.r, t.x + t.r, 0, t.tall+trailY(t.z), t.z - t.r, t.z + t.r, { jungle: 'trunk' }));
+  for (const s of STONES) list.push(box(s.x - s.w / 2, s.x + s.w / 2, 0, s.h+trailY(s.z), s.z - s.d / 2, s.z + s.d / 2, { jungle: 'stone' }));
   list.push(box(RUIN.x - RUIN.wide / 2, RUIN.x + RUIN.wide / 2, 0, RUIN.rise, RUIN.z - RUIN.deep / 2, RUIN.z + RUIN.deep / 2, { stair: true, jungle: 'dais' }));
   for (const p of PILLARS) list.push(box(p.x - p.r, p.x + p.r, 0, p.tall, p.z - p.r, p.z + p.r, { jungle: 'pillar' }));
   list.push(box(-1.16, 1.16, RUIN.rise, RUIN.rise+1.32, JUNGLE_CHEST.z-.66, JUNGLE_CHEST.z+.66, { jungle: 'chest' }));
@@ -155,26 +211,26 @@ function undergrowth(mesh) {
   for (const side of [-1,1]) for (let k=0;k<37;k++) {
     const seed = (n) => hash2(k,side,90+n);
     const x=side*(5.46+.36*seed(0)), z=-67+k*3.8+seed(1);
-    const tall=.66+1.32*seed(2);
+    const tall=.66+1.32*seed(2), base=trailY(z);
     for(let j=0;j<7;j++) {
       const a=-side*(.16+j*.46);
-      frond(mesh,x,.04,z,a,1.1+seed(3+j),tall*(.47+seed(10+j)),.48,.33,FRONDS[(k+j)%4]);
+      frond(mesh,x,base+.04,z,a,1.1+seed(3+j),tall*(.47+seed(10+j)),.48,.33,FRONDS[(k+j)%4]);
     }
     // Clusters of bromeliads along the tops of the banks.
     for(let j=0;j<5;j++) {
       const a = -side*(.31+j*.62);
-      frond(mesh,side*5.93,3.9,z,a,1.44+seed(18+j),-1.42*seed(24+j),.94,.55,FRONDS[(j+k)%4]);
+      frond(mesh,side*5.93,base+3.9,z,a,1.44+seed(18+j),-1.42*seed(24+j),.94,.55,FRONDS[(j+k)%4]);
     }
     if (k%2===0) {
       const hue=k%4 ? 0xff3c67 : 0xff902e;
       for (let j=0;j<3;j++) {
         const px=x-side*.56, pz=z+(j-1)*.43, h=tall+.12+.14*j;
         for (let i=0;i<4;i++) {
-          const u=.2*side*(i%2 ? -1 : 1), y=h+i*.17;
+          const u=.2*side*(i%2 ? -1 : 1), y=base+h+i*.17;
           quad([px,y-.21,pz-.083],[px+u,y+.12,pz-.09],[px+u,y+.24,pz+.12],
             [px,y-.08,pz+.08],[0xc61a35,hue,0xffeb5e,hue]);
         }
-        box(px,h*.5,pz,.052,h,.052,0x6aab26,MOSS_DARK,VINE);
+        box(px,base+h*.5,pz,.052,h,.052,0x6aab26,MOSS_DARK,VINE);
       }
     }
   }
@@ -184,17 +240,43 @@ function undergrowth(mesh) {
 export function paintJungle(mesh) {
   const { box: draw, quad } = mesh, { half: h, thicket: T } = JUNGLE;
   draw(0, -1.6, 0, 2 * h, 3, 2 * h, EARTH, EARTH_DARK, EARTH); // (the block of earth it all stands on, in place of a roof's slab)
-  const step = 2, W = JUNGLE.trail;
-  for (let x = -W - 2; x < W + 2; x += step) for (let z = -h; z < h; z += step) {
-    const color = GRASS[Math.floor(hash2(x, z, 1) * GRASS.length)];
-    quad([x, 0.01, z], [x, 0.01, z + step], [x + step, 0.01, z + step], [x + step, 0.01, z], color);
-  }
-  const edge = (side,z) => [trailX(z)+side*(1.65+.38*hash2(z,side,1)),.018,z];
-  for (let z=-h; z<h; z+=2) {
-    quad(edge(-1,z),edge(-1,z+2),edge(1,z+2),edge(1,z),hash2(z,3,2)<.33 ? 0x90744c : PATH);
+  const W=JUNGLE.trail;
+  // The worn path snakes across each stone, with a darker riser where
+  // the next step begins. Both sides of a ridge are walkable.
+  for (let z=-h;z<=h;z++) {
+    const y=trailY(z), a=Math.max(-h,z-.5), b=Math.min(h,z+.5);
+    for (let x=-W-2;x<W+2;x+=2) {
+      const color=GRASS[Math.floor(hash2(x,z,1)*GRASS.length)];
+      quad([x,y+.01,a],[x,y+.01,b],[x+2,y+.01,b],[x+2,y+.01,a],color);
+    }
+    const edge=(side,t)=>[trailX(t)+side*(1.56+.33*hash2(2*t,side,1)),y+.018,t];
+    if (!y) {
+      quad(edge(-1,a),edge(-1,b),edge(1,b),edge(1,a),hash2(z,3,2)<.33 ? 0x90744c : PATH);
+      for (const side of [-1,1]) {
+        const c=hash2(z,side,3)<.5 ? 0xaba258 : 0x7d8b39;
+        draw(edge(side,z)[0],.027,z,.35+.4*hash2(z,side,4),.012,.6,c,c,c);
+      }
+      continue;
+    }
+    const stone=z< -10 ? 0xc69759 : z<24 ? 0xae7354 : 0x599486;
     for (const side of [-1,1]) {
-      const x = edge(side,z)[0], c = hash2(z,side,3) < .5 ? 0xaba258 : 0x7d8b39;
-      draw(x, .027, z, .35+.4*hash2(z,side,4), .012, .6, c, c, c);
+      const t=z+side*.5, below=trailY(z+side);
+      if (below<y) {
+        quad([-W,below,t],[-W,y+.01,t],[W,y+.01,t],[W,below,t],[EARTH_DARK,MOSS,MOSS,EARTH_DARK]);
+        draw(trailX(t),y-.135,t,3.36,.30,.025,STONE_DARK,EARTH_DARK,STONE_TOP);
+      }
+    }
+    const strip=(u,v,color)=>quad(edge(u,a),edge(u,b),edge(v,b),edge(v,a),color);
+    strip(-1,1,STONE_DARK);
+    // Offset the seams, a band of jade and a brass stud along each side.
+    const at=(s,t)=>[edge(s,t)[0],y+.028,t];
+    const tile=(u,v,color)=>quad(at(u,a+.025),at(u,b-.025),at(v,b-.025),at(v,a+.025),color);
+    const seam=z%2 ? -.26 : .26;
+    tile(-.87,seam-.014,stone);
+    tile(seam+.014,.87,stone);
+    for (const side of [-1,1]) {
+      tile(side*.90,side*.985,0x17665e);
+      if (!(z%2)) draw(at(side*.94,z)[0],y+.04,z,.115,.035,.17,0xca7222,0x8e470e,0xffcb51);
     }
   }
   undergrowth(mesh);
@@ -202,24 +284,24 @@ export function paintJungle(mesh) {
   for (let k = 0; k < 330; k++) {
     const x = (hash2(k, 1, 41) - 0.5) * (2 * W - 1), z = (hash2(k, 2, 41) - 0.5) * (2 * h - 4);
     if (Math.abs(x-trailX(z)) < 2.1 || Math.abs(x)<1.7 || z>59) continue;
-    const tall = .38+.64*hash2(k,3,41), leaf = LEAVES[k % 3];
+    const base=trailY(z), tall = .38+.64*hash2(k,3,41), leaf = LEAVES[k % 3];
     for (let j=0;j<5;j++) {
       const a = j*2.4 + k, dx = Math.sin(a)*tall, dz = Math.cos(a)*tall;
-      const y = tall * (.52 + j * .11);
-      quad([x,0,z], [x+dx*.5+dz*.17,y*.76,z+dz*.5-dx*.17], [x+dx,y,z+dz],
-        [x+dx*.5-dz*.17,y*.72,z+dz*.5+dx*.17], j%2 ? leaf[2] : 0x63ac41);
+      const rise=tall*(.52+j*.11), y=base+rise;
+      quad([x,base,z], [x+dx*.5+dz*.17,base+rise*.76,z+dz*.5-dx*.17], [x+dx,y,z+dz],
+        [x+dx*.5-dz*.17,base+rise*.72,z+dz*.5+dx*.17], j%2 ? leaf[2] : 0x63ac41);
     }
     if (k%4 === 0) {
-      draw(x,tall*.55,z,.065,tall*1.1,.065,VINE,MOSS_DARK,VINE);
-      for(let j=0;j<3;j++) draw(x+(j%2-.5)*.1,tall+.1*j,z,.16,.12,.13,j===2 ? 0xffbd30 : 0xff5540,0xd5343b,0xff9242);
+      draw(x,base+tall*.55,z,.065,tall*1.1,.065,VINE,MOSS_DARK,VINE);
+      for(let j=0;j<3;j++) draw(x+(j%2-.5)*.1,base+tall+.1*j,z,.16,.12,.13,j===2 ? 0xffbd30 : 0xff5540,0xd5343b,0xff9242);
     }
   }
   // The thicket, with a second row of crowns behind it.
   for (let k = -h; k < h; k += 2) for (const side of [1, -1]) {
-    const tall = T.tall + 1.6 * hash2(k, side, 51), leaf = LEAVES[Math.floor(hash2(k, side, 52) * 3)];
+    const tall = trailY(k+1) + T.tall + 1.6 * hash2(k, side, 51), leaf = LEAVES[Math.floor(hash2(k, side, 52) * 3)];
     draw(side * (W + 1), tall / 2, k + 1, 2, tall, 2, ...leaf);
     draw(side * (W + 0.6), tall + 0.4, k + 1, 1.6, 1.1, 1.6, leaf[2], leaf[0], leaf[2]);
-    const far = LEAVES[Math.floor(hash2(k, side, 53) * 3)], back = T.tall + 2.5 + 3 * hash2(k, side, 54);
+    const far = LEAVES[Math.floor(hash2(k, side, 53) * 3)], back = trailY(k+1) + T.tall + 2.5 + 3 * hash2(k, side, 54);
     draw(side * (W + 4), back / 2, k + 1, 4, back, 2, far[1], far[1], far[0]);
   }
   for (let k = -W; k < W; k += 2) for (const side of [1, -1]) {
@@ -227,39 +309,41 @@ export function paintJungle(mesh) {
     draw(k + 1, tall / 2, side * (h - T.deep / 2), 2, tall, T.deep, ...leaf);
   }
   for (const q of POSTS) {
-    draw(q.x, q.tall / 2, q.z, 2 * q.r, q.tall, 2 * q.r, STONE, STONE_DARK, MOSS);
-    draw(q.x, q.tall + 0.12, q.z, 2 * q.r + 0.2, 0.24, 2 * q.r + 0.2, STONE_TOP, STONE_DARK, MOSS);
+    const top=q.tall+trailY(q.z);
+    draw(q.x,top/2,q.z,2*q.r,top,2*q.r,STONE,STONE_DARK,MOSS);
+    draw(q.x,top+.12,q.z,2*q.r+.2,.24,2*q.r+.2,STONE_TOP,STONE_DARK,MOSS);
     if (q.x<0) for (let k=-5; k<5; k++) {
       const sag = .8*(1-Math.abs(k+.5)/5.5);
-      draw(k+.5,q.tall-sag,q.z,1.02,.08,.08,VINE,MOSS_DARK,VINE);
+      draw(k+.5,top-sag,q.z,1.02,.08,.08,VINE,MOSS_DARK,VINE);
     }
   }
   for (const t of jungleTrees()) {
-    const leaf = LEAVES[t.seed % 3], wide = 2 * t.r;
-    draw(t.x, t.tall / 2, t.z, wide, t.tall, wide, BARK, BARK_DARK, BARK);
-    draw(t.x, 0.2, t.z, wide + 0.4, 0.4, wide + 0.4, BARK_DARK, BARK_DARK, BARK); // (its foot)
+    const top=t.tall+trailY(t.z), leaf = LEAVES[t.seed % 3], wide = 2 * t.r;
+    draw(t.x, top / 2, t.z, wide, top, wide, BARK, BARK_DARK, BARK);
+    draw(t.x, trailY(t.z)+0.2, t.z, wide + 0.4, 0.4, wide + 0.4, BARK_DARK, BARK_DARK, BARK); // (its foot)
     // A crown in three tiers, each turned off the last by its own shake.
     for (let k = 0; k < 3; k++) {
       const span = (5.5 - k * 1.2) * (0.8 + 0.5 * hash2(t.seed, k, 61));
       const ox = (hash2(t.seed, k, 62) - 0.5) * 1.2, oz = (hash2(t.seed, k, 63) - 0.5) * 1.2;
-      draw(t.x + ox, t.tall - 0.6 + k * 0.9, t.z + oz, span, 1.0, span, ...leaf);
+      draw(t.x + ox, top - 0.6 + k * 0.9, t.z + oz, span, 1.0, span, ...leaf);
     }
     // Palm sprays below the square crown silhouette.
     for (let i=0;i<8;i++) {
       const a = i*Math.PI/4+t.seed*.72;
-      frond(mesh,t.x,t.tall-1.5,t.z,a,3.4+hash2(t.seed,i,73),-1.2-hash2(t.seed,i,71),.94,.62,FRONDS[(i+t.seed)%4]);
+      frond(mesh,t.x,top-1.5,t.z,a,3.4+hash2(t.seed,i,73),-1.2-hash2(t.seed,i,71),.94,.62,FRONDS[(i+t.seed)%4]);
     }
     // Vines let down from the crown.
     for (let k = 0; k < 3; k++) {
       const a = hash2(t.seed, k, 64) * Math.PI * 2, far = 0.9 + 0.7 * hash2(t.seed, k, 65), long = 1.2 + 2.4 * hash2(t.seed, k, 66);
       const x=t.x+Math.cos(a)*far, z=t.z+Math.sin(a)*far;
-      draw(x,t.tall-.9-long/2,z,.06,long,.06,VINE,MOSS_DARK,VINE);
-      for (let i=0;i<4;i++) frond(mesh,x,t.tall-1-long+i*.35,z,a+i*Math.PI,.36,-.29,.12,.19,FRONDS[i]);
+      draw(x,top-.9-long/2,z,.06,long,.06,VINE,MOSS_DARK,VINE);
+      for (let i=0;i<4;i++) frond(mesh,x,top-1-long+i*.35,z,a+i*Math.PI,.36,-.29,.12,.19,FRONDS[i]);
     }
   }
   for (const s of STONES) {
-    draw(s.x, s.h / 2, s.z, s.w, s.h, s.d, STONE, STONE_DARK, MOSS);
-    draw(s.x + s.w * 0.3, s.h * 0.3, s.z + s.d * 0.45, s.w * 0.5, s.h * 0.6, 0.2, STONE_DARK, STONE_DARK, STONE_TOP);
+    const height=s.h+trailY(s.z);
+    draw(s.x, height / 2, s.z, s.w, height, s.d, STONE, STONE_DARK, MOSS);
+    draw(s.x + s.w * 0.3, trailY(s.z)+s.h * 0.3, s.z + s.d * 0.45, s.w * 0.5, s.h * 0.6, 0.2, STONE_DARK, STONE_DARK, STONE_TOP);
   }
   draw(RUIN.x, RUIN.rise / 2, RUIN.z, RUIN.wide, RUIN.rise, RUIN.deep, STONE, STONE_DARK, STONE_TOP);
   draw(RUIN.x, RUIN.rise + 0.02, RUIN.z, RUIN.wide * 0.5, 0.04, RUIN.deep * 0.5, MOSS, MOSS_DARK, MOSS);
