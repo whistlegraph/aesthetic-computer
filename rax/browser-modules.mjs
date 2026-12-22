@@ -118,7 +118,7 @@ export const browserModules = [
   'jungle', 'jungle-art', 'jungle-door', 'jungle-door-paint', 'trail-cam',
   'solids',
   'sky',
-  'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'gib-showroom', 'gib-place', 'gib-models', 'sea-return', 'gib-t', 'gib-t-product', 'gib-gear', 'gib-handle', 'gib-tag', 'gib-print', 'gib-replay', 'menu-controls', 'pop',
+  'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'gib-showroom', 'gib-place', 'gib-models', 'sea-return', 'gib-t', 'gib-t-product', 'gib-gear', 'gib-handle', 'gib-tag', 'gib-print', 'gib-replay', 'menu-controls', 'pop', 'sunglasses',
   'shadow',
   'flags', // 🏳️ a flag by each name: where they connect from (bin/flags.mjs)
   'ywft-bold', 'ywft-hud', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)

@@ -12,12 +12,13 @@ const {width,ceiling,end,exit}=showroom, floor=exit.y;
 const water={deep:0x041937,shade:0x09537e,accent:0x16a9e7,glow:0x81f7ff,sky:0xb8efff,glass:0x649dcc};
 const air={deep:0x320e2b,shade:0x98123f,accent:0xf6374b,glow:0xffb46a,sky:0xffe6d3,glass:0xed8293};
 
-// The shirt has one table. Pop and the handle keyboard share the other.
+// The shirt and glasses have their own tables. Pop shares the keyboard's.
 export const pop={sku:'pop',name:'Pop',hex:'#ff387b'};
 export const handleColors={sku:'handle-colors',name:'Handle colors',hex:'#b778f8'};
-export const exhibits=[...rack,pop,handleColors].map((item,index)=>{
-  const table=tables[item.color ? 0 : 1];
-  const x=-table.x+(item===pop ? -.66 : item===handleColors ? .45 : 0);
+export const sunglasses={sku:'sunglasses',name:'Sunglasses',hex:'#151325'};
+export const exhibits=[...rack,pop,handleColors,sunglasses].map((item,index)=>{
+  const table=tables[item.color ? 0 : item===sunglasses ? 2 : 1];
+  const x=-table.x+(item===pop ? -.66 : item===handleColors ? .45 : item===sunglasses ? -.3 : .24);
   const z=table.z+(item===pop ? -.24 : item===handleColors ? .08 : 0);
   return {item,index,table,x,y:floor+table.height,z,yaw:-table.side*(.16+.07*Math.abs(x))};
 });
@@ -117,8 +118,8 @@ function gallery(palette) {
       tile(x+.007,z+.008,x+width/3-.007,z+(apron-gate.z)/15-.008,floor,[a,a,b,b]);
     }
     // The floor inlays point towards the only way back to the bowl.
-    for(const t of tables) {
-      const x=t.side,z=t.z-1.8;
+    for(const depth of new Set(tables.map(t=>t.z))) for(const x of [-1,1]) {
+      const z=depth-1.8;
       quad([0,floor+.009,z+.17],[x*.253,floor+.009,z],[x*.253,floor+.009,z-.076],
         [0,floor+.009,z+.09],palette.accent);
     }
@@ -266,7 +267,7 @@ function drawTables(p,state,display,plates,wearingPop) {
     p.draw(shadow,x,y,z,yaw);
     p.draw(mesh,x,y,z,yaw);
     const distance=Math.hypot(state.x+x,state.z-z);
-    if(distance<6.5) {
+    if(distance<(item===sunglasses ? 8.3 : 6.5)) {
       if (plates) p.draw(sample.plate??=nameplate(item),x,y-.07,table.z-table.depth/2-.004);
       if(display && state.phase==='hall')
         display.hits[index]=hitBox(p,mesh,x,y,z,yaw);

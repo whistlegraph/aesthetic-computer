@@ -3,6 +3,7 @@
 import { placement, proof } from './gib-t-product.mjs';
 import { model, tint } from './paint.mjs';
 import { drawPop } from './pop.mjs';
+import { drawSunglasses, lenses } from './sunglasses.mjs';
 import { drawHandle, gibHandle } from './gib-handle.mjs';
 
 function stand(box,h,w=.31) {
@@ -185,11 +186,34 @@ function colorStand({box,rect},handle) {
   keys.forEach((ink,i)=>box((3-i)*.14,.154,-.15,.117,.08,.18,ink,tint(ink,.64),tint(ink,.94)));
 }
 
+// A stepped optician's stand. The front of each frame faces the entrance,
+// with the temples folded back over a pair of bright metal pegs.
+function sunglassesStand({box,rect}) {
+  const metal=0xb9ccd6, edge=0x758899, rim=0x151325;
+  box(0,.034,.035,1.34,.068,.49,rim,0x303851,0x485670);
+  box(0,.046,-.212,1.24,.013,.006,0x82ffdb);
+  box(0,.54,.18,.052,.95,.055,metal,edge);
+  for(const y of [.24,.55]) box(0,y,.18,.79,.036,.044,metal,edge);
+  const positions=[[0,.91,.02],[.37,.55,-.04],[-.37,.55,-.04],[.37,.24,-.1],[-.37,.24,-.1]];
+  lenses.forEach((lens,i)=>{
+    const [x,y,z]=positions[i], u=i ? .014 : .021;
+    box(x,y+.01,(z+.16)/2,.04,.036,.16-z,metal,edge);
+    for(const sign of [-1,1]) box(x+sign*21*u,y+5*u,z+.135,u*2,u*2,.27,rim,0x46455a);
+    drawSunglasses((a,b,w,h,ink,layer)=>{
+      if(!layer) box(x-(a+w/2)*u,y+(b+h/2)*u,z,w*u,h*u,.032,ink,0x323446,0x42475d);
+      else rect(x-(a+w)*u,y+b*u,z-.016-.003*layer,w*u,h*u,ink);
+    },lens);
+  });
+}
+
 export function mockup(item,texture,handle) {
   if(item.color) return shirt(item,texture);
   return model(m=>{
     const {box}=m, {sku}=item, ink=parseInt(item.hex.slice(1),16);
     switch(sku) {
+      case 'sunglasses':
+        sunglassesStand(m);
+        break;
       case 'handle-colors':
         colorStand(m,handle);
         break;

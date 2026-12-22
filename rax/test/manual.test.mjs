@@ -30,7 +30,10 @@ test('the mounted Rax server serves the same current and retired schemes as read
   const { sections } = await index.json();
   assert.match(html, /swim through the blue ring/);
   assert.match(html, /move forward through the red ring/);
-  assert.match(html, /between the two tables/);
+  assert.match(html, /past the three tables/);
+  assert.match(html, /16 banked bops once for all five colors/);
+  assert.match(controls, /Sunglasses/);
+  assert.ok(html.includes('/shades off'));
   assert.match(html, /Drop through the .*rax bowl.* at the far end to return/);
   assert.match(html, /Choose options beside the item/);
   assert.match(html, /Select Subscribe or Get QR/);

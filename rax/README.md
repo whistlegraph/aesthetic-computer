@@ -256,7 +256,7 @@ death, move forward through the red ring. Miss it to respawn as usual.
 Both rings teleport you to [the shared shop](https://rax.ac/~gib) at
 [`0,-4,0`](https://rax.ac/~0,-4,0). You can see other shoppers. Only you
 see your print and checkout. The direct address opens a preview without
-a print. Walk between the two tables and drop
+a print. Walk past the three tables and drop
 through the **o** in **rax bowl** at the far end to return. You can stop,
 turn around and browse for as long as you like. No purchase is required.
 
@@ -275,7 +275,7 @@ drowning, the print stages a burst at the waterline. The camera only keeps
 a shot if both the body and the world are visible. The 1800 × 1800 print
 leaves out Midlife and the HUD. Square pixels fade into the fabric at the edge.
 
-The tables display the Gib T, Pop and a keyboard for custom handle colors. The
+The tables display the Gib T, Pop, sunglasses and a keyboard for custom handle colors. The
 [Laklok](https://laklok.com) ticker hangs above the exit. Click or tap a
 sample, or aim and press F, E, X or RT. Its controls stay beside it while
 you browse. Use the D-pad, arrows or Tab to move focus. A, R3, Enter or
@@ -287,6 +287,12 @@ files. Guests get an unsigned picture. Choose one of four colors and a size
 for the shirt. **Print**, X, L3 or Z shows the image. US shipping is included.
 Tax is calculated at checkout. Pop costs 8 banked bops and asks you to confirm.
 Buy it once and it stays in your mouth. It disappears from your shop alone.
+
+**Sunglasses** are on the second table on the left, past the Gib T. Pick a
+lens and confirm once to spend 16 banked bops for all five colors. Everyone
+can see the frames. Only your view of the bowl gets the tint. Type `/shades`
+to cycle, `/shades blue` to choose a color or `/shades off` to take them off.
+The shop remembers your purchase and your last choice.
 
 At **Handle colors**, select **Subscribe** or **Get QR** for $8 a month. The [AC support flow](../docs/monthly-handle-colors.md) verifies
 the account on the device that pays and returns to the handle editor. The picture stays in the game.

@@ -34,7 +34,7 @@ const roundFields = [
   'practiceDrone','trainingSpawn','nextPracticeDrone','trainingSupplyAt',
   'lastWash','washedWrist','waveItems','backwash','paintFlights','bikes','bikeId','skim','looseSkims','nextSkim',
 ];
-const progressFields = ['kills','deaths','bops','combo','pending','best','pop','moves','entryUntil','sideDroneStowed',
+const progressFields = ['kills','deaths','bops','combo','pending','best','pop','sunglasses','moves','entryUntil','sideDroneStowed',
   'skimId','skimCooldown','flowerFought'];
 const itemFields = ['id','kind','holder','wearer','ammo','spent','x','y','z','vx','vy','vz',
   'spin','ready','awayUntil','rackAt','fuseAt','issuing','chalkLeft','hp','thrownBy','lyingSince','stageSlot',

@@ -4,6 +4,7 @@ import { pullSeconds, gate as shopGate } from './midlife.mjs';
 import { drawShop, gibScreen } from './gib-showroom.mjs';
 import { drawMidlife, gibDisplay } from './midlife-view.mjs';
 import { popOnFace } from './pop.mjs';
+import { lensFor, sunglassesOnFace, SUNGLASSES_COST } from './sunglasses.mjs';
 import { renderImpact, seaImpact, filmLight } from './gib-print.mjs';
 import { captureImpact, gibBursts, gibLead, gibReplay, gibSample } from './gib-replay.mjs';
 import { makeGuestTitle, guestPlayHint, titleLayout, padLayout as titlePadLayout, steamCard, steamControl } from './guest-title.mjs';
@@ -2728,18 +2729,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // Keep the sockets fixed on the face. Cache pupil positions in seven steps per axis.
   const eyeModels = new Map();
   const reactions = new Map();
-  function eyes(dx, dy, h, mouth, light, pop, spriteRect, converge) {
+  function eyes(dx, dy, h, mouth, light, p, spriteRect, converge) {
+    const pop = p.pop, lens = p.sunglasses && lensFor(p.sunglasses);
     const xStep = Math.round(clamp(dx, -1, 1) * 3), yStep = Math.round(clamp(dy, -1, 1) * 3);
-    const key = !spriteRect && `${xStep}|${yStep}|${h}|${mouth}|${light}|${!!pop}|${converge}`;
+    const key = !spriteRect && `${xStep}|${yStep}|${h}|${mouth}|${light}|${!!pop}|${converge}|${lens?.name || ''}`;
     const cached = key && eyeModels.get(key);
     if (cached) return cached;
-    function paint(rect) {
+    function paint(rect,box) {
       avatarFace(rect, xStep, yStep, h, mouth, light, INK, PAPER, converge);
       if (pop) popOnFace(rect);
+      if (lens) sunglassesOnFace(rect,lens,box);
     }
     if (spriteRect) return paint(spriteRect);
     if (eyeModels.size >= 512) eyeModels.delete(eyeModels.keys().next().value);
-    const m = model(({ rect }) => paint(rect));
+    const m = model(({ rect,box }) => paint(rect,box));
     eyeModels.set(key, m);
     return m;
   }
@@ -2767,7 +2770,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   let eyeAim = null; // Normalized pointer position, positive right and up in the portrait.
   function eyeFor(p, i, now, faceState, mouth, light, style, spriteRect, converge = 0) {
-    if (style?.hideEyes) return eyes(0, 0, 0, mouth, light, p.pop, spriteRect);
+    if (style?.hideEyes || (p.sunglasses && p.sunglasses!=='off')) return eyes(0, 0, 0, mouth, light, p, spriteRect);
     const pitched = ((p.lookPitch ?? p.pitch ?? 0) + headNod(p.pitch) * 180 / Math.PI) / 40;
     const own = faceState && i === faceState.seat, aim = own && eyeAim;
     const dy = aim ? aim.y : pitched;
@@ -2775,7 +2778,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const dx = aim ? aim.x : turn / (Math.PI / 4) - (own ? (faceState.turn || 0) * 1.4 : 0);
     const hurt = mouth === 'wince';
     const h = hurt ? 0.02 : blinking(now, i) ? 0.012 : 0.07;
-    return eyes(dx, dy, h, mouth, light, p.pop, spriteRect, converge);
+    return eyes(dx, dy, h, mouth, light, p, spriteRect, converge);
   }
   const metalSkins = new WeakMap();
   const objectModels = new WeakMap(),
@@ -6014,7 +6017,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     showShop = display => gibShop?.show(display, {
         W, H, pixelScale, unit:hud.unit, pointerBox,
         foot:input==='touch' && H>W ? H-Math.min(H,...touchButtons.filter(b=>b.code==='Space' || b.name==='duck').map(b=>b.y*pixel))+2 : 0,
-        bops:bops[seat] || 0, pop:!!me.pop, trial:!!self?.trial,
+        bops:bops[seat] || 0, pop:!!me.pop, sunglasses:me.sunglasses, trial:!!self?.trial,
         safeX:Math.min(Math.floor(W/5),Math.max(hud.safeX,nameInset)),
         safeY:Math.min(Math.floor(H/5),Math.max(hud.safeY+(roomKey===GIB_ROOM?13*hud.unit:0),footInset)),
         input:freeCursor && pointerSource === 'mouse' ? 'keys' : input, tvMode, consoleMode, padLayout,
@@ -9423,7 +9426,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
               // a while (H, on the keys, brings them back).
               // ⌚ In at the wrist, every key for the hand in use, and under them the wrist's own (always shown there: it is a different way of holding the controls). This is where the whole list lives now; walking, the corner holds none of it (2026-12-03).
               ...(((wristIn > 0.6 && wristTab === 'radio') || crib) && !xr && input !== 'touch' && !scheme?.legend && me?.alive && !replaying ? legendRows(crib && !(wristIn > 0.6) ? 'keys' : input, held, me?.monowheel ? rideLegend(me) : LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
-              ...(crib && sunglasses !== undefined && !xr && !replaying ? [hintSpans('/shades cycle sunglasses  /shades off', THEME.dim)] : []),
+              ...(crib && sunglasses !== undefined && !xr && !replaying ? [hintSpans(sunglasses ?
+                '/shades cycle sunglasses  /shades off' : 'Gib Shop  sunglasses  '+SUNGLASSES_COST+' bops', THEME.dim)] : []),
               ...(wristIn > 0.6 && !xr ? legendRows(input === 'touch' ? 'keys' : input, held, WRIST_LEGEND) : []),
               // (A game's legend is its whole hint, and stays; a board's keys stand a few seconds after getting on.)
               ...(showLegend && !(wristIn > 0.6 && !xr) && (scheme?.legend || (!crib && me?.monowheel && now - (bikedAt ?? -Infinity) < BIKE_KEYS_MS)) ? legendRows(input, held, scheme?.legend || rideLegend(me)) : []),

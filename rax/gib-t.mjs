@@ -1,8 +1,9 @@
 import { orderable, oneSize, shirtColors, shopName } from './gib-t-product.mjs';
-import { exhibits, handleColors, pop } from './gib-showroom.mjs';
+import { exhibits, handleColors, pop, sunglasses } from './gib-showroom.mjs';
 import { handleMonthlyUSD, sizes, price, sampleRect, tagPosition, tagLayout, paintTag, paintHint } from './gib-tag.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { POP_COST } from './pop.mjs';
+import { lenses, SUNGLASSES_COST } from './sunglasses.mjs';
 import { menuStep } from './menu-controls.mjs';
 
 const api='https://aesthetic.computer/api/gib-t';
@@ -87,7 +88,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
 
   let current,layout,active=-1,aimed,selected,signature,art,size;
   let tv=false,mobile=false,landscape=false,relock=false,releasing=false,column=2;
-  let bops=0,confirm=false,watching=false;
+  let bops=0,confirm=false,watching=false,lens=lenses[0];
   let proof=false,link,pending,expiry,card,drawn,restoreFocus;
   const links=new Map(), controls=new Map();
   const button=(id,action,label=id)=>{
@@ -120,6 +121,12 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
       size=sizes[i];
       change(primary());
     });
+    group('Sunglasses lens',lenses.map(l=>l.name),i=>{
+      if(selected!==sunglasses) return;
+      confirm=false;
+      lens=lenses[i];
+      change(lens.name);
+    });
     const pay=document.createElement('a');
     pay.className='pay';
     pay.rel='noopener noreferrer';
@@ -129,14 +136,15 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     qr.setAttribute('role','img');
     controls.set('qr',qr);
     tag.append(button('proof',zoom,'Print'),button('buy',()=>checkout(false),'Checkout'),
-      button('scan',()=>checkout(true),'Get QR'),button('pop',buyPop,'Get Pop'),
+      button('scan',()=>checkout(true),'Get QR'),button('pop',getItem,'Get Pop'),
+      button('sunglasses',getItem,'Get sunglasses'),
       button('back',backOne,'Back'),pay,qr);
   }
   tag.append(image,back);
   const idOf=node=>node?.className;
   const primary=()=>tv?'scan':'buy';
   const preview=()=>!current?.printable && orderable(selected);
-  const start=()=>preview()?(selected.color||'close'):localOnly?'image':selected===pop?'pop':
+  const start=()=>preview()?(selected.color||'close'):localOnly?'image':selected===pop?'pop':selected===sunglasses?lens.name:
     selected.color&&!size?'M':primary();
   const fullPrint=()=>art??=current.proof(selected);
   function change(id) {
@@ -144,37 +152,50 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     message.textContent='';
     update(id);
   }
-  function buyPop() {
-    if(selected!==pop || layout.pop) return;
+  function getItem() {
+    if(selected!==sunglasses && (selected!==pop || layout.pop)) return;
     if(layout.trial) {
       close(false);
       relock=false;
       join();
       return;
     }
-    if(bops<POP_COST) return;
-    if(confirm) send({type:'buy-pop',life:current.life});
-    else sound('open');
-    confirm=!confirm;
-    update('pop');
+    const shades=selected===sunglasses, owned=shades && layout.sunglasses;
+    if(!owned && bops<(shades?SUNGLASSES_COST:POP_COST)) return;
+    if(!owned && !confirm) {
+      sound('open');
+      confirm=true;
+    } else {
+      confirm=false;
+      const command=shades ? {type:owned?'wear-sunglasses':'buy-sunglasses',
+        lens:owned===lens.name?'off':lens.name} : {type:'buy-pop'};
+      if(!send({...command,life:current.life})) message.textContent='Game offline. Retry.';
+    }
+    update(selected.sku);
   }
   tag.addEventListener('focusin',e=>{
-    if(confirm && e.target!==controls.get('pop')) { confirm=false; update(); }
+    if(confirm && e.target!==controls.get(selected.sku)) { confirm=false; update(); }
   });
 
   function state() {
     const needsSize=selected.color && !size;
     const sub=selected===handleColors;
+    const owned=selected===sunglasses && !!layout.sunglasses;
+    const cost=selected===sunglasses ? SUNGLASSES_COST : POP_COST;
+    const short=cost-bops;
+    const offer=layout.trial?'Get a handle':short>0?'Need '+short+' more bop'+(short===1?'':'s'):null;
     const labels={
       buy:needsSize?'Pick size':sub?'Subscribe':'Checkout',
       scan:'Get QR', proof:'Print', pay:sub?'Open AC':'Open Stripe', back:'Back',
-      pop:layout.trial?'Get a handle':bops<POP_COST?'Need '+(POP_COST-bops)+' more bops':confirm?'Confirm Pop':'Get Pop',
+      pop:offer || (confirm?'Confirm Pop':'Get Pop'),
+      sunglasses:owned ? (layout.sunglasses===lens.name?'Take off':'Wear '+lens.name) :
+        offer || (confirm?'Confirm '+lens.name:'Get '+lens.name),
     };
     const disabled=new Set();
     if(pending || needsSize) { disabled.add('buy'); disabled.add('scan'); }
-    if(!layout.trial && bops<POP_COST) disabled.add('pop');
+    if((selected===pop || selected===sunglasses) && !layout.trial && !owned && bops<cost) disabled.add(selected.sku);
     return {item:selected,handle:signature,size,tv,touch:mobile,landscape,localOnly,preview:preview(),proof,qr:link?.bitmap.width,
-      bops,trial:layout.trial,labels,disabled,focus:idOf(document.activeElement),
+      bops,lens,owned,trial:layout.trial,labels,disabled,focus:idOf(document.activeElement),
       message:preview()?'Enter via bowl to print':message.textContent};
   }
 
@@ -183,9 +204,11 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     card=tagLayout(s);
     const title=selected===handleColors?'Custom handle colors':selected.color?selected.name+' Gib T':shopName(selected);
     tag.dataset.sku=selected.sku;
-    tag.setAttribute('aria-label',localOnly?'Your raX gib pic':title+', '+price(selected)+
+    tag.setAttribute('aria-label',localOnly?'Your raX gib pic':title+', '+price(selected,s.owned)+
+      (selected===sunglasses?', '+lens.name+' selected, all five colors included':'')+
       (signature?', '+signature.text:''));
-    terms.textContent=s.preview?'Enter through the Gib Shop ring in the bowl to print your fall.':localOnly?'':selected===pop?bops+' bops in bank.':selected===handleColors?
+    terms.textContent=s.preview?'Enter through the Gib Shop ring in the bowl to print your fall.':localOnly?'':s.owned?
+      'Type /shades in the bowl to change lenses.':selected===pop || selected===sunglasses?bops+' bops in bank.':selected===handleColors?
       'Monthly AC support. Renews monthly. Cancel anytime.':
       (selected.color?'Bella + Canvas 3001. ':selected.size+'. '+selected.detail+'. ')+
       'Printed by Printful. US shipping included. Tax extra.';
@@ -200,12 +223,13 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
       if(id==='close') node.setAttribute('aria-label',(proof&&!localOnly)||link?'Back to item':'Close');
       if(id==='image') node.setAttribute('aria-label',localOnly?'Close gib pic':'Back to item');
       if(id==='proof') node.setAttribute('aria-label','Inspect print');
-      if(id==='pop') node.setAttribute('aria-label',s.trial?'Get a handle to count bops':s.labels.pop+', '+POP_COST+' bops. You have '+bops+'.');
+      if(id==='pop' || (id==='sunglasses' && !s.owned))
+        node.setAttribute('aria-label',s.trial?'Get a handle to count bops':s.labels[id]+', '+price(selected)+'. You have '+bops+'.');
       if(id==='qr') node.setAttribute('aria-label',(selected===handleColors?'Scan to subscribe, ':'Scan to buy ')+
         title+(selected.color?', '+size:'')+', '+price(selected));
       if(node.tagName==='BUTTON') node.disabled=s.disabled.has(id) || (!!pending && id!=='close');
       if(node.parentElement!==tag) {
-        const chosen=id===selected.color || id===size;
+        const chosen=selected===sunglasses ? id===lens.name : id===selected.color || id===size;
         node.setAttribute('aria-pressed',String(chosen));
       }
     }
@@ -244,6 +268,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     active=index;
     const item=exhibits[index].item;
     selected=item.color?current.shirt:item;
+    if(item===sunglasses) lens=lenses.find(l=>l.name===layout.sunglasses) || lenses[0];
     displays[index].setAttribute('aria-expanded','true');
     column=2;
     sound('open');
@@ -486,12 +511,18 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
         place(film,{x,y,w,h});
         return;
       }
+      const changedLens=layout?.sunglasses!==view.sunglasses;
+      if(changedLens && !localOnly)
+        displays[exhibits.findIndex(e=>e.item===sunglasses)].setAttribute('aria-label',
+          shopName(sunglasses)+', '+price(sunglasses,view.sunglasses));
       layout=view;
+      if(selected===sunglasses && changedLens) close(true,'ready');
       if(selected===pop && view.pop) close(true,'ready');
       if(bops!==view.bops) {
         bops=view.bops;
         confirm=false;
         if(selected===pop) update('pop');
+        if(selected===sunglasses) update();
       }
       const {pixelScale,pointerBox,consoleMode,input,tvMode}=view;
       if(active<0) {
@@ -524,7 +555,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
         const action=aimed===i || document.activeElement===node || node.matches(':hover');
         const prefix=!action || input==='touch'?'':tv||input==='pad'?'X  ':'F  ';
         const word=localOnly?'Gib pic':prefix+(item===handleColors?'Colors':shopName(item))+
-          (action?'  '+price(item):'');
+          (action?'  '+price(item,view.sunglasses):'');
         if(hint.dataset.word!==word) {
           paintHint(hint,word);
           hint.dataset.word=word;

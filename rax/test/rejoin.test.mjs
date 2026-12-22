@@ -209,6 +209,51 @@ test('Pop follows the buyer across a deliberate exit, renamed handle, new seat a
   assert.ok(room().match.seats[room().parked.get('renamed').seat].pop);
 });
 
+test('sunglasses stay with their buyer across seat reuse, a rename and a restart, even when off',async t=>{
+  let original='alfa', at=0;
+  const {enter,leave,room,restart}=await stage(t,false,h=>h===original?'owner':'other/'+h);
+  const send=async (client,...commands)=>{
+    for (const command of commands)
+      client.socket.send(JSON.stringify({in:STAGE,life:client.body.player.life,...command}));
+    client.socket.send(JSON.stringify({type:'ping',at:++at}));
+    await until(()=>client.messages.some(m=>m.type==='pong' && m.at===at));
+  };
+  const buy={type:'buy-sunglasses',lens:'rose'}, wear={type:'wear-sunglasses',lens:'blue'};
+  const a=await enter('alfa'), seat=a.member.seat;
+  a.body.bops=40;
+  await send(a,wear,buy);
+  assert.equal(a.body.sunglasses,undefined,'no free lens or purchase in the bowl');
+  a.body.player.midlife={phase:'hall'};
+  await send(a,{...buy,in:'wrong'},{...buy,life:-1},{...buy,lens:'off'},{...buy,lens:'invalid'});
+  assert.equal(a.body.bops,40);
+  await send(a,buy,buy);
+  delete a.body.player.midlife;
+  assert.equal(a.body.bops,24);
+  assert.equal(room().match.snapshot().players[seat].sunglasses,'rose');
+  await send(a,wear,{...wear,lens:'orange',life:-1},{...wear,lens:'invalid'});
+  assert.equal(a.body.sunglasses,'blue');
+  assert.equal(a.body.bops,24);
+  await leave(a,true);
+  const next=await enter('bravo');
+  assert.equal(next.member.seat,seat);
+  await send(next,wear);
+  assert.equal(next.body.sunglasses,undefined);
+  const back=await enter('alfa');
+  assert.equal(back.body.sunglasses,'blue');
+  await send(back,{...wear,lens:'off'});
+  assert.equal(back.body.sunglasses,'off');
+  await restart();
+  original='renamed';
+  assert.equal((await enter('alfa')).body.sunglasses,undefined);
+  const owner=await enter('renamed');
+  assert.equal(owner.body.sunglasses,'off');
+  owner.body.bops=16;
+  owner.body.player.midlife={phase:'hall'};
+  await send(owner,buy,wear);
+  assert.equal(owner.body.sunglasses,'blue');
+  assert.equal(owner.body.bops,16);
+});
+
 test('an unrestricted guest keeps Pop with the issued guest identity alone',async t=>{
   const {enter,restart}=await stage(t,true);
   const guest=await enter(null);

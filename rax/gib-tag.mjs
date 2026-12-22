@@ -4,10 +4,12 @@ import { smallGlyphs, smallWidth } from './paint.mjs';
 import { drawHandle } from './gib-handle.mjs';
 import { gibT, shirtColors, shopName } from './gib-t-product.mjs';
 import { POP_COST } from './pop.mjs';
+import { lenses, SUNGLASSES_COST } from './sunglasses.mjs';
 
 export const sizes=Object.keys(gibT.variants);
 export const handleMonthlyUSD=8;
-export const price=item=>item.sku==='pop' ? POP_COST+' bops' :
+export const price=(item,owned=false)=>item.sku==='sunglasses' ? (owned?'Owned':SUNGLASSES_COST+' bops') :
+  item.sku==='pop' ? POP_COST+' bops' :
   item.sku==='handle-colors' ? '$'+handleMonthlyUSD+'/mo' : '$'+item.cents/100;
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
@@ -110,11 +112,12 @@ export function tagLayout({item,handle,qr=0,proof=false,tv=false,touch=false,lan
         row(sizes.slice(0,5));
         row(sizes.slice(5));
       }
-    } else if(item.sku==='pop') {
+    } else if(item.sku==='pop' || item.sku==='sunglasses') {
       detail=y;
       y+=15;
+      if(item.sku==='sunglasses') row(lenses.map(l=>l.name));
     }
-    if(item.sku==='pop') row(['pop']);
+    if(item.sku==='pop' || item.sku==='sunglasses') row([item.sku]);
     else row([...(item.sku==='handle-colors'?[]:['proof']),...(tv?[]:['buy']), 'scan']);
   }
   const footer=y;
@@ -160,11 +163,11 @@ export function paintTag(canvas,tag,state,scale) {
   const {w,h,targets,signature,detail,footer}=tag;
   const {rect,text}=pen(canvas,w,h,scale);
   const fill=(b,c)=>rect(b.x,b.y,b.w,b.h,c);
-  const colors=item.sku==='handle-colors', pop=item.sku==='pop';
+  const colors=item.sku==='handle-colors', pop=item.sku==='pop', shades=item.sku==='sunglasses';
   rect(0,0,w,h,mint);
   rect(1,1,w-2,h-2,ink);
   const title=localOnly?'Gib pic':colors?'Custom handle colors':shopName(item);
-  const cost=localOnly?'':price(item);
+  const cost=localOnly?'':price(item,state.owned);
   const costWidth=smallWidth(cost)+5;
   const head=targets.close;
   const titleWidth=tag.wide && signature?signature.x-8:head.x-10-costWidth;
@@ -175,7 +178,7 @@ export function paintTag(canvas,tag,state,scale) {
     const dot=Math.min(signature.h===16?1.5:1,(signature.w-4)/handle.width);
     drawHandle(rect,handle,signature.x+(signature.w-dot*handle.width)/2,signature.y+signature.h/2-5*dot,dot);
   }
-  if(detail!==undefined) text(state.trial?'Bops need a handle':bops+' bops in bank',
+  if(detail!==undefined) text(state.trial?'Bops need a handle':state.owned?'Change lens':bops+' bops in bank',
     {x:4,y:detail,w:w-8,h:13},dim);
   for(const id of tag.rows.flat()) {
     if(id==='image') {
@@ -184,16 +187,17 @@ export function paintTag(canvas,tag,state,scale) {
       continue;
     }
     const b=targets[id], shirt=shirtColors.find(s=>s.color===id);
-    const chosen=shirt ? item===shirt : id===size;
+    const lens=shades && lenses.find(l=>l.name===id);
+    const chosen=shirt ? item===shirt : lens ? state.lens===lens : id===size;
     const active=focus===id;
-    const action=!disabled.has(id) && ['scan','buy','pay','pop'].includes(id);
-    const bg=shirt ? parseInt(shirt.hex.slice(1),16) : chosen ? mint : action ? gold : 0x192d40;
+    const action=!disabled.has(id) && ['scan','buy','pay','pop','sunglasses'].includes(id);
+    const bg=shirt ? parseInt(shirt.hex.slice(1),16) : lens ? lens.color : chosen ? mint : action ? gold : 0x192d40;
     fill(b,active?paper:chosen?mint:action?gold:rim);
     const border=active?2:1;
     rect(b.x+border,b.y+border,b.w-border*2,b.h-border*2,bg);
-    if(shirt) {
+    if(shirt || lens) {
       if(chosen) for(let j=0;j<8;j++) rect(b.x+Math.floor(b.w/2)+j-4,b.y+Math.floor(b.h/2)-1+(j<3?j-1:5-j),
-        1,2,shirt.color==='ash'?ink:paper);
+        1,2,shirt?.color==='ash' || (lens && lens.name!=='dark')?ink:paper);
     } else if(id==='close') {
       const d=Math.floor((b.w-8)/2);
       for(let i=0;i<7;i++) for(const col of [i,6-i]) rect(b.x+d+col,b.y+d+i,2,2,paper);
@@ -203,6 +207,7 @@ export function paintTag(canvas,tag,state,scale) {
   }
   const guide=proof ? 'Back to '+(localOnly?'room':shopName(item)) :
     qr ? (colors?'Scan to subscribe':(item.color?item.name+'  '+size:item.size)+' / Scan to pay') :
-    colors ? 'Renews monthly. Cancel anytime.' : pop ? 'Wear until you leave' : 'US shipping incl. + tax';
+    colors ? 'Renews monthly. Cancel anytime.' : shades ? (state.owned?'/shades in the bowl':'All 5 colors included') :
+    pop ? 'Wear until you leave' : 'US shipping incl. + tax';
   text(message || guide,{x:3,y:footer,w:w-6,h:12},message?gold:dim);
 }

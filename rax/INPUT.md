@@ -553,6 +553,12 @@ Escape, Backspace or B goes back one step.
 Select **Pop** twice to spend 8 banked bops on a lollipop. It disappears
 from your shop and stays in your mouth, even after you leave and return.
 
+Select **Sunglasses** on the table past the Gib T. Pick a color, select
+**Get** and confirm to spend 16 banked bops for all five colors. Change the
+color or close the tag to cancel. After you buy them, select **Wear** or
+**Take off** at the table for free. In the bowl, type `/shades` to cycle
+or add `rose`, `dark`, `blue`, `yellow`, `orange` or `off`.
+
 For **Handle colors**, support AC for $8 a month. Select
 **Subscribe** or **Get QR**. Sign in to AC on the device you use to pay.
 The handle editor opens after you subscribe.

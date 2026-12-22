@@ -41,6 +41,7 @@ try {
     page.setDefaultTimeout(14000);
     if(handle) await page.addInitScript(name=>{window.acTOKEN=name;},handle);
     await page.route('**/prompt:noglaze*',r=>r.fulfill({contentType:'text/html',body:
+      '<script>parent.postMessage({type:"rax:prompt",action:"ready"},location.origin)</script>'+
       '<button onclick="parent.postMessage({type: &quot;rax:prompt&quot;,action: &quot;show&quot;},location.origin)">Return</button>'}));
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
     page.on('response',r=>{if(r.status()>=500 && r.url().startsWith(base)) errors.push(r.status()+' '+r.url());});
@@ -106,6 +107,49 @@ try {
   assert.equal(walker.bops,8);
   assert.ok(await popStand(web).isHidden());
   await shot(web,'buyer');
+  const glasses=page=>page.locator('.gib-wall[data-sku=sunglasses]');
+  const tag=web.locator('#gib-item');
+  const action=tag.locator('.sunglasses');
+  assert.match(await glasses(web).getAttribute('aria-label'),/16 bops/);
+  await glasses(web).click();
+  assert.equal(await action.innerText(),'Need 8 more bops');
+  assert.ok(await action.isDisabled());
+  assert.equal(await tag.locator('.buy:visible,.scan:visible,.proof:visible').count(),0);
+  walker.bops=16;
+  await web.getByRole('button',{name:/^Get rose,/}).waitFor();
+  await action.click();
+  assert.match(await action.getAttribute('aria-label'),/^Confirm rose, 16 bops/);
+  await tag.locator('.blue').click();
+  assert.equal(await action.innerText(),'Get blue','switching color cancels confirmation');
+  assert.equal(walker.bops,16);
+  await action.click();
+  await shot(web,'sunglasses');
+  await action.click();
+  await wait(()=>walker.sunglasses==='blue','the new pair is worn');
+  await tag.waitFor({state:'hidden'});
+  assert.equal(walker.bops,0);
+  assert.ok(walker.pop);
+  assert.equal(await glasses(web).getAttribute('aria-label'),'Sunglasses, Owned');
+  await glasses(web).click();
+  assert.equal(await action.innerText(),'Take off');
+  await action.click();
+  await wait(()=>walker.sunglasses==='off','take off the glasses');
+  await tag.waitFor({state:'hidden'});
+  await glasses(web).click();
+  await tag.locator('.rose').click();
+  assert.equal(await action.innerText(),'Wear rose');
+  await action.click();
+  await wait(()=>walker.sunglasses==='rose','switch lenses for free');
+  await tag.waitFor({state:'hidden'});
+  assert.equal(walker.bops,0);
+  if(capture) {
+    Object.assign(walker.player,{x:.66,z:-1.72,pitch:0,yaw:0});
+    await web.evaluate(()=>raxLook({yaw:36,pitch:-7}));
+    await shot(web,'table');
+    await glasses(web).click();
+    await shot(web,'owned');
+    await web.keyboard.press('Escape');
+  }
   Object.assign(walker.player,{x:.42,z:-1.88,pitch:0,yaw:0});
   await web.evaluate(()=>raxLook({yaw:180,pitch:-8}));
   const arrival=getSeat().player.life;
@@ -181,6 +225,10 @@ try {
   await joinButton.waitFor({state:'visible'});
   assert.ok(await joinButton.isEnabled());
   await naming.keyboard.press('Escape');
+  await glasses(naming).click();
+  await joinButton.waitFor({state:'visible'});
+  assert.match(await glasses(naming).getAttribute('aria-label'),/16 bops/);
+  await naming.keyboard.press('Escape');
   await naming.locator('#trial-handle').waitFor({state:'visible'});
   await naming.keyboard.press('h');
   const prompt=naming.frameLocator('iframe[name=rax-prompt]');
@@ -197,9 +245,13 @@ try {
   const returned=await visit(false,'~gib','walker');
   await returned.locator('.gib-wall[data-sku=royal]').waitFor({state:'visible'});
   assert.ok(await popStand(returned).isHidden());
+  await returned.getByRole('button',{name:'Sunglasses, Owned'}).click();
+  assert.equal(await returned.locator('#gib-item .rose').getAttribute('aria-pressed'),'true');
+  assert.equal(await returned.locator('#gib-item .sunglasses').innerText(),'Take off');
+  await returned.keyboard.press('Escape');
   assert.ok(await popStand(naming).isVisible(),'the other player can still buy Pop');
   await shot(returned,'returning-buyer');
-  console.log('Pop stayed with the returning buyer and remained available to another player');
+  console.log('Pop and the selected lens stayed with the returning buyer and remained available to another player');
   assert.deepEqual(errors,[]);
   console.log('Numeric address, handle prompt and verified promotion in place passed');
 } catch (error) {

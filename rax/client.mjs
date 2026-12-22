@@ -45,7 +45,8 @@ import { openingAudience } from './entry-client.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
 import { actionShot, cameraLenses, flyover, guestHop, guestShot, guestZoom, sharedZoom, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, sprayEye, tvAttractDirector, tvGuestDirector, wristDirector, zoomDirector } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
-import { phase as skyPhase, sunTimes, bowlSunglasses } from './sky.mjs';
+import { phase as skyPhase, sunTimes } from './sky.mjs';
+import { bowlSunglasses, lensFor, SUNGLASSES_COST } from './sunglasses.mjs';
 import { rideable, boardable, vehicleGauge, mountTarget, steppedOn, clearOfBoards } from './bike.mjs';
 import { SPIN, spinRpm } from './spin.mjs';
 import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
@@ -232,7 +233,7 @@ const gibShop = createGibShop({
     else if(cue==='open') sfx.ringOpen();
     else sfx.ringPick(({size:1,zoom:2,checkout:3,ready:5})[cue]);
   },
-  canvas, send:message=>send(message), release:()=>releaseInput(), resume:()=>void capture(), useControls,
+  canvas, send:message=>send({...message,in:room}), release:()=>releaseInput(), resume:()=>void capture(), useControls,
 });
 const query = new URLSearchParams(location.search);
 const consoleMode = query.has('console') ? query.get('console') !== '0' : (window.raxConsole ?? ff1Player);
@@ -3888,6 +3889,7 @@ if (query.has('debug'))
     episode: snapshot?.episode?.take, episodeWatching: showDeck.watching, episodePlayback: showDeck.playingTape, episodeSeconds: showDeck.elapsed == null ? null : showDeck.elapsed / HZ,
     gyro: gyro.status(),
     holding: heldItem()?.id,
+    sunglasses: snapshot?.players?.[seat]?.sunglasses,
     seat,
     builds: builds.rows(),
     rc: snapshot?.rc && {cars:rcCars(),remote:player?.remote,driving:!!player?.rcDrive,near:reachRemote()?.id},
@@ -4402,14 +4404,17 @@ function soundCommand(text) {
   streakNote = { text:'audio report queued', until:performance.now()+1800, color:0x65d9ff };
   return true;
 }
-let sunglasses = null;
-// These are local directions, never public chat or a request to the host.
+// These commands never enter public chat.
 function mapCommand(text) {
-  const choice = bowlSunglasses(text, sunglasses?.name);
+  const body = snapshot?.players?.[seat];
+  const choice = bowlSunglasses(text, body?.sunglasses);
   if (choice) {
-    const available = isBowl(room) && seat >= 0;
-    if (available) sunglasses = choice.lens;
-    streakNote = { text: available ? choice.message : 'Sunglasses are available in the bowl', until: performance.now() + 3200 };
+    let message = choice.message;
+    if (!body || !(isBowl(room) || room===GIB_ROOM)) message = 'Wear sunglasses in the bowl';
+    else if (!body.sunglasses) message = 'Sunglasses in the Gib Shop · '+SUNGLASSES_COST+' bops';
+    else if (body.sunglasses !== choice.lens.name &&
+        !send({type:'wear-sunglasses',in:room,life:body.life,lens:choice.lens.name})) message = 'Game offline. Retry.';
+    streakNote = {text:message, until:performance.now()+3200};
     return true;
   }
   const to = fieldCommand(text,room,HOME_ROOM);
@@ -4456,7 +4461,6 @@ function episodeCommand(text) {
   return true;
 }
 function dropPicture(keepMotion = false) {
-  sunglasses = null;
   pausedView = null;
   bowlTransfer?.abort();
   bowlPlayback.reset();
@@ -11745,7 +11749,7 @@ function step(now, xr) {
     items: (then || snapshot)?.items,
     bowlScheme: (then || liveBowl())?.bowlScheme,
     focusedBowl: (then || liveBowl())?.bowlMode === FOCUSED_BOWL,
-    sunglasses: isBowl(room) && seat >= 0 ? sunglasses : undefined,
+    sunglasses: isBowl(room) && seat >= 0 ? lensFor(snapshot?.players?.[seat]?.sunglasses) || null : undefined,
     rc:raceView(then || snapshot,ocean),
     readyStone, jungleDoor: snapshot?.jungleDoor || 0, jungleDoorOpened: snapshot?.jungleDoorOpened || 0, jungleRun: (then || snapshot)?.jungle?.runners[seat >= 0 ? seat : trailLead(shownPlayers || [])?.seat],
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: then ? then.obby : livePads || snapshot?.obby,

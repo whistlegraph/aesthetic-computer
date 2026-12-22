@@ -75,6 +75,28 @@ test('the shop balance and restored scores never count as new earnings', () => {
   assert.deepEqual(stats(),[11,3,1]);
 });
 
+test('only valid pairs survive a reload and a saved off setting still owns all lenses', async t => {
+  const dir=await scratch(t), id='a'.repeat(64), other='b'.repeat(64);
+  await writeFile(join(dir,'scores.json'),JSON.stringify({sunglasses:{
+    [id]:'off',[other]:'clear',bogus:'dark'
+  }}));
+  const scores=new ScoreStore(dir);
+  await scores.load();
+  assert.deepEqual([...scores.sunglasses],[[id,'off']]);
+  assert.equal(scores.keepSunglasses('bogus','blue'),false);
+  for(const lens of ['off',null,'invalid']) assert.equal(scores.keepSunglasses(other,lens),false);
+  assert.equal(scores.keepSunglasses(other,'orange'),true);
+  assert.equal(scores.keepSunglasses(other,'orange'),false);
+  assert.equal(scores.keepSunglasses(id,'dark'),true);
+  await scores.close();
+  const again=new ScoreStore(dir);
+  await again.load();
+  assert.equal(again.sunglasses.get(id),'dark');
+  assert.equal(again.sunglasses.get(other),'orange');
+  assert.deepEqual(again.rows(),[]);
+  await again.close();
+});
+
 test('flower attempts and wins survive reload privately and are idempotent', async t => {
   const dir=await scratch(t), id='a'.repeat(64), other='b'.repeat(64);
   const scores=new ScoreStore(dir);

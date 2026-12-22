@@ -147,6 +147,18 @@ test('the first deliberate screen choice explains the handle requirement, passiv
     assert.equal(first.reason,reason);
   }
 });
+test('a trial needs a handle to buy or wear sunglasses even with a full shop bank',async t=>{
+  const {app,connect}=await fixture(t);
+  const {welcome,send,until}=await connect({room:GIB_ROOM});
+  const s=app.rooms.get(GIB_ROOM).match.seats[welcome.seat];
+  s.bops=16;
+  for(const type of ['wear-sunglasses','buy-sunglasses'])
+    send({type,in:GIB_ROOM,life:s.player.life,lens:'rose'});
+  assert.equal((await until(p=>p.type==='handle-needed')).reason,'bops');
+  assert.equal(s.sunglasses,undefined);
+  assert.equal(s.bops,16);
+});
+
 test('a trial takes ordinary movement and the obby only, then promotes on verified login',async t=>{
   const {app,connect}=await fixture(t);
   const {welcome,seen,send,until}=await connect();

@@ -446,7 +446,27 @@ async function exercise() {
     await wait(()=>member.room.match.seats[member.seat]?.player.life===life+1);
     const returned=member.room.match.seats[member.seat];
     assert.equal(!!returned.pop,!!seat.pop);
+    assert.equal(returned.sunglasses,seat.sunglasses);
     assert.equal(returned.bops||0,seat.bops||0);
+    if(returned.sunglasses) {
+      await page.waitForFunction(lens=>raxDebug().alive && raxDebug().sunglasses===lens,returned.sunglasses);
+      if(!mobile && !ff1) {
+        const command=async(line,lens)=>{
+          await page.keyboard.press('KeyT');
+          await page.keyboard.type(line);
+          await page.keyboard.press('Enter');
+          await wait(()=>returned.sunglasses===lens);
+          await page.waitForFunction(lens=>raxDebug().sunglasses===lens,lens);
+          assert.ok(await page.evaluate(()=>!rax.state().said.some(m=>/^\/(shades|sunglasses)/.test(m.text))));
+        };
+        await command('/shades','yellow');
+        await command('/sunglasses dark','dark');
+        await shot('dark');
+        await command('/shades off','off');
+        await shot('clear');
+        assert.equal(returned.bops,3);
+      }
+    }
     await closed();
     await wait(()=>closedFeeds===feeds);
     assert.ok(await film.isHidden());
@@ -545,11 +565,36 @@ async function exercise() {
     assert.ok(await page.locator('#gib-item .pop:visible').count()===0);
     assert.equal(seat.bops,3);
     await shot('owned');
+    await show('sunglasses');
+    const shades=tag.locator('.sunglasses');
+    assert.ok(await shades.isDisabled());
+    assert.equal(await tag.locator('[aria-pressed]:visible').count(),5);
+    assert.equal(await tag.locator('.proof:visible,.buy:visible,.scan:visible').count(),0);
+    seat.bops=19;
+    await page.waitForFunction(()=>!document.querySelector('#gib-item .sunglasses').disabled);
+    if(ff1) {
+      assert.equal(await active(),'rose');
+      await press(15); await press(15); await press(0);
+      await press(13);
+      assert.equal(await active(),'sunglasses');
+      await press(0);
+    } else {
+      await tap(choice('blue'));
+      await tap(shades);
+    }
+    assert.match(await shades.getAttribute('aria-label'),/^Confirm blue, 16 bops/);
+    assert.equal(seat.bops,19);
+    await shot('sunglasses');
+    if(ff1) await press(0); else await tap(shades);
+    await wait(()=>seat.sunglasses==='blue');
+    await closed();
+    assert.equal(seat.bops,3);
+    assert.ok(await sample('sunglasses').isVisible());
     if(ff1) await look();
     assert.equal(tickets,0);
     assert.equal(posts.length,0);
     await finish();
-    console.log(label,'item controls, monthly support, Pop and walk-away passed');
+    console.log(label,'item controls, monthly support, Pop, sunglasses and walk-away passed');
     return;
   }
 

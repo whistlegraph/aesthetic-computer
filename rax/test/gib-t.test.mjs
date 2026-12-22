@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gibT, shirtColors, rack } from '../gib-t-product.mjs';
 import { issueGibT, readGibT } from '../gib-t-ticket.mjs';
-import { exhibits, handleColors, pop } from '../gib-showroom.mjs';
+import { exhibits, handleColors, pop, sunglasses } from '../gib-showroom.mjs';
+import { lenses } from '../sunglasses.mjs';
 import { gibDisplay } from '../midlife-view.mjs';
 import { drawHandle, gibHandle } from '../gib-handle.mjs';
 import { tagLayout, tagPosition, sampleRect, price } from '../gib-tag.mjs';
@@ -39,15 +40,18 @@ test('a late palette updates the stand once, even without an impact shot, and cl
   const display=gibDisplay({register(){}});
   const visit=m=>display.hall(1,5,'bowl','water',m);
   const player={handle:member.handle};
-  const frame=visit(player),old=frame.meshes.at(-1);
+  const index=exhibits.find(e=>e.item===handleColors).index;
+  const frame=visit(player),old=frame.meshes[index];
+  const stand=frame.meshes[exhibits.find(e=>e.item===sunglasses).index];
   assert.equal(frame.printable,false);
   assert.equal(frame.handle.text,'@MiXy');
   player.colors=colors;
   assert.equal(visit(player),frame);
   assert.deepEqual(frame.handle,handle);
-  const sign=frame.meshes.at(-1);
+  const sign=frame.meshes[index];
   assert.notEqual(sign,old);
-  assert.equal(visit(structuredClone(member)).meshes.at(-1),sign);
+  assert.equal(visit(structuredClone(member)).meshes[index],sign);
+  assert.equal(frame.meshes[exhibits.find(e=>e.item===sunglasses).index],stand);
   assert.equal(visit(null).handle,null);
   display.clear();
   assert.notEqual(visit(member),frame);
@@ -69,6 +73,7 @@ test('checkout grants track artwork changes without putting the name in a ticket
   assert.equal(grant(),updated);
   assert.ok(!issue().includes(user.handle));
   assert.equal(issueGibT(user,player,'fixture',Date.now(),handleColors.sku),null);
+  assert.equal(issueGibT(user,player,'fixture',Date.now(),sunglasses.sku),null);
 });
 
 test('handle colors advertise and hand off only $8 per month without personal data',()=>{
@@ -76,6 +81,8 @@ test('handle colors advertise and hand off only $8 per month without personal da
   assert.equal(supportLink(),
     'https://aesthetic.computer/support.html?source=handle-colors&amount=8&currency=usd&checkout=1');
   assert.equal(price(pop),'8 bops');
+  assert.equal(price(sunglasses),'16 bops');
+  assert.equal(price(sunglasses,true),'Owned');
   for(const shirt of shirtColors) assert.equal(price(shirt),'$30');
 });
 
@@ -99,7 +106,8 @@ test('each item has only its own options, proof and handoff, with disjoint targe
     const tv=input==='pad',touch=input==='touch';
     const states=[{}];
     if(rack.includes(item)) states.push({proof:true});
-    if(item!==pop) states.push({qr:item===handleColors?subscription:order});
+    const usesBops=item===pop || item===sunglasses;
+    if(!usesBops) states.push({qr:item===handleColors?subscription:order});
     for(const s of states) {
       const tag=tagLayout({item,handle,tv,touch,...s});
       const {targets}=tag;
@@ -117,8 +125,10 @@ test('each item has only its own options, proof and handoff, with disjoint targe
         assert.equal(!!targets.pay,!tv);
       } else {
         assert.equal(!!targets.pop,item===pop);
-        assert.equal(!!targets.scan,item!==pop);
-        assert.equal(!!targets.buy,!tv && item!==pop);
+        assert.equal(!!targets.sunglasses,item===sunglasses);
+        for(const lens of lenses) assert.equal(!!targets[lens.name],item===sunglasses);
+        assert.equal(!!targets.scan,!usesBops);
+        assert.equal(!!targets.buy,!tv && !usesBops);
         assert.equal(!!targets.proof,rack.includes(item));
         for(const id of [...Object.keys(gibT.variants),...shirtColors.map(s=>s.color)])
           assert.equal(!!targets[id],!!item.color);

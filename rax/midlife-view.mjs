@@ -115,7 +115,7 @@ export function gibDisplay(textures) {
       frame.room = room;
       revision++;
     },
-    // Pop and handle colors work even if the camera couldn't get a shot.
+    // Only the shirt needs a picture. Other samples work without a shot.
     hall(seat,life,room,kind,member) {
       if(!frame && (!blanks || blanks.seat!==seat || blanks.life!==life || blanks.room!==room || blanks.kind!==kind))
         blanks=display(null,seat,life,room,kind);

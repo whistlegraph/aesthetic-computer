@@ -8,7 +8,7 @@
 // at a time, and walks.mjs keeps who came for `keepDays` only.
 //
 // One file, <state>/scores.json, written whole and swapped in:
-//   { v: 1, backfilled, aged, people: { <key>: { name, k, d, b, at, first, pad?, rails?, tricks? } }, pops: [<rejoinKey>], medallions: [<rejoinKey>], flowers: { <rejoinKey>: { fought, beaten } } }
+//   { v: 1, backfilled, aged, people: { <key>: { name, k, d, b, at, first, pad?, rails?, tricks? } }, pops: [<rejoinKey>], sunglasses: { <rejoinKey>: lens }, medallions: [<rejoinKey>], flowers: { <rejoinKey>: { fought, beaten } } }
 // A key is a handle in lower case, or `~` and a guest's drone name (no handle
 // holds a `~`). `name` is as shown: `@handle` or the drone's name. `at` is
 // when they were last here. Someone who has only walked about has k 0 and d 0.
@@ -22,6 +22,7 @@ import { rides, rideFor } from './pieces/rail-rules.mjs';
 import { TRICK_GAMES, COUNT_MAX } from './trick-calls.mjs';
 import { FLOWER_COUNT } from './flower-cast.mjs';
 import { games, RULES } from './fair-play.mjs';
+import { lensFor } from './sunglasses.mjs';
 
 const savedRounds = 256;
 const roundId = id => typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id);
@@ -43,6 +44,7 @@ export class ScoreStore {
     this.now = now;
     this.people = Object.create(null);
     this.pops = new Set();
+    this.sunglasses = new Map();
     this.medallions = new Set();
     this.flowers = new Map();
     this.court = new Map();
@@ -78,6 +80,8 @@ export class ScoreStore {
       }
       if (Array.isArray(data?.pops)) for (const id of data.pops)
         if (typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)) this.pops.add(id);
+      for (const [id, lens] of Object.entries(data?.sunglasses || {}))
+        if (/^[a-f0-9]{64}$/.test(id) && lensFor(lens)) this.sunglasses.set(id,lens);
       if (Array.isArray(data?.medallions)) for (const id of data.medallions)
         if (typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)) this.medallions.add(id);
       for (const [id, entry] of Object.entries(data?.flowers || {})) {
@@ -147,6 +151,18 @@ export class ScoreStore {
     this.pops.add(id);
     this.revision++;
     void this.save();
+  }
+  keepSunglasses(id, lens) {
+    if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) || !lensFor(lens) ||
+        this.sunglasses.get(id) === lens) return false;
+    const purchase = !this.sunglasses.has(id);
+    if (purchase && lens === 'off') return false;
+    this.sunglasses.set(id,lens);
+    this.revision++;
+    // Write the purchase immediately. Subsequent lens changes can share
+    // the usual periodic save and shutdown flush.
+    if (purchase) void this.save();
+    return true;
   }
   keepMedallion(id) {
     if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) || this.medallions.has(id)) return false;
@@ -312,7 +328,8 @@ export class ScoreStore {
       const revision = this.revision, path = join(this.directory, 'scores.json');
       await writeFile(path + '.tmp', JSON.stringify({
         v: 1, backfilled: this.backfilled, aged: this.aged, people: this.people,
-        pops: [...this.pops], medallions: [...this.medallions], flowers: Object.fromEntries(this.flowers),
+        pops: [...this.pops], sunglasses: Object.fromEntries(this.sunglasses),
+        medallions: [...this.medallions], flowers: Object.fromEntries(this.flowers),
         court: { rules:RULES, players:Object.fromEntries(this.court), rounds:[...this.rounds] },
       }), { mode: 0o600 });
       await rename(path + '.tmp', path);

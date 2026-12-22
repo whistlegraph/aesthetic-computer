@@ -1,6 +1,7 @@
 import { bellNear, canRing } from './bell-grip.mjs';
 import { approachingEntry, entryGrace, drop as sinkSeconds, falling } from './midlife.mjs';
 import { POP_COST } from './pop.mjs';
+import { SUNGLASSES_COST, lensFor } from './sunglasses.mjs';
 import {droneContact, damagedFlight} from './drone-parts.mjs';
 import { CUT, cutBox, addBox, cutsDone, rebuilt, holeAt } from './cuts.mjs';
 import { TRAINING, TRAINING_GUN, trainingOptions, trainingLoan, trainingWeapon } from './drone-training.mjs';
@@ -366,12 +367,25 @@ export class Match {
 
   trialGuest(seat) { return !!this.seats[seat]?.trial; }
 
-  buyPop(seat, life) {
+  shopper(seat, life) {
     const s = this.seats[seat];
-    if (!s || s.trial || s.player.life !== life || (this.shop ? !s.player.alive : s.player.midlife?.phase !== 'hall') ||
-        s.pop || !(s.bops >= POP_COST)) return false;
+    if (!s || s.trial || s.player.life !== life) return;
+    if (this.shop ? s.player.alive : s.player.midlife?.phase === 'hall') return s;
+  }
+
+  buyPop(seat, life) {
+    const s = this.shopper(seat, life);
+    if (!s || s.pop || !(s.bops >= POP_COST)) return false;
     s.bops -= POP_COST;
     s.pop = true;
+    return true;
+  }
+
+  buySunglasses(seat, life, lens) {
+    const s = this.shopper(seat, life);
+    if (!s || s.sunglasses || !lensFor(lens)?.opacity || !(s.bops >= SUNGLASSES_COST)) return false;
+    s.bops -= SUNGLASSES_COST;
+    s.sunglasses = lens;
     return true;
   }
 
@@ -4305,7 +4319,8 @@ export class Match {
         this.practiceDrone.yaw,'practice-drone',0,1,null,this.practiceDrone.hp,1,this.training?.name,this.practiceDrone.lostFans]}),
       until: this.until,
       winner: this.winner,
-      players: this.seats.map((s,i) => s && { ...s.player, ...(s.pop && {pop:true}), ...(s.medallion && {medallion:true}), wrist:this.hasWrist(i), kills: s.kills || 0, deaths: s.deaths || 0 }),
+      players: this.seats.map((s,i) => s && { ...s.player, ...(s.pop && {pop:true}), ...(s.medallion && {medallion:true}),
+        ...(s.sunglasses && {sunglasses:s.sunglasses}), wrist:this.hasWrist(i), kills: s.kills || 0, deaths: s.deaths || 0 }),
       // [id, x, y, z, yaw, rider seat or -1, ticks since mount or release or -1]
       ...(this.bikes.length ? { bikes: this.bikes.map(b => bikeRow(b, this.tick)) } : {}),
       // 👹 [id, x, y, z, yaw] of each head in the air, and the wave they are. (🩹 One that takes more than one hit carries [kind, stage, age, bite seat or null, hits left, hits it took whole] after: view.mjs bars it.)

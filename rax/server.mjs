@@ -805,8 +805,12 @@ export function createRaxServer({
       room.match.emit('trickcall', call.kind === 'end' ? { ...call, top: scores.trickLeaders(call.game) } : call);
     }
   }
-  const ownsPop = member => scores.pops.has(rejoinKey(member));
-  const ownsMedallion = member => scores.medallions.has(rejoinKey(member));
+  function equip(member,seat) {
+    const id = rejoinKey(member);
+    seat.pop = scores.pops.has(id);
+    seat.medallion = scores.medallions.has(id);
+    seat.sunglasses = scores.sunglasses.get(id);
+  }
   // Only the verified account's screens see its collection. Never take
   // flower numbers or completion claims from a client.
   const flowerId = m => m?.signedIn && m.handle && m.accountId ? rejoinKey(m) : null;
@@ -2438,7 +2442,7 @@ const bowlActions = new Set([
 const courtMessages = new Set([
   'identity','account','account-none','handle-check','pair','seat-active','ping','reticle',
   'input','movement-open','movement-answer','movement-backup','shapes-kept','shapes-lost',
-  'scores','say','court-report','court-standings','linger','rise',...bowlCommands.keys(),
+  'scores','say','court-report','court-standings','linger','rise','wear-sunglasses',...bowlCommands.keys(),
 ]);
 // Public guests can move, drive the RC car, use the Whistlegraph stone and browse the shop.
 // Keep transport, recovery, identity and pairing working on the same wire.
@@ -2459,7 +2463,7 @@ const screenHandle = new Map([
   ['no-paint-press','paint'], ['tower-station','radio'], ['piano-voice','piano'],
 ]);
 const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(),'wings-take','torch-take',
-  'buy-pop','prompt','screen','kidlisp-mod','paint','restore','say','take-drone','drone-training']);
+  'buy-pop','buy-sunglasses','prompt','screen','kidlisp-mod','paint','restore','say','take-drone','drone-training']);
   const sendText = (ws, text, type) => {
     if (ws.readyState !== WebSocket.OPEN) return;
     if (ws.bufferedAmount > 256 * 1024) {
@@ -2632,7 +2636,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
     const openRoom = (key) => {
       if (rooms.has(key)) return rooms.get(key);
       if (rooms.size >= 96) return null;
-      rooms.set(key, new Room(send, { guests, connections, ownsPop, ownsMedallion }));
+      rooms.set(key, new Room(send, { guests, connections, equip }));
       const opened = rooms.get(key);
       opened.key = key;
       opened.match.handleNeeded = seat => {
@@ -3031,7 +3035,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       const leavingSeat = from.match.seats[member.seat];
       if (shop && leavingSeat && !next.hasSpaceFor(member)) return false;
       // Only the bank and best combo travel with the shop visit.
-      // The destination equips Pop from the buyer's permanent record.
+      // The destination equips the buyer's saved accessories.
       const wallet = shop && leavingSeat && {
         bops:leavingSeat.bops || 0, best:leavingSeat.best || 0,
       };
@@ -3458,7 +3462,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         if (screenHandle.has(data?.type)) member.needHandle(screenHandle.get(data.type));
         else if (needsHandle.has(data?.type)) member.needHandle(
           data.type.endsWith('-open') ? 'games' :
-          data.type==='buy-pop' ? 'bops' : data.type==='say' ? 'chat' : 'items');
+          data.type==='buy-pop' || data.type==='buy-sunglasses' ? 'bops' : data.type==='say' ? 'chat' : 'items');
         return;
       }
       // 🛸 A tab's word to an agent flying it, or asking to (agent-lane.mjs).
@@ -4396,6 +4400,23 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
           }
         }
         else send(ws, { type: 'build-result', rid: Builders.rid(data) || undefined, error: 'Spectators cannot build' });
+      }
+      if (data?.type === 'buy-sunglasses' || data?.type === 'wear-sunglasses') {
+        const s = room.match.seats[member.seat];
+        if (!s || data.in !== key || !member.ready || room.clients.get(ws) !== member.seat ||
+            room.handoff || s.trial || s.player.life !== data.life) return;
+        const id = rejoinKey(member);
+        if (!id) return;
+        if (data.type === 'buy-sunglasses') {
+          if (scores.sunglasses.has(id) || !room.match.buySunglasses(member.seat,data.life,data.lens)) return;
+        } else if (!scores.sunglasses.has(id) || !(isBowl(key) || room.match.shop)) return;
+        if (!scores.keepSunglasses(id,data.lens)) return;
+        // Only an owner can change lenses. Reflect the choice on every
+        // seated copy of this identity, including local guest sessions.
+        for (const other of connections)
+          if (other.seat >= 0 && rejoinKey(other) === id)
+            other.room.match.seats[other.seat].sunglasses = data.lens;
+        return;
       }
       if (data?.type === 'buy-pop') {
         const id = rejoinKey(member);
