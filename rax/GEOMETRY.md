@@ -8,10 +8,9 @@
   levels, metres), with `test/lattice.test.mjs`. A cube can be asked for by
   its numbers (`rax.ac/~1,0,-2`), the HUD and `rax.state().cube` say which
   cube you are in. Unregistered cubes still resolve to home.
-- Foundry (`0,0,7`) and Silt (`0,0,-7`) have their own rooms. Their centres
-  are 112 m north and south of Origin. Each cube anchors a larger floor
-  defined in `battlefields.mjs`, 32 m across in Foundry and 36 m in Silt.
-  Drones enter 1 m outside the walls and leave 3 m outside them.
+- Foundry (`0,0,7`), Silt (`0,0,-7`), Fungushead (`0,0,12`) and the Gib Shop
+  (`0,-4,0`) use their cubes as addresses. Each room has its own space.
+  Foundry is 32 m across and Silt is 36 m across.
 - The Dive partition at `-4,0,0` is available with `RAX_DEBUG_REGIONS=cliffs`.
 - Not built: every cube a room, going through a face, levels.
 
@@ -70,14 +69,14 @@ A handle's home becomes a cube it holds, as a floor number is held today.
 
 ## Visibility
 
-Origin and registered partitions share live player positions, spectator drones and
-bullets in flight at 15 Hz when their centres are within the 240 m horizon. A
-new partition gets its position from its cube. The same offset places its
-landmarks and its moving bodies in the observer’s view, including across a
-linked satellite. A flying bullet transfers to the nearest placed room as it
-passes the midpoint. The receiving match resolves collisions in its own coordinates
-and returns the score credit to the shooter. A room with no running match drops
-a round sent to it. The railgun beam resolves in the firing room.
+A public room has its own scenery, players, drones and projectiles. Use a
+stone, a command or a direct address to change rooms. Flying past the former
+coordinates of a room leaves the drone in its current room.
+
+Only a partition marked `linked` in [partitions.mjs](partitions.mjs) shares
+space with Origin. The optional Dive cliffs use this for films and tests.
+Within 240 m, linked rooms share landmarks and live activity. At the midpoint
+a flying round transfers to the nearer room for hit detection and scoring.
 
 ## Moving
 

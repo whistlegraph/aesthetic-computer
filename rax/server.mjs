@@ -2179,7 +2179,15 @@ export function createRaxServer({
         farBallsHeard = { at: Date.now(), balls: m.balls.slice(0, 16).filter((b) => typeof b?.room === 'string' && ['x', 'y', 'z', 'vx', 'vy', 'vz'].every((k) => Number.isFinite(b[k]))) };
         return;
       }
-      if (m?.type === 'credit' && typeof m.room === 'string' && !keptAt(m.room)) { creditHere(m.room, m.seat, m.by); return; }
+      // A peer on the previous build can still have shots and scoring
+      // receipts in flight. Only accept transfers across a live seam.
+      if ((m?.type === 'round' || m?.type === 'credit') && typeof m.room === 'string' && !keptAt(m.room)) {
+        const match = rooms.get(m.room)?.match;
+        if (!match?.routeRound && !match?.open?.length) return;
+        if (m.type === 'credit') creditHere(m.room, m.seat, m.by);
+        else if (!match.routeRound || !m.from?.room || latticeCentre(m.from.room, HOME_ROOM)) match.takeRound(m);
+        return;
+      }
       // 🧱 Building in a room another host keeps, done here (home keeps the store).
       if (m?.type === 'build' && !satellite && typeof m.room === 'string' && keptAt(m.room) === host) { void buildFor(host, m); return; }
       if (satellite && m?.type === 'objects' && typeof m.room === 'string' && !keptAt(m.room)) { store.setMirror(m.room, m.objects); builders.broadcast(m.room); return; }
@@ -2193,8 +2201,6 @@ export function createRaxServer({
           if (member.linkId === m.linkId && ws.readyState === WebSocket.OPEN) return sendText(ws, m.text);
         return;
       }
-      // 🌐 A round in over a seam to a room this host keeps.
-      if (m?.type === 'round' && typeof m.room === 'string' && !keptAt(m.room)) { rooms.get(m.room)?.match.takeRound(m); return; }
       if (m?.type === 'stood' && Array.isArray(m.rooms))
         heard.set(host, { at: Date.now(), rooms: m.rooms.filter((r) => typeof r?.key === 'string' && keptAt(r.key) === host &&
           Array.isArray(r.people) && Array.isArray(r.eyes)).slice(0, 64).map((r) => ({ key: r.key, people: r.people.slice(0, 64), eyes: r.eyes.slice(0, 64),

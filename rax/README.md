@@ -24,7 +24,8 @@ stage guide, controls, agent examples and the retired flying-head scheme.
 On the east bank of Raxbowl, face the green zombie for co-op or the red crosshair for PvP.
 The orange letters read **Foundry** and the blue letters read **Silt**. Sign in with a handle,
 drop anything you're carrying, and click, tap, press **F** or squeeze **RT**. These stones
-work in both bowl modes. Only you change rooms.
+work in both bowl modes. Only you change rooms. The bowl, Foundry, Silt,
+Fungushead and the Gib Shop each keep their own scenery, drones and shots.
 
 To walk straight to a stone, enter `rax foundry-zombies-door`, `rax silt-zombies-door`,
 `rax foundry-door` or `rax silt-door` at the AC prompt.

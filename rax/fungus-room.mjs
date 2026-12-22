@@ -6,8 +6,7 @@
 // boss (enemies.mjs DRAWN_ENEMIES); this is where the head is: what stands
 // round it in the picture, stood up on a floor to be walked among.
 //
-// It is a partition (partitions.mjs): the cube `0,0,12`, twelve cubes north of
-// the origin (192 m: from home a mark on the horizon), reached by its numbers
+// It has its own room (partitions.mjs), reached by its numbers
 // (`rax.ac/~0,0,12`), its words (`~fungushead`, `~fungus`, `~drawings`), or
 // the picture stone in the north bank of the bowl (fungus-stone.mjs). The way
 // home is the paper door in its south wall, behind the arrivals: the white of

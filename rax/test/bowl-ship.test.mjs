@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CFG, HZ, move, slabOf, spawn, STAGE_HALF, SWIM_TICKS } from '../world.mjs';
+import { CFG, HOME_ROOM, HORIZON, HZ, move, slabOf, spawn, STAGE_HALF, SWIM_TICKS } from '../world.mjs';
 import { SHIP_SEA, shipBoxes, seaLegs, voyage, openWater, oceanGrid, surfAt, seaEye, hullRadius, seaCurrent, bowBearing, fromDeck, seaFrame, seaLevel, waterSurface, stabilize, skyFrame, DRAIN_AT, DRAIN_RADIUS, WASH_AT, SEA_PERIOD } from '../bowl-ship.mjs';
 import { Match } from '../match.mjs';
 import { reconcile, movementCorrection } from '../net.mjs';
 import { BowlPaint } from '../bowl-paint.mjs';
 import { BowlDye, drawWaterFire, waveFire, paintWash, poolCover, spindrift, washMist, seaMist, sprayLens, WASH_END } from '../bowl-wash.mjs';
-import { GIB_PARTITION, FOUNDRY, SILT, FUNGUS_PARTITION, inactiveRegion, PARTITIONS } from '../partitions.mjs';
+import { GIB_PARTITION, FOUNDRY, SILT, FUNGUS_PARTITION, inactiveRegion, PARTITIONS,
+  crossing, latticeCentre, roundRouter, sightOffset } from '../partitions.mjs';
+import { middle } from '../lattice.mjs';
 import { newRig, stepRig, standOf } from '../gait.mjs';
 import { footing } from '../skate-bowl.mjs';
 import { WALK, walkBoxes } from '../bowl-walk.mjs';
@@ -106,6 +108,21 @@ test('the offshore fire stays on the water as the bowl turns and heels', () => {
   const next = sample(start+.25);
   assert.ok(first.every((part,i) => part[3] !== next[i][3]), 'only flickering flames');
   assert.deepEqual(sample(start), first);
+});
+
+test('public room addresses do not put scenery, drones or shots in the sea around the bowl', () => {
+  const bowl = latticeCentre(HOME_ROOM, HOME_ROOM);
+  const route = roundRouter(HOME_ROOM, HOME_ROOM, HORIZON);
+  for (const part of [GIB_PARTITION, FOUNDRY, SILT, FUNGUS_PARTITION]) {
+    const at = middle(part.cube), there = latticeCentre(part.key, HOME_ROOM);
+    assert.ok(Math.hypot(at.x, at.y, at.z) < HORIZON, part.name+' is within drawing distance');
+    assert.equal(sightOffset(bowl, there, HORIZON), null, part.name+' seen from the bowl');
+    assert.equal(sightOffset(there, bowl, HORIZON), null, 'bowl seen from '+part.name);
+    assert.equal(crossing(HOME_ROOM, HOME_ROOM, at), null, 'drone entry into '+part.name);
+    assert.equal(crossing(part.key, HOME_ROOM, {x:0, y:5, z:(part.half ?? 8)+4}), null, 'drone exit from '+part.name);
+    assert.equal(route?.(at) ?? null, null, 'outbound shot to '+part.name);
+    assert.equal(roundRouter(part.key, HOME_ROOM, HORIZON), null, 'no shot transfer from '+part.name);
+  }
 });
 
 test('the shop, battlefields and the room of the drawing are public, the cliffs are opt-in and retired room names lead home', () => {

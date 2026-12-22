@@ -1,6 +1,5 @@
 // The two yards use the physics solids for every floor, riser and wall.
-// Small fittings are drawn on the faces. Only the main masses travel as
-// far as Origin, where each partition is a landmark on the horizon.
+// The distant model omits the small fittings drawn on the faces.
 import { model, tint } from './paint.mjs';
 import { keyOf } from './texture-keys.mjs';
 import { FOUNDRY } from './partitions.mjs';

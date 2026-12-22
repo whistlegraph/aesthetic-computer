@@ -140,8 +140,7 @@ function silt({block, stairs, start, arches}) {
   start(-11.9,-7.5,3,42); start(11.9,7.5,3,222);
 }
 
-// Co-op games have their own clocks and sockets. Only the public PvP
-// partitions exchange rounds and pass drones over the lattice boundary.
+// Each co-op game has its own clock and socket, separate from PvP and the bowl.
 export const zombieField = room => room === 'foundry-zombies' ? FOUNDRY : room === 'silt-zombies' ? SILT : null;
 export function fieldWord(room) {
   return zombieField(room) ? room : battlefield(room)?.name;

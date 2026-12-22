@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FOUNDRY, SILT, PARTITIONS, clearOfOrigin, crossing, roundRouter } from '../partitions.mjs';
-import { middle } from '../lattice.mjs';
+import { FOUNDRY, SILT, PARTITIONS, clearOfOrigin } from '../partitions.mjs';
 import { battlefield, fieldSpawn, FOUNDRY_MAT } from '../battlefields.mjs';
 import { fieldModel, foundryBed } from '../battlefield-art.mjs';
-import { CFG, HOME_ROOM, HORIZON, HZ, MAX_PLAYERS, halfOf, move, placeFor, roofBoxes,
+import { CFG, HZ, MAX_PLAYERS, halfOf, move, placeFor, roofBoxes,
   spawn, surfaceHit, worldPlace } from '../world.mjs';
 import { Trampoline } from '../trampoline.mjs';
 import { Match } from '../match.mjs';
@@ -41,7 +40,7 @@ function walk(field, x, z, floor, yaw, ticks, control = () => ({fwd:1}), bed) {
 
 for (const part of [FOUNDRY,SILT]) {
   const field = battlefield(part.key), name = part.name;
-  test(name+' has a named and numbered address and a continuous edge for drones and rounds', () => {
+  test(name+' keeps its named and numbered entrances and local collision geometry', () => {
     assert.ok(PARTITIONS.includes(part) && clearOfOrigin(part.cube));
     for (const address of [part.name,part.key,part.address]) {
       assert.equal(placeFor(address,true),part.key);
@@ -50,15 +49,6 @@ for (const part of [FOUNDRY,SILT]) {
     assert.equal(worldPlace(part.key),false);
     assert.equal(halfOf(part.key),part.half);
     assert.equal(roofBoxes(part.half,part.key),field.boxes);
-    const {z} = middle(part.cube);
-    const here = {x:part.half+.5,y:5,z:0};
-    assert.deepEqual(crossing(HOME_ROOM,HOME_ROOM,{...here,z}), {to:part.key,at:here});
-    assert.equal(crossing(part.key,HOME_ROOM,here),null);
-    const out = {...here,x:part.half+4};
-    assert.deepEqual(crossing(part.key,HOME_ROOM,out), {to:HOME_ROOM,at:{...out,z}});
-    const route = roundRouter(HOME_ROOM,HOME_ROOM,HORIZON);
-    assert.equal(route({x:0,y:4,z:z*.4}),null);
-    assert.equal(route({x:0,y:4,z:z*.6}).to,part.key);
   });
 
   test(name+' has a stable, armed start for every seat and respawns on the right storey', () => {

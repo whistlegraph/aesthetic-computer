@@ -128,6 +128,51 @@ test('someone in the plaza sees someone in the block kept on the other host, acr
   assert.ok(Math.abs(here[3] + 10) < 0.3, `and the reverse (x ${here[3]})`);
 });
 
+for (const linked of [false, true]) {
+  test(`the bowl and Foundry keep players, drones and shots local (${linked ? 'two hosts' : 'one host'})`, async t => {
+    const foundry = partitionKey('foundry');
+    const { home, sat, connect, bodyOf } = await twoHosts(t, { satelliteRoom: foundry, oneRoom: !linked });
+    const other = linked ? sat : home, host = linked ? 'sat.test' : 'home.test';
+    const origin = await connect('home.test', HOME_ROOM, 'walker-token');
+    const field = await connect(host, foundry, 'other-token');
+    await wait(() => bodyOf(home, HOME_ROOM, 'walker') && bodyOf(other, foundry, 'other'), 'both players seated');
+    const localEye = await connect('home.test', HOME_ROOM, '', { watch: '1' });
+    const fieldEye = await connect(host, foundry, '', { watch: '1' });
+    const frames = client => client.messages.filter(m => m.type === 'beyond');
+    const matches = [home.rooms.get(HOME_ROOM).match, other.rooms.get(foundry).match];
+    for (const match of matches) match.takeRound({ x: 0, y: 14, z: 0, vx: 0, vy: 0, vz: 2 });
+    const look = () => {
+      for (const c of [localEye,fieldEye]) c.say({ type:'look', x:1, y:9, z:2, yaw:0, pitch:0 });
+    };
+    const timer = setInterval(look, 100);
+    t.after(() => clearInterval(timer));
+    look();
+    await wait(() => [origin,field].every(c => frames(c).filter(f => f.drones.length).length >= 5), 'live local drone updates');
+    for (const [client, key] of [[origin,HOME_ROOM], [field,foundry]]) {
+      for (const frame of frames(client)) {
+        assert.deepEqual(frame.people, []);
+        assert.deepEqual(frame.shots ?? [], []);
+        assert.ok(frame.drones.every(d => d[8] === key));
+      }
+    }
+    for (const match of matches) assert.equal(match.nearOpponent, false);
+    if (linked) {
+      // A peer still running the previous build can have a transfer in flight.
+      const source = matches[0], target = matches[1], tick = target.tick;
+      source.outbound.push({ place:{ to:foundry, x:0, y:0, z:112 },
+        x:0, y:14, z:112, vx:2, vy:0, vz:0, by:'@walker', from:{ seat:0 } });
+      target.outbound.push({ place:{ to:HOME_ROOM, x:0, y:0, z:-112 },
+        x:0, y:14, z:-112, vx:2, vy:0, vz:0, by:'@other', from:{ seat:0 } });
+      const before = bodyOf(other, foundry, 'other').score;
+      source.credits.push({ from:{ room:foundry, seat:bodyOf(other, foundry, 'other').seat }, by:'@other' });
+      await wait(() => target.tick >= tick+15 && !source.outbound.length && !target.outbound.length, 'peers processed the transfers');
+      assert.equal(bodyOf(other, foundry, 'other').score, before);
+      assert.ok(!target.bullets.some(b => b.from?.room === HOME_ROOM), 'discard a shot from the old boundary');
+      assert.ok(!source.bullets.some(b => b.from?.room === foundry), 'discard the return shot');
+    }
+  });
+}
+
 test('placed rooms share moving bodies and rounds in world coordinates across hosts', async (t) => {
   const cliff = partitionKey('dive');
   const { home, sat, connect, bodyOf } = await twoHosts(t, { satelliteRoom: cliff });
