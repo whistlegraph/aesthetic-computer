@@ -3294,7 +3294,7 @@ export class Match {
       )
         shots.push(s);
     }
-    if (course && this.rc) this.rc.step(this.seats,this.tick,course);
+    if (course && this.rc) this.rc.step(this.seats,this.tick,course,this.onLap);
     this.duel.step(this);
     this.obby?.step(this);
     if (this.obby?.summitAt === this.tick) {

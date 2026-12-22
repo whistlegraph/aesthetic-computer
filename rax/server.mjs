@@ -843,7 +843,7 @@ export function createRaxServer({
   const store = new ObjectStore(stateDir),
     geography = new GeographyStore(stateDir), // 🗺️ who lives where (GEOGRAPHY.md)
     tower = new TowerStore(stateDir), // 🏢 who holds which floor (tower.mjs)
-    loaded = Promise.all([paintWall.load(),Promise.all([paintStore.load(),platformStore.load()]), store.load(), geography.load(), tower.load(), scores.load(), readFile(resolve(here, '../system/public/.commit-ref'), 'utf8')
+    loaded = Promise.all([paintWall.load(),paintStore.load().then(() => paintHistory.resume(paintStore.map)), platformStore.load(), store.load(), geography.load(), tower.load(), scores.load(), readFile(resolve(here, '../system/public/.commit-ref'), 'utf8')
       .then((r) => { diagnostics.setRevision(r.trim()); stallRevision = r.trim().slice(0, 10); }).catch(() => {})]);
   // The pool and rooftop remember separate stations, including an explicit Off.
   const stationKey = BARE_STAGE ? 'poolStation' : 'towerStation';
@@ -3930,6 +3930,11 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
           const rows = scores.standings(id, game ? 3 : 1);
           return rows.length ? [games[id] + ' ' + rows.map(([name,n]) => name + ' ' + n).join(', ')] : [];
         });
+        if (room.match.focusedBowl) {
+          const laps=scores.fastest().map(([handle,ticks])=>handle+' '+(ticks/HZ).toFixed(2)+'s');
+          if (laps.length) leaders.unshift('RC '+laps.join(', '));
+          else if (!leaders.length) return reply('Pass all six gates and cross your first one again to set a lap');
+        }
         return reply(leaders.join(' · ') || 'No verified wins yet');
       }
       if (data?.type === 'say' && data.voice === true && (!member.micGrant || !microphoneAllowed(member))) return;
@@ -4455,7 +4460,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       // Where a screen asked for at (x, z) stands: in the room, and never on the car, in its shaft or across its door.
       const screenAt = (d) => {
         if (bowlWork) {
-          const yaw=Number.isFinite(d.yaw) ? d.yaw : labPose.yaw, a=yaw*Math.PI/180;
+          const yaw=(Number.isFinite(d.yaw) ? d.yaw : labPose.yaw)%360, a=yaw*Math.PI/180;
           const x=labPose.x+3.5*Math.sin(a), z=labPose.z+3.5*Math.cos(a);
           const r=Math.hypot(x,z), k=clamp(r,2.4,12.8)/(r||1);
           return {x:x*k,z:r ? z*k : 2.4,yaw};

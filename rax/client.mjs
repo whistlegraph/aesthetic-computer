@@ -157,7 +157,7 @@ import { tapeDots, tapePlan, wristPiece, wristPointer, wristApps, wristRadioRows
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { contactLevelAt, feetWet } from './water-motion.mjs';
-import { surfAt, waterSurface, deckWaterLevel, voyage } from './bowl-ship.mjs';
+import { surfAt, waterSurface, bowlBuildHeight, voyage } from './bowl-ship.mjs';
 import { nearbyRemote, unpackCar, driveCar } from './rc-cars.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { JUNGLE_ROOM, JUNGLE_DOOR, inDoor, inHole } from './jungle.mjs'; // 🌴 the mission behind the door in the bowl's wall
@@ -1241,7 +1241,7 @@ const roofNow = () => { try { return roofOf(towerTop) || 33; } catch { return 33
 function sightsNow() {
   const out = [];
   for (const p of yardPanels) if (p.label && !p.hidden) out.push({ x: p.x, y: p.y, z: p.z, r: Math.max(p.w, p.h) / 2 });
-  for (const s of screens) out.push({ x: s.x, y: 1.5, z: s.z, r: 2 });
+  for (const s of screens) out.push({ x: s.x, y: (s.y || 0) + 1.525, z: s.z, r: 2 });
   for (const o of objects) if (!o.item && Number.isFinite(o.x)) out.push({ x: o.x, y: 1, z: o.z, r: 1 });
   (snapshot?.players || []).forEach((p, i) => {
     if (p) out.push({ x: p.x, y: p.y + 1.2, z: p.z, r: 1, at: () => { const q = snapshot?.players?.[i]; return q ? { x: q.x, y: q.y + 1.2, z: q.z } : null; } });
@@ -3113,7 +3113,7 @@ function spotOf(id) {
   const w = walls.find((x) => `wall:${x.code}` === id);
   if (w) return w.face === 'north' ? { x: 0, y: 10, z: SCREEN } : { x: -SCREEN, y: 10, z: 0 };
   const s = screens.find((x) => `screen:${x.id}` === id);
-  if (s) return { x: s.x, y: 1.5, z: s.z };
+  if (s) return { x: s.x, y: (s.y || 0) + 1.525, z: s.z };
   const panel = panelOf(id);
   if (panel) return { x: panel.x, y: panel.y, z: panel.z };
   const far = farThings.get(id)?.box;
@@ -3193,7 +3193,7 @@ let dock = null,
   whirr = { lens: 0, travel: 0, turn: 0 }; // what the servos were last asked for (raxDebug)
 const faceOf = (id) => {
   const s = screens.find((x) => `screen:${x.id}` === id);
-  if (s) return { x: s.x, y: 1.525, z: s.z, yaw: s.yaw || 0, w: 4, h: 2.25, cols: 160, rows: 90, fw: 4.3, fh: 2.55 }; // (fw, fh: its casing, view.mjs standingFrame: what must clear the HUD when gone in to)
+  if (s) return { x: s.x, y: (s.y || 0) + 1.525, z: s.z, yaw: s.yaw || 0, w: 4, h: 2.25, cols: 160, rows: 90, fw: 4.3, fh: 2.55 }; // (fw, fh: its casing, view.mjs standingFrame: what must clear the HUD when gone in to)
   const wall = walls.find((w) => `wall:${w.code}` === id);
   if (wall) {
     const north = wall.face === 'north', d = SCREEN - 0.03, h = 32 * wall.height / wall.width;
@@ -3433,7 +3433,12 @@ function moveTargetCursor(elapsed) {
 function carry(elapsed, now, turned) {
   const dt = Math.min(0.1, Math.max(0, elapsed));
   let heard = { lens: 0, travel: 0, turn: 0 };
-  if (dock && !faceOf(dock.id)) selectTarget(null); // (the screen itself went)
+  const faceNow = dock && faceOf(dock.id);
+  if (dock && !faceNow) selectTarget(null); // (the screen itself went)
+  if (faceNow && dock.id.startsWith('screen:')) {
+    dock.to.y += faceNow.y - dock.face.y;
+    dock.face = faceNow;
+  }
   if (dock) {
     const was = dock.eye;
     dock.t = clamp(dock.t + (dock.way * dt) / (dock.way > 0 ? dock.seconds : dock.seconds * 0.8), 0, 1);
@@ -3961,7 +3966,7 @@ const agentSurface = createAgentSurface({
              {id:'rocket-rack',name:'Rocket Fight panel',x:ROCKET_BUTTON.x,y:ROCKET_BUTTON.y+.25,z:ROCKET_BUTTON.z}].filter(Boolean) : [],
         (snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
       screens: [
-        ...screens.map((s) => ({ id: `screen:${s.id}`, x: s.x, z: s.z, name: `the screen showing $${s.code}` })),
+        ...screens.map((s) => ({ id: `screen:${s.id}`, x: s.x, y: (s.y || 0) + 1.525, z: s.z, name: `the screen showing $${s.code}` })),
         ...panels.list.filter((p) => !p.hidden && p.label).map(p => p===paintWall.panel
           ? {id:p.id,name:'No Paint wall',x:p.x,y:p.y,z:p.z}
           : {id:`panel:${p.id}`,x:p.x,z:p.z,name:`${p.label}, a piece to step into`}),
@@ -5990,6 +5995,7 @@ function pickRadial(index) {
     prompt.text=chosen.startsWith('$') ? chosen : '$';
     prompt.cursor=prompt.text.length;
     if (chosen.startsWith('$')) submitPrompt(false);
+    else if (pointerSource==='touch') raiseSoftKeys();
     return;
   }
   if (!radial.pick(index)) return;
@@ -6023,6 +6029,18 @@ function touchRing() {
     height = canvas.clientHeight;
   const { cy, r } = ringGeometry(width, height);
   return { cx: width / 2, cy: height / 2 - cy, r };
+}
+function pointRing(x,y,choose=false) {
+  const ring = touchRing(), dx = (x-ring.cx)/ring.r, dy = (ring.cy-y)/ring.r;
+  const d = Math.hypot(dx,dy), before = radial.selected;
+  if (d < .4 || d >= 1.6) radial.selected = -1;
+  else radial.point(dx,dy,0);
+  if (choose) {
+    if (d < .4) {
+      if (!submitPrompt(false)) sfx.refuse();
+    } else if (radial.selected>=0) pickRadial(radial.selected);
+    else backRadial();
+  } else if (before!==radial.selected && radial.selected>=0) sfx.ringMove(radial.selected);
 }
 const touchy = (e) => e.pointerType === 'touch' || e.pointerType === 'pen' ||
   (freeCursor && e.pointerType === 'mouse');
@@ -6525,6 +6543,14 @@ function trackScreenFinger(e, lift = false) {
 }
 canvas.addEventListener('pointerdown', (e) => {
   if (e.isPrimary && e.button === 0) sightClick = false;
+  if (radial.open && radial.bowl && e.isPrimary && e.button===0) {
+    // Keep the gesture for a phone that needs its keyboard at “type $code”.
+    e.preventDefault();
+    sightClick=true;
+    useControls(e.pointerType==='mouse' ? 'mouse' : 'touch');
+    pointRing(e.offsetX,e.offsetY,true);
+    return;
+  }
   if (handleCue.opening) {
     e.preventDefault();
     sightClick = true;
@@ -6711,6 +6737,11 @@ canvas.addEventListener('pointerdown', (e) => {
   if (first) void capture();
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (radial.open && radial.bowl && e.pointerType==='mouse') {
+    useControls('mouse');
+    pointRing(e.offsetX,e.offsetY);
+    return;
+  }
   if (capDrag?.id === e.pointerId) {
     const x=e.clientX-capDrag.x, y=capDrag.y-e.clientY;
     if (canSpray() && Math.max(Math.abs(x),Math.abs(y))>=36) {
@@ -7214,6 +7245,26 @@ document.addEventListener('keydown', (e) => {
       else toggleWristPage();
     }
     return;
+  }
+  if (radial.open && radial.bowl && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) {
+      e.preventDefault();
+      const n=radial.items.length, i=radial.selected;
+      radial.selected = i<0 ? (e.code==='ArrowDown'? Math.floor(n/2) : 0)
+        : (i+n+(['ArrowLeft','ArrowUp'].includes(e.code)?-1:1))%n;
+      sfx.ringMove(radial.selected);
+      return;
+    }
+    if (enter && !e.repeat && radial.selected>=0) {
+      e.preventDefault();
+      pickRadial(radial.selected);
+      return;
+    }
+    if (e.code==='Backspace') {
+      e.preventDefault();
+      if (!e.repeat) backRadial();
+      return;
+    }
   }
   const dollar = e.key === '$' && !prompt.open;
   if (!e.repeat && dollar) {
@@ -8984,6 +9035,9 @@ function step(now, xr) {
   const asleep = !padFocused && !document.hidden && sheetOpen && !touch.active && !COARSE && !xr;
   const elapsed = Math.max(0, (now - last) / 1000);
   const worldClock = roomUTC(now);
+  // Resolve the art, the eye inside it and its hit box on the same tide.
+  const ocean = platformSlab()?.ship && voyage(worldClock/1000,focusedBowl());
+  if (ocean) for (const s of screens) s.y = bowlBuildHeight(ocean,s.x,s.z);
   if (!recovery.down && release.reloadAt && (!release.pushed || parked || ws?.readyState === WebSocket.OPEN) &&
       release.due(worldClock, playingThroughUpdate()) && release.take() && (leavingFor = 'release')) {
     keepLook();
@@ -9391,16 +9445,7 @@ function step(now, xr) {
       else if (!holding() && snapshot?.headsRound && !snapshot.headsRound.result) tapOrder(event.x,event.y,now,true);
     }
     if (event.type === 'tap' && radial.open && event.menu) {
-      const ring = touchRing();
-      const x = (event.x - ring.cx) / ring.r,
-        y = (ring.cy - event.y) / ring.r,
-        d = Math.hypot(x, y);
-      if (d < 0.4) {
-        if (!submitPrompt(false)) sfx.refuse();
-      } else if (d < 1.6) {
-        radial.point(x, y, 0);
-        pickRadial(radial.selected);
-      } else backRadial();
+      pointRing(event.x,event.y,true);
     }
   }
   if (gamepad.cancel && !radial.open && !typing() && !chalkMode && !dock && !deckOut() && !lockOn &&
@@ -9503,7 +9548,7 @@ function step(now, xr) {
   if (radial.open) {
     const left = Math.hypot(gamepad.right, gamepad.fwd),
       right = Math.hypot(gamepad.lookX, gamepad.lookY);
-    if (controller.id) {
+    if (controller.id && (pointerSource==='pad' || Math.max(left,right)>.5)) {
       const before = radial.selected;
       if (controller.layout !== 'standard') radial.point(gamepad.lookX || gamepad.right, gamepad.fwd || -gamepad.lookY); // (a pad with no sticks: its d-pad is half of each)
       else if (left >= right) radial.point(gamepad.right, gamepad.fwd);
@@ -9821,6 +9866,7 @@ function step(now, xr) {
   {
     const heard = carry(elapsed, now, Math.abs(((yaw - yawBefore + 540) % 360) - 180) + Math.abs(pitch - pitchBefore));
     sfx.servo(Math.max(heard.lens, focusStep(elapsed)), heard.travel, heard.turn);
+    sfx.rcMotor(!replay && player?.rcDrive ? rcCars()?.[player.remote] : null,now);
     whirr = heard;
   }
   if (elapsed > 0.25) presentation.reset(player);
@@ -9882,12 +9928,6 @@ function step(now, xr) {
   if (walker >= 0 && walker !== ghostOf) {
     hopping = guestPose && !reducedMotion.matches ? { from: guestPose, at: now } : null;
     ghostOf = walker;
-  }
-  const ocean = platformSlab()?.ship && voyage(worldClock/1000,focusedBowl());
-  // Keep the art and the pointer hit box together on the same floating base.
-  if (ocean && screens.length) for (const s of screens) {
-    const bed = Math.hypot(s.x,s.z)>WALK.inner ? WALK.y : bowlHeight(s.x,s.z,WALK.inner);
-    s.y = Math.max(bed,deckWaterLevel(ocean,s.x,s.z)-.15);
   }
   // Keep the code alive behind the film. Give it a full interval on screen
   // after any input, pairing request, change of viewer or render stall.
@@ -11561,6 +11601,8 @@ function step(now, xr) {
     radial: radial.open
       ? {
           items: radial.items,
+          bowl: radial.bowl,
+          kidlisp: radial.offline || radial.category==='kidlisp',
           selected: radial.selected,
           title: radial.title,
           ready: !!prompt.text.trim(),

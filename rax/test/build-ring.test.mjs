@@ -230,3 +230,20 @@ test('a 200 CSS pixel swipe turns 90 degrees, then stops without a tap or a run'
   assert.equal(pad.state().look, null);
   assert.deepEqual(pad.sample(390, 844, HOLD_MS + 40).events, []);
 });
+
+test('the bowl offers KidLisp first and keeps code entry without a builder', () => {
+  const r = new Radial();
+  r.begin(null,true);
+  assert.equal(r.items[0],'kidlisp');
+  assert.ok(r.items.includes('building'));
+  assert.ok(!r.items.some(x=>['shoot','throw','poke'].includes(x)));
+  assert.ok(r.pick(0));
+  const choices = r.items;
+  assert.ok(choices.includes('type $code') && choices.includes('$berz'));
+  r.begin(null,true,true);
+  assert.deepEqual(r.items,choices);
+  assert.equal(r.title,'KIDLISP');
+  r.close();
+  r.begin();
+  assert.deepEqual(r.items,CATEGORIES);
+});

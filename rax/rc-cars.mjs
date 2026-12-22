@@ -63,7 +63,8 @@ export function driveCar(car,cmd,course) {
     car.cool=36;
   }
   car.cool=Math.max(0,car.cool-1);
-  car.boost=!!(cmd?.buttons&2) && car.charge>.012;
+  // A held trigger needs a short recharge after it empties the battery.
+  car.boost=!!(cmd?.buttons&2) && car.charge>(car.boost ? .012 : .18);
   car.charge=clamp(car.charge+dt*(car.boost?-.54:.15),0,1);
   const reversing=car.vx*Math.sin(car.yaw)+car.vz*Math.cos(car.yaw)<-1;
   const turn=(contact?2.92:1.78)*(1-.37*Math.min(1,speed/16));
@@ -177,7 +178,7 @@ export class RemoteRace {
         jumpPressed:cmd.jumpPressed || car.input?.jumpPressed,until:tick+10};
     }
   }
-  step(seats,tick,course) {
+  step(seats,tick,course,onLap) {
     for (const [seat,car] of this.owners) {
       const p=seat.player, left=seats[car.owner]!==seat;
       if (left || !p.alive || p.seaTicks || p.remote!==car.id || p.midlife || p.skyEntry || p.pole)
@@ -190,7 +191,10 @@ export class RemoteRace {
       driveCar(car,input,course);
       if (input) input.jumpPressed=false;
       if (active) crossGate(car,x,z,tick);
-      if (car.laps>laps) this.times.set(seat,car.best);
+      if (car.laps>laps) {
+        this.times.set(seat,car.best);
+        onLap?.(car.owner,car.last);
+      }
     }
     for (let i=1;i<this.cars.length;i++) for (let j=0;j<i;j++) collide(this.cars[i],this.cars[j]);
   }

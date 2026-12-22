@@ -1,4 +1,5 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { bowlBuildHeight, voyage } from './bowl-ship.mjs';
 import { buildReason } from './diagnostics.mjs';
 import {
   geometry,
@@ -189,6 +190,7 @@ export class Builders {
           version: j.baseVersion + 1,
           x: j.x,
           z: j.z,
+          ...(j.y !== undefined && {y:j.y}),
           startedAt: j.startedAt,
           phase: j.phase || 'connecting',
           code: j.code || '',
@@ -244,7 +246,7 @@ export class Builders {
         x: Math.round(player.x + Math.sin(yaw) * 4), z: Math.round(player.z + Math.cos(yaw) * 4),
       };
       // (An item called in from elsewhere is fitted to the hand, as a typed one is.)
-      const shape = fetched && !wearable ? asItem(geometry(entry.geometry), entry.item) : geometry(entry.geometry);
+      const shape = fetched && !wearable && !bowlBuild ? asItem(geometry(entry.geometry), entry.item) : geometry(entry.geometry);
       const committed = await this.store.commit(job, shape, () => this.place(job, shape));
       await this.store.setCode(room, committed.id, committed.version, code);
       this.send(client, { type: 'build-result', id: job.id, rid, objectId: committed.id, version: committed.version });
@@ -732,15 +734,18 @@ export class Builders {
     return moved;
   }
   place(job, shape) {
-    if (job.bay !== undefined || job.y !== undefined) return shape; // 🤖 (on a bay it stands where it was asked: the lab's floor is not the roof's court)
+    if (job.bay !== undefined || (job.y !== undefined && !job.bowlBuild)) return shape; // 🤖 (on a bay it stands where it was asked: the lab's floor is not the roof's court)
     const players =
       this.rooms
         .get(job.room)
         ?.match.seats.filter(Boolean)
         .map((s) => bodyBox(s.player)) || [];
     const half = halfOf(job.room);
+    const match = this.rooms.get(job.room)?.match;
+    const course = job.bowlBuild && voyage((match?.now?.() ?? Date.now())/1000,match?.focusedBowl);
     const occupied = [
       ...wallsOf(half),
+      ...(course ? [{xMin:-1,xMax:1,yMin:0,yMax:22,zMin:-1,zMax:1}] : []),
       ...envelope(
         this.store.objects(job.room).filter((o) => o.id !== job.objectId),
       ),
@@ -766,7 +771,9 @@ export class Builders {
     for (const k of scalable ? [1, 0.85, 0.7, 0.55, 0.4] : [1]) {
       const sized = k === 1 ? shape : scaleShape(shape, k);
       for (const [x, z] of positions) {
-        const boxes = envelope([{ x, z, geometry: sized }]);
+        if (course && (Math.hypot(x,z) < 1.7 || Math.hypot(x,z) > 12.8)) continue;
+        const y = course ? bowlBuildHeight(course,x,z) : undefined;
+        const boxes = envelope([{ x, y, z, geometry: sized }]);
         if (
           boxes.some(
             (b) => b.xMin < -half + 1 || b.xMax > half - 1 || b.zMin < -half + 1 || b.zMax > half - 1,
@@ -780,18 +787,21 @@ export class Builders {
         if (overlap < 1e-6) {
           job.x = x;
           job.z = z;
+          if (course) job.y = y;
           return sized;
         }
-        if (!best || overlap < best.overlap) best = { overlap, x, z, sized };
+        if (!best || overlap < best.overlap) best = { overlap, x, y, z, sized };
       }
     }
     if (best) {
       job.x = best.x;
       job.z = best.z;
+      if (course) job.y = best.y;
       return best.sized;
     }
     job.x = 0;
-    job.z = 0;
+    job.z = course ? 4 : 0;
+    if (course) job.y = bowlBuildHeight(course,job.x,job.z);
     return shape;
   }
   close() {

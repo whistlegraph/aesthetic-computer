@@ -71,7 +71,8 @@ export class ScoreStore {
             const n = row.wins?.[game];
             if (Number.isSafeInteger(n) && n > 0) wins[game] = n;
           }
-          this.court.set(id, {handle:row.handle, wins});
+          const lap=Number.isSafeInteger(row.lap) && row.lap>0 ? row.lap : null;
+          this.court.set(id, {handle:row.handle, wins,...(lap && {lap})});
         }
       }
       if (Array.isArray(data?.pops)) for (const id of data.pops)
@@ -112,11 +113,24 @@ export class ScoreStore {
     for (const {id, handle} of players) {
       const wins = this.court.get(id)?.wins || {};
       wins[game] = (wins[game] || 0) + 1;
-      this.court.set(id, {handle, wins});
+      this.court.set(id, {...this.court.get(id),handle, wins});
     }
     this.revision++;
     void this.save();
     return true;
+  }
+  recordLap(id,handle,ticks) {
+    if (!/^[a-f0-9]{64}$/.test(id) || !HANDLE.test(handle || '') || !Number.isSafeInteger(ticks) || ticks<=0) return false;
+    const player=this.court.get(id) || {wins:{}};
+    if (player.lap && player.lap<=ticks) return false;
+    this.court.set(id,{...player,handle,lap:ticks});
+    this.revision++;
+    void this.save();
+    return true;
+  }
+  fastest(limit=3) {
+    return [...this.court.values()].filter(p=>p.lap)
+      .map(p=>['@'+p.handle,p.lap]).sort((a,b)=>a[1]-b[1] || a[0].localeCompare(b[0])).slice(0,limit);
   }
   standings(game, limit = 5) {
     if (!Object.hasOwn(games, game)) return [];

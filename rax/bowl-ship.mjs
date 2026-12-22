@@ -222,6 +222,13 @@ export function frontHeight(t, along, h, fill) {
   return wet*(Math.max(fill,film)+crest+spill)+(1-wet)*(h-.075);
 }
 
+// Float a screen just into the surface. A solid build anchors at this
+// height when it is placed so its collision boxes stay still as the ship rolls.
+export function bowlBuildHeight(course,x,z) {
+  const bed = Math.hypot(x,z) >= WALK.inner ? WALK.y : bowlHeight(x,z,WALK.inner);
+  return Math.max(bed,deckWaterLevel(course,x,z)-.15);
+}
+
 export function deckWaterLevel(course,x,z) {
   if (course.wash.pool) return bowlSurface(course.wash,x,z);
   const {age,angle} = course.wash;

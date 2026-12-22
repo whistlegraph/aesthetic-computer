@@ -1,0 +1,37 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {BowlPaint} from '../bowl-paint.mjs';
+import {BowlHistory} from '../bowl-history.mjs';
+
+test('the film samples changed paint, resumes without duplicate frames and retains the wipes',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'rax-paint-samples-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const history=new BowlHistory(dir), map=new BowlPaint();
+  const start=Date.UTC(2026,11,14);
+  const ink=color=>map.line({x:0,z:.5},{x:1,z:1},.5,color,255);
+  await history.capture(map,'sample',start);
+  assert.deepEqual(await history.list(),[]);
+  ink(0x2266ff);
+  await history.resume(map);
+  await history.capture(map,'sample',start);
+  ink(0xff7700);
+  await history.capture(map,'sample',start+14000);
+  assert.equal((await history.list()).length,1);
+  await history.capture(map,'sample',start+15000);
+  await history.capture(map,'sample',start+35000);
+  const second=new BowlHistory(dir);
+  await second.resume(map);
+  await second.capture(map,'sample',start+45000);
+  const names=await second.list();
+  assert.equal(names.length,2);
+  assert.notDeepEqual(await second.read(names[0]),await second.read(names[1]));
+  assert.equal(second.read('../'+names[0]),null);
+  const before=second.capture(map,'before',start+46000);
+  map.clear();
+  await Promise.all([before,second.capture(map,'clear',start+46001)]);
+  await second.trim(0);
+  assert.deepEqual((await second.list()).map(n=>n.slice(14)),['before.webp','clear.webp']);
+});

@@ -21,6 +21,12 @@ export class BowlHistory {
     this.sweepAt = 0;
   }
 
+  async resume(map) {
+    // An unchanged checkpoint is already represented. A first installation
+    // with a painted surface starts the film on the next ordinary sample.
+    if (!map.tiles.size || (await this.list()).length) this.last = map.revision;
+  }
+
   async list() {
     if (!this.dir) return [];
     const names = await readdir(this.dir).catch(e => { if (e.code === 'ENOENT') return []; throw e; });

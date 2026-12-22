@@ -6322,7 +6322,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rcLens=rcCamera.replayCamera({...race.shot,look:{dof:0,bend:0}},16/9+(aspect-16/9)*t,1.2,backend!=='canvas2d');
           rcCamera.replaySky(roomSky);
         }
-        if (race) rcView.drawFleet(draw,race,course,players,now,seat,third,!!reducedMotion?.matches);
+        if (race && !docked) rcView.drawFleet(draw,race,course,players,now,seat,third,!!reducedMotion?.matches);
         draw(floor);
         rimCasts = casting && bowl && half === STAGE_HALF;
         if (bowl && ship && focusedBowl) drawPole(draw,eye,course,windSeconds,!!reducedMotion?.matches,weather,players,me,seat);
@@ -7266,15 +7266,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         };
         previewModels.set(job.id, preview);
       }
-      draw(preview.model, job.x, 0, job.z);
+      draw(preview.model, job.x, job.y || 0, job.z);
       const parts = job.preview?.boxes || [];
       const seen = partCounts.get(job.id) ?? 0;
-      for (const b of parts.slice(seen)) burst(job.x + b.x, b.y + b.h / 2, job.z + b.z);
+      for (const b of parts.slice(seen)) burst(job.x + b.x, (job.y || 0) + b.y + b.h / 2, job.z + b.z);
       partCounts.set(job.id, Math.max(seen, parts.length));
       // The object itself, solid, growing as Aesel writes it, with its tree.
       if (job.preview?.format === OBJECT_FORMAT) {
         try {
-          draw(filmSource(job.preview, worldTime), job.x, 0, job.z);
+          draw(filmSource(job.preview, worldTime), job.x, job.y || 0, job.z);
           // The code tree stays out of the room (2026-11-03): the $code tag has it.
         } catch {}
         lingering.set(job.objectId, now + 10000);
@@ -7287,7 +7287,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const near = (focusObject && focusObject.id === job.objectId) ||
         (floorAim && Math.hypot(-18 + floorAim.i * 2 + 1 - job.x, -18 + floorAim.j * 2 + 1 - job.z) < 2.5);
       if (!near) continue;
-      const s = projector.project(job.x, 1.8, job.z);
+      const s = projector.project(job.x, (job.y || 0) + 1.8, job.z);
       if (!s || Math.abs(s.x) > 1.1 || Math.abs(s.y) > 1.1) continue;
       const { unit } = hud;
       const seconds = Math.max(0, Math.floor((Date.now() - job.startedAt) / 1000));
@@ -8839,11 +8839,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
               rect(x - w / 2 + unit, y - 10 * unit, 0.000004, w, 12 * unit, INK);
               rect(x - w / 2, y - 9 * unit, 0.000003, w, 12 * unit, 0xffe066);
               text(label, x, y, 0, unit, INK);
+            } else if (radial.bowl) {
+              rect(x - w / 2, y - 9 * unit, 0.000004, w, 12 * unit, INK);
+              text(label, x, y, 0, unit, label.startsWith('$') ? 0x8deffa : PAPER);
             } else drawSpans({ rect, text }, phraseSpans(label), x, y, unit);
           });
           // The centre names what X (or a tap) does: build once there is a prompt.
           const centre = radial.ready
-            ? hintSpans(input === 'touch' ? 'build' : '[X] build', INK)
+            ? hintSpans(input === 'touch' ? 'build' : input === 'keys' ? '{enter} build' : '[X] build', INK)
             : [{ text: radial.title.toLowerCase(), color: INK }];
           const w = (centre.reduce((n, c) => n + (c.badge ? 10 : c.text.length * 6), 0) + 8) * unit;
           rect(-w / 2 + unit, cy - 6 * unit, 0.000005, w, 13 * unit, INK);
@@ -9044,7 +9047,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         touchScheme:touch?.scheme, stickless:!!PROFILES[padLayoutShown()] });
       if (trial && !self?.signedIn && tvMode && input === 'pad' && learning && footLines.length && !debugHold)
         footLines.push('hold [BACK] + [START] title');
-      introRows = showLegend && !bare && !returnToKeys && !scheme && !me?.trampolineBeat &&
+      introRows = !race?.mine && showLegend && !bare && !returnToKeys && !scheme && !me?.trampolineBeat &&
         !asleep && !saying && !radial && !docked && !replaying && !crib && !chalkMode && !car && !gate && !screenCursor &&
         !(wristIn > 0.6) && !deckIn && !wristPreview && seatedAt !== null && footLines.length
         ? footLines.map((line) => colourRow(hintSpans(line, THEME.text))) : null;
@@ -9080,7 +9083,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
               ? [
                   hintSpans(
                     radial
-                      ? input === 'touch'
+                      ? radial.bowl && input==='keys'
+                        ? 'click / arrows + {enter} / type $code'
+                        : radial.kidlisp
+                          ? input==='touch' ? 'tap a piece / outside goes back' : '[A] place / [B] back'
+                      : input === 'touch'
                         ? 'tap a choice / centre builds / outside undoes'
                         : '[A] choose / [X] build / [B] undo'
                       : cancel,
@@ -9143,7 +9150,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
       const stoneOffer = duelOffer || serveOffer || obbyOffer || flowerOffer || headsOffer || doorOffer || paintOffer || screenOffer;
-      crossRows = stoneOffer ? modeLines(stoneOffer, false)
+      crossRows = race?.mine ? null : stoneOffer ? modeLines(stoneOffer, false)
         : sayHere && targetHint && !footHint ? modeLines(targetHint, moded) : null;
       if (sayHere && (droneRows.length || footHint)) introRows = [...(introRows || []), ...droneRows, ...(footHint ? modeLines(footHint, true) : [])];
       if (me?.alive && !watchOnly && !bare && !asleep && !prompt.open && !saying && !spectator && !replaying &&
@@ -9152,6 +9159,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 🏃 (The triple jump's standing tip, 'run, jump each landing', is no longer always there: a run on the ground opens it for RUN_TIP_MS, three times a visit and not twice in twenty seconds, after the first line has gone. The tricks that answer what the body is doing now stay as they are.)
         if (Math.hypot(me.vx || 0, me.vz || 0) > 2 && me.onGround !== false && runTips < 3 && now - runTipAt > 20000 && seatedAt !== null && now - seatedAt > INTRO_MS) { runTipAt = now; runTips++; }
         const hints = focusedBowl ? [] : trickHints(me, input, touch?.scheme, lockedOn, besideWall(me), !!PROFILES[padLayoutShown()]).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
+        if (focusedBowl && race && !race.mine && !race.near && !me.pole && !me.skyEntry &&
+            !me.seaTicks && input!=='touch' && seatedAt!=null && now-seatedAt<16000)
+          hints.push((input==='pad' ? '[Y]' : '{Y}')+' build');
         if (input === 'keys' && !puppetKey && matSpeaker?.near(me))
           hints.push('{k} ' + (matSpeaker.enabled ? 'mute' : 'unmute') + ' tramp announcer');
         for (const line of hints) rows.push(colourRow(hintSpans(line, THEME.text)));
@@ -9162,7 +9172,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
       const guideOver = spectator ? now - (dronedAt ?? now) >= INTRO_MS : me?.alive && !learning;
-      const showHeld = guideOver && held.context && ['pad', 'keys'].includes(input) && !bare && !asleep && !me?.obbyGrip &&
+      const showHeld = !race?.mine && guideOver && held.context && ['pad', 'keys'].includes(input) && !bare && !asleep && !me?.obbyGrip &&
         !prompt.open && !saying && !wallCode && !replaying && !radial && !deckIn && !wristPreview &&
         !scheme?.legend && !debugHold && !densityHeld && !chalkMode;
       const captions = heldControlHints(recentControls, now, input,
@@ -13743,10 +13753,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         for (const p of quad) projector.includeScreenPoint(p.x,p.y);
       }
       if (race.focus<.12 || chase)
-        hudOverlay('remote',rcHud(race,W,H,input,hud.unit,id=>{
+        projector.overlay(rcHud(race,W,H,input,hud.unit,id=>{
           const m=members.find(member=>member.seat===id);
           return m?.handle ? '@'+m.handle.slice(0,14) : 'P'+(id+1);
-        }),W,H,false);
+        }),W,H);
     }
     // 🔮 Raxball's glass over the bowl, laid over the court and whoever is under it.
     const programme = domeDisplay.show(raxball,soccer);

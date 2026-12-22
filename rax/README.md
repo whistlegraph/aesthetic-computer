@@ -32,6 +32,10 @@ Visiting the link leaves the shared mode unchanged.
 node rax/bin/bowl.mjs status
 node rax/bin/bowl.mjs focused-bowl
 node rax/bin/bowl.mjs open
+node rax/bin/bowl.mjs clear-paint
+node rax/bin/bowl.mjs history
+node rax/bin/bowl.mjs history bowl.html
+node rax/bin/bowl.mjs history bowl.mp4
 ```
 
 The command targets `https://aesthetic.computer/rax`. Set `RAX_URL` and
@@ -42,8 +46,34 @@ The command targets `https://aesthetic.computer/rax`. Set `RAX_URL` and
 Focus interrupts any game without awarding a win. It closes all six games,
 drone training, the Jungle and Fungushead entrances, No Paint, the jukebox
 and the pool radio. Both Obby routes close. Focus also removes torches,
-wings, rides and pickups and pauses the trampoline, video, instruments,
-painting and bops. People can still move, swim, talk and watch. Reopening brings back the activities with a fresh turn.
+wings, boards and weapons and pauses the trampoline, video, instruments,
+painting and bops. Reopening brings back the activities with a fresh turn.
+The open trampoline starts on `$berz`. Use `/tramp $roz` to switch your own view.
+
+In focus the basin holds water behind glass. Every 199 seconds the ship
+heels far enough to throw the pool over the rim. The next breaker refills it.
+People can swim, talk, spectate and use the following controls.
+
+- **RC racing**. Take one of eight coloured handsets with X or Y. Its live
+  display follows the matching car. Fire to drive, use WASD or the left stick
+  to steer and accelerate, Jump to hop and Shift or RT to boost. Pass six
+  gates in sequence and cross the starting gate again. Signed-in best laps
+  appear in `/standings`. B, Backspace or Escape returns to the handset.
+  X puts it down for the next driver.
+- **Raxbowlpole**. Jump beside the mast. Climb with W/S, spin with A/D
+  and jump off. A full turn unlocks a sideflip. Duck to drop.
+- **Build**. With empty hands, tap Y away from a vehicle or remote.
+  Pick KidLisp, or type a `$code` and press Enter. F enters a screen.
+  Signed-in visitors' creations last one minute. The keeper's stay.
+  Code screens work without a builder. Set `RAX_ORIGIN_BUILD=0` to close building.
+
+**Paint history**. The keeper can clear the stone while everyone stays in
+the room. This saves the full checkpoint under `bowl-paint-history/originals`,
+records both sides of the wipe and leaves builds and the No Paint gallery
+intact. In a persistent room the server samples changed paint every 15 seconds.
+Ordinary frames rotate at 1 GiB. Imports and wipes are kept. Export to a fresh
+HTML file for playback and arrow-key stepping or to MP4 with FFmpeg.
+The film contains the painted surface and timestamps. It has no player log.
 Use `rax/bin/cut.mjs` for live geometry edits independently of the mode.
 
 In an open bowl, guests can run, jump, bop and start the Whistlegraph obby in Origin.

@@ -1,6 +1,7 @@
 // A physical controller, its moving LCD, chase, boost, jump, return, release.
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
+import {setTimeout as delay} from 'node:timers/promises';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {createRaxServer} from '../server.mjs';
@@ -36,14 +37,27 @@ try {
   });
   page.setDefaultTimeout(gl?60000:10000);
   await page.route('**/*',r=>r.request().url().startsWith(base) ? r.continue() : r.abort());
-  page.on('websocket',s=>s.on('framesent',({payload})=>{if(String(payload).includes('rc-control')) console.log(String(payload));}));
   await page.goto(base+'/?debug&grain=0&lens=0'+(gl?'&gl=1&pixel=4&fovea=0':''));
   await page.waitForFunction(()=>window.raxDebug?.().seat>=0 && raxDebug().player && raxDebug().rc);
   const m=app.rooms.get(STAGE).match;
   const id=await page.evaluate(()=>raxDebug().seat), seat=m.seats[id];
   const car=m.rc.cars[0];
-  const doIt=m.remoteControl.bind(m);
-  m.remoteControl=(...a)=>{const ok=doIt(...a); console.log('remote',a,ok);return ok;};
+  // Read the actual 60 Hz simulation. A software GL frame can be longer
+  // than an entire jump, even when the same inputs and poses are correct.
+  let tookOff=false,powered=false;
+  const step=m.rc.step.bind(m.rc);
+  m.rc.step=(...args)=>{
+    step(...args);
+    if (car.owner===id && car.boost && Math.hypot(car.vx,car.vz)>3) powered=true;
+    if (car.owner===id && car.cool>0 && car.air) tookOff=true;
+  };
+  const until=async fn=>{
+    for(let i=0;i<(gl?1500:400);i++){
+      if(fn()) return;
+      await delay(20);
+    }
+    assert.fail(JSON.stringify({test:String(fn),car,driver:seat.player.rcDrive}));
+  };
   const place=async()=>{
     const y=bowlSurface(voyage(m.now()/1000,true).wash,car.rx,car.rz)+.48;
     Object.assign(seat.player,{x:car.rx,z:car.rz-1.12,y,yaw:0,pitch:-12,skyEntry:false,vx:0,vy:0,vz:0,onGround:false,swimming:true});
@@ -64,9 +78,10 @@ try {
   await page.keyboard.down('w');
   await page.keyboard.down('d');
   await page.keyboard.down('Shift');
-  await page.waitForFunction(()=>{const c=raxDebug().rc.cars[0];return c.charge<.95 && Math.hypot(c.vx,c.vz)>3;});
+  await until(()=>powered);
   await page.keyboard.press('Space');
-  await page.waitForFunction(()=>raxDebug().rc.cars[0].air);
+  await until(()=>tookOff);
+  if(!gl) await page.waitForFunction(()=>raxDebug().rc.cars[0].air);
   if (!gl) await snap('jump');
   await page.keyboard.up('w');
   await page.keyboard.up('d');

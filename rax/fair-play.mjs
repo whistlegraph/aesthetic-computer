@@ -53,6 +53,13 @@ export class FairPlay {
     this.review = review;
     this.protect = protect;
     room.match.onStone = game => this.start(game);
+    // A flying lap is a time trial. The route and clock belong to the
+    // server. A handover drops the controller and invalidates the lap.
+    room.match.onLap=(seat,ticks)=>{
+      if (!this.official || this.room.guests || this.room.production || !room.match.focusedBowl) return;
+      const member=signedPlayer(room,seat);
+      if (member) this.scores.recordLap(rejoinKey(member),member.handle,ticks);
+    };
   }
   pause() {
     if (!this.paused) console.warn('[rax] Court visibility unavailable. Verification paused for this room.');

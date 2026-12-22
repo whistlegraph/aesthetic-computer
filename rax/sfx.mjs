@@ -631,6 +631,29 @@ export class Sfx {
   get ready() {
     return this.audio?.state === 'running' && this.audible();
   }
+  // Finite pulses let the motor coast to silence when a driver backs out
+  // or the tab goes away. Only the server's gate count can play the chimes.
+  rcMotor(car, now) {
+    if (!car || !this.ready) { this.rcSound = null; return; }
+    const last = this.rcSound;
+    const speed = Math.hypot(car.vx,car.vz);
+    let next = 0;
+    if (last && last.id === car.id) {
+      next = last.next;
+      if (car.laps > last.laps) {
+        [660,880,1320].forEach((f,i)=>this.voice(f,.34,{volume:.035,at:i*.085}));
+      } else if (car.next >= 0 && car.next !== last.gate) {
+        this.voice(440 * 2**(car.passed/12),.19,{volume:.031,slide:1.5,sweep:.06});
+      }
+      if (car.air && !last.air && car.vy>3) this.voice(260,.18,{slide:2.2,volume:.016});
+    }
+    if (speed > .9 && now >= next) {
+      const hz = 78 + 8*speed + (car.boost?58:0) + (car.air?44:0);
+      this.voice(hz,.19,{attack:.052,hold:.084,slide:1.035,volume:.005+.00036*speed});
+      next = now+78;
+    }
+    this.rcSound = {id:car.id,gate:car.next,laps:car.laps,air:car.air,next};
+  }
   // (`pan`: -1 the left ear, 1 the right.)
   voice(frequency, duration, { volume = 0.04, type = 'triangle', at = 0, slide = 0, sweep = duration, attack = .008, pan = 0, place = null, hold = 0, bus } = {}) {
     if (!this.ready) return;

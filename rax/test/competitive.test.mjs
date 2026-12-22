@@ -954,3 +954,65 @@ test('one hand per remote across players, back, drop, disconnect and live mode c
   assert.equal(seat.player.remote,undefined);
   assert.equal(m.snapshot().rc,undefined);
 });
+
+test('a completed official RC time trial survives a restart, keeps wins and appears in /standings',async t=>{
+  const {app,enter,stateDir}=await listen(t,{persist:true,defaultBowlMode:'focused-bowl'});
+  const ws=await enter('rose'), room=app.rooms.get(STAGE), m=room.match;
+  const p=m.seats[ws.seat], car=m.rc.cars[0];
+  const {voyage}=await import('../bowl-ship.mjs');
+  m.now=()=>dry()+90_000;
+  const owner=rejoinKey(room.sessions.get([...room.clients.keys()][0]));
+  assert.equal(room.fairPlay.official,true);
+  const y=(await import('../rc-cars.mjs')).rcSurface(voyage(m.now()/1000,true),car.rx,car.rz);
+  Object.assign(p.player,{x:car.rx,z:car.rz,y:y+.4,skyEntry:false,swimming:true,onGround:false});
+  for(const action of ['take','drive']) assert.ok(m.remoteControl(ws.seat,action,0,m.bowlTurn));
+  for(let i=1;i<1200 && !car.laps;i++) {
+    const target=Math.atan2(car.x,car.z)-Math.PI/2-.33+.3*(9-Math.hypot(car.x,car.z));
+    const turn=Math.atan2(Math.sin(car.yaw-target),Math.cos(car.yaw-target));
+    m.rc.apply(p,{fwd:.66,right:Math.max(-1,Math.min(1,2.65*turn))},i);
+    m.rc.step(m.seats,i,voyage(m.now()/1000+i/60,true),m.onLap);
+  }
+  assert.equal(car.laps,1);
+  assert.deepEqual(app.scores.fastest(),[['@rose',car.last]]);
+  room.fairPlay.pause();
+  m.onLap(ws.seat,1);
+  assert.deepEqual(app.scores.fastest(),[['@rose',car.last]]);
+  assert.equal(app.scores.recordLap(owner,'rose',car.last+1),false);
+  assert.ok(app.scores.recordWins({id:randomUUID(),game:'rocket',start:1,end:121,rules:RULES},[{handle:'rose',id:owner}]));
+  ws.request('court-standings');
+  assert.match((await until(()=>ws.last('court-reply'))).text,/RC @rose [\d.]+s .*Rocket Fight @rose 1/);
+  await app.scores.save();
+  const saved=new ScoreStore(stateDir);
+  try {
+    await saved.load();
+    assert.deepEqual(saved.fastest(),[['@rose',car.last]]);
+    assert.deepEqual(saved.standings('rocket'),[['@rose',1]]);
+  } finally { await saved.close(); }
+});
+
+test('bowl creations are visible at the waterline and cannot become a weapon or a target',async()=>{
+  const {Builders}=await import('../builders.mjs');
+  const {ObjectStore}=await import('../object-store.mjs');
+  const {voyage,bowlBuildHeight}=await import('../bowl-ship.mjs');
+  const store=new ObjectStore();
+  store.data.bowlMode='focused-bowl';
+  const at=Date.UTC(2026,11,13)+75_000;
+  const match={now:()=>at,focusedBowl:true,seats:[]};
+  const builders=new Builders({store,rooms:new Map([[STAGE,{match}]])});
+  const shape={name:'pistol',boxes:[{x:0,y:.5,z:0,w:1,h:1,d:1,color:0x33ee00}]};
+  for (const [x,z] of [[0,0],[18,0],[2,4]]) {
+    const job={owner:'one',objectId:'art'+x,x,z,baseVersion:-1,prompt:'a pistol',room:STAGE,bowlBuild:true};
+    builders.place(job,shape);
+    assert.ok(Math.hypot(job.x,job.z)>=1.7 && Math.hypot(job.x,job.z)<=12.8);
+    await store.commit(job,shape,()=>builders.place(job,shape));
+    const o=store.get(STAGE,job.objectId);
+    assert.equal(o.y,bowlBuildHeight(voyage(at/1000,true),o.x,o.z));
+    assert.ok(o.y >= bowlHeight(o.x,o.z,STAGE_HALF) && o.y > 0);
+    assert.equal(o.item,null);
+    assert.equal(o.target,false);
+    assert.ok(o.bowlBuild);
+  }
+  store.data.bowlMode='open';
+  assert.equal(store.objects(STAGE).filter(o=>o.bowlBuild).length,3);
+  builders.close();
+});

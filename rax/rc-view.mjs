@@ -143,6 +143,10 @@ export function makeRCView() {
         car.y=lerp(old.y,c.y,k);
         car.yaw=old.yaw+k*Math.atan2(Math.sin(c.yaw-old.yaw),Math.cos(c.yaw-old.yaw));
       }
+      // Water is drawn at the render clock. Keep a floating chassis on that
+      // surface even if the last packet came in on a different swell.
+      const level=rcSurface(course,car.x,car.z);
+      car.y=car.air ? Math.max(car.y,level) : level;
     }
     const mine=shown[id], near=nearbyRemote(shown,me,course);
     return {...rc,cars:shown,near,mine,focus:t,shot:mine?chaseCamera(mine,course):null};
@@ -154,7 +158,7 @@ export function makeRCView() {
       const sx=Math.sin(yaw), sz=Math.cos(yaw);
       const fore=rcSurface(course,x+sx*.44,z+sz*.44), aft=rcSurface(course,x-sx*.44,z-sz*.44);
       const tilt=air?clamp(-vy*.05,-.35,.35):clamp(Math.atan2(aft-fore,.88),-.83,.83);
-      const lift=y+(wet?-.059:0)+(reduced || !wet?0:.021*Math.sin(now*.008+id));
+      const lift=y+(wet?-.023:0)+(reduced || !wet?0:.021*Math.sin(now*.008+id));
       const bank=air?0:clamp(.061*(car.vx*sz-car.vz*sx),-.19,.19);
       draw(kit.body,x,lift,z,yaw,tilt,1,bank,false);
       for (const d of [-.343,.343])
@@ -257,15 +261,16 @@ export function rcHud(race,W,H,input,unit,playerName) {
   const first=keys?.length>cols ? pad?'A hop  RT boost  B back':'space  shift  B back' : keys;
   const recent=c.laps && pace<2;
   const second=stat && (record ? record.slice(0,Math.max(3,cols-11))+'  '+time(race.record[1]) : first);
-  const y=Math.round(stat?-H/2+32*k:-H*.22+Math.min(W*.313,H*.49)*.42+14*k);
+  const pixelY=y=>H/2-Math.round(H/2-y);
+  const y=pixelY(stat?H/2-18*k:-H*.22+Math.min(W*.313,H*.49)*.42+14*k);
   return model(({rect,text:label})=>{
     const plate=(str,y,col)=>{
       const w=(str.length*6+6)*k;
       rect(-w/2,y-9*k,.000004,w,12*k,ink);
-      label(str,0,y,0,k,col);
+      label(str,(W%2===k%2)?0:.5,y,0,k,col);
     };
     plate(text,y,recent?0xffeb51:white);
-    if(second) plate(second,y-16*k,0xcef9ff);
+    if(second) plate(second,pixelY(-H/2+(H/k<110?16:29)*k),0xcef9ff);
     const w=(text.length*6+6)*k;
     rect(-w/2,y-12*k,.000004,w,2*k,rubber);
     rect(w/2-w*c.charge,y-12*k,.000002,w*c.charge,2*k,c.boost?white:color);

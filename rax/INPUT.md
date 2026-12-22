@@ -133,6 +133,10 @@ An em dash means no dedicated control. Close the current display or menu first t
 
 R3 is a second A button in Rax. A focused Oskie game receives the original stick clicks.
 
+In focused Raxbowl, X or Y takes the nearest free remote. Fire (F, E, click or RT) moves into that car's camera. Use WASD, arrow keys or the left stick to drive. Space or A jumps and Shift or RT boosts. B, Backspace, Escape or the pad Back button returns to your swimmer. X drops the remote. On touch use Take, Drive, Boost, Back and Drop.
+
+Away from vehicles and remotes, tap Y with empty hands for Build. Click or tap a preset, or use the arrows and Enter. On a pad point the stick at KidLisp and press A. A typed $code and Enter places the piece directly. F enters or leaves the floating screen.
+
 The Xbox column uses standard gamepad positions. On PlayStation use Cross, Circle, Square and Triangle for A, B, X and Y.
 Use R1 for RB and L2 for LT. On a standard Nintendo layout use button positions. The bottom button acts as A.
 
@@ -141,7 +145,7 @@ On an M30, Z focuses, C presses, X + Y gives the L3 click and X + R zooms. Tap X
 A player who pulls the camera back still controls the body. A free drone moves independently.
 The wheel is the only direct mouse or keyboard control for third person.
 
-A controller Y tap uses a nearby vehicle first. Otherwise it changes camera view. Idle time MUST NOT move a seated player's camera or launch a wrist drone. Spectator tours are separate.
+A Y tap uses a nearby vehicle or RC handset first. In the bowl with empty hands, tap Y away from vehicles to build. Outside the bowl the controller tap still changes view. Idle time MUST NOT move a seated player's camera or launch a wrist drone. Spectator tours are separate.
 
 This decree covers
 - the bindings of the pad, the keys, the mouse and the glass
@@ -345,7 +349,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | A | 0 | jump | press | Jump on foot. Ollie on a skateboard. Press a screen or a panel. Select the item in focus. |
 | B | 1 | cancel | press | Go back one menu level. In Raxette, hold B and press RT to parry. On foot, tap to duck or stand. Hold B for 550 ms at rest to sit cross-legged. Walk or jump to stand. Cancel a build. Tap B to release a lock. With empty hands, aim at your build, hold RB and hold B for 600 ms to remove it. On the skateboard, hold to duck. Duck before an ollie to jump higher. Use **A**, **R3**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap the pal above the empty board. The board rolls on. |
 | X | 2 | prompt | press | Return a saber or Rox before the duel starts. Use the Gib sample in your sights. Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
-| Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. Hold Y and move the left stick to adjust distance. Hold for 0.7 s without adjustment to switch roles when eligible. |
+| Y | 3 | cameraRelease | release | Tap to board or leave a vehicle, take a nearby remote or open Build in the bowl. Else switch first/third person. Hold Y and move the left stick to adjust distance. Hold for 0.7 s without adjustment to switch roles when eligible. |
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
 | RB | 5 | focus | press | Tap to enter an aimed display or leave a focused display. Otherwise toggle combat tracking. Tap again within 150 ms to restore your previous aim. Hold for 180 ms to select a nearby enemy or, with a gun, another player. |
 | LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
@@ -450,7 +454,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | RB | enter or leave a display, otherwise toggle auto-lock | lock on to the nearest enemy | 180 ms |
 | START, standalone | toggle wrist history | go to the prompt | `HOLD_MS.leave` |
 | START, guest TV title | play as a guest | go to the prompt | `HOLD_MS.leave` |
-| Y | ride a nearby vehicle, step off, or change the camera | become a drone; as a drone, take your body back | `HOLD_MS.drone` |
+| Y | use a vehicle or remote, build in the bowl or change the camera | become a drone; as a drone, take your body back | `HOLD_MS.drone` |
 
 - The trigger of a gun has travel (section 8.5). It is not a tap and not a hold.
 
@@ -572,7 +576,7 @@ also opens the menu. The in-game build prompt stays on G.
 | G | press | Open the build prompt while standing with the gun put away. |
 | C | hold | Draw chalk. |
 | R | hold | Hold to raise the wrist. Tap to close. It starts on XYZ and remembers the last page. Shift + R plays the last game. |
-| Y | press, hold | Tap to board or leave a vehicle. Hold 0.7 s to switch roles when eligible. |
+| Y | press, hold | Tap to board or leave a vehicle, take a nearby remote or open Build in the bowl. Hold 0.7 s to switch roles when eligible. |
 | V | press | No action while seated. As a bowl guest, cycle spectator shots. Shift+V requests VR. |
 | Q | press | Switch between body and free drone when eligible. |
 | B | press | Board or leave a vehicle. |
@@ -839,8 +843,8 @@ Pad:
 | Duck | B | R3 | B | B | B | Tap B to toggle on foot | Hold B on a skateboard |
 | Reload | X | X | X | X | X | none. X drops gear. | Reserved |
 | Melee | R3 | Y | R3 | R3 | RB | none. R3 acts as A. | No melee button |
-| Weapon change | Y | LB, RB | Y | Y | Y | none. Y boards a vehicle or changes the camera. | Different. Rax has one item in hand and two views. |
-| Build | none | B | none | none | none | none | G opens the build prompt on a keyboard. |
+| Weapon change | Y | LB, RB | Y | Y | Y | none. Y uses a vehicle or remote, builds in the bowl or changes the camera. | Different. Rax has one item in hand and two views. |
+| Build | none | B | none | none | none | Y in the bowl | G opens the text prompt. |
 | Ping | D-pad up | D-pad left | RB | D-pad up | none | none | Reserved |
 | Menu | Menu | Menu | Menu | Menu | Menu | START tap: wrist `$` tab | Same place |
 | Map, scores | View | View | View | View | View | Hold LB and select Map or Scores | Requires a wrist. |
