@@ -168,7 +168,10 @@ export function trickVoice(sfx, { prepare = loadCall, prepareLetter = loadLetter
         buffer = run.said && run.equation && lessonTake(run.player.trampolineBeat, run.rate, run.release, line.clip, buffer);
         if (!buffer) { seat.waiting.shift(); continue; }
       }
-      const voice = sfx.speech(buffer, seat.where?.() ?? null, { spatial: true, volume: VOLUME[line.heat], refDistance: 6 });
+      // The examples arrive near the top of a 30 m flight. Give the rider
+      // the width of the alphabet mat before the rim voice falls away.
+      const refDistance = line.flight && line.game === 'alphabet' ? 18 : 6;
+      const voice = sfx.speech(buffer, seat.where?.() ?? null, { spatial: true, volume: VOLUME[line.heat], refDistance });
       if (!voice) continue;
       if (line.flight && line.kind === 'count') run.said = true;
       seat.playing = seat.waiting.shift();

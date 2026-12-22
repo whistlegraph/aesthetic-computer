@@ -5,38 +5,38 @@ const pairs = [
   ['a|nt','æ|nt', 'a|pe','eɪ|p'],
   ['b|at','b|æt', 'b|ee','b|i'],
   ['c|at','k|æt', 'c|ent','s|ɛnt'],
-  ['d|ig','d|ɪɡ', 'd|uck','d|ʌk'],
-  ['e|gg','ɛ|ɡ', 'ee|l','i|l'],
-  ['f|an','f|æn', 'f|in','f|ɪn'],
+  ['d|uck','d|ʌk', 'd|ig','d|ɪɡ'],
+  ['ee|l','i|l', 'e|gg','ɛ|ɡ'],
+  ['f|ish','f|ɪʃ', 'f|in','f|ɪn'],
   ['g|oat','ɡ|oʊt', 'g|em','dʒ|ɛm'],
   ['h|en','h|ɛn', 'h|at','h|æt'],
-  ['i|nk','ɪ|ŋk', 'i|ce','aɪ|s'],
-  ['j|am','dʒ|æm', 'j|et','dʒ|ɛt'],
-  ['k|id','k|ɪd', 'k|ite','k|aɪt'],
-  ['l|ip','l|ɪp', 'l|eaf','l|if'],
-  ['m|ap','m|æp', 'm|oon','m|un'],
-  ['n|et','n|ɛt', 'n|ose','n|oʊz'],
+  ['i|bis','aɪ|bɪs', 'i|nk','ɪ|ŋk'],
+  ['j|ay','dʒ|eɪ', 'j|am','dʒ|æm'],
+  ['k|iwi','k|iwi', 'k|ite','k|aɪt'],
+  ['l|ion','l|aɪən', 'l|eaf','l|if'],
+  ['m|ouse','m|aʊs', 'm|oon','m|un'],
+  ['n|ewt','n|ut', 'n|et','n|ɛt'],
   ['o|x','ɑ|ks', 'oa|k','oʊ|k'],
   ['p|ig','p|ɪɡ', 'p|en','p|ɛn'],
-  ['qu|iz','kw|ɪz', 'qu|een','kw|in'],
-  ['r|ed','r|ɛd', 'r|ain','r|eɪn'],
-  ['s|un','s|ʌn', 's|eal','s|il'],
-  ['t|en','t|ɛn', 't|op','t|ɑp'],
-  ['u|p','ʌ|p', 'u|nit','ju|nɪt'],
-  ['v|an','v|æn', 'v|et','v|ɛt'],
-  ['w|et','w|ɛt', 'w|eb','w|ɛb'],
-  ['x|-ray','ɛks|reɪ', 'fo|x','fɑ|ks'],
-  ['y|es','j|ɛs', 'y|am','j|æm'],
-  ['z|ip','z|ɪp', 'z|oo','z|u'],
+  ['qu|iz','kw|ɪz', 'qu|ail','kw|eɪl', 1],
+  ['r|at','r|æt', 'r|ain','r|eɪn'],
+  ['s|eal','s|il', 's|un','s|ʌn'],
+  ['t|iger','t|aɪɡɚ', 't|en','t|ɛn'],
+  ['ur|chin','ɝ|tʃɪn', 'u|p','ʌ|p'],
+  ['v|iper','v|aɪpɚ', 'v|et','v|ɛt'],
+  ['w|olf','w|ʊlf', 'w|eb','w|ɛb'],
+  ['x|-ray','ɛks|reɪ', 'fo|x','fɑ|ks', 1],
+  ['y|ak','j|æk', 'y|am','j|æm'],
+  ['z|ebra','z|ibrə', 'z|oo','z|u'],
 ];
-export const ALPHABET = pairs.map(([a, ap, b, bp], i) => {
+export const ALPHABET = pairs.map(([a, ap, b, bp, animal = 0], i) => {
   const letter = String.fromCharCode(65+i), key = 'abc-'+letter;
   const examples = [[a,ap],[b,bp]].map(([spelling,sounds], side) => {
     const last = letter==='X' && side===1;
     const word = spelling.replace('|',''), phones = sounds.replace('|','');
     return {word, phones, last, letters:spelling.indexOf('|'), sound:sounds.indexOf('|'), key:key+'-'+word};
   });
-  return {letter, key, examples};
+  return {letter, key, examples, animal:examples[animal].word};
 });
 
 export const letterFor = n => Number.isInteger(n) && n>0 ? ALPHABET[(n-1)%ALPHABET.length] : null;

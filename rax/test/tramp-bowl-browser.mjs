@@ -9,7 +9,7 @@ import { createRaxServer } from '../server.mjs';
 import { STAGE, FOCUSED_BOWL } from '../world.mjs';
 import { tide } from '../bowl-ship.mjs';
 import { TRAMP_BOWL } from '../tramp-bowl.mjs';
-import { alphabetLines } from '../tramp-alphabet.mjs';
+import { ALPHABET, alphabetLines } from '../tramp-alphabet.mjs';
 
 const open = process.env.RAX_BOWL_MODE === 'open';
 const gpu = process.env.RAX_TEST_GPU==='1', gl = process.env.RAX_TEST_GL==='1';
@@ -76,6 +76,7 @@ try {
   assert.ok(Math.abs(seat.player.x)<1 && seat.player.z > -16);
   assert.match(await page.locator('#game').getAttribute('aria-label'),/Alphabet trampoline/);
   assert.equal(await page.evaluate(()=>raxDebug().trampBowl.code),'roz');
+  await page.waitForFunction(()=>raxDebug().trampBowl.ink.live && raxDebug().trampBowl.ink.letter==='A');
   assert.equal(await page.evaluate(()=>raxDebug().trampBowl.backend==='webgpu'),gpu);
   const cdp=await page.context().newCDPSession(page);
   const touch=(type,...touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
@@ -111,6 +112,9 @@ try {
     },letter,{timeout:6500});
     const visible=await page.locator('#game').evaluate(game=>game.raxStats.hudRegions.map(r=>r.id));
     for (const id of ['trampoline-combo','trampoline-left','trampoline-right']) assert.ok(visible.includes(id),letter+' '+id);
+    const ink=await page.evaluate(()=>raxDebug().trampBowl.ink);
+    assert.equal(ink.letter,letter);
+    assert.equal(ink.animal,ALPHABET.find(e=>e.letter===letter).animal);
     await shot(letter);
   }
   const said = await page.evaluate(async n=>{
@@ -130,6 +134,7 @@ try {
   await page.keyboard.type('/tramp $berz');
   await page.keyboard.press('Enter');
   await page.waitForFunction(()=>raxDebug().trampBowl.code==='berz' && raxDebug().trampBowl.frames>2);
+  assert.ok(await page.evaluate(()=>raxDebug().trampBowl.ink.live));
   assert.equal(await page.evaluate(()=>raxDebug().tramp.code),mainCode);
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.waitForFunction(()=>raxDebug().trampBowl.name==='$berz:still:128' && raxDebug().trampBowl.layer>=0);

@@ -8,7 +8,7 @@ import {
   TRAMPOLINE_POSTS,
   trampolineHeight,
 } from './trampoline.mjs';
-import { setSkin, skinOf } from './skin.mjs';
+import { setSkin, skinOf, SKIN_FLOATS } from './skin.mjs';
 import { TRAMP_BOWL, TRAMP_HULL } from './tramp-bowl.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
 
@@ -371,6 +371,29 @@ export function videotramp(state = [], video, g = BOWL_TRAMPOLINE) {
     tv.mesh=null;
   }
   return sprung(tv,state);
+}
+
+// Print on the actual sprung vertices, so both screens sink with a foot.
+// The top of the alphabet points away from the approaching main bowl.
+const inkLayers = new WeakMap();
+export function trampInkLayer(cloth,key) {
+  const skin = skinOf(cloth);
+  let ink = inkLayers.get(skin);
+  if (!ink || ink.skin[0]!==key) {
+    const print = skin.slice();
+    for (let i=0;i<print.length;i+=SKIN_FLOATS) {
+      print[i]=key;
+      for (let v=2;v<SKIN_FLOATS;v+=2) print[i+v]=1-skin[i+v];
+    }
+    ink={skin:print};
+    inkLayers.set(skin,ink);
+  }
+  if (ink.cloth!==cloth) {
+    ink.cloth=cloth;
+    ink.layer=cloth.subarray();
+    setSkin(ink.layer,ink.skin);
+  }
+  return ink.layer;
 }
 
 // Gather the picture into concentric folds at the springs. The inner

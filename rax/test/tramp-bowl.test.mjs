@@ -312,8 +312,8 @@ test('both rims share the voice switch, while a local letter takes priority over
   const { trampolineSpeaker } = await import('../trampoline-clock.mjs');
   const { trickVoice } = await import('../trick-voice.mjs');
   const heard=[];
-  const sfx={ready:true,limiter:{},audio:{currentTime:0},speech({key},at){
-    const line={key,at};
+  const sfx={ready:true,limiter:{},audio:{currentTime:0},speech({key},at,{refDistance}){
+    const line={key,at,refDistance};
     heard.push(line);
     return {time:()=>0,at:()=>{},stop(){line.stopped=true;}};
   }};
@@ -333,6 +333,7 @@ test('both rims share the voice switch, while a local letter takes priority over
   }
   assert.ok(heard[0].stopped);
   assert.deepEqual(heard.map(x=>x.key),['n-1','abc-B','abc-B-bat','abc-B-bee']);
+  assert.deepEqual(heard.map(x=>x.refDistance),[6,18,18,18]);
   assert.ok(heard.slice(1).every(x=>x.at.z<bed.z));
   speaker.toggle();
   assert.ok(heard.at(-1).stopped);
@@ -343,5 +344,6 @@ test('both rims share the voice switch, while a local letter takes priority over
   speaker.toggle();
   speaker.hear(other,1100);
   assert.equal(heard[4].key,'abc-A');
+  assert.equal(heard[4].refDistance,6);
   assert.ok(heard[4].at.z<bed.z);
 });

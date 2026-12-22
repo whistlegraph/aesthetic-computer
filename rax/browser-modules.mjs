@@ -59,7 +59,7 @@ export const browserModules = [
   'death-reel', 'demo-camera', 'reel-format', 'reel-player',
   'boss-shape', 'wrist-share', 'wrist-pickup', 'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
   'kidlisp-wall', 'roz-wallpaper', 'radio-visualizer',
-  'videotramp', 'tramp-bowl', 'tramp-alphabet', 'tramp-gpu', 'roz-tramp', 'roz-kernel', 'line-tramp', 'line-kernel',
+  'videotramp', 'tramp-bowl', 'tramp-alphabet', 'tramp-animals', 'tramp-ink', 'tramp-gpu', 'roz-tramp', 'roz-kernel', 'line-tramp', 'line-kernel',
   'screen-lod',
   'ball', 'bowl-soccer', 'trick-calls', 'trick-voice', 'soccer-panels', 'bowl-light', 'light-volume', 'light-shader', 'raxball-effects', 'raxball-playback', 'raxball-board',
   'bank-stone', 'stone-plug', 'heads-round', 'heads-show', 'raxette', 'raxette-playback', 'saber-model', 'ff80-mesh', 'flower-meshes', 'flower-cast', 'flower-rig', 'flower-fire', 'freaky-flower',

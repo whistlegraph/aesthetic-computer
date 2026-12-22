@@ -81,7 +81,8 @@ import { StageFlag } from './stage-flag.mjs';
 import { drawOffice, drawOfficeSoldier } from './office-props.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
 import { TRAMPOLINE, BOWL_TRAMPOLINE } from './trampoline.mjs';
-import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, kickoffCircle, videotramp, retractingMat, trampolineShadow, BOWL_MAT_SIDES, matSpeakers, trampBowlHull } from './trampoline-props.mjs';
+import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, kickoffCircle, videotramp, retractingMat, trampolineShadow, BOWL_MAT_SIDES, matSpeakers, trampBowlHull, trampInkLayer } from './trampoline-props.mjs';
+import { createTrampInk } from './tramp-ink.mjs';
 import { TRAMP_BOWL, TRAMP_BED, inTrampBowl, trampBank, trampFloor, trampRay } from './tramp-bowl.mjs';
 import { createVideotramp } from './videotramp.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
@@ -3670,6 +3671,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const rubberKey = keyOf('fn:rubber:8');
   const tramp = createVideotramp(textures);
   const bigTramp = createVideotramp(textures);
+  const trampInk = createTrampInk(textures);
   bigTramp.select('roz');
   let trampHull;
   // The same cloth and live picture from the court or through the arch.
@@ -5181,6 +5183,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (!blueprint) {
       // Get the keys on screen on the very first frame of a landing.
       if (ship) { textures.hint(walkMaterial,0); textures.resolve(walkMaterial); }
+      if (ship && trampBowl) trampInk.update(players,me,seat,reducedMotion?.matches);
       textures.tick(performance.now());
     }
     projector.walkLayer = ship && !blueprint ? textures.resolve(walkMaterial) : -1;
@@ -7222,7 +7225,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const key = bigTramp.resolve(distance,reducedMotion?.matches);
       draw(trampHull ??= trampBowlHull(masonryMaterial),x,y,z,0,0,1,0,false);
       draw(bowlTrampolineMat(trampBowl,rubberKey,key !== null,matSpeaker?.enabled,TRAMP_BED),x,y,z,0,0,1,0,false);
-      if (key !== null) draw(screen(videotramp(trampBowl,key,TRAMP_BED)),x,y,z,0,0,1,0,false);
+      if (key !== null) {
+        const cloth = videotramp(trampBowl,key,TRAMP_BED), ink = trampInk.resolve(distance);
+        draw(screen(cloth),x,y,z,0,0,1,0,false);
+        if (ink !== null) draw(screen(trampInkLayer(cloth,ink)),x,y+.012,z,0,0,1,0,false);
+      }
     }
     // The bowl keeps the decks without the tower furnishings.
     if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !focusedBowl) {
@@ -15040,7 +15047,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     clearGore: keepPrint => { eyePaint.clear(); flashPulse = null; rocketBursts.length=0; gore.clear(); blood.clear(); livingDolls.clear(); lastPose.clear(); displayedGuns.clear(); gibWorld=impactRecord=null; if (!keepPrint) gib.clear(); }, // 🩸 (a room left: what fell there stays there)
     goreEvents: () => gore.takeEvents(), // 🔊 what gore did since last asked, for whoever has the sound (client.mjs)
     // 🖼️ The textures (textures.mjs): `stats()`, `config` for the bench, `register` for fn: sources.
-    textures, domeDisplay, tramp, bigTramp,
+    textures, domeDisplay, tramp, bigTramp, trampInk,
     // 🎭 Models put on the stage by hand (the texture bench, demos): each
     // { model, x, y, z, yaw, pitch, scale, roll, textures: [key] }, drawn
     // every frame after the room, its textures told how far off it is.

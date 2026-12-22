@@ -3989,7 +3989,7 @@ if (query.has('debug'))
   window.raxDebug = () => ({
     dome:view.domeDisplay.status(),
     tramp:{ code:view.tramp.code, ...view.textures.sources().find(s => s.name === trampTexture(view.tramp.code, reducedMotion.matches)) },
-    trampBowl:snapshot?.trampBowl && {code:view.bigTramp.code, active:!!snapshot.trampBowl.length,
+    trampBowl:snapshot?.trampBowl && {code:view.bigTramp.code, active:!!snapshot.trampBowl.length,ink:view.trampInk.status(),
       ...view.textures.sources().find(s => s.name === trampTexture(view.bigTramp.code,reducedMotion.matches))},
     noPaint:paintWall.stats(),
     heldControls: CONTROL_KEYS.filter(code => keys.has(code)),

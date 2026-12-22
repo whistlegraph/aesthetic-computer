@@ -12,6 +12,10 @@ Set `OBBY_WHISPER=whisper` to check the recordings with the local OpenAI Whisper
 
 The guest alert in `handle-voice.mp3` sings “Get a handle!” in PruttiVox, the synthetic voice of @prutti. [AesthetiVox](../voice/avox.py) tunes the four syllables to A3, C♯4, E4 and C♯4 on the [alert’s](../handle-alert.mjs) 90 ms grid.
 
+For the alphabet bowl, ElevenLabs recorded PruttiVox reading [the letters and examples](../tramp-alphabet.mjs). [AesthetiVox](../voice/avox.py) sings the 78 calls in A major. Only the mono bank `tramp-alphabet.mp3` ships with the game.
+
+Run `node rax/sounds/bake-tramp-alphabet.mjs` to check the take cache. Add `--make` to request missing takes with the AC key and rebuild the bank. The script uses FFmpeg and the same Python environment as [the Rax voice generator](../voice/generate.mjs). Set `PYTHON` to override `pop/.venv/bin/python`.
+
 No Paint plays the button and brush recordings from the [2021 Construct export](../../system/public/nopaint.art/media/). [The sound list](../no-paint-sound.mjs) maps each action to its original recording.
 
 The Jungle’s tigers and panthers use two calls from [Short lion roars](https://freesound.org/people/craigsmith/sounds/675443/) by craigsmith, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The first 2.55 seconds of the [mono take](../../pop/marimba/samples/zoo/lion.wav) were filtered, faded and encoded as `jungle-roar.mp3`. Each species plays a different section at its own pitch.

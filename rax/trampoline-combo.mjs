@@ -1,6 +1,7 @@
 import { model, smallGlyphs, textGlyphs } from './paint.mjs';
 import { callHeat, COUNT_MAX } from './trick-calls.mjs';
 import { letterFor } from './tramp-alphabet.mjs';
+import { animalSprite } from './tramp-animals.mjs';
 
 const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 const sup = k => String(k).replace(/\d/g, d => SUP[d]);
@@ -166,6 +167,10 @@ const ramps = [
   [0xfff1fc, 0xffa8eb, 0xff67cb, 0xfc4197, 0xa62bdd],
   [0xffffc5, 0xffed54, 0xff9841, 0xff5283, 0xda37d6],
 ];
+const alphabetRamps = [...ramps.slice(0,3),[0xffffef,0xe7ff83,0xabff42,0x42ed9d,0x39cfee]];
+export function letterFace(letter) {
+  return {bits:capitals[letter],ramp:alphabetRamps[(letter.charCodeAt(0)-65)%4]};
+}
 // 🎨 Each style of math has its own colours and its own way of arriving.
 // `terms` colours the numbers of an expression in turn, `sign` the operators
 // between them, `mark` whatever is done to a number (a power, a root, a !).
@@ -222,6 +227,8 @@ const ipa = {
   'ɪ':[0,0,14,4,4,4,14], 'ʊ':[0,0,27,17,17,17,14],
   'ɡ':[0,0,15,17,17,17,15,1,14], 'ŋ':[0,0,30,17,17,17,17,1,6],
   'ʒ':[0,0,31,2,4,2,1,17,14],
+  'ʃ':[3,4,4,4,4,4,4,4,24], 'ə':[0,0,14,1,31,17,14],
+  'ɝ':[0,0,13,18,12,16,15], 'ɚ':[0,0,13,2,30,18,12],
 };
 function strokes(ch, compact) {
   const id = ch + Number(compact);
@@ -469,7 +476,7 @@ function sparks(box, cx, cy, half, pad, h, heat, age) {
 
 // Write the word and its pronunciation in the same order. Matching ink
 // joins the sound to its spelling, even when one takes more space.
-function exampleSide(example, edge, dir, cy, h, available, W, H) {
+function exampleSide(example, edge, dir, cy, h, available, W, H, animal) {
   const accent = dir<0 ? gold : mint;
   function row(text, mark, phonetic, last=example.last) {
     const cells = [];
@@ -495,12 +502,42 @@ function exampleSide(example, edge, dir, cy, h, available, W, H) {
   }
   if (!word.s || !phones.s) return null;
   const width = Math.max(word.w,phones.w);
-  const mid = edge+dir*Math.ceil((width+2)/2), gap = 2*word.s+2;
+  let mid = edge+dir*Math.ceil((width+2)/2);
+  const gap = 2*word.s+2;
   const top = cy-Math.ceil((word.s*9+gap+phones.s*9)/2);
   const bounds = {x:mid-Math.ceil(width/2)-1,y:top-word.s-1,w:width+2,h:12*word.s+gap+10*phones.s+3};
+  // Keep the animal with its word when a high bounce carries the cloth
+  // out of the picture. Stack the pair on portrait screens.
+  const sprite = example.word===animal && animalSprite(animal);
+  let scale, x, foot;
+  if (sprite) {
+    scale = Math.max(1,Math.round(h/17));
+    if (W>H && bounds.w+(sprite.width+3)*scale<=available) {
+      const more = (sprite.width+3)*scale;
+      x = mid+dir*Math.ceil((width+more)/2);
+      foot = cy+Math.floor(sprite.height*scale/2);
+      if (dir<0) bounds.x-=more;
+      bounds.w+=more;
+    } else {
+      scale = Math.min(scale,Math.floor((available-1)/sprite.width));
+      const wide = sprite.width*scale;
+      const extra = Math.max(0,wide-bounds.w);
+      mid += dir*Math.ceil(extra/2);
+      x = mid;
+      foot = bounds.y+bounds.h+(sprite.height+4)*scale;
+      bounds.h+=(sprite.height+4)*scale;
+      if (dir<0) bounds.x-=extra;
+      bounds.w+=extra;
+    }
+  }
   function draw(rect,beat,still) {
     const box = pixels(rect,W,H);
     const sink = !still && beat.phase==='compress' ? Math.round(beat.progress**2*word.s) : 0;
+    if (scale) {
+      const t = beat.phase==='rise' ? beat.progress : beat.phase==='fall' ? 1-beat.progress : 0;
+      const hop = still ? 0 : Math.round(scale*3*Math.sin(Math.PI*t));
+      sprite.draw(box,x,foot-hop,scale,dir<0,sink);
+    }
     for (const line of [word,phones]) {
       const {s,w,cells} = line, y = top + (line===phones ? 9*word.s+gap : 0);
       for (const [i,cell] of cells.entries()) {
@@ -521,7 +558,7 @@ function exampleSide(example, edge, dir, cy, h, available, W, H) {
 // A plan lasts one takeoff, whether it's a number or a letter.
 export function bounceCounter(n, W, H, safeX, alphabet = false) {
   const lesson = alphabet && letterFor(n);
-  const value = lesson ? lesson.letter : String(n), heat = callHeat(n), ramp = ramps[lesson ? (n-1)%4 : heat];
+  const value = lesson ? lesson.letter : String(n), heat = callHeat(n), ramp = lesson ? letterFace(value).ramp : ramps[heat];
   const face = lesson ? {bits:capitals,lean:()=>.5} : faces[Math.floor((n - 1) / 2) % faces.length];
   const room = Math.floor(W / 2) - safeX;
   const columns = value.length * 8;
@@ -539,7 +576,7 @@ export function bounceCounter(n, W, H, safeX, alphabet = false) {
   if (lesson) {
     for (const [i,example] of lesson.examples.entries()) {
       const dir = i ? 1 : -1;
-      const side = exampleSide(example,cx+dir*gap,dir,cy,h,available,W,H);
+      const side = exampleSide(example,cx+dir*gap,dir,cy,h,available,W,H,lesson.animal);
       if (side) sides.push(side);
     }
   } else if (math) {
