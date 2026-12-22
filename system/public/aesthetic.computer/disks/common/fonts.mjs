@@ -71,6 +71,12 @@ export const font_1 = {
   Y: "uppercase/Y - 2022.1.11.18.52.28",
   Z: "uppercase/Z - 2022.1.11.18.53.22",
   Ø: "uppercase/Oslash - 2025.5.9.10.30.15.123", // Updated Danish uppercase O-slash
+  // Same four Danish glyphs as the 6x10 fallback, available at first paint.
+  // Public domain X11 Misc Fixed, https://assets.aesthetic.computer/type/6x10.bdf
+  Æ: "uppercase/AE-6x10",
+  æ: "lowercase/ae-6x10",
+  Å: "uppercase/Aring-6x10",
+  å: "lowercase/aring-6x10",
   "@": "symbols/at - 2022.1.11.17.09.12",
   "&": "symbols/ampersand - 2022.1.11.18.06.40",
   "#": "symbols/hash - 2022.1.11.17.04.12",

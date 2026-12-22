@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 
 const ac = "https://aesthetic.computer";
 const rax = "https://rax.ac";
+const clock = "https://laklok.com";
 const manifest = "aesthetic.computer/lib/disk-worker-manifest.json";
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -15,8 +16,8 @@ function committed(revision, path) {
   });
 }
 
-async function servedRevision(request) {
-  const response = await request(ac + "/", {
+async function servedRevision(request, site) {
+  const response = await request(site + "/", {
     signal: AbortSignal.timeout(20000),
   });
   await response.body?.cancel();
@@ -27,27 +28,31 @@ async function servedRevision(request) {
   return revision;
 }
 
-export async function checkEdge(request = fetch, read = committed) {
-  const revision = await servedRevision(request);
+export async function checkEdge(request = fetch, read = committed, { laklok = false } = {}) {
+  const site = laklok ? clock : ac;
+  const revision = await servedRevision(request, site);
   const { filename } = JSON.parse(read(revision, "system/public/" + manifest));
   if (!/^disk\.worker\.[a-f0-9]{12}\.mjs$/.test(filename))
     throw Error("Invalid worker filename");
   const paths = [
-    [ac, "sw.js"],
-    [ac, "aesthetic.computer/boot.mjs"],
-    [ac, "aesthetic.computer/bios.mjs"],
-    [ac, "aesthetic.computer/lib/disk.mjs"],
-    [ac, "aesthetic.computer/lib/kidlisp-url.mjs"],
-    [ac, manifest],
-    [ac, "aesthetic.computer/lib/" + filename],
-    [rax, "client.mjs"],
-    [rax, "bowl-ship.mjs"],
+    [site, "sw.js"],
+    [site, "aesthetic.computer/boot.mjs"],
+    [site, "aesthetic.computer/bios.mjs"],
+    [site, "aesthetic.computer/lib/disk.mjs"],
+    [site, "aesthetic.computer/lib/kidlisp-url.mjs"],
+    [site, manifest],
+    [site, "aesthetic.computer/lib/" + filename],
   ];
+  if (laklok) {
+    paths.push([site, "aesthetic.computer/disks/laklok.mjs"], [site, "aesthetic.computer/disks/chat.mjs"]);
+  } else {
+    paths.push([rax, "client.mjs"], [rax, "bowl-ship.mjs"]);
+  }
   const files = [];
   for (const [origin, path] of paths) {
     const url = origin + "/" + path;
     const expected = sha(
-      read(revision, (origin === ac ? "system/public/" : "rax/") + path),
+      read(revision, (origin === site ? "system/public/" : "rax/") + path),
     );
     for (const withOrigin of [false, true]) {
       const headers = { "accept-encoding": "br" };
@@ -64,6 +69,8 @@ export async function checkEdge(request = fetch, read = committed) {
         withOrigin,
         status: response.status,
         cache: response.headers.get("cf-cache-status"),
+        colo: response.headers.get("cf-ray")?.split("-").at(-1) ?? null,
+        policy: response.headers.get("cache-control"),
         encoding: response.headers.get("content-encoding"),
         decodedBytes: bytes.length,
         sha256,
@@ -72,13 +79,13 @@ export async function checkEdge(request = fetch, read = committed) {
       });
     }
   }
-  const endRevision = await servedRevision(request);
+  const endRevision = await servedRevision(request, site);
   const ok = revision === endRevision && files.every((file) => file.matches);
   return { at: new Date().toISOString(), revision, endRevision, ok, files };
 }
 
 if (import.meta.main) {
-  const result = await checkEdge();
+  const result = await checkEdge(fetch, committed, { laklok: process.argv.includes("--laklok") });
   console.log(JSON.stringify(result, null, 2));
   if (!result.ok) process.exitCode = 1;
 }

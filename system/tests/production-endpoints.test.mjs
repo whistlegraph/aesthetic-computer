@@ -8,6 +8,9 @@ import * as url from "node:url";
 import * as parser from "../public/aesthetic.computer/lib/parse.mjs";
 import * as http from "../backend/http.mjs";
 import * as helpers from "../public/aesthetic.computer/lib/helpers.mjs";
+import * as preloads from "../backend/boot-preloads.mjs";
+import * as params from "../public/aesthetic.computer/lib/params.mjs";
+import * as siteMetadata from "../public/aesthetic.computer/lib/site-metadata.mjs";
 
 async function load(name, { env = {}, mocks = {}, ...options } = {}) {
   const filename = new URL(`../netlify/functions/${name}`, import.meta.url);
@@ -72,6 +75,8 @@ test("mood lists return a successful empty collection for handles without moods"
       },
     },
     "../../backend/http.mjs": http,
+    "../../backend/mood-code.mjs": { ensureMoodCode: unused },
+    "../../backend/mood-post.mjs": { moodPost: unused },
     "../../backend/mood-atproto.mjs": { createMoodOnAtproto: unused },
     "../../backend/bluesky-mirror.mjs": { shouldMirror: unused, postMoodToBluesky: unused },
     "../../backend/bluesky-engagement.mjs": { fetchBlueskyEngagement: unused },
@@ -183,9 +188,14 @@ test("landing metadata imports resolve with Lith's system working directory", as
       "../../backend/authorization.mjs": { handleFromPermahandle() {} },
       "../../backend/database.mjs": { connect: async () => ({ db: {}, disconnect: async () => {} }) },
       "../../backend/piece-hits.mjs": { recordPieceHit: async () => {}, looksAutomated: () => true },
-      "../../backend/boot-preloads.mjs": {
-        bootPreloads: async () => [], workerBundleFilename: async () => null, builtinPieceUrl: async () => null,
+      "../../backend/build-ref.mjs": { deployedCommit: () => null },
+      "../../backend/object-metadata.mjs": { objectMetadata: async () => null },
+      "../../backend/reader-page.mjs": {
+        aiReader: () => null, paintingCodeFromSlug: () => null, paintingFacts() {}, paintingMeta() {}, readerPage() {},
       },
+      "../../backend/boot-preloads.mjs": preloads,
+      "../../public/aesthetic.computer/lib/params.mjs": params,
+      "../../public/aesthetic.computer/lib/site-metadata.mjs": siteMetadata,
       "../../public/aesthetic.computer/lib/helpers.mjs": helpers,
       os: { networkInterfaces: () => ({}) },
     },
@@ -205,4 +215,19 @@ test("landing metadata imports resolve with Lith's system working directory", as
   assert.equal(imported, true, "the piece's library import must resolve");
   assert.equal(result.statusCode, 200);
   assert.match(result.body, /Resolved metadata/);
+  assert.doesNotMatch(result.body, /disks\/chat\.mjs/);
+  for (const [host, path, queryStringParameters, expected] of [
+    ["laklok.com", "/", {}, true],
+    ["www.laklok.com", "/", {}, true],
+    ["aesthetic.computer", "/laer-klokken", {}, true],
+    ["aesthetic.computer", "/laer-klokken~abc", {}, true],
+    ["laklok.com", "/laklok:tv", {}, true],
+    ["laklok.com", "/laklok~demo", {}, true],
+    ["aesthetic.computer", "/laklok", { preview: "1" }, false],
+  ]) {
+    const room = await handler({ path, headers: { host }, queryStringParameters });
+    assert.equal(room.statusCode, 200, host + path);
+    assert.equal(room.body.includes('"disks/chat.mjs"'), expected, host + path);
+    assert.doesNotMatch(room.body, /modulepreload[^>]*disks\/chat\.mjs/);
+  }
 });

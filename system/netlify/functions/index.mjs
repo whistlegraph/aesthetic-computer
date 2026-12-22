@@ -20,7 +20,7 @@ import { connect } from "../../backend/database.mjs";
 import { objectMetadata } from "../../backend/object-metadata.mjs";
 import { recordPieceHit, looksAutomated } from "../../backend/piece-hits.mjs";
 import { aiReader, paintingCodeFromSlug, paintingFacts, paintingMeta, readerPage } from "../../backend/reader-page.mjs";
-import { bootPreloads, workerBundleFilename, builtinPieceUrl } from "../../backend/boot-preloads.mjs";
+import { bootPreloads, workerBundleFilename, builtinPieceUrl, pieceImports } from "../../backend/boot-preloads.mjs";
 import { defaultTemplateStringProcessor as html } from "../../public/aesthetic.computer/lib/helpers.mjs";
 import { networkInterfaces } from "os";
 import { canonicalPageUrl } from "../../public/aesthetic.computer/lib/site-metadata.mjs";
@@ -947,9 +947,13 @@ async function fun(event, context) {
   // its bundle has evaluated and the preamble frames have run. cache:"no-cache"
   // keeps the freshness the worker's ?v= bust gave, as an ETag 304 when the
   // file is unchanged rather than a full download every load.
-  const pieceUrl = dev ? null : await builtinPieceUrl(parsed?.text);
+  // Clock links can carry a message code or display options. Only the
+  // built-in piece name belongs in the source URL and the worker cache.
+  const pieceSlug = ["laklok", "laer-klokken"].includes(parsed?.piece) ? parsed.piece : parsed?.text;
+  const pieceUrl = dev ? null : await builtinPieceUrl(pieceSlug);
+  const imports = pieceUrl && !previewOrIcon ? await pieceImports(pieceSlug) : [];
   const pieceHintTag = pieceUrl
-    ? `<script>(function(){var s=${JSON.stringify(parsed.text)},u=${JSON.stringify(pieceUrl)};var h=window.acPIECE_SOURCE={slug:s,url:u,code:null};h.promise=fetch(u,{cache:"no-cache",mode:"same-origin"}).then(function(r){return r.ok?r.text():null}).then(function(t){h.code=t;return t;}).catch(function(){return null});})();</script>`
+    ? `<script>(function(){var s=${JSON.stringify(pieceSlug)},u=${JSON.stringify(pieceUrl)};var h=window.acPIECE_SOURCE={slug:s,url:u,code:null,imports:${JSON.stringify(imports)}};h.promise=fetch(u,{cache:"no-cache",mode:"same-origin"}).then(function(r){return r.ok?r.text():null}).then(function(t){h.code=t;return t;}).catch(function(){return null});})();</script>`
     : "";
 
   const publicPath = event.rawUrl ? new URL(event.rawUrl).pathname : event.path;

@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// cf-cache-rules.mjs — make sure Cloudflare caches rax's stamped modules.
+// cf-cache-rules.mjs — Cloudflare rules for public runtime modules.
 //
 // Usage:
 //   node lith/scripts/cf-cache-rules.mjs          # add or repair the rules
 //   node lith/scripts/cf-cache-rules.mjs --check  # report only, change nothing
+//   node lith/scripts/cf-cache-rules.mjs --zone laklok.com --check
+//   node lith/scripts/cf-cache-rules.mjs --zone laklok.com  # only the clock room
 //
 // rax asks for its modules by stamp (`/rax/view.mjs?v=mxa1bbzseef0`). For the
 // current stamp its server answers `public, max-age=31536000, immutable`; for
@@ -31,9 +33,12 @@
 
 import { zone, phaseRuleset, createPhaseRuleset, addRule, updateRule }
   from "../../toolchain/domains/cloudflare.mjs";
+import { parseArgs } from "node:util";
 
 const PHASE = "http_request_cache_settings";
-const check = process.argv.includes("--check");
+const { values: { check, zone: selected } } = parseArgs({
+  options: { check: { type: "boolean" }, zone: { type: "string" } },
+});
 
 const stamped = `(http.request.uri.args["v"][0] ne "")`;
 
@@ -73,6 +78,33 @@ const ZONES = [
     want: rules(`(http.host in {"rax.ac" "p2.rax.ac" "p3.rax.ac" "p4.rax.ac"}` +
       ` and http.request.uri.path.extension eq "mjs")`),
   },
+  {
+    host: "laklok.com",
+    // This zone is opt-in. Caddy serves these public files directly. Keep
+    // the short TTL on mutable modules and the long one on hashed workers.
+    // The shell, piece sources, private data and API paths stay out.
+    want: [{
+      ref: "laklok_public_runtime",
+      description: "Lær Klokken public modules follow the origin cache policy",
+      expression: [
+        '(http.host in {"laklok.com" "www.laklok.com"}',
+        'and http.request.method in {"GET" "HEAD"}',
+        'and http.request.uri.path.extension eq "mjs"',
+        'and (http.request.uri.query eq "" or (starts_with(http.request.uri.query, "v=") and not (http.request.uri.query contains "&")))',
+        'and (http.request.uri.path in {"/aesthetic.computer/boot.mjs" "/aesthetic.computer/bios.mjs"}',
+        'or starts_with(http.request.uri.path, "/aesthetic.computer/lib/")',
+        'or starts_with(http.request.uri.path, "/aesthetic.computer/dep/")',
+        'or starts_with(http.request.uri.path, "/aesthetic.computer/disks/common/")))',
+      ].join(" "),
+      action: "set_cache_settings",
+      action_parameters: {
+        cache: true,
+        edge_ttl: { mode: "respect_origin" },
+        browser_ttl: { mode: "respect_origin" },
+      },
+      enabled: true,
+    }],
+  },
 ];
 
 // Cloudflare hands keys back in its own order, so compare with keys sorted.
@@ -87,7 +119,10 @@ const same = (have, want) =>
   JSON.stringify(sorted(have.action_parameters)) === JSON.stringify(sorted(want.action_parameters));
 
 let failed = false;
-for (const { host, want } of ZONES) {
+// Preserve the original, Rax-only scope of unqualified invocations.
+const targets = ZONES.filter(({ host }) => selected === undefined ? host !== "laklok.com" : host === selected);
+if (!targets.length) throw new Error(`unknown zone: ${selected}`);
+for (const { host, want } of targets) {
   const z = await zone(host);
   if (!z) throw new Error(`no Cloudflare zone for ${host}`);
   let ruleset = await phaseRuleset(z.id, PHASE);

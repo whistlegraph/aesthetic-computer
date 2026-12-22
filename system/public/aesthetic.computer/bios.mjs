@@ -701,12 +701,8 @@ function performHistoryRewrite(path, historical) {
 //   edges of a canvas that grows after boot; until it lands a grown edge takes
 //   the solid fill below.
 let graph = null;
-function loadWhenIdle() {
-  const load = () => {
-    import("./lib/graph.mjs").then((module) => (graph = module), () => {});
-  };
-  if (window.requestIdleCallback) window.requestIdleCallback(load, { timeout: 4000 });
-  else setTimeout(load, 2000);
+function loadGraph() {
+  import("./lib/graph.mjs").then((module) => (graph = module), () => {});
 }
 
 // 🎨 lib/kidlisp.mjs (the whole evaluator) on the main thread only for the
@@ -1061,14 +1057,22 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // Print console headers with auto-detected theme. The banner and its QR
   // code load beside the boot rather than in front of it.
   import("./lib/headers.mjs").then(({ headers }) => headers(), () => {});
-  loadWhenIdle();
+  const clockRoom = ["laklok", "laer-klokken"].includes(parsed?.piece);
+  if (clockRoom) whenPieceShows(loadGraph);
+  else if (window.requestIdleCallback) window.requestIdleCallback(loadGraph, { timeout: 4000 });
+  else setTimeout(loadGraph, 2000);
   // 🎯 On the prompt the rax world goes in now, alongside it, not once the prompt piece has booted (lib/rax-sheet.mjs raxSheetEarly).
   // 🌍 Under any other piece it loads too, off stage and still, so the world is one step away from everywhere. Not in a frame,
   // a preview or an icon, and not where memory is short.
   const onPrompt = ["", "prompt"].includes(parsed?.text || "");
   const worldUnder = !onPrompt && !/[?&](?:icon|preview|nogap|tv|film|console|player)\b/.test(location.search) && !(navigator.deviceMemory < 4);
-  if (!window.frameElement && (onPrompt ? !decodeURIComponent(location.pathname).includes(":") : worldUnder))
-    import("./lib/rax-sheet.mjs").then((m) => m.raxSheetEarly?.({ under: !onPrompt }), () => {});
+  if (!window.frameElement && (onPrompt ? !decodeURIComponent(location.pathname).includes(":") : worldUnder)) {
+    // On laklok.com the prompt opens on a different origin, so it can't reuse
+    // this frame. On AC let the room paint before warming the world under it.
+    const warmWorld = () => import("./lib/rax-sheet.mjs").then((m) => m.raxSheetEarly?.({ under: !onPrompt }), () => {});
+    if (!clockRoom) warmWorld();
+    else if (!["laklok.com", "www.laklok.com"].includes(location.hostname)) whenPieceShows(warmWorld);
+  }
   setTimeout(pieceShown, 8000); // In case no piece ever reports itself ready.
 
   const workerBundleParam = new URLSearchParams(window.location.search).get("workerbundle");
@@ -6256,6 +6260,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       // (window.acPIECE_SOURCE); ride it down so the worker skips its own
       // fetch. If it hasn't landed yet it follows as a 'piece-source' message.
       pieceSource: pieceSourceHint(),
+      pieceImports: clockRoom && window.acPIECE_SOURCE?.slug === parsed.piece ? window.acPIECE_SOURCE.imports : undefined,
       // The shell is still fetching it: the worker waits for that rather
       // than fetching the piece a second time.
       pieceSourcePending: !!window.acPIECE_SOURCE?.promise,

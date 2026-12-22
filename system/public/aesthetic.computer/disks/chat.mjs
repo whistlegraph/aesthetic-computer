@@ -32,8 +32,6 @@
 
 const { max, floor, ceil } = Math;
 
-import { isKidlispSource, tokenize, KidLisp } from "../lib/kidlisp.mjs";
-import { parseMessageElements as parseMessageElementsShared } from "../lib/chat-highlighting.mjs";
 import { getCommandDescription, isPromptOnlyCommand } from "../lib/prompt-commands.mjs";
 import { parseFightCommand } from "../lib/fight/challenge.mjs";
 import { FIGHT_MANIFEST } from "../lib/fight/protocol.mjs";
@@ -907,6 +905,9 @@ async function attachVideo(file, api, send, handle) {
   }
 }
 
+// An embedded room can paint while an older worker loads the fallback.
+let parseMessageElementsShared = () => [];
+
 async function boot(
   {
     api,
@@ -968,6 +969,9 @@ async function boot(
 
   const client = otherChat || chat;
   chatClient = client;
+  // An older worker can still open this piece during a release.
+  parseMessageElementsShared = chat?.parseMessageElements ??
+    (await import("../lib/chat-highlighting.mjs")).parseMessageElements;
   installChatTestHook({ debug, query });
 
   // 🌐 `options.translate`: `{ auto: ["da"] }` shows those languages already

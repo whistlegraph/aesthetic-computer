@@ -10,8 +10,11 @@ Use Node 24 with the repository dependencies installed. Check which bytes Chrome
 git fetch origin main
 snapshot=$(mktemp -d)
 node tests/performance/runtime-edge.mjs > "$snapshot/edge.json"
+node tests/performance/runtime-edge.mjs --laklok > "$snapshot/laklok-edge.json"
 node --test tests/performance/runtime-*.test.mjs
 ```
+
+The Lær Klokken check reads the revision from `laklok.com` and checks its runtime and room files without joining chat. Compare `colo`, `cache`, `policy` and `encoding` across runs. A matching build can still be uncached. A hit in one location only confirms reuse there.
 
 To compare static import graphs against a deployed commit, read an archive so local edits stay out of the measurement.
 

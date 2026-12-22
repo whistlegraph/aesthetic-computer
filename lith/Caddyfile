@@ -1235,6 +1235,27 @@
         file_server
     }
 
+    # The branded room uses the same public runtime and Brotli sidecars as AC.
+    # Keep its shell and live endpoints on Lith. Proxying these files through
+    # express.static also added max-age=0 beside the worker's immutable header.
+    @laklokCode {
+        host laklok.com www.laklok.com
+        method GET HEAD
+        path_regexp ^/(?:aesthetic[.]computer/(?:(?:lib|dep|disks)/.+[.]m?js|boot[.]mjs|bios[.]mjs|style[.]css)|sw[.]js)$
+    }
+    handle @laklokCode {
+        root * /opt/ac/system/public
+        # A missing worker during a rollout must never inherit its year's TTL.
+        @laklokMissing not file
+        handle @laklokMissing {
+            header Cache-Control "no-store"
+            respond 404
+        }
+        file_server {
+            precompressed br
+        }
+    }
+
     @mainspa host aesthetic.computer www.aesthetic.computer lith.aesthetic.computer notepat.com www.notepat.com wipppps.world www.wipppps.world p5.aesthetic.computer sitemap.aesthetic.computer
     handle @mainspa {
         @retired_aesel_desk path /aesel/try /aesel/try/*

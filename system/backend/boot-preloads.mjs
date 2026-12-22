@@ -16,41 +16,39 @@ import { promises as fs } from "fs";
 import path from "path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "url";
+import { parse } from "../public/aesthetic.computer/lib/es-module-lexer.asm.mjs";
 
 const ROOT = fileURLToPath(new URL("../public/aesthetic.computer/", import.meta.url));
 const ENTRIES = ["boot.mjs", "bios.mjs", "lib/parse.mjs"];
 // Dynamically imported by boot.mjs for the dev WebSocket loader only.
 const SKIP = new Set(["module-loader.mjs"]);
-const IMPORT_RE = /^\s*import\s+(?:[^;'"]|\n)*?from\s*['"]([^'"]+)['"]/gm;
-const SIDE_EFFECT_IMPORT_RE = /^\s*import\s*['"]([^'"]+)['"]/gm;
 
 let preloadPromise = null;
 
-async function walk() {
+async function walk(entries) {
   const seen = new Set();
   const order = [];
-  const queue = [...ENTRIES];
+  const queue = [...entries];
   while (queue.length) {
     const rel = queue.shift();
-    if (seen.has(rel) || SKIP.has(rel)) continue;
+    // The browser keys modules by their full URL. A version belongs on the
+    // preload, but not on the filename we read to discover its next imports.
+    const file = rel.split(/[?#]/, 1)[0];
+    if (seen.has(rel) || SKIP.has(file)) continue;
     seen.add(rel);
-    let text;
+    let imports;
     try {
-      text = await fs.readFile(path.join(ROOT, rel), "utf8");
+      const text = await fs.readFile(path.join(ROOT, file), "utf8");
+      order.push(rel);
+      [imports] = parse(text);
     } catch {
-      continue; // named but absent: not preloadable, not fatal
+      continue; // A missing or unparseable file must not discard the rest.
     }
-    order.push(rel);
-    const specs = [];
-    for (const re of [IMPORT_RE, SIDE_EFFECT_IMPORT_RE]) {
-      re.lastIndex = 0;
-      let m;
-      while ((m = re.exec(text))) specs.push(m[1]);
-    }
-    for (const spec of specs) {
-      if (!spec.startsWith(".")) continue; // bare or absolute: not ours
-      const next = path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec));
-      if (next.startsWith("..")) continue;
+    // Include static re-exports, never examples in comments or import().
+    for (const { d, n: spec } of imports) {
+      if (d !== -1 || !spec?.startsWith(".")) continue;
+      const next = path.posix.normalize(path.posix.join(path.posix.dirname(file), spec));
+      if (!/^[\w@./-]+\.m?js(?:\?v=[\w.-]+)?$/.test(next) || next.startsWith("..")) continue;
       if (!seen.has(next)) queue.push(next);
     }
   }
@@ -61,8 +59,18 @@ async function walk() {
 }
 
 export function bootPreloads() {
-  if (!preloadPromise) preloadPromise = walk().catch(() => []);
+  if (!preloadPromise) preloadPromise = walk(ENTRIES).catch(() => []);
   return preloadPromise;
+}
+
+// A worker has its own module map. Send the room's static dependencies to
+// that worker, not to the page's modulepreload list. The piece itself still
+// goes through the normal source loader and gets fresh state on each visit.
+let roomImports;
+export async function pieceImports(slug) {
+  if (slug !== "laklok" && slug !== "laer-klokken") return [];
+  roomImports ??= walk(["disks/laklok.mjs"]).then((paths) => paths.slice(1)).catch(() => []);
+  return roomImports;
 }
 
 // The landing piece's own source, so the shell can start that fetch at

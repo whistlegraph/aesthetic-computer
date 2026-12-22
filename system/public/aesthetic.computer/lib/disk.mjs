@@ -68,6 +68,7 @@ import { parseQuery, serialize, canonical as canonicalParam, createParamStore, w
 import { Socket } from "./socket.mjs"; // TODO: Eventually expand to `net.Socket`
 import { Diagnostics } from "./diagnostics.mjs"; // Reports a piece's health to its author.
 import { Chat } from "./chat.mjs"; // TODO: Eventually expand to `net.Socket`
+import { parseMessageElements } from "./chat-highlighting.mjs";
 import {
   notArray,
   defaultTemplateStringProcessor,
@@ -2534,6 +2535,9 @@ const chatDebug =
   location.host === "localhost:8888" ||
   location.host === "aesthetic.local:8888";
 const chatClient = new Chat(chatDebug, send);
+const isClockRoom = (parsed) => parsed?.piece === "laklok" || parsed?.piece === "laer-klokken";
+// Highlight quoted programs with the evaluator already bundled in this worker.
+chatClient.system.parseMessageElements = parseMessageElements;
 
 let udp = {
     send: (type, content) => {
@@ -8666,7 +8670,7 @@ async function load(
         }
       } else if (fullUrl) {
         // 🎄 Check if piece code is cached (for merry preloading)
-        const pieceSlug = slug?.split("~")[0];
+        const pieceSlug = isClockRoom(parsed) ? parsed.piece : slug?.split("~")[0];
         const cachedPiece = pieceSlug ? pieceCodeCache.get(pieceSlug) : null;
         // The first piece's source, if init-from-bios already asked for it.
         const earlyFetch = takeFirstPieceSource(fullUrl);
@@ -11400,6 +11404,18 @@ async function makeFrame({ data: { type, content } }) {
       pieceCodeCache.set(content.pieceSource.slug, { code: content.pieceSource.code, type: "mjs" });
     }
 
+    // The room's imports are several network round trips deep. Start them
+    // together in this worker while its first store and display reads run.
+    if (!content.packMode && !content.previewOrIcon && !content.objktMode && !content.reelHosted &&
+        isClockRoom(content.parsed) && Array.isArray(content.pieceImports)) {
+      for (const file of content.pieceImports.slice(0, 64)) {
+        if (typeof file === "string" && !file.includes("..") &&
+            /^(?:lib|dep|disks)\/[\w@./-]+\.m?js(?:\?v=[\w.-]+)?$/.test(file)) {
+          import("/aesthetic.computer/" + file).catch(() => {});
+        }
+      }
+    }
+
     // 📦 Kick off global version polling (skip preview/icon/pack/objkt where
     // the user can't reload anyway).
     if (
@@ -11608,6 +11624,10 @@ async function makeFrame({ data: { type, content } }) {
       console.log("💬 Chat disabled, just grabbing screenshots. 😃");
     } else if (getPackMode()) {
       // Skip chat connection in PACK mode - offline bundle
+    } else if (isClockRoom(content.parsed)) {
+      // Let the clock room connect first. Keep system notices and moderation
+      // available after paint, including on later jumps in this worker.
+      afterFirstPiecePaint(() => chatClient.connect("system"));
     } else {
       chatClient.connect("system"); // Connect to `system` chat.
     }

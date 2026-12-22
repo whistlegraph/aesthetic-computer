@@ -18,6 +18,7 @@ test('MIME top-level posts and legacy redirects preserve service and static rout
   // Exercise the production MIME routes on loopback, with the upstream replaced
   // by a marker. Certificates and machine discovery belong to the public host.
   const routes = source.split('\nmime.ac {\n')[1].split('\n}\n')[0]
+    .replace('import security_headers', source.match(/\(security_headers\) \{([\s\S]+?)^\}/m)[1])
     .replace(/^    import machine_discovery\n/m, '')
     .replace(/^    tls \{[\s\S]*?^    \}\n/m, '')
     .replace(/\/opt\/ac\/system\/public(\/mime)?/g, (_, suffix = '') => JSON.stringify(root + suffix))

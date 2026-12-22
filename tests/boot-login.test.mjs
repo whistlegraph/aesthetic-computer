@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import { parseQuery } from "../system/public/aesthetic.computer/lib/params.mjs";
 
 // Exercise the boot authentication flow without starting the canvas runtime.
 const source = readFileSync(new URL("../system/public/aesthetic.computer/boot.mjs", import.meta.url), "utf8");
@@ -29,7 +30,7 @@ async function boot({ cached = false, session, scriptFails = false, noauth = fal
   window.top = window;
   window.parent = window;
   const context = vm.createContext({
-    window, console: { log() {}, error() {} }, performance,
+    window, parent: window.parent, top: window.top, console: { log() {}, error() {} }, performance,
     localStorageBlocked: false, sessionStorageBlocked: false, previewOrIcon: false,
     localStorage: { get length() { return storage.size; }, key: i => [...storage.keys()][i] },
     safeLocalStorageGet: key => storage.get(key),
@@ -45,7 +46,10 @@ async function boot({ cached = false, session, scriptFails = false, noauth = fal
         });
       } },
     },
-    bootLog() {}, extractLegitimateParams: () => new URLSearchParams(),
+    bootLog() {}, extractLegitimateParams: () => new URLSearchParams(), parseQuery,
+    URLSearchParams, setTimeout, clearTimeout,
+    createOnboardingAudio() {}, createSignupCanvas() {},
+    createSignupFlow: () => ({ start() {}, failed() {}, checkoutPending: () => false }),
     atob, fetch: async (url, opts) => { fetches.push({ url, opts }); return { ok: false }; },
   });
   vm.runInContext(auth, context);

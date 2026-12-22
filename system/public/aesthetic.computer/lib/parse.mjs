@@ -673,6 +673,8 @@ function updateCode(
   // imports, bare `import "…"`, `export … from` and dynamic `import("…")`.
   // A piece run from a blob: URL has no base of its own to resolve against.
   const absolute = (spec) => {
+    // Named and namespace imports above already have their server path.
+    if (serverRewrites && spec.startsWith(`..${serverRewritesPath}/public/aesthetic.computer/`)) return spec;
     const inDisks = spec.startsWith("./") && !spec.startsWith("./../");
     const rest = spec.replace(/^(\.\.?\/)+/, "");
     const dir = inDisks ? "/disks" : "";

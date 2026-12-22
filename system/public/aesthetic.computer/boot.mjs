@@ -148,7 +148,7 @@ if ('serviceWorker' in navigator && !window.acPACK_MODE && window === window.top
   const afterLoad = () => setTimeout(askForBuild, 4000);
   if (document.readyState === 'complete') afterLoad();
   else window.addEventListener('load', afterLoad, { once: true });
-  navigator.serviceWorker.register('/sw.js', { scope: '/' })
+  const registerModules = () => navigator.serviceWorker.register('/sw.js', { scope: '/' })
     .then((registration) => {
       // Check for updates periodically (every 5 minutes): the worker script
       // itself, and whether a newer deploy's build is waiting to download.
@@ -171,6 +171,17 @@ if ('serviceWorker' in navigator && !window.acPACK_MODE && window === window.top
       // SW registration failed - not critical, continue without caching
       console.warn('🔧 SW: Registration failed:', err.message);
     });
+  // A first install precaches the evaluator, graph and other large modules.
+  // Leave the connection free for the room and keep existing workers active.
+  if (!navigator.serviceWorker.controller && ["laklok", "laer-klokken"].includes(window.acPIECE_SOURCE?.slug)) {
+    const register = () => {
+      clearTimeout(timer);
+      window.removeEventListener("ac:booted", register);
+      registerModules();
+    };
+    const timer = setTimeout(register, 8000);
+    window.addEventListener("ac:booted", register, { once: true });
+  } else registerModules();
 }
 
 // Track boot timing

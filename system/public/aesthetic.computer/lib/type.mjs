@@ -8,6 +8,7 @@ import { PROMPT_TEXT_ORIGIN } from "./prompt-layout.mjs";
 endregion */
 
 import * as fonts from "../disks/common/fonts.mjs";
+import { fontDrawings } from "../disks/common/font-1-drawings.mjs";
 import { repeat } from "../lib/help.mjs";
 import { checkPackMode } from "./pack-mode.mjs";
 import { KidLisp, tokenize } from "./kidlisp.mjs";
@@ -284,63 +285,24 @@ class Typeface {
     // TODO: Add support for on-demand character loading here using this api that
     //       gets the json for the glyphs: https://localhost:8888/api/bdf-glyph?char=h
     if (this.name === "font_1") {
-      // Try to pre-warm from IndexedDB cache first
-      const cachedCount = await preWarmGlyphCache(this.name);
-      if (cachedCount > 0) {
-        // Populate glyphs from memory cache
-        for (const [key, data] of glyphMemoryCache.entries()) {
-          if (key.startsWith(`${this.name}:`)) {
-            const char = key.slice(this.name.length + 1);
-            this.glyphs[char] = data;
-          }
+      // The worker already has the original strokes. Keep instances separate
+      // and let a new drawing load normally until the next font build.
+      const drawings = fontDrawings();
+      const pending = [];
+      for (const [char, file] of entries(this.data)) {
+        if (typeof file !== "string" || !file.includes("/")) continue;
+        if (drawings[file]) {
+          this.glyphs[char] = drawings[file];
+          glyphMemoryCache.set(`font_1:${char}`, drawings[file]);
+        } else {
+          pending.push($preload(`aesthetic.computer/disks/drawings/font_1/${file}.json`)
+            .then((glyph) => {
+              this.glyphs[char] = glyph;
+              glyphMemoryCache.set(`font_1:${char}`, glyph);
+            }).catch(() => {}));
         }
       }
-
-      // 1. Ignore any keys with a "glyph" prefix because these are settings.
-      const fontMetadataKeys = new Set([
-        "glyphHeight",
-        "glyphWidth",
-        "proportional",
-        "bdfFallback",
-        "bdfFont",
-        "advances",
-        "baseline",
-      ]);
-      const glyphsToLoad = entries(this.data).filter(([g, loc]) => {
-        if (fontMetadataKeys.has(g)) return false;
-        return !g.startsWith("glyph") && typeof loc === "string" && loc !== "false" && loc.length > 0;
-      });
-
-      // Filter out already-cached glyphs
-      const glyphsNeedingFetch = glyphsToLoad.filter(([glyph]) => !this.glyphs[glyph]);
-      if (glyphsNeedingFetch.length > 0) {
-        console.log(`🔤 font_1 loading ${glyphsNeedingFetch.length}/${glyphsToLoad.length} glyphs (${cachedCount} cached)`);
-      }
-
-      const glyphsToCache = {};
-      let resolved = 0, rejected = 0;
-      const promises = glyphsNeedingFetch.map(([glyph, location], i) => {
-        // 2. Load all other keys / glyphs over the network.
-        return $preload(
-          `aesthetic.computer/disks/drawings/${this.name}/${location}.json`,
-        )
-          .then((res) => {
-            this.glyphs[glyph] = res;
-            glyphsToCache[glyph] = res;
-            resolved++;
-          })
-          .catch((err) => {
-            rejected++;
-            // Silently handle missing glyph files - some glyphs may not exist
-            // console.error("Couldn't load typeface:", err);
-          });
-      }); // Wait for all the promises to resolve before returning
-      await Promise.all(promises);
-      
-      // Cache newly loaded glyphs to IndexedDB
-      if (Object.keys(glyphsToCache).length > 0) {
-        cacheGlyphsBulk(this.name, glyphsToCache);
-      }
+      if (pending.length) await Promise.all(pending);
 
       // === BDF FALLBACK for font_1 ===
       // After loading hand-drawn glyphs, wrap this.glyphs in a Proxy

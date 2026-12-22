@@ -93,6 +93,8 @@ const ESSENTIAL_FILES = [
   'lib/notepat-convert.mjs',
   'lib/usb.mjs',
   'lib/chat.mjs',
+  'lib/chat-highlighting.mjs',
+  'lib/color-codes.mjs',
   'lib/socket.mjs',
   'lib/udp.mjs',
   'lib/logs.mjs',
@@ -114,6 +116,7 @@ const ESSENTIAL_FILES = [
   
   // Common disk files
   'disks/common/fonts.mjs',
+  'disks/common/font-1-drawings.mjs',
   'disks/common/debug.mjs',
   'disks/common/music.mjs',
   'disks/common/products.mjs',

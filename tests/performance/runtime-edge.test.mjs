@@ -9,10 +9,10 @@ function read(commit, path) {
   assert.equal(commit, revision);
   return path.endsWith(".json") ? JSON.stringify({ filename: worker }) : path;
 }
-function fixture({ stale = false, move = false } = {}) {
+function fixture({ stale = false, move = false, site = ac } = {}) {
   let navigations = 0;
   return async (url, { headers }) => {
-    if (url === ac + "/") {
+    if (url === site + "/") {
       const changed = ++navigations === 2 && move;
       return new Response("", {
         headers: { "x-ac-commit": changed ? "b".repeat(40) : revision },
@@ -22,12 +22,22 @@ function fixture({ stale = false, move = false } = {}) {
     assert.equal(search, "");
     assert.notEqual(pathname, "/");
     if (headers.origin) assert.equal(headers.origin, origin);
-    const file = (origin === ac ? "system/public" : "rax") + pathname;
+    const file = (origin === site ? "system/public" : "rax") + pathname;
     if (stale && headers.origin && file.endsWith("bios.mjs"))
       return new Response("old");
     return new Response(read(revision, file));
   };
 }
+
+test("the clock check uses its own shell and checks room modules without connecting to chat", async () => {
+  const site = "https://laklok.com";
+  const result = await checkEdge(fixture({ site }), read, { laklok: true });
+  assert(result.ok);
+  assert(result.files.every(file => new URL(file.url).origin === site));
+  for (const name of [worker, "disks/chat.mjs", "disks/laklok.mjs"]) {
+    assert.equal(result.files.filter(file => file.url.endsWith("/" + name)).length, 2);
+  }
+});
 
 test("plain and module requests use the worker in the deployed manifest", async () => {
   const result = await checkEdge(fixture(), read);
