@@ -57,7 +57,7 @@ import { replayRocketBursts } from './rocket-show.mjs';
 import { DuelPlayback, canPlayDuel } from './raxette-playback.mjs';
 import { duelPreview } from './raxette-preview.mjs';
 import { flowerMouth, flowerStage, flowerTargets, flowerWalls, isFlowerGun } from './freaky-flower.mjs';
-import { cube as actorBox, watcherBox, headRadius, shotContact } from './hitboxes.mjs';
+import { cube as actorBox, watcherBox, headRadius, shotContact, bodyBounds } from './hitboxes.mjs';
 import { DRONE, NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
 import { createNotepatScreen } from './notepat-screen.mjs';
@@ -97,7 +97,8 @@ import { VoiceAsk, WakeListener, LiveSpeech, connectFF1Voice } from './voice-ask
 import { VoiceTape } from './voice-tape.mjs';
 import { CHAT_MAX, Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
-import { bodyBox, direction, rayBox, airSprayPoint, wallDistance, surfaceHit, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
+import { gripPoint } from './sights.mjs';
+import { actionOrigin, actionRay, bodyBox, direction, rayBox, airSprayPoint, wallDistance, surfaceHit, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
 import { createView } from './view.mjs';
 import { routeRace } from './route-race-client.mjs';
 import { gameSocket } from './direct.mjs';
@@ -2985,11 +2986,11 @@ function gunFocus(object) {
   // 🎯 Its own parts, turned as it is drawn (pitch, then yaw: project.mjs draw), and the box round them a hand's breadth proud (2026-11-30, @jeffrey: "the $m6e feels like its bounding box is wrong"; it was a fixed 0.9 m block round where it lay).
   const parts = object.geometry?.boxes || [];
   if (parts.length) {
-    const yaw = pose?.yaw || 0, pitch = pose?.pitch || 0, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), pad = 0.06;
+    const model = pose || { ...item, yaw:0, pitch:0 }, scale = object.item === 'chalk' ? .8 : 1, pad = 0.06;
     const box = { xMin: Infinity, xMax: -Infinity, yMin: Infinity, yMax: -Infinity, zMin: Infinity, zMax: -Infinity };
     for (const b of parts) for (const ox of [-1, 1]) for (const oy of [-1, 1]) for (const oz of [-1, 1]) {
       const lx = b.x + (ox * b.w) / 2, ly = b.y + (oy * b.h) / 2, lz = b.z + (oz * b.d) / 2;
-      const py = ly * cp - lz * sp, pz = ly * sp + lz * cp, x = lx * cy + pz * sy + at.x, y = py + at.y, z = -lx * sy + pz * cy + at.z;
+      const [x,y,z] = gripPoint(model,[lx*scale,ly*scale,lz*scale]);
       box.xMin = Math.min(box.xMin, x); box.xMax = Math.max(box.xMax, x); box.yMin = Math.min(box.yMin, y); box.yMax = Math.max(box.yMax, y); box.zMin = Math.min(box.zMin, z); box.zMax = Math.max(box.zMax, z);
     }
     for (const k of ['x', 'y', 'z']) { box[`${k}Min`] -= pad; box[`${k}Max`] += pad; }
@@ -3018,7 +3019,7 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
     (snapshot?.players || []).forEach((body, i) => {
       if (!body?.alive || i === own) return;
       const member = members.find(m => m.seat === i);
-      const box = bodyBox(body);
+      const box = bodyBounds(body);
       add('seat:' + i, member?.handle ? '@' + member.handle : member?.name || 'player',
         { ...boxMiddle(box), ...(seat < 0 ? { peer: true } : { body: true }) }, box);
     });
@@ -5334,7 +5335,7 @@ function connect(adopt = null) {
     // 🎞️ The last six seconds are kept, to be shown again (the replay, below); and 🩸 the floor's stains as the room has them.
     if (seat >= 0 || pendingDeaths.size) {
       const eye = view.aimOrigin(), ray = view.aimForward();
-      const pov = seat >= 0 && eye && ray ? { eye: { ...eye }, ray, look: view.replayLook(), first: !third && !fixedCamera() && !!player?.alive } : null;
+      const pov = seat >= 0 && eye && ray ? { eye: { ...eye }, ray, up: view.cameraUp().slice(), look: view.replayLook(), first: !third && !fixedCamera() && !!player?.alive } : null;
       const previousFrame = replayLog.at(-1);
       if (previousFrame && data.tick <= previousFrame.tick) replayLog = [];
       const tapeFrame = { ...data, pov, members, objects, visual: replayLog.at(-1)?.visual, balls: balls.filter(b => visibleBall(b, simAt)).map(b => ({ ...b, ...ballAt(b, (simAt - b.at) / 1000) })) };
@@ -5708,7 +5709,8 @@ const sprayWalk = walls => heldKind() === 'spraypaint' && walls.some(b => b.walk
 function chalkSurface(pointer, distant = false) {
   const eye = view.aimOrigin(), ray = pointer ? view.aimRay(pointer.x,pointer.y) : view.aimForward();
   if (!eye || !ray) return null;
-  const reach = Math.hypot(eye.x-player.x,eye.y-player.y,eye.z-player.z) +
+  const origin = actionOrigin(player);
+  const reach = Math.hypot(eye.x-origin.x,eye.y-origin.y,eye.z-origin.z) +
     (distant ? half()*2 : drawingReach());
   const walls = fixedBoxes(), marble = bowlPaintRay(eye,ray,reach,half(),sprayWalk(walls));
   const stone = platformTopRay(walls,eye,ray,marble?.t ?? reach);
@@ -5735,18 +5737,19 @@ function markOnBowl(pointer) {
   // Keep aiming along the actual sight line when no paintable surface is in reach.
   const eye=view.aimOrigin(), ray=pointer ? view.aimRay(pointer.x,pointer.y) : view.aimForward();
   if (!eye || !ray) return null;
-  const target=sprayTarget(eye,ray,player,SPRAY_REACH);
-  return airSprayPoint(player,target,half(),[...fixedBoxes(),...objectBoxes(solids(),(snapshot?.tick || 0)/HZ)]);
+  const origin = actionOrigin(player), target=sprayTarget(eye,ray,origin,SPRAY_REACH);
+  return airSprayPoint(origin,target,half(),[...fixedBoxes(),...objectBoxes(solids(),(snapshot?.tick || 0)/HZ)]);
 }
 function chalkContact(at,stone) {
-  const dx=at.x-player.x, dy=at.y-player.y, dz=at.z-player.z, distance=Math.hypot(dx,dy,dz);
+  const origin = actionOrigin(player);
+  const dx=at.x-origin.x, dy=at.y-origin.y, dz=at.z-origin.z, distance=Math.hypot(dx,dy,dz);
   if (distance < .01 || distance > drawingReach()) return null;
   const dir={x:dx/distance,y:dy/distance,z:dz/distance};
   const walls=fixedBoxes();
-  const reachable=stone ? platformTopRay(walls,player,dir,drawingReach()) : bowlChalkPoint(player,dir,half(),drawingReach(),sprayWalk(walls));
+  const reachable=stone ? platformTopRay(walls,origin,dir,drawingReach()) : bowlChalkPoint(origin,dir,half(),drawingReach(),sprayWalk(walls));
   if (!reachable || Math.hypot(reachable.x-at.x,reachable.z-at.z) > .06) return null;
   const blockers=[...walls, ...objectBoxes(solids(),(snapshot?.tick || 0)/HZ)];
-  if (blockers.some(b => !b.slab && (rayBox(player,dir,b,distance) < distance-.03))) return null;
+  if (blockers.some(b => !b.slab && (rayBox(origin,dir,b,distance) < distance-.03))) return null;
   return {x:reachable.x,y:reachable.y,z:reachable.z};
 }
 function releaseChalkPointer(id, cancel = false) {
@@ -5773,9 +5776,9 @@ function chalkPoint() {
   if (!CHALK || heldKind() === 'shoot') return null;
   const held = ((chalkMode && gamepad?.triggerHeld) || keys.has('KeyC')) && seat >= 0 && !prompt.open;
   if (!held || !player) return null;
-  const dir = direction(yaw, pitch);
-  const reach = Math.min(3, wallDistance(player, dir, 3, solids(), 0, half()) - 0.05);
-  return along(player, dir, Math.max(0.6, reach));
+  const {origin,dir} = actionRay({...player,yaw,pitch});
+  const reach = Math.min(3, wallDistance(origin, dir, 3, solids(), 0, half()) - 0.05);
+  return along(origin, dir, Math.max(0.6, reach));
 }
 // Send the drawing as this build's turn.
 function submitChalk() {
@@ -8196,7 +8199,8 @@ function wornTape(again, tape = replay, pass = replayPass) {
       eye[k] = a.eye[k] + (b.eye[k] - a.eye[k]) * fraction;
       aim[k] = eye[k] + a.ray[k] + (b.ray[k] - a.ray[k]) * fraction;
     }
-    shot = { eye, aim, look: a.look };
+    const up = a.up?.map((v,k) => v + ((b.up?.[k] ?? v) - v) * fraction);
+    shot = { eye, aim, up, look: a.look };
   }
   function moving(key) {
     const after = new Map((next?.[key] || []).map(o => [o.id, o]));
@@ -9822,8 +9826,8 @@ function step(now, xr) {
   cursorAim = !!sight;
   let sightTarget = null, aimedBoss = null;
   if (gunHeld && (sight || (!lockOn && snapshot?.boss && player?.alive))) {
-    const ray = sight ? view.aimRay(sight.x, sight.y, true) : direction(yaw,pitch);
-    const origin = sight ? view.aimOrigin() : player;
+    const {origin, dir:ray} = sight ? {origin:view.aimOrigin(), dir:view.aimRay(sight.x, sight.y, true)}
+      : actionRay({...player,yaw,pitch});
     if (origin && ray) {
       const players = flowerGun ? [] : launcher ? snapshot.players.map((p,i)=>i===opponent ? p : null) : snapshot.players;
       const contact = shotContact(origin, ray, { objects:solids(), time:snapshot.tick/HZ, half:half(), open:openEdges(),
@@ -10397,20 +10401,21 @@ function step(now, xr) {
         const at = trailStep ? trailStep.mark : chalkPoint();
         const can = at && heldItem();
         if (can?.kind==='spraypaint') {
-          const hit=sprayEye(player,at,members,i=>i===seat ? player : snapshot?.players[i],worldClock/1000,half(),offlineEyes);
-          const tip=sprayShape(player,hit?.tip ?? at,sprayCap);
+          const origin = actionOrigin(player);
+          const hit=sprayEye(origin,at,members,i=>i===seat ? player : snapshot?.players[i],worldClock/1000,half(),offlineEyes);
+          const tip=sprayShape(origin,hit?.tip ?? at,sprayCap);
           if (tip.air && !hit && !washing) {
             tip.arc=activeLaunch(tip,seq+seat,can.sprayTip,chalkLocal.at(-1));
             if (!tip.arc) {
               const walls=fixedBoxes();
-              tip.arc=sprayFlight(player,tip,half(),[...walls,...objectBoxes(solids(),(snapshot?.tick||0)/HZ)],sprayWalk(walls),seq+seat);
+              tip.arc=sprayFlight(origin,tip,half(),[...walls,...objectBoxes(solids(),(snapshot?.tick||0)/HZ)],sprayWalk(walls),seq+seat);
             }
           }
           if (washing) {
             // Only the room has the complete source pixels for a pressure pass.
             if (bowlPaint) bowlPaint.last=null;
           } else if (!tip.air) {
-            const range=Math.hypot(at.x-player.x,at.y-player.y,at.z-player.z);
+            const range=Math.hypot(at.x-origin.x,at.y-origin.y,at.z-origin.z);
             bowlPaint ??= new LocalBowlPaint();
             if (!chalkLocal.length || chalkLocal.at(-1).air) bowlPaint.last=null;
             bowlPaint.preview(now,tip,sprayInk(can.sprayColor,seq),sentSeq+seat,range,seq);
@@ -10941,15 +10946,16 @@ function step(now, xr) {
     const ownBody = seat < 0 ? ownBodySeat() : -1, ownAt = ownBody >= 0 ? snapshot?.players?.[ownBody] : null;
     // 📶 Headphones hear the watch over Bluetooth (phones.mjs phonesLink): worn on the arm it is there; out as the drone it reaches so far, and shot down it is gone until it has rebuilt. Looking on as a drone over your own body, the drone is the watch. With the link dropped the pair are silent, and the screen says so (view.mjs phonesLink).
     const phonesBody = seat >= 0 ? (player?.alive && player.phones ? player : null) : (ownAt?.alive && ownAt.phones ? ownAt : null);
-    phonesNow = !phonesBody ? null : seat >= 0
-      ? phonesLink({ watch: view.deviceAt() || phonesBody, head: phonesBody, down: deviceDownLeft(seat) > 0 })
-      : phonesLink({ watch: crashed ? null : view.aimOrigin() || freecam, head: phonesBody, down: !!crashed });
+    const phonesHead = phonesBody && actionOrigin(phonesBody);
+    phonesNow = !phonesHead ? null : seat >= 0
+      ? phonesLink({ watch: view.deviceAt() || phonesHead, head: phonesHead, down: deviceDownLeft(seat) > 0 })
+      : phonesLink({ watch: crashed ? null : view.aimOrigin() || freecam, head: phonesHead, down: !!crashed });
     if (phonesNow && !phonesNow.linked) { if (!phonesLostAt) phonesLostAt = now; } else phonesLostAt = 0;
     const linkedNow = phonesNow ? phonesNow.linked : null; // (heard as it changes, not as the pair go on or come off)
     if (linkedNow !== null && phonesWereLinked !== null && linkedNow !== phonesWereLinked) sfx.phonesLinkTone(linkedNow);
     phonesWereLinked = linkedNow;
     const inPhones = !!phonesNow?.linked;
-    const wrist = (seat >= 0 && !hasWrist()) || feedCamera || !listening || !radioChannel || (phonesBody && !inPhones) ? null : seat >= 0 ? (player?.alive ? (inPhones ? player : view.wristSpeaker()) : null) : inPhones ? ownAt : ownAt?.alive ? { x: ownAt.x, y: ownAt.y - .55, z: ownAt.z } : null;
+    const wrist = (seat >= 0 && !hasWrist()) || feedCamera || !listening || !radioChannel || (phonesBody && !inPhones) ? null : seat >= 0 ? (player?.alive ? (inPhones ? phonesHead : view.wristSpeaker()) : null) : inPhones ? phonesHead : ownAt?.alive ? actionOrigin(ownAt,.55) : null;
     const speaker = BARE_STAGE ? POOL_SPEAKER : STAGE_SPEAKER;
     const nearTower = !focusedBowl() && !feedCamera && listening && (BARE_STAGE ? atPool() : practiceHere()) &&
       Math.hypot(at.x - speaker.x, at.y - speaker.y, at.z - speaker.z) < (sfx.radios?.has('tower') ? 35 : 30);
@@ -11840,7 +11846,7 @@ function step(now, xr) {
   if (sample) {
     const eye = view.aimOrigin(), ray = view.aimForward();
     filmFrame.visual = { ...sample, tick: filmFrame.tick, targets: view.replayTargets(),
-      pov: eye && ray ? { eye: { ...eye }, ray, look: view.replayLook(), first: !third && !fixedCamera() && !!player?.alive } : null };
+      pov: eye && ray ? { eye: { ...eye }, ray, up: view.cameraUp().slice(), look: view.replayLook(), first: !third && !fixedCamera() && !!player?.alive } : null };
   }
   if (!xr) postProcess(elapsed);
   film?.frame(now);

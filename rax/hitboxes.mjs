@@ -9,7 +9,7 @@
 // near one bites, how near a thing is picked up, how big someone looking on
 // is to a round) live here, and match.mjs reads them from here, so the
 // picture and the room cannot come apart.
-import { CFG, HZ, SIDES, along, bodyBox, rayBox, surfaceHit, wallsOf, cityBoxes } from './world.mjs';
+import { CFG, HZ, SIDES, along, bodyBox, eyeTurn, rayBox, surfaceHit, wallsOf, cityBoxes } from './world.mjs';
 import { objectBoxes } from './objects.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
 import { flowerTargets } from './freaky-flower.mjs';
@@ -25,6 +25,10 @@ export const WATCHER = { half: 0.4, tall: 0.25 };
 // (view.mjs fighter head). Enemy sizes come from their own records.
 export const SKULL_RADIUS = 0.21;
 export const biteY = p => p.y - (CFG.eyeHeight - 1.59);
+export function bitePoint(p) {
+  const head = {x:p.x, y:biteY(p), z:p.z};
+  return eyeTurn(p)?.position(head) ?? head;
+}
 export const biteReach = h => (h.r || ENEMIES.head.r) + SKULL_RADIUS;
 // 🎧 A body with loud headphones on (phones.mjs) is two boxes to a round: its trunk up to the neck, and its head, thrown about by the loudness (headWarp) and narrowed from the body's width to the skull's as it gets louder. Anyone else, and anyone lying down, is one box (world.mjs bodyBox). `tick` is the room's (fractional on a screen).
 export const NECK = 0.25; // below the eye: where a round counts as a headshot (match.mjs)
@@ -34,7 +38,45 @@ export function bodyBoxes(p, tick = 0) {
   const w = headWarp(p.loud, tick, p.seat), neck = p.y - NECK, half = 0.4 - (0.4 - SKULL_RADIUS) * Math.min(1, p.loud / 100);
   return [{ ...box, yMax: neck }, { xMin: p.x + w.x - half, xMax: p.x + w.x + half, yMin: neck + w.y, yMax: box.yMax + w.y, zMin: p.z + w.z - half, zMax: p.z + w.z + half }];
 }
-export const bodyRay = (from, dir, p, limit, tick = 0) => bodyBoxes(p, tick).reduce((near, b) => Math.min(near, rayBox(from, dir, b, limit)), Infinity);
+// Test contacts in the body's rest frame so a sideways body doesn't
+// leave a standing target behind. The movement hull stays vertical.
+export const bodyLocal = (p, point) => eyeTurn(p)?.inverse().position(point) ?? point;
+export function localRay(p, from, dir) {
+  const inverse = eyeTurn(p)?.inverse();
+  if (inverse) {
+    from = inverse.position(from);
+    const [x,y,z] = inverse.vector(dir.x,dir.y,dir.z);
+    dir = {x,y,z};
+  }
+  return {from, dir};
+}
+export function bodyRay(origin, facing, p, limit, tick = 0, radius = 0) {
+  const {from,dir} = localRay(p,origin,facing);
+  let near = Infinity;
+  for (const box of bodyBoxes(p, tick)) {
+    if (radius) for (const k of ['x','y','z']) {
+      box[k+'Min'] -= radius;
+      box[k+'Max'] += radius;
+    }
+    near = Math.min(near, rayBox(from,dir,box,limit));
+  }
+  return near;
+}
+
+// Screen brackets enclose the rotated box. Shots use the exact faces above.
+export function bodyBounds(p) {
+  const box = bodyBox(p), turn = eyeTurn(p);
+  if (!turn) return box;
+  const bounds = {xMin:Infinity,yMin:Infinity,zMin:Infinity,xMax:-Infinity,yMax:-Infinity,zMax:-Infinity};
+  for (const x of [box.xMin,box.xMax]) for (const y of [box.yMin,box.yMax]) for (const z of [box.zMin,box.zMax]) {
+    const at = turn.position({x,y,z});
+    for (const k of ['x','y','z']) {
+      bounds[k+'Min'] = Math.min(bounds[k+'Min'],at[k]);
+      bounds[k+'Max'] = Math.max(bounds[k+'Max'],at[k]);
+    }
+  }
+  return bounds;
+}
 // Allow the warning to arrive, then a dodge to come back. Limit the network
 // allowance even when a snapshot or a heartbeat is held for several seconds.
 export const biteWindupMs = (rtt = 90, jitter = 0) =>
@@ -100,7 +142,11 @@ export function shotContact(origin, dir, { objects, time, half, open, slab, acto
     if (hit < distance) { distance = hit; actorId = actor.id; }
   }
   for (const object of objects) if (object.target) clip(targetBox(object));
-  players.forEach((player, i) => { if (player?.alive && i !== seat) for (const box of bodyBoxes(player, time * HZ)) clip(box); });
+  players.forEach((player, i) => {
+    if (!player?.alive || i === seat) return;
+    const hit = bodyRay(origin,dir,player,distance,time * HZ);
+    if (hit < distance) { distance = hit; actorId = null; }
+  });
   if (!Number.isFinite(distance)) return null;
   const at = along(origin,dir,distance);
   return identify ? {...at,actorId} : at;
@@ -178,10 +224,15 @@ export function still({ fixed = [], objects = [], time = 0, half, open = null } 
 // `players`: bodies as a snapshot has them (the eye at x, y, z); `heads`: [id, x, y, z, yaw, kind, stage] as a snapshot has them; `items`: a snapshot's; `eyes`: { x, y, z } of those looking on.
 // `from`: where it is all seen from. A body or an onlooker whose box that is inside of is left out: your own, which from inside is only lines across the picture.
 export function moving({ players = [], heads = [], flower = null, items = [], eyes = [], fixed = [], from = null, time = 0 } = {}) {
-  const shapes = [], inside = (b) => !!from && from.x > b.xMin && from.x < b.xMax && from.y > b.yMin && from.y < b.yMax && from.z > b.zMin && from.z < b.zMax;
+  const shapes = [], inside = (b, at = from) => !!at && at.x > b.xMin && at.x < b.xMax && at.y > b.yMin && at.y < b.yMax && at.z > b.zMin && at.z < b.zMax;
   players.forEach((p) => {
-    if (!p || p.alive === false || inside(bodyBox(p))) return;
-    for (const box of bodyBoxes(p, time * HZ)) shapes.push(as('body', box));
+    if (!p || p.alive === false || (from && inside(bodyBox(p), bodyLocal(p,from)))) return;
+    const turn = eyeTurn(p);
+    for (const box of bodyBoxes(p, time * HZ)) {
+      const shape = as('body',box);
+      if (turn) shape.turn = turn;
+      shapes.push(shape);
+    }
     shapes.push({ kind: 'hull', xMin: p.x - CFG.playerRadius, xMax: p.x + CFG.playerRadius, yMin: p.y, yMax: p.y, zMin: p.z - CFG.playerRadius, zMax: p.z + CFG.playerRadius });
   });
   if (flower) for (const {collider} of flowerTargets(flower, time))
@@ -217,7 +268,8 @@ export function lines(shapes, { eye = null, far = Infinity, sides = 24 } = {}) {
       if (s.ball) { round(s, r, ink, 0, 1); round(s, r, ink, 1, 2); }
       continue;
     }
-    if (eye && Math.hypot(Math.max(s.xMin - eye.x, 0, eye.x - s.xMax), Math.max(s.yMin - eye.y, 0, eye.y - s.yMax), Math.max(s.zMin - eye.z, 0, eye.z - s.zMax)) > far) continue;
+    const at = eye && s.turn ? s.turn.inverse().position(eye) : eye;
+    if (at && Math.hypot(Math.max(s.xMin - at.x, 0, at.x - s.xMax), Math.max(s.yMin - at.y, 0, at.y - s.yMax), Math.max(s.zMin - at.z, 0, at.z - s.zMax)) > far) continue;
     if (s.mesh) {
       const v=s.mesh;
       for(let i=0;i<v.length;i+=9) for (let corner=0;corner<3;corner++) {
@@ -226,11 +278,16 @@ export function lines(shapes, { eye = null, far = Infinity, sides = 24 } = {}) {
       }
       continue;
     }
+    const start = out.length;
     const X = [s.xMin, s.xMax], Y = [s.yMin, s.yMax], Z = [s.zMin, s.zMax];
     for (const i of [0, 1]) for (const j of [0, 1]) {
       out.push([X[0], Y[i], Z[j], X[1], Y[i], Z[j], ink]);
       if (Y[0] !== Y[1]) out.push([X[i], Y[0], Z[j], X[i], Y[1], Z[j], ink]); // (a flat one, the hull's top, has no uprights)
       out.push([X[i], Y[j], Z[0], X[i], Y[j], Z[1], ink]);
+    }
+    if (s.turn) for (let i = start; i < out.length; i++) {
+      const [x,y,z,a,b,c] = out[i];
+      out[i] = [...s.turn.point(x,y,z), ...s.turn.point(a,b,c), ink];
     }
   }
   return out;

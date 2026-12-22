@@ -1,4 +1,3 @@
-import { backflipPose, firstPersonFlip } from './trick-hud.mjs';
 // 🎯 Aiming down a gun's own sights. With the lens closed a gun in hand is
 // held under the eye (view.mjs), and it is put there by its own shape: the
 // highest thing on its centre line, the front post, sits just under the line
@@ -96,15 +95,15 @@ export function gripPoint(pose, [x, y, z]) {
   return [pose.x + x * cy + depth * sy, pose.y + y * cp - z * sp, pose.z - x * sy + depth * cy];
 }
 
-// Rotate the hand about the same hip as the character, then sight from the
-// moving hand. An end-over-end flip and the line of fire are independent.
-export function flippingGun(player, base, pose, aim) {
-  const turn = backflipPose(player, base);
-  if (!turn) return pose;
-  const [x,y,z] = turn(pose.x,pose.y,pose.z);
-  const yaw = aim ? Math.atan2(aim.x-x,aim.z-z) : pose.yaw;
-  const pitch = aim ? -Math.atan2(aim.y-y,Math.hypot(aim.x-x,aim.z-z)) : pose.pitch;
-  return { x,y,z,yaw,pitch,roll:-firstPersonFlip(player).bank };
+// Aim in the same frame as the arm. A lock stays in the room while the
+// barrel, grip and sights turn together, including their roll.
+export function heldPose(turn, pose, aim) {
+  if (aim) {
+    const [x,y,z] = turn ? turn.inverse().point(aim.x,aim.y,aim.z) : [aim.x,aim.y,aim.z];
+    const dx = x-pose.x, dz = z-pose.z;
+    pose = {...pose, yaw:Math.atan2(dx,dz), pitch:-Math.atan2(y-pose.y,Math.hypot(dx,dz))};
+  }
+  return turn ? turn.pose(pose) : pose;
 }
 
 // Carry one visible model through a change of ownership. A rapid second
@@ -120,8 +119,9 @@ export function carryPose(previous, target, holder, now, loan=null) {
   let pose = target;
   if (from && weight < 1) {
     const mix = key => from[key] + (target[key] - from[key]) * weight;
-    const turn = Math.atan2(Math.sin(target.yaw - from.yaw), Math.cos(target.yaw - from.yaw));
-    pose = { x: mix('x'), y: mix('y'), z: mix('z'), pitch: mix('pitch'), yaw: from.yaw + turn * weight };
+    const angle = (a, b) => a + Math.atan2(Math.sin(b-a), Math.cos(b-a)) * weight;
+    pose = { x: mix('x'), y: mix('y'), z: mix('z'), pitch: mix('pitch'), yaw: angle(from.yaw,target.yaw) };
+    if (from.roll || target.roll) pose.roll = angle(from.roll || 0, target.roll || 0);
   }
   const hand = holder >= 0 ? holder : recent ? previous.hand : -1;
   return { pose, from: t < 1 ? from : null, began, holder, hand, time: now, startReach,

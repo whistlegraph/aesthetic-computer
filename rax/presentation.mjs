@@ -61,6 +61,13 @@ export class LocalPresentation {
     if (!this.current) return null;
     const p = { ...this.current },
       t = clamp(alpha, 0, 1);
+    // Sample the turn on the same tick as the position, without rewinding
+    // through a completed flip when a linked turn changes direction.
+    const before = this.previous;
+    if (p.footTrick && p.footTrick === before.footTrick && p.footStartSeq === before.footStartSeq &&
+        Number.isFinite(before.footFrames) && p.footFrames >= before.footFrames)
+      p.footFrames = before.footFrames + (p.footFrames - before.footFrames) * t;
+    if (p.layoutT || before.layoutT) p.layoutT = (before.layoutT || 0)*(1-t) + (p.layoutT || 0)*t;
     const decay = Math.exp(-Math.max(0, seconds) / 0.07);
     for (const axis of axes) {
       this.error[axis] *= decay;

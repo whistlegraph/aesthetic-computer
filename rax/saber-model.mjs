@@ -3,7 +3,7 @@ import { stonePlug, band, stoneMesh, STONE_INK } from './stone-plug.mjs';
 import { stoneSign } from './neon.mjs';
 import { RACK, SABERS, MOVES } from './raxette.mjs';
 import { gripPoint } from './sights.mjs';
-import { clamp } from './world.mjs';
+import { clamp, playerTurn } from './world.mjs';
 
 const gold = 0xffcb65, light = 0xfff8d2, night = 0x221931;
 const rack = stonePlug(RACK);
@@ -115,17 +115,20 @@ export function drawSabers(draw,duel,players,me,seat,worldTick,grips,still) {
     if (!p?.alive || p.obbyGrip || p.limp) return;
     const move=duel.moves?.[i];
     const tick=move?.age==null ? worldTick : move.at+move.age;
-    const pose=saberPose(p,move,tick), {x,y,z,yaw,pitch,roll}=pose;
+    const pose=saberPose(p,move,tick);
     grips.set(id,{...pose,pose,reach:1,socket,wrist:gripPoint(pose,socket.wrist)});
-    draw(blades[i],x,y,z,yaw,pitch,1,roll);
+    const turn = playerTurn(p);
+    const blade = turn ? turn.pose(pose) : pose;
+    draw(blades[i],blade.x,blade.y,blade.z,blade.yaw,blade.pitch,1,blade.roll);
     if (still || !move || !['slash','air'].includes(move.name)) return;
     const age=tick-move.at;
     if (age<3 || age>MOVES[move.name].contact+6) return;
     // A thin wake at the swept tip, calculated from the blade arc.
     const trail=model(({quad})=>{
-      let at=pose;
+      let at=blade;
       for (let j=1;j<=5;j++) {
-        const from=saberPose(p,move,tick-j*.65);
+        const prior=saberPose(p,move,tick-j*.65);
+        const from=turn ? turn.pose(prior) : prior;
         const edge=1.365-.012*j;
         quad(gripPoint(at,[0,edge-.055, .072]),gripPoint(at,[0,edge,.072]),
           gripPoint(from,[0,edge-.018,.072]),gripPoint(from,[0,edge-.055,.072]),

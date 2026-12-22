@@ -77,7 +77,7 @@ import {
   PLAIN_ROOF, inTowerOffice,
   stepLifts,
   cityBoxes,
- HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, onSlab, overLedge, BARE_STAGE, EVENT_TICKS } from './world.mjs';
+ HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, actionRay, actionOrigin, eyeTurn, onSlab, overLedge, BARE_STAGE, EVENT_TICKS } from './world.mjs';
 import { airAt } from './air.mjs';
 import { RemoteRace } from './rc-cars.mjs';
 import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
@@ -96,7 +96,7 @@ import { EMOTES, EMOTE_MOST } from './emotes.mjs';
 import { WINGS, endWings, wingHit } from './wings.mjs';
 import { bikeYaw, clearBikeTricks, mountTarget, jumpsOffBoard } from './bike.mjs';
 import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from './bop.mjs';
-import { ROUND_SPEED, PICKUP, bodyRay, NECK, biteY, biteReach, biteWindupMs, gunAim, lockDirection, sightDirection, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
+import { ROUND_SPEED, PICKUP, bodyRay, localRay, bodyLocal, NECK, bitePoint, biteReach, biteWindupMs, gunAim, lockDirection, sightDirection, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
 
 // Input from a real network arrives late and in bursts. A batch carries the
 // newest commands again so a dropped message costs nothing; the queue holds
@@ -125,6 +125,9 @@ export const INPUT_BATCH = 12, INPUT_QUEUE = HORIZON, INPUT_GRACE = HORIZON;
 // body is drawn (view.mjs fighters): legs to 0.68, shoulders at 1.27, the
 // head from 1.38; the arms hang 0.3 to either side.
 export function hitZone(p, at) {
+  return localHitZone(p,bodyLocal(p,at));
+}
+function localHitZone(p, at) {
   const feet = p.y - 1.7, h = at.y - feet;
   const yaw = (p.yaw * Math.PI) / 180, side = (at.x - p.x) * Math.cos(yaw) - (at.z - p.z) * Math.sin(yaw); // (+ is the body's left: direction(yaw + 90))
   const which = side >= 0 ? 'left' : 'right';
@@ -437,6 +440,7 @@ export class Match {
     if (at.pressure === 0 || !p.alive || !this.stageScheme || (tool !== 'chalk' && tool !== 'spraypaint')) return null;
     if (!canRideAndPaint(p) || (tool === 'spraypaint' && !this.bowlPaint)) return null;
     const reach = tool === 'spraypaint' ? SPRAY_REACH : BOWL_CHALK_REACH;
+    p = actionOrigin(p);
     if (at.air) {
       if (tool !== 'spraypaint') return null;
       // Allow a little movement since the input was sampled, then enforce reach.
@@ -463,6 +467,7 @@ export class Match {
   }
   spray(can, p, point, seq = this.tick, washing = false) {
     if (!point || point.platform) { delete can.sprayTip; return; }
+    p = actionOrigin(p);
     const nozzle = washing && washNozzle(can.id);
     const ink = nozzle ? nozzle.ink : sprayInk(can.sprayColor, seq);
     const hit = this.guestSessions && sprayEye(p,point,this.guestSessions(),
@@ -923,9 +928,10 @@ export class Match {
   }
   // …let go off the back (or off the head), a little behind and up. The body's wings, or its loudness, go with it.
   unwear(it, p) {
-    const f = direction(p.yaw), head = it.kind === 'phones';
-    Object.assign(it, { wearer: -1, x: p.x - f.x * 0.4, y: Math.max(0.05, p.y - (head ? 0.2 : 0.6)), z: p.z - f.z * 0.4,
-      vx: -f.x * 1.5 + (p.vx || 0) * 0.5, vy: 1, vz: -f.z * 1.5 + (p.vz || 0) * 0.5, spin: 0 });
+    const head = it.kind === 'phones';
+    const {origin, dir:f} = actionRay(p, head ? .2 : .6, 0);
+    Object.assign(it, { wearer: -1, x: origin.x - f.x * 0.4, y: Math.max(0.05, origin.y - f.y * .4), z: origin.z - f.z * 0.4,
+      vx: -f.x * 1.5 + (p.vx || 0) * 0.5, vy: 1 - f.y * 1.5, vz: -f.z * 1.5 + (p.vz || 0) * 0.5, spin: 0 });
     it.cool[p.seat] = this.tick + HZ;
     if (head) { delete p.phones; delete p.loud; }
     else if (it.kind === 'wrist') {
@@ -950,7 +956,7 @@ export class Match {
     return itemHand(p);
   }
 
-  release(it, p, speed, lift, f = direction(p.yaw, p.pitch)) {
+  release(it, p, speed, lift, f = actionRay(p).dir) {
     if (isLauncher(it.id)) return this.duel.leave(p.seat);
     if (isFlowerGun(it.id)) return this.returnFlowerGun(it);
     const h = this.hand(p);
@@ -969,11 +975,11 @@ export class Match {
   }
 
   throwItem(it, p, c) {
-    const hand = this.hand(p), facing = direction(p.yaw, p.pitch), speed = 17;
+    const hand = this.hand(p), {origin, dir:facing} = actionRay(p), speed = 17;
     const target = c.lock?.startsWith('flower:') ? this.flowerTarget(c.lock) :
       c.lock?.startsWith('head:') && this.headTarget(c.lock.slice(5));
-    const locked = target && this.lockAim(c.lock, p, facing, hand, speed);
-    const aim = locked || sightDirection(c.sight, hand) || this.aimFrom(p, facing, hand);
+    const locked = target && this.lockAim(c.lock, origin, facing, hand, speed);
+    const aim = locked || sightDirection(c.sight, hand) || this.aimFrom(origin, facing, hand);
     const point = locked ? target : c.sight;
     const travel = point ? Math.hypot(point.x-hand.x, point.y-hand.y, point.z-hand.z) / speed : 0;
     const lift = travel ? Math.min(8, ITEM_GRAVITY * (travel + DT) / 2) : 2;
@@ -1032,8 +1038,8 @@ export class Match {
   // 🪞 Whether a body has the glass by the mat in its sights (glass.mjs), whole, within 60 m: the glass is there to be shot at, so on it, alone, the safety is off.
   aimsAtGlass(p) {
     if (!p?.alive || !this.glassBox || this.glassBrokenAt != null) return false;
-    const ray = direction(p.yaw, p.pitch);
-    return this.glassBox.some(b => rayBox(p, ray, b, 60) < 60);
+    const {origin, dir} = actionRay(p);
+    return this.glassBox.some(b => rayBox(origin, dir, b, 60) < 60);
   }
   gunSafeFor(seat) {
     if (this.flower && isFlowerGun(this.held(seat)?.id)) return flowerStage(this.flower) === 'down';
@@ -1420,12 +1426,7 @@ export class Match {
       let distance=surface?.t ?? Infinity, victim;
       for (const p of players) {
         if (!p.alive || struck.includes(p.seat)) continue;
-        const box=bodyBox(p);
-        for (const axis of ['x','y','z']) {
-          box[axis+'Min'] -= radius;
-          box[axis+'Max'] += radius;
-        }
-        const d=rayBox(from,dir,box,step);
+        const d = bodyRay(from,dir,p,step,this.tick,radius);
         if (d<distance) { distance=d; victim=p; }
       }
       if (!Number.isFinite(distance) && now-ball.at<2.35) { live.push(dir); continue; }
@@ -1525,18 +1526,18 @@ export class Match {
       }
     }
     if (!this.competitive && this.stageScheme && c.use && !c.repeatUse && !c.drop && !p.bike) {
-      const f = direction(p.yaw, p.pitch);
+      const {origin, dir:f} = actionRay(p);
       const mode = c.stageScheme ?? (this.stageScheme === 'practice' ? 'flying-heads' : null);
       const panelAvailable = BARE_STAGE
         ? this.stageScheme === 'practice' && c.stageScheme === 'flying-heads'
         : this.stageScheme !== TRAINING;
       if (mode && mode !== TRAINING && panelAvailable &&
-          !(this.stageScheme === 'practice' && this.bowlScheme) && reachesSchemeSwitch(p, f, this.stageScheme, BARE_STAGE)) {
+          !(this.stageScheme === 'practice' && this.bowlScheme) && reachesSchemeSwitch(origin, f, this.stageScheme, BARE_STAGE)) {
         const panel = schemeSwitchFor(this.stageScheme,BARE_STAGE);
-        if (c.stageScheme && schemeScreenRow(panel,p,f)?.mode !== mode) return;
-        const limit = (panel.z + panel.face - p.z) / f.z;
+        if (c.stageScheme && schemeScreenRow(panel,origin,f)?.mode !== mode) return;
+        const limit = (panel.z + panel.face - origin.z) / f.z;
         const boxes = [...this.walls, ...objectBoxes(this.objects, this.tick / HZ)];
-        if (!boxes.some(b => b.fixture !== 'schemeSwitch' && rayBox(p, f, b, limit) < limit)) {
+        if (!boxes.some(b => b.fixture !== 'schemeSwitch' && rayBox(origin, f, b, limit) < limit)) {
           const changed = this.stageScheme !== mode;
           this.setStageScheme(mode);
           if (changed && mode !== 'practice' && this.stageScheme === mode)
@@ -1574,13 +1575,15 @@ export class Match {
         p.kickTick = this.tick;
         p.kickSide = s.lastKickSide === -1 ? 1 : -1;
         s.lastKickSide = p.kickSide;
-        this.emit('kick', {seat:p.seat, side:p.kickSide, at:{x:p.x,y:p.y-.65,z:p.z}});
+        const {x,y,z} = actionOrigin(p,.65);
+        this.emit('kick', {seat:p.seat, side:p.kickSide, at:{x,y,z}});
       }
       if (c.punch && !s.grab && !p.bike && !p.monowheel && !p.balloon && !c.repeatUse) {
         for (const [bit, key] of [[1, 'punchL'], [2, 'punchR']]) {
           if (!(c.punch & bit) || this.tick - (p[key] ?? -Infinity) < Math.ceil(HZ * .36)) continue;
           p[key] = this.tick;
-          this.emit('punch', { seat: p.seat, hand: bit === 1 ? 'left' : 'right', at: {x:p.x, y:p.y, z:p.z} });
+          const {x,y,z} = actionOrigin(p);
+          this.emit('punch', { seat: p.seat, hand: bit === 1 ? 'left' : 'right', at: {x,y,z} });
         }
       }
       return;
@@ -1619,25 +1622,30 @@ export class Match {
       // 🍝 A pool noodle (noodle.mjs): the arm swings, and the foam arrives a moment later (stepNoodles).
       it.ready = this.tick + Math.round(HZ * NOODLE.rest);
       it.swingAt = this.tick;
-      this.emit('poke', { seat: p.seat, noodle: true, at: { x: p.x, y: p.y - 0.3, z: p.z } });
+      const {x,y,z} = actionOrigin(p,.3);
+      this.emit('poke', { seat: p.seat, noodle: true, at: {x,y,z} });
     } else {
       // Poke: whoever is in front, within reach, takes it.
-      const f = direction(p.yaw, p.pitch);
+      const f = direction(p.yaw,p.pitch), turn = eyeTurn(p);
       it.ready = this.tick + Math.round(HZ * 0.45);
       this.emit('poke', { seat: p.seat });
       for (const o of this.seats.filter(Boolean)) {
         const q = o.player;
         if (q.seat === p.seat || !q.alive) continue;
-        const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz);
-        if (d > 2.2 || Math.abs(q.y - p.y) > 1.6) continue;
-        if ((dx * f.x + dz * f.z) / Math.max(0.01, d) < 0.55) continue;
-        this.hit(q, p.seat, 34, { x: dx / d, y: 0.4, z: dz / d }, 9, it.id);
+        const to = actionOrigin(q), local = turn?.inverse().position(to) ?? to;
+        const dx = local.x - p.x, dz = local.z - p.z, d = Math.hypot(dx,dz);
+        if (d > 2.2 || Math.abs(local.y - p.y) > 1.6) continue;
+        if ((dx*f.x + dz*f.z) / Math.max(.01,d) < .55) continue;
+        const [x,y,z] = turn?.vector(dx/d,.4,dz/d) ?? [dx/d,.4,dz/d];
+        this.hit(q, p.seat, 34, {x,y,z}, 9, it.id);
       }
       for (const t of this.targets) {
-        const c = this.targetCentre(t), dx = c.x - p.x, dz = c.z - p.z;
+        const c = this.targetCentre(t), local = turn?.inverse().position(c) ?? c;
+        const dx = local.x - p.x, dz = local.z - p.z;
         const reach = Math.max(t.box.xMax - t.box.xMin, t.box.zMax - t.box.zMin) / 2 + 1.6, d = Math.hypot(dx, dz);
         if (d > reach || (dx * f.x + dz * f.z) / Math.max(0.01, d) < 0.4) continue;
-        this.strike(t, p.seat, 34, { x: c.x, y: Math.min(t.box.yMax, p.y - 0.3), z: c.z });
+        const y = actionOrigin(p,.3,turn).y;
+        this.strike(t, p.seat, 34, { x:c.x, y:clamp(y,t.box.yMin,t.box.yMax), z:c.z });
       }
     }
   }
@@ -1704,14 +1712,14 @@ export class Match {
   }
 
   fireGun(p, it, c) {
-    const f = direction(p.yaw, p.pitch);
+    const {origin, dir:f} = actionRay(p);
     if (!it.rocket) it.ready = this.tick + Math.round(HZ * (it.rail ? RAIL_SECONDS : it.scatter ? SCATTER_SECONDS : it.auto ? AUTO_SECONDS : 0.3));
     // 🎹 An SMG's rounds are counted while the trigger stays down, so everyone hears the same step of its arpeggio; a breath, and it starts over.
     if (it.auto) { it.run = this.tick - (it.shotAt ?? -Infinity) > HZ * 0.4 ? 0 : (it.run || 0) + 1; it.shotAt = this.tick; }
     const h = muzzleAt(p, it.muzzle, c.sight); // (out of the barrel's end, where the model shows its hole)
     // 🎯 At a head the round goes where the crosshair is, not beside it: from the barrel to the head the eye's own line meets. It used to fly level with the aim from the hand, half a metre low and to the right, and so passed under a head aimed at dead centre at any range (a body is tall enough not to notice).
-    const locked = c.lock && this.lockAim(c.lock,p,f,h,it.rail ? Infinity : ROUND_SPEED);
-    const g = locked || sightDirection(c.sight,h) || this.aimFrom(p,f,h);
+    const locked = c.lock && this.lockAim(c.lock,origin,f,h,it.rail ? Infinity : ROUND_SPEED);
+    const g = locked || sightDirection(c.sight,h) || this.aimFrom(origin,f,h);
     const follow = locked && isFlowerGun(it.id) && this.flower?.number && c.lock.startsWith('flower:');
     // 🚀 A rox sends a rocket out of its mouth, the way the aim goes: it flies straight, bursts on what it meets (stepRockets, explode) and throws every body near, its own shooter too.
     if (it.rocket) {
@@ -1773,7 +1781,7 @@ export class Match {
   aimFrom(p, f, h) {
     if (this.duel.kind==='rocket' && this.duel.fighting(p.seat)) {
       const q = this.seats[rival(this.duel,p.seat)]?.player;
-      const t = Math.min(q ? rayBox(p,f,bodyBox(q),160) : Infinity,this.firstSurface(p,f,160));
+      const t = Math.min(q ? bodyRay(p,f,q,160,this.tick) : Infinity,this.firstSurface(p,f,160));
       return Number.isFinite(t) && t>.2 ? sightDirection(along(p,f,t),h) || f : f;
     }
     if (this.flower && isFlowerGun(this.held(p.seat)?.id)) return gunAim(p, f, h, this.flowerParts());
@@ -1981,7 +1989,8 @@ export class Match {
     for (const s of this.seats) {
       const q = s?.player;
       if (!q?.alive || q.seat === ignoreSeat || !(q.wings > 0) || this.duel.fighting(q.seat)) continue;
-      const d = wingHit(q, from, dir, at);
+      const local = localRay(q, from, dir);
+      const d = wingHit(q, local.from, local.dir, at);
       if (q === body) { if (d < at) tore = q; }
       else if (d < at) { at = d; body = target = watcher = zombie = tore = null; wing = q; }
     }
@@ -2140,17 +2149,19 @@ export class Match {
       if (!p?.alive) { delete it.swingAt; continue; }
       if (this.tick - it.swingAt < Math.round(HZ * NOODLE.contact)) continue;
       delete it.swingAt;
-      const f = direction(p.yaw, p.pitch);
+      const f = direction(p.yaw,p.pitch), inverse = eyeTurn(p)?.inverse();
       for (const o of this.seats) {
         const q = o?.player;
-        if (!q?.alive || q.seat === p.seat || this.duel.fighting(q.seat) || !noodleReaches(p, f, q)) continue;
+        if (!q?.alive || q.seat === p.seat || this.duel.fighting(q.seat)) continue;
+        const head = actionOrigin(q);
+        if (!noodleReaches(p, f, inverse?.position(head) ?? head)) continue;
         const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 1;
         q.vx += (dx / d) * NOODLE.shove;
         q.vz += (dz / d) * NOODLE.shove;
         if (q.onGround) { q.vy = Math.max(q.vy || 0, NOODLE.hop); q.onGround = false; }
         // (A trial guest's bops are not kept, as with a head landed on; and a noodle is no part of a Raxball rally.)
         if (!this.trialGuest(p.seat) && !this.trialGuest(q.seat)) this.earnBops(s, 1);
-        this.emit('noodleBop', { seat: q.seat, attacker: p.seat, item: it.id, count: s.bops || 0, at: { x: q.x, y: q.y + 0.1, z: q.z } });
+        this.emit('noodleBop', { seat: q.seat, attacker: p.seat, item: it.id, count: s.bops || 0, at: { x: head.x, y: head.y + 0.1, z: head.z } });
       }
     }
   }
@@ -2167,8 +2178,7 @@ export class Match {
       }
       if (age !== Math.round(HZ * (kick ? KICK.contact : .1))) continue;
       const damage = kick ? KICK.damage : 12;
-      const f = direction(p.yaw, kick ? Math.max(-40, Math.min(40,p.pitch)) : p.pitch);
-      const from = {x:p.x, y:p.y - (kick ? .65 : .16), z:p.z};
+      const {origin:from, dir:f} = actionRay(p, kick ? .65 : .16, kick ? clamp(p.pitch,-40,40) : p.pitch);
       const contact = this.projectileContact(from, f, kick ? KICK.reach : 1.12, this.tick / HZ, p.seat);
       if (contact.surface || this.walls.some(box => !box.slab && rayBox(from, f, box, contact.at) < contact.at)) continue;
       const at = { x:from.x + f.x * contact.at, y:from.y + f.y * contact.at, z:from.z + f.z * contact.at };
@@ -2187,14 +2197,14 @@ export class Match {
     if (this.trialGuest(s.player.seat)) return;
     const p = s.player;
     if (!p.alive || p.bike || s.grab || this.held(p.seat)) return;
-    const facing = direction(p.yaw, p.pitch);
+    const {origin, dir:facing} = aimed ? actionRay(p) : {origin:p, dir:direction(p.yaw,p.pitch)};
     let best = null, bestCost = Infinity;
     for (const it of this.items.values()) {
       if (this.waves && !this.mission && !this.headsRound && it.kind !== 'chalk') continue;
       if (it.onHatch && it.rackAt != null) continue;
       if ((it.kind !== 'shoot' && it.kind !== 'chalk' && !tableNade(it)) || it.holder >= 0 || it.grab || it.issuing || it.spent || it.fuseAt || it.awayUntil || it.y < -0.1 ||
           this.tick < (it.cool[p.seat] || 0) || Math.hypot(it.vx, it.vy, it.vz) >= PICKUP.slow) continue;
-      const dx = it.x - p.x, dy = it.y + 0.16 - p.y, dz = it.z - p.z;
+      const dx = it.x - origin.x, dy = it.y + 0.16 - origin.y, dz = it.z - origin.z;
       const distance = Math.hypot(dx, dy, dz);
       if (distance > pickupReach(it)) continue;
       if (!aimed && (it.onHatch
@@ -2206,12 +2216,12 @@ export class Match {
       if (cost >= bestCost) continue;
       if (distance > 0.05) {
         const dir = { x: dx / distance, y: dy / distance, z: dz / distance };
-        if (surfaceHit(p, dir, distance - 0.05, this.objects, this.tick / HZ, this.half, this.open, this.slab)) continue;
+        if (surfaceHit(origin, dir, distance - 0.05, this.objects, this.tick / HZ, this.half, this.open, this.slab)) continue;
       }
       best = it; bestCost = cost;
     }
     if (best) {
-      best.grab = { seat: p.seat, life: p.life, start: this.tick, ticks: aimed ? 27 : 8 };
+      best.grab = { seat: p.seat, life: p.life, start: this.tick, aimed, ticks: aimed ? 27 : 8 };
       s.grab = best.id;
     }
   }
@@ -2221,8 +2231,9 @@ export class Match {
       const g = it.grab;
       if (!g) continue;
       const s = this.seats[g.seat], p = s?.player;
+      const from = p && g.aimed ? actionOrigin(p) : p;
       const valid = !this.trialGuest(g.seat) && s?.grab === it.id && p.alive && !p.bike && p.life === g.life && !this.held(g.seat) &&
-        it.holder < 0 && !it.spent && !it.fuseAt && !it.awayUntil && Math.hypot(p.x - it.x, p.y - it.y - 0.16, p.z - it.z) <= pickupReach(it)+.25;
+        it.holder < 0 && !it.spent && !it.fuseAt && !it.awayUntil && Math.hypot(from.x - it.x, from.y - it.y - 0.16, from.z - it.z) <= pickupReach(it)+.25;
       if (valid && this.tick - g.start < g.ticks) continue;
       if (valid) {
         Object.assign(it, { holder: g.seat, thrownBy: -1, justGrabbed: true });
@@ -2311,21 +2322,24 @@ export class Match {
           else it.wearer = -1;
           continue;
         }
+        const turn = eyeTurn(p);
+        const wornAt = (x,y,z) => turn?.position({x,y,z}) ?? {x,y,z};
         if (it.kind === 'wrist') {
           if (p.tabFit && ++p.tabFit >= PAX_PULL_TICKS) delete p.tabFit;
           if (p.paxPull && ++p.paxPull >= PAX_PULL_TICKS) {
             const f=direction(p.yaw), r=direction(p.yaw-90);
             this.unwear(it,p);
-            Object.assign(it,{x:p.x+.42*f.x+.22*r.x, y:p.y-.42, z:p.z+.42*f.z+.22*r.z,
-              vx:1.6*f.x+.5*p.vx, vy:.25, vz:1.6*f.z+.5*p.vz});
+            const [dx,dy,dz] = turn?.vector(f.x,0,f.z) ?? [f.x,0,f.z];
+            Object.assign(it,wornAt(p.x+.42*f.x+.22*r.x, p.y-.42, p.z+.42*f.z+.22*r.z),
+              {vx:1.6*dx+.5*p.vx, vy:.25+1.6*dy, vz:1.6*dz+.5*p.vz});
             this.emit('drop',{seat:p.seat,item:it.id});
             continue;
           }
-          Object.assign(it, { x:p.x, y:p.y-.4, z:p.z, vx:0, vy:0, vz:0 });
+          Object.assign(it, wornAt(p.x,p.y-.4,p.z), {vx:0, vy:0, vz:0});
           continue;
         }
-        if (it.kind === 'phones') { Object.assign(it, { x: p.x, y: p.y - 0.1, z: p.z, vx: 0, vy: 0, vz: 0 }); p.phones = it.tint; continue; }
-        Object.assign(it, { x: p.x, y: p.y - 0.6, z: p.z, vx: 0, vy: 0, vz: 0 });
+        if (it.kind === 'phones') { Object.assign(it, wornAt(p.x,p.y-.1,p.z), {vx:0, vy:0, vz:0}); p.phones = it.tint; continue; }
+        Object.assign(it, wornAt(p.x,p.y-.6,p.z), {vx:0, vy:0, vz:0});
         p.wings = it.hp;
         continue;
       }
@@ -2437,8 +2451,8 @@ export class Match {
           for (const o of this.seats.filter(Boolean)) {
             const q = o.player;
             if (q.seat === it.thrownBy || !q.alive) continue;
-            const b = bodyBox(q);
-            if (it.x > b.xMin - 0.2 && it.x < b.xMax + 0.2 && it.z > b.zMin - 0.2 && it.z < b.zMax + 0.2 && it.y > b.yMin && it.y < b.yMax + 0.2) {
+            const b = bodyBox(q), at = bodyLocal(q,it);
+            if (at.x > b.xMin - 0.2 && at.x < b.xMax + 0.2 && at.z > b.zMin - 0.2 && at.z < b.zMax + 0.2 && at.y > b.yMin && at.y < b.yMax + 0.2) {
               const d = Math.hypot(it.vx, it.vz) || 1;
               if (it.effect === 'explode') {
                 this.detonate(it);
@@ -2549,7 +2563,7 @@ export class Match {
     }
     if (body) {
       // 🏙️ Instagib: any round that meets a body ends it, and the body comes apart.
-      const head = b.y > body.y - NECK;
+      const local = bodyLocal(body,b), head = local.y > body.y - NECK, zone = localHitZone(body,local);
       this.hit(body, b.owner, 100, dir, 6, null);
       if (head) this.emit('headshot', { seat: body.seat, attacker: b.owner });
       if (!body.alive && body.seat !== b.owner) this.streak(b);
@@ -2558,7 +2572,7 @@ export class Match {
       if (!body.alive) {
         body.gibbed = true;
         this.stain(body.x, body.z, 1.2, dir,body.y);
-        this.emit('gib', { seat: body.seat, attacker: b.owner, kind: 'shot', zone: hitZone(body, b),
+        this.emit('gib', { seat: body.seat, attacker: b.owner, kind: 'shot', zone,
           at: { x: body.x, y: body.y - 0.8, z: body.z }, hit: { x: b.x, y: b.y, z: b.z }, dir: { x: dir.x, y: dir.y, z: dir.z } });
       }
       b.dead = true;
@@ -3705,18 +3719,18 @@ export class Match {
     // Damage is decided after walls and other heads have displaced the enemy.
     // A dodged bite cannot transfer to a teammate without a fresh warning.
     let scenery;
+    const skulls = bodies.map(p => ({p, head:bitePoint(p)}));
     for (const h of this.heads) {
       if (h.burst) continue;
       const reach = biteReach(h);
-      const distance = p => Math.hypot(p.x - h.x, biteY(p) - h.y, p.z - h.z);
-      let to = null, near = reach;
-      for (const p of bodies) {
+      let to = null, near = reach, point;
+      for (const {p,head} of skulls) {
         if (!p.alive || (h.bite && (h.bite.seat !== p.seat || h.bite.life !== p.life))) continue;
-        const d = distance(p);
-        if (d <= near) { near = d; to = p; }
+        const d = Math.hypot(head.x - h.x, head.y - h.y, head.z - h.z);
+        if (d <= near) { near = d; to = p; point = head; }
       }
       if (!to) { h.bite = null; continue; }
-      const d = near || 1, dir = { x: (to.x - h.x) / d, y: (biteY(to) - h.y) / d, z: (to.z - h.z) / d };
+      const d = near || 1, dir = { x: (point.x - h.x) / d, y: (point.y - h.y) / d, z: (point.z - h.z) / d };
       scenery ||= [...solids, ...objectBoxes(this.objects, this.tick / HZ)];
       const blocked = scenery.some(box => {
         const t = rayBox(h, dir, box, near);
@@ -3750,11 +3764,10 @@ export class Match {
       if (this.stageScheme === 'tower-trampoline') return;
       if (this.gunSafeFor(s.player.seat)) return this.safetyClick(s);
     }
-    const p = s.player,
-      dir = direction(p.yaw, p.pitch);
+    const p = s.player, {origin, dir} = actionRay(p);
     p.cooldown = FIRE_COOLDOWN;
     this.rockets.push({
-      ...along(p, dir, 0.05),
+      ...along(origin, dir, 0.05),
       dir,
       owner: p.seat,
       born: this.tick,
@@ -3952,7 +3965,7 @@ export class Match {
       for (const s of this.seats.filter(Boolean)) {
         const p = s.player;
         if (!p.alive || p.seat === r.owner || this.duel.fighting(p.seat)!==duel) continue;
-        const d = rayBox(r, r.dir, bodyBox(p), travel);
+        const d = bodyRay(r, r.dir, p, travel, this.tick);
         if (d < distance) {
           distance = d;
           direct = p.seat;

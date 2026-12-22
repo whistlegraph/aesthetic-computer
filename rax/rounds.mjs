@@ -8,7 +8,7 @@
 // A round of your own leaves your hand the moment you fire: the page flies
 // it at once, and when the server's round for that shot arrives it is
 // hidden behind this one, which ends when the server's does.
-import { direction, surfaceHit, reflect, rayBox, muzzleAt } from './world.mjs';
+import { actionRay, surfaceHit, reflect, rayBox, muzzleAt } from './world.mjs';
 import { ROUND_SPEED, shotDirection, sightDirection } from './hitboxes.mjs';
 import { objectBoxes } from './objects.mjs';
 
@@ -21,9 +21,7 @@ const MAX_BOUNCES = 16;
 
 // Where a round leaves the hand (match.mjs hand()).
 export function handOf(p) {
-  const f = direction(p.yaw, p.pitch),
-    r = direction(p.yaw - 90);
-  return { x: p.x + r.x * 0.3 + f.x * 0.45, y: p.y - 0.55 + f.y * 0.45, z: p.z + r.z * 0.3 + f.z * 0.45 };
+  return muzzleAt(p);
 }
 
 export class Rounds {
@@ -65,7 +63,8 @@ export class Rounds {
     if (now < this.readyAt || !p) return false;
     this.readyAt = now + cooldown;
     const h = muzzleAt(p, muzzle, sight);
-    const f = sightDirection(sight, h) || shotDirection(p, direction(p.yaw, p.pitch), h, heads, lock);
+    const {origin,dir} = actionRay(p);
+    const f = sightDirection(sight, h) || shotDirection(origin, dir, h, heads, lock);
     this.mine.push({ id: `mine-${++this.count}`, ...h, vx: f.x * ROUND_SPEED, vy: f.y * ROUND_SPEED, vz: f.z * ROUND_SPEED,
       bornAt: now, bounces: 0, flown: true });
     return true;

@@ -1,8 +1,8 @@
 import { stepBell } from './bell-grip.mjs';
 import { TRAINING } from './drone-training.mjs';
-import { flippingGun, gripPoint } from './sights.mjs';
+import { heldPose, gripPoint } from './sights.mjs';
 import { officeFurnitureBoxes } from './office-furniture.mjs';
-import { headUp } from './trick-hud.mjs';
+import { headUp, backflipPose } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlDome, bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
 import { stepPole, poleStop } from './raxbowlpole.mjs';
@@ -1580,11 +1580,37 @@ export function muzzleOf(geometry) {
   }
   return best;
 }
-// The hand (match.mjs hand(), view.mjs draws the thing there), and from it the muzzle: up the thing's own up, out along the aim.
-export function muzzleAt(p, muzzle = null, aim = null) {
+// Physics keeps the upright capsule. Attachments and action rays follow
+// the same hip as the character inside it.
+export const playerTurn = p => p && (p.footTrick || p.layoutT)
+  ? backflipPose(p, p.y - CFG.eyeHeight + .61 * (p.proneT || 0)) : null;
+
+// Keep the crawl view level. An aerial layout turns with the player.
+export const eyeTurn = p => p && !p.proneT && !p.prone ? playerTurn(p) : null;
+
+export function actionOrigin(p, drop = 0, turn = eyeTurn(p)) {
+  if (!turn) return drop ? {...p, y:p.y-drop} : p;
+  const [x,y,z] = turn.point(p.x,p.y-drop,p.z);
+  return {...p,x,y,z};
+}
+
+export function actionRay(p, drop = 0, pitch = p.pitch) {
+  const dir = direction(p.yaw, pitch), turn = eyeTurn(p);
+  const origin = actionOrigin(p,drop,turn);
+  if (!turn) return {origin,dir};
+  const [dx,dy,dz] = turn.vector(dir.x,dir.y,dir.z);
+  return { origin, dir:{x:dx,y:dy,z:dz} };
+}
+
+export function handPose(p) {
   const f = direction(p.yaw, p.pitch), r = direction(p.yaw - 90);
-  const h = { x: p.x + r.x * 0.3 + f.x * 0.45, y: p.y - 0.55 + f.y * 0.45, z: p.z + r.z * 0.3 + f.z * 0.45 };
-  const pose = flippingGun(p, p.y-CFG.eyeHeight, { ...h, yaw:p.yaw*Math.PI/180, pitch:-p.pitch*Math.PI/180 }, aim);
+  return { x: p.x + r.x * .3 + f.x * .45, y: p.y - .55 + f.y * .45, z: p.z + r.z * .3 + f.z * .45,
+    yaw:p.yaw*Math.PI/180, pitch:-(p.pitch || 0)*Math.PI/180 };
+}
+
+export function muzzleAt(p, muzzle = null, aim = null) {
+  const turn = playerTurn(p);
+  const pose = heldPose(turn, handPose(p), turn && aim);
   if (!muzzle) return {x:pose.x,y:pose.y,z:pose.z};
   const [x,y,z] = gripPoint(pose, [0,muzzle.y,muzzle.z]);
   return {x,y,z};

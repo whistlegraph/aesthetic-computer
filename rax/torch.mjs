@@ -81,21 +81,22 @@ function fireFrame(time) {
   return flame={blobs,mesh};
 }
 
-export function drawTorch(draw,volumes,x,y,z,time,scale=1) {
+export function drawTorch(draw,volumes,x,y,z,time,scale=1,turn=null) {
   const {mesh,blobs}=fireFrame(time);
   draw(handle,x,y,z,0,0,scale);
   draw(mesh,x,y,z,0,0,scale);
   if (!volumes) return;
-  const at=[x,y+.4*scale,z];
+  const light = turn ? turn.point : (x,y,z) => [x,y,z];
+  const at=light(x,y+.4*scale,z);
   const pulse=.8+blobs.length*.017+.075*Math.sin(13*time)+.045*Math.sin(23*time);
   volumes.point(at,5.5*scale,[1,.37,.075],.51*pulse);
   volumes.glint(at,.55*scale,[1,.26,.02],.19*pulse);
   for (const b of blobs)
-    volumes.blob([x+b.x*scale,y+b.y*scale,z+b.z*scale],b.r*1.75*scale,
+    volumes.blob(light(x+b.x*scale,y+b.y*scale,z+b.z*scale),b.r*1.75*scale,
       [1,.08+.48*b.heat,.02+.09*b.heat],.29);
   for (let i=0;i<5;i++) {
     const f=(time*(.76+i*.073)+i*.38)%1, angle=i*2.4+f*3;
-    volumes.blob([x+Math.sin(angle)*f*.13*scale,y+(.44+.39*f)*scale,z+Math.cos(angle)*f*.09*scale],
+    volumes.blob(light(x+Math.sin(angle)*f*.13*scale,y+(.44+.39*f)*scale,z+Math.cos(angle)*f*.09*scale),
       .012*scale,[1,.48,.08],1-f);
   }
 }

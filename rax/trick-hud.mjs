@@ -134,7 +134,11 @@ export function flipTurn(p) {
   if (!['backflip', 'frontflip', 'sideflip'].includes(p?.footTrick)) return null;
   const ticks = p.flipTicks || FOOTWORK.backflipTicks, o = p.flipOpen;
   // (Opened into a layout at `o.at`, `o.t0` of the way round: the rest of the turn runs over the stretched ticks.)
-  const t = Math.max(0, Math.min(1, o && ticks > o.at ? o.t0 + (1 - o.t0) * (p.footFrames - o.at) / (ticks - o.at) : p.footFrames / ticks));
+  // An interpolated frame can still precede the release in the newest snapshot.
+  const t = Math.max(0, Math.min(1, o && ticks > o.at
+    ? p.footFrames < o.at ? o.t0 * p.footFrames / o.at
+      : o.t0 + (1 - o.t0) * (p.footFrames - o.at) / (ticks - o.at)
+    : p.footFrames / ticks));
   if (!t || t === 1) return null;
   // (Only a hint of easing: a body keeps turning, so a flip starts and ends at about two thirds of its speed, not
   // at rest, and flips linked one into the next flow on without a stop between them, 2026-12-10, seen in slow motion.)
@@ -205,31 +209,15 @@ function bodyRotation(p) {
   };
 }
 
-// 🤸 The flip alone, as a turn of world directions: the same one bodyRotation gives the body (without the layout's lean). null when no flip is on.
-function flipRotation(p) {
-  const turn = flipTurn(p);
-  if (!turn) return null;
-  const facing = (p.yaw || 0) * Math.PI/180, fx = Math.sin(facing), fz = Math.cos(facing);
-  const side = !!turn.roll, angle = turn.roll || turn.pitch;
-  const hasHeading = Number.isFinite(p.flipHeading);
-  const dx = hasHeading ? Math.sin(p.flipHeading) : side ? -fz : fx;
-  const dz = hasHeading ? Math.cos(p.flipHeading) : side ? fx : fz;
-  const s = Math.sin(hasHeading ? Math.abs(angle) : angle), c = Math.cos(angle), twist = flipTwist(p);
-  return twist ? (x, y, z) => tilt(...spin(x, y, z, twist), dx, dz, s, c) : (x, y, z) => tilt(x, y, z, dx, dz, s, c);
-}
-// 👁️ The first-person eye in a flip: where it is and which way it faces, turned
-// about the hip by exactly the turn that turns the body (backflipPose), so the
-// view is what the head would see from where it is, wherever it was looking
-// when it left the ground: looking down in a sideflip the ground sweeps past to
-// the side, not round the middle of the picture. (2026-12-04, @jeffrey: "please
-// make sure our flips mathematically correspond to the proper views".)
-// `basis` is { forward, right, up } as the projector set them; null when no flip is on.
+// The eye, its view axes and the drawn rig all use the same hip transform.
 export function flipEye(p, eye, hip, basis) {
-  const rotate = flipRotation(p);
-  if (!rotate) return null;
-  const at = rotate(eye.x - p.x, eye.y - hip, eye.z - p.z);
-  const turn = (v) => rotate(v[0], v[1], v[2]);
-  return { eye: { x: p.x + at[0], y: hip + at[1], z: p.z + at[2] }, forward: turn(basis.forward), right: turn(basis.right), up: turn(basis.up) };
+  return turnView(backflipPose(p, hip - .9),eye,basis);
+}
+
+export function turnView(turn, eye, basis) {
+  if (!turn) return null;
+  return { eye: turn.position(eye), forward: turn.vector(...basis.forward),
+    right: turn.vector(...basis.right), up: turn.vector(...basis.up) };
 }
 
 export function headUp(p) {
@@ -240,17 +228,48 @@ export function headUp(p) {
 export function backflipPose(p, base) {
   const rotate = bodyRotation(p);
   if (!rotate) return null;
-  const hip = base + .9;
-  return (x, y, z, yaw = 0, pitch = 0, scale = 1, roll = 0) => {
-    const pos = rotate(x - p.x, y - hip, z - p.z);
+  return hipTransform(p.x, base + .9, p.z, rotate);
+}
+
+// Arm joints are solved before the body turns. World contacts (a prop on
+// a rack, a rope, a writing surface) need the inverse turn for that solve.
+function hipTransform(cx, cy, cz, rotate) {
+  const point = (x, y, z) => {
+    const v = rotate(x - cx, y - cy, z - cz);
+    return [v[0] + cx, v[1] + cy, v[2] + cz];
+  };
+  const turn = (x, y, z, yaw = 0, pitch = 0, scale = 1, roll = 0) => {
+    const pos = point(x, y, z);
     const a = Math.sin(yaw), b = Math.cos(yaw), d = Math.sin(pitch), e = Math.cos(pitch);
     const h = Math.sin(roll), k = Math.cos(roll);
     const forward = rotate(a * e, -d, b * e);
     const right = rotate(b * k + a * d * h, e * h, -a * k + b * d * h);
     const up = rotate(-b * h + a * d * k, e * k, a * h + b * d * k);
     const level = Math.hypot(forward[0], forward[2]);
-    return [pos[0] + p.x, pos[1] + hip, pos[2] + p.z,
+    return [...pos,
       level > 1e-6 ? Math.atan2(forward[0], forward[2]) : Math.atan2(-right[2], right[0]),
       Math.atan2(-forward[1], level), scale, level > 1e-6 ? Math.atan2(right[1], up[1]) : 0];
   };
+  turn.point = point;
+  turn.vector = rotate;
+  turn.position = p => {
+    const [x,y,z] = point(p.x,p.y,p.z);
+    return {x,y,z};
+  };
+  turn.pose = pose => {
+    const [x,y,z,yaw,pitch,,roll] = turn(pose.x,pose.y,pose.z,pose.yaw,pose.pitch,1,pose.roll);
+    return { ...pose, x,y,z,yaw,pitch,roll };
+  };
+  let inverse;
+  turn.inverse = () => {
+    if (!inverse) {
+      // The transpose of an orthonormal rotation undoes it, even at vertical pitch.
+      const a = rotate(1,0,0), b = rotate(0,1,0), c = rotate(0,0,1);
+      inverse = hipTransform(cx, cy, cz, (x,y,z) => [
+        x*a[0]+y*a[1]+z*a[2], x*b[0]+y*b[1]+z*b[2], x*c[0]+y*c[1]+z*c[2],
+      ]);
+    }
+    return inverse;
+  };
+  return turn;
 }

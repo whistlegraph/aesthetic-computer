@@ -189,6 +189,7 @@ function blendPose(p, q, t) {
   const out = { ...q };
   if (p.aimRaise || q.aimRaise) out.aimRaise = (p.aimRaise || 0) * (1 - t) + (q.aimRaise || 0) * t;
   for (const key of ['x', 'y', 'z', 'pitch']) out[key] = p[key] + (q[key] - p[key]) * t;
+  if (p.layoutT || q.layoutT) out.layoutT = (p.layoutT || 0)*(1-t) + (q.layoutT || 0)*t;
   if (p.ragAmount || q.ragAmount)
     out.ragAmount = (p.ragAmount || 0) * (1 - t) + (q.ragAmount || 0) * t;
   const turn = ((q.yaw - p.yaw + 540) % 360) - 180;

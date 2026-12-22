@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
-import { createRaxServer } from '../server.mjs';
+// The railgun rack lives on the full stage.
+process.env.RAX_FULL_STAGE = '1';
+const { createRaxServer } = await import('../server.mjs');
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-sideflip-'));
 const app = createRaxServer({guests:true, oneRoom:true, stateDir:dir, listHandles:async()=>[]});
@@ -20,17 +22,22 @@ try {
   const page = await browser.newPage({viewport:{width:640,height:400}});
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug=1');
-  await page.waitForFunction(() => window.rax?.state().you.seated && window.raxDebug().player);
+  page.setDefaultTimeout(9000);
+  await page.addInitScript(()=>{ globalThis.process = {env:{RAX_FULL_STAGE:'1'}}; });
+  await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug=1&gl=1');
+  await page.waitForFunction(() => window.raxDebug?.()?.player && window.raxDebug().tick > 8);
+  await page.mouse.click(320,200);
   await page.evaluate(async () => {
     window.raxLook({yaw:0,pitch:0});
     const { Projector } = await import('./project.mjs');
-    const camera = Projector.prototype.camera;
+    // The flip is applied after camera() constructs the upright basis.
+    const frame = Projector.prototype.frame;
+    window.raxCamLog = [];
     window.flips = [];
-    Projector.prototype.camera = function(eye, target, aspect, roll, shortFov) {
-      camera.call(this, eye, target, aspect, roll, shortFov);
-      if (shortFov && window.flips.length < 400) window.flips.push({
-        roll: roll || 0, forward:[...this.forward], up:[...this.up],
+    Projector.prototype.frame = function() {
+      frame.call(this);
+      if (window.flips.length < 400) window.flips.push({
+        forward:[...this.forward], up:[...this.up], eyeX:this.eye.x, index:window.raxCamLog.length,
       });
     };
   });
@@ -38,6 +45,7 @@ try {
   const seat = await page.evaluate(() => window.raxDebug().seat);
   const rail = match.items.get('house-railgun-stage');
   rail.holder = seat;
+  match.nearOpponent = true;
   const target = {id:'flip-target', total:0, box:{xMin:-8, xMax:8, yMin:0, yMax:12, zMin:-1.5, zMax:-1.4}};
   match.targets.push(target);
   await page.waitForFunction(id => window.raxDebug().holding === id, rail.id);
@@ -51,7 +59,7 @@ try {
     await page.keyboard.down('Shift');
     await page.keyboard.down(key);
     await page.keyboard.press('Space');
-    await page.waitForFunction(side => window.flips.some(f => -f.roll*side > .65 && -f.roll*side < 2.6), side, {timeout:3500});
+    await page.waitForFunction(side => window.flips.some(f => f.up[0]*side < -.55), side, {timeout:3500});
     const before = target.total;
     await page.keyboard.down('KeyE');
     await page.waitForTimeout(55);
@@ -64,12 +72,13 @@ try {
     await page.keyboard.up(key);
     await page.keyboard.up('Shift');
     await page.waitForFunction(side => {
-      const flipped = window.flips.findIndex(f => -f.roll*side > 4.8);
-      return flipped >= 0 && window.flips.slice(flipped).some(f => Math.abs(f.roll) < .03);
+      const flipped = window.flips.findIndex(f => f.up[0]*side > .55);
+      return flipped >= 0 && window.flips.slice(flipped).some(f => f.up[1] > .99);
     }, side, {timeout:3500});
-    const frames = await page.evaluate(() => window.flips);
-    const quarter = frames.find(f => -f.roll*side > .65 && -f.roll*side < 2.6);
+    const frames = await page.evaluate(() => window.flips.map(f=>({...f, bodyX:window.raxCamLog[f.index]?.[1]})));
+    const quarter = frames.find(f => f.up[0]*side < -.55);
     assert(quarter.up[0] * side < -.5, 'the rendered head tips to the side of travel');
+    assert(Math.abs(quarter.eyeX - quarter.bodyX - .8*quarter.up[0]) < .2, 'the eye follows the head around the hip '+JSON.stringify(quarter));
     assert(quarter.forward[2] > .99, 'aim stays forward while the world banks');
     assert(frames.at(-1).up[1] > .99, 'the world settles upright');
     assert(match.seats[seat].player.x * side < -.15, 'the server moved the body in the same direction');

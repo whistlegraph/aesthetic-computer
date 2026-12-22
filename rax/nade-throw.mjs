@@ -1,20 +1,15 @@
 // The trajectory ends at the first surface or the end of the fuse.
-import { direction, along, surfaceHit, DT } from './world.mjs';
+import { actionRay, muzzleAt, along, surfaceHit, DT } from './world.mjs';
 
 export const NADE_DRAW_MS = 750, ITEM_GRAVITY = 22, NADE_FUSE_SECONDS = 0.85;
 export const nadePower = ms => Math.min(1, Math.max(0, ms / NADE_DRAW_MS));
 
 export function itemHand(player) {
-  const forward = direction(player.yaw, player.pitch), right = direction(player.yaw - 90);
-  return {
-    x: player.x + right.x * 0.3 + forward.x * 0.45,
-    y: player.y - 0.55 + forward.y * 0.45,
-    z: player.z + right.z * 0.3 + forward.z * 0.45,
-  };
+  return muzzleAt(player);
 }
 
 export function nadeLaunch(player, power) {
-  const forward = direction(player.yaw, player.pitch), hand = itemHand(player);
+  const {dir:forward} = actionRay(player), hand = itemHand(player);
   const speed = 7 + power * 10;
   return {
     ...hand, y: Math.max(0.05, hand.y),

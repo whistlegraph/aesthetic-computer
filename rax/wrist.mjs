@@ -94,6 +94,11 @@ export function carried(pose, from, me) {
   const [x, y, z] = at(pose.x, pose.y, pose.z), n = spin(pose.n);
   return { ...pose, x, y, z, on: at(pose.on[0], pose.on[1], pose.on[2]), n, yaw: Math.atan2(-n[0], -n[2]), pitch: Math.atan2(n[1], Math.hypot(n[0], n[2])) };
 }
+// The strap, face, audio source and touch corners share the same pose.
+export function turnedWrist(pose, turn) {
+  if (!turn) return pose;
+  return {...turn.pose(pose), on:turn.point(...pose.on), n:turn.vector(...pose.n)};
+}
 // 📋 The wrist's menu (2026-11-29, @jeffrey: "the replay cam when dying … needs to be on wrist too … after respawn"): a row of buttons along the foot of the face, pressed with its pointer. Each is placed by its share of the face (x and y from -1 to 1, y up), so the page that hit-tests the pointer and the view that draws them agree. `items`: [{ id, label }].
 export const wristApps = [{ id: 'clock', label: 'Clock' }, { id: 'xyz', label: 'XYZ' }, { id: 'radio', label: 'Radio' }];
 export function wristRadioRows(stations, selected) {
@@ -558,7 +563,9 @@ export function tapeDots(snap, centre, { span = 16, colorOf = () => PALE, seat =
 export function wristCorners(pose, proud = 0.0015) {
   const cp = Math.cos(pose.pitch), sp = Math.sin(pose.pitch), cy = Math.cos(pose.yaw), sy = Math.sin(pose.yaw);
   return [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([sx, sv]) => {
-    const lx = (sx * WRIST.w * (pose.scale || 1)) / 2, ly = (sv * WRIST.h * (pose.scale || 1)) / 2, lz = -proud, py = ly * cp - lz * sp, pz = ly * sp + lz * cp;
+    const x = sx * WRIST.w * (pose.scale || 1) / 2, y = sv * WRIST.h * (pose.scale || 1) / 2;
+    const c = Math.cos(pose.roll || 0), s = Math.sin(pose.roll || 0);
+    const lx = x*c-y*s, ly = x*s+y*c, lz = -proud, py = ly * cp - lz * sp, pz = ly * sp + lz * cp;
     return [pose.x + lx * cy + pz * sy, pose.y + py, pose.z - lx * sy + pz * cy];
   });
 }

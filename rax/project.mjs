@@ -213,7 +213,7 @@ export class Projector {
     }
     this.markOverlay(first);
   }
-  camera(eye, target, aspect, roll = 0, shortFov) {
+  camera(eye, target, aspect, roll = 0, shortFov, viewUp) {
     this.eye = eye;
     let x = target.x - eye.x,
       y = target.y - eye.y,
@@ -226,6 +226,17 @@ export class Projector {
     this.forward = [x, y, z];
     this.right = [-z / horizontal, 0, x / horizontal];
     this.up = [(-x * y) / horizontal, horizontal, (-z * y) / horizontal];
+    // A replay may look straight up or be inverted. Rebuild an orthogonal
+    // frame after interpolating the recorded forward and up vectors.
+    if (viewUp) {
+      const [u,v,w] = viewUp;
+      const rx = y*w-z*v, ry = z*u-x*w, rz = x*v-y*u;
+      const size = Math.hypot(rx,ry,rz);
+      if (size > 1e-8) {
+        this.right = [rx/size,ry/size,rz/size];
+        this.up = [(ry*z-rz*y)/size,(rz*x-rx*z)/size,(rx*y-ry*x)/size];
+      }
+    }
     if (roll) {
       // A tilt of the head: right and up turn together about the forward axis.
       const c = Math.cos(roll), s = Math.sin(roll), r = this.right, u = this.up;
@@ -239,7 +250,7 @@ export class Projector {
   }
   replayCamera(shot, aspect, zoom, gpu) {
     const look = shot.look;
-    this.camera(shot.eye, shot.aim, aspect, 0, LOOK_FOV);
+    this.camera(shot.eye, shot.aim, aspect, 0, LOOK_FOV, shot.up);
     const scale = (look?.scale ?? Math.max(this.sx, this.sy)) * zoom / Math.max(this.sx, this.sy);
     this.sx *= scale;
     this.sy *= scale;

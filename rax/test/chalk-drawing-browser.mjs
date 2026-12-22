@@ -73,7 +73,8 @@ window.frame=async ({writing,third=false,peer,left,x,wing=false,diagnostic=false
     view.render({me:peer?null:p,players,seat:peer?-1:0,third,wheelDevice:third?1:0,camera,half:STAGE_HALF,roomKey:STAGE,roof:true,
       stageScheme:'practice',objects:[object],items:[prop],chalk:writing?Array.from({length:holder+1},(_,i)=>i===holder?[[{x:x-.65,y:.018,z:.54},tip]]:[]):[],
       chalkLocal:writing&&!peer?[tip]:[],
-      shadows:false,stats:true,worldTime:performance.now()/1000});
+      // Use the same light for the green chalk and magenta wing pixel checks at any hour.
+      shadows:false,sunAt:.34,stats:true,worldTime:performance.now()/1000});
     const lens=view.aimOrigin();
     if(headEyes.some(e=>Math.hypot(e.x-lens.x,e.y-lens.y,e.z-lens.z)<.02)) headFrames++;
     await new Promise(requestAnimationFrame);
@@ -94,6 +95,8 @@ try {
     await page.route('**/client.mjs*',r=>r.fulfill({contentType:'application/javascript',body:fixture}));
     await page.goto('http://127.0.0.1:'+server.server.address().port+'/?grain=0'+(ff1?'&console=ff1':''));
     await page.waitForFunction(()=>window.frame);
+    // This fixture replaces the client that dismisses the console boot screen.
+    if (ff1) await page.evaluate(()=>document.documentElement.classList.remove('rax-boot'));
     let full,previous;
     for(const [name,writing,third,peer,left,x] of [
       ['idle',false,false,false,1,0],['start',true,false,false,1,-.18],['moving',true,false,false,.35,-.3],
