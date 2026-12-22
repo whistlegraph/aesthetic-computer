@@ -8,7 +8,7 @@
 // at a time, and walks.mjs keeps who came for `keepDays` only.
 //
 // One file, <state>/scores.json, written whole and swapped in:
-//   { v: 1, backfilled, aged, people: { <key>: { name, k, d, b, at, first, pad?, rails?, tricks? } }, pops: [<rejoinKey>], flowers: { <rejoinKey>: { fought, beaten } } }
+//   { v: 1, backfilled, aged, people: { <key>: { name, k, d, b, at, first, pad?, rails?, tricks? } }, pops: [<rejoinKey>], medallions: [<rejoinKey>], flowers: { <rejoinKey>: { fought, beaten } } }
 // A key is a handle in lower case, or `~` and a guest's drone name (no handle
 // holds a `~`). `name` is as shown: `@handle` or the drone's name. `at` is
 // when they were last here. Someone who has only walked about has k 0 and d 0.
@@ -43,6 +43,7 @@ export class ScoreStore {
     this.now = now;
     this.people = Object.create(null);
     this.pops = new Set();
+    this.medallions = new Set();
     this.flowers = new Map();
     this.court = new Map();
     this.rounds = new Set();
@@ -77,6 +78,8 @@ export class ScoreStore {
       }
       if (Array.isArray(data?.pops)) for (const id of data.pops)
         if (typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)) this.pops.add(id);
+      if (Array.isArray(data?.medallions)) for (const id of data.medallions)
+        if (typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)) this.medallions.add(id);
       for (const [id, entry] of Object.entries(data?.flowers || {})) {
         if (!/^[a-f0-9]{64}$/.test(id)) continue;
         const beaten = flowerList(entry?.beaten);
@@ -144,6 +147,13 @@ export class ScoreStore {
     this.pops.add(id);
     this.revision++;
     void this.save();
+  }
+  keepMedallion(id) {
+    if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) || this.medallions.has(id)) return false;
+    this.medallions.add(id);
+    this.revision++;
+    void this.save();
+    return true;
   }
   recordFlower(id, number, won = false) {
     if (!/^[a-f0-9]{64}$/.test(id) || !flowerNumber(number)) return false;
@@ -302,7 +312,7 @@ export class ScoreStore {
       const revision = this.revision, path = join(this.directory, 'scores.json');
       await writeFile(path + '.tmp', JSON.stringify({
         v: 1, backfilled: this.backfilled, aged: this.aged, people: this.people,
-        pops: [...this.pops], flowers: Object.fromEntries(this.flowers),
+        pops: [...this.pops], medallions: [...this.medallions], flowers: Object.fromEntries(this.flowers),
         court: { rules:RULES, players:Object.fromEntries(this.court), rounds:[...this.rounds] },
       }), { mode: 0o600 });
       await rename(path + '.tmp', path);

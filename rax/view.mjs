@@ -549,7 +549,8 @@ import * as initialLabels from './chat-label.mjs';
 import { handleInk, smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { broadcastMark, raxMarkTiny } from './rax-mark.mjs';
 import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
-import { JUNGLE_ROOM, paintJungle, paintHole } from './jungle.mjs'; // 🌴 the mission behind the door in the bowl's wall
+import { JUNGLE, JUNGLE_ROOM, JUNGLE_COINS, JUNGLE_CHEST, paintJungle, paintHole, isCat } from './jungle.mjs';
+import { jungleArt, wornMedallion } from './jungle-art.mjs';
 import { FUNGUS_ROOM, paintFungusRoom } from './fungus-room.mjs'; // ✏️ Fungushead's room, out of the drawing
 import { DRAWING_STONE } from './fungus-stone.mjs';
 import { drawingSocket, drawingStone } from './fungus-stone-paint.mjs';
@@ -1516,6 +1517,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let lensWater = new LensWater();
   let drawMarquee = initialMarquee;
   let diveBasin = null, diveCliff = null; // 🤿
+  let trailArt = null, goldChain = null;
   let fungusGround = null; // ✏️
   let jungleGround = null, holeShut = null, holeOpen = null, wallDoorway = null, wallLeaves = null; // 🌴
   // ✨ The glass by the mat, broken (glass.mjs): its shards on the court, and when they were last moved on.
@@ -2653,6 +2655,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)');
   const gunRack = model(({ box }) => buildGunRack(box));
   const flameChips = [0xfff1ae, 0xff992b, 0xf44825].map(c => model(({ box }) => box(0, 0, 0, 0.07, 0.13, 0.07, c, c, c)));
+  const goldSparks = [0xffbf17,0xffed76,0xffffff].map(c=>model(({box})=>box(0,0,0,.046,.103,.046,c,c,c)));
   const steelSparks = [0xffeb8b,0xffffff,0x65eaff,0xff81ac].map(c=>model(({box})=>box(0,0,0,.022,.08,.022,c,c,c)));
   const DRONE_PUFF = [0xd0d4e0, 0x8b90a0, 0xffffff, 0x69bfff].map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
   let dronesWere = new Map();
@@ -3371,6 +3374,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!flashPulse || now - flashPulse.born >= 1400) flashPulse = { born: now, at: e.at, peak: null };
     }
     if (e.type === 'ballooncut') lastBalloonCut = performance.now();
+    if (e.type === 'jungle-coin') {
+      const p = JUNGLE_COINS[e.coin];
+      if (p) burstColor(p.x, p.y, p.z, 6, goldSparks);
+    }
+    if (e.type === 'jungle-hit' && e.at) burstColor(e.at.x,e.at.y,e.at.z,19,e.kind === 'tiger' ? flameChips : steelSparks);
+    if (e.type === 'jungle-chest') burstColor(JUNGLE_CHEST.x, JUNGLE_CHEST.y+1, JUNGLE_CHEST.z, 26, goldSparks);
     if (e.type === 'saberClash' && e.at) burstColor(e.at.x,e.at.y,e.at.z,14,steelSparks);
     if (e.type === 'flowerpop' && e.at) burstColor(e.at.x,e.at.y,e.at.z,16,flameChips);
     if (e.type === 'balloonpop' && e.at) burstColor(e.at.x, e.at.y, e.at.z, 12, balloonScraps(e.balloon));
@@ -4196,7 +4205,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         tapeBody(fd, p, i, now, fighterFor(i, member), rigPrefix, null, hairStyle(member?.handle));
       }
     }); // (the one the tape follows is seen to its end: `me`, alive, in its own seat's place)
-    for (const [id, hx, hy, hz, hyaw, kind, stage, age] of live.heads || []) {
+    for (const [id, hx, hy, hz, hyaw, kind, stage, age] of live.jungle?.cats || live.heads || []) {
+      if (isCat(kind)) {
+        (trailArt ||= jungleArt()).cat(fd, kind, hx, hy, hz, hyaw, stage, worldTime);
+        continue;
+      }
       const formed = formedEnemy(age);
       if (formed < 1) fd(enemyArrivalMesh, hx, hy, hz, formed * 2.2, 0, 2 - formed);
       const own = kind ? enemyBody(kind, stage || 0) : null, n = Number(String(id).replace(/\D/g, '')) || 0, t = now / 1000 + n * 0.37;
@@ -4394,7 +4407,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     focusedBowl = false,
     rc = null,
     readyStone = null,
-    rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, mission = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
+    rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, jungleRun = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
     members = [], tagMembers = members, departures = [], gibEvent = null, gibLog = null,
     self = null,
@@ -5343,6 +5356,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     wristMenuTab = wristTab;
     groundEnemies=groundContacts(drones,eye.y<0 ? officePatrol : null,beyond);
     contacts=groundEnemies.length ? heads.concat(groundEnemies) : heads;
+    if (jungleRun) contacts = jungleRun.opened ? [] : heads.filter(h => h[6] && Math.hypot(h[1]-eye.x,h[3]-eye.z)<20);
     wristAlerts = wristVisible && wristTab==='radio' && !replaying && me?.alive ? wristThreats(me,contacts,me.yaw,me.phones ? PHONES.reach : undefined, training) : null; // (🎧 in headphones the watch hears heads from further off)
     const description = wristAlerts?.lights ? 'Wrist watch. Enemy nearby.' : null;
     if (description!==watchDescription) {
@@ -5679,9 +5693,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     lights = bowlLights(blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball, courtLight);
-    volumes = ship && (practice || hatchesOpen) && projector.card && !blueprint && !daylight && !orbit
+    volumes = (roomKey === JUNGLE_ROOM || ship && (practice || hatchesOpen)) && projector.card && !blueprint && !daylight && !orbit
       ? lightVolumes.begin(projector,worldTime,!!reducedMotion?.matches,qualityLevel) : null;
-    if (volumes) bowlVolumes(volumes,lights,courtLight);
+    if (ship && volumes) bowlVolumes(volumes,lights,courtLight);
     worldScale = WORLD_SCALES[qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
     const core = !parked && !headset && !orbit && !ff1Player && !replaying && !camera?.focalLength &&
@@ -6300,7 +6314,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const fungus = roomKey === FUNGUS_ROOM && !scheme; // ✏️ (and the drawing's floor)
       if (cliff) draw(lensNow?.poolEye ? (diveBasin ||= model(mesh => paintDive(mesh, false))) : (diveCliff ||= model(paintDive)));
       else if (fungus) draw(fungusGround ||= model(paintFungusRoom));
-      else if (jungle) { draw(jungleGround ||= model(paintJungle)); draw(mission?.done ? (holeOpen ||= model(paintHole(true))) : (holeShut ||= model(paintHole(false)))); }
+      else if (jungle) {
+        draw(jungleGround ||= model(paintJungle));
+        draw(jungleRun?.opened ? (holeOpen ||= model(paintHole(true))) : (holeShut ||= model(paintHole(false))));
+        const openedFor = jungleRun?.opened ? (waveTick - jungleRun.opened) / HZ : 0;
+        (trailArt ||= jungleArt()).trail(draw, jungleRun, eye, worldTime, openedFor, !!reducedMotion?.matches, volumes);
+      }
       else {
         // ✂️ With boxes cut out of it (cuts.mjs), the room is built again without them, once for each set of cuts.
         const cutKind = cuts?.length ? `${kind}:cut:${cutKey(cuts)}` : kind;
@@ -7558,6 +7577,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drawActor(droneFor((apart << 2) | 2,'rebuild'),x,y,z,(1-progress)*Math.PI,0,1.4);
     }
     for (const [id, hx, hy, hz, hyaw, kind, stage, age, biteSeat, hp,,droneName,lostFans=0] of heads) {
+      if (isCat(kind)) {
+        if (Math.abs(hz-eye.z) < 42) (trailArt ||= jungleArt()).cat(drawActor, kind, hx, hy, hz, hyaw, stage, worldTime, volumes);
+        continue;
+      }
       if (kind === 'practice-drone' || kind==='friendly-drone') {
         if ((lockedOn && focusObject?.id === 'head:'+id) || (!lockedOn && aimHeadId === 'head:'+id))
           lockedHead = {name:droneName || 'Drone', hp, max:1,x:hx,y:hy,z:hz};
@@ -7888,6 +7911,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const torso = loose?.blendFrame(loose.torso, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
         if (torso) fleshPose(flesh, ...torso);
         else fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
+        if (p.medallion) {
+          const [x,y,z,turn,lean,tilt] = torso || [p.x,base,p.z,trunkYaw,rig.lean,rig.tilt];
+          draw(goldChain ||= wornMedallion(), x,y,z,turn,lean,1,tilt,false);
+        }
         fleshBreathe(flesh, rig, base, now, Math.max(0, -(p.pitch || 0)) * Math.PI / 180);
         if (flesh.hem) swingHem(flesh.hem, rig, now);
         // Only an outside camera needs clearance from the head. Leaning down
@@ -8969,6 +8996,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         o.bay !== undefined ? bayOffer(o) : o.panel || o.screen || (o.wall && !o.far)
           ? touchTargeting ? 'focus' : pad ? `${spectator ? '[X]' : '[RB]'} go in` : '{f} go in'
           : focusGun ? pickupHint(focusGun)
+          : isCat(o.kind) && Math.hypot(o.x-eye.x,o.z-eye.z)<9 ? ''
           : focusTargetable ? touchTargeting ? 'tap to ' + lockVerb : pad ? padLock : trackHint
           : pad && o.id === removableBuild ? '[RB] + hold [B] remove'
           : !o.aimTarget && !o.wall && owner && o.owner === owner && !pad && !touchTargeting && holding?.item !== 'shoot' ? '{g} change' : '';
@@ -10947,6 +10975,30 @@ export async function createView(canvas, onSubmit, onRainHits) {
         meshPlate('flower', panel);
         projector.overlay(panel, W, H);
       });
+      if (jungleRun && !bare && !prompt?.open && !replaying) encounterPanels.push(place => {
+        const u = hud.unit, { gold, opened, bitten } = jungleRun;
+        const distance = Math.ceil(Math.hypot(eye.x-JUNGLE_CHEST.x, eye.z-JUNGLE_CHEST.z));
+        const left = gold + '/' + JUNGLE_COINS.length;
+        const right = bitten ? bitten + ' bite' : opened ? 'gold medallion' : distance + 'm';
+        const hint = bitten ? '' : opened ? 'exit behind chest' : ammo===0 ? 'pick up gold to reload' : eye.z < -55 ? 'coins reload   one bite kills' : '';
+        const a = smallWidth(left), b = smallWidth(right), span = (28+a+b)*u;
+        const at = place('jungle', Math.max(span,smallWidth(hint)*u)+4*u, (hint ? 21 : 11)*u);
+        if (!at) return;
+        const x = at.x+at.w/2-W/2, y = H/2-at.y-2*u;
+        const start = Math.round(x-span/2 + W/2)-W/2;
+        const hintWidth = smallWidth(hint)*u;
+        const hintX = Math.round(x-hintWidth/2 + W/2)-W/2+hintWidth/2;
+        const panel = model(({small,rect:raw}) => {
+          const rect = flip(raw);
+          drawSymbol(rect,'coin',start,y+u,u);
+          shadowed(small,left,start+(10+a/2)*u,y,u,0xffe562);
+          drawSymbol(rect,bitten || (opened ? 'medallion' : 'chest'),start+(18+a)*u,y+u,u);
+          shadowed(small,right,start+(28+a+b/2)*u,y,u,bitten ? 0xff6753 : opened ? 0xffe562 : PAPER);
+          if (hint) shadowed(small,hint,hintX,y-10*u,u,PAPER);
+        });
+        meshPlate('jungle',panel);
+        projector.overlay(panel,W,H);
+      });
       if (roomHud && headsRound && !bare && !prompt?.open && (headsRound.result || !fallingNow)) encounterPanels.push(place => {
         const panel = headsPanel(headsRound,waveTick,enemiesLeft,gunEquipped || seat<0,!!reducedMotion?.matches,place,markerFace,flip,hud.unit,W,H);
         if (panel) projector.overlay(panel,W,H);
@@ -12270,7 +12322,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
 
     // (With no gun in hand too, the crosshair is there over anything that can be chosen: 2026-12-12, @jeffrey: "it shoudl still like reticle over stuff like not hide what ur selecting".)
     const contextualAim = lockedOn || !!focusObject || screenCursor || objectHintSpans || flight?.forecast?.landingGain != null;
-    if (!paintSight && (gunEquipped || contextualAim) && !freeCursor && !sheetFlying && (!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || spectator) && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
+    if (!paintSight && !jungleRun?.opened && (gunEquipped || contextualAim) && !freeCursor && !sheetFlying && (!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || spectator) && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
       const { unit } = hud;
       const speed = me ? Math.min(1, Math.hypot(me.vx || 0, me.vz || 0) / 10) : 0;
       // At rest the reticle is the cyan of AC's own cursor (cursors/precise.svg).
@@ -12279,6 +12331,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (const head of heads) {
         if (!isThreat(head[5],training)) continue;
         const [, hx, hy, hz] = head;
+        if (isCat(head[5]) && Math.hypot(hx-eye.x,hz-eye.z)>JUNGLE.shot) continue;
         const at = projector.project(hx, hy, hz);
         if (!at) continue;
         const reach = (0.55 / at.depth) * projector.sx; // (a head's half-width, as wide as it looks from here)

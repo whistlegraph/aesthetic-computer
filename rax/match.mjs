@@ -52,6 +52,8 @@ import { clock, skyOf, skyAt } from './sky.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
 import { atJungleStone, doorOpen, popOut, DOOR_TICKS, POP_TICKS } from './jungle-door.mjs';
+import { jungleSpawn, jungleGun } from './jungle.mjs';
+import { JungleRun } from './jungle-run.mjs';
 import { approachHatch, hatchPoint, spinHeads } from './heads-round.mjs';
 import { Duel, saberFor, rival, launchers, isLauncher, ROCKET_SPEED, ROCKET_CLIP, ROCKET_SECONDS, rocketCooldown } from './raxette.mjs';
 import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDrop, wingPrize, torchPrize } from './obby.mjs';
@@ -96,7 +98,7 @@ import { EMOTES, EMOTE_MOST } from './emotes.mjs';
 import { WINGS, endWings, wingHit } from './wings.mjs';
 import { bikeYaw, clearBikeTricks, mountTarget, jumpsOffBoard } from './bike.mjs';
 import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from './bop.mjs';
-import { ROUND_SPEED, PICKUP, bodyRay, localRay, bodyLocal, NECK, bitePoint, biteReach, biteWindupMs, gunAim, lockDirection, sightDirection, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
+import { ROUND_SPEED, PICKUP, bodyRay, localRay, bodyLocal, NECK, bitePoint, biteReach, biteWindupMs, gunAim, catAim, lockDirection, sightDirection, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
 
 // Input from a real network arrives late and in bursts. A batch carries the
 // newest commands again so a dropped message costs nothing; the queue holds
@@ -245,7 +247,8 @@ export class Match {
     this.zombieKills = [];
     // 👹 Heads (stepHeads): on where `waves` is set. They fly in from outside the room in waves and make for the nearest body; a round ends one, and one that reaches a body ends the body, which comes apart.
     this.waves = false;
-    // 🎯 A mission (startMission; jungle.mjs is the first): { name, waves, ladder, boss, again }. The heads come for that many waves and no more, and guns lie about to be taken up as in any room. `missionDone`: the tick its last wave was cleared, or null.
+    this.jungle = null;
+    // The drawings room still uses a finite sequence of waves.
     this.mission = null;
     this.missionDone = null;
     this.jungleDoor = 0; // 🚪 the tick the door in the bowl's wall closes (jungle-door.mjs); 0 when it is shut
@@ -307,7 +310,7 @@ export class Match {
   // health, velocity, inventory and input, even when its seat has changed.
   returnPose(p) {
     if (!p?.alive || p.skyEntry || p.fell || p.midlife || p.shut > 0 || p.sinkPitch != null ||
-        this.arena || this.waves || this.training) return null;
+        this.arena || this.waves || this.jungle || this.training) return null;
     const {x, y, z, yaw, pitch} = p;
     if (![x,y,z,yaw,pitch].every(Number.isFinite)) return null;
     return {x, y, z, yaw, pitch, onGround:!!p.onGround, crouchT:p.crouchT || 0,
@@ -315,7 +318,7 @@ export class Match {
   }
 
   restorePose(s, saved) {
-    if (!s?.player?.alive || !saved || this.arena || this.waves || this.training) return false;
+    if (!s?.player?.alive || !saved || this.arena || this.waves || this.jungle || this.training) return false;
     const {x, y, z, yaw, pitch} = saved;
     if (![x,y,z,yaw,pitch].every(Number.isFinite) || y <= FALL_Y) return false;
     const pose = {x, y, z, yaw, pitch, onGround:!!saved.onGround,
@@ -871,6 +874,7 @@ export class Match {
         });
     }
     for (const id of this.items.keys()) if (!ids.has(id)) this.items.delete(id);
+    this.jungle?.equip(this);
     for (const it of this.items.values()) if (it.twin && !it.dealt) this.deal(it);
   }
 
@@ -1030,7 +1034,7 @@ export class Match {
     if (this.stageScheme === TRAINING) return !this.training || !['approach','resupply','giving','positioning','attack','rebuild'].includes(this.training.phase);
     if (this.stageScheme === 'practice' && this.items.get(TRAINING_GUN)?.shelf === 0) return true;
     if (BARE_STAGE && this.stageScheme === 'practice' && this.items.has('house-smg-stage')) return false;
-    if (this.balloons) return false;
+    if (this.balloons || this.jungle) return false;
     if (this.waves) return !this.heads.length;
     return !this.nearOpponent && !this.zombies.length && !this.drones.some(d => d.alive) &&
       this.seats.filter(s => s?.player.alive).length < 2;
@@ -1070,6 +1074,11 @@ export class Match {
     if (!doorOpen(this.jungleDoor, this.tick)) { this.jungleDoorOpened = this.tick; this.jungleDoor = this.tick + POP_TICKS; }
     this.emit('jungle-door', { seat, out: true });
     return true;
+  }
+  startJungle(award) {
+    this.spawnAt = jungleSpawn;
+    this.jungle = new JungleRun(SCATTER_CLIP, award);
+    this.jungle.equip(this);
   }
   startMission(mission) {
     this.mission = mission;
@@ -1570,7 +1579,7 @@ export class Match {
         return;
       }
       const thrown = it || bag;
-      if (thrown && (c.use || (this.waves && it?.kind === 'shoot'))) {
+      if (thrown && !this.jungle && (c.use || (this.waves && it?.kind === 'shoot'))) {
         if (bag) this.unwear(bag, p);
         return this.throwItem(thrown, p, c);
       }
@@ -1604,6 +1613,7 @@ export class Match {
     if (it.justGrabbed && c.repeatUse) return;
     it.justGrabbed = false;
     if (it.kind === 'shoot' && it.ammo === 0) {
+      if (this.jungle) return this.safetyClick(s);
       if (c.repeatUse) return;
       this.throwItem(it, p, c);
       return;
@@ -1664,6 +1674,7 @@ export class Match {
 
   // The way from the barrel's end `h` to the head the eye at `p`, looking along `f`, has in its crosshair; with no head there, `f` as it always was (level with the aim, from the hand: what the room's other shooting is tuned to).
   headTarget(id) {
+    if (this.jungle) return this.jungle.cats.find(c => c?.id === id);
     if (this.practiceDrone?.id===id) return this.practiceDrone;
     return this.heads.find(h => String(h.id) === id);
   }
@@ -1801,6 +1812,7 @@ export class Match {
   }
 
   aimFrom(p, f, h) {
+    if (this.jungle) return catAim(p,f,h,this.jungle.cats) || f;
     if (this.duel.kind==='rocket' && this.duel.fighting(p.seat)) {
       const q = this.seats[rival(this.duel,p.seat)]?.player;
       const t = Math.min(q ? bodyRay(p,f,q,160,this.tick) : Infinity,this.firstSurface(p,f,160));
@@ -2497,6 +2509,7 @@ export class Match {
       if (!it.fuseAt && !it.spent && (raised || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.wearer === -1;
+          if (this.jungle && it.id !== jungleGun(q.seat)) continue;
           if (this.trialGuest(q.seat) || q.remote!=null) continue;
           // A dropped wrist can land inside its owner's reach. Step away before reclaiming it.
           if (it.kind === 'wrist' && it.droppedBy === q.seat) {
@@ -2643,6 +2656,7 @@ export class Match {
       b.px = b.x;
       b.py = b.y;
       b.pz = b.z;
+      if (this.jungle) { this.jungle.pellet(this,b); continue; }
       if (isFlowerGun(b.weaponId)) { this.stepFlowerRound(b); continue; }
       const speed = Math.hypot(b.vx, b.vy, b.vz);
       const steps = Math.max(1, Math.ceil((speed * DT) / 0.25));
@@ -2686,7 +2700,7 @@ export class Match {
       if (b.bounces > 16 || Math.abs(b.x) > out || Math.abs(b.z) > out || b.y > 80 || b.y < FALL_Y) b.dead = true;
     }
     // Rounds from different players that meet in the air cancel each other.
-    for (let a = 0; a < this.bullets.length; a++)
+    for (let a = 0; !this.jungle && a < this.bullets.length; a++)
       for (let c = a + 1; c < this.bullets.length; c++) {
         const p = this.bullets[a], q = this.bullets[c];
         if (p.dead || q.dead || p.owner === q.owner || isFlowerGun(p.weaponId) || isFlowerGun(q.weaponId)) continue;
@@ -2715,6 +2729,7 @@ export class Match {
     const fresh = this.fresh(seat);
     const player = dropIn && !this.arena ? { ...skyEntry(fresh), respawnTick: this.tick } : fresh;
     this.seats[seat] = { player, ack: 0, queue: [], last: {}, joinedAt: this.tick };
+    this.jungle?.equip(this);
     this.bowlBall?.assign(this.seats[seat]);
     if (player.skyEntry) this.seats[seat].entryUntil = this.tick + 5*HZ;
     // Someone arriving never moves or stops whoever is already here: the
@@ -2862,6 +2877,10 @@ export class Match {
       this.bullets = this.bullets.filter(b => b.owner !== seat || !isFlowerGun(b.weaponId));
     }
     this.seats[seat] = null;
+    if (this.jungle) {
+      this.bullets = this.bullets.filter(b => b.owner !== seat);
+      this.jungle.equip(this);
+    }
     if (this.officePatrol.phase) this.updateOffice();
     this.rockets = this.rockets.filter((r) => r.owner !== seat);
     for (const it of this.items.values()) if (it.holder === seat) it.holder = -1;
@@ -2923,6 +2942,9 @@ export class Match {
         s.queue.some((q) => q.seq === c.seq)
       )
         continue;
+      // Older controllers send fire for the built-in rocket launcher.
+      // On the trail both triggers operate the same loaned shotgun.
+      if (this.jungle && c.fire) { c.fire = false; c.use = true; }
       if (commandActive(c)) active = true;
       if (c.rcDrive) {
         // Bind a packet to the car and turn that received it. Even a
@@ -3305,6 +3327,7 @@ export class Match {
         }
         s.player = p;
         // Checked after every command, so a late burst cannot fall through a head.
+        this.jungle?.collect(this, s);
         if (this.phase === 'playing' || this.phase === 'waiting') this.bop(s, input);
         if (c && c.nadePull) {
           const held = this.held(p.seat);
@@ -3382,6 +3405,7 @@ export class Match {
       if (seaSeconds != null && !this.focusedBowl && this.stageScheme === 'practice')
         this.drainDrops(front);
       if (this.waves) this.stepHeads();
+      this.jungle?.step(this);
       if (officePlayers.length) {
         this.officePatrol.step(officePlayers, this.tick, this.officeCover, (soldier, p, dir) => {
           this.emit('soldierStrike', {soldier:soldier.id, seat:p.seat, at:{x:soldier.x,y:soldier.y,z:soldier.z}});
@@ -4157,7 +4181,8 @@ export class Match {
     const bowlScheme = this.stageScheme && this.syncBowl();
     // Each hatch keeps three spares on the server. Send a gun only once it
     // is selected, including while the door is presenting it.
-    const items = this.headsRound ? [...this.items.values()].filter(it=>it.stageSlot==null || it.awayUntil!==Infinity) : this.items.values();
+    const items = this.jungle ? [...this.items.values()].filter(it=>it.awayUntil!==Infinity) :
+      this.headsRound ? [...this.items.values()].filter(it=>it.stageSlot==null || it.awayUntil!==Infinity) : this.items.values();
     return {
       type: 'snapshot',
       ...(this.focusedBowl && {bowlMode:FOCUSED_BOWL}),
@@ -4181,6 +4206,7 @@ export class Match {
       ...(this.flower && {flower:flowerFrame(this.flower,this.tick/HZ)}),
       ...(this.slab?.ship && this.jungleDoor && { jungleDoor: this.jungleDoor, jungleDoorOpened: this.jungleDoorOpened }),
       ...(this.away && { away: this.away }), // 🎥 (living bodies in the room the cameras share with this one: trail-cam.mjs)
+      ...(this.jungle && {jungle:this.jungle.snapshot(this.seats)}),
       ...(this.mission && { mission: { name: this.mission.name, waves: this.mission.waves, done: this.missionDone !== null } }),
       ...(this.glassBrokenAt != null ? { glassBroken: this.glassBrokenAt } : {}), // 🪞 (the glass by the mat, broken: the tick it broke at)
       decalEpoch: this.decalEpoch,
@@ -4196,7 +4222,7 @@ export class Match {
         this.practiceDrone.yaw,'practice-drone',0,1,null,this.practiceDrone.hp,1,this.training?.name,this.practiceDrone.lostFans]}),
       until: this.until,
       winner: this.winner,
-      players: this.seats.map((s,i) => s && { ...s.player, ...(s.pop && {pop:true}), wrist:this.hasWrist(i), kills: s.kills || 0, deaths: s.deaths || 0 }),
+      players: this.seats.map((s,i) => s && { ...s.player, ...(s.pop && {pop:true}), ...(s.medallion && {medallion:true}), wrist:this.hasWrist(i), kills: s.kills || 0, deaths: s.deaths || 0 }),
       // [id, x, y, z, yaw, rider seat or -1, ticks since mount or release or -1]
       ...(this.bikes.length ? { bikes: this.bikes.map(b => bikeRow(b, this.tick)) } : {}),
       // 👹 [id, x, y, z, yaw] of each head in the air, and the wave they are. (🩹 One that takes more than one hit carries [kind, stage, age, bite seat or null, hits left, hits it took whole] after: view.mjs bars it.)

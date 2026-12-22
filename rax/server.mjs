@@ -91,7 +91,8 @@ import { devicePose, deviceStop, DEVICE_EVERY_MS, DEVICE_FRESH_MS, DEVICE_REBUIL
 import { BODY_PACKET_VERSION, encodeBodyPacket } from './body-packet.mjs';
 import { schemeFor } from './schemes.mjs';
 import { DIVE_ROOM, diveSpawn } from './dive.mjs';
-import { JUNGLE_ROOM, JUNGLE, jungleSpawn } from './jungle.mjs';
+import { JUNGLE_ROOM } from './jungle.mjs';
+import { popOut } from './jungle-door.mjs';
 import { FUNGUS_ROOM, FUNGUS_ARRIVALS, fungusSpawn } from './fungus-room.mjs';
 import { DRAWN_MISSION } from './enemies.mjs';
 import { handsValid, headValid } from './immersive.mjs';
@@ -801,6 +802,7 @@ export function createRaxServer({
     }
   }
   const ownsPop = member => scores.pops.has(rejoinKey(member));
+  const ownsMedallion = member => scores.medallions.has(rejoinKey(member));
   // Only the verified account's screens see its collection. Never take
   // flower numbers or completion claims from a client.
   const flowerId = m => m?.signedIn && m.handle && m.accountId ? rejoinKey(m) : null;
@@ -2620,7 +2622,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
     const openRoom = (key) => {
       if (rooms.has(key)) return rooms.get(key);
       if (rooms.size >= 96) return null;
-      rooms.set(key, new Room(send, { guests, connections, ownsPop }));
+      rooms.set(key, new Room(send, { guests, connections, ownsPop, ownsMedallion }));
       const opened = rooms.get(key);
       opened.key = key;
       opened.match.handleNeeded = seat => {
@@ -2755,7 +2757,11 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       if (key === BASEMENT) rooms.get(key).match.spawnAt = seat => ({ x: seat % 4 * 1.2, z: -5 - Math.floor(seat / 4)*0.65, yaw: 0 });
       else if (hasCar(key)) rooms.get(key).match.spawnAt = (seat) => seat === 0 ? { x: 0, z: -5, yaw: 0 }
         : { x: (seat % 2 ? -1 : 1) * 1.5 * Math.ceil((seat % 8 || 8) / 2), z: seat < 9 ? -6.3 : -7.2, yaw: 0 };
-      if (key === JUNGLE_ROOM) { rooms.get(key).match.spawnAt = jungleSpawn; rooms.get(key).match.startMission(JUNGLE.mission); } // 🌴 (by the arch home, and the heads come once a gun is taken up)
+      if (key === JUNGLE_ROOM) opened.match.startJungle(seat => {
+        // The room alone opens a chest. Ownership follows the runner across rooms.
+        const runner = [...opened.sessions.values()].find(m=>m.ready && m.seat===seat);
+        if (runner) scores.keepMedallion(rejoinKey(runner));
+      });
       if (key === DIVE_ROOM) rooms.get(key).match.spawnAt = diveSpawn; // 🤿 (on the ledge, facing over the edge)
       if (key === FUNGUS_ROOM) { rooms.get(key).match.spawnAt = fungusSpawn; rooms.get(key).match.startMission({ ...DRAWN_MISSION, ...FUNGUS_ARRIVALS }); } // ✏️ (by the south wall, and the drawn cast comes from the north once a gun is taken up)
       if (isArena(key)) rooms.get(key).match.setArena(LEDGES);
@@ -3016,7 +3022,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       if (visit) position = openEntrance(position,next.match.seats);
       if (position.midlife) position.respawnAt = next.match.tick + 2;
       // 🎒 What is in hand goes over with the hand (object-store.mjs carry).
-      const heldId = !shop && member.seat >= 0 ? from.match.held(member.seat)?.id : null;
+      const heldId = !shop && !from.match.jungle && member.seat >= 0 ? from.match.held(member.seat)?.id : null;
       send(ws, { type: 'travel', room: destination, here: true, at: position, ...told });
       letGo();
       from.remove(ws, true);
@@ -3095,6 +3101,11 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       } else delete member.shopRetry;
     };
     member.followBody = (destination, position) => relocate(destination, position);
+    member.jungleBite = run => {
+      const at = popOut();
+      if (relocate(STAGE, {...at, y:at.y+CFG.eyeHeight, pitch:0, onGround:true, skyEntry:false},
+          {told:{jungleBite:run.bitten, gold:run.gold}})) room.match.popFromJungle(member.seat);
+    };
     // 🏙️ Instagibbed: come back on the tower's roof, at its south edge, looking out over the city.
     member.toRoof = () => {
       // (🪨 On the bare roof, the middle, as every arrival there is: 2026-12-05, @jeffrey: "when you port in from the top it should be back in center so you dont get lost".)
@@ -5173,6 +5184,12 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
           });
         }
       else for (const room of rooms.values()) room.match.deaths.length = 0;
+      // Count the death against the original seat before moving that runner.
+      const trail = rooms.get(JUNGLE_ROOM);
+      if (trail) for (const m of [...trail.sessions.values()]) {
+        const run = trail.match.seats[m.seat]?.run;
+        if (run?.bitten && trail.match.tick === run.returnAt) m.jungleBite?.(run);
+      }
       // 🔫 A gun that fired its last round and broke on impact is taken out of its room (kept among what was removed, to put back).
       for (const [key, room] of [...rooms])
         for (const id of room.match.broken.splice(0))

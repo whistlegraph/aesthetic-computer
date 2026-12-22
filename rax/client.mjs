@@ -161,7 +161,8 @@ import { contactLevelAt, feetWet } from './water-motion.mjs';
 import { surfAt, waterSurface, bowlBuildHeight, voyage } from './bowl-ship.mjs';
 import { nearbyRemote, unpackCar, driveCar, rcHandset } from './rc-cars.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
-import { JUNGLE_ROOM, JUNGLE_DOOR, inDoor, inHole } from './jungle.mjs'; // 🌴 the mission behind the door in the bowl's wall
+import { JUNGLE, JUNGLE_ROOM, JUNGLE_DOOR, inDoor, inHole, catBox, isCat } from './jungle.mjs';
+import { jungleSound } from './jungle-art.mjs';
 import { FUNGUS_ROOM, inFungusDoor } from './fungus-room.mjs'; // ✏️ Fungushead's room, out of the drawing
 import { DRAWING_STONE, atDrawingStone } from './fungus-stone.mjs'; // ✏️ the picture stone in the bowl that leads to it
 import { cameraRoom, trailLead, trailShot } from './trail-cam.mjs'; // 🎥
@@ -2843,7 +2844,10 @@ let camFollow = false, camMovedAt = 0, camLostAt = 0; // 🎥 this page is a cam
 let fromJungle = false, jungleDoorNotice = ''; // 🚪 back from the jungle and owed a way out of the wall; the count on the open door
 const jungleSecondsLeft = () => doorOpen(snapshot?.jungleDoor, snapshot?.tick)
   ? Math.ceil((snapshot.jungleDoor - snapshot.tick) / HZ) : 0;
-let missionNoticeUntil = 0; // 🎯 a mission's last word stays up this long (jungle.mjs)
+let missionNoticeUntil = 0;
+function jungleBiteNote(kind, gold) {
+  streakNote = {text:kind+' bite · '+gold+' gold', until:performance.now()+2600, color:0xff936a};
+}
 // 🗺️ A real place is a room of its own (2026-11-30, @jeffrey: "a separate rax map from 'origin'"): its land, streets and buildings from open data (real-place.mjs, bin/osm-place.mjs), at ./places/<room>.json with its pictures in ./places/<room>/. Which rooms are places is said once by ./places/index.json (["name", …]); where there is none, no room is.
 let realPlace = null, realPlaceRoom = null, placeNames = null;
 fetch(new URL('./places/index.json', import.meta.url)).then((r) => (r.ok ? r.json() : [])).catch(() => []).then((names) => { placeNames = Array.isArray(names) ? names : []; });
@@ -3062,9 +3066,11 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
     }
   }
   for (const [id,x,y,z,yaw,kind,stage,age,,,,name,lostFans] of shownHeads) {
+    if (isCat(kind) && player && (snapshot?.jungle?.runners[seat]?.opened ||
+        Math.hypot(x-player.x, z-player.z) > JUNGLE.shot)) continue;
     const collider=bossCollider({x,y,z,yaw,kind,stage},worldTime,age);
     const at={x,y,z,kind, ...creatures.motion(id), ...(kind==='practice-drone' && {droneScale:1.4,yaw,lostFans}), ...(collider && {collider})};
-    add('head:'+id,name || kind || 'head',at,collider?.box || actorBox(at,headRadius(kind,stage)));
+    add('head:'+id,name || kind || 'head',at,isCat(kind) ? catBox({x,y,z,yaw}) : collider?.box || actorBox(at,headRadius(kind,stage)));
   }
   // Lab bays keep their building prompts when aimed at.
   if (room === HOME_ROOM && platformSlab() && player && inLab(player)) for (const b of LAB_BAYS) {
@@ -3941,6 +3947,7 @@ const agentSurface = createAgentSurface({
     const me = selfMember || members.find((m) => (seat >= 0 ? m.seat === seat : false)) || null;
     const named = (m) => (m?.handle ? `@${m.handle}` : m?.name || 'someone');
     return {
+      ...(snapshot?.jungle && {jungle:snapshot.jungle}),
       room, lifecycle: { startAt: worldCues.startAt, stopAt: worldCues.stopAt, updateAt: worldCues.updateAt, utc: roomUTC() }, voyage: platformSlab()?.ship && isBowl(room) ? voyage(roomUTC()/1000,focusedBowl()) : null, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : null, connected: !recovery.down && ws?.readyState === WebSocket.OPEN && !!snapshot && stale !== room,
       seat, player, eye: seat < 0 ? freecam : null, yaw, pitch, balloons: snapshot?.balloons,
       officePatrol: snapshot?.officePatrol?.participants.includes(seat) ? snapshot.officePatrol : null,
@@ -3963,6 +3970,7 @@ const agentSurface = createAgentSurface({
         return [{ id: `seat:${i}`, x: p.x, z: p.z, name: named(m), handle: m?.handle || null }];
       }),
       objects: objects.filter((o) => Number.isFinite(o.x) &&
+        (!snapshot?.jungle || !o.item || snapshot.items?.some(it=>it.id===o.id && it.holder<0 && !it.away)) &&
         (snapshot?.court?.status !== 'live' || !o.item || snapshot?.items?.some(it => it.id === o.id)) &&
         !(snapshot?.headsRound && !snapshot.headsRound.result && o.item==='shoot')).map((o) => {
         const it = snapshot?.items?.find((x) => x.id === o.id);
@@ -4904,7 +4912,13 @@ function connect(adopt = null) {
       return;
     }
     if (data.type === 'park') park = { neighbours: data.neighbours, plaza: data.plaza };
-    if (data.type === 'travel') travel(data.room, true, data.passage, data.ride || null, data.at || null, data.ack, data.here === true, data.gib);
+    if (data.type === 'travel') {
+      travel(data.room, true, data.passage, data.ride || null, data.at || null, data.ack, data.here === true, data.gib);
+      if (data.jungleBite) {
+        fromJungle = performance.now()+2500;
+        jungleBiteNote(data.jungleBite, data.gold);
+      }
+    }
     if (data.type === 'tower') {
       tower = data;
       if (Array.isArray(data.listed)) {
@@ -5372,7 +5386,7 @@ function connect(adopt = null) {
       }
     } else if (replayLog.length) replayLog = [];
     if (Array.isArray(data.stains)) stains = data.stains;
-    creatures.receive(trainerRows(data), data.tick, simAt);
+    creatures.receive(data.jungle?.cats || trainerRows(data), data.tick, simAt);
     playback.receive(data.tick, simAt);
     bodies.receive(data.moves, data.players, simAt);
     bodyTracks.snapshot(data, seat);
@@ -5464,7 +5478,7 @@ function connect(adopt = null) {
         streakNote = { text, until: performance.now() + 1800, color: 0xffe066 };
         voice.say(text, { key: 'streak', priority: 2 });
       }
-      if (event.type === 'frag' && event.seat === seat && seat >= 0) {
+      if (event.type === 'frag' && event.seat === seat && seat >= 0 && !data.jungle?.runners[seat]?.bitten) {
         openDeathWrist(event,data);
       }
       if (currentDecals && !Array.isArray(data.stains) && event.type === 'stain' && Array.isArray(event.stain)) stains = [...stains, event.stain].slice(-300);
@@ -5554,7 +5568,12 @@ function connect(adopt = null) {
       if (event.type === 'bosshit' && event.hp > 0) sfx.creatureDink(event);
       if (event.type === 'bossstage' || event.type === 'boss') sfx.blast();
       if (event.type === 'bossdown') sfx.blast();
-      if (event.type === 'mission') { notice = event.name === 'drawings' ? 'FUNGUSHEAD IS DOWN — THE PAPER DOOR BEHIND YOU LEADS HOME' : 'JUNGLE CLEARED — THE HOLE BEHIND THE RUIN LEADS HOME'; missionNoticeUntil = performance.now() + 9000; }
+      if (event.type === 'mission' && event.name === 'drawings') { notice = 'FUNGUSHEAD IS DOWN — THE PAPER DOOR BEHIND YOU LEADS HOME'; missionNoticeUntil = performance.now() + 9000; }
+      if (data.jungle && event.type.startsWith('jungle-')) {
+        if (sfx.ready) jungleSound(sfx, event, seat);
+        if (event.seat === seat && event.type === 'jungle-hit') kick.frag();
+        if (event.seat === seat && event.type === 'jungle-chest') face.grinAt = performance.now();
+      }
       if (event.type === 'jungle-door' && sfx.ready) { sfx.ringMove(2); sfx.voice(70, .5, { volume: .05, type: 'sawtooth' }); sfx.voice(55, .7, { volume: .04, type: 'sine', at: .1 }); } // 🚪 (stone on stone)
       if (event.type === 'downed' && event.eye === myEye) watchDroneDeath(event.at, performance.now(), !!event.crash);
       if (event.type === 'bop') {
@@ -7273,7 +7292,7 @@ document.addEventListener('keydown', (e) => {
   }
   // G writes a prompt. A short Y opens the same builder with the choice ring.
   if (e.code === 'KeyG' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 &&
-    !prompt.open && !radial.open && !chalkMode && (!snapshot?.heads || (player && inLab(player)))) { // (🤖 in the lab a wave outside does not stop its builders)
+    !prompt.open && !radial.open && !chalkMode && (!snapshot?.heads && !snapshot?.jungle || (player && inLab(player)))) { // (🤖 in the lab a wave outside does not stop its builders)
     e.preventDefault();
     beginBuild();
     return;
@@ -11040,7 +11059,7 @@ function step(now, xr) {
     if (at) {
       const f = view.aimForward() || direction(yaw, pitch);
       const beat = beatAt(roomUTC());
-      const enemies = shownHeads.filter(h=>isThreat(h[5],snapshot?.training));
+      const enemies = shownHeads.filter(h=>!isCat(h[5]) && isThreat(h[5],snapshot?.training));
       for (const d of snapshot?.drones || []) enemies.push(['bot:' + d.id, d.x, d.y, 0]);
       for (const b of beyond.values()) {
         if (/^z\d+$/.test(b.id) && now - b.at < 1500) enemies.push([b.id, b.x, b.y, b.z]);
@@ -11255,7 +11274,15 @@ function step(now, xr) {
   } else if (xr) releaseXRContacts();
   acWin.tick({ room, at: displayed || freecam, inside: dock?.way > 0 ? dock.id : null, now }); // 🪟
   partChat.tick(connected ? partition(room)?.chat : null); // 💬
-  // 🌴 A body that walks into the wall of the bowl while its stones stand apart is in the jungle. One that walks back through the arch there, or goes down the hole behind the ruin once the idol has fallen, comes out of the wall again (jungle-door.mjs).
+  // A bite normally moves this socket straight back to the bowl. A full
+  // court or a different host can require a fresh connection instead.
+  const run = snapshot?.jungle?.runners[seat];
+  if (connected && room === JUNGLE_ROOM && run?.bitten && snapshot.tick >= run.returnAt + HZ/2) {
+    fromJungle = true;
+    travel(HOME_ROOM);
+    jungleBiteNote(run.bitten, run.gold);
+  }
+  // 🌴 The arch is always open. The hole opens for each runner at the chest.
   if (connected && seat >= 0 && player?.alive && !held && !query.has('film')) {
     const open = atPool() && !guestNeedsHandle() ? jungleSecondsLeft() : 0;
     const entry = open && !fromJungle ? jungleEntry(open, player.swimming) : '';
@@ -11264,14 +11291,14 @@ function step(now, xr) {
       jungleDoorNotice = entry;
     }
     if (open && !fromJungle && inWallDoor(player)) travel(JUNGLE_ROOM);
-    else if (room === JUNGLE_ROOM && (inDoor(JUNGLE_DOOR, player) || snapshot?.mission?.done && inHole(player))) { fromJungle = true; travel(HOME_ROOM); }
+    else if (room === JUNGLE_ROOM && (inDoor(JUNGLE_DOOR, player) || run?.opened && inHole(player))) { fromJungle = true; travel(HOME_ROOM); }
     else if (fromJungle && atPool()) {
       if (fromJungle === true) { send({ type: 'jungle-return', in: room }); fromJungle = now + 2500; } // (asked once, on arriving)
       else if (!open && now > fromJungle) fromJungle = false; // (out, and the stones shut behind: the door is a door again)
     }
   }
   if (connected && seat >= 0 && !held && !query.has('film') && room === FUNGUS_ROOM && inFungusDoor(player)) travel(HOME_ROOM); // ✏️ (out by the paper door in the south wall)
-  if (missionNoticeUntil && now > missionNoticeUntil) { if (notice.startsWith('JUNGLE CLEARED') || notice.startsWith('FUNGUSHEAD IS DOWN')) notice = ''; missionNoticeUntil = 0; }
+  if (missionNoticeUntil && now > missionNoticeUntil) { if (notice.startsWith('FUNGUSHEAD IS DOWN')) notice = ''; missionNoticeUntil = 0; }
   // 🧭 An eye that flies into a partition's cube is in it, and one that flies out of it is home, at the same place in the lattice (partitions.mjs crossing).
   if (connected && seat < 0 && !dock && !held && !addressVisit && !query.has('film')) {
     const over = partitionCrossing(room, HOME_ROOM, freecam);
@@ -11468,7 +11495,7 @@ function step(now, xr) {
     flower: (then || snapshot)?.flower,
     flowerPaint, flowerParts, flowerBeat: then ? undefined : flowerBeat,
     duel: then ? then.duel : duelPlayback.frame(snapshot?.duel,simNow),
-    heads: then ? trainerRows(then) : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
+    heads: then ? then.jungle?.cats || trainerRows(then) : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
     replaying: plan.replaying,
     stains,
     board: snapshot?.players?.map((p) => p && [p.kills || 0, p.deaths || 0]) || [], // 📋 each seat's kills and deaths, for the clock tower's board
@@ -11504,7 +11531,7 @@ function step(now, xr) {
     glassBroken: snapshot?.glassBroken != null, // 🪞 the glass by the mat, broken (glass.mjs)
     adds: snapshot?.adds?.length ? cutsDone(snapshot.adds, tick) : null, addsComing: snapshot?.adds?.length ? cutsComing(snapshot.adds, tick) : null, // 🧱 boxes put in, and those on their way
     cuts: snapshot?.cuts?.length ? cutsDone(snapshot.cuts, tick) : null, cutsComing: snapshot?.cuts?.length ? cutsComing(snapshot.cuts, tick) : null, // ✂️ boxes of the room taken out, and those it is warned of (cuts.mjs)
-    stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
+    stage: !!(snapshot?.heads || snapshot?.jungle), // No building or painting during a run.
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
     ammo: flowerGun ? null : gunAmmo ?? null,
     // Every seat the room holds, not only the original duel's two. Whoever
@@ -11594,7 +11621,7 @@ function step(now, xr) {
     bowlScheme: (then || liveBowl())?.bowlScheme,
     focusedBowl: (then || liveBowl())?.bowlMode === FOCUSED_BOWL,
     rc:raceView(then || snapshot,ocean),
-    readyStone, jungleDoor: snapshot?.jungleDoor || 0, jungleDoorOpened: snapshot?.jungleDoorOpened || 0, mission: snapshot?.mission || null,
+    readyStone, jungleDoor: snapshot?.jungleDoor || 0, jungleDoorOpened: snapshot?.jungleDoorOpened || 0, jungleRun: (then || snapshot)?.jungle?.runners[seat >= 0 ? seat : trailLead(shownPlayers || [])?.seat],
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: then ? then.obby : livePads || snapshot?.obby,
     obbyTick: then ? tick : padTick,
     padSpeakers: sfx.obbySpeakers.frame(connected && !then && livePads,padTick),

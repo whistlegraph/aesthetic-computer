@@ -187,3 +187,21 @@ test('a screen that asks is told everyone who has been here, itself among them',
     assert.deepEqual(rows.find(([name]) => name === me)?.slice(0, 3), [me, 0, 0], 'a guest here with no score, at zero');
   } finally { await messages.return(); ws.terminate(); await app.close(); }
 });
+
+test('the jungle medallion belongs to one identity across restarts and stays off public scores', async t => {
+  const dir=await scratch(t), id='a'.repeat(64), other='b'.repeat(64);
+  const scores=new ScoreStore(dir);
+  await scores.load();
+  assert.equal(scores.keepMedallion(null),false);
+  assert.equal(scores.keepMedallion('@runner'),false);
+  assert.equal(scores.keepMedallion(id),true);
+  assert.equal(scores.keepMedallion(id),false);
+  await scores.close();
+  const again=new ScoreStore(dir);
+  await again.load();
+  assert.ok(again.medallions.has(id));
+  assert.ok(!again.medallions.has(other));
+  assert.equal(again.keepMedallion(id),false);
+  assert.deepEqual(again.rows(),[]);
+  await again.close();
+});

@@ -124,6 +124,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Start or join Freaky Flowers at the south stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Start Flying Heads at the northeast head stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Open the Jungle door at the west-northwest palm stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
+| Fire the jungle shotgun | RT | Click, F or E | Fire | Fire |
 | Enter Fungushead's room at the north picture stone with empty hands | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Switch body and drone | Hold Y for 0.7 s and release | Q or hold Y | — | — |
 | Take control while “Just watching” | Hold Y until the hint says Release, then let go | Q | Tap Play here | Tap Play here |
@@ -227,6 +228,11 @@ With a handle, enter `rax jungle-door` or `rax fungushead-door` to approach a do
 Face its stone and press **F** or **RT**, click or tap. Walk or swim through the palm
 door within eight seconds. The picture takes you straight into Fungushead’s room.
 Drop a held item with **X** or tap **Drop** first.
+
+Enter `rax jungle` to start the trail directly.
+Run over the coins to reload your shotgun. Aim at a tiger or panther and fire before it bites.
+A single bite sends you back to the bowl. Walk up to the treasure chest to put on the gold medallion.
+Go around the chest and step into the opening behind it to return to the bowl.
 
 Enter `rax raxette` or walk to the crossed sabers on the east wall in Origin, south of the radio.
 Walk or swim up empty-handed. Click, tap or press **F** or **RT** to take one saber.

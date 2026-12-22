@@ -14,11 +14,12 @@ export const keepsSeat = r => !!(r.ready && r.signedIn && r.accountId && r.handl
 export class Room {
   // `guests` is unrestricted local play. A public trial is a distinct,
   // limited seat, granted by the server to an active game page.
-  constructor(send, { guests = true, connections = new Set(), ownsPop, competitive = false } = {}) {
+  constructor(send, { guests = true, connections = new Set(), ownsPop, ownsMedallion, competitive = false } = {}) {
     this.send = send;
     this.connections = connections;
     this.guests = guests;
     this.ownsPop = ownsPop;
+    this.ownsMedallion = ownsMedallion;
     this.match = new Match();
     this.match.competitive = competitive;
     this.capacity = competitive ? 2 : MAX_PLAYERS;
@@ -77,6 +78,7 @@ export class Room {
     if (!(seat >= 0)) return false;
     this.parked.set(key, { seat, about: this.public(r), lastInputAt: Date.now() });
     if (this.ownsPop) this.match.seats[seat].pop = this.ownsPop(r);
+    if (this.ownsMedallion) this.match.seats[seat].medallion = this.ownsMedallion(r);
     r.onSpawn?.(seat);
     delete r.onSpawn;
     return true;
@@ -181,6 +183,7 @@ export class Room {
         this.match.seats[r.seat].trial = !!r.trial && !r.handle;
         // Identity can arrive or change while the same body stays seated.
         if (this.ownsPop) this.match.seats[r.seat].pop = this.ownsPop(r);
+        if (this.ownsMedallion) this.match.seats[r.seat].medallion = this.ownsMedallion(r);
         r.dropIn = false;
         delete r.onSpawn;
       }

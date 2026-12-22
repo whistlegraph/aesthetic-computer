@@ -69,6 +69,11 @@ export const SYMBOLS = {
   campfire: ['....a....','..a.aa.a.','..aaaaaa.','..ayyyya.','.aykykyya','.ayyyayya','..aaaaaa.','wwwwwwwww','ooow.wwww'],
   butterfly: ['...yyy...', 'yy.yky.yy', 'y.yyyyy.y', 'y..y.y..y', '.yyy.yyy.', 'y..yyy..y', 'yyy#.#yyy', '...#.#...', '...###...'],
   soccer: ['...kkk...', '.ooogooo.', '.oogkgoo.', 'kogkkkgok', 'kogkkkgok', 'kookkkook', '.ogooogo.', '.kgooogk.', '...ggg...'],
+  tiger: ['kk....kk','kakkkkak','.aakaak.','kaakaaak','kaykkyak','kaooooak','.okkkko.','..oooo..'],
+  panther: ['nk....kn','knkkkknk','.knnnnk.','knkkkknk','kckkkkck','knnppnnk','.ngkkgn.','..knnk..'],
+  coin: ['..yyyy..','.yoyyaa.','yoayyywa','yoyoyywa','yyyoyywa','ayyyyawa','.aaaaaw.','..wwww..'],
+  chest: ['.yyyyyy.','yawwwway','ywaaaawy','kkkkkkkk','yyyooyyy','ywwyywwy','ywwwwwwy','ayyyyyya'],
+  medallion: ['y......y','.a....a.','..yyyy..','.yoyyay.','.yaccay.','.yaccty.','.ayyaaa.','..aaaa..'],
   trophy: ['.yyyyyyy.', 'yyoyyygyy', 'y.yyyyg.y', 'yyoyyygyy', '..yyyyg..', '....y....', '...yyy...', '..yyyyy..'],
   // Twin rotors, camera light and landing feet, seen from the front.
   drone: ['##t...t##', '.t.....t.', '.ltt#ttt.', '..talltt.', '..natont.', '..nmmtn..', '.tt...tt.'],

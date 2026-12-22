@@ -10,6 +10,7 @@
 // inputs (a held stick, a yaw, a queued press): the server sees a player.
 import { FLOWER_COUNT, flowerStage, flowerTitle, isFlowerGun } from './freaky-flower.mjs';
 import { ENEMIES } from './enemies.mjs';
+import { JUNGLE_CHEST, JUNGLE_COINS, JUNGLE_DOOR, JUNGLE_HOLE, hasCoin } from './jungle.mjs';
 const deg = (rad) => (rad * 180) / Math.PI;
 const round = (n, to = 10) => Math.round(n * to) / to;
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -52,6 +53,20 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
       };
     };
     const things = [];
+    const run = w.jungle?.runners[w.seat];
+    if (w.jungle) {
+      things.push(near(JUNGLE_DOOR,'way','arch to the bowl',{id:'jungle-arch'}));
+      things.push(near(JUNGLE_CHEST,'chest','treasure chest',{id:'jungle-chest'}));
+      if (run?.opened) things.push(near(JUNGLE_HOLE,'way','hole to the bowl',{id:'jungle-hole'}));
+      else {
+        for (const [id,x,y,z,,kind] of w.jungle.cats)
+          things.push(near({x,z},'cat',kind,{id:'head:'+id, y:round(y)}));
+        JUNGLE_COINS.forEach((coin,i) => {
+          if (!hasCoin(run,i) && me && Math.abs(coin.z-me.z)<12)
+            things.push(near(coin,'coin','gold coin',{id:'coin-'+i}));
+        });
+      }
+    }
     if (w.gun) things.push(near(w.gun,'gun','wall gun',{y:round(w.gun.y)}));
     for (const [id,x,y,z,,kind] of w.heads || [])
       things.push(near({id:'head:'+id,x,z},'head',ENEMIES[kind || 'head']?.name || 'flying head',{y:round(y)}));
@@ -85,6 +100,7 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
         x: me ? round(me.x) : null, y: me ? round(me.y) : null, z: me ? round(me.z) : null,
         yaw: round(w.yaw), pitch: round(w.pitch), facing: compass(w.yaw),
         health: w.player?.health ?? null, holding: w.holding || null,
+        ...(w.player?.medallion && {medallion:true}),
         ...(w.player?.balloon ? { ridingBalloon: w.player.balloon, onTop: w.player.balloonGrip === 0 } : {}),
       },
       ...(w.officePatrol && {officePatrol:{phase:w.officePatrol.phase, remaining:w.officePatrol.soldiers.length}}),
@@ -95,6 +111,7 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
       ...(w.court && {court:{...w.court, ...(w.court.winners && {winners:[...w.court.winners]})}}),
       ...(w.flowerProgress && {flowerProgress:{fought:[...w.flowerProgress.fought], beaten:[...w.flowerProgress.beaten]}}),
       ...(w.headsRound && {headsRound:w.headsRound}),
+      ...(run && {jungle:{gold:run.gold, total:JUNGLE_COINS.length, opened:!!run.opened, bitten:run.bitten}}),
       ...(w.duel && {duel:w.duel}),
       ...(w.flower?.number && {flower:{number:w.flower.number,total:FLOWER_COUNT,
         title:flowerTitle(w.flower.number),stage:flowerStage(w.flower)}}),
@@ -119,6 +136,19 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
     if (s.flowerProgress && (s.flower || s.nearby.some(item=>item.id==='flower-stone'))) {
       const {fought, beaten} = s.flowerProgress;
       lines.push(`Freaky Flowers. Fought ${fought.length} of ${FLOWER_COUNT}, beat ${beaten.length}.`);
+    }
+    if (s.jungle) {
+      const {gold,total,opened,bitten} = s.jungle;
+      lines.push(`${gold} of ${total} gold coins.`);
+      if (bitten) lines.push(`A ${bitten} bit you. Returning to the bowl.`);
+      else if (opened) lines.push('Gold medallion! The hole behind the chest leads to the bowl.');
+      else {
+        lines.push('Follow the gold to the chest. Coins reload your shotgun. One bite ends the run.');
+        for (const kind of ['cat','coin']) {
+          const next=s.nearby.find(t=>t.kind===kind);
+          if (next) lines.push(sentence(next)+'.');
+        }
+      }
     }
     if (s.headsRound) {
       const {lineup,left,result}=s.headsRound;

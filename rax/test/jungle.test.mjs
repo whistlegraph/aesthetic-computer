@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 // Use the shipped Origin geometry and stones (as bowl-scheme.test.mjs does).
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
-const { Match } = await import('../match.mjs');
+const { Match, SCATTER_CLIP, SCATTER } = await import('../match.mjs');
 const { HZ, halfOf, roofBoxes, placeFor, STAGE, STAGE_HALF } = await import('../world.mjs');
 const { rackFor } = await import('../armory.mjs');
-const { ENEMIES, JUNGLE_ENEMIES, bossFor } = await import('../enemies.mjs');
-const { JUNGLE, JUNGLE_ROOM, JUNGLE_DOOR, JUNGLE_HOLE, JUNGLE_GUNS, inDoor, inHole, jungleSpawn, jungleBoxes, jungleTrees } = await import('../jungle.mjs');
+const { isRideBoard } = await import('../monowheel.mjs');
+const { JUNGLE, JUNGLE_ROOM, JUNGLE_DOOR, JUNGLE_HOLE, JUNGLE_COINS, JUNGLE_DENS, JUNGLE_CHEST, trailX, hasCoin, jungleGun, inDoor, inHole, jungleSpawn, jungleBoxes, jungleTrees } = await import('../jungle.mjs');
 const { JUNGLE_STONE, DOOR_SECONDS, DOOR_TICKS, atJungleStone, inWallDoor, doorOpen, doorGap, popOut } = await import('../jungle-door.mjs');
 if (context !== undefined) process.env.NODE_TEST_CONTEXT = context;
 
@@ -22,14 +22,16 @@ test('the jungle is a room with a size and solids of its own: one trail, walled 
   assert.ok(boxes[0].slab, 'its block is under everything');
   for (const b of jungleBoxes()) assert.ok(boxes.includes(b));
   assert.ok(jungleTrees().length >= 10);
-  // Up the middle of it, from the arrivals to the hole, nothing stands; off either side of it, thicket.
-  for (let z = JUNGLE_DOOR.z + 1; z < JUNGLE_HOLE.z; z += 0.25) {
-    for (const b of jungleBoxes()) assert.ok(!inside(b, 0, z, 0.35) || b.stair, `the trail is clear at ${z}`);
-    for (const x of [-JUNGLE.trail - 1, JUNGLE.trail + 1]) assert.ok(jungleBoxes().some((b) => b.jungle === 'thicket' && inside(b, x, z, 0)));
+  assert.equal(JUNGLE_COINS.length,60);
+  assert.ok(JUNGLE_COINS.at(-1).z < JUNGLE_CHEST.z && JUNGLE_CHEST.z < JUNGLE_HOLE.z);
+  for (let z = JUNGLE_DOOR.z + 1; z < JUNGLE_HOLE.z; z += .15) {
+    // Follow the coin line, pass to the right of the chest, then head home.
+    const x = Math.abs(z-JUNGLE_CHEST.z)<1.6 ? -1.95 : trailX(z);
+    for (const b of jungleBoxes()) assert.ok(!inside(b,x,z,.4) || b.stair, `trail clear at ${z}`);
+    for (const side of [-1,1]) assert.ok(jungleBoxes().some(b => b.jungle==='thicket' && inside(b,side*(JUNGLE.trail+1),z,0)));
   }
-  const g = JUNGLE.mission.gates;
-  assert.equal(g.length, JUNGLE.mission.waves);
-  assert.ok(JUNGLE_GUNS[0].z < g[0] && g[0] < g[1] && g[1] < g[2] && g[2] < JUNGLE_HOLE.z, 'guns, then the gates in order, then the way out');
+  for (const c of JUNGLE_DENS)
+    for (const b of jungleBoxes()) assert.ok(!inside(b,c.x,c.z,.55));
 });
 
 test('the arch home and the hole are gone through and not arrived in', () => {
@@ -41,7 +43,6 @@ test('the arch home and the hole are gone through and not arrived in', () => {
     assert.ok(!inDoor(JUNGLE_DOOR, { ...at, y: EYE }));
     for (const b of jungleBoxes()) assert.ok(!inside(b, at.x, at.z), `seat ${seat} arrives clear of ${b.jungle}`);
   }
-  for (const g of JUNGLE_GUNS) for (const b of jungleBoxes()) assert.ok(!inside(b, g.x, g.z), 'a gun lies clear');
 });
 
 test('a push on the stone in the bowl\'s wall parts the stones for eight seconds, and then they are shut', () => {
@@ -58,6 +59,7 @@ test('a push on the stone in the bowl\'s wall parts the stones for eight seconds
   const before = popOut();
   stand({ x: before.x, z: before.z, y: before.y + EYE });
   assert.ok(atJungleStone(body()));
+  assert.ok(m.bikes.every(isRideBoard), 'no retired cabin bike beside the palm');
   assert.ok(!inWallDoor(body()), 'where a body pushes from, and comes out, is not in the doorway');
   assert.equal(m.openJungleDoor(seat), true);
   assert.equal(m.openJungleDoor(seat), false, 'already open');
@@ -80,56 +82,216 @@ test('a push on the stone in the bowl\'s wall parts the stones for eight seconds
   assert.equal(m.popFromJungle(back), false, 'once');
 });
 
-test('a gun and a gate wake each stretch of the trail; the idol is at its end, and the mission is run once', () => {
+function trail(award) {
   const m = new Match();
-  m.half = halfOf(JUNGLE_ROOM); m.spawnAt = jungleSpawn;
+  m.half = halfOf(JUNGLE_ROOM);
   m.setWalls(roofBoxes(m.half, JUNGLE_ROOM));
-  const seat = m.join();
-  m.startMission(JUNGLE.mission);
+  m.startJungle(award);
   m.setObjects(rackFor(JUNGLE_ROOM));
-  const run = (seconds) => { for (let k = 0; k < HZ * seconds; k++) step(); };
-  const told = [], kinds = [], seen = new Set();
-  const emit = m.emit.bind(m);
-  m.emit = (type, event) => { if (type === 'wave' || type === 'boss' || type === 'mission') told.push(type); return emit(type, event); };
-  const put = (z, x = 0) => Object.assign(m.seats[seat].player, { x, z }); // (a step puts a new body in the seat: ask for it each time)
-  function step() {
-    m.step();
-    for (const h of m.heads) if (!seen.has(h.id)) { seen.add(h.id); kinds.push(h.kind); assert.ok(h.z > m.seats[seat].player.z, 'it comes from up the trail'); }
-    // (A marksman: each head ended a second and a half after it comes, the boss a round a tick.)
-    for (const h of [...m.heads]) if (m.tick - h.born > HZ * 1.5) {
-      if (h.boss) m.hurtBoss(h, { owner: seat, x: h.x, y: h.y, z: h.z }, { x: 0, y: 0, z: 1 });
-      else { m.heads = m.heads.filter((x) => x !== h); m.zombies = m.zombies.filter((x) => x !== h); }
-    }
-  }
-  run(5);
-  assert.equal(m.wave, 0, 'nothing comes while the guns lie there');
-  assert.deepEqual(m.snapshot().mission, { name: 'jungle', waves: JUNGLE.mission.waves, done: false });
-  put(JUNGLE_GUNS[0].z, JUNGLE_GUNS[0].x);
-  run(12);
-  assert.ok(m.held(seat), 'the gun was taken up');
-  assert.equal(m.wave, 0, 'and still nothing, short of the first gate');
-  const g = JUNGLE.mission.gates;
-  for (let k = 0; k < g.length; k++) {
-    put(g[k] + 0.5);
-    run(40);
-    assert.equal(m.wave, k + 1, `gate ${k + 1} woke its stretch, and no more than its own`);
-    assert.equal(m.heads.length, 0);
-  }
-  assert.deepEqual(told, ['wave', 'wave', 'wave', 'boss', 'mission']);
-  assert.deepEqual(kinds, [...JUNGLE.mission.ladder.flat(), JUNGLE.mission.boss], 'the jungle\'s own, in its ladder\'s order, and its idol last');
-  for (const kind of kinds) assert.ok(JUNGLE_ENEMIES[kind] && ENEMIES[kind] === JUNGLE_ENEMIES[kind]);
-  assert.equal(m.snapshot().mission.done, true);
-  run(60);
-  assert.equal(m.wave, JUNGLE.mission.waves, 'it does not start over');
-  assert.equal(m.heads.length, 0);
-  assert.deepEqual(told, ['wave', 'wave', 'wave', 'boss', 'mission']);
+  return m;
+}
+
+function command(m, seat, input) {
+  m.input(seat, [{seq:m.seats[seat].ack+1, fwd:0, right:0, yaw:0, pitch:0, ...input}]);
+}
+
+test('one shotgun per runner, a full tube at entry, and no wave timer', () => {
+  const m = trail();
+  const seat = m.join();
+  const gun = m.held(seat);
+  assert.equal(gun.id, jungleGun(seat));
+  assert.ok(gun.scatter && !gun.auto);
+  assert.equal(gun.ammo, SCATTER_CLIP);
+  assert.equal(m.snapshot().items.length, 1);
+  assert.equal(m.snapshot().jungle.cats.length, JUNGLE_DENS.length);
+  assert.equal(m.snapshot().wave, undefined);
+  assert.equal(m.snapshot().bikes, undefined, 'no vehicle parked on the trail');
+  assert.equal(m.snapshot().heads, undefined);
+  assert.equal(m.waves, false);
+  for (let k=0; k<5*HZ; k++) m.step();
+  assert.ok(m.jungle.cats.every(cat => cat.phase === 0), 'the arrival is safe');
+  command(m,seat,{fire:true});
+  m.step();
+  assert.equal(m.rockets.length,0,'legacy fire uses the shotgun too');
+  assert.equal(m.bullets.length, SCATTER);
+  assert.equal(gun.ammo, SCATTER_CLIP-1);
+  m.setObjects(rackFor(JUNGLE_ROOM));
+  command(m,seat,{use:true});
+  m.step();
+  assert.equal(m.held(seat).ammo, SCATTER_CLIP-1, 'pumping');
+  assert.equal(m.events.filter(e=>e.type==='shot').length, 1);
+  gun.ammo=0;
+  command(m,seat,{use:true});
+  m.step();
+  assert.equal(m.held(seat),gun,'a dry shot keeps the gun');
+  m.leave(seat);
+  assert.equal(m.bullets.length, 0);
+  assert.equal(m.snapshot().items.length, 0);
+  assert.equal(m.join(),seat);
+  assert.equal(m.held(seat).ammo,SCATTER_CLIP);
 });
 
-test('the jungle\'s enemies are records with bodies that compile, and the tower never throws them', async () => {
-  const { sourceGeometry } = await import('../object-language.mjs');
-  for (const rec of Object.values(JUNGLE_ENEMIES)) for (const part of rec.stages || [rec]) {
-    const shape = sourceGeometry({ name: rec.name, source: part.body });
-    assert.ok(shape, rec.id);
+test('a loaned shotgun can be dropped and recovered only by its runner', () => {
+  const m=trail(), a=m.join(), b=m.join();
+  const gun=m.held(a);
+  gun.ammo=2;
+  command(m,a,{drop:true,use:true});
+  command(m,b,{drop:true});
+  m.step();
+  assert.equal(gun.thrownBy,-1);
+  assert.ok(!m.held(a) && !m.held(b));
+  Object.assign(m.seats[a].player,{x:-4,z:-63});
+  Object.assign(m.seats[b].player,{x:gun.x,z:gun.z+1});
+  for (let i=0;i<2*HZ;i++) m.step();
+  assert.equal(gun.holder,-1);
+  assert.ok(!m.events.some(e=>e.type==='explode'));
+  Object.assign(m.seats[a].player,{x:gun.x,z:gun.z});
+  m.step();
+  assert.equal(m.held(a),gun);
+  assert.equal(gun.ammo,2);
+});
+
+test('gold refills a shell, once per coin per runner, even across both halves of the trail', () => {
+  const m = trail();
+  const a=m.join(), b=m.join();
+  const first=m.seats[a], second=m.seats[b];
+  const gun=m.held(a);
+  gun.ammo=0;
+  const stand = (s,i) => {
+    const {x,z}=JUNGLE_COINS[i];
+    Object.assign(s.player,{x,z});
+    m.step();
+  };
+  const before=m.snapshot().jungle.runners[a];
+  stand(first,0);
+  stand(first,0);
+  assert.equal(gun.ammo,1);
+  assert.equal(first.run.gold,1);
+  assert.ok(!hasCoin(before,0),'an old snapshot is immutable');
+  assert.equal(second.run.gold,0);
+  stand(second,0);
+  assert.equal(second.run.gold,1);
+  assert.equal(m.held(b).ammo,SCATTER_CLIP);
+  for (const i of [31,32,59]) stand(first,i);
+  assert.equal(first.run.gold,4);
+  const snapshot = JSON.parse(JSON.stringify(m.snapshot().jungle));
+  JUNGLE_COINS.forEach((coin,i) => assert.equal(hasCoin(snapshot.runners[a],i),[0,31,32,59].includes(i)));
+  assert.equal(m.events.filter(e=>e.type==='jungle-coin').length,5);
+  m.leave(a);
+  assert.equal(m.join(),a);
+  assert.equal(m.seats[a].run.gold,0);
+  assert.equal(second.run.gold,1);
+});
+
+test('shot passes a teammate, stops at solid cover, and clears a cat for both runners', () => {
+  const m = trail();
+  const a=m.join(), b=m.join();
+  const cat=m.jungle.cats[0], x=cat.x;
+  Object.assign(m.seats[a].player,{x,z:cat.z-11});
+  Object.assign(m.seats[b].player,{x,z:cat.z-8});
+  const wall = {type:'box',xMin:-4,xMax:4,yMin:0,yMax:4,zMin:cat.z-6,zMax:cat.z-5};
+  m.setWalls([...roofBoxes(m.half,JUNGLE_ROOM),wall]);
+  command(m,a,{use:true,lock:'head:'+cat.id});
+  for (let k=0;k<16;k++) m.step();
+  assert.equal(m.bullets.length,0);
+  assert.equal(m.jungle.cats[0],cat);
+  assert.equal(m.seats[b].player.health,100);
+  m.setWalls(roofBoxes(m.half,JUNGLE_ROOM));
+  command(m,b,{use:true});
+  for (let k=0;k<20;k++) m.step();
+  assert.equal(m.jungle.cats[0],null);
+  assert.equal(m.seats[b].kills,1);
+  assert.equal(m.events.filter(e=>e.type==='jungle-hit').length,1);
+  m.leave(b);
+  m.step();
+  assert.equal(m.jungle.cats[0],null,'still clear for the other runner');
+  m.leave(a);
+  m.step();
+  const next=m.jungle.cats[0];
+  assert.notEqual(next.id,cat.id);
+  assert.equal(next.phase,0);
+});
+
+test('a missed pounce lands and the cat returns to its den when the trail empties', () => {
+  const m=trail(), seat=m.join(), cat=m.jungle.cats[0];
+  const p=m.seats[seat].player;
+  Object.assign(p,{x:cat.x,z:cat.z-4});
+  for (let k=0;k<HZ && cat.phase!==3;k++) m.step();
+  assert.equal(cat.phase,3);
+  assert.ok(cat.y>.9);
+  Object.assign(m.seats[seat].player,{z:-62});
+  m.step();
+  assert.equal(cat.phase,0);
+  assert.equal(cat.y,.9);
+  m.leave(seat);
+  m.step();
+  assert.equal(m.jungle.cats[0].z,JUNGLE_DENS[0].z);
+});
+
+for (const kind of ['tiger','panther']) test('one '+kind+' bite ends a full-health run and skips the respawn', () => {
+  const m = trail();
+  const seat=m.join(), s=m.seats[seat];
+  const den = JUNGLE_DENS.find(c=>c.kind===kind);
+  Object.assign(s.player, {x:den.x,z:den.z-6});
+  const phases = new Set();
+  for (let k=0; k<HZ*3 && s.player.alive; k++) {
+    assert.equal(s.player.health,100);
+    m.step();
+    phases.add(m.jungle.cats[JUNGLE_DENS.indexOf(den)].phase);
   }
-  for (let wave = 1; wave <= 30; wave++) assert.notEqual(bossFor(wave), 'moss-idol');
+  assert.ok(phases.has(1) && phases.has(3),'crouch, then pounce');
+  assert.equal(s.player.health,0);
+  assert.equal(s.player.alive,false);
+  assert.equal(s.player.midlife,undefined);
+  assert.equal(s.run.bitten,kind);
+  assert.ok(s.run.returnAt>m.tick && s.run.returnAt<=m.tick+HZ/2);
+  assert.equal(s.run.opened,0);
+  assert.equal(s.deaths,1);
+  for(let k=0;k<HZ*3;k++) m.step();
+  assert.equal(s.player.alive,false);
+  assert.equal(s.deaths,1);
+  assert.equal(m.snapshot().jungle.runners[seat].bitten,kind);
+});
+
+test('run the entire coin line, shoot both species and open the treasure once', () => {
+  const awards=[], m=trail((...args)=>awards.push(args));
+  const seat=m.join(), s=m.seats[seat];
+  const shots=[], hits=[];
+  let last=0;
+  // Aim the shotgun at the approaching cat and steer across its sight
+  // line to follow the gold. No teleports, automatic hits or gate skips.
+  for (let frame=0; frame<25*HZ && s.player.alive && !s.run.opened; frame++) {
+    const p=s.player, cat=m.jungle.cats.find(c=>c && c.z>p.z);
+    const d=cat ? Math.hypot(cat.x-p.x,cat.z-p.z) : Infinity;
+    const aim=d<15 ? Math.atan2(cat.x-p.x,cat.z-p.z) : 0;
+    const travel=Math.atan2(trailX(p.z+1.45)-p.x,1.45);
+    command(m,seat,{
+      fwd:Math.cos(travel-aim), right:-Math.sin(travel-aim),
+      yaw:aim*180/Math.PI, pitch:d<15 ? Math.atan2(cat.y-p.y,d)*180/Math.PI : 0,
+      use:d<12 && m.held(seat).ready<=m.tick+1,
+    });
+    m.step();
+    for (const e of m.events) if (e.id>last) {
+      last=e.id;
+      if (e.type==='shot') shots.push(e);
+      if (e.type==='jungle-hit') hits.push(e.kind);
+      assert.ok(!['wave','boss','mission'].includes(e.type));
+    }
+  }
+  assert.equal(s.player.alive,true);
+  assert.deepEqual(hits,JUNGLE_DENS.map(den=>den.kind));
+  assert.ok(shots.every(e=>e.scatter));
+  assert.equal(s.run.gold,JUNGLE_COINS.length);
+  assert.ok(s.run.opened);
+  assert.ok(m.snapshot().players[seat].medallion);
+  assert.ok(!m.held(seat),'the gun goes away for the treasure');
+  assert.deepEqual(awards,[[seat,JUNGLE_COINS.length]]);
+  const other=m.join();
+  for (let k=0;k<HZ;k++) m.step();
+  assert.equal(awards.length,1);
+  assert.equal(m.seats[other].run.opened,0);
+  assert.ok(!m.snapshot().players[other].medallion);
+  m.leave(seat);
+  assert.equal(m.join(),seat);
+  assert.ok(!m.snapshot().players[seat].medallion);
 });

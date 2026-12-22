@@ -9,8 +9,8 @@ import { WING_CODE } from './wings.mjs';
 // (object-store.mjs objects). One left lying anywhere goes back to its slot
 // after a while (match.mjs), so the rack fills itself again.
 import { BALL, DISPENSER } from './ball.mjs';
-import { STAGE, STAGE_RACK } from './world.mjs';
-import { JUNGLE_ROOM, JUNGLE_GUNS } from './jungle.mjs';
+import { STAGE, STAGE_RACK, MAX_PLAYERS } from './world.mjs';
+import { JUNGLE_ROOM, jungleSpawn, jungleGun } from './jungle.mjs';
 import { FUNGUS_ROOM, FUNGUS_GUNS } from './fungus-room.mjs';
 import { sourceGeometry, fitItemSource } from './object-language.mjs';
 
@@ -228,12 +228,13 @@ export const houseRox = ({ id, x, z }) => ({ id, owner: HOUSE, x, z, item: 'shoo
 // A room's house things, shaped as the store lists a room's things.
 
 export function rackFor(room, combatSlots = null, hatches = null) {
-  if (room === JUNGLE_ROOM) return JUNGLE_GUNS.map(houseSmg); // 🌴 (on the flagstones by the way in)
   if (room === FUNGUS_ROOM) return FUNGUS_GUNS.map(houseSmg); // ✏️ (on the floor in front of the arrivals)
   const gun = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', effect: null, house: true,
     version: 2, code: 'm6e', grip: pistolGrip, geometry: pistol(), first: '$m6e' });
   const scatter = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', scatter: true, effect: null, house: true,
     version: 3, code: 'wvj', geometry: shotgun(), first: '$wvj' }); // (published as @jeffrey's $2mk, 2026-11-28; with sights it is $wvj, a version of it, 2026-11-29)
+  if (room === JUNGLE_ROOM) return Array.from({length: MAX_PLAYERS}, (_, seat) =>
+    scatter({id: jungleGun(seat), ...jungleSpawn(seat)}));
   const railgun = (s) => ({ ...s, owner: HOUSE, item: 'shoot', rail: true, effect: null, house: true,
     version: 3, code: '867', first: '$867', geometry: railGeometry ||= sourceGeometry({ name: 'Railgun', source: fitItemSource(RAILGUN) }) }); // (published as @jeffrey's $867, its coils breathing as the others' bodies do: 2026-12-03, @jeffrey: "says its kidlisp code / is properly made")
   const target = (s, geometry, first) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: null,

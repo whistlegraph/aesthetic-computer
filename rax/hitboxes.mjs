@@ -9,6 +9,7 @@
 // near one bites, how near a thing is picked up, how big someone looking on
 // is to a round) live here, and match.mjs reads them from here, so the
 // picture and the room cannot come apart.
+import { JUNGLE, isCat, catBox } from './jungle.mjs';
 import { CFG, HZ, SIDES, along, bodyBox, eyeTurn, rayBox, surfaceHit, wallsOf, cityBoxes } from './world.mjs';
 import { objectBoxes } from './objects.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
@@ -122,8 +123,27 @@ export function sightDirection(target, muzzle) {
   return length > 0.1 ? { x: dx / length, y: dy / length, z: dz / length } : null;
 }
 
+// A little vertical help for a standing runner shooting down at a cat.
+// Keep lateral aim in the runner's hands. A locked shot leads the pounce.
+export function catAim(eye, facing, muzzle, cats) {
+  let best, near = JUNGLE.shot;
+  for (const cat of cats) {
+    if (!isCat(cat?.kind)) continue;
+    const x=cat.x-eye.x, y=cat.y-eye.y, z=cat.z-eye.z;
+    const d=x*facing.x + y*facing.y + z*facing.z;
+    if (d<=0 || d>=near || Math.abs(x*facing.z-z*facing.x) > .61+.056*d ||
+        Math.abs(y-d*facing.y) > 1.1+.045*d) continue;
+    best = cat;
+    near = d;
+  }
+  return best && lockDirection(best,eye,facing,muzzle,ROUND_SPEED,true);
+}
+
 export function shotDirection(eye, facing, muzzle, heads, lock, speed = ROUND_SPEED) {
-  return lockDirection(lock, eye, facing, muzzle, speed) || gunAim(eye, facing, muzzle, heads);
+  const locked = lockDirection(lock, eye, facing, muzzle, speed);
+  if (locked) return locked;
+  if (isCat(heads[0]?.kind)) return catAim(eye, facing, muzzle, heads) || facing;
+  return gunAim(eye, facing, muzzle, heads);
 }
 
 // First contact in the current room. An unobstructed ray has a vanishing
@@ -238,6 +258,10 @@ export function moving({ players = [], heads = [], flower = null, items = [], ey
   if (flower) for (const {collider} of flowerTargets(flower, time))
     shapes.push({kind:'head', ...collider.box, mesh:collider.mesh});
   for (const [, x, y, z, yaw, kind, stage, age] of heads) {
+    if (isCat(kind)) {
+      shapes.push(as('head', catBox({x,y,z,yaw})), {kind:'bite', ball:JUNGLE.bite, x,y,z});
+      continue;
+    }
     const r = headRadius(kind, stage || 0), boss = ENEMIES[kind]?.tier === 'boss';
     const hull=boss && bossCollider({x,y,z,yaw,kind,stage},time,age);
     shapes.push(hull ? {kind:'head',...hull.box, mesh:hull.mesh} : as('head', cube({x,y,z},r)));
