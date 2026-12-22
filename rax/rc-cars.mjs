@@ -23,7 +23,7 @@ export const rcSurface=(course,x,z)=>Math.max(rcBed(x,z),deckWaterLevel(course,x
 export const rcHandset=(course,x,z)=>rcSurface(course,x,z)+.35;
 
 function canHoldRemote(p) {
-  return p?.alive && !p.pole && !p.seaTicks && !p.skyEntry && !p.bike && !p.boat &&
+  return p?.alive && !p.pole && !p.highBar && !p.seaTicks && !p.skyEntry && !p.bike && !p.boat &&
     !p.frozen && !p.midlife && !p.bell && !p.balloon && !p.obbyGrip;
 }
 export function nearbyRemote(cars,p,course) {

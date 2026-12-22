@@ -84,6 +84,7 @@ import {
  HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, clearHand, actionRay, actionOrigin, eyeTurn, onSlab, overLedge, BARE_STAGE, EVENT_TICKS } from './world.mjs';
 import { airAt } from './air.mjs';
 import { RemoteRace } from './rc-cars.mjs';
+import { highBarWalls } from './high-bar.mjs';
 import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
 import { command, commandActive, deviceBox, waveArt, bowlMovement } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
@@ -429,7 +430,8 @@ export class Match {
       }
       s.pending = s.combo = 0;
     }
-    if (!a.alive || a.onGround) return;
+    // A pass under the bar is a swing, so it cannot earn a stomp or bounce.
+    if (!a.alive || a.onGround || a.highBar) return;
     // A self bop pays one immediately, like a noodle. There is no victim,
     // head cooldown, combo multiplier or Raxball opponent to credit.
     if (before && a.flipBop && !before.flipBop) {
@@ -1570,7 +1572,7 @@ export class Match {
     return true;
   }
   useItem(s, c) {
-    if (this.focusedBowl || s.player.remote!=null) return;
+    if (this.focusedBowl || s.player.remote!=null || s.player.highBar) return;
     const p = s.player,
       it = this.held(p.seat);
     if (this.duel.holders.includes(p.seat)) return this.duel.use(this,p,c);
@@ -2301,7 +2303,7 @@ export class Match {
   reachForItem(s, aimed) {
     if (this.trialGuest(s.player.seat)) return;
     const p = s.player;
-    if (!p.alive || p.bike || s.grab || this.held(p.seat)) return;
+    if (!p.alive || p.bike || p.highBar || s.grab || this.held(p.seat)) return;
     const {origin, dir:facing} = aimed ? actionRay(p) : {origin:p, dir:direction(p.yaw,p.pitch)};
     let best = null, bestCost = Infinity;
     for (const it of this.items.values()) {
@@ -3257,7 +3259,7 @@ export class Match {
         // 🛵 On foot, get on a free ride. Riding, leave it to move on its own.
         let takeSkim;
         const dueling = this.duel.holders.includes(p.seat);
-        if ((dueling || p.remote!=null) && input.bike) input = {...input,bike:false};
+        if ((dueling || p.remote!=null || p.highBar) && input.bike) input = {...input,bike:false};
         if (!s.trial && course && p.swimming && !p.skylight && !p.boat && p.alive && !dueling && p.remote==null) {
           const nearby = it => (input.bike || s.skimCooldown?.id !== it.id) &&
             Math.abs(p.y-it.y)<.9 && Math.hypot(p.x-it.x,p.z-it.z)<.85;
@@ -3283,7 +3285,9 @@ export class Match {
             const before = p;
             // Each stroke in a batch starts with the same remaining breath.
             const start = p.alive && p.seaTicks && p.seaTicks !== breath ? { ...p, seaTicks:breath } : p;
-            p = move(start, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline, course);
+            const walls = course && this.stageScheme==='practice' && !this.bowlScheme && !this.competitive
+              ? highBarWalls(this.walls,!s.grab && !this.held(p.seat)) : this.walls;
+            p = move(start, input, this.objects, this.tick / HZ, walls, !!this.arena, this.open, this.half, board, this.trampoline, course);
             if (this.obby && before.obbyRide?.[0]!==p.obbyRide?.[0])
               this.obby.contact(s,p,this.tick,before);
             const spike = this.obby && spikeHit(before,p,this.obby,this.tick,s);

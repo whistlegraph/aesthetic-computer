@@ -101,6 +101,9 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Fire | RT | F or E | Fire | Fire |
 | Mount or leave a monowheel | Y | B | Ride | Ride |
 | Jump | A or R3 | Space | Jump | Jump |
+| Catch or release the high bar | A or R3 | Space | Jump | Jump |
+| Pump the swing | Left stick forward and back | W and S | Left stick up and down | Left stick up and down |
+| Drop from the high bar | B | C, Shift or Left Ctrl | Duck | Duck |
 | Dash on foot | Tilt the left stick and click L3 | Tap W, A, S or D twice | — | — |
 | Duck on foot | Tap B to toggle | Hold C, Shift or Left Ctrl | Hold Duck | Hold Duck |
 | Duck on a skateboard | Hold B | Hold Shift | Hold Duck | Hold Duck |
@@ -137,6 +140,11 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 An em dash means no dedicated control. Close the current display or menu first to return to Prompt.
 
 R3 is a second A button in Rax. A focused Oskie game receives the original stick clicks.
+
+Enter `rax highbar` to walk to the north rim in either practice mode. Steer to cancel the walk.
+With empty hands, jump to catch. Switch direction at each high point. When the posts light up gold, hold the last direction for giants.
+
+As you rise, jump again to fly off in a layout. Duck to drop. The usual view and controls return when you land.
 
 Everyone shares one RC car in either bowl mode. Enter `rax rc` to walk to the remote. Tap Y to take it. X also takes it if you wear no gear.
 
@@ -937,6 +945,8 @@ The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, 
 Run `node rax/test/no-paint-browser.mjs` with the No Paint product mounted to try two players, touch, keyboard, RT, simultaneous choices, jumps and late arrival.
 
 Run `node rax/test/rc-browser.mjs` to drive in focused Raxbowl. Set `RAX_BOWL_MODE=open` to check the `rax rc` approach in the open bowl. Set `RAX_PHONE=1` to test touch controls.
+
+Run `node rax/test/high-bar-browser.mjs` to test the catch, two giants and a layout dismount. Set `RAX_PAD=1` for a gamepad or `RAX_PHONE=1` for touch.
 
 Run `node rax/test/raxette-browser.mjs` to play a local Raxette duel.
 Set `RAX_ROCKET_FIGHT=1` to test solo play and a two-player Rocket Fight.

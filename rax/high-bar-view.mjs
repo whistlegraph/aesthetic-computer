@@ -1,0 +1,148 @@
+import { HIGH_BAR as bar, canReachBar, swingPower } from './high-bar.mjs';
+import { WALK } from './bowl-walk.mjs';
+
+const TAU=2*Math.PI;
+const red=0xff355c, gold=0xffcc45, mint=0x59ffe3, navy=0x172640;
+const steel=[0xfffeef,0xd8f5ff,0x7c9ebd,0x253a59,0x8cb0d4,0xe3f8ff,
+  0x7da4c9,0x35476a,0xacc6dc,0xefffff,0x607d9e,0xa3c0df];
+
+// A turned steel rail in two enamel uprights. Keep the hand span clear
+// between the tape marks. A row of lamps in each post shows the swing.
+export function createHighBar(model,metal) {
+  const frame=model(({quad,tri,box})=>{
+    const finish={texture:metal,uv:[[0,0],[.4,0],[.4,1],[0,1]]};
+    function turn(point,rings) {
+      for (let i=0;i<steel.length;i++) {
+        const at=(j,[d,r])=>point(d,r*Math.cos(j*TAU/steel.length),r*Math.sin(j*TAU/steel.length));
+        const a=steel[i], b=steel[(i+1)%steel.length];
+        for (let k=1;k<rings.length;k++) {
+          const lo=rings[k-1],hi=rings[k],ink=hi[2];
+          quad(at(i,lo),at(i+1,lo),at(i+1,hi),at(i,hi),ink ?? [a,b,b,a],ink ? null : finish);
+        }
+        for (const end of [rings[0],rings.at(-1)])
+          tri(at(i,end),at(i+1,end),point(end[0],0,0),gold);
+      }
+    }
+    const half=bar.half, h=bar.y-WALK.y;
+    turn((x,y,z)=>[x,h+y,z],[
+      [-half-.16,.09],[-half-.12,.14,navy],[-half+.12,.14,red],
+      [-half+.16,.08,navy],[-half+.21,.08,gold],[-half+.22,.044,navy],
+      [-.57,.044],[-.50,.045,navy],[-.45,.045,mint],
+      [.45,.045],[.50,.045,mint],[.57,.044,navy],
+      [half-.22,.044],[half-.21,.08,navy],[half-.16,.08,gold],
+      [half-.12,.14,navy],[half+.12,.14,red],[half+.16,.09,navy],
+    ]);
+    for (const x of [-half,half]) {
+      turn((y,z,u)=>[x+u,y,z],[
+        [0,.23],[.06,.23,navy],[.1,.17,gold],[.19,.12,navy],
+        [.38,.12,red],[.42,.095,navy],[.52,.095],
+        [.57,bar.post,mint],[h-.54,bar.post,red],[h-.49,bar.post,navy],
+        [h-.2,bar.post],[h-.16,.11,gold],[h,.11,navy],
+      ]);
+      for (const s of [-1,1]) box(x,h/2,s*.082,.084,1.36,.018,navy,navy,navy);
+    }
+  });
+  const lights=[];
+  return (draw,players,me,seat)=>{
+    draw(frame,0,WALK.y,bar.z);
+    // Each gymnast sees their own cue. Spectators see the strongest swing.
+    let power=me?.alive && me.highBar ? swingPower(me.highBar) : 0;
+    if (!me?.highBar) for (let i=0;i<players.length;i++) {
+      if (i===seat && me) continue;
+      const p=players[i];
+      if (p?.alive && p.highBar) power=Math.max(power,swingPower(p.highBar));
+    }
+    const n=Math.floor(power*10);
+    if (!n) return;
+    const lit=lights[n] ??= model(({quad})=>{
+      for (const x of [-bar.half,bar.half]) for (const z of [-.093,.093]) {
+        for (let j=0;j<n;j++) {
+          const y=(bar.y-WALK.y)/2-.634+j*.13;
+          quad([x-.033,y,z],[x+.033,y,z],[x+.033,y+.098,z],[x-.033,y+.098,z],n===10 ? gold : mint);
+        }
+      }
+    });
+    draw(lit,0,WALK.y,bar.z,0,0,1,0,false);
+  };
+}
+
+// Interpolated positions follow a chord, and a movement datagram may
+// carry a newer position than angle. Project back onto the orbit so
+// neither hand leaves the rail, including across the handstand seam.
+export function highBarPose(p,eyeHeight) {
+  const g=p.highBar, facing=g?.facing ?? p.flipOpen.bar;
+  const body={...p,yaw:facing>0 ? 0 : 180,pitch:0};
+  if (g) {
+    const angle=Math.atan2(facing*(p.z-bar.z),bar.y+eyeHeight-.9-p.y);
+    body.highBar={...g,angle};
+    body.z=bar.z+bar.length*facing*Math.sin(angle);
+    body.y=bar.y+eyeHeight-.9-bar.length*Math.cos(angle);
+  }
+  return body;
+}
+
+// Keep the camera still through handstand. On release the same side
+// view picks up the gymnast's flight without rolling with the body.
+export function highBarCamera(p,eyeHeight) {
+  const flying=p.flipOpen?.bar;
+  const t=flying ? Math.min(1,p.footFrames/10) : 0;
+  const follow=t*t*(3-2*t);
+  const y=bar.y-.22+(p.y-eyeHeight+.9-bar.y+.22)*follow;
+  const z=bar.z+(p.z-bar.z)*follow;
+  const side=flying ? p.flipOpen.barSide : (p.x>0 ? -1 : 1);
+  return {
+    eye:{x:p.x+side*3.94,y:y+1.1,z:z+2.95},
+    aim:{x:p.x,y,z},
+  };
+}
+
+const jumpKey=input=>input==='pad' ? 'A' : input==='touch' ? 'JUMP' : 'SPACE';
+const pushKey=(input,dir)=>input==='keys' ? (dir>0 ? 'W' : 'S') : (dir>0 ? 'UP' : 'DOWN');
+
+// Lead the turnaround by a few frames so a player can follow with a thumb.
+// Once there is enough energy to clear the top, keep driving the same way.
+export function swingCue(g) {
+  if (swingPower(g)>=1) return Math.sign(g.speed);
+  if (Math.abs(g.speed)<=.1 && Math.abs(g.angle)<=.1) return 0;
+  return Math.sign(g.speed-1.5*Math.sin(g.angle));
+}
+
+export function highBarLabel(p,input) {
+  const jump=jumpKey(input), g=p.highBar;
+  if (!g) return 'High bar. Press '+jump+' to catch.';
+  const action=swingPower(g)>=1 ? 'Hold '+pushKey(input,g.speed)+' for giants.' :
+    'Alternate '+(input==='keys' ? 'W and S' : 'up and down on the left stick')+' at each high point.';
+  return 'High bar. '+action+' Press '+jump+' to release or duck to drop.';
+}
+
+export function highBarHint(p,input) {
+  const jump=jumpKey(input);
+  const g=p?.highBar;
+  if (!g) return canReachBar(p) ? jump+'  GRAB HIGH BAR' : null;
+  const pump=input==='keys' ? 'W / S' : 'UP / DOWN';
+  return (swingPower(g)>=1 ? 'HOLD '+pushKey(input,g.speed) : 'PUMP '+pump)+'   '+jump+' RELEASE';
+}
+
+export function barHud(model,p,input,W,H,unit) {
+  const g=p.highBar, hint=highBarHint(p,input);
+  const label=g?.giants ? g.giants+' '+(g.speed>0 ? 'BACK' : 'FRONT')+' GIANT'+(g.giants===1?'':'S') : '';
+  const w=hint.length*6+8, u=Math.max(1,Math.min(unit,Math.floor((W-16)/w),Math.floor(H/140)));
+  const y=H/2-Math.min(H-11*u,Math.round(H*(H>W*1.25 ? .22 : .93)));
+  const x=W%2===u%2 ? 0 : .5;
+  const full=g && swingPower(g)>=1;
+  const next=g && !full && swingCue(g);
+  return model(({rect,text})=>{
+    rect(-w*u/2,y-9*u,.000004,w*u,13*u,navy);
+    if (next) {
+      const key=pushKey(input,next);
+      const at=hint.indexOf(' '+key+' ')+1;
+      text(hint.slice(0,at)+' '.repeat(key.length)+hint.slice(at+key.length),x,y,0,u,0xffffff);
+      text(key,x+(2*at+key.length-hint.length)*3*u,y,0,u,mint);
+    } else text(hint,x,y,0,u,full ? gold : 0xffffff);
+    if (label) {
+      const wide=label.length*6+8;
+      rect(-wide*u/2,y+4*u,.000004,wide*u,12*u,gold);
+      text(label,x,y+12*u,0,u,navy);
+    }
+  });
+}

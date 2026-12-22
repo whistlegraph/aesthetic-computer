@@ -7,6 +7,7 @@ export const manual = {
       intro: 'Everyone enters the same Origin bowl. Guests can drive the shared RC car in both modes. In focus, swim and build. When the bowl opens, guests can run, jump, bop and play the Whistlegraph obby. Both players need handles to score a bop on another player. Select Get a handle or press H to count bops, pick up items and start other games. Spectators can switch views with V or the gold eye.',
       entries: [
         { id: 'rc', title: 'RC racing', text: 'Enter rax rc to walk to the remote. Tap Y to take it and F or RT to drive. On touch, tap Take and then Drive. Steer and accelerate with WASD or the left stick. Jump with Space or A and boost with Shift or RT. Drive clockwise around the bowl for a timed lap. Signed-in best times appear in /standings. B, Backspace or Escape leaves the car camera. X drops the remote. The car returns when the court clears.' },
+        { id: 'highbar', title: 'High bar', text: 'Enter rax highbar to walk to the north rim. Jump with empty hands to catch. Alternate W and S or push the left stick forward and back. Switch at each high point. When the lights turn gold, hold the last direction for front or back giants. Jump again on the upswing to fly off in a layout. Duck to drop.' },
         { title: 'Build on water', text: 'With empty hands away from vehicles and the remote, tap Y. Pick KidLisp or type a $code and press Enter. Aim at the floating piece and press F to step in. Press F again to leave. Sign in to place a piece for one minute. Only the keeper’s pieces stay.' },
         { title: 'Raxbowlpole', text: 'Jump at the mast to grab it. Climb with W or S and spin with A or D. Jump to launch, or duck to let go. Spin a full turn for a sideflip. Watch the water. The ship tips until the bowl spills, then a wave fills it again.' },
         { id: 'skate', title: 'Skateboarding', text: 'Walk onto a board to ride it. Hold forward to push, release to coast and steer across the bank to carve. Hold back to brake, then roll backward. To ollie, tap S twice, press A on a controller or tap the rider on the tilted board. To jump off, press Space, click the left stick or tap the rider jumping clear.' },
@@ -89,6 +90,7 @@ export const manual = {
         ['Duck on foot', 'Hold C, Shift or Left Ctrl', 'Tap B to toggle. Hold B still for 550 ms to sit.'],
         ['Duck on a skateboard', 'Hold Shift', 'Hold B'],
         ['Jump / catch rope / vault / release', 'Space', 'A or R3'],
+        ['Swing on the high bar', 'Alternate W and S', 'Left stick forward and back'],
         ['Dash on foot', 'Tap the same WASD key twice', 'Tilt the left stick and click L3'],
         ['Climb / descend while hanging', 'W / S', 'Left stick forward / back'],
         ['Steer on the string', 'A / D', 'Left stick left / right'],

@@ -7,6 +7,7 @@ import { landingDamage } from './landing.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlDome, bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
 import { stepPole, poleStop } from './raxbowlpole.mjs';
+import { catchHighBar, stepHighBar } from './high-bar.mjs';
 import { WALK, walkBoxes, railStop } from './bowl-walk.mjs';
 import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, openWater, deckWaterLevel, bowlSurface, matOpening, poolCurrent, boardWaterline, deckFeel, SKYLIGHT, skylightRadius } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
@@ -1029,6 +1030,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   if (player.rcDrive || cmd.rcDrive) cmd={yaw:player.yaw,pitch:player.pitch,buttons:0,fwd:0,right:0};
   const closed = player.raxball != null && half === STAGE_HALF;
   const next = moveBody(player,cmd,objects,time,fixed,flat,open,half,board,closed ? null : trampoline,seaSeconds);
+  if (!player.highBar && !closed && (player.barReach || player.barCooldown || (cmd.buttons&1)))
+    catchHighBar(player,next,cmd,fixed,CFG);
   return closed ? domeContact(next, player) : next;
 }
 
@@ -1058,6 +1061,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   }
   if (!player.alive) return player.midlife
     ? { ...player, midlife:swim(player.midlife,cmd,DT) } : { ...player };
+  if (player.highBar) return stepHighBar(player,cmd,fixed,CFG);
   if (sea?.wash.pool && player.remote == null) {
     const gripping = stepPole(player,cmd,CFG,sea.wash);
     if (gripping) return gripping;

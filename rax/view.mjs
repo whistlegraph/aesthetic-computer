@@ -57,6 +57,8 @@ import { flagstones, holed } from './flagstones.mjs';
 import { StoneSong } from './stone-song.mjs';
 import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
 import { createBowlPole, polePose, poleHand, poleCamera } from './raxbowlpole.mjs';
+import { HIGH_BAR, canReachBar } from './high-bar.mjs';
+import { createHighBar, highBarCamera, highBarPose, barHud } from './high-bar-view.mjs';
 import { makeRCView, rcHint, rcHud, remoteFace } from './rc-view.mjs';
 import { RC_COLORS } from './rc-cars.mjs';
 import { drawWalk, glassPanels, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL_SPEAKER, STONE_INLAY } from './bowl-walk.mjs';
@@ -240,6 +242,15 @@ export const LEGEND = {
     'hold [LB] wrist',
     ...START_ROWS,
   ],
+  touch: [],
+};
+const HIGH_BAR_LEGEND = {
+  keys: [
+    [['w','KeyW'], ' / ', ['s','KeyS'], ' pump at each high point'],
+    ['hold on gold for giants'],
+    [['space','Space'], ' release / ', ['c','KeyC'], ' drop'],
+  ],
+  pad: ['[LS] pump up and down', 'hold on gold for giants', '[A] release / [B] drop'],
   touch: [],
 };
 const WHEEL_LEGEND = {
@@ -2620,6 +2631,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const HEAD_PARTS = HEAD_BITS.map((m, k) => (goreModels[`gib-bit${k}`] = m, `bit${k}`));
   const stageFlag = new StageFlag();
   const drawPole = createBowlPole(model,MATERIAL.metal);
+  const drawHighBar = createHighBar(model,MATERIAL.metal);
   const rcView=makeRCView();
   let rcSurface,rcLens,rcCamera,rcDrawing=false,rcAt=-Infinity,rcId=null,rcFeed=0;
   const flagMast = model(({ box }) => buildFlagMast(box));
@@ -4735,7 +4747,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       faceCorners, faceBounds, wristRect, completedTrick, bopCombo, cornerRows, cornerCompact, clockFace, askPitch, askLines, clockBox, chartTop, besideX,
       portraitX, portraitY, vitalsTop, readingColumns, drawWorldNames, chalkBox, triggerBox, gunInset, ammoColumns, cardKeys, cardKeysBox, zoomStage, rideHint,
       mirrorHold, codeURL, codeTag, codeSize, codeLabel, tagSize, tagHeight, drawTagQr, codeAt, fallingNow, waveGoal, flowerCard, objective, onPanel, stamp,
-      sheetAim, sheetFlying, warpLabel, hintOpacity, targetHintMesh, bankReady, showTargetNav, shadow, race, remoteVisible, chase;
+      sheetAim, sheetFlying, warpLabel, hintOpacity, targetHintMesh, bankReady, showTargetNav, shadow, race, remoteVisible, chase,
+      barOpen, atBar, barShot;
     const yard = scheme ? null : battlefield(roomKey, survival?.space);
     const blackout = yard?.key===BLACKOUT.key;
     const closeKit = blackout && !third && seat>=0 && me?.alive && !xr && !camera && !replaying && !orbit;
@@ -4746,6 +4759,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const drawSetup1 = () => {
     revealing = reveal;
     ship = roomKey===STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !realPlace && !basement && !park?.neighbours && !(tower?.here?.number>0);
+    barOpen = ship && stageScheme==='practice' && !bowlScheme;
+    atBar = barOpen && seat>=0 && me?.alive && (me.highBar || (!holding && canReachBar(me)));
     // A tenth of a second of pitch at the far end of the course can
     // move the water through the rider. Draw the sea on the pad clock.
     if (ship && obby?.song==='fire' && Number.isFinite(obby.seaAt))
@@ -5160,7 +5175,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     gripShot = me?.alive && me.obbyGrip && !xr && !camera && !orbit && !docked && !deckIn && !wristIn
       ? onRim(me.obbyGrip) : null;
     const poleShot = me?.alive && me.pole && !xr && !camera && !orbit && !docked && !deckIn && !wristIn;
-    if (gripShot || poleShot) third=true;
+    barShot = me?.alive && (me.barReach || me.highBar || me.flipOpen?.bar) && !xr && !camera && !orbit && !docked && !deckIn && !wristIn;
+    if (gripShot || poleShot || barShot) third=true;
     overboard = ship && !me?.seaTicks ? fallDepth(me, TOWER_DROP, true) : null;
     ownRaise = 0, pulse = null;
     if (me) {
@@ -5399,6 +5415,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         shotTarget=null;
       }
       if (poleShot) { ({eye,aim}=poleCamera(me)); shotTarget=null; }
+      if (barShot) { ({eye,aim}=highBarCamera(me,CFG.eyeHeight)); shotTarget=null; }
       if (third && !xr && me.landingDeath && !me.alive) {
         const torso = gore.cameraTargets().find(t => t.seat === seat && t.tick === me.landingDeath.tick);
         if (torso) {
@@ -5658,7 +5675,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       shotTarget=null;
       balance=clamp((course.up[0]*Math.cos(race.mine.yaw)-course.up[2]*Math.sin(race.mine.yaw))*.39,-.23,.23);
     }
-    projector.camera(eye, aim, aspect, chase ? balance : roll + slideBank + balance, chase?74:shotFov ?? (freeLook ? LOOK_FOV + 11 * droneBoost : undefined));
+    projector.camera(eye, aim, aspect, barShot ? 0 : chase ? balance : roll + slideBank + balance, barShot?68:chase?74:shotFov ?? (freeLook ? LOOK_FOV + 11 * droneBoost : undefined));
     if (offshore || ridingFire) stabilize(projector,course,offshore || ridingFire);
     else if (course && freeLook && !camera && third && me?.monowheel?.type==='skateboard')
       stabilize(projector,course,.45);
@@ -5682,7 +5699,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // 👻 Head, chest, feet and both shoulders: what the eye must still see.
-    if (me && !me.pole && ((through && !camera && seat >= 0 && me.alive !== false) || camera?.cinematic) && orbit <= 0 && wristK < 0.3) { // (🚁 only a body that is there: not looking on, not down. 2026-12-10) // (⌚ not from the wrist: the body is behind that eye, and its own forearm is not to be looked through)
+    if (me && !me.pole && !barShot && ((through && !camera && seat >= 0 && me.alive !== false) || camera?.cinematic) && orbit <= 0 && wristK < 0.3) { // (🚁 only a body that is there: not looking on, not down. 2026-12-10) // (⌚ not from the wrist: the body is behind that eye, and its own forearm is not to be looked through)
       const r = projector.right, feet = me.y - eyeHeightOf(me);
       const turn = playerTurn(me);
       const samples = [
@@ -5737,7 +5754,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     };
     drawSetup3();
     const drawSetup4 = () => {
-    zoom = !gripShot && orbit <= 0 ? 1 + (nearZoom - 1) * (1 - wristK) : 1;
+    zoom = !gripShot && !barShot && orbit <= 0 ? 1 + (nearZoom - 1) * (1 - wristK) : 1;
     projector.sx *= zoom;
     projector.sy *= zoom;
     // 📼 (No tape takes the picture any more, and nothing is painted round one: a death's own was drawn small in the middle of a dark set, with the room put away for it, until 2026-11-30. Every tape is on the wrist's screen now, in the room: wristTapeInset.)
@@ -6548,6 +6565,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         draw(floor);
         rimCasts = casting && bowl && half === STAGE_HALF;
         if (bowl && ship && focusedBowl) drawPole(draw,eye,course,windSeconds,!!reducedMotion?.matches,weather,players,me,seat);
+        if (bowl && barOpen) drawHighBar(draw,players,me,seat);
         if (bowl && BARE_STAGE && !focusedBowl) drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
         if (bowl && BARE_STAGE) {
           // Nudge the stone along the slope normal. Reduced motion gives it a fixed offset.
@@ -8055,6 +8073,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const f = fighterFor(i, far || member, handle);
       projector.ringed = !far && i !== seat && (i === tvSubject || ringTarget('seat:' + i) ||
         (matchInk && !bare && ballEffects.raxballRival(p) ? 'rival' : false));
+      const gymnast = p.alive && (p.highBar || p.flipOpen?.bar);
+      if (gymnast) p=highBarPose(p,CFG.eyeHeight);
       let base = p.y - CFG.eyeHeight + .61 * (p.proneT || 0) - (scheme ? ducked(p) : 0); // 🦆 a ducking body sits lower
       if (!far) lastPose.set(i, { x: p.x, base, z: p.z, yaw: p.yaw, pitch: p.pitch || 0, vx: p.vx || 0, vy: p.vy || 0, vz: p.vz || 0, at: performance.now() });
       const lay = boardLayNow = p.monowheel?.type === 'skateboard' ? boardLay(p, far ? 'far:' + (far.name || i) : i, now) : null;
@@ -8086,7 +8106,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (rim) p={...p,yaw:Math.atan2(rim.nx,rim.nz)*180/Math.PI,pitch:12-30*rim.effort};
       if (p.pole) p=polePose(p);
       const aimYaw = p.yaw;
-      if (!rim && !p.bike && !p.monowheel && !p.balloon && !Number.isFinite(p.climbYaw) && (far || i !== seat || third)) {
+      if (!gymnast && !rim && !p.bike && !p.monowheel && !p.balloon && !Number.isFinite(p.climbYaw) && (far || i !== seat || third)) {
         const held = !far && (gripOf.get(i) || items?.some(it => it.holder === i && it.kind === 'shoot'));
         const turned = bodyYawOf(far ? `far:${far.name || i}` : i, p, now, !!held || !!p.footTrick || Math.hypot(p.vx || 0, p.vz || 0) > 0.8);
         if (turned !== p.yaw) p = { ...p, yaw: turned, lookYaw: p.lookYaw ?? aimYaw };
@@ -8146,6 +8166,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           !gripOf.has(i) && !items?.some(it => it.holder === i), reducedMotion?.matches);
         if (edge) rig = {...rig, lean:rig.lean+edge.lean, tilt:rig.tilt+edge.tilt};
         if (rim) rig={...rig,lean:.04+.05*rim.effort+.22*Math.sin(Math.PI*rim.vault),tilt:0,hip:0,amp:0,slide:0};
+        if (gymnast) rig={...rig,lean:0,tilt:0,hip:0,amp:0,slide:0};
         const still = 1 - rig.amp, floorY = base + CFG.eyeHeight - eyeHeightOf(p); // (the ground under it: the feet stand there whatever the body's bob)
         // 👁️ Through its own eye the body is drawn where its head's eyes are the eye (2026-11-29): its eyes are 20 cm ahead of its neck, and its head goes forward and to a side as it leans, so the body is set back and aside by that much. Looking down, the chest is under the chin and the legs stride out in front. (The body stood with its middle on the eye: looking down was looking into the top of its own chest.)
         const eyeAt = [p.x, p.y, p.z]; // ⌚ (where this body's own eye is: its wrist's screen is turned to it)
@@ -8166,7 +8187,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rig = {...rig, lean:rig.lean + writing.lean, tilt:rig.tilt + writing.tilt};
           base -= writing.sink;
         }
-        const stand = standOf(rig, p, base, now, i, !!p.bike || flail || !!wall || !!rim, floorY, tread);
+        const stand = standOf(rig, p, base, now, i, !!p.bike || flail || !!wall || !!rim || !!gymnast, floorY, tread);
         if (!far && !asleep && p.alive && onBubbles) waterMotion.wade(i,stand.legs);
         if (!far && !asleep && p.alive && rig.gait.strike && rig.gait.heardAt!==now) {
           rig.gait.heardAt=now;
@@ -8174,7 +8195,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const wetStep = waterMotion.foot(p,rig.gait.feet[strike.side],strike.travel);
           if (i===seat) onFootfall?.(strike,wetStep);
         }
-        base = p.sitting ? floorY - .51 : stand.base;
+        if (!gymnast) base = p.sitting ? floorY - .51 : stand.base;
         const beat = Math.sin(rig.phase);
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist + headLead * .3 * Math.PI / 180;
         // 🧸 The trunk and the limbs are one skin (fleshFor, above): posed here, given each limb's joints below, drawn once they all are. (Through its own eye too: looking down, its chest and belly are under it.)
@@ -8333,7 +8354,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // 🦵 A leg: from the hip, where the trunk has put it, to the foot, which is where it was put down on the ground, or in the air on its way to its next step (gait.mjs); the knee bends the way the hips face. The shoe is flat while it stands, turned as it was set down, and toes down as it comes off the ground.
           const bone = (made, a, b2, render = draw) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; render(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
           const kickAge = worldTime - p.kickTick / HZ;
-          if (!far && p.kickSide === side && kickAge >= 0 && kickAge < KICK.duration) {
+          if (gymnast) {
+            // Sweep the straight legs through the bottom. Bring them
+            // together in line with the trunk at handstand and in flight.
+            const g=p.highBar, tap=g ? g.tap*.14*(1+Math.cos(g.angle)) : 0;
+            const root=onTrunk(.125*side,.74), hip=[root.x,root.y,root.z];
+            const z=Math.sin(tap), x=-side*.058, y=-Math.sqrt(1-x*x-z*z);
+            const along=d=>[hip[0]+d*(right.x*x+ahead.x*z),hip[1]+d*y,hip[2]+d*(right.z*x+ahead.z*z)];
+            const ankle=along(LEG[0]+LEG[1]);
+            posedLimb(loose,flesh,side===1 ? 3 : 2,hip,along(LEG[0]),ankle);
+            drawPart(f.shoe,ankle[0],ankle[1]-.052,ankle[2],yaw,1.1-tap);
+          } else if (!far && p.kickSide === side && kickAge >= 0 && kickAge < KICK.duration) {
             const root = onTrunk(.125*side,.74);
             const hip = [root.x,root.y,root.z];
             const rest = stand.legs?.[side === 1 ? 1 : 0] || {
@@ -8565,6 +8596,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const hand=poleHand(p,side);
             for (let k=0;k<3;k++) to[k]=hand[k];
           }
+          if (gymnast) {
+            // Extend both arms to the rail, then open them for landing.
+            const spread=p.highBar ? 0 : Math.min(1,p.footFrames/p.flipTicks)**2*1.8;
+            to[0]=S[0]+right.x*side*.61*Math.sin(spread);
+            to[1]=base+.9+HIGH_BAR.length-.07-.61*(1-Math.cos(spread));
+            to[2]=S[2]+right.z*side*.61*Math.sin(spread);
+          } else if (p.barReach) {
+            // Sweep both hands up during the jump, before the palms close.
+            const lift=Math.min(1,(HIGH_BAR.reachTicks-p.barReach)/3);
+            const reach=Math.sin(Math.PI*lift)*.55;
+            to[0]+=(S[0]-to[0])*lift+ahead.x*reach;
+            to[1]+=(base+.9+HIGH_BAR.length-.07-to[1])*lift;
+            to[2]+=(S[2]-to[2])*lift+ahead.z*reach;
+          }
           // Keep each hand on its own piece of the rim as the shoulders
           // rise. The elbows point out and down under load.
           const rimHand = rim && rim.vault<.68;
@@ -8644,7 +8689,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (attached) for (let k = 0; k < 3; k++) wrist[k] = grip.wrist[k];
           posedLimb(loose, flesh, side === 1 ? 1 : 0, S, elbow, wrist);
           const localWrist = watch && side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
-          if (rimHand) {
+          if (p.highBar) {
+            drawPart(f.fist,to[0],base+.9+HIGH_BAR.length,to[2],yaw,-Math.PI/2);
+          } else if (rimHand) {
             drawPart(f.fist,wrist[0]+.06*rim.nx,wrist[1]+.01,wrist[2]+.06*rim.nz,yaw);
           } else if (fingertip) {
             bone(f.pointingHand, wrist, fingertip, drawPart);
@@ -9413,7 +9460,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const still = now - movedAt > STILL_MS;
       const learning = now - (seatedAt ?? now) < INTRO_MS;
       const campfire=obby?.song==='fire' && (me?.obbyRide || nextFirePad(obby,seat,me)) && obby;
-      const footLines = movementHints(me, input, { still, learning, tried, campfire, equipped:equipped && !me?.paxPull, locked:lockedOn,
+      const footLines = atBar || barShot ? [] : movementHints(me, input, { still, learning, tried, campfire, equipped:equipped && !me?.paxPull, locked:lockedOn,
         touchScheme:touch?.scheme, stickless:!!PROFILES[padLayoutShown()] });
       if (trial && !self?.signedIn && tvMode && input === 'pad' && learning && footLines.length && !debugHold)
         footLines.push('hold [BACK] + [START] title');
@@ -9472,7 +9519,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               // The controls for the hand in use, until the player has played
               // a while (H, on the keys, brings them back).
               // ⌚ In at the wrist, every key for the hand in use, and under them the wrist's own (always shown there: it is a different way of holding the controls). This is where the whole list lives now; walking, the corner holds none of it (2026-12-03).
-              ...(((wristIn > 0.6 && wristTab === 'radio') || crib) && !xr && input !== 'touch' && !scheme?.legend && me?.alive && !replaying ? legendRows(crib && !(wristIn > 0.6) ? 'keys' : input, held, me?.monowheel ? rideLegend(me) : LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
+              ...(((wristIn > 0.6 && wristTab === 'radio') || crib) && !xr && input !== 'touch' && !scheme?.legend && me?.alive && !replaying ? legendRows(crib && !(wristIn > 0.6) ? 'keys' : input, held, me?.highBar ? HIGH_BAR_LEGEND : me?.monowheel ? rideLegend(me) : LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
               ...(crib && sunglasses !== undefined && !xr && !replaying ? [hintSpans(sunglasses ?
                 '/shades cycle sunglasses  /shades off' : 'Gib Shop  sunglasses  '+SUNGLASSES_COST+' bops', THEME.dim)] : []),
               ...(wristIn > 0.6 && !xr ? legendRows(input === 'touch' ? 'keys' : input, held, WRIST_LEGEND) : []),
@@ -9530,8 +9577,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           !returnToKeys && !chalkMode && !crib && !screenCursor && !held.context?.panel && !wallCode && !building) {
         // 🏃 (The triple jump's standing tip, 'run, jump each landing', is no longer always there: a run on the ground opens it for RUN_TIP_MS, three times a visit and not twice in twenty seconds, after the first line has gone. The tricks that answer what the body is doing now stay as they are.)
         if (Math.hypot(me.vx || 0, me.vz || 0) > 2 && me.onGround !== false && runTips < 3 && now - runTipAt > 20000 && seatedAt !== null && now - seatedAt > INTRO_MS) { runTipAt = now; runTips++; }
-        const hints = focusedBowl || race?.mine || campfire ? [] : trickHints(me, input, touch?.scheme, lockedOn, besideWall(me), !!PROFILES[padLayoutShown()]).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
-        if (focusedBowl && race && !race.mine && !race.near && !me.pole && !me.skyEntry &&
+        const hints = atBar || barShot || focusedBowl || race?.mine || campfire ? [] : trickHints(me, input, touch?.scheme, lockedOn, besideWall(me), !!PROFILES[padLayoutShown()]).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
+        if (!atBar && !barShot && focusedBowl && race && !race.mine && !race.near && !me.pole && !me.skyEntry &&
             !me.seaTicks && input!=='touch' && seatedAt!=null && now-seatedAt<16000)
           hints.push((input==='pad' ? '[Y]' : '{Y}')+' build');
         if (input === 'keys' && !puppetKey && matSpeaker?.near(me))
@@ -9544,7 +9591,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
       const guideOver = spectator ? now - (dronedAt ?? now) >= INTRO_MS : me?.alive && !learning;
-      const showHeld = !race?.mine && guideOver && held.context && ['pad', 'keys'].includes(input) && !bare && !asleep && !me?.obbyGrip &&
+      const showHeld = !atBar && !barShot && !race?.mine && guideOver && held.context && ['pad', 'keys'].includes(input) && !bare && !asleep && !me?.obbyGrip &&
         !prompt.open && !saying && !wallCode && !replaying && !radial && !deckIn && !wristPreview &&
         !scheme?.legend && !debugHold && !densityHeld && !chalkMode;
       const captions = heldControlHints(recentControls, now, input,
@@ -10837,7 +10884,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const touchAction = touchButtons.find(b => b.held)?.name ??
       (lastButton && now - lastButton.at < 3000 ? lastButton.name : null);
     const tips = !bare && !watchOnly && !mirrored && !replaying && !radial && !scheme?.flat &&
-      !focusedBowl && !fireRole(obby,me) && touchButtons.some(b => b.name === 'duck') ? touchTricks(me, touchAction) : [];
+      !atBar && !barShot && !focusedBowl && !fireRole(obby,me) && touchButtons.some(b => b.name === 'duck') ? touchTricks(me, touchAction) : [];
     if (tips.length) {
       const { unit } = hud, first = touchButtons[0];
       const wide = Math.max(...tips.map(smallWidth)) * unit;
@@ -10849,7 +10896,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }));
       hudOverlay('touch-tricks', mesh, W, H);
     }
-    const hint = gibShop?.open || docked || me?.obbyGrip || spraying || tips.length || handleActive || screenOffer || paintOffer ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
+    const hint = atBar || barShot || gibShop?.open || docked || me?.obbyGrip || spraying || tips.length || handleActive || screenOffer || paintOffer ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
       : touch?.home && !touch.look && !touch.pinch ? gestureHint : null;
     if (hint && me && !watchOnly && !mirrored && !wristIn && !deckIn && !bare && !radial && !prompt?.open) {
       const { unit } = hud, say = hint;
@@ -10912,6 +10959,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // sticks as rings with the knob where the thumb has it (left moves the
     // eye, right, in cyan, turns it), and everything on it that can be
     // pressed as a dark square that lights while held.
+    if (atBar && !bare && !crib && !replaying && !deckIn && !xr && !prompt.open && !docked && !wristIn &&
+        !watchOnly && !mirrored && !radial && !chat?.open && !asleep)
+      hudOverlay('high-bar',barHud(model,me,input,W,H,hud.unit),W,H,false);
     const gripMeter = me?.alive && me.obbyGrip && !bare && !replaying && !deckIn && !xr && !prompt.open
       ? me.obbyGrip : null;
     if (gripMeter) {

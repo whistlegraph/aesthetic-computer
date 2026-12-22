@@ -1,0 +1,179 @@
+// Start at the normal spawn, walk to the north rim and play a full
+// sequence. RAX_PHONE=1 uses two thumbs, RAX_PAD=1 a standard gamepad.
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {chromium} from 'playwright';
+import {phoneInput} from './phone-input.mjs';
+import {createRaxServer} from '../server.mjs';
+import {STAGE,FOCUSED_BOWL} from '../world.mjs';
+import {tide} from '../bowl-ship.mjs';
+import {swingPower} from '../high-bar.mjs';
+
+const open=process.env.RAX_BOWL_MODE==='open';
+const phone=!!process.env.RAX_PHONE, pad=!!process.env.RAX_PAD;
+const guest=!!process.env.RAX_GUEST || (open && !phone), gl=!!process.env.RAX_GL;
+const name=(open?'open':'focus')+'-'+(phone?'touch':pad?'pad':'keys');
+const clock=Date.now, shift=Math.round(1000*((open?91:32)-tide(clock()/1000).age));
+Date.now=()=>clock()+shift;
+const app=createRaxServer({guests:false,guestPlay:true,keeper:'host',defaultBowlMode:open?'open':FOCUSED_BOWL,
+  listHandles:async()=>[],verifyIdentity:async handle=>({handle,sub:'test:'+handle}),resolveHandleColors:async()=>null});
+let browser,page;
+const shot=async part=>{
+  if (process.env.ART_CAPTURE)
+    await page.screenshot({path:join(process.env.ART_CAPTURE,'highbar-'+name+'-'+part+'.png')});
+};
+try {
+  await app.ready;
+  app.server.listen(0,'127.0.0.1');
+  await once(app.server,'listening');
+  const base='http://127.0.0.1:'+app.server.address().port;
+  const channel=process.env.RAX_CHROME_CHANNEL || undefined;
+  const args=!gl ? ['--disable-webgl'] : channel && process.platform==='linux'
+    ? ['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist']
+    : ['--enable-unsafe-swiftshader','--use-angle=swiftshader'];
+  browser=await chromium.launch({channel,args});
+  page=await browser.newPage({isMobile:phone,...(phone && phoneInput),
+    viewport:phone ? {width:390,height:844} : {width:920,height:560}});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',e=>{
+    if (e.type()==='error' && !e.text().includes('Failed to load resource')) errors.push(e.text().slice(0,350));
+  });
+  await page.route('**/*',r=>r.request().url().startsWith(base) ? r.continue() : r.abort());
+  await page.addInitScript(guest=>{
+    if (!guest) window.acTOKEN='rose';
+    window.RTCPeerConnection=undefined;
+    window.pad={id:'Standard Gamepad',index:0,connected:true,mapping:'standard',axes:[0,0,0,0],
+      buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
+    Object.defineProperty(navigator,'getGamepads',{value:()=>window.padOn?[window.pad]:[]});
+  },guest);
+  await page.goto(base+'/~highbar?debug&grain=0&lens=0'+(gl?'&gl=1&pixel=2&fovea=0':''));
+  await page.waitForFunction(()=>window.raxDebug?.().seat>=0 && raxDebug().player);
+  await page.evaluate(()=>document.querySelector('#game').setAttribute('data-inspect-hud',''));
+  const match=app.rooms.get(STAGE).match;
+  const id=await page.evaluate(()=>raxDebug().seat), seat=match.seats[id];
+  assert.equal(match.focusedBowl,!open);
+  assert.equal(!!seat.trial,guest);
+  await page.waitForFunction(()=>raxDebug().barReach && !raxDebug().walkingToPoint);
+  await delay(350);
+  assert.ok(!seat.player.highBar);
+  assert.ok(await page.evaluate(()=>rax.state().nearby.some(o=>o.id==='highbar')));
+  const canvas=page.locator('#game');
+  assert.match(await canvas.getAttribute('aria-label'),/High bar.*catch/);
+  const cdp=await page.context().newCDPSession(page);
+  const touch=(type,...touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+  let home,thumb,held;
+  if (phone) {
+    if (!await page.evaluate(()=>raxDebug().touchPad?.home)) await page.touchscreen.tap(70,220);
+    home=await (await page.waitForFunction(()=>raxDebug().touchPad?.home)).jsonValue();
+  }
+  if (pad) {
+    await page.evaluate(()=>window.padOn=true);
+    await delay(350);
+  }
+  const jump=async()=>{
+    if (phone) {
+      const button=await page.evaluate(()=>raxDebug().touchButtons.find(b=>b.name==='jump'));
+      const point={x:button.x+button.w/2,y:button.y+button.h/2,id:2};
+      await touch('touchStart',...(thumb ? [thumb,point] : [point]));
+      await delay(90);
+      await touch('touchEnd');
+      thumb=null;
+    } else if (pad) {
+      for (const pressed of [true,false]) {
+        await page.evaluate(pressed=>Object.assign(window.pad.buttons[0],{pressed,value:+pressed}),pressed);
+        await delay(110);
+      }
+    } else await page.keyboard.press('Space');
+  };
+  const push=async dir=>{
+    if (phone) {
+      if (!thumb) await touch('touchStart',{x:home.x,y:home.y,id:1});
+      thumb={x:home.x,y:home.y-dir*home.r,id:1};
+      await touch('touchMove',thumb);
+    } else if (pad) await page.evaluate(dir=>window.pad.axes[1]=-dir,dir);
+    else {
+      if (held) await page.keyboard.up(held);
+      held=dir>0 ? 'w' : 's';
+      await page.keyboard.down(held);
+    }
+  };
+  await shot('reach');
+  await jump();
+  await page.waitForFunction(()=>raxDebug().highBar);
+  await page.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions.some(x=>x.id==='high-bar'));
+  assert.match(await canvas.getAttribute('aria-label'),/High bar.*release/);
+  if (phone) assert.deepEqual(await page.evaluate(()=>raxDebug().touchButtons.map(b=>b.name)),['jump','duck','talk']);
+  await shot('catch');
+  if (!phone && !pad) {
+    await page.keyboard.press('?');
+    await page.waitForFunction(()=>!document.querySelector('#game').raxStats.hudRegions.some(x=>x.id==='high-bar'));
+    await shot('controls');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions.some(x=>x.id==='high-bar'));
+  }
+  // Drive against real angular velocity. Machine speed, buffer lag and
+  // the moving deck can all shift the instant of the first turnaround.
+  let dir=1, reversals=0;
+  await push(dir);
+  const until=async fn=>{
+    const start=clock();
+    while (clock()-start<16000) {
+      if (await fn()) return;
+      await delay(12);
+    }
+    assert.fail(JSON.stringify({wait:String(fn),p:seat.player,errors}));
+  };
+  await until(async()=>{
+    const g=seat.player.highBar;
+    assert.ok(g,'grip lost during swing');
+    if (g.speed*dir<-.12 && swingPower(g)<1) {
+      reversals++;
+      dir=-dir;
+      await push(dir);
+    }
+    return g.giants>=2;
+  });
+  assert.ok(reversals>=1);
+  assert.equal(Math.sign(seat.player.highBar.speed),dir);
+  await page.waitForFunction(()=>rax.state().you.highBar?.giants>=2);
+  await shot('giant');
+  let flight;
+  const step=match.step.bind(match);
+  match.step=(...args)=>{
+    step(...args);
+    if (seat.player.flipOpen?.bar && !flight) flight=seat.player;
+  };
+  // The rising side that points back into the bowl depends on the giant.
+  await until(()=>{
+    const {angle,facing}=seat.player.highBar;
+    const phase=angle*dir;
+    return dir*facing>0 ? phase>1.75 && phase<2.27 : phase>.36 && phase<.83;
+  });
+  await jump();
+  if (held) await page.keyboard.up(held);
+  if (pad) await page.evaluate(()=>window.pad.axes[1]=0);
+  await until(()=>flight);
+  assert.ok(!flight.highBar && flight.vy>0);
+  assert.equal(flight.footTrick,dir>0 ? 'backflip' : 'frontflip');
+  await page.waitForFunction(()=>raxDebug().barLayout);
+  await shot('layout');
+  await until(()=>!seat.player.flipOpen && !seat.player.barCooldown);
+  assert.equal(match.seats[id],seat);
+  assert.ok(!seat.player.highBar);
+  assert.deepEqual(errors,[]);
+  console.log(name,'walk, catch,',reversals,'reversals, continuous giants and',flight.footTrick,'layout passed');
+} catch(e) {
+  await shot('failure').catch(()=>{});
+  console.error(await page?.evaluate(()=>{
+    const d=window.raxDebug?.();
+    return [d?.player,d?.highBar,d?.stageScheme,d?.barReach,d?.walkingToPoint,d?.touchPad,d?.touchButtons?.map(b=>b.name)];
+  }).catch(()=>{}));
+  throw e;
+} finally {
+  await browser?.close();
+  await app.close();
+  Date.now=clock;
+}

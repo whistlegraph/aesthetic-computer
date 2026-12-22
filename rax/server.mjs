@@ -4310,7 +4310,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       const labBay = labWork && data?.type === 'prompt' && !labTarget ? (Number.isInteger(data.bay) && LAB_BAYS[data.bay]) || bayAt(labPose.x, labPose.z, 99) : null;
       const bowlWork = BARE_STAGE && key === STAGE && !room.match.bowlScheme && !room.match.competitive &&
         process.env.RAX_ORIGIN_BUILD !== '0' && labPose?.alive && labPose.y >= 0 && !labPose.seaTicks &&
-        labPose.remote == null && !labPose.pole && data?.bay == null &&
+        labPose.remote == null && !labPose.pole && !labPose.highBar && !labPose.flipOpen?.bar && data?.bay == null &&
         (data?.type === 'screen' || (data?.type === 'kidlisp-mod' && typeof data.code==='string') ||
           (data?.type === 'prompt' && !data.item && !data.chalk && (!labTarget || labTarget.bowlBuild)) ||
           data?.type === 'restore');

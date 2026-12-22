@@ -75,6 +75,8 @@ import { driftArcade } from './drift-client.mjs';
 import { noPaintDisplay } from './no-paint-client.mjs';
 import { paintScreen, paintPads, paintPadAt, paintApproach, aimPaintTarget, onPaintPad, canReachPad } from './no-paint.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER, OSKIE_PANEL } from './bowl-walk.mjs';
+import { HIGH_BAR, canReachBar, highBarWalls } from './high-bar.mjs';
+import { highBarLabel } from './high-bar-view.mjs';
 import { windChimes, musicPads } from './pool-view.mjs';
 import { VOICE_PANEL } from './bell-grip.mjs';
 import { midiPadPiece } from './pieces/midi-pad.mjs';
@@ -274,11 +276,12 @@ function stoneApproach(seat, stone) {
 const paintAddress = 'nopaint';
 let visitPaint = askedRoom === paintAddress;
 let visitGarden = gameAddress(visitTitle), visitRack = rackVisit(askedRoom);
-let visitRemote = askedRoom === 'rc';
+const practiceAddress = word => word==='rc' || word==='highbar' ? word : null;
+let visitPractice = practiceAddress(askedRoom);
 let visitFacecam = facecamAddress(askedRoom);
 const visitTramp = trampAddress(askedRoom);
 if (visitTramp) view.tramp.select(visitTramp);
-const requestedRoom = visitGarden || visitRack || visitRemote || visitPaint || visitFacecam || visitTramp ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
+const requestedRoom = visitGarden || visitRack || visitPractice || visitPaint || visitFacecam || visitTramp ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
 // 🏷️ What this browser kept under the world's old name (dool, until
 // 2026-11-18) comes along: who you are, where you live, where you stood.
 try {
@@ -543,6 +546,7 @@ function liveBowl() {
   return snapshot && bowlCorrection?.tick > snapshot.tick ? bowlCorrection : snapshot;
 }
 const focusedBowl = () => isBowl(room) && liveBowl()?.bowlMode === FOCUSED_BOWL;
+const highBarOpen = () => room===STAGE && BARE_STAGE && PLAIN_ROOF && snapshot?.stageScheme==='practice' && !liveBowl()?.bowlScheme;
 let paintPoint; // Where the last aim met the No Paint glass, for its hand.
 function pointedPaint(x,y) {
   // A tap lands where it was made. A jumper can also use the button underfoot.
@@ -1430,7 +1434,7 @@ function fixedBoxes(worldTick = snapshot?.tick) {
     // ✂️🧱 (Boxes cut out and put in while the room runs, cuts.mjs: as on the server, match.mjs walls.)
     const fixed = snapshot?.cuts?.length || snapshot?.adds?.length ? rebuilt(slabKept, cutsDone(snapshot.adds, worldTick), cutsDone(snapshot.cuts, worldTick)) : slabKept;
     const walls = snapshot?.flower ? flowerWalls(fixed, snapshot.flower) : fixed;
-    if (!snapshot?.obby) return walls;
+    if (!snapshot?.obby) return highBarOpen() ? highBarWalls(walls,!holding()) : walls;
     // Keep the foot on the same spring the player sees between snapshots.
     const run=!replay && !deathShow && padPlayback.run?.startedAt===snapshot.obby.startedAt
       ? padPlayback.run : snapshot.obby;
@@ -1862,12 +1866,24 @@ function rcCars() {
 }
 function rcReady() {
   return !!rcCars() && seat>=0 && player?.alive && !typing() && !dock && !replay &&
-    !wristControls() && !radial.open && !chalkMode && !down && !holding() && !player.pole;
+    !wristControls() && !radial.open && !chalkMode && !down && !holding() && !player.pole && !player.highBar;
 }
 function reachRemote() {
   const cars=rcCars();
   if (cars && player?.remote==null && rcReady())
     return nearbyRemote(cars,player,voyage(roomUTC()/1000,focusedBowl()));
+}
+// Walk around the mast and trampoline. The player takes the jump.
+function approachHighBar(now) {
+  if (player.highBar) return;
+  if (!highBarOpen() || holding() || player.bike || player.boat || player.remote!=null) {
+    streakNote={text:!highBarOpen() ? 'The high bar returns when the court is free' :
+      'Free your hands to catch the high bar',until:now+4000};
+    return;
+  }
+  const side=player.x<0 ? -1 : 1;
+  const target=player.z<2 ? {x:side*6,z:2} : {x:HIGH_BAR.x,z:HIGH_BAR.z};
+  tapWalk={...target,highBar:true,until:now+20000,last:{x:player.x,z:player.z}};
 }
 // The address walks to the handset. Pickup still requires a press within reach.
 function approachRemote(now) {
@@ -3895,6 +3911,7 @@ if (query.has('debug'))
     seat,
     builds: builds.rows(),
     rc: snapshot?.rc && {cars:rcCars(),remote:player?.remote,driving:!!player?.rcDrive,near:reachRemote()?.id},
+    highBar:player?.highBar, barReach:canReachBar(player) && highBarOpen() && !holding(), barLayout:!!player?.flipOpen?.bar,
     room, park, home, tower, ride, bowlMode: liveBowl()?.bowlMode, bowlScheme: liveBowl()?.bowlScheme, bowlTurn: liveBowl()?.bowlTurn || 0, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower, duel: snapshot?.duel,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
@@ -4031,6 +4048,7 @@ const agentSurface = createAgentSurface({
         const it = snapshot?.items?.find((x) => x.id === o.id);
         return { id: o.id, code: o.code, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
       }).concat(bowlMirrorHere() ? [bowlMirror] : [],
+        highBarOpen() ? [{id:'highbar',name:'high bar',x:HIGH_BAR.x,y:HIGH_BAR.y,z:HIGH_BAR.z}] : [],
         (rcCars() || []).filter(c=>c.owner<0).map(c=>({
           id:'rc-remote-'+c.id, name:'RC remote', x:c.rx, z:c.rz,
         })),
@@ -4104,7 +4122,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   visitGarden = gameAddress(visitTitle);
   automaticCart=visitTitle==='drift-carts';
   visitRack = rackVisit(to);
-  visitRemote = to === 'rc';
+  visitPractice = practiceAddress(to);
   visitPaint = to === paintAddress;
   const trampVisit = trampAddress(to);
   if (trampVisit) {
@@ -4117,7 +4135,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
     if (!facecam.capturing) facecam.showPreview();
     to = STAGE;
   }
-  if (visitGarden || visitRack || visitRemote || visitPaint) to = STAGE;
+  if (visitGarden || visitRack || visitPractice || visitPaint) to = STAGE;
   if (typeof to === 'string') to = placeFor(to); // (🏠 one room: nowhere else in the world to go)
   if (to === room && focusedBowl() && !fieldDoor(visitRack)) visitGarden = visitJukebox = visitRack = visitPaint = automaticCart = false;
   if (!/^[a-z0-9-]{1,32}$/.test(to) || to === room) return;
@@ -4533,7 +4551,7 @@ function unseat(keepMotion = false, keepPicture = false) {
 // the sky until the server supplies the first pose.
 let entryView = null, pausedView = null;
 const coldBowl = () => !connectAttempts && room === STAGE && BARE_STAGE && !held && !passage &&
-  !visitGarden && !visitRack && !visitRemote && !visitPaint && !addressVisit && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
+  !visitGarden && !visitRack && !visitPractice && !visitPaint && !addressVisit && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
 function connect(adopt = null) {
   bowlTransfer?.abort();
   setMediaIdentity(null);
@@ -6106,7 +6124,7 @@ function submitPrompt(gesture = true) {
 // 🧱 Only a KidLisp wall of this room is changed as one. A standing screen, a piece on a panel and a thing in a room beside this one are marked `wall` as well (looked at, never removed), and used to take this ring for themselves: it offered a wall's changes, its [X] asked for a change to a wall that is not there, and no build was asked for at all. Aimed at one of those, the ring is for a new thing.
 const wallOf = (o) => (o?.wall && walls.some((w) => `wall:${w.code}` === o.id) ? o : null);
 function buildBodyReady() {
-  return heldKind() !== 'shoot' && player?.remote == null && !player?.pole && standingBodyReady();
+  return heldKind() !== 'shoot' && player?.remote == null && !player?.pole && !player?.highBar && !player?.flipOpen?.bar && standingBodyReady();
 }
 function standingBodyReady() {
   return seat >= 0 && player?.alive && snapshot?.players?.[seat]?.alive !== false &&
@@ -6360,6 +6378,18 @@ function runToward(x, y, now) {
 // (Each frame: the stick the order holds, or null. It ends on arriving, on a thumb taking the stick, when the body has not moved for a second, or after a quarter minute. With no finger looking round, the body turns to face where it is going.)
 function tapWalkStep(now, elapsed, stick) {
   if (!tapWalk) return null;
+  if (tapWalk.highBar) {
+    if (!player || player.highBar || !highBarOpen()) return (tapWalk=null);
+    tapWalk.stuckAt ??= now;
+    if (tapWalk.z!==HIGH_BAR.z && player.z>1) {
+      tapWalk.x=HIGH_BAR.x;
+      tapWalk.z=HIGH_BAR.z;
+    }
+    if (!stick && canReachBar(player) && Math.abs(player.z-HIGH_BAR.z)<.38) {
+      if (!touch.look && now>=manualLookUntil) faceGameTarget(player,{x:player.x,y:HIGH_BAR.y,z:HIGH_BAR.z+.14});
+      return (tapWalk=null);
+    }
+  }
   if (tapWalk.via && player && Math.hypot(tapWalk.x-player.x,tapWalk.z-player.z)<.95)
     Object.assign(tapWalk,tapWalk.via,{via:null});
   const far = player ? Math.hypot(tapWalk.x - player.x, tapWalk.z - player.z) : 0;
@@ -6392,7 +6422,7 @@ function tapWalkStep(now, elapsed, stick) {
   if (!player || down || stick || now > tapWalk.until || far < (tapWalk.grab ? 0.15 : 0.35) || (tapWalk.grab && !tapWalk.board && !goalGun())) return (tapWalk = null);
   // Count a cold start from the first frame that can actually move the body.
   tapWalk.stuckAt ??= now;
-  if (Math.hypot(player.x - tapWalk.last.x, player.z - tapWalk.last.z) > (tapWalk.remote!=null ? .04 : .25)) { tapWalk.last = { x: player.x, z: player.z }; tapWalk.stuckAt = now; }
+  if (Math.hypot(player.x - tapWalk.last.x, player.z - tapWalk.last.z) > (tapWalk.remote!=null || tapWalk.highBar ? .04 : .25)) { tapWalk.last = { x: player.x, z: player.z }; tapWalk.stuckAt = now; }
   else if (now - tapWalk.stuckAt > 1000) return (tapWalk = null);
   if (!touch.look && !lockOn && now >= manualLookUntil && far > 1) {
     const to = tapWalk.rack ? stoneSites[tapWalk.rack] : tapWalk.paint ? paintScreen : tapWalk;
@@ -6402,11 +6432,11 @@ function tapWalkStep(now, elapsed, stick) {
   inputAt = now;
   // Leave braking distance on the way to the painting's narrow jump pads.
   const s = tapSteer(player, yaw, tapWalk), ease = Math.min(1, tapWalk.remote!=null
-    ? Math.max(.15,(far-1.45)/2.75) : tapWalk.paint ? far/1.8 : far / 0.8 + 0.35);
+    ? Math.max(.15,(far-1.45)/2.75) : tapWalk.paint || tapWalk.highBar ? far/1.8 : far / 0.8 + 0.35);
   return { fwd: s.fwd * ease, right: s.right * ease };
 }
 // Board mounts also respect the room and duel rules.
-const canBike = () => !!player && !snapshot?.duel?.holders.includes(seat) && rideable(fixedBoxes(), flat(), player);
+const canBike = () => !!player && !player.highBar && !snapshot?.duel?.holders.includes(seat) && rideable(fixedBoxes(), flat(), player);
 // The home bar's inset, measured once from a probe (env() has no script API).
 const insetProbe = Object.assign(document.createElement('div'), { ariaHidden: 'true' });
 insetProbe.style.cssText = 'position:fixed;left:0;bottom:0;width:0;height:env(safe-area-inset-bottom,0px);padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);visibility:hidden;pointer-events:none;';
@@ -6451,7 +6481,7 @@ function playCaps() {
   if (watchingOwnBody() && !dock) return playButtons({ mirror:true });
   const body = seat >= 0 && player?.alive;
   if (seat >= 0 && !body) return [];
-  return playButtons({ body, campfire:fireRole(snapshot?.obby,player), skate: skating(), held: body && holding(), face: aimedDisplay(),
+  return playButtons({ body, highBar:!!(player?.highBar || player?.flipOpen?.bar), campfire:fireRole(snapshot?.obby,player), skate: skating(), held: body && holding(), face: aimedDisplay(),
     remote: player?.remote!=null ? (player.rcDrive?'driving':'held') : reachRemote() ? 'near' : null,
     build: room===STAGE && BARE_STAGE && !liveBowl()?.bowlScheme && !holding() && buildBodyReady(),
     shot: heldKind() === 'shoot', ride: !!vehicleAction(),
@@ -10531,7 +10561,7 @@ function step(now, xr) {
   const walking = !player?.bike && !dock && (keys.has('AltLeft') || keys.has('AltRight'));
   const keyPace = walking ? CFG.walkSpeed / CFG.runSpeed / Math.max(1, Math.hypot(keyFwd, keyRight)) : 1;
   const unarmedWalk = playing && (pointerSource !== 'touch' || keyFwd || keyRight) && !heldKind() && (!lockOn || third) &&
-    !player.bike && !player.balloon && !player.swimming && !player.boat && !player.skyEntry &&
+    !player.highBar && !player.bike && !player.balloon && !player.swimming && !player.boat && !player.skyEntry &&
     !flat() && !fixedCamera() && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))) &&
     !driven && !tapped && !pad.fwd && !pad.right;
   if (chalkTrail.points.length && (!playing || !third || !freeCursor || manualMove || !canMarkBowl())) chalkTrail.clear();
@@ -10732,6 +10762,19 @@ function step(now, xr) {
         }
       }
       if (!before.pole && player.pole && !replay) sfx.catchRim();
+      if (player.highBar && !replay) {
+        const g=player.highBar, prev=before.highBar;
+        if (!prev) {
+          tapWalk=tapShot=null;
+          // Bring the view back to the horizon after looking up at the grip.
+          if (pitch>45) { pitch=0; lockGlide=null; }
+          sfx.catchRim();
+        } else {
+          if (prev.angle*g.angle<=0 && Math.abs(g.angle)<.2 && Math.abs(g.speed)>2)
+            sfx.noise(.19,{from:2250,to:280,volume:.006*Math.abs(g.speed)});
+          if (g.giants>prev.giants) sfx.voice(880,.21,{type:'sine',volume:.045});
+        }
+      }
       if (padPlayback.run && !replay && !deathShow && (before.obbyRide || player.obbyRide || padPlayback.pending))
         padPlayback.predict(before,player,c.seq,worldTick);
       readyMove = statsShown && duelPlayback.duel ? saberMove(player,c) : null;
@@ -11330,10 +11373,11 @@ function step(now, xr) {
     ({yaw,pitch} = eye);
     Object.assign(freecam,{x:eye.x,y:eye.y,z:eye.z,yaw,pitch});
   }
-  if (visitRemote && room===STAGE && sheetOpen && sheetShown && !document.hidden && !down &&
+  if (visitPractice && room===STAGE && sheetOpen && sheetShown && !document.hidden && !down &&
       connected && !joining() && !held && !typing() && !watchOnly && !dock && player?.alive && !player.skyEntry && !miniature) {
-    visitRemote=false;
-    approachRemote(now);
+    if (visitPractice==='highbar') approachHighBar(now);
+    else approachRemote(now);
+    visitPractice=null;
   }
   if (visitRack && isBowl(room) && (!focusedBowl() || fieldDoor(visitRack)) && sheetOpen && sheetShown && !document.hidden && !down &&
       connected && !joining() && !held && !typing() && !watchOnly && snapshot.stageScheme==='practice' &&
@@ -12027,6 +12071,8 @@ function step(now, xr) {
       'Walk past the tables and drop through the “o” in “rax bowl” at the far end to return.' : '';
   const steamLabel = steamControl?.mode === 'scan' ? 'Scan for raX on Steam. Press B to return to sign-in.' : '';
   const shopLabel = gibShop.label;
+  const barLabel = !scene.bare && !dock && highBarOpen() && (player?.highBar || (!holding() && canReachBar(player)))
+    ? highBarLabel(player,scene.input) : '';
   const remoteLabel = !scene.bare && !dock && scene.rc && (scene.rc.driving
     ? 'RC car. Steer with WASD or the left stick. Jump with Space or A. Boost with Shift or RT. B or Back returns to the remote.'
     : scene.rc.mine ? 'RC remote. Press F, RT or Drive to race. X or Drop puts it down.'
@@ -12034,7 +12080,7 @@ function step(now, xr) {
   const label = attract ? 'raX TV. Press a button or move a stick to show sign-in.' :
     pairShown ? guestPair.userCode ? 'Check the sign-in code on your phone before continuing.' :
       'Enter the four-digit sign-in code on your phone.' :
-    (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || remoteLabel || (!scene.bare && (scene.mirrorHint?.label ||
+    barLabel || (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || remoteLabel || (!scene.bare && (scene.mirrorHint?.label ||
     guestLabels[watching ? (watchingPaint && guestPair?.url ? 'nopaint' : 'watch') : scene.guestStart ? 'play' : scene.guestLogin])) || (focusedBowl() ? 'Focused bowl. WASD moves, mouse aims and Space jumps.' : scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : promptUnavailable() ? localLabel : playLabel);
   const description = scene.guestLive && !scene.bare ? label + ' ' + scene.guestLive.label : label;
   if (canvas.ariaLabel !== description) canvas.ariaLabel = description;
@@ -12113,7 +12159,8 @@ function changeSheet(open, live = false) {
     handleCue.clear();
     showHandleControl(null);
     clearLogin();
-    visitGarden = visitJukebox = visitRack = visitRemote = visitPaint = false;
+    visitGarden = visitJukebox = visitRack = visitPaint = false;
+    visitPractice = null;
     addressVisit = null;
     entryView = null;
     if (wristControls()) stowDeck();

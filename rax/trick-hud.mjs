@@ -151,7 +151,7 @@ export function flipTurn(p) {
   if (!t || t === 1) return null;
   // (Only a hint of easing: a body keeps turning, so a flip starts and ends at about two thirds of its speed, not
   // at rest, and flips linked one into the next flow on without a stop between them, 2026-12-10, seen in slow motion.)
-  const eased = t + FLIP_EASE * (t * t * (3 - 2 * t) - t);
+  const eased = o?.bar ? t : t + FLIP_EASE * (t * t * (3 - 2 * t) - t);
   return p.footTrick !== 'sideflip' ? { pitch: (p.footTrick === 'frontflip' ? 2 : -2) * Math.PI * eased, roll: 0 } : { pitch: 0, roll: 2 * Math.PI * eased * (p.flipSide || 1) };
 }
 // 🌀 A layout's twist: how far round its own length the opened body has turned (radians), 0 when it is not twisting.
@@ -201,6 +201,10 @@ function tilt(x, y, z, dx, dz, s, c) {
 }
 
 function bodyRotation(p) {
+  if (p?.highBar) {
+    const {angle,facing} = p.highBar, s = -Math.sin(angle), c = Math.cos(angle);
+    return (x,y,z) => tilt(x,y,z,0,facing,s,c);
+  }
   const turn = flipTurn(p), layout = Math.max(0, Math.min(1, p?.layoutT || 0)) * Math.PI/2;
   if (!turn && !layout) return null;
   const facing = (p.yaw || 0) * Math.PI/180, fx = Math.sin(facing), fz = Math.cos(facing);

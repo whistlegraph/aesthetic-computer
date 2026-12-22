@@ -110,6 +110,7 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
         health: w.player?.health ?? null, holding: w.holding || null,
         ...(w.player?.medallion && {medallion:true}),
         ...(w.player?.balloon ? { ridingBalloon: w.player.balloon, onTop: w.player.balloonGrip === 0 } : {}),
+        ...(w.player?.highBar && { highBar:{...w.player.highBar} }),
       },
       ...(w.survival && {survival:{phase:w.survival.phase, wave:w.survival.wave, total:w.survival.total, space:w.survival.space,
         kills:w.survival.kills, left:w.survival.foes.length}}),
