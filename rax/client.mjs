@@ -11749,7 +11749,7 @@ function step(now, xr) {
     items: (then || snapshot)?.items,
     bowlScheme: (then || liveBowl())?.bowlScheme,
     focusedBowl: (then || liveBowl())?.bowlMode === FOCUSED_BOWL,
-    sunglasses: isBowl(room) && seat >= 0 ? lensFor(snapshot?.players?.[seat]?.sunglasses) || null : undefined,
+    sunglasses: (isBowl(room) || room === GIB_ROOM) && seat >= 0 ? lensFor(snapshot?.players?.[seat]?.sunglasses) || null : undefined,
     rc:raceView(then || snapshot,ocean),
     readyStone, jungleDoor: snapshot?.jungleDoor || 0, jungleDoorOpened: snapshot?.jungleDoorOpened || 0, jungleRun: (then || snapshot)?.jungle?.runners[seat >= 0 ? seat : trailLead(shownPlayers || [])?.seat],
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: then ? then.obby : livePads || snapshot?.obby,

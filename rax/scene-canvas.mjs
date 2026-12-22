@@ -175,6 +175,7 @@ export class CanvasScene {
       // Resolve both eyes before a transparent HUD tint can replace the world depth.
       if (tri === 0 && pass === 1 && waves?.blackout) this.drawFlashlight(waves);
       if (tri === 0 && pass === 1 && waves?.binocular) this.drawBinocular(waves);
+      if (tri === 0 && pass === 1 && waves?.firstPerson && waves.shades) this.drawSunglasses(waves.shades);
       if (worldOnly && tri === hudRuns?.[run]) {
         tri = hudRuns[run+1]-1;
         run += 2;
@@ -554,6 +555,60 @@ export class CanvasScene {
         data[j]=data[j]*(.034+.49*hand+lamp+1.85*fire)+2+76*fire;
         data[j+1]=data[j+1]*(.052+.58*hand+.94*lamp+.93*fire)+3+39*fire;
         data[j+2]=data[j+2]*(.08+.71*hand+.8*lamp+.35*fire)+4+11*fire;
+      }
+    }
+  }
+
+  // The fallback has no extra focus plane. Resolve a small, bounded
+  // contrast boost on its native pixel grid before drawing the HUD.
+  drawSunglasses({tint,fit,picture,wash}) {
+    const {width,height,data}=this.image, stride=4*width;
+    if(wash) for(let p=0;p<data.length;p+=4) {
+      data[p]+=wash[3]*(255*wash[0]-data[p]);
+      data[p+1]+=wash[3]*(255*wash[1]-data[p+1]);
+      data[p+2]+=wash[3]*(255*wash[2]-data[p+2]);
+    }
+    const source=this.copyWorld();
+    const [turn,tilt,sun,settled]=fit, aspect=width/height, h=Math.min(1.46,1.54*aspect);
+    const face=picture.rgba, amount=tint[3]*1.49;
+    for(let col=0;col<width;col++) {
+      const u=(2*col+1)/width-1, x=Math.abs(u)*(1-.06*(1-settled)), side=Math.sign(u);
+      const brow=.955-.126*(1-smoothstep(0,.21,x))-.044*x*x;
+      const nose=-.935+.32*(1-smoothstep(0,.19,x))+.084*x*x;
+      const dx=u-side*.741-.046*turn;
+      for(let row=0;row<height;row++) {
+        const y=1-(2*row+1)/height+.045*tilt+.12*(1-settled), p=row*stride+4*col;
+        const a=x-.949-.042*y+.255, b=Math.max(y-brow,nose-y)+.255;
+        const edge=(a>0 && b>0 ? Math.sqrt(a*a+b*b) : Math.max(a,b))-.255;
+        if(edge>=.079) continue;
+        const rim=smoothstep(-.025,.012,edge)*(1-smoothstep(.044,.079,edge));
+        const bevel=1-smoothstep(0,.025,Math.abs(edge+.013));
+        const light=1-.105*smoothstep(-.30,0,edge);
+        const luma=.2126*source[p]+.7152*source[p+1]+.0722*source[p+2];
+        let reflection=0, i=0;
+        if(x>.38 && edge<0) {
+          const dy=y+.033+.085*tilt;
+          const fx=.5-(dx*(1.06+.44*dy*dy)+side*.123*dy*dy)*aspect/h;
+          const fy=.5-(dy*(1+side*.64*dx)-side*.17*dx)/h;
+          if(fx>=0 && fx<1 && fy>=0 && fy<1) {
+            i=4*(Math.floor(fy*picture.height)*picture.width+Math.floor(fx*picture.width));
+            reflection=face[i+3]/255*(.21+.136*sun+.11*side*turn)*smoothstep(.38,.65,x)
+              *(1-smoothstep(.26,.48,Math.abs(fy-.5)))*(1-smoothstep(-.21,-.015,edge));
+          }
+        }
+        const core=x*x+y*y<.55 && row>0 && row<height-1 && col>0 && col<width-1;
+        for(let channel=0;channel<3;channel++) {
+          const k=p+channel, hue=tint[channel], pixel=source[k];
+          let color=pixel;
+          if(core) {
+            const mean=(source[k-stride]+source[k+stride]+source[k-4]+source[k+4])*.25;
+            color+=Math.max(-14,Math.min(14,(pixel-mean)*.36));
+          }
+          if(edge<0) color=light*((1-amount)*color+amount*(.78*color+.22*luma)*hue+
+            hue*(4.59+.16*luma)*(1-.68*pixel/255));
+          color+=reflection*(face[i+channel]*(.76+.41*hue)+8*hue-color);
+          data[k]=pixel+settled*(color+rim*(10+18*hue-color)+bevel*39*hue-pixel);
+        }
       }
     }
   }

@@ -4,7 +4,7 @@ import { pullSeconds, gate as shopGate } from './midlife.mjs';
 import { drawShop, gibScreen } from './gib-showroom.mjs';
 import { drawMidlife, gibDisplay } from './midlife-view.mjs';
 import { popOnFace } from './pop.mjs';
-import { lensFor, sunglassesOnFace, SUNGLASSES_COST } from './sunglasses.mjs';
+import { lensFor, sunglassesOnFace, paneRect, SUNGLASSES_COST } from './sunglasses.mjs';
 import { renderImpact, seaImpact, filmLight } from './gib-print.mjs';
 import { captureImpact, gibBursts, gibLead, gibReplay, gibSample } from './gib-replay.mjs';
 import { makeGuestTitle, guestPlayHint, titleLayout, padLayout as titlePadLayout, steamCard, steamControl } from './guest-title.mjs';
@@ -385,7 +385,8 @@ import { radialSlots, ringGeometry } from './radial.mjs';
 import { AIM_HEAD, aimWeight, reachGrip, aimedGrip, carryPose, heldPose, gripPoint, gripContact, sprayGrip, THROW_SWING, throwSwing } from './sights.mjs';
 import { profile } from './profile.mjs';
 import { createPuppet, puppetSlot } from './facecam-puppet.mjs';
-import { createPortraits, portraitMesh, portraitTint, portraitFace } from './portrait.mjs';
+import { createPortraits, createReflection, portraitGlasses, portraitMesh, portraitTint, portraitFace } from './portrait.mjs';
+import { sunglassView } from './sunglass-lens.mjs';
 import {
   THEME,
   codeSpans,
@@ -1012,6 +1013,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let staged = []; // 🎭 (stage)
   projector.marks = true; // 📺 screens tagged for the lens's glaze (lens-host.mjs)
   const portraitFor = createPortraits(hairStyle);
+  const reflectPortrait = createReflection();
+  let wearingSince=null;
   let puppet, facecamBounds;
   const portraitKeep = {}; // Frame, hearts and face patches are copied into the HUD each frame.
   // A small studio: a floor marked only by faint dots every two metres, four
@@ -2556,7 +2559,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const sprayCloud = new SprayCloud(), visor = new SprayVisor();
   const bowlDye = new BowlDye();
   let dyePipe, pipeCycle, washFilter, filterInk;
-  let sunglassesFilter, sunglassesInk;
   // 🦷 An enemy with a body of its own (enemies.mjs): its KidLisp, compiled once for each stage of it, and drawn as a built thing is.
   const enemyBodies = new Map();
   // 😠 Its sprite for the crosshair (enemies.mjs `face`): its own if it has one, or else its body.
@@ -2738,11 +2740,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     function paint(rect,box) {
       avatarFace(rect, xStep, yStep, h, mouth, light, INK, PAPER, converge);
       if (pop) popOnFace(rect);
-      if (lens) sunglassesOnFace(rect,lens,box);
+      if (lens && !(spriteRect && lens.translucent)) sunglassesOnFace(rect,lens,box);
     }
     if (spriteRect) return paint(spriteRect);
     if (eyeModels.size >= 512) eyeModels.delete(eyeModels.keys().next().value);
-    const m = model(({ rect,box }) => paint(rect,box));
+    const m = model(mesh => paint(lens?.translucent ? paneRect(mesh) : mesh.rect,mesh.box));
     eyeModels.set(key, m);
     return m;
   }
@@ -2770,7 +2772,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   let eyeAim = null; // Normalized pointer position, positive right and up in the portrait.
   function eyeFor(p, i, now, faceState, mouth, light, style, spriteRect, converge = 0) {
-    if (style?.hideEyes || (p.sunglasses && p.sunglasses!=='off')) return eyes(0, 0, 0, mouth, light, p, spriteRect);
+    const lens=p.sunglasses && lensFor(p.sunglasses);
+    if (style?.hideEyes || (lens?.opacity && !lens.translucent)) return eyes(0, 0, 0, mouth, light, p, spriteRect);
     const pitched = ((p.lookPitch ?? p.pitch ?? 0) + headNod(p.pitch) * 180 / Math.PI) / 40;
     const own = faceState && i === faceState.seat, aim = own && eyeAim;
     const dy = aim ? aim.y : pitched;
@@ -9124,23 +9127,33 @@ export async function createView(canvas, onSubmit, onRainHits) {
       wornHitBox = { x: cx - hw, y: cy - hh, w: 2 * hw, h: 2 * hh };
     }
     wornSpots = null;
-    // Carry the pool color across the whole view before the HUD. Leave
-    // controls, text, the blueprint and the Gib Room in their own colors.
+    // The lenses belong to the eye. Neither a replay nor a spectator
+    // looking at the same body inherits them. The HUD remains clear.
+    if (!sunglasses?.opacity) wearingSince=null;
+    if (sunglasses?.opacity && worldWaves.firstPerson && !readingDisplay && !approachScene &&
+        !spectator && !mirrored && !watchOnly && !daylight && !blueprint && !bare) {
+      const member=members.find(m=>m.seat===seat) ?? self;
+      const fighter=fighterFor(seat,member), style=hairStyle(member?.handle);
+      const sprite=portraitFor(member?.handle,fighter,me.phones);
+      const picture=reflectPortrait(sprite,patches=>
+        liveFace({...me,sunglasses:undefined},seat,fighter,false,style,patches));
+      wearingSince ??= now;
+      worldWaves.shades=sunglassView(sunglasses,picture,projector.forward,reducedMotion?.matches,lamp,now-wearingSince);
+      if(lensNow) lensNow.shades=worldWaves.shades;
+    }
+    // The pool's dye is behind the lenses. Keep it off the frames,
+    // the reflection and the HUD, even as the water changes colour.
     if (course && !focusedBowl && !blueprint && !daylight && !approachScene) {
       const {ink,opacity} = poolShade(course.wash);
-      if (ink!==filterInk) {
-        filterInk=ink;
-        washFilter=model(({rect})=>rect(-1,-1,.00009,2,2,ink));
+      const alpha=tvSubject >= 0 ? opacity * .4 : opacity;
+      if (worldWaves.shades) worldWaves.shades.wash=[...rgb(ink),alpha];
+      else {
+        if (ink!==filterInk) {
+          filterInk=ink;
+          washFilter=model(({rect})=>rect(-1,-1,.00009,2,2,ink));
+        }
+        projector.overlay(washFilter,2,2,true,alpha);
       }
-      projector.overlay(washFilter,2,2,true,tvSubject >= 0 ? opacity * .4 : opacity);
-    }
-    // Shade the scene before drawing the HUD. Keep the pool wash independent.
-    if (sunglasses?.opacity && !blueprint && !approachScene && !replaying && !spectator) {
-      if (sunglassesInk !== sunglasses.ink) {
-        sunglassesInk = sunglasses.ink;
-        sunglassesFilter = model(({ rect }) => rect(-1, -1, .00009, 2, 2, sunglassesInk));
-      }
-      projector.overlay(sunglassesFilter, 2, 2, true, sunglasses.opacity);
     }
     if (wristRect) hudPack.claim('wrist', wristRect);
     if (radial) {
@@ -13236,8 +13249,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.overlay(portraitMesh(sprite, x0, y0, unit), W, H);
         portraitTint(host.scene, first, face, now, reducedMotion?.matches);
       }
-      const m = model(({ rect: worldRect }) => {
-        const rect = flip(worldRect);
+      const m = model(mesh => {
+        const rect = flip(mesh.rect);
         const px = (x, y, w, h, c, z = 0) => rect(x0 + x * unit, y0 + y * unit, z, w * unit, h * unit, c);
         // The rim flashes red on a hit.
         const edge = now - face.hurtAt < 350 ? 0xff6b6b : 0x5a5f70;
@@ -13261,6 +13274,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (cryDepth !== null) return drawCryPortrait(px, cryDepth, wetCry, now, reducedMotion?.matches, style?.hideEyes);
         const patches = portraitFace(px, sprite.eyeY, face.alive, fighter.lightMouth, style?.hideEyes);
         if (patches) liveFace(wearer || { yaw: 0, ...face }, face.seat, fighter, false, style, patches);
+        const lens=wearer?.sunglasses && lensFor(wearer.sunglasses);
+        if(patches && lens?.translucent) {
+          const glass=paneRect(mesh);
+          portraitGlasses((x,y,w,h,c,coverage)=>glass(-x0-(x+w)*unit,y0+y*unit,0,w*unit,h*unit,c,coverage),sprite.eyeY,lens);
+        }
       }, undefined, portraitKeep);
       if (stats || inspectHud) hudParts.push({ id: 'avatar', parent: 'portrait', ...hudBounds(m, W, H) });
       projector.overlay(m, W, H);

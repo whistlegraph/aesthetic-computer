@@ -71,7 +71,7 @@ export const browserModules = [
   'weather',
   'air',
   'planet',
-  'lens-host', 'lens-host-gl', 'lens-grade', 'binocular', 'scene-canvas', // 🔭 the lens on the card: WebGPU, and WebGL 2 where there is none
+  'lens-host', 'lens-host-gl', 'lens-grade', 'binocular', 'sunglass-lens', 'scene-canvas', // 🔭 the lens on the card: WebGPU, and WebGL 2 where there is none
   'flyover', // 🛫 a drone's idle tour // 🔭 the lens on the card // 🌍 the small planet's sums (project.mjs, view.mjs, freecam.mjs)
   'diagnostics-client', 'audio-health',
   'stalls',

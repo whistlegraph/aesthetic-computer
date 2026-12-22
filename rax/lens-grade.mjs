@@ -43,7 +43,8 @@ ${wgsl ? 'fn resolveCore(p: vec2f, px: vec2f, size: vec2f, c: vec3f, amount: f32
   ${scalar} detail = dot(c-mean, ${rgb}(.2126,.7152,.0722));
   ${triple} lo = min(c,min(min(a,b),min(e,f)));
   ${triple} hi = max(c,max(max(a,b),max(e,f)));
-  ${triple} sharp = clamp(c + ${rgb}(clamp(1.18*detail,-.105,.105)),lo,hi);
+  ${scalar} gain = 1.18 + .46*${uniform}shadeFit.w;
+  ${triple} sharp = clamp(c + ${rgb}(clamp(gain*detail,-.105,.105)),lo,hi);
   return mix(c, sharp, amount);
 }
 // The hand travels with the eye. Limit its defocus and cover the

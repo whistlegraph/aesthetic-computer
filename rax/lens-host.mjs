@@ -3,6 +3,7 @@ import { lensScales } from './screen-lod.mjs';
 import { rocketWaveShader } from './rocket-wave.mjs';
 import { gradeShader } from './lens-grade.mjs';
 import { binocularShader } from './binocular.mjs';
+import { sunglassShader } from './sunglass-lens.mjs';
 import { blueprintInk, outlineShader } from './outline.mjs';
 import { strokeWGSL } from './hud-strokes.mjs';
 // 🔭 The lens, done to the finished picture on the card.
@@ -496,7 +497,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // Coordinates and widths are in the 320 × 200 reference view. Depth is
 // internal to the eye. The world depth buffer only affects visibility.
 const FLOW_DT = 1/120, DRAG = .5;
-const LENS_BYTES = 576, MAX_POINTS = 12, STRAND_FLOATS = (2+MAX_POINTS)*4;
+const LENS_BYTES = 624, MAX_POINTS = 12, STRAND_FLOATS = (2+MAX_POINTS)*4;
 const FLOATERS = [
   // opacity, depth, depth change end to end, flexibility, [x,y,radius]...
   [.86,.24,.16,.84,[[39,53,.55],[42,55,1],[43,59,1.4],[42,62,1.2],[39,63,1.1],
@@ -645,7 +646,7 @@ export class FloaterDrift {
 
 const LENS = `
 struct Floater { bounds: vec4f, info: vec4f, points: array<vec4f,${MAX_POINTS}> }
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, firstPerson: f32, crossing: vec4f, pulse: vec2f, sun: f32, foveated: f32, rocketWaves: array<vec4f, 2>, skin: vec4f, eyes: vec4f, fibres: array<Floater,${FLOATERS.length}> }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, firstPerson: f32, crossing: vec4f, pulse: vec2f, sun: f32, foveated: f32, rocketWaves: array<vec4f, 2>, skin: vec4f, eyes: vec4f, shadeTint: vec4f, shadeFit: vec4f, shadeWash: vec4f, fibres: array<Floater,${FLOATERS.length}> }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -656,6 +657,7 @@ struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dit
 @group(0) @binding(7) var atmosphere: sampler;
 @group(0) @binding(8) var undertow: texture_2d<f32>;
 @group(0) @binding(9) var filmMap: texture_2d<f32>;
+@group(0) @binding(10) var shadeFace: texture_2d<f32>;
 fn filament(q:vec2f,k:u32)->f32 {
   let box=u.fibres[k].bounds;
   if(any(q<box.xy)||any(q>box.zw)){return 0.;}
@@ -792,13 +794,13 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, rayRadius: f32, glide: vec
   // Resolve only the screen colour with linear filtering. Its depth and
   // silhouette still use the same samples as the room.
   if (u.reading > .5 && within) { return glassLook(at, true); }
-  let gaze = sightline(rim);
   if (u.worldGlass > .5 || (within && u.foveated > .5)) { c = glassLook(at, within); }
   else { c = look(at + offset, within); }
   var n = 1.;
   // (What is near the thing looked at is as sharp as it is: only past a band round the focus does a thing begin to soften. And the picture softens toward its edges whatever is there, as an eye's does. 2026-11-28: it had no band and everything but the one distance was soft.)
   let surface = maskAt(at, within, nearest);
   let depth = inverseZ(surface);
+  let gaze = max(sightline(rim), sunglassFocus(rim,depth));
   // 🎥 The smear is the turn and the travel both, each thing by its own distance (2026-12-03, @jeffrey: "especially in 3rd person id say motion blur is less convincing"): a far thing moves on the screen by the turn alone, a near one by the travel too, so a camera swung round the body (u.pivot metres off) leaves the body still and streaks what is past it. What stands at the body's distance goes with it (the body, and a run's own motion, are carried), and what is nearer than a metre or so is the hands, carried with the eye, so they are not smeared by the turn either. The whole is held to u.reach pixels of the screen, however far in the lens is.
   let carried = 1. - smoothstep(1., 1.6, depth);
   let held = select(1., smoothstep(.1, .4, abs(1. - depth * u.pivot)), u.pivot > 0.);
@@ -975,6 +977,7 @@ fn spill(at: vec2f, px: vec2f, within: bool) -> vec3f {
 }
 ${gradeShader(true)}
 ${binocularShader(true)}
+${sunglassShader(true)}
 ${rocketWaveShader(true)}
 ${dropletShader(true)}
 struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @location(1) @interpolate(flat) capture: u32 }
@@ -1014,6 +1017,11 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   var ndc = flat * vec2f(u.sx, u.sy) * u.wide;
   if (u.blueprint > .5) {
     return vec4f(look(.5 + ndc*vec2f(.5,-.5), false), 1.);
+  }
+  var frameEdge = 0.;
+  if (u.shadeTint.a > 0.) {
+    frameEdge = sunglassEdge(screen);
+    ndc *= 1. - .017*u.shadeFit.w*smoothstep(-.19,-.02,frameEdge)*(1.-smoothstep(.0,.06,frameEdge));
   }
   var drops = vec4f(0.);
   var film = vec4f(0.);
@@ -1203,7 +1211,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
     rgb = soft(select(farBent, sharpBent, within), px0, within, length(in.at), t, glide);
     if (within && detail < 1.) {
       var wideColor: vec3f;
-      if (u.foveated > .5 && u.qualityLevel >= 2.) { wideColor = glassLook(farBent,false); }
+      if (u.foveated > .5 && u.qualityLevel >= 2. && u.shadeTint.a == 0.) { wideColor = glassLook(farBent,false); }
       else { wideColor = soft(farBent, farWidth, false, length(in.at), t, glide); }
       rgb = mix(wideColor, rgb, detail);
     }
@@ -1325,7 +1333,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
         rgb += fleck * u.grain * 2.45 * rim * light * far * surface;
       }
     } else if (filmMask.r < .5) {
-      let tick = fract(floor(u.time * 24.) * .1307) * 512.;
+      let tick = u.crossing.y * fract(floor(u.time * 24.) * .1307) * 512.;
       let speck = hash(floor(in.position.xy) + vec2f(37., 17.) * tick) + hash(floor(in.position.xy) + vec2f(11., 53.) * tick + .5) - 1.;
       rgb += speck * u.grain * (1. - .8*sightline(length(in.at))) * max(0., 2.6 * value * (1. - value));
     }
@@ -1351,9 +1359,10 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   rgb = mix(rgb,vec3f(.034,.29,.31),poolMix) + vec3f(.76,.92,.79)*poolGlint;
   rgb = waterPigment(rgb,film)*(1.-drops.z) + vec3f(.86,.96,1.)*drops.w;
   if (u.skin.a > 0. && flat.y < 0.) { rgb = lowerFace(flat, rgb); }
-  // 🎚️ The last thing before the eight bits (but for the sea's crossing, below): one step of noise, triangular, new every 24th of a second. A slow gradient (the sky under the vignette) then rounds to grain and not to rings, whatever the film grain is set to.
-  let speckAt = floor(in.position.xy) + vec2f(5., 9.) * floor(fract(u.time) * 24.);
-  rgb += (hash(speckAt + vec2f(7., 3.)) + hash(speckAt + vec2f(19., 41.)) - 1.) / 255.;
+  // Dither gradients, leaving flat ink and solid black alone. Freeze
+  // the subpixel pattern with the other eye motion in reduced motion.
+  let speckAt = floor(in.position.xy) + vec2f(5., 9.) * u.crossing.y * floor(fract(u.time) * 24.);
+  rgb += smoothstep(.0001, .004, slope) * (hash(speckAt + vec2f(7., 3.)) + hash(speckAt + vec2f(19., 41.)) - 1.) / 255.;
   if (in.capture == 1u || u.crossing.x > 0.) {
     let invZ = nearness(select(farAt, sharpAt, within), within);
     if (in.capture == 1u) { return vec4f(rgb, sqrt(.5*invZ)); }
@@ -1364,6 +1373,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   if (worldGrade > 0. && u.dither == 0.) {
     rgb += vec3f(worldGrade * printNoise(in.position.xy, slope));
   }
+  if (u.shadeTint.a > 0.) { rgb = throughGlass(rgb,screen,frameEdge); }
   return vec4f(rgb,1.);
 }`;
 
@@ -1474,7 +1484,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const worldModule = device.createShaderModule({ code: world }), hudModule = device.createShaderModule({ code: hud }), lensModule = device.createShaderModule({ code: LENS + strokeWGSL });
     const fragment = GPUShaderStage.FRAGMENT;
     const lensBindings = device.createBindGroupLayout({entries:[
-      ...[0,3,5,6,8,9].map(binding=>({binding,visibility:fragment,texture:{}})),
+      ...[0,3,5,6,8,9,10].map(binding=>({binding,visibility:fragment,texture:{}})),
       ...[1,4,7].map(binding=>({binding,visibility:fragment,sampler:{}})),
       {binding:2,visibility:fragment,buffer:{type:'uniform'}},
     ]});
@@ -1632,7 +1642,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const target = Object.create(this);
     target.canvas = document.createElement('canvas');
     target.scene = Object.create(this.scene);
-    target.bind = target.depth = target.filmMap = target.mapRaster = null;
+    target.bind = target.depth = target.filmMap = target.shadeFace = target.mapRaster = null;
     target.isPrintTarget = true;
     target.allocateLayers();
     try {
@@ -1659,7 +1669,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // The mirror has a different camera and submits before the eye. Never
     // flush the eye's pending instances into it or into a wrist recording.
     target.resident = null;
-    target.filmMap = null;
+    target.filmMap = target.shadeFace = null;
     target.canvas = { width: TEXTURE_SIZE, height: TEXTURE_SIZE };
     target.scene = replayScene(this.scene, mirror);
     target.lensPipe = this.replayPipeline();
@@ -1717,7 +1727,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         { binding: 0, resource: this.layers[0].view }, { binding: 1, resource: smooth ? this.smooth : this.sampler }, { binding: 2, resource: { buffer: this.uniform } }, { binding: 3, resource: this.layers[1].view }, { binding: 4, resource: this.sampler },
         { binding: 5, resource: this.layers[0].maskView }, { binding: 6, resource: this.layers[1].maskView }, { binding: 7, resource: this.smooth },
         { binding: 8, resource: this.undertow?.view || this.layers[0].view },
-        { binding: 9, resource: this.filmMap?.createView() || this.layers[0].view }] });
+        { binding: 9, resource: this.filmMap?.createView() || this.layers[0].view },
+        { binding: 10, resource: this.shadeFace?.createView() || this.layers[0].view }] });
     }
     this.boundSea = this.undertow;
     this.bindSmooth = smooth;
@@ -1751,6 +1762,19 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       }
       device.queue.writeTexture({texture:this.filmMap},rgba,{bytesPerRow:width*4},[width,height]);
     }
+    const shades = !worldOnly && l.firstPerson && l.shades;
+    const face = shades?.picture;
+    if (face && (face !== this.shadeImage || face.version !== this.shadeVersion)) {
+      const {width,height,rgba} = face;
+      if (!this.shadeFace) {
+        this.shadeFace = device.createTexture({size:[width,height],format:'rgba8unorm',
+          usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.TEXTURE_BINDING});
+        this.bind = null;
+      }
+      device.queue.writeTexture({texture:this.shadeFace},rgba,{bytesPerRow:width*4},[width,height]);
+      this.shadeImage=face;
+      this.shadeVersion=face.version;
+    }
     this.room(sizes, aa > 1 || !!l.smooth);
     this.worldPixels = { far: [this.layers[0].picture.width, this.layers[0].picture.height], middle: [this.layers[1].picture.width, this.layers[1].picture.height], fovea, center: l.detailCenter || [0, 0] }; // 🪡 (what the world was drawn at: view.mjs widens slivers to its pixels)
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
@@ -1765,7 +1789,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
       ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), l.poolTime || 0, ...(l.poolU || [0,0,0]), Number(!!l.blueprint), ...(l.poolF || [0,0,0]), l.radio?.innerRadius || 0, ...(l.poolBounds || [0,0,0,0]), l.spray ? 1/l.spray.width : 0, l.spray ? 1/l.spray.height : 0, Number(glass), Number(glass && !!l.firstPerson), this.undertow ? l.crossing : 0, Number(!l.still), Number(!!l.calmSea), l.flow || 0,
       l.pulse?.[0] || 0, l.pulse?.[1] || 0, l.floaterSun ?? .5, Number(!!core), ...(l.rocketWaves || [0,0,0,0,0,0,0,0]),
-      ...(l.binocular?.skin || [0,0,0,0]), ...(l.binocular?.eyes || [0,0,0,0])])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
+      ...(l.binocular?.skin || [0,0,0,0]), ...(l.binocular?.eyes || [0,0,0,0]),
+      ...(shades?.tint || [0,0,0,0]), ...(shades?.fit || [0,0,0,0]), ...(shades?.wash || [0,0,0,0])])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
     if (glass && l.grain > 0) device.queue.writeBuffer(this.uniform,LENS_BYTES,this.drift.step(l));
     if ((!l.blueprint || l.paperCorner) && deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null;
@@ -1921,6 +1946,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   releaseLayers() {
     this.scene.goo?.buffer.destroy();
     this.filmMap?.destroy();
+    this.shadeFace?.destroy();
     this.undertow?.texture.destroy();
     for (const layer of this.layers) { layer.picture?.destroy(); layer.depth?.destroy(); layer.mask?.destroy(); layer.zoom.destroy(); }
   }

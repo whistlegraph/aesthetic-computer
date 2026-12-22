@@ -18,17 +18,29 @@ function assertGrade(center, corner) {
 try {
   for (const gl of [false, true]) {
     const page = await browser.newPage();
-    await page.route('**/replay-lens-test', route => route.fulfill({ contentType: 'text/html', body: '<canvas></canvas>' }));
-    await page.goto('http://127.0.0.1:' + server.server.address().port + '/replay-lens-test');
+    // Isolate the lens. A synthetic, unlit grey card must reach the
+    // camera at the same level at both distances, before haze and grade.
+    await page.route('**/replay-lens-test?lit=0', route => route.fulfill({ contentType: 'text/html', body: '<canvas></canvas>' }));
+    await page.goto('http://127.0.0.1:' + server.server.address().port + '/replay-lens-test?lit=0');
     await page.evaluate(async gl => {
       const Renderer = gl ? (await import('./lens-host-gl.mjs')).LensScene3DGL : (await import('./lens-host.mjs')).LensScene3D;
       const host = await Renderer.create(document.querySelector('canvas'));
       host.resize(128, 96);
-      window.field = ({ level, time = 1, grain = 0, hud = false, distance = 0, screen = false, firstPerson = true }) => {
+      const { sunglassView } = await import('./sunglass-lens.mjs');
+      const { lensFor } = await import('./sunglasses.mjs');
+      const picture={width:24,height:24,rgba:new Uint8Array(24*24*4),version:0};
+      const shades=sunglassView(lensFor('rose'),picture,[0,0,1],true);
+      window.field = ({ level, time = 1, grain = 0, hud = false, distance = 0, screen = false, firstPerson = true, face, still = false }) => {
         host.beginFrame();
         const v = level / 255;
         const lens = { sx: .75, sy: 1, wide: .6, lens: .8, fovea: .5, over: 2,
-          firstPerson, focus: 6, dof: 1, glaze: 1, grain, time };
+          firstPerson, focus: 6, dof: 1, glaze: 1, grain, time, still };
+        if (face != null) {
+          picture.rgba.fill(face);
+          for (let i=3;i<picture.rgba.length;i+=4) picture.rgba[i]=255;
+          picture.version++;
+          lens.shades=shades;
+        }
         if (hud || distance) {
           const color = hud ? [17/255, 101/255, 192/255] : [v, screen ? v+4 : v, v];
           for (const [i, [x, y]] of [[-1,-1], [1,-1], [0,1]].entries()) {
@@ -79,6 +91,15 @@ try {
     for (let y = 36; y < 60; y++) for (let x = 48; x < 80; x++) codes.add(pixel(shadow, x, y)[0]);
     assert.deepEqual([...codes].sort(), [11,12], 'subtle shadows use both adjacent levels');
     assert.deepEqual([...pixel(await field(16, { hud: true }), 64, 48)], [17,101,192], 'HUD bypasses the lens');
+    const darkFace=await field(135,{face:0}), brightFace=await field(135,{face:255});
+    for (const x of [16,112]) {
+      assert.ok(pixel(brightFace,x,48)[0]>pixel(darkFace,x,48)[0]+40,'both lenses receive the changed reflection');
+    }
+    assert.deepEqual(pixel(darkFace,64,48),pixel(brightFace,64,48),'no reflection over the aim point');
+    assert.deepEqual([...pixel(await field(135,{face:255,hud:true}),64,48)],[17,101,192],'glasses leave HUD colours intact');
+    assert.deepEqual((await field(135,{face:255,firstPerson:false})).data,(await field(135)).data,'a second camera never inherits the glasses');
+    const still={face:255,grain:.04,still:true};
+    assert.deepEqual((await field(135,still)).data,(await field(135,{...still,time:1.41})).data,'still optics in reduced motion');
     const panel = async options => pixel(await field(132, options), 64, 48);
     const near = await panel({ distance: 3 }), far = await panel({ distance: 22 });
     assert.ok(far[0] < near[0] - 5, 'distance reduces midtone contrast across a room');

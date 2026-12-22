@@ -102,6 +102,55 @@ export function portraitFace(px, eyeY, alive, light, hideEyes) {
   };
 }
 
+// A 24-pixel portrait needs a whole pixel on each side of an eye. Keep
+// the two openings distinct even when tall hair brings the eyes closer.
+export function portraitGlasses(px, eyeY, lens) {
+  const tall=eyeY<=10, center=tall?12:13, spread=tall?2:3;
+  const rim=0x151325, half=tall?1:2;
+  px(center-2,eyeY+1,5,1,rim);
+  for(const side of [-1,1]) {
+    const x=center+side*spread, left=x-half, width=2*half+1;
+    px(left-1,eyeY+2,width+2,1,rim);
+    px(left-1,eyeY-1,1,3,rim);
+    px(left+width,eyeY-1,1,3,rim);
+    px(left,eyeY-2,width,1,rim);
+    px(left,eyeY-1,width,3,lens.color,3);
+    px(x+side*half,eyeY+1,1,1,0xffebdc);
+  }
+}
+
+// Reuse the actual head, palette, hair and headphones from the HUD. Add
+// the current expression on the inside of the glasses, without drawing
+// the glasses again. Only send a texture when a pixel changes.
+export function createReflection() {
+  const pixels=new Int32Array(SIDE*SIDE), last=new Int32Array(pixels.length).fill(-2);
+  const image={width:SIDE,height:SIDE,rgba:new Uint8Array(pixels.length*4),version:0};
+  function patch(x,y,w,h,ink) {
+    for(let row=y;row<y+h;row++) {
+      const start=(SIDE-1-row)*SIDE+x;
+      pixels.fill(ink,start,start+w);
+    }
+  }
+  return (sprite,paint)=>{
+    pixels.set(sprite.pixels);
+    paint(portraitFace(patch,sprite.eyeY,true));
+    let changed=false;
+    for(let i=0;i<pixels.length;i++) {
+      const color=pixels[i];
+      if (last[i]===color) continue;
+      changed=true;
+      last[i]=color;
+      const k=i*4;
+      image.rgba[k]=color>>16;
+      image.rgba[k+1]=color>>8;
+      image.rgba[k+2]=color;
+      image.rgba[k+3]=color<0 ? 0 : 255;
+    }
+    if(changed) image.version++;
+    return image;
+  };
+}
+
 // Tint the copy already submitted to this frame. Damage never stains a
 // cached look, even if the first frame for that handle is a death.
 export function portraitTint(scene, first, face, now, still) {

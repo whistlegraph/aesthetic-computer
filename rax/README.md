@@ -289,10 +289,12 @@ Tax is calculated at checkout. Pop costs 8 banked bops and asks you to confirm.
 Buy it once and it stays in your mouth. It disappears from your shop alone.
 
 **Sunglasses** are on the second table on the left, past the Gib T. Pick a
-lens and confirm once to spend 16 banked bops for all five colors. Everyone
-can see the frames. Only your view of the bowl gets the tint. Type `/shades`
-to cycle, `/shades blue` to choose a color or `/shades off` to take them off.
-The shop remembers your purchase and your last choice.
+lens and confirm once to spend 16 banked bops for all five colors. Other
+players can see your eyes through the rose pair. In first person, each
+pair tints the shop and bowl and sharpens what you look at. Turn to catch
+your avatar’s reflection in the glass. The HUD and drone keep their colors.
+Type `/shades` to cycle, `/shades rose` to pick a color or `/shades off` to
+take them off. The shop remembers your purchase and your last choice.
 
 At **Handle colors**, select **Subscribe** or **Get QR** for $8 a month. The [AC support flow](../docs/monthly-handle-colors.md) verifies
 the account on the device that pays and returns to the handle editor. The picture stays in the game.

@@ -4,7 +4,7 @@ import { avatarFace, avatarPaint, avatarParts, createSwathe } from '../../system
 import { model, tint } from '../paint.mjs';
 import { hairStyle } from '../hair.mjs';
 import { popOnFace } from '../pop.mjs';
-import { createPortraits, portraitFace, portraitMesh, portraitTint } from '../portrait.mjs';
+import { createPortraits, createReflection, portraitFace, portraitMesh, portraitTint } from '../portrait.mjs';
 
 const parts = avatarParts(), swathe = createSwathe(tint);
 function fighter(...inks) {
@@ -14,6 +14,28 @@ function fighter(...inks) {
     torso:part(parts.torso, paint.torsoInk), upperArm:part(parts.upperArm, paint.armInk)};
 }
 const pink = fighter(0xff6699, 0xfeccee), blue = fighter(0x44bbff, 0x2233aa);
+
+test('reflection tracks blinks, colour changes and candy without changing the portrait cache', () => {
+  const sprite=createPortraits(hairStyle), reflect=createReflection();
+  const head=sprite('jeffrey',pink), saved=head.pixels.slice();
+  const paint=rect=>avatarFace(rect,0,0,.07,'smile',false);
+  const image=reflect(head,paint), open=image.rgba.slice();
+  assert.equal(image.version,1);
+  assert.equal(image.width*image.height*4,open.length);
+  assert.equal(reflect(head,paint),image);
+  assert.equal(image.version,1);
+  reflect(head,rect=>avatarFace(rect,0,0,.012,'smile',false));
+  assert.equal(image.version,2);
+  assert.notDeepEqual(image.rgba,open);
+  reflect(head,rect=>{paint(rect);popOnFace(rect);});
+  assert.equal(image.version,3);
+  assert.notDeepEqual(image.rgba,open);
+  reflect(sprite('jeffrey',blue),paint);
+  assert.equal(image.version,4);
+  assert.notDeepEqual(image.rgba,open);
+  assert.deepEqual(head.pixels,saved);
+  assert.deepEqual(reflect(head,paint).rgba,open);
+});
 
 test('the portrait follows the handle, palette and headphones across seat changes', () => {
   const portrait = createPortraits(hairStyle);

@@ -3,7 +3,7 @@
 import { placement, proof } from './gib-t-product.mjs';
 import { model, tint } from './paint.mjs';
 import { drawPop } from './pop.mjs';
-import { drawSunglasses, lenses } from './sunglasses.mjs';
+import { drawSunglasses, lenses, paneRect } from './sunglasses.mjs';
 import { drawHandle, gibHandle } from './gib-handle.mjs';
 
 function stand(box,h,w=.31) {
@@ -188,7 +188,8 @@ function colorStand({box,rect},handle) {
 
 // A stepped optician's stand. The front of each frame faces the entrance,
 // with the temples folded back over a pair of bright metal pegs.
-function sunglassesStand({box,rect}) {
+function sunglassesStand(mesh) {
+  const {box}=mesh, rect=paneRect(mesh);
   const metal=0xb9ccd6, edge=0x758899, rim=0x151325;
   box(0,.034,.035,1.34,.068,.49,rim,0x303851,0x485670);
   box(0,.046,-.212,1.24,.013,.006,0x82ffdb);
@@ -199,9 +200,9 @@ function sunglassesStand({box,rect}) {
     const [x,y,z]=positions[i], u=i ? .014 : .021;
     box(x,y+.01,(z+.16)/2,.04,.036,.16-z,metal,edge);
     for(const sign of [-1,1]) box(x+sign*21*u,y+5*u,z+.135,u*2,u*2,.27,rim,0x46455a);
-    drawSunglasses((a,b,w,h,ink,layer)=>{
+    drawSunglasses((a,b,w,h,ink,layer,coverage)=>{
       if(!layer) box(x-(a+w/2)*u,y+(b+h/2)*u,z,w*u,h*u,.032,ink,0x323446,0x42475d);
-      else rect(x-(a+w)*u,y+b*u,z-.016-.003*layer,w*u,h*u,ink);
+      else rect(x-(a+w)*u,y+b*u,z-.016-.003*layer,w*u,h*u,ink,coverage);
     },lens);
   });
 }
