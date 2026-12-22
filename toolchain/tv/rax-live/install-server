@@ -1,0 +1,62 @@
+#!/bin/bash
+# Stage code only. The relay's systemd configuration, keys, venv and active
+# studio are independent of this installation. Never copy the working tree.
+set -euo pipefail
+umask 077
+cd "$(dirname "$(readlink -f "$0")")/../../.."
+p=toolchain/tv/rax-live
+files=(shared/filter.mjs rax/{spectator-state,spectator-models,spectator-scene,guest-eye,bowl-surface,flagstones,skate-bowl,tiktok-chat,film/camera,wasm/project}.mjs rax/wasm/project.wasm
+  "$p"/{rax-tv-server,studio.py,relay.py,simulcast.py,studio-rehearse.py,studio-info.json,gpu-setup}
+  "$p"/{camera,follow,station,soundtrack,full-client,gpu,studio,wall/layout}.mjs
+  "$p"/gpu-{worker,browser,camera,droplet,show}.mjs
+  "$p"/live-{audio,call,chant,chat,director,overlay,pickup,presence,recovery,shop,shot,sign,status,tide,timing,tour,voice}.mjs
+  "$p"/studio-{audience,bridge,chat,control,info,instagram,instagram-chat,listeners,picture,server,twitch,vps,wall,youtube}.mjs)
+for file in "${files[@]}"; do [[ -f "$file" && ! -L "$file" ]] || exit 1;done
+# Refuse to replace anything outside this command's own private releases.
+remote=$(cat <<'REMOTE'
+set -euo pipefail
+umask 077
+base="$HOME/.local/share/rax-live-operator"
+exe="$HOME/.local/bin/rax-tv-server"
+mkdir -m700 -p "$base" "$HOME/.local/bin"
+if [[ -e "$exe" || -L "$exe" ]]; then
+  [[ -L "$exe" && "$(readlink "$exe")" == "$base"/release.*/toolchain/tv/rax-live/rax-tv-server ]] || exit 1
+fi
+release="$(mktemp -d "$base/release.XXXXXXXX")"
+trap 'rm -rf -- "$release"' EXIT
+tar -xf - -C "$release"
+cd "$release"
+ln -s "$HOME/aesthetic-computer/node_modules" node_modules
+cd toolchain/tv/rax-live
+test -x "$HOME/rax-live/toolchain/tv/rax-live/.venv/bin/python"
+node --input-type=module -e 'import "./studio-server.mjs";import {relayArchive} from "./gpu.mjs";await relayArchive()'
+./rax-tv-server status >/dev/null
+ln -s "$PWD/rax-tv-server" "$release/link"
+mv -T "$release/link" "$exe"
+trap - EXIT
+echo "Server operator installed. No show started."
+REMOTE
+)
+tar -cf - -- "${files[@]}" | ssh -T -oBatchMode=yes -oForwardAgent=no -oClearAllForwardings=yes -oConnectTimeout=8 \
+  jasellite "bash -c '${remote//\'/\'\\\'\'}'"
+
+# Keep a tested seat release beside the relay release. The normal rax-tv
+# command remains in place, including any local camera customizations.
+seat="$HOME/.local/share/rax-live-seat"
+mkdir -m700 -p "$seat"
+if [[ -e "$seat/current" || -L "$seat/current" ]]; then
+  [[ -L "$seat/current" && "$(readlink "$seat/current")" == "$seat"/release.* ]] || exit 1
+fi
+release="$(mktemp -d "$seat/release.XXXXXXXX")"
+trap 'rm -rf -- "$release"' EXIT
+seat_files=("$p"/{rax-tv,server-run,gpu-once.mjs,studio-seat.mjs,studio-tiktok.mjs})
+for file in "${seat_files[@]}"; do [[ -f "$file" && ! -L "$file" ]] || exit 1; done
+tar -cf - -- "${files[@]}" "${seat_files[@]}" | tar -xf - -C "$release"
+ln -s "$HOME/aesthetic-computer/node_modules" "$release/node_modules"
+cd "$release/$p"
+node --input-type=module -e 'import "./studio-seat.mjs";import "./studio-tiktok.mjs";import {relayArchive} from "./gpu.mjs";await relayArchive()'
+bash -n ./server-run
+ln -s "$release" "$release/link"
+mv -T "$release/link" "$seat/current"
+trap - EXIT
+echo "Timed GPU shows on this seat now use the server operator."

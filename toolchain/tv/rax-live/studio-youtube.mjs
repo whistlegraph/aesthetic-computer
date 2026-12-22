@@ -47,6 +47,31 @@ export async function myChannel(api) {
   return ch.id;
 }
 
+// A saved key can already be bound to an unrelated auto-start broadcast.
+// For a new server show, leave those bindings alone. No write on preflight.
+export async function availableChannel(api) {
+  const channelId=await myChannel(api);
+  const active=await api("liveBroadcasts",{part:"id",broadcastStatus:"active",broadcastType:"all"});
+  if (!channelId || active.nextPageToken || active.items?.length!==0)
+    throw Error("YouTube channel busy or unavailable");
+  return channelId;
+}
+
+export async function singleInput(api,channelId,title) {
+  if (!channelId || channelId!==await availableChannel(api)) throw Error("YouTube account changed");
+  const item=await api("liveStreams",{part:"id,snippet,cdn,status,contentDetails"},"POST",{
+    snippet:{title:title+" "+new Date().toISOString()},
+    cdn:{ingestionType:"rtmp",frameRate:"30fps",resolution:"720p"},
+    contentDetails:{isReusable:false}});
+  const {rtmpsIngestionAddress:server,streamName:key}=item?.cdn?.ingestionInfo ?? {};
+  if (!item?.id || item.snippet?.channelId!==channelId || item.contentDetails?.isReusable!==false ||
+      !["ready","inactive","created"].includes(item.status?.streamStatus) ||
+      !/^rtmps:\/\/[ab]\.rtmps\.youtube\.com(?::443)?\/live2\/?$/.test(server) ||
+      typeof key!=="string" || !/^[\w-]{10,160}$/.test(key))
+    throw Error("Invalid single-use YouTube input");
+  return {streamId:item.id, input:[server,key]};
+}
+
 export async function dedicatedStream(api,relayKeyDigest) {
   const [streams,active,upcoming]=await Promise.all([
     api("liveStreams",{mine:true,part:"snippet,cdn,status,contentDetails",maxResults:50}),

@@ -98,7 +98,7 @@ export function parseQuality(text, now=Date.now()) {
 async function statusReport() {
   const raw = await readFile(showPath,"utf8").catch(e=>{if(e.code!=="ENOENT")throw e;});
   const show = raw && JSON.parse(raw);
-  const running = await unit(show?.studio?"rax-tv-studio":show?.presence?"rax-tv-follow":"rax-tv-remote","ActiveState").catch(()=>null);
+  const running = await unit(show?.server?"rax-tv-server-seat":show?.studio?"rax-tv-studio":show?.presence?"rax-tv-follow":"rax-tv-remote","ActiveState").catch(()=>null);
   if (!raw) {
     if (["active","activating","deactivating"].includes(running))
       return {phase:running==="deactivating" ? "releasing" : "starting"};
@@ -240,9 +240,10 @@ export async function recover(studio) {
 
 // One acquisition path for timed shows and presence. The latter carries
 // only lease state and health over its control pipe. Media stays remote.
-export function remoteSession({presence=false,studio}={}) {
+export function remoteSession({presence=false,studio,deferLaunch=false}={}) {
   const session=studioSession(studio);
-  if (session && presence) throw Error("Conflicting camera modes");
+  if (session && presence || deferLaunch && !session) throw Error("Conflicting camera modes");
+  let launch;
   const name = "rax-tv-"+randomBytes(12).toString("hex"), dir = folder(name);
   const lease = dropletLease();
   const orderName = machineName(name);
@@ -255,7 +256,7 @@ export function remoteSession({presence=false,studio}={}) {
     const [team,rate] = await Promise.all([account(doctl),checkPlan()]);
     signal.throwIfAborted();
     await mkdir(state,{mode:0o700,recursive:true});
-    const record = {name,team,until:manual ? null : until,...(manual && {manual:true}),orderName,presence,studio};
+    const record = {name,team,until:manual ? null : until,...(manual && {manual:true}),...(deferLaunch && {server:true}),orderName,presence,studio};
     await writeFile(showPath,JSON.stringify(record),{mode:0o600,flag:"wx",flush:true});
     owner = record;
     log("preparing relay at $"+rate+"/h");
@@ -274,6 +275,9 @@ export function remoteSession({presence=false,studio}={}) {
         --setenv=RAX_TV_ON_RELAY=1 --setenv=RAX_TV_CHAT=${session || process.env.RAX_TV_CHAT==="off"?"off":"incoming"} --setenv=PATH \\
         --setenv=RAX_TV_DENSITY=${!session && process.env.RAX_TV_DENSITY==="auto"?"auto":"720"} \\
         /usr/bin/flock -n -F "$HOME/.local/state/rax-tv/remote.lock" "$(command -v node)" gpu-show.mjs ${id} ${address} ${key} ${until}${session?" --studio "+studio:presence?" --presence":""}`;
+    // A server show binds a new YouTube event between provisioning and
+    // camera startup. Keep that API latency outside the short go window.
+    if (deferLaunch) {launch=()=>remote(command);return;}
     if (!presence) return remote(command);
     // All variable arguments above are generated names, IDs, validated
     // IPv4 addresses or a fixed set of options. No credentials are passed.
@@ -285,6 +289,13 @@ export function remoteSession({presence=false,studio}={}) {
     elif [[ -f phase ]]; then cat phase; else echo starting; fi`,8000);
   async function waitReady(signal) {
     if (!session || !owner || !acquired || ready) throw Error("No pending studio camera");
+    signal.throwIfAborted();
+    if (launch) {
+      if (Date.now()>=owner.until) throw Error("Show ended");
+      const start=launch;
+      launch=null;
+      await start();
+    }
     const end=Math.min(owner.manual ? Infinity : owner.until,Date.now()+360000);
     let last, heard=Date.now();
     while (Date.now()<end) {

@@ -17,7 +17,7 @@ export { streamInfo } from "./studio-info.mjs";
 import { publicSession } from "./live-status.mjs";
 import { studioChat } from "./studio-chat.mjs";
 import { audienceState, studioAudience } from "./studio-audience.mjs";
-import { youtubeApi, videoLink, myChannel, dedicatedStream, createShow,
+import { youtubeApi, videoLink, myChannel, availableChannel, singleInput, dedicatedStream, createShow,
   showStatus, transition, retireUpcoming } from "./studio-youtube.mjs";
 
 const folder = join(homedir(),".local/state/rax-tv");
@@ -41,6 +41,7 @@ async function desktop(task,show) {
 // A saved-input show has no creator dashboards open. Its two TikTok clicks
 // come from a headless browser on the signed-in LIVE Center profile.
 async function center(task,show) {
+  if (operator) return operator.ask("center-"+task,show.tiktok);
   const {stdout}=await exec(process.execPath,["studio-tiktok.mjs",task],{
     env:{...process.env,RAX_TV_DASHBOARD:JSON.stringify({title:show.brand.title})},
     signal:task==="publish" ? stop.signal : undefined, timeout:task==="publish" ? 110000 : 60000});
@@ -49,7 +50,9 @@ async function center(task,show) {
 const active = name => cmd("systemctl",["--user","is-active",name]).then(v=>v==="active",()=>false);
 const remote = async (script,input,timeout=15000) => {
   const shell = "bash -c '" + script.replaceAll("'", "'\\''") + "'";
-  const job=exec("ssh",["-T","-oBatchMode=yes","-oForwardAgent=no","-oClearAllForwardings=yes","-oConnectTimeout=8","jasellite",shell],{timeout});
+  const job=process.env.RAX_TV_ON_RELAY==="1"
+    ? exec("/bin/bash",["-ec",script],{cwd:homedir(),timeout})
+    : exec("ssh",["-T","-oBatchMode=yes","-oForwardAgent=no","-oClearAllForwardings=yes","-oConnectTimeout=8","jasellite",shell],{timeout});
   job.child.stdin.on("error",()=>{});
   job.child.stdin.end(input);
   return (await job).stdout.trim();
@@ -61,7 +64,10 @@ function directory(id) {
 }
 const at = (id,code) => remote("cd "+directory(id)+" && "+code);
 const relayHealth = async id=>JSON.parse(await at(id,"cat health"));
-const api = youtubeApi();
+const once = process.env.RAX_TV_YOUTUBE_ONCE==="1";
+// A server run receives a narrow set of calls over the operator's SSH
+// connection. Local runs continue to use their own accounts directly.
+let operator, api = youtubeApi();
 const stop = new AbortController();
 // TikTok can hold a saved input at a ready preview until LIVE Center confirms.
 const tiktokWait = ms => Math.min(ms, Number(process.env.RAX_TV_TIKTOK_WAIT_MS) || ms);
@@ -169,11 +175,11 @@ async function status() {
   const show=await loadShow();
   const [health,youtube,tiktok,twitch] = await Promise.all([
     relayHealth(show.session).catch(()=>null),
-    show.event?showStatus(api,show.event).catch(()=>null):null,
+    show.event && !show.server ? showStatus(api,show.event).catch(()=>null) : null,
     publicSession().then(s=>s?show.tiktok===s:false,()=>null),
     show.saved ? null : desktop("twitch-status",show).then(s=>s==="live" ? true : s==="offline" ? false : null,()=>null)]);
   const outputs=show.instagram ? allTargets : targets;
-  const running=await active("rax-tv-studio");
+  const running=await active(process.env.RAX_TV_ON_RELAY==="1" ? "rax-tv-server" : "rax-tv-studio");
   const viewers=running && show.published ? await readFile(viewerFile(show),"utf8")
     .then(JSON.parse).then(row=>currentViewers(row)).catch(()=>null) : null;
   if (viewers && tiktok===false) delete viewers.tiktok;
@@ -191,7 +197,9 @@ async function status() {
 // A show without YouTube never asks its API for anything.
 async function check(skip=false) {
   const verified={};
-  if (!skip) {
+  if (operator) verified.channelId=await operator.ask("channel");
+  else if (!skip && once) verified.channelId=await availableChannel(api);
+  else if (!skip) {
     verified.channelId=await myChannel(api);
     const digest=await remote("python3 -c 'import hashlib,json,pathlib;print(hashlib.sha256(json.loads((pathlib.Path.home()/\".config/rax-live/youtube-whistlegraph-rax.json\").read_text())[1].encode()).hexdigest())'");
     verified.streamId=await dedicatedStream(api,digest);
@@ -224,27 +232,41 @@ async function prepare(show) {
     " && cd chat && echo '{}' > package.json && npm install --prefer-offline --no-fund --no-audit --no-save --ignore-scripts playwright-core@1.60.0 >/dev/null"),archive,60000);
   if (show.saved) await at(show.session,"touch saved-inputs");
   else await desktop("prepare",show);
-  if (show.youtube===false) await at(show.session,"touch no-youtube");
+  // Stage without a YouTube destination until rental succeeds. Never
+  // fall back to the reusable destination on a single-input show.
+  if (show.youtube===false || once) await at(show.session,"touch no-youtube");
   if (show.instagram) await at(show.session,"touch instagram.enabled");
   const ready=await at(show.session,"~/rax-live/toolchain/tv/rax-live/.venv/bin/python -B studio.py check");
-  verifyInputs(ready,show.youtube===false);
+  verifyInputs(ready,show.youtube===false || once);
 }
 
-async function endYoutube(show) {
+async function installInput(show,channelId) {
+  const {streamId,input}=operator ? await operator.ask("input") : await singleInput(api,channelId,show.brand.title);
+  const result=await remote("set -eCu; umask 077; cd "+directory(show.session)+
+    "; test -f no-youtube && test ! -e stop && test ! -e tiktok.go || exit 1"+
+    "; cat >youtube.json; touch youtube.once; rm no-youtube"+
+    "; ~/rax-live/toolchain/tv/rax-live/.venv/bin/python -B studio.py check",
+    JSON.stringify(input));
+  verifyInputs(result);
+  return streamId;
+}
+
+export async function endYoutube(show,client=api) {
+  if (operator) return operator.ask("end",show.event?.id);
   if (!show.event) return;
-  if (await myChannel(api)!==show.event.channelId) throw Error("Wrong channel");
-  if (!show.published && await retireUpcoming(api,show.event)) return;
-  let phase=await showStatus(api,show.event);
+  if (await myChannel(client)!==show.event.channelId) throw Error("Wrong channel");
+  if (!show.published && await retireUpcoming(client,show.event)) return;
+  let phase=await showStatus(client,show.event);
   if (phase==="liveStarting") {
     phase=await waitFor(async()=>{
-      const current=await showStatus(api,show.event);
+      const current=await showStatus(client,show.event);
       return current!=="liveStarting" && current;
     },20000,null);
   }
   if (phase==="complete") return;
   if (phase!=="live") throw Error("Check YouTube");
-  await transition(api,show.event,"complete");
-  await waitFor(async()=>await showStatus(api,show.event)==="complete",30000,null);
+  await transition(client,show.event,"complete");
+  await waitFor(async()=>await showStatus(client,show.event)==="complete",30000,null);
 }
 // End the events an earlier show had to leave open. Keep the ones that still refuse.
 async function endParked() {
@@ -271,7 +293,7 @@ async function endTikTok(show) {
 }
 
 async function finishChannels(show,camera,instagramTask) {
-  if (!show.event && await exists(eventFile)) show.event=JSON.parse(await readFile(eventFile,"utf8"));
+  if (!operator && !show.event && await exists(eventFile)) show.event=JSON.parse(await readFile(eventFile,"utf8"));
   if ((show.event || show.youtube===false) && !show.tiktok && show.requestedTikTok &&
       Date.now()-show.requestedTikTok<45000 &&
       (show.saved || await desktop("status",show).catch(()=>"")==="LIVE"))
@@ -293,7 +315,7 @@ async function finishChannels(show,camera,instagramTask) {
   const unknown=show.requestedTikTok && !show.tiktok &&
     await publicSession().then(value=>value!==null,()=>true);
   const localDone=await remote("test ! -e "+directory(show.session)+
-    " || (cd "+directory(show.session)+" && rm -f twitch.json tiktok/key.json instagram.tmp instagram.go)").then(()=>true,()=>false);
+    " || (cd "+directory(show.session)+" && rm -f twitch.json tiktok/key.json instagram.tmp instagram.go youtube.json)").then(()=>true,()=>false);
   if (yt.status!=="fulfilled" || tt.status!=="fulfilled" || ig.status!=="fulfilled" || !localDone || unknown) {
     console.error(JSON.stringify({youtube:yt.status,tiktok:tt.status,instagram:ig.status,relaySecretsRemoved:localDone}));
     const error=Error("Cleanup pending");
@@ -306,17 +328,17 @@ async function finish(show,camera,gpu,instagramTask) {
   // journals until the camera and the channels have finished separately.
   const stopCamera=async()=>{
     if (show.mode==="vps") return remote(stopVps(show.session));
-    if (show.mode!=="gpu") return;
+    if (show.mode!=="gpu" || (operator && !gpu)) return;
     if (gpu) return gpu.release();
     const {recover}=await import("./gpu-once.mjs");
     return recover(show.session);
   };
   const [source,channels]=await Promise.allSettled([stopCamera(),finishChannels(show,camera,instagramTask)]);
   for (const suffix of ["",".tmp"]) await unlink(viewerFile(show)+suffix).catch(()=>{});
-  if (source.status!=="fulfilled") console.error("Camera cleanup pending. Run rax-tv studio-stop.");
+  if (source.status!=="fulfilled") console.error("Camera cleanup pending. Run rax-tv "+(operator?"server stop":"studio-stop")+".");
   // The camera, TikTok and the relay are closed and only YouTube refused.
   // Keep its event alone, so one channel's trouble does not hold the others.
-  if (source.status==="fulfilled" && channels.status==="rejected" && channels.reason?.youtubeOnly && show.event) {
+  if (!operator && source.status==="fulfilled" && channels.status==="rejected" && channels.reason?.youtubeOnly && show.event) {
     await savePending([...await parked(),{event:show.event,published:show.published===true}]);
     await removeShow(show);
     console.error("YouTube did not end. Everything else is closed. Run rax-tv studio-stop --youtube to end it.");
@@ -328,7 +350,7 @@ async function finish(show,camera,gpu,instagramTask) {
 async function removeShow(show) {
   const dir=directory(show.session);
   await remote("test ! -e "+dir+" || (test ! -L "+dir+" && rm -rf -- "+dir+")");
-  if (await exists(eventFile)) await unlink(eventFile);
+  if (!operator && await exists(eventFile)) await unlink(eventFile);
   await unlink(file);
 }
 async function publish(minutes,profilePath,option) {
@@ -341,8 +363,8 @@ async function publish(minutes,profilePath,option) {
   const timer=manual ? null : setTimeout(()=>stop.abort(),minutes*60000).unref();
   const halt=()=>stop.abort();
   for (const event of ["SIGINT","SIGTERM","SIGHUP"]) process.once(event,halt);
-  const show={mode,saved,session:randomBytes(10).toString("hex"),until:manual ? null : until,
-    ...(manual && {manual:true}),...(skip && {youtube:false}),brand:await loadBrand(),
+  const show={mode,saved,...(operator && {server:true}),session:randomBytes(10).toString("hex"),until:manual ? null : until,
+    ...(manual && {manual:true}),...(skip && {youtube:false}),brand:operator?.brand ?? await loadBrand(),
     invocation:process.env.INVOCATION_ID};
   let camera,chat,gpu,audience,instagramTask,instagramClient,tiktokPending=false;
   const instagramMode=process.env.RAX_TV_INSTAGRAM;
@@ -356,6 +378,9 @@ async function publish(minutes,profilePath,option) {
   const validate=()=>{if(stop.signal.aborted || Date.now()+5000>=until)throw Error("Show ended");};
   const verified=await check(skip);
   validate();
+  // Journal the random session on both hosts before opening any input.
+  if (operator) await operator.ask("reserve",show.session);
+  validate();
   await save(show);
   try {
     if (profilePath) {
@@ -366,18 +391,30 @@ async function publish(minutes,profilePath,option) {
     await prepare(show);
     validate();
     if (mode==="gpu") {
-      const {remoteSession}=await import("./gpu-once.mjs");
-      gpu=remoteSession({studio:show.session});
+      if (operator) gpu=operator.camera(show.session);
+      else {
+        const {remoteSession}=await import("./gpu-once.mjs");
+        gpu=remoteSession({studio:show.session});
+      }
       await gpu.acquire({signal:stop.signal,until:manual ? untilCut : until});
       validate();
     }
+    // After its first video packet the relay waits only 15 seconds for
+    // go. Let the server bind the event during GPU warmup, before that
+    // first packet. A local single-input trial can still wait for ready.
+    if (gpu && once && !operator) await gpu.waitReady(stop.signal);
     // YouTube schedules a public event with automatic start disabled.
     if (!skip) {
-      show.event=await createShow(api,eventFile,{...show.brand,...verified});
+      if (once) {
+        validate();
+        verified.streamId=await installInput(show,verified.channelId);
+        validate();
+      }
+      show.event=operator ? await operator.ask("event") : await createShow(api,eventFile,{...show.brand,...verified});
       await save(show);
       validate();
     }
-    if (gpu) await gpu.waitReady(stop.signal);
+    if (gpu && (!once || operator)) await gpu.waitReady(stop.signal);
     if (saved) {
       if (await publicSession()) throw Error("Another TikTok LIVE is already in progress");
       show.requestedTikTok=Date.now();
@@ -418,7 +455,10 @@ async function publish(minutes,profilePath,option) {
       await save(show);
       // TikTok alone needs a person or a signed-in browser. Never hold the
       // other two channels for it. It can join whenever Go LIVE is pressed.
-      if (show.tiktok) await at(show.session,"touch tiktok.public");
+      if (show.tiktok) {
+        if (operator) await operator.ask("room",show.tiktok);
+        await at(show.session,"touch tiktok.public");
+      }
       else {
         tiktokPending=true;
         console.log("TikTok is still at its preview. Going live on "+(skip ? "Twitch" : "YouTube and Twitch")+". Press Go LIVE in LIVE Center at any time to add TikTok.");
@@ -426,20 +466,29 @@ async function publish(minutes,profilePath,option) {
       validate();
     }
     if (!skip) {
-      await waitFor(async()=>["live","liveStarting"].includes(await transition(api,show.event,"live")),50000);
+      const start=()=>operator ? operator.ask("live",show.event.id) : transition(api,show.event,"live");
+      await waitFor(async()=>["live","liveStarting"].includes(await start()),50000);
       validate();
       await waitFor(async()=>await showStatus(api,show.event)==="live",30000);
     }
     show.published=true;
     await save(show);
     validate();
+    if (operator?.twitch) {
+      await operator.twitch.update(show.brand);
+      validate();
+    }
     await at(show.session,"touch twitch.go");
     if (!skip) await at(show.session,"touch youtube.public");
     await waitFor(async()=>receiving(await relayHealth(show.session),"twitch",Date.now(),mode),25000);
     if (!saved && await desktop("twitch-live",show).catch(()=>"") === "live") {
       show.twitchConfirmedAt=new Date().toISOString();
       await at(show.session,"touch twitch.public");
-    } else console.warn("Twitch received packets. Check its public player.");
+    } else if (operator?.twitch && await operator.twitch.sample().catch(()=>null)) {
+      show.twitchConfirmedAt=new Date().toISOString();
+      await save(show);
+      await at(show.session,"touch twitch.public");
+    } else console.warn("Twitch received packets. Waiting for public confirmation.");
     validate();
     if (!saved) {
       if (await publicSession()) throw Error("Another TikTok LIVE is already in progress");
@@ -463,7 +512,12 @@ async function publish(minutes,profilePath,option) {
       .catch(()=>{chatState="lost";console.warn("Studio chat unavailable");});
     const counts=audienceState();
     audience=studioAudience({show,api,signal:stop.signal,state:counts,chat:()=>chatState,
-      onTwitch:show.twitchConfirmedAt ? undefined : ()=>at(show.session,"touch twitch.public")})
+      ...(operator?.twitch && {twitch:operator.twitch.sample}),
+      onTwitch:show.twitchConfirmedAt ? undefined : async()=>{
+        show.twitchConfirmedAt=new Date().toISOString();
+        await save(show);
+        await at(show.session,"touch twitch.public");
+      }})
       .catch(()=>console.warn("Audience unavailable"));
     if (show.instagram) {
       const {runInstagram}=await import("./studio-instagram.mjs");
@@ -483,6 +537,7 @@ async function publish(minutes,profilePath,option) {
           tiktokPending=false;
           show.tiktok=session;
           await save(show);
+          if (operator) await operator.ask("room",session);
           await at(show.session,"touch tiktok.public");
           console.log("TikTok joined the show");
         }
@@ -500,7 +555,14 @@ async function publish(minutes,profilePath,option) {
     finally {await Promise.all([chat,audience]);}
   }
 }
-async function main(args) {
+export async function main(args,seat) {
+  if (seat) {
+    if (!once || process.env.RAX_TV_ON_RELAY!=="1" || skipsYoutube())
+      throw Error("Expected a server session");
+    operator=seat;
+    api=seat.read;
+    seat.signal.addEventListener("abort",()=>stop.abort(),{once:true});
+  }
   process.umask(0o077);
   await mkdir(folder,{recursive:true,mode:0o700});
   if (args.length===1 && args[0]==="status") console.log(JSON.stringify(await status()));
@@ -510,7 +572,7 @@ async function main(args) {
     console.log(result);
   } else if (args.length===1 && args[0]==="inputs") {
     const skip=skipsYoutube();
-    verifyInputs(await privateCheck(remote,{skip}),skip);
+    verifyInputs(await privateCheck(remote,{skip:skip || once}),skip || once);
   } else if (args.length===1 && args[0]==="youtube-pending") await endParked();
   else if (args[0]==="check" && (args.length===1 || (args.length===2 && ["--station","--gpu","--saved-inputs"].includes(args[1])))) {
     await loadBrand();
@@ -522,15 +584,26 @@ async function main(args) {
       if (args[1]==="--gpu") {
         const {checkPlan}=await import("./gpu-droplet.mjs");
         const {relayArchive}=await import("./gpu.mjs");
-        const [rate]=await Promise.all([checkPlan(),relayArchive()]);
+        const [rate]=await Promise.all([operator ? operator.ask("plan") : checkPlan(),relayArchive()]);
         console.log("GPU plan available at $"+rate+"/h. No rental started.");
       }
-      verifyInputs(await privateCheck(remote,{vps:args[1]==="--station",skip}),skip);
-      console.log((skip ? "Twitch and TikTok inputs" : "All three inputs")+" configured. No broadcast started.");
+      verifyInputs(await privateCheck(remote,{vps:args[1]==="--station",skip:skip || once}),skip || once);
+      console.log((skip || once ? "Twitch and TikTok inputs" : "All three inputs")+" configured. No broadcast started.");
+      if (!skip && once) console.log("A new YouTube input will be bound during camera setup.");
     } else console.log("YouTube and relay ready. Twitch and TikTok need signed-in Chrome.");
-  } else if (args.length===1 && ["cleanup","cleanup-worker"].includes(args[0])) {
+  } else if (args.length===2 && args[0]==="server-recover" && seat && studioSession(args[1])) {
+    // Called with the relay operator lock and a cleanup-only seat. Recovery
+    // cannot adopt a local show, a new session or another host's event.
+    if (!await exists(file)) return;
+    const show=await loadShow();
+    if (show.server!==true || show.mode!=="gpu" || show.session!==args[1] ||
+        await active("rax-tv-server")) throw Error("Unrelated or active studio");
+    await finish(show);
+  }
+  else if (args.length===1 && ["cleanup","cleanup-worker"].includes(args[0])) {
     if (await exists(file)) {
       const show=await loadShow();
+      if (show.server) throw Error("Use the server operator for this show");
       if (args[0]==="cleanup-worker") {
         if (show.mode!=="gpu" || !/^[0-9a-f]{32}$/.test(show.invocation) ||
             show.invocation!==process.env.INVOCATION_ID) throw Error("Unrelated worker");

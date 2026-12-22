@@ -1,0 +1,52 @@
+#!/bin/bash
+# Keep the lease releasable even if the terminal exits or the SSH pipe breaks.
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+state="$HOME/.local/state/rax-tv"
+umask 077
+case "$1" in
+  status)
+    [[ $# == 1 ]] || exit 2
+    exec node studio-seat.mjs status ;;
+  rehearse|inputs|instagram-check)
+    [[ $# == 1 ]] || exit 2
+    exec ssh -T -oBatchMode=yes -oForwardAgent=no -oClearAllForwardings=yes -oConnectTimeout=8 jasellite "~/.local/bin/rax-tv-server $1" ;;
+  check)
+    exec node studio-seat.mjs "$@" ;;
+  stop)
+    [[ $# == 1 ]] || exit 2
+    node studio-seat.mjs stop || echo "Relay unavailable. Checking the local lease." >&2
+    if systemctl --user is-active --quiet rax-tv-server-seat; then systemctl --user stop rax-tv-server-seat; fi
+    mkdir -m 700 -p "$state"
+    exec flock -n -F "$state/operator.lock" node studio-seat.mjs cleanup ;;
+  --publish)
+    [[ ( $# == 3 || ( $# == 4 && $4 == --instagram ) ) &&
+       $2 =~ ^[1-9][0-9]{0,2}m$ && $3 == --rent-gpu ]] || exit 2
+    minutes="${2%m}"
+    ((minutes>=3 && minutes<=120)) || exit 2
+    mkdir -p -m 700 "$state"
+    exec systemd-run --user --collect --unit=rax-tv-server-seat --working-directory="$PWD" \
+      --property=RuntimeMaxSec="$((minutes*60+150))s" --property=TimeoutStopSec=360s \
+      --property=KillMode=mixed --property=Restart=no --property=UMask=0077 \
+      --setenv=PATH --setenv=SSH_AUTH_SOCK --setenv=RAX_TV_YOUTUBE_DIR --setenv=RAX_TV_INFO \
+      --setenv=RAX_TV_TIKTOK_PROFILE --setenv=RAX_TV_GPU --setenv=RAX_TV_PLAY_LINK \
+      "$(command -v flock)" -n -F "$state/operator.lock" /bin/bash "$PWD/server-run" worker "$@" ;;
+  worker)
+    shift
+    node studio-seat.mjs "$@" &
+    pid=$!
+    finish(){
+      trap '' TERM HUP INT
+      kill -TERM "$pid" 2>/dev/null || :
+      wait "$pid" || :
+      node studio-seat.mjs cleanup
+      exit
+    }
+    trap finish TERM HUP INT
+    result=0
+    wait "$pid" || result=$?
+    trap '' TERM HUP INT
+    node studio-seat.mjs cleanup
+    exit "$result" ;;
+  *) exit 2 ;;
+esac

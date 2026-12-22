@@ -17,6 +17,11 @@ check_relay() {
   relay_command 'cd ~/rax-live/toolchain/tv/rax-live && .venv/bin/python relay.py check && ! systemctl --user is-active --quiet rax-live && ! pgrep -f "^[.]venv/bin/python relay[.]py live"'
 }
 require_no_remote() {
+  if [[ -e "$state/server-job.json" || -e "$state/server-event.json" ]] ||
+      systemctl --user is-active --quiet rax-tv-server-seat; then
+    echo "Check rax-tv server status before starting another camera" >&2
+    exit 1
+  fi
   if [[ -e "$state/studio.json" || -e "$state/studio-event.json" ]] || systemctl --user is-active --quiet rax-tv-studio; then
     echo "Check rax-tv studio-status before starting another camera" >&2
     exit 1
@@ -35,7 +40,37 @@ vps_renamed() {
     exit 2
   }
 }
+# Installing the private server operator opts this seat into timed GPU
+# shows on the relay. Keep the other modes and their account setup intact.
+runner="$HOME/.local/share/rax-live-seat/current/toolchain/tv/rax-live/server-run"
+if [[ -x "$runner" && -z ${RAX_TV_SKIP:-} ]]; then
+  case "${1:-status}" in
+    studio-check)
+      if [[ ${2:-} == --gpu && ( $# == 2 || ( $# == 3 && $3 == --instagram ) ) ]]; then
+        set -- server check "${@:2}"
+      fi ;;
+    studio)
+      if [[ ${2:-} == --publish && ${3:-} != until-cut && ${4:-} == --rent-gpu &&
+            ( $# == 4 || ( $# == 5 && $5 == --instagram ) ) ]]; then
+        set -- server "${@:2}"
+      fi ;;
+  esac
+fi
+if [[ $# -le 1 && ${1:-status} =~ ^(studio-)?(status|stop)$ ]] &&
+    { [[ -f "$state/server-job.json" ]] || systemctl --user is-active --quiet rax-tv-server-seat; }; then
+  action=${1:-status}
+  set -- server "${action#studio-}"
+fi
 case "${1:-status}" in
+  server)
+    [[ $# -ge 2 && $2 != worker ]] || exit 2
+    if [[ $2 == --publish || $2 == check ]]; then
+      [[ -z ${RAX_TV_SKIP:-} ]] || { echo 'The server needs all three primary channels.' >&2; exit 2; }
+      if [[ $2 == --publish ]]; then require_no_remote; fi
+    fi
+    if [[ ! -x "$runner" ]]; then runner="$PWD/server-run"; fi
+    [[ -x "$runner" ]] || { echo 'Run install-server from the current Rax TV checkout.' >&2; exit 1; }
+    shift; exec /bin/bash "$runner" "$@" ;;
   studio-key)
     [[ $# == 2 && $2 == twitch ]] || exit 2
     exec python3 -B studio_key.py ;;
@@ -319,6 +354,9 @@ case "${1:-status}" in
     fi
     exec ssh -T jasellite systemctl --user stop rax-live ;;
   help|-h|--help)
+    printf '%s\n' 'rax-tv server check --gpu [--instagram]    Check the remote controller' \
+      'rax-tv server --publish 45m --rent-gpu [--instagram]    Rent and go live' \
+      'rax-tv server status | stop | rehearse | inputs | instagram-check'
     printf '%s\n' 'rax-tv studio-rehearse           Six seconds of the station drawing to private files' \
       'rax-tv studio-check --gpu | --station   Check saved inputs without publishing or renting' \
       'rax-tv tiktok-check | tiktok-signin     Headless LIVE Center sign-in state, or sign in once in a window' \

@@ -67,10 +67,11 @@ async function play(row,allowed,signal) {
 
 async function publicReaders(directory,emit,status,signal) {
   while (!signal.aborted) {
-    const child=spawn("ssh",["-T","-oBatchMode=yes","-oConnectTimeout=7",
-      "-oServerAliveInterval=4","-oServerAliveCountMax=2","jasellite",
-      "cd "+directory+"/chat && exec env RAX_TV_READER=1 RAX_TV_FOLLOW=1 node studio-listeners.mjs"],
-      {stdio:["pipe","pipe","ignore"]});
+    const command="cd "+directory+"/chat && exec env RAX_TV_READER=1 RAX_TV_FOLLOW=1 node studio-listeners.mjs";
+    const io={stdio:["pipe","pipe","ignore"]};
+    const child=process.env.RAX_TV_ON_RELAY==="1" ? spawn("/bin/bash",["-ec",command],io)
+      : spawn("ssh",["-T","-oBatchMode=yes","-oConnectTimeout=7",
+        "-oServerAliveInterval=4","-oServerAliveCountMax=2","jasellite",command],io);
     const close=()=>{child.stdin.end();child.kill();};
     signal.addEventListener("abort",close,{once:true});
     let last=Date.now();

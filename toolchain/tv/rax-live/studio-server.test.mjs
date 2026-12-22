@@ -1,0 +1,167 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { PassThrough } from "node:stream";
+import { requests,respond } from "./studio-bridge.mjs";
+import { eventReads,permit,recoveryPermit,reportStatus } from "./studio-seat.mjs";
+import { serverArgs } from "./studio-server.mjs";
+import { singleInput } from "./studio-youtube.mjs";
+
+test("only a bounded, explicit publish command authorizes a GPU",()=>{
+  assert.deepEqual(serverArgs(["check","--gpu"]),{minutes:0,instagram:false,words:["check","--gpu"]});
+  assert.equal(serverArgs(["--publish","45m","--rent-gpu","--instagram"]).minutes,45);
+  for(const a of [["--publish","until-cut","--rent-gpu"],["--publish","121m","--rent-gpu"],
+    ["--publish","2m","--rent-gpu"],["--publish","5m"],["--publish","45m","--rent-gpu","--instagram-producer"],
+    ["check","--gpu;true"]])assert.throws(()=>serverArgs(a));
+});
+
+function fixture(minutes=45) {
+  const calls=[],event={id:"testvideo01",channelId:"channel",streamId:"stream"};
+  const session="f".repeat(20);
+  let now=9000;
+  const stop=new AbortController();
+  const handle=permit({minutes},{
+    signal:stop.signal,now:()=>now,channel:async()=>"channel",plan:()=>1,
+    reserve:async id=>assert.equal(id,session),record:async()=>{},
+    rent:async(id,until)=>{
+      assert.equal(id,session);
+      assert.equal(until,9000+minutes*60000);
+      calls.push("rent");
+      return {waitReady:async()=>{},activate:async()=>calls.push("activate")};
+    },
+    input:channel=>{assert.equal(channel,event.channelId);return {streamId:event.streamId,input:["server","private"]};},
+    create:(c,s)=>{assert.equal(c,event.channelId);assert.equal(s,event.streamId);calls.push("create");return event;},
+    live:async()=>{calls.push("live");return "live";},
+    reads:()=>async()=>({items:[]}),
+    publicSession:async()=>"a".repeat(64),
+    center:action=>calls.push("center-"+action),
+    release:()=>calls.push("release"),end:()=>calls.push("end"),finish:()=>{}
+  });
+  return {handle,calls,session,event,stop,advance:()=>{now+=minutes*60000;}};
+}
+
+test("preflight cannot rent, publish, read chat or use a dashboard",async()=>{
+  const s=fixture(0);
+  await s.handle("setup");await s.handle("channel");
+  assert.equal(await s.handle("plan"),1);
+  for (const op of ["reserve","acquire","event","input","activate","live","read","center-publish","center-stop","command"])
+    await assert.rejects(()=>s.handle(op,s.session));
+  assert.deepEqual(s.calls,[]);
+});
+
+test("private, single-use program control, in order, with a fixed cutoff",async()=>{
+  const s=fixture();
+  const toSeat=new PassThrough(),toServer=new PassThrough();
+  const seat=requests(toServer,toSeat);
+  const done=respond(toSeat,toServer,s.handle,()=>s.stop.abort());
+  const gpu=seat.camera(s.session);
+  try {
+    await seat.ask("setup");
+    await seat.ask("channel");
+    await assert.rejects(()=>seat.ask("acquire","wrong"));
+    await assert.rejects(()=>seat.ask("input"));
+    await assert.rejects(()=>gpu.acquire());
+    await seat.ask("reserve",s.session);
+    await assert.rejects(()=>seat.ask("reserve",s.session));
+    await assert.rejects(()=>seat.ask("acquire","a".repeat(20)));
+    await gpu.acquire();
+    await assert.rejects(()=>gpu.acquire());
+    await assert.rejects(()=>gpu.waitReady());
+    const {streamId}=await seat.ask("input");
+    assert.equal(streamId,s.event.streamId);
+    await assert.rejects(()=>seat.ask("input"));
+    await seat.ask("event");
+    await assert.rejects(()=>seat.ask("event"));
+    await assert.rejects(()=>gpu.activate());
+    await gpu.waitReady();
+    await gpu.activate();
+    await seat.ask("room","a".repeat(64));
+    await assert.rejects(()=>seat.ask("live","other"));
+    assert.equal(await seat.ask("live",s.event.id),"live");
+    await assert.rejects(()=>seat.ask("center-stop","b".repeat(64)));
+    s.advance();
+    await assert.rejects(()=>seat.ask("live",s.event.id));
+    await assert.rejects(()=>seat.ask("center-publish"));
+    await Promise.all([gpu.release(),seat.ask("end",s.event.id),seat.ask("center-stop","a".repeat(64))]);
+    assert.deepEqual(s.calls,["rent","create","activate","live","release","end","center-stop"]);
+  } finally {toSeat.end();await done;seat.close();}
+});
+
+test("lost SSH aborts the show and discards pending requests",async()=>{
+  const replies=new PassThrough(),requestsOut=new PassThrough();
+  const client=requests(replies,requestsOut);
+  const job=client.ask("ready");
+  replies.end();
+  await assert.rejects(job);
+  assert.ok(client.signal.aborted);
+  await assert.rejects(()=>client.ask("activate"));
+});
+
+test("YouTube reads are pinned to this event and the chat it returned",async()=>{
+  const event={id:"testvideo01",channelId:"channel"};
+  const calls=[];
+  const read=eventReads(async (name,params)=>{
+    calls.push({name,params});
+    return {items:[{id:event.id,snippet:{channelId:"channel"},liveStreamingDetails:{activeLiveChatId:"room"}}]};
+  },event);
+  for (const request of [{resource:"liveStreams",params:{}},{resource:"liveBroadcasts",params:{id:"wrong"}},
+    {resource:"liveChat/messages",params:{liveChatId:"room"}}])await assert.rejects(()=>read(request));
+  await read({resource:"videos",params:{id:event.id}});
+  await assert.rejects(()=>read({resource:"liveChat/messages",params:{liveChatId:"other"}}));
+  await read({resource:"liveChat/messages",params:{liveChatId:"room",pageToken:"next"}});
+  assert.deepEqual(calls.map(c=>c.name),["videos","liveChat/messages"]);
+});
+
+test("one-time YouTube destinations reject busy, reused or misdirected inputs",async()=>{
+  const response={id:"input",snippet:{channelId:"channel"},contentDetails:{isReusable:false},
+    status:{streamStatus:"ready"},cdn:{ingestionInfo:{rtmpsIngestionAddress:"rtmps://a.rtmps.youtube.com/live2",streamName:"test-input-key"}}};
+  let busy=false,posts=0;
+  const api=async(name,params,method,body)=>{
+    if(name==="channels")return {items:[{id:"channel",snippet:{customUrl:"@whistlegraph"}}]};
+    if(name==="liveBroadcasts")return {items:busy?[{}]:[]};
+    assert.equal(name,"liveStreams");
+    assert.equal(method,"POST");
+    posts++;
+    assert.equal(body.contentDetails.isReusable,false);
+    return response;
+  };
+  const input=()=>singleInput(api,"channel","raX");
+  assert.equal((await input()).streamId,"input");
+  busy=true;
+  await assert.rejects(input);assert.equal(posts,1);
+  busy=false;
+  response.contentDetails.isReusable=true;
+  await assert.rejects(input);
+  response.contentDetails.isReusable=false;
+  response.cdn.ingestionInfo.rtmpsIngestionAddress="rtmps://a.rtmps.youtube.com.example/live2";
+  await assert.rejects(input);
+});
+
+test("a recovery connection is restricted to the recorded show",async()=>{
+  const job={studio:"f".repeat(20),room:"e".repeat(64),ended:"testvideo01"};
+  let done=false,stops=0;
+  const handle=recoveryPermit(job,{finish:()=>{done=true;},stop:()=>stops++,publicSession:async()=>job.room});
+  await assert.rejects(()=>handle("end",job.ended));
+  assert.equal(await handle("recovery"),job.studio);
+  for(const op of ["setup","channel","reserve","acquire","ready","input","event","activate","read","live","center-publish"])
+    await assert.rejects(()=>handle(op,job.studio));
+  await assert.rejects(()=>handle("center-stop","b".repeat(64)));
+  await assert.rejects(()=>handle("end","testvideo02"));
+  await handle("center-stop",job.room);
+  await assert.rejects(()=>handle("center-stop",job.room));
+  await handle("end",job.ended);
+  await handle("finished");
+  assert.equal(stops,1);assert.ok(done);
+});
+
+test("the seat checks YouTube only for the current relay link and binding", async()=>{
+  const event={id:"testvideo01",streamId:"testinput",channelId:"channel"};
+  let reads=0;
+  const api=async()=>{reads++;return {items:[{id:event.id,contentDetails:{boundStreamId:"testinput"},
+    snippet:{channelId:"channel"},status:{lifeCycleStatus:"live",privacyStatus:"public"}}]};};
+  const status={youtube:null,links:{youtube:"https://www.youtube.com/watch?v=testvideo02"}};
+  assert.equal((await reportStatus(status,event,api)).youtube,null);
+  assert.equal(reads,0);
+  status.links.youtube="https://www.youtube.com/watch?v=testvideo01";
+  assert.equal((await reportStatus(status,event,api)).youtube,"live");
+  assert.equal((await reportStatus(status,{...event,streamId:"elsewhere"},api)).youtube,null);
+});

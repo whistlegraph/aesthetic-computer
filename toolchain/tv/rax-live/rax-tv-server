@@ -1,0 +1,50 @@
+#!/bin/bash
+# Private relay endpoint. Only SSH, no public port or account secrets.
+set -euo pipefail
+umask 077
+cd "$(dirname "$(readlink -f "$0")")"
+state="$HOME/.local/state/rax-tv"
+mkdir -m 700 -p "$state"
+export RAX_TV_ON_RELAY=1 RAX_TV_YOUTUBE_ONCE=1
+unset RAX_TV_INSTAGRAM RAX_TV_SKIP
+case "$*" in
+  status) exec node studio-control.mjs status ;;
+  rehearse) exec node studio-control.mjs rehearse ;;
+  inputs) exec node studio-control.mjs inputs ;;
+  instagram-check) exec node studio-instagram.mjs api ;;
+esac
+if [[ $# == 2 && $2 =~ ^[a-f0-9]{20}$ ]]; then
+  if [[ $1 == stop ]]; then
+    if ! systemctl --user is-active --quiet rax-tv-server.service; then exit 0; fi
+    invocation=$(systemctl --user show rax-tv-server.service -p InvocationID --value)
+    [[ $invocation =~ ^[a-f0-9]{32}$ ]]
+    node --input-type=module -e '
+      import {readFile} from "node:fs/promises";
+      const [file,session,invocation]=process.argv.slice(1);
+      const show=JSON.parse(await readFile(file,"utf8"));
+      if (!show.server || show.session!==session || show.invocation!==invocation) process.exit(1);
+    ' "$state/studio.json" "$2" "$invocation"
+    exec systemctl --user stop rax-tv-server.service
+  elif [[ $1 == recover && ! -t 0 && ! -t 1 ]]; then
+    exec flock -w 65 -F "$state/operator.lock" node studio-server.mjs recover "$2"
+  fi
+fi
+[[ $1 == session && ! -t 0 && ! -t 1 ]] || exit 2
+shift
+if [[ $# == 3 && $1 == check && $2 == --gpu && $3 == --instagram ]] ||
+   [[ $# == 2 && $1 == check && $2 == --gpu ]]; then
+  exec systemd-run --user --quiet --wait --pipe --collect --working-directory="$PWD" \
+    --property=RuntimeMaxSec=110s --property=Restart=no --property=UMask=0077 \
+    --setenv=PATH --setenv=RAX_TV_ON_RELAY=1 --setenv=RAX_TV_YOUTUBE_ONCE=1 \
+    "$(command -v node)" "$PWD/studio-server.mjs" "$@"
+fi
+[[ ( $# == 3 || ( $# == 4 && $4 == --instagram ) ) &&
+    $1 == --publish && $2 =~ ^[1-9][0-9]{0,2}m$ && $3 == --rent-gpu ]] || exit 2
+minutes="${2%m}"
+(( minutes>=3 && minutes<=120 )) || exit 2
+[[ ! -e "$state/studio.json" && ! -e "$state/studio-event.json" && ! -e "$state/order.json" ]] || exit 1
+exec systemd-run --user --quiet --wait --pipe --collect --unit=rax-tv-server --working-directory="$PWD" \
+  --property=RuntimeMaxSec="$((minutes*60+90))s" --property=TimeoutStopSec=180s \
+  --property=KillMode=mixed --property=Restart=no --property=UMask=0077 \
+  --setenv=PATH --setenv=RAX_TV_ON_RELAY=1 --setenv=RAX_TV_YOUTUBE_ONCE=1 \
+  "$(command -v flock)" -n -F "$state/operator.lock" "$(command -v node)" "$PWD/studio-server.mjs" "$@"

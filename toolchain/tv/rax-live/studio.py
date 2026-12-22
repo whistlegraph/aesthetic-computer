@@ -18,8 +18,17 @@ def without_youtube(directory):
 
 
 def targets(directory):
-    result = {} if without_youtube(directory) else {
-        "youtube": youtube_target("youtube-whistlegraph-rax.json")}
+    result = {}
+    if (directory / "youtube.once").is_file():
+        # A missing or malformed per-show key must never select the saved key.
+        if without_youtube(directory):
+            raise ValueError("Conflicting YouTube mode")
+        url = read_target(directory / "youtube.json")
+        if not re.fullmatch(r"rtmps://[ab]\.rtmps\.youtube\.com(?::443)?/live2/[\w-]{10,160}", url, re.ASCII):
+            raise ValueError("Unexpected YouTube input")
+        result["youtube"] = url
+    elif not without_youtube(directory):
+        result["youtube"] = youtube_target("youtube-whistlegraph-rax.json")
     saved = (directory / "saved-inputs").is_file()
     keyfile = config.with_name("twitch-whistlegraph-rax.json") if saved else directory / "twitch.json"
     if keyfile.exists():

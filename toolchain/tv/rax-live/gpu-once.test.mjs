@@ -177,7 +177,8 @@ async function rig(t) {
   return {home,state,options,cli};
 }
 
-for(const manual of [false,true]) test("a "+(manual?"manual":"timed")+" studio order stays bound to its relay",async t=>{
+for(const mode of ["timed","manual","server"]) test("a "+mode+" studio order stays bound to its relay",async t=>{
+  const manual=mode==="manual";
   const studio="b".repeat(20);
   for(const id of ["",null,"../relay","a".repeat(21)]) {
     assert.throws(()=>remoteSession({studio:id}));
@@ -191,6 +192,7 @@ for(const manual of [false,true]) test("a "+(manual?"manual":"timed")+" studio o
   assert.ok(command.at(-1).endsWith("/studio-"+studio));
   const {options,home,state}=await rig(t);
   options.env.FIXTURE_STUDIO=studio;
+  if (mode==="server") options.env.FIXTURE_SERVER="yes";
   if (manual) {
     options.env.FIXTURE_MANUAL="yes";
     options.env.FIXTURE_DELETE="lost";
@@ -199,13 +201,19 @@ for(const manual of [false,true]) test("a "+(manual?"manual":"timed")+" studio o
     import assert from "node:assert/strict";
     import {remoteSession,recover} from "./gpu-once.mjs";
     const studio=process.env.FIXTURE_STUDIO, signal=new AbortController().signal;
-    const gpu=remoteSession({studio});
+    const deferLaunch=process.env.FIXTURE_SERVER==="yes";
+    const gpu=remoteSession({studio,deferLaunch});
+    assert.throws(()=>remoteSession({deferLaunch:true}));
     await assert.rejects(gpu.activate(signal));
     await assert.rejects(remoteSession().acquire({signal,until:"until-cut"}));
     await assert.rejects(gpu.acquire({signal,until:null}));
     await assert.rejects(gpu.acquire({signal,until:"until-cut",handoff:true}));
     try {
       await gpu.acquire({signal,until:process.env.FIXTURE_MANUAL==="yes"?"until-cut":Date.now()+300000});
+      if (deferLaunch) {
+        const {readFile}=await import("node:fs/promises");
+        assert.doesNotMatch(await readFile(process.env.HOME+"/events","utf8"),/camera/);
+      }
       await assert.rejects(recover("e".repeat(20)));
       await assert.rejects(recover());
       await assert.rejects(gpu.activate(signal));
@@ -306,4 +314,25 @@ test("a crashed operator can recover once, then separately report a disconnected
     const state=JSON.parse(error.stdout);
     return error.code===3 && state.phase==="idle" && state.public===true && state.action==="end-in-live-center";
   });
+});
+
+test("only installed timed GPU shows use server control and stop reaches the recorded job",async t=>{
+  const {home,state,cli}=await rig(t);
+  const dir=join(home,".local/share/rax-live-seat/current/toolchain/tv/rax-live");
+  await mkdir(dir,{recursive:true});
+  await writeFile(join(dir,"server-run"),'#!/bin/bash\nprintf "%s\\n" "$*"\n',{mode:0o700});
+  for(const [args,expected] of [
+    [["studio-check","--gpu"],"check --gpu"],
+    [["studio","--publish","45m","--rent-gpu","--instagram"],"--publish 45m --rent-gpu --instagram"],
+    [["server","check","--gpu","--instagram"],"check --gpu --instagram"],
+    [["server","status"],"status"],
+  ])assert.equal((await cli(...args)).stdout.trim(),expected);
+  await assert.rejects(cli("server","worker","--publish","4m","--rent-gpu"));
+  await writeFile(join(state,"server-job.json"),"{}");
+  for(const action of ["stop","status"]){
+    assert.equal((await cli("studio-"+action)).stdout.trim(),action);
+    assert.equal((await cli(action)).stdout.trim(),action);
+  }
+  await assert.rejects(cli("studio","--publish","45m","--rent-gpu"),/server status/);
+  await assert.rejects(readFile(join(home,"launch")),{code:"ENOENT"});
 });

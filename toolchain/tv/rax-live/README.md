@@ -5,6 +5,52 @@ to show the real game. `--station` shows a simplified drawing of the bowl from
 the existing DigitalOcean server, not the Rax client. That mode rents
 nothing.
 
+### Timed GPU shows from Jasellite
+
+Run `./install-server` from this directory once per release. It installs
+private code on the relay and this computer. It opens no public port,
+starts no stream and copies no account grants. On an installed seat
+`studio-check --gpu` and timed `studio --publish 45m --rent-gpu` use
+the same server path as these commands.
+
+| Command | Result |
+| --- | --- |
+| `rax-tv server check --gpu` | Check the GPU plan, channel ownership and saved inputs without paying or going live. |
+| `rax-tv server rehearse` | Verify both frame sizes and stereo timing in private on the VPS. |
+| `rax-tv server --publish 45m --rent-gpu` | Rent once and go live on YouTube, Twitch and TikTok. Choose 3–120 minutes including setup. |
+| `rax-tv server status` | Show packet flow, public confirmations, viewers, cutoff and any pending recovery. |
+| `rax-tv server stop` | End the matching session and release its rental. Repeat after a lost connection. |
+
+Append `--instagram` to both the check and publish commands for a fourth
+output. The relay verifies the Instagram Live API Page grant before
+ordering. `rax-tv server instagram-check` checks only that grant. A token
+for publishing Reels cannot start an Instagram Live.
+
+Jasellite runs the show, gates publication, routes both cameras and reads
+chat. Keep this computer online. Its private user service retains the
+billing account, the YouTube refresh token and the signed-in LIVE Center
+profile. One SSH session authorizes a single timed rental and one new
+YouTube event. The event uses a one-show stream key. No existing YouTube
+stream or scheduled event is rebound. Closing the terminal is safe.
+After a disconnect, check `server status` and repeat `server stop` if
+cleanup is pending. An unfinished show blocks another rental on this seat.
+
+Twitch goes live on RTMPS ingest. Its optional Helix grant belongs in
+`whistlegraph/twitch.env` in the relay vault. Set
+`WHISTLEGRAPH_TWITCH_CLIENT_ID` and `WHISTLEGRAPH_TWITCH_USER_TOKEN`.
+The server verifies the token's login, client ID and broadcaster ID against
+the saved destination. With `channel:manage:broadcast` or
+`user:edit:broadcast` it sets and verifies the title, tags and Art category.
+With `channel:read:stream_key` it also compares the key. Without a grant
+the saved key and public viewer check still work. A configured but invalid
+grant fails the check before a rental.
+
+The desktop Producer, `until-cut` and `RAX_TV_SKIP=youtube` options stay on
+the existing local operator. Use `studio-status` and `studio-stop` for
+those shows. These commands also recognize an active server job.
+
+### TikTok and local operator
+
 TikTok holds a saved input at a ready preview, and it keeps a room open
 for minutes after the feed stops. Every saved-input mode therefore presses
 Go LIVE and End in LIVE Center from a headless browser. No window opens.

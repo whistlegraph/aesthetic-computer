@@ -111,7 +111,7 @@ let phase=process.env.RECOVER ? (process.env.RECOVER==="live" ? "live" : "comple
     bound=process.env.RECOVER ? streamId : undefined;
 function broadcast(){return {id,snippet:{title:"raX origin bowl",channelId},status:{lifeCycleStatus:phase,privacyStatus},
  contentDetails:{boundStreamId:bound,enableAutoStart:false,enableAutoStop:false}};}
-let igStatus, polls=0;
+let igStatus=process.env.SCENE && process.env.RECOVER ? "STARTED" : undefined, polls=0;
 globalThis.fetch=async (url,options)=>{
  if(process.env.RAX_TV_SKIP==="youtube"){record("unwanted-youtube");throw Error("Unexpected request");}
  const u=new URL(url),resource=u.pathname.split("/").pop(),p=u.searchParams;
@@ -144,7 +144,18 @@ globalThis.fetch=async (url,options)=>{
  switch(resource) {
   case "token":return ok({access_token:"test",expires_in:300});
   case "channels":return ok({items:[{id:channelId,snippet:{customUrl:"@whistlegraph"}}]});
-  case "liveStreams":return ok({items:[{id:streamId,snippet:{title:"raX"},status:{
+  case "liveStreams":
+    if(options.method==="POST"){
+      const stream=JSON.parse(options.body);
+      if((process.env.FAIL!=="gpu-once" && !process.env.SCENE) || stream.contentDetails.isReusable!==false || stream.cdn.frameRate!=="30fps")
+        throw Error("Wrong input");
+      record("input");
+      return ok({id:streamId,snippet:{channelId},status:{streamStatus:"created"},
+        contentDetails:{isReusable:false},cdn:{ingestionInfo:{
+          streamName:"one-time-only",rtmpsIngestionAddress:"rtmps://a.rtmps.youtube.com/live2"}}});
+    }
+    if(process.env.FAIL==="gpu-once" && !p.has("id")) throw Error("Unexpected saved input");
+    return ok({items:[{id:streamId,snippet:{title:"raX"},status:{
     streamStatus:p.has("id")?"active":"inactive",healthStatus:{status:"good"}},
     cdn:{ingestionInfo:{streamName:"test"}},contentDetails:{isReusable:true}}]});
   case "liveBroadcasts":
@@ -175,6 +186,11 @@ switch(basename(process.argv[1])) {
  case "ssh":{
   const command=args.at(-1);
   if(command.includes("hashlib"))console.log(createHash("sha256").update("test").digest("hex"));
+  if(command.includes("cat >youtube.json")){
+    if(command.includes("one-time-only") || !command.includes("rm no-youtube") || !command.includes("umask 077") ||
+      JSON.parse(fs.readFileSync(0,"utf8"))[1]!=="one-time-only") process.exit(8);
+    fs.unlinkSync("no-youtube");record("key-installed");
+  }
   if(command.includes("studio.py check")){
     // The real relay drops YouTube only when its marker is in the directory.
     const marked=command.includes("touch saved-inputs no-youtube") || fs.existsSync("no-youtube");
@@ -234,7 +250,7 @@ switch(basename(process.argv[1])) {
 }
 `;
 for(const failure of ["none","draft","bind","after-click","saved","saved-auto","saved-stuck","vps","vps-missing","vps-interrupt","vps-offline",
-  "gpu","gpu-instagram","gpu-manual","gpu-missing","gpu-startup","gpu-cleanup","gpu-skip","saved-skip","vps-skip","gpu-quota"])test("isolated operator cycle — "+failure,async t=>{
+  "gpu","gpu-once","gpu-instagram","gpu-manual","gpu-missing","gpu-startup","gpu-cleanup","gpu-skip","saved-skip","vps-skip","gpu-quota"])test("isolated operator cycle — "+failure,async t=>{
   const root=await mkdtemp(join(tmpdir(),"studio-dry-"));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const save=(file,text,mode=0o600)=>writeFile(join(root,file),text,{mode});
@@ -316,12 +332,13 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
   const flags=vps?["--station"]:gpu?["--rent-gpu"]:failure.startsWith("saved")?["--saved-inputs"]:[];
   const invoke=(args,env={})=>run(process.execPath,["--import","./network.mjs","studio-control.mjs",...args],{
     cwd:root,env:{HOME:root,PATH:join(root,"bin"),RAX_TV_INFO:join(root,"input.json"),RAX_TV_YOUTUBE_DIR:root,
+      ...(failure==="gpu-once" && {RAX_TV_YOUTUBE_ONCE:"1"}),
       ...(failure==="gpu-instagram" && {AC_VAULT:root,RAX_TV_INSTAGRAM:"api"}),
       FAIL:failure,INVOCATION_ID:"a".repeat(32),RAX_TV_TIKTOK_WAIT_MS:"1",...env},timeout:15000
   }).then(r=>({...r,code:0}),err=>err);
   const skip=failure.endsWith("-skip");
   const result=await invoke(["--publish",failure==="gpu-manual"?"until-cut":"3m",...flags],skip?{RAX_TV_SKIP:"youtube"}:{});
-  const success=["saved","saved-auto","saved-stuck","none","vps","gpu","gpu-instagram","gpu-manual"].includes(failure) || skip;
+  const success=["saved","saved-auto","saved-stuck","none","vps","gpu","gpu-once","gpu-instagram","gpu-manual"].includes(failure) || skip;
   assert.equal(result.code,success?0:1);
   assert.doesNotMatch(result.stdout+result.stderr,/Private provider failure|test-session|private key/);
   const log=(await readFile(join(root,"calls"),"utf8")).trim().split("\n");
@@ -347,6 +364,11 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
     assert.deepEqual(await readdir(dir),[]);
     assert.equal((await readFile(join(root,"calls"),"utf8")).trim().split("\n").length,log.length);
     return;
+  }
+  if(failure==="gpu-once") {
+    assert.doesNotMatch(result.stdout+result.stderr,/one-time-only/);
+    const steps=["acquire","ready","input","key-installed","create","bind","activate","youtube-live","youtube-complete","keys-cleared"];
+    assert.deepEqual(log.filter(s=>steps.includes(s)),steps);
   }
   if(failure==="gpu-quota") {
     // YouTube refuses to end. The rental, TikTok and the relay still close,
@@ -463,4 +485,141 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
     assert.equal(log.includes("youtube-live"),false);
     assert.equal(log.includes("privatize"),failure==="bind");
   }
+});
+
+// Run both ends of the real bidirectional protocol with separate homes.
+// The child PATH contains only the fixtures and filesystem utilities.
+// No account, browser, cloud executable or live SSH command is available.
+for(const scene of ["live","interrupted","wrong-instagram"])test("server studio over a private pipe — "+scene,async t=>{
+  const root=await mkdtemp(join(tmpdir(),"studio-server-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const save=(path,text,mode=0o600)=>writeFile(join(root,path),text,{mode});
+  const bin=join(root,"bin"),relay=join(root,"relay"),seat=join(root,"seat");
+  const venv="relay/rax-live/toolchain/tv/rax-live/.venv/bin";
+  for(const dir of ["bin","seat","relay/.config/rax-live","relay/.local/state/rax-tv",venv,"wall","whistlegraph"])
+    await mkdir(join(root,dir),{recursive:true});
+  for(const name of ["studio-control","studio-seat","studio-server","studio-twitch","studio-bridge","studio-info","studio",
+    "studio-youtube","studio-vps","studio-wall","studio-picture","studio-instagram","studio-instagram-chat","wall/layout"])
+    await copyFile(join(import.meta.dirname,name+".mjs"),join(root,name+".mjs"));
+  await copyFile(join(import.meta.dirname,"studio-info.json"),join(root,"studio-info.json"));
+  await save("client.json","{}");await save("whistlegraph-token.json","{}");
+  await save("input.json",JSON.stringify(brand));
+  await save("whistlegraph/instagram.env",scene==="wrong-instagram"?"":"WHISTLEGRAPH_IG_LIVE_PAGE_TOKEN=fake-grant");
+  await save("network.mjs",provider);
+  const script=(name,source)=>save(name,"#!/bin/bash\nset -eu\n"+source,0o700);
+  const {symlink}=await import("node:fs/promises");
+  for(const name of ["mkdir","mv","cat","touch","rm","true","flock"])
+    await symlink("/usr/bin/"+name,join(bin,name));
+  await script("bin/ssh",`
+    [[ "$HOME" == "$TEST_ROOT/seat" ]]
+    for cmd in "$@"; do :; done
+    set -- $cmd
+    [[ "$1" == "~/.local/bin/rax-tv-server" ]]
+    shift
+    if [[ "$1" == session ]];then
+      shift
+      [[ "$*" == "--publish 3m --rent-gpu --instagram" ]]
+    else
+      [[ "$1" == recover && "$2" =~ ^[a-f0-9]{20}$ ]]
+    fi
+    export HOME="$TEST_ROOT/relay" RAX_TV_ON_RELAY=1 RAX_TV_YOUTUBE_ONCE=1
+    unset RAX_TV_INFO RAX_TV_YOUTUBE_DIR
+    exec "${process.execPath}" --import ./network.mjs studio-server.mjs "$@"`);
+  await script("bin/systemctl","exit 3");
+  await script("bin/npm","exit 0");
+  await script("bin/tar",`
+    if [[ "$1" == cf ]];then echo fake;else
+      cat >/dev/null
+      touch studio-listeners.mjs live-chat.mjs live-voice.mjs
+    fi`);
+  await script(venv+"/python",`
+    if [[ "$2" == relay.py ]];then exit 0;fi
+    [[ "$2" == studio.py && "$3" == check && -f saved-inputs ]]
+    if [[ -f no-youtube ]];then
+      echo 'Studio ready: twitch, tiktok'
+    else
+      [[ -f youtube.once && -s youtube.json ]]
+      echo 'Studio ready: youtube, twitch, tiktok'
+    fi`);
+  await save("live-status.mjs",`
+    import {existsSync} from "node:fs";
+    export async function publicSession(){return existsSync("live")?"a".repeat(64):null;}`);
+  await save("studio-tiktok.mjs",`
+    import {appendFileSync,writeFileSync,rmSync} from "node:fs";
+    if(process.env.HOME!==process.env.TEST_ROOT+"/seat")throw Error("No relay browser");
+    const action=process.argv[2];
+    appendFileSync("calls","center-"+action+"\\n");
+    if(action==="publish"){writeFileSync("live","1");console.log("live");}
+    else if(action==="stop"){rmSync("live");console.log("ended");}
+    else throw Error("Unexpected action");`);
+  await save("studio-audience.mjs",`
+    export const audienceState=()=>({read:()=>({}),update:()=>{}});
+    export async function studioAudience(){}`);
+  await save("studio-chat.mjs",`
+    import {existsSync,appendFileSync} from "node:fs";
+    export function studioChat({id}){
+      return new Promise(resolve=>{
+        const wait=setInterval(()=>{
+          const dir=process.env.HOME+"/.local/state/rax-tv/studio-"+id+"/";
+          if(!existsSync(dir+"twitch.go") || !existsSync(dir+"youtube.public") ||
+             !existsSync(dir+"tiktok.public") || !existsSync(dir+"instagram.public"))return;
+          clearInterval(wait);
+          appendFileSync("calls","all-live\\n");
+          if(process.env.SCENE==="interrupted")process.exit(31);
+          process.kill(process.pid,"SIGTERM");
+          resolve();
+        },20);
+      });
+    }`);
+  await save("gpu-droplet.mjs","export const account=()=>1,doctl=()=>{},checkPlan=()=>0.9;");
+  await save("gpu-once.mjs",`
+    import {existsSync,appendFileSync,readFileSync,writeFileSync} from "node:fs";
+    const record=what=>appendFileSync("calls",what+"\\n");
+    export const recover=async id=>record("recovered");
+    export function remoteSession({studio,deferLaunch}){
+      if(!deferLaunch || process.env.HOME!==process.env.TEST_ROOT+"/seat")throw Error("Unexpected host");
+      const dir=process.env.TEST_ROOT+"/relay/.local/state/rax-tv/studio-"+studio+"/";
+      return {
+        acquire:async()=>{if(!existsSync(dir+"no-youtube"))throw Error();record("rent");},
+        waitReady:async()=>{
+          if(JSON.parse(readFileSync(dir+"youtube.json"))[1]!=="one-time-only")throw Error();
+          record("ready");
+        },
+        activate:async()=>{
+          if(!existsSync(dir+"tiktok.go"))throw Error();
+          const wide={video:2,audio:2,age:0,width:1280,height:720};
+          const tall={...wide,width:720,height:1280};
+          writeFileSync(dir+"health",JSON.stringify({at:Date.now(),youtube:wide,twitch:wide,tiktok:tall,instagram:tall}));
+          record("activate");
+        },
+        release:async()=>record("release")
+      };
+    }`);
+  const invoke=(args,env={})=>run(process.execPath,["--import","./network.mjs","studio-seat.mjs",...args],
+    {cwd:root,timeout:13000,env:{HOME:seat,PATH:bin,TEST_ROOT:root,FAIL:"gpu-instagram",SCENE:scene,
+      RAX_TV_INFO:join(root,"input.json"),RAX_TV_YOUTUBE_DIR:root,AC_VAULT:root,RAX_TV_TIKTOK_WAIT_MS:"1",...env}})
+    .then(r=>({...r,code:0}),error=>error);
+  const result=await invoke(["--publish","3m","--rent-gpu","--instagram"]);
+  const calls=()=>readFile(join(root,"calls"),"utf8").catch(()=>"");
+  assert.doesNotMatch(result.stdout+result.stderr,/fake-grant|one-time-only|90001.sample|a{64}/);
+  assert.equal(result.code,scene==="live"?0:1,result.stderr+" "+await calls());
+  if(scene==="wrong-instagram"){
+    assert.equal(await calls(),"");
+    return;
+  }
+  let log=await calls();
+  assert.match(log,/rent\ninput\ncreate\nbind\nready\nactivate\ncenter-publish\nyoutube-live\nig-preview\nig-started\nall-live/);
+  assert.equal(log.split("release\n").length,2);
+  assert.match(log,/youtube-complete/);
+  if(scene==="interrupted"){
+    const result=await invoke(["cleanup"],{RECOVER:"complete"});
+    assert.equal(result.code,0,result.stderr+" "+await calls());
+    log=await calls();
+    assert.equal(log.split("rent\n").length,2);
+    assert.match(log,/recovered/);
+  }
+  assert.match(log,/center-stop/);
+  assert.match(log,/ig-ended/);
+  assert.deepEqual(await readdir(join(seat,".local/state/rax-tv")),[]);
+  assert.deepEqual(await readdir(join(relay,".local/state/rax-tv")),["last-video"]);
 });

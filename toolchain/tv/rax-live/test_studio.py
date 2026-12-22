@@ -58,6 +58,24 @@ def check_tracks():
 
 def check_saved():
     with tempfile.TemporaryDirectory() as root:
+        show = Path(root)
+        (show / "youtube.once").touch()
+        key = show / "youtube.json"
+        with patch("studio.youtube_target", side_effect=AssertionError("Fell back to saved input")):
+            with TestCase().assertRaises(SystemExit):
+                targets(show)
+            key.write_text(json.dumps(["rtmps://a.rtmps.youtube.com/live2", "one-time-only"]))
+            key.chmod(0o600)
+            assert targets(show)["youtube"].endswith("/live2/one-time-only")
+            key.chmod(0o644)
+            with TestCase().assertRaises(SystemExit):
+                targets(show)
+            key.chmod(0o600)
+            for server in ["rtmp://a.rtmps.youtube.com/live2", "rtmps://a.rtmps.youtube.com.example/live2"]:
+                key.write_text(json.dumps([server, "one-time-only"]))
+                with TestCase().assertRaises(ValueError):
+                    targets(show)
+    with tempfile.TemporaryDirectory() as root:
         folder = Path(root)
         primary = folder / "tiktok.json"
         twitch = folder / "twitch-whistlegraph-rax.json"
