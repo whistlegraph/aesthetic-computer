@@ -230,11 +230,12 @@ test('a chain draws each link inside the one before, so a turn at one joint carr
 });
 
 test('a creature can be told where to look and how near its temper is to going', () => {
-  const shape = geometryOf({ name: 'Head', source: '; Head\n(move 0 1 0 (rotate y look (orb 0 0 1 .2)) (move temper 0 0 (orb 0 1 0 .2)))' });
-  assert.deepEqual(statesOf(shape), ['look', 'temper']);
+  const shape = geometryOf({ name: 'Head', source: '; Head\n(move 0 1 0 (rotate y look (orb 0 0 1 .2)) (move temper voice 0 (orb 0 1 0 .2)))' });
+  assert.deepEqual(statesOf(shape), ['look', 'temper', 'voice']);
   const at = (state) => Array.from(frameOf(shape, 0, true, undefined, state).vertices);
   assert.notDeepEqual(at({ look: 1, temper: 0 }), at({ look: 0, temper: 0 }));
   assert.notDeepEqual(at({ look: 0, temper: 1 }), at({ look: 0, temper: 0 }));
+  assert.notDeepEqual(at({ look: 0, temper: 0, voice: 1 }), at({ look: 0, temper: 0 }));
   // (The shared compiler's own words for them are not rax's.)
-  for (const word of ['heading', 'lean']) assert.throws(() => geometryOf({ name: 'Bad', source: `; Bad\n(move ${word} 1 0 (orb 0 0 0 .2))` }));
+  for (const word of ['heading', 'lean', 'pitch']) assert.throws(() => geometryOf({ name: 'Bad', source: `; Bad\n(move ${word} 1 0 (orb 0 0 0 .2))` }));
 });

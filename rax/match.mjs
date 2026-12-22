@@ -85,7 +85,7 @@ import {
  HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, clearHand, actionRay, actionOrigin, eyeTurn, onSlab, overLedge, BARE_STAGE, EVENT_TICKS } from './world.mjs';
 import { airAt } from './air.mjs';
 import { RemoteRace } from './rc-cars.mjs';
-import { Raxcat, catAt } from './raxcat.mjs';
+import { Raxcat, catAt, FRIGHT } from './raxcat.mjs';
 import { highBarWalls } from './high-bar.mjs';
 import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
 import { command, commandActive, deviceBox, waveArt, bowlMovement } from './net.mjs';
@@ -513,6 +513,7 @@ export class Match {
   }
   spray(can, p, point, seq = this.tick, washing = false) {
     if (!point || point.platform) { delete can.sprayTip; return; }
+    this.scareCat(point, washing ? 'wash' : 'spray');
     p = actionOrigin(p);
     const nozzle = washing && washNozzle(can.id);
     const ink = nozzle ? nozzle.ink : sprayInk(can.sprayColor, seq);
@@ -3135,8 +3136,14 @@ export class Match {
     s.budget = Math.max(s.budget || 0, Math.min(INPUT_GRACE + 1, Math.max(0, ticks)));
   }
 
+  // 🙀 Something at `at` that could frighten the cat: she decides (raxcat.mjs scare), and if she bolts everyone hears her.
+  scareCat(at, kind) {
+    const said = this.cat && this.catHere && this.cat.scare(at, kind);
+    if (said) this.emit('cat', { say: said, at: catAt(this.cat) });
+  }
   emit(type, fields) {
     if (type === 'downed') this.droneDown?.(fields);
+    if (FRIGHT[type] && fields?.at && this.cat) this.scareCat(fields.at, type);
     this.onAction?.(type, fields);
     this.events.push({ id: ++this.eventId, tick: this.tick, type, ...fields });
     this.events = this.events.slice(-32);
@@ -3523,7 +3530,11 @@ export class Match {
       else this.rc.step(this.seats,this.tick,course,this.onLap);
     }
     // 🐈 Raxcat is on the walkway for as long as the walkway is there (raxcat.mjs). She is kept while it is away, and is found where she was.
-    if (this.catHere) (this.cat ??= new Raxcat(this.random)).step(this.seats,course);
+    if (this.catHere) {
+      (this.cat ??= new Raxcat(this.random)).step(this.seats,course);
+      const said = this.cat.voice();
+      if (said) this.emit('cat', { say: said, at: catAt(this.cat) });
+    }
     this.duel.step(this);
     this.obby?.step(this);
     if (this.obby?.summitAt === this.tick) {

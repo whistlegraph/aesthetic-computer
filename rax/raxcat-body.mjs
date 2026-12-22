@@ -11,6 +11,7 @@
 //   hurt      1 while she swats: ears flat, mouth open, a paw up, tail bristling
 //   look      where the one watching her is, left (+) or right: her head and eyes turn there
 //   temper    0 at ease … 1 out of patience: her tail lashes harder the nearer she is to a swat
+//   voice     how far her mouth is open as she calls
 // She faces +z and stands on y = 0.
 // 🧶 Her coat is a piece of her own: four lines a frame thrown across white,
 // black, grey or white again, and gone soft, so the ginger shows through with
@@ -72,14 +73,14 @@ const HEAD = `
             ${fur(FLUFF.ear, '(scale 1 1.6 .45 (orb 0 .03 0 .037 4))')}
             (material plain) (ink 255 168 182)
             (scale .58 1.2 .3 (orb 0 .05 .028 .03 4)))))))
-  ; Her muzzle: two pads, a nose, and a jaw that drops when she hisses.
+  ; Her muzzle: two pads, a nose, and a jaw that drops when she hisses or calls.
   ${pale(ball(-.023, -.04, .088, .033, 6), ball(.023, -.04, .088, .033, 6))}
   (material plain) (ink 238 112 146)
   ${egg(0, -.014, .123, 1.25, .8, .7, .014, 4)}
   (ink 120 22 40)
   ${ball(0, -.056, .075, .022, 4)}
   (move 0 -.05 .04
-    (rotate x (* .55 hurt)
+    (rotate x (+ (* .55 hurt) (* .5 voice))
       ${pale(egg(0, -.02, .04, 1.15, .7, 1.1, .03, 4))}))
   ; Her eyes: a dark rim, an iris that keeps its own light, a slit that goes round when she is wound up, and a lid.
   (repeat 2 side

@@ -14,10 +14,11 @@ const FADE = 1000; // an ink's red at or over this names a fade (admit `fade`), 
 //   distance  metres it has come, for a stride that keeps to the ground
 //   look      radians its attention is to its left (+) or right (-) of where it faces
 //   temper    0 at ease … 1 at the end of its patience
-export const BODY_STATES = Object.freeze({ hit: [0, Infinity], hurt: [0, 1], speed: [0, 40], distance: [0, Infinity], look: [-1.6, 1.6], temper: [0, 1] });
+//   voice     0 silent … 1 at the loudest of a call: how far its mouth is open
+export const BODY_STATES = Object.freeze({ hit: [0, Infinity], hurt: [0, 1], speed: [0, 40], distance: [0, Infinity], look: [-1.6, 1.6], temper: [0, 1], voice: [0, 1] });
 const STATE_NAMES = Object.keys(BODY_STATES);
-// (The shared compiler has no words for the last two: they go to it as two of a figure's it does have.)
-const STATE_WORDS = { look: 'heading', temper: 'lean' }, wordOf = (name) => STATE_WORDS[name] || name;
+// (The shared compiler has no words for the last three: they go to it as three of a figure's it does have.)
+const STATE_WORDS = { look: 'heading', temper: 'lean', voice: 'pitch' }, wordOf = (name) => STATE_WORDS[name] || name;
 const colors = {
   white: [255, 255, 255],
   black: [0, 0, 0],

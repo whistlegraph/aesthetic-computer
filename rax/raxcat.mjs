@@ -30,6 +30,10 @@ export const CAT = Object.freeze({
   spend: 7, // seconds of zoomies that empty her
   calm: 14, // seconds for her patience to come back
   pet: .24, // how much patience one stroke costs
+  bolt: 2.2, // seconds she runs straight away from a fright before she weaves again
+  nerves: 1.2, // seconds before the same din can frighten her again
+  meow: 13, // about how many seconds between her calls to someone she sits by
+  call: 3.4, // … and how near they must be
 });
 // Places on the rail she likes, as angles round the bowl, clear of the bells
 // and the voice panel that hang there.
@@ -60,9 +64,30 @@ export class Raxcat {
   }
   #loaf() { this.#set(MOOD.loaf, POSE.loaf, this.#seconds(18, 55)); if (!ground(this)) this.yaw = this.a + this.dir * Math.PI / 2; }
   #sit(low = 4, high = 11) { this.#set(MOOD.sit, POSE.sit, this.#seconds(low, high)); }
-  #zoom() {
-    this.dir = this.random() < .5 ? -1 : 1;
+  #zoom(dir = this.random() < .5 ? -1 : 1) {
+    this.dir = dir;
     this.#set(MOOD.zoom, POSE.stand, this.#seconds(3, 6.5));
+  }
+  // What she has just said, once: the room sends it on (match.mjs). 'meow', 'mew', 'trill', 'yowl'.
+  voice() { const said = this.said; this.said = null; return said || null; }
+
+  // 🙀 A fright at `at` (x, y, z), of a kind in FRIGHT. Near enough, she yowls and is gone: down off the rail if
+  // she was on it, and round the walkway away from it. Returns 'yowl' then, and nothing when it is too far off
+  // or she is already in the air.
+  scare(at, kind) {
+    const reach = FRIGHT[kind], here = catAt(this);
+    if (!reach || !at || this.mood === MOOD.hop || this.nerves > 0) return null;
+    if (Math.hypot(at.x - here.x, (at.y ?? here.y) - here.y, at.z - here.z) > reach) return null;
+    this.nerves = Math.round(CAT.nerves * 60);
+    this.energy = Math.max(this.energy, .55);
+    this.patience = Math.max(0, this.patience - .3);
+    this.friend = -1;
+    // (Away is whichever way round takes her from it. Dead ahead or behind, either will do.)
+    const away = -Math.sign(turn(this.a, Math.atan2(at.x, at.z))) || (this.random() < .5 ? -1 : 1);
+    const run = () => { this.#zoom(away); this.bolt = Math.round(CAT.bolt * 60); };
+    if (ground(this)) run();
+    else this.#leap(false, run);
+    return 'yowl';
   }
   // Somewhere to walk to: a perch, or someone who is standing still up here.
   #prowl(seats) {
@@ -105,6 +130,7 @@ export class Raxcat {
   step(seats, course) {
     const wet = !!course?.wash && deckWaterLevel(course, Math.sin(this.a) * CAT.lane, Math.cos(this.a) * CAT.lane) > WALK.y + .04;
     this.patience = Math.min(1, this.patience + dt / CAT.calm);
+    if (this.nerves > 0) this.nerves--;
     if (this.mood === MOOD.zoom) this.energy = Math.max(0, this.energy - dt / CAT.spend);
     else if (this.mood !== MOOD.prowl) this.energy = Math.min(1, this.energy + dt / CAT.rest);
     this.until--;
@@ -136,7 +162,8 @@ export class Raxcat {
     }
     if (this.mood === MOOD.zoom) {
       // 💨 Round the walkway flat out, weaving, and now and then the other way.
-      if (this.random() < dt * .45) this.dir = -this.dir;
+      if (this.bolt > 0) this.bolt--; // (straight away from what frightened her)
+      else if (this.random() < dt * .45) this.dir = -this.dir;
       this.weave = (this.weave || 0) + dt * 5;
       this.r = clamp(this.r + (CAT.lane + .55 * Math.sin(this.weave) - this.r) * .12, WALK.inner + .4, CAT.rail - .5);
       this.a = (this.a + this.dir * CAT.run * dt / this.r + TAU) % TAU;
@@ -149,10 +176,10 @@ export class Raxcat {
       const left = turn(this.a, this.goal.a);
       if (Math.abs(left) < CAT.walk * dt / this.r || this.until <= 0) {
         this.a = (this.a + left + TAU) % TAU;
-        if (this.goal.perch) return this.#leap(true, () => this.#loaf());
+        if (this.goal.perch) { this.said = 'trill'; return this.#leap(true, () => this.#loaf()); }
         // Beside someone: she sits and looks at them.
         const p = seats?.[this.goal.seat]?.player, at = catAt(this);
-        if (p) this.yaw = Math.atan2(p.x - at.x, p.z - at.z);
+        if (p) { this.yaw = Math.atan2(p.x - at.x, p.z - at.z); this.said = 'meow'; }
         return this.#sit(6, 14);
       }
       this.dir = Math.sign(left);
@@ -171,6 +198,8 @@ export class Raxcat {
         if (d < best) { best = d; near = p; }
       }
       if (near) this.yaw += turn(this.yaw, Math.atan2(near.x - at.x, near.z - at.z)) * .06;
+      // 😺 And calls to them now and then, if they are close.
+      if (near && best < CAT.call && this.random() < dt / CAT.meow) this.said = this.random() < .35 ? 'mew' : 'meow';
     }
     if (this.until > 0) return;
     // ⏰ Done lounging or sitting: what next is up to her.
@@ -192,6 +221,9 @@ export class Raxcat {
 export function unpackCat(a) {
   return { x: a[0] / 100, y: a[1] / 100, z: a[2] / 100, yaw: a[3] / 1000, mood: a[4], pose: a[5], speed: a[6] / 100, temper: (a[7] || 0) / 100 };
 }
+
+// 🙀 What frightens her, and from how many metres (the room's events of those names, and the spray and the hose).
+export const FRIGHT = Object.freeze({ spray: 2.4, wash: 3, blast: 10, nade: 7, shot: 5.5, launch: 6, ricochet: 3.5, bounce: 2.6, kick: 1.7, punch: 1.7 });
 
 // Whether a hand at `p` could reach her, for the prompt on the page. The room decides again.
 export function nearCat(cat, p) {

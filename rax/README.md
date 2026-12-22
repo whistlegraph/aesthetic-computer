@@ -1740,11 +1740,12 @@ Every body that wears the same piece shares one copy of it. Distance sets its
 size and rate. A piece that is not found leaves the plain ink. Goo cannot wear
 a piece. Raxbox shows the plain ink. See [Berz Tiger](examples/tiger.lisp).
 
-An enemy's body can read six states of its creature in `move` and `rotate`:
+An enemy's body can read seven states of its creature in `move` and `rotate`:
 `hit` is the seconds since a round landed on it, `hurt` is 1 after it has lost
 half its rounds, `speed` is metres a second and `distance` is the metres it
 has come. `look` is the angle in radians to what it attends to, positive to
-its left. `temper` is 0 at ease and 1 at the end of its patience. `(move 0 0 (* -.3 (max 0 (- 1 (* 5 hit)))) ...)` knocks a body back
+its left. `temper` is 0 at ease and 1 at the end of its patience. `voice` is
+how far its mouth is open, from 0 to 1. `(move 0 0 (* -.3 (max 0 (- 1 (* 5 hit)))) ...)` knocks a body back
 for a fifth of a second. These states change the drawing only. The room's hit
 boxes use the body at rest. A placed object reads every state at rest.
 
@@ -1777,6 +1778,14 @@ stands up with a hook at the end when she walks, streams behind her when she
 runs, lies round her feet when she sits, and twitches when she sleeps. The
 room sends how much of her patience is gone (`temper`), and her tail beats
 harder as it goes. A player can read that before the swat.
+
+She has a voice (`sfx.mjs` `cat`). She meows when she comes to sit by a
+player, calls to a player who stays near her, and trills when she jumps to a
+perch. Her mouth opens with each call (`voice`). She runs from danger. Paint
+or the hose near her, a shot, a blast, a grenade, a bouncing ball and a kick
+or a punch beside her all frighten her (`FRIGHT` in `raxcat.mjs`, in metres).
+Then she yowls, jumps down if she was on the rail, and runs round the walkway
+away from it.
 
 Raxcat is made of balls and rods, and she is furred. `(fur length ...)` round
 a part of her gives the length of the fur there. The page draws that part

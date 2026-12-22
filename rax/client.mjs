@@ -1891,7 +1891,12 @@ function reachRemote() {
     return nearbyRemote(cars,player,voyage(roomUTC()/1000,focusedBowl()));
 }
 // 🐈 Raxcat as a frame has her (raxcat.mjs), or null where she is not. The room moves her and decides what a hand gets.
-let catRow, catNow = null, catInReach = false;
+let catRow, catNow = null, catInReach = false, catCall = null;
+// 😺 Her mouth as she calls (the room's `cat` event): open quickly, held, and shut by the end of the sound.
+function catVoice(cat, now = performance.now()) {
+  const t = catCall ? (now - catCall.at) / catCall.for : 2;
+  return cat && t >= 0 && t < 1 ? { ...cat, voice: Math.min(1, 6 * t, 2.5 * (1 - t)) } : cat;
+}
 function catOf(frame = snapshot) {
   if (!frame?.cat || !isBowl(room)) return null;
   if (frame !== snapshot) return unpackCat(frame.cat);
@@ -8782,6 +8787,7 @@ function replaySounds(again) {
     else if (e.type === 'blast' || e.type === 'bossdown') sfx.blast();
     else if (e.type === 'headpop') sfx.gibBurst(view.wristSpeaker(), 1);
     else if (e.type === 'pickup') sfx.pickup(e.seat === seat);
+    else if (e.type === 'cat') catCall = { at: performance.now(), for: 1000 * (sfx.cat(e.say, e.at) || .4) };
     else if (e.type === 'pet') {
       sfx.cat(e.took, e.at);
       if (e.took === 'swat' && e.seat === seat) streakNote = { text: 'Raxcat has had enough', until: performance.now() + 2600, color: 0xffb0d0 };
@@ -12031,7 +12037,7 @@ function step(now, xr) {
     focusedBowl: (then || liveBowl())?.bowlMode === FOCUSED_BOWL,
     sunglasses: (isBowl(room) || room === GIB_ROOM) && seat >= 0 ? lensFor(snapshot?.players?.[seat]?.sunglasses) || null : undefined,
     rc:raceView(then || snapshot,ocean),
-    cat: catOf(then || snapshot),
+    cat: catVoice(catOf(then || snapshot)),
     readyStone, jungleRun: (then || snapshot)?.jungle?.runners[seat >= 0 ? seat : trailLead(shownPlayers || [])?.seat],
     portalView: !archived && !then ? showWindow(simNow) : null,
     windowStep: !archived && !then && !inHeadset && !reducedMotion.matches ? windowStep : null,

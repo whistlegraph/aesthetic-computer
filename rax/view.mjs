@@ -2624,7 +2624,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const catCoatKey = keyOf('$' + RAXCAT_COAT.code + ':skin');
   const CAT_SIZE = 1.3;
   let catShapes = null;
-  const catRest = { hit: 9, hurt: 0, speed: 0, distance: 0, look: 0, temper: 0 };
+  const catRest = { hit: 9, hurt: 0, speed: 0, distance: 0, look: 0, temper: 0, voice: 0 };
   const catSeen = { state: { ...catRest } };
   // Her body in a pose: its parts (a trunk, a head, a tail: raxcat-body.mjs), each with its fur.
   function catBody(pose) {
@@ -2654,6 +2654,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       state.temper += ((cat.temper || 0) - state.temper) * (1 - Math.exp(-dt * 4));
     }
     state.hurt = cat.mood === MOOD.swat ? 1 : 0;
+    state.voice = Math.max(0, Math.min(1, cat.voice || 0));
     c.time = time;
     return c;
   }

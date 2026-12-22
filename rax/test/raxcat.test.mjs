@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { WALK } from '../bowl-walk.mjs';
 import { voyage, SEA_PERIOD, deckWaterLevel } from '../bowl-ship.mjs';
 import { chimeMounts, VOICE_PANEL } from '../bell-grip.mjs';
-import { Raxcat, CAT, MOOD, POSE, PERCHES, catAt, unpackCat, nearCat } from '../raxcat.mjs';
+import { Raxcat, CAT, FRIGHT, MOOD, POSE, PERCHES, catAt, unpackCat, nearCat } from '../raxcat.mjs';
 import { RAXCAT_BODIES, RAXCAT_COAT, RAXCAT_LIFT } from '../raxcat-body.mjs';
 import { sourceGeometry, sourceFrame, sourceStates, sourceFurs } from '../object-language.mjs';
 import { createFurCoat } from '../fur.mjs';
@@ -130,6 +130,63 @@ test('she walks over to someone standing still on the walkway and sits looking a
   assert.ok(visits);
 });
 
+test('a fright near her sends her off the rail and round the walkway away from it, yowling', () => {
+  const away = (a, b) => Math.abs(((a - b + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+  for (const side of [-1, 1]) {
+    const cat = new Raxcat(dice(3)), here = catAt(cat), a = cat.a + side * .12;
+    // Paint lands on the walkway a little to one side of where she sleeps.
+    const at = { x: Math.sin(a) * CAT.lane, y: WALK.y, z: Math.cos(a) * CAT.lane };
+    assert.equal(cat.scare({ x: -here.x, y: here.y, z: -here.z }, 'spray'), null, 'too far off');
+    assert.equal(cat.scare(at, 'a kind she does not know'), null);
+    assert.equal(cat.scare(at, 'spray'), 'yowl');
+    assert.equal(cat.mood, MOOD.hop);
+    assert.equal(cat.scare(at, 'spray'), null, 'once is enough for now');
+    let ran = false, gap = away(cat.a, a);
+    for (let t = 0; t < CAT.bolt * 60; t++) {
+      cat.step([], dry);
+      if (cat.mood !== MOOD.zoom) continue;
+      ran = true;
+      // (No turning back toward it while she bolts.)
+      assert.ok(away(cat.a, a) >= gap - 1e-9, `side ${side} tick ${t}`);
+      gap = away(cat.a, a);
+    }
+    assert.ok(ran && gap > .8, String(gap));
+    assert.equal(catAt(cat).y, WALK.y);
+  }
+  // A blast is heard from much further than paint is felt, and she will not be stroked as she runs.
+  const cat = new Raxcat(dice(5)), at = catAt(cat);
+  Object.assign(cat, { r: CAT.lane, h: 0, mood: MOOD.sit, pose: POSE.sit, until: 600 });
+  assert.equal(cat.scare({ x: at.x + 6, y: at.y, z: at.z }, 'kick'), null);
+  assert.equal(cat.scare({ x: at.x + 6, y: at.y, z: at.z }, 'blast'), 'yowl');
+  assert.equal(cat.mood, MOOD.zoom);
+  assert.equal(cat.pet(beside(cat)), null);
+  assert.ok(FRIGHT.blast > FRIGHT.shot && FRIGHT.shot > FRIGHT.spray && FRIGHT.wash > FRIGHT.spray);
+});
+
+test('she meows when she comes to sit by someone, calls to them now and then, and trills going up to a perch', () => {
+  const heard = new Map();
+  for (let seed = 1; seed <= 12; seed++) {
+    const cat = new Raxcat(dice(seed)), a = cat.a + 2, r = CAT.lane;
+    const p = { seat: 3, alive: true, x: Math.sin(a) * r, y: WALK.y + 1.7, z: Math.cos(a) * r, vx: 0, vz: 0 }, seats = [, , , { player: p }];
+    for (let t = 0; t < 60 * 600; t++) {
+      const mood = cat.mood;
+      cat.step(seats, dry);
+      const said = cat.voice();
+      if (!said) continue;
+      assert.equal(cat.voice(), null, 'said once');
+      heard.set(said, (heard.get(said) || 0) + 1);
+      const at = catAt(cat), near = Math.hypot(p.x - at.x, p.z - at.z);
+      // A meow or a mew is to the one she is by. A trill is as she leaves the ground for a perch.
+      if (said === 'trill') assert.equal(cat.mood, MOOD.hop);
+      else { assert.ok(near < CAT.call, `${said} from ${near}`); assert.ok(mood === MOOD.prowl || mood === MOOD.sit); }
+    }
+  }
+  for (const say of ['meow', 'mew', 'trill']) assert.ok(heard.get(say) > 0, `${say}: ${[...heard]}`);
+  // Alone, she has nobody to call to.
+  const alone = new Raxcat(dice(2));
+  for (let t = 0; t < 60 * 900; t++) { alone.step([], dry); const said = alone.voice(); assert.ok(!said || said === 'trill', said); }
+});
+
 test('the row the room sends is whole numbers and reads back to within a centimetre', () => {
   const cat = new Raxcat(dice());
   for (let t = 0; t < 4000; t++) cat.step([], dry);
@@ -153,7 +210,7 @@ test('her three bodies are admitted, wear the running piece and read what she is
   // A touch screen has no F: within reach of her the use key is a cap named for what it does.
   assert.deepEqual(playButtons({ body: true, build: true, cat: true }).find(b => b.name === 'pet'), { name: 'pet', code: 'KeyF', key: 'f', color: 0xffb0d0 });
   assert.ok(!playButtons({ body: true, build: true }).some(b => b.name === 'pet'));
-  const REST = { hit: 9, hurt: 0, speed: 0, distance: 0, look: 0, temper: 0 };
+  const REST = { hit: 9, hurt: 0, speed: 0, distance: 0, look: 0, temper: 0, voice: 0 };
   const bodies = RAXCAT_BODIES.map(parts => parts.map(source => sourceGeometry({ name: 'Raxcat', source })));
   assert.equal(bodies.length, 3);
   const moves = (shape, state, time = .1) => {
@@ -184,7 +241,7 @@ test('her three bodies are admitted, wear the running piece and read what she is
     // A paw up when she swats.
     assert.ok(moves(trunk, { hurt: 1 }));
     // 😺 Her head turns to who is watching, her ears go flat, her eyes shut when she purrs.
-    for (const state of [{ look: 1 }, { hurt: 1 }, { hit: 0 }]) assert.ok(moves(head, state), JSON.stringify(state));
+    for (const state of [{ look: 1 }, { hurt: 1 }, { hit: 0 }, { voice: 1 }]) assert.ok(moves(head, state), JSON.stringify(state));
     // 🐾 Her tail has six bones, never holds still, and beats harder as her temper goes.
     assert.equal((RAXCAT_BODIES[pose][2].match(/\(chain 3 /g) || []).length, 1);
     assert.equal(sourceFrame(tail, 0, true, undefined, REST).vertices.length / 18, 6 * (12 + 8));
@@ -232,6 +289,27 @@ test('the room keeps her in the bowl, sends her to every screen and gives a use 
   assert.equal(pet.seat, seat);
   assert.ok(Math.hypot(pet.at.x - x, pet.at.z - z) < CAT.reach);
   assert.equal(unpackCat(m.snapshot().cat).mood, MOOD.purr);
+  // 🙀 A shot beside her: she yowls for every screen and is off. One from across the bowl is nothing to her.
+  const heard = () => m.events.filter(e => e.type === 'cat');
+  m.cat.nerves = 0;
+  const here = catAt(m.cat);
+  m.emit('shot', { seat, at: { x: -here.x, y: here.y, z: -here.z } });
+  assert.equal(heard().length, 0);
+  m.emit('shot', { seat, at: { x: here.x * .9, y: here.y, z: here.z * .9 } });
+  assert.deepEqual(heard().map(e => e.say), ['yowl']);
+  assert.ok(Math.hypot(heard()[0].at.x - here.x, heard()[0].at.z - here.z) < .01);
+  assert.ok(m.cat.mood === MOOD.hop || m.cat.mood === MOOD.zoom);
+  // Paint or the hose near her is a fright too (the room's spray).
+  for (let t = 0; t < 400 && m.cat.mood !== MOOD.sit; t++) m.step();
+  m.cat.nerves = 0;
+  const now = catAt(m.cat);
+  m.scareCat({ x: now.x, y: now.y, z: now.z }, 'wash');
+  assert.equal(heard().at(-1).say, 'yowl');
+  assert.equal(heard().length, 2);
+  // What she says of her own accord goes out the same way.
+  m.cat.said = 'meow';
+  m.step();
+  assert.equal(heard().at(-1).say, 'meow');
   // She is not in a competitive room.
   m.competitive = true;
   assert.equal(m.snapshot().cat, undefined);

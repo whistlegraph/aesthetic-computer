@@ -2921,7 +2921,35 @@ export class Sfx {
     this.voice(pitch * 2, 0.08, { type: 'sine', volume: 0.025 });
   }
   // 🐈 Raxcat under a hand (raxcat.mjs pet), heard from where she is: a chirp and a long purr when she lets it, a hiss and a short yowl when she does not.
+  // 😺 And what she says of her own accord (raxcat.mjs voice): a meow that rises and falls, a small mew, the trill
+  // she makes going up to a perch, and the yowl of a fright. No two the same: each is pitched a little off the last.
+  // Returns how many seconds her mouth is open.
   cat(took, at = null) {
+    const up = 0.9 + 0.24 * Math.random();
+    if (took === 'meow') {
+      // "Mee": up through the nose. "Ow": a long fall, brighter at first.
+      this.voice(470 * up, 0.17, { place: at, volume: 0.026, type: 'triangle', slide: 1.62, attack: 0.03 });
+      this.voice(940 * up, 0.15, { place: at, volume: 0.008, type: 'sawtooth', slide: 1.62, attack: 0.04 });
+      this.voice(762 * up, 0.5, { place: at, volume: 0.03, type: 'triangle', slide: 0.56, at: 0.15, attack: 0.02 });
+      this.voice(1524 * up, 0.3, { place: at, volume: 0.007, type: 'sawtooth', slide: 0.56, at: 0.15, attack: 0.02 });
+      return 0.65;
+    }
+    if (took === 'mew') {
+      this.voice(820 * up, 0.09, { place: at, volume: 0.022, type: 'triangle', slide: 1.3, attack: 0.015 });
+      this.voice(1060 * up, 0.2, { place: at, volume: 0.022, type: 'triangle', slide: 0.72, at: 0.08, attack: 0.01 });
+      return 0.28;
+    }
+    if (took === 'trill') {
+      for (let i = 0; i < 9; i++) this.voice((520 + 34 * i) * up, 0.034, { place: at, volume: 0.02, type: 'triangle', slide: 1.12, at: i * 0.03, attack: 0.004 });
+      return 0.3;
+    }
+    if (took === 'yowl') {
+      this.noise(0.12, { place: at, volume: 0.022, from: 6800, to: 3000 });
+      this.voice(1040 * up, 0.16, { place: at, volume: 0.034, type: 'sawtooth', slide: 1.25, attack: 0.01 });
+      this.voice(1300 * up, 0.46, { place: at, volume: 0.034, type: 'sawtooth', slide: 0.42, at: 0.15, attack: 0.01 });
+      this.voice(650 * up, 0.46, { place: at, volume: 0.02, type: 'triangle', slide: 0.42, at: 0.15, attack: 0.01 });
+      return 0.6;
+    }
     if (took === 'swat') {
       this.noise(0.24, { place: at, volume: 0.03, from: 7600, to: 3200 });
       return void this.voice(760, 0.2, { place: at, volume: 0.02, type: 'sawtooth', slide: 0.55, at: 0.03 });
