@@ -18,7 +18,7 @@ const { IMAB, L8LY, obbyScore, padGlyph, butterfly, butterflyFrame, engrave, pen
 const { smallGlyphs, smallWidth } = await import('../paint.mjs');
 const { Sfx, obbyTones, fallDepth } = await import('../sfx.mjs');
 const { GRIP, gripPose, carryGrip } = await import('../obby-grip.mjs');
-const { edgePoint, insideOutline, padContact, padTop } = await import('../obby-shapes.mjs');
+const { edgePoint, insideOutline, padContact, padPoint, padRide, padTop } = await import('../obby-shapes.mjs');
 const { obbyStones, padStrokes } = await import('../obby-stones.mjs');
 const { stonePlane } = await import('../stone-plug.mjs');
 const { flagstones } = await import('../flagstones.mjs');
@@ -875,6 +875,24 @@ test('Sad Campfire has a separate socket, 32 marks, and an independent retry',()
   assert.equal(match.snapshot().obby.song,undefined);
 });
 
+test('the lit Campfire rim and collision polygon turn together on a loaded pad',async()=>{
+  const {lightTransform}=await import('../light-volume.mjs');
+  const run=new Obby(0,dry,'fire');
+  run.springs={};
+  for (const stone of stonesFor(run).slice(5)) {
+    run.springs[stone.n]=[520,1,.53,-.41,0,0,0,18,0,0];
+    const pad=stoneBox(stone,run,537);
+    const project=lightTransform(pad.x,pad.yMax,pad.z,pad.yaw,pad.pitch,1,pad.roll);
+    for (const [i,[u,v]] of stone.outline.entries()) {
+      const [x,y,z]=project([u,0,v]), [a,b]=pad.outline[i];
+      assert.ok(Math.hypot(x-pad.x-a,z-pad.z-b,y-padTop(pad,{x,z}))<1e-6);
+      assert.ok(Math.hypot(a,b)<=stone.radius+1e-6);
+      assert.ok(insideOutline(pad.outline,a*.995,b*.995));
+      assert.ok(!insideOutline(pad.outline,a*1.005,b*1.005));
+    }
+  }
+});
+
 test('a foot on the offshore pad stays planted across presentation lag and the return flight',()=>{
   const run=new Obby(0,dry,'fire');
   const {n}=stonesFor(run).at(-1);
@@ -882,12 +900,14 @@ test('a foot on the offshore pad stays planted across presentation lag and the r
     if (stone.n===n) run.summitAt=600;
     for (let tick=600;tick<1200;tick+=3) {
       const at=stoneBox(stone,run,tick);
-      const p={alive:true,onGround:true,x:at.x+.2,y:at.yMax+CFG.eyeHeight,z:at.z-.3,
-        obbyRide:[stone.n,0,at.yMax,0,0,at.x,at.z]};
+      const [u,v]=padPoint(at,.2,-.3);
+      const p={alive:true,onGround:true,x:at.x+u,y:at.yMax+CFG.eyeHeight,z:at.z+v};
+      p.obbyRide=padRide(at,p);
       const t=tick-6.5;
       const target=stoneAt(stone,run,t), shown=fireRiderAt(p,run,t);
       assert.ok(Math.abs(shown.y-CFG.eyeHeight-target.y)<1e-6);
-      assert.ok(Math.hypot(shown.x-target.x-.2,shown.z-target.z+.3)<1e-6);
+      const [x,z]=padPoint(target,.2,-.3);
+      assert.ok(Math.hypot(shown.x-target.x-x,shown.z-target.z-z)<1e-6);
     }
   }
 });

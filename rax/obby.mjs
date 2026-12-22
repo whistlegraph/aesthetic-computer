@@ -4,7 +4,7 @@ import { CFG, HZ, SCHEME_CELEBRATION, carryPad, eyeHeightOf, fireHopAt, fireHopT
 import { BOWL_COURT } from './skate-bowl.mjs';
 import { FIRE_NORTH, seaPoint, voyage, bowlLevel, bowlSurface, tide, WASH_END } from './bowl-ship.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
-import { padOutline, padPoint, padRide, padTop } from './obby-shapes.mjs';
+import { fireOutline, padOutline, padPoint, padRide, padTop } from './obby-shapes.mjs';
 import { addLoad, gripLoad, landingKick, loadSpring, padLoad, springPose } from './obby-spring.mjs';
 import { carryGrip } from './obby-grip.mjs';
 import { bankButton, atButton } from './bank-stone.mjs';
@@ -56,7 +56,7 @@ export const padHz = (n,song) => 440*2**((obbyScore(song).melody[n-1]-69)/12);
 // Keep the first flower entirely above the flat court, even at full sway.
 // The next few jumps spiral out as they clear the bank.
 const outerTrack = 9.2;
-const spiral = (melody,start=bearing) => melody.map((_,i) => {
+const spiral = (melody,start=bearing,outlineFor=padOutline) => melody.map((_,i) => {
   const angle = start - .32 - i*2*Math.PI/perTurn;
   const nx = Math.sin(angle), nz = Math.cos(angle);
   const track = Math.min(outerTrack,7.9+.33*i);
@@ -66,12 +66,12 @@ const spiral = (melody,start=bearing) => melody.map((_,i) => {
   const radius = summit ? 2.25 : 2.11-.42*climb;
   const sway = summit ? 0 : .06+.85*climb**1.65;
   const speed = 2*Math.PI/((6-3.4*climb)*HZ);
-  const outline = padOutline(i,radius,angle-Math.PI/2-Math.PI/perTurn,summit);
+  const outline = outlineFor(i,radius,angle-Math.PI/2-Math.PI/perTurn,summit);
   return {x,y,z,n:i+1,angle,nx,nz,track,radius,heat,sway,speed,summit,outline};
 });
 
 export const STONES = spiral(MELODY);
-const fireStones = spiral(obbyScore('fire').melody,FIRE_BUTTON.bearing);
+const fireStones = spiral(obbyScore('fire').melody,FIRE_BUTTON.bearing,fireOutline);
 export const stonesFor = run => run?.song==='fire' ? fireStones : STONES;
 
 // The resting speaker hangs 55 cm below the ink. Lift the bottom five
@@ -108,7 +108,10 @@ function seaPad(stone,run,tick) {
     z+=fly*(6*Math.cos(FIRE_BUTTON.bearing)-z);
     y+=fly*(3.5-y)+38*Math.sin(u*Math.PI);
   }
-  return {x,y,z,restY:y,shift:0};
+  // Face along the tangent of the outbound path, including the last
+  // panel while it flies home. Keep its drawing readable on a turning ship.
+  const bend=Math.atan2(56*Math.PI*Math.cos(t*4*Math.PI),Math.hypot(dx,dz));
+  return {x,y,z,restY:y,shift:0,yaw:Math.atan2(dx,dz)+bend};
 }
 
 // The server, prediction, sound and drawing all use the same room clock.
@@ -122,6 +125,13 @@ export function stoneAt(stone,run,tick) {
   const anchor=run.springs?.[stone.n];
   if (!anchor) return at;
   const pose=springPose(anchor,tick,HZ,stone.radius);
+  if (at.yaw) {
+    // The spring slopes are measured in deck axes. The renderer turns
+    // the pad after tilting, so solve pitch and roll in its local axes.
+    const c=Math.cos(at.yaw), s=Math.sin(at.yaw);
+    pose.pitch=Math.atan(-pose.sx*s-pose.sz*c);
+    pose.roll=Math.atan((pose.sx*c-pose.sz*s)*Math.cos(pose.pitch));
+  }
   // The floating flower has extra travel. Water pushes back as the
   // petals go under, even with a whole crowd on the same edge.
   if (stone.n===1 && lift && pose.dip>0)
@@ -136,13 +146,14 @@ export function stoneBox(stone,run,tick) {
   if (run.song==='fire') {
     box.fire=run.startedAt;
     box.moving=n>launch.n;
+    if (box.moving) box.yaw=at.yaw;
     box.ferry=stone.summit && run.summitAt!=null;
   }
   if (at.dip==null && at.restY==null) return box;
   const {sx=0,sz=0,roll=0,pitch=0}=at;
   const prior=stoneAt(stone,run,tick-1);
   return {...box,spring:true,restY:at.restY ?? stone.y,sx,sz,roll,pitch,
-    outline:roll || pitch ? outline.map(([u,v])=>padPoint(at,u,v)) : outline,
+    outline:at.yaw || roll || pitch ? outline.map(([u,v])=>padPoint(at,u,v)) : outline,
     prior:{spring:true,x:prior.x,z:prior.z,yMax:prior.y,sx:prior.sx ?? 0,sz:prior.sz ?? 0}};
 }
 
@@ -254,7 +265,9 @@ export function padImpact(before) {
 // Distance along the ray from the moving centre to the actual edge. A
 // star's notch and its long point should be equally soft at their ends.
 export function padStrength(stone,centre,p) {
-  const x=p.x-centre.x, z=p.z-centre.z;
+  const dx=p.x-centre.x, dz=p.z-centre.z;
+  const c=Math.cos(centre.yaw || 0), s=Math.sin(centre.yaw || 0);
+  const x=dx*c-dz*s, z=dz*c+dx*s;
   let [ax,az]=stone.outline.at(-1);
   for (const [bx,bz] of stone.outline) {
     const a=ax*z-az*x, b=x*bz-z*bx;
@@ -334,8 +347,8 @@ export class Obby {
     game.winner = seats[run.winner];
     for (const [i,marks] of climberPads(run))
       if (seats[i]) game.scores.set(seats[i],marks);
-    for (const [i,n,landed,strength=1] of run.steps)
-      if (seats[i]) game.steps.set(seats[i], {n, landed, strength, air:landed == null});
+    for (const [i,n,landed,strength=1,flight] of run.steps)
+      if (seats[i]) game.steps.set(seats[i], {n, landed:landed ?? flight?.[0], strength, air:landed == null});
     return game;
   }
   constructor(tick,epoch,song) {
@@ -404,9 +417,9 @@ export class Obby {
         // course open without sounding a note or claiming a new landing.
         const grip=p.obbyGrip;
         if (grip && grip.n<=count) {
-          const stone=stones[grip.n-1];
-          s.player=p=carryGrip(p,stoneBox(stone,this,tick),CFG.eyeHeight);
-          loads[grip.n]=addLoad(loads[grip.n],gripLoad(stone,grip));
+          const stone=stones[grip.n-1], pad=stoneBox(stone,this,tick);
+          s.player=p=carryGrip(p,pad,CFG.eyeHeight);
+          loads[grip.n]=addLoad(loads[grip.n],gripLoad(stone,grip,pad.yaw));
           occupied=true;
         }
       }
@@ -448,6 +461,8 @@ export class Obby {
       // Centre hits keep the original three-field row. Latch the pressure
       // at touchdown so sliding across the stone never changes a note.
       if (!step.air && step.strength<1) row.push(step.strength);
+      if (this.song==='fire' && step.air && s.player?.fireHop?.n===step.n)
+        row.push(step.strength,flightNote(step.landed,s.player.fireHop));
       steps.push(row);
     });
     return {startedAt:this.startedAt, until:this.until, steps, summitAt:this.summitAt,
@@ -464,6 +479,33 @@ export class Obby {
 
 export function obbyStep(run, seat) {
   return run?.steps.find(([i]) => i === seat)?.[1] || 0;
+}
+
+// Only a guided jump carries the vowel. Keep the physical contact null
+// in flight so pressure, scoring and the next attack still use the foot.
+export const flightNote = (landed,{age,x,z,side})=>[landed,age,x,z,side];
+export function soundingRun(run) {
+  if (run?.song!=='fire' || !run.steps?.some(row=>row[4])) return run;
+  return {...run,steps:run.steps.map(row=>row[4] ? [row[0],row[1],row[4][0],row[3],row[4]] : row)};
+}
+
+export function voiceAt(stone,run,tick) {
+  if (run.song==='fire' && run.steps && !stone.summit) {
+    // A stationary singer on the same pad keeps the shared source there.
+    let flight;
+    for (const [,n,at,,note] of run.steps) if (n===stone.n) {
+      if (!note && at!=null) return stoneAt(stone,run,tick);
+      if (note) flight=note;
+    }
+    if (flight) {
+      const [,age,x,z,side]=flight;
+      const from=stoneBox(stone,run,tick), to=stoneBox(fireStones[stone.n],run,tick);
+      const place=fireHopAt({},from,to,{x,z,side},age/fireHopTicks(to));
+      place.y-=.5;
+      return place;
+    }
+  }
+  return stoneAt(stone,run,tick);
 }
 
 // Multiple feet on a key make one sustained voice. Keep progress in the

@@ -234,3 +234,26 @@ test('harder falls excite the plate and edge hits ring brighter at the point of 
   assert.ok(rimMix.every(({volume},i)=>volume>0 && volume<centerMix[i].volume));
   assert.ok(rimMix[3].volume/rimMix[1].volume>centerMix[3].volume/centerMix[1].volume);
 });
+
+test('Campfire carries a predicted vowel through a hop without holding down the spring',async()=>{
+  const {flightNote,heldPads,soundingRun,voiceAt,stonesFor}=await import('../obby.mjs');
+  const {pads,receive,cues}=rig();
+  const fire={song:'fire',seaAt:Date.UTC(2026,11,13)/1000};
+  receive(410,0,[[seat,6,400,.8]],null,fire);
+  const hop=age=>({alive:true,life,onGround:false,fireHop:{start:0,n:6,x:0,z:0,side:0,age}});
+  pads.predict({onGround:true},hop(1),1,411);
+  receive(411,0,[[seat,6,400,.8]],null,fire);
+  for (let age=2;age<=28;age++) pads.predict(hop(age-1),hop(age),age,410+age);
+  const run=pads.run, note=soundingRun(run);
+  assert.deepEqual(run.steps,[[seat,6,null,.8,flightNote(400,hop(28).fireHop)]]);
+  assert.equal(heldPads(run).size,0);
+  assert.equal(heldPads(note).get(6),400);
+  const stones=stonesFor(run);
+  const voice=voiceAt(stones[5],run,438), from=stoneAt(stones[5],run,438), to=stoneAt(stones[6],run,438);
+  assert.ok(Math.abs(voice.x-(from.x+to.x)/2)<1e-6);
+  assert.ok(Math.abs(voice.z-(from.z+to.z)/2)<1e-6);
+  assert.equal(obbyObjective(run,seat,hop(28),438).butterfly.phase,1);
+  assert.equal(cues.length,0);
+  pads.predict(hop(28),{alive:true,life,onGround:false},29,439);
+  assert.equal(heldPads(soundingRun(pads.run)).size,0);
+});

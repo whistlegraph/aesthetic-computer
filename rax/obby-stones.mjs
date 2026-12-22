@@ -1,8 +1,10 @@
 import { HZ, seatColor } from './world.mjs';
 import { obbyScore, strokeFrame, engrave, IMAB, penStroke, strokeCut, strokeDuration } from './stone-glyphs.mjs';
 import { model, smallGlyphs, smallWidth, tint } from './paint.mjs';
+import { fireLetters } from './fire-lettering.mjs';
+import { fireHeading } from './obby-shapes.mjs';
 import { drawTorch } from './torch.mjs';
-import { FIRE_BUTTON, OBBY_BUTTON, stonesFor, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
+import { FIRE_BUTTON, OBBY_BUTTON, stonesFor, POOL_SPIKES, buttonDepth, heldPads, soundingRun, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
 import { band, stonePlane, stonePlug, STONE_INK } from './stone-plug.mjs';
 import { stoneSign } from './neon.mjs';
 import { keyOf } from './texture-keys.mjs';
@@ -42,7 +44,18 @@ function wingHatch(ready) {
 // Give the eyes and mouth an extra pixel below the head on small pads.
 const faceOffset=(i,fire)=>!fire && i>=IMAB.length-3 ? .02 : 0;
 const figure=(project,i,fire)=>(u,v,h,mark=i)=>project(.78*u,.14+.78*(v-faceOffset(mark,fire)),h);
-function lyric(quad,{project,text,width,fire},tip) {
+function lyric(quad,{project,text,width,letters},tip) {
+  if (letters) {
+    const pixel=Math.min(.009,1/width);
+    const at=(x,y)=>project((x-width/2)*pixel,-.354+(letters.height/2-y)*pixel,tip==null ? 0 : 2);
+    for (let i=0;i<letters.rects.length;i+=4) {
+      const x=letters.rects[i], y=letters.rects[i+1];
+      const r=x+letters.rects[i+2], b=y+letters.rects[i+3];
+      const ink=tip==null ? 0xffcc46 : x<=tip ? 0xfff8ba : 0xff902f;
+      quad(at(x,b),at(r,b),at(r,y),at(x,y),ink);
+    }
+    return;
+  }
   const pixel=Math.min(.03,1/width);
   const at=(x,y)=>project((x-width/2)*pixel,-.325+y*pixel,tip==null ? 0 : 2);
   let x=0;
@@ -50,7 +63,7 @@ function lyric(quad,{project,text,width,fire},tip) {
     const {advance,rects}=smallGlyphs[ch];
     for (const {left,right,y,h} of rects) {
       const a=x+left, b=x+right;
-      const ink=tip==null ? 0x9589b4 : a<=tip && tip<b ? 0xfffbbe : fire ? 0xffa450 : 0xff9bd3;
+      const ink=tip==null ? 0x9589b4 : a<=tip && tip<b ? 0xfffbbe : 0xff9bd3;
       quad(at(a,y),at(b,y),at(b,y+h),at(a,y+h),ink);
     }
     x+=advance;
@@ -159,12 +172,13 @@ function spikeBed({tri,quad}) {
 // even at the deepest notch of an irregular rim.
 function stoneFace(stone,i,stones,score,fire) {
   const next=stones[i+1] ?? stone, from=stone.summit ? stones[i-1] : stone;
-  const yaw=Math.atan2(next.x-from.x,next.z-from.z), dx=Math.sin(yaw), dz=Math.cos(yaw);
+  const bearing=Math.atan2(next.x-from.x,next.z-from.z);
+  const yaw=fire ? fireHeading(i,bearing) : bearing, dx=Math.sin(yaw), dz=Math.cos(yaw);
   const inner=Math.min(...stone.outline.map(([x,z])=>Math.hypot(x,z)));
   const size=inner*1.63;
   const project=(u,v,h)=>[size*(-dz*u+dx*v),.012+.005*h,size*(dx*u+dz*v)];
-  const text=score.marks[i][0];
-  return {project,figure:figure(project,i,fire),yaw,size,text,width:smallWidth(text),
+  const text=score.marks[i][0], letters=fire && fireLetters[i];
+  return {project,figure:figure(project,i,fire),yaw,size,text,letters,width:letters?.width ?? smallWidth(text),
     fire,paths:score.paths,pose:fire ? flame : wings};
 }
 
@@ -217,10 +231,37 @@ function cone({quad,tri},stone,ink,level) {
     tri(dome[(j+1)%dome.length],dome[j],[0,h-.11,0],[ink,ink,paper]);
 }
 
+// A section of scorched wood. Broken growth rings surround the inlay.
+// The cuts run down the bark and open into an orange seam underneath.
+function charcoal({tri,quad},stone,ink) {
+  const top=rim(stone,.965,0), lip=rim(stone,1,-.046);
+  const crack=rim(stone,.98,-.24), coal=rim(stone,.96,-.28), foot=rim(stone,.89,-.4);
+  const grain=(r,j)=>.034*Math.sin(j*1.94+stone.n+r*3)+.02*Math.sin(j*4.91-r);
+  const rings=[.39,.59,.78,.91].map(r=>[0,.014].map(w=>stone.outline.map(([x,z],j)=>{
+    const t=r+w+grain(r,j);
+    return [x*t,.002,z*t];
+  })));
+  for (let j=0;j<top.length;j++) {
+    const k=(j+1)%top.length;
+    const hot=(j+stone.n)%5===0;
+    const bark=tint(0x633129,.56+.42*Math.sin(1.7*j+stone.n));
+    const seam=hot ? 0xffed8a : ink;
+    tri([0,0,0],top[j],top[k],[0x331c2a,0x4b2423,0x4b2423]);
+    for (const [a,b] of rings)
+      quad(a[j],a[k],b[k],b[j],hot ? 0x89402b : 0x271623);
+    quad(top[j],top[k],lip[k],lip[j],[ink,seam,0xff8a27,0xe64b1c]);
+    quad(lip[j],lip[k],crack[k],crack[j],[bark,0x211524,bark,hot ? ink : 0x421a1d]);
+    quad(crack[j],crack[k],coal[k],coal[j],[ink,seam,seam,ink]);
+    quad(coal[j],coal[k],foot[k],foot[j],[bark,0x2c1926,0x180e18,0x221321]);
+    tri([0,-.4,0],foot[k],foot[j],0x26131b);
+  }
+}
+
 function slab(stone,i,face) {
   const ink=stone.summit ? gold : face.fire ? blend(0xe04833,0xffad37,stone.heat) : stone.heat>.54 ? 0xe274ae : 0x58baba;
   return model(mesh=>{
-    shell(mesh,stone,ink);
+    if (face.fire) charcoal(mesh,stone,ink);
+    else shell(mesh,stone,ink);
     cone(mesh,stone,tint(ink,.55),0);
     carving(mesh.quad,face,i);
     lyric(mesh.quad,face);
@@ -271,7 +312,7 @@ function padLight(volumes,stone,face,pose,frame,down,level) {
   const {x,y,z,pitch,roll}=pose, {n,radius}=stone;
   const distance=Math.hypot(eye.x-x,eye.y-y,eye.z-z);
   if (!down && !frame?.phase && (eye.y<y || distance>12 || volumes.quality>=2)) return;
-  const world=lightTransform(x,y,z,0,pitch,1,roll);
+  const world=lightTransform(x,y,z,pose.yaw,pitch,1,roll);
   if (down) {
     const lamp=world([0,-.66,0]);
     volumes.beam(lamp,world([0,face.fire ? -3.6 : -Math.min(y,3.6),0]),.27*radius,.81*radius,color,.39+.14*level,n);
@@ -515,7 +556,8 @@ function course(texture,song,north) {
     const held=heldPads(run,players), visited=visitedPads(run);
     if (wall?.visited!==visited || players.some((bits,i)=>bits!==wall.players[i]))
       wall={visited,players:players.slice(),mesh:north.plug(texture,m=>scoreMap(m,visited,players,stones,score.paths,fire))};
-    const frames=strokes(run,tick,held,still,speakers);
+    const singing=soundingRun(run);
+    const frames=strokes(singing,tick,singing===run ? held : heldPads(singing),still,speakers);
     north.press((mesh,x,y,z)=>{
       draw(mesh,x,y,z);
       for (const frame of frames.values()) {
@@ -551,11 +593,11 @@ function course(texture,song,north) {
       const t=stoneRise(run,tick,i);
       if (t<=0 || (still && t<1)) break;
       const pose=stoneAt(stone,run,tick);
-      const {x,y,z,shift,pitch=0,roll=0}=pose;
+      const {x,y,z,shift,yaw=0,pitch=0,roll=0}=pose;
       face.slab ??= slab(stone,i,face);
       if (t<1) {
         if (fire) {
-          draw(face.slab,x,y-2*(1-t),z,0,0,t);
+          draw(face.slab,x,y-2*(1-t),z,yaw,0,t);
           continue;
         }
         const a=angle+.38*(1-t), r=(track+shift)*(.76+.24*t);
@@ -565,7 +607,7 @@ function course(texture,song,north) {
         continue;
       }
       // The rim, ink, speaker and light turn as one rigid body.
-      const place=mesh=>pitch || roll ? draw(mesh,x,y,z,0,pitch,1,roll) : draw(mesh,x,y,z);
+      const place=mesh=>yaw || pitch || roll ? draw(mesh,x,y,z,yaw,pitch,1,roll) : draw(mesh,x,y,z);
       const down=held.has(n), voice=down && speakers?.get(n);
       // A wave of completed drawings runs down the spiral before it opens.
       const finished=win && age>hatch+.071*(stones.length-n);
@@ -592,14 +634,15 @@ function course(texture,song,north) {
       // The syllable changes only at a new column of pixels. Reuse
       // those letters across pen positions.
       if (!finished && frame) {
-        const tip=Math.floor(frame.phase*face.width), words=face.words ??= [];
-        place(words[tip] ??= model(({quad})=>lyric(quad,face,tip)));
+        const step=fire ? Math.round(frame.phase*12) : Math.floor(frame.phase*face.width);
+        const words=face.words ??= [];
+        place(words[step] ??= model(({quad})=>lyric(quad,face,fire ? step*face.width/12 : step)));
       }
       if (down) {
         const key=face.key ??= keyLight(stone,fire);
         place(key.lit);
         if (!fire) lights?.push([key.spill,x,0,z]);
-        if (!volumes) lights?.push(pitch || roll ? [key.rays,x,y,z,0,pitch,roll] : [key.rays,x,y,z,0]);
+        if (!volumes) lights?.push(yaw || pitch || roll ? [key.rays,x,y,z,yaw,pitch,roll] : [key.rays,x,y,z,0]);
         if (!still) {
           const level=voice?.level ?? padVolume(run,n)*.48;
           const index=Math.round(level*10);

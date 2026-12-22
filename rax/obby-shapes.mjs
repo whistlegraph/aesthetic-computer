@@ -41,10 +41,42 @@ export function padOutline(i,radius,heading,summit=i===outlines.length-1) {
   });
 }
 
+// Sad Campfire follows the three tips of Alex's drawing, the split
+// log beneath it and the coals. Each outline fans from the foothold.
+const flame = [
+  [0,1],[.29,.58],[.62,.76],[.72,.36],[.81,.04],[.77,-.3],[.61,-.57],
+  [.32,-.76],[0,-.81],[-.37,-.75],[-.64,-.56],[-.8,-.25],[-.83,.15],
+  [-.73,.49],[-.58,.78],[-.29,.56],
+];
+const log = [
+  [.16,.71],[.69,.67],[.87,.48],[.96,.19],[.8,.08],[.99,-.09],[.9,-.43],
+  [.69,-.66],[.27,-.72],[-.23,-.68],[-.67,-.73],[-.87,-.45],[-.98,-.1],
+  [-.91,.38],[-.68,.72],[-.33,.67],[-.18,.58],
+];
+const coal = [
+  [.2,.95],[.64,.69],[.62,.43],[.91,.34],[.97,-.14],[.62,-.66],[.12,-.84],
+  [-.37,-.89],[-.79,-.55],[-.91,-.14],[-.71,.07],[-.88,.27],[-.53,.79],
+];
+const spark = [
+  [.27,.96],[.22,.68],[.43,.55],[.79,.44],[.88,.08],[.78,-.35],
+  [.53,-.69],[.12,-.85],[-.31,-.81],[-.68,-.59],[-.85,-.2],[-.79,.25],
+  [-.61,.54],[-.33,.71],
+];
+export const fireHeading = (i,heading)=>i<4 ? heading : 0;
+export function fireOutline(i,radius,heading,summit) {
+  const profile=summit ? flame : [flame,coal,spark,log][i%4];
+  const a=fireHeading(i,heading), dx=Math.sin(a), dz=Math.cos(a);
+  return profile.map(([u,v])=>[radius*(-dz*u+dx*v),radius*(dx*u+dz*v)]);
+}
+
 // Horizontal projection of the tilted face. Keep the rim, the foot and
 // the stone's mesh in the same roll-then-pitch coordinate system.
 export function padPoint(pad,x,z) {
-  return [x*Math.cos(pad.roll),z*Math.cos(pad.pitch)+x*Math.sin(pad.roll)*Math.sin(pad.pitch)];
+  const u=x*Math.cos(pad.roll || 0);
+  const v=z*Math.cos(pad.pitch || 0)+x*Math.sin(pad.roll || 0)*Math.sin(pad.pitch || 0);
+  if (!pad.yaw) return [u,v];
+  const s=Math.sin(pad.yaw), c=Math.cos(pad.yaw);
+  return [u*c+v*s,v*c-u*s];
 }
 
 export function padTop(pad,p) {
@@ -52,7 +84,7 @@ export function padTop(pad,p) {
 }
 
 export function padRide(pad,p) {
-  if (pad.moving) return [pad.obby,pad.shift,padTop(pad,p),pad.roll,pad.pitch,pad.x,pad.z];
+  if (pad.moving) return [pad.obby,pad.shift,padTop(pad,p),pad.roll,pad.pitch,pad.x,pad.z,pad.yaw];
   return pad.spring ? [pad.obby,pad.shift,padTop(pad,p),pad.roll,pad.pitch] : [pad.obby,pad.shift];
 }
 

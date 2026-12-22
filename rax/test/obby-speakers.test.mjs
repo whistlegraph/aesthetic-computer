@@ -455,3 +455,21 @@ test('the fallback plays a pitched attack at the landing gain and rising stones 
   assert.equal(voices[2],.28*voices[4]);
   assert.equal(strikes[0][2],.28);
 });
+
+test('Campfire holds one sample across takeoff and releases it on the next landing',()=>{
+  const s=instrument(), fire={song:'fire',startedAt:0,seaAt:Date.UTC(2026,11,13)/1000};
+  s.song='fire';
+  s.sync({...fire,steps:[[1,6,400]]},400);
+  const voice=s.voices.get(6);
+  assert.ok(voice);
+  const air={...fire,steps:[[1,6,null,1,[400,24,0,0,0]]]};
+  s.sync(air,450);
+  assert.equal(s.voices.get(6),voice);
+  assert.ok(s.holding(6));
+  const [tone]=obbyTones(air,450);
+  s.frame(air,450);
+  assert.equal(voice.pan.positionX.target[0],tone.x);
+  assert.equal(voice.pan.positionZ.target[0],tone.z);
+  s.sync({...fire,steps:[[1,7,482]]},482);
+  assert.ok(!s.holding(6) && s.holding(7));
+});

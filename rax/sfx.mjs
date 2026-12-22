@@ -1,5 +1,5 @@
 import { takeoffCards, hzOf } from './device.mjs';
-import { stonesFor, heldPads, padHz, padVolume, speakerDepth, stoneAt } from './obby.mjs';
+import { stonesFor, heldPads, padHz, padVolume, speakerDepth, soundingRun, voiceAt } from './obby.mjs';
 import { ObbySpeakers, harmonyTime } from './obby-speakers.mjs';
 import { FlowerMusic } from './flower-music.mjs';
 import { CALL_SECONDS, ROCKET_CALLS } from './rocket-calls.mjs';
@@ -3224,11 +3224,12 @@ export class Sfx {
 // Keep the synth while the bank loads or all sample voices are in use.
 // A singing stone needs no second tone.
 export function obbyTones(run,tick,speakers) {
+  run=soundingRun(run);
   const sources = [];
   for (const n of heldPads(run).keys()) {
     if (speakers?.holding(n)) continue;
     const stone = stonesFor(run)[n-1];
-    const place=stoneAt(stone,run,tick), {x,y,z}=place;
+    const place=voiceAt(stone,run,tick), {x,y,z}=place;
     const level=padVolume(run,n)*(1-.58*speakerDepth(place));
     sources.push({key:'pad:'+n, kind:'pad', x,y,z,
       wave:stone.heat>.5 ? 'triangle' : 'sine',

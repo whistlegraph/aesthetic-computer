@@ -776,13 +776,15 @@ export function carryPad(p, pad) {
       Math.abs(p.y-eyeHeightOf(p)-(p.obbyRide[2] ?? pad.restY ?? pad.yMax)) > .03) return p;
   const delta = pad.shift-p.obbyRide[1];
   if (pad.spring || p.obbyRide.length>2) {
-    const [,,top,roll=0,pitch=0,oldX,oldZ]=p.obbyRide;
+    const [,,top,roll=0,pitch=0,oldX,oldZ,yaw=pad.yaw || 0]=p.obbyRide;
     const moveX=oldX==null ? delta*pad.nx : pad.x-oldX;
     const moveZ=oldZ==null ? delta*pad.nz : pad.z-oldZ;
-    if (!moveX && !moveZ && roll===pad.roll && pitch===pad.pitch && top===padTop(pad,p)) return p;
+    if (!moveX && !moveZ && yaw===(pad.yaw || 0) && roll===pad.roll && pitch===pad.pitch && top===padTop(pad,p)) return p;
     // Undo the last projection so a point on a petal stays on that petal.
-    const u=(p.x+moveX-pad.x)/Math.cos(roll);
-    const v=(p.z+moveZ-pad.z-u*Math.sin(roll)*Math.sin(pitch))/Math.cos(pitch);
+    const c=Math.cos(yaw), s=Math.sin(yaw);
+    const x=p.x+moveX-pad.x, z=p.z+moveZ-pad.z;
+    const u=(x*c-z*s)/Math.cos(roll);
+    const v=(z*c+x*s-u*Math.sin(roll)*Math.sin(pitch))/Math.cos(pitch);
     const [dx,dz]=pad.spring ? padPoint(pad,u,v) : [u,v];
     const rider={...p,x:pad.x+dx,z:pad.z+dz};
     rider.y=padTop(pad,rider)+eyeHeightOf(p);

@@ -47,11 +47,23 @@ function obbyLeaders(scores,winner,seat,members,stones) {
   return leaders;
 }
 
+// Follow the camera's climber, otherwise the most recent singer.
+export function obbySinger(run,focus) {
+  if (run.summitAt!=null) return run.winner;
+  let seat, latest=-Infinity;
+  for (const [i,,landed,,flight] of run.steps) {
+    const at=landed ?? flight?.[0];
+    if (i===focus) return i;
+    if (at!=null && at>latest) { latest=at; seat=i; }
+  }
+  return seat;
+}
+
 // The stones are shared, but the score follows the person doing the jump.
 export function obbyObjective(run,seat,player,tick=Infinity,still=false,members=[],strokes) {
   if (!run || seat < 0 || !player?.alive) return null;
   const stones=stonesFor(run);
-  const [,n=0,landed] = run.steps.find(([s])=>s===seat) || [];
+  const [,n=0,landed,,flight] = run.steps.find(([s])=>s===seat) || [];
   const summit=run.summitAt!=null;
   const won=summit ? run.winner===seat : n===stones.length && run.predicted!==seat;
   if (summit && tick-run.summitAt>=SCHEME_CELEBRATION) return null;
@@ -60,7 +72,7 @@ export function obbyObjective(run,seat,player,tick=Infinity,still=false,members=
   // At the wall follow the room until your first landing. The final
   // card shows the winner's drawing, including any gaps in their route.
   const step=summit ? stones.length : n;
-  const start=summit ? run.steps.find(([,k,t])=>k===step && t!=null)?.[2] : landed;
+  const start=summit ? run.steps.find(([,k,t])=>k===step && t!=null)?.[2] : landed ?? flight?.[0];
   const marks=scores.get(summit ? run.winner : seat) ?? visitedPads(run);
   // A lift reveals your saved gold mark, even if another rider is
   // still drawing on the same stone.
@@ -157,7 +169,7 @@ const row = (spans, scale) => ({spans, unit:scale, font:regular,
 
 // Leave room for the next jump. Keep the leader and, when possible, the
 // local climber on screen even in a full room. Ranks stay room-wide.
-function obbyCard({progress,action,won,butterfly,syllable,leaders,width,height,unit}) {
+function obbyCard({progress,action,won,butterfly,syllable,leaders,width,height,unit,karaoke}) {
   const stones=stonesFor(butterfly), fire=butterfly.song==='fire';
   const theme=fire ? {...themes.OBBY,icon:'campfire'} : themes.OBBY, pink=fire ? 0xffac62 : 0xff9bd3;
   const available=Math.floor(width/unit), h=Math.floor(height/unit);
@@ -171,7 +183,7 @@ function obbyCard({progress,action,won,butterfly,syllable,leaders,width,height,u
   const best=p=>fire ? '#'+p.high : stones[p.high-1].y.toFixed(1)+'m';
   const title=span(won ? 'WON ' : fire ? 'FIRE ' : 'OBBY ',theme.title), score=span(progress,theme.score);
   const word=span(syllable || butterfly.syllable,pink);
-  if (available<121 || h<36) {
+  if (available<(karaoke ? 96 : 121) || h<36) {
     // A short split screen has just two text lines.
     const fit=(parts)=>{
       while (parts.length && row(parts,unit).width>width) parts.pop();
@@ -181,7 +193,7 @@ function obbyCard({progress,action,won,butterfly,syllable,leaders,width,height,u
     const task=first ? fit([span('1 '+shorten(name(first),Math.max(16,available-65)),theme.score),
       span('  '+best(first),theme.ink),span('  '+first.pads+(first.pads===1 ? ' pad' : ' pads'),theme.time)]) :
       fit([span(action,theme.ink)]);
-    return {title:fit([score,span('  '+word.text,pink)]),task,rows:[],digit:null,inset:0,
+    return {title:fit(karaoke ? [title,score] : [score,span('  '+word.text,pink)]),task,rows:[],digit:null,inset:0,
       width:available*unit,height:20*unit};
   }
   const count=h>=55 ? 3 : h>=45 ? 2 : 1;
@@ -191,13 +203,13 @@ function obbyCard({progress,action,won,butterfly,syllable,leaders,width,height,u
   const size=tall ? 55 : Math.min(48,h);
   // Reserve the face, two rank digits and both numeric columns before
   // fitting names. Keep the same width as players trade places.
-  const inset=34, margin=4, columns=44, nameX=18;
+  const inset=karaoke ? 7 : 34, margin=4, columns=44, nameX=18;
   const fixed=inset+margin+columns+nameX;
-  const target=leaders.length ? Math.max(124,...leaders.map(p=>fixed+measure(name(p)))) : 106;
+  const target=leaders.length ? Math.max(karaoke ? 97 : 124,...leaders.map(p=>fixed+measure(name(p)))) : 106;
   const w=Math.min(142,available,target), end=w-inset-margin;
   const right=(text,color,x)=>({text,color,x:x-measure(text)});
   const header=leaders[0]?.won && !won ? [span('WINNER',theme.score)] :
-    [stack ? title : span(word.text+' ',pink),score];
+    [stack || karaoke ? title : span(word.text+' ',pink),score];
   if (visible.length) header.push(right('PADS',0xc4b5de,end-25),right('BEST',0xc4b5de,end));
   const rows=visible.map(p=>{
     const color=p.rank===1 ? theme.score : p.own ? theme.time : theme.ink;
@@ -209,18 +221,18 @@ function obbyCard({progress,action,won,butterfly,syllable,leaders,width,height,u
   });
   if (!rows.length) rows.push(row([span(action,theme.ink)],unit));
   return {title:row(header,unit),task:row([word],unit),rows,stack,
-    inset:inset*unit,width:w*unit,height:size*unit,frame:unit,theme,won,butterfly,traceSize:tall ? 30 : 24};
+    inset:inset*unit,width:w*unit,height:size*unit,frame:unit,theme,won,butterfly,karaoke,traceSize:tall ? 30 : 24};
 }
 
 // The clock and countdown follow the room tick, even for a late arrival.
 // Fit whole font pixels. Keep the same space for the seal and clock at launch.
-export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won, leaders=[], butterfly, settled, syllable, fighters, collection}, makeBoard = raxballBoard) {
+export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won, leaders=[], butterfly, settled, syllable, fighters, collection, karaoke}, makeBoard = raxballBoard) {
   const elapsed = Math.max(0, elapsedTicks || 0);
   const remaining = result ? 0 : count ?? Math.ceil((SCHEME_LEAD - elapsed) / HZ);
   const seconds = Math.floor(Math.max(0, elapsed - SCHEME_LEAD) / HZ);
   const timer = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
   if (name==='OBBY' && butterfly)
-    return obbyCard({progress,action,won,butterfly:{...butterfly,settled},syllable,leaders,width,height,unit});
+    return obbyCard({progress,action,won,butterfly:{...butterfly,settled},syllable,leaders,width,height,unit,karaoke});
   const theme = themes[name] || themes['RAX BALL'];
   if (theme.paper==='court') {
     const card=makeBoard({theme,action,progress,timer:elapsedTicks==null ? null : timer,remaining,

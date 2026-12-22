@@ -4,7 +4,7 @@ Run `node rax/sounds/bake-imab.mjs [path/to/whistlegraph-7335667959647456555.wav
 
 Alex Freundlich sings [Sad Campfire](https://whistlegraph.org/fire). All 32 syllables, pitches and pen strokes come from [his lower-register take](https://assets.aesthetic.computer/whistlegraph/index/posts/6942774602644868357.mp4). [The score](../stone-glyphs.mjs) pairs each audio cut with its trace. AesthetiVox tunes the recorded voice for the pads.
 
-Run `node rax/sounds/bake-fire.mjs` with FFmpeg to fetch that take from the Whistlegraph archive and rebuild `fire.mp3`. Add a local MP4 path to work offline.
+Run `node rax/sounds/bake-fire.mjs` with FFmpeg to fetch that take from the Whistlegraph archive and rebuild `fire.mp3`. Add a local MP4 path to work offline. Run `node rax/sounds/trace-fire.mjs path/to/6942774602644868357.mp4` to trace the original gold captions into [the lettering](../fire-lettering.mjs).
 
 Run `node rax/test/obby-voice-browser.mjs` to check both songs’ taps, holds and sung endings at 44.1 and 48 kHz. Run `node rax/test/obby-sonic-browser.mjs /tmp/obby` to record three controlled climbs (centers, rims and 120 ms taps) and one full game mix. In the game the server places the climber on each pad and Space triggers each jump. Append `score`, `edge`, `quick` or `jump` for a single recording. Append `hold` for a climb with eight vowels stretched beyond a second.
 

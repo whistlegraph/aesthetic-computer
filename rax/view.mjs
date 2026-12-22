@@ -2831,7 +2831,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let lastChartFrame = null, statusDescription = null, statusPaintAt = -Infinity;
   let statusPane = null;
   let lastDrillResult = null, drillResultAt = -Infinity;
-  let schemeKey = null, schemeAt = -Infinity, schemeInk = null, obbyClock = null;
+  let schemeKey = null, schemeAt = -Infinity, schemeInk = null, karaokeInk = null, obbyClock = null;
 
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
   let panelTop = null;
@@ -11482,6 +11482,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
       objective.name==='OBBY' ? obby.startedAt : activeDrill ? training.startedAt : ''));
     if (nextScheme !== schemeKey) { schemeKey=nextScheme; schemeAt=now; schemeInk=null; }
     const showScheme = !bare && !xr && !replaying && !prompt?.open && !chat?.open && !wristOpen && !radial;
+    let karaoke=false;
+    if (showScheme && !offline && obby && (objective===climb || seat<0)) {
+      const singer=seat<0 ? schemeText.obbySinger(obby,spectatorFocus?.seat) : seat;
+      const score=seat<0 && singer!=null
+        ? schemeText.obbyObjective(obby,singer,players[singer],obbyTick,reducedMotion?.matches,members,padInk)
+        : climb;
+      if (score?.syllable) {
+        const frame=score.butterfly;
+        const size=Math.floor(Math.min(H*.21,W*.33));
+        const y=Math.max(hud.safeY+5*hud.unit,Math.round(H*.072));
+        const key=[W,H,y,frame.song,frame.i,frame.phase,score.settled].join('/');
+        if (karaokeInk?.key!==key)
+          karaokeInk={key,mesh:model(({rect})=>cards.drawKaraoke(flip(rect),H/2-y,size,{...frame,settled:score.settled}))};
+        karaoke=!!hudOverlay('obby-karaoke',karaokeInk.mesh,W,H,false);
+      }
+    }
     if (objective && showScheme) {
       const u=hud.unit, court=objective.name==='RAX BALL', obbyCard=objective.name==='OBBY', gap=court ? 6 : 0;
       const x=promptX+gap*u;
@@ -11497,11 +11513,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const credit=painting && '#'+painting.code+' '+painting.artist;
       const open=reducedMotion?.matches ? 1 : clamp((now-schemeAt)/280,0,1);
       // Rebuild only when the visible second, pen, task or layout changes.
-      const key=JSON.stringify([W,H,x,y,u,width,height,credit,open,objective.name,objective.action,
+      const key=JSON.stringify([W,H,x,y,u,width,height,credit,open,karaoke,objective.name,objective.action,
         objective.progress,objective.count,objective.result,objective.won,objective.pulse,objective.leaders,
         objective.butterfly?.song,objective.butterfly?.i,objective.butterfly?.phase,objective.settled,Math.floor((objective.elapsedTicks || 0)/HZ)]);
       if (schemeInk?.key!==key || schemeInk.collection!==objective.collection) {
-        const card=schemeText.schemeDisplay({...objective,credit,width,height,unit:u},scoreBoard.raxballBoard);
+        const card=schemeText.schemeDisplay({...objective,credit,width,height,unit:u,karaoke},scoreBoard.raxballBoard);
         const mesh=model(({rect})=>{
           const left=x-W/2, top=H/2-y, paint=flip(rect);
           if (card.frame) return cards.drawSchemeCard(paint,card,left,top,open,schemeText.drawSchemeLine,scoreBoard.drawRaxballBoard);

@@ -1,6 +1,6 @@
 import { HZ } from './world.mjs';
 import { addLoad, gripLoad, landingKick, loadSpring, padLoad } from './obby-spring.mjs';
-import { stonesFor, obbyButton, heldPads, padStrength, padImpact, padVolume,
+import { stonesFor, flightNote, obbyButton, heldPads, padStrength, padImpact, padVolume,
   stoneAt, settledStones, riseTick, RISE_MS } from './obby.mjs';
 
 // Inputs predict only our own foot. The room still owns everyone else's
@@ -40,7 +40,7 @@ export class PadPlayback {
     const n=p.onGround && !p.swimming && !p.skyEntry && p.obbyRide?.[0];
     const prior=run.steps.find(([i])=>i===this.seat);
     if (n && prior?.[1]===n && prior[2]!=null) return;
-    if (!n && (!prior || prior[2]==null && !p.onGround)) return;
+    if (!n && (!prior || prior[2]==null && !p.onGround && !prior[4])) return;
     let row=null, spring;
     const key=n || prior[1], anchor=run.springs?.[key];
     if (n) {
@@ -49,17 +49,28 @@ export class PadPlayback {
       const foot=padLoad(stone,place,p);
       // Pulling up moves one rider's weight from their hands to their feet.
       let load=anchor?.slice(1,4);
-      if (before.obbyGrip?.n===n && load?.[0]) load=addLoad(load,gripLoad(stone,before.obbyGrip),-1);
+      if (before.obbyGrip?.n===n && load?.[0]) load=addLoad(load,gripLoad(stone,before.obbyGrip,place.yaw),-1);
       spring=loadSpring(anchor,tick,HZ,addLoad(load,foot),landingKick(foot,impact));
       row=[this.seat,n,tick,strength];
       this.hit(padVolume(run,n)>0,n,place,strength,impact,false);
       this.rumble?.(strength,impact);
     } else {
-      if (!p.onGround) row=[this.seat,key,null];
+      if (!p.onGround) {
+        row=[this.seat,key,null];
+        if (run.song==='fire' && p.fireHop?.n===key) {
+          row.push(prior[3] ?? 1,flightNote(prior[2] ?? prior[4][0],p.fireHop));
+          if (prior[4]) {
+            // Move the source without queuing another release or loading the spring.
+            if (this.pending?.row?.[4]) this.pending.row=row;
+            this.run=withFoot(run,this.seat,{row});
+            return;
+          }
+        }
+      }
       if (anchor && prior[2]!=null) {
         const stone=stonesFor(run)[key-1];
         let load=anchor[1]>1 ? addLoad(anchor.slice(1,4),padLoad(stone,stoneAt(stone,run,tick),before),-1) : undefined;
-        if (p.obbyGrip?.n===key) load=addLoad(load,gripLoad(stone,p.obbyGrip));
+        if (p.obbyGrip?.n===key) load=addLoad(load,gripLoad(stone,p.obbyGrip,stoneAt(stone,run,tick).yaw));
         spring=loadSpring(anchor,tick,HZ,load);
       }
     }

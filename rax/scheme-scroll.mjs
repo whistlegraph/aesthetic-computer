@@ -3,13 +3,15 @@ import { drawSchemeLine as initialLine } from './scheme-line.mjs';
 import { drawRaxballBoard as initialBoard } from './raxball-board.mjs';
 import { SYMBOLS, symbolSquares } from './symbols.mjs';
 import { obbyScore, strokeCut } from './stone-glyphs.mjs';
+import { fireLetters } from './fire-lettering.mjs';
+import { smallGlyphs, smallWidth } from './paint.mjs';
 import { seatColor } from './world.mjs';
 
 // Pixel version of the inlay. The climber can read it even when looking
 // ahead to the next jump. Keep the two tiny eyes a pixel apart.
-function drawWhistlegraph(stamp,cx,cy,frame,size=24) {
+function drawWhistlegraph(stamp,cx,cy,frame,size=24,karaoke=false) {
   const {paths}=obbyScore(frame.song), fire=frame.song==='fire';
-  const thick=Math.round(size/26), shift=Math.floor(thick/2);
+  const thick=Math.max(1,Math.round(size/(karaoke ? 33 : 26))), shift=Math.floor(thick/2);
   function trace(path,color,layer,width=thick,through=Infinity) {
     const offset=Math.floor(width/2);
     const dot=(x,y)=>stamp(x-offset,y-offset,width,width,color,layer);
@@ -51,6 +53,11 @@ function drawWhistlegraph(stamp,cx,cy,frame,size=24) {
     }
     return [x,y];
   }
+  if (karaoke) {
+    // A quiet guide shows where the song is headed, even on the first note.
+    for (const path of paths) trace(path,0x170f21,9,thick+2*Math.ceil(size/60));
+    for (const path of paths) trace(path,0x807383,8,Math.max(1,thick-1));
+  }
   if (frame.i>=0 && frame.phase<1 && !(frame.settled & (1<<frame.i))) {
     trace(paths[frame.i],0x80688e,6,thick+2);
     trace(paths[frame.i],0x07081c,5);
@@ -62,6 +69,35 @@ function drawWhistlegraph(stamp,cx,cy,frame,size=24) {
     stamp(x-thick,y-shift,2*thick+1,thick,fire ? 0xff963c : 0xff89c6,2);
     stamp(x-shift,y-thick,thick,2*thick+1,fire ? 0xff963c : 0xff89c6,2);
     stamp(x-shift,y-shift,thick,thick,0xffffff,1);
+  }
+}
+
+// One drawing and one syllable above the aim point. The pen and the
+// colour across the letters follow the same playhead as the speaker.
+export function drawKaraoke(rect,top,size,frame) {
+  const stamp=(x,y,w,h,color,layer)=>rect(x,top-y-h,layer*.000001,w,h,color);
+  drawWhistlegraph(stamp,0,Math.round(size*.53),frame,size,true);
+  const letters=frame.song==='fire' && fireLetters[frame.i];
+  const unit=letters ? Math.min(size*.0105,size*1.48/letters.width) : Math.max(1,Math.round(size/31));
+  const width=letters ? letters.width : smallWidth(frame.syllable);
+  const y0=size*1.14, edge=Math.max(1,Math.round(size*.024));
+  const run=(x,y,w,h)=>{
+    const left=(x-width/2)*unit, y1=y0+y*unit;
+    stamp(left-edge,y1-edge,w*unit+2*edge,h*unit+2*edge,0x100b15,5);
+    const lit=Math.max(0,Math.min(w,width*frame.phase-x));
+    if (lit) stamp(left,y1,lit*unit,h*unit,letters ? 0xffda44 : 0xffa3cf,1);
+    if (lit<w) stamp(left+lit*unit,y1,(w-lit)*unit,h*unit,0xfff8e3,2);
+  };
+  if (letters) {
+    const r=letters.rects;
+    for (let i=0;i<r.length;i+=4) run(r[i],r[i+1],r[i+2],r[i+3]);
+  } else {
+    let x=0;
+    for (const ch of frame.syllable) {
+      const {rects,advance}=smallGlyphs[ch];
+      for (const r of rects) run(x+r.left,-r.y-r.h,r.right-r.left,r.h);
+      x+=advance;
+    }
   }
 }
 
@@ -81,7 +117,7 @@ export function drawSchemeCard(rect, card, left, top, open = 1, drawSchemeLine =
     band(0,3,w,h-6,0x11132b,12);
     band(2,2,w-4,h-4,0x211e41,10);
     band(1,3,2,h-6,edge,8);
-    band(inset/u-3,6,1,h-12,0x554771,8);
+    if (!card.karaoke) band(inset/u-3,6,1,h-12,0x554771,8);
   } else if (theme.paper === 'notebook') {
     // A folded page, narrow red margin and the wire through each punched hole.
     band(2,4,w-3,h-4,0x172744,13);
@@ -137,8 +173,8 @@ export function drawSchemeCard(rect, card, left, top, open = 1, drawSchemeLine =
     clipped(left+x*u,top-(y+bh)*u,layer*.000001,bw*u,bh*u,ink);
   if (card.traceSize) {
     const cx=17, cy=Math.floor((height-(card.stack ? 11 : 0))/2);
-    drawWhistlegraph(stamp,cx,cy,card.butterfly,card.traceSize);
-    if (card.stack)
+    if (!card.karaoke) drawWhistlegraph(stamp,cx,cy,card.butterfly,card.traceSize);
+    if (card.stack && !card.karaoke)
       drawSchemeLine(clipped,task,left+cx*u-Math.floor(task.width/(2*u))*u,top-(height-15)*u,theme.shade,u);
     const y=Math.floor((height-11*card.rows.length-9)/2);
     drawSchemeLine(clipped,title,left+inset,top-y*u,theme.shade,u);

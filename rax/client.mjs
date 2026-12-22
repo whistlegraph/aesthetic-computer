@@ -10318,7 +10318,7 @@ function step(now, xr) {
       const obstacles = solids(), fixed = fixedBoxes(worldTick);
       const seaSeconds = roomTimeAtTick(snapshot, worldTick)/1000;
       player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, seaSeconds));
-      if (padPlayback.run && !replay && !deathShow && (before.obbyRide || player.obbyRide || padPlayback.pending))
+      if (padPlayback.run && !replay && !deathShow && (before.obbyRide || player.obbyRide || before.fireHop || player.fireHop || padPlayback.pending))
         padPlayback.predict(before,player,c.seq,worldTick);
       readyMove = statsShown && duelPlayback.duel ? saberMove(player,c) : null;
       if (c.use && duelPlayback.duel && !replay && !deathShow) {
@@ -10820,7 +10820,16 @@ function step(now, xr) {
     if (shown !== null) return replayBody(i, shown); // 🎞️ (everyone as they were)
     if (i === seat) return interpolate(history, tick, i);
     const { p, guessed } = shownBody(i, tick, now);
-    return remoteEase.sample(i, p, guessed, elapsed);
+    const body=remoteEase.sample(i,p,guessed,elapsed);
+    if (livePads?.song==='fire' && body?.alive) {
+      // Restore the last measured contact, before interpolation mixed
+      // coordinates from two different positions of the deck.
+      const measured=snapshot.players[i];
+      const samePad=body.obbyRide && body.obbyRide[0]===measured?.obbyRide?.[0];
+      const at=fireRiderAt(samePad ? measured : body,livePads,padTick);
+      if (at) return {...body,x:at.x,y:at.y,z:at.z};
+    }
+    return body;
   }) : [];
   if (raxDebug) window.raxOthersShown = shownPlayers.map((p, i) => (i !== seat && p ? [p.x, p.z, p.yaw] : null)); // 📡 (?debug: where the others are drawn this frame, for a test to measure how evenly they move)
   // 🤖 Drones glide between the two snapshots around the playback tick.

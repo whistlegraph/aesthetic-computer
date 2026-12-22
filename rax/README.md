@@ -124,9 +124,9 @@ When a second player takes a Rox, practice shots disappear. You face each other 
 
 Fire with F, a click, RT or the Fire button. Dodge sideways. A direct hit wins, a nearby burst hurts and pushes you, and your own splash does half damage. A shot takes 0.8 seconds to recharge. Every fifth shot takes twice as long. Spectators can cross the court safely. The first death returns both launchers and clears the remaining duel rockets.
 
-**Obby.** Press F at the butterfly by the north mirror to climb *Butterfly Cosplayer* with @jeffrey. The southwest bank has its own stone for [*Sad Campfire*](https://rax.ac/~sad-campfire) with Alex Freundlich. Each landing draws one stroke and plays [one sung syllable](sounds/CREDITS.md). A quick tap plays the whole syllable. Stay on the pad to stretch the vowel and hear two voices join in harmony. Lift off to hear the end of the syllable.
+**Obby.** Press F at the butterfly by the north mirror to climb *Butterfly Cosplayer* with @jeffrey. The southwest bank has its own stone for [*Sad Campfire*](https://rax.ac/~sad-campfire) with Alex Freundlich. Each landing draws one stroke and plays [one sung syllable](sounds/CREDITS.md). A quick tap plays the whole syllable. Stay on the pad to stretch the vowel and hear two voices join in harmony. On Butterfly, lift off to hear the end of the syllable. On Campfire, Alex’s voice follows you through the jump until you land.
 
-Each glossy pad shows the earlier marks in gold and one dark groove for the next stroke. The pad dips and tips toward your feet. Two people on opposite sides balance the tilt and press it deeper. The last foot off releases the light and chord. Jump as it springs back for a little extra lift.
+Each pad shows the earlier marks in gold and one dark groove for the next stroke. The pad dips and tips toward your feet. Two people on opposite sides balance the tilt and press it deeper. The last foot off releases the light. On Butterfly it also releases the chord. Jump as it springs back for a little extra lift.
 
 The drawing on the wall lights up under each player. Gold strokes show the pads reached so far. Your score keeps your own marks, including gaps. The leaderboard shows the highest pad and the number of distinct pads each player reached.
 
@@ -474,8 +474,9 @@ Each face marks a player. Only occupied steps and their strokes light up.
 Copper marks show past landings. The number records the highest step reached this round.
 Jump to your right and follow the arrows to the crystal. *Butterfly Cosplayer* climbs
 20 steps to 27.2 metres. *Sad Campfire* has 32 steps from the bowl to the fire on the water.
-Your foot moves the line on the stone and in your score badge.
-The badge saves your landings in gold, even after a fall. Skip a pad and its stroke stays
+The drawing and current syllable appear above the next jump. Spectators can follow the same score.
+Campfire’s charred pads carry the gold lettering from Alex’s recording.
+The drawing saves your landings in gold, even after a fall. Skip a pad and its stroke stays
 empty until you go back for it.
 At the summit everyone sees the winner's drawing.
 Jump over the lip to land on the moss. The sides and underside follow the moving petals and star points.
