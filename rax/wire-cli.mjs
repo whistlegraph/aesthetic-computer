@@ -15,7 +15,19 @@ if (args.includes('--json')) { console.log(JSON.stringify(data, null, 2)); proce
 
 const time = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const pad = (v, n) => String(v ?? '–').padStart(n);
+function showRelays(label, relays) {
+  for (const [host, r] of Object.entries(relays || {})) {
+    const pct = r.beatPct == null ? '–' : r.beatPct + '%';
+    console.log(`${label.padEnd(7)} ${host.padEnd(11)} ${pad(r.received, 8)} ${pad(r.sampled, 7)} ${pad(r.first, 6)} ${pad(r.beats + '/' + r.paired, 14)} ${pad(pct, 8)} ${pad(r.meanLeadMs, 8)} ${pad(r.maxLeadMs, 8)}`);
+  }
+}
 console.log(`📡 rax wire, the last ${data.minutes} min · ${data.pages.length} page(s) · ${data.lanes} datagram lane(s) open now`);
+if (Object.keys(data.relays || {}).length) {
+  console.log('\npage    relay       received sampled  first     wins/pairs        %  mean ms   max ms');
+  showRelays('all', data.relays);
+  for (const page of data.pages) showRelays(page.session, page.relays);
+  console.log('first = fastest overall · wins = faster than the ordered socket · lead on wins only');
+}
 console.log('');
 console.log('page    kind   after     agent  seen   snap/s  late95  lateMax  wire  here   srv   all  long/s  lane       udp1st  lead  stale  fix/min  fixMax  bodyBuf  dropped   held  rtt   udp   net   own   verdict');
 for (const p of data.pages)
@@ -47,4 +59,6 @@ if (args.includes('--rows'))
   for (const r of data.rows) {
     const ball = r.ballFrames ? ` · ball ${r.ballJumpCm}cm gap ${r.ballGapMs}ms age ${r.ballAgeMs}ms skips ${r.ballSkips} holds ${r.ballHolds} echo ${r.ballEchoMs}ms` : '';
     console.log(`${time(r.at)} ${r.session} ws ${pad(r.ws, 3)} late ${pad(r.late50, 3)}/${pad(r.late95, 3)}/${pad(r.lateMax, 4)}ms wire ${pad(r.wire, 2)} here ${pad(r.own, 2)} long ${pad(r.long, 3)} · udp ${r.udp ? 'on ' : 'off'} up ${pad(r.up, 4)} bodies ${pad(r.bodiesIn, 4)} 1st ${pad(r.first, 3)}/${pad((r.first || 0) + (r.wsFirst || 0), 3)} fix ${pad(r.fixes, 3)} max ${pad(r.fixMaxCm, 3)}cm · packed ${pad(r.packedIn, 4)} repairs ${pad(r.repairs, 3)} backup ↑${pad(r.backupSent, 3)} ↓${pad(r.backupReceived, 3)} · srv sent ${pad(r.srvSent, 4)} dropped ${pad(r.srvDropped, 3)}${ball}`);
+    for (const [host, t] of Object.entries(r.relays || {}))
+      console.log(`  ${host} received ${t.received} sampled ${t.sampled} first ${t.first} beat direct ${t.beats}/${t.paired} mean ${t.beats ? (t.leadMs / t.beats).toFixed(2) + 'ms' : '–'}`);
   }

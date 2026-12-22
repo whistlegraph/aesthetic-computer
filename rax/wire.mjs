@@ -208,14 +208,16 @@ export class WireWatch {
   }
   // Each frame: closes the panel's second and the report's five seconds when
   // they are due. A row to send, or null.
-  tick(now) {
+  tick(now, regional) {
     if (now - this.panel.at >= WIRE_PANEL_MS) { this.shown = this.panel.read(now, this.open, this.up, this.backup); this.panel = new Tally(now, this.up); }
     if (now - this.report.at < WIRE_REPORT_MS) return null;
     const row = this.report.read(now, this.open, this.up, this.backup);
     this.report = new Tally(now, this.up);
+    const relays = regional?.takeRelays?.();
+    if (relays) row.relays = relays;
     if (this.rtcState) Object.assign(row, { rtcState: this.rtcState, rtcReason: this.rtcReason,
       rtcAttempts: this.rtcAttempts, rtcOpens: this.rtcOpens });
-    return row.ws || row.bodiesIn || row.fixIn || row.snapsIn || row.backupReceived || row.ballFrames ? row : null;
+    return row.ws || row.bodiesIn || row.fixIn || row.snapsIn || row.backupReceived || row.ballFrames || relays ? row : null;
   }
   reading() { return this.shown; }
 }
@@ -273,11 +275,52 @@ export function stallCauses(loop = []) {
 }
 // A snapshot half a minute late is a page that was frozen, not a wire.
 const FROZEN_MS = 30000;
+const relayCounts = ['received', 'sampled', 'first', 'paired', 'beats'];
+const hundredths = n => Math.round(n * 100) / 100;
+// Only the hosts offered by this server can be labels. Pairs can outnumber
+// receipts in one window when the primary catches up after the boundary.
+function readRelays(row, reports, hosts) {
+  for (const host of hosts) {
+    const r = reports[host];
+    if (!r || !relayCounts.every(k => Number.isSafeInteger(r[k]) && r[k] >= 0 && r[k] <= 6000)) continue;
+    if (r.first > r.received || r.sampled > r.received || r.beats > r.paired ||
+        !Number.isFinite(r.maxLeadMs) || !Number.isFinite(r.leadMs) ||
+        r.maxLeadMs < 0 || r.maxLeadMs > FROZEN_MS || r.leadMs < r.maxLeadMs ||
+        r.leadMs > r.beats * r.maxLeadMs + 0.001) continue;
+    (row.relays ??= {})[host] = {
+      received: r.received, sampled: r.sampled, first: r.first, paired: r.paired, beats: r.beats,
+      leadMs: hundredths(r.leadMs), maxLeadMs: hundredths(r.maxLeadMs),
+    };
+  }
+}
+
+// Sum comparisons and winning milliseconds before dividing. A relay sampling
+// at 2 Hz should not weigh as much as a full-rate one in the same period.
+export function relaySummary(rows) {
+  const totals = {};
+  for (const row of rows) {
+    if (!row.relays) continue;
+    for (const [host, r] of Object.entries(row.relays)) {
+      const t = totals[host] ??= { received: 0, sampled: 0, first: 0, paired: 0, beats: 0, leadMs: 0, maxLeadMs: 0 };
+      for (const k of relayCounts) t[k] += r[k];
+      t.leadMs += r.leadMs;
+      t.maxLeadMs = Math.max(t.maxLeadMs, r.maxLeadMs);
+    }
+  }
+  for (const t of Object.values(totals)) {
+    t.beatPct = t.paired ? hundredths(100 * t.beats / t.paired) : null;
+    t.meanLeadMs = t.beats ? hundredths(t.leadMs / t.beats) : null;
+    if (!t.beats) t.maxLeadMs = null;
+    delete t.leadMs;
+  }
+  return totals;
+}
+
 const RTC_STATES = new Set(['idle', 'unsupported', 'requesting', 'negotiating', 'open', 'retry', 'fallback', 'closed']);
 const RTC_REASONS = new Set(['ineligible', 'capacity', 'not-ready', 'cooldown', 'server', 'no-offer',
   'signaling', 'negotiation', 'answer', 'timeout', 'ice-failed', 'disconnected', 'peer-closed',
   'channel-error', 'channel-closed', 'send', 'no-feedback']);
-export function wireRow(data, { at = Date.now(), session = '', revision = '', kind } = {}) {
+export function wireRow(data, { at = Date.now(), session = '', revision = '', kind, raceHosts = [] } = {}) {
   if (!data || !Number.isFinite(data.ms) || data.ms < 1000 || data.ms > 60000 || data.lateMax > FROZEN_MS) return null;
   const row = { at, session, revision };
   if (WIRE_KINDS.includes(kind)) row.kind = kind;
@@ -290,6 +333,7 @@ export function wireRow(data, { at = Date.now(), session = '', revision = '', ki
   if (RTC_STATES.has(data.rtcState)) row.rtcState = data.rtcState;
   if (RTC_REASONS.has(data.rtcReason)) row.rtcReason = data.rtcReason;
   if (AGENTS.includes(data.agent)) row.agent = data.agent;
+  if (data.relays) readRelays(row, data.relays, raceHosts);
   return row;
 }
 
@@ -329,6 +373,7 @@ export function wireSummary(rows, loop = []) {
       ws: 0, late95: [], lateMax: 0, wire: 0, own: 0, server: 0, shared: 0, long: 0, frames: 0, udp: 0, first: 0, wsFirst: 0, lead: 0, stale: 0,
       bodiesIn: 0, fixes: 0, fixMaxCm: 0, fixUdp: 0, delay: 0, guessed: 0, srvSent: 0, srvDropped: 0, srvHeld: 0, rtt: [], rttUdp: [], srvRtt: [] };
     by.set(row.session, s);
+    if (row.relays) (s.relayRows ??= []).push(row);
     if (row.ballFrames != null) {
       const ball = s.ball ??= ballStats();
       for (const k of ballTotals) ball[k] += row[k] || 0;
@@ -361,6 +406,7 @@ export function wireSummary(rows, loop = []) {
         rtcAttempts: s.rtc.rtcAttempts, rtcOpens: s.rtc.rtcOpens }),
       ...(s.packedIn !== undefined && { packedIn: s.packedIn, bodiesIn: s.bodiesIn }),
       ...(s.repairs !== undefined && { repairs: s.repairs, backupSent: s.backupSent, backupReceived: s.backupReceived }),
+      ...(s.relayRows && { relays: relaySummary(s.relayRows) }),
       lane: s.udp === s.rows ? 'open' : s.udp ? 'sometimes' : 'closed',
       udpFirst: s.first + s.wsFirst ? Math.round((100 * s.first) / (s.first + s.wsFirst)) : null, udpLead: s.first ? Math.round(s.lead / s.first) : null, udpStale: s.stale,
       fixesPerMinute: Math.round(s.fixes / minutes), fixMaxCm: s.fixMaxCm, fixByUdp: s.fixUdp,

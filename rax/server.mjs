@@ -76,7 +76,7 @@ import { ObjectStore } from './object-store.mjs';
 import { Builders, GUEST_BUILDS } from './builders.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { framePaceRow, stallRow } from './stalls.mjs';
-import { stallCauses, wireRow, wireSummary, snapshotHeld } from './wire.mjs';
+import { stallCauses, wireRow, wireSummary, relaySummary, snapshotHeld } from './wire.mjs';
 import { wireKeep } from './wire-keep.mjs';
 import { automatedVisit, visitReferrer } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
 import { createWalks } from './walks.mjs';
@@ -1749,7 +1749,7 @@ export function createRaxServer({
       const rows = wirePace.filter((r) => r.at >= since), loop = loopStalls.filter((r) => r.at >= since);
       res
         .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-        .end(JSON.stringify({ minutes, lanes: lanes.size, pages: wireSummary(rows, loop), loop, causes: stallCauses(loop), rowCount: rows.length,
+        .end(JSON.stringify({ minutes, lanes: lanes.size, pages: wireSummary(rows, loop), relays: relaySummary(rows), loop, causes: stallCauses(loop), rowCount: rows.length,
           ...(url.searchParams.get('rows') !== '0' && { rows }) })); // (?rows=0: the lines a page and the late clocks alone)
       return;
     }
@@ -3630,6 +3630,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         // 📶 (`srvRtt`: this server's own ping to the page. The browser answers it off the page's drawing thread, so the page's `rtt` less this is the time its own frames add.)
         const row = wireRow({ ...data, srvSent: sent?.sent ?? 0, srvDropped: sent?.dropped ?? 0, srvQueued: ws.bufferedAmount, srvHeld: held, ...(link && { srvRtt: link.rtt }) },
           { session: stallSession, revision: stallRevision,
+            raceHosts: key === STAGE && member.seat >= 0 ? routes : [],
             kind: member.ff1 ? 'ff1' : member.drone ? 'drone' : member.trial ? 'trial' : member.seat >= 0 ? 'seat' : 'watch' });
         if (row) {
           wirePace.push(row);

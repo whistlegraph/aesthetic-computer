@@ -18,6 +18,22 @@ export function routeRace(
   const routes = new Map(),
     ticks = new Map(),
     stats = new Map();
+  // Each five-second wire report owns its totals. Leave pending copies in
+  // ticks across reports so a comparison belongs to the second arrival.
+  let relays;
+  function resetReport() {
+    relays = hosts.length && !page?.hidden ? Object.fromEntries(hosts.map(host => [host, {
+      received: 0, sampled: 0, first: 0, paired: 0, beats: 0, leadMs: 0, maxLeadMs: 0,
+    }])) : undefined;
+  }
+  function compare(host, lead) {
+    const row = relays[host];
+    row.paired++;
+    if (lead <= 0) return;
+    row.beats++;
+    row.leadMs += lead;
+    row.maxLeadMs = Math.max(row.maxLeadMs, lead);
+  }
   function stop() {
     for (const r of routes.values()) {
       clearTimeout(r.retry);
@@ -47,6 +63,7 @@ export function routeRace(
     r.ws.onclose = retry;
     r.ws.onmessage = ({ data }) => {
       if (!current() || typeof data !== 'string') return;
+      const at = performance.now(); // Same point as the primary, before parsing.
       let m;
       try {
         m = JSON.parse(data);
@@ -69,11 +86,13 @@ export function routeRace(
         Array.isArray(m.players) &&
         Array.isArray(m.acks)
       )
-        deliver(m, host, epoch);
+        deliver(m, host, epoch, at);
     };
   }
   function visibility() {
     stop();
+    ticks.clear();
+    resetReport();
     for (const host of hosts) open(host);
   }
   page?.addEventListener('visibilitychange', visibility);
@@ -83,8 +102,12 @@ export function routeRace(
       epoch = nextEpoch;
       newest = -1;
       stats.clear();
-      ticks.clear();
       visibility();
+    },
+    takeRelays() {
+      const report = relays;
+      if (report) resetReport();
+      return report;
     },
     // Each path has its own cursor. A first send after sampling starts
     // with the oldest pending command, even if the primary already sent it.
@@ -150,21 +173,42 @@ export function routeRace(
     // Pair copies by authoritative tick on this browser's monotonic clock.
     // Measure a winner's lead only when its ordered counterpart arrives.
     heard(source, tick, at) {
-      if (!hosts.length || page?.hidden) return;
+      if (!relays || page?.hidden) return;
+      const relay = source !== 'ws' && source !== 'udp';
+      if (relay && !hosts.includes(source)) return;
       let s = stats.get(source);
       if (!s) stats.set(source, (s = { received: 0, wins: 0, paired: 0, leadMs: 0, maxLeadMs: 0 }));
       s.received++;
+      // A newer UDP tick can overtake both copies. Compare them even if
+      // neither advanced the picture. Only the first copy per path counts.
       let first = ticks.get(tick);
-      if (tick > newest) {
-        newest = tick;
-        s.wins++;
-        ticks.set(tick, (first = { at, source }));
+      if (!first) {
+        if (tick > newest) {
+          newest = tick;
+          s.wins++;
+          first = { at, source };
+          if (relay) relays[source].first++;
+        } else {
+          if (source === 'udp' || tick <= newest - 240) return;
+          first = {};
+        }
+        ticks.set(tick, first);
         if (ticks.size > 240) ticks.delete(ticks.keys().next().value);
       }
-      if (!first) return;
+      if (source === 'ws') {
+        if (first.ws !== undefined) return;
+        first.ws = at;
+        for (const host of hosts) if (first[host] !== undefined) compare(host, at - first[host]);
+      } else if (relay) {
+        if (first[source] !== undefined) return;
+        first[source] = at;
+        relays[source].received++;
+        if (routes.get(source)?.sampling) relays[source].sampled++;
+        if (first.ws !== undefined) compare(source, first.ws - at);
+      }
+      if (first.at === undefined) return;
       const lag = at - first.at;
-      if (source === 'ws' && first.source !== 'ws' && !first.paired) {
-        first.paired = true;
+      if (source === 'ws' && first.source !== 'ws') {
         const winner = stats.get(first.source);
         winner.paired++;
         winner.leadMs += lag;
@@ -198,6 +242,7 @@ export function routeRace(
     },
     close() {
       page?.removeEventListener('visibilitychange', visibility);
+      relays = undefined;
       stop();
     },
   };

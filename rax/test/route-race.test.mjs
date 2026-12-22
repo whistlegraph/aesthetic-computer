@@ -6,6 +6,7 @@ import { WebSocket } from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL, STAGE } from '../world.mjs';
 import { routeRace, RACE_HOSTS } from '../route-race-client.mjs';
+import { WireWatch, wireRow, wireSummary, relaySummary } from '../wire.mjs';
 import { MovementInput } from '../movement-input.mjs';
 import { Match } from '../match.mjs';
 
@@ -165,6 +166,25 @@ test('two relays race a single seat, ordered input and snapshots survive late co
   primary.send = original;
   for (const args of held) original(...args);
   await until(() => hosts.some((h) => race.status()[h].maxLeadMs > 20), 'paired lead');
+  const relays = race.takeRelays();
+  player.send(JSON.stringify({ type: 'wire-pace', ms: 5000, relays }));
+  watcher.send(JSON.stringify({ type: 'wire-pace', ms: 5000, relays }));
+  await until(() => !player.bufferedAmount && !watcher.bufferedAmount, 'reports sent');
+  const wireURL = home.url.replace('ws:', 'http:') + '/wire';
+  const getWire = async () => (await fetch(wireURL)).json();
+  let report = await getWire();
+  for (let i = 0; i < 30 && report.rowCount < 2; i++) {
+    await delay(10);
+    report = await getWire();
+  }
+  assert.equal(report.rowCount, 2);
+  assert.deepEqual(report.pages.find(p => p.kind === 'seat').relays, report.relays);
+  assert.equal(report.pages.find(p => p.kind === 'watch').relays, undefined);
+  assert.ok(hosts.every(h => report.relays[h].paired > 0));
+  assert.ok(hosts.some(h => report.relays[h].maxLeadMs > 20));
+  const brief = await (await fetch(wireURL + '?rows=0')).json();
+  assert.deepEqual(brief.relays, report.relays);
+  assert.equal(brief.rows, undefined);
   assert.equal(body.ack, 2);
   assert.equal(body.queue.length, 0);
   assert.deepEqual(accepted, [1, 2]);
@@ -204,7 +224,91 @@ test('slow routes sample, then a competitive tick restores full delivery', () =>
   assert.equal(r.status()[host].wins, 1);
   assert.equal(r.status()[host].meanLeadMs, 40);
   assert.equal(r.status().udp.wins, 0);
+  assert.deepEqual(r.takeRelays()[host], {
+    received: 61, sampled: 1, first: 1, paired: 61, beats: 1, leadMs: 40, maxLeadMs: 40,
+  });
   r.close();
+});
+
+test('both relays can beat the ordered copy even if UDP wins, without double-counting or averaging rates', () => {
+  const mia = 'mia.rax.ac', kc = 'kc.rax.ac', raceHosts = [mia, kc];
+  const race = routeRace({ readyState: 1 }, () => {}, { connect: () => ({ close() {} }) });
+  const wire = new WireWatch(() => 0);
+  const read = at => wireRow(wire.tick(at, race), { session: 'page', at, raceHosts });
+  race.start(raceHosts, 1);
+  race.heard('udp', 1, 1);
+  race.heard(mia, 1, 2.5);
+  race.heard(mia, 1, 5);
+  race.heard(kc, 1, 8);
+  race.heard('ws', 1, 12);
+  race.heard('ws', 1, 40);
+  race.heard(mia, 2, 4995);
+  assert.equal(wire.tick(4999, race), null);
+  const a = read(5000);
+  assert.deepEqual(a.relays[mia], { received: 2, sampled: 0, first: 1, paired: 1, beats: 1, leadMs: 9.5, maxLeadMs: 9.5 });
+  assert.equal(a.relays[kc].leadMs, 4);
+  assert.equal(a.relays[kc].first, 0);
+  race.heard('ws', 2, 5015);
+  race.heard('ws', 3, 5020);
+  race.heard(mia, 3, 5020); // tie
+  race.heard(kc, 3, 5030);
+  race.heard('udp', 5, 5060); // both copies of 4 are stale
+  race.heard(mia, 4, 5061);
+  race.heard('ws', 4, 5065);
+  race.heard('ws', 5, 5066); // no matching relay
+  const b = read(10000);
+  assert.equal(b.relays[mia].paired, 3);
+  assert.equal(b.relays[mia].first, 0);
+  assert.equal(b.relays[mia].leadMs, 24);
+  const summary = relaySummary([a, b, { ms: 5000 }]);
+  assert.deepEqual(wireSummary([a, b])[0].relays, summary);
+  assert.deepEqual(summary[mia], { received: 4, sampled: 0, first: 1, paired: 4, beats: 3, beatPct: 75, meanLeadMs: 11.17, maxLeadMs: 20 });
+  assert.equal(summary[kc].beatPct, 50);
+  assert.equal(summary[kc].meanLeadMs, 4);
+  assert.equal(race.status()[mia].wins, 1, 'browser totals survive a report');
+  race.close();
+});
+
+test('reports never pair across seats or hidden tabs, and a missing copy is not a loss', () => {
+  const page = new EventTarget(), host = 'mia.rax.ac';
+  const race = routeRace({ readyState: 1 }, () => {}, { page, connect: () => ({ close() {} }) });
+  race.start([host], 1);
+  race.heard(host, 1, 5);
+  const { [host]: r } = relaySummary([{ relays: race.takeRelays() }]);
+  assert.equal(r.first, 1);
+  assert.equal(r.beatPct, null);
+  assert.equal(r.meanLeadMs, null);
+  race.start([host], 2);
+  race.heard('ws', 1, 20);
+  assert.equal(race.takeRelays()[host].paired, 0);
+  race.heard('ws', 2, 25);
+  race.heard(host, 2, 30);
+  const loss = relaySummary([{ relays: race.takeRelays() }])[host];
+  assert.equal(loss.beatPct, 0);
+  assert.equal(loss.meanLeadMs, null);
+  page.hidden = true;
+  page.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(race.takeRelays(), undefined);
+  page.hidden = false;
+  page.dispatchEvent(new Event('visibilitychange'));
+  race.heard(host, 1, 50);
+  assert.equal(race.takeRelays()[host].paired, 0);
+  race.start([], 3);
+  assert.equal(race.takeRelays(), undefined);
+  race.close();
+});
+
+test('wire only retains bounded relay metrics from offered routes', () => {
+  const host = 'mia.rax.ac', options = { raceHosts: [host] };
+  const sample = { received: 5, sampled: 1, first: 1, paired: 5, beats: 2, leadMs: 12, maxLeadMs: 7 };
+  const data = { ms: 5000, relays: { [host]: { ...sample, note: 'discard' }, 'unoffered.example': sample } };
+  assert.equal(wireRow(data).relays, undefined);
+  assert.deepEqual(wireRow(data, options).relays, { [host]: sample });
+  for (const invalid of [{ paired: 1 }, { beats: -1 }, { received: 1e9 }, { sampled: '1' },
+    { leadMs: Infinity }, { maxLeadMs: -1 }, { first: 6 }, { maxLeadMs: 4 }, { beats: 1.2 }]) {
+    data.relays[host] = { ...sample, ...invalid };
+    assert.equal(wireRow(data, options).relays, undefined);
+  }
 });
 
 test('a break in snapshots wakes sampling immediately, an old epoch cannot send', () => {

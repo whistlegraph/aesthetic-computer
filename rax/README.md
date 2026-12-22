@@ -778,9 +778,25 @@ After 60 consecutive arrivals over 30 ms behind, the browser asks the relay
 for one snapshot in 30. An arrival within 10 ms of the winner restores full
 rate. A 75 ms break in snapshots also wakes the relays during play.
 A growing input backlog can trigger repair even while sampling.
-`window.raxRoutes()` reports counts and winning leads in milliseconds
-against the ordered copy. These measurements stay on the page and include
-only matching ticks for lead calculations.
+`window.raxRoutes()` shows which path delivered each new tick first,
+with cumulative counts and winning leads for the current seat.
+
+`npm run rax:wire -- 15` compares each relay with the ordered WebSocket
+over the last 15 minutes. `GET /wire` returns `relays` for the whole
+window and for each reporting page. Each five-second row adds only
+configured relay names, counts and timing. A pair counts when its second
+copy arrives, even across a report boundary. Changing seats or hiding the
+page clears pending comparisons.
+
+| Field | Meaning |
+| --- | --- |
+| `received`, `sampled` | Unique relay snapshots and how many arrived while sampling at reduced rate |
+| `first` | New ticks this relay delivered first across all paths, including UDP |
+| `beats`, `paired`, `beatPct` | Relay arrivals strictly earlier than the ordered copy, matched ticks, and the percentage won. Both relays can beat the same ordered copy. |
+| `meanLeadMs`, `maxLeadMs` | Average and largest lead on wins, in milliseconds. Raw rows store the sum as `leadMs`. |
+
+The rate is null without pairs and the leads are null without wins.
+These timings measure snapshot delivery. Ping measures a round trip.
 
 Run `node --test rax/test/route-race.test.mjs` for two relays, a primary
 stall, reordered commands, recovery and seat revocation.

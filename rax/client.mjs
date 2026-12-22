@@ -4459,10 +4459,10 @@ function connect(adopt = null) {
   flowerRecord = null;
   movement?.close();
   regional?.close();
-  const race = regional = routeRace(socket, (state, host, epoch) => {
+  const race = regional = routeRace(socket, (state, host, epoch, at) => {
     if (socket === ws && socket.readyState === WebSocket.OPEN && epoch === movementEpoch &&
         room === STAGE && seat >= 0 && state.players[seat] && !passage && !held)
-      socket.onmessage?.({ parsed:state, route:host });
+      socket.onmessage?.({ parsed:state, route:host, at });
   }, { limitStalledReplay: ff1Artwork });
   movementEpoch = 0;
   predictionTick = -1;
@@ -5164,7 +5164,7 @@ function connect(adopt = null) {
     if (data.type === 'snapshot' && roomUpdate.joining && stale === room) return;
     if (data.type === 'snapshot') {
       // Count arrivals before the monotonic tick check discards late copies.
-      race.heard(e.route ?? (e.parsed ? 'udp' : 'ws'), data.tick, messageAt);
+      race.heard(e.route ?? (e.parsed ? 'udp' : 'ws'), data.tick, e.at ?? messageAt);
       if (!document.hidden && !e.route) wire.snapshot(data.tick, messageAt, HZ * simulationRate, data.players.some((p, i) => p && i !== seat), !!e.parsed);
       stalls.heard((1 / simulationRate - 1) * 1000 / HZ);
     }
@@ -9003,7 +9003,7 @@ function frame(now, xr) {
     presentMs: drawStats?.presentMs, gpuPending: drawStats?.gpu?.queued });
   wireWork = performance.now() - began;
   if (movement) wire.lane(movement.status());
-  const wireRow = wire.tick(now);
+  const wireRow = wire.tick(now, regional);
   if (wireRow && wireWatched && ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 2048)
     send({ type: 'wire-pace', ...wireRow, agent: AGENT, ...(Number.isFinite(connection.rtt) && { rtt: connection.rtt }),
       ...(wireRow.udp && Number.isFinite(connection.udpRtt) && { rttUdp: connection.udpRtt }), ...(endedWas && { ended: endedWas }), ...(AGENT === 'other' && { engine: engineNames(navigator.userAgent) }) }) && (endedWas = null);
