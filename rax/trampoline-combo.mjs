@@ -1,25 +1,103 @@
 import { model, smallGlyphs, textGlyphs } from './paint.mjs';
-import { callHeat } from './trick-calls.mjs';
+import { callHeat, COUNT_MAX } from './trick-calls.mjs';
 
-// Both sides share the big number as their answer. Look for a factor in
-// the 1–12 times tables, then fall back to a sum or an exact division.
-export function bounceEquations(n) {
-  const heat = callHeat(n);
-  if (heat < 2) return null;
+const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+const sup = k => String(k).replace(/\d/g, d => SUP[d]);
+const signed = k => (k ? (k > 0 ? '+' : '−') + Math.abs(k) : '');
+const FIB = [1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987];
+const FACT = [1, 1, 2, 6, 24, 120, 720];
+
+// 🪜 The streak at which each style of math first shows. A bouncer meets
+// plain sums first and picks the notation up a little at a time, by eye:
+// every expression stands beside its answer, and beads count it out.
+export const LEVELS = {
+  sum: 5, times: 5, minus: 5, fib: 5,
+  div: 8, place: 8, run: 8, square: 8,
+  frac: 12, squares: 12, cube: 12,
+  root: 16, power: 16, fact: 16, sigma: 16,
+};
+
+// Every way this file knows to reach n, as [style, expression]. `plain` ones
+// suit any number. A `show` one is exact and rare: the number is a square, a
+// cube, a higher power, a factorial, a Fibonacci or a triangular number.
+// a/b is drawn as a stacked fraction and Σk as the sum of 1 to k.
+function ways(n) {
+  const plain = [], show = [];
   let factor = Math.min(12, Math.floor(Math.sqrt(n)));
   while (factor > 1 && n % factor) factor--;
-  const left = factor > 1 ? factor + '×' + n / factor
-    : n > 7 && n % 4 === 3 ? (2 * n) + '÷2'
-    : Math.floor(n / 2) + '+' + Math.ceil(n / 2);
-  if (heat === 2) return [left, (n + 3) + '−3'];
-  const cube = Math.round(Math.cbrt(n));
-  if (cube ** 3 === n) return [left, cube + '³'];
+  if (factor > 1) plain.push(['times', factor + '×' + n / factor]);
+  plain.push(['sum', Math.floor(n / 2) + '+' + Math.ceil(n / 2)]);
+  // Step back from the next ten, or from the next five when that is nearer.
+  const back = n % 10 > 5 ? 10 - n % 10 : 5 - n % 5;
+  plain.push(['minus', (n + back) + '−' + back]);
+  const share = 2 + n % 4, parts = 2 + (n + 1) % 3;
+  plain.push(['div', n * share + '÷' + share], ['frac', n * parts + '/' + parts]);
+  const fib = FIB.indexOf(n);
+  if (fib > 1) show.push(['fib', FIB[fib - 2] + '+' + FIB[fib - 1]]);
+  if (n > 20 && n % 10) plain.push(['place', (n - n % 10) + '+' + n % 10]);
+  if (n > 100 && n % 100 > 9) plain.push(['place', (n - n % 100) + '+' + n % 100]);
+  if (n % 3 === 0) plain.push(['run', [n / 3 - 1, n / 3, n / 3 + 1].join('+')]);
   // Alternate which side of a square we land on as the streak climbs.
   const root = n % 2 ? Math.floor(Math.sqrt(n)) : Math.ceil(Math.sqrt(n));
-  const rest = n - root ** 2;
-  const offset = rest ? (rest > 0 ? '+' : '−') + Math.abs(rest) : '';
-  return [left, root + '²' + offset];
+  (root ** 2 === n ? show : plain).push(['square', root + '²' + signed(n - root ** 2)]);
+  const cube = Math.round(Math.cbrt(n));
+  if (cube ** 3 === n) show.push(['cube', cube + '³']);
+  else if (Math.abs(n - cube ** 3) < 10) plain.push(['cube', cube + '³' + signed(n - cube ** 3)]);
+  for (let base = 2; base < 6; base++) {
+    for (let power = 4, value = base ** 4; value <= n; value *= base, power++) {
+      if (value === n) show.push(['power', base + sup(power)]);
+    }
+  }
+  const two = Math.round(Math.log2(n)), off = n - 2 ** two;
+  if (two > 3 && off && Math.abs(off) < 4) plain.push(['power', '2' + sup(two) + signed(off)]);
+  // n = (a−b)(a+b) for the closest pair of factors that share a parity.
+  for (let d = Math.floor(Math.sqrt(n)); d > 0; d--) {
+    const e = n / d;
+    if (n % d || e === d || (e - d) % 2) continue;
+    plain.push(['squares', (e + d) / 2 + '²−' + (e - d) / 2 + '²']);
+    break;
+  }
+  if (n < 100) plain.push(['root', '√' + n * n]);
+  if (n < 22) plain.push(['root', '∛' + n ** 3]);
+  for (let k = 3; k < FACT.length; k++) {
+    const rest = n - FACT[k];
+    if (!rest) show.push(['fact', k + '!']);
+    else if (Math.abs(rest) < 6) plain.push(['fact', k + '!' + signed(rest)]);
+  }
+  const steps = (Math.sqrt(8 * n + 1) - 1) / 2;
+  if (steps === 4) show.push(['run', '1+2+3+4']);
+  else if (Number.isInteger(steps)) show.push(['sigma', 'Σ' + steps]);
+  const met = list => list.filter(way => n >= LEVELS[way[0]]);
+  return { plain: met(plain), show: met(show) };
 }
+
+// Both sides share the big number as their answer, each by a different style
+// of math. A show-off goes on the right. The streak turns through the rest,
+// so no two counts in a row are worked out the same way.
+function pick(n, room, before) {
+  const { plain, show } = ways(n);
+  const fits = list => list.filter(way => bounceSpan(way[1]) <= room);
+  const stars = fits(show), pool = fits(plain);
+  const take = (turn, not, nor) => {
+    const rest = pool.filter(way => !not || (way[1] !== not[1] && way[0] !== not[0] && way[0] !== nor));
+    return rest[turn % rest.length];
+  };
+  const right = stars[n % stars.length] || take(n * 3 + 1);
+  let left = right && take(n, right);
+  if (left && before && left[0] === before[0][0] && right[0] === before[1][0]) left = take(n, right, left[0]) || left;
+  return left ? [left, right] : null;
+}
+// → [[style, expression], [style, expression]] or null below a five.
+// `room` is the width to fit in, in pixels of the small face (bounceSpan).
+const told = new Map();
+export function bounceMath(n, room = 27) {
+  if (callHeat(n) < 2 || n > COUNT_MAX) return null;
+  let row = told.get(room);
+  if (!row) told.set(room, row = []);
+  while (row.length <= n) row.push(callHeat(row.length) < 2 ? null : pick(row.length, room, row.at(-1)));
+  return row[n];
+}
+export const bounceEquations = (n, room) => bounceMath(n, room)?.map(way => way[1]) || null;
 
 // Seven columns, nine rows. A two-pixel stroke leaves room for the light
 // travelling up the face, even when the number squashes against the mat.
@@ -35,45 +113,257 @@ const digits = [
   [62,127,99,99,62,99,99,127,62],
   [62,127,99,99,127,63,3,62,60],
 ];
-const outline = 0x140e30, pink = 0xff60b5, mint = 0x64ffe0, gold = 0xffea68;
-const sparkColors = [gold, mint, pink, 0xffffff];
+const outline = 0x140e30, pink = 0xff60b5, mint = 0x64ffe0, gold = 0xffea68, white = 0xffffff;
+const sparkColors = [gold, mint, pink, white];
 const ramps = [
   [0xedffff, 0x79ffef, 0x3eeed1, 0x24c4fb, 0x3471dc],
   [0xfffbd9, 0xffef62, 0xffc346, 0xff8243, 0xe93d66],
   [0xfff1fc, 0xffa8eb, 0xff67cb, 0xfc4197, 0xa62bdd],
   [0xffffc5, 0xffed54, 0xff9841, 0xff5283, 0xda37d6],
 ];
+// 🎨 Each style of math has its own colours and its own way of arriving.
+// `terms` colours the numbers of an expression in turn, `sign` the operators
+// between them, `mark` whatever is done to a number (a power, a root, a !).
+// hop: each glyph jumps in.   drop: each falls into place.
+// roll: digits spin like a counter and settle.   wave: a ripple runs along.
+const themes = {
+  times:   { terms: [mint, 0x58a8ff], sign: pink, mark: gold, enter: 'hop' },
+  sum:     { terms: [gold, 0xffa24a], sign: mint, mark: white, enter: 'drop' },
+  minus:   { terms: [0xff9d8a, 0xffd9a0], sign: 0x7fd8ff, mark: white, enter: 'drop' },
+  div:     { terms: [0xa9b8ff, 0x6fe0ff], sign: gold, mark: white, enter: 'roll' },
+  frac:    { terms: [0x6fe0ff, 0xffb0e0], sign: gold, mark: white, enter: 'roll' },
+  sigma:   { terms: [gold, pink], sign: mint, mark: 0xff9bd3, enter: 'roll' },
+  place:   { terms: [0x8cf0ff, 0xb9ff8a], sign: pink, mark: white, enter: 'roll' },
+  run:     { terms: [pink, gold, mint, 0x8db4ff], sign: 0xc8a0ff, mark: white, enter: 'wave' },
+  fib:     { terms: [0xffc346, 0xff8243], sign: 0x9dff6e, mark: white, enter: 'wave' },
+  square:  { terms: [0xd0acff, 0xff9bd3], sign: mint, mark: gold, enter: 'hop' },
+  squares: { terms: [0xff9bd3, 0x9db4ff], sign: gold, mark: mint, enter: 'wave' },
+  cube:    { terms: [0xff8fd0, 0xffd485], sign: mint, mark: 0x9dff6e, enter: 'drop' },
+  power:   { terms: [0x9dff6e, 0xe8ff7a], sign: pink, mark: 0x6fe0ff, enter: 'roll' },
+  root:    { terms: [0x7dffb0, 0x7dffb0], sign: pink, mark: gold, enter: 'roll' },
+  fact:    { terms: [0xff7088, 0xffc0a0], sign: mint, mark: gold, enter: 'hop' },
+};
 
 // HUD coordinates are measured from the upper left, in whole game pixels.
 const pixels = (rect, W, H) => (x, y, w, h, color, depth = 0) =>
   rect(W / 2 - x - w, H / 2 - y - h, depth * .000001, w, h, color);
 
-function equation(box, line, x, cy, s, compact) {
-  const top = cy - Math.floor(7 * s / 2);
-  for (const ch of line) {
-    const ink = ch === '=' ? gold : ch === '²' || ch === '³' ? 0xc8a0ff : /[0-9]/.test(ch) ? mint : pink;
-    const stroke = (col, row, width, height) => {
-      const left = x + col * s, y = top + row * s;
-      box(left - 1, y - 1, width * s + 2, height * s + 3, outline, 2);
-      box(left, y, width * s, height * s, ink);
-    };
-    if (ch === '²' || ch === '³') {
-      for (const row of [-2, 0, 2]) stroke(0, row, 3, 1);
-      stroke(2, -1, 1, 1);
-      stroke(ch === '²' ? 0 : 2, 1, 1, 1);
-    } else {
-      const key = ch === '×' ? 'x' : ch === '−' || ch === '÷' ? '-' : ch;
-      const faces = compact ? smallGlyphs[key].rects : textGlyphs[key];
-      const shift = Number(compact) - Number(ch === '×');
-      for (const f of faces) stroke(f.left, shift - f.y - f.h, f.right - f.left, f.h);
-      if (ch === '÷') {
-        const mid = compact ? 1 : 2;
-        stroke(mid, 1, 1, 1);
-        stroke(mid, 5, 1, 1);
-      }
-    }
-    x += (compact ? 4 : 7) * s;
+// Three columns, five rows: the raised digits of a power.
+const raised = [
+  [7,5,5,5,7], [2,6,2,2,7], [7,1,7,4,7], [7,1,7,1,7], [5,5,7,1,1],
+  [7,4,7,1,7], [7,4,7,5,7], [7,1,1,1,1], [7,5,7,5,7], [7,5,7,1,7],
+];
+// ✏️ Real mathematical signs, which neither typeface carries, as [column,
+// row, width, height] strokes: the small face first, then font_1.
+const signs = {
+  '×': [[[0,2,1,1], [2,2,1,1], [1,3,1,1], [0,4,1,1], [2,4,1,1]],
+    [[0,1,1,1], [4,1,1,1], [1,2,1,1], [3,2,1,1], [2,3,1,1], [1,4,1,1], [3,4,1,1], [0,5,1,1], [4,5,1,1]]],
+  '÷': [[[0,3,3,1], [1,1,1,1], [1,5,1,1]], [[0,3,5,1], [2,1,1,1], [2,5,1,1]]],
+  '−': [[[0,3,3,1]], [[0,3,5,1]]],
+  // The radical's bar starts here and runs on over the digits it covers.
+  '√': [[[2,-2,2,1], [2,-1,1,6], [1,5,1,2], [0,3,1,2]],
+    [[4,-2,3,1], [4,-1,1,5], [3,4,1,3], [2,4,1,2], [1,3,1,2], [0,3,1,1]]],
+  'Σ': [[[0,0,3,1], [0,1,1,2], [1,3,1,1], [0,4,1,2], [0,6,3,1]],
+    [[0,0,5,1], [4,1,1,1], [1,1,1,1], [2,2,1,1], [3,3,1,1], [2,4,1,1], [1,5,1,1], [4,5,1,1], [0,6,5,1]]],
+};
+// A glyph as strokes in its cell: seven rows from the top, in font_1 or,
+// when `compact`, MatrixChunky8.
+const strokeCache = new Map();
+function strokes(ch, compact) {
+  const id = ch + Number(compact);
+  let made = strokeCache.get(id);
+  if (made) return made;
+  made = [];
+  const power = SUP.indexOf(ch);
+  if (power >= 0) {
+    raised[power].forEach((bits, row) => {
+      for (let col = 0; col < 3; col++) if (bits & (4 >> col)) made.push([col, row - 2, 1, 1]);
+    });
+  } else if (signs[ch]) made = signs[ch][compact ? 0 : 1];
+  else {
+    const faces = compact ? smallGlyphs[ch].rects : textGlyphs[ch];
+    for (const f of faces) made.push([f.left, Number(compact) - f.y - f.h, f.right - f.left, f.h]);
   }
+  strokeCache.set(id, made);
+  return made;
+}
+
+// 📐 An expression as cells of notation. Most are one glyph. A fraction
+// stacks its two numbers over a bar, Σ carries its limits above and below,
+// a root's bar runs over its digits and a cube root wears a small 3.
+function cells(line) {
+  const out = [];
+  let under = false, term = 0;
+  const parts = /^(=?)(?:(\d+)\/(\d+)|Σ(\d+))?(.*)$/u.exec(line);
+  if (parts[1]) out.push({ ch: '=', sign: true });
+  if (parts[2]) out.push({ frac: [parts[2], parts[3]] });
+  if (parts[4]) out.push({ sigma: parts[4] }, { ch: 'k', sign: true });
+  for (const ch of parts[5]) {
+    const digit = /\d/.test(ch), root = ch === '√' || ch === '∛';
+    if (under && !digit) out.at(-1).last = true;
+    under = root || (under && digit);
+    if (!digit && !root && ch !== '=' && ch !== '!' && !SUP.includes(ch)) term++;
+    out.push(root ? { ch: '√', index: ch === '∛', sign: true } : { ch, term, under: under && digit, sign: !digit });
+  }
+  if (under) out.at(-1).last = true;
+  return out;
+}
+// How far a cell moves the pen and how wide its ink is, in font pixels.
+function reach(cell, compact) {
+  const glyph = compact ? 3 : 5, gap = compact ? 1 : 2;
+  const ink = cell.frac ? Math.max(cell.frac[0].length, cell.frac[1].length) * 4 - 1
+    : cell.sigma ? Math.max(glyph, cell.sigma.length * 4 - 1)
+    : cell.index ? glyph + 3 : glyph;
+  return { ink, advance: ink + gap };
+}
+const span = (list, compact) => list.reduce((w, cell) => w + reach(cell, compact).advance, -(compact ? 1 : 2));
+// The width of an expression in pixels of the small face at scale one.
+export const bounceSpan = line => span(cells(line), true);
+
+// 🧮 The same quantity counted out in beads: an array for a product, a
+// square for a square, a staircase for a run of numbers, ten to a row for a
+// sum. A bead taken away or shared out to someone else is a ghost.
+// → { cols, rows, beads: [[column, row, 0 | 1 | 'ghost', order 0…1]] } or null.
+function picture(style, text, n) {
+  const [a, b = 0, c] = text.match(/\d+/g).map(Number), beads = [];
+  const grid = (rows, cols, ink, left = 0) => {
+    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) beads.push([left + q, r, ink(r, q), r / rows]);
+  };
+  const frame = (count, ink) => {
+    const wide = count > 10 ? 10 : 5;
+    for (let i = 0; i < count; i++) beads.push([i % wide, Math.floor(i / wide), ink(i), i / count]);
+  };
+  const stairs = rows => rows.forEach((len, r) => {
+    for (let q = 0; q < len; q++) beads.push([q, r, r % 2, r / rows.length]);
+  });
+  const less = text.includes('−');
+  if (style === 'times') grid(a, b, r => r % 2);
+  else if ((style === 'sum' || style === 'fib') && b < 13) stairs([a, b]);
+  else if (style === 'sum' || style === 'fib' || style === 'place') frame(n, i => Number(i >= a));
+  else if (style === 'minus') frame(a, i => (i < n ? 0 : 'ghost'));
+  else if (style === 'run') stairs(c ? text.split('+').map(Number) : []);
+  else if (style === 'sigma') stairs(Array.from({ length: a }, (_, i) => i + 1));
+  else if (style === 'div' || style === 'frac') grid(b, n, r => (r ? 'ghost' : 0));
+  else if (style === 'root' && text[0] === '√') grid(n, n, r => Number(!r));
+  else if (style === 'squares') grid(a, a, (r, q) => (r < b && q < b ? 'ghost' : 0));
+  else if (style === 'cube' && !b) for (let i = 0; i < a; i++) grid(a, a, () => i % 2, i * (a + 1));
+  else if (style === 'square') {
+    grid(a, a, (r, q) => (less && r * a + q >= n ? 'ghost' : 0));
+    if (!less) for (let i = 0; i < b; i++) beads.push([i % a, a + Math.floor(i / a), 1, 1]);
+  }
+  const cols = 1 + Math.max(...beads.map(bead => bead[0])), rows = 1 + Math.max(...beads.map(bead => bead[1]));
+  if (!beads.length || cols > 24 || rows > 14) return null;
+  return { cols, rows, beads };
+}
+const ghost = 0x6a5a9c;
+
+// One expression beside the count, drawn again each frame of the bounce.
+// It writes itself out in reading order as the rider leaves the mat, each
+// cell flashing as it lands, while its beads drop into place; a light walks
+// along it on the way down, as the ghosts blink, and it sinks with the count
+// when the mat is pressed. `edge` is the side nearest the count and `dir`
+// which way from there the expression runs (-1 left, 1 right).
+function expression(line, style, n, edge, dir, cy, s, compact, available, radius, W, H) {
+  const theme = themes[style], list = cells(line);
+  const width = span(list, compact) * s, x = dir < 0 ? edge - width : edge;
+  const top = cy - Math.floor(7 * s / 2), gap = compact ? 1 : 2;
+  const tone = k => theme.terms[k % theme.terms.length];
+  // Colour the numbers of the expression in turn, and lay the cells out.
+  let pen = 0, low = 6;
+  for (const cell of list) {
+    cell.at = pen;
+    cell.ink = cell.ch === '=' ? gold : cell.frac || cell.sigma || cell.ch === 'k' ? theme.sign
+      : !cell.sign ? tone(cell.term) : cell.ch === '√' || cell.ch === '!' || SUP.includes(cell.ch) ? theme.mark : theme.sign;
+    if (cell.frac || cell.sigma) low = 12;
+    pen += reach(cell, compact).advance;
+  }
+  const digits = (out, text, col, row, ink, spin, small) => {
+    for (const d of text) {
+      for (const [q, r, w, h] of strokes(String((+d + spin) % 10), small)) out(col + q, row + r, w, h, ink);
+      col += small ? 4 : 7;
+    }
+  };
+  // The strokes of one cell, with its digits turned on by `spin`.
+  function write(cell, out, spin) {
+    const { ink, advance } = reach(cell, compact);
+    if (cell.frac) {
+      const [over, by] = cell.frac;
+      digits(out, over, (ink + 1 - over.length * 4) >> 1, -5, tone(0), spin, true);
+      out(0, 3, ink, 1, cell.ink);
+      digits(out, by, (ink + 1 - by.length * 4) >> 1, 5, tone(1), spin, true);
+    } else if (cell.sigma) {
+      const glyph = compact ? 3 : 5, bound = col => (ink + 1 - col * 4) >> 1;
+      for (const [q, r, w, h] of strokes('Σ', compact)) out(((ink - glyph) >> 1) + q, r, w, h, theme.mark);
+      [...cell.sigma].forEach((d, i) => {
+        for (const [q, r] of strokes(SUP[(+d + spin) % 10], true)) out(bound(cell.sigma.length) + i * 4 + q, r - 4, 1, 1, tone(0));
+      });
+      for (const [q, r] of strokes(SUP[1], true)) out(bound(1) + q, r + 10, 1, 1, tone(1));
+    } else if (cell.ch === '√') {
+      const shift = cell.index ? 3 : 0;
+      if (shift) for (const [q, r] of strokes(SUP[3], true)) out(q, r - 1, 1, 1, tone(1));
+      for (const [q, r, w, h] of strokes('√', compact)) out(shift + q, r, w, h, cell.ink);
+    } else {
+      const ch = spin && !cell.sign ? String((+cell.ch + spin) % 10) : cell.ch;
+      for (const [q, r, w, h] of strokes(ch, compact)) out(q, r, w, h, cell.ink);
+      if (cell.under) out(0, -2, cell.last ? ink : advance, 1, theme.mark);
+    }
+  }
+  // Beads go outboard of the expression where there is room, else beneath it.
+  const art = picture(style, line.replace(/=/g, ''), n);
+  let beads = null;
+  for (let p = 2 * s + 1; art && !beads && p > 1; p--) {
+    const w = art.cols * p - 1, h = art.rows * p - 1, off = width + 3 * s;
+    const under = top + (low + 1) * s + 4;
+    if (off + w + 2 <= available && h + 4 <= 2 * radius) beads = { p, x: dir < 0 ? x - 3 * s - w : x + off, y: cy - (h >> 1) };
+    else if (w + 2 <= available && under + h + 1 <= cy + radius + 4) beads = { p, x: dir < 0 ? edge - w : edge, y: under };
+  }
+  function draw(rect, beat, still) {
+    const box = pixels(rect, W, H), t = beat.progress;
+    const rise = !still && beat.phase === 'rise', fall = !still && beat.phase === 'fall';
+    const sink = !still && beat.phase === 'compress' ? Math.round(t * t * s) : 0;
+    const lit = fall ? Math.floor(t * (list.length + 6)) - 3 : -1;
+    for (let i = 0; i < list.length; i++) {
+      const cell = list[i];
+      let flash = i === lit, dy = sink, spin = 0;
+      if (rise) {
+        const at = (t - i * .045) / .2;
+        if (at < 0) break;
+        const left = 1 - at;
+        flash = left <= 0 && at < 1.5;
+        if (left > 0) {
+          if (theme.enter === 'hop') dy = -Math.round(Math.sin(Math.PI * at) * 2 * s);
+          else if (theme.enter === 'drop') dy = -Math.round(left * left * 3 * s);
+          else if (theme.enter === 'wave') dy = Math.round(Math.sin(at * 9) * left * 2 * s);
+          else spin = Math.ceil(left * 5) * (i + 3);
+        }
+      }
+      write(cell, (col, row, w, h, ink) => {
+        const left = x + (cell.at + col) * s, y = top + dy + row * s;
+        box(left - 1, y - 1, w * s + 2, h * s + 3, outline, 2);
+        box(left, y, w * s, h * s, flash ? white : ink);
+      }, spin);
+    }
+    if (!beads) return;
+    const { p } = beads, size = Math.max(1, p - 1);
+    for (const [col, row, kind, order] of art.beads) {
+      // Each bead falls the last of its way as its turn comes up.
+      const at = rise ? (t * 1.4 - order * .8) / .15 : 1;
+      if (at < 0 || (kind === 'ghost' && fall && Math.floor(t * 8) % 2)) continue;
+      const drop = at < 1 ? Math.round((1 - at) ** 2 * 2 * p) : 0;
+      const left = beads.x + col * p, y = beads.y + row * p + sink - drop;
+      box(left - 1, y - 1, size + 2, size + 2, outline, 2);
+      box(left, y, size, size, at < 1 ? white : kind === 'ghost' ? ghost : tone(kind));
+    }
+  }
+  const bounds = { x: x - 1, y: top - 1, w: width + 2, h: 7 * s + 3 };
+  if (beads) {
+    const right = Math.max(bounds.x + bounds.w, beads.x + art.cols * beads.p), foot = Math.max(bounds.y + bounds.h, beads.y + art.rows * beads.p);
+    bounds.x = Math.min(bounds.x, beads.x - 1);
+    bounds.y = Math.min(bounds.y, beads.y - 1);
+    bounds.w = right - bounds.x;
+    bounds.h = foot - bounds.y;
+  }
+  return { style, line, draw, bounds, beads: beads && art.beads.length };
 }
 
 // Keep the spark shower inside the space between the count and its expressions.
@@ -91,7 +381,7 @@ function sparks(box, cx, cy, half, pad, h, heat, age) {
       if (i % 3 === 0 && r) {
         box(x - 2 * r, y, 4 * r + 1, 1, ink);
         box(x, y - 2 * r, 1, 4 * r + 1, ink);
-        box(x, y, 1, 1, 0xffffff);
+        box(x, y, 1, 1, white);
       } else {
         box(x - r, y - r, 1 + r * 2, 1 + r * 2, ink);
       }
@@ -110,19 +400,19 @@ export function bounceCounter(n, W, H, safeX) {
   const cell = h / 9, pad = Math.ceil(Math.min(h * .55, room * .12));
   const cx = Math.round(W / 2), radius = Math.ceil(h * .7) + 1;
   const cy = Math.min(Math.round(H * .43), Math.floor(H / 2) - radius - 6);
-  const math = bounceEquations(n);
   const gap = Math.ceil(columns * cell / 2) + pad + 4;
-  const sides = [];
+  const sides = [], available = room - gap - 1;
+  // Ask only for expressions that fit here in the small face at one pixel.
+  const math = bounceMath(n, Math.min(27, available - 4));
   if (math) {
-    const left = math[0] + '=', right = '=' + math[1];
+    const left = math[0][1] + '=', right = '=' + math[1][1];
+    const widest = compact => Math.max(span(cells(left), compact), span(cells(right), compact));
     // Prefer font_1, then MatrixChunky8 at the same height, before shrinking.
-    const length = Math.max(left.length, right.length), available = room - gap - 1;
-    const scale = Math.min(Math.round(h / 16), Math.floor(available / (length * 4 - 1)));
+    const scale = Math.min(Math.round(h / 16), Math.floor(available / widest(true)));
     if (scale > 0) {
-      const compact = (length * 7 - 2) * scale > available;
-      const width = (compact ? left.length * 4 - 1 : left.length * 7 - 2) * scale;
-      const side = (line, x) => model(({ rect }) => equation(pixels(rect, W, H), line, x, cy, scale, compact));
-      sides.push(side(left, cx - gap - width), side(right, cx + gap));
+      const compact = widest(false) * scale > available;
+      const side = (line, way, dir) => expression(line, way[0], n, cx + dir * gap, dir, cy, scale, compact, available, radius, W, H);
+      sides.push(side(left, math[0], -1), side(right, math[1], 1));
     }
   }
   const prefix = sides.length ? 0 : 5;
@@ -176,7 +466,7 @@ export function bounceCounter(n, W, H, safeX) {
           stripe(x, y, end - x, tall, colors[band], 0x562494);
           if (band && end - x >= edge * 3) box(x, y, edge, tall, colors[band - 1]);
           const glint = Math.max(x, shine), last = Math.min(end, shine + (rise ? 3 : 1) * edge);
-          if (last > glint) box(glint, y, last - glint, tall, rise ? 0xffffff : colors[0]);
+          if (last > glint) box(glint, y, last - glint, tall, rise ? white : colors[0]);
         }
       }
     }

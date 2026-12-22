@@ -2814,7 +2814,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     previewModels = new Map();
   let promptKey, promptModel;
   const trickNotice = {};
-  const bounceKeep = {};
+  const bounceKeep = {}, bounceSideKeep = [{}, {}];
   let bounceInk;
   let presenceKey, presenceModel;
   let clockSecond, clockText, clockTime, clockDate, askCache;
@@ -11939,7 +11939,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
             y = H / 2 - count.at.y + 12 * u;
             // Keep each expression beside its answer or omit it on a crowded HUD.
             if (!count.dx && !count.dy) bounceInk.sides.forEach((side, i) =>
-              hudOverlay(i ? 'trampoline-right' : 'trampoline-left', side, W, H, false, { fixed: true }));
+              hudOverlay(i ? 'trampoline-right' : 'trampoline-left',
+                model(({ rect }) => side.draw(rect, bounce, reducedMotion?.matches), undefined, filmActors ? null : bounceSideKeep[i]),
+                W, H, false, { fixed: true, hit: side.bounds }));
           }
         } else if (combo) {
           const launch = me.trampolineBeat.phase === 'rise' && me.trampolineBeat.progress < .25;
