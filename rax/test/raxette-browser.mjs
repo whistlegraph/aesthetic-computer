@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import { createRaxServer } from '../server.mjs';
 import { STAGE, COMPETITIVE } from '../world.mjs';
 import { tide } from '../bowl-ship.mjs';
@@ -54,7 +55,7 @@ try {
   async function enter(name) {
     const hasTouch = name==='rose' && input==='touch';
     const viewport=hasTouch ? {width:390,height:744} : {width:960,height:540};
-    const page=await browser.newPage({viewport,hasTouch});
+    const page=await browser.newPage({viewport,...(hasTouch && phoneInput)});
     page.on('pageerror',e=>{ errors.push(e.message);console.error(e.stack); });
     page.on('console',msg=>{
       if (/shader|validation error|INVALID_OPERATION|WGSL|WebGL.*off/i.test(msg.text())) console.log(msg.text().slice(0,640));

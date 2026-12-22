@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import { PNG } from 'pngjs';
 import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
@@ -32,7 +33,7 @@ try {
     args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader',
       ...(channel && process.platform==='linux' ? ['--enable-gpu','--use-angle=gl'] : [])],
   });
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, ...phoneInput, isMobile: true });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   const looks = [];

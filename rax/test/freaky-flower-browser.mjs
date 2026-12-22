@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import { createRaxServer } from '../server.mjs';
 import { FLOWER_COUNT, flowerStats, flowerStage, isFlowerGun } from '../freaky-flower.mjs';
 import { STAGE, CFG } from '../world.mjs';
@@ -29,7 +30,7 @@ try {
   async function enter(name) {
     const touch = input === 'touch';
     const viewport = touch ? {width:390,height:744} : process.env.FLOWER_GL ? {width:480,height:300} : {width:960,height:540};
-    const page = await browser.newPage({viewport,hasTouch:touch});
+    const page = await browser.newPage({viewport,...(touch && phoneInput)});
     page.on('pageerror', e => {errors.push(e.message);console.error(e.stack);});
     await page.addInitScript(({token,count}) => {
       window.acTOKEN=token;

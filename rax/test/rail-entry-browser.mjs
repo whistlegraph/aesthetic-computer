@@ -6,6 +6,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import {createRaxServer} from '../server.mjs';
 import {gardenPlayer,probeGarden} from './oskie-probe.mjs';
 import {STAGE} from '../world.mjs';
@@ -27,7 +28,7 @@ try {
     ...(channel && process.platform==='linux'?['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist']:[]),
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
   // Opening the link without a handle watches the display, even between rides.
-  const guest=await browser.newPage({viewport:{width:390,height:812},hasTouch:true,isMobile:true});
+  const guest=await browser.newPage({viewport:{width:390,height:812},...phoneInput,isMobile:true});
   const guestErrors=[];
   guest.on('pageerror',e=>guestErrors.push(e.message));
   await guest.goto(base+'/~jukebox?debug&gl=1');
@@ -45,7 +46,7 @@ try {
   await guest.close();
   console.log('Guest watches the jukebox rotate and taps to leave');
   for (const phone of [false,true]) {
-    const page=await browser.newPage({viewport:phone?{width:390,height:812}:{width:960,height:640},hasTouch:phone,isMobile:phone});
+    const page=await browser.newPage({viewport:phone?{width:390,height:812}:{width:960,height:640},...(phone && phoneInput),isMobile:phone});
     await page.addInitScript(probeGarden);
     await page.addInitScript(()=>{
       if (window!==top) return;

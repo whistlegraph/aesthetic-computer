@@ -4,6 +4,7 @@ import {once} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import {createRaxServer} from '../server.mjs';
 import {STAGE,FOCUSED_BOWL,CFG} from '../world.mjs';
 import {tide, voyage} from '../bowl-ship.mjs';
@@ -28,7 +29,7 @@ try {
     ? ['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist']
     : ['--enable-unsafe-swiftshader','--use-angle=swiftshader'];
   browser=await chromium.launch({channel,args});
-  page=await browser.newPage({isMobile:phone,hasTouch:phone,viewport:phone?{width:390,height:844}:gl?{width:560,height:350}:{width:920,height:550}});
+  page=await browser.newPage({isMobile:phone,...(phone && phoneInput),viewport:phone?{width:390,height:844}:gl?{width:560,height:350}:{width:920,height:550}});
   const errors=[];
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
   page.on('console',e=>{if(e.type()==='error' && !e.text().includes('Failed to load resource')) {

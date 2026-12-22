@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import {createRaxServer} from '../server.mjs';
 import {STAGE} from '../world.mjs';
 import {SEA_PERIOD,voyage,waterSurface} from '../bowl-ship.mjs';
@@ -117,7 +118,7 @@ try {
   if(capture) await mkdir(capture,{recursive:true});
   async function enter(name,hasTouch=false) {
     const viewport=hasTouch ? {width:390,height:744} : {width:1120,height:700};
-    const p=await browser.newPage({viewport,hasTouch});
+    const p=await browser.newPage({viewport,...(hasTouch && phoneInput)});
     players.push(p);
     p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack?.slice(0,380))});
     p.on('console',m=>{if(/Oskie panel|No Paint/i.test(m.text())) errors.push(m.text().slice(0,180))});

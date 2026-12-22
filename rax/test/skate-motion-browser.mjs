@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import { createRaxServer } from '../server.mjs';
 import { playButtons, touchButtons } from '../touch.mjs';
 import { CFG, STAGE } from '../world.mjs';
@@ -19,7 +20,7 @@ try {
   browser = await chromium.launch();
   const xbox = process.env.RAX_SKATE_INPUT === 'xbox';
   const glass = process.env.RAX_SKATE_INPUT === 'touch';
-  const page = await browser.newPage({ viewport: { width: 800, height: 500 }, hasTouch: glass });
+  const page = await browser.newPage({ viewport: { width: 800, height: 500 }, ...(glass && phoneInput) });
   const errors = [];
   const coast = [];
   let riding = false;

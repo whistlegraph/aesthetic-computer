@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import { createRaxServer } from '../server.mjs';
 import { faceStone } from './stone-player.mjs';
 import { OSKIE_PANEL, POOL_PANEL } from '../bowl-walk.mjs';
@@ -30,7 +31,7 @@ try {
     args:['--enable-unsafe-swiftshader',...gpu,
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
   async function visit(token, phone=false) {
-    const page=await browser.newPage(phone ? {viewport:{width:390,height:844},isMobile:true,hasTouch:true} :
+    const page=await browser.newPage(phone ? {viewport:{width:390,height:844},isMobile:true,...phoneInput} :
       {viewport:{width:960,height:600}});
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/prompt:noglaze*',r=>r.fulfill({contentType:'text/html',body:'<button>Return</button>'}));

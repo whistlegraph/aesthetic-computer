@@ -7,6 +7,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import {serveFolder} from '../../tests/browser/book-kit.mjs';
 import {createRaxServer} from '../server.mjs';
 import {STAGE} from '../world.mjs';
@@ -29,7 +30,7 @@ try {
   const hardware=process.platform==='linux' && process.env.RAX_CHROME_CHANNEL && !process.env.RAX_ASK_SOFTWARE_GL;
   browser=await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL||undefined,
     args:['--enable-unsafe-swiftshader',...(hardware ? ['--enable-gpu','--use-angle=gl'] : [])]});
-  const context=await browser.newContext({viewport:{width:390,height:744},hasTouch:true});
+  const context=await browser.newContext({viewport:{width:390,height:744},...phoneInput});
   const errors=[];
   let code, links=0, missing=0;
   context.on('page',page=>{

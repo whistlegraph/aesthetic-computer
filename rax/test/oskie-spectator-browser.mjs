@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import { createRaxServer } from '../server.mjs';
 import { STAGE } from '../world.mjs';
 import { guestLenses } from '../flyover.mjs';
@@ -28,7 +29,7 @@ try {
   const errors=[];
   const open=async (name,auth,viewport)=>{
     const phone=name==='guest';
-    const page=await browser.newPage({viewport,isMobile:phone,hasTouch:phone});
+    const page=await browser.newPage({viewport,isMobile:phone,...(phone && phoneInput)});
     if (!channel) await page.route('**/lens-host-gl.mjs*',r=>r.abort());
     page.on('pageerror',e=>{ errors.push([name,e.message]); console.log(name,e.message.slice(0,160)); });
     if (auth) await page.addInitScript(probeGarden);

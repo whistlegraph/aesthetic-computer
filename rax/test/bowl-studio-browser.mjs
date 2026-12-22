@@ -5,6 +5,7 @@ import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import {createRaxServer} from '../server.mjs';
 import {STAGE,FOCUSED_BOWL} from '../world.mjs';
 import {tide,voyage,bowlSurface} from '../bowl-ship.mjs';
@@ -20,7 +21,7 @@ try {
   await once(app.server,'listening');
   const base='http://127.0.0.1:'+app.server.address().port;
   browser=await chromium.launch({args:['--disable-webgl']});
-  const capture=process.env.ART_CAPTURE, page=await browser.newPage({hasTouch:true,viewport:{width:840,height:520}});
+  const capture=process.env.ART_CAPTURE, page=await browser.newPage({...phoneInput,viewport:{width:840,height:520}});
   const errors=[];
   const snap=async name=>{if(capture) await page.screenshot({path:join(capture,'studio-'+name+'.png')});};
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});

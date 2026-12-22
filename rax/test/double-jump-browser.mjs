@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import { createRaxServer } from '../server.mjs';
 import { playButtons, touchButtons } from '../touch.mjs';
 
@@ -18,7 +19,7 @@ try {
   await once(app.server, 'listening');
   browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
   const viewport = { width: 480, height: 300 };
-  const page = await browser.newPage({ viewport, hasTouch: true });
+  const page = await browser.newPage({ viewport, ...phoneInput });
   page.setDefaultTimeout(30000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));

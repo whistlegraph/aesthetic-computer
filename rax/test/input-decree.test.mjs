@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { renderDecree } from '../io-decree.mjs';
 import { touchArt, pressedArt } from '../touch-art.mjs';
-import { playButtons, touchButtons, TouchPad, appleTouchDevice } from '../touch.mjs';
+import { playButtons, touchButtons, TouchPad, appleTouchDevice, touchProfile } from '../touch.mjs';
 import { Controller, BUTTON, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap, GAIT } from '../controller.mjs';
 
 const here = (name) => new URL(`../${name}`, import.meta.url);
@@ -463,6 +463,23 @@ test('only a tap on Hop changes the spectator view', () => {
   press();
   assert.equal(pad.up(finger(350),100).act,'hop');
   assert.deepEqual(pad.sample(390,844,120).events,[]);
+});
+
+test('a drawing tablet or touchscreen alone cannot enable phone controls on a computer',()=>{
+  const profile=(userAgent,platform,coarse=true,fine=false)=>
+    touchProfile(false,{userAgent,platform,maxTouchPoints:10},coarse,fine);
+  const desktop={device:null,handheld:false,touchDefault:false};
+  for (const [ua,platform] of [['Windows NT 10.0','Win32'],['X11; Linux x86_64','Linux x86_64'],
+    ['AestheticMac','MacIntel'],['Macintosh; Chrome/145.0','MacIntel']]) {
+    assert.deepEqual(profile(ua,platform),desktop);
+    assert.deepEqual(profile(ua,platform,true,true),desktop);
+  }
+  assert.deepEqual(profile('Macintosh; Safari/605.1','MacIntel',false,true),desktop);
+  assert.equal(profile('Macintosh; Safari/605.1','MacIntel').device,'ipad');
+  assert.equal(profile('iPad','MacIntel',true,true).device,'ipad');
+  assert.equal(profile('Android 15','Linux armv8l').touchDefault,true);
+  assert.equal(profile('Android 15','Linux armv8l',false,true).handheld,true);
+  assert.equal(touchProfile(false,{userAgentData:{mobile:true}},true,false).touchDefault,true);
 });
 
 test('Apple touch margins use the physical device, respect safe edges and fit four caps', () => {

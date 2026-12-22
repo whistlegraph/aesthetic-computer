@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import { createRaxServer } from '../server.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-mic-browser-'));
@@ -26,7 +27,7 @@ try {
     browser = await chromium.launch({ ...(existsSync('/Applications/Google Chrome.app') && { channel:'chrome' }),
       args: ['--autoplay-policy=no-user-gesture-required'] });
     const phone = scenario === 'phone', handle = ['guest', 'tester'].includes(scenario) ? scenario : 'jeffrey';
-    const page = await browser.newPage({ isMobile: phone, hasTouch: phone, deviceScaleFactor: 2,
+    const page = await browser.newPage({ isMobile: phone, ...(phone && phoneInput), deviceScaleFactor: 2,
       viewport: phone ? { width: 390, height: 844 } : { width: 640, height: 400 } });
     page.setDefaultTimeout(10000);
     const errors = [], sent = [];

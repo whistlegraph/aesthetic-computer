@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import { createRaxServer } from '../server.mjs';
 import { STAGE, eyeHeightOf } from '../world.mjs';
 import { atDrawingStone } from '../fungus-stone.mjs';
@@ -29,7 +30,7 @@ try {
   const base = 'http://127.0.0.1:' + app.server.address().port;
   browser = await chromium.launch({args:['--disable-webgl']});
   const viewport = touch ? {width:390, height:744} : {width:960, height:540};
-  const page = await browser.newPage({viewport, hasTouch:touch});
+  const page = await browser.newPage({viewport, ...(touch && phoneInput)});
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/*', r => r.request().url().startsWith(base) ? r.continue() : r.abort());
   await page.addInitScript(() => { window.acTOKEN = 'rose'; window.RTCPeerConnection = undefined; });

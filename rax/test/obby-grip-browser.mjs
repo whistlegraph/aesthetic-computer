@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import { createRaxServer } from '../server.mjs';
 import { CFG, HZ, STAGE } from '../world.mjs';
 import { STONES, Obby, stoneAt } from '../obby.mjs';
@@ -25,7 +26,7 @@ try {
   const gpu=channel && process.platform==='linux' ? ['--enable-gpu','--use-angle=gl'] : [];
   browser = await chromium.launch({channel,
     args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required',...gpu]});
-  const page = await browser.newPage({viewport:capture ? {width:600,height:400} : {width:360,height:240},hasTouch:true});
+  const page = await browser.newPage({viewport:capture ? {width:600,height:400} : {width:360,height:240},...phoneInput});
   const errors = [];
   page.on('pageerror', e=>{errors.push(e.message); console.error(e.stack);});
   await page.addInitScript(()=>{

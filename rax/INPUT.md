@@ -636,6 +636,8 @@ also opens the menu. The in-game build prompt stays on G.
 
 In the Gib Room, tap a sample and choose an option beside it. Tap **Print** to inspect your image. Tap **Checkout**, **Subscribe** or **Get QR** at the sample. Use the left stick to walk away.
 
+Desktop keeps its mouse and keyboard controls when you use a pen display, drawing tablet or touchscreen. Pen strokes still draw on panels.
+
 Phones and tablets use the left stick to move and the right side to look. A tap on the ground leaves you still.
 
 ### iPhone and iPad

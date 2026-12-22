@@ -82,7 +82,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     return node;
   });
   for(const node of [layer,tag])
-    node.addEventListener('pointerdown',e=>useControls(e.pointerType==='mouse'?'mouse':'touch'));
+    node.addEventListener('pointerdown',e=>useControls(e.pointerType));
   document.body.append(layer,tag);
 
   let current,layout,active=-1,aimed,selected,signature,art,size;

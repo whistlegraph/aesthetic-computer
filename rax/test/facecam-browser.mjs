@@ -7,6 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { originQuery } from '../spectator-state.mjs';
@@ -26,7 +27,7 @@ try {
   const gpu = channel && process.platform === 'linux' ? ['--enable-gpu','--use-angle=gl'] : ['--disable-webgl'];
   browser = await chromium.launch({channel, args:[...gpu,'--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
   async function visit(phone, path) {
-    const page = await browser.newPage(phone ? {viewport:{width:390,height:844},isMobile:true,hasTouch:true}
+    const page = await browser.newPage(phone ? {viewport:{width:390,height:844},isMobile:true,...phoneInput}
       : {viewport:{width:960,height:600}});
     page.on('pageerror',e=>errors.push(e.message));
     page.on('request',req=>{

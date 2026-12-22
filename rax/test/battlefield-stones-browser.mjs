@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import { createRaxServer } from '../server.mjs';
 import { FOCUSED_BOWL, STAGE } from '../world.mjs';
 import { fieldDoors } from '../battlefield-stones.mjs';
@@ -29,7 +30,7 @@ try {
     args:gl ? ['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist'] : ['--disable-webgl']});
   const viewport=touch ? {width:414,height:780} : {width:1280,height:720};
   for(const {id,to,zombies,near} of fieldDoors) {
-    const page=await browser.newPage({viewport,hasTouch:touch});
+    const page=await browser.newPage({viewport,...(touch && phoneInput)});
     page.setDefaultTimeout(16000);
     page.on('pageerror',e=>errors.push(e.message));
     page.on('console',m=>{if(/stopped drawing|is not defined|TypeError|ReferenceError/.test(m.text())) errors.push(m.text().slice(0,165));});

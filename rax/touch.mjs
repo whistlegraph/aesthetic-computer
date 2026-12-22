@@ -68,11 +68,21 @@ export function tapAngles(from, to, yaw, pitch) {
 }
 // The installed app identifies itself as Aesthetic on both devices.
 // iPad Safari can report a Mac when requesting desktop sites.
-export function appleTouchDevice(iphone, {userAgent, platform, maxTouchPoints}) {
+export function appleTouchDevice(iphone, {userAgent, platform, maxTouchPoints}, coarse=true) {
   if (iphone) return 'iphone';
   if (userAgent === 'Aesthetic' || /iPad/.test(userAgent) ||
-      (platform === 'MacIntel' && maxTouchPoints > 1)) return 'ipad';
+      (platform === 'MacIntel' && coarse && maxTouchPoints > 1 &&
+        !/AestheticMac|Electron|Chrome\/|Firefox\//.test(userAgent))) return 'ipad';
   return null;
+}
+
+// A pen display can advertise touch points and even be the primary
+// coarse pointer on a desktop. Only a phone or tablet gets the glass HUD.
+export function touchProfile(iphone, nav, coarse, fine) {
+  const device=appleTouchDevice(iphone,nav,coarse && !fine);
+  const handheld=!!device || !!nav.userAgentData?.mobile || nav.userAgentData?.platform==='Android' ||
+    /Android|iPhone|iPod|\bMobile\b|Silk\//i.test(nav.userAgent);
+  return {device,handheld,touchDefault:!!device || !!(handheld && coarse && !fine)};
 }
 export function touchButtons(mode, width, height, { context = [], inset = 0, device, rightInset = 0, leftInset = 0 } = {}) {
   if (!buttons[mode]) return [];

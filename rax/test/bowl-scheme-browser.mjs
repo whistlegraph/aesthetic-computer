@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import { createRaxServer } from '../server.mjs';
 import { CFG, STAGE, STAGE_HALF } from '../world.mjs';
 import { HEADS_BUTTON } from '../bank-stone.mjs';
@@ -23,7 +24,7 @@ try {
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined, args:!process.env.BOWL_GL ? ['--disable-webgl'] : process.platform==='linux' ? ['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist'] : []});
-  const page = await browser.newPage({hasTouch:process.env.BOWL_INPUT==='touch',viewport:process.env.BOWL_PORTRAIT ? {width:412,height:856} : {width:960,height:540}});
+  const page = await browser.newPage({...(process.env.BOWL_INPUT==='touch' && phoneInput),viewport:process.env.BOWL_PORTRAIT ? {width:412,height:856} : {width:960,height:540}});
   const errors = [];
   page.on('pageerror', e => { errors.push(e.message); console.error(e.stack); });
   page.on('response', res => {

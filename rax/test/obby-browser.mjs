@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import { createRaxServer } from '../server.mjs';
 import { STAGE, CFG, HZ, DEBUG_RATES } from '../world.mjs';
 import { WASH_END } from '../bowl-ship.mjs';
@@ -40,7 +41,7 @@ async function pressStone(app,browser,climbRoute) {
   async function join(viewer) {
     const viewport = touch && !viewer ? {width:320,height:540}
       : capture ? {width:600,height:400} : {width:360,height:240};
-    const page = await browser.newPage({viewport,hasTouch:touch && !viewer,
+    const page = await browser.newPage({viewport,...(touch && !viewer && phoneInput),
       reducedMotion:viewer ? 'reduce' : 'no-preference'});
     await page.addInitScript(()=>{
       if (window!==window.top) return;

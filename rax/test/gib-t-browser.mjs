@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import { PNG } from 'pngjs';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -59,7 +60,7 @@ async function exercise() {
         ['--use-angle=gl'])]:[]),
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
   });
-  const page = await browser.newPage({viewport:ff1?{width:1280,height:720}:{width:960,height:600},hasTouch:mobile||ff1,isMobile:mobile});
+  const page = await browser.newPage({viewport:ff1?{width:1280,height:720}:{width:960,height:600},hasTouch:ff1,...(mobile && phoneInput),isMobile:mobile});
   page.context().setDefaultTimeout(12000);
   const errors=[], posts=[];
   if(!process.env.GIB_T_GUEST) await page.addInitScript(()=>{ if(window===top) window.acTOKEN='gib-fixture'; });
@@ -661,7 +662,7 @@ async function exercise() {
     }
     await code('checkout',phoneURL);
     if(ff1) {
-      const phone=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+      const phone=await browser.newPage({viewport:{width:390,height:844},isMobile:true,...phoneInput});
       await intercept(phone.context());
       await phone.goto(phoneURL);
       await phone.getByText('Stripe fixture').waitFor();

@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { phoneInput } from './phone-input.mjs';
 import { createRaxServer } from '../server.mjs';
 import { CFG } from '../world.mjs';
 import { CAR_PAD } from '../elevator.mjs';
@@ -17,7 +18,7 @@ try {
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   browser = await chromium.launch();
-  page = await browser.newPage({ viewport: { width: 640, height: 400 } });
+  page = await browser.newPage({ userAgent:phoneInput.userAgent, viewport: { width: 640, height: 400 } });
   page.setDefaultTimeout(20000);
   const errors = [];
   page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });

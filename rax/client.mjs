@@ -132,7 +132,7 @@ import { createAgentFlight } from './agent-flight.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, word as cubeWord, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
 import { Radial, ringGeometry } from './radial.mjs';
 import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
-import { TouchPad, appleTouchDevice, moveZone, stickHome, TAP_PX, TOUCH_LOOK_GAIN, playButtons, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
+import { TouchPad, touchProfile, moveZone, stickHome, TAP_PX, TOUCH_LOOK_GAIN, playButtons, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, obbyTones, wristStations, wristBlipHz, radioPreview, fallDepth, edgeProximity } from './sfx.mjs';
 import { MouseSound } from './mouse-sound.mjs'; // 🖱️ the mouse heard: looking, clicks, drags, and what the cursor or aim comes onto (window.raxMouseSounds = false: off)
@@ -224,7 +224,7 @@ const canvas = view.canvas,
   keys = new Set();
 const gibShop = createGibShop({
   localOnly:window.raxSteam===true, join:requestHandle,
-  handheld:()=>touchDefault || navigator.userAgentData?.mobile || /Android|Mobile|iPhone|iPod/i.test(navigator.userAgent),
+  handheld:()=>handheld,
   sound:(cue,index)=>{
     if(cue==='move') sfx.ringMove(index);
     else if(cue==='back') sfx.ringBack();
@@ -352,7 +352,7 @@ function positionPagePointer() {
     : `translate(${pointerAt.x - 12}px, ${pointerAt.y - 12}px)`;
 }
 canvas.addEventListener('pointermove', e => {
-  if (e.pointerType !== 'mouse') return;
+  if (e.pointerType !== 'mouse' && !(e.pointerType === 'pen' && !handheld)) return;
   if (guestClick && Math.hypot(e.clientX - guestClick.x, e.clientY - guestClick.y) > TAP_PX) guestClick = null;
   if (!pointerAt || pointerAt.x !== e.clientX || pointerAt.y !== e.clientY || e.movementX || e.movementY) useControls('mouse');
   pointerAt = { x: e.clientX, y: e.clientY };
@@ -2227,8 +2227,8 @@ const controller = new Controller({ doubleView: !!view.toggleWorldGlass });
 const tvMode = () => !!(consoleMode || controller.id);
 const radial = new Radial();
 // Use the touch HUD before the first gesture on a phone.
-const touchDevice = appleTouchDevice(iphoneDisplay, navigator);
-const touchDefault = !!touchDevice || (COARSE && !window.matchMedia?.('(any-pointer: fine)').matches);
+const {device:touchDevice, handheld, touchDefault} = touchProfile(iphoneDisplay, navigator,
+  COARSE, window.matchMedia?.('(any-pointer: fine)').matches);
 // First-person on glass. A free mouse keeps its click-to-walk controls.
 const touch = new TouchPad(touchDefault || query.has('sticks') ? 'sticks' : 'tap');
 touch.active = touchDefault;
@@ -2239,9 +2239,19 @@ const keepHands = (hands) => { padRemembered = hands === 'pad'; try { if (keptHa
 let pointerSource = padRemembered ? 'pad' : touch.active ? 'touch' : 'mouse';
 if (padRemembered) touch.active = false;
 const PAD_MEMORY_MS = 6000; let padSeenAt = null;
-const controlMode = () => pointerSource === 'pad' ? 'pad' : touch.active ? 'touch' : 'keys';
+// Pen strokes and a free mouse share the gesture reader. Neither should
+// switch the HUD, place a phone keyboard or steal WASD from a desktop.
+const touchHUD = () => pointerSource === 'touch' && touch.active;
+const controlMode = () => pointerSource === 'pad' ? 'pad' : touchHUD() ? 'touch' : 'keys';
 function useControls(source) {
-  if (pointerSource === source) return;
+  // A stylus can draw on glass without changing the selected controls.
+  if (source === 'pen' && handheld) return;
+  if (source === 'pen' || (source === 'touch' && !handheld)) source = 'mouse';
+  if (source !== 'mouse' && source !== 'pad' && source !== 'touch') return;
+  if (pointerSource === source) {
+    if (source === 'mouse' && !freeCursor) touch.active = false;
+    return;
+  }
   pointerSource = source;
   touch.scheme = source === 'touch' || query.has('sticks') ? 'sticks' : 'tap';
   if (source === 'touch') tapWalk = tapShot = null;
@@ -2262,7 +2272,7 @@ const lastPadAxes = [0, 0, 0, 0, 0, 0];
 for (const type of ['pointerdown', 'pointermove']) {
   canvas.addEventListener(type, e => {
     if (type === 'pointermove' && !e.movementX && !e.movementY) return;
-    useControls(e.pointerType === 'mouse' ? 'mouse' : 'touch');
+    useControls(e.pointerType);
   });
 }
 // 💓 (Heard from the chest, so from a third-person camera, a drone or a death show it is further off and to a side: sfx.mjs heartHeard.)
@@ -3888,7 +3898,7 @@ if (query.has('debug'))
     yaw,
     pitch,
     locked: locked(),
-    touchPad: touch.state(movePad(shownButtons())), walkingToPoint: !!tapWalk,
+    touchPad: touchHUD() ? touch.state(movePad(shownButtons())) : null, walkingToPoint: !!tapWalk,
     freeCursor, controlMode:controlMode(), pointerSource, touchButtons: shownButtons().map(({ name, x, y, w, h }) => ({ name, x, y, w, h })),
     origin: view.aimOrigin(),
     forward: view.aimForward(),
@@ -6413,7 +6423,7 @@ const visibleHeight = () => {
   return v ? Math.min(canvas.clientHeight, v.height + v.offsetTop) : canvas.clientHeight;
 };
 const ringCap = { name: 'ring', color: 0x9be7a0, act: () => { softKeys.blur(); openRadial(); } };
-const activeTouchMode = () => touch.active && (touchMode() || (freeCursor ? 'play' : null));
+const activeTouchMode = () => touchHUD() && touchMode();
 const showMouseLookShortcut = () => false; // (no 'click to look' button: the sight is double-clicked to lock in, 2026-12-03, @jeffrey: "the whole click to look on bottom right we can disable now")
 function playCaps() {
   if (pointerSource !== 'touch' || !sheetOpen || down || radial.open || deckOut() || fixedCamera() || inHeadset) return [];
@@ -6683,7 +6693,7 @@ canvas.addEventListener('pointerdown', (e) => {
     // Keep the gesture for a phone that needs its keyboard at “type $code”.
     e.preventDefault();
     sightClick=true;
-    useControls(e.pointerType==='mouse' ? 'mouse' : 'touch');
+    useControls(e.pointerType);
     pointRing(e.offsetX,e.offsetY,true);
     return;
   }
@@ -6920,7 +6930,7 @@ canvas.addEventListener('pointermove', (e) => {
 // The prompt and its room share an origin. Subscribe in the visible top-level page on phones.
 const motionHost = hosted && document.referrer && new URL(document.referrer).origin === location.origin ? window.parent : window;
 const gyro = gyroLook(motionHost,
-  () => touch.active && sheetOpen && !document.hidden && !down &&
+  () => touchHUD() && sheetOpen && !document.hidden && !down &&
     !typing() && !radial.open && !dock && !lockOn && !screenFingers.size && !fixedCamera() && !away && !resting,
   (dx, dy) => {
     yaw = (yaw + dx / focusZoom + 360) % 360;
@@ -7493,7 +7503,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (!locked() && !keyboardMode && !synthetic.has(e)) {
-    if ((touch.active && !freeCursor && !deckOut()) || !CONTROL_KEYS.includes(e.code)) return;
+    if ((touchHUD() && !freeCursor && !deckOut()) || !CONTROL_KEYS.includes(e.code)) return;
     keyboardMode = true;
     if (!ws || ws.readyState === WebSocket.CLOSED) connect();
     notice = '';
@@ -11797,7 +11807,7 @@ function step(now, xr) {
           ready: !!prompt.text.trim(),
         }
       : null,
-    touch: touch.state(movePad(caps)),
+    touch: touchHUD() ? touch.state(movePad(caps)) : null,
     showMouseLookShortcut: showMouseLookShortcut(),
     mouseLookHovered: !!hovered?.mouseLook,
     touchButtons: caps.filter(b => !b.mouseLook).map((b) => ({ ...b, hovered: b === hovered, held: [...touch.pressed.values()].some((p) => p.name === b.name) || (softPressed && b.act === 'talk') })),
