@@ -91,6 +91,7 @@ export const browserModules = [
   'footwork', 'spin', 'trick-hud',
   'emotes', // 🙋 a body's emotes: which there are and how they hold the arms (match.mjs, view.mjs)
   'spine', // 🫁 a body's trunk breathing and bending on its spine (view.mjs)
+  'clothing',
   'wings', // 🦋 the butterfly-wing backpack: its flight, hits and drawing
   'phones', // 🎧 the headphones: the loudness that throws a head, its cord and its drawing
   'rax-mark', // 🟥🟩🟦 the rax mark, its X the axes (the invite's caption, view.mjs)

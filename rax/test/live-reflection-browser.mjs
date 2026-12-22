@@ -11,12 +11,13 @@ import { model } from './paint.mjs';
 import { drawGuestEye } from './spectator-models.mjs';
 import { skinOf, SKIN_FLOATS, OCEAN_SURFACE } from './skin.mjs';
 import { keyOf } from './textures.mjs';
+import { unpackBodyPose } from './reel-format.mjs';
 import { spawn, STAGE, STAGE_HALF, MAX_PLAYERS, CFG } from './world.mjs';
 import { FULL_AT, DRAIN_AT, WASH_END, bowlLevel } from './bowl-ship.mjs';
 const canvas = document.querySelector('#game'), view = await createView(canvas);
 const eyes = [12, 20, 32].map(n => model(pen => drawGuestEye(pen, n)));
 const draw = Projector.prototype.draw;
-let calls, shirt;
+let calls, shirt, body;
 const shirtKey = keyOf('fn:shirtqr:225');
 const factory = 'url:' + new URL('./whistlegraph-factory.png', location.href);
 const factoryKey = keyOf(factory);
@@ -28,6 +29,7 @@ Projector.prototype.draw = function (mesh, x, y, z, yaw, pitch, ...rest) {
       if (skin[i] === factoryKey) front.push(...skin.subarray(i + 1, i + SKIN_FLOATS));
       if (skin[i] === shirtKey) uv.push(...skin.subarray(i + 1, i + SKIN_FLOATS));
     }
+    body = mesh;
     shirt = { faces: mesh.length / 18, uv, front };
   }
   if (eyes.some(eye => eye.length === mesh.length && eye.every((v,i) => v === mesh[i])))
@@ -142,12 +144,18 @@ window.shirtSample = async (handle, pitch, live) => {
   const camera = { x: 0, y: 1.05, z: -1.15, yaw: 0, pitch: 0 };
   const player = { ...spawn(0), alive: true, x: 0, y: 1.7, z: 0, yaw: 0, pitch, skyEntry: false, onGround: true };
   const members = [{ seat: 0, handle, name: '@jeffrey', colors: [0x0099ff] }];
+  const filmSample = { actors: [] };
   for (let i = 0; i < 3; i++) {
-    shirt = null;
-    view.render({ camera, roomKey: STAGE, half: STAGE_HALF, roof: true, players: [player], members,
+    shirt = body = null;
+    filmSample.actors.length = 0;
+    view.render({ camera, filmSample, roomKey: STAGE, half: STAGE_HALF, roof: true, players: [player], members,
       watchOnly: true, seat: -1, episodeCamera: live, bare: true, shadows: false, windSeconds: 0, sunAt: .34 });
     await new Promise(requestAnimationFrame);
   }
+  const [pose] = filmSample.actors.find(([mesh]) => mesh.indices);
+  const replay = unpackBodyPose(pose.indices, pose.vertices, new Float32Array(body.length));
+  if (pose.skin !== skinOf(body) || !body.every((v,i) => Number.isFinite(v) && v === replay[i]))
+    throw Error('the recorded outfit differs from the live body');
   return shirt;
 };`;
 
@@ -182,14 +190,19 @@ try {
   }), [], 'no extra eyes when reflections are off');
 
   const printed = await page.evaluate(() => shirtSample('jeffrey', 0, false));
-  assert.ok(printed.front.length && printed.front.every(n => n >= 0 && n <= 1));
-  assert.ok(printed.uv.length && printed.uv.every(n => n >= 0 && n <= 1));
+  assert.ok(printed.front.length && printed.front.every(n => n > 0 && n < 1));
+  assert.ok(printed.uv.length && printed.uv.every(n => n > 0 && n < 1));
   await page.waitForFunction(() => factoryReady());
   assert.deepEqual(await page.evaluate(() => shirtSample('jeffrey', -54, true)), printed,
     'LIVE keeps Factory on the chest and the QR on the back when the host looks down');
-  assert.deepEqual(await page.evaluate(() => shirtSample('someone', 0, true)), { faces: printed.faces, uv: [], front: [] });
-  assert.deepEqual(await page.evaluate(() => shirtSample('someone', 0, false)), { faces: printed.faces, uv: [], front: [] },
-    'same geometry, no print for a matching display name, seat and palette');
+  const plain = await page.evaluate(() => shirtSample('someone', 0, true));
+  assert.ok(plain.faces > 0 && plain.faces < printed.faces, 'the sleeves and shorts change the silhouette');
+  assert.deepEqual(plain.front, []);
+  assert.deepEqual(plain.uv, []);
+  assert.deepEqual(await page.evaluate(() => shirtSample('someone', 0, false)), plain,
+    'a matching display name, seat and palette do not confer the outfit');
+  assert.deepEqual(await page.evaluate(() => shirtSample('Jeffrey', 0, false)), printed,
+    'the original wearer gets the full outfit back in the same seat');
   const [first, third, other, pause] = await page.evaluate(() =>
     [captionSample(true), captionSample(false), captionSample(true, 1), captionSample(true, 0, .5)]);
   assert.equal(first.length, 1, 'one host caption, no lower subtitle');

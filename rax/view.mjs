@@ -85,15 +85,15 @@ import { avatarParts, avatarPaint, avatarFace, lightMouth as needsLightMouth, cr
 import { createFrameChart, panelWidth, fitFramePanel, chartInk } from './ac/lib/frame-chart.mjs';
 import { apart, ff1Player, localSeat, paneOffset, preferredPad, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
 import { createSplitDisplay, FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
-import { SHIRT, shirtCode, backPatchEdge, createTextures, keyOf } from './textures.mjs';
-import { wearAll, objectSkin, skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
+import { shirtCode, backPatchEdge, createTextures, keyOf } from './textures.mjs';
+import { wearAll, objectSkin, skinOf, setSkin, SKIN_FLOATS, SMOOTH_SURFACE } from './skin.mjs';
 import { loaders as textureLoaders } from './texture-loaders.mjs';
 import { BOP, DRONE, ducked } from './bop.mjs';
 import { NOODLE, NOODLE_COLORS, newNoodle, stepNoodle, whackNoodle, looseNoodle, paintNoodle, swingPose } from './noodle.mjs';
 import { groundsOf, promenade, GROUNDS, SPAN } from './park.mjs';
 import { CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, carSolids, carScreenSolids, CAR_SCREEN_Z, STOREY, ATRIUM, SLAB, LEG, storeyOf, storeyAt, heightOf, LOBBY_FRONT, DOOR, DOOR_HEIGHT, PLANTERS, PLANTER, roofSolids, standsOn } from './elevator.mjs';
 import { RENDER_SECTIONS as SECTIONS } from './stalls.mjs';
-import { coarseLimbs, limbRows, objectProxyScale, WORLD_SCALES, SCREEN_SPAN, screenDetail, screenSeen, carryPixels } from './screen-lod.mjs';
+import { coarseLimbs, objectProxyScale, WORLD_SCALES, SCREEN_SPAN, screenDetail, screenSeen, carryPixels } from './screen-lod.mjs';
 import { touchArt, pressedArt } from './touch-art.mjs';
 import { episodeInk } from './episode-hud.mjs';
 import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
@@ -156,6 +156,7 @@ import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { DEPARTURE_MS, departureLabel, departureTrail } from './departure.mjs';
 import { emoteArm, emoteWeight, mouthPose, speechMouth } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
+import { outfitFor, bodyPattern, wearOutfit, swingHem, fitHem, drapeHem } from './clothing.mjs';
 import { movementHints, touchTricks, trickHints, trickResult, trickEndLines, trampolineCombo, backflipPose, firstPersonFlip, flipEye, unbankSight } from './trick-hud.mjs';
 import { flipsDone, TRICK_GAMES } from './trick-calls.mjs';
 import { fallDepth } from './sfx.mjs';
@@ -899,8 +900,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const chestKey = keyOf('url:' + new URL('./whistlegraph-factory.png', import.meta.url));
   // The LIVE shop camera hooks this line for its fallback print (live-shop.mjs).
   const butterflyKey = keyOf('url:' + new URL('./whistlegraph-butterfly.png', import.meta.url));
-  if (inviteCode) textures.register('shirtqr', shirtCode(inviteCode));
-  let backPatchInk;
+  const prints = inviteCode && backend !== 'canvas2d' ? { front: chestKey, back: shirtKey } : null;
+  if (inviteCode) {
+    textures.register('shirtqr', shirtCode(inviteCode));
+    textures.finish('shirtqr', backPatchEdge(inviteCode.length));
+  }
   // Older broadcast clients inject a second surface for the same code.
   const oldPatchKey = globalThis.liveQR ? keyOf('fn:liveqr:232') : null;
   const cloudBed = createCloudBed(model);
@@ -2035,14 +2039,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const LEG = LEG_BONES, ARM = [0.3, 0.28], EYE_AHEAD = 0.2; // (and how far ahead of the neck a head's eyes are)
   const swathe = createSwathe(tint);
   const SOFT = avatarParts(LEG, ARM);
+  const FLESH_SIDES = 10;
   const headInk = (p) => (p[1] < 1.77 ? PAPER : Math.abs(p[0]) < 0.02 && p[1] > 1.8 ? tint(BRAIN, 0.55) : p[1] > 1.86 ? 0xc58cff : BRAIN);
   // (Two bones and their joint, from a hip to a foot or a shoulder to a hand: gait.mjs jointOf.)
-  // Hair belongs to the handle. Several players can share a palette.
+  // Hair and clothes belong to the handle. Several players can share a palette.
   const hairByStyle = new Map();
-  const bodiesByPalette = new Map();
-  function fighterFor(seat, colors) {
+  const bodiesByPalette = new Map(), patterns = new Map();
+  function fighterFor(seat, member, handle = member?.handle) {
+    const colors = member?.colors, outfit = outfitFor(handle);
     const inks = colors?.length ? colors.map(c => typeof c === 'number' ? c : (c.r << 16) | (c.g << 8) | c.b) : null;
-    const key = inks ? inks.join(',') : 'seat:' + seat % COLORS.length;
+    const palette = inks ? inks.join(',') : 'seat:' + seat % COLORS.length;
+    const key = outfit ? palette + ':' + outfit.key : palette;
     if (bodiesByPalette.has(key)) return bodiesByPalette.get(key);
     const paint = inks && avatarPaint(inks);
     const color = paint?.color ?? seatColor(seat);
@@ -2052,13 +2059,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const armInk = paint?.armInk ?? color, endInk = paint?.endInk ?? color;
     const center = paint?.centerInk ?? PAPER;
     const lightMouth = needsLightMouth(center);
-    const f = { key, color, lightMouth, armInk, endInk, torsoInk, gloveInk: handInk, lowerFace: makeLowerFace(paint && paint.centerInk),
-      torso: model(({ tri, hull }) => { swathe(tri, SOFT.torso, torsoInk); hull(0, 1.02, 0, 0.42, 0.62, 0.26); }),
+    const trunk = outfit?.torso ?? SOFT.torso, paintTrunk = outfit ? outfit.paint(torsoInk) : torsoInk;
+    if (!patterns.has(outfit)) patterns.set(outfit, bodyPattern(SOFT.torso, outfit, FLESH_SIDES));
+    const pattern = patterns.get(outfit);
+    const upper = (part, ink, length) => model(({tri}) => {
+      swathe(tri, SOFT[part], ink);
+      if (outfit) swathe(tri, outfit[part](length), outfit.paint(ink));
+    });
+    const f = { key, color, outfit, pattern, lightMouth, armInk, endInk, torsoInk, gloveInk: handInk, lowerFace: makeLowerFace(paint && paint.centerInk),
+      torso: model(({ tri, hull }) => { swathe(tri, trunk, paintTrunk); hull(0, 1.02, 0, 0.42, 0.62, 0.26); }),
       head: model(({ tri, hull }) => { swathe(tri, SOFT.head, faceInk); hull(0, 1.59, 0, 0.42, 0.42, 0.36); }),
       limb: model(({ tri }) => swathe(tri, SOFT.limb, armInk)),
-      thigh: model(({ tri }) => swathe(tri, SOFT.thigh, color)),
+      thigh: upper('thigh', color, LEG[0]),
       shin: model(({ tri }) => swathe(tri, SOFT.shin, endInk)),
-      upperArm: model(({ tri }) => swathe(tri, SOFT.upperArm, armInk)),
+      upperArm: upper('upperArm', armInk, ARM[0]),
       forearm: model(({ tri }) => swathe(tri, SOFT.forearm, endInk)),
       shoe: model(({ tri, hull }) => { swathe(tri, SOFT.shoe, 0x23262f); hull(0, 0.045, 0.045, 0.13, 0.09, 0.27); }),
       fist: model(({ tri }) => swathe(tri, SOFT.fist, handInk)),
@@ -2072,12 +2086,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         Object.defineProperty(this, 'pointingHand', { value: mesh });
         return mesh;
       },
-      'gib-torso': model(({ tri, box }) => { swathe(tri, SOFT.torso, torsoInk, [0, -1.02, 0]); box(0, 0.37, 0, 0.11, 0.02, 0.11, RED, DARK, RED); }),
+      'gib-torso': model(({ tri, box }) => { swathe(tri, trunk, paintTrunk, [0, -1.02, 0]); box(0, 0.37, 0, 0.11, 0.02, 0.11, RED, DARK, RED); }),
       'gib-head': model(({ tri, box }) => { swathe(tri, SOFT.head, faceInk, [0, -1.59, 0]); box(0, -0.2, 0, 0.16, 0.02, 0.14, RED, DARK, RED); }), // (the neck)
       'gib-limb': model(({ tri, box }) => { swathe(tri, SOFT.limb, armInk, [0, 0.225, 0]); box(0, 0.21, 0, 0.1, 0.02, 0.1, RED, DARK, RED); }),
       'gib-hand': model(({ tri }) => swathe(tri, SOFT.hand, handInk)),
     };
-    for (const k of ['torso', 'limb', 'thigh', 'shin', 'upperArm', 'forearm']) wearAll(f[k], MATERIAL.cloth, 0.5);
+    for (const k of ['torso', 'limb', 'shin', 'forearm']) wearAll(f[k], MATERIAL.cloth, 0.5);
+    wearAll(f.thigh, outfit ? SMOOTH_SURFACE : MATERIAL.cloth, 0.5);
+    wearAll(f.upperArm, outfit ? -1 : MATERIAL.cloth, 0.5);
+    if (outfit) wearOutfit(f.torso, pattern, prints);
     wearAll(f.head, MATERIAL.bone, 0.5); wearAll(f.hand, MATERIAL.bone, 0.3);
     if (bodiesByPalette.size >= 64) bodiesByPalette.delete(bodiesByPalette.keys().next().value);
     bodiesByPalette.set(key, f);
@@ -2115,23 +2132,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return made;
   }
   // 🧸 One skin a body (2026-11-29, @jeffrey: "the pill guy shapes — I wish the bodies were fully connected … like the oskiewar bodies"): the trunk and the four limbs are one surface, drawn once a frame. Each limb is a single tube of rings from a root deep in the trunk out through the shoulder or the hip, down the upper bone, round the elbow or the knee and down the lower bone to the wrist or the ankle, so there is no seam where a limb leaves the trunk or where its two bones meet. At a joint the tube does not break: its middle runs on a curve from a little before the joint to a little after it (a quadratic through the joint), its rings turned along the curve, so a bend is a soft hose's bend, as Gumby's. Each ring is turned from the one before it (carried along the tube, not set afresh), so a limb never wrings. The whole body is lit by one light in its own frame, the trunk's shading moved with its lean, so a limb is shaded as the trunk beside it is and the pieces no longer show by their light. The head, the hands and the shoes stay parts of their own, as they are in oskiewar's fighter. The ring sizes follow oskiewar's (xbox/live/oskiewar-fighter.mjs, the `thigh`, `shin`, `upper-arm` and `forearm` profiles and its `knee` and `elbow` balls: fullest a third of the way down a bone, narrowing to the joint below, the joint itself as full as the bone's end), at rax's rounder girth. The rig, its joints and its lengths are as they were: only the skin over them is new. (The separate soft parts stay, for the tape's small figures, the portrait sprite and gore.)
-  const FLESH_SIDES = 10, FLESH_COS = Float64Array.from({ length: FLESH_SIDES }, (_, j) => Math.cos((j / FLESH_SIDES) * Math.PI * 2)), FLESH_SIN = Float64Array.from({ length: FLESH_SIDES }, (_, j) => Math.sin((j / FLESH_SIDES) * Math.PI * 2));
-  // (A limb's rings, root to end, as [where, how far, radius]: `where` 0, 1 and 2 are the stretch from the root in the trunk to the shoulder or the hip, the upper bone and the lower bone; -1 and -2 are the bends at the shoulder or the hip and at the elbow or the knee, `how far` through each. The forearm stays under 0.061 m, well inside the wrist's face, which stands WRIST.proud off its line.)
-  const ARM_RINGS = [[0, 0, 0.045], [0, 1, 0.066], [-1, 0.5, 0.072], [1, 0, 0.071], [1, 0.4, 0.07], [1, 1, 0.061], [-2, 0.25, 0.059], [-2, 0.5, 0.058], [-2, 0.75, 0.057], [2, 0, 0.056], [2, 0.3, 0.06], [2, 0.8, 0.05], [2, 1, 0.046]];
-  const LEG_RINGS = [[0, 0, 0.06], [0, 1, 0.09], [-1, 0.5, 0.097], [1, 0, 0.097], [1, 0.45, 0.094], [1, 1, 0.079], [-2, 0.25, 0.079], [-2, 0.5, 0.08], [-2, 0.75, 0.078], [2, 0, 0.075], [2, 0.3, 0.077], [2, 0.75, 0.066], [2, 1, 0.06]];
-  // (Each limb's root, in the trunk's own frame on its right side (mirrored for the left), and how long each of its two bends is.)
-  const FLESH_LIMBS = [ARM_RINGS, ARM_RINGS, LEG_RINGS, LEG_RINGS].map((rings, k) => ({ rings, root: k < 2 ? [0.1, 1.22, 0] : [0.075, 0.9, 0], bend: k < 2 ? [0.06, 0.07] : [0.06, 0.08], count: rings.length * FLESH_SIDES + 2 }));
-  // (The trunk's skin as the soft torso has it, its corners in rows, and the way each faces.)
-  const TRUNK_ROWS = [], TRUNK_P = [], TRUNK_N = [];
-  for (const row of SOFT.torso) TRUNK_ROWS.push(row.map((q) => (TRUNK_P.push(...q.p), TRUNK_N.push(...q.n), TRUNK_P.length / 3 - 1)));
-  const TRUNK_REST = Float32Array.from(TRUNK_P), TRUNK_FACING = Float32Array.from(TRUNK_N), TRUNK_COUNT = TRUNK_REST.length / 3;
-  const FLESH_COUNT = TRUNK_COUNT + FLESH_LIMBS.reduce((n, l) => n + l.count, 0);
-  // Adjacent sections share their joint ring, even when bent.
-  for (const form of FLESH_LIMBS) {
-    const ringAt = joint => 3 * (1 + FLESH_SIDES * form.rings.findIndex(([where, t]) => where === joint && t === 0.5));
-    const root = ringAt(-1), bend = ringAt(-2), ring = FLESH_SIDES * 3;
-    form.shadowRanges = [[0, root + ring], [root, bend + ring], [bend, form.count * 3]];
-  }
+  const FLESH_COS = Float64Array.from({ length: FLESH_SIDES }, (_, j) => Math.cos((j / FLESH_SIDES) * Math.PI * 2)), FLESH_SIN = Float64Array.from({ length: FLESH_SIDES }, (_, j) => Math.sin((j / FLESH_SIDES) * Math.PI * 2));
   const fleshScratch = new Float64Array(12);
   // 🫁 Each trunk breathes and bends on a spine (spine.mjs): `breathe` each frame from its rig, `bend` for each point of its skin before it is turned.
   const fleshBreathe = spineBreathe, fleshBend = spineBend;
@@ -2140,8 +2141,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const fleshShade = (fl, at, nx, ny, nz) => { const d = nx * SOFT_LIGHT[0] + ny * SOFT_LIGHT[1] + nz * SOFT_LIGHT[2], s = Math.min(1, 0.7 + 0.34 * Math.max(0, d)); const ink = fl.inks || fl.ink, i = fl.inks ? at : 0; fl.C[at] = ink[i] * s; fl.C[at + 1] = ink[i + 1] * s; fl.C[at + 2] = ink[i + 2] * s; };
   // (One limb's rings from its four points, J0 the root to J3 the wrist or ankle, all in the body's frame.)
   const fleshLimbRings = (fl, k) => {
-    const form = FLESH_LIMBS[k], J = fl.joints, o = k * 12, P = fl.P, D = fleshScratch;
-    let at = fl.limbAt[k];
+    const form = fl.pattern.limbs[k], J = fl.joints, o = k * 12, P = fl.P, D = fleshScratch;
+    let at = form.at;
     for (let s = 0; s < 3; s++) {
       const ax = J[o + s * 3 + 3] - J[o + s * 3], ay = J[o + s * 3 + 4] - J[o + s * 3 + 1], az = J[o + s * 3 + 5] - J[o + s * 3 + 2], l = Math.hypot(ax, ay, az) || 1e-6;
       D[s * 3] = ax / l; D[s * 3 + 1] = ay / l; D[s * 3 + 2] = az / l; D[9 + s] = l;
@@ -2164,6 +2165,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const ex = g * (J[b] - Ax) + f * (Cx - J[b]), ey = g * (J[b + 1] - Ay) + f * (Cy - J[b + 1]), ez = g * (J[b + 2] - Az) + f * (Cz - J[b + 2]), el = Math.hypot(ex, ey, ez);
         if (el > 1e-6) { tx = ex / el; ty = ey / el; tz = ez / el; } // (folded right back on itself, it keeps the way it was going)
       }
+      const drop = rings[r][4];
+      if (drop) {
+        cx += drop * fl.sr;
+        cy -= drop * fl.cr * fl.cp;
+        cz -= drop * fl.cr * fl.sp;
+      }
       // (The ring's own across, carried from the last ring's: what of it lies along the tube is taken off.)
       if (first && Math.abs(tz) > 0.9) { ux = 1; uy = 0; uz = 0; }
       first = false;
@@ -2184,76 +2191,50 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   // (A body's skin: its own vertex array, made once with the seat's colour and its cloth, and written over each frame. The rows are joined as a soft part's are, swathe above. Each corner the array draws is one of the skin's points, `map`; a few corners far out at the start, never moved, keep the array's bounds (planet.mjs ballOf, kept for an array once) wide enough for any reach of its limbs.)
   const fleshes = new Map();
-  const fleshFor = (key, figure, printed) => {
-    const { color, torsoInk } = figure;
+  const fleshFor = (key, figure) => {
+    const { color, torsoInk, outfit, pattern } = figure;
     let fl = fleshes.get(key);
     if (fl) return fl;
-    fl = { P: new Float32Array(FLESH_COUNT * 3), C: new Float32Array(FLESH_COUNT * 3), joints: new Float64Array(48), on: new Uint8Array(4), limbAt: [], ink: rgb(color), ox: 0, oy: 0, oz: 0, yaw: 0, cy: 1, sy: 0, cp: 1, sp: 0, cr: 1, sr: 0,
+    const size = pattern.fabric.length * 3;
+    fl = { pattern, hem: outfit ? {} : null, P: new Float32Array(size), C: new Float32Array(size), joints: new Float64Array(48), on: new Uint8Array(4), ink: rgb(color), ox: 0, oy: 0, oz: 0, yaw: 0, cy: 1, sy: 0, cp: 1, sp: 0, cr: 1, sr: 0,
       ...newSpine() };
-    let at = TRUNK_COUNT * 3;
-    for (const form of FLESH_LIMBS) { fl.limbAt.push(at); at += form.count * 3; }
     // (The rest pose the cloth is laid on: arms hanging, legs standing.)
     fleshPose(fl, 0, 0, 0, 0, 0, 0);
     for (const s of [1, -1]) { fleshLimb(fl, s === 1 ? 1 : 0, [0.27 * s, 1.27, 0], [0.29 * s, 0.97, -0.03], [0.3 * s, 0.69, 0.02]); fleshLimb(fl, s === 1 ? 3 : 2, [0.125 * s, 0.74, 0], [0.125 * s, 0.4, 0.07], [0.125 * s, 0.075, 0]); }
     fleshWrite(fl);
-    if (typeof torsoInk === 'function') {
+    if (outfit || typeof torsoInk === 'function') {
       fl.inks = new Float32Array(fl.P.length);
-      for (let i = 0; i < fl.P.length; i += 3) fl.inks.set(rgb(torsoInk(fl.P.subarray(i, i + 3))), i);
+      for (let i = 0; i < fl.P.length; i += 3) {
+        const ink = pattern.fabric[i/3]?.ink ?? (typeof torsoInk === 'function' ? torsoInk(fl.P.subarray(i, i+3)) : color);
+        fl.inks.set(rgb(ink), i);
+      }
     }
-    fleshRest ??= fl.P.slice();
-    makeFleshMesh(fl, fl.limbAt, color, printed, false);
+    pattern.rest ??= fl.P.slice();
+    makeFleshMesh(fl, figure, pattern.map);
     if (fleshes.size >= 48) fleshes.delete(fleshes.keys().next().value); // (people beyond the room come and go)
     fleshes.set(key, fl);
     return fl;
   };
-  // The rest pose supplies fixed cloth UVs for either topology. Only the
-  // triangle buffers differ. Both use the same breathing and joint history.
-  let fleshRest;
-  function makeFleshMesh(fl, offsets, color, printed, coarse) {
-    const rest = fleshRest;
-    const limbs = FLESH_LIMBS.map((form, k) => limbRows(offsets[k] / 3, form.rings.length, FLESH_SIDES, coarse));
-    const ids = [];
-    const corner = (id) => [rest[id * 3], rest[id * 3 + 1], rest[id * 3 + 2]];
+  // The cloth UVs depend only on the cut and detail level. Each wearer
+  // keeps their own position, colour and breathing history.
+  const bodySkins = new WeakMap();
+  function makeFleshMesh(fl, { pattern, color, outfit }, map) {
+    const { rest } = pattern;
+    const corner = id => [rest[id*3], rest[id*3+1], rest[id*3+2]];
+    fl.map = map;
     fl.made = model(({ tri, hull }) => {
-      for (const far of [[-0.95, -0.25, -0.95], [0.95, 2.25, 0.95]]) { tri(far, far, far, color); ids.push(-1, -1, -1); }
-      const put = (a, b, c) => { tri(corner(a), corner(b), corner(c), color); ids.push(a, b, c); };
-      for (const skin of [TRUNK_ROWS, ...limbs])
-        for (let r = 0; r + 1 < skin.length; r++) {
-          const A = skin[r], B = skin[r + 1], n = Math.max(A.length, B.length);
-          for (let j = 0; j < n; j++) {
-            const k = (j + 1) % n;
-            if (A.length === 1) put(A[0], B[k], B[j]);
-            else if (B.length === 1) put(A[j], A[k], B[0]);
-            else { put(A[j], A[k], B[k]); put(A[j], B[k], B[j]); }
-          }
-        }
+      for (const far of [[-.95,-.25,-.95], [.95,2.25,.95]]) tri(far, far, far, color);
+      for (let i = 6; i < map.length; i += 3)
+        tri(corner(map[i]), corner(map[i+1]), corner(map[i+2]), color);
       hull(0, 1.02, 0, 0.42, 0.62, 0.26);
     });
-    fl.map = Int32Array.from(ids);
-    fl.made.posed = true; // (🎞️ written over each frame: a recorder weighs it again every draw, export/recorder.mjs)
-    wearAll(fl.made, MATERIAL.cloth, 0.5);
-    if (printed) {
-      // Bind both prints to the rest pose so they follow the same cloth through a bend.
-      const skin = skinOf(fl.made);
-      fl.print = [];
-      const onShirt = id => id >= 0 && id < TRUNK_COUNT &&
-        Math.abs(TRUNK_REST[3*id+1] - SHIRT.center) <= SHIRT.width / 2;
-      for (let i = 0; i < ids.length; i += 3) {
-        if (!onShirt(ids[i]) || !onShirt(ids[i+1]) || !onShirt(ids[i+2])) continue;
-        const a = TRUNK_REST[3*ids[i]+2], b = TRUNK_REST[3*ids[i+1]+2], c = TRUNK_REST[3*ids[i+2]+2];
-        const front = Math.min(a, b, c) >= -1e-5;
-        if (!front && Math.max(a, b, c) > 1e-5) continue;
-        const s = i / 3 * SKIN_FLOATS;
-        skin[s] = front ? chestKey : shirtKey;
-        for (let k = 0; k < 3; k++) {
-          const j = 3 * ids[i+k];
-          // The shoulders can extend beyond the print. Keep the fabric
-          // colour at the edge instead of wrapping the texture.
-          skin[s+1+2*k] = clamp(.5 + (front ? 1 : -1) * TRUNK_REST[j] / SHIRT.width, 0, 1);
-          skin[s+2+2*k] = .5 + (SHIRT.center - TRUNK_REST[j+1]) / SHIRT.width;
-          if (!front) fl.print.push((i+k)*6 + 3);
-        }
-      }
+    fl.made.posed = true;
+    const skin = bodySkins.get(map);
+    if (skin) setSkin(fl.made, skin);
+    else {
+      wearAll(fl.made, MATERIAL.cloth, 0.5);
+      if (outfit) wearOutfit(fl.made, pattern, prints, map);
+      bodySkins.set(map, skinOf(fl.made));
     }
     return fl;
   }
@@ -2273,19 +2254,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
   function fleshWrite(fl) {
     const P = fl.P, J = fl.joints;
     const B = fleshScratch;
-    for (let i = 0; i < TRUNK_COUNT * 3; i += 3) {
-      fleshBend(fl, TRUNK_REST[i], TRUNK_REST[i + 1], TRUNK_REST[i + 2], TRUNK_FACING[i], TRUNK_FACING[i + 1], TRUNK_FACING[i + 2], B, 0, B, 3);
+    const { trunk, facing, limbs, folds } = fl.pattern;
+    if (fl.hem && fl.breathing) fitHem(fl);
+    for (let i = 0; i < trunk.length; i += 3) {
+      fleshBend(fl, trunk[i], trunk[i+1], trunk[i+2], facing[i], facing[i+1], facing[i+2], B, 0, B, 3);
+      if (folds[i/3] && fl.breathing) drapeHem(fl, folds[i/3], B);
       trunkTurn(fl, B[0], B[1], B[2], P, i);
       trunkTurn(fl, B[3], B[4], B[5], B, 6);
       fleshShade(fl, i, B[6], B[7], B[8]);
     }
     for (let k = 0; k < 4; k++) {
-      const form = FLESH_LIMBS[k], o = k * 12, side = k % 2 === 1 ? 1 : -1;
+      const form = limbs[k], o = k * 12, side = k % 2 === 1 ? 1 : -1;
       fleshBend(fl, form.root[0] * (fl.on[k] ? Math.sign(J[o + 3]) || side : side), form.root[1], form.root[2], 0, 1, 0, B, 0, null, 0);
       trunkTurn(fl, B[0], B[1], B[2], J, o);
 
       if (fl.on[k]) { fleshLimbRings(fl, k); continue; }
-      for (let at = fl.limbAt[k], end = at + form.count * 3; at < end; at += 3) { P[at] = J[o]; P[at + 1] = J[o + 1]; P[at + 2] = J[o + 2]; }
+      for (let at = form.at, end = at + form.count * 3; at < end; at += 3) { P[at] = J[o]; P[at + 1] = J[o + 1]; P[at + 2] = J[o + 2]; }
     }
   }
   // (The skin as it is drawn this frame: every corner set from its point. Drawn at where the body stands, turned as the trunk is.)
@@ -2297,9 +2281,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const id = map[v] * 3;
       if (id < 0) continue;
       out[o] = P[id]; out[o + 1] = P[id + 1]; out[o + 2] = P[id + 2]; out[o + 3] = C[id]; out[o + 4] = C[id + 1]; out[o + 5] = C[id + 2];
-    }
-    if (target.print && textures.resolve(shirtKey) >= 0) {
-      for (const at of target.print) out[at] = out[at+1] = out[at+2] = 1;
     }
     return out;
   };
@@ -4205,7 +4186,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const p = i === live.as && !corpse ? follow : q;
       if (p?.alive && Number.isFinite(p.x)) {
         const member = live.members?.find(m => m.seat === i);
-        tapeBody(fd, p, i, now, fighterFor(i, member?.colors), rigPrefix, null, hairStyle(member?.handle));
+        tapeBody(fd, p, i, now, fighterFor(i, member), rigPrefix, null, hairStyle(member?.handle));
       }
     }); // (the one the tape follows is seen to its end: `me`, alive, in its own seat's place)
     for (const [id, hx, hy, hz, hyaw, kind, stage, age] of live.heads || []) {
@@ -4216,7 +4197,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       else fd(enemyHeads[(Math.sin(t * 9) > 0 ? 2 : 0) + (Math.sin(t * 23) > 0.2 ? 1 : 0)], hx, hy, hz, (hyaw * Math.PI) / 180, Math.sin(t * 2.3) * 0.18, 2.4 * formed, Math.sin(t * 3.1) * 0.35);
     }
     for (const g of live.parts || []) {
-      const fig = g.seat == null ? null : fighterFor(g.seat, live.members?.find(m => m.seat === g.seat)?.colors);
+      const fig = g.seat == null ? null : fighterFor(g.seat, live.members?.find(m => m.seat === g.seat));
       const m = fig?.[g.part] || goreModels[g.part];
       if (m) fd(m, g.x, g.y, g.z, g.yaw, g.pitch, g.scale, g.roll);
     }
@@ -5847,7 +5828,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if ((depth.phase==='hall' || nearRing) && W>1 && H>1 && impactRecord && !impactRecord.drawn && !gib.frame) {
         impactRecord.drawn=true;
         const member=members.find(m=>m.seat===seat);
-        const figure=fighterFor(seat,member?.colors);
+        const figure=fighterFor(seat,member);
         let angle;
         try {
           angle=renderImpact(host,gib,impactRecord,figure,goreModels,textures,backend!=='canvas2d');
@@ -7635,7 +7616,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       goreAt = t;
       gore.step(dt, goreSolids(solidObjects), half, scheme ? null : slabOf(half));
       for (const g of gore.draws()) {
-        const fig = g.seat === undefined ? null : fighterFor(g.seat, members.find(m => m.seat === g.seat)?.colors);
+        const fig = g.seat === undefined ? null : fighterFor(g.seat, members.find(m => m.seat === g.seat));
         const m = fig?.[g.part] || goreModels[g.part];
         if (m) draw(m, g.x, g.y, g.z, g.yaw, g.pitch, g.scale, g.roll);
       }
@@ -7665,7 +7646,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const fw = projector.forward;
       const arm = raisedWrist(eye, fw, projector.right, projector.up, projector.sx, projector.sy, wristMagnification, wristCursor, {...wristFrame,y:wristFrame.y-1.55*(1-deathWristRise),w:wristFrame.w*(.55+.45*deathWristRise)});
       wristDrawn = { ...poseAt(arm.center, fw.map(v => -v)), scale: arm.scale };
-      const hand = wristHand(arm), figure = fighterFor(seat, self?.colors);
+      const hand = wristHand(arm), figure = fighterFor(seat, self);
       draw(wristBand, ...arm.elbow, Math.atan2(projector.right[0], projector.right[2]));
       draw(figure.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
       drawWatch(wristDrawn, true, true);
@@ -7728,7 +7709,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!far && xr && xr.rideSeat === i) continue; // (🧍 the headset rides in this body's head: it is not drawn round the eye)
       if (p.bike && p.bikeTurn) p = { ...p, yaw: p.yaw + p.bikeTurn };
       const member = far ? null : members.find(m => m.seat === i);
-      const f = fighterFor(i, far ? far.colors : member?.colors);
+      const handle = far?.name?.startsWith('@') ? far.name.slice(1) : member?.handle;
+      const f = fighterFor(i, far || member, handle);
       projector.ringed = !far && i !== seat && (i === tvSubject || ringTarget('seat:' + i) ||
         (matchInk && !bare && ballEffects.raxballRival(p) ? 'rival' : false));
       let base = p.y - CFG.eyeHeight + .61 * (p.proneT || 0) - (scheme ? ducked(p) : 0); // 🦆 a ducking body sits lower
@@ -7853,16 +7835,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const beat = Math.sin(rig.phase);
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist + headLead * .3 * Math.PI / 180;
         // 🧸 The trunk and the limbs are one skin (fleshFor, above): posed here, given each limb's joints below, drawn once they all are. (Through its own eye too: looking down, its chest and belly are under it.)
-        const printed = inviteCode && member?.handle?.toLowerCase() === 'jeffrey' && backend !== 'canvas2d';
-        const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${f.key}${printed ? ':qr' : ''}`, f, printed);
-        if (printed && backPatchInk !== f.torsoInk) {
-          backPatchInk = f.torsoInk;
-          textures.finish('shirtqr', backPatchEdge(inviteCode.length, backPatchInk));
-        }
+        const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${f.key}`, f);
         const torso = loose?.blendFrame(loose.torso, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
         if (torso) fleshPose(flesh, ...torso);
         else fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
         fleshBreathe(flesh, rig, base, now, Math.max(0, -(p.pitch || 0)) * Math.PI / 180);
+        if (flesh.hem) swingHem(flesh.hem, rig, now);
         // Only an outside camera needs clearance from the head. Leaning down
         // to draw moves the eye past that distance while it is still first person.
         const leavingEye = wristIn > 0 || (third && deviceCam < 1);
@@ -7881,7 +7859,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           glassHold = hold;
           bankDrawing=bankWasDrawing; mirrorDrawing = reflecting; deckReceiver=stoneReceiver;
         }
-        const style = far ? (far.name?.startsWith('@') && hairStyle(far.name.slice(1))) : hairStyle(member?.handle);
+        const style = hairStyle(handle);
         const hair = far ? style?.mesh : liveHair(member, p, aimYaw * Math.PI / 180, headNod(p), rig.tilt, style);
         if ((mirrorDrawing || bankDrawing || deckReceiver) && !headed) {
           // The head mesh is rooted at the feet. Tilt it about the neck and lean
@@ -8437,15 +8415,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         flesh.coarse = !!remote && !filmActors && !replaying && !xr && !camera?.focalLength &&
           qualityLevel >= 2 && coarseLimbs(Math.hypot(p.x-eye.x, base+1-eye.y, p.z-eye.z) / zoom, qualityLevel, flesh.coarse);
         const target = flesh.coarse
-          ? (flesh.low ??= makeFleshMesh({}, flesh.limbAt, f.color, printed, true)) : flesh;
+          ? (flesh.low ??= makeFleshMesh({}, f, flesh.pattern.low)) : flesh;
         const mesh = fleshMade(flesh, form, target);
         if (parts) {
           const skin = (start, end) => castPart(flesh.P, flesh.ox, flesh.oy, flesh.oz, flesh.yaw, 0, 1, 0, start, end);
-          skin(0, TRUNK_COUNT * 3);
-          for (let k = 0; k < FLESH_LIMBS.length; k++) {
+          skin(0, flesh.pattern.trunk.length);
+          for (let k = 0; k < flesh.pattern.limbs.length; k++) {
             if (!flesh.on[k]) continue;
-            const offset = flesh.limbAt[k];
-            for (const [a, b] of FLESH_LIMBS[k].shadowRanges) skin(offset + a, offset + b);
+            const { at, shadowRanges } = flesh.pattern.limbs[k];
+            for (const [a, b] of shadowRanges) skin(at + a, at + b);
           }
         }
         const recorded = filmActors ? { ...packBodyPose(flesh), skin: skinOf(mesh) } : mesh;
@@ -8492,7 +8470,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (glassSelf && me && me.alive !== false) {
       const member = members.find(m => m.seat === seat);
       const style = hairStyle(member?.handle);
-      tapeBody(glassOnly, me, seat, now, fighterFor(seat, member?.colors), 'glass', gripOf.get(seat), style,
+      tapeBody(glassOnly, me, seat, now, fighterFor(seat, member), 'glass', gripOf.get(seat), style,
         liveHair(member, me, me.yaw * Math.PI / 180, headNod(me), 0, style));
     }
     const drawDrones = () => {
@@ -10619,7 +10597,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     codeAt = tagSlot;
     if (puppetBox) {
       const member = facecam.look ?? members.find(m => m.seat === seat) ?? self;
-      const fighter = fighterFor(seat, member?.colors);
+      const fighter = fighterFor(seat, member);
       puppet ??= createPuppet();
       projector.overlay(puppet(facecam, fighter, hairStyle(member?.handle), me?.phones, puppetBox, W, H, hud.unit, now), W, H);
       const sx = pointerBox.width/W, sy = pointerBox.height/H;
@@ -12805,7 +12783,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const style = hairStyle(member?.handle);
       let sprite, fighter;
       if (cryDepth === null) {
-        fighter = fighterFor(face.seat, member?.colors);
+        fighter = fighterFor(face.seat, member);
         sprite = portraitFor(member?.handle, fighter, wearer?.phones);
         const first = host.scene.triangleCount;
         projector.overlay(portraitMesh(sprite, x0, y0, unit), W, H);

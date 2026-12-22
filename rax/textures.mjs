@@ -111,10 +111,11 @@ function shirtBadge(pixels, w, h, size) {
     rect(1 + inset + p.x, label + 2 + p.y, 1, 1, parseInt(p.color.slice(1), 16));
 }
 
-// Fade the two outer white modules into the shirt. All pixels must
-// stay opaque because this texture replaces the fabric on these faces.
+// A coloured border is for a decal drawn over the fabric. On the tee the
+// vertex colours tint the print itself, so leave the outside white.
 export function backPatchEdge(size, torsoInk) {
   return (pixels, w, h) => {
+    if (torsoInk == null) return shirtBadge(pixels, w, h, size);
     const span = size + 2 * SHIRT.margin, edge = size / 2 + 2;
     for (let y = 0; y < h; y++) {
       const v = (y + .5) / h - .5;

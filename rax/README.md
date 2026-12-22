@@ -408,6 +408,11 @@ Handles float above players. The 24×24 portrait above your handle comes from
 your character model. Each view keeps up to 32 sprites in memory across rooms,
 keyed by handle, palette and headphones. Expressions and damage stay live.
 
+@jeffrey wears a loose cream T-shirt and indigo shorts. Whistlegraph’s
+Factory is on the front and the Rax invite is on the back. The hem trails
+a run and lifts over bent knees. [Clothing](clothing.mjs) follows the
+player’s handle and leaves movement and collision unchanged.
+
 **Face puppet.** With a seat, press **K** to start or stop the camera. Keep
 both shoulders in view. The puppet at the lower right follows your eyes,
 mouth, head and shoulders. Tap it to stop. Hiding Rax or disconnecting stops
@@ -417,7 +422,7 @@ to start there.
 
 Enter `rax facecam` at the AC prompt or visit `/~facecam` to preview the
 animation before turning on the camera. Tap **start cam** to begin.
-`/~facecam:jeffrey` previews @jeffrey’s public colors and hair on your local
+`/~facecam:jeffrey` previews @jeffrey’s public colors, hair and tee on your local
 puppet. Your seat and identity stay the same. In chat, use `/facecam` to
 toggle, `/facecam off` to stop or `/facecam preview` for the animation.
 

@@ -68,6 +68,13 @@ test('the shirt QR keeps its modules and an opaque, palette-matched border', () 
   assert.equal(sent.length, 2);
   assert.ok(pixels[at(0, 70) + 1] > 150);
   assert.ok(pixels[at(0, 70) + 2] < 2);
+  // The loose tee supplies its colour per vertex. Keep its margin neutral.
+  t.finish('shirtqr', backPatchEdge(cells.length));
+  t.resolve(key);
+  t.tick(3);
+  checkAddress();
+  assert.equal(rgb(0, 70), 0xffffff);
+  assert.equal(rgb(112, waist), 0xffffff);
 });
 
 test('names say what makes them', () => {
