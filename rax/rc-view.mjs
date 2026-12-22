@@ -205,11 +205,16 @@ export function rcHint(race,p,input) {
 
 // The LCD sits inside the rim throughout the zoom. The first-person lens
 // bends both together. The shell leaves the frame as the screen fills it.
-export function remoteFace(race,W,H,stretch,now,reduced) {
+function handsetLayout(W,H,touch) {
+  // Keep the screen above the steering thumb and the two rows of buttons.
+  if (touch) return {width:Math.min(W*.45,H*.40), y:-H*(W<H ? .04 : .075)};
+  return {width:Math.min(W*.313,H*.49),y:-H*.222};
+}
+export function remoteFace(race,W,H,stretch,now,reduced,touch=false) {
   const {mine:c,focus:t}=race, [,color]=RC_COLORS[c.id];
-  const normal=Math.min(W*.313,H*.49);
+  const {width:normal,y:center}=handsetLayout(W,H,touch);
   const w=lerp(normal*stretch,W*1.015,t),h=lerp(normal*stretch*.5625,H*1.015,t);
-  const y=lerp((-H*.222+(reduced?0:Math.sin(now*.003)*H*.004))*stretch,0,t);
+  const y=lerp((center+(reduced?0:Math.sin(now*.003)*H*.004))*stretch,0,t);
   const u=w/82,low=y-h/2,high=y+h/2;
   const face=model(({rect,small})=>{
     const slab=(x,y,w,h,color,z=4)=>rect(-x-w,y,z*.000001,w,h,color);
@@ -262,7 +267,8 @@ export function rcHud(race,W,H,input,unit,playerName) {
   const recent=c.laps && pace<2;
   const second=stat && (record ? record.slice(0,Math.max(3,cols-11))+'  '+time(race.record[1]) : first);
   const pixelY=y=>H/2-Math.round(H/2-y);
-  const y=pixelY(stat?H/2-18*k:-H*.22+Math.min(W*.313,H*.49)*.42+14*k);
+  const screen=handsetLayout(W,H,touch);
+  const y=pixelY(stat?H/2-18*k:screen.y+screen.width*.42+14*k);
   return model(({rect,text:label})=>{
     const plate=(str,y,col)=>{
       const w=(str.length*6+6)*k;
@@ -270,7 +276,7 @@ export function rcHud(race,W,H,input,unit,playerName) {
       label(str,(W%2===k%2)?0:.5,y,0,k,col);
     };
     plate(text,y,recent?0xffeb51:white);
-    if(second) plate(second,pixelY(-H/2+(H/k<110?16:29)*k),0xcef9ff);
+    if(second) plate(second,pixelY(touch ? y-16*k : -H/2+(H/k<110?16:29)*k),0xcef9ff);
     const w=(text.length*6+6)*k;
     rect(-w/2,y-12*k,.000004,w,2*k,rubber);
     rect(w/2-w*c.charge,y-12*k,.000002,w*c.charge,2*k,c.boost?white:color);

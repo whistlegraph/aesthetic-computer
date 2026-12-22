@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { homedir } from 'node:os';
-import { Radial, THINGS, CATEGORIES, CHANGES, radialSlots } from '../radial.mjs';
+import { Radial, THINGS, CATEGORIES, CHANGES, radialSlots, ringGeometry } from '../radial.mjs';
 import { devEntries, redact } from '../dev-log.mjs';
 import { TouchPad, touchButtons, HOLD_MS, TOUCH_LOOK_GAIN } from '../touch.mjs';
 import { compactQr, drawQr, hudLayout, joinCode } from '../hud.mjs';
@@ -235,6 +235,10 @@ test('the bowl offers KidLisp first and keeps code entry without a builder', () 
   const r = new Radial();
   r.begin(null,true);
   assert.equal(r.items[0],'kidlisp');
+  const {r:radius,ry}=ringGeometry(390,844,r.items.length);
+  assert.ok(ry > radius);
+  const landscape=ringGeometry(844,390,r.items.length);
+  assert.equal(landscape.r,landscape.ry);
   assert.ok(r.items.includes('building'));
   assert.ok(!r.items.some(x=>['shoot','throw','poke'].includes(x)));
   assert.ok(r.pick(0));

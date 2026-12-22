@@ -8814,13 +8814,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const key = JSON.stringify([radial, W, H]);
       if (key !== ringKey) {
         ringKey = key;
-        const { r, cy } = ringGeometry(W, H);
+        const { r, ry, cy } = ringGeometry(W, H, radial.bowl ? radial.items.length : 0);
         ringModel = model(({ rect: worldRect, text }) => {
           const rect = flip(worldRect);
           radialSlots(radial.items.length).forEach((slot, i) => {
             const label = radial.items[i],
               x = slot.x * r,
-              y = cy + slot.y * r + 4 * unit,
+              y = cy + slot.y * ry + 4 * unit,
               w = (label.length * 6 + 5) * unit;
             if (i === radial.selected) {
               rect(x - w / 2 + unit, y - 10 * unit, 0.000004, w, 12 * unit, INK);
@@ -9071,9 +9071,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
                   hintSpans(
                     radial
                       ? radial.bowl && input==='keys'
-                        ? 'click / arrows + {enter} / type $code'
+                        ? W < 240*hud.unit ? 'click / type $code' : 'click / arrows + {enter} / type $code'
                         : radial.kidlisp
-                          ? input==='touch' ? 'tap a piece / outside goes back' : '[A] place / [B] back'
+                          ? input==='touch' ? 'tap a piece to place it' : '[A] place / [B] back'
                       : input === 'touch'
                         ? 'tap a choice / centre builds / outside undoes'
                         : '[A] choose / [X] build / [B] undo'
@@ -10419,7 +10419,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // Movement has its own visible control. Teach the camera once.
-    const gestureHint = freeCursor && touch?.untaught === 'pinch to zoom' ? null : touch?.untaught;
+    const gestureHint = remoteVisible || (freeCursor && touch?.untaught === 'pinch to zoom') ? null : touch?.untaught;
     const nearWheel = seat >= 0 && me?.alive && !me.bike && boardable(bikes, me);
     rideHint = nearWheel && (input === 'pad' ? '[Y] ride board'
       : input === 'keys' ? '{B} ride board'
@@ -13729,7 +13729,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (remoteVisible && !bare && !radial && !prompt?.open && !wristIn && !deckIn) {
       if (!chase && rcSurface && host.scene.triangleCount+512<host.scene.maxTriangles) {
-        const {quad,face}=remoteFace(race,W,H,projector.card ? projector.stretch : 1,now,!!reducedMotion?.matches);
+        const {quad,face}=remoteFace(race,W,H,projector.card ? projector.stretch : 1,now,!!reducedMotion?.matches,input==='touch');
         const {under,hudRuns}=projector;
         projector.under=0;
         projector.hudRuns=null;

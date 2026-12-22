@@ -151,6 +151,10 @@ export function radialSlots(count) {
 
 // Shared by the renderer and the touch hit test: centre offset up (y up) to
 // clear the prompt panel below and the dev strip above.
-export function ringGeometry(width, height) {
-  return { cy: height * 0.06, r: Math.min(width, height) * 0.25 };
+export function ringGeometry(width, height, bowlChoices = 0) {
+  const r = Math.min(width, height) * .25;
+  // Ten short labels fit the width of a phone. Give the top and bottom
+  // neighbours the extra vertical space available in portrait.
+  const ry = bowlChoices >= 8 ? Math.min(r * 1.6, height * .25) : r;
+  return { cy: height * .06, r, ry };
 }

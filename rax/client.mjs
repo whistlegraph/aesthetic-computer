@@ -6027,11 +6027,11 @@ function backRadial() {
 function touchRing() {
   const width = canvas.clientWidth,
     height = canvas.clientHeight;
-  const { cy, r } = ringGeometry(width, height);
-  return { cx: width / 2, cy: height / 2 - cy, r };
+  const { cy, r, ry } = ringGeometry(width, height, radial.bowl ? radial.items.length : 0);
+  return { cx: width / 2, cy: height / 2 - cy, r, ry };
 }
 function pointRing(x,y,choose=false) {
-  const ring = touchRing(), dx = (x-ring.cx)/ring.r, dy = (ring.cy-y)/ring.r;
+  const ring = touchRing(), dx = (x-ring.cx)/ring.r, dy = (ring.cy-y)/ring.ry;
   const d = Math.hypot(dx,dy), before = radial.selected;
   if (d < .4 || d >= 1.6) radial.selected = -1;
   else radial.point(dx,dy,0);
