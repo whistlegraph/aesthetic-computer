@@ -41,7 +41,7 @@ import { reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
 import { glassShader, FULL } from './glass.mjs';
 import { oceanShader, dropletShader } from './bowl-ship.mjs';
-import { GLASS_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, SCALE_SURFACE, finishShader } from './skin.mjs';
+import { GLASS_SURFACE, PORTAL_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, SCALE_SURFACE, finishShader } from './skin.mjs';
 import { lifeShader } from './pool-shader.mjs';
 import { flowerShader } from './flower-shader.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
@@ -93,6 +93,7 @@ uniform int roof;
 uniform bool mirrorReady;
 uniform vec4 glassCrop; // 🪞 (glass.mjs glassCrop)
 uniform sampler2D mirrorPicture;
+uniform sampler2D portalPicture;
 uniform highp sampler2D bowlPigment;
 uniform highp sampler2D glowMap;
 uniform float washMix, flakeTime;
@@ -237,6 +238,12 @@ void main() {
       int rank = ((cell.x ^ cell.y) & 1)*8 + (cell.y & 1)*4 + (((cell.x ^ cell.y) >> 1) & 1)*2 + (cell.y >> 1);
       if (vTex.z > body.w && distance(ray,body.xy) < radius*(.91+.19*(float(rank)+.5)/16.)) discard;
     }
+  }
+  if (vTex.w == ${PORTAL_SURFACE}.) {
+    vec3 farSide = textureLod(portalPicture, vTex.xy, 0.).rgb;
+    outColor = vec4(mix(farSide, c, vTex.z), 1.);
+    outScreen = vec4(.45,0.,.08,0.);
+    return;
   }
   if (c.r < -8.) {
     outColor = cloudPixel(c.r, c.gb, gl_FragCoord.xy);
@@ -1081,7 +1088,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['blackout[0]', 'midnight', 'gameLight', 'goalWave', 'ballLight', 'paperCorner', 'seaBend', 'seaFront', 'blueprint', 'wire', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','glowMap','flakeTime','washMix','paintFx[0]','stones[0]','deckPigment','stone','flagstone','soft','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
+const WORLD_NAMES = ['blackout[0]', 'midnight', 'gameLight', 'goalWave', 'ballLight', 'paperCorner', 'seaBend', 'seaFront', 'blueprint', 'wire', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture', 'portalPicture','bowlPigment','glowMap','flakeTime','washMix','paintFx[0]','stones[0]','deckPigment','stone','flagstone','soft','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -1317,12 +1324,12 @@ export class LensScene3DGL {
       target.releaseLayers();
     }
   }
-  replayTarget({mirror = false} = {}) {
+  replayTarget({mirror = false, portal = false} = {}) {
     const target = Object.create(this), { gl } = this;
     target.canvas = { width: TEXTURE_SIZE, height: TEXTURE_SIZE };
     target.scene = replayScene(this.scene, mirror);
     // Replay targets must not inherit the main camera's pending draws.
-    target.resident = mirror && this.residentProgram ? new ResidentGL(gl, target.scene) : null;
+    target.resident = (mirror || portal) && this.residentProgram ? new ResidentGL(gl, target.scene) : null;
     target.layers = [{}, {}];
     target.undertow = target.filmMap = target.shadeFace = null;
     target.filmWidth = target.filmHeight = 0;
@@ -1336,14 +1343,15 @@ export class LensScene3DGL {
       },
       present: (frame, layer) => {
         gl.bindFramebuffer(gl.FRAMEBUFFER, target.outputFrame);
-        if (mirror) {
+        if (mirror || portal) {
+          const texture = portal ? (this.portalTexture ||= gl.createTexture()) : this.mirrorTexture;
           const [width,height] = reflectionSize(this.canvas.width,this.canvas.height,frame.tiles);
           if (width !== target.canvas.width || height !== target.canvas.height) {
-            gl.bindTexture(gl.TEXTURE_2D,this.mirrorTexture);
+            gl.bindTexture(gl.TEXTURE_2D,texture);
             gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
             Object.assign(target.canvas,{width,height});
           }
-          gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.mirrorTexture,0);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
         } else gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.pictures, 0, layer);
         target.scalesDirty = this.scalesDirty;
         target.present(frame);
@@ -1396,6 +1404,10 @@ export class LensScene3DGL {
       // Resident geometry uses 4. The lights reuse 5 between the two layers.
       gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,this.glowTexture);gl.bindSampler(6,this.smooth);
       gl.uniform1i(P.at.glowMap,6);
+      gl.activeTexture(gl.TEXTURE7);
+      gl.bindTexture(gl.TEXTURE_2D,this.portalTexture || this.mirrorTexture);
+      gl.bindSampler(7,this.sampler);
+      gl.uniform1i(P.at.portalPicture,7);
       gl.uniform1i(P.at.stone,stoneLayer);
       gl.uniform1i(P.at.flagstone,flagstoneLayer);
       gl.uniform3fv(P.at.soft, softLayers || [-1, -1, -1]); // 🧵 (the soft pictures' layers: sunlit)
@@ -1712,6 +1724,7 @@ export class LensScene3DGL {
     this.fences = [];
     this.releaseLayers();
     gl.deleteTexture(this.mirrorTexture);
+    if (this.portalTexture) gl.deleteTexture(this.portalTexture);
     gl.deleteProgram(this.gooProgram.made);
     gl.deleteFramebuffer(this.lightFrame);
     gl.deleteVertexArray(this.lightArray); gl.deleteProgram(this.lightProgram.made); gl.deleteBuffer(this.lightBuffer);

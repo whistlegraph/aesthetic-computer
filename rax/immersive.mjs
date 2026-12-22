@@ -222,7 +222,7 @@ export function stereoRenderer(gl) {
   picture(0,'mineral');
   picture(1,'pigment');
   const tile=(x,y,bytes,w,h=w)=>gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,w,h,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
-  let capacity=0, texture, atlas=false;
+  let capacity=0, texture, atlas=false, stencilLayer, stencil;
   return (scene, sky, pose, layer, projector, mixed, world = 1, cloudDepth = 0, stones=noStones, grain, source) => {
     gl.uniform4fv(uniforms['stones[0]'],stones);
     if (stones[0]>=0 && grain) {
@@ -242,6 +242,11 @@ export function stereoRenderer(gl) {
       gl.uniformMatrix3fv(uniforms.axes,false,[...projector.right,...projector.up,...projector.forward]);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+    if (stencilLayer !== layer) {
+      stencilLayer=layer;
+      stencil=gl.getParameter(gl.STENCIL_BITS)>0;
+    }
+    const portal=stencil && projector.stereoPortal;
     gl.uniform1f(uniforms.world, world);
     gl.uniform4f(uniforms.mist, sky[0], sky[1], sky[2], mixed ? 0 : cloudDepth);
     if (mixed) gl.clearColor(0, 0, 0, 0);
@@ -251,12 +256,15 @@ export function stereoRenderer(gl) {
     if (mixed) gl.disable(gl.BLEND);
     else { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA); }
     gl.uniform1f(uniforms.opacity, mixed ? 0.66 : 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    if (scene.vertices.byteLength > capacity) {
-      capacity = scene.vertices.byteLength;
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | (portal ? gl.STENCIL_BUFFER_BIT : 0));
+    const bytes = scene.vertices.byteLength + (portal ? portal.scene.vertices.byteLength : 0);
+    if (bytes > capacity) {
+      capacity = bytes;
       gl.bufferData(gl.ARRAY_BUFFER, capacity, gl.DYNAMIC_DRAW);
     }
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, scene.frameVertices());
+    const main = scene.frameVertices();
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, main);
+    if (portal) gl.bufferSubData(gl.ARRAY_BUFFER,main.byteLength,portal.scene.frameVertices());
     gl.uniformMatrix4fv(uniforms.head, false, pose.transform.matrix);
     gl.uniform2f(uniforms.tangent, 1 / projector.sx, 1 / projector.sy);
     for (const view of pose.views) {
@@ -265,6 +273,26 @@ export function stereoRenderer(gl) {
       gl.uniformMatrix4fv(uniforms.eye, false, view.transform.inverse.matrix);
       gl.uniformMatrix4fv(uniforms.projection, false, view.projectionMatrix);
       gl.drawArrays(gl.TRIANGLES, 0, scene.triangleCount * 3);
+      if (portal) {
+        // Mark only the part of this eye's opening still visible past
+        // hands, players and the rim. The far side has its own depths.
+        gl.enable(gl.STENCIL_TEST);
+        gl.stencilFunc(gl.ALWAYS,1,0xff);
+        gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
+        gl.colorMask(false,false,false,false);
+        gl.drawArrays(gl.TRIANGLES,portal.first*3,portal.count*3);
+        gl.colorMask(true,true,true,true);
+        gl.stencilFunc(gl.EQUAL,1,0xff);
+        gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(v.x,v.y,v.width,v.height);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.uniform4fv(uniforms['stones[0]'],noStones);
+        gl.drawArrays(gl.TRIANGLES,scene.triangleCount*3,portal.scene.triangleCount*3);
+        gl.uniform4fv(uniforms['stones[0]'],stones);
+        gl.disable(gl.SCISSOR_TEST);
+        gl.disable(gl.STENCIL_TEST);
+      }
     }
   };
 }
@@ -272,7 +300,7 @@ export function stereoRenderer(gl) {
 export function immersive({ frame, getYaw, transition, release, clock }) {
   const xr = navigator.xr;
   let open = false, modes = [], busy = false, message = '', session = null;
-  let gl, draw, desktopFrame, probeId = 0;
+  let gl, draw, rig, desktopFrame, probeId = 0;
   // 🥁 Under the AC prompt the desktop's frames come from the host page's one clock (its lib/frame-clock.mjs), in turn with the prompt's own. Alone they come from the display, and a headset always brings its own.
   const seat = clock?.join('rax', desktop, { guest: window });
   const ask = () => { if (seat) seat.ask(); else desktopFrame = window.requestAnimationFrame(desktop); };
@@ -327,11 +355,11 @@ export function immersive({ frame, getYaw, transition, release, clock }) {
         draw = stereoRenderer(gl);
       }
       if (session !== next || !open) { await next.end(); return; }
-      const layer = new XRWebGLLayer(next, gl, { alpha: true, antialias: false, framebufferScaleFactor: 0.8, ignoreDepthValues: true });
+      const layer = new XRWebGLLayer(next, gl, { alpha: true, antialias: false, stencil:true, framebufferScaleFactor: 0.8, ignoreDepthValues: true });
       if (typeof layer.fixedFoveation === 'number') layer.fixedFoveation = Math.max(0.5, layer.fixedFoveation);
       next.updateRenderState({ baseLayer: layer, depthNear: 0.05, depthFar: 150000 });
       if (mixed && next.environmentBlendMode === 'opaque') throw new Error('Room blending unavailable');
-      let rig = new Headset();
+      rig = new Headset();
       let missingSince = null;
       const reset = () => { rig = new Headset(); release(); };
       space.addEventListener('reset', reset);
@@ -380,6 +408,7 @@ export function immersive({ frame, getYaw, transition, release, clock }) {
   return {
     get supported() { return modes.length > 0; },
     get controls() { return open && !session ? { modes, message, busy } : null; },
+    turn(angle) { if (session && rig?.origin) rig.turn += angle/degrees; },
     enter,
     show(value) {
       open = value;

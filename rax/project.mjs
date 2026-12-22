@@ -118,6 +118,7 @@ export class Projector {
   // what it had.
   frame() {
     this.poolSheet = null;
+    this.stereoPortal = null;
     if (this.nearest < Infinity) this.range = depthRange(this.nearest);
     this.nearest = Infinity;
     this.horizon = this.planet ? sight(this.planet, this.eye.y - this.ground) : Infinity;
@@ -269,8 +270,9 @@ export class Projector {
     for (const [index, mesh] of layers.entries()) {
       const first = scene.triangleCount;
       this.draw(mesh, eye.x, eye.y, eye.z, pose?.yaw ?? 0, pose?.pitch ?? 0, SKY_SCALE, pose?.roll ?? 0);
-      for (let i = first * 18 + 2; i < scene.triangleCount * 18; i += 6) scene.vertices[i] = 1 - (index + 1) / 0x400000;
-      for (let i = first * 12 + 2; i < scene.triangleCount * 12; i += 4) scene.uvs[i] = 0;
+      const depth = this.immersive ? -(index+1) : 1 - (index+1) / 0x400000;
+      for (let i = first * 18 + 2; i < scene.triangleCount * 18; i += 6) scene.vertices[i] = depth;
+      if (scene.uvs) for (let i = first * 12 + 2; i < scene.triangleCount * 12; i += 4) scene.uvs[i] = 0;
     }
   }
   // The video-card hosts cut only the covered fragments inside a tapered

@@ -1,15 +1,12 @@
-// 🎨 The door in the wall of the bowl, drawn (view.mjs): the palm stone, the
-// dark of the doorway and the two leaves of bank stone that slide off it.
-// What it is and when it is open: jungle-door.mjs.
-import { STAGE_HALF } from './world.mjs';
-import { bowlHeight } from './skate-bowl.mjs';
-import { stonePlug, stoneMesh } from './stone-plug.mjs';
+// The palm stone and the two rims of the passage.
+import { stonePlug } from './stone-plug.mjs';
+import { screen } from './project.mjs';
+import { JUNGLE_DOOR } from './jungle.mjs';
+import { JUNGLE_STONE, WALL_DOOR } from './jungle-door.mjs';
 import { symbolSquares } from './symbols.mjs';
 import { model } from './paint.mjs';
 import { stoneSign } from './neon.mjs';
-import { JUNGLE_STONE, WALL_DOOR, DOOR_AXES } from './jungle-door.mjs';
 
-const { n, t } = DOOR_AXES;
 const plug = stonePlug(JUNGLE_STONE);
 export const jungleSocket = plug.socket;
 export const jungleNormal = plug.normal;
@@ -25,40 +22,78 @@ export function jungleStone(texture) {
   stoneSign('jungle', plug.plane, [idle, ready], [ready], { pitch: 0.12 });
   return (draw, enabled, near, pressed) => (enabled ? plug.press(draw, near ? ready : idle, pressed ? 1 : 0) : draw(plain, 0, 0, 0));
 }
-// A point of the door: r out from the centre, u along the bank, lifted off the stone.
-const on = (r, u, lift) => {
-  const x = n.x * r + t.x * u, z = n.z * r + t.z * u;
-  return [x, bowlHeight(x, z, STAGE_HALF) + lift, z];
-};
-const ROWS = 12;
-const sheet = (quad, u0, u1, lift, ink) => {
-  for (let k = 0; k < ROWS; k++) {
-    const a = WALL_DOOR.from + (WALL_DOOR.to - WALL_DOOR.from) * k / ROWS, b = WALL_DOOR.from + (WALL_DOOR.to - WALL_DOOR.from) * (k + 1) / ROWS;
-    quad(on(a, u0, lift), on(a, u1, lift), on(b, u1, lift), on(b, u0, lift), ink(k / ROWS, (k + 1) / ROWS));
-  }
-};
-const mix = (a, b, f) => [16, 8, 0].reduce((c, s) => c | (Math.round(((a >> s) & 255) * (1 - f) + ((b >> s) & 255) * f) << s), 0);
-// What shows between the stones: the dark of the way through, the jungle's green deep in it, and leaves hung in the top of it.
-export function doorway() {
-  const DARK = 0x04100a, GLOW = 0x3fd46a, h = WALL_DOOR.wide / 2;
-  return model(({ quad, tri }) => {
-    sheet(quad, -h, h, 0.05, (a, b) => { const c = (f) => mix(DARK, GLOW, 0.5 * Math.max(0, 1 - Math.abs(f - 0.45) * 2.6)); return [c(a), c(a), c(b), c(b)]; });
-    for (const side of [-1, 1]) sheet(quad, side * h - 0.14, side * h + 0.14, 0.12, () => 0x3c3c3c); // (the jambs)
-    quad(on(WALL_DOOR.to - 0.22, -h - 0.14, 0.12), on(WALL_DOOR.to - 0.22, h + 0.14, 0.12), on(WALL_DOOR.to + 0.06, h + 0.14, 0.12), on(WALL_DOOR.to + 0.06, -h - 0.14, 0.12), 0x3c3c3c); // (the lintel)
-    for (let k = 0; k < 7; k++) { // (leaves down from the lintel)
-      const u = -h + (k + 0.5) * (2 * h / 7), long = 0.5 + 0.35 * ((k * 7) % 3);
-      tri(on(WALL_DOOR.to, u - 0.16, 0.07), on(WALL_DOOR.to, u + 0.16, 0.07), on(WALL_DOOR.to - long, u, 0.07), k % 2 ? 0x2c7a36 : 0x1f5a2a);
+
+// In door coordinates the viewer approaches along +z at either end.
+export const doorPose = back => back
+  ? [JUNGLE_DOOR.x, 0, JUNGLE_DOOR.z, Math.PI]
+  : [WALL_DOOR.x, WALL_DOOR.y, WALL_DOOR.z, JUNGLE_STONE.bearing];
+
+const open = [];
+export function doorway(back, gap) {
+  const end = Number(back);
+  if (gap === 1 && open[end]) return open[end];
+  const w = WALL_DOOR.wide/2, h = WALL_DOOR.tall, a = w*gap;
+  // A shallow cut at the feet leaves room for a swimmer or a low slide.
+  const edge = (d, z) => {
+    const x = a+d, toe = .17*gap+d*.55, crown = .45*gap+d*.55;
+    const foot = .14-d;
+    return [[-x+toe,foot,z],[x-toe,foot,z],[x,toe+foot,z],[x,h+d-crown,z],
+      [x-crown,h+d,z],[-x+crown,h+d,z],[-x,h+d-crown,z],[-x,toe+foot,z]];
+  };
+  const mouth = edge(0,0);
+  const face = screen(model(({tri}) => {
+    for (let i=0; i<8; i++) tri([0,h/2,0], mouth[i], mouth[(i+1)%8], 0x184337);
+  }));
+  const rim = screen(model(({quad}) => {
+    const band = (inside, outside, c, d) => {
+      for (let i=0; i<8; i++) {
+        const j=(i+1)%8;
+        quad(inside[i], inside[j], outside[j], outside[i], [c,c,d,d]);
+      }
+    };
+    const glow = back ? 0xffa12b : 0x08f3aa, core = back ? 0xffffc3 : 0xd8fffc;
+    const shade = back ? 0x633411 : 0x005950;
+    const cut = edge(.025,-.03), light = edge(.06,-.052), lip = edge(.115,-.042);
+    band(mouth, cut, glow, core);
+    band(cut, light, core, core);
+    band(light, lip, glow, shade);
+    band(lip, edge(.175,.012), shade, 0x13231f);
+  }));
+  // The arch has jambs of its own. The bank falls away behind the rim,
+  // so return the bevels into the bank and slide two slabs to either side.
+  const stone = back ? null : model(({quad}) => {
+    const front=edge(.17,.016), backEdge=edge(.28,1.6);
+    for (let i=0; i<8; i++) {
+      const j=(i+1)%8;
+      quad(front[i], front[j], backEdge[j], backEdge[i], [0x324742,0x324742,0x152622,0x152622]);
+    }
+    if (gap<1) for (const side of [-1,1]) {
+      // Fold the two leaves into the slope. Their seams narrow with them.
+      const at=(u,y,z) => [side*(a+.15+(w-a)*u), y, .035+(1-gap)*z];
+      for (let k=0; k<4; k++) {
+        const lo=h*k/4+.008, hi=h*(k+1)/4-.008;
+        const foot=k===0 ? .2 : 0, crown=k===3 ? .38 : 0;
+        quad(at(0,lo,0),at(.87,lo+foot,.46),at(.87,hi-crown,.46),at(0,hi,0),
+          [0x25453e,0x405952,0x84a797,0x567e70]);
+        quad(at(.87,lo+foot,.46),at(1,lo+foot+.05,.61),at(1,hi-crown-.05,.61),at(.87,hi-crown,.46),0x243834);
+        quad(at(0,hi,0),at(.87,hi-crown,.46),at(.87,hi-crown,.58),at(0,hi,.12),0x97c5aa);
+      }
     }
   });
+  const result = {face, rim, stone};
+  if (gap === 1) open[end] = result;
+  return result;
 }
-// One leaf of the door: half its width of the bank's own stone, standing a little proud of it. Drawn twice, slid apart.
-export function doorLeaf(texture, side) {
-  const h = WALL_DOOR.wide / 2, u0 = side < 0 ? -h : 0, u1 = side < 0 ? 0 : h;
-  return stoneMesh(texture, ({ quad }) => {
-    sheet(quad, u0, u1, 0.1, () => 0x8a8a8a);
-    const edge = side < 0 ? u1 : u0; // (the edge that meets the other leaf, so it reads as a slab and not a sheet)
-    sheet(quad, edge - 0.03, edge + 0.03, 0.105, () => 0x4a4a4a);
-  });
+
+// Small travelling highlights pick out the direction of each threshold.
+const glint = screen(model(({quad}) =>
+  quad([-.045,0,0],[0,-.14,0],[.045,0,0],[0,.14,0],0xffffff)));
+export function doorGlints(draw, back, gap, time) {
+  const [x,y,z,yaw] = doorPose(back);
+  const a = WALL_DOOR.wide/2*gap+.073;
+  for (const side of [-1,1]) for (let i=0; i<3; i++) {
+    const t=(time*.34+i/3+side*.13+1)%1, u=a*side;
+    draw(glint, x+u*Math.cos(yaw)-.063*Math.sin(yaw), y+.21+t*(WALL_DOOR.tall-.7),
+      z-u*Math.sin(yaw)-.063*Math.cos(yaw), yaw,0,Math.sin(Math.PI*t));
+  }
 }
-// How far along the bank a leaf has slid, in world metres, for draw(mesh, x, y, z).
-export const leafSlide = (side, gap) => ({ x: t.x * side * gap * WALL_DOOR.wide / 2, z: t.z * side * gap * WALL_DOOR.wide / 2 });

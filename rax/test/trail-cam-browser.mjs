@@ -49,9 +49,11 @@ try {
   if (capture) await camera.screenshot({ path: join(capture, 'cam-trail.png') });
   // It keeps behind the body as it goes up the trail.
   const b = app.rooms.get(JUNGLE_ROOM).match.seats.find(Boolean).player;
-  Object.assign(app.rooms.get(JUNGLE_ROOM).match.seats.find(Boolean).player, { z: b.z + 14 });
+  // Stay outside the first tiger’s range while the camera catches up.
+  b.z += 9;
   await delay(2000);
   if (capture) await camera.screenshot({ path: join(capture, 'cam-trail-on.png') });
+  assert.equal(bodies(JUNGLE_ROOM), 1);
   assert.equal(watchers(JUNGLE_ROOM), 1);
 
   await player.close();

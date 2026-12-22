@@ -112,7 +112,7 @@ export function movementCorrection(state, snapshot) {
   return { ...state, epoch: roomTimeAtTick(snapshot, state.tick) };
 }
 
-export function reconcile(authority, pending, ack, objects = [], tick = 0, fixed = [], flat = false, open = null, half = WORLD, bikeFor, trampoline, riders = [], epoch, focused=false) {
+export function reconcile(authority, pending, ack, objects = [], tick = 0, fixed = [], flat = false, open = null, half = WORLD, bikeFor, trampoline, riders = [], epoch, focused=false, afterMove) {
   const remaining = pending.filter((c) => c.seq > ack);
   return {
     player: remaining.reduce((p, c, i) => {
@@ -120,6 +120,7 @@ export function reconcile(authority, pending, ack, objects = [], tick = 0, fixed
       const walls = typeof fixed === 'function' ? fixed(stepTick) : fixed;
       const seconds = epoch/1000 + (i+1)/HZ;
       const next = move(p, c, objects, stepTick / HZ, walls, flat, open, half, c.bike && !p.bike ? bikeFor?.(p) : undefined, trampoline, focused && Number.isFinite(seconds) ? voyage(seconds,true) : seconds);
+      afterMove?.(p,next,stepTick,c,seconds);
       trampoline?.step(riders, 1/HZ, next);
       return next;
     }, {

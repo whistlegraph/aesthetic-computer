@@ -43,8 +43,9 @@ export function catBox({x,y,z,yaw}) {
 
 // 🚪 The arch home. `wide` and `tall` are the opening; `deep` is the stone's
 // thickness; `out` is the way a body walks to go through (+1 north, -1 south).
-const arch = (x, z, out, tall = 2.3) => Object.freeze({ x, z, out, wide: 1.5, tall, deep: 0.5, jamb: 0.34 });
-export const JUNGLE_DOOR = arch(0, -69.4, -1); // at the trail's south end
+export const JUNGLE_DOOR = Object.freeze({
+  x: 0, z: -69.4, out: -1, wide: 2.6, tall: 3.55, deep: .5, jamb: .34,
+});
 
 // Whether a body (its eye at p) stands in an arch's opening.
 export const inDoor = (door, p) => !!p && Math.abs(p.x - door.x) < door.wide / 2 - 0.1 &&
@@ -100,7 +101,7 @@ export function jungleTrees() {
 const box = (xMin, xMax, yMin, yMax, zMin, zMax, extra) => ({ type: 'box', xMin, xMax, yMin, yMax, zMin, zMax, ...extra });
 const jambs = (d) => [-1, 1].map((side) => {
   const x = d.x + side * (d.wide / 2 + d.jamb / 2);
-  return box(x - d.jamb / 2, x + d.jamb / 2, 0, d.tall + d.jamb, d.z - d.deep / 2, d.z + d.deep / 2, { jungle: 'arch' });
+  return box(x - d.jamb / 2, x + d.jamb / 2, 0, d.tall + d.jamb, d.z - d.deep, d.z, { jungle: 'arch' });
 });
 
 // 🧱 What a body meets here besides the room's block (world.mjs roofBoxes puts
@@ -130,10 +131,10 @@ const GRASS = [0x2f7633, 0x34853c, 0x277041, 0x3d8f3e, 0x327a48];
 const LEAVES = [[0x1f5a2a, 0x17431f, 0x2c7a36], [0x27682f, 0x1b4a22, 0x39903f], [0x1b5230, 0x133b22, 0x2a7444]];
 const POOL_GLOW = 0x58d6e6;
 
-// An arch: two jambs and a lintel of mossed stone, a sill, vines down one
-// side, and in the opening a thin sheet of light the colour of where it leads.
-function paintArch({ box: draw }, d, glow) {
-  const { x, z, wide, tall, deep, jamb } = d;
+// Keep the opening clear for the live view back into the bowl.
+function paintArch({ box: draw }, d) {
+  // The opening sits on the front of the masonry, flush with the jambs.
+  const { x, wide, tall, deep, jamb } = d, z=d.z-deep/2;
   for (const side of [-1, 1]) {
     const jx = x + side * (wide / 2 + jamb / 2);
     draw(jx, (tall + jamb) / 2, z, jamb, tall + jamb, deep, STONE, STONE_DARK, STONE_TOP);
@@ -142,7 +143,6 @@ function paintArch({ box: draw }, d, glow) {
   draw(x, tall + jamb / 2, z, wide + 2 * jamb + 0.24, jamb, deep + 0.1, STONE, STONE_DARK, MOSS);
   draw(x, tall + jamb + 0.07, z, wide * 0.6, 0.14, deep * 0.7, MOSS, MOSS_DARK, MOSS);
   draw(x, 0.03, z, wide, 0.06, deep + 0.5, STONE_DARK, STONE_DARK, STONE_TOP);
-  draw(x, tall / 2, z, wide, tall, 0.05, glow, glow, glow);
   for (let k = 0; k < 5; k++) { // (vines over the lintel and down the west jamb, to both faces)
     const long = 0.5 + 1.3 * hash2(k, 3, 31), vx = x - wide / 2 - jamb + 0.08 + k * 0.17;
     for (const face of [-1, 1]) draw(vx, tall + jamb - long / 2, z + face * (deep / 2 + 0.03), 0.07, long, 0.05, k % 2 ? VINE : MOSS, MOSS_DARK, VINE);
@@ -312,7 +312,7 @@ export function paintJungle(mesh) {
     }
     if (p.tall >= 3) draw(p.x, p.tall + 0.1, p.z, 2 * p.r + 0.3, 0.2, 2 * p.r + 0.3, STONE_TOP, STONE_DARK, MOSS);
   }
-  paintArch(mesh, JUNGLE_DOOR, POOL_GLOW);
+  paintArch(mesh, JUNGLE_DOOR);
   // The hole's kerb, behind the ruin.
   for (let k = 0; k < 10; k++) {
     const a = (k / 10) * Math.PI * 2;

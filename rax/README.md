@@ -400,13 +400,16 @@ A pale rim marks the radio, No Paint and the arcade in the bowl. Their screens l
 
 **Pool radio.** Look for a glint in the stone on the east wall. A tap wakes the dial without tuning. The stone returns eight seconds after leaving focus or thirty seconds after a tap from outside. Playback continues. While focused, eight idle seconds bring up the live KidLisp visualizer. Aim or walk up without interrupting the picture. Tap once to reveal the controls and again to use them. **Viz** beside volume saves your preference on this device. It starts off if you prefer reduced motion. The visualizer reads the station’s stereo signal without using the microphone.
 
-**Jungle.** Enter `rax jungle` or go to [the trail](http://127.0.0.1:8787/~jungle). With a handle, use `rax jungle-door` to approach the green palm in the open bowl. Press the palm and walk or swim through the gap within eight seconds.
+**Jungle.** Enter `rax jungle` or go to [the trail](http://127.0.0.1:8787/~jungle). With a handle, use `rax jungle-door` to approach the green palm in the open bowl. Press F and walk or swim through the gap within eight seconds.
+
+The palm and the arch show a live view of the other partition. Step sideways to see around the edge. Crossing carries your aim and momentum. Weapons and shots stay in their own partition.
 
 Follow the 60 gold coins north with a six-shell pump shotgun. Each coin tops up one missing shell. Aim and fire at the tigers and panthers before they pounce. One bite sends you straight back to the bowl. Runners can clear the trail together and each collect the same gold.
 
 Reach the chest in the ruins to wear its gold medallion. The hole behind it leads back to the bowl. The arch at the start is always open for an early exit.
 
-Run `node --test rax/test/jungle.test.mjs` for the rules or `node rax/test/jungle-browser.mjs` for the trip from the palm stone and back.
+Run `node --test rax/test/jungle*.test.mjs` for the rules, `node rax/test/jungle-portal-browser.mjs` for the two-way multiplayer crossing and `node rax/test/jungle-browser.mjs` for the full treasure run.
+The portal check uses Canvas by default. Set `RAX_GL=1` for WebGL 2 and simulated stereo views or `RAX_GPU=1` for WebGPU.
 
 **Cameras on the trail.** A page that only looks on, such as a TV on the title or in attract mode, leaves the bowl for the jungle when players are on the trail and flies behind the one furthest along it. It comes home when the trail is empty. With players in both places it gives each twenty seconds. The rules are `trail-cam.mjs`. The TikTok LIVE operator follows only when started with `RAX_TV_TRAIL=1`. Run `node rax/test/trail-cam-browser.mjs` to check it.
 

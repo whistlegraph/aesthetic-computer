@@ -24,6 +24,7 @@ export const isObjectSurface = tag => tag === SMOOTH_SURFACE || tag === GLOSS_SU
 export const finishTag = name => name === 'gloss' ? GLOSS_SURFACE : name === 'iridescent' ? IRIDESCENT_SURFACE : name === 'emissive' ? SMOOTH_SURFACE : -1;
 export const OCEAN_SURFACE = -4; // Deck slopes, white water and a travelling ripple field.
 export const GLASS_SURFACE = -3; // 🪞 The glass (glass.mjs): untextured, its u, v the metres across the pane, and the card's shader makes it a mirror.
+export const PORTAL_SURFACE = -19; // A second view of the world, already lit. UVs are linear in screen space.
 export const skinOf = (made) => SKINS.get(made) || null;
 export const setSkin = (made, skin) => SKINS.set(made, skin);
 

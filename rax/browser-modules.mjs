@@ -115,7 +115,7 @@ export const browserModules = [
   'fungus-room', 'fungus-stone', 'fungus-stone-paint', // ✏️ Fungushead's room, out of the drawing: its measurements and drawing, and the picture stone in the bowl that leads to it
   'blackout-light', 'blackout-enemies', 'blackout-creature', 'blackout-art', 'blackout-kit', 'blackout-blood',
   'battlefields', 'battlefield-art', 'battlefield-stones', 'zombie-art', // Foundry and Silt
-  'jungle', 'jungle-art', 'jungle-door', 'jungle-door-paint', 'trail-cam',
+  'jungle', 'jungle-art', 'jungle-door', 'jungle-door-paint', 'jungle-portal', 'trail-cam',
   'solids',
   'sky',
   'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'gib-showroom', 'gib-place', 'gib-models', 'sea-return', 'gib-t', 'gib-t-product', 'gib-gear', 'gib-handle', 'gib-tag', 'gib-print', 'gib-replay', 'menu-controls', 'pop', 'sunglasses',

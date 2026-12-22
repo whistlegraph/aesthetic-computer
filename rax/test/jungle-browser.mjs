@@ -50,7 +50,6 @@ try {
   ), 'the retired cabin bike is absent');
   await until('down out of the sky, on the court or in the water', () => { const b = body(STAGE); return !b.skyEntry && (b.onGround || b.swimming); }, 30000);
   const look = (yaw) => page.evaluate((yaw) => window.rax.look({ yaw, pitch: 0 }), yaw);
-  const walk = (x, z) => page.evaluate((to) => { window.rax.walkTo(to); }, { x, z });
   const out = popOut(), pool = { get jungleDoor() { return app.rooms.get(STAGE).match.jungleDoor; }, get tick() { return app.rooms.get(STAGE).match.tick; } }; // (the room is made again when a body comes back to it)
   const toStone = Math.atan2(JUNGLE_STONE.x, JUNGLE_STONE.z) * 180 / Math.PI;
   const before = async () => { await stand(STAGE, { x: out.x, z: out.z }); await look(toStone); await delay(400); };
@@ -79,6 +78,7 @@ try {
   }
   await until('through the wall, in the jungle', () => !!body(JUNGLE_ROOM));
   await page.keyboard.up('KeyW');
+  await until('browser follows the crossing',()=>page.evaluate(room=>window.rax.state().room===room,JUNGLE_ROOM));
   assert.match(new URL(page.url()).pathname, /jungle/);
   const match = app.rooms.get(JUNGLE_ROOM).match;
   const runner = match.seats.find(Boolean);
@@ -158,7 +158,7 @@ try {
   assert.ok((await go(2,66)).ok);
   await look(0);
   await snap('hole');
-  await walk(JUNGLE_HOLE.x,JUNGLE_HOLE.z);
+  await page.evaluate(to=>{ window.rax.walkTo(to,{within:.55}); },JUNGLE_HOLE);
   await until('home', () => !!body(STAGE), 15000);
   await until('out of the wall, before the door', () => { const b = body(STAGE); return b && !b.skyEntry && Math.hypot(b.x - out.x, b.z - out.z) < 2.5; }, 15000);
   assert.ok(doorOpen(pool.jungleDoor, pool.tick), 'and the stones stand apart behind');

@@ -36,7 +36,7 @@ import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
 import { GooPass, gooShader } from './goo.mjs';
 import { glassShader, FULL } from './glass.mjs';
 import { oceanShader, dropletShader } from './bowl-ship.mjs';
-import { GLASS_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, SCALE_SURFACE, finishShader } from './skin.mjs';
+import { GLASS_SURFACE, PORTAL_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, SCALE_SURFACE, finishShader } from './skin.mjs';
 import { lifeShader } from './pool-shader.mjs';
 import { flowerShader } from './flower-shader.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
@@ -66,6 +66,7 @@ struct Scales { each: array<vec4f, ${TEXTURE_LAYERS}> }
 @group(0) @binding(7) var<uniform> deckRows: array<vec4f,36>;
 @group(0) @binding(8) var glowMap: texture_2d<f32>;
 @group(0) @binding(9) var glowFilter: sampler;
+@group(0) @binding(10) var portalPicture: texture_2d<f32>;
 struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f, @location(1) tex: vec4f, @location(2) at: vec2f, @location(3) edge: vec3f, @location(4) wave: f32 }
 ${seaVertexShader(true)}
 @vertex fn vertex(@builtin(vertex_index) id: u32, @location(0) position: vec3f, @location(1) color: vec3f, @location(2) tex: vec4f) -> Vertex {
@@ -249,6 +250,14 @@ ${stoneShader(true)}
     if (c.r >= 0. && c.r <= 1.5 && c.g < 3.5 && layer.portalHead.w > 0.) {
       if (throughPortal(in.at, in.tex.z)) { discard; }
     }
+  }
+  // The aperture writes normal world depth, but the eye focuses through
+  // it. Its light came from the far side. Grade it once with this scene.
+  if (in.tex.w == ${PORTAL_SURFACE}.) {
+    let far = textureSampleLevel(portalPicture, pixel, in.tex.xy, 0.);
+    out.color = vec4f(mix(far.rgb, c, in.tex.z), 1.);
+    out.screen = vec4f(.45,0.,.08,0.);
+    return out;
   }
   if (c.r < -8.) {
     out.color = cloudPixel(c.r, c.gb, in.position.xy);
@@ -1605,6 +1614,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     for (const layer of this.layers) {
       const pictured = [{binding:7,resource:{buffer:this.deckBuffer}},{binding:6,resource:this.deckPaintView},{binding:5,resource:this.bowlView},{binding:4,resource:mirror}, { binding: 1, resource: this.pixel }, { binding: 2, resource: this.picturesView }, { binding: 3, resource: { buffer: this.scaleBuffer } }];
       pictured.push({binding:8,resource:this.glowView},{binding:9,resource:this.smooth});
+      pictured.push({binding:10,resource:!this.isReplayTarget && this.portalView || this.noMirror});
       layer.world = device.createBindGroup({ layout: worldPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] });
       layer.mark = markPipe ? device.createBindGroup({ layout: markPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }] }) : null;
       layer.solid = solidPipe ? device.createBindGroup({ layout: solidPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
@@ -1661,7 +1671,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       target.releaseLayers();
     }
   }
-  replayTarget({mirror = false} = {}) {
+  replayTarget({mirror = false, portal = false} = {}) {
     // Share material textures, pipelines and upload buffers. Each pass submits
     // before the main view writes its geometry, including in split screen.
     const target = Object.create(this);
@@ -1682,22 +1692,24 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       beginFrame() {
         target.scene.beginFrame();
         // The pipeline may finish compiling after the first reflection.
-        if (mirror && target.residentPipe && !target.resident) target.attachResident(target.residentPipe);
+        if ((mirror || portal) && target.residentPipe && !target.resident) target.attachResident(target.residentPipe);
         target.resident?.begin();
         return target.resident;
       },
       present: (frame, layer) => {
-        if (mirror) {
+        if (mirror || portal) {
+          const texture = portal ? 'portalTexture' : 'mirrorTexture';
+          const view = portal ? 'portalView' : 'mirrorView';
           const [width,height] = reflectionSize(this.canvas.width,this.canvas.height,frame.tiles);
-          if (!this.mirrorTexture || width !== target.canvas.width || height !== target.canvas.height) {
-            this.mirrorTexture?.destroy();
-            this.mirrorTexture = this.device.createTexture({size:[width,height],format:'rgba8unorm',
+          if (!this[texture] || width !== target.canvas.width || height !== target.canvas.height) {
+            this[texture]?.destroy();
+            this[texture] = this.device.createTexture({size:[width,height],format:'rgba8unorm',
               usage:GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING});
-            this.mirrorView = this.mirrorTexture.createView();
+            this[view] = this[texture].createView();
             this.bindWorldLayers();
             target.resize(width,height);
           }
-          target.outputView = this.mirrorView;
+          target.outputView = this[view];
         } else target.outputView = views[layer] ??= this.pictures.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1 });
         target.scalesDirty = this.scalesDirty;
         LensScene3D.prototype.present.call(target, { ...frame, worldOnly: true });
@@ -1939,6 +1951,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.bowlTexture.destroy();
     this.glowTexture.destroy();
     this.mirrorTexture?.destroy();
+    this.portalTexture?.destroy();
     this.pictures.destroy();
     this.scaleBuffer.destroy();
     this.releaseLayers();
