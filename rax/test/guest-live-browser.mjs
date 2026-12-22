@@ -14,7 +14,7 @@ const {publicKey,privateKey} = generateKeyPairSync('ed25519');
 const app = createRaxServer({guests:false,guestPlay:true,oneRoom:true,cameraKeys:[publicKey],listHandles:async()=>[]});
 const capture = process.env.RAX_TITLE_CAPTURE;
 const shot = (page,name)=>capture && page.screenshot({path:capture+name+'.png'});
-let camera, browser, timer;
+let camera, browser, timer, station;
 try {
   await app.ready;
   app.server.listen(0,'127.0.0.1');
@@ -78,6 +78,20 @@ try {
       }
     };
   });
+  station=new WebSocket('ws://'+host+'/tv');
+  const studio={tiktok:12,youtube:0,twitch:5,instagram:3};
+  station.on('message',raw=>{
+    const m=JSON.parse(raw);
+    if (m.type==='tv-challenge') {
+      const proof=sign(null,Buffer.from('rax:tv-control:'+m.nonce),privateKey).toString('base64');
+      station.send(JSON.stringify({type:'tv-auth',proof}));
+    } else if (m.type==='tv-presence') {
+      station.send(JSON.stringify({type:'tv-status',phase:'live',chat:'incoming',studio}));
+    }
+  });
+  platforms=['tiktok','twitch'];
+  await page.waitForFunction(()=>document.getElementById('game').ariaLabel.includes('Instagram 3 viewers'));
+  assert.deepEqual(await fixed(),anchors);
   const qr=QRCode.create('https://rax.ac',{errorCorrectionLevel:'M'}).modules;
   await tv.addInitScript(installOverlay,{size:qr.size,modules:Array.from(qr.data),badge:true,
     call:{every:120000,first:500,show:45000}});
@@ -91,6 +105,11 @@ try {
     return false;
   };
   await tv.waitForFunction(hasRow);
+  await tv.waitForFunction(()=>{
+    const words=[];
+    window.raxLiveSign()?.draw(()=>{},word=>words.push(word));
+    return words.join('/')==='LIVE/@whistlegraph/12/5/0/3';
+  });
   assert.ok(await tv.evaluate(()=>window.raxLiveSign().w <= document.getElementById('live-badge').width));
   const showing=await badge.boundingBox();
   const height=await badge.evaluate(c=>c.height);
@@ -99,6 +118,7 @@ try {
   await tv.setViewportSize({width:1280,height:720});
   await tv.waitForFunction(()=>document.getElementById('live-badge').style.left==='16px');
   await shot(tv,'live-wide');
+  station.close();
   platforms=['twitch'];
   send();
   await page.waitForFunction(()=>document.getElementById('game').ariaLabel.endsWith('live on Twitch.'));
@@ -117,6 +137,7 @@ try {
   console.log('Guest title and periodic call track only fresh public channels, preserving both QRs.');
 } finally {
   clearInterval(timer);
+  station?.terminate();
   camera?.terminate();
   await browser?.close();
   await app.close();

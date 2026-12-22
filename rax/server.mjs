@@ -2350,7 +2350,7 @@ export function createRaxServer({
       // Keep tv-status and tv-control on the owner's authenticated path.
       const stage = rooms.get(STAGE);
       for (const m of connections)
-        if ((m.streamWall && m.room === stage) || (m.ready && m.signedIn && m.handle))
+        if (((m.streamWall || m.streamCounts) && m.room === stage) || (m.ready && m.signedIn && m.handle))
           send(m.ws, { type: 'stream-audience', studio });
     } });
   // Broadcast speech independently of the private Aesel receipt.
@@ -3679,6 +3679,13 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         if (!reader || !watching || key !== STAGE || member.seat >= 0) return;
         if (data.type === 'studio-proof') reader.prove(data.proof);
         else void reader.comment(data).catch(() => {});
+        return;
+      }
+      // Guest join screens and the camera's scan invitation need only
+      // aggregate counts. They do not subscribe to comments or controls.
+      if (data?.type === 'stream-counts') {
+        member.streamCounts = data.on === true && key === STAGE && member.seat < 0;
+        if (member.streamCounts) send(ws, { type:'stream-audience', studio:station.audience() });
         return;
       }
       // 📺 A signed-out TV's title and attract mode (stream-wall.mjs). Never

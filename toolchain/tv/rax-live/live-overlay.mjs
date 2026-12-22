@@ -136,7 +136,7 @@ export function installOverlay({ modules, size, badge, art, from = "", call }) {
     const inner = Math.max(...rows.map((row) => row.w));
     const W = edge + inner + edge, H = edge + rows.reduce((h, row) => h + row.h + row.lead, 0) + edge;
     const paint = (pen, tick, busy, live) => {
-      pen.clearRect(0, 0, W, H);
+      pen.clearRect(0, 0, W, pen.canvas?.height ?? H);
       let y = edge;
       for (const row of rows) {
         row.draw(pen, edge + Math.floor((inner - row.w) / 2), y, tick, busy);
@@ -148,7 +148,10 @@ export function installOverlay({ modules, size, badge, art, from = "", call }) {
         live.draw((x,y,w,h,color) => {
           pen.fillStyle = css(color);
           pen.fillRect(left+x,top+y,w,h);
-        }, (name,x,y,color) => letters(pen,name,left+x,top+y,1,css(color)));
+        }, (name,x,y,color) => {
+          letters(pen,name,left+x+1,top+y+1,1,INK);
+          letters(pen,name,left+x,top+y,1,css(color));
+        });
       }
     };
     return { W, H, paint, hasType: !!glyphs };

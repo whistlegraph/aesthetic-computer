@@ -34,7 +34,7 @@ export function streamWall() {
     // The same object until a line comes or goes or a count changes, so the
     // view keeps its meshes between frames: the FF1 has none to spare.
     // `platforms` are the public camera's: a service it confirms with no
-    // count yet shows a dash.
+    // count yet shows LIVE.
     read(log, now, platforms) {
       let from = log.length;
       while (from > 0 && log.length - from < WALL_LINES && now - log[from - 1].at < WALL_MS) from--;

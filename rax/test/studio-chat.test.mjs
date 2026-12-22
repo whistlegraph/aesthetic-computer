@@ -182,6 +182,10 @@ test("a signed-out TV wall shows stream chat and counts, silently; cameras, film
     assert.deepEqual(wall.audience.at(-1),{tiktok:1234,twitch:null,instagram:7});
     studio={tiktok:1300,twitch:7};
     await until(()=>wall.audience.at(-1)?.twitch===7);
+    const join=await connect(originQuery);
+    join.send({type:"stream-counts",on:true});
+    await until(()=>join.audience.length===1);
+    assert.deepEqual(join.audience[0],studio);
     const heard=wall.audience.length;
     await delay(2200);
     assert.equal(wall.audience.length,heard);
@@ -211,7 +215,9 @@ test("a signed-out TV wall shows stream chat and counts, silently; cameras, film
     for (const peer of [film,guest,eye,reader]) assert.deepEqual([peer.rows,peer.audience],[[],[]]);
     // The station ending clears the counts. A wall that is switched off hears nothing more.
     station.close();
-    await until(()=>wall.audience.at(-1)===null);
+    await until(()=>wall.audience.at(-1)===null && join.audience.at(-1)===null);
+    assert.deepEqual(join.rows,[]);
+    assert.deepEqual(join.voiced,[]);
     wall.send({type:"stream-wall",on:false});
     await delay(750);
     reader.send({type:"studio-comment",source:"tiktok",user:"luna",text:"one more"});

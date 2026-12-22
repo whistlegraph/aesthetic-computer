@@ -56,7 +56,7 @@ try {
   const regions = () => page.evaluate(() => document.querySelector('#game').raxStats?.hudRegions?.map(r => r.id) ?? []);
 
   station = new WebSocket('ws://' + host + '/tv');
-  let studio = { tiktok:1234, twitch:56, instagram:17 };
+  let studio = { tiktok:1234, twitch:56, youtube:0, instagram:17 };
   station.on('message', raw => {
     const m = JSON.parse(raw);
     if (m.type === 'tv-challenge') station.send(JSON.stringify({ type:'tv-auth', proof:prove('tv-control', m.nonce) }));
@@ -88,6 +88,9 @@ try {
     if (shots) await page.screenshot({ path:shots + name });
   };
   await title('-title-empty.png');
+  assert.ok((await regions()).includes('guest-live'));
+  assert.ok(!(await regions()).includes('attract-ping'));
+  assert.match(await page.locator('#game').getAttribute('aria-label'),/YouTube 0 viewers, Instagram 17 viewers/);
   // A player's room chat joins them. The title moves to the corner to follow the player.
   const player = await connect(query.replace('&watch=1', '') + '&account=1');
   player.send({ type:'account', accessToken:'sue' });
@@ -108,6 +111,13 @@ try {
   await page.waitForTimeout(2500);
   assert.ok((await regions()).includes('stream-wall'));
   assert.ok((await regions()).includes('facecam'));
+  const ping = await page.locator('#game').evaluate(el=>{
+    const {hudRegions,grid} = el.raxStats;
+    const at = hudRegions.find(r=>r.id==='attract-ping');
+    return at && {right:at.x>grid.width*.7, top:at.y<grid.height*.15};
+  });
+  assert.deepEqual(ping,{right:true,top:true});
+  assert.ok((await regions()).includes('guest-live'));
   if (shots) await page.screenshot({ path:shots + '-attract.png' });
   clearInterval(puppetTimer);
   share(null);

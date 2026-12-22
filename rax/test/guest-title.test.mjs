@@ -27,6 +27,18 @@ test('the public sign lists confirmed destinations once and ignores all other fi
   assert.equal(liveChannels(['twitch']).label,'@whistlegraph is live on Twitch.');
 });
 
+test('the join card combines the eye and the station without repeating a platform or hiding a zero',()=>{
+  const live=liveChannels(['tiktok','twitch'],{tiktok:8,youtube:0,instagram:1});
+  const words=[];
+  live.compact.draw(()=>{},word=>words.push(word));
+  assert.deepEqual(words,['LIVE','@whistlegraph','8','LIVE','0','1']);
+  assert.ok(live.compact.w<=160);
+  assert.match(live.label,/Instagram 1 viewer/);
+  const changed=liveChannels(null,{instagram:0});
+  assert.equal(changed.label,'@whistlegraph is live on Instagram 0 viewers.');
+  assert.equal(liveChannels([],null),null);
+});
+
 test('the live sign keeps the QR, handle, controller and Start fixed in every TV pane', () => {
   const live=liveChannels(['tiktok','twitch','youtube','instagram']);
   for (const [w,h] of [[640,360],[320,360],[320,180],[240,270],[180,320]]) for (const corner of [true,false]) {

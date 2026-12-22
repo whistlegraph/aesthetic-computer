@@ -200,7 +200,7 @@ The sign disappears when the camera stops reporting.
 
 After 12 idle seconds on the TV guest title, the sign-in card clears for
 24 seconds of live camera shots, player POVs and a tour of the bowl.
-Move a stick or press a button to bring the card back. Reduce Motion keeps
+On FF1, ping stays in the top right. Move a stick or press a button to bring the card back. Reduce Motion keeps
 the card visible.
 
 On the guest title, select the Steam logo at bottom right or press X on TV. Press B to return
@@ -1003,8 +1003,9 @@ camera, chat and controls.
 ### The TV wall
 
 A TV that nobody is signed in to shows the show on its title and in attract
-mode. One tile for each live service gives its viewer count. Under the tiles
-is the latest chat, newest at the foot. Studio accepts TikTok, YouTube, Twitch
+mode. Each live service appears once with its viewer count. The scan-to-join
+sign also shows live counts when the bowl is empty.
+The latest chat appears below, newest at the foot. Studio accepts TikTok, YouTube, Twitch
 and Instagram comments while the signed camera confirms that service is live.
 Each Studio comment carries its service's mark. The column is at the
 bottom left, beside the title and above the footer, in the same place in both
@@ -1017,6 +1018,7 @@ signed-out page in Origin with no seat and no `watch=1`, and replies with
 no `lineId` or `voiceId` and no `voiced`. When no seat can hear a comment, the
 server renders no voice for it.
 
+The join screen requests only the public counts with `stream-counts`.
 The counts come from the signed operator connection on `/rax/tv`. The relay's
 `tv-status` reports already carry `studio` counts (`studio-audience.mjs`). The
 station keeps the latest counts. It sends `stream-audience` to each wall when

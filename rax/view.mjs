@@ -4369,7 +4369,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     spectator = false, spectatorFocus = null,
     idleCamera = null, idleEffect = 0,
     trial = null, gate = null, // 'account' | 'handle': what a visitor needs before a seat.
-    tvMode = false, tvWall = null, guestLogin = null, guestStart = false, guestLive = null, titleInput = null, steamMode = null, guestHint = null, mirrorHint = null, pair = null, onPairCode = null,
+    tvMode = false, attractPing = false, tvWall = null, guestLogin = null, guestStart = false, guestLive = null, titleInput = null, steamMode = null, guestHint = null, mirrorHint = null, pair = null, onPairCode = null,
     controller,
     facecam = null, puppetKey = false,
     padLayout = 'standard', // 🎮 'm30' or 'dpad': a pad with no sticks, and the hints are said in its buttons
@@ -8545,7 +8545,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       eyePaint.get(guestEyeKey(self.guestView));
     if (tvEye && !offlineEyes?.has('live') && roomKey === STAGE && !replaying && !episodeCamera &&
         drawGoldEye(tvEye, eye, windSeconds)) {
-      if (tvEye.platforms?.length !== 0) tags.push({ guestEye: true, platforms: tvEye.platforms ?? ['tiktok'], label: 'Live', x: tvEye.x, y: tvEye.y, z: tvEye.z });
+      if (!guestLive && !tvWall?.channels && tvEye.platforms?.length !== 0) tags.push({ guestEye: true, platforms: tvEye.platforms ?? ['tiktok'], label: 'Live', x: tvEye.x, y: tvEye.y, z: tvEye.z });
     }
     // The broadcast omits its own network echo. Reflect the actual lens pose
     // without putting a sphere, glint or name in front of the camera.
@@ -9543,7 +9543,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       // A remote pane can receive a strip measured before its latest resize.
       if (statusPane.bounds && statusPane.bounds.x < statusLeft) statusPane = null;
-      else hudPack.claim('ff1-status', statusPane.bounds);
+      else if (!attractPing) hudPack.claim('ff1-status', statusPane.bounds);
     }
     const showClock = !ff1Player && !seats && (!bare || idleCamera);
     const askWidth = Math.floor(available / hud.unit);
@@ -9589,7 +9589,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           let left = right - line.wide;
           const y = top - 14*i*u;
           for (const {platform, value, width, wide} of line.tiles) {
-            paint(left, y - 12*u, 0.000004, wide*u, 12*u, 0x10131c);
             drawSymbol(paint, platform, left + u, y - u, u);
             shadowed(small, value, left + (13 + width/2)*u, y - 3*u, u, value === 'LIVE' ? 0xff637b : 0xffffff);
             paint(left + (wide-3)*u, y - 3*u, 0, 2*u, 2*u, 0xff637b);
@@ -10300,7 +10299,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Placed after the title, which keeps the middle. The mesh is rebuilt only
     // when a line, a count or the layout changes: the FF1 has no frame to spare.
     const drawStreamWall = () => {
-      const u = hud.unit, step = 11 * u, lines = tvWall.lines, channels = tvWall.channels ?? [];
+      const u = hud.unit, step = 11 * u, lines = tvWall.lines, channels = liveSign ? [] : tvWall.channels ?? [];
       // Beside a centered title. Attract mode keeps the title's width, so
       // the lines never rewrap between the two.
       const title = hudPack.taken.find(r => r.id === 'guest-title');
@@ -10323,14 +10322,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       if (!at) return;
       const d = wallDrawn;
-      if (d?.wall !== tvWall || d.from !== from || d.x !== at.x || d.y !== at.y || d.W !== W || d.H !== H || d.u !== u || d.ink !== THEME.text) {
+      if (d?.wall !== tvWall || d.head !== head || d.from !== from || d.x !== at.x || d.y !== at.y || d.W !== W || d.H !== H || d.u !== u || d.ink !== THEME.text) {
         const x0 = at.x - W / 2, top = H / 2 - at.y;
         const mesh = model(({ rect, text, small }) => {
           const paint = flip(rect), pen = { rect: paint, text, small, unit: u };
           let x = x0;
           for (const { platform, value:count } of channels) {
             const value = count ?? 'LIVE', width = smallWidth(value), wide = 21 + width;
-            paint(x, top - 14 * u, 0.000004, wide * u, 14 * u, 0x10131c);
             drawSymbol(paint, platform, x + 2 * u, top - 2 * u, u);
             shadowed(small, value, x + (15 + width / 2) * u, top - 4 * u, u, value === 'LIVE' ? 0xff637b : 0xffffff);
             paint(x + (wide - 4) * u, top - 4 * u, 0, 2 * u, 2 * u, 0xff637b);
@@ -10348,7 +10346,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
           }
         });
-        wallDrawn = { wall: tvWall, from, x: at.x, y: at.y, W, H, u, ink: THEME.text, mesh };
+        wallDrawn = { wall: tvWall, head, from, x: at.x, y: at.y, W, H, u, ink: THEME.text, mesh };
       }
       // Attract mode draws the world alone, as a camera does. Not the wall.
       const worldOnly = projector.worldOnly;
@@ -10358,9 +10356,30 @@ export async function createView(canvas, onSubmit, onRainHits) {
     };
     // Fit the guest sign and pad only after both footer corners are claimed.
     const drawHud2 = () => {
+    if (attractPing && !xr) {
+      // Attract mode hides the rest of the TV strip. Keep its real network
+      // measurement above the camera image even with an empty room.
+      const parts = connectionStrip(topConnection);
+      const width = parts.reduce((n,p,i)=>n+(p.t ? smallWidth(p.t) : p.w)+(i ? parts[i-1].gap : 0),0);
+      const at = width && hudPack.reserve('attract-ping','tr',(width+1)*hud.unit,(badgeHeight+1)*hud.unit);
+      if (at) {
+        const worldOnly = projector.worldOnly;
+        projector.worldOnly = false;
+        const ping = model(p=>paintClock(p,at.x-W/2,H/2-at.y,true,parts));
+        projector.overlay(ping,W,H);
+        projector.worldOnly = worldOnly;
+      }
+    }
     if (joinPatch && guestFooter) haveJoinPatch = layoutJoinPatch(W,H);
+    if (guestLive && !xr && ((showPair && haveJoinPatch && !bare) || tvWall))
+      liveSign = guestLiveSign(hudPack,W,H,guestLive);
     if (tvWall && !xr) drawStreamWall();
-    if (guestLive && showPair && haveJoinPatch && !bare) liveSign = guestLiveSign(hudPack,W,H,guestLive);
+    if (liveSign) {
+      const worldOnly = projector.worldOnly;
+      projector.worldOnly = false;
+      projector.overlay(liveSign,W,H);
+      projector.worldOnly = worldOnly;
+    }
     if (!titleSign) guestSign = null;
     chalkBox = undefined;
     if (heldChalk && !bare && !radial && !xr) {
@@ -10808,12 +10827,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     };
     drawHud3();
-    function paintClock({ rect: worldRect, small }, pen, rowTop, shadow = true) {
+    function paintClock({ rect: worldRect, small }, pen, rowTop, shadow = true, parts = clockFace.line) {
       const rect = flip(worldRect), { unit } = hud;
       const centeredTop = height => rowTop - Math.round((badgeHeight-height)/2)*unit;
       const top = centeredTop(7)-unit; // MatrixChunky8 capitals extend one pixel above their origin.
 
-      for (const part of clockFace.line) {
+      for (const part of parts) {
         if (part.t) {
           const cx = pen + (smallWidth(part.t) / 2) * unit;
           if (shadow) small(part.t, cx + unit, top - unit, 0.000002, unit, INK);
@@ -10887,7 +10906,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     const drawHud4 = () => {
-    if (statusPane?.mesh) labelOverlay(statusPane.mesh, W, H);
+    if (statusPane?.mesh && !attractPing) labelOverlay(statusPane.mesh, W, H);
     const flowerHud = inFlower || (flower && flowerStage(flower)==='down' && atFlower(me));
     flowerCard = flowerHud ? schemeText.flowerObjective(flower) :
       flowerOffer && !flower && !offline && schemeText.flowerCollection(flowerProgress);
@@ -11012,7 +11031,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.overlay(steam.mesh,W,H);
       }
       if (playHint) projector.overlay(playHint,W,H);
-      if (liveSign) projector.overlay(liveSign,W,H);
       if (titleSign) titleSign(projector, now, reducedMotion?.matches, titleInput);
       else if (haveJoinPatch) {
         const fuzz = inviteMesh.backing; // (a few frames of the label's static, in turn: hud.mjs labelFuzz)

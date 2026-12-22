@@ -1,6 +1,6 @@
 import { ChatScroll } from './chat-scroll.mjs';
 import { tiktokPanel } from './tiktok-ui.mjs';
-import { streamWall } from './stream-wall.mjs';
+import { streamWall, wallCounts } from './stream-wall.mjs';
 import { liveChannels } from './live-channels.mjs';
 import { createGibShop } from './gib-t.mjs';
 import { warning as swimWarning } from './midlife.mjs';
@@ -1265,7 +1265,7 @@ let tvEye = null;
 // the show's public chat and counts (stream-wall.mjs). The socket asked, and
 // the socket that said yes: only a yes draws the wall.
 const wall = streamWall();
-let wallAsked = null, wallTold = null;
+let wallAsked = null, wallTold = null, countsAsked = null, signCounts = null;
 let beyond = new Map(), drones = new Map(), myEye = null, droneView = false; // droneView: looking on, from behind your own drone
 // The eye a little behind and above your own drone, along the way it looks.
 let droneBoom = 1.6;
@@ -3633,10 +3633,10 @@ const send = (data) => {
   }
   return false;
 };
-// Both the guest title and the broadcast invitation use the room's signed
-// camera. The operator's private status and audience counts stay separate.
-const publicLive = (now = performance.now()) => room === STAGE && ws?.readyState === WebSocket.OPEN &&
-  tvEye && now - tvEye.at < 1200 ? liveChannels(tvEye.platforms) : null;
+// The sign combines the signed camera with the station's public readings.
+const publicLive = (now = performance.now()) => room === STAGE && ws?.readyState === WebSocket.OPEN
+  ? liveChannels(tvEye && now-tvEye.at<1200 ? tvEye.platforms : null,
+      countsAsked===ws || wallTold===ws ? signCounts : null) : null;
 // Existing camera overlays have 160 pixels beside the QR margin. Use the
 // compact marks if the four channel names would hide the entire sign.
 if (globalThis.liveBadge) globalThis.raxLiveSign = (width = 160) => {
@@ -4925,6 +4925,7 @@ function connect(adopt = null) {
     if (data.type === 'tv-status') return broadcast.receive(data);
     if (data.type === 'stream-audience') {
       // The room says yes with the counts, and again whenever they change.
+      if (wallAsked === ws || countsAsked === ws) signCounts = wallCounts(data.studio);
       if (wallAsked === ws) { wallTold = ws; wall.audience(data.studio); }
       broadcast.audience(data.studio);
       return;
@@ -9955,6 +9956,13 @@ function step(now, xr) {
       wall.clear();
     }
   }
+  const countsWs = connected && !wallWs && room === STAGE && seat < 0 &&
+    (globalThis.liveBadge || (guestPair && !selfMember?.signedIn && !guestPair.userCode && !guestPair.checking)) ? ws : null;
+  if (countsAsked !== countsWs) {
+    if (countsAsked === ws) send({type:'stream-counts',on:false});
+    countsAsked = countsWs && send({type:'stream-counts',on:true}) ? countsWs : null;
+    signCounts = null;
+  }
   const mirrorSeat = bowlGuest ? -1 : ownMirror >= 0 ? ownMirror : ghostOf;
   // The TikTok operator installs its subject picker and mirror cuts above.
   // Override both during a wrist shot, including the spatial audio subject.
@@ -11486,11 +11494,12 @@ function step(now, xr) {
       return readPair ? pairVoice.read(letters, guestPair.until, now, ff1Player && tvWindow(), localSeat) : -1;
     },
     tvMode: tvMode(),
+    attractPing: ff1Player && !!attract,
     tvWall: wallTold && wallTold === ws && wallAsked === ws ? wall.read(chatLog, now, tvEye && now - tvEye.at < 1200 ? tvEye.platforms : null) : null,
     titleInput: attract ? null : titleInput,
     guestLogin: !attract && bowlGuest && !selfMember?.handle && !globalThis.liveSubjectSeat && tvMode() ? 'title' : null,
     guestStart: !attract && canStartGuest(),
-    guestLive: guestPair && !selfMember?.signedIn && !attract && !typing() && !steamQR &&
+    guestLive: guestPair && !selfMember?.signedIn && !typing() && !steamQR &&
       !guestPair.checking && !guestPair.userCode && !guestPair.needsHandle ? publicLive(now) : null,
     guestHint: guestControls() ? guestViewHint(pointerSource, watchingPaint && !!guestPair?.url) : null,
     mirrorHint: ownMirror >= 0 && useMirror && !typing() && !radial.open && !deckOut() && !dock &&
