@@ -10,9 +10,17 @@ function moveControl(input,stickless) {
   return input === 'keys' ? '{w}{a}{s}{d}' : stickless ? '[DV] / [L] / [R]' : '[LS]';
 }
 
-export function movementHints(p, input, {still, learning, tried = {}, equipped, locked, touchScheme, stickless} = {}) {
+export function movementHints(p, input, {still, learning, tried = {}, equipped, locked, touchScheme, stickless, campfire} = {}) {
   if (!p?.alive || p.obbyGrip || p.bike || p.boat || p.balloon || p.seaTicks || p.frozen || p.limp || p.skyEntry) return [];
   const pad = input === 'pad';
+  if (campfire && p.onGround && p.obbyRide) {
+    if (campfire.summitAt!=null) return [];
+    if (!p.fireLift) return ['Passenger on pad '+p.obbyRide[0]];
+    const goal=p.fireLift.n+1;
+    if (campfire.lifts?.[goal] && p.fireLift.along===1) return ['Waiting for pad '+goal];
+    const steer=input==='touch' ? touchScheme==='tap' ? 'Hold to' : 'Drag to' : moveControl(input,stickless);
+    return [steer+' steer to pad '+goal];
+  }
   if (input === 'touch') return still && touchScheme === 'tap' ? ['tap to move'] : [];
   if (!pad && input !== 'keys') return [];
   const move = moveControl(input,stickless);
@@ -22,6 +30,7 @@ export function movementHints(p, input, {still, learning, tried = {}, equipped, 
       lines.push(pad ? 'hold [LB] wrist' : 'hold {r} wrist');
     return lines;
   }
+  if (campfire) return [move+' move'];
   if (!learning || !p.onGround || p.swimming || p.sitting || p.prone) return [];
   if (!tried.jump) return [pad ? '[A] jump' : '{space} jump'];
   if (!tried.duck && (!pad || !locked)) return [pad ? '[B] duck' : '{shift} duck'];
@@ -31,7 +40,7 @@ export function movementHints(p, input, {still, learning, tried = {}, equipped, 
 // Show the next gesture above the touch row. An ordinary tap is much
 // shorter than the time needed to read the next move.
 export function touchTricks(p, action) {
-  if (!p?.alive || p.sitting || p.seaTicks || p.swimming || p.frozen || p.boat ||
+  if (!p?.alive || p.fireLift || p.sitting || p.seaTicks || p.swimming || p.frozen || p.boat ||
       p.balloon || p.skyEntry || p.trampoline || p.trampolineBeat || p.obbyGrip) return [];
   if (p.monowheel?.type === 'skateboard')
     return p.onGround && (action === 'duck' || action === 'ollie') ? ['Hold Duck for a higher ollie'] : [];
@@ -50,7 +59,7 @@ export function touchTricks(p, action) {
 }
 
 export function trickHints(p, input, touchScheme, locked, wall = true, stickless = false) {
-  if (!p?.alive || p.sitting || p.obbyGrip) return [];
+  if (!p?.alive || p.fireLift || p.sitting || p.obbyGrip) return [];
   const pad = input === 'pad', keys = input === 'keys';
   if (p.monowheel?.type === 'skateboard') {
     const ride = p.monowheel;

@@ -421,14 +421,14 @@ test('long names and chains clear both number columns and the clock at every den
   }
 });
 
-test('the centred score follows a spectator’s climber or the latest voice, including a guided hop',async()=>{
+test('the centred score follows a spectator’s climber or the latest voice on a Campfire lift',async()=>{
   const {obbySinger}=await import('../scheme-line.mjs');
   const {drawKaraoke}=await import('../scheme-scroll.mjs');
   const {fireLetters}=await import('../fire-lettering.mjs');
   const {campfire}=await import('../stone-glyphs.mjs');
   assert.equal(fireLetters.length,campfire.length);
   for (const [i,[word]] of campfire.entries()) {
-    const run={song:'fire',steps:[[2,1,10],[5,i+1,null,1,[30,6,0,0,0]]]};
+    const run={song:'fire',steps:[[2,1,10],[5,i+1,30]]};
     assert.equal(obbySinger(run,2),2);
     assert.equal(obbySinger(run),5);
     const card=obbyObjective(run,5,{alive:true},42);

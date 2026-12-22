@@ -79,6 +79,16 @@ export function padPoint(pad,x,z) {
   return [u*c+v*s,v*c-u*s];
 }
 
+// Undo the previous tilt and heading, then project the same local
+// contact onto the new face. Body physics and planted shoes share this.
+export function padOffset(ride,pad,x,z) {
+  const [,,,roll=0,pitch=0,,,yaw=pad.yaw || 0]=ride;
+  const c=Math.cos(yaw), s=Math.sin(yaw);
+  const u=(x*c-z*s)/Math.cos(roll);
+  const v=(z*c+x*s-u*Math.sin(roll)*Math.sin(pitch))/Math.cos(pitch);
+  return padPoint(pad,u,v);
+}
+
 export function padTop(pad,p) {
   return pad.spring ? pad.yMax+pad.sx*(p.x-pad.x)+pad.sz*(p.z-pad.z) : pad.yMax;
 }

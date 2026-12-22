@@ -4,11 +4,36 @@ import { browserModules } from '../browser-modules.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { move, spawn, CFG, HZ, STEP_GRIP, GRIP, gripped, strode } from '../world.mjs';
+import { padPoint } from '../obby-shapes.mjs';
 import { WALK } from '../bowl-walk.mjs';
 import { BOWL_LIP } from '../skate-bowl.mjs';
 import { edgeIdle, edgeArm } from '../gait.mjs';
 import { pmove, newState } from '../../system/public/aesthetic.computer/lib/pmove.mjs';
 import { newRig, stepRig, idleHands, fidgetArm, stepVitals, treadOf, standOf, stepOf, stanceOf, dutyOf, LEG } from '../gait.mjs';
+
+test('both feet ride a turning Campfire pad without a running cycle or footsteps',()=>{
+  const p={alive:true,onGround:true,x:0,z:0,y:CFG.eyeHeight,yaw:0};
+  const rig=newRig(p,0);
+  for (let i=0;i<=150;i++) {
+    const now=i*1000/60, yaw=i*.012, floor=Math.sin(yaw)*5;
+    const roll=.08*Math.sin(yaw), pitch=.06*Math.sin(2*yaw);
+    Object.assign(p,{x:i*.18,z:Math.sin(yaw)*7,yaw:yaw*180/Math.PI,y:floor+CFG.eyeHeight});
+    p.obbyRide=[8,0,floor,roll,pitch,p.x,p.z,yaw];
+    stepRig(rig,p,now);
+    const {legs}=standOf(rig,p,floor,now);
+    assert.ok(!rig.gait.moving && !rig.gait.strike && rig.amp<1e-8);
+    for (const [j,leg] of legs.entries()) {
+      const side=j ? -.125 : .125, [dx,dz]=padPoint({yaw,roll,pitch},side,0);
+      assert.ok(leg.down);
+      assert.ok(Math.hypot(leg.ankle[0]-p.x-dx,leg.ankle[2]-p.z-dz)<1e-6);
+      assert.ok(Math.abs(leg.ankle[1]-floor-.075-side*Math.sin(roll)*Math.cos(pitch))<1e-6);
+    }
+  }
+  p.x+=.15;
+  stepRig(rig,p,2550);
+  standOf(rig,p,p.y-CFG.eyeHeight,2550);
+  assert.ok(rig.gait.moving,'a real step across the pad still moves the legs');
+});
 
 const N = (n, c) => Array.from({ length: n }, (_, i) => (typeof c === 'function' ? c(i) : c));
 const SCENES = {

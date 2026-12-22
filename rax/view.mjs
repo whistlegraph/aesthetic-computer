@@ -48,7 +48,7 @@ import * as initialEffects from './raxball-effects.mjs';
 import { createDomeDisplay, domeCameraKey } from './raxball-display.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { drawTorch } from './torch.mjs';
-import { FIRE_BUTTON, OBBY_BUTTON, OBBY_IDLE_SECONDS, stonesFor, wingDrop, obbyResetSeconds, stoneBox } from './obby.mjs';
+import { FIRE_BUTTON, OBBY_BUTTON, OBBY_IDLE_SECONDS, stonesFor, nextFirePad, fireRole, wingDrop, obbyResetSeconds, stoneBox } from './obby.mjs';
 import { GRIP, gripPose } from './obby-grip.mjs';
 import { fireSocket, obbySocket, obbyStones } from './obby-stones.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
@@ -5133,6 +5133,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // (2026-12-03, @jeffrey: "there is still skipping on the camera while falling". The new place was told by how far the camera trailed, over four metres, and a fall off the roof trails that far from about 35 m down: the camera was put back on the body, trailed off again, and was put back, a 4 m jump every fifth frame to the street. Now the body's own step tells a new place, and the trail is held to CAM_TRAIL metres, so a fast fall carries the camera that far behind it, smoothly.)
       if (third) {
         const CAM_TRAIL = 3;
+        // Trail a rider's steps, leaving the motion of the deck out of the camera spring.
+        const ride=me.obbyRide;
+        if (ride?.[5]!=null && ride[0]===camFrom?.deck?.[0]) {
+          for (const [axis,i] of [['x',5],['y',2],['z',6]]) {
+            const d=ride[i]-camFrom.deck[i];
+            camFrom[axis]+=d;
+            camFrom.body[axis]+=d;
+          }
+        }
         if (!camFrom?.body || Math.hypot(camFrom.body.x - origin.x, camFrom.body.y - origin.y, camFrom.body.z - origin.z) > 8) camFrom = { ...origin };
         else {
           // (It trails by the body's speed over eleven whatever the frame took: the body is followed along the step it made in the frame, not from where it ended. Followed from the end, a run trailed 0.83 m at sixty frames a second and 0.68 m over a frame three times as long, so each slow frame pulled the camera 5 cm up on the body. 2026-12-06.)
@@ -5142,6 +5151,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (trail > CAM_TRAIL) for (const a of ['x', 'y', 'z']) camFrom[a] = origin[a] + (camFrom[a] - origin[a]) * (CAM_TRAIL / trail);
         }
         camFrom.body = { x: origin.x, y: origin.y, z: origin.z };
+        camFrom.deck=ride;
       } else camFrom = null;
       if (!third) boomWasThird = false;
       if (third) {
@@ -5523,7 +5533,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const offshore = ship && !xr && (orbit>0 || (camera && !camera.liveFollow && freeLook))
       ? clamp((Math.hypot(eye.x,eye.z)-WALK.outer)/12,0,1) * deckHeld : 0;
     // The rider is already positioned on the sea. Level the lens only.
-    ridingFire = course && !xr && !camera && obby?.song==='fire' && (me?.fireHop || me?.obbyRide || me?.obbyGrip)
+    ridingFire = course && !xr && !camera && obby?.song==='fire' && (me?.obbyRide || me?.obbyGrip)
       ? clamp((Math.hypot(me.x,me.z)-WALK.outer)/35,0,1) : 0;
     let balance=0;
     if (offshore) {
@@ -5919,7 +5929,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const drawSetup5 = () => {
     showShop = display => gibShop?.show(display, {
         W, H, pixelScale, unit:hud.unit, pointerBox,
-        foot:input==='touch' && H>W ? H-Math.min(H,...touchButtons.filter(b=>b.code==='Space').map(b=>b.y*pixel))+2 : 0,
+        foot:input==='touch' && H>W ? H-Math.min(H,...touchButtons.filter(b=>b.code==='Space' || b.name==='duck').map(b=>b.y*pixel))+2 : 0,
         bops:bops[seat] || 0, pop:!!me.pop, trial:!!self?.trial,
         safeX:Math.min(Math.floor(W/5),Math.max(hud.safeX,nameInset)),
         safeY:Math.min(Math.floor(H/5),Math.max(hud.safeY+(roomKey===GIB_ROOM?13*hud.unit:0),footInset)),
@@ -6478,7 +6488,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 const reach=Math.min(1.12,1.13*radius/at.depth);
                 const push=.64*level*Math.min(1,7/at.depth);
                 if (push>.04) warbleSeen.push([at.x,at.y,reach,push]);
-              } : null, items?.find(it=>it.loot==='obby' && it.popAt!=null)?.popAt, volumes, available);
+              } : null, items?.find(it=>it.loot==='obby' && it.popAt!=null)?.popAt, volumes, available,
+              !replaying && nextFirePad(obby,seat,me)?.n);
           }
         }
         if (tileView) projector.draw(tileMesh,0,0,0,0,0,1,0);
@@ -9206,7 +9217,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       const still = now - movedAt > STILL_MS;
       const learning = now - (seatedAt ?? now) < INTRO_MS;
-      const footLines = movementHints(me, input, { still, learning, tried, equipped:equipped && !me?.paxPull, locked:lockedOn,
+      const campfire=obby?.song==='fire' && (me?.obbyRide || nextFirePad(obby,seat,me)) && obby;
+      const footLines = movementHints(me, input, { still, learning, tried, campfire, equipped:equipped && !me?.paxPull, locked:lockedOn,
         touchScheme:touch?.scheme, stickless:!!PROFILES[padLayoutShown()] });
       if (trial && !self?.signedIn && tvMode && input === 'pad' && learning && footLines.length && !debugHold)
         footLines.push('hold [BACK] + [START] title');
@@ -9321,7 +9333,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           !returnToKeys && !chalkMode && !crib && !screenCursor && !held.context?.panel && !wallCode && !building) {
         // 🏃 (The triple jump's standing tip, 'run, jump each landing', is no longer always there: a run on the ground opens it for RUN_TIP_MS, three times a visit and not twice in twenty seconds, after the first line has gone. The tricks that answer what the body is doing now stay as they are.)
         if (Math.hypot(me.vx || 0, me.vz || 0) > 2 && me.onGround !== false && runTips < 3 && now - runTipAt > 20000 && seatedAt !== null && now - seatedAt > INTRO_MS) { runTipAt = now; runTips++; }
-        const hints = focusedBowl || race?.mine ? [] : trickHints(me, input, touch?.scheme, lockedOn, besideWall(me), !!PROFILES[padLayoutShown()]).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
+        const hints = focusedBowl || race?.mine || campfire ? [] : trickHints(me, input, touch?.scheme, lockedOn, besideWall(me), !!PROFILES[padLayoutShown()]).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
         if (focusedBowl && race && !race.mine && !race.near && !me.pole && !me.skyEntry &&
             !me.seaTicks && input!=='touch' && seatedAt!=null && now-seatedAt<16000)
           hints.push((input==='pad' ? '[Y]' : '{Y}')+' build');
@@ -9340,7 +9352,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         !scheme?.legend && !debugHold && !densityHeld && !chalkMode;
       const captions = heldControlHints(recentControls, now, input,
         input === 'pad' ? held.logical || [] : held.keys || [],
-        showHeld ? { ...held.context, car } : null);
+        showHeld ? { ...held.context, car, campfire:fireRole(obby,me) } : null);
       if (captions.length) {
         const mouseShortcut = returnToKeys ? rows.shift() : null;
         for (const row of captions.slice(-5)) {
@@ -10628,7 +10640,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const touchAction = touchButtons.find(b => b.held)?.name ??
       (lastButton && now - lastButton.at < 3000 ? lastButton.name : null);
     const tips = !bare && !watchOnly && !mirrored && !replaying && !radial && !scheme?.flat &&
-      !focusedBowl && touchButtons.some(b => b.name === 'duck') ? touchTricks(me, touchAction) : [];
+      !focusedBowl && !fireRole(obby,me) && touchButtons.some(b => b.name === 'duck') ? touchTricks(me, touchAction) : [];
     if (tips.length) {
       const { unit } = hud, first = touchButtons[0];
       const wide = Math.max(...tips.map(smallWidth)) * unit;
@@ -14097,8 +14109,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (hit?.mark?.length) projector.overlay(hit.mark,W,H);
       if (hit) hudOverlay('rocket-hit',hit.label,W,H,false,{avoid:[...nameBounds,...markerObstacles]});
     }
-    const pointers = raxball && objective?.name === 'RAX BALL' ? raxball :
-      me?.alive && !replaying && !fallingNow && combatGuide(me,seat,hatchesOpen,items,heads,gunEquipped,flowerParts,duel,players,availableBay);
+    const pointers = (!replaying && objective?.pointers) || (raxball && objective?.name === 'RAX BALL' ? raxball :
+      me?.alive && !replaying && !fallingNow && combatGuide(me,seat,hatchesOpen,items,heads,gunEquipped,flowerParts,duel,players,availableBay));
     if (pointers && !bare && !xr && !scanning &&
         !daylight && !prompt?.open && !chat?.open && !wristOpen && !radial && !deckIn) {
       const {mesh,spots} = ballEffects.matchPointers(pointers,projector,players,seat,W,H,hud,hudPack,

@@ -145,6 +145,7 @@ async function pressStone(app,browser,climbRoute) {
     const pad = {id:'Xbox Controller', connected:true, index:0, mapping:'standard',
       buttons:Array.from({length:17},()=>({pressed:false,value:0})), axes:[0,0,0,0]};
     Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});
+    window.steer=down=>{pad.axes[1]=down ? -1 : 0;};
     window.pressTrigger = async () => {
       pad.buttons[7]={pressed:true,value:1};
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
@@ -152,7 +153,7 @@ async function pressStone(app,browser,climbRoute) {
     };
   });
   const place = ({x,y,z},who=seat) => Object.assign(match.seats[who].player, {x,z,y:y+CFG.eyeHeight,
-    vx:0,vy:0,vz:0,onGround:true,skyEntry:false,obbyRide:undefined});
+    vx:0,vy:0,vz:0,onGround:true,skyEntry:false,obbyRide:undefined,fireLift:undefined});
   const press = async () => {
     const {width,height} = actor.viewportSize();
     if (touch) return actor.touchscreen.tap(width/2,height/2);
@@ -552,6 +553,10 @@ async function pressStone(app,browser,climbRoute) {
   }
   const fireYaw=FIRE_BUTTON.bearing*180/Math.PI;
   const beach={x:10.05*Math.sin(FIRE_BUTTON.bearing),z:10.05*Math.cos(FIRE_BUTTON.bearing),y:0};
+  // The Shift chords for the film clock can also trigger Duck's triple
+  // tap. Start this course on our feet.
+  const player=match.seats[seat].player;
+  for (const k of ['prone','proneT','limp','layout','layoutT','postureWindow']) delete player[k];
   place(beach);
   await actor.waitForFunction(({x,z})=>Math.hypot(raxDebug().player.x-x,raxDebug().player.z-z)<.5,beach);
   await actor.evaluate(yaw=>raxLook({yaw,pitch:-12}),fireYaw);
@@ -573,6 +578,51 @@ async function pressStone(app,browser,climbRoute) {
     await page.waitForFunction(()=>raxDebug().obby?.song==='fire' && raxSfx.obbySpeakers.song==='fire' &&
       raxSfx.obbySpeakers.notes.length===32);
   const fire=match.obby, end=stonesFor(fire).at(-1);
+  const guide=id=>document.querySelector('#game').raxStats.hudRegions.some(r=>r.id===id);
+  const lookAt=async (stone,turn=0)=>{
+    const at=stoneAt(stone,fire,match.tick), p=match.seats[seat].player;
+    await actor.evaluate(yaw=>raxLook({yaw,pitch:-15}),Math.atan2(at.x-p.x,at.z-p.z)*180/Math.PI+turn);
+  };
+  const finger=touch && await actor.context().newCDPSession(actor);
+  const steer=async down=>{
+    if (finger) {
+      const drag=(type,y)=>finger.send('Input.dispatchTouchEvent',{type,touchPoints:y ? [{x:56,y}] : []});
+      if (!down) return drag('touchEnd');
+      await drag('touchStart',350);
+      return drag('touchMove',290);
+    }
+    if (process.env.OBBY_INPUT==='pad') return actor.evaluate(down=>window.steer(down),down);
+    return actor.keyboard[down?'down':'up']('KeyW');
+  };
+  const steerTo=async n=>{
+    await steer(true);
+    try {
+      await actor.waitForFunction(([who,k])=>raxDebug().obby?.steps.some(([i,n,t])=>i===who && n===k && t!=null),
+        [seat,n],{timeout:8000});
+    } catch (cause) {
+      const {player,yaw,pitch,heldControls,obby}=await actor.evaluate(()=>raxDebug());
+      throw Error('Steering to '+n+' '+JSON.stringify({player,yaw,pitch,heldControls,obby,room:match.snapshot().obby}),{cause});
+    } finally { await steer(false); }
+  };
+  await lookAt(stonesFor(fire)[0]);
+  await actor.waitForFunction(guide,'campfire-pad');
+  await steerTo(1);
+  for (const page of [actor,viewer])
+    await page.waitForFunction(who=>raxDebug().obby?.lifts?.[1]?.pilot===who,seat);
+  await lookAt(stonesFor(fire)[1],160);
+  await actor.waitForFunction(guide,'campfire-pad-edge');
+  if (touch) {
+    const brake=await actor.evaluate(()=>raxDebug().touchButtons.find(b=>b.name==='brake'));
+    assert.ok(brake);
+    await actor.touchscreen.tap(brake.x+brake.w/2,brake.y+brake.h/2);
+  } else await actor.keyboard.press('Space');
+  await actor.waitForTimeout(1000);
+  assert.equal(match.seats[seat].player.obbyRide[0],1);
+  await lookAt(stonesFor(fire)[1]);
+  await actor.waitForFunction(guide,'campfire-pad');
+  await shot('steer');
+  await steerTo(2);
+  await viewer.waitForFunction(who=>raxDebug().obby?.lifts?.[2]?.pilot===who,seat);
   await actor.waitForFunction(start=>raxDebug().tick>start+420,fire.startedAt);
   // Freeze the deck at the test clock while placing the last foot.
   const at=stoneAt(end,fire,match.tick), prev=stoneAt(stonesFor(fire).at(-2),fire,match.tick);
@@ -580,8 +630,15 @@ async function pressStone(app,browser,climbRoute) {
   await actor.waitForFunction(seat=>raxDebug().obby?.steps.some(([i,n,t])=>i===seat && n===31 && t!=null),seat);
   await actor.evaluate(yaw=>raxLook({yaw,pitch:-6}),Math.atan2(at.x-prev.x,at.z-prev.z)*180/Math.PI);
   await shot('approach-fire');
-  await actor.keyboard.press('Space');
+  await actor.waitForFunction(guide,'campfire-pad');
+  await steerTo(32);
   for (const page of [actor,viewer]) await page.waitForFunction(i=>window.torch?.holder===i,seat,{timeout:8000});
+  assert.equal(await actor.evaluate(guide,'campfire-pad'),false);
+  if (touch) {
+    const buttons=await actor.evaluate(()=>raxDebug().touchButtons.map(b=>b.name));
+    assert.ok(buttons.includes('drop'));
+    assert.ok(!buttons.some(name=>['jump','brake','duck'].includes(name)));
+  }
   await shot('torch');
   await actor.waitForFunction(()=>Math.hypot(raxDebug().player.x,raxDebug().player.z)<8,null,{timeout:16000});
   assert.equal(match.held(seat).kind,'torch');

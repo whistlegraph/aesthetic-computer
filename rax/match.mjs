@@ -1143,7 +1143,7 @@ export class Match {
       if (p.bike) { p.bike = false; delete p.monowheel; clearBikeTricks(p); }
       if (p.boat) { delete p.boat; p.swimming = true; }
       if (p.wings !== undefined) { delete p.wings; endWings(p); }
-      for (const key of ['bell','phones','loud','obbyRide','obbyGrip','fireHop','punchL','punchR','kickTick','raxRadio','paxPull','tabFit'])
+      for (const key of ['bell','phones','loud','obbyRide','obbyGrip','fireLift','punchL','punchR','kickTick','raxRadio','paxPull','tabFit'])
         delete p[key];
       for (const key of ['skimId','skimCooldown','autoFire','trainingResult','flowerStowed','bopRest'])
         delete s[key];

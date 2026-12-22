@@ -1,5 +1,5 @@
 import { takeoffCards, hzOf } from './device.mjs';
-import { stonesFor, heldPads, padHz, padVolume, speakerDepth, soundingRun, voiceAt } from './obby.mjs';
+import { stonesFor, heldPads, padHz, padVolume, speakerDepth, stoneAt } from './obby.mjs';
 import { ObbySpeakers, harmonyTime } from './obby-speakers.mjs';
 import { FlowerMusic } from './flower-music.mjs';
 import { CALL_SECONDS, ROCKET_CALLS } from './rocket-calls.mjs';
@@ -71,7 +71,7 @@ export function edgeProximity(roof, x, z) {
 const YELP_SPEED = 17;
 // Zero starts the voice at the lip. At splashdown waterCry takes over.
 export function fallDepth(p, drop, ship = false) {
-  if (!p?.alive || p.fireHop) return null;
+  if (!p?.alive) return null;
   if (ship && p.seaTicks) return sinkPhase(p) || null;
   if (p.swimming) return null;
   if (!ship) return p.y < -2.6 && p.vy < -8 ? unit(-p.y / drop) : null;
@@ -1292,7 +1292,7 @@ export class Sfx {
       const p = players[i];
       if (i === ownSeat || !p?.alive) { was.delete(i); continue; }
       const prev = was.get(i);
-      const phase = p.fireHop || p.swimming || p.bike ? 'other' : p.onGround || p.boat ? 'ground' :
+      const phase = p.swimming || p.bike ? 'other' : p.onGround || p.boat ? 'ground' :
         p.airJump === false ? 'double' : 'air';
       if (prev && phase === 'double' && prev !== phase) this.doubleJump({ x: p.x, y: p.y, z: p.z });
       else if (prev === 'ground' && phase === 'air' && p.vy > 4) this.hop({ x: p.x, y: p.y, z: p.z });
@@ -3232,12 +3232,11 @@ export class Sfx {
 // Keep the synth while the bank loads or all sample voices are in use.
 // A singing stone needs no second tone.
 export function obbyTones(run,tick,speakers) {
-  run=soundingRun(run);
   const sources = [];
   for (const n of heldPads(run).keys()) {
     if (speakers?.holding(n)) continue;
     const stone = stonesFor(run)[n-1];
-    const place=voiceAt(stone,run,tick), {x,y,z}=place;
+    const place=stoneAt(stone,run,tick), {x,y,z}=place;
     const level=padVolume(run,n)*(1-.58*speakerDepth(place));
     sources.push({key:'pad:'+n, kind:'pad', x,y,z,
       wave:stone.heat>.5 ? 'triangle' : 'sine',

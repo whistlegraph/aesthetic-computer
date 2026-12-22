@@ -4,7 +4,7 @@ import { model, smallGlyphs, smallWidth, tint } from './paint.mjs';
 import { fireLetters } from './fire-lettering.mjs';
 import { fireHeading } from './obby-shapes.mjs';
 import { drawTorch } from './torch.mjs';
-import { FIRE_BUTTON, OBBY_BUTTON, stonesFor, POOL_SPIKES, buttonDepth, heldPads, soundingRun, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
+import { FIRE_BUTTON, OBBY_BUTTON, stonesFor, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
 import { band, stonePlane, stonePlug, STONE_INK } from './stone-plug.mjs';
 import { stoneSign } from './neon.mjs';
 import { keyOf } from './texture-keys.mjs';
@@ -305,7 +305,7 @@ function keyLight(stone,fire) {
   return {lit,rays,spill,cones:[]};
 }
 
-const pinkLight=[1,.14,.54], amberLight=[1,.54,.17], warmWhite=[1,.89,.68];
+const dockLight=[.04,1,.77], pinkLight=[1,.14,.54], amberLight=[1,.54,.17], warmWhite=[1,.89,.68];
 function padLight(volumes,stone,face,pose,frame,down,level) {
   const {eye}=volumes.camera;
   const color=face.fire ? amberLight : pinkLight;
@@ -526,17 +526,24 @@ export function obbyStones(texture,song='imab') {
   const north=song==='fire' ? firePlug : butterflyPlug;
   const plain=north.plug(texture);
   let render;
-  return (draw,run,tick,still,lights,speakers,pressure,popAt,volumes,enabled=true)=>{
+  return (draw,run,tick,still,lights,speakers,pressure,popAt,volumes,enabled=true,goal)=>{
     if (!enabled) return draw(plain,0,0,0);
     render ??= course(texture,song,north);
-    return render(draw,run,tick,still,lights,speakers,pressure,popAt,volumes);
+    return render(draw,run,tick,still,lights,speakers,pressure,popAt,volumes,goal);
   };
 }
 
-const guide=model(({quad})=>{
-  for (const side of [-1,1])
-    quad([0,.07,1.25],[side*.35,.07,.94],[side*.35,.07,.78],[0,.07,1.05],[paper,ember,ember,paper]);
-});
+// The destination wears the same mint as its scheme pointers. Trace the
+// cut edge on top and underneath so a higher berth reads from below too.
+function dockingLight(stone) {
+  return model(({quad})=>{
+    const ring=(s,y)=>rim(stone,s,y);
+    band(quad,ring(.87,.016),ring(.93,.028),[0x095056,0x095056,mint,mint]);
+    band(quad,ring(.93,.028),ring(1.025,.028),[mint,mint,0xffffff,0xffffff]);
+    band(quad,ring(1.025,.028),ring(1.025,-.23),[0xffffff,0xffffff,0x16e4c9,0x16e4c9]);
+    band(quad,ring(1.025,-.23),ring(.92,-.43),[0x16e4c9,0x16e4c9,0x082137,0x082137]);
+  });
+}
 
 function course(texture,song,north) {
   const stones=stonesFor({song}), score=obbyScore(song), fire=song==='fire';
@@ -547,7 +554,7 @@ function course(texture,song,north) {
   const faces=stones.map((stone,i)=>stoneFace(stone,i,stones,score,fire));
   const strokes=padStrokes();
   let bed,wall;
-  return (draw,run,tick,still,lights,speakers,pressure,popAt,volumes) => {
+  return (draw,run,tick,still,lights,speakers,pressure,popAt,volumes,goal) => {
     if (!run || popAt!=null) {
       if (wall) { strokes(null,tick); wall=null; }
       if (popAt!=null) return drawHatch(draw,tick-popAt,still);
@@ -556,8 +563,7 @@ function course(texture,song,north) {
     const held=heldPads(run,players), visited=visitedPads(run);
     if (wall?.visited!==visited || players.some((bits,i)=>bits!==wall.players[i]))
       wall={visited,players:players.slice(),mesh:north.plug(texture,m=>scoreMap(m,visited,players,stones,score.paths,fire))};
-    const singing=soundingRun(run);
-    const frames=strokes(singing,tick,singing===run ? held : heldPads(singing),still,speakers);
+    const frames=strokes(run,tick,held,still,speakers);
     north.press((mesh,x,y,z)=>{
       draw(mesh,x,y,z);
       for (const frame of frames.values()) {
@@ -619,9 +625,14 @@ function course(texture,song,north) {
         }
       } else place(face.slab);
 
-      if (fire && !stone.summit && run.summitAt==null) {
-        const next=stoneAt(stones[i+1],run,tick);
-        draw(guide,x,y,z,Math.atan2(next.x-x,next.z-z));
+      if (fire && n===goal && run.summitAt==null) {
+        place(face.dock ??= dockingLight(stone));
+        if (volumes && volumes.quality<2) {
+          const world=lightTransform(x,y,z,yaw,pitch,1,roll);
+          const ring=(face.edge ??= rim(stone,1.02,.03)).map(p=>world(p));
+          for (let j=0;j<ring.length;j++)
+            volumes.line(ring[j],ring[(j+1)%ring.length],.12,dockLight,.65);
+        }
       }
       const frame=frames.get(n);
       if (volumes && !finished) padLight(volumes,stone,face,pose,frame,down,voice?.level ?? 0);

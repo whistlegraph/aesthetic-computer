@@ -1,15 +1,24 @@
 import { HZ } from './world.mjs';
+import { returnLift } from './obby-lift.mjs';
 import { addLoad, gripLoad, landingKick, loadSpring, padLoad } from './obby-spring.mjs';
-import { stonesFor, flightNote, obbyButton, heldPads, padStrength, padImpact, padVolume,
+import { stonesFor, obbyButton, heldPads, padStrength, padImpact, padVolume,
   stoneAt, settledStones, riseTick, RISE_MS } from './obby.mjs';
 
 // Inputs predict only our own foot. The room still owns everyone else's
 // pressure, the walls, the winner and the end of the climb.
-function withFoot(run,seat,{row,n,spring}) {
+function withFoot(run,seat,{row,n,spring,departed}) {
   const steps=run.steps.filter(([i])=>i!==seat);
   if (row) steps.push(row);
-  const springs=spring ? {...run.springs,[n]:spring} : run.springs;
-  return {...run,steps,springs,predicted:seat};
+  let springs=spring ? {...run.springs,[n]:spring} : run.springs;
+  let lifts=run.lifts;
+  // A transfer has no airborne tick. Release the old pad on the same
+  // frame as the next attack, unless another rider is still there.
+  if (departed && !steps.some(([,k,t])=>k===departed.n && t!=null)) {
+    const old=departed.n;
+    lifts={...lifts,[old]:departed};
+    if (springs?.[old]) springs={...springs,[old]:loadSpring(springs[old],departed.back,HZ)};
+  }
+  return {...run,steps,springs,lifts,predicted:seat};
 }
 
 export class PadPlayback {
@@ -40,7 +49,7 @@ export class PadPlayback {
     const n=p.onGround && !p.swimming && !p.skyEntry && p.obbyRide?.[0];
     const prior=run.steps.find(([i])=>i===this.seat);
     if (n && prior?.[1]===n && prior[2]!=null) return;
-    if (!n && (!prior || prior[2]==null && !p.onGround && !prior[4])) return;
+    if (!n && (!prior || prior[2]==null && !p.onGround)) return;
     let row=null, spring;
     const key=n || prior[1], anchor=run.springs?.[key];
     if (n) {
@@ -57,15 +66,6 @@ export class PadPlayback {
     } else {
       if (!p.onGround) {
         row=[this.seat,key,null];
-        if (run.song==='fire' && p.fireHop?.n===key) {
-          row.push(prior[3] ?? 1,flightNote(prior[2] ?? prior[4][0],p.fireHop));
-          if (prior[4]) {
-            // Move the source without queuing another release or loading the spring.
-            if (this.pending?.row?.[4]) this.pending.row=row;
-            this.run=withFoot(run,this.seat,{row});
-            return;
-          }
-        }
       }
       if (anchor && prior[2]!=null) {
         const stone=stonesFor(run)[key-1];
@@ -74,7 +74,9 @@ export class PadPlayback {
         spring=loadSpring(anchor,tick,HZ,load);
       }
     }
-    this.pending={seq,row,n:key,spring};
+    const lift=before.fireLift;
+    const departed=lift && lift.n!==n && lift.n===prior?.[1] ? returnLift(lift,tick) : null;
+    this.pending={seq,row,n:key,spring,departed};
     this.run=withFoot(run,this.seat,this.pending);
     this.sfx.obbySpeakers.sync(this.run,tick);
   }

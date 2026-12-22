@@ -2,7 +2,7 @@ import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { THEME } from './highlight.mjs';
 import { glyphs } from './chunky-font.mjs';
 import { HZ, SCHEME_LEAD, SCHEME_CELEBRATION } from './world.mjs';
-import { atObby, climberPads, visitedPads, stonesFor } from './obby.mjs';
+import { atObby, climberPads, visitedPads, stonesFor, nextFirePad, fireRole, stoneAt, stoneRise } from './obby.mjs';
 import { strokeFrame } from './stone-glyphs.mjs';
 import { raxballBoard } from './raxball-board.mjs';
 import { atRack, duelCount, SABERS, ROCKET_BUTTON } from './raxette.mjs';
@@ -51,28 +51,28 @@ function obbyLeaders(scores,winner,seat,members,stones) {
 export function obbySinger(run,focus) {
   if (run.summitAt!=null) return run.winner;
   let seat, latest=-Infinity;
-  for (const [i,,landed,,flight] of run.steps) {
-    const at=landed ?? flight?.[0];
+  for (const [i,,at] of run.steps) {
     if (i===focus) return i;
     if (at!=null && at>latest) { latest=at; seat=i; }
   }
   return seat;
 }
 
-// The stones are shared, but the score follows the person doing the jump.
+// The stones are shared, but the score follows each player's own contacts.
 export function obbyObjective(run,seat,player,tick=Infinity,still=false,members=[],strokes) {
   if (!run || seat < 0 || !player?.alive) return null;
   const stones=stonesFor(run);
-  const [,n=0,landed,,flight] = run.steps.find(([s])=>s===seat) || [];
+  const [,n=0,landed] = run.steps.find(([s])=>s===seat) || [];
+  const target=nextFirePad(run,seat,player);
   const summit=run.summitAt!=null;
   const won=summit ? run.winner===seat : n===stones.length && run.predicted!==seat;
   if (summit && tick-run.summitAt>=SCHEME_CELEBRATION) return null;
-  if (n ? !stones[n-1] : !won && !player.obbyGrip && !atObby(player,run.song)) return null;
+  if (n ? !stones[n-1] : !won && !target && !player.obbyGrip && !atObby(player,run.song)) return null;
   const scores=climberPads(run), leaders=obbyLeaders(scores,run.winner,seat,members,stones);
   // At the wall follow the room until your first landing. The final
   // card shows the winner's drawing, including any gaps in their route.
   const step=summit ? stones.length : n;
-  const start=summit ? run.steps.find(([,k,t])=>k===step && t!=null)?.[2] : landed ?? flight?.[0];
+  const start=summit ? run.steps.find(([,k,t])=>k===step && t!=null)?.[2] : landed;
   const marks=scores.get(summit ? run.winner : seat) ?? visitedPads(run);
   // A lift reveals your saved gold mark, even if another rider is
   // still drawing on the same stone.
@@ -80,10 +80,20 @@ export function obbyObjective(run,seat,player,tick=Infinity,still=false,members=
   const active=start!=null ? strokes?.get(step) : null;
   const butterfly=active ?? (step ? strokeFrame(step,start==null ? 0 : (tick-start)/HZ,still,run.song)
     : {i:-1,phase:0,syllable:'',...(run.song && {song:run.song})});
-  return {name:'OBBY', progress:step+'/'+stones.length, count:0, won, butterfly, settled, leaders,
-    syllable:butterfly.syllable || null,
-    action:run.song==='fire' ? (won ? 'Ride home' : summit ? 'Complete' : n ? 'Jump · steer' : 'Reach the fire')
-      : won ? 'Summit' : summit ? 'Complete' : n ? stones[n-1].y.toFixed(1)+' m' : 'Climb the spiral'};
+  let pointers;
+  if (target && Number.isFinite(tick) && stoneRise(run,tick,target.n-1)===1) {
+    const {x,y,z}=stoneAt(target,run,tick);
+    pointers={scheme:'campfire',targets:[{x,y,z,r:target.radius,n:target.n}]};
+  }
+  let action=won ? 'Summit' : summit ? 'Complete' : n ? stones[n-1].y.toFixed(1)+' m' : 'Climb the spiral';
+  if (run.song==='fire') {
+    if (won) action='Ride home';
+    else if (!summit) action=!target ? 'At the fire' : run.lifts?.[target.n] ? 'Wait for pad '+target.n :
+      fireRole(run,player)==='passenger' ? 'Passenger on pad '+n :
+      landed!=null ? 'Steer to pad '+target.n : 'Step on pad '+target.n;
+  }
+  return {name:'OBBY', pointers, progress:step+'/'+stones.length, count:0, won, butterfly, settled, leaders,
+    syllable:butterfly.syllable || null,action};
 }
 
 export function flowerCollection(collection) {

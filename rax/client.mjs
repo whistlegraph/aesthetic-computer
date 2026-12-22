@@ -177,7 +177,7 @@ import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat
 import { atServe, SERVE } from './bowl-soccer.mjs';
 import { BowlPlayback, canPlayFlight, visibleBall } from './raxball-playback.mjs';
 import { trackBall, trackStride } from './raxball-preview.mjs';
-import { atObby, fireRiderAt, obbyWalls, stonesFor, stoneAt, wingPrize, torchPrize, OBBY_BUTTON, FIRE_BUTTON } from './obby.mjs';
+import { atObby, fireRiderAt, fireRole, predictedLifts, obbyWalls, stonesFor, stoneAt, wingPrize, torchPrize, OBBY_BUTTON, FIRE_BUTTON } from './obby.mjs';
 import { PadPlayback } from './obby-playback.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
@@ -1054,7 +1054,8 @@ let matSoundPhase = null;
 function queueJump() {
   // Two taps can arrive before the next physics step. Send each on its own
   // tick and let the predicted takeoff decide whether the second one sounds.
-  if (!jumpPresses && player?.airJump == null && !player?.trampolineBeat && !player?.obbyGrip)
+  if (!jumpPresses && player?.airJump == null && !player?.trampolineBeat && !player?.obbyGrip &&
+      !(player?.obbyRide && snapshot?.obby?.song==='fire'))
     sfx.jump(player?.obbyRide?.[0]);
   const onFoot = player?.onGround && (!player.bike || (bikeQueued && skating())) && !flat();
   jumpPresses = Math.min(jumpPresses + 1, onFoot ? 2 : 1);
@@ -6420,7 +6421,7 @@ function playCaps() {
   if (watchingOwnBody() && !dock) return playButtons({ mirror:true });
   const body = seat >= 0 && player?.alive;
   if (seat >= 0 && !body) return [];
-  return playButtons({ body, skate: skating(), held: body && holding(), face: aimedDisplay(),
+  return playButtons({ body, campfire:fireRole(snapshot?.obby,player), skate: skating(), held: body && holding(), face: aimedDisplay(),
     remote: player?.remote!=null ? (player.rcDrive?'driving':'held') : reachRemote() ? 'near' : null,
     build: room===STAGE && BARE_STAGE && !liveBowl()?.bowlScheme && !holding() && buildBodyReady(),
     shot: heldKind() === 'shoot', ride: !!vehicleAction(),
@@ -6429,7 +6430,7 @@ function playCaps() {
     docked: dock?.way > 0, extended: dock?.extended });
 }
 const movePad = caps => pointerSource === 'touch' &&
-  (caps.some(b => b.code === 'Space') || (seat>=0 && player?.midlife && !typing() && !radial.open))
+  (caps.some(b => b.code === 'Space' || b.name === 'duck') || (seat>=0 && player?.midlife && !typing() && !radial.open))
   ? stickHome(canvas.clientWidth, canvas.clientHeight, leftInset, bottomInset()) : null;
 const shownButtons = (includeShortcut = true) => {
   const mode = activeTouchMode();
@@ -10544,7 +10545,7 @@ function step(now, xr) {
         1,
       ) * aimPace,
       // Holding jump also controls a ride, a trampoline bounce or an airborne climb.
-      buttons: jumpQueued || (!screenHasControls && ((!skating() && keys.has('Space')) || gamepad.hold) && (!!player?.bike || !!player?.trampoline || player?.onGround === false)) ? 1 : 0,
+      buttons: jumpQueued || (!screenHasControls && ((!skating() && keys.has('Space')) || gamepad.hold) && (!!player?.bike || !!player?.trampoline || !!player?.fireLift || player?.onGround === false)) ? 1 : 0,
       use: (throwQueued || ((nade ? !!nadeGrip?.released : useQueued || !!continuingFire) && !safety)) && !screenHasControls,
       ...(canPunch && punchQueued && !dropQueued && !pendingScheme ? {punch:punchQueued} : {}),
       ...(pullingNade ? {nadePull:true} : {}),
@@ -10693,7 +10694,7 @@ function step(now, xr) {
       const seaSeconds = roomTimeAtTick(snapshot, worldTick)/1000;
       player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, focusedBowl() ? voyage(seaSeconds,true) : seaSeconds));
       if (!before.pole && player.pole && !replay) sfx.catchRim();
-      if (padPlayback.run && !replay && !deathShow && (before.obbyRide || player.obbyRide || before.fireHop || player.fireHop || padPlayback.pending))
+      if (padPlayback.run && !replay && !deathShow && (before.obbyRide || player.obbyRide || padPlayback.pending))
         padPlayback.predict(before,player,c.seq,worldTick);
       readyMove = statsShown && duelPlayback.duel ? saberMove(player,c) : null;
       if (c.use && duelPlayback.duel && !replay && !deathShow) {
@@ -10819,13 +10820,14 @@ function step(now, xr) {
   if (connected && livePads) padPlayback.schedule(now);
   const padTick = !livePads ? tick :
     livePads.song==='fire' && livePads.summitAt!=null ? Math.max(livePads.summitAt,tick) :
-    player?.fireHop || player?.obbyRide && (livePads.summitAt==null || livePads.song==='fire')
+    player?.obbyRide && (livePads.summitAt==null || livePads.song==='fire')
     ? Math.max(padPlayback.tick,Math.max(snapshot.tick,predictionTick)+pending.length)
     : Math.max(padPlayback.tick,Math.min(padPlayback.tick+6,matClock.tick(now) ?? tick));
   // Render the ship, ocean, floating pads and rider at the same fractional
   // instant. Leave prediction and deliberately frozen film clocks alone.
   if (livePads?.song==='fire' && Math.abs(livePads.seaAt+padTick/HZ-worldClock/1000)<2)
     livePads={...livePads,seaAt:worldClock/1000-padTick/HZ};
+  livePads=predictedLifts(livePads,player);
   const shownHeads = renderedHeads;
   focusObject = null;
   // 🚁 Looking on with the mouse free, the lens is in focus on what the mouse is over, not where the sight is, coming to it as an eye does; over nothing, far off (2026-12-10, @jeffrey: "in drone / spectator mode, hovering should adjust focal depth of field").
@@ -10986,11 +10988,12 @@ function step(now, xr) {
   const retainPeer = canOfferWarp && !focusObject && !lockOn && aimTargets.get(peerWarpHint.id)?.peerWarp;
   peerWarpHint.update(hoverPeer,retainPeer,now,!!lockOn);
   const displayed = presentation.sample(debt / DT, elapsed);
-  const rider = fireRiderAt(player,livePads,padTick,debt/DT);
+  const rider = fireRiderAt(player,livePads,padTick);
   if (rider && displayed) {
     displayed.x=rider.x;
     displayed.y=rider.y;
     displayed.z=rider.z;
+    displayed.obbyRide=rider.obbyRide;
   }
   if (raxDebug) window.raxShown = displayed ? [displayed.x, displayed.y, displayed.z] : null; // (?debug: where the body is drawn this frame, for a test to read: test/fall-browser.mjs)
   if (raxDebug) window.raxReplayDbg = { has: !!replay, alive: player?.alive, seat, log: replayLog.length, first: replayLog[0]?.tick, last: replayLog.at(-1)?.tick, died: replay?.tick, since: replay ? Math.round(now - replay.at) : null };
@@ -11058,7 +11061,7 @@ function step(now, xr) {
     // The mat has its own downstroke and release. Keep the shoe scuff and
     // voiced hop off those two strokes.
     const matStroke = movingBody.trampolineBeat?.phase;
-    if (continuous && !movingBody.fireHop && matStroke !== 'rise' && !prev.wetFeet && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike)
+    if (continuous && matStroke !== 'rise' && !prev.wetFeet && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike)
       sfx.hop(null,prev.pad);
     if (continuous && !prev.skyDrop && matStroke !== 'compress' && !wetFeet && prev.aloftAt != null && !aloft && movingBody.onGround && !movingBody.obbyRide && performance.now() - prev.aloftAt > 180 && prev.vy < -1.5) sfx.land(clamp(-prev.vy / 14, 0, 1));
     // 🦋 A flap is a whoosh; gliding, the wings flutter for as long as it lasts (wings.mjs).
@@ -11208,7 +11211,7 @@ function step(now, xr) {
       const measured=snapshot.players[i];
       const samePad=body.obbyRide && body.obbyRide[0]===measured?.obbyRide?.[0];
       const at=fireRiderAt(samePad ? measured : body,livePads,padTick);
-      if (at) return {...body,x:at.x,y:at.y,z:at.z};
+      if (at) return {...body,x:at.x,y:at.y,z:at.z,obbyRide:at.obbyRide};
     }
     return body;
   }) : [];

@@ -132,6 +132,24 @@ test('idle movement survives onboarding and flips repeat the current movement bi
   assert.deepEqual(trickHints(swim,'pad',null,false,true,true),['[B] + [DV] / [L] / [R] flip']);
 });
 
+test('a Campfire rider gets steering and docking directions instead of a jump tip',()=>{
+  const p={...player,obbyRide:[2],fireLift:{n:2,along:.56}};
+  const opts={learning:true,campfire:{song:'fire'}};
+  for (const [input,keys] of [['keys','{w}{a}{s}{d}'],['pad','[LS]'],['touch','Drag to']]) {
+    assert.deepEqual(movementHints(p,input,opts),[keys+' steer to pad 3']);
+    assert.deepEqual(trickHints(p,input),[]);
+  }
+  assert.deepEqual(movementHints(p,'touch',{...opts,touchScheme:'tap'}),['Hold to steer to pad 3']);
+  assert.deepEqual(touchTricks(p,'duck'),[]);
+  p.fireLift.along=1;
+  opts.campfire.lifts={3:{back:42}};
+  assert.deepEqual(movementHints(p,'keys',opts),['Waiting for pad 3']);
+  assert.deepEqual(movementHints({...p,fireLift:null},'keys',opts),['Passenger on pad 2']);
+  assert.deepEqual(movementHints({...p,fireLift:null},'keys',{campfire:{song:'fire',summitAt:42}}),[]);
+  assert.deepEqual(movementHints(player,'keys',opts),['{w}{a}{s}{d} move']);
+  assert.deepEqual(movementHints(player,'keys',{learning:true}),['{space} jump']);
+});
+
 test('touch tips follow the Duck combo and the current ride', () => {
   assert.deepEqual(touchTricks(player,null),[]);
   assert.deepEqual(touchTricks(player,'duck'),['Double-tap Duck to go prone','Triple-tap Duck to go limp']);

@@ -464,6 +464,21 @@ test('pointers track the lens and avoid the scoreboard, own seat and inactive ri
   }
 });
 
+test('Campfire brackets a goal beside the sung word and points to it behind the camera',()=>{
+  const w=180,h=120,hud={safeX:4,safeY:4,unit:1},pack=createPack(w,h,hud);
+  const camera=new Projector({});
+  camera.camera({x:0,y:2,z:0},{x:0,y:2,z:1},w/h);
+  pack.claim('obby-karaoke',{x:77,y:24,w:26,h:41});
+  pack.claim('scheme',{x:4,y:20,w:56,h:19});
+  const draw=(x,z)=>matchPointers({scheme:'campfire',targets:[{x,y:2,z,r:2}]},
+    camera,[],0,w,h,hud,pack,[]).spots;
+  const on=draw(0,18), behind=draw(-2,-6);
+  assert.ok(on.length && on.every(s=>s.id==='campfire-pad'));
+  assert.deepEqual(behind.map(s=>s.id),['campfire-pad-edge']);
+  assert.ok(behind[0].x>w*.8);
+  for (const box of [...on,...behind]) assert.ok(pack.clear(box));
+});
+
 test('a visible pickup is bracketed and a target behind you gets a single edge cue',()=>{
   for(const [w,h] of [[320,200],[180,360]]) {
     const camera=new Projector({});

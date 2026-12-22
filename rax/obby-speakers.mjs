@@ -1,4 +1,4 @@
-import { stonesFor, heldPads, padHz, soundingRun, voiceAt, padVolume, speakerDepth } from './obby.mjs';
+import { stonesFor, heldPads, padHz, stoneAt, padVolume, speakerDepth } from './obby.mjs';
 import { BPM } from './object-language.mjs';
 import { obbyScore, attackDelay, strokeDuration, voiceMillis } from './stone-glyphs.mjs';
 import { HZ } from './world.mjs';
@@ -352,7 +352,6 @@ export class ObbySpeakers {
   }
 
   sync(run,tick) {
-    run=soundingRun(run);
     if (!this.voices.size && !run?.steps?.length) return;
     if (!run || !this.sfx.ready) return this.clear();
     const t=this.sfx.audio.currentTime;
@@ -372,7 +371,7 @@ export class ObbySpeakers {
     for (const [n,at] of heldPads(run)) {
       // A corrected lift can arrive while a short tap is still ringing.
       if (this.holding(n) || (this.voices.size>=8 && !this.voices.has(n))) continue;
-      this.play(n,voiceAt(stonesFor(this)[n-1],run,tick),padVolume(run,n),Math.max(0,(tick-at)/HZ));
+      this.play(n,stoneAt(stonesFor(this)[n-1],run,tick),padVolume(run,n),Math.max(0,(tick-at)/HZ));
     }
   }
 
@@ -441,7 +440,7 @@ export class ObbySpeakers {
     if (!run || !this.sfx.ready) { this.clear(); return null; }
     const t=this.sfx.audio.currentTime;
     if (this.flower) {
-      const place=voiceAt(stonesFor(this)[0],run,tick);
+      const place=stoneAt(stonesFor(this)[0],run,tick);
       this.dampen(place);
       moveSpeaker(this.flower.pan,place,t);
     }
@@ -449,7 +448,7 @@ export class ObbySpeakers {
     const now=this.sfx.speakerTime(performance.now());
     const active=new Map();
     for (const [n,v] of this.voices) {
-      if (n!==1) moveSpeaker(v.pan,voiceAt(stonesFor(this)[n-1],run,tick),t);
+      if (n!==1) moveSpeaker(v.pan,stoneAt(stonesFor(this)[n-1],run,tick),t);
       if (v.released) continue;
       const age=now-v.start;
       // During output latency keep the cone still, with no synthesized

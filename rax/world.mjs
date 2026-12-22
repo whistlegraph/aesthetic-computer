@@ -18,8 +18,9 @@ import { holeAt } from './cuts.mjs';
 import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
 import { boardWings, clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
+import { boardLift, docked, liftPosition, steerLift } from './obby-lift.mjs';
 import { catchRim, stepGrip } from './obby-grip.mjs';
-import { clearPinch, insideOutline, padContact, padPoint, padRide, padTop } from './obby-shapes.mjs';
+import { clearPinch, insideOutline, padContact, padOffset, padRide, padTop } from './obby-shapes.mjs';
 import { clearSpin } from './spin.mjs';
 import { descent, swim } from './midlife.mjs';
 import { clearBikeTricks, rideable, jumpsOffBoard } from './bike.mjs';
@@ -728,6 +729,15 @@ export function overLedge(b,p) {
   return inBox && (!b.outline || insideOutline(b.outline,p.x-b.x,p.z-b.z));
 }
 
+// A wader can be standing on the floor or settling back onto it as
+// the water recedes. Board when the first lift meets the body. Keep
+// its underside solid for anyone jumping up underneath it.
+function canBoard(p,pad,top) {
+  if (!pad.boarding || p.seaTicks) return false;
+  if (p.swimming) return Math.abs(p.y-top)<1.6;
+  return (p.onGround || p.vy<=0) && p.y+.2>=pad.yMin && p.y-eyeHeightOf(p)<=top+.02;
+}
+
 // Resolve the stone's sides and bottom before the usual foot landing.
 // A centred foot coming down from above still gets the original landing,
 // including the grip when it walks off. A head bump never grants a jump.
@@ -740,6 +750,7 @@ function blockStones(ledges,from,next,feet,low,radius=CFG.playerRadius,cap=.2) {
       if(!b.obby) continue;
       const top=padTop(b,next), bottom=top-(b.yMax-b.yMin);
       if(low>=top-1e-8 || next.y+cap<=bottom+1e-8) continue;
+      if (canBoard(from,b,top)) continue;
       const was=padTop(b.prior || b,from);
       const above=feet>=was-.02 || from.obbyRide?.[0]===b.obby && from.onGround;
       const hit=padContact(b,next,radius);
@@ -781,12 +792,7 @@ export function carryPad(p, pad) {
     const moveX=oldX==null ? delta*pad.nx : pad.x-oldX;
     const moveZ=oldZ==null ? delta*pad.nz : pad.z-oldZ;
     if (!moveX && !moveZ && yaw===(pad.yaw || 0) && roll===pad.roll && pitch===pad.pitch && top===padTop(pad,p)) return p;
-    // Undo the last projection so a point on a petal stays on that petal.
-    const c=Math.cos(yaw), s=Math.sin(yaw);
-    const x=p.x+moveX-pad.x, z=p.z+moveZ-pad.z;
-    const u=(x*c-z*s)/Math.cos(roll);
-    const v=(z*c+x*s-u*Math.sin(roll)*Math.sin(pitch))/Math.cos(pitch);
-    const [dx,dz]=pad.spring ? padPoint(pad,u,v) : [u,v];
+    const [dx,dz]=padOffset(p.obbyRide,pad,p.x+moveX-pad.x,p.z+moveZ-pad.z);
     const rider={...p,x:pad.x+dx,z:pad.z+dz};
     rider.y=padTop(pad,rider)+eyeHeightOf(p);
     rider.obbyRide=padRide(pad,rider);
@@ -795,45 +801,63 @@ export function carryPad(p, pad) {
   return delta ? {...p,x:p.x+delta*pad.nx,z:p.z+delta*pad.nz,obbyRide:[pad.obby,pad.shift]} : p;
 }
 
-export const fireHopTicks = to => to.moving ? 56 : 37;
-export function fireHopAt(p,from,to,hop,t,side=hop.side) {
-  const pose={};
-  const dx=to.x-from.x, dz=to.z-from.z, span=Math.hypot(dx,dz);
-  pose.x=from.x+dx*t+hop.x*(1-t)+side*dz/span;
-  pose.z=from.z+dz*t+hop.z*(1-t)-side*dx/span;
-  const start=padTop(from,{x:from.x+hop.x,z:from.z+hop.z});
-  const feet=start*(1-t)+padTop(to,pose)*t+(to.moving ? 13 : 6)*t*(1-t);
-  pose.y=feet+eyeHeightOf(p);
-  return pose;
+// Reproject the actual collision face after one command. Positions in
+// obbyRide remember the last pose so a batch never adds ship motion twice.
+function drivenPad(pad,lift) {
+  const {x,y,z}=liftPosition(pad.span,lift,pad.tick,HZ);
+  const dx=x-pad.x, dz=z-pad.z, dy=y-pad.restY;
+  return {...pad,x,z,restY:y,yMin:pad.yMin+dy,yMax:pad.yMax+dy,
+    xMin:pad.xMin+dx,xMax:pad.xMax+dx,zMin:pad.zMin+dz,zMax:pad.zMax+dz};
 }
 
-// A Campfire jump follows both ends of the span as the ship rolls.
-// Jump launches once per press. Steer across the line of flight to
-// choose a spot on the next speaker, or overshoot its actual outline.
-function fireJump(p,cmd,from,fixed) {
+function rideFire(p,cmd,pad,fixed) {
   const pose={...p,yaw:cmd.yaw ?? p.yaw,pitch:clamp(cmd.pitch ?? p.pitch,-89,89),
-    footButtons:cmd.buttons || 0,vx:0,vy:0,vz:0};
-  if (from.ferry && p.onGround) return pose;
-  const jump=cmd.jumpPressed ?? ((cmd.buttons&1) && !(p.footButtons&1));
-  if (!p.fireHop && !(jump && p.onGround && overLedge(from,p))) return;
-  const to=fixed.find(b=>b.obby===from.obby+1 && b.fire===from.fire);
-  if (!to || to.ferry) return;
-  const hop=p.fireHop || {start:from.fire,n:from.obby,x:p.x-from.x,z:p.z-from.z,age:0,side:0};
-  const duration=fireHopTicks(to);
-  const age=hop.age+1, t=age/duration;
-  const side=hop.side+clamp(cmd.right || 0,-1,1)*3.6/duration;
-  Object.assign(pose,fireHopAt(pose,from,to,hop,t,side));
-  pose.onGround=age===duration && overLedge(to,pose);
-  delete pose.obbyRide;
-  if (age<duration) {
-    pose.fireHop={...hop,age,side};
-    pose.vy=(to.moving ? 13 : 6)*(1-2*t)*HZ/duration;
-  } else {
-    delete pose.fireHop;
-    if (pose.onGround) pose.obbyRide=padRide(to,pose);
-    else pose.vy=-7;
+    vx:0,vy:0,vz:0,sitting:false};
+  // Let go of Duck to take the controls again. Restore the standing
+  // height without moving the contact or queuing a jump for dismount.
+  if (p.crouchT || p.postureWindow || p.proneT || p.layoutT) {
+    posture(pose,cmd,false);
+    pose.crouchT=Math.max(0,(p.crouchT || 0)-CFG.crouchLerp);
+    pose.y+=eyeHeightOf(pose)-eyeHeightOf(p);
   }
-  return pose;
+  if (p.footTrick || p.hopWindow || p.footBuffer || p.airJump) clearFootwork(pose);
+  pose.footButtons=cmd.buttons || 0;
+  if (pad.ferry) return pose;
+  const to=fixed.find(b=>b.obby===pad.obby+1 && b.fire===pad.fire);
+  if (!to || to.ferry || pad.drive?.back!=null) return pose;
+  const mine=p.fireLift?.n===pad.obby && p.fireLift.pilot===p.seat;
+  const lift=mine ? p.fireLift : pad.drive || boardLift(pad,p.seat);
+  if (lift.pilot!==p.seat) return pose;
+
+  // Push toward the next pad to step across the overlap. A sideways
+  // miss needs a real correction. Jump never fires a crossing.
+  const look=direction(pose.yaw);
+  const x=(cmd.fwd || 0)*look.x-(cmd.right || 0)*look.z;
+  const z=(cmd.fwd || 0)*look.z+(cmd.right || 0)*look.x;
+  const dx=to.x-pose.x, dz=to.z-pose.z, distance=Math.hypot(dx,dz);
+  const toward=(x*dx+z*dz)/(distance || 1);
+  const berth=docked(lift) && !to.drive;
+  const brake=cmd.buttons&1, walking=berth && !brake && toward>.12;
+  pose.fireLift=walking || brake ? {...lift,speed:0,drift:0} : steerLift(pad.span,lift,x,z,DT);
+  const moved=drivenPad(pad,pose.fireLift);
+  const rider=carryPad(pose,moved);
+  // Settle a foot that entered at the very edge. After docking, release
+  // the controls to stop mid-step or keep pushing to change speakers.
+  const target=walking ? to : moved;
+  const reach=Math.hypot(target.x-rider.x,target.z-rider.z);
+  const step=walking ? 6*Math.min(1,toward)*DT : berth && (brake || !x && !z) ? 0 : 4*DT;
+  const part=Math.min(1,step/(reach || 1));
+  rider.x+=(target.x-rider.x)*part;
+  rider.z+=(target.z-rider.z)*part;
+  const across=walking && overLedge(to,rider) && (!overLedge(moved,rider) || reach<1);
+  const support=across ? to : moved;
+  rider.y=padTop(support,rider)+eyeHeightOf(rider);
+  rider.obbyRide=padRide(support,rider);
+  if (across) {
+    delete rider.fireLift;
+    if (to.span) rider.fireLift=boardLift(to,p.seat);
+  }
+  return rider;
 }
 
 // The serve fixes which side of the glass each visit occupies.
@@ -956,18 +980,20 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     if (floor && Math.abs(player.y-CFG.eyeHeight-floor)<.02 &&
         fixed.some(b=>b.obby===n-1 && overLedge(b,player))) player.onGround=true;
   }
-  if (player.obbyRide || player.fireHop) {
-    const n=player.fireHop?.n ?? player.obbyRide[0], pad=fixed.find(b=>b.obby===n);
-    if (player.obbyRide) player=carryPad(player,pad);
-    if (pad?.fire!=null && (!player.fireHop || player.fireHop.start===pad.fire) &&
+  if (player.obbyRide) {
+    let pad=fixed.find(b=>b.obby===player.obbyRide[0]);
+    if (pad?.span && player.fireLift?.n===pad.obby) pad=drivenPad(pad,player.fireLift);
+    player=carryPad(player,pad);
+    if (pad?.fire!=null && player.onGround && overLedge(pad,player) &&
         !player.bike && !player.balloon && !player.swimming && !player.frozen && !player.skyEntry) {
-      const flight=fireJump(player,cmd,pad,fixed);
-      if (flight) return flight;
+      if (pad.ferry || !(cmd.buttons&2)) return rideFire(player,cmd,pad,fixed);
+      // Duck walks off under ordinary foot physics, even while braking.
+      cmd={...cmd,buttons:cmd.buttons&~1,jumpPressed:false};
     }
-    if (player.fireHop) {
-      player={...player};
-      delete player.fireHop;
-    }
+  }
+  if (player.fireLift) {
+    player={...player};
+    delete player.fireLift;
   }
   const freeWalk = cmd.freeWalk && !flat && !player.bike && !cmd.bike && !player.skyEntry &&
     !player.balloon && !player.swimming && !player.boat;
@@ -1423,9 +1449,22 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     const below=ledges.find(b=>b.obby===rim.obby-1 && padContact(b,next,CFG.playerRadius));
     return catchRim(next,rim,CFG.eyeHeight,{side:!walkedOff,floor:below && padTop(below,next)});
   }
+  // Board the first Campfire lift from the floor or by swimming up to
+  // its waterline. No stride up a solid lip or precision jump required.
+  const entry=ledges.find(b=>b.boarding && under(b,next));
+  if (entry && !wheel && !flat && !next.frozen && !next.skyEntry && !next.boat && !next.balloon &&
+      canBoard(next,entry,padTop(entry,next))) {
+    delete next.swimming;
+    delete next.poolJump;
+    next.onGround=true;
+    next.vx=next.vy=next.vz=0;
+    next.y=padTop(entry,next)+eyeHeightOf(next);
+  }
   const pad = next.onGround && ledges.find(b=>b.obby && under(b,next) && Math.abs(next.y-eyeHeightOf(next)-padTop(b,next))<.02);
-  if (pad) next.obbyRide = padRide(pad,next);
-  else if (next.obbyRide) delete next.obbyRide;
+  if (pad) {
+    next.obbyRide=padRide(pad,next);
+    if (pad.span && !pad.drive) next.fireLift=boardLift(pad,next.seat);
+  } else if (next.obbyRide) delete next.obbyRide;
   if (sea?.wash.pool) poleStop(player,next,CFG.playerRadius,next.y-eyeHeightOf(next));
   return next;
 }

@@ -331,18 +331,27 @@ export function matchPointers(game, camera, players, seat, W, H, hud, pack, avoi
     if (game.targets) {
       for (const [i,to] of game.targets.entries()) {
         const p = bearing(camera,to,W,H);
-        const primary = i===0, ink = to.pickup ? gold : primary ? 0xff6188 : 0xffafb9;
-        const mark = to.pickup ? 'gun' : 'target';
+        const pad = game.scheme==='campfire';
+        const primary = i===0, ink = pad ? mint : to.pickup ? gold : primary ? 0xff6188 : 0xffafb9;
+        const mark = pad ? 'pad' : to.pickup ? 'gun' : 'target';
         if (!inside(p)) {
           if (primary) edge(mark,p,ink,1.3);
           continue;
         }
         const extent = Math.min(Math.min(W,H)*.28,radius(p,to.r));
         const gap = extent+(primary ? 8 : 6)*u;
-        const tip = (dx,dy) => arrow(mark,p.x-gap*dx,p.y-gap*dy,dx,dy,ink,primary ? 1.08 : .8);
+        const tip = (dx,dy,d=gap) => arrow(mark,p.x-d*dx,p.y-d*dy,dx,dy,ink,primary ? 1.08 : .8);
         if (primary) {
           const left=tip(1,0),right=tip(-1,0);
-          if (!left && !right && !tip(0,1)) tip(0,-1);
+          if (left || right) continue;
+          // On small screens the sung word can cover both sides of
+          // a distant pad. Keep pointing in at it from just outside.
+          if (pad) {
+            for (let d=gap+4*u;d<=gap+20*u;d+=4*u)
+              if (tip(-1,0,d) || tip(1,0,d)) break;
+            if (spots.length) continue;
+          }
+          if (!tip(0,1) && !tip(0,-1) && pad) edge(mark,p,ink,1.3);
         } else tip(0,1);
       }
       return;

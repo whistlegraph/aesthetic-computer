@@ -9,7 +9,7 @@ const buttons = {
   chalk: [B('build', 'Enter', 'Enter', 0xffe066), B('cancel', 'Escape', 'Escape', 0xff6b6b), B('draw', 'KeyC', 'c', 0xe8e8e8)],
   play: [],
 };
-export function playButtons({ body, skate, held, shot, ride, fencing, launcher, face, docked, extended, mirror, guest, remote, build }) {
+export function playButtons({ body, campfire, skate, held, shot, ride, fencing, launcher, face, docked, extended, mirror, guest, remote, build }) {
   const action = (name, color, act) => ({ name, color, act });
   if (guest) return [action('hop', 0xbda8ff, 'hop')];
   if (mirror) return [{ ...action('play here', 0x90ef9c, 'play-here'), label: 'Play here' }];
@@ -17,11 +17,14 @@ export function playButtons({ body, skate, held, shot, ride, fencing, launcher, 
     action('back', 0xff9078, 'leave'),
     action(extended ? '1x' : '2x', 0x8be2ff, 'zoom'),
   ];
-  const caps = body ? [
-    B(skate ? 'jump off' : 'jump', 'Space', ' ', 0xffe066),
-    B('duck', 'ShiftLeft', 'Shift', 0xb0e9ab),
-  ] : [];
-  if (body && remote==='driving') return [caps[0],B('boost','ShiftLeft','Shift',0xff9078),B('back','KeyB','b',0x8be2ff)];
+  const jump=B(skate ? 'jump off' : 'jump', 'Space', ' ', 0xffe066);
+  if (body && remote==='driving') return [jump,B('boost','ShiftLeft','Shift',0xff9078),B('back','KeyB','b',0x8be2ff)];
+  const caps = [];
+  if (body && campfire!=='ferry') {
+    if (campfire==='pilot') caps.push(B('brake', 'Space', ' ', 0xffe066));
+    else if (!campfire) caps.push(jump);
+    caps.push(B('duck', 'ShiftLeft', 'Shift', 0xb0e9ab));
+  }
   if (body && remote==='held') return [...caps,B('drive','KeyF','f',0x8be2ff),B('drop','KeyX','x',0xc7b2ff)];
   if (body && remote==='near') return [...caps,action('take',0x8be2ff,'rc-take'),action('talk',0x9be7a0,'talk')];
   if (body && build && !ride && !face) return [...caps,B('build','KeyY','y',0x8be2ff),action('talk',0x9be7a0,'talk')];
@@ -82,7 +85,7 @@ export function touchButtons(mode, width, height, { context = [], inset = 0, dev
   const edge = apple ? Math.max(12, (tablet ? 28 : 22) - rightInset) : margin;
   // Keep jump and duck in the same places as equipment changes. Stack
   // secondary controls above them so the left thumb stays free in portrait.
-  const cluster = play && caps.some(b => b.name === 'jump' || b.name === 'jump off');
+  const cluster = play && caps.some(b => b.code === 'Space' || b.name === 'duck');
   const columns = cluster ? 2 : caps.length;
   const gap = apple && width >= 340 ? (tablet ? 16 : 12) : large ? 12 : play ? 9 : 6;
   const wide = caps.length === 1 && caps[0].label;

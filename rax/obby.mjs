@@ -1,13 +1,14 @@
 // The north wall and spiral are in the ship's coordinates.
 // The room sends the press, expiry, footholds and first summit landing.
-import { CFG, HZ, SCHEME_CELEBRATION, carryPad, eyeHeightOf, fireHopAt, fireHopTicks, overLedge } from './world.mjs';
+import { CFG, HZ, SCHEME_CELEBRATION, carryPad, eyeHeightOf, overLedge } from './world.mjs';
 import { BOWL_COURT } from './skate-bowl.mjs';
 import { FIRE_NORTH, seaPoint, voyage, bowlLevel, bowlSurface, tide, WASH_END } from './bowl-ship.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { fireOutline, padOutline, padPoint, padRide, padTop } from './obby-shapes.mjs';
 import { addLoad, gripLoad, landingKick, loadSpring, padLoad, springPose } from './obby-spring.mjs';
+import { boardLift, fireSpan, liftPosition, returnLift } from './obby-lift.mjs';
 import { carryGrip } from './obby-grip.mjs';
-import { bankButton, atButton } from './bank-stone.mjs';
+import { bankButton, atButton, atDoorStone } from './bank-stone.mjs';
 import { obbyScore } from './stone-glyphs.mjs';
 import { BPM } from './object-language.mjs';
 
@@ -16,7 +17,10 @@ const bearing = -.5;
 export const OBBY_BUTTON = bankButton(bearing);
 export const FIRE_BUTTON = bankButton(-2.62);
 export const obbyButton = song => song==='fire' ? FIRE_BUTTON : OBBY_BUTTON;
-export const atObby = (p,song) => atButton(p, obbyButton(song));
+// A full pool can put the swimmer's feet well above the bank. Keep
+// the start switch within the same reach as the doors at the waterline.
+export const atObby = (p,song) => song==='fire' && p?.swimming
+  ? atDoorStone(p,FIRE_BUTTON) : atButton(p,obbyButton(song));
 
 const perTurn = 12, rise = 1.36;
 // The panel finishes its own cycle after the last pad has gone. Both
@@ -85,11 +89,11 @@ const restHeight = (stone,lift) => stone.y+lift*Math.max(0,1-(stone.n-1)/floatin
 // singer and the metal rim are both sounding through the pool.
 export const speakerDepth = at => at.water ? clamp((at.water-at.y+.5)/.6) : 0;
 
-// Five ordinary steps clear the bank. The rest travel with the sea.
+// Five lifts clear the bank. The rest travel with the sea.
 // Sample once per room tick (including the previous tick for collision).
 const launch=fireStones[4], returnTime=10*HZ;
 const targets=new Map();
-function seaPad(stone,run,tick) {
+function seaPad(stone,run,tick,ferry) {
   const seconds=(run.seaAt ?? Date.UTC(2026,11,13)/1000)+tick/HZ;
   let end=targets.get(seconds);
   if (!end) {
@@ -102,7 +106,7 @@ function seaPad(stone,run,tick) {
   const wave=14*Math.sin(t*4*Math.PI)/Math.hypot(dx,dz);
   let x=launch.x+dx*t+dz*wave, z=launch.z+dz*t-dx*wave;
   let y=launch.y+(end.y-launch.y)*t+10*Math.sin(t*Math.PI);
-  if (stone.summit && run.summitAt!=null) {
+  if (ferry && stone.summit && run.summitAt!=null) {
     const u=clamp((tick-run.summitAt-HZ)/(returnTime-HZ)), fly=ease(u);
     x+=fly*(6*Math.sin(FIRE_BUTTON.bearing)-x);
     z+=fly*(6*Math.cos(FIRE_BUTTON.bearing)-z);
@@ -115,13 +119,36 @@ function seaPad(stone,run,tick) {
 }
 
 // The server, prediction, sound and drawing all use the same room clock.
-export function stoneAt(stone,run,tick) {
+function mooring(stone,run,tick,ferry=true) {
   const shift = stone.sway*Math.sin((tick-run.startedAt)*stone.speed+stone.n*1.81);
   const water=stone.n<=floatingSteps ? obbyWater(run,tick) : 0;
   const lift=liftAt(water), y=restHeight(stone,lift);
-  const at=run.song==='fire' && stone.n>launch.n ? seaPad(stone,run,tick) : {x:stone.x+stone.nx*shift,y,z:stone.z+stone.nz*shift,shift};
-  if (lift) at.restY=y;
+  const at=run.song==='fire' && stone.n>launch.n ? seaPad(stone,run,tick,ferry) : {x:stone.x+stone.nx*shift,y,z:stone.z+stone.nz*shift,shift};
+  if (run.song==='fire') {
+    // The first speaker floats flush with the court or pool for boarding.
+    if (stone.n===1) at.y=water+.1;
+    at.restY=at.y;
+  } else if (lift) at.restY=y;
   if (stone.n===1 && water) at.water=Math.max(0,bowlSurface((tick-run.floodAt)/HZ,at.x,at.z));
+  return at;
+}
+
+function spanOf(stone,run,tick,home) {
+  const next=fireStones[stone.n];
+  // Keep the offshore berth fixed when the winning pad flies home.
+  return fireSpan(home,mooring(next,run,tick,false),stone.radius,next.radius);
+}
+
+export function stoneAt(stone,run,tick) {
+  return stonePose(stone,run,tick,mooring(stone,run,tick));
+}
+
+function stonePose(stone,run,tick,at,span) {
+  const lift=run.lifts?.[stone.n];
+  if (lift) {
+    const moving=liftPosition(span ?? spanOf(stone,run,tick,at),lift,tick,HZ);
+    at={...at,...moving,restY:moving.y};
+  }
   const anchor=run.springs?.[stone.n];
   if (!anchor) return at;
   const pose=springPose(anchor,tick,HZ,stone.radius);
@@ -134,19 +161,25 @@ export function stoneAt(stone,run,tick) {
   }
   // The floating flower has extra travel. Water pushes back as the
   // petals go under, even with a whole crowd on the same edge.
-  if (stone.n===1 && lift && pose.dip>0)
-    pose.dip+=Math.min(lift,.58)*Math.tanh(17*pose.dip);
+  if (stone.n===1 && run.song!=='fire' && at.restY!=null && pose.dip>0)
+    pose.dip+=Math.min(at.restY-stone.y,.58)*Math.tanh(17*pose.dip);
   return {...at,...pose,y:at.y-pose.dip};
 }
 
 export function stoneBox(stone,run,tick) {
-  const at=stoneAt(stone,run,tick), {x,y,z,shift}=at;
+  const home=mooring(stone,run,tick);
+  const span=run.song==='fire' && !stone.summit && spanOf(stone,run,tick,home);
+  const at=stonePose(stone,run,tick,home,span), {x,y,z,shift}=at;
   const {nx,nz,radius:r,n,outline} = stone;
   const box={platform:true,obby:n,shift,nx,nz,x,z,outline,xMin:x-r,xMax:x+r,zMin:z-r,zMax:z+r,yMin:y-.42,yMax:y};
   if (run.song==='fire') {
     box.fire=run.startedAt;
-    box.moving=n>launch.n;
-    if (box.moving) box.yaw=at.yaw;
+    box.moving=true;
+    box.yaw=at.yaw || 0;
+    box.tick=tick;
+    box.drive=run.lifts?.[n];
+    box.boarding=n===1 && !box.drive;
+    if (span) box.span=span;
     box.ferry=stone.summit && run.summitAt!=null;
   }
   if (at.dip==null && at.restY==null) return box;
@@ -160,16 +193,11 @@ export function stoneBox(stone,run,tick) {
 // Offshore the deck can move metres in one frame. Interpolating the
 // player's deck coordinates independently from the stone makes even a
 // still foot bounce. Reproject its local contact on the rendered sea.
-export function fireRiderAt(p,run,tick,alpha=1) {
+export function fireRiderAt(p,run,tick) {
   if (!p?.alive || run?.song!=='fire') return;
-  const hop=p.fireHop;
   const box=n=>stoneBox(fireStones[n-1],run,tick);
-  if (hop?.start===run.startedAt && hop.n>=launch.n && hop.n<fireStones.length) {
-    const to=box(hop.n+1);
-    return fireHopAt(p,box(hop.n),to,hop,(hop.age-1+clamp(alpha))/fireHopTicks(to));
-  }
   const n=p.obbyGrip?.n || p.obbyRide?.[0];
-  if (!(n>launch.n && n<=fireStones.length)) return;
+  if (!fireStones[n-1]) return;
   if (p.obbyGrip) return carryGrip(p,box(n),CFG.eyeHeight);
   if (p.onGround) return carryPad(p,box(n));
 }
@@ -231,8 +259,8 @@ export function obbyWalls(walls, run, tick) {
   const count = settledStones(run,tick);
   if (!count) return walls;
   let entry = cache.get(walls);
-  if (entry?.count !== count || entry.tick !== tick || entry.song !== run.song || entry.start !== run.startedAt || entry.springs!==run.springs || entry.floodAt!==run.floodAt || entry.seaAt!==run.seaAt || entry.summitAt!==run.summitAt) {
-    entry = {count,tick,seaAt:run.seaAt,summitAt:run.summitAt,song:run.song,start:run.startedAt,springs:run.springs,floodAt:run.floodAt,walls:[...walls,...stonesFor(run).slice(0,count).map(s=>stoneBox(s,run,tick))]};
+  if (entry?.count !== count || entry.tick !== tick || entry.song !== run.song || entry.start !== run.startedAt || entry.lifts!==run.lifts || entry.springs!==run.springs || entry.floodAt!==run.floodAt || entry.seaAt!==run.seaAt || entry.summitAt!==run.summitAt) {
+    entry = {count,tick,lifts:run.lifts,seaAt:run.seaAt,summitAt:run.summitAt,song:run.song,start:run.startedAt,springs:run.springs,floodAt:run.floodAt,walls:[...walls,...stonesFor(run).slice(0,count).map(s=>stoneBox(s,run,tick))]};
     cache.set(walls,entry);
   }
   return entry.walls;
@@ -335,6 +363,7 @@ export class Obby {
     game.until = run.until;
     game.visited = visitedPads(run);
     game.springs = run.springs;
+    game.lifts = run.lifts;
     game.floodAt = run.floodAt;
     game.seaAt = run.seaAt;
     // The stones stay on the frozen simulation tick. Move their remaining
@@ -347,8 +376,8 @@ export class Obby {
     game.winner = seats[run.winner];
     for (const [i,marks] of climberPads(run))
       if (seats[i]) game.scores.set(seats[i],marks);
-    for (const [i,n,landed,strength=1,flight] of run.steps)
-      if (seats[i]) game.steps.set(seats[i], {n, landed:landed ?? flight?.[0], strength, air:landed == null});
+    for (const [i,n,landed,strength=1] of run.steps)
+      if (seats[i]) game.steps.set(seats[i], {n, landed, strength, air:landed == null});
     return game;
   }
   constructor(tick,epoch,song) {
@@ -404,9 +433,36 @@ export class Obby {
     this.kicks[n]=addLoad(this.kicks[n],landingKick(padLoad(stone,centre,p),impact));
     return true;
   }
+  // One physical speaker per mark. The first foot takes the controls.
+  // Reassign a shared pad on departure, even when a connection disappears.
+  moveLifts(seats,tick,count) {
+    const lifts={};
+    for (const s of seats) {
+      const p=s?.player, n=p?.obbyRide?.[0];
+      if (!p?.alive || !p.onGround || p.swimming || p.skyEntry || !n || n>count || n===fireStones.length) continue;
+      const old=this.lifts?.[n];
+      if (lifts[n] && old?.pilot!==p.seat) continue;
+      // A rider catching an empty pad on its way back comes home
+      // with it. Resetting its position here would teleport their feet.
+      if (old?.back!=null && tick-old.back<HZ) {
+        lifts[n]=old;
+        continue;
+      }
+      const drive=p.fireLift;
+      lifts[n]=drive?.n===n && drive.pilot===p.seat ? drive :
+        old && old.back==null ? {...old,pilot:p.seat} : boardLift({obby:n,tick},p.seat);
+    }
+    for (const [key,old] of Object.entries(this.lifts || {})) {
+      if (lifts[key]) continue;
+      if (old.back==null) lifts[key]=returnLift(old,tick);
+      else if (tick-old.back<HZ) lifts[key]=old;
+    }
+    this.lifts=Object.keys(lifts).length ? lifts : undefined;
+  }
   step({seats,tick}) {
     if (this.hitTick!==tick) this.hits=this.kicks=null;
     const stones=stonesFor(this), count=settledStones(this,tick);
+    if (this.song==='fire') this.moveLifts(seats,tick,count);
     const loads={};
     let occupied=false;
     for (const s of seats) {
@@ -432,6 +488,15 @@ export class Obby {
         // A restored or newly placed player can be standing on a stone
         // before their first movement command supplies a ride transform.
         if (riding!==n) s.player={...p,obbyRide:padRide(stoneBox(stone,this,tick),p)};
+        if (this.song==='fire' && n<stones.length) {
+          const drive=this.lifts?.[n] ?? boardLift({obby:n,tick},p.seat);
+          if (!this.lifts?.[n]) this.lifts={...this.lifts,[n]:drive};
+          if (drive.pilot===p.seat) s.player={...s.player,fireLift:drive};
+          else if (s.player.fireLift) {
+            s.player={...s.player};
+            delete s.player.fireLift;
+          }
+        }
         loads[n]=addLoad(loads[n],padLoad(stone,stoneAt(stone,this,tick),p));
       }
     }
@@ -461,12 +526,11 @@ export class Obby {
       // Centre hits keep the original three-field row. Latch the pressure
       // at touchdown so sliding across the stone never changes a note.
       if (!step.air && step.strength<1) row.push(step.strength);
-      if (this.song==='fire' && step.air && s.player?.fireHop?.n===step.n)
-        row.push(step.strength,flightNote(step.landed,s.player.fireHop));
       steps.push(row);
     });
     return {startedAt:this.startedAt, until:this.until, steps, summitAt:this.summitAt,
       ...(this.song==='fire' && {song:this.song,seaAt:this.seaAt}),
+      ...(this.lifts && {lifts:this.lifts}),
       ...(this.visited && {visited:this.visited}),
       ...(scores.length && {scores}),
       ...(this.floodAt!=null && {floodAt:this.floodAt}),
@@ -481,31 +545,34 @@ export function obbyStep(run, seat) {
   return run?.steps.find(([i]) => i === seat)?.[1] || 0;
 }
 
-// Only a guided jump carries the vowel. Keep the physical contact null
-// in flight so pressure, scoring and the next attack still use the foot.
-export const flightNote = (landed,{age,x,z,side})=>[landed,age,x,z,side];
-export function soundingRun(run) {
-  if (run?.song!=='fire' || !run.steps?.some(row=>row[4])) return run;
-  return {...run,steps:run.steps.map(row=>row[4] ? [row[0],row[1],row[4][0],row[3],row[4]] : row)};
+// Only the pilot can brake. Passengers can walk off, and the last
+// speaker brings everyone on it back to shore.
+export function fireRole(run,p) {
+  const n=p?.obbyRide?.[0];
+  if (run?.song!=='fire' || !p?.onGround || !n) return;
+  if (n===fireStones.length) return 'ferry';
+  return p.fireLift?.n===n ? 'pilot' : 'passenger';
 }
 
-export function voiceAt(stone,run,tick) {
-  if (run.song==='fire' && run.steps && !stone.summit) {
-    // A stationary singer on the same pad keeps the shared source there.
-    let flight;
-    for (const [,n,at,,note] of run.steps) if (n===stone.n) {
-      if (!note && at!=null) return stoneAt(stone,run,tick);
-      if (note) flight=note;
-    }
-    if (flight) {
-      const [,age,x,z,side]=flight;
-      const from=stoneBox(stone,run,tick), to=stoneBox(fireStones[stone.n],run,tick);
-      const place=fireHopAt({},from,to,{x,z,side},age/fireHopTicks(to));
-      place.y-=.5;
-      return place;
-    }
-  }
-  return stoneAt(stone,run,tick);
+// A player between the stone and the first lift still needs directions.
+// In the air or on a rim, point back to the foothold they can recover.
+export function nextFirePad(run,seat,p) {
+  if (run?.song!=='fire' || run.summitAt!=null || seat<0 || !p?.alive ||
+      p.frozen || p.seaTicks || p.skyEntry) return;
+  if (p.obbyGrip) return fireStones[p.obbyGrip.n-1];
+  if (p.onGround && p.obbyRide) return fireStones[p.obbyRide[0]];
+  const [,n,landed]=run.steps.find(([i])=>i===seat) || [];
+  if (n) return fireStones[landed==null ? n-1 : n];
+  const first=fireStones[0];
+  if (atObby(p,'fire') || Math.hypot(p.x-first.x,p.z-first.z)<4.5) return first;
+}
+
+// The local helm is predicted by the same move() as the server. All
+// other pads, including empty returns, follow the room snapshot.
+export function predictedLifts(run,p) {
+  const lift=p?.fireLift;
+  if (run?.song!=='fire' || !lift || !p.alive || !p.onGround || p.obbyRide?.[0]!==lift.n) return run;
+  return {...run,lifts:{...run.lifts,[lift.n]:lift}};
 }
 
 // Multiple feet on a key make one sustained voice. Keep progress in the
