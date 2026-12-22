@@ -41,8 +41,9 @@ import { reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
 import { glassShader, FULL } from './glass.mjs';
 import { oceanShader, dropletShader } from './bowl-ship.mjs';
-import { GLASS_SURFACE, PORTAL_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, SCALE_SURFACE, finishShader } from './skin.mjs';
+import { GLASS_SURFACE, PORTAL_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, SCALE_SURFACE, FUR_SURFACE, finishShader } from './skin.mjs';
 import { lifeShader } from './pool-shader.mjs';
+import { furShader } from './fur-shader.mjs';
 import { flowerShader } from './flower-shader.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 import { cloudShader } from './smoke.mjs';
@@ -176,6 +177,7 @@ ${sprayShader(false)}
 ${finishShader(false)}
 ${flowerShader(false)}
 ${lifeShader(false)}
+${furShader(false)}
 ${glassShader(false)}
 ${cloudShader(false)}
 ${oceanShader(false)}
@@ -398,6 +400,12 @@ void main() {
     vec4 bloom = flowerFinish(c, cross(stoneDX, stoneDY), eyePoint, lamp, vTex.w,
       vTex.xy/invZ, max(length(uvDX),length(uvDY)), up, sky, worldLit);
     c = bloom.rgb; flowerShade = bloom.a;
+  } else if (vTex.w < ${FUR_SURFACE + .5} && c.r < 1.5) {
+    // 🧶 A shell of fur: soft, and see-through where the hair thins (fur-shader.mjs).
+    vec4 fur = furFinish(c, cross(stoneDX, stoneDY), eyePoint, lamp, vTex.w, vTex.xy/invZ, max(length(uvDX),length(uvDY)),
+      fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))));
+    if (fur.a <= 0.) { discard; }
+    c = fur.rgb; pictureAlpha = fur.a;
   } else if (vTex.w < ${SCALE_SURFACE + .5} && c.r < 1.5) {
     c = lifeFinish(c, cross(stoneDX, stoneDY), eyePoint, lamp, vTex.w, vTex.xy/invZ, max(length(uvDX),length(uvDY)));
   } else if (vTex.w < ${GLOSS_SURFACE + .5} && c.r < 1.5) { c = objectFinish(c, cross(stoneDX, stoneDY), eyePoint, lamp, vTex.w); }

@@ -1087,6 +1087,8 @@ export function sourceFrame(shape, time = 0, draw = true, light, state) {
 }
 // Which of BODY_STATES a body reads: none for most, and then nobody need keep them.
 export const sourceStates = (shape) => shape?.format === OBJECT_FORMAT ? compiled(shape.source).states : [];
+// The fur each part was given, by part: { length, density } or null. (Strands for any object: sourceHair. Shells for a body that wears a coat: fur.mjs.)
+export const sourceFurs = (shape) => shape?.format === OBJECT_FORMAT ? compiled(shape.source).furs : [];
 export function parseSource(text) {
   const source = String(text)
     .trim()

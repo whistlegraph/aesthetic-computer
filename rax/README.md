@@ -1755,6 +1755,19 @@ her legs, `hit` is 0 while she purrs and `hurt` is 1 while she swats. Her coat
 is the piece `$raxcat`, kept in that file and worn as a living skin. Her feet
 play the floor piano. She is not in a competitive room.
 
+Raxcat is made of balls and rods, and she is furred. `(fur length ...)` round
+a part of her gives the length of the fur there. The page draws that part
+again in up to eight shells out to that length (`fur.mjs`). A shell is a
+pigment of its own (`fur-shader.mjs`, `FUR_SURFACE` in `skin.mjs`): soft and
+see-through, with less of it there the further off the skin it is, so her
+outline thins away. Each place on her has one hair tip, and the tip follows
+its root a moment late. The fur hangs, trails a moving leg, is swept back
+when she runs and trembles when she purrs. Its colours come from her coat as
+it runs. Fewer shells are drawn from further off, and none in a replay or on
+the canvas renderer. A shell writes its depth, so thin fur on the side away
+from the light is not drawn: it would shade the floor seen through it. On
+any other object `fur` still grows strands.
+
 `(patch [segments] ...)` takes sixteen xyz control points in four rows.
 The bicubic Bézier surface uses `2 × segments²` triangles, with 1–8 segments
 per side and a default of 6. See the curved screen in [Hermit](examples/hermit.lisp).

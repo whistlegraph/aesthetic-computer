@@ -36,8 +36,9 @@ import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
 import { GooPass, gooShader } from './goo.mjs';
 import { glassShader, FULL } from './glass.mjs';
 import { oceanShader, dropletShader } from './bowl-ship.mjs';
-import { GLASS_SURFACE, PORTAL_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, SCALE_SURFACE, finishShader } from './skin.mjs';
+import { GLASS_SURFACE, PORTAL_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, SCALE_SURFACE, FUR_SURFACE, finishShader } from './skin.mjs';
 import { lifeShader } from './pool-shader.mjs';
+import { furShader } from './fur-shader.mjs';
 import { flowerShader } from './flower-shader.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 import { Resident, RESIDENT_VERTEX } from './resident.mjs';
@@ -177,6 +178,7 @@ ${sprayShader(true)}
 ${finishShader(true)}
 ${flowerShader(true)}
 ${lifeShader(true)}
+${furShader(true)}
 fn throughPortal(at: vec2f, invZ: f32) -> bool {
   let ray = at * layer.portalMap.xy + layer.portalMap.zw;
   let axis = layer.portalFoot.xy - layer.portalHead.xy;
@@ -428,6 +430,12 @@ ${stoneShader(true)}
     let bloom = flowerFinish(c, cross(stoneDX, stoneDY), eyePoint, layer.lamp, in.tex.w,
       in.tex.xy/invZ, max(length(uvDX),length(uvDY)), layer.up, layer.sky, worldLit);
     c = bloom.rgb; flowerShade = bloom.a;
+  } else if (in.tex.w < ${FUR_SURFACE + .5} && c.r < 1.5) {
+    // 🧶 A shell of fur: soft, and see-through where the hair thins (fur-shader.mjs).
+    let fur = furFinish(c, cross(stoneDX, stoneDY), eyePoint, layer.lamp, in.tex.w, in.tex.xy/invZ, max(length(uvDX),length(uvDY)),
+      fract(52.9829189 * fract(dot(in.position.xy, vec2f(.06711056, .00583715)))));
+    if (fur.a <= 0.) { discard; }
+    c = fur.rgb; pictureAlpha = fur.a;
   } else if (in.tex.w < ${SCALE_SURFACE + .5} && c.r < 1.5) {
     c = lifeFinish(c, cross(stoneDX, stoneDY), eyePoint, layer.lamp, in.tex.w, in.tex.xy/invZ, max(length(uvDX),length(uvDY)));
   } else if (in.tex.w < ${GLOSS_SURFACE + .5} && c.r < 1.5) { c = objectFinish(c, cross(stoneDX, stoneDY), eyePoint, layer.lamp, in.tex.w); }

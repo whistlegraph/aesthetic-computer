@@ -18,8 +18,12 @@ export const isFlowerSurface = tag => (tag<=PETAL_SURFACE && tag>=FACE_SURFACE) 
 // 🐟 The pool wildlife's skins (pool-shader.mjs), below the flowers': scales, hide, a shell's plates, a jellyfish's bell, a fin.
 export const SCALE_SURFACE=-11, HIDE_SURFACE=-12, SHELL_SURFACE=-13, JELLY_SURFACE=-14, FIN_SURFACE=-15;
 export const isLifeSurface = tag => tag<=SCALE_SURFACE && tag>=FIN_SURFACE;
+// 🧶 Fur (fur.mjs, fur-shader.mjs), below the portal's -19: one shell of soft hair. The tag is how far off the skin
+// the shell is, FUR_SURFACE the lowest of FUR_SHELLS. Its u, v count tufts across the body at rest.
+export const FUR_SURFACE=-20, FUR_SHELLS=8;
+export const isFurSurface = tag => tag<=FUR_SURFACE && tag>FUR_SURFACE-FUR_SHELLS;
 // A pigment is drawn from the UVs its triangles carry, with no picture.
-export const isPigmentSurface = tag => isFlowerSurface(tag) || isLifeSurface(tag);
+export const isPigmentSurface = tag => isFlowerSurface(tag) || isLifeSurface(tag) || isFurSurface(tag);
 export const isObjectSurface = tag => tag === SMOOTH_SURFACE || tag === GLOSS_SURFACE || tag === IRIDESCENT_SURFACE || isPigmentSurface(tag);
 export const finishTag = name => name === 'gloss' ? GLOSS_SURFACE : name === 'iridescent' ? IRIDESCENT_SURFACE : name === 'emissive' ? SMOOTH_SURFACE : -1;
 export const OCEAN_SURFACE = -4; // Deck slopes, white water and a travelling ripple field.

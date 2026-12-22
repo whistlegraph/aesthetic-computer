@@ -146,10 +146,11 @@ try {
   }
 } catch {}
 import { poseObject, objectBoxes, distantBoxes } from './objects.mjs';
-import { OBJECT_FORMAT, sourceFrame, sourceTree, sourceHair, sourceGeometry, sourceStates } from './object-language.mjs';
+import { OBJECT_FORMAT, sourceFrame, sourceTree, sourceHair, sourceGeometry, sourceStates, sourceFurs } from './object-language.mjs';
 import { groundContacts, ENEMIES, jawPhase } from './enemies.mjs';
 import { MOOD } from './raxcat.mjs';
-import { RAXCAT_BODIES } from './raxcat-body.mjs';
+import { RAXCAT_BODIES, RAXCAT_COAT } from './raxcat-body.mjs';
+import { createFurCoat, furShells } from './fur.mjs';
 import { packReticle, reticleRuns } from './reticle.mjs';
 import { AXIS, mapIconSquares, symbolSquares } from './symbols.mjs';
 import { flagSquares, FLAG_W } from './flags.mjs';
@@ -2619,6 +2620,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   // 🐈 Raxcat (raxcat.mjs). The room sends where she is, which way she faces and what she is doing, some times a second.
   // The page eases her between those and keeps what her bodies read (raxcat-body.mjs): the step she is on, and how long since a hand left her.
+  const catCoatKey = keyOf('$' + RAXCAT_COAT.code + ':skin');
   const CAT_SIZE = 1.3;
   let catShapes = null;
   const catSeen = { state: { hit: 9, hurt: 0, speed: 0, distance: 0 } };
@@ -2626,7 +2628,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // (A body the dialect lifted to stand on the ground is put back down by as much.)
     catShapes ||= RAXCAT_BODIES.map((source) => {
       const shape = sourceGeometry({ name: 'Raxcat', source });
-      return { shape, lift: shape.source === source ? 0 : +/\(move \S+ (\S+)/.exec(shape.source)?.[1] || 0 };
+      // 🧶 (Her fur grows from the parts her source says are furred: fur.mjs, from her body at rest.)
+      const fur = createFurCoat(sourceFrame(shape, 0, true, undefined, { hit: 9, hurt: 0, speed: 0, distance: 0 }), sourceFurs(shape));
+      return { shape, fur, lift: shape.source === source ? 0 : +/\(move \S+ (\S+)/.exec(shape.source)?.[1] || 0 };
     });
     return catShapes[pose] || catShapes[0];
   }
@@ -8084,10 +8088,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     if (cat) {
-      const { shape, lift } = catBody(cat.pose), at = catShown(cat, worldTime);
+      const { shape, fur, lift } = catBody(cat.pose), at = catShown(cat, worldTime), far = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
       const frame = sourceFrame(shape, worldTime, true, undefined, at.state);
-      drawActor(filmSource(shape, worldTime, frame.vertices, Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z), true),
-        at.x, at.y - lift * CAT_SIZE, at.z, at.yaw, 0, CAT_SIZE, 0, frame.boxes);
+      drawActor(filmSource(shape, worldTime, frame.vertices, far, true), at.x, at.y - lift * CAT_SIZE, at.z, at.yaw, 0, CAT_SIZE, 0, frame.boxes);
+      // 🧶 Her fur: soft shells round her, more of them the nearer she is, coloured by her coat as it runs. It is swept back as she
+      // runs and trembles as she purrs (fur.mjs). (Not on the canvas, which has no pigments; and not on a tape, which keeps her body.)
+      const coat = backend === 'canvas2d' ? null : fur?.(frame, furShells(far / zoom), { time: worldTime, flow: [0, 0, -Math.min(.7, .11 * at.state.speed)],
+        shiver: cat.mood === MOOD.purr ? 1 : 0, coat: textures.picture(catCoatKey) });
+      if (coat) {
+        const taped = filmActors;
+        filmActors = null;
+        setSkin(coat.vertices, coat.skin);
+        draw(coat.vertices, at.x, at.y - lift * CAT_SIZE, at.z, at.yaw, 0, CAT_SIZE, 0, false);
+        filmActors = taped;
+      }
     }
     posedLimb = (loose, flesh, limb, a, b, c) => {
       loose?.blendLimb(limb, a, b, c);

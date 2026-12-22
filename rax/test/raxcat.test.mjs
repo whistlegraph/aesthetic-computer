@@ -5,7 +5,8 @@ import { voyage, SEA_PERIOD, deckWaterLevel } from '../bowl-ship.mjs';
 import { chimeMounts, VOICE_PANEL } from '../bell-grip.mjs';
 import { Raxcat, CAT, MOOD, POSE, PERCHES, catAt, unpackCat, nearCat } from '../raxcat.mjs';
 import { RAXCAT_BODIES, RAXCAT_COAT } from '../raxcat-body.mjs';
-import { sourceGeometry, sourceFrame, sourceStates } from '../object-language.mjs';
+import { sourceGeometry, sourceFrame, sourceStates, sourceFurs } from '../object-language.mjs';
+import { createFurCoat } from '../fur.mjs';
 import { browserModules } from '../browser-modules.mjs';
 import { playButtons } from '../touch.mjs';
 
@@ -142,7 +143,7 @@ test('the row the room sends is whole numbers and reads back to within a centime
 });
 
 test('her three bodies are admitted, wear the running piece and read what she is doing', () => {
-  assert.ok(browserModules.includes('raxcat') && browserModules.includes('raxcat-body'));
+  for (const module of ['raxcat', 'raxcat-body', 'fur', 'fur-shader']) assert.ok(browserModules.includes(module), module);
   // A touch screen has no F: within reach of her the use key is a cap named for what it does.
   assert.deepEqual(playButtons({ body: true, build: true, cat: true }).find(b => b.name === 'pet'), { name: 'pet', code: 'KeyF', key: 'f', color: 0xffb0d0 });
   assert.ok(!playButtons({ body: true, build: true }).some(b => b.name === 'pet'));
@@ -153,6 +154,12 @@ test('her three bodies are admitted, wear the running piece and read what she is
     assert.ok([...frame.materials.values()].includes('$raxcat'));
     assert.ok(frame.wraps.size >= 5);
     for (const state of ['hit', 'hurt']) assert.ok(sourceStates(shape).includes(state));
+    // She is round and furred: no boxes, and fur on every part of her coat, longest on her body.
+    assert.ok(!/\(slab /.test(shape.source));
+    const furs = sourceFurs(shape), coated = [...frame.wraps.keys()];
+    assert.ok(coated.length >= 8 && coated.every(part => furs[part]?.length >= .01));
+    assert.ok(Math.max(...furs.filter(Boolean).map(f => f.length)) >= .07);
+    assert.ok(createFurCoat(frame, furs)(frame, [2, 4, 8], { time: 1, flow: [0, 0, -.5], shiver: 1 }).vertices.every(Number.isFinite));
     // Ears flat and a paw up when she swats, and a purr that moves her.
     const rest = Float32Array.from(frame.vertices);
     for (const state of [{ hit: 9, hurt: 1, speed: 0, distance: 0 }, { hit: 0, hurt: 0, speed: 0, distance: 0 }])
