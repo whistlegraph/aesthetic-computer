@@ -4581,7 +4581,10 @@ function connect(adopt = null, replacing = null) {
   url.search = new URLSearchParams({ room, protocol: PROTOCOL, mirror: '1', stay: '1', ...(passage ? { passage } : {}), ...(account ? { account: '1' } : {}), ...(query.has('film') || camFollow === 'signed' || (!account && addressVisit) ? { watch: '1' } : {}) }); // (stay: one socket from room to room)
   if (!query.has('film')) url.searchParams.set('puppets','1');
   guestPlay = false;
-  if (wantsTrial()) url.searchParams.set('trial','1');
+  // Let the server match a returning guest by its existing owner token
+  // before asking for a trial seat. Otherwise it spawns a second body.
+  let returningTrial = !!(replacing && selfMember?.trial);
+  if (!returningTrial && wantsTrial()) url.searchParams.set('trial','1');
   if (!adopt && coldBowl()) {
     url.searchParams.set('entry','sky');
     // This tab's last view is only a camera while the server verifies
@@ -4617,7 +4620,14 @@ function connect(adopt = null, replacing = null) {
     replacing.close();
     replacing = null;
   };
-  const retirement = replacing && setTimeout(retire, 4500);
+  const reclaimTrial = () => {
+    if (!returningTrial || socket !== ws || !guestPlay || !wantsTrial() || selfMember?.handle) return;
+    if (send({type:'guest-play'})) returningTrial = false;
+  };
+  const retirement = replacing && setTimeout(() => {
+    reclaimTrial(); // An unavailable identity service shouldn't strand a guest in the lobby.
+    retire();
+  }, 4500);
   flowerRecord = null;
   movement?.close();
   regional?.close();
@@ -4937,7 +4947,7 @@ function connect(adopt = null, replacing = null) {
     if (data.type === 'welcome') {
       bootMark('welcome');
       guestPlay = !!data.guestPlay;
-      if (guestPlay && wantsTrial() && !url.searchParams.has('trial')) send({type:'guest-play'});
+      if (!returningTrial && guestPlay && wantsTrial() && !url.searchParams.has('trial')) send({type:'guest-play'});
       send({ type: 'shapes-kept' });
       // Nobody signed in on this page and the room seats handles only.
       if (data.guests === false && seat < 0 && !account && !query.has('film')) {
@@ -5294,6 +5304,7 @@ function connect(adopt = null, replacing = null) {
       }
       socket.audienceIdentified = true;
       owner = data.owner;
+      reclaimTrial();
       prompt.busy = seat >= 0 && jobs.filter((j) => j.owner === owner).length >= 3;
       // 🧱 Known to the room again (a new socket): a build of ours it already spoke of joins the line, and an asking it never answered is said again under its own name.
       if (heardRoom === room) builds.room(room, jobs, objects, mineJob);
@@ -5774,7 +5785,7 @@ function connect(adopt = null, replacing = null) {
     if (!reroute && !worldCues.stopAt && !roomUpdate.expected && !socket.left && !parked)
       socket.raxRoute?.timeout();
     socket.onmessage = socket.onopen = socket.onerror = socket.onclose = null;
-    if (!reroute || !selfMember?.handle) {
+    if (!reroute) {
       try { socket.close(); } catch {}
     }
     disconnected(null, reroute);
@@ -5840,7 +5851,7 @@ function connect(adopt = null, replacing = null) {
         // Both echoes already came back. Don't wait for HTTP through the
         // old route. Keep the camera and let the new socket prove identity.
         recovery.stop();
-        connect(null, selfMember?.handle ? socket : null);
+        connect(null, socket);
         notice = 'SWITCHING ROUTE';
       }
       return;

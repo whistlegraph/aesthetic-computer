@@ -2,6 +2,7 @@
 // Run with node rax/test/direct-browser.mjs. RAX_TEST_EDGE_FIRST=1
 // simulates a blocked first attempt and switches back to direct play.
 // RAX_TEST_PING_ONLY=1 delays pongs instead of room updates.
+// RAX_TEST_GUEST=1 uses a trial seat with no signed-in account.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -15,6 +16,7 @@ const app = createRaxServer({
 });
 const edgeFirst = process.env.RAX_TEST_EDGE_FIRST === '1';
 const pingOnly = process.env.RAX_TEST_PING_ONLY === '1';
+const guest = process.env.RAX_TEST_GUEST === '1';
 let browser;
 try {
   await app.ready;
@@ -41,8 +43,8 @@ try {
     `);
     await route.fulfill({response,body});
   });
-  await page.addInitScript(({local,edgeFirst}) => {
-    window.acTOKEN = 'pilot';
+  await page.addInitScript(({local,edgeFirst,guest}) => {
+    if (!guest) window.acTOKEN = 'pilot';
     window.calls = [];
     window.WebSocket = class extends WebSocket {
       constructor(input, protocols) {
@@ -55,11 +57,11 @@ try {
       }
       get url() { return this.logical; }
     };
-  },{local,edgeFirst});
-  const seated = () => page.waitForFunction(() => {
+  },{local,edgeFirst,guest});
+  const seated = () => page.waitForFunction(guest => {
     const state = window.rax?.state();
-    return state?.connected && state.you.seated && state.you.handle === 'pilot';
-  },null,{timeout:15000});
+    return state?.connected && state.you.seated && (guest ? window.raxDebug?.().trial : state.you.handle === 'pilot');
+  },guest,{timeout:15000});
   await page.goto('http://'+local+'/rax/?debug',{waitUntil:'domcontentloaded'});
   await seated();
   await page.waitForFunction(()=>window.raxDebug?.().player && raxDebug().tick > 10);
@@ -90,6 +92,7 @@ try {
   assert.notEqual(await page.evaluate(()=>rax.state().notice),'SWITCHING ROUTE');
   assert.equal(loads,1);
   const room = app.rooms.get(key);
+  assert.ok(room === before, 'the last player switching routes must not reset the room');
   assert.equal(room.clients.size,1);
   assert.ok(!room.clients.has(first));
   assert.equal(room.match.seats.filter(Boolean).length,1);
