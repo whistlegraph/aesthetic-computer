@@ -12,7 +12,8 @@
 // and no room keeps a state for it: the push is the page's own travel.
 import { bankButton, atButton, atDoorStone } from './bank-stone.mjs';
 
-export const DRAWING_STONE = bankButton(0.4);
+// Leave the outermost mirror tile and the Flying Heads socket intact.
+export const DRAWING_STONE = bankButton(.444);
 // Keep the normal ground check up to the rim. A swimmer can reach down
 // to the picture from the surface, just like the palm.
 export const atDrawingStone = p => p?.swimming ? atDoorStone(p, DRAWING_STONE) : atButton(p, DRAWING_STONE);

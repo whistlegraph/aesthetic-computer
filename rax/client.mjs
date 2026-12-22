@@ -52,8 +52,8 @@ import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
 import { headsCues, REEL_STOPS, HATCH_HOMES, rocketDoorCue } from './heads-round.mjs';
-import { FLOWER_BUTTON, facesStone, stoneEnabled } from './bank-stone.mjs';
-import { RACK, ROCKET_BUTTON, rocketCooldown, canDrawAtBoard, saberFor, rival, duelCount, duelState, saberEvent, saberMove } from './raxette.mjs';
+import { FLOWER_BUTTON, HEADS_BUTTON, atFlower, atHeads, facesStone, stoneEnabled } from './bank-stone.mjs';
+import { RACK, ROCKET_BUTTON, rocketCooldown, atRack, rackApproach, saberFor, rival, duelCount, duelState, saberEvent, saberMove } from './raxette.mjs';
 import { rocketReport } from './rocket-calls.mjs';
 import { replayRocketBursts } from './rocket-show.mjs';
 import { DuelPlayback, canPlayDuel } from './raxette-playback.mjs';
@@ -64,7 +64,7 @@ import { DRONE, NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
 import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
-import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH, BOWL_SCREEN_REACH, bowlFocusPanels } from './panel.mjs';
+import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH, BOWL_SCREEN_REACH, bowlFocusPanels, campfireTarget } from './panel.mjs';
 import { poolPiece } from './pieces/pool-panel.mjs';
 import { stoneIdle, stoneScreensaver } from './stone-screen.mjs';
 import { oskiePiece, oskiePad, wideScreen } from './pieces/oskie-panel.mjs';
@@ -166,18 +166,18 @@ import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cli
 import { JUNGLE, JUNGLE_ROOM, JUNGLE_DOOR, inDoor, inHole, catBox, isCat } from './jungle.mjs';
 import { jungleSound } from './jungle-art.mjs';
 import { FUNGUS_ROOM, inFungusDoor } from './fungus-room.mjs'; // ✏️ Fungushead's room, out of the drawing
-import { fieldDoor } from './battlefield-stones.mjs';
-import { boardAddress, boardApproach, boardCenter, boardEnabled, boardHit, boardIds, boardKeys, boardReach, boardRoute, travelKey } from './stone-board.mjs';
+import { fieldDoors, fieldDoor, facingField } from './battlefield-stones.mjs';
+import { DRAWING_STONE, atDrawingStone } from './fungus-stone.mjs'; // ✏️ the picture stone in the bowl that leads to it
 import { cameraRoom, trailLead, trailShot } from './trail-cam.mjs'; // 🎥
-import { doorOpen, inWallDoor } from './jungle-door.mjs';
+import { JUNGLE_STONE, atJungleStone, doorOpen, inWallDoor } from './jungle-door.mjs';
 import { GIB_ROOM, FOUNDRY, SILT, partition, crossing as partitionCrossing } from './partitions.mjs';
 import { BLACKOUT, REVOLVER, revolverId, battlefield, fieldCommand, fieldWord, zombieField, FOUNDRY_MAT } from './battlefields.mjs';
 import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
-import { SERVE } from './bowl-soccer.mjs';
+import { atServe, SERVE } from './bowl-soccer.mjs';
 import { BowlPlayback, canPlayFlight, visibleBall } from './raxball-playback.mjs';
 import { trackBall, trackStride } from './raxball-preview.mjs';
-import { fireRiderAt, obbyWalls, stonesFor, stoneAt, wingPrize, torchPrize } from './obby.mjs';
+import { atObby, fireRiderAt, obbyWalls, stonesFor, stoneAt, wingPrize, torchPrize, OBBY_BUTTON, FIRE_BUTTON } from './obby.mjs';
 import { PadPlayback } from './obby-playback.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
@@ -253,33 +253,22 @@ const bankStones = new Map([
   ['rocket-fight','rocket'], ['raxette','saber'], ['raxball','soccer'],
   ['obby','obby'], ['sad-campfire','campfire'], ['flower','flower'], ['flying-heads','flying-heads'],
   ['jungle-door','jungle'], ['fungushead-door','drawing'],
-  ...boardIds.filter(travelKey).map(id=>[id+'-door',id]),
+  ...fieldDoors.map(({id})=>[id+'-door',id]),
 ]);
-const rackVisit = word => boardAddress(word) ? 'stones' :
-  bankStones.get(word?.startsWith?.(COMPETITIVE+':') ? word.slice(COMPETITIVE.length+1) : word);
-const canVisitFocused = id => id==='stones' || travelKey(id);
-const stoneTarget = id => id==='rocket' || id==='saber' ? id+'-rack' : id==='flying-heads' ? 'heads-stone' : id+'-stone';
-const stoneNames = {
-  soccer:'Raxball serve',campfire:'Sad Campfire',obby:'Obby stone',flower:'flower stone',
-  jungle:'palm stone (opens the jungle door)',drawing:"picture stone (leads to Fungushead's room)",
-  'flying-heads':'Flying Heads stone',saber:'Raxette saber rack',rocket:'Rocket Fight panel',
-};
-const stoneObjects = boardIds.map(id=>{
-  const {x,y,z}=boardKeys[id];
-  return {id:stoneTarget(id),name:stoneNames[id] || fieldDoor(id).label+' stone',x,y,z,stone:id};
-});
-const boardSite = id => boardKeys[id] || (focusedBowl() ? boardKeys.blackout : boardCenter);
-// On an address walk, keep the same stone under the sight while a swimmer
-// rises or drops. The first manual look, step, or press releases the sight.
-let stoneFocus=null;
-function lookAtStone(id,eye=player) {
-  const site=boardSite(id);
-  yaw=(Math.atan2(site.x-eye.x,site.z-eye.z)*180/Math.PI+360)%360;
-  pitch=Math.atan2(site.y-eye.y,Math.hypot(site.x-eye.x,site.z-eye.z))*180/Math.PI;
-}
-function settleOnStone(id,now) {
-  lookAtStone(id);
-  stoneFocus={id,until:now+8000,yaw,pitch};
+const rackVisit = word => bankStones.get(word?.startsWith?.(COMPETITIVE+':') ? word.slice(COMPETITIVE.length+1) : word);
+const stoneSites = {...Object.fromEntries(fieldDoors.map(d=>[d.id,d.site])),
+  rocket:ROCKET_BUTTON, saber:RACK, soccer:SERVE, obby:OBBY_BUTTON, campfire:FIRE_BUTTON,
+  flower:FLOWER_BUTTON, 'flying-heads':HEADS_BUTTON, jungle:JUNGLE_STONE, drawing:DRAWING_STONE};
+const doorReach = {jungle:atJungleStone, drawing:atDrawingStone,
+  ...Object.fromEntries(fieldDoors.map(d=>[d.id,d.near]))};
+const stoneTarget = stone => stone==='rocket' || stone==='saber' ? stone+'-rack' : stone==='flying-heads' ? 'heads-stone' : stone+'-stone';
+function stoneApproach(seat, stone) {
+  if (stone==='rocket' || stone==='saber') return rackApproach(seat,stone);
+  const {x,z} = stoneSites[stone], r = Math.hypot(x,z);
+  // Leave room to drift in the current when approaching an east-bank door.
+  const door = fieldDoor(stone);
+  const k = 1-(door ? 2.15 : 2.5)/r, side = (seat%2 ? -1 : 1)*(door ? .35 : .75)/r;
+  return {x:x*k+side*z, z:z*k-side*x};
 }
 const paintAddress = 'nopaint';
 let visitPaint = askedRoom === paintAddress;
@@ -610,6 +599,7 @@ function paintAct({event}) {
       choosePaint(paintPadAt(dock.cursor.x,dock.cursor.y));
   }
 }
+const facingStone = stone => facesStone(player,stone,view.aimForward());
 let readyStone = null, flashlightOn = true, fieldCalls=null;
 function wakeStone(stone) {
   const hot = !dock && panels.hot?.panel;
@@ -625,33 +615,37 @@ function wallStone(x,y) {
   if (seat < 0 || !practiceHere() || !player?.alive || player.remote!=null || typing() || dock || deckOut() ||
       radial.open || chalkMode || down || replay || deathShow) return null;
   const active = liveBowl()?.bowlScheme;
-  if (!BARE_STAGE || !isBowl(room) || snapshot?.stageScheme!=='practice' || snapshot.duel?.holders.includes(seat)) return null;
-  const focused=focusedBowl();
-  if (!focused && room===STAGE) {
-    if (!active && !paintWall.panel.hidden && !holding()) {
+  // A trip changes only this player's room. The bowl's games stay put.
+  if (BARE_STAGE && room===STAGE && snapshot?.stageScheme==='practice' &&
+      !panels.hot?.panel && !snapshot.duel?.holders.includes(seat)) {
+    const target=facingField(player,x==null ? view.aimForward() : view.aimRay(x,y));
+    if (target) return target;
+  }
+  if (focusedBowl()) return null;
+  if (BARE_STAGE && snapshot?.stageScheme === 'practice') {
+    if (snapshot.duel?.holders.includes(seat)) return null;
+    if (room === STAGE && !active && !paintWall.panel.hidden && !holding()) {
       const pad=pointedPaint(x,y);
       if (pad) return pad.id;
     }
-    if (!holding() && torchPrize(snapshot.items || [],player)) return 'torch';
-    if (wingPrize(snapshot.items || [],player)) return 'wings';
+    if (stoneEnabled(active, 'saber') && !holding() && snapshot.duel?.startedAt == null && atRack(player) && facingStone(RACK)) return 'saber';
+    if (stoneEnabled(active, 'rocket') && !holding() && snapshot.duel?.startedAt == null && atRack(player,ROCKET_BUTTON) && facingStone(ROCKET_BUTTON)) return 'rocket';
+    if (room === STAGE && !holding() && torchPrize(snapshot.items || [],player)) return 'torch';
+    if (room === STAGE && wingPrize(snapshot.items || [],player)) return 'wings';
+    if (!active && !holding() && atHeads(player) && facingStone(HEADS_BUTTON)) return 'flying-heads';
+    if (room === STAGE && !fromJungle && atJungleStone(player) && facingStone(JUNGLE_STONE)) return 'jungle'; // 🚪
+    if (room === STAGE && atDrawingStone(player) && facingStone(DRAWING_STONE)) return 'drawing'; // ✏️
+    if (!active && !snapshot.obby && atObby(player,'fire') && facingStone(FIRE_BUTTON)) return campfireTarget(aimedDisplay());
+    if (!active && !snapshot.obby && atObby(player) && facingStone(OBBY_BUTTON) && !snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return 'obby';
+    if (stoneEnabled(active, 'flower') && !holding() && (!snapshot.flower || flowerStage(snapshot.flower) !== 'down') && atFlower(player) && facingStone(FLOWER_BUTTON)) return 'flower';
   }
-  if (panels.hot?.panel || !boardReach(player)) return null;
-  const ray=x==null ? view.aimForward() : view.aimRay(x,y);
-  if (!focused && jungleSecondsLeft()) return !fromJungle && facesStone(player,boardCenter,ray) ? 'jungle' : null;
-  const id=boardHit(view.aimOrigin() || player,ray);
-  if (!id || !boardEnabled(id,focused,active)) return null;
-  if (travelKey(id) || id==='drawing' || id==='jungle') return room===STAGE && !(id==='jungle' && fromJungle) ? id : null;
-  if (id==='saber' || id==='rocket') return !holding() && snapshot.duel?.startedAt==null && canDrawAtBoard(player) ? id : null;
-  if (id==='flower') return !holding() && (!snapshot.flower || flowerStage(snapshot.flower)!=='down') ? id : null;
-  if (id==='flying-heads') return !holding() ? id : null;
-  if (id==='soccer') return balls[0]?.panels?.phase==='ready' ? id : null;
-  if (snapshot.obby || snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return null;
-  return id;
+  if (!active && balls[0]?.panels?.phase === 'ready' && atServe(player) && facingStone(SERVE)) return 'soccer';
+  return null;
 }
 // An open passage and a picture seen with full hands still have instructions,
 // but neither should light up again or consume the player's Use input.
 function doorAt(stone) {
-  if (stone!=='jungle' && stone!=='drawing' && !travelKey(stone)) return null;
+  if (!doorReach[stone]) return null;
   const field=fieldDoor(stone);
   if (field) return {stone,label:field.label,action:guestNeedsHandle() ? 'handle' : holding() ? 'drop' : 'enter'};
   if (guestNeedsHandle()) return { stone, action:'handle' };
@@ -671,10 +665,9 @@ function faceGameTarget(from, target) {
     p1:Math.atan2(target.y-from.y,Math.hypot(dx,dz))*180/Math.PI,
     sx:canvas.clientWidth/2, sy:canvas.clientHeight/2, at:performance.now()-(reducedMotion.matches ? 280 : 0)};
 }
-let flowerPressUntil = 0, climbPressUntil = 0;
+let flowerPressUntil = 0, campfirePressUntil = 0;
 function pressWallStone(x,y) {
   const stone = wallStone(x,y);
-  if (stone) stoneFocus=null;
   if (!canPressStone(doorAt(stone))) return false;
   if (stone && stone!=='obby' && stone!=='campfire' && remindGuest(stone==='wings' || stone==='torch' ? 'items' :
       stone===paintScreen.id || stone.startsWith('paint-') ? 'paint' : 'games')) return true;
@@ -695,13 +688,12 @@ function pressWallStone(x,y) {
     return true;
   }
   const sent = !!stone && send({type:stone==='wings' || stone==='torch' ? stone+'-take' : stone==='campfire' ? 'obby-open' : stone+'-open', in:room,
-    ...(stone==='campfire' && {song:'fire'}),
     bowlTurn:liveBowl()?.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})});
   // A touch on a stone can precede the usual input that wakes sound.
   if (sent && (stone==='obby' || stone==='campfire' || stone==='flower' || stone==='saber' || stone==='rocket' || stone==='flying-heads' || stone==='jungle') && !sfx.ready) void sfx.wake();
   if (sent && (stone==='obby' || stone==='campfire')) padPlayback.press(performance.now(),stone==='campfire' ? 'fire' : undefined);
   if (sent && (stone==='saber' || stone==='rocket')) tapWalk = tapShot = null;
-  if (sent && (stone==='obby' || stone==='campfire')) climbPressUntil=performance.now()+2500;
+  if (sent && stone === 'campfire') campfirePressUntil=performance.now()+2500;
   if (sent && stone === 'flower') {
     flowerPressUntil = performance.now()+2500;
     sfx.flowerMusic.prepare();
@@ -2742,7 +2734,7 @@ let trialBopped = false, guestPlay = false, accountUnlock = false;
 // to Prompt. A fresh TV always opens on the eye, even in split screen.
 let tvTrial = null;
 const trialPage = () => sheetOpen &&
-  !query.has('film') && !addressVisit && !visitPaint && !visitGarden &&
+  !query.has('film') && !addressVisit && !visitPaint && !visitGarden && (!visitRack || fieldDoor(visitRack)) &&
   !window.raxSteam && !globalThis.liveSubjectSeat &&
   (room === STAGE || room === GIB_ROOM);
 // connect() can run before the first controller frame, or under Prompt.
@@ -3372,9 +3364,9 @@ function comeOut() {
 function leaveBowlActivities() {
   if (visitPaint || guestMode === 'nopaint' || dock?.face === paintWall.panel)
     streakNote = {text:'No Paint is closed while the bowl is focused', until:performance.now()+5000};
-  climbPressUntil = flowerPressUntil = 0;
+  campfirePressUntil = flowerPressUntil = 0;
   visitGarden = visitJukebox = visitPaint = automaticCart = false;
-  if (!canVisitFocused(visitRack)) visitRack=false;
+  if (!fieldDoor(visitRack)) visitRack=false;
   if (guestMode === 'nopaint' || guestMode === 'jukebox') guestMode = 'orbit';
   if (bowlScreens.includes(dock?.face)) { comeOut(); dock = null; }
   for (const [id,f] of screenFingers) if (bowlScreens.includes(f.panel)) endScreenFinger(id,f);
@@ -3383,7 +3375,7 @@ function leaveBowlActivities() {
   garden.pause();
   arcade.pause();
   drift.pause();
-  if ((tapWalk?.rack && !canVisitFocused(tapWalk.rack)) || tapWalk?.paint) tapWalk = null;
+  if ((tapWalk?.rack && !fieldDoor(tapWalk.rack)) || tapWalk?.paint) tapWalk = null;
   tapShot = readyStone = paintPoint = pendingScheme = chalkMode = trickEnd = null;
   useQueued = throwQueued = bikeQueued = false;
   chalkTrail.clear();
@@ -3898,7 +3890,7 @@ if (query.has('debug'))
     touchPad: touch.state(movePad(shownButtons())), walkingToPoint: !!tapWalk,
     freeCursor, controlMode:controlMode(), pointerSource, touchButtons: shownButtons().map(({ name, x, y, w, h }) => ({ name, x, y, w, h })),
     origin: view.aimOrigin(),
-    forward: view.aimForward(), readyStone,
+    forward: view.aimForward(),
     floorAim,
     corrections: { ...corrections },
     bodies: snapshot?.players?.flatMap((p,i)=>p?.alive?[i]:[]) || [],
@@ -4027,11 +4019,23 @@ const agentSurface = createAgentSurface({
         (rcCars() || []).filter(c=>c.owner<0).map(c=>({
           id:'rc-remote-'+c.id, name:'RC remote', x:c.rx, z:c.rz,
         })),
-        BARE_STAGE && isBowl(room) && snapshot?.stageScheme==='practice'
-          ? stoneObjects.filter(({stone:id})=>boardEnabled(id,focusedBowl(),liveBowl()?.bowlScheme) &&
-              (room===STAGE || (!travelKey(id) && id!=='drawing' && id!=='jungle'))) : [],
-        BARE_STAGE && room===STAGE && !focusedBowl() && snapshot?.stageScheme==='practice'
-          ? paintPads.map(p=>({id:p.id,name:p.text+' button',x:p.x,y:p.y,z:p.z})) : [],
+        BARE_STAGE && room===STAGE && snapshot?.stageScheme==='practice'
+          ? fieldDoors.map(({id,label,site:{x,y,z}})=>({id:stoneTarget(id),name:label+' stone',x,y,z})) : [],
+        BARE_STAGE && isBowl(room) && !focusedBowl() && snapshot?.stageScheme === 'practice' ?
+          [...(room === STAGE ? paintPads.map(p=>({id:p.id,name:p.text+' button',x:p.x,y:p.y,z:p.z})) : []),
+           !liveBowl()?.bowlScheme && {id:'soccer-stone',name:'Raxball serve',x:SERVE.x,y:SERVE.y,z:SERVE.z},
+           !liveBowl()?.bowlScheme && {id:'campfire-stone',name:'Sad Campfire',x:FIRE_BUTTON.x,y:FIRE_BUTTON.y,z:FIRE_BUTTON.z},
+           !liveBowl()?.bowlScheme && {id:'obby-stone',name:'Obby stone',x:OBBY_BUTTON.x,y:OBBY_BUTTON.y,z:OBBY_BUTTON.z},
+           stoneEnabled(liveBowl()?.bowlScheme, 'flower') &&
+             {id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z},
+           room === STAGE && {id:'jungle-stone',name:'palm stone (opens the jungle door)',x:JUNGLE_STONE.x,y:JUNGLE_STONE.y,z:JUNGLE_STONE.z},
+           room === STAGE && {id:'drawing-stone',name:"picture stone (leads to Fungushead's room)",x:DRAWING_STONE.x,y:DRAWING_STONE.y,z:DRAWING_STONE.z},
+           !liveBowl()?.bowlScheme &&
+             {id:'heads-stone',name:'Flying Heads stone',x:HEADS_BUTTON.x,y:HEADS_BUTTON.y,z:HEADS_BUTTON.z},
+           stoneEnabled(liveBowl()?.bowlScheme, 'saber') &&
+             {id:'saber-rack',name:'Raxette saber rack',x:RACK.x,y:RACK.y+.25,z:RACK.z},
+           stoneEnabled(liveBowl()?.bowlScheme, 'rocket') &&
+             {id:'rocket-rack',name:'Rocket Fight panel',x:ROCKET_BUTTON.x,y:ROCKET_BUTTON.y+.25,z:ROCKET_BUTTON.z}].filter(Boolean) : [],
         (snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
       screens: [
         ...screens.map((s) => ({ id: `screen:${s.id}`, x: s.x, y: (s.y || 0) + 1.525, z: s.z, name: `the screen showing $${s.code}` })),
@@ -4100,7 +4104,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   }
   if (visitGarden || visitRack || visitRemote || visitPaint) to = STAGE;
   if (typeof to === 'string') to = placeFor(to); // (🏠 one room: nowhere else in the world to go)
-  if (to === room && focusedBowl() && !canVisitFocused(visitRack)) visitGarden = visitJukebox = visitRack = visitPaint = automaticCart = false;
+  if (to === room && focusedBowl() && !fieldDoor(visitRack)) visitGarden = visitJukebox = visitRack = visitPaint = automaticCart = false;
   if (!/^[a-z0-9-]{1,32}$/.test(to) || to === room) return;
   if (facecam.sharing) closeFacecam();
   puppets.clear();
@@ -4389,7 +4393,6 @@ function soundCommand(text) {
 }
 // These are local directions, never public chat or a request to the host.
 function mapCommand(text) {
-  if (/^\/(?:stones|stone-board)$/i.test(text.trim())) { travel('stones'); return true; }
   const to = fieldCommand(text,room,HOME_ROOM);
   if (to) {
     if (to!==HOME_ROOM && remindGuest('games')) return true;
@@ -4397,7 +4400,7 @@ function mapCommand(text) {
     return true;
   }
   if (!/^\/(?:maps|zombies)(?:\s|$)/i.test(text)) return false;
-  streakNote = {text:'/stones  /foundry  /silt  /zombies [map]  /blackout  /bowl', until:performance.now()+6500};
+  streakNote = {text:'/foundry  /silt  /zombies [map]  /blackout  /bowl', until:performance.now()+6500};
   return true;
 }
 
@@ -5398,8 +5401,8 @@ function connect(adopt = null) {
       if (padPlayback.run) padPlayback.clear();
     } else {
       receivePads(data.obby,data.tick,data.acks[seat],own?.life,messageAt);
-      if (player && performance.now()<climbPressUntil) {
-        climbPressUntil=0;
+      if (data.obby.song==='fire' && player && performance.now()<campfirePressUntil) {
+        campfirePressUntil=0;
         faceGameTarget(player,stoneAt(stonesFor(data.obby)[0],data.obby,data.tick));
       }
     }
@@ -6347,9 +6350,9 @@ function tapWalkStep(now, elapsed, stick) {
     selectTarget('panel:'+paintScreen.id);
     return (tapWalk=null);
   }
-  if (tapWalk.rack && tapWalk.rack!=='stones' && !boardEnabled(tapWalk.rack,focusedBowl(),liveBowl()?.bowlScheme)) return (tapWalk = null);
+  if (tapWalk.rack && !fieldDoor(tapWalk.rack) && !stoneEnabled(liveBowl()?.bowlScheme, tapWalk.rack)) return (tapWalk = null);
   if (tapWalk.rack && player && !stick && far<.35 && !touch.look && !lockOn)
-    settleOnStone(tapWalk.rack,now);
+    agentSurface.api.look(stoneTarget(tapWalk.rack));
   if (tapWalk.board && player) {
     if (boardType(tapWalk.board) === 'skateboard') {
       if (player.bike) return (tapWalk = null);
@@ -6361,7 +6364,7 @@ function tapWalkStep(now, elapsed, stick) {
   if (Math.hypot(player.x - tapWalk.last.x, player.z - tapWalk.last.z) > (tapWalk.remote!=null ? .04 : .25)) { tapWalk.last = { x: player.x, z: player.z }; tapWalk.stuckAt = now; }
   else if (now - tapWalk.stuckAt > 1000) return (tapWalk = null);
   if (!touch.look && !lockOn && now >= manualLookUntil && far > 1) {
-    const to = tapWalk.rack ? boardSite(tapWalk.rack) : tapWalk.paint ? paintScreen : tapWalk;
+    const to = tapWalk.rack ? stoneSites[tapWalk.rack] : tapWalk.paint ? paintScreen : tapWalk;
     const want = (Math.atan2(to.x - player.x, to.z - player.z) * 180) / Math.PI, turn = ((want - yaw + 540) % 360) - 180;
     yaw = (yaw + tapTurn(turn, elapsed, 5) + 360) % 360;
   }
@@ -9766,7 +9769,7 @@ function step(now, xr) {
   voxFrame(now);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
-  if (sfx.ready && isBowl(room) && !focusedBowl() && !liveBowl()?.bowlScheme && !snapshot?.flower && stone==='flower') sfx.flowerMusic.prepare();
+  if (sfx.ready && isBowl(room) && !focusedBowl() && !liveBowl()?.bowlScheme && !snapshot?.flower && atFlower(player)) sfx.flowerMusic.prepare();
   const firearm = gunHeld ? snapshot?.items?.find(it=>it.holder===seat) : null;
   const gunAmmo = firearm?.ammo;
   const revolver = revolverId(firearm?.id);
@@ -10455,16 +10458,6 @@ function step(now, xr) {
         else useQueued = true;
         tapShot = null;
       }
-    }
-  }
-  if (stoneFocus) {
-    if (tapWalk || manualMove || gesture || pad.dx || pad.dy || gamepad.lookX || gamepad.lookY || !playing ||
-        !isBowl(room) || !boardReach(player) || lockGlide || lockOn || third || now>stoneFocus.until ||
-        Math.abs(yaw-stoneFocus.yaw)>.01 || Math.abs(pitch-stoneFocus.pitch)>.01) stoneFocus=null;
-    else {
-      lookAtStone(stoneFocus.id,view.aimOrigin() || player);
-      stoneFocus.yaw=yaw;
-      stoneFocus.pitch=pitch;
     }
   }
   let tapped = tapWalkStep(now, elapsed, manualMove || !playing);
@@ -11301,19 +11294,21 @@ function step(now, xr) {
     visitRemote=false;
     approachRemote(now);
   }
-  if (visitRack && isBowl(room) && (!focusedBowl() || canVisitFocused(visitRack)) && sheetOpen && sheetShown && !document.hidden && !down &&
+  if (visitRack && isBowl(room) && (!focusedBowl() || fieldDoor(visitRack)) && sheetOpen && sheetShown && !document.hidden && !down &&
       connected && !joining() && !held && !typing() && !watchOnly && snapshot.stageScheme==='practice' &&
       player?.alive && !player.skyEntry && !miniature) {
     const rack = visitRack;
     visitRack = false;
-    if ((rack==='stones' || boardEnabled(rack,focusedBowl(),liveBowl()?.bowlScheme)) &&
-        player.raxball==null && !holding() && !player.bike && !dock) {
-      lookAtStone(rack);
-      const to=boardApproach(seat,rack);
-      if (Math.hypot(player.x-to.x,player.z-to.z)>.35) {
-        const route=boardRoute(player,to);
+    if ((fieldDoor(rack) || stoneEnabled(liveBowl()?.bowlScheme,rack)) && player.raxball == null && !holding() && !player.bike && !dock) {
+      agentSurface.api.look(stoneTarget(rack));
+      const near = doorReach[rack]?.(player) ?? atRack(player,stoneSites[rack]);
+      if (!near) {
+        const to=stoneApproach(seat,rack);
+        // Approach the north bank around the trampoline and the centre mast.
+        const route=rack===BLACKOUT.key && player.z<0
+          ? {x:player.x<0 ? -5.8 : 5.8,z:0,via:to} : to;
         tapWalk = {...route, y:0, until:now+15000, last:{x:player.x,z:player.z}, rack};
-      } else settleOnStone(rack,now);
+      }
     }
   }
   if (!hideBank && sheetOpen && !document.hidden && !down) {

@@ -1,6 +1,5 @@
 // The second draw starts the duel clock. A lone Rox can already fire.
 // A saber has no loose or thrown state. It is on its hook or in one hand.
-import { boardCenter, boardReach } from './stone-board.mjs';
 import { bankButton, atButton } from './bank-stone.mjs';
 import { direction, eyeHeightOf, HZ, SCHEME_LEAD, SCHEME_CELEBRATION, SCHEME_IDLE } from './world.mjs';
 
@@ -35,11 +34,8 @@ export const SABERS = [
   { id:'saber-rose', kind:'saber', color:0xff619b },
   { id:'saber-ice', kind:'saber', color:0x53eaff },
 ];
-const freeToDraw = p => !!p?.alive && !p.bike && !p.boat && !p.monowheel && !p.balloon && !p.limp && !p.obbyGrip;
-export const canDrawAtBoard = p => freeToDraw(p) && boardReach(p);
 export function atRack(p, stone=RACK) {
-  if (!freeToDraw(p)) return false;
-  if (boardReach(p)) return true;
+  if (!p?.alive || p.bike || p.boat || p.monowheel || p.balloon || p.limp || p.obbyGrip) return false;
   // The height of the pool changes through a wave. A swimmer at the
   // surface can still reach a hilt from inside the bowl.
   if (p.swimming) return !p.seaTicks && !p.frozen && !p.skyEntry &&
@@ -153,7 +149,7 @@ export class Duel {
   take(match,seat,kind='saber') {
     if (!Number.isInteger(seat) || seat<0) return false;
     const s = match.seats[seat], p = s?.player;
-    const stone = boardReach(p) ? boardCenter : kind==='rocket' ? ROCKET_BUTTON : RACK;
+    const stone = kind==='rocket' ? ROCKET_BUTTON : RACK;
     if (!match.slab?.ship || match.stageScheme !== 'practice' || !match.canPlay(kind) || this.startedAt != null ||
         !['playing','waiting'].includes(match.phase) || !atRack(p,stone) || s.grab || match.held(seat)) return false;
     // Prefer the nearer hilt. The second player can reach the remaining

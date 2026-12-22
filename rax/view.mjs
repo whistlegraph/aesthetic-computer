@@ -109,7 +109,7 @@ import { FLOWER_BUTTON, HEADS_BUTTON, atFlower, stoneEnabled } from './bank-ston
 import { RACK, ROCKET_BUTTON, ROCKET_CLIP, MOVES, isLauncher, rocketDoorTick } from './raxette.mjs';
 import { saberLines, timingLabel } from './raxette-preview.mjs';
 import { saberSocket, saberRack, drawSabers } from './saber-model.mjs';
-import { flowerSocket, flowerStone, headsSocket, headsStone, rocketSocket, rocketStone, stoneMesh } from './stone-plug.mjs';
+import { flowerSocket, flowerStone, headsSocket, headsStone, rocketSocket, rocketStone, stoneMesh, stonePlane, band } from './stone-plug.mjs';
 import { drawFlowerFire, flowerBurn } from './flower-fire.mjs';
 import { drawFlowerGarden } from './flower-garden.mjs';
 import { FLOWER_KIND, drawFlower, flowerStage, flowerStats, isFlowerGun, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
@@ -552,10 +552,11 @@ import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } fr
 import { JUNGLE, JUNGLE_ROOM, JUNGLE_COINS, JUNGLE_CHEST, paintJungle, paintHole, isCat } from './jungle.mjs';
 import { jungleArt, wornMedallion } from './jungle-art.mjs';
 import { FUNGUS_ROOM, paintFungusRoom } from './fungus-room.mjs'; // ✏️ Fungushead's room, out of the drawing
-import { stoneBoard } from './stone-board-art.mjs';
-import { boardKeys } from './stone-board.mjs';
-import { doorGap } from './jungle-door.mjs';
-import { doorway, doorLeaf, leafSlide } from './jungle-door-paint.mjs';
+import { DRAWING_STONE } from './fungus-stone.mjs';
+import { fieldDoors, makeFieldStones } from './battlefield-stones.mjs';
+import { drawingSocket, drawingStone } from './fungus-stone-paint.mjs';
+import { JUNGLE_STONE, doorGap, doorOpen } from './jungle-door.mjs';
+import { jungleSocket, jungleStone, doorway, doorLeaf, leafSlide } from './jungle-door-paint.mjs';
 import { ballOf } from './planet.mjs';
 import { GIB_ROOM, FOUNDRY, PARTITIONS, partition, latticeCentre, sightOffset } from './partitions.mjs';
 import { BLACKOUT, battlefield, fieldCommand, revolverId } from './battlefields.mjs';
@@ -1279,11 +1280,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
     textures.register(name, paint);
   }
   const drawCovers = stoneCover(flagstoneMaterial);
-  const drawStoneBoard = stoneBoard(flagstoneMaterial);
+  const travelStones = makeFieldStones(flagstoneMaterial);
+  const travelSites = Object.fromEntries(fieldDoors.map(d=>[d.id,d.site]));
+  const stoneFrames = new Map();
+  for (const [name,site] of Object.entries({...travelSites,soccer:SERVE,flower:FLOWER_BUTTON,'flying-heads':HEADS_BUTTON,
+      saber:RACK,obby:OBBY_BUTTON,campfire:FIRE_BUTTON,rocket:ROCKET_BUTTON,jungle:JUNGLE_STONE,drawing:DRAWING_STONE})) {
+    const {normal,rim} = stonePlane(site);
+    // Only the hairline keeps its colour in deep shade. The engraving,
+    // mineral face and bevel still take light from the court.
+    const edge = screen(model(({quad})=>band(quad,rim(.873,-.028),rim(.852,-.028),0x72958f)));
+    stoneFrames.set(name,{normal,edge});
+  }
   let nudgeFor = null, nudgeAt = 0;
   const drawObby = obbyStones(flagstoneMaterial), drawCampfire = obbyStones(flagstoneMaterial,'fire');
   const drawFlowerStone = flowerStone(flagstoneMaterial);
   const drawHeadsStone = headsStone(flagstoneMaterial);
+  const drawJungleStone = jungleStone(flagstoneMaterial); // 🚪
+  const drawDrawingStone = drawingStone(flagstoneMaterial); // ✏️
   const drawHatches = hatchModels(flagstoneMaterial);
   const drawRack = saberRack(flagstoneMaterial);
   const drawRocketStone = rocketStone(flagstoneMaterial);
@@ -1310,9 +1323,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, {
           court: BOWL_COURT, bankFace, bankInset: activities && BANK_INSETS, bowlPaint:bowl, song:activities && stoneSong,
-          // Only physical weapon, ball and prize hatches cut through the floor.
-          // In particular the north mirror uses its complete set of panels.
-          socket: activities && [SERVE, OBBY_BUTTON, FIRE_BUTTON, FLOWER_BUTTON, RACK, HEADS_BUTTON, ROCKET_BUTTON], bevel,
+          socket: bowl && [...Object.values(travelSites), ...(activities ?
+            [SERVE, OBBY_BUTTON, FIRE_BUTTON, FLOWER_BUTTON, RACK, HEADS_BUTTON, ROCKET_BUTTON, JUNGLE_STONE, DRAWING_STONE] : [])], bevel,
         });
         if (tiles) {
           tileMesh = tiles.mesh();
@@ -1334,12 +1346,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
             stone.mesh = screen(glass(false));
           }
         }
-        if (bowl) returnStones ??= stoneSeeds(stones);
+        if (bowl) {
+          returnStones ??= stoneSeeds(stones);
+          for (const stone of travelStones) stone.socket({quad,tri},flagstoneMaterial);
+        }
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
         let court = stones;
         if (activities) {
           court = holed(court, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring, BOWL_MAT_SIDES);
-          for (const socket of [stoneSocket,obbySocket,fireSocket,flowerSocket,saberSocket,headsSocket,rocketSocket])
+          for (const socket of [stoneSocket,obbySocket,fireSocket,flowerSocket,saberSocket,headsSocket,rocketSocket,jungleSocket,drawingSocket])
             socket({quad,tri},flagstoneMaterial);
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
@@ -6417,31 +6432,42 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (bowl && ship && focusedBowl) drawPole(draw,eye,course,windSeconds,!!reducedMotion?.matches,weather,players,me,seat);
         if (bowl && BARE_STAGE && !focusedBowl) drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
         if (bowl && BARE_STAGE) {
+          // Nudge the stone along the slope normal. Reduced motion gives it a fixed offset.
           if (readyStone !== nudgeFor) { nudgeFor = readyStone; nudgeAt = now; }
-          const lift=reducedMotion?.matches ? .022 : .034+.006*Math.sin(now/260)+.035*Math.exp(-(now-nudgeAt)/200);
-          const tick=worldTime*HZ, gap=focusedBowl ? 0 : doorGap(jungleDoor,tick,jungleDoorOpened);
-          if (!hatchesOpen) drawStoneBoard(draw,focusedBowl,bowlScheme,readyStone,lift,gap);
+          const nudged = name => {
+            const {normal,edge} = stoneFrames.get(name);
+            const d = readyStone !== name ? 0 : reducedMotion?.matches ? .014 : .012 + .008 * Math.sin(now / 260) + .035 * Math.exp(-(now - nudgeAt) / 200);
+            if (!bowlScheme && projector.card) draw(edge,normal.x*d,normal.y*d,normal.z*d);
+            if (!d) return draw;
+            return (mesh, x = 0, y = 0, z = 0, ...rest) => draw(mesh, x + normal.x * d, y + normal.y * d, z + normal.z * d, ...rest);
+          };
+          // 🌃 After sunset a stone that can be pressed wears its LED sign (neon.mjs), moved as the stone moves.
+          const lit = name => neon.set(nudged(name), projector.card ? glowLight : 0, now, !!reducedMotion?.matches, volumes, eye);
+          for (const stone of travelStones) stone.draw(lit(stone.id),readyStone===stone.id);
           if (hatchesOpen) {
             drawHatches(draw,waveTick-headsRound.start,reducedMotion?.matches,volumes);
-            drawCampfire(draw,null,obbyTick,false,null,null,null,null,null,false);
+            drawJungleStone(draw,false,false,false);
           } else if (!focusedBowl) {
-            // The equipment comes out of its original hatch. Closed hatches
-            // are ordinary stone. Only the board carries the game selectors.
-            drawCovers(draw, soccer, raxball, bowlScheme==='soccer');
+            drawCovers(lit('soccer'), soccer, raxball, stoneEnabled(bowlScheme, 'soccer'));
             if (loanSite) drawHatches(draw,loanAge,reducedMotion?.matches,volumes,loanSite,launcherBay && drawRocketStone.slide);
-            if (loanSite!==FLOWER_BUTTON) drawFlowerStone(draw, flower, worldTime, false);
-            drawHeadsStone(draw,false,false,false);
-            drawRack(draw,duel,false);
-            if (!launcherBay) drawRocketStone(draw,duel,false,false);
-            if (gap>0) {
-              draw(wallDoorway ||= doorway());
-              wallLeaves ||= [doorLeaf(flagstoneMaterial, -1), doorLeaf(flagstoneMaterial, 1)];
-              for (const side of [-1, 1]) { const at = leafSlide(side, gap); draw(wallLeaves[side < 0 ? 0 : 1], at.x, 0, at.z); }
+            if (loanSite!==FLOWER_BUTTON) drawFlowerStone(lit('flower'), flower, worldTime, stoneEnabled(bowlScheme, 'flower'));
+            drawHeadsStone(lit('flying-heads'), stoneEnabled(bowlScheme, 'flying-heads'),
+              readyStone === 'flying-heads', bowlScheme === 'flying-heads');
+            drawRack(lit('saber'),duel,stoneEnabled(bowlScheme, 'saber'));
+            if (!launcherBay) drawRocketStone(lit('rocket'),duel,stoneEnabled(bowlScheme,'rocket'),readyStone==='rocket');
+            { // 🚪 The palm stone, and the stones of the bank parted round it while the door is open (jungle-door.mjs).
+              const tick = worldTime * HZ, gap = doorGap(jungleDoor, tick, jungleDoorOpened);
+              if (gap > 0) {
+                draw(wallDoorway ||= doorway());
+                wallLeaves ||= [doorLeaf(flagstoneMaterial, -1), doorLeaf(flagstoneMaterial, 1)];
+                for (const side of [-1, 1]) { const at = leafSlide(side, gap); draw(wallLeaves[side < 0 ? 0 : 1], at.x, 0, at.z); }
+              } else drawJungleStone(lit('jungle'), true, readyStone === 'jungle', doorOpen(jungleDoor, tick));
             }
-            const fireRun=obby?.song==='fire', available=bowlScheme==='obby';
+            drawDrawingStone(lit('drawing'), readyStone === 'drawing', false); // ✏️ (the picture stone: fungus-stone.mjs)
+            const fireRun=obby?.song==='fire', available=stoneEnabled(bowlScheme,'obby');
             const inactive=fireRun ? drawObby : drawCampfire;
-            inactive(draw,null,obbyTick,false,null,null,null,null,null,false);
-            padInk=(fireRun ? drawCampfire : drawObby)(draw, obby, obbyTick, reducedMotion?.matches,
+            inactive(lit(fireRun ? 'obby' : 'campfire'),null,obbyTick,false,null,null,null,null,null,available);
+            padInk=(fireRun ? drawCampfire : drawObby)(lit(fireRun ? 'campfire' : 'obby'), obby, obbyTick, reducedMotion?.matches,
               projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
               !xr && obby ? (x,y,z,radius,level)=>{
                 // Only the down-firing cone moves the air. Keep the pen still
@@ -12749,8 +12775,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (showCrossRows) {
         const glass = screenOffer || (paintOffer && held.context?.noPaint==='focus') ||
           (doorOffer && held.context.door.label && input!=='touch');
-        const foot = boardKeys[readyStone] ? {x:0,y:Math.round(H*(W<H ? .235 : .365))} :
-          glass ? {x:0,y:-Math.round(H*.19)} : paintOffer ? {x:0,y:-Math.round(H*.34)} :
+        const foot = glass ? {x:0,y:-Math.round(H*.19)} : paintOffer ? {x:0,y:-Math.round(H*.34)} :
           duelOffer ? {x:0,y:-Math.round(H*.28)} : reticleFoot || { x: 0, y: -Math.round(H * 0.12) };
         crossRows.forEach((row, i) => drawSpans(pen, row, foot.x, foot.y - i * 12 * unit, unit, { shadow: INK, tiny: true }));
       }

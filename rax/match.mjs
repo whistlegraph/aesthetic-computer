@@ -51,7 +51,6 @@ import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from
 import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline, poolLean, matOpening } from './bowl-ship.mjs';
 import { clock, skyOf, skyAt } from './sky.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
-import { boardReach } from './stone-board.mjs';
 import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
 import { atJungleStone, doorOpen, popOut, DOOR_TICKS, POP_TICKS } from './jungle-door.mjs';
 import { jungleSpawn, jungleGun } from './jungle.mjs';
@@ -1193,7 +1192,7 @@ export class Match {
     else this.rc ??= new RemoteRace(voyage(this.now()/1000,this.focusedBowl));
     return active;
   }
-  pressStone(stone, seat, turn, song) {
+  pressStone(stone, seat, turn) {
     if (this.focusedBowl || (this.trialGuest(seat) && stone !== 'obby')) return false;
     const active = this.syncBowl();
     if (this.stageScheme !== 'practice' || !this.seats[seat] ||
@@ -1202,7 +1201,7 @@ export class Match {
     const started = stone === 'saber' || stone === 'rocket' ? this.duel.take(this, seat, stone)
       : stone === 'flower' ? this.pressFlower(seat)
       : stone === 'flying-heads' ? this.#pressHeads(seat)
-      : stone === 'obby' ? this.pressObby(seat,song)
+      : stone === 'obby' ? this.pressObby(seat)
       : stone === 'soccer' && this.bowlBall?.open(this.seats[seat].player);
     if (!started) return false;
     this.onAction?.(active ? 'join' : 'start', {seat, detail:stone});
@@ -1215,7 +1214,7 @@ export class Match {
   }
   #pressHeads(seat) {
     const s = this.seats[seat];
-    if (!this.slab?.ship || !(boardReach(s.player) || atHeads(s.player)) || this.held(seat) || s.grab) return false;
+    if (!this.slab?.ship || !atHeads(s.player) || this.held(seat) || s.grab) return false;
     this.setStageScheme('flying-heads', spinHeads(this.tick, this.random));
     return true;
   }
@@ -1290,7 +1289,7 @@ export class Match {
   // or come back in without disturbing anyone else.
   pressFlower(seat) {
     const s = this.seats[seat], p = s?.player;
-    if (s?.trial || !this.slab?.ship || this.stageScheme !== 'practice' || !this.canPlay('flower') || !(boardReach(p) || atFlower(p)) ||
+    if (s?.trial || !this.slab?.ship || this.stageScheme !== 'practice' || !this.canPlay('flower') || !atFlower(p) ||
         this.held(seat) || s.grab || (this.flower && flowerStage(this.flower) === 'down')) return false;
     const book = this.flowerBook?.(seat);
     if (!this.flower) {
@@ -1463,13 +1462,10 @@ export class Match {
     if (live.length===1+(ball.flanks?.length || 0)) return ball;
     if (live.length) return {...ball,dir:live[0],flanks:live.slice(1),struck};
   }
-  pressObby(seat, choice) {
-    const p=this.seats[seat]?.player, board=boardReach(p);
-    if (this.focusedBowl || this.bowlScheme || !this.slab?.ship || this.stageScheme !== 'practice') return false;
-    // The two keys now share a reach. Older players still at an individual
-    // hatch can only open the song that belongs to that hatch.
-    const song=board ? choice ?? 'imab' : atObby(p,'fire') ? 'fire' : 'imab';
-    if ((song!=='imab' && song!=='fire') || (!board && !atObby(p,song))) return false;
+  pressObby(seat) {
+    const p=this.seats[seat]?.player, song=atObby(p,'fire') ? 'fire' : 'imab';
+    if (this.focusedBowl || this.bowlScheme || !this.slab?.ship || this.stageScheme !== 'practice' ||
+        !atObby(p,song)) return false;
     this.obby = new Obby(this.tick,this.now(),song);
     return true;
   }

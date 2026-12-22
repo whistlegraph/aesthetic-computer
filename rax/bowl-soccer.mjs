@@ -1,7 +1,6 @@
 // The server owns the hatch and the one ball. Each ball sample includes
 // its position so a late arrival, a second camera and a tape see the same play.
 import { BALL, createBowlBall } from './ball.mjs';
-import { boardReach } from './stone-board.mjs';
 import { flagstones } from './flagstones.mjs';
 import { CFG, DT, STAGE_HALF, SCHEME_LEAD, SCHEME_CELEBRATION, SCHEME_IDLE,
   insideRaxball, seatRaxball } from './world.mjs';
@@ -182,7 +181,7 @@ export function createBowlSoccer(match, parked = () => false) {
         ...(cue && {cue}) };
     },
     open(p) {
-      if (match.focusedBowl || phase !== 'ready' || match.bowlScheme || !(atServe(p) || (insideRaxball(p) && boardReach(p)))) return false;
+      if (match.focusedBowl || phase !== 'ready' || match.bowlScheme || !atServe(p)) return false;
       painting = (painting+1)%ballGallery.length;
       startedAt = match.tick || 0;
       idle = 0;
