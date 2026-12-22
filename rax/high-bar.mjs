@@ -8,7 +8,7 @@ const clamp = (x,lo,hi) => Math.max(lo,Math.min(hi,x));
 export const HIGH_BAR = Object.freeze({
   x:0, y:WALK.y+2.73, z:WALK.inner, half:2.15, post:.085,
   length:1.08, reach:1.25, reachTicks:25, grip:1.56, cooldown:20,
-  drive:5.6, drag:.24, reserve:8,
+  pump:3.5, drive:5.6, drag:.24, reserve:8,
 });
 const bar = HIGH_BAR;
 
@@ -136,11 +136,11 @@ export function stepHighBar(player,cmd,fixed,cfg) {
   const letGo=drop(cmd) || !freeHands(p) || !fixed.some(b=>b.highBar);
   if (letGo || jump(player,cmd)) return release(p,g,cmd,cfg,!letGo);
 
-  // A driven pendulum. A steady push from rest just shifts equilibrium.
-  // Each reversal at the end of a swing adds work. Once over the top a
-  // steady torque in the direction of travel pays for friction each lap.
+  // From a dead hang it takes about six well-timed reversals to clear
+  // the top. At the gold cue, keep full drive for continuous giants.
   const push=cmd.noInput ? 0 : clamp(cmd.fwd || 0,-1,1);
-  const dt=1/cfg.simHz, drive=bar.drive*push-bar.drag*g.speed;
+  const torque=swingPower(g)>=1 ? bar.drive : bar.pump;
+  const dt=1/cfg.simHz, drive=torque*push-bar.drag*g.speed;
   const halfStep=g.speed+(drive-gravity*Math.sin(g.angle))*dt/2;
   const delta=halfStep*dt;
   let angle=g.angle+delta;

@@ -42,10 +42,10 @@ function catchBar(extra,course=dry,hold=false) {
 
 // Switch only at the turning points. Once over the top, keep pressing
 // in the last direction, including through each following handstand.
-function pump(direction=1,yaw=0) {
-  let p=catchBar({yaw}), fwd=direction;
+function pump(direction=1,yaw=0,z=bar.z) {
+  let p=catchBar({yaw,z}), fwd=direction;
   const swings=[],frames=[p];
-  for (let i=0;i<8*HZ && p.highBar.giants<3;i++) {
+  for (let i=0;i<10*HZ && p.highBar.giants<3;i++) {
     const g=p.highBar;
     if (g.speed*fwd<0) {
       swings.push(Math.abs(g.angle));
@@ -118,19 +118,34 @@ test('steady input from rest swings a little, and rocking short of handstand nev
       peak=Math.max(peak,Math.abs(p.highBar.angle));
       assert.equal(p.highBar.giants,0);
     }
-    assert.ok(fwd ? peak>.45 && peak<.8 : peak===0);
+    assert.ok(fwd ? peak>.3 && peak<.42 : peak===0);
     const power=swingPower(p.highBar);
     for (let i=0;i<4*HZ;i++) p=step(p);
     assert.ok(swingPower(p.highBar)<=power);
   }
 });
 
-test('reversals build into continuous giants in either direction, even when facing south',()=>{
+test('a moving catch saves pumps, and switching too early wastes them',()=>{
+  const {swings,p}=pump(1,0,bar.z+.5);
+  assert.ok(swings.length>0 && swings.length<6);
+  assert.equal(p.highBar.giants,3);
+  let early=catchBar();
+  for (let i=0;i<6*HZ;i++) {
+    early=step(early,{fwd:Math.floor(2*i/HZ)%2 ? -1 : 1});
+    assert.ok(swingPower(early.highBar)<.15);
+  }
+});
+
+test('six reversals from a dead hang build into continuous giants in either direction',()=>{
   for (const yaw of [0,180]) for (const dir of [-1,1]) {
     const {p,frames,swings,fwd}=pump(dir,yaw);
-    assert.ok(swings.length>=2 && swings.length<6);
+    assert.equal(swings.length,6);
     assert.ok(swings.every((angle,i)=>!i || angle>swings[i-1]));
+    const gold=frames.findIndex(q=>swingPower(q.highBar)===1);
+    assert.ok(gold>5*HZ && gold<6*HZ);
     assert.equal(p.highBar.giants,3);
+    const lap=frames.length-1-frames.findIndex(q=>q.highBar.giants===2);
+    assert.ok(lap>.9*HZ && lap<1.05*HZ);
     assert.equal(Math.sign(p.highBar.speed),fwd);
     let turns=0,top=0,bottom=0,prior=frames[0];
     for (const q of frames) {
@@ -217,7 +232,8 @@ test('looking along the rail leaves the swing alone, and a drop eases out of han
   const {frames}=pump();
   const top=frames.find(p=>Math.abs(p.highBar.angle)>3.1);
   const ahead=eyes(top), side=eyes({...top,yaw:90,pitch:-10});
-  assert.ok(side.forward[0]>.9 && ahead.up[1]<-.8);
+  // Compare with the hanging view so the upward look at the rail cancels out.
+  assert.ok(side.forward[0]>.9 && dot(ahead.up,eyes(frames[0]).up)<-.999);
   assert.notDeepEqual(side.eye,ahead.eye);
   assert.deepEqual(ahead.hold,side.hold);
   let p=step(top,{buttons:2}), prev=ahead;
@@ -271,18 +287,18 @@ test('duck drops, an early release is small, a powered release carries the tange
 
 test('server corrections replay the same pumps, turn count and release',()=>{
   let p=body(), fwd=1;
-  const commands=[],frames=[p];
-  for (let seq=1;seq<=312;seq++) {
+  const commands=[],frames=[p],release=8*HZ;
+  for (let seq=1;seq<=release+1;seq++) {
     if (p.highBar?.speed*fwd<0) fwd=-fwd;
     const cmd=command({seq,fwd:p.highBar ? fwd : 0,right:0,yaw:0,pitch:0,
-      ...(seq===1 || seq===311 ? jump : {}),highBar:{giants:99}});
+      ...(seq===1 || seq===release ? jump : {}),highBar:{giants:99}});
     assert.equal(cmd.highBar,undefined);
     commands.push(cmd);
     p=step(p,cmd);
     frames.push(p);
   }
-  assert.ok(frames[310].highBar.giants>=2 && p.flipOpen.bar);
-  for (const ack of [1,2,3,30,90,180,250,310,311]) {
+  assert.ok(frames[release-1].highBar.giants>=2 && p.flipOpen.bar);
+  for (const ack of [1,2,3,30,90,180,250,330,380,release-1,release]) {
     const state=JSON.parse(JSON.stringify(frames[ack]));
     const replay=reconcile(state,commands,ack,[],ack,walls,false,null,STAGE_HALF);
     assert.deepEqual(replay.player,p);
