@@ -7,6 +7,7 @@ import { warning as swimWarning } from './midlife.mjs';
 import { commentVoice, externalChat } from './comment-voice.mjs';
 import { promptLayer, promptUnavailable, turnPaper } from './prompt-layer.mjs';
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
+import { sampleSurvival } from './zombie-art.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
 import { activeLaunch, sprayFlight, sprayTarget } from './spray-flight.mjs';
@@ -167,7 +168,8 @@ import { FUNGUS_ROOM, inFungusDoor } from './fungus-room.mjs'; // ✏️ Fungush
 import { DRAWING_STONE, atDrawingStone } from './fungus-stone.mjs'; // ✏️ the picture stone in the bowl that leads to it
 import { cameraRoom, trailLead, trailShot } from './trail-cam.mjs'; // 🎥
 import { JUNGLE_STONE, atJungleStone, doorOpen, inWallDoor } from './jungle-door.mjs';
-import { GIB_ROOM, partition, crossing as partitionCrossing } from './partitions.mjs';
+import { GIB_ROOM, FOUNDRY, SILT, partition, crossing as partitionCrossing } from './partitions.mjs';
+import { battlefield, fieldCommand, fieldWord, zombieField, FOUNDRY_MAT } from './battlefields.mjs';
 import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { atServe, SERVE } from './bowl-soccer.mjs';
@@ -1229,7 +1231,7 @@ function carScreen(rideNow) {
 // 🌧️ What falls over Los Angeles falls here: asked of the server now and
 // every five minutes (weather.mjs).
 const placeOf = (id) => { const c = cellOf(id); return c ? { x: c.i * SPAN, z: c.j * SPAN } : null; };
-let weather = null, localForecast = null, weatherSecond = -1;
+let weather = null, localForecast = null, weatherSecond = -1, weatherRoom = null;
 // 👀 The people in the rooms around this one (the server's `beyond`), eased
 // from where each was last drawn to where they were last heard of.
 // 🛫 The idle flyover (flyover.mjs): the tour, where on it this drone is, and when anyone last touched a control.
@@ -1391,7 +1393,7 @@ function selectSchemeRow(row) {
   tapShot=tapWalk=null;
   return true;
 }
-const platformSlab = () => (!worldPlace(room) && !scheme() ? slabOf(half()) : null);
+const platformSlab = () => battlefield(room)?.slab ?? (!worldPlace(room) && !scheme() ? slabOf(half()) : null);
 // 🏙️ The street stops a predicted fall where the server stops the body (match.mjs: under FALL_Y it dies there). The page runs a round trip ahead of the server's word, so without this the eye went on past the street, metres under it at speed, and was then thrown back up when the death came: the skip at the end of a fall.
 const streetStop = (p) => {
   const stop = platformSlab()?.ship ? -Infinity : isBowl(room) ? STAGE_CLOUD_BOTTOM : FALL_Y;
@@ -2612,7 +2614,7 @@ function watchDroneDeath(point, now, impact) {
 function droneObstacles() {
   const slab = platformSlab(), time = (snapshot?.tick || 0) / HZ;
   const boxes = [...fixedBoxes(), ...objectBoxes(solids(), time)];
-  if (slab && room !== DIVE_ROOM) boxes.push(...cityBoxes(half())); // (🤿 no tower under the cliff: its basin is where the tower would be)
+  if (slab && !slab.fieldKey && room !== DIVE_ROOM) boxes.push(...cityBoxes(half())); // (🤿 no tower under the cliff: its basin is where the tower would be)
   else if (!slab) boxes.push(...wallsOf(half()).filter((_,i) => !openEdges()?.includes(SIDES[i])));
   return boxes;
 }
@@ -3026,7 +3028,7 @@ function gunFocus(object) {
 const bowlMirrorHere = () => GLASS_STANDS && isBowl(room) && BARE_STAGE && PLAIN_ROOF && platformSlab()?.round && !park?.neighbours && !(tower?.here?.number > 0);
 const aimTargets = new Map();
 const soldierSteps = new Map();
-function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePatrol, flowerParts) {
+function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePatrol, flowerParts, survival) {
   aimTargets.clear();
   const add = (id, name, point, box) => aimTargets.set(id, {
     id, aimTarget: true, geometry: { name }, ...point, box,
@@ -3038,7 +3040,7 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
   {
     const own = seat < 0 ? ownBodySeat() : seat;
     (snapshot?.players || []).forEach((body, i) => {
-      if (!body?.alive || i === own) return;
+      if (!body?.alive || i === own || survival) return;
       const member = members.find(m => m.seat === i);
       const box = bodyBounds(body);
       add('seat:' + i, member?.handle ? '@' + member.handle : member?.name || 'player',
@@ -3058,6 +3060,10 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
     box.yMin = b.y - vertical;
     box.yMax = b.y + vertical;
     add('balloon:' + b.id, 'balloon', { x: b.x, y: b.y, z: b.z }, box);
+  }
+  for (const z of survival?.foes || []) {
+    const box = bodyBox(z);
+    add('zombie:' + z.id, z.kind, boxMiddle(box), box);
   }
   if (room === STAGE && inTowerOffice(seat < 0 ? freecam : player)) {
     for (const soldier of officePatrol?.soldiers || []) {
@@ -3394,7 +3400,7 @@ function reachableActorDistance(id, point = aimTargets.get(id)) {
     if (b.slab || b.water) continue;
     if (b.ball ? droneSolidHit(from, point, [b], 0) : rayBox(from, dir, b, distance) < distance - 0.02) return null;
   }
-  if (slab && cityBoxes(half()).some(b => rayBox(from, dir, b, distance) < distance - 0.02)) return null;
+  if (slab && !slab.fieldKey && cityBoxes(half()).some(b => rayBox(from, dir, b, distance) < distance - 0.02)) return null;
   return distance;
 }
 function nearestEnemy(includePlayers = false) {
@@ -3909,7 +3915,8 @@ const inWorld = (id) => id === HOME_ROOM || id === BASEMENT || id === 'lobby' ||
 // block and a floor are all the bare address, and where you stand is kept for
 // you, not written in it. Only a room outside the world has a word, `~room`.
 // (🧭 While home is `origin`, the old plaza is a place asked for by its word, and keeps it.)
-const addressOf = (id) => new URL(ONE_ROOM && id === PLAZA ? `./~${PLAZA_WORD}` : inWorld(id) ? './' : cubeFromKey(id) ? `./~${cubeWord(cubeFromKey(id))}` : `./~${id}`, import.meta.url); // (🧩 a partition's address is its cube's numbers: partitions.mjs)
+const addressOf = (id) => new URL(ONE_ROOM && id === PLAZA ? `./~${PLAZA_WORD}` : inWorld(id) ? './' :
+  `./~${fieldWord(id) ?? (cubeFromKey(id) ? cubeWord(cubeFromKey(id)) : id)}`, import.meta.url);
 // A link shared from the painting should put the next visitor at the same glass.
 let showingPaint = visitPaint;
 function tidyAddress() {
@@ -3927,6 +3934,9 @@ tidyAddress();
 // agent read the same state the eye does, and press the same inputs.
 const placeName = (id) =>
   id === HOME_ROOM ? `The origin, cube ${cubeFull(ORIGIN)}, an open platform`
+  : zombieField(id) ? (zombieField(id) === FOUNDRY ? 'Foundry' : 'Silt') + ', cooperative zombie survival'
+  : id === FOUNDRY.key ? 'Foundry, steel galleries around a trampoline'
+  : id === SILT.key ? 'Silt, a market above a dry watercourse'
   : id === 'lobby' ? 'The plaza, at the foot of the tower'
   : id === BASEMENT ? 'The basement'
   : aloft(id) ? (tower?.here?.number ? `Floor ${tower.here.number} of the tower${tower.here.handle ? `, @${tower.here.handle}'s` : ''}` : 'Up the tower')
@@ -3948,12 +3958,13 @@ const agentSurface = createAgentSurface({
     const named = (m) => (m?.handle ? `@${m.handle}` : m?.name || 'someone');
     return {
       ...(snapshot?.jungle && {jungle:snapshot.jungle}),
-      room, lifecycle: { startAt: worldCues.startAt, stopAt: worldCues.stopAt, updateAt: worldCues.updateAt, utc: roomUTC() }, voyage: platformSlab()?.ship && isBowl(room) ? voyage(roomUTC()/1000,focusedBowl()) : null, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : null, connected: !recovery.down && ws?.readyState === WebSocket.OPEN && !!snapshot && stale !== room,
+      room, lifecycle: { startAt: worldCues.startAt, stopAt: worldCues.stopAt, updateAt: worldCues.updateAt, utc: roomUTC() }, voyage: platformSlab()?.ship && isBowl(room) ? voyage(roomUTC()/1000,focusedBowl()) : null, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : cubeFromKey(room), connected: !recovery.down && ws?.readyState === WebSocket.OPEN && !!snapshot && stale !== room,
       seat, player, eye: seat < 0 ? freecam : null, yaw, pitch, balloons: snapshot?.balloons,
       officePatrol: snapshot?.officePatrol?.participants.includes(seat) ? snapshot.officePatrol : null,
       ...(snapshot?.flower && {flower:snapshot.flower, flowerParts:flowerTargets(snapshot.flower, snapshot.tick/HZ)}),
       bowlMode: liveBowl()?.bowlMode, bowlScheme: liveBowl()?.bowlScheme, court:snapshot?.court, soccer:balls[0]?.panels,
       flowerProgress: myFlowers(),
+      ...(snapshot?.survival && {survival:snapshot.survival}),
       ...(snapshot?.headsRound && {
         headsRound:{
           lineup:snapshot.headsRound.lineup.map((kind,i)=>snapshot.tick-snapshot.headsRound.start>=REEL_STOPS[i] ? ENEMIES[kind]?.name || kind : null),
@@ -4016,7 +4027,7 @@ const agentSurface = createAgentSurface({
       else if (what === 'drop') dropQueued = true;
       else if (what === 'jump') queueJump();
     },
-    say: (text) => !/^\s*\/tiktok(?:\s|$)/i.test(text) && (soundCommand(text) || episodeCommand(text) || voiceCommand(text) || send({ type: 'say', text: text.slice(0, CHAT_MAX) })),
+    say: (text) => !/^\s*\/tiktok(?:\s|$)/i.test(text) && (mapCommand(text) || soundCommand(text) || episodeCommand(text) || voiceCommand(text) || send({ type: 'say', text: text.slice(0, CHAT_MAX) })),
     elevator: (to) => send({ type: 'elevator', to }),
     signIn: () => askAccount('account'),
     drone: () => takeDrone(),
@@ -4037,7 +4048,7 @@ function placePath() {
   if (g?.at(room)) return room.startsWith(`${g.name}-`) ? `/${g.name}~${room.slice(g.name.length + 1)}` : `/${g.name}`;
   // The world has one address: the plaza, a block and a floor of the tower
   // are all rax. Only a room outside the world has a word of its own.
-  return ONE_ROOM && room === PLAZA ? `/rax~${PLAZA_WORD}` : inWorld(room) ? '/rax/' : `/rax~${room}`;
+  return ONE_ROOM && room === PLAZA ? `/rax~${PLAZA_WORD}` : inWorld(room) ? '/rax/' : `/rax~${fieldWord(room) ?? room}`;
 }
 let enteringPrint = null, shopCrossing = false;
 function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false, gib = null) {
@@ -4348,6 +4359,18 @@ function soundCommand(text) {
   streakNote = { text:'audio report queued', until:performance.now()+1800, color:0x65d9ff };
   return true;
 }
+// These are local directions, never public chat or a request to the host.
+function mapCommand(text) {
+  const to = fieldCommand(text,room,HOME_ROOM);
+  if (to) {
+    if (to !== room) travel(to);
+    return true;
+  }
+  if (!/^\/(?:maps|zombies)(?:\s|$)/i.test(text)) return false;
+  streakNote = {text:'/foundry  /silt  /zombies [foundry|silt]  /bowl', until:performance.now()+6500};
+  return true;
+}
+
 function episodeCommand(text) {
   if (!/^\/episode(?:\s|$)/i.test(text)) return false;
   const [,action,...args] = text.trim().toLowerCase().split(/\s+/);
@@ -5353,6 +5376,13 @@ function connect(adopt = null) {
       duelPlayback.receive(replay || deathShow ? null : data.duel,
         {tick:data.tick,seat,ack:data.acks[seat],life:own?.life,now:simulationTime(messageAt)});
     if (data.bowlMode === FOCUSED_BOWL && snapshot?.bowlMode !== FOCUSED_BOWL) leaveBowlActivities();
+    if (data.survival && !replay && !deathShow && sfx.ready && !document.hidden) {
+      for (const z of data.survival.foes) {
+        if (!z.wind || (snapshot?.tick ?? 0)>=z.wind.start) continue;
+        if (z.wind.aim) sfx.noise(.68,{place:z,volume:.12,from:840,to:4100});
+        else sfx.noise(.27,{place:z,volume:.11,from:370,to:85});
+      }
+    }
     snapshot = data;
     speaker.setMat(room === STAGE && data.trampoline != null && (practiceHere() || data.stageScheme === 'tower-trampoline')
       ? trampolineGeometry(data.stageScheme, BARE_STAGE) : null);
@@ -7229,7 +7259,7 @@ document.addEventListener('keydown', (e) => {
       const text = chat.text.trim();
       const taking = liftLine && /^(?:take|claim)\s+#?(\d{1,6})$/i.exec(text);
       if (taking) send({ type: 'take-floor', number: Number(taking[1]) });
-      else if (text && !facecam.command(text, e.isTrusted || softSubmits.has(e)) &&
+      else if (text && (liftLine || !mapCommand(text)) && !facecam.command(text, e.isTrusted || softSubmits.has(e)) &&
           !broadcast.command(text) && !soundCommand(text) && !episodeCommand(text) && !voiceCommand(text)) {
         const sent = send(liftLine ? { type: 'elevator', to: text.replace(/^(?:floor|go)\s+/i, '') } : { type: 'say', text: typedChatText(text).slice(0, CHAT_MAX) });
         if (sent && !liftLine && /^aesel\s+(?:codex\s+)?login$/i.test(text) && navigator.userActivation?.isActive)
@@ -8902,7 +8932,8 @@ function applyPrediction() {
     fastKickHeld = false;
 
   }
-  predictedTrampoline = data.trampoline && trampolineGeometry(data.stageScheme, BARE_STAGE) ? new Trampoline(data.trampoline, trampolineGeometry(data.stageScheme, BARE_STAGE)) : null;
+  const bed = battlefield(room)?.key === FOUNDRY.key ? FOUNDRY_MAT : trampolineGeometry(data.stageScheme, BARE_STAGE);
+  predictedTrampoline = data.trampoline && bed ? new Trampoline(data.trampoline, bed) : null;
   const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players, data.epoch, data.bowlMode===FOCUSED_BOWL);
   // How far the server's word moved us from where we thought we were: zero
   // when prediction holds (?debug reads it).
@@ -9107,8 +9138,9 @@ function step(now, xr) {
     return;
   }
   const second = Math.floor(worldClock / 1000);
-  if (!filmWeather && localForecast && second !== weatherSecond) {
-    weather = weatherAt(localForecast, second);
+  if (!filmWeather && (second !== weatherSecond || weatherRoom !== room)) {
+    weather = battlefield(room)?.weather ?? (localForecast && weatherAt(localForecast, second));
+    weatherRoom = room;
     weatherSecond = second;
   }
   stepLifts(worldClock); // 🛗 the annex's lift, where the room's clock has it (world.mjs): the body is moved over the same boxes the room moves it over
@@ -9846,6 +9878,7 @@ function step(now, xr) {
   const renderedBalloons = practiceHere() ? sampleBalloons(history, tick) : null;
   const renderedHeads = creatures.sample(simNow);
   const officePatrol = sampleOfficePatrol(history,tick);
+  const survival = sampleSurvival(history,tick);
   if (officeCombat && !replay && sheetOpen && !document.hidden && sfx.ready) {
     for (const soldier of officePatrol?.soldiers || []) {
       const beat = Math.floor((soldierStride(soldier,tick/HZ)+Math.PI/2)/Math.PI);
@@ -9857,7 +9890,7 @@ function step(now, xr) {
   } else soldierSteps.clear();
   const flowerPaint = snapshot?.flower ? {} : null;
   const flowerParts = flowerPaint ? flowerTargets(snapshot.flower, tick/HZ, flowerPaint) : [];
-  updateAimTargets(now, simNow, renderedHeads, renderedBalloons,tick/HZ,officePatrol,flowerParts);
+  updateAimTargets(now, simNow, renderedHeads, renderedBalloons,tick/HZ,officePatrol,flowerParts,survival);
   const opponent = rival(snapshot?.duel,seat);
   if (opponent == null) facedDuel = null;
   else if (facedDuel !== snapshot.duel.startedAt && !dock && !typing() && aimTargets.has('seat:'+opponent)) {
@@ -9887,14 +9920,14 @@ function step(now, xr) {
     const {origin, dir:ray} = sight ? {origin:view.aimOrigin(), dir:view.aimRay(sight.x, sight.y, true)}
       : actionRay({...player,yaw,pitch});
     if (origin && ray) {
-      const players = flowerGun ? [] : launcher ? snapshot.players.map((p,i)=>i===opponent ? p : null) : snapshot.players;
+      const players = flowerGun || survival ? [] : launcher ? snapshot.players.map((p,i)=>i===opponent ? p : null) : snapshot.players;
       const contact = shotContact(origin, ray, { objects:solids(), time:snapshot.tick/HZ, half:half(), open:openEdges(),
         slab:platformSlab(), actors:shotActors, players, seat, identify:true });
       if (sight) sightTarget = contact || along(origin,ray,160);
       aimedBoss = contact?.actorId;
     }
   }
-  const shotHeads = shotActors.filter(actor => actor.id.startsWith('head:') || actor.flowerPart != null);
+  const shotHeads = shotActors.filter(actor => actor.id.startsWith('head:') || (survival && actor.id.startsWith('zombie:')) || actor.flowerPart != null);
   if (lockOn && (!canTarget(lockOn.id) || (lockOn.pad && !lockOn.keyboard && reachableActorDistance(lockOn.id) === null))) {
     if (lockOn.lastSpot && !aimTargets.has(lockOn.id)) {
       lockFell = { ...lockOn.lastSpot, at: now };
@@ -10669,7 +10702,7 @@ function step(now, xr) {
         kick.shot(arp !== null);
       }
       if (!heldRail() && !heldRocket()) rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, simNow, heldMuzzle(),
-        heldAuto() ? 90 : heldScatter() ? 800 : undefined, shotHeads, c.lock && aimTargets.get(c.lock), c.sight);
+        heldAuto() ? 90 : heldScatter() ? 800 : undefined, shotHeads, c.lock && aimTargets.get(c.lock), c.sight, platformSlab());
     }
     presentation.step(player);
   }
@@ -11060,6 +11093,7 @@ function step(now, xr) {
       const f = view.aimForward() || direction(yaw, pitch);
       const beat = beatAt(roomUTC());
       const enemies = shownHeads.filter(h=>!isCat(h[5]) && isThreat(h[5],snapshot?.training));
+      for (const z of survival?.foes || []) enemies.push([z.id,z.x,z.y,z.z,0,z.kind]);
       for (const d of snapshot?.drones || []) enemies.push(['bot:' + d.id, d.x, d.y, 0]);
       for (const b of beyond.values()) {
         if (/^z\d+$/.test(b.id) && now - b.at < 1500) enemies.push([b.id, b.x, b.y, b.z]);
@@ -11492,6 +11526,7 @@ function step(now, xr) {
     onVitals: (blueprint || (sheetOpen && sheetShown)) && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
     officePatrol: then ? then.officePatrol : officePatrol,
+    survival: then ? then.survival : survival,
     flower: (then || snapshot)?.flower,
     flowerPaint, flowerParts, flowerBeat: then ? undefined : flowerBeat,
     duel: then ? then.duel : duelPlayback.frame(snapshot?.duel,simNow),

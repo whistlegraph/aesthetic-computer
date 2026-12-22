@@ -28,6 +28,7 @@ import { fromKey as cubeOf } from './lattice.mjs';
 import { shopWalls } from './gib-place.mjs';
 import { GIB_ROOM, inactiveRegion, partitionKey } from './partitions.mjs';
 import { DIVE_ROOM, diveBoxes } from './dive.mjs';
+import { battlefield } from './battlefields.mjs';
 import { JUNGLE_ROOM, JUNGLE, jungleBoxes } from './jungle.mjs'; // 🌴 the mission behind the door in the pool
 import { FUNGUS_ROOM, FUNGUS, fungusBoxes } from './fungus-room.mjs'; // ✏️ Fungushead's room, out of the drawing
 import { DEFAULT_CFG, newState, pmove } from '../system/public/aesthetic.computer/lib/pmove.mjs';
@@ -86,7 +87,7 @@ export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: STAGE_RADI
 export const CONJURE_MS = 60_000;
 export const worldPlace = (id) => id === BASEMENT || id === 'lobby' || id === 'roof' || id === 'east' || /^(floor-|pod-)/.test(id || '') || /^[ew]\d{1,4}[ns]\d{1,4}$/.test(id || '') || (!!cubeOf(id) && !partitionKey(id)); // (🧊 a cube of the lattice, lattice.mjs: until cubes are rooms of their own, every one is home; 🧩 but for the ones that are, partitions.mjs)
 // (🧩 a partition is asked for by its cube or by any of its words, and is its own room: partitions.mjs)
-export const placeFor = (room, one = ONE_ROOM) => (room === COMPETITIVE || room === FOCUSED_BOWL || inactiveRegion(room) ? HOME_ROOM : room === PLAZA_WORD ? PLAZA : partitionKey(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
+export const placeFor = (room, one = ONE_ROOM) => (room === COMPETITIVE || room === FOCUSED_BOWL || inactiveRegion(room) ? HOME_ROOM : room === PLAZA_WORD ? PLAZA : room === 'zombies' ? 'foundry-zombies' : partitionKey(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
 // 🏙️ Where each host stands, for the line beside the ping: home (lith) is in
 // Santa Clara, the satellite in New Jersey. A host not listed shows its name.
 // (Said as the state it is in, two letters, beside the ping. They were 'santa clara' and 'new jersey' until 2026-11-28.)
@@ -122,7 +123,7 @@ export const TOWER_HALF = WORLD;
 // (The plain roof is a little larger than a room made by name, 2026-11-28: ten metres to an edge from its middle, twenty across.)
 // ⭕ (…and round, and larger again, 2026-11-29, @jeffrey: "make the building circular and larger so we can bunny hop more": a disc fourteen metres from its middle to its edge, twenty-eight across, with no corner to stop a run that curves. A room made by name keeps its square.)
 export const STAGE_HALF = TOWER_TRAMPOLINE.half;
-export const halfOf = (room) => (room === JUNGLE_ROOM ? JUNGLE.half : room === FUNGUS_ROOM ? FUNGUS.half : isBowl(room) && PLAIN_ROOF ? STAGE_HALF : room === BASEMENT ? SEA_HALF : room === 'lobby' || /^(floor-|roof$)/.test(room || '') ? TOWER_HALF : WORLD);
+export const halfOf = (room) => battlefield(room)?.half ?? (room === JUNGLE_ROOM ? JUNGLE.half : room === FUNGUS_ROOM ? FUNGUS.half : isBowl(room) && PLAIN_ROOF ? STAGE_HALF : room === BASEMENT ? SEA_HALF : room === 'lobby' || /^(floor-|roof$)/.test(room || '') ? TOWER_HALF : WORLD);
 // The farthest a point in any room can be from its middle.
 export const MAX_HALF = Math.max(WORLD, TOWER_HALF, SEA_HALF);
 export const SCREEN = 40;
@@ -382,6 +383,8 @@ export const stagePractice = (room, scheme) => isBowl(room) && (scheme == null |
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
   if (room === COMPETITIVE) room = STAGE;
   if (room === GIB_ROOM) return shopWalls;
+  const field = battlefield(room);
+  if (field) return field.boxes;
   if (room === STAGE && BARE_STAGE) {
     // 🛤️ (the bare roof is its block and, round the bowl's lip, the walkway: bowl-walk.mjs; and on the court by the mat, the glass: glass.mjs)
     if (!bareRoofs.has(half)) {
@@ -990,7 +993,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   } else if (slab) {
     // 🛤️ (Of the bowl's walkway, bowl-walk.mjs, only the cells within a stride of the body: there are hundreds round the ring.)
     const reach = 1.6 + Math.hypot(player.vx || 0, player.vz || 0) * DT;
-    fixed = fixed.filter((b) => !b.slab && !(b.obby && player.skyEntry) && (!(b.walk || b.ship || b.obby) ||
+    fixed = fixed.filter((b) => !b.slab && !(b.obby && player.skyEntry) && (!(b.walk || b.ship || b.obby || b.field) ||
       (b.xMax >= player.x - reach && b.xMin <= player.x + reach && b.zMax >= player.z - reach && b.zMin <= player.z + reach)));
   }
   // 🤸 The bowl's sunk mat (trampoline.mjs BOWL_TRAMPOLINE): to a body on foot the floor under it is a pit, so the cloth is what the feet meet. A board and a body dropped in from the sky find the court's own floor there.
@@ -1003,8 +1006,14 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   // ✂️ (A cut through the floor is a hole in it: cuts.mjs.)
   const groundAt = p => poolRoom ? water.bottom : slab && (!onSlab(slab, p.x, p.z) || (slab.holes && holeAt(slab, p.x, p.z, roofAt(p)))) ? ABYSS : roofAt(p);
   // pmove's +X strafe faces the other way from a +Z-looking Three camera.
-  const boxes = objectBoxes(objects, time),
-    feet = player.y - eyeHeightOf(player);
+  const feet = player.y - eyeHeightOf(player);
+  let boxes = objectBoxes(objects, time);
+  // Built boxes support stepping up, landing on top and hitting the underside.
+  // A gallery must do all three, unlike a one-way platform.
+  if (slab?.fieldKey) {
+    boxes = boxes.concat(fixed.filter(b => b.field));
+    fixed = fixed.filter(b => !b.field);
+  }
   const under = overLedge;
   // 🦆 Ducking (flat rooms): ledges let the body through, a fall is faster,
   // and on the ground the head is lower (bop.mjs).
@@ -1102,7 +1111,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     ...(afloat ? {runSpeed: player.boat ? 4.3 : 2.4, walkSpeed: 1.7, hVelDecay: player.boat ? 0.955 : 0.88, jumpVelocity: 0, airAccel: undefined} : {}),
     ...(sea && player.boat ? {runSpeed:8.6, walkSpeed:4, hVelDecay:.97} : {}),
     // (A platform has no walls; its block is solid from the side to a body that is down past its top.)
-    obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round && !slab.shaftInset ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...(railed ? solid.filter((b) => b.walk !== 'rail') : solid).filter((b) => !b.added || b.yMax > feet + step) /* (🧱 a box put in, cuts.mjs, is a wall only to a body below its top, as a built thing is) */, ...boxes.filter((b) => b.yMax > feet + step),
+    obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round && !slab.shaftInset && !inPit(player) ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...(railed ? solid.filter((b) => b.walk !== 'rail') : solid).filter((b) => !b.added || b.yMax > feet + step) /* (🧱 a box put in, cuts.mjs, is a wall only to a body below its top, as a built thing is) */, ...boxes.filter((b) => b.yMax > feet + step),
       ...(player.shut > 0 ? [CAR_DOOR] : [])], // 🛗 riding: the car's door is shut for this body (`shut` ticks to go)
   };
   lastObstacles = cfg.obstacles;
@@ -1532,7 +1541,10 @@ export function wallDistance(origin, dir, max = 1000, objects = [], time = 0, ha
 // only floor is its block, which a round meets on any face.
 export function surfaceHit(origin, dir, max = 1000, objects = [], time = 0, half = WORLD, open = null, slab = null, extraBoxes = []) {
   let best = null;
-  const walls = slab ? [slab] : open?.length ? wallsOf(half).filter((_, k) => !open.includes(SIDES[k])) : wallsOf(half);
+  // A partition's floor carries its identity into every ray test, including
+  // the browser's sights and predicted rounds, without a second wall list.
+  const walls = slab?.fieldKey ? battlefield(slab.fieldKey).boxes :
+    slab ? [slab] : open?.length ? wallsOf(half).filter((_, k) => !open.includes(SIDES[k])) : wallsOf(half);
   for (const b of [...walls, ...objectBoxes(objects, time), ...extraBoxes]) {
     if (b.round && b.slab) {
       const hit = bowlRay(origin, dir, best?.t ?? max, b.round);
@@ -1580,6 +1592,19 @@ export function muzzleOf(geometry) {
   }
   return best;
 }
+// Start a shot or dropped weapon on the player's side of thin cover, even
+// when the drawn barrel would go through it. Prediction uses the same ray.
+export function clearHand(p, hand, slab) {
+  if (!slab?.fieldKey) return hand;
+  const x = hand.x - p.x, y = hand.y - p.y, z = hand.z - p.z;
+  const d = Math.hypot(x,y,z);
+  if (d < .01) return hand;
+  const dir = {x:x/d, y:y/d, z:z/d};
+  const hit = surfaceHit(p,dir,d,[],0,0,null,slab);
+  return hit ? along(p,dir,Math.max(0,hit.t-.025)) : hand;
+}
+
+// The hand (match.mjs hand(), view.mjs draws the thing there), and from it the muzzle: up the thing's own up, out along the aim.
 // Physics keeps the upright capsule. Attachments and action rays follow
 // the same hip as the character inside it.
 export const playerTurn = p => p && (p.footTrick || p.layoutT)
@@ -1608,12 +1633,12 @@ export function handPose(p) {
     yaw:p.yaw*Math.PI/180, pitch:-(p.pitch || 0)*Math.PI/180 };
 }
 
-export function muzzleAt(p, muzzle = null, aim = null) {
+export function muzzleAt(p, muzzle = null, aim = null, slab = null) {
   const turn = playerTurn(p);
   const pose = heldPose(turn, handPose(p), turn && aim);
-  if (!muzzle) return {x:pose.x,y:pose.y,z:pose.z};
+  if (!muzzle) return clearHand(p, {x:pose.x,y:pose.y,z:pose.z}, slab);
   const [x,y,z] = gripPoint(pose, [0,muzzle.y,muzzle.z]);
-  return {x,y,z};
+  return clearHand(p, {x,y,z}, slab);
 }
 
 // Reflect velocity v about normal n, keeping `bounce` of the normal part

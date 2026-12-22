@@ -21,6 +21,26 @@ npm run rax
 Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
 
+From Raxbowl, press **T**, type `/foundry` or `/silt`, then press **Enter**.
+Use `/maps` for directions and `/bowl` to return. These commands stay out of chat.
+Both partitions have 16 starts. Walk over a weapon to pick it up, click or press F to fire, and press X to drop it.
+
+- [Foundry](http://127.0.0.1:8787/~foundry) · `rax foundry` · `0,0,7`. Take the stairs to the steel galleries or hold Space at the centre of the spring and steer onto the bridge. A second bounce reaches the high landings. Rox rockets rebound off the mat.
+- [Silt](http://127.0.0.1:8787/~silt) · `rax silt` · `0,0,-7`. Cross the market through either tiled gate. Drop into the central opening and follow the blue lines under the bridges to the stairs at either end.
+
+**Zombies.** Use `/zombies` for the current map, or name the map from anywhere.
+[Foundry Zombies](http://127.0.0.1:8787/~foundry-zombies) opens with `/zombies foundry` or the AC prompt line `rax foundry-zombies`.
+[Silt Zombies](http://127.0.0.1:8787/~silt-zombies) opens with `/zombies silt` or `rax silt-zombies`.
+From the bowl, `/zombies` and `rax zombies` start in Foundry.
+
+Join the same room to face five waves together or play solo. Weapons refill automatically.
+Shots pass through teammates. Your own rockets can still hurt you. Aim for the head,
+watch for runners, and step out of the green rings before spit lands.
+Clear a wave for up to 30 health. You respawn while a teammate survives.
+A team wipe or a win starts a new run after seven seconds.
+
+Run `node --test rax/test/{battlefields,zombie-waves}.test.mjs` for movement and combat, or `node rax/test/battlefields-browser.mjs` for two-player browser checks.
+
 **Focused bowl.** `npm run rax` starts in `focused-bowl` unless the keeper
 has saved a mode. For an open local session with no saved setting use
 `RAX_BOWL_MODE=open npm run rax`. The keeper can switch the running bowl

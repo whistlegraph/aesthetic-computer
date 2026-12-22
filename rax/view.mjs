@@ -557,7 +557,10 @@ import { drawingSocket, drawingStone } from './fungus-stone-paint.mjs';
 import { JUNGLE_STONE, doorGap, doorOpen } from './jungle-door.mjs';
 import { jungleSocket, jungleStone, doorway, doorLeaf, leafSlide } from './jungle-door-paint.mjs';
 import { ballOf } from './planet.mjs';
-import { GIB_ROOM, PARTITIONS, partition, latticeCentre, sightOffset } from './partitions.mjs';
+import { GIB_ROOM, FOUNDRY, PARTITIONS, partition, latticeCentre, sightOffset } from './partitions.mjs';
+import { battlefield, fieldCommand } from './battlefields.mjs';
+import { drawZombie, survivalObjective } from './zombie-art.mjs';
+import { fieldModel, foundryBed, foundryLight, steelTexture, sandstoneTexture } from './battlefield-art.mjs';
 import { middle as cubeMiddle } from './lattice.mjs';
 import { Gore, pose as ragPose } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
@@ -920,6 +923,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   textures.register('glowstone', glassTexture);
   textures.register('cloudbed',cloudTexture);
   textures.register('cloudhaze',cloudHazeTexture);
+  textures.register('rolled', steelTexture);
+  textures.register('sandstone', sandstoneTexture);
   textures.register('cliff', cliffTexture); // 🪨 the dive's rock (dive.mjs)
   // 🧵 Materials: small pictures made here, once, and laid over a model's faces (skin.mjs wearAll), multiplied by the face's own colour: so a thing keeps its colour and takes a surface. All near white, so nothing is darkened much.
   //   metal: brushed, streaks along it, a few scratches   cloth: a weave, two threads over two   flesh: mottled, with darker pores   bone: nearly plain, a fine grain
@@ -1528,6 +1533,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // The room follows the clock: rebuilt when the hour crosses into day or night.
   let paletteName = null, arena, skyModel, sky;
   const arenas = new Map(); // a plain room's walls and floor, by palette and half-width
+  const fieldMeshes = new Map();
+  const fieldMesh = (field, far=false) => {
+    const key = field.key + (far ? ':far' : '');
+    if (!fieldMeshes.has(key)) fieldMeshes.set(key,fieldModel(field,far));
+    return fieldMeshes.get(key);
+  };
   // 🌍 Per-block models, kept by block id ('here' is the one underfoot) and
   // rebuilt only when what they show changes.
   const grounds = new Map(), tileSets = new Map();
@@ -4408,7 +4419,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     focusedBowl = false,
     rc = null,
     readyStone = null,
-    rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, jungleRun = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
+    rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, survival = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, jungleRun = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
     members = [], tagMembers = members, departures = [], gibEvent = null, gibLog = null,
     self = null,
@@ -4604,6 +4615,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       portraitX, portraitY, vitalsTop, readingColumns, drawWorldNames, chalkBox, triggerBox, gunInset, ammoColumns, cardKeys, cardKeysBox, zoomStage, rideHint,
       mirrorHold, codeURL, codeTag, codeSize, codeLabel, tagSize, tagHeight, drawTagQr, codeAt, fallingNow, waveGoal, flowerCard, objective, onPanel, stamp,
       sheetAim, sheetFlying, warpLabel, hintOpacity, targetHintMesh, bankReady, showTargetNav, shadow, race, remoteVisible, chase;
+    const yard = scheme ? null : battlefield(roomKey);
     const drawSetup1 = () => {
     revealing = reveal;
     ship = roomKey===STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !realPlace && !basement && !park?.neighbours && !(tower?.here?.number>0);
@@ -4916,7 +4928,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🌞 In the world the room follows the world's own day (sky.mjs), the
     // same for everyone; behind the prompt's curtain it keeps the page's
     // theme, and a game arena its own.
-    skyPhase = Number.isFinite(sunAt) ? sunAt : SUN_AT ?? phase();
+    skyPhase = Number.isFinite(sunAt) ? sunAt : SUN_AT ?? yard?.sun ?? phase();
     skyStep = !ledges ? stepOf(skyPhase) : -1;
     skyToday = skyStep >= 0 ? skyAt(skyStep / STEPS) : null;
     // 🧭 On the raft the deck turns under the sky: the sun and the moon are where the turned deck sees them, and the dome is drawn turned the same (bowl-ship.mjs).
@@ -5143,6 +5155,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // vertical lag. Fade the drop out as the drone returns to the head.
         eye.y -= bank * (1.1 * Math.min(1, boom / 2) + Math.max(0, camFrom.y - origin.y));
         eye.y = Math.max(eye.y, me.y - eyeHeightOf(me) + 0.3);
+        if (yard && !camera && !xr) {
+          // Keep a shoulder camera in the same passage as its player.
+          const from = {x:me.x, y:me.y-.24, z:me.z};
+          const dx=eye.x-from.x, dy=eye.y-from.y, dz=eye.z-from.z, d=Math.hypot(dx,dy,dz);
+          if (d>.01) {
+            const ray={x:dx/d,y:dy/d,z:dz/d};
+            const hit=surfaceHit(from,ray,d+.16,solidObjects,worldTime,half,null,yard.slab);
+            if (hit) eye=along(from,ray,Math.max(0,hit.t-.16));
+          }
+        }
         if (bowlChase) {
           // Ease inside the handrail before it passes between the lens and board.
           const radius = Math.hypot(eye.x, eye.z), inside = WALK.railAt - .2;
@@ -5174,7 +5196,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🎯 Behind a shoulder, the camera looks at the very spot the body's sightline meets (a surface, a head, or far off in open air), so the middle of the screen is on what a shot will strike at any distance, as it is through the body's own eye. (It looked at a spot twenty metres on: right at twenty metres and off to a side at every other.) The distance is eased, so the camera does not jump as the sightline crosses an edge.
       let meet = 20;
       // 🌫️ (What the body's sightline meets, and how far off: the lens is in focus there, coming to it over a moment as an eye does.)
-      let sight = surfaceHit(origin, dir, 160, objects, worldTime, half, null, scheme ? null : slabOf(half))?.t ?? 160;
+      let sight = surfaceHit(origin, dir, 160, objects, worldTime, half, null, scheme ? null : yard?.slab ?? slabOf(half))?.t ?? 160;
       for (const [, hx, hy, hz, , kind, stage] of heads) {
         const t = (hx - origin.x) * dir.x + (hy - origin.y) * dir.y + (hz - origin.z) * dir.z;
         if (t <= 0.5 || t >= sight) continue;
@@ -5186,11 +5208,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (third && !camera && !docked && !deckIn && me.alive !== false) {
         const gun = items?.find(it => it.holder === seat && it.kind === 'shoot');
         if (gun && shotPose) {
-          const muzzle = muzzleAt(shotPose, heldMuzzle, gunLock?.aimTarget ? null : gunLock);
+          const muzzle = muzzleAt(shotPose, heldMuzzle, gunLock?.aimTarget ? null : gunLock, shotSlab);
           const {origin:shotEye, dir:shotDir} = actionRay(shotPose);
           flightDirection = shotDirection(shotEye, shotDir, muzzle, shotHeads, gunLock, gun.rail ? Infinity : undefined);
           shotTarget = shotContact(muzzle, flightDirection, { objects: solidObjects, time: worldTime,
-            half, open: shotOpen, slab: shotSlab, actors: shotActors, players:isFlowerGun(gun.id) ? [] : players, seat });
+            half, open: shotOpen, slab: shotSlab, actors: shotActors, players:survival || isFlowerGun(gun.id) ? [] : players, seat });
         } else if (!boomOrbit) shotTarget = along(origin, dir, sight);
       }
       const focalDistance = Math.max(0.8, Math.min(60, sight + (third ? boom : 0)));
@@ -5694,9 +5716,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     lights = bowlLights(blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball, courtLight);
-    volumes = (roomKey === JUNGLE_ROOM || ship && (practice || hatchesOpen)) && projector.card && !blueprint && !daylight && !orbit
+    volumes = (survival || yard?.key === FOUNDRY.key || roomKey === JUNGLE_ROOM || ship && (practice || hatchesOpen)) && projector.card && !blueprint && !daylight && !orbit
       ? lightVolumes.begin(projector,worldTime,!!reducedMotion?.matches,qualityLevel) : null;
     if (ship && volumes) bowlVolumes(volumes,lights,courtLight);
+    if (yard?.key === FOUNDRY.key && volumes) foundryLight(yard,volumes);
     worldScale = WORLD_SCALES[qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
     const core = !parked && !headset && !orbit && !ff1Player && !replaying && !camera?.focalLength &&
@@ -6313,7 +6336,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const cliff = roomKey === DIVE_ROOM && !scheme; // 🤿 (the cliff is its own ground: no block, no tower under it, no city)
       const jungle = roomKey === JUNGLE_ROOM && !scheme; // 🌴 (and so is the clearing)
       const fungus = roomKey === FUNGUS_ROOM && !scheme; // ✏️ (and the drawing's floor)
-      if (cliff) draw(lensNow?.poolEye ? (diveBasin ||= model(mesh => paintDive(mesh, false))) : (diveCliff ||= model(paintDive)));
+      if (yard) {
+        draw(fieldMesh(yard));
+        if (yard.key === FOUNDRY.key) draw(foundryBed(trampoline),0,0,0,0,0,1,0,false);
+      } else if (cliff) draw(lensNow?.poolEye ? (diveBasin ||= model(mesh => paintDive(mesh, false))) : (diveCliff ||= model(paintDive)));
       else if (fungus) draw(fungusGround ||= model(paintFungusRoom));
       else if (jungle) {
         draw(jungleGround ||= model(paintJungle));
@@ -6444,6 +6470,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (part.key === roomKey || part.key === GIB_ROOM) continue;
           const m = sightOffset(here, latticeCentre(part.key, STAGE), HORIZON);
           if (!m) continue;
+          const distant = battlefield(part.key);
+          if (distant) { draw(fieldMesh(distant,true),m.x,m.y,m.z); continue; }
           if (part.key === DIVE_ROOM) { draw(diveCliff ||= model(paintDive), m.x, m.y, m.z); continue; }
           if (part.key === FUNGUS_ROOM) { draw(fungusGround ||= model(paintFungusRoom), m.x, m.y, m.z); continue; }
           for (const made of far(WORLD, false)) draw(made, m.x, m.y, m.z);
@@ -6456,7 +6484,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🏙️ Round a roof, when the room is not the small thing behind the prompt: the city, a shape at a time. The shaft under the roof is not drawn at all while the eye is over the roof (it cannot be seen from there: only from the fire escape, in the air beside it, or from the street).
       const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
       // 🪨 (The bare roof is a disc in the clouds and nothing more: no tower under it, no lab, no street. 2026-12-05, @jeffrey: "lots of space under building too … still detritus like leftover from the skyscraper".)
-      const bareDisc = (roomKey === STAGE && BARE_STAGE) || cliff || jungle || fungus;
+      const bareDisc = (roomKey === STAGE && BARE_STAGE) || cliff || jungle || fungus || yard;
       if (!bareDisc && roof && orbit > 0.02 && (Math.abs(eye.x) > half || Math.abs(eye.z) > half)) draw(city('shaftFar'));
       if (!bareDisc && !scheme && !(orbit > 0.02)) {
         const over = (eye.y > 0.05 && (PLAIN_ROOF && half === STAGE_HALF ? Math.hypot(eye.x, eye.z) < half + 0.5 : Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5)) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)
@@ -7557,6 +7585,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
             sparse || !projector.card,!!reducedMotion?.matches)});
       drawFlowerFire(draw,flower,worldTime,mouth);
       if (parts?.length) playerCasters.push({distance:Math.hypot(eye.x,eye.z), parts});
+    }
+    for (const z of survival?.foes || []) {
+      drawZombie(drawActor,z,waveTick,volumes);
+      if ((lockedOn ? focusObject?.id : aimHeadId) === 'zombie:' + z.id)
+        lockedHead = {name:z.kind,hp:z.hp,max:z.max,x:z.x,y:z.y-.4,z:z.z};
     }
     if (roomKey === STAGE && eye.y < 0) for (const soldier of officePatrol?.soldiers || []) {
       const gesture = Math.max(0, 1 - (now - (soldierGesture.get(soldier.id) ?? -Infinity)) / 240);
@@ -8999,7 +9032,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         o.bay !== undefined ? bayOffer(o) : o.panel || o.screen || (o.wall && !o.far)
           ? touchTargeting ? 'focus' : pad ? `${spectator ? '[X]' : '[RB]'} go in` : '{f} go in'
           : focusGun ? pickupHint(focusGun)
-          : isCat(o.kind) && Math.hypot(o.x-eye.x,o.z-eye.z)<9 ? ''
+          : (isCat(o.kind) || (survival && o.id?.startsWith('zombie:'))) && Math.hypot(o.x-eye.x,o.z-eye.z)<9 ? ''
           : focusTargetable ? touchTargeting ? 'tap to ' + lockVerb : pad ? padLock : trackHint
           : pad && o.id === removableBuild ? '[RB] + hold [B] remove'
           : !o.aimTarget && !o.wall && owner && o.owner === owner && !pad && !touchTargeting && holding?.item !== 'shoot' ? '{g} change' : '';
@@ -9298,7 +9331,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const keysTop = byKeys ? Math.round((byKeys.middle - 6 * unit) / unit) * unit - (visible.length - 1) * 10 * unit : null; // (📱 the first row's top, from the screen's: the last row's letters are level with the caps' middle)
       // A phone has send and cancel as caps; the key hints are for keys.
       typing = (saying || (prompt.open && !radial && !prompt.busy)) && input !== 'touch';
-      let enterHint = typing ? hintSpans(chat?.lift ? '{enter} ride / {up} {down} a floor' : saying ? '{enter} say' : '{enter} build', THEME.dim) : null;
+      const chatHint = saying && fieldCommand(chat.text,roomKey,STAGE) ? '{enter} go'
+        : saying && !chat.text && (roomKey===STAGE || yard) ? '{enter} say   /maps' : '{enter} say';
+      let enterHint = typing ? hintSpans(chat?.lift ? '{enter} ride / {up} {down} a floor' : saying ? chatHint : '{enter} build', THEME.dim) : null;
       const counting = saying && !chat.lift && (!byKeys || CHAT_MAX - chat.text.length < 21);
       if (counting) {
         const left = Math.max(0, CHAT_MAX - chat.text.length);
@@ -11516,7 +11551,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const bout = !offline && duel && (inDuel || (!flowerCard && !climb && soccer?.scheme!=='soccer')) &&
       schemeText.duelObjective(duel,members,seat,players,trainingTick,
         input==='pad' ? PROFILES[padLayoutShown()]?.use || 'RT' : input==='touch' && !freeCursor ? duel.kind==='rocket' ? 'Tap' : 'Strike' : 'F');
-    if (bout && !fallingNow) {
+    if (survival && !offline) {
+      objective = survivalObjective(survival,waveTick,me);
+    } else if (bout && !fallingNow) {
       objective = bout;
     } else if (flowerCard && !fallingNow) {
       objective = flowerCard;
@@ -11563,10 +11600,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // On phones, start below the clock so the whole board fits beside the action.
       if ((court || obbyCard) && clockBox && clockBox.x<x+166*u) y=Math.max(y,clockBox.y+clockBox.h+2*u);
       // Keep the centre open and leave room for the right-hand performance chart.
-      const height=Math.max(20*u,Math.floor(Math.min(H*(court ? .38 : .32),H/2-y-8*u,obbyCard ? 55*u : Infinity)));
+      const height=Math.max(20*u,Math.floor(Math.min(H*(court ? .38 : .32),H/2-y-8*u,obbyCard ? 55*u : survival ? 46*u : Infinity)));
       const right=Math.min(W-hud.safeX,...hudPack.taken
         .filter(r=>r.x>x && r.y<y+height && r.y+r.h>y).map(r=>r.x-2*u));
-      const width=Math.max(0,Math.min(right-x,obbyCard ? 142*u : Math.max(208*u,Math.floor(W*.5))));
+      const width=Math.max(0,Math.min(right-x,obbyCard ? 142*u : survival ? 164*u : Math.max(208*u,Math.floor(W*.5))));
       const painting=court && soccer.painting;
       const credit=painting && '#'+painting.code+' '+painting.artist;
       const open=reducedMotion?.matches ? 1 : clamp((now-schemeAt)/280,0,1);
@@ -13106,6 +13143,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             f.y = 13 + Math.random(); f.x = (Math.random() - 0.5) * 34; f.z = (Math.random() - 0.5) * 34; }
           if (daylight) continue; // Keep rain impacts audible without outlining every drop.
           const x = cx + f.x, z = cz + f.z;
+          if (yard && yard.boxes.some(b => b.yMax >= f.y && x >= b.xMin && x <= b.xMax &&
+              z >= b.zMin && z <= b.zMax)) continue;
           if (!soft) {
             const w = 0.02, long = 0.5;
             quad([x - r[0] * w, f.y, z - r[2] * w], [x + r[0] * w, f.y, z + r[2] * w],
@@ -14079,7 +14118,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (const k of castOrder) {
         const i = castFrom[k], before = host.scene.triangleCount;
         // (Each box's shadow is a low slab on the ground it stands on: shadow.mjs groundShadow. `?volumes` draws the long solids instead, to compare.)
-        const end = SOLIDS
+        // A single ground plane misses the gallery floors and the raised market.
+        const end = SOLIDS || yard
           ? shadowVolume(volumeFloats, 0, castBox[k], casters[i + 1], casters[i + 2], casters[i + 3], casters[i + 4], casters[i + 5], light, 0.02, reach(castTop[k], light))
           : groundShadow(volumeFloats, 0, castBox[k], casters[i + 1], casters[i + 2], casters[i + 3], casters[i + 4], casters[i + 5], light, casters[i + 2], reach(castTop[k], light));
         if (!end) continue;

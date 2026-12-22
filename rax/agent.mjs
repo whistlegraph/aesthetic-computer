@@ -73,6 +73,9 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
     for (const part of w.flowerParts || []) {
       things.push(near(part, 'flower', part.name, {id:part.id, y:round(part.y), hp:w.flower.hp[part.flowerPart], exposed:part.exposed}));
     }
+    for (const z of w.survival?.foes || []) {
+      things.push(near(z,'zombie',z.kind,{id:'zombie:'+z.id,y:round(z.y),hp:z.hp,...(z.wind && {wind:z.wind})}));
+    }
     for (const soldier of w.officePatrol?.soldiers || []) {
       things.push(near(soldier,'soldier','office soldier',{id:'soldier:'+soldier.id, y:round(soldier.y), hp:soldier.hp}));
     }
@@ -103,6 +106,8 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
         ...(w.player?.medallion && {medallion:true}),
         ...(w.player?.balloon ? { ridingBalloon: w.player.balloon, onTop: w.player.balloonGrip === 0 } : {}),
       },
+      ...(w.survival && {survival:{phase:w.survival.phase, wave:w.survival.wave, total:w.survival.total,
+        kills:w.survival.kills, left:w.survival.foes.length}}),
       ...(w.officePatrol && {officePatrol:{phase:w.officePatrol.phase, remaining:w.officePatrol.soldiers.length}}),
       ...(w.bowlMode && {bowlMode:w.bowlMode}),
       ...(w.bowlScheme && {bowlScheme:w.bowlScheme}),
@@ -177,6 +182,10 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
     if (s.notice) lines.push(s.notice);
     const by = (kind) => s.nearby.filter((t) => t.kind === kind);
     const list = (label, items, most = 6) => items.length && lines.push(`${label}: ${items.slice(0, most).map(sentence).join('; ')}${items.length > most ? `; and ${items.length - most} more` : ''}.`);
+    if (s.survival) {
+      const {phase,wave,total,left}=s.survival;
+      lines.push(phase==='fight' ? `Wave ${wave}/${total}, ${left} zombies left.` : 'Zombies · '+phase);
+    }
     if (s.officePatrol) lines.push(s.officePatrol.phase === 'cleared' ? 'Office patrol cleared.' : 'An office patrol is here.');
     list('Office soldiers', by('soldier'));
     list('Exposed', by('flower').filter(part => part.exposed));
@@ -372,7 +381,7 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
       reach.replaceChildren();
       for (const t of inReach) {
         if (t.kind === 'flower' && !t.exposed) continue;
-        const b = t.kind === 'flower' ? button('Aim at ' + t.name, () => api.look(t.id), reach)
+        const b = t.kind === 'flower' || t.kind === 'zombie' ? button('Aim at ' + t.name, () => api.look(t.id), reach)
           : button(`${t.kind === 'way' ? 'Go through the' : 'Walk to'} ${t.name}`, () =>
           walkTo(t.kind === 'way' ? t.side : t.id ?? { x: t.x, z: t.z }).then((r) => told(r.ok ? `Arrived: ${t.name}.` : `Did not get to ${t.name}: ${r.error}.`)), reach);
         b.dataset.key = `${t.kind}:${t.id ?? t.name}`;

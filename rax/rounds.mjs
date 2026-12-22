@@ -59,10 +59,10 @@ export class Rounds {
   // This page fired: show the round now. False while the gun is cooling.
   // (`muzzle`: the held gun's barrel end, world.mjs muzzleOf, as the server fires from.)
   // (`cooldown`: an SMG's is shorter, match.mjs AUTO_SECONDS.)
-  fire(p, now = performance.now(), muzzle = null, cooldown = COOLDOWN_MS, heads = [], lock = null, sight = null) {
+  fire(p, now = performance.now(), muzzle = null, cooldown = COOLDOWN_MS, heads = [], lock = null, sight = null, slab = null) {
     if (now < this.readyAt || !p) return false;
     this.readyAt = now + cooldown;
-    const h = muzzleAt(p, muzzle, sight);
+    const h = muzzleAt(p, muzzle, sight, slab);
     const {origin,dir} = actionRay(p);
     const f = sightDirection(sight, h) || shotDirection(origin, dir, h, heads, lock);
     this.mine.push({ id: `mine-${++this.count}`, ...h, vx: f.x * ROUND_SPEED, vy: f.y * ROUND_SPEED, vz: f.z * ROUND_SPEED,

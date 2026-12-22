@@ -6,7 +6,7 @@ import { Match } from '../match.mjs';
 import { reconcile, movementCorrection } from '../net.mjs';
 import { BowlPaint } from '../bowl-paint.mjs';
 import { BowlDye, drawWaterFire, waveFire, paintWash, poolCover, spindrift, washMist, seaMist, sprayLens, WASH_END } from '../bowl-wash.mjs';
-import { GIB_PARTITION, FUNGUS_PARTITION, inactiveRegion, PARTITIONS } from '../partitions.mjs';
+import { GIB_PARTITION, FOUNDRY, SILT, FUNGUS_PARTITION, inactiveRegion, PARTITIONS } from '../partitions.mjs';
 import { newRig, stepRig, standOf } from '../gait.mjs';
 import { footing } from '../skate-bowl.mjs';
 import { WALK, walkBoxes } from '../bowl-walk.mjs';
@@ -108,8 +108,8 @@ test('the offshore fire stays on the water as the bowl turns and heels', () => {
   assert.deepEqual(sample(start), first);
 });
 
-test('the shop and the room of the drawing are public, the cliffs are opt-in and retired room names lead home', () => {
-  assert.deepEqual(PARTITIONS,[GIB_PARTITION,FUNGUS_PARTITION]); // (✏️ the picture stone in the north bank leads to Fungushead's room: fungus-stone.mjs)
+test('the shop, battlefields and the room of the drawing are public, the cliffs are opt-in and retired room names lead home', () => {
+  assert.deepEqual(PARTITIONS,[GIB_PARTITION,FOUNDRY,SILT,FUNGUS_PARTITION]); // (✏️ the picture stone in the north bank leads to Fungushead's room: fungus-stone.mjs)
   for (const room of ['cliffs', '-4,0,0', 'laklok', '4,0,0']) assert.ok(inactiveRegion(room));
 });
 

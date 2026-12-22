@@ -7,7 +7,11 @@
 - Live: the arithmetic of the rule, `lattice.mjs` (names, the six faces,
   levels, metres), with `test/lattice.test.mjs`. A cube can be asked for by
   its numbers (`rax.ac/~1,0,-2`), the HUD and `rax.state().cube` say which
-  cube you are in. Until cubes are rooms of their own, every cube is home.
+  cube you are in. Unregistered cubes still resolve to home.
+- Foundry (`0,0,7`) and Silt (`0,0,-7`) have their own rooms. Their centres
+  are 112 m north and south of Origin. Each cube anchors a larger floor
+  defined in `battlefields.mjs`, 32 m across in Foundry and 36 m in Silt.
+  Drones enter 1 m outside the walls and leave 3 m outside them.
 - The Dive partition at `-4,0,0` is available with `RAX_DEBUG_REGIONS=cliffs`.
 - Not built: every cube a room, going through a face, levels.
 

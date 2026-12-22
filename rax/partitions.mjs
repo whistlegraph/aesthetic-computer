@@ -11,8 +11,7 @@
 // is in the level-1 cube that holds x and z 0 … 3, and the stage's disc and
 // the tower under it take up the cubes round the origin. So a partition
 // stands in another level-1 cube, a neighbourhood beside the origin's, never
-// in the origin's own (test/partitions.test.mjs holds every line to that).
-// No face is walked through yet: nothing leads from one to another but its address.
+// in the origin's own. A drone can cross into the room in flight.
 //
 // One more line here is one more partition; what stands in it is its own module's.
 import { cube, key, word, outside, same, middle, ORIGIN } from './lattice.mjs';
@@ -25,10 +24,18 @@ export const DIVE_PARTITION = Object.freeze({name:'dive',words:['dive','cliff','
 // from home a partition is seen where its cube is, and so near it stood in the sea beside the bowl and read as a place to jump to (2026-12-20, @jeffrey:
 // "why cant smomeone jump into the room", "i see it in the ocean", "can it be like moved further"). Out there it is a mark on the horizon (world.mjs HORIZON is 240 m).
 export const FUNGUS_PARTITION = Object.freeze({name:'fungushead',words:['fungushead','fungus','drawings'],cube:cube(0,0,12),key:key(cube(0,0,12)),address:'0,0,12'});
+// The cube anchors the floor. Change drone authority just outside its walls,
+// including at the ends of a floor that spans more than one cube.
+function field(name, z, half) {
+  const at = cube(0, 0, z);
+  return Object.freeze({ name, words: [name], cube: at, key: key(at), address: word(at), half });
+}
+export const FOUNDRY = field('foundry', 7, 16);
+export const SILT = field('silt', -7, 18);
 const configured = globalThis.process?.env?.RAX_DEBUG_REGIONS ??
   globalThis.document?.querySelector('meta[name="rax-debug-regions"]')?.content ?? '';
 const enabled = new Set(configured.split(',').map(s=>s.trim()));
-export const PARTITIONS = Object.freeze([GIB_PARTITION,DIVE_PARTITION,FUNGUS_PARTITION].filter(p=>!p.debug || enabled.has(p.debug) || enabled.has('all'))); // ('all': every hidden region, as a film shoot asks: film/regions.mjs)
+export const PARTITIONS = Object.freeze([GIB_PARTITION,FOUNDRY,SILT,DIVE_PARTITION,FUNGUS_PARTITION].filter(p=>!p.debug || enabled.has(p.debug) || enabled.has('all'))); // ('all': every hidden region, as a film shoot asks: film/regions.mjs)
 export const inactiveRegion = room => ['laklok','laer-klokken','klokken','c0x4y0z0','4,0,0'].includes(room) ||
   (!PARTITIONS.includes(DIVE_PARTITION) && [DIVE_PARTITION.key,DIVE_PARTITION.address,...DIVE_PARTITION.words].includes(room));
 
@@ -82,13 +89,15 @@ export function crossing(room, home, p) {
   if (room === home) {
     for (const part of PARTITIONS) {
       const m = middle(part.cube), x = p.x - m.x, y = p.y - m.y, z = p.z - m.z;
-      if (Math.abs(x) < IN && Math.abs(z) < IN && y > -UNDER && y < TALL) return { to: part.key, at: { x, y, z } };
+      const radius = part.half ? part.half + 1 : IN;
+      if (Math.abs(x) < radius && Math.abs(z) < radius && y > -UNDER && y < TALL) return { to: part.key, at: { x, y, z } };
     }
     return null;
   }
   const part = PARTITIONS.find((q) => q.key === room);
   if (!part) return null;
-  if (Math.abs(p.x) <= OUT && Math.abs(p.z) <= OUT && p.y >= -UNDER - (OUT - IN) && p.y <= TALL + (OUT - IN)) return null;
+  const radius = part.half ? part.half + 1 + (OUT - IN) : OUT;
+  if (Math.abs(p.x) <= radius && Math.abs(p.z) <= radius && p.y >= -UNDER - (OUT - IN) && p.y <= TALL + (OUT - IN)) return null;
   const m = middle(part.cube);
   return { to: home, at: { x: p.x + m.x, y: p.y + m.y, z: p.z + m.z } };
 }

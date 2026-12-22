@@ -79,7 +79,7 @@ import {
   PLAIN_ROOF, inTowerOffice,
   stepLifts,
   cityBoxes,
- HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, actionRay, actionOrigin, eyeTurn, onSlab, overLedge, BARE_STAGE, EVENT_TICKS } from './world.mjs';
+ HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, clearHand, actionRay, actionOrigin, eyeTurn, onSlab, overLedge, BARE_STAGE, EVENT_TICKS } from './world.mjs';
 import { airAt } from './air.mjs';
 import { RemoteRace } from './rc-cars.mjs';
 import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
@@ -963,7 +963,7 @@ export class Match {
   release(it, p, speed, lift, f = actionRay(p).dir) {
     if (isLauncher(it.id)) return this.duel.leave(p.seat);
     if (isFlowerGun(it.id)) return this.returnFlowerGun(it);
-    const h = this.hand(p);
+    const h = clearHand(p, this.hand(p), this.slab);
     const seat = this.seats[p.seat];
     if (seat?.autoFire?.gun === it) delete seat.autoFire;
     if (it.kind === 'spraypaint') delete it.sprayTip;
@@ -1024,6 +1024,7 @@ export class Match {
     return this.flowerParts().find(part => part.exposed && part.id === id);
   }
   creatureTargets(from, owner) {
+    if (this.survival) return this.survival.foes;
     if (this.inOffice(from)) return this.officeFighting(this.seats[owner]?.player) ? this.officePatrol.soldiers : [];
     const actors = this.practiceDrone ? [...this.zombies, this.practiceDrone] : this.zombies;
     return this.flower ? actors.concat(this.flowerParts()) : actors;
@@ -1034,7 +1035,7 @@ export class Match {
     if (this.stageScheme === TRAINING) return !this.training || !['approach','resupply','giving','positioning','attack','rebuild'].includes(this.training.phase);
     if (this.stageScheme === 'practice' && this.items.get(TRAINING_GUN)?.shelf === 0) return true;
     if (BARE_STAGE && this.stageScheme === 'practice' && this.items.has('house-smg-stage')) return false;
-    if (this.balloons || this.jungle) return false;
+    if (this.balloons || this.jungle || this.slab?.fieldKey) return false;
     if (this.waves) return !this.heads.length;
     return !this.nearOpponent && !this.zombies.length && !this.drones.some(d => d.alive) &&
       this.seats.filter(s => s?.player.alive).length < 2;
@@ -1695,7 +1696,7 @@ export class Match {
       if (bot) target = { x: bot.x, y: bot.y + DRONE.tall/2, z: 0 };
     }
     if (kind === 'zombie') {
-      const zombie = this.zombies.find(p => String(p.id) === id);
+      const zombie = (this.survival?.foes ?? this.zombies).find(p => String(p.id) === id);
       if (zombie) target = { ...zombie, y: (zombie.box.yMax + zombie.box.yMin)/2 };
     }
     return lockDirection(target, eye, facing, muzzle, speed, kind === 'balloon' || kind === 'head' || kind === 'soldier' || kind === 'flower');
@@ -1739,11 +1740,11 @@ export class Match {
     if (!it.rocket) it.ready = this.tick + Math.round(HZ * (it.rail ? RAIL_SECONDS : it.scatter ? SCATTER_SECONDS : it.auto ? AUTO_SECONDS : 0.3));
     // 🎹 An SMG's rounds are counted while the trigger stays down, so everyone hears the same step of its arpeggio; a breath, and it starts over.
     if (it.auto) { it.run = this.tick - (it.shotAt ?? -Infinity) > HZ * 0.4 ? 0 : (it.run || 0) + 1; it.shotAt = this.tick; }
-    const h = muzzleAt(p, it.muzzle, c.sight); // (out of the barrel's end, where the model shows its hole)
+    const h = muzzleAt(p, it.muzzle, c.sight, this.slab); // (out of the barrel's end, where the model shows its hole)
     // The muzzle can dip through the mat even between foot contacts.
     // Start above the same surface rocketContact uses before aiming down.
     const mat = it.rocket && this.rocketMat();
-    if (mat?.geometry === BOWL_TRAMPOLINE) {
+    if (mat?.geometry?.flush) {
       const { x, z, height, half } = mat.geometry;
       if (origin.y > height && Math.hypot(h.x - x, h.z - z) < half) {
         const top = Math.max(height, trampolineHeight(mat, h.x, h.z));
@@ -1760,7 +1761,7 @@ export class Match {
       while (this.rockets.length > 12) this.rockets.shift();
       this.emit('launch', { seat: p.seat, at: h, rox: 1, ...(isLauncher(it.id) && {launcher:true}) });
       it.ammo--;
-      if (!it.ammo && isLauncher(it.id)) it.ammo=ROCKET_CLIP;
+      if (!it.ammo && (this.survival || isLauncher(it.id))) it.ammo=ROCKET_CLIP;
       it.shotAt=this.tick;
       it.ready=this.tick+Math.round(HZ*rocketCooldown(it));
       return;
@@ -1787,7 +1788,7 @@ export class Match {
     while (this.bullets.length > 36) this.bullets.shift();
     this.emit('shot', { seat: p.seat, at: h, ...(this.balloons ? { rack: true } : {}), ...(it.auto ? { arp: it.run } : {}), ...(it.scatter ? { scatter: 1 } : {}) });
     it.ammo--;
-    if (!it.ammo && isFlowerGun(it.id)) it.ammo = clipOf(it);
+    if (!it.ammo && (this.survival || isFlowerGun(it.id))) it.ammo = clipOf(it);
     if (!it.ammo && this.training?.seat===p.seat && this.training.weapon===trainingWeapon(it)) this.training.emptyAt=this.tick;
   }
 
@@ -1812,6 +1813,7 @@ export class Match {
   }
 
   aimFrom(p, f, h) {
+    if (this.survival) return gunAim(p,f,h,this.survival.foes);
     if (this.jungle) return catAim(p,f,h,this.jungle.cats) || f;
     if (this.duel.kind==='rocket' && this.duel.fighting(p.seat)) {
       const q = this.seats[rival(this.duel,p.seat)]?.player;
@@ -1922,6 +1924,7 @@ export class Match {
   }
 
   hit(q, attacker, amount, dir, force, item) {
+    if (this.survival && attacker >= 0 && attacker !== q.seat) return;
     // A bystander's fist cannot move or damage a duelist.
     if (this.duel.fighting(q.seat) &&
         (this.duel.kind!=='saber' || attacker !== rival(this.duel,q.seat) || saberFor(this.duel,attacker)?.id !== item)) return;
@@ -1980,7 +1983,7 @@ export class Match {
     let body = null, target = null, at = travel;
     for (const s of this.seats.filter(Boolean)) {
       const q = s.player;
-      if (!q.alive || q.seat === ignoreSeat || this.duel.fighting(q.seat)) continue;
+      if (this.survival || !q.alive || q.seat === ignoreSeat || this.duel.fighting(q.seat)) continue;
       const d = bodyRay(from, dir, q, travel, this.tick); // (🎧 a loud wearer's head is where its loudness has thrown it: hitboxes.mjs bodyBoxes)
       if (d < at) {
         at = d;
@@ -2053,6 +2056,7 @@ export class Match {
   // 🛸 How far along a ray the room's first solid is, as a round finds it, or Infinity (net.mjs deviceStop).
   firstSurface(from, dir, max, cover) {
     let t = surfaceHit(from, dir, max, this.objects, this.tick / HZ, this.half, this.open, this.slab, cover?.solids ?? this.roundSolids(from))?.t ?? Infinity;
+    if (this.slab?.fieldKey && !cover?.walls) return t; // surfaceHit already checked every wall in this partition
     for (const wall of cover?.walls ?? this.walls) if (!wall.water && !wall.slab) { const d = rayBox(from, dir, wall, max); if (d > 0) t = Math.min(t, d); } // (a wall the head is in stops nothing)
     return t;
   }
@@ -2134,7 +2138,13 @@ export class Match {
     // 🦷 A boss is not ended by a round: it takes it (one off this stage's count), and the round stops there.
     if (zombie?.boss) { this.hurtBoss(zombie, b, dir); return true; }
     // 🪜 …and what takes more than one round (a tough one, an elite) takes this one, and the round stops in it; its last round ends it as any head's does.
-    if (zombie && (zombie.shots || 1) > 1) {
+    if (zombie?.infected) {
+      if (zombie.shot) return true;
+      if (!this.survival.hit(zombie,b,hitZone(zombie,b)==='head')) {
+        this.creatureImpact(zombie,b,dir,zombie.shots);
+        return true;
+      }
+    } else if (zombie && (zombie.shots || 1) > 1) {
       zombie.shots--;
       this.creatureImpact(zombie, b, dir, zombie.shots);
       return true;
@@ -2143,7 +2153,7 @@ export class Match {
       // 🧟 Any round ends a zombie: it comes down or comes apart like a body (seat 3's green).
       this.zombies = this.zombies.filter((z) => z !== zombie);
       zombie.shot = true; // (🔫 marked, so a head ended between steps (a rail's pulse, on the command) is not stood back up by aimHeads before stepHeads takes it away: 2026-12-03, @jeffrey: "the railgun isnt doing damage")
-      this.zombieKills.push(zombie.id);
+      if (!zombie.infected) this.zombieKills.push(zombie.id);
       this.streak(b);
       if (this.seats[b.owner]) this.seats[b.owner].kills = (this.seats[b.owner].kills || 0) + 1;
       // (👹 A flying head has no body to come apart as: it bursts where it is.)
@@ -2155,7 +2165,7 @@ export class Match {
         at: { x: zombie.x, y: zombie.y - 0.8, z: zombie.z }, hit: { x: b.x, y: b.y, z: b.z }, dir: { x: dir.x, y: dir.y, z: dir.z } });
       // (The round goes on through it, to whatever is behind: it was stopped here until 2026-11-28.)
     }
-    return false;
+    return !!zombie?.infected;
   }
 
   breakGun(it, contact, dir) {
@@ -2286,6 +2296,16 @@ export class Match {
     }
   }
 
+  // A fallen player's weapon goes straight back to the rack. A teammate
+  // can still swap weapons deliberately by dropping one and grabbing another.
+  returnSurvivalGun(it) {
+    const s=this.seats[it.holder];
+    if (s?.autoFire?.gun===it) delete s.autoFire;
+    Object.assign(it,{holder:-1,x:it.home.x,z:it.home.z,y:it.shelf || 0,
+      vx:0,vy:0,vz:0,spin:0,thrownBy:-1,spent:false,lyingSince:0,awayUntil:0,
+      ready:0,ammo:clipOf(it),cool:{}});
+  }
+
   stepItems() {
     if (this.nadeEffects.length) this.nadeEffects = this.nadeEffects.filter(fx => this.tick < fx.end);
     const G = ITEM_GRAVITY, time = this.tick / HZ;
@@ -2380,8 +2400,8 @@ export class Match {
       if (it.holder >= 0) {
         const p = this.seats[it.holder]?.player;
         if (!p || !p.alive) {
-          // A holder who leaves or falls drops what they held.
-          if (p) this.release(it, p, 0, 0);
+          if (this.survival && it.house && it.kind==='shoot') this.returnSurvivalGun(it);
+          else if (p) this.release(it, p, 0, 0);
           else it.holder = -1;
           continue;
         }
@@ -2435,7 +2455,7 @@ export class Match {
           if (sp < 0.01) break;
           const dir = { x: it.vx / sp, y: it.vy / sp, z: it.vz / sp },
             travel = (sp * DT) / steps;
-          const hit = surfaceHit(it, dir, travel, this.objects, time, this.half, null, this.slab?.round ? this.slab : null, tableNade(it) || it.stageSlot != null ? this.walls.filter(b => !b.slab && !b.water) : (it.kind === 'chalk' || it.kind === 'shoot') ? this.waveSolids : []);
+          const hit = surfaceHit(it, dir, travel, this.objects, time, this.half, null, this.slab?.round || this.slab?.fieldKey ? this.slab : null, tableNade(it) || it.stageSlot != null ? this.walls.filter(b => !b.slab && !b.water) : (it.kind === 'chalk' || it.kind === 'shoot') ? this.waveSolids : []);
           if (hit) {
             Object.assign(it, along(it, dir, Math.max(0, hit.t - 0.02)));
             const v = reflect({ x: it.vx, y: it.vy, z: it.vz }, hit.normal, 0.42, 0.85);
@@ -2448,7 +2468,10 @@ export class Match {
         }
       }
       const support = (it.kind === 'chalk' || it.kind === 'shoot') && paintPlatformAt(this.waveSolids,it.x,it.z,previousY,Infinity);
-      const ground = this.slab?.round ? bowlHeight(it.x, it.z, this.slab.round) : 0;
+      let ground = this.slab?.round ? bowlHeight(it.x, it.z, this.slab.round) : 0;
+      // A gun dropped in the watercourse stays below the bridge.
+      if (this.slab?.fieldKey) for (const b of this.walls)
+        if (b.yMax <= previousY + .01 && b.yMax > ground && overLedge(b,it)) ground = b.yMax;
       // 🛤️ (A thing let fall on the bowl's walkway lies on its deck, if it came from above it.)
       const deck = this.walkway ? walkTop(it.x, it.z) : null;
       const terrain = Math.max(ground,support?.yMax ?? ground,deck !== null && previousY >= deck - .1 ? deck : ground);
@@ -2505,7 +2528,7 @@ export class Match {
       if (this.balloons && (it.kind === 'shoot' || tableNade(it))) continue;
       // 🛤️ (Up on the bowl's walkway and its bank a thing is as high as the lip: it is taken by a body standing level with it, as on a wave's deck.)
       if (it.loot) continue; // Quest drops require a deliberate pickup.
-      const raised = it.stageSlot != null || (this.walkway && it.y >= PICKUP.under) || (it.kind === 'wrist' && this.slab?.ship);
+      const raised = !!this.slab?.fieldKey || it.stageSlot != null || (this.walkway && it.y >= PICKUP.under) || (it.kind === 'wrist' && this.slab?.ship);
       if (!it.fuseAt && !it.spent && (raised || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.wearer === -1;
@@ -2876,6 +2899,12 @@ export class Match {
       if (isFlowerGun(gun?.id)) this.returnFlowerGun(gun);
       this.bullets = this.bullets.filter(b => b.owner !== seat || !isFlowerGun(b.weaponId));
     }
+    if (this.survival) {
+      const gun=this.held(seat);
+      if (gun?.house && gun.kind==='shoot') this.returnSurvivalGun(gun);
+      this.bullets=this.bullets.filter(b=>b.owner!==seat);
+      if (this.count===1) this.survival.reset();
+    }
     this.seats[seat] = null;
     if (this.jungle) {
       this.bullets = this.bullets.filter(b => b.owner !== seat);
@@ -2891,6 +2920,7 @@ export class Match {
     }
     if (this.count >= 2 || this.arena) return;
     this.phase = 'waiting';
+    if (this.survival) return;
     this.winner = null;
     this.rockets = [];
     // Whoever is left keeps walking where they stand; only the score goes.
@@ -3104,10 +3134,11 @@ export class Match {
           s.combatRespawn = false;
           const fresh = this.fresh(p.seat, p.life + 1);
           // 🪂 A death that was watched is played where the body fell, and only then is the body dropped from the sky at its spawn (2026-12-06, @jeffrey: "it needs to play ur death THEN drop u to spawn"; before, the eye fell from heaven on to the death's own place first).
-          const dropIn = (p.fell || s.deathWatched) && !this.arena && !this.bowlBall?.active;
+          // A partition spawn may be under a bridge. Enter on its own floor.
+          const dropIn = (p.fell || s.deathWatched) && !this.arena && !this.bowlBall?.active && !this.slab?.fieldKey;
           s.deathWatched = false;
           p = { ...(dropIn ? skyEntry(fresh, s.player.drowned) : fresh), score: p.score, respawnTick: this.tick };
-          if (!dropIn && !this.arena) p.sitting = true;
+          if (!dropIn && !this.arena && !this.slab?.fieldKey) p.sitting = true;
           s.player = p; // Wrist checks during this tick need the new life.
           this.bowlBall?.assign(s);
           s.last = {};
@@ -3406,6 +3437,7 @@ export class Match {
         this.drainDrops(front);
       if (this.waves) this.stepHeads();
       this.jungle?.step(this);
+      this.survival?.step(this);
       if (officePlayers.length) {
         this.officePatrol.step(officePlayers, this.tick, this.officeCover, (soldier, p, dir) => {
           this.emit('soldierStrike', {soldier:soldier.id, seat:p.seat, at:{x:soldier.x,y:soldier.y,z:soldier.z}});
@@ -3913,6 +3945,7 @@ export class Match {
   }
 
   damage(seat, amount, attacker, landing = false) {
+    if (this.survival && attacker >= 0 && attacker !== seat) return;
     const p = this.seats[seat]?.player;
     // (Alone in a room, waiting, a body is hurt all the same: its own round come back off a wall ends it.)
     if (!p?.alive || (this.phase !== 'playing' && this.phase !== 'waiting')) return;
@@ -3922,7 +3955,7 @@ export class Match {
     p.midlife = falling(this.tick);
     const duel = this.duel.fighting(seat);
     this.duel.death(this,seat);
-    this.seats[seat].combatRespawn = this.stageScheme === 'flying-heads';
+    this.seats[seat].combatRespawn = this.stageScheme === 'flying-heads' || !!this.slab?.fieldKey;
     p.respawnAt = this.tick + (this.waves ? this.waveRespawnTicks() : HZ); // (at the stage every death is seen again before the body stands: client.mjs replay)
     const killer = this.seats[attacker]?.player;
     if (killer && !duel) killer.score += attacker === seat ? -1 : 1;
@@ -3952,7 +3985,7 @@ export class Match {
     const victims = duel ? [this.seats[rival(this.duel,r.owner)],this.seats[r.owner]] : this.seats;
     for (const s of victims) {
       const p = s?.player;
-      if (!p?.alive || this.duel.fighting(p.seat)!==duel) continue;
+      if (!p?.alive || (this.survival && p.seat!==r.owner) || this.duel.fighting(p.seat)!==duel) continue;
       const dx = p.x - r.x,
         dy = p.y - 0.7 - r.y,
         dz = p.z - r.z;
@@ -3964,7 +3997,7 @@ export class Match {
           : { x: 0, y: 1, z: 0 };
       if (
         p.seat !== direct &&
-        (duel ? this.firstSurface(r,dir,distance) :
+        (duel || this.slab?.fieldKey ? this.firstSurface(r,dir,distance) :
           wallDistance(r, dir, distance, this.objects, this.tick / HZ, this.half)) < distance - 0.05
       )
         continue;
@@ -3999,6 +4032,15 @@ export class Match {
       }
     }
     if (duel) return;
+    // A rocket can clear a cluster. Test each sight line separately, from
+    // the impact on this side of cover to the middle of the body.
+    if (this.survival) for (const z of [...this.survival.foes]) {
+      const x=z.x-r.x, y=z.y-.7-r.y, dz=z.z-r.z, d=Math.hypot(x,y,dz);
+      if (d>=4) continue;
+      const dir=d>.001 ? {x:x/d,y:y/d,z:dz/d} : {x:0,y:1,z:0};
+      if (this.firstSurface(r,dir,d)<d-.05) continue;
+      this.hitCreature(z,{x:z.x,y:z.y-.7,z:z.z,owner:r.owner,power:d<2 ? 3 : 1},dir);
+    }
     for (const t of this.targets) {
       const c = this.targetCentre(t), distance = Math.hypot(c.x - r.x, c.y - r.y, c.z - r.z);
       if (distance < 4) this.strike(t, r.owner, Math.ceil(80 * Math.max(0.25, 1 - distance / 4)), { x: c.x, y: t.box.yMax, z: c.z });
@@ -4029,13 +4071,13 @@ export class Match {
   }
 
   stepRocket(r, duel, travel, mat) {
-      let distance = duel ? Math.min(travel,this.firstSurface(r,r.dir,travel)) : (this.officeSolids.length && r.y < 0 ?
+      let distance = duel || this.slab?.fieldKey ? Math.min(travel,this.firstSurface(r,r.dir,travel)) : (this.officeSolids.length && r.y < 0 ?
         surfaceHit(r,r.dir,travel,this.objects,this.tick/HZ,this.half,this.open,this.slab,this.officeSolids)?.t ?? travel :
         wallDistance(r, r.dir, travel, this.objects, this.tick / HZ, this.half)),
         direct = -1;
       for (const s of this.seats.filter(Boolean)) {
         const p = s.player;
-        if (!p.alive || (p.seat === r.owner && !r.bounces) || this.duel.fighting(p.seat)!==duel) continue;
+        if (!p.alive || (this.survival && p.seat!==r.owner) || (p.seat === r.owner && !r.bounces) || this.duel.fighting(p.seat)!==duel) continue;
         const d = bodyRay(r, r.dir, p, travel, this.tick);
         if (d < distance) {
           distance = d;
@@ -4062,7 +4104,7 @@ export class Match {
           return hit >= travel || this.stepRocket(r, duel, travel - hit, null);
         }
       }
-      if (creature) this.hitCreature(creature,{...along(r,r.dir,distance),owner:r.owner},r.dir);
+      if (creature) this.hitCreature(creature,{...along(r,r.dir,distance),owner:r.owner,power:5},r.dir);
       if (balloon) this.popBalloon(balloon, r.owner);
       // Keep explosions just outside the wall so cover occlusion works from the impact.
       const next = along(r, r.dir, Math.max(0, distance - (distance < travel ? 0.01 : 0)));
@@ -4079,7 +4121,7 @@ export class Match {
   // Time stands still in between. Nobody's seat is remembered: a round
   // that flies again is nobody's.
   flight() {
-    if (this.competitive) return null;
+    if (this.competitive || this.survival) return null;
     const loose = [...this.items.values()].filter((it) => !it.loot && it.holder < 0 && !(it.wearer >= 0) && !it.awayUntil &&
       (Math.abs(it.y - (it.shelf || 0)) > 0.01 || it.fuseAt || Math.hypot(it.x - it.home.x, it.z - it.home.z) > 0.01));
     const chalk = this.stageScheme && this.chalk.some(strokes => strokes.length) ? this.chalk : null;
@@ -4208,6 +4250,7 @@ export class Match {
       ...(this.away && { away: this.away }), // 🎥 (living bodies in the room the cameras share with this one: trail-cam.mjs)
       ...(this.jungle && {jungle:this.jungle.snapshot(this.seats)}),
       ...(this.mission && { mission: { name: this.mission.name, waves: this.mission.waves, done: this.missionDone !== null } }),
+      ...(this.survival && {survival:this.survival.snapshot()}),
       ...(this.glassBrokenAt != null ? { glassBroken: this.glassBrokenAt } : {}), // 🪞 (the glass by the mat, broken: the tick it broke at)
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,

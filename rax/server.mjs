@@ -4,7 +4,7 @@ import { studioPlatforms } from './studio-platforms.mjs';
 import { broadcastOwner, tiktokStation } from './tiktok-station.mjs';
 import { emoteOf } from './emotes.mjs';
 import { openEntrance, shopSpawn, shopEntry, throughShopExit, shopExit } from './gib-place.mjs';
-import { GIB_ROOM, PARTITIONS, latticeCentre, sightOffset, roundRouter } from './partitions.mjs';
+import { GIB_ROOM, FOUNDRY, PARTITIONS, latticeCentre, sightOffset, roundRouter } from './partitions.mjs';
 import { readFace } from './wrist-share.mjs';
 import { raceHome, raceRelay } from './route-race.mjs';
 import { RACE_HOSTS } from './route-race-client.mjs';
@@ -91,6 +91,9 @@ import { devicePose, deviceStop, DEVICE_EVERY_MS, DEVICE_FRESH_MS, DEVICE_REBUIL
 import { BODY_PACKET_VERSION, encodeBodyPacket } from './body-packet.mjs';
 import { schemeFor } from './schemes.mjs';
 import { DIVE_ROOM, diveSpawn } from './dive.mjs';
+import { battlefield, fieldSpawn, zombieField, FOUNDRY_MAT } from './battlefields.mjs';
+import { ZombieWaves } from './zombie-waves.mjs';
+import { Trampoline } from './trampoline.mjs';
 import { JUNGLE_ROOM } from './jungle.mjs';
 import { popOut } from './jungle-door.mjs';
 import { FUNGUS_ROOM, FUNGUS_ARRIVALS, fungusSpawn } from './fungus-room.mjs';
@@ -2673,6 +2676,12 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       };
       { const made = rooms.get(key); made.match.nameOf = (seat) => { const m = made.members?.[seat]; return m ? (m.handle ? `@${m.handle}` : m.name || null) : null; }; }
       rooms.get(key).match.half = halfOf(key);
+      const field = battlefield(key);
+      if (field) {
+        opened.match.spawnAt = seat => fieldSpawn(field, seat, CFG.eyeHeight);
+        if (zombieField(key)) opened.match.survival = new ZombieWaves(field);
+        if (field.key === FOUNDRY.key) opened.match.trampoline = new Trampoline([], FOUNDRY_MAT);
+      }
       if (key === STAGE) {
         opened.match.onAction = (type, fields) => stageActions.record(opened, type, fields);
         opened.match.bowlPaint = paintStore.map;

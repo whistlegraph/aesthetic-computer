@@ -12,6 +12,8 @@ import { BALL, DISPENSER } from './ball.mjs';
 import { STAGE, STAGE_RACK, MAX_PLAYERS } from './world.mjs';
 import { JUNGLE_ROOM, jungleSpawn, jungleGun } from './jungle.mjs';
 import { FUNGUS_ROOM, FUNGUS_GUNS } from './fungus-room.mjs';
+import { FOUNDRY } from './partitions.mjs';
+import { battlefield } from './battlefields.mjs';
 import { sourceGeometry, fitItemSource } from './object-language.mjs';
 
 export const HOUSE = 'house';
@@ -235,6 +237,11 @@ export function rackFor(room, combatSlots = null, hatches = null) {
     version: 3, code: 'wvj', geometry: shotgun(), first: '$wvj' }); // (published as @jeffrey's $2mk, 2026-11-28; with sights it is $wvj, a version of it, 2026-11-29)
   if (room === JUNGLE_ROOM) return Array.from({length: MAX_PLAYERS}, (_, seat) =>
     scatter({id: jungleGun(seat), ...jungleSpawn(seat)}));
+  const field = battlefield(room);
+  if (field) return field.starts.map(({x,z,floor}, i) => {
+    const make = field.key === FOUNDRY.key ? houseRox : i % 8 < 4 ? houseSmg : scatter;
+    return {...make({id:`house-${field.name}-${i}`, x, z}), shelf:floor};
+  });
   const railgun = (s) => ({ ...s, owner: HOUSE, item: 'shoot', rail: true, effect: null, house: true,
     version: 3, code: '867', first: '$867', geometry: railGeometry ||= sourceGeometry({ name: 'Railgun', source: fitItemSource(RAILGUN) }) }); // (published as @jeffrey's $867, its coils breathing as the others' bodies do: 2026-12-03, @jeffrey: "says its kidlisp code / is properly made")
   const target = (s, geometry, first) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: null,
