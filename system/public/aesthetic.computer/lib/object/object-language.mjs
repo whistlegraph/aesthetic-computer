@@ -12,8 +12,12 @@ const FADE = 1000; // an ink's red at or over this names a fade (admit `fade`), 
 //   hurt      1 once it has lost half its rounds, else 0
 //   speed     metres a second over the ground
 //   distance  metres it has come, for a stride that keeps to the ground
-export const BODY_STATES = Object.freeze({ hit: [0, Infinity], hurt: [0, 1], speed: [0, 40], distance: [0, Infinity] });
+//   look      radians its attention is to its left (+) or right (-) of where it faces
+//   temper    0 at ease … 1 at the end of its patience
+export const BODY_STATES = Object.freeze({ hit: [0, Infinity], hurt: [0, 1], speed: [0, 40], distance: [0, Infinity], look: [-1.6, 1.6], temper: [0, 1] });
 const STATE_NAMES = Object.keys(BODY_STATES);
+// (The shared compiler has no words for the last two: they go to it as two of a figure's it does have.)
+const STATE_WORDS = { look: 'heading', temper: 'lean' }, wordOf = (name) => STATE_WORDS[name] || name;
 const colors = {
   white: [255, 255, 255],
   black: [0, 0, 0],
@@ -257,7 +261,7 @@ function admit(source, lenient = false) {
   const materials = new Map(), SURFACE = Symbol();
   const volumes = [], balls = new Map();
   let goo = null, fieldBounds;
-  const objectForms = ['slab', 'orb', 'capsule', 'tri', 'quad', 'patch', 'goo', 'material', 'move', 'rotate', 'scale', 'ink', 'fade', 'repeat', 'let', 'def', 'fur', 'tone', 'text'];
+  const objectForms = ['slab', 'orb', 'capsule', 'tri', 'quad', 'patch', 'goo', 'material', 'move', 'rotate', 'scale', 'ink', 'fade', 'repeat', 'chain', 'let', 'def', 'fur', 'tone', 'text'];
 
   const fades = [];
   let fur = null;
@@ -276,7 +280,7 @@ function admit(source, lenient = false) {
     beat: { code: 'beat', range: [-Infinity, Infinity] },
     pi: { code: Math.PI, range: [Math.PI, Math.PI] },
     tau: { code: 2 * Math.PI, range: [2 * Math.PI, 2 * Math.PI] },
-    ...Object.fromEntries(STATE_NAMES.map((name) => [name, { code: name, range: BODY_STATES[name] }])),
+    ...Object.fromEntries(STATE_NAMES.map((name) => [name, { code: wordOf(name), range: BODY_STATES[name] }])),
   };
   function include(placed) {
     if (placed.some((r) => !finite(r))) fail('Expression is not finite');
@@ -369,6 +373,24 @@ function admit(source, lenient = false) {
         fur = { length, density };
         out.push(...body(args.slice(n), local, transforms, node(parent, head(f, n + 1))));
         fur = saved;
+        continue;
+      }
+      // 🦴 A chain of joints: a tail, a spine, a leg. Each link is drawn inside the one before it, where the word
+      // `next` stands, so a turn at one joint carries every joint after it. (Written out it would nest past the limit.)
+      if (op === 'chain') {
+        const e = expression(args[0], local), name = args[1], links = e.range[0];
+        if (!exact(e.range) || !Number.isInteger(links) || links < 1 || links > 16)
+          fail('chain needs a constant count from 1 to 16');
+        if (typeof name !== 'string' || name === 'next' || Object.hasOwn(local, name) || !/^[a-z][a-z0-9-]{0,24}$/.test(name))
+          fail('Use a new chain index name');
+        const forms = args.slice(2), count = (form) => form === 'next' ? 1 : Array.isArray(form) ? form.reduce((n, inner) => n + count(inner), 0) : 0;
+        if (count(forms) !== 1) fail('chain needs the word next once, where the next link goes');
+        const link = (i) => forms.flatMap(function put(form) {
+          if (form === name) return [i];
+          if (form === 'next') return i + 1 < links ? link(i + 1) : [];
+          return Array.isArray(form) ? [form.flatMap(put)] : [form];
+        });
+        out.push(...body(link(0), local, transforms, node(parent, head(f, 3))));
         continue;
       }
       if (op === 'repeat') {
@@ -628,7 +650,7 @@ function admit(source, lenient = false) {
   const plan = body(program, env);
   if (!count) fail('Object needs at least one shape');
   // (A `let` of the same name is inlined, so a state's name left in the plan is the state.)
-  const text = JSON.stringify(plan), states = STATE_NAMES.filter((name) => text.includes(`"${name}"`));
+  const text = JSON.stringify(plan), states = STATE_NAMES.filter((name) => text.includes(`"${wordOf(name)}"`));
   return { plan, boxes, animated, extent, tree: nodes, tones, furs, fades, materials, volumes, balls, states };
 }
 function boundsOf(points) {
@@ -864,7 +886,7 @@ function compiled(source) {
     let moved = false;
     for (const name of accepted.states) {
       const value = state?.[name];
-      if (inputs[name] !== value) { inputs[name] = value; moved = true; }
+      if (inputs[wordOf(name)] !== value) { inputs[wordOf(name)] = value; moved = true; }
     }
     return moved;
   };

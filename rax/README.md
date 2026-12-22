@@ -1740,12 +1740,21 @@ Every body that wears the same piece shares one copy of it. Distance sets its
 size and rate. A piece that is not found leaves the plain ink. Goo cannot wear
 a piece. Raxbox shows the plain ink. See [Berz Tiger](examples/tiger.lisp).
 
-An enemy's body can read four states of its creature in `move` and `rotate`:
+An enemy's body can read six states of its creature in `move` and `rotate`:
 `hit` is the seconds since a round landed on it, `hurt` is 1 after it has lost
 half its rounds, `speed` is metres a second and `distance` is the metres it
-has come. `(move 0 0 (* -.3 (max 0 (- 1 (* 5 hit)))) ...)` knocks a body back
+has come. `look` is the angle in radians to what it attends to, positive to
+its left. `temper` is 0 at ease and 1 at the end of its patience. `(move 0 0 (* -.3 (max 0 (- 1 (* 5 hit)))) ...)` knocks a body back
 for a fifth of a second. These states change the drawing only. The room's hit
 boxes use the body at rest. A placed object reads every state at rest.
+
+`(chain n k ...)` makes a chain of joints: a tail, a spine, a leg. It draws
+its forms `n` times, each time inside the one before, at the place where the
+word `next` stands. `k` is the number of the link, from 0. Write `next` one
+time, at the end of the link. A turn at one joint then moves every joint
+after it. `(chain 4 k (rotate y (* .3 (sin (- time k))) (capsule 0 0 0 0 0
+-.1 .05) (move 0 0 -.1 next)))` is a tail of four bones with a wave in it. An
+object holds at most 32 shapes and sixteen levels of joints.
 
 Raxcat is the first wanderer of the bowl (`raxcat.mjs`). The room runs her and
 no player steers her. She sleeps on the rail, walks the walkway, sits by a
@@ -1753,10 +1762,21 @@ player who stands still, and runs round the walkway when she is rested. Water
 on the deck sends her up to the rail. Press Use with an empty hand beside her
 to stroke her. She purrs until her patience ends. Then she swats and runs. A
 rested cat can refuse the first hand. Her three bodies are KidLisp
-(`raxcat-body.mjs`) and read the same four states: `speed` and `distance` move
+(`raxcat-body.mjs`) and read the same states: `speed` and `distance` move
 her legs, `hit` is 0 while she purrs and `hurt` is 1 while she swats. Her coat
 is the piece `$raxcat`, kept in that file and worn as a living skin. Her feet
 play the floor piano. She is not in a competitive room.
+
+Each of her bodies is three objects drawn at one place: a trunk with its
+legs, a head and a tail. She has a shoulder and an elbow, a hip, a knee and a
+hock, and a spine that bends when she runs. Her head turns to the player who
+watches her (`look`). Her ears turn one at a time and go flat when she swats.
+Her eyes blink and shut when she purrs, and their slits go round when she
+runs. Her jaw drops when she swats. Her tail is a chain of six bones. It
+stands up with a hook at the end when she walks, streams behind her when she
+runs, lies round her feet when she sits, and twitches when she sleeps. The
+room sends how much of her patience is gone (`temper`), and her tail beats
+harder as it goes. A player can read that before the swat.
 
 Raxcat is made of balls and rods, and she is furred. `(fur length ...)` round
 a part of her gives the length of the fur there. The page draws that part

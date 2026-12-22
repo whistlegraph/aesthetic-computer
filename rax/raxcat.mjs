@@ -186,11 +186,11 @@ export class Raxcat {
   snapshot() {
     const { x, y, z } = catAt(this);
     return [Math.round(x * 100), Math.round(y * 100), Math.round(z * 100), Math.round(((this.yaw % TAU) + TAU) % TAU * 1000),
-      this.mood, this.pose, Math.round(this.speed * 100)];
+      this.mood, this.pose, Math.round(this.speed * 100), Math.round((1 - Math.max(0, Math.min(1, this.patience))) * 100)];
   }
 }
 export function unpackCat(a) {
-  return { x: a[0] / 100, y: a[1] / 100, z: a[2] / 100, yaw: a[3] / 1000, mood: a[4], pose: a[5], speed: a[6] / 100 };
+  return { x: a[0] / 100, y: a[1] / 100, z: a[2] / 100, yaw: a[3] / 1000, mood: a[4], pose: a[5], speed: a[6] / 100, temper: (a[7] || 0) / 100 };
 }
 
 // Whether a hand at `p` could reach her, for the prompt on the page. The room decides again.

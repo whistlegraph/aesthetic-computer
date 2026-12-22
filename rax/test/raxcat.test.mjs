@@ -4,7 +4,7 @@ import { WALK } from '../bowl-walk.mjs';
 import { voyage, SEA_PERIOD, deckWaterLevel } from '../bowl-ship.mjs';
 import { chimeMounts, VOICE_PANEL } from '../bell-grip.mjs';
 import { Raxcat, CAT, MOOD, POSE, PERCHES, catAt, unpackCat, nearCat } from '../raxcat.mjs';
-import { RAXCAT_BODIES, RAXCAT_COAT } from '../raxcat-body.mjs';
+import { RAXCAT_BODIES, RAXCAT_COAT, RAXCAT_LIFT } from '../raxcat-body.mjs';
 import { sourceGeometry, sourceFrame, sourceStates, sourceFurs } from '../object-language.mjs';
 import { createFurCoat } from '../fur.mjs';
 import { browserModules } from '../browser-modules.mjs';
@@ -134,11 +134,17 @@ test('the row the room sends is whole numbers and reads back to within a centime
   const cat = new Raxcat(dice());
   for (let t = 0; t < 4000; t++) cat.step([], dry);
   const row = cat.snapshot(), back = unpackCat(row), at = catAt(cat);
-  assert.equal(row.length, 7);
+  assert.equal(row.length, 8);
   assert.ok(row.every(Number.isInteger));
   for (const k of ['x', 'y', 'z']) assert.ok(Math.abs(back[k] - at[k]) <= .0051);
   assert.equal(back.mood, cat.mood);
   assert.equal(back.pose, cat.pose);
+  // Her temper is how much of her patience is gone: none on her own, more with each stroke.
+  assert.equal(back.temper, 0);
+  const petted = new Raxcat(() => .99);
+  petted.pet(beside(petted)); petted.pet(beside(petted));
+  assert.ok(Math.abs(unpackCat(petted.snapshot()).temper - 2 * CAT.pet) < .011);
+  assert.equal(unpackCat(row.slice(0, 7)).temper, 0, 'a row from before she had a temper');
   assert.equal(nearCat(null, beside(cat)), false);
 });
 
@@ -147,27 +153,47 @@ test('her three bodies are admitted, wear the running piece and read what she is
   // A touch screen has no F: within reach of her the use key is a cap named for what it does.
   assert.deepEqual(playButtons({ body: true, build: true, cat: true }).find(b => b.name === 'pet'), { name: 'pet', code: 'KeyF', key: 'f', color: 0xffb0d0 });
   assert.ok(!playButtons({ body: true, build: true }).some(b => b.name === 'pet'));
-  const shapes = RAXCAT_BODIES.map(source => sourceGeometry({ name: 'Raxcat', source }));
-  assert.equal(shapes.length, 3);
-  for (const shape of shapes) {
-    const frame = sourceFrame(shape, 0, true, undefined, { hit: 9, hurt: 0, speed: 0, distance: 0 });
-    assert.ok([...frame.materials.values()].includes('$raxcat'));
-    assert.ok(frame.wraps.size >= 5);
-    for (const state of ['hit', 'hurt']) assert.ok(sourceStates(shape).includes(state));
-    // She is round and furred: no boxes, and fur on every part of her coat, longest on her body.
-    assert.ok(!/\(slab /.test(shape.source));
-    const furs = sourceFurs(shape), coated = [...frame.wraps.keys()];
-    assert.ok(coated.length >= 8 && coated.every(part => furs[part]?.length >= .01));
-    assert.ok(Math.max(...furs.filter(Boolean).map(f => f.length)) >= .07);
-    assert.ok(createFurCoat(frame, furs)(frame, [2, 4, 8], { time: 1, flow: [0, 0, -.5], shiver: 1 }).vertices.every(Number.isFinite));
-    // Ears flat and a paw up when she swats, and a purr that moves her.
-    const rest = Float32Array.from(frame.vertices);
-    for (const state of [{ hit: 9, hurt: 1, speed: 0, distance: 0 }, { hit: 0, hurt: 0, speed: 0, distance: 0 }])
-      assert.notDeepEqual(Float32Array.from(sourceFrame(shape, .1, true, undefined, state).vertices), Float32Array.from(sourceFrame(shape, .1, true, undefined, { hit: 9, hurt: 0, speed: 0, distance: 0 }).vertices));
-    assert.ok(rest.length);
-  }
+  const REST = { hit: 9, hurt: 0, speed: 0, distance: 0, look: 0, temper: 0 };
+  const bodies = RAXCAT_BODIES.map(parts => parts.map(source => sourceGeometry({ name: 'Raxcat', source })));
+  assert.equal(bodies.length, 3);
+  const moves = (shape, state, time = .1) => {
+    const still = Float32Array.from(sourceFrame(shape, time, true, undefined, REST).vertices);
+    return still.some((v, i) => Math.abs(v - sourceFrame(shape, time, true, undefined, { ...REST, ...state }).vertices[i]) > 1e-4);
+  };
+  bodies.forEach((parts, pose) => {
+    // Each body is a trunk, a head and a tail, drawn at one place.
+    assert.equal(parts.length, 3);
+    const [trunk, head, tail] = parts;
+    parts.forEach((shape, n) => {
+      // (As written: a part the dialect had to lift would be drawn at the wrong height.)
+      assert.equal(shape.source, RAXCAT_BODIES[pose][n]);
+      const frame = sourceFrame(shape, 0, true, undefined, REST);
+      assert.ok([...frame.materials.values()].includes('$raxcat'));
+      assert.ok(frame.vertices.length / 18 <= 512);
+      let low = Infinity;
+      for (let i = 1; i < frame.vertices.length; i += 6) low = Math.min(low, frame.vertices[i]);
+      assert.ok(low > RAXCAT_LIFT - .03, `nothing of her is under the ground: ${low}`);
+      // She is round and furred: no boxes, and fur on every part of her coat.
+      assert.ok(!/\(slab /.test(shape.source));
+      const furs = sourceFurs(shape), coated = [...frame.wraps.keys()];
+      // (All but her eyelids, which are bare.)
+      assert.ok(coated.filter(part => furs[part]?.length >= .01).length >= Math.max(4, coated.length - 2));
+      assert.ok(createFurCoat(frame, furs)(frame, [2, 4, 8], { time: 1, flow: [0, 0, -.5], shiver: 1 }).vertices.every(Number.isFinite));
+    });
+    assert.ok(Math.max(...sourceFurs(trunk).filter(Boolean).map(f => f.length)) >= .07);
+    // A paw up when she swats.
+    assert.ok(moves(trunk, { hurt: 1 }));
+    // 😺 Her head turns to who is watching, her ears go flat, her eyes shut when she purrs.
+    for (const state of [{ look: 1 }, { hurt: 1 }, { hit: 0 }]) assert.ok(moves(head, state), JSON.stringify(state));
+    // 🐾 Her tail has six bones, never holds still, and beats harder as her temper goes.
+    assert.equal((RAXCAT_BODIES[pose][2].match(/\(chain 3 /g) || []).length, 1);
+    assert.equal(sourceFrame(tail, 0, true, undefined, REST).vertices.length / 18, 6 * (12 + 8));
+    assert.notDeepEqual(Float32Array.from(sourceFrame(tail, .2, true, undefined, REST).vertices), Float32Array.from(sourceFrame(tail, 1.1, true, undefined, REST).vertices));
+    assert.ok(moves(tail, { temper: 1 }, .37), 'temper');
+    assert.ok(sourceStates(tail).includes('temper') && sourceStates(head).includes('look'));
+  });
   // Only a cat that is moving moves her legs.
-  const stand = shapes[POSE.stand], at = (state) => Float32Array.from(sourceFrame(stand, 0, true, undefined, state).vertices);
+  const stand = bodies[POSE.stand][0], at = (state) => Float32Array.from(sourceFrame(stand, 0, true, undefined, { ...REST, ...state }).vertices);
   assert.deepEqual(at({ hit: 9, hurt: 0, speed: 0, distance: 1 }), at({ hit: 9, hurt: 0, speed: 0, distance: 1.2 }));
   assert.notDeepEqual(at({ hit: 9, hurt: 0, speed: 1, distance: 1 }), at({ hit: 9, hurt: 0, speed: 1, distance: 1.2 }));
 });
@@ -185,7 +211,7 @@ test('the room keeps her in the bowl, sends her to every screen and gives a use 
   m.step();
   assert.ok(m.catHere);
   const row = m.snapshot().cat;
-  assert.equal(row.length, 7);
+  assert.equal(row.length, 8);
   assert.equal(unpackCat(row).y, WALK.y + WALK.rail);
   // A hand from the far side of the bowl gets nothing; beside her, a purr.
   // (The room makes each body afresh every step, so it is found again each time.)

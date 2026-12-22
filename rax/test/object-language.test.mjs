@@ -205,3 +205,36 @@ test('a fade paints a gradient: each corner its own colour, from the first at th
   assert.throws(() => parseSource('; Bad\n(fade red) (slab 0 0 0 1 1 1)'), /two colours/);
   assert.throws(() => parseSource('; Bad\n(fade 0 0 300 red) (slab 0 0 0 1 1 1)'), /two colours/);
 });
+
+import { sourceGeometry as geometryOf, sourceFrame as frameOf, sourceStates as statesOf } from '../object-language.mjs';
+const pi = Math.PI;
+
+test('a chain draws each link inside the one before, so a turn at one joint carries the rest', () => {
+  const tail = (turn) => geometryOf({ name: 'Tail', source: `; Tail\n(move 0 2 0 (chain 4 k (rotate y ${turn} (capsule 0 0 0 0 0 -1 .2 6) (move 0 0 -1 next))))` });
+  const tip = (shape) => { const v = frameOf(shape, 0).vertices; let far = -Infinity, at = null; for (let i = 0; i < v.length; i += 6) { const d = Math.hypot(v[i], v[i + 2]); if (d > far) { far = d; at = [v[i], v[i + 2]]; } } return { far, at }; };
+  // Four links of a metre, straight: the end is four metres off. (Twenty-four triangles: twelve a rod.)
+  const straight = tail(0);
+  assert.equal(frameOf(straight, 0).vertices.length / 18, 48);
+  assert.ok(Math.abs(tip(straight).far - 4) < .11);
+  // A quarter turn at every joint closes the chain into a square: its end is back near its root.
+  assert.ok(tip(tail(pi / 2)).far < 1.6);
+  // The index is the link's number, as in a repeat.
+  const fan = tail('(* .1 k)'), even = tail(.15);
+  assert.notDeepEqual(Array.from(frameOf(fan, 0).vertices), Array.from(frameOf(even, 0).vertices));
+  for (const [source, why] of [
+    ['(chain 4 k (orb 0 1 0 .2))', /next once/],
+    ['(chain 4 k (move 0 1 0 next next))', /next once/],
+    ['(chain 17 k (move 0 .1 0 (orb 0 0 0 .1) next))', /count from 1 to 16/],
+    ['(chain 2 next (move 0 1 0 (orb 0 0 0 .1) next))', /new chain index name/],
+  ]) assert.throws(() => geometryOf({ name: 'Bad', source: '; Bad\n' + source }), why, source);
+});
+
+test('a creature can be told where to look and how near its temper is to going', () => {
+  const shape = geometryOf({ name: 'Head', source: '; Head\n(move 0 1 0 (rotate y look (orb 0 0 1 .2)) (move temper 0 0 (orb 0 1 0 .2)))' });
+  assert.deepEqual(statesOf(shape), ['look', 'temper']);
+  const at = (state) => Array.from(frameOf(shape, 0, true, undefined, state).vertices);
+  assert.notDeepEqual(at({ look: 1, temper: 0 }), at({ look: 0, temper: 0 }));
+  assert.notDeepEqual(at({ look: 0, temper: 1 }), at({ look: 0, temper: 0 }));
+  // (The shared compiler's own words for them are not rax's.)
+  for (const word of ['heading', 'lean']) assert.throws(() => geometryOf({ name: 'Bad', source: `; Bad\n(move ${word} 1 0 (orb 0 0 0 .2))` }));
+});
