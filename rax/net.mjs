@@ -7,9 +7,10 @@ import { voyage } from './bowl-ship.mjs';
 // The same controls survive a live switch in the room and in local prediction.
 // Drop still pulls the rescue rope when a swimmer goes over the rail.
 export function bowlMovement({seq, fwd, right, yaw, pitch, buttons, jumpPressed, posturePress,
-  freeWalk, outside, focusZoom, dashPressed, sit, drop, rcDrive}) {
+  freeWalk, outside, focusZoom, dashPressed, sit, drop, barDrop, rcDrive}) {
   return {seq, fwd, right, yaw, pitch, buttons, jumpPressed, posturePress,
-    freeWalk, outside, focusZoom, dashPressed, sit, drop, ...(rcDrive===true && {rcDrive:true})};
+    freeWalk, outside, focusZoom, dashPressed, sit, drop, ...(barDrop===true && {barDrop:true}),
+    ...(rcDrive===true && {rcDrive:true})};
 }
 
 // Only input crosses the authority boundary: never client positions, damage or dt.
@@ -53,6 +54,7 @@ export function command(raw) {
     ...(raw.use === true && raw.nadeThrow === true ? {nadeThrow:true} : {}),
     ...(raw.nadePull === true ? {nadePull:true} : {}),
     drop: raw.drop === true,
+    ...(raw.barDrop === true && {barDrop:true}),
     duck: raw.duck === true,
     ...(raw.sit === true ? { sit: true } : {}),
     bike: raw.bike === true, // Mount or leave a board or boat.
@@ -94,7 +96,7 @@ export function devicePose(raw, head, leash = DEVICE_LEASH) {
 
 // 🪑 The idle seat's rule, kept once for the room and the page (2026-12-06, @jeffrey: "the 'move your stick to stay' is weird / it should follow the server idle rules"). The room lets a seat go SEAT_IDLE_MS after the last sign of a hand on it (room.mjs `expireIdleSeats`): a command that does something (match.mjs `input`), or the page's word that a control is held ('seat-active'). The page keeps the time of the last such thing it sent and counts the last SEAT_WARN_MS down to that same moment (client.mjs `seatActiveAt`, pair-desk.mjs). The FF1 had a rule of its own before: thirty seconds of a still pad.
 export const SEAT_IDLE_MS = 180000, SEAT_WARN_MS = 10000;
-export const commandActive = c => !!(c && (c.fwd || c.right || c.buttons || c.fire || c.use || c.drop || c.punch || c.kick || c.bike));
+export const commandActive = c => !!(c && (c.fwd || c.right || c.buttons || c.fire || c.use || c.drop || c.barDrop || c.punch || c.kick || c.bike));
 // The whole seconds left to show, or 0: outside the warning, and with no seat (`lastAt` is not a number).
 export function seatIdleSeconds(lastAt, now) {
   if (!Number.isFinite(lastAt)) return 0;
@@ -188,6 +190,10 @@ export function interpolate(history, tick, seat, ahead = 0, own = false, carry =
 
 function blendPose(p, q, t) {
   const out = { ...q };
+  if (p.highBar && q.highBar) {
+    out.highBar={...q.highBar,tuck:(p.highBar.tuck || 0)*(1-t)+(q.highBar.tuck || 0)*t,
+      tap:(p.highBar.tap || 0)*(1-t)+(q.highBar.tap || 0)*t};
+  }
   if (p.aimRaise || q.aimRaise) out.aimRaise = (p.aimRaise || 0) * (1 - t) + (q.aimRaise || 0) * t;
   for (const key of ['x', 'y', 'z', 'pitch']) out[key] = p[key] + (q[key] - p[key]) * t;
   if (p.layoutT || q.layoutT) out.layoutT = (p.layoutT || 0)*(1-t) + (q.layoutT || 0)*t;

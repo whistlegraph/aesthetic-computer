@@ -1,6 +1,7 @@
 // The north lip is level with the walk. Measure the orbit at the same
 // centre the articulated body turns about (base + .9), not at the eyes.
 import { WALK } from './bowl-walk.mjs';
+import { jumpsOffBoard } from './bike.mjs';
 import { clearFootwork } from './footwork.mjs';
 
 const TAU = 2*Math.PI;
@@ -8,6 +9,7 @@ const clamp = (x,lo,hi) => Math.max(lo,Math.min(hi,x));
 export const HIGH_BAR = Object.freeze({
   x:0, y:WALK.y+2.73, z:WALK.inner, half:2.15, post:.085,
   length:1.08, reach:1.25, reachTicks:25, grip:1.56, cooldown:20,
+  stride:.24, strideTicks:16, tuckTicks:12,
   pump:3.5, drive:5.6, drag:.24, reserve:8,
 });
 const bar = HIGH_BAR;
@@ -33,14 +35,17 @@ function freeHands(p) {
 
 export function canReachBar(p) {
   return !!p && Math.abs(p.z-bar.z)<=bar.reach && Math.abs(p.x)<=bar.grip &&
-    p.y>=WALK.y-.1 && p.y<=bar.y+.15 && !p.barCooldown && !p.highBar && !p.flipOpen?.bar && freeHands(p);
+    p.y>=WALK.y-.1 && p.y<=bar.y+.25 && !p.barCooldown && !p.highBar && !p.flipOpen?.bar && freeHands(p);
 }
 
 const jump = (p,c) => !c.noInput && (c.jumpPressed ?? ((c.buttons&1) && !(p.footButtons&1)));
-const drop = c => !c.noInput && ((c.buttons&2) || c.rag || c.drop);
+const drop = c => !c.noInput && (c.barDrop || c.rag || c.drop);
 const gravity=28/1.5; // Angular acceleration of the extended body (g / equivalent pendulum length).
+// Pulling the legs in shortens the effective pendulum. Keep energy in
+// extended-body units so folding and opening alone never earns height.
+const rate = tuck => 1/Math.sqrt(1-.28*(tuck || 0));
 const energy = (angle,speed) => .5*speed*speed+gravity*(1-Math.cos(angle));
-export const swingPower = g => Math.min(1,energy(g.angle,g.speed)/(2*gravity));
+export const swingPower = g => Math.min(1,energy(g.angle,g.speed/rate(g.tuck))/(2*gravity));
 
 // Positive rotation carries the feet forward through the bottom (back
 // giant). Keep that meaning even when the player looks the other way.
@@ -50,39 +55,55 @@ function orbit(p,grip,cfg) {
   p.highBar=grip;
   p.z=bar.z+facing*z;
   p.y=bar.y+cfg.eyeHeight-.9-down;
-  p.vx=0;
   p.vy=speed*z;
   p.vz=facing*speed*down;
   return p;
 }
 
-// Let the ordinary jump leave the bank or water. A tap reaches for a
-// fraction of a second, so releasing Jump before contact still works.
+// Remember takeoff through the jump. The hands and the camera start
+// reaching only when the jumper actually arrives under the rail.
 export function catchHighBar(before,p,cmd,fixed,cfg) {
   if (before.barCooldown) {
     if (before.barCooldown>1) p.barCooldown=before.barCooldown-1;
     else delete p.barCooldown;
     return;
   }
-  const reach = before.barReach || (jump(before,cmd) && canReachBar(before) ? bar.reachTicks : 0);
-  if (!reach) return;
+  const pressed=jump(before,cmd) || (before.onGround && before.footBuffer && p.vy>0);
+  if (!pressed && !before.barJump && !before.barReach) return;
+  delete p.barJump;
   delete p.barReach;
-  if (!canReachBar(p) || drop(cmd) || cmd.bike || !fixed.some(b=>b.highBar)) return;
+  if (cmd.bike && !jumpsOffBoard(before,cmd)) return;
+  if (drop(cmd) || (cmd.buttons&2) || !freeHands(p) || p.flipOpen?.bar || !fixed.some(b=>b.highBar)) return;
+  // At walking speed the head can rise past the rail before the hands
+  // get there. Allow the catch on the way down in the same jump.
+  const left=pressed ? Math.ceil(2*cfg.jumpVelocity*cfg.simHz/cfg.gravity) : before.barJump || 0;
+  if (!canReachBar(p)) {
+    // Uphill takeoffs can brush the bank or a wave before clearing the lip.
+    const reach=Math.min(left,bar.reachTicks), travel=reach*cfg.runSpeed/cfg.simHz;
+    if (left>1 && Math.abs(p.z-bar.z)<=bar.reach+travel && Math.abs(p.x)<=bar.grip+travel)
+      p.barJump=(p.onGround || p.swimming ? reach : left)-1;
+    return;
+  }
+  const reach=before.barReach || bar.reachTicks;
   const dz=p.z-bar.z, dy=bar.y+cfg.eyeHeight-.9-p.y;
-  const span=Math.max(bar.length,Math.abs(dz))+.1;
+  // A running jumper can cross the catch point between two steps.
+  const span=Math.max(bar.length,Math.abs(dz))+.1+Math.min(.14,Math.abs(p.vz)/cfg.simHz);
   if (Math.hypot(dy,dz)>span) {
     // A breaking wave can take away the normal jump on the same tick
     // the feet leave the bank. Give a reaching jump just enough lift.
-    if ((before.onGround || before.swimming) && !before.barReach) {
+    if (p.onGround || p.swimming || (!before.barReach && (before.onGround || before.swimming))) {
       p.leapt=true;
       p.onGround=false;
       delete p.swimming;
     }
-    if (p.leapt && !p.onGround && (p.vy>0 || !before.barReach)) {
+    if (p.leapt && !p.onGround) {
       const rise=dy-Math.sqrt(span*span-dz*dz);
       p.vy=Math.max(p.vy,Math.sqrt(2*cfg.gravity*rise)+cfg.gravity/cfg.simHz);
     }
-    if (reach>1 && !p.onGround && p.vy>0) p.barReach=reach-1;
+    if (reach>1 && !p.onGround && p.vy>0) {
+      p.barReach=reach-1;
+      if (left>1) p.barJump=left-1;
+    }
     return;
   }
   const facing=Math.cos((cmd.yaw ?? p.yaw)*Math.PI/180)<0 ? -1 : 1;
@@ -93,14 +114,34 @@ export function catchHighBar(before,p,cmd,fixed,cfg) {
     'layoutT','proneT','sitting','freeWalk','ragAmount','obbyRide']) delete p[key];
   p.onGround=false;
   p.crouchT=0;
+  p.vx=0;
   p.footButtons=cmd.buttons || 0;
-  orbit(p,{angle,speed,facing,tap:0,arc:0,giants:0},cfg);
+  orbit(p,{angle,speed,facing,tap:0,arc:0,giants:0,tuck:0},cfg);
+}
+
+// A tap finishes one hand-over-hand step. Both hands plant before the
+// next one starts, even if the stick reverses in the middle of a step.
+function shimmy(p,g,cmd,cfg) {
+  let step=g.shimmy;
+  const right=cmd.noInput ? 0 : clamp(cmd.right || 0,-1,1);
+  if (!step && Math.abs(right)>.2) {
+    const to=clamp(p.x-g.facing*right*bar.stride,-bar.grip,bar.grip);
+    if (to!==p.x) step={from:p.x,to,tick:0};
+  }
+  p.vx=0;
+  if (!step) return;
+  const {from,to}=step, tick=step.tick+1;
+  const x=tick===bar.strideTicks ? to : from+(to-from)*tick/bar.strideTicks;
+  p.vx=(x-p.x)*cfg.simHz;
+  p.x=x;
+  if (tick<bar.strideTicks) return {from,to,tick};
 }
 
 function release(p,g,cmd,cfg,launch) {
   delete p.highBar;
   p.barCooldown=bar.cooldown;
   if (!launch) {
+    p.vx*=.28;
     p.vz*=.28;
     p.vy=Math.min(0,p.vy);
     return p;
@@ -123,7 +164,8 @@ function release(p,g,cmd,cfg,launch) {
   p.footTrick=sign>0 ? 'backflip' : 'frontflip';
   p.footStartSeq=cmd.seq;
   p.footFrames=0;
-  p.flipOpen={at:0,t0:progress,twist:0,bar:g.facing};
+  p.flipOpen={at:0,t0:progress,twist:0,bar:g.facing,tuck:g.tuck,tap:g.tap,
+    ...(g.shimmy && {shimmy:g.shimmy})};
   p.flipTicks=Math.max(2,Math.round(Math.min(turn,flight*.93)*cfg.simHz));
   p.flipHeading=-sign*g.facing>0 ? 0 : Math.PI;
   return p;
@@ -139,9 +181,12 @@ export function stepHighBar(player,cmd,fixed,cfg) {
   // From a dead hang it takes about six well-timed reversals to clear
   // the top. At the gold cue, keep full drive for continuous giants.
   const push=cmd.noInput ? 0 : clamp(cmd.fwd || 0,-1,1);
+  const fold=cmd.noInput ? 0 : (cmd.buttons&2) ? 1 : -1;
+  const tuck=clamp((g.tuck || 0)+fold/bar.tuckTicks,0,1);
+  const pace=rate(tuck), prior=g.speed/rate(g.tuck);
   const torque=swingPower(g)>=1 ? bar.drive : bar.pump;
-  const dt=1/cfg.simHz, drive=torque*push-bar.drag*g.speed;
-  const halfStep=g.speed+(drive-gravity*Math.sin(g.angle))*dt/2;
+  const dt=pace/cfg.simHz, drive=torque*push-bar.drag*prior;
+  const halfStep=prior+(drive-gravity*Math.sin(g.angle))*dt/2;
   const delta=halfStep*dt;
   let angle=g.angle+delta;
   if (angle>Math.PI) angle-=TAU;
@@ -156,6 +201,8 @@ export function stepHighBar(player,cmd,fixed,cfg) {
     arc-=Math.sign(arc)*TAU;
     giants++;
   }
-  const tap=g.tap+(push-g.tap)*Math.min(1,dt*9);
-  return orbit(p,{angle,speed:clamp(speed,-limit,limit),facing:g.facing,tap,arc,giants},cfg);
+  const tap=g.tap+(push-g.tap)*Math.min(1,9/cfg.simHz);
+  const step=shimmy(p,g,cmd,cfg);
+  return orbit(p,{angle,speed:pace*clamp(speed,-limit,limit),facing:g.facing,tap,arc,giants,tuck,
+    ...(step && {shimmy:step})},cfg);
 }

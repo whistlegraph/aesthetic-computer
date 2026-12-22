@@ -1030,7 +1030,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   if (player.rcDrive || cmd.rcDrive) cmd={yaw:player.yaw,pitch:player.pitch,buttons:0,fwd:0,right:0};
   const closed = player.raxball != null && half === STAGE_HALF;
   const next = moveBody(player,cmd,objects,time,fixed,flat,open,half,board,closed ? null : trampoline,seaSeconds);
-  if (!player.highBar && !closed && (player.barReach || player.barCooldown || (cmd.buttons&1)))
+  if (!player.highBar && !closed && (player.barJump || player.barReach || player.barCooldown ||
+      (cmd.buttons&1) || (player.onGround && player.footBuffer)))
     catchHighBar(player,next,cmd,fixed,CFG);
   return closed ? domeContact(next, player) : next;
 }

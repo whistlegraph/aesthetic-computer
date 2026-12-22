@@ -114,12 +114,16 @@ B, Backspace or Escape returns to your body.
 X puts the remote down for the next driver.
 
 **High bar**. Enter [rax highbar](https://aesthetic.computer/rax~highbar)
-to approach the north rim in either practice mode. Jump with empty hands
-to catch. Alternate W and S or rock the left stick forward and back,
-switching near each high point. When the cue turns gold, hold that
-direction for continuous front or back giants. Jump again on the upswing
-to fly off in a layout. Duck to drop. In first person, your view turns
-with you from the catch through the dismount.
+to approach the north rim in either practice mode. Jump into reach with
+empty hands to catch the bar automatically. Use A and D or move the left
+stick sideways to shimmy. Hold Shift, B on a gamepad or Duck on touch to
+tuck your knees and turn faster. Let go to straighten out.
+
+Alternate W and S or rock the left stick forward and back. Switch near
+each high point. When the cue turns gold, hold that direction for front
+or back giants. Jump again on the upswing to fly off in a layout.
+Press X or tap Drop to let go gently. In first person, your view
+turns with you from the catch through the dismount.
 
 In focus a breaker fills the basin behind glass every 199 seconds. The pool
 is full at 12 seconds, starts down the drain at 42 and is gone at 58. The

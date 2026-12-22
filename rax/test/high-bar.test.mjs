@@ -1,13 +1,13 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {CFG,HZ,spawn,move,slabOf,STAGE_HALF} from '../world.mjs';
-import {command,reconcile,interpolate} from '../net.mjs';
+import {bowlMovement,command,reconcile,interpolate} from '../net.mjs';
 import {WALK,walkBoxes} from '../bowl-walk.mjs';
 import {voyage,bowlSurface,tide} from '../bowl-ship.mjs';
 import {bowlHeight} from '../skate-bowl.mjs';
 import {HIGH_BAR as bar,highBarWalls,canReachBar,swingPower} from '../high-bar.mjs';
-import {highBarPose,highBarCamera,barLookYaw,createHighBar,highBarHint,highBarLabel,swingCue,barHud} from '../high-bar-view.mjs';
-import {headOnNeck,turnedPoint} from '../gait.mjs';
+import {highBarPose,highBarCamera,barHand,barLeg,barLookYaw,createHighBar,highBarHint,highBarLabel,swingCue,barHud} from '../high-bar-view.mjs';
+import {headOnNeck,turnedPoint,LEG} from '../gait.mjs';
 import {backflipPose,headUp,turnView} from '../trick-hud.mjs';
 import {Projector,LOOK_FOV} from '../project.mjs';
 import {model,skinOf} from '../paint.mjs';
@@ -98,6 +98,129 @@ test('a short tap reaches from the bank, the flooded lip and the walk',()=>{
   const reach=step(body(),jump);
   for (const cmd of [{buttons:2},{drop:true},{rag:true}])
     assert.ok(!step(reach,cmd).barReach);
+});
+
+test('jumping into reach catches from either side without another press',()=>{
+  for (const course of [wet,dry]) for (const dir of [-1,1]) {
+    const z=bar.z+(dir<0 ? 1.6 : -1.45);
+    const y=(dir<0 ? WALK.y : bowlHeight(0,z,STAGE_HALF))+CFG.eyeHeight;
+    const start=body({z,y,vz:dir*6,yaw:dir<0?180:0});
+    assert.ok(!canReachBar(start));
+    let p=step(start,{...jump,fwd:1},walls,course);
+    assert.ok(p.barJump && !p.barReach && !highBarCamera(p,CFG.eyeHeight));
+    for(let i=0;i<30 && !p.highBar;i++) p=step(p,{fwd:1},walls,course);
+    assert.ok(p.highBar && !p.barJump && !p.barReach && !p.onGround);
+    assert.equal(p.highBar.facing,dir);
+    let walk=start;
+    for(let i=0;i<30;i++) walk=step(walk,{fwd:1},walls,course);
+    assert.ok(!walk.barJump && !walk.highBar);
+  }
+  const start=body({z:bar.z+1.6,yaw:180});
+  const air=step(start,jump);
+  for(const c of [{buttons:2},{barDrop:true},{rag:true}]) assert.ok(!step(air,c).barJump);
+  assert.ok(!step(air,{},floor).barJump);
+  let miss=air;
+  for(let i=0;i<2*HZ;i++) miss=step(miss);
+  assert.ok(!miss.barJump && !miss.highBar && !miss.barReach);
+});
+
+test('a standing start catches on the rise or descent without a second jump',()=>{
+  for (const ticks of [0,1,2]) for (const gap of [1.45,1.55,1.65,1.75]) {
+    let p=body({z:bar.z+gap,yaw:180});
+    for (let i=0;i<ticks;i++) p=step(p,{fwd:1});
+    assert.ok(!canReachBar(p));
+    p=step(p,{...jump,fwd:1});
+    let falling=false;
+    for (let i=0;i<45 && !p.highBar;i++) {
+      falling ||= p.vy<0;
+      p=step(p,{fwd:1});
+    }
+    assert.ok(p.highBar && !p.barJump && !p.barReach);
+    if (!ticks && gap>=1.65) assert.ok(falling);
+  }
+});
+
+test('jumping off a skateboard frees both hands, a ride command alone cannot grab the rail',()=>{
+  const rider=body({bike:true,monowheel:{type:'skateboard',speed:0,lean:0,roll:0}});
+  let p=step(rider,{...jump,bike:true});
+  assert.ok(!p.bike && !p.monowheel && p.barReach);
+  for (let i=0;i<25 && !p.highBar;i++) p=step(p);
+  assert.ok(p.highBar);
+  for (const other of [step(rider,{bike:true}),step(body(),{...jump,bike:true})])
+    assert.ok(!other.highBar && !other.barReach && !other.barJump);
+});
+
+test('a shimmy moves one hand at a time, keeps a grip and stops inside each post',()=>{
+  for(const yaw of [0,180]) for(const right of [-1,1]) {
+    let p=catchBar({yaw});
+    const facing=p.highBar.facing, sign=-right*facing;
+    for(let n=1;n<=bar.strideTicks;n++){
+      p=step(p,{right:n===1 ? right : 0,yaw:yaw+70});
+      const plant=n<=bar.strideTicks/2 ? -right : right;
+      const hand=barHand(p,plant);
+      near(hand.lift,0);
+      near(p.x+hand.shift,plant===right ? sign*bar.stride : 0);
+      if(n===bar.strideTicks/4 || n===3*bar.strideTicks/4) near(barHand(p,-plant).lift,1);
+      near(eyes(p).eye.x,eyes({...p,x:0}).eye.x+p.x);
+    }
+    near(p.x,sign*bar.stride);
+    assert.ok(!p.highBar.shimmy);
+    for(const direction of [right,-right]){
+      for(let n=0;n<5*HZ;n++){
+        p=step(p,{right:direction});
+        assert.ok(Math.abs(p.x)<=bar.grip);
+        for(const side of [1,-1]) {
+          const x=p.x-facing*side*.27+barHand(p,side).shift;
+          assert.ok(Math.abs(x)<bar.half-bar.post-.12);
+        }
+      }
+      near(p.x,-direction*facing*bar.grip);
+      near(p.vx,0);
+      near(swingPower(p.highBar),0);
+    }
+  }
+});
+
+test('a held tuck folds both legs, preserves their lengths and cannot pump from rest',()=>{
+  let p=catchBar();
+  const rest=eyes(p);
+  for(const buttons of [2,0,2,0]) {
+    for(let n=0;n<bar.tuckTicks;n++) {
+      p=step(p,{buttons});
+      near(swingPower(p.highBar),0);
+      assert.deepEqual(eyes(p).eye,rest.eye);
+      for(const side of [-1,1]) {
+        const hip=[side*.125,.74,0];
+        const {knee,ankle}=barLeg(p,hip,side,{x:-1,z:0},{x:0,z:1});
+        const distance=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+        near(distance(hip,knee),LEG[0]); near(distance(knee,ankle),LEG[1]);
+        if(n===bar.tuckTicks-1) {
+          if(buttons) assert.ok(knee[1]>.95 && knee[2]>.23 && ankle[2]<knee[2]);
+          else assert.ok(ankle[1]<.01 && knee[1]<.4);
+        }
+      }
+    }
+    near(p.highBar.tuck,buttons ? 1 : 0);
+  }
+});
+
+test('a tuck turns faster through a giant and opens smoothly when jumping out of a shimmy',()=>{
+  for(const dir of [1,-1]){
+    const {frames,fwd}=pump(dir);
+    let tucked=frames.find(p=>p.highBar.giants===1), straight=tucked;
+    while(straight.highBar.giants<2) straight=step(straight,{fwd});
+    let n=0;
+    while(tucked.highBar.giants<2 && n++<2*HZ) tucked=step(tucked,{fwd,buttons:2});
+    assert.ok(n<.9*HZ && tucked.highBar.giants===straight.highBar.giants);
+    for(let i=0;i<4;i++) tucked=step(tucked,{fwd,right:dir,buttons:2});
+    const flight=step(tucked,{...jump,buttons:3});
+    assert.ok(flight.flipOpen?.bar && !flight.highBar);
+    near(flight.vx,tucked.vx);
+    const leg=p=>barLeg(p,[0,.74,0],1,{x:-1,z:0},{x:0,z:1});
+    for (const joint of ['knee','ankle']) for (let i=0;i<3;i++) near(leg(flight)[joint][i],leg(tucked)[joint][i]);
+    for(const side of [-1,1]) near(barHand(tucked,side).shift,barHand(flight,side).shift);
+    assert.ok(leg({...flight,footFrames:flight.flipTicks}).ankle[1]<.01);
+  }
 });
 
 test('the posts stop a runner without blocking the approach between them',()=>{
@@ -236,7 +359,7 @@ test('looking along the rail leaves the swing alone, and a drop eases out of han
   assert.ok(side.forward[0]>.9 && dot(ahead.up,eyes(frames[0]).up)<-.999);
   assert.notDeepEqual(side.eye,ahead.eye);
   assert.deepEqual(ahead.hold,side.hold);
-  let p=step(top,{buttons:2}), prev=ahead;
+  let p=step(top,{barDrop:true}), prev=ahead;
   for (let i=0;i<bar.cooldown;i++) {
     const next=eyes(p,16/9,prev.hold);
     if (!i) near(dot(ahead.up,next.up),1);
@@ -248,14 +371,16 @@ test('looking along the rail leaves the swing alone, and a drop eases out of han
   assert.equal(highBarCamera(p,CFG.eyeHeight,16/9,prev.hold),null);
 });
 
-test('duck drops, an early release is small, a powered release carries the tangent into a layout',()=>{
+test('Drop lets go, an early release is small, a powered release carries the tangent into a layout',()=>{
   const rest=catchBar();
   const early=step(rest,jump);
   assert.ok(!early.highBar && !early.footTrick && early.vy>0 && early.vy<CFG.jumpVelocity);
   for (const yaw of [0,180]) for (const dir of [-1,1]) {
     const {frames,fwd}=pump(dir,yaw);
     const rise=frames.find(p=>p.highBar.giants>=2 && p.highBar.angle*fwd>.77 && p.highBar.angle*fwd<1);
-    const drop=step(rise,{buttons:2});
+    const c=bowlMovement(command({seq:50,yaw,pitch:0,fwd:0,right:0,barDrop:true}));
+    assert.ok(c.barDrop && !c.drop);
+    const drop=step(rise,c);
     assert.ok(!drop.highBar && !drop.footTrick && drop.vy<=0 && drop.barCooldown);
     assert.ok(!step(drop,jump).highBar && !step(drop,jump).barReach);
     const release=step(rise,{...jump,seq:51});
@@ -290,7 +415,8 @@ test('server corrections replay the same pumps, turn count and release',()=>{
   const commands=[],frames=[p],release=8*HZ;
   for (let seq=1;seq<=release+1;seq++) {
     if (p.highBar?.speed*fwd<0) fwd=-fwd;
-    const cmd=command({seq,fwd:p.highBar ? fwd : 0,right:0,yaw:0,pitch:0,
+    const cmd=command({seq,fwd:p.highBar ? fwd : 0,right:seq>40 && seq<90 ? 1 : 0,
+      buttons:seq>=144 && seq<=176 ? 2 : 0,yaw:0,pitch:0,
       ...(seq===1 || seq===release ? jump : {}),highBar:{giants:99}});
     assert.equal(cmd.highBar,undefined);
     commands.push(cmd);
@@ -337,13 +463,14 @@ test('predicted swing powers the post lights and input-specific controls',()=>{
   assert.ok(charged.every(({mesh})=>mesh.every(Number.isFinite)));
   assert.equal(frame(step(p,jump)).length,1);
   assert.equal(highBarHint(body({x:4}),'keys'),null);
-  assert.match(highBarHint(body(),'keys'),/SPACE.*GRAB/);
+  assert.match(highBarHint(body(),'keys'),/SPACE.*CATCH/);
   assert.match(highBarHint(rest,'keys'),/W.*S.*RELEASE/);
   assert.match(highBarHint(p,'keys'),fwd>0 ? /HOLD W/ : /HOLD S/);
   assert.match(highBarHint(p,'pad'),/A RELEASE/);
   assert.match(highBarHint(p,'touch'),/JUMP RELEASE/);
   assert.match(highBarLabel(body(),'keys'),/SPACE to catch/);
-  assert.match(highBarLabel(rest,'pad'),/left stick.*A to release/);
+  assert.match(highBarLabel(rest,'pad'),/left stick.*Shimmy.*B to tuck.*A to release.*X to drop/);
+  assert.match(highBarLabel(rest,'keys'),/A and D.*Shift to tuck.*SPACE to release/);
   assert.match(highBarLabel(p,'touch'),/Hold (UP|DOWN).*JUMP to release/);
   for (const [input,w,h] of [['keys',960,540],['touch',390,844],['pad',640,360]]) {
     const mesh=barHud(model,p,input,w,h,3);
@@ -353,5 +480,7 @@ test('predicted swing powers the post lights and input-specific controls',()=>{
     }
   }
   const buttons=playButtons({body:true,build:true,highBar:true});
-  assert.deepEqual(buttons.map(b=>b.name),['jump','duck','talk']);
+  assert.deepEqual(buttons.map(b=>b.name),['jump','duck','drop','talk']);
+  assert.deepEqual(buttons.slice(0,3).map(b=>b.code),['Space','ShiftLeft','KeyX']);
+  assert.ok(!playButtons({body:true,barLayout:true}).some(b=>b.name==='drop'));
 });

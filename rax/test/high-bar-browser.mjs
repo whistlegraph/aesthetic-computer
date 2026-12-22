@@ -45,7 +45,7 @@ try {
   await page.addInitScript(guest=>{
     if (!guest) window.acTOKEN='rose';
     window.RTCPeerConnection=undefined;
-    window.pad={id:'Standard Gamepad',index:0,connected:true,mapping:'standard',axes:[0,0,0,0],
+    window.pad={id:'Xbox Wireless Controller',index:0,connected:true,mapping:'standard',axes:[0,0,0,0],
       buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
     Object.defineProperty(navigator,'getGamepads',{value:()=>window.padOn?[window.pad]:[]});
   },guest);
@@ -88,17 +88,42 @@ try {
       }
     } else await page.keyboard.press('Space');
   };
-  const push=async dir=>{
+  const push=async (dir,side=0)=>{
     if (phone) {
+      if (!dir && !side) {
+        if (thumb) await touch('touchEnd');
+        thumb=null;
+        return;
+      }
       if (!thumb) await touch('touchStart',{x:home.x,y:home.y,id:1});
-      thumb={x:home.x,y:home.y-dir*home.r,id:1};
+      thumb={x:home.x+side*home.r,y:home.y-dir*home.r,id:1};
       await touch('touchMove',thumb);
-    } else if (pad) await page.evaluate(dir=>window.pad.axes[1]=-dir,dir);
+    } else if (pad) await page.evaluate(([dir,side])=>{
+      window.pad.axes[0]=side; window.pad.axes[1]=-dir;
+    },[dir,side]);
     else {
       if (held) await page.keyboard.up(held);
-      held=dir>0 ? 'w' : 's';
-      await page.keyboard.down(held);
+      held=side ? (side>0 ? 'd' : 'a') : dir ? (dir>0 ? 'w' : 's') : null;
+      if (held) await page.keyboard.down(held);
     }
+  };
+  const until=async fn=>{
+    const start=clock();
+    while (clock()-start<16000) {
+      if (await fn()) return;
+      await delay(12);
+    }
+    assert.fail(JSON.stringify({wait:String(fn),p:seat.player,errors}));
+  };
+  const button=async (name,pressed)=>{
+    if (phone) {
+      if (!pressed) return touch('touchEnd');
+      const b=await page.evaluate(name=>raxDebug().touchButtons.find(b=>b.name===name),name);
+      await touch('touchStart',{x:b.x+b.w/2,y:b.y+b.h/2,id:2});
+    } else if (pad) {
+      await page.evaluate(([name,pressed])=>Object.assign(window.pad.buttons[name==='duck'?1:2],
+        {pressed,value:+pressed}),[name,pressed]);
+    } else await page.keyboard[pressed?'down':'up'](name==='duck'?'Shift':'x');
   };
   await shot('reach');
   await jump();
@@ -110,7 +135,7 @@ try {
     return !third && Math.hypot(origin.x-player.x,origin.y-bar.y,origin.z-bar.z)<.55;
   },HIGH_BAR);
   assert.ok(eyeOnBar,'the camera is at the grip');
-  if (phone) assert.deepEqual(await page.evaluate(()=>raxDebug().touchButtons.map(b=>b.name)),['jump','duck','talk']);
+  if (phone) assert.deepEqual(await page.evaluate(()=>raxDebug().touchButtons.map(b=>b.name)),['jump','duck','drop','talk']);
   await shot('catch');
   await page.evaluate(()=>raxLook({pitch:-85}));
   await page.waitForFunction(bar=>{
@@ -118,7 +143,24 @@ try {
     return Math.hypot(origin.x-player.x,origin.y-bar.y,origin.z-bar.z)>.62;
   },HIGH_BAR);
   await shot('down');
+  await button('duck',true);
+  await page.waitForFunction(()=>rax.state().you.highBar?.tuck>.99,undefined,{timeout:3500});
+  await until(()=>seat.player.highBar?.tuck>.99);
+  await shot('tuck');
+  await button('duck',false);
+  await page.waitForFunction(()=>rax.state().you.highBar?.tuck===0,undefined,{timeout:3500});
+  await until(()=>seat.player.highBar?.tuck===0);
   await page.evaluate(()=>raxLook({pitch:0}));
+  for (const side of [1,-1]) {
+    const {x,highBar:{facing}}=seat.player;
+    await push(0,side);
+    await page.waitForFunction(([x,sign])=>(rax.state().you.x-x)*sign>.28,[x,-facing*side],{timeout:3500});
+    await until(()=>(seat.player.x-x)*(-facing*side)>.28);
+    await shot(side>0?'right':'left');
+    await push(0);
+    await page.waitForFunction(()=>rax.state().you.highBar && !rax.state().you.highBar.shimmy);
+    await until(()=>seat.player.highBar && !seat.player.highBar.shimmy);
+  }
   if (!phone && !pad) {
     const yaw=await page.evaluate(()=>raxDebug().yaw);
     await page.evaluate(()=>raxLook({yaw:50}));
@@ -132,18 +174,33 @@ try {
     await page.keyboard.press('Escape');
     await page.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions.some(x=>x.id==='high-bar'));
   }
+  await button('drop',true);
+  await page.waitForFunction(()=>!rax.state().you.highBar,undefined,{timeout:3500});
+  await button('drop',false);
+  await until(()=>!seat.player.highBar);
+  assert.ok(!seat.player.flipOpen && seat.player.barCooldown);
+  await page.waitForFunction(()=>raxDebug().barReach,undefined,{timeout:5000});
+  // Jump from the outside of the walkway with no catch prompt. A tap
+  // before the hands come into range should be enough for both peers.
+  const walkIn=open && !phone && !pad;
+  if (walkIn) {
+    await page.evaluate(()=>raxLook({yaw:0}));
+    await push(1);
+    await page.waitForFunction(z=>rax.state().you.z>z,HIGH_BAR.z+1.6,{timeout:4000});
+    await push(0);
+    await page.evaluate(()=>raxLook({yaw:180}));
+    await until(()=>seat.player.z>HIGH_BAR.z+HIGH_BAR.reach && Math.abs(seat.player.vz)<1);
+    assert.ok(!await page.evaluate(()=>raxDebug().barReach));
+  }
+  await jump();
+  if (walkIn) await push(1);
+  await page.waitForFunction(()=>!!rax.state().you.highBar,undefined,{timeout:3500});
+  await until(()=>seat.player.highBar);
+  if (walkIn) await push(0);
   // Drive against real angular velocity. Machine speed, buffer lag and
   // the moving deck can all shift the instant of the first turnaround.
   let dir=1, reversals=0;
   await push(dir);
-  const until=async fn=>{
-    const start=clock();
-    while (clock()-start<16000) {
-      if (await fn()) return;
-      await delay(12);
-    }
-    assert.fail(JSON.stringify({wait:String(fn),p:seat.player,errors}));
-  };
   await until(async()=>{
     const g=seat.player.highBar;
     assert.ok(g,'grip lost during swing');
@@ -189,7 +246,7 @@ try {
   assert.equal(match.seats[id],seat);
   assert.ok(!seat.player.highBar);
   assert.deepEqual(errors,[]);
-  console.log(name,'walk, catch,',reversals,'reversals, continuous giants and',flight.footTrick,'layout passed');
+  console.log(name,'catch, tuck, shimmy both ways, drop, recatch,',reversals,'reversals, continuous giants and',flight.footTrick,'layout passed');
 } catch(e) {
   await shot('failure').catch(()=>{});
   console.error(await page?.evaluate(()=>{

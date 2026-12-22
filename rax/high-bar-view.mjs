@@ -1,7 +1,7 @@
 import { HIGH_BAR as bar, canReachBar, swingPower } from './high-bar.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { backflipPose } from './trick-hud.mjs';
-import { NECK, turnedPoint } from './gait.mjs';
+import { LEG, NECK, turnedPoint } from './gait.mjs';
 import { headNod } from './binocular.mjs';
 
 const TAU=2*Math.PI;
@@ -16,6 +16,40 @@ export const barGloves=[-1,1].map(side=>({
   wrist:[0,0,-.13],palm:[-side*.065,0,-.036],thumb:[side*.051,.068,.023],
   fingers:[.054,.018,-.018,-.054].map(y=>[side*.061,y,-.011]),
 }));
+const reaching=barGloves.map(glove=>({...glove,curl:0,
+  fingers:glove.fingers.map(([x,y])=>[-x*.65,y,.11])}));
+const ease=t=>t*t*(3-2*t);
+const held=p=>p.highBar ? 1 : 1-ease(Math.min(1,p.footFrames/Math.min(bar.tuckTicks,p.flipTicks)));
+
+// The body travels between two grips. Move the leading palm first,
+// then the trailing palm, leaving the other hand fixed in world space.
+export function barHand(p,side) {
+  const g=p.highBar || p.flipOpen, step=g.shimmy;
+  let shift=0, lift=0;
+  if (step) {
+    const dx=step.to-step.from, lead=dx*side*(g.facing || g.bar)<0;
+    const t=p.highBar ? Math.min(1,Math.max(0,(p.x-step.from)/dx)) : step.tick/bar.strideTicks;
+    const reach=Math.min(1,Math.max(0,2*t-(lead ? 0 : 1)));
+    shift=dx*(ease(reach)-t)*held(p);
+    lift=4*reach*(1-reach)*held(p);
+  }
+  return {shift,lift,glove:(lift>.25 ? reaching : barGloves)[side>0 ? 1 : 0]};
+}
+
+// Rotate thigh and shin separately so the knees come up to the chest
+// and the heels fold back. Open from that exact pose on a dismount.
+export function barLeg(p,hip,side,right,ahead) {
+  const g=p.highBar || p.flipOpen, grip=held(p);
+  const tuck=ease(g.tuck || 0)*grip;
+  const tap=(g.tap || 0)*.14*(1+Math.cos(g.angle ?? g.t0*TAU))*grip*(1-.75*tuck);
+  const bone=(root,d,angle)=>{
+    const x=-side*.058, reach=Math.sqrt(1-x*x), z=reach*Math.sin(angle);
+    return [root[0]+d*(right.x*x+ahead.x*z),root[1]-d*reach*Math.cos(angle),
+      root[2]+d*(right.z*x+ahead.z*z)];
+  };
+  const knee=bone(hip,LEG[0],tap+2.24*tuck), shin=tap-.37*tuck;
+  return {knee,ankle:bone(knee,LEG[1],shin),shoePitch:1.1-shin};
+}
 
 // A turned steel rail in two enamel uprights. Keep the hand span clear
 // between the tape marks. A row of lamps in each post shows the swing.
@@ -105,7 +139,7 @@ export function barLookYaw(yaw,facing) {
 // Work in the upright body's coordinates. The eye, its axes and the
 // arms then take the same turn about the hip even through handstand.
 export function highBarCamera(p,eyeHeight,aspect=16/9,lastGrip) {
-  // Duck and a soft release end the grip without starting a flip. Ease
+  // Drop and a soft release end the grip without starting a flip. Ease
   // the last tilt out over the existing cooldown, local to this eye.
   const drop=lastGrip && p.barCooldown && !p.footTrick && !p.onGround && !p.swimming ? lastGrip : null;
   if (!p.highBar && !p.barReach && !p.flipOpen?.bar && !drop) return null;
@@ -115,7 +149,7 @@ export function highBarCamera(p,eyeHeight,aspect=16/9,lastGrip) {
   const t=p.barReach ? Math.min(1,(bar.reachTicks-p.barReach)/5)
     : p.highBar ? 1 : drop ? p.barCooldown/bar.cooldown
     : Math.max(0,1-p.footFrames/Math.min(22,p.flipTicks));
-  const grip=t*t*(3-2*t);
+  const grip=ease(t);
   // Lean toward the bar while still rising. At contact the shoulders
   // have already turned into the swing, even for a catch from the bank.
   const body=p.barReach || drop ? {...p,highBar:{facing,angle:(drop?.angle ?? gripAngle(p,eyeHeight,facing))*grip}}
@@ -152,24 +186,32 @@ export function swingCue(g) {
 
 export function highBarLabel(p,input) {
   const jump=jumpKey(input), g=p.highBar;
-  if (!g) return 'High bar. Press '+jump+' to catch.';
+  if (!g) return 'High bar. Press '+jump+' to catch as you jump into reach.';
   const action=swingPower(g)>=1 ? 'Hold '+pushKey(input,g.speed)+' for giants.' :
     'Alternate '+(input==='keys' ? 'W and S' : 'up and down on the left stick')+' at each high point.';
-  return 'High bar. '+action+' Press '+jump+' to release or duck to drop.';
+  const shimmy=input==='keys' ? 'with A and D' : 'by moving the left stick sideways';
+  const tuck=input==='keys' ? 'Shift' : input==='pad' ? 'B' : 'Duck';
+  return 'High bar. '+action+' Shimmy '+shimmy+'. Hold '+tuck+' to tuck. Press '+
+    jump+' to release or '+(input==='touch' ? 'tap Drop to let go gently.' : 'X to drop.');
 }
 
 export function highBarHint(p,input) {
   const jump=jumpKey(input);
   const g=p?.highBar;
-  if (!g) return canReachBar(p) ? jump+'  GRAB HIGH BAR' : null;
+  if (!g) return canReachBar(p) ? jump+'  CATCH HIGH BAR' : null;
   const pump=input==='keys' ? 'W / S' : 'UP / DOWN';
   return (swingPower(g)>=1 ? 'HOLD '+pushKey(input,g.speed) : 'PUMP '+pump)+'   '+jump+' RELEASE';
 }
 
 export function barHud(model,p,input,W,H,unit) {
   const g=p.highBar, hint=highBarHint(p,input);
-  const label=g?.giants ? g.giants+' '+(g.speed>0 ? 'BACK' : 'FRONT')+' GIANT'+(g.giants===1?'':'S') : '';
-  const w=hint.length*6+8, u=Math.max(1,Math.min(unit,Math.floor((W-16)/w),Math.floor(H/140)));
+  const count=g?.giants ? g.giants+' '+(g.speed>0 ? 'BACK' : 'FRONT')+' GIANT'+(g.giants===1?'':'S') : '';
+  const tips=input==='keys' ? 'A/D SHIMMY  SHIFT TUCK  X DROP' :
+    input==='pad' ? 'L/R SHIMMY  B TUCK  X DROP' : 'L/R SHIMMY  DUCK TO TUCK';
+  const label=g?.tuck>0 ? (count ? count+'  ' : '')+'TUCK' :
+    count || (g && (g.shimmy || swingPower(g)<.15) ? tips : '');
+  const w=hint.length*6+8, wide=label.length*6+8;
+  const u=Math.max(1,Math.min(unit,Math.floor((W-8)/Math.max(w,wide)),Math.floor(H/140)));
   const y=H/2-Math.min(H-11*u,Math.round(H*(H>W*1.25 ? .22 : .93)));
   const x=W%2===u%2 ? 0 : .5;
   const full=g && swingPower(g)>=1;
@@ -183,8 +225,7 @@ export function barHud(model,p,input,W,H,unit) {
       text(key,x+(2*at+key.length-hint.length)*3*u,y,0,u,mint);
     } else text(hint,x,y,0,u,full ? gold : 0xffffff);
     if (label) {
-      const wide=label.length*6+8;
-      rect(-wide*u/2,y+4*u,.000004,wide*u,12*u,gold);
+      rect(-wide*u/2,y+4*u,.000004,wide*u,12*u,count ? gold : mint);
       text(label,x,y+12*u,0,u,navy);
     }
   });

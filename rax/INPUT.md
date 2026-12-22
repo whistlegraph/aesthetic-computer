@@ -103,7 +103,9 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Jump | A or R3 | Space | Jump | Jump |
 | Catch or release the high bar | A or R3 | Space | Jump | Jump |
 | Pump the swing | Left stick forward and back | W and S | Left stick up and down | Left stick up and down |
-| Drop from the high bar | B | C, Shift or Left Ctrl | Duck | Duck |
+| Shimmy along the bar | Left stick left or right | A or D | Left stick left or right | Left stick left or right |
+| Tuck on the bar | Hold B | Hold Shift, C or Left Ctrl | Hold Duck | Hold Duck |
+| Drop from the high bar | X | X | Drop | Drop |
 | Dash on foot | Tilt the left stick and click L3 | Tap W, A, S or D twice | — | — |
 | Duck on foot | Tap B to toggle | Hold C, Shift or Left Ctrl | Hold Duck | Hold Duck |
 | Duck on a skateboard | Hold B | Hold Shift | Hold Duck | Hold Duck |
@@ -142,9 +144,12 @@ An em dash means no dedicated control. Close the current display or menu first t
 R3 is a second A button in Rax. A focused Oskie game receives the original stick clicks.
 
 Enter `rax highbar` to walk to the north rim in either practice mode. Steer to cancel the walk.
-With empty hands, jump to catch. Switch direction at each high point. When the cue turns gold, hold that direction for giants.
+Jump into reach with empty hands to catch the bar. You can release Jump before you reach it. Hold Duck before contact to skip the catch.
 
-Jump again as you rise to fly off in a layout. Duck to drop. In first person, your view turns with you until you land. You can look as far as either end of the bar until you let go.
+Move left or right to shimmy. Hold Duck to tuck your knees and turn faster. Release Duck to extend your legs.
+Switch direction at each high point. When the cue turns gold, hold that direction for giants.
+
+Jump again as you rise to fly off in a layout. Use Drop to let go without a launch. In first person, your view turns with you until you land. You can look as far as either end of the bar until you let go.
 
 Everyone shares one RC car in either bowl mode. Enter `rax rc` to walk to the remote. Tap Y to take it. X also takes it if you wear no gear.
 
@@ -946,7 +951,7 @@ Run `node rax/test/no-paint-browser.mjs` with the No Paint product mounted to tr
 
 Run `node rax/test/rc-browser.mjs` to drive in focused Raxbowl. Set `RAX_BOWL_MODE=open` to check the `rax rc` approach in the open bowl. Set `RAX_PHONE=1` to test touch controls.
 
-Run `node rax/test/high-bar-browser.mjs` to test the catch, two giants and a layout dismount. Set `RAX_PAD=1` for a gamepad or `RAX_PHONE=1` for touch.
+Run `node rax/test/high-bar-browser.mjs` to test the catch, tuck, shimmy, drop, two giants and a layout dismount. Set `RAX_PAD=1` for a gamepad or `RAX_PHONE=1` for touch.
 
 Run `node rax/test/raxette-browser.mjs` to play a local Raxette duel.
 Set `RAX_ROCKET_FIGHT=1` to test solo play and a two-player Rocket Fight.

@@ -3084,7 +3084,8 @@ export class Match {
         // Both movement transports enter here. Keep only locomotion,
         // camera and jumping (including the obby's ledge grip).
         const {seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed}=c;
-        s.queue.push({seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed});
+        s.queue.push({seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed,
+          ...(c.barDrop && {barDrop:true})});
         if (s.trial && (c.use || c.bike || c.stageScheme || c.chalk || c.drop)) this.handleNeeded?.(seat);
       } else if (this.focusedBowl || (!this.competitive && this.stageScheme &&
           raw.bowlTurn !== undefined && raw.bowlTurn !== this.bowlTurn)) {

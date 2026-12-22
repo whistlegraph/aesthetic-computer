@@ -1590,7 +1590,7 @@ function padHold(label, state, held, ms) {
   return h;
 }
 let useQueued = false,
-  dropQueued = false,
+  dropQueued = false, barDropQueued = false,
   throwQueued = false, keyXPressed = false,
   bikeQueued = false; // Apply the ride action with the next command.
 // Several duck taps can arrive between frames. Send one per movement command.
@@ -6559,7 +6559,7 @@ function playCaps() {
   if (watchingOwnBody() && !dock) return playButtons({ mirror:true });
   const body = seat >= 0 && player?.alive;
   if (seat >= 0 && !body) return [];
-  return playButtons({ body, highBar:!!(player?.highBar || player?.flipOpen?.bar), campfire:fireRole(snapshot?.obby,player), skate: skating(), held: body && holding(), face: aimedDisplay(),
+  return playButtons({ body, highBar:!!player?.highBar, barLayout:!!player?.flipOpen?.bar, campfire:fireRole(snapshot?.obby,player), skate: skating(), held: body && holding(), face: aimedDisplay(),
     remote: player?.remote!=null ? (player.rcDrive?'driving':'held') : reachRemote() ? 'near' : null,
     build: room===STAGE && BARE_STAGE && !liveBowl()?.bowlScheme && !holding() && buildBodyReady(),
     shot: heldKind() === 'shoot', ride: !!vehicleAction(),
@@ -9991,7 +9991,11 @@ function step(now, xr) {
   // must not also drop the next item or step off the board.
   if (seat >= 0 && !prompt.open && !chalkMode && !radial.open && !screenHasControls && !typing()) {
     const carried = holding() || wearing();
-    if (gamepad.prompt && (carried || ridingBoard())) {
+    if (gamepad.prompt && player?.highBar) {
+      // A late dismount must never drop worn gear after landing.
+      gamepad.prompt=false;
+      barDropQueued=true;
+    } else if (gamepad.prompt && (carried || ridingBoard())) {
       gamepad.prompt = false;
       dropQueued = true;
       if (carried && !fencing && !launcher && (rtState.down || firingKeys.size || mouseFiring || useQueued)) {
@@ -10646,7 +10650,7 @@ function step(now, xr) {
   if (player?.sitting && (walkFwd || walkRight || jumpPresses || ['KeyW','KeyA','KeyS','KeyD','Space'].some(k => keys.has(k)))) {
     posturePresses = 0; crouchToggled = false; sitPressAt = null; sitQueued = false;
   }
-  const padCrouch = fencing ? gamepad.backHeld : player?.onGround && !player.trampoline && !player.swimming ? crouchToggled : sitPressAt !== null && gamepad.backHeld;
+  const padCrouch = fencing || player?.highBar ? gamepad.backHeld : player?.onGround && !player.trampoline && !player.swimming ? crouchToggled : sitPressAt !== null && gamepad.backHeld;
   const crouching = seat >= 0 && player?.alive && !player.bike && !flat() && !dock && !typing() && (padCrouch || shiftHeld || keys.has('ControlLeft') || (!chalkMode && keys.has('KeyC')));
   // A held stroke should carry straight on through the gallery door.
   const shopArrows = room === GIB_ROOM && !gibShop.open;
@@ -10709,6 +10713,7 @@ function step(now, xr) {
       ...(continuingFire && !useQueued ? { repeatUse: true } : {}),
       ...((useQueued || continuingFire || (dropQueued && gunHeld)) && lockOn?.aimTarget ? { lock: lockOn.id } : {}),
       drop: dropQueued && !dropsBoard(),
+      ...(barDropQueued && {barDrop:true}),
       chalk: (() => {
         const at = trailStep ? trailStep.mark : chalkPoint();
         const can = at && heldItem();
@@ -10802,7 +10807,7 @@ function step(now, xr) {
     bikeQueued = bikeQueued && !c.bike && keys.has('KeyB') && atPool() &&
       !player.onGround && !player.boat && !player.bike && !player.swimming;
     if (jumpQueued) jumpPresses--;
-    useQueued = dropQueued = throwQueued = flipQueued = false;
+    useQueued = dropQueued = barDropQueued = throwQueued = flipQueued = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (!c.stageScheme && (c.use || (c.drop && gunHeld)) && sightTarget && !c.lock) c.sight = sightTarget;
     else if (c.use && !c.stageScheme && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }

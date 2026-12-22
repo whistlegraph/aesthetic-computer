@@ -58,7 +58,7 @@ import { StoneSong } from './stone-song.mjs';
 import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
 import { createBowlPole, polePose, poleHand, poleCamera } from './raxbowlpole.mjs';
 import { HIGH_BAR, canReachBar } from './high-bar.mjs';
-import { createHighBar, highBarCamera, highBarPose, barGloves, barHud } from './high-bar-view.mjs';
+import { createHighBar, highBarCamera, highBarPose, barHand, barLeg, barHud } from './high-bar-view.mjs';
 import { makeRCView, rcHint, rcHud, remoteFace } from './rc-view.mjs';
 import { RC_COLORS } from './rc-cars.mjs';
 import { drawWalk, glassPanels, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL_SPEAKER, STONE_INLAY } from './bowl-walk.mjs';
@@ -248,9 +248,12 @@ const HIGH_BAR_LEGEND = {
   keys: [
     [['w','KeyW'], ' / ', ['s','KeyS'], ' pump at each high point'],
     ['hold on gold for giants'],
-    [['space','Space'], ' release / ', ['c','KeyC'], ' drop'],
+    [['a','KeyA'], ' / ', ['d','KeyD'], ' shimmy'],
+    [['shift',['ShiftLeft','ShiftRight','KeyC','ControlLeft']], ' hold to tuck'],
+    [['space','Space'], ' release / ', ['x','KeyX'], ' drop'],
   ],
-  pad: ['[LS] pump up and down', 'hold on gold for giants', '[A] release / [B] drop'],
+  pad: ['[LS] pump up and down', 'hold on gold for giants', '[LS] shimmy left and right',
+    'hold [B] to tuck', '[A] release / [X] drop'],
   touch: [],
 };
 const WHEEL_LEGEND = {
@@ -8448,15 +8451,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const bone = (made, a, b2, render = draw) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; render(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
           const kickAge = worldTime - p.kickTick / HZ;
           if (gymnast) {
-            // Sweep the straight legs through the bottom. Bring them
-            // together in line with the trunk at handstand and in flight.
-            const g=p.highBar, tap=g ? g.tap*.14*(1+Math.cos(g.angle)) : 0;
             const root=onTrunk(.125*side,.74), hip=[root.x,root.y,root.z];
-            const z=Math.sin(tap), x=-side*.058, y=-Math.sqrt(1-x*x-z*z);
-            const along=d=>[hip[0]+d*(right.x*x+ahead.x*z),hip[1]+d*y,hip[2]+d*(right.z*x+ahead.z*z)];
-            const ankle=along(LEG[0]+LEG[1]);
-            posedLimb(loose,flesh,side===1 ? 3 : 2,hip,along(LEG[0]),ankle);
-            drawPart(f.shoe,ankle[0],ankle[1]-.052,ankle[2],yaw,1.1-tap);
+            const {knee,ankle,shoePitch}=barLeg(p,hip,side,right,ahead);
+            posedLimb(loose,flesh,side===1 ? 3 : 2,hip,knee,ankle);
+            drawPart(f.shoe,ankle[0],ankle[1]-.052,ankle[2],yaw,shoePitch);
           } else if (!far && p.kickSide === side && kickAge >= 0 && kickAge < KICK.duration) {
             const root = onTrunk(.125*side,.74);
             const hip = [root.x,root.y,root.z];
@@ -8689,12 +8687,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const hand=poleHand(p,side);
             for (let k=0;k<3;k++) to[k]=hand[k];
           }
-          if (gymnast) {
-            // Extend both arms to the rail, then open them for landing.
+          const palm=gymnast && barHand(p,side), onBar=palm && (p.highBar || p.footFrames<1);
+          if (palm) {
+            // The moving palm opens and clears the rail. Keep the cuff
+            // on its wrist throughout the reach and through release.
             const spread=p.highBar ? 0 : Math.min(1,p.footFrames/p.flipTicks)**2*1.8;
-            to[0]=S[0]+right.x*side*.61*Math.sin(spread);
-            to[1]=base+.9+HIGH_BAR.length-.07-.61*(1-Math.cos(spread));
-            to[2]=S[2]+right.z*side*.61*Math.sin(spread);
+            to[0]=S[0]+palm.shift+right.x*side*.61*Math.sin(spread);
+            to[1]=base+.9+HIGH_BAR.length+palm.glove.wrist[2]-.10*palm.lift-.61*(1-Math.cos(spread));
+            to[2]=S[2]+ahead.z*.10*palm.lift+right.z*side*.61*Math.sin(spread);
           } else if (p.barReach) {
             // Sweep both hands up during the jump, before the palms close.
             const lift=Math.min(1,(HIGH_BAR.reachTicks-p.barReach)/3);
@@ -8755,6 +8755,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           pole[1] -= elbowDrop(grip);
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
+          if (onBar) for (let k=0;k<3;k++) wrist[k]=to[k];
           if (side === -1 && heldGrip?.support) {
             const contact = heldGrip.raise * heldGrip.reach * (1 - up);
             for (let k = 0; k < 3; k++) wrist[k] += (to[k] - wrist[k]) * contact;
@@ -8782,9 +8783,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (attached) for (let k = 0; k < 3; k++) wrist[k] = grip.wrist[k];
           posedLimb(loose, flesh, side === 1 ? 1 : 0, S, elbow, wrist);
           const localWrist = watch && side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
-          if (p.highBar || (p.flipOpen?.bar && p.footFrames<1)) {
-            const glove=barGloves[side>0 ? 1 : 0];
-            drawPart(closedHand(f,glove),to[0],base+.9+HIGH_BAR.length,to[2],yaw,-Math.PI/2,1,glove.roll);
+          if (onBar) {
+            const glove=palm.glove;
+            drawPart(closedHand(f,glove),to[0],to[1]-glove.wrist[2],to[2],yaw,-Math.PI/2,1,glove.roll);
           } else if (rimHand) {
             drawPart(f.fist,wrist[0]+.06*rim.nx,wrist[1]+.01,wrist[2]+.06*rim.nz,yaw);
           } else if (fingertip) {
