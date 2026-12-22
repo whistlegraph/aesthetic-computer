@@ -55,9 +55,10 @@ is full at 12 seconds, starts down the drain at 42 and is gone at 58. The
 bowl then stays dry until the next breaker. The ship still heels once, empty.
 People can swim, talk, spectate and use the following controls.
 
-- **RC racing**. Take one of eight coloured handsets with X or Y. Its live
-  display follows the matching car. Fire to drive, use WASD or the left stick
-  to steer and accelerate, Jump to hop and Shift or RT to boost. Pass six
+- **RC racing**. Two cars share the bowl, one per driver. Take a handset
+  with X or Y. Fire to drive, use WASD or the left stick to steer and
+  accelerate, Jump to hop and Shift or RT to boost. Carry speed up the dry
+  wall to launch off the lip and land back on the bank. Pass six
   gates in sequence and cross the starting gate again. Signed-in best laps
   appear in `/standings`. B, Backspace or Escape returns to the handset.
   X puts it down for the next driver.

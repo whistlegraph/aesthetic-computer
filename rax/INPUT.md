@@ -133,7 +133,7 @@ An em dash means no dedicated control. Close the current display or menu first t
 
 R3 is a second A button in Rax. A focused Oskie game receives the original stick clicks.
 
-In focused Raxbowl, X or Y takes the nearest free remote. Fire (F, E, click or RT) moves into that car's camera. Use WASD, arrow keys or the left stick to drive. Space or A jumps and Shift or RT boosts. B, Backspace, Escape or the pad Back button returns to your swimmer. X drops the remote. On touch use Take, Drive, Boost, Back and Drop.
+In focused Raxbowl, two cars share the bowl. X or Y takes the nearest free remote, one per player. Fire (F, E, click or RT) moves into that car's camera. Use WASD, arrow keys or the left stick to drive. Space or A jumps and Shift or RT boosts. Drive up the dry wall at speed to catch air off the lip. B, Backspace, Escape or the pad Back button returns to your player. X drops the remote. On touch use Take, Drive, Boost, Back and Drop.
 
 Away from vehicles and remotes, tap Y with empty hands for Build. Click or tap a preset, or use the arrows and Enter. On a pad point the stick at KidLisp and press A. A typed $code and Enter places the piece directly. F enters or leaves the floating screen.
 

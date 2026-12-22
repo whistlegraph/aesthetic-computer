@@ -1,6 +1,7 @@
 // The handset and the chase view share an actual second 3D camera.
 import {model, tint} from './paint.mjs';
 import {nearbyRemote, rcHandset, rcSurface, RC_COLORS, RC_GATES} from './rc-cars.mjs';
+import {bowlGrade} from './skate-bowl.mjs';
 import {canGrabPole} from './raxbowlpole.mjs';
 
 const ink=0x131626, rubber=0x22243a, white=0xe8fbff, glow=0x90fff4, TAU=Math.PI*2;
@@ -48,10 +49,10 @@ function chassis({box,quad},color,id) {
   box(.278,.534,-.392,.014,.36,.014,ink);
   box(.278,.733,-.392,.046,.046,.046,color);
 }
-function tyres({quad,tri}) {
+function tyres({quad,tri},spin) {
   const n=10;
   for (const s of [-1,1]) {
-    const point=(a,r,d)=>[s*d,r*Math.cos(a),r*Math.sin(a)];
+    const point=(a,r,d)=>[s*d,r*Math.cos(a+spin),r*Math.sin(a+spin)];
     for (let i=0;i<n;i++) {
       const a=i*TAU/n, b=(i+1)*TAU/n;
       const outer=point(a,.177,.456),next=point(b,.177,.456);
@@ -108,7 +109,9 @@ export function makeRCView() {
       box(0,.133,0,.597,.048,.24,color);
     })
   }));
-  const axle=model(tyres);
+  // Tread and spokes repeat every two facets. Spin in axle space before
+  // applying the same pitch and roll as the body, including on a sidehill.
+  const axles=Array.from({length:12},(_,i)=>model(mesh=>tyres(mesh,i*TAU/60)));
   const gates=[false,true].map(lit=>model(mesh=>arch(mesh,lit)));
   const trail=model(({quad})=>{
     for(const s of [-1,1]) for(let i=0;i<5;i++){
@@ -133,9 +136,10 @@ export function makeRCView() {
     if (id!==heldId) { focus=0; heldId=id; }
     focus=reduced?Number(rc.driving):clamp(focus+dt*(rc.driving?2.35:-3.8),0,1);
     const t=focus*focus*(3-2*focus);
+    shown.length=rc.cars.length;
     for(const c of rc.cars) {
       const old=shown[c.id];
-      const speed=Math.hypot(c.vx,c.vz);
+      const speed=Math.hypot(c.vx,c.vy,c.vz);
       const car=shown[c.id]={...c,speed,spin:(old?.spin||0)+dt*(c.vx*Math.sin(c.yaw)+c.vz*Math.cos(c.yaw))/.177};
       if (old && old.owner===c.owner && Math.hypot(c.x-old.x,c.z-old.z)<2.25) {
         const k=1-Math.exp(-dt*(id===c.id?40:24));
@@ -156,13 +160,22 @@ export function makeRCView() {
     for (const car of cars) {
       const {x,y,z,yaw,id,air,vy,wet,spin,speed,owner}=car, kit=models[id];
       const sx=Math.sin(yaw), sz=Math.cos(yaw);
-      const fore=rcSurface(course,x+sx*.44,z+sz*.44), aft=rcSurface(course,x-sx*.44,z-sz*.44);
-      const tilt=air?clamp(-vy*.05,-.35,.35):clamp(Math.atan2(aft-fore,.88),-.83,.83);
+      const r=Math.hypot(x,z), grade=!wet && !air && r ? bowlGrade(r)/r : 0;
+      const tilt=car.pipe ? -Math.atan2(vy,Math.hypot(car.pipe.along,car.pipe.out/Math.hypot(1,bowlGrade(car.pipe.r))))
+        : air ? clamp(-vy*.05,-.35,.35)
+        : wet ? Math.atan2(rcSurface(course,x-sx*.44,z-sz*.44)-rcSurface(course,x+sx*.44,z+sz*.44),.88)
+        : -Math.atan(grade*(x*sx+z*sz));
       const lift=y+(wet?-.023:0)+(reduced || !wet?0:.021*Math.sin(now*.008+id));
-      const bank=air?0:clamp(.061*(car.vx*sz-car.vz*sx),-.19,.19);
+      const bank=grade ? Math.atan(grade*(x*sz-z*sx)*Math.cos(tilt))
+        : air?0:clamp(.061*(car.vx*sz-car.vz*sx),-.19,.19);
       draw(kit.body,x,lift,z,yaw,tilt,1,bank,false);
-      for (const d of [-.343,.343])
-        draw(axle,x+sx*d,lift+.18-Math.sin(tilt)*d,z+sz*d,yaw,reduced?0:spin,1,bank,false);
+      const axle=axles[reduced?0:(Math.round(spin*60/TAU)%12+12)%12];
+      const side=-.18*Math.sin(bank), up=.18*Math.cos(bank);
+      for (const d of [-.343,.343]) {
+        const ahead=up*Math.sin(tilt)+d*Math.cos(tilt);
+        draw(axle,x+sx*ahead+sz*side,lift+up*Math.cos(tilt)-d*Math.sin(tilt),
+          z+sz*ahead-sx*side,yaw,tilt,1,bank,false);
+      }
       if (car.boost) draw(turbo,x,lift,z,yaw,tilt,1,bank,false);
       if (!reduced && wet && speed>2) draw(trail,x,y,z,yaw,tilt,Math.min(1,speed*.15),0,false);
       if (owner<0) {

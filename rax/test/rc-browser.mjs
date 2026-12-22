@@ -5,8 +5,9 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {createRaxServer} from '../server.mjs';
-import {STAGE,FOCUSED_BOWL} from '../world.mjs';
-import {tide, voyage,bowlSurface} from '../bowl-ship.mjs';
+import {STAGE,FOCUSED_BOWL,CFG} from '../world.mjs';
+import {tide, voyage} from '../bowl-ship.mjs';
+import {rcBed} from '../rc-cars.mjs';
 const clock=Date.now, shift=Math.round(1000*(58-tide(clock()/1000).age));
 Date.now=()=>clock()+shift;
 const gl=!!process.env.RAX_GL, phone=!!process.env.RAX_PHONE;
@@ -42,6 +43,8 @@ try {
   const m=app.rooms.get(STAGE).match;
   const id=await page.evaluate(()=>raxDebug().seat), seat=m.seats[id];
   const car=m.rc.cars[0];
+  assert.equal(m.rc.cars.length,2);
+  assert.equal(await page.evaluate(()=>raxDebug().rc.cars.length),2);
   // Read the actual 60 Hz simulation. A software GL frame can be longer
   // than an entire jump, even when the same inputs and poses are correct.
   let tookOff=false,powered=false;
@@ -58,9 +61,12 @@ try {
     }
     assert.fail(JSON.stringify({test:String(fn),car,driver:seat.player.rcDrive}));
   };
+  const stand=(x,z)=>{
+    assert.ok(voyage(m.now()/1000,true).wash.pool.dry);
+    Object.assign(seat.player,{x,z,y:rcBed(x,z)+CFG.eyeHeight,yaw:0,pitch:-12,skyEntry:false,vx:0,vy:0,vz:0,onGround:true,swimming:false});
+  };
   const place=async()=>{
-    const y=bowlSurface(voyage(m.now()/1000,true).wash,car.rx,car.rz)+.48;
-    Object.assign(seat.player,{x:car.rx,z:car.rz-1.12,y,yaw:0,pitch:-12,skyEntry:false,vx:0,vy:0,vz:0,onGround:false,swimming:true});
+    stand(car.rx,car.rz-1.12);
     await page.evaluate(()=>rax.look({yaw:0,pitch:-8}));
     await page.waitForFunction(()=>raxDebug().rc.near===0);
   };
@@ -98,8 +104,7 @@ try {
     await tap('drop');
     await page.waitForFunction(()=>raxDebug().rc.remote==null);
     assert.equal(car.owner,-1);
-    const y=bowlSurface(voyage(m.now()/1000,true).wash,1.8,-7.5)+.5;
-    Object.assign(seat.player,{x:1.8,z:-7.5,y,yaw:0,pitch:-8,skyEntry:false,vx:0,vy:0,vz:0,onGround:false,swimming:true});
+    stand(1.8,-7.5);
     await page.waitForFunction(()=>raxDebug().rc.near==null && raxDebug().player.x>1);
     await tap('build');
     await page.waitForFunction(()=>document.querySelector('#game').raxStats?.radial?.items?.includes('$berz'));
@@ -131,6 +136,19 @@ try {
     await page.keyboard.up('d');
     await page.keyboard.up('Shift');
     assert.ok(Math.hypot(car.x-start.x,car.z-start.z)>.3);
+    if (!gl) {
+      // Point out from the court. Throttle alone must carry the car up and
+      // back in, with the chase camera still following the same driver.
+      await until(()=>!car.air);
+      Object.assign(car,{x:0,y:0,z:-6,yaw:Math.PI,vx:0,vy:0,vz:-12});
+      await page.keyboard.down('w');
+      await until(()=>car.pipe && car.y>5);
+      await page.waitForFunction(()=>raxDebug().rc.cars[0].air);
+      await snap('lip');
+      await until(()=>!car.air && car.z>-12 && car.vz>0);
+      await page.keyboard.up('w');
+      assert.equal(seat.player.rcDrive,true);
+    }
     const back=async key=>{
       await page.keyboard.press(key);
       await page.waitForFunction(()=>!raxDebug().rc.driving && document.querySelector('#game').raxStats.rc?.focus===0);

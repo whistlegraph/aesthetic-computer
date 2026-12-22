@@ -4,6 +4,7 @@ import {CFG} from '../world.mjs';
 import {voyage,SEA_PERIOD} from '../bowl-ship.mjs';
 import {WALK} from '../bowl-walk.mjs';
 import {RAXBOWLPOLE} from '../raxbowlpole.mjs';
+import {makeRCView} from '../rc-view.mjs';
 import {RemoteRace,RC_COLORS,RC_GATES,driveCar,nearbyRemote,packCar,unpackCar,rcSurface,crossGate,rcBed} from '../rc-cars.mjs';
 const epoch=Date.UTC(2026,11,13)/1000;
 const sea=t=>voyage(epoch+t,true);
@@ -14,10 +15,13 @@ function driver() {
   const visit={player:p};
   return {race,c,p,visit};
 }
-test('eight distinct car / handset pairs with no competing grip, claimed atomically',()=>{
+test('two opposite car / handset pairs with no competing grip, claimed atomically',()=>{
   const {race,c,p,visit}=driver();
-  assert.equal(new Set(RC_COLORS.map(([name])=>name)).size,8);
-  assert.equal(new Set(RC_COLORS.map(([,rgb])=>rgb)).size,8);
+  assert.equal(race.snapshot().cars.length,2);
+  assert.equal(new Set(race.cars.map(c=>RC_COLORS[c.id][0])).size,2);
+  assert.equal(new Set(race.cars.map(c=>RC_COLORS[c.id][1])).size,2);
+  const second=race.cars[1];
+  assert.ok(Math.hypot(second.rx+c.rx,second.rz+c.rz)<.001);
   assert.equal(nearbyRemote(race.cars,p,course),c);
   for(const bad of [{x:35},{pole:{}},{skyEntry:true},{alive:false},{remote:0},{y:44},{seaTicks:1}]){
     assert.equal(nearbyRemote(race.cars,{...p,...bad},course),undefined);
@@ -27,6 +31,12 @@ test('eight distinct car / handset pairs with no competing grip, claimed atomica
   assert.ok(race.control(visit,'take',0,course));
   assert.equal(race.control(other,'take',0,course),false);
   assert.equal(race.control(other,'drive',0,course),false);
+  for (const who of [p,other.player]) Object.assign(who,{x:second.rx,z:second.rz});
+  assert.equal(race.control(visit,'take',1,course),false);
+  assert.ok(race.control(other,'take',1,course));
+  assert.deepEqual(race.cars.map(c=>c.owner),[0,1]);
+  assert.equal(nearbyRemote(race.cars,{...p,remote:null,seat:2},course),undefined);
+  assert.ok(race.control(other,'drop',1,course));
   assert.ok(race.control(visit,'drive',0,course));
   assert.ok(p.rcDrive);
   race.apply(visit,{fwd:1,right:.4,buttons:3,jumpPressed:true},0);
@@ -43,6 +53,77 @@ test('eight distinct car / handset pairs with no competing grip, claimed atomica
   assert.equal(c.owner,-1);
   assert.ok(Math.hypot(c.rx,c.rz)<WALK.railAt);
 });
+test('wheels follow the dry bank in both directions at surface speed',()=>{
+  const {c}=driver();
+  for (const sign of [-1,1]) {
+    Object.assign(c,{x:13.25,y:rcBed(13.25,0),z:0,yaw:sign*Math.PI/2,vx:sign*17,vz:0});
+    const {x,y,z}=c;
+    driveCar(c,{fwd:1},course);
+    assert.equal(c.air,false);
+    assert.equal(c.y,rcBed(c.x,c.z));
+    assert.ok(sign*(c.y-y)>.15);
+    const travel=Math.hypot(c.x-x,c.y-y,c.z-z);
+    assert.ok(Math.abs(travel-Math.hypot(c.vx,c.vz)/60)<.002);
+  }
+});
+
+test('the chassis and both axles lean together on an uphill and a traverse',()=>{
+  const {race,c}=driver();
+  const view=makeRCView();
+  Object.assign(c,{x:13,z:0,y:rcBed(13,0)});
+  for (const yaw of [Math.PI/2,0]) {
+    c.yaw=yaw;
+    const shown=view.prepare(race,course,{},1000*(2-yaw),false);
+    const poses=[];
+    view.drawFleet((mesh,x,y,z,a,pitch,scale,roll)=>poses.push({x,y,z,pitch,roll}),
+      shown,course,[],0,-1,false,false);
+    const [body,rear,front]=poses;
+    assert.ok(yaw ? body.pitch< -1 && front.y>rear.y : body.roll>1);
+    for (const axle of [rear,front]) {
+      assert.equal(axle.pitch,body.pitch);
+      assert.equal(axle.roll,body.roll);
+    }
+    assert.ok(Math.abs(Math.hypot(front.x-rear.x,front.y-rear.y,front.z-rear.z)-.686)<1e-6);
+  }
+});
+
+test('a fast approach launches, carries around the lip and lands facing downhill on both peers',()=>{
+  const {c,visit,race}=driver();
+  assert.ok(race.control(visit,'take',0,course));
+  Object.assign(c,{x:0,z:-6,y:0,yaw:Math.PI-.28,vz:-15,vx:4});
+  for (let i=0;i<90 && !c.air;i++) driveCar(c,{fwd:1},course);
+  assert.ok(c.pipe && c.vy>5);
+  const {x,z,pipe:{r}}=c;
+  const predicted=unpackCar(packCar(c),c.id);
+  let top=c.y;
+  for (let i=0;i<150 && c.air;i++) {
+    driveCar(c,{fwd:1},course);
+    driveCar(predicted,{fwd:1},course);
+    assert.ok(Math.abs(Math.hypot(c.x,c.z)-r)<1e-6);
+    assert.ok(Math.hypot(predicted.x-c.x,predicted.y-c.y,predicted.z-c.z)<.04);
+    top=Math.max(top,c.y);
+  }
+  assert.ok(top>WALK.y+1 && Math.hypot(c.x-x,c.z-z)>1);
+  assert.equal(c.air,false);
+  assert.equal(c.pipe,undefined);
+  assert.ok(c.x*c.vx+c.z*c.vz<0 && c.x*Math.sin(c.yaw)+c.z*Math.cos(c.yaw)<0);
+  for(let i=0;i<30;i++) driveCar(c,{fwd:1},course);
+  assert.ok(Math.hypot(c.x,c.z)<10.3 && !c.air);
+});
+
+test('a bank jump carries climbing speed and releases cleanly even if the driver drops the remote',()=>{
+  const {c,visit,race}=driver();
+  assert.ok(race.control(visit,'take',0,course));
+  Object.assign(c,{x:12,z:0,y:rcBed(12,0),yaw:Math.PI/2,vx:12,vz:0});
+  driveCar(c,{fwd:1,jumpPressed:true},course);
+  assert.ok(c.air && c.pipe && c.vy>10);
+  assert.ok(race.control(visit,'drop',0,course));
+  const copy=unpackCar(race.snapshot().cars[0],0);
+  assert.ok(copy.pipe && copy.owner===-1 && copy.next===-1 && !copy.laps && !copy.start);
+  for(let i=0;i<160 && copy.air;i++) driveCar(copy,null,course);
+  assert.ok(!copy.air && !copy.pipe && copy.vx<0);
+});
+
 test('a fast lap must cross six arches and finish in order, never backwards or outside',()=>{
   const {c}=driver();
   const through=(i,sign=1,r=9)=>{

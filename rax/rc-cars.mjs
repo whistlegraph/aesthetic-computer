@@ -7,7 +7,10 @@ import {WALK} from './bowl-walk.mjs';
 import {poleStop} from './raxbowlpole.mjs';
 
 const TAU=Math.PI*2, dt=1/60, R=.46, rail=WALK.railAt-R;
+const lip=WALK.inner*.965; // Same takeoff line as advanceBowl.
+const carCount=2;
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+// Older recordings can still contain all eight colours.
 export const RC_COLORS=Object.freeze([
   ['DeepPink',0xff1493], ['Gold',0xffd700], ['Aqua',0x00ffff], ['LimeGreen',0x32cd32],
   ['DarkOrange',0xff8c00], ['BlueViolet',0x8a2be2], ['Tomato',0xff6347], ['DodgerBlue',0x1e90ff],
@@ -36,7 +39,7 @@ export function nearbyRemote(cars,p,course) {
 }
 
 function park(id,course) {
-  const a=Math.PI+id*TAU/8, x=9*Math.sin(a), z=9*Math.cos(a);
+  const a=Math.PI+id*TAU/carCount, x=9*Math.sin(a), z=9*Math.cos(a);
   return {id,x,z,y:rcSurface(course,x,z),yaw:a-Math.PI/2,vx:0,vz:0,vy:0,wet:false,
     air:false,boost:false,charge:1,cool:0,owner:-1,rx:x*.47,rz:z*.47,
     next:-1,start:0,passed:0,laps:0,last:0,best:0};
@@ -50,22 +53,74 @@ function barrier(car) {
   car.vx-=nx*into; car.vz-=nz*into;
 }
 
-// World-space velocity preserves momentum across jumps, impacts, grip changes
-// and the moment water gives way to marble. A parked chassis brakes in place.
+// On marble vx/vz measure travel along the surface. Fit this tick's travel
+// to the actual conical bands, even when a fast car crosses several at once.
+function roll(car,bed) {
+  const {x,z,vx,vz}=car, dx=vx*dt, dz=vz*dt;
+  const rise=t=>rcBed(x+dx*t,z+dz*t)-bed;
+  if (!rise(1)) return 1;
+  const d2=dx*dx+dz*dz;
+  let lo=0,hi=1;
+  for(let i=0;i<10;i++) {
+    const t=(lo+hi)/2;
+    if (d2*t*t+rise(t)**2>d2) hi=t; else lo=t;
+  }
+  return (lo+hi)/2;
+}
+
+// As on a skateboard, speed across the lip becomes height. Speed along it
+// carries the car around the rim until it turns back down the same wall.
+function launch(car,r,pop,course) {
+  const distance=Math.hypot(car.x,car.z), nx=car.x/distance,nz=car.z/distance;
+  const out=car.vx*nx+car.vz*nz, along=car.vx*nz-car.vz*nx;
+  const up=out*Math.sin(Math.atan(bowlGrade(r)));
+  if (up<2 || Number.isFinite(bowlSurface(course.wash,nx*r,nz*r))) return false;
+  car.pipe={r,out,along,up:Math.min(18,up+pop)};
+  car.x=r*nx; car.z=r*nz;
+  car.y=rcBed(car.x,car.z);
+  car.vx=nz*along; car.vz=-nx*along;
+  car.vy=car.pipe.up;
+  car.air=true;
+  car.wet=false;
+  return true;
+}
+
+function flyRim(car,course,gravity) {
+  const {r,out,along,up}=car.pipe;
+  const a=Math.atan2(car.x,car.z)+along*dt/r, nx=Math.sin(a),nz=Math.cos(a);
+  car.x=nx*r; car.z=nz*r;
+  car.vx=nz*along; car.vz=-nx*along;
+  car.vy-=gravity*dt;
+  car.y+=car.vy*dt;
+  const base=rcSurface(course,car.x,car.z);
+  const target=a+Math.atan2(along,-out);
+  if (car.y>base) {
+    const delta=target-car.yaw;
+    car.yaw+=Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,gravity*dt/Math.max(.001,up+car.vy));
+    return;
+  }
+  car.y=base;
+  car.air=false;
+  car.wet=base>rcBed(car.x,car.z)+.035;
+  car.vy=0;
+  car.vx-=nx*out; car.vz-=nz*out;
+  car.yaw=target;
+  delete car.pipe;
+}
+
 export function driveCar(car,cmd,course) {
   const {x,z}=car, bed=rcBed(x,z), water=bowlSurface(course.wash,x,z);
   const level=Math.max(bed,water), wet=water>bed+.035;
-  const contact=car.y<=level+.075 && car.vy<1;
+  const contact=!car.air && car.y<=level+.075;
   const f=cmd?.fwd||0, steer=cmd?.right||0;
   const speed=Math.hypot(car.vx,car.vz), g=deckFeel(course,x,z);
-  if (contact && cmd?.jumpPressed && !car.cool) {
-    car.vy=6.65;
-    car.cool=36;
-  }
-  car.cool=Math.max(0,car.cool-1);
+  const fall=19*Math.max(.42,g.y);
+  const jump=contact && cmd?.jumpPressed && !car.cool;
+  car.cool=jump?35:Math.max(0,car.cool-1);
   // A held trigger needs a short recharge after it empties the battery.
-  car.boost=!!(cmd?.buttons&2) && car.charge>(car.boost ? .012 : .18);
+  car.boost=!car.pipe && !!(cmd?.buttons&2) && car.charge>(car.boost ? .012 : .18);
   car.charge=clamp(car.charge+dt*(car.boost?-.54:.15),0,1);
+  if (car.pipe) return flyRim(car,course,fall);
   const reversing=car.vx*Math.sin(car.yaw)+car.vz*Math.cos(car.yaw)<-1;
   const turn=(contact?2.92:1.78)*(1-.37*Math.min(1,speed/16));
   car.yaw=(car.yaw-dt*turn*steer*(reversing?-1:1)+TAU)%TAU;
@@ -77,23 +132,31 @@ export function driveCar(car,cmd,course) {
   const drag=contact ? (!cmd?12:f || car.boost ? 1.24 : 2.5) : .21;
   const gravity=wet && contact ? 1.75 : 17;
   const r=Math.hypot(x,z);
-  const bank=!wet && contact && r ? Math.min(1,bowlGrade(r))*16/r : 0;
+  const grade=!wet && contact ? bowlGrade(r) : 0;
+  const bank=grade ? fall*grade/Math.hypot(1,grade)/r : 0;
   car.vx+=dt*(thrust*sx-slip*sz*grip+g.x*gravity-bank*x-drag*(car.vx-(drift?.x||0)));
   car.vz+=dt*(thrust*sz+slip*sx*grip+g.z*gravity-bank*z-drag*(car.vz-(drift?.z||0)));
   if (!cmd && contact && speed<.28) car.vx=car.vz=0;
   const cap=Math.min(1,24/(Math.hypot(car.vx,car.vz)||1));
   car.vx*=cap; car.vz*=cap;
-  car.x+=car.vx*dt; car.z+=car.vz*dt;
+  if (jump) {
+    if (grade && launch(car,r,6.65,course)) return;
+    car.vy=6.65;
+  }
+  const rolling=contact && !jump && !wet;
+  const step=rolling ? roll(car,bed) : 1;
+  car.x+=car.vx*dt*step; car.z+=car.vz*dt*step;
   poleStop({x,z},car,R,car.y);
   barrier(car);
   const base=rcSurface(course,car.x,car.z);
-  car.vy-=dt*19*Math.max(.42,g.y);
+  if (rolling && r<lip && Math.hypot(car.x,car.z)>=lip && launch(car,lip,0,course)) return;
+  car.vy-=dt*fall;
   car.y+=car.vy*dt;
-  if (car.y<=base || (contact && car.vy<0 && base>=level-.16)) {
+  if (car.y<=base || rolling || (contact && !jump && base>=level-.16)) {
     car.y=base;
     car.vy=0;
   }
-  car.air=car.y>base+.08;
+  car.air=car.y>base;
   car.wet=!car.air && base>rcBed(car.x,car.z)+.035;
 }
 
@@ -132,7 +195,7 @@ export function crossGate(car,x,z,tick) {
 
 export class RemoteRace {
   constructor(course) {
-    this.cars=RC_COLORS.map((_,id)=>park(id,course));
+    this.cars=Array.from({length:carCount},(_,id)=>park(id,course));
     this.owners=new Map();
     this.times=new Map();
   }
@@ -210,11 +273,14 @@ export class RemoteRace {
 const cm=v=>Math.round(100*v);
 export function packCar(c) {
   return [cm(c.x),cm(c.y),cm(c.z),Math.round(c.yaw*1000),cm(c.vx),cm(c.vy),cm(c.vz),cm(c.charge),
-    (c.air?1:0)|(c.wet?2:0)|(c.boost?4:0),c.owner,cm(c.rx),cm(c.rz),c.cool,
-    ...(c.owner>=0?[c.next,c.start,c.passed,c.laps,c.last,c.best]:[])];
+    (c.air?1:0)|(c.wet?2:0)|(c.boost?4:0)|(c.pipe?8:0),c.owner,cm(c.rx),cm(c.rz),c.cool,
+    // Keep the lap slots in place if the remote is dropped during flight.
+    ...(c.owner>=0 || c.pipe?[c.next,c.start,c.passed,c.laps,c.last,c.best]:[]),
+    ...(c.pipe?[cm(c.pipe.r),cm(c.pipe.out),cm(c.pipe.along),cm(c.pipe.up)]:[])];
 }
 export function unpackCar(a,id) {
   return {id,x:a[0]/100,y:a[1]/100,z:a[2]/100,yaw:a[3]/1000,vx:a[4]/100,vy:a[5]/100,vz:a[6]/100,
     charge:a[7]/100,air:!!(a[8]&1),wet:!!(a[8]&2),boost:!!(a[8]&4),owner:a[9],rx:a[10]/100,rz:a[11]/100,
-    cool:a[12],next:a[13]??-1,start:a[14]||0,passed:a[15]||0,laps:a[16]||0,last:a[17]||0,best:a[18]||0};
+    cool:a[12],next:a[13]??-1,start:a[14]||0,passed:a[15]||0,laps:a[16]||0,last:a[17]||0,best:a[18]||0,
+    ...(a[8]&8 && {pipe:{r:a[19]/100,out:a[20]/100,along:a[21]/100,up:a[22]/100}})};
 }
