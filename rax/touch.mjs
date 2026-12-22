@@ -23,7 +23,7 @@ export function playButtons({ body, skate, held, shot, ride, fencing, launcher, 
   ] : [];
   if (body && remote==='driving') return [caps[0],B('boost','ShiftLeft','Shift',0xff9078),B('back','KeyB','b',0x8be2ff)];
   if (body && remote==='held') return [...caps,B('drive','KeyF','f',0x8be2ff),B('drop','KeyX','x',0xc7b2ff)];
-  if (body && remote==='near') return [...caps,B('take','KeyX','x',0x8be2ff),action('talk',0x9be7a0,'talk')];
+  if (body && remote==='near') return [...caps,action('take',0x8be2ff,'rc-take'),action('talk',0x9be7a0,'talk')];
   if (body && build && !ride && !face) return [...caps,B('build','KeyY','y',0x8be2ff),action('talk',0x9be7a0,'talk')];
   if (skate) caps.push(action('ollie', 0xffb764, 'ollie'));
   if (fencing === 'fight') caps.push(B('strike', 'KeyF', 'f', 0xff9dcb));

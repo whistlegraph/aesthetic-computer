@@ -8,10 +8,12 @@ import {createRaxServer} from '../server.mjs';
 import {STAGE,FOCUSED_BOWL,CFG} from '../world.mjs';
 import {tide, voyage} from '../bowl-ship.mjs';
 import {rcBed} from '../rc-cars.mjs';
-const clock=Date.now, shift=Math.round(1000*(58-tide(clock()/1000).age));
+const open=process.env.RAX_BOWL_MODE==='open';
+const clock=Date.now, shift=Math.round(1000*(90-tide(clock()/1000).age));
 Date.now=()=>clock()+shift;
 const gl=!!process.env.RAX_GL, phone=!!process.env.RAX_PHONE;
-const app=createRaxServer({guests:true,keeper:'host',defaultBowlMode:FOCUSED_BOWL,listHandles:async()=>[],
+const guest=open && !phone;
+const app=createRaxServer({guests:false,guestPlay:true,keeper:'host',defaultBowlMode:open?'open':FOCUSED_BOWL,listHandles:async()=>[],
   verifyIdentity:async handle=>({handle,sub:'test:'+handle}),resolveHandleColors:async()=>null});
 let browser,page;
 const capture=process.env.ART_CAPTURE;
@@ -21,30 +23,55 @@ try {
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
   const base='http://127.0.0.1:'+app.server.address().port;
-  browser=await chromium.launch({args:gl?['--enable-unsafe-swiftshader','--use-angle=swiftshader']:['--disable-webgl']});
+  const channel=process.env.RAX_CHROME_CHANNEL || undefined;
+  const args=!gl ? ['--disable-webgl'] : channel && process.platform==='linux'
+    ? ['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist']
+    : ['--enable-unsafe-swiftshader','--use-angle=swiftshader'];
+  browser=await chromium.launch({channel,args});
   page=await browser.newPage({isMobile:phone,hasTouch:phone,viewport:phone?{width:390,height:844}:gl?{width:560,height:350}:{width:920,height:550}});
   const errors=[];
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
   page.on('console',e=>{if(e.type()==='error' && !e.text().includes('Failed to load resource')) {
     errors.push(e.text().slice(0,450)); console.error(errors.at(-1));
   }});
-  await page.addInitScript(()=>{
-    window.acTOKEN='rose';
+  await page.addInitScript(guest=>{
+    if (!guest) window.acTOKEN='rose';
     window.RTCPeerConnection=undefined;
     window.pad={id:'Standard Gamepad',index:0,connected:true,mapping:'standard',axes:[0,0,0,0],
       buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
     window.padOn=false;
     Object.defineProperty(navigator,'getGamepads',{value:()=>window.padOn?[window.pad]:[]});
-  });
+  },guest);
   page.setDefaultTimeout(gl?60000:10000);
   await page.route('**/*',r=>r.request().url().startsWith(base) ? r.continue() : r.abort());
-  await page.goto(base+'/?debug&grain=0&lens=0'+(gl?'&gl=1&pixel=4&fovea=0':''));
+  await page.goto(base+'/~rc?debug&grain=0&lens=0'+(gl?'&gl=1&pixel=4&fovea=0':''));
   await page.waitForFunction(()=>window.raxDebug?.().seat>=0 && raxDebug().player && raxDebug().rc);
+  await page.evaluate(()=>document.querySelector('#game').setAttribute('data-inspect-hud',''));
   const m=app.rooms.get(STAGE).match;
   const id=await page.evaluate(()=>raxDebug().seat), seat=m.seats[id];
-  const car=m.rc.cars[0];
-  assert.equal(m.rc.cars.length,2);
-  assert.equal(await page.evaluate(()=>raxDebug().rc.cars.length),2);
+  assert.equal(m.rc.cars.length,1);
+  assert.equal(await page.evaluate(()=>raxDebug().rc.cars.length),1);
+  assert.equal(!!seat.trial,guest);
+  // The address walks from the normal spawn without claiming a remote,
+  // switching bowl modes or replacing the player's seat.
+  await page.waitForFunction(()=>raxDebug().rc.near!=null && !raxDebug().walkingToPoint);
+  await page.waitForTimeout(500);
+  assert.equal(m.focusedBowl,!open);
+  assert.equal(seat.player.remote,undefined);
+  assert.match(await page.locator('#game').getAttribute('aria-label'),/RC remote nearby/);
+  assert.ok(await page.evaluate(()=>rax.state().nearby.some(o=>o.id==='rc-remote-'+raxDebug().rc.near)));
+  const car=m.rc.cars[await page.evaluate(()=>raxDebug().rc.near)];
+  const checkChase=async()=>{
+    await page.waitForFunction(()=>document.querySelector('#game').raxStats.rc?.chase);
+    assert.equal(seat.player.rcDrive,true);
+    assert.match(await page.locator('#game').getAttribute('aria-label'),/RC car/);
+    const regions=await page.evaluate(()=>document.querySelector('#game').raxStats.hudRegions);
+    const readout=regions.filter(r=>r.id==='rc-speed' || r.id==='rc-controls');
+    assert.equal(readout.length,phone?1:2);
+    for (const other of regions.filter(r=>['trial-handle','portrait','handle','connection'].includes(r.id)))
+      for (const r of readout) assert.ok(r.x>=other.x+other.w || r.x+r.w<=other.x ||
+        r.y>=other.y+other.h || r.y+r.h<=other.y,r.id+' overlaps '+other.id);
+  };
   // Read the actual 60 Hz simulation. A software GL frame can be longer
   // than an entire jump, even when the same inputs and poses are correct.
   let tookOff=false,powered=false;
@@ -62,13 +89,13 @@ try {
     assert.fail(JSON.stringify({test:String(fn),car,driver:seat.player.rcDrive}));
   };
   const stand=(x,z)=>{
-    assert.ok(voyage(m.now()/1000,true).wash.pool.dry);
+    if (!open) assert.ok(voyage(m.now()/1000,true).wash.pool.dry);
     Object.assign(seat.player,{x,z,y:rcBed(x,z)+CFG.eyeHeight,yaw:0,pitch:-12,skyEntry:false,vx:0,vy:0,vz:0,onGround:true,swimming:false});
   };
   const place=async()=>{
     stand(car.rx,car.rz-1.12);
     await page.evaluate(()=>rax.look({yaw:0,pitch:-8}));
-    await page.waitForFunction(()=>raxDebug().rc.near===0);
+    await page.waitForFunction(n=>raxDebug().rc.near===n,car.id);
   };
   if (phone) {
     const cdp=await page.context().newCDPSession(page);
@@ -83,7 +110,6 @@ try {
       await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     };
     await page.touchscreen.tap(78,220);
-    await place();
     await page.waitForTimeout(350);
     console.log('touch',await page.evaluate(()=>raxDebug().touchButtons.map(b=>b.name)));
     await snap('phone-found');
@@ -92,8 +118,7 @@ try {
     assert.equal(car.owner,id);
     await snap('phone-hand');
     await tap('drive');
-    await page.waitForFunction(()=>document.querySelector('#game').raxStats.rc?.chase);
-    assert.equal(seat.player.rcDrive,true);
+    await checkChase();
     await snap('phone-race');
     await tap('boost',500);
     await until(()=>powered);
@@ -113,29 +138,26 @@ try {
     await page.waitForFunction(()=>rax.state().nearby.some(s=>s.name.includes('$berz')));
     console.log('touch buttons, driving and KidLisp in portrait passed');
   } else {
-    await place();
     if (!gl) await snap('found');
     await page.keyboard.press('KeyX');
     await page.waitForFunction(()=>document.querySelector('#game').raxStats?.rc?.feed>=2);
     assert.equal(car.owner,id);
     await snap('screen');
     await page.keyboard.press('KeyF');
-    await page.waitForFunction(()=>document.querySelector('#game').raxStats.rc?.chase);
-    assert.equal(seat.player.rcDrive,true);
+    await checkChase();
     await snap('chase');
     const start={x:car.x,z:car.z};
     await page.keyboard.down('w');
     await page.keyboard.down('d');
     await page.keyboard.down('Shift');
-    await until(()=>powered);
+    await until(()=>powered && Math.hypot(car.x-start.x,car.z-start.z)>.3);
     await page.keyboard.press('Space');
     await until(()=>tookOff);
-    if(!gl) await page.waitForFunction(()=>raxDebug().rc.cars[0].air);
+    if(!gl) await page.waitForFunction(n=>raxDebug().rc.cars[n].air,car.id);
     if (!gl) await snap('jump');
     await page.keyboard.up('w');
     await page.keyboard.up('d');
     await page.keyboard.up('Shift');
-    assert.ok(Math.hypot(car.x-start.x,car.z-start.z)>.3);
     if (!gl) {
       // Point out from the court. Throttle alone must carry the car up and
       // back in, with the chase camera still following the same driver.
@@ -152,7 +174,7 @@ try {
     const back=async key=>{
       await page.keyboard.press(key);
       await page.waitForFunction(()=>!raxDebug().rc.driving && document.querySelector('#game').raxStats.rc?.focus===0);
-      assert.equal(seat.player.remote,0);
+      assert.equal(seat.player.remote,car.id);
       assert.ok(await page.evaluate(()=>raxDebug().sheetOpen));
     };
     await back('KeyB');
@@ -168,7 +190,7 @@ try {
       assert.equal(car.owner,-1);
       await place();
       await page.keyboard.press('KeyY');
-      await page.waitForFunction(()=>raxDebug().rc.remote===0);
+      await page.waitForFunction(n=>raxDebug().rc.remote===n,car.id);
       assert.ok(!(await page.evaluate(()=>document.querySelector('#game').raxStats.radial)));
       await page.evaluate(()=>{window.padOn=true;});
       const button=async n=>{

@@ -1105,8 +1105,7 @@ export class Match {
   setFocusedBowl(on) {
     if (this.focusedBowl === on) return;
     this.focusedBowl = on;
-    if (this.rc) for (const seat of this.seats) if (seat) this.rc.release(seat,true);
-    this.rc=on && this.slab?.ship ? new RemoteRace(voyage(this.now()/1000,true)) : null;
+    this.#clearRace();
     this.bowlTurn++;
     this.#occupied = false;
     if (!on) {
@@ -1116,6 +1115,7 @@ export class Match {
       }
       this.lockBowlMat(false);
       this.stageChanged?.();
+      this.syncBowl();
       return;
     }
     this.bowlBall?.reset();
@@ -1142,10 +1142,18 @@ export class Match {
       p.wrist = this.hasWrist(p.seat);
     }
   }
+  // Racing is free play. A stone takes the whole court immediately, even
+  // while a second player is still on the way to the rack.
+  #clearRace() {
+    if (!this.rc) return;
+    for (const seat of this.rc.owners.keys()) this.rc.release(seat,true);
+    this.rc=null;
+  }
   remoteControl(seat,action,id,turn) {
-    if (!this.rc || !this.focusedBowl || turn!==this.bowlTurn || !Number.isInteger(id) ||
-        this.held(seat) || !this.seats[seat]) return false;
-    return this.rc.control(this.seats[seat],action,id,voyage(this.now()/1000,true));
+    const s=this.seats[seat];
+    if (!s || this.syncBowl() || !this.rc || turn!==this.bowlTurn || !Number.isInteger(id) ||
+        s.grab || this.held(seat)) return false;
+    return this.rc.control(s,action,id,voyage(this.now()/1000,this.focusedBowl));
   }
   // The live games own the court. A lone saber reserves the rack for a
   // second player. Results, saved scores and flower retries are not games.
@@ -1169,6 +1177,8 @@ export class Match {
     const active = this.bowlScheme;
     if (this.#occupied && !active) this.bowlTurn++;
     this.#occupied = !!active;
+    if (active || this.competitive || !this.slab?.ship || this.stageScheme!=='practice') this.#clearRace();
+    else this.rc ??= new RemoteRace(voyage(this.now()/1000,this.focusedBowl));
     return active;
   }
   pressStone(stone, seat, turn) {
@@ -1184,6 +1194,7 @@ export class Match {
       : stone === 'soccer' && this.bowlBall?.open(this.seats[seat].player);
     if (!started) return false;
     this.onAction?.(active ? 'join' : 'start', {seat, detail:stone});
+    this.#clearRace();
     this.headsResult = null;
     if (this.duel.result) this.duel.reset();
     this.#occupied = true;
@@ -1257,6 +1268,7 @@ export class Match {
       this.openingWaveAt = this.tick + SCHEME_LEAD;
     }
     this.stageChanged?.();
+    if (this.slab?.ship) this.syncBowl();
     if (mode === 'practice' || mode === TRAINING) {
       this.seats.forEach((s, seat) => { if (s) this.parkBowlBoard(seat); });
       this.parkBikes();
@@ -1510,7 +1522,7 @@ export class Match {
     return true;
   }
   useItem(s, c) {
-    if (this.focusedBowl) return;
+    if (this.focusedBowl || s.player.remote!=null) return;
     const p = s.player,
       it = this.held(p.seat);
     if (this.duel.holders.includes(p.seat)) return this.duel.use(this,p,c);
@@ -2485,7 +2497,7 @@ export class Match {
       if (!it.fuseAt && !it.spent && (raised || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.wearer === -1;
-          if (this.trialGuest(q.seat)) continue;
+          if (this.trialGuest(q.seat) || q.remote!=null) continue;
           // A dropped wrist can land inside its owner's reach. Step away before reclaiming it.
           if (it.kind === 'wrist' && it.droppedBy === q.seat) {
             if (Math.hypot(q.x-it.x, q.z-it.z) < 1.5) continue;
@@ -2912,6 +2924,17 @@ export class Match {
       )
         continue;
       if (commandActive(c)) active = true;
+      if (c.rcDrive) {
+        // Bind a packet to the car and turn that received it. Even a
+        // rejected packet consumes its sequence without moving the body.
+        const {seq,fwd,right,buttons,jumpPressed}=c;
+        // The original focused client omitted the turn on steering only.
+        const sameTurn = raw.bowlTurn===this.bowlTurn || (this.focusedBowl && raw.bowlTurn===undefined);
+        const driving = this.rc && s.player.rcDrive && sameTurn;
+        s.queue.push({seq,rcDrive:true,...(driving && {fwd,right,buttons,jumpPressed,
+          remote:s.player.remote,bowlTurn:this.bowlTurn})});
+        continue;
+      }
       // Check both on arrival and when consumed. A queued command must
       // never become valid by guessing the next turn before a rematch.
       if (this.competitive) {
@@ -2925,7 +2948,7 @@ export class Match {
         // Both movement transports enter here. Keep only locomotion,
         // camera and jumping (including the obby's ledge grip).
         const {seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed}=c;
-        s.queue.push({seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed,...(this.rc && c.rcDrive && {rcDrive:true})});
+        s.queue.push({seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed});
         if (s.trial && (c.use || c.bike || c.stageScheme || c.chalk || c.drop)) this.handleNeeded?.(seat);
       } else if (this.focusedBowl || (!this.competitive && this.stageScheme &&
           raw.bowlTurn !== undefined && raw.bowlTurn !== this.bowlTurn)) {
@@ -3080,7 +3103,12 @@ export class Match {
       // when the movement budget replays several commands before it can look.
       s.ballSteps = commands.length > 1 ? [] : null;
       for (let c of commands) {
-        if (c?.rcDrive && p.rcDrive) this.rc?.apply(s,c,this.tick);
+        if (c?.rcDrive) {
+          if (p.rcDrive && c.remote===p.remote && c.bowlTurn===this.bowlTurn) this.rc?.apply(s,c,this.tick);
+          // A delayed jump or boost belongs to the car, even after the
+          // controller has been put down or another game has started.
+          c={seq:c.seq,yaw:p.yaw,pitch:p.pitch,fwd:0,right:0,buttons:0};
+        }
         if (c && this.competitive && !this.focusedBowl && c.bowlTurn !== this.bowlTurn) {
           const {seq, yaw, pitch, fwd, right} = c;
           c = {seq, yaw, pitch, fwd, right, buttons:0};
@@ -3099,8 +3127,8 @@ export class Match {
         // 🛵 On foot, get on a free ride. Riding, leave it to move on its own.
         let takeSkim;
         const dueling = this.duel.holders.includes(p.seat);
-        if (dueling && input.bike) input = {...input,bike:false};
-        if (!s.trial && course && p.swimming && !p.boat && p.alive && !dueling) {
+        if ((dueling || p.remote!=null) && input.bike) input = {...input,bike:false};
+        if (!s.trial && course && p.swimming && !p.boat && p.alive && !dueling && p.remote==null) {
           const nearby = it => (input.bike || s.skimCooldown?.id !== it.id) &&
             Math.abs(p.y-it.y)<.9 && Math.hypot(p.x-it.x,p.z-it.z)<.85;
           takeSkim = this.looseSkims.find(nearby) || (this.skim && nearby(this.skim) ? this.skim : null);
@@ -3318,7 +3346,10 @@ export class Match {
       )
         shots.push(s);
     }
-    if (course && this.rc) this.rc.step(this.seats,this.tick,course,this.onLap);
+    if (course && this.rc) {
+      if (this.bowlScheme || this.competitive) this.#clearRace();
+      else this.rc.step(this.seats,this.tick,course,this.onLap);
+    }
     this.duel.step(this);
     this.obby?.step(this);
     if (this.obby?.summitAt === this.tick) {

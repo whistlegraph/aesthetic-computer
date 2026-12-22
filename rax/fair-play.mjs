@@ -56,7 +56,8 @@ export class FairPlay {
     // A flying lap is a time trial. The route and clock belong to the
     // server. A handover drops the controller and invalidates the lap.
     room.match.onLap=(seat,ticks)=>{
-      if (!this.official || this.room.guests || this.room.production || !room.match.focusedBowl) return;
+      if (!this.official || this.room.guests || this.room.production || !room.match.rc ||
+          room.match.bowlScheme || !room.match.seats[seat]?.player.rcDrive) return;
       const member=signedPlayer(room,seat);
       if (member) this.scores.recordLap(rejoinKey(member),member.handle,ticks);
     };

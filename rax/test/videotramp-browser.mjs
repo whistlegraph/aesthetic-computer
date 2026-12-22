@@ -55,28 +55,28 @@ try {
     await page.keyboard.type(text);
     await page.keyboard.press('Enter');
   };
-  const first = await playing('berz');
-  await command('/tramp $bop');
-  await playing('bop');
+  const first = await playing('bop');
+  await command('/tramp $berz');
+  await playing('berz');
   await command('/tramp $pie');
-  assert.equal(await page.evaluate(() => raxDebug().tramp.code), 'bop');
+  assert.equal(await page.evaluate(() => raxDebug().tramp.code), 'berz');
   await command('/tramp roz');
   await playing('roz');
-  await command('/tramp berz');
-  await page.waitForFunction(n => raxDebug().tramp.code === 'berz' && raxDebug().tramp.frames > n, first.frames, {timeout:55000});
+  await command('/tramp bop');
+  await page.waitForFunction(n => raxDebug().tramp.code === 'bop' && raxDebug().tramp.frames > n, first.frames, {timeout:55000});
   await page.emulateMedia({ reducedMotion:'reduce' });
   await page.waitForFunction(() => {
     const { tramp } = raxDebug();
-    return tramp.name === '$berz:still:128' && tramp.layer >= 0;
+    return tramp.name === '$bop:still:128' && tramp.layer >= 0;
   }, null, {timeout:55000});
   const still = await page.evaluate(() => raxDebug().tramp.frames);
   await page.waitForTimeout(600);
   assert.equal(await page.evaluate(() => raxDebug().tramp.frames), still);
   await page.emulateMedia({ reducedMotion:'no-preference' });
-  await playing('berz');
+  await playing('bop');
   assert.deepEqual(sent, []);
   assert.deepEqual(errors, []);
-  console.log('Opened $berz, switched to $bop and $roz, then resumed $berz. No chat or store requests.');
+  console.log('Opened $bop, switched to $berz and $roz, then resumed $bop. No chat or store requests.');
 } finally {
   await browser?.close();
   await app.close();

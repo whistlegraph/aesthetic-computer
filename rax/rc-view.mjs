@@ -80,39 +80,46 @@ function handset({box},color,id) {
   for (let j=0;j<id+1;j++) box((j-id/2)*.033,-.104,-.061,.021,.024,.02,white);
 }
 
-function arch({box,quad},lit) {
-  const c=lit?0xffec50:0xb2eff8, w=RC_GATES[0].width/2;
-  // Local -Z is the direction through an arch.
-  for (const s of [-1,1]) {
-    box(s*w,.59,0,.07,2.46,.083,ink);
-    box(s*w,1.37,0,.087,.83,.11,c);
-    box(s*w,.08,0,.34,.16,.39,ink);
-    box(s*w,.18,0,.28,.064,.35,c);
-    for (let j=0;j<4;j++) box(s*w,.32+j*.17,0,.095,.076,.11,j%2?ink:white);
-    quad([s*w,1.47,0],[s*(w-.46),1.66,0],[s*(w-.48),1.73,0],[s*w,1.82,0],c);
-  }
-  if (!lit) return;
-  box(0,1.82,0,w*2+.06,.044,.068,c);
+const gateHeight=1.82, gold=0xffec50;
+function gatePost({box,quad},lit) {
+  const c=lit?gold:0xb2eff8;
+  box(0,gateHeight/2,0,.07,gateHeight,.083,ink);
+  box(0,1.37,0,.087,.83,.11,c);
+  box(0,.08,0,.34,.16,.39,ink);
+  box(0,.18,0,.28,.064,.35,c);
+  for (let j=0;j<4;j++) box(0,.32+j*.17,0,.095,.076,.11,j%2?ink:white);
+  quad([0,1.47,0],[.46,1.66,0],[.48,1.73,0],[0,gateHeight,0],c);
+}
+function crossbar({box}) {
+  box(0,0,0,RC_GATES[0].width+.06,.044,.068,gold);
   for (let j=-5;j<=5;j++) for(let i=0;i<2;i++)
-    box(.124*j,1.88+i*.113,0,.124,.113,.062,(j+i)%2?white:ink);
-  // Bright floating chevrons show travel direction from either bank.
+    box(.124*j,.06+i*.113,0,.124,.113,.062,(j+i)%2?white:ink);
+}
+function chevrons({quad}) {
+  // Local -Z is the direction through an arch.
   for (let j=0;j<2;j++) for (let s of [-1,1])
-    quad([0,.06,.58+j*.43],[s*.56,.06,.92+j*.43],[s*.56,.06,1.1+j*.43],[0,.06,.76+j*.43],c);
+    quad([0,.06,.58+j*.43],[s*.56,.06,.92+j*.43],[s*.56,.06,1.1+j*.43],[0,.06,.76+j*.43],gold);
 }
 
 export function makeRCView() {
-  const models=RC_COLORS.map(([,color],id)=>({
-    body:model(mesh=>chassis(mesh,color,id)),
-    remote:model(mesh=>handset(mesh,color,id)),
-    base:model(({box})=>{
-      box(0,.065,0,.66,.13,.29,rubber);
-      box(0,.133,0,.597,.048,.24,color);
-    })
-  }));
+  // Only older recordings need the other liveries.
+  const models=[];
+  function kitFor(id) {
+    const [,color]=RC_COLORS[id];
+    return models[id] ??= {
+      body:model(mesh=>chassis(mesh,color,id)),
+      remote:model(mesh=>handset(mesh,color,id)),
+      base:model(({box})=>{
+        box(0,.065,0,.66,.13,.29,rubber);
+        box(0,.133,0,.597,.048,.24,color);
+      })
+    };
+  }
   // Tread and spokes repeat every two facets. Spin in axle space before
   // applying the same pitch and roll as the body, including on a sidehill.
   const axles=Array.from({length:12},(_,i)=>model(mesh=>tyres(mesh,i*TAU/60)));
-  const gates=[false,true].map(lit=>model(mesh=>arch(mesh,lit)));
+  const posts=[false,true].map(lit=>model(mesh=>gatePost(mesh,lit)));
+  const bar=model(crossbar), arrows=model(chevrons);
   const trail=model(({quad})=>{
     for(const s of [-1,1]) for(let i=0;i<5;i++){
       const d=.34+i*.21, x=s*(.24+d*.34);
@@ -131,7 +138,7 @@ export function makeRCView() {
   function prepare(rc,course,me,now,reduced) {
     const dt=clamp((now-(last||now))/1000,0,.2);
     last=now;
-    if (!rc || !course?.wash.pool) { shown.length=0; heldId=null; focus=0; return null; }
+    if (!rc || !course?.wash) { shown.length=0; heldId=null; focus=0; return null; }
     const id=rc.mine?.id;
     if (id!==heldId) { focus=0; heldId=id; }
     focus=reduced?Number(rc.driving):clamp(focus+dt*(rc.driving?2.35:-3.8),0,1);
@@ -152,13 +159,13 @@ export function makeRCView() {
       const level=rcSurface(course,car.x,car.z);
       car.y=car.air ? Math.max(car.y,level) : level;
     }
-    const mine=shown[id], near=nearbyRemote(shown,me,course);
-    return {...rc,cars:shown,near,mine,focus:t,shot:mine?chaseCamera(mine,course):null};
+    const mine=shown[id], near=rc.canTake ? nearbyRemote(shown,me,course) : null;
+    return {...rc,cars:shown,near,mine,mast:!!course.wash.pool,focus:t,shot:mine?chaseCamera(mine,course):null};
   }
   function drawFleet(draw,race,course,players,now,seat,third,reduced) {
     const {mine,cars,near}=race;
     for (const car of cars) {
-      const {x,y,z,yaw,id,air,vy,wet,spin,speed,owner}=car, kit=models[id];
+      const {x,y,z,yaw,id,air,vy,wet,spin,speed,owner}=car, kit=kitFor(id);
       const sx=Math.sin(yaw), sz=Math.cos(yaw);
       const r=Math.hypot(x,z), grade=!wet && !air && r ? bowlGrade(r)/r : 0;
       const tilt=car.pipe ? -Math.atan2(vy,Math.hypot(car.pipe.along,car.pipe.out/Math.hypot(1,bowlGrade(car.pipe.r))))
@@ -179,10 +186,12 @@ export function makeRCView() {
       if (car.boost) draw(turbo,x,lift,z,yaw,tilt,1,bank,false);
       if (!reduced && wet && speed>2) draw(trail,x,y,z,yaw,tilt,Math.min(1,speed*.15),0,false);
       if (owner<0) {
-        const {rx,rz}=car, angle=Math.atan2(rx,rz)+Math.PI;
+        const {rx,rz}=car, viewer=near===car && players[seat];
+        const angle=viewer ? Math.atan2(rx-viewer.x,rz-viewer.z) : Math.atan2(rx,rz)+Math.PI;
         const h=rcHandset(course,rx,rz), bob=reduced?0:.035*Math.sin(now*.003+id);
+        const pitch=viewer ? clamp(Math.atan2(viewer.y-h,Math.hypot(rx-viewer.x,rz-viewer.z)),.2,1) : .20;
         draw(kit.base,rx,h-.35,rz,angle,0,1,0,false);
-        draw(kit.remote,rx,h+bob,rz,angle,.20,near===car?1.11:1,0,false);
+        draw(kit.remote,rx,h+bob,rz,angle,pitch,viewer?1.11:1,0,false);
       } else if (owner!==seat || third) {
         const p=players[owner];
         if (p?.alive) {
@@ -191,11 +200,19 @@ export function makeRCView() {
         }
       }
     }
-    // Low paired floats leave the swim lane clear. Only a driver's next
-    // checkpoint lights up full width. The first crossing starts the clock.
+    // The outer post sits up the bank on dry laps. On a wave either
+    // post can be higher. Tilt only the crossbar between their tops.
     for (const [i,g] of RC_GATES.entries()) {
       const lit=!!mine && (mine.next<0 ? inFrontOf(mine,g) : mine.next===i);
-      draw(gates[+lit],g.x,rcSurface(course,g.x,g.z),g.z,g.yaw,0,1,0,false);
+      const {x,z,yaw,width,ux,uz}=g, dx=ux*width/2, dz=uz*width/2;
+      const outer=rcSurface(course,x+dx,z+dz), inner=rcSurface(course,x-dx,z-dz);
+      draw(posts[+lit],x+dx,outer,z+dz,yaw,0,1,0,false);
+      draw(posts[+lit],x-dx,inner,z-dz,yaw+Math.PI,0,1,0,false);
+      if (lit) {
+        const rise=inner-outer;
+        draw(bar,x,(outer+inner)/2+gateHeight,z,yaw,0,Math.hypot(width,rise)/width,Math.atan2(rise,width),false);
+        draw(arrows,x,rcSurface(course,x,z),z,yaw,0,1,0,false);
+      }
     }
   }
   return {prepare,drawFleet};
@@ -210,9 +227,9 @@ export function rcHint(race,p,input) {
   if (!race || !p?.alive) return null;
   const pad=input==='pad', touch=input==='touch';
   if (p.pole) return pad?'[LS] climb + spin   [A] launch':touch?'swipe to climb and spin':'{W}{S} climb  {A}{D} spin  {space} launch';
-  if (canGrabPole(p)) return pad?'[A] grab mast':touch?'jump to grab mast':'{space} grab mast';
+  if (race.mast && canGrabPole(p)) return pad?'[A] grab mast':touch?'jump to grab mast':'{space} grab mast';
   if (race.mine) return null;
-  if (race.near) return (pad?'[X]':touch?'tap':'{X}')+' take '+RC_COLORS[race.near.id][0]+' remote';
+  if (race.near) return (pad?'[Y]':touch?'tap':'{Y}')+' take RC remote';
   return null;
 }
 
@@ -263,8 +280,8 @@ export function remoteFace(race,W,H,stretch,now,reduced,touch=false) {
   return {face,quad,aspect:w/h};
 }
 
-export function rcHud(race,W,H,input,unit,playerName) {
-  const c=race.mine, [name,color]=RC_COLORS[c.id], pad=input==='pad', touch=input==='touch';
+export function rcHud(race,W,H,input,unit,playerName,pack) {
+  const c=race.mine, [,color]=RC_COLORS[c.id], name='RC car', pad=input==='pad', touch=input==='touch';
   const stat=!!(race.driving && race.focus>.92);
   const pace=(race.tick-c.start)/60;
   const next=c.next<0?'pass a gate':c.last && pace<2 ? 'lap '+time(c.last) : (c.passed+1)+'/6  '+time(race.tick-c.start);
@@ -276,22 +293,32 @@ export function rcHud(race,W,H,input,unit,playerName) {
   const text=stat?speed+'  '+next:
     name.length+controls.length+2<=cols ? name+(touch?'':'  '+controls) : controls || name;
   const keys=touch?null:pad?'LS steer  A jump  RT boost  B back':'WASD  space jump  shift boost  B back';
-  const first=keys?.length>cols ? pad?'A hop  RT boost  B back':'space  shift  B back' : keys;
+  // Leave the corners clear for the driver's portrait and score.
+  const first=keys?.length>cols*2/3 ? pad?'A hop  RT boost  B back':'space  shift  B back' : keys;
   const recent=c.laps && pace<2;
   const second=stat && (record ? record.slice(0,Math.max(3,cols-11))+'  '+time(race.record[1]) : first);
   const pixelY=y=>H/2-Math.round(H/2-y);
   const screen=handsetLayout(W,H,touch);
-  const y=pixelY(stat?H/2-18*k:screen.y+screen.width*.42+14*k);
+  // The guest invitation and connection notices also occupy the top edge.
+  const width=str=>(str.length*6+6)*k;
+  const stacked=touch && second;
+  const at=stat && pack?.reserve('rc-speed','tc',Math.max(width(text),stacked?width(second):0),
+    (stacked?31:15)*k,15*k);
+  const bottom=H-(H/k<110?19:32)*k;
+  const foot=second && !touch && pack?.reserve('rc-controls','bc',width(second),12*k,bottom);
+  const x=at ? at.x+at.w/2-W/2 : 0;
+  const y=pixelY(stat?H/2-(at?.y??15*k)-3*k:screen.y+screen.width*.42+14*k);
   return model(({rect,text:label})=>{
-    const plate=(str,y,col)=>{
-      const w=(str.length*6+6)*k;
-      rect(-w/2,y-9*k,.000004,w,12*k,ink);
-      label(str,(W%2===k%2)?0:.5,y,0,k,col);
+    const plate=(str,x,y,col)=>{
+      const w=width(str);
+      rect(-x-w/2,y-9*k,.000004,w,12*k,ink);
+      label(str,x+((W%2===k%2)?0:.5),y,0,k,col);
     };
-    plate(text,y,recent?0xffeb51:white);
-    if(second) plate(second,pixelY(touch ? y-16*k : -H/2+(H/k<110?16:29)*k),0xcef9ff);
-    const w=(text.length*6+6)*k;
-    rect(-w/2,y-12*k,.000004,w,2*k,rubber);
-    rect(w/2-w*c.charge,y-12*k,.000002,w*c.charge,2*k,c.boost?white:color);
+    plate(text,x,y,recent?0xffeb51:white);
+    if (stacked) plate(second,x,pixelY(y-16*k),0xcef9ff);
+    else if (second) plate(second,foot ? foot.x+foot.w/2-W/2 : 0,pixelY(H/2-(foot?.y??bottom)-3*k),0xcef9ff);
+    const w=width(text);
+    rect(-x-w/2,y-12*k,.000004,w,2*k,rubber);
+    rect(-x+w/2-w*c.charge,y-12*k,.000002,w*c.charge,2*k,c.boost?white:color);
   });
 }

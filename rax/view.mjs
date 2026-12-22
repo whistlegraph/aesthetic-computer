@@ -4967,7 +4967,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     frameDt = Math.max(0, (camNow - (camAt || camNow)) / 1000);
     camDt = Math.min(.1, frameDt); camAt = camNow;
     rcDrawing=false;
-    race=rcView.prepare(focusedBowl ? rc : null,course,me,camNow,!!reducedMotion?.matches);
+    race=rcView.prepare(rc,course,me,camNow,!!reducedMotion?.matches);
     remoteVisible=race?.mine && me?.alive && !xr && !camera && !replaying && !docked && !blueprint;
     chase=remoteVisible && race.focus===1;
     if (chase) third=true;
@@ -9188,7 +9188,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           !returnToKeys && !chalkMode && !crib && !screenCursor && !held.context?.panel && !wallCode && !building) {
         // 🏃 (The triple jump's standing tip, 'run, jump each landing', is no longer always there: a run on the ground opens it for RUN_TIP_MS, three times a visit and not twice in twenty seconds, after the first line has gone. The tricks that answer what the body is doing now stay as they are.)
         if (Math.hypot(me.vx || 0, me.vz || 0) > 2 && me.onGround !== false && runTips < 3 && now - runTipAt > 20000 && seatedAt !== null && now - seatedAt > INTRO_MS) { runTipAt = now; runTips++; }
-        const hints = focusedBowl ? [] : trickHints(me, input, touch?.scheme, lockedOn, besideWall(me), !!PROFILES[padLayoutShown()]).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
+        const hints = focusedBowl || race?.mine ? [] : trickHints(me, input, touch?.scheme, lockedOn, besideWall(me), !!PROFILES[padLayoutShown()]).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
         if (focusedBowl && race && !race.mine && !race.near && !me.pole && !me.skyEntry &&
             !me.seaTicks && input!=='touch' && seatedAt!=null && now-seatedAt<16000)
           hints.push((input==='pad' ? '[Y]' : '{Y}')+' build');
@@ -13808,7 +13808,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.overlay(rcHud(race,W,H,input,hud.unit,id=>{
           const m=members.find(member=>member.seat===id);
           return m?.handle ? '@'+m.handle.slice(0,14) : 'P'+(id+1);
-        }),W,H);
+        },hudPack),W,H);
     }
     // 🔮 Raxball's glass over the bowl, laid over the court and whoever is under it.
     const programme = domeDisplay.show(raxball,soccer);

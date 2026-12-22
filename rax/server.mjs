@@ -2428,7 +2428,7 @@ const courtMessages = new Set([
   'input','movement-open','movement-answer','movement-backup','shapes-kept','shapes-lost',
   'scores','say','court-report','court-standings','linger','rise',...bowlCommands.keys(),
 ]);
-// Public guests can move, use the Whistlegraph stone, and browse the shop.
+// Public guests can move, drive the RC car, use the Whistlegraph stone and browse the shop.
 // Keep transport, recovery, identity and pairing working on the same wire.
 // New game actions need an explicit decision here before trials can use them.
 const trialPlace = place => place === STAGE || place === GIB_ROOM;
@@ -3948,10 +3948,10 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
           const rows = scores.standings(id, game ? 3 : 1);
           return rows.length ? [games[id] + ' ' + rows.map(([name,n]) => name + ' ' + n).join(', ')] : [];
         });
-        if (room.match.focusedBowl) {
+        if (room.match.rc) {
           const laps=scores.fastest().map(([handle,ticks])=>handle+' '+(ticks/HZ).toFixed(2)+'s');
           if (laps.length) leaders.unshift('RC '+laps.join(', '));
-          else if (!leaders.length) return reply('Pass all six gates and cross your first one again to set a lap');
+          else if (!leaders.length && room.match.focusedBowl) return reply('Pass all six gates and cross your first one again to set a lap');
         }
         return reply(leaders.join(' · ') || 'No verified wins yet');
       }

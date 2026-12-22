@@ -108,7 +108,7 @@ test('a bounce shades the rubber and carries its studs down while both rails sta
 });
 
 test('the videotramp is the cloth alone, wearing a running piece centred on the mat, inside a frame made without a cloth', () => {
-  assert.deepEqual(parseName(VIDEOTRAMP), {kind:'kidlisp', ref:'berz', still:false, size:128});
+  assert.deepEqual(parseName(VIDEOTRAMP), {kind:'kidlisp', ref:'bop', still:false, size:128});
   const piece=77, cloth=mat.half-.09, rest=videotramp([],piece), skin=skinOf(rest);
   assert.equal(videotramp([],piece),rest);
   let middle=false;

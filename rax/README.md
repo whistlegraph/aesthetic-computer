@@ -48,20 +48,25 @@ drone training, the Jungle and Fungushead entrances, No Paint, the jukebox
 and the pool radio. Both Obby routes close. Focus also removes torches,
 wings, boards and weapons and pauses the trampoline, video, instruments,
 painting and bops. Reopening brings back the activities with a fresh turn.
-The open trampoline starts on `$berz`. Use `/tramp $roz` to switch your own view.
+The open trampoline starts on `$bop`. Use `/tramp $roz` to switch your own view.
+
+**RC racing**. Everyone in Origin shares one car and one remote in either
+bowl mode. Enter [rax rc](https://aesthetic.computer/rax~rc) to walk to the
+remote. Guests can drive too. The car returns when the court clears.
+
+Tap Y to take the remote. X also works if you wear no gear. Press F or RT
+to drive. On touch, tap Take and then Drive. Steer and accelerate with WASD
+or the left stick, jump with Space or A and boost with Shift or RT. Carry
+speed up the dry wall to launch off the lip. Pass all six gates in order
+and cross your starting gate again to finish a lap. Signed-in best times
+appear in `/standings`. B, Backspace or Escape returns to your body.
+X puts the remote down for the next driver.
 
 In focus a breaker fills the basin behind glass every 199 seconds. The pool
 is full at 12 seconds, starts down the drain at 42 and is gone at 58. The
 bowl then stays dry until the next breaker. The ship still heels once, empty.
 People can swim, talk, spectate and use the following controls.
 
-- **RC racing**. Two cars share the bowl, one per driver. Take a handset
-  with X or Y. Fire to drive, use WASD or the left stick to steer and
-  accelerate, Jump to hop and Shift or RT to boost. Carry speed up the dry
-  wall to launch off the lip and land back on the bank. Pass six
-  gates in sequence and cross the starting gate again. Signed-in best laps
-  appear in `/standings`. B, Backspace or Escape returns to the handset.
-  X puts it down for the next driver.
 - **Raxbowlpole**. Jump beside the mast. Climb with W/S, spin with A/D
   and jump off. A full turn unlocks a sideflip. Duck to drop.
 - **Build**. With empty hands, tap Y away from a vehicle or remote.
@@ -288,9 +293,9 @@ Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs
 
 The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)
 
-The open bowl’s videotramp starts on `$berz`, flashing black and white lines.
+The open bowl’s videotramp starts on `$bop`, with colour trails on purple.
 Reduced motion shows a still. Press T and enter `/tramp $roz` for the spiral,
-`/tramp $bop` for trails on purple, or `/tramp $berz` to return. The choice
+`/tramp $berz` for flashing black and white lines, or `/tramp $bop` to return. The choice
 stays in this tab until you change it or reload. Each piece resumes where
 you left it. Focus, the pool cover and Raxball hide the mat.
 

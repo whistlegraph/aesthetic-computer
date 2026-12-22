@@ -950,27 +950,44 @@ test('one hand per remote across players, back, drop, disconnect and live mode c
   await until(()=>car.owner===a.seat);
   const open=await get('/raxbowl/mode',{method:'POST',headers:{authorization:'Bearer host'},body:JSON.stringify({mode:'open'})});
   assert.equal(open.status,200);
-  assert.equal(m.rc,null);
+  assert.equal(car.owner,-1);
   assert.equal(seat.player.remote,undefined);
-  assert.equal(m.snapshot().rc,undefined);
+  assert.equal(m.snapshot().rc.cars.length,1);
+  const fresh=m.rc.cars[0];
+  assert.notEqual(fresh,car);
+  Object.assign(seat.player,{...here,x:fresh.rx,z:fresh.rz,y:CFG.eyeHeight,swimming:false,onGround:true});
+  control(a,'take');
+  await step();
+  assert.equal(fresh.owner,-1,'late focused press cannot take an open bowl remote');
+  control(a,'take',{bowlTurn:m.bowlTurn});
+  await until(()=>fresh.owner===a.seat);
+  control(a,'drive',{bowlTurn:m.bowlTurn});
+  await until(()=>seat.player.rcDrive);
+  const focus=await get('/raxbowl/mode',{method:'POST',headers:{authorization:'Bearer host'},body:JSON.stringify({mode:'focused-bowl'})});
+  assert.equal(focus.status,200);
+  assert.equal(fresh.owner,-1);
+  assert.equal(seat.player.remote,undefined);
+  assert.equal(seat.player.rcDrive,undefined);
+  assert.equal(m.snapshot().rc.cars.length,1);
 });
 
-test('a completed official RC time trial survives a restart, keeps wins and appears in /standings',async t=>{
-  const {app,enter,stateDir}=await listen(t,{persist:true,defaultBowlMode:'focused-bowl'});
+for (const mode of ['open','focused-bowl']) test(`an official ${mode} RC lap survives a restart, keeps wins and appears in /standings`,async t=>{
+  const {app,enter,stateDir}=await listen(t,{persist:true,defaultBowlMode:mode});
   const ws=await enter('rose'), room=app.rooms.get(STAGE), m=room.match;
   const p=m.seats[ws.seat], car=m.rc.cars[0];
   const {voyage}=await import('../bowl-ship.mjs');
   m.now=()=>dry()+90_000;
   const owner=rejoinKey(room.sessions.get([...room.clients.keys()][0]));
   assert.equal(room.fairPlay.official,true);
-  const y=(await import('../rc-cars.mjs')).rcSurface(voyage(m.now()/1000,true),car.rx,car.rz);
-  Object.assign(p.player,{x:car.rx,z:car.rz,y:y+.4,skyEntry:false,swimming:true,onGround:false});
+  const focused=mode==='focused-bowl';
+  const y=(await import('../rc-cars.mjs')).rcSurface(voyage(m.now()/1000,focused),car.rx,car.rz);
+  Object.assign(p.player,{x:car.rx,z:car.rz,y:y+(focused ? .4 : CFG.eyeHeight),skyEntry:false,swimming:focused,onGround:!focused});
   for(const action of ['take','drive']) assert.ok(m.remoteControl(ws.seat,action,0,m.bowlTurn));
   for(let i=1;i<1200 && !car.laps;i++) {
     const target=Math.atan2(car.x,car.z)-Math.PI/2-.33+.3*(9-Math.hypot(car.x,car.z));
     const turn=Math.atan2(Math.sin(car.yaw-target),Math.cos(car.yaw-target));
     m.rc.apply(p,{fwd:.66,right:Math.max(-1,Math.min(1,2.65*turn))},i);
-    m.rc.step(m.seats,i,voyage(m.now()/1000+i/60,true),m.onLap);
+    m.rc.step(m.seats,i,voyage(m.now()/1000+i/60,focused),m.onLap);
   }
   assert.equal(car.laps,1);
   assert.deepEqual(app.scores.fastest(),[['@rose',car.last]]);

@@ -18,7 +18,9 @@ try {
   await app.ready;
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
-  browser=await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,args:['--enable-unsafe-swiftshader']});
+  const channel=process.env.RAX_CHROME_CHANNEL || undefined;
+  browser=await chromium.launch({channel,args:channel && process.platform==='linux'
+    ? ['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist'] : ['--enable-unsafe-swiftshader']});
   const page=await browser.newPage({viewport:{width:640,height:400}});
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -29,7 +31,7 @@ try {
   const seat=await page.evaluate(()=>window.raxDebug().seat);
   const match=app.rooms.get(STAGE).match;
   assert.equal(match.wristMode,'pickup');
-  match.now=()=>0;
+  match.now=()=>Date.UTC(2026,11,13,0,1,30);
   await page.mouse.click(320,200);
   const first=async()=>{
     await page.waitForTimeout(450);
@@ -79,11 +81,19 @@ try {
   await wait(()=>window.raxDebug().wristOpen);
   await page.keyboard.press('Tab');
   await wait(()=>!window.raxDebug().wristOpen);
+  // Stand beside a remote. Y takes it without switching view. X drops
+  // the remote first, then the wrist even with that remote still in reach.
+  const car=match.rc.cars[0];
+  Object.assign(match.seats[seat].player,{x:car.rx*1.2,z:car.rz*1.2,vx:0,vz:0});
+  await wait(()=>raxDebug().rc?.near===0);
   for (const key of ['KeyV','KeyY']) {
     await page.keyboard.press(key);
     await page.waitForTimeout(400);
     assert.equal(await page.evaluate(()=>raxDebug().third),false);
   }
+  await wait(()=>raxDebug().rc?.remote===0);
+  await page.keyboard.press('KeyX');
+  await wait(()=>raxDebug().rc?.near===0 && raxDebug().wristEquipped);
   await scrollCamera(page);
   await wait(()=>raxDebug().third && raxDebug().deviceProgress>.9);
   await scrollCamera(page, false);

@@ -1,14 +1,13 @@
-// RC cars, their handsets and a clockwise flying lap around the mast.
+// One shared RC car, its handset and a clockwise flying lap around the bowl.
 // The server runs one step per room tick, regardless of packet rate. The same
 // step runs on the driver's screen between authoritative snapshots.
 import {bowlHeight, bowlGrade} from './skate-bowl.mjs';
-import {bowlSurface, deckFeel, poolCurrent} from './bowl-ship.mjs';
+import {deckWaterLevel, deckFeel, poolCurrent} from './bowl-ship.mjs';
 import {WALK} from './bowl-walk.mjs';
 import {poleStop} from './raxbowlpole.mjs';
 
 const TAU=Math.PI*2, dt=1/60, R=.46, rail=WALK.railAt-R;
 const lip=WALK.inner*.965; // Same takeoff line as advanceBowl.
-const carCount=2;
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 // Older recordings can still contain all eight colours.
 export const RC_COLORS=Object.freeze([
@@ -17,30 +16,29 @@ export const RC_COLORS=Object.freeze([
 ]);
 export const RC_GATES=Array.from({length:6},(_,i)=>{
   const a=.1-i*TAU/6, x=Math.sin(a), z=Math.cos(a);
-  return {x:x*9,z:z*9,ux:x,uz:z,yaw:a,width:6.4};
+  // The arch spans the radius. Its local -Z points clockwise (-uz, ux).
+  return {x:x*9,z:z*9,ux:x,uz:z,yaw:a+Math.PI/2,width:6.4};
 });
 export const rcBed=(x,z)=>Math.hypot(x,z)>=WALK.inner ? WALK.y : bowlHeight(x,z,WALK.inner);
-export const rcSurface=(course,x,z)=>Math.max(rcBed(x,z),bowlSurface(course.wash,x,z));
+export const rcSurface=(course,x,z)=>Math.max(rcBed(x,z),deckWaterLevel(course,x,z));
 export const rcHandset=(course,x,z)=>rcSurface(course,x,z)+.35;
 
+function canHoldRemote(p) {
+  return p?.alive && !p.pole && !p.seaTicks && !p.skyEntry && !p.bike && !p.boat &&
+    !p.frozen && !p.midlife && !p.bell && !p.balloon && !p.obbyGrip;
+}
 export function nearbyRemote(cars,p,course) {
-  if (!p?.alive || p.remote!=null || p.pole || p.seaTicks || p.skyEntry || p.bike || p.boat ||
-      p.frozen || p.midlife || !course?.wash?.pool) return;
-  let best, distance=1.95;
-  for (const car of cars || []) {
-    if (car.owner>=0) continue;
-    const {rx,rz}=car, d=Math.hypot(p.x-rx,p.z-rz);
-    if (d<=distance && Math.abs(p.y-rcHandset(course,rx,rz))<1.9) {
-      best=car;
-      distance=d;
-    }
-  }
-  return best;
+  if (!canHoldRemote(p) || p.remote!=null || !course?.wash) return;
+  const car=cars?.[0];
+  if (!car || car.owner>=0) return;
+  const {rx,rz}=car;
+  if (Math.hypot(p.x-rx,p.z-rz)<=1.95 && Math.abs(p.y-rcHandset(course,rx,rz))<1.9) return car;
 }
 
-function park(id,course) {
-  const a=Math.PI+id*TAU/carCount, x=9*Math.sin(a), z=9*Math.cos(a);
-  return {id,x,z,y:rcSurface(course,x,z),yaw:a-Math.PI/2,vx:0,vz:0,vy:0,wet:false,
+function park(course) {
+  // Keep the remote between arrival spots in the open bowl.
+  const a=Math.PI+(course.wash.pool?0:Math.PI/8), x=9*Math.sin(a), z=9*Math.cos(a);
+  return {id:0,x,z,y:rcSurface(course,x,z),yaw:a-Math.PI/2,vx:0,vz:0,vy:0,wet:false,
     air:false,boost:false,charge:1,cool:0,owner:-1,rx:x*.47,rz:z*.47,
     next:-1,start:0,passed:0,laps:0,last:0,best:0};
 }
@@ -74,7 +72,7 @@ function launch(car,r,pop,course) {
   const distance=Math.hypot(car.x,car.z), nx=car.x/distance,nz=car.z/distance;
   const out=car.vx*nx+car.vz*nz, along=car.vx*nz-car.vz*nx;
   const up=out*Math.sin(Math.atan(bowlGrade(r)));
-  if (up<2 || Number.isFinite(bowlSurface(course.wash,nx*r,nz*r))) return false;
+  if (up<2 || Number.isFinite(deckWaterLevel(course,nx*r,nz*r))) return false;
   car.pipe={r,out,along,up:Math.min(18,up+pop)};
   car.x=r*nx; car.z=r*nz;
   car.y=rcBed(car.x,car.z);
@@ -109,7 +107,7 @@ function flyRim(car,course,gravity) {
 }
 
 export function driveCar(car,cmd,course) {
-  const {x,z}=car, bed=rcBed(x,z), water=bowlSurface(course.wash,x,z);
+  const {x,z}=car, bed=rcBed(x,z), water=deckWaterLevel(course,x,z);
   const level=Math.max(bed,water), wet=water>bed+.035;
   const contact=!car.air && car.y<=level+.075;
   const f=cmd?.fwd||0, steer=cmd?.right||0;
@@ -146,7 +144,7 @@ export function driveCar(car,cmd,course) {
   const rolling=contact && !jump && !wet;
   const step=rolling ? roll(car,bed) : 1;
   car.x+=car.vx*dt*step; car.z+=car.vz*dt*step;
-  poleStop({x,z},car,R,car.y);
+  if (course.wash.pool) poleStop({x,z},car,R,car.y);
   barrier(car);
   const base=rcSurface(course,car.x,car.z);
   if (rolling && r<lip && Math.hypot(car.x,car.z)>=lip && launch(car,lip,0,course)) return;
@@ -158,17 +156,6 @@ export function driveCar(car,cmd,course) {
   }
   car.air=car.y>base;
   car.wet=!car.air && base>rcBed(car.x,car.z)+.035;
-}
-
-function collide(a,b) {
-  if (Math.abs(a.y-b.y)>.57) return;
-  const x=b.x-a.x,z=b.z-a.z,d=Math.hypot(x,z);
-  if (d>=R*2) return;
-  const nx=d?x/d:1,nz=d?z/d:0, push=(R*2-d)*.5;
-  const impulse=.81*Math.max(0,(a.vx-b.vx)*nx+(a.vz-b.vz)*nz);
-  a.x-=nx*push; a.z-=nz*push; b.x+=nx*push; b.z+=nz*push;
-  a.vx-=nx*impulse; a.vz-=nz*impulse; b.vx+=nx*impulse; b.vz+=nz*impulse;
-  barrier(a); barrier(b);
 }
 
 // A car can start at any arch. It must cross all six in sequence and then
@@ -195,13 +182,13 @@ export function crossGate(car,x,z,tick) {
 
 export class RemoteRace {
   constructor(course) {
-    this.cars=Array.from({length:carCount},(_,id)=>park(id,course));
+    this.cars=[park(course)];
     this.owners=new Map();
     this.times=new Map();
   }
   control(seat,action,id,course) {
     const p=seat?.player;
-    if (!p || !course?.wash?.pool) return false;
+    if (!p || !course?.wash) return false;
     const car=this.owners.get(seat);
     if (action==='take') {
       const near=nearbyRemote(this.cars,p,course);
@@ -214,7 +201,7 @@ export class RemoteRace {
     }
     if (!car || id!==p.remote || car.id!==id) return false;
     if (action==='drop') this.release(seat);
-    else if (action==='drive' && p.alive && !p.rcDrive && !p.pole && !p.seaTicks) p.rcDrive=true;
+    else if (action==='drive' && !p.rcDrive && canHoldRemote(p)) p.rcDrive=true;
     else if (action==='back') delete p.rcDrive;
     else return false;
     car.input=null;
@@ -244,8 +231,7 @@ export class RemoteRace {
   step(seats,tick,course,onLap) {
     for (const [seat,car] of this.owners) {
       const p=seat.player, left=seats[car.owner]!==seat;
-      if (left || !p.alive || p.seaTicks || p.remote!==car.id || p.midlife || p.skyEntry || p.pole)
-        this.release(seat,left);
+      if (left || !canHoldRemote(p) || p.remote!==car.id) this.release(seat,left);
     }
     for (const car of this.cars) {
       const seat=seats[car.owner], active=seat?.player.rcDrive;
@@ -259,7 +245,6 @@ export class RemoteRace {
         onLap?.(car.owner,car.last);
       }
     }
-    for (let i=1;i<this.cars.length;i++) for (let j=0;j<i;j++) collide(this.cars[i],this.cars[j]);
   }
   snapshot() {
     let record;

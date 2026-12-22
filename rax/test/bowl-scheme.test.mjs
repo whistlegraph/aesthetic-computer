@@ -7,7 +7,10 @@ import { WebSocket } from 'ws';
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { Match } = await import('../match.mjs');
-const { STAGE, STAGE_HALF, CFG, roofBoxes, PROTOCOL, SCHEME_IDLE, HZ } = await import('../world.mjs');
+const { STAGE, STAGE_HALF, CFG, roofBoxes, spawn, PROTOCOL, SCHEME_IDLE, HZ } = await import('../world.mjs');
+const { MovementInput } = await import('../movement-input.mjs');
+const { voyage } = await import('../bowl-ship.mjs');
+const { nearbyRemote, rcSurface } = await import('../rc-cars.mjs');
 const { playingScheme } = await import('../scheme-handoff.mjs');
 const { createRaxServer } = await import('../server.mjs');
 const { createBowlSoccer, SERVE } = await import('../bowl-soccer.mjs');
@@ -66,6 +69,85 @@ function* orders(keys) {
   if (!keys.length) yield [];
   for (const a of keys) for (const rest of orders(keys.filter(x => x !== a))) yield [a, ...rest];
 }
+
+function drive(m,seat) {
+  const car=m.rc.cars[0], course=voyage(m.now()/1000,m.focusedBowl);
+  Object.assign(m.seats[seat].player,{x:car.rx,z:car.rz,skyEntry:false,
+    y:rcSurface(course,car.rx,car.rz)+(m.focusedBowl ? .48 : CFG.eyeHeight)});
+  assert.ok(m.remoteControl(seat,'take',0,m.bowlTurn));
+  assert.ok(m.remoteControl(seat,'drive',0,m.bowlTurn));
+  return car;
+}
+const throttle=(seq,bowlTurn)=>({seq,bowlTurn,rcDrive:true,fwd:1,right:0,yaw:0,pitch:0,buttons:3,jumpPressed:true});
+
+test('the open RC handset leaves all sixteen arrivals clear for other actions',()=>{
+  const m=court(), course=voyage(m.now()/1000);
+  assert.equal(m.snapshot().rc.cars.length,1);
+  for(let seat=0;seat<16;seat++) {
+    const p=spawn(seat,1,STAGE_HALF);
+    assert.ok(p.alive);
+    assert.equal(nearbyRemote(m.rc.cars,p,course),undefined);
+  }
+});
+
+test('guest RC input respects turn changes on both transports',()=>{
+  for (const focused of [false,true]) for (const fast of [false,true]) {
+    const m=court(), seat=m.join(), input=new MovementInput();
+    m.setFocusedBowl(focused);
+    m.seats[seat].trial=true;
+    const car=drive(m,seat), turn=m.bowlTurn;
+    input.receive(m,seat,1,[throttle(1,turn+1)],fast);
+    m.step();
+    assert.equal(car.charge,1);
+    assert.equal(car.cool,0);
+    input.receive(m,seat,1,[throttle(2,turn)],fast);
+    m.step();
+    assert.ok(car.boost && car.air);
+    assert.equal(m.seats[seat].last.buttons,0);
+    assert.equal(m.seats[seat].last.fwd,0);
+  }
+});
+
+test('a delayed RC packet cannot cross a mode switch while waiting for a missing sequence',()=>{
+  const m=court(), seat=m.join(), input=new MovementInput();
+  drive(m,seat);
+  input.receive(m,seat,1,[throttle(2,m.bowlTurn+1)],true);
+  m.setFocusedBowl(true);
+  const car=drive(m,seat);
+  input.receive(m,seat,1,[{...throttle(1,m.bowlTurn),fwd:0,buttons:0}],true);
+  m.step();
+  m.step();
+  assert.equal(m.seats[seat].ack,2);
+  assert.equal(car.charge,1);
+  assert.equal(car.cool,0);
+  // A focused client from before the open race can still steer on this turn.
+  input.receive(m,seat,1,[throttle(3,undefined)],true);
+  m.step();
+  assert.ok(car.boost && car.air);
+});
+
+test('each stone clears the RC driver and queued jumps, then returns the car on a fresh turn',()=>{
+  for (const game of games) {
+    const m=court(), seat=m.join(), driver=m.seats[seat], turn=m.bowlTurn;
+    const car=drive(m,seat);
+    m.input(seat,[throttle(1,turn)]);
+    assert.ok(m.pressStone(game,games.indexOf(game),turn),game);
+    assert.equal(driver.player.remote,undefined);
+    assert.equal(driver.player.rcDrive,undefined);
+    assert.equal(car.owner,-1);
+    assert.equal(m.snapshot().rc,undefined);
+    assert.equal(m.remoteControl(seat,'take',0,turn),false);
+    m.step();
+    assert.equal(driver.last.buttons,0);
+    assert.equal(driver.last.fwd,0);
+    m.bowlBall.reset();
+    m.setStageScheme('practice',null,true);
+    assert.equal(m.snapshot().rc.cars.length,1);
+    assert.equal(m.bowlTurn,turn+1);
+    assert.equal(m.remoteControl(seat,'take',0,turn),false);
+    drive(m,seat);
+  }
+});
 
 test('all 720 same-tick orders admit exactly the first eligible game, including duplicate requests', () => {
   let tried = 0;

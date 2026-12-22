@@ -23,7 +23,7 @@ test('the live scores match their KidLisp originals and have AC addresses', asyn
     }
     assert.equal(trampAddress('tramp:' + code), code);
   }
-  assert.equal(trampAddress('tramp'), 'berz');
+  assert.equal(trampAddress('tramp'), 'bop');
   for (const bad of ['trampoline', 'tramp:pie', 'tramp:bop:64', 'tramp:constructor', 'tramp:__proto__']) {
     assert.equal(trampAddress(bad), null);
   }
@@ -40,7 +40,7 @@ test('changing one view holds its last image while loading and never revives a s
   assert.equal(mat.command('try /tramp $bop'), null);
   assert.equal(mat.command('/trampoline'), null);
   assert.match(mat.command(' /TRAMP   $BERZ '), /\$berz/);
-  assert.equal(other.code, 'berz');
+  assert.equal(other.code, 'bop');
   assert.deepEqual(hints, [], 'selection alone neither loads nor steps a covered mat');
   assert.equal(mat.resolve(7), null);
   resident.add(berz);
@@ -59,14 +59,14 @@ test('changing one view holds its last image while loading and never revives a s
   }
   resident.delete(bop);
   assert.equal(mat.resolve(2), null, 'an evicted picture does not reuse a stale layer');
-  assert.equal(other.resolve(1), berz);
+  assert.equal(other.resolve(1), null);
   assert.match(mat.command('/tramp $roz'), /\$roz/);
   assert.equal(mat.resolve(1), roz);
-  assert.equal(other.code, 'berz');
+  assert.equal(other.code, 'bop');
 });
 
-test('reduced motion replaces the flashing mat with a still and never falls back to the live picture', () => {
-  const live = keyOf('$berz:128'), still = keyOf('$berz:still:128');
+test('reduced motion replaces the moving mat with a still and never falls back to the live picture', () => {
+  const live = keyOf('$bop:128'), still = keyOf('$bop:still:128');
   const resident = new Set([live]);
   const mat = createVideotramp({hint() {}, resolve: k => resident.has(k) ? 0 : -1});
   assert.equal(mat.resolve(1), live);

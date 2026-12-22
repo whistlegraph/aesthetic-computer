@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {CFG} from '../world.mjs';
-import {voyage,SEA_PERIOD} from '../bowl-ship.mjs';
+import {voyage,SEA_PERIOD,deckWaterLevel} from '../bowl-ship.mjs';
 import {WALK} from '../bowl-walk.mjs';
 import {RAXBOWLPOLE} from '../raxbowlpole.mjs';
 import {makeRCView} from '../rc-view.mjs';
-import {RemoteRace,RC_COLORS,RC_GATES,driveCar,nearbyRemote,packCar,unpackCar,rcSurface,crossGate,rcBed} from '../rc-cars.mjs';
+import {RemoteRace,RC_GATES,driveCar,nearbyRemote,packCar,unpackCar,rcBed,rcSurface,crossGate} from '../rc-cars.mjs';
 const epoch=Date.UTC(2026,11,13)/1000;
 const sea=t=>voyage(epoch+t,true);
 const course=sea(90);
@@ -15,15 +15,12 @@ function driver() {
   const visit={player:p};
   return {race,c,p,visit};
 }
-test('two opposite car / handset pairs with no competing grip, claimed atomically',()=>{
+test('one shared car and remote can only be claimed by one player at a time',()=>{
   const {race,c,p,visit}=driver();
-  assert.equal(race.snapshot().cars.length,2);
-  assert.equal(new Set(race.cars.map(c=>RC_COLORS[c.id][0])).size,2);
-  assert.equal(new Set(race.cars.map(c=>RC_COLORS[c.id][1])).size,2);
-  const second=race.cars[1];
-  assert.ok(Math.hypot(second.rx+c.rx,second.rz+c.rz)<.001);
+  assert.equal(race.snapshot().cars.length,1);
   assert.equal(nearbyRemote(race.cars,p,course),c);
-  for(const bad of [{x:35},{pole:{}},{skyEntry:true},{alive:false},{remote:0},{y:44},{seaTicks:1}]){
+  for(const bad of [{x:35},{pole:{}},{skyEntry:true},{alive:false},{remote:0},{y:44},{seaTicks:1},
+      {bike:true},{boat:true},{frozen:true},{bell:true},{balloon:true},{obbyGrip:true}]){
     assert.equal(nearbyRemote(race.cars,{...p,...bad},course),undefined);
   }
   const other={player:{...p,seat:1}};
@@ -31,12 +28,14 @@ test('two opposite car / handset pairs with no competing grip, claimed atomicall
   assert.ok(race.control(visit,'take',0,course));
   assert.equal(race.control(other,'take',0,course),false);
   assert.equal(race.control(other,'drive',0,course),false);
-  for (const who of [p,other.player]) Object.assign(who,{x:second.rx,z:second.rz});
-  assert.equal(race.control(visit,'take',1,course),false);
-  assert.ok(race.control(other,'take',1,course));
-  assert.deepEqual(race.cars.map(c=>c.owner),[0,1]);
-  assert.equal(nearbyRemote(race.cars,{...p,remote:null,seat:2},course),undefined);
-  assert.ok(race.control(other,'drop',1,course));
+  assert.equal(race.control(other,'take',1,course),false);
+  assert.equal(nearbyRemote(race.cars,other.player,course),undefined);
+  assert.ok(race.control(visit,'drop',0,course));
+  assert.ok(race.control(other,'take',0,course));
+  assert.equal(c.owner,1);
+  assert.ok(race.control(other,'drop',0,course));
+  Object.assign(p,{x:c.rx,z:c.rz});
+  assert.ok(race.control(visit,'take',0,course));
   assert.ok(race.control(visit,'drive',0,course));
   assert.ok(p.rcDrive);
   race.apply(visit,{fwd:1,right:.4,buttons:3,jumpPressed:true},0);
@@ -124,6 +123,34 @@ test('a bank jump carries climbing speed and releases cleanly even if the driver
   assert.ok(!copy.air && !copy.pipe && copy.vx<0);
 });
 
+test('each arch faces the timed crossing and spans the track',()=>{
+  RC_GATES.forEach(({x,z,yaw,ux,uz},i)=>{
+    // Walk through the model along local -Z, towards the next gate.
+    const dx=-Math.sin(yaw), dz=-Math.cos(yaw);
+    assert.ok(Math.abs(dx+uz)<1e-6 && Math.abs(dz-ux)<1e-6);
+    const car={x:x+dx,z:z+dz,next:-1};
+    crossGate(car,x-dx,z-dz,60);
+    assert.equal(car.next,(i+1)%RC_GATES.length);
+  });
+});
+test('both gate feet stay on the surface and the crossbar meets both posts',()=>{
+  const view=makeRCView(), g=RC_GATES[0];
+  for (const now of [voyage(epoch+90),voyage(epoch+20),sea(90)]) {
+    const calls=[];
+    view.drawFleet((mesh,x,y,z,yaw,pitch,scale,roll)=>calls.push({x,y,z,yaw,scale,roll}),
+      {cars:[],mine:{next:0}},now,[],0,0,false,true);
+    const [outer,inner,bar,arrows]=calls;
+    const half=g.width/2*bar.scale;
+    assert.equal(arrows.yaw,g.yaw);
+    for (const [p,sign] of [[outer,-1],[inner,1]]) {
+      assert.equal(p.y,rcSurface(now,p.x,p.z));
+      const run=sign*half*Math.cos(bar.roll);
+      assert.ok(Math.abs(bar.x+run*Math.cos(bar.yaw)-p.x)<1e-6);
+      assert.ok(Math.abs(bar.z-run*Math.sin(bar.yaw)-p.z)<1e-6);
+      assert.ok(Math.abs(bar.y+sign*half*Math.sin(bar.roll)-(p.y+1.82))<1e-6);
+    }
+  }
+});
 test('a fast lap must cross six arches and finish in order, never backwards or outside',()=>{
   const {c}=driver();
   const through=(i,sign=1,r=9)=>{
@@ -178,7 +205,23 @@ test('a full tide on boost stays inside the glass and above the marble, even div
     assert.ok(r<=WALK.railAt-.45 && r>=RAXBOWLPOLE.radius+.45);
   }
 });
-test('unowned cars cannot be driven by a second command or by stale inputs',()=>{
+test('the open car crosses the empty centre, floats through a breaker and lands on the dry deck',()=>{
+  const open=t=>voyage(epoch+t), c=new RemoteRace(open(0)).cars[0];
+  Object.assign(c,{x:0,z:-.74,vx:0,vz:15,yaw:0,y:rcBed(0,-.74)});
+  let crossed=false, floated=false, landed=false;
+  for(let i=1;i<=SEA_PERIOD*60;i++){
+    const now=open(i/60);
+    driveCar(c,{fwd:1,right:i<10?0:Math.sin(i/90),buttons:2,jumpPressed:i%76===0},now);
+    const r=Math.hypot(c.x,c.z), bed=rcBed(c.x,c.z), water=deckWaterLevel(now,c.x,c.z);
+    assert.ok(r<=WALK.railAt-.45 && Number.isFinite(c.y));
+    assert.ok(c.y>=Math.max(bed,water)-.001);
+    if (i<10 && r<.3) crossed=true;
+    if (water>bed+.2 && c.wet && Math.abs(c.y-water)<.001) floated=true;
+    if (floated && !Number.isFinite(water) && !c.wet && c.y===bed) landed=true;
+  }
+  assert.ok(crossed && floated && landed);
+});
+test('an unowned car cannot be driven by a second command or by stale inputs',()=>{
   const {race,c,p,visit}=driver();
   for (const action of ['take','drive']) assert.ok(race.control(visit,action,0,course));
   for (let i=0;i<75;i++) race.apply(visit,{fwd:1,buttons:2},1);

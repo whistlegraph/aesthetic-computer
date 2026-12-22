@@ -14,7 +14,7 @@ spin 1
   bop: 'purple, ink, line, blur 5',
 });
 export const TRAMP_SIDE = 128;
-const DEFAULT_TRAMP = 'berz';
+const DEFAULT_TRAMP = 'bop';
 export const trampTexture = (code, still = false) => Object.hasOwn(TRAMP_SOURCES, code) ? `$${code}:${still ? 'still:' : ''}${TRAMP_SIDE}` : null;
 export const VIDEOTRAMP = trampTexture(DEFAULT_TRAMP);
 

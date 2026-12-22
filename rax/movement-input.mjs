@@ -31,7 +31,8 @@ export class MovementInput {
     }
     // A change can land between a packet and the gap it is waiting on.
     if (this.turn !== match.bowlTurn) {
-      for (const [seq, c] of this.waiting) this.waiting.set(seq, bowlMovement(c));
+      for (const [seq, c] of this.waiting)
+        this.waiting.set(seq, c.rcDrive === true ? {...c, bowlTurn:-1} : bowlMovement(c));
       this.turn = match.bowlTurn;
     }
     let active = false;
@@ -40,9 +41,12 @@ export class MovementInput {
     for (const seq of this.waiting.keys()) if (seq < next) this.waiting.delete(seq);
     if (fast) {
       for (const raw of commands) {
-        if (raw?.seq >= next && raw.seq < next + 32 && !this.waiting.has(raw.seq) && command(raw))
-          this.waiting.set(raw.seq, match.focusedBowl ? bowlMovement(raw) : match.competitive && raw.bowlTurn !== match.bowlTurn
-            ? {...raw, bowlTurn:-1} : raw);
+        if (!(raw?.seq >= next && raw.seq < next + 32) || this.waiting.has(raw.seq) || !command(raw)) continue;
+        // The match checks the driver's turn. Preserve it in focus too.
+        let queued = raw;
+        if (match.focusedBowl && raw.rcDrive !== true) queued = bowlMovement(raw);
+        else if (match.competitive && raw.bowlTurn !== match.bowlTurn) queued = {...raw, bowlTurn:-1};
+        this.waiting.set(raw.seq, queued);
       }
     }
     while (this.waiting.has(next)) {

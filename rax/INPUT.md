@@ -19,9 +19,10 @@ An action MUST use the same equipment checks and produce the same result across 
 
 ### Guest play in Origin
 
-Join the public bowl on the web to run, jump, bop and play the Whistlegraph obby.
+Join the public bowl on the web to drive the shared RC car, run, jump, bop and play the Whistlegraph obby.
 Both players need handles for a bop to score. On the first guest bop or a
 blocked action, a three-second alarm in the centre says what needs a handle.
+
 Movement stays live. Press H or select **Get a handle** to open signup after
 the @ burst. Escape cancels the burst. Reduced motion shows a still @.
 
@@ -133,9 +134,13 @@ An em dash means no dedicated control. Close the current display or menu first t
 
 R3 is a second A button in Rax. A focused Oskie game receives the original stick clicks.
 
-In focused Raxbowl, two cars share the bowl. X or Y takes the nearest free remote, one per player. Fire (F, E, click or RT) moves into that car's camera. Use WASD, arrow keys or the left stick to drive. Space or A jumps and Shift or RT boosts. Drive up the dry wall at speed to catch air off the lip. B, Backspace, Escape or the pad Back button returns to your player. X drops the remote. On touch use Take, Drive, Boost, Back and Drop.
+Everyone shares one RC car in either bowl mode. Enter `rax rc` to walk to the remote. Tap Y to take it. X also takes it if you wear no gear.
 
-Away from vehicles and remotes, tap Y with empty hands for Build. Click or tap a preset, or use the arrows and Enter. On a pad point the stick at KidLisp and press A. A typed $code and Enter places the piece directly. F enters or leaves the floating screen.
+Fire (F, E, click or RT) moves into the car's camera. Use WASD, arrow keys or the left stick to drive. Space or A jumps and Shift or RT boosts. Drive up the dry wall at speed to catch air off the lip.
+
+B, Backspace, Escape or the pad Back button returns to your body. X drops the remote. On touch use Take, Drive, Boost, Jump, Back and Drop. The car goes away during bowl games.
+
+Away from vehicles and the remote, tap Y with empty hands for Build. Click or tap a preset, or use the arrows and Enter. On a pad point the stick at KidLisp and press A. A typed $code and Enter places the piece directly. F enters or leaves the screen.
 
 The Xbox column uses standard gamepad positions. On PlayStation use Cross, Circle, Square and Triangle for A, B, X and Y.
 Use R1 for RB and L2 for LT. On a standard Nintendo layout use button positions. The bottom button acts as A.
@@ -898,6 +903,8 @@ Rax does not have these actions. If a later change adds one, it MUST use the pla
 The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, `sticklessDrone`) and in each scheme (`rax/bop.mjs`).
 
 Run `node rax/test/no-paint-browser.mjs` with the No Paint product mounted to try two players, touch, keyboard, RT, simultaneous choices, jumps and late arrival.
+
+Run `node rax/test/rc-browser.mjs` to drive in focused Raxbowl. Set `RAX_BOWL_MODE=open` to check the `rax rc` approach in the open bowl. Set `RAX_PHONE=1` to test touch controls.
 
 Run `node rax/test/raxette-browser.mjs` to play a local Raxette duel.
 Set `RAX_ROCKET_FIGHT=1` to test solo play and a two-player Rocket Fight.
