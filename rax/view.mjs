@@ -61,9 +61,9 @@ import { RC_COLORS } from './rc-cars.mjs';
 import { drawWalk, glassPanels, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL_SPEAKER, STONE_INLAY } from './bowl-walk.mjs';
 import { paintCase, paintGlass, paintRing } from './no-paint-model.mjs';
 import { cabinetAt, caseRing, railCases, railGlass } from './rail-bank.mjs';
-import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, waveFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
+import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, trampRing, paintDyePipe, paintJet, drawWaterFire, waveFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { poolLife, lifePose, lifeMesh } from './pool-life.mjs';
-import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
+import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, matCountdown, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, refreshBankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -5832,7 +5832,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           dir:{x:me.vx,y:me.vy,z:me.vz},
         };
         const world={...gibWorld,parts:gibWorld.parts.slice(),solids:goreSolids(solidObjects)};
-        for (const surface of [world.mat,world.video,world.cover,world.decks])
+        for (const surface of [world.mat,world.video,world.cover,world.trampRing,world.decks])
           if (surface) world.parts.push([surface]);
         impactRecord={body,event,world,seat,tick:depth.tick,room:roomKey,life:me.life,
           lead:gibLead(gibLog,event,me.life)};
@@ -6764,9 +6764,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     poses = new Map(items?.map(it => [it.id, it]));
     // The bowl keeps the decks without the tower furnishings.
     if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !focusedBowl) {
-      const age = course && stageScheme === 'practice' ? course.wash.age : FULL_AT;
       const locked = bowlScheme === 'soccer' || soccer?.scheme === 'soccer';
+      const wash = !locked && stageScheme === 'practice' && course?.wash;
+      const age = wash ? wash.age : FULL_AT;
       const opening = locked ? 0 : matOpening(age), open = opening === 1, cloth = open ? trampoline ?? [] : [];
+      const countdown = wash && matCountdown(wash);
+      if (countdown) tramp.update(countdown.round);
       // 📺 The videotramp: its piece is asked for only while the cloth can be seen (under the closed pool cover the program rests where it is), and until its first picture is on the card the mat is its plain rubber.
       const {x:ex,y:ey,z:ez} = projector.eye;
       const videotrampKey = opening > 0 ? tramp.resolve(Math.hypot(Math.max(0, Math.hypot(ex-BOWL_TRAMPOLINE.x, ez-BOWL_TRAMPOLINE.z) - BOWL_TRAMPOLINE.half), ey), reducedMotion?.matches) : null;
@@ -6777,7 +6780,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (video) draw(video,0,0,0,0,0,1,0,false);
       const cover = locked ? null : poolCover(age, course ? poolInk(course.wash.cycle)[1] : 0x80fff0);
       if (cover) draw(cover);
-      if (gibWorld) { gibWorld.mat=mat; gibWorld.video=video; gibWorld.cover=cover; }
+      const ring = countdown && trampRing(countdown.left);
+      if (ring) draw(ring,0,0,0,0,0,1,0,false);
+      if (gibWorld) { gibWorld.mat=mat; gibWorld.video=video; gibWorld.cover=cover; gibWorld.trampRing=ring; }
     }
     if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme) {
       // 🐟 What the wave brought (pool-life.mjs): drawn here, under the water sheet that is laid over the court last.

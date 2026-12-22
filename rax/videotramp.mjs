@@ -15,6 +15,7 @@ spin 1
 });
 export const TRAMP_SIDE = 128;
 const DEFAULT_TRAMP = 'bop';
+const rotation = [DEFAULT_TRAMP, 'roz', 'berz'];
 export const trampTexture = (code, still = false) => Object.hasOwn(TRAMP_SOURCES, code) ? `$${code}:${still ? 'still:' : ''}${TRAMP_SIDE}` : null;
 export const VIDEOTRAMP = trampTexture(DEFAULT_TRAMP);
 
@@ -24,13 +25,17 @@ export function trampAddress(word) {
   return Object.hasOwn(TRAMP_SOURCES, code) ? code : null;
 }
 
-// Each view chooses its own program. Only ask for a texture while the cover
-// is open. Keep the last cloth on screen until the next has a picture.
+// Follow the room's drain bells unless this view picked a picture for the
+// current round. Only ask for a texture while the cover is open.
 export function createVideotramp(textures) {
   let code = DEFAULT_TRAMP, live = keyOf(VIDEOTRAMP), still = keyOf(trampTexture(code, true)), showing = null;
-  function select(next) {
+  // A startup link has no room time until the first draw. An untouched
+  // view starts with the shared picture, even when joining mid-round.
+  let selectedRound;
+  function select(next, round = null) {
     const name = trampTexture(next);
     if (!name) return false;
+    selectedRound = round;
     code = next;
     live = keyOf(name);
     still = keyOf(trampTexture(next, true));
@@ -39,10 +44,14 @@ export function createVideotramp(textures) {
   return {
     get code() { return code; },
     select,
-    command(line) {
+    update(round) {
+      if (selectedRound === null) selectedRound = round;
+      else if (selectedRound !== round) select(rotation.at(round % rotation.length), round);
+    },
+    command(line, round) {
       if (!/^\s*\/tramp\b/i.test(line)) return null;
       const next = line.trim().toLowerCase().match(/^\/tramp\s+\$?([a-z0-9]+)$/)?.[1];
-      if (select(next)) return `Trampoline · $${code}`;
+      if (select(next, round)) return `Trampoline · $${code}`;
       return `$${code} · /tramp $roz, $berz or $bop`;
     },
     resolve(distance, reducedMotion = false) {

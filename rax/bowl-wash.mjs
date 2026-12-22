@@ -8,7 +8,7 @@ import { sprayRadius } from './bowl-paint.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { model, tint } from './paint.mjs';
 import { WALK } from './bowl-walk.mjs';
-import { impactDepth, incomingWave, oilWave, oilFront, poolBeat, swimSurface } from './bowl-ship.mjs';
+import { impactDepth, incomingWave, oilWave, oilFront, poolBeat, swimSurface, SEA_PERIOD } from './bowl-ship.mjs';
 
 const turn=2*Math.PI;
 function smooth(t) {
@@ -287,6 +287,31 @@ export class BowlDye {
     const channel=(shift,v)=>Math.round(((ink>>shift)&255)*(1-a)+v);
     return (channel(16,r)<<16)|(channel(8,g)<<8)|channel(0,b);
   }
+}
+
+// One segment per second, just outside the drain slots. Cache only the
+// current mesh so the countdown does not allocate geometry every frame.
+let ringSeconds, ringMesh;
+export function trampRing(left) {
+  const lit = Math.ceil(left);
+  if (lit === ringSeconds) return ringMesh;
+  ringSeconds = lit;
+  const inner = BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring + .055;
+  const outer = inner + .18;
+  ringMesh = model(({quad}) => {
+    // Dark edging keeps the lit arc distinct from the sunlit stone.
+    for (let i=0; i<64; i++) {
+      const a = i*turn/64, b = (i+1)*turn/64;
+      quad(point(a,inner-.04,.006),point(a,outer+.04,.006),
+        point(b,outer+.04,.006),point(b,inner-.04,.006),0x0a1520);
+    }
+    for (let i=0; i<SEA_PERIOD; i++) {
+      const a = i*turn/SEA_PERIOD, b = (i+.94)*turn/SEA_PERIOD;
+      const ink = i >= lit ? 0x172a38 : lit <= 5 ? 0xffbc35 : i === lit-1 ? 0xffffff : 0x65ffda;
+      quad(point(a,inner,.012),point(a,outer,.012),point(b,outer,.012),point(b,inner,.012),ink);
+    }
+  });
+  return ringMesh;
 }
 
 // Twelve curved shutter blades retract into the rim at the drain bell.

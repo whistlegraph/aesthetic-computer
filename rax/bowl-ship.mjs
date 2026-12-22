@@ -27,6 +27,12 @@ const incoming = cycle => (cycle*bearingStep)%(2*Math.PI);
 export const WASH_AT = 10;
 export const FULL_AT = 12, DRAIN_AT = FULL_AT + 30, WASH_END = 58;
 export const SEA_PERIOD = WASH_END + 150 - FLOOD_AT;
+// The mat changes at the drain bell. The same picture stays on it as
+// the sea clock wraps and the next wave closes the shutters.
+export function matCountdown({cycle, age}) {
+  const before = age < DRAIN_AT;
+  return { round: before ? cycle - 1 : cycle, left: DRAIN_AT - age + (before ? 0 : SEA_PERIOD) };
+}
 // The pool clock counts whole seconds of full depth. `beat` is how far the
 // present second has run: the speaker beeps at 0, and its digits dim to 1.
 export function poolBeat(age) {

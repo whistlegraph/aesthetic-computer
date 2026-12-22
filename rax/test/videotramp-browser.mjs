@@ -1,5 +1,5 @@
-// The actual Origin client, a local guest and a keyboard. The cover can
-// stay closed for half a minute, so allow one full pool countdown.
+// The actual Origin client, a local guest and a keyboard. Start under the
+// cover so the first picture must arrive on the room's next drain bell.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -7,11 +7,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
+import { DRAIN_AT, SEA_PERIOD, tide } from '../bowl-ship.mjs';
 
+const clock = Date.now, { cycle, age } = tide(clock()/1000);
+const shift = Math.round((DRAIN_AT - 15 - age - cycle%3*SEA_PERIOD)*1000);
+Date.now = () => clock() + shift;
 const stateDir = await mkdtemp(join(tmpdir(), 'videotramp-'));
-const app = createRaxServer({ stateDir, oneRoom:true, guests:true, listHandles: async () => [] });
+const app = createRaxServer({ stateDir, oneRoom:true, guests:true, defaultBowlMode:'open', listHandles: async () => [] });
 const gpu = process.env.RAX_TEST_GPU === '1', gl = process.env.RAX_TEST_GL === '1';
-const vulkan = (gpu || gl) && process.platform === 'linux';
+const vulkan = gpu && process.platform === 'linux';
 const errors = [], sent = [];
 let browser;
 try {
@@ -21,8 +25,9 @@ try {
   const base = 'http://127.0.0.1:' + app.server.address().port;
   browser = await chromium.launch({
     channel: process.env.RAX_CHROME_CHANNEL || (gpu || gl ? 'chrome' : undefined), headless: !vulkan,
-    args: vulkan ? ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', '--ozone-platform=x11',
-      '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan'] : gpu || gl ? [] : ['--disable-webgl'],
+    args: gpu || gl ? ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist',
+      ...(vulkan ? ['--ozone-platform=x11', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan'] :
+        process.platform === 'linux' ? ['--use-angle=gl'] : [])] : ['--disable-webgl'],
   });
   const page = await browser.newPage({ viewport: { width: 840, height: 520 } });
   page.on('pageerror', e => errors.push(e.message));
@@ -55,6 +60,8 @@ try {
     await page.keyboard.type(text);
     await page.keyboard.press('Enter');
   };
+  await page.waitForFunction(() => raxDebug().tramp.code === 'berz');
+  assert.equal(await page.evaluate(() => raxDebug().tramp.layer), undefined, 'covered score is not loaded');
   const first = await playing('bop');
   await command('/tramp $berz');
   await playing('berz');
@@ -76,9 +83,10 @@ try {
   await playing('bop');
   assert.deepEqual(sent, []);
   assert.deepEqual(errors, []);
-  console.log('Opened $bop, switched to $berz and $roz, then resumed $bop. No chat or store requests.');
+  console.log('Drain bell switched $berz to $bop. Local switches and reduced motion passed without chat or store requests.');
 } finally {
   await browser?.close();
   await app.close();
+  Date.now = clock;
   await rm(stateDir, {recursive:true, force:true});
 }

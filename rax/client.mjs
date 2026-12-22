@@ -159,7 +159,7 @@ import { tapeDots, tapePlan, wristPiece, wristPointer, wristApps, wristRadioRows
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { contactLevelAt, feetWet } from './water-motion.mjs';
-import { surfAt, waterSurface, bowlBuildHeight, voyage } from './bowl-ship.mjs';
+import { surfAt, waterSurface, bowlBuildHeight, voyage, tide, matCountdown } from './bowl-ship.mjs';
 import { nearbyRemote, unpackCar, driveCar, rcHandset } from './rc-cars.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { JUNGLE, JUNGLE_ROOM, JUNGLE_DOOR, inDoor, inHole, catBox, isCat } from './jungle.mjs';
@@ -2010,6 +2010,9 @@ function receiveTimeline(state) {
 function roomUTC(now = performance.now()) {
   return connection.utcOffset === null ? Date.now() + (clockOffset || 0) : now + connection.utcOffset;
 }
+function trampRound() {
+  return matCountdown(tide(roomUTC()/1000)).round;
+}
 let downSince = null; // when this outage began, for the picture's decay
 // 📉 Going down, the picture comes apart: how far gone, 0 to 1, over the outage's first five seconds.
 function decayOf(now) {
@@ -3645,7 +3648,7 @@ const send = (data) => {
       streakNote = {text:'The bowl is focused', until:performance.now()+2200};
       return true;
     }
-    const text = view.tramp.command(data.text);
+    const text = view.tramp.command(data.text, trampRound());
     if (text) {
       streakNote = {text,until:performance.now()+3200,color:0x65ffda};
       scrollback.push({at:performance.now(),seat:-1,name:'Videotramp',text});
@@ -4080,7 +4083,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   visitPaint = to === paintAddress;
   const trampVisit = trampAddress(to);
   if (trampVisit) {
-    if (!focusedBowl()) view.tramp.select(trampVisit);
+    if (!focusedBowl()) view.tramp.select(trampVisit, trampRound());
     to = STAGE;
   }
   visitFacecam = facecamAddress(to);

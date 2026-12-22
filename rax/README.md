@@ -76,7 +76,6 @@ drone training, the Jungle and Fungushead entrances, No Paint, the jukebox
 and the pool radio. Both Obby routes close. Focus also removes torches,
 wings, boards and weapons and pauses the trampoline, video, instruments,
 painting and bops. Reopening brings back the activities with a fresh turn.
-The open trampoline starts on `$bop`. Use `/tramp $roz` to switch your own view.
 
 **RC racing**. Everyone in Origin shares one car and one remote in either
 bowl mode. Enter [rax rc](https://aesthetic.computer/rax~rc) to walk to the
@@ -321,11 +320,15 @@ Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs
 
 The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)
 
-The open bowl’s videotramp starts on `$bop`, with colour trails on purple.
-Reduced motion shows a still. Press T and enter `/tramp $roz` for the spiral,
-`/tramp $berz` for flashing black and white lines, or `/tramp $bop` to return. The choice
-stays in this tab until you change it or reload. Each piece resumes where
-you left it. Focus, the pool cover and Raxball hide the mat.
+The open bowl’s videotramp switches KidLisp pieces when the pool countdown
+reaches zero. The turquoise ring loses one segment per second until the next
+switch. Everyone sees the same rotation of `$bop` (colour trails on purple),
+`$roz` (a spiral) and `$berz` (flashing black and white lines).
+Reduced motion shows a still.
+
+Press T and enter `/tramp $roz`, `/tramp $berz` or `/tramp $bop` to pick a
+piece for this tab until the next switch. Focus, the pool cover and Raxball
+hide the mat.
 
 From the AC prompt use [`rax tramp berz`](https://aesthetic.computer/rax~tramp~berz),
 [`rax tramp bop`](https://aesthetic.computer/rax~tramp~bop) or
