@@ -1,9 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {CFG} from '../world.mjs';
 import {voyage,SEA_PERIOD} from '../bowl-ship.mjs';
 import {WALK} from '../bowl-walk.mjs';
 import {RAXBOWLPOLE} from '../raxbowlpole.mjs';
-import {RemoteRace,RC_COLORS,RC_GATES,driveCar,nearbyRemote,packCar,unpackCar,rcSurface,crossGate} from '../rc-cars.mjs';
+import {RemoteRace,RC_COLORS,RC_GATES,driveCar,nearbyRemote,packCar,unpackCar,rcSurface,crossGate,rcBed} from '../rc-cars.mjs';
 const epoch=Date.UTC(2026,11,13)/1000;
 const sea=t=>voyage(epoch+t,true);
 const course=sea(90);
@@ -132,4 +133,9 @@ test('the handset sounds each gate once, celebrates a lap and falls silent on ex
   driver.ready=false;
   hear(c,500);
   assert.equal(tones.length,5);
+});
+test('a player on the drained court can reach a handset',()=>{
+  const course=sea(90), race=new RemoteRace(course), {rx,rz}=race.cars[0];
+  assert.equal(course.wash.pool.dry,true);
+  assert.equal(nearbyRemote(race.cars,{alive:true,x:rx,z:rz,y:rcBed(rx,rz)+CFG.eyeHeight},course)?.id,0);
 });

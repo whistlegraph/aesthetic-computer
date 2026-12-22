@@ -899,7 +899,7 @@ test('one hand per remote across players, back, drop, disconnect and live mode c
   const a=await enter('rose'), b=await enter('ice'), room=app.rooms.get(STAGE), m=room.match;
   const {voyage,bowlSurface}=await import('../bowl-ship.mjs');
   const {unpackCar}=await import('../rc-cars.mjs');
-  m.now=()=>dry()+88_000;
+  m.now=()=>dry()+30_000;
   const course=voyage(m.now()/1000,true);
   const car=m.rc.cars[0];
   const here={x:car.rx,y:bowlSurface(course.wash,car.rx,car.rz)+.48,z:car.rz,
@@ -996,7 +996,7 @@ test('bowl creations are visible at the waterline and cannot become a weapon or 
   const {voyage,bowlBuildHeight}=await import('../bowl-ship.mjs');
   const store=new ObjectStore();
   store.data.bowlMode='focused-bowl';
-  const at=Date.UTC(2026,11,13)+75_000;
+  const at=Date.UTC(2026,11,13)+30_000;
   const match={now:()=>at,focusedBowl:true,seats:[]};
   const builders=new Builders({store,rooms:new Map([[STAGE,{match}]])});
   const shape={name:'pistol',boxes:[{x:0,y:.5,z:0,w:1,h:1,d:1,color:0x33ee00}]};

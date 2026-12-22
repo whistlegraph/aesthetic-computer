@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {CFG,HZ,spawn,move,slabOf,STAGE_HALF} from '../world.mjs';
 import {model,skinOf} from '../paint.mjs';
-import {voyage,bowlSurface,SPENT_AT} from '../bowl-ship.mjs';
+import {voyage,bowlSurface,WASH_END} from '../bowl-ship.mjs';
 import {RAXBOWLPOLE as pole, poleStop, canGrabPole, stepPole, poleCamera, polePose, poleHand, createBowlPole} from '../raxbowlpole.mjs';
 
 const body = extra => ({...spawn(0),x:0,z:-.75,y:CFG.eyeHeight,yaw:0,pitch:0,...extra});
@@ -136,7 +136,7 @@ test('the sail stays pinned, folds under way, and holds still at reduced motion'
 
 test('kicking away meets the pool again or lands on the newly exposed court',()=>{
   const walls=[{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true}];
-  for (const age of [33,SPENT_AT+7]) {
+  for (const age of [33,WASH_END+7]) {
     const sea=voyage(Date.UTC(2026,11,13)/1000+age,true);
     const level=bowlSurface(sea.wash,0,-.6), wet=Number.isFinite(level);
     let p=grab({swimming:wet,onGround:!wet,y:wet ? level+.48 : CFG.eyeHeight});

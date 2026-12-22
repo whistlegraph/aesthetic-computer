@@ -50,8 +50,9 @@ wings, boards and weapons and pauses the trampoline, video, instruments,
 painting and bops. Reopening brings back the activities with a fresh turn.
 The open trampoline starts on `$berz`. Use `/tramp $roz` to switch your own view.
 
-In focus the basin holds water behind glass. Every 199 seconds the ship
-heels far enough to throw the pool over the rim. The next breaker refills it.
+In focus a breaker fills the basin behind glass every 199 seconds. The pool
+is full at 12 seconds, starts down the drain at 42 and is gone at 58. The
+bowl then stays dry until the next breaker. The ship still heels once, empty.
 People can swim, talk, spectate and use the following controls.
 
 - **RC racing**. Take one of eight coloured handsets with X or Y. Its live

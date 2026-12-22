@@ -88,7 +88,7 @@ export class WaterMotion {
   }
 
   seed(wash) {
-    const age = wash.age, rand = this.random, flow = wash.pool ? 0 : drainStrength(age);
+    const age = wash.age, rand = this.random, flow = drainStrength(age);
     const a = turn*rand(), radius = wash.pool ? 11.5 : Math.min(11.5,washRadius(age));
     // The intake entrains short clusters of air near the surface.
     const inlet = rand()<.45*flow;
@@ -137,7 +137,7 @@ export class WaterMotion {
     this.onBubbles = onBubbles;
     for (const [key,b] of this.bodies) if (now-b.at>300) this.bodies.delete(key);
 
-    const flow = course && !pool ? drainStrength(age) : 0, drag = Math.exp(-5*dt);
+    const flow = course ? drainStrength(age) : 0, drag = Math.exp(-5*dt);
     let live = 0, air = 0;
     for (const p of this.particles) {
       p.life -= dt;

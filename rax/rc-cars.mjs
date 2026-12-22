@@ -2,7 +2,7 @@
 // The server runs one step per room tick, regardless of packet rate. The same
 // step runs on the driver's screen between authoritative snapshots.
 import {bowlHeight, bowlGrade} from './skate-bowl.mjs';
-import {bowlSurface, deckFeel} from './bowl-ship.mjs';
+import {bowlSurface, deckFeel, poolCurrent} from './bowl-ship.mjs';
 import {WALK} from './bowl-walk.mjs';
 import {poleStop} from './raxbowlpole.mjs';
 
@@ -73,7 +73,7 @@ export function driveCar(car,cmd,course) {
   const thrust=(contact?(f<0?19:24)*f:2.5*f)+(car.boost?31:0);
   const slip=car.vx*sz-car.vz*sx;
   const grip=contact ? (wet?6.4:12.5) : .08;
-  const drift=wet && contact ? course.wash.pool.flow : null;
+  const drift=wet && contact ? poolCurrent(course.wash,x,z) : null;
   const drag=contact ? (!cmd?12:f || car.boost ? 1.24 : 2.5) : .21;
   const gravity=wet && contact ? 1.75 : 17;
   const r=Math.hypot(x,z);

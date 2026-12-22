@@ -10933,10 +10933,8 @@ function step(now, xr) {
       chimes.stones = view.stoneSong.step(worldClock/1000, bodies, listening ? ringStone : null);
     } else view.stoneSong.reset();
     if (listening && ocean) {
-      if (!ocean.wash.pool) {
-        sfx.poolClock(ocean.wash);
-        sfx.drain(ocean.wash);
-      }
+      if (!ocean.wash.pool) sfx.poolClock(ocean.wash);
+      sfx.drain(ocean.wash);
       sfx.meteors(ocean);
     }
     // 🛰️ (A drone signed in as you, over your body on another screen, hears your radio from that body: before, a drone had no wrist, so the radio stopped. 2026-12-05, @jeffrey: "how come when i go into drone mode on jeffrey also i can no longer hear his radio?")

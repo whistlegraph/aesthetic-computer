@@ -124,10 +124,11 @@ export function poolSlope(up, rates, age) {
   const steep = Math.hypot(x,z), k = steep > limit ? Math.max(0,limit)/steep : 1;
   return [x*k, z*k];
 }
-// The last roll of each shared tide empties the pool over its low lip.
+// The focused bowl drains on the pool clock, like the open one. A last
+// roll late in the tide tips the empty hull before the next breaker.
 // Make the hull pivot about the low waterline. Leaving the centre fixed
 // would drive the low bank several metres through the surrounding sea.
-export const TIP_AT = SEA_PERIOD - 33, TIP_PEAK = SEA_PERIOD - 19, SPENT_AT = SEA_PERIOD - 11;
+export const TIP_AT = SEA_PERIOD - 33, TIP_PEAK = SEA_PERIOD - 19;
 function heelAt(age) {
   const returning = age >= TIP_PEAK;
   const span = returning ? 11 : TIP_PEAK - TIP_AT;
@@ -147,36 +148,34 @@ function swimPool(wash,up,rates,heel) {
   const ux = x/(steep||1), uz = z/(steep||1);
   // Leave running head for a crest to clear the lip. Once the low side
   // overtops, the high bank emerges and progressively less fits inside.
-  const level = Math.min(3.78*fill, WALK.y+.38+.85*heel-WALK.inner*steep);
-  wash.slope = [x,z];
+  const level = Math.min(3.78*fill, WALK.y+.38+.85*heel-WALK.inner*steep)*retained(age);
+  // The last shallow water still covers the court, and leaves it level.
+  const lean = Math.min(1, Math.max(0,level)/BOWL_COURT/(steep||1));
+  wash.slope = [x*lean,z*lean];
   wash.pool = {heel,level,ux,uz,flow:{x:speed*ux,z:speed*uz},
-    dry:age<4.55 || age>=SPENT_AT};
+    dry:age<4.55 || age>=WASH_END};
 }
 
 // One surface shared by swimmers, tyres, wakes, the lens and both renderers.
-// On the walk the head becomes a thin moving sheet. The last tongue of
-// water travels *out* across the low bank, then waits for the next breaker.
+// On the walk the head becomes a thin moving sheet.
 export function swimSurface(wash,x,z,r,h) {
   const {pool,age,angle,slope} = wash;
   if (pool.dry) return h-.06;
   const plane = pool.level + (slope[0]*x+slope[1]*z)*Math.min(1,WALK.inner/(r||1));
-  let y = plane;
+  let y = plane - head(pool.level, drainStrength(age))/(1+r*r/(core*core));
   if (r>WALK.inner && plane>WALK.y) {
     const run = smooth((r-WALK.inner)/(WALK.outer-WALK.inner));
     y = WALK.y+(plane-WALK.y)*(1-.76*run);
   }
   if (age<13) return frontHeight(age,x*Math.sin(angle)+z*Math.cos(angle),h,y);
-  if (age>TIP_PEAK-6) {
-    const along = Math.max(0,(x*pool.ux+z*pool.uz)/WALK.outer);
-    const tail = smooth((age-(TIP_PEAK-6)-8*along)/6);
-    y = y+(h-.06-y)*tail;
-  }
   return y;
 }
 
 export function poolCurrent(wash,x,z) {
-  if (!wash.pool) return drainCurrent(wash,x,z);
-  return Number.isFinite(bowlSurface(wash,x,z)) ? wash.pool.flow : null;
+  const drain = drainCurrent(wash,x,z);
+  if (!wash.pool || !Number.isFinite(bowlSurface(wash,x,z))) return drain;
+  const {flow} = wash.pool;
+  return drain ? {x:flow.x+drain.x, z:flow.z+drain.z} : flow;
 }
 
 // Every reader takes the wash of a course. A bare age is a level pool,
@@ -253,7 +252,6 @@ export function deckWaterLevel(course,x,z) {
 export const boardWaterline = (wash,x,z) => bowlSurface(wash,x,z) - .08;
 
 export function drainCurrent(wash,x,z) {
-  if (wash.pool) return null;
   const age = ageOf(wash), flow = drainStrength(age);
   if (!flow || !Number.isFinite(bowlSurface(wash,x,z))) return null;
   const r = Math.hypot(x,z);
@@ -261,7 +259,7 @@ export function drainCurrent(wash,x,z) {
   // inside the grate. Neither component is singular at the centre.
   // Preserve the radial travel of the original 20-second drawdown.
   const pull = flow*(20/(WASH_END-DRAIN_AT))*(.28 + 1.25/(1+.48*r*r))/Math.max(.44,r);
-  const turn = Math.sqrt(2*9.81*head(bowlLevel(age),flow))*core/(core*core+r*r);
+  const turn = Math.sqrt(2*9.81*head(wash.pool?.level ?? bowlLevel(age),flow))*core/(core*core+r*r);
   return {x:-pull*x-turn*z, z:-pull*z+turn*x, turn};
 }
 export function tide(seconds) {

@@ -537,7 +537,7 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
   // As the head falls the banks empty first, leaving a shrinking vortex.
   const level=bowlLevel(t);
   const remaining=pool ? 1 : Math.max(0,Math.min(1,(WASH_END-t)/8));
-  const radius=pool ? Infinity : washRadius(t), flow=pool ? 0 : drainStrength(t);
+  const radius=pool ? Infinity : washRadius(t), flow=drainStrength(t);
   // The pool leans with the world's gravity (bowl-ship.mjs poolSlope), so
   // each spoke has its own waterline: high on the low bank, dry on the high.
   const slope=course.wash.slope, leanX=slope ? slope[0] : 0, leanZ=slope ? slope[1] : 0;
