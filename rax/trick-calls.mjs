@@ -44,6 +44,7 @@ const shout = (words, heat) => {
 
 // Tricks the game awards (footwork.mjs, bike.mjs, skateboard.mjs), as said.
 const SAID = {
+  'self bop': 'self bop',
   'slide': 'slide', 'wall run': 'wall run', 'wall jump': 'wall jump',
   'double jump': 'double jump', 'triple jump': 'triple jump',
   '180': 'one eighty', '360': 'three sixty', 'side dash': 'side dash',
@@ -167,7 +168,7 @@ export function seatWatch() {
       awards = seq;
       if (parts) {
         const flipped = award === p.footAward && /flip|gainer/.test(parts.base);
-        const rested = parts.count > 1 || tick - (named.get(parts.base) ?? -Infinity) >= NAME_REST;
+        const rested = parts.base === 'self bop' || parts.count > 1 || tick - (named.get(parts.base) ?? -Infinity) >= NAME_REST;
         if (rested) calls.push({ kind: 'trick', name: award.name, count: parts.count });
         named.set(parts.base, tick);
         if (flipped && parts.count >= TRICK_GAMES.flip.least) calls.push({ kind: 'end', game: 'flip', count: parts.count });

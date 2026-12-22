@@ -2801,6 +2801,15 @@ export class Sfx {
     this.voice((mine ? 330 : 220) * 2 ** (Math.min(12, combo - 1) / 12), 0.16, { slide: 1.9, volume: 0.05, type: 'square' });
     this.noise(0.06, { volume: 0.03, from: 300, to: 1800 });
   }
+  // A hollow pop, a rubbery pitch bend and a short bell on the rebound.
+  // Floor, wall and ceiling play up the announcer's A major chord.
+  selfBop(surface, place = null) {
+    const hz = surface === 'floor' ? 220 : surface === 'wall' ? 277.18 : 329.63;
+    this.noise(.038, {from:2100, to:260, volume:.045, place});
+    this.voice(hz, .095, {type:'sine', slide:.35, sweep:.062, attack:.002, hold:.016, volume:.11, place});
+    this.voice(hz * .75, .19, {type:'triangle', at:.022, slide:2.67, sweep:.09, hold:.068, volume:.052, place});
+    this.voice(hz * 3, .21, {type:'sine', at:.108, attack:.003, hold:.025, volume:.032, place});
+  }
   // 📡 The wrist radar's beep, from the wrist (`at`): a soft sine blip and a breath of its upper octave; `close` 0 to 1 lifts it and sharpens it as the nearest enemy comes in (client.mjs tendRadar says how often).
   radarBeep(at, close = 0, deep = false) {
     const k = Math.max(0, Math.min(1, close));

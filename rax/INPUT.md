@@ -20,7 +20,7 @@ An action MUST use the same equipment checks and produce the same result across 
 ### Guest play in Origin
 
 Join the public bowl on the web to drive the shared RC car, run, jump, bop and play the Whistlegraph obby.
-Both players need handles for a bop to score. On the first guest bop or a
+Both players need handles to score a bop on another player. On the first guest bop or a
 blocked action, a three-second alarm in the centre says what needs a handle.
 
 Movement stays live. Press H or select **Get a handle** to open signup after
@@ -437,6 +437,8 @@ On a skateboard, hold B, Shift or Duck. Release to stand.
 Hold duck alone in midair to tuck or in water to dive. In water, hold B with the left stick or C with WASD to link flips. Release either control to finish the series.
 
 Point forward for a frontflip, back for a backflip, or sideways for a sideflip. Diagonal input tilts the axis. Hold both controls through a turn to start another if you have enough airtime. Change direction between turns to mix flips. Centre the stick or release WASD to finish in a tuck.
+
+Hit a wall, floor or ceiling mid-flip for a **self bop**. To hit the floor, start the flip late on the way down. You bounce away, hear a pop and Prutti calls “Self bop!” With a handle you earn one bop per turn. Hard landings can still hurt.
 
 The speedometer reads miles per hour on a skateboard, monowheel, pair of roller skates, boat, balloon, and drone. It includes vertical speed. In drone mode the lower-center dash shows speed in mph, rotor speed in rpm and altitude in feet. A hard floor landing while laid out starts costing health around 28 game mph. Head-first contact starts around 18 mph and can end a run around 35 mph. After a fatal landing, you have four seconds to enter the Gib Room. The trampoline absorbs the fall.
 

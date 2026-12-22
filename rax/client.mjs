@@ -1516,6 +1516,7 @@ let ws,
   history = [],
   pending = [],
   seq = 0;
+const predictedSelfBops = new Set();
 let yaw = 0,
   pitch = 0,
   third = false,
@@ -3574,7 +3575,8 @@ function lockScore(id, d) {
 const trickHeard = {}, TRICK_WORDS = { '180': 'one eighty', '360': 'three sixty' };
 function sayTrick(p) {
   const name = trickResult(trickHeard, p, seat, performance.now());
-  if (name && trickHeard.seq !== trickHeard.saidSeq) voice.say(TRICK_WORDS[name] || String(name).toLowerCase(), { key: 'trick', priority: 2 });
+  // Prutti alone calls the self bop.
+  if (name && name !== 'self bop' && trickHeard.seq !== trickHeard.saidSeq) voice.say(TRICK_WORDS[name] || String(name).toLowerCase(), { key: 'trick', priority: 2 });
   trickHeard.saidSeq = trickHeard.seq; // (each trick once, two backflips in a row both said)
 }
 function combatLockPending() {
@@ -4495,7 +4497,7 @@ function setSeat(next) {
   // A phone can sign the spectator in without a navigation. Walk the new
   // player up to the painting they were watching, without casting a vote.
   if (seat < 0 && next >= 0 && guestMode === 'nopaint' && !focusedBowl()) visitPaint = true;
-  if (next !== seat) { broadcast.clear(); puppets.clear(); }
+  if (next !== seat) { broadcast.clear(); puppets.clear(); predictedSelfBops.clear(); }
   if ((next < 0 || next !== seat) && facecam.capturing) closeFacecam();
   // A screen entered on foot has no drone home. End the old camera's
   // glide and release its controls before the new seat can draw a frame.
@@ -4855,6 +4857,7 @@ function connect(adopt = null) {
       if (!held) {
         pending = [];
         seq = 0;
+        predictedSelfBops.clear();
         debt = 0;
         prompt.open = false;
         prompt.busy = false;
@@ -5677,7 +5680,10 @@ function connect(adopt = null) {
           trialBopped = true;
           remindGuest('bops');
         }
-        sfx.bop(event.attacker === seat, event.combo);
+        if (event.self) {
+          if (event.attacker !== seat) sfx.selfBop(event.surface, event.at);
+          else if (!predictedSelfBops.delete(event.seq)) sfx.selfBop(event.surface);
+        } else sfx.bop(event.attacker === seat, event.combo);
         if (event.attacker === seat) face.grinAt = performance.now();
         if (event.drone !== undefined && event.attacker === seat) sfx.ricochet(0.6);
         if (event.seat === seat) { face.hurtAt = performance.now(); face.hurtSide = 0; }
@@ -10716,6 +10722,14 @@ function step(now, xr) {
       const obstacles = solids(), fixed = fixedBoxes(worldTick);
       const seaSeconds = roomTimeAtTick(snapshot, worldTick)/1000;
       player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, focusedBowl() ? voyage(seaSeconds,true) : seaSeconds));
+      // Sound the impact on this step and suppress its echo from the room.
+      if (player.flipBop && !before.flipBop && sfx.ready && !replay && !deathShow) {
+        for (const start of predictedSelfBops) if (start < c.seq - HORIZON) predictedSelfBops.delete(start);
+        if (!predictedSelfBops.has(player.footStartSeq)) {
+          predictedSelfBops.add(player.footStartSeq);
+          sfx.selfBop(player.flipBop);
+        }
+      }
       if (!before.pole && player.pole && !replay) sfx.catchRim();
       if (padPlayback.run && !replay && !deathShow && (before.obbyRide || player.obbyRide || padPlayback.pending))
         padPlayback.predict(before,player,c.seq,worldTick);

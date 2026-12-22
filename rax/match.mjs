@@ -404,7 +404,7 @@ export class Match {
   // 🍄 Whoever `s` is coming down on is bopped: the stomper bounces and
   // counts it. In the arena the bopped body is gone for a second; anywhere
   // else it only feels it.
-  bop(s, input) {
+  bop(s, input, before) {
     if (this.focusedBowl) return;
     if (this.shop) return;
     const a = s.player;
@@ -419,6 +419,17 @@ export class Match {
       s.pending = s.combo = 0;
     }
     if (!a.alive || a.onGround) return;
+    // A self bop pays one immediately, like a noodle. There is no victim,
+    // head cooldown, combo multiplier or Raxball opponent to credit.
+    if (before && a.flipBop && !before.flipBop) {
+      const surface = a.flipBop;
+      const points = this.trialGuest(a.seat) ? 0 : 1;
+      if (points) this.earnBops(s, points);
+      const y = surface === 'ceiling' ? a.y : a.y - eyeHeightOf(a) * (surface === 'floor' ? 1 : .5);
+      this.emit('bop', {self:true, surface, attacker:a.seat, seq:a.footStartSeq, points,
+        at:{x:a.x, y, z:a.z}});
+      return;
+    }
     // 🤖 A drone under the feet is a bop too.
     for (const d of this.drones) {
       if (!landsOnDrone(a, d)) continue;
@@ -3209,6 +3220,7 @@ export class Match {
       // when the movement budget replays several commands before it can look.
       s.ballSteps = commands.length > 1 ? [] : null;
       for (let c of commands) {
+        const beforeStep = p;
         if (c?.rcDrive) {
           if (p.rcDrive && c.remote===p.remote && c.bowlTurn===this.bowlTurn) this.rc?.apply(s,c,this.tick);
           // A delayed jump or boost belongs to the car, even after the
@@ -3412,7 +3424,7 @@ export class Match {
         s.player = p;
         // Checked after every command, so a late burst cannot fall through a head.
         this.jungle?.collect(this, s);
-        if (this.phase === 'playing' || this.phase === 'waiting') this.bop(s, input);
+        if (this.phase === 'playing' || this.phase === 'waiting') this.bop(s, input, beforeStep);
         if (c && c.nadePull) {
           const held = this.held(p.seat);
           if (p.alive && tableNade(held) && s.drawNade?.id !== held.id) s.drawNade = {id:held.id, tick:this.tick};
@@ -3957,8 +3969,10 @@ export class Match {
     const smashed = contact && !(contact.up > .5) && contact.mph >= GLASS_SMASH && glassAt({ x: p.x, y: Math.max(0, feet), z: p.z }, 1, .5) &&
       this.breakGlass(glassPoint({ x: p.x, y: feet + 1, z: p.z }), way, p.seat, 1);
     if (!p.alive || !amount) return;
-    if (before.footAward) p.footAward = before.footAward;
-    else delete p.footAward;
+    if (!p.flipBop) {
+      if (before.footAward) p.footAward = before.footAward;
+      else delete p.footAward;
+    }
     const at = {x:p.x, y:p.y - eyeHeightOf(p), z:p.z};
     s.player = p; // Movement returned a new state. Damage must affect that state.
     this.emit('hit', {seat:p.seat, attacker:-1, item:'landing', dmg:amount, at});

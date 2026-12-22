@@ -1,5 +1,5 @@
-// Landing speeds are Rax game units. The contact is produced by shared movement
-// and consumed only by the room that owns the player's health.
+// Shared movement checks whether the body can rebound. Only the room
+// applies the damage to the player's health.
 export function landingDamage({ mph, up }) {
   if (!Number.isFinite(mph) || !Number.isFinite(up) || up >= 0.5) return 0;
   const neck = Math.max(0, Math.min(1, -up));

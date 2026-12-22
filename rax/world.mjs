@@ -3,6 +3,7 @@ import { TRAINING } from './drone-training.mjs';
 import { heldPose, gripPoint } from './sights.mjs';
 import { officeFurnitureBoxes } from './office-furniture.mjs';
 import { headUp, backflipPose } from './trick-hud.mjs';
+import { landingDamage } from './landing.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlDome, bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
 import { stepPole, poleStop } from './raxbowlpole.mjs';
@@ -17,7 +18,7 @@ import { BASEMENT, SEA_HALF, floatInPool } from './basement.mjs';
 import { holeAt } from './cuts.mjs';
 import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
-import { boardWings, clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
+import { boardWings, canSelfBop, clearFootwork, landFootwork, prepareFootwork, selfBop, wallBeside } from './footwork.mjs';
 import { boardLift, docked, liftPosition, steerLift } from './obby-lift.mjs';
 import { catchRim, stepGrip } from './obby-grip.mjs';
 import { clearPinch, insideOutline, padContact, padOffset, padRide, padTop } from './obby-shapes.mjs';
@@ -875,7 +876,7 @@ export function insideRaxball(p) {
 // Resolve a vertical capsule against the spherical cap. Inside, test the
 // head and stop at the coping. Outside, test the lowest part above the
 // equator so an airborne spectator can land on top. Keep tangential speed.
-export function domeContact(p) {
+export function domeContact(p, previous) {
   if (!p.alive || p.midlife || p.raxball == null) return p;
   const inside = p.raxball, radius = CFG.playerRadius;
   const feet = p.y-eyeHeightOf(p);
@@ -906,6 +907,14 @@ export function domeContact(p) {
       p.onGround = true;
       delete p.skyEntry;
       delete p.reborn;
+    }
+    // Placing a body when the dome closes isn't an impact. On a moving
+    // step the glass has a curved wall and a ceiling or walkable top.
+    if (previous && !previous.onGround && !previous.skyEntry && !p.rag && Math.abs(normal) > .5 && canSelfBop(p)) {
+      const sign = inside ? -1 : 1;
+      if (ny <= .6) selfBop(p, 'wall', sign * nx, sign * nz);
+      else if (inside) selfBop(p, 'ceiling', -nx, -nz);
+      else if (headUp(p) < .75) selfBop(p, 'floor', nx, nz);
     }
   }
   return p;
@@ -941,7 +950,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   if (player.rcDrive || cmd.rcDrive) cmd={yaw:player.yaw,pitch:player.pitch,buttons:0,fwd:0,right:0};
   const closed = player.raxball != null && half === STAGE_HALF;
   const next = moveBody(player,cmd,objects,time,fixed,flat,open,half,board,closed ? null : trampoline,seaSeconds);
-  return closed ? domeContact(next) : next;
+  return closed ? domeContact(next, player) : next;
 }
 
 function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, trampoline, seaSeconds) {
@@ -1125,12 +1134,12 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     !cmd.fwd && !cmd.right && (player.sitting || (cmd.sit && (cmd.buttons & 2)));
   if (sitting) cmd = { ...cmd, buttons: (cmd.buttons || 0) | 2 };
   // 🛤️ (Beside the walkway's rail, bowl-walk.mjs: a body meets its circle, after the step, and not its posts.)
-  const railed = fixed.some((b) => b.walk === 'rail');
+  const railed = fixed.some((b) => b.walk === 'rail'), shop = fixed.some(b => b.shop);
   const cfg = {
     ...CFG,
     // The entire aisle is shorter than a two-second sprint in Origin.
     // Keep the gallery's 5 m/s pace with the regular acceleration model.
-    ...(fixed.some(b=>b.shop) ? {runSpeed:5,walkSpeed:2.5} : {}),
+    ...(shop ? {runSpeed:5,walkSpeed:2.5} : {}),
     ...(wheel ? {...wheelMotion, ...(player.monowheel.type === 'skateboard' ? {runSpeed: SKATE.top, walkSpeed: SKATE.top} : {}), jumpVelocity: wheelMotion.jumpVelocity + (player.monowheel.type === 'skateboard' ? skatePop(player.monowheel) : Math.max(-1.5, Math.min(4.5, Math.tan(player.monowheel.slope)*player.monowheel.speed*.7))), hVelDecay: player.onGround ? .55 : .997} : {}),
     airCapSpeed: poolRoom || fixed.some(b => b.window) || open === towerSides ? 4.3 : CFG.airCapSpeed,
     groundY: support ? padTop(support,player) : dome ?? ((slab?.shaftInset && feet < 0 || slab?.ship && feet < slab.yMin && !inPit(player)) ? ABYSS : floorHere),
@@ -1211,7 +1220,8 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   // Limit work from a stale powered-wheel snapshot. A full-scale motor command fits well within 256 strides.
   const parts = wheel ? Math.min(skating ? Infinity : 256, skateSteps(player)) : 1;
   const stepCfg = STEP_GRIP && grounded && !afloat && !wheel ? gripped(player, cfg) : cfg;
-  let next = body, struck = 0, side;
+  const turning = footwork && !grounded && canSelfBop(body) && !shop && !sea?.wash.pool && !poolRoom && !cmd.rag;
+  let next = body, struck = 0, side, free;
   for (let part = 0; part < parts; part++) {
     const from = next, stepCmd = { ...cmd, buttons, fwd: cmd.fwd || 0, right: -(cmd.right || 0), dt: DT / parts };
     const bank = footwork && grounded && slab?.round && !support && dome === null &&
@@ -1227,8 +1237,10 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     if (bank && next.vy <= 0) limitBankStep(from, next, bank, stepCfg.runSpeed, DT);
     if (railed) railStop(parts > 1 ? from : player, next, next.y - eyeHeightOf(next), CFG.playerRadius);
     if (ledges.length) side=blockStones(ledges,from,next,from.y-eyeHeightOf(from),next.y-eyeHeightOf(next));
+    if (!wheel && !turning) continue;
+    free = pmove(from, stepCmd, { ...pace, obstacles: null });
     if (!wheel) continue;
-    const took = (skating ? skateWall : wheelWall)(next, pmove(from, stepCmd, { ...stepCfg, obstacles: null }));
+    const took = (skating ? skateWall : wheelWall)(next, free);
     if (took) { struck += took; cmd = { ...cmd, yaw: next.yaw, fwd: cmd.fwd * (next.monowheel.speed / (from.monowheel.speed || 1)) }; }
   }
   if (struck) player = { ...player, monowheel: next.monowheel };
@@ -1336,7 +1348,21 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     if (mph > 12 && up < .75) next.landingHit = { mph, up };
     if (next.layout) next.prone = true;
   }
-  if (footwork) landFootwork(next, grounded);
+  if (turning && !next.trampoline && !next.trampolineBeat && !deckAfloat(sea, next.x, next.y, next.z)) {
+    // Only a solid stop counts. Compare against the same input in free air
+    // so steering, brushing along a wall and holding into it cannot score.
+    if (next.onGround) {
+      if (body.vy < -.5 && (next.landingHit?.up ?? headUp(next)) < .75 &&
+          (!next.landingHit || landingDamage(next.landingHit) < next.health))
+        selfBop(next, 'floor');
+    } else if (next.vy === 0 && free.vy > .5) selfBop(next, 'ceiling');
+    else if (next.x !== free.x || next.z !== free.z) {
+      const dx = next.vx - free.vx, dz = next.vz - free.vz, lost = Math.hypot(dx, dz);
+      if (lost > .5 && body.vx * dx + body.vz * dz < -.5 * lost)
+        selfBop(next, 'wall', dx / lost, dz / lost);
+    }
+  }
+  if (footwork) landFootwork(next, grounded, cmd.seq);
   // pmove uses the camera's heading to move. The body turns independently
   // toward the stick, so both simulation peers keep the same planted turn.
   if (wheel) {

@@ -121,7 +121,7 @@ The film contains the painted surface and timestamps. It has no player log.
 Use `rax/bin/cut.mjs` for live geometry edits independently of the mode.
 
 In an open bowl, guests can run, jump, bop and start the Whistlegraph obby in Origin.
-A bop counts only when both players have handles. A blocked action brings up
+Both players need handles to score a bop on another player. A blocked action brings up
 the **Get a handle** alarm with a short PruttiVox call. Press H or select the
 alarm to sign up for pickups, scoring and other games. The server limits these seats
 to Origin and the shop. `RAX_GUEST_PLAY=0` returns them to spectator mode.
@@ -185,6 +185,8 @@ standings last only for the process and review is unavailable.
 The ball rebounds from the glass or rolls round the inside of it, and the glass lights where the ball comes near. Run into the ball to kick it back through the opening. Mint arrows follow the ball, gold marks the goal and pink marks opponents. A harder kick rings louder. Reduced motion keeps the markers and skips the kick flash, goal wave and confetti.
 
 Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. AesthetiVox sings the countdown, goal, winning handle and reset on a rising A major arpeggio. It occasionally calls who has the ball, based on the last kick. The server reuses recordings through the shared voice cache. Guests play without a spoken name.
+
+**Self bop.** Flip into a wall, floor or ceiling to bounce away. Each surface plays a different note and Prutti calls “Self bop!” A player with a handle earns one bop per turn. Self bops leave head combos and Raxball scores alone.
 
 **Trick calls.** The same announcer calls tricks anywhere in Rax. On the trampoline he counts each clean rebound from one. In the air he counts linked flips from the second, then names the landing: “Triple backflip!” He also names a slide, wall run, dash, spin or board flip, at most once every eight seconds for the same move.
 

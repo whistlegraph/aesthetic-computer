@@ -7,6 +7,8 @@ export const FOOTWORK = Object.freeze({
   landingWindow: 14, jumpBuffer: 5, slideSpeed: 6.5, slideTicks: 33,
   dashTicks: 15, dashSpeed: 18, dashLift: 5.5, airLift: 10,
   wallSpeed: 4, wallTicks: 27, backflipTicks: 51, tuckedTurnTicks: 30,
+  shortTurnTicks: 12, // Leave a late flip time to meet the floor while still turning.
+  selfLift: 5.2, selfKick: 4, // A half-metre hop, with a kick away from a wall or ceiling.
   layoutSlow: 1.8, // 🤸 Let go of crouch mid-flip: the body opens out straight (a layout) and, opened, turns this much slower, as an open body does; a direction held as it opens twists it once round its own length
   layoutHold: 8, // (tucked at least this many ticks before letting go: a quick tap of crouch is the tucked flip it always was)
   gainerSpeed: 3, // (a backflip thrown while still going forward this fast, m/s along the facing, is a gainer)
@@ -18,6 +20,7 @@ const flipName = p => (p.footTrick === 'backflip' && p.flipGainer ? 'gainer' : p
 const opened = p => (!p.flipOpen ? '' : p.flipOpen.twist ? ' full twist' : ' layout'); // (said after the flip's name)
 
 function endPose(p) {
+  delete p.flipBop;
   delete p.flipSeries;
   delete p.flipSide;
   delete p.flipAngle;
@@ -251,11 +254,12 @@ export function prepareFootwork(p, cmd, cfg, dt, swimming = false) {
             kind: prior && prior.kind !== flipName(p) ? 'flip' : flipName(p) };
         }
         const sideways = Math.abs(side) > Math.abs(forward);
+        delete p.flipBop;
         startPose(p, sideways ? 'sideflip' : forward > 0 ? 'frontflip' : 'backflip', cmd);
         p.flipAngle = Math.atan2(side, forward);
         p.flipHeading = (cmd.yaw ?? p.yaw) * Math.PI / 180 - p.flipAngle;
         if (sideways) p.flipSide = Math.sign(side); else delete p.flipSide;
-        p.flipTicks = Math.max(6, Math.min(FOOTWORK.tuckedTurnTicks, remaining));
+        p.flipTicks = Math.max(FOOTWORK.shortTurnTicks, Math.min(FOOTWORK.tuckedTurnTicks, remaining));
         delete p.flipOpen;
         const along = p.vx * Math.sin(p.flipHeading + p.flipAngle) + p.vz * Math.cos(p.flipHeading + p.flipAngle);
         if (p.footTrick === 'backflip' && along >= FOOTWORK.gainerSpeed) p.flipGainer = true; else delete p.flipGainer;
@@ -302,13 +306,37 @@ export function prepareFootwork(p, cmd, cfg, dt, swimming = false) {
   return buttons & ~1;
 }
 
+export function canSelfBop(p) {
+  return !p.flipBop && isFlip(p.footTrick) && p.footFrames > 0 &&
+    p.footFrames < (p.flipTicks || FOOTWORK.backflipTicks) && !p.skyEntry &&
+    !p.balloon && !p.layout && !p.swimming && !p.trampoline && !p.trampolineBeat;
+}
+
+// Keep turning through the rebound. Contact can last several steps and even
+// touch two faces in a corner, but the same turn earns only one self bop.
+export function selfBop(p, surface, nx = 0, nz = 0) {
+  if (!canSelfBop(p)) return;
+  p.flipBop = surface;
+  p.footAward = {name: 'self bop', seq: p.footStartSeq ?? (p.footAward?.seq ?? 0) + 1};
+  p.vx += nx * FOOTWORK.selfKick;
+  p.vz += nz * FOOTWORK.selfKick;
+  p.vy = surface === 'ceiling' ? -FOOTWORK.selfKick : Math.max(p.vy, FOOTWORK.selfLift);
+  p.onGround = false;
+}
+
 // Land only after the rest of world.move has resolved platforms and ceilings.
-export function landFootwork(p, prevGround) {
+export function landFootwork(p, prevGround, seq) {
   if (p.onGround) delete p.airJump;
   if (!p.onGround || prevGround) return;
   if (p.hopChain && p.hopChain < FOOTWORK.hopChain) p.hopWindow = FOOTWORK.landingWindow;
   else endChain(p);
-  finishLanding(p);
+  // The impact already named a single trick. A linked run still gets its
+  // own landing sequence so the announcer can rank the completed turns.
+  if (p.flipBop && !p.flipSeries) endPose(p);
+  else {
+    if (p.flipBop) p.footStartSeq = seq ?? (p.footAward?.seq ?? 0) + 1;
+    finishLanding(p);
+  }
   delete p.wallSpent;
   endWings(p);
 }
