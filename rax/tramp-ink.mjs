@@ -8,12 +8,14 @@ import { keyOf } from './texture-keys.mjs';
 // A press stamps a star, a sliding foot draws, and a launch sends a ring
 // into the spiral. All hands share the ink. Only the step between groups
 // of events advances the feedback, regardless of how many feet landed.
+// Keep a launch point for six more frames (250 ms up close). A remote
+// foot can arrive that much later than a locally predicted takeoff.
 export const TRAMP_INK = `(once (def hit 0) (def px 0) (def py 0) (def join 0))
 (tap (now hit 1))
 (draw (now hit 2))
 (lift (now px penx) (now py peny) (now hit 3))
 (if (= hit 0)
-  (now join 0)
+  (now join (max 0 (- join 1)))
   (zoom 1.0625)
   (ink 0 0 0 18)
   (box 0 0 w h))
@@ -33,6 +35,7 @@ export const TRAMP_INK = `(once (def hit 0) (def px 0) (def py 0) (def join 0))
     (line (- px 15) py (+ px 15) py)
     (line px (- py 15) px (+ py 15)))
   (if (= hit 3)
+    (now join 7)
     (ink 255 240 119)
     (repeat 8 i
       (circle (+ px (* 16 (cos (* i 0.7854)))) (+ py (* 16 (sin (* i 0.7854)))) 2)))

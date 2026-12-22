@@ -41,6 +41,25 @@ test('both feet reach one KidLisp piece and lift independently, even on a recycl
   assert.equal(ink,null);
 });
 
+test('a delayed landing can join a fresh launch without holding the first pen down',async()=>{
+  const screen=await open(), events=[], point=screen.point;
+  screen.point=(...args)=>{events.push(args); point(...args);};
+  const step=touchInk(screen);
+  const contact=(id,x)=>new Map([[id,{x,y:32,life:1}]]);
+  step(contact(0,24));
+  step(new Map());
+  for (let i=0;i<4;i++) step(new Map());
+  let ink=step(contact(1,104));
+  assert.deepEqual(events.map(([type,,,id])=>[type,id]),[
+    ['touch',0],['draw',0],['lift',0],['touch',1],
+  ]);
+  assert.deepEqual(pixel(ink,64,32),[40,249,246,255]);
+  step(new Map());
+  for (let i=0;i<8;i++) step(new Map());
+  ink=step(contact(2,24));
+  assert.notDeepEqual(pixel(ink,64,32),[40,249,246,255]);
+});
+
 test('each rider sees their own letter, a spectator follows the first, the main mat contributes no pen',()=>{
   const a=rider(-2,-3,26), b=rider(1,2,4), me=rider(3,0,5);
   const people=[a,null,b,{...a,alive:false},{...b,trampolineBeat:{phase:'compress',rebounds:2}}];
