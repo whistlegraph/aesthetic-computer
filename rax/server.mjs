@@ -212,6 +212,7 @@ const fixedAssets = new Map([
   ['/sounds/heads-voice.mp3', ['sounds/heads-voice.mp3','audio/mpeg']],
   ['/sounds/handle-voice.mp3', ['sounds/handle-voice.mp3','audio/mpeg']],
   ['/sounds/pair-voice.mp3', ['sounds/pair-voice.mp3','audio/mpeg']],
+  ['/sounds/tramp-alphabet.mp3', ['sounds/tramp-alphabet.mp3','audio/mpeg']],
   ['/sounds/rocket-voice.mp3', ['sounds/rocket-voice.mp3','audio/mpeg']],
   ['/sounds/field-voice.mp3', ['sounds/field-voice.mp3','audio/mpeg']],
   ['/sounds/flower-voices.mp3', ['sounds/flower-voices.mp3','audio/mpeg']],
@@ -805,8 +806,10 @@ export function createRaxServer({
     });
     for (const { name, ...call } of room.trickWatch(room.match.seats)) {
       // Start each take now, and the next numbers with it: a count has no time to wait for a render.
-      const ahead = call.kind === 'count' ? [1, 2].map(n => countKey(call.count + n)).filter(Boolean) : [];
-      for (const key of [...call.keys, ...ahead]) ballVoice.trick?.(key);
+      if (call.game !== 'alphabet') {
+        const ahead = call.kind === 'count' ? [1, 2].map(n => countKey(call.count + n)).filter(Boolean) : [];
+        for (const key of [...call.keys, ...ahead]) ballVoice.trick?.(key);
+      }
       room.match.emit('trickcall', call.kind === 'end' ? { ...call, top: scores.trickLeaders(call.game) } : call);
     }
   }
@@ -5200,7 +5203,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
               const { tick, phase, players, acks, bikes, trampoline, stageScheme } = state;
               const fix = JSON.stringify({ epoch: ws.movementEpoch, tick, phase,
                 players: players.map((p, i) => i === seat || p?.trampoline ? p : null),
-                acks, bikes, trampoline, stageScheme,
+                acks, bikes, trampoline, trampBowl:state.trampBowl, stageScheme,
                 bowlScheme: state.bowlScheme, bowlTurn: state.bowlTurn, bowlMode: state.bowlMode,
                 ...(rescue && { room: key, bodies: bodyRowsFor(frame.rows ??= bodyRows(state), seat, players[seat]) }) });
               if (rescue) backup.send(fix);

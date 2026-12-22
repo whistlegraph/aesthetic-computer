@@ -9,6 +9,7 @@ import { bowlDome, bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limit
 import { stepPole, poleStop } from './raxbowlpole.mjs';
 import { catchHighBar, stepHighBar } from './high-bar.mjs';
 import { WALK, walkBoxes, railStop } from './bowl-walk.mjs';
+import { TRAMP_BOWL, TRAMP_BED, inTrampBowl, trampBank, trampCrossing, trampFloor, stopAtTrampHull, trampRay } from './tramp-bowl.mjs';
 import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, openWater, deckWaterLevel, bowlSurface, matOpening, poolCurrent, boardWaterline, deckFeel, SKYLIGHT, skylightRadius } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
 import { isRideBoard, isRollerSkates, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
@@ -938,8 +939,10 @@ export function seatRaxball(p, playing) {
   if (playing && r < BOWL_TRAMPOLINE.half && (p.trampoline || p.y < eye)) {
     Object.assign(p,{y:eye,vy:0,onGround:true});
   }
-  delete p.trampoline;
-  delete p.trampolineBeat;
+  if (!inTrampBowl(p.x,p.z)) {
+    delete p.trampoline;
+    delete p.trampolineBeat;
+  }
   if (!playing && r < cap.rim && p.y>=0 && !p.midlife && !p.seaTicks &&
       (p.skyEntry || Math.hypot(r,Math.max(0,p.y-eye-cap.y)) < cap.radius)) {
     const yaw = r ? Math.atan2(-p.x,-p.z) : (p.seat || 0)*Math.PI/4;
@@ -953,25 +956,31 @@ export function seatRaxball(p, playing) {
   domeContact(p);
 }
 
-export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board, trampoline, seaSeconds) {
+export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board, trampoline, seaSeconds, trampBowl) {
   // Neither a pending steering command after Back nor a late footstep after
   // Fire can become an action of the other body. Swimming and gravity continue.
   if (player.rcDrive || cmd.rcDrive) cmd={yaw:player.yaw,pitch:player.pitch,buttons:0,fwd:0,right:0};
   const closed = player.raxball != null && half === STAGE_HALF;
-  const next = moveBody(player,cmd,objects,time,fixed,flat,open,half,board,closed ? null : trampoline,seaSeconds);
+  const next = moveBody(player,cmd,objects,time,fixed,flat,open,half,board,closed ? null : trampoline,seaSeconds,trampBowl);
   if (!player.highBar && !closed && (player.barJump || player.barReach || player.barCooldown ||
       (cmd.buttons&1) || (player.onGround && player.footBuffer)))
     catchHighBar(player,next,cmd,fixed,CFG);
   return closed ? domeContact(next, player) : next;
 }
 
-function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, trampoline, seaSeconds) {
+function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, trampoline, seaSeconds, trampBowl) {
   if (cmd.rag && !flat && !player.bike && !player.boat && !player.balloon)
     cmd = { ...cmd, fwd: 0, right: 0, jumpPressed: false, buttons: player.swimming ? (cmd.buttons & 2) : 0 };
   const WALLS = wallsOf(half);
   const slab = fixed.find((b) => b.slab) || null;
   // (The sea's clock, or a pose of the bowl itself: the tests hold the deck level with one.)
   const sea = !slab?.ship ? null : Number.isFinite(seaSeconds) ? voyage(seaSeconds) : seaSeconds?.up ? seaSeconds : null;
+  const reach = 1.6 + Math.hypot(player.vx || 0, player.vz || 0)*DT;
+  const nearTramp = slab?.ship && inTrampBowl(player.x,player.z,reach);
+  const base = nearTramp ? trampFloor(sea) : 0;
+  const aboveTramp = nearTramp && player.y-eyeHeightOf(player) >= base-TRAMP_BED.pit-.1;
+  const onTrampBowl = p => aboveTramp && inTrampBowl(p.x,p.z);
+  if (nearTramp) trampoline = aboveTramp ? trampBowl : null;
   // The closed counter supports feet at court height. Never carry a
   // pending bounce through a wave, even before the pool is deep enough to swim.
   const bowlMat = sea && trampoline?.geometry === BOWL_TRAMPOLINE;
@@ -1032,7 +1041,6 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   if (slab?.towerOffice) {
     // Keep distant office furniture out of the repeated per-body contact and
     // ledge passes. Include the reach of a climb and the full upcoming stride.
-    const reach = 1.6 + Math.hypot(player.vx || 0,player.vz || 0)*DT;
     fixed = fixed.filter(b => !b.slab && (!b.office ||
       (b.xMax >= player.x-reach && b.xMin <= player.x+reach && b.zMax >= player.z-reach && b.zMin <= player.z+reach)));
   } else if (slab?.trail) {
@@ -1041,7 +1049,6 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     fixed = fixed.filter(b => !b.slab && b.jungle !== 'terrace');
   } else if (slab) {
     // 🛤️ (Of the bowl's walkway, bowl-walk.mjs, only the cells within a stride of the body: there are hundreds round the ring.)
-    const reach = 1.6 + Math.hypot(player.vx || 0, player.vz || 0) * DT;
     fixed = fixed.filter((b) => !b.slab && !(b.obby && player.skyEntry) && (!(b.walk || b.ship || b.obby || b.field) ||
       (b.xMax >= player.x - reach && b.xMin <= player.x + reach && b.zMax >= player.z - reach && b.zMin <= player.z + reach)));
   }
@@ -1052,12 +1059,14 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     !player.boat && !player.seaTicks && Math.hypot(p.x,p.z) < opening-CFG.playerRadius);
   const roofAt = p => {
     if (inHole(p)) return ABYSS;
-    if (inPit(p)) return -pit.pit;
+    if (inPit(p)) return base-pit.pit;
+    if (onTrampBowl(p)) return base+trampBank(p.x,p.z);
     if (slab?.trail) return trailY(p.z);
     return slab?.round ? bowlHeight(p.x, p.z, slab.round) : 0;
   };
+  const onRoof = p => onTrampBowl(p) || onSlab(slab,p.x,p.z);
   // ✂️ (A cut through the floor is a hole in it: cuts.mjs.)
-  const groundAt = p => poolRoom ? water.bottom : slab && (!onSlab(slab, p.x, p.z) || (slab.holes && holeAt(slab, p.x, p.z, roofAt(p)))) ? ABYSS : roofAt(p);
+  const groundAt = p => poolRoom ? water.bottom : slab && (!onRoof(p) || (slab.holes && holeAt(slab, p.x, p.z, roofAt(p)))) ? ABYSS : roofAt(p);
   // pmove's +X strafe faces the other way from a +Z-looking Three camera.
   const feet = player.y - eyeHeightOf(player);
   let boxes = objectBoxes(objects, time);
@@ -1145,7 +1154,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   if (player.onGround) for (const b of hung) { const top = topOf(b, player.x, player.z); if (top !== null && Math.abs(feet - top) < 0.06) dome = top; }
   const floorHere = groundAt(player);
   // (🤸 a body put down on the sunk mat, arriving in the middle, stands on its cloth before the cloth has met it)
-  const onMat = inPit(player) && Math.abs(feet - trampolineHeight(trampoline, player.x, player.z)) < .015;
+  const onMat = inPit(player) && Math.abs(feet - base - trampolineHeight(trampoline, player.x, player.z)) < .015;
   const grounded = player.onGround && (!!player.trampoline || onMat || (feet < floorHere + .02 && (!slab?.round || feet >= slab.yMin)) || !!support || dome !== null);
   const step = (grounded || afloat) && !(cmd.buttons & 1) ? 0.32 : 0.001;
   const sitting = !cmd.posturePress && !player.prone && !player.layout && !flat && !afloat && grounded && !(cmd.buttons & 1) &&
@@ -1167,9 +1176,17 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round && !slab.shaftInset && !inPit(player) ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...(railed ? solid.filter((b) => b.walk !== 'rail') : solid).filter((b) => !b.added || b.yMax > feet + step) /* (🧱 a box put in, cuts.mjs, is a wall only to a body below its top, as a built thing is) */, ...boxes.filter((b) => b.yMax > feet + step),
       ...(player.shut > 0 ? [CAR_DOOR] : [])], // 🛗 riding: the car's door is shut for this body (`shut` ticks to go)
   };
+  if (slab?.ship && !afloat && !wheel && trampCrossing(player,feet)) cfg.airCapSpeed = CFG.runSpeed;
   lastObstacles = cfg.obstacles;
   if (feel) cfg.gravity *= feel.y;
   const body = { ...player, onGround: grounded };
+  // A high rebound can last three seconds. Braking over the big bed on
+  // stick release lets a rider settle into place without steering them.
+  if (player.trampolineBeat?.letters && !grounded && !cmd.fwd && !cmd.right && !cmd.noInput) {
+    const drag = Math.exp(-1.5*DT);
+    body.vx *= drag;
+    body.vz *= drag;
+  }
   // Moss grips when you let go. A run-up and a jump keep their normal speed.
   if (support?.obby && !cmd.fwd && !cmd.right && !wheel && !afloat) cfg.groundFriction *= 1.3;
   if (support?.spring && grounded && !wheel && !afloat) {
@@ -1244,7 +1261,9 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     const from = next, stepCmd = { ...cmd, buttons, fwd: cmd.fwd || 0, right: -(cmd.right || 0), dt: DT / parts };
     const bank = footwork && grounded && slab?.round && !support && dome === null &&
       !body.trampoline && !body.balloon && !body.layout && !body.prone && !(buttons & 1) &&
-      Math.abs(feet - roofAt(player)) < .03 ? footing(player.x, player.z, slab.round, sea?.up) : null;
+      Math.abs(feet - roofAt(player)) < .03 ? onTrampBowl(player)
+        ? footing(player.x-TRAMP_BOWL.x,player.z-TRAMP_BOWL.z,TRAMP_BOWL.half,sea?.up)
+        : footing(player.x, player.z, slab.round, sea?.up) : null;
     let pace = stepCfg;
     if (bank) {
       const look = direction(stepCmd.yaw ?? from.yaw);
@@ -1254,6 +1273,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     next = pmove(from, stepCmd, pace);
     if (bank && next.vy <= 0) limitBankStep(from, next, bank, stepCfg.runSpeed, DT);
     if (railed) railStop(parts > 1 ? from : player, next, next.y - eyeHeightOf(next), CFG.playerRadius);
+    if (nearTramp && !afloat) stopAtTrampHull(from,next,next.y-eyeHeightOf(next),base,CFG.playerRadius);
     if (ledges.length) side=blockStones(ledges,from,next,from.y-eyeHeightOf(from),next.y-eyeHeightOf(next));
     if (!wheel && !turning) continue;
     free = pmove(from, stepCmd, { ...pace, obstacles: null });
@@ -1315,7 +1335,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   // A grounded stride follows the bank downhill even when its vertical drop
   // exceeds stair tolerance. A jump or a step past the coping leaves the surface.
   const followsBank = slab?.round && grounded && !support && dome === null && next.vy <= 0 && !inHole(next) &&
-    onSlab(slab, next.x, next.z) && Math.abs(feet - roofAt(player)) < .03;
+    onRoof(next) && Math.abs(feet - roofAt(player)) < .03;
   if (next.vy <= 0 && (followsBank || followsPad || next.y - eyeHeightOf(next) <= floor + (grounded ? (support?.lift ? LIFT_HOLD : step) : 0.001))) {
     next.y = floor + eyeHeightOf(next);
     next.vy = 0;
@@ -1359,7 +1379,12 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     next.y = player.y + (player.vy - CFG.gravity * DT) * DT;
     next.vy = player.vy - CFG.gravity * DT; next.onGround = false;
   }
-  if (trampoline && !wheel && !(player.skyEntry && trampoline.geometry.flush)) trampolineContact(trampoline, player, next, cmd, eyeHeightOf(player), eyeHeightOf(next), DT, Math.round(time*HZ));
+  if (trampoline && !wheel && !(player.skyEntry && trampoline.geometry.flush)) {
+    trampolineContact(trampoline, player, next, cmd, eyeHeightOf(player), eyeHeightOf(next), DT, Math.round(time*HZ), base);
+    // Use the same release count as the numbered mat, even at the rim.
+    const beat = next.trampolineBeat;
+    if (trampoline === trampBowl && beat) beat.letters = beat.rebounds;
+  }
   if (next.skyEntry && next.onGround) { delete next.skyEntry; delete next.reborn; }
   if (footwork && !grounded && next.onGround && !next.trampoline && !poolRoom && !player.skyEntry && !player.balloon) {
     const mph = Math.max(0, -player.vy + cfg.gravity * DT) * 2.236936292;
@@ -1418,11 +1443,16 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   if (player.skylight || (inHole(next) && !next.onGround && next.y<=eyeHeightOf(next) && next.vy<=0))
     return swimSkylight(player,next,cmd,opening);
   // The deck separates a temporary swimming pool from the open sea.
-  const outside = slab?.ship && (next.y < 0 || Math.hypot(next.x,next.z) > (sea?.wash.pool ? WALK.outer : half));
+  const radius = slab?.ship ? Math.hypot(next.x,next.z) : 0;
+  const overWalk = radius>WALK.inner && radius<=WALK.outer && next.y-eyeHeightOf(next)>=WALK.y-.05;
+  const outside = slab?.ship && !onTrampBowl(next) && !overWalk && (next.y < 0 || radius > (sea?.wash.pool ? WALK.outer : half));
   const washedOff = skating && !outside && deckAfloat(sea, next.x, next.y, next.z);
   const level = sea && !outside && (!wheel || washedOff) && !next.balloon && !next.skyEntry
-    ? bowlSurface(sea.wash,next.x,next.z) : -Infinity;
-  let bed = level > 0 ? Math.max(floor,bowlHeight(next.x,next.z,slab.round)) : 0;
+    ? (overWalk ? deckWaterLevel(sea,next.x,next.z) : bowlSurface(sea.wash,next.x,next.z)) : -Infinity;
+  // The walkway stays underneath a jump. Its thin wash is too shallow
+  // to turn a takeoff over the rail into a swim.
+  let bed = level > 0 ? Math.max(floor,radius>slab.round
+    ? WALK.y : bowlHeight(next.x,next.z,slab.round)) : 0;
   // A swimmer below a pad still swims. Above it, the fixed Campfire
   // steps keep their footing even when a crest covers the whole slab.
   let onStone=false;
@@ -1436,7 +1466,10 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
       }
     }
   }
-  const inBowl = !onStone && level > bed + swimDepth;
+  // A wave can reach the south rail in the middle of a jump. As with a
+  // surface leap, let the upward stroke finish before checking immersion.
+  const takeoff = overWalk && !afloat && next.vy>0 && next.jumpAgo<.4 && trampCrossing(next,next.y-eyeHeightOf(next));
+  const inBowl = !takeoff && !onStone && level > bed + swimDepth;
   // Catch the last few centimetres of buoyancy lag on the bank or
   // falling tide. A deliberate leap still follows its airborne arc.
   // (A hand's width: the pool also falls away as the bowl rolls.)
@@ -1460,6 +1493,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     if (leap) next.leapt = true;
   } else if (poolRoom || ((outside || inBowl) && (next.y < surface.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || surface);
   else { if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; } if (next.leapt && next.onGround) delete next.leapt; } // (🐬 a leap out of the sea lasts until the body is down: basement.mjs)
+  if (nearTramp && afloat) stopAtTrampHull(player,next,next.y-eyeHeightOf(next),base,CFG.playerRadius);
   if (swimTurns && (next.boat || next.onGround || outside)) clearFootwork(next);
   if (washedOff || (skating && next.swimming)) {
     next.bike = false;
@@ -1616,7 +1650,7 @@ export function wallDistance(origin, dir, max = 1000, objects = [], time = 0, ha
 // no wall stands there, so a round flies on through (match.mjs hands it over).
 // `slab`: the room is a platform (slabOf): no walls stand round it and the
 // only floor is its block, which a round meets on any face.
-export function surfaceHit(origin, dir, max = 1000, objects = [], time = 0, half = WORLD, open = null, slab = null, extraBoxes = []) {
+export function surfaceHit(origin, dir, max = 1000, objects = [], time = 0, half = WORLD, open = null, slab = null, extraBoxes = [], secondFloor) {
   let best = null;
   // A partition's floor carries its identity into every ray test, including
   // the browser's sights and predicted rounds, without a second wall list.
@@ -1650,6 +1684,7 @@ export function surfaceHit(origin, dir, max = 1000, objects = [], time = 0, half
     if (!best || near < best.t)
       best = { t: near, normal: { x: axis === 'x' ? sign : 0, y: axis === 'y' ? sign : 0, z: axis === 'z' ? sign : 0 } };
   }
+  if (slab?.ship) best = trampRay(origin,dir,best?.t ?? max,secondFloor) ?? best;
   if (!slab && dir.y < 0 && origin.y >= 0) {
     const t = -origin.y / dir.y;
     if (t <= max && (!best || t < best.t)) best = { t, normal: { x: 0, y: 1, z: 0 } };

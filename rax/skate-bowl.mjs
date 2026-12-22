@@ -78,11 +78,12 @@ export function strideScale(bank, x, z) {
 // Crossing the lip at speed can span several rings in one tick. Limit the
 // vertical travel after collision resolution without moving past a collision.
 export function limitBankStep(from, to, bank, speed, dt) {
-  const {half} = bank;
-  if (Math.hypot(to.x,to.z)>half) return;
+  // Bank coordinates are relative to the centre of the occupied bowl.
+  const {half,x,z} = bank;
   const dx = to.x-from.x, dz = to.z-from.z;
-  const start = bowlHeight(from.x,from.z,half);
-  const rise = t => bowlHeight(from.x+dx*t,from.z+dz*t,half)-start;
+  if (Math.hypot(x+dx,z+dz)>half) return;
+  const start = bowlHeight(x,z,half);
+  const rise = t => bowlHeight(x+dx*t,z+dz*t,half)-start;
   const dy = rise(1);
   if (!dy) return;
   const limit = speed*dt*(dy<0 ? 1.5 : .38);

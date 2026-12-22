@@ -9,6 +9,7 @@
 // counts on `callMelody` and speaks the math in between (ball-calls.mjs,
 // trick-voice.mjs). Only the fixed lines here can reach the voice bank.
 import { FOOTWORK } from './footwork.mjs';
+import { letterFor } from './tramp-alphabet.mjs';
 
 // The two counted games. `least` is the shortest run worth a place.
 export const TRICK_GAMES = Object.freeze({
@@ -198,7 +199,7 @@ export function bounceCount(p) {
 // flip is named when it lands, and one bounce is the start of a run.
 const NAME_REST = 8 * 60; // (ticks before the same plain trick is named again: a slide every stride is not news)
 export function seatWatch() {
-  let life, rebounds = 0, bounce = 0, flips = 0, awards = -1, named = new Map(), tick = 0;
+  let life, rebounds = 0, bounce = 0, letters = 0, flips = 0, awards = -1, named = new Map(), tick = 0;
   return p => {
     const calls = [];
     function finishBounce(continuing = false) {
@@ -213,11 +214,16 @@ export function seatWatch() {
       // A death ends the run where it stood. A new life starts clean and never replays an old award.
       finishBounce();
       life = p?.alive ? p.life : undefined;
-      rebounds = bounce = flips = 0;
+      rebounds = bounce = letters = flips = 0;
       awards = seq;
       if (!p?.alive) return calls;
     }
-    const count = bounceCount(p), streak = bounceStreak(p);
+    // Other riders hear the letter, too. Alphabet practice has no numeric
+    // total at dismount and never submits a score to the main trampoline.
+    const alphabet = p.trampolineBeat?.letters ?? 0;
+    if (alphabet > letters) calls.push({ kind:'count', game:'alphabet', count:alphabet });
+    letters = alphabet;
+    const count = letters ? 0 : bounceCount(p), streak = letters ? 0 : bounceStreak(p);
     if (count > rebounds) calls.push({ kind: 'count', game: 'bounce', count });
     if (streak < bounce) finishBounce(count > 0);
     rebounds = count;
@@ -254,7 +260,8 @@ export function trickWatch(place = () => null) {
       let watch = watching.get(seat);
       if (!watch || watch.owner !== s) watching.set(seat, watch = { owner: s, step: seatWatch() });
       for (const call of watch.step(s.player)) {
-        if (call.kind === 'count') out.push({ ...call, seat, keys: [countKey(call.count)] });
+        if (call.kind === 'count') out.push({ ...call, seat, keys: [
+          call.game === 'alphabet' ? letterFor(call.count).key : countKey(call.count)] });
         else if (call.kind === 'trick') out.push({ ...call, seat, keys: [trickKey(call.name)] });
         else {
           const placed = place(seat, call.game, call.count);

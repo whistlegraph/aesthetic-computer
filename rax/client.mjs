@@ -18,6 +18,8 @@ import { bowlFocus, loadBowl, openBowl } from './bowl-stream.mjs';
 import { preloadBowl } from './bowl-cache.mjs';
 import { MatClock, soundMat, bounceClip, trampolineSpeaker } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
+import { TRAMP_BED, TRAMP_BOWL, inTrampBowl, trampFloor } from './tramp-bowl.mjs';
+import { letterFor } from './tramp-alphabet.mjs';
 import { trampAddress, trampTexture } from './videotramp.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
 import { skateCamera, ollieGesture } from './skateboard.mjs';
@@ -280,7 +282,7 @@ function stoneApproach(seat, stone) {
 const paintAddress = 'nopaint';
 let visitPaint = askedRoom === paintAddress;
 let visitGarden = gameAddress(visitTitle), visitRack = rackVisit(askedRoom);
-const practiceAddress = word => word==='rc' || word==='highbar' ? word : null;
+const practiceAddress = word => word==='rc' || word==='highbar' || word==='trampbowl' ? word : null;
 let visitPractice = practiceAddress(askedRoom);
 let visitFacecam = facecamAddress(askedRoom);
 const visitTramp = trampAddress(askedRoom);
@@ -1517,7 +1519,7 @@ window.raxWire = () => wire.reading(); // 📡 the last second of each lane (wir
 let ws,
   seat = -1,
   player,
-  snapshot, predictedTrampoline,
+  snapshot, predictedTrampoline, predictedTrampBowl,
   prediction = null,
   resetPrediction = false,
   history = [],
@@ -1898,6 +1900,16 @@ function approachHighBar(now) {
   const side=player.x<0 ? -1 : 1;
   const target=player.z<2 ? {x:side*6,z:2} : {x:HIGH_BAR.x,z:HIGH_BAR.z};
   tapWalk={...target,highBar:true,until:now+20000,last:{x:player.x,z:player.z}};
+}
+function trampBowlTarget() {
+  return {id:'trampbowl',name:'KidLisp trampoline bowl',x:TRAMP_BOWL.x,z:TRAMP_BOWL.z,
+    y:trampFloor(voyage(roomUTC()/1000,focusedBowl()))};
+}
+function approachTrampBowl(now) {
+  if (!snapshot?.trampBowl || player.bike || player.boat || player.remote!=null ||
+      player.seaTicks || player.highBar || liveBowl()?.bowlScheme || inTrampBowl(player.x,player.z)) return;
+  const target = player.z > -2 ? {x:player.x<0 ? -6 : 6,z:-2.5} : {x:TRAMP_BOWL.x,z:-WALK.inner-.8};
+  tapWalk={...target,trampBowl:true,until:now+20000,last:{x:player.x,z:player.z}};
 }
 // The address walks to the handset. Pickup still requires a press within reach.
 function approachRemote(now) {
@@ -3746,11 +3758,12 @@ const legendShown = () => seat >= 0;
 const send = (data) => {
   if (data.type === 'say' && facecamCommand(data.text)) return false;
   if (data.type === 'say') {
-    if (focusedBowl() && /^\s*\/(tramp|dome)\b/i.test(data.text)) {
+    const second = snapshot?.trampBowl && player && inTrampBowl(player.x,player.z);
+    if (focusedBowl() && (/^\s*\/dome\b/i.test(data.text) || (!second && /^\s*\/tramp\b/i.test(data.text)))) {
       streakNote = {text:'The bowl is focused', until:performance.now()+2200};
       return true;
     }
-    const text = view.tramp.command(data.text, trampRound());
+    const text = (second ? view.bigTramp : view.tramp).command(data.text, trampRound());
     if (text) {
       streakNote = {text,until:performance.now()+3200,color:0x65ffda};
       scrollback.push({at:performance.now(),seat:-1,name:'Videotramp',text});
@@ -3966,6 +3979,8 @@ if (query.has('debug'))
   window.raxDebug = () => ({
     dome:view.domeDisplay.status(),
     tramp:{ code:view.tramp.code, ...view.textures.sources().find(s => s.name === trampTexture(view.tramp.code, reducedMotion.matches)) },
+    trampBowl:snapshot?.trampBowl && {code:view.bigTramp.code, active:!!snapshot.trampBowl.length,
+      ...view.textures.sources().find(s => s.name === trampTexture(view.bigTramp.code,reducedMotion.matches))},
     noPaint:paintWall.stats(),
     heldControls: CONTROL_KEYS.filter(code => keys.has(code)),
     episode: snapshot?.episode?.take, episodeWatching: showDeck.watching, episodePlayback: showDeck.playingTape, episodeSeconds: showDeck.elapsed == null ? null : showDeck.elapsed / HZ,
@@ -4116,6 +4131,7 @@ const agentSurface = createAgentSurface({
       }).concat(bowlMirrorHere() ? [bowlMirror] : [],
         homeWindow(room) ? [{...homeWindow(room).home,id:'bowl-window',name:'window to Raxbowl'}] : [],
         highBarOpen() ? [{id:'highbar',name:'high bar',x:HIGH_BAR.x,y:HIGH_BAR.y,z:HIGH_BAR.z}] : [],
+        snapshot?.trampBowl ? [trampBowlTarget()] : [],
         (rcCars() || []).filter(c=>c.owner<0).map(c=>({
           id:'rc-remote-'+c.id, name:'RC remote', x:c.rx, z:c.rz,
         })),
@@ -5600,7 +5616,7 @@ function connect(adopt = null, replacing = null) {
     }
     snapshot = data;
     speaker.setMat(room === STAGE && data.trampoline != null && (practiceHere() || data.stageScheme === 'tower-trampoline')
-      ? trampolineGeometry(data.stageScheme, BARE_STAGE) : null);
+      ? trampolineGeometry(data.stageScheme, BARE_STAGE) : null, data.trampBowl ? TRAMP_BED : null);
     if (lockOn && wornTarget(lockOn.id)) selectTarget(null);
     if (isBowl(room) && !practiceHere()) {
       towerDialPanel.hidden = true;
@@ -6519,6 +6535,14 @@ function runToward(x, y, now) {
 // (Each frame: the stick the order holds, or null. It ends on arriving, on a thumb taking the stick, when the body has not moved for a second, or after a quarter minute. With no finger looking round, the body turns to face where it is going.)
 function tapWalkStep(now, elapsed, stick) {
   if (!tapWalk) return null;
+  if (tapWalk.trampBowl) {
+    if (!player || !snapshot?.trampBowl || player.seaTicks || liveBowl()?.bowlScheme) return (tapWalk=null);
+    tapWalk.stuckAt ??= now;
+    if (player.z < -1) {
+      tapWalk.x=TRAMP_BOWL.x;
+      tapWalk.z=-WALK.inner-.8;
+    }
+  }
   if (tapWalk.highBar) {
     if (!player || player.highBar || !highBarOpen()) return (tapWalk=null);
     tapWalk.stuckAt ??= now;
@@ -6534,6 +6558,10 @@ function tapWalkStep(now, elapsed, stick) {
   if (tapWalk.via && player && Math.hypot(tapWalk.x-player.x,tapWalk.z-player.z)<.95)
     Object.assign(tapWalk,tapWalk.via,{via:null});
   const far = player ? Math.hypot(tapWalk.x - player.x, tapWalk.z - player.z) : 0;
+  if (tapWalk.trampBowl && player && !stick && far<.35 && !touch.look && now>=manualLookUntil) {
+    faceGameTarget(player,trampBowlTarget());
+    return (tapWalk=null);
+  }
   if (tapWalk.remote!=null) {
     const car=rcCars()?.[tapWalk.remote];
     if (player?.remote!=null) return (tapWalk=null);
@@ -6563,7 +6591,7 @@ function tapWalkStep(now, elapsed, stick) {
   if (!player || down || stick || now > tapWalk.until || far < (tapWalk.grab ? 0.15 : 0.35) || (tapWalk.grab && !tapWalk.board && !goalGun())) return (tapWalk = null);
   // Count a cold start from the first frame that can actually move the body.
   tapWalk.stuckAt ??= now;
-  if (Math.hypot(player.x - tapWalk.last.x, player.z - tapWalk.last.z) > (tapWalk.remote!=null || tapWalk.highBar ? .04 : .25)) { tapWalk.last = { x: player.x, z: player.z }; tapWalk.stuckAt = now; }
+  if (Math.hypot(player.x - tapWalk.last.x, player.z - tapWalk.last.z) > (tapWalk.remote!=null || tapWalk.highBar || tapWalk.trampBowl ? .04 : .25)) { tapWalk.last = { x: player.x, z: player.z }; tapWalk.stuckAt = now; }
   else if (now - tapWalk.stuckAt > 1000) return (tapWalk = null);
   if (!touch.look && !lockOn && now >= manualLookUntil && far > 1) {
     const to = tapWalk.rack ? stoneSites[tapWalk.rack] : tapWalk.paint ? paintScreen : tapWalk;
@@ -6573,7 +6601,7 @@ function tapWalkStep(now, elapsed, stick) {
   inputAt = now;
   // Leave braking distance on the way to the painting's narrow jump pads.
   const s = tapSteer(player, yaw, tapWalk), ease = Math.min(1, tapWalk.remote!=null
-    ? Math.max(.15,(far-1.45)/2.75) : tapWalk.paint || tapWalk.highBar ? far/1.8 : far / 0.8 + 0.35);
+    ? Math.max(.15,(far-1.45)/2.75) : tapWalk.paint || tapWalk.highBar || tapWalk.trampBowl ? far/1.8 : far / 0.8 + 0.35);
   return { fwd: s.fwd * ease, right: s.right * ease };
 }
 // Board mounts also respect the room and duel rules.
@@ -9204,7 +9232,8 @@ function applyPrediction() {
   }
   const bed = battlefield(room)?.key === FOUNDRY.key ? FOUNDRY_MAT : trampolineGeometry(data.stageScheme, BARE_STAGE);
   predictedTrampoline = data.trampoline && bed ? new Trampoline(data.trampoline, bed) : null;
-  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players, data.epoch, data.bowlMode===FOCUSED_BOWL);
+  predictedTrampBowl = data.trampBowl && new Trampoline(data.trampBowl, TRAMP_BED);
+  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players, data.epoch, data.bowlMode===FOCUSED_BOWL, predictedTrampBowl);
   // How far the server's word moved us from where we thought we were: zero
   // when prediction holds (?debug reads it).
   if (player && !changedLife) {
@@ -10939,7 +10968,7 @@ function step(now, xr) {
       const worldTick = Math.max(snapshot.tick, predictionTick) + pending.length;
       const obstacles = solids(), fixed = fixedBoxes(worldTick);
       const seaSeconds = roomTimeAtTick(snapshot, worldTick)/1000;
-      player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, focusedBowl() ? voyage(seaSeconds,true) : seaSeconds));
+      player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, focusedBowl() ? voyage(seaSeconds,true) : seaSeconds, predictedTrampBowl));
       // Sound the impact on this step and suppress its echo from the room.
       if (player.flipBop && !before.flipBop && sfx.ready && !replay && !deathShow) {
         for (const start of predictedSelfBops) if (start < c.seq - HORIZON) predictedSelfBops.delete(start);
@@ -10996,6 +11025,7 @@ function step(now, xr) {
         yaw = pitch = 0;
       }
       predictedTrampoline?.step(snapshot.players, 1/HZ, player);
+      predictedTrampBowl?.step(snapshot.players, 1/HZ, player);
       if (player.monowheel && !before.monowheel) {
         // 🛸 On a board the picture is what it was (2026-12-06, @jeffrey: "first person on vehicles should be the default / unless ur drones out"): through the rider's own eye with the device docked, from behind with it out. Getting on no longer lets it out.
         if (third || skating()) { yaw = player.yaw; boomOrbit = 0; }
@@ -11546,6 +11576,7 @@ function step(now, xr) {
   if (visitPractice && room===STAGE && sheetOpen && sheetShown && !document.hidden && !down &&
       connected && !joining() && !held && !typing() && !watchOnly && !dock && player?.alive && !player.skyEntry && !miniature) {
     if (visitPractice==='highbar') approachHighBar(now);
+    else if (visitPractice==='trampbowl') approachTrampBowl(now);
     else approachRemote(now);
     visitPractice=null;
   }
@@ -11994,6 +12025,7 @@ function step(now, xr) {
     onBounceMath: side => { bounceSide = side; },
     puppetKey: puppetKey(),
     trampoline: then ? then.trampoline : snapshot?.trampoline && (seat >= 0 ? predictedTrampoline || snapshot.trampoline : sampleTrampoline(history, tick)),
+    trampBowl: then ? then.trampBowl : snapshot?.trampBowl && (seat >= 0 ? predictedTrampBowl || snapshot.trampBowl : sampleTrampoline(history, tick, 'trampBowl')),
     nadeEffects: (then || snapshot)?.nadeEffects,
     // 🎞️ (In the replay the rounds are the ones that flew then, each where it was at that moment: a round is told with its speed, so between two tellings it is carried along it.)
     bullets: then ? (then.bullets || []).map((b) => { const t = ((archived ? episodePicture.tick : shown) - then.tick) / HZ; return { id: `then-${b.id}`, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; }) : [...rounds.step(simNow, solids(), (snapshot?.tick || 0) / HZ, half(), openEdges(), platformSlab()),
@@ -12247,6 +12279,11 @@ function step(now, xr) {
   const shopLabel = gibShop.label;
   const barLabel = !scene.bare && !dock && highBarOpen() && (player?.highBar || (!holding() && canReachBar(player)))
     ? highBarLabel(player,scene.input) : '';
+  const atBowl = !scene.bare && !dock && scene.seat>=0 && scene.trampBowl && scene.me;
+  const letter = atBowl && letterFor(atBowl.trampolineBeat?.letters);
+  const trampLabel = letter ? letter.letter+'. '+letter.examples.map(e=>e.word+' /'+e.phones+'/').join('. ')+'.' :
+    atBowl?.onGround && Math.abs(atBowl.x-TRAMP_BOWL.x)<3 && atBowl.z<=-WALK.inner && atBowl.z>=-WALK.outer ?
+      'Alphabet trampoline. Hold forward and jump over the south rail toward the orange rim.' : '';
   const remoteLabel = !scene.bare && !dock && scene.rc && (scene.rc.driving
     ? 'RC car. Steer with WASD or the left stick. Jump with Space or A. Boost with Shift or RT. B or Back returns to the remote.'
     : scene.rc.mine ? 'RC remote. Press F, RT or Drive to race. X or Drop puts it down.'
@@ -12254,7 +12291,7 @@ function step(now, xr) {
   const label = attract ? 'raX TV. Press a button or move a stick to show sign-in.' :
     pairShown ? guestPair.userCode ? 'Check the sign-in code on your phone before continuing.' :
       'Enter the four-digit sign-in code on your phone.' :
-    barLabel || (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || remoteLabel || (!scene.bare && (scene.mirrorHint?.label ||
+    barLabel || trampLabel || (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || remoteLabel || (!scene.bare && (scene.mirrorHint?.label ||
     guestLabels[watching ? (watchingPaint && guestPair?.url ? 'nopaint' : 'watch') : scene.guestStart ? 'play' : scene.guestLogin])) || (focusedBowl() ? 'Focused bowl. WASD moves, mouse aims and Space jumps.' + kiteLabel : scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : promptUnavailable() ? localLabel : playLabel);
   const description = scene.guestLive && !scene.bare ? label + ' ' + scene.guestLive.label : label;
   if (canvas.ariaLabel !== description) canvas.ariaLabel = description;

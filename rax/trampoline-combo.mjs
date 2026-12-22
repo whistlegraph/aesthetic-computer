@@ -1,5 +1,6 @@
 import { model, smallGlyphs, textGlyphs } from './paint.mjs';
 import { callHeat, COUNT_MAX } from './trick-calls.mjs';
+import { letterFor } from './tramp-alphabet.mjs';
 
 const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 const sup = k => String(k).replace(/\d/g, d => SUP[d]);
@@ -122,6 +123,23 @@ const digits = [
   [62,127,99,99,62,99,99,127,62],
   [62,127,99,99,127,63,3,62,60],
 ];
+// The same seven-by-nine face as the numbers, with a wide stem so the
+// moving reflection still reads as the rider presses the cloth.
+const capitals = {
+  A:[28,62,119,99,99,127,127,99,99], B:[126,127,99,99,126,99,99,127,126],
+  C:[31,63,112,96,96,96,112,63,31], D:[124,126,103,99,99,99,103,126,124],
+  E:[127,127,96,96,126,96,96,127,127], F:[127,127,96,96,126,126,96,96,96],
+  G:[62,127,99,96,111,103,99,127,62], H:[99,99,99,127,127,99,99,99,99],
+  I:[126,126,24,24,24,24,24,126,126], J:[63,63,6,6,6,6,102,126,60],
+  K:[99,103,110,124,120,124,110,103,99], L:[96,96,96,96,96,96,96,127,127],
+  M:[99,119,127,127,107,99,99,99,99], N:[99,99,115,123,127,111,103,99,99],
+  O:[62,127,99,99,99,99,99,127,62], P:[126,127,99,99,127,126,96,96,96],
+  Q:[62,127,99,99,99,107,110,62,7], R:[126,127,99,99,126,124,110,103,99],
+  S:[63,127,96,112,62,7,3,127,126], T:[127,127,28,28,28,28,28,28,28],
+  U:[99,99,99,99,99,99,99,127,62], V:[99,99,99,99,99,119,54,62,28],
+  W:[99,99,99,99,107,107,127,119,99], X:[99,99,119,62,28,62,119,99,99],
+  Y:[99,99,99,119,62,28,28,28,28], Z:[127,127,7,14,28,56,112,127,127],
+};
 // 🔤 The count changes typeface every second bounce. A liquid-crystal face
 // is built from its seven segments: top, upper left and right, middle, lower
 // left and right, bottom.
@@ -197,13 +215,26 @@ const signs = {
 // A glyph as strokes in its cell: seven rows from the top, in font_1 or,
 // when `compact`, MatrixChunky8.
 const strokeCache = new Map();
+// Extra phonetic glyphs for the AC face. High bit on the left.
+const ipa = {
+  'æ':[0,0,54,9,63,72,55], 'ɛ':[0,0,15,16,14,16,15],
+  'ɑ':[0,0,15,17,17,17,15], 'ʌ':[0,0,4,10,10,17,17],
+  'ɪ':[0,0,14,4,4,4,14], 'ʊ':[0,0,27,17,17,17,14],
+  'ɡ':[0,0,15,17,17,17,15,1,14], 'ŋ':[0,0,30,17,17,17,17,1,6],
+  'ʒ':[0,0,31,2,4,2,1,17,14],
+};
 function strokes(ch, compact) {
   const id = ch + Number(compact);
   let made = strokeCache.get(id);
   if (made) return made;
   made = [];
   const power = SUP.indexOf(ch);
-  if (power >= 0) {
+  if (ipa[ch]) {
+    const mask = ch==='æ' ? 64 : 16;
+    ipa[ch].forEach((bits,row)=>{
+      for (let col=0;mask>>col;col++) if (bits & (mask>>col)) made.push([col,row,1,1]);
+    });
+  } else if (power >= 0) {
     raised[power].forEach((bits, row) => {
       for (let col = 0; col < 3; col++) if (bits & (4 >> col)) made.push([col, row - 2, 1, 1]);
     });
@@ -436,23 +467,82 @@ function sparks(box, cx, cy, half, pad, h, heat, age) {
   }
 }
 
-// A plan lasts one count. Only the centre mesh changes during a bounce.
-export function bounceCounter(n, W, H, safeX) {
-  const value = String(n), heat = callHeat(n), ramp = ramps[heat];
-  const face = faces[Math.floor((n - 1) / 2) % faces.length];
+// Write the word and its pronunciation in the same order. Matching ink
+// joins the sound to its spelling, even when one takes more space.
+function exampleSide(example, edge, dir, cy, h, available, W, H) {
+  const accent = dir<0 ? gold : mint;
+  function row(text, mark, phonetic, last=example.last) {
+    const cells = [];
+    let pen = 0;
+    for (const [i,ch] of [...text].entries()) {
+      const shapes = strokes(ch,false);
+      const left = Math.min(...shapes.map(s=>s[0])), right = Math.max(...shapes.map(s=>s[0]+s[2]));
+      const index = i-Number(phonetic), focus = last ? index>=mark : index<mark;
+      cells.push({shapes, x:pen-left, ink:ch==='/' ? 0xcac8f7 : focus ? accent : white});
+      pen += right-left+1;
+    }
+    const width = pen-1;
+    const s = Math.min(Math.max(1,Math.round(h/(phonetic?19:14))),Math.floor((available-2)/width));
+    return {cells,s,w:s*width};
+  }
+  const word = row(example.word,example.letters,false);
+  let ipa = example.phones;
+  let phones = row('/'+ipa+'/',example.sound,true);
+  if (!phones.s) {
+    // On the narrowest displays keep the featured sound under the word.
+    ipa = example.last ? ipa.slice(example.sound) : ipa.slice(0,example.sound);
+    phones = row('/'+ipa+'/',ipa.length,true,false);
+  }
+  if (!word.s || !phones.s) return null;
+  const width = Math.max(word.w,phones.w);
+  const mid = edge+dir*Math.ceil((width+2)/2), gap = 2*word.s+2;
+  const top = cy-Math.ceil((word.s*9+gap+phones.s*9)/2);
+  const bounds = {x:mid-Math.ceil(width/2)-1,y:top-word.s-1,w:width+2,h:12*word.s+gap+10*phones.s+3};
+  function draw(rect,beat,still) {
+    const box = pixels(rect,W,H);
+    const sink = !still && beat.phase==='compress' ? Math.round(beat.progress**2*word.s) : 0;
+    for (const line of [word,phones]) {
+      const {s,w,cells} = line, y = top + (line===phones ? 9*word.s+gap : 0);
+      for (const [i,cell] of cells.entries()) {
+        const t = !still && beat.phase==='rise' ? (beat.progress-i*.032-(line===phones ? .1 : 0))/.19 : 1;
+        if (t<0) continue;
+        const dy = sink-(t<1 ? Math.round(Math.sin(t*Math.PI)*s) : 0);
+        for (const [x,r,a,b] of cell.shapes) {
+          const left=mid-Math.ceil(w/2)+(x+cell.x)*s, row=y+dy+r*s;
+          box(left-1,row-1,a*s+2,b*s+3,outline,2);
+          box(left,row,a*s,b*s,cell.ink);
+        }
+      }
+    }
+  }
+  return {style:'alphabet', line:example.word, phones:ipa, bounds, draw};
+}
+
+// A plan lasts one takeoff, whether it's a number or a letter.
+export function bounceCounter(n, W, H, safeX, alphabet = false) {
+  const lesson = alphabet && letterFor(n);
+  const value = lesson ? lesson.letter : String(n), heat = callHeat(n), ramp = ramps[lesson ? (n-1)%4 : heat];
+  const face = lesson ? {bits:capitals,lean:()=>.5} : faces[Math.floor((n - 1) / 2) % faces.length];
   const room = Math.floor(W / 2) - safeX;
   const columns = value.length * 8;
   const size = Math.min(H, W * 1.35, 540);
-  const h = Math.max(10, Math.min(Math.round(size * (.06 + .01 * Math.min(n, 8))),
+  const h = Math.max(10, Math.min(Math.round(size * (lesson ? .125 : .06 + .01 * Math.min(n, 8))),
     Math.floor(room * .82 * 9 / columns)));
-  const cell = h / 9, pad = Math.ceil(Math.min(h * .55, room * .12));
+  const cell = h / 9, pad = Math.ceil(Math.min(h * .55, room * (lesson && room<60 ? .05 : .12)));
   const cx = Math.round(W / 2), radius = Math.ceil(h * .7) + 1;
-  const cy = Math.min(Math.round(H * .43), Math.floor(H / 2) - radius - 6);
+  // Leave the rider's head and the landing point clear below the words.
+  const cy = Math.min(Math.round(H * (lesson ? .215 : .43)), Math.floor(H / 2) - radius - 6);
   const gap = Math.ceil(columns * cell / 2) + pad + 4;
   const sides = [], available = room - gap - 1;
   // Ask only for expressions that fit here in the small face at one pixel.
-  const math = bounceMath(n, Math.min(35, available - 4));
-  if (math) {
+  const math = !lesson && bounceMath(n, Math.min(35, available - 4));
+  if (lesson) {
+    for (const [i,example] of lesson.examples.entries()) {
+      const dir = i ? 1 : -1;
+      const side = exampleSide(example,cx+dir*gap,dir,cy,h,available,W,H);
+      if (side) sides.push(side);
+    }
+  } else if (math) {
     const left = math[0][1] + '=', right = '=' + math[1][1];
     const widest = compact => Math.max(span(cells(left), compact), span(cells(right), compact));
     // Prefer font_1, then MatrixChunky8 at the same height, before shrinking.
@@ -463,7 +553,7 @@ export function bounceCounter(n, W, H, safeX) {
       sides.push(side(left, math[0], -1), side(right, math[1], 1));
     }
   }
-  const prefix = sides.length ? 0 : 5;
+  const prefix = sides.length || lesson ? 0 : 5;
   const half = Math.ceil((columns + prefix) * cell / 2);
   const bounds = { x: cx - half - pad, y: cy - radius, w: 2 * (half + pad), h: radius * 2 };
 
@@ -519,5 +609,5 @@ export function bounceCounter(n, W, H, safeX) {
       }
     }
   }
-  return { n, W, H, safeX, bounds, sides, draw, face: faces.indexOf(face) };
+  return { n, W, H, safeX, bounds, sides, draw, alphabet, letter:lesson?.letter, face: faces.indexOf(face) };
 }

@@ -10,6 +10,7 @@ import { SpatialMixer, finiteAudioValue, validPoint, position } from './spatial-
 import { WaterSynth, ringDrain, strike, clockBeep } from './water-sfx.mjs';
 import { AudioHealth, LEASE_END_SECONDS, LEASE_FADE_SECONDS, signalProbe } from './audio-health.mjs';
 import { WALK } from './bowl-walk.mjs';
+import { TRAMP_BOWL, inTrampBowl, trampCrossing } from './tramp-bowl.mjs';
 import { stoneMidi } from './stone-song.mjs';
 import { shower } from './meteors.mjs';
 import { SHIP_SEA, APPROACH, breaker, DRAIN_AT, WASH_END, drainStrength, drainSurface, DRAIN_RADIUS, incomingWave, oilWave, poolBeat } from './bowl-ship.mjs';
@@ -62,7 +63,8 @@ const unit = (v, or = 0) => hold(v, [0, 1], or);
 // The slab ends at the coping. The deck continues to the handrail.
 // Both the shoe warning and the exposed wind track that outer circle.
 export function edgeProximity(roof, x, z) {
-  const distance = roof.ship ? WALK.railAt - Math.hypot(x,z) : slabEdge(roof,x,z);
+  const distance = roof.ship ? Math.max(WALK.railAt - Math.hypot(x,z),
+    TRAMP_BOWL.outer - Math.hypot(x-TRAMP_BOWL.x,z-TRAMP_BOWL.z)) : slabEdge(roof,x,z);
   return distance >= 0 ? unit(1 - distance / 1.8) : 0;
 }
 
@@ -76,6 +78,7 @@ export function fallDepth(p, drop, ship = false) {
   if (p.swimming) return null;
   if (!ship) return p.y < -2.6 && p.vy < -8 ? unit(-p.y / drop) : null;
   if (p.onGround || p.skyEntry || p.climb || p.boat || p.leapt || p.wings) return null;
+  if (inTrampBowl(p.x,p.z) || trampCrossing(p,p.y-CFG.eyeHeight)) return null;
   if (Math.hypot(p.x, p.z) <= WALK.outer) {
     if (p.obbyGrip || p.trampoline || p.trampolineBeat || p.balloon || p.bike || !(p.vy <= -YELP_SPEED)) return null;
     return unit((-p.vy-YELP_SPEED)/20);

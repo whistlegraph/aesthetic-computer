@@ -1,5 +1,6 @@
 // The wave and drain are in the same deck coordinates as the skaters.
 import { OCEAN_SURFACE } from './skin.mjs';
+import { trampFloor, trampWater } from './tramp-bowl.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
 import { fireColumn, waveFireMark } from './smoke.mjs';
 import { FIRE_NORTH, seaPoint, FULL_AT, DRAIN_AT, DYE_AT, DYE_X, DYE_SIZE, SHIP_SEA, arrival, frontHeight, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, bowlSurface, drainStrength, drainCurrent, drainSurface, drainShare, DRAIN_RADIUS, matOpening, washRadius, WASH_END } from './bowl-ship.mjs';
@@ -547,7 +548,7 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
         const r=Math.max(WALK.outer-.12,crest+d);
         const delta=r-crest, rise=breakerRise(wave,r);
         const f=height ? (rise+.4)/height : 0, froth=Math.sin(27*a+4*d-5*t)+Math.sin(11*a+2*t);
-        const y=openWater(course,x*r,z*r)+rise;
+        const y=trampWater(x*r,z*r,trampFloor(course),openWater(course,x*r,z*r)+rise);
         const ink=shade(1.1+4.4*f+.42*froth+(Math.abs(delta)<.9+.5*froth?3.8:0));
         const foam=smooth(height/5)*(.2*f+.12*froth*f+.78*Math.exp(-delta*delta/2.4));
         row.push({p:[x*r,y,z*r],ink,foam});

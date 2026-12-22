@@ -9,6 +9,8 @@ import {
   trampolineHeight,
 } from './trampoline.mjs';
 import { setSkin, skinOf } from './skin.mjs';
+import { TRAMP_BOWL, TRAMP_HULL } from './tramp-bowl.mjs';
+import { bowlHeight, bowlRings } from './skate-bowl.mjs';
 
 const { x, z, half, height, size } = TRAMPOLINE;
 const rim = half + 0.22;
@@ -227,23 +229,59 @@ export function kickoffCircle() {
 // 📺 The videotramp (2026-12-19, @jeffrey: "can it be a live kidlisp $roz buffer … to center it on the tramp there … a 'videotramp' is what we can call it"): the cloth alone, wearing a running KidLisp piece as its picture (textures.mjs `$code`), the picture's middle on the mat's middle and its top to the north. It is a mesh of its own because it is a screen (view.mjs marks it: it gives its own light, where the frame round it takes the sun's), and the frame is then made without a cloth (`part`). `VIDEOTRAMP`: the piece and its pixels a side, fixed, so a bounce that takes the eye far off never starts the program again at another size.
 export { VIDEOTRAMP } from './videotramp.mjs';
 const SCREEN_INK = 0xdbdbdb; // (under white, so the lit side of a dent has somewhere to go)
-function bowlBed(rubber, part = 'whole', video = null, announcer) {
-  const g = BOWL_TRAMPOLINE, cloth = g.half - g.springs, pad = g.half + g.ring;
-  const at = (i,r,y=0) => {
-    const a = 2*Math.PI*i/sectors;
-    return [g.x+r*Math.sin(a), y, g.z+r*Math.cos(a)];
-  };
+function at(i,r,y=0) {
+  const a = 2*Math.PI*i/sectors;
+  return [r*Math.sin(a), y, r*Math.cos(a)];
+}
+
+// The quarter-pipe starts at the spring guard. An unrailed orange lip
+// marks the jump, with a matching stripe at the waterline.
+export function trampBowlHull(stone) {
+  const {half,outer,lip} = TRAMP_BOWL;
+  const bank = bowlRings(half).slice(1).map(r => [r,bowlHeight(r,0,half)]);
+  const paint = [0xff6433,0x152838,0x46b5b7,0xff6032,0x193148,0x14263a,0x122034];
+  return model(({quad,tri}) => {
+    for (let i=0;i<sectors;i++) {
+      const j=i+1, light=.83+.17*Math.cos((i+.5)*2*Math.PI/sectors-2.4);
+      const band = (a,y,b,v,ink,stonework=false) => {
+        const face=[at(i,a,y),at(i,b,v),at(j,b,v),at(j,a,y)];
+        // Unwrap the bank along its rising radius to avoid stretching
+        // the stone into streaks on the steepest part of the wall.
+        const skin=stonework ? {texture:stone,uv:face.map(([x,h,z])=>{
+          const scale=(1+h/Math.hypot(x,z))/3;
+          return [x*scale,z*scale];
+        })} : null;
+        quad(...face,ink,skin);
+      };
+      const glaze = h => tint(0xb3f4eb, (.68+.32*h/lip)*light);
+      for (let n=1;n<bank.length;n++) {
+        const [a,y]=bank[n-1], [b,v]=bank[n];
+        band(a,y,b,v,[glaze(y),glaze(v),glaze(v),glaze(y)],true);
+      }
+      band(half,lip,outer-.23,lip,i<2 || i>=sectors-2 ? 0xffcc69 : 0xe2f3ee,true);
+      band(outer-.23,lip,outer,lip,0xff7036);
+      for (let n=1;n<TRAMP_HULL.length;n++) {
+        const [a,y]=TRAMP_HULL[n-1], [b,v]=TRAMP_HULL[n], ink=paint[n-1];
+        if (b) band(a,y,b,v,tint(ink,light));
+        else tri(at(i,a,y),[0,v,0],at(j,a,y),ink);
+      }
+    }
+  });
+}
+
+function bowlBed(rubber, part, video, g, announcer) {
+  const cloth = g.half - g.springs, pad = g.half + g.ring;
   // Raxball's rubber shader recognises UVs between -65 and -62. Keep
   // its studs in one continuous sheet across all the seams and bounces.
   // (The mat is wider than that window: each face is slid back into it by
   // whole repeats of the studs, RUBBER_REPEAT, which leaves no seam.)
   const uvs = (...face) => {
-    const slide = (k) => Math.round(face.reduce((sum,p) => sum + (p[k]-(k ? g.z : g.x))*.8, 0)/face.length/RUBBER_REPEAT)*RUBBER_REPEAT;
+    const slide = (k) => Math.round(face.reduce((sum,p) => sum + p[k]*.8, 0)/face.length/RUBBER_REPEAT)*RUBBER_REPEAT;
     const sx = slide(0), sz = slide(2);
-    return face.map(([x,,z]) => [-63.5 + (x-g.x)*.8 - sx, -63.5 + (z-g.z)*.8 - sz]);
+    return face.map(([x,,z]) => [-63.5 + x*.8 - sx, -63.5 + z*.8 - sz]);
   };
   const nodes = Array.from({length:rings+1}, (_,n) => Array.from({length:sectors}, (_,i) => at(i,n*cloth/rings)));
-  const frames = (...face) => face.map(([x,,z]) => [.5 + (x-g.x)/(2*cloth), .5 - (z-g.z)/(2*cloth)]);
+  const frames = (...face) => face.map(([x,,z]) => [.5 + x/(2*cloth), .5 - z/(2*cloth)]);
   const ink = video==null ? teal : SCREEN_INK, wear = video==null ? uvs : frames, texture = video ?? rubber;
   const surface = model(({tri,quad}) => {
     if (part !== 'frame') for (let n=1; n<=rings; n++) for (let i=0; i<sectors; i++) {
@@ -272,19 +310,19 @@ function bowlBed(rubber, part = 'whole', video = null, announcer) {
   const points=new Map();
   for (let i=0;i<surface.length;i+=6) {
     const x=surface[i],z=surface[i+2];
-    if (Math.hypot(x-g.x,z-g.z)>cloth+.001) continue;
+    if (Math.hypot(x,z)>cloth+.001) continue;
     const key=x+','+z;
-    if (!points.has(key)) points.set(key,{x,z,vertices:[]});
+    if (!points.has(key)) points.set(key,{x:x+g.x,z:z+g.z,vertices:[]});
     points.get(key).vertices.push(i);
   }
-  return {rubber,part,video,announcer,surface,points:[...points.values()]};
+  return {g,rubber,part,video,announcer,surface,points:[...points.values()]};
 }
 
 // 🫧 Smooth shading (2026-12-19, @jeffrey: "can the tramp be smooth shaded now … so it looks really cool when u bounce"): every corner that meets at a point of the cloth takes the one light, worked out from the cloth's own slope there, so a dent is a rounded bowl of light and shadow with no face showing. `MAT_SUN`: where that light comes from (fixed: the cloth at rest is one flat colour under any sky); `MAT_CONTRAST`: how hard a slope turns it.
 export const RUBBER_REPEAT = 1/15; // (the studs repeat every 1/30 across and 2/30 along: platform-material.mjs ballRubberShader)
 const MAT_SUN = [-.49, .78, .39], MAT_CONTRAST = 2, REACH = .09;
-export function bowlMatLight(state, x, z) {
-  const h = (dx,dz) => trampolineHeight(state,x+dx,z+dz,BOWL_TRAMPOLINE);
+export function bowlMatLight(state, x, z, g = BOWL_TRAMPOLINE) {
+  const h = (dx,dz) => trampolineHeight(state,x+dx,z+dz,g);
   const y = h(0,0), sx = (h(REACH,0)-h(-REACH,0))/(2*REACH), sz = (h(0,REACH)-h(0,-REACH))/(2*REACH);
   const facing = (MAT_SUN[1] - sx*MAT_SUN[0] - sz*MAT_SUN[2]) / Math.hypot(sx,1,sz) / MAT_SUN[1];
   return Math.max(.42, Math.min(1.7, (1 + .3*y) * (1 + MAT_CONTRAST*(facing-1)))); // (a little darker with depth, as it was all there was before; the slope does the rest)
@@ -297,12 +335,12 @@ function sprung(slot, state) {
   const key = packed.filter((_,i) => !(i % 2)).map((h) => Math.round(h * 500)).join(',');
   if (slot.mesh && key === slot.key) return slot.mesh;
   slot.key = key;
-  const {surface,points}=slot.bed;
+  const {surface,points,g}=slot.bed;
   if (!packed.length) return slot.mesh=surface;
   const mesh=surface.slice(), skin=skinOf(surface);
   if (skin) setSkin(mesh,skin);
   for (const {x,z,vertices} of points) {
-    const y=trampolineHeight(state,x,z,BOWL_TRAMPOLINE), light=bowlMatLight(state,x,z);
+    const y=trampolineHeight(state,x,z,g), light=bowlMatLight(state,x,z,g);
     for (const i of vertices) {
       mesh[i+1]=y;
       for (let k=i+3;k<i+6;k++) mesh[k]=Math.min(1.45,mesh[k]*light);
@@ -310,19 +348,26 @@ function sprung(slot, state) {
   }
   return slot.mesh=mesh;
 }
-const mat = {}, tv = {};
+// Each bed keeps its own mesh while the other one moves.
+const beds = new WeakMap();
+function bedMeshes(g) {
+  if (!beds.has(g)) beds.set(g, {mat:{}, tv:{}});
+  return beds.get(g);
+}
 // (`bare`: the frame alone, the videotramp's cloth being drawn over its middle.)
-export function bowlTrampolineMat(state = [], rubber, bare = false, announcer) {
+export function bowlTrampolineMat(state = [], rubber, bare = false, announcer, g = BOWL_TRAMPOLINE) {
+  const {mat} = bedMeshes(g);
   const part = bare ? 'frame' : 'whole';
   if (!mat.bed || rubber!==mat.bed.rubber || part!==mat.bed.part || announcer!==mat.bed.announcer) {
-    mat.bed=bowlBed(rubber,part,null,announcer);
+    mat.bed=bowlBed(rubber,part,null,g,announcer);
     mat.mesh=null;
   }
   return sprung(mat,state);
 }
-export function videotramp(state = [], video) {
+export function videotramp(state = [], video, g = BOWL_TRAMPOLINE) {
+  const {tv} = bedMeshes(g);
   if (!tv.bed || video!==tv.bed.video) {
-    tv.bed=bowlBed(null,'cloth',video);
+    tv.bed=bowlBed(null,'cloth',video,g);
     tv.mesh=null;
   }
   return sprung(tv,state);

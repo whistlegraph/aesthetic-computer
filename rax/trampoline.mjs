@@ -95,17 +95,18 @@ export function trampolineHeight(state, x, z, geometry = state?.geometry || TRAM
 
 // A spectator watches remote bodies on the interpolation clock. Use those same
 // two authoritative ticks for the cloth beneath them; never cross a scheme change.
-export function sampleTrampoline(history, tick) {
+export function sampleTrampoline(history, tick, field = 'trampoline') {
   if (!history.length) return null;
   let i = history.length - 1;
   while (i > 0 && history[i].tick > tick) i--;
   const a = history[i],
     b = history[i + 1];
-  if (!a.trampoline || !b?.trampoline || a.stageScheme !== b.stageScheme || tick <= a.tick) return a.trampoline;
-  if (!a.trampoline.length && !b.trampoline.length) return a.trampoline;
+  const from = a[field], to = b?.[field];
+  if (!from || !to || a.stageScheme !== b.stageScheme || tick <= a.tick) return from;
+  if (!from.length && !to.length) return from;
   const t = (tick - a.tick) / (b.tick - a.tick);
-  const length = Math.max(a.trampoline.length, b.trampoline.length);
-  return Array.from({ length }, (_, k) => (a.trampoline[k] || 0) * (1 - t) + (b.trampoline[k] || 0) * t);
+  const length = Math.max(from.length, to.length);
+  return Array.from({ length }, (_, k) => (from[k] || 0) * (1 - t) + (to[k] || 0) * t);
 }
 
 export class Trampoline {
@@ -123,13 +124,13 @@ export class Trampoline {
   }
   // Find the first downward crossing of the cloth within a rocket step.
   // A flush bed shares the court's collision plane when the cloth dips.
-  rocketContact(from, dir, distance) {
+  rocketContact(from, dir, distance, floor = 0) {
     if (dir.y >= 0) return null;
     const g = this.geometry;
     const gap = t => {
       const x = from.x + dir.x * t, z = from.z + dir.z * t;
       const top = trampolineHeight(this, x, z);
-      return from.y + dir.y * t - (g.flush ? Math.max(g.height, top) : top);
+      return from.y + dir.y * t - floor - (g.flush ? Math.max(g.height, top) : top);
     };
     if (gap(0) < 0) return null;
     let lo = 0;
@@ -159,6 +160,8 @@ export class Trampoline {
   }
   load(p) {
     if (!p?.alive || !p.trampoline || p.bike || p.balloon) return;
+    // Two beds can have riders in the same room on the same tick.
+    if (radiusAt(this.geometry, p.x, p.z) >= this.geometry.half) return;
     const push = p.trampolineBeat?.load || 0;
     this.press(p.x, p.z, -25 - 20 * p.trampoline.charge - 38 * push);
   }
@@ -213,11 +216,11 @@ function releaseSpeed(impact, spring, charge, result, streak) {
   if (result === 'good') return impact * (0.76 + 0.17 * spring) + 3 + 2.4 * spring + Math.min(streak, 6) * 0.6;
   return impact * (0.55 + 0.32 * spring);
 }
-export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTick) {
+export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTick, floor = 0) {
   delete next.trampoline;
   delete next.trampolineBeat;
   if (!bed || !next.alive || next.bike || next.balloon || radiusAt(bed.geometry, next.x, next.z) >= bed.geometry.half) return;
-  const top = trampolineHeight(bed, next.x, next.z),
+  const top = floor + trampolineHeight(bed, next.x, next.z),
     feet = prev.y - oldEye;
   const prior = prev.trampoline,
     last = prev.trampolineBeat,
@@ -272,7 +275,7 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTic
   // radius, tapering to a passive bounce in the outer 15%.
   const aim = bed.geometry === BOWL_TRAMPOLINE
     ? clamp((spring - 0.15) / 0.65, 0, 1)
-    : clamp((spring - 0.25) / 0.6, 0, 1);
+    : clamp((spring - (bed.geometry.aimEdge ?? .25)) / (bed.geometry.aimSpan ?? .6), 0, 1);
   const release = bouncing ? bed.geometry.release ?? timing.release : timing.release; // (how long the cloth carries a landing body down; a jump from standing still winds up in a mat's own time)
   const load = bouncing ? aim * aim * (3 - 2 * aim) : Math.min(1, pushTicks / (timing.release - 2));
   next.y = top + eye;

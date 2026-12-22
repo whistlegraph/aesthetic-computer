@@ -3,10 +3,11 @@
 import { audibleDuration, loadCall } from './ball-calls.mjs';
 import { bounceCount, callLine, countKey, lessonKey } from './trick-calls.mjs';
 import { bounceMath } from './trampoline-combo.mjs';
+import { alphabetLines, letterFor, loadLetter } from './tramp-alphabet.mjs';
 import { CFG, HZ } from './world.mjs';
 
 // How long a line may wait for its turn, and for its sung take, in ms.
-const LIFE = { count: 800, lesson: 1600, trick: 1500, end: 2600, best: 4200, record: 4200 };
+const LIFE = { count: 800, word: 1800, lesson: 1600, trick: 1500, end: 2600, best: 4200, record: 4200 };
 const SING = { count: 120, lesson: 0, trick: 350, end: 450, best: 450, record: 450 };
 const VOLUME = [.3, .33, .37, .41];
 
@@ -32,13 +33,26 @@ function lessonTake(beat, rate, release, clip, buffer) {
   return clip.brief?.duration <= room ? clip.brief : null;
 }
 
-export function trickVoice(sfx, { prepare = loadCall, available = () => true, localSeat = () => -1 } = {}) {
+// The two examples can play on the way down, up to the next landing.
+function wordFits(beat, rate, duration) {
+  const left = beat?.phase === 'rise' ? 2 : beat?.phase === 'fall' ? 1 : 0;
+  return left && duration + .1 <= (left - beat.progress) * beat.launch / (CFG.gravity * rate);
+}
+
+const matGame = game => game === 'bounce' || game === 'alphabet';
+
+export function trickVoice(sfx, { prepare = loadCall, prepareLetter = loadLetter, available = () => true, localSeat = () => -1 } = {}) {
   const seats = new Map();
-  let last = 0, warmed = false, run = null;
+  let last = 0, warmed = false, alphabetWarm = false, run = null;
   const pump = () => frame(last);
   const quiet = () => !available() || (sfx.masterVolume && !sfx.masterVolume.gain.value);
 
-  function warm() {
+  function warm(alphabet) {
+    if (alphabet) {
+      if (!alphabetWarm) prepareLetter(letterFor(1).key);
+      alphabetWarm = true;
+      return;
+    }
     if (warmed) return;
     warmed = true;
     for (const n of [1, 2, 3]) prepare(countKey(n));
@@ -48,19 +62,20 @@ export function trickVoice(sfx, { prepare = loadCall, available = () => true, lo
     let seat = seats.get(call.seat);
     if (!seat) seats.set(call.seat, seat = { waiting: [], voice: null, until: 0 });
     seat.where = where;
-    warm();
+    const alphabet = call.game === 'alphabet';
+    warm(alphabet);
     if (call.kind === 'count') {
       seat.waiting = seat.waiting.filter(line => line.kind !== 'count');
-      const next = countKey(call.count + 1);
+      const next = !alphabet && countKey(call.count + 1);
       if (next) prepare(next);
     } else if (call.kind === 'trick') {
       // A named landing takes the place of a lesson that hasn't started.
       seat.waiting = seat.waiting.filter(line => line.kind !== 'lesson');
     }
     for (const key of call.keys.slice(0, 3)) {
-      const line = callLine(key);
-      if (!line || (line.kind === 'lesson' && !flight)) continue;
-      const clip = prepare(key, call);
+      const line = alphabet ? alphabetLines.get(key) : callLine(key);
+      if (!line || ((line.kind === 'lesson' || line.kind === 'word') && !flight)) continue;
+      const clip = alphabet ? prepareLetter(key) : prepare(key, call);
       seat.waiting.push({ key, kind: line.kind, game: call.game, heat: line.heat, clip, at: now, life: LIFE[line.kind], flight });
       if (!flight && !clip.buffer) {
         clip.decoding?.then(pump);
@@ -72,8 +87,8 @@ export function trickVoice(sfx, { prepare = loadCall, available = () => true, lo
   // A delayed room echo must never count the local mat a second time.
   function hear(call, now, where) {
     if (!Array.isArray(call?.keys) || !Number.isInteger(call.seat)) return;
-    if (call.kind === 'count' && (run || (call.game === 'bounce' && call.seat === localSeat()))) return;
-    if (run && call.game === 'bounce' && call.seat !== run.seat) return;
+    if (call.kind === 'count' && (run || (matGame(call.game) && call.seat === localSeat()))) return;
+    if (run && matGame(call.game) && call.seat !== run.seat) return;
     queue(call, now, where);
     frame(now);
   }
@@ -83,7 +98,8 @@ export function trickVoice(sfx, { prepare = loadCall, available = () => true, lo
   function bounce(now, player, side, rate = 1, where = () => run?.player, release = 0) {
     const id = localSeat(), count = id >= 0 ? bounceCount(player) : 0;
     const phase = player?.trampolineBeat?.phase;
-    const sameRider = run && id === run.seat && player?.alive && player.life === run.life;
+    const alphabet = player?.trampolineBeat?.letters != null;
+    const sameRider = run && id === run.seat && player?.alive && player.life === run.life && run.alphabet === alphabet;
     if (run && (!count || !sameRider)) {
       discard(seats.get(run.seat), line => line.flight);
       // Rewinding the first takeoff briefly shows zero before it rises again.
@@ -92,21 +108,22 @@ export function trickVoice(sfx, { prepare = loadCall, available = () => true, lo
       if (!count) frame(now);
     }
     if (!count) {
-      if (!warmed && id >= 0 && (phase === 'ready' || phase === 'compress') && !quiet()) warm();
+      if (id >= 0 && (phase === 'ready' || phase === 'compress') && !quiet()) warm(alphabet);
       return;
     }
     if (count !== run?.count) {
       const peak = run?.peak ?? 0;
-      run = { seat: id, life: player.life, count, peak: Math.max(peak, count), equation: side?.line };
+      run = { seat: id, life: player.life, count, alphabet, peak: Math.max(peak, count), equation: side?.line };
       // The rider needs one unambiguous number, even beside another jumper
       // or while linking flips. Other screens still hear the room's calls.
       for (const [body, seat] of seats)
-        discard(seat, line => body === id || line.kind === 'count' || line.game === 'bounce');
+        discard(seat, line => body === id || line.kind === 'count' || matGame(line.game));
       if (count > peak && phase === 'rise' && !quiet()) {
-        const keys = [countKey(count)];
-        if (side && count > 1) keys.push(lessonKey(side.style, side.line));
-        queue({ seat: id, kind: 'count', game: 'bounce', count, keys }, now, where, run);
-        const next = side && bounceMath(count + 1)?.[1];
+        const letter = alphabet && letterFor(count);
+        const keys = letter ? [letter.key, ...letter.examples.map(e=>e.key)] : [countKey(count)];
+        if (!letter && side && count > 1) keys.push(lessonKey(side.style, side.line));
+        queue({ seat: id, kind: 'count', game: alphabet ? 'alphabet' : 'bounce', count, keys }, now, where, run);
+        const next = !letter && side && bounceMath(count + 1)?.[1];
         if (next) prepare(lessonKey(...next));
       }
     }
@@ -140,9 +157,13 @@ export function trickVoice(sfx, { prepare = loadCall, available = () => true, lo
       const line = seat.waiting[0];
       if (!line || current < seat.until) continue;
       // Check local audio on a drawn frame, never on an async decode or a packet.
-      if (line.flight ? line.flight !== shown : run && line.game === 'bounce') continue;
+      if (line.flight ? line.flight !== shown : run && matGame(line.game)) continue;
       let buffer = line.clip.buffer || (now - line.at >= SING[line.kind] && line.clip.decoded);
       if (!buffer) continue;
+      if (line.kind === 'word' && (!run.said || !wordFits(run.player.trampolineBeat, run.rate, buffer.duration))) {
+        seat.waiting.shift();
+        continue;
+      }
       if (line.kind === 'lesson') {
         buffer = run.said && run.equation && lessonTake(run.player.trampolineBeat, run.rate, run.release, line.clip, buffer);
         if (!buffer) { seat.waiting.shift(); continue; }
@@ -160,7 +181,7 @@ export function trickVoice(sfx, { prepare = loadCall, available = () => true, lo
   function clear() {
     for (const seat of seats.values()) stop(seat);
     seats.clear();
-    warmed = false;
+    warmed = alphabetWarm = false;
     run = null;
   }
   return { hear, bounce, frame, clear };

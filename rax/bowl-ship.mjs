@@ -2,6 +2,7 @@ import { OCEAN_SURFACE } from './skin.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { WALK } from './bowl-walk.mjs';
+import { TRAMP_BOWL, inTrampBowl, trampFloor, trampHeave, trampRadius, trampWater } from './tramp-bowl.mjs';
 import { bowlHeight, BOWL_COURT } from './skate-bowl.mjs';
 
 // One texel per metre, centred on the grate with a clear border.
@@ -471,7 +472,7 @@ function adrift(t,focused) {
   else wash.slope=poolSlope(up,rates,wash.age);
   const meteor=meteorPass(wash);
   const surge=meteor && meteor.dt>=0 ? meteor : undefined;
-  return {meteor,surge,spin,drift,sway,heave:-lift,pitch,roll,right,up,forward,wash,waves,rates,accel,
+  return {meteor,surge,spin,drift,sway,heave:-lift,trampHeave:trampHeave(waves),pitch,roll,right,up,forward,wash,waves,rates,accel,
     ripples:[drift[0]+(t*.55)%(20*Math.PI),drift[1]+(t*(speed+1.25))%(20*Math.PI)]};
 }
 
@@ -577,11 +578,14 @@ export function surfAt(course,{x,y,z}) {
 // The solver uses deck coordinates. Water slips aft past the moving
 // vessel, with less relative flow in the shelter of the hull.
 export function seaCurrent(course,x,z) {
-  const r=Math.hypot(x,z), heading=course.spin*RAD;
-  const slip=course.speed*smooth((r-waterlineRadius)/23);
+  const gap=Math.min(Math.hypot(x,z)-waterlineRadius,
+    Math.hypot(x-TRAMP_BOWL.x,z-TRAMP_BOWL.z)-TRAMP_BOWL.outer);
+  const heading=course.spin*RAD, slip=course.speed*smooth(gap/23);
   return {x:Math.sin(heading)*slip,z:-Math.cos(heading)*slip};
 }
 export function waterSurface(course,x,z,y=0) {
+  // The second hull stays dry even while a breaker is filling the main pool.
+  if (y>0 && inTrampBowl(x,z)) return -Infinity;
   const r=Math.hypot(x,z);
   if (belowSkylight(course.wash,x,y,z) || r<skylightRadius(course.wash)) return SKYLIGHT.level;
   if(y>=0 && course.wash.pool && r<WALK.outer) return bowlSurface(course.wash,x,z);
@@ -590,11 +594,16 @@ export function waterSurface(course,x,z,y=0) {
     if(Number.isFinite(level)) return level;
   }
   if(r<13) return seaLevel(course,x,z);
-  const level=openWater(course,x,z), {age:t,angle}=incomingWave(course.wash);
-  if(t>=8 || r<WALK.outer) return level;
-  const a=Math.atan2(x,z)-angle;
-  const wave=breaker(t,Math.atan2(Math.sin(a),Math.cos(a)));
-  return level+Math.max(0,breakerRise(wave,r));
+  let level=openWater(course,x,z);
+  const {age:t,angle}=incomingWave(course.wash);
+  if(t<8 && r>=WALK.outer) {
+    const a=Math.atan2(x,z)-angle;
+    const wave=breaker(t,Math.atan2(Math.sin(a),Math.cos(a)));
+    level+=Math.max(0,breakerRise(wave,r));
+  }
+  // The same displaced surface that is visible between the two hulls
+  // determines when a rider enters the water.
+  return y>0 && r>=WALK.outer ? trampWater(x,z,trampFloor(course),level) : level;
 }
 // Outside the rail a drone can keep the horizon level. Rotate its basis
 // from deck up toward sea up without changing its compass heading.
@@ -724,13 +733,22 @@ export function oceanGrid(blueprint = false, level = 0) {
       surface[q]=oppositeY; surface[q+1]=oppositeDx; surface[q+2]=oppositeDz; surface[q+3]=oppositeCrest;
     }
   }
-  function update(course,eye,shaded=true) {
+  function update(course,eye,shaded=true,secondFloor) {
     const offshore=Math.hypot(eye.x,eye.z)>40;
     // The first three rings normally lie hidden in the hull. Lower
     // them past the pool floor wherever the skylight exposes it.
     const poolVisible=!offshore && (skylightRadius(course.wash)>0 || belowSkylight(course.wash,eye.x,eye.y,eye.z));
     const cx=offshore?Math.round(eye.x/4)*4:0, cz=offshore?Math.round(eye.z/4)*4:0;
     const c=Math.cos(course.spin*RAD),s=Math.sin(course.spin*RAD);
+    const sideA=c*TRAMP_BOWL.x+s*TRAMP_BOWL.z, sideB=c*TRAMP_BOWL.z-s*TRAMP_BOWL.x;
+    const sideWaterline=secondFloor==null ? 0 : trampRadius(SHIP_SEA.level-secondFloor);
+    function hullFoam(a,b,rim,waterline,runup) {
+      const bow=smooth(1-rim/(2.3+runup))*(.82+.24*runup+.28*b/waterline);
+      if (b>=0 || b<=-75) return bow;
+      const trail=Math.abs(Math.abs(a)-waterline+b*.24-.65*Math.sin(b*.62+course.ripples[1]));
+      const wake=smooth(-b/6)*smooth(1+b/75)*smooth(1-trail/(2.2-b*.06));
+      return Math.max(bow,.86*wake);
+    }
     if(!blueprint) for(let j=0;j<course.waves.length;j++) {
       const w=course.waves[j], phase=w.phase+cx*w.kx+cz*w.kz;
       centreCos[j]=Math.cos(phase);
@@ -757,7 +775,8 @@ export function oceanGrid(blueprint = false, level = 0) {
         const cap = poolVisible && radius<=9 ? SKYLIGHT.bottom-.1 : course.wash.pool && radius<WALK.outer
           ? Math.min(WALK.y-.18, -.35+Math.max(0,radius-11.8)*1.7)
           : -.35+Math.max(0,radius-11.8)*1.7;
-        const y=Math.min(height,cap);
+        const level=Math.min(height,cap);
+        const y=secondFloor==null ? level : trampWater(x,z,secondFloor,level);
         if (blueprint) {
           rows[index]=x; rows[index+1]=y; rows[index+2]=z;
           index+=8;
@@ -767,10 +786,14 @@ export function oceanGrid(blueprint = false, level = 0) {
         // The bow parts the water. Two trails spread astern and disperse.
         const rim=radius<21 ? Math.abs(radius-hullRadius(y)) : Infinity;
         const runup=smooth(.5+.36*(y-SHIP_SEA.level));
-        const bow=smooth(1-rim/(2.3+runup))*(.82+.24*runup+.28*b/waterlineRadius);
-        const trail=Math.abs(Math.abs(a)-waterlineRadius+b*.24-.65*Math.sin(b*.62+course.ripples[1]));
-        const wake=b<0 ? smooth(-b/6)*smooth(1+b/75)*smooth(1-trail/(2.2-b*.06)) : 0;
-        const foam=Math.min(1,Math.max(bow,.86*wake,smooth((crest-.16)/.24)));
+        const main=hullFoam(a,b,rim,waterlineRadius,runup);
+        let side=0;
+        if (sideWaterline && Math.abs(a-sideA)<37 && b-sideB<20 && b-sideB>-75) {
+          const r=Math.hypot(x-TRAMP_BOWL.x,z-TRAMP_BOWL.z);
+          const hull=r<20 ? trampRadius(y-secondFloor) : 0;
+          side=hullFoam(a-sideA,b-sideB,hull ? Math.abs(r-hull) : Infinity,sideWaterline,runup);
+        }
+        const foam=Math.min(1,Math.max(main,side,smooth((crest-.16)/.24)));
         rows[index++]=x; rows[index++]=y; rows[index++]=z;
         if(shaded) {
           rows[index++]=.5+.5*dx; rows[index++]=.5+.5*dz; rows[index++]=foam;

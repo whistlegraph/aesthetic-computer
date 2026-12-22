@@ -10,6 +10,7 @@ import { OfficePatrol } from './office-patrol.mjs';
 import { REVOLVER, revolverId } from './battlefields.mjs';
 import { landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
+import { TRAMP_BOWL, TRAMP_BED, inTrampBowl, trampFloor, trampBank } from './tramp-bowl.mjs';
 import { SKATE } from './skateboard.mjs';
 import { skateTip, skateWheelSpots, surfaceBank } from './skateboard-model.mjs';
 import { cameraLenses, sprayEye } from './flyover.mjs';
@@ -345,6 +346,10 @@ export class Match {
           Math.hypot(x,z)>limit-CFG.playerRadius+.001) return false;
       floor = SKYLIGHT.bottom;
       pose.skylight = pose.swimming = true;
+    } else if (slab?.ship && inTrampBowl(x,z)) {
+      floor = trampFloor(voyage(this.now()/1000,this.focusedBowl)) + trampBank(x,z);
+      // A saved rider may have been at the bottom of a compression.
+      if (pose.onGround && feet >= floor-TRAMP_BED.pit-2*TRAMP_BOWL.heave) pose.y = floor+height;
     } else if (slab) {
       if (onSlab(slab,x,z)) floor = slab.round ? bowlHeight(x,z,slab.round) : 0;
       if (holeAt(slab,x,z,floor)) floor = -Infinity;
@@ -357,7 +362,7 @@ export class Match {
       if (b.slab || b.water || b.ceiling || b.walk === 'rail') continue;
       if (b.yMax <= feet + .02 && overLedge(b,pose)) floor = Math.max(floor,b.yMax);
     }
-    if (!Number.isFinite(floor) || feet < floor - .32) return false;
+    if (!Number.isFinite(floor) || pose.y-height < floor - .32) return false;
     if (pose.onGround || feet < floor) pose.y = floor + height;
     // The body meets the rail's circle, not the square posts used by shots.
     if (this.walkway && pose.y >= WALK.y && pose.y - height <= WALK.y + WALK.rail &&
@@ -873,6 +878,14 @@ export class Match {
     this.partitionCover = boxes.filter(b => b.glass || (b.ship && !b.slab && !b.platform) || (b.dive && !b.water));
     this.walkway = boxes.some(b => b.walk); // 🛤️ (the deck round the bowl's lip, bowl-walk.mjs)
     this.slab = boxes.find((b) => b.slab) || null; // 🧱 a platform's block (world.mjs slabOf): rounds meet it and nothing round it
+    // The second hull keeps its own bed through covers and court changes.
+    if (this.slab?.ship) {
+      this.trampBowl ??= new Trampoline([], TRAMP_BED);
+      this.trampY ??= trampFloor(voyage(this.now()/1000,this.focusedBowl));
+    } else {
+      this.trampBowl = null;
+      this.trampY = undefined;
+    }
   }
   setObjects(list = []) {
     if (this.focusedBowl || this.stageScheme === 'tower-trampoline') list = list.filter(o => !o.item);
@@ -1297,8 +1310,10 @@ export class Match {
       const balloon = this.balloons?.balls.find(b => b.id === s.player.balloon);
       if (balloon) this.balloons.release(s.player, balloon);
       surfaceSwimmer(s.player);
-      delete s.player.trampoline;
-      delete s.player.trampolineBeat;
+      if (!this.trampBowl || !inTrampBowl(s.player.x,s.player.z)) {
+        delete s.player.trampoline;
+        delete s.player.trampolineBeat;
+      }
       delete s.player.balloonVault;
       delete s.drawNade;
       delete s.grab;
@@ -1801,11 +1816,12 @@ export class Match {
     const h = muzzleAt(p, it.muzzle, c.sight, this.slab); // (out of the barrel's end, where the model shows its hole)
     // The muzzle can dip through the mat even between foot contacts.
     // Start above the same surface rocketContact uses before aiming down.
-    const mat = it.rocket && this.rocketMat();
+    const mat = it.rocket && (this.trampBowl && inTrampBowl(h.x,h.z) ? this.trampBowl : this.rocketMat());
     if (mat?.geometry?.flush) {
       const { x, z, height, half } = mat.geometry;
-      if (origin.y > height && Math.hypot(h.x - x, h.z - z) < half) {
-        const top = Math.max(height, trampolineHeight(mat, h.x, h.z));
+      const floor = mat===this.trampBowl ? this.trampY : 0;
+      if (origin.y > floor+height && Math.hypot(h.x - x, h.z - z) < half) {
+        const top = floor + Math.max(height, trampolineHeight(mat, h.x, h.z));
         h.y = Math.max(h.y, top + 0.01);
       }
     }
@@ -2111,12 +2127,12 @@ export class Match {
       at = camera.distance;
       body = target = watcher = zombie = wing = tore = balloon = device = null;
     }
-    const surface = surfaceHit(from, dir, at, this.objects, time, this.half, this.open, this.slab, this.roundSolids(from));
+    const surface = surfaceHit(from, dir, at, this.objects, time, this.half, this.open, this.slab, this.roundSolids(from), this.trampY);
     return { body, target, watcher, zombie, wing, tore, balloon, device, lens:camera?.lens, surface, at, fan };
   }
   // 🛸 How far along a ray the room's first solid is, as a round finds it, or Infinity (net.mjs deviceStop).
   firstSurface(from, dir, max, cover) {
-    let t = surfaceHit(from, dir, max, this.objects, this.tick / HZ, this.half, this.open, this.slab, cover?.solids ?? this.roundSolids(from))?.t ?? Infinity;
+    let t = surfaceHit(from, dir, max, this.objects, this.tick / HZ, this.half, this.open, this.slab, cover?.solids ?? this.roundSolids(from), this.trampY)?.t ?? Infinity;
     if (this.slab?.fieldKey && !cover?.walls) return t; // surfaceHit already checked every wall in this partition
     for (const wall of cover?.walls ?? this.walls) if (!wall.water && !wall.slab) { const d = rayBox(from, dir, wall, max); if (d > 0) t = Math.min(t, d); } // (a wall the head is in stops nothing)
     return t;
@@ -2734,7 +2750,7 @@ export class Match {
       const d = actorRay(b,dir,p,at);
       if (d < at) { part=p; at=d; }
     }
-    const surface = surfaceHit(b,dir,at,this.objects,this.tick/HZ,this.half,this.open,this.slab,this.roundSolids(b));
+    const surface = surfaceHit(b,dir,at,this.objects,this.tick/HZ,this.half,this.open,this.slab,this.roundSolids(b),this.trampY);
     if (surface) { b.dead = true; return; }
     Object.assign(b,along(b,dir,at));
     if (part) {
@@ -2934,6 +2950,10 @@ export class Match {
       const feet = b.y - CFG.eyeHeight;
       let floor = slab && !(onSlab(slab, b.x, b.z) && feet > -0.5) ? FALL_Y - CFG.eyeHeight : 0;
       if (slab?.round && onSlab(slab, b.x, b.z) && feet >= -.5) floor = bowlHeight(b.x,b.z,slab.round);
+      if (this.trampBowl && inTrampBowl(b.x,b.z) && feet >= -.5) {
+        floor = this.trampY + trampBank(b.x,b.z);
+        if (b.y < floor+CFG.eyeHeight) b.y = floor+CFG.eyeHeight;
+      }
       for (const w of [...this.walls, ...objectBoxes(this.objects, this.tick / HZ)]) if (!w.ceiling && !w.slab && b.x >= w.xMin && b.x <= w.xMax && b.z >= w.zMin && b.z <= w.zMax && w.yMax <= feet + 0.3) floor = Math.max(floor, w.yMax);
       const rest = floor + CFG.eyeHeight;
       if (b.y > rest + 0.001) { b.vy -= CFG.gravity * DT; b.y = Math.max(rest, b.y + b.vy * DT); if (b.y === rest) b.vy = 0; }
@@ -3143,6 +3163,7 @@ export class Match {
     for (const [key,until] of this.offlineEyes) if (this.tick >= until) this.offlineEyes.delete(key);
     const seaSeconds = this.slab?.ship ? this.now()/1000 : null;
     const course = seaSeconds == null ? null : voyage(seaSeconds,this.focusedBowl);
+    this.trampY = course ? trampFloor(course) : undefined;
     const front = course?.wash;
     this.obby?.followPool(this.tick,front);
     if (!course) this.looseSkims.length = 0;
@@ -3294,7 +3315,7 @@ export class Match {
             const start = p.alive && p.seaTicks && p.seaTicks !== breath ? { ...p, seaTicks:breath } : p;
             const walls = course && this.stageScheme==='practice' && !this.bowlScheme && !this.competitive
               ? highBarWalls(this.walls,!s.grab && !this.held(p.seat)) : this.walls;
-            p = move(start, input, this.objects, this.tick / HZ, walls, !!this.arena, this.open, this.half, board, this.trampoline, course);
+            p = move(start, input, this.objects, this.tick / HZ, walls, !!this.arena, this.open, this.half, board, this.trampoline, course, this.trampBowl);
             if (this.obby && before.obbyRide?.[0]!==p.obbyRide?.[0])
               this.obby.contact(s,p,this.tick,before);
             const spike = this.obby && spikeHit(before,p,this.obby,this.tick,s);
@@ -3507,7 +3528,11 @@ export class Match {
     if (this.phase === 'playing' || this.phase === 'waiting') {
       for (const s of this.seats) if (s && (s.player.punchL != null || s.player.punchR != null || s.player.kickTick != null)) this.stepMelee(s);
       this.stepNoodles();
-      this.trampoline?.step(this.seats.map(s => s?.player), 1/HZ);
+      if (this.trampoline || this.trampBowl) {
+        const riders = this.seats.map(s => s?.player);
+        this.trampoline?.step(riders, DT);
+        this.trampBowl?.step(riders, DT);
+      }
       this.balloons?.step(this.tick, this.seats, this.weather, (type, fields) => this.emit(type, fields), this.now() / 1000);
       this.stepRockets(front);
       this.stepItems();
@@ -4160,20 +4185,22 @@ export class Match {
 
   stepRockets(front) {
     if (!this.rockets.length) return;
+    if (this.trampBowl && !front) this.trampY = trampFloor(voyage(this.now()/1000,this.focusedBowl));
     const mat = this.rocketMat(front);
     const remaining = [];
     for (const r of this.rockets) {
       if (this.phase !== 'playing' && this.phase !== 'waiting') break;
       const duel = isLauncher(r.weaponId);
       if (duel && !this.liveLauncher(r)) continue;
-      if (this.stepRocket(r, duel, ROCKET_SPEED * DT, mat)) remaining.push(r);
+      const bed = this.trampBowl && inTrampBowl(r.x,r.z) ? this.trampBowl : mat;
+      if (this.stepRocket(r, duel, ROCKET_SPEED * DT, bed)) remaining.push(r);
     }
     this.rockets = this.phase === 'playing' || this.phase === 'waiting'
       ? remaining.filter(r=>!isLauncher(r.weaponId) || this.liveLauncher(r)) : [];
   }
 
   stepRocket(r, duel, travel, mat) {
-      let distance = duel || this.slab?.fieldKey ? Math.min(travel,this.firstSurface(r,r.dir,travel)) : (this.officeSolids.length && r.y < 0 ?
+      let distance = duel || this.slab?.fieldKey || this.trampBowl ? Math.min(travel,this.firstSurface(r,r.dir,travel)) : (this.officeSolids.length && r.y < 0 ?
         surfaceHit(r,r.dir,travel,this.objects,this.tick/HZ,this.half,this.open,this.slab,this.officeSolids)?.t ?? travel :
         wallDistance(r, r.dir, travel, this.objects, this.tick / HZ, this.half)),
         direct = -1;
@@ -4196,7 +4223,7 @@ export class Match {
         if (hit < distance) { distance = hit; direct = -1; balloon = b; creature=null; }
       }
       if (r.rox && mat && r.dir.y < 0 && this.tick - r.born <= 3 * HZ) {
-        const hit = mat.rocketContact(r, r.dir, distance);
+        const hit = mat.rocketContact(r, r.dir, distance, mat===this.trampBowl ? this.trampY : 0);
         if (hit !== null && (hit < distance || (direct === -1 && !creature && !balloon))) {
           Object.assign(r, along(r, r.dir, hit));
           mat.press(r.x, r.z, 120 * r.dir.y);
@@ -4239,11 +4266,12 @@ export class Match {
     const bowlBall = this.bowlBall?.flight();
     // A duel projectile must never become an unowned public blast.
     const rockets = this.rockets.filter(r=>!isLauncher(r.weaponId));
-    if (!bowlBall && !towerMat && !bowlMat && !rockets.length && !this.bullets.length && !loose.length && !chalk && !chalkStock.length) return null;
+    if (!bowlBall && !towerMat && !bowlMat && !this.trampBowl?.active && !rockets.length && !this.bullets.length && !loose.length && !chalk && !chalkStock.length) return null;
     return {
       ...(bowlBall && {bowlBall}),
       ...(towerMat ? {stageScheme:this.stageScheme,trampoline:this.trampoline.snapshot()} : {}),
       ...(bowlMat ? {trampoline:this.trampoline.snapshot()} : {}),
+      ...(this.trampBowl?.active && {trampBowl:this.trampBowl.snapshot()}),
       ...(chalk ? { chalk } : {}),
       ...(chalkStock.length ? {chalkStock} : {}),
       rockets: rockets.map((r) => ({ x: r.x, y: r.y, z: r.z, dir: { ...r.dir }, age: this.tick - r.born })),
@@ -4254,6 +4282,7 @@ export class Match {
   }
   resume(kept) {
     this.bowlBall?.resume(kept?.bowlBall);
+    if (this.trampBowl && Array.isArray(kept?.trampBowl)) this.trampBowl = new Trampoline(kept.trampBowl, TRAMP_BED);
     if (this.stageScheme && kept?.stageScheme === 'tower-trampoline') {
       this.setStageScheme(kept.stageScheme);
       if (Array.isArray(kept.trampoline) && !BARE_STAGE) this.trampoline = new Trampoline(kept.trampoline,TOWER_TRAMPOLINE);
@@ -4345,6 +4374,7 @@ export class Match {
       ...(this.obby ? {obby:this.obby.snapshot(this.seats)} : {}),
       ...(this.balloons ? { balloons: this.balloons.snapshot() } : {}),
       ...(this.trampoline ? { trampoline: this.trampoline.snapshot() } : {}),
+      ...(this.trampBowl && {trampBowl:this.trampBowl.snapshot()}),
       ...(this.cuts.length ? { cuts: this.cuts } : {}), // ✂️ (cuts.mjs: each a box and the tick it is gone from)
       ...(this.adds.length ? { adds: this.adds } : {}), // 🧱 (and each box put in, with the tick it stands from)
       ...(this.flower && {flower:flowerFrame(this.flower,this.tick/HZ)}),

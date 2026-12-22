@@ -512,25 +512,27 @@ export function standOf(r, p, base, now, seed = 0, loose = false, floor = base, 
   // Solve contacts on the actual rings before bending either knee. A steep
   // step shortens the reach and the lower planted foot brings the hips down.
   const contacts = bank && !r.slide && Math.hypot(bank.x,bank.z) > bank.half*.65 && g.feet.map((f,i) => {
-    const {x,z,half} = bank;
-    let u = f.x, v = f.z;
-    const height = () => Math.hypot(u,v) > half ? bowlHeight(half,0,half) : bowlHeight(u,v,half);
+    const {x,z,half,base:offset=0} = bank;
+    // Solve the slope in this bowl's coordinates and the legs in world space.
+    const cx = p.x-x, cz = p.z-z;
+    let u = f.x-cx, v = f.z-cz;
+    const height = () => offset+bowlHeight(Math.min(Math.hypot(u,v),half),0,half);
     if (Math.abs(height()-floor) > .22) {
       // Shorten only the radial reach so the feet keep their lateral spacing.
       const radius = Math.hypot(u,v);
       let lo = Math.hypot(x,z), hi = radius;
       for (let j=0; j<7; j++) {
         const mid = (lo+hi)/2;
-        if (Math.abs(bowlHeight(Math.min(mid,half),0,half)-floor) > .22) hi=mid; else lo=mid;
+        if (Math.abs(offset+bowlHeight(Math.min(mid,half),0,half)-floor) > .22) hi=mid; else lo=mid;
       }
       u *= lo/radius; v *= lo/radius;
     }
     const y = height();
-    if (f.down) base -= sinkFor(Math.hypot(u-hips[i][0],v-hips[i][1]),base+top-y-ANKLE);
+    if (f.down) base -= sinkFor(Math.hypot(u+cx-hips[i][0],v+cz-hips[i][1]),base+top-y-ANKLE);
     const {dx,dz} = footing(u,v,half);
     const along = dx*Math.sin(f.yaw) + dz*Math.cos(f.yaw);
     const across = dx*Math.cos(f.yaw) - dz*Math.sin(f.yaw);
-    return {u,v,y,pitch:-Math.atan(along),roll:Math.atan2(across,Math.hypot(1,along))};
+    return {u:u+cx,v:v+cz,y,pitch:-Math.atan(along),roll:Math.atan2(across,Math.hypot(1,along))};
   });
   const y = base + top;
   const legs = hips.map((h, i) => {

@@ -81,7 +81,8 @@ import { StageFlag } from './stage-flag.mjs';
 import { drawOffice, drawOfficeSoldier } from './office-props.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
 import { TRAMPOLINE, BOWL_TRAMPOLINE } from './trampoline.mjs';
-import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, kickoffCircle, videotramp, retractingMat, trampolineShadow, BOWL_MAT_SIDES, matSpeakers } from './trampoline-props.mjs';
+import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, kickoffCircle, videotramp, retractingMat, trampolineShadow, BOWL_MAT_SIDES, matSpeakers, trampBowlHull } from './trampoline-props.mjs';
+import { TRAMP_BOWL, TRAMP_BED, inTrampBowl, trampBank, trampFloor, trampRay } from './tramp-bowl.mjs';
 import { createVideotramp } from './videotramp.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
@@ -3631,6 +3632,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   textures.register('rubber',rubber);
   const rubberKey = keyOf('fn:rubber:8');
   const tramp = createVideotramp(textures);
+  const bigTramp = createVideotramp(textures);
+  bigTramp.select('roz');
+  let trampHull;
   // The same cloth and live picture from the court or through the arch.
   function courtMat({x,y,z}, cloth, opening, hole, below, locked, speaker) {
     const distance = Math.hypot(Math.max(0,Math.hypot(x-BOWL_TRAMPOLINE.x,z-BOWL_TRAMPOLINE.z)-BOWL_TRAMPOLINE.half),y);
@@ -4590,7 +4594,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     sunglasses,
     rc = null,
     readyStone = null,
-    rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, survival = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleRun = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
+    rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, survival = null, matPhase = null, trampoline = null, trampBowl = null, nadeEffects = [], stageScheme = 'practice', jungleRun = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '', fieldResult = null,
     members = [], tagMembers = members, departures = [], gibEvent = null, gibLog = null,
     self = null,
@@ -4805,8 +4809,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     skyPose = course && skyFrame(course);
     bankOf = p => {
       const radius = shotSlab?.round;
-      if (!radius || !p.onGround || p.bike || p.sitting || p.prone || p.layout || p.swimming ||
-          Math.hypot(p.x,p.z) > (course ? WALK.outer : radius)) return null;
+      if (!radius || !p.onGround || p.bike || p.sitting || p.prone || p.layout || p.swimming) return null;
+      if (course && trampBowl && inTrampBowl(p.x,p.z)) {
+        const base = trampFloor(course);
+        if (p.trampoline || Math.abs(p.y-eyeHeightOf(p)-base-trampBank(p.x,p.z)) > .10) return null;
+        const bank = footing(p.x-TRAMP_BOWL.x,p.z-TRAMP_BOWL.z,TRAMP_BOWL.half,course.up);
+        bank.base = base;
+        return bank;
+      }
+      if (Math.hypot(p.x,p.z) > (course ? WALK.outer : radius)) return null;
       const floor = Math.hypot(p.x,p.z)>radius ? WALK.y : bowlHeight(p.x,p.z,radius);
       if (Math.abs(p.y-eyeHeightOf(p)-floor) > .10) return null;
       const bank = footing(p.x,p.z,radius,course?.up);
@@ -5298,6 +5309,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       // 🎥 Behind the body the camera hangs from a spot that follows it a moment late: it trails a run and catches up at a stop. (A body that went more than eight metres in one frame is in a new place, not moving.)
       // (2026-12-03, @jeffrey: "there is still skipping on the camera while falling". The new place was told by how far the camera trailed, over four metres, and a fall off the roof trails that far from about 35 m down: the camera was put back on the body, trailed off again, and was put back, a 4 m jump every fifth frame to the street. Now the body's own step tells a new place, and the trail is held to CAM_TRAIL metres, so a fast fall carries the camera that far behind it, smoothly.)
+      const inSecond = ship && trampBowl && inTrampBowl(me.x,me.z);
       if (third) {
         const CAM_TRAIL = 3;
         if (!camFrom?.body || Math.hypot(camFrom.body.x - origin.x, camFrom.body.y - origin.y, camFrom.body.z - origin.z) > 8) camFrom = { ...origin };
@@ -5305,6 +5317,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // (It trails by the body's speed over eleven whatever the frame took: the body is followed along the step it made in the frame, not from where it ended. Followed from the end, a run trailed 0.83 m at sixty frames a second and 0.68 m over a frame three times as long, so each slow frame pulled the camera 5 cm up on the body. 2026-12-06.)
           const fade = Math.exp(-camDt * 11), led = camDt > 1e-6 ? (1 - fade) / (camDt * 11) : 1;
           for (const a of ['x', 'y', 'z']) camFrom[a] = origin[a] - (origin[a] - camFrom.body[a]) * led + (camFrom[a] - camFrom.body[a]) * fade;
+          // A full rebound travels three metres in a tenth of a second.
+          // Keep the rider under the words when looking down at the cloth.
+          if (inSecond) camFrom.y = clamp(camFrom.y, origin.y-.55, origin.y+.85);
           const trail = Math.hypot(camFrom.x - origin.x, camFrom.y - origin.y, camFrom.z - origin.z);
           if (trail > CAM_TRAIL) for (const a of ['x', 'y', 'z']) camFrom[a] = origin[a] + (camFrom[a] - origin[a]) * (CAM_TRAIL / trail);
         }
@@ -5373,7 +5388,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (hit) eye=along(from,ray,Math.max(0,hit.t-.16));
           }
         }
-        if (bowlChase) {
+        if (bowlChase || inSecond) {
           // Ease inside the handrail before it passes between the lens and board.
           const radius = Math.hypot(eye.x, eye.z), inside = WALK.railAt - .2;
           if (bank && radius > inside) {
@@ -5388,7 +5403,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const dx=eye.x-chest.x, dy=eye.y-chest.y, dz=eye.z-chest.z, distance=Math.hypot(dx,dy,dz);
           if (distance > .01) {
             const toward = {x:dx/distance, y:dy/distance, z:dz/distance};
-            const hit = bowlRay(chest,toward,distance+.16,shotSlab.round);
+            const hit = inSecond ? trampRay(chest,toward,distance+.16,trampFloor(course))
+              : bowlRay(chest,toward,distance+.16,shotSlab.round);
             if (hit) eye = along(chest,toward,Math.max(0,hit.t-.16));
           }
         }
@@ -5413,7 +5429,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🎯 Behind a shoulder, the camera looks at the very spot the body's sightline meets (a surface, a head, or far off in open air), so the middle of the screen is on what a shot will strike at any distance, as it is through the body's own eye. (It looked at a spot twenty metres on: right at twenty metres and off to a side at every other.) The distance is eased, so the camera does not jump as the sightline crosses an edge.
       let meet = 20;
       // 🌫️ (What the body's sightline meets, and how far off: the lens is in focus there, coming to it over a moment as an eye does.)
-      let sight = surfaceHit(origin, dir, 160, objects, worldTime, half, null, scheme ? null : yard?.slab ?? slabOf(half))?.t ?? 160;
+      let sight = surfaceHit(origin, dir, 160, objects, worldTime, half, null,
+        scheme ? null : yard?.slab ?? slabOf(half), [], trampFloor(course))?.t ?? 160;
       for (const [, hx, hy, hz, , kind, stage] of heads) {
         const t = (hx - origin.x) * dir.x + (hy - origin.y) * dir.y + (hz - origin.z) * dir.z;
         if (t <= 0.5 || t >= sight) continue;
@@ -5705,10 +5722,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       focalLength = Math.max(focalLength, Math.min(64, 4.8 * distance));
     }
     const shotFov = focalLength > 0 ? (2 * Math.atan(12 / focalLength) * 180) / Math.PI : undefined;
-    // A docked view moves with the ship. Fade out the offshore horizon correction on approach.
+    // Fade out the offshore horizon correction on approach to either deck.
     const deckHeld = camera?.face ? (seat >= 0 ? 0 : 1 - (camera.flat || 0)) : 1;
     const offshore = ship && !xr && (orbit>0 || (camera && !camera.liveFollow && freeLook))
-      ? clamp((Math.hypot(eye.x,eye.z)-WALK.outer)/12,0,1) * deckHeld : 0;
+      ? clamp(Math.min(Math.hypot(eye.x,eye.z)-WALK.outer,
+          trampBowl ? Math.hypot(eye.x-TRAMP_BOWL.x,eye.z-TRAMP_BOWL.z)-TRAMP_BOWL.outer : Infinity)/12,0,1) * deckHeld : 0;
     let balance=0;
     if (offshore) {
       const next=seaEye(course,eye,offshore);
@@ -6363,7 +6381,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           oceanMesh.hz=hz;
           oceanMesh.frame=frame;
           oceanMesh.card=projector.card;
-          oceanMesh.update(course,eye,projector.card);
+          oceanMesh.update(course,eye,projector.card,trampBowl && trampFloor(course));
           oceanMesh.revision = (oceanMesh.revision || 0) + 1;
         }
         // Reuse the grid and UVs between water samples.
@@ -7158,6 +7176,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
     chalkHudForm=null, grinding=false;
     muzzleGlint = null, gunSight = null, punchHands = null;
     poses = new Map(items?.map(it => [it.id, it]));
+    // A separate hull and sprung cloth, beyond the south glass. Its
+    // picture stays live through the main bowl's cover and pool cycle.
+    if (ship && trampBowl && (eye.y>3.5 || eye.y<0 || Math.hypot(eye.x,eye.z)>13)) {
+      const {x,z,half} = TRAMP_BED, y = trampFloor(course);
+      const distance = Math.hypot(Math.max(0,Math.hypot(eye.x-x,eye.z-z)-half),eye.y-y);
+      const key = bigTramp.resolve(distance,reducedMotion?.matches);
+      draw(trampHull ??= trampBowlHull(masonryMaterial),x,y,z,0,0,1,0,false);
+      draw(bowlTrampolineMat(trampBowl,rubberKey,key !== null,matSpeaker?.enabled,TRAMP_BED),x,y,z,0,0,1,0,false);
+      if (key !== null) draw(screen(videotramp(trampBowl,key,TRAMP_BED)),x,y,z,0,0,1,0,false);
+    }
     // The bowl keeps the decks without the tower furnishings.
     if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !focusedBowl) {
       const locked = bowlScheme === 'soccer' || soccer?.scheme === 'soccer';
@@ -12069,12 +12097,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }),W,H);
     }
     // Tricks stack above the live count, leaving the landing spot clear.
-    if (!focusedBowl && !bare && !xr && !replaying && seat >= 0) {
+    const alphabet = me?.trampolineBeat?.letters != null;
+    if ((!focusedBowl || alphabet) && !bare && !xr && !replaying && seat >= 0) {
       const combo = trampolineCombo(me);
       // 🤸 The flips turned in this air, from the second, as the announcer counts them (trick-calls.mjs).
       const turned = flipsDone(me), flips = turned >= 2 ? 'x' + turned + ' flips' : null;
       // 🏅 A run that just ended: how many and where it placed, over the three longest (trick-hud.mjs).
-      const ended = trickEnd && trickEndLines(trickEnd, TRICK_GAMES, myHandle ? '@' + myHandle : null);
+      const ended = trickEnd && !(alphabet && trickEnd.game==='bounce') && trickEndLines(trickEnd, TRICK_GAMES, myHandle ? '@' + myHandle : null);
       if (completedTrick || combo || bopCombo || flips || ended) {
         const u = hud.unit;
         let y = Math.max(12 * u, Math.round(H * .07)) + 4 * u;
@@ -12082,20 +12111,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
           hudOverlay(id, model(({ small }) => shadowed(small, label, 0, y, u, ink)), W, H);
           y += 12 * u;
         };
-        if (combo && ship && stageScheme === 'practice') {
+        if (combo && ship && (stageScheme === 'practice' || alphabet)) {
           const bounce = me.trampolineBeat, n = bounceCount(me);
-          if (bounceInk?.n !== n || bounceInk.W !== W || bounceInk.H !== H || bounceInk.safeX !== hud.safeX)
-            bounceInk = bounceCounter(n, W, H, hud.safeX);
+          if (bounceInk?.n !== n || bounceInk.alphabet !== alphabet || bounceInk.W !== W || bounceInk.H !== H || bounceInk.safeX !== hud.safeX)
+            bounceInk = bounceCounter(n, W, H, hud.safeX, alphabet);
           const mesh = model(({ rect }) => bounceInk.draw(rect, bounce, reducedMotion?.matches), undefined, filmActors ? null : bounceKeep);
           const count = hudOverlay('trampoline-combo', mesh, W, H, false, { hit: bounceInk.bounds });
           if (count) {
             y = H / 2 - count.at.y + 12 * u;
-            // Keep each expression beside its answer or omit it on a crowded HUD.
+            // Keep examples beside their letter and equations beside the answer.
             if (!count.dx && !count.dy) bounceInk.sides.forEach((side, i) => {
               const shown = hudOverlay(i ? 'trampoline-right' : 'trampoline-left',
                 model(({ rect }) => side.draw(rect, bounce, reducedMotion?.matches), undefined, filmActors ? null : bounceSideKeep[i]),
                 W, H, false, { fixed: true, hit: side.bounds });
-              if (shown) onBounceMath?.(side); // Prefer the special expression on the right when both fit.
+              if (shown && !alphabet) onBounceMath?.(side); // Prefer the special expression on the right when both fit.
             });
           }
         } else if (combo) {
@@ -14957,7 +14986,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     clearGore: keepPrint => { eyePaint.clear(); flashPulse = null; rocketBursts.length=0; gore.clear(); blood.clear(); livingDolls.clear(); lastPose.clear(); displayedGuns.clear(); gibWorld=impactRecord=null; if (!keepPrint) gib.clear(); }, // 🩸 (a room left: what fell there stays there)
     goreEvents: () => gore.takeEvents(), // 🔊 what gore did since last asked, for whoever has the sound (client.mjs)
     // 🖼️ The textures (textures.mjs): `stats()`, `config` for the bench, `register` for fn: sources.
-    textures, domeDisplay, tramp,
+    textures, domeDisplay, tramp, bigTramp,
     // 🎭 Models put on the stage by hand (the texture bench, demos): each
     // { model, x, y, z, yaw, pitch, scale, roll, textures: [key] }, drawn
     // every frame after the room, its textures told how far off it is.

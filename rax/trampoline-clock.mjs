@@ -81,35 +81,43 @@ export function bounceClip(call, key, clip, sfx) {
 // Each listener controls the mat's voice independently. Its separate queue
 // lets the switch stop a run without interrupting tricks elsewhere.
 export function trampolineSpeaker(voice, enabled = true, listener = () => null) {
-  let mat = null, at = null;
+  let main = null, alphabet = null;
   const onMat = p => p?.trampolineBeat || p?.trampoline;
-  // A circular grille sounds closest at the lip facing the listener.
-  // Blend across the centre so a crossing cannot flip the pan in one frame.
-  function source() {
-    if (!mat?.flush) return at;
-    const ear = listener();
-    if (!Number.isFinite(ear?.x) || !Number.isFinite(ear?.z)) return at;
-    const dx = ear.x - mat.x, dz = ear.z - mat.z;
-    const scale = (mat.half + mat.ring/2) / Math.max(1.2, Math.hypot(dx,dz));
-    return { x:mat.x + dx*scale, y:at.y, z:mat.z + dz*scale };
-  }
-  return {
-    get enabled() { return enabled; },
-    get at() { return at; },
-    setMat(next) {
-      if (next === mat) return;
-      voice.clear();
-      mat = next;
-      at = mat && { x: mat.x, y: mat.height + (mat.flush ? .01 : .32), z: mat.z - mat.half - (mat.ring ?? .22) / 2 };
-    },
-    near(p) {
-      if (!at || !p?.alive) return false;
+  // Keep a separate source for each grille so two riders in the same
+  // room can be heard from their own mats. Both obey the same switch.
+  function grille(mat) {
+    if (!mat) return null;
+    const at = { x: mat.x, y: mat.height + (mat.flush ? .01 : .32), z: mat.z - mat.half - (mat.ring ?? .22) / 2 };
+    function source() {
+      if (!mat.flush) return at;
+      const ear = listener();
+      if (!Number.isFinite(ear?.x) || !Number.isFinite(ear?.z)) return at;
+      const dx = ear.x - mat.x, dz = ear.z - mat.z;
+      // Blend across the centre so a crossing cannot flip the pan in one frame.
+      const scale = (mat.half + mat.ring/2) / Math.max(1.2, Math.hypot(dx,dz));
+      return { x:mat.x + dx*scale, y:at.y, z:mat.z + dz*scale };
+    }
+    function near(p) {
       if (onMat(p)) return true;
       if (mat.flush) {
         const r = Math.hypot(p.x - mat.x, p.z - mat.z);
         return Math.hypot(r - mat.half - mat.ring/2, p.y - at.y) < 3;
       }
       return Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < 3;
+    }
+    return { mat, at, source, near };
+  }
+  return {
+    get enabled() { return enabled; },
+    get at() { return main?.at ?? null; },
+    setMat(next, second = null) {
+      if (next === (main?.mat ?? null) && second === (alphabet?.mat ?? null)) return;
+      voice.clear();
+      main = grille(next);
+      alphabet = grille(second);
+    },
+    near(p) {
+      return !!(p?.alive && (main?.near(p) || alphabet?.near(p)));
     },
     toggle() {
       enabled = !enabled;
@@ -117,14 +125,17 @@ export function trampolineSpeaker(voice, enabled = true, listener = () => null) 
     },
     hear(call, now, body) {
       // A bounce run can end after its rider has already left the bed.
-      if (call.game !== 'bounce' && !onMat(body)) return false;
-      if (enabled && at) voice.hear(call, now, source);
+      if (call.game !== 'bounce' && call.game !== 'alphabet' && !onMat(body)) return false;
+      const bed = call.game === 'alphabet' || (call.game !== 'bounce' && body?.trampolineBeat?.letters != null) ? alphabet : main;
+      if (enabled && bed) voice.hear(call, now, bed.source);
       return true;
     },
     bounce(now, rider, side, rate) {
-      if (enabled && at) voice.bounce(now, rider, side, rate, source, mat.release);
+      if (!enabled || !(main || alphabet)) return;
+      const bed = rider?.trampolineBeat?.letters != null ? alphabet : main;
+      voice.bounce(now, bed ? rider : null, side, rate, bed?.source, bed?.mat.release);
     },
-    frame(now) { if (enabled && at) voice.frame(now); },
+    frame(now) { if (enabled && (main || alphabet)) voice.frame(now); },
   };
 }
 

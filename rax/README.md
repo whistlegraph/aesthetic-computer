@@ -99,8 +99,23 @@ The command targets `https://aesthetic.computer/rax`. Set `RAX_URL` and
 Focus interrupts any game without awarding a win. It closes all six games,
 drone training, the Jungle and Fungushead entrances, No Paint, the jukebox
 and the pool radio. Both Obby routes close. Focus also removes torches,
-wings, boards and weapons and pauses the trampoline, video, instruments,
+wings, boards and weapons and pauses the main trampoline, video, instruments,
 painting and bops. Reopening brings back the activities with a fresh turn.
+
+**Alphabet trampoline.** Enter [rax trampbowl](https://rax.ac/~trampbowl)
+or open [the local approach](http://127.0.0.1:8787/~trampbowl) to reach
+the south rail. Hold forward and jump over the glass toward the orange rim.
+Let go of forward as you bounce toward the centre of the spiral. Each
+rebound brings up a letter and two words. The coloured letters match
+their sounds in the pronunciation below. Listen for “A, ant, ape” and
+“B, bat, bee.” Short flights leave less time for words. Z wraps to A.
+Leaving the mat resets the alphabet. Aim back at the main bowl on a high
+bounce, or climb the bank facing it and jump back over the glass.
+
+The 27 m bowl floats 2.1 m off the main walk. Its 18.1 m trampoline runs
+KidLisp `$roz` in both modes. The two mats spring independently. Use
+`/tramp $bop`, `/tramp $berz` or `/tramp $roz` in either bowl to change
+its picture for yourself.
 
 **RC racing**. Everyone in Origin shares one car and one remote in either
 bowl mode. Enter [rax rc](https://aesthetic.computer/rax~rc) to walk to the
@@ -220,7 +235,7 @@ Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. Aes
 
 **Self bop.** Flip into a wall, floor or ceiling to bounce away. Each surface plays a different note and Prutti calls “Self bop!” A player with a handle earns one bop per turn. Self bops leave head combos and Raxball scores alone.
 
-**Trick calls.** Prutti sings the number on the trampoline as it appears, including partial and rim bounces. If there’s time before landing, he explains one equation beside it in his speaking voice. At four you might hear “Two squared means two times two.” Only the jumper hears the math.
+**Trick calls.** Prutti sings the number on the main trampoline as it appears, including partial and rim bounces. If there’s time before landing, he explains one equation beside it in his speaking voice. At four you might hear “Two squared means two times two.” Only the jumper hears the math.
 
 In the air he counts linked flips from the second, then names the landing with a call like “Triple backflip!” He also names a slide, wall run, dash, spin or board flip, at most once every eight seconds for the same move.
 
@@ -396,7 +411,7 @@ Reduced motion shows a still.
 
 Press T and enter `/tramp $roz`, `/tramp $berz` or `/tramp $bop` to pick a
 piece for this tab until the next switch. Focus, the pool cover and Raxball
-hide the mat.
+hide only the main mat.
 
 From the AC prompt use [`rax tramp berz`](https://aesthetic.computer/rax~tramp~berz),
 [`rax tramp bop`](https://aesthetic.computer/rax~tramp~bop) or
