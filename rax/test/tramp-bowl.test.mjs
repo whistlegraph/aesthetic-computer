@@ -308,6 +308,35 @@ test('rays meet the coping and floor separately and a Rox rebounds on a closed-c
   assert.ok(m.trampBowl.active && !m.trampoline.active);
 });
 
+test('two first landings a few ticks apart give the rider one A, then both words',async()=>{
+  const { trickVoice } = await import('../trick-voice.mjs');
+  const heard=[];
+  const sfx={ready:true,limiter:{},audio:{currentTime:0},speech({key}){
+    const sound={key};
+    heard.push(sound);
+    return {time:()=>0,at:()=>{},stop(){sound.stopped=true;}};
+  }};
+  const prepareLetter=key=>({buffer:{key,duration:.3}});
+  const voice=trickVoice(sfx,{localSeat:()=>0,prepareLetter});
+  const other={seat:1,game:'alphabet',kind:'count',count:1,keys:['abc-A']};
+  const land={alive:true,life:1,trampolineBeat:{phase:'compress',letters:0,rebounds:0}};
+  const up={...land,trampolineBeat:{phase:'rise',progress:.1,launch:32,letters:1,rebounds:1}};
+  voice.hear({...other,count:9,keys:['abc-I']},0);
+  voice.bounce(50,land);
+  assert.ok(heard[0].stopped);
+  voice.hear(other,163);
+  for (const ms of [200,550,900]) {
+    sfx.audio.currentTime=ms/1000;
+    voice.bounce(ms,up);
+  }
+  assert.deepEqual(heard.map(h=>h.key),['abc-I','abc-A','abc-A-ant','abc-A-ape']);
+  voice.bounce(950,null);
+  voice.bounce(1000,land);
+  voice.bounce(1060,null); // stepped off before launching
+  voice.hear(other,1100);
+  assert.equal(heard.at(-1).key,'abc-A');
+});
+
 test('both rims share the voice switch, while a local letter takes priority over remote math',async()=>{
   const { trampolineSpeaker } = await import('../trampoline-clock.mjs');
   const { trickVoice } = await import('../trick-voice.mjs');

@@ -44,6 +44,7 @@ const matGame = game => game === 'bounce' || game === 'alphabet';
 export function trickVoice(sfx, { prepare = loadCall, prepareLetter = loadLetter, available = () => true, localSeat = () => -1 } = {}) {
   const seats = new Map();
   let last = 0, warmed = false, alphabetWarm = false, run = null;
+  let firstPress = false;
   const pump = () => frame(last);
   const quiet = () => !available() || (sfx.masterVolume && !sfx.masterVolume.gain.value);
 
@@ -87,6 +88,7 @@ export function trickVoice(sfx, { prepare = loadCall, prepareLetter = loadLetter
   // A delayed room echo must never count the local mat a second time.
   function hear(call, now, where) {
     if (!Array.isArray(call?.keys) || !Number.isInteger(call.seat)) return;
+    if (firstPress && matGame(call.game)) return;
     if (call.kind === 'count' && (run || (matGame(call.game) && call.seat === localSeat()))) return;
     if (run && matGame(call.game) && call.seat !== run.seat) return;
     queue(call, now, where);
@@ -99,6 +101,13 @@ export function trickVoice(sfx, { prepare = loadCall, prepareLetter = loadLetter
     const id = localSeat(), count = id >= 0 ? bounceCount(player) : 0;
     const phase = player?.trampolineBeat?.phase;
     const alphabet = player?.trampolineBeat?.letters != null;
+    // Another rider can take off a few ticks before us. Make room for A
+    // as soon as the cloth goes down, before we have a count of our own.
+    const pressing = id >= 0 && !!player?.alive && alphabet && !count && phase === 'compress';
+    if (pressing && !firstPress) {
+      for (const seat of seats.values()) discard(seat, line => matGame(line.game));
+    }
+    firstPress = pressing;
     const sameRider = run && id === run.seat && player?.alive && player.life === run.life && run.alphabet === alphabet;
     if (run && (!count || !sameRider)) {
       discard(seats.get(run.seat), line => line.flight);
@@ -184,7 +193,7 @@ export function trickVoice(sfx, { prepare = loadCall, prepareLetter = loadLetter
   function clear() {
     for (const seat of seats.values()) stop(seat);
     seats.clear();
-    warmed = alphabetWarm = false;
+    warmed = alphabetWarm = firstPress = false;
     run = null;
   }
   return { hear, bounce, frame, clear };
