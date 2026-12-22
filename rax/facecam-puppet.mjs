@@ -127,12 +127,12 @@ export function createPuppet() {
   let last = -Infinity, key, cached;
   return (frame, fighter, hair, phones, box, W, H, unit, now) => {
     const {x,y,w,h} = box;
-    const next = [frame.state, frame.sharing, frame.look?.handle, fighter.key, x,y,w,h,W,H,unit].join('|');
+    const next = [frame.state, frame.sharing, frame.publicK, frame.look?.handle, fighter.key, x,y,w,h,W,H,unit].join('|');
     if (key === next && cached.hair === hair && cached.phones === phones && now >= last && now-last < 32) return cached.mesh;
     const pixels = puppetPixels(target, frame, fighter, hair, phones, face);
     const text = frame.state === 'remote' ? '@' + frame.look.handle
       : frame.sharing && frame.state === 'live' ? 'LIVE'
-      : {preview:'K start cam',starting:'cancel',search:'no face'}[frame.state];
+      : {preview:frame.publicK ? 'K go live' : 'K start cam',starting:'cancel',search:'no face'}[frame.state];
     const scale = w/SIDE;
     const mesh = model(({rect,small}) => {
       const left = x-W/2, bottom = H/2-y-h;

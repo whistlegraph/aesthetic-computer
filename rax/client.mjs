@@ -2695,16 +2695,14 @@ const facecam = createFacecam({
     streakNote = {text, until:performance.now()+3000, color:0x84ffcf};
   },
 });
-// Keep the mat speaker shortcut in ordinary play. A camera visit or
-// active puppet keeps K even when the player moves onto the trampoline.
-const puppetKey = () => !!visitFacecam || facecam.previewing || facecam.capturing;
+const puppetKey = () => !!visitFacecam || facecam.ownsKey;
 function showFacecamControl(bounds) {
   if (!bounds) {
     if (!facecamButton.hidden) facecamButton.hidden = true;
     return;
   }
   if (facecamButton.hidden) facecamButton.hidden = false;
-  const label = facecam.capturing ? 'Stop facecam' : 'Start facecam';
+  const label = facecam.capturing ? 'Stop facecam' : facecam.publicK ? 'Start live puppet' : 'Start facecam';
   if (facecamButton.ariaLabel !== label) facecamButton.ariaLabel = label;
   const {left,top,width,height} = bounds;
   Object.assign(facecamButton.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'});
@@ -8424,6 +8422,7 @@ function voiceCommand(text) {
 }
 function setMediaIdentity(member) {
   if (facecam.capturing && (!member || member.handle !== selfMember?.handle || (facecam.sharing && !member.signedIn))) closeFacecam();
+  facecam.identify(member);
   if (!member?.signedIn || member.handle !== selfMember?.handle) clearLogin();
   // A handle alone isn't proof. The private grant belongs to this connection.
   const grant = member?.signedIn === true && member.handle?.toLowerCase() === 'jeffrey'
@@ -8442,6 +8441,7 @@ const micOn = () => !!(voiceAsk?.on || micEvents);
 // FF1's separately operated headset helper verifies its own session.
 Object.defineProperty(window, 'raxMicrophoneGrant', {value: () => micVisible() && (ff1Player || micOn()) ? micGrant : null});
 window.addEventListener('storage', e => {
+  facecam.preferenceChanged(e);
   if (e.key !== null && e.key !== 'session-aesthetic' && !e.key.startsWith('@@auth0spajs@@')) return;
   if (e.oldValue === e.newValue && e.key !== null) return;
   if (facecam.capturing) closeFacecam();

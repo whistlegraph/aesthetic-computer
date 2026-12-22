@@ -422,23 +422,27 @@ player’s handle and leaves movement and collision unchanged.
 **Face puppet.** With a seat, press **K** to start or stop the camera. Keep
 both shoulders in view. The puppet at the lower right follows your eyes,
 mouth, head and shoulders. Tap it to stop. Hiding Rax or disconnecting stops
-capture too. Near the trampoline, **K** controls the announcer unless
-you opened a facecam address or the puppet is already on. Use `/facecam`
-to start there.
+capture too. Near the trampoline, **K** normally controls the announcer.
+Opening a facecam address, choosing a sharing mode or running the puppet
+gives the camera priority. You can always use `/facecam` there.
 
 Enter `rax facecam` at the AC prompt or visit `/~facecam` to preview the
-animation before turning on the camera. Tap **start cam** to begin.
+animation before turning on the camera. Tap **start cam** or **go live** to begin.
 `/~facecam:jeffrey` previews @jeffrey’s public colors, hair and tee on your local
 puppet. Your seat and identity stay the same. In chat, use `/facecam` to
 toggle, `/facecam off` to stop or `/facecam preview` for the animation.
 
-**Share with spectators.** K starts privately. While signed in and seated,
-type `/facecam live` in chat to start sharing or make your current puppet
-public. **LIVE** appears over your puppet. Spectators in the same room,
+**Share with spectators.** K starts privately by default. While signed in,
+enter `/facecam public` in chat to share your active puppet and make **K**
+go live each time. Rax remembers that choice for your handle in this browser.
+If the camera is off, it stays off until you start it. Use `/facecam private`
+to stop sharing and reset the default. For one session, `/facecam live`
+starts sharing and `/facecam on` tracks privately. Press **K** again to stop both.
+
+**LIVE** appears over your puppet while sharing. Spectators in the same room,
 including the TV title, attract mode and a running stream camera, see the
 puppet labeled with your own handle. If several players share, the camera
 prefers the player it follows. A broadcast can be recorded by its viewers.
-Use `/facecam on` to go private while tracking, or **K** to stop completely.
 Sharing ends when you hide Rax, leave the room or lose your seat.
 Ranked rounds block sharing.
 

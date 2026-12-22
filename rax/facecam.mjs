@@ -9,10 +9,59 @@ export function facecamAddress(word) {
   return match && {handle:match[1] || null};
 }
 
+// The signed-in player's choice on this device. Preview looks and people
+// sharing the keyboard do not inherit anyone else's broadcast setting.
+function facecamKey(member) {
+  return member?.signedIn === true && member.handle ? 'rax:facecam:public:' + member.handle.toLowerCase() : null;
+}
+
 export function createFacecam({ announce, available, preview = false, canShare = () => false, publish }) {
   let session = null;
   const pose = {...rest};
   let last = 0;
+  // An explicit mode keeps K on the puppet for this visit, including by
+  // the trampoline. Only a public choice needs to survive the next visit.
+  let key = null, mode = null;
+  const willShare = () => mode === 'public' && !!canShare();
+
+  function readPreference() {
+    mode = null;
+    try { if (key && localStorage.getItem(key) === '1') mode = 'public'; } catch {}
+  }
+
+  function identify(member) {
+    const next = facecamKey(member);
+    if (key === next) return;
+    if (session) stop();
+    key = next;
+    readPreference();
+  }
+
+  function preferenceChanged(event) {
+    if (!key || (event.key !== key && event.key !== null)) return;
+    readPreference();
+    // A different tab may revoke sharing, never start it.
+    if (mode !== 'public' && session?.sharing) stop('Facecam off');
+  }
+
+  function remember(choice) {
+    if (!key) return announce('Sign in to set your facecam default');
+    const on = choice === 'public';
+    if (!on && session?.sharing) {
+      withdraw(session);
+      session.sharing = false;
+    }
+    try {
+      if (on) localStorage.setItem(key,'1');
+      else localStorage.removeItem(key);
+    } catch {
+      if (!on) mode = 'private';
+      return announce('Could not save facecam setting');
+    }
+    mode = choice;
+    if (session && on && available() && canShare()) session.sharing = true;
+    announce(on ? (session?.sharing ? 'Puppet live · K to stop' : 'K will share your puppet') : 'K is private');
+  }
 
   function withdraw(run) {
     if (run.sent) publish(null);
@@ -152,13 +201,14 @@ export function createFacecam({ announce, available, preview = false, canShare =
     if (!trusted) return true;
     if (action === 'off' || (!action && session)) stop('Facecam off');
     else if (action === 'preview') showPreview();
-    else if (!action || action === 'on' || action === 'live') void start(action === 'live');
-    else announce('/facecam on, live, off or preview');
+    else if (action === 'public' || action === 'private') remember(action);
+    else if (!action || action === 'on' || action === 'live') void start(action === 'live' || (!action && willShare()));
+    else announce('/facecam public, private, live, on, off or preview');
     return true;
   }
 
   function frame(now, still) {
-    if (preview) return {state:'preview', pose:still ? {...rest, smile:.8} : previewPose(now)};
+    if (preview) return {state:'preview', publicK:willShare(), pose:still ? {...rest, smile:.8} : previewPose(now)};
     if (!session) return null;
     const seen = now - session.at < 240;
     easePose(pose, seen ? session.target : asleep, now - last);
@@ -166,6 +216,8 @@ export function createFacecam({ announce, available, preview = false, canShare =
     return {state:seen ? 'live' : session.ready ? 'search' : 'starting', pose, sharing:session.sharing};
   }
 
-  return { stop, command, showPreview, frame, get previewing() { return preview; },
+  return { stop, command, showPreview, frame, identify, preferenceChanged,
+    get publicK() { return willShare(); },
+    get ownsKey() { return !!mode || preview || !!session; },
     get capturing() { return !!session; }, get sharing() { return !!session?.sharing; } };
 }

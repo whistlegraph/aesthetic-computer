@@ -241,6 +241,54 @@ try {
   await page.evaluate(()=>camTest.tracks.at(-1).dispatchEvent(new Event('ended')));
   await checkStopped(page);
   await page.waitForFunction(()=>camTest.poses.at(-1)?.pose===null);
+
+  // Only a local choice persists. A borrowed appearance isn't the account.
+  const choice = 'rax:facecam:public:walker';
+  const oldRequests = await page.evaluate(()=>camTest.requests.length);
+  await page.evaluate(()=>window.rax.say('/facecam public'));
+  assert.equal(await page.evaluate(key=>localStorage.getItem(key),choice),null);
+  await command('/facecam public');
+  assert.deepEqual(await page.evaluate(key=>[localStorage.getItem(key),
+    localStorage.getItem('rax:facecam:public:jeffrey'),camTest.requests.length],choice),['1',null,oldRequests]);
+  await command('/facecam preview');
+  await page.waitForFunction(()=>document.getElementById('facecam-switch').ariaLabel==='Start live puppet');
+  await page.goto(origin+'/?debug');
+  await page.waitForFunction(()=>window.raxDebug?.().player && raxDebug().seat>=0 && !raxDebug().orbitMix);
+  assert.equal(await page.evaluate(()=>camTest.requests.length),0);
+  const beforeK = received.length;
+  await page.keyboard.press('k');
+  await page.waitForFunction(()=>camTest.poses.length>=3);
+  await page.keyboard.press('k');
+  await checkStopped(page);
+  assert.equal(await page.evaluate(()=>camTest.poses.at(-1)?.pose),null);
+  await page.keyboard.press('k');
+  await page.waitForFunction(()=>camTest.poses.at(-1)?.pose);
+  await command('/facecam private');
+  await page.waitForFunction(()=>camTest.poses.at(-1)?.pose===null);
+  const privateCount = await page.evaluate(()=>camTest.poses.length);
+  await page.waitForTimeout(350);
+  assert.deepEqual(await page.evaluate(key=>[localStorage.getItem(key),camTest.workers,camTest.poses.length],choice),
+    [null,1,privateCount]);
+  assert.ok(received.slice(beforeK).some(m=>m.handle==='walker' && validPose(m.pose)));
+  assert.equal(received.at(-1).pose,null);
+  await page.keyboard.press('k');
+  await checkStopped(page);
+  await page.keyboard.press('k');
+  await page.waitForFunction(()=>camTest.workers===1);
+  await page.waitForTimeout(350);
+  assert.equal(await page.evaluate(()=>camTest.poses.length),privateCount);
+  await command('/facecam public');
+  await page.waitForFunction(()=>camTest.poses.length>0 && camTest.poses.at(-1).pose);
+  // A same-origin sibling can revoke sharing without another keypress.
+  await page.evaluate(key=>{
+    const frame = document.createElement('iframe');
+    frame.hidden = true;
+    document.body.append(frame);
+    frame.contentWindow.localStorage.removeItem(key);
+    frame.remove();
+  },choice);
+  await checkStopped(page);
+  assert.equal(await page.evaluate(()=>camTest.poses.at(-1)?.pose),null);
   await page.close();
 
   const phone = await visit(true,'/');
@@ -269,7 +317,7 @@ try {
   await checkStopped(phone);
   assert.deepEqual(downloads,[]);
   assert.deepEqual(errors,[]);
-  console.log('Private preview, consent, spectator sharing, cancellation, cleanup and touch layout passed.');
+  console.log('Private preview, consent, public K, spectator sharing, cancellation, cleanup and touch layout passed.');
 } finally {
   watcher?.terminate();
   await browser?.close();

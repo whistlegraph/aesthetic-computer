@@ -95,6 +95,52 @@ test('only a local gesture can start capture and preview works without any media
   assert.equal(cam.frame(800),null);
 });
 
+test('the public K preference follows the signed-in handle and respects sharing eligibility', t => {
+  const saved = new Map(), notes = [];
+  const before = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  t.after(()=>{
+    if (before) Object.defineProperty(globalThis,'localStorage',before);
+    else delete globalThis.localStorage;
+  });
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:k=>saved.get(k), setItem:(k,v)=>saved.set(k,v), removeItem:k=>saved.delete(k),
+  }});
+  let eligible = true;
+  const cam = createFacecam({preview:true,available:()=>false,canShare:()=>eligible,announce:s=>notes.push(s)});
+  const player = {handle:'Walker', signedIn:true};
+  cam.identify({...player,signedIn:false});
+  cam.command('/facecam public',true);
+  assert.match(notes.pop(),/Sign in/);
+  assert.equal(saved.size,0);
+  cam.identify(player);
+  cam.command('/facecam public',false);
+  cam.preferenceChanged({key:'rax:facecam:public:walker',newValue:'1'});
+  assert.equal(cam.publicK,false);
+  cam.command('/facecam public',true);
+  assert.equal(cam.frame(100).publicK,true);
+  assert.equal(cam.capturing,false);
+  eligible = false;
+  assert.equal(cam.frame(200).publicK,false);
+  eligible = true;
+  cam.stop();
+  assert.equal(cam.ownsKey,true);
+  for (const member of [null, {...player,signedIn:false}, {...player,handle:'other'}]) {
+    cam.identify(member);
+    assert.equal(cam.publicK,false);
+    assert.equal(cam.ownsKey,false);
+  }
+  cam.identify({...player,handle:'walker'});
+  assert.equal(cam.publicK,true);
+  cam.command('/facecam private',true);
+  assert.equal(cam.publicK,false);
+  assert.equal(cam.ownsKey,true);
+  assert.equal(saved.size,0);
+  cam.identify(null);
+  cam.identify(player);
+  assert.equal(cam.ownsKey,false);
+  assert.equal(cam.publicK,false);
+});
+
 test('the puppet meets the bottom edge and slides beside touch controls', () => {
   const hud = {safeX:4,safeY:4,unit:1};
   for (const [w,h] of [[640,360],[195,422],[422,195],[160,284],[284,160]]) {
