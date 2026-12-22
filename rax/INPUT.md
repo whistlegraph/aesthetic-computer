@@ -144,7 +144,7 @@ R3 is a second A button in Rax. A focused Oskie game receives the original stick
 Enter `rax highbar` to walk to the north rim in either practice mode. Steer to cancel the walk.
 With empty hands, jump to catch. Switch direction at each high point. When the cue turns gold, hold that direction for giants.
 
-Jump again as you rise to fly off in a layout. Duck to drop. In first person, your view turns with you until you land.
+Jump again as you rise to fly off in a layout. Duck to drop. In first person, your view turns with you until you land. You can look as far as either end of the bar until you let go.
 
 Everyone shares one RC car in either bowl mode. Enter `rax rc` to walk to the remote. Tap Y to take it. X also takes it if you wear no gear.
 

@@ -112,6 +112,13 @@ try {
   assert.ok(eyeOnBar,'the camera is at the grip');
   if (phone) assert.deepEqual(await page.evaluate(()=>raxDebug().touchButtons.map(b=>b.name)),['jump','duck','talk']);
   await shot('catch');
+  await page.evaluate(()=>raxLook({pitch:-85}));
+  await page.waitForFunction(bar=>{
+    const {origin,player}=raxDebug();
+    return Math.hypot(origin.x-player.x,origin.y-bar.y,origin.z-bar.z)>.62;
+  },HIGH_BAR);
+  await shot('down');
+  await page.evaluate(()=>raxLook({pitch:0}));
   if (!phone && !pad) {
     const yaw=await page.evaluate(()=>raxDebug().yaw);
     await page.evaluate(()=>raxLook({yaw:50}));

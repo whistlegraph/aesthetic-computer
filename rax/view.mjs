@@ -8195,6 +8195,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🎬 (A film looking out of this body's eyes, film/camera.mjs `eye`, sees it as a body sees itself: set back from the eye, no head, no name, its hands up in the picture.)
       const filmEye = !far && !!globalThis.raxFilmEye && member?.handle?.toLowerCase() === globalThis.raxFilmEye;
       const whole = !filmEye && !!(far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7));
+      const barEye = !whole && i===seat ? barShot : null;
+      if (barEye) p={...p,pitch:barEye.pitch};
       const loose = !far && (p.ragAmount ?? p.rag) ? livingRagPose(p, i, base, now, worldTime) : null;
       if (!far && !loose) livingDolls.delete(i);
       if (glassDrawing && !whole && !tileView) glassHold = glassSelf = true; // 🪞 (set back and headless, as through its own eye, is not how the glass shows it: below)
@@ -8249,10 +8251,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // (Looking down, the body goes further back still, up to twelve centimetres more at straight down, so the eye is never inside the top of its own chest and the near plane does not cut the shoulders open: 2026-11-30, @jeffrey: "when i look down the head still cuts off / clips".)
         const lookingDown = Math.max(0, Math.min(1, -(p.pitch || 0) / 80)), tuck = 0.12 * lookingDown * lookingDown;
         // (🎬 As the picture rises out of the eye for the device, device.mjs BEATS, the body comes forward from where the eye's own picture has it to where it is seen from outside, under the lens and while the head is not drawn, not all at once as the picture leaves the eye.)
-        // The grip already frames the eye behind the arms. Sliding the
-        // whole body back again would pull both hands off the rail.
-        const setBack = !whole ? 1-(barShot?.grip || 0) : i === seat && !far && !replaying && deviceOut > 0 && deviceCam < 1 ? 1 - lens.rise : 0;
-        if (setBack) { const a = direction(p.yaw), r = direction(p.yaw - 90), back = (EYE_AHEAD + tuck + Math.sin(rig.lean * 0.55) * CFG.eyeHeight) * setBack, aside = Math.sin(rig.tilt * 0.6) * CFG.eyeHeight * setBack; p = { ...p, x: p.x - a.x * back - r.x * aside, z: p.z - a.z * back - r.z * aside }; }
+        // On the rail the eye moves with the head. As the hands open,
+        // bring the body back under that same gaze, even looking sideways.
+        const setBack = !whole ? 1-(barEye?.grip || 0) : i === seat && !far && !replaying && deviceOut > 0 && deviceCam < 1 ? 1 - lens.rise : 0;
+        if (setBack) {
+          const at = barEye ? barEye.yaw*180/Math.PI : p.yaw;
+          const a = direction(at), r = direction(at-90);
+          const back = (EYE_AHEAD + tuck + Math.sin(rig.lean * 0.55) * CFG.eyeHeight) * setBack;
+          const aside = Math.sin(rig.tilt * 0.6) * CFG.eyeHeight * setBack;
+          p = { ...p, x: p.x - a.x * back - r.x * aside, z: p.z - a.z * back - r.z * aside };
+        }
         // 😱 Falling off the roof it flails, for as long as it screams (the same word as the scream's: client.mjs, past the roof's own block and falling fast): the legs run on the air and the arms are thrown up over the head and beat, each on its own count.
         const surface = p.swimming ? waterAt(p) : -Infinity;
         const swimmingUnder = p.swimming && p.y < surface;
@@ -8296,7 +8304,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // shadows keep the whole head, with the same inward glance.
         if (worldWaves.firstPerson && i === seat && !far && !whole && !headed && !writing &&
             !wristIn && !readingDisplay && !seaMix && !watchOnly && !mirrored && !blueprint && !daylight && !p.skyEntry) {
-          worldWaves.binocular = binocularView(me.lookPitch ?? me.pitch, nearZoom, focusFar, f.skin, reducedMotion?.matches);
+          worldWaves.binocular = binocularView(barEye?.pitch ?? me.lookPitch ?? me.pitch, nearZoom, focusFar, f.skin, reducedMotion?.matches);
           if (lensNow) lensNow.binocular = worldWaves.binocular;
         }
         const style = hairStyle(handle);
@@ -8336,6 +8344,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           headYaw += edge.glance;
         }
         // 🦒 The head turns about the top of the neck, not about the feet (gait.mjs headOnNeck): leaned less than the trunk, it stays on it.
+        if (barEye) {headYaw=barEye.headYaw; headLean=barEye.lean;}
         const [nx, nb, nz] = headOnNeck(p.x, base, p.z, { yaw: trunkYaw, lean: rig.lean, tilt: rig.tilt }, { yaw: headYaw, lean: headLean, tilt: headTilt });
         let hx = nx + (warp?.x || 0), hb = nb + (warp?.y || 0), hz = nz + (warp?.z || 0);
         if (loose) [hx, hb, hz, headYaw, headLean, headTilt] = loose.blendFrame(loose.head, hx, hb, hz, headYaw, headLean, headTilt);

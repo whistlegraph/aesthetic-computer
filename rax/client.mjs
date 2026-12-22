@@ -76,7 +76,7 @@ import { noPaintDisplay } from './no-paint-client.mjs';
 import { paintScreen, paintPads, paintPadAt, paintApproach, aimPaintTarget, onPaintPad, canReachPad } from './no-paint.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER, OSKIE_PANEL } from './bowl-walk.mjs';
 import { HIGH_BAR, canReachBar, highBarWalls } from './high-bar.mjs';
-import { highBarLabel } from './high-bar-view.mjs';
+import { barLookYaw, highBarLabel } from './high-bar-view.mjs';
 import { windChimes, musicPads } from './pool-view.mjs';
 import { VOICE_PANEL } from './bell-grip.mjs';
 import { midiPadPiece } from './pieces/midi-pad.mjs';
@@ -10616,6 +10616,7 @@ function step(now, xr) {
       }
     }
   }
+  if (player?.highBar && !third && !xr && !replay) yaw=barLookYaw(yaw,player.highBar.facing);
   let tapped = tapWalkStep(now, elapsed, manualMove || !playing);
   if (!sight && !tapped && !tapShot && playing && gunHeld && pointerSource !== 'pad' && touch.active && touch.scheme === 'tap' && isBowl(room) &&
       !fixedCamera() && !player.bike && !flat() && !riding && now >= manualLookUntil && document.hasFocus()) {

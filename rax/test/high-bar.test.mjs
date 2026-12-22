@@ -6,7 +6,8 @@ import {WALK,walkBoxes} from '../bowl-walk.mjs';
 import {voyage,bowlSurface,tide} from '../bowl-ship.mjs';
 import {bowlHeight} from '../skate-bowl.mjs';
 import {HIGH_BAR as bar,highBarWalls,canReachBar,swingPower} from '../high-bar.mjs';
-import {highBarPose,highBarCamera,createHighBar,highBarHint,highBarLabel,swingCue,barHud} from '../high-bar-view.mjs';
+import {highBarPose,highBarCamera,barLookYaw,createHighBar,highBarHint,highBarLabel,swingCue,barHud} from '../high-bar-view.mjs';
+import {headOnNeck,turnedPoint} from '../gait.mjs';
 import {backflipPose,headUp,turnView} from '../trick-hud.mjs';
 import {Projector,LOOK_FOV} from '../project.mjs';
 import {model,skinOf} from '../paint.mjs';
@@ -182,12 +183,42 @@ test('the eye turns through handstand with both hands on the rail in landscape a
   }
 });
 
+test('the camera follows the face around the neck and clears both raised arms',()=>{
+  for (const yaw of [0,180]) {
+    const {frames}=pump(1,yaw);
+    const facing=frames[0].highBar.facing;
+    for (const side of [-1,1]) {
+      near(barLookYaw(yaw+side*132,facing),(yaw+side*90+360)%360);
+      near(barLookYaw(yaw+side*89,facing),(yaw+side*89+360)%360);
+    }
+    for (const frame of [frames[0],frames.find(p=>Math.abs(p.highBar.angle)>3.1)]) {
+      const body=highBarPose(frame,CFG.eyeHeight),base=body.y-CFG.eyeHeight;
+      const trunk={yaw:yaw*Math.PI/180,lean:0,tilt:0};
+      const turn=backflipPose(body,base);
+      for (const offset of [-90,-40,0,40,90]) for (const pitch of [-85,-60,-35,-10,0,45,85]) {
+        const p={...frame,yaw:yaw+offset,pitch};
+        const {headYaw,lean,eye}=highBarCamera(p,CFG.eyeHeight);
+        const origin=headOnNeck(body.x,base,body.z,trunk,{yaw:headYaw,lean,tilt:0});
+        // Centre of the two eye rectangles in avatarFace.
+        const face=turnedPoint([0,1.625,.19],headYaw,lean).map((x,i)=>x+origin[i]);
+        const expected=turn(...face);
+        for (const aspect of [16/9,390/844]) {
+          const actual=eyes(p,aspect).eye;
+          near(actual.x,expected[0]); near(actual.y,expected[1]); near(actual.z,expected[2]);
+        }
+        for (const side of [-1,1]) assert.ok(Math.hypot(eye.x-body.x+side*.27,eye.z-body.z)>.13);
+        if (pitch===-85) assert.ok((eye.z-body.z)*facing>.15,'look down in front of the chest');
+      }
+    }
+  }
+});
+
 test('looking along the rail leaves the swing alone, and a drop eases out of handstand',()=>{
   const {frames}=pump();
   const top=frames.find(p=>Math.abs(p.highBar.angle)>3.1);
   const ahead=eyes(top), side=eyes({...top,yaw:90,pitch:-10});
   assert.ok(side.forward[0]>.9 && ahead.up[1]<-.8);
-  assert.deepEqual(side.eye,ahead.eye);
+  assert.notDeepEqual(side.eye,ahead.eye);
   assert.deepEqual(ahead.hold,side.hold);
   let p=step(top,{buttons:2}), prev=ahead;
   for (let i=0;i<bar.cooldown;i++) {

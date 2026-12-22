@@ -1,6 +1,8 @@
 import { HIGH_BAR as bar, canReachBar, swingPower } from './high-bar.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { backflipPose } from './trick-hud.mjs';
+import { NECK, turnedPoint } from './gait.mjs';
+import { headNod } from './binocular.mjs';
 
 const TAU=2*Math.PI;
 const red=0xff355c, gold=0xffcc45, mint=0x59ffe3, navy=0x172640;
@@ -91,15 +93,24 @@ export function highBarPose(p,eyeHeight) {
   return body;
 }
 
-// Frame the hands just above the sightline. Work in the upright body's
-// coordinates so the eye, its axes and the arms take the same turn about
-// the hip, even looking straight up and through the handstand.
+// With both hands fixed, a sideways glance ends along the rail. Stop
+// the input there too, so reversing the stick moves the eyes at once.
+export function barLookYaw(yaw,facing) {
+  const centre=facing>0 ? 0 : 180;
+  const delta=yaw-centre;
+  const side=delta-360*Math.round(delta/360);
+  return (centre+Math.max(-90,Math.min(90,side))+360)%360;
+}
+
+// Work in the upright body's coordinates. The eye, its axes and the
+// arms then take the same turn about the hip even through handstand.
 export function highBarCamera(p,eyeHeight,aspect=16/9,lastGrip) {
   // Duck and a soft release end the grip without starting a flip. Ease
   // the last tilt out over the existing cooldown, local to this eye.
   const drop=lastGrip && p.barCooldown && !p.footTrick && !p.onGround && !p.swimming ? lastGrip : null;
   if (!p.highBar && !p.barReach && !p.flipOpen?.bar && !drop) return null;
-  const look=(p.lookYaw ?? p.yaw ?? 0)*Math.PI/180;
+  const inputYaw=p.lookYaw ?? p.yaw ?? 0;
+  const look=(p.highBar ? barLookYaw(inputYaw,p.highBar.facing) : inputYaw)*Math.PI/180;
   const facing=p.highBar?.facing ?? p.flipOpen?.bar ?? drop?.facing ?? (Math.cos(look)<0 ? -1 : 1);
   const t=p.barReach ? Math.min(1,(bar.reachTicks-p.barReach)/5)
     : p.highBar ? 1 : drop ? p.barCooldown/bar.cooldown
@@ -110,14 +121,21 @@ export function highBarCamera(p,eyeHeight,aspect=16/9,lastGrip) {
   const body=p.barReach || drop ? {...p,highBar:{facing,angle:(drop?.angle ?? gripAngle(p,eyeHeight,facing))*grip}}
     : highBarPose(p,eyeHeight);
   const narrow=grip*Math.max(0,Math.min(1,(1.35-aspect)/.35));
-  const eye={x:body.x,y:body.y-.07*grip-.03*narrow,z:body.z-facing*(.21*grip+.05*narrow)};
-  // Aim at the grip during the jump. Once caught, yaw and pitch are
-  // free in the rotating frame, including as the hands let go.
+  // Look along the rail without turning the head into a raised arm.
+  // The eyes finish the sideways glance while the shoulders stay put.
   const yaw=p.barReach ? look-Math.atan2(facing*Math.sin(look),facing*Math.cos(look))*grip : look;
+  const headYaw=yaw-.6*facing*Math.sin(yaw)*grip;
   const tilt=p.lookPitch ?? p.pitch ?? 0;
-  const pitch=(tilt+grip*(p.barReach ? 31-tilt : 31*(1-Math.abs(tilt)/90)))*Math.PI/180;
-  const aim={x:eye.x+Math.sin(yaw)*Math.cos(pitch),y:eye.y+Math.sin(pitch),z:eye.z+Math.cos(yaw)*Math.cos(pitch)};
-  return {eye,aim,grip,widen:6*grip+11*narrow,turn:backflipPose(body,body.y-eyeHeight),
+  const lift=38;
+  const pitch=tilt+grip*(p.barReach ? lift-tilt : lift*(1-Math.abs(tilt)/90));
+  // avatarFace centres the eyes at 1.625 m, .19 m forward of the
+  // neck. Tip the head back to see the rail and nod it toward the feet.
+  const lean=pitch>0 ? -Math.min(1.1,pitch*1.1/lift) : headNod(pitch);
+  const [x,y,z]=turnedPoint([0,1.625-NECK,.19],headYaw,lean);
+  const eye={x:body.x+x*grip,y:body.y+(NECK+y-eyeHeight)*grip,z:body.z+z*grip};
+  const a=pitch*Math.PI/180;
+  const aim={x:eye.x+Math.sin(yaw)*Math.cos(a),y:eye.y+Math.sin(a),z:eye.z+Math.cos(yaw)*Math.cos(a)};
+  return {eye,aim,grip,lean,yaw,headYaw,pitch,widen:10*grip+16*narrow,turn:backflipPose(body,body.y-eyeHeight),
     hold:p.highBar ? body.highBar : drop};
 }
 
