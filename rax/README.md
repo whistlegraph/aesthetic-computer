@@ -57,9 +57,9 @@ remote. Guests can drive too. The car returns when the court clears.
 Tap Y to take the remote. X also works if you wear no gear. Press F or RT
 to drive. On touch, tap Take and then Drive. Steer and accelerate with WASD
 or the left stick, jump with Space or A and boost with Shift or RT. Carry
-speed up the dry wall to launch off the lip. Pass all six gates in order
-and cross your starting gate again to finish a lap. Signed-in best times
-appear in `/standings`. B, Backspace or Escape returns to your body.
+speed up the dry wall to launch off the lip. Drive clockwise around the
+bowl for a timed lap. Signed-in best times appear in `/standings`.
+B, Backspace or Escape returns to your body.
 X puts the remote down for the next driver.
 
 In focus a breaker fills the basin behind glass every 199 seconds. The pool

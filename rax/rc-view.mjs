@@ -1,6 +1,6 @@
 // The handset and the chase view share an actual second 3D camera.
 import {model, tint} from './paint.mjs';
-import {nearbyRemote, rcHandset, rcSurface, RC_COLORS, RC_GATES} from './rc-cars.mjs';
+import {nearbyRemote, rcHandset, rcSurface, RC_COLORS} from './rc-cars.mjs';
 import {bowlGrade} from './skate-bowl.mjs';
 import {canGrabPole} from './raxbowlpole.mjs';
 
@@ -80,27 +80,6 @@ function handset({box},color,id) {
   for (let j=0;j<id+1;j++) box((j-id/2)*.033,-.104,-.061,.021,.024,.02,white);
 }
 
-const gateHeight=1.82, gold=0xffec50;
-function gatePost({box,quad},lit) {
-  const c=lit?gold:0xb2eff8;
-  box(0,gateHeight/2,0,.07,gateHeight,.083,ink);
-  box(0,1.37,0,.087,.83,.11,c);
-  box(0,.08,0,.34,.16,.39,ink);
-  box(0,.18,0,.28,.064,.35,c);
-  for (let j=0;j<4;j++) box(0,.32+j*.17,0,.095,.076,.11,j%2?ink:white);
-  quad([0,1.47,0],[.46,1.66,0],[.48,1.73,0],[0,gateHeight,0],c);
-}
-function crossbar({box}) {
-  box(0,0,0,RC_GATES[0].width+.06,.044,.068,gold);
-  for (let j=-5;j<=5;j++) for(let i=0;i<2;i++)
-    box(.124*j,.06+i*.113,0,.124,.113,.062,(j+i)%2?white:ink);
-}
-function chevrons({quad}) {
-  // Local -Z is the direction through an arch.
-  for (let j=0;j<2;j++) for (let s of [-1,1])
-    quad([0,.06,.58+j*.43],[s*.56,.06,.92+j*.43],[s*.56,.06,1.1+j*.43],[0,.06,.76+j*.43],gold);
-}
-
 export function makeRCView() {
   // Only older recordings need the other liveries.
   const models=[];
@@ -118,8 +97,6 @@ export function makeRCView() {
   // Tread and spokes repeat every two facets. Spin in axle space before
   // applying the same pitch and roll as the body, including on a sidehill.
   const axles=Array.from({length:12},(_,i)=>model(mesh=>tyres(mesh,i*TAU/60)));
-  const posts=[false,true].map(lit=>model(mesh=>gatePost(mesh,lit)));
-  const bar=model(crossbar), arrows=model(chevrons);
   const trail=model(({quad})=>{
     for(const s of [-1,1]) for(let i=0;i<5;i++){
       const d=.34+i*.21, x=s*(.24+d*.34);
@@ -163,7 +140,7 @@ export function makeRCView() {
     return {...rc,cars:shown,near,mine,mast:!!course.wash.pool,focus:t,shot:mine?chaseCamera(mine,course):null};
   }
   function drawFleet(draw,race,course,players,now,seat,third,reduced) {
-    const {mine,cars,near}=race;
+    const {cars,near}=race;
     for (const car of cars) {
       const {x,y,z,yaw,id,air,vy,wet,spin,speed,owner}=car, kit=kitFor(id);
       const sx=Math.sin(yaw), sz=Math.cos(yaw);
@@ -200,27 +177,8 @@ export function makeRCView() {
         }
       }
     }
-    // The outer post sits up the bank on dry laps. On a wave either
-    // post can be higher. Tilt only the crossbar between their tops.
-    for (const [i,g] of RC_GATES.entries()) {
-      const lit=!!mine && (mine.next<0 ? inFrontOf(mine,g) : mine.next===i);
-      const {x,z,yaw,width,ux,uz}=g, dx=ux*width/2, dz=uz*width/2;
-      const outer=rcSurface(course,x+dx,z+dz), inner=rcSurface(course,x-dx,z-dz);
-      draw(posts[+lit],x+dx,outer,z+dz,yaw,0,1,0,false);
-      draw(posts[+lit],x-dx,inner,z-dz,yaw+Math.PI,0,1,0,false);
-      if (lit) {
-        const rise=inner-outer;
-        draw(bar,x,(outer+inner)/2+gateHeight,z,yaw,0,Math.hypot(width,rise)/width,Math.atan2(rise,width),false);
-        draw(arrows,x,rcSurface(course,x,z),z,yaw,0,1,0,false);
-      }
-    }
   }
   return {prepare,drawFleet};
-}
-
-function inFrontOf(c,g) {
-  const dx=g.x-c.x,dz=g.z-c.z;
-  return Math.hypot(dx,dz)<10.3 && dx*Math.sin(c.yaw)+dz*Math.cos(c.yaw)>0;
 }
 
 export function rcHint(race,p,input) {
@@ -283,19 +241,17 @@ export function remoteFace(race,W,H,stretch,now,reduced,touch=false) {
 export function rcHud(race,W,H,input,unit,playerName,pack) {
   const c=race.mine, [,color]=RC_COLORS[c.id], name='RC car', pad=input==='pad', touch=input==='touch';
   const stat=!!(race.driving && race.focus>.92);
-  const pace=(race.tick-c.start)/60;
-  const next=c.next<0?'pass a gate':c.last && pace<2 ? 'lap '+time(c.last) : (c.passed+1)+'/6  '+time(race.tick-c.start);
-  const record=race.record && playerName(race.record[0]);
+  const recent=c.laps>0 && race.tick-c.start<120;
+  const record=recent && race.record && playerName(race.record[0]);
   const k=Math.max(1,Math.min(unit,Math.floor(Math.min(W/178,H/95))));
   const cols=Math.max(10,Math.floor((W/k-8)/6));
   const controls=touch?'':pad?'RT drive  X drop':'F drive  X drop';
   const speed=Math.round(c.speed*3.6)+' km/h';
-  const text=stat?speed+'  '+next:
+  const text=stat ? (recent ? speed+'  lap '+time(c.last) : speed) :
     name.length+controls.length+2<=cols ? name+(touch?'':'  '+controls) : controls || name;
   const keys=touch?null:pad?'LS steer  A jump  RT boost  B back':'WASD  space jump  shift boost  B back';
   // Leave the corners clear for the driver's portrait and score.
   const first=keys?.length>cols*2/3 ? pad?'A hop  RT boost  B back':'space  shift  B back' : keys;
-  const recent=c.laps && pace<2;
   const second=stat && (record ? record.slice(0,Math.max(3,cols-11))+'  '+time(race.record[1]) : first);
   const pixelY=y=>H/2-Math.round(H/2-y);
   const screen=handsetLayout(W,H,touch);

@@ -3962,7 +3962,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         if (room.match.rc) {
           const laps=scores.fastest().map(([handle,ticks])=>handle+' '+(ticks/HZ).toFixed(2)+'s');
           if (laps.length) leaders.unshift('RC '+laps.join(', '));
-          else if (!leaders.length && room.match.focusedBowl) return reply('Pass all six gates and cross your first one again to set a lap');
+          else if (!leaders.length && room.match.focusedBowl) return reply('Drive clockwise around the bowl for a timed lap');
         }
         return reply(leaders.join(' · ') || 'No verified wins yet');
       }

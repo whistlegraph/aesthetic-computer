@@ -16,8 +16,7 @@ export const RC_COLORS=Object.freeze([
 ]);
 export const RC_GATES=Array.from({length:6},(_,i)=>{
   const a=.1-i*TAU/6, x=Math.sin(a), z=Math.cos(a);
-  // The arch spans the radius. Its local -Z points clockwise (-uz, ux).
-  return {x:x*9,z:z*9,ux:x,uz:z,yaw:a+Math.PI/2,width:6.4};
+  return {x:x*9,z:z*9,ux:x,uz:z,width:6.4};
 });
 export const rcBed=(x,z)=>Math.hypot(x,z)>=WALK.inner ? WALK.y : bowlHeight(x,z,WALK.inner);
 export const rcSurface=(course,x,z)=>Math.max(rcBed(x,z),deckWaterLevel(course,x,z));
@@ -158,8 +157,8 @@ export function driveCar(car,cmd,course) {
   car.wet=!car.air && base>rcBed(car.x,car.z)+.035;
 }
 
-// A car can start at any arch. It must cross all six in sequence and then
-// cross its first one again. Rendered arrows and crossing share one normal.
+// Time clockwise laps in the background. Cross all six radial lines
+// in order, then return to the first one to finish the lap.
 export function crossGate(car,x,z,tick) {
   for (let i=0;i<RC_GATES.length;i++) {
     if (car.next>=0 && i!==car.next) continue;

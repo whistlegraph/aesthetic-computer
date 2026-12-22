@@ -4,7 +4,7 @@ import {CFG} from '../world.mjs';
 import {voyage,SEA_PERIOD,deckWaterLevel} from '../bowl-ship.mjs';
 import {WALK} from '../bowl-walk.mjs';
 import {RAXBOWLPOLE} from '../raxbowlpole.mjs';
-import {makeRCView} from '../rc-view.mjs';
+import {makeRCView,rcHud} from '../rc-view.mjs';
 import {RemoteRace,RC_GATES,driveCar,nearbyRemote,packCar,unpackCar,rcBed,rcSurface,crossGate} from '../rc-cars.mjs';
 const epoch=Date.UTC(2026,11,13)/1000;
 const sea=t=>voyage(epoch+t,true);
@@ -123,35 +123,37 @@ test('a bank jump carries climbing speed and releases cleanly even if the driver
   assert.ok(!copy.air && !copy.pipe && copy.vx<0);
 });
 
-test('each arch faces the timed crossing and spans the track',()=>{
-  RC_GATES.forEach(({x,z,yaw,ux,uz},i)=>{
-    // Walk through the model along local -Z, towards the next gate.
-    const dx=-Math.sin(yaw), dz=-Math.cos(yaw);
-    assert.ok(Math.abs(dx+uz)<1e-6 && Math.abs(dz-ux)<1e-6);
-    const car={x:x+dx,z:z+dz,next:-1};
-    crossGate(car,x-dx,z-dz,60);
-    assert.equal(car.next,(i+1)%RC_GATES.length);
-  });
-});
-test('both gate feet stay on the surface and the crossbar meets both posts',()=>{
-  const view=makeRCView(), g=RC_GATES[0];
-  for (const now of [voyage(epoch+90),voyage(epoch+20),sea(90)]) {
-    const calls=[];
-    view.drawFleet((mesh,x,y,z,yaw,pitch,scale,roll)=>calls.push({x,y,z,yaw,scale,roll}),
-      {cars:[],mine:{next:0}},now,[],0,0,false,true);
-    const [outer,inner,bar,arrows]=calls;
-    const half=g.width/2*bar.scale;
-    assert.equal(arrows.yaw,g.yaw);
-    for (const [p,sign] of [[outer,-1],[inner,1]]) {
-      assert.equal(p.y,rcSurface(now,p.x,p.z));
-      const run=sign*half*Math.cos(bar.roll);
-      assert.ok(Math.abs(bar.x+run*Math.cos(bar.yaw)-p.x)<1e-6);
-      assert.ok(Math.abs(bar.z-run*Math.sin(bar.yaw)-p.z)<1e-6);
-      assert.ok(Math.abs(bar.y+sign*half*Math.sin(bar.roll)-(p.y+1.82))<1e-6);
+test('the RC car and remote leave the bowl clear in both modes, wet or dry',()=>{
+  const view=makeRCView();
+  for (const now of [voyage(epoch+90),voyage(epoch+20),sea(90),sea(20)]) {
+    const race=new RemoteRace(now), car=race.cars[0];
+    for (const driving of [false,true]) {
+      car.owner=driving?0:-1;
+      const frame=view.prepare({...race,driving,mine:driving?car:null},now,{},1000,false);
+      const calls=[];
+      view.drawFleet((mesh,x,y,z)=>calls.push({x,z}),frame,now,[],0,0,false,true);
+      // Only the body and axles, plus the resting handset and its base.
+      assert.equal(calls.length,driving?3:5);
+      for(const {x,z} of calls) {
+        assert.ok(Math.hypot(x-car.x,z-car.z)<1 || Math.hypot(x-car.rx,z-car.rz)<1);
+      }
     }
   }
 });
-test('a fast lap must cross six arches and finish in order, never backwards or outside',()=>{
+
+test('the driving display stays clear through checkpoints and shows completed laps briefly',()=>{
+  const {c}=driver();
+  c.speed=5;
+  const hud=tick=>rcHud({mine:c,driving:true,focus:1,tick},640,400,'keyboard',1);
+  const cruising=hud(600);
+  Object.assign(c,{next:3,passed:2,start:100});
+  assert.deepEqual(hud(600),cruising);
+  Object.assign(c,{laps:1,last:500,start:600,passed:0});
+  assert.notDeepEqual(hud(601),cruising);
+  assert.deepEqual(hud(720),cruising);
+});
+
+test('a lap crosses six timing lines in order, never backwards or outside',()=>{
   const {c}=driver();
   const through=(i,sign=1,r=9)=>{
     const {ux,uz}=RC_GATES[i];
@@ -234,7 +236,7 @@ test('an unowned car cannot be driven by a second command or by stale inputs',()
   assert.equal(c.input,null);
 });
 
-test('the handset sounds each gate once, celebrates a lap and falls silent on exit',async()=>{
+test('the handset skips checkpoint sounds, celebrates a lap and falls silent on exit',async()=>{
   const {Sfx}=await import('../sfx.mjs');
   const tones=[], driver={ready:true,voice:(...args)=>tones.push(args)};
   const hear=(car,t)=>Sfx.prototype.rcMotor.call(driver,car,t);
@@ -243,20 +245,20 @@ test('the handset sounds each gate once, celebrates a lap and falls silent on ex
   c.next=1;
   hear(c,1);
   hear(c,2);
-  assert.equal(tones.length,1);
+  assert.equal(tones.length,0);
   c.laps=1;
   c.next=2;
   hear(c,3);
-  assert.equal(tones.length,4);
+  assert.equal(tones.length,3);
   c.vx=11;
   hear(c,4);
   hear(c,9);
-  assert.equal(tones.length,5);
+  assert.equal(tones.length,4);
   hear(null,20);
   assert.equal(driver.rcSound,null);
   driver.ready=false;
   hear(c,500);
-  assert.equal(tones.length,5);
+  assert.equal(tones.length,4);
 });
 test('a player on the drained court can reach a handset',()=>{
   const course=sea(90), race=new RemoteRace(course), {rx,rz}=race.cars[0];
