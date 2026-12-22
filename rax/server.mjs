@@ -4544,14 +4544,18 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         const who = member.handle?.toLowerCase();
         if (who && member.ready && member.drone && !room.counterpart(who, member, true) && ![...rooms.values()].some((r) => r.parked.has(who)) && room.stand(member)) room.assign(member.handle);
       }
-      // 🛸 A body's device, out behind it (device.mjs, net.mjs devicePose; 2026-12-06, @jeffrey: "going into third person releases the drone"): a seated page says where its camera is, and the room is told so it can be drawn. It is kept apart from `look`: nothing that reads a drone's eye (thrown things, bangs, locks, schemes, training, the map, the balloons) ever reads this. A round does (match.mjs `devices`), at the place kept here, not at one the page claims: held to the leash and stopped short of the first wall from its body's head. `out: false` docks it; unheard of for a second and a half it is docked too; shot down, it is not heard of again until it has rebuilt.
+      // Both tethered cameras share a bounded pose. Equipment on the server
+      // decides which can fly. A player cannot label a wrist drone as a kite.
       if (data?.type === 'device' && member.seat >= 0) {
-        const body = room.match.seats[member.seat]?.player;
-        if (!room.match.hasWrist(member.seat) || data.out === false || member.deviceDownUntil > Date.now()) member.device = null;
-        else if (Date.now() - (member.device?.at || 0) >= DEVICE_EVERY_MS) {
-          const pose = body?.alive ? devicePose(data, body) : null;
-          if (pose) member.device = { ...deviceStop(body, pose, (from, dir, max) => room.match.firstSurface(from, dir, max)), at: Date.now() };
+        const seat = member.seat, body = room.match.seats[seat]?.player;
+        const kite = !room.match.hasWrist(seat), at = Date.now();
+        if (!body?.alive || body.tabFit || body.paxPull || data.out === false || (!kite && member.deviceDownUntil > at)) member.device = null;
+        else if (kite === (data.kite === true) && at - (member.device?.at || 0) >= DEVICE_EVERY_MS) {
+          const pose = devicePose(data, body);
+          if (pose) member.device = { ...deviceStop(body, pose, (from, dir, max) => room.match.firstSurface(from, dir, max)),
+            seat, life:body.life, kite, at };
         }
+        return;
       }
       // 💥 A drone that flew into something goes up as one shot down does (match.mjs 'downed'): a burst everyone sees, and its own eye set back at the perch. The death is counted under its drone's name (deaths.mjs countDrone), a handle's drone and a guest's alike. (Once in a second and a half at most: a client says it, and is not believed faster.) 2026-11-30, @jeffrey.
       if (data?.type === 'crash' && member.seat < 0 && !(member.respawnAt > Date.now()) && [data.x, data.y, data.z].every(Number.isFinite) && Date.now() - (member.crashedAt || 0) > 1500) {
@@ -4973,7 +4977,15 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       for (const ws of here.room.clients.keys()) sendText(ws, word);
     }
   };
-  // 🛸 The devices out in each room, by their bodies' seats, fifteen times a second: [seat, x, y, z, yaw, pitch]. A page is not told of its own; a room with none is told so once.
+  // A camera cannot follow its owner into a new seat or life, or turn
+  // into another kind of camera between a pickup and the next report.
+  function activeDevice(match, m, fresh) {
+    const d = m.device;
+    if (!d || d.at <= fresh || d.seat !== m.seat) return false;
+    const body = match.seats[m.seat]?.player;
+    return body?.alive && !body.tabFit && !body.paxPull && body.life === d.life && d.kite === !match.hasWrist(m.seat);
+  }
+  // [seat, x, y, z, yaw, pitch, kite?]. Never echo a camera to its owner.
   let deviceTick = 0;
   const tellDevices = () => {
     if (++deviceTick % 4) return;
@@ -5011,7 +5023,10 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
           }
           else screens.push([m.seat,m.screenFocus]);
         }
-        if (m.device?.at > fresh && room.match.hasWrist(m.seat) && room.match.seats[m.seat]?.player?.alive) list.push([m.seat, m.device.x, m.device.y, m.device.z, m.device.yaw, m.device.pitch]);
+        if (activeDevice(room.match, m, fresh)) {
+          const d = m.device;
+          list.push([m.seat, d.x, d.y, d.z, d.yaw, d.pitch, ...(d.kite ? [1] : [])]);
+        }
       }
       // Presence covers late arrivals. Only changes need a separate message.
       if (screens.length || room.focusTold) {
@@ -5098,8 +5113,10 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         // 🚁 Who is looking on here, for rounds to meet; 🏙️ whether a gibbed body has a roof to go to.
         room.match.watchers = room.match.competitive ? [] : [...room.sessions.values()].filter((m) => m.seat < 0 && m.eye && m.eye!==room.match.training?.eye && m.look && Date.now() - m.look.at < 3000 && (m.handle || !(m.settling > Date.now())))
           .map((m) => ({ eye:m.eye, ownerSeat:room.trainerSeat(m),name:m.droneName,x:m.look.x,y:m.look.y,z:m.look.z,yaw:m.look.yaw,lostFans:m.lostFans || 0 }));
-        room.match.devices = room.match.competitive ? [] : [...room.sessions.values()].filter((m) => m.device && room.match.hasWrist(m.seat) && Date.now() - m.device.at < DEVICE_FRESH_MS && room.match.seats[m.seat]?.player?.alive)
-          .map((m) => ({ seat: m.seat, x: m.device.x, y: m.device.y, z: m.device.z })); // 🛸 the devices out behind their bodies, for rounds to meet
+        // Only a wrist drone has a hitbox. Shots pass through a POVkite.
+        room.match.devices = room.match.competitive ? [] : [...room.sessions.values()]
+          .filter(m => m.device && !m.device.kite && activeDevice(room.match, m, Date.now()-DEVICE_FRESH_MS))
+          .map(m => ({ seat:m.seat, x:m.device.x, y:m.device.y, z:m.device.z }));
         room.match.roofBound = !room.match.competitive && !oneRoom && !satellite && key !== ROOF && !!tower.tower.top && !room.match.arena;
         // Wave deliveries use the same sunrise and sunset as the room's sky.
         if (room.match.balloons || room.match.onWaveItems) {

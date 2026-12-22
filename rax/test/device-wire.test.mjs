@@ -109,6 +109,61 @@ test('a seated body\'s device is told to the others and not to itself, and is no
   await wait(() => b.lists.at(-1)?.length === 0);
 });
 
+test('a guest POVkite is visible to others and a shot passes right through it', async t => {
+  const { join, room } = await serve(t);
+  const a = await join(), b = await join();
+  const { match, sessions } = room();
+  const owner = [...sessions.values()].find(m => m.seat === a.seat);
+  const seat = match.seats[a.seat];
+  await wait(() => seat.player?.alive);
+  seat.trial = true;
+  const { x, y, z } = seat.player;
+  const pose = { type:'device', x, y:y+3, z, yaw:12, pitch:-15 };
+  const kite = { ...pose, kite:true };
+  const seen = () => b.lists.at(-1)?.find(row => row[0] === a.seat);
+  const shoot = d => match.railShot({ x:d.x-4, y:d.y, z:d.z }, { x:1, y:0, z:0 }, b.seat, null);
+  a.say(kite);
+  await wait(() => seen()?.[6] === 1);
+  const d = owner.device;
+  assert.deepEqual(seen(), [a.seat, d.x, d.y, d.z, 12, -15, 1]);
+  assert.ok(a.lists.every(list => list.length === 0));
+  assert.deepEqual(match.watchers, []);
+  assert.deepEqual(match.devices, []);
+  assert.ok(shoot(d).x > d.x + .3);
+  await delay(100);
+  assert.equal(owner.device, d);
+  assert.ok(!owner.deviceDownUntil);
+  assert.deepEqual(a.downed, []);
+  assert.deepEqual(b.downed, []);
+  a.say({ type:'device', out:false });
+  await wait(() => !seen());
+  assert.equal(owner.device, null);
+
+  // A wrist pickup cancels an outstanding kite report. The new wrist
+  // remains shootable even if its owner sends the kite flag.
+  a.say(kite);
+  await wait(() => seen()?.[6] === 1);
+  seat.trial = false;
+  await wait(() => !seen());
+  assert.deepEqual(match.devices, []);
+  a.say(pose);
+  await wait(() => seen()?.length === 6 && match.devices.length === 1);
+  await delay(90);
+  a.say({ ...kite, yaw:67 });
+  await delay(100);
+  assert.equal(seen()[4], 12);
+  assert.equal(match.devices.length, 1);
+  shoot(owner.device);
+  await wait(() => b.downed.length === 1);
+  assert.ok(owner.deviceDownUntil > Date.now());
+  match.wristMode = 'off';
+  a.say(kite);
+  await wait(() => seen()?.[6] === 1);
+  assert.deepEqual(match.devices, []);
+  owner.device.at -= 2000;
+  await wait(() => !seen());
+});
+
 test('another body\'s round breaks it: its body is told, and it is not out again until it has rebuilt', async (t) => {
   const { join, room } = await serve(t);
   const a = await join(), b = await join();

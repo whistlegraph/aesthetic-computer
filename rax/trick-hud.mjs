@@ -10,7 +10,7 @@ function moveControl(input,stickless) {
   return input === 'keys' ? '{w}{a}{s}{d}' : stickless ? '[DV] / [L] / [R]' : '[LS]';
 }
 
-export function movementHints(p, input, {still, learning, tried = {}, equipped, locked, touchScheme, stickless, campfire} = {}) {
+export function movementHints(p, input, {still, learning, tried = {}, equipped, povkite, third, locked, touchScheme, stickless, campfire} = {}) {
   if (!p?.alive || p.obbyGrip || p.bike || p.boat || p.balloon || p.seaTicks || p.frozen || p.limp || p.skyEntry) return [];
   const pad = input === 'pad';
   if (campfire && p.onGround && p.obbyRide) {
@@ -21,13 +21,21 @@ export function movementHints(p, input, {still, learning, tried = {}, equipped, 
     const steer=input==='touch' ? touchScheme==='tap' ? 'Hold to' : 'Drag to' : moveControl(input,stickless);
     return [steer+' steer to pad '+goal];
   }
-  if (input === 'touch') return still && touchScheme === 'tap' ? ['tap to move'] : [];
+  const showKite = still && learning && povkite && !locked;
+  if (input === 'touch') {
+    if (showKite && touchScheme === 'sticks') return [third ? 'spread to reel in' : 'pinch on right for POVkite'];
+    return still && touchScheme === 'tap' ? ['tap to move'] : [];
+  }
   if (!pad && input !== 'keys') return [];
   const move = moveControl(input,stickless);
   if (still) {
     const lines = [move + (p.swimming ? ' swim' : ' move')];
     if (learning && equipped && !locked && !p.swimming)
       lines.push(pad ? 'hold [LB] wrist' : 'hold {r} wrist');
+    if (showKite) {
+      const control = pad ? 'hold [Y] + ' + (stickless ? '[DV]' : '[LS]') : 'wheel';
+      lines.push(control + (third ? ' up to reel in' : ' down for POVkite'));
+    }
     return lines;
   }
   if (campfire) return [move+' move'];

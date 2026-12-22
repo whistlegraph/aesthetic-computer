@@ -165,10 +165,16 @@ Use R1 for RB and L2 for LT. On a standard Nintendo layout use button positions.
 
 On an M30, Z focuses, C presses, X + Y gives the L3 click and X + R zooms. Tap X alone to drop.
 
+Everyone starts in first person in the bowl. Guests and signed-in players carry a **Pocket POVkite**. Pull back from 1× to unfold it. Pull back again to let out more wire. Reverse the gesture to reel it in. On touch, lift both fingers between launch and adjustment.
+
+The kite follows your body and supplies the third-person view. Other players see the kite and wire. Shots pass through both. The kite grants no wrist controls or free flight.
+
+Put on a wrist drone to return to first person. While you wear it, the same gestures fly that drone. A protected court or a fixed camera keeps its own view.
+
 A player who pulls the camera back still controls the body. A free drone moves independently.
 The wheel is the only direct mouse or keyboard control for third person.
 
-A Y tap uses a nearby vehicle or RC handset first. In the bowl with empty hands, tap Y away from vehicles to build. Outside the bowl the controller tap still changes view. Idle time MUST NOT move a seated player's camera or launch a wrist drone. Spectator tours are separate.
+A Y tap uses a nearby vehicle or RC handset first. In the bowl with empty hands, tap Y away from vehicles to build. Outside the bowl the controller tap still changes view. Idle time MUST NOT move a seated player's camera or launch either device. Spectator tours are separate.
 
 This decree covers
 - the bindings of the pad, the keys, the mouse and the glass
@@ -390,7 +396,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | Y | 3 | cameraRelease | release | Tap to board or leave a vehicle, take a nearby remote or open Build in the bowl. Else switch first/third person. Hold Y and move the left stick to adjust distance. Hold for 0.7 s without adjustment to switch roles when eligible. |
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
 | RB | 5 | focus | press | Tap to enter an aimed display or leave a focused display. Otherwise toggle combat tracking. Tap again within 150 ms to restore your previous aim. Hold for 180 ms to select a nearby enemy or, with a gun, another player. |
-| LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
+| LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person you zoom through the flying camera. Release for 1x. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | Use the Gib sample in your sights. Draw a saber at the rack south of the radio or strike during a duel. Raise OBBY at the butterfly stone, serve RAX BALL at the west stone or start Flying Heads at the northeast stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun or nade takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Double-tap to toggle world glass on WebGPU. Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
 | START | 9 | start | release | Tap to play from the TV title or open the wrist’s `$` tab in play. Hold for Prompt. |
@@ -403,7 +409,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | HOME | 16 | none | none | Nothing. A tap belongs to Slab (rule R9). |
 
 Sticks:
-- The left stick moves the body. Its reach selects the pace (section 8.3). With empty hands in third person, WASD and the left stick turn the body toward the direction you move on screen. Press S or pull back to run toward the camera. The right stick orbits independently. The first empty-handed step selects third person unless you have already chosen a view. Picking up a weapon restores aimed movement. An empty-handed third-person lock keeps the camera orbit and shows an open targeting diamond.
+- The left stick moves the body. Its reach selects the pace (section 8.3). With empty hands in third person, WASD and the left stick turn the body toward the direction you move on screen. Press S or pull back to run toward the camera. The right stick orbits independently. You keep your view when you walk. Picking up a weapon restores aimed movement. An empty-handed third-person lock keeps the camera orbit and shows an open targeting diamond.
 - The right stick turns the eye.
 
 Chords:
@@ -653,7 +659,7 @@ also opens the menu. The in-game build prompt stays on G.
 - On a balloon string, W and S climb and descend. A and D steer. Space catches a nearby string, vaults at the knot, or releases elsewhere. Duck on the crown to squash the balloon. Release to rebound, or move backward while ducking to climb down.
 - Acquiring a target with Caps Lock, a click or Tab MUST NOT fire. Only a use press repeats an SMG.
 - Scrolling back from ADS or in from third person clicks into first person at 1.0×. Start a new scroll to continue through it.
-- On foot, scroll back from 2.5× aim through 1× to raise your watch. Pull slowly to hold a takeoff drawing on the watch face. Keep pulling to launch, or scroll forward through docking into aim. Pause near 1× to settle in first person. Pause at the midpoint of the wrist flight and it eases the rest of the way in the direction you scrolled. Elsewhere it holds its pose, with the propellers idling once unfolded. The meter reads wrist distance to the left and zoom to the right. The wristband’s blip points toward the drone, with an up or down chevron for elevation. The drawings sound a rising chord on takeoff and the same chord in reverse on return.
+- With the wrist drone equipped, scroll back from 2.5× aim through 1× to raise your watch. Pull slowly to hold a takeoff drawing on the watch face. Keep pulling to launch, or scroll forward through docking into aim. Pause near 1× to settle in first person. Pause at the midpoint of the wrist flight and it eases the rest of the way in the direction you scrolled. Elsewhere it holds its pose, with the propellers idling once unfolded. The meter reads wrist distance to the left and zoom to the right. The wristband’s blip points toward the drone, with an up or down chevron for elevation. The drawings sound a rising chord on takeoff and the same chord in reverse on return.
 - As a free drone, scroll in to scan and out to widen the lens.
 - As a drone: E is fast, F enters a screen or fills the window, B warps to the drone under the reticle or goes home from open space.
 - After a death the body respawns automatically. The wrist then plays the last few seconds with game audio and a close-up of the impact. Tap the film to pause or play, drag to scratch, or seek on the bottom rail. Escape closes the wrist.
@@ -969,7 +975,7 @@ Use `node rax/test/gib-t-browser.mjs` for web controls. Set `GIB_T_FF1=1` for th
 5. If the action comes from section 11, move its row to section 5, 6 or 7.
 6. Run `node --test rax/test/input-decree.test.mjs`.
 7. Run `npm run ste -- rax/INPUT.md`.
-8. For camera or wrist changes, run `node rax/test/bowl-wrist-browser.mjs`.
+8. For camera or wrist changes, run `node rax/test/bowl-wrist-browser.mjs` and `node rax/test/povkite-browser.mjs`.
 
 ## 14. Open Items
 
@@ -985,7 +991,7 @@ The west wall panel serves the ball and receives it. Drone training requires the
 
 In the full practice setup, two monowheels and a skateboard park on the west side. Walk onto the skateboard. To mount a monowheel, tap **Y**, D-pad left or keyboard **B** nearby.
 
-The view stays as it was: first person, or third person while your device is out. Scroll down to extend the wrist camera or up to dock it. Tap **Y**, D-pad left or keyboard **B** to step off either board. A tap on a loose board also walks over and mounts it.
+The view stays as it was: first person, or third person while your device is out. Scroll down to extend the kite or wrist camera. Scroll up to bring it back. Tap **Y**, D-pad left or keyboard **B** to step off either board. A tap on a loose board also walks over and mounts it.
 
 On a monowheel, point the left stick or **WASD** toward your destination on screen. The monowheel carves toward that heading, whatever way the camera faces. Release to coast and orbit with the right stick, mouse or arrow keys. **A** or **Space** jumps.
 

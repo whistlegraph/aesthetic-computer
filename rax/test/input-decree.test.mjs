@@ -177,7 +177,10 @@ test('the IO decree separates body camera, spectator and free flight controls', 
   assert.match(client, /guestInBowl\(\).*KeyV.*nextGuestShot/);
   assert.match(legend, /wheel: camera/);
   assert.doesNotMatch(legend, /KeyV.*camera/);
-  assert.match(canvas, /scroll down with a wrist drone/);
+  assert.match(canvas, /scroll down or pinch together on the right to launch the Pocket POVkite/);
+  assert.match(canvas, /scroll up or spread to reel it in/);
+  assert.match(legend, /wheel: POVkite/);
+  assert.match(legend, /hold \[Y\] \+ \[LS\] POVkite/);
   const manual = readFileSync(here('manual.mjs'), 'utf8');
   assert.match(manual, /Scroll down to pull back, up to return/);
   assert.match(client, /rax-local-idle[^{]+\{\s*if \(room === STAGE\) return;/);

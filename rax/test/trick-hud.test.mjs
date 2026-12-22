@@ -150,6 +150,19 @@ test('a Campfire rider gets steering and docking directions instead of a jump ti
   assert.deepEqual(movementHints(player,'keys',{learning:true}),['{space} jump']);
 });
 
+test('idle players learn the pocket camera and the way back on their own controls', () => {
+  const kite = {still:true, learning:true, povkite:true, touchScheme:'sticks'};
+  for (const [input, control] of [['keys','wheel'], ['pad','hold [Y] + [LS]'], ['touch','pinch on right']]) {
+    const lines = options => movementHints(player, input, {...kite, ...options});
+    assert.ok(lines().at(-1).startsWith(control));
+    assert.match(lines().at(-1), /POVkite/);
+    assert.match(movementHints({...player,swimming:true},input,kite).at(-1), /POVkite/);
+    assert.match(lines({third:true}).at(-1), /reel in/);
+    for (const muted of [{learning:false}, {locked:true}, {povkite:false}, {still:false}])
+      assert.doesNotMatch(lines(muted).join(' '), /POVkite/);
+  }
+});
+
 test('touch tips follow the Duck combo and the current ride', () => {
   assert.deepEqual(touchTricks(player,null),[]);
   assert.deepEqual(touchTricks(player,'duck'),['Double-tap Duck to go prone','Triple-tap Duck to go limp']);

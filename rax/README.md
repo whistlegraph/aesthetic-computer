@@ -254,7 +254,11 @@ At the *Butterfly Cosplayer* summit the drawing comes to life and the pads split
 
 Reduce Motion keeps the sound and steady lights. After 30 seconds with no feet or hands on the stones, the spiral folds away quietly without a reward.
 
-A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl. Walk or swim up to it to wear it. Tab opens the screen. Scroll down to pull the camera back and up to return. X drops the drone with empty hands. Step away before picking it up again.
+**Pocket POVkite.** You start in first person. Scroll down past 1× to pull a kite from your pocket. Its little camera shows you from behind. Scroll farther to let out the wire or up to reel it in. On a controller, hold Y and move the left stick down or up. On touch, pinch together or spread on the right side. Guests get one too.
+
+Others see the kite and its wire. Shots pass through both.
+
+A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl. Walk or swim up to it to wear it. The same controls now fly the wrist drone, which can be shot down. Tab opens the screen. X drops the drone with empty hands. Step away before picking it up again.
 
 Five brass bells hang along the bowl’s outer rail. Wind and the motion of the bowl swing the paper strips. Each clapper sounds its own note when it hits the rim, even with the radio off. Reduce Motion keeps the bells still and the sound on.
 
@@ -678,7 +682,7 @@ The east side inside the plaza lobby has stairs marked B1. Walk down into the ba
 
 The courtyard Notepat is one instrument for the lobby. Touch its keys, or aim at it and press F to play from your keyboard. Press Escape to step away. Other players see the same screen and hear the chord from the board. Joining mid-note picks up the held notes. The server remembers the instrument, octave and layout across restarts.
 
-**Controller.** Tap Y beside a free vehicle to board it, or tap Y while riding to get off. Elsewhere a tap switches first and third person. When eligible, hold Y for 0.7 seconds and release to switch between your body and drone. Hold Y and push the left stick up to bring the camera closer or down to back out. D-pad left and keyboard B also board or leave a vehicle. A jumps. Squeeze LT to zoom up to 2.5×. Screens sharpen and objects gain detail as they would if you walked closer. A drone enters an aimed screen with X or keyboard F.
+**Controller.** Tap Y beside a free vehicle to board it, or tap Y while riding to get off. In the bowl, tap Y with empty hands away from vehicles and the RC remote to build. When eligible, hold Y for 0.7 seconds and release to switch between your body and drone. Hold Y and push the left stick up to bring the camera closer or down to back out. D-pad left and keyboard B also board or leave a vehicle. A jumps. Squeeze LT to zoom up to 2.5×. Screens sharpen and objects gain detail as they would if you walked closer. A drone enters an aimed screen with X or keyboard F.
 Aim at a display on foot and tap RB to enter. Elsewhere, tap RB to toggle auto-lock. Hold RB for 180 ms to acquire a nearby enemy. The right stick moves the reticle within
 the selected target. Releasing the stick leaves it in place. While focused on a screen, tilt the left stick to look around and release it to recenter the view. Click the stick to toggle an extra 2× zoom. It combines with LT for up to 5× and resets when you leave the screen. RT presses or holds
 at the reticle on kiosks, KidLisp screens, and the elevator keypad. D-pad left/right cycles targets or moves between screens. On the east-side tabletop radio, D-pad up/down selects a station and A or RT tunes it for the room. B or RB leaves a screen. With an object locked on foot, B tapped lets the lock go and B held (0.6 s, with a meter) removes it.
@@ -689,7 +693,7 @@ a keyboard in the touch-opened ring hands the prompt over to the keyboard.
 
 Aim a drone at another drone in the same room and press **B** on the keyboard or gamepad. You can also hold RB to target a nearby drone when no enemy is in reach, then press B. Your camera warps behind the other pilot, or beside it if that space is occupied, and takes its heading and pitch. Each pilot keeps control of their own drone. If the target leaves during the warp, you stay put. Aim into open space with no lock and press B to warp home.
 
-A signed-in drone can take its handle’s body from another room with a Y hold, Q, or a tap on its own handle. The drone joins the body where it stands. After 25 idle seconds, a guest drone frames the room’s players and enemies. Moving or looking returns control. After 25 idle seconds on foot, the camera pulls back and circles the player. Any input returns to play.
+A signed-in drone can take its handle’s body from another room with a Y hold, Q, or a tap on its own handle. The drone joins the body where it stands. After 25 idle seconds, a guest drone frames the room’s players and enemies. Moving or looking returns control. On foot, the camera stays where you put it.
 
 Screen focus fits the panel between occupied HUD rectangles. Debug outlines the HUD in cyan and the screen frame in yellow. A cyan grid marks each server-reported link to a neighbouring room. The edge you cross turns amber during the handoff. Add `?seams=0` to hide it.
 
@@ -1905,7 +1909,7 @@ node rax/test/favicon-browser.mjs
 
 Origin is a skate bowl afloat: the bowl is its own raft, a round tub in the sea. A swimmer jumps to leap out of the water, and with the butterfly wings on flaps up to the walkway. Its course follows the shared clock, and so do its slow spin, its drift off the course and its heave; the sea and the sky turn round the deck to match. `rax.state().voyage` reports latitude, longitude, heading and speed in metres per second, with `spin` (degrees from the course), `drift` (metres) and `heave` (metres).
 
-Each player enters the bowl wearing a wristband and adds one skateboard that anyone can ride. The glass, the headphones, the SMG and the wings are switched off (`glass.mjs` `GLASS_STANDS`, `bowl-walk.mjs` `PAD_ITEMS`). The southwest stone lends the Rox.
+Each player enters the bowl with a Pocket POVkite and adds one skateboard that anyone can ride. The glass, the headphones, the SMG and the wings are switched off (`glass.mjs` `GLASS_STANDS`, `bowl-walk.mjs` `PAD_ITEMS`). The southwest stone lends the Rox.
 
 When the pool timer reaches zero, its face slides open and water spirals into slots around the trampoline. Each clean rebound adds one to your combo. A partial bounce or leaving the mat clears it. Skateboards roll straight across.
 

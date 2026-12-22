@@ -66,6 +66,10 @@ test('wrist shortcuts leave the HUD when the device comes off', () => {
   const actions = wrist => heldControlHints(state, 10, 'pad', ['Y','LB','D>'], {wrist}).map(row=>row.action);
   assert.deepEqual(actions(true),['camera','wrist','wrist history']);
   assert.deepEqual(actions(false),[]);
+  const kite = {wrist:false, povkite:true};
+  assert.deepEqual(heldControlHints(state,10,'pad',['Y','LB','D>'],kite).map(r=>r.action),['POVkite']);
+  assert.deepEqual(heldControlHints({},10,'pad',['Y'],{...kite,vehicle:'ride'}).map(r=>r.action),['ride']);
+  assert.deepEqual(heldControlHints({},10,'pad',['Y'],{...kite,docked:true}),[]);
   assert.deepEqual(heldControlHints({},10,'keys',['KeyV'],{wrist:true}),[]);
   assert.deepEqual(heldControlHints({},10,'keys',['KeyV','KeyR'],{wrist:false}),[]);
   assert.deepEqual(heldControlHints({},10,'keys',['Space','KeyS'],{board:'skateboard'}).map(row=>row.action),

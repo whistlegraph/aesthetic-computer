@@ -32,6 +32,7 @@ import { voxWordAt } from './vox.mjs';
 import { skateRoom, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
 import { DEVICE, deviceUnfold, outsideView, scoreNote } from './device.mjs';
+import { POVKITE } from './povkite.mjs';
 import { sightFrame, heardBodies } from './sound-sight.mjs';
 import { padCommand, setPadColour, padColour, colourOf, padNames, adoptPadColour } from './pad-colour.mjs';
 import { boardObject } from './board-models.mjs';
@@ -321,12 +322,13 @@ const playLabel = window.raxSteam ? gameLabel
   .replace('return to the prompt', 'open the game menu') : gameLabel;
 const localLabel = gameLabel.replace('Escape returns to the prompt', 'Escape releases the mouse')
   .replace('Tap the upper-left rax label to return to the prompt.', '');
-const trialLabel = 'Rax guest. WASD moves, mouse aims and Space jumps. K toggles the local face puppet. On touch, drag the left stick to move and swipe right of it to look. Jump to bop other players. Both players need handles to score. Play the Whistlegraph obby, or press H or tap Get a handle for items and other games.';
+const kiteLabel = ' Scroll down or pinch together on the right to launch the Pocket POVkite. Scroll up or spread to reel it in. On a controller, hold Y and move the left stick down or up.';
+const trialLabel = 'Rax guest. WASD moves, mouse aims and Space jumps.' + kiteLabel + ' K toggles the local face puppet. On touch, drag the left stick to move and swipe right of it to look. Jump to bop other players. Both players need handles to score. Play the Whistlegraph obby, or press H or tap Get a handle for items and other games.';
 const guestLabels = {
   nopaint: 'Watching No Paint. Select or scan the QR code to sign in and paint. Click the world, press V or tap Y to step back.',
   title: 'Rax gold eye. Scan the code under raX to log in.',
   play: 'Rax gold eye. Tap Start to play as a guest or scan the code under raX to log in.',
-  trial: 'Rax guest. Move with the left stick, look with the right stick and jump with A. Hold Back and Start together for 1.5 seconds to return to the gold eye.',
+  trial: 'Rax guest. Move with the left stick, look with the right stick and jump with A. Hold Y and move the left stick down to launch the Pocket POVkite or up to reel it in. Hold Back and Start together for 1.5 seconds to return to the gold eye.',
   watch: 'Rax gold eye. Tap the gold eye, tap or click the world, press V, or tap Y on a controller to change view. Pinch to zoom. Tap the upper-left corner, press Escape or hold Start to ' + (window.raxSteam ? 'open the game menu.' : 'return to Prompt.'),
 };
 pagePointer.setAttribute('aria-hidden', 'true');
@@ -1535,17 +1537,26 @@ let wheelCamera = null, launchingDrone = false, launchedEye = null, bodyRequest 
 function hasWrist() {
   return seat >= 0 && (snapshot?.players?.[seat]?.wrist ?? !(isBowl(room) && BARE_STAGE && PLAIN_ROOF));
 }
+function roomForCamera() {
+  return !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player))));
+}
+// A seated guest has the same pocket camera as a player with a handle.
+// The optional wrist takes its place. A protected court keeps its own view.
+function hasPovkite() {
+  const court = snapshot?.court;
+  return seat >= 0 && !!player?.alive && !hasWrist() && !(court?.id && court.end == null) &&
+    !player.midlife && !player.rcDrive && !fixedCamera() && roomForCamera();
+}
 function canLaunchFromWrist() {
-  return hasWrist() && bodyCameraControls() && !deviceDownLeft(seat)
-    && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player))));
+  return hasWrist() && bodyCameraControls() && roomForCamera() && !deviceDownLeft(seat);
 }
 // 🛸 Training against your own drone (drone-training.mjs): the drone is what is attacking you, so it is not the camera behind you. (2026-12-12, @jeffrey: "when ur playing against ur own drone you obviously cant be in 3rd persin / cuz its attacking you...")
 const droneIsOpponent = () => seat >= 0 && snapshot?.training?.seat === seat && snapshot.training.phase !== 'victory';
 function chooseThird(value) {
-  if (value && !hasWrist()) return;
+  if (value && !hasWrist() && !(hasPovkite() && bodyCameraControls())) return;
   if (value && droneIsOpponent()) { streakNote = { text: 'your drone is attacking you', until: performance.now() + 1200, color: 0x65d9ff }; return; }
   // 🛸 Shot down, the device is the camera that is not there: behind the body is not to be had until it has rebuilt (net.mjs DEVICE_REBUILD_MS), and asking says how long.
-  const left = value ? deviceDownLeft(seat) : 0;
+  const left = value && hasWrist() ? deviceDownLeft(seat) : 0;
   if (left) { streakNote = { text: `device rebuilding ${Math.ceil(left / 1000)}`, until: performance.now() + 1200, color: 0x65d9ff }; return; }
   wheelCamera = null;
   if (value) releaseAim();
@@ -3967,7 +3978,7 @@ if (query.has('debug'))
     room, park, home, tower, ride, bowlMode: liveBowl()?.bowlMode, bowlScheme: liveBowl()?.bowlScheme, bowlTurn: liveBowl()?.bowlTurn || 0, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower, duel: snapshot?.duel,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
-    third, droneView, boomLength, tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, wristEquipped:hasWrist(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
+    third, droneView, boomLength, tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, wristEquipped:hasWrist(), povkite:hasPovkite(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
     yaw,
     pitch,
     locked: locked(),
@@ -4588,7 +4599,13 @@ function setSeat(next) {
   // A phone can sign the spectator in without a navigation. Walk the new
   // player up to the painting they were watching, without casting a vote.
   if (seat < 0 && next >= 0 && guestMode === 'nopaint' && !focusedBowl()) visitPaint = true;
-  if (next !== seat) { broadcast.clear(); puppets.clear(); predictedSelfBops.clear(); }
+  if (next !== seat) {
+    broadcast.clear();
+    puppets.clear();
+    predictedSelfBops.clear();
+    third = thirdBeforeLock = false;
+    deviceSaid = '';
+  }
   if ((next < 0 || next !== seat) && facecam.capturing) closeFacecam();
   // A screen entered on foot has no drone home. End the old camera's
   // glide and release its controls before the new seat can draw a frame.
@@ -5109,7 +5126,7 @@ function connect(adopt = null, replacing = null) {
     }
     if (data.type === 'devices') {
       const now = performance.now(), next = new Map();
-      for (const [who, x, y, z, yaw, pitch] of data.list || []) if (who !== seat && [who, x, y, z, yaw, pitch].every(Number.isFinite)) next.set(who, { seat: who, x, y, z, yaw, pitch, at: now });
+      for (const [who, x, y, z, yaw, pitch, kite] of data.list || []) if (who !== seat && [who, x, y, z, yaw, pitch].every(Number.isFinite)) next.set(who, { seat: who, x, y, z, yaw, pitch, kite:kite === 1, at: now });
       devices = next;
       return;
     }
@@ -5651,7 +5668,7 @@ function connect(adopt = null, replacing = null) {
       if (event.type === 'downed' && Number.isInteger(event.device)) {
         devices.delete(event.device);
         devicesDown.set(event.device, performance.now() + DEVICE_REBUILD_MS);
-        if (event.device === seat && seat >= 0) {
+        if (event.device === seat && seat >= 0 && hasWrist()) {
           third = thirdBeforeLock = false; // (on a board too: "yeah on the board")
           face.hurtAt = performance.now(); kick.death?.();
           streakNote = { text: 'device down', until: performance.now() + 1500, color: 0xff6b6b };
@@ -7989,18 +8006,19 @@ function eyeClick(at) {
 function stickCameraZoom(axis, dt, at, gun) {
   wheelCamera = null;
   if (at < stickEyeUntil) return;
+  const near = hasPovkite() ? POVKITE.near : BOOM_NEAR;
   if (third) {
-    const next = clamp(boomLength * Math.exp(axis * 2.6 * dt), BOOM_NEAR, BOOM_MAX);
+    const next = clamp(boomLength * Math.exp(axis * 2.6 * dt), near, BOOM_MAX);
     if (next !== boomLength) { boomLength = next; keepBoom(); }
-    if (axis < 0 && next <= BOOM_NEAR + .001) {
+    if (axis < 0 && next <= near + .001) {
       chooseThird(false);
       boomLength = BOOM_MIN;
       eyeClick(at);
       stickEyeUntil = at + 140;
     }
-  } else if (hasWrist() && axis > 0 && wheelZoom === 0) {
+  } else if ((hasWrist() || hasPovkite()) && axis > 0 && wheelZoom === 0) {
     chooseThird(true);
-    boomLength = BOOM_NEAR;
+    boomLength = near;
     keepBoom();
   } else if (gun || (axis > 0 && wheelZoom > 0)) {
     const was = wheelZoom;
@@ -8023,17 +8041,19 @@ let pinchCaught = false;
 function pinchBoom(amount) {
   wheelCamera = null;
   stickOwnsAim = false;
-  if (seat < 0 || dock || fixedCamera() || pinchCaught) return;
+  if (!bodyCameraControls() || pinchCaught) return;
+  const kite = hasPovkite();
   if (!third) {
     if (amount < 0) {
       if (wheelZoom > 0) { wheelZoom = clamp(wheelZoom + amount * 1.2, 0, 1); return; } // (a closed lens opens first)
-      if (!hasWrist()) return;
-      chooseThird(true); boomLength = BOOM_MIN; keepBoom(); sfx.ringMove(0); pinchCaught = true;
+      if (!hasWrist() && !kite) return;
+      chooseThird(true); boomLength = kite ? POVKITE.near : BOOM_MIN; keepBoom(); sfx.ringMove(0); pinchCaught = true;
     } else wheelZoom = clamp(wheelZoom + amount * 1.2, 0, 1); // (pinched apart in the eye: the lens closes, as a scroll does)
     return;
   }
-  boomLength = clamp(boomLength * Math.exp(-amount * 2.2), BOOM_NEAR, BOOM_MAX);
-  if (amount > 0 && boomLength <= BOOM_NEAR + 0.001) { chooseThird(false); boomLength = BOOM_MIN; sfx.ringMove(0); pinchCaught = true; }
+  const near = kite ? POVKITE.near : BOOM_NEAR;
+  boomLength = clamp(boomLength * Math.exp(-amount * 2.2), near, BOOM_MAX);
+  if (amount > 0 && boomLength <= near + 0.001) { chooseThird(false); boomLength = BOOM_MIN; sfx.ringMove(0); pinchCaught = true; }
   keepBoom();
 }
 const trainingSettings = { weapon: 'SMG', goal: 3 };
@@ -9089,24 +9109,34 @@ addEventListener('wheel', (e) => {
     wheelLatched = flick;
   };
   const behind = drone ? droneView : third;
+  // One pull unfolds the kite at a useful distance. More wheel travel
+  // lets out the wire. The wrist has its own continuous takeoff above.
+  const kite = hasPovkite() && bodyCameraControls();
+  const clicks = kite ? wheelNotches(e, lines) : 0;
   if (!behind || e.ctrlKey || (drone && dock)) {
     const was = wheelZoom;
     wheelZoom = clamp(wheelZoom + push * (e.ctrlKey ? -0.02 : 0.0045), 0, 1);
     if (!behind && !dock && was > 0 && wheelZoom === 0) { clickIntoFirst(); return; }
-    if (!e.ctrlKey && !behind && (drone ? !dock : hasWrist()) && push < 0 && was < 0.001) {
+    if (!e.ctrlKey && !behind && kite && push < 0 && was < 0.001) {
       wheelPast -= push;
-      if (wheelPast >= (flick ? 60 : 14)) { // (a flick has to mean it to leave the eye; a slow scroll goes on through)
-        if (!drone) { chooseThird(true); boomLength = BOOM_NEAR; keepBoom(); } // (🚁 a drone has no view from behind itself: 2026-12-10)
+      if (clicks || wheelPast >= (flick ? 60 : 14)) {
+        chooseThird(true);
+        boomLength = POVKITE.near;
+        keepBoom();
         wheelPast = 0;
       }
     } else wheelPast = 0;
     return;
   }
+  if (!drone && !kite) return;
   const hung = drone ? droneBoom : boomLength;
-  const next = clamp(hung * Math.exp(-push * 0.004), BOOM_NEAR, BOOM_MAX);
+  const near = kite ? POVKITE.near : BOOM_NEAR;
+  const next = clamp(hung * Math.exp(-(clicks * WHEEL_NOTCH || push) / BOOM_SCROLL), near, BOOM_MAX);
   if (drone) droneBoom = next;
   else boomLength = next;
-  if (push > 0 && next <= BOOM_NEAR + 0.001) {
+  // A click from farther out stops at the launch distance. The next
+  // click folds the kite. A continuous trackpad gesture can flow through.
+  if (push > 0 && next <= near + .001 && (!clicks || hung <= near + .001)) {
     if (drone) { droneView = false; droneBoom = 1.6; }
     else { chooseThird(false); boomLength = BOOM_MIN; }
     clickIntoFirst();
@@ -9555,7 +9585,7 @@ function step(now, xr) {
     board: player?.monowheel ? player.monowheel.type || 'monowheel' : null, air: player?.onGround === false,
     pipeAir: !!player?.monowheel?.pipe?.air, carryingGear: holding() || wearing(),
     cameraStick: false, fists: emptyHandsOnFoot() && !player.balloon && !wristControls(),
-    vehicle: vehicleAction(), wrist:hasWrist(), canChooseDrone: canChooseDrone(), signedIn: !!selfMember?.handle, canTake: !isBowl(room) && !!selfMember?.canTakeBody,
+    vehicle: vehicleAction(), wrist:hasWrist(), povkite:hasPovkite(), canChooseDrone: canChooseDrone(), signedIn: !!selfMember?.handle, canTake: !isBowl(room) && !!selfMember?.canTakeBody,
     rope: player?.balloonGrip > 0, crown: !!player?.balloon && player.balloonGrip === 0, layout: controller.layout };
   const heldPadControls = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3', 'R3', 'D^', 'Dv', 'D<', 'D>']
     .filter((_, i) => (i === 10 || i === 11) && controller.sticksChord ? false : i === 6 ? gamepad.lt > 0.06 : i === 7 ? gamepad.rt > 0.06 : controller.previous[i]);
@@ -9713,7 +9743,10 @@ function step(now, xr) {
   }
   if (gamepad.worldGlass) sfx.shutter(view.toggleWorldGlass('pad') ? 1 : -1);
   // 📏 View tapped behind a body steps the camera's distance (2026-12-06: L3 was that, and is the jump now); anywhere else it fills the screen, as it did.
-  if (gamepad.swap && seat >= 0 && third && player?.alive && !dock && !wristControls() && !typing()) { boomLength = BOOM_STEPS.find((d) => d > boomLength + 0.05) ?? BOOM_STEPS[0]; keepBoom(); }
+  if (gamepad.swap && seat >= 0 && third && player?.alive && !dock && !wristControls() && !typing()) {
+    boomLength = BOOM_STEPS.find(d => d > boomLength + .05) ?? (hasPovkite() ? POVKITE.near : BOOM_STEPS[0]);
+    keepBoom();
+  }
   else if (gamepad.fullscreen || gamepad.swap) fullScreen();
   // 🧰 Holding L3 and R3 toggles the debugging layer: the frame meter, where you stand in metres, the hitboxes (hitboxes.mjs), and the fences on the lines between rooms.
   if (debugStep < 0) debugLabel = statsShown ? 'hide debug' : 'show debug';
@@ -10604,21 +10637,26 @@ function step(now, xr) {
     if (seat < 0 || !connected || joining()) launchingDrone = false;
     else if (!canLaunchFromWrist() || view.deviceProgress() >= 1) enterDrone();
   }
-  if (seat >= 0 && (!hasWrist() || snapshot?.players?.[seat]?.paxPull)) {
-    third = thirdBeforeLock = launchingDrone = false;
-    wheelCamera = launchedEye = null;
+  const povkite = hasPovkite();
+  const wearer = snapshot?.players?.[seat];
+  const wristReady = hasWrist() && !wearer?.tabFit && !wearer?.paxPull;
+  if (seat >= 0 && !wristReady) {
+    launchingDrone = false;
+    launchedEye = null;
+    wheelCamera = null;
     wheelOwed = 0;
+    if (!povkite) third = thirdBeforeLock = false;
     if (wristControls()) stowDeck();
   }
   if (third && droneIsOpponent()) { third = false; wheelCamera = null; } // 🛸 (it is attacking you: through your own eyes until the training is over)
-  if (third && seat >= 0 && deviceDownLeft(seat, now)) third = false; // (shot down: not behind the body by choice until it has rebuilt, on foot or on a board)
+  if (third && wristReady && deviceDownLeft(seat, now)) third = false;
   if (seat >= 0 && connected && !joining() && now - deviceAt > 100) {
-    const at = hasWrist() && sheetOpen && !replay && !document.hidden && !inHeadset ? view.device() : null;
-    const said = at ? `${at.x.toFixed(1)} ${at.y.toFixed(1)} ${at.z.toFixed(1)} ${Math.round(at.yaw / 5)} ${Math.round(at.pitch / 5)}` : '';
+    const at = (wristReady || (povkite && third)) && sheetOpen && !replay && !document.hidden && !inHeadset ? view.device() : null;
+    const said = at ? `${povkite} ${at.x.toFixed(1)} ${at.y.toFixed(1)} ${at.z.toFixed(1)} ${Math.round(at.yaw / 5)} ${Math.round(at.pitch / 5)}` : '';
     if (said !== deviceSaid || (at && now - deviceAt > 500)) {
       deviceSaid = said; deviceAt = now;
       const r = (n) => Math.round(n * 100) / 100;
-      send(at ? { type: 'device', x: r(at.x), y: r(at.y), z: r(at.z), yaw: Math.round(at.yaw), pitch: Math.round(at.pitch) } : { type: 'device', out: false });
+      send(at ? { type: 'device', ...(povkite && {kite:true}), x: r(at.x), y: r(at.y), z: r(at.z), yaw: Math.round(at.yaw), pitch: Math.round(at.pitch) } : { type: 'device', out: false });
     }
   } else if (seat < 0) deviceSaid = '';
   if (seat >= 0 && connected && !joining() && !selfMember?.trial) {
@@ -11260,7 +11298,7 @@ function step(now, xr) {
   }
   skateRollEnd(sfx);
   // 🚁 Every drone in the room hums where it is, and says what it is doing (drone-sfx.mjs).
-  try { droneSound(sfx, connected && !down && sheetOpen && !document.hidden && !dock && !replay && !deckOut() ? { eyes: drones, devices: [...devices.values()].filter((d) => now - d.at < 1500), heads: shownHeads, training: snapshot?.training, results: snapshot?.trainingResults, now } : null); } catch (error) { console.warn('🚁 drone sound', error); } // (a sound never stops the frame)
+  try { droneSound(sfx, connected && !down && sheetOpen && !document.hidden && !dock && !replay && !deckOut() ? { eyes: drones, devices: [...devices.values()].filter(d => !d.kite && now - d.at < 1500), heads: shownHeads, training: snapshot?.training, results: snapshot?.trainingResults, now } : null); } catch (error) { console.warn('🚁 drone sound', error); } // (a sound never stops the frame)
   // Sound the local player's motion. Docking has its own servos and the
   // unattended tour has its own flight path.
   let chimes;
@@ -11653,7 +11691,7 @@ function step(now, xr) {
   {
     const audible = sheetOpen && snapshot && !held && !down && !replay && !document.hidden && !dock;
     const flying = audible && seat < 0;
-    const blades = audible && seat >= 0 ? deviceUnfold(view.deviceProgress()) : 0;
+    const blades = audible && hasWrist() ? deviceUnfold(view.deviceProgress()) : 0;
     const speed = flying ? Math.hypot(freecam.vx || 0, freecam.vy || 0, freecam.vz || 0) : 0;
     sfx.drone(flying ? 1 : blades * .8, flying ? Math.max(Math.min(1, speed / 16), boostPressure) : blades * .3, flying ? droneRoll : 0);
   }
@@ -11733,7 +11771,11 @@ function step(now, xr) {
   matSoundPhase=soundMat(matSoundPhase, contact, seat >= 0 && !plan.replaying && !document.hidden && sheetOpen ? player?.trampolineBeat : null, sfx);
   const deathView = deathShow ? showCamera(deathShow, now, shown !== null ? replayBody(seat, shown) : null) : null;
   const spinTurn = seat >= 0 && player?.alive && !player.bike && shown === null && !plan.replaying ? (player.spinTurn || 0) + (player.spinRate ? (1 - clamp(debt / DT, 0, 1)) * player.spinSide * player.spinRate * DT : 0) : 0; // 🌀 (between two steps the turn is carried on, so the eye does not step: spin.mjs)
-  const outside = !xr && outsideView({ chosen: third, down: seat >= 0 && deviceDownLeft(seat, now) > 0, sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(), dead: seat >= 0 && player?.alive === false && !player.drowned }) && hasWrist() /* (🚁 a drone is never behind a body: the body's choice does not carry into it) */ && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))); // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
+  const outside = !xr && outsideView({ chosen: third, down: hasWrist() && deviceDownLeft(seat, now) > 0,
+    sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(),
+    dead: seat >= 0 && player?.alive === false && !player.drowned }) &&
+    (hasWrist() || (povkite && third)) &&
+    !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player))));
   const loss = lostOf(now);
   sfx.down(decayOf(now));
   const hearWater = listeningToWorld() && !resting && !prompt.open && !plan.replaying && !film && !document.hidden;
@@ -11807,12 +11849,14 @@ function step(now, xr) {
     waveScore: waveScore?.wave === snapshot?.wave ? waveScore : null, waveTick: tick, headsRound: snapshot?.headsRound?.result ? snapshot.headsRound : (then || snapshot)?.headsRound,
     devices: !archived && sheetOpen && devices.size && !plan.replaying ? new Map([...devices].filter(([, d]) => now - d.at < 1500)) : null, // 🛸 the others' devices, out behind them, by seat (device.mjs)
     devicesDown: devicesDown.size ? new Map([...devicesDown].map(([who, until]) => [who, until - now]).filter(([, left]) => left > 0)) : null, // (shot down: ms until each has rebuilt, this page's own among them)
+    povkite,
     devicePreview: focusZoom > 1.02 && view.deviceProgress() === 0 ? 0 : launchingDrone || launchedEye ? 1 : 0,
     wheelDevice: wheelCamera?.lift,
     zoomNotes,
     droneBody: !crashed && !archived && seat < 0 ? ownBodySeat() : -1,
     droneLocation: freecam,
     onDevice: (cue,delay) => sfx.device(cue, view.deviceAt?.(),delay), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)
+    onKite: out => { if (out) sfx.flap(2); sfx.cable(out ? 3 : 0, out); },
     onSplash: hearWater ? hit => sfx.splash(hit) : null,
     onBubbles: hearWater ? hit => sfx.bubbles(hit) : null,
     onFootfall: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !film && !document.hidden ? playFootfall : null,
@@ -12227,7 +12271,7 @@ function step(now, xr) {
     pairShown ? guestPair.userCode ? 'Check the sign-in code on your phone before continuing.' :
       'Enter the four-digit sign-in code on your phone.' :
     barLabel || (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || remoteLabel || (!scene.bare && (scene.mirrorHint?.label ||
-    guestLabels[watching ? (watchingPaint && guestPair?.url ? 'nopaint' : 'watch') : scene.guestStart ? 'play' : scene.guestLogin])) || (focusedBowl() ? 'Focused bowl. WASD moves, mouse aims and Space jumps.' : scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : promptUnavailable() ? localLabel : playLabel);
+    guestLabels[watching ? (watchingPaint && guestPair?.url ? 'nopaint' : 'watch') : scene.guestStart ? 'play' : scene.guestLogin])) || (focusedBowl() ? 'Focused bowl. WASD moves, mouse aims and Space jumps.' + kiteLabel : scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : promptUnavailable() ? localLabel : playLabel);
   const description = scene.guestLive && !scene.bare ? label + ' ' + scene.guestLive.label : label;
   if (canvas.ariaLabel !== description) canvas.ariaLabel = description;
   if (bootCover && ((connected && snapshot) || signal.shown)) {

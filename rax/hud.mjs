@@ -500,7 +500,7 @@ function controlAction(key, c) {
     case 'B': return c.docked ? 'leave screen' : c.drone ? (c.peer ? 'warp to drone' : c.locked ? 'release' : 'warp home') :
       c.locked ? 'release' : 'duck';
     case 'X': case 'x': return c.docked ? (c.drone ? 'leave screen' : null) : c.drone ? (c.screen ? 'enter screen' : null) : c.item || c.carryingGear || c.board ? 'drop' : null;
-    case 'Y': return c.vehicle || (c.drone ? (c.canTake ? 'hold to take body' : null) : c.wrist === false ? null : 'camera');
+    case 'Y': return c.vehicle || (c.drone ? (c.canTake ? 'hold to take body' : null) : c.povkite && !c.docked ? 'POVkite' : c.wrist === false ? null : 'camera');
     case 'L3': return c.docked ? 'zoom' : c.drone || c.bike ? null : 'dash';
     case 'BACK': return c.third && !c.drone && !c.docked ? 'camera distance' : 'full screen';
     case 'START': return c.wrist === false ? 'hold for ' + exitTarget : 'wrist history';
@@ -527,7 +527,7 @@ function controlAction(key, c) {
 }
 
 export function heldControlHints(memory, now, input, controls, context) {
-  const scope = context && !context.disabled && `${input}:${context.drone ? 'drone' : context.board || (context.bike ? 'bike' : context.boat ? 'boat' : context.rope ? 'rope' : context.crown ? 'crown' : 'body')}:${context.layout || ''}:${context.wrist !== false}:${!!context.swimming}:${!!context.soccer}:${context.obby || ''}:${context.campfire || ''}:${context.flower || ''}:${!!context.flyingHeads}:${context.door?.action || ''}`;
+  const scope = context && !context.disabled && `${input}:${context.drone ? 'drone' : context.board || (context.bike ? 'bike' : context.boat ? 'boat' : context.rope ? 'rope' : context.crown ? 'crown' : 'body')}:${context.layout || ''}:${context.wrist !== false}:${!!context.povkite}:${!!context.swimming}:${!!context.soccer}:${context.obby || ''}:${context.campfire || ''}:${context.flower || ''}:${!!context.flyingHeads}:${context.door?.action || ''}`;
   if (memory.scope !== scope) { memory.scope = scope; memory.controls = new Map(); }
   if (!scope) return [];
   const keys = new Set(input === 'keys' ? controls.map(code => KEY_CONTROLS[code]).filter(Boolean) : controls);

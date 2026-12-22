@@ -15,6 +15,7 @@ import { guestLenses, guestEyeKey } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
 import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-models.mjs";
 import { DEVICE, BEATS, paxPullPose, soundPaxPull, tabFitPose, soundTabFit, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
+import { POVKITE, KITE_SOCKET, drawKitePocket, drawPovkite, kiteFlight, kiteReach } from './povkite.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import * as initialBoard from './raxball-board.mjs';
 import * as initialScroll from './scheme-scroll.mjs';
@@ -258,7 +259,7 @@ const HIGH_BAR_LEGEND = {
 };
 const WHEEL_LEGEND = {
   keys: [[['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' steer'], [['shift', ['ShiftLeft','ShiftRight']], ' pump'],
-    [['space', 'Space'], ' jump'], [['b', 'KeyB'], ' step off']],
+    [['space', 'Space'], ' jump'], ['wheel: camera'], [['b', 'KeyB'], ' step off']],
   pad: ['[LS] steer', '[RS] orbit', '[B] pump', '[A] jump', '[Y] step off'],
   touch: [],
 };
@@ -369,10 +370,17 @@ function legendRows(input, held = {}, table = LEGEND) {
   const profile = input === 'pad' && PROFILES[padLayoutShown()];
   const own = profile && (table === LEGEND ? sticklessLegend(profile) : (table === DRONE_LEGEND || table === CONSOLE_DRONE_LEGEND) ? sticklessDrone(profile) : null);
   const lines = own || table[input] || table.keys;
+  const kite = held.context?.povkite;
   const available = held.context?.wrist === false && [LEGEND, SKATE_LEGEND, ROLLER_LEGEND, WHEEL_LEGEND].includes(table)
     ? lines.flatMap(row => {
         if (row === 'hold [X]: [L] wrist / [R] zoom') return ['hold [X]: [R] zoom'];
-        if (row === '[Y] ride or camera' && held.context.vehicle) return ['[Y] ' + held.context.vehicle];
+        if (row === '[Y] ride or camera' || row === '[Y] step off') {
+          const actions = row === '[Y] step off' ? [row] : held.context.vehicle ? ['[Y] ' + held.context.vehicle] : [];
+          if (kite) actions.push(profile ? 'hold [Y] + [DV] POVkite' : 'hold [Y] + [LS] POVkite');
+          return actions;
+        }
+        if (kite && row[0] === 'wheel: camera') return [['wheel: POVkite']];
+        if (kite && row === 'behind: [BACK] distance') return [row];
         return /wrist|camera|behind:/.test(typeof row === 'string' ? row : row.join(' ')) ? [] : [row];
       }) : lines;
   return legendSpanRows(input, held, available, hintSpans, THEME.dim, !!own); // (hud-strips.mjs)
@@ -2025,7 +2033,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🛸 The same screen off the arm (device.mjs; 2026-12-06, @jeffrey: "what if the drone and the wrist watch are THE SAME OBJECT"): `deviceOut` is how far it is out to the third-person camera, 0 docked to 1; `deviceAsked` where it was last sent; its rotors by how far open and which of two frames.
   let deviceOut = 0, deviceAsked = false, ventAt = -Infinity, ventPuffAt = -Infinity, returningToWrist = false;
   // 🛸 The others' devices as they are drawn here, by seat: { out, at, f } (how far out, where, and the way its camera looks), each flown off its body's forearm and back by this page's own clock from the place the room last told (client.mjs `devices`); and a plate under each in its body's colour.
-  const devicesSeen = new Map(), deviceBellies = new Map();
+  const devicesSeen = new Map(), deviceBellies = new Map(), kiteModels = new Map();
+  const kitePocket = model(drawKitePocket);
+  function kiteModel(i, open) {
+    const step = Math.round(open * 12), ink = seatColor(i), key = ink * 16 + step;
+    if (!kiteModels.has(key)) kiteModels.set(key, model(mesh => drawPovkite(mesh, step/12, ink)));
+    return kiteModels.get(key);
+  }
   const deviceBelly = (i) => { const c = seatColor(i); if (!deviceBellies.has(c)) deviceBellies.set(c, model(({ box }) => box(0, 0, 0.047, WRIST.w * 0.86, WRIST.h * 0.86, 0.01, c, c, c))); return deviceBellies.get(c); };
   const launchFaces = [];
   function launchFace(out, flash) {
@@ -3927,9 +3941,28 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const tethers = new Map();
   const sightRadii = new Map(); // 👂 each sound source's ring, its size eased (the scan below)
   let ownDeviceAt = null; // (this page's device out in the air this frame: { x, y, z, at })
-  function drawDeviceLine(key, wrist, flight, eye, right, floor) {
-    const end = flight.at.map((v, i) => v + flight.along * (i === 1 ? -.045 : right[i] * .09)), at = performance.now();
-    const kept = tethers.get(key), line = tetherStep(kept && at - kept.drawnAt < 250 ? kept : null, wrist, end, camDt, { still: !!reducedMotion?.matches, floor });
+  function followDevice(i, life, kite, told) {
+    let seen = devicesSeen.get(i);
+    if (seen && (seen.kite !== kite || seen.life !== life)) {
+      devicesSeen.delete(i);
+      seen = null;
+    }
+    if (told && !!told.kite === kite) {
+      const to = [told.x, told.y, told.z], d = direction(told.yaw, told.pitch);
+      if (!seen) devicesSeen.set(i, seen = { life, kite, out:0, at:to });
+      const k = Math.hypot(...to.map((v, a) => v - seen.at[a])) > 8 ? 1 : 1 - Math.exp(-camDt * DEVICE.follow);
+      seen.at = seen.at.map((v, a) => v + (to[a] - v) * k);
+      seen.f = [d.x, d.y, d.z];
+    } else told = null;
+    if (!seen) return null;
+    seen.out = deviceStep(seen.out, told ? 1 : 0, camDt,
+      { rate:TRY.device ?? (kite ? POVKITE.rate : DEVICE.rate), still:!!reducedMotion?.matches });
+    if (!told && seen.out <= 0) { devicesSeen.delete(i); return null; }
+    return seen;
+  }
+  function drawDeviceLine(key, anchor, flight, eye, right, floor) {
+    const end = flight.plug || flight.at.map((v, i) => v + flight.along * (i === 1 ? -.045 : right[i] * .09)), at = performance.now();
+    const kept = tethers.get(key), line = tetherStep(kept && at - kept.drawnAt < 250 ? kept : null, anchor, end, camDt, { still: !!reducedMotion?.matches, floor });
     line.drawnAt = at;
     tethers.set(key, line);
     if (tethers.size > 24) for (const [k, l] of tethers) if (at - l.drawnAt > 1000) tethers.delete(k);
@@ -4651,7 +4684,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     hold = null, // ⏳ { label, progress 0 to 1 }: a button being held toward its action, drawn as a meter under the crosshair
     sticks = null, // 🎮 { move: [x, y], look: [x, y], buttons: [bool] } from -1 to 1: a controller's two sticks and what is pressed, shown while looking on
     place = null, // 📍 { x, z }: this room's place in the world; your position is shown from the plaza's middle
-    devices = null, devicesDown = null, // 🛸 Map seat → { x, y, z, yaw, pitch }: the others' devices out behind them; Map seat → ms: whose was shot down and how long until it has rebuilt (this page's own too)
+    devices = null, devicesDown = null, // Other tethered cameras and wrist drone rebuild times by seat.
+    povkite = false, onKite = null,
     filmingEye = null,
     eyes = [], // 🚁 whoever looks on, each a small drone where their eye is: { name, x, y, z, yaw, vx, vz }
     tvEye = null, offlineEyes = null, broadcast = null,
@@ -4766,12 +4800,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const p of players) if (p && !p.alive && p.landingDeath)
       gore.land({...p.landingDeath, seat:p.seat});
     equipped = seat < 0 || (me?.wrist ?? !(roomKey === STAGE && BARE_STAGE));
+    povkite = povkite && !equipped && me?.alive && !xr && !camera && !docked && !orbit && !replaying;
     if (!equipped) {
-      third = deckIn = false;
+      if (!povkite) { third = false; deviceOut = 0; }
+      deckIn = false;
       idleCamera = wristSeen = wristDrawn = ownDeviceAt = null;
-      wristIn = deviceOut = wristPreview = devicePreview = 0;
+      wristIn = wristPreview = devicePreview = 0;
       wheelDevice = null;
     }
+    if (me?.tabFit) deviceOut = 0;
     fallenWrist = deckIn && replayHeld && !replayWhole && me && !me.alive && !xr && !bare;
     steamBounds = guestHopY = handleBounds = facecamBounds = null;
     wristOpen = !!(deckIn && (me?.alive || fallenWrist) && !xr && (!bare || wristHeld));
@@ -5123,8 +5160,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     chase=remoteVisible && race.focus===1;
     if (chase) third=true;
     if (!me) chalkEyeBend = 0;
-    // The camera follows the device until it docks or is shot down.
-    const deviceFlies = equipped && !!me && seat >= 0 && !xr && !(devicesDown?.get(seat) > 0);
+    // The two cameras share a flight path. Only a wrist drone can be down.
+    const deviceFlies = !chase && !!me && seat >= 0 && !xr &&
+      (povkite || (equipped && !(devicesDown?.get(seat) > 0)));
     const pullTime = !replaying && me?.alive ? (me.paxPull || 0)/PAX_PULL_TICKS : 0;
     if (pullTime > lastPull) soundPaxPull(lastPull,pullTime,cue=>onDevice?.(cue));
     lastPull=pullTime;
@@ -5133,18 +5171,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
     lastFit=fitTime;
     const deviceGoal = deviceFlies && !pullTime && !deckIn && !wristPreview ? Math.max(deviceTarget({ third }), devicePreview) : 0;
     if (returningToWrist && me && seat >= 0) {
-      if (deviceFlies && me.alive) deviceOut = 1;
+      if (equipped && deviceFlies && me.alive) deviceOut = 1;
       returningToWrist = false;
     }
     previousOut = deviceOut;
     const scrubbing = !pullTime && wheelDevice != null && deviceFlies && !deckIn && !wristPreview && !replaying && me.alive;
     deviceAsked = scrubbing ? wheelDevice > DEVICE.eye : deviceGoal === 1;
-    deviceOut = scrubbing ? wheelDevice : deviceFlies ? deviceStep(deviceOut, deviceGoal, camDt, { rate: TRY.device ?? (!deviceGoal && (deckIn || wristPreview > 0) ? DEVICE.wristRate : DEVICE.rate), /* (?device=1: a slow flight, for looking at it) */ still: !!reducedMotion?.matches }) : 0;
+    const rate = povkite ? POVKITE.rate : !deviceGoal && (deckIn || wristPreview > 0) ? DEVICE.wristRate : DEVICE.rate;
+    deviceOut = scrubbing ? wheelDevice : deviceFlies ? deviceStep(deviceOut, deviceGoal, camDt,
+      { rate:TRY.device ?? rate, still:!!reducedMotion?.matches }) : 0;
     // Finish docking in the reach beat, before the glove closes on the clasp.
     if (pullTime) deviceOut=Math.min(deviceOut, Math.max(0,1-pullTime/.34));
-    venting = deviceFlies && !replaying && previousOut < BEATS.blades[0] && deviceOut >= BEATS.blades[0];
+    venting = equipped && deviceFlies && !replaying && previousOut < BEATS.blades[0] && deviceOut >= BEATS.blades[0];
     if (venting) ventAt = now;
-    if (!pullTime && deviceFlies && !replaying && me?.alive) soundDeviceTravel(previousOut, deviceOut, cue => onDevice?.(cue));
+    if (povkite) {
+      if ((previousOut < POVKITE.release) !== (deviceOut < POVKITE.release)) onKite?.(deviceOut > previousOut);
+    } else if (!pullTime && deviceFlies && !replaying && me?.alive) soundDeviceTravel(previousOut, deviceOut, cue => onDevice?.(cue));
     lens = deviceFlies ? deviceLens(deviceOut) : { rise: 1, glide: 1 }, deviceCam = lens.glide;
     lensOver = null; // (🎬 where the picture meets the device over the head, device.mjs deviceOver: its flight climbs to the same place)
     if (deviceFlies) third = deviceOut > DEVICE.eye; // (🎬 the picture is the eye's through the arm's raise and the device's lift, device.mjs BEATS, and the device's from its rise on, out and back)
@@ -5920,6 +5962,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The screen glow washes pale ink out on cream paper. Read the original
     // pixels in close-up, then bring the glass back on the way out.
     if (readingPaint && lensNow) Object.assign(lensNow, {glaze:0, chroma:0});
+    // Let the webcam and the folds come into focus as the kite passes the eye.
+    if (povkite && lensNow && deviceOut) lensNow.dof *= 1 - deviceArm(deviceOut);
     if (daylight && lensNow) Object.assign(lensNow, { glaze: 0, grain: 0, dither: 0, chroma: 0, idle: 0, scan: 0, dof: 0, blur: null });
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { backend, pulse, crossing:seaMix, scaleY:projector.sy, seaBend:motion?.bend ?? 0, form:returning ? bodyForm(me.y-CFG.eyeHeight) : rawSink ? 0 : 1, eyeY:eye.y, daylight, darkOutline, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     cloudStage = roomKey === STAGE && !ship;
@@ -8213,7 +8257,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (p.bike && p.monowheel) drawBoard(p, base);
       boardLayNow = null;
       const watch = (i === seat && !far) ? equipped : p.wrist !== false;
-      if (!watch) devicesSeen.delete(i);
+      const downLeft = watch && !far && !replaying ? devicesDown?.get(i) || 0 : 0;
+      const ownCamera = !far && i === seat && !replaying;
+      if (!far && (i === seat || downLeft || replaying)) devicesSeen.delete(i);
+      const seen = !far && i !== seat && !downLeft && !replaying
+        ? followDevice(i, p.life, !watch, devices?.get(i)) : null;
+      const kiteOut = !watch && camera?.wristSeat !== i
+        ? (ownCamera && povkite ? deviceOut : seen?.out || 0) : 0;
       const skating = p.monowheel?.type === 'skateboard';
       const deckYaw = p.yaw * Math.PI / 180;
       const headLead = skating ? skateHeadLead(p) : 0;
@@ -8473,6 +8523,28 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const hipDeg = (skating ? deckYaw * 180 / Math.PI + 82 : p.yaw) - rig.hip * 180 / Math.PI, hipRight = direction(hipDeg - 90), legYaw = hipDeg * Math.PI / 180;
         const onTrunk = (side, high) => ({ x: p.x + right.x * side + (ahead.x * Math.sin(rig.lean) + right.x * Math.sin(rig.tilt)) * high, y: base + high * Math.cos(rig.lean) * Math.cos(rig.tilt), z: p.z + right.z * side + (ahead.z * Math.sin(rig.lean) + right.z * Math.sin(rig.tilt)) * high });
         const heldGrip = !rim && !flail && !far && !riders.get(i) && gripOf.get(i);
+        let kite, kiteHand;
+        let pocket;
+        if (!watch && !far && p.alive && (kiteOut || (whole && !loose))) {
+          const [x,y,z,turn,lean,tilt] = torso || [p.x,base,p.z,trunkYaw,rig.lean,rig.tilt];
+          drawPart(kitePocket, x,y,z,turn,lean,1,tilt);
+          if (kiteOut) {
+            const [dx,dy,dz] = turnedPoint(POVKITE.pocket,turn,lean,tilt);
+            pocket = [x+dx, y+dy, z+dz];
+          }
+        }
+        if (pocket) {
+          const left = [-right.x, 0, -right.z];
+          const gaze = direction(p.lookYaw ?? p.yaw, p.lookPitch ?? p.pitch);
+          const look = ownCamera && !whole ? projector.forward : [gaze.x, gaze.y, gaze.z];
+          kite = { out:kiteOut, pocket, eye:eyeAt, look, left, own:ownCamera,
+            over:ownCamera && lensOver || deviceOver({x:eyeAt[0], y:eyeAt[1], z:eyeAt[2]}, look),
+            lens:ownCamera ? [eye.x,eye.y,eye.z] : seen.at, forward:ownCamera ? projector.forward : seen.f,
+            wave:reducedMotion?.matches ? 0 : Math.sin(now*.003 + i*2) };
+          if (kiteOut < .68 && !blackout && !bodyFlip && !loose && !gymnast && !rim && !wall && !p.pole && !p.balloon &&
+              !heldGrip?.support && !heldGrip?.supportHand && !writing && !flail)
+            kiteHand = kiteReach(kiteOut, pocket, eyeAt, look, left);
+        }
         const fitting = p.tabFit && !heldGrip && !(i === seat && (deckIn || deviceOut || wristIn));
         const pull = watch && !xr && !reducedMotion?.matches
           ? p.paxPull ? paxPullPose(p.paxPull/PAX_PULL_TICKS)
@@ -8778,6 +8850,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
             for (let k=0; k<3; k++) to[k] = touchWrist[k];
           }
           const stripping = side===1 && pull && clasp && !grip;
+          const drawingKite = side === -1 && kiteHand && !grip && !punching;
+          if (drawingKite) {
+            for (let k=0;k<3;k++) {
+              to[k] += (kiteHand.to[k] - to[k]) * kiteHand.weight;
+              pole[k] += (kite.left[k] - (k===1 ? .9 : 0) - pole[k]) * kiteHand.weight;
+            }
+          }
           let palmAxis;
           if (stripping) {
             const axis=[right.x,0,right.z], forward=[ahead.x,0,ahead.z];
@@ -8846,9 +8925,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
               hand.y=wrist[1]+.57*(hand.y-wrist[1]);
               hand.z=wrist[2]+.57*(hand.z-wrist[2]);
             }
+            if (drawingKite) kite.hand = hand;
             if (blackout && side===-1) flashlight(drawPart,[hand.x,hand.y+.095,hand.z],yaw,-(p.pitch||0)*Math.PI/180);
             if (torch) drawTorch(drawPart,volumes,hand.x,hand.y,hand.z,torchTime,1,bodyFlip);
-            drawPart(torch || punching || (stripping && pull.grasp) ? f.fist : f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
+            drawPart(torch || punching || (stripping && pull.grasp) || (drawingKite && kiteHand.grasp) ? f.fist : f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
             if (stripping && pull.pull>0) {
               const mix=(a,b)=>a+(b-a)*pull.pull;
               drawPart(foldedWrist,mix(clasp.x,hand.x),mix(clasp.y,hand.y-.076),mix(clasp.z,hand.z),clasp.yaw,pull.pull*.4,.36);
@@ -8882,20 +8962,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (!far && i === seat) wristDrawn = lockK > 0 ? pose : null;
             // 🛸 With the device out this body's forearm is bare, here and in a tape of it; the device itself is drawn on its way, and not once it is behind the lens.
             // (Another body's device: told out, it leaves this forearm for the place told and hovers there, following; no longer told, it comes back. Shot down, it is gone at once and the forearm is bare until it has rebuilt, the last of which is seen: the casing grows back. An arm brought up to be read has its screen all the same.)
-            const downLeft = !far && !replaying ? devicesDown?.get(i) || 0 : 0;
-            const told = far || i === seat || replaying || downLeft > 0 ? null : devices?.get(i);
-            let seen = !far && i !== seat ? devicesSeen.get(i) : null;
-            if (seen && (downLeft > 0 || replaying)) { devicesSeen.delete(i); seen = null; }
-            if (told && !seen) devicesSeen.set(i, seen = { out: 0, at: [told.x, told.y, told.z], f: [0, 0, 1] });
-            if (seen) {
-              if (told) {
-                const to = [told.x, told.y, told.z], k = Math.hypot(to[0] - seen.at[0], to[1] - seen.at[1], to[2] - seen.at[2]) > 8 ? 1 : 1 - Math.exp(-camDt * DEVICE.follow), d = direction(told.yaw, told.pitch);
-                seen.at = seen.at.map((v, a) => v + (to[a] - v) * k);
-                seen.f = [d.x, d.y, d.z];
-              }
-              seen.out = deviceStep(seen.out, told ? 1 : 0, camDt, { rate: TRY.device ?? DEVICE.rate, still: !!reducedMotion?.matches });
-              if (!told && seen.out <= 0) { devicesSeen.delete(i); seen = null; }
-            }
             // 🚁 A body left standing while its owner looks on as a drone (Y held, Q, or the seat let go) has its watch out with them: that is the drone (2026-12-09, @jeffrey: "holding y to switch to drone now should like remove watch right").
             const parkedOut = !far && !replaying && !!members?.find((m) => m?.seat === i)?.idle;
             const away = (!far && i === seat && deviceOut > DEVICE.bare) || (seen && seen.out > DEVICE.bare) || (downLeft > 0 && !lockK) || parkedOut;
@@ -8964,6 +9030,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (mine && !raised) { const c = wristCorners(pose).map(point => projector.project(...point, EYE_NEAR)); wornSpots = c.every(Boolean) ? c : null; }
             bodyFlip = armTurn;
           }
+        }
+        // A flip moves the pocket end of the wire. Keep the camera at the
+        // actual lens in world space, even if its owner is outside the frame.
+        if (kite && kiteOut > .12) {
+          const turn = bodyFlip, hold = glassHold;
+          if (turn) kite.pocket = turn(...kite.pocket).slice(0,3);
+          bodyFlip = null;
+          glassHold = false;
+          const fly = kiteFlight(kite);
+          const { at, yaw, pitch, roll, scale } = fly;
+          fly.plug = turnedPoint(KITE_SOCKET,yaw,pitch,roll).map((v,k) => at[k]+scale*v);
+          drawDeviceLine('kite:'+i, kite.pocket, fly, eye, kite.left, floorY);
+          const made = kiteModel(i, fly.open);
+          if (fly.hidden) reflect(made, ...at, yaw, pitch, scale, roll);
+          else draw(made, ...at, yaw, pitch, scale, roll, false);
+          if (ownCamera) wristRange = Math.hypot(...fly.plug.map((v,k) => v-kite.pocket[k]));
+          glassHold = hold;
+          bodyFlip = turn;
         }
         // Keep pose and device updates above even when the skin is hidden.
         // Secondary cameras and transformed draws can see outside this view.
@@ -9599,7 +9683,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const still = now - movedAt > STILL_MS;
       const learning = now - (seatedAt ?? now) < INTRO_MS;
       const campfire=obby?.song==='fire' && (me?.obbyRide || nextFirePad(obby,seat,me)) && obby;
-      const footLines = atBar || barShot ? [] : movementHints(me, input, { still, learning, tried, campfire, equipped:equipped && !me?.paxPull, locked:lockedOn,
+      const footLines = atBar || barShot ? [] : movementHints(me, input, { still, learning, tried, campfire, equipped:equipped && !me?.paxPull, povkite, third, locked:lockedOn,
         touchScheme:touch?.scheme, stickless:!!PROFILES[padLayoutShown()] });
       if (trial && !self?.signedIn && tvMode && input === 'pad' && learning && footLines.length && !debugHold)
         footLines.push('hold [BACK] + [START] title');
@@ -10967,7 +11051,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         : docking ? Math.min(1, lift / DEVICE.bare) : Math.max(0, Math.min(1, (nearZoom - 1) / (top - 1)));
       // 🛸 Behind the body the sights are the drone's own lens: a second zoom, said after the distance and drawn as a thin bar from the cursor (2026-12-13, @jeffrey: "this ads zoom from 3rd person is more of a secondary one / from the drone").
       const second = distance && nearZoom > 1.01 ? Math.max(0, Math.min(1, (nearZoom - 1) / (top - 1))) : 0;
-      const said = distance ? wristDistance(wristRange) + (second ? ' ' + nearZoom.toFixed(1) + 'x' : '') : docking ? 'docking' : nearZoom.toFixed(1) + 'x';
+      const said = distance ? wristDistance(wristRange) + (second ? ' ' + nearZoom.toFixed(1) + 'x' : '') : docking ? (povkite ? 'POVkite' : 'docking') : nearZoom.toFixed(1) + 'x';
       const lensInk = distance ? 0x8fffd4 : docking ? 0xd79aff : 0x00ffff;
       zoomStage = stage;
       const wide = 60 * unit, tall = 3 * unit;

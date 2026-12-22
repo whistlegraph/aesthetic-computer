@@ -51,7 +51,14 @@ try {
   console.log('Wheel up zooms in and wheel down returns to the eye.');
   await page.keyboard.press('Tab');
   await first();
-  console.log('Launch stays in first person through V, wheel and Tab.');
+  console.log('V, zoom and Tab leave the empty wrist alone.');
+  const flyKite=async()=>{
+    await page.mouse.wheel(0,100);
+    await wait(()=>raxDebug().povkite && raxDebug().third && raxDebug().deviceProgress===1);
+    assert.equal(await page.evaluate(()=>raxDebug().wristOpen),false);
+    assert.deepEqual(match.devices,[]);
+  };
+  await flyKite();
   assert.ok(!match.items.has('bowl-wrist'));
   const random=match.random;
   match.random=()=>0;
@@ -68,6 +75,7 @@ try {
   Object.assign(item,{x:p.x,z:p.z,y:0});
   await wait(()=>window.raxDebug().wristEquipped);
   assert.equal(item.wearer,seat);
+  await wait(()=>!raxDebug().third && !raxDebug().povkite && !raxDebug().deviceProgress);
   if(process.env.PAX_CAPTURE) {
     for (const n of [8,18,28]) {
       await page.waitForFunction(n=>(raxDebug().tabFit || 55)>=n,n);
@@ -112,8 +120,12 @@ try {
   await page.keyboard.up('KeyX');
   await first();
   assert.equal(item.wearer,-1);
+  await flyKite();
+  await page.mouse.wheel(0,-100);
+  await wait(()=>!raxDebug().deviceProgress);
+  await first();
   assert.deepEqual(errors,[]);
-  console.log('Pickup enables wrist and drone. X returns to first person.');
+  console.log('Pickup stows the kite and enables the wrist. After X the kite flies again.');
 } finally {
   await browser?.close();
   await app.close();
