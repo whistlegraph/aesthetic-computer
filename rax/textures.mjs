@@ -5,6 +5,8 @@
 //   $code          a KidLisp piece, running: stepped and sent up as it goes
 //   $code:still    a KidLisp piece run a moment and then held (cached)
 //   $code:64       either, at a fixed size (pixels a side) and not by distance
+//   $code:skin     a piece worn by a body: painted over white, so the body's
+//                  ink shows wherever the piece has painted nothing
 //   url:https://…  any picture
 //   fn:name        a picture drawn by a function `register`ed under that name
 //
@@ -46,7 +48,7 @@ export function parseName(name) {
   if (head === 'fn') return { kind: 'fn', ref: options[0] || '', still: false, size: Number(options[1]) || 0 };
   const still = options.includes('still'), size = Number(options.find((o) => /^\d+$/.test(o))) || 0;
   if (head.startsWith('#')) return { kind: 'painting', ref: head.slice(1), still: true, size };
-  if (head.startsWith('$')) return { kind: 'kidlisp', ref: head.slice(1), still, size };
+  if (head.startsWith('$')) return { kind: 'kidlisp', ref: head.slice(1), still, size, ...(options.includes('skin') && { skin: true }) };
   return { kind: 'unknown', ref: head, still: true, size };
 }
 
@@ -188,6 +190,22 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
     return bytes;
   }
 
+  // 🐅 A skin has no holes: a texel under half alpha is cut from its triangle
+  // (lens-host.mjs), and the picture multiplies the ink. So a worn piece goes
+  // up over white, in a buffer of its own (the piece reads its own pixels back).
+  function worn(s, pixels) {
+    if (!s.skin) return pixels;
+    const out = s.coat?.length === pixels.length ? s.coat : (s.coat = new Uint8ClampedArray(pixels.length));
+    for (let i = 0; i < pixels.length; i += 4) {
+      const a = pixels[i + 3], bare = 255 - a;
+      out[i] = (pixels[i] * a) / 255 + bare;
+      out[i + 1] = (pixels[i + 1] * a) / 255 + bare;
+      out[i + 2] = (pixels[i + 2] * a) / 255 + bare;
+      out[i + 3] = 255;
+    }
+    return out;
+  }
+
   async function load(s) {
     s.state = 'loading';
     try {
@@ -293,7 +311,7 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
               s.gpu = null;
             }
           }
-          const pixels = s.runner.step();
+          const pixels = worn(s, s.runner.step());
           totals.steps++; totals.stepMs += now() - begun;
           s.frames++;
           s.dueAt = t + 1000 / hzOf(s);

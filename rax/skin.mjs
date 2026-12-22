@@ -65,6 +65,14 @@ export function objectSkin(frame) {
     } else if (name === 'metal') {
       const mesh = frame.vertices.subarray(start, end);
       skin.set(skinOf(wearAll(mesh, keyOf('fn:metal:64'), .3)), offset);
+    } else if (name[0] === '$') {
+      // 🐅 A running piece (object-language.mjs `wrapsOf`): `:skin` has it painted over the ink, with no holes.
+      const key = keyOf(name + ':skin'), uv = frame.wraps?.get(part);
+      if (uv && !(skin.living ||= []).includes(key)) skin.living.push(key); // (for the view to say how far off they are seen: textures.mjs `hint`)
+      if (uv) for (let i = offset, o = 0; o < uv.length; i += SKIN_FLOATS, o += 6) {
+        skin[i] = key;
+        skin.set(uv.subarray(o, o + 6), i + 1);
+      }
     } else if (end - start === 36) {
       const key = keyOf(name);
       skin.set([key, 0, 0, 1, 0, 1, 1, key, 0, 0, 1, 1, 0, 1], offset);

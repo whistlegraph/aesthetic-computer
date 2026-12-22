@@ -81,6 +81,7 @@ test('names say what makes them', () => {
   assert.deepEqual(parseName('#abc'), { kind: 'painting', ref: 'abc', still: true, size: 0 });
   assert.deepEqual(parseName('$xyz'), { kind: 'kidlisp', ref: 'xyz', still: false, size: 0 });
   assert.deepEqual(parseName('$xyz:still:64'), { kind: 'kidlisp', ref: 'xyz', still: true, size: 64 });
+  assert.deepEqual(parseName('$xyz:skin'), { kind: 'kidlisp', ref: 'xyz', still: false, size: 0, skin: true });
   assert.equal(parseName('url:https://a.b/c.png').ref, 'https://a.b/c.png');
   assert.equal(keyOf('$xyz'), keyOf('$xyz'));
   assert.equal(nameOf(keyOf('#abc')), '#abc');
@@ -142,4 +143,20 @@ test('a failed source is reported, not thrown', async () => {
   await flush();
   t.tick(0);
   assert.match(t.stats().failed[0], /nothing registered/);
+});
+
+test('a worn piece goes up over white with no holes, and its own pixels are left alone', async () => {
+  const pictures = [], own = new Uint8ClampedArray([10, 20, 30, 255, 200, 100, 0, 0, 0, 0, 0, 51, 9, 9, 9, 255]);
+  const t = createTextures({
+    host: { texture: (_layer, p) => (pictures.push(Array.from(p.pixels)), 16) },
+    loaders: { kidlisp: async () => ({ width: 2, height: 2, step: () => own }) },
+    now: () => 0,
+  });
+  t.config.size = 2;
+  const k = keyOf('$coat:skin');
+  t.resolve(k);
+  await flush();
+  t.tick(0);
+  assert.deepEqual(pictures[0], [10, 20, 30, 255, 255, 255, 255, 255, 204, 204, 204, 255, 9, 9, 9, 255]);
+  assert.deepEqual(Array.from(own.subarray(4, 8)), [200, 100, 0, 0]);
 });

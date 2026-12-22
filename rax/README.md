@@ -1714,6 +1714,21 @@ Each applies to following shapes in the same scope until changed or reset
 with `(material plain)`. These are built-in finishes. WebGPU and WebGL 2
 support the mesh highlights and color shifts.
 
+`(material $code)` puts a running KidLisp piece on a body as a living skin.
+One picture covers all the shapes that follow in the scope. Each shape keeps
+its part of the picture when it moves. The piece multiplies the ink, and the
+ink shows where the piece has painted nothing, so set a light ink first.
+Every body that wears the same piece shares one copy of it. Distance sets its
+size and rate. A piece that is not found leaves the plain ink. Goo cannot wear
+a piece. Raxbox shows the plain ink. See [Berz Tiger](examples/tiger.lisp).
+
+An enemy's body can read four states of its creature in `move` and `rotate`:
+`hit` is the seconds since a round landed on it, `hurt` is 1 after it has lost
+half its rounds, `speed` is metres a second and `distance` is the metres it
+has come. `(move 0 0 (* -.3 (max 0 (- 1 (* 5 hit)))) ...)` knocks a body back
+for a fifth of a second. These states change the drawing only. The room's hit
+boxes use the body at rest. A placed object reads every state at rest.
+
 `(patch [segments] ...)` takes sixteen xyz control points in four rows.
 The bicubic Bézier surface uses `2 × segments²` triangles, with 1–8 segments
 per side and a default of 6. See the curved screen in [Hermit](examples/hermit.lisp).

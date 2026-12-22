@@ -145,7 +145,7 @@ try {
   }
 } catch {}
 import { poseObject, objectBoxes, distantBoxes } from './objects.mjs';
-import { OBJECT_FORMAT, sourceFrame, sourceTree, sourceHair, sourceGeometry } from './object-language.mjs';
+import { OBJECT_FORMAT, sourceFrame, sourceTree, sourceHair, sourceGeometry, sourceStates } from './object-language.mjs';
 import { groundContacts, ENEMIES, jawPhase } from './enemies.mjs';
 import { packReticle, reticleRuns } from './reticle.mjs';
 import { AXIS, mapIconSquares, symbolSquares } from './symbols.mjs';
@@ -2597,6 +2597,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     return enemyBodies.get(key);
   };
+  // 🫀 What a body reads of its creature (object-language.mjs BODY_STATES), kept here from one drawing to the next: the room sends where an enemy is and the rounds it has left, and the page works the rest out. null for a body that reads none.
+  const creatures = new Map();
+  function creatureState(id, body, kind, stage, x, z, hp, time) {
+    if (!sourceStates(body).length) return null;
+    let c = creatures.get(id);
+    // (A tape winds the clock back: it starts again from there.)
+    if (!c || time < c.time) creatures.set(id, c = { x, z, hp, stage, time, speed: 0, state: { hit: undefined, hurt: 0, speed: 0, distance: 0 } });
+    const dt = time - c.time, went = Math.hypot(x - c.x, z - c.z), state = c.state;
+    if (dt > 0 && dt < 0.5) { state.distance += went; c.speed += (went / dt - c.speed) * 0.3; state.speed = c.speed; }
+    if (hp < c.hp || stage !== c.stage) c.struck = time;
+    if (c.struck !== undefined) state.hit = time - c.struck;
+    const full = ENEMIES[kind]?.stages?.[stage]?.hp ?? ENEMIES[kind]?.hp ?? 1;
+    state.hurt = hp * 2 <= full ? 1 : 0;
+    Object.assign(c, { x, z, hp, stage, time });
+    if (creatures.size > 256) for (const [key, old] of creatures) if (time - old.time > 5) creatures.delete(key);
+    return state;
+  }
   // ✳️ One of rax's own symbols (symbols.mjs), eight squares a side, its top left at (left, top): each square `cell` across, with the dark of the screen's letters behind it one down and one over.
   const drawSymbol = (rect, name, left, top, cell, color = 0xffffff, shadow = true) => symbolSquares(name, color, (c, r, ink) => {
     if (shadow) rect(left + (c + 1) * cell, top - (r + 2) * cell, 0.000002, cell, cell, INK);
@@ -4084,7 +4101,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // Authored animations reuse a writable vertex buffer. Keep the exact
   // sampled mesh, sharing static geometry across the rolling recording.
   const objectSkins = new WeakMap();
-  function filmSource(shape, time, mesh = sourceFrame(shape, time).vertices) {
+  function filmSource(shape, time, mesh = sourceFrame(shape, time).vertices, far, own = false) {
     let surface = objectSkins.get(shape);
     if (surface === undefined) {
       // Using the current frame keeps the shared animated vertex buffer intact.
@@ -4092,9 +4109,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       objectSkins.set(shape, surface);
     }
     if (surface) setSkin(mesh, surface);
+    // 🐅 A running piece worn as a skin is stepped at the size and rate of the nearest body wearing it.
+    if (surface?.living && far !== undefined) for (const key of surface.living) textures.hint(key, far);
     if (filmActors) {
       let kept = filmModels.get(shape);
-      if (!kept || (shape.animated && kept.time !== time)) {
+      // (`own`: posed by its creature's state, so two of a kind at one moment are not one mesh.)
+      if (!kept || own || (shape.animated && kept.time !== time)) {
         kept = { time, copy: mesh.slice() };
         filmModels.set(shape, kept);
       }
@@ -7085,7 +7105,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (proxyScale === 1) return;
       }
       if (object.geometry.format === OBJECT_FORMAT) {
-        const mesh = filmSource(object.geometry, distance < 22 ? worldTime : Math.floor(worldTime * 12) / 12);
+        const mesh = filmSource(object.geometry, distance < 22 ? worldTime : Math.floor(worldTime * 12) / 12, undefined, distance);
         if (drawModel === drawItem && object.geometry.animated) {
           drawItem(mesh, ox + object.x, oy, oz + object.z, 0, 0, 1, 0, {animated: true});
         } else drawModel(mesh, ox + object.x, oy, oz + object.z);
@@ -8037,8 +8057,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // Authored enemy meshes turn with their shared collision geometry.
       const own = kind ? enemyBody(kind, stage || 0) : null;
       if (own) {
-        const frame = sourceFrame(own, worldTime);
-          drawActor(filmSource(own, worldTime, frame.vertices), hx, hy - (bossBody(kind,stage)?.centerY ?? ENEMIES[kind].centerY ?? 0) * formed, hz, (hyaw * Math.PI) / 180, 0, formed, 0, frame.boxes);
+        const state = creatureState(id, own, kind, stage || 0, hx, hz, hp, worldTime);
+        const frame = sourceFrame(own, worldTime, true, undefined, state);
+          drawActor(filmSource(own, worldTime, frame.vertices, Math.hypot(hx - eye.x, hy - eye.y, hz - eye.z), !!state), hx, hy - (bossBody(kind,stage)?.centerY ?? ENEMIES[kind].centerY ?? 0) * formed, hz, (hyaw * Math.PI) / 180, 0, formed, 0, frame.boxes);
         projector.ringed=false;
         continue;
       }

@@ -4,6 +4,16 @@ export const OBJECT_FORMAT = 'oskiewar-object-v1';
 const cache = new Map();
 const identity = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1];
 const FADE = 1000; // an ink's red at or over this names a fade (admit `fade`), never a colour
+// 🫀 What a body may read of the creature wearing it, besides the clock, and
+// the range each can take (for the bounds). The room knows none of these: its
+// hit boxes are the body's with every one at rest, so they change how a
+// creature looks and never where it can be hit.
+//   hit       seconds since a round last landed on it (large when none has)
+//   hurt      1 once it has lost half its rounds, else 0
+//   speed     metres a second over the ground
+//   distance  metres it has come, for a stride that keeps to the ground
+export const BODY_STATES = Object.freeze({ hit: [0, Infinity], hurt: [0, 1], speed: [0, 40], distance: [0, Infinity] });
+const STATE_NAMES = Object.keys(BODY_STATES);
 const colors = {
   white: [255, 255, 255],
   black: [0, 0, 0],
@@ -233,7 +243,7 @@ function admit(source, lenient = false) {
   }
   if (depth) fail('Finish the open parentheses');
   // Surface pragmas keep the geometry readable by earlier object viewers.
-  const program = read(source.replace(/^\s*;\s*#surface\s+(metal|plain|gloss|iridescent|emissive|#[A-Za-z0-9]{2,16})\s*$/gm, '(material $1)')),
+  const program = read(source.replace(/^\s*;\s*#surface\s+(metal|plain|gloss|iridescent|emissive|[#$][A-Za-z0-9]{2,16})\s*$/gm, '(material $1)')),
     boxes = [];
   let count = 0,
     work = 0,
@@ -266,6 +276,7 @@ function admit(source, lenient = false) {
     beat: { code: 'beat', range: [-Infinity, Infinity] },
     pi: { code: Math.PI, range: [Math.PI, Math.PI] },
     tau: { code: 2 * Math.PI, range: [2 * Math.PI, 2 * Math.PI] },
+    ...Object.fromEntries(STATE_NAMES.map((name) => [name, { code: name, range: BODY_STATES[name] }])),
   };
   function include(placed) {
     if (placed.some((r) => !finite(r))) fail('Expression is not finite');
@@ -316,14 +327,14 @@ function admit(source, lenient = false) {
       }
       if (op === 'material') {
         const [name] = args;
-        if (args.length !== 1 || typeof name !== 'string' || !/^(plain|metal|gloss|iridescent|emissive|#[a-zA-Z0-9]{2,16})$/.test(name))
-          fail('Use plain, metal, gloss, iridescent, emissive or a #painting for a surface');
+        if (args.length !== 1 || typeof name !== 'string' || !/^(plain|metal|gloss|iridescent|emissive|[#$][a-zA-Z0-9]{2,16})$/.test(name))
+          fail('Use plain, metal, gloss, iridescent, emissive, a #painting or a $piece for a surface');
         material = local[SURFACE] = name === 'plain' ? null : name;
         continue;
       }
       if (op === 'goo') {
         if (volumes.length >= 4) fail('Use at most 4 goo volumes');
-        if (fur || material === 'metal' || material?.startsWith('#'))
+        if (fur || material === 'metal' || /^[#$]/.test(material))
           fail('Goo takes plain, gloss, iridescent or emissive ink without fur');
         const blend = expression(args[0], local).range;
         if (!exact(blend) || blend[0] < .005 || blend[0] > 2)
@@ -616,7 +627,9 @@ function admit(source, lenient = false) {
   }
   const plan = body(program, env);
   if (!count) fail('Object needs at least one shape');
-  return { plan, boxes, animated, extent, tree: nodes, tones, furs, fades, materials, volumes, balls };
+  // (A `let` of the same name is inlined, so a state's name left in the plan is the state.)
+  const text = JSON.stringify(plan), states = STATE_NAMES.filter((name) => text.includes(`"${name}"`));
+  return { plan, boxes, animated, extent, tree: nodes, tones, furs, fades, materials, volumes, balls, states };
 }
 function boundsOf(points) {
   return [0, 1, 2].map((i) => {
@@ -683,6 +696,40 @@ function sketchData(sketch, fades = []) {
     i += 13 + n * 3;
   }
   return { triangles: faded(triangles, fades), bounds: boundsOf(all) };
+}
+// 🐅 A running piece worn as a skin (`(material $code)`): where on its picture
+// each corner lies, u, v a corner and six numbers a triangle, by part. The
+// picture is laid over a cube round everything that wears it, as the object
+// stands at rest, and each face takes the side of the cube it faces most. So
+// one pattern runs across a body's parts, and a part that moves takes its
+// patch of the picture with it.
+function wrapsOf({ vertices: v, ranges }, materials) {
+  const runs = new Map();
+  for (const [part, name] of materials) if (name[0] === '$' && ranges[part])
+    (runs.get(name) || runs.set(name, []).get(name)).push(part);
+  if (!runs.size) return null;
+  const wraps = new Map();
+  for (const parts of runs.values()) {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const part of parts) for (let i = ranges[part][0]; i < ranges[part][1]; i += 6)
+      for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], v[i + k]); hi[k] = Math.max(hi[k], v[i + k]); }
+    const side = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-6);
+    for (const part of parts) {
+      const [start, end] = ranges[part], uv = new Float32Array((end - start) / 3);
+      for (let i = start, o = 0; i < end; i += 18) {
+        const ux = v[i + 6] - v[i], uy = v[i + 7] - v[i + 1], uz = v[i + 8] - v[i + 2],
+          wx = v[i + 12] - v[i], wy = v[i + 13] - v[i + 1], wz = v[i + 14] - v[i + 2];
+        const nx = Math.abs(uy * wz - uz * wy), ny = Math.abs(uz * wx - ux * wz), nz = Math.abs(ux * wy - uy * wx);
+        const [a, b] = nx >= ny && nx >= nz ? [2, 1] : ny >= nz ? [0, 2] : [0, 1];
+        for (let c = i; c < i + 18; c += 6) {
+          uv[o++] = .5 + (v[c + a] - (lo[a] + hi[a]) / 2) / side;
+          uv[o++] = .5 - (v[c + b] - (lo[b] + hi[b]) / 2) / side;
+        }
+      }
+      wraps.set(part, uv);
+    }
+  }
+  return wraps;
 }
 function compiled(source) {
   if (cache.has(source)) {
@@ -811,15 +858,26 @@ function compiled(source) {
     sketch: (id, m, at) => emit(sketches[id], m, at),
     face: () => fail('Object must use retained parts'),
   };
-  const frame = (time = 0, draw = true, light) => {
+  // (`state`: the creature's, by BODY_STATES' names. One left out is at rest, as the compiler has it.)
+  const inputs = { time: 0 };
+  const posed = (state) => {
+    let moved = false;
+    for (const name of accepted.states) {
+      const value = state?.[name];
+      if (inputs[name] !== value) { inputs[name] = value; moved = true; }
+    }
+    return moved;
+  };
+  const frame = (time = 0, draw = true, light, state) => {
     time = accepted.animated ? time : 0;
-    if (time !== sampleTime || light !== lighting || (draw && !rendered)) {
+    if (posed(state) || time !== sampleTime || light !== lighting || (draw && !rendered)) {
       lighting = light;
       length = 0;
       boxes = [];
       ranges = [];
       render = draw;
-      run({ time }, identity, out);
+      inputs.time = time;
+      run(inputs, identity, out);
       sampleTime = time;
       rendered = draw;
     }
@@ -827,9 +885,10 @@ function compiled(source) {
     // Same lifetime as the animated vertex buffer. The WebGPU projector
     // consumes these fields instead of projecting the indicated orb ranges.
     if (draw && accepted.volumes.length) made.volumes = accepted.volumes;
-    return { vertices: made, boxes, ranges, materials: accepted.materials };
+    return { vertices: made, boxes, ranges, materials: accepted.materials, wraps };
   };
-  frame(0); // Reject excessive triangles before publication.
+  let wraps = null;
+  wraps = wrapsOf(frame(0), accepted.materials); // (frame(0) also rejects excessive triangles before publication.)
   const result = {
     ...accepted,
     frame,
@@ -1023,9 +1082,11 @@ export function sourceGeometry(raw) {
     animated: p.animated,
   };
 }
-export function sourceFrame(shape, time = 0, draw = true, light) {
-  return compiled(shape.source).frame(time, draw, light);
+export function sourceFrame(shape, time = 0, draw = true, light, state) {
+  return compiled(shape.source).frame(time, draw, light, state);
 }
+// Which of BODY_STATES a body reads: none for most, and then nobody need keep them.
+export const sourceStates = (shape) => shape?.format === OBJECT_FORMAT ? compiled(shape.source).states : [];
 export function parseSource(text) {
   const source = String(text)
     .trim()

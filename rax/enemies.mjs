@@ -230,8 +230,10 @@ const BEETLE = `; Horn Beetle
   (ink 255 190 60)
   (orb -.2 .16 .53 .07 6)
   (orb .2 .16 .53 .07 6))`;
+// 🫀 The idol is knocked back by every round that lands and is back in a fifth of a second (`hit`: object-language.mjs BODY_STATES). The page draws it; the room's hit boxes stay where it is.
+const RECOIL = '(* -.3 (max 0 (- 1 (* 5 hit))))';
 const IDOL_WHOLE = `; Moss Idol
-(move 0 (* .08 (sin (* time 2))) 0
+(move 0 (* .08 (sin (* time 2))) ${RECOIL}
   (ink 124 122 104)
   (slab -1.1 -1.2 -.9 1.1 1.0 .9)
   (ink 146 144 122)
@@ -254,7 +256,7 @@ const IDOL_WHOLE = `; Moss Idol
   (slab -.1 -.8 .92 .1 -.68 .99)
   (slab .42 -.8 .92 .6 -.68 .99))`;
 const IDOL_CRACKED = `; Moss Idol cracked
-(move 0 (* .1 (sin (* time 5))) 0
+(move 0 (* .1 (sin (* time 5))) ${RECOIL}
   (ink 112 110 94)
   (slab -.9 -1.0 -.75 .9 .8 .75)
   (ink 134 132 112)
@@ -271,7 +273,7 @@ const IDOL_CRACKED = `; Moss Idol cracked
   (ink 222 216 190)
   (slab -.5 -.68 .76 -.34 -.56 .82))`;
 const IDOL_HEART = `; Moss Idol heart
-(move 0 (* .06 (sin (* time 11))) 0
+(move 0 (* .06 (sin (* time 11))) ${RECOIL}
   (ink 60 220 120)
   (orb 0 0 0 .6 8)
   (ink 210 255 190)

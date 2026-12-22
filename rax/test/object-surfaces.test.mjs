@@ -139,3 +139,81 @@ test('a studio light or finish override leaves the default object intact', () =>
   assert.notDeepEqual(side,before);
   assert.deepEqual(sourceFrame(shape).vertices,before);
 });
+
+test('a running piece is worn across every part as one picture, and moves with its part', async () => {
+  const { keyOf } = await import('../texture-keys.mjs');
+  const shape = parseSource(`(material $roz)
+    (slab -1 0 0 0 1 .2)
+    (rotate y (sin time) (slab 0 0 0 1 1 .2))
+    (material plain) ${orb}`);
+  const f = sourceFrame(shape, 0), skin = objectSkin(f), key = keyOf('$roz:skin');
+  assert.deepEqual(skin.living, [key]);
+  const tris = (part) => {
+    const [start, end] = f.ranges[part], out = [];
+    for (let i = start / 18 * SKIN_FLOATS; i < end / 18 * SKIN_FLOATS; i += SKIN_FLOATS) out.push(Array.from(skin.subarray(i, i + SKIN_FLOATS)));
+    return out;
+  };
+  for (const part of [0, 1]) for (const [k, ...uv] of tris(part)) {
+    assert.equal(k, key);
+    assert.ok(uv.every((n) => n >= 0 && n <= 1));
+  }
+  assert.ok(tris(2).every(([k]) => k === -1), 'plain parts wear nothing');
+  // The cube is 2 m a side round both slabs: on their fronts the left takes
+  // the picture's left half and the right its right, upright.
+  const front = (part) => {
+    const [start] = f.ranges[part], us = [], vs = [];
+    for (const [n, [, ...uv]] of tris(part).entries()) {
+      const o = start + n * 18, flat = [0, 6, 12].every((c) => f.vertices[o + c + 2] === 0);
+      if (flat) for (let i = 0; i < 6; i += 2) { us.push(uv[i]); vs.push(uv[i + 1]); }
+    }
+    return [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)].map((n) => Math.round(n * 1000) / 1000);
+  };
+  assert.deepEqual(front(0), [0, .5, .25, .75]);
+  assert.deepEqual(front(1), [.5, 1, .25, .75]);
+  // A turned part keeps the patch it was given at rest.
+  assert.deepEqual(objectSkin(sourceFrame(shape, 1)), skin);
+  // It reaches the projector as a layer, as a painting's does.
+  const { scene, p } = setup();
+  p.textures = (k) => k === key ? 7 : -1;
+  setSkin(f.vertices, skin);
+  p.draw(f.vertices);
+  assert.ok(Array.from({ length: scene.triangleCount }, (_, i) => scene.uvs[i * 12 + 3]).includes(7));
+});
+
+test('a piece is admitted on any shape and by pragma, and never in goo', async () => {
+  assert.equal(model('; #surface $roz\n' + orb).materials.get(0), '$roz');
+  assert.equal(model('(material $39i) (capsule 0 1 0 0 2 0 .3 6)').wraps.size, 1);
+  assert.equal(model(orb).wraps, null);
+  assert.throws(() => model('(material $r)' + orb), /\$piece/);
+  assert.throws(() => model('(material $roz) (goo .3 ' + orb + ')'), /Goo takes/);
+  // The example cat: its coat, legs and tail wear the piece, its eyes and nose do not.
+  const source = await readFile(new URL('../examples/tiger.lisp', import.meta.url), 'utf8');
+  const tiger = model(source);
+  assert.equal(tiger.boxes.length, 13);
+  assert.equal(tiger.wraps.size, 10);
+  assert.equal(parseSource(source).animated, true);
+});
+
+test('a body reads its creature and the hit boxes stay at rest', async () => {
+  const { sourceStates } = await import('../object-language.mjs');
+  const { bossBody, bossCollider } = await import('../boss-shape.mjs');
+  const shape = parseSource(`(ink red)
+    (move 0 0 (* -.25 (max 0 (- 1 (* 6 hit)))) (slab -1 0 -1 1 2 1))
+    (move 0 (+ 1 hurt) 0 (rotate x (* .4 (sin (* 3 distance))) (slab -.1 0 -.1 .1 1 .1)))`);
+  assert.deepEqual(sourceStates(shape), ['hit', 'hurt', 'distance']);
+  const at = (state) => sourceFrame(shape, 0, true, undefined, state).boxes.map((b) => [b.y, b.z]);
+  assert.deepEqual(at()[0], [1, 0]);
+  assert.deepEqual(at({ hit: 0 })[0], [1, -.25]);
+  assert.deepEqual(at({ hit: 9, hurt: 1 }), [[1, 0], [2.5, 0]]);
+  assert.deepEqual(at()[1], [1.5, 0], 'a state left out is at rest again');
+  // A name bound in the source is the source's own.
+  assert.deepEqual(sourceStates(parseSource('(let speed 3) (move speed 0 0 (slab 0 0 0 1 1 1))')), []);
+  assert.deepEqual(sourceStates(parseSource(orb)), []);
+  // The Moss Idol is knocked back on the page and not in the room.
+  const idol = bossBody('moss-idol', 0), head = { kind: 'moss-idol', stage: 0, x: 0, y: 0, z: 0 };
+  assert.deepEqual(sourceStates(idol.shape), ['hit']);
+  const rest = bossCollider(head, 0).box.zMin;
+  const back = Math.min(...sourceFrame(idol.shape, 0, true, undefined, { hit: 0 }).boxes.map((b) => b.z - b.d / 2));
+  assert.equal(Math.round((rest - back) * 1000), 300);
+  assert.equal(bossCollider(head, 0).box.zMin, rest);
+});
