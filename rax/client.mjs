@@ -2195,7 +2195,7 @@ if (globalThis.navigator?.locks?.request && !ff1Player && new URLSearchParams(lo
   for (const type of ['focus', 'pointerdown', 'keydown']) addEventListener(type, () => holdSound(true), true);
 }
 // 🗣️ The game's calls, spoken in @jeffrey's own voice (voice.mjs): each goal is said once as it comes up, on the beat of the room's clock, and the last five seconds before a bell are counted on their seconds.
-// 🔇 No spoken lines (2026-11-29, @jeffrey: "can we remove the jeffrey utterances … altogether other than the scream"): the voice is a quiet one with the same calls, so the goal is shown and nothing is said, and no caller's picture comes up. The fall's scream is sfx.mjs's own and stays. (createVoice, voice.mjs, is there to put back.)
+// 🔇 No spoken lines (2026-11-29, @jeffrey: "can we remove the jeffrey utterances … altogether other than the scream"): the voice is a quiet one with the same calls, so the goal is shown and nothing is said, and no caller's picture comes up. (createVoice, voice.mjs, is there to put back.)
 const voice = { goal: (goal) => goal, say() {}, saying: () => null, drop() {}, warm: async () => {}, has: () => false, load: async () => null };
 const notepatScreen = createNotepatScreen({
   at: kioskPlan('lobby').find(p => p.id === 'yard-notepat'), sfx,
@@ -5345,7 +5345,7 @@ function connect(adopt = null) {
         if (event.seat === seat) { face.hurtAt = performance.now(); face.hurtSide = 0; }
       }
       if (event.type === 'throw') sfx.toss();
-      if (event.type === 'hit') sfx.hit(event.seat === seat);
+      if (event.type === 'hit') soundHit(event, data.events);
       const splash=event.type==='blast' && event.rocket?.hits.some(h=>h.seat===seat && !h.ko);
       if (((event.type==='hit' && event.seat===seat) || splash) && player) {
         face.hurtAt = performance.now();
@@ -5369,14 +5369,14 @@ function connect(adopt = null) {
       if (event.type === 'cancel') sfx.ricochet(1.5);
       if (event.type === 'headshot') sfx.headshot();
       if (event.type === 'headshot' && event.attacker === seat && seat >= 0) kick.headshot(); // 🫨 one you made
-      // 🏙️ Instagib: a body comes apart (view.mjs 'gib'); 🚁 a drone shot down is set back at its perch.
-      if (event.type === 'gib') soundGib(event, event.seat === seat ? null : event.at);
-      // 🪞 The glass by the mat breaks (glass.mjs): its ring; and a body that went through it screams, a second and a half of it.
+      // Other bodies already sound through goreEvents when they come apart.
+      if (event.type === 'gib' && event.fell) sfx.streetHit(event.seat === seat ? null : event.at, event.impactSpeed);
+      // The glass rings and a falling note follows the body through.
       if (event.type === 'glass') {
         sfx.ricochet(1.6, event.at);
         if (event.by != null) {
           const key = 'glass-' + event.id, at = event.by === seat ? null : event.at;
-          if (!sfx.fallScream(.2, key, at, 22)) sfx.scream(0, .2);
+          sfx.fallScream(.2, key, at, 22);
           setTimeout(() => sfx.stopScream(key), 1500);
         }
       }
@@ -8176,7 +8176,7 @@ function replaySounds(again) {
     else if (e.type === 'nade') sfx.nade(e.effect, view.wristSpeaker());
     else if (e.type === 'balloonpop') sfx.balloonPop(view.wristSpeaker());
     else if (e.type === 'practiceHit') sfx.hit(false);
-    else if (e.type === 'hit') sfx.hit(e.seat === seat);
+    else if (e.type === 'hit') soundHit(e, replayHeard.events, replayHeard.index);
     else if (e.type === 'frag') {
       if (e.cloudFall) sfx.cloudFall(view.wristSpeaker());
       else sfx.frag(e.attacker === seat);
@@ -8185,7 +8185,10 @@ function replaySounds(again) {
     else if (e.type === 'soldierHit') sfx.creatureDink({...e,target:'soldier:'+e.soldier,material:'iron'},view.wristSpeaker());
     else if (e.type === 'bosshit' && e.hp > 0) sfx.creatureDink(e, view.wristSpeaker());
     else if (e.type === 'ricochet') sfx.ricochet(1, view.wristSpeaker());
-    else if (e.type === 'gib') soundGib(e, view.wristSpeaker());
+    else if (e.type === 'gib') {
+      if (e.fell) sfx.streetHit(view.wristSpeaker(), e.impactSpeed);
+      else sfx.gibBurst(view.wristSpeaker(), e.kind === 'blast' ? 1.5 : .8);
+    }
     else if (e.type==='blast' && e.rocket) sfx.rocketBlast(view.wristSpeaker());
     else if (e.type === 'blast' || e.type === 'bossdown') sfx.blast();
     else if (e.type === 'headpop') sfx.gibBurst(view.wristSpeaker(), 1);
@@ -8217,9 +8220,13 @@ function hitDing(events, me) {
   }
   if (most) sfx.hitDing(most.dmg, !!most.kill);
 }
-function soundGib(event, at) {
-  if (event.fell) sfx.streetHit(at, event.impactSpeed);
-  else sfx.blast();
+// A fatal hit already has a death cue. Both event lists are in tick order.
+function soundHit(event, events, start = 0) {
+  for (let i = start; i < events.length && events[i].tick <= event.tick; i++) {
+    const e = events[i];
+    if (e.tick === event.tick && e.type === 'frag' && e.seat === event.seat) return;
+  }
+  sfx.hit(event.seat === seat);
 }
 const downed = () => seat >= 0 && player?.alive === false && !player.midlife && !!snapshot?.heads;
 // 🔥 More than one ended by one shot, in the upper-left status line (match.mjs streak): two is a double kill, and on.
@@ -8229,7 +8236,6 @@ let turnHeld = 0; // 🎯 seconds the look stick has been hard across (the turn 
 const BILLBOARD_RES = { north: 64, west: 96 }; // 🪧 (ninety-six squares across its thirty-two metres, a third of a metre each. A hundred and sixty read finer but every square is two triangles turned in JavaScript each frame it is in view: 28,800 of them took the frame rate to fifteen. The finer picture wants the billboard as one texture: not yet.)
 let billboardCodes = [], billboardShown = -1; // 🪧 the pieces it turns through, and which is up
 let billboardAsked = false;
-let screamStep = -1; // 😱 the last sixteenth a falling body's scream sounded on
 let titleBumpAt = -Infinity, gardenReleasing = false, changingGame = 0;
 let startProgress = 0, holdMeter = null, holdStep = -1, throwHint = null;
 // 🧱 The build prompt, from the keys (G): for a thing of yours that is aimed at, or for a new one.
@@ -9394,11 +9400,8 @@ function step(now, xr) {
   const fallSlab = platformSlab();
   const fallsHere = fallSlab?.ship || (!isBowl(room) && (room === DIVE_ROOM || fallSlab));
   const depth = seat >= 0 && fallsHere ? fallDepth(player, TOWER_DROP, fallSlab?.ship) : null;
-  if (depth !== null) {
-    const sixteenth = Math.floor(beatAt(roomUTC()) * 4);
-    // (A real scream, held and sliding down in pitch the whole way: sfx.mjs fallScream. Until it has come over the wire, the notes.)
-    if (!sfx.fallScream(depth, 'own', null, -player.vy, !!player.swimming) && sixteenth !== screamStep) { screamStep = sixteenth; sfx.scream(sixteenth, depth); }
-  } else if (!sfx.waterCry('own', player)) { screamStep = -1; sfx.fallScream(null); }
+  if (depth !== null) sfx.fallScream(depth, 'own', null, -player.vy, !!player.swimming);
+  else if (!sfx.waterCry('own', player)) sfx.fallScream(null);
   const swim = seat >= 0 && player?.midlife;
   if (!swim) swimChimed = false;
   if (swim?.phase === 'sink' && swim.elapsed >= swimWarning && !swimChimed) {
@@ -10681,12 +10684,12 @@ function step(now, xr) {
     const matStroke = movingBody.trampolineBeat?.phase;
     if (continuous && !movingBody.fireHop && matStroke !== 'rise' && !prev.wetFeet && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike)
       sfx.hop(null,prev.pad);
-    if (continuous && matStroke !== 'compress' && !wetFeet && prev.aloftAt != null && !aloft && movingBody.onGround && !movingBody.obbyRide && performance.now() - prev.aloftAt > 180 && prev.vy < -1.5) sfx.land(clamp(-prev.vy / 14, 0, 1));
+    if (continuous && !prev.skyDrop && matStroke !== 'compress' && !wetFeet && prev.aloftAt != null && !aloft && movingBody.onGround && !movingBody.obbyRide && performance.now() - prev.aloftAt > 180 && prev.vy < -1.5) sfx.land(clamp(-prev.vy / 14, 0, 1));
     // 🦋 A flap is a whoosh; gliding, the wings flutter for as long as it lasts (wings.mjs).
     if (continuous && (movingBody.flaps || 0) > (prev.flaps || 0)) sfx.flap(movingBody.flaps);
     const flutterNow = seat >= 0 ? flutterLevel(movingBody) : 0; // (🎚️ as loud as the flutter's envelope pushes, over the glide's own hum)
     sfx.flutter(seat >= 0 && (!!movingBody.glide || flutterNow > 0), flutterNow);
-    lastMotionLook = { room, seat, wetFeet, life: movingBody.life, pad: movingBody.obbyRide?.[0],
+    lastMotionLook = { room, seat, wetFeet, life: movingBody.life, pad: movingBody.obbyRide?.[0], skyDrop: roofUnder?.ship && movingBody.skyEntry,
       flaps: movingBody.flaps || 0, yaw, pitch, vy: movingBody.vy || 0, aloftAt: aloft ? (continuous && prev.aloftAt != null ? prev.aloftAt : performance.now()) : null };
   } else if (lastMotionLook) {
     lastMotionLook = null;

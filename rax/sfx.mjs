@@ -12,7 +12,7 @@ import { WALK } from './bowl-walk.mjs';
 import { stoneMidi } from './stone-song.mjs';
 import { shower } from './meteors.mjs';
 import { SHIP_SEA, APPROACH, breaker, DRAIN_AT, WASH_END, drainStrength, drainSurface, DRAIN_RADIUS, incomingWave, oilWave, poolBeat } from './bowl-ship.mjs';
-import { seaDub, SINK_BPM } from './gait.mjs';
+import { seaDub, SINK_BPM, DROWNING_BPM } from './gait.mjs';
 import { CFG, sinkPhase, slabEdge } from './world.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { bodyForm, emitter, returnMotion } from './sea-return.mjs';
@@ -32,11 +32,11 @@ const GORE_VOICES = 14; // 🩸 gore's sounds at once, at most (goreOut)
 const SCALE = [0, 2, 4, 7, 9];
 const note = (step, root = 392) =>
   root * 2 ** ((SCALE[((step % 5) + 5) % 5] + 12 * Math.floor(step / 5)) / 12);
+const RETURN_NOTES = [220, 330, 440];
 
 // 💥 The world's own physics of what breaks, lands and goes off (smash.mjs), voiced as it happens
-// (smash-sfx.mjs): a blast is its shock as a microphone takes it, a shot is a gram of the same, a piece of
-// a body is flesh slapping or bone knocking at its own size. Fetched apart from the rest, so a page that
-// cannot have it (an older server) plays on with the sounds below and nothing more.
+// (smash-sfx.mjs): a blast is its shock as a microphone takes it, a shot is a gram of the same.
+// A page on an older server can still play the sounds below without it.
 let Smash = null;
 import { speakFromWrist, scratchGreeting, singWristLines, singNotch, NOTCHES, SONGS } from './drone-sfx.mjs';
 import { PHONES } from './phones.mjs';
@@ -422,6 +422,10 @@ export class Sfx {
         this.mix = a.createGain();
         this.mix.gain.value = 0;
         this.wetFilter = a.createBiquadFilter();
+        // Switching from stereo splashes to the mono hum resets the filter
+        // and clicks. Keep both channels warm throughout the dive.
+        this.wetFilter.channelCount = 2;
+        this.wetFilter.channelCountMode = 'explicit';
         this.wetFilter.type = 'lowpass';
         this.wetFilter.frequency.value = 760;
         this.wetFilter.Q.value = 0.55;
@@ -463,7 +467,6 @@ export class Sfx {
         const water = this.waterSynth ??= new WaterSynth();
         water.warm();
       }
-      this.loadScream();
       if (this.audio.state !== 'running') return this.audio.resume().catch(() => {});
     } catch {
       this.health.state ||= 'starting';
@@ -834,12 +837,6 @@ export class Sfx {
     v.o.frequency.setTargetAtTime(330 * 2 ** travel, t, 0.02);
     v.g.gain.setTargetAtTime(armed && pressure >= 0.03 ? (0.006 + 0.02 * travel) * MASTER : 0, t, 0.03);
   }
-  // 😱 A fall's scream: a real one (scream.mp3, four seconds of it, made for this), held for as long as the body falls and bent in pitch as it goes: a little high at the edge, sliding down as the street comes up (`depth` 0 at the roof, 1 at the street), a shake on it; cut short when the fall ends. `depth` null: not falling. True while the real scream is sounding: until it has been fetched the notes below stand in.
-  loadScream() {
-    if (this.screamAsked || !this.audio) return;
-    this.screamAsked = true;
-    fetch(new URL('./scream.mp3', import.meta.url)).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => b && this.audio.decodeAudioData(b)).then((buffer) => { this.screamBuffer = buffer || null; }).catch(() => {});
-  }
   // Oskiewar's park tuned the monowheel to the music every eight beats.
   wheelMotor(board, grounded, beat = 0) {
     const a = this.audio, speed = Math.abs(board?.speed || 0);
@@ -961,12 +958,13 @@ export class Sfx {
     if (!voice) return;
     this.screams.delete(key);
     const { src, gain } = voice, t = this.audio.currentTime;
-    holdGain(gain.gain, t);
-    const end = t + (release ?? (voice.tones ? .32 : .05));
-    gain.gain.linearRampToValueAtTime(0, end);
-    if (voice.spark) {
-      holdGain(voice.spark.gain, t);
-      voice.spark.gain.linearRampToValueAtTime(0, end);
+    const fade = release ?? (voice.tones ? .32 : .09), end = t + fade;
+    // A linear ramp after cancelling an active target can jump straight
+    // to zero in Chromium. Follow it with another target at the handoff.
+    for (const node of [gain, voice.spark]) {
+      if (!node) continue;
+      holdGain(node.gain, t);
+      node.gain.setTargetAtTime(0, t, fade / 7);
     }
     for (const source of voice.tones || [src]) source.stop(end);
     voice.air?.stop(end);
@@ -985,16 +983,16 @@ export class Sfx {
     this.screams ||= new Map();
     let voice = this.screams.get(key);
     if (!voice?.tones) {
-      this.stopScream(key, .34);
+      this.stopScream(key, .18);
       const a = this.audio, t = a.currentTime;
       const gain = a.createGain(), out = this.positionedOutput(at, 8);
       gain.gain.setValueAtTime(0, t);
-      gain.gain.linearRampToValueAtTime(.105 * MASTER, t + .38);
-      gain.gain.setTargetAtTime(.073 * MASTER, t + .48, .52);
+      gain.gain.linearRampToValueAtTime(.034 * MASTER, t + .28);
+      gain.gain.setTargetAtTime(.023 * MASTER, t + .34, .46);
       gain.connect(out);
       const throat = a.createGain();
       throat.connect(gain);
-      const tones = [1, .52, .23].map((level, i) => {
+      const tones = [1, .34, .14].map((level, i) => {
         const o = a.createOscillator(), partial = a.createGain();
         o.frequency.setValueAtTime(147 * (i+1), t);
         o.frequency.exponentialRampToValueAtTime(110 * (i+1), t + .55);
@@ -1009,7 +1007,7 @@ export class Sfx {
       band.type = 'bandpass';
       band.Q.value = .78;
       band.frequency.value = 460;
-      breath.gain.value = .28;
+      breath.gain.value = .08;
       air.connect(band).connect(breath).connect(gain);
       air.start(t, Math.random());
       tones[0].onended = () => {
@@ -1023,19 +1021,17 @@ export class Sfx {
     }
     const { pull, rush } = returnMotion(sunk, altitude);
     const t = this.audio.currentTime;
-    // Draw in to a muffled breath, then open up the air as the field
-    // widens. Bend the same three partials down to the boom's octave.
+    // Leave space for the last bubbles and the ring warning. A little
+    // filtered air follows the stones as the hum drops by an octave.
     const landing = altitude == null ? 0 : 1-rush;
-    // Sweep the air up once more just above the paving, into the boom.
     const sweep = altitude == null ? 0 : Math.max(0, 1-Math.abs(altitude-4)/4);
-    voice.band.frequency.setTargetAtTime(520 - 170*pull + 2600*rush + 470*landing + 1900*sweep, t, .045);
-    voice.breath.gain.setTargetAtTime(.38 + .7*pull + 2.25*rush + 1.25*landing + 1.05*sweep, t, .04);
-    voice.throat.gain.setTargetAtTime(1 - .64*rush - .50*landing, t, .09);
+    voice.band.frequency.setTargetAtTime(460 - 140*pull + 520*rush + 420*sweep, t, .075);
+    voice.breath.gain.setTargetAtTime(.08 + .05*pull + .16*rush + .12*sweep, t, .08);
+    voice.throat.gain.setTargetAtTime(1 - .25*pull - .48*rush - .3*landing, t, .12);
     if (altitude != null) for (const tone of voice.tones) {
       tone.detune.setTargetAtTime(-1200*landing, t, .075);
     }
-    // Send a little of the existing overtone and air to the moving
-    // filament. The fundamental stays centred through the handoff.
+    // Only the upper sine travels with the bright tip.
     if (falling) {
       const form = bodyForm(altitude), tip = emitter(falling, form);
       if (!voice.spark && form < 1 && validPoint(tip)) {
@@ -1043,11 +1039,10 @@ export class Sfx {
         voice.spark.gain.value = 0;
         voice.source = this.positionedOutput(tip, 2);
         voice.tones[2].connect(voice.spark);
-        voice.band.connect(voice.spark);
         voice.spark.connect(voice.source);
       }
       if (voice.spark) {
-        voice.spark.gain.setTargetAtTime(.022 * MASTER * Math.sin(Math.PI*form)**2, t, .035);
+        voice.spark.gain.setTargetAtTime(.005 * MASTER * Math.sin(Math.PI*form)**2, t, .045);
         if (voice.source.positionX && validPoint(tip)) {
           this.spatial.focus(voice.source, this.spatial.distance(tip));
           for (const axis of ['x','y','z'])
@@ -1062,12 +1057,11 @@ export class Sfx {
     return true;
   }
   landingBoom(place) {
-    // The impact bends below the hum. Its harmonics hang in the spire.
-    this.noise(.16, { place, volume:.045, from:2400, to:100 });
-    this.voice(145, .32, { place, type:'sine', volume:.14, slide:.29 });
-    for (const [i, hz] of [55,110,165,330].entries()) {
-      this.voice(hz, 1.65 + i*.15, { place, type:'sine', volume:.095/(1+i), at:.024 + i*.012 });
-    }
+    // A soft bounce, then the flatline notes in reverse.
+    this.voice(128, .32, {place, type:'sine', volume:.034, slide:.62, sweep:.13, attack:.024});
+    for (const [i, hz] of RETURN_NOTES.entries())
+      this.voice(hz*.93, .55 + i*.13, {place, type:'sine', volume:.023 - i*.003,
+        at:.035 + i*.105, attack:.036, slide:1/.93, sweep:.055});
   }
   // One centered strike with a bright attack and a softer, longer fundamental.
   releaseDing() {
@@ -1167,19 +1161,10 @@ export class Sfx {
   }
   midlifeChime() {
     if (!this.ready) return;
-    const a = this.audio, bus = this.environmentOutput();
-    // A short mechanical double strike and the longer brass overtone.
-    for (const [delay,hz,level,tail] of [[0,380,.09,.06],[.02,760,.045,.08],[.125,1245,.1,.55],[.125,1867,.04,.35]]) {
-      const note = a.createOscillator(), env = a.createGain(), t = a.currentTime+delay;
-      note.frequency.value = hz;
-      env.gain.setValueAtTime(0,t);
-      env.gain.linearRampToValueAtTime(level*MASTER,t+.006);
-      env.gain.exponentialRampToValueAtTime(.00001,t+tail);
-      note.connect(env).connect(bus);
-      note.onended = () => env.disconnect();
-      note.start(t);
-      note.stop(t+tail);
-    }
+    const bus = this.environmentOutput();
+    // Two little bubbles just before the ring closes.
+    this.voice(392, .28, {bus, type:'sine', volume:.025, attack:.024, slide:1.26, sweep:.065});
+    this.voice(554, .46, {bus, type:'sine', volume:.021, attack:.032, slide:1.19, sweep:.075, at:.14});
   }
 
   waterCry(key, p) {
@@ -1217,63 +1202,44 @@ export class Sfx {
       else if (!this.waterCry(i, p)) this.stopScream(i);
     }
   }
+  // A little upward catch, then a slide to A as the ground approaches.
+  // Hold one sine per falling body, fading to a murmur on long drops.
   fallScream(depth, key = 'own', at = null, speed = 8, sinking = false) {
     if (!this.ready) return false;
-    const a = this.audio, t = a.currentTime;
     if (depth === null) {
       this.stopScream(key);
-      if (key === 'own') this.fallbackCry = null;
       return false;
     }
     if (sinking) return this.seaHum(key, at, depth);
     if (this.screams?.get(key)?.tones) this.stopScream(key);
-    this.loadScream();
-    if (!this.screamBuffer) {
-      if (key === 'own') this.fallbackCry ??= { transpose: Math.random() * 9 - 4, phase: Math.floor(Math.random() * 8) };
-      return false;
-    }
     this.screams ||= new Map();
     let voice = this.screams.get(key);
+    const a = this.audio, t = a.currentTime;
     if (!voice) {
-      const src = a.createBufferSource(), gain = a.createGain(), shake = a.createOscillator(), amount = a.createGain();
-      // Each fall gets a contour once. Alternate a rising yelp, a breaking cry and a long wail.
-      const contour = this.lastCry == null ? Math.floor(Math.random() * 3) : (this.lastCry + 1 + Math.floor(Math.random() * 2)) % 3;
-      this.lastCry = contour;
-      const pitch = .88 + Math.random() * .34;
-      const yelp = speed>=YELP_SPEED;
-      const attack = yelp ? .018 : [.025, .055, .14][contour];
-      src.buffer = this.screamBuffer;
-      src.loop = true;
-      src.loopStart = .48 + Math.random() * .38;
-      src.loopEnd = Math.max(src.loopStart + .1, src.buffer.duration - .65 - Math.random() * .55);
-      shake.frequency.value = 4.8 + Math.random() * 4.6;
-      amount.gain.value = .015 + Math.random() * .035;
-      shake.connect(amount).connect(src.playbackRate);
-      gain.gain.setValueAtTime(.0001, t);
-      gain.gain.exponentialRampToValueAtTime(.28 * MASTER, t + attack);
-      const out = this.positionedOutput(at, 8);
+      const src = a.createOscillator(), gain = a.createGain(), out = this.positionedOutput(at, 8);
+      const yelp = speed >= YELP_SPEED, pitch = note(Math.floor(Math.random()*3));
+      src.type = 'sine';
+      src.frequency.value = pitch;
+      src.detune.setValueAtTime(0, t);
+      src.detune.linearRampToValueAtTime(yelp ? 300 : 180, t + .085);
+      src.detune.setTargetAtTime(0, t + .085, .075);
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime((yelp ? .037 : .031) * MASTER, t + .055);
+      gain.gain.setTargetAtTime(.009 * MASTER, t + .11, .34);
       src.connect(gain).connect(out);
-      src.onended = () => { shake.stop(); shake.disconnect(); amount.disconnect(); gain.disconnect(); this.releasePositioned(out); };
-      src.start(t, .04 + Math.random() * .38); shake.start(t);
-      voice = { src, gain, out, pitch, contour, started: t, attack, yelp }; this.screams.set(key, voice);
+      src.onended = () => { gain.disconnect(); this.releasePositioned(out); };
+      src.start(t);
+      voice = { src, gain, out, pitch, yelp };
+      this.screams.set(key, voice);
     }
     if (voice.out.positionX && validPoint(at)) {
       position(voice.out, at);
       this.spatial.focus(voice.out, this.spatial.distance(at));
     }
-    const age = t - voice.started, d = unit(depth), rush = unit((speed - 8) / 32);
-    const bend = voice.contour === 0 ? .30 * Math.sin(Math.min(age * 3, Math.PI)) :
-      voice.contour === 1 ? .15 * Math.sin(age * 11) * Math.exp(-age * .7) : -.22 * Math.exp(-age * 3);
-    // Catch the breath high, then open the same voice into a longer cry.
-    const yip = voice.yelp ? .31*Math.sin(Math.PI*Math.min(1,age/.235)) : 0;
-    voice.src.playbackRate.setTargetAtTime(voice.pitch * (1.06 + bend + yip - .40 * d + .07 * rush), t, yip ? .022 : .065);
-    if (age >= voice.attack) {
-      const breakInVoice = voice.contour === 1 ? 1 - .42 * Math.max(0, Math.sin(age * 10)) ** 4 : 1;
-      voice.gain.gain.setTargetAtTime(MASTER * (.28 + .13 * rush + .07 * d) * breakInVoice, t, .045);
-    }
+    voice.src.frequency.setTargetAtTime(voice.pitch + (220 - voice.pitch) * ease(depth), t, .06);
     return true;
   }
-  // 🐇 A jump's own sound, the other way up from a fall's: a short voiced "hup" that goes up as the body does. The same throat as the scream (a saw through formants), but a closed, round vowel, a third of an octave upward in a tenth of a second, and no shake on it.
+  // A jump's short voiced "hup" goes up with the body.
   // (`at`: where in the world, for anyone else's jump: otherHops. Your own is in your head.)
   hop(at = null, pad) {
     if (!this.ready) return;
@@ -1309,29 +1275,6 @@ export class Sfx {
       else if (prev === 'ground' && phase === 'air' && p.vy > 4) this.hop({ x: p.x, y: p.y, z: p.z });
       was.set(i, phase);
     }
-  }
-  // 😱 One note of a falling body's scream. A saw through two formants (an open "ah": 800 and 1250 Hz) with a quick shake on its pitch, so it is a voice and not a tone. `step` picks the note from a falling arpeggio (a minor seventh, two octaves of it), and `depth` (0 at the roof, 1 at the street) brings the whole thing down an octave and makes it louder.
-  scream(step, depth = 0) {
-    if (!this.ready) return;
-    const a = this.audio, t = a.currentTime, ARP = [24, 19, 15, 12, 10, 7, 3, 0];
-    const semis = ARP[((step + (this.fallbackCry?.phase || 0)) % ARP.length + ARP.length) % ARP.length] + (this.fallbackCry?.transpose || 0) - depth * 12, f = 330 * 2 ** (semis / 12);
-    const o = a.createOscillator(), shake = a.createOscillator(), amount = a.createGain(), g = a.createGain();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(f * 1.06, t);
-    o.frequency.exponentialRampToValueAtTime(f * 0.94, t + 0.11);
-    shake.frequency.value = 31; amount.gain.value = f * 0.035;
-    shake.connect(amount).connect(o.frequency);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime((0.05 + depth * 0.05) * MASTER, t + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.115);
-    for (const [hz, q, level] of [[800, 5, 1], [1250, 7, 0.7], [2700, 9, 0.25]]) {
-      const band = a.createBiquadFilter(), lift = a.createGain();
-      band.type = 'bandpass'; band.frequency.value = hz * (1 - depth * 0.12); band.Q.value = q; lift.gain.value = level;
-      o.connect(band).connect(lift).connect(g);
-    }
-    g.connect(this.output);
-    o.start(t); shake.start(t);
-    o.stop(t + 0.13); shake.stop(t + 0.13);
   }
   // 🎱 Two heads knock together: a short wooden clack, where they met.
   headBump(at) {
@@ -1738,7 +1681,7 @@ export class Sfx {
     this.noise(0.02, { volume: 0.04, at: 0.045, from: step < 0 ? 1200 : 3400, to: step < 0 ? 600 : 2000 });
   }
   cloudFall(at) {
-    this.noise(.65, { place: at, from: 1250, to: 270, volume: .025 });
+    this.voice(330, .56, {place:at, type:'sine', volume:.016, attack:.046, slide:.5});
   }
   sleeve(lowering = false) {
     if (this.ready) singWristLines(this.audio); // 🎶 (its lines are sung by the time it lifts: drone-sfx.mjs SONGS)
@@ -1919,23 +1862,25 @@ export class Sfx {
     r.out.gain.setTargetAtTime(n ? (.034 + .052 * w + .014 * spin) * n * n * MASTER : 0, t, 0.3);
     r.depth.gain.setTargetAtTime(n ? (.006 + .007 * w) * n * n * MASTER : 0, t, 0.3);
   }
-  // 🛞 The edge, heard (2026-11-29, @jeffrey: "a bit of a squeel from the player so we know when we are dangerously close to edge sonically"): a shoe's squeal, one held voice, silent until the feet are near a roof's edge and then higher, louder and more unsteady the nearer they are. `near` is 0 to 1; asked every frame, and it lets go by itself if it is not asked.
+  // The warning lifts a fifth as the feet approach the edge. Release it
+  // automatically if the next frame never comes.
   edge(near = 0) {
     if (!this.ready || (!near && !this.edgeVoice)) return;
     const a = this.audio, t = a.currentTime;
     if (!this.edgeVoice) {
-      const tone = a.createOscillator(), band = a.createBiquadFilter(), out = a.createGain(), shake = a.createOscillator(), depth = a.createGain();
-      tone.type = 'sawtooth'; band.type = 'bandpass'; band.Q.value = 9; out.gain.value = 0;
-      shake.frequency.value = 23; depth.gain.value = 0; shake.connect(depth).connect(tone.frequency);
-      tone.connect(band).connect(out).connect(this.output);
+      const tone = a.createOscillator(), out = a.createGain(), shake = a.createOscillator(), depth = a.createGain();
+      tone.type = 'sine'; out.gain.value = 0;
+      shake.frequency.value = 4; depth.gain.value = 0; shake.connect(depth).connect(tone.frequency);
+      tone.connect(out).connect(this.output);
       tone.start(); shake.start();
-      this.edgeVoice = { tone, band, out, shake, depth };
+      this.edgeVoice = { tone, out, shake, depth };
     }
-    const v = this.edgeVoice, n = Math.max(0, Math.min(1, near)), f = 1500 + 1500 * n * n;
-    v.tone.frequency.setTargetAtTime(f, t, 0.04); v.band.frequency.setTargetAtTime(f * 1.02, t, 0.04);
-    v.shake.frequency.setTargetAtTime(17 + 26 * n, t, 0.05); v.depth.gain.setTargetAtTime(40 + 160 * n, t, 0.05);
+    const v = this.edgeVoice, n = unit(near);
+    v.tone.frequency.setTargetAtTime(440 + 220 * n * n, t, .06);
+    v.shake.frequency.setTargetAtTime(4 + 3 * n, t, .05);
+    v.depth.gain.setTargetAtTime(10 * n, t, .05);
     v.out.gain.cancelScheduledValues(t);
-    v.out.gain.setTargetAtTime(0.02 * n * n * MASTER, t, 0.03);
+    v.out.gain.setTargetAtTime(.012 * n * n * MASTER, t, .04);
     if (n) v.out.gain.setTargetAtTime(0, t + 0.15, 0.05);
   }
   // The sole carries the low thud. The other foot answers the heart with
@@ -2665,7 +2610,7 @@ export class Sfx {
   }
   frag() {
     this.duckEnvironment();
-    this.noise(0.15, { volume: 0.07, from: 1600, to: 160 });
+    this.voice(165, .27, {type:'sine', volume:.021, attack:.024, slide:2/3, sweep:.13});
   }
 
   // Items.
@@ -2861,8 +2806,8 @@ export class Sfx {
   }
   headshot() {
     this.duckEnvironment();
-    this.voice(1200, 0.06, { volume: 0.04, type: 'square' });
-    this.voice(600, 0.25, { slide: 0.5, volume: 0.04, at: 0.04 });
+    this.voice(660, .16, {type:'sine', volume:.022, attack:.016});
+    this.voice(495, .25, {type:'sine', volume:.018, attack:.022, slide:.89, at:.055});
   }
   // One spatial source for the shoe, flexing plate, and ringing rim. A
   // soft edge still excites the high modes. The centre moves more mass.
@@ -2986,32 +2931,30 @@ export class Sfx {
     retire(src, filter, g);
     src.start(t, Math.random() * 0.8); src.stop(t + seconds + 0.03);
   }
-  // A thump: one oscillator that falls (or, a bubble, rises) from `from` to `to`.
-  thump(out, t, seconds, from, to, volume, type = 'sine') {
+  // A round attack, with most of the pitch bend in the audible part of the tail.
+  thump(out, t, seconds, from, to, volume) {
     const a = this.audio, o = a.createOscillator(), g = a.createGain();
-    o.type = type;
+    o.type = 'sine';
     o.frequency.setValueAtTime(from, t);
-    o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + seconds);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume * MASTER), t + 0.005);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + seconds * .48);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(Math.max(0.0002, volume * MASTER), t + Math.min(.022, seconds * .16));
     g.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
     o.connect(g).connect(out);
     retire(o, g);
     o.start(t); o.stop(t + seconds + 0.03);
   }
-  // 💥 A body (or a head) comes apart: a low thump, a squelch over it (two bands of noise, shaken, falling), and two bubbles after. `size`: 1 a body, less a head.
+  // A soft pop and a smaller bubble. A head sounds higher than a body.
   gibBurst(at, size = 1, { delay = 0, always = false } = {}) {
     if (!this.ready) return;
     const out = this.goreOut(at, 0.4 + delay, { always });
     if (!out) return;
     this.duckEnvironment();
     const t = this.audio.currentTime + delay, k = Math.sqrt(Math.max(0.2, size));
-    this.thump(out, t, 0.14, 145 / k, 48, 0.16 * k, 'triangle');
-    this.wet(out, t, 0.075, { type: 'lowpass', from: 3200, to: 420, q: 0.8, volume: 0.16 * k, attack: 0.002 });
-    this.wet(out, t + 0.035, 0.14, { from: 1120, to: 210, q: 2, volume: 0.12 * k, wobble: 27 });
-    this.thump(out, t + 0.08, 0.09, 170, 64, 0.075 * k, 'triangle');
+    this.thump(out, t, .22, 220 / k, 110 / k, .026 * k);
+    this.thump(out, t + .085, .17, 250 / k, 330 / k, .012 * k);
   }
-  // 🥩 A piece meets a surface: a wet slap over a thud. Lower and longer the bigger the piece (`size`: a hand 0.5, a torso 1.6), louder and brighter the faster it came (`speed`, m/s), quieter each `bounce`.
+  // Small pieces land higher and each bounce gets quieter.
   gibLand(at, { size = 1, speed = 5, bounce = 0 } = {}) {
     if (!this.ready) return;
     const k = Math.max(0.15, Math.min(1, speed / 10)) * 0.6 ** bounce;
@@ -3019,18 +2962,14 @@ export class Sfx {
     const big = Math.sqrt(Math.max(0.1, size)), long = 0.05 + 0.035 * big, out = this.goreOut(at, long + 0.03);
     if (!out) return;
     const t = this.audio.currentTime, f = (175 / big) * (0.9 + Math.random() * 0.2);
-    this.thump(out, t, long + 0.02, f, f * 0.45, 0.08 * k * big);
-    this.wet(out, t, long, { type: 'lowpass', from: 900 + 1700 * k, to: 240, q: 0.8, volume: 0.06 * k * big });
-    this.wet(out, t + 0.006, long * 0.8, { from: 1300, to: 520, q: 3.5, volume: 0.045 * k, wobble: 40 });
-    // 🦴 …and the piece itself, as what it is made of: a small one is mostly bone and knocks, a big one is flesh and slaps
-    this.smash()?.gib({ bone: size < 0.8, size: 0.16 * big, speed: speed * 0.6 ** bounce, on: 'concrete', seed: Math.round(size * 97) + 1 }, at);
+    this.thump(out, t, long + .02, f, f * .64, .013 * k * big);
   }
-  // 🩸 Blood sprays: a short soft hiss, shaken (`strength` 0..1).
+  // Keep a trace of spray below the pitched drops.
   bloodSpurt(at, strength = 1) {
     if (!this.ready || strength < 0.1) return;
     const out = this.goreOut(at, 0.2, { cheap: true });
     if (!out) return;
-    this.wet(out, this.audio.currentTime, 0.19, { from: 3600 + Math.random() * 800, to: 1700, q: 1.2, volume: 0.03 * Math.min(1, strength), attack: 0.03, wobble: 13 });
+    this.wet(out, this.audio.currentTime, .19, {from:940, to:460, q:.8, volume:.006 * Math.min(1, strength), attack:.035});
   }
   // 💧 A drop lands: a tick, each a little different.
   rainHits(hits, length, dt) {
@@ -3055,22 +2994,19 @@ export class Sfx {
   }
   bloodPatter(at, size = 1) {
     if (!this.ready) return;
-    const out = this.goreOut(at, 0.045, { cheap: true });
+    const out = this.goreOut(at, .055, { cheap: true });
     if (!out) return;
-    this.wet(out, this.audio.currentTime, 0.035, { from: 2200 + Math.random() * 2000, to: 800, q: 5, volume: 0.028 * Math.min(1.4, size) });
+    const f = 330 + Math.random() * 110;
+    this.thump(out, this.audio.currentTime, .055, f, f * 1.24, .004 * Math.min(1.4, size));
   }
-  // 🏙️ A body meets the street after the whole fall: a hard, heavy blow (a deep thump, a knock over it, a crack and a wide slam of noise), and the body comes apart on it.
+  // Give a long fall a deeper, longer landing under the pop.
   streetHit(at, impactSpeed = 82) { // Older replays carry no speed. A full rooftop drop reaches about 82 m/s.
     if (!this.ready) return;
     const hard = unit(impactSpeed / 100, 0.82);
     const out = this.goreOut(at, 0.6, { always: true }), t = this.audio.currentTime;
     if (!out) return;
-    this.thump(out, t, 0.19 + 0.23 * hard, 108, 38, 0.09 + 0.24 * hard);
-    this.thump(out, t, 0.08 + 0.06 * hard, 210, 70, 0.06 + 0.14 * hard, 'triangle');
-    // A broad midrange slap carries the impact on laptop speakers.
-    this.wet(out, t, 0.055 + 0.04 * hard, { from: 1500 + 1700 * hard, to: 650, q: 0.8, volume: 0.12 + 0.37 * hard, attack: 0.0015 });
-    this.wet(out, t + 0.014, 0.12 + 0.14 * hard, { type: 'lowpass', from: 1400 + 2100 * hard, to: 180, q: 0.7, volume: 0.06 + 0.17 * hard });
-    this.gibBurst(at, 0.75 + 1.3 * hard, { delay: 0.035, always: true });
+    this.thump(out, t, .2 + .22 * hard, 128, 88 - 26 * hard, .018 + .023 * hard);
+    this.gibBurst(at, .75 + 1.3 * hard, {delay:.06, always:true});
   }
 
   // Build ring.
@@ -3103,24 +3039,23 @@ export class Sfx {
     // Local HUD tones stay audible even when the camera leaves the body.
     if (monitor === 'flatline') {
       if (panic) {
-        // Cut even a queued second stroke. The snap sits above the water
-        // filter while the same submerged breath opens into the drop.
-        bus.gain.setTargetAtTime(0, now, .002);
+        // Fade even a queued second stroke. Keep the hum continuous.
+        bus.gain.setTargetAtTime(0, now, .006);
         this.duckEnvironment();
-        const hum = this.screams?.get('own');
-        if (hum?.tones) {
-          const gain = hum.gain.gain;
-          holdGain(gain, now);
-          gain.linearRampToValueAtTime(.009 * MASTER, now + .012);
-          gain.linearRampToValueAtTime(.073 * MASTER, now + .26);
-        }
-        this.wet(this.monitor, now, .083, {type:'lowpass', from:8800, to:540, attack:.001, volume:.235});
-        this.thump(this.monitor, now, .15, 315, 42, .16, 'triangle');
       }
-      this.voice(880, .29, {type:'sine', attack:.006, hold:.225, volume:.026});
+      // Hold the monitor note for a beat, then let it tumble down.
+      const [low, mid, high] = RETURN_NOTES;
+      this.voice(high, .34, {type:'sine', attack:.028, hold:.18, volume:.016});
+      this.voice(mid, .32, {type:'sine', attack:.032, at:.15, volume:.018});
+      this.voice(low, .47, {type:'sine', attack:.038, at:.26, volume:.021, slide:.94});
       return;
     } else if (monitor === 'beep' && beat && bpm > 0) {
-      this.voice(880, .084, {type:'sine', attack:.004, hold:.044, volume:.023 - .011 * panic, bus});
+      if (panic) {
+        // Each bubble scoops up, but they start lower as the heart races.
+        const depth = unit((bpm - SINK_BPM) / (DROWNING_BPM - SINK_BPM));
+        const hz = note(4 - Math.round(3 * depth));
+        this.voice(hz * .86, .14, {type:'sine', attack:.022, slide:1/.86, sweep:.05, volume:.011, bus});
+      } else this.voice(660, .115, {type:'sine', attack:.018, hold:.034, volume:.016});
     }
     if (bpm <= 0) return;
     const effort = unit((fin(bpm, 68) - 68) / 65);
@@ -3132,10 +3067,10 @@ export class Sfx {
       const drive = unit((fin(bpm, 68) - 68) / (SINK_BPM - 68));
       const dub = panic ? seaDub(bpm) : .14 - .075 * drive;
       const hz = 78 + 102 * drive, floor = 49 + 9 * drive;
-      const attack = .021 - .018 * drive, tail = .24 - .15 * drive;
-      const sweep = .14 - .117 * drive;
+      const attack = .021 - .018 * drive + .011 * panic, tail = .24 - .15 * drive;
+      const sweep = .14 - .117 * drive + .019 * panic;
       for (const [channel, full] of [[this.pulseMusic, .18 + .10 * effort], [this.pulseAir, .09 + .05 * effort]]) {
-        const depth = full * (1 + panic) * near;
+        const depth = full * near;
         const gain = channel.gain;
         holdGain(gain, now);
         gain.linearRampToValueAtTime(1 - depth, now + .012);
@@ -3146,15 +3081,16 @@ export class Sfx {
       // Hold the low note long enough to hear it after the pitch dive.
       // The shorter answer fits between kicks even at the peak tempo.
       if (bus) bus.gain.setValueAtTime(1, now);
-      const level = fade * (1 + .95 * panic);
+      // Let the tempo carry the urgency underwater.
+      const level = fade * (1 - .34 * panic);
       const sustain = seconds => panic ? attack + seconds * panic : 0;
-      this.voice(hz, tail, {type:'sine', slide:floor/hz, sweep, attack, hold:sustain(.041), volume:(.068 + .04 * drive) * level, place, bus});
-      this.voice(hz * 1.5, .065 - .039 * drive, {type:'triangle', slide:.55, attack, hold:sustain(.008), volume:(.009 + .028 * drive) * level, place, bus});
-      this.voice(hz * .84, tail * .8, {type:'sine', slide:floor/hz, sweep:sweep * .8, attack, hold:sustain(.031), volume:(.044 + .028 * drive) * level, at:dub, place, bus});
+      this.voice(hz, tail, {type:'sine', slide:floor/hz, sweep, attack, hold:sustain(.018), volume:(.068 + .04 * drive) * level, place, bus});
+      this.voice(hz * 1.5, .065 - .039 * drive, {type:panic ? 'sine' : 'triangle', slide:.55, attack, hold:sustain(.004), volume:(.009 + .028 * drive) * level * (1 - .65 * panic), place, bus});
+      this.voice(hz * .84, tail * .8, {type:'sine', slide:floor/hz, sweep:sweep * .8, attack, hold:sustain(.014), volume:(.044 + .028 * drive) * level, at:dub, place, bus});
     }
     if (inhale && effort > 0.15) {
       const breath = this.effectOutput(place, now + .51);
-      if (breath) this.wet(breath, now, .48, { from:760, to:1280, q:.6, volume:.018 * effort * fade, attack:.14 });
+      if (breath) this.wet(breath, now, .48, { from:760, to:1280, q:.6, volume:.018 * effort * fade * (1 - .7 * panic), attack:.14 });
     }
   }
   promptDing() {

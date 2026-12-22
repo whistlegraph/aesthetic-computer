@@ -26,7 +26,7 @@ try {
     const rate = 48000, audio = new OfflineAudioContext(2, rate, rate);
     window.AudioContext = function () { return audio; };
     const sfx = new Sfx();
-    sfx.heal = sfx.loadScream = () => {};
+    sfx.heal = () => {};
     Object.defineProperty(sfx, 'ready', { get: () => true });
     await sfx.wake(); await sfx.protected; sfx.frame();
     new SpatialTones(sfx).update([], { ...ear, fx: 0, fy: 0, fz: -1 }, 0); // (facing -z: +x is the right ear)
@@ -63,25 +63,26 @@ try {
     const rate=48000, audio=new OfflineAudioContext(2,rate*4,rate);
     window.AudioContext=function(){ return audio; };
     const sfx=new Sfx();
-    sfx.heal=sfx.loadScream=()=>{};
+    sfx.heal=()=>{};
     Object.defineProperty(sfx,'ready',{get:()=>true});
     await sfx.wake(); await sfx.protected; sfx.frame();
-    const schedule=(t,fn)=>audio.suspend(t).then(()=>{sfx.frame();fn();audio.resume();});
+    const schedule=(t,fn)=>audio.suspend(t).then(()=>{sfx.frame();fn?.();audio.resume();});
     schedule(.2,()=>sfx.vitals(true,false,185,{x:40,y:0,z:0},'beep'));
     schedule(.6,()=>sfx.vitals(false,false,0,null,'flatline'));
+    schedule(.95); // Keep the mix open for the last descending note.
     schedule(1.2,()=>sfx.footfall({side:0,travel:.6,accent:false}));
     schedule(1.6,()=>sfx.footfall({side:1,travel:.6,accent:true}));
     schedule(2,()=>sfx.spray(.8));
     schedule(2.5,()=>sfx.breaker({cycle:0,age:5}));
     const samples=(await audio.startRendering()).getChannelData(0);
-    return [1.2,1.6,2,2.5,.2,.35,.6,.75,1].map(t=>samples.subarray(t*rate,(t+(t<1.2 ? .09 : .22))*rate)
+    return [1.2,1.6,2,2.5,.2,.35,.6,.75,.89,1.1].map(t=>samples.subarray(t*rate,(t+(t<1.2 ? .09 : .22))*rate)
       .reduce((peak,sample)=>Math.max(peak,Math.abs(sample)),0));
   });
   for (const peak of peaks.slice(0,4)) assert.ok(peak>0 && peak<=1);
-  const [beep,gap,start,held,end]=peaks.slice(4);
-  console.log({beep,gap,start,held,end});
+  const [beep,gap,start,held,last,end]=peaks.slice(4);
+  console.log({beep,gap,start,held,last,end});
   assert.ok(beep>.001 && gap<beep*.1);
-  assert.ok(start>.001 && held>start*.8 && end<start*.1);
+  assert.ok(start>.001 && held>start*.8 && last>.01 && end<start*.1);
 
   const dive = await page.evaluate(async () => {
     const {Sfx} = await import('/rax/sfx.mjs');
@@ -89,7 +90,7 @@ try {
     const rate = 48000, audio = new OfflineAudioContext(2,rate*2,rate);
     window.AudioContext = function() { return audio; };
     const sfx = new Sfx();
-    sfx.heal = sfx.loadScream = () => {};
+    sfx.heal = () => {};
     Object.defineProperty(sfx,'ready',{value:true});
     await sfx.wake(); await sfx.protected; sfx.frame();
     sfx.waterAt(1);
@@ -101,14 +102,41 @@ try {
     cue(.3,true,DROWNING_BPM,'beep');
     cue(.54,true,DROWNING_BPM,'beep');
     cue(.59,false,0,'flatline'); // Interrupt the pair before its second kick.
+    let heartGain;
+    audio.suspend(.66).then(()=>{heartGain=sfx.pulseHeart.gain.value;return audio.resume();});
     cue(.84,true,190,null);
+    // A silent stereo source comes and goes under the mono hum. A filter
+    // losing its history here makes a click even though no splash is audible.
+    const splash = audio.createBufferSource();
+    splash.buffer = audio.createBuffer(2, rate, rate);
+    audio.suspend(1.35).then(() => {
+      sfx.frame();
+      sfx.seaHum('own',null,1);
+      audio.resume();
+    });
+    audio.suspend(1.55).then(() => {
+      sfx.frame();
+      splash.connect(sfx.output);
+      splash.start();
+      audio.resume();
+    });
+    audio.suspend(1.72).then(() => {
+      sfx.frame();
+      splash.disconnect();
+      audio.resume();
+    });
     const samples = (await audio.startRendering()).getChannelData(0);
     const peak = (t,s=.04) => samples.subarray(t*rate,(t+s)*rate)
       .reduce((out,v)=>Math.max(out,Math.abs(v)),0);
+    const step = samples.subarray(1.5*rate,1.8*rate)
+      .reduce((out,v,i,data)=>i ? Math.max(out,Math.abs(v-data[i-1])) : 0,0);
     return { kick:peak(.31), dub:peak(.31+seaDub(DROWNING_BPM)), space:peak(.48),
-      crack:peak(.59), interrupted:peak(.65), drop:peak(.85), end:peak(1.25) };
+      flatline:peak(.59), interrupted:peak(.65), heartGain, drop:peak(.85), end:peak(1.25),
+      hum:peak(1.65), step };
   });
   console.log(dive);
-  assert.ok(dive.kick>.14 && dive.dub>.08 && dive.space<.01);
-  assert.ok(dive.crack>.11 && dive.interrupted<.045 && dive.drop>.14 && dive.end<.01);
+  assert.ok(dive.kick>.05 && dive.kick<.14 && dive.dub>.03 && dive.dub<dive.kick && dive.space<.01);
+  assert.ok(dive.flatline>.005 && dive.flatline<dive.kick && dive.heartGain<.001 && dive.interrupted<.03);
+  assert.ok(dive.drop>.05 && dive.drop<.14 && dive.end<.01);
+  assert.ok(dive.hum>.01 && dive.step<.004, 'the hum stays smooth as stereo sounds end');
 } finally { await browser?.close(); server.close(); }

@@ -175,7 +175,7 @@ try {
   const finger=await page.context().newCDPSession(page);
   await climb(1,down=>finger.send('Input.dispatchTouchEvent',{type:down?'touchStart':'touchEnd',
     touchPoints:down?[{x:jump.x+jump.w/2,y:jump.y+jump.h/2}]:[]}), 'touch');
-  await page.waitForFunction(()=>!!raxSfx.screamBuffer);
+  await page.waitForFunction(()=>raxSfx.ready);
   await walk(18);
   // The grip expires in movement ticks. A slow portrait view at half
   // speed can spend more than 20 wall seconds sending those 132 inputs.

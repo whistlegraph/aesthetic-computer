@@ -16,7 +16,7 @@ const server = createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/javascript');
     const base = shared.includes(req.url) ? new URL('../', dir) : dir;
     res.end(await readFile(new URL(req.url.slice(1), base)));
-  } else if (req.url === '/scream.mp3' || req.url === '/sounds/rocket-voice.mp3') {
+  } else if (req.url === '/sounds/rocket-voice.mp3') {
     res.setHeader('Content-Type', 'audio/mpeg');
     res.end(await readFile(new URL(req.url.slice(1), dir)));
   } else if (req.url === '/sounds/board-rev.wav' || req.url === '/sounds/park-wheels.wav') {
@@ -419,20 +419,26 @@ try {
 
   const cry = await page.evaluate(async () => {
     const { Sfx, fallDepth } = await import('/sfx.mjs');
-    const rate = 24000, audio = new OfflineAudioContext(1, 8 * rate, rate);
+    const rate = 48000, audio = new OfflineAudioContext(1, 10 * rate, rate);
     const sfx = new Sfx();
     sfx.audio = audio;
-    sfx.output = audio.destination;
+    sfx.output = sfx.pulseAir = audio.destination;
     Object.defineProperty(sfx, 'ready', { get: () => true });
-    sfx.loadScream();
-    for (let i = 0; i < 200 && !sfx.screamBuffer; i++) await new Promise(resolve => setTimeout(resolve, 10));
     const p = {alive:true, x:17, y:7, z:0, vy:3};
-    if (!sfx.fallScream(fallDepth(p, 100, true), 'own', null, -p.vy)) throw Error('missing fall sample');
+    if (!sfx.fallScream(fallDepth(p, 100, true), 'own', null, -p.vy)) throw Error('missing fall tone');
+    const fall = sfx.screams.get('own');
     const { SWIM_TICKS, SINK_TICKS, HZ } = await import('/world.mjs');
-    const events = [audio.suspend(.8).then(() => {
+    const handoffs = [], events = [];
+    for (let tick=1; tick<.8*HZ; tick++) events.push(audio.suspend(tick/HZ).then(() => {
+      sfx.fallScream(tick/(.8*HZ));
+      if (sfx.screams.get('own')!==fall || fall.src.type!=='sine') throw Error('fall tone restarted or changed wave');
+      return audio.resume();
+    }));
+    events.push(audio.suspend(.8).then(() => {
+      handoffs.push(audio.currentTime);
       if (!sfx.waterCry('own', {...p, swimming:true, seaTicks:1})) throw Error('missing hum');
       return audio.resume();
-    })];
+    }));
     for (let tick=1; tick<=SINK_TICKS; tick++) events.push(audio.suspend(.8+(SWIM_TICKS+tick)/HZ).then(() => {
       const depth = fallDepth({...p, swimming:true, seaTicks:SWIM_TICKS+tick}, 100, true);
       sfx.fallScream(depth, 'own', null, 7, true);
@@ -452,24 +458,38 @@ try {
       return audio.resume();
     }));
     events.push(audio.suspend(5).then(() => {
+      handoffs.push(audio.currentTime);
       sfx.fallScream(null);
       sfx.landingBoom(null);
       return audio.resume();
     }));
+    events.push(audio.suspend(6.3).then(() => { sfx.midlifeChime(); return audio.resume(); }));
+    events.push(audio.suspend(7.1).then(() => {
+      sfx.frag(); sfx.headshot(); sfx.gibBurst(null, 1.5); sfx.bloodSpurt(null);
+      return audio.resume();
+    }));
+    events.push(audio.suspend(7.45).then(() => {
+      for (const size of [.25,.5,1,1.6]) sfx.gibLand(null, {size, speed:9});
+      sfx.bloodPatter(null);
+      return audio.resume();
+    }));
+    events.push(audio.suspend(8).then(() => { sfx.streetHit(null, 100); return audio.resume(); }));
+    events.push(audio.suspend(8.65).then(() => { sfx.cloudFall(null); return audio.resume(); }));
+    events.push(audio.suspend(9.4).then(() => { sfx.edge(1); return audio.resume(); }));
     const [rendered] = await Promise.all([audio.startRendering(), ...events]);
     const data = rendered.getChannelData(0);
     const peak = (a,b) => data.subarray(a*rate,b*rate).reduce((v,x) => Math.max(v,Math.abs(x)),0);
-    const amplitude = (hz, start) => {
+    const amplitude = (hz, start, seconds=1) => {
+      const count = Math.round(rate*seconds);
       let x = 0, y = 0;
-      for (let i=0; i<rate; i++) {
+      for (let i=0; i<count; i++) {
         const angle = i*2*Math.PI*hz/rate, v = data[Math.round(start*rate)+i];
         x += v*Math.cos(angle);
         y += v*Math.sin(angle);
       }
-      return 2*Math.hypot(x,y)/rate;
+      return 2*Math.hypot(x,y)/count;
     };
-    // Measure both the continuous signal and the rush of high frequencies
-    // as the field opens, independent of the low sustained partials.
+    // First differences emphasize abrupt changes and high-frequency spray.
     function rms(start, duration, high = false) {
       let sum = 0;
       const from = Math.round(start*rate), count = Math.round(duration*rate);
@@ -477,17 +497,27 @@ try {
       return Math.sqrt(sum/count);
     }
     const floor = Math.min(...Array.from({length:86}, (_,i) => rms(.8 + i*.05,.05)));
+    const steps = handoffs.map(t => {
+      const i = Math.round(t*rate);
+      return Math.abs(data[i]-data[i-1]);
+    });
     return {air:peak(0,.8), water:peak(.8,1.4), hum:[110,220,330,275].map(hz => amplitude(hz,1.5)),
-      travel:Math.max(...locations)-Math.min(...locations), floor, pull:rms(1.5,.25,true), rush:rms(2.6,.4,true), sweep:rms(4.1,.16,true), release:rms(4.5,.35,true),
-      boom:peak(5,5.3), resonance:[55,110,165,330].map(hz => amplitude(hz,5.35)), after:peak(7.3,8)};
+      travel:Math.max(...locations)-Math.min(...locations), floor, steps, rush:rms(2.6,.4,true),
+      sweep:rms(4.1,.16,true), release:rms(4.5,.35,true), landing:peak(5,5.6),
+      rise:[220,330,440].map((hz,i) => amplitude(hz,5.09+i*.105,.06)),
+      chime:peak(6.3,6.95), burst:peak(7.1,7.4), pieces:peak(7.45,7.8), street:peak(8,8.7),
+      impactNoise:rms(7.1,1.6,true), cloud:peak(8.65,9.25), after:peak(9.25,9.38),
+      rail:peak(9.4,9.6), railTail:peak(9.9,10)};
   });
-  console.log('overboard scream, hum and landing', cry);
+  console.log('fall, hum, landing and impacts', cry);
   assert.ok(cry.travel > 1, 'overtone moves across the listener');
-  assert.ok(cry.air > .001 && cry.water > .001 && cry.floor > .01 && cry.after === 0);
-  assert.ok(cry.rush > 2*cry.pull && cry.rush > 2*cry.release);
-  assert.ok(cry.sweep > 1.5*cry.release, 'air surges again as the last stones settle');
-  assert.ok(cry.hum[0] > .08 && cry.hum[1] > .04 && cry.hum[2] > .02 && cry.hum[3] < cry.hum[2]/4);
-  assert.ok(cry.boom > .12 && cry.boom < 1 && cry.resonance.every(x => x > .001));
+  for (const cue of ['air','water','landing','chime','burst','pieces','street','cloud','rail'])
+    assert.ok(cry[cue] > .01 && cry[cue] < .15, cue+' stays audible and soft');
+  assert.ok(cry.railTail < .0001, 'the rail whistle fades even without another frame');
+  assert.ok(cry.floor > .003 && cry.steps.every(x=>x<.006) && cry.after === 0);
+  assert.ok(cry.rush > cry.release && cry.sweep > cry.release && Math.max(cry.rush,cry.sweep,cry.impactNoise)<.004);
+  assert.ok(cry.hum[0] > .02 && cry.hum[1] > .006 && cry.hum[2] > .002 && cry.hum[3] < cry.hum[2]/4);
+  assert.ok(cry.rise.every(x => x > .008), 'three rising sines after touchdown');
   // A stalled main thread sends no game frames between open and pop.
   // Inspect the actual stereo samples after the limiter, including Go's tail.
   const serve = await page.evaluate(async () => {
@@ -497,7 +527,7 @@ try {
     const rate = 48000, audio = new OfflineAudioContext(2, 4 * rate, rate);
     window.AudioContext = function () { return audio; };
     const sfx = new Sfx();
-    sfx.heal = sfx.loadScream = () => {};
+    sfx.heal = () => {};
     Object.defineProperty(sfx, 'ready', { get: () => true });
     await sfx.wake();
     await sfx.protected;
@@ -541,7 +571,7 @@ try {
       if (fallback) Object.defineProperty(audio, 'audioWorklet', { value: null });
       window.AudioContext = function () { return audio; };
       const sfx = new Sfx();
-      sfx.heal = sfx.loadScream = () => {};
+      sfx.heal = () => {};
       Object.defineProperty(sfx, 'ready', { get: () => true });
       await sfx.wake();
       await sfx.protected;
@@ -567,7 +597,7 @@ try {
       if (fallback) Object.defineProperty(audio, 'audioWorklet', { value: null });
       window.AudioContext = function () { return audio; };
       const sfx = new Sfx();
-      sfx.heal = sfx.loadScream = () => {};
+      sfx.heal = () => {};
       Object.defineProperty(sfx, 'ready', { get: () => true });
       await sfx.wake();
       await sfx.protected;

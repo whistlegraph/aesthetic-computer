@@ -136,6 +136,20 @@ test('each faster heartbeat has a sharper attack, faster pitch sweep and shorter
   assert.equal(tones.length, 0);
 });
 
+test('the three falling notes at death rise back up on landing', () => {
+  const sfx = new Sfx(), notes = [];
+  sfx.audio = {state:'running', currentTime:0};
+  sfx.voice = (hz, duration, cue) => notes.push({hz, ...cue});
+  sfx.vitals(false, false, 0, null, 'flatline');
+  const down = notes.splice(0);
+  sfx.landingBoom(null);
+  const up = notes.slice(1); // The bounce precedes the three notes.
+  assert.equal(down.length, 3);
+  assert.ok(down[0].hz > down[1].hz && down[1].hz > down[2].hz);
+  assert.deepEqual(up.map(n => Math.round(n.hz * n.slide)), down.map(n => n.hz).reverse());
+  for (const cue of [...down, ...notes]) assert.ok(cue.type === 'sine' && cue.attack >= .02);
+});
+
 test('the bead sounds twice per shake and stays quiet at rest',()=>{
   const sfx=new Sfx(), taps=[];
   sfx.audio={state:'running',currentTime:1};
