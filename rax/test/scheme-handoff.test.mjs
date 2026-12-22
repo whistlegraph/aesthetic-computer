@@ -15,7 +15,7 @@ const { createRaxServer } = await import('../server.mjs');
 const { STAGE, HZ, CFG, PROTOCOL, MAX_PLAYERS } = await import('../world.mjs');
 const { Room } = await import('../room.mjs');
 const { LEDGES } = await import('../bop.mjs');
-const { Obby, STONES, WING_POP_TICKS, stoneAt, riseTick, RISE_MS } = await import('../obby.mjs');
+const { Obby, stonesFor, STONES, WING_POP_TICKS, stoneAt, riseTick, RISE_MS } = await import('../obby.mjs');
 const { HATCHES } = await import('../heads-round.mjs');
 const { SchemeHandoff, playingScheme } = await import('../scheme-handoff.mjs');
 const { rackApproach, isLauncher } = await import('../raxette.mjs');
@@ -399,7 +399,9 @@ test('an older overlapping save restores the climber and scores, with the ball s
   const s = m.seats[0];
   m.bowlBall.restore({...m.bowlBall.checkpoint(),phase:'play',opening:1,startedAt:40,age:110,
     ball:{x:0,y:4,z:0,vx:.5,vy:0,vz:0},scores:[[0,2]],bops:[[0,3]],lastTouch:0});
-  m.obby = new Obby(2,Date.now());
+  // Rejoin on the same dry deck, independent of the host's live tide.
+  m.now=()=>Date.UTC(2026,11,13);
+  m.obby = new Obby(2,m.now());
   m.paintFlights.push({tick:410,ink:3,seed:11,point:{x:1,y:0,z:-2},distance:2});
   const {x,y,z} = stoneAt(STONES[3],m.obby,m.tick);
   Object.assign(s.player,{x,y:y+CFG.eyeHeight,z,onGround:true,skyEntry:false});
@@ -413,6 +415,7 @@ test('an older overlapping save restores the climber and scores, with the ball s
   assert.equal(await active(),true);
   await restart();
   await enter('alpha');
+  room().match.now=m.now;
   await step();
   const n = room().match;
   assert.equal(n.obby.winner,n.seats[0]);
@@ -439,6 +442,7 @@ test(`Raxball restores scores, last touch and clock ${paused ? 'without old' : '
   await enter('alpha');
   const m = room().match;
   m.tick = 340;
+  m.now=()=>Date.UTC(2026,11,13);
   m.waveDeliveries = true;
   m.washAshore(0);
   m.random = () => 0;
@@ -451,6 +455,7 @@ test(`Raxball restores scores, last touch and clock ${paused ? 'without old' : '
   await restart();
   await enter('alpha');
   const n = room().match;
+  n.now=m.now;
   if (paused) n.waveDeliveries = false;
   await step();
   assert.equal(n.bowlScheme,'soccer');
@@ -547,6 +552,35 @@ test(`a restart keeps the same quest drop in the opening and after pickup ${swim
   assert.equal(next.loot.length,1);
   assert.equal(next.worn(0,'wings').id,id);
   assert.ok(next.seats[0].player.wings>0);
+});
+
+test('a restart during the Campfire flight keeps the rider and one lit torch',async t=>{
+  const {room,enter,restart,step}=await stage(t);
+  const now=()=>Date.UTC(2026,11,13);
+  await enter('alpha');
+  const m=room().match;
+  m.now=now;
+  m.tick=7*HZ;
+  m.obby=new Obby(0,now(),'fire');
+  m.obby.followPool(m.tick,null,now()/1000);
+  const end=stoneAt(stonesFor(m.obby).at(-1),m.obby,m.tick);
+  Object.assign(m.seats[0].player,{x:end.x,y:end.y+CFG.eyeHeight,z:end.z,onGround:true,skyEntry:false});
+  m.step();
+  const id=m.held(0).id, won=m.obby.summitAt;
+  for (let t=0;t<4*HZ;t++) m.step();
+  await restart();
+  await enter('alpha');
+  const n=room().match;
+  n.now=now;
+  await step();
+  assert.equal(n.obby.summitAt,won);
+  assert.equal(n.seats[0].player.obbyRide[0],32);
+  assert.equal(n.held(0).id,id);
+  assert.equal(n.held(0).kind,'torch');
+  while(n.obby) n.step();
+  assert.equal(n.loot.length,1);
+  const {x,z}=n.seats[0].player;
+  assert.ok(Math.hypot(x,z)<8);
 });
 
 test('a trainer keeps its goal, hits and weapon but follows the new connection',async t=>{

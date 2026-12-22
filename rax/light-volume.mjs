@@ -3,7 +3,7 @@
 // the lens can use the same stream before the lens bends the picture.
 export const LIGHT_FLOATS=16;
 const limit=1536;
-const filament=0, shaft=1, flare=2, mote=3;
+const filament=0, shaft=1, flare=2, mote=3, lamp=4, blob=5;
 
 // Same roll, pitch, yaw order as Projector.draw, in deck metres.
 export function lightTransform(x,y,z,yaw=0,pitch=0,scale=1,roll=0) {
@@ -61,6 +61,12 @@ export class LightVolumes {
     return true;
   }
 
+  point(at,r,color,power) {
+    this.emit(lamp,at,at,r,r,color,power);
+  }
+  blob(at,r,color,power) {
+    this.emit(blob,at,at,r,r,color,power);
+  }
   line(a,b,r,color,power) {
     this.emit(filament,a,b,r,r,color,power);
   }

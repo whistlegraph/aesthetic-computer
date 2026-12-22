@@ -775,11 +775,13 @@ export function carryPad(p, pad) {
       Math.abs(p.y-eyeHeightOf(p)-(p.obbyRide[2] ?? pad.restY ?? pad.yMax)) > .03) return p;
   const delta = pad.shift-p.obbyRide[1];
   if (pad.spring || p.obbyRide.length>2) {
-    const [,,top,roll=0,pitch=0]=p.obbyRide;
-    if (!delta && roll===pad.roll && pitch===pad.pitch && top===padTop(pad,p)) return p;
+    const [,,top,roll=0,pitch=0,oldX,oldZ]=p.obbyRide;
+    const moveX=oldX==null ? delta*pad.nx : pad.x-oldX;
+    const moveZ=oldZ==null ? delta*pad.nz : pad.z-oldZ;
+    if (!moveX && !moveZ && roll===pad.roll && pitch===pad.pitch && top===padTop(pad,p)) return p;
     // Undo the last projection so a point on a petal stays on that petal.
-    const u=(p.x+delta*pad.nx-pad.x)/Math.cos(roll);
-    const v=(p.z+delta*pad.nz-pad.z-u*Math.sin(roll)*Math.sin(pitch))/Math.cos(pitch);
+    const u=(p.x+moveX-pad.x)/Math.cos(roll);
+    const v=(p.z+moveZ-pad.z-u*Math.sin(roll)*Math.sin(pitch))/Math.cos(pitch);
     const [dx,dz]=pad.spring ? padPoint(pad,u,v) : [u,v];
     const rider={...p,x:pad.x+dx,z:pad.z+dz};
     rider.y=padTop(pad,rider)+eyeHeightOf(p);
@@ -787,6 +789,40 @@ export function carryPad(p, pad) {
     return rider;
   }
   return delta ? {...p,x:p.x+delta*pad.nx,z:p.z+delta*pad.nz,obbyRide:[pad.obby,pad.shift]} : p;
+}
+
+// A Campfire jump follows both ends of the span as the ship rolls.
+// Jump launches once per press. Steer across the line of flight to
+// choose a spot on the next speaker, or overshoot its actual outline.
+function fireJump(p,cmd,from,fixed) {
+  const pose={...p,yaw:cmd.yaw ?? p.yaw,pitch:clamp(cmd.pitch ?? p.pitch,-89,89),
+    footButtons:cmd.buttons || 0,vx:0,vy:0,vz:0};
+  if (from.ferry && p.onGround) return pose;
+  const jump=cmd.jumpPressed ?? ((cmd.buttons&1) && !(p.footButtons&1));
+  if (!p.fireHop && !(jump && p.onGround && overLedge(from,p))) return;
+  const to=fixed.find(b=>b.obby===from.obby+1 && b.fire===from.fire);
+  if (!to || to.ferry) return;
+  const hop=p.fireHop || {start:from.fire,n:from.obby,x:p.x-from.x,z:p.z-from.z,age:0,side:0};
+  const duration=to.moving ? 56 : 37;
+  const age=hop.age+1, t=age/duration;
+  const side=hop.side+clamp(cmd.right || 0,-1,1)*3.6/duration;
+  const dx=to.x-from.x, dz=to.z-from.z, span=Math.hypot(dx,dz);
+  pose.x=from.x+dx*t+hop.x*(1-t)+side*dz/span;
+  pose.z=from.z+dz*t+hop.z*(1-t)-side*dx/span;
+  const start=padTop(from,{x:from.x+hop.x,z:from.z+hop.z});
+  const feet=start*(1-t)+padTop(to,pose)*t+(to.moving ? 13 : 6)*t*(1-t);
+  pose.y=feet+eyeHeightOf(pose);
+  pose.onGround=age===duration && overLedge(to,pose);
+  delete pose.obbyRide;
+  if (age<duration) {
+    pose.fireHop={...hop,age,side};
+    pose.vy=(to.moving ? 13 : 6)*(1-2*t)*HZ/duration;
+  } else {
+    delete pose.fireHop;
+    if (pose.onGround) pose.obbyRide=padRide(to,pose);
+    else pose.vy=-7;
+  }
+  return pose;
 }
 
 // The serve fixes which side of the glass each visit occupies.
@@ -902,7 +938,19 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     if (floor && Math.abs(player.y-CFG.eyeHeight-floor)<.02 &&
         fixed.some(b=>b.obby===n-1 && overLedge(b,player))) player.onGround=true;
   }
-  if (player.obbyRide) player = carryPad(player,fixed.find(b=>b.obby===player.obbyRide[0]));
+  if (player.obbyRide || player.fireHop) {
+    const n=player.fireHop?.n ?? player.obbyRide[0], pad=fixed.find(b=>b.obby===n);
+    if (player.obbyRide) player=carryPad(player,pad);
+    if (pad?.fire!=null && (!player.fireHop || player.fireHop.start===pad.fire) &&
+        !player.bike && !player.balloon && !player.swimming && !player.frozen && !player.skyEntry) {
+      const flight=fireJump(player,cmd,pad,fixed);
+      if (flight) return flight;
+    }
+    if (player.fireHop) {
+      player={...player};
+      delete player.fireHop;
+    }
+  }
   const freeWalk = cmd.freeWalk && !flat && !player.bike && !cmd.bike && !player.skyEntry &&
     !player.balloon && !player.swimming && !player.boat;
   if (player.freeWalk && !freeWalk) {

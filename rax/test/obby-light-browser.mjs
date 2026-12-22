@@ -46,7 +46,9 @@ try {
         function render(depth,lit) {
           host.beginFrame();
           volumes.begin(camera,0,false,0);
-          if (lit) volumes.line([-3,0,4],[3,0,4],.66,[1,.11,.45],.75);
+          if (lit==='lamp') volumes.point([0,0,5.75],2,[1,.36,.05],.6);
+          else if (lit==='blob') volumes.blob([0,0,4],.7,[1,.3,.02],.5);
+          else if (lit) volumes.line([-3,0,4],[3,0,4],.66,[1,.11,.45],.75);
           const tri=(x,y,u,v,s,t)=>host.scene.triangle(x,y,0,u,v,0,s,t,0,28,28,28,width,height);
           tri(0,0,width,0,0,height);
           tri(0,height,width,0,width,height);
@@ -64,7 +66,10 @@ try {
         const red=(x,y)=>4*(height/2*width+y*width+x);
         const dx=i=>on[i]-plain[i];
         const mid=red(width/2,0);
-        checks.push({fovea,occluded:near.every((v,i)=>v===hidden[i]),reset:plain.every((v,i)=>v===off[i]),
+        const lamp=render(6,'lamp'), fire=render(6,'blob');
+        checks.push({fovea,lamp:lamp[mid]-plain[mid],fire:fire[mid]-plain[mid],
+          lampHidden:render(2,'lamp').every((v,i)=>v===near[i]),
+          fireHidden:render(2,'blob').every((v,i)=>v===near[i]),occluded:near.every((v,i)=>v===hidden[i]),reset:plain.every((v,i)=>v===off[i]),
           center:dx(mid),green:dx(mid+1),blue:dx(mid+2),wide:dx(red(width/5|0,0)),
           halo:dx(red(width/2,3)),outside:dx(red(width/2,15)),gl:host.gl?.getError() || 0});
       }
@@ -74,6 +79,7 @@ try {
     assert.deepEqual(errors,[]);
     for (const r of results) {
       const details=backend+' '+JSON.stringify(r);
+      assert.ok(r.lamp>30 && r.fire>30 && r.lampHidden && r.fireHidden,details);
       assert.ok(r.occluded && r.reset && !r.gl && !r.outside,details);
       assert.ok(r.center>65 && r.wide>65 && r.green<r.blue && r.blue<r.center,details);
       assert.ok(r.halo>1 && r.halo<r.center,details);

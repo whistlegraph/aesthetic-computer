@@ -72,11 +72,30 @@ out vec4 color;`;
     ${f} along=dot(center,ray);
     ${v} delta=center-along*ray;
     ${f} d2=dot(delta,delta)/(radius*radius);
-    if (d2>=1. || along<=0.) { discard; }
+
     // Intersect the ray with the volume, then integrate only as far as
     // the nearest surface. A rider can pass between a bulb and the eye.
     ${f} g=mask.g+mask.a/255.;
     ${f} surface=1./max(2.*g*g*ray.z,1e-6);
+    if (tint.w>3.5 && tint.w<4.5) {
+      // Point lights colour the actual surface, including behind the
+      // source and when the camera is inside the light's radius.
+      ${v} offset=ray*surface-center;
+      ${f} q=dot(offset,offset)/(radius*radius);
+      ${f} falloff=max(0.,1.-q);
+      ${wgsl?'return':'color='} vec4f(tint.rgb*(falloff*falloff/(1.+12.*q)),0.);
+      ${wgsl?'':'return;'}
+    }
+    if (d2>=1. || along<=0.) { discard; }
+    if (tint.w>4.5) {
+      // Integrate a spherical density (1-r²) up to the nearest surface.
+      // Overlapping hot cores add smoothly without sorting the slices.
+      ${f} chord=sqrt(1.-d2);
+      ${f} cut=clamp((surface-along)/radius,-chord,chord);
+      ${f} mass=(chord+cut)*(chord+cut)*(2.*chord-cut)/3.;
+      ${wgsl?'return':'color='} vec4f(tint.rgb*mass,0.);
+      ${wgsl?'':'return;'}
+    }
     ${f} depthRadius=radius*mix(.12,1.,step(.5,tint.w)*step(tint.w,1.5));
     ${f} halfChord=max(.0001,depthRadius*sqrt(1.-d2));
     ${f} through=clamp(.5+.5*(surface-along)/halfChord,0.,1.);

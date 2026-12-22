@@ -43,6 +43,19 @@ test('the beam freezes with the clock and drops drifting dust for still and low 
   assert.deepEqual(beam(5,false,2),a.slice(0,LIGHT_FLOATS));
 });
 
+test('the torch lights nearby surfaces even when the source is behind the eye',()=>{
+  const v=new LightVolumes().begin(camera,0,false,0);
+  v.point([.3,0,-.2],5,[1,.3,.05],.5);
+  assert.equal(v.count,1);
+  assert.deepEqual([...v.data.slice(0,4)],[-1,-1,1,1]);
+  assert.equal(v.data[15],4);
+  v.blob([.3,0,-.2],.075,[1,.3,.05],.5);
+  assert.equal(v.count,1);
+  v.blob([.3,0,1],.075,[1,.3,.05],.5);
+  assert.equal(v.count,2);
+  assert.equal(v.data[LIGHT_FLOATS+15],5);
+});
+
 test('the eight bowl lamps follow night, game and FF colours, with ball play taking precedence',()=>{
   const v=new LightVolumes(), eye={x:0,y:0,z:-32};
   function lamps(night,game,flower) {
@@ -65,7 +78,8 @@ test('the eight bowl lamps follow night, game and FF colours, with ball play tak
   assert.ok(rgb(0)[0]<rgb(0)[2] && rgb(2*LIGHT_FLOATS)[0]>rgb(2*LIGHT_FLOATS)[2]);
   const glints=[];
   flowerDome([new Float32Array([0,0,2350,0,0,0])],flower,(p,color,power)=>glints.push({p,color,power}));
-  assert.equal(glints.length,8*2*5);
+  // Flower one has ten ribs. The eight fixed bowl lamps are separate.
+  assert.equal(glints.length,10*2*5);
   assert.ok(glints.every(({p,color,power})=>p.every(Number.isFinite) &&
     [flower.score.lamp,flower.score.rim].includes(color) && power>0));
 });

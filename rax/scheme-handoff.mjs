@@ -31,7 +31,7 @@ export function playingScheme(m) {
 const roundFields = [
   'tick','phase','until','winner','eventId','wave','waveChangedAt','openingWaveAt',
   'headsRound','headsOwed','headAt','headId','headQueue','bossOwed','drones','flower','lastFlower',
-  'obbySong','practiceDrone','trainingSpawn','nextPracticeDrone','trainingSupplyAt',
+  'practiceDrone','trainingSpawn','nextPracticeDrone','trainingSupplyAt',
   'lastWash','washedWrist','waveItems','backwash','paintFlights','bikes','bikeId','skim','looseSkims','nextSkim',
 ];
 const progressFields = ['kills','deaths','bops','combo','pending','best','pop','moves','entryUntil','sideDroneStowed',
@@ -68,7 +68,7 @@ function capture(room, now) {
   const m = room.match;
   const ball = m.bowlBall?.checkpoint();
   // The guns return on the last hit, while the defeated flower is still falling.
-  if (!playingScheme(m) && m.obbySong!=='fire' && !m.loot?.length && !m.flower?.clearedBy &&
+  if (!playingScheme(m) && !m.loot?.length && !m.flower?.clearedBy &&
       !m.waves && m.stageScheme !== 'tower-trampoline' &&
       !ball?.scores && !ball?.bops && !m.officePatrol.phase) return;
   const players = [];
@@ -159,7 +159,9 @@ function restore(room, run, returned, pausedMs) {
   const unclaimed = new Set(run.players.filter(p => !returned.has(p.seat) && p.stowed).map(p => p.stowed));
   const slots = run.items.filter(it => returned.has(it.holder) && it.stageSlot != null).map(it => it.stageSlot);
   m.stageChanged?.(slots);
-  const loot=run.items.filter(it=>it.loot==='obby' && it.kind==='wings' &&
+  const loot=run.items.filter(it=>it.loot==='fire' && it.kind==='torch'
+    ? /^obby-torch-\d+$/.test(it.id) && (it.holder<0 || returned.has(it.holder))
+    : it.loot==='obby' && it.kind==='wings' &&
     /^obby-wings-\d+$/.test(it.id) && (it.wearer<0 || returned.has(it.wearer)));
   if (loot.length && m.stageScheme==='practice') m.setLoot(loot.map(it=>it.id));
   // A missing borrower leaves a spare in the back, never a second gun

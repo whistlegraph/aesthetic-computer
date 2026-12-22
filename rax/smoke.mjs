@@ -170,10 +170,23 @@ const fireTemplate = (() => {
   const a=vertex(-.35,0), b=vertex(.35,0), c=vertex(.93,1), d=vertex(-.35,1);
   return new Float32Array([...a,...b,...c,...a,...c,...d]);
 })();
-export function fireColumn(seconds, daylight) {
+// From the last Campfire pads the base spans most of the lens. Short
+// triangles keep the plume coordinates intact at the near clip plane.
+const nearFire=(()=>{
+  const grid=[], point=(i,j)=>{
+    const y=j/10, x=-.35+(.7+.58*y)*i/12;
+    return [x,y,0,0,x,y];
+  };
+  for (let j=0;j<10;j++) for (let i=0;i<12;i++) {
+    const a=point(i,j), b=point(i+1,j), c=point(i+1,j+1), d=point(i,j+1);
+    grid.push(...a,...b,...c,...a,...c,...d);
+  }
+  return new Float32Array(grid);
+})();
+export function fireColumn(seconds, daylight, near=false) {
   const tick = ((Math.floor(seconds*24)%768)+768)%768;
   const marker = -8 - FIRE_PHASE*24 - tick - .125 - .75*daylight;
-  const mesh = fireTemplate.slice();
+  const mesh = (near ? nearFire : fireTemplate).slice();
   for (let i=3; i<mesh.length; i+=6) mesh[i] = marker;
   return mesh;
 }

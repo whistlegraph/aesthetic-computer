@@ -65,7 +65,7 @@ export const browserModules = [
   'bank-stone', 'stone-plug', 'heads-round', 'heads-show', 'raxette', 'raxette-playback', 'saber-model', 'ff80-mesh', 'flower-meshes', 'flower-cast', 'flower-rig', 'flower-fire', 'freaky-flower',
   'flower-lines', 'flower-score', 'flower-finish', 'flower-shader', 'pool-shader', 'flower-dome', 'flower-music',
   'flower-seeds', 'flower-garden',
-  'obby', 'obby-grip', 'bell-grip', 'obby-shapes', 'obby-spring', 'obby-stones', 'obby-speakers', 'obby-playback', 'stone-glyphs',
+  'obby', 'torch', 'obby-grip', 'bell-grip', 'obby-shapes', 'obby-spring', 'obby-stones', 'obby-speakers', 'obby-playback', 'stone-glyphs',
   'bang-nade',
   'balloons', 'balloon-props', 'stage-flag',
   'weather',

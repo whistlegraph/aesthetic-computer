@@ -1,7 +1,8 @@
 import { HZ, seatColor } from './world.mjs';
 import { obbyScore, strokeFrame, engrave, IMAB, penStroke, strokeCut, strokeDuration } from './stone-glyphs.mjs';
 import { model, smallGlyphs, smallWidth, tint } from './paint.mjs';
-import { OBBY_BUTTON, stonesFor, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
+import { drawTorch } from './torch.mjs';
+import { FIRE_BUTTON, OBBY_BUTTON, stonesFor, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
 import { band, stonePlane, stonePlug, STONE_INK } from './stone-plug.mjs';
 import { stoneSign } from './neon.mjs';
 import { keyOf } from './texture-keys.mjs';
@@ -11,8 +12,8 @@ import { PAD_UV } from './light-shader.mjs';
 
 const gold = 0xffcb55, light = 0xffef9e;
 const turn = Math.PI*2;
-const north = stonePlug(OBBY_BUTTON);
-export const obbySocket = north.socket;
+const butterflyPlug=stonePlug(OBBY_BUTTON), firePlug=stonePlug(FIRE_BUTTON);
+export const obbySocket=butterflyPlug.socket, fireSocket=firePlug.socket;
 
 // Retract the engraved stone into its own socket. The lining follows the
 // irregular cut in the bank all the way down to the black opening.
@@ -133,7 +134,7 @@ function scoreMap({quad,tri,face},visited,players,stones,paths,fire) {
 
 // Cache the moving ink separately from the room's faces and high score.
 // Two people can draw their strokes without rebuilding the stone.
-function wallStroke(frame) {
+function wallStroke(frame,north) {
   const fire=frame.song==='fire';
   const point=(u,v,h)=>north.face(-(fire ? 1 : 1.26)*u,.055+1.04*(v-faceOffset(frame.i,fire)),.021+.004*h);
   const cut=strokeCut(frame), path=penStroke(frame,cut);
@@ -273,7 +274,7 @@ function padLight(volumes,stone,face,pose,frame,down,level) {
   const world=lightTransform(x,y,z,0,pitch,1,roll);
   if (down) {
     const lamp=world([0,-.66,0]);
-    volumes.beam(lamp,world([0,-Math.min(y,3.6),0]),.27*radius,.81*radius,color,.39+.14*level,n);
+    volumes.beam(lamp,world([0,face.fire ? -3.6 : -Math.min(y,3.6),0]),.27*radius,.81*radius,color,.39+.14*level,n);
     if (eye.y<y-.42) volumes.glint(lamp,.75*radius,color,.68);
   }
   if (eye.y<y-.25 || distance>24) return;
@@ -480,23 +481,28 @@ export function padStrokes() {
   };
 }
 
-export function obbyStones(texture) {
+export function obbyStones(texture,song='imab') {
+  const north=song==='fire' ? firePlug : butterflyPlug;
   const plain=north.plug(texture);
-  const courses=new Map();
-  return (draw,run,tick,still,lights,speakers,pressure,popAt,volumes,enabled=true,nextSong)=>{
+  let render;
+  return (draw,run,tick,still,lights,speakers,pressure,popAt,volumes,enabled=true)=>{
     if (!enabled) return draw(plain,0,0,0);
-    const song=run?.song ?? nextSong ?? 'imab';
-    if (!courses.has(song)) courses.set(song,course(texture,song));
-    return courses.get(song)(draw,run,tick,still,lights,speakers,pressure,popAt,volumes);
+    render ??= course(texture,song,north);
+    return render(draw,run,tick,still,lights,speakers,pressure,popAt,volumes);
   };
 }
 
-function course(texture,song) {
+const guide=model(({quad})=>{
+  for (const side of [-1,1])
+    quad([0,.07,1.25],[side*.35,.07,.94],[side*.35,.07,.78],[0,.07,1.05],[paper,ember,ember,paper]);
+});
+
+function course(texture,song,north) {
   const stones=stonesFor({song}), score=obbyScore(song), fire=song==='fire';
   const ready=north.plug(texture,({quad,mark})=>
     engrave(quad,(u,v)=>mark(-(fire ? 1.18 : 1.4)*u,1.18*v+.115),score.paths,STONE_INK,null,false,.8));
-  stoneSign('obby',north.plane,[ready],[ready],{pitch:.075,...(fire && {ink:ember,bulbs:0xe84e22})});
-  const drawHatch=wingHatch(ready), gem=crystal(), players=new Uint16Array(stones.length);
+  stoneSign(fire ? 'campfire' : 'obby',north.plane,[ready],[ready],{pitch:.075,...(fire && {ink:ember,bulbs:0xe84e22})});
+  const drawHatch=!fire && wingHatch(ready), gem=crystal(), players=new Uint16Array(stones.length);
   const faces=stones.map((stone,i)=>stoneFace(stone,i,stones,score,fire));
   const strokes=padStrokes();
   let bed,wall;
@@ -515,7 +521,7 @@ function course(texture,song) {
       for (const frame of frames.values()) {
         if (!frame.phase) continue;
         const marks=faces[frame.i].wall ??= [];
-        const mark=marks[Math.round(score.frames[frame.i]*frame.phase)] ??= wallStroke(frame);
+        const mark=marks[Math.round(score.frames[frame.i]*frame.phase)] ??= wallStroke(frame,north);
         draw(mark.mesh,x,y,z);
         if (!volumes || volumes.quality>=2) continue;
         let last;
@@ -530,7 +536,7 @@ function course(texture,song) {
     const rise=spikeRise(run,tick);
     if (rise===1 || (!still && rise>0)) draw(bed ??= model(spikeBed),0,-.75*(1-rise),0);
 
-    const win=run.summitAt!=null && !still, age=(tick-run.summitAt)/HZ, left=(run.until-tick)/HZ;
+    const win=!fire && run.summitAt!=null && !still, age=(tick-run.summitAt)/HZ, left=(run.until-tick)/HZ;
     for (let i=0;i<stones.length;i++) {
       const stone=stones[i], face=faces[i];
       const {angle,track,radius,n}=stone;
@@ -548,6 +554,10 @@ function course(texture,song) {
       const {x,y,z,shift,pitch=0,roll=0}=pose;
       face.slab ??= slab(stone,i,face);
       if (t<1) {
+        if (fire) {
+          draw(face.slab,x,y-2*(1-t),z,0,0,t);
+          continue;
+        }
         const a=angle+.38*(1-t), r=(track+shift)*(.76+.24*t);
         const start=Math.max(.96,obbyWater(run,tick)+.14);
         draw(face.slab,r*Math.sin(a),y-Math.min(y-start,4.5)*(1-t),
@@ -567,6 +577,10 @@ function course(texture,song) {
         }
       } else place(face.slab);
 
+      if (fire && !stone.summit && run.summitAt==null) {
+        const next=stoneAt(stones[i+1],run,tick);
+        draw(guide,x,y,z,Math.atan2(next.x-x,next.z-z));
+      }
       const frame=frames.get(n);
       if (volumes && !finished) padLight(volumes,stone,face,pose,frame,down,voice?.level ?? 0);
       if (!finished && frame?.phase) {
@@ -584,7 +598,7 @@ function course(texture,song) {
       if (down) {
         const key=face.key ??= keyLight(stone,fire);
         place(key.lit);
-        lights?.push([key.spill,x,0,z]);
+        if (!fire) lights?.push([key.spill,x,0,z]);
         if (!volumes) lights?.push(pitch || roll ? [key.rays,x,y,z,0,pitch,roll] : [key.rays,x,y,z,0]);
         if (!still) {
           const level=voice?.level ?? padVolume(run,n)*.48;
@@ -593,8 +607,11 @@ function course(texture,song) {
           if (level>.08) pressure?.(x,y,z,radius,level);
         }
       }
-      if (stone.summit && run.summitAt==null && !run.steps.some(([,step])=>step===n))
-        draw(gem,x,y+1.4+(still ? 0 : .1*Math.sin(tick/22)),z,still ? 0 : tick/45);
+      if (stone.summit && run.summitAt==null && !run.steps.some(([,step])=>step===n)) {
+        const height=y+1.4+(still ? 0 : .1*Math.sin(tick/22));
+        if (fire) drawTorch(draw,volumes,x,height,z,still ? 0 : tick/HZ,1.7);
+        else draw(gem,x,height,z,still ? 0 : tick/45);
+      }
     }
     if (win) takeOff(draw,volumes,faces.at(-1),stones.at(-1),age,left);
     return frames;

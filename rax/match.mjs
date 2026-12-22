@@ -54,7 +54,7 @@ import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
 import { atJungleStone, doorOpen, popOut, DOOR_TICKS, POP_TICKS } from './jungle-door.mjs';
 import { approachHatch, hatchPoint, spinHeads } from './heads-round.mjs';
 import { Duel, saberFor, rival, launchers, isLauncher, ROCKET_SPEED, ROCKET_CLIP, ROCKET_SECONDS, rocketCooldown } from './raxette.mjs';
-import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDrop, wingPrize } from './obby.mjs';
+import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDrop, wingPrize, torchPrize } from './obby.mjs';
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
@@ -763,7 +763,7 @@ export class Match {
     if (wrist?.wearer < 0) sweep(wrist,false);
     for (const {id} of this.loot) {
       const item=this.items.get(id);
-      if (item?.wearer<0 && item.popAt==null) sweep(item,false);
+      if (item?.holder<0 && !(item.wearer>=0) && item.popAt==null) sweep(item,false);
     }
     for (const {id} of this.waveItems || []) {
       const item = this.items.get(id);
@@ -857,7 +857,7 @@ export class Match {
           x: o.x, y: o.trainingLoan ? -50 : shelf, z: o.z, shelf,
           vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, cool: {}, ready: 0,
           ...(o.item === 'wings' ? { wearer: -1, hp: WINGS.hp } : {}),
-          ...(this.loot.includes(o) && {loot:'obby'}),
+          ...(this.loot.includes(o) && {loot:o.item==='torch' ? 'fire' : 'obby'}),
           ...(o.item === 'wrist' ? { wearer:-1 } : {}),
           ...(o.item === 'phones' ? { wearer: -1, tint: o.tint || 1 } : {}), // 🎧
         });
@@ -1387,14 +1387,15 @@ export class Match {
     if (live.length) return {...ball,dir:live[0],flanks:live.slice(1),struck};
   }
   pressObby(seat) {
+    const p=this.seats[seat]?.player, song=atObby(p,'fire') ? 'fire' : 'imab';
     if (this.bowlScheme || !this.slab?.ship || this.stageScheme !== 'practice' ||
-        !atObby(this.seats[seat]?.player)) return false;
-    this.obby = new Obby(this.tick,this.now(),this.obbySong);
+        !atObby(p,song)) return false;
+    this.obby = new Obby(this.tick,this.now(),song);
     return true;
   }
   setLoot(ids) {
     const {x,z}=OBBY_BUTTON;
-    this.loot=ids.map(id=>({id,x,z,item:'wings'}));
+    this.loot=ids.map(id=>({id,x,z,item:id.startsWith('obby-torch-') ? 'torch' : 'wings'}));
     this.setObjects(this.tapeObjects);
   }
   popWings() {
@@ -1412,8 +1413,28 @@ export class Match {
     this.emit('pickup',{seat,item:it.id});
     return true;
   }
+  lightTorch(seat) {
+    const p=this.seats[seat]?.player, held=this.held(seat);
+    if (!p?.alive || held?.kind==='torch') return;
+    const id='obby-torch-'+this.tick;
+    this.setLoot([...this.loot.map(o=>o.id),id]);
+    const torch=this.items.get(id);
+    Object.assign(torch,this.hand(p));
+    // Guests can win the ride and light. Ordinary pickup still requires a handle.
+    if (held) this.release(held,p,0,0);
+    torch.holder=seat;
+    this.emit('pickup',{seat,item:id});
+  }
+  takeTorch(seat) {
+    if (this.trialGuest(seat) || this.held(seat)) return false;
+    const p=this.seats[seat]?.player, it=torchPrize(this.items.values(),p);
+    if (!it || this.tick<(it.cool[seat] || 0)) return false;
+    Object.assign(it,this.hand(p),{holder:seat,lyingSince:0,spin:0,thrownBy:-1,vx:0,vy:0,vz:0});
+    this.emit('pickup',{seat,item:it.id});
+    return true;
+  }
   stepLoot(it) {
-    if (it.wearer>=0) return false;
+    if (it.wearer>=0 || it.holder>=0) return false;
     if (it.popAt!=null) {
       const age=this.tick-it.popAt, {flight:t,spit}=wingDrop(age);
       const {x,y,z,bearing}=OBBY_BUTTON;
@@ -1509,7 +1530,7 @@ export class Match {
       }
       return;
     }
-    if (!c.use || it.kind === 'chalk' || it.kind === 'spraypaint') return;
+    if (!c.use || it.kind === 'torch' || it.kind === 'chalk' || it.kind === 'spraypaint') return;
     if (it.justGrabbed && c.repeatUse) return;
     it.justGrabbed = false;
     if (it.kind === 'shoot' && it.ammo === 0) {
@@ -2378,7 +2399,7 @@ export class Match {
       if ((this.balloons || this.waves) && it.kind === 'chalk') continue;
       if (this.balloons && (it.kind === 'shoot' || tableNade(it))) continue;
       // 🛤️ (Up on the bowl's walkway and its bank a thing is as high as the lip: it is taken by a body standing level with it, as on a wave's deck.)
-      if (it.loot) continue; // Only takeWings can collect a quest drop.
+      if (it.loot) continue; // Quest drops require a deliberate pickup.
       const raised = it.stageSlot != null || (this.walkway && it.y >= PICKUP.under) || (it.kind === 'wrist' && this.slab?.ship);
       if (!it.fuseAt && !it.spent && (raised || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
@@ -2869,9 +2890,7 @@ export class Match {
       this.paintFlights.length=keep;
     }
     if (this.obby && this.tick >= this.obby.until) {
-      const won=this.obby.summitAt!=null;
-      // A timeout retries the same score. Only the first summit advances the room.
-      if (won) this.obbySong=this.obby.song==='fire' ? 'imab' : 'fire';
+      const won=this.obby.summitAt!=null && this.obby.song!=='fire';
       this.obby=null;
       if (won && !this.competitive) this.popWings();
     }
@@ -2887,7 +2906,7 @@ export class Match {
     const seaSeconds = this.slab?.ship ? this.now()/1000 : null;
     const course = seaSeconds == null ? null : voyage(seaSeconds);
     const front = course?.wash;
-    this.obby?.followPool(this.tick,front);
+    this.obby?.followPool(this.tick,front,seaSeconds);
     if (!course) this.looseSkims.length = 0;
     else if (this.looseSkims.length) this.stepLooseSkims(course);
     if (seaSeconds != null && this.bowlPaint) {
@@ -3222,7 +3241,11 @@ export class Match {
     }
     this.duel.step(this);
     this.obby?.step(this);
-    if (this.obby?.summitAt === this.tick) this.onAction?.('summit', {seat:this.obby.winner?.player.seat});
+    if (this.obby?.summitAt === this.tick) {
+      const seat=this.obby.winner.player.seat;
+      if (this.obby.song==='fire' && !this.competitive) this.lightTorch(seat);
+      this.onAction?.('summit', {seat});
+    }
     for (const d of this.drones) stepDrone(d, this.tick);
     if (this.waves) this.aimHeads();
     const running = this.phase === 'playing' || this.phase === 'waiting';
@@ -4031,8 +4054,7 @@ export class Match {
       ...(this.nadeEffects.length ? { nadeEffects: this.nadeEffects.slice() } : {}),
       ...(this.stageScheme ? { stageScheme: this.stageScheme, ...(this.waves ? { waveChangedAt: this.waveChangedAt } : {}), ...(this.openingWaveAt !== null ? { schemeStartTick: this.openingWaveAt } : {}) } : {}),
       ...(this.officePatrol.phase ? {officePatrol:this.officePatrol.snapshot()} : {}),
-      ...(this.obby ? {obby:this.obby.snapshot(this.seats)} :
-        this.obbySong==='fire' ? {obbySong:this.obbySong} : {}),
+      ...(this.obby ? {obby:this.obby.snapshot(this.seats)} : {}),
       ...(this.balloons ? { balloons: this.balloons.snapshot() } : {}),
       ...(this.trampoline ? { trampoline: this.trampoline.snapshot() } : {}),
       ...(this.cuts.length ? { cuts: this.cuts } : {}), // ✂️ (cuts.mjs: each a box and the tick it is gone from)

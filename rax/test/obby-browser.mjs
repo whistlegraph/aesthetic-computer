@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE, CFG, HZ, DEBUG_RATES } from '../world.mjs';
 import { WASH_END } from '../bowl-ship.mjs';
-import { STONES, OBBY_BUTTON, POOL_SPIKES, WING_POP_TICKS, stoneAt } from '../obby.mjs';
+import { STONES, FIRE_BUTTON, stonesFor, OBBY_BUTTON, POOL_SPIKES, WING_POP_TICKS, stoneAt } from '../obby.mjs';
 import { WINGS } from '../wings.mjs';
 
 const capture = process.env.OBBY_CAPTURE;
@@ -50,7 +50,10 @@ async function pressStone(app,browser,climbRoute) {
           this.addEventListener('message',({data})=>{
             if (typeof data!=='string' || !data.includes('"snapshot"')) return;
             const msg=JSON.parse(data);
-            if (msg.type==='snapshot') window.prize=msg.items?.find(it=>it.loot==='obby');
+            if (msg.type==='snapshot') {
+              window.prize=msg.items?.find(it=>it.loot==='obby');
+              window.torch=msg.items?.find(it=>it.kind==='torch');
+            }
           });
         }
       };
@@ -490,8 +493,8 @@ async function pressStone(app,browser,climbRoute) {
   const again=match.obby.startedAt;
   for (const page of [actor,viewer]) {
     const {visited,scores,song}=await page.evaluate(()=>raxDebug().obby);
-    assert.equal(song,'fire');
-    await page.waitForFunction(()=>raxSfx.obbySpeakers.song==='fire' && raxSfx.obbySpeakers.notes.length===32);
+    assert.equal(song,undefined);
+    await page.waitForFunction(()=>raxSfx.obbySpeakers.song==='imab' && raxSfx.obbySpeakers.notes.length===20);
     assert.equal(visited || 0,0);
     assert.equal(scores,undefined);
   }
@@ -537,8 +540,55 @@ async function pressStone(app,browser,climbRoute) {
     await page.waitForFunction(()=>!raxDebug().obby,null,{timeout:20000});
   await actor.waitForFunction(timerVisible,false);
   await shot('reset');
+
+  // The earlier film of the butterfly hatch slowed both clients to half speed.
+  if (!capture) {
+    await actor.evaluate(()=>window.raxStatsPanel(true));
+    for (const rate of [...DEBUG_RATES.slice(DEBUG_RATES.indexOf(.5)+1),1]) {
+      await actor.keyboard.press('Shift+Backslash');
+      await actor.waitForFunction(r=>raxDebug().simulationRate===r,rate);
+    }
+    await actor.evaluate(()=>window.raxStatsPanel(false));
+  }
+  const fireYaw=FIRE_BUTTON.bearing*180/Math.PI;
+  const beach={x:10.05*Math.sin(FIRE_BUTTON.bearing),z:10.05*Math.cos(FIRE_BUTTON.bearing),y:0};
+  place(beach);
+  await actor.waitForFunction(({x,z})=>Math.hypot(raxDebug().player.x-x,raxDebug().player.z-z)<.5,beach);
+  await actor.evaluate(yaw=>raxLook({yaw,pitch:-12}),fireYaw);
+  await actor.waitForFunction(hasHint);
+  await shot('campfire');
+  const profiles=await actor.evaluate(async()=>{
+    const {fireScore,flameBlobs}=await import('./torch.mjs');
+    const {kidlispWall}=await import('./kidlisp-wall.mjs');
+    const flame=await kidlispWall(null,{source:fireScore,width:24,height:32,logical:32});
+    return Array.from({length:12},()=>{
+      flame.sim();
+      const blobs=flameBlobs(flame.step());
+      return [blobs.length,blobs.at(-1)?.x];
+    });
+  });
+  assert.ok(profiles.every(([n])=>n>=8) && new Set(profiles.map(([,x])=>x)).size>1);
+  await press();
+  for (const page of [actor,viewer])
+    await page.waitForFunction(()=>raxDebug().obby?.song==='fire' && raxSfx.obbySpeakers.song==='fire' &&
+      raxSfx.obbySpeakers.notes.length===32);
+  const fire=match.obby, end=stonesFor(fire).at(-1);
+  await actor.waitForFunction(start=>raxDebug().tick>start+420,fire.startedAt);
+  // Freeze the deck at the test clock while placing the last foot.
+  const at=stoneAt(end,fire,match.tick), prev=stoneAt(stonesFor(fire).at(-2),fire,match.tick);
+  place(prev);
+  await actor.waitForFunction(seat=>raxDebug().obby?.steps.some(([i,n,t])=>i===seat && n===31 && t!=null),seat);
+  await actor.evaluate(yaw=>raxLook({yaw,pitch:-6}),Math.atan2(at.x-prev.x,at.z-prev.z)*180/Math.PI);
+  await shot('approach-fire');
+  await actor.keyboard.press('Space');
+  for (const page of [actor,viewer]) await page.waitForFunction(i=>window.torch?.holder===i,seat,{timeout:8000});
+  await shot('torch');
+  await actor.waitForFunction(()=>Math.hypot(raxDebug().player.x,raxDebug().player.z)<8,null,{timeout:16000});
+  assert.equal(match.held(seat).kind,'torch');
+  await shot('home');
+  await shot('home-side',{x:-1,y:5.4,z:-2,yaw:-150,pitch:-6});
   assert.deepEqual(errors,[]);
-  console.log('OBBY shared summit, wall drop, manual pickup, replay, spike death and idle reset passed in Chrome with',process.env.OBBY_INPUT || 'F');
+  console.log('OBBY shared summit, wall drop, manual pickup, replay, spike death, idle reset, Sad Campfire and torch flight passed in Chrome with',process.env.OBBY_INPUT || 'F');
 }
 
 if (import.meta.main) await playObby();

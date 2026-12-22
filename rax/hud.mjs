@@ -357,6 +357,8 @@ const KEY_CONTROLS = {
 
 // Show the action before the first press. hintSpans maps RT to a stickless pad's use button.
 export function obbyHint(input,action,song) {
+  if (action==='torch')
+    return input==='pad' ? '[RT] take torch' : input==='keys' ? 'Click or {F} to take torch' : 'Tap to take torch';
   if (action==='wings')
     return input==='pad' ? '[RT] take wings' : input==='keys' ? 'Click or {F} to take wings' : 'Tap to take wings';
   const title=song==='fire' ? 'Sad Campfire' : 'OBBY';

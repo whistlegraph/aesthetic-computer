@@ -55,7 +55,7 @@ export function obbyObjective(run,seat,player,tick=Infinity,still=false,members=
   const summit=run.summitAt!=null;
   const won=summit ? run.winner===seat : n===stones.length && run.predicted!==seat;
   if (summit && tick-run.summitAt>=SCHEME_CELEBRATION) return null;
-  if (n ? !stones[n-1] : !won && !player.obbyGrip && !atObby(player)) return null;
+  if (n ? !stones[n-1] : !won && !player.obbyGrip && !atObby(player,run.song)) return null;
   const scores=climberPads(run), leaders=obbyLeaders(scores,run.winner,seat,members,stones);
   // At the wall follow the room until your first landing. The final
   // card shows the winner's drawing, including any gaps in their route.
@@ -70,7 +70,8 @@ export function obbyObjective(run,seat,player,tick=Infinity,still=false,members=
     : {i:-1,phase:0,syllable:'',...(run.song && {song:run.song})});
   return {name:'OBBY', progress:step+'/'+stones.length, count:0, won, butterfly, settled, leaders,
     syllable:butterfly.syllable || null,
-    action:won ? 'Summit' : summit ? 'Complete' : n ? stones[n-1].y.toFixed(1)+' m' : 'Climb the spiral'};
+    action:run.song==='fire' ? (won ? 'Ride home' : summit ? 'Complete' : n ? 'Jump · steer' : 'Reach the fire')
+      : won ? 'Summit' : summit ? 'Complete' : n ? stones[n-1].y.toFixed(1)+' m' : 'Climb the spiral'};
 }
 
 export function flowerCollection(collection) {
@@ -167,7 +168,7 @@ function obbyCard({progress,action,won,butterfly,syllable,leaders,width,height,u
     while (text && measure(text+'.')>room) text=text.slice(0,-1);
     return text ? text+'.' : '';
   };
-  const best=p=>stones[p.high-1].y.toFixed(1)+'m';
+  const best=p=>fire ? '#'+p.high : stones[p.high-1].y.toFixed(1)+'m';
   const title=span(won ? 'WON ' : fire ? 'FIRE ' : 'OBBY ',theme.title), score=span(progress,theme.score);
   const word=span(syllable || butterfly.syllable,pink);
   if (available<121 || h<36) {

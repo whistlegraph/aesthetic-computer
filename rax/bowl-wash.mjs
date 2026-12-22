@@ -2,7 +2,7 @@
 import { OCEAN_SURFACE } from './skin.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
 import { fireColumn, waveFireMark } from './smoke.mjs';
-import { FULL_AT, DRAIN_AT, DYE_AT, DYE_X, DYE_SIZE, SHIP_SEA, arrival, frontHeight, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, bowlSurface, drainStrength, drainCurrent, drainSurface, drainShare, DRAIN_RADIUS, matOpening, washRadius, WASH_END } from './bowl-ship.mjs';
+import { FIRE_NORTH, seaPoint, FULL_AT, DRAIN_AT, DYE_AT, DYE_X, DYE_SIZE, SHIP_SEA, arrival, frontHeight, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, bowlSurface, drainStrength, drainCurrent, drainSurface, drainShare, DRAIN_RADIUS, matOpening, washRadius, WASH_END } from './bowl-ship.mjs';
 import { SprayCloud, sprayPeriod } from './spray-particles.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
@@ -604,15 +604,14 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
 
 // Draw the far side first. Each column includes its own hot base and the
 // cooling plume downwind. Keep the feet fixed in sea space as the bowl turns.
-const fires = [[-18,495,89,7.3], [18,490,76,17.8], [0,486,125,0]];
-export function drawWaterFire(draw, course, seconds, daylight = 1) {
-  const {right, forward, spin, pitch, roll, drift, heave} = course;
+const fires = [[-18,495,89,7.3], [18,490,76,17.8], [0,FIRE_NORTH,125,0]];
+export function drawWaterFire(draw, course, seconds, daylight = 1, eye) {
+  const {spin, pitch, roll} = course;
   const yaw = -spin*Math.PI/180;
   for (const [east,north,height,phase] of fires) {
-    const x = east - drift[0], z = north - drift[1];
+    const {x,y,z}=seaPoint(course,east,north);
     const size = height*(1+.012*Math.sin(seconds*1.8+phase));
-    draw(fireColumn(seconds+phase,daylight), right[0]*x + forward[0]*z,
-      SHIP_SEA.level + heave + right[1]*x + forward[1]*z,
-      right[2]*x + forward[2]*z, yaw, pitch, size, roll, false);
+    const near=eye && Math.hypot(x-eye.x,y-eye.y,z-eye.z)<110;
+    draw(fireColumn(seconds+phase,daylight,near), x,y,z, yaw, pitch, size, roll, false);
   }
 }

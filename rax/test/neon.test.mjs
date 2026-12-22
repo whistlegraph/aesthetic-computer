@@ -21,6 +21,7 @@ function signs() {
   jungleStone(null)(take('jungle'), true, true, false);
   drawingStone(null)(take('drawing'), true, false);
   stoneCover(null)(take('soccer'), null, null, true);
+  obbyStones(null,'fire')(take('campfire'), null, 0, true);
   obbyStones(null)(take('obby'), null, 0, true, null, null, null, null, null, true);
   saberRack(null)(take('saber'), null, true);
   return found;
@@ -28,7 +29,7 @@ function signs() {
 
 test('every bank stone hangs a sign, and each sign has its colour', () => {
   const found = signs(), names = new Set(found.values());
-  for (const name of ['flying-heads', 'rocket', 'flower', 'jungle', 'drawing', 'soccer', 'obby', 'saber']) {
+  for (const name of ['flying-heads', 'rocket', 'flower', 'jungle', 'drawing', 'soccer', 'obby', 'campfire', 'saber']) {
     assert.ok(names.has(name), name);
     assert.ok(NEON[name].ring > 0, name);
   }

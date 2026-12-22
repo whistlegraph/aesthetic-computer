@@ -26,6 +26,7 @@ export const NEON = Object.freeze({
   flower: { ring: 0xff3fae, ink: 0xffe35a },
   'flying-heads': { ring: 0xff3348 },
   saber: { ring: 0xe6eeff }, // (white bulbs: the ice saber is cyan)
+  campfire: { ring: 0xe84e22, ink: 0xff903a },
   obby: { ring: 0xb06cff, ink: 0xff70d6 },
   rocket: { ring: 0xff8a2b },
   jungle: { ring: 0x5cff6c },

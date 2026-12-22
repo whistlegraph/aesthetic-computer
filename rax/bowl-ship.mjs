@@ -423,6 +423,16 @@ export function skyFrame(course) {
   const n=fromDeck(course,{x:0,y:0,z:1}), e=fromDeck(course,{x:1,y:0,z:0});
   return {yaw:Math.atan2(n.x,n.z),pitch:-Math.asin(n.y),roll:Math.atan2(e.y,course.up[1])};
 }
+// The middle column of the water fire and the last Campfire speaker
+// share this sea-space landmark, even as the deck turns under them.
+export const FIRE_NORTH=486;
+export function seaPoint({right,forward,up,drift,heave},east,north,height=0) {
+  const x=east-drift[0], z=north-drift[1];
+  return {x:right[0]*x+forward[0]*z+up[0]*height,
+    y:SHIP_SEA.level+heave+right[1]*x+forward[1]*z+up[1]*height,
+    z:right[2]*x+forward[2]*z+up[2]*height};
+}
+
 export function seaLevel({up,heave},x,z) {
   return SHIP_SEA.level+heave-(x*up[0]+z*up[2])/up[1];
 }

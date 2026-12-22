@@ -169,7 +169,7 @@ import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat
 import { atServe, SERVE } from './bowl-soccer.mjs';
 import { BowlPlayback, canPlayFlight, visibleBall } from './raxball-playback.mjs';
 import { trackBall, trackStride } from './raxball-preview.mjs';
-import { atObby, obbyWalls, wingPrize, OBBY_BUTTON } from './obby.mjs';
+import { atObby, obbyWalls, stonesFor, stoneAt, wingPrize, torchPrize, OBBY_BUTTON, FIRE_BUTTON } from './obby.mjs';
 import { PadPlayback } from './obby-playback.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
@@ -241,13 +241,13 @@ let automaticCart=visitTitle==='drift-carts';
 // These addresses approach a stone with ordinary movement. The player
 // still has to press it, and the server still checks reach and turn.
 const rackVisit = address => address==='raxette' ? 'saber' : address==='rocket-fight' ? 'rocket' :
-  address==='raxball' ? 'soccer' : null;
+  address==='raxball' ? 'soccer' : address==='sad-campfire' ? 'campfire' : address==='obby' ? 'obby' : null;
 const courtStones = new Map([
   ['rocket-fight','rocket'], ['raxette','saber'], ['raxball','soccer'],
-  ['obby','obby'], ['flower','flower'], ['flying-heads','flying-heads'],
+  ['obby','obby'], ['sad-campfire','campfire'], ['flower','flower'], ['flying-heads','flying-heads'],
 ]);
 const courtVisit = word => word?.startsWith?.(COMPETITIVE+':') && courtStones.get(word.slice(COMPETITIVE.length+1));
-const stoneSites = {rocket:ROCKET_BUTTON, saber:RACK, soccer:SERVE, obby:OBBY_BUTTON, flower:FLOWER_BUTTON, 'flying-heads':HEADS_BUTTON};
+const stoneSites = {rocket:ROCKET_BUTTON, saber:RACK, soccer:SERVE, obby:OBBY_BUTTON, campfire:FIRE_BUTTON, flower:FLOWER_BUTTON, 'flying-heads':HEADS_BUTTON};
 const stoneTarget = stone => stone==='rocket' || stone==='saber' ? stone+'-rack' : stone==='flying-heads' ? 'heads-stone' : stone+'-stone';
 function stoneApproach(seat, stone) {
   if (stone==='rocket' || stone==='saber') return rackApproach(seat,stone);
@@ -601,10 +601,12 @@ function wallStone(x,y) {
     }
     if (stoneEnabled(active, 'saber') && !holding() && snapshot.duel?.startedAt == null && atRack(player) && facingStone(RACK)) return 'saber';
     if (stoneEnabled(active, 'rocket') && !holding() && snapshot.duel?.startedAt == null && atRack(player,ROCKET_BUTTON) && facingStone(ROCKET_BUTTON)) return 'rocket';
+    if (room === STAGE && !holding() && torchPrize(snapshot.items || [],player)) return 'torch';
     if (room === STAGE && wingPrize(snapshot.items || [],player)) return 'wings';
     if (!active && !holding() && atHeads(player) && facingStone(HEADS_BUTTON)) return 'flying-heads';
     if (room === STAGE && !doorOpen(snapshot.jungleDoor, snapshot.tick) && atJungleStone(player) && facingStone(JUNGLE_STONE)) return 'jungle'; // 🚪
     if (room === STAGE && !holding() && atDrawingStone(player) && facingStone(DRAWING_STONE)) return 'drawing'; // ✏️
+    if (!active && !snapshot.obby && atObby(player,'fire') && facingStone(FIRE_BUTTON)) return 'campfire';
     if (!active && !snapshot.obby && atObby(player) && facingStone(OBBY_BUTTON) && !snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return 'obby';
     if (stoneEnabled(active, 'flower') && !holding() && (!snapshot.flower || flowerStage(snapshot.flower) !== 'down') && atFlower(player) && facingStone(FLOWER_BUTTON)) return 'flower';
   }
@@ -620,10 +622,10 @@ function faceGameTarget(from, target) {
     p1:Math.atan2(target.y-from.y,Math.hypot(dx,dz))*180/Math.PI,
     sx:canvas.clientWidth/2, sy:canvas.clientHeight/2, at:performance.now()-(reducedMotion.matches ? 280 : 0)};
 }
-let flowerPressUntil = 0;
+let flowerPressUntil = 0, campfirePressUntil = 0;
 function pressWallStone(x,y) {
   const stone = wallStone(x,y);
-  if (stone && stone!=='obby' && remindGuest(stone==='wings' ? 'items' :
+  if (stone && stone!=='obby' && stone!=='campfire' && remindGuest(stone==='wings' || stone==='torch' ? 'items' :
       stone===paintScreen.id || stone.startsWith('paint-') ? 'paint' : 'games')) return true;
   if (stone===paintScreen.id) {
     selectTarget('panel:'+paintScreen.id);
@@ -639,12 +641,13 @@ function pressWallStone(x,y) {
     travel(FUNGUS_ROOM);
     return true;
   }
-  const sent = !!stone && send({type:stone==='wings' ? 'wings-take' : stone+'-open', in:room,
+  const sent = !!stone && send({type:stone==='wings' || stone==='torch' ? stone+'-take' : stone==='campfire' ? 'obby-open' : stone+'-open', in:room,
     bowlTurn:liveBowl()?.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})});
   // A touch on a stone can precede the usual input that wakes sound.
-  if (sent && (stone==='obby' || stone==='flower' || stone==='saber' || stone==='rocket' || stone==='flying-heads' || stone==='jungle') && !sfx.ready) void sfx.wake();
-  if (sent && stone==='obby') padPlayback.press(performance.now(),snapshot?.obbySong);
+  if (sent && (stone==='obby' || stone==='campfire' || stone==='flower' || stone==='saber' || stone==='rocket' || stone==='flying-heads' || stone==='jungle') && !sfx.ready) void sfx.wake();
+  if (sent && (stone==='obby' || stone==='campfire')) padPlayback.press(performance.now(),stone==='campfire' ? 'fire' : undefined);
   if (sent && (stone==='saber' || stone==='rocket')) tapWalk = tapShot = null;
+  if (sent && stone === 'campfire') campfirePressUntil=performance.now()+2500;
   if (sent && stone === 'flower') {
     flowerPressUntil = performance.now()+2500;
     sfx.flowerMusic.prepare();
@@ -3818,6 +3821,7 @@ const agentSurface = createAgentSurface({
         BARE_STAGE && isBowl(room) && snapshot?.stageScheme === 'practice' ?
           [...(room === STAGE ? paintPads.map(p=>({id:p.id,name:p.text+' button',x:p.x,y:p.y,z:p.z})) : []),
            !liveBowl()?.bowlScheme && {id:'soccer-stone',name:'Raxball serve',x:SERVE.x,y:SERVE.y,z:SERVE.z},
+           !liveBowl()?.bowlScheme && {id:'campfire-stone',name:'Sad Campfire',x:FIRE_BUTTON.x,y:FIRE_BUTTON.y,z:FIRE_BUTTON.z},
            !liveBowl()?.bowlScheme && {id:'obby-stone',name:'Obby stone',x:OBBY_BUTTON.x,y:OBBY_BUTTON.y,z:OBBY_BUTTON.z},
            stoneEnabled(liveBowl()?.bowlScheme, 'flower') &&
              {id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z},
@@ -5153,7 +5157,13 @@ function connect(adopt = null) {
     }
     if (!data.obby || replay || deathShow) {
       if (padPlayback.run) padPlayback.clear();
-    } else receivePads(data.obby,data.tick,data.acks[seat],own?.life,messageAt);
+    } else {
+      receivePads(data.obby,data.tick,data.acks[seat],own?.life,messageAt);
+      if (data.obby.song==='fire' && player && performance.now()<campfirePressUntil) {
+        campfirePressUntil=0;
+        faceGameTarget(player,stoneAt(stonesFor(data.obby)[0],data.obby,data.tick));
+      }
+    }
     if (data.duel || duelPlayback.duel)
       duelPlayback.receive(replay || deathShow ? null : data.duel,
         {tick:data.tick,seat,ack:data.acks[seat],life:own?.life,now:simulationTime(messageAt)});
@@ -8948,7 +8958,7 @@ function step(now, xr) {
     swimming: !!player?.swimming, disabled: !!(player?.seaTicks || player?.frozen || player?.limp),
     noPaint: !dock && !liveBowl()?.bowlScheme && !paintWall.panel.hidden && !holding() && player?.alive &&
       paintWall.offer(player,view.aimForward(),stone),
-    soccer: stone === 'soccer', obby: stone === 'wings' ? 'wings' : stone === 'obby',
+    soccer: stone === 'soccer', obby: stone === 'wings' || stone === 'torch' ? stone : stone === 'campfire' ? 'fire' : stone === 'obby',
     flyingHeads: stone === 'flying-heads',
     saber: stone === 'saber' ? snapshot.duel?.holders.some(id=>id!=null) ? 'join' : 'take' :
       fencing ? snapshot.duel.startedAt == null ? 'wait' : 'fight' : null,
@@ -10406,7 +10416,7 @@ function step(now, xr) {
   // ticks. Drive the active pad and the pen with the movement clock instead.
   const livePads = !replay && !deathShow && snapshot?.obby && padPlayback.run;
   if (connected && livePads) padPlayback.schedule(now);
-  const padTick = !livePads ? tick : player?.obbyRide && livePads.summitAt==null
+  const padTick = !livePads ? tick : player?.fireHop || player?.obbyRide && (livePads.summitAt==null || livePads.song==='fire')
     ? Math.max(padPlayback.tick,Math.max(snapshot.tick,predictionTick)+pending.length)
     : Math.max(padPlayback.tick,Math.min(padPlayback.tick+6,matClock.tick(now) ?? tick));
   const shownHeads = renderedHeads;
@@ -11251,7 +11261,7 @@ function step(now, xr) {
     bowlScheme: (then || liveBowl())?.bowlScheme,
     readyStone, jungleDoor: snapshot?.jungleDoor || 0, jungleDoorOpened: snapshot?.jungleDoorOpened || 0, mission: snapshot?.mission || null,
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: then ? then.obby : livePads || snapshot?.obby,
-    obbySong: (then || snapshot)?.obbySong, obbyTick: then ? tick : padTick,
+    obbyTick: then ? tick : padTick,
     padSpeakers: sfx.obbySpeakers.frame(connected && !then && livePads,padTick),
     trainingTick:(then || snapshot)?.tick, trainingPulse:!then && now-trainingCueAt<700,
     pilotOwnsScheme:!!myEye && (then || snapshot)?.training?.eye===myEye,

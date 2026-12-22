@@ -1,6 +1,6 @@
 import { HZ } from './world.mjs';
 import { addLoad, gripLoad, landingKick, loadSpring, padLoad } from './obby-spring.mjs';
-import { stonesFor, OBBY_BUTTON, heldPads, padStrength, padImpact, padVolume,
+import { stonesFor, obbyButton, heldPads, padStrength, padImpact, padVolume,
   stoneAt, settledStones, riseTick, RISE_MS } from './obby.mjs';
 
 // Inputs predict only our own foot. The room still owns everyone else's
@@ -29,7 +29,7 @@ export class PadPlayback {
   press(now,song) {
     this.sfx.obbySpeakers.prepare(song);
     if (!this.sfx.ready || now-this.pressed<300) return;
-    this.sfx.obby('press',OBBY_BUTTON);
+    this.sfx.obby('press',obbyButton(song));
     this.pressed=now;
   }
   // Called where move() actually puts a foot down or takes it off. Never
@@ -81,7 +81,7 @@ export class PadPlayback {
     if (!same) {
       const press=now-this.pressed>4000 && tick-run.startedAt<HZ/2;
       this.clear();
-      if (press) this.sfx.obby('press',OBBY_BUTTON);
+      if (press) this.sfx.obby('press',obbyButton(run.song));
     }
     if (seat!==this.seat || this.life!==life) this.pending=null;
     this.seat=seat;

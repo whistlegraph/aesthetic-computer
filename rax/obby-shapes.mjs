@@ -52,6 +52,7 @@ export function padTop(pad,p) {
 }
 
 export function padRide(pad,p) {
+  if (pad.moving) return [pad.obby,pad.shift,padTop(pad,p),pad.roll,pad.pitch,pad.x,pad.z];
   return pad.spring ? [pad.obby,pad.shift,padTop(pad,p),pad.roll,pad.pitch] : [pad.obby,pad.shift];
 }
 

@@ -47,9 +47,10 @@ import { neonDrawer, trimSign } from './neon.mjs';
 import * as initialEffects from './raxball-effects.mjs';
 import { createDomeDisplay } from './raxball-display.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
-import { OBBY_BUTTON, OBBY_IDLE_SECONDS, stonesFor, wingDrop, obbyResetSeconds, stoneBox } from './obby.mjs';
+import { drawTorch } from './torch.mjs';
+import { FIRE_BUTTON, OBBY_BUTTON, OBBY_IDLE_SECONDS, stonesFor, wingDrop, obbyResetSeconds, stoneBox } from './obby.mjs';
 import { GRIP, gripPose } from './obby-grip.mjs';
-import { obbySocket, obbyStones } from './obby-stones.mjs';
+import { fireSocket, obbySocket, obbyStones } from './obby-stones.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { StoneSong } from './stone-song.mjs';
@@ -1287,7 +1288,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const drawCovers = stoneCover(flagstoneMaterial);
   const stoneFrames = new Map();
   for (const [name,site] of Object.entries({soccer:SERVE,flower:FLOWER_BUTTON,'flying-heads':HEADS_BUTTON,
-      saber:RACK,obby:OBBY_BUTTON,rocket:ROCKET_BUTTON,jungle:JUNGLE_STONE,drawing:DRAWING_STONE})) {
+      saber:RACK,obby:OBBY_BUTTON,campfire:FIRE_BUTTON,rocket:ROCKET_BUTTON,jungle:JUNGLE_STONE,drawing:DRAWING_STONE})) {
     const {normal,rim} = stonePlane(site);
     // Only the hairline keeps its colour in deep shade. The engraving,
     // mineral face and bevel still take light from the court.
@@ -1295,7 +1296,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     stoneFrames.set(name,{normal,edge});
   }
   let nudgeFor = null, nudgeAt = 0;
-  const drawObby = obbyStones(flagstoneMaterial);
+  const drawObby = obbyStones(flagstoneMaterial), drawCampfire = obbyStones(flagstoneMaterial,'fire');
   const drawFlowerStone = flowerStone(flagstoneMaterial);
   const drawHeadsStone = headsStone(flagstoneMaterial);
   const drawJungleStone = jungleStone(flagstoneMaterial); // 🚪
@@ -1325,7 +1326,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, {
           court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS, bowlPaint:bowl, song:bowl && stoneSong,
-          socket: bowl && [SERVE, OBBY_BUTTON, FLOWER_BUTTON, RACK, HEADS_BUTTON, ROCKET_BUTTON, JUNGLE_STONE, DRAWING_STONE], bevel,
+          socket: bowl && [SERVE, OBBY_BUTTON, FIRE_BUTTON, FLOWER_BUTTON, RACK, HEADS_BUTTON, ROCKET_BUTTON, JUNGLE_STONE, DRAWING_STONE], bevel,
         });
         if (tiles) {
           tileMesh = tiles.mesh();
@@ -1352,7 +1353,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         let court = stones;
         if (bowl) {
           court = holed(court, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring, BOWL_MAT_SIDES);
-          for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket,headsSocket,rocketSocket,jungleSocket,drawingSocket])
+          for (const socket of [stoneSocket,obbySocket,fireSocket,flowerSocket,saberSocket,headsSocket,rocketSocket,jungleSocket,drawingSocket])
             socket({quad,tri},flagstoneMaterial);
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
@@ -4481,7 +4482,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     bowlScheme = null,
     readyStone = null,
-    rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, mission = null, obby = null, obbySong, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
+    rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, mission = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
     members = [], tagMembers = members, departures = [], gibEvent = null, gibLog = null,
     self = null,
@@ -4671,7 +4672,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       tracking, f, right, up, practice, padInk, soccer, raxball, flowerLight, towerMat, combatRoof, hatchesOpen, launcherBay, loanSite, loanKind, loanAge,
       availableBay, offerAge, bursts, courtLight, paintedBowl, paintDrop, glowLight, raisedDecks, worldWaves, qualityLevel, lights, volumes, worldScale,
       cloudStage, flashWash, grade, submerged, depth, showShop, under, tags, liveCamera, speaker, speech, talker, talking, waterSheet, focusedPickup,
-      ringPickup, keepWorld, ballDt, matchInk, headInkOn, scenery, stand, faceYaw, facePitch, sprayHalf, gripOf, writingHands, chalkHudForm, grinding,
+      ringPickup, keepWorld, ballDt, matchInk, headInkOn, scenery, stand, faceYaw, facePitch, sprayHalf, gripOf, torchHands, torchTime, writingHands, chalkHudForm, grinding,
       muzzleGlint, gunSight, punchHands, poses, drawActor, posedLimb, paths, flight, ballPath, cut, glassSelf, lostLens, lensMark, aerosol, reflectedMist,
       faceCorners, faceBounds, wristRect, completedTrick, bopCombo, cornerRows, cornerCompact, clockFace, askPitch, askLines, clockBox, chartTop, besideX,
       portraitX, portraitY, vitalsTop, readingColumns, drawWorldNames, chalkBox, triggerBox, gunInset, ammoColumns, cardKeys, cardKeysBox, zoomStage, rideHint,
@@ -4680,6 +4681,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const drawSetup1 = () => {
     revealing = reveal;
     ship = roomKey===STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !realPlace && !basement && !park?.neighbours && !(tower?.here?.number>0);
+    // A tenth of a second of pitch at the far end of the course can
+    // move the water through the rider. Draw the sea on the pad clock.
+    if (ship && obby?.song==='fire' && Number.isFinite(obby.seaAt))
+      windSeconds=obby.seaAt+obbyTick/HZ;
     course = ship ? voyage(windSeconds) : null;
     skyPose = course && skyFrame(course);
     bankOf = p => {
@@ -5077,7 +5082,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (deviceFlies) third = deviceOut > DEVICE.eye; // (🎬 the picture is the eye's through the arm's raise and the device's lift, device.mjs BEATS, and the device's from its rise on, out and back)
     // Walking off usually leaves the player's eyes facing away from
     // both hands. Frame the catch without changing their aim or zoom.
-    const pads=stonesFor(obby ?? {song:obbySong});
+    const pads=stonesFor(obby);
     onRim = g => {
       const pad=pads[g.n-1];
       return pad ? gripPose(g,obby ? stoneBox(pad,obby,obbyTick) : pad) : null;
@@ -6405,7 +6410,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
             } else drawJungleStone(lit('jungle'), true, readyStone === 'jungle', doorOpen(jungleDoor, tick));
           }
           drawDrawingStone(lit('drawing'), readyStone === 'drawing', false); // ✏️ (the picture stone: fungus-stone.mjs)
-          padInk=drawObby(lit('obby'), obby, obbyTick, reducedMotion?.matches,
+          const fireRun=obby?.song==='fire', available=stoneEnabled(bowlScheme,'obby');
+          const inactive=fireRun ? drawObby : drawCampfire;
+          inactive(lit(fireRun ? 'obby' : 'campfire'),null,obbyTick,false,null,null,null,null,null,available);
+          padInk=(fireRun ? drawCampfire : drawObby)(lit(fireRun ? 'campfire' : 'obby'), obby, obbyTick, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
             !xr && obby ? (x,y,z,radius,level)=>{
               // Only the down-firing cone moves the air. Keep the pen still
@@ -6416,7 +6424,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const reach=Math.min(1.12,1.13*radius/at.depth);
               const push=.64*level*Math.min(1,7/at.depth);
               if (push>.04) warbleSeen.push([at.x,at.y,reach,push]);
-            } : null, items?.find(it=>it.loot==='obby' && it.popAt!=null)?.popAt, volumes, stoneEnabled(bowlScheme, 'obby'), obbySong);
+            } : null, items?.find(it=>it.loot==='obby' && it.popAt!=null)?.popAt, volumes, available);
         }
         if (tileView) projector.draw(tileMesh,0,0,0,0,0,1,0);
         // 🚧 A cut the room is warned of stands cordoned off, its bars blinking, faster in its last three seconds; when its tick comes what was in it falls away.
@@ -6873,6 +6881,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const y = it.y + .18 + (reducedMotion?.matches ? 0 : .045 * Math.sin(worldTime * 3 + it.x));
       drawItem(foldedWrist, it.x, y, it.z, Math.atan2(eye.x-it.x, eye.z-it.z) + Math.PI);
       codeTags.push({id:it.id, x:it.x, y:y+.36, z:it.z, label:[['$'+WRIST_CODE,0x83ffcd,0x55c8a1]], compact:true, above:14, reach:8});
+    }
+    torchTime=reducedMotion?.matches ? 0 : worldTime;
+    torchHands=new Set();
+    for (const it of items || []) if (it.kind==='torch' && !it.away) {
+      if (it.holder>=0) torchHands.add(it.holder);
+      else drawTorch(drawItem,volumes,it.x,it.y+.26,it.z,torchTime);
     }
     for (const it of items || []) if (it.loot==='obby' && it.wearer<0 && !it.away) {
       const lost=WINGS.hp-(it.hp ?? WINGS.hp);
@@ -8266,6 +8280,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
               for (let k = 0; k < 3; k++) to[k] = a[k] + (b[k] - a[k]) * (u % 1);
             }
           }
+          const torch=side===1 && !far && torchHands.has(i);
+          if (torch && !rim && !p.bike) {
+            if (whole) {
+              to[0]=p.x+.37*right.x+.41*ahead.x;
+              to[1]=p.y-.28;
+              to[2]=p.z+.37*right.z+.41*ahead.z;
+            } else {
+              const origin=[eye.x,eye.y,eye.z];
+              for (let k=0;k<3;k++) to[k]=origin[k]+.45*projector.forward[k]+.32*projector.right[k]-.46*projector.up[k];
+            }
+          }
           reachGrip(to, heldGrip, side, 1 - up);
           // Keep each hand on its own piece of the rim as the shoulders
           // rise. The elbows point out and down under load.
@@ -8360,7 +8385,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
               hand.y=wrist[1]+.57*(hand.y-wrist[1]);
               hand.z=wrist[2]+.57*(hand.z-wrist[2]);
             }
-            drawPart(punching || (stripping && pull.grasp) ? f.fist : f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
+            if (torch) drawTorch(drawPart,volumes,hand.x,hand.y,hand.z,torchTime);
+            drawPart(torch || punching || (stripping && pull.grasp) ? f.fist : f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
             if (stripping && pull.pull>0) {
               const mix=(a,b)=>a+(b-a)*pull.pull;
               drawPart(foldedWrist,mix(clasp.x,hand.x),mix(clasp.y,hand.y-.076),mix(clasp.z,hand.z),clasp.yaw,pull.pull*.4,.36);
@@ -9152,7 +9178,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (held.context?.saber || held.context?.rocketFight)
           duelOffer = saberHint(device,held.context.saber || held.context.rocketFight,!!held.context.rocketFight);
         if (held.context?.soccer) serveOffer = serveHint(device);
-        if (held.context?.obby) obbyOffer = obbyHint(device,held.context.obby,obbySong);
+        if (held.context?.obby) obbyOffer = obbyHint(device,held.context.obby,held.context.obby);
         if (held.context?.flyingHeads) headsOffer = headsHint(device);
         if (held.context?.flower) flowerOffer = flowerHint(device,held.context.flower);
         // Sleeping glass hides its cursor. Put the actual control and
@@ -13722,7 +13748,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (runoff) draw(runoff,0,0,0,0,0,1,0,false);
     // Lay the translucent offshore plumes over the sky and sea, behind nearby spray.
     if (ship && orbit < 1 && !xr?.mixed && !blueprint)
-      drawWaterFire(draw,course,windSeconds,clamp((sunNow?.y ?? 1)*3+.22,0,1));
+      drawWaterFire(draw,course,windSeconds,clamp((sunNow?.y ?? 1)*3+.22,0,1),eye);
     // 🌫️ The smoke, after all the world and the far puffs first: each is laid over what is already there (lens-host.mjs).
     if (smokeShown.length) {
       const yaw = Math.atan2(-projector.forward[0], -projector.forward[2]), pitch = Math.asin(Math.max(-1, Math.min(1, projector.forward[1])));

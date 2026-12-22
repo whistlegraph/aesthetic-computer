@@ -2,7 +2,7 @@
 // The room sends the press, expiry, footholds and first summit landing.
 import { CFG, HZ, SCHEME_CELEBRATION, carryPad, eyeHeightOf, overLedge } from './world.mjs';
 import { BOWL_COURT } from './skate-bowl.mjs';
-import { bowlLevel, bowlSurface, tide, WASH_END } from './bowl-ship.mjs';
+import { FIRE_NORTH, seaPoint, voyage, bowlLevel, bowlSurface, tide, WASH_END } from './bowl-ship.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { padOutline, padPoint, padRide, padTop } from './obby-shapes.mjs';
 import { addLoad, gripLoad, landingKick, loadSpring, padLoad, springPose } from './obby-spring.mjs';
@@ -14,7 +14,9 @@ import { BPM } from './object-language.mjs';
 // Half a radian to the right of north leaves the silvered tiles intact.
 const bearing = -.5;
 export const OBBY_BUTTON = bankButton(bearing);
-export const atObby = p => atButton(p, OBBY_BUTTON);
+export const FIRE_BUTTON = bankButton(-2.62);
+export const obbyButton = song => song==='fire' ? FIRE_BUTTON : OBBY_BUTTON;
+export const atObby = (p,song) => atButton(p, obbyButton(song));
 
 const perTurn = 12, rise = 1.36;
 // The panel finishes its own cycle after the last pad has gone. Both
@@ -41,14 +43,21 @@ export function wingPrize(items,p) {
   }
   return best;
 }
+export function torchPrize(items,p) {
+  if (!p?.alive || p.frozen || p.skyEntry || p.seaTicks) return;
+  const feet=p.swimming ? p.y : p.y-eyeHeightOf(p);
+  for (const it of items)
+    if (it.loot==='fire' && it.holder<0 && !it.away && !it.awayUntil &&
+        Math.abs(feet-it.y)<1.35 && Math.hypot(it.x-p.x,it.z-p.z)<1.85) return it;
+}
 export const MELODY = obbyScore().melody;
 export const padHz = (n,song) => 440*2**((obbyScore(song).melody[n-1]-69)/12);
 
 // Keep the first flower entirely above the flat court, even at full sway.
 // The next few jumps spiral out as they clear the bank.
 const outerTrack = 9.2;
-const spiral = melody => melody.map((_,i) => {
-  const angle = bearing - .32 - i*2*Math.PI/perTurn;
+const spiral = (melody,start=bearing) => melody.map((_,i) => {
+  const angle = start - .32 - i*2*Math.PI/perTurn;
   const nx = Math.sin(angle), nz = Math.cos(angle);
   const track = Math.min(outerTrack,7.9+.33*i);
   const x = track*nx, z = track*nz;
@@ -62,7 +71,7 @@ const spiral = melody => melody.map((_,i) => {
 });
 
 export const STONES = spiral(MELODY);
-const fireStones = spiral(obbyScore('fire').melody);
+const fireStones = spiral(obbyScore('fire').melody,FIRE_BUTTON.bearing);
 export const stonesFor = run => run?.song==='fire' ? fireStones : STONES;
 
 // The resting speaker hangs 55 cm below the ink. Lift the bottom five
@@ -76,12 +85,38 @@ const restHeight = (stone,lift) => stone.y+lift*Math.max(0,1-(stone.n-1)/floatin
 // singer and the metal rim are both sounding through the pool.
 export const speakerDepth = at => at.water ? clamp((at.water-at.y+.5)/.6) : 0;
 
+// Five ordinary steps clear the bank. The rest travel with the sea.
+// Sample once per room tick (including the previous tick for collision).
+const launch=fireStones[4], returnTime=10*HZ;
+const targets=new Map();
+function seaPad(stone,run,tick) {
+  const seconds=(run.seaAt ?? Date.UTC(2026,11,13)/1000)+tick/HZ;
+  let end=targets.get(seconds);
+  if (!end) {
+    end=seaPoint(voyage(seconds),0,FIRE_NORTH-6,6);
+    if (targets.size>=6) targets.delete(targets.keys().next().value);
+    targets.set(seconds,end);
+  }
+  const t=(stone.n-launch.n)/(fireStones.length-launch.n);
+  const dx=end.x-launch.x, dz=end.z-launch.z;
+  const wave=14*Math.sin(t*4*Math.PI)/Math.hypot(dx,dz);
+  let x=launch.x+dx*t+dz*wave, z=launch.z+dz*t-dx*wave;
+  let y=launch.y+(end.y-launch.y)*t+10*Math.sin(t*Math.PI);
+  if (stone.summit && run.summitAt!=null) {
+    const u=clamp((tick-run.summitAt-HZ)/(returnTime-HZ)), fly=ease(u);
+    x+=fly*(6*Math.sin(FIRE_BUTTON.bearing)-x);
+    z+=fly*(6*Math.cos(FIRE_BUTTON.bearing)-z);
+    y+=fly*(3.5-y)+38*Math.sin(u*Math.PI);
+  }
+  return {x,y,z,restY:y,shift:0};
+}
+
 // The server, prediction, sound and drawing all use the same room clock.
 export function stoneAt(stone,run,tick) {
   const shift = stone.sway*Math.sin((tick-run.startedAt)*stone.speed+stone.n*1.81);
   const water=stone.n<=floatingSteps ? obbyWater(run,tick) : 0;
   const lift=liftAt(water), y=restHeight(stone,lift);
-  const at={x:stone.x+stone.nx*shift,y,z:stone.z+stone.nz*shift,shift};
+  const at=run.song==='fire' && stone.n>launch.n ? seaPad(stone,run,tick) : {x:stone.x+stone.nx*shift,y,z:stone.z+stone.nz*shift,shift};
   if (lift) at.restY=y;
   if (stone.n===1 && water) at.water=Math.max(0,bowlSurface((tick-run.floodAt)/HZ,at.x,at.z));
   const anchor=run.springs?.[stone.n];
@@ -91,13 +126,18 @@ export function stoneAt(stone,run,tick) {
   // petals go under, even with a whole crowd on the same edge.
   if (stone.n===1 && lift && pose.dip>0)
     pose.dip+=Math.min(lift,.58)*Math.tanh(17*pose.dip);
-  return {...at,...pose,y:y-pose.dip};
+  return {...at,...pose,y:at.y-pose.dip};
 }
 
 export function stoneBox(stone,run,tick) {
   const at=stoneAt(stone,run,tick), {x,y,z,shift}=at;
   const {nx,nz,radius:r,n,outline} = stone;
   const box={platform:true,obby:n,shift,nx,nz,x,z,outline,xMin:x-r,xMax:x+r,zMin:z-r,zMax:z+r,yMin:y-.42,yMax:y};
+  if (run.song==='fire') {
+    box.fire=run.startedAt;
+    box.moving=n>launch.n;
+    box.ferry=stone.summit && run.summitAt!=null;
+  }
   if (at.dip==null && at.restY==null) return box;
   const {sx=0,sz=0,roll=0,pitch=0}=at;
   const prior=stoneAt(stone,run,tick-1);
@@ -149,6 +189,7 @@ export function stoneFoldAt(run,i) {
   return run.until-press-travel-i*retreat;
 }
 export function spikeRise(run,tick) {
+  if (run.song==='fire') return 0;
   const dry=1-ease(clamp(obbyWater(run,tick)/.55));
   return dry*(run.summitAt==null ? stoneRise(run,tick,0) : ease(clamp(1-(tick-run.summitAt)/travel)));
 }
@@ -162,8 +203,8 @@ export function obbyWalls(walls, run, tick) {
   const count = settledStones(run,tick);
   if (!count) return walls;
   let entry = cache.get(walls);
-  if (entry?.count !== count || entry.tick !== tick || entry.song !== run.song || entry.start !== run.startedAt || entry.springs!==run.springs || entry.floodAt!==run.floodAt) {
-    entry = {count,tick,song:run.song,start:run.startedAt,springs:run.springs,floodAt:run.floodAt,walls:[...walls,...stonesFor(run).slice(0,count).map(s=>stoneBox(s,run,tick))]};
+  if (entry?.count !== count || entry.tick !== tick || entry.song !== run.song || entry.start !== run.startedAt || entry.springs!==run.springs || entry.floodAt!==run.floodAt || entry.seaAt!==run.seaAt || entry.summitAt!==run.summitAt) {
+    entry = {count,tick,seaAt:run.seaAt,summitAt:run.summitAt,song:run.song,start:run.startedAt,springs:run.springs,floodAt:run.floodAt,walls:[...walls,...stonesFor(run).slice(0,count).map(s=>stoneBox(s,run,tick))]};
     cache.set(walls,entry);
   }
   return entry.walls;
@@ -171,6 +212,13 @@ export function obbyWalls(walls, run, tick) {
 
 function foothold(p, count, run, tick) {
   const feet = p.y-eyeHeightOf(p), lift=liftAt(obbyWater(run,tick));
+  if (run.song==='fire' && !p.obbyRide) {
+    for (let i=0;i<count;i++) {
+      const pad=stoneBox(fireStones[i],run,tick);
+      if (overLedge(pad,p) && Math.abs(feet-padTop(pad,p))<=.03) return i+1;
+    }
+    return 0;
+  }
   // A fully loaded flower can dip farther than half a step. Use the
   // collision surface when known, and check the actual plane either way.
   const n = p.obbyRide?.[0] || (lift && feet<(floatingSteps+1)*rise
@@ -258,6 +306,7 @@ export class Obby {
     game.visited = visitedPads(run);
     game.springs = run.springs;
     game.floodAt = run.floodAt;
+    game.seaAt = run.seaAt;
     // The stones stay on the frozen simulation tick. Move their remaining
     // notes to the nearest AC triplet after accounting for the pause.
     if (Number.isFinite(run.riseAt)) {
@@ -280,13 +329,14 @@ export class Obby {
     this.scores = new WeakMap();
     this.visited = 0;
     if (Number.isFinite(epoch)) {
-      this.followPool(tick,tide(epoch/1000));
+      this.followPool(tick,tide(epoch/1000),epoch/1000);
       const earliest=epoch+1000*(press+travel)/HZ;
       this.riseAt=Math.round(Math.ceil(earliest/RISE_MS)*RISE_MS);
       this.delay=Math.round((this.riseAt-earliest)*HZ/1000);
     }
   }
-  followPool(tick,wash) {
+  followPool(tick,wash,seconds) {
+    if (this.song==='fire' && Number.isFinite(seconds)) this.seaAt=seconds-tick/HZ;
     this.floodAt=wash && wash.age<WASH_END ? tick-wash.age*HZ : undefined;
   }
   // Observe the actual movement steps, including a touch and another
@@ -310,7 +360,7 @@ export class Obby {
     if (n===stones.length && this.summitAt==null) {
       this.summitAt=tick;
       this.winner=s;
-      this.until=tick+SCHEME_CELEBRATION+fold(this);
+      this.until=tick+(this.song==='fire' ? returnTime+HZ : SCHEME_CELEBRATION)+fold(this);
     }
     const stone=stones[n-1], centre=stoneAt(stone,this,tick), strength=padStrength(stone,centre,p);
     this.steps.set(s,{n,landed:tick,strength});
@@ -384,7 +434,7 @@ export class Obby {
       steps.push(row);
     });
     return {startedAt:this.startedAt, until:this.until, steps, summitAt:this.summitAt,
-      ...(this.song==='fire' && {song:this.song}),
+      ...(this.song==='fire' && {song:this.song,seaAt:this.seaAt}),
       ...(this.visited && {visited:this.visited}),
       ...(scores.length && {scores}),
       ...(this.floodAt!=null && {floodAt:this.floodAt}),

@@ -16,7 +16,7 @@ function object(it) {
   if (it?.noodle) return 'noodle';
   if (it?.kind === 'throw' && ['smoke', 'flash', 'bang'].includes(it.effect)) return it.effect;
   if (it?.loot === 'obby') return 'butterfly-wings';
-  return ['wings', 'phones', 'wrist', 'spraypaint', 'chalk'].includes(it?.kind) ? it.kind : 'object';
+  return ['torch', 'wings', 'phones', 'wrist', 'spraypaint', 'chalk'].includes(it?.kind) ? it.kind : 'object';
 }
 
 export class StageActions {

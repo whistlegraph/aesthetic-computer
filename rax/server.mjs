@@ -2322,7 +2322,7 @@ const trialMessages = new Set([
 const screenHandle = new Map([
   ['no-paint-press','paint'], ['tower-station','radio'], ['piano-voice','piano'],
 ]);
-const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(),'wings-take',
+const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(),'wings-take','torch-take',
   'buy-pop','prompt','paint','restore','say','take-drone','drone-training']);
   const sendText = (ws, text, type) => {
     if (ws.readyState !== WebSocket.OPEN) return;
@@ -3355,12 +3355,13 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
           data.type === 'jungle-open' ? room.match.openJungleDoor(member.seat) : room.match.popFromJungle(member.seat);
         return;
       }
-      if (bowlCommands.has(data?.type) || data?.type === 'wings-take') {
+      if (bowlCommands.has(data?.type) || data?.type === 'wings-take' || data?.type === 'torch-take') {
         if (key === COMPETITIVE && (data.in !== key || data.epoch !== ws.movementEpoch ||
             data.bowlTurn !== room.match.bowlTurn)) return;
         if (!room.handoff && member.ready && member.seat >= 0 && room.clients.get(ws) === member.seat &&
             room.match.stageScheme === 'practice' && (data.epoch === undefined || data.epoch === ws.movementEpoch)) {
           if (data.type === 'wings-take') room.match.takeWings(member.seat);
+          else if (data.type === 'torch-take') room.match.takeTorch(member.seat);
           else room.match.pressStone(bowlCommands.get(data.type), member.seat, data.bowlTurn);
         }
         return;

@@ -8,11 +8,11 @@ const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { STAGE, STAGE_HALF, CFG, HZ, MAX_PLAYERS, seatColor, SCHEME_CELEBRATION, roofBoxes, move, eyeHeightOf, overLedge } = await import('../world.mjs');
 const { Match } = await import('../match.mjs');
-const { OBBY_BUTTON, STONES, stonesFor, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, stoneRise, stoneFoldAt, settledStones,
+const { FIRE_BUTTON, OBBY_BUTTON, STONES, stonesFor, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, stoneRise, stoneFoldAt, settledStones,
   WING_POP_TICKS, speakerDepth, obbyWater, spikeRise,
   obbyWalls, atObby, obbyStep, stoneAt, stoneBox, heldPads, visitedPads, padHz, padStrength, padVolume, obbyResetSeconds } = await import('../obby.mjs');
 const { SERVE } = await import('../bowl-soccer.mjs');
-const { bowlLevel } = await import('../bowl-ship.mjs');
+const { bowlLevel, FIRE_NORTH, seaPoint, voyage } = await import('../bowl-ship.mjs');
 const { WINGS } = await import('../wings.mjs');
 const { IMAB, L8LY, obbyScore, padGlyph, butterfly, butterflyFrame, engrave, penStroke, strokeDuration } = await import('../stone-glyphs.mjs');
 const { smallGlyphs, smallWidth } = await import('../paint.mjs');
@@ -41,8 +41,8 @@ function origin() {
   return {match,seat,visitor};
 }
 
-test('both moving stones fit their own holes in the same bank', () => {
-  const sockets = [SERVE,OBBY_BUTTON];
+test('the serve, butterfly and campfire stones fit their own holes in the same bank', () => {
+  const sockets = [SERVE,OBBY_BUTTON,FIRE_BUTTON];
   const edges = [], before = bankGlass(), after = bankGlass();
   flagstones(STAGE_HALF, (x,z)=>bowlHeight(x,z,STAGE_HALF), {court:BOWL_COURT,
     socket:SERVE,bankFace:before.face});
@@ -817,12 +817,12 @@ function finishWithPartner(equipped=false) {
   return {match,seat,other,visitor,partner,id:bag.id};
 }
 
-test('winning advances the room to Alex’s 32 marks, a timeout retries, then Butterfly returns',()=>{
+test('Sad Campfire has a separate socket, 32 marks, and an independent retry',()=>{
   const {match,seat,visitor}=finishWithPartner();
-  assert.equal(match.snapshot().obbySong,'fire');
+  match.now=()=>dry+match.tick*1000/HZ;
   for (let i=0;i<WING_POP_TICKS;i++) match.step();
   const press=()=>{
-    Object.assign(visitor.player,start,{obbyRide:undefined,vy:0,alive:true,skyEntry:false});
+    Object.assign(visitor.player,start,{x:10*Math.sin(FIRE_BUTTON.bearing),z:10*Math.cos(FIRE_BUTTON.bearing),obbyRide:undefined,vy:0,alive:true,skyEntry:false});
     assert.ok(match.pressObby(seat));
     assert.equal(match.obby.song,'fire');
   };
@@ -831,7 +831,7 @@ test('winning advances the room to Alex’s 32 marks, a timeout retries, then Bu
   match.step();
   assert.equal(match.obby,null);
   press();
-  const render=obbyStones(), score=obbyScore('fire');
+  const render=obbyStones(undefined,'fire'), score=obbyScore('fire');
   const stones=stonesFor(match.obby);
   assert.equal(stones.length,32);
   assert.equal(score.marks.length,stones.length);
@@ -868,9 +868,76 @@ test('winning advances the room to Alex’s 32 marks, a timeout retries, then Bu
   match.step();
   for (let i=0;i<WING_POP_TICKS;i++) match.step();
   Object.assign(visitor.player,start,{obbyRide:undefined,vy:0,alive:true,skyEntry:false});
+  visitor.player.seaTicks=0;
+  visitor.player.swimming=false;
   assert.ok(match.pressObby(seat));
   assert.equal(stonesFor(match.obby),STONES);
   assert.equal(match.snapshot().obby.song,undefined);
+});
+
+test('jump across the sea, light a torch, fly back, drop it and pick it up',()=>{
+  const {match,seat,visitor}=origin();
+  match.now=()=>dry+match.tick*1000/HZ;
+  Object.assign(visitor.player,{x:10*Math.sin(FIRE_BUTTON.bearing),z:10*Math.cos(FIRE_BUTTON.bearing)});
+  assert.ok(match.pressObby(seat));
+  const run=match.obby, stones=stonesFor(run);
+  assert.equal(spikeRise(run,7*HZ),0);
+  match.tick=7*HZ;
+  const first=stoneAt(stones[0],run,match.tick+1);
+  Object.assign(visitor.player,{x:first.x,z:first.z,y:first.y+CFG.eyeHeight,onGround:true,vy:0});
+  match.step();
+  let seq=0;
+  const advance=(buttons=0,right=0)=>{
+    match.input(seat,[{...idle,buttons,right,seq:++seq}]);
+    match.step();
+    assert.ok(visitor.player.alive);
+  };
+  for (const stone of stones.slice(1)) {
+    advance(1);
+    for (let j=0;j<60 && visitor.player.fireHop;j++) advance();
+    const p=visitor.player;
+    assert.equal(p.obbyRide?.[0],stone.n,JSON.stringify(p));
+    advance();
+    assert.equal(visitor.player.obbyRide?.[0],stone.n);
+  }
+  assert.equal(run.winner,visitor);
+  const fire=seaPoint(voyage(match.now()/1000),0,FIRE_NORTH);
+  assert.ok(Math.hypot(visitor.player.x-fire.x,visitor.player.z-fire.z)<8);
+  const torch=match.held(seat);
+  assert.equal(torch.kind,'torch');
+  assert.equal(run.visited>>>0,0xffffffff);
+  for (let i=0;i<10*HZ;i++) {
+    advance(1,1);
+    assert.equal(visitor.player.obbyRide?.[0],32);
+  }
+  assert.ok(Math.hypot(visitor.player.x,visitor.player.z)<7);
+  while (match.obby) advance();
+  assert.equal(match.held(seat),torch);
+  assert.equal(match.loot.length,1);
+  match.useItem(visitor,{drop:true});
+  assert.equal(torch.holder,-1);
+  for (let i=0;i<HZ;i++) advance();
+  Object.assign(visitor.player,{x:torch.x,z:torch.z,y:torch.y+CFG.eyeHeight});
+  assert.ok(match.takeTorch(seat));
+  assert.equal(match.held(seat),torch);
+});
+
+test('a Campfire jumper steers past the edge and cannot collect a torch in the air',()=>{
+  const run=new Obby(0,dry,'fire'), stones=stonesFor(run);
+  const seat={player:{alive:true,onGround:true,seat:0,life:1}};
+  const at=stoneAt(stones.at(-2),run,500);
+  Object.assign(seat.player,{x:at.x,z:at.z,y:at.y+CFG.eyeHeight});
+  run.step({seats:[seat],tick:500});
+  const walls=roofBoxes(STAGE_HALF,STAGE);
+  for (let t=501;t<=556;t++) {
+    const cmd={...idle,buttons:t===501 ? 1 : 0,right:1};
+    seat.player=move(seat.player,cmd,[],t/HZ,obbyWalls(walls,run,t),false,null,STAGE_HALF,null,null,dry/1000+t/HZ);
+    run.step({seats:[seat],tick:t});
+  }
+  assert.equal(seat.player.fireHop,undefined);
+  assert.equal(seat.player.onGround,false);
+  assert.equal(seat.player.obbyRide,undefined);
+  assert.equal(run.winner,undefined);
 });
 
 test('the engraved butterfly retracts into the socket, leaves a hole and comes back',()=>{
