@@ -2,9 +2,9 @@
 // never the park horde, other players' weapons or the PvP score limit.
 import { CFG, HZ, bodyBox, surfaceHit } from './world.mjs';
 import { FOUNDRY } from './partitions.mjs';
-import { BLACKOUT } from './battlefields.mjs';
+import { BLACKOUT, battlefield, ZOMBIE_WAVES } from './battlefields.mjs';
 
-const LAST = 5, CELL = .5, RADIUS = .34;
+const CELL = .5, RADIUS = .34;
 const routes = new WeakMap();
 const floors = new Set(['floor','step','deck','bridge','bank']);
 const square = n => n*n;
@@ -12,16 +12,18 @@ const distance = (a,b) => square(a.x-b.x)+square(a.z-b.z);
 
 // A column can hold both a passage and the walk above it. Keep a node on
 // each supported surface with standing room, allowing one 30 cm riser.
-// Each map is baked once. Only the paths to players change as they move.
+// Bake once per layout. Index the solids along x first so opening a room
+// doesn't test every wall against every half-metre of the expanded map.
 function paths(field) {
   if (routes.has(field)) return routes.get(field);
   const n = Math.round(2*field.half/CELL), nodes = [];
   const grid = Array.from({length:n*n},()=>[]);
   const column = (i,j) => i>=0 && j>=0 && i<n && j<n ? grid[i+j*n] : [];
+  const centres = Array.from({length:n},(_,i)=>(i+.5)*CELL-field.half);
+  const strips = centres.map(x=>field.boxes.filter(b=>x>b.xMin-RADIUS && x<b.xMax+RADIUS));
   for (let i=0;i<n;i++) for (let j=0;j<n;j++) {
-    const x = (i+.5)*CELL-field.half, z = (j+.5)*CELL-field.half;
-    const near = field.boxes.filter(b => x>b.xMin-RADIUS && x<b.xMax+RADIUS &&
-      z>b.zMin-RADIUS && z<b.zMax+RADIUS);
+    const x = centres[i], z = centres[j];
+    const near = strips[i].filter(b=>z>b.zMin-RADIUS && z<b.zMax+RADIUS);
     for (const b of near) {
       if (!floors.has(b.field) || x<b.xMin || x>b.xMax || z<b.zMin || z>b.zMax) continue;
       const floor = b.yMax;
@@ -154,11 +156,31 @@ const short = value => Math.round(value*100)/100;
 
 export class ZombieWaves {
   constructor(field) {
-    this.paths = new Pursuit(field);
+    this.court=field;
+    this.room=field.key===BLACKOUT.key ? field.key : field.name+'-zombies';
     this.serial = 0;
     this.reset();
   }
-  reset() {
+  open(m,space) {
+    const field=battlefield(this.room,space);
+    if (field===this.field) return;
+    this.field=field;
+    this.paths=new Pursuit(field);
+    if (m) {
+      m.half=field.half;
+      m.setWalls(field.boxes);
+    }
+  }
+  reset(m) {
+    // The last player has left. A spectator can keep the court loaded,
+    // so recover loose guns before closing their rooms for the next team.
+    if (m && this.field?.space>1) {
+      for (const it of m.items.values())
+        if (it.house && it.kind==='shoot' && it.holder<0 && Math.max(Math.abs(it.x),Math.abs(it.z))>this.court.half-.5)
+          m.returnSurvivalGun(it);
+      m.bullets.length=m.rockets.length=0;
+    }
+    this.open(m,1);
     this.phase='ready';
     this.wave=0;
     this.until=0;
@@ -167,28 +189,32 @@ export class ZombieWaves {
   }
   start(m,players) {
     this.wave++;
+    this.open(m,this.wave);
     this.phase='fight';
     this.until=0;
     this.paths.aim(players);
     const count=Math.min(16,2+this.wave*2+2*(players.length-1));
     const starts=this.paths.map.entries;
     const offset=(this.wave*23)%starts.length;
+    const gate=this.field.gates?.find(g=>g.wave===this.wave);
     const candidates=starts.map((_,i)=>{
       const at=starts[(offset+i)%starts.length];
       const d=Math.min(...players.map(p=>Math.hypot(at.x-p.x,at.y-p.y,at.z-p.z)));
       const first=this.wave===1 && at===this.paths.map.aisle && d>6;
       const room=this.paths.map.aisle && d<3 ? -8 : 0;
-      return {at,priority:first ? 30 : Math.min(10,d)+(d>5 ? 8 : room)-i*.005};
+      // Prefer one attacker from the newly opened room if nobody is close.
+      const fresh=gate && d>5 && at.x*gate.dx+at.z*gate.dz>this.court.half;
+      return {at,fresh,priority:first ? 30 : Math.min(10,d)+(d>5 ? 8 : room)-i*.005};
     });
     for (let i=0;i<count;i++) {
       // Spread entries round the map, with a preference for open ground
       // away from every player. A full room still has a warning before a hit.
       let best=-Infinity, entry;
-      for (const {at,priority} of candidates) {
+      for (const {at,priority,fresh} of candidates) {
         if (this.paths.parent[at.id]<0) continue;
         const toOther = Math.min(6,...this.foes.map(z=>Math.sqrt(distance(at,z))));
         if (toOther<1.5) continue;
-        const score = priority + toOther;
+        const score = priority + toOther + (i===0 && fresh ? 6 : 0);
         if (score>best) { best=score; entry=at; }
       }
       if (!entry) break;
@@ -250,7 +276,7 @@ export class ZombieWaves {
   }
   get ended() { return this.phase==='lost' || this.phase==='won'; }
   step(m) {
-    if (!m.count) { if (this.until || this.wave) this.reset(); return; }
+    if (!m.count) { if (this.until || this.wave) this.reset(m); return; }
     if (this.ended) return;
     const players=m.seats.filter(s=>s?.player.alive).map(s=>s.player);
     if (this.phase==='fight') {
@@ -259,7 +285,8 @@ export class ZombieWaves {
       const wiped=!players.some(p=>p.alive);
       if (!wiped && this.foes.length) return;
       this.foes=[];
-      this.phase=wiped ? 'lost' : this.wave===LAST ? 'won' : 'break';
+      this.phase=wiped ? 'lost' : this.wave===ZOMBIE_WAVES ? 'won' : 'break';
+      if (this.phase==='break') this.open(m,this.wave+1);
       this.until=m.tick+(this.phase==='break' ? 4 : 5)*HZ;
       m.bullets.length=m.rockets.length=0;
       for (const p of players) if (p.alive) p.health=Math.min(100,p.health+30);
@@ -271,7 +298,7 @@ export class ZombieWaves {
   }
   snapshot() {
     const {phase,wave,until,kills}=this;
-    return {phase,wave,total:LAST,until,kills,foes:this.foes.map(({id,x,y,z,yaw,kind,shots,max,wind})=>({
+    return {phase,wave,total:ZOMBIE_WAVES,space:this.field.space,until,kills,foes:this.foes.map(({id,x,y,z,yaw,kind,shots,max,wind})=>({
       id,x:short(x),y:short(y),z:short(z),yaw:Math.round(yaw),kind,hp:shots,max,
       ...(wind && {wind:{seat:wind.seat,start:wind.start,end:wind.end,...(wind.spit && {
         aim:[short(wind.x),short(wind.y-CFG.eyeHeight),short(wind.z)]})}}),

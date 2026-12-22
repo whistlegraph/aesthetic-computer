@@ -125,7 +125,7 @@ export const TOWER_HALF = WORLD;
 // (The plain roof is a little larger than a room made by name, 2026-11-28: ten metres to an edge from its middle, twenty across.)
 // ⭕ (…and round, and larger again, 2026-11-29, @jeffrey: "make the building circular and larger so we can bunny hop more": a disc fourteen metres from its middle to its edge, twenty-eight across, with no corner to stop a run that curves. A room made by name keeps its square.)
 export const STAGE_HALF = TOWER_TRAMPOLINE.half;
-export const halfOf = (room) => battlefield(room)?.half ?? (room === JUNGLE_ROOM ? JUNGLE.half : room === FUNGUS_ROOM ? FUNGUS.half : isBowl(room) && PLAIN_ROOF ? STAGE_HALF : room === BASEMENT ? SEA_HALF : room === 'lobby' || /^(floor-|roof$)/.test(room || '') ? TOWER_HALF : WORLD);
+export const halfOf = (room, space) => battlefield(room, space)?.half ?? (room === JUNGLE_ROOM ? JUNGLE.half : room === FUNGUS_ROOM ? FUNGUS.half : isBowl(room) && PLAIN_ROOF ? STAGE_HALF : room === BASEMENT ? SEA_HALF : room === 'lobby' || /^(floor-|roof$)/.test(room || '') ? TOWER_HALF : WORLD);
 // The farthest a point in any room can be from its middle.
 export const MAX_HALF = Math.max(WORLD, TOWER_HALF, SEA_HALF);
 export const SCREEN = 40;
@@ -385,7 +385,7 @@ export const stagePractice = (room, scheme) => isBowl(room) && (scheme == null |
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
   if (room === COMPETITIVE) room = STAGE;
   if (room === GIB_ROOM) return shopWalls;
-  const field = battlefield(room);
+  const field = battlefield(room, wave);
   if (field) return field.boxes;
   if (room === STAGE && BARE_STAGE) {
     // 🛤️ (the bare roof is its block and, round the bowl's lip, the walkway: bowl-walk.mjs; and on the court by the mat, the glass: glass.mjs)
@@ -1700,7 +1700,7 @@ export function surfaceHit(origin, dir, max = 1000, objects = [], time = 0, half
   let best = null;
   // A partition's floor carries its identity into every ray test, including
   // the browser's sights and predicted rounds, without a second wall list.
-  const walls = slab?.fieldKey ? battlefield(slab.fieldKey).boxes :
+  const walls = slab?.fieldKey ? battlefield(slab.fieldKey, slab.space).boxes :
     slab ? [slab] : open?.length ? wallsOf(half).filter((_, k) => !open.includes(SIDES[k])) : wallsOf(half);
   for (const b of [...walls, ...objectBoxes(objects, time), ...extraBoxes]) {
     if (b.round && b.slab) {

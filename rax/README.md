@@ -46,6 +46,20 @@ Join the same room to face five waves together or play solo. Weapons refill auto
 Shots pass through teammates. Your own rockets can still hurt you. Aim for the head,
 watch for runners, and step out of the green rings before spit lands.
 Clear a wave for up to 30 health. You respawn while a teammate survives.
+
+Wave one starts in the yard. Each break opens a room for the rest of the run.
+Follow the green arrows through either door. The number on a shutter tells you
+which wave opens it.
+
+| Wave | Wall | Foundry | Silt |
+| --- | --- | --- | --- |
+| 2 | North | Forge | Bazaar |
+| 3 | East | Depot | Cistern |
+| 4 | South | Mill | Court |
+| 5 | West | Press | Vault |
+
+In Silt, the Cistern and Vault stairs connect the canal to the market.
+
 The announcer calls each wave and the result. After the last wave or a team wipe,
 everyone returns to Raxbowl in five seconds.
 

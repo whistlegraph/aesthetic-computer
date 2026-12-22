@@ -570,7 +570,7 @@ import { drawKit, flashlight } from './blackout-kit.mjs';
 import { drawBlackoutZombie } from './blackout-enemies.mjs';
 import { BlackoutBlood, wetFloor } from './blackout-blood.mjs';
 import { drawZombie, survivalObjective } from './zombie-art.mjs';
-import { fieldModel, foundryBed, foundryLight, steelTexture, sandstoneTexture } from './battlefield-art.mjs';
+import { fieldModel, drawZombieGates, foundryBed, foundryLight, steelTexture, sandstoneTexture } from './battlefield-art.mjs';
 import { middle as cubeMiddle } from './lattice.mjs';
 import { Gore, pose as ragPose } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
@@ -1559,7 +1559,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const fieldMeshes = new Map();
   let pumpMeshes;
   const fieldMesh = (field, far=false) => {
-    const key = field.key + (far ? ':far' : '');
+    const key = field.key + (field.space ?? '') + (far ? ':far' : '');
     if (!fieldMeshes.has(key)) fieldMeshes.set(key,fieldModel(field,far));
     return fieldMeshes.get(key);
   };
@@ -4736,7 +4736,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       portraitX, portraitY, vitalsTop, readingColumns, drawWorldNames, chalkBox, triggerBox, gunInset, ammoColumns, cardKeys, cardKeysBox, zoomStage, rideHint,
       mirrorHold, codeURL, codeTag, codeSize, codeLabel, tagSize, tagHeight, drawTagQr, codeAt, fallingNow, waveGoal, flowerCard, objective, onPanel, stamp,
       sheetAim, sheetFlying, warpLabel, hintOpacity, targetHintMesh, bankReady, showTargetNav, shadow, race, remoteVisible, chase;
-    const yard = scheme ? null : battlefield(roomKey);
+    const yard = scheme ? null : battlefield(roomKey, survival?.space);
     const blackout = yard?.key===BLACKOUT.key;
     const closeKit = blackout && !third && seat>=0 && me?.alive && !xr && !camera && !replaying && !orbit;
     const revolver = blackout && seat>=0 && items?.find(it=>it.holder===seat && revolverId(it.id));
@@ -6508,6 +6508,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           pumpMeshes??=pumpHouse(yard);
           for (const mesh of pumpMeshes) draw(mesh,0,0,0,0,0,1,0,false);
         } else draw(fieldMesh(yard));
+        if (yard.gates) drawZombieGates(draw,yard,volumes);
         if (yard.key === FOUNDRY.key) draw(foundryBed(trampoline),0,0,0,0,0,1,0,false);
       } else if (cliff) draw(lensNow?.poolEye ? (diveBasin ||= model(mesh => paintDive(mesh, false))) : (diveCliff ||= model(paintDive)));
       else if (fungus) draw(fungusGround ||= model(paintFungusRoom));
@@ -11841,7 +11842,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       schemeText.duelObjective(duel,members,seat,players,trainingTick,
         input==='pad' ? PROFILES[padLayoutShown()]?.use || 'RT' : input==='touch' && !freeCursor ? duel.kind==='rocket' ? 'Tap' : 'Strike' : 'F');
     if (survival && !offline) {
-      objective = survivalObjective(survival,waveTick,me);
+      objective = survivalObjective(survival,waveTick,me,yard);
     } else if (fieldResult && !offline) {
       objective=fieldResult;
     } else if (bout && !fallingNow) {

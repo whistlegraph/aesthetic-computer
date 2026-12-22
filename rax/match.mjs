@@ -2978,7 +2978,7 @@ export class Match {
       const gun=this.held(seat);
       if (gun?.house && gun.kind==='shoot') this.returnSurvivalGun(gun);
       this.bullets=this.bullets.filter(b=>b.owner!==seat);
-      if (this.count===1) this.survival.reset();
+      if (this.count===1) this.survival.reset(this);
     }
     this.seats[seat] = null;
     if (this.jungle) {

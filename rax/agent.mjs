@@ -76,6 +76,11 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
     for (const z of w.survival?.foes || []) {
       things.push(near(z,'zombie',z.kind,{id:'zombie:'+z.id,y:round(z.y),hp:z.hp,...(z.wind && {wind:z.wind})}));
     }
+    // Aim a walk at the far side of the sill so it finishes inside.
+    for (const g of w.gates || []) if (g.wave<=w.survival.space) {
+      things.push(near({x:g.x+2*g.dx,z:g.z+2*g.dz},'gate',g.name,
+        {id:'gate:'+g.x+','+g.z,y:g.floor,wave:g.wave}));
+    }
     for (const soldier of w.officePatrol?.soldiers || []) {
       things.push(near(soldier,'soldier','office soldier',{id:'soldier:'+soldier.id, y:round(soldier.y), hp:soldier.hp}));
     }
@@ -106,7 +111,7 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
         ...(w.player?.medallion && {medallion:true}),
         ...(w.player?.balloon ? { ridingBalloon: w.player.balloon, onTop: w.player.balloonGrip === 0 } : {}),
       },
-      ...(w.survival && {survival:{phase:w.survival.phase, wave:w.survival.wave, total:w.survival.total,
+      ...(w.survival && {survival:{phase:w.survival.phase, wave:w.survival.wave, total:w.survival.total, space:w.survival.space,
         kills:w.survival.kills, left:w.survival.foes.length}}),
       ...(w.officePatrol && {officePatrol:{phase:w.officePatrol.phase, remaining:w.officePatrol.soldiers.length}}),
       ...(w.bowlMode && {bowlMode:w.bowlMode}),
@@ -183,8 +188,10 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
     const by = (kind) => s.nearby.filter((t) => t.kind === kind);
     const list = (label, items, most = 6) => items.length && lines.push(`${label}: ${items.slice(0, most).map(sentence).join('; ')}${items.length > most ? `; and ${items.length - most} more` : ''}.`);
     if (s.survival) {
-      const {phase,wave,total,left}=s.survival;
-      lines.push(phase==='fight' ? `Wave ${wave}/${total}, ${left} zombies left.` : 'Zombies · '+phase);
+      const {phase,wave,total,left,space}=s.survival;
+      const gate=by('gate').find(g=>g.wave===space);
+      lines.push(phase==='fight' ? `Wave ${wave}/${total}, ${left} zombies left.`
+        : phase==='break' && gate ? 'Opened '+sentence(gate)+'.' : 'Zombies · '+phase);
     }
     if (s.officePatrol) lines.push(s.officePatrol.phase === 'cleared' ? 'Office patrol cleared.' : 'An office patrol is here.');
     list('Office soldiers', by('soldier'));

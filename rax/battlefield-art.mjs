@@ -3,7 +3,7 @@
 import { model, tint } from './paint.mjs';
 import { keyOf } from './texture-keys.mjs';
 import { FOUNDRY } from './partitions.mjs';
-import { FOUNDRY_MAT } from './battlefields.mjs';
+import { FOUNDRY_MAT, WING_DEPTH } from './battlefields.mjs';
 import { trampolineHeight } from './trampoline.mjs';
 
 const TAU = Math.PI*2;
@@ -158,11 +158,11 @@ function foundryArt(mesh, field) {
       if (j) box(x,5.5,s*15.23,1.85,.12,.1,ice,blue);
       box(s*15.23,5.5,x,.1,.12,1.85,blue,ice);
     }
-    for (const v of [2.5,6.89,9.19]) {
+    for (const v of field.gates ? [6.89,9.19] : [2.5,6.89,9.19]) {
       box(0,v,s*15.28,31,.19,.18,rim,iron,blue);
       box(s*15.28,v,0,.18,.19,30.5,rim,iron,blue);
     }
-    for (const v of [1.2,1.56]) {
+    if (!field.gates) for (const v of [1.2,1.56]) {
       box(s*15.24,v,0,.22,.23,30.6,iron,v===1.2?ember:heat,yellow);
       for (const t of [-9.3,9.3]) box(t,v,s*15.24,12,.23,.22,ember,rim,heat);
     }
@@ -211,7 +211,7 @@ export function foundryLight(field, volumes) {
     volumes.line([s*8.9,9.26,-13],[s*8.9,9.26,13],.59,cool,.4);
     for (const z of [-5.4,5.4])
       volumes.beam([s*8.9,9.2,z],[s*8.9,3.6,z],.35,2.1,cool,.145,30+s+z);
-    volumes.line([s*15.06,1.62,-14],[s*15.06,1.62,14],.5,hot,.45);
+    if (!field.gates) volumes.line([s*15.06,1.62,-14],[s*15.06,1.62,14],.5,hot,.45);
     volumes.line([s*8.35,3.19,-6.8],[s*8.35,3.19,6.8],.7,cool,.34);
     volumes.line([-6.8,3.22,s*6.85],[6.8,3.22,s*6.85],.37,cool,.45);
   }
@@ -334,12 +334,12 @@ function siltArt(mesh, field) {
       const a=n*3.2, high=n%3===0?2.4:1;
       box(a,8+high/2,s*17.72,1.7,high,.48,0xe89056,0xd18051,chalk);
       box(s*17.72,8+high/2,a,.48,high,1.7,0xe89056,0xd18051,chalk);
-      for (const k of [-1,0,1]) {
+      if (!field.gates) for (const k of [-1,0,1]) {
         box(a+k*.72,6.5,s*17.47,.4,1.32,.045,lapis);
         box(s*17.47,6.5,a+k*.72,.045,1.32,.4,lapis,lapis);
       }
     }
-    for (const h of [5.55,7.75]) {
+    for (const h of field.gates ? [7.75] : [5.55,7.75]) {
       box(0,h,s*17.45,34.8,.15,.09,azure,azure);
       box(s*17.45,h,0,.09,.15,34.8,azure,azure);
     }
@@ -354,6 +354,99 @@ function siltArt(mesh, field) {
         tri(a,knot((i+.85)/32),tip,[azure,rust,chalk,0xeb9325][i/2%4]);
       }
     }
+  }
+}
+
+// A landmark opposite each entrance is visible from the main yard.
+function backWall(mesh,side,metal) {
+  const {box,rect,quad,tri}=mesh, z=WING_DEPTH;
+  if (metal) {
+    for (const s of [-1,1]) {
+      box(s*2.7,4.7,z-.07,.26,9.4,.14,iron,rim);
+      box(s*2.7,2.65,z-.15,.13,3.9,.04,side==='west'?heat:ice);
+    }
+    box(0,5.5,z-.12,5.4,.22,.24,iron,rim);
+    if (side==='north') return mouth(mesh,0,2.73,z,2.24,1);
+    if (side==='east' || side==='west') {
+      const hot=side==='west';
+      rect(-2.4,.4,z-.02,4.8,4.4,rim);
+      for (let i=0;i<8;i++) {
+        const y=.56+i*.52;
+        quad([-2.2,y,z-.04],[2.2,y,z-.04],[2.2,y+.32,z-.04],[-2.2,y+.32,z-.04],
+          hot ? [ember,ember,heat,heat] : [iron,iron,blue,blue]);
+      }
+      for (const s of [-1,1]) box(s*1.5,2.6,z-.09,.15,4.4,.14,hot?iron:yellow);
+      return;
+    }
+  } else {
+    const dye=side==='north'?rust:side==='east'?azure:lapis;
+    rect(-2.18,.35,z-.02,4.36,4.27,dye);
+    for (const y of [.53,4.31]) rect(-2.18,y,z-.04,4.36,.12,chalk);
+    if (side==='north' || side==='west') {
+      for (const [r,c] of [[1.75,chalk],[1.5,lapis],[1.1,azure],[.76,chalk],[.5,rust]]) {
+        const d=z-.09+r*.02;
+        quad([0,2.5+r,d],[r,2.5,d],[0,2.5-r,d],[-r,2.5,d],c);
+      }
+      return;
+    }
+  }
+  // A flywheel at the mill, radial tilework on the two sun walls.
+  const at=(i,r)=>[r*Math.cos(i*TAU/24),2.5+r*Math.sin(i*TAU/24),z-.06];
+  for (let i=0;i<24;i++) {
+    quad(at(i,.55),at(i,1.31),at(i+1,1.31),at(i+1,.55),i%2 ? (metal?blue:rust) : (metal?ice:chalk));
+    if (!(i%2)) tri(at(i,1.37),at(i+1,1.76),at(i+2,1.37),metal?yellow:chalk);
+  }
+}
+
+// The number on a shutter is the wave that opens it. The two doors of a
+// room share a sign and mesh, including the arrows across the open sill.
+const signs = new Map();
+function gateModel({wave,name,side},open,metal) {
+  const key = name+open;
+  if (!signs.has(key)) signs.set(key,model(mesh=>{
+    const {box,rect,quad,text}=mesh;
+    const ink = open ? 0x7bffbd : yellow, frame = metal ? iron : lapis;
+    box(0,4,-.075,4.46,1,.15,frame,rim);
+    rect(-2.18,3.58,-.16,4.36,.84,rim);
+    text(name.toUpperCase(),0,4.25,-.17,.086,ink,true);
+    for (const s of [-1,1]) {
+      box(s*2.11,1.75,-.12,.22,3.5,.24,frame,rim);
+      rect(s*2.11-.055,.08,-.25,.11,3.42,ink);
+    }
+    if (open) {
+      backWall(mesh,side,metal);
+      rect(-2,3.5,-.16,4,.07,ink);
+      for (const z of [-1.4,-.55,.3]) for (const s of [-1,1]) {
+        const x=s*.85;
+        quad([x,.02,z],[0,.02,z+.38],[0,.02,z+.62],[x,.02,z+.24],ink);
+      }
+    } else {
+      rect(-2,0,-.015,4,3.5,frame);
+      for (let j=0;j<10;j++) rect(-2,.08+j*.35,-.025,4,.26,metal ? blue : rust);
+      rect(-1.13,.4,-.04,2.26,2.7,rim);
+      text('WAVE',0,2.85,-.05,.073,ink,true);
+      text(wave,0,2.08,-.05,.23,chalk);
+      for (const x of [-1.64,1.64]) for (let j=0;j<4;j++) {
+        const y=.57+.67*j;
+        quad([x-.18,y,-.04],[x+.18,y+.27,-.04],[x+.18,y+.53,-.04],[x-.18,y+.26,-.04],ink);
+      }
+    }
+  }));
+  return signs.get(key);
+}
+
+export function drawZombieGates(draw,field,volumes) {
+  const metal=field.key===FOUNDRY.key;
+  for (const g of field.gates) {
+    const {x,z,floor,dx,dz,wave}=g;
+    const open=wave<=field.space;
+    draw(gateModel(g,open,metal),x,floor,z,Math.atan2(dx,dz));
+    if (!volumes) continue;
+    const lamp = (u,y,v) => [x+u*dz+v*dx,floor+y,z-u*dx+v*dz];
+    if (open || metal)
+      volumes.line(lamp(-2,3.5,-.22),lamp(2,3.5,-.22),.65,open ? [.18,1,.59] : [1,.53,.1],wave===field.space ? .66 : .23);
+    if (metal && open && g.side==='north')
+      volumes.glint(lamp(0,2.73,WING_DEPTH-.28),3,[1,.3,.035],1.2);
   }
 }
 

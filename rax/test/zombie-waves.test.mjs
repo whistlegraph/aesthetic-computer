@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FOUNDRY, SILT, PARTITIONS } from '../partitions.mjs';
 import { BLACKOUT, battlefield, fieldSpawn, fieldCommand, fieldWord, zombieField, FOUNDRY_MAT } from '../battlefields.mjs';
-import { CFG, HOME_ROOM, HZ, MAX_PLAYERS, halfOf, placeFor, roofBoxes, bodyBox, surfaceHit } from '../world.mjs';
+import { CFG, HOME_ROOM, HZ, MAX_PLAYERS, halfOf, placeFor, roofBoxes, bodyBox, surfaceHit, move, spawn } from '../world.mjs';
+import { drawZombieGates, fieldModel } from '../battlefield-art.mjs';
 import { Trampoline } from '../trampoline.mjs';
 import { Match } from '../match.mjs';
 import { rackFor } from '../armory.mjs';
@@ -37,6 +38,24 @@ function pose(z,x,zAt,floor) {
 }
 function advance(m,n) { for(let i=0;i<n;i++) m.step(); }
 
+function entrance(gate,offset) {
+  const {dx,dz,x,z,floor}=gate;
+  return {x:x+dx*offset,z:z+dz*offset,y:floor+CFG.eyeHeight,yaw:Math.atan2(dx,dz)*180/Math.PI};
+}
+
+function checkDoor(m,gate,open) {
+  const {dx,dz,x,z,name}=gate, from=entrance(gate,-1.6);
+  const hit=surfaceHit(from,{x:dx,y:0,z:dz},3,[],0,m.half,null,m.slab);
+  if (open) assert.equal(hit,null,name+' blocks a shot');
+  else assert.ok(Math.abs(hit.t-1.6)<.001,name+' leaked a shot');
+  let p={...spawn(0),...from};
+  for (let i=0;i<24;i++)
+    p=move(p,{seq:i,yaw:from.yaw,pitch:0,fwd:1,right:0,buttons:0},[],i/HZ,m.walls,false,null,m.half);
+  const depth=(p.x-x)*dx+(p.z-z)*dz;
+  assert.ok(open ? depth>1 : depth<=-CFG.playerRadius+.001,name+' crossing '+depth);
+  assert.ok(p.onGround && Math.abs(p.y-from.y)<.001,name+' floor');
+}
+
 test('Raxbowl chat and AC words resolve to isolated co-op rooms',()=>{
   assert.equal(placeFor('zombies'),'foundry-zombies');
   assert.equal(fieldCommand('/zombies',HOME_ROOM,HOME_ROOM),'foundry-zombies');
@@ -63,7 +82,103 @@ test('Raxbowl chat and AC words resolve to isolated co-op rooms',()=>{
 
 for (const part of [FOUNDRY,SILT]) {
   const name=part.name+' · ';
-  test(name+'all 16 starts can be hunted from both levels without walking through the floor',()=>{
+  test(name+'each clear opens both doors of one room for walking, shots and pursuit',()=>{
+    const room=part.name+'-zombies', court=battlefield(part.key);
+    const m=game(part), w=m.survival;
+    assert.equal(w.snapshot().space,1);
+    assert.equal(new Set(w.field.gates.map(g=>g.name)).size,4);
+    for (let wave=1;wave<=5;wave++) {
+      m.tick=w.until;
+      w.step(m);
+      const state=m.snapshot().survival;
+      assert.equal(state.phase,'fight');
+      assert.equal(state.wave,wave);
+      assert.equal(state.space,wave);
+      const field=battlefield(room,state.space);
+      assert.equal(m.slab,field.slab);
+      assert.equal(m.half,halfOf(room,state.space));
+      assert.equal(m.walls,roofBoxes(m.half,room,'practice',state.space));
+      assert.equal(field.gates.filter(g=>g.wave<=wave).length,2*(wave-1));
+      for (const g of field.gates) {
+        checkDoor(m,g,g.wave<=wave);
+        const inside=p=>p.x*g.dx+p.z*g.dz>court.half;
+        if (g.wave===wave) assert.ok(w.foes.some(inside),g.name+' has no attackers');
+        if (g.wave>wave) assert.ok(!w.paths.map.nodes.some(inside),g.name+' opened early');
+      }
+      assert.ok(w.paths.parent.every(id=>id>=0),'unreachable floor on wave '+wave);
+      assert.ok(fieldModel(field).every(Number.isFinite));
+      let signs=0;
+      drawZombieGates((mesh,...pose)=>{
+        signs++;
+        assert.ok(mesh.length && mesh.every(Number.isFinite) && pose.every(Number.isFinite));
+      },field);
+      assert.equal(signs,8);
+      w.foes.length=0;
+      w.step(m);
+      const clear=w.snapshot();
+      assert.equal(clear.space,Math.min(5,wave+1));
+      if (wave<5) {
+        assert.equal(clear.phase,'break');
+        const gate=w.field.gates.find(g=>g.wave===wave+1);
+        checkDoor(m,gate,true);
+        const card=survivalObjective(clear,m.tick,players(m)[0],w.field);
+        assert.ok(card.action.includes(gate.name) && card.action.includes(gate.side));
+        assert.equal(card.count,4);
+      }
+    }
+    assert.equal(w.phase,'won');
+    assert.equal(battlefield(part.key,5),court);
+    assert.equal(roofBoxes(part.half,part.key,'practice',5),court.boxes);
+    const p=players(m)[0];
+    Object.assign(p,entrance(w.field.gates.at(-1),2));
+    m.tick=w.until;
+    w.step(m);
+    assert.equal(w.snapshot().space,5);
+    assert.equal(m.fieldReturnAt,m.tick);
+    m.leave(0);
+    assert.equal(w.snapshot().space,1);
+    assert.equal(m.half,part.half);
+    checkDoor(m,w.field.gates[0],false);
+  });
+
+  test(name+'late arrivals keep rooms open and the last departure locks them again',()=>{
+    const m=game(part),w=start(m,3), gate=w.field.gates.find(g=>g.wave===3);
+    const p=players(m)[0];
+    Object.assign(p,entrance(gate,1.5));
+    const gun=m.held(0);
+    m.release(gun,p,0,0);
+    m.join();
+    assert.equal(w.snapshot().space,3);
+    checkDoor(m,gate,true);
+    m.damage(0,100,-1);
+    m.damage(1,100,-1);
+    m.step();
+    assert.equal(w.phase,'lost');
+    advance(m,5*HZ);
+    assert.equal(m.fieldReturnAt,m.tick);
+    m.leave(1);
+    assert.equal(w.snapshot().space,3);
+    m.leave(0);
+    assert.equal(w.snapshot().space,1);
+    assert.equal(m.half,part.half);
+    assert.equal(gun.x,gun.home.x);
+    assert.equal(gun.z,gun.home.z);
+    checkDoor(m,gate,false);
+    m.join();
+    m.join();
+    start(m);
+    w.foes.length=0;
+    w.step(m);
+    assert.equal(w.snapshot().space,2);
+    m.leave(1);
+    assert.equal(w.snapshot().space,2);
+    m.leave(0);
+    assert.equal(w.phase,'ready');
+    assert.equal(w.snapshot().space,1);
+    checkDoor(m,w.field.gates[0],false);
+  });
+
+  test(name+'zombies can hunt players at all 16 starts and inside every new door',()=>{
     const m=game(part), w=m.survival, nav=w.paths;
     const p=players(m)[0];
     nav.aim([p]);
@@ -73,8 +188,10 @@ for (const part of [FOUNDRY,SILT]) {
     assert.equal(lo.y,CFG.eyeHeight);
     assert.equal(hi.y,CFG.eyeHeight+height);
     assert.ok(!lo.edges.includes(hi.id));
-    for(let i=0;i<MAX_PLAYERS;i++) {
-      Object.assign(p,m.spawnAt(i));
+    const targets=Array.from({length:MAX_PLAYERS},(_,i)=>m.spawnAt(i));
+    for (const gate of w.field.gates) targets.push(entrance(gate,2));
+    for (const target of targets) {
+      Object.assign(p,target);
       start(m,5);
       // Each attacker leaves the chase when it gets a clear attack.
       for(let j=0;j<HZ*32 && w.foes.length;j++) {
@@ -82,7 +199,7 @@ for (const part of [FOUNDRY,SILT]) {
         w.step(m);
         w.foes=w.foes.filter(z=>!z.wind);
       }
-      assert.equal(w.foes.length,0,'blocked path to seat '+i);
+      assert.equal(w.foes.length,0,'blocked path to '+target.x+','+target.z);
     }
   });
 
@@ -170,6 +287,22 @@ for (const part of [FOUNDRY,SILT]) {
     assert.equal(survivalObjective(w.snapshot(),m.tick,null).action,'Sign in to play');
   });
 }
+
+test('both of Silt’s new stairways connect the canal and market on foot',()=>{
+  for (const side of [1,-1]) {
+    const field=battlefield('silt-zombies',side===1 ? 3 : 5);
+    for (const up of [true,false]) {
+      const yaw=(side>0)===up ? 0 : 180;
+      let p={...spawn(0),x:(SILT.half+6.5)*side,z:up ? 0 : 10.5*side,y:CFG.eyeHeight+(up ? 0 : 3)};
+      for (let i=0;i<72;i++) {
+        p=move(p,{seq:i,yaw,pitch:0,fwd:1,right:0,buttons:0},[],i/HZ,field.boxes,false,null,field.half);
+        assert.ok(p.onGround);
+      }
+      assert.ok(up ? p.z*side>10 : p.z*side<0);
+      assert.equal(p.y,CFG.eyeHeight+(up ? 3 : 0));
+    }
+  }
+});
 
 test('spitters telegraph a fixed spot, respect cover, and can be dodged',()=>{
   const m=game(SILT),w=start(m,2),[p]=players(m);

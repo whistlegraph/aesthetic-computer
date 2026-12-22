@@ -1338,7 +1338,7 @@ if (query.has('film'))
 let filmPlayers = [], filmRide = null;
 const hasCar = () => room === BASEMENT || room === 'lobby' || aloft(room);
 // 📐 This room's half-width (world.mjs): the same number the server moves us by.
-const half = () => halfOf(room);
+const half = () => halfOf(room, snapshot?.survival?.space);
 const CAR_BOXES = carWalls(), LOBBY_BOXES = [...lobbyWalls(), DISPENSER_WALL, atriumRoof()], ROOF_BOXES = roofWalls(), WINDOW_BOXES = storeyWindows();
 // 🌍 The world around this block, streamed from the server and kept between
 // visits: the last answer of /world for each block it was asked about.
@@ -1412,7 +1412,7 @@ function selectSchemeRow(row) {
   tapShot=tapWalk=null;
   return true;
 }
-const platformSlab = () => battlefield(room)?.slab ?? (!worldPlace(room) && !scheme() ? slabOf(half()) : null);
+const platformSlab = () => battlefield(room, snapshot?.survival?.space)?.slab ?? (!worldPlace(room) && !scheme() ? slabOf(half()) : null);
 // 🏙️ The street stops a predicted fall where the server stops the body (match.mjs: under FALL_Y it dies there). The page runs a round trip ahead of the server's word, so without this the eye went on past the street, metres under it at speed, and was then thrown back up when the death came: the skip at the end of a fall.
 const streetStop = (p) => {
   const stop = platformSlab()?.ship ? -Infinity : isBowl(room) ? STAGE_CLOUD_BOTTOM : FALL_Y;
@@ -1422,7 +1422,7 @@ function fixedBoxes(worldTick = snapshot?.tick) {
   if (scheme()?.ledges) return scheme().ledges;
   // 🧱 A platform's block (world.mjs slabOf), as the server has it: the room's one solid.
   if (platformSlab()) {
-    const roof = roofBoxes(half(), room, snapshot?.stageScheme, snapshot?.wave, worldTick - (snapshot?.waveChangedAt ?? 0));
+    const roof = roofBoxes(half(), room, snapshot?.stageScheme, snapshot?.survival?.space ?? snapshot?.wave, worldTick - (snapshot?.waveChangedAt ?? 0));
     const glassGone = snapshot?.glassBroken != null; // 🪞 (the glass by the mat, broken, is out of the walls, as on the server: match.mjs breakGlass)
     if (slabFor !== roof || slabRoom !== room || slabGlassGone !== glassGone) {
       slabFor = roof; slabRoom = room; slabGlassGone = glassGone; slabKept = [...hungHere(), ...(glassGone ? roof.filter((b) => !b.glass) : roof)];
@@ -4008,7 +4008,7 @@ const agentSurface = createAgentSurface({
       ...(snapshot?.flower && {flower:snapshot.flower, flowerParts:flowerTargets(snapshot.flower, snapshot.tick/HZ)}),
       bowlMode: liveBowl()?.bowlMode, bowlScheme: liveBowl()?.bowlScheme, court:snapshot?.court, soccer:balls[0]?.panels,
       flowerProgress: myFlowers(),
-      ...(snapshot?.survival && {survival:snapshot.survival}),
+      ...(snapshot?.survival && {survival:snapshot.survival,gates:battlefield(room,snapshot.survival.space)?.gates}),
       ...(snapshot?.headsRound && {
         headsRound:{
           lineup:snapshot.headsRound.lineup.map((kind,i)=>snapshot.tick-snapshot.headsRound.start>=REEL_STOPS[i] ? ENEMIES[kind]?.name || kind : null),
@@ -5443,6 +5443,7 @@ function connect(adopt = null) {
       if (cue) sfx.fieldAnnounce(cue);
     }
     if (data.survival && !replay && !deathShow && sfx.ready && !document.hidden) {
+      if (data.survival.phase==='break' && data.survival.space>snapshot?.survival?.space) sfx.waveDing(0);
       for (const z of data.survival.foes) {
         if (!z.wind || (snapshot?.tick ?? 0)>=z.wind.start) continue;
         if (z.wind.aim) sfx.noise(.68,{place:z,volume:.12,from:840,to:4100});

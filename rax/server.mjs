@@ -1042,7 +1042,7 @@ export function createRaxServer({
   const solidsFor = (key) => {
     const match = rooms.get(key)?.match;
     const roof = !worldPlace(key) && !schemeFor(key)
-      ? roofBoxes(halfOf(key), key, match?.stageScheme ?? 'practice', match?.wave || 0,
+      ? roofBoxes(halfOf(key), key, match?.stageScheme ?? 'practice', match?.survival?.field.space ?? match?.wave ?? 0,
         match?.waveChangedAt != null ? match.tick - match.waveChangedAt : undefined) : [];
     return [...wallsFor(key), ...(key === GROUND || parseBlock(key) ? hungFor(key === GROUND ? { i:0, j:0 } : parseBlock(key)) : []), ...roof];
   };

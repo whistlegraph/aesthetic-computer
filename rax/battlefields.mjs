@@ -189,13 +189,94 @@ export function fieldCommand(text, here, home) {
   return null;
 }
 
+// One new room per clear, clockwise from north. Each has two ways back
+// into the yard. Silt's east and west rooms also join the canal to the market.
+const wings = [
+  ['north', 0, 1, 'Forge', 'Bazaar'],
+  ['east',  1, 0, 'Depot', 'Cistern'],
+  ['south', 0,-1, 'Mill',  'Court'],
+  ['west', -1, 0, 'Press', 'Vault'],
+];
+export const ZOMBIE_WAVES = 1 + wings.length;
+export const WING_DEPTH = 9;
+
+function zombieYard(base, room, space) {
+  const metal = base.key === FOUNDRY.key, edge = base.half - .5;
+  const slab = Object.freeze({...base.slab, fieldKey:room, space});
+  const boxes = [slab, ...base.boxes.filter(b => !b.slab && b.field !== 'wall')];
+  const height = base.boxes.find(b => b.field === 'wall').yMax;
+  const gates = [];
+  for (const [i,[side,dx,dz,steelName,stoneName]] of wings.entries()) {
+    const wave = i+2, name = metal ? steelName : stoneName, canal = !metal && dx!==0;
+    // u runs along the wall, v out from its inner face.
+    const at = (u,v) => ({x:dx*(edge+v)+dz*u, z:dz*(edge+v)-dx*u});
+    function block(field,u,U,v,V,y,Y) {
+      const a=at(u,v), b=at(U,V);
+      boxes.push(Object.freeze({type:'box',field,yMin:y,yMax:Y,
+        xMin:Math.min(a.x,b.x),xMax:Math.max(a.x,b.x),
+        zMin:Math.min(a.z,b.z),zMax:Math.max(a.z,b.z)}));
+    }
+    const end = dx ? base.half : edge;
+    let from = -end;
+    const entries = canal ? [[-11.5,3],[0,0]] : [[-6.5,metal?0:3],[6.5,metal?0:3]];
+    for (const [u,floor] of entries) {
+      gates.push(Object.freeze({wave,name,side,dx,dz,...at(u,0),floor}));
+      if (wave > space) continue;
+      block('wall',from,u-2,0,.5,0,height);
+      block('wall',u-2,u+2,0,.5,floor+3.5,height);
+      if (floor) block('bank',u-2,u+2,0,.5,0,floor);
+      from = u+2;
+    }
+    block('wall',from,end,0,.5,0,height);
+    // A locked room has no floor beyond the wall, even for a rocket jump.
+    if (wave > space) continue;
+    const lo = canal ? -14.5 : -10, hi = canal ? 3 : 10;
+    block('wall',lo-.5,lo,.5,WING_DEPTH,0,height);
+    block('wall',hi,hi+.5,.5,WING_DEPTH,0,height);
+    block('wall',lo-.5,hi+.5,WING_DEPTH,WING_DEPTH+.5,0,height);
+    if (canal) {
+      block('floor',lo,hi,.5,WING_DEPTH,-.6,0);
+      block('bank',lo,-9,.5,WING_DEPTH,0,3);
+      for (let k=0;k<10;k++) block('step',-3-(k+1)*.6,-3-k*.6,5,WING_DEPTH,0,(k+1)*.3);
+      block('pier',-5.5,-4,.5,2,0,4.5);
+      if (dx>0) block('pier',-1,1,4,5.5,0,5);
+      else block('parapet',-12.5,-10.5,3.5,5,3,4.3);
+    } else if (metal) {
+      block('floor',lo,hi,.5,WING_DEPTH,-.6,0);
+      if (side==='north') block('kiln',-1.2,1.2,3,6,0,5.9);
+      if (side==='south') block('baffle',-3,3,4,5,0,2.5);
+      for (const s of [-1,1]) {
+        if (side==='north') block('crate',5*s-1,5*s+1,3,5,0,1.25);
+        if (side==='east') block('crate',3*s-1,3*s+1,3.5+1.5*s,5.5+1.5*s,0,1.25);
+        if (side==='south') block('pier',5*s-1,5*s+1,3,5,0,3);
+        if (side==='west') block('pier',3*s-1,3*s+1,3,5,0,5);
+      }
+    } else {
+      block('bank',lo,hi,.5,WING_DEPTH,-.6,3);
+      if (dz===1) block('stall',-2,2,3.5,6,3,6.6);
+      for (const s of [-1,1]) {
+        const u = s*(dz===1 ? 6 : 3);
+        block(dz===1 ? 'parapet' : 'screen',u-1.5,u+1.5,4,5,3,dz===1 ? 4.3 : 5.6);
+      }
+    }
+  }
+  return Object.freeze({...base,slab,space,gates:Object.freeze(gates),boxes:Object.freeze(boxes),
+    half:base.half+(space>1 ? WING_DEPTH : 0)});
+}
+
 let steel, stone, dark;
-export function battlefield(room) {
-  room = zombieField(room)?.key ?? room;
-  if (room === BLACKOUT.key) return dark ??= build(BLACKOUT,6,blackout);
-  if (room === FOUNDRY.key) return steel ??= build(FOUNDRY, 9.4, foundry);
-  if (room === SILT.key) return stone ??= build(SILT, 8, silt);
-  return null;
+const yards = new Map();
+// Omitting the space requests the common court (addresses, racks and starts).
+// Live co-op geometry is immutable and shared by movement, shots and drawing.
+export function battlefield(room, space) {
+  const part = zombieField(room), key = part?.key ?? room;
+  if (key===BLACKOUT.key) return dark ??= build(BLACKOUT,6,blackout);
+  const base = key===FOUNDRY.key ? steel ??= build(FOUNDRY, 9.4, foundry)
+    : key===SILT.key ? stone ??= build(SILT, 8, silt) : null;
+  if (!part || space == null) return base;
+  space = Math.max(1,Math.min(ZOMBIE_WAVES,space));
+  if (!yards.has(room)) yards.set(room,[]);
+  return yards.get(room)[space] ??= zombieYard(base,room,space);
 }
 
 export function fieldSpawn(field, seat, eyeHeight) {

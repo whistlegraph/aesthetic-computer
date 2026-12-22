@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
+import { RACK_RETURN_SECONDS } from '../armory.mjs';
 import { FOUNDRY, SILT } from '../partitions.mjs';
 import { CFG, HOME_ROOM, HZ, bodyBox } from '../world.mjs';
 
@@ -27,10 +28,12 @@ try {
   browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL,
     args:gl ? ['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist'] : ['--disable-webgl']});
   const sent=[];
+  // Revisiting a PvP court resumes loose guns from the previous session.
+  // The first player's rack can stay empty for a full return interval.
   const arrive = (page,key)=>page.waitForFunction(key=>{
     const s=window.rax?.state();
     return s?.connected && s.room===key && s.you.seated && (key==='origin' || s.you.holding);
-  },key);
+  },key,{timeout:18000+([FOUNDRY.key,SILT.key].includes(key) ? 1000*RACK_RETURN_SECONDS : 0)});
   const open = async (part,address) => {
     const page = await browser.newPage({viewport:{width:960,height:540}});
     page.setDefaultTimeout(18000);
@@ -49,7 +52,10 @@ try {
       assert.deepEqual(cube,part.cube);
       assert.ok(place.toLowerCase().startsWith(part.name));
     }
-    if (gl) assert.equal(await page.evaluate(()=>document.querySelector('#game').raxStats.backend),'webgl2');
+    if (gl) {
+      await page.waitForFunction(()=>document.querySelector('#game').raxStats?.backend);
+      assert.equal(await page.evaluate(()=>document.querySelector('#game').raxStats.backend),'webgl2');
+    }
     return page;
   };
   for (const part of [FOUNDRY,SILT]) {
@@ -138,6 +144,7 @@ try {
     for(const page of [first,peer]) {
       await page.waitForFunction(()=>window.rax.state().survival?.phase==='fight');
       assert.ok(await page.evaluate(()=>window.rax.state().nearby.some(t=>t.kind==='zombie')));
+      assert.equal(await page.evaluate(()=>window.rax.state().nearby.some(t=>t.kind==='gate')),false);
     }
     // Stop a single walker for one attack. Shoot it through a teammate
     // close enough to the impact to also catch any friendly splash.
@@ -158,14 +165,35 @@ try {
     await first.keyboard.press('KeyF');
     for(const page of [first,peer]) await page.waitForFunction(()=>{
       const s=window.rax.state().survival;
-      return s?.kills===1 && s.phase==='break' && s.left===0;
+      return s?.kills===1 && s.phase==='break' && s.left===0 && s.space===2;
     });
     assert.equal(player(1).health,100);
     assert.equal(m.seats[0].kills,1);
     assert.ok(!m.events.some(e=>e.type==='hit' && e.seat===1));
+    // Allow for a cold page load during the break. Furnishing the late
+    // arrival's room must not put the original wall back for either player.
+    w.until=m.tick+60*HZ;
     await peer.context().close();
+    const late=await open({name:part.name,key,cube:null},key);
+    const gate=w.field.gates.find(g=>g.wave===2);
+    for (const page of [first,late]) {
+      const gates=await page.evaluate(()=>window.rax.state().nearby.filter(t=>t.kind==='gate'));
+      assert.deepEqual(gates.map(g=>g.name),[gate.name,gate.name]);
+    }
+    assert.equal(m.slab.space,2);
+    await first.bringToFront();
+    Object.assign(player(0),{x:gate.x,y:gate.floor+CFG.eyeHeight,z:gate.z-3,vx:0,vy:0,vz:0,onGround:true});
+    await first.evaluate(()=>window.rax.look({yaw:0,pitch:0}));
+    await first.waitForFunction(z=>Math.abs(window.rax.state().you.z-z)<.1,gate.z-3);
+    if (capture) await first.screenshot({path:join(capture,part.name+'-open.png')});
+    await first.keyboard.down('KeyW');
+    await first.waitForFunction(z=>window.rax.state().you.z>z+1,gate.z);
+    await first.keyboard.up('KeyW');
+    for (let n=0;n<100 && player(0).z<=gate.z;n++) await delay(20);
+    assert.ok(player(0).z>gate.z);
+    await late.context().close();
     await go('/bowl',HOME_ROOM);
-    console.log(part.name,'co-op travel, team fire, shared score and return to Raxbowl');
+    console.log(part.name,'co-op travel, team fire, shared score, room unlock, late entry and return to Raxbowl');
   }
   await go('/zombies silt','silt-zombies');
   await go('/bowl',HOME_ROOM);
