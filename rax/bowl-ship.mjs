@@ -11,12 +11,12 @@ export const DYE_LAYER = BANK_LAYER - 1, DYE_SIZE = 32;
 // circle, so a reconnect or another observer gets the same position.
 export const SHIP_SEA = Object.freeze({water:true, level:-1.4, bottom:-72});
 const epoch = Date.UTC(2026,11,13)/1000, speed = 1.8, radius = 6371000;
-export function voyage(seconds) {
+export function voyage(seconds,focused = false) {
   const distance=(seconds-epoch)*speed, angle=(distance/radius)%(2*Math.PI);
   const latitude=Math.asin(.5*Math.sin(angle));
   return {latitude:latitude*180/Math.PI, longitude:Math.atan2(Math.sqrt(.75)*Math.sin(angle),Math.cos(angle))*180/Math.PI,
     heading:Math.atan2(Math.sqrt(.75),.5*Math.cos(angle))*180/Math.PI, speed,
-    offset:distance%(20*Math.PI), crestOffset:distance%32, ...adrift(seconds-epoch)};
+    offset:distance%(20*Math.PI), crestOffset:distance%32, ...adrift(seconds-epoch,focused === true)};
 }
 const RAD=Math.PI/180;
 const FLOOD_AT = 9;
@@ -124,6 +124,61 @@ export function poolSlope(up, rates, age) {
   const steep = Math.hypot(x,z), k = steep > limit ? Math.max(0,limit)/steep : 1;
   return [x*k, z*k];
 }
+// The last roll of each shared tide empties the pool over its low lip.
+// Make the hull pivot about the low waterline. Leaving the centre fixed
+// would drive the low bank several metres through the surrounding sea.
+export const TIP_AT = SEA_PERIOD - 33, TIP_PEAK = SEA_PERIOD - 19, SPENT_AT = SEA_PERIOD - 11;
+function heelAt(age) {
+  const returning = age >= TIP_PEAK;
+  const span = returning ? 11 : TIP_PEAK - TIP_AT;
+  const t = returning ? (SEA_PERIOD-4-age)/span : (age-TIP_AT)/span;
+  if (t <= 0) return [0,0,0];
+  if (t >= 1) return [1,0,0];
+  // Quintic easing joins the physical pose with continuous speed and force.
+  return [t*t*t*(10+t*(6*t-15)), (returning?-1:1)*30*t*t*(1-t)**2/span,
+    60*t*(1-t)*(1-2*t)/(span*span)];
+}
+
+function swimPool(wash,up,rates,heel) {
+  const {age} = wash;
+  const fill = smooth((age-FLOOD_AT)/(FULL_AT-FLOOD_AT));
+  const x = -(up[0]-POOL_LAG*rates[0])/up[1], z = -(up[2]-POOL_LAG*rates[2])/up[1];
+  const steep = Math.hypot(x,z), speed = 1.3*Math.tanh(10*steep) + 5.6*heel;
+  const ux = x/(steep||1), uz = z/(steep||1);
+  // Leave running head for a crest to clear the lip. Once the low side
+  // overtops, the high bank emerges and progressively less fits inside.
+  const level = Math.min(3.78*fill, WALK.y+.38+.85*heel-WALK.inner*steep);
+  wash.slope = [x,z];
+  wash.pool = {heel,level,ux,uz,flow:{x:speed*ux,z:speed*uz},
+    dry:age<4.55 || age>=SPENT_AT};
+}
+
+// One surface shared by swimmers, tyres, wakes, the lens and both renderers.
+// On the walk the head becomes a thin moving sheet. The last tongue of
+// water travels *out* across the low bank, then waits for the next breaker.
+export function swimSurface(wash,x,z,r,h) {
+  const {pool,age,angle,slope} = wash;
+  if (pool.dry) return h-.06;
+  const plane = pool.level + (slope[0]*x+slope[1]*z)*Math.min(1,WALK.inner/(r||1));
+  let y = plane;
+  if (r>WALK.inner && plane>WALK.y) {
+    const run = smooth((r-WALK.inner)/(WALK.outer-WALK.inner));
+    y = WALK.y+(plane-WALK.y)*(1-.76*run);
+  }
+  if (age<13) return frontHeight(age,x*Math.sin(angle)+z*Math.cos(angle),h,y);
+  if (age>TIP_PEAK-6) {
+    const along = Math.max(0,(x*pool.ux+z*pool.uz)/WALK.outer);
+    const tail = smooth((age-(TIP_PEAK-6)-8*along)/6);
+    y = y+(h-.06-y)*tail;
+  }
+  return y;
+}
+
+export function poolCurrent(wash,x,z) {
+  if (!wash.pool) return drainCurrent(wash,x,z);
+  return Number.isFinite(bowlSurface(wash,x,z)) ? wash.pool.flow : null;
+}
+
 // Every reader takes the wash of a course. A bare age is a level pool,
 // for a caller with a clock and no deck under it.
 const ageOf = wash => wash.age ?? wash;
@@ -134,6 +189,13 @@ export const poolLean = (wash, x, z) => wash.slope && x*x+z*z < WALK.inner*WALK.
 // Water retained above the marble. The outer sea never leaks up through
 // dry deck, even when a swell passes the rim.
 export function bowlSurface(wash, x, z) {
+  if (wash.pool) {
+    const r = Math.hypot(x,z);
+    if (r >= WALK.outer || wash.pool.dry) return -Infinity;
+    const h = r >= WALK.inner ? WALK.y : bowlHeight(x,z,WALK.inner);
+    const y = swimSurface(wash,x,z,r,h);
+    return y > h ? y : -Infinity;
+  }
   const age = ageOf(wash);
   if (!bowlLevel(age)) return -Infinity;
   const r = Math.hypot(x,z);
@@ -161,6 +223,7 @@ export function frontHeight(t, along, h, fill) {
 }
 
 export function deckWaterLevel(course,x,z) {
+  if (course.wash.pool) return bowlSurface(course.wash,x,z);
   const {age,angle} = course.wash;
   if (course.surge) {
     const r=Math.hypot(x,z);
@@ -183,6 +246,7 @@ export function deckWaterLevel(course,x,z) {
 export const boardWaterline = (wash,x,z) => bowlSurface(wash,x,z) - .08;
 
 export function drainCurrent(wash,x,z) {
+  if (wash.pool) return null;
   const age = ageOf(wash), flow = drainStrength(age);
   if (!flow || !Number.isFinite(bowlSurface(wash,x,z))) return null;
   const r = Math.hypot(x,z);
@@ -354,7 +418,7 @@ function turnAt(tick) {
   turnCache.set(tick,angle);
   return angle;
 }
-function adrift(t) {
+function adrift(t,focused) {
   const drift=passage(t), wash=tide(t+epoch), bearing=incoming(wash.cycle);
   const tick=Math.floor(t*rate), f=t*rate-tick;
   const turned=turnAt(tick), spin=(((t*YAW.steady+turned+f*(turnAt(tick+1)-turned))%360)+360)%360;
@@ -365,7 +429,10 @@ function adrift(t) {
     return {phase:phase%(2*Math.PI), kx:k*(x*ca-z*sa), kz:k*(z*ca+x*sa),height,sharp,k};
   });
   const a=floatAt(tick), b=floatAt(tick+1);
-  const lift=a.lift+f*(b.lift-a.lift), sx=a.sx+f*(b.sx-a.sx), sz=a.sz+f*(b.sz-a.sz);
+  const [heel,rollRate,rollAccel] = focused ? heelAt(wash.age) : [0,0,0];
+  const low = incoming(wash.cycle+1), hx = -.92*Math.sin(low), hz = -.92*Math.cos(low);
+  const lift=a.lift+f*(b.lift-a.lift)+12.6*heel;
+  const sx=a.sx+f*(b.sx-a.sx)+hx*heel, sz=a.sz+f*(b.sz-a.sz)+hz*heel;
   const pitch=Math.atan(sz), roll=-Math.atan(sx), yaw=-spin*RAD;
   const c=Math.cos(yaw), s=Math.sin(yaw), cp=Math.cos(pitch), sp=Math.sin(pitch), cr=Math.cos(roll), sr=Math.sin(roll);
   // Columns of the sea-to-deck rotation, in the renderer's Y-X-Z order.
@@ -374,12 +441,13 @@ function adrift(t) {
   const forward=[s*cp,-sp,c*cp];
   // A wide shot tracks the route while the vessel drifts within the frame.
   const sway=[drift[0]*ca-drift[1]*sa,drift[1]*ca+drift[0]*sa];
-  const rx=a.vx+f*(b.vx-a.vx), rz=a.vz+f*(b.vz-a.vz);
-  const rates=[rx*ca-rz*sa,a.vy+f*(b.vy-a.vy),rz*ca+rx*sa];
+  const rx=a.vx+f*(b.vx-a.vx)+hx*rollRate, rz=a.vz+f*(b.vz-a.vz)+hz*rollRate;
+  const rates=[rx*ca-rz*sa,a.vy+f*(b.vy-a.vy)+12.6*rollRate,rz*ca+rx*sa];
   // How fast those rates are changing: the tub's own acceleration over this step of its float (deckFeel, below).
-  const ax=(b.vx-a.vx)*rate, az=(b.vz-a.vz)*rate;
-  const accel=[ax*ca-az*sa,(b.vy-a.vy)*rate,az*ca+ax*sa];
-  wash.slope=poolSlope(up,rates,wash.age);
+  const ax=(b.vx-a.vx)*rate+hx*rollAccel, az=(b.vz-a.vz)*rate+hz*rollAccel;
+  const accel=[ax*ca-az*sa,(b.vy-a.vy)*rate+12.6*rollAccel,az*ca+ax*sa];
+  if (focused) swimPool(wash,up,rates,heel);
+  else wash.slope=poolSlope(up,rates,wash.age);
   const meteor=meteorPass(wash);
   const surge=meteor && meteor.dt>=0 ? meteor : undefined;
   return {meteor,surge,spin,drift,sway,heave:-lift,pitch,roll,right,up,forward,wash,waves,rates,accel,
@@ -495,6 +563,7 @@ export function seaCurrent(course,x,z) {
 }
 export function waterSurface(course,x,z,y=0) {
   const r=Math.hypot(x,z);
+  if(y>=0 && course.wash.pool && r<WALK.outer) return bowlSurface(course.wash,x,z);
   if(y>=0 && r<(course.surge ? WALK.outer : WALK.inner)) {
     const level=deckWaterLevel(course,x,z);
     if(Number.isFinite(level)) return level;
@@ -661,7 +730,10 @@ export function oceanGrid(blueprint = false, level = 0) {
           surface[offset+3]+=slope.crest;
         }
         const height=blueprint ? waveHeight(course,x,z,null,0,ring.heights) : surface[offset];
-        const y=Math.min(height,-.35+Math.max(0,radius-11.8)*1.7);
+        const cap = course.wash.pool && radius<WALK.outer
+          ? Math.min(WALK.y-.18, -.35+Math.max(0,radius-11.8)*1.7)
+          : -.35+Math.max(0,radius-11.8)*1.7;
+        const y=Math.min(height,cap);
         if (blueprint) {
           rows[index]=x; rows[index+1]=y; rows[index+2]=z;
           index+=8;
@@ -853,6 +925,14 @@ export function oceanShader(wgsl) {
     ${v} stained=water*(1.-.94*dye.a)+.94*day*dye.rgb;
     ${v} tint=mix(mix(stained,cap,foam),sky.rgb,haze*.88);
     if(radius<14. && atSea.y>0.) {
+      ${wgsl?'let':'ivec2'} base=${wgsl?'vec2i':'ivec2'}(0,0);
+      if (${sample(7,0)}.r>.5) {
+        ${f} sheen=smoothstep(.10,.54,lace+.24*wind-.08*shear);
+        ${v} aqua=${v3}(.025,.36,.51)*(.73+.27*day)+${v3}(.065,.27,.20)*sheen;
+        ${v} pool=mix(tint,aqua,.53)+${v3}(.21,.49,.50)*foam;
+        ${f} opacity=min(9.,5.+floor(2.85*grazing*grazing+2.6*foam));
+        return ${v3}(2.*opacity+min(pool.r,1.),pool.gb);
+      }
       // Lens alpha steps in eighths. Let the court show through, with
       // stronger reflections at grazing angles and denser whitecaps.
       ${f} k=min(9.,3.+floor(3.*grazing*grazing+3.*foam+3.6*dye.a));

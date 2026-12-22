@@ -2007,7 +2007,7 @@ export class Sfx {
     if (age>=-7 && age< -6.4 && this.hornCycle!==cycle) {
       this.hornCycle=cycle;
       const bus=this.positionedOutput({x:32*Math.sin(angle),y:5,z:32*Math.cos(angle)},24,this.environmentOutput(),'equalpower');
-      const oil=oilWave(cycle), duration=oil ? 1.12 : 2.55;
+      const oil=!wash.pool && oilWave(cycle), duration=oil ? 1.12 : 2.55;
       for (const at of oil ? [0,1.4] : [0]) this.foghorn(bus,at,duration);
     }
     if (!(age> -APPROACH && age<12)) return;

@@ -5,8 +5,9 @@ import { officeFurnitureBoxes } from './office-furniture.mjs';
 import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlDome, bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
+import { stepPole, poleStop } from './raxbowlpole.mjs';
 import { WALK, walkBoxes, railStop } from './bowl-walk.mjs';
-import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, openWater, deckWaterLevel, bowlSurface, matOpening, drainCurrent, boardWaterline, deckFeel } from './bowl-ship.mjs';
+import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, openWater, deckWaterLevel, bowlSurface, matOpening, poolCurrent, boardWaterline, deckFeel } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
 import { isRideBoard, isRollerSkates, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
@@ -908,6 +909,9 @@ export function seatRaxball(p, playing) {
 }
 
 export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board, trampoline, seaSeconds) {
+  // Neither a pending steering command after Back nor a late footstep after
+  // Fire can become an action of the other body. Swimming and gravity continue.
+  if (player.rcDrive || cmd.rcDrive) cmd={yaw:player.yaw,pitch:player.pitch,buttons:0,fwd:0,right:0};
   const closed = player.raxball != null && half === STAGE_HALF;
   const next = moveBody(player,cmd,objects,time,fixed,flat,open,half,board,closed ? null : trampoline,seaSeconds);
   return closed ? domeContact(next) : next;
@@ -922,7 +926,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   const sea = !slab?.ship ? null : Number.isFinite(seaSeconds) ? voyage(seaSeconds) : seaSeconds?.up ? seaSeconds : null;
   // The closed counter supports feet at court height. Never carry a
   // pending bounce through a wave, even before the pool is deep enough to swim.
-  if (sea && trampoline?.geometry === BOWL_TRAMPOLINE && matOpening(sea.wash.age) < 1)
+  if (sea && trampoline?.geometry === BOWL_TRAMPOLINE && (sea.wash.pool || matOpening(sea.wash.age) < 1))
     trampoline = null;
   if ((player.trampoline || player.trampolineBeat) && (!trampoline || !player.alive || player.bike || player.balloon || cmd.bike)) {
     player = {...player};
@@ -931,6 +935,10 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   }
   if (!player.alive) return player.midlife
     ? { ...player, midlife:swim(player.midlife,cmd,DT) } : { ...player };
+  if (sea?.wash.pool && player.remote == null) {
+    const gripping = stepPole(player,cmd,CFG,sea.wash);
+    if (gripping) return gripping;
+  }
   if (player.bell) {
     player = stepBell(player, cmd, direction);
     if (player.bell) return player;
@@ -1131,7 +1139,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     // Apply drag relative to the water before pmove handles collisions.
     // Its velocity lerp multiplies the incoming velocity by hVelDecay.
     const inside = body.y >= 0 && Math.hypot(body.x,body.z) < half;
-    const current = inside ? drainCurrent(sea.wash,body.x,body.z) : seaCurrent(sea,body.x,body.z);
+    const current = inside ? poolCurrent(sea.wash,body.x,body.z) : seaCurrent(sea,body.x,body.z);
     if (player.boat && !inside) {
       // Carve downhill on the swell. The breaking front carries the rider inward.
       const slope = {};
@@ -1142,7 +1150,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
       current.z -= body.z*pull + 4*clamp(slope.dz,-1,1);
     }
     if (current) {
-      const drag = (1/cfg.hVelDecay-1)*(inside ? .5 : 1);
+      const drag = (1/cfg.hVelDecay-1)*(inside && !sea.wash.pool ? .5 : 1);
       body.vx += current.x*drag;
       body.vz += current.z*drag;
     }
@@ -1328,7 +1336,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   delete next.rope;
   delete next.climb;
   // The deck separates a temporary swimming pool from the open sea.
-  const outside = slab?.ship && (next.y < 0 || Math.hypot(next.x,next.z) > half);
+  const outside = slab?.ship && (next.y < 0 || Math.hypot(next.x,next.z) > (sea?.wash.pool ? WALK.outer : half));
   const washedOff = skating && !outside && deckAfloat(sea, next.x, next.y, next.z);
   const level = sea && !outside && (!wheel || washedOff) && !next.balloon && !next.skyEntry
     ? bowlSurface(sea.wash,next.x,next.z) : -Infinity;
@@ -1409,6 +1417,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   const pad = next.onGround && ledges.find(b=>b.obby && under(b,next) && Math.abs(next.y-eyeHeightOf(next)-padTop(b,next))<.02);
   if (pad) next.obbyRide = padRide(pad,next);
   else if (next.obbyRide) delete next.obbyRide;
+  if (sea?.wash.pool) poleStop(player,next,CFG.playerRadius,next.y-eyeHeightOf(next));
   return next;
 }
 

@@ -1,6 +1,6 @@
 // Water contacts are reconstructed from the displayed bodies. This works
 // for predicted steps, interpolated neighbours and recordings alike.
-import { deckWaterLevel, waterSurface, bowlLevel, bowlSurface, drainCurrent, drainStrength, DRAIN_RADIUS, washRadius, WASH_AT, WASH_END } from './bowl-ship.mjs';
+import { deckWaterLevel, waterSurface, bowlLevel, bowlSurface, poolCurrent, drainStrength, DRAIN_RADIUS, washRadius, WASH_AT, WASH_END } from './bowl-ship.mjs';
 import { bowlHeight } from './skate-bowl.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { ANKLE } from './gait.mjs';
@@ -45,10 +45,10 @@ class Wake {
     this.life = 2;
   }
 
-  step(dt,age) {
+  step(dt,depth) {
     this.life -= dt;
     this.elapsed += dt;
-    const k = 9.81*bowlLevel(age)*(2/30)**2;
+    const k = 9.81*depth*(2/30)**2;
     while (this.elapsed>=1/30) {
       this.elapsed -= 1/30;
       const h = this.height, next = this.previous;
@@ -88,8 +88,8 @@ export class WaterMotion {
   }
 
   seed(wash) {
-    const age = wash.age, rand = this.random, flow = drainStrength(age);
-    const a = turn*rand(), radius = Math.min(11.5,washRadius(age));
+    const age = wash.age, rand = this.random, flow = wash.pool ? 0 : drainStrength(age);
+    const a = turn*rand(), radius = wash.pool ? 11.5 : Math.min(11.5,washRadius(age));
     // The intake entrains short clusters of air near the surface.
     const inlet = rand()<.45*flow;
     const r = inlet ? DRAIN_RADIUS+.18+1.7*rand() : radius*(rand()<.36 ? rand() : Math.sqrt(rand()));
@@ -107,8 +107,10 @@ export class WaterMotion {
 
   advance(now,room,course,waterAt,onSplash,onBubbles) {
     let dt = (now-this.now)/1000;
-    const age = course?.wash.age;
-    if (room!==this.room || !(dt>=0 && dt<.4) || Math.abs(age-this.age)>.6) {
+    const age = course?.wash.age, pool = course?.wash.pool;
+    const wet = pool ? !pool.dry : course && age>WASH_AT-1 && age<WASH_END;
+    const depth = pool ? (wet ? Math.max(.5,pool.level) : 0) : course && bowlLevel(age);
+    if (room!==this.room || !!pool!==!!this.wash?.pool || !(dt>=0 && dt<.4) || Math.abs(age-this.age)>.6) {
       this.particles.length = 0;
       this.wake = null;
       this.impacts.clear();
@@ -116,11 +118,11 @@ export class WaterMotion {
       this.bodies.clear();
       this.births = 0;
       dt = 0;
-      if (course && age>WASH_AT-1 && age<WASH_END) for(let i=0;i<230;i++) this.seed(course.wash);
+      if (wet) for(let i=0;i<230;i++) this.seed(course.wash);
     }
     if (this.wake) {
-      if (!course || !bowlLevel(age) || this.wake.life<=0) this.wake = null;
-      else this.wake.step(dt,age);
+      if (!depth || this.wake.life<=0) this.wake = null;
+      else this.wake.step(dt,depth);
     }
     this.now = now;
     this.room = room;
@@ -135,14 +137,14 @@ export class WaterMotion {
     this.onBubbles = onBubbles;
     for (const [key,b] of this.bodies) if (now-b.at>300) this.bodies.delete(key);
 
-    const flow = course ? drainStrength(age) : 0, drag = Math.exp(-5*dt);
+    const flow = course && !pool ? drainStrength(age) : 0, drag = Math.exp(-5*dt);
     let live = 0, air = 0;
     for (const p of this.particles) {
       p.life -= dt;
       if (p.life<=0) continue;
       if (p.air) {
         const deck = course && p.y>=0;
-        const current = flow && deck && drainCurrent(course.wash,p.x,p.z);
+        const current = (pool || flow) && deck && poolCurrent(course.wash,p.x,p.z);
         p.vx *= drag;
         p.vz *= drag;
         p.x += ((current?.x || 0)+p.vx+.06*Math.sin(9*p.life+p.z))*dt;
@@ -154,7 +156,7 @@ export class WaterMotion {
         if (deck && r<WALK.inner && p.y<bowlHeight(p.x,p.z,WALK.inner)) continue;
         const level = waterAt(p);
         if (!Number.isFinite(level)) continue;
-        if (current && inlet<1.8) air += (1-inlet/1.8)*unit(p.size/.03);
+        if (flow && current && inlet<1.8) air += (1-inlet/1.8)*unit(p.size/.03);
         if (p.y >= level-p.size*.3) {
           // A few beads break through, drift on the meniscus and pop.
           p.y = level;
@@ -192,7 +194,7 @@ export class WaterMotion {
         onBubbles({kind:'drain',x:0,y:.02,z:0,power:flow*density,density,duration});
       }
     }
-    if (course && age>WASH_AT-1 && age<WASH_END) {
+    if (wet) {
       this.births += dt*(135+100*flow);
       while (this.births>=1) {
         this.births--;
@@ -221,8 +223,8 @@ export class WaterMotion {
     const wake = kind==='wake';
     const count = Math.ceil((impact ? 80 : wake ? 19 : 38)*power);
     const force = Math.sqrt(power);
-    const ink = this.dye?.pigment(this.wash,x,y,z) || 0;
-    if (y>0 && this.age>WASH_AT-1 && this.age<WASH_END && Math.hypot(x,z)<WALK.inner)
+    const ink = !this.wash?.pool && this.dye?.pigment(this.wash,x,y,z) || 0;
+    if (y>0 && (this.wash?.pool ? !this.wash.pool.dry : this.age>WASH_AT-1 && this.age<WASH_END) && Math.hypot(x,z)<WALK.inner)
       (this.wake ??= new Wake()).push(x,z,power);
     if (!wake && audible) this.onSplash?.({kind,x,y,z,power,depth,fall});
     for (let i=0;i<count;i++) {

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { callLine } from './trick-calls.mjs';
 
 const calls = new Map(Object.entries({
-  ready: 'Ready.', set: 'Set.', go: 'Go!', goal: 'Goal!', reset: 'Reset.', bop: 'Bop!',
+  clean: 'Squeaky clean!', ready: 'Ready.', set: 'Set.', go: 'Go!', goal: 'Goal!', reset: 'Reset.', bop: 'Bop!',
 }));
 
 // A level call, unless the line says otherwise: a count is said hotter the higher it goes (trick-calls.mjs).

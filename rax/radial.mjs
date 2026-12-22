@@ -3,6 +3,7 @@
 
 // The first ring picks a kind of thing, the second the thing itself.
 export const CATALOG = {
+  kidlisp: ['$berz', '$roz', '$bop', '$tab', 'type $code'],
   animal: ['a cat', 'a dog', 'a bird', 'a fish', 'a frog', 'a horse', 'a dragon', 'a butterfly'],
   vehicle: ['a car', 'a train', 'a boat', 'a rocket', 'a bike', 'a plane', 'a bus', 'a submarine'],
   building: ['a house', 'a tower', 'a castle', 'a bridge', 'a temple', 'a lighthouse', 'a hut', 'a windmill'],
@@ -22,7 +23,7 @@ export const ITEM_CATEGORIES = ['shoot', 'poke', 'throw'];
 export const KIDLISP_MODS = ['sharper', 'chunkier', 'remix it', 'surprise me', 'faster', 'slower', 'more colorful', 'spin it', 'zoom in', 'add blur', 'make it pulse', 'invert it'];
 // Chalk: build what you drew in the air (hold RT to draw), or wipe it.
 CATALOG.chalk = ['a sculpture', 'a creature', 'a building', 'a vehicle', 'a plant', 'a machine', 'a sign', 'erase my chalk'];
-export const CATEGORIES = Object.keys(CATALOG).filter((c) => c !== 'chalk'); // (chalk is retired: world.mjs CHALK)
+export const CATEGORIES = Object.keys(CATALOG).filter((c) => c !== 'chalk' && c !== 'kidlisp'); // (chalk is retired: world.mjs CHALK)
 export const THINGS = CATALOG.play;
 export const TRAITS = [
   'humming',
@@ -59,13 +60,16 @@ export class Radial {
     this.close();
   }
   close() {
+    this.bowl = this.offline = false;
     this.open = false;
     this.target = null;
     this.category = null;
     this.picks = [];
     this.selected = -1;
   }
-  begin(target = null) {
+  begin(target = null,bowl=false,offline=false) {
+    this.bowl = bowl;
+    this.offline = bowl && offline;
     this.open = true;
     this.target = target;
     this.category = null;
@@ -77,6 +81,8 @@ export class Radial {
   get items() {
     if (this.target?.wall) return KIDLISP_MODS.filter((c) => !this.picks.includes(c));
     if (this.target) return CHANGES.filter((c) => !this.picks.includes(c));
+    if (!this.category && this.bowl) return this.offline ? CATALOG.kidlisp :
+      ['kidlisp',...CATEGORIES.filter(name=>!ITEM_CATEGORIES.includes(name))];
     if (!this.category) return CATEGORIES;
     if (!this.picks.length) return CATALOG[this.category];
     const traits =
@@ -94,6 +100,7 @@ export class Radial {
     if (this.target?.wall) return `$${this.target.code} kidlisp`;
     if (this.target)
       return `${this.target.code ? '$' + this.target.code : this.target.geometry.name} V${this.target.version}`;
+    if (this.offline) return 'KIDLISP';
     if (!this.category) return 'BUILD';
     return this.picks.length ? 'ADD A DETAIL' : this.category.toUpperCase();
   }

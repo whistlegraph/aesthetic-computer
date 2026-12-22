@@ -8,7 +8,7 @@ import { sprayRadius } from './bowl-paint.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { model, tint } from './paint.mjs';
 import { WALK } from './bowl-walk.mjs';
-import { impactDepth, incomingWave, oilWave, oilFront, poolBeat } from './bowl-ship.mjs';
+import { impactDepth, incomingWave, oilWave, oilFront, poolBeat, swimSurface } from './bowl-ship.mjs';
 
 const turn=2*Math.PI;
 function smooth(t) {
@@ -238,9 +238,11 @@ export class BowlDye {
     }
   }
   // A transparent upload after the last drop clears the layer for the next wave.
-  picture(wash) {
+  picture(wash,swimming=false) {
     this.painted = this.grid.size > 0 || !!wash;
     this.pixels.fill(0);
+    // A spare border texel selects clear swimming water in both GPU lenses.
+    if (swimming) this.pixels.set([255,0,0,255],28);
     for (const [r,g,b,m,x,z] of this.grid.values()) {
       if (m<=0) continue;
       const at=4*((z+DYE_SIZE/2)*DYE_SIZE+x+DYE_SIZE/2);
@@ -450,7 +452,7 @@ export function spindrift(course,emit) {
 // section has a hot ridge with a tongue above it and light on both slopes.
 export function waveFire(course) {
   const {age:t, angle:front, cycle}=incomingWave(course.wash);
-  if (!oilWave(cycle) || t>=11) return null;
+  if (course.wash.pool || !oilWave(cycle) || t>=11) return null;
   const marker=waveFireMark(t);
   // The widest crest has 112 spans and the court has 64. Three quads
   // per span, each drawn as two triangles of six floats per vertex.
@@ -503,12 +505,14 @@ export function waveFire(course) {
 }
 
 export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
-  const {age:t, angle:front, cycle}=incomingWave(course.wash);
-  if(t>=WASH_END && !course.surge) return;
-  const burning=oilWave(cycle);
+  const {pool}=course.wash;
+  const {age:approach, angle:bearing, cycle}=incomingWave(course.wash);
+  if(!pool && approach>=WASH_END && !course.surge) return;
+  const burning=!pool && oilWave(cycle);
   // Steepen the approaching face as it reaches the rim. Its base disappears
   // below the sea plane on both sides. Whitecaps follow the broken ridge.
-  if(t<8) {
+  if(approach<8) {
+    const t=approach, front=bearing;
     let prev;
     for(let i=-56;i<=56;i++) {
       const a=i/56*1.48, angle=front+a, x=Math.sin(angle),z=Math.cos(angle);
@@ -527,16 +531,17 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
       strip(quad,prev,row); prev=row;
     }
   }
-  if(t<4) return;
+  const t=pool ? course.wash.age : approach, front=pool ? course.wash.angle : bearing;
+  if(t<4 || pool?.dry) return;
   // Run down the near bank, across the court and up the opposite wall.
   // As the head falls the banks empty first, leaving a shrinking vortex.
   const level=bowlLevel(t);
-  const remaining=Math.max(0,Math.min(1,(WASH_END-t)/8));
-  const radius=washRadius(t), flow=drainStrength(t);
+  const remaining=pool ? 1 : Math.max(0,Math.min(1,(WASH_END-t)/8));
+  const radius=pool ? Infinity : washRadius(t), flow=pool ? 0 : drainStrength(t);
   // The pool leans with the world's gravity (bowl-ship.mjs poolSlope), so
   // each spoke has its own waterline: high on the low bank, dry on the high.
   const slope=course.wash.slope, leanX=slope ? slope[0] : 0, leanZ=slope ? slope[1] : 0;
-  for(let j=0;j<court.length;j++) {
+  if (!pool) for(let j=0;j<court.length;j++) {
     profile[j]=drainSurface(t,court[j]);
     share[j]=court[j]<=WALK.inner ? drainShare(t,court[j]) : 0;
   }
@@ -548,7 +553,7 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
     for(let j=0;j<court.length;j++) {
       const r=court[j],h=heights[j],u=x*r,v=z*r;
       const ripples=Math.sin(1.3*u+v+4*t)+Math.sin(1.7*v-u-3*t+.9*Math.cos(v+.6*t));
-      if(course.surge) {
+      if(!pool && course.surge) {
         const depth=impactDepth(course.surge,u,v);
         const foam=smooth(depth/.95)*(.76+.12*ripples);
         const y=depth ? h+depth : h-.04;
@@ -561,7 +566,8 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
       const lean=(leanX*u+leanZ*v)*share[j];
       // Once the crest has passed, the banks emerge where the actual
       // waterline meets the stone. Cap small waves in the last thin film.
-      const surface=t<13 ? frontHeight(t,along,h,level+lean) : profile[j]+lean;
+      const surface=pool ? swimSurface(course.wash,u,v,r,h) :
+        t<13 ? frontHeight(t,along,h,level+lean) : profile[j]+lean;
       const chop=Math.min(.012*remaining,Math.max(0,surface-h)*.18)*ripples;
       const wave=wake && surface>h ? Math.max(-.22,Math.min(.22,wake.sample(u,v))) : 0;
       const y=(surface+chop+wave*Math.min(1,(surface-h)*4))*retreat+(h-.04)*(1-retreat);
@@ -569,14 +575,75 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
       const lip=r-DRAIN_RADIUS;
       const froth=flow && lip>=0 && lip<3
         ? flow*(1-lip/3)*(.9+.24*ripples+2.6*Math.max(0,Math.cos(6*angle+5*lip+4*t))**6) : 0;
-      const foam=4.7*edge+.32*ripples+1.55*froth+Math.abs(wave)*13;
-      let base=shade(3.7+foam);
-      if (!shaded && y>h && t>DYE_AT) base=pipeInk(course.wash,u,v,base);
+      const spill=pool && surface>h ? smooth((r-12.45)/1.5)*smooth((surface-WALK.y)/.09) : 0;
+      const foam=4.7*edge+.32*ripples+1.55*froth+Math.abs(wave)*13+
+        spill*(3.1+1.6*Math.sin(5*r-11*t+Math.sin(17*angle))+.75*ripples);
+      let base=shade((pool?4.45:3.7)+foam);
+      if (!pool && !shaded && y>h && t>DYE_AT) base=pipeInk(course.wash,u,v,base);
       const ink=!shaded && y>h && dye ? dye.shade(u,v,base) : base;
       row.push({p:[u,y,v],ink,foam:.12+.14*foam,dry:y<=h});
     }
-    if(shaded) surfaceRow(row,angle,course);
+    // Continue only the overflowing arc, from the marble out to sea.
+    // Gravity bends the sheet away from the heeling hull as it falls.
+    if (pool && t>=FULL_AT) {
+      const rim=row.at(-1), depth=Math.max(0,rim.p[1]-WALK.y);
+      const force=smooth(depth/.08), speed=1.35+4*depth+2*pool.heel;
+      for (const dt of [.08,.18,.34,.55,.82,1.16,1.58,2.08]) {
+        const fall=4.905*dt*dt;
+        const r=WALK.outer+speed*dt;
+        const u=r*x-course.up[0]*fall,v=r*z-course.up[2]*fall;
+        const foam=.6+.25*Math.sin(47*angle+7*(t-dt))+.13*Math.sin(81*angle-11*t);
+        const y=WALK.y+depth+force*.1*dt*foam-course.up[1]*fall;
+        row.push({p:[u,y,v],dry:rim.dry,foam,ink:shade(3.6+5*foam)});
+      }
+    }
+    if(shaded) {
+      surfaceRow(row,angle,course);
+      if (pool && t>=13) {
+        // The radial derivative alone would leave spokes in a tilted plane.
+        const across=leanX*z-leanZ*x;
+        for (let j=0;j<court.length && court[j]<WALK.inner;j++) {
+          row[j].field[0]+=.5*z*across;
+          row[j].field[1]-=.5*x*across;
+        }
+      }
+    }
     strip(quad,prev,row); prev=row;
+  }
+  // Small broken wave crests move with the surface. A light fringe hugs
+  // the wet edge even on a dark crossing with no sun to reflect.
+  if (pool && t>9) {
+    for(let i=0;i<246;i++) {
+      const age=(t*.54+i*.618)%1, pulse=Math.sin(Math.PI*age);
+      if (pulse<.1) continue;
+      const a=i*2.39996, s=Math.sin(a), c=Math.cos(a);
+      const r=Math.sqrt((i*.42739)%1)*13.5;
+      const x=r*s+(age-.5)*pool.ux,z=r*c+(age-.5)*pool.uz;
+      const y=bowlSurface(course.wash,x,z);
+      if (!Number.isFinite(y)) continue;
+      const dx=(.06+.29*pulse)*Math.cos(i*1.45), dz=(.045+.11*pulse)*Math.sin(i*1.45);
+      const dy=leanX*dx+leanZ*dz, h=y+.029+.009*Math.sin(t*6+2*i);
+      const d=.038*pulse;
+      quad([x-dx,h-dy,z-dz],[x-.04,h+.012,z+d],[x+dx,h+dy,z+dz],[x+.04,h,z-d],
+        shade(5.6+2.8*pulse));
+    }
+    let previous;
+    for(let i=0;i<=132;i++) {
+      const a=i*turn/132,s=Math.sin(a),c=Math.cos(a);
+      let low=10.26,high=13.68;
+      if (!Number.isFinite(bowlSurface(course.wash,s*low,c*low)) ||
+          Number.isFinite(bowlSurface(course.wash,s*high,c*high))) {previous=null;continue;}
+      for(let j=0;j<7;j++) {
+        const r=(low+high)/2;
+        if (Number.isFinite(bowlSurface(course.wash,s*r,c*r))) low=r;
+        else high=r;
+      }
+      const y=bowlSurface(course.wash,s*low,c*low)+.032;
+      const w=.06+.09*(1+Math.cos(23*a+t*3.7));
+      const edge=point(a,low,y), inside=point(a,low-w,y-w*(leanX*s+leanZ*c));
+      if (previous) quad(previous.edge,edge,inside,previous.inside,shade(6.8+.92*Math.sin(31*a+t*4)));
+      previous={edge,inside};
+    }
   }
   // Lace on the advancing front. Each fleck runs with the water rather
   // than staying attached to a particular stone.

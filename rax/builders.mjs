@@ -219,7 +219,7 @@ export class Builders {
     this.broadcast(room);
   }
   // Put a copy of a remembered $code in front of the player, no Aesel needed.
-  async restore(client, room, owner, seat, code, rid = undefined, pose = null, fades = 0) {
+  async restore(client, room, owner, seat, code, rid = undefined, pose = null, fades = 0, bowlBuild = false) {
     try {
       let entry = this.store.historyEntry(room, code), fetched = false;
       if (!entry) {
@@ -240,7 +240,7 @@ export class Builders {
       const yaw = (player.yaw * Math.PI) / 180;
       const job = {
         id: randomUUID(), objectId: randomUUID(), owner, room, prompt: `$${code}`, baseVersion: -1, fades,
-        item: wearable || entry.item, effect: entry.effect,
+        bowlBuild, item: bowlBuild ? null : wearable || entry.item, effect: bowlBuild ? null : entry.effect,
         x: Math.round(player.x + Math.sin(yaw) * 4), z: Math.round(player.z + Math.cos(yaw) * 4),
       };
       // (An item called in from elsewhere is fitted to the hand, as a typed one is.)
@@ -479,7 +479,7 @@ export class Builders {
   // stays its maker's; the new version is signed and published by the keeper.
   // (`player`/`member`: the asker's body and sign-in when they stand in a room
   // another host keeps, server.mjs builds for it over the link.)
-  request(client, room, owner, seat, input, { guest = false, keeper = false, player: pose = null, member = null, fades = 0, bay = null } = {}) {
+  request(client, room, owner, seat, input, { guest = false, keeper = false, player: pose = null, member = null, fades = 0, bay = null, bowlBuild = false } = {}) {
     const requestId = randomUUID(), startedAt = Date.now(), rid = Builders.rid(input);
     try {
       if (!owner) throw Error('Identity is not ready');
@@ -529,7 +529,7 @@ export class Builders {
       // An object keeps its kind; one built before typed items existed takes
       // the kind its first prompt names, from this version on.
       const named = existing ? existing.first : prompt;
-      const item = existing?.item || (!existing && ITEM_KINDS.includes(input.item) ? input.item : itemOf(named));
+      const item = bowlBuild ? null : existing?.item || (!existing && ITEM_KINDS.includes(input.item) ? input.item : itemOf(named));
       // What an item does beyond its kind: explosives go off.
       const effect = existing?.item
         ? existing.effect
@@ -558,7 +558,7 @@ export class Builders {
         objectId: existing?.id || randomUUID(),
         owner: existing?.owner || owner,
         asker: owner,
-        room,
+        room, bowlBuild,
         fades, // ✨ a conjuring: how long it stands (ms; 0: it stays)
         prompt,
         item,

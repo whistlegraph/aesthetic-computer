@@ -8,6 +8,7 @@
 // (world.mjs roofBoxes), where each thing lies (object-store.mjs) and what is
 // drawn (view.mjs buildArena).
 import { TOWER_TRAMPOLINE } from './trampoline.mjs';
+import { inCut } from './cuts.mjs';
 import { panelAxes } from './panel.mjs';
 import { flagstones } from './flagstones.mjs';
 import { RIM_SCALE } from './bowl-surface.mjs';
@@ -154,9 +155,9 @@ export function railStop(before, next, feet, radius) {
 }
 
 // Drawn with a model's own `quad` and `tri` (paint.mjs): the deck in the rim's
-// stone, brackets under it, the rail in the coping's chrome, a lit drum a pad.
+// stone, brackets under it, the glass edges and a lit drum per pad.
 const PAD_INKS = [0xffe066, 0x65f8f9, 0xff7a1a, 0xff78c8, 0x8ef07a];
-export function drawWalk({ quad, tri }, { stone, deck, metal, tint, handrail = true }) {
+export function drawWalk({ quad, tri }, { stone, deck, tint }) {
   const { inner, outer, y, thick } = WALK, sides = BOWL_SIDES, low = y - thick;
   // Continue the coping at the same pixel pitch across the deck.
   const paved = corners => ({ texture: deck, uv: corners.map(([x, , z]) => [x*RIM_SCALE/1.7, z*RIM_SCALE/1.7]) });
@@ -169,7 +170,7 @@ export function drawWalk({ quad, tri }, { stone, deck, metal, tint, handrail = t
     quad([ox0, low, oz0], [ox1, low, oz1], [ox1, y, oz1], [ox0, y, oz0], tint(0x827e77, lit), { texture: stone, uv: [[k / 3, 0], [(k + 1) / 3, 0], [(k + 1) / 3, .07], [k / 3, .07]] });
     if (k % 4 === 0) tri([ix0, low, iz0], [ox0 * .985, low, oz0 * .985], [ix0, low - 1.3, iz0], tint(0x5d5a56, lit));
   }
-  if (handrail) drawHandrail(quad, metal, tint);
+  drawPanelEdges(quad);
   PADS.forEach((p, n) => {
     const ink = PAD_INKS[n % PAD_INKS.length], facets = 12, R = PAD.half + .07, lip = p.y + .004;
     const ring = (k, radius) => [p.x + Math.sin(k * TURN / facets) * radius, p.z + Math.cos(k * TURN / facets) * radius];
@@ -182,69 +183,84 @@ export function drawWalk({ quad, tri }, { stone, deck, metal, tint, handrail = t
   });
 }
 
-// Keep the section at a joint identical for both adjacent spans. A single
-// upright sheet disappears from above, even when the lens can resolve it.
-const SPANS = 64;
-function drawHandrail(quad, metal, tint, joints) {
-  const {y,railAt,rail} = WALK;
-  const top = y + rail - .035;
-  const knots = Array.from({length:SPANS}, (_,k) => {
-    const a = k*TURN/SPANS, x = Math.sin(a), z = Math.cos(a);
-    const cx = railAt*x, cz = railAt*z, points = [];
-    if (joints) joints.push({x:cx,z:cz,points});
-    const point = (height,half,r,h,t=0) => {
-      const dx = r*x+t*z, dz = r*z-t*x;
-      const xyz = [cx+half*dx,height+half*h,cz+half*dz];
-      if (joints) points.push({xyz,height,half,dx,dy:h,dz});
-      return xyz;
-    };
-    const bar = (h,w) => [point(h,w,-1,1),point(h,w,1,1),point(h,w,1,-1),point(h,w,-1,-1)];
-    const post = h => [point(h,.035,-1,0,-1),point(h,.035,-1,0,1),point(h,.035,1,0,1),point(h,.035,1,0,-1)];
-    return {cap:bar(top,.035),mid:bar(y+.525,.025),foot:post(y),head:post(top)};
-  });
-  const wear = {texture:metal,uv:[[0,0],[.5,0],[.5,.2],[0,.2]]};
-  const tube = (from,to,shades) => {
-    for (let side=0;side<4;side++) {
-      const next = (side+1)%4;
-      quad(from[side],to[side],to[next],from[next],tint(0xd9ebff,shades[side]),wear);
+// The inner face of each frameless pane follows the collision circle.
+// A low gap lets a breaking sheet of water cross the walk.
+const spanCount=48, top=WALK.y+WALK.rail, bottom=WALK.y+.18;
+const radius=WALK.railAt*Math.cos(Math.PI/spanCount);
+const halfPane=WALK.railAt*Math.sin(Math.PI/spanCount)-.014;
+const panels=Array.from({length:spanCount},(_,k)=>{
+  const a=(k+.5)*TURN/spanCount, x=Math.sin(a),z=Math.cos(a);
+  return {x,z,point:(u,h,d=0)=>[x*(radius+d)+z*u,h,z*(radius+d)-x*u]};
+});
+function drawPanelEdges(quad) {
+  const w=halfPane;
+  for (const {point:p} of panels) {
+    // Polished end faces and bevels. The only supports are two short
+    // glass feet, leaving an uninterrupted view through each pane.
+    quad(p(-w,top,-.021),p(w,top,-.021),p(w,top,.021),p(-w,top,.021),0xc1fff5);
+    quad(p(-w,top,-.021),p(-w,top-.019,-.021),p(w,top-.019,-.021),p(w,top,-.021),0x89dcd5);
+    quad(p(-w,bottom,-.021),p(w,bottom,-.021),p(w,bottom,.021),p(-w,bottom,.021),0x276b77);
+    for (const s of [-1,1]) {
+      const a=s*w, b=s*(w-.018), f=s*(w-.14);
+      quad(p(a,top,-.021),p(b,top,-.021),p(b,bottom,-.021),p(a,bottom,-.021),
+        [0xebffff,0x97dcd9,0x22616b,0x59b7b4]);
+      quad(p(a,top,-.021),p(a,top,.021),p(a,bottom,.021),p(a,bottom,-.021),0x508d97);
+      quad(p(f-.032,bottom),p(f+.032,bottom),p(f+.032,WALK.y),p(f-.032,WALK.y),0x65a8b7);
     }
-  };
-  for (let k=0;k<SPANS;k++) {
-    const a = knots[k], b = knots[(k+1)%SPANS];
-    tube(a.cap,b.cap,[.88,.42,.24,.32]);
-    tube(a.mid,b.mid,[.7,.38,.2,.28]);
-    tube(a.foot,a.head,[.48,.68,.41,.58]);
   }
 }
 
-// Grow the whole section before projection. Changing triangles individually
-// tears the silhouette along their shared diagonal. Keep the two bars
-// separate even where the projected gap itself is smaller than a pixel.
-export function handrailMesh(model, metal, tint) {
-  const joints = [], corners = [];
-  const mesh = model(({quad})=>drawHandrail((a,b,c,d,ink,wear)=>{
-    corners.push(a,b,c,a,c,d); // paint.mjs splits a quad on a–c.
-    quad(a,b,c,d,ink,wear);
-  },metal,tint,joints));
-  return (eye,forward,pixel) => {
-    for (const j of joints) {
-      const depth = (j.x-eye.x)*forward[0]+(WALK.y+.5-eye.y)*forward[1]+(j.z-eye.z)*forward[2];
-      const radius = Math.min(.16,depth*pixel*.5);
-      for (const p of j.points) {
-        const w = Math.max(p.half,radius);
-        p.xyz[0] = j.x + p.dx*w;
-        p.xyz[1] = p.height + p.dy*w;
-        p.xyz[2] = j.z + p.dz*w;
+const unit=n=>Math.max(0,Math.min(1,n));
+// Project the reflected sky, moving waterline, highlights and nearby
+// silhouettes per eye. All lenses use the renderer's 1/8 opacity steps.
+export function glassPanels(model,eye,up,sun,horizon,zenith,subjects=[],cuts) {
+  const marks=[];
+  const mesh=model(({quad})=>{
+    const pane=(opacity,...face)=>{marks.push(2+2*opacity);quad(...face);};
+    for (const {x,z,point:p} of panels) {
+      if (inCut(cuts,radius*x,(top+bottom)/2,radius*z)) continue;
+      const inside=radius-eye.x*x-eye.z*z, side=eye.x*z-eye.z*x;
+      const cos=Math.abs(inside)/Math.max(.01,Math.hypot(inside,side,eye.y-(bottom+top)/2));
+      const opacity=2+Math.round(4*(1-cos)**3);
+      const colour=(u,h)=>{
+        const a=u-side,b=h-eye.y, inv=1/Math.max(.001,Math.hypot(a,b,inside));
+        // Reflect the ray across this panel's normal.
+        const rx=(a*z-inside*x)*inv,ry=b*inv,rz=(-a*x-inside*z)*inv;
+        const high=rx*up[0]+ry*up[1]+rz*up[2];
+        const water=unit(.5-11*high),sky=unit(2.6*high);
+        const dot=sun ? unit(rx*sun.x+ry*sun.y+rz*sun.z) : 0;
+        const glint=dot**38*.45+dot**260;
+        const line=.32*Math.exp(-Math.abs(high)*43);
+        const channel=(i,sea,glass)=>Math.round(255*unit(.8*((1-water)*(horizon[i]*(1-sky)+zenith[i]*sky)+water*sea)+glass+glint+line));
+        return channel(0,.03,.015)<<16 | channel(1,.31,.12)<<8 | channel(2,.43,.15);
+      };
+      const w=halfPane, mid=(top+bottom)/2;
+      for (const [lo,hi] of [[bottom,mid],[mid,top]])
+        pane(opacity,p(-w,lo),p(w,lo),p(w,hi),p(-w,hi),
+          [colour(-w,lo),colour(w,lo),colour(w,hi),colour(-w,hi)]);
+      const d=inside>0 ? -.006 : .006;
+      // The projected width and height shrink with the virtual image's
+      // distance behind the pane. Clip the silhouette at both seams.
+      for (const o of subjects) {
+        const gap=radius-o.x*x-o.z*z;
+        if (gap*inside<=0) continue;
+        const k=inside/(inside+gap), u=side+(o.x*z-o.z*x-side)*k;
+        const left=Math.max(-w,u-o.width*k/2),right=Math.min(w,u+o.width*k/2);
+        if (left>=right) continue;
+        const lo=Math.max(bottom,eye.y+(o.y-eye.y)*k), hi=Math.min(top,eye.y+(o.y+o.height-eye.y)*k);
+        if (lo<hi) pane(3,p(left,lo,d),p(right,lo,d),p(right,hi,d),p(left,hi,d),o.ink);
+      }
+      // Thin oblique highlights travel as the eye passes each joint.
+      const shift=.58*Math.sin(Math.atan2(side,inside)*2.4+x*3);
+      for(const [u,width] of [[shift-.23,.13],[shift-.038,.034]]) {
+        pane(1,p(u,bottom,2*d),p(u+width,bottom,2*d),p(u+width+.34,top,2*d),p(u+.34,top,2*d),
+          [0x8bc8e0,0x75c0ce,0xffffff,0xf2fffa]);
       }
     }
-    for (let i=0;i<corners.length;i++) {
-      const p = corners[i];
-      mesh[i*6] = p[0];
-      mesh[i*6+1] = p[1];
-      mesh[i*6+2] = p[2];
-    }
-    return mesh;
-  };
+  });
+  for (let i=0;i<marks.length;i++)
+    for(let j=i*36+3;j<(i+1)*36;j+=6) mesh[j]+=marks[i];
+  return mesh;
 }
 
 // Receive the inner triangles used by bankGlass. Select by centre so a

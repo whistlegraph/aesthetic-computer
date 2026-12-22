@@ -66,6 +66,7 @@ import { kioskPlan } from './kiosks-plan.mjs';
 import { isArena, LEDGES } from './bop.mjs';
 import { handleColors } from './handle-style.mjs';
 import { BowlPaintStore } from './bowl-paint-store.mjs';
+import { BowlHistory } from './bowl-history.mjs';
 import { pageTiles } from './bowl-stream.mjs';
 // 📦 The most a snapshot may be and still go down the datagram lane whole (2026-12-14: 964 bytes in a quiet room).
 const SNAPSHOT_DATAGRAM = 1150;
@@ -831,6 +832,8 @@ export function createRaxServer({
   }
   const paintWall = noPaintRoom(stateDir,(ws,text)=>sendText(ws,text,'no-paint'));
   const paintStore = new BowlPaintStore(stateDir), platformStore = new BowlPaintStore(stateDir,true);
+  const paintHistory = new BowlHistory(stateDir);
+  let clearingPaint = false, lastClear;
   // ⏳ (What the paint stores hold the thread for is named too, for `held`: a checkpoint's snapshot writes every tile out again,
   // and runs after a turn of the loop, on nobody's record.)
   for (const store of [paintStore, platformStore]) for (const work of ['snapshot', 'page', 'preview']) {
@@ -883,6 +886,24 @@ export function createRaxServer({
       send(ws, {type:'tower-station', towerStation:savedStation()});
       sendSnapshot(ws, room);
     }
+  }
+  async function clearBowlPaint() {
+    const map = paintStore.map, tiles = map.tiles.size, at = Date.now();
+    if (tiles) {
+      await paintHistory.preserve(paintStore,at);
+      void Promise.resolve(ballVoice.get('clean')).catch(() => {});
+    }
+    // Take the frame and replace the live pixels in the same turn. Any
+    // subsequent spray belongs to the new surface, including during the wipe.
+    const before = tiles && paintHistory.capture(map,'before',at);
+    const room = rooms.get(STAGE);
+    if (room?.match.bowlPaint === map) room.match.cleanBowl();
+    else map.clear();
+    if (tiles) lastClear = {epoch:map.epoch, at:Date.now()};
+    const saved = paintStore.save();
+    const after = tiles && paintHistory.capture(map,'clear',at+1);
+    await Promise.all([saved,before,after]);
+    return {room:STAGE,mode:bowlMode(),cleared:tiles,remaining:map.tiles.size};
   }
   // 📋 Who came before the scores were kept, once: the handles the geography holds and everyone the walks still index.
   void loaded.then(() => {
@@ -1084,7 +1105,9 @@ export function createRaxServer({
     const flat = ws.flatPaint && map === paintStore.map;
     let cursor = cursors.get(map);
     if (!cursor || cursor.epoch !== map.epoch) {
-      cursor = { tiles: new Map(), revision: -1, restored: 0, scan: null, reset: true, epoch: map.epoch };
+      const clearAt = cursor && map === paintStore.map && lastClear?.epoch === map.epoch &&
+        Date.now()-lastClear.at < 2800 ? lastClear.at : undefined;
+      cursor = { tiles: new Map(), revision: -1, restored: 0, scan: null, reset: true, epoch: map.epoch, clearAt };
       cursors.set(map, cursor);
       // Let a page-aware client start with a whole preview. Don't flash a
       // handful of full-resolution tiles while its first frame is loading.
@@ -1144,6 +1167,7 @@ export function createRaxServer({
     const offer = cursor.reset && cursor.snapshot && ws.paintPages ? paintStore.offer() : undefined;
     send(ws, { type: map.square ? 'platform-paint' : 'bowl-paint', reset: cursor.reset,
       surface: ws.paintPages && !map.square || undefined,
+      clearAt: cursor.reset ? cursor.clearAt : undefined,
       snapshot: cursor.reset ? cursor.snapshot : undefined,
       ...offer, wash, ack, tiles: rows });
     cursor.reset = false;
@@ -1574,14 +1598,35 @@ export function createRaxServer({
       return;
     }
     // Use the same keeper credentials and native-only writes as /cut.
-    if (path === '/raxbowl/mode' && (req.method === 'GET' || req.method === 'POST')) {
+    const modePath = path === '/raxbowl/mode', clearPath = path === '/raxbowl/clear-paint';
+    const historyPath = /^\/raxbowl\/history(?:\/([\w.-]+))?$/.exec(path);
+    if ((modePath && (req.method === 'GET' || req.method === 'POST')) ||
+        (clearPath && req.method === 'POST') || (historyPath && req.method === 'GET')) {
       const say = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
       await ready;
-      if (req.method === 'POST') {
+      if (req.method === 'POST' || historyPath) {
         const token = /^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1];
         const account = !req.headers.origin && token ? await verifyOnce(token).catch(() => null) : null;
-        if (!keeper || handleOf(account)?.toLowerCase() !== keeper) return say(403, {error:'Only the keeper can change Raxbowl'});
-        const mode = (await jsonBody(req))?.mode;
+        if (!keeper || handleOf(account)?.toLowerCase() !== keeper) return say(403, {error:'Keeper access required'});
+        if (historyPath) {
+          await paintHistory.pending;
+          if (!historyPath[1]) return say(200,{room:STAGE,frames:await paintHistory.list()});
+          const bytes = await paintHistory.read(historyPath[1])?.catch(() => null);
+          if (!bytes) return say(404,{error:'No such frame'});
+          return res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'no-store'}).end(bytes);
+        }
+        const request = await jsonBody(req);
+        if (clearPath) {
+          if (request?.action !== 'clear-paint') return say(400,{error:'Expected clear-paint'});
+          if (clearingPaint) return say(409,{error:'Already clearing paint'});
+          clearingPaint = true;
+          try { return say(200,await clearBowlPaint()); }
+          catch (error) {
+            console.warn('[rax] clear paint:',error.message);
+            return say(503,{error:'Could not finish saving the painting'});
+          } finally { clearingPaint = false; }
+        }
+        const mode = request?.mode;
         if (mode !== FOCUSED_BOWL && mode !== 'open') return say(400, {error:'Choose focused-bowl or open'});
         try { await setBowlMode(mode); }
         catch { return say(503, {error:'Could not change Raxbowl'}); }
@@ -2381,7 +2426,7 @@ const trialMessages = new Set([
   'identity','account','account-none','handle-check','pair','arrive','take-body','guest-play','seat-active',
   'input','movement-open','movement-answer','movement-backup','race-bind','ping','reticle','pad','device',
   'frame-pace','wire-pace','stall','diagnostic','shapes-kept','shapes-lost','scores',
-  'bowl-resume','bowl-restored','bowl-wash-ready','linger','obby-open','gib-t',
+  'bowl-resume','bowl-restored','bowl-wash-ready','linger','obby-open','gib-t','rc-control',
   // 📏 Counting, not play: the walk log's audience row and the labelled-link milestones (entry-counts.mjs). Left off
   // this list, a guest's open, first input and first jump were dropped here before their handlers below (2026-12-19).
   'audience','entry-milestone',
@@ -2392,7 +2437,7 @@ const screenHandle = new Map([
   ['no-paint-press','paint'], ['tower-station','radio'], ['piano-voice','piano'],
 ]);
 const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(),'wings-take','torch-take',
-  'buy-pop','prompt','paint','restore','say','take-drone','drone-training']);
+  'buy-pop','prompt','screen','kidlisp-mod','paint','restore','say','take-drone','drone-training']);
   const sendText = (ws, text, type) => {
     if (ws.readyState !== WebSocket.OPEN) return;
     if (ws.bufferedAmount > 256 * 1024) {
@@ -3501,6 +3546,13 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         }
         return;
       }
+      if (data?.type==='rc-control') {
+        if (!fast && key===STAGE && data.in===key && data.epoch===(ws.movementEpoch??0) &&
+            member.ready && member.seat>=0 && room.clients.get(ws)===member.seat && !watching && !waiting &&
+            room.match.remoteControl(member.seat,data.action,data.id,data.bowlTurn))
+          member.lastControlAt=Date.now();
+        return;
+      }
       if (data?.type === 'input' && (data.epoch !== undefined || room.match.competitive) && data.epoch !== ws.movementEpoch) return;
       if (data?.type === 'input' && room.match.competitive &&
           (data.in !== key || !member.ready || room.clients.get(ws) !== member.seat)) return;
@@ -4177,7 +4229,8 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
           .catch((e) => send(ws, { type: 'elevator-result', error: e.message.toLowerCase() }));
         return;
       }
-      // 🚧 Nothing is built in the origin for now (2026-11-29, @jeffrey: "we should also disable building in origin right now"): a build, a removal, a wall's KidLisp, a screen, paint or chalk asked for there is refused, for everyone, the keeper too, with a line that says so. Turn it on again with RAX_ORIGIN_BUILD=1.
+      // Practice accepts KidLisp screens and creations. Paid changes, room cleanup,
+      // paint and carryable gear keep their separate permissions.
       // 🤖 The lab (world.mjs LAB, BOTS.md): its builders build on its bays, standing in it, and what they build stays. A new build goes to
       // the bay they aimed at (the page says which, or the one nearest them); a change to one of their bay builds, or taking it out, is theirs too.
       if (member.seat >= 0 && ['prompt', 'restore', 'screen', 'kidlisp-mod', 'wall-res', 'paint'].includes(data?.type) &&
@@ -4191,7 +4244,13 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       const labWork = key === HOME_ROOM && labBuilder(member.handle) && inLab(labPose) && (
         (data?.type === 'prompt' && (!labTarget || (labTarget.y ?? 0) < -1)) || (data?.type === 'remove' && labTarget && (labTarget.y ?? 0) < -1 && labTarget.owner === owner));
       const labBay = labWork && data?.type === 'prompt' && !labTarget ? (Number.isInteger(data.bay) && LAB_BAYS[data.bay]) || bayAt(labPose.x, labPose.z, 99) : null;
-      if ((key === GIB_ROOM || (key === HOME_ROOM && !labWork && process.env.RAX_ORIGIN_BUILD !== '1')) && ['prompt', 'clear-room', 'remove', 'wall-res', 'kidlisp-mod', 'screen', 'paint', 'restore', 'chalk-clear', 'chalk-dust'].includes(data?.type)) {
+      const bowlWork = BARE_STAGE && key === STAGE && !room.match.bowlScheme && !room.match.competitive &&
+        process.env.RAX_ORIGIN_BUILD !== '0' && labPose?.alive && labPose.y >= 0 && !labPose.seaTicks &&
+        labPose.remote == null && !labPose.pole && data?.bay == null &&
+        (data?.type === 'screen' || (data?.type === 'kidlisp-mod' && typeof data.code==='string') ||
+          (data?.type === 'prompt' && !data.item && !data.chalk && (!labTarget || labTarget.bowlBuild)) ||
+          data?.type === 'restore');
+      if ((key === GIB_ROOM || (key === HOME_ROOM && !labWork && !bowlWork && process.env.RAX_ORIGIN_BUILD !== '1')) && ['prompt', 'clear-room', 'remove', 'wall-res', 'kidlisp-mod', 'screen', 'paint', 'restore', 'chalk-clear', 'chalk-dust'].includes(data?.type)) {
         send(ws, { type: 'build-result', rid: Builders.rid(data) || undefined, error: key === GIB_ROOM ? 'No building in the Gib Shop' : 'building is off in the origin for now' });
         if (data.type === 'paint') builders.broadcast(key);
         return;
@@ -4265,7 +4324,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         for (const c of data.commands) if (c && c.chalk) c.chalk = null;
       if (data?.type === 'prompt') {
         if (member.seat >= 0) {
-          const accepted = builders.request(ws, key, owner, member.seat, data, { guest: !member.token, keeper: keeping, fades: keeping ? 0 : fades, bay: labBay || null });
+          const accepted = builders.request(ws, key, owner, member.seat, data, { guest: !member.token, keeper: keeping, fades: keeping ? 0 : fades, bay: labBay || null, bowlBuild:bowlWork });
           void refreshBraincells(ws, member);
           if (accepted) for (const ms of [20000, 90000, 180000]) {
             const timer = setTimeout(() => {
@@ -4394,10 +4453,18 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         }
       }
       // Where a screen asked for at (x, z) stands: in the room, and never on the car, in its shaft or across its door.
-      const screenAt = (d) => ({
+      const screenAt = (d) => {
+        if (bowlWork) {
+          const yaw=Number.isFinite(d.yaw) ? d.yaw : labPose.yaw, a=yaw*Math.PI/180;
+          const x=labPose.x+3.5*Math.sin(a), z=labPose.z+3.5*Math.cos(a);
+          const r=Math.hypot(x,z), k=clamp(r,2.4,12.8)/(r||1);
+          return {x:x*k,z:r ? z*k : 2.4,yaw};
+        }
+        return {
         ...((x, z) => (hasCar(key) ? clearOfCar(x, z) : { x, z }))(clamp(Number(d.x) || 0, -halfOf(key) + 1, halfOf(key) - 1), clamp(Number(d.z) || 0, -halfOf(key) + 1, halfOf(key) - 1)),
         yaw: Number(d.yaw) || 0,
-      });
+        };
+      };
       // Sharper or chunkier: change a screen's pixel grid; no Aesel needed.
       if (data?.type === 'wall-res' && member.seat >= 0 && ['north', 'west'].includes(data.face) && [-1, 1].includes(data.dir))
         void store.stepWallRes(key, data.face, data.dir).then(() => builders.broadcast(key));
@@ -4420,7 +4487,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       if (data?.type === 'paint' && member.seat >= 0 && Number.isInteger(data.i) && Number.isInteger(data.j) && data.i >= 0 && data.i < 18 && data.j >= 0 && data.j < 18)
         void store.paintTile(key, data.i, data.j, data.c, fades).then(() => builders.broadcast(key));
       if (data?.type === 'restore' && member.seat >= 0 && typeof data.code === 'string' && /^[A-Za-z0-9]{2,16}$/.test(data.code))
-        void builders.restore(ws, key, owner, member.seat, data.code, Builders.rid(data) || undefined, null, fades);
+        void builders.restore(ws, key, owner, member.seat, data.code, Builders.rid(data) || undefined, null, fades, bowlWork);
       if (data?.type === 'seat-active') {
         if (!waiting && !watching) member.lastControlAt = Date.now();
         if (member.seat >= 0) member.lastSeatInputAt = Date.now();
@@ -4938,8 +5005,10 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         for (const m of room.sessions.values())
           if (m.walk) { if (m.walk.until < Date.now()) m.walk = null; else m.walk.ask(); }
         if (room.match.tick % 3 === 0) flushChalk(room);
-        if (room.match.bowlPaint && room.match.tick % (3*HZ) === 0)
+        if (room.match.bowlPaint && room.match.tick % (3*HZ) === 0) {
           void Promise.all([paintStore.save(),platformStore.save()]).catch(e=>console.warn('[rax] bowl paint checkpoint:',e.message));
+          if (!clearingPaint) void paintHistory.capture(paintStore.map).catch(e=>console.warn('[rax] bowl history:',e.message));
+        }
         // Every tick (60 Hz): smaller gaps to interpolate across.
         if (key === STAGE || key === JUNGLE_ROOM) { // 🎥 (so a camera in one knows of bodies in the other: trail-cam.mjs)
           const bodies = rooms.get(key === STAGE ? JUNGLE_ROOM : STAGE)?.match.seats.filter((s) => s?.player.alive).length || 0;
@@ -5173,7 +5242,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       for (const timer of departures.values()) clearTimeout(timer);
       departures.clear();
       await new Promise((resolve) => builderWss.close(resolve));
-      await Promise.all([paintStore.save(),platformStore.save(),paintWall.flush()]);
+      await Promise.all([paintStore.save(),platformStore.save(),paintWall.flush(),paintHistory.pending]);
       await store.queue;
       await geography.queue;
       await tower.queue;

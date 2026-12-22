@@ -5,7 +5,7 @@ import { HZ, SCHEME_LEAD } from './world.mjs';
 import { callMelody } from './trick-calls.mjs';
 
 // A rising A major arpeggio, with a little skip on “has the ball”.
-const notes = { ready: [57], set: [61], go: [64], goal: [69], reset: [57] };
+const notes = { clean: [69, 76], ready: [57], set: [61], go: [64], goal: [69], reset: [57] };
 const melodyFor = key => notes[key] || callMelody(key) || (key.startsWith('bop') ? [61, 64, 69] :
   key.startsWith('has-') ? [64, 66, 61, 64] : [64, 69]);
 

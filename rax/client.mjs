@@ -157,7 +157,8 @@ import { tapeDots, tapePlan, wristPiece, wristPointer, wristApps, wristRadioRows
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { contactLevelAt, feetWet } from './water-motion.mjs';
-import { surfAt, waterSurface, voyage } from './bowl-ship.mjs';
+import { surfAt, waterSurface, deckWaterLevel, voyage } from './bowl-ship.mjs';
+import { nearbyRemote, unpackCar, driveCar } from './rc-cars.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { JUNGLE_ROOM, JUNGLE_DOOR, inDoor, inHole } from './jungle.mjs'; // 🌴 the mission behind the door in the bowl's wall
 import { FUNGUS_ROOM, inFungusDoor } from './fungus-room.mjs'; // ✏️ Fungushead's room, out of the drawing
@@ -389,6 +390,10 @@ function leave() {
 // Escape backs out of a world screen first. Keep the return flight
 // inside Rax even if the same press also releases pointer lock.
 function leaveScreen() {
+  if (player?.rcDrive || performance.now()<rcEscUntil) {
+    if (player?.rcDrive) pressRemote('back');
+    return true;
+  }
   if (!dock) return false;
   if (dock.way > 0) {
     pointScreen('lift');
@@ -1516,6 +1521,23 @@ function chooseThird(value) {
   third = value;
 }
 let bowlPaint = null, platformPaint = null, bowlTransfer = null;
+let paintClear = null;
+function showPaintClear(at,socket) {
+  paintClear = null;
+  if (!Number.isFinite(at) || document.hidden || room !== STAGE || replay) return;
+  const age = Math.max(0,roomUTC()-at);
+  if (age >= 2800) return;
+  const cue = paintClear = {start:performance.now()-age,old:!reducedMotion.matches && bowlPaint};
+  if (!sfx.ready || secondPlayer || !listeningToWorld()) return;
+  const clip = loadCall('clean');
+  Promise.race([clip.ready,clip.decoding]).then(()=>{
+    const buffer = clip.buffer || clip.decoded;
+    if (!buffer || socket!==ws || cue!==paintClear || room!==STAGE || performance.now()-cue.start>1700 ||
+        replay || secondPlayer || document.hidden || !listeningToWorld() || !sfx.masterVolume?.gain.value ||
+        voxLine || updateVoice || sfx.scheduledSpeech.size) return;
+    sfx.speech(buffer,null,{spatial:false,volume:.38});
+  });
+}
 let chalkStrokes = [[], []],
   chalkVersion = 0,
   chalkLocal = [], chalkPointer = null, chalkEdges = [],
@@ -1802,6 +1824,59 @@ const ridingBoard = () => seat >= 0 && !!player?.alive && !!player.monowheel;
 const dropsBoard = () => dropQueued && ridingBoard() && !holding() && !wearing();
 // 🎯 The sights are up: the right button, Z, or the left trigger.
 const sightsUp = () => aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !ltCancelled);
+// The handset is held separately from the parked vehicle rack. The room
+// locates it again before granting a claim. Movement never carries ownership.
+let rcEscUntil=0, lastFleet, fleet;
+function rcCars() {
+  if (!focusedBowl() || !snapshot?.rc) return null;
+  if (snapshot.rc!==lastFleet) {
+    lastFleet=snapshot.rc;
+    fleet=snapshot.rc.cars.map(unpackCar);
+  }
+  return fleet;
+}
+function rcReady() {
+  return focusedBowl() && seat>=0 && player?.alive && !typing() && !dock && !replay &&
+    !wristControls() && !radial.open && !chalkMode && !down && !holding() && !player.pole;
+}
+function reachRemote() {
+  const cars=rcCars();
+  if (cars && player?.remote==null && rcReady())
+    return nearbyRemote(cars,player,voyage(roomUTC()/1000,true));
+}
+function pressRemote(action) {
+  if (!rcReady() || !rcCars()) return false;
+  const id=player.remote ?? reachRemote()?.id;
+  if (id==null) return false;
+  if (player.remote==null) action='take';
+  if (action==='drive' && player.rcDrive) return true;
+  if (action==='back') {
+    rcEscUntil=performance.now()+320;
+    releaseInput();
+    sfx.ringBack();
+  }
+  if (action==='take' || action==='drop') sfx.ringPick(id%4);
+  if (action==='drive') { sfx.catchRim(); tapWalk=null; }
+  send({type:'rc-control',in:room,epoch:movementEpoch,bowlTurn:liveBowl().bowlTurn,action,id});
+  return true;
+}
+// Only predict the driver's chassis. Opponents, gate results and times are
+// always taken from the room. Each correction starts at the car's own ack.
+function raceView(frame,course) {
+  if (!frame?.rc || !course?.wash?.pool) return null;
+  const cars=frame.rc.cars.map(unpackCar);
+  const id=frame===snapshot ? player?.remote : frame.players?.[seat]?.remote;
+  const mine=id==null ? null : cars[id];
+  const driving=!!(mine && mine.owner===seat && (frame===snapshot ? player?.rcDrive : frame.players?.[seat]?.rcDrive));
+  if (driving && frame===snapshot) {
+    let steps=0;
+    for (const c of pending) if (c.rcDrive && c.seq>frame.acks[seat]) {
+      driveCar(mine,c,course);
+      if (++steps>=12) break;
+    }
+  }
+  return {cars,mine,driving,record:frame.rc.record,tick:frame.tick};
+}
 function vehicleAction() {
   if (focusedBowl() || seat < 0 || !player?.alive || player.balloon || snapshot?.duel?.holders.includes(seat)) return null;
   if (player.monowheel?.skates) return 'take off skates';
@@ -2297,7 +2372,7 @@ function visibleScreens(blocks) {
         screenInstances.set(key, instance);
       }
       const at = id === 'lobby' || aloft(id) || id === BASEMENT ? clearOfCar(s.x, s.z) : s;
-      Object.assign(instance, { x: at.x + dx, y: dy, z: at.z + dz, yaw: s.yaw });
+      Object.assign(instance, { x: at.x + dx, y: dy+(s.y||0), z: at.z + dz, yaw: s.yaw });
       list.push(instance);
     }
   }
@@ -3045,7 +3120,7 @@ function spotOf(id) {
   if (far) return { x: (far.xMin + far.xMax) / 2, y: (far.yMin + far.yMax) / 2, z: (far.zMin + far.zMax) / 2 };
   return null;
 }
-const screenBox = (s) => { const wide = direction((s.yaw || 0) - 90), hx = Math.abs(wide.x) * 2 + 0.08, hz = Math.abs(wide.z) * 2 + 0.08; return { xMin: s.x - hx, xMax: s.x + hx, yMin: 0.4, yMax: 2.65, zMin: s.z - hz, zMax: s.z + hz }; };
+const screenBox = (s) => { const wide = direction((s.yaw || 0) - 90), hx = Math.abs(wide.x) * 2 + 0.08, hz = Math.abs(wide.z) * 2 + 0.08; return { xMin: s.x - hx, xMax: s.x + hx, yMin: (s.y||0)+.4, yMax: (s.y||0)+2.65, zMin: s.z - hz, zMax: s.z + hz }; };
 const wallFocus = (w) => ({ id: `wall:${w.code}`, wall: true, screen: true, code: w.code, source: w.source, colored: w.colored, size: `${w.width}x${w.height}`, version: 0, owner: null, geometry: { name: `$${w.code}` } });
 const screenFocus = (s) => ({ id: `screen:${s.id}`, wall: true, screen: true, code: s.code, version: 0, owner: null, geometry: { name: `$${s.code}` }, box: screenBox(s) });
 // 🧩 A piece on a world panel is a thing in the world like any other: aimed at from any distance, named, and entered (within reach the aim is also its mouse). A label marks an enterable panel.
@@ -3740,6 +3815,7 @@ if (query.has('debug'))
     holding: heldItem()?.id,
     seat,
     builds: builds.rows(),
+    rc: snapshot?.rc && {cars:rcCars(),remote:player?.remote,driving:!!player?.rcDrive,near:reachRemote()?.id},
     room, park, home, tower, ride, bowlMode: liveBowl()?.bowlMode, bowlScheme: liveBowl()?.bowlScheme, bowlTurn: liveBowl()?.bowlTurn || 0, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower, duel: snapshot?.duel,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
@@ -3841,7 +3917,7 @@ const agentSurface = createAgentSurface({
     const me = selfMember || members.find((m) => (seat >= 0 ? m.seat === seat : false)) || null;
     const named = (m) => (m?.handle ? `@${m.handle}` : m?.name || 'someone');
     return {
-      room, lifecycle: { startAt: worldCues.startAt, stopAt: worldCues.stopAt, updateAt: worldCues.updateAt, utc: roomUTC() }, voyage: platformSlab()?.ship && isBowl(room) ? voyage(roomUTC()/1000) : null, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : null, connected: !recovery.down && ws?.readyState === WebSocket.OPEN && !!snapshot && stale !== room,
+      room, lifecycle: { startAt: worldCues.startAt, stopAt: worldCues.stopAt, updateAt: worldCues.updateAt, utc: roomUTC() }, voyage: platformSlab()?.ship && isBowl(room) ? voyage(roomUTC()/1000,focusedBowl()) : null, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : null, connected: !recovery.down && ws?.readyState === WebSocket.OPEN && !!snapshot && stale !== room,
       seat, player, eye: seat < 0 ? freecam : null, yaw, pitch, balloons: snapshot?.balloons,
       officePatrol: snapshot?.officePatrol?.participants.includes(seat) ? snapshot.officePatrol : null,
       ...(snapshot?.flower && {flower:snapshot.flower, flowerParts:flowerTargets(snapshot.flower, snapshot.tick/HZ)}),
@@ -4923,6 +4999,7 @@ function connect(adopt = null) {
         if (data.reset) {
           bowlTransfer?.abort();
           bowlTransfer = new AbortController();
+          showPaintClear(data.clearAt, socket);
           bowlPaint = openBowl(bowlPaint, data.snapshot);
           const eye = player || entryView;
           if (eye) bowlPaint.focus = bowlFocus(eye, direction(eye.yaw, eye.pitch));
@@ -5875,7 +5952,7 @@ function submitPrompt(gesture = true) {
 // 🧱 Only a KidLisp wall of this room is changed as one. A standing screen, a piece on a panel and a thing in a room beside this one are marked `wall` as well (looked at, never removed), and used to take this ring for themselves: it offered a wall's changes, its [X] asked for a change to a wall that is not there, and no build was asked for at all. Aimed at one of those, the ring is for a new thing.
 const wallOf = (o) => (o?.wall && walls.some((w) => `wall:${w.code}` === o.id) ? o : null);
 function buildBodyReady() {
-  return heldKind() !== 'shoot' && standingBodyReady();
+  return heldKind() !== 'shoot' && player?.remote == null && !player?.pole && standingBodyReady();
 }
 function standingBodyReady() {
   return seat >= 0 && player?.alive && snapshot?.players?.[seat]?.alive !== false &&
@@ -5896,7 +5973,7 @@ function openRadial(wall = null) {
   canvas.focus();
   prompt.text = '';
   prompt.begin(target);
-  radial.begin(target);
+  radial.begin(target,room===STAGE && BARE_STAGE && !target,!builder);
   sfx.ringOpen();
 }
 function closeBuild() {
@@ -5905,6 +5982,16 @@ function closeBuild() {
   releaseInput();
 }
 function pickRadial(index) {
+  if (radial.bowl && (radial.offline || radial.category==='kidlisp')) {
+    const chosen=radial.items[index];
+    if (!chosen) return;
+    sfx.ringPick(index);
+    radial.close();
+    prompt.text=chosen.startsWith('$') ? chosen : '$';
+    prompt.cursor=prompt.text.length;
+    if (chosen.startsWith('$')) submitPrompt(false);
+    return;
+  }
   if (!radial.pick(index)) return;
   // Chalk category: erase, or step out of the ring to draw the shape.
   if (radial.chalk && radial.picks.length === 1) {
@@ -6182,6 +6269,8 @@ function playCaps() {
   const body = seat >= 0 && player?.alive;
   if (seat >= 0 && !body) return [];
   return playButtons({ body, skate: skating(), held: body && holding(), face: aimedDisplay(),
+    remote: player?.remote!=null ? (player.rcDrive?'driving':'held') : reachRemote() ? 'near' : null,
+    build: room===STAGE && BARE_STAGE && !liveBowl()?.bowlScheme && !holding() && buildBodyReady(),
     shot: heldKind() === 'shoot', ride: !!vehicleAction(),
     fencing: body && heldKind()==='saber' && (snapshot.duel.startedAt == null ? 'wait' : 'fight'),
     launcher: body && rocketFight(),
@@ -6971,6 +7060,12 @@ if (hosted || nativePane) window.addEventListener('keydown', e => {
 }, true);
 
 document.addEventListener('keydown', (e) => {
+  if (player?.rcDrive && !typing() && !e.metaKey && !e.ctrlKey &&
+      (['KeyB','Backspace','BrowserBack','GoBack'].includes(e.code) || e.key==='BrowserBack')) {
+    e.preventDefault();
+    if (!e.repeat) pressRemote('back');
+    return;
+  }
   const glassShortcut = view.toggleWorldGlass && e.code === 'KeyP' && e.shiftKey;
   if (!glassShortcut && titleControls() && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey && e.code !== 'Escape') {
     if (!steamSwitch.hidden && e.code === 'Tab') return;
@@ -7103,7 +7198,7 @@ document.addEventListener('keydown', (e) => {
     openSay();
     return;
   }
-  // 🧱 G is the build prompt (2026-11-29: it was Enter, which is chat in most of what is played beside this; INPUT.md): aimed at a thing of yours it changes that thing, else it asks for a new one. Not at the stage, where nothing is built.
+  // G writes a prompt. A short Y opens the same builder with the choice ring.
   if (e.code === 'KeyG' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 &&
     !prompt.open && !radial.open && !chalkMode && (!snapshot?.heads || (player && inLab(player)))) { // (🤖 in the lab a wave outside does not stop its builders)
     e.preventDefault();
@@ -7233,6 +7328,7 @@ document.addEventListener('keydown', (e) => {
   else if (canChooseDrone() && e.code === 'KeyQ' && !e.repeat && !typing() && !dock) takeDrone();
   // F and E interact with the wrist, a piece, or the held item. Caps Lock controls targeting.
   if (seat >= 0 && (e.code === 'KeyF' || e.code === 'KeyE') && !e.repeat) {
+    if (pressRemote('drive')) { e.preventDefault(); return; }
     if (wristControls()) { if (deckOut()) pressWrist(); }
     else if (!dock && heldKind()==='saber') useQueued = true;
     else if (selectSchemeRow(schemeScreenChoice())) e.preventDefault();
@@ -7269,6 +7365,11 @@ document.addEventListener('keyup', (e) => {
   if (keyHolds && (e.code === 'Enter' || e.code === 'NumpadEnter')) { keyHolds = false; panels.release(); }
 });
 document.addEventListener('mousedown', (e) => {
+  if (e.button===0 && locked() && pressRemote('drive')) {
+    e.preventDefault();
+    mouseFiring=true;
+    return;
+  }
   if (freeCursor) return;
   if (wristControls()) {
     if (e.button === 0 && watchingDeath()) {
@@ -7864,7 +7965,7 @@ function hudPosition(p, lift = 0, sky = plazaFrom()) {
 }
 function watchData(p) {
   const phase = query.has('sun') ? Number(query.get('sun')) : skyPhase();
-  return { xyz:wristXYZ(hudPosition(p, liftAt(performance.now()))), theme:wristTheme(sun(phase), weather?.cloud, p?.y < (p && platformSlab()?.ship ? waterSurface(voyage(roomUTC()/1000),p.x,p.z) : waterLevelIn(room))) };
+  return { xyz:wristXYZ(hudPosition(p, liftAt(performance.now()))), theme:wristTheme(sun(phase), weather?.cloud, p?.y < (p && platformSlab()?.ship ? waterSurface(voyage(roomUTC()/1000,focusedBowl()),p.x,p.z) : waterLevelIn(room))) };
 }
 function wristMenuNow() {
   if (watchingDeath() && reel.active) return reel;
@@ -8689,7 +8790,7 @@ function applyPrediction() {
 
   }
   predictedTrampoline = data.trampoline && trampolineGeometry(data.stageScheme, BARE_STAGE) ? new Trampoline(data.trampoline, trampolineGeometry(data.stageScheme, BARE_STAGE)) : null;
-  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players, data.epoch);
+  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players, data.epoch, data.bowlMode===FOCUSED_BOWL);
   // How far the server's word moved us from where we thought we were: zero
   // when prediction holds (?debug reads it).
   if (player && !changedLife) {
@@ -9019,8 +9120,16 @@ function step(now, xr) {
     gardenReleasing = !!padButtons || !!(analog && (analog.LT > .06 || analog.RT > .06));
     gamepad = neutralPad();
   }
-  const keyboardXTap = keyXPressed && !down && !xr && sheetOpen && !typing() && !chalkMode;
+  let keyboardXTap = keyXPressed && !down && !xr && sheetOpen && !typing() && !chalkMode;
   keyXPressed = false;
+  if (rcReady()) {
+    if (player.rcDrive && (gamepad.cancel || gamepad.swap)) {
+      pressRemote('back');
+      gamepad.cancel=gamepad.swap=false;
+    } else if ((keyboardXTap || gamepad.prompt) && pressRemote('drop')) {
+      keyboardXTap=gamepad.prompt=false;
+    } else if (gamepad.use && pressRemote('drive')) gamepad.use=false;
+  }
 
   if (gamepad.zoomClick || (!gamepad.zoomHeld && !gamepad.zoomRelease)) boomSticked = false;
   // Capture the control's meaning before it acts (B may warp and X may leave a screen this frame).
@@ -9189,6 +9298,10 @@ function step(now, xr) {
           nextGuestShot();
         } else if (seat < 0) {} // (🚁 no view from behind a drone, 2026-12-10, @jeffrey: "make sure drones can't go into third person anymore")
         else if (vehicleAction()) bikeQueued = true;
+        else if (reachRemote()) pressRemote('take');
+        else if (player?.remote!=null) {}
+        else if (room===STAGE && BARE_STAGE && !liveBowl()?.bowlScheme && !dock && !replay && !wristControls() && !holding() && buildReady)
+          openRadial();
         else if (padCameraRelease) chooseThird(!third);
       }
     }
@@ -9770,7 +9883,12 @@ function step(now, xr) {
     hopping = guestPose && !reducedMotion.matches ? { from: guestPose, at: now } : null;
     ghostOf = walker;
   }
-  const ocean = platformSlab()?.ship && voyage(worldClock/1000);
+  const ocean = platformSlab()?.ship && voyage(worldClock/1000,focusedBowl());
+  // Keep the art and the pointer hit box together on the same floating base.
+  if (ocean && screens.length) for (const s of screens) {
+    const bed = Math.hypot(s.x,s.z)>WALK.inner ? WALK.y : bowlHeight(s.x,s.z,WALK.inner);
+    s.y = Math.max(bed,deckWaterLevel(ocean,s.x,s.z)-.15);
+  }
   // Keep the code alive behind the film. Give it a full interval on screen
   // after any input, pairing request, change of viewer or render stall.
   const canTour = tvOrbit && guestPair && !guestPair.needsHandle && connected && !joining() && elapsed < 1 &&
@@ -10355,6 +10473,13 @@ function step(now, xr) {
       c.right = steering ? clamp(keyRight + Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')) + gamepad.right + pad.right,-1,1) : 0;
     }
     if (focusedBowl()) c = bowlMovement(c);
+    if (player?.rcDrive && focusedBowl()) {
+      const boost=shiftHeld || mouseFiring || rt>.4 || keys.has('KeyF') || keys.has('KeyE');
+      c={seq:c.seq,rcDrive:true,yaw:player.yaw,pitch:player.pitch,
+        fwd:playing?clamp(keyFwd+Number(keys.has('ArrowUp'))-Number(keys.has('ArrowDown'))+gamepad.fwd+pad.fwd,-1,1):0,
+        right:playing?clamp(keyRight+Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'))+gamepad.right+pad.right,-1,1):0,
+        buttons:playing?(Number(jumpQueued)|(boost?2:0)):0,jumpPressed:playing && jumpQueued};
+    }
     pending.push(c);
     if (carrying) {
       held = { ...move(held, c, solids(), 0, fixedBoxes(), flat(), openEdges(), half()), walk: held.walk, until: held.until };
@@ -10366,7 +10491,8 @@ function step(now, xr) {
       const worldTick = Math.max(snapshot.tick, predictionTick) + pending.length;
       const obstacles = solids(), fixed = fixedBoxes(worldTick);
       const seaSeconds = roomTimeAtTick(snapshot, worldTick)/1000;
-      player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, seaSeconds));
+      player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, focusedBowl() ? voyage(seaSeconds,true) : seaSeconds));
+      if (!before.pole && player.pole && !replay) sfx.catchRim();
       if (padPlayback.run && !replay && !deathShow && (before.obbyRide || player.obbyRide || before.fireHop || player.fireHop || padPlayback.pending))
         padPlayback.predict(before,player,c.seq,worldTick);
       readyMove = statsShown && duelPlayback.duel ? saberMove(player,c) : null;
@@ -10679,7 +10805,9 @@ function step(now, xr) {
   const micVox = micVisible() && !voxLine && !captionsVisible && !xr && !down
     ? liveSpeech.frame(now, room, seat, selfMember?.handle) : null;
   const speaking = voxLine?.voice ? { line: voxLine.line, word: voxLine.wordIndex } : micVox;
-  const update = updateCaption(now);
+  if (paintClear && (now-paintClear.start >= 2800 || room!==STAGE || replay)) paintClear = null;
+  const update = updateCaption(now) || (paintClear && {release:true,text:'Squeaky clean!',speaker:'PruttiVox',
+    said:now-paintClear.start<680 ? 0 : 1});
   const episodeHud = captionsVisible ? episodeGraphics(crew, episodePicture.tick, HZ, feedCamera ? crew.filmedAt : undefined)
     : xr || !sheetOpen || !sheetShown || down ? null
     : speaking ? { text: speaking.line.text, speaker: speaking.line.handle ? '@' + speaking.line.handle : speaking.line.name || (speaking.line.seat >= 0 ? 'guest ' + (speaking.line.seat + 1) : 'someone'), said: speaking.word }
@@ -10765,8 +10893,10 @@ function step(now, xr) {
       chimes.stones = view.stoneSong.step(worldClock/1000, bodies, listening ? ringStone : null);
     } else view.stoneSong.reset();
     if (listening && ocean) {
-      sfx.poolClock(ocean.wash);
-      sfx.drain(ocean.wash);
+      if (!ocean.wash.pool) {
+        sfx.poolClock(ocean.wash);
+        sfx.drain(ocean.wash);
+      }
       sfx.meteors(ocean);
     }
     // 🛰️ (A drone signed in as you, over your body on another screen, hears your radio from that body: before, a drone had no wrist, so the radio stopped. 2026-12-05, @jeffrey: "how come when i go into drone mode on jeffrey also i can no longer hear his radio?")
@@ -11367,6 +11497,7 @@ function step(now, xr) {
     items: (then || snapshot)?.items,
     bowlScheme: (then || liveBowl())?.bowlScheme,
     focusedBowl: (then || liveBowl())?.bowlMode === FOCUSED_BOWL,
+    rc:raceView(then || snapshot,ocean),
     readyStone, jungleDoor: snapshot?.jungleDoor || 0, jungleDoorOpened: snapshot?.jungleDoorOpened || 0, mission: snapshot?.mission || null,
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: then ? then.obby : livePads || snapshot?.obby,
     obbyTick: then ? tick : padTick,
@@ -11494,6 +11625,7 @@ function step(now, xr) {
     chalk: (practiceHere() || CHALK) ? chalkStrokes : [],
     chalkVersion,
     bowlPaint: room === STAGE ? bowlPaint : null,
+    paintClear,
     platformPaint: room === STAGE ? platformPaint : null,
     chalkLocal,
     spraySight,

@@ -188,14 +188,15 @@ export class ObjectStore {
       ? rackFor(STAGE).filter(o=>o.id===WEAPONS[this.trainingWeapon]).map(o=>({...o,id:trainingLoan(this.trainingWeapon),x:0,z:0,shelf:0,trainingLoan:true}))
       : [];
     if (room === STAGE && BARE_STAGE) {
-      if (this.data.bowlMode === FOCUSED_BOWL) return [];
+      const builds = this.stored(room).filter(o=>o.bowlBuild && here(o));
+      if (this.data.bowlMode === FOCUSED_BOWL) return builds;
       if (this.courtGear) return this.courtGear;
       if (this.stageScheme === 'flying-heads')
         return rackFor(room, this.combatSlots, this.hatches).filter(here);
       const [phones] = phonesFor(room);
       const washed = this.stageScheme === 'practice' ? this.waveItems || [] : [];
       const gear = [...wingsFor(room), houseSmg({ id: 'house-smg-stage', x: 0, z: 0 }), phones];
-      return gear.filter(o => PAD_ITEMS.includes(o.id)).map(onPad).concat(washed).filter(here).concat(loan, this.bowlGuns || []);
+      return gear.filter(o => PAD_ITEMS.includes(o.id)).map(onPad).concat(washed).filter(here).concat(loan, this.bowlGuns || [],builds);
     }
     if (room === STAGE && this.stageScheme === 'tower-trampoline') return this.stored(room).filter(o => !o.item && here(o));
     return this.stored(room).concat(loan,rackFor(room, this.combatSlots), room === STAGE && this.combatSlots ? [] : nadesFor(room), chalkFor(room), wingsFor(room), room === STAGE && this.combatSlots ? [] : phonesFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 the roof's wings and 🎧 headphones)
@@ -237,7 +238,7 @@ export class ObjectStore {
     if (this.mirror.has(room)) return this.mirror.get(room);
     return (this.data.rooms[room] || []).map((o) => {
       const v = o.versions.at(-1);
-      return { id: o.id, owner: o.owner, x: o.x, z: o.z, ...(o.y !== undefined ? { y: o.y } : {}), item: o.item || itemOfObject(o.versions[0]?.prompt, v.geometry?.name), target: !o.item && targetOfObject(o.versions[0]?.prompt, v.geometry?.name), auto: autoOfObject(o.versions[0]?.prompt, v.geometry?.name), scatter: scatterOfObject(o.versions[0]?.prompt, v.geometry?.name), effect: o.effect || null, version: v.version, code: v.code || null, geometry: v.geometry, first: o.versions[0]?.prompt || '' };
+      return { id: o.id, owner: o.owner, x: o.x, z: o.z, ...(o.y !== undefined ? { y: o.y } : {}), item: o.bowlBuild ? null : o.item || itemOfObject(o.versions[0]?.prompt, v.geometry?.name), ...(o.bowlBuild && {bowlBuild:true}), target: !o.bowlBuild && !o.item && targetOfObject(o.versions[0]?.prompt, v.geometry?.name), auto: autoOfObject(o.versions[0]?.prompt, v.geometry?.name), scatter: scatterOfObject(o.versions[0]?.prompt, v.geometry?.name), effect: o.effect || null, version: v.version, code: v.code || null, geometry: v.geometry, first: o.versions[0]?.prompt || '' };
     });
   }
   // Record a version's KidLisp $code once the store has issued it, and
@@ -453,6 +454,7 @@ export class ObjectStore {
         objects.push(object);
       }
       // ✨ A conjuring (server.mjs, the one room): it stands until `fades` and is gone (fade below). Said again, it stands that long again.
+      if (job.bowlBuild) object.bowlBuild = true;
       if (job.fades > 0) object.fades = Date.now() + job.fades;
       else delete object.fades;
       object.versions.push({

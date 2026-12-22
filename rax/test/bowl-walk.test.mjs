@@ -6,8 +6,8 @@ import { flagstones } from '../flagstones.mjs';
 import { BOWL_LIP, BOWL_COURT, bowlHeight } from '../skate-bowl.mjs';
 import { PICKUP } from '../hitboxes.mjs';
 import { houseSmg, houseRox, wingsFor, phonesFor } from '../armory.mjs';
-import { model, tint } from '../paint.mjs';
-import { handrailMesh, drawBankArt, poolFaces, WALK, PAD, PADS, PAD_ITEMS, onPad, walkBoxes, walkTop } from '../bowl-walk.mjs';
+import { model } from '../paint.mjs';
+import { glassPanels, drawBankArt, poolFaces, WALK, PAD, PADS, PAD_ITEMS, onPad, walkBoxes, walkTop } from '../bowl-walk.mjs';
 
 // (A test's own roof is square and furnished, world.mjs BARE_STAGE: the bare roof's solids are put together here as roofBoxes does there.)
 const slab = { ...slabOf(STAGE_HALF), round: STAGE_HALF, shaftInset: .6 }, roof = [slab, ...walkBoxes()];
@@ -135,27 +135,19 @@ test('the sign stencil still covers a continuous rectangle across bevels', () =>
   assert.ok(Math.abs(area-4.8*3.6)<.01);
 });
 
-test('the rail keeps its size up close and both bars stay joined at a distance', () => {
-  const rail = handrailMesh(model, 1, tint);
-  const view = d => rail({ x: 0, y: WALK.y + .5, z: WALK.railAt - d }, [0, 0, 1], .01);
-  const face = 6 * 6, span = 12 * face;
-  const widths = d => {
-    const mesh = view(d);
-    return [0, 4 * face].map(offset => Math.round((WALK.railAt - mesh[offset + 2]) * 2000));
-  };
-  assert.deepEqual(widths(2), [70, 50]); // millimetres
-  assert.deepEqual(widths(20), [200, 200]);
-  assert.deepEqual(widths(100), [320, 320]);
-  const mesh = view(25);
-  assert.ok(mesh.every(Number.isFinite));
-  const corner = i => mesh.subarray(i, i + 3);
-  for (let i = 0; i < mesh.length; i += span) {
-    for (let side = 0; side < 8; side++) {
-      const a = i + side * face, b = (a + span) % mesh.length;
-      assert.deepEqual(corner(a + 6), corner(b));
-      assert.deepEqual(corner(a + 12), corner(b + 30));
-    }
-    assert.ok(mesh[i + 2 * face + 1] > mesh[i + 4 * face + 1], 'gap between bars');
+test('frameless glass reflects per eye with a clear spill gap and no opaque bars',()=>{
+  const view=(x,up=[0,1,0],things=[],cuts)=>glassPanels(model,{x,y:WALK.y+.5,z:14.5},up,
+    {x:0,y:.38,z:-.92},[.67,.81,.88],[.1,.42,.66],things,cuts);
+  const a=view(0), b=view(2), c=view(0,[.5,.866,0]);
+  assert.ok(a.length>0 && a.every(Number.isFinite));
+  assert.notDeepEqual(a,b);
+  assert.notDeepEqual(a,c);
+  for(let i=0;i<a.length;i+=6) {
+    const r=Math.hypot(a[i],a[i+2]);
+    assert.ok(Math.abs(r-WALK.railAt)<.1);
+    assert.ok(a[i+1]>WALK.y+.16 && a[i+1]<WALK.y+WALK.rail+.001);
+    assert.ok(a[i+3]>=4 && a[i+3]<=15,'visible through the tinted faces');
   }
-  assert.deepEqual(widths(2), [70, 50]);
+  assert.ok(view(0,undefined,[{x:0,y:4,z:13,height:2,width:.8,ink:0x33fff1}]).length>a.length);
+  assert.ok(view(0,undefined,[],[{xMin:-3,xMax:3,yMin:4,yMax:6,zMin:15,zMax:17}]).length<a.length);
 });

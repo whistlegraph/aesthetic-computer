@@ -114,6 +114,7 @@ export function paintUniforms(out, source, drop, now = performance.now()) {
   out[3] = drop?.eyeY ?? 0;
   out[4] = drop?.x ?? 0;
   out[5] = drop?.z ?? 0;
+  out[7] = Number(!!drop?.clear);
   if (source?.detail) {
     const {arrived} = source.detail;
     for (let i = 0; i < arrived.length; i++)
@@ -174,6 +175,11 @@ export function bowlInkShader(wgsl) {
       ${f} reach = min(1.,length(ground-landing)/(${WALK.outer}+length(landing)));
       ${f} height = clamp((fx.w+relativeY)/${WALK.y},0.,1.);
       ${f} age = fx.z - (.842 - .645*reach - .084*height + .15*(seed-.5) + .055*(cluster-.5));
+      if (${table}[1].w > .5) {
+        ${f} edge = 1.-smoothstep(.012,.104,age);
+        ${wgsl ? 'let' : v3} prism = ${v3}(.54)+.46*cos(${v3}(.4,2.5,4.6)+${v3}(49.*age+2.*cluster));
+        return ${v4}(mix(ink.rgb,prism,edge),mix(ink.a,1.,edge)*smoothstep(0.,.015,age));
+      }
       ${f} wet = (1.-smoothstep(.003,.067,age)) * (.55+.45*seed);
       ${wgsl ? 'let' : v3} flash = mix(${v3}(.08,.94,1.),${v3}(1.,.14,.68),smoothstep(.31,.69,cluster));
       return ${v4}(mix(ink.rgb,flash,wet*.79),min(1.,ink.a*(1.+2.1*wet))*smoothstep(0.,.014,age));
@@ -224,6 +230,12 @@ export function canvasInk(out, fx, source, id, x, y, bytes, k) {
   const height = Math.hypot(wx,wz) > PAINT_HALF ? WALK.y : bowlHeight(wx,wz,PAINT_HALF);
   const cluster = inkGrain(cx>>3,cy>>3);
   const age = fx[2] - inkImpact(wx,wz,height,seed,cluster,fx[4],fx[5]);
+  if (fx[7]) {
+    const edge = 1-smooth((age-.012)/.092);
+    for (let c=0;c<3;c++) out[c] += (255*(.54+.46*Math.cos(.4+2.1*c+49*age+2*cluster))-out[c])*edge;
+    out[3] = (out[3]+(255-out[3])*edge)*smooth(age/.015);
+    return;
+  }
   const wet = (1-smooth((age-.003)/.064)) * (.55+.45*seed);
   const tint = smooth((cluster-.31)/.38);
   out[0] += (255*(.08+.92*tint)-out[0])*wet*.79;
@@ -475,7 +487,7 @@ const regions = pageTiles.map((ids, index) => {
   return {ids, x, y, width:pageEdge(col+1)-x, height:pageEdge(row+1)-y};
 });
 
-function bowlAtlas(source, before = false, area = {}) {
+export function bowlAtlas(source, before = false, area = {}) {
   const {x = 0, y = 0, width = BOWL_SIZE, height = BOWL_SIZE, ids} = area;
   const atlas = new Uint32Array(width * height);
   const across = BOWL_SIZE / PAINT_TILE;

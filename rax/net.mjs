@@ -2,13 +2,14 @@ import { clamp, move, HZ, WORLD, MAX_HALF } from './world.mjs';
 import { spraySettings } from './skate-bowl.mjs';
 import { MAX_FOCUS_ZOOM } from './screen-lod.mjs';
 import { boardType } from './monowheel.mjs';
+import { voyage } from './bowl-ship.mjs';
 
 // The same controls survive a live switch in the room and in local prediction.
 // Drop still pulls the rescue rope when a swimmer goes over the rail.
 export function bowlMovement({seq, fwd, right, yaw, pitch, buttons, jumpPressed, posturePress,
-  freeWalk, outside, focusZoom, dashPressed, sit, drop}) {
+  freeWalk, outside, focusZoom, dashPressed, sit, drop, rcDrive}) {
   return {seq, fwd, right, yaw, pitch, buttons, jumpPressed, posturePress,
-    freeWalk, outside, focusZoom, dashPressed, sit, drop};
+    freeWalk, outside, focusZoom, dashPressed, sit, drop, ...(rcDrive===true && {rcDrive:true})};
 }
 
 // Only input crosses the authority boundary: never client positions, damage or dt.
@@ -33,6 +34,7 @@ export function command(raw) {
       { focusZoom: Math.min(raw.focusZoom, MAX_FOCUS_ZOOM) }),
     ...(Number.isFinite(raw.aimRaise) && raw.aimRaise > 0 && { aimRaise: clamp(raw.aimRaise, 0, 1) }),
     buttons,
+    ...(raw.rcDrive === true && {rcDrive:true}),
     ...(raw.rag === true ? { rag: true } : {}),
     ...(raw.dashPressed === true ? { dashPressed: true } : {}),
     ...(raw.posturePress === true ? { posturePress:true } : {}),
@@ -110,13 +112,14 @@ export function movementCorrection(state, snapshot) {
   return { ...state, epoch: roomTimeAtTick(snapshot, state.tick) };
 }
 
-export function reconcile(authority, pending, ack, objects = [], tick = 0, fixed = [], flat = false, open = null, half = WORLD, bikeFor, trampoline, riders = [], epoch) {
+export function reconcile(authority, pending, ack, objects = [], tick = 0, fixed = [], flat = false, open = null, half = WORLD, bikeFor, trampoline, riders = [], epoch, focused=false) {
   const remaining = pending.filter((c) => c.seq > ack);
   return {
     player: remaining.reduce((p, c, i) => {
       const stepTick = tick + i + 1;
       const walls = typeof fixed === 'function' ? fixed(stepTick) : fixed;
-      const next = move(p, c, objects, stepTick / HZ, walls, flat, open, half, c.bike && !p.bike ? bikeFor?.(p) : undefined, trampoline, epoch/1000 + (i+1)/HZ);
+      const seconds = epoch/1000 + (i+1)/HZ;
+      const next = move(p, c, objects, stepTick / HZ, walls, flat, open, half, c.bike && !p.bike ? bikeFor?.(p) : undefined, trampoline, focused && Number.isFinite(seconds) ? voyage(seconds,true) : seconds);
       trampoline?.step(riders, 1/HZ, next);
       return next;
     }, {

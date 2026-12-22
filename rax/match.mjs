@@ -79,6 +79,7 @@ import {
   cityBoxes,
  HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, onSlab, overLedge, BARE_STAGE, EVENT_TICKS } from './world.mjs';
 import { airAt } from './air.mjs';
+import { RemoteRace } from './rc-cars.mjs';
 import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
 import { command, commandActive, deviceBox, waveArt, bowlMovement } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
@@ -1098,9 +1099,15 @@ export class Match {
   setFocusedBowl(on) {
     if (this.focusedBowl === on) return;
     this.focusedBowl = on;
+    if (this.rc) for (const seat of this.seats) if (seat) this.rc.release(seat,true);
+    this.rc=on && this.slab?.ship ? new RemoteRace(voyage(this.now()/1000,true)) : null;
     this.bowlTurn++;
     this.#occupied = false;
     if (!on) {
+      for (const s of this.seats) if (s?.player) {
+        delete s.player.pole;
+        delete s.player.poleCooldown;
+      }
       this.lockBowlMat(false);
       this.stageChanged?.();
       return;
@@ -1128,6 +1135,11 @@ export class Match {
       s.last = bowlMovement(s.last);
       p.wrist = this.hasWrist(p.seat);
     }
+  }
+  remoteControl(seat,action,id,turn) {
+    if (!this.rc || !this.focusedBowl || turn!==this.bowlTurn || !Number.isInteger(id) ||
+        this.held(seat) || !this.seats[seat]) return false;
+    return this.rc.control(this.seats[seat],action,id,voyage(this.now()/1000,true));
   }
   // The live games own the court. A lone saber reserves the rack for a
   // second player. Results, saved scores and flower retries are not games.
@@ -1777,6 +1789,7 @@ export class Match {
 
   // 🩸 Blood come down on the floor at (x, z), thrown on a little the way `dir` went: a main stain and a few small ones round it. Only where there is floor (the roof, in a roof room).
   stain(x, z, size = 1, dir = null, sourceY = 0) {
+    if (this.focusedBowl) return;
     const lay = (sx, sz, s) => {
       const surface = this.platformPaint && paintPlatformAt(this.walls,sx,sz,sourceY,Infinity);
       if (surface) {
@@ -1835,6 +1848,7 @@ export class Match {
 
   // 👣 A mark on the floor at (x, z), one square of it: where a round struck it (shade 3, dark) or where a foot came down (shade 4, pale). Kept with the stains and told as they are, but a mark gives way before blood does when the floor is full, and a new one is not a reason to tell the whole floor again.
   mark(x, z, shade = 3, yaw = 0, seat = 0, side = 1, board = null) {
+    if (this.focusedBowl) return;
     if (board && this.platformPaint) {
       if (x<board.xMin || x>board.xMax || z<board.zMin || z>board.zMax) return;
       const uv=platformPaintPoint(board,x,z);
@@ -2777,6 +2791,7 @@ export class Match {
   // the body would not move until the new count had passed the old.
   handover(seat) {
     const s = this.seats[seat];
+    this.rc?.release(s);
     if (!s) return;
     // (lingerUntil: a death being watched from heaven is let go with the screen that watched it, else a body handed to nobody, a drone taken mid-fall, stayed down the whole LINGER_MOST: 2026-12-05, @jeffrey: "i just swapped to drone while dying / falling and now my body got stuck … please make sure that can't happen")
     Object.assign(s, { ack: 0, queue: [], last: {}, lingerUntil: 0 });
@@ -2797,6 +2812,7 @@ export class Match {
 
   // A departure only stops the match when it leaves one player alone.
   leave(seat) {
+    this.rc?.release(this.seats[seat],true);
     this.duel.leave(seat);
     if (this.training?.seat === seat) this.setStageScheme('practice');
     this.chalking[seat] = false;
@@ -2885,7 +2901,7 @@ export class Match {
         // Both movement transports enter here. Keep only locomotion,
         // camera and jumping (including the obby's ledge grip).
         const {seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed}=c;
-        s.queue.push({seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed});
+        s.queue.push({seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed,...(this.rc && c.rcDrive && {rcDrive:true})});
         if (s.trial && (c.use || c.bike || c.stageScheme || c.chalk || c.drop)) this.handleNeeded?.(seat);
       } else if (this.focusedBowl || (!this.competitive && this.stageScheme &&
           raw.bowlTurn !== undefined && raw.bowlTurn !== this.bowlTurn)) {
@@ -2942,7 +2958,7 @@ export class Match {
     }
     for (const [key,until] of this.offlineEyes) if (this.tick >= until) this.offlineEyes.delete(key);
     const seaSeconds = this.slab?.ship ? this.now()/1000 : null;
-    const course = seaSeconds == null ? null : voyage(seaSeconds);
+    const course = seaSeconds == null ? null : voyage(seaSeconds,this.focusedBowl);
     const front = course?.wash;
     this.obby?.followPool(this.tick,front,seaSeconds);
     if (!course) this.looseSkims.length = 0;
@@ -2951,7 +2967,7 @@ export class Match {
       // Weather the marble once under the foam, never on reconnect.
       const {cycle: wash, age} = tide(seaSeconds-WASH_AT);
       if (this.lastWash != null && wash > this.lastWash) {
-        this.cleanBowl({ wave: true });
+        if (!this.focusedBowl) this.cleanBowl({ wave: true });
         if (this.waveDeliveries && !this.focusedBowl && !this.competitive && this.stageScheme === 'practice') {
           if (this.soccer || this.onWaveItems) this.washAshore(wash, seaSeconds-age);
           this.washWrist(seaSeconds-age);
@@ -3040,6 +3056,7 @@ export class Match {
       // when the movement budget replays several commands before it can look.
       s.ballSteps = commands.length > 1 ? [] : null;
       for (let c of commands) {
+        if (c?.rcDrive && p.rcDrive) this.rc?.apply(s,c,this.tick);
         if (c && this.competitive && !this.focusedBowl && c.bowlTurn !== this.bowlTurn) {
           const {seq, yaw, pitch, fwd, right} = c;
           c = {seq, yaw, pitch, fwd, right, buttons:0};
@@ -3084,7 +3101,7 @@ export class Match {
             const before = p;
             // Each stroke in a batch starts with the same remaining breath.
             const start = p.alive && p.seaTicks && p.seaTicks !== breath ? { ...p, seaTicks:breath } : p;
-            p = move(start, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline, seaSeconds);
+            p = move(start, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline, course);
             if (this.obby && before.obbyRide?.[0]!==p.obbyRide?.[0])
               this.obby.contact(s,p,this.tick,before);
             const spike = this.obby && spikeHit(before,p,this.obby,this.tick,s);
@@ -3125,7 +3142,7 @@ export class Match {
               }
               delete s.skimId;
             }
-            if ((this.stageScheme === 'practice' || this.stageScheme === TRAINING) && this.bowlPaint && p.alive && p.onGround && !before.onGround &&
+            if (!this.focusedBowl && (this.stageScheme === 'practice' || this.stageScheme === TRAINING) && this.bowlPaint && p.alive && p.onGround && !before.onGround &&
                 !before.skyEntry && !p.bike && !p.balloon && before.vy < 0 &&
                 Math.abs(p.y - eyeHeightOf(p) - CLEAN_PAD.height) < .025 &&
                 Math.abs(p.x - CLEAN_PAD.x) <= (CLEAN_PAD.width - .12) / 2 &&
@@ -3141,7 +3158,7 @@ export class Match {
             Math.abs(p.y-eyeHeightOf(p)-roofHeight)<.07;
           const onBoard = this.platformPaint && this.waves && p.alive && p.onGround && !p.balloon && !p.trampoline
             ? paintPlatformAt(this.walls,p.x,p.z,p.y-eyeHeightOf(p)) : null;
-          const surfacePaint = onBoard ? this.platformPaint : onMarble ? this.bowlPaint : null;
+          const surfacePaint = this.focusedBowl ? null : onBoard ? this.platformPaint : onMarble ? this.bowlPaint : null;
           const wheel = p.monowheel, speed = Math.abs(wheel?.speed || 0);
           const wheelSkid = speed > 4 && (Math.abs(wheel.lean)>.58 || wheel.braking);
           const track = surfacePaint && (wheel?.type === 'skateboard' ? wheel.type
@@ -3266,7 +3283,7 @@ export class Match {
       }
       s.player = p;
       // The crest moves on the room clock even while input is stalled.
-      if (front && p.alive && p.onGround && !p.swimming && !p.boat && oilContact(front, p.x, p.z))
+      if (front && !this.focusedBowl && p.alive && p.onGround && !p.swimming && !p.boat && oilContact(front, p.x, p.z))
         this.damage(p.seat, p.health, -1);
       if (s.autoFire?.pending.length) this.stepAutoFire(s);
       if (
@@ -3277,6 +3294,7 @@ export class Match {
       )
         shots.push(s);
     }
+    if (course && this.rc) this.rc.step(this.seats,this.tick,course);
     this.duel.step(this);
     this.obby?.step(this);
     if (this.obby?.summitAt === this.tick) {
@@ -3306,7 +3324,7 @@ export class Match {
         if (s.player.raxball !== this.bowlBall.playing(s)) this.bowlBall.assign(s);
         else domeContact(s.player);
       }
-      if (seaSeconds != null && this.stageScheme === 'practice')
+      if (seaSeconds != null && !this.focusedBowl && this.stageScheme === 'practice')
         this.drainDrops(front);
       if (this.waves) this.stepHeads();
       if (officePlayers.length) {
@@ -4082,6 +4100,7 @@ export class Match {
     return {
       type: 'snapshot',
       ...(this.focusedBowl && {bowlMode:FOCUSED_BOWL}),
+      ...(this.rc && {rc:this.rc.snapshot()}),
       ...(bowlScheme && {bowlScheme}),
       ...(this.headsRound ? {headsRound:this.headsRound} :
         !bowlScheme && this.headsResult && this.tick-this.headsResult.ended < HZ*3 ? {headsRound:this.headsResult} : {}),

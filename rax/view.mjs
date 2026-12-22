@@ -55,7 +55,10 @@ import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soc
 import { flagstones, holed } from './flagstones.mjs';
 import { StoneSong } from './stone-song.mjs';
 import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
-import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL_SPEAKER, STONE_INLAY } from './bowl-walk.mjs';
+import { createBowlPole, polePose, poleHand, poleCamera } from './raxbowlpole.mjs';
+import { makeRCView, rcHint, rcHud, remoteFace } from './rc-view.mjs';
+import { RC_COLORS } from './rc-cars.mjs';
+import { drawWalk, glassPanels, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL_SPEAKER, STONE_INLAY } from './bowl-walk.mjs';
 import { paintCase, paintGlass, paintRing } from './no-paint-model.mjs';
 import { cabinetAt, caseRing, railCases, railGlass } from './rail-bank.mjs';
 import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, waveFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
@@ -1284,7 +1287,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const neon = neonDrawer({ far: ff1Player ? 0 : undefined }); // 🌃 (neon.mjs: the bank's signs after sunset; the art computer draws them all coarse)
   const obbyLights = [];
   const lightVolumes = new LightVolumes();
-  const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false, { handrail = true, bevel = true, focusedBowl = false } = {}) =>
+  const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false, { bevel = true, focusedBowl = false } = {}) =>
     model((whole) => {
       const { box, quad, tri } = cut?.length ? cutMesh(whole, cut, only) : whole;
       // (No ground beyond the walls: it was the sky's colour anyway, and a
@@ -1335,7 +1338,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             socket({quad,tri},flagstoneMaterial);
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
-        if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: focusedBowl ? masonryMaterial : walkMaterial, metal: MATERIAL.metal, tint, handrail }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
+        if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: focusedBowl ? masonryMaterial : walkMaterial, tint }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
         if (bowl) paintShip({box, quad});
       }
       else if (disc) {
@@ -1520,7 +1523,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let targetRinged = false;
   // The room follows the clock: rebuilt when the hour crosses into day or night.
   let paletteName = null, arena, skyModel, sky;
-  let railMesh, paperRail;
   const arenas = new Map(); // a plain room's walls and floor, by palette and half-width
   // 🌍 Per-block models, kept by block id ('here' is the one underfoot) and
   // rebuilt only when what they show changes.
@@ -2571,6 +2573,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // (They fly as gore's pieces: gib-bit0 … gib-bit5.)
   const HEAD_PARTS = HEAD_BITS.map((m, k) => (goreModels[`gib-bit${k}`] = m, `bit${k}`));
   const stageFlag = new StageFlag();
+  const drawPole = createBowlPole(model,MATERIAL.metal);
+  const rcView=makeRCView();
+  let rcSurface,rcLens,rcCamera,rcDrawing=false,rcAt=-Infinity,rcId=null,rcFeed=0;
   const flagMast = model(({ box }) => buildFlagMast(box));
   const radioTurn = STAGE_RADIO.yaw * Math.PI / 180;
   const antenna = { x: STAGE_RADIO.x + .09, y: STAGE_RADIO.faceY + .84, z: STAGE_RADIO.z + .49 };
@@ -4075,6 +4080,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
     if (filmActors) filmActors.push([recorded, x, y, z, yaw, pitch, scale, roll]);
     reflect(made,x,y,z,yaw,pitch,scale,roll);
+    if (rcDrawing && rcCamera.scene.triangleCount<rcCamera.scene.maxTriangles-128)
+      rcCamera.draw(made,x,y,z,yaw,pitch,scale,roll);
     if (roomRec) roomRec.push([made, x, y, z, yaw, pitch, scale, roll]);
     projector.draw(made, x, y, z, yaw, pitch, scale, roll, made === tileWall);
     if (casting && submitted) submitted(x, y, z, yaw, pitch, scale, roll);
@@ -4389,6 +4396,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     bowlScheme = null,
     focusedBowl = false,
+    rc = null,
     readyStone = null,
     rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, mission = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
@@ -4519,7 +4527,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     balls = [], courtyard = null,
     home = null,
     floorAim = null,
-    chalk = [], bowlPaint = null, platformPaint=null,
+    chalk = [], bowlPaint = null, platformPaint=null, paintClear=null,
     chalkLocal = [], sprayAim = null, spraySight = null, mirrored = false, watchOnly = false,
     chalkLocalContinues = false,
     chalkMode = null,
@@ -4585,7 +4593,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       faceCorners, faceBounds, wristRect, completedTrick, bopCombo, cornerRows, cornerCompact, clockFace, askPitch, askLines, clockBox, chartTop, besideX,
       portraitX, portraitY, vitalsTop, readingColumns, drawWorldNames, chalkBox, triggerBox, gunInset, ammoColumns, cardKeys, cardKeysBox, zoomStage, rideHint,
       mirrorHold, codeURL, codeTag, codeSize, codeLabel, tagSize, tagHeight, drawTagQr, codeAt, fallingNow, waveGoal, flowerCard, objective, onPanel, stamp,
-      sheetAim, sheetFlying, warpLabel, hintOpacity, targetHintMesh, bankReady, showTargetNav, shadow;
+      sheetAim, sheetFlying, warpLabel, hintOpacity, targetHintMesh, bankReady, showTargetNav, shadow, race, remoteVisible, chase;
     const drawSetup1 = () => {
     revealing = reveal;
     ship = roomKey===STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !realPlace && !basement && !park?.neighbours && !(tower?.here?.number>0);
@@ -4593,7 +4601,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // move the water through the rider. Draw the sea on the pad clock.
     if (ship && obby?.song==='fire' && Number.isFinite(obby.seaAt))
       windSeconds=obby.seaAt+obbyTick/HZ;
-    course = ship ? voyage(windSeconds) : null;
+    course = ship ? voyage(windSeconds,focusedBowl) : null;
     skyPose = course && skyFrame(course);
     bankOf = p => {
       const radius = shotSlab?.round;
@@ -4651,7 +4659,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     ledges = scheme?.ledges || null;
     start = performance.now(),
       now = start;
-    bowlDye.advance(now,course?.wash ?? 0);
+    bowlDye.advance(now,focusedBowl ? 0 : course?.wash ?? 0);
     waterMotion.advance(now,roomKey,course,contactLevel,onSplash,onBubbles);
     if (course || Number.isFinite(waterLevelIn(roomKey))) {
       for (const [index,p] of players.entries()) waterMotion.body(index,index===seat && me ? me : p);
@@ -4962,6 +4970,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const camNow = frameAt ?? now;
     frameDt = Math.max(0, (camNow - (camAt || camNow)) / 1000);
     camDt = Math.min(.1, frameDt); camAt = camNow;
+    rcDrawing=false;
+    race=rcView.prepare(focusedBowl ? rc : null,course,me,camNow,!!reducedMotion?.matches);
+    remoteVisible=race?.mine && me?.alive && !xr && !camera && !replaying && !docked && !blueprint;
+    chase=remoteVisible && race.focus===1;
+    if (chase) third=true;
     if (!me) chalkEyeBend = 0;
     // The camera follows the device until it docks or is shot down.
     const deviceFlies = equipped && !!me && seat >= 0 && !xr && !(devicesDown?.get(seat) > 0);
@@ -4997,7 +5010,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     };
     gripShot = me?.alive && me.obbyGrip && !xr && !camera && !orbit && !docked && !deckIn && !wristIn
       ? onRim(me.obbyGrip) : null;
-    if (gripShot) third=true;
+    const poleShot = me?.alive && me.pole && !xr && !camera && !orbit && !docked && !deckIn && !wristIn;
+    if (gripShot || poleShot) third=true;
     overboard = ship && !me?.seaTicks ? fallDepth(me, TOWER_DROP, true) : null;
     ownRaise = 0, pulse = null;
     if (me) {
@@ -5205,6 +5219,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         aim={x:me.x+.16*nx,y:me.y-.61,z:me.z+.16*nz};
         shotTarget=null;
       }
+      if (poleShot) { ({eye,aim}=poleCamera(me)); shotTarget=null; }
       if (third && !xr && me.landingDeath && !me.alive) {
         const torso = gore.cameraTargets().find(t => t.seat === seat && t.tick === me.landingDeath.tick);
         if (torso) {
@@ -5454,9 +5469,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // Let the head balance against roll without moving the aiming ray.
       const dx=aim.x-eye.x,dz=aim.z-eye.z;
       const bank=(course.up[0]*dz-course.up[2]*dx)/Math.max(.001,Math.hypot(dx,aim.y-eye.y,dz));
-      balance=clamp(.58*bank,-.07,.07);
+      const limit=.07+.37*(course.wash.pool?.heel||0);
+      balance=clamp(.64*bank,-limit,limit);
     }
-    projector.camera(eye, aim, aspect, roll + slideBank + balance, shotFov ?? (freeLook ? LOOK_FOV + 11 * droneBoost : undefined));
+    if (chase) {
+      ({eye,aim}=race.shot);
+      shotTarget=null;
+      balance=clamp((course.up[0]*Math.cos(race.mine.yaw)-course.up[2]*Math.sin(race.mine.yaw))*.39,-.23,.23);
+    }
+    projector.camera(eye, aim, aspect, chase ? balance : roll + slideBank + balance, chase?74:shotFov ?? (freeLook ? LOOK_FOV + 11 * droneBoost : undefined));
     if (offshore || ridingFire) stabilize(projector,course,offshore || ridingFire);
     else if (course && freeLook && !camera && third && me?.monowheel?.type==='skateboard')
       stabilize(projector,course,.45);
@@ -5476,7 +5497,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // 👻 Head, chest, feet and both shoulders: what the eye must still see.
-    if (me && ((through && !camera && seat >= 0 && me.alive !== false) || camera?.cinematic) && orbit <= 0 && wristK < 0.3) { // (🚁 only a body that is there: not looking on, not down. 2026-12-10) // (⌚ not from the wrist: the body is behind that eye, and its own forearm is not to be looked through)
+    if (me && !me.pole && ((through && !camera && seat >= 0 && me.alive !== false) || camera?.cinematic) && orbit <= 0 && wristK < 0.3) { // (🚁 only a body that is there: not looking on, not down. 2026-12-10) // (⌚ not from the wrist: the body is behind that eye, and its own forearm is not to be looked through)
       const r = projector.right, feet = me.y - eyeHeightOf(me);
       projector.look([
         { x: me.x, y: me.y, z: me.z }, { x: me.x, y: feet + 1.1, z: me.z }, { x: me.x, y: feet + 0.15, z: me.z },
@@ -5620,7 +5641,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // swimmer. Follow the actual fall, including fast dives and slow motion.
     const falling = camera || (seaMix && !returning ? seaSky : seat >= 0 && me);
     paintDrop = null;
-    if (paintedBowl && falling?.skyEntry && !reducedMotion?.matches &&
+    if (paintedBowl && paintClear?.old?.tiles.size && !reducedMotion?.matches && !xr && !blueprint && !replaying) {
+      // Run the deposit backwards from the centre to the lip. The previous
+      // atlas is display-only. A new stroke always goes onto the clean map.
+      paintedBowl = paintClear.old;
+      paintDrop = {x:0,z:0,progress:clamp(1-(now-paintClear.start)/2650,0,1),eyeY:eye.y,clear:true};
+    } else if (paintedBowl && falling?.skyEntry && !reducedMotion?.matches &&
         !xr && !orbit && !replaying && !mirrored && !watchOnly && !blueprint) {
       const landing = spawnPoint(falling.seat ?? Math.max(0, seat), half);
       const distance = clamp((falling.y - CFG.eyeHeight) / SKY_ENTRY_HEIGHT, 0, 1);
@@ -6045,27 +6071,30 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!blueprint) drawMeteors(course,draw);
       const {age, cycle} = course.wash;
       const ink = poolInk(cycle)[1];
-      if (pipeCycle !== cycle) {
+      if (!focusedBowl && pipeCycle !== cycle) {
         pipeCycle = cycle;
         dyePipe = model(mesh => paintDyePipe(mesh, ink, cycle));
       }
-      draw(dyePipe);
-      if (!blueprint && (course.surge || incomingWave(course.wash).age < WASH_END)) {
+      if (!focusedBowl) draw(dyePipe);
+      if (!blueprint && (focusedBowl || course.surge || incomingWave(course.wash).age < WASH_END)) {
         dryCycle = undefined;
-        if (age >= FULL_AT && age <= SPRAY_END)
+        if (!focusedBowl && age >= FULL_AT && age <= SPRAY_END)
           draw(model(mesh => paintJet(mesh, age, ink, cycle)));
         // Reuse one sheet between eyes and high refresh frames.
-        const frame = Math.floor(windSeconds*30);
+        const frame = Math.floor(windSeconds*30)*2+Number(focusedBowl);
         if (frame !== washFrame || washShaded !== projector.card) {
           washFrame = frame;
           washShaded = projector.card;
           const dye = bowlDye.grid.size ? bowlDye : null;
-          if (washShaded && !course.surge) host.texture(DYE_LAYER,bowlDye.picture(course.wash));
+          if (washShaded && focusedBowl && (bowlDye.painted || pipeCycle!==null)) {
+            host.texture(DYE_LAYER,bowlDye.picture(null,true));
+            pipeCycle=null;
+          } else if (washShaded && !focusedBowl && !course.surge) host.texture(DYE_LAYER,bowlDye.picture(course.wash));
           washFire = waveFire(course);
           washMesh = model(mesh=>paintWash(mesh,course,washShaded,dye,waterMotion.wake), undefined, filmActors ? null : washKeep);
-          // Canvas uses the same quarter-opacity marker as the ocean shader.
-          if (!washShaded && age >= 8 && age < WASH_END)
-            for (let i=3; i<washMesh.length; i+=6) washMesh[i]+=6;
+          // Deep water remains visible over bare stone in the software lens.
+          if (!washShaded && age >= 8 && (focusedBowl || age < WASH_END))
+            for (let i=3; i<washMesh.length; i+=6) washMesh[i]+=focusedBowl ? 12 : 6;
         }
         waterSheet = washMesh;
         if (projector.card) {
@@ -6074,7 +6103,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       } else {
         if (projector.card && dryCycle !== cycle && !blueprint) {
-          host.texture(DYE_LAYER,bowlDye.picture(course.wash));
+          host.texture(DYE_LAYER,bowlDye.picture(focusedBowl ? null : course.wash,focusedBowl));
           dryCycle = cycle;
         }
         washMesh = washFire = washFrame = null;
@@ -6269,35 +6298,34 @@ export async function createView(canvas, onSubmit, onRainHits) {
       else if (jungle) { draw(jungleGround ||= model(paintJungle)); draw(mission?.done ? (holeOpen ||= model(paintHole(true))) : (holeShut ||= model(paintHole(false)))); }
       else {
         // ✂️ With boxes cut out of it (cuts.mjs), the room is built again without them, once for each set of cuts.
-        // Share the stonework across Escape. Only the rail changes width.
-        const rails = bowl && BARE_STAGE && !cuts?.length && !xr && projector.card && THIN > 0;
-        const cutKind = cuts?.length ? `${kind}:cut:${cutKey(cuts)}` : rails ? kind + ':rails' : kind;
+        const cutKind = cuts?.length ? `${kind}:cut:${cutKey(cuts)}` : kind;
         const arenaFor = (key, bevel) => {
           if (!arenas.has(key)) arenas.set(key, buildArena(PALETTES[paletteName], half, !!scheme,
-            !(orbit > 0.02), bowl, cuts, false, { handrail: !rails, bevel, focusedBowl }));
+            !(orbit > 0.02), bowl, cuts, false, { bevel, focusedBowl }));
           return arenas.get(key);
         };
         const floor = arenaFor(cutKind, true);
         tileWall = (tileView || bowl) ? floor : null;
         tileBackdrop = tileView && glassDrawing ? arenaFor(cutKind + ':glass', false) : null;
+        if (remoteVisible && !chase && (rcId!==race.mine.id || race.focus>0 || now-rcAt>=65)) {
+          if (!rcSurface) {
+            rcSurface=host.replayTarget();
+            rcCamera=new Projector(rcSurface.scene);
+            rcCamera.textures=projector.textures;
+            rcCamera.marks=true;
+          }
+          rcDrawing=true;
+          rcId=race.mine.id;
+          rcAt=now;
+          rcSurface.scene.beginFrame();
+          const t=race.focus;
+          rcLens=rcCamera.replayCamera({...race.shot,look:{dof:0,bend:0}},16/9+(aspect-16/9)*t,1.2,backend!=='canvas2d');
+          rcCamera.replaySky(roomSky);
+        }
+        if (race) rcView.drawFleet(draw,race,course,players,now,seat,third,!!reducedMotion?.matches);
         draw(floor);
         rimCasts = casting && bowl && half === STAGE_HALF;
-        if (rails && blueprint) {
-          // Zero minimum pixel width keeps the original section. This mesh
-          // stays fixed so the projector can reuse it like the bowl.
-          paperRail ??= handrailMesh(model,MATERIAL.metal,tint)(eye,projector.forward,0);
-          draw(paperRail);
-        } else if (rails) {
-          railMesh ??= handrailMesh(model,MATERIAL.metal,tint);
-          // Cover a sample on both the wide layer and the final picture.
-          const rows = (host.worldPixels?.far[1] || layoutHeight) * projector.stretch;
-          const pixel = 2 * THIN / (projector.sy * Math.min(host.canvas.height, rows));
-          const {thin,resident} = projector;
-          // The vertices move each frame and already account for pixel size.
-          projector.thin = projector.resident = null;
-          try { draw(railMesh(eye,projector.forward,pixel)); }
-          finally { projector.thin = thin; projector.resident = resident; }
-        }
+        if (bowl && ship && focusedBowl) drawPole(draw,eye,course,windSeconds,!!reducedMotion?.matches,weather,players,me,seat);
         if (bowl && BARE_STAGE && !focusedBowl) drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
         if (bowl && hatchesOpen) {
           drawHatches(draw,waveTick-headsRound.start,reducedMotion?.matches,volumes);
@@ -7742,6 +7770,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // points when it holds one; not through its own eye, nor on a board, a wall, a balloon or mid-trick. (Its look stays the aim's: `lookYaw`.)
       const rim = p.obbyGrip && p.alive ? onRim(p.obbyGrip) : null;
       if (rim) p={...p,yaw:Math.atan2(rim.nx,rim.nz)*180/Math.PI,pitch:12-30*rim.effort};
+      if (p.pole) p=polePose(p);
       const aimYaw = p.yaw;
       if (!rim && !p.bike && !p.monowheel && !p.balloon && !Number.isFinite(p.climbYaw) && (far || i !== seat || third)) {
         const held = !far && (gripOf.get(i) || items?.some(it => it.holder === i && it.kind === 'shoot'));
@@ -8202,6 +8231,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
           }
           reachGrip(to, heldGrip, side, 1 - up);
+          if (p.pole) {
+            const hand=poleHand(p,side);
+            for (let k=0;k<3;k++) to[k]=hand[k];
+          }
           // Keep each hand on its own piece of the rim as the shoulders
           // rise. The elbows point out and down under load.
           const rimHand = rim && rim.vault<.68;
@@ -8780,7 +8813,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     wornSpots = null;
     // Carry the pool color across the whole view before the HUD. Leave
     // controls, text, the blueprint and the Gib Room in their own colors.
-    if (course && !blueprint && !daylight && !approachScene) {
+    if (course && !focusedBowl && !blueprint && !daylight && !approachScene) {
       const {ink,opacity} = poolShade(course.wash);
       if (ink!==filterInk) {
         filterInk=ink;
@@ -10394,6 +10427,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     rideHint = nearWheel && (input === 'pad' ? '[Y] ride board'
       : input === 'keys' ? '{B} ride board'
       : (freeCursor ? 'click ' : 'tap ') + 'board to ride');
+    rideHint=rcHint(race,me,input) || rideHint;
     const tapSay = !held.context?.saber && !held.context?.rocketFight && !held.context?.noPaint && touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch
       ? holding?.item === 'chalk' ? 'drag on the bowl to draw' : rideHint || gestureHint : null;
     const lastButton = touch?.lastButton;
@@ -13668,12 +13702,51 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Composite the translucent sheet over the court, its paint and swimmers.
     if (waterSheet) {
       projector.poolSheet = waterSheet;
+      if (rcDrawing) rcCamera.poolSheet=waterSheet;
       draw(waterSheet,0,0,0,0,0,1,0,false);
       if (washFire) {
         draw(washFire.mesh,0,0,0,0,0,1,0,false);
         if (volumes) for (const [a,b,r] of washFire.lights)
           volumes.line(a,b,r,[1,.26,.035],.37);
       }
+    }
+    if (ship && !blueprint && !xr?.mixed) {
+      const reflected=[];
+      if (focusedBowl) reflected.push({x:0,z:0,y:0,width:.36,height:12,ink:0xd4f6ff});
+      if (race) for (const c of race.cars)
+        reflected.push({x:c.x,z:c.z,y:c.y+.12,width:.96,height:.39,ink:RC_COLORS[c.id][1]});
+      for (const p of players) if (p?.alive && p.y>1 && Math.hypot(p.x,p.z)<WALK.railAt) {
+        reflected.push({x:p.x,z:p.z,y:p.y-1.48,width:.45,height:1.26,ink:seatColor(p.seat)});
+        reflected.push({x:p.x,z:p.z,y:p.y-.21,width:.34,height:.42,ink:0xfbe6c9});
+      }
+      const panes=glassPanels(model,eye,course.up,lamp,sky,today ? rgb(today.zenith) : sky,reflected,cuts);
+      const {thin,resident}=projector;
+      projector.thin=projector.resident=null;
+      try { draw(panes,0,0,0,0,0,1,0,false); }
+      finally { projector.thin=thin; projector.resident=resident; }
+    }
+    if (rcDrawing) {
+      rcDrawing=false;
+      rcSurface.present({lens:rcLens,clear:sky,roofLayer,softLayers},replayLayer);
+      rcFeed++;
+    }
+    if (remoteVisible && !bare && !radial && !prompt?.open && !wristIn && !deckIn) {
+      if (!chase && rcSurface && host.scene.triangleCount+512<host.scene.maxTriangles) {
+        const {quad,face}=remoteFace(race,W,H,projector.card ? projector.stretch : 1,now,!!reducedMotion?.matches);
+        const {under,hudRuns}=projector;
+        projector.under=0;
+        projector.hudRuns=null;
+        projector.overlay(face,W,H);
+        projector.under=under;
+        projector.hudRuns=hudRuns;
+        replayQuad(quad,replayLayer,rcSurface.flipY);
+        for (const p of quad) projector.includeScreenPoint(p.x,p.y);
+      }
+      if (race.focus<.12 || chase)
+        hudOverlay('remote',rcHud(race,W,H,input,hud.unit,id=>{
+          const m=members.find(member=>member.seat===id);
+          return m?.handle ? '@'+m.handle.slice(0,14) : 'P'+(id+1);
+        }),W,H,false);
     }
     // 🔮 Raxball's glass over the bowl, laid over the court and whoever is under it.
     const programme = domeDisplay.show(raxball,soccer);
@@ -13969,7 +14042,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Local inspection only; no telemetry, labels or DOM overlays.
     canvas.raxStats = {
-      paintDrop: paintDrop?.progress, paintLoading: !!paintedBowl?.loading,
+      rc:race && {id:race.mine?.id,feed:rcFeed,focus:race.focus,chase:!!chase,near:race.near?.id},
+      clearingPaint: !!paintDrop?.clear, paintDrop: paintDrop?.progress, paintLoading: !!paintedBowl?.loading,
       reflectedMist, visorDrops:visor.spots.length, lostLens:!!lostLens, lensPaint:!!lensMark, wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size, wetPaint:paintedBowl?.pending?.size, aerosol,
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,
@@ -14316,6 +14390,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       observer.disconnect();
       removeEventListener('resize', resize);
       deckSurface?.destroy();
+      rcSurface?.destroy();
       mirrorSurface?.destroy();
       replaySurface?.destroy();
       for (const hair of hairByStyle.values()) hair.destroy();
