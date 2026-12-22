@@ -70,7 +70,7 @@ export function edgeProximity(roof, x, z) {
 const YELP_SPEED = 17;
 // Zero starts the voice at the lip. At splashdown waterCry takes over.
 export function fallDepth(p, drop, ship = false) {
-  if (!p?.alive) return null;
+  if (!p?.alive || p.fireHop) return null;
   if (ship && p.seaTicks) return sinkPhase(p) || null;
   if (p.swimming) return null;
   if (!ship) return p.y < -2.6 && p.vy < -8 ? unit(-p.y / drop) : null;
@@ -1303,7 +1303,7 @@ export class Sfx {
       const p = players[i];
       if (i === ownSeat || !p?.alive) { was.delete(i); continue; }
       const prev = was.get(i);
-      const phase = p.swimming || p.bike ? 'other' : p.onGround || p.boat ? 'ground' :
+      const phase = p.fireHop || p.swimming || p.bike ? 'other' : p.onGround || p.boat ? 'ground' :
         p.airJump === false ? 'double' : 'air';
       if (prev && phase === 'double' && prev !== phase) this.doubleJump({ x: p.x, y: p.y, z: p.z });
       else if (prev === 'ground' && phase === 'air' && p.vy > 4) this.hop({ x: p.x, y: p.y, z: p.z });

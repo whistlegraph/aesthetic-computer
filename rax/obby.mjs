@@ -1,6 +1,6 @@
 // The north wall and spiral are in the ship's coordinates.
 // The room sends the press, expiry, footholds and first summit landing.
-import { CFG, HZ, SCHEME_CELEBRATION, carryPad, eyeHeightOf, overLedge } from './world.mjs';
+import { CFG, HZ, SCHEME_CELEBRATION, carryPad, eyeHeightOf, fireHopAt, fireHopTicks, overLedge } from './world.mjs';
 import { BOWL_COURT } from './skate-bowl.mjs';
 import { FIRE_NORTH, seaPoint, voyage, bowlLevel, bowlSurface, tide, WASH_END } from './bowl-ship.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
@@ -144,6 +144,23 @@ export function stoneBox(stone,run,tick) {
   return {...box,spring:true,restY:at.restY ?? stone.y,sx,sz,roll,pitch,
     outline:roll || pitch ? outline.map(([u,v])=>padPoint(at,u,v)) : outline,
     prior:{spring:true,x:prior.x,z:prior.z,yMax:prior.y,sx:prior.sx ?? 0,sz:prior.sz ?? 0}};
+}
+
+// Offshore the deck can move metres in one frame. Interpolating the
+// player's deck coordinates independently from the stone makes even a
+// still foot bounce. Reproject its local contact on the rendered sea.
+export function fireRiderAt(p,run,tick,alpha=1) {
+  if (!p?.alive || run?.song!=='fire') return;
+  const hop=p.fireHop;
+  const box=n=>stoneBox(fireStones[n-1],run,tick);
+  if (hop?.start===run.startedAt && hop.n>=launch.n && hop.n<fireStones.length) {
+    const to=box(hop.n+1);
+    return fireHopAt(p,box(hop.n),to,hop,(hop.age-1+clamp(alpha))/fireHopTicks(to));
+  }
+  const n=p.obbyGrip?.n || p.obbyRide?.[0];
+  if (!(n>launch.n && n<=fireStones.length)) return;
+  if (p.obbyGrip) return carryGrip(p,box(n),CFG.eyeHeight);
+  if (p.onGround) return carryPad(p,box(n));
 }
 
 const press = 9, travel = 24, retreat = 6;

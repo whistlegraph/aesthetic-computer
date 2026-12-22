@@ -5311,6 +5311,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     };
     if (drawSetup2()) return;
+    let ridingFire;
     const drawSetup3 = () => {
     const steadyMount = reducedMotion?.matches && camera?.steadyYaw != null;
     const cameraAim = camera && direction(steadyMount ? camera.steadyYaw : camera.yaw, steadyMount ? camera.steadyPitch : camera.pitch);
@@ -5535,19 +5536,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const deckHeld = camera?.face ? (seat >= 0 ? 0 : 1 - (camera.flat || 0)) : 1;
     const offshore = ship && !xr && (orbit>0 || (camera && !camera.liveFollow && freeLook))
       ? clamp((Math.hypot(eye.x,eye.z)-WALK.outer)/12,0,1) * deckHeld : 0;
+    // The rider is already positioned on the sea. Level the lens only.
+    ridingFire = course && !xr && !camera && obby?.song==='fire' && (me?.fireHop || me?.obbyRide || me?.obbyGrip)
+      ? clamp((Math.hypot(me.x,me.z)-WALK.outer)/35,0,1) : 0;
     let balance=0;
     if (offshore) {
       const next=seaEye(course,eye,offshore);
       aim={...aim,x:aim.x+(next.x-eye.x),y:aim.y+(next.y-eye.y),z:aim.z+(next.z-eye.z)};
       eye=next;
-    } else if(course && freeLook && !camera && !third && me && !reducedMotion?.matches) {
+    } else if(!ridingFire && course && freeLook && !camera && !third && me && !reducedMotion?.matches) {
       // Let the head balance against roll without moving the aiming ray.
       const dx=aim.x-eye.x,dz=aim.z-eye.z;
       const bank=(course.up[0]*dz-course.up[2]*dx)/Math.max(.001,Math.hypot(dx,aim.y-eye.y,dz));
       balance=clamp(.58*bank,-.07,.07);
     }
     projector.camera(eye, aim, aspect, roll + slideBank + balance, shotFov ?? (freeLook ? LOOK_FOV + 11 * droneBoost : undefined));
-    if (offshore) stabilize(projector,course,offshore);
+    if (offshore || ridingFire) stabilize(projector,course,offshore || ridingFire);
     else if (course && freeLook && !camera && third && me?.monowheel?.type==='skateboard')
       stabilize(projector,course,.45);
     // 🤸 In a flip the eye turns with the body, about the hip, by the body's own turn (trick-hud.mjs flipEye):
@@ -6109,7 +6113,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           setSkin(oceanMesh.vertices,oceanMesh.skin);
         }
         const hz = !blueprint && qualityLevel >= 3 ? (qualityLevel === 4 ? 20 : 30) : 45;
-        const frame=Math.floor(windSeconds*hz);
+        const frame=ridingFire ? windSeconds*hz : Math.floor(windSeconds*hz);
         if (oceanMesh.frame!==frame || oceanMesh.hz!==hz || oceanMesh.card!==projector.card) {
           oceanMesh.hz=hz;
           oceanMesh.frame=frame;

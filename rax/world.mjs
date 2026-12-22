@@ -792,6 +792,18 @@ export function carryPad(p, pad) {
   return delta ? {...p,x:p.x+delta*pad.nx,z:p.z+delta*pad.nz,obbyRide:[pad.obby,pad.shift]} : p;
 }
 
+export const fireHopTicks = to => to.moving ? 56 : 37;
+export function fireHopAt(p,from,to,hop,t,side=hop.side) {
+  const pose={};
+  const dx=to.x-from.x, dz=to.z-from.z, span=Math.hypot(dx,dz);
+  pose.x=from.x+dx*t+hop.x*(1-t)+side*dz/span;
+  pose.z=from.z+dz*t+hop.z*(1-t)-side*dx/span;
+  const start=padTop(from,{x:from.x+hop.x,z:from.z+hop.z});
+  const feet=start*(1-t)+padTop(to,pose)*t+(to.moving ? 13 : 6)*t*(1-t);
+  pose.y=feet+eyeHeightOf(p);
+  return pose;
+}
+
 // A Campfire jump follows both ends of the span as the ship rolls.
 // Jump launches once per press. Steer across the line of flight to
 // choose a spot on the next speaker, or overshoot its actual outline.
@@ -804,15 +816,10 @@ function fireJump(p,cmd,from,fixed) {
   const to=fixed.find(b=>b.obby===from.obby+1 && b.fire===from.fire);
   if (!to || to.ferry) return;
   const hop=p.fireHop || {start:from.fire,n:from.obby,x:p.x-from.x,z:p.z-from.z,age:0,side:0};
-  const duration=to.moving ? 56 : 37;
+  const duration=fireHopTicks(to);
   const age=hop.age+1, t=age/duration;
   const side=hop.side+clamp(cmd.right || 0,-1,1)*3.6/duration;
-  const dx=to.x-from.x, dz=to.z-from.z, span=Math.hypot(dx,dz);
-  pose.x=from.x+dx*t+hop.x*(1-t)+side*dz/span;
-  pose.z=from.z+dz*t+hop.z*(1-t)-side*dx/span;
-  const start=padTop(from,{x:from.x+hop.x,z:from.z+hop.z});
-  const feet=start*(1-t)+padTop(to,pose)*t+(to.moving ? 13 : 6)*t*(1-t);
-  pose.y=feet+eyeHeightOf(pose);
+  Object.assign(pose,fireHopAt(pose,from,to,hop,t,side));
   pose.onGround=age===duration && overLedge(to,pose);
   delete pose.obbyRide;
   if (age<duration) {

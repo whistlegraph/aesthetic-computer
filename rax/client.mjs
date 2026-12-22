@@ -169,7 +169,7 @@ import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat
 import { atServe, SERVE } from './bowl-soccer.mjs';
 import { BowlPlayback, canPlayFlight, visibleBall } from './raxball-playback.mjs';
 import { trackBall, trackStride } from './raxball-preview.mjs';
-import { atObby, obbyWalls, stonesFor, stoneAt, wingPrize, torchPrize, OBBY_BUTTON, FIRE_BUTTON } from './obby.mjs';
+import { atObby, fireRiderAt, obbyWalls, stonesFor, stoneAt, wingPrize, torchPrize, OBBY_BUTTON, FIRE_BUTTON } from './obby.mjs';
 import { PadPlayback } from './obby-playback.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
@@ -10438,11 +10438,17 @@ function step(now, xr) {
   const worldTime = tick / HZ;
   // The ordinary remote playback buffer trails the feet by at least six
   // ticks. Drive the active pad and the pen with the movement clock instead.
-  const livePads = !replay && !deathShow && snapshot?.obby && padPlayback.run;
+  let livePads = !replay && !deathShow && snapshot?.obby && padPlayback.run;
   if (connected && livePads) padPlayback.schedule(now);
-  const padTick = !livePads ? tick : player?.fireHop || player?.obbyRide && (livePads.summitAt==null || livePads.song==='fire')
+  const padTick = !livePads ? tick :
+    livePads.song==='fire' && livePads.summitAt!=null ? Math.max(livePads.summitAt,tick) :
+    player?.fireHop || player?.obbyRide && (livePads.summitAt==null || livePads.song==='fire')
     ? Math.max(padPlayback.tick,Math.max(snapshot.tick,predictionTick)+pending.length)
     : Math.max(padPlayback.tick,Math.min(padPlayback.tick+6,matClock.tick(now) ?? tick));
+  // Render the ship, ocean, floating pads and rider at the same fractional
+  // instant. Leave prediction and deliberately frozen film clocks alone.
+  if (livePads?.song==='fire' && Math.abs(livePads.seaAt+padTick/HZ-worldClock/1000)<2)
+    livePads={...livePads,seaAt:worldClock/1000-padTick/HZ};
   const shownHeads = renderedHeads;
   focusObject = null;
   // 🚁 Looking on with the mouse free, the lens is in focus on what the mouse is over, not where the sight is, coming to it as an eye does; over nothing, far off (2026-12-10, @jeffrey: "in drone / spectator mode, hovering should adjust focal depth of field").
@@ -10603,6 +10609,12 @@ function step(now, xr) {
   const retainPeer = canOfferWarp && !focusObject && !lockOn && aimTargets.get(peerWarpHint.id)?.peerWarp;
   peerWarpHint.update(hoverPeer,retainPeer,now,!!lockOn);
   const displayed = presentation.sample(debt / DT, elapsed);
+  const rider = fireRiderAt(player,livePads,padTick,debt/DT);
+  if (rider && displayed) {
+    displayed.x=rider.x;
+    displayed.y=rider.y;
+    displayed.z=rider.z;
+  }
   if (raxDebug) window.raxShown = displayed ? [displayed.x, displayed.y, displayed.z] : null; // (?debug: where the body is drawn this frame, for a test to read: test/fall-browser.mjs)
   if (raxDebug) window.raxReplayDbg = { has: !!replay, alive: player?.alive, seat, log: replayLog.length, first: replayLog[0]?.tick, last: replayLog.at(-1)?.tick, died: replay?.tick, since: replay ? Math.round(now - replay.at) : null };
   // 👂 A drone with its lens held sees where the sounds are (sound-sight.mjs): asked for here, before each sound below is set, so each can say its place.
@@ -10667,7 +10679,7 @@ function step(now, xr) {
     // The mat has its own downstroke and release. Keep the shoe scuff and
     // voiced hop off those two strokes.
     const matStroke = movingBody.trampolineBeat?.phase;
-    if (continuous && matStroke !== 'rise' && !prev.wetFeet && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike)
+    if (continuous && !movingBody.fireHop && matStroke !== 'rise' && !prev.wetFeet && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike)
       sfx.hop(null,prev.pad);
     if (continuous && matStroke !== 'compress' && !wetFeet && prev.aloftAt != null && !aloft && movingBody.onGround && !movingBody.obbyRide && performance.now() - prev.aloftAt > 180 && prev.vy < -1.5) sfx.land(clamp(-prev.vy / 14, 0, 1));
     // 🦋 A flap is a whoosh; gliding, the wings flutter for as long as it lasts (wings.mjs).

@@ -10,7 +10,7 @@ const { STAGE, STAGE_HALF, CFG, HZ, MAX_PLAYERS, seatColor, SCHEME_CELEBRATION, 
 const { Match } = await import('../match.mjs');
 const { FIRE_BUTTON, OBBY_BUTTON, STONES, stonesFor, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, stoneRise, stoneFoldAt, settledStones,
   WING_POP_TICKS, speakerDepth, obbyWater, spikeRise,
-  obbyWalls, atObby, obbyStep, stoneAt, stoneBox, heldPads, visitedPads, padHz, padStrength, padVolume, obbyResetSeconds } = await import('../obby.mjs');
+  obbyWalls, atObby, obbyStep, stoneAt, stoneBox, fireRiderAt, heldPads, visitedPads, padHz, padStrength, padVolume, obbyResetSeconds } = await import('../obby.mjs');
 const { SERVE } = await import('../bowl-soccer.mjs');
 const { bowlLevel, FIRE_NORTH, seaPoint, voyage } = await import('../bowl-ship.mjs');
 const { WINGS } = await import('../wings.mjs');
@@ -875,6 +875,23 @@ test('Sad Campfire has a separate socket, 32 marks, and an independent retry',()
   assert.equal(match.snapshot().obby.song,undefined);
 });
 
+test('a foot on the offshore pad stays planted across presentation lag and the return flight',()=>{
+  const run=new Obby(0,dry,'fire');
+  const {n}=stonesFor(run).at(-1);
+  for (const stone of stonesFor(run).slice(-2)) {
+    if (stone.n===n) run.summitAt=600;
+    for (let tick=600;tick<1200;tick+=3) {
+      const at=stoneBox(stone,run,tick);
+      const p={alive:true,onGround:true,x:at.x+.2,y:at.yMax+CFG.eyeHeight,z:at.z-.3,
+        obbyRide:[stone.n,0,at.yMax,0,0,at.x,at.z]};
+      const t=tick-6.5;
+      const target=stoneAt(stone,run,t), shown=fireRiderAt(p,run,t);
+      assert.ok(Math.abs(shown.y-CFG.eyeHeight-target.y)<1e-6);
+      assert.ok(Math.hypot(shown.x-target.x-.2,shown.z-target.z+.3)<1e-6);
+    }
+  }
+});
+
 test('jump across the sea, light a torch, fly back, drop it and pick it up',()=>{
   const {match,seat,visitor}=origin();
   match.now=()=>dry+match.tick*1000/HZ;
@@ -894,7 +911,15 @@ test('jump across the sea, light a torch, fly back, drop it and pick it up',()=>
   };
   for (const stone of stones.slice(1)) {
     advance(1);
-    for (let j=0;j<60 && visitor.player.fireHop;j++) advance();
+    for (let j=0;j<60 && visitor.player.fireHop;j++) {
+      const p=visitor.player;
+      assert.equal(fallDepth(p,100,true),null);
+      if (stone.n>5) {
+        const at=fireRiderAt(p,run,match.tick);
+        for (const k of ['x','y','z']) assert.ok(Math.abs(at[k]-p[k])<1e-6);
+      }
+      advance();
+    }
     const p=visitor.player;
     assert.equal(p.obbyRide?.[0],stone.n,JSON.stringify(p));
     advance();
