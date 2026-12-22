@@ -55,7 +55,7 @@ try {
   await page.waitForFunction(() => Math.hypot(raxDebug().player.x, raxDebug().player.z) < .1);
   await page.keyboard.down('Space');
   const first = await combo(1);
-  assert.ok(first.marker.h > 10 && !first.left && !first.right);
+  assert.ok(first.marker.h > 10 && first.left && first.right, 'the first bounce is already worked out two ways');
   await page.keyboard.up('Space');
   const centered = (marker, grid) => {
     assert.ok(marker.w > 0 && marker.h > 0, JSON.stringify(marker));
@@ -68,12 +68,9 @@ try {
     centered(marker, grid);
     assert.ok(marker.y + marker.h < grid.height / 2, 'keep the sight clear');
     if (width === 800) assert.ok(marker.h > first.marker.h);
-    if (count < 5) assert.ok(!left && !right);
-    else {
-      assert.ok(left && right, 'both expressions share the number');
-      assert.ok(left.x >= 0 && left.x + left.w < marker.x);
-      assert.ok(right.x > marker.x + marker.w && right.x + right.w <= grid.width);
-    }
+    assert.ok(left && right, 'both expressions share the number');
+    assert.ok(left.x >= 0 && left.x + left.w < marker.x);
+    assert.ok(right.x > marker.x + marker.w && right.x + right.w <= grid.width);
     // Confirm an award on the server during a real run.
     rider().footAward = {name: 'frontflip', seq: 1e6 + count};
     const stacked = await page.waitForFunction(() => {

@@ -19,16 +19,17 @@ function value(line) {
 }
 
 test('both sides of the live count evaluate to the rebound, by two different styles of math', () => {
-  for (let n = 1; n < 5; n++) assert.equal(bounceEquations(n), null);
+  assert.equal(bounceEquations(0), null);
+  assert.equal(bounceEquations(COUNT_MAX + 1), null);
   const seen = new Set();
   let before = '';
-  for (let n = 5; n <= COUNT_MAX; n++) {
+  for (let n = 1; n <= COUNT_MAX; n++) {
     const math = bounceMath(n), [left, right] = bounceEquations(n);
     assert.notEqual(left, right);
     assert.notEqual(math[0][0], math[1][0], n + ' uses one style twice');
     assert.equal(value(left), n, left);
     assert.equal(value(right), n, right);
-    assert.ok(bounceSpan(left) <= 27 && bounceSpan(right) <= 27);
+    assert.ok(bounceSpan(left) <= 35 && bounceSpan(right) <= 35);
     assert.notEqual(math.map(way => way[0]).join(), before, n + ' repeats the count before it');
     before = math.map(way => way[0]).join();
     for (const [style] of math) {
@@ -36,7 +37,7 @@ test('both sides of the live count evaluate to the rebound, by two different sty
       assert.ok(n >= LEVELS[style], style + ' shows too early, at ' + n);
     }
     // A cramped HUD still gets two short expressions, or none.
-    for (let room = 3; room < 27; room += 4) {
+    for (let room = 3; room < 35; room += 4) {
       const short = bounceEquations(n, room);
       if (!short) continue;
       assert.notEqual(short[0], short[1]);
@@ -48,16 +49,23 @@ test('both sides of the live count evaluate to the rebound, by two different sty
   assert.equal(bounceSpan('3×4'), 11);
   assert.equal(bounceSpan('152/4'), 11);
   assert.equal(bounceSpan('Σ12'), 11);
-  // The rare exact ones take the right side.
+  // The very first bounces are already worked out, and every style is met by the fourth.
+  assert.deepEqual(bounceEquations(1), ['0+1', '2⁰']);
+  assert.deepEqual(bounceEquations(3), ['15÷5', 'Σ2']);
+  assert.deepEqual(bounceEquations(4), ['16/4', '2²']);
+  assert.ok(Object.values(LEVELS).every(level => level <= 4));
+  // The rare exact ones take the right side, and a factorial is written out beside itself.
   assert.equal(bounceEquations(9)[1], '3²');
-  assert.equal(bounceEquations(24)[1], '4!');
   assert.equal(bounceEquations(27)[1], '3³');
   assert.equal(bounceEquations(32)[1], '2⁵');
   assert.equal(bounceEquations(13)[1], '5+8');
   assert.equal(bounceEquations(10)[1], '1+2+3+4');
   assert.equal(bounceEquations(28)[1], 'Σ7');
-  assert.deepEqual(bounceEquations(12), ['3+4+5', '6+6']);
-  assert.deepEqual(bounceEquations(17), ['34/2', '√289']);
+  assert.deepEqual(bounceEquations(2), ['2×1', '2!']);
+  assert.deepEqual(bounceEquations(6), ['3×2×1', '3!']);
+  assert.deepEqual(bounceEquations(24), ['4×3×2×1', '4!']);
+  assert.deepEqual(bounceEquations(120), ['5×4×3×2×1', '5!']);
+  assert.equal(bounceEquations(120, 27)[1], '5!');
 });
 
 function frame(counter, phase, progress, still = false) {
@@ -87,7 +95,7 @@ test('each expression is colour coded by its style and moves with the bounce', (
       assert.deepEqual(sideFrame(counter, side, 'compress', .9, true), still);
       assert.deepEqual(sideFrame(counter, side, 'fall', .4, true), still);
       // It writes itself out, lands in a flash, glints on the way down and sinks with the mat.
-      assert.ok(sideFrame(counter, side, 'rise', .05).length < still.length);
+      assert.ok(sideFrame(counter, side, 'rise', .01).length < still.length);
       assert.notDeepEqual(sideFrame(counter, side, 'rise', .3), still);
       assert.notDeepEqual(sideFrame(counter, side, 'fall', .5), still);
       assert.notDeepEqual(sideFrame(counter, side, 'compress', 1), still);
@@ -107,7 +115,10 @@ test('each expression is colour coded by its style and moves with the bounce', (
 
 test('beads count the quantity out wherever there is room', () => {
   // [count, side, beads in all, of which ghosts]
-  for (const [n, i, all, ghosts] of [[6, 0, 6, 0], [12, 1, 12, 0], [15, 0, 16, 1], [28, 1, 28, 0], [28, 0, 36, 8], [36, 1, 36, 0]]) {
+  const sample = [[1, 0, 1, 0], [3, 1, 3, 0], [5, 0, 9, 4], [28, 1, 28, 0], [36, 1, 36, 0],
+    // The work of a factorial, and what is left over or missing from one.
+    [6, 0, 6, 0], [24, 1, 24, 0], [120, 1, 120, 0], [26, 1, 26, 0], [19, 0, 24, 5]];
+  for (const [n, i, all, ghosts] of sample) {
     const counter = bounceCounter(n, 640, 360, 4), side = counter.sides[i];
     assert.equal(side.beads, all, side.line);
     const plain = sideFrame(counter, side, 'rise', 0, true).filter(box => box.w === box.h && box.z === 0);
@@ -115,12 +126,26 @@ test('beads count the quantity out wherever there is room', () => {
     assert.equal(dim, ghosts, side.line);
     // They drop in during the rise and the ghosts blink on the way down.
     const count = (phase, t) => sideFrame(counter, side, phase, t).length;
-    assert.ok(count('rise', .1) < count('rise', .4) && count('rise', .4) <= count('rise', 1));
+    assert.ok(count('rise', .02) < count('rise', 1) && count('rise', .4) <= count('rise', 1));
     if (ghosts) assert.ok(count('fall', .2) < count('fall', .05));
   }
   // A quantity too large to count, or a HUD too narrow, shows the expression alone.
   assert.ok(bounceCounter(999, 640, 360, 4).sides.every(side => !side.beads));
   assert.ok(bounceCounter(28, 120, 70, 4).sides.every(side => !side.beads));
+});
+
+test('the count changes typeface as the streak climbs', () => {
+  const seen = new Map();
+  for (let n = 1; n <= 10; n++) {
+    const counter = bounceCounter(n, 400, 240, 4);
+    assert.equal(counter.face, bounceCounter(n + 10, 400, 240, 4).face);
+    assert.equal(counter.face, Math.floor((n - 1) / 2));
+    seen.set(counter.face, frame(bounceCounter(8, 400, 240, 4), 'rise', 0, true));
+  }
+  assert.equal(seen.size, 5);
+  // The same digit is drawn differently in each: compare 8 in every face.
+  const shapes = [15, 17, 19, 21, 23].map(n => JSON.stringify(frame(bounceCounter(n, 400, 240, 4), 'rise', 0, true).map(b => [b.w, b.h])));
+  assert.equal(new Set(shapes).size, 5);
 });
 
 test('the digits grow and react to the mat, while reduced motion holds the full face', () => {
@@ -150,7 +175,7 @@ test('the full animation fits its reserved pixels and the equations flank the co
           assert.ok(x >= b.x && x+w <= b.x+b.w && y >= b.y && y+h <= b.y+b.h);
         }
       }
-      assert.equal(counter.sides.length, n < 5 ? 0 : 2);
+      assert.equal(counter.sides.length, 2);
       for (const [i, side] of counter.sides.entries()) {
         for (const [phase,t] of [['rise',0], ['rise',.1], ['rise',.23], ['rise',.6], ['fall',.5], ['compress',1]]) {
           const boxes = sideFrame(counter, side, phase, t);
