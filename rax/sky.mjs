@@ -7,6 +7,28 @@
 // for everyone, whatever their clock says. (It was a day in twenty-four
 // minutes.) The zone's distance from UTC is asked once a minute, so the
 // clocks changing is followed.
+// Local bowl sunglasses. The first stop leaves the scene untouched.
+const sunglasses = [
+  { name: 'off', opacity: 0 },
+  { name: 'rose', ink: 0x9e2857, opacity: .26 },
+  { name: 'dark', ink: 0x101421, opacity: .42 },
+  { name: 'blue', ink: 0x174b99, opacity: .28 },
+  { name: 'yellow', ink: 0xc9a51b, opacity: .23 },
+  { name: 'orange', ink: 0xc65b14, opacity: .27 },
+].map(Object.freeze);
+
+export function bowlSunglasses(text, current = 'off') {
+  const match = /^\/(?:shades|sunglasses)(?:\s+(.*))?$/i.exec(text.trim());
+  if (!match) return null;
+  const index = Math.max(0, sunglasses.findIndex(lens => lens.name === current));
+  const lens = match[1]
+    ? sunglasses.find(lens => lens.name === match[1].toLowerCase())
+    : sunglasses[(index + 1) % sunglasses.length];
+  return lens
+    ? { lens, message: `Sunglasses: ${lens.name}` }
+    : { lens: sunglasses[index], message: '/shades rose, dark, blue, yellow, orange or off' };
+}
+
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const STEPS = 480; // sky pictures in a day: one every three minutes
 const LA = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', hour: 'numeric', minute: 'numeric', second: 'numeric' });

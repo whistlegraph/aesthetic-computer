@@ -2555,6 +2555,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const sprayCloud = new SprayCloud(), visor = new SprayVisor();
   const bowlDye = new BowlDye();
   let dyePipe, pipeCycle, washFilter, filterInk;
+  let sunglassesFilter, sunglassesInk;
   // 🦷 An enemy with a body of its own (enemies.mjs): its KidLisp, compiled once for each stage of it, and drawn as a built thing is.
   const enemyBodies = new Map();
   // 😠 Its sprite for the crosshair (enemies.mjs `face`): its own if it has one, or else its body.
@@ -4522,6 +4523,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     bowlScheme = null,
     focusedBowl = false,
+    sunglasses,
     rc = null,
     readyStone = null,
     rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, survival = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, jungleRun = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
@@ -9129,6 +9131,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       projector.overlay(washFilter,2,2,true,tvSubject >= 0 ? opacity * .4 : opacity);
     }
+    // Shade the scene before drawing the HUD. Keep the pool wash independent.
+    if (sunglasses?.opacity && !blueprint && !approachScene && !replaying && !spectator) {
+      if (sunglassesInk !== sunglasses.ink) {
+        sunglassesInk = sunglasses.ink;
+        sunglassesFilter = model(({ rect }) => rect(-1, -1, .00009, 2, 2, sunglassesInk));
+      }
+      projector.overlay(sunglassesFilter, 2, 2, true, sunglasses.opacity);
+    }
     if (wristRect) hudPack.claim('wrist', wristRect);
     if (radial) {
       const { unit } = hud;
@@ -9413,6 +9423,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               // a while (H, on the keys, brings them back).
               // ⌚ In at the wrist, every key for the hand in use, and under them the wrist's own (always shown there: it is a different way of holding the controls). This is where the whole list lives now; walking, the corner holds none of it (2026-12-03).
               ...(((wristIn > 0.6 && wristTab === 'radio') || crib) && !xr && input !== 'touch' && !scheme?.legend && me?.alive && !replaying ? legendRows(crib && !(wristIn > 0.6) ? 'keys' : input, held, me?.monowheel ? rideLegend(me) : LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
+              ...(crib && sunglasses !== undefined && !xr && !replaying ? [hintSpans('/shades cycle sunglasses  /shades off', THEME.dim)] : []),
               ...(wristIn > 0.6 && !xr ? legendRows(input === 'touch' ? 'keys' : input, held, WRIST_LEGEND) : []),
               // (A game's legend is its whole hint, and stays; a board's keys stand a few seconds after getting on.)
               ...(showLegend && !(wristIn > 0.6 && !xr) && (scheme?.legend || (!crib && me?.monowheel && now - (bikedAt ?? -Infinity) < BIKE_KEYS_MS)) ? legendRows(input, held, scheme?.legend || rideLegend(me)) : []),
