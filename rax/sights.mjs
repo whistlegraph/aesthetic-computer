@@ -1,3 +1,5 @@
+import { hipTransform } from './trick-hud.mjs';
+
 // 🎯 Aiming down a gun's own sights. With the lens closed a gun in hand is
 // held under the eye (view.mjs), and it is put there by its own shape: the
 // highest thing on its centre line, the front post, sits just under the line
@@ -25,7 +27,7 @@ export function reachGrip(to, grip, side, free = 1) {
   if (!grip) return;
   const target = side === 1 ? grip.wrist || [grip.x, grip.y - .05, grip.z] : grip.support;
   if (!target) return;
-  const weight = side === 1 ? grip.reach : grip.raise * grip.reach * free;
+  const weight = side === 1 ? grip.reach : (grip.supportHand?.reach ?? grip.raise * grip.reach) * free;
   for (let k = 0; k < 3; k++) to[k] += (target[k] - to[k]) * weight;
 }
 
@@ -93,6 +95,22 @@ export function gripPoint(pose, [x, y, z]) {
   }
   const depth = y * sp + z * cp;
   return [pose.x + x * cy + depth * sy, pose.y + y * cp - z * sp, pose.z - x * sy + depth * cy];
+}
+
+// Move along the handle in the model, then put the cuff in world space.
+export function gripContact(at, boxes, socket) {
+  const part = boxes[socket.part];
+  if (!part) return;
+  const [x,y,z] = gripPoint(at, [part.x,part.y,part.z]);
+  const pose = {x,y,z,yaw:at.yaw,pitch:at.pitch + (socket.pitch || 0)};
+  if (at.roll) {
+    // The handle tilts in the barrel's frame, before the launcher banks.
+    const axis = {...at,x:0,y:0,z:0};
+    const turn = hipTransform(x,y,z,(...v) => gripPoint(axis,v));
+    [,,,pose.yaw,pose.pitch,,pose.roll] = turn(x,y,z,0,socket.pitch);
+  }
+  if (socket.offset) [pose.x,pose.y,pose.z] = gripPoint(pose,[0,socket.offset,0]);
+  return { socket, pose, wrist:gripPoint(pose,socket.wrist) };
 }
 
 // Aim in the same frame as the arm. A lock stays in the room while the

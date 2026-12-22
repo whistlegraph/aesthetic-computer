@@ -8,6 +8,19 @@ import { isLauncher, ROCKET_CLIP, rocketCooldown } from './raxette.mjs';
 const mint=0x69ffef, ice=0xd9fcff, coral=0xff4873, shell=0xe2efff, dark=0x191634;
 const tau=2*Math.PI;
 
+// The two swept handles in $rox are capsules 1 and 2. Work in their
+// own axes so the glove stays put when the sleeve recoils or the eye tilts.
+export const roxGrip = {
+  part: 1, pitch: Math.atan2(.068, .267),
+  wrist: [-.046,-.093,-.118], palm: [-.062,0,-.044], thumb: [.052,.043,.012],
+  fingers: [[-.002,.068,.064],[.025,.027,.058],[.022,-.012,.058],[.018,-.05,.056]],
+  support: {
+    part: 2, pitch: Math.atan2(.1, .173), offset: -.023, curl: .049,
+    wrist: [.051,-.105,-.106], palm: [.055,0,-.038], thumb: [-.046,.052,.007],
+    fingers: [[-.041,.056,.027],[-.04,.019,.027],[-.039,-.018,.028],[-.035,-.055,.03]],
+  },
+};
+
 export const roxCase=model(({quad,tri})=>{
   // Taper the sleeve into the barrel and sweep the two side vanes back.
   const ring=(n,r,z)=>[Math.sin(n*tau/8)*r,.4+Math.cos(n*tau/8)*r,z];

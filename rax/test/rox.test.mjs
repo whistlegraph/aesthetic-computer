@@ -4,7 +4,8 @@ import { Match, ROCKET_CLIP, ROCKET_SECONDS } from '../match.mjs';
 import { HZ, CFG, muzzleOf } from '../world.mjs';
 import { houseRox, HOUSE_SOURCES } from '../armory.mjs';
 import { PAD_ITEMS } from '../bowl-walk.mjs';
-import { sightLine } from '../sights.mjs';
+import { sightLine, aimedGrip, gripContact, gripPoint, reachGrip } from '../sights.mjs';
+import { roxGrip } from '../rox-model.mjs';
 import { sourceFrame } from '../object-language.mjs';
 
 // One body alone in a room, a rox in its hand.
@@ -35,6 +36,38 @@ test('its program is written so the KidLisp store can name it rox', () => {
   const lines = HOUSE_SOURCES.rox.toLowerCase().split('\n').map(l => l.trim()).filter(Boolean);
   assert.ok(lines.length >= 2 && lines.length <= 6);
   assert.equal(lines.map(l => l.match(/[a-z]+/)[0][0]).join('').slice(0, 3), 'rox');
+});
+
+test('both gloves stay on the swept Rox grips through aim and sleeve recoil', () => {
+  const {gun} = armed();
+  const eye = {x:4,y:1.7,z:-2};
+  for (const forward of [[0,0,1],[.6,.8,0],[0,-.8,-.6]]) {
+    const {vertices,boxes} = sourceFrame(gun.geometry,0);
+    const at = aimedGrip(vertices,eye,forward,gun);
+    const rear = gripContact(at,boxes,roxGrip);
+    const front = gripContact(at,boxes,roxGrip.support);
+    const handle = boxes[roxGrip.part], trigger = boxes[4];
+    assert.deepEqual([rear.pose.x,rear.pose.y,rear.pose.z],gripPoint(at,[handle.x,handle.y,handle.z]));
+    const fingertip = gripPoint(rear.pose,roxGrip.fingers[0]);
+    const button = gripPoint(at,[trigger.x,trigger.y,trigger.z]);
+    assert.ok(Math.hypot(...button.map((x,i)=>x-fingertip[i])) < .015);
+    assert.ok(roxGrip.palm[0]<0 && roxGrip.support.palm[0]>0);
+    assert.ok(Math.hypot(...rear.wrist.map((x,i)=>front.wrist[i]-x))>.18);
+    const grip = {...rear,reach:1,raise:.75,support:front.wrist,supportHand:{...front,reach:1}};
+    for (const [side,hand] of [[1,rear],[-1,front]]) {
+      const to = [0,0,0];
+      reachGrip(to,grip,side);
+      assert.deepEqual(to,hand.wrist);
+      const moving = sourceFrame(gun.geometry,.12);
+      assert.deepEqual(gripContact(at,moving.boxes,hand.socket).wrist,to);
+    }
+    const free = [0,0,0];
+    reachGrip(free,grip,-1,0);
+    assert.deepEqual(free,[0,0,0],'the watch can still take the left hand');
+    grip.supportHand.reach = .5;
+    reachGrip(free,grip,-1);
+    assert.deepEqual(free,front.wrist.map(x=>x/2),'the forearm follows the lift');
+  }
 });
 
 test('one pull sends one rocket, alone in the room and all, and the next waits', () => {

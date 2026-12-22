@@ -263,12 +263,12 @@ export class Projector {
     return { ...look, ...projectRadio(this, look?.radio), sx: this.sx, sy: this.sy, wide: this.stretch, lens: this.lens,
       focus: look?.focus ?? 8, dof: look?.dof ?? 1, range: this.range, aa: 2 };
   }
-  replaySky(layers) {
+  replaySky(layers, pose) {
     if (!layers) return;
     const { eye, scene } = this;
     for (const [index, mesh] of layers.entries()) {
       const first = scene.triangleCount;
-      this.draw(mesh, eye.x, eye.y, eye.z, 0, 0, SKY_SCALE);
+      this.draw(mesh, eye.x, eye.y, eye.z, pose?.yaw ?? 0, pose?.pitch ?? 0, SKY_SCALE, pose?.roll ?? 0);
       for (let i = first * 18 + 2; i < scene.triangleCount * 18; i += 6) scene.vertices[i] = 1 - (index + 1) / 0x400000;
       for (let i = first * 12 + 2; i < scene.triangleCount * 12; i += 4) scene.uvs[i] = 0;
     }

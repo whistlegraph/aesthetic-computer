@@ -260,6 +260,15 @@ a print. Walk between the two tables and drop
 through the **o** in **rax bowl** at the far end to return. You can stop,
 turn around and browse for as long as you like. No purchase is required.
 
+The screen above the exit loops your last impact. Open it for a full-screen
+view. Escape or B returns to the shop. Reduced motion holds the wall on the
+shirt pose until you open the replay.
+
+The replay keeps 1.2 seconds of your live body and weapon animation in
+memory. Both views use the game camera, materials and combat effects. The
+impact continues from the pieces the game created. Drowning and missed
+hits use the print simulation. The recording stays on your device.
+
 **Gib T** frames your impact in the room where it happened. A separate
 camera reconstructs the hit and flying parts from your last pose. For a
 drowning, the print stages a burst at the waterline. The camera only keeps
@@ -308,7 +317,7 @@ Set `GIB_T_GUEST=1` to check an unsigned guest print. The walk test also
 checks monthly support and the return path for existing supporters.
 
 ```sh
-node --test system/tests/gib-t.test.mjs rax/test/input-decree.test.mjs rax/test/gib-{room,phone,t,showroom}.test.mjs
+node --test system/tests/gib-t.test.mjs rax/test/input-decree.test.mjs rax/test/gib-{room,phone,t,showroom,replay}.test.mjs
 node --test rax/test/trial.test.mjs
 node rax/test/guest-shop-browser.mjs
 node rax/test/gib-t-browser.mjs
@@ -318,6 +327,7 @@ GIB_T_WALK=1 GIB_T_MOBILE=1 GIB_T_AIR=shot node rax/test/gib-t-browser.mjs
 GIB_T_SOFT=1 node rax/test/gib-t-browser.mjs
 GIB_T_FF1=1 GIB_T_AIR=shot node rax/test/gib-t-browser.mjs
 GIB_T_AIR=1 node rax/test/gib-t-browser.mjs
+GIB_T_AIR=rocket node rax/test/gib-t-browser.mjs
 GIB_T_FF1=1 node rax/test/gib-t-browser.mjs
 GIB_T_MOBILE=1 node rax/test/gib-t-browser.mjs
 GIB_T_SPLIT=1 GIB_T_AIR=1 node rax/test/gib-t-browser.mjs

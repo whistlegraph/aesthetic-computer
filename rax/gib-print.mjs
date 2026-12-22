@@ -6,12 +6,13 @@ import { oceanGrid, waterSurface } from './bowl-ship.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { setSkin } from './skin.mjs';
 
-export function impactMotion(event, body) {
+export function impactMotion(event, body, captured) {
   // The event fixes the impact in room metres, even when the last rendered
   // pose was several ticks behind. The same death always has the same pose.
   let seed = Math.imul(event.tick+1,2654435761) ^ Math.imul(event.seat+1,1597334677);
   const random = () => ((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
   const gore=new Gore({random});
+  if (captured) return Object.assign(gore,structuredClone(captured));
   const {at}=event;
   const dir=event.fell ? {x:0,y:1,z:0} : event.dir || {x:0,y:0,z:1};
   if (event.kind==='landing') {

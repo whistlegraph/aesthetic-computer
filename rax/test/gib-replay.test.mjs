@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { gibLead, gibReplay } from '../gib-replay.mjs';
+import { captureImpact, gibBursts, gibLead, gibReplay, gibSample } from '../gib-replay.mjs';
+import { Gore } from '../gore.mjs';
+import { drawSabers } from '../saber-model.mjs';
+import { setSkin, skinOf } from '../skin.mjs';
 import { impactParts } from '../gib-print.mjs';
 import { gibDisplay } from '../midlife-view.mjs';
 import { drawShop, samples } from '../gib-showroom.mjs';
@@ -61,6 +64,104 @@ test('incoming fire travels between samples by id, without keeping the shooter',
   assert.deepEqual(middle.bullets,[{id:1,x:12,y:1,z:1},{id:2,x:2,y:2,z:1}]);
   assert.equal(middle.rockets[0].x,6);
   assert.equal(middle.rockets[0].dir.x,-1);
+});
+
+test('the draw history is bounded, holds the lead during follow-through and resets on a new clock',()=>{
+  const frames=[], p=sample(0).players[seat];
+  for (let n=0;n<1000;n+=2) gibSample(frames,n,p);
+  assert.ok(frames.length<60 && frames[0].tick<=998-HZ*1.2);
+  const oldest=frames[0];
+  assert.equal(gibSample(frames,998,p),undefined);
+  const hit={tick:1000};
+  for(let n=1000;n<2000;n+=2) gibSample(frames,n,p,hit);
+  assert.equal(frames[0],oldest);
+  assert.ok(frames.at(-1).tick<=hit.tick+1.25*HZ && !frames.at(-1).at);
+  gibSample(frames,2,p);
+  assert.deepEqual(frames.map(f=>f.tick),[2]);
+});
+
+test('slow motion uses the sampled skin, weapon animation, flare and camera target',()=>{
+  const frames=[], a=sample(63), b=sample(93,{x:2});
+  const indices=new Uint32Array([0]), skin=new Float32Array([7]), flash=new Float32Array(18);
+  const draw=(mesh,x)=>[mesh,x,1,2,x?-.1:.1,0,1,0];
+  for(const s of [a,b]){
+    const p=s.players[seat], f=gibSample(frames,s.tick,p);
+    const gun=new Float32Array(18).fill(p.x);
+    setSkin(gun,skin);
+    f.body.push(draw({indices,skin,vertices:new Float32Array(6).fill(p.x)},p.x));
+    f.gear.push(draw(gun,p.x));
+    if(s===a) f.gear.push(draw(flash,0));
+  }
+  const after=gibSample(frames,event.tick,null,event);
+  after.fx.push(draw(flash,3));
+  const film=gibReplay({...source,world:{...world,frames},lead:gibLead([a,b],event,life)});
+  const start=film.read(0), mid=film.read(334);
+  assert.equal(start.actors[0],frames[0].body[0]);
+  assert.equal(mid.shot.aim.x,1);
+  assert.equal(mid.actors[0][0].indices,indices);
+  assert.equal(mid.actors[0][0].vertices[0],1);
+  assert.equal(mid.actors[1][0][0],1);
+  assert.equal(skinOf(mid.actors[1][0]),skin);
+  assert.equal(mid.actors[1][1],1);
+  assert.ok(Math.abs(mid.actors[1][4])<1e-7);
+  assert.equal(mid.actors[2][0],flash);
+  const hit=film.read(2000);
+  assert.ok(!hit.actors && hit.parts.length);
+  assert.equal(hit.fx[0][0],flash);
+  assert.ok(!film.read(3000).fx,'a particle cannot freeze after leaving the room');
+  assert.deepEqual(film.read(334),mid);
+  assert.equal(start.actors[1][0][0],0);
+});
+
+test('the real saber and its animated sweep stay with the local hand only',()=>{
+  const own=[],other=[],grips=new Map(),p=sample(63).players[seat];
+  const duel={holders:[1,seat],moves:[null,{at:60,name:'slash'}]};
+  drawSabers((...part)=>other.push(part),duel,[null,p],p,seat,65,grips,false,(...part)=>own.push(part));
+  assert.equal(other.length,1);
+  assert.equal(own.length,2);
+  assert.notEqual(own[0][0],other[0][0]);
+  assert.ok(own[1][0].length>0);
+  assert.equal(own[0][1],grips.get(seat).pose.x);
+});
+
+test('a confirmed rocket reaches its blast between packets and carries no shooter or hit list',()=>{
+  const before=sample(108), dir={x:-1,y:0,z:0}, at={...event.at};
+  const rocket={id:24,born:90,dir,owner:7,weaponId:'rocket-fight-0'};
+  before.rockets=[{...rocket,x:9,y:.8,z:0}];
+  const blast={type:'blast',id:26,seat:7,tick:120,at,rocket:{...rocket,hits:[{seat}]}};
+  const log=[before,{tick:122,events:[blast,blast]}];
+  const lead=gibLead(log,event,life),bursts=gibBursts(log,event.tick);
+  dir.x=50; at.x=50;
+  assert.deepEqual(bursts,[{tick:120,at:event.at,rocket:{id:24,born:90,dir:{x:-1,y:0,z:0}}}]);
+  const film=gibReplay({...source,lead,bursts});
+  film.read(0);
+  const mid=film.read(500);
+  assert.equal(mid.rockets[0].x,6);
+  assert.equal(mid.rockets[0].weaponId,'rocket-fight-0');
+  assert.equal(mid.rockets[0].born,90);
+  assert.deepEqual(mid.bursts,[]);
+  const lit=film.read(1500);
+  assert.ok(Math.abs(lit.bursts[0].age-.1)<1e-7);
+  assert.deepEqual(film.read(1500,true).bursts,[]);
+  assert.deepEqual(film.read(1500),lit);
+});
+
+test('the hit starts with the live pieces, independent of other deaths, seeks and the shirt',()=>{
+  const gore=new Gore({random:()=>.48});
+  const p={...body,x:2.9,base:.1,z:.02};
+  gore.gib({...event,seat:4,tick:40},p);
+  const impact=captureImpact(gore,()=>gore.gib(event,p));
+  assert.equal(impact.drops.length,70);
+  assert.ok(impact.gibs.length && impact.gibs.every(g=>g.seat===seat));
+  const live=gore.draws().filter(g=>g.seat===seat);
+  gore.step(1/HZ,[],8,world.slab);
+  const film=gibReplay({...source,world:{...world,hit:event,impact}});
+  assert.deepEqual(film.read(0).parts.filter(g=>g.seat===seat),live);
+  const moved=film.read(300);
+  assert.deepEqual(film.read(300,true).parts,impactParts(event,body,world).parts);
+  assert.deepEqual(film.read(300),moved);
+  film.restart();
+  assert.deepEqual(film.read(6000).parts.filter(g=>g.seat===seat),live);
 });
 
 test('the paused frame is the shirt exposure, including high-speed hits and falls',()=>{

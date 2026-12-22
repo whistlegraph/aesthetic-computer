@@ -20,7 +20,8 @@ import { GIB_ROOM } from '../partitions.mjs';
 import { shopPose } from '../gib-place.mjs';
 import { exhibits } from '../gib-showroom.mjs';
 import { supportLink } from '../gib-t.mjs';
-import { SINK_TICKS, SWIM_TICKS } from '../world.mjs';
+import { CFG, SINK_TICKS, SWIM_TICKS } from '../world.mjs';
+import { rackApproach } from '../raxette.mjs';
 
 const gibKey = randomBytes(32);
 const split = !!process.env.GIB_T_SPLIT;
@@ -28,10 +29,11 @@ const steam = !!process.env.GIB_T_STEAM;
 const ff1 = split || !!process.env.GIB_T_FF1;
 const mobile = !!process.env.GIB_T_MOBILE;
 const air = !!process.env.GIB_T_AIR;
+const rocket = process.env.GIB_T_AIR==='rocket';
 const impact = ['shot','landing'].includes(process.env.GIB_T_AIR)?process.env.GIB_T_AIR:'blast';
 const software=!ff1 && !!process.env.GIB_T_SOFT;
 const label=(steam?'steam':mobile?'mobile':split?'split':ff1?'tv':software?'software':'web')+
-  (air?impact==='blast'?'-air':'-'+impact:'');
+  (rocket?'-rocket':air?impact==='blast'?'-air':'-'+impact:'');
 const capture = process.env.GIB_T_CAPTURE;
 if (capture) mkdirSync(capture,{recursive:true});
 const stateDir=await mkdtemp(join(tmpdir(),'rax-gib-'));
@@ -238,7 +240,50 @@ async function exercise() {
   seat.bops=3;
   if(air){
     const p=seat.player;
-    if(impact==='landing'){
+    if(rocket){
+      // Observe actual submissions to each lens, without adding a debug
+      // API or changing the film clock. A moving stand-in fails this test.
+      await page.evaluate(async()=>{
+        const {Projector}=await import('./project.mjs');
+        const {roxCase}=await import('./rox-model.mjs');
+        const {ROCKET_PHASE}=await import('./rocket-fire.mjs');
+        const {skinOf}=await import('./skin.mjs');
+        const {keyOf}=await import('./texture-keys.mjs');
+        const metal=keyOf('fn:metal:64');
+        const {replayCamera,draw}=Projector.prototype;
+        const views=new WeakMap();
+        window.projected={wall:{},full:{}};
+        Projector.prototype.replayCamera=function(...args) {
+          const lens=replayCamera.apply(this,args);
+          const seen=document.querySelector('#gib-replay').ariaExpanded==='true' ? projected.full : projected.wall;
+          views.set(this,{lens,seen});
+          return lens;
+        };
+        Projector.prototype.draw=function(mesh,...args) {
+          const view=views.get(this);
+          if(view) {
+            if(skinOf(mesh)?.[0]===metal) view.metal=true;
+            if(mesh===roxCase && view.metal && view.lens.lit) view.seen.armed=true;
+            if(mesh?.[3]<-8-24*ROCKET_PHASE && view.lens.rocketWaves?.[3]>0) view.seen.blast=true;
+          }
+          return draw.call(this,mesh,...args);
+        };
+      });
+      // Take the real launcher, give the camera a running start and fire
+      // into the floor. The knockout takes the gun out of the next snapshot.
+      const m=room.match, shooter=seat.player;
+      Object.assign(shooter,rackApproach(shooter.seat,'rocket'),{y:CFG.eyeHeight,vx:0,vy:0,vz:0,skyEntry:false});
+      assert.ok(m.pressStone('rocket',shooter.seat,m.bowlTurn));
+      Object.assign(shooter,{x:1,z:5,yaw:0,pitch:0,health:1});
+      await page.evaluate(()=>raxLook({yaw:0,pitch:0}));
+      await delay(2800);
+      await shot('armed');
+      await page.evaluate(()=>raxLook({yaw:0,pitch:-49}));
+      await wait(()=>seat.player.pitch<-45);
+      await delay(120);
+      m.useItem(seat,{use:true});
+      assert.ok(m.rockets.at(-1)?.rox);
+    } else if(impact==='landing'){
       p.landingHit={mph:58,up:-.93,heading:.7};
       room.match.landBody(seat,p,{...p,vx:5,vz:-3,vy:-25});
     } else if(impact==='shot'){
@@ -293,6 +338,7 @@ async function exercise() {
   // The private replay opens in this seat's canvas without inspecting,
   // ordering or sending a shirt. Closing it returns to the same spot.
   await film.waitFor({state:'visible'});
+  if(rocket) await page.waitForFunction(()=>projected.wall.armed && projected.wall.blast);
   const here=swim();
   const changes=(a,b)=>{
     assert.equal(a.data.length,b.data.length);
@@ -342,6 +388,7 @@ async function exercise() {
   const two=PNG.sync.read(await page.screenshot({clip:screen}));
   assert.ok(changes(one,two)>.008,'the full replay is moving');
   await shot('impact');
+  if(rocket) await page.waitForFunction(()=>projected.full.armed && projected.full.blast);
   if(ff1) await press(1);
   else if(mobile) await tap(film);
   else await page.keyboard.press('Escape');

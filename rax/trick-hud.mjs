@@ -242,7 +242,7 @@ export function backflipPose(p, base) {
 
 // Arm joints are solved before the body turns. World contacts (a prop on
 // a rack, a rope, a writing surface) need the inverse turn for that solve.
-function hipTransform(cx, cy, cz, rotate) {
+export function hipTransform(cx, cy, cz, rotate) {
   const point = (x, y, z) => {
     const v = rotate(x - cx, y - cy, z - cz);
     return [v[0] + cx, v[1] + cy, v[2] + cz];
