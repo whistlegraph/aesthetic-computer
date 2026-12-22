@@ -78,6 +78,7 @@ import { createDiagnostics } from './diagnostics.mjs';
 import { framePaceRow, stallRow } from './stalls.mjs';
 import { stallCauses, wireRow, wireSummary, relaySummary, snapshotHeld } from './wire.mjs';
 import { wireKeep } from './wire-keep.mjs';
+import { ROUTE_PROBE } from './direct.mjs';
 import { automatedVisit, visitReferrer } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
 import { createWalks } from './walks.mjs';
 import { entryCounts } from './entry-counts.mjs';
@@ -2057,6 +2058,9 @@ export function createRaxServer({
     },
   });
   const backups = movementBackups(WebSocketServer);
+  // Measure the other WebSocket path without entering a room, reserving a
+  // seat or starting another snapshot stream. Only two fixed echoes.
+  const probes = new WebSocketServer({ noServer: true, maxPayload: 1, perMessageDeflate: false });
   const routes = !satellite && movementRTC ? RACE_HOSTS.filter(host => raceHosts.includes(host)) : [];
   const race = routes.length ? raceHome(WebSocket, routes, linkURL) : null;
   const relay = satellite ? raceRelay(WebSocketServer) : null;
@@ -2290,6 +2294,21 @@ export function createRaxServer({
     }
     if (url.pathname === `${prefix}/race`)
       return relay ? relay.upgrade(req, socket, head) : socket.destroy();
+    if (req.headers['sec-websocket-protocol'] === ROUTE_PROBE) {
+      if (satellite || !origin || url.search || probes.clients.size >= 32) return socket.destroy();
+      return probes.handleUpgrade(req, socket, head, ws => {
+        const deadline = setTimeout(() => ws.terminate(), 3000);
+        deadline.unref();
+        ws.on('error', () => ws.terminate());
+        ws.once('close', () => clearTimeout(deadline));
+        let replies = 0;
+        ws.on('message', (raw, binary) => {
+          if (binary || raw.toString() !== '?' || ++replies > 2) return ws.terminate();
+          ws.send('!');
+          if (replies === 2) ws.close();
+        });
+      });
+    }
     if (url.searchParams.get('movement') === 'backup')
       return backups.upgrade(req, socket, head);
     const audienceAllowed = ['https://aesthetic.computer', 'https://rax.ac', 'https://www.aesthetic.computer'].includes(origin?.origin.replace(VIEW_HOST, 'rax.ac')) &&
@@ -3166,7 +3185,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
     // stands up here: going to where the handle last stood would open a new
     // socket, and the pairing is this socket's alone.
     let pendingHandle;
-    const signIn = (account, token, paired = false) => {
+    const signIn = (account, token, paired = false, previousEye) => {
       if (member.accountId && member.accountId !== account?.sub) send(ws, { type: 'aesel-board', board: null });
       member.signedIn = !!account?.sub; // A verified account, with or without a handle yet.
       const handle = handleOf(account);
@@ -3188,7 +3207,11 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       const person = handle.toLowerCase();
       const incumbent = room.counterpart(person, member, true);
       const takeover = !!incumbent;
-      const mirror = incumbent && url.searchParams.get('mirror') === '1' && !watching && !waiting;
+      // A route switch can arrive before the old close. Hand over only
+      // the verified account's own seat on that exact screen in this room.
+      const replacing = previousEye && incumbent?.eye === previousEye && incumbent.room === room &&
+        account.sub && incumbent.accountId === account.sub && !room.match.competitive;
+      const mirror = incumbent && !replacing && url.searchParams.get('mirror') === '1' && !watching && !waiting;
       if (mirror) {
         // Keep the controlling screen last in the seat election. An explicit
         // take-body promotes the requesting connection in the same way.
@@ -3266,7 +3289,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       return true;
     };
     let accountAttempted = false;
-    const identifyAccount = async (token) => {
+    const identifyAccount = async (token, previousEye) => {
       if (
         accountAttempted ||
         typeof token !== 'string' ||
@@ -3293,7 +3316,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
             timer = setTimeout(resolve, 500);
           })]).finally(() => clearTimeout(timer));
         }
-        if (room.sessions.has(ws)) signIn(account, token);
+        if (room.sessions.has(ws)) signIn(account, token, false, previousEye);
       } catch {
         /* Unverified sessions remain guests: and the page is told the check did not go through, so it can say so and ask again. */
         send(ws, { type: 'auth', state: 'failed' });
@@ -3307,6 +3330,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
     };
     send(ws, {
       type: 'welcome', lifecycle, epoch: Date.now(),
+      ...(!satellite && { routeProbe: 1 }),
       ...(room.handoff && {resuming:true, resumeUntil:room.handoff.until}),
       ...(cameraChallenge && { cameraChallenge }),
       ...(reader && { studioChallenge:reader.challenge }),
@@ -3919,14 +3943,14 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       }
       if (data?.type === 'cancel-build' && owner && member.seat >= 0)
         builders.cancel(owner, key);
-      if (data?.type === 'account' && !accountAttempted) void identifyAccount(data.accessToken).finally(seatGuest);
+      if (data?.type === 'account' && !accountAttempted) void identifyAccount(data.accessToken, data.previousEye).finally(seatGuest);
       if (data?.type === 'account-none') seatGuest();
       // 📱 Looking on with nobody signed in: a code a phone can sign this
       // socket in with (pairing.mjs). A reload is a new socket: scan again.
       if (member.ff1 && owner && !satellite && !waiting && !watching && !guests) {
         if (data?.type === 'resume-tv' && !member.handle) {
           const account = store.rememberedTV(owner, data.grant);
-          if (account) signIn(account, null, true);
+          if (account) signIn(account, null, true, data.previousEye);
           else send(ws, { type: 'forget-tv' });
         }
         if (data?.type === 'forget-tv') {
@@ -5304,6 +5328,8 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       collections.disconnect();
       station.close();
       for (const ws of tvWss.clients) ws.terminate();
+      for (const ws of probes.clients) ws.terminate();
+      await new Promise(resolve => probes.close(resolve));
       await new Promise(resolve => tvWss.close(resolve));
       speech.close();
       stopWatching?.();

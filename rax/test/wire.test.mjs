@@ -280,6 +280,11 @@ test('late snapshots the server sent late are the server’s, and those every pa
 });
 
 test('a row can say how the page’s last connection ended, from a fixed list', () => {
+  const route = wireRow({ ms:5000, route:'edge', ended:'rerouted' });
+  const [after] = wireSummary([route]);
+  assert.equal(after.route,'edge');
+  assert.equal(after.after,'rerouted');
+  assert.equal(wireRow({ms:5000, route:'private.host'}).route,undefined);
   assert.equal(wireRow({ ms: 5000, ended: 'timed-out' }).ended, 'timed-out');
   assert.equal(wireRow({ ms: 5000, ended: 'because @someone left' }).ended, undefined);
   const pages = wireSummary([wireRow({ ms: 5000, ws: 300, ended: 'restart' }, { at: 1, session: 'a' }), wireRow({ ms: 5000, ws: 300 }, { at: 5001, session: 'a' })]);

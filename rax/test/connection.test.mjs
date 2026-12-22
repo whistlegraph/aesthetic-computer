@@ -6,6 +6,104 @@ import { WebSocket } from 'ws';
 import { Connection } from '../connection.mjs';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL } from '../world.mjs';
+import { ROUTE_PROBE } from '../direct.mjs';
+
+test('a fast movement echo exposes a stalled game stream, then fresh packets clear it', () => {
+  const c = new Connection();
+  c.probe(0);
+  c.echo(2115, 2200, 101215);
+  c.snapshot(1, 2200, 60, 99015);
+  assert.equal(c.routeDelay(2200), 2200);
+  assert.equal(c.state(2200,true).label, 'STALLED');
+  c.reply(0, 2250, 100100);
+  c.snapshot(2, 2250, 60, 101265);
+  assert.equal(c.routeDelay(2250), 2250, 'primary still slow even with a fresh UDP picture');
+  c.probe(2300);
+  c.reply(2300, 2400, 101365);
+  c.snapshot(3, 2400, 60, 101415);
+  assert.equal(c.routeDelay(2400), 0, 'do not wait for the displayed ping to settle');
+  assert.equal(c.state(2400,true).stalled, false);
+  c.reset();
+  assert.equal(c.routeDelay(5000), 0);
+});
+
+test('a slow primary ping counts without UDP, but a shared slowdown needs stale snapshots', () => {
+  const c = new Connection();
+  c.probe(0);
+  c.snapshot(1, 2500, 60, 100000);
+  assert.equal(c.routeDelay(2500), 1500, 'still waiting for a pong');
+  c.reply(0, 2500, 100000);
+  assert.equal(c.routeDelay(2500), 2500);
+  c.echo(1500, 2500, 100000);
+  assert.equal(c.routeDelay(2500), 0);
+  c.snapshot(2, 4000, 60, 100100);
+  assert.equal(c.routeDelay(4000), 1400);
+});
+
+test('alternate socket echoes twice without occupying a room or receiving gameplay', async t => {
+  const app = createRaxServer({guests:true, origins:['aesthetic.computer'], listHandles:async()=>[]});
+  t.after(()=>app.close());
+  await app.ready;
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server,'listening');
+  const url = 'ws://127.0.0.1:' + app.server.address().port + '/play';
+  const ws = new WebSocket(url,ROUTE_PROBE,{origin:'https://aesthetic.computer'});
+  t.after(()=>ws.terminate());
+  await once(ws,'open');
+  assert.equal(ws.protocol,ROUTE_PROBE);
+  const closed = once(ws,'close');
+  for (let i=0;i<2;i++) {
+    ws.send('?');
+    const [reply] = await once(ws,'message');
+    assert.equal(reply.toString(),'!');
+  }
+  await closed;
+  assert.equal(app.rooms.size,0);
+  for (const [suffix, origin] of [['?room=origin','https://aesthetic.computer'],['','https://unrelated.example']]) {
+    const refused = new WebSocket(url+suffix,ROUTE_PROBE,{origin});
+    const error = await once(refused,'error');
+    assert.ok(error);
+    assert.equal(app.rooms.size,0);
+  }
+});
+
+test('only the same verified account replacing its current screen inherits the seat', async t => {
+  const app = createRaxServer({
+    guests:false, verifyIdentity:async token=>({handle:'pilot',sub:token}),
+    listHandles:async()=>[], resolveHandleColors:async()=>null,
+  });
+  const sockets = [];
+  t.after(async () => { for (const ws of sockets) ws.terminate(); await app.close(); });
+  await app.ready;
+  app.server.listen(0,'127.0.0.1');
+  await once(app.server,'listening');
+  const url = `ws://127.0.0.1:${app.server.address().port}/play?room=watch&account=1&mirror=1&protocol=${PROTOCOL}`;
+  async function join(accessToken, previousEye) {
+    const ws = new WebSocket(url);
+    sockets.push(ws);
+    const [first] = await once(ws,'message');
+    const {eye} = JSON.parse(first);
+    return new Promise((resolve,reject) => {
+      const timer = setTimeout(()=>reject(Error('no signed-in presence')),3000);
+      ws.on('message',function listen(raw) {
+        const data = JSON.parse(raw);
+        if (data.type !== 'presence' || !data.self?.signedIn) return;
+        clearTimeout(timer);
+        ws.off('message',listen);
+        resolve({eye,seat:data.self.seat});
+      });
+      ws.send(JSON.stringify({type:'account',accessToken,previousEye}));
+    });
+  }
+  const player = await join('first');
+  assert.equal(player.seat,0);
+  assert.equal((await join('first','wrong-screen')).seat,-1);
+  assert.equal((await join('other',player.eye)).seat,-1);
+  const moved = await join('first',player.eye);
+  assert.equal(moved.seat,0);
+  assert.equal((await join('first',player.eye)).seat,-1,'old screen is no longer in control');
+  assert.equal(app.rooms.get('watch').match.seats.filter(Boolean).length,1);
+});
 
 test('ping accepts only outstanding echoes, including a real zero ms sample', () => {
   const c = new Connection();

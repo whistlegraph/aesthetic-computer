@@ -11,10 +11,14 @@ export class Connection {
     this.udpRtt = null;
     this.jitter = 0;
     this.lastReply = null;
+    this.lastTrip = null;
+    this.lastUdpReply = null;
     this.samples = 0;
     this.timeSamples = [];
     this.utcOffset = null;
     this.lastSnapshot = null;
+    this.snapshotFloor = null;
+    this.snapshotLag = 0;
     this.arrivalJitter = 0;
     this.lastTick = null;
   }
@@ -40,6 +44,7 @@ export class Connection {
     }
     this.samples++;
     this.lastReply = now;
+    this.lastTrip = trip;
     return true;
   }
   // The room's clock is read off the quickest trip of the last thirty, whichever lane made it.
@@ -57,10 +62,12 @@ export class Connection {
     const trip = now - at;
     if (!Number.isFinite(trip) || trip < 0 || trip > 5000 || !Number.isFinite(epoch)) return false;
     this.time(trip, epoch - (at + trip / 2));
+    this.lastUdpReply = now;
+    this.snapshotFloor = Math.min(this.snapshotFloor ?? Infinity, now - epoch);
     this.udpRtt = this.udpRtt === null ? trip : this.udpRtt + (trip - this.udpRtt) * 0.15;
     return true;
   }
-  snapshot(tick, now, hz = 60) {
+  snapshot(tick, now, hz = 60, epoch) {
     if (
       this.lastTick !== null &&
       tick > this.lastTick &&
@@ -73,10 +80,34 @@ export class Connection {
     }
     this.lastSnapshot = now;
     this.lastTick = tick;
+    // A queue can keep delivering increasingly old pictures at a steady
+    // cadence. Compare server send time to the quickest observed delivery.
+    // No wall clock on the client, and no dependence on simulation speed.
+    if (Number.isFinite(epoch)) {
+      const offset = now - epoch;
+      this.snapshotFloor = Math.min(this.snapshotFloor ?? offset, offset);
+      this.snapshotLag = offset - this.snapshotFloor;
+    } else {
+      this.snapshotFloor = null;
+      this.snapshotLag = 0;
+    }
+  }
+  routeDelay(now) {
+    if (this.lastSnapshot === null) return 0;
+    const behind = this.snapshotLag + Math.max(0, now - this.lastSnapshot);
+    // A fast UDP picture can hide a stuck primary carrying reliable events.
+    // Use the recent echo itself, never the long tail of a smoothed ping.
+    if (this.firstProbe === null) return behind;
+    const since = now - (this.lastReply ?? this.firstProbe);
+    const trip = since < 2000 ? this.lastTrip ?? 0 : this.pending.size ? since - 1000 : 0;
+    // UDP is optional. When both paths look equally slow, the problem
+    // may be local. Without UDP the alternate has to prove itself.
+    const udp = this.lastUdpReply !== null && now - this.lastUdpReply <= 2000;
+    return Math.max(behind, udp && trip < 4 * this.udpRtt ? 0 : trip);
   }
   state(now, open, queued = 0) {
     const scaled = (value, floor, span) => Math.max(0, Math.min(1, (value - floor) / span));
-    const snapshotAge = this.lastSnapshot === null ? null : Math.max(0, now - this.lastSnapshot);
+    const snapshotAge = this.lastSnapshot === null ? null : this.snapshotLag + Math.max(0, now - this.lastSnapshot);
     const echoAt = this.lastReply ?? this.firstProbe;
     const echoAge = echoAt === null ? null : Math.max(0, now - echoAt);
     const stalled = snapshotAge > 1000 || echoAge > 3500 || queued >= 8192;

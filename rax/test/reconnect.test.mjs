@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate as flush } from 'node:timers/promises';
 import { RoomRecovery, reachability } from '../reconnect.mjs';
+import { Connection } from '../connection.mjs';
 import { noSignalFrame, reconnectLines, reconnectNotice, SIGNAL } from '../no-signal.mjs';
 
 const healthy = () => Response.json({name:'rax', revision:'1234567890'});
@@ -46,6 +47,19 @@ test('a brief gap clears on a fresh picture and a healthy game needs no checks',
   assert.equal(room.links, null);
   await tick(2900);
   assert.equal(calls.expired, 0);
+});
+
+test('progressively older room updates cannot keep the game alive indefinitely', async t => {
+  const {room, calls, tick} = fixture(t);
+  const c = new Connection();
+  for (let i=0; i<32 && !calls.expired; i++) {
+    c.snapshot(i*3, Date.now(), 60, 500000 + i*50);
+    room.picture(Date.now(), c.snapshotLag);
+    await tick(250);
+  }
+  assert.equal(c.state(Date.now(),true).stalled, true);
+  assert.equal(calls.expired, 1);
+  assert.equal(room.down, true);
 });
 
 test('a silent open socket expires without close, online or animation frames', async t => {

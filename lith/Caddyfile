@@ -1904,7 +1904,7 @@ www.notepaint.art {
 # Through Cloudflare one connection in two from Los Angeles went by way of
 # Dublin, Paris or London and kept it: 150-370 ms where the straight road is
 # 20-40 (2026-12-21, @jeffrey). A grey-cloud name, so it is a certificate of
-# its own, and it answers one thing: the /rax/play socket of a page on rax.ac.
+# its own, and it answers only the /rax/play socket for Rax and AC pages.
 # The rax process hears what it would from the edge: the page's own host, the
 # caller's real address, and the country the page was told (its own flag only).
 # rax/direct.mjs opens it and goes back to the edge when it does not answer.
@@ -1920,7 +1920,7 @@ ca.rax.ac {
         path /rax/play
         header Connection *Upgrade*
         header Upgrade websocket
-        header_regexp page Origin ^https://((?:p[2-4][.])?rax[.]ac)$
+        header_regexp page Origin ^https://((?:p[2-4][.])?rax[.]ac|(?:www[.])?aesthetic[.]computer)$
     }
     handle @game {
         reverse_proxy localhost:8786 {

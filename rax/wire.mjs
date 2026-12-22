@@ -253,7 +253,7 @@ export function engineNames(ua) {
 export const WIRE_KINDS = ['seat', 'trial', 'drone', 'ff1', 'watch'];
 // How the connection before this one ended, as the page saw it: the server said it was stopping, a release's new page was taken,
 // the page was reloaded or left, the socket was cut, it was closed in order, or the room went quiet and the page gave it up.
-export const WIRE_ENDS = ['restart', 'release', 'reload', 'dropped', 'closed', 'timed-out'];
+export const WIRE_ENDS = ['restart', 'release', 'reload', 'dropped', 'closed', 'timed-out', 'rerouted'];
 // 🧊 What one of the server's own stops was made of, from what its record counted (server.mjs `held`): a single named piece of
 // work between two turns of the loop, a collection of garbage, or the turn before it (the world's steps, or its snapshots and sends).
 // Half the gap is enough to name it; a stop none of them fills was something off this process's record. Before any of them:
@@ -325,6 +325,7 @@ export function wireRow(data, { at = Date.now(), session = '', revision = '', ki
   const row = { at, session, revision };
   if (WIRE_KINDS.includes(kind)) row.kind = kind;
   if (WIRE_ENDS.includes(data.ended)) row.ended = data.ended;
+  if (data.route === 'direct' || data.route === 'edge') row.route = data.route;
   if (data.agent === 'other' && typeof data.engine === 'string' && /^[A-Za-z. ]{1,60}$/.test(data.engine)) row.engine = data.engine;
   for (const k of WIRE_NUMBERS) {
     const v = data[k];
@@ -383,6 +384,7 @@ export function wireSummary(rows, loop = []) {
     s.server += server; s.shared += shared;
     if (row.kind) s.kind = row.kind;
     if (row.ended) s.ended = row.ended;
+    if (row.route) s.route = row.route;
     if (row.engine) s.engine = row.engine;
     s.from = Math.min(s.from, row.at); s.to = Math.max(s.to, row.at); s.rows++; s.seconds += (row.ms || 0) / 1000;
     for (const k of ['ws', 'wire', 'own', 'long', 'frames', 'first', 'wsFirst', 'stale', 'bodiesIn', 'fixes', 'fixUdp', 'guessed', 'srvSent', 'srvDropped', 'srvHeld']) s[k] += row[k] || 0;
@@ -399,7 +401,7 @@ export function wireSummary(rows, loop = []) {
   return [...by.values()].map((s) => {
     const late = s.wire + s.own, minutes = Math.max(s.seconds / 60, 1 / 60);
     return {
-      session: s.session, agent: s.agent, ...(s.kind && { kind: s.kind }), ...(s.ended && { after: s.ended }), ...(s.engine && { engine: s.engine }), from: s.from, to: s.to, seconds: Math.round(s.seconds),
+      session: s.session, agent: s.agent, ...(s.kind && { kind: s.kind }), ...(s.ended && { after: s.ended }), ...(s.route && { route: s.route }), ...(s.engine && { engine: s.engine }), from: s.from, to: s.to, seconds: Math.round(s.seconds),
       snapshotsPerSecond: Math.round(s.ws / Math.max(1, s.seconds)), late95: median(s.late95), lateMax: s.lateMax,
       lateWire: s.wire, lateOwn: s.own, lateServer: s.server, lateShared: s.shared, longFramesPerSecond: +(s.long / Math.max(1, s.seconds)).toFixed(1),
       ...(s.rtc && { rtcState: s.rtc.rtcState, rtcReason: s.rtc.rtcReason,

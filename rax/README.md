@@ -848,6 +848,30 @@ Run `node rax/test/load-rocket.mjs` to compare compression with two players
 and two spectators on loopback. Each pass runs for 15 seconds. The four
 values for each timing or size are the median, p95, p99 and maximum.
 
+### Automatic game socket switching
+
+Rax and Aesthetic Computer pages try `wss://ca.rax.ac/rax/play` first.
+The page and assets still use Cloudflare. If the socket fails to open
+within four seconds, the next attempt uses the page's usual edge route.
+Deploy the `ca.rax.ac` origin allowlist in `lith/Caddyfile` before the
+client. Only a server advertising `routeProbe: 1` receives route checks.
+
+During active play, two seconds of at least 900 ms of extra snapshot delay
+or sustained slow pings trigger a check. The alternate WebSocket uses the
+`rax-route-v1` subprotocol, sends no room or account parameters and takes
+no seat. Both echoes must beat half the observed delay and 450 ms. If the
+game is still slow, the page holds the view while it reconnects and signs
+back in. A verified player can reclaim the same seat before the original
+socket closes. Live competitive rounds, duel participants, trainees and
+one-visit phone sign-ins skip voluntary switches. Measured switches have
+a 30-second cooldown. A dead connection can still time out and retry the
+other path.
+
+`node rax/wire-cli.mjs` shows `direct` or `edge` and marks the next
+session after a measured switch with `rerouted`. To test on loopback
+with Chrome, run `node rax/test/direct-browser.mjs` and then
+`RAX_TEST_EDGE_FIRST=1 RAX_TEST_PING_ONLY=1 node rax/test/direct-browser.mjs`.
+
 ### Racing paths to Origin
 
 Deploy the updated satellite code first. For Miami, point the DNS-only

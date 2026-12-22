@@ -199,7 +199,7 @@
 </section>
 <script>
   // 🏳️ The country for the flag by your name, asked of the edge while the modules load: the game socket goes past the edge (direct.mjs).
-  if (/^(p[2-4]\.)?rax\.ac$/.test(location.host)) fetch('/cdn-cgi/trace').then((r) => r.text()).then((t) => { window.raxCountry = /^loc=([A-Z]{2})$/m.exec(t)?.[1]; }).catch(() => {});
+  if (/^((p[2-4]\.)?rax\.ac|(www\.)?aesthetic\.computer)$/.test(location.host)) fetch('/cdn-cgi/trace').then((r) => r.text()).then((t) => { window.raxCountry = /^loc=([A-Z]{2})$/m.exec(t)?.[1]; }).catch(() => {});
 </script>
 <script>
   // 🧭 The world's own name is rax.ac (2026-12-09, @jeffrey: "urls to be canonical in the url bar", "so refresh maintains state there (manual refreshes i mean)"). Dropped into from the

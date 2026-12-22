@@ -29,9 +29,9 @@ if (Object.keys(data.relays || {}).length) {
   console.log('first = fastest overall · wins = faster than the ordered socket · lead on wins only');
 }
 console.log('');
-console.log('page    kind   after     agent  seen   snap/s  late95  lateMax  wire  here   srv   all  long/s  lane       udp1st  lead  stale  fix/min  fixMax  bodyBuf  dropped   held  rtt   udp   net   own   verdict');
+console.log('page    kind   route  after     agent  seen   snap/s  late95  lateMax  wire  here   srv   all  long/s  lane       udp1st  lead  stale  fix/min  fixMax  bodyBuf  dropped   held  rtt   udp   net   own   verdict');
 for (const p of data.pages)
-  console.log(`${p.session.padEnd(7)} ${(p.kind || '?').padEnd(6)} ${(p.after || '–').padEnd(9)} ${(p.agent || '?').padEnd(6)} ${pad(p.seconds + 's', 5)}  ${pad(p.snapshotsPerSecond, 6)}  ${pad(p.late95 + 'ms', 6)}  ${pad(p.lateMax + 'ms', 7)}  ${pad(p.lateWire, 4)}  ${pad(p.lateOwn, 4)}  ${pad(p.lateServer, 4)}  ${pad(p.lateShared, 4)}  ${pad(p.longFramesPerSecond, 6)}  ${p.lane.padEnd(9)}  ${pad(p.udpFirst === null ? null : p.udpFirst + '%', 6)}  ${pad(p.udpLead === null ? null : p.udpLead + 'ms', 4)}  ${pad(p.udpStale, 5)}  ${pad(p.fixesPerMinute, 7)}  ${pad(p.fixMaxCm + 'cm', 6)}  ${pad(p.bodyDelayMax + 'ms', 7)}  ${pad(p.srvDropped, 7)}  ${pad(p.srvHeld, 5)}  ${pad(p.rtt + 'ms', 5)} ${pad(p.rttUdp == null ? null : p.rttUdp + 'ms', 5)} ${pad(p.srvRtt == null ? null : p.srvRtt + 'ms', 5)} ${pad(p.rttOwn == null ? null : p.rttOwn + 'ms', 5)} ${p.verdict}${p.engine ? ` (${p.engine})` : ''}`);
+  console.log(`${p.session.padEnd(7)} ${(p.kind || '?').padEnd(6)} ${(p.route || '–').padEnd(6)} ${(p.after || '–').padEnd(9)} ${(p.agent || '?').padEnd(6)} ${pad(p.seconds + 's', 5)}  ${pad(p.snapshotsPerSecond, 6)}  ${pad(p.late95 + 'ms', 6)}  ${pad(p.lateMax + 'ms', 7)}  ${pad(p.lateWire, 4)}  ${pad(p.lateOwn, 4)}  ${pad(p.lateServer, 4)}  ${pad(p.lateShared, 4)}  ${pad(p.longFramesPerSecond, 6)}  ${p.lane.padEnd(9)}  ${pad(p.udpFirst === null ? null : p.udpFirst + '%', 6)}  ${pad(p.udpLead === null ? null : p.udpLead + 'ms', 4)}  ${pad(p.udpStale, 5)}  ${pad(p.fixesPerMinute, 7)}  ${pad(p.fixMaxCm + 'cm', 6)}  ${pad(p.bodyDelayMax + 'ms', 7)}  ${pad(p.srvDropped, 7)}  ${pad(p.srvHeld, 5)}  ${pad(p.rtt + 'ms', 5)} ${pad(p.rttUdp == null ? null : p.rttUdp + 'ms', 5)} ${pad(p.srvRtt == null ? null : p.srvRtt + 'ms', 5)} ${pad(p.rttOwn == null ? null : p.rttOwn + 'ms', 5)} ${p.verdict}${p.engine ? ` (${p.engine})` : ''}`);
 const ballPages = data.pages.filter(p => p.ballFrames);
 if (ballPages.length) {
   console.log('\nRaxball  frames   skips  holds  jumpMax  gapMax  ageMax  udp/new   old   previews  confirms  rejects  echoMax');
@@ -45,7 +45,8 @@ if (data.loop.length) console.log(`   made of: ${Object.entries(stallCauses(data
 console.log(`
 late95/lateMax  how far behind the server's 60 Hz grid snapshots landed (95th, worst)
 wire / here     late snapshots the wire held up / that came with a long frame on the page
-after           how this page's connection before this one ended: restart, release, reload, dropped, closed, timed-out
+route           primary game socket (direct or edge)
+after           how the previous connection ended (restart, release, reload, dropped, closed, timed-out, rerouted)
 srv / all       of the wire's, those the server's own late clock explains / those every other page had too
 udp1st / lead   others' ticks the datagram lane brought before the socket, and by how much
 fix/min fixMax  how often and how far the server's word moved the page's own body

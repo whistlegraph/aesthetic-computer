@@ -106,7 +106,7 @@ import { gripPoint } from './sights.mjs';
 import { actionOrigin, actionRay, bodyBox, direction, rayBox, airSprayPoint, wallDistance, surfaceHit, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
 import { createView } from './view.mjs';
 import { routeRace } from './route-race-client.mjs';
-import { gameSocket } from './direct.mjs';
+import { canReroute, gameSocket } from './direct.mjs';
 import { compactCommand, movementChannel } from './movement-channel.mjs';
 import { Connection } from './connection.mjs';
 import { radioFeedback } from './radio-field.mjs';
@@ -214,7 +214,10 @@ const stalls = new Stalls({ send: (m) => send(m), audio: () => sfx.health });
 // 📡 How each lane brings the room (wire.mjs): the ` panel's wire rows, and a row to the server every five seconds.
 const wire = new WireWatch();
 // 🙈 (A hidden page's messages are held back by the browser: none of them is measured, and the tally starts again when it is seen. wire.mjs rest.)
-document.addEventListener('visibilitychange', () => wire.rest());
+document.addEventListener('visibilitychange', () => {
+  wire.rest();
+  ws?.raxRoute?.reset();
+});
 // 🚪 Why this page's last connection ended, said once on the first wire row of the next (wire.mjs WIRE_ENDS): a fixed word, kept over a reload.
 // A page that rejoins every quarter of a minute, or twice for one release, is then read off /wire and not guessed at.
 let endedWas = (() => { try { const was = sessionStorage.getItem('rax-ended'); sessionStorage.removeItem('rax-ended'); return was; } catch { return null; } })(), leavingFor = null;
@@ -3930,6 +3933,7 @@ if (query.has('debug'))
     simulationRate, hop, ballPreview, saberPreview, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt, voiceTiming,
+    route: ws?.raxRoute?.name, checkingRoute: ws?.raxRoute?.checking, snapshotLag: connection.snapshotLag,
     attract: attract?.kind ?? null, streamWall: !!wallTold && wallTold === ws,
     trial:!!selfMember?.trial, ghostOf, guestMode, guestHopping: !!hopping, eyeZoom, guestLogin: !attract && titleControls() ? 'title' : null, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
@@ -4552,7 +4556,7 @@ function unseat(keepMotion = false, keepPicture = false) {
 let entryView = null, pausedView = null;
 const coldBowl = () => !connectAttempts && room === STAGE && BARE_STAGE && !held && !passage &&
   !visitGarden && !visitRack && !visitPractice && !visitPaint && !addressVisit && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
-function connect(adopt = null) {
+function connect(adopt = null, replacing = null) {
   bowlTransfer?.abort();
   setMediaIdentity(null);
   bootMark('connect');
@@ -4590,6 +4594,16 @@ function connect(adopt = null) {
   logNet(adopt ? `stepping into room ${room} (its door was open)` : `connecting to room ${room} (try ${connectAttempts})`);
   ws = adopt ? adopt.socket : gameSocket(url);
   const socket = ws;
+  // Keep the old body until the new socket proves its identity. The
+  // previous eye only identifies which of this account's screens moved.
+  const previousEye = replacing ? myEye : undefined;
+  const retire = () => {
+    if (!replacing) return;
+    clearTimeout(retirement);
+    replacing.close();
+    replacing = null;
+  };
+  const retirement = replacing && setTimeout(retire, 4500);
   flowerRecord = null;
   movement?.close();
   regional?.close();
@@ -4787,6 +4801,7 @@ function connect(adopt = null) {
       }
     }
     if (data.type === 'welcome') {
+      if (socket.raxRoute) socket.raxRoute.enabled = data.routeProbe === 1;
       roomUpdate.welcome(data,roomUTC(messageAt));
       if (release.target && cueHost === location.host) void pollRelease();
       wristFrames.clear();
@@ -4850,6 +4865,7 @@ function connect(adopt = null) {
       launchingDrone = false;
       wheelCamera = null;
       setSeat(data.seat);
+      if (data.seat >= 0) retire();
       seatControlPending = false;
       if (seat >= 0) {
         lastSeat = seat;
@@ -4886,6 +4902,7 @@ function connect(adopt = null) {
     }
     // 🔐 The room's word on the sign-in: slow (still asking), or failed (it asked three times). Failed, the page asks again on a new socket twice, a few seconds apart, before it says so for good.
     if (data.type === 'auth') {
+      if (data.state === 'failed') socket.canResume = false;
       authState = data.state === 'failed' ? 'failed' : data.state === 'slow' ? 'slow' : null;
       if (authState === 'failed' && seat < 0 && authTries < 2) { authTries++; setTimeout(() => { if (socket === ws && seat < 0 && authState === 'failed') { authState = 'again'; socket.close(4000, 'SIGNING IN AGAIN'); connect(); } }, 3500); }
     }
@@ -4927,7 +4944,7 @@ function connect(adopt = null) {
           if (ws === socket) accessToken = await accountToken();
         }
         if (ws !== socket) return;
-        if (accessToken) send({ type: 'account', accessToken });
+        if (accessToken) socket.canResume = send({ type: 'account', accessToken, previousEye });
         else if (account) send({ type: 'account-none' }); // Nobody after all: seat the guest now.
       })();
     }
@@ -5230,16 +5247,21 @@ function connect(adopt = null) {
     }
     const tvSocket = ff1Player && socket === ws && socket.url.startsWith('wss://') &&
       ['rax.ac', 'aesthetic.computer'].includes(new URL(socket.url).hostname.replace(/^p[2-4]\.rax\.ac$/, 'rax.ac')); // (🧵 a view apart is at p2, p3 or p4.rax.ac)
-    if (tvSocket && data.type === 'remember-tv' && /^[a-f0-9]{64}$/.test(data.grant))
+    if (tvSocket && data.type === 'remember-tv' && /^[a-f0-9]{64}$/.test(data.grant)) {
       keepTV(socket.tvOwner, data.grant);
-    if (tvSocket && data.type === 'forget-tv') forgetTVHere(data.reload);
+      socket.canResume = tvProfile().grant === data.grant;
+    }
+    if (tvSocket && data.type === 'forget-tv') {
+      socket.canResume = false;
+      forgetTVHere(data.reload);
+    }
     if (data.type === 'identity') {
       if (tvSocket) {
         socket.tvOwner = data.token;
         const profile = tvProfile();
         if (profile.owner === data.token && profile.grant) {
           keepTV(data.token,profile.grant);
-          send({ type: 'resume-tv', grant:profile.grant });
+          socket.canResume = send({ type: 'resume-tv', grant:profile.grant, previousEye });
         }
       }
       socket.audienceIdentified = true;
@@ -5481,8 +5503,8 @@ function connect(adopt = null) {
     matClock.hear(data.tick,messageAt,connection.rtt,HZ*simulationRate);
     const simAt = simulationTime(latestAt);
     rounds.heard(data.bullets, seat, simAt);
-    connection.snapshot(data.tick, latestAt, HZ * simulationRate);
-    recovery.picture(latestAt);
+    connection.snapshot(data.tick, latestAt, HZ * simulationRate, socket.raxRoute?.enabled && !film ? data.epoch : undefined);
+    recovery.picture(latestAt, canReroute(data, seat, selfMember, socket.canResume) ? connection.snapshotLag : 0);
     history.push(data);
     history = history.slice(-64);
     // 🎞️ The last six seconds are kept, to be shown again (the replay, below); and 🩸 the floor's stains as the room has them.
@@ -5505,7 +5527,7 @@ function connect(adopt = null) {
     playback.receive(data.tick, simAt);
     bodies.receive(data.moves, data.players, simAt);
     bodyTracks.snapshot(data, seat);
-    if (notice === 'CONNECTING') notice = '';
+    if (notice === 'CONNECTING' || notice === 'SWITCHING ROUTE') notice = '';
     const dealt = []; // (🔔 this message's fresh events, for one hit ding after them: hitDing)
     for (const event of data.events) {
       if (event.id <= eventId) continue;
@@ -5720,13 +5742,19 @@ function connect(adopt = null) {
   };
   // A dead route may never finish the WebSocket close handshake. Run the
   // normal room cleanup once, without waiting for a close event.
-  recovery.watch(() => {
+  recovery.watch((reroute = false) => {
+    if (!reroute && !worldCues.stopAt && !roomUpdate.expected && !socket.left && !parked)
+      socket.raxRoute?.timeout();
     socket.onmessage = socket.onopen = socket.onerror = socket.onclose = null;
-    try { socket.close(); } catch {}
-    disconnected();
+    if (!reroute || !selfMember?.handle) {
+      try { socket.close(); } catch {}
+    }
+    disconnected(null, reroute);
   });
   socket.onclose = disconnected;
-  function disconnected(e) {
+  function disconnected(e, reroute = false) {
+    retire();
+    socket.raxRoute?.reset();
     speaker.setMat(null);
     if (matSpeaker === speaker) matSpeaker = null;
     calls(null);
@@ -5762,10 +5790,10 @@ function connect(adopt = null) {
       return;
     }
     if (e) logNet(`socket closed ${e.code}${e.reason ? ' ' + e.reason : ''}${e.wasClean ? '' : ' (not clean)'}`, { bad: true });
-    endedWas = worldCues.stopAt ? 'restart' : !e ? 'timed-out' : e.wasClean ? 'closed' : 'dropped';
+    endedWas = worldCues.stopAt ? 'restart' : reroute ? 'rerouted' : !e ? 'timed-out' : e.wasClean ? 'closed' : 'dropped';
     // Rejoin as soon as the room answers. The release poll handles changed pages independently.
-    recovery.lost(!e || !!worldCues.stopAt);
-    if (locked() && !(snapshot && wristOut)) document.exitPointerLock(); // (⌚ reading the wrist, the mouse stays its pointer through the outage: let go, the lock's end would read as Escape and put it away)
+    if (!reroute) recovery.lost(!e || !!worldCues.stopAt);
+    if (!reroute && locked() && !(snapshot && wristOut)) document.exitPointerLock(); // (⌚ reading the wrist, the mouse stays its pointer through the outage: let go, the lock's end would read as Escape and put it away)
     notice = e?.reason || 'DISCONNECTED — CLICK TO REJOIN';
     heardRoom = null;
     prompt.busy = false;
@@ -5777,7 +5805,18 @@ function connect(adopt = null) {
     pending = [];
     // 🧊 The room as last seen stays up, and the body in it, for the breakdown to play over (`stale`).
     keepLook();
-    if (snapshot) { stale = room; skizzCutAt = performance.now() - (worldCues.stopAt ? roomUTC() - worldCues.stopAt : 0); return; }
+    if (snapshot) {
+      stale = room;
+      skizzCutAt = performance.now() - (worldCues.stopAt ? roomUTC() - worldCues.stopAt : 0);
+      if (reroute) {
+        // Both echoes already came back. Don't wait for HTTP through the
+        // old route. Keep the camera and let the new socket prove identity.
+        recovery.stop();
+        connect(null, selfMember?.handle ? socket : null);
+        notice = 'SWITCHING ROUTE';
+      }
+      return;
+    }
     objects = [];
     members = [];
     selfMember = null;
@@ -9217,8 +9256,17 @@ function frame(now, xr) {
   if (movement) wire.lane(movement.status());
   const wireRow = wire.tick(now, regional);
   if (wireRow && wireWatched && ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 2048)
-    send({ type: 'wire-pace', ...wireRow, agent: AGENT, ...(Number.isFinite(connection.rtt) && { rtt: connection.rtt }),
+    send({ type: 'wire-pace', ...wireRow, agent: AGENT, route: ws.raxRoute?.name, ...(Number.isFinite(connection.rtt) && { rtt: connection.rtt }),
       ...(wireRow.udp && Number.isFinite(connection.udpRtt) && { rttUdp: connection.udpRtt }), ...(endedWas && { ended: endedWas }), ...(AGENT === 'other' && { engine: engineNames(navigator.userAgent) }) }) && (endedWas = null);
+  if (ws?.raxRoute?.enabled) {
+    const active = wireWatched && sheetOpen && !parked && !ws.left && !stale &&
+      canReroute(snapshot, seat, selfMember, ws.canResume) &&
+      !held && !passage && !film && !replay && !worldCues.stopAt && !roomUpdate.expected && !recovery.paused();
+    if (ws.raxRoute.switchIfSlow(active ? connection.routeDelay(now) : 0)) {
+      logNet('switching game route after two faster echoes');
+      recovery.expire?.(true);
+    }
+  }
   const gpu = canvas.raxStats?.gpu;
   view.sampleQuality(now, !xr && stalls.watched && sheetShown && sheetOpen, drawStats?.cpuMs || 0,
     gpu?.max || 0, gpu?.queued || 0);
@@ -11573,6 +11621,8 @@ function step(now, xr) {
   const sampleStamp = seat >= 0 && connected && sheetOpen && !plan.replaying && now - stampAt >= 125;
   if (sampleStamp) stampAt = now;
   const link = (sheetOpen || (blueprint && statsShown)) ? connection.state(now, ws?.readyState === WebSocket.OPEN, ws?.bufferedAmount || 0) : null;
+  if (link && ws?.raxRoute?.checking) link.label = 'CHECKING';
+  if (link && notice === 'SWITCHING ROUTE') link.label = 'SWITCHING';
   const radio = sheetOpen && link && ws?.readyState === WebSocket.OPEN && link.snapshotAge !== null && !down && !document.hidden ? radioFeedback(link) : null;
   sfx.shoddy(radio);
   const pointer = pointerSource === 'mouse' && !locked() ? mouseAt : null;

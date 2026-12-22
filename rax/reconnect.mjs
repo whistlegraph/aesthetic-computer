@@ -68,8 +68,11 @@ export class RoomRecovery {
     this.last = null;
     this.timer = setTimeout(() => this.inspect(), SIGNAL.stuck);
   }
-  picture(at) {
+  picture(at, lag = 0) {
     if (!this.expire) return;
+    // A growing backlog must not reset the watchdog. Keep the last
+    // current picture's deadline while another route is being checked.
+    if (lag >= 1000) return;
     if (this.last === null || this.down) {
       this.clearOutage();
       this.timer = setTimeout(() => this.inspect(), quietMs);
