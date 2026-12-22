@@ -755,9 +755,14 @@ values for each timing or size are the median, p95, p99 and maximum.
 
 ### Racing paths to Origin
 
-Deploy the updated satellite code first. On the Origin process, set
-`RAX_RTC=1` and `RAX_RACE_HOSTS=kc.rax.ac,nj.rax.ac,ams.rax.ac` to offer
-all three paths, or list a subset. An empty list disables racing. A satellite
+Deploy the updated satellite code first. For Miami, point the DNS-only
+`mia.rax.ac` record at the host, then run
+`rax/satellite/deploy.sh <host> mia.rax.ac mia`. Check the revision and
+protocol at `https://mia.rax.ac/rax/health` before advertising the route.
+On Origin, `RAX_RTC=1` and `RAX_RACE_HOSTS=kc.rax.ac,mia.rax.ac` offer
+Kansas City and Miami. New Jersey (`nj.rax.ac`) and Amsterdam (`ams.rax.ac`)
+are also supported. Remove a host from the list to withdraw its route.
+An empty list disables racing. A satellite
 accepts the dedicated `/rax/link?race=1` stream from its configured home
 addresses. Its normal rooms and world link continue separately.
 

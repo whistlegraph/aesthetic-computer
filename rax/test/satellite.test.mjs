@@ -43,7 +43,7 @@ async function checkSatellite(t, bundled) {
   const revision = '0123456789abcdef'.repeat(2) + 'fedcba98';
   child = spawn(process.execPath, [entry], {
     cwd: dir,
-    env: { RAX_PORT: '0', RAX_STATE: dir, RAX_ONE_ROOM: '1', RAX_ONLY_ROOMS: 'east', RAX_SATELLITE_REVISION: revision },
+    env: { RAX_PORT: '0', RAX_STATE: dir, RAX_ONE_ROOM: '1', RAX_ONLY_ROOMS: 'east', RAX_LINK_FROM: '127.0.0.1', RAX_SATELLITE_REVISION: revision },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   let port;
@@ -59,6 +59,7 @@ async function checkSatellite(t, bundled) {
   assert.equal(health.version, revision.slice(0, 10));
   assert.equal(health.pageBuild, null);
   assert.equal((await fetch(base + '/release-voice/absent')).status, 404);
+  if (bundled) await checkRaceLink(base.replace('http:', 'ws:'));
   const joinRoom = room => new WebSocket(`ws://127.0.0.1:${port}/rax/play?protocol=${PROTOCOL}&watch=1&room=${room}`);
   const east = joinRoom('east');
   try {
@@ -82,5 +83,30 @@ async function checkSatellite(t, bundled) {
     assert.equal(String(reason), 'Not kept here');
   } finally {
     east.terminate();
+  }
+}
+
+// Use the same prefixed URLs as the public relay, with a local Origin feed.
+// Attaching a second feed to a live host would drop its existing seats.
+async function checkRaceLink(base) {
+  const feed = new WebSocket(base + '/link?race=1');
+  const read = async ws => JSON.parse((await once(ws, 'message'))[0]);
+  let player;
+  try {
+    assert.deepEqual(await read(feed), { ready: true });
+    player = new WebSocket(base + '/race', { origin: 'https://rax.ac' });
+    const { id } = await read(player);
+    assert.equal(id.length, 36);
+    feed.send(JSON.stringify({ bind: id }));
+    assert.deepEqual(await read(player), { ready: true });
+    const snapshot = { type: 'snapshot', tick: 44, players: [], acks: [] };
+    feed.send(Buffer.from(JSON.stringify(snapshot)));
+    assert.deepEqual(await read(player), snapshot);
+    const input = JSON.stringify({ type: 'input', in: 'origin', epoch: 7, commands: [{ seq: 1, fwd: 1 }] });
+    player.send(input);
+    assert.deepEqual(await read(feed), { id, input });
+  } finally {
+    player?.terminate();
+    feed.terminate();
   }
 }

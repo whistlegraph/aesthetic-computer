@@ -1,7 +1,7 @@
 // The primary remains open for reliable events and its normal ordered copy.
 // Only these regional endpoints may receive sequenced gameplay commands.
 const encoder = new TextEncoder();
-export const RACE_HOSTS = ['kc.rax.ac', 'nj.rax.ac', 'ams.rax.ac'];
+export const RACE_HOSTS = ['kc.rax.ac', 'nj.rax.ac', 'ams.rax.ac', 'mia.rax.ac'];
 
 export function routeRace(
   primary,

@@ -42,13 +42,13 @@ test('two relays race a single seat, ordered input and snapshots survive late co
     for (const s of sockets) s.terminate();
     for (const app of apps.reverse()) await app.close();
   });
-  const hosts = RACE_HOSTS.slice(0, 2),
+  const hosts = ['kc.rax.ac', 'mia.rax.ac'],
     regions = new Map();
   for (const host of hosts)
     regions.set(
       host,
       await listen({
-        onlyRooms: ['east'],
+        onlyRooms: [host.split('.')[0]],
         linkFrom: ['127.0.0.1'],
         origins: ['rax.ac'],
       }),
@@ -150,7 +150,7 @@ test('two relays race a single seat, ordered input and snapshots survive late co
     if (active) accepted.push(...commands.filter((c) => c.fire).map((c) => c.seq));
     return active;
   };
-  const [a, b] = paths.values();
+  const a = paths.get('kc.rax.ac'), b = paths.get('mia.rax.ac');
   a.send(JSON.stringify({ ...command(1), epoch: epoch + 1 }));
   a.send(JSON.stringify({ ...command(1), in: 'east' }));
   a.send(second);
@@ -170,7 +170,7 @@ test('two relays race a single seat, ordered input and snapshots survive late co
   assert.deepEqual(accepted, [1, 2]);
   a.terminate();
   b.send(JSON.stringify(command(3)));
-  await until(() => body.ack === 3, 'remaining relay still delivers');
+  await until(() => body.ack === 3, 'Miami still delivers when Kansas City disconnects');
   room.send(primary, { type: 'role', seat, role: 'player' });
   await until(() => b.readyState === WebSocket.CLOSED, 'old seat routes revoked');
   player.send(JSON.stringify(command(4)));
