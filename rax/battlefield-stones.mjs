@@ -21,7 +21,7 @@ function pair(part, green, red) {
   return [entrance(part,a,b,true),entrance(part,b,a,false)];
 }
 
-export const fieldDoors=Object.freeze([...pair(FOUNDRY,63,75), ...pair(SILT,132,145)]);
+export const fieldDoors=Object.freeze([...pair(FOUNDRY,63,75), ...pair(SILT,132,160)]);
 export const fieldDoor=id=>fieldDoors.find(d=>d.id===id);
 
 // At the edges of the two reach circles, use the stone in the player's

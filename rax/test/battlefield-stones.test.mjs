@@ -6,7 +6,8 @@ import { CFG, STAGE, STAGE_HALF } from '../world.mjs';
 import { doorHint } from '../hud.mjs';
 import { flagstones } from '../flagstones.mjs';
 import { bowlHeight, BOWL_COURT } from '../skate-bowl.mjs';
-import { BANK_INSETS } from '../bowl-walk.mjs';
+import { BANK_INSETS, POOL_PANEL, OSKIE_PANEL } from '../bowl-walk.mjs';
+import { paintScreen } from '../no-paint.mjs';
 import { SERVE } from '../bowl-soccer.mjs';
 import { OBBY_BUTTON, FIRE_BUTTON } from '../obby.mjs';
 import { FLOWER_BUTTON, HEADS_BUTTON } from '../bank-stone.mjs';
@@ -24,6 +25,8 @@ test('four east bank stones enter the same rooms as the commands',()=>{
     assert.equal(fieldDoor(id),door);
     assert.equal(to,fieldCommand('/'+id,STAGE,STAGE));
     assert.ok(site.x>0);
+    for(const screen of [POOL_PANEL,OSKIE_PANEL,paintScreen])
+      assert.ok(Math.hypot(site.x-screen.x,site.z-screen.z)>2.5, label+' must clear the screen at '+screen.yaw);
     const ready={label,action:'enter'};
     assert.equal(doorHint('keys',ready),'Click or {F} for '+label);
     assert.equal(doorHint('touch',ready),'Tap for '+label);
