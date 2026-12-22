@@ -51,6 +51,22 @@ test('the play lens buys detail in the core only and sheds it under load', () =>
   assert.ok(large.sizes[1]*3840<=2048 && large.sizes[1]*2160<=1280);
 });
 
+test('the two lowest play settings keep the pixel budget and narrow the center', () => {
+  const canvas = {width:1120, height:700};
+  const lens = {baseWidth:1120, over:1.5, smooth:true, fovea:.36, core:true};
+  for (const [qualityLevel, worldScale] of WORLD_SCALES.entries()) {
+    const input = {...lens, qualityLevel, worldScale};
+    const play = lensScales(input, canvas);
+    assert.equal(play.fovea, [.36, .36, .36, .24, .20][qualityLevel]);
+    if (qualityLevel < 3) continue;
+    assert.deepEqual(play.sizes, lensScales({...input, core:false}, canvas).sizes);
+    for (const option of [{fovea:.5}, {readingDisplay:true}, {bokeh:.02},
+      {daylight:true}, {blueprint:true}, {aa:2}, {core:false}]) {
+      assert.equal(lensScales({...input, ...option}, canvas).fovea, option.fovea ?? lens.fovea);
+    }
+  }
+});
+
 test('a screen sharpens and speeds up as the eye walks up to it', () => {
   const walk = [60, 30, 15, 6, 2, 1].map((d) => screenDetail(d));
   for (let i = 1; i < walk.length; i++) {

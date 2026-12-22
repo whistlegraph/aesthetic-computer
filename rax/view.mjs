@@ -13772,7 +13772,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const dt = Math.min(0.1, (now - (motesAt || now)) / 1000);
       motesAt = now;
       const cx = eye.x, cy = eye.y, cz = eye.z, when = Date.now() / 1000, day = sun(phase());
-      const count = Math.round(motes.length * Math.min(1, 0.35 + (weather.wind || 0) / 8 + (weather.gust || 0) / 24));
+      // At low resolution, scale cosmetic streaks with the number of world
+      // pixels. The wind field used for movement stays at full precision.
+      const density = qualityLevel >= 2 ? worldScale * worldScale : 1;
+      const count = Math.round(motes.length * density * Math.min(1, 0.35 + (weather.wind || 0) / 8 + (weather.gust || 0) / 24));
       const r = projector.right, ink = phase() > 0.27 && phase() < 0.73 ? 0xf2f6ff : 0x9fb0d0;
       moteStops.reset(cx, cz);
       const addStop = b => {

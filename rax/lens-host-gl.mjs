@@ -957,8 +957,8 @@ void main() {
   } else {
     rgb = soft(within ? sharpBent : farBent, px0, within, length(at), glide, glasses);
     if (within && detail < 1.) {
-      vec3 wideColor = foveated > .5 && qualityLevel >= 2. && shadeFit.w == 0. ? look(farBent,false)
-        : soft(farBent, farWidth, false, length(at), glide, glasses);
+      // Both sides of the feather need the same haze and depth response.
+      vec3 wideColor = soft(farBent, farWidth, false, length(at), glide, glasses);
       rgb = mix(wideColor, rgb, detail);
     }
     // 🌈 Red and blue apart: the wide lens's own toward the corners, and the radio's (lens-host.mjs).

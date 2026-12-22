@@ -5,6 +5,8 @@ import { existsSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 
+// Test the first-person View tap. A tap behind the POVkite steps its distance.
+process.env.RAX_BOWL_WRIST = 'attached';
 const app = createRaxServer({ guests: true, oneRoom: true, listHandles: async () => [] });
 let browser;
 try {

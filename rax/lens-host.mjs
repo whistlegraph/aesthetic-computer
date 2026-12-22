@@ -1217,9 +1217,8 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   } else {
     rgb = soft(select(farBent, sharpBent, within), px0, within, length(in.at), glide, glasses);
     if (within && detail < 1.) {
-      var wideColor: vec3f;
-      if (u.foveated > .5 && u.qualityLevel >= 2. && u.shadeFit.w == 0.) { wideColor = glassLook(farBent,false); }
-      else { wideColor = soft(farBent, farWidth, false, length(in.at), glide, glasses); }
+      // Both sides of the feather need the same haze and depth response.
+      let wideColor = soft(farBent, farWidth, false, length(in.at), glide, glasses);
       rgb = mix(wideColor, rgb, detail);
     }
     // 💡 A lamp (u.lamp: where it is in the eye's own metres, how far it reaches; u.lampColor: its colour and strength): each visible surface lit by how near it is, so it falls on the floor and on whoever walks under it, every frame (2026-12-05, @jeffrey: "can we add dynamic light / a spot light or lamp light on the disk?").

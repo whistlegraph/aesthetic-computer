@@ -101,7 +101,12 @@ export function lensScales(lens, {width, height}, mapped = false) {
     const density = [1.8, 1.35, 1][lens.qualityLevel || 0] || 0;
     detail = Math.max(detail, Math.min(density * over * fovea, 2048 / width, 1280 / height));
   }
-  return {aa, fovea, core, sizes:[wide * .5 * grid, detail]};
+  // At 60% and 50%, keep the same render targets and concentrate the
+  // middle samples around the aim point. Preserve custom and reading crops.
+  const playCrop = core && aa === 1 && fovea === .36;
+  const crop = playCrop && lens.qualityLevel === 3 ? .24
+    : playCrop && lens.qualityLevel === 4 ? .20 : fovea;
+  return {aa, fovea:crop, core, sizes:[wide * .5 * grid, detail]};
 }
 
 // Distance is already corrected for zoom. Keep close objects at full detail.

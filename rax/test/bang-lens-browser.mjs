@@ -36,12 +36,16 @@ try {
         await host.ready;
       } else host = await (await import('./lens-host-gl.mjs')).LensScene3DGL.create(canvas);
       host.resize(128,96);
-      window.picture = ({bang, depth, firstPerson, binocular, cones, occluder=false, projection, rocketWaves, warble, spray, pulse, saveSea, crossing, still, seaBend, seaFront, eyeX=0, offset=0, water=0, flow=0, paving=false, calmSea=false})=>{
+      window.picture = ({bang, depth, firstPerson, binocular, cones, occluder=false, fogWall=false, projection, rocketWaves, warble, spray, pulse, saveSea, crossing, still, seaBend, seaFront, eyeX=0, offset=0, water=0, flow=0, paving=false, calmSea=false})=>{
         host.beginFrame();
         const tri = (a,b,c,ink=180)=>host.scene.triangle(...a,0,...b,0,...c,0,ink,ink,ink,128,96);
         tri([0,0],[128,0],[0,96],4); tri([0,96],[128,0],[128,96],4);
         for(let x=4+offset;x<128;x+=8) {
           tri([x,0],[x+3,0],[x,96]); tri([x,96],[x+3,0],[x+3,96]);
+        }
+        if (fogWall) {
+          host.scene.triangleCount = 0;
+          tri([0,0],[128,0],[0,96]); tri([0,96],[128,0],[128,96]);
         }
         for(let i=2;i<host.scene.triangleCount*12;i+=4) {
           host.scene.uvs[i] = depth > 0 ? 1/depth : 0;
@@ -70,6 +74,7 @@ try {
             host.scene.triangleCount++ * 18);
         }
         const lens = {firstPerson,binocular,cones,spray,pulse,water,flow,calmSea,saveSea, crossing, still, seaBend, seaFront, sx:1,sy:1,wide:1,lens:0,...projection,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,rocketWaves,warble,warbleBass:[.8,.9,0,0]};
+        if (fogWall) Object.assign(lens, {fovea:.36, core:true, mist:1, qualityLevel:3, worldScale:.6});
         // Aim down at the bowl from twelve metres above its centre.
         const metal = {layer:-1, east:[1,0,0], up:[0,0,-1], seaEye:[eyeX,12,0], shift:[0,0],lamp:[0,0,-1]};
         host.present({metal,flagstoneLayer:paving ? 0 : -1,clear:[0,0,0,1],lens: backend === 'Canvas' ? null : lens, worldWaves:lens});
@@ -80,6 +85,14 @@ try {
     const cones=eyeCones(1.7);
     const sight = async (input) => PNG.sync.read(Buffer.from((await page.evaluate(
       input=>window.picture(input),input)).split(',')[1],'base64')).data;
+    if (backend !== 'Canvas') {
+      // A flat wall in the fog stays equally bright across both layers.
+      const wall = await sight({fogWall:true, depth:400, firstPerson:true, cones});
+      const line = Array.from({length:57}, (_,i)=>wall[4*(128*48+36+i)]);
+      const range = Math.max(...line) - Math.min(...line);
+      assert.ok(Math.min(...line)>0 && Math.max(...line)<128, backend+' distant wall receives fog');
+      assert.ok(range <= 4, backend+' focus edge changes a uniform wall by '+range);
+    }
     const blocked=await sight({occluder:true,firstPerson:true});
     const visible=await sight({occluder:true,firstPerson:true,cones});
     const center=4*(128*48+64);
