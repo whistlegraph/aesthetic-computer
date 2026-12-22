@@ -68,7 +68,7 @@ export function liveBadges(studio) {
   return channels.length ? {channels, text:'Live. ' + channels.map(c => c.label).join('. ')} : null;
 }
 
-export function tiktokPanel({ eligible, send, announce, openCenter, camera = () => [], now = Date.now }) {
+export function tiktokPanel({ eligible, viewer = () => false, send, announce, openCenter, camera = () => [], now = Date.now }) {
   let badge = null, until = 0, helpUntil = 0;
   let passive = false, fallback;
   function display(next) {
@@ -101,9 +101,18 @@ export function tiktokPanel({ eligible, send, announce, openCenter, camera = () 
     passive = names.length > 0;
     display(liveBadges(Object.fromEntries(names.map(name => [name, null]))));
   }
+  // A passive audience update must never turn a viewer into an operator.
+  function audience(studio) {
+    if (eligible()) return;
+    if (!viewer() || !studio) return clear();
+    helpUntil = 0;
+    passive = true;
+    display(liveBadges(studio));
+  }
   function read() {
-    if (!eligible()) clear();
-    else if (now() >= until) cameraOnly();
+    if (!eligible()) {
+      if (!viewer() || !badge?.channels) clear();
+    } else if (now() >= until) cameraOnly();
     else if (badge?.hint && now() >= helpUntil) {
       const { choices, buttons, hint, ...compact } = badge;
       display(compact);
@@ -150,5 +159,5 @@ export function tiktokPanel({ eligible, send, announce, openCenter, camera = () 
     else if (choice === 'open' && current.center) command('/tiktok center');
     else if (current.choices?.includes(choice)) command('/tiktok ' + choice);
   }
-  return { read, receive, command, clear, tap };
+  return { read, receive, audience, command, clear, tap };
 }

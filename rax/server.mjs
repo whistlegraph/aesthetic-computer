@@ -1823,6 +1823,8 @@ export function createRaxServer({
         const body = await pages.map(({peopleNow}) => JSON.stringify({
           ...peopleNow({ geography: geography.geography, tower: tower.tower, seated, watching, ball: ball.ball, match, names }),
           ...(!origin?.match.competitive && url.searchParams.get('actions') === '1' && {actions:stageActions.read(origin)}),
+          // Only the four public audience measurements, never the operator report.
+          studio: station.audience(),
           ff1Sessions,
         }));
         return sendPage(res, body, 'application/json', true);
@@ -2306,6 +2308,9 @@ export function createRaxServer({
     ws.send(text, { compress });
   };
   const send = (ws, data) => {
+    // A handle joining mid-show needs the current counts even if they never change.
+    if (data.type === 'presence' && data.self?.signedIn && data.self.handle)
+      data = { ...data, studio: station.audience() };
     if (ws.readyState !== WebSocket.OPEN) return;
     if (ws.bufferedAmount > 256 * 1024) {
       ws.close(1013, 'Connection too slow');
@@ -2341,8 +2346,12 @@ export function createRaxServer({
   // title and in attract mode (stream-wall.mjs), as soon as they change.
   const station = tiktokStation({ keys: cameraKeys, origin: () => rooms.get(STAGE), send,
     audience: studio => {
-      const room = rooms.get(STAGE);
-      if (room) for (const [ws, m] of room.sessions) if (m.streamWall) send(ws, { type: 'stream-audience', studio });
+      // Changes and the final null go to every signed-in handle, in any room.
+      // Keep tv-status and tv-control on the owner's authenticated path.
+      const stage = rooms.get(STAGE);
+      for (const m of connections)
+        if ((m.streamWall && m.room === stage) || (m.ready && m.signedIn && m.handle))
+          send(m.ws, { type: 'stream-audience', studio });
     } });
   // Broadcast speech independently of the private Aesel receipt.
   // Derive the identity and mouth exclusively from the current player.

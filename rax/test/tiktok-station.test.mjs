@@ -36,7 +36,7 @@ test('only a verified body and accepted input in Origin can request a camera', {
       const messages = [];
       ws.on('message', raw => {
         const msg = JSON.parse(raw);
-        if (msg.type.startsWith('tv-') || ['welcome','presence','role','said'].includes(msg.type)) messages.push(msg);
+        if (msg.type.startsWith('tv-') || ['welcome','presence','role','said','stream-audience'].includes(msg.type)) messages.push(msg);
       });
       await until(() => messages.some(m => m.type === type));
       return {
@@ -65,7 +65,8 @@ test('only a verified body and accepted input in Origin can request a camera', {
     const worker = await open('tv', 'tv-challenge');
     const proof = prove(worker);
     await until(() => worker.latest('tv-presence'));
-    const status = () => worker.send({type:'tv-status', phase:'live', chat:'incoming', extra:'never forwarded'});
+    let audience;
+    const status = () => worker.send({type:'tv-status', phase:'live', chat:'incoming', studio:audience, extra:'never forwarded'});
     const pulse = setInterval(status, 1000);
     worker.ws.once('close', () => clearInterval(pulse));
     status();
@@ -114,9 +115,23 @@ test('only a verified body and accepted input in Origin can request a camera', {
     host.send({type:'tv-control',enabled:false});
     await until(() => worker.latest('tv-mode')?.enabled === false);
     const studio = {tiktok:3,youtube:0,twitch:null};
+    audience = studio;
     worker.send({type:'tv-status',phase:'live',chat:'incoming',studio,extra:'private'});
     await until(() => host.latest('tv-status')?.studio);
     assert.deepEqual(host.latest('tv-status'), {type:'tv-status',phase:'live',chat:'incoming',studio});
+    await until(() => other.latest('stream-audience')?.studio);
+    assert.deepEqual(other.latest('stream-audience'), {type:'stream-audience',studio});
+    await until(() => mirror.latest('stream-audience')?.studio);
+    assert.deepEqual(mirror.latest('stream-audience'), {type:'stream-audience',studio});
+    assert.equal(viewer.latest('stream-audience'),undefined);
+    const counts = await fetch('http://127.0.0.1:' + app.server.address().port + '/rax/people?actions=1').then(r=>r.json());
+    assert.deepEqual(counts.studio,studio);
+    const late = await player('late', 'studio');
+    assert.deepEqual(late.latest('presence').studio,studio);
+    assert.equal(late.latest('tv-status'),undefined);
+    audience = undefined;
+    status();
+    await until(() => late.latest('stream-audience')?.studio === null);
     for (const tab of [other, viewer, mirror]) {
       assert.equal(tab.latest('tv-status'),undefined);
       assert.equal(tab.latest('tv-mode'),undefined);
@@ -137,6 +152,26 @@ test('only a verified body and accepted input in Origin can request a camera', {
     for (const ws of sockets) ws.terminate();
     await app.close();
   }
+});
+
+test('a signed-in viewer has counts but no controls and loses them on sign-out', () => {
+  let viewer = true;
+  const sent = [], announced = [];
+  const panel = tiktokPanel({eligible:()=>false, viewer:()=>viewer, send:m=>sent.push(m),
+    openCenter:()=>assert.fail('operator only'), announce:s=>announced.push(s)});
+  panel.audience({twitch:0,instagram:null,youtube:12,tiktok:2});
+  assert.equal(panel.read().channels.length,4);
+  assert.match(announced.at(-1),/Twitch 0 viewers/);
+  assert.match(announced.at(-1),/Instagram viewer count unavailable/);
+  panel.command('/tiktok off');
+  panel.command('/tiktok center');
+  assert.deepEqual(sent,[]);
+  panel.audience(null);
+  assert.equal(panel.read(),null);
+  panel.audience({tiktok:1});
+  viewer = false;
+  assert.equal(panel.read(),null);
+  assert.equal(announced.at(-1),'');
 });
 
 test('status expires and commands stay local to the verified host UI', () => {

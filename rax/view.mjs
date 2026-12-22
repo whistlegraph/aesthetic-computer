@@ -9520,14 +9520,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     chartTop = clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
 
     if (statusPane?.bounds) chartTop = Math.max(chartTop,statusPane.bounds.y + statusPane.bounds.h + 2*hud.unit);
-    const showBroadcast = broadcast && !bare && !xr && !watchOnly && !episodeCamera && !replaying && seat >= 0;
+    const showBroadcast = broadcast && !bare && !xr && !episodeCamera && !replaying &&
+      (broadcast.channels || (!watchOnly && seat >= 0));
     if (showBroadcast && broadcast.channels) {
       // The studio is read-only. Each tile pairs one service with its own
       // concurrent audience, even when the cards wrap on a narrow display.
       const u = hud.unit, right = W / 2 - hud.safeX, top = H / 2 - chartTop;
       const tiles = broadcast.channels.map(({platform, value}) => {
         const width = value === null ? 6 : smallWidth(value);
-        return { platform, value, width, wide: 21 + width };
+        return { platform, value, width, wide: 17 + width };
       });
       // This row sits below the prompt and clock. It can use the full
       // width of the pane, including on phones with a long prompt hint.
@@ -9543,13 +9544,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const paint = flip(rect);
         rows.forEach((line,i) => {
           let left = right - line.wide;
-          const y = top - 16*i*u;
+          const y = top - 14*i*u;
           for (const {platform, value, width, wide} of line.tiles) {
-            paint(left, y - 14*u, 0.000004, wide*u, 14*u, 0x10131c);
-            drawSymbol(paint, platform, left + 2*u, y - 2*u, u);
-            if (value === null) paint(left + 15*u, y - 8*u, 0, 6*u, 2*u, 0xc3ccda);
-            else shadowed(small, value, left + (15 + width/2)*u, y - 4*u, u, 0xffffff);
-            paint(left + (wide-4)*u, y - 4*u, 0, 2*u, 2*u, 0xff637b);
+            paint(left, y - 12*u, 0.000004, wide*u, 12*u, 0x10131c);
+            drawSymbol(paint, platform, left + u, y - u, u);
+            if (value === null) paint(left + 13*u, y - 7*u, 0, 6*u, 2*u, 0xc3ccda);
+            else shadowed(small, value, left + (13 + width/2)*u, y - 3*u, u, 0xffffff);
+            paint(left + (wide-3)*u, y - 3*u, 0, 2*u, 2*u, 0xff637b);
             left += (wide + 2)*u;
           }
         });

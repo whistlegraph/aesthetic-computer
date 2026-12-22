@@ -3643,6 +3643,7 @@ if (globalThis.liveBadge) globalThis.raxLiveSign = (width = 160) => {
   return live && (live.row.w <= width ? live.row : live.compact);
 };
 const broadcast = tiktokPanel({
+  viewer: () => !!(selfMember?.signedIn && selfMember.handle && ws?.readyState === WebSocket.OPEN),
   camera: () => tvEye && performance.now() - tvEye.at < 1200 ? tvEye.platforms : undefined,
   eligible: () => room === STAGE && seat >= 0 && selfMember?.signedIn && selfMember.seat === seat &&
     selfMember.handle?.toLowerCase() === 'jeffrey' && ws?.readyState === WebSocket.OPEN,
@@ -4924,6 +4925,7 @@ function connect(adopt = null) {
     if (data.type === 'stream-audience') {
       // The room says yes with the counts, and again whenever they change.
       if (wallAsked === ws) { wallTold = ws; wall.audience(data.studio); }
+      broadcast.audience(data.studio);
       return;
     }
     if (data.type === 'presence') {
@@ -4946,6 +4948,7 @@ function connect(adopt = null) {
       }
       setMediaIdentity(data.self);
       selfMember = data.self ? {...data.self} : null;
+      broadcast.audience(data.studio);
       broadcast.read();
       if (selfMember) delete selfMember.micGrant;
       // Only a ready member gets self. A signed-in drone can use movement

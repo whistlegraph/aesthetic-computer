@@ -957,6 +957,12 @@ routes retain their existing query rules. It is a standalone game entry, not an
 AC disk. Deploy committed, pushed `main` with `ac-deploy`, then verify the health
 response, browser assets and two-player connection at the public URL.
 
+## Live viewers
+
+When you're signed in with a handle, the top right shows one badge per live
+channel. Each number is the current audience on that service. A dash means
+the service hasn't supplied a count. The badges disappear when the show ends.
+
 ## TikTok LIVE in Origin
 
 The screen controlling @jeffrey’s body shows the camera status below the clock.

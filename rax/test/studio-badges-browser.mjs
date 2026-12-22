@@ -1,4 +1,4 @@
-// The authenticated station must reach the owner's real HUD across resizes.
+// The host and a second signed-in handle see the live audience in the HUD.
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { once } from 'node:events';
@@ -74,6 +74,22 @@ try {
     assert.deepEqual(overlaps,[]);
     if (process.env.BADGE_PREVIEW) await page.screenshot({path:process.env.BADGE_PREVIEW+'-'+width+'.png'});
   }
+  // A second handle joins after the station has stopped changing counts.
+  const guest = await browser.newPage({viewport:{width:390,height:800}});
+  guest.on('pageerror',error=>errors.push(error.message));
+  await guest.addInitScript(()=>{
+    Object.defineProperty(navigator,'gpu',{value:undefined});
+    window.acTOKEN='sue';
+  });
+  await guest.route('**/*',route=>route.request().url().startsWith('http://'+host+'/') ? route.continue() : route.abort());
+  await guest.goto('http://'+host+'/~origin?debug',{waitUntil:'domcontentloaded'});
+  await guest.waitForFunction(()=>window.raxDebug?.().seat>=0);
+  await guest.locator('#game').evaluate(el=>el.setAttribute('data-inspect-hud',''));
+  await guest.waitForFunction(()=>document.querySelector('#rax-broadcast').textContent.includes('TikTok 12345 viewers'));
+  await guest.waitForFunction(()=>document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id==='studio'));
+  studio={tiktok:4,youtube:7,twitch:1,instagram:null};
+  await guest.waitForFunction(()=>document.querySelector('#rax-broadcast').textContent.includes('YouTube 7 viewers'));
+  if (process.env.BADGE_PREVIEW) await guest.screenshot({path:process.env.BADGE_PREVIEW+'-player.png'});
   // The paired TV uses its own status strip across the top.
   await page.setViewportSize({width:960,height:540});
   await page.goto('http://'+host+'/~origin?console=ff1&debug',{waitUntil:'domcontentloaded'});
@@ -83,10 +99,13 @@ try {
   await chat();
   if (process.env.BADGE_PREVIEW) await page.screenshot({path:process.env.BADGE_PREVIEW+'-tv.png'});
   station.close();
+  await guest.waitForFunction(()=>!document.querySelector('#rax-broadcast').textContent &&
+    !document.querySelector('#game').raxStats.hudRegions?.some(r=>['studio','tiktok'].includes(r.id)));
+  await guest.close();
   await page.waitForFunction(()=>!document.querySelector('#rax-broadcast').textContent &&
     !document.querySelector('#game').raxStats.hudRegions?.some(r=>['studio','tiktok'].includes(r.id)));
   assert.deepEqual(errors,[]);
-  console.log('Host studio badges passed on desktop, phone and FF1.');
+  console.log('Live audience badges passed for two handles on desktop, phone and FF1.');
 } finally {
   station?.terminate();
   await browser?.close();
