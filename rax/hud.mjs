@@ -376,6 +376,11 @@ export function headsHint(input) {
 export const jungleEntry = (seconds, swimming) => (swimming ? 'Swim' : 'Walk') + ' into the Jungle (' + seconds + 's)';
 
 export function doorHint(input, door) {
+  if (door?.label) {
+    if (door.action==='handle') return 'Get a handle for '+door.label;
+    if (door.action==='drop') return door.label+' - '+(input==='pad' ? '[X] drop item' : input==='keys' ? '{X} drop item' : 'Tap Drop');
+    return stoneControl(input)+' for '+door.label;
+  }
   switch (door?.action) {
     case 'open': return stoneControl(input) + ' to open the Jungle door';
     case 'walk': return jungleEntry(door.seconds, door.swimming);

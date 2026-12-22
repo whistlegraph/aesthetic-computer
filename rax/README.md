@@ -21,7 +21,14 @@ npm run rax
 Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
 
-From Raxbowl, press **T**, type `/foundry` or `/silt`, then press **Enter**.
+On the east bank of Raxbowl, face the green zombie for co-op or the red crosshair for PvP.
+The orange letters read **Foundry** and the blue letters read **Silt**. Sign in with a handle,
+drop anything you're carrying, and click, tap, press **F** or squeeze **RT**. These stones
+work in both bowl modes. Only you change rooms.
+
+To walk straight to a stone, enter `rax foundry-zombies-door`, `rax silt-zombies-door`,
+`rax foundry-door` or `rax silt-door` at the AC prompt.
+To jump to PvP, press **T**, type `/foundry` or `/silt`, then press **Enter**.
 Use `/maps` for directions and `/bowl` to return. These commands stay out of chat.
 Both partitions have 16 starts. Walk over a weapon to pick it up, click or press F to fire, and press X to drop it.
 
@@ -39,7 +46,7 @@ watch for runners, and step out of the green rings before spit lands.
 Clear a wave for up to 30 health. You respawn while a teammate survives.
 A team wipe or a win starts a new run after seven seconds.
 
-Run `node --test rax/test/{battlefields,zombie-waves}.test.mjs` for movement and combat, or `node rax/test/battlefields-browser.mjs` for two-player browser checks.
+Run `node --test rax/test/{battlefields,battlefield-stones,zombie-waves}.test.mjs` for the stones, movement and combat. Use `node rax/test/battlefield-stones-browser.mjs` for the walk and press, or `node rax/test/battlefields-browser.mjs` for two-player checks.
 
 **Focused bowl.** `npm run rax` starts in `focused-bowl` unless the keeper
 has saved a mode. For an open local session with no saved setting use
@@ -118,7 +125,7 @@ The marks return when the game ends. A ball left for a minute
 without a kick returns to its hatch. A minute without a draw, swing, parry or shot
 returns the dueling weapons to the bank.
 
-Two other stones lead out of Origin. With a handle, enter `rax jungle-door`
+Two more stones lead out of Origin in open mode. With a handle, enter `rax jungle-door`
 to approach the palm or `rax fungushead-door` to approach the picture.
 Click, tap, press F or squeeze RT. The palm opens a passage for eight
 seconds. The picture takes you straight into [Fungushead’s room](http://127.0.0.1:8787/~fungushead)

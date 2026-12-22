@@ -107,7 +107,9 @@ export function sampleSurvival(history,tick) {
 }
 
 export function survivalObjective({phase,wave,total,foes,until,kills},tick,me) {
-  const seconds=Math.max(0,Math.ceil((until-tick)/HZ));
+  if (phase==='ready' && !until)
+    return {name:'WAVE',progress:'1/'+total,action:'Sign in to play',count:0};
+  const seconds=Math.max(1,Math.ceil((until-tick)/HZ));
   const progress=(wave || 1)+'/'+total;
   const danger=me?.alive && foes.some(({wind})=>wind?.aim && wind.seat===me.seat &&
     Math.hypot(me.x-wind.aim[0],me.y-CFG.eyeHeight-wind.aim[1],me.z-wind.aim[2])<=1.45);

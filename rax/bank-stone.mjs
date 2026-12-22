@@ -4,13 +4,15 @@ import { STAGE_HALF, eyeHeightOf } from './world.mjs';
 import { bowlHeight, BOWL_COURT } from './skate-bowl.mjs';
 import { flagstones } from './flagstones.mjs';
 
-export function bankButton(bearing) {
+// Close pairs need both seeds present when cutting their shared edge.
+const seed = a => ({u:13.16*Math.sin(a), v:13.16*Math.cos(a), spacing:1.72});
+export function bankButton(bearing, neighbours=[]) {
   let stone;
-  const socket = {u:13.16*Math.sin(bearing), v:13.16*Math.cos(bearing), spacing:1.72, capture([x,y,z], edge) {
+  const socket = {...seed(bearing), capture([x,y,z], edge) {
     stone = {x,y,z,edge};
   }};
   flagstones(STAGE_HALF, (x,z) => bowlHeight(x,z,STAGE_HALF),
-    {court:BOWL_COURT, socket, onlyCell:socket});
+    {court:BOWL_COURT, socket:[socket,...neighbours.map(seed)], onlyCell:socket});
   return Object.freeze({...stone, bearing, u:socket.u, v:socket.v, spacing:socket.spacing});
 }
 

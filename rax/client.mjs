@@ -165,6 +165,7 @@ import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cli
 import { JUNGLE, JUNGLE_ROOM, JUNGLE_DOOR, inDoor, inHole, catBox, isCat } from './jungle.mjs';
 import { jungleSound } from './jungle-art.mjs';
 import { FUNGUS_ROOM, inFungusDoor } from './fungus-room.mjs'; // ✏️ Fungushead's room, out of the drawing
+import { fieldDoors, fieldDoor, facingField } from './battlefield-stones.mjs';
 import { DRAWING_STONE, atDrawingStone } from './fungus-stone.mjs'; // ✏️ the picture stone in the bowl that leads to it
 import { cameraRoom, trailLead, trailShot } from './trail-cam.mjs'; // 🎥
 import { JUNGLE_STONE, atJungleStone, doorOpen, inWallDoor } from './jungle-door.mjs';
@@ -251,16 +252,21 @@ const bankStones = new Map([
   ['rocket-fight','rocket'], ['raxette','saber'], ['raxball','soccer'],
   ['obby','obby'], ['sad-campfire','campfire'], ['flower','flower'], ['flying-heads','flying-heads'],
   ['jungle-door','jungle'], ['fungushead-door','drawing'],
+  ...fieldDoors.map(({id})=>[id+'-door',id]),
 ]);
 const rackVisit = word => bankStones.get(word?.startsWith?.(COMPETITIVE+':') ? word.slice(COMPETITIVE.length+1) : word);
-const stoneSites = {rocket:ROCKET_BUTTON, saber:RACK, soccer:SERVE, obby:OBBY_BUTTON, campfire:FIRE_BUTTON,
+const stoneSites = {...Object.fromEntries(fieldDoors.map(d=>[d.id,d.site])),
+  rocket:ROCKET_BUTTON, saber:RACK, soccer:SERVE, obby:OBBY_BUTTON, campfire:FIRE_BUTTON,
   flower:FLOWER_BUTTON, 'flying-heads':HEADS_BUTTON, jungle:JUNGLE_STONE, drawing:DRAWING_STONE};
-const doorReach = {jungle:atJungleStone, drawing:atDrawingStone};
+const doorReach = {jungle:atJungleStone, drawing:atDrawingStone,
+  ...Object.fromEntries(fieldDoors.map(d=>[d.id,d.near]))};
 const stoneTarget = stone => stone==='rocket' || stone==='saber' ? stone+'-rack' : stone==='flying-heads' ? 'heads-stone' : stone+'-stone';
 function stoneApproach(seat, stone) {
   if (stone==='rocket' || stone==='saber') return rackApproach(seat,stone);
   const {x,z} = stoneSites[stone], r = Math.hypot(x,z);
-  const k = 1-2.5/r, side = (seat%2 ? -.75 : .75)/r;
+  // Leave room to drift in the current when approaching an east-bank door.
+  const door = fieldDoor(stone);
+  const k = 1-(door ? 2.15 : 2.5)/r, side = (seat%2 ? -1 : 1)*(door ? .35 : .75)/r;
   return {x:x*k+side*z, z:z*k-side*x};
 }
 const paintAddress = 'nopaint';
@@ -605,9 +611,16 @@ function wakeStone(stone) {
   readyStone = next;
 }
 function wallStone(x,y) {
-  if (focusedBowl() || seat < 0 || !practiceHere() || !player?.alive || player.remote!=null || typing() || dock || deckOut() ||
+  if (seat < 0 || !practiceHere() || !player?.alive || player.remote!=null || typing() || dock || deckOut() ||
       radial.open || chalkMode || down || replay || deathShow) return null;
   const active = liveBowl()?.bowlScheme;
+  // A trip changes only this player's room. The bowl's games stay put.
+  if (BARE_STAGE && room===STAGE && snapshot?.stageScheme==='practice' &&
+      !panels.hot?.panel && !snapshot.duel?.holders.includes(seat)) {
+    const target=facingField(player,x==null ? view.aimForward() : view.aimRay(x,y));
+    if (target) return target;
+  }
+  if (focusedBowl()) return null;
   if (BARE_STAGE && snapshot?.stageScheme === 'practice') {
     if (snapshot.duel?.holders.includes(seat)) return null;
     if (room === STAGE && !active && !paintWall.panel.hidden && !holding()) {
@@ -632,6 +645,8 @@ function wallStone(x,y) {
 // but neither should light up again or consume the player's Use input.
 function doorAt(stone) {
   if (!doorReach[stone]) return null;
+  const field=fieldDoor(stone);
+  if (field) return {stone,label:field.label,action:guestNeedsHandle() ? 'handle' : holding() ? 'drop' : 'enter'};
   if (guestNeedsHandle()) return { stone, action:'handle' };
   if (stone === 'jungle') {
     const seconds = jungleSecondsLeft();
@@ -664,10 +679,11 @@ function pressWallStone(x,y) {
     // A second tap during the release must not turn into a walk.
     return true;
   }
-  if (stone==='drawing') { // ✏️ (the picture stone asks the room nothing: the body that pushed it goes into the picture)
+  const field=fieldDoor(stone);
+  if (field || stone==='drawing') {
     tapWalk = tapShot = null;
     if (!sfx.ready) void sfx.wake(); else sfx.ringMove(2);
-    travel(FUNGUS_ROOM);
+    travel(field?.to ?? FUNGUS_ROOM);
     return true;
   }
   const sent = !!stone && send({type:stone==='wings' || stone==='torch' ? stone+'-take' : stone==='campfire' ? 'obby-open' : stone+'-open', in:room,
@@ -2714,7 +2730,7 @@ let trialBopped = false, guestPlay = false, accountUnlock = false;
 // to Prompt. A fresh TV always opens on the eye, even in split screen.
 let tvTrial = null;
 const trialPage = () => sheetOpen &&
-  !query.has('film') && !addressVisit && !visitPaint && !visitGarden && !visitRack &&
+  !query.has('film') && !addressVisit && !visitPaint && !visitGarden && (!visitRack || fieldDoor(visitRack)) &&
   !window.raxSteam && !globalThis.liveSubjectSeat &&
   (room === STAGE || room === GIB_ROOM);
 // connect() can run before the first controller frame, or under Prompt.
@@ -3338,7 +3354,8 @@ function leaveBowlActivities() {
   if (visitPaint || guestMode === 'nopaint' || dock?.face === paintWall.panel)
     streakNote = {text:'No Paint is closed while the bowl is focused', until:performance.now()+5000};
   campfirePressUntil = flowerPressUntil = 0;
-  visitGarden = visitJukebox = visitRack = visitPaint = automaticCart = false;
+  visitGarden = visitJukebox = visitPaint = automaticCart = false;
+  if (!fieldDoor(visitRack)) visitRack=false;
   if (guestMode === 'nopaint' || guestMode === 'jukebox') guestMode = 'orbit';
   if (bowlScreens.includes(dock?.face)) { comeOut(); dock = null; }
   for (const [id,f] of screenFingers) if (bowlScreens.includes(f.panel)) endScreenFinger(id,f);
@@ -3347,7 +3364,7 @@ function leaveBowlActivities() {
   garden.pause();
   arcade.pause();
   drift.pause();
-  if (tapWalk?.rack || tapWalk?.paint) tapWalk = null;
+  if ((tapWalk?.rack && !fieldDoor(tapWalk.rack)) || tapWalk?.paint) tapWalk = null;
   tapShot = readyStone = paintPoint = pendingScheme = chalkMode = trickEnd = null;
   useQueued = throwQueued = bikeQueued = false;
   chalkTrail.clear();
@@ -3990,6 +4007,8 @@ const agentSurface = createAgentSurface({
         (rcCars() || []).filter(c=>c.owner<0).map(c=>({
           id:'rc-remote-'+c.id, name:'RC remote', x:c.rx, z:c.rz,
         })),
+        BARE_STAGE && room===STAGE && snapshot?.stageScheme==='practice'
+          ? fieldDoors.map(({id,label,site:{x,y,z}})=>({id:stoneTarget(id),name:label+' stone',x,y,z})) : [],
         BARE_STAGE && isBowl(room) && !focusedBowl() && snapshot?.stageScheme === 'practice' ?
           [...(room === STAGE ? paintPads.map(p=>({id:p.id,name:p.text+' button',x:p.x,y:p.y,z:p.z})) : []),
            !liveBowl()?.bowlScheme && {id:'soccer-stone',name:'Raxball serve',x:SERVE.x,y:SERVE.y,z:SERVE.z},
@@ -4072,7 +4091,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   }
   if (visitGarden || visitRack || visitRemote || visitPaint) to = STAGE;
   if (typeof to === 'string') to = placeFor(to); // (🏠 one room: nowhere else in the world to go)
-  if (to === room && focusedBowl()) visitGarden = visitJukebox = visitRack = visitPaint = automaticCart = false;
+  if (to === room && focusedBowl() && !fieldDoor(visitRack)) visitGarden = visitJukebox = visitRack = visitPaint = automaticCart = false;
   if (!/^[a-z0-9-]{1,32}$/.test(to) || to === room) return;
   if (facecam.sharing) closeFacecam();
   puppets.clear();
@@ -4363,6 +4382,7 @@ function soundCommand(text) {
 function mapCommand(text) {
   const to = fieldCommand(text,room,HOME_ROOM);
   if (to) {
+    if (to!==HOME_ROOM && remindGuest('games')) return true;
     if (to !== room) travel(to);
     return true;
   }
@@ -6306,7 +6326,7 @@ function tapWalkStep(now, elapsed, stick) {
     selectTarget('panel:'+paintScreen.id);
     return (tapWalk=null);
   }
-  if (tapWalk.rack && !stoneEnabled(liveBowl()?.bowlScheme, tapWalk.rack)) return (tapWalk = null);
+  if (tapWalk.rack && !fieldDoor(tapWalk.rack) && !stoneEnabled(liveBowl()?.bowlScheme, tapWalk.rack)) return (tapWalk = null);
   if (tapWalk.rack && player && !stick && far<.35 && !touch.look && !lockOn)
     agentSurface.api.look(stoneTarget(tapWalk.rack));
   if (tapWalk.board && player) {
@@ -11235,12 +11255,12 @@ function step(now, xr) {
     visitRemote=false;
     approachRemote(now);
   }
-  if (visitRack && isBowl(room) && !focusedBowl() && sheetOpen && sheetShown && !document.hidden && !down &&
+  if (visitRack && isBowl(room) && (!focusedBowl() || fieldDoor(visitRack)) && sheetOpen && sheetShown && !document.hidden && !down &&
       connected && !joining() && !held && !typing() && !watchOnly && snapshot.stageScheme==='practice' &&
       player?.alive && !player.skyEntry && !miniature) {
     const rack = visitRack;
     visitRack = false;
-    if (stoneEnabled(liveBowl()?.bowlScheme,rack) && player.raxball == null && !holding() && !player.bike && !dock) {
+    if ((fieldDoor(rack) || stoneEnabled(liveBowl()?.bowlScheme,rack)) && player.raxball == null && !holding() && !player.bike && !dock) {
       agentSurface.api.look(stoneTarget(rack));
       const near = doorReach[rack]?.(player) ?? atRack(player,stoneSites[rack]);
       if (!near) tapWalk = {...stoneApproach(seat,rack), y:0,

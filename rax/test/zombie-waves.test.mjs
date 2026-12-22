@@ -166,6 +166,7 @@ for (const part of [FOUNDRY,SILT]) {
     assert.equal(w.phase,'ready');
     assert.equal(w.foes.length,0);
     assert.equal(w.until,0);
+    assert.equal(survivalObjective(w.snapshot(),m.tick,null).action,'Sign in to play');
   });
 }
 

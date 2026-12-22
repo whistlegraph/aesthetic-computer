@@ -120,7 +120,7 @@ export const manual = {
       id: 'world', name: 'Around Rax',
       entries: [
         { title: 'Places', text: 'Type rax in the AC prompt for the floating bowl. Type rax plaza to visit the plaza. At its communal Notepat, aim and press F to play the keys. Everyone nearby hears the board.' },
-        { title: 'Travel from Raxbowl', text: 'Press T, type /foundry or /silt and press Enter. Use /maps to see the commands or /bowl to return. These directions stay out of chat.' },
+        { title: 'Travel from Raxbowl', text: 'Find Foundry and Silt on the east bank. A green face starts Zombies. A red crosshair leads to PvP. Sign in with a handle and face the stone with empty hands. Click, tap, press F or squeeze RT. You can also press T, type /foundry or /silt and press Enter. Use /maps for the commands or /bowl to return.' },
         { title: 'Zombies', text: 'Use /zombies for the current map, or /zombies foundry or /zombies silt from anywhere. At the AC prompt type rax zombies for Foundry or rax silt-zombies for Silt. Join the same room to survive five waves together. Click or press F to fire. Shots pass through teammates. Step out of the green rings. Clearing a wave restores up to 30 health. You respawn while a teammate lives.' },
         { title: 'Foundry', text: 'Type rax foundry to play with Rox rockets. Climb the stairs to the galleries or hold jump on the centre of the trampoline. Steer towards the bridge as you rise. Rockets bounce off the mat.' },
         { title: 'Silt', text: 'Type rax silt to play with SMGs and shotguns. Cross through either tiled arch or drop through the market square. Follow the blue lines under the bridges to the stairs.' },
