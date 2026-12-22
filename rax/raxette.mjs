@@ -8,9 +8,12 @@ import { direction, eyeHeightOf, HZ, SCHEME_LEAD, SCHEME_CELEBRATION, SCHEME_IDL
 export const RACK = bankButton(5*Math.PI/8);
 export const ROCKET_BUTTON = bankButton(-21*Math.PI/32);
 export const ROCKET_SPEED = 28; // metres per second, shared with the exhaust trail
+export const AFTERGLOW = 2.25; // seconds of debris and smoke after impact
 export const ROCKET_CLIP = 5, ROCKET_SECONDS = .8;
 export const launchers = ['rocket-fight-0','rocket-fight-1'];
 export const isLauncher = id => launchers.includes(id);
+// Presentation is shared. Only a loan from the stone belongs to a duel.
+export const showsRox = shot => shot.coop === true || isLauncher(shot.weaponId);
 // Firing the last round returns the ammo count to five immediately,
 // but the new clip needs a second beat before it can fire.
 export const rocketCooldown = it => ROCKET_SECONDS*(isLauncher(it.id) && it.ammo===ROCKET_CLIP ? 2 : 1);

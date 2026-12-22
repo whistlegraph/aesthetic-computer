@@ -6,6 +6,13 @@ import { rgb } from '../paint.mjs';
 import { HZ } from '../world.mjs';
 import { rocketLights } from '../rocket-show.mjs';
 
+test('a window keeps the sky on each side without rebuilding either dome',()=>{
+  const daylight=skyDome(STEPS/2,true), yard=skyDome(Math.round(.785*STEPS),false);
+  assert.notEqual(yard,daylight);
+  assert.equal(skyDome(STEPS/2,true),daylight);
+  assert.equal(skyDome(Math.round(.785*STEPS),false),yard);
+});
+
 test('Rocket Fight fades into a starry copper sky and restores the bowl after the result', () => {
   const noon = STEPS / 2;
   const duel = {kind:'rocket', startedAt:0, holders:[0,1]};

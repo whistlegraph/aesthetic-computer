@@ -1,5 +1,5 @@
 // node rax/test/jungle-browser.mjs
-// Open the palm door, lose a run to a bite, then follow the gold all the way home.
+// Use the palm window, lose a run to a bite, then follow the gold all the way home.
 // ART_CAPTURE=<dir> keeps a picture of each step.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -11,7 +11,7 @@ import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE } from '../world.mjs';
 import { JUNGLE_ROOM, JUNGLE_HOLE, JUNGLE_COINS, JUNGLE_DENS } from '../jungle.mjs';
-import { JUNGLE_STONE, popOut, doorOpen, inWallDoor } from '../jungle-door.mjs';
+import { JUNGLE_STONE, popOut } from '../jungle-door.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(), 'rax-jungle-'));
 const app = createRaxServer({ stateDir, defaultBowlMode:'open', guests: true, listHandles: async () => ['jeffrey'], verifyIdentity: async (handle) => ({ handle, sub: 'test:' + handle }) });
@@ -37,8 +37,6 @@ try {
     assert.fail('never: ' + what);
   };
   const body = (room) => app.rooms.get(room)?.match.seats.find(Boolean)?.player;
-  // Stand the body somewhere, as the server has it, and let the page hear of it.
-  const stand = async (room, at) => { Object.assign(body(room), { vx: 0, vz: 0, pitch: 0, ...at }); await delay(700); };
 
   await page.goto(base + '/~jungle-door?debug' + (gl ? '&gl=1&fovea=0' : ''));
   if (gl) await page.waitForFunction(() => document.querySelector('#game').raxStats?.backend==='webgl2');
@@ -50,34 +48,17 @@ try {
   ), 'the retired cabin bike is absent');
   await until('down out of the sky, on the court or in the water', () => { const b = body(STAGE); return !b.skyEntry && (b.onGround || b.swimming); }, 30000);
   const look = (yaw) => page.evaluate((yaw) => window.rax.look({ yaw, pitch: 0 }), yaw);
-  const out = popOut(), pool = { get jungleDoor() { return app.rooms.get(STAGE).match.jungleDoor; }, get tick() { return app.rooms.get(STAGE).match.tick; } }; // (the room is made again when a body comes back to it)
+  const out=popOut();
   const toStone = Math.atan2(JUNGLE_STONE.x, JUNGLE_STONE.z) * 180 / Math.PI;
-  const before = async () => { await stand(STAGE, { x: out.x, z: out.z }); await look(toStone); await delay(400); };
-  await until('the palm offers to open the door', palmHint, 18000);
+  await until('the palm window is in reach', palmHint, 18000);
   await page.waitForFunction(() => !raxDebug().walkingToPoint);
   await snap('stone');
   assert.ok(!app.rooms.get(STAGE).match.bikes.some(b => b.id.startsWith('bike-')));
   await noCabin();
-  // Walked into shut, the wall is a wall.
-  assert.ok(!doorOpen(pool.jungleDoor, pool.tick));
+  await page.waitForFunction(()=>document.querySelector('#game').raxStats?.roomWindow?.id==='jungle');
+  assert.ok(!app.rooms.get(JUNGLE_ROOM),'the window does not start a run');
   await page.keyboard.press('KeyF');
-  await until('the stones part', () => doorOpen(pool.jungleDoor, pool.tick));
-  await page.waitForFunction(() => /^(Walk|Swim) into the Jungle \([1-8]s\)/.test(rax.state().notice));
-  await delay(900);
-  assert.ok(await palmHint(), 'the walk-in countdown stays by the open door');
-  await snap('open');
-  await page.keyboard.down('KeyW'); // (on its own feet, or swimming, into the wall)
-  // (The pool fills and drains, and its water carries a swimmer: set the body before the door again, and push again if it has shut, until it is through.)
-  for (let tries = 0; tries < 5 && !body(JUNGLE_ROOM); tries++) {
-    for (let k = 0; k < 40 && !body(JUNGLE_ROOM); k++) await delay(100);
-    if (!body(JUNGLE_ROOM) && body(STAGE)) {
-      await page.keyboard.up('KeyW'); await before();
-      if (!doorOpen(pool.jungleDoor, pool.tick)) { await page.keyboard.press('KeyF'); await delay(300); }
-      await page.keyboard.down('KeyW');
-    }
-  }
-  await until('through the wall, in the jungle', () => !!body(JUNGLE_ROOM));
-  await page.keyboard.up('KeyW');
+  await until('through the window, in the jungle', () => !!body(JUNGLE_ROOM));
   await until('browser follows the crossing',()=>page.evaluate(room=>window.rax.state().room===room,JUNGLE_ROOM));
   assert.match(new URL(page.url()).pathname, /jungle/);
   const match = app.rooms.get(JUNGLE_ROOM).match;
@@ -161,7 +142,6 @@ try {
   await page.evaluate(to=>{ window.rax.walkTo(to,{within:.55}); },JUNGLE_HOLE);
   await until('home', () => !!body(STAGE), 15000);
   await until('out of the wall, before the door', () => { const b = body(STAGE); return b && !b.skyEntry && Math.hypot(b.x - out.x, b.z - out.z) < 2.5; }, 15000);
-  assert.ok(doorOpen(pool.jungleDoor, pool.tick), 'and the stones stand apart behind');
   await page.waitForFunction(room=>{ const s=window.rax?.state(); return s?.room===room && s.you.medallion; },STAGE);
   assert.ok(!app.rooms.get(STAGE).match.held(body(STAGE).seat));
   await delay(700);
@@ -169,11 +149,9 @@ try {
   await delay(300);
   await snap('popped');
   await noCabin();
-  await until('the stones shut', () => !doorOpen(pool.jungleDoor, pool.tick), 8000);
   await delay(800);
   assert.ok(body(STAGE) && !body(JUNGLE_ROOM), 'home, and not gone back in');
-  assert.ok(!inWallDoor(body(STAGE)));
-  await snap('shut');
+  await snap('home');
   await page.reload();
   await page.waitForFunction(()=>window.rax?.state()?.you?.medallion);
   assert.deepEqual(errors, []);

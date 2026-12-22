@@ -8,8 +8,8 @@ const { Match, SCATTER_CLIP, SCATTER } = await import('../match.mjs');
 const { HZ, halfOf, roofBoxes, placeFor, STAGE, STAGE_HALF } = await import('../world.mjs');
 const { rackFor } = await import('../armory.mjs');
 const { isRideBoard } = await import('../monowheel.mjs');
-const { JUNGLE, JUNGLE_ROOM, JUNGLE_DOOR, JUNGLE_HOLE, JUNGLE_COINS, JUNGLE_DENS, JUNGLE_CHEST, trailX, hasCoin, jungleGun, inDoor, inHole, jungleSpawn, jungleBoxes, jungleTrees } = await import('../jungle.mjs');
-const { JUNGLE_STONE, DOOR_SECONDS, DOOR_TICKS, atJungleStone, inWallDoor, doorOpen, doorGap, popOut } = await import('../jungle-door.mjs');
+const { JUNGLE, JUNGLE_ROOM, JUNGLE_DOOR, JUNGLE_HOLE, JUNGLE_COINS, JUNGLE_DENS, JUNGLE_CHEST, trailX, hasCoin, jungleGun, inHole, jungleSpawn, jungleBoxes, jungleTrees } = await import('../jungle.mjs');
+const { atJungleStone, popOut } = await import('../jungle-door.mjs');
 if (context !== undefined) process.env.NODE_TEST_CONTEXT = context;
 
 const EYE = 1.7;
@@ -34,18 +34,16 @@ test('the jungle is a room with a size and solids of its own: one trail, walled 
     for (const b of jungleBoxes()) assert.ok(!inside(b,c.x,c.z,.55));
 });
 
-test('the arch home and the hole are gone through and not arrived in', () => {
-  assert.ok(inDoor(JUNGLE_DOOR, { x: JUNGLE_DOOR.x, y: EYE, z: JUNGLE_DOOR.z }));
-  assert.ok(!inDoor(JUNGLE_DOOR, { x: JUNGLE_DOOR.x, y: EYE, z: JUNGLE_DOOR.z + 1 }), 'a metre short of it');
+test('the way home is backed by a solid stone and the treasure hole is a separate exit', () => {
+  assert.ok(jungleBoxes().some(b=>b.jungle==='window' && inside(b,0,JUNGLE_DOOR.z-.1)));
   assert.ok(inHole({ x: JUNGLE_HOLE.x, z: JUNGLE_HOLE.z }) && !inHole({ x: JUNGLE_HOLE.x, z: JUNGLE_HOLE.z - 2 }));
   for (let seat = 0; seat < 16; seat++) {
     const at = jungleSpawn(seat);
-    assert.ok(!inDoor(JUNGLE_DOOR, { ...at, y: EYE }));
     for (const b of jungleBoxes()) assert.ok(!inside(b, at.x, at.z), `seat ${seat} arrives clear of ${b.jungle}`);
   }
 });
 
-test('a push on the stone in the bowl\'s wall parts the stones for eight seconds, and then they are shut', () => {
+test('returning from a bite or the treasure puts a new arrival by the palm just once', () => {
   const m = new Match();
   m.half = STAGE_HALF;
   m.setWalls(roofBoxes(STAGE_HALF, STAGE));
@@ -55,30 +53,19 @@ test('a push on the stone in the bowl\'s wall parts the stones for eight seconds
   const stand = (at) => Object.assign(body(), { skyEntry: false, alive: true, ...at });
   assert.ok(m.slab.ship, 'the bowl');
   stand({ x: 0, z: 0, y: EYE });
-  assert.equal(m.openJungleDoor(seat), false, 'not from the middle of the bowl');
+  assert.equal(atJungleStone(body()),false);
   const before = popOut();
   stand({ x: before.x, z: before.z, y: before.y + EYE });
   assert.ok(atJungleStone(body()));
   assert.ok(m.bikes.every(isRideBoard), 'no retired cabin bike beside the palm');
-  assert.ok(!inWallDoor(body()), 'where a body pushes from, and comes out, is not in the doorway');
-  assert.equal(m.openJungleDoor(seat), true);
-  assert.equal(m.openJungleDoor(seat), false, 'already open');
-  assert.equal(m.snapshot().jungleDoor, m.tick + DOOR_TICKS);
-  assert.equal(DOOR_SECONDS, 8);
-  assert.ok(inWallDoor({ ...body(), x: JUNGLE_STONE.x, z: JUNGLE_STONE.z, y: JUNGLE_STONE.y + EYE }), 'up against the stone is in it');
-  const opened = m.tick;
-  for (let k = 0; k < DOOR_TICKS - 1; k++) m.step();
-  assert.ok(doorOpen(m.jungleDoor, m.tick));
-  assert.ok(doorGap(m.jungleDoor, opened + HZ * 4, opened) === 1 && doorGap(m.jungleDoor, m.tick, opened) < 0.1, 'apart, then closing');
-  m.step();
-  assert.ok(!doorOpen(m.jungleDoor, m.tick), 'shut');
-  // A body back from the jungle comes out of it, and it stands open behind them.
+  for (let k=0;k<7*HZ;k++) m.step();
+  assert.equal(m.snapshot().jungleDoor,undefined);
   assert.equal(m.popFromJungle(seat), false, 'not a body that has been here a while');
   const back = m.join();
   assert.equal(m.popFromJungle(back), true);
   const came = m.seats[back].player;
   assert.ok(Math.hypot(came.x - before.x, came.z - before.z) < 0.01 && !came.skyEntry);
-  assert.ok(doorOpen(m.jungleDoor, m.tick) && !inWallDoor(came));
+  assert.ok(atJungleStone(came));
   assert.equal(m.popFromJungle(back), false, 'once');
 });
 

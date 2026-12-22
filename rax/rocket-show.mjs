@@ -2,7 +2,7 @@
 // debris, smoke and light are functions of the shot and its age, so seeking
 // a replay or dropping frames doesn't change the shape of the explosion.
 import { HZ } from './world.mjs';
-import { isLauncher, ROCKET_BUTTON, ROCKET_SPEED } from './raxette.mjs';
+import { AFTERGLOW, isLauncher, showsRox, ROCKET_BUTTON, ROCKET_SPEED } from './raxette.mjs';
 import { model, smallWidth } from './paint.mjs';
 import { rocketCloud, FIRE, SOOT, EXHAUST, GLARE } from './rocket-fire.mjs';
 import { pressureRadius, rocketPulse } from './rocket-wave.mjs';
@@ -11,7 +11,7 @@ import { rocketHit } from './rocket-calls.mjs';
 const clamp=t=>Math.max(0,Math.min(1,t));
 const smooth=t=>clamp(t)**2*(3-2*clamp(t));
 const tau=2*Math.PI;
-export const AFTERGLOW=2.25;
+export { AFTERGLOW };
 
 export function replayRocketBursts(log,tick) {
   const bursts=new Map();
@@ -32,8 +32,15 @@ export function replayRocketBursts(log,tick) {
   return [...bursts.values()].sort((a,b)=>a.tick-b.tick);
 }
 
-export function rocketLights(duel,tick,rockets,bursts,still,doorTick) {
-  if (duel?.kind!=='rocket') return null;
+export function rocketLights(duel,tick,rockets=[],bursts=[],still,doorTick) {
+  if (duel?.kind!=='rocket') {
+    // Leave the yard's sky and lamps alone while the pressure front passes.
+    if (still) return null;
+    const burst=bursts.findLast(b=>b.rocket.coop && b.age<.78);
+    const rocket=burst?.at || rockets.find(r=>r.coop);
+    return rocket ? {rocket, open:0, power:.9, heat:burst ? (1-burst.age/.78)**2 : .14,
+      wave:burst ? pressureRadius(burst.age) : 0} : null;
+  }
   const start=doorTick ?? duel.startedAt;
   if (!duel.result && start==null) return null;
   const end=duel.result ? (tick-duel.result.endedAt)/HZ : -1;
@@ -190,7 +197,7 @@ export function drawRocketFight({rockets,bursts,tick,eye,camera,draw,clouds,chea
     if (far<.12 || weight<.025) return;
     clouds.push([far,rocketCloud(kind,life,weight,tint),x,y,z,r,roll]);
   };
-  for (const r of rockets) if (isLauncher(r.weaponId)) {
+  for (const r of rockets) if (showsRox(r)) {
     const {x,y,z,dir}=r, yaw=Math.atan2(dir.x,dir.z), pitch=-Math.atan2(dir.y,Math.hypot(dir.x,dir.z));
     const flight=Math.max(0,(tick-r.born)/HZ);
     const burn=still ? 1 : 1+.14*rocketPulse(flight);

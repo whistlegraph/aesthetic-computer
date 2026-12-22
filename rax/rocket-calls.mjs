@@ -19,7 +19,14 @@ export function rocketHit(event) {
 // Resolve the fresh events in one snapshot together. A nearby explosion
 // can hurt both players, and the result drops the old holders immediately.
 export function rocketReport(events, duel, seat) {
-  if (duel?.kind!=='rocket') return;
+  if (duel?.kind!=='rocket') {
+    // In co-op only the shooter hears a call. A teammate's shot never
+    // gets a duel result, even when the last zombie goes down.
+    const blast=events.findLast(e=>e.type==='blast' && e.rocket?.coop && e.seat===seat);
+    const hit=blast && rocketHit(blast);
+    if (hit && (!hit.recoil || hit.ko || hit.dmg>=18)) return {call:hit.call};
+    return;
+  }
   const result=duel.result;
   if (seat>=0 && !duel.holders.includes(seat) && seat!==result?.winner && seat!==result?.loser) return;
   let call, finish;

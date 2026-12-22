@@ -9,8 +9,7 @@
 // It has its own room (partitions.mjs), reached by its numbers
 // (`rax.ac/~0,0,12`), its words (`~fungushead`, `~fungus`, `~drawings`), or
 // the picture stone in the north bank of the bowl (fungus-stone.mjs). The way
-// home is the paper door in its south wall, behind the arrivals: the white of
-// the sheet the picture is on.
+// home is the paper-rimmed window in the south wall, behind the arrivals.
 //
 // The picture is stood up as it is seen from the arrivals: they face north
 // (+z), and what is on the picture's left is on their left. Everything below
@@ -58,11 +57,6 @@ const WEDGE = Object.freeze({ x: 5.6, z: 3.4, wide: 2.6, tall: 1.5, deep: 1.8 })
 const MUSHROOMS = Object.freeze([[-3.6, -4.2, 2.6], [3.9, -1.4, 2.0], [-8.2, 5.4, 3.4], [7.2, 14, 2.8], [-9.2, -11, 2.2], [12, -12.4, 3.0]]
   .map(([x, z, tall]) => Object.freeze({ x, z, tall, r: 0.24, cap: 0.75 })));
 const LAMP = Object.freeze({ x: -4.2, z: 9.4, r: 0.2, tall: 3.4 });
-
-// 🚪 The paper door: a white opening in the middle of the south wall. A body that walks into it is home.
-export const FUNGUS_DOOR = Object.freeze({ x: 0, wide: 2.6, tall: 2.7, reach: 0.75 });
-export const inFungusDoor = (p) => !!p?.alive && Math.abs(p.x - FUNGUS_DOOR.x) < FUNGUS_DOOR.wide / 2 - 0.15 &&
-  p.z < -H + WALL.deep + FUNGUS_DOOR.reach && p.y < FUNGUS_DOOR.tall + 0.6;
 
 // 🧍 Bodies arrive in rows along the south wall, facing north to the crate.
 export const fungusSpawn = (seat) => ({
@@ -117,7 +111,6 @@ const FRAME = 0x4a3a6e, FRAME_DARK = 0x35284f, SIGN = 0xf2e23a, MOON = 0xf6d62e;
 const MOUND = 0x6a4a96, MOUND_DARK = 0x4c3470, BEAD = 0x9a8a4a, BEAD_RIM = 0xd8c040;
 const CORAL = 0xf06a5a, CORAL_DARK = 0xc24a48, CORAL_TOP = 0xf89a84;
 const STALK = 0xdcd6cc, STALK_DARK = 0xa49e96, CAP = 0xc8a4dc, CAP_DARK = 0x8a66a8, CAP_IN = 0x6a4a86;
-const PAPER_WHITE = 0xfbfaf4, PAPER_SHADE = 0xe4e2d8;
 const WHITE = 0xf2f2ea, BEAD_GREEN = 0x6fd24a, BEAD_GREEN_DARK = 0x3f9a2c, SCRIBBLE = 0x3b8ad8, SCRIBBLE_2 = 0x2ec4b0;
 const SKIN = 0xf2cece, EYE_YELLOW = 0xfade2c, EYE_RED = 0xd43e3e;
 
@@ -169,13 +162,6 @@ export function paintFungusRoom(target) {
   for (const y of [0.7, 1.6, 2.5]) draw(-H + d + 0.04, y, 0, 0.08, 0.12, 2 * H - 2 * d, BROWN, BROWN_DARK, BROWN_LIGHT);
   for (const side of [-1, 1]) draw(side * 2.2, T + 0.9, H - d / 2, 0.5, 1.8, d, GREEN[0], GREEN[2], GREEN[1]);
   draw(0, T + 2, H - d / 2, 4.9, 0.5, d, GREEN[1], GREEN[2], GREEN[1]);
-
-  // The paper door in the south wall: the white of the sheet, an ink line round it, and a strip of the sheet run in over the floor.
-  const P = FUNGUS_DOOR, pz = -H + d + 0.04;
-  draw(P.x, P.tall / 2, pz, P.wide, P.tall, 0.06, PAPER_WHITE, PAPER_SHADE, PAPER_WHITE);
-  for (const side of [-1, 1]) draw(P.x + side * (P.wide / 2 + 0.07), P.tall / 2, pz, 0.14, P.tall + 0.14, 0.1, INK, INK, INK);
-  draw(P.x, P.tall + 0.07, pz, P.wide + 0.28, 0.14, 0.1, INK, INK, INK);
-  quad([P.x - P.wide / 2, 0.025, -H + d], [P.x - P.wide / 2 + 0.3, 0.025, -H + d + 1.5], [P.x + P.wide / 2 - 0.3, 0.025, -H + d + 1.5], [P.x + P.wide / 2, 0.025, -H + d], PAPER_WHITE);
 
   // The crate: olive, its sides hatched in black over pink stripes, and on its south face the white tag with its blue mark.
   const c = CRATE;

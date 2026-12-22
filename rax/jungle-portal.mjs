@@ -1,4 +1,4 @@
-// The view through the palm uses the same rigid transform as a crossing.
+// The view through a window turns by the same angle as the step.
 // Render only the part of the other room subtended by the visible opening.
 // The main depth buffer keeps the rim and everything on this side in front.
 import { Projector } from './project.mjs';
@@ -7,14 +7,9 @@ import { groundShadow, reach, SLAB_TRIANGLES } from './shadow.mjs';
 import { PORTAL_SURFACE } from './skin.mjs';
 import { acrossPlane, DECK_MIRROR_LAYER } from './platform-material.mjs';
 import { JUNGLE_DOOR } from './jungle.mjs';
-import { DOOR_AXES, WALL_DOOR, portalPoint, portalVector, portalDistance } from './jungle-door.mjs';
-import { doorway, doorPose, doorGlints } from './jungle-door-paint.mjs';
+import { portalPoint, portalVector } from './bowl-windows.mjs';
+import { windowMouth } from './jungle-door-paint.mjs';
 
-const { n } = DOOR_AXES;
-const bank = [-n.x,0,-n.z,-WALL_DOOR.r], trail = [0,0,1,JUNGLE_DOOR.z];
-
-// Keep the shadow across the path under the lintel as the eye passes
-// through it. Only the arch and the first stretch of canopy are close.
 const shadows = new WeakMap(), slab = new Float32Array(SLAB_TRIANGLES*18);
 export function trailShadows(cam, ground, lamp, shade) {
   if (!shade || cam.overflow) return null;
@@ -35,12 +30,27 @@ export function trailShadows(cam, ground, lamp, shade) {
   return {first,count:cam.scene.triangleCount-first,shade};
 }
 
-export function portalCamera(camera, source, back, {left,right,bottom,top}) {
-  const turn = ([x,y,z]) => {
-    const v = portalVector(x,z,back);
-    return [v.x,y,v.z];
+export function portalCamera(camera, source, w, back, {left,right,bottom,top}) {
+  // Level part of the downward sightline over the canted bank. Pivot
+  // about the exit so moving sideways still reveals the opposite jamb
+  // and swimming high above the socket still shows the far court.
+  const here=back ? w.home : w.site, there=back ? w.site : w.home;
+  const depth=Math.hypot(here.x-source.eye.x,here.z-source.eye.z);
+  const rise=source.eye.y-here.y;
+  const angle=Math.min(.98,Math.max(-.32,Math.atan2(.82*rise,Math.max(.55,depth))));
+  const c=Math.cos(angle), s=Math.sin(angle);
+  const nx=back ? -w.n.x : 0, nz=back ? -w.n.z : 1;
+  const lift=(x,y,z)=>{
+    const f=x*nx+z*nz, dz=f*(c-1)-y*s;
+    return [x+dz*nx,y*c+f*s,z+dz*nz];
   };
-  camera.eye = portalPoint(source.eye,back);
+  const turn=([x,y,z])=>{
+    const v=portalVector(w,x,z,back);
+    return lift(v.x,y,v.z);
+  };
+  const p=portalPoint(w,source.eye,back);
+  const [x,y,z]=lift(p.x-there.x,p.y-there.y,p.z-there.z);
+  camera.eye={x:there.x+x,y:there.y+y,z:there.z+z};
   camera.forward = turn(source.forward);
   camera.up = turn(source.up);
   camera.right = turn(source.right);
@@ -98,27 +108,16 @@ function projectThrough(scene, first, {left,right,bottom,top}, flip, card, wash)
   }
 }
 
-export function junglePortal(host) {
+export function roomWindows(host) {
   let target, flat, stereo;
-  const detailed = new WeakMap(), nearby = new WeakMap();
+  const byPlane=new WeakMap();
   return {
-    draw(source, back, gap, time, crossing, beyond) {
-      const pose = doorPose(back);
-      const {face,rim,stone} = doorway(back,gap);
-      if (stone) source.draw(stone,...pose);
-      source.draw(rim,...pose);
-      const d = portalDistance(source.eye,back);
-      // The walking eye can lead the body by a small part of a stride.
-      if (d<-.14 && !crossing) return null;
-      if (time!=null && d<30) doorGlints(source.draw.bind(source),back,gap,time);
-      // Keep the aperture just outside the near clip while a predicted
-      // step waits for the server to switch rooms on the same socket.
-      if (d<.09) {
-        pose[0]+=(.09-d)*Math.sin(pose[3]);
-        pose[2]+=(.09-d)*Math.cos(pose[3]);
-      }
-      const {scene} = source, first=scene.triangleCount;
-      source.draw(face,...pose);
+    draw(source,w,back,beyond) {
+      const {face,stone,seam}=windowMouth(w,back);
+      source.draw(stone);
+      source.draw(seam);
+      const {scene}=source, first=scene.triangleCount;
+      source.draw(face);
       if (!source.immersive && !scene.uvs) return null;
       const bounds = crop(scene,first);
       if (!bounds) return null;
@@ -128,23 +127,29 @@ export function junglePortal(host) {
         // these triangles to their own view of the opening.
         camera=stereo ||= new Projector(new scene.constructor({maxTriangles:32768}));
         camera.scene.beginFrame();
-        portalCamera(camera,source,back,{left:-1,right:1,bottom:-1,top:1});
+        portalCamera(camera,source,w,back,{left:-1,right:1,bottom:-1,top:1});
       } else {
         target ||= host.replayTarget({portal:true});
         camera=flat ||= new Projector(target.scene);
         resident=target.beginFrame ? target.beginFrame() : target.scene.beginFrame();
-        portalCamera(camera,source,back,bounds);
+        portalCamera(camera,source,w,back,bounds);
       }
       // Discard the thicket / bank between the virtual eye and the exit.
       // The same half-space clips a limb crossing the far threshold.
-      const plane = back ? bank : trail;
-      const clipped = source.card ? detailed : nearby;
+      const plane=back ? w.bankPlane : w.roomPlane;
+      // A view of the bowl from another socket needs a different cut.
+      if (!byPlane.has(plane)) byPlane.set(plane,[new WeakMap(),new WeakMap()]);
+      const clipped=byPlane.get(plane)[source.card ? 1 : 0];
       const terrain = mesh => {
         if (!clipped.has(mesh)) {
-          const near = acrossPlane(mesh,...plane);
+          // The bowl slopes under the glass. Trim the stonework back a
+          // further metre so the bottom of the socket cannot cover the
+          // return view. Bodies still reach the exact plane of the hole.
+          const [x,y,z,d]=plane;
+          const near = acrossPlane(mesh,x,y,z,d+(back ? 1 : 0));
           // On the small software target reserve space for coins and
           // cats by omitting foliage beyond the first two bends.
-          clipped.set(mesh,back || source.card || !near ? near : acrossPlane(near,0,0,-1,-(JUNGLE_DOOR.z+52)));
+          clipped.set(mesh,back || w.id!=='jungle' || source.card || !near ? near : acrossPlane(near,0,0,-1,-(JUNGLE_DOOR.z+52)));
         }
         const made=clipped.get(mesh);
         if (made) {
@@ -165,7 +170,7 @@ export function junglePortal(host) {
         target.present(frame,DECK_MIRROR_LAYER);
         projectThrough(scene,first,bounds,target.flipY,source.card,frame.portalWash);
       }
-      return {back,gap,eye:camera.eye,bounds,triangles:camera.scene.triangleCount};
+      return {id:w.id,back,eye:camera.eye,bounds,triangles:camera.scene.triangleCount+(resident?.faces||0),overflow:camera.overflow};
     },
     destroy() { target?.destroy(); },
   };

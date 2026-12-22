@@ -8,6 +8,9 @@ import { Trampoline } from '../trampoline.mjs';
 import { Match } from '../match.mjs';
 import { rackFor } from '../armory.mjs';
 import { ZombieWaves } from '../zombie-waves.mjs';
+import { isLauncher, showsRox, ROCKET_SECONDS } from '../raxette.mjs';
+import { rocketHit, rocketReport } from '../rocket-calls.mjs';
+import { replayRocketBursts } from '../rocket-show.mjs';
 import { sampleSurvival, survivalObjective, drawZombie } from '../zombie-art.mjs';
 
 const up={x:0,y:0,z:1};
@@ -239,12 +242,28 @@ for (const part of [FOUNDRY,SILT]) {
     const gun=m.held(0);
     gun.ammo=1;
     m.fireGun(p,gun,{});
+    const shot=m.snapshot().rockets[0];
+    if (steel) {
+      assert.ok(showsRox(shot) && !isLauncher(shot.weaponId));
+      assert.equal(m.events.find(e=>e.type==='launch').launcher,true);
+      assert.equal(gun.ready-m.tick,Math.round(ROCKET_SECONDS*HZ));
+    }
     assert.ok(gun.ammo>1);
-    advance(m,30);
+    const flight=[];
+    for (let i=0;i<30;i++) { m.step(); flight.push(m.snapshot()); }
     assert.equal(w.kills,1);
     assert.equal(m.seats[0].kills,1);
     assert.equal(w.phase,'break');
     assert.equal(m.seats[1].player.health,100);
+    if (steel) {
+      const blast=m.events.find(e=>e.type==='blast');
+      const {id,born,dir}=shot;
+      assert.deepEqual(blast.rocket,{id,born,dir,coop:true,hits:[{zombie:z.id,dmg:2,direct:true,ko:true}]});
+      assert.equal(rocketHit(blast).call,'direct');
+      assert.deepEqual(rocketReport([blast],null,0),{call:'direct'});
+      assert.equal(rocketReport([blast],null,1),undefined);
+      assert.equal(replayRocketBursts(flight,blast.tick)[0].rocket.id,id);
+    }
     assert.equal(m.events.filter(e=>e.type==='gib' && e.zombie).length,1);
     assert.ok(!m.events.some(e=>e.type==='hit' && e.seat===1));
     assert.deepEqual(m.zombieKills,[]);
@@ -359,7 +378,9 @@ test('rocket splash clears an exposed group and stops at Foundry cover',()=>{
   pose(far,2.1,-2,0);
   pose(hidden,4.4,1.9,0);
   w.foes=[near,far,hidden];
-  m.explode({x:4.4,y:1,z:-1.1,owner:0},-1);
+  m.explode({x:4.4,y:1,z:-1.1,owner:0,coop:true,rox:true,id:123,dir:up,born:0},-1);
+  const blast=m.events.find(e=>e.type==='blast');
+  assert.deepEqual(blast.rocket.hits,[{zombie:near.id,dmg:2,ko:true},{zombie:far.id,dmg:1}]);
   assert.equal(w.kills,1);
   assert.equal(far.shots,1);
   assert.equal(hidden.shots,2);

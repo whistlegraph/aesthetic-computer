@@ -373,22 +373,11 @@ export function headsHint(input) {
   return stoneControl(input) + ' to start Flying Heads';
 }
 
-export const jungleEntry = (seconds, swimming) => (swimming ? 'Swim' : 'Walk') + ' into the Jungle (' + seconds + 's)';
-
-export function doorHint(input, door) {
-  if (door?.label) {
-    if (door.action==='handle') return 'Get a handle for '+door.label;
-    if (door.action==='drop') return door.label+' - '+(input==='pad' ? '[X] drop item' : input==='keys' ? '{X} drop item' : 'Tap Drop');
-    return stoneControl(input)+' for '+door.label;
-  }
-  switch (door?.action) {
-    case 'open': return stoneControl(input) + ' to open the Jungle door';
-    case 'walk': return jungleEntry(door.seconds, door.swimming);
-    case 'enter': return stoneControl(input) + " to enter Fungushead's room";
-    case 'drop': return "Fungushead's room - " + (input === 'pad' ? '[X] drop item' : input === 'keys' ? '{X} drop item' : 'Tap Drop');
-    case 'handle': return 'Get a handle to enter ' + (door.stone === 'jungle' ? 'the Jungle' : "Fungushead's room");
-    default: return null;
-  }
+export function doorHint(input,door) {
+  if (!door?.label) return null;
+  if (door.action==='handle') return 'Get a handle for '+door.label;
+  if (door.action==='drop') return door.label+' - '+(input==='pad' ? '[X] drop item' : input==='keys' ? '{X} drop item' : 'Tap Drop');
+  return stoneControl(input)+' for '+door.label;
 }
 
 export function flowerHint(input, action) {
@@ -462,7 +451,7 @@ function controlAction(key, c) {
       return c.saber==='join' ? 'duel' : 'take saber';
   }
   if (!c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT')) {
-    if (c.door?.action === 'open' || c.door?.action === 'enter') return c.door.action;
+    if (c.door?.action === 'enter') return c.door.action;
     if (c.door?.action === 'handle') return 'get a handle';
     if (c.soccer || c.obby || c.flower || c.flyingHeads)
       return c.flyingHeads ? 'spin' : typeof c.flower === 'number' ? 'fight' : c.flower || (c.obby==='wings' ? 'take' : c.obby ? 'raise' : 'serve');

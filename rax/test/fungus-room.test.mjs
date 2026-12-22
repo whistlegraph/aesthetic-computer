@@ -15,7 +15,7 @@ const { clearOfOrigin, partition, inactiveRegion, PARTITIONS, FUNGUS_PARTITION }
 const { rackFor } = await import('../armory.mjs');
 const { browserModules } = await import('../browser-modules.mjs');
 const { DRAWN_ENEMIES, DRAWN_MISSION } = await import('../enemies.mjs');
-const { FUNGUS_ROOM, FUNGUS_WORDS, FUNGUS, FUNGUS_GUNS, FUNGUS_ARRIVALS, FUNGUS_DOOR, CRATE, fungusSpawn, fungusBoxes, inFungusDoor, paintFungusRoom } = await import('../fungus-room.mjs');
+const { FUNGUS_ROOM, FUNGUS_WORDS, FUNGUS, FUNGUS_GUNS, FUNGUS_ARRIVALS, CRATE, fungusSpawn, fungusBoxes, paintFungusRoom } = await import('../fungus-room.mjs');
 const { DRAWING_STONE, DRAWING_PICTURE, DRAWING_INKS, atDrawingStone } = await import('../fungus-stone.mjs');
 const { FLOWER_BUTTON, HEADS_BUTTON } = await import('../bank-stone.mjs');
 const { JUNGLE_STONE, atJungleStone } = await import('../jungle-door.mjs');
@@ -76,18 +76,15 @@ test('both mission doors stay in reach while swimming above the bank', () => {
   }
 });
 
-test('the paper door is in the south wall behind the arrivals: no seat is in it, and a body that walks south into it is', () => {
-  for (let seat = 0; seat < 32; seat++) assert.equal(inFungusDoor({ alive: true, y: 1.7, ...fungusSpawn(seat) }), false, 'seat ' + seat);
-  for (const g of FUNGUS_GUNS) assert.equal(inFungusDoor({ alive: true, y: 1.7, x: g.x, z: g.z }), false);
-  const half = halfOf(FUNGUS_ROOM), fixed = roofBoxes(half, FUNGUS_ROOM);
-  let p = { ...spawn(0, 1, half), ...fungusSpawn(0), x: FUNGUS_DOOR.x };
-  for (let i = 0; i < 30; i++) p = move(p, { yaw: 180, pitch: 0, fwd: 0, right: 0, buttons: 0 }, [], 0, fixed, false, null, half);
-  let steps = 0;
-  for (; steps < 600 && !inFungusDoor(p); steps++) p = move(p, { yaw: 180, pitch: 0, fwd: 1, right: 0, buttons: 0 }, [], 0, fixed, false, null, half);
-  assert.ok(inFungusDoor(p), 'walked into it: ' + JSON.stringify([p.x, p.z]));
-  assert.ok(steps > 10, 'and it took a walk to get there (' + steps + ' steps)');
-  // Beside the door the wall is only a wall.
-  assert.equal(inFungusDoor({ ...p, x: FUNGUS_DOOR.x + FUNGUS_DOOR.wide }), false);
+test('the south wall stops walkers at the window and a press must aim back into the bowl', async () => {
+  const {homeWindow,nearHome,aimsHome}=await import('../bowl-windows.mjs');
+  const w=homeWindow(FUNGUS_ROOM),half=halfOf(FUNGUS_ROOM),fixed=roofBoxes(half,FUNGUS_ROOM);
+  let p={...spawn(0,1,half),...fungusSpawn(0),x:w.home.x};
+  for (let i=0;i<160;i++) p=move(p,{yaw:180,pitch:0,fwd:1,right:0,buttons:0},[],0,fixed,false,null,half);
+  assert.ok(p.z>w.home.z && nearHome(p,w));
+  assert.ok(aimsHome(p,w,{x:0,z:-1}));
+  assert.equal(aimsHome(p,w,{x:0,z:1}),false);
+  assert.equal(nearHome({...p,x:4},w),false);
 });
 
 test('its solids are a block, four walls and what stands in the picture, and the way from the arrivals to the guns is clear', () => {

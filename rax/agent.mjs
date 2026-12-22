@@ -10,7 +10,7 @@
 // inputs (a held stick, a yaw, a queued press): the server sees a player.
 import { FLOWER_COUNT, flowerStage, flowerTitle, isFlowerGun } from './freaky-flower.mjs';
 import { ENEMIES } from './enemies.mjs';
-import { JUNGLE_CHEST, JUNGLE_COINS, JUNGLE_DOOR, JUNGLE_HOLE, hasCoin } from './jungle.mjs';
+import { JUNGLE_CHEST, JUNGLE_COINS, JUNGLE_HOLE, hasCoin } from './jungle.mjs';
 const deg = (rad) => (rad * 180) / Math.PI;
 const round = (n, to = 10) => Math.round(n * to) / to;
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -55,7 +55,6 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
     const things = [];
     const run = w.jungle?.runners[w.seat];
     if (w.jungle) {
-      things.push(near(JUNGLE_DOOR,'way','arch to the bowl',{id:'jungle-arch'}));
       things.push(near(JUNGLE_CHEST,'chest','treasure chest',{id:'jungle-chest'}));
       if (run?.opened) things.push(near(JUNGLE_HOLE,'way','hole to the bowl',{id:'jungle-hole'}));
       else {

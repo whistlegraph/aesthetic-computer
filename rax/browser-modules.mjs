@@ -34,7 +34,7 @@ export const browserModules = [
   'net', 'movement-channel', 'movement-standby', 'route-race-client', 'direct', 'body-packet',
   'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-ship', 'raxbowlpole', 'high-bar', 'high-bar-view', 'rc-cars', 'rc-view', 'bowl-wash', 'skylight', 'pool-life', 'meteors', 'water-motion', 'lens-water', 'cuts', 'rope', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'glass', 'flagstones', 'bowl-paint', 'spray-particles', 'spray-flight', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
   'objects',
-  'object-language', 'goo',
+  'object-language', 'armory', 'goo',
   'prompt',
   'connection', 'reconnect',
   'account',
@@ -115,7 +115,7 @@ export const browserModules = [
   'fungus-room', 'fungus-stone', 'fungus-stone-paint', // ✏️ Fungushead's room, out of the drawing: its measurements and drawing, and the picture stone in the bowl that leads to it
   'blackout-light', 'blackout-enemies', 'blackout-creature', 'blackout-art', 'blackout-kit', 'blackout-blood',
   'battlefields', 'battlefield-art', 'battlefield-stones', 'zombie-art', // Foundry and Silt
-  'jungle', 'jungle-art', 'jungle-door', 'jungle-door-paint', 'jungle-portal', 'trail-cam',
+  'jungle', 'jungle-art', 'jungle-door', 'bowl-windows', 'jungle-door-paint', 'jungle-portal', 'trail-cam',
   'solids',
   'sky',
   'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'gib-showroom', 'gib-place', 'gib-models', 'sea-return', 'gib-t', 'gib-t-product', 'gib-gear', 'gib-handle', 'gib-tag', 'gib-print', 'gib-replay', 'menu-controls', 'pop', 'sunglasses',

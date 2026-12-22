@@ -11,12 +11,14 @@ import { loadMimeSky, placeholderStars } from './mime-sky.mjs';
 let starField = placeholderStars(), starsAsked = false;
 export const skyStars = () => starField;
 const GROUND_FAR = 0x4a5060; // 🌄 the far land's colour under the air (a city floor), before the light and the air are on it
-let domeKept = null;
+// The two sides of a bank window can have different skies at the same time.
+const domes = [null, null];
 
 export const ROCKET_SKY = { horizon: 0xd76b39, mid: 0x293453, zenith: 0x05091c };
 
 export function skyDome(step, bowl = false, rocketOpen = 0) {
-  // Keep a single cached dome and limit rebuilds during the launch fade.
+  const index = bowl ? 1 : 0, domeKept = domes[index];
+  // Limit rebuilds during the launch fade.
   const launch = Math.round(Math.max(0, Math.min(1, rocketOpen)) * 24) / 24;
   if (domeKept?.step === step && domeKept.bowl === bowl && domeKept.launch === launch) return domeKept.model;
   const s = skyAt(step / STEPS), R = 2350, n = 32;
@@ -51,7 +53,7 @@ export function skyDome(step, bowl = false, rocketOpen = 0) {
   };
   if (s.stars > 0.3 && !starsAsked) {
     starsAsked = true;
-    loadMimeSky().then((mimes) => { if (mimes) { starField = mimes; domeKept = null; } });
+    loadMimeSky().then((mimes) => { if (mimes) { starField = mimes; domes.fill(null); } });
   }
   const lights = model(({ quad }) => {
     const visibility = s.stars > 0.3 ? 1 : launch;
@@ -83,8 +85,8 @@ export function skyDome(step, bowl = false, rocketOpen = 0) {
     } else if (s.sun.y > -0.12) square(quad, s.sun, 150, s.sunColor);
     if (s.moon.y > -0.12) square(quad, s.moon, 110, 0xe9edf6);
   });
-  domeKept = { step, bowl, launch, model: [bands, lights, discs] };
-  return domeKept.model;
+  domes[index] = { step, bowl, launch, model: [bands, lights, discs] };
+  return domes[index].model;
 }
 
 // The deck rotates the directions, but the horizon belongs to the original sky.

@@ -7,209 +7,186 @@ import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { Match } = await import('../match.mjs');
-const { CFG, HZ, STAGE, STAGE_HALF, roofBoxes, halfOf, spawn } = await import('../world.mjs');
+const { CFG, HZ, STAGE, STAGE_HALF, direction, roofBoxes } = await import('../world.mjs');
 const { JUNGLE_DOOR, JUNGLE_ROOM } = await import('../jungle.mjs');
-const { DOOR_AXES, WALL_DOOR, portalPoint, portalVector, portalDistance,
-  portalAcross, portalYaw, stepPortal, portalArrival, doorGap, previewPortal, portalCommand } = await import('../jungle-door.mjs');
-const { junglePortal, portalCamera } = await import('../jungle-portal.mjs');
+const { bowlWindows, bankWindow, homeWindow, windowById, portalYaw, portalTurn, portalCommand,
+  portalPoint, portalVector, portalArrival, stepCamera, nearHome, aimsHome }=await import('../bowl-windows.mjs');
+const { canStep, windowFrame, tellWindows }=await import('../window-view.mjs');
+const { roomWindows, portalCamera } = await import('../jungle-portal.mjs');
 const { bowlHeight } = await import('../skate-bowl.mjs');
 const { Projector } = await import('../project.mjs');
 const { DECK_MIRROR_LAYER } = await import('../platform-material.mjs');
 const { model } = await import('../paint.mjs');
-const { reconcile } = await import('../net.mjs');
 if (context !== undefined) process.env.NODE_TEST_CONTEXT = context;
 
-const {n,t}=DOOR_AXES;
-const near = (actual,expected,e=1e-6) => assert.ok(Math.abs(actual-expected)<e,actual+' != '+expected);
-const bank = (d,u=0) => ({
-  alive:true, x:WALL_DOOR.x-n.x*d+t.x*u, y:WALL_DOOR.y+CFG.eyeHeight, z:WALL_DOOR.z-n.z*d+t.z*u,
-  yaw:300, pitch:8, vx:7*n.x, vy:0, vz:7*n.z, onGround:true,
-});
-const arch = (d,u=0) => ({
-  alive:true, x:JUNGLE_DOOR.x+u, y:CFG.eyeHeight, z:JUNGLE_DOOR.z+d,
-  yaw:180, pitch:-12, vx:0, vy:0, vz:-5, onGround:true,
-});
+const w=windowById('jungle');
+const near=(actual,expected,e=1e-6)=>assert.ok(Math.abs(actual-expected)<e,actual+' != '+expected);
+const bank=(d,u=0,link=w)=>{
+  const {n,site}=link;
+  return {alive:true,x:site.x-n.x*d+n.z*u,y:site.y,z:site.z-n.z*d-n.x*u,
+    yaw:portalTurn(link,true),pitch:0,vx:5*n.x,vy:0,vz:5*n.z,onGround:true};
+};
+const arch=(d,u=0)=>({...w.home,z:w.home.z+d,x:u,yaw:180,pitch:0});
 
-test('the two mouths are inverse rigid transforms, including handedness and elevation',()=>{
-  for (const back of [false,true]) for (const d of [-.25,0,2,8]) for (const u of [-1,0,.55]) {
-    const p=(back ? arch : bank)(d,u), out=portalPoint(p,back), home=portalPoint(out,!back);
-    near(portalAcross(out,!back),u);
-    near(portalDistance(out,!back),-d);
-    near(out.y,back ? CFG.eyeHeight+WALL_DOOR.y : CFG.eyeHeight);
-    for (const k of ['x','y','z']) near(home[k],p[k]);
-    near(portalYaw(portalYaw(p.yaw,back),!back),p.yaw);
-  }
-  near(portalYaw(300,false),0);
-  near(portalYaw(180,true),120);
-  near(portalVector(t.x,t.z,false).x,1);
-  near(portalVector(n.x,n.z,false).z,1);
-});
-
-test('a step must pass through the exposed gap in the right direction',()=>{
-  for (const [pose,back] of [[bank,false],[arch,true]]) {
-    const pass=(a,b,gap=1)=>stepPortal(a,b,back,gap);
-    assert.ok(pass(pose(.05,.2),pose(-.05,.3)));
-    assert.ok(pass(pose(.05,.7),pose(-.2,1.2)),'test the intersection, not the endpoint');
-    assert.ok(!pass(pose(.2),pose(.01)));
-    assert.ok(!pass(pose(-.1),pose(.1)));
-    assert.ok(!pass(pose(-.05),pose(-.1)));
-    assert.ok(!pass(pose(0),pose(0)));
-    assert.ok(!pass(pose(.1),pose(-.1),0));
-    assert.ok(!pass(pose(.1,.95),pose(-.1,.95)));
-    assert.ok(!pass(pose(.1,.38),pose(-.1,.38),.5));
-    assert.ok(pass(pose(.1,.2),pose(-.1,.2),.5));
-    const overhead={...pose(.1),y:5};
-    assert.ok(!pass(overhead,{...pose(-.1),y:5}));
-    for (const state of [{alive:false},{skyEntry:true},{frozen:true},{midlife:{}},{seaTicks:1}])
-      assert.ok(!pass(pose(.1),{...pose(-.1),...state}));
+test('one return per destination, a reversible camera and a safe, armed-room-only loadout',()=>{
+  assert.equal(bowlWindows.length,7);
+  assert.equal(new Set(bowlWindows.map(w=>w.to)).size,7);
+  for (const w of bowlWindows) {
+    const p=bank(2,.13,w);
+    p.y=CFG.eyeHeight+bowlHeight(p.x,p.z,STAGE_HALF);
+    assert.equal(homeWindow(w.to),w);
+    const v=portalPoint(w,p,false), out=portalPoint(w,v,true);
+    for (const k of ['x','y','z']) near(out[k],p[k]);
+    near(portalYaw(w,portalYaw(w,123,true),false),123);
+    near(portalVector(w,w.n.z,-w.n.x,false).x,1);
+    near(portalVector(w,w.n.x,w.n.z,false).z,1);
+    const there={...portalArrival(w,p,false),alive:true};
+    near(there.y,CFG.eyeHeight+w.floor);
+    near(there.vx,0); near(there.vz,5);
+    assert.ok(nearHome(there,w));
+    assert.ok(aimsHome(there,w,direction(180)));
+    assert.ok(!aimsHome(there,w,direction(150)));
+    const back=portalArrival(w,{...there,yaw:180,vz:-5},true);
+    assert.ok(w.near({...back,alive:true}));
+    near(back.vx,-5*w.n.x); near(back.vz,-5*w.n.z);
+    const c=portalCommand(w,{seq:1,yaw:p.yaw,pitch:3,fwd:1,use:true,drop:true,fire:true},false);
+    assert.ok(!c.fire && !c.use && !c.drop);
+    near(c.yaw%360,0); near(c.pitch,3); near(c.fwd,1);
+    assert.equal(bankWindow(p,direction(p.yaw),false),w);
+    if (w.part) assert.equal(bankWindow(p,direction(p.yaw),true),w);
+    else assert.notEqual(bankWindow(p,direction(p.yaw),true),w);
+    const other=portalArrival(w,p,false,[{player:there}]);
+    assert.ok(Math.abs(other.x-there.x)>.8);
   }
 });
 
-test('hold a rushing runner at the sliding stone, leaving strafe intact',()=>{
-  const before=bank(.07), after=bank(-.08,.02);
-  after.vx+=t.x; after.vz+=t.z;
-  assert.ok(!stepPortal(before,after,false,.13));
-  near(portalDistance(after,false),.07);
-  near(portalAcross(after,false),.02);
-  near(after.vx,t.x); near(after.vz,t.z);
-  near(after.y,bowlHeight(after.x,after.z,STAGE_HALF)+CFG.eyeHeight);
-  assert.ok(stepPortal(after,bank(-.04,.03),false,.5));
+test('both half strides face along the same ray at the glass, then give control back',()=>{
+  for (const w of bowlWindows) for (const back of [true,false]) {
+    const p=back ? arch(2) : bank(2,.35,w);
+    const eye={x:p.x,y:p.y,z:p.z}, aim={x:eye.x+1,y:eye.y+.43,z:eye.z+.25};
+    for (const arriving of [false,true]) {
+      const normal=stepCamera(eye,aim,{window:w,back,arriving,t:arriving ? 1 : 0});
+      assert.deepEqual(normal.eye,eye);
+      const torso=Object.freeze({...p,x:eye.x-.03,y:eye.y-.1,z:eye.z+.02});
+      const a=stepCamera(eye,aim,{window:w,back,arriving,t:arriving ? 0 : 1},torso);
+      for (const k of ['x','y','z']) near(a.eye[k]-a.self[k],eye[k]-torso[k]);
+      const s=arriving ? -1 : 1;
+      near(a.aim.x-a.eye.x,s*(back ? 0 : w.n.x));
+      near(a.aim.y-a.eye.y,0);
+      near(a.aim.z-a.eye.z,s*(back ? -1 : w.n.z));
+      assert.ok(Math.abs(a.eye.y-(back ? w.home : w.site).y)<.01);
+    }
+  }
 });
 
-test('carry the excess step, look, strafe and jump without a second crossing or borrowed items',()=>{
-  const before=bank(.12,.37), p=bank(-.09,.37);
-  for (const b of [before,p]) Object.assign(b,{y:b.y+.45,vy:2,onGround:false,yaw:307,vx:b.vx+2*t.x,vz:b.vz+2*t.z});
-  assert.ok(stepPortal(before,p,false,1));
-  const next={...portalArrival({...p,held:'spraypaint',health:12},false),alive:true};
-  near(next.x,.37); near(next.z,JUNGLE_DOOR.z+.09);
-  near(next.y,CFG.eyeHeight+.45); near(next.yaw,7); near(next.pitch,8);
-  near(next.vx,2); near(next.vz,7); near(next.vy,2);
-  assert.ok(!next.onGround && !('held' in next) && !('health' in next));
-  assert.ok(!stepPortal(next,{...next,z:next.z+.1},true,1));
-  assert.ok(stepPortal(next,{...next,z:next.z-.15},true,1));
-  const swimmer=d=>({...bank(d),y:3.03,onGround:false,swimming:true});
-  assert.ok(stepPortal(swimmer(.08),swimmer(-.05),false,1));
-  assert.ok(!portalArrival(swimmer(-.05),false).swimming);
-  const back=portalArrival(arch(-.06),true);
-  near(back.y,bowlHeight(back.x,back.z,STAGE_HALF)+CFG.eyeHeight);
-  near(portalDistance(back,false),.06);
+test('a return during Raxball clears the bank and lands outside the glass',()=>{
+  for (const w of bowlWindows) {
+    const p=portalArrival(w,{yaw:180,pitch:0,vx:0,vz:0},true,[],true);
+    assert.equal(p.raxball,false);
+    assert.ok(Math.hypot(p.x,p.z)>STAGE_HALF);
+    const aim={...p,x:p.x-w.n.x,z:p.z-w.n.z};
+    for (let i=0;i<=40;i++) {
+      const {eye}=stepCamera(p,aim,{window:w,arriving:true,rim:true,t:i/40});
+      assert.ok(eye.y>bowlHeight(eye.x,eye.z,STAGE_HALF)+.04,'spectator clears '+w.id);
+    }
+  }
 });
 
-function setupRoom(key) {
+function bowl() {
   const m=new Match();
-  m.half=halfOf(key);
-  m.setWalls(roofBoxes(m.half,key));
-  m.now=()=>Date.UTC(2026,11,13)+94000;
-  if (key===STAGE) m.setStageScheme('practice');
-  else m.startJungle();
-  const seat=m.join(), s=m.seats[seat];
-  return {m,s,seat};
+  m.half=STAGE_HALF;
+  m.setWalls(roofBoxes(m.half,STAGE));
+  m.setStageScheme('practice');
+  const seat=m.join();
+  const p=Object.assign(m.seats[seat].player,bank(2),{skyEntry:false,y:CFG.eyeHeight});
+  return {room:{match:m,key:STAGE,members:[]},m,p,seat};
 }
-const walk=(seq,yaw=300)=>({seq,fwd:1,right:0,yaw,pitch:8,buttons:0});
 
-test('the palm respects the focused bowl, competition and trial seats',()=>{
-  const {m,s,seat}=setupRoom(STAGE);
-  Object.assign(s.player,bank(.02),{skyEntry:false});
-  for (const [target,key] of [[m,'focusedBowl'],[m,'competitive'],[s,'trial']]) {
-    const old=target[key];
-    target[key]=true;
-    assert.equal(m.openJungleDoor(seat),false);
-    assert.equal(m.jungleDoor,0);
-    target[key]=old;
+test('only the actual nearby seat can use an available window',()=>{
+  const {room,m,p,seat}=bowl();
+  assert.ok(canStep(room,seat,w));
+  assert.ok(!canStep(room,seat,undefined));
+  assert.ok(!canStep(room,seat+1,w));
+  assert.ok(!canStep(room,seat,windowById('foundry')));
+  for (const field of ['trial','grab']) {
+    m.seats[seat][field]=true;
+    assert.ok(!canStep(room,seat,w));
+    delete m.seats[seat][field];
   }
-  assert.ok(m.openJungleDoor(seat));
-  m.jungleDoorOpened-=HZ;
-  s.trial=true;
-  m.input(seat,[walk(1)]);
-  m.step();
-  assert.ok(!s.portalStep,'another runner opening the door does not bypass the trial');
-});
-
-test('returning through the arch opens the palm for an immediate reversal',()=>{
-  const {m,s,seat}=setupRoom(STAGE);
-  const at=portalArrival(arch(-.03,.32),true);
-  Object.assign(s.player,at);
-  assert.ok(m.popFromJungle(seat,true));
-  for (const key of Object.keys(at)) assert.equal(s.player[key],at[key]);
-  assert.equal(doorGap(m.jungleDoor,m.tick,m.jungleDoorOpened),1);
-  assert.equal(doorGap(m.jungleDoor,m.jungleDoor,m.jungleDoorOpened),0);
-  assert.ok(!m.popFromJungle(seat),'an old return cannot teleport a walking player');
-});
-
-test('the button works even when pressed from between the sill and the bank',()=>{
-  const {m,s,seat}=setupRoom(STAGE);
-  const at=bank(-.7);
-  Object.assign(s.player,at,{y:bowlHeight(at.x,at.z,STAGE_HALF)+CFG.eyeHeight,skyEntry:false,vx:0,vz:0});
-  assert.ok(m.openJungleDoor(seat));
-  assert.ok(s.player.insidePalm);
-  for (let k=0;k<35;k++) m.step();
-  assert.ok(!s.portalStep,'pressing alone does not cross');
-  m.input(seat,[walk(1)]);
-  m.step();
-  assert.ok(s.portalStep);
-});
-
-test('authority and local replay hold at the opening and resume at the same tick',()=>{
-  const {m,s,seat}=setupRoom(STAGE);
-  Object.assign(s.player,bank(.02),{skyEntry:false});
-  assert.ok(m.openJungleDoor(seat));
-  const p={...s.player};
-  const commands=Array.from({length:5},(_,i)=>walk(i+1));
-  for (const c of commands) {
-    m.input(seat,[c]);
-    m.step();
-    assert.ok(!s.portalStep);
+  for (const field of ['frozen','midlife','skyEntry','seaTicks','limp']) {
+    p[field]=true;
+    assert.ok(!canStep(room,seat,w));
+    delete p[field];
   }
-  const replay=reconcile(p,commands,0,[],0,m.walls,false,null,STAGE_HALF,null,null,[],m.now(),false,
-    (a,b,tick)=>stepPortal(a,b,false,doorGap(m.jungleDoor,tick,m.jungleDoorOpened)));
-  for (const k of ['x','y','z','vx','vz']) near(replay.player[k],s.player[k],.002);
-  for (let i=6;i<60 && !s.portalStep;i++) { m.input(seat,[walk(i)]); m.step(); }
-  assert.ok(s.portalStep && s.ack>=10 && s.ack<HZ/2);
+  room.handoff=true;
+  assert.ok(!canStep(room,seat,w));
+  delete room.handoff;
+  m.focusedBowl=true;
+  assert.ok(!canStep(room,seat,w));
+  const door=windowById('foundry');
+  Object.assign(p,bank(2,0,door),{y:CFG.eyeHeight});
+  assert.ok(canStep(room,seat,door));
+  m.items.set('gun',{holder:seat});
+  assert.ok(!canStep(room,seat,door));
+  m.items.clear();
+  m.competitive=true;
+  assert.ok(!canStep(room,seat,door));
 });
 
-test('a clumped input packet stops at the crossing command on either side',()=>{
-  for (const key of [STAGE,JUNGLE_ROOM]) {
-    const {m,s,seat}=setupRoom(key), back=key===JUNGLE_ROOM;
-    Object.assign(s.player,back?arch(.01):bank(.01),{skyEntry:false});
-    if (!back) {
-      assert.ok(m.openJungleDoor(seat));
-      m.jungleDoorOpened-=HZ;
-    }
-    m.owe(seat,6);
-    m.input(seat,[1,2,3,4].map(i=>walk(i,s.player.yaw)));
-    m.step();
-    assert.ok(s.portalStep);
-    assert.equal(s.ack,1);
-    assert.deepEqual(s.queue.map(c=>c.seq),[2,3,4]);
-    assert.ok(s.budget>=3);
-    assert.ok(portalDistance(s.player,back)<0);
-  }
+test('a live view has public poses and shapes, skips stale and private state, never joins a room',()=>{
+  const {room,m,p,seat}=bowl();
+  room.members[seat]={handle:'private',accountId:'private',colors:[{r:1,g:2,b:3}]};
+  room.clients=new Map([[{bufferedAmount:0},seat]]);
+  m.items.set('chalk',{house:true,id:'house-chalk-stage',x:0,y:0,z:0,holder:-1,owner:'private'});
+  m.items.set('buried',{house:true,id:'private',x:0,y:0,z:0,holder:-1,awayUntil:100});
+  m.tapeObjects=[{x:0,y:0,z:0,id:'private',geometry:{source:'private',boxes:[
+    {x:0,y:1,z:0,w:1,h:2,d:1,color:7}]}}];
+  const v=windowFrame(room,w,true,arch(2),false);
+  assert.equal(v.players.length,1);
+  assert.deepEqual(v.players[0].colors,[0x010203]);
+  assert.equal(v.items.length,1);
+  assert.equal(v.solids.length,1);
+  assert.ok(!JSON.stringify(v).includes('private'));
+  const rooms=new Map([[STAGE,room]]), sent=[];
+  tellWindows(rooms,false,(_,frame)=>sent.push(frame));
+  assert.equal(rooms.size,1);
+  assert.equal(m.count,1);
+  assert.deepEqual(sent,[{type:'window-view',id:'jungle',players:[],back:false}]);
+  Object.assign(p,{x:0,z:0});
+  tellWindows(rooms,false,()=>assert.fail('out of reach'));
+  m.competitive=true;
+  assert.deepEqual(windowFrame(room,w,true,arch(2),false).players,[]);
+  assert.equal(homeWindow(JUNGLE_ROOM),w);
 });
 
-test('a delayed acknowledgement follows the far floor on both sides of the bank',()=>{
-  for (const back of [false,true]) {
-    const from=back ? JUNGLE_ROOM : STAGE, to=back ? STAGE : JUNGLE_ROOM;
-    const {m,s,seat}=setupRoom(from);
-    Object.assign(s.player,back ? arch(.01,.25) : bank(.01,.25),{skyEntry:false});
-    const start={...s.player};
-    if (!back) {
-      assert.ok(m.openJungleDoor(seat));
-      m.jungleDoorOpened-=HZ;
-    }
-    const commands=Array.from({length:13},(_,i)=>({...walk(i+1,start.yaw),right:.1,fire:true,drop:true}));
-    const predicted=reconcile(start,commands,0,[],0,m.walls,false,null,m.half,null,null,[],m.now(),false,
-      (a,b,t,c,seconds)=>previewPortal(a,b,back,1,c,t,seconds)).player;
-    m.input(seat,[commands[0]]);
-    m.step();
-    assert.ok(s.portalStep && s.ack===1);
-    const half=halfOf(to), at={...spawn(seat,start.life,half),...portalArrival(s.player,back)};
-    const owed=commands.slice(1).map(c=>portalCommand(c,back));
-    assert.ok(owed.every(c=>!c.fire && !c.drop));
-    const arrived=reconcile(at,owed,0,[],1,roofBoxes(half,to),false,null,half,null,null,[],m.now()+1000/HZ).player;
-    const eye=portalPoint(predicted,back);
-    for (const axis of ['x','y','z']) near(eye[axis],arrived[axis],.002);
-    assert.ok(portalDistance(arrived,!back)>1);
-  }
+test('the far-side flight and pressure front carry no hit records or private object IDs',()=>{
+  const {room,m}=bowl(),at={x:0,y:1,z:0},dir={x:1,y:0,z:0};
+  const rocket={id:7,born:0,dir,coop:true};
+  m.tick=HZ;
+  m.rockets=[{...at,...rocket,owner:0,weaponId:'private'}];
+  m.events=[
+    {type:'blast',tick:HZ-3,at,rocket:{...rocket,hits:[{seat:0,dmg:99}]}},
+    {type:'blast',tick:-3*HZ,at,rocket},
+  ];
+  m.survival={phase:'fight',wave:3,field:{space:3},foes:[{id:'z5',kind:'runner',...at,yaw:45,
+    wind:{seat:0,life:33,...at,y:CFG.eyeHeight,spit:true,start:HZ-5,end:HZ+15}}]};
+  const frame=windowFrame(room,w,true,arch(2),false);
+  assert.deepEqual(JSON.parse(JSON.stringify(frame.rockets)),[{...at,...rocket}]);
+  assert.deepEqual(frame.bursts,[{at,tick:HZ-3,rocket}]);
+  assert.equal(frame.effects,undefined);
+  assert.deepEqual(frame.survival.foes[0].wind,{start:HZ-5,end:HZ+15,aim:[0,0,0]});
+  assert.equal(frame.survival.space,3);
+});
+
+test('backpressure never builds a queue of obsolete window frames',()=>{
+  const {room,seat}=bowl(),ws={bufferedAmount:65537};
+  room.clients=new Map([[ws,seat]]);
+  const rooms=new Map([[STAGE,room]]);
+  tellWindows(rooms,false,()=>assert.fail('slow socket'));
+  ws.bufferedAmount=0;
+  const sent=[];
+  tellWindows(rooms,false,(target,frame)=>sent.push([target,frame.id]));
+  assert.deepEqual(sent,[[ws,'jungle']]);
 });
 
 function projector() {
@@ -226,9 +203,9 @@ test('the off-axis view reproduces the same rays with roll, lens and view shift'
     const eye=projector(), far=projector(), pose=back ? arch : bank;
     eye.camera(pose(3,.72),pose(-2,-.35),1.7,.1);
     Object.assign(eye,{card:gpu,lens:gpu ? 0 : .6,stretch:gpu ? .65 : 1,shiftX:.11,shiftY:-.04});
-    portalCamera(far,eye,back,bounds);
+    portalCamera(far,eye,w,back,bounds);
     for (const p of [pose(0,-.91),pose(-3,.4),{...pose(-7,1.2),y:3.4}]) {
-      const v=portalPoint(p,back), a=eye.project(p.x,p.y,p.z), b=far.project(v.x,v.y,v.z);
+      const v=portalPoint(w,p,back), a=eye.project(p.x,p.y,p.z), b=far.project(v.x,v.y,v.z);
       near(a.depth,b.depth);
       near((a.x-eye.shiftX)*eye.stretch+eye.shiftX,bounds.left+(b.x+1)*(bounds.right-bounds.left)/2);
       near((a.y-eye.shiftY)*eye.stretch+eye.shiftY,bounds.bottom+(b.y+1)*(bounds.top-bounds.bottom)/2);
@@ -239,14 +216,14 @@ test('the off-axis view reproduces the same rays with roll, lens and view shift'
 test('clip the far wall and texture only the mouth, with no extra pass looking away',()=>{
   const source=projector(), far=projector();
   let passes=0,destroyed=0;
-  const portal=junglePortal({replayTarget:()=>({scene:far.scene,
+  const portal=roomWindows({replayTarget:()=>({scene:far.scene,
     present(frame,layer){ passes++; assert.equal(layer,DECK_MIRROR_LAYER); },destroy(){destroyed++;}})});
   const draw = d=>{
     const eye=bank(d,.25);
     source.scene.beginFrame();
     source.camera(eye,bank(d-1,.25),1.6);
     source.frame();
-    return portal.draw(source,false,1,null,d<0,(camera,terrain,part)=>{
+    return portal.draw(source,w,false,(camera,terrain,part)=>{
       const block=model(({box})=>box(0,0,0,.6,.7,.5,0xff0000,0xff0000,0xff0000));
       part(block,0,CFG.eyeHeight,JUNGLE_DOOR.z-.6);
       assert.equal(camera.scene.triangleCount,0);
@@ -255,21 +232,21 @@ test('clip the far wall and texture only the mouth, with no extra pass looking a
       return {};
     });
   };
-  for (const d of [2,.01,-.08]) {
+  for (const d of [2,.45,.14]) {
     const {bounds}=draw(d), {vertices:v,uvs,triangleCount}=source.scene;
     let mapped=0;
     for(let i=0;i<triangleCount*3;i++) {
       if (uvs[i*4+3]!==DECK_MIRROR_LAYER) continue;
       near(v[6*i],bounds.left+uvs[i*4]*(bounds.right-bounds.left),.00001);
       near(v[6*i+1],bounds.top-uvs[i*4+1]*(bounds.top-bounds.bottom),.00001);
-      assert.ok(v[6*i+2]>0 && v[6*i+2]<1);
+      assert.ok(v[6*i+2]>=-1e-7 && v[6*i+2]<1,'allow vertices clipped to the near plane');
       mapped++;
     }
     assert.ok(mapped>=6);
   }
   source.scene.beginFrame();
   source.camera(bank(2),bank(4),1.6);
-  assert.equal(portal.draw(source,false,1,null,false,()=>assert.fail('hidden')),null);
+  assert.equal(portal.draw(source,w,false,()=>assert.fail('hidden')),null);
   assert.equal(passes,3);
   portal.destroy();
   assert.equal(destroyed,1);

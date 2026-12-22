@@ -45,7 +45,7 @@ try {
       if (/stopped drawing|is not defined|TypeError|ReferenceError/.test(m.text())) errors.push(m.text().slice(0,200));
     });
     await page.route('**/*',r=>r.request().url().startsWith(base+'/') ? r.continue() : r.abort());
-    await page.goto(base+'/~'+address+(gl ? '?gl=1&fovea=0' : ''));
+    await page.goto(base+'/~'+address+'?debug'+(gl ? '&gl=1&fovea=0' : ''));
     await arrive(page,part.key);
     if (part.key!==HOME_ROOM) {
       const {cube,place} = await page.evaluate(()=>window.rax.state());
@@ -162,11 +162,16 @@ try {
     });
     await delay(250);
     if (capture) await first.screenshot({path:join(capture,part.name+'-team.png')});
+    if (steel) await first.evaluate(()=>document.querySelector('#game').setAttribute('data-inspect-hud',''));
     await first.keyboard.press('KeyF');
     for(const page of [first,peer]) await page.waitForFunction(()=>{
       const s=window.rax.state().survival;
       return s?.kills===1 && s.phase==='break' && s.left===0 && s.space===2;
     });
+    if (steel) {
+      await first.waitForFunction(()=>document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id==='rocket-hit'));
+      if (capture) await first.screenshot({path:join(capture,'foundry-impact.png')});
+    }
     assert.equal(player(1).health,100);
     assert.equal(m.seats[0].kills,1);
     assert.ok(!m.events.some(e=>e.type==='hit' && e.seat===1));

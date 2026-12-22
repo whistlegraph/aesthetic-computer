@@ -43,12 +43,12 @@ export function captureImpact(gore,emit) {
 // The launcher renderer needs flight time, direction and the confirmed
 // detonation. Leave the shooter, hit list and socket metadata behind.
 const point = ({x,y,z}) => ({x,y,z});
-const tracks = list => list?.map(({id,x,y,z,dir,born,weaponId}) =>
-  dir ? {id,x,y,z,dir:point(dir),born,weaponId} : {id,x,y,z});
+const tracks = list => list?.map(({id,x,y,z,dir,born,weaponId,coop}) =>
+  dir ? {id,x,y,z,dir:point(dir),born,weaponId,...(coop && {coop})} : {id,x,y,z});
 
 export function gibBursts(log,tick) {
-  return replayRocketBursts(log || [],tick).map(({tick,at,rocket:{id,born,dir}})=>
-    ({tick,at:point(at),rocket:{id,born,dir:dir && point(dir)}}));
+  return replayRocketBursts(log || [],tick).map(({tick,at,rocket:{id,born,dir,coop}})=>
+    ({tick,at:point(at),rocket:{id,born,dir:dir && point(dir),...(coop && {coop})}}));
 }
 
 export function gibLead(log, {tick,seat}, life) {

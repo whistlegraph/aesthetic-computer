@@ -43,6 +43,7 @@ Both PvP partitions have 16 starts. Walk over a weapon to pick it up, click or p
 From the bowl, `/zombies` and `rax zombies` start in Foundry.
 
 Join the same room to face five waves together or play solo. Weapons refill automatically.
+Foundry’s Rox uses the Rocket Fight exhaust, motor, shockwave and hit calls.
 Shots pass through teammates. Your own rockets can still hurt you. Aim for the head,
 watch for runners, and step out of the green rings before spit lands.
 Clear a wave for up to 30 health. You respawn while a teammate survives.
@@ -71,7 +72,7 @@ One headshot drops a brute. The skulls and rib cages are editable KidLisp object
 `rax/blackout-creature.mjs`.
 
 Run `node --test rax/test/{battlefields,battlefield-stones,zombie-waves,blackout,blackout-enemies,field-calls}.test.mjs` for the stones, movement and combat.
-Use `node rax/test/battlefield-stones-browser.mjs` for the walk and press, `node rax/test/battlefields-browser.mjs` for co-op and PvP, `node rax/test/blackout-browser.mjs` for lighting and reloads, and `node rax/test/field-return-browser.mjs` for spoken results and group returns.
+Use `node rax/test/battlefield-stones-browser.mjs` for all five round trips (`RAX_TOUCH=1` for touch or `RAX_PAD=1` for a controller), `node rax/test/battlefields-browser.mjs` for co-op and PvP, `node rax/test/blackout-browser.mjs` for lighting and reloads, and `node rax/test/field-return-browser.mjs` for spoken results and group returns.
 
 **Focused bowl.** `npm run rax` starts in `focused-bowl` unless the keeper
 has saved a mode. For an open local session with no saved setting use
@@ -161,11 +162,16 @@ The marks return when the game ends. A ball left for a minute
 without a kick returns to its hatch. A minute without a draw, swing, parry or shot
 returns the dueling weapons to the bank.
 
-Two more stones lead out of Origin in open mode. With a handle, enter `rax jungle-door`
-to approach the palm or `rax fungushead-door` to approach the picture.
-Click, tap, press F or squeeze RT. The palm opens a passage for eight
-seconds. The picture takes you straight into [Fungushead’s room](http://127.0.0.1:8787/~fungushead)
-if your hands are empty. Walk through the paper door behind you to return.
+**Windows.** Approach the green faces, red sights or flashlight to look into the battlefields.
+In open mode, `rax jungle-door` takes you to the palm and `rax fungushead-door` to the picture.
+Move sideways to see around the edge. Players, objects and open wave gates are live.
+Looking through leaves your seat in the bowl.
+
+With a handle, click, tap, press F or squeeze RT to step through.
+Leave your hands free for the battlefields and [Fungushead’s room](http://127.0.0.1:8787/~fungushead).
+Turn back toward the south wall to see Raxbowl and use the window there to step home.
+Weapons and shots stay in their own room. If Raxball is underway, you land on the spectator walk.
+A headset or Reduce Motion skips the camera stride.
 
 **Competitive play.** Every bowl game starts in Origin. Enter `rax` or go
 straight to a stone. Old `rax competitive` addresses enter this same room.
@@ -405,13 +411,11 @@ A pale rim marks the radio, No Paint and the arcade in the bowl. Their screens l
 
 **Pool radio.** Look for a glint in the stone on the east wall. A tap wakes the dial without tuning. The stone returns eight seconds after leaving focus or thirty seconds after a tap from outside. Playback continues. While focused, eight idle seconds bring up the live KidLisp visualizer. Aim or walk up without interrupting the picture. Tap once to reveal the controls and again to use them. **Viz** beside volume saves your preference on this device. It starts off if you prefer reduced motion. The visualizer reads the station’s stereo signal without using the microphone.
 
-**Jungle.** Enter `rax jungle` or go to [the trail](http://127.0.0.1:8787/~jungle). With a handle, use `rax jungle-door` to approach the green palm in the open bowl. Press F and walk or swim through the gap within eight seconds.
-
-The palm and the arch show a live view of the other partition. Step sideways to see around the edge. Crossing carries your aim and momentum. Weapons and shots stay in their own partition.
+**Jungle.** Enter `rax jungle` or go to [the trail](http://127.0.0.1:8787/~jungle). With a handle, use `rax jungle-door` to approach the green palm in the open bowl. Press F to step through the window from the bank or the water.
 
 Follow the 60 gold coins north with a six-shell pump shotgun. Each coin tops up one missing shell. Aim and fire at the tigers and panthers before they pounce. One bite sends you straight back to the bowl. Runners can clear the trail together and each collect the same gold.
 
-Reach the chest in the ruins to wear its gold medallion. The hole behind it leads back to the bowl. The arch at the start is always open for an early exit.
+Reach the chest in the ruins to wear its gold medallion. The hole behind it leads back to the bowl. Use the window at the start to leave early.
 
 Run `node --test rax/test/jungle*.test.mjs` for the rules, `node rax/test/jungle-portal-browser.mjs` for the two-way multiplayer crossing and `node rax/test/jungle-browser.mjs` for the full treasure run.
 The portal check uses Canvas by default. Set `RAX_GL=1` for WebGL 2 and simulated stereo views or `RAX_GPU=1` for WebGPU.

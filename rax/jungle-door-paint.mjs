@@ -1,15 +1,14 @@
-// The palm stone and the two rims of the passage.
-import { stonePlug } from './stone-plug.mjs';
+// The palm sign and the stonework around both sides of each window.
+import { band, stoneMesh, stonePlane, stonePlug } from './stone-plug.mjs';
+import { keyOf } from './texture-keys.mjs';
 import { screen } from './project.mjs';
-import { JUNGLE_DOOR } from './jungle.mjs';
-import { JUNGLE_STONE, WALL_DOOR } from './jungle-door.mjs';
+import { JUNGLE_STONE } from './jungle-door.mjs';
 import { symbolSquares } from './symbols.mjs';
 import { model } from './paint.mjs';
 import { stoneSign } from './neon.mjs';
 
 const plug = stonePlug(JUNGLE_STONE);
 export const jungleSocket = plug.socket;
-export const jungleNormal = plug.normal;
 export function jungleStone(texture) {
   const plain = plug.plug(texture);
   const icon = (lit) => plug.plug(texture, ({ quad, mark }) => {
@@ -23,77 +22,54 @@ export function jungleStone(texture) {
   return (draw, enabled, near, pressed) => (enabled ? plug.press(draw, near ? ready : idle, pressed ? 1 : 0) : draw(plain, 0, 0, 0));
 }
 
-// In door coordinates the viewer approaches along +z at either end.
-export const doorPose = back => back
-  ? [JUNGLE_DOOR.x, 0, JUNGLE_DOOR.z, Math.PI]
-  : [WALL_DOOR.x, WALL_DOOR.y, WALL_DOOR.z, JUNGLE_STONE.bearing];
-
-const open = [];
-export function doorway(back, gap) {
-  const end = Number(back);
-  if (gap === 1 && open[end]) return open[end];
-  const w = WALL_DOOR.wide/2, h = WALL_DOOR.tall, a = w*gap;
-  // A shallow cut at the feet leaves room for a swimmer or a low slide.
-  const edge = (d, z) => {
-    const x = a+d, toe = .17*gap+d*.55, crown = .45*gap+d*.55;
-    const foot = .14-d;
-    return [[-x+toe,foot,z],[x-toe,foot,z],[x,toe+foot,z],[x,h+d-crown,z],
-      [x-crown,h+d,z],[-x+crown,h+d,z],[-x,h+d-crown,z],[-x,toe+foot,z]];
-  };
-  const mouth = edge(0,0);
-  const face = screen(model(({tri}) => {
-    for (let i=0; i<8; i++) tri([0,h/2,0], mouth[i], mouth[(i+1)%8], 0x184337);
-  }));
-  const rim = screen(model(({quad}) => {
-    const band = (inside, outside, c, d) => {
-      for (let i=0; i<8; i++) {
-        const j=(i+1)%8;
-        quad(inside[i], inside[j], outside[j], outside[i], [c,c,d,d]);
-      }
-    };
-    const glow = back ? 0xffa12b : 0x08f3aa, core = back ? 0xffffc3 : 0xd8fffc;
-    const shade = back ? 0x633411 : 0x005950;
-    const cut = edge(.025,-.03), light = edge(.06,-.052), lip = edge(.115,-.042);
-    band(mouth, cut, glow, core);
-    band(cut, light, core, core);
-    band(light, lip, glow, shade);
-    band(lip, edge(.175,.012), shade, 0x13231f);
-  }));
-  // The arch has jambs of its own. The bank falls away behind the rim,
-  // so return the bevels into the bank and slide two slabs to either side.
-  const stone = back ? null : model(({quad}) => {
-    const front=edge(.17,.016), backEdge=edge(.28,1.6);
-    for (let i=0; i<8; i++) {
-      const j=(i+1)%8;
-      quad(front[i], front[j], backEdge[j], backEdge[i], [0x324742,0x324742,0x152622,0x152622]);
-    }
-    if (gap<1) for (const side of [-1,1]) {
-      // Fold the two leaves into the slope. Their seams narrow with them.
-      const at=(u,y,z) => [side*(a+.15+(w-a)*u), y, .035+(1-gap)*z];
-      for (let k=0; k<4; k++) {
-        const lo=h*k/4+.008, hi=h*(k+1)/4-.008;
-        const foot=k===0 ? .2 : 0, crown=k===3 ? .38 : 0;
-        quad(at(0,lo,0),at(.87,lo+foot,.46),at(.87,hi-crown,.46),at(0,hi,0),
-          [0x25453e,0x405952,0x84a797,0x567e70]);
-        quad(at(.87,lo+foot,.46),at(1,lo+foot+.05,.61),at(1,hi-crown-.05,.61),at(.87,hi-crown,.46),0x243834);
-        quad(at(0,hi,0),at(.87,hi-crown,.46),at(.87,hi-crown,.58),at(0,hi,.12),0x97c5aa);
+// The outside follows every corner of the real flagstone. The inside
+// rounds off in stages, with a pale mineral vein and a dark cut edge.
+const mouths=new WeakMap();
+export function windowMouth(w,back) {
+  const key=back ? w.home : w.site;
+  if (mouths.has(key)) return mouths.get(key);
+  const plane=stonePlane(w.site);
+  const point=back ? (u,v,d)=>[w.home.x-u,w.home.y+v,w.home.z+d] : plane.point;
+  const size=w.id==='blackout' ? .55 : .68;
+  const radius=back ? .73 : size;
+  const loop=[];
+  if (back) {
+    for (let i=0;i<36;i++) loop.push(i*Math.PI/18);
+  } else {
+    const lip=plane.rim(.925,-.032).map(plane.local);
+    for (let i=0;i<lip.length;i++) {
+      const [x,y]=lip[i], [a,b]=lip[(i+1)%lip.length];
+      for (let k=0;k<5;k++) {
+        const u=x+(a-x)*k/5, v=y+(b-y)*k/5;
+        loop.push(Math.atan2(v,u));
       }
     }
-  });
-  const result = {face, rim, stone};
-  if (gap === 1) open[end] = result;
-  return result;
-}
-
-// Small travelling highlights pick out the direction of each threshold.
-const glint = screen(model(({quad}) =>
-  quad([-.045,0,0],[0,-.14,0],[.045,0,0],[0,.14,0],0xffffff)));
-export function doorGlints(draw, back, gap, time) {
-  const [x,y,z,yaw] = doorPose(back);
-  const a = WALL_DOOR.wide/2*gap+.073;
-  for (const side of [-1,1]) for (let i=0; i<3; i++) {
-    const t=(time*.34+i/3+side*.13+1)%1, u=a*side;
-    draw(glint, x+u*Math.cos(yaw)-.063*Math.sin(yaw), y+.21+t*(WALL_DOOR.tall-.7),
-      z-u*Math.sin(yaw)-.063*Math.cos(yaw), yaw,0,Math.sin(Math.PI*t));
   }
+  const ring=(r,d)=>loop.map(a=>point(r*Math.cos(a),r*Math.sin(a),d));
+  const lip=back ? ring(radius+.2,-.04) : plane.rim(.926,-.032).flatMap((p,i,rim)=>{
+    const q=rim[(i+1)%rim.length];
+    return Array.from({length:5},(_,j)=>p.map((x,k)=>x+(q[k]-x)*j/5));
+  });
+  const paper=back && w.id==='drawing';
+  const edge=back ? 0xffb23d : w.id==='blackout' ? 0xcd88ff : w.id==='drawing' ? 0xff90c4 :
+    w.id==='jungle' ? 0x50ffbb : w.zombies ? 0x99ed66 : 0xff6a5f;
+  const light=ring(radius+.081,.027), line=ring(radius+.054,.029);
+  const backDepth=back ? .008 : -.136;
+  const mouth=ring(radius,backDepth);
+  const stone=stoneMesh(back ? null : keyOf('fn:flagstone:256'),({quad})=>{
+    const outer=ring(radius+.115,back ? .045 : -.033);
+    const bevel=ring(radius+.023,.012);
+    band(quad,lip,outer,paper ? 0xfffaee : back ? 0x252e3a : 0x6e7779);
+    band(quad,outer,light,i=>[0x484858,0x484858,0xabbab6,Math.sin(loop[i])>0 ? 0xe0e4ce : 0xbfc6bc]);
+    band(quad,line,bevel,[0x253445,0x253445,0x131920,0x131920]);
+    band(quad,bevel,mouth,i=>[i%3 ? 0x485161 : 0x515c6b,0x53596a,0x101219,0x131522]);
+  });
+  const seam=screen(model(({quad})=>band(quad,light,line,i=>i%9===0 ? 0xfff9d9 : edge)));
+  const face=screen(model(({tri})=>{
+    const c=point(0,0,backDepth);
+    for (let i=0;i<mouth.length;i++) tri(c,mouth[i],mouth[(i+1)%mouth.length],0x102028);
+  }));
+  const frame={stone,seam,face,normal:plane.normal};
+  mouths.set(key,frame);
+  return frame;
 }

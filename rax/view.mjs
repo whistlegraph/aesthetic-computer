@@ -60,7 +60,7 @@ import { createBowlPole, polePose, poleHand, poleCamera } from './raxbowlpole.mj
 import { HIGH_BAR, canReachBar } from './high-bar.mjs';
 import { createHighBar, highBarCamera, highBarPose, barHand, barLeg, barHud } from './high-bar-view.mjs';
 import { makeRCView, rcHint, rcHud, remoteFace } from './rc-view.mjs';
-import { RC_COLORS } from './rc-cars.mjs';
+import { RC_COLORS, unpackCar } from './rc-cars.mjs';
 import { drawWalk, glassPanels, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL_SPEAKER, STONE_INLAY } from './bowl-walk.mjs';
 import { paintCase, paintGlass, paintRing } from './no-paint-model.mjs';
 import { cabinetAt, caseRing, railCases, railGlass } from './rail-bank.mjs';
@@ -110,7 +110,7 @@ import { gainInk, motionLines } from './hop-preview.mjs';
 import { ballLines } from './raxball-preview.mjs';
 import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
 import { FLOWER_BUTTON, HEADS_BUTTON, atFlower, stoneEnabled } from './bank-stone.mjs';
-import { RACK, ROCKET_BUTTON, ROCKET_CLIP, MOVES, isLauncher, rocketDoorTick } from './raxette.mjs';
+import { RACK, ROCKET_BUTTON, ROCKET_CLIP, MOVES, isLauncher, showsRox, rocketDoorTick } from './raxette.mjs';
 import { saberLines, timingLabel } from './raxette-preview.mjs';
 import { saberSocket, saberRack, drawSabers } from './saber-model.mjs';
 import { flowerSocket, flowerStone, headsSocket, headsStone, rocketSocket, rocketStone, stoneMesh, stonePlane, stonePlug, band } from './stone-plug.mjs';
@@ -573,9 +573,11 @@ import { FUNGUS_ROOM, paintFungusRoom } from './fungus-room.mjs'; // ✏️ Fung
 import { DRAWING_STONE } from './fungus-stone.mjs';
 import { fieldDoors, makeFieldStones } from './battlefield-stones.mjs';
 import { drawingSocket, drawingStone } from './fungus-stone-paint.mjs';
-import { JUNGLE_STONE, doorGap, doorOpen } from './jungle-door.mjs';
-import { jungleSocket, jungleStone } from './jungle-door-paint.mjs';
-import { junglePortal, trailShadows } from './jungle-portal.mjs';
+import { JUNGLE_STONE } from './jungle-door.mjs';
+import { jungleSocket, jungleStone, windowMouth } from './jungle-door-paint.mjs';
+import { roomWindows, trailShadows } from './jungle-portal.mjs';
+import { bankWindow, homeWindow, stepCamera, windowById } from './bowl-windows.mjs';
+import { rackFor, nadesFor, sprayFor, chalkFor, wingsFor, phonesFor, houseRox, houseSmg } from './armory.mjs';
 import { ballOf } from './planet.mjs';
 import { GIB_ROOM, FOUNDRY, PARTITIONS, partition, latticeCentre, sightOffset } from './partitions.mjs';
 import { BLACKOUT, battlefield, fieldCommand, revolverId } from './battlefields.mjs';
@@ -1565,7 +1567,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let trailArt = null, goldChain = null;
   let fungusGround = null; // ✏️
   let jungleGround = null, holeShut = null, holeOpen = null; // 🌴
-  const passage = junglePortal(host);
+  const passage=roomWindows(host);
+  const windowRacks=new Map();
+  function windowRack(key,items) {
+    if (!windowRacks.has(key)) windowRacks.set(key,key===STAGE ?
+      [...rackFor(key),...nadesFor(key),...sprayFor(key),...chalkFor(key),...wingsFor(key),...phonesFor(key)] :
+      rackFor(key));
+    const rack=windowRacks.get(key);
+    // The bowl makes these loans only after someone draws a weapon.
+    if (key===STAGE) for (const item of items) {
+      const make=isLauncher(item.id) ? houseRox : isFlowerGun(item.id) ? houseSmg : null;
+      if (make && !rack.some(o=>o.id===item.id)) rack.push(make(item));
+    }
+    return rack;
+  }
   let bankPlugs;
   const den = JUNGLE_DENS[0], restingCat = [[den.kind,den.x,.9,den.z,180,0]];
   // ✨ The glass by the mat, broken (glass.mjs): its shards on the court, and when they were last moved on.
@@ -3515,7 +3530,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (e.type==='blast' && e.rocket) {
       const born=performance.now();
       rocketBursts.push({...e,born,age:0});
-      for (const hit of e.rocket.hits) if (!hit.ko) reactions.set(hit.seat,{hurtAt:born});
+      for (const hit of e.rocket.hits) if (hit.seat!=null && !hit.ko) reactions.set(hit.seat,{hurtAt:born});
     } else if (e.type === 'blast') {
       if (effects.length >= 24) effects.shift();
       effects.push({ at: e.at, born: performance.now() });
@@ -4269,7 +4284,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (!live.fx) {
       for (const b of live.bullets || []) fd(tracer, b.x, b.y, b.z);
-      for (const r of live.rockets || []) if (!live.scenery?.film || !isLauncher(r.weaponId))
+      for (const r of live.rockets || []) if (!live.scenery?.film || !showsRox(r))
         fd(rocket, r.x, r.y, r.z, Math.atan2(r.dir.x, r.dir.z));
     }
     for (const b of live.balls || []) fd(ballFor(), b.x, b.y, b.z, Math.atan2(b.vx, b.vz), worldTime * Math.hypot(b.vx, b.vz) / BALL.r);
@@ -4484,7 +4499,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let episodePlate = null;
   // The Linux Electron host uses this name for its Maglev filter.
   function drawRaxWorld({
-    portalView = null, portalCrossing = false,
+    portalView = null, windowStep = null,
     blueprint = false, simulationRate = 1, frameAt = null, // the frame's own time (the browser's, the one the body was sampled at): the camera is eased by it
     filmSample = null,
     xr = null, headset = false, headsetControls = null,
@@ -4519,7 +4534,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     sunglasses,
     rc = null,
     readyStone = null,
-    rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, survival = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, jungleRun = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
+    rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, survival = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleRun = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '', fieldResult = null,
     members = [], tagMembers = members, departures = [], gibEvent = null, gibLog = null,
     self = null,
@@ -4716,10 +4731,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       portraitX, portraitY, vitalsTop, readingColumns, drawWorldNames, chalkBox, triggerBox, gunInset, ammoColumns, cardKeys, cardKeysBox, zoomStage, rideHint,
       mirrorHold, codeURL, codeTag, codeSize, codeLabel, tagSize, tagHeight, drawTagQr, codeAt, fallingNow, waveGoal, flowerCard, objective, onPanel, stamp,
       sheetAim, sheetFlying, warpLabel, hintOpacity, targetHintMesh, bankReady, showTargetNav, shadow, race, remoteVisible, chase,
-      barOpen, atBar, barShot, ragShot;
+      barOpen, atBar, barShot, ragShot, stepSelf;
     const yard = scheme ? null : battlefield(roomKey, survival?.space);
     const blackout = yard?.key===BLACKOUT.key;
-    const closeKit = blackout && !third && seat>=0 && me?.alive && !xr && !camera && !replaying && !orbit;
+    const closeKit = blackout && !windowStep && !third && seat>=0 && me?.alive && !xr && !camera && !replaying && !orbit;
     const revolver = blackout && seat>=0 && items?.find(it=>it.holder===seat && revolverId(it.id));
     const revolverHint = !revolver ? null : revolver.reloadUntil ? 'reloading' : input==='pad'
       ? '[RT] fire / [X] reload' : input==='touch' ? null : '{l} light / click or {f} fire / {x} reload';
@@ -5646,7 +5661,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       balance=clamp((course.up[0]*Math.cos(race.mine.yaw)-course.up[2]*Math.sin(race.mine.yaw))*.39,-.23,.23);
     }
     const lookFov = freeLook ? LOOK_FOV + (barShot?.widen || 0) + 11 * droneBoost : undefined;
-    projector.camera(eye, aim, aspect, chase ? balance : (roll + slideBank + balance)*(1-(barShot?.grip || 0)), chase?74:shotFov ?? lookFov);
+    if (windowStep && !xr) {
+      ({eye,aim,self:stepSelf}=stepCamera(eye,aim,windowStep,!third && me));
+      eyeFlip=null;
+      slideBank=balance=0;
+    }
+    projector.camera(eye, aim, aspect, windowStep ? 0 : chase ? balance : (roll + slideBank + balance)*(1-(barShot?.grip || 0)), chase?74:shotFov ?? lookFov);
     if (offshore || ridingFire) stabilize(projector,course,offshore || ridingFire);
     else if (course && freeLook && !camera && third && me?.monowheel?.type==='skateboard')
       stabilize(projector,course,.45);
@@ -5655,7 +5675,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     sideBank = 0;
     // Solve the local doll once, before projection. Drawing reuses this exact
     // pose, even on the first frame of a tumble or a landing.
-    if (flyer && (me.ragAmount ?? me.rag) && seat >= 0 && !me.highBar && !camera && !watchOnly &&
+    if (!windowStep && flyer && (me.ragAmount ?? me.rag) && seat >= 0 && !me.highBar && !camera && !watchOnly &&
         !idleCamera && !chase && !docked && !deckIn && !wristIn && !seaMix && !me.midlife && !replaying) {
       const loose = livingRagPose(livingDolls, me, seat, now, worldTime, shotSlab?.round);
       ragShot = ragCamera(loose, eye, projector);
@@ -5869,7 +5889,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (worldWaves.rocketWaves) worldWaves.unit = 1 / (layoutWidth * Math.sqrt(zoom));
     }
     qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
-    lights = bowlLights(blackout || blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball, courtLight);
+    const yardLight=survival && !blueprint && !daylight && !orbit && !xr?.mixed &&
+      rocketLights(null,trainingTick,rockets,bursts,!!reducedMotion?.matches);
+    lights = bowlLights(blackout || blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball, courtLight || yardLight);
     volumes = (survival || yard?.key === FOUNDRY.key || roomKey === JUNGLE_ROOM || ship && (practice || hatchesOpen)) && projector.card && !blueprint && !daylight && !orbit
       ? lightVolumes.begin(projector,worldTime,!!reducedMotion?.matches,qualityLevel) : null;
     if (blackout) {
@@ -6512,31 +6534,57 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const cliff = roomKey === DIVE_ROOM && !scheme; // 🤿 (the cliff is its own ground: no block, no tower under it, no city)
       const jungle = roomKey === JUNGLE_ROOM && !scheme; // 🌴 (and so is the clearing)
       const fungus = roomKey === FUNGUS_ROOM && !scheme; // ✏️ (and the drawing's floor)
-      const drawPassage = (back, gap) => {
+      const home=homeWindow(roomKey);
+      const windowInSight=bowl && (windowStep?.window || bankWindow(eye,
+        {x:projector.forward[0],y:projector.forward[1],z:projector.forward[2]},focusedBowl));
+      const drawPassage = (w,back) => {
         const still = !!reducedMotion?.matches;
-        portalPicture = passage.draw(projector,back,gap,still ? null : worldTime,portalCrossing,(cam,terrain,part) => {
-          const focus = !!portalView?.focused;
+        const live=portalView?.id===w.id && portalView.back===back ? portalView : null;
+        portalPicture = passage.draw(projector,w,back,(cam,terrain,part) => {
+          const focus = !!live?.focused;
           const sea = back && voyage(windSeconds,focus);
-          cam.replaySky(roomSky,sea && skyFrame(sea));
-          for (const p of portalView?.players || [])
-            tapeBody(part,p,p.seat,now,fighterFor(p.seat,p),'portal',null,null);
+          const court=!back && w.part ? battlefield(w.to,live?.survival?.space || 1) : null;
+          const dark=court?.key===BLACKOUT.key;
+          const time=Number.isFinite(sunAt) ? sunAt : SUN_AT ?? court?.sun ?? phase();
+          const step=stepOf(time), there=skyAt(step/STEPS);
+          const fight=live && rocketLights(live.duel,live.tick,live.rockets,live.bursts,still,live.duel?.door);
+          cam.replaySky(!dark && skyDome(step,back,fight?.open),sea && skyFrame(sea));
+          if (live) {
+            const bodies=[];
+            for (const p of live.players) bodies[p.seat]=p;
+            const {rockets=[],bursts=[],tick}=live;
+            drawTapeActors(part,{...live,players:bodies,members:live.players,rockets:rockets.filter(r=>!showsRox(r)),
+              objects:live.items && windowRack(back ? STAGE : w.to,live.items)},tick/HZ,'window-'+w.id);
+            if (rockets.length || bursts.length) {
+              const clouds=[];
+              drawRocketFight({rockets,bursts,tick,eye:cam.eye,camera:cam,draw:part,clouds,cheap:true,still});
+              drawClouds(cam,clouds,part);
+            }
+            if (live.solids) part(model(({box})=>{
+              for (const solid of live.solids) box(...solid);
+            }));
+            if (sea && live.cars) {
+              const cars=live.cars.map((a,i)=>({...unpackCar(a,i),spin:worldTime*4}));
+              rcView.drawFleet(part,{cars},sea,bodies,now,-1,true,still);
+            }
+          }
           if (back) {
             const key = `${STAGE_HALF}:${focus ? 'focused-bowl' : 'bowl'}:tower${cam.card ? '' : ':glass'}`;
             if (!arenas.has(key)) arenas.set(key,buildArena(PALETTES[paletteName],STAGE_HALF,false,true,true,null,false,{bevel:cam.card,focusedBowl:focus}));
             terrain(arenas.get(key));
-            for (const stone of travelStones) stone.draw(part,false);
-            if (!portalView?.scheme) drawHighBar(part,portalView?.players || [],null,-1);
-            if (focus) drawPole(part,cam.eye,sea,windSeconds,still,weather,portalView.players,null,-1);
+            for (const stone of travelStones) if (stone.id!==w.id) stone.draw(part,false);
+            if (!live?.scheme) drawHighBar(part,live?.players || [],null,-1);
+            if (focus) drawPole(part,cam.eye,sea,windSeconds,still,weather,live.players,null,-1);
             else {
               bankPlugs ||= [SERVE,OBBY_BUTTON,FIRE_BUTTON,FLOWER_BUTTON,RACK,HEADS_BUTTON,ROCKET_BUTTON,DRAWING_STONE]
                 .map(site=>stonePlug(site).plug(flagstoneMaterial));
               for (const plug of bankPlugs) terrain(plug);
-              const locked = portalView?.scheme==='soccer';
+              const locked=live?.scheme==='soccer';
               const opening = locked ? 0 : matOpening(sea.wash.age);
               const countdown = !locked && matCountdown(sea.wash);
               if (countdown) tramp.update(countdown.round);
               const hole = locked ? 0 : skylightRadius(sea.wash);
-              const {mat,video} = courtMat(cam.eye,[],opening,hole,false,locked);
+              const {mat,video} = courtMat(cam.eye,live?.trampoline || [],opening,hole,false,locked);
               if (hole) part(skylightPool());
               part(mat);
               const signal = opening && skylightSignal(sea.wash.age);
@@ -6546,32 +6594,54 @@ export async function createView(canvas, onSubmit, onRainHits) {
               if (cover) part(cover);
             }
             if (sea.surge || incomingWave(sea.wash).age<WASH_END) part(model(mesh=>paintWash(mesh,sea)));
-          } else {
+          } else if (w.to===JUNGLE_ROOM) {
             const art = trailArt ||= jungleArt();
             art.trail(part,null,cam.eye,worldTime,0,still,null);
-            for (const cat of portalView?.cats || restingCat) art.cat(part,...cat,worldTime);
+            for (const cat of live?.cats || restingCat) art.cat(part,...cat,worldTime);
             terrain(jungleGround ||= model(paintJungle));
+          } else if (w.to===FUNGUS_ROOM) {
+            terrain(fungusGround ||= model(paintFungusRoom));
+          } else {
+            for (const z of live?.survival?.foes || []) {
+              if (dark) drawBlackoutZombie(part,z,live.tick,null,cam.eye);
+              else drawZombie(part,z,live.tick);
+            }
+            if (dark) {
+              pumpMeshes??=pumpHouse(court);
+              for (const mesh of pumpMeshes) terrain(mesh);
+            } else terrain(fieldMesh(court));
+            if (court.gates) drawZombieGates(part,court);
+            if (court.key===FOUNDRY.key) part(foundryBed(live?.trampoline));
           }
-          const sun = today && skyAt(skyPhase).sun;
+          const sun = !dark && skyAt(time).sun;
           const light = sun && (back ? fromDeck(sea,sun) : sun);
           const moon = light?.y<0;
           const lamp = moon ? {x:-light.x,y:-light.y,z:-light.z} : light;
-          const shadow = !back && casting && lamp ? trailShadows(cam,jungleGround,lamp,shadeFor(lamp.y,moon ? MOON_SHADE : undefined)) : null;
+          const shadow = !back && w.to===JUNGLE_ROOM && casting && lamp ? trailShadows(cam,jungleGround,lamp,shadeFor(lamp.y,moon ? MOON_SHADE : undefined)) : null;
           const metal = shineOf(lamp,moon ? .5 : 1,-1,cam);
-          metal.zenith = today ? rgb(today.zenith) : sky.slice(0,3);
+          metal.zenith = rgb(there.zenith);
           metal.seaEye = [cam.eye.x,cam.eye.y,cam.eye.z];
           const lens = cam.card ? {sx:cam.sx,sy:cam.sy,wide:1,lens:0,aa:1,over:1,fovea:0,
             glaze:0,lit:LIT,time:windSeconds} : null;
+          if (lens && live?.bursts) {
+            lens.rocketWaves=rocketWaves(cam,live.bursts,still);
+            lens.unit=1/layoutWidth;
+          }
           // The bowl adds a wash over the finished picture. Apply the
           // same tint looking in and undo that blend looking out.
           const {ink,opacity}=poolShade((sea || course || voyage(windSeconds,false)).wash);
           const fade=daylight || blueprint || approachScene ? 0 : Math.round(opacity*(tvSubject>=0 ? .4 : 1)*8)/8;
           const portalWash=[...rgb(ink),back ? fade : -fade/(1-fade)];
-          return {clear:sky,roofLayer,stoneLayer,flagstoneLayer,softLayers,metal,lens,portalWash,shadow,
-            lights:bowlLights(today?.midnight || 0,null,null)};
+          return {clear:[...rgb(dark ? 0 : there.horizon),1],roofLayer,stoneLayer,flagstoneLayer,softLayers,metal,lens,portalWash,shadow,
+            lights:bowlLights(dark ? 0 : there.midnight,null,fight)};
         });
-        if (portalPicture) portalPicture.players = portalView?.players.length || 0;
+        if (portalPicture) Object.assign(portalPicture,{
+          players:live?.players.length || 0,items:live?.items?.length || 0,foes:live?.survival?.foes.length || 0,
+          wave:live?.survival?.wave,space:live?.survival?.space,scheme:live?.scheme,
+          balls:live?.balls?.length || 0,rockets:live?.rockets?.length || 0,bursts:live?.bursts?.length || 0,
+        });
       };
+      if (home) drawPassage(home,true);
       if (yard) {
         if (blackout) {
           pumpMeshes??=pumpHouse(yard);
@@ -6586,7 +6656,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         draw(jungleRun?.opened ? (holeOpen ||= model(paintHole(true))) : (holeShut ||= model(paintHole(false))));
         const openedFor = jungleRun?.opened ? (waveTick - jungleRun.opened) / HZ : 0;
         (trailArt ||= jungleArt()).trail(draw, jungleRun, eye, worldTime, openedFor, !!reducedMotion?.matches, volumes);
-        drawPassage(true,1);
       }
       else {
         // ✂️ With boxes cut out of it (cuts.mjs), the room is built again without them, once for each set of cuts.
@@ -6632,10 +6701,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
           };
           // 🌃 After sunset a stone that can be pressed wears its LED sign (neon.mjs), moved as the stone moves.
           const lit = name => neon.set(nudged(name), projector.card ? glowLight : 0, now, !!reducedMotion?.matches, volumes, eye);
-          for (const stone of travelStones) stone.draw(lit(stone.id),readyStone===stone.id);
+          // Recess the distant pictograms inside their rims. Only the
+          // opening in view uses the live render target.
+          const inset=(id,paint)=>{
+            const w=windowById(id);
+            if (windowInSight===w) { drawPassage(w,false); return; }
+            const {stone,seam,normal:n}=windowMouth(w,false);
+            draw(stone);
+            draw(seam);
+            const behind=neon.set(draw,projector.card ? glowLight : 0,now,!!reducedMotion?.matches,volumes,eye);
+            paint((mesh,x=0,y=0,z=0,...rest)=>behind(mesh,x-.15*n.x,y-.15*n.y,z-.15*n.z,...rest));
+          };
+          for (const stone of travelStones) inset(stone.id,fd=>stone.draw(fd,readyStone===stone.id));
           if (hatchesOpen) {
             drawHatches(draw,waveTick-headsRound.start,reducedMotion?.matches,volumes);
-            drawJungleStone(draw,false,false,false);
+            inset('jungle',fd=>drawJungleStone(fd,true,false,false));
+            inset('drawing',fd=>drawDrawingStone(fd,false,false));
           } else if (!focusedBowl) {
             drawCovers(lit('soccer'), soccer, raxball, stoneEnabled(bowlScheme, 'soccer'));
             if (loanSite) drawHatches(draw,loanAge,reducedMotion?.matches,volumes,loanSite,launcherBay && drawRocketStone.slide);
@@ -6644,14 +6725,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
               readyStone === 'flying-heads', bowlScheme === 'flying-heads');
             drawRack(lit('saber'),duel,stoneEnabled(bowlScheme, 'saber'));
             if (!launcherBay) drawRocketStone(lit('rocket'),duel,stoneEnabled(bowlScheme,'rocket'),readyStone==='rocket');
-            { // 🚪 The palm stone and the live opening into the trail (jungle-door.mjs).
-              const tick = worldTime * HZ, gap = doorGap(jungleDoor, tick, jungleDoorOpened);
-              if (gap > 0) {
-                drawJungleStone(draw,false,false,false);
-                drawPassage(false,gap);
-              } else drawJungleStone(lit('jungle'), true, readyStone === 'jungle', doorOpen(jungleDoor, tick));
-            }
-            drawDrawingStone(lit('drawing'), readyStone === 'drawing', false); // ✏️ (the picture stone: fungus-stone.mjs)
+            inset('jungle',fd=>drawJungleStone(fd,true,readyStone==='jungle',false));
+            inset('drawing',fd=>drawDrawingStone(fd,readyStone==='drawing',false));
             const fireRun=obby?.song==='fire', available=stoneEnabled(bowlScheme,'obby');
             const inactive=fireRun ? drawObby : drawCampfire;
             inactive(lit(fireRun ? 'obby' : 'campfire'),null,obbyTick,false,null,null,null,null,null,available);
@@ -7225,7 +7300,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             pitch = .035*bob;
           }
         }
-        const holder = it.holder >= 0 ? (it.holder === seat && me ? me : players[it.holder]) : null;
+        const holder = it.holder >= 0 ? (it.holder === seat && me ? stepSelf || me : players[it.holder]) : null;
         const holderTurn = itemTurn(it.holder,holder);
         const gunRaise = holder && object.item === 'shoot'
           ? (it.holder === seat && !replaying ? ownRaise : aimWeight(holder.aimRaise || 0)) : 0;
@@ -8079,7 +8154,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       glassHold = false;
       // (After the room's own: the people beyond it, each drawn as the seat they hold there.)
       const far = n >= inRoom ? beyond[n - inRoom] : null, i = far ? far.seat : n;
-      let p = far || (i === seat && me ? me : players[i]);
+      let p = far || (i === seat && me ? stepSelf || me : players[i]);
       if (!p?.alive) continue;
       // A jumper at the lip can stand between the lens and the controls.
       // Omit nearby bodies only in the focused view, including a spectator's.
@@ -9203,7 +9278,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       still:!!reducedMotion?.matches});
     gibLayer=gibFrame?.fx;
     for (const r of rockets) {
-      if (isLauncher(r.weaponId)) continue;
+      if (showsRox(r)) continue;
       const yaw = Math.atan2(r.dir.x, r.dir.z), pitch = -Math.atan2(r.dir.y, Math.hypot(r.dir.x, r.dir.z));
       draw(shotMesh(rocket), r.x, r.y, r.z, yaw, pitch);
       draw(shotMesh(rocketFlame), r.x, r.y, r.z, yaw, pitch, 0.7 + 0.5 * Math.random(), 0, false);
@@ -10871,7 +10946,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Leave the lower center to equipment. A touch fires directly on the card.
     cardKeys = null, cardKeysBox = null;
-    if (triggerBox && showCardKeys) {
+    if (triggerBox && showCardKeys && !doorOffer && !windowStep) {
       cardKeys = hintSpans(revolverHint || (input === 'pad' ? '[RT] fire / [X] drop' : 'click or {f} fire / {x} drop'), THEME.dim);
       const w = Math.ceil(smallSpanWidth(cardKeys, hud.unit)), h = 12 * hud.unit;
       // 🪟 (In a split the card's keys stand over the card they are for, in the middle, and not in the bottom right corner: there they pushed that view's own control rows a line higher than its neighbours'.)
@@ -13110,9 +13185,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const pen = { rect: flip(rect), text, small }, { unit } = hud;
       if (offerAt) drawSpans(pen, objectHintSpans, offerAt.x, offerAt.y, unit, { shadow: INK, inlineCaps: true });
       if (showCrossRows) {
-        const glass = screenOffer || (paintOffer && held.context?.noPaint==='focus') ||
-          (doorOffer && held.context.door.label && input!=='touch');
-        const foot = glass ? {x:0,y:-Math.round(H*.19)} : paintOffer ? {x:0,y:-Math.round(H*.34)} :
+        const glass = screenOffer || (paintOffer && held.context?.noPaint==='focus');
+        const foot = doorOffer ? {x:0,y:-Math.round(H*(input==='touch' ? .29 : .37))} : glass ? {x:0,y:-Math.round(H*.19)} : paintOffer ? {x:0,y:-Math.round(H*.34)} :
           duelOffer ? {x:0,y:-Math.round(H*.28)} : reticleFoot || { x: 0, y: -Math.round(H * 0.12) };
         crossRows.forEach((row, i) => drawSpans(pen, row, foot.x, foot.y - i * 12 * unit, unit, { shadow: INK, tiny: true }));
       }
@@ -14663,7 +14737,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       reflectedMist, visorDrops:visor.spots.length, lostLens:!!lostLens, lensPaint:!!lensMark, wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size, wetPaint:paintedBowl?.pending?.size, aerosol,
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,
-      junglePortal: portalPicture,
+      roomWindow:portalPicture,
+      windowStep:windowStep && {id:windowStep.window.id,arriving:!!windowStep.arriving,t:windowStep.t},
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount,
         residentFaces: tileResident?.faces || 0, at: Math.round(glassShown) } : null,
       wristDisplays, wristRange, scanning, scanStrokes, zoomStage, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',

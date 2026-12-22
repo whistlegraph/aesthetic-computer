@@ -1,5 +1,5 @@
 // node rax/test/fungus-room-browser.mjs
-// Press the picture from deep water, then walk back through the paper door.
+// Press the picture from deep water, then use the paper-rimmed window home.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -64,16 +64,25 @@ try {
   if (touch) await page.touchscreen.tap(viewport.width/2, viewport.height/2);
   else await page.mouse.click(viewport.width/2, viewport.height/2);
   await seated(FUNGUS_ROOM);
+  await page.waitForFunction(()=>!document.querySelector('#game').raxStats?.windowStep);
   await hint(false);
   assert.ok(new URL(page.url()).pathname.endsWith('~'+FUNGUS_ADDRESS));
   assert.equal(app.rooms.get(FUNGUS_ROOM).match.mission.name, 'drawings');
   await snap('arrived');
   await page.evaluate(() => rax.look({yaw:180, pitch:0}));
+  await hint(true);
+  await page.waitForFunction(()=>document.querySelector('#game').raxStats?.roomWindow?.back);
+  await snap('home-window');
   await page.keyboard.down('KeyW');
-  await seated(STAGE);
+  await page.waitForTimeout(750);
   await page.keyboard.up('KeyW');
+  assert.equal(await page.evaluate(()=>rax.state().room),FUNGUS_ROOM);
+  await hint(true);
+  if (touch) await page.touchscreen.tap(viewport.width/2,viewport.height/2);
+  else await page.keyboard.press('KeyF');
+  await seated(STAGE);
   assert.deepEqual(errors, []);
-  console.log('Fungushead picture, flooded approach, ' + (touch ? 'tap' : 'click') + ', paper door and return passed');
+  console.log('Fungushead picture, flooded approach, ' + (touch ? 'tap' : 'click') + ', deliberate return passed');
 } finally {
   await browser?.close();
   await app.close();

@@ -1,15 +1,6 @@
-// ✏️ The picture stone: a stone in the north bank of the bowl with a small
-// picture of Fungushead's room cut in it (2026-12-20, @jeffrey: "add a small
-// stone in the rax wall with a image of this", "so i can transport there /
-// similar to jungle door"). Push it and the body that pushed it is in the
-// room (fungus-room.mjs). It is in the north bank because the room's cube,
-// `0,0,12`, is north of the origin's, and it stands aside from due north,
-// toward the Flying Heads stone, so that a push meant for the pool's panel
-// under the radio is never taken for one on it. The way back is the paper
-// door in the room's south wall (fungus-room.mjs inFungusDoor).
-//
-// The stone is a bank stone like the others (bank-stone.mjs). Nothing parts
-// and no room keeps a state for it: the push is the page's own travel.
+// ✏️ The north-bank window looks into Fungushead's room, toward its
+// cube at 0,0,12. Its position leaves the pool panel under the radio
+// clear. The matching return is set in the room's south wall.
 import { bankButton, atButton, atDoorStone } from './bank-stone.mjs';
 
 // Leave the outermost mirror tile and the Flying Heads socket intact.

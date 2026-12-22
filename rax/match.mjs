@@ -53,7 +53,7 @@ import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface
 import { clock, skyOf, skyAt } from './sky.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
-import { atJungleStone, stepPortal, inWallDoor, doorGap, doorOpen, popOut, DOOR_TICKS, POP_TICKS } from './jungle-door.mjs';
+import { popOut } from './jungle-door.mjs';
 import { jungleSpawn, jungleGun } from './jungle.mjs';
 import { JungleRun } from './jungle-run.mjs';
 import { approachHatch, hatchPoint, spinHeads } from './heads-round.mjs';
@@ -254,8 +254,6 @@ export class Match {
     // The drawings room still uses a finite sequence of waves.
     this.mission = null;
     this.missionDone = null;
-    this.jungleDoor = 0; // 🚪 the tick the door in the bowl's wall closes (jungle-door.mjs); 0 when it is shut
-    this.jungleDoorOpened = 0;
     this.heads = [];
     this.practiceDrone = null;
     this.nextPracticeDrone = 0;
@@ -1095,32 +1093,31 @@ export class Match {
     s.nextSafetyClick = this.tick + Math.ceil(HZ / 3);
     this.emit('safety', { seat: s.player.seat });
   }
-  // 🚪 Push the stone in the bowl's wall: the stones part for DOOR_TICKS. Already apart, a push does nothing.
-  openJungleDoor(seat) {
-    const s = this.seats[seat];
-    if (this.focusedBowl || this.competitive || !s || s.trial || !this.slab?.ship || this.stageScheme !== 'practice' || doorOpen(this.jungleDoor, this.tick) || !atJungleStone(s.player)) return false;
-    this.jungleDoorOpened = this.tick; this.jungleDoor = this.tick + DOOR_TICKS;
-    if (inWallDoor(s.player)) s.player.insidePalm = true;
-    this.emit('jungle-door', { seat });
+  // A bitten runner or the winner at the chest lands by the palm.
+  popFromJungle(seat) {
+    const s=this.seats[seat], p=s?.player;
+    if (this.focusedBowl || !p?.alive || !this.slab?.ship || s.popped || this.tick-s.joinedAt>6*HZ) return false;
+    s.popped=true;
+    const at=popOut();
+    delete p.skyEntry;
+    Object.assign(p,{...at,y:at.y+eyeHeightOf(p),vx:0,vy:0,vz:0,onGround:true});
     return true;
   }
-  // The arch delivers a moving body. The treasure hole and a bite still
-  // set the player down facing the court. Leave room to turn straight back.
-  popFromJungle(seat, walking = false) {
-    const s = this.seats[seat], p = s?.player;
-    if (this.focusedBowl || !p?.alive || !this.slab?.ship || s.popped || this.tick - s.joinedAt > 6 * HZ) return false;
-    s.popped = true;
-    if (!walking) {
-      const at = popOut();
-      delete p.skyEntry;
-      Object.assign(p, { x: at.x, z: at.z, y: at.y + eyeHeightOf(p), vx: 0, vy: 0, vz: 0, yaw: at.yaw, onGround: true });
+  // A window opens beside the south wall. Only issue the gun that would
+  // have been picked up at this seat's own spawn if it is still on its rack.
+  takeFieldKit(seat) {
+    const p=this.seats[seat]?.player;
+    if (!this.slab?.fieldKey || !p?.alive || this.held(seat) || this.trialGuest(seat)) return;
+    for (const it of this.items.values()) {
+      if (!it.house || it.kind!=='shoot' || it.awayUntil>this.tick || it.holder>=0 ||
+          it.spent || it.cool[seat]>this.tick || Math.hypot(it.vx,it.vy,it.vz)>=PICKUP.slow ||
+          Math.abs(it.home.x-p.x)>.01 || Math.abs(it.home.z-p.z)>.01 ||
+          Math.abs(it.y-(p.y-CFG.eyeHeight))>=PICKUP.under || Math.hypot(it.x-p.x,it.z-p.z)>=PICKUP.reach) continue;
+      it.holder=seat;
+      it.thrownBy=-1;
+      this.emit('pickup',{seat,item:it.id});
+      return;
     }
-    if (walking || !doorOpen(this.jungleDoor, this.tick)) {
-      this.jungleDoorOpened = this.tick - (walking ? HZ/2 : 0);
-      this.jungleDoor = Math.max(this.jungleDoor, this.tick + POP_TICKS);
-    }
-    this.emit('jungle-door', { seat, out: true });
-    return true;
   }
   startJungle(award) {
     this.spawnAt = jungleSpawn;
@@ -1176,7 +1173,6 @@ export class Match {
     }
     this.bowlBall?.reset();
     this.setStageScheme('practice', null, true);
-    this.jungleDoor = this.jungleDoorOpened = 0;
     this.bikes.length = this.looseSkims.length = this.paintFlights.length = 0;
     this.skim = this.washedWrist = this.backwash = null;
     this.waveItems = [];
@@ -1819,9 +1815,10 @@ export class Match {
     const follow = locked && isFlowerGun(it.id) && this.flower?.number && c.lock.startsWith('flower:');
     // A Rox can bank a shot off the trampoline before it bursts (stepRocket).
     if (it.rocket) {
-      this.rockets.push({ ...h, dir: g, owner: p.seat, born: this.tick, id: ++this.eventId, rox: true, weaponId: it.id });
+      this.rockets.push({ ...h, dir: g, owner: p.seat, born: this.tick, id: ++this.eventId, rox: true, weaponId: it.id,
+        ...(this.survival && {coop:true}) });
       while (this.rockets.length > 12) this.rockets.shift();
-      this.emit('launch', { seat: p.seat, at: h, rox: 1, ...(isLauncher(it.id) && {launcher:true}) });
+      this.emit('launch', { seat: p.seat, at: h, rox: 1, ...((this.survival || isLauncher(it.id)) && {launcher:true}) });
       it.ammo--;
       if (!it.ammo && (this.survival || isLauncher(it.id))) it.ammo=ROCKET_CLIP;
       it.shotAt=this.tick;
@@ -3166,8 +3163,6 @@ export class Match {
     if (this.phase === 'finished' && this.tick >= this.until) this.reset();
     if (this.phase === 'countdown' && this.tick >= this.until) this.phase = 'playing';
     const shots = [];
-    const portalGap = this.jungle ? 1 : !this.focusedBowl && !this.competitive && this.slab?.ship &&
-      this.stageScheme === 'practice' && doorGap(this.jungleDoor, this.tick, this.jungleDoorOpened);
     for (const s of this.seats.filter(Boolean)) {
       // Wait for the first simulation frame from the new screen. A slow
       // renderer can spend the entire drop preparing its first picture.
@@ -3243,7 +3238,6 @@ export class Match {
       // The football runs once per world tick. Keep the actual foot positions
       // when the movement budget replays several commands before it can look.
       s.ballSteps = commands.length > 1 ? [] : null;
-      s.portalStep = null;
       for (let c of commands) {
         const beforeStep = p;
         if (c?.rcDrive) {
@@ -3472,15 +3466,6 @@ export class Match {
         if (s.ballSteps && p.alive)
           s.ballSteps.push({ x: p.x, y: p.y, z: p.z, vx: p.vx, vz: p.vz, life: p.life });
         fire ||= !!c?.fire && !dueling;
-        if ((portalGap || beforeStep.insidePalm) && !s.trial && stepPortal(beforeStep,p,!!this.jungle,portalGap)) {
-          // Stop the batch at the actual crossing. Only acknowledge steps
-          // on this side. If the next room is full we still owe the rest.
-          s.portalStep = beforeStep;
-          const rest = commands.filter(cmd => cmd && cmd.seq > s.ack);
-          s.queue.unshift(...rest);
-          s.budget += rest.length;
-          break;
-        }
       }
       if (breath && !commands.length) p = { ...p, seaTicks:breath + 1 };
       // Crossing the ring on the last available tick still beats the deadline.
@@ -4076,12 +4061,22 @@ export class Match {
     }
   }
 
-  explode(r, direct) {
+  // Zombies count hits in shells, players in health points. Keep creature
+  // ids separate from seats and report only the damage actually applied.
+  rocketCreature(z, shot, dir, direct) {
+    const before=z.shots;
+    this.hitCreature(z,shot,dir);
+    if (z.infected && z.shots<before) return {zombie:z.id, dmg:before-Math.max(0,z.shots),
+      ...(direct && {direct:true}), ...(z.shot && {ko:true})};
+  }
+
+  explode(r, direct, creatureHit) {
     const duel = isLauncher(r.weaponId);
     if (duel && !this.liveLauncher(r)) return;
     // Keep the impact, the flight and the confirmed damage together. A
     // knockout returns both guns before clients see this tick's snapshot.
-    const rocket = duel && {id:r.id, born:r.born, dir:r.dir, hits:[]};
+    const rocket = (duel || r.coop) && {id:r.id, born:r.born, dir:r.dir,
+      ...(r.coop && {coop:true}), hits:creatureHit ? [creatureHit] : []};
     this.emit('blast', { at: { x: r.x, y: r.y, z: r.z }, seat: r.owner,
       ...(r.item && {item:r.item}), ...(rocket && {rocket}) });
     // Resolve the rival first, even if their seat number is higher. A
@@ -4143,7 +4138,8 @@ export class Match {
       if (d>=4) continue;
       const dir=d>.001 ? {x:x/d,y:y/d,z:dz/d} : {x:0,y:1,z:0};
       if (this.firstSurface(r,dir,d)<d-.05) continue;
-      this.hitCreature(z,{x:z.x,y:z.y-.7,z:z.z,owner:r.owner,power:d<2 ? 3 : 1},dir);
+      const hit=this.rocketCreature(z,{x:z.x,y:z.y-.7,z:z.z,owner:r.owner,power:d<2 ? 3 : 1},dir,false);
+      if (rocket && hit) rocket.hits.push(hit);
     }
     for (const t of this.targets) {
       const c = this.targetCentre(t), distance = Math.hypot(c.x - r.x, c.y - r.y, c.z - r.z);
@@ -4208,13 +4204,13 @@ export class Match {
           return hit >= travel || this.stepRocket(r, duel, travel - hit, null);
         }
       }
-      if (creature) this.hitCreature(creature,{...along(r,r.dir,distance),owner:r.owner,power:5},r.dir);
+      const creatureHit=creature && this.rocketCreature(creature,{...along(r,r.dir,distance),owner:r.owner,power:5},r.dir,true);
       if (balloon) this.popBalloon(balloon, r.owner);
       // Keep explosions just outside the wall so cover occlusion works from the impact.
       const next = along(r, r.dir, Math.max(0, distance - (distance < travel ? 0.01 : 0)));
       Object.assign(r, next);
       if (distance < travel || this.tick - r.born > 3 * HZ) {
-        this.explode(r, direct);
+        this.explode(r, direct, creatureHit);
         return false;
       }
       return true;
@@ -4350,7 +4346,6 @@ export class Match {
       ...(this.cuts.length ? { cuts: this.cuts } : {}), // ✂️ (cuts.mjs: each a box and the tick it is gone from)
       ...(this.adds.length ? { adds: this.adds } : {}), // 🧱 (and each box put in, with the tick it stands from)
       ...(this.flower && {flower:flowerFrame(this.flower,this.tick/HZ)}),
-      ...(this.slab?.ship && this.jungleDoor && { jungleDoor: this.jungleDoor, jungleDoorOpened: this.jungleDoorOpened }),
       ...(this.away && { away: this.away }), // 🎥 (living bodies in the room the cameras share with this one: trail-cam.mjs)
       ...(this.jungle && {jungle:this.jungle.snapshot(this.seats)}),
       ...(this.mission && { mission: { name: this.mission.name, waves: this.mission.waves, done: this.missionDone !== null } }),

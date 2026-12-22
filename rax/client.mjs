@@ -27,7 +27,7 @@ import { episodeDeck, liveRadios } from './episode-deck.mjs';
 import { voxArp } from './vox-arp.mjs';
 import { voiceURL, voiceAhead, decodeVoice } from './vox-fetch.mjs';
 import { chatSong } from './vox-song.mjs';
-import { SPEECH_HOLD, joinCode, guestViewHint, mirrorViewHint, jungleEntry, typedChatText } from './hud.mjs';
+import { SPEECH_HOLD, joinCode, guestViewHint, mirrorViewHint, typedChatText } from './hud.mjs';
 import { voxWordAt } from './vox.mjs';
 import { skateRoom, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
@@ -168,11 +168,11 @@ import { nearbyRemote, unpackCar, driveCar, rcHandset } from './rc-cars.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { JUNGLE, JUNGLE_ROOM, inHole, catBox, isCat } from './jungle.mjs';
 import { jungleSound } from './jungle-art.mjs';
-import { FUNGUS_ROOM, inFungusDoor } from './fungus-room.mjs'; // ✏️ Fungushead's room, out of the drawing
 import { fieldDoors, fieldDoor, facingField } from './battlefield-stones.mjs';
 import { DRAWING_STONE, atDrawingStone } from './fungus-stone.mjs'; // ✏️ the picture stone in the bowl that leads to it
 import { cameraRoom, trailLead, trailShot } from './trail-cam.mjs'; // 🎥
-import { JUNGLE_STONE, atJungleStone, previewPortal, portalCommand, doorGap, doorOpen, portalYaw, portalTurn } from './jungle-door.mjs';
+import { JUNGLE_STONE, atJungleStone } from './jungle-door.mjs';
+import { aimsHome, homeWindow, portalCommand, portalYaw, portalTurn, STEP_IN_MS, STEP_OUT_MS, windowById } from './bowl-windows.mjs';
 import { GIB_ROOM, FOUNDRY, SILT, partition, crossing as partitionCrossing } from './partitions.mjs';
 import { BLACKOUT, REVOLVER, revolverId, battlefield, fieldCommand, fieldWord, zombieField, FOUNDRY_MAT } from './battlefields.mjs';
 import { laklokFeed } from './laklok-marquee.mjs';
@@ -272,8 +272,8 @@ function stoneApproach(seat, stone) {
   if (stone==='rocket' || stone==='saber') return rackApproach(seat,stone);
   const {x,z} = stoneSites[stone], r = Math.hypot(x,z);
   // Leave room to drift in the current when approaching an east-bank door.
-  const door = fieldDoor(stone);
-  const k = 1-(door ? 2.15 : 2.5)/r, side = (seat%2 ? -1 : 1)*(door ? .35 : .75)/r;
+  const door=windowById(stone);
+  const k=1-(door ? 2.3 : 2.5)/r, side=(seat%2 ? -1 : 1)*(door ? .08 : .75)/r;
   return {x:x*k+side*z, z:z*k-side*x};
 }
 const paintAddress = 'nopaint';
@@ -620,8 +620,11 @@ function wakeStone(stone) {
   readyStone = next;
 }
 function wallStone(x,y) {
-  if (seat < 0 || !practiceHere() || !player?.alive || player.remote!=null || typing() || dock || deckOut() ||
+  if (seat < 0 || windowStep || !player?.alive || player.remote!=null || typing() || dock || deckOut() ||
       radial.open || chalkMode || down || replay || deathShow) return null;
+  const home=homeWindow(room);
+  if (home) return aimsHome(player,home,x==null ? view.aimForward() : view.aimRay(x,y)) ? home.id : null;
+  if (!practiceHere()) return null;
   const active = liveBowl()?.bowlScheme;
   // A trip changes only this player's room. The bowl's games stay put.
   if (BARE_STAGE && room===STAGE && snapshot?.stageScheme==='practice' &&
@@ -650,20 +653,14 @@ function wallStone(x,y) {
   if (!active && balls[0]?.panels?.phase === 'ready' && atServe(player) && facingStone(SERVE)) return 'soccer';
   return null;
 }
-// An open passage and a picture seen with full hands still have instructions,
-// but neither should light up again or consume the player's Use input.
 function doorAt(stone) {
-  if (!doorReach[stone]) return null;
-  const field=fieldDoor(stone);
-  if (field) return {stone,label:field.label,action:guestNeedsHandle() ? 'handle' : holding() ? 'drop' : 'enter'};
-  if (guestNeedsHandle()) return { stone, action:'handle' };
-  if (stone === 'jungle') {
-    const seconds = jungleSecondsLeft();
-    return { stone, action: seconds ? 'walk' : 'open', seconds, swimming: player.swimming };
-  }
-  return { stone, action: holding() ? 'drop' : 'enter' };
+  const w=windowById(stone);
+  if (!w) return null;
+  const back=room===w.to;
+  return {stone,label:back ? 'Raxbowl' : w.label,action:guestNeedsHandle() ? 'handle' :
+    !back && stone!=='jungle' && holding() ? 'drop' : 'enter'};
 }
-const canPressStone = door => door?.action !== 'walk' && door?.action !== 'drop';
+const canPressStone=door=>door?.action!=='drop';
 function faceGameTarget(from, target) {
   if (!target || inHeadset) return;
   const dx = target.x-from.x, dz = target.z-from.z;
@@ -675,6 +672,7 @@ function faceGameTarget(from, target) {
 }
 let flowerPressUntil = 0, campfirePressUntil = 0;
 function pressWallStone(x,y) {
+  if (windowStep) return true;
   const stone = wallStone(x,y);
   if (!canPressStone(doorAt(stone))) return false;
   if (stone && stone!=='obby' && stone!=='campfire' && remindGuest(stone==='wings' || stone==='torch' ? 'items' :
@@ -688,17 +686,18 @@ function pressWallStone(x,y) {
     // A second tap during the release must not turn into a walk.
     return true;
   }
-  const field=fieldDoor(stone);
-  if (field || stone==='drawing') {
-    tapWalk = tapShot = null;
+  const w=windowById(stone);
+  if (w) {
+    tapWalk=tapShot=lockGlide=null;
     if (!sfx.ready) void sfx.wake(); else sfx.ringMove(2);
-    travel(field?.to ?? FUNGUS_ROOM);
+    windowStep={window:w,back:room!==STAGE,room,life:player.life,at:performance.now(),t:0,
+      request:{type:'window-step',id:stone,in:room,epoch:movementEpoch,bowlTurn:liveBowl()?.bowlTurn||0}};
     return true;
   }
   const sent = !!stone && send({type:stone==='wings' || stone==='torch' ? stone+'-take' : stone==='campfire' ? 'obby-open' : stone+'-open', in:room,
     bowlTurn:liveBowl()?.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})});
   // A touch on a stone can precede the usual input that wakes sound.
-  if (sent && (stone==='obby' || stone==='campfire' || stone==='flower' || stone==='saber' || stone==='rocket' || stone==='flying-heads' || stone==='jungle') && !sfx.ready) void sfx.wake();
+  if (sent && (stone==='obby' || stone==='campfire' || stone==='flower' || stone==='saber' || stone==='rocket' || stone==='flying-heads') && !sfx.ready) void sfx.wake();
   if (sent && (stone==='obby' || stone==='campfire')) padPlayback.press(performance.now(),stone==='campfire' ? 'fire' : undefined);
   if (sent && (stone==='saber' || stone==='rocket')) tapWalk = tapShot = null;
   if (sent && stone === 'campfire') campfirePressUntil=performance.now()+2500;
@@ -1318,9 +1317,9 @@ function droneAt(d, now) {
 function beyondAt(b, now) {
   const k = Math.min(1, (now - b.at) / 70), f = b.from;
   if (!f) return b;
-  let turn = b.yaw - f.yaw;
+  let turn = (b.yaw||0) - (f.yaw||0);
   turn -= Math.round(turn / 360) * 360;
-  return { ...b, x: f.x + (b.x - f.x) * k, y: f.y + (b.y - f.y) * k, z: f.z + (b.z - f.z) * k, yaw: f.yaw + turn * k, pitch: f.pitch + (b.pitch - f.pitch) * k, from: null };
+  return { ...b, x: f.x + (b.x - f.x) * k, y: f.y + (b.y - f.y) * k, z: f.z + (b.z - f.z) * k, yaw: (f.yaw||0) + turn * k, pitch: (f.pitch||0) + ((b.pitch||0) - (f.pitch||0)) * k, from: null };
 }
 let filmWeather = false; // 🎬 a film that sets the sky itself (film/stage.mjs `weather`) is not overruled by the real one
 const askWeather = () => filmWeather ? undefined : fetch(new URL('./weather', import.meta.url)).then((r) => (r.ok ? r.json() : null)).then((w) => { if (w && !filmWeather) { localForecast = w; weatherSecond = -1; sunTimes(w.rise, w.set); } }).catch(() => {});
@@ -2895,10 +2894,59 @@ const wristFrames = new Map();
 // Short notices for finished or failed builds, newest last.
 let notices = [];
 let camFollow = false, camMovedAt = 0, camLostAt = 0; // 🎥 this page is a camera gone to the trail; when it last changed rooms; when the body it kept to left the bowl
-let fromJungle = false, jungleDoorNotice = ''; // 🚪 back from the jungle and owed a way out of the wall; the count on the open door
-let portalView = null, portalUntil = 0;
-const jungleSecondsLeft = () => doorOpen(snapshot?.jungleDoor, snapshot?.tick)
-  ? Math.ceil((snapshot.jungleDoor - snapshot.tick) / HZ) : 0;
+let fromJungle=false, portalView=null, windowStep=null;
+function advanceWindow(now) {
+  const step=windowStep;
+  if (!step) return;
+  const instant=inHeadset || reducedMotion.matches;
+  const age=now-step.at;
+  // A first frame can include compiling a new world or uploading a court.
+  // Keep enough of the stride to see the landing even on a slow device.
+  const elapsed=clamp(now-(step.last??step.at),0,85);
+  step.last=now;
+  step.t=instant ? 1 : Math.min(1,step.t+elapsed/(step.arriving ? STEP_OUT_MS : STEP_IN_MS));
+  if (step.arriving) {
+    if (step.t>=1 || age>2000) windowStep=null;
+    return;
+  }
+  if (room!==step.room || player?.life!==step.life || !player?.alive || replay || ws?.readyState!==WebSocket.OPEN || age>4000) {
+    windowStep=null;
+    return;
+  }
+  if (step.t>=1 && step.request) {
+    if (!send(step.request)) windowStep=null;
+    step.request=null;
+  }
+}
+function receiveWindow(data,at) {
+  if (data.back ? homeWindow(room)?.id!==data.id : room!==STAGE) return;
+  const prior=portalView?.id===data.id && at-portalView.at<300 ? portalView : null;
+  const smooth=(now,prev,key)=>{
+    for (const p of now || []) {
+      const old=prev?.find(q=>q[key]===p[key]);
+      p.at=at;
+      if (old && Math.hypot(p.x-old.x,p.y-old.y,p.z-old.z)<3) {
+        p.from=beyondAt(old,at);
+        p.speed=Math.hypot(p.x-old.x,p.z-old.z)*1000/Math.max(1,at-old.at);
+      }
+    }
+  };
+  smooth(data.players,prior?.players,'seat');
+  smooth(data.survival?.foes,prior?.survival?.foes,'id');
+  smooth(data.items,prior?.items,'id');
+  smooth(data.rockets,prior?.rockets,'id');
+  for (const p of data.players) p.alive=true;
+  portalView={...data,at};
+}
+function showWindow(now) {
+  const v=portalView;
+  if (!v || now-v.at>=350) return null;
+  const sample=p=>p.from ? beyondAt(p,now) : p;
+  const tick=(v.tick || 0)+HZ*clamp((now-v.at)/1000,0,.12);
+  return {...v,tick,players:v.players.map(sample),items:v.items?.map(sample),
+    rockets:v.rockets?.map(sample),bursts:v.bursts?.map(b=>({...b,age:(tick-b.tick)/HZ})),
+    survival:v.survival && {...v.survival,foes:v.survival.foes.map(sample)}};
+}
 let missionNoticeUntil = 0;
 function jungleBiteNote(kind, gold) {
   streakNote = {text:kind+' bite · '+gold+' gold', until:performance.now()+2600, color:0xff936a};
@@ -4053,12 +4101,13 @@ const agentSurface = createAgentSurface({
         const it = snapshot?.items?.find((x) => x.id === o.id);
         return { id: o.id, code: o.code, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
       }).concat(bowlMirrorHere() ? [bowlMirror] : [],
+        homeWindow(room) ? [{...homeWindow(room).home,id:'bowl-window',name:'window to Raxbowl'}] : [],
         highBarOpen() ? [{id:'highbar',name:'high bar',x:HIGH_BAR.x,y:HIGH_BAR.y,z:HIGH_BAR.z}] : [],
         (rcCars() || []).filter(c=>c.owner<0).map(c=>({
           id:'rc-remote-'+c.id, name:'RC remote', x:c.rx, z:c.rz,
         })),
         BARE_STAGE && room===STAGE && snapshot?.stageScheme==='practice'
-          ? fieldDoors.map(({id,label,site:{x,y,z}})=>({id:stoneTarget(id),name:label+' stone',x,y,z})) : [],
+          ? fieldDoors.map(({id,label,site:{x,y,z}})=>({id:stoneTarget(id),name:label+' window',x,y,z})) : [],
         BARE_STAGE && isBowl(room) && !focusedBowl() && snapshot?.stageScheme === 'practice' ?
           [...(room === STAGE ? paintPads.map(p=>({id:p.id,name:p.text+' button',x:p.x,y:p.y,z:p.z})) : []),
            !liveBowl()?.bowlScheme && {id:'soccer-stone',name:'Raxball serve',x:SERVE.x,y:SERVE.y,z:SERVE.z},
@@ -4066,8 +4115,8 @@ const agentSurface = createAgentSurface({
            !liveBowl()?.bowlScheme && {id:'obby-stone',name:'Obby stone',x:OBBY_BUTTON.x,y:OBBY_BUTTON.y,z:OBBY_BUTTON.z},
            stoneEnabled(liveBowl()?.bowlScheme, 'flower') &&
              {id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z},
-           room === STAGE && {id:'jungle-stone',name:'palm stone (opens the jungle portal)',x:JUNGLE_STONE.x,y:JUNGLE_STONE.y,z:JUNGLE_STONE.z},
-           room === STAGE && {id:'drawing-stone',name:"picture stone (leads to Fungushead's room)",x:DRAWING_STONE.x,y:DRAWING_STONE.y,z:DRAWING_STONE.z},
+           room === STAGE && {id:'jungle-stone',name:'Jungle window',x:JUNGLE_STONE.x,y:JUNGLE_STONE.y,z:JUNGLE_STONE.z},
+           room === STAGE && {id:'drawing-stone',name:"Fungushead's window",x:DRAWING_STONE.x,y:DRAWING_STONE.y,z:DRAWING_STONE.z},
            !liveBowl()?.bowlScheme &&
              {id:'heads-stone',name:'Flying Heads stone',x:HEADS_BUTTON.x,y:HEADS_BUTTON.y,z:HEADS_BUTTON.z},
            stoneEnabled(liveBowl()?.bowlScheme, 'saber') &&
@@ -4120,7 +4169,7 @@ function placePath() {
   return ONE_ROOM && room === PLAZA ? `/rax~${PLAZA_WORD}` : inWorld(room) ? '/rax/' : `/rax~${fieldWord(room) ?? room}`;
 }
 let enteringPrint = null, shopCrossing = false;
-function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false, gib = null, junglePortal = false) {
+function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false, gib = null, windowId = null) {
   if (to!==room) flashlightOn=true;
   visitJukebox = to==='jukebox';
   visitTitle = visitJukebox ? jukeboxAt(roomUTC()) : to;
@@ -4151,9 +4200,12 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   // a block's edge keeps its motion and the commands the old room never ran.
   inputAt = performance.now();
   const walk = Number.isInteger(ack), from = room;
-  if (junglePortal) {
-    yaw = portalYaw(yaw,from === JUNGLE_ROOM);
-    if (inHeadset) headset.turn(portalTurn(from === JUNGLE_ROOM));
+  const link=windowById(windowId), back=from!==STAGE;
+  windowStep=null;
+  if (link) {
+    if (streakNote?.window) streakNote=null;
+    yaw=portalYaw(link,yaw,back);
+    if (inHeadset) headset.turn(portalTurn(link,back));
     tapWalk = tapShot = lockGlide = null;
     fromJungle = false;
   }
@@ -4166,7 +4218,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   const continuous = here && player && oldCell && newCell;
   const dx = oldCell && newCell ? wrap(oldCell.i - newCell.i) * SPAN : 0;
   const dz = oldCell && newCell ? wrap(oldCell.j - newCell.j) * SPAN : 0;
-  balls = walk && !junglePortal ? balls.map(b => ({ ...b, x: b.x + dx, z: b.z + dz })) : [];
+  balls = walk && !link ? balls.map(b => ({ ...b, x: b.x + dx, z: b.z + dz })) : [];
   // 🪞 A drone brought after its body over a block's line is where it was in the world: it flies on from there, it is not set down again.
   if (seat < 0 && here) {
     const a = cellOf(from), b = cellOf(to);
@@ -4174,7 +4226,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   }
   if (continuous) presentation.translate(dx, dz, floorHeight);
   held = from !== GIB_ROOM && to !== GIB_ROOM && (receipt || here) && at && player && seat >= 0
-    ? { ...(junglePortal ? spawn(seat,player.life,halfOf(to)) : player), vx: 0, vz: 0, ...(walk ? at : { x: at.x, z: at.z }), walk, until: performance.now() + 20000 } : null;
+    ? { ...(link ? spawn(seat,player.life,halfOf(to)) : player), vx: 0, vz: 0, ...(walk ? at : { x: at.x, z: at.z }), walk, until: performance.now() + 20000 } : null;
   const owed = held && walk ? pending.filter((c) => c.seq > ack).slice(-HORIZON) : [];
   if (chosen) roamed = true;
   selectTarget(null);
@@ -4257,7 +4309,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
     const print = view.gib.frame;
     const carry = here && to === GIB_ROOM && gib && print && print.room === from &&
       print.seat === seat && print.life === gib.life && (print.kind === 'air') === (gib.kind === 'air');
-    unseat(continuous || junglePortal);
+    unseat(continuous || !!link);
     shopCrossing = !!(gib || (from === GIB_ROOM && at?.midlife));
     if (carry) enteringPrint = print;
   } else if (ws && ws.readyState !== WebSocket.CLOSED) {
@@ -4277,14 +4329,17 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   if (held && owed.length) {
     // Unacknowledged movement belongs on the far side. Don't replay a
     // bowl interaction against the runner's newly equipped shotgun.
-    pending = owed.map((c, i) => junglePortal
-      ? {...portalCommand(c,from === JUNGLE_ROOM), seq:i+1}
+    pending = owed.map((c, i) => link
+      ? {...portalCommand(link,c,back), seq:i+1}
       : {...c, seq:i+1});
     seq = pending.length;
     for (const c of pending) held = { ...move(held, c, solids(), 0, fixedBoxes(), flat(), openEdges(), half()), walk, until: held.until };
   }
   if (continuous && held) presentation.correct(held);
-  if (junglePortal) presentation.reset(held);
+  if (link && held) {
+    presentation.reset(held);
+    windowStep={window:link,back:!back,arriving:true,rim:at?.raxball===false,at:performance.now(),t:0};
+  }
 }
 // 🚪 The rooms next door, held open while you are near their seam: each
 // has answered and knows who you are, and waits (wait=1). Stepping over,
@@ -4498,7 +4553,7 @@ function episodeCommand(text) {
 }
 function dropPicture(keepMotion = false) {
   portalView = null;
-  portalUntil = 0;
+  windowStep = null;
   pausedView = null;
   bowlTransfer?.abort();
   bowlPlayback.reset();
@@ -5008,14 +5063,8 @@ function connect(adopt = null, replacing = null) {
     // 🧩 Where the room's pieces stand: what this page's copies have not had done to them is done now, silently.
     if (data.type === 'panels') { if (room === 'lobby') { yardKept = data.kept || {}; catchUp(); send({ type: 'notepat-watch' }); } return; }
     // 👀 Who walks the rooms around this one, in this room's metres.
-    if (data.type === 'jungle-view') {
-      const at = simulationTime(performance.now());
-      const players = data.players.map(([seat,x,y,z,yaw,pitch,vx,vz,onGround,colors]) => {
-        const last = portalView?.players.find(p=>p.seat===seat);
-        const from = last && at-last.at < 300 ? beyondAt(last,at) : null;
-        return {seat,x,y,z,yaw,pitch,vx,vz,onGround,colors,at,from,alive:true};
-      });
-      portalView = {at,players,cats:data.cats,focused:data.focused,scheme:data.scheme};
+    if (data.type==='window-view') {
+      receiveWindow(data,simulationTime(performance.now()));
       return;
     }
     if (data.type === 'beyond') {
@@ -5066,15 +5115,16 @@ function connect(adopt = null, replacing = null) {
     }
     if (data.type === 'park') park = { neighbours: data.neighbours, plaza: data.plaza };
     if (data.type === 'travel') {
-      travel(data.room, true, data.passage, data.ride || null, data.at || null, data.ack, data.here === true, data.gib, data.junglePortal);
+      travel(data.room, true, data.passage, data.ride || null, data.at || null, data.ack, data.here === true, data.gib, data.window);
       if (data.jungleBite) {
         fromJungle = performance.now()+2500;
         jungleBiteNote(data.jungleBite, data.gold);
       }
     }
-    if (data.type === 'jungle-busy') {
-      portalUntil = 0;
-      warpMessage('Room full. Stay at the portal to try again.');
+    if (data.type==='window-blocked' && windowStep?.window.id===data.id) {
+      windowStep=null;
+      streakNote={text:data.full ? 'Room full' : 'Move closer to the window',
+        window:data.id,until:performance.now()+1800,color:0xffd069};
     }
     if (data.type === 'tower') {
       tower = data;
@@ -5449,10 +5499,10 @@ function connect(adopt = null, replacing = null) {
       if (sheetOpen && !document.hidden && seat >= 0 && own?.alive) sfx.waveDing(data.waveCount);
     }
     if (snapshot?.duel?.kind==='rocket' && data.duel?.kind!=='rocket') sfx.stopRocketCalls();
-    if (data.duel?.kind==='rocket' || snapshot?.duel?.kind==='rocket') {
+    if (data.duel?.kind==='rocket' || snapshot?.duel?.kind==='rocket' || data.rockets?.length || snapshot?.rockets?.length) {
       const audible=sheetOpen && !document.hidden && !replay && !deathShow && !secondPlayer;
       sfx.rocketFlight(audible ? data.rockets || [] : []);
-      const cue=audible && rocketDoorCue(snapshot,data);
+      const cue=audible && data.duel?.kind==='rocket' && rocketDoorCue(snapshot,data);
       if (cue) sfx.soccer(cue,ROCKET_BUTTON);
     }
     if (sheetOpen && !document.hidden && !replay && !deathShow && data.duel?.startedAt!=null &&
@@ -5753,7 +5803,6 @@ function connect(adopt = null, replacing = null) {
         if (event.seat === seat && event.type === 'jungle-hit') kick.frag();
         if (event.seat === seat && event.type === 'jungle-chest') face.grinAt = performance.now();
       }
-      if (event.type === 'jungle-door' && sfx.ready) { sfx.ringMove(2); sfx.voice(70, .5, { volume: .05, type: 'sawtooth' }); sfx.voice(55, .7, { volume: .04, type: 'sine', at: .1 }); } // 🚪 (stone on stone)
       if (event.type === 'downed' && event.eye === myEye) watchDroneDeath(event.at, performance.now(), !!event.crash);
       if (event.type === 'bop') {
         if (selfMember?.trial && !trialBopped && (event.attacker === seat || event.seat === seat)) {
@@ -9113,14 +9162,6 @@ window.raxStatsPanel = (on) => (setStats(!!on), statsShown);
 if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { window.raxDie = () => send({ type: 'debug-die' }); window.raxDeathShow = () => ({ show: deathShow, replay: !!replay, flagged: !!replay?.show }); } // 🪽 (local only, and the server must allow it)
 window.raxProfile = (options = {}) => profile({ ...(typeof options === 'number' ? { ms: options } : options), sections: globalThis.raxSections, frames: window.raxFrames });
 const corrections = { count: 0, sum: 0, max: 0 };
-// The opening constrains newly issued steps and replayed ones alike.
-// Keep looking through it until the server switches rooms on this wire.
-function predictPortal(before,after,tick,c,seconds) {
-  const back = room===JUNGLE_ROOM;
-  if ((!back && !snapshot?.jungleDoor && !before.insidePalm) || selfMember?.trial) return;
-  const gap = back ? 1 : doorGap(snapshot.jungleDoor,tick,snapshot.jungleDoorOpened);
-  if (previewPortal(before,after,back,gap,c,tick,seconds)) portalUntil = performance.now()+750;
-}
 function applyPrediction() {
   if (!prediction) return;
   const began = performance.now(), data = prediction, own = data.players[seat];
@@ -9136,7 +9177,7 @@ function applyPrediction() {
   }
   const bed = battlefield(room)?.key === FOUNDRY.key ? FOUNDRY_MAT : trampolineGeometry(data.stageScheme, BARE_STAGE);
   predictedTrampoline = data.trampoline && bed ? new Trampoline(data.trampoline, bed) : null;
-  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players, data.epoch, data.bowlMode===FOCUSED_BOWL, predictPortal);
+  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players, data.epoch, data.bowlMode===FOCUSED_BOWL);
   // How far the server's word moved us from where we thought we were: zero
   // when prediction holds (?debug reads it).
   if (player && !changedLife) {
@@ -9492,6 +9533,7 @@ function step(now, xr) {
 
   if (gamepad.zoomClick || (!gamepad.zoomHeld && !gamepad.zoomRelease)) boomSticked = false;
   // Capture the control's meaning before it acts (B may warp and X may leave a screen this frame).
+  advanceWindow(now);
   const stone = wallStone(), door = doorAt(stone);
   wakeStone(canPressStone(door) ? stone : null);
   const fencing = heldKind()==='saber';
@@ -9934,6 +9976,8 @@ function step(now, xr) {
   const flowerGun = gunHeld && isFlowerGun(heldItem()?.id);
   const safety = gunHeld && !flowerGun && !emptyGun && !officeCombat && !heldRocket() && (!snapshot?.glassSafeOff?.includes(seat) && ((snapshot?.training && snapshot.training.seat!==seat) || (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0))));
   if (!firingKeys.size && !mouseFiring && rt <= TRIGGER_RESET) safetyHeld = false;
+  // An RT press on a window must be released before a new SMG can fire.
+  if (windowStep && rt > TRIGGER_RESET) safetyHeld = true;
   const screenHasControls = wristControls() || wristInput || !!dock || !!screenPress || padHolds;
   if (screenHasControls) {
     firingKeys.clear();
@@ -10833,7 +10877,8 @@ function step(now, xr) {
       c.fwd = steering ? clamp(keyFwd + Number(keys.has('ArrowUp')) - Number(keys.has('ArrowDown')) + gamepad.fwd + pad.fwd,-1,1) : 0;
       c.right = steering ? clamp(keyRight + Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')) + gamepad.right + pad.right,-1,1) : 0;
     }
-    if (focusedBowl()) c = bowlMovement(c);
+    if (windowStep) c={...bowlMovement(c),drop:false};
+    else if (focusedBowl()) c = bowlMovement(c);
     if (player?.rcDrive && rcCars()) {
       const boost=shiftHeld || mouseFiring || rt>.4 || keys.has('KeyF') || keys.has('KeyE');
       c={seq:c.seq,rcDrive:true,bowlTurn:liveBowl().bowlTurn ?? 0,yaw:player.yaw,pitch:player.pitch,
@@ -10853,7 +10898,6 @@ function step(now, xr) {
       const obstacles = solids(), fixed = fixedBoxes(worldTick);
       const seaSeconds = roomTimeAtTick(snapshot, worldTick)/1000;
       player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, focusedBowl() ? voyage(seaSeconds,true) : seaSeconds));
-      predictPortal(before,player,worldTick,c,seaSeconds);
       // Sound the impact on this step and suppress its echo from the room.
       if (player.flipBop && !before.flipBop && sfx.ready && !replay && !deathShow) {
         for (const start of predictedSelfBops) if (start < c.seq - HORIZON) predictedSelfBops.delete(start);
@@ -11571,22 +11615,14 @@ function step(now, xr) {
     travel(HOME_ROOM);
     jungleBiteNote(run.bitten, run.gold);
   }
-  // 🌴 The server moves walkers through the arch. The treasure hole
-  // remains a separate exit, open only for the runner who reached the chest.
-  if (connected && seat >= 0 && player?.alive && !held && !query.has('film')) {
-    const open = atPool() && !guestNeedsHandle() ? jungleSecondsLeft() : 0;
-    const entry = open && !fromJungle ? jungleEntry(open, player.swimming) : '';
-    if (entry !== jungleDoorNotice) {
-      if (entry || notice === jungleDoorNotice) notice = entry;
-      jungleDoorNotice = entry;
-    }
-    if (room === JUNGLE_ROOM && run?.opened && inHole(player)) { fromJungle = true; travel(HOME_ROOM); }
+  // The treasure hole remains the runner's earned exit.
+  if (connected && seat>=0 && player?.alive && !held && !query.has('film')) {
+    if (room===JUNGLE_ROOM && run?.opened && inHole(player)) { fromJungle=true; travel(HOME_ROOM); }
     else if (fromJungle && atPool()) {
-      if (fromJungle === true) { send({ type: 'jungle-return', in: room }); fromJungle = now + 2500; } // (asked once, on arriving)
-      else if (!open && now > fromJungle) fromJungle = false; // (out, and the stones shut behind: the door is a door again)
+      if (fromJungle===true) { send({type:'jungle-return',in:room}); fromJungle=now+2500; }
+      else if (now>fromJungle) fromJungle=false;
     }
   }
-  if (connected && seat >= 0 && !held && !query.has('film') && room === FUNGUS_ROOM && inFungusDoor(player)) travel(HOME_ROOM); // ✏️ (out by the paper door in the south wall)
   if (missionNoticeUntil && now > missionNoticeUntil) { if (notice.startsWith('FUNGUSHEAD IS DOWN')) notice = ''; missionNoticeUntil = 0; }
   // 🧭 An eye that flies into a partition's cube is in it, and one that flies out of it is home, at the same place in the lattice (partitions.mjs crossing).
   if (connected && seat < 0 && !dock && !held && !addressVisit && !query.has('film')) {
@@ -11918,10 +11954,9 @@ function step(now, xr) {
     focusedBowl: (then || liveBowl())?.bowlMode === FOCUSED_BOWL,
     sunglasses: (isBowl(room) || room === GIB_ROOM) && seat >= 0 ? lensFor(snapshot?.players?.[seat]?.sunglasses) || null : undefined,
     rc:raceView(then || snapshot,ocean),
-    readyStone, jungleDoor: snapshot?.jungleDoor || 0, jungleDoorOpened: snapshot?.jungleDoorOpened || 0, jungleRun: (then || snapshot)?.jungle?.runners[seat >= 0 ? seat : trailLead(shownPlayers || [])?.seat],
-    portalView: !archived && portalView && simNow-portalView.at < 350
-      ? {...portalView,players:portalView.players.map(p=>beyondAt(p,simNow))} : null,
-    portalCrossing: now < portalUntil || !!player?.insidePalm,
+    readyStone, jungleRun: (then || snapshot)?.jungle?.runners[seat >= 0 ? seat : trailLead(shownPlayers || [])?.seat],
+    portalView: !archived && !then ? showWindow(simNow) : null,
+    windowStep: !archived && !then && !inHeadset && !reducedMotion.matches ? windowStep : null,
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: then ? then.obby : livePads || snapshot?.obby,
     obbyTick: then ? tick : padTick,
     padSpeakers: sfx.obbySpeakers.frame(connected && !then && livePads,padTick),

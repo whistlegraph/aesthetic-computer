@@ -155,6 +155,14 @@ test('the engine, spreading combustion front and falling sparks are bounded in t
     return {clouds,meshes};
   };
   assert.equal(draw([shot],[]).meshes.length,2);
+  const coop={...shot,weaponId:'house-foundry-0',coop:true};
+  const impact=burst(.17,[{zombie:'w1',dmg:2,direct:true,ko:true}]);
+  impact.rocket.coop=true;
+  assert.deepEqual(draw([coop],[impact]),draw([shot],[burst(.17)]));
+  const glow=rocketLights(null,30,[],[impact],false);
+  assert.ok(glow.wave>0 && glow.heat>0 && glow.open===0);
+  assert.equal(rocketLights(null,30,[coop],[],false).rocket,coop);
+  assert.equal(rocketLights(null,30,[],[impact],true),null);
   assert.deepEqual(draw([{...shot,weaponId:'rox'}],[]),{clouds:[],meshes:[]});
   assert.equal(draw([],[burst(.1)],true).meshes.length,0);
   assert.ok(draw([],[burst(.1)]).clouds.length>10);

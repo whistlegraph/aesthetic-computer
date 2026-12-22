@@ -96,7 +96,9 @@ import { battlefield, fieldSpawn, zombieField, FOUNDRY_MAT } from './battlefield
 import { ZombieWaves } from './zombie-waves.mjs';
 import { Trampoline } from './trampoline.mjs';
 import { JUNGLE_ROOM } from './jungle.mjs';
-import { doorOpen, portalArrival, portalDistance, popOut } from './jungle-door.mjs';
+import { popOut } from './jungle-door.mjs';
+import { portalArrival, windowById } from './bowl-windows.mjs';
+import { canStep, tellWindows } from './window-view.mjs';
 import { FUNGUS_ROOM, FUNGUS_ARRIVALS, fungusSpawn } from './fungus-room.mjs';
 import { DRAWN_MISSION } from './enemies.mjs';
 import { handsValid, headValid } from './immersive.mjs';
@@ -2453,7 +2455,7 @@ export function createRaxServer({
 const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
 const bowlCommands = new Map(Object.keys(games).map(game=>[game+'-open',game]));
 const bowlActions = new Set([
-  ...bowlCommands.keys(), 'wings-take','torch-take','jungle-open','jungle-return','drone-training',
+  ...bowlCommands.keys(), 'wings-take','torch-take','jungle-return','drone-training',
   'no-paint-press','tower-station','piano-voice','screen-focus',
   'drift-watch','drift-drive','rail-watch','rail-start','rail-pulse','oskie-watch','oskie-frame',
 ]);
@@ -2481,7 +2483,7 @@ const trialMessages = new Set([
 const screenHandle = new Map([
   ['no-paint-press','paint'], ['tower-station','radio'], ['piano-voice','piano'],
 ]);
-const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(),'wings-take','torch-take',
+const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(),'wings-take','torch-take',
   'buy-pop','buy-sunglasses','prompt','screen','kidlisp-mod','paint','restore','say','take-drone','drone-training']);
   const sendText = (ws, text, type) => {
     if (ws.readyState !== WebSocket.OPEN) return;
@@ -3052,7 +3054,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       const from = room, fromKey = key;
       const shop = destination === GIB_ROOM || fromKey === GIB_ROOM;
       const leavingSeat = from.match.seats[member.seat];
-      if ((shop || told.junglePortal) && leavingSeat && !next.hasSpaceFor(member)) return false;
+      if ((shop || told.window) && leavingSeat && !next.hasSpaceFor(member)) return false;
       // Only the bank and best combo travel with the shop visit.
       // The destination equips the buyer's saved accessories.
       const wallet = shop && leavingSeat && {
@@ -3061,7 +3063,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       if (visit) position = openEntrance(position,next.match.seats);
       if (position.midlife) position.respawnAt = next.match.tick + 2;
       // 🎒 What is in hand goes over with the hand (object-store.mjs carry).
-      const heldId = !shop && !from.match.jungle && !next.match.jungle && !from.match.slab?.fieldKey && member.seat >= 0 ? from.match.held(member.seat)?.id : null;
+      const heldId = !shop && !told.window && !from.match.jungle && !next.match.jungle && !from.match.slab?.fieldKey && member.seat >= 0 ? from.match.held(member.seat)?.id : null;
       send(ws, { type: 'travel', room: destination, here: true, at: position, ...told });
       letGo();
       from.remove(ws, true);
@@ -3084,8 +3086,8 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       member.walk = null;
       const body = room.match.seats[member.seat]?.player;
       if (body) {
+        if (told.window) room.match.takeFieldKit(member.seat);
         Object.assign(body, position);
-        if (told.junglePortal && key === STAGE) room.match.popFromJungle(member.seat,true);
         room.bowlBall?.assign(room.match.seats[member.seat]);
         if (wallet) Object.assign(room.match.seats[member.seat], wallet);
         if (visit) visit.shopper = room.match.seats[member.seat];
@@ -3141,20 +3143,6 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       } else delete member.shopRetry;
     };
     member.followBody = (destination, position) => relocate(destination, position);
-    member.crossJungle = () => {
-      const s = room.match.seats[member.seat], before = s?.portalStep;
-      if (!before || !s.player.alive || !stays || room.handoff) return;
-      s.portalStep = null;
-      const back = key === JUNGLE_ROOM;
-      if (relocate(back ? STAGE : JUNGLE_ROOM, portalArrival(s.player,back),
-          {told:{junglePortal:true, ack:s.ack}})) return;
-      // Keep the seat and hold the threshold until the room has space.
-      Object.assign(s.player, {x:before.x, y:before.y, z:before.z, vx:0, vz:0});
-      if (!(member.portalNotice > Date.now())) {
-        member.portalNotice = Date.now()+2000;
-        send(ws,{type:'jungle-busy'});
-      }
-    };
     let returnSent=false;
     member.returnFromField = source => {
       if (room!==source || returnSent) return;
@@ -3581,9 +3569,29 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
           paintWall.press(room,ws,data,guests);
         return;
       }
-      if (data?.type === 'jungle-open' || data?.type === 'jungle-return') { // 🚪 (the stone in the bowl's wall, and a body back out of it: jungle-door.mjs)
-        if (!room.handoff && member.ready && member.seat >= 0 && room.clients.get(ws) === member.seat)
-          data.type === 'jungle-open' ? room.match.openJungleDoor(member.seat) : room.match.popFromJungle(member.seat);
+      if (data?.type==='window-step') {
+        const w=windowById(data.id), back=key!==STAGE, seat=member.seat;
+        if (waiting || watching || data.in!==key || !member.ready || seat<0 || room.clients.get(ws)!==seat ||
+            data.epoch!==(ws.movementEpoch??0) || !back && data.bowlTurn!==room.match.bowlTurn ||
+            !canStep(room,seat,w)) {
+          send(ws,{type:'window-blocked',id:data.id});
+          return;
+        }
+        const destination=back ? STAGE : w.to;
+        if (keptAt(destination) || !stays) {
+          send(ws,{type:'travel',room:destination,window:w.id});
+          return;
+        }
+        const s=room.match.seats[seat];
+        const target=rooms.get(destination);
+        const at=portalArrival(w,s.player,back,target?.match.seats,target?.bowlBall?.active);
+        if (!relocate(destination,at,{told:{window:w.id,ack:s.ack}}))
+          send(ws,{type:'window-blocked',id:w.id,full:true});
+        return;
+      }
+      if (data?.type==='jungle-return') {
+        if (!room.handoff && member.ready && member.seat>=0 && room.clients.get(ws)===member.seat)
+          room.match.popFromJungle(member.seat);
         return;
       }
       if (bowlCommands.has(data?.type) || data?.type === 'wings-take' || data?.type === 'torch-take') {
@@ -4892,34 +4900,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
   const tellBeyond = () => {
     if (++beyondTick % 4 || (!rooms.size && !links.size)) return;
     const r = (n) => Math.round(n * 100) / 100, stood = [], fresh = Date.now() - 4000;
-    // Only public poses visible through the doorway. Never merge these
-    // bodies into the lattice, sights, scores or the other room's match.
-    const bowl = rooms.get(STAGE), trail = rooms.get(JUNGLE_ROOM);
-    if (trail?.match.jungle && !bowl?.match.competitive) {
-      const show = (from, to, jungle) => {
-        const players = [];
-        from?.match.seats.forEach((s,seat) => {
-          const p = s?.player;
-          if (!p?.alive) return;
-          const d = portalDistance(p,jungle);
-          if (d < -.5 || d > 42) return;
-          const colors = from.members[seat]?.colors?.map(c=>(c.r<<16)|(c.g<<8)|c.b);
-          players.push([seat,r(p.x),r(p.y),r(p.z),r(p.yaw),r(p.pitch),r(p.vx),r(p.vz),!!p.onGround,colors]);
-        });
-        const cats = jungle ? from.match.jungle.cats.filter(c=>c && portalDistance(c,true)<42)
-          .map(c=>[c.kind,r(c.x),r(c.y),r(c.z),r(c.yaw),c.phase]) : undefined;
-        const focused = !jungle && bowlMode()===FOCUSED_BOWL;
-        const scheme = !jungle && from?.match.bowlScheme || undefined;
-        const word = JSON.stringify({type:'jungle-view',players,cats,focused,scheme});
-        for (const [ws,seat] of to.clients) {
-          const at = to.match.seats[seat]?.player;
-          if (at && portalDistance(at,!jungle)>42) continue;
-          sendText(ws,word);
-        }
-      };
-      if (bowl && doorOpen(bowl.match.jungleDoor,bowl.match.tick)) show(trail,bowl,true);
-      if (bowl || bowlMode()===FOCUSED_BOWL) show(bowl,trail,false);
-    }
+    tellWindows(rooms,bowlMode()===FOCUSED_BOWL,send);
     for (const [key, room] of rooms) {
       if (room.match.competitive) continue;
       const centre = latticeCentre(key, HOME_ROOM), at = cellOf(key);
@@ -5264,12 +5245,6 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       }
       // Transfer after every room has advanced. Never simulate the same
       // body twice, even when both the shop and the source are awake.
-      for (const key of [STAGE, JUNGLE_ROOM]) {
-        const r = rooms.get(key);
-        if (r && (r.match.jungle || r.match.jungleDoor))
-          for (const m of [...r.sessions.values()])
-            if (r.match.seats[m.seat]?.portalStep) m.crossJungle?.();
-      }
       for (const r of [...rooms.values()])
         for (const m of [...r.sessions.values()])
           if (m.seat >= 0 && (r.key === GIB_ROOM || r.match.seats[m.seat]?.player.midlife?.phase === 'hall'))

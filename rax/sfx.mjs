@@ -5,7 +5,7 @@ import { FlowerMusic } from './flower-music.mjs';
 import { CALL_SECONDS, ROCKET_CALLS } from './rocket-calls.mjs';
 import { FIELD_CALLS, FIELD_SECONDS } from './field-calls.mjs';
 import { rocketPulse } from './rocket-wave.mjs';
-import { isLauncher, ROCKET_SPEED } from './raxette.mjs';
+import { showsRox, ROCKET_SPEED } from './raxette.mjs';
 import { SpatialMixer, finiteAudioValue, validPoint, position } from './spatial-audio.mjs';
 import { WaterSynth, ringDrain, strike, clockBeep } from './water-sfx.mjs';
 import { AudioHealth, LEASE_END_SECONDS, LEASE_FADE_SECONDS, signalProbe } from './audio-health.mjs';
@@ -2484,7 +2484,7 @@ export class Sfx {
       motors.delete(id);
     }
     for (const r of shots) {
-      if (!isLauncher(r.weaponId) || !validPoint(r) || !validPoint(r.dir)) continue;
+      if (!showsRox(r) || !validPoint(r) || !validPoint(r.dir)) continue;
       let m=motors.get(r.id);
       if (!m) {
         const src=a.createBufferSource(), filter=a.createBiquadFilter(), amp=a.createGain();
@@ -2610,13 +2610,18 @@ export class Sfx {
     const slot=Object.keys(FIELD_CALLS).indexOf(cue);
     if (slot<0 || !this.ready) return;
     this.stopFieldCall();
+    this.stopRocketCalls();
     const a=this.audio, call=this.fieldSpeech={}, time=a.currentTime;
     this.fieldBank ??= fetch(new URL('./sounds/field-voice.mp3',import.meta.url))
       .then(r=>r.ok ? r.arrayBuffer() : Promise.reject())
       .then(bytes=>a.decodeAudioData(bytes))
       .catch(()=>{ this.fieldBank=null; });
     this.fieldBank.then(buffer=>{
-      if (!buffer || !this.ready || a!==this.audio || call!==this.fieldSpeech || a.currentTime-time>2) return;
+      if (call!==this.fieldSpeech) return;
+      if (!buffer || !this.ready || a!==this.audio || a.currentTime-time>2) {
+        this.fieldSpeech=null;
+        return;
+      }
       const source=call.source=a.createBufferSource(), gain=a.createGain();
       source.buffer=buffer;
       gain.gain.value=.47*MASTER;
@@ -2635,7 +2640,7 @@ export class Sfx {
     this.rocketBusyUntil=0;
   }
   rocketAnnounce({call,finish}) {
-    if (!this.ready) return;
+    if (!this.ready || this.fieldSpeech) return;
     const a=this.audio, t=a.currentTime;
     // A fast volley gets one hit call. The result always has priority.
     if (!finish && call!=='ready' && t<this.rocketBusyUntil) return;
