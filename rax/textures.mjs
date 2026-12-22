@@ -300,6 +300,9 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
             s.picture = { width: s.runner.width, height: s.runner.height, pixels: pixels.slice() };
             if (!s.gpu) s.runner = null;
           }
+          // Build a reduced-motion mat offscreen. Showing the first 30
+          // frames of $berz would flash before the still is ready.
+          if (s.still && !s.picture && s.name === trampTexture(s.ref, true)) continue;
           bytes += send(s, { width: s.runnerSize, height: s.runnerSize, pixels });
         } else if (s.kind === 'fn') {
           // (A function marked `still` draws once: its picture is kept and only sent again when its layer was given up.)

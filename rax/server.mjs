@@ -2358,7 +2358,7 @@ export function createRaxServer({
 const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
 const bowlCommands = new Map(Object.keys(games).map(game=>[game+'-open',game]));
 const bowlActions = new Set([
-  ...bowlCommands.keys(), 'wings-take','jungle-open','jungle-return','drone-training',
+  ...bowlCommands.keys(), 'wings-take','torch-take','jungle-open','jungle-return','drone-training',
   'no-paint-press','tower-station','piano-voice','screen-focus',
   'drift-watch','drift-drive','rail-watch','rail-start','rail-pulse','oskie-watch','oskie-frame',
 ]);

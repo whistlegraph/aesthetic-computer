@@ -11,7 +11,7 @@ const { STAGE, STAGE_HALF, CFG, roofBoxes, PROTOCOL, SCHEME_IDLE, HZ } = await i
 const { playingScheme } = await import('../scheme-handoff.mjs');
 const { createRaxServer } = await import('../server.mjs');
 const { createBowlSoccer, SERVE } = await import('../bowl-soccer.mjs');
-const { OBBY_BUTTON } = await import('../obby.mjs');
+const { OBBY_BUTTON, FIRE_BUTTON } = await import('../obby.mjs');
 const { FLOWER_BUTTON, HEADS_BUTTON, facesStone, stoneEnabled } = await import('../bank-stone.mjs');
 const { RACK, ROCKET_BUTTON } = await import('../raxette.mjs');
 const { bowlHeight } = await import('../skate-bowl.mjs');
@@ -408,6 +408,27 @@ test('focused-bowl interrupts each game in place and rejects stale presses after
     assert.equal(m.pressStone(game,seat,turn+1),false);
     assert.ok(m.pressStone(game,seat,turn+2),game);
   }
+});
+
+test('focus closes Sad Campfire and clears a torch and a jump between pads', () => {
+  const m = court(), p = m.seats[0].player;
+  Object.assign(p, {x:10*Math.sin(FIRE_BUTTON.bearing),z:10*Math.cos(FIRE_BUTTON.bearing)});
+  assert.ok(m.pressStone('obby',0,m.bowlTurn));
+  assert.equal(m.obby.song,'fire');
+  m.lightTorch(0);
+  assert.equal(m.held(0)?.kind,'torch');
+  p.fireHop = {n:1, age:3};
+  m.setFocusedBowl(true);
+  assert.equal(m.obby,null);
+  assert.equal(p.fireHop,undefined);
+  assert.equal(m.pressObby(0),false);
+  m.lightTorch(0);
+  assert.equal(m.takeTorch(0),false);
+  assert.deepEqual(m.snapshot().items,[]);
+  m.setFocusedBowl(false);
+  assert.ok(!m.held(0));
+  assert.ok(m.pressStone('obby',0,m.bowlTurn));
+  assert.equal(m.obby.song,'fire');
 });
 
 test('focus cancels queued activity inputs, rides, tools, wing rewards and future wave deliveries', async () => {

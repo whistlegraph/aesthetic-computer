@@ -64,6 +64,16 @@ try {
   await playing('roz');
   await command('/tramp berz');
   await page.waitForFunction(n => raxDebug().tramp.code === 'berz' && raxDebug().tramp.frames > n, first.frames, {timeout:55000});
+  await page.emulateMedia({ reducedMotion:'reduce' });
+  await page.waitForFunction(() => {
+    const { tramp } = raxDebug();
+    return tramp.name === '$berz:still:128' && tramp.layer >= 0;
+  }, null, {timeout:55000});
+  const still = await page.evaluate(() => raxDebug().tramp.frames);
+  await page.waitForTimeout(600);
+  assert.equal(await page.evaluate(() => raxDebug().tramp.frames), still);
+  await page.emulateMedia({ reducedMotion:'no-preference' });
+  await playing('berz');
   assert.deepEqual(sent, []);
   assert.deepEqual(errors, []);
   console.log('Opened $berz, switched to $bop and $roz, then resumed $berz. No chat or store requests.');

@@ -1,4 +1,4 @@
-// Visit the four non-duel stones with real controls. For both duels run
+// Visit the non-duel stones with real controls. For both duels run
 // raxette-browser.mjs with RAX_COMPETITIVE=1 and toggle RAX_ROCKET_FIGHT.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -15,14 +15,14 @@ const app = createRaxServer({
 });
 const errors = [];
 let browser;
-async function enter(name, game='') {
+async function enter(name, game='', film=false) {
   const page = await browser.newPage({viewport:{width:800,height:450}});
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:') ? r.continue() : r.abort());
   await page.addInitScript(token=>{ window.acTOKEN=token; },name);
   // The home page, plain game links and old court links all share Origin.
   const path = game ? '~'+game : name==='visitor' ? '~'+COMPETITIVE : '';
-  await page.goto('http://127.0.0.1:'+app.server.address().port+'/'+path+'?debug&grain=0&lens=0');
+  await page.goto('http://127.0.0.1:'+app.server.address().port+'/'+path+'?debug&grain=0&lens=0'+(film ? '&film' : ''));
   await page.waitForFunction(()=>window.rax?.state().connected && rax.state().court);
   assert.equal(await page.evaluate(()=>raxDebug().room),STAGE);
   await page.evaluate(()=>document.querySelector('#game').setAttribute('data-inspect-hud',''));
@@ -36,9 +36,12 @@ try {
   browser = await chromium.launch({args:['--disable-webgl']});
   const partner = await enter('rose');
   await partner.waitForFunction(()=>rax.state().you.seated);
-  for (const [word,game,hint] of [['raxball','soccer','serve'],['obby','obby','obby'],
+  for (const [word,game,hint] of [['raxball','soccer','serve'],['obby','obby','obby'], ['sad-campfire','obby','obby'],
     ['flower','flower','flower'],['flying-heads','flying-heads','heads']]) {
     const page = await enter('ice',word);
+    // A flower can defeat both idle players during a cold browser launch.
+    // Start that camera early. The other games exercise mid-round joins.
+    let watch = game==='flower' ? await enter('visitor','',true) : null;
     try {
       await page.waitForFunction(id=>document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id===id),
         hint+'-hint',{timeout:18000});
@@ -47,7 +50,7 @@ try {
         const {court,bowlScheme}=rax.state();
         return court.status==='live' && court.game===game && bowlScheme===game;
       },game,{timeout:5000});
-      const watch = await enter('visitor');
+      watch ??= await enter('visitor');
       await watch.waitForFunction(()=>rax.state().court?.status==='live');
       const state = await watch.evaluate(()=>rax.state());
       assert.equal(state.you.seated,false);

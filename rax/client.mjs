@@ -3208,6 +3208,7 @@ function comeOut() {
 }
 // Release local holds without dropping the socket or the player's movement.
 function leaveBowlActivities() {
+  campfirePressUntil = flowerPressUntil = 0;
   visitGarden = visitJukebox = visitRack = visitPaint = automaticCart = false;
   if (guestMode === 'nopaint' || guestMode === 'jukebox') guestMode = 'orbit';
   if (bowlScreens.includes(dock?.face)) { comeOut(); dock = null; }
@@ -3705,7 +3706,7 @@ if (raxDebug) window.raxSeatQuiet = (ms) => { seatActiveAt = Date.now() - ms; re
 if (query.has('debug'))
   window.raxDebug = () => ({
     dome:view.domeDisplay.status(),
-    tramp:{ code:view.tramp.code, ...view.textures.sources().find(s => s.name === trampTexture(view.tramp.code)) },
+    tramp:{ code:view.tramp.code, ...view.textures.sources().find(s => s.name === trampTexture(view.tramp.code, reducedMotion.matches)) },
     noPaint:paintWall.stats(),
     heldControls: CONTROL_KEYS.filter(code => keys.has(code)),
     episode: snapshot?.episode?.take, episodeWatching: showDeck.watching, episodePlayback: showDeck.playingTape, episodeSeconds: showDeck.elapsed == null ? null : showDeck.elapsed / HZ,

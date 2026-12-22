@@ -39,11 +39,11 @@ The command targets `https://aesthetic.computer/rax`. Set `RAX_URL` and
 `GET /raxbowl/mode`. Only a native request with the keeper's AC token can
 `POST` a mode. The choice survives empty rooms and restarts with a state directory.
 
-Focus interrupts any game without awarding a win. It closes the six stones,
+Focus interrupts any game without awarding a win. It closes all six games,
 drone training, the Jungle and Fungushead entrances, No Paint, the jukebox
-and the pool radio. It also pauses the trampoline and video, instruments,
-rides, pickups, painting, wings and bops. People can still move, swim,
-talk and watch. Reopening brings back the activities with a fresh turn.
+and the pool radio. Both Obby routes close. Focus also removes torches,
+wings, rides and pickups and pauses the trampoline, video, instruments,
+painting and bops. People can still move, swim, talk and watch. Reopening brings back the activities with a fresh turn.
 Use `rax/bin/cut.mjs` for live geometry edits independently of the mode.
 
 In an open bowl, guests can run, jump, bop and start the Whistlegraph obby in Origin.
@@ -73,7 +73,7 @@ clocks play without verified wins.
 | --- | --- |
 | `/~rocket-fight`, `/~raxette` | Duel winner |
 | `/~raxball` | Last player to touch the ball before the net |
-| `/~obby` | First to the summit |
+| `/~obby`, `/~sad-campfire` | First to the summit |
 | `/~flower` | Fighters credited by the game on a clear |
 | `/~flying-heads` | Both seats on a shared win |
 

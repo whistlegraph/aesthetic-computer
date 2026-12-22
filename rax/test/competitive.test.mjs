@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 
-// Run on the shipping bowl, including the tide and the actual six stones.
+// Run on the shipping bowl, including the tide and the actual game stones.
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { COMPETITIVE, STAGE, HZ, CFG, STAGE_HALF, roofBoxes, PROTOCOL, SCHEME_LEAD } = await import('../world.mjs');

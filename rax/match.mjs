@@ -1119,7 +1119,7 @@ export class Match {
       if (p.bike) { p.bike = false; delete p.monowheel; clearBikeTricks(p); }
       if (p.boat) { delete p.boat; p.swimming = true; }
       if (p.wings !== undefined) { delete p.wings; endWings(p); }
-      for (const key of ['bell','phones','loud','obbyRide','obbyGrip','punchL','punchR','kickTick','raxRadio','paxPull','tabFit'])
+      for (const key of ['bell','phones','loud','obbyRide','obbyGrip','fireHop','punchL','punchR','kickTick','raxRadio','paxPull','tabFit'])
         delete p[key];
       for (const key of ['skimId','skimCooldown','autoFire','trainingResult','flowerStowed','bopRest'])
         delete s[key];
@@ -1455,6 +1455,7 @@ export class Match {
     return true;
   }
   lightTorch(seat) {
+    if (this.focusedBowl) return;
     const p=this.seats[seat]?.player, held=this.held(seat);
     if (!p?.alive || held?.kind==='torch') return;
     const id='obby-torch-'+this.tick;
@@ -1467,7 +1468,7 @@ export class Match {
     this.emit('pickup',{seat,item:id});
   }
   takeTorch(seat) {
-    if (this.trialGuest(seat) || this.held(seat)) return false;
+    if (this.focusedBowl || this.trialGuest(seat) || this.held(seat)) return false;
     const p=this.seats[seat]?.player, it=torchPrize(this.items.values(),p);
     if (!it || this.tick<(it.cool[seat] || 0)) return false;
     Object.assign(it,this.hand(p),{holder:seat,lyingSince:0,spin:0,thrownBy:-1,vx:0,vy:0,vz:0});

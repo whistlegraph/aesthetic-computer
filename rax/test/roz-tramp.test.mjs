@@ -51,11 +51,26 @@ test('only the pinned live mat sizes ask for their own GPU kernel', async () => 
     cpu.textures.tick(1);
     assert.deepEqual(cpu.log, [['cpu', 0]]);
   }
-  for (const name of ['$roz', '$roz:64', '$roz:still:128', '$berz:still:128', '$bop:256', '$pie:128']) {
+  for (const name of ['$roz', '$roz:64', '$bop:256', '$pie:128']) {
     const { open, textures, log } = rig();
     await open(keyOf(name));
     textures.tick(1);
     assert.deepEqual(log, [['cpu', 0]]);
+  }
+});
+
+test('the reduced motion mat uploads only the final still, including after a change', async () => {
+  for (const code of Object.keys(TRAMP_SOURCES)) {
+    const { open, textures, log } = rig();
+    const key = keyOf(trampTexture(code, true));
+    await open(key);
+    for (let i=0; i<60; i++) {
+      textures.resolve(key);
+      textures.tick(i*50);
+    }
+    assert.ok(textures.picture(key), code);
+    assert.deepEqual(log, [['cpu', 0]], code);
+    textures.destroy();
   }
 });
 
