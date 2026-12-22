@@ -362,3 +362,89 @@ test('a real kick at the idle deadline keeps play alive, then a quiet ball parks
   assert.deepEqual(game.panels.scores,[[0,3]]);
   assert.ok(m.pressStone('obby', 2, 1));
 });
+
+test('focused-bowl interrupts each game in place and rejects stale presses after reopening', () => {
+  for (const game of games) {
+    const m = court(), seat = games.indexOf(game);
+    assert.ok(m.pressStone(game, seat, m.bowlTurn),game);
+    if (game === 'saber' || game === 'rocket') {
+      place(m,0,game);
+      assert.ok(m.pressStone(game,0,m.bowlTurn));
+    }
+    const visit = m.seats[seat], {x,z} = visit.player, turn = m.bowlTurn;
+    m.setFocusedBowl(true);
+    assert.equal(m.bowlTurn,turn+1);
+    m.setFocusedBowl(true);
+    assert.equal(m.bowlTurn,turn+1);
+    assert.equal(m.seats[seat],visit);
+    assert.deepEqual([visit.player.x, visit.player.z],[x,z]);
+    assert.deepEqual(running(m),[]);
+    assert.equal(playingScheme(m),false);
+    const state = m.snapshot();
+    assert.equal(state.bowlMode,'focused-bowl');
+    assert.equal(state.bowlScheme,undefined);
+    assert.equal(state.trampoline,undefined);
+    assert.deepEqual(state.items,[]);
+    for (const other of games) {
+      place(m,seat,other);
+      assert.equal(m.pressStone(other,seat,m.bowlTurn),false);
+      assert.equal(m.pressStone(other,seat),false);
+    }
+    m.mayTrain = () => true;
+    assert.equal(m.startTraining(seat,{},'test'),false);
+    m.setStageScheme('flying-heads');
+    assert.equal(m.stageScheme,'practice');
+    place(m,seat,'soccer');
+    assert.equal(m.bowlBall.open(visit.player),false);
+    m.bowlBall.reset();
+    assert.equal(m.trampoline,null);
+    m.step();
+    assert.deepEqual(running(m),[]);
+    m.setFocusedBowl(false);
+    assert.equal(m.snapshot().bowlMode,undefined);
+    assert.ok(m.trampoline);
+    place(m,seat,game);
+    assert.equal(m.pressStone(game,seat,turn),false);
+    assert.equal(m.pressStone(game,seat,turn+1),false);
+    assert.ok(m.pressStone(game,seat,turn+2),game);
+  }
+});
+
+test('focus cancels queued activity inputs, rides, tools, wing rewards and future wave deliveries', async () => {
+  const {MovementInput} = await import('../movement-input.mjs');
+  const m = court(), s = m.seats[0], lane = new MovementInput();
+  const input = seq => ({seq, yaw:0, pitch:0, fwd:1, right:0, buttons:1, jumpPressed:true,
+    use:true, bike:true, kick:true, punch:1, chalk:{x:1,y:0,z:0}, stageScheme:'flying-heads'});
+  m.wristMode = 'pickup';
+  m.waveDeliveries = true;
+  m.soccer = true;
+  m.washAshore(5);
+  m.washWrist(1);
+  m.popWings();
+  m.bikes.push({id:'board',rider:0});
+  Object.assign(s.player,{bike:true,monowheel:{},bell:{n:2},wings:2});
+  m.input(0,[input(1)]);
+  lane.receive(m,0,1,[input(3)],true);
+  m.setFocusedBowl(true);
+  assert.equal(s.player.bike,false);
+  assert.equal(s.player.wings,undefined);
+  assert.equal(s.player.bell,undefined);
+  assert.equal(m.hasWrist(0),false);
+  assert.deepEqual(m.snapshot().items,[]);
+  m.washAshore(6);
+  m.washWrist(2);
+  m.setObjects([{id:'chalk',item:'chalk',x:0,z:0}]);
+  assert.equal(m.bikes.length,0);
+  assert.deepEqual(m.snapshot().items,[]);
+  lane.receive(m,0,1,[input(2)],true);
+  lane.receive(m,0,1,[input(5)],true);
+  m.setFocusedBowl(false);
+  lane.receive(m,0,1,[{...input(4),use:false,bike:false}],true);
+  m.input(0,[{...input(6),bowlTurn:0}]);
+  assert.deepEqual(s.queue.map(c=>c.seq),[1,2,3,4,5,6]);
+  for (const c of s.queue.filter(c=>c.seq!==4)) {
+    assert.equal(c.fwd,1);
+    assert.equal(c.buttons,1);
+    assert.ok(!c.use && !c.bike && !c.kick && !c.punch && !c.chalk && !c.stageScheme);
+  }
+});

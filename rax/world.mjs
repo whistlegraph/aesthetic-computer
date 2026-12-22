@@ -74,9 +74,10 @@ export const HOME_ROOM = 'origin';
 export const PLAZA = 'lobby', PLAZA_WORD = 'plaza';
 // Home's circular stage. The gun rack on the south side faces the floor.
 export const STAGE = HOME_ROOM;
-// A separate court with Origin's geometry and clock. It has no neighbours.
+// Older competitive addresses and clients enter the same bowl as everyone else.
 export const COMPETITIVE = 'competitive';
 export const isBowl = room => room === STAGE || room === COMPETITIVE;
+export const FOCUSED_BOWL = 'focused-bowl';
 export const STAGE_SPEAKER = Object.freeze({ x: STAGE_RADIO.x - .26, y: STAGE_RADIO.faceY, z: STAGE_RADIO.z + .285 });
 export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: STAGE_RADIO.faceY, z: STAGE_RADIO.z - .325, yaw: STAGE_RADIO.yaw, pitch: 0, w: .38, h: .463, cols: 64, rows: 78 });
 // ✨ In the one room everyone builds, and what is built is a conjuring: it
@@ -84,7 +85,7 @@ export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: STAGE_RADI
 export const CONJURE_MS = 60_000;
 export const worldPlace = (id) => id === BASEMENT || id === 'lobby' || id === 'roof' || id === 'east' || /^(floor-|pod-)/.test(id || '') || /^[ew]\d{1,4}[ns]\d{1,4}$/.test(id || '') || (!!cubeOf(id) && !partitionKey(id)); // (🧊 a cube of the lattice, lattice.mjs: until cubes are rooms of their own, every one is home; 🧩 but for the ones that are, partitions.mjs)
 // (🧩 a partition is asked for by its cube or by any of its words, and is its own room: partitions.mjs)
-export const placeFor = (room, one = ONE_ROOM) => (inactiveRegion(room) ? HOME_ROOM : room === PLAZA_WORD ? PLAZA : partitionKey(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
+export const placeFor = (room, one = ONE_ROOM) => (room === COMPETITIVE || room === FOCUSED_BOWL || inactiveRegion(room) ? HOME_ROOM : room === PLAZA_WORD ? PLAZA : partitionKey(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
 // 🏙️ Where each host stands, for the line beside the ping: home (lith) is in
 // Santa Clara, the satellite in New Jersey. A host not listed shows its name.
 // (Said as the state it is in, two letters, beside the ping. They were 'santa clara' and 'new jersey' until 2026-11-28.)

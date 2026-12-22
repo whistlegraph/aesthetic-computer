@@ -229,6 +229,10 @@ export class ScoreStore {
   // Once a tick for a room: what each seat has gained since it was last read is its member's.
   // A seat is a new object each time someone sits (match.mjs join), so a count is never taken twice.
   // Once a second, everyone with a screen on the room is seen, seated or looking on from a drone.
+  baseline(room) {
+    for (const s of room.match.seats) if (s)
+      this.seats.set(s, [s.kills || 0, s.deaths || 0, s.earnedBops || 0]);
+  }
   tally(room, at = this.now()) {
     if (room.match.competitive) return;
     for (const [seat, s] of room.match.seats.entries()) {

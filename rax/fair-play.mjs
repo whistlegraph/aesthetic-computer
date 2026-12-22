@@ -45,12 +45,13 @@ function outcome(m, game) {
 }
 
 export class FairPlay {
-  constructor(room, scores, { official = false, review } = {}) {
+  constructor(room, scores, { official = false, review, protect } = {}) {
     this.room = room;
     this.live = this.last = null;
     this.scores = scores;
     this.official = official;
     this.review = review;
+    this.protect = protect;
     room.match.onStone = game => this.start(game);
   }
   pause() {
@@ -75,8 +76,12 @@ export class FairPlay {
     });
     const eligible = this.official && !this.room.guests && roster.length === 2 &&
       roster.every(r => r.account) && roster[0].account !== roster[1].account;
-    this.live = { roster, id: randomUUID(), game, eligible, start: m.tick };
     this.last = null;
+    // In the shared bowl a crowd can still play together. Never rank a
+    // partial roster or upgrade an ongoing friendly game when someone joins.
+    if (this.protect && (!eligible || m.count !== roster.length || this.room.production)) return;
+    this.live = { roster, id: randomUUID(), game, eligible, start: m.tick };
+    this.protect?.(true);
     // Commands still on any lane from the approach may steer, but may
     // never fire, strike or kick in the new game.
     m.bowlTurn++;
@@ -127,6 +132,7 @@ export class FairPlay {
     }
     if (r.eligible) this.review?.end(r, result);
     this.last = result;
+    this.protect?.(false);
   }
   get status() {
     const r = this.live;
@@ -134,6 +140,8 @@ export class FairPlay {
       status:r.eligible ? 'live' : 'practice', review:r.eligible && !!this.review };
     if (this.last && this.room.match.tick - this.last.end < HZ*15)
       return {...this.last, review:this.review?.clip?.id === this.last.id};
+    if (this.protect && Object.hasOwn(games, this.room.match.bowlScheme))
+      return {rules:RULES, game:this.room.match.bowlScheme, status:'practice'};
     return { rules:RULES, status:'waiting', official:this.official && !this.room.guests,
       review:this.official && !!this.review };
   }

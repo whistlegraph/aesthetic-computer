@@ -289,12 +289,34 @@ for (const both of [true,false]) test('Raxette after a server update with '+(bot
   }
 });
 
+test('a verified Rocket Fight in Origin cannot restart as an unowned public round', async t => {
+  const {room,enter,restart,step,active} = await stage(t);
+  await enter('alpha');
+  await enter('bravo');
+  const m = room().match;
+  for (const i of [0,1]) {
+    Object.assign(m.seats[i].player,{...rackApproach(i,'rocket'),y:CFG.eyeHeight,onGround:true,skyEntry:false});
+    assert.ok(m.pressStone('rocket',i,0));
+  }
+  assert.equal(room().fairPlay.status.status,'live');
+  await restart();
+  await enter('alpha');
+  await enter('bravo');
+  await step();
+  assert.ok(!room().handoff);
+  assert.equal(room().match.bowlScheme,null);
+  assert.equal(room().fairPlay.live,null);
+  assert.ok(!room().match.rockets.length);
+  assert.equal(await active(),false);
+});
+
 for (const [title,solo,resume] of [
   ['keeps solo practice and cooldown',true,true],
   ['keeps the duel and cooldown',false,true],
   ['expires with the missing fighter',false,false],
 ]) test('a rocket in flight '+title, async t => {
-  const {room,enter,restart,step,active} = await stage(t);
+  // Unverified practice can be resumed. A ranked duel ends at restart.
+  const {room,enter,restart,step,active} = await stage(t, true);
   await enter('alpha');
   if (!solo) await enter('bravo');
   const m = room().match;

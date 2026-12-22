@@ -21,7 +21,7 @@ import { cabinetAt, cabinetFor, driftCabinets } from './rail-bank.mjs';
 import { railRoom } from './rail-room.mjs';
 import { driftRoom } from './drift-room.mjs';
 import { noPaintRoom } from './no-paint-room.mjs';
-import { DRONE_RESPAWN_MS, skyEntry, BARE_STAGE, PLAIN_ROOF, COMPETITIVE, isBowl } from './world.mjs';
+import { DRONE_RESPAWN_MS, skyEntry, BARE_STAGE, PLAIN_ROOF, COMPETITIVE, isBowl, FOCUSED_BOWL } from './world.mjs';
 import { FairPlay, games, signedPlayer } from './fair-play.mjs';
 import { courtView, spectatorsPaused } from './competitive-view.mjs';
 import { CourtReview } from './court-review.mjs';
@@ -294,6 +294,7 @@ export function createRaxServer({
   // and sockets are taken as if they had asked there.
   alias = '',
   stateDir,
+  defaultBowlMode = process.env.RAX_BOWL_MODE || 'open',
   builderToken = process.env.RAX_BUILDER_TOKEN,
   verifyIdentity = verifyAccount,
   sayFetch = (...args) => fetch(...args),
@@ -817,6 +818,7 @@ export function createRaxServer({
     const room = rooms.get(STAGE);
     if (!room || room.match.stageScheme !== 'practice' || !room.match.walls.some(wall => wall.slab && wall.round)) throw Error('Enter the Origin practice bowl first');
     if (!stateDir) throw Error('Configure a state directory to archive episodes');
+    if (room.match.focusedBowl || room.match.competitive) throw Error('The bowl is unavailable for a performance');
     if (room.production) throw Error('An episode is already filming');
     const take = randomUUID();
     room.production = originEpisode(take, room.match.tick + 1);
@@ -837,7 +839,46 @@ export function createRaxServer({
       .then((r) => { diagnostics.setRevision(r.trim()); stallRevision = r.trim().slice(0, 10); }).catch(() => {})]);
   // The pool and rooftop remember separate stations, including an explicit Off.
   const stationKey = BARE_STAGE ? 'poolStation' : 'towerStation';
-  const savedStation = () => store.data[stationKey] ?? (BARE_STAGE ? 'off' : 'ac');
+  const bowlMode = () => store.data.bowlMode === FOCUSED_BOWL ? FOCUSED_BOWL : 'open';
+  const savedStation = () => bowlMode() === FOCUSED_BOWL ? 'off' : store.data[stationKey] ?? (BARE_STAGE ? 'off' : 'ac');
+
+  // Change only Origin. Empty rooms are re-created on demand, so store the
+  // selection before applying it to any current players and spectators.
+  function clearBowlRound() {
+    handoff.saved.delete(STAGE);
+    const flight = flights.get(STAGE);
+    if (flight?.chalk) flights.set(STAGE, {chalk:flight.chalk});
+    else flights.delete(STAGE);
+  }
+  async function setBowlMode(mode) {
+    await store.transact(data => { data.bowlMode = mode; });
+    const focused = mode === FOCUSED_BOWL;
+    if (focused) clearBowlRound();
+    const room = rooms.get(STAGE);
+    if (!room || room.match.focusedBowl === focused) return;
+    if (focused) room.fairPlay?.finish([], 'interrupted');
+    else if (room.fairPlay) room.fairPlay.last = null;
+    room.match.setFocusedBowl(focused);
+    if (focused) {
+      delete room.trickWatch;
+      room.production = null;
+      for (const m of room.sessions.values()) {
+        leaveBowlScreens(m.ws);
+        delete m.screenFocus;
+        if (['nopaint','jukebox'].includes(m.guestView?.mode)) delete m.guestView;
+      }
+      if (room.handoff) {
+        delete room.handoff;
+        for (const ws of room.clients.keys()) send(ws, {type:'scheme-ready'});
+      }
+      delete room.admitWaiting;
+      room.assign();
+    }
+    for (const ws of room.clients.keys()) {
+      send(ws, {type:'tower-station', towerStation:savedStation()});
+      sendSnapshot(ws, room);
+    }
+  }
   // 📋 Who came before the scores were kept, once: the handles the geography holds and everyone the walks still index.
   void loaded.then(() => {
     // Rescue Pops still worn in a game saved by the seat-only shop.
@@ -871,6 +912,8 @@ export function createRaxServer({
   store.standing = { [GROUND]: [['roz', 7.2, 4.6, 90], ['bop', -7.2, 4.6, 270], ['berz', 4.9, 7.7, 0]]
     .map(([code, x, z, yaw]) => ({ id: `lobby-${code}`, owner: null, code, x, z, yaw, at: 0 })) };
   const ready = loaded.then(async () => {
+    if (store.data.bowlMode == null && defaultBowlMode === FOCUSED_BOWL) store.data.bowlMode = FOCUSED_BOWL;
+    if (bowlMode() === FOCUSED_BOWL) clearBowlRound();
     if (!satellite) await loadModules();
     const pods = Object.values(geography.geography.pods);
     if (!pods.length) return;
@@ -942,7 +985,7 @@ export function createRaxServer({
   // keeps of it: its solids and the sides that lead on.
   const sendPark = (ws, key) => {
     send(ws, { type: 'park', ...parkData(key) });
-    if (key === COMPETITIVE) return;
+    if (rooms.get(key)?.match.competitive) return;
     rooms.get(key)?.match.setWalls(solidsFor(key)); // the elevator and the lobby are solid, and a planet hung overhead
     if (rooms.has(key)) rooms.get(key).match.open = aloft(key) ? towerSides : Object.keys(neighboursOf(key) || {});
   };
@@ -1525,6 +1568,21 @@ export function createRaxServer({
         .end(JSON.stringify({ handle, accountId, colors, room: to, position, at, until, ride, heldObject }));
       return;
     }
+    // Use the same keeper credentials and native-only writes as /cut.
+    if (path === '/raxbowl/mode' && (req.method === 'GET' || req.method === 'POST')) {
+      const say = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
+      await ready;
+      if (req.method === 'POST') {
+        const token = /^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1];
+        const account = !req.headers.origin && token ? await verifyOnce(token).catch(() => null) : null;
+        if (!keeper || handleOf(account)?.toLowerCase() !== keeper) return say(403, {error:'Only the keeper can change Raxbowl'});
+        const mode = (await jsonBody(req))?.mode;
+        if (mode !== FOCUSED_BOWL && mode !== 'open') return say(400, {error:'Choose focused-bowl or open'});
+        try { await setBowlMode(mode); }
+        catch { return say(503, {error:'Could not change Raxbowl'}); }
+      }
+      return say(200, {room:STAGE, mode:bowlMode()});
+    }
     // ✂️ The keeper's agent cuts a box out of a room while it runs, or puts one back (cuts.mjs, bin/cut.mjs). The keeper's AC token is the key; a page is refused (it could hold its person's token), as on the agent lane.
     if (path === '/cut' && (req.method === 'POST' || req.method === 'GET')) {
       const say = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
@@ -1651,7 +1709,7 @@ export function createRaxServer({
       const awake = [];
       for (const [room, r] of rooms)
         for (const m of r.sessions.values()) {
-          if (room === COMPETITIVE) continue;
+          if (r.match.competitive) continue;
           const p = m.handle && r.match.seats[m.seat]?.player;
           if (p) awake.push({ handle: m.handle.toLowerCase(), room, x: Math.round(p.x * 100) / 100, z: Math.round(p.z * 100) / 100 });
         }
@@ -1697,10 +1755,11 @@ export function createRaxServer({
     }
     if ((path === '/map' || path === '/people') && req.method === 'GET') {
       await ready;
-      const seated = [], watching = [], match = rooms.get(STAGE)?.match || null, names = new Map(); // (🏙️ the stage's match and its seats' handles: map.mjs stageNow)
+      const origin = rooms.get(STAGE);
+      const seated = [], watching = [], match = origin?.match.competitive ? null : origin?.match || null, names = new Map(); // (🏙️ the stage's match and its seats' handles: map.mjs stageNow)
       for (const [room, r] of rooms)
         for (const m of r.sessions.values()) {
-          if (room === COMPETITIVE) continue;
+          if (r.match.competitive) continue;
           if (room === STAGE && m.handle && m.seat >= 0) names.set(m.seat, m.handle);
           const p = m.handle && r.match.seats[m.seat]?.player;
           if (p) seated.push({ handle: m.handle, room, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
@@ -1713,7 +1772,7 @@ export function createRaxServer({
           .map((m, i, all) => ({ drone: m.droneName, handle: m.handle, room: m.room.key, where: m.ff1Where || null, country: m.country || null, sameNetworkAs: all.filter((o) => o !== m && o.ip && o.ip === m.ip).map((o) => o.droneName) })) // (🔎 which screens share a network, never the address);
         const body = await pages.map(({peopleNow}) => JSON.stringify({
           ...peopleNow({ geography: geography.geography, tower: tower.tower, seated, watching, ball: ball.ball, match, names }),
-          ...(url.searchParams.get('actions') === '1' && {actions:stageActions.read(rooms.get(STAGE))}),
+          ...(!origin?.match.competitive && url.searchParams.get('actions') === '1' && {actions:stageActions.read(origin)}),
           ff1Sessions,
         }));
         return sendPage(res, body, 'application/json', true);
@@ -2298,6 +2357,11 @@ export function createRaxServer({
 // Players plus as many watchers again.
 const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
 const bowlCommands = new Map(Object.keys(games).map(game=>[game+'-open',game]));
+const bowlActions = new Set([
+  ...bowlCommands.keys(), 'wings-take','jungle-open','jungle-return','drone-training',
+  'no-paint-press','tower-station','piano-voice','screen-focus',
+  'drift-watch','drift-drive','rail-watch','rail-start','rail-pulse','oskie-watch','oskie-frame',
+]);
 // The court has no travelling, building, cameras or pilot controls.
 const courtMessages = new Set([
   'identity','account','account-none','handle-check','pair','seat-active','ping','reticle',
@@ -2470,10 +2534,10 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
     if (ws.readyState !== WebSocket.OPEN) return;
     const joinBegan = performance.now(); // ⏳ (everything from here to the socket's listener below runs in one piece)
     // (🏠 one room: whatever place in the world was asked for, it is the one room.)
-    const roomId = placeFor(url.searchParams.get('room') || (oneRoom ? HOME_ROOM : 'lobby'), oneRoom);
+    const requested = url.searchParams.get('room') || (oneRoom ? HOME_ROOM : 'lobby');
+    const roomId = placeFor(requested, oneRoom);
     if (
       !/^[a-z0-9-]{1,32}$/.test(roomId) ||
-      (roomId === COMPETITIVE && (!BARE_STAGE || !PLAIN_ROOF)) ||
       !PROTOCOLS.includes(url.searchParams.get('protocol'))
     ) {
       ws.close(1008, 'Invalid room or build');
@@ -2496,8 +2560,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
     const openRoom = (key) => {
       if (rooms.has(key)) return rooms.get(key);
       if (rooms.size >= 96) return null;
-      const competitive = key === COMPETITIVE;
-      rooms.set(key, new Room(send, { guests, connections, ownsPop:competitive ? null : ownsPop, competitive }));
+      rooms.set(key, new Room(send, { guests, connections, ownsPop }));
       const opened = rooms.get(key);
       opened.key = key;
       opened.match.handleNeeded = seat => {
@@ -2518,7 +2581,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         return opened.parked.get(person)?.seat ?? [...opened.sessions.values()].find(r=>r.seat>=0 && opened.person(r)===person)?.seat;
       };
       opened.trainerSeat = bodySeatFor;
-      if (!competitive) opened.match.flowerBook = seat => flowerBook([...opened.sessions.values()].find(m=>m.ready && m.seat===seat));
+      opened.match.flowerBook = seat => flowerBook([...opened.sessions.values()].find(m=>m.ready && m.seat===seat));
       opened.match.mayTrain = (seat, pilotEye) => [...opened.sessions.values()].some(m =>
         m.ready && m.signedIn && (pilotEye ? m.eye === pilotEye && bodySeatFor(m) === seat : m.seat === seat));
       opened.match.trainingDenied = seat => {
@@ -2570,36 +2633,51 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
           opened.match.stageScheme === 'practice' && opened.bowlBall.playerBop(attacker, target);
         opened.callPlay = ballCommentary(ballVoice, HZ);
         opened.match.soccer = true;
-        if (competitive) {
-          opened.fairPlay = new FairPlay(opened, scores, { official:!debugClock && !satellite, review });
-          opened.match.wristMode = 'off';
-          store.courtGear = [];
-          // Shared models are public. Their positions in a hand belong
-          // only in the projected snapshot, including on rejoin.
-          opened.match.onBowlGuns = guns => {
-            store.courtGear = guns.map(o => ({...o, x:0, z:0}));
-            builders.broadcast(key);
-          };
-        } else {
-          store.bowlGuns = [];
-          opened.match.onBowlGuns = guns => {
-            store.bowlGuns = guns;
+        const m = opened.match;
+        const mode = process.env.RAX_BOWL_WRIST;
+        const wrist = mode === 'attached' || mode === 'off' ? mode : 'pickup';
+        m.wristMode = wrist;
+        store.bowlGuns = [];
+        store.waveItems = [];
+        delete store.courtGear;
+        m.onBowlGuns = guns => {
+          // Only a projected snapshot may place a gun in a player's hand.
+          store.bowlGuns = guns.map(o => ({...o, x:0, z:0}));
+          if (m.competitive) store.courtGear = store.bowlGuns;
+          builders.broadcast(STAGE);
+        };
+        m.onWaveItems = items => {
+          store.waveItems = items;
+          builders.broadcast(STAGE);
+        };
+        // The public bowl keeps its full capacity between games. Protect a
+        // verified round in place, then admit everyone who arrived during it.
+        opened.fairPlay = new FairPlay(opened, scores, {
+          official:!guests && !debugClock && !satellite, review,
+          protect(on) {
+            m.competitive = on;
+            m.wristMode = on ? 'off' : wrist;
+            if (on) {
+              store.courtGear = m.headsRound
+                ? rackFor(STAGE, HATCH_HOMES.map((_, i) => i), HATCH_HOMES) : store.bowlGuns;
+              for (const ws of opened.clients.keys()) leaveBowlScreens(ws);
+            } else {
+              delete store.courtGear;
+              // Ranked results have their own ledger. Keep their final
+              // knockouts out of public kill and death totals.
+              m.deaths.length = 0;
+              scores.baseline(opened);
+              opened.admitWaiting = true;
+            }
             builders.broadcast(STAGE);
-          };
-          store.waveItems = [];
-          opened.match.onWaveItems = items => {
-            store.waveItems = items;
-            builders.broadcast(STAGE);
-          };
-          const mode = process.env.RAX_BOWL_WRIST;
-          opened.match.wristMode = mode === 'attached' || mode === 'off' ? mode : 'pickup';
-        }
+          },
+        });
         opened.match.setObjects(store.objects(key));
       }
       if (isBowl(key)) {
         opened.match.refreshWaveWalls = () => opened.match.setWalls(solidsFor(key));
         opened.match.stageChanged = heldSlots => {
-          if (competitive) {
+          if (opened.match.competitive) {
             store.courtGear = opened.match.headsRound
               ? rackFor(STAGE, HATCH_HOMES.map((_, i) => i), HATCH_HOMES) : [];
             builders.broadcast(key);
@@ -2608,7 +2686,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         };
         opened.match.setStageScheme(!BARE_STAGE && flights.get(key)?.stageScheme === 'tower-trampoline' ? 'tower-trampoline' : 'practice'); // (🪨 the bare roof has no mat to stand on)
       }
-      if (!competitive && flights.has(key)) {
+      if (flights.has(key)) {
         rooms.get(key).match.setObjects(store.objects(key));
         rooms.get(key).match.resume(flights.get(key));
         flights.delete(key);
@@ -2622,7 +2700,8 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       if (key === DIVE_ROOM) rooms.get(key).match.spawnAt = diveSpawn; // 🤿 (on the ledge, facing over the edge)
       if (key === FUNGUS_ROOM) { rooms.get(key).match.spawnAt = fungusSpawn; rooms.get(key).match.startMission({ ...DRAWN_MISSION, ...FUNGUS_ARRIVALS }); } // ✏️ (by the south wall, and the drawn cast comes from the north once a gun is taken up)
       if (isArena(key)) rooms.get(key).match.setArena(LEDGES);
-      if (!competitive) handoff.open(opened);
+      if (key === STAGE && bowlMode() === FOCUSED_BOWL) opened.match.setFocusedBowl(true);
+      else handoff.open(opened);
       return rooms.get(key);
     };
     let room = openRoom(key);
@@ -2657,10 +2736,10 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
     // room ahead of the step and says who they are, and is seated only when
     // they hand in the passage (an `arrive` message). So the step over the
     // line costs a word each way, not a new connection.
-    let waiting = key !== COMPETITIVE && url.searchParams.get('wait') === '1';
+    let waiting = !room.match.competitive && url.searchParams.get('wait') === '1';
     // 🧵 stay=1: this page keeps its one socket from room to room (relocate).
     const stays = url.searchParams.get('stay') === '1';
-    let passageAsked = key !== COMPETITIVE && url.searchParams.get('passage');
+    let passageAsked = !room.match.competitive && url.searchParams.get('passage');
     const dropIn = key === STAGE && BARE_STAGE && !watching && !waiting && !passageAsked &&
       url.searchParams.get('entry') === 'sky';
     const canTrial = () => guestPlay && !guests && !watching && !waiting && stays &&
@@ -2676,7 +2755,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
     if (room.bowlBall) room.ballJoin = true;
     member.country = ws.country || null;
     // 🚁 drone=1: this screen looks on by choice (it left as a drone and comes back as one). It is given no body until it asks (`take-body`), even when it is the handle's only screen.
-    member.drone = key !== COMPETITIVE && url.searchParams.get('drone') === '1';
+    member.drone = !room.match.competitive && url.searchParams.get('drone') === '1';
     // Nobody with a handle is here: say what the seat waits for, so the
     // page can ask for it (an account, or a handle on the account).
     const gate = () => {
@@ -2708,7 +2787,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       const at = key, here = room;
       // Court furniture only changes when the simulation issues or
       // returns items. A spectator joining must never rebuild live cover.
-      if (at === COMPETITIVE && here.match.slab) return;
+      if (here.match.competitive && here.match.slab) return;
       here.match.setObjects(at === GIB_ROOM ? [] : store.objects(at));
       here.match.setWalls(solidsFor(at));
       // An old build in the way of the car or the entrance is stood aside.
@@ -2726,7 +2805,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
     // Restore only after proving the same account or guest identity. A
     // passage and a body already here take priority over a saved position.
     const resumeBody = () => {
-      if (key === COMPETITIVE || resumed || watching || waiting || arrived || passageAsked) return;
+      if (room.match.competitive || resumed || watching || waiting || arrived || passageAsked) return;
       if (handoff.claim(member)) { positions.forget(member); resumed = true; return; }
       // A full room might give this player a seat later. A guest can
       // already have one by the time their identity is confirmed.
@@ -2740,7 +2819,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
     // they left: it seats them where it leads as soon as the page says whose
     // it is, with the handle they wore, and the account is checked after.
     const arrive = () => {
-      if (key === COMPETITIVE || arrived || watching || waiting) return;
+      if (room.match.competitive || arrived || watching || waiting) return;
       const receipt = passageAsked, pass = passages.get(receipt);
       // 🌐 A passage from another host: fetched from it once (its name is in the receipt), then this runs again.
       if (!pass && receipt && receipt.includes('|') && !member.passageFetch) {
@@ -2832,10 +2911,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
     };
 
     const letGo = () => {
-      garden.leave(ws);
-      arcade.leave(ws);
-      drift.leave(ws);
-      paintWall.leave(ws);
+      leaveBowlScreens(ws);
       notepat.leave(ws);
       for (const [finger, {id, actor}] of pressing) {
         const word = JSON.stringify({ type: 'panel', id, seat: member.seat, actor, finger, name: 'lift', x: -1, y: -1 });
@@ -2851,7 +2927,8 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
     // the `travel` on the same wire, in order. → whether it was done (a page
     // that does not stay, or a room with no place left, takes a passage).
     const relocate = (destination, position, { ride = null, told = {}, visit = null } = {}) => {
-      if (key === COMPETITIVE || destination === COMPETITIVE) return false;
+      if (destination === COMPETITIVE) destination = STAGE;
+      if (room.match.competitive || rooms.get(destination)?.match.competitive) return false;
       if (member.trial && !trialPlace(destination)) return false;
       if (!stays || destination === key || keptAt(destination)) return false; // (a room kept elsewhere: a passage, not a move)
       const next = openRoom(destination);
@@ -3027,7 +3104,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       void tower.change((t) => t.arrive(handle, account.sub)).then(() => {
         sendHome(ws, handle);
         sendTower(ws, key, member);
-        if (key === COMPETITIVE || paired || takeover || arrived || waiting || resumed) return;
+        if (room.match.competitive || paired || takeover || arrived || waiting || resumed) return;
         // 🌍 One persistent world: say where this handle last stood, so a
         // visit that has not gone anywhere yet picks up there. A first
         // visit starts on the plaza, at the foot of the tower.
@@ -3061,7 +3138,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       room.assign(member.handle);
       const rest = geography.geography.whereabouts(handle),
         body = room.match.seats[member.seat]?.player;
-      if (key !== COMPETITIVE && !resumed && !arrived && !takeover && !parked && body && !body.skyEntry && rest?.room === key) {
+      if (!room.match.competitive && !resumed && !arrived && !takeover && !parked && body && !body.skyEntry && rest?.room === key) {
         const edge = BLOCK / 2 - 0.4; // inside the walls
         body.x = Math.max(-edge, Math.min(edge, rest.x));
         body.z = Math.max(-edge, Math.min(edge, rest.z));
@@ -3227,7 +3304,10 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         return;
       }
       if (fast === 'race' && data?.type !== 'input') return;
-      if (key === COMPETITIVE && !courtMessages.has(data?.type)) return;
+      if (key === STAGE && (requested === COMPETITIVE || requested === FOCUSED_BOWL) && data?.in === requested) data.in = STAGE;
+      if (room.match.competitive && !courtMessages.has(data?.type)) return;
+      if (room.match.focusedBowl && (bowlActions.has(data?.type) ||
+          (data?.type === 'guest-view' && ['nopaint','jukebox'].includes(data.mode)))) return;
       if (!fast && data?.type === 'handle-check') {
         // The Prompt just closed. Re-read only this connection's verified
         // account, even if the five-minute cache still has an empty handle.
@@ -3356,7 +3436,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         return;
       }
       if (bowlCommands.has(data?.type) || data?.type === 'wings-take' || data?.type === 'torch-take') {
-        if (key === COMPETITIVE && (data.in !== key || data.epoch !== ws.movementEpoch ||
+        if (room.fairPlay?.official && !member.trial && (data.in !== key || data.epoch !== ws.movementEpoch ||
             data.bowlTurn !== room.match.bowlTurn)) return;
         if (!room.handoff && member.ready && member.seat >= 0 && room.clients.get(ws) === member.seat &&
             room.match.stageScheme === 'practice' && (data.epoch === undefined || data.epoch === ws.movementEpoch)) {
@@ -3405,8 +3485,8 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         }
         return;
       }
-      if (data?.type === 'input' && (data.epoch !== undefined || key === COMPETITIVE) && data.epoch !== ws.movementEpoch) return;
-      if (data?.type === 'input' && key === COMPETITIVE &&
+      if (data?.type === 'input' && (data.epoch !== undefined || room.match.competitive) && data.epoch !== ws.movementEpoch) return;
+      if (data?.type === 'input' && room.match.competitive &&
           (data.in !== key || !member.ready || room.clients.get(ws) !== member.seat)) return;
       // 🎮 A pad touched, as it names itself: kept with the visit (walks.mjs).
       if (data?.type === 'reticle') {
@@ -3759,7 +3839,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         if (now - (member.courtAt ?? -Infinity) < 750) return;
         member.courtAt = now;
         const reply = text => send(ws, {type:'court-reply', text});
-        if (!room.fairPlay || data.in !== key) return reply('Join rax competitive to use this command');
+        if (!room.fairPlay || data.in !== key) return reply('Enter the bowl to use this command');
         if (data.type === 'court-report') {
           if (!review) return reply('Private review unavailable on this server');
           const saved = review.report(member, data.id);
@@ -4355,7 +4435,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       clearInterval(heartbeat);
       // 🗺️ The avatar rests where it stood (rooms outside the lattice are refused).
       const body = member.handle && room.match.seats[member.seat]?.player;
-      if (key !== COMPETITIVE && body && !passing)
+      if (!room.match.competitive && body && !passing)
         void geography
           .change((g) => g.rest(member.handle, { room: key, x: body.x, z: body.z, yaw: body.yaw }))
           .catch(() => {});
@@ -4424,6 +4504,12 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
   const garden = oskieRelay(sendText);
   const arcade = railRoom(scores,sendText);
   const drift = driftRoom(sendText);
+  function leaveBowlScreens(ws) {
+    garden.leave(ws);
+    arcade.leave(ws);
+    drift.leave(ws);
+    paintWall.leave(ws);
+  }
   const ballFile = stateDir && resolve(stateDir, 'ball.json');
   let ballSaved = Promise.resolve(), ballRolling = false, ballKeptAt = 0, ballLinkTick = 0;
   const keepBall = () => {
@@ -4487,7 +4573,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
       const visible = [];
       let kicked = false, rolling = false, settled = false;
       if (room.bowlBall) {
-        const active = room.match.stageScheme === 'practice';
+        const active = !room.match.focusedBowl && room.match.stageScheme === 'practice';
         rolling = active && !room.handoff && room.bowlBall.step();
         settled = room.ballMoving && !rolling;
         const changed = rolling || settled || room.ballJoin || active !== seeingBalls.has(room);
@@ -4593,7 +4679,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
     if (++beyondTick % 4 || (!rooms.size && !links.size)) return;
     const r = (n) => Math.round(n * 100) / 100, stood = [], fresh = Date.now() - 4000;
     for (const [key, room] of rooms) {
-      if (key === COMPETITIVE) continue;
+      if (room.match.competitive) continue;
       const centre = latticeCentre(key, HOME_ROOM), at = cellOf(key);
       const people = [], eyes = [];
       // 🚁 Whoever looks on is a small drone where their eye is (heard of in the last four seconds).
@@ -4810,11 +4896,15 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         if ((wasRun && !room.match.wave && room.match.openingWaveAt === null) ||
             (wasFinished && room.match.phase === 'countdown')) roundResetAt = Date.now();
         if (horde && room.match.zombieKills.length) for (const id of room.match.zombieKills.splice(0)) horde.kill(id);
-        if (room.fairPlay) room.fairPlay.step();
-        else {
+        room.fairPlay?.step();
+        if (room.admitWaiting) {
+          delete room.admitWaiting;
+          room.assign();
+        }
+        if (!room.match.competitive) {
           walks.tick(key, room);
           scores.tally(room);
-          callTricks(room);
+          if (!room.match.focusedBowl) callTricks(room);
         }
         if (!oneRoom && (key === GROUND || key === BASEMENT)) for (const m of room.sessions.values()) m.crossStairs?.();
         if (aloft(key)) for (const m of room.sessions.values()) m.crossWindow?.();
@@ -4830,6 +4920,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
         }
         const sendAt = performance.now();
         const full = room.match.snapshot();
+        if (room.fairPlay) full.court = room.fairPlay.status;
         // Cache the projected state and every derived representation by
         // audience. Open rooms still encode one copy for everyone.
         const shared = {state:full};
@@ -4856,7 +4947,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
               const fix = JSON.stringify({ epoch: ws.movementEpoch, tick, phase,
                 players: players.map((p, i) => i === seat || p?.trampoline ? p : null),
                 acks, bikes, trampoline, stageScheme,
-                bowlScheme: state.bowlScheme, bowlTurn: state.bowlTurn,
+                bowlScheme: state.bowlScheme, bowlTurn: state.bowlTurn, bowlMode: state.bowlMode,
                 ...(rescue && { room: key, bodies: bodyRowsFor(frame.rows ??= bodyRows(state), seat, players[seat]) }) });
               if (rescue) backup.send(fix);
               else lane.send(fix);
@@ -5090,6 +5181,7 @@ if (
 ) {
   const app = createRaxServer({
     stateDir: stateHome(),
+    defaultBowlMode: process.env.RAX_BOWL_MODE || FOCUSED_BOWL,
     debugClock: process.env.RAX_DEBUG_CLOCK === '1',
     // On its own (a laptop, a private server) there is no AC session to
     // sign in with: anyone is seated unless RAX_GUESTS=0.

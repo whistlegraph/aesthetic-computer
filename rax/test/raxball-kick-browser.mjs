@@ -83,7 +83,7 @@ try {
   const observer = (competitive || process.env.RAX_TEST_OBSERVER==='1') && await join('watcher');
   const tabs = observer ? [page,observer] : [page];
   const seat = await page.evaluate(()=>raxDebug().seat);
-  const {match,clients,bowlBall:game} = app.rooms.get(room);
+  const {match,clients,bowlBall:game} = app.rooms.get(STAGE);
   if (!competitive) match.now = () => Date.UTC(2026,11,13);
   if (observer) {
     const other = await observer.evaluate(()=>raxDebug().seat);

@@ -58,7 +58,7 @@ import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDro
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
-  HZ, DRONE_RESPAWN_MS, SCHEME_LEAD, PAX_PULL_TICKS,
+  HZ, DRONE_RESPAWN_MS, SCHEME_LEAD, PAX_PULL_TICKS, FOCUSED_BOWL,
   DT,
   FRAG_LIMIT, KICK,
   MAX_PLAYERS,
@@ -80,7 +80,7 @@ import {
  HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, onSlab, overLedge, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE, EVENT_TICKS } from './world.mjs';
 import { airAt } from './air.mjs';
 import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
-import { command, commandActive, deviceBox, waveArt } from './net.mjs';
+import { command, commandActive, deviceBox, waveArt, bowlMovement } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
@@ -383,6 +383,7 @@ export class Match {
   // counts it. In the arena the bopped body is gone for a second; anywhere
   // else it only feels it.
   bop(s, input) {
+    if (this.focusedBowl) return;
     if (this.shop) return;
     const a = s.player;
     // 🔗 Touching down ends the chain and banks what it earned; a body that
@@ -609,6 +610,7 @@ export class Match {
 
   // Raxball gets fresh cans every wave. Other courts alternate chalk and paint.
   washAshore(cycle, landed = this.now() / 1000) {
+    if (this.focusedBowl) return;
     const chalk = !this.soccer && cycle % 2 === 0;
     const kind = chalk ? 'chalk' : 'spraypaint';
     // A player's can or chalk remains theirs while the stone has it.
@@ -659,7 +661,7 @@ export class Match {
 
   // One chance per wash. A worn drone stays with its owner, a loose one washes away.
   washWrist(seconds) {
-    if (this.wristMode !== 'pickup') return;
+    if (this.focusedBowl || this.wristMode !== 'pickup') return;
     const id='bowl-wrist';
     if (this.items.get(id)?.wearer >= 0) return;
     this.items.delete(id);
@@ -827,7 +829,7 @@ export class Match {
     this.slab = boxes.find((b) => b.slab) || null; // 🧱 a platform's block (world.mjs slabOf): rounds meet it and nothing round it
   }
   setObjects(list = []) {
-    if (this.stageScheme === 'tower-trampoline') list = list.filter(o => !o.item);
+    if (this.focusedBowl || this.stageScheme === 'tower-trampoline') list = list.filter(o => !o.item);
     this.tapeObjects = list;
     // Scheme rewards live in the room's item snapshots, like the washed
     // wrist. Rebuilding the object list must never replace a worn pair.
@@ -1045,7 +1047,7 @@ export class Match {
   // 🚪 Push the stone in the bowl's wall: the stones part for DOOR_TICKS. Already apart, a push does nothing.
   openJungleDoor(seat) {
     const s = this.seats[seat];
-    if (!s || !this.slab?.ship || this.stageScheme !== 'practice' || doorOpen(this.jungleDoor, this.tick) || !atJungleStone(s.player)) return false;
+    if (this.focusedBowl || !s || !this.slab?.ship || this.stageScheme !== 'practice' || doorOpen(this.jungleDoor, this.tick) || !atJungleStone(s.player)) return false;
     this.jungleDoorOpened = this.tick; this.jungleDoor = this.tick + DOOR_TICKS;
     this.emit('jungle-door', { seat });
     return true;
@@ -1053,7 +1055,7 @@ export class Match {
   // 🚪 A body back from the jungle, in its first moments in this room, comes out of the door: stood before it, and the stones stand apart behind it a moment.
   popFromJungle(seat) {
     const s = this.seats[seat], p = s?.player;
-    if (!p?.alive || !this.slab?.ship || s.popped || this.tick - s.joinedAt > 6 * HZ) return false;
+    if (this.focusedBowl || !p?.alive || !this.slab?.ship || s.popped || this.tick - s.joinedAt > 6 * HZ) return false;
     s.popped = true;
     const at = popOut();
     delete p.skyEntry;
@@ -1084,10 +1086,47 @@ export class Match {
   // A closed court uses the marble plane, also for projectiles, snapshots
   // and flight files. Reopen with a fresh bed, never a suspended bounce.
   lockBowlMat(closed) {
-    if (closed) {
+    if (closed || this.focusedBowl) {
       if (this.trampoline?.geometry === BOWL_TRAMPOLINE) this.trampoline = null;
     } else if (BARE_STAGE && this.stageScheme === 'practice' && !this.trampoline) {
       this.trampoline = new Trampoline([],BOWL_TRAMPOLINE);
+    }
+  }
+  // Focus is a room setting, never a running game. Keep the clock, bodies,
+  // cuts, paint and earned scores. Invalidate presses on both transitions.
+  focusedBowl = false;
+  setFocusedBowl(on) {
+    if (this.focusedBowl === on) return;
+    this.focusedBowl = on;
+    this.bowlTurn++;
+    this.#occupied = false;
+    if (!on) {
+      this.lockBowlMat(false);
+      this.stageChanged?.();
+      return;
+    }
+    this.bowlBall?.reset();
+    this.setStageScheme('practice', null, true);
+    this.jungleDoor = this.jungleDoorOpened = 0;
+    this.bikes.length = this.looseSkims.length = this.paintFlights.length = 0;
+    this.skim = this.washedWrist = this.backwash = null;
+    this.waveItems = [];
+    this.onWaveItems?.([]);
+    this.setObjects(this.tapeObjects);
+    for (const s of this.seats) if (s) {
+      const p = s.player;
+      // A skater or a climber rejoins ordinary movement at the same spot.
+      if (p.bike) { p.bike = false; delete p.monowheel; clearBikeTricks(p); }
+      if (p.boat) { delete p.boat; p.swimming = true; }
+      if (p.wings !== undefined) { delete p.wings; endWings(p); }
+      for (const key of ['bell','phones','loud','obbyRide','obbyGrip','punchL','punchR','kickTick','raxRadio','paxPull','tabFit'])
+        delete p[key];
+      for (const key of ['skimId','skimCooldown','autoFire','trainingResult','flowerStowed','bopRest'])
+        delete s[key];
+      s.pending = s.combo = 0;
+      s.queue = s.queue.map(bowlMovement);
+      s.last = bowlMovement(s.last);
+      p.wrist = this.hasWrist(p.seat);
     }
   }
   // The live games own the court. A lone saber reserves the rack for a
@@ -1101,7 +1140,7 @@ export class Match {
     return null;
   }
   canPlay(stone) {
-    return stoneEnabled(this.bowlScheme, stone);
+    return !this.focusedBowl && stoneEnabled(this.bowlScheme, stone);
   }
   // A turn includes the idle approach and the run it starts. Two players
   // can draw sabers together. A delayed press from that turn cannot start
@@ -1115,7 +1154,7 @@ export class Match {
     return active;
   }
   pressStone(stone, seat, turn) {
-    if (this.trialGuest(seat) && stone !== 'obby') return false;
+    if (this.focusedBowl || (this.trialGuest(seat) && stone !== 'obby')) return false;
     const active = this.syncBowl();
     if (this.stageScheme !== 'practice' || !this.seats[seat] ||
         (turn !== undefined && turn !== this.bowlTurn) || !stoneEnabled(active, stone)) return false;
@@ -1130,7 +1169,7 @@ export class Match {
     this.headsResult = null;
     if (this.duel.result) this.duel.reset();
     this.#occupied = true;
-    this.onStone?.(stone);
+    if (active !== 'flower') this.onStone?.(stone);
     return true;
   }
   #pressHeads(seat) {
@@ -1139,8 +1178,9 @@ export class Match {
     this.setStageScheme('flying-heads', spinHeads(this.tick, this.random));
     return true;
   }
-  setStageScheme(mode, round = null) {
-    if (!stageModes.includes(mode) || this.stageScheme === mode) return;
+  setStageScheme(mode, round = null, reset = false) {
+    if (!stageModes.includes(mode) || (this.stageScheme === mode && !reset) ||
+        (this.focusedBowl && mode !== 'practice')) return;
     // A forced stage change (including restoration) must also close a
     // suspended shot so it cannot reappear on returning to practice.
     if (mode !== 'practice') this.bowlBall?.reset();
@@ -1159,7 +1199,7 @@ export class Match {
     const towerMat = mode === 'tower-trampoline';
     if (this.waves) this.clearWaveState();
     const mat = trampolineGeometry(mode,BARE_STAGE);
-    this.trampoline = mode === 'flying-heads' || !mat ? null : new Trampoline([],mat); // 🤸 (on the bare roof it is the mat sunk in the bowl's court: trampoline.mjs BOWL_TRAMPOLINE)
+    this.trampoline = this.focusedBowl || mode === 'flying-heads' || !mat ? null : new Trampoline([],mat); // 🤸 (on the bare roof it is the mat sunk in the bowl's court: trampoline.mjs BOWL_TRAMPOLINE)
     this.chalking.fill(false);
     this.waves = mode === 'flying-heads';
     if (mode !== 'practice') {
@@ -1388,7 +1428,7 @@ export class Match {
   }
   pressObby(seat) {
     const p=this.seats[seat]?.player, song=atObby(p,'fire') ? 'fire' : 'imab';
-    if (this.bowlScheme || !this.slab?.ship || this.stageScheme !== 'practice' ||
+    if (this.focusedBowl || this.bowlScheme || !this.slab?.ship || this.stageScheme !== 'practice' ||
         !atObby(p,song)) return false;
     this.obby = new Obby(this.tick,this.now(),song);
     return true;
@@ -1399,12 +1439,13 @@ export class Match {
     this.setObjects(this.tapeObjects);
   }
   popWings() {
+    if (this.focusedBowl) return;
     const id='obby-wings-'+this.tick;
     this.setLoot([...this.loot.map(o=>o.id),id]);
     Object.assign(this.items.get(id),{popAt:this.tick,y:OBBY_BUTTON.y});
   }
   takeWings(seat) {
-    if (this.trialGuest(seat)) return false;
+    if (this.focusedBowl || this.trialGuest(seat)) return false;
     const p=this.seats[seat]?.player, it=wingPrize(this.items.values(),p);
     if (!it || this.worn(seat,'wings')) return false;
     it.wearer=seat;
@@ -1455,6 +1496,7 @@ export class Match {
     return true;
   }
   useItem(s, c) {
+    if (this.focusedBowl) return;
     const p = s.player,
       it = this.held(p.seat);
     if (this.duel.holders.includes(p.seat)) return this.duel.use(this,p,c);
@@ -2638,7 +2680,7 @@ export class Match {
   // One shared deck per body. Park just to the right of the walk into
   // the bowl, clear of the landing.
   parkBowlBoard(seat) {
-    if (this.soccer && this.stageScheme === 'practice') return;
+    if (this.focusedBowl || (this.soccer && this.stageScheme === 'practice')) return;
     if (!BARE_STAGE || !PLAIN_ROOF || (this.stageScheme !== 'practice' && this.stageScheme !== TRAINING)) return;
     if (this.bikes.some(b => b.bowlSeat === seat)) return;
     this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0 || isRollerSkates(b));
@@ -2663,7 +2705,7 @@ export class Match {
 
   // 🛵 A bike for each body here, four at the most, parked in a row beside where bodies arrive: there to be walked up to and got in to. (Not in a room where none may be ridden.)
   parkBikes() {
-    if (this.shop) return;
+    if (this.shop || this.focusedBowl) return;
     if (this.stageScheme === 'practice' || this.stageScheme === TRAINING) {
       for (const {id, ...at} of BARE_STAGE ? [] : WHEEL_BAYS) {
         if (this.bikes.some(b => b.id === id)) continue;
@@ -2853,6 +2895,10 @@ export class Match {
         const {seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed}=c;
         s.queue.push({seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed});
         if (s.trial && (c.use || c.bike || c.stageScheme || c.chalk || c.drop)) this.handleNeeded?.(seat);
+      } else if (this.focusedBowl || (!this.competitive && this.stageScheme &&
+          raw.bowlTurn !== undefined && raw.bowlTurn !== this.bowlTurn)) {
+        // A delayed input can cross both edges of a short pause.
+        s.queue.push(bowlMovement(c));
       } else s.queue.push(c);
     }
     s.queue.sort((a, b) => a.seq - b.seq);
@@ -2914,7 +2960,7 @@ export class Match {
       const {cycle: wash, age} = tide(seaSeconds-WASH_AT);
       if (this.lastWash != null && wash > this.lastWash) {
         this.cleanBowl({ wave: true });
-        if (this.waveDeliveries && !this.competitive && this.stageScheme === 'practice') {
+        if (this.waveDeliveries && !this.focusedBowl && !this.competitive && this.stageScheme === 'practice') {
           if (this.soccer || this.onWaveItems) this.washAshore(wash, seaSeconds-age);
           this.washWrist(seaSeconds-age);
         }
@@ -3002,7 +3048,7 @@ export class Match {
       // when the movement budget replays several commands before it can look.
       s.ballSteps = commands.length > 1 ? [] : null;
       for (let c of commands) {
-        if (c && this.competitive && c.bowlTurn !== this.bowlTurn) {
+        if (c && this.competitive && !this.focusedBowl && c.bowlTurn !== this.bowlTurn) {
           const {seq, yaw, pitch, fwd, right} = c;
           c = {seq, yaw, pitch, fwd, right, buttons:0};
         }
@@ -4043,6 +4089,7 @@ export class Match {
     const items = this.headsRound ? [...this.items.values()].filter(it=>it.stageSlot==null || it.awayUntil!==Infinity) : this.items.values();
     return {
       type: 'snapshot',
+      ...(this.focusedBowl && {bowlMode:FOCUSED_BOWL}),
       ...(bowlScheme && {bowlScheme}),
       ...(this.headsRound ? {headsRound:this.headsRound} :
         !bowlScheme && this.headsResult && this.tick-this.headsResult.ended < HZ*3 ? {headsRound:this.headsResult} : {}),

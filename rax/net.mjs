@@ -3,6 +3,14 @@ import { spraySettings } from './skate-bowl.mjs';
 import { MAX_FOCUS_ZOOM } from './screen-lod.mjs';
 import { boardType } from './monowheel.mjs';
 
+// The same controls survive a live switch in the room and in local prediction.
+// Drop still pulls the rescue rope when a swimmer goes over the rail.
+export function bowlMovement({seq, fwd, right, yaw, pitch, buttons, jumpPressed, posturePress,
+  freeWalk, outside, focusZoom, dashPressed, sit, drop}) {
+  return {seq, fwd, right, yaw, pitch, buttons, jumpPressed, posturePress,
+    freeWalk, outside, focusZoom, dashPressed, sit, drop};
+}
+
 // Only input crosses the authority boundary: never client positions, damage or dt.
 export function command(raw) {
   if (

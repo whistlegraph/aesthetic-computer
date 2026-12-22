@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
-import { COMPETITIVE } from '../world.mjs';
+import { COMPETITIVE, STAGE } from '../world.mjs';
 import { tide } from '../bowl-ship.mjs';
 
 const clock = Date.now, shift = Math.round((78-tide(clock()/1000).age)*1000);
@@ -20,9 +20,11 @@ async function enter(name, game='') {
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:') ? r.continue() : r.abort());
   await page.addInitScript(token=>{ window.acTOKEN=token; },name);
-  await page.goto('http://127.0.0.1:'+app.server.address().port+'/~'+COMPETITIVE+
-    (game ? ':'+game : '')+'?debug&grain=0&lens=0');
+  // The home page, plain game links and old court links all share Origin.
+  const path = game ? '~'+game : name==='visitor' ? '~'+COMPETITIVE : '';
+  await page.goto('http://127.0.0.1:'+app.server.address().port+'/'+path+'?debug&grain=0&lens=0');
   await page.waitForFunction(()=>window.rax?.state().connected && rax.state().court);
+  assert.equal(await page.evaluate(()=>raxDebug().room),STAGE);
   await page.evaluate(()=>document.querySelector('#game').setAttribute('data-inspect-hud',''));
   return page;
 }

@@ -160,7 +160,7 @@ export class Room {
     // Authentication may finish after an entire queue has connected.
     // Keep occupied seats first, then fill vacancies in arrival order.
     const candidates = [...latest.values()];
-    const capacity = this.capacity - this.parked.size;
+    const capacity = (this.match.competitive ? 2 : this.capacity) - this.parked.size;
     if (candidates.length > capacity)
       candidates.sort((a,b) => Number(!!a.trial) - Number(!!b.trial) ||
         Number(b.seat >= 0) - Number(a.seat >= 0));

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { mkdtemp, readFile, readdir, stat, utimes, writeFile, rm } from 'node:fs/promises';
@@ -352,7 +353,7 @@ async function until(check, description='server response') {
   }
   assert.fail('Timed out waiting for '+description);
 }
-async function listen(t, {persist=false,deaths}={}) {
+async function listen(t, {persist=false,deaths,defaultBowlMode='open'}={}) {
   const sockets = [];
   const stateDir = persist ? await mkdtemp(join(tmpdir(),'rax-report-')) : undefined;
   const fetchHere = globalThis.fetch;
@@ -360,13 +361,15 @@ async function listen(t, {persist=false,deaths}={}) {
     if (String(args[0]).startsWith('http://127.0.0.1:')) return fetchHere(...args);
     return new Response('{}',{status:404});
   });
-  const app = createRaxServer({guests:false, movementRTC:true, oneRoom:true, listHandles:async()=>[],
+  const app = createRaxServer({guests:false, movementRTC:true, oneRoom:true, keeper:'host', defaultBowlMode, listHandles:async()=>[],
     verifyIdentity:async token=>({sub:'test-account-'+token,handle:token}),
     resolveHandleColors:async()=>null, stateDir, deaths});
   app.clock.stepping(true);
+  let closing;
+  const stop = () => closing ??= app.close();
   t.after(async()=>{
     for (const socket of sockets) socket.terminate();
-    await app.close();
+    await stop();
     if (stateDir) await rm(stateDir,{recursive:true,force:true});
   });
   await app.ready;
@@ -384,7 +387,7 @@ async function listen(t, {persist=false,deaths}={}) {
     await once(ws,'open');
     return ws;
   }
-  async function enter(name,room=COMPETITIVE,extra='') {
+  async function enter(name,room=STAGE,extra='') {
     const ws = await open('room='+room+'&protocol='+PROTOCOL+extra,name);
     await until(()=>ws.last('snapshot'));
     if (name) await until(()=>ws.last('presence')?.self?.handle===name,'identity');
@@ -398,7 +401,7 @@ async function listen(t, {persist=false,deaths}={}) {
     await app.clock.step(n*1000/HZ+.001);
     await delay(10);
   };
-  return {app,open,enter,step,stateDir,get:path=>fetch('http://'+host+path)};
+  return {app,open,enter,step,stop,stateDir,base:'http://'+host,get:(path,options)=>fetch('http://'+host+path,options)};
 }
 
 test('signed court projects initial, reconnect, movement, rescue, and spectator frames before encoding',async t=>{
@@ -406,13 +409,13 @@ test('signed court projects initial, reconnect, movement, rescue, and spectator 
   const deaths = {read:async()=>null, count:async handle=>recorded.push(handle)};
   const {app,open,enter,step,get} = await listen(t,{deaths});
   const a = await enter('rose'), b = await enter('ice');
-  const court = app.rooms.get(COMPETITIVE), m = court.match;
+  const court = app.rooms.get(STAGE), m = court.match;
   m.now = dry;
   assert.equal(a.seat,0);
   assert.equal(b.seat,1);
   for (const ws of [a,b]) place(m,ws.seat,'rocket');
   a.request('rocket-open',{bowlTurn:0,epoch:a.epoch-1});
-  a.request('rocket-open',{bowlTurn:0,in:STAGE});
+  a.request('rocket-open',{bowlTurn:0,in:'lobby'});
   a.request('rocket-open');
   a.request('rocket-open',{bowlTurn:1});
   a.request('ping',{at:1});
@@ -450,7 +453,7 @@ test('signed court projects initial, reconnect, movement, rescue, and spectator 
   const fast = [];
   const peer = {ready:()=>true,send:raw=>fast.push(JSON.parse(raw)),snapshot:raw=>fast.push(JSON.parse(raw)),close:()=>{}};
   client.movementPeer = peer;
-  backup.write({type:'input',in:COMPETITIVE,epoch:a.epoch,seen:0,commands:[input(1,1)]});
+  backup.write({type:'input',in:STAGE,epoch:a.epoch,seen:0,commands:[input(1,1)]});
   await until(()=>client.backupUntil);
   await step(3);
   const rescue = await until(()=>backup.messages.find(p=>p.players),'rescue');
@@ -464,6 +467,7 @@ test('signed court projects initial, reconnect, movement, rescue, and spectator 
     assert.equal(reply.status,200,path);
     const body = await reply.text();
     assert.ok(!body.includes('"room":"competitive"'),path);
+    assert.doesNotMatch(body,/\b(rose|ice|waiting)\b/,path);
   }
   const reconnect = await enter('rose');
   assert.equal(reconnect.seat,0);
@@ -491,26 +495,26 @@ test('signed court projects initial, reconnect, movement, rescue, and spectator 
   assert.ok(!a.messages.some(x=>x.type==='said'));
 });
 
-test('two independent Raxballs and no live hints or flight copies to a spectator',async t=>{
+test('Origin and old competitive links share one Raxball, roster and protected spectator view',async t=>{
   const {app,enter,step} = await listen(t);
-  const a = await enter('one'), b = await enter('two'), spectator = await enter(null,COMPETITIVE,'&watch=1');
-  const publicPlayer = await enter('sun',STAGE);
-  const room = app.rooms.get(COMPETITIVE), origin = app.rooms.get(STAGE), m = room.match;
-  m.now = origin.match.now = dry;
-  place(m,0,'soccer');
-  place(origin.match,publicPlayer.seat,'soccer');
+  const a = await enter('one'), b = await enter('two',COMPETITIVE), spectator = await enter(null,STAGE,'&watch=1');
+  const room = app.rooms.get(STAGE), m = room.match;
+  assert.equal(app.rooms.has(COMPETITIVE),false);
+  assert.equal(m.count,2);
+  m.now = dry;
+  for (const ws of [a,b]) place(m,ws.seat,'soccer');
   const fast = [];
   for (const [ws, seat] of room.clients) ws.movementPeer = {
     ready:()=>true, send:raw=>fast.push([seat,JSON.parse(raw)]), close:()=>{},
   };
-  a.request('soccer-open',{bowlTurn:0});
+  b.request('soccer-open',{bowlTurn:0});
   await until(()=>room.fairPlay.live);
   a.request('say',{text:'/report this is never public'});
   spectator.request('soccer-open',{bowlTurn:1});
   await step(2);
+  await until(()=>spectator.last('balls-away') && [a,b].every(ws=>
+    ws.last('ball') && ws.last('snapshot')?.court?.status==='live'),'shared Raxball frames');
   assert.equal(m.bowlBall.panels.phase,'countdown');
-  assert.equal(origin.bowlBall.panels.phase,'ready');
-  assert.equal(publicPlayer.last('ball').panels.phase,'ready');
   assert.equal(a.last('ball').panels.phase,'countdown');
   assert.equal(b.last('ball').panels.phase,'countdown');
   assert.ok(fast.some(([seat,p])=>seat===1 && p.ball));
@@ -518,20 +522,14 @@ test('two independent Raxballs and no live hints or flight copies to a spectator
   assert.equal(spectator.last('ball'),undefined);
   assert.ok(spectator.last('balls-away'));
   assert.ok(!spectator.last('said'));
-  publicPlayer.request('soccer-open',{bowlTurn:0});
-  await until(()=>origin.bowlBall.active);
-  await step();
-  assert.equal(origin.match.bowlTurn,0);
   assert.equal(m.bowlTurn,1);
   assert.equal(m.bowlBall.panels.startedAt,0);
-  assert.notEqual(origin.bowlBall.panels.startedAt,0);
-  assert.ok(!publicPlayer.last('snapshot').court);
-  assert.equal(b.last('snapshot').court.status,'live');
+  assert.equal(a.last('snapshot').court.status,'live');
+  assert.equal(b.last('snapshot').court.id,a.last('snapshot').court.id);
   b.terminate();
   await until(()=>m.count===1);
   await step();
   assert.ok(!m.bowlBall.active);
-  assert.ok(origin.bowlBall.active);
   assert.deepEqual(app.scores.standings('soccer'),[]);
   await until(()=>spectator.last('snapshot').court.status==='interrupted' &&
     spectator.last('ball')?.panels.phase==='ready','spectator release');
@@ -639,7 +637,7 @@ test('a reported or selected round cannot penalize a player or enter public tape
   const {app,enter,step,get,stateDir:dir} = await listen(t,{persist:true});
   const a = await enter('rose'), b = await enter('ice');
   const watch = await enter(null,COMPETITIVE,'&watch=1');
-  const {match:m,fairPlay:fair} = app.rooms.get(COMPETITIVE);
+  const {match:m,fairPlay:fair} = app.rooms.get(STAGE);
   m.now = dry;
   for (const ws of [a,b]) { place(m,ws.seat,'rocket'); ws.request('rocket-open',{bowlTurn:0}); }
   await until(()=>fair.live);
@@ -674,7 +672,7 @@ test('turning off private recordings leaves the game and its result available',a
   });
   const {app,enter,step,stateDir} = await listen(t,{persist:true});
   const a = await enter('one'), b = await enter('two');
-  const {match:m,fairPlay:fair} = app.rooms.get(COMPETITIVE);
+  const {match:m,fairPlay:fair} = app.rooms.get(STAGE);
   m.now = dry;
   for (const ws of [a,b]) { place(m,ws.seat,'rocket'); ws.request('rocket-open',{bowlTurn:0}); }
   await until(()=>fair.live);
@@ -687,4 +685,136 @@ test('turning off private recordings leaves the game and its result available',a
   await step();
   assert.equal(fair.status.status,'verified');
   await assert.rejects(readdir(join(stateDir,'court-review')),{code:'ENOENT'});
+});
+
+test('the keeper switches the occupied bowl in place and a cancelled round awards no win', async t=>{
+  const {app,enter,step,stateDir,get,base} = await listen(t,{persist:true});
+  const path = '/raxbowl/mode';
+  const post = (mode,token='host',headers={}) => get(path,{method:'POST',body:JSON.stringify({mode}),
+    headers:{...(token && {authorization:'Bearer '+token}), 'content-type':'application/json', ...headers}});
+  const status = async () => (await get(path)).json();
+  assert.deepEqual(await status(),{room:STAGE,mode:'open'});
+  for (const token of [null,'other']) assert.equal((await post('focused-bowl',token)).status,403);
+  assert.equal((await post('focused-bowl','host',{origin:base})).status,403);
+  assert.equal((await post('invalid')).status,400);
+  assert.equal((await status()).mode,'open');
+  const a = await enter('rose',STAGE), b = await enter('ice',COMPETITIVE);
+  const room = app.rooms.get(STAGE), m = room.match;
+  m.now = dry;
+  for (const ws of [a,b]) {
+    place(m,ws.seat,'saber');
+    ws.request('saber-open',{bowlTurn:m.bowlTurn});
+  }
+  await until(()=>room.fairPlay.live);
+  const third = await enter('sun','focused-bowl');
+  assert.equal((await status()).mode,'open');
+  assert.equal(third.seat,-1);
+  const visit = m.seats[a.seat], turn = m.bowlTurn, tick = m.tick, {x,z} = visit.player;
+  const run = mode => promisify(execFile)(process.execPath,
+    [fileURLToPath(new URL('../bin/bowl.mjs',import.meta.url)),mode],
+    {env:{...process.env,RAX_URL:base,AC_TOKEN:'host'}});
+  assert.equal((await run('focused-bowl')).stdout.trim(),STAGE+' focused-bowl');
+  await until(()=>[a,b,third].every(ws=>ws.last('snapshot')?.bowlMode==='focused-bowl'));
+  assert.equal(m.seats[a.seat],visit);
+  assert.deepEqual([visit.player.x,visit.player.z],[x,z]);
+  assert.equal(m.tick,tick);
+  assert.equal(m.bowlTurn,turn+1);
+  assert.equal(m.count,3);
+  assert.equal(room.match.competitive,false);
+  assert.equal(room.fairPlay.live,null);
+  assert.equal(room.fairPlay.status.status,'interrupted');
+  assert.equal(m.bowlScheme,null);
+  assert.deepEqual(app.scores.standings('saber'),[]);
+  assert.equal((await post('focused-bowl')).status,200);
+  assert.equal(m.bowlTurn,turn+1);
+  assert.equal(JSON.parse(await readFile(join(stateDir,'objects.json'),'utf8')).bowlMode,'focused-bowl');
+  a.request('saber-open',{bowlTurn:m.bowlTurn});
+  a.request('tower-station',{station:'ac'});
+  a.request('piano-voice',{voice:8});
+  a.request('drone-training',{action:'start',bowlTurn:m.bowlTurn});
+  a.request('input',{commands:[input(1,m.bowlTurn,{use:true,bike:true,fwd:1})]});
+  a.request('ping',{at:122});
+  await until(()=>a.last('pong'));
+  await step(3);
+  assert.equal(visit.ack,1);
+  assert.deepEqual(room.tapeBalls,[]);
+  assert.equal(m.bowlScheme,null);
+  assert.equal(m.training,null);
+  const saved = JSON.parse(await readFile(join(stateDir,'objects.json'),'utf8'));
+  assert.equal(saved.poolStation,undefined);
+  assert.equal(saved.pianoVoice,undefined);
+  assert.equal((await run('status')).stdout.trim(),STAGE+' focused-bowl');
+  assert.equal((await run('open')).stdout.trim(),STAGE+' open');
+  await until(()=>!a.last('snapshot').bowlMode);
+  assert.equal(m.bowlTurn,turn+2);
+  assert.equal(m.seats[a.seat],visit);
+  assert.equal(m.count,3);
+  assert.equal(room.fairPlay.status.official,true);
+  // Three players can keep playing. This roster cannot claim a two-player win.
+  place(m,a.seat,'obby');
+  a.request('obby-open',{bowlTurn:m.bowlTurn});
+  await until(()=>m.obby);
+  assert.equal(room.fairPlay.status.status,'practice');
+  assert.equal(room.fairPlay.live,null);
+});
+
+test('the same two visits can reopen, play and stop every competitive game', async t=>{
+  const {app,enter,get,step} = await listen(t,{defaultBowlMode:'focused-bowl'});
+  const set = async mode => {
+    const res = await get('/raxbowl/mode',{method:'POST',headers:{authorization:'Bearer host'},
+      body:JSON.stringify({mode})});
+    assert.equal(res.status,200,JSON.stringify(await res.json()));
+  };
+  const a = await enter('rose'), b = await enter('ice',COMPETITIVE);
+  const room = app.rooms.get(STAGE), m = room.match;
+  m.now = dry;
+  const seats = m.seats.slice(0,2);
+  assert.equal(a.last('snapshot').bowlMode,'focused-bowl');
+  assert.equal(b.last('snapshot').bowlMode,'focused-bowl');
+  for (const game of Object.keys(games)) {
+    await set('open');
+    const turn = m.bowlTurn;
+    for (const ws of [a,b]) place(m,ws.seat,game);
+    a.request(game+'-open',{bowlTurn:turn});
+    if (game==='saber' || game==='rocket') b.request(game+'-open',{bowlTurn:turn});
+    await until(()=>room.fairPlay.live?.game===game,game);
+    await step();
+    assert.equal(room.fairPlay.status.status,'live');
+    await set('focused-bowl');
+    await step();
+    assert.equal(m.bowlScheme,null);
+    assert.equal(m.bowlBall.active,false);
+    assert.equal(room.fairPlay.live,null);
+    assert.deepEqual(app.scores.standings(game),[]);
+    assert.deepEqual(m.snapshot().items,[]);
+    for (const i of [0,1]) assert.equal(m.seats[i],seats[i]);
+  }
+});
+
+test('focused-bowl persists with no room open and through a process restart',async t=>{
+  const {get,stateDir,stop} = await listen(t,{persist:true});
+  const path='/raxbowl/mode';
+  const result = await get(path,{method:'POST',headers:{authorization:'Bearer host'},
+    body:JSON.stringify({mode:'focused-bowl'})});
+  assert.equal(result.status,200);
+  await stop();
+  const next = createRaxServer({stateDir,guests:true,listHandles:async()=>[]});
+  await next.ready;
+  next.server.listen(0,'127.0.0.1');
+  await once(next.server,'listening');
+  const host='127.0.0.1:'+next.server.address().port;
+  const ws=new WebSocket('ws://'+host+'/play?room='+COMPETITIVE+'&protocol='+PROTOCOL);
+  try {
+    const messages=[];
+    ws.on('message',raw=>messages.push(JSON.parse(raw)));
+    const first=await until(()=>messages.find(d=>d.type==='snapshot'));
+    assert.equal(first.bowlMode,'focused-bowl');
+    assert.deepEqual(first.items,[]);
+    assert.equal(next.rooms.size,1);
+    assert.equal(next.rooms.get(STAGE).match.focusedBowl,true);
+    assert.equal((await (await fetch('http://'+host+path)).json()).mode,'focused-bowl');
+  } finally {
+    ws.terminate();
+    await next.close();
+  }
 });

@@ -50,9 +50,9 @@ export function canSee(match, eye, p) {
 // Allowlist the waiting screen. New world fields must never turn into a
 // spectator feed by default. On a visibility error keep local movement.
 function waiting(s, seat, court) {
-  const {type,tick,epoch,phase,until,stageScheme,bowlScheme,bowlTurn,decalEpoch,decalStartId} = s;
+  const {type,tick,epoch,phase,until,stageScheme,bowlScheme,bowlTurn,bowlMode,decalEpoch,decalStartId} = s;
   const own = rows => rows.map((n,i) => i === seat ? n : 0);
-  return {type,tick,epoch,phase,until,stageScheme,bowlScheme,bowlTurn,decalEpoch,decalStartId,court,
+  return {type,tick,epoch,phase,until,stageScheme,bowlScheme,bowlTurn,bowlMode,decalEpoch,decalStartId,court,
     players:s.players.map((p,i) => i === seat ? p : null), moves:own(s.moves), acks:own(s.acks),
     bops:own(s.bops), combos:own(s.combos), items:[], events:[], rockets:[], bullets:[], drones:[]};
 }
@@ -119,7 +119,7 @@ function project(room, s, seat, court) {
 }
 
 export function courtView(room, state, seat) {
-  if (!room.match.competitive) return state;
+  if (!room.match.competitive) return room.fairPlay ? {...state, court:room.fairPlay.status} : state;
   try {
     return project(room, state, seat, room.fairPlay.status);
   } catch {

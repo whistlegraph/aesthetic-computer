@@ -88,6 +88,7 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
         ...(w.player?.balloon ? { ridingBalloon: w.player.balloon, onTop: w.player.balloonGrip === 0 } : {}),
       },
       ...(w.officePatrol && {officePatrol:{phase:w.officePatrol.phase, remaining:w.officePatrol.soldiers.length}}),
+      ...(w.bowlMode && {bowlMode:w.bowlMode}),
       ...(w.bowlScheme && {bowlScheme:w.bowlScheme}),
       ...(w.bowlScheme === 'soccer' && w.soccer?.players &&
         {raxball:{playing:w.soccer.players.includes(w.seat),players:[...w.soccer.players]}}),
@@ -110,6 +111,7 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
   function describe(s = state()) {
     const lines = [];
     lines.push(`${s.place}. ${s.connected ? '' : 'Not connected. '}You are ${s.you.name || 'a guest'}${s.you.seated ? '' : ', looking on'}, facing ${s.you.facing}.`);
+    if (s.bowlMode === 'focused-bowl') lines.push('The bowl is focused.');
     if (s.bowlScheme === 'obby') lines.push('Obby is active in the bowl.');
     if (s.bowlScheme === 'soccer') lines.push(s.raxball
       ? (s.raxball.playing ? 'Playing Raxball.' : 'Watching Raxball.') : 'Raxball is active in the bowl.');

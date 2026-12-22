@@ -83,8 +83,8 @@ import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
-import { BARE_STAGE, COMPETITIVE, isBowl, HZ, DT, SWIM_TICKS, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
-import { reconcile, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, sampleWaveItems, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
+import { BARE_STAGE, COMPETITIVE, FOCUSED_BOWL, isBowl, HZ, DT, SWIM_TICKS, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
+import { reconcile, bowlMovement, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, sampleWaveItems, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
 import { WireWatch, browserFamily, engineNames } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud, shownCast } from './presentation.mjs';
@@ -240,13 +240,11 @@ let visitTitle = visitJukebox ? jukeboxAt(Date.now()) : askedRoom;
 let automaticCart=visitTitle==='drift-carts';
 // These addresses approach a stone with ordinary movement. The player
 // still has to press it, and the server still checks reach and turn.
-const rackVisit = address => address==='raxette' ? 'saber' : address==='rocket-fight' ? 'rocket' :
-  address==='raxball' ? 'soccer' : address==='sad-campfire' ? 'campfire' : address==='obby' ? 'obby' : null;
 const courtStones = new Map([
   ['rocket-fight','rocket'], ['raxette','saber'], ['raxball','soccer'],
   ['obby','obby'], ['sad-campfire','campfire'], ['flower','flower'], ['flying-heads','flying-heads'],
 ]);
-const courtVisit = word => word?.startsWith?.(COMPETITIVE+':') && courtStones.get(word.slice(COMPETITIVE.length+1));
+const rackVisit = word => courtStones.get(word?.startsWith?.(COMPETITIVE+':') ? word.slice(COMPETITIVE.length+1) : word);
 const stoneSites = {rocket:ROCKET_BUTTON, saber:RACK, soccer:SERVE, obby:OBBY_BUTTON, campfire:FIRE_BUTTON, flower:FLOWER_BUTTON, 'flying-heads':HEADS_BUTTON};
 const stoneTarget = stone => stone==='rocket' || stone==='saber' ? stone+'-rack' : stone==='flying-heads' ? 'heads-stone' : stone+'-stone';
 function stoneApproach(seat, stone) {
@@ -257,11 +255,11 @@ function stoneApproach(seat, stone) {
 }
 const paintAddress = 'nopaint';
 let visitPaint = askedRoom === paintAddress;
-let visitGarden = gameAddress(visitTitle), visitRack = courtVisit(askedRoom) || rackVisit(askedRoom);
+let visitGarden = gameAddress(visitTitle), visitRack = rackVisit(askedRoom);
 let visitFacecam = facecamAddress(askedRoom);
 const visitTramp = trampAddress(askedRoom);
 if (visitTramp) view.tramp.select(visitTramp);
-const requestedRoom = courtVisit(askedRoom) ? COMPETITIVE : visitGarden || visitRack || visitPaint || visitFacecam || visitTramp ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
+const requestedRoom = visitGarden || visitRack || visitPaint || visitFacecam || visitTramp ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
 // 🏷️ What this browser kept under the world's old name (dool, until
 // 2026-11-18) comes along: who you are, where you live, where you stood.
 try {
@@ -520,6 +518,7 @@ let bowlCorrection;
 function liveBowl() {
   return snapshot && bowlCorrection?.tick > snapshot.tick ? bowlCorrection : snapshot;
 }
+const focusedBowl = () => isBowl(room) && liveBowl()?.bowlMode === FOCUSED_BOWL;
 let paintPoint; // Where the last aim met the No Paint glass, for its hand.
 function pointedPaint(x,y) {
   // A tap lands where it was made. A jumper can also use the button underfoot.
@@ -539,7 +538,7 @@ function approachPaint() {
     last:{x:player.x,z:player.z},stuckAt:now};
 }
 function choosePaint(pad) {
-  if (!pad || seat<0 || !canReachPad(player,pad) || !practiceHere() || liveBowl()?.bowlScheme ||
+  if (focusedBowl() || !pad || seat<0 || !canReachPad(player,pad) || !practiceHere() || liveBowl()?.bowlScheme ||
       paintWall.panel.hidden || holding() || watchOnly || down || replay || deathShow || typing() ||
       deckOut() || radial.open || chalkMode || snapshot?.duel?.holders.includes(seat)) return;
   if (remindGuest('paint')) return;
@@ -590,7 +589,7 @@ function wakeStone(stone) {
   readyStone = next;
 }
 function wallStone(x,y) {
-  if (seat < 0 || !practiceHere() || !player?.alive || typing() || dock || deckOut() ||
+  if (focusedBowl() || seat < 0 || !practiceHere() || !player?.alive || typing() || dock || deckOut() ||
       radial.open || chalkMode || down || replay || deathShow) return null;
   const active = liveBowl()?.bowlScheme;
   if (BARE_STAGE && snapshot?.stageScheme === 'practice') {
@@ -1344,7 +1343,7 @@ let slabFor = null, slabKept = NO_BOXES, slabRoom = null, slabGlassGone = false;
 const practiceHere = () => stagePractice(room, snapshot?.stageScheme);
 let pendingScheme = null;
 function schemeScreenChoice(eye = player, ray = direction(yaw,pitch)) {
-  if (BARE_STAGE) return null;
+  if (BARE_STAGE || focusedBowl()) return null;
   if (room !== STAGE || seat < 0 || !player?.alive || player.bike || !sheetOpen || dock || typing() || radial.open || wristControls()) return null;
   const stage = snapshot?.stageScheme, screen = schemeSwitchFor(stage,BARE_STAGE);
   if (Math.hypot(player.x-screen.x,player.z-screen.z) > screen.reach + .6) return null;
@@ -1785,7 +1784,7 @@ const dropsBoard = () => dropQueued && ridingBoard() && !holding() && !wearing()
 // 🎯 The sights are up: the right button, Z, or the left trigger.
 const sightsUp = () => aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !ltCancelled);
 function vehicleAction() {
-  if (seat < 0 || !player?.alive || player.balloon || snapshot?.duel?.holders.includes(seat)) return null;
+  if (focusedBowl() || seat < 0 || !player?.alive || player.balloon || snapshot?.duel?.holders.includes(seat)) return null;
   if (player.monowheel?.skates) return 'take off skates';
   if (player.bike) return player.monowheel ? 'leave ' + (player.monowheel.type || 'monowheel') : 'leave bike';
   if (room === BASEMENT) return canUseBoat(player) ? (player.boat ? 'leave boat' : 'board boat') : null;
@@ -1801,7 +1800,7 @@ let following = false, followSaid = null, followLook = null, flownAt = -Infinity
 // ⏱️ Someone else's body as it is shown now: in its own steps when the server counts them (smooth whatever its link did), else on the snapshots' ticks.
 // (`count`: false for a second reading in the same frame, so the wire's tally of delayed and guessed frames stays one a body a frame.)
 function shownBody(i, tick, now, count = true) {
-  if (room === COMPETITIVE && !snapshot?.players[i]) return {p:null, guessed:false};
+  if (snapshot?.court?.status === 'live' && !snapshot.players[i]) return {p:null, guessed:false};
   const own = bodies.sample(i, simulationTime(now), i===rival(duelPlayback.duel,seat));
   if (own && count) wire.body(own.delay, own.ahead > 0);
   return own ? { p: interpolate(bodyTracks.track(i) || history, own.tick, i, own.ahead, true), guessed: own.ahead > 0 }
@@ -3069,6 +3068,7 @@ function selectables() {
 function selectTarget(id, keyboard = false, pad = false, trackOnly = false) {
   if (id && (guestInBowl() || crashed || wornTarget(id))) return;
   const face = id && !trackOnly && faceOf(id);
+  if (focusedBowl() && bowlScreens.includes(face)) return;
   if (id && !face && !canTarget(id)) return;
   if (gamePanel(face) && remindGuest(face===paintWall.panel ? 'paint' : 'games')) return false;
   if (face===paintWall.panel && seat>=0) {
@@ -3205,6 +3205,24 @@ function comeOut() {
     if (panels.hot?.panel === dock.face) { panels.release(); panels.point(null); }
   }
   if (padHolds || keyHolds) { padHolds = keyHolds = false; panels.release(); }
+}
+// Release local holds without dropping the socket or the player's movement.
+function leaveBowlActivities() {
+  visitGarden = visitJukebox = visitRack = visitPaint = automaticCart = false;
+  if (guestMode === 'nopaint' || guestMode === 'jukebox') guestMode = 'orbit';
+  if (bowlScreens.includes(dock?.face)) { comeOut(); dock = null; }
+  for (const [id,f] of screenFingers) if (bowlScreens.includes(f.panel)) endScreenFinger(id,f);
+  if (bowlScreens.includes(panels.hot?.panel)) { panels.release(); panels.point(null); }
+  paintWall.leave();
+  garden.pause();
+  arcade.pause();
+  drift.pause();
+  if (tapWalk?.rack || tapWalk?.paint) tapWalk = null;
+  tapShot = readyStone = paintPoint = pendingScheme = chalkMode = trickEnd = null;
+  useQueued = throwQueued = bikeQueued = false;
+  chalkTrail.clear();
+  pending = pending.map(bowlMovement);
+  stepPads(performance.now()/1000, new Map(), null, releasePad);
 }
 let screenPress = null;
 function pressScreen() {
@@ -3471,6 +3489,10 @@ const legendShown = () => seat >= 0;
 const send = (data) => {
   if (data.type === 'say' && facecamCommand(data.text)) return false;
   if (data.type === 'say') {
+    if (focusedBowl() && /^\s*\/(tramp|dome)\b/i.test(data.text)) {
+      streakNote = {text:'The bowl is focused', until:performance.now()+2200};
+      return true;
+    }
     const text = view.tramp.command(data.text);
     if (text) {
       streakNote = {text,until:performance.now()+3200,color:0x65ffda};
@@ -3691,7 +3713,7 @@ if (query.has('debug'))
     holding: heldItem()?.id,
     seat,
     builds: builds.rows(),
-    room, park, home, tower, ride, bowlScheme: liveBowl()?.bowlScheme, bowlTurn: liveBowl()?.bowlTurn || 0, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower, duel: snapshot?.duel,
+    room, park, home, tower, ride, bowlMode: liveBowl()?.bowlMode, bowlScheme: liveBowl()?.bowlScheme, bowlTurn: liveBowl()?.bowlTurn || 0, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower, duel: snapshot?.duel,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
     third, droneView, boomLength, tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, wristEquipped:hasWrist(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
@@ -3769,8 +3791,7 @@ tidyAddress();
 // 🦾 rax in words and calls (agent.mjs): a screen reader, a keyboard and an
 // agent read the same state the eye does, and press the same inputs.
 const placeName = (id) =>
-  id === COMPETITIVE ? 'The competitive court'
-  : id === HOME_ROOM ? `The origin, cube ${cubeFull(ORIGIN)}, an open platform`
+  id === HOME_ROOM ? `The origin, cube ${cubeFull(ORIGIN)}, an open platform`
   : id === 'lobby' ? 'The plaza, at the foot of the tower'
   : id === BASEMENT ? 'The basement'
   : aloft(id) ? (tower?.here?.number ? `Floor ${tower.here.number} of the tower${tower.here.handle ? `, @${tower.here.handle}'s` : ''}` : 'Up the tower')
@@ -3795,7 +3816,7 @@ const agentSurface = createAgentSurface({
       seat, player, eye: seat < 0 ? freecam : null, yaw, pitch, balloons: snapshot?.balloons,
       officePatrol: snapshot?.officePatrol?.participants.includes(seat) ? snapshot.officePatrol : null,
       ...(snapshot?.flower && {flower:snapshot.flower, flowerParts:flowerTargets(snapshot.flower, snapshot.tick/HZ)}),
-      bowlScheme: liveBowl()?.bowlScheme, court:snapshot?.court, soccer:balls[0]?.panels,
+      bowlMode: liveBowl()?.bowlMode, bowlScheme: liveBowl()?.bowlScheme, court:snapshot?.court, soccer:balls[0]?.panels,
       flowerProgress: myFlowers(),
       ...(snapshot?.headsRound && {
         headsRound:{
@@ -3813,12 +3834,12 @@ const agentSurface = createAgentSurface({
         return [{ id: `seat:${i}`, x: p.x, z: p.z, name: named(m), handle: m?.handle || null }];
       }),
       objects: objects.filter((o) => Number.isFinite(o.x) &&
-        (room !== COMPETITIVE || !o.item || snapshot?.items?.some(it => it.id === o.id)) &&
+        (snapshot?.court?.status !== 'live' || !o.item || snapshot?.items?.some(it => it.id === o.id)) &&
         !(snapshot?.headsRound && !snapshot.headsRound.result && o.item==='shoot')).map((o) => {
         const it = snapshot?.items?.find((x) => x.id === o.id);
         return { id: o.id, code: o.code, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
       }).concat(bowlMirrorHere() ? [bowlMirror] : [],
-        BARE_STAGE && isBowl(room) && snapshot?.stageScheme === 'practice' ?
+        BARE_STAGE && isBowl(room) && !focusedBowl() && snapshot?.stageScheme === 'practice' ?
           [...(room === STAGE ? paintPads.map(p=>({id:p.id,name:p.text+' button',x:p.x,y:p.y,z:p.z})) : []),
            !liveBowl()?.bowlScheme && {id:'soccer-stone',name:'Raxball serve',x:SERVE.x,y:SERVE.y,z:SERVE.z},
            !liveBowl()?.bowlScheme && {id:'campfire-stone',name:'Sad Campfire',x:FIRE_BUTTON.x,y:FIRE_BUTTON.y,z:FIRE_BUTTON.z},
@@ -3881,11 +3902,11 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   visitTitle = visitJukebox ? jukeboxAt(roomUTC()) : to;
   visitGarden = gameAddress(visitTitle);
   automaticCart=visitTitle==='drift-carts';
-  visitRack = courtVisit(to) || rackVisit(to);
+  visitRack = rackVisit(to);
   visitPaint = to === paintAddress;
   const trampVisit = trampAddress(to);
   if (trampVisit) {
-    view.tramp.select(trampVisit);
+    if (!focusedBowl()) view.tramp.select(trampVisit);
     to = STAGE;
   }
   visitFacecam = facecamAddress(to);
@@ -3894,9 +3915,9 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
     if (!facecam.capturing) facecam.showPreview();
     to = STAGE;
   }
-  if (courtVisit(to)) to = COMPETITIVE;
-  else if (visitGarden || visitRack || visitPaint) to = STAGE;
+  if (visitGarden || visitRack || visitPaint) to = STAGE;
   if (typeof to === 'string') to = placeFor(to); // (🏠 one room: nowhere else in the world to go)
+  if (to === room && focusedBowl()) visitGarden = visitJukebox = visitRack = visitPaint = automaticCart = false;
   if (!/^[a-z0-9-]{1,32}$/.test(to) || to === room) return;
   // 🚶 The body goes on between the two rooms (held): it keeps walking by its
   // own commands, which the next room runs when it seats it. A walk across
@@ -4089,16 +4110,16 @@ function tendWarm() {
 let courtReply = null;
 function courtNote() {
   const c = snapshot?.court;
-  if (!c || room !== COMPETITIVE) return '';
+  if (!c || !isBowl(room)) return '';
   if (courtReply?.until > performance.now()) return courtReply.text;
-  if (seat < 0 && snapshot.bowlScheme) return 'Spectating resumes after this round';
+  if (focusedBowl()) return '';
+  if (seat < 0 && c.status === 'live') return 'Spectating resumes after this round';
   if (c.status === 'verified') return 'Result verified · T /standings';
   if (c.status === 'interrupted') return 'Players changed · Round cancelled';
   if (c.status === 'practice') return 'Practice · No wins recorded';
   if (c.status === 'live') return c.review ? 'Competitive · T /report last 12s' : 'Competitive · T /standings';
   if (c.status === 'ended') return 'Round ended · T /standings';
-  if (!c.official) return 'Practice · No wins recorded';
-  if (seat < 0) return selfMember?.handle ? 'Competitive · Two playing seats' : 'Sign in with a handle to play';
+  if (!c.official || seat < 0) return '';
   if (c.review) return 'Two players to score · 12s review buffer';
   return 'Competitive · Two signed-in players to score';
 }
@@ -4413,8 +4434,8 @@ function connect(adopt = null) {
         state.acks[seat] > seq || !Number.isSafeInteger(state.tick) || state.tick <= predictionTick) return false;
     predictionTick = state.tick;
     if (state.bowlScheme || state.bowlTurn !== undefined) {
-      const { tick, bowlScheme, bowlTurn } = state;
-      bowlCorrection = { tick, bowlScheme, bowlTurn };
+      const { tick, bowlScheme, bowlTurn, bowlMode } = state;
+      bowlCorrection = { tick, bowlScheme, bowlTurn, bowlMode };
     }
     prediction = movementCorrection(state, snapshot);
     predictionLane = source;
@@ -4660,7 +4681,7 @@ function connect(adopt = null) {
       return;
     }
     if (data.type==='no-paint') {
-      if (room===STAGE) paintWall.receive(data);
+      if (room===STAGE && !focusedBowl()) paintWall.receive(data);
       return;
     }
     if (data.type==='drift-state') {
@@ -5167,6 +5188,7 @@ function connect(adopt = null) {
     if (data.duel || duelPlayback.duel)
       duelPlayback.receive(replay || deathShow ? null : data.duel,
         {tick:data.tick,seat,ack:data.acks[seat],life:own?.life,now:simulationTime(messageAt)});
+    if (data.bowlMode === FOCUSED_BOWL && snapshot?.bowlMode !== FOCUSED_BOWL) leaveBowlActivities();
     snapshot = data;
     speaker.setMat(room === STAGE && data.trampoline != null && (practiceHere() || data.stageScheme === 'tower-trampoline')
       ? trampolineGeometry(data.stageScheme, BARE_STAGE) : null);
@@ -5357,7 +5379,7 @@ function connect(adopt = null) {
           setTimeout(() => sfx.stopScream(key), 1500);
         }
       }
-      if (event.type === 'trickcall') {
+      if (event.type === 'trickcall' && !focusedBowl()) {
         const body = event.seat;
         preparingTrick = event;
         try {
@@ -5553,7 +5575,7 @@ canvas.addEventListener('paste', (e) => {
 // Keyboard Enter, the controller's X and the ring's centre all land here.
 const drawingReach = () => heldKind()==='spraypaint' ? SPRAY_REACH : BOWL_CHALK_REACH;
 function canMarkBowl() {
-  return room === STAGE && (heldKind() === 'chalk' || heldKind()==='spraypaint') && seat >= 0 && player?.alive && canRideAndPaint(player) &&
+  return !focusedBowl() && room === STAGE && (heldKind() === 'chalk' || heldKind()==='spraypaint') && seat >= 0 && player?.alive && canRideAndPaint(player) &&
     sheetOpen && !down && !away && !typing() && !radial.open && !wristControls() && !dock && !replay;
 }
 const sprayWalk = walls => heldKind() === 'spraypaint' && walls.some(b => b.walk === 'deck') ? WALK : null;
@@ -7485,7 +7507,7 @@ function pinchBoom(amount) {
 }
 const trainingSettings = { weapon: 'SMG', goal: 3 };
 function wristCanTrain() {
-  return selfMember?.signedIn && room === STAGE && seat >= 0 && player?.alive &&
+  return !focusedBowl() && selfMember?.signedIn && room === STAGE && seat >= 0 && player?.alive &&
     ['practice', TRAINING].includes(snapshot?.stageScheme) && stoneEnabled(liveBowl()?.bowlScheme, TRAINING);
 }
 let cameraHeldAt = null, cameraAdjusted = false;
@@ -9390,7 +9412,7 @@ function step(now, xr) {
   voxFrame(now);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
-  if (sfx.ready && isBowl(room) && !liveBowl()?.bowlScheme && !snapshot?.flower && atFlower(player)) sfx.flowerMusic.prepare();
+  if (sfx.ready && isBowl(room) && !focusedBowl() && !liveBowl()?.bowlScheme && !snapshot?.flower && atFlower(player)) sfx.flowerMusic.prepare();
   const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;
   const emptyGun = gunAmmo === 0;
   const officeCombat = room === STAGE && inTowerOffice(player) && snapshot?.officePatrol?.phase === 'active';
@@ -9406,8 +9428,8 @@ function step(now, xr) {
   const schemeAtHand = pointerSource === 'mouse' && freeCursor && mouseAt
     ? schemeScreenChoice(view.aimOrigin(),view.aimRay(mouseAt.x,mouseAt.y)) || schemeScreenChoice()
     : schemeScreenChoice();
-  const canReach = !!schemeAtHand || (practiceHere() && seat >= 0 && !holding() && player?.alive && !player.bike);
-  const canPunch = emptyHandsOnFoot() && !player.balloon && (controller.id || officeFists()) && sheetOpen && !down && !away &&
+  const canReach = !!schemeAtHand || (!focusedBowl() && practiceHere() && seat >= 0 && !holding() && player?.alive && !player.bike);
+  const canPunch = !focusedBowl() && emptyHandsOnFoot() && !player.balloon && (controller.id || officeFists()) && sheetOpen && !down && !away &&
     !resting && !document.hidden && !screenHasControls && !typing() && !radial.open && !chalkMode && !replay && !xr;
   if (!canPunch) punchQueued = 0; // 👊 (One punch, the right hand's, on RT: LT threw a left until 2026-12-06, @jeffrey: "no need for a left handed punch".)
   if ((gunHeld || canReach || canPunch) && controller.id && !screenHasControls) {
@@ -9664,7 +9686,7 @@ function step(now, xr) {
   }
   // 🎥 A page that only looks on goes where the game is: to the trail when bodies are on it, and home when they are gone.
   // (The TikTok LIVE operator goes only when it says it can: window.liveTrail, toolchain/tv/rax-live RAX_TV_TRAIL=1.)
-  if ((ghost || trailGuest) && connected && !joining() && !query.has('film') && !xr && !visitPaint && !visitJukebox &&
+  if ((ghost || trailGuest) && !focusedBowl() && connected && !joining() && !query.has('film') && !xr && !visitPaint && !visitJukebox &&
       (camFollow || (globalThis.liveSubjectSeat ? !!globalThis.liveTrail : !selfMember?.handle)) &&
       guestMode !== 'nopaint' && guestMode !== 'jukebox' && !guestPair?.userCode && !guestPair?.checking) {
     const to = cameraRoom({ room, home: HOME_ROOM, here: members.filter(liveSubject).length, there: snapshot.away?.bodies || 0,
@@ -9681,7 +9703,7 @@ function step(now, xr) {
   if (bowlGuest && locked()) document.exitPointerLock();
   if (watchOnly && (lockOn || dock)) selectTarget(null);
   if (!bowlGuest || (ghostOf < 0 && guestMode === 'chase')) guestMode = 'orbit';
-  if (bowlGuest && (visitPaint || visitJukebox) && connected && !joining() && !globalThis.liveSubjectSeat &&
+  if (bowlGuest && !focusedBowl() && (visitPaint || visitJukebox) && connected && !joining() && !globalThis.liveSubjectSeat &&
       snapshot?.stageScheme==='practice' && atPool() && !liveBowl()?.bowlScheme) {
     guestMode=visitPaint ? 'nopaint' : 'jukebox';
     visitPaint=visitJukebox=visitGarden=false;
@@ -10134,9 +10156,9 @@ function step(now, xr) {
       chalkContact({...point,y:bowlHeight(point.x,point.z,half())},false));
     const jumpQueued = jumpPresses > 0;
     const washing = canSpray() && keys.has('KeyL') && !dropQueued && !pendingScheme && !screenHasControls;
-    const c = {
+    let c = {
       seq: ++seq,
-      ...(room === COMPETITIVE && {bowlTurn:liveBowl()?.bowlTurn || 0}),
+      ...(isBowl(room) && {bowlTurn:liveBowl()?.bowlTurn || 0}),
       yaw: freeWalk || player?.monowheel ? (yaw + boomOrbit + 360) % 360 : yaw,
       ...(freeWalk && { freeWalk: true }),
       ...(isBowl(room) && focusZoom > 1.05 && sheetOpen && !document.hidden && !dock && !xr && !replay &&
@@ -10259,7 +10281,7 @@ function step(now, xr) {
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (!c.stageScheme && (c.use || (c.drop && gunHeld)) && sightTarget && !c.lock) c.sight = sightTarget;
     else if (c.use && !c.stageScheme && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
-    if (room === COMPETITIVE && gunHeld && c.sight) {
+    if (snapshot?.court?.status === 'live' && gunHeld && c.sight) {
       const aim = tapAngles(player,c.sight,0,0);
       c.yaw = aim.yaw;
       c.pitch = clamp(aim.pitch,-85,85);
@@ -10282,6 +10304,7 @@ function step(now, xr) {
       c.fwd = steering ? clamp(keyFwd + Number(keys.has('ArrowUp')) - Number(keys.has('ArrowDown')) + gamepad.fwd + pad.fwd,-1,1) : 0;
       c.right = steering ? clamp(keyRight + Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')) + gamepad.right + pad.right,-1,1) : 0;
     }
+    if (focusedBowl()) c = bowlMovement(c);
     pending.push(c);
     if (carrying) {
       held = { ...move(held, c, solids(), 0, fixedBoxes(), flat(), openEdges(), half()), walk: held.walk, until: held.until };
@@ -10665,7 +10688,7 @@ function step(now, xr) {
     if (ocean && listeningToWorld() && !document.hidden) sfx.breaker(ocean.wash);
     sfx.waterAt(at && listeningToWorld() ? immersion((ocean ? waterSurface(ocean,at.x,at.z) : waterLevelIn(room)), at.y) : 0);
     const listening = at && listeningToWorld() && connected && !down && !replay && !watchingDeath() && !document.hidden;
-    if (ocean && BARE_STAGE && atPool())
+    if (ocean && BARE_STAGE && atPool() && !focusedBowl())
     {
       // 🎐 Whose hands are on which bells (bell-grip.mjs): this body's own as it is predicted here, the others' as they are drawn (presentation.mjs shownCast), so a key lights and sounds under the foot that is seen on it and a bell swings with the hand that is seen to pull it.
       const held = new Map(), bodies = new Map();
@@ -10698,7 +10721,7 @@ function step(now, xr) {
     const inPhones = !!phonesNow?.linked;
     const wrist = (seat >= 0 && !hasWrist()) || feedCamera || !listening || !radioChannel || (phonesBody && !inPhones) ? null : seat >= 0 ? (player?.alive ? (inPhones ? player : view.wristSpeaker()) : null) : inPhones ? ownAt : ownAt?.alive ? { x: ownAt.x, y: ownAt.y - .55, z: ownAt.z } : null;
     const speaker = BARE_STAGE ? POOL_SPEAKER : STAGE_SPEAKER;
-    const nearTower = !feedCamera && listening && (BARE_STAGE ? atPool() : practiceHere()) &&
+    const nearTower = !focusedBowl() && !feedCamera && listening && (BARE_STAGE ? atPool() : practiceHere()) &&
       Math.hypot(at.x - speaker.x, at.y - speaker.y, at.z - speaker.z) < (sfx.radios?.has('tower') ? 35 : 30);
     const volume = BARE_STAGE ? pool.volume : 1;
     // 🎧 In headphones the wrist radio is in both ears, louder and wider (sfx.mjs phones), and how loud it is there throws the head about (phones.mjs): told to the room with the commands.
@@ -10828,10 +10851,10 @@ function step(now, xr) {
   carPad.y = CAR_PAD.y + lift;
   const orbit = orbitStep();
   const miniature = orbit >= 0.94;
-  const hideBank = miniature || !atPool() || room === COMPETITIVE;
+  const hideBank = focusedBowl() || miniature || !atPool() || snapshot?.court?.status === 'live';
   if (hideBank && !poolPanel.hidden) { station.leave(); arcade.pause(); drift.pause(); }
   for (const p of bankPanels) p.hidden=hideBank || (!!p.jukebox && p!==station);
-  voicePanel.hidden = room === COMPETITIVE || !atPool();
+  voicePanel.hidden = focusedBowl() || snapshot?.court?.status === 'live' || !atPool();
   const followedSeat = useMirror ? mirrorBody : bowlGuest && guestMode !== 'overview' && !wristShot && !attract ? ghostOf : -1;
   if (!hideBank && !document.hidden) {
     // A local player owns their selection. Otherwise follow a borrowed lens,
@@ -10858,7 +10881,7 @@ function step(now, xr) {
     ({yaw,pitch} = eye);
     Object.assign(freecam,{x:eye.x,y:eye.y,z:eye.z,yaw,pitch});
   }
-  if (visitRack && isBowl(room) && sheetOpen && sheetShown && !document.hidden && !down &&
+  if (visitRack && isBowl(room) && !focusedBowl() && sheetOpen && sheetShown && !document.hidden && !down &&
       connected && !joining() && !held && !typing() && !watchOnly && snapshot.stageScheme==='practice' &&
       player?.alive && !player.skyEntry && !miniature) {
     const rack = visitRack;
@@ -11096,7 +11119,7 @@ function step(now, xr) {
     shareReticle: sampleStamp ? shareReticle : null,
     xr, headset: headset.supported, headsetControls: xr ? null : headset.controls,
     inspectScenery: query.has('debug'),
-    trickConfirmed: (sayTrick(snapshot?.players?.[seat] ?? null), snapshot?.players?.[seat] ?? null),
+    trickConfirmed: focusedBowl() ? null : (sayTrick(snapshot?.players?.[seat] ?? null), snapshot?.players?.[seat] ?? null),
     basement: room === BASEMENT,
     half: half(),
     seam: { crossingFrom: crossing?.from ?? (now - crossedAt < 400 ? crossedFrom : null), shown: query.get('seams') !== '0' }, // 🫧 the fences on the lines between rooms are drawn (cyan, amber while between two rooms); ?seams=0 hides them
@@ -11221,7 +11244,7 @@ function step(now, xr) {
     stats: statsShown && ((sheetOpen && sheetShown) || blueprint),
     inspectHud: raxDebug && canvas.hasAttribute('data-inspect-hud'),
     missionBoard,
-    agents: agentLink.agents, agentFlying: agentFlight.flying(), agentWorking: agentFlight.working(missionBoard), roomKey: room === COMPETITIVE ? STAGE : room, episodeHud, episodeCamera: !!feedCamera || !!attract, nowPlaying: null, phonesLink: phonesNow && { ...phonesNow, lostFor: phonesLostAt ? now - phonesLostAt : 0 }, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    agents: agentLink.agents, agentFlying: agentFlight.flying(), agentWorking: agentFlight.working(missionBoard), roomKey: room, episodeHud, episodeCamera: !!feedCamera || !!attract, nowPlaying: null, phonesLink: phonesNow && { ...phonesNow, lostFor: phonesLostAt ? now - phonesLostAt : 0 }, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     nadeArcDots: pullingNade ? nadeArc({...player,yaw,pitch}, drawPower, solids(), snapshot.tick/HZ, half(), fixedBoxes().filter(b => !b.slab && !b.water)) : null,
     nadeDraw: pullingNade ? drawPower : null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
@@ -11259,6 +11282,7 @@ function step(now, xr) {
     replayBursts:shown!==null ? replayRocketBursts(replay?.log || replayLog,shown) : null,
     items: (then || snapshot)?.items,
     bowlScheme: (then || liveBowl())?.bowlScheme,
+    focusedBowl: (then || liveBowl())?.bowlMode === FOCUSED_BOWL,
     readyStone, jungleDoor: snapshot?.jungleDoor || 0, jungleDoorOpened: snapshot?.jungleDoorOpened || 0, mission: snapshot?.mission || null,
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: then ? then.obby : livePads || snapshot?.obby,
     obbyTick: then ? tick : padTick,
@@ -11513,7 +11537,7 @@ function step(now, xr) {
     pairShown ? guestPair.userCode ? 'Check the sign-in code on your phone before continuing.' :
       'Enter the four-digit sign-in code on your phone.' :
     (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || (!scene.bare && (scene.mirrorHint?.label ||
-    guestLabels[watching ? 'watch' : scene.guestStart ? 'play' : scene.guestLogin])) || (scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : promptUnavailable() ? localLabel : playLabel);
+    guestLabels[watching ? 'watch' : scene.guestStart ? 'play' : scene.guestLogin])) || (focusedBowl() ? 'Focused bowl. WASD moves, mouse aims and Space jumps.' : scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : promptUnavailable() ? localLabel : playLabel);
   const description = scene.guestLive && !scene.bare ? label + ' ' + scene.guestLive.label : label;
   if (canvas.ariaLabel !== description) canvas.ariaLabel = description;
   if (bootCover && ((connected && snapshot) || signal.shown)) {

@@ -21,7 +21,32 @@ npm run rax
 Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
 
-Browser guests can run, jump, bop and start the Whistlegraph obby in Origin.
+**Focused bowl.** `npm run rax` starts in `focused-bowl` unless the keeper
+has saved a mode. For an open local session with no saved setting use
+`RAX_BOWL_MODE=open npm run rax`. The keeper can switch the running bowl
+without reloading pages, replacing players or resetting the server.
+[rax focused-bowl](https://aesthetic.computer/rax~focused-bowl) enters the same room.
+Visiting the link leaves the shared mode unchanged.
+
+```sh
+node rax/bin/bowl.mjs status
+node rax/bin/bowl.mjs focused-bowl
+node rax/bin/bowl.mjs open
+```
+
+The command targets `https://aesthetic.computer/rax`. Set `RAX_URL` and
+`AC_TOKEN` together for a different server. Anyone can read
+`GET /raxbowl/mode`. Only a native request with the keeper's AC token can
+`POST` a mode. The choice survives empty rooms and restarts with a state directory.
+
+Focus interrupts any game without awarding a win. It closes the six stones,
+drone training, the Jungle and Fungushead entrances, No Paint, the jukebox
+and the pool radio. It also pauses the trampoline and video, instruments,
+rides, pickups, painting, wings and bops. People can still move, swim,
+talk and watch. Reopening brings back the activities with a fresh turn.
+Use `rax/bin/cut.mjs` for live geometry edits independently of the mode.
+
+In an open bowl, guests can run, jump, bop and start the Whistlegraph obby in Origin.
 A bop counts only when both players have handles. A blocked action brings up
 the **Get a handle** alarm with a short PruttiVox call. Press H or select the
 alarm to sign up for pickups, scoring and other games. The server limits these seats
@@ -36,20 +61,21 @@ The marks return when the game ends. A ball left for a minute
 without a kick returns to its hatch. A minute without a draw, swing, parry or shot
 returns the dueling weapons to the bank.
 
-**Competitive play.** Enter `rax competitive` at the AC prompt or visit
-[the local court](http://127.0.0.1:8787/~competitive). Two different signed-in
-accounts with handles must be seated when the game starts. Use F, RT, a tap or
-a click at the stone. A second draw starts a duel. A replacement player or a
-server restart cancels a live round. Solo, guest-server and debug-clock games
-are practice. Origin stays open for creative tools, spectators and bots.
+**Competitive play.** Every bowl game starts in Origin. Enter `rax` or go
+straight to a stone. Old `rax competitive` addresses enter this same room.
+When exactly two different signed-in accounts with handles are seated and
+playing on an official server, their round counts automatically. Arrivals
+wait for the result. Replacing a player, switching on focus or restarting
+the server cancels the round. Solo runs, larger groups, guests and debug
+clocks play without verified wins.
 
 | Go straight to a stone | Server result |
 | --- | --- |
-| `/~competitive:rocket-fight`, `/~competitive:raxette` | Duel winner |
-| `/~competitive:raxball` | Last player to touch the ball before the net |
-| `/~competitive:obby` | First to the summit |
-| `/~competitive:flower` | Fighters credited by the game on a clear |
-| `/~competitive:flying-heads` | Both seats on a shared win |
+| `/~rocket-fight`, `/~raxette` | Duel winner |
+| `/~raxball` | Last player to touch the ball before the net |
+| `/~obby` | First to the summit |
+| `/~flower` | Fighters credited by the game on a clear |
+| `/~flying-heads` | Both seats on a shared win |
 
 Press T and enter `/standings` for verified wins. The server checks the
 players, round, clock and game outcome. A verified result cannot establish who
@@ -72,7 +98,7 @@ prunes clips aged 24 hours on startup, on save and every 15 minutes.
 `RAX_COURT_REVIEW=0` disables new recording. Without a state directory,
 standings last only for the process and review is unavailable.
 
-**Raxball.** Enter `rax raxball` or [walk to the stone](http://127.0.0.1:8787/~raxball). Click or press F by the smiling stone in the west bank. The countdown locks the living players in the bowl inside the glass and flattens the trampoline into the kickoff circle. Arrivals and visitors on the walk can watch and join the next serve. A respawn keeps your place. A replacement cannot inherit it. In `rax competitive`, both signed-in players must be inside at the serve for a verified win. The dome and floor release on reset.
+**Raxball.** Enter `rax raxball` or [walk to the stone](http://127.0.0.1:8787/~raxball). Click or press F by the smiling stone in the west bank. The countdown locks the living players in the bowl inside the glass and flattens the trampoline into the kickoff circle. Arrivals and visitors on the walk can watch and join the next serve. A respawn keeps your place. A replacement cannot inherit it. For a competitive round, both signed-in players must be inside at the serve for a verified win. The dome and floor release on reset.
 
 **The dome.** The sky and silent stadium loop show through glass. The clock, last kick and ball speed follow the game. A wave wets the panels and drains down them. Press T and type `/dome sky`, `/dome video`, `/dome glass` or `/dome both`. Use `/dome load` for a local panorama or video. Load one of each to combine them. Only this tab uses the files. `/dome reset` restores the originals. With reduced motion the screen holds a still frame.
 

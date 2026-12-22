@@ -76,7 +76,7 @@ export function noPaintRoom(directory,sendText) {
       await rename(file+'.pending',file);
     }).catch(e=>console.warn('No Paint wall save:',e.message));
   }
-  const available=match=>loaded && match.stageScheme==='practice' && match.slab?.ship && !match.bowlScheme;
+  const available=match=>loaded && !match.focusedBowl && match.stageScheme==='practice' && match.slab?.ship && !match.bowlScheme;
   function choose(match,seat,pad,round,turn) {
     if (!available(match) || paper.round!==round || paper.turn!==turn || !pad) return false;
     const body=match.seats[seat]?.player, age=match.tick-last;
@@ -108,7 +108,7 @@ export function noPaintRoom(directory,sendText) {
   }
   function step(room,guests) {
     const match=room.match;
-    if (!loaded || room.handoff || !match.slab?.ship) return;
+    if (!loaded || room.handoff || match.focusedBowl || !match.slab?.ship) return;
     if (origin!==match || match.tick<last) {
       origin=match;
       last=match.tick-exhibition;

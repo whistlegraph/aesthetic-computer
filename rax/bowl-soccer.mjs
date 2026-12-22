@@ -113,7 +113,7 @@ export function createBowlSoccer(match, parked = () => false) {
       // Older saves could include a live shot and another game. Retain
       // the scores, but put the ball back when that court is occupied.
       const active = match.bowlScheme;
-      if (active && active !== 'soccer') reset();
+      if (match.focusedBowl || (active && active !== 'soccer')) reset();
       else {
         idle = idleOf(run);
         ({phase, age, opening, entry, cleared, startedAt, lastTouch, winner} = run);
@@ -136,7 +136,7 @@ export function createBowlSoccer(match, parked = () => false) {
         x,y,z,vx,vy,vz};
     },
     resume(saved) {
-      if (!saved || phase !== 'ready' || match.bowlScheme || !['countdown','pop','play'].includes(saved.phase)) return;
+      if (!saved || match.focusedBowl || phase !== 'ready' || match.bowlScheme || !['countdown','pop','play'].includes(saved.phase)) return;
       const {x,y,z,vx,vy,vz,elapsed} = saved;
       if (![x,y,z,vx,vy,vz].every(Number.isFinite) || Math.hypot(x,z)>STAGE_HALF ||
           y < -1 || y > 100 || Math.hypot(vx,vy,vz)>100 ||
@@ -181,7 +181,7 @@ export function createBowlSoccer(match, parked = () => false) {
         ...(cue && {cue}) };
     },
     open(p) {
-      if (phase !== 'ready' || match.bowlScheme || !atServe(p)) return false;
+      if (match.focusedBowl || phase !== 'ready' || match.bowlScheme || !atServe(p)) return false;
       painting = (painting+1)%ballGallery.length;
       startedAt = match.tick || 0;
       idle = 0;

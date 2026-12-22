@@ -64,7 +64,7 @@ try {
     await page.goto(url);
     await page.waitForFunction(()=>window.raxDebug?.().seat>=0 && raxDebug().player?.x!=null);
     if (movementRTC) await page.waitForFunction(()=>raxMovement().open);
-    const match=app.rooms.get(room).match;
+    const match=app.rooms.get(STAGE).match;
     await page.evaluate(()=>document.querySelector('#game').setAttribute('data-inspect-hud',''));
     await page.waitForFunction(id=>document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id===id),
       rockets ? 'rocket-hint' : 'saber-hint',{timeout:18000});
@@ -100,7 +100,7 @@ try {
     else await page.keyboard.press(returning ? 'KeyX' : 'KeyF');
   }
   const a=await enter('rose');
-  const m=app.rooms.get(room).match;
+  const m=app.rooms.get(STAGE).match;
   const watchRockets=page=>page.evaluate(()=>{
     const trace=window.rocketTrace={voice:[],door:[],launch:0,blast:0,motors:0,updates:0};
     const hatch=raxSfx.soccer.bind(raxSfx);
@@ -208,7 +208,7 @@ try {
         sample();
       },first.seat);
     }
-    for (const ws of app.rooms.get(room).clients.keys()) {
+    for (const ws of app.rooms.get(STAGE).clients.keys()) {
       const send=ws.send.bind(ws), emit=ws.emit.bind(ws), wait=rtt ? rtt/2 : 225;
       ws.send=(text,...args)=>{
         if (typeof text!=='string' || !text.startsWith('{"type":"snapshot",')) return send(text,...args);

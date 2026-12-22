@@ -1307,7 +1307,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const neon = neonDrawer({ far: ff1Player ? 0 : undefined }); // 🌃 (neon.mjs: the bank's signs after sunset; the art computer draws them all coarse)
   const obbyLights = [];
   const lightVolumes = new LightVolumes();
-  const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false, { handrail = true, bevel = true } = {}) =>
+  const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false, { handrail = true, bevel = true, focusedBowl = false } = {}) =>
     model((whole) => {
       const { box, quad, tri } = cut?.length ? cutMesh(whole, cut, only) : whole;
       // (No ground beyond the walls: it was the sky's colour anyway, and a
@@ -1318,15 +1318,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const rim = (k,r=W) => [Math.sin(k*2*Math.PI/sides)*r,Math.cos(k*2*Math.PI/sides)*r];
       // 🪨 The bare roof's floor: flagstones, a Voronoi cell each, no two alike and no gap between (flagstones.mjs; 2026-12-05, @jeffrey: "can we make the floor not marble … more plain … panels … voronoi style … no gap … no regularity so its like a stone wall").
       if (disc && BARE_STAGE) {
-        const tiles = bowl && !tileMesh ? bankGlass() : null;
+        const activities = bowl && !focusedBowl;
+        const tiles = activities && !tileMesh ? bankGlass() : null;
         const faces = tiles && poolFaces();
         const bankFace = tiles && ((a,b,c,panel,center,inks) => {
           tiles.face(a,b,c,center);
           faces.face(a,b,c,panel,inks);
         });
         const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, {
-          court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS, bowlPaint:bowl, song:bowl && stoneSong,
-          socket: bowl && [SERVE, OBBY_BUTTON, FIRE_BUTTON, FLOWER_BUTTON, RACK, HEADS_BUTTON, ROCKET_BUTTON, JUNGLE_STONE, DRAWING_STONE], bevel,
+          court: BOWL_COURT, bankFace, bankInset: activities && BANK_INSETS, bowlPaint:bowl, song:activities && stoneSong,
+          socket: activities && [SERVE, OBBY_BUTTON, FIRE_BUTTON, FLOWER_BUTTON, RACK, HEADS_BUTTON, ROCKET_BUTTON, JUNGLE_STONE, DRAWING_STONE], bevel,
         });
         if (tiles) {
           tileMesh = tiles.mesh();
@@ -1351,13 +1352,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (bowl) returnStones ??= stoneSeeds(stones);
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
         let court = stones;
-        if (bowl) {
+        if (activities) {
           court = holed(court, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring, BOWL_MAT_SIDES);
           for (const socket of [stoneSocket,obbySocket,fireSocket,flowerSocket,saberSocket,headsSocket,rocketSocket,jungleSocket,drawingSocket])
             socket({quad,tri},flagstoneMaterial);
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
-        if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: walkMaterial, metal: MATERIAL.metal, tint, handrail }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
+        if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: focusedBowl ? masonryMaterial : walkMaterial, metal: MATERIAL.metal, tint, handrail }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
         if (bowl) paintShip({box, quad});
       }
       else if (disc) {
@@ -4481,6 +4482,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     bowlScheme = null,
+    focusedBowl = false,
     readyStone = null,
     rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', jungleDoor = 0, jungleDoorOpened = 0, mission = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
@@ -5675,7 +5677,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const linkRadio = TRY.radio !== null ? { delay: TRY.radio, uneven: TRY.radio * .6 } : radio;
     practice = stagePractice(roomKey, stageScheme);
     padInk = undefined;
-    soccer = stoneEnabled(bowlScheme, 'soccer') ? balls[0]?.panels : null;
+    soccer = !focusedBowl && stoneEnabled(bowlScheme, 'soccer') ? balls[0]?.panels : null;
     raxball = soccer && ship && practice && !blueprint && !orbit && !replaying
       ? ballEffects.raxballFrame(balls[0], balls[0]?.shownTick ?? trainingTick, reducedMotion?.matches) : null;
     flowerLight = ship && practice && flower && !blueprint && !daylight && !orbit && !xr?.mixed
@@ -5723,7 +5725,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (!xr) host.setBowlPaint?.(paintedBowl || null, paintDrop, glowLight);
     raisedDecks = combatRoof && !BARE_STAGE;
     host.setPlatformPaint?.(raisedDecks ? platformPaint : null);
-    const radioSeen = practice && !xr && !reducedMotion?.matches
+    const radioSeen = !focusedBowl && practice && !xr && !reducedMotion?.matches
       ? { delay: linkRadio?.delay || 0, uneven: linkRadio?.uneven || 0, pressure: speakerPressure,
         // The pool TV, stone lip and speaker stay rigid inside the first metre.
         innerRadius: BARE_STAGE ? 1 : 0, clock: radioClock(worldTime), origin: BARE_STAGE ? POOL_SPEAKER : STAGE_SPEAKER } : null;
@@ -6068,7 +6070,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     glassDrawing = !blueprint && glassHere && !glassBroken && !slowDevice && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxGlass !== false &&
       Math.abs(glassDistance(eye.x,eye.z)) > GLASS.thick && Math.hypot(eye.x - GLASS.x, eye.z - GLASS.z) < 90 &&
       !projector.unseen(glassMeshes().plain, GLASS.x, 0, GLASS.z, GLASS.yaw, 0, 1, 0);
-    tileView = !blueprint && !!(tileMesh && !glassHere && ship && half===STAGE_HALF && !ledges &&
+    tileView = !focusedBowl && !blueprint && !!(tileMesh && !glassHere && ship && half===STAGE_HALF && !ledges &&
       !cuts?.some(cutsBankGlass) &&
       !xr && projector.card && orbit===0 && globalThis.raxGlass!==false &&
       bankGlassVisible(projector,tileMesh,STAGE_HALF));
@@ -6340,7 +6342,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // A room made by name stands in the open, on a platform; a game's arena has its walls.
       // (Behind the prompt's curtain the room is a small thing in a corner: only the roof is drawn there. The tower under it and the street, four hundred metres of them, ran out over the whole prompt.)
       const bowl = roomKey===STAGE && !scheme && PLAIN_ROOF;
-      const kind = `${half}:${bowl ? 'bowl' : scheme ? 'walled' : 'open'}:${orbit > 0.02 ? 'roof' : 'tower'}`;
+      const kind = `${half}:${focusedBowl ? 'focused-bowl' : bowl ? 'bowl' : scheme ? 'walled' : 'open'}:${orbit > 0.02 ? 'roof' : 'tower'}`;
       const cliff = roomKey === DIVE_ROOM && !scheme; // 🤿 (the cliff is its own ground: no block, no tower under it, no city)
       const jungle = roomKey === JUNGLE_ROOM && !scheme; // 🌴 (and so is the clearing)
       const fungus = roomKey === FUNGUS_ROOM && !scheme; // ✏️ (and the drawing's floor)
@@ -6354,7 +6356,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const cutKind = cuts?.length ? `${kind}:cut:${cutKey(cuts)}` : rails ? kind + ':rails' : kind;
         const arenaFor = (key, bevel) => {
           if (!arenas.has(key)) arenas.set(key, buildArena(PALETTES[paletteName], half, !!scheme,
-            !(orbit > 0.02), bowl, cuts, false, { handrail: !rails, bevel }));
+            !(orbit > 0.02), bowl, cuts, false, { handrail: !rails, bevel, focusedBowl }));
           return arenas.get(key);
         };
         const floor = arenaFor(cutKind, true);
@@ -6378,11 +6380,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           try { draw(railMesh(eye,projector.forward,pixel)); }
           finally { projector.thin = thin; projector.resident = resident; }
         }
-        if (bowl && BARE_STAGE) drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
+        if (bowl && BARE_STAGE && !focusedBowl) drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
         if (bowl && hatchesOpen) {
           drawHatches(draw,waveTick-headsRound.start,reducedMotion?.matches,volumes);
           drawJungleStone(draw,false,false,false);
-        } else if (bowl && BARE_STAGE) {
+        } else if (bowl && BARE_STAGE && !focusedBowl) {
           // Nudge the stone along the slope normal. Reduced motion gives it a fixed offset.
           if (readyStone !== nudgeFor) { nudgeFor = readyStone; nudgeAt = now; }
           const nudged = name => {
@@ -6442,7 +6444,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (!addModels.has(k)) { cordons.delete(c.id); addModels.set(k, model((mesh) => drawAdd(cuts?.length ? cutMesh(mesh, cuts) : mesh, c))); }
           draw(addModels.get(k));
         }
-        for (const c of cuts || []) if (cordons.has(c.id)) { cordons.delete(c.id); cutFalls.set(c.id, { made: buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, [c], true), at: now }); }
+        for (const c of cuts || []) if (cordons.has(c.id)) { cordons.delete(c.id); cutFalls.set(c.id, { made: buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, [c], true, {focusedBowl}), at: now }); }
         for (const [id, fall] of cutFalls) {
           const t = (now - fall.at) / 1000;
           if (t > 4) cutFalls.delete(id); else draw(fall.made, 0, -6 * t * t, 0);
@@ -6749,7 +6751,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     muzzleGlint = null, gunSight = null, punchHands = null;
     poses = new Map(items?.map(it => [it.id, it]));
     // The bowl keeps the decks without the tower furnishings.
-    if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme) {
+    if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !focusedBowl) {
       const age = course && stageScheme === 'practice' ? course.wash.age : FULL_AT;
       const locked = bowlScheme === 'soccer' || soccer?.scheme === 'soccer';
       const opening = locked ? 0 : matOpening(age), open = opening === 1, cloth = open ? trampoline ?? [] : [];
@@ -6764,6 +6766,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const cover = locked ? null : poolCover(age, course ? poolInk(course.wash.cycle)[1] : 0x80fff0);
       if (cover) draw(cover);
       if (gibWorld) { gibWorld.mat=mat; gibWorld.video=video; gibWorld.cover=cover; }
+    }
+    if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme) {
       // 🐟 What the wave brought (pool-life.mjs): drawn here, under the water sheet that is laid over the court last.
       // (All of one kind swim on the same clock, so each kind's program is run once a frame.)
       if (course && stageScheme === 'practice') {
@@ -9207,7 +9211,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           !returnToKeys && !chalkMode && !crib && !screenCursor && !held.context?.panel && !wallCode && !building) {
         // 🏃 (The triple jump's standing tip, 'run, jump each landing', is no longer always there: a run on the ground opens it for RUN_TIP_MS, three times a visit and not twice in twenty seconds, after the first line has gone. The tricks that answer what the body is doing now stay as they are.)
         if (Math.hypot(me.vx || 0, me.vz || 0) > 2 && me.onGround !== false && runTips < 3 && now - runTipAt > 20000 && seatedAt !== null && now - seatedAt > INTRO_MS) { runTipAt = now; runTips++; }
-        const hints = trickHints(me, input, touch?.scheme, lockedOn, besideWall(me), !!PROFILES[padLayoutShown()]).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
+        const hints = focusedBowl ? [] : trickHints(me, input, touch?.scheme, lockedOn, besideWall(me), !!PROFILES[padLayoutShown()]).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
         if (input === 'keys' && !puppetKey && matSpeaker?.near(me))
           hints.push('{k} ' + (matSpeaker.enabled ? 'mute' : 'unmute') + ' tramp announcer');
         for (const line of hints) rows.push(colourRow(hintSpans(line, THEME.text)));
@@ -10491,7 +10495,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const touchAction = touchButtons.find(b => b.held)?.name ??
       (lastButton && now - lastButton.at < 3000 ? lastButton.name : null);
     const tips = !bare && !watchOnly && !mirrored && !replaying && !radial && !scheme?.flat &&
-      touchButtons.some(b => b.name === 'duck') ? touchTricks(me, touchAction) : [];
+      !focusedBowl && touchButtons.some(b => b.name === 'duck') ? touchTricks(me, touchAction) : [];
     if (tips.length) {
       const { unit } = hud, first = touchButtons[0];
       const wide = Math.max(...tips.map(smallWidth)) * unit;
@@ -11392,7 +11396,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }),W,H);
     }
     // One small line just above the sight. A trick stacks above a live combo.
-    if (!bare && !xr && !replaying && seat >= 0) {
+    if (!focusedBowl && !bare && !xr && !replaying && seat >= 0) {
       const combo = trampolineCombo(me);
       // 🤸 The flips turned in this air, from the second, as the announcer counts them (trick-calls.mjs).
       const turned = flipsDone(me), flips = turned >= 2 ? 'x' + turned + ' flips' : null;

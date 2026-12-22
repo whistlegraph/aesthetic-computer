@@ -1,5 +1,5 @@
 import { INPUT_BATCH } from './match.mjs';
-import { command } from './net.mjs';
+import { command, bowlMovement } from './net.mjs';
 
 // A peer can open with earlier commands still in flight over WebSocket.
 // Hold a bounded window until either path supplies the missing sequence.
@@ -29,6 +29,11 @@ export class MovementInput {
       this.epoch = epoch;
       this.lastReceipt.udp = this.lastReceipt.backup = -Infinity;
     }
+    // A change can land between a packet and the gap it is waiting on.
+    if (this.turn !== match.bowlTurn) {
+      for (const [seq, c] of this.waiting) this.waiting.set(seq, bowlMovement(c));
+      this.turn = match.bowlTurn;
+    }
     let active = false;
     if (!fast) active = match.input(seat, commands);
     let next = (body.queue.at(-1)?.seq ?? body.ack) + 1;
@@ -36,7 +41,7 @@ export class MovementInput {
     if (fast) {
       for (const raw of commands) {
         if (raw?.seq >= next && raw.seq < next + 32 && !this.waiting.has(raw.seq) && command(raw))
-          this.waiting.set(raw.seq, match.competitive && raw.bowlTurn !== match.bowlTurn
+          this.waiting.set(raw.seq, match.focusedBowl ? bowlMovement(raw) : match.competitive && raw.bowlTurn !== match.bowlTurn
             ? {...raw, bowlTurn:-1} : raw);
       }
     }
