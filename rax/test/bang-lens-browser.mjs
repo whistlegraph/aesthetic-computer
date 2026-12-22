@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
 import { chestPulse } from '../gait.mjs';
+import { binocularView, faceSample } from '../binocular.mjs';
+import { lensWide, unlens } from '../planet.mjs';
+import { LOOK_LENS } from '../project.mjs';
 import { PNG } from 'pngjs';
 import { createRaxServer } from '../server.mjs';
 const app = createRaxServer({guests:true});
@@ -33,7 +36,7 @@ try {
         await host.ready;
       } else host = await (await import('./lens-host-gl.mjs')).LensScene3DGL.create(canvas);
       host.resize(128,96);
-      window.picture = ({bang, depth, rocketWaves, warble, spray, pulse, saveSea, crossing, still, seaBend, seaFront, eyeX=0, offset=0, water=0, flow=0, paving=false, calmSea=false})=>{
+      window.picture = ({bang, depth, firstPerson, binocular, projection, rocketWaves, warble, spray, pulse, saveSea, crossing, still, seaBend, seaFront, eyeX=0, offset=0, water=0, flow=0, paving=false, calmSea=false})=>{
         host.beginFrame();
         const tri = (a,b,c,ink=180)=>host.scene.triangle(...a,0,...b,0,...c,0,ink,ink,ink,128,96);
         tri([0,0],[128,0],[0,96],4); tri([0,96],[128,0],[128,96],4);
@@ -45,7 +48,13 @@ try {
           host.scene.uvs[i+1] = paving ? 0 : -1;
           if (paving) host.scene.uvs[i-2] = Math.floor(i/24)%16 * 64/depth;
         }
-        const lens = {spray,pulse,water,flow,calmSea,saveSea, crossing, still, seaBend, seaFront, sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,rocketWaves,warble,warbleBass:[.8,.9,0,0]};
+        // A translucent room tint covers the whole software HUD. Its
+        // depth must not replace the stripes before the eyes resolve.
+        if (firstPerson && backend === 'Canvas') {
+          host.scene.vertices.set([-1,-1,-.9999,4,1,0, 3,-1,-.9999,4,1,0, -1,3,-.9999,4,1,0],
+            host.scene.triangleCount++ * 18);
+        }
+        const lens = {firstPerson,binocular,spray,pulse,water,flow,calmSea,saveSea, crossing, still, seaBend, seaFront, sx:1,sy:1,wide:1,lens:0,...projection,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,rocketWaves,warble,warbleBass:[.8,.9,0,0]};
         // Aim down at the bowl from twelve metres above its centre.
         const metal = {layer:-1, east:[1,0,0], up:[0,0,-1], seaEye:[eyeX,12,0], shift:[0,0],lamp:[0,0,-1]};
         host.present({metal,flagstoneLayer:paving ? 0 : -1,clear:[0,0,0,1],lens: backend === 'Canvas' ? null : lens, worldWaves:lens});
@@ -53,6 +62,42 @@ try {
       };
     },backend);
     const frame = async (bang,depth) => PNG.sync.read(Buffer.from((await page.evaluate(input=>window.picture(input),{bang,depth})).split(',')[1],'base64'));
+    // Two blurred red edges against neutral vertical stripes. The face
+    // stays put when depth changes. Only foreground stripes should split.
+    const glance = async (depth, binocular, projection) => PNG.sync.read(Buffer.from((await page.evaluate(
+      input => window.picture(input), {depth, firstPerson:true, binocular, projection})).split(',')[1], 'base64')).data;
+    const down = binocularView(-85, 1, 1.7, [1,0,0]), reduced = binocularView(-85, 1, 1.7, [1,0,0], true);
+    const base = await glance(.5), face = await glance(.5, reduced), both = await glance(.5, down);
+    for (const x of [48, 79]) {
+      const i = 4*(128*74+x);
+      assert.ok(face[i] > face[i+2] + 65, backend+' sees nose at '+x);
+    }
+    assert.deepEqual(face.subarray(0,4*128*48),base.subarray(0,4*128*48), backend+' face below aim');
+    let split = 0;
+    for (let y=0; y<48; y++) for (let x=0; x<128; x++) {
+      const i = 4*(128*y+x);
+      if (Math.abs(both[i]-face[i]) < 8) continue;
+      assert.ok(Math.hypot((x-63.5)/64,(y-47.5)/48) > .2, backend+' clear aim');
+      split++;
+    }
+    assert.ok(split > 1000, backend+' foreground split '+split);
+    assert.deepEqual(await glance(2, down), await glance(2, reduced), backend+' far stripes stay fused');
+    assert.deepEqual(await glance(.5), base, backend+' reset on looking up');
+    // Change only the nose colour. The red difference isolates the two
+    // silhouettes even where a portrait lens compresses the lower face.
+    const sx = 1.1, sy = .56;
+    const tall = {sx, sy, lens:LOOK_LENS, wide:lensWide(sx, sy, LOOK_LENS)};
+    const red = await glance(2, reduced, tall);
+    const black = await glance(2, {...reduced, skin:[0,0,0,1]}, tall);
+    const rgb = [], gain = backend === 'Canvas' ? .875 : 1;
+    for (let y=48; y<96; y+=2) for (let x=0; x<128; x+=3) {
+      const qx = ((x+.5)/64-1)/sx, qy = (1-(y+.5)/48)/sy;
+      const r = Math.hypot(qx,qy), k = unlens(r, LOOK_LENS)/r;
+      const alpha = faceSample(reduced, qx*k, qy*k, rgb);
+      const expected = alpha ? alpha * (rgb[0]-rgb[1]) * 255 * gain : 0;
+      const p = 4*(128*y+x);
+      assert.ok(Math.abs(red[p]-black[p]-expected) < 3, backend+' bent nose at '+[x,y]);
+    }
     for (const centerX of [0,1.15]) {
       const centerZ = 6, worldRadius = 2.5;
       for (const surfaceDepth of [0,2,6,15]) {

@@ -1,7 +1,7 @@
 // Project/clamp at the camera near plane, then write directly into Oskiewar's
 // reusable scene buffer. Every face and letter participates in the depth test.
 import { projectRadio } from './radio-field.mjs';
-import { bend, sight, hidden, depthRange, lensWide, widest, ballOf, NEAR, FAR, SPLIT, SHARE } from './planet.mjs';
+import { bend, sight, hidden, depthRange, lensScale, lensWide, widest, ballOf, NEAR, FAR, SPLIT, SHARE } from './planet.mjs';
 import { skinOf, SKIN_FLOATS, isObjectSurface, isPigmentSurface, GLASS_SURFACE, OCEAN_SURFACE } from './skin.mjs';
 // 📺 Screens: models whose pixels are a picture shown, not a thing lit. The
 // lens (lens-host.mjs) glazes them as the Prompt's paper is glazed.
@@ -342,7 +342,7 @@ export class Projector {
     return this.card ? 1 : this.squeeze(x, y);
   }
   squeeze(x, y) {
-    return this.lens ? 1 + (2 / (1 + Math.sqrt(1 + x * x + y * y)) - 1) * this.lens : 1;
+    return lensScale(x, y, this.lens);
   }
   // One triangle, in the eye's own space (right, up, ahead), put on the
   // screen in its colour. Under the lens a straight edge is a curve, so an

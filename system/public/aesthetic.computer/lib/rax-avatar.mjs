@@ -88,15 +88,16 @@ export function lightMouth(center) {
   return (center >> 16) * .3 + ((center >> 8) & 255) * .59 + (center & 255) * .11 < 90;
 }
 
-// Eye and expression patches in head space. Gaze ranges from -3 to 3.
+// Gaze spans -3 to 3. Convergence draws both pupils toward the nose in three steps.
 // Zero eye height leaves just the mouth, including during a blink.
-export function avatarFace(rect, xStep, yStep, h, mouth, light, eye = 0x181818, pupil = 0xffffff) {
+export function avatarFace(rect, xStep, yStep, h, mouth, light, eye = 0x181818, pupil = 0xffffff, converge = 0) {
   const bottom = 1.59 + (.07 - h) / 2;
   if (h > 0) for (const left of [-.14, .05]) {
     rect(left, bottom, .19, .09, h, eye);
     if (h > .012) {
       const size = Math.min(.022, h - .008);
-      const x = left + (.09 - size) / 2 + xStep / 3 * ((.09 - size) / 2 - .004);
+      const gaze = xStep * (1 - converge / 3) + (left < 0 ? converge : -converge);
+      const x = left + (.09 - size) / 2 + gaze / 3 * ((.09 - size) / 2 - .004);
       const y = bottom + (h - size) / 2 + yStep / 3 * ((h - size) / 2 - .004);
       rect(x, y, .192, size, size, pupil);
     }

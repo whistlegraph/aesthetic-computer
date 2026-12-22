@@ -12,8 +12,9 @@ import { groundScale, RIM_SCALE } from './bowl-surface.mjs';
 import { BankGrain, canvasInk, paintUniforms, PAINT_VECTORS, isSprayInk } from './bowl-texture.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 
-import { unlens } from './planet.mjs';
+import { lensScale, unlens } from './planet.mjs';
 import { gradeChannel } from './lens-grade.mjs';
+import { eyeSpread, faceSample } from './binocular.mjs';
 import { rocketBend } from './rocket-wave.mjs';
 import { radioTravel } from './radio-field.mjs';
 import { cloudPixel } from './smoke.mjs';
@@ -151,13 +152,14 @@ export class CanvasScene {
     const waves = blueprint ? null : worldWaves || lens;
     if (blueprint) daylight = false;
     const spatial = !!(waves?.radioSource || waves?.bang?.[3] || waves?.rocketWaves || waves?.warble?.length);
-    if (spatial || daylight) {
+    const keepNear = spatial || daylight || !!waves?.binocular?.eyes[3];
+    if (keepNear) {
       if (this.worldNear?.length !== width * height) this.worldNear = new Float32Array(width * height);
       else this.worldNear.fill(0);
     }
     this.depth.fill(Infinity);
     const { vertices, uvs, triangleCount } = this.scene;
-    const { depth: depthBuffer, worldNear } = this, keepNear = spatial || daylight;
+    const { depth: depthBuffer, worldNear } = this;
     const smokeColor = new Float32Array(4), stoneUV = new Float64Array(6);
     const pane=new Float32Array(4), tone=new Float32Array(4), bounce=new Float32Array(9);
     const uplight=stones[1] && metal?.seaEye && waves && !blueprint;
@@ -170,6 +172,8 @@ export class CanvasScene {
     // preserving submission order within each pass just like the GPU.
     const passes = worldOnly ? 1 : 2;
     for (let pass = 0; pass < passes; pass++) for (let tri = 0, run = 0; tri < triangleCount; tri++) {
+      // Resolve both eyes before a transparent HUD tint can replace the world depth.
+      if (tri === 0 && pass === 1 && waves?.binocular) this.drawBinocular(waves);
       if (worldOnly && tri === hudRuns?.[run]) {
         tri = hudRuns[run+1]-1;
         run += 2;
@@ -522,6 +526,64 @@ export class CanvasScene {
     }
   }
 
+  copyWorld() {
+    const { data } = this.image;
+    if (this.wavePicture?.length !== data.length) this.wavePicture = new Uint8ClampedArray(data.length);
+    this.wavePicture.set(data);
+    return this.wavePicture;
+  }
+
+  drawBinocular({binocular, sx, sy, lens}) {
+    const {width, height, data} = this.image, near = this.worldNear;
+    const {eyes} = binocular, color = [0,0,0];
+    // Sample the inverse lens by squared radius. Interpolation skips a
+    // Newton solve per pixel on the first glance, resize and zoom.
+    const limit = Math.ceil(1/(sx*sx) + 1/(sy*sy));
+    const rays = this.eyeRays ??= {k: new Float64Array(4097)};
+    const scale = (rays.k.length - 1)/limit;
+    if (lens && (rays.limit !== limit || rays.lens !== lens)) {
+      rays.limit = limit;
+      rays.lens = lens;
+      rays.k[0] = 1;
+      for (let j = 1; j < rays.k.length; j++) {
+        const r = Math.sqrt(j/scale);
+        rays.k[j] = unlens(r, lens)/r;
+      }
+    }
+    const src = eyes[3] && this.copyWorld();
+    // Canvas triangles already have the lens applied. Project each eye's
+    // offset through the same curve, including the bend in the vertical.
+    const sample = (x, y) => {
+      const k = lensScale(x, y, lens);
+      const col = Math.floor((1 + x*k*sx)*width/2), row = Math.floor((1 - y*k*sy)*height/2);
+      return col >= 0 && col < width && row >= 0 && row < height ? row*width + col : -1;
+    };
+    const threshold = Math.max(.8, eyes[2]);
+    for (let y = src ? 0 : height >> 1; y < height; y++) {
+      const qy = (1 - 2*(y+.5)/height)/sy;
+      for (let x = 0; x < width; x++) {
+        const i = y*width+x, split = src && near[i] > threshold;
+        if (qy >= 0 && !split) continue;
+        const qx = (2*(x+.5)/width - 1)/sx;
+        let k = 1;
+        if (lens) {
+          const t = (qx*qx + qy*qy)*scale, j = Math.floor(t);
+          k = rays.k[j] + (rays.k[j+1] - rays.k[j])*(t-j);
+        }
+        const rx = qx*k, ry = qy*k, p = 4*i;
+        const alpha = qy < 0 ? faceSample(binocular, rx, ry, color) : 0;
+        if (split && alpha < 1) {
+          const gap = eyeSpread(eyes, Math.min(2, near[i]), Math.sqrt(rx*rx + ry*ry));
+          const a = sample(rx-gap, ry), b = sample(rx+gap, ry);
+          if (a !== b && near[a] >= 0 && near[b] >= 0) {
+            for (let c=0; c<3; c++) data[p+c] = .5*src[p+c] + .25*(src[4*a+c]+src[4*b+c]);
+          }
+        }
+        if (alpha) for (let c=0; c<3; c++) data[p+c] += alpha*(color[c]*255-data[p+c]);
+      }
+    }
+  }
+
   // The winning triangle supplies reciprocal optical depth. Sample only another
   // pixel on that surface so a wave behind the watch or a wall cannot pull it along.
   warpWorld(waves) {
@@ -543,9 +605,7 @@ export class CanvasScene {
       if (y <= -r) top = Math.max(0, Math.floor(cy));
       if (y >= r) bottom = Math.min(height, Math.ceil(cy));
     }
-    if (this.wavePicture?.length !== data.length) this.wavePicture = new Uint8ClampedArray(data.length);
-    const src = this.wavePicture;
-    src.set(data);
+    const src = this.copyWorld();
     const near = this.worldNear, storm = Math.min(1, .8 * (waves.radio?.delay || 0) + (waves.radio?.uneven || 0));
     const bass = waves.warbleBass?.[0] || 0, level = waves.warbleBass?.[1] || 0;
     const time = waves.time ?? performance.now() / 1000;
@@ -604,7 +664,7 @@ export class CanvasScene {
           const travel = radioTravel(dist, storm, radioProject[2], radioProject[3], waves.radio?.uneven || 0, waves.radio?.innerRadius) / dist;
           const invZ = 1 / Math.max(.1,z + dz * travel);
           const nx = (rayX * z + dx * travel) * invZ, ny = (rayY * z + dy * travel) * invZ;
-          const bend = lens ? 1 + (2 / (1 + Math.sqrt(1 + nx*nx + ny*ny)) - 1) * lens : 1;
+          const bend = lensScale(nx, ny, lens);
           offsetX += (nx * bend - qx) * sx * width * .5;
           offsetY -= (ny * bend - qy) * sy * height * .5;
         }

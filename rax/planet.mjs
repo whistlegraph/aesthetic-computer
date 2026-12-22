@@ -61,6 +61,11 @@ export function depthRange(clear = 0) {
 }
 export const depthAt = (range, z) => (z <= range.split ? range.a - range.b / z : z >= range.open ? range.c - range.d / z : SHARE);
 
+// Stereographic compression of a ray (x, y, 1) before the screen scales.
+export function lensScale(x, y, lens) {
+  return lens ? 1 + (2 / (1 + Math.sqrt(1 + x*x + y*y)) - 1) * lens : 1;
+}
+
 // How far out (as a tangent) the flat picture must reach for a place r out on
 // the lensed one: the inverse of r = t (1 + (2 / (1 + sqrt(1 + t t)) - 1) lens).
 export function unlens(r, lens) {

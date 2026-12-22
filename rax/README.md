@@ -815,7 +815,7 @@ Both reuse the stone mesh and update posed swimmers in place. The translucent
 water draws after the swimmers in both views.
 Rax tries WebGPU, then WebGL 2. If both fail, a 2D canvas draws the same
 projected world and HUD with a software depth buffer and textured triangles.
-The software path uses a lower resolution and omits lens effects and shadows.
+The software path uses a lower resolution and omits shadows and some lens effects.
 
 The world dims around Los Angeles midnight. Lights under the coping spill onto the bowl floor. After sunset the bank's game stones and its three screens light up one by one as LED signs (`neon.mjs`): each stone's picture becomes a matrix of lit dots on a faint lightbox in front of the carving, a ring of bulbs chases round its edge, and a tube of coloured light runs along the ring. A sign flickers for a second when it strikes. A pressed or sliding stone carries its sign. By day nothing changes, and reduced motion holds the ring still. Both GPU renderers draw extra samples in the middle of the view and soften motion toward the edges. The center resolution scales down under load. The HUD and in-world screens keep their own pixels.
 
@@ -832,8 +832,12 @@ Life changes snap only when the body really was set down elsewhere.
 `paint.mjs` builds solid-color models and geometry from the shared Oskiewar
 5x7 block font. `project.mjs` clips faces at the near plane and projects them
 into the shared triangle stream. The GPU hosts add textures, material shading and lens effects.
-Third person shows a body with hands; first person draws no arms or hands, only the aim point and anything held. Collision and network authority
-remain independent of rendering.
+Look down in first person to see your body past the soft edges of your nose.
+The lens projects both eyes through the wide field of view. Close objects
+separate slightly in the periphery while the aim point stays clear. Your
+pupils turn inward in the portrait and reflections. Zooming in fades the
+effect out. Reduced motion keeps nearby objects single. These visual
+effects leave collision and hit detection unchanged.
 
 The bowl and walkway share a 1472 × 1472 paint texture. The court keeps
 its original 36.57 pixels per metre. On each conical band, `bowl-surface.mjs`

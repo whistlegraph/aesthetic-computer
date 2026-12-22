@@ -2,6 +2,7 @@ import { returnShader, seaVertexShader, seaWireShader } from './sea-return.mjs';
 import { lensScales } from './screen-lod.mjs';
 import { rocketWaveShader } from './rocket-wave.mjs';
 import { gradeShader } from './lens-grade.mjs';
+import { binocularShader } from './binocular.mjs';
 import { blueprintInk, outlineShader } from './outline.mjs';
 import { strokeWGSL } from './hud-strokes.mjs';
 // 🔭 The lens, done to the finished picture on the card.
@@ -489,7 +490,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // Coordinates and widths are in the 320 × 200 reference view. Depth is
 // internal to the eye. The world depth buffer only affects visibility.
 const FLOW_DT = 1/120, DRAG = .5;
-const LENS_BYTES = 544, MAX_POINTS = 12, STRAND_FLOATS = (2+MAX_POINTS)*4;
+const LENS_BYTES = 576, MAX_POINTS = 12, STRAND_FLOATS = (2+MAX_POINTS)*4;
 const FLOATERS = [
   // opacity, depth, depth change end to end, flexibility, [x,y,radius]...
   [.86,.24,.16,.84,[[39,53,.55],[42,55,1],[43,59,1.4],[42,62,1.2],[39,63,1.1],
@@ -638,7 +639,7 @@ export class FloaterDrift {
 
 const LENS = `
 struct Floater { bounds: vec4f, info: vec4f, points: array<vec4f,${MAX_POINTS}> }
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, firstPerson: f32, crossing: vec4f, pulse: vec2f, sun: f32, foveated: f32, rocketWaves: array<vec4f, 2>, fibres: array<Floater,${FLOATERS.length}> }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, firstPerson: f32, crossing: vec4f, pulse: vec2f, sun: f32, foveated: f32, rocketWaves: array<vec4f, 2>, skin: vec4f, eyes: vec4f, fibres: array<Floater,${FLOATERS.length}> }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -773,7 +774,7 @@ fn filmBlur(at: vec2f, px: vec2f, within: bool, depth: f32) -> vec3f {
   return mix(back / nb, front / max(nf, 1e-4), clamp(nf / f32(taps), 0., 1.));
 }
 // 🎥 glide: how the eye's own travel moves what is here, for each unit of nearness (the fragment's, from u.slide).
-fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
+fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, rayRadius: f32, glide: vec2f) -> vec3f {
   // Tighten the blend between enlarged world texels. The cubic stays
   // between its neighbors and uses the original single color sample.
   // Keep depth, the shutter and the HUD on their original coordinates.
@@ -858,13 +859,15 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
     let gain = .68 * acuity * (1. - smoothstep(.09, .24, abs(high)));
     c += vec3f(clamp(high, -.055, .055) * gain) * n;
   }
-  if (travel > .35 || aperture > .4) {
+  let spread = select(0., eyeSpread(depth, rayRadius) / select(1., max(.0001, u.fovea), within), eye);
+  if (travel > .35 || aperture > .4 || spread > 0.) {
     let budget = select(12, 8, travel > .35);
     // The in-focus footprint already used four samples. Keep that budget.
     let taps = select(max(4, select(budget, 6, u.worldGlass > .5) - 2 * i32(u.qualityLevel)), 4, fine);
     for (var i = 0; i < taps; i++) {
       let t = (f32(i) + .5) / f32(taps);
       var sampleAt = at + turn * t;
+      sampleAt.x += select(spread, -spread, (i & 1) == 1);
       if (aperture > .4) {
         if (u.worldGlass > .5) {
           sampleAt += lensTap(i, eye && taps == 6) * aperture * px;
@@ -965,6 +968,7 @@ fn spill(at: vec2f, px: vec2f, within: bool) -> vec3f {
   return sum / 8.;
 }
 ${gradeShader(true)}
+${binocularShader(true)}
 ${rocketWaveShader(true)}
 ${dropletShader(true)}
 struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @location(1) @interpolate(flat) capture: u32 }
@@ -1190,11 +1194,11 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
     rgb = mix(rgb,outlineInk(base,dark),coverage);
     if (masked(p, within) > .5) { rgb = base; }
   } else {
-    rgb = soft(select(farBent, sharpBent, within), px0, within, length(in.at), glide);
+    rgb = soft(select(farBent, sharpBent, within), px0, within, length(in.at), t, glide);
     if (within && detail < 1.) {
       var wideColor: vec3f;
       if (u.foveated > .5 && u.qualityLevel >= 2.) { wideColor = glassLook(farBent,false); }
-      else { wideColor = soft(farBent, farWidth, false, length(in.at), glide); }
+      else { wideColor = soft(farBent, farWidth, false, length(in.at), t, glide); }
       rgb = mix(wideColor, rgb, detail);
     }
     // 💡 A lamp (u.lamp: where it is in the eye's own metres, how far it reaches; u.lampColor: its colour and strength): each visible surface lit by how near it is, so it falls on the floor and on whoever walks under it, every frame (2026-12-05, @jeffrey: "can we add dynamic light / a spot light or lamp light on the disk?").
@@ -1340,6 +1344,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   }
   rgb = mix(rgb,vec3f(.034,.29,.31),poolMix) + vec3f(.76,.92,.79)*poolGlint;
   rgb = waterPigment(rgb,film)*(1.-drops.z) + vec3f(.86,.96,1.)*drops.w;
+  if (u.skin.a > 0. && flat.y < 0.) { rgb = lowerFace(flat, rgb); }
   // 🎚️ The last thing before the eight bits (but for the sea's crossing, below): one step of noise, triangular, new every 24th of a second. A slow gradient (the sky under the vignette) then rounds to grain and not to rings, whatever the film grain is set to.
   let speckAt = floor(in.position.xy) + vec2f(5., 9.) * floor(fract(u.time) * 24.);
   rgb += (hash(speckAt + vec2f(7., 3.)) + hash(speckAt + vec2f(19., 41.)) - 1.) / 255.;
@@ -1753,7 +1758,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0,
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
       ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), l.poolTime || 0, ...(l.poolU || [0,0,0]), Number(!!l.blueprint), ...(l.poolF || [0,0,0]), l.radio?.innerRadius || 0, ...(l.poolBounds || [0,0,0,0]), l.spray ? 1/l.spray.width : 0, l.spray ? 1/l.spray.height : 0, Number(glass), Number(glass && !!l.firstPerson), this.undertow ? l.crossing : 0, Number(!l.still), Number(!!l.calmSea), l.flow || 0,
-      l.pulse?.[0] || 0, l.pulse?.[1] || 0, l.floaterSun ?? .5, Number(!!core), ...(l.rocketWaves || [0,0,0,0,0,0,0,0])])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
+      l.pulse?.[0] || 0, l.pulse?.[1] || 0, l.floaterSun ?? .5, Number(!!core), ...(l.rocketWaves || [0,0,0,0,0,0,0,0]),
+      ...(l.binocular?.skin || [0,0,0,0]), ...(l.binocular?.eyes || [0,0,0,0])])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
     if (glass && l.grain > 0) device.queue.writeBuffer(this.uniform,LENS_BYTES,this.drift.step(l));
     if ((!l.blueprint || l.paperCorner) && deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null;

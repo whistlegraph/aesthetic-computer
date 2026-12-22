@@ -3,6 +3,7 @@ import { GooPass, gooVertexGL, gooFragmentGL } from './goo.mjs';
 import { lensScales } from './screen-lod.mjs';
 import { rocketWaveShader } from './rocket-wave.mjs';
 import { gradeShader } from './lens-grade.mjs';
+import { binocularShader } from './binocular.mjs';
 import { blueprintInk, outlineShader } from './outline.mjs';
 import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 // 🔭 The lens host again, for a card with no WebGPU (Xbox Edge, older phones).
@@ -487,7 +488,7 @@ uniform vec2 lost; // 📉 no word from the server: how far gone, and whether it
 uniform vec4 screenBounds, glassBounds;
 uniform vec3 radio;
 uniform vec4 radioSource, radioProject;
-uniform vec4 bang, warble[4], rocketWaves[2];
+uniform vec4 bang, warble[4], rocketWaves[2], skin, eyes;
 uniform vec2 warbleBass;
 uniform float hudPixel;
 uniform float pivot, reach, unit, chroma; // 🎥 the body's distance (0: the eye's own), the smear's most in pixels; 🌈 one of the screen's pixels, and the lens's colour split (lens-host.mjs)
@@ -533,6 +534,7 @@ vec3 shadeAt(vec2 p, bool within) {
 float inverseZ(vec4 m) { float g = m.g + m.a / 255.; return 2. * g * g; }
 float nearness(vec2 p, bool within) { return inverseZ(maskAt(p, within)); }
 ${gradeShader(false)}
+${binocularShader(false)}
 ${rocketWaveShader(false)}
 ${outlineShader(false)}
 ${returnShader(false)}
@@ -577,7 +579,7 @@ vec3 filmBlur(vec2 p, vec2 px, bool within, float depth) {
   }
   return mix(back / nb, front / max(nf, 1e-4), clamp(nf / float(taps), 0., 1.));
 }
-vec3 soft(vec2 p, vec2 px, bool within, float rim, vec2 glide) {
+vec3 soft(vec2 p, vec2 px, bool within, float rim, float rayRadius, vec2 glide) {
   // Tighten the blend between enlarged world texels. The cubic stays
   // between its neighbors and uses the original single color sample.
   // Keep depth, the shutter and the HUD on their original coordinates.
@@ -630,12 +632,14 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim, vec2 glide) {
   if (within && gaze > .001 && surface.r < .5 && qualityLevel < 2. && travel <= .35 && aperture <= .4) {
     c = resolveCore(p,px,size,c,gaze);
   }
-  if (travel > .35 || aperture > .4) {
+  float spread = eye ? eyeSpread(depth, rayRadius) / (within ? max(.0001, fovea) : 1.) : 0.;
+  if (travel > .35 || aperture > .4 || spread > 0.) {
     int budget = eye ? 6 : (travel > .35 ? 8 : 12);
     int taps = fine ? 4 : max(4, budget - 2 * int(qualityLevel));
     for (int i = 0; i < taps; i++) {
       float t = (float(i) + .5) / float(taps);
       vec2 sampleAt = p + turn * t;
+      sampleAt.x += (i & 1) == 1 ? -spread : spread;
       if (aperture > .4) {
         if (eye) {
           sampleAt += lensTap(i, taps == 6) * aperture * px;
@@ -937,10 +941,10 @@ void main() {
     rgb = mix(rgb,outlineInk(base,dark),coverage);
     if (masked(p, within) > .5) { rgb = base; }
   } else {
-    rgb = soft(within ? sharpBent : farBent, px0, within, length(at), glide);
+    rgb = soft(within ? sharpBent : farBent, px0, within, length(at), t, glide);
     if (within && detail < 1.) {
       vec3 wideColor = foveated > .5 && qualityLevel >= 2. ? look(farBent,false)
-        : soft(farBent, farWidth, false, length(at), glide);
+        : soft(farBent, farWidth, false, length(at), t, glide);
       rgb = mix(wideColor, rgb, detail);
     }
     // 🌈 Red and blue apart: the wide lens's own toward the corners, and the radio's (lens-host.mjs).
@@ -1045,6 +1049,7 @@ void main() {
   }
   rgb = mix(rgb,vec3(.034,.29,.31),poolMix) + vec3(.76,.92,.79)*poolGlint;
   rgb = waterPigment(rgb,film)*(1.-drops.z) + vec3(.86,.96,1.)*drops.w;
+  if (skin.a > 0. && straight.y < 0.) rgb = lowerFace(straight, rgb);
   // 🎚️ (lens-host.mjs: the last thing before the eight bits, one step of triangular noise.)
   vec2 speckAt = floor(gl_FragCoord.xy) + vec2(5., 9.) * floor(fract(time) * 24.);
   rgb += (hash(speckAt + vec2(7., 3.)) + hash(speckAt + vec2(19., 41.)) - 1.) / 255.;
@@ -1119,7 +1124,7 @@ export class LensScene3DGL {
     this.scene.hudGoo = new GooPass();
     this.gooProgram = program(gl, gooVertexGL, gooFragmentGL, ['field[0]', 'world']);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['firstPerson', 'blueprint', 'daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'foveated', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'rocketWaves[0]', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['firstPerson', 'skin', 'eyes', 'blueprint', 'daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'foveated', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'rocketWaves[0]', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'bokeh', 'water', 'undertow', 'crossing', 'spray', 'pulse', 'filmMap', 'poolEye', 'poolR', 'poolU', 'poolF', 'poolBounds', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -1513,6 +1518,8 @@ export class LensScene3DGL {
     gl.uniform1f(u.chroma, l.chroma || 0); gl.uniform3fv(u.slide, l.slide || [0, 0, 0]);
     gl.uniform1i(u.darkOutline, l.darkOutline ? 1 : 0);
     gl.uniform1i(u.daylight, l.daylight ? 1 : 0);
+    gl.uniform4fv(u.skin, l.binocular?.skin || [0,0,0,0]);
+    gl.uniform4fv(u.eyes, l.binocular?.eyes || [0,0,0,0]);
     gl.uniform1i(u.firstPerson, l.firstPerson && !this.outputFrame && !l.daylight && !l.blueprint && !l.readingDisplay && !l.bokeh ? 1 : 0);
     gl.uniform1i(u.blueprint, l.blueprint ? 1 : 0);
     gl.uniform1f(u.qualityLevel, l.qualityLevel || 0);

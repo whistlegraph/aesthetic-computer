@@ -155,6 +155,7 @@ import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, edgeIdle, edgeA
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { monotoneLayers } from './outline.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
+import { binocularView, headNod } from './binocular.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { DEPARTURE_MS, departureLabel, departureTrail } from './departure.mjs';
 import { emoteArm, emoteWeight, mouthPose, speechMouth } from './emotes.mjs';
@@ -2068,7 +2069,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       swathe(tri, SOFT[part], ink);
       if (outfit) swathe(tri, outfit[part](length), outfit.paint(ink));
     });
-    const f = { key, color, outfit, pattern, lightMouth, armInk, endInk, torsoInk, gloveInk: handInk, lowerFace: makeLowerFace(paint && paint.centerInk),
+    const f = { key, color, outfit, pattern, lightMouth, armInk, endInk, torsoInk, gloveInk: handInk, skin: rgb(paint?.centerInk ?? 0xf5eade),
       torso: model(({ tri, hull }) => { swathe(tri, trunk, paintTrunk); hull(0, 1.02, 0, 0.42, 0.62, 0.26); }),
       head: model(({ tri, hull }) => { swathe(tri, SOFT.head, faceInk); hull(0, 1.59, 0, 0.42, 0.42, 0.36); }),
       limb: model(({ tri }) => swathe(tri, SOFT.limb, armInk)),
@@ -2691,13 +2692,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // Keep the sockets fixed on the face. Cache pupil positions in seven steps per axis.
   const eyeModels = new Map();
   const reactions = new Map();
-  function eyes(dx, dy, h, mouth, light, pop, spriteRect) {
+  function eyes(dx, dy, h, mouth, light, pop, spriteRect, converge) {
     const xStep = Math.round(clamp(dx, -1, 1) * 3), yStep = Math.round(clamp(dy, -1, 1) * 3);
-    const key = !spriteRect && `${xStep}|${yStep}|${h}|${mouth}|${light}|${!!pop}`;
+    const key = !spriteRect && `${xStep}|${yStep}|${h}|${mouth}|${light}|${!!pop}|${converge}`;
     const cached = key && eyeModels.get(key);
     if (cached) return cached;
     function paint(rect) {
-      avatarFace(rect, xStep, yStep, h, mouth, light);
+      avatarFace(rect, xStep, yStep, h, mouth, light, INK, PAPER, converge);
       if (pop) popOnFace(rect);
     }
     if (spriteRect) return paint(spriteRect);
@@ -2727,18 +2728,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     b.v = (b.v - w * c * dt) * decay;
     return b.yaw;
   }
-  const headNod = (p) => Math.max(-0.45, Math.min(0.85, -(p.pitch || 0) * 0.6 * Math.PI / 180));
   let eyeAim = null; // Normalized pointer position, positive right and up in the portrait.
-  function eyeFor(p, i, now, faceState, mouth, light, style, spriteRect) {
+  function eyeFor(p, i, now, faceState, mouth, light, style, spriteRect, converge = 0) {
     if (style?.hideEyes) return eyes(0, 0, 0, mouth, light, p.pop, spriteRect);
-    const pitched = ((p.lookPitch ?? p.pitch ?? 0) + headNod(p) * 180 / Math.PI) / 40;
+    const pitched = ((p.lookPitch ?? p.pitch ?? 0) + headNod(p.pitch) * 180 / Math.PI) / 40;
     const own = faceState && i === faceState.seat, aim = own && eyeAim;
     const dy = aim ? aim.y : pitched;
     const turn = wrapRad(((p.lookYaw ?? p.yaw) - p.yaw) * Math.PI / 180);
     const dx = aim ? aim.x : turn / (Math.PI / 4) - (own ? (faceState.turn || 0) * 1.4 : 0);
     const hurt = mouth === 'wince';
     const h = hurt ? 0.02 : blinking(now, i) ? 0.012 : 0.07;
-    return eyes(dx, dy, h, mouth, light, p.pop, spriteRect);
+    return eyes(dx, dy, h, mouth, light, p.pop, spriteRect, converge);
   }
   const metalSkins = new WeakMap();
   const objectModels = new WeakMap(),
@@ -2853,14 +2853,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const armOf = (i) => { const c = seatColor(i); if (!arms.has(c)) arms.set(c, model(({ box }) => box(0, 0, 0.5, 0.2, 0.24, 1, c, INK, PAPER))); return arms.get(c); };
   const armBar = model(({ box }) => box(0, 0, 0.5, 0.2, 0.2, 1, 0xf2f2f2, 0xcfcfcf, 0xe2e2e2));
   // 👹 A head, four ways: jaw shut or open, and the fire inside it low or high (seen through its eyes and the back of its mouth). Meaner than it was: slanted brows, a wider mouth, teeth above and below.
-  const makeLowerFace = color => model(({ tri, quad }) => {
-    const bridge = [0, 0.046, 0], tip = [0, 0.012, -0.022];
-    const left = [-0.021, 0.002, 0], right = [0.021, 0.002, 0];
-    tri(bridge, left, tip, color == null ? 0xddd4cb : tint(color, .87)); tri(bridge, tip, right, color == null ? 0xf5eade : tint(color, 1));
-    tri(left, right, tip, color == null ? 0xa89893 : tint(color, .65));
-    quad([-0.036, -0.017, 0], [-0.021, -0.01, -0.006], [0.021, -0.01, -0.006], [0.036, -0.017, 0], color == null ? 0xb59294 : tint(color, .7));
-    tri([-0.036, -0.017, 0], [0, -0.026, -0.007], [0.036, -0.017, 0], color == null ? 0xcca6a3 : tint(color, .79));
-  });
   const biteWarning = model(({ box }) => {
     const amber = 0xffbc28;
     box(0, 0.13, 0, 0.12, 0.31, 0.12, amber, amber, amber);
@@ -4089,7 +4081,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   // Raised screens render the recorded world from its own camera. Distant
   // wrist faces use the map. Front-camera and XR feeds use the geometry inset.
-  const tapeBody = (fd, p, i, now, f, rigPrefix, grip, style, hair = style?.mesh) => {
+  const tapeBody = (fd, p, i, now, f, rigPrefix, grip, style, hair = style?.mesh, converge = 0) => {
     if (p.bikeTurn && p.bike) p = { ...p, yaw: p.yaw + p.bikeTurn };
     if (p.spinTurn && !p.bike) p = { ...p, yaw: p.yaw + p.spinTurn }; // 🌀 (spin.mjs)
     if (p.monowheel) p = {...p, yaw:boardShoulderYaw(p), y:p.y+boardDeckHeight(p.monowheel)-boardCrouch(p)};
@@ -4107,7 +4099,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const head = headOnNeck(p.x, base, p.z, {yaw, lean:rig.lean, tilt:rig.tilt}, {yaw, lean:headLean, tilt:headTilt});
     fd(f.head, ...head, yaw, headLean, 1, headTilt);
     if (hair) fd(hair, ...head, yaw, headLean, 1, headTilt);
-    fd(eyeFor(p, i, now, null, mouthPose(p, now), f.lightMouth, style), ...head, yaw, headLean, 1, headTilt);
+    fd(eyeFor(p, i, now, null, mouthPose(p, now), f.lightMouth, style, null, converge), ...head, yaw, headLean, 1, headTilt);
     const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; fd(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
     for (const side of [-1, 1]) {
       const turn = rig.phase + (side === 1 ? Math.PI : 0), swing = Math.sin(turn) * rig.amp * (rig.back ? -1 : 1), lift = rig.ground === false ? 0.2 : Math.max(0, Math.cos(turn)) * rig.amp * 0.17;
@@ -5667,7 +5659,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // The pool TV, stone lip and speaker stay rigid inside the first metre.
         innerRadius: BARE_STAGE ? 1 : 0, clock: radioClock(worldTime), origin: BARE_STAGE ? POOL_SPEAKER : STAGE_SPEAKER } : null;
     radioLook = radioSeen;
-    worldWaves = { pulse, ...projectRadio(projector, radioSeen), radio: radioSeen, sx: projector.sx, sy: projector.sy, lens: projector.lens };
+    const firstPerson = tracking && !third && !headset && !docked && !deckIn && !replaying && me.alive;
+    worldWaves = { firstPerson, pulse, ...projectRadio(projector, radioSeen), radio: radioSeen, sx: projector.sx, sy: projector.sy, lens: projector.lens };
     if (bursts.length && !blueprint && !xr) {
       worldWaves.rocketWaves = rocketWaves(projector, bursts, !!reducedMotion?.matches);
       if (worldWaves.rocketWaves) worldWaves.unit = 1 / (layoutWidth * Math.sqrt(zoom));
@@ -5745,7 +5738,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       lensNow.crossing = seaMix;
     }
     if (lensNow) {
-      lensNow.firstPerson = tracking && !third && !headset && !docked && !deckIn && !replaying && me.alive;
       lensNow.still = !!reducedMotion?.matches;
       lensNow.turnX = turnX;
       lensNow.turnY = turnY;
@@ -5963,7 +5955,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     function liveFace(p, i, f, far, style, spriteRect) {
       const reaction = far || replaying ? null : face?.seat === i ? face : reactions.get(i);
       const mouth = mouthPose(p, now, reaction, worldTime * HZ, !far && i === talker ? talking : null);
-      return eyeFor(p, i, now, far ? null : face, mouth, f.lightMouth, style, spriteRect);
+      const converge = !far && i === seat ? worldWaves?.binocular?.converge : 0;
+      return eyeFor(p, i, now, far ? null : face, mouth, f.lightMouth, style, spriteRect, converge);
     }
     // 🌍 The block underfoot, then every open block around it where it
     // stands: one continuous ground.
@@ -7781,7 +7774,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🌀 A spinning body is turned off its aim, head and all (spin.mjs): after the head's own turn is taken, so the head goes round with it.
       if (p.spinTurn && !p.bike) p = { ...p, yaw: p.yaw + p.spinTurn, lookYaw: (p.lookYaw ?? aimYaw) + p.spinTurn };
       const yaw = p.yaw * Math.PI / 180;
-      // 👟 Through its own eye a body sees itself when it looks down: its trunk, its arms and its legs, striding (no head, which the eye is in; the arm on a gun is drawn with the gun). Not in a headset, whose hands are its own.
+      // 👟 Through its own eye a body sees itself when it looks down: its trunk, arms and legs. The lens supplies the near face. A headset supplies its own hands.
       // 🎬 (A film looking out of this body's eyes, film/camera.mjs `eye`, sees it as a body sees itself: set back from the eye, no head, no name, its hands up in the picture.)
       const filmEye = !far && !!globalThis.raxFilmEye && member?.handle?.toLowerCase() === globalThis.raxFilmEye;
       const whole = !filmEye && !!(far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7));
@@ -7875,21 +7868,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const leavingEye = wristIn > 0 || (third && deviceCam < 1);
         const headed = i === seat && !far && me && leavingEye
           ? Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.42 : whole;
-        if (!seaMix && !whole && !headed && !writing && !xr && !wristIn && p.pitch < -48 && !replaying && nearZoom < 1.1) {
-          const visible = Math.min(1, (-p.pitch - 48) / 30), depth = 0.21;
-          const drop = depth * (1.43 - 0.43 * visible) / projector.sy;
-          const fwd = projector.forward, up = projector.up;
-          const reflecting = mirrorDrawing, bankWasDrawing=bankDrawing, stoneReceiver=deckReceiver;
-          deckReceiver=null;
-          bankDrawing = false; mirrorDrawing = false; // The camera-space chin is only for the direct first-person view.
-          const hold = glassHold; glassHold = true;
-          draw(f.lowerFace, eye.x + depth * fwd[0] - drop * up[0], eye.y + depth * fwd[1] - drop * up[1],
-            eye.z + depth * fwd[2] - drop * up[2], Math.atan2(-fwd[0], -fwd[2]), Math.asin(fwd[1]), visible * growth(form,.66) / projector.sy);
-          glassHold = hold;
-          bankDrawing=bankWasDrawing; mirrorDrawing = reflecting; deckReceiver=stoneReceiver;
+        // The direct view sees the face inside the near plane. Mirrors and
+        // shadows keep the whole head, with the same inward glance.
+        if (worldWaves.firstPerson && i === seat && !far && !whole && !headed && !writing &&
+            !wristIn && !readingDisplay && !seaMix && !watchOnly && !mirrored && !blueprint && !daylight && !p.skyEntry) {
+          worldWaves.binocular = binocularView(me.lookPitch ?? me.pitch, nearZoom, focusFar, f.skin, reducedMotion?.matches);
+          if (lensNow) lensNow.binocular = worldWaves.binocular;
         }
         const style = hairStyle(handle);
-        const hair = far ? style?.mesh : liveHair(member, p, aimYaw * Math.PI / 180, headNod(p), rig.tilt, style);
+        const hair = far ? style?.mesh : liveHair(member, p, aimYaw * Math.PI / 180, headNod(p.pitch), rig.tilt, style);
         if ((mirrorDrawing || bankDrawing || deckReceiver) && !headed) {
           // The head mesh is rooted at the feet. Tilt it about the neck and lean
           // over the polished surface so the eyes can be seen past the chest.
@@ -7909,7 +7896,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         }
         const aimPose = far ? 0 : (gripOf.get(i)?.raise || 0);
-        let headLean = writing ? rig.lean : rig.lean * .55 + headNod(p) + AIM_HEAD.lean * aimPose;
+        let headLean = writing ? rig.lean : rig.lean * .55 + headNod(p.pitch) + AIM_HEAD.lean * aimPose;
         let headTilt = writing ? rig.tilt : rig.tilt * .6 + AIM_HEAD.tilt * aimPose;
         // 🎧 Loud in headphones, the head is thrown about by the loudness: the same throw, on the room's clock, as the room's own head box (hitboxes.mjs bodyBoxes), so where it is seen is where it is hit.
         const balance = rig.bank?.balance;
@@ -8504,7 +8491,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const member = members.find(m => m.seat === seat);
       const style = hairStyle(member?.handle);
       tapeBody(glassOnly, me, seat, now, fighterFor(seat, member), 'glass', gripOf.get(seat), style,
-        liveHair(member, me, me.yaw * Math.PI / 180, headNod(me), 0, style));
+        liveHair(member, me, me.yaw * Math.PI / 180, headNod(me.pitch), 0, style), worldWaves.binocular?.converge);
     }
     const drawDrones = () => {
     section(5);
