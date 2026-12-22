@@ -12,14 +12,15 @@ const task = 'Move Bell Garden further from the radio';
 const garden = 'const garden = stoneScreen(-6,-11,{x:-6.176,y:3.413,z:-11.792},-152.3,20.5,1.67);';
 const scope = {reason:'scope'};
 
-async function fixture(t) {
+async function fixture(t,extraFiles=[]) {
   const root = await mkdtemp(join(tmpdir(),'ask-candidate-'));
   t.after(() => rm(root,{recursive:true,force:true}));
   const git = (...args) => execFileSync('git',['-C',root,'-c','core.hooksPath=/dev/null',
     '-c','user.name=Aesel','-c','user.email=aesel@localhost','-c','commit.gpgSign=false',...args],{encoding:'utf8'}).trim();
   git('init','-q','-b','pilot');
   await mkdir(join(root,'rax'));
-  for (const file of new Set([...settings.values()].map(s => s.file))) {
+  const files = new Set([...settings.values()].map(s => s.file));
+  for (const file of [...files,...extraFiles]) {
     const original = await readFile(new URL('../'+file,import.meta.url),'utf8');
     // Keep these examples repeatable after a real ask changes the live defaults.
     let source = original.replace(/^const garden = .*$/m,garden);
@@ -251,6 +252,25 @@ test('game changes require a code grant, exact edits and a new test, even after 
     const bad = await candidateAdapter({...options,coder:async()=>patch});
     await assert.rejects(bad.prepare('1122334455667788',ask,code),scope);
   }
+});
+
+test('a code ask can read and patch both RC modules with a regression',async t => {
+  const files = ['rc-cars.mjs','rc-view.mjs'];
+  const {options,git} = await fixture(t,files);
+  const adapter = await candidateAdapter({...options,coder:async ({sources,writable}) => {
+    const edits = files.map(file => {
+      assert.ok(writable.includes(file));
+      const before = sources.get(file).split('\n')[0];
+      return {file,before,after:before+'\nexport const racing = true;'};
+    });
+    return [...edits,{file:'test/rc-pair.test.mjs',before:'',after:
+      "import test from 'node:test';\nimport assert from 'node:assert/strict';\n"+
+      "import { racing } from '../rc-cars.mjs';\nimport { racing as visible } from '../rc-view.mjs';\n"+
+      "test('racing is visible',()=>assert.ok(racing && visible));\n"}];
+  }});
+  const c = await adapter.prepare(id,'Change RC racing',{code:true});
+  assert.deepEqual(c.files,[...files,'test/rc-pair.test.mjs']);
+  for (const file of files) assert.match(git('show',c.rev+':rax/'+file),/export const racing = true/);
 });
 
 test('the worker distinguishes a declined review from an empty initial proposal',async t => {

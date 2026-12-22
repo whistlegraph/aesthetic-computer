@@ -5,7 +5,7 @@ export const gameplay = new Set(`
   bowl-soccer bowl-texture bowl-walk bowl-wash chalk-tool chalk-trail dock
   flagstones footwork gait hop-preview hud hud-pack hud-strokes landing map
   meteors monowheel movement-input orbits outline panel park platform-material
-  pool-view radio-field ride-geometry rig rope rounds sea-return shadow
+  pool-view radio-field rc-cars rc-view ride-geometry rig rope rounds sea-return shadow
   skate-bowl skate-sfx skateboard-model skateboard sky-dome sky soccer-panels
   solids spin spray-particles trampoline trampoline-clock trampoline-props
   trick-hud water-motion water-sfx weather wings
