@@ -114,7 +114,7 @@ import { HudStrokes } from './hud-strokes.mjs';
 import { shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
 import { phase, stepOf, skyAt, STEPS, blend as blendInk } from './sky.mjs';
 import { drawMeteors } from './meteors.mjs';
-import { bowlSkyFlares, skyDome } from './sky-dome.mjs';
+import { bowlSkyFlares, skyDome, ROCKET_SKY } from './sky-dome.mjs';
 import { flowerLights, flowerDome } from './flower-dome.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
 import { BIKE, lidAt, LID_OPEN, hopAt, boardable } from './bike.mjs';
@@ -4672,7 +4672,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       flowerOffer, headsOffer, duelOffer, paintOffer, screenOffer, through, frameDt, previousOut, venting, lens, deviceCam, lensOver, onRim, gripShot, overboard, ownRaise,
       pulse, ground, groundEnemies, contacts, wristK, crossing, rawSink, returning, pull, sunk, saveSea, seaMix, flipping, curvature, hungNear, zoom, inPlay,
       tracking, f, right, up, practice, padInk, soccer, raxball, flowerLight, towerMat, combatRoof, hatchesOpen, launcherBay, loanSite, loanKind, loanAge,
-      availableBay, offerAge, bursts, courtLight, paintedBowl, paintDrop, glowLight, raisedDecks, worldWaves, qualityLevel, lights, volumes, worldScale,
+      availableBay, offerAge, bursts, courtLight, rocketOpen, paintedBowl, paintDrop, glowLight, raisedDecks, worldWaves, qualityLevel, lights, volumes, worldScale,
       cloudStage, flashWash, grade, submerged, depth, showShop, under, tags, liveCamera, speaker, speech, talker, talking, waterSheet, focusedPickup,
       ringPickup, keepWorld, ballDt, matchInk, headInkOn, scenery, stand, faceYaw, facePitch, sprayHalf, gripOf, torchHands, torchTime, writingHands, chalkHudForm, grinding,
       muzzleGlint, gunSight, punchHands, poses, drawActor, posedLimb, paths, flight, ballPath, cut, glassSelf, lostLens, lensMark, aerosol, reflectedMist,
@@ -5704,6 +5704,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       rocketLights(duel,replayBursts ? trainingTick : waveTick,rockets,bursts,!!reducedMotion?.matches,doorTick);
     courtLight = flowerLight || fightLight || (ship && headsRound && !blueprint && !daylight && !orbit && !xr?.mixed
       ? headsLights(headsRound,waveTick,heads,!!reducedMotion?.matches) : null);
+    rocketOpen = fightLight && courtLight === fightLight ? fightLight.open : null;
     paintedBowl=roomKey===STAGE && bowlPaint;
     if (paintedBowl?.loading) {
       const tip = chalkLocal.at(-1) || sprayAim;
@@ -6037,14 +6038,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.bends = false; // (the sky is not wrapped round the planet)
       // Keep sky layers at successive far-depth values. At this distance the
       // flat dome cuts through the lights and depth precision can erase the glow.
-      // The haze over the distant lights follows the show into twilight.
-      if (courtLight) {
+      // Match the distant haze to the launch horizon during Rocket Fight.
+      if (rocketOpen != null) {
+        const horizon = rgb(ROCKET_SKY.horizon);
+        for (let i=0;i<3;i++) sky[i]+=(horizon[i]-sky[i])*rocketOpen;
+      } else if (courtLight) {
         const {open,score:{lamp}}=courtLight;
         for (let i=0;i<3;i++) sky[i]+=((i===2 ? .24 : .045)+.105*lamp[i]-sky[i])*open;
       }
       // Give the halos room in front of the dome. At sky distance the
       // packed depth can put the bulb slightly behind its own diamond.
-      const skyLamp=courtLight && volumes && qualityLevel<2 &&
+      const skyLamp=rocketOpen == null && courtLight && volumes && qualityLevel<2 &&
         lightTransform(eye.x,eye.y,eye.z,skyPose?.yaw,skyPose?.pitch,.96*SKY_SCALE,skyPose?.roll);
       if (ship && projector.card && !xr && !orbit && !submerged && !daylight) {
         const flares = bowlSkyFlares(projector, today, skyToday.sun.y, SKY_SCALE);
@@ -6053,8 +6057,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           for (const flare of flares) flareVolumes.glint(...flare);
         }
       }
-      const layers = roomSky = flowerDome(skyDome(skyStep, !!ship), courtLight,skyLamp &&
-        ((p,color,level)=>volumes.glint(skyLamp(p),250*SKY_SCALE,color,level)));
+      const layers = roomSky = rocketOpen != null ? skyDome(skyStep, !!ship, rocketOpen) :
+        flowerDome(skyDome(skyStep, !!ship), courtLight,skyLamp &&
+          ((p,color,level)=>volumes.glint(skyLamp(p),250*SKY_SCALE,color,level)));
       // 🌌 (The sky's layers go to the card with the rest that stays still, each at its own far depth: `skyLayer`. They were kept in the page for that depth's sake, 1,600 faces a view turned every frame: 2026-12-06. In a headset, and where the card keeps nothing, they are drawn here and their depths written over, as before.)
       for (let i = 0; i < layers.length; i++) {
         const first = host.scene.triangleCount;

@@ -1,5 +1,5 @@
 import { model, tint } from './paint.mjs';
-import { airColor, blend as blendInk, skyAt, STEPS } from './sky.mjs';
+import { airColor, blend as blendInk, skyAt, skyColor, STEPS } from './sky.mjs';
 import { loadMimeSky, placeholderStars } from './mime-sky.mjs';
 
 // 🌞 The sky over the world (sky.mjs): a dome of bands from the horizon's
@@ -13,8 +13,12 @@ export const skyStars = () => starField;
 const GROUND_FAR = 0x4a5060; // 🌄 the far land's colour under the air (a city floor), before the light and the air are on it
 let domeKept = null;
 
-export function skyDome(step, bowl = false) {
-  if (domeKept?.step === step && domeKept.bowl === bowl) return domeKept.model;
+export const ROCKET_SKY = { horizon: 0xd76b39, mid: 0x293453, zenith: 0x05091c };
+
+export function skyDome(step, bowl = false, rocketOpen = 0) {
+  // Keep a single cached dome and limit rebuilds during the launch fade.
+  const launch = Math.round(Math.max(0, Math.min(1, rocketOpen)) * 24) / 24;
+  if (domeKept?.step === step && domeKept.bowl === bowl && domeKept.launch === launch) return domeKept.model;
   const s = skyAt(step / STEPS), R = 2350, n = 32;
   // (Each corner of the dome takes the air's colour along its own direction (sky.mjs airColor) and the faces cross between their corners: a gradient, with the sun's glow in it. It was seven rings of one colour each, which showed as stripes. Finer near the horizon, where the colour turns fastest.)
   const bands = model(({ quad }) => {
@@ -22,7 +26,11 @@ export function skyDome(step, bowl = false) {
     const edges = [-Math.PI / 2, -0.7, -0.4, -0.22, -0.12, -0.06, -0.025, 0, 0.03, 0.07, 0.12, 0.18, 0.26, 0.36, 0.5, 0.68, 0.9, 1.2, Math.PI / 2];
     const at = (turn, e) => [Math.cos(turn) * R * Math.cos(e), R * Math.sin(e), Math.sin(turn) * R * Math.cos(e)];
     const air = (turn, e) => airColor(s, { x: Math.cos(turn) * Math.cos(Math.max(0, e)), y: Math.sin(Math.max(0, e)), z: Math.sin(turn) * Math.cos(Math.max(0, e)) });
-    const ink = (turn, e) => (e >= 0 ? air(turn, e) : blendInk(air(turn, 0), tint(GROUND_FAR, 0.55 + 0.45 * Math.max(0, s.sun.y + 0.2)), 0.72 * Math.min(1, Math.pow(-e / 0.4, 0.7))));
+    const ordinary = (turn, e) => (e >= 0 ? air(turn, e) : blendInk(air(turn, 0), tint(GROUND_FAR, 0.55 + 0.45 * Math.max(0, s.sun.y + 0.2)), 0.72 * Math.min(1, Math.pow(-e / 0.4, 0.7))));
+    const ink = !launch ? ordinary : (turn, e) => {
+      const color = e < 0 ? blendInk(ROCKET_SKY.horizon, 0x201924, Math.min(1, -e / .22)) : skyColor(ROCKET_SKY, e);
+      return launch === 1 ? color : blendInk(ordinary(turn, e), color, launch);
+    };
     for (let b = 0; b < edges.length - 1; b++) {
       const lo = edges[b], hi = edges[b + 1];
       for (let k = 0; k < n; k++) {
@@ -46,8 +54,9 @@ export function skyDome(step, bowl = false) {
     loadMimeSky().then((mimes) => { if (mimes) { starField = mimes; domeKept = null; } });
   }
   const lights = model(({ quad }) => {
-    if (s.stars > 0.3) for (const star of starField) {
-      square(quad, star, star.size, star.bright ? blendInk(star.color, 0xffffff, 0.45) : star.color); // (a fresh or talked-about MIME burns whiter)
+    const visibility = s.stars > 0.3 ? 1 : launch;
+    if (visibility) for (const star of starField) {
+      square(quad, star, star.size * visibility, star.bright ? blendInk(star.color, 0xffffff, 0.45) : star.color); // (a fresh or talked-about MIME burns whiter)
     }
   });
   const discs = model(({ tri, quad }) => {
@@ -74,7 +83,7 @@ export function skyDome(step, bowl = false) {
     } else if (s.sun.y > -0.12) square(quad, s.sun, 150, s.sunColor);
     if (s.moon.y > -0.12) square(quad, s.moon, 110, 0xe9edf6);
   });
-  domeKept = { step, bowl, model: [bands, lights, discs] };
+  domeKept = { step, bowl, launch, model: [bands, lights, discs] };
   return domeKept.model;
 }
 
