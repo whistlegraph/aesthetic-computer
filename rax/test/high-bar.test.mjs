@@ -150,6 +150,30 @@ test('jumping off a skateboard frees both hands, a ride command alone cannot gra
     assert.ok(!other.highBar && !other.barReach && !other.barJump);
 });
 
+test('a new tap after Drop survives the landing on the moving bank, holding Jump does not re-grab',()=>{
+  function retry(age,angle,offset,hold=false) {
+    let tick=0;
+    const start=age-tide(0).age;
+    const advance=(p,c)=>step(p,c,walls,voyage(start+tick++/HZ,true));
+    const swing=advance(body({x:.6,highBar:{angle,speed:-2,facing:1,tap:0,arc:0,giants:0,tuck:0}}));
+    const held=hold ? {buttons:1,jumpPressed:false} : {};
+    let p=advance(swing,{barDrop:true,...(hold && jump)});
+    for (let i=0;i<bar.cooldown+offset;i++) p=advance(p,held);
+    assert.ok(!p.highBar);
+    if (!offset) assert.ok(canReachBar(p));
+    p=advance(p,hold ? held : jump);
+    for(let i=0;i<HZ && !p.highBar;i++) p=advance(p,held);
+    return p;
+  }
+  for (const age of [31,40,47,51,91]) for (const offset of [-1,0,2]) {
+    const p=retry(age,-.55,offset);
+    assert.ok(p.highBar && !p.barJump && !p.barReach);
+  }
+  const outside=retry(47,-.7,0);
+  assert.ok(!outside.highBar && outside.z<bar.z-bar.reach);
+  assert.ok(!retry(47,-.55,0,true).highBar);
+});
+
 test('a shimmy moves one hand at a time, keeps a grip and stops inside each post',()=>{
   for(const yaw of [0,180]) for(const right of [-1,1]) {
     let p=catchBar({yaw});

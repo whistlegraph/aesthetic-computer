@@ -2,7 +2,7 @@
 // centre the articulated body turns about (base + .9), not at the eyes.
 import { WALK } from './bowl-walk.mjs';
 import { jumpsOffBoard } from './bike.mjs';
-import { clearFootwork } from './footwork.mjs';
+import { FOOTWORK, clearFootwork } from './footwork.mjs';
 
 const TAU = 2*Math.PI;
 const clamp = (x,lo,hi) => Math.max(lo,Math.min(hi,x));
@@ -33,8 +33,9 @@ function freeHands(p) {
     !p.seaTicks && !p.frozen && !p.limp && !p.prone && !p.layout && !p.rag && p.raxball==null;
 }
 
+const underBar=p=>Math.abs(p.z-bar.z)<=bar.reach && Math.abs(p.x)<=bar.grip;
 export function canReachBar(p) {
-  return !!p && Math.abs(p.z-bar.z)<=bar.reach && Math.abs(p.x)<=bar.grip &&
+  return !!p && underBar(p) &&
     p.y>=WALK.y-.1 && p.y<=bar.y+.25 && !p.barCooldown && !p.highBar && !p.flipOpen?.bar && freeHands(p);
 }
 
@@ -66,7 +67,9 @@ export function catchHighBar(before,p,cmd,fixed,cfg) {
   if (before.barCooldown) {
     if (before.barCooldown>1) p.barCooldown=before.barCooldown-1;
     else delete p.barCooldown;
-    return;
+    // Buffer a new tap near the end of cooldown the same way feet
+    // buffer a jump just before landing. A held release never re-arms.
+    if (before.barCooldown>FOOTWORK.jumpBuffer) return;
   }
   const pressed=jump(before,cmd) || (before.onGround && before.footBuffer && p.vy>0);
   if (!pressed && !before.barJump && !before.barReach) return;
@@ -77,6 +80,18 @@ export function catchHighBar(before,p,cmd,fixed,cfg) {
   // At walking speed the head can rise past the rail before the hands
   // get there. Allow the catch on the way down in the same jump.
   const left=pressed ? Math.ceil(2*cfg.jumpVelocity*cfg.simHz/cfg.gravity) : before.barJump || 0;
+  // When the slope falls away, a foot can touch the deck one step
+  // before the ground or swim flag. Spend a waiting jump there.
+  const landed=before.vy<0 && (p.vy===0 || p.onGround || p.swimming);
+  if (landed && before.barJump && !p.barCooldown && underBar(p)) {
+    // With the stick at rest, push back toward the rail if the deck
+    // is rolling away. Keep a directed jump's full momentum.
+    if (!cmd.fwd && !cmd.right && p.vz*(p.z-bar.z)>0) p.vz=(bar.z-p.z)*.5;
+    p.leapt=true;
+    p.onGround=false;
+    delete p.swimming;
+    p.vy=Math.max(p.vy,cfg.jumpVelocity);
+  }
   if (!canReachBar(p)) {
     // Uphill takeoffs can brush the bank or a wave before clearing the lip.
     const reach=Math.min(left,bar.reachTicks), travel=reach*cfg.runSpeed/cfg.simHz;
@@ -86,8 +101,9 @@ export function catchHighBar(before,p,cmd,fixed,cfg) {
   }
   const reach=before.barReach || bar.reachTicks;
   const dz=p.z-bar.z, dy=bar.y+cfg.eyeHeight-.9-p.y;
-  // A running jumper can cross the catch point between two steps.
-  const span=Math.max(bar.length,Math.abs(dz))+.1+Math.min(.14,Math.abs(p.vz)/cfg.simHz);
+  // At the edge of the reach the hands must meet the rail before the
+  // shoulders pass it. Allow one step of travel for a running catch.
+  const span=Math.max(bar.length+.1,Math.hypot(dz,.65))+Math.min(.14,Math.abs(p.vz)/cfg.simHz);
   if (Math.hypot(dy,dz)>span) {
     // A breaking wave can take away the normal jump on the same tick
     // the feet leave the bank. Give a reaching jump just enough lift.
@@ -103,6 +119,10 @@ export function catchHighBar(before,p,cmd,fixed,cfg) {
     if (reach>1 && !p.onGround && p.vy>0) {
       p.barReach=reach-1;
       if (left>1) p.barJump=left-1;
+    } else if (left>1 && p.vy<=0) {
+      // After dropping over the bank, the catch prompt can return
+      // before the feet meet the sloping deck or the water.
+      p.barJump=Math.min(left,bar.reachTicks)-1;
     }
     return;
   }
