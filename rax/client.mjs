@@ -298,6 +298,7 @@ const localLabel = gameLabel.replace('Escape returns to the prompt', 'Escape rel
   .replace('Tap the upper-left rax label to return to the prompt.', '');
 const trialLabel = 'Rax guest. WASD moves, mouse aims and Space jumps. K toggles the local face puppet. On touch, drag the left stick to move and swipe right of it to look. Jump to bop other players. Both players need handles to score. Play the Whistlegraph obby, or press H or tap Get a handle for items and other games.';
 const guestLabels = {
+  nopaint: 'Watching No Paint. Select or scan the QR code to sign in and paint. Click the world, press V or tap Y to step back.',
   title: 'Rax gold eye. Scan the code under raX to log in.',
   play: 'Rax gold eye. Tap Start to play as a guest or scan the code under raX to log in.',
   trial: 'Rax guest. Move with the left stick, look with the right stick and jump with A. Hold Back and Start together for 1.5 seconds to return to the gold eye.',
@@ -3206,6 +3207,8 @@ function comeOut() {
 }
 // Release local holds without dropping the socket or the player's movement.
 function leaveBowlActivities() {
+  if (visitPaint || guestMode === 'nopaint' || dock?.face === paintWall.panel)
+    streakNote = {text:'No Paint is closed while the bowl is focused', until:performance.now()+5000};
   campfirePressUntil = flowerPressUntil = 0;
   visitGarden = visitJukebox = visitRack = visitPaint = automaticCart = false;
   if (guestMode === 'nopaint' || guestMode === 'jukebox') guestMode = 'orbit';
@@ -3551,6 +3554,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
   if (facecam.capturing) closeFacecam();
   if (!gardenPanel.hidden) garden.pause();
+  paintWall.quiet();
   arcade.pause();
   drift.pause();
   if (focusSaid) {
@@ -3776,12 +3780,14 @@ const inWorld = (id) => id === HOME_ROOM || id === BASEMENT || id === 'lobby' ||
 // you, not written in it. Only a room outside the world has a word, `~room`.
 // (🧭 While home is `origin`, the old plaza is a place asked for by its word, and keeps it.)
 const addressOf = (id) => new URL(ONE_ROOM && id === PLAZA ? `./~${PLAZA_WORD}` : inWorld(id) ? './' : cubeFromKey(id) ? `./~${cubeWord(cubeFromKey(id))}` : `./~${id}`, import.meta.url); // (🧩 a partition's address is its cube's numbers: partitions.mjs)
+// A link shared from the painting should put the next visitor at the same glass.
+let showingPaint = visitPaint;
 function tidyAddress() {
-  if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) joinURL = addressOf(room).href;
+  const address = addressOf(room === STAGE && showingPaint ? paintAddress : room);
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) joinURL = address.href;
   if (window.parent !== window) return; // (under the prompt the host keeps the address)
   if (history.state?.raxPrompt || location.pathname === '/prompt') return; // (🔁 the prompt is laid over the game: its address stands, for a reload: prompt-layer.mjs `restore`)
   try {
-    const address = addressOf(room);
     address.search = location.search.replace(/([?&])room=[^&]*&?/, '$1').replace(/[?&]$/, ''); // (the rest as written: ?debug stays ?debug)
     window.history.replaceState(window.history.state, '', address);
   } catch {}
@@ -3889,6 +3895,7 @@ function setMissionBoard(board) {
 }
 const agentFlight = createAgentFlight({ api: agentSurface.api, send });
 function placePath() {
+  if (room === STAGE && showingPaint) return '/rax~nopaint';
   const g = scheme();
   if (g?.at(room)) return room.startsWith(`${g.name}-`) ? `/${g.name}~${room.slice(g.name.length + 1)}` : `/${g.name}`;
   // The world has one address: the plaza, a block and a floor of the tower
@@ -4119,6 +4126,7 @@ function courtNote() {
   if (c.status === 'live') return c.review ? 'Competitive · T /report last 12s' : 'Competitive · T /standings';
   if (c.status === 'ended') return 'Round ended · T /standings';
   if (!c.official || seat < 0) return '';
+  if (dock?.face === paintWall.panel) return c.review ? '12s review buffer' : '';
   if (c.review) return 'Two players to score · 12s review buffer';
   return 'Competitive · Two signed-in players to score';
 }
@@ -4267,6 +4275,9 @@ function dropPicture(keepMotion = false) {
   bodyTracks.reset();
 }
 function setSeat(next) {
+  // A phone can sign the spectator in without a navigation. Walk the new
+  // player up to the painting they were watching, without casting a vote.
+  if (seat < 0 && next >= 0 && guestMode === 'nopaint' && !focusedBowl()) visitPaint = true;
   if (next !== seat) broadcast.clear();
   if (next < 0 && facecam.capturing) closeFacecam();
   // A screen entered on foot has no drone home. End the old camera's
@@ -10874,6 +10885,11 @@ function step(now, xr) {
   const orbit = orbitStep();
   const miniature = orbit >= 0.94;
   const hideBank = focusedBowl() || miniature || !atPool() || snapshot?.court?.status === 'live';
+  if (visitPaint && connected && !joining() && sheetShown && room===STAGE && liveBowl()?.bowlScheme) {
+    visitPaint=false;
+    streakNote={text:'No Paint opens after the game',until:now+5000};
+  }
+  if (hideBank || !sheetOpen || down) paintWall.quiet();
   if (hideBank && !poolPanel.hidden) { station.leave(); arcade.pause(); drift.pause(); }
   for (const p of bankPanels) p.hidden=hideBank || (!!p.jukebox && p!==station);
   voicePanel.hidden = focusedBowl() || snapshot?.court?.status === 'live' || !atPool();
@@ -10943,6 +10959,7 @@ function step(now, xr) {
     // painting ticking in either view, even when the body faces away.
     if (readingPaint || (!mirroredScreen && !dock))
       paintWall.tick(now,at,view.aimForward(),readingPaint,!!liveBowl()?.bowlScheme);
+    else paintWall.quiet();
     const pointer=!locked() && mouseAt && now-mouseAt.at<1500 && mouseAt;
     const target=pointer ? wallStone(pointer.x,pointer.y) : stone;
     paintWall.panel.aim=dockedPanel===paintWall.panel ? paintPadAt(dock.cursor.x,dock.cursor.y)?.action :
@@ -10958,6 +10975,13 @@ function step(now, xr) {
     if (!station.cover && station.driftSide!=null) drift.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face,seat,automaticCart);
     else drift.pause();
   } else if (!hideBank) { garden.pause(); arcade.pause(); drift.pause(); }
+  const watchingPaint = guestMode==='nopaint' && mirroredScreen?.face===paintWall.panel;
+  const atPainting = room===STAGE && !!(visitPaint || tapWalk?.paint || dock?.face===paintWall.panel || watchingPaint);
+  if (showingPaint!==atPainting) {
+    showingPaint=atPainting;
+    tidyAddress();
+    toHost({type:'rax:sheet:place',path:placePath()});
+  }
   towerSamples = (!towerDialPanel.hidden || !poolPanel.hidden) && sfx.radios?.get('tower')?.channel === towerChannel ? sfx.towerWave() : null;
   studioMonitor.show(monitorAsked && room === STAGE && !feedCamera && !miniature);
   if (xr && !xrTable && sheetOpen && !down && !held && !typing() && !radial.open) { // (🪑 on a table the hands are giants over the room: they touch nothing in it)
@@ -11256,7 +11280,7 @@ function step(now, xr) {
     guestStart: !attract && canStartGuest(),
     guestLive: guestPair && !selfMember?.signedIn && !attract && !typing() && !steamQR &&
       !guestPair.checking && !guestPair.userCode && !guestPair.needsHandle ? publicLive(now) : null,
-    guestHint: guestControls() ? guestViewHint(pointerSource) : null,
+    guestHint: guestControls() ? guestViewHint(pointerSource, watchingPaint && !!guestPair?.url) : null,
     mirrorHint: ownMirror >= 0 && useMirror && !typing() && !radial.open && !deckOut() && !dock &&
       mirrorViewHint(pointerSource, holdMeter?.label === 'body' && holdMeter.progress === 1),
     controller: controller.id,
@@ -11559,7 +11583,7 @@ function step(now, xr) {
     pairShown ? guestPair.userCode ? 'Check the sign-in code on your phone before continuing.' :
       'Enter the four-digit sign-in code on your phone.' :
     (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || (!scene.bare && (scene.mirrorHint?.label ||
-    guestLabels[watching ? 'watch' : scene.guestStart ? 'play' : scene.guestLogin])) || (focusedBowl() ? 'Focused bowl. WASD moves, mouse aims and Space jumps.' : scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : promptUnavailable() ? localLabel : playLabel);
+    guestLabels[watching ? (watchingPaint && guestPair?.url ? 'nopaint' : 'watch') : scene.guestStart ? 'play' : scene.guestLogin])) || (focusedBowl() ? 'Focused bowl. WASD moves, mouse aims and Space jumps.' : scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : promptUnavailable() ? localLabel : playLabel);
   const description = scene.guestLive && !scene.bare ? label + ' ' + scene.guestLive.label : label;
   if (canvas.ariaLabel !== description) canvas.ariaLabel = description;
   if (bootCover && ((connected && snapshot) || signal.shown)) {

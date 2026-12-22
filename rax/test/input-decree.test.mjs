@@ -192,6 +192,9 @@ test('gold eye gives the active device a change-view hint and its own controls',
   assert.equal(guestViewHint('touch'), null);
   assert.equal(guestViewHint('mouse'), 'Click or {V} to change view');
   assert.equal(guestViewHint('pad'), '[Y] change view');
+  assert.equal(guestViewHint('touch',true), 'Tap QR to paint');
+  assert.equal(guestViewHint('mouse',true), 'Click QR to paint  {V} view');
+  assert.equal(guestViewHint('pad',true), 'Scan QR to paint  [Y] view');
   assert.match(readFileSync(here('manual.mjs'), 'utf8'), /Change view as a gold eye/);
 });
 

@@ -21,6 +21,7 @@ import { cabinetAt, cabinetFor, driftCabinets } from './rail-bank.mjs';
 import { railRoom } from './rail-room.mjs';
 import { driftRoom } from './drift-room.mjs';
 import { noPaintRoom } from './no-paint-room.mjs';
+import { paintRecordings } from './no-paint-sound.mjs';
 import { DRONE_RESPAWN_MS, skyEntry, BARE_STAGE, PLAIN_ROOF, COMPETITIVE, isBowl, FOCUSED_BOWL } from './world.mjs';
 import { FairPlay, games, signedPlayer } from './fair-play.mjs';
 import { courtView, spectatorsPaused } from './competitive-view.mjs';
@@ -173,6 +174,9 @@ const fixedAssets = new Map([
   ...['format', 'runtime', 'engine-runtime', 'screen-fx', 'webgpu-scene'].map(name =>
     [`/oskie/${name}.mjs`, [`../system/public/oskie/${name}.mjs`, 'text/javascript']]),
   ['/oskie/examples/nopaint.oskie', ['../nopaint/oskie/nopaint.oskie', 'application/vnd.aesthetic.oskie+json']],
+  ...Object.entries(paintRecordings).map(([key,name]) => [
+    '/sounds/no-paint/'+key+'.webm', ['../system/public/nopaint.art/media/'+name+'.webm','audio/webm'],
+  ]),
   ['/oskie/examples/bell-garden.oskie', ['../system/public/oskie/examples/bell-garden.oskie', 'application/vnd.aesthetic.oskie+json']],
   ['/oskie/examples/island-crisis.oskie', ['../system/public/oskie/examples/island-crisis-engine-455.oskie', 'application/vnd.aesthetic.oskie+json']],
   ['/oskie/examples/drift-carts.oskie', ['pieces/drift-carts.mjs','application/vnd.aesthetic.oskie+json',

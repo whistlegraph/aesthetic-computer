@@ -12,6 +12,8 @@ Set `OBBY_WHISPER=whisper` to check the recordings with the local OpenAI Whisper
 
 The guest alert in `handle-voice.mp3` sings “Get a handle!” in PruttiVox, the synthetic voice of @prutti. [AesthetiVox](../voice/avox.py) tunes the four syllables to A3, C♯4, E4 and C♯4 on the [alert’s](../handle-alert.mjs) 90 ms grid.
 
+No Paint plays the button and brush recordings from the [2021 Construct export](../../system/public/nopaint.art/media/). [The sound list](../no-paint-sound.mjs) maps each action to its original recording.
+
 The Flying Heads announcer uses six original calls synthesized locally with eSpeak NG.
 Run `node rax/sounds/bake-heads-voice.mjs` with eSpeak NG and FFmpeg on PATH to rebuild `heads-voice.mp3`.
 

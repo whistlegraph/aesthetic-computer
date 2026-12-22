@@ -31,36 +31,55 @@ const aim=async(p,id)=>{
   assert.ok(result.ok,result.error);
   await p.waitForFunction(action=>raxDebug().noPaint?.aim===action,id.slice(6),{timeout:4500});
 };
-const choice=async(p,n)=>p.waitForFunction(n=>raxDebug().noPaint?.turn===n,n,{timeout:6000});
-// Listen to each decision on its way into the ordinary Rax mix. A counter
-// alone would also pass with a muted oscillator or a frozen audio context.
-function listen() {
-  const mix=window.raxSfx, voice=mix.voice.bind(mix);
+// The room skips entries in the archived brush order. These are the turn
+// IDs after each choice in this game (at least two marks before Spin).
+const turns=[0,1,2,5,6,10,13,37,38,39,42,43];
+const choice=async(p,n)=>p.waitForFunction(n=>raxDebug().noPaint?.turn===n,turns[n],{timeout:6000});
+// Follow each original recording from the HTTP response into Web Audio.
+// The oscillator fallback or a muted sample must not satisfy this check.
+function listen(pads) {
+  if (window!==top) return;
   window.paintNotes=[];
-  mix.voice=(hz,duration,options={})=>{
-    if (options.type!=='sine' || ![246.94,659.25].includes(hz) || ![.065,.095].includes(duration))
-      return voice(hz,duration,options);
-    const meter=mix.audio.createAnalyser();
-    meter.fftSize=32768;
-    meter.connect(mix.output);
-    const note={hz,source:options.place?.id || 'screen'};
+  const files=new WeakMap(), clips=new WeakMap(), gains=new WeakMap();
+  const read=Response.prototype.arrayBuffer, decode=BaseAudioContext.prototype.decodeAudioData;
+  Response.prototype.arrayBuffer=async function() {
+    const bytes=await read.call(this), name=this.url.match(/\/sounds\/no-paint\/(\w+)[.]webm$/)?.[1];
+    if (name) files.set(bytes,name);
+    return bytes;
+  };
+  BaseAudioContext.prototype.decodeAudioData=function(bytes,...args) {
+    const name=files.get(bytes), task=decode.call(this,bytes,...args);
+    if (name) task.then(clip=>clips.set(clip,name),()=>{});
+    return task;
+  };
+  const connect=AudioNode.prototype.connect;
+  AudioNode.prototype.connect=function(out,...args) {
+    if (this instanceof AudioBufferSourceNode && clips.has(this.buffer)) gains.set(out,this);
+    const src=gains.get(this);
+    if (!src) return connect.call(this,out,...args);
+    const pad=out instanceof PannerNode && pads.find(p=>
+      Math.hypot(p.x-out.positionX.value,p.y-out.positionY.value,p.z-out.positionZ.value)<.001);
+    const note={name:clips.get(src.buffer),source:out===raxSfx.output ? 'screen':pad?.id};
+    src.addEventListener('ended',()=>{note.ended=true;},{once:true});
     paintNotes.push(note);
-    voice(hz,duration,{...options,bus:meter});
+    const meter=this.context.createAnalyser();
+    meter.fftSize=32768;
+    connect.call(this,meter);
     setTimeout(()=>{
       const pcm=new Float32Array(meter.fftSize);
       meter.getFloatTimeDomainData(pcm);
       note.peak=pcm.reduce((peak,n)=>Math.max(peak,Math.abs(n)),0);
-      meter.disconnect();
-    },180);
+    },300);
+    return connect.call(this,out,...args);
   };
 }
 async function heard(p,expected) {
-  await p.waitForFunction(n=>paintNotes.length>=n && paintNotes.every(note=>note.peak!=null),
-    expected.length,{timeout:3000});
-  const notes=await p.evaluate(()=>paintNotes);
+  await p.waitForFunction(n=>paintNotes.filter(note=>['no','paint'].includes(note.name) && note.peak!=null).length>=n,
+    expected.length,{timeout:5000});
+  const notes=await p.evaluate(()=>paintNotes.filter(n=>/^(no|paint)(Down)?$/.test(n.name)));
   console.log('No Paint audio',notes);
-  assert.deepEqual(notes.map(n=>[n.hz,n.source]),expected);
-  assert.ok(notes.every(n=>n.peak>.001 && n.peak<1),'audible, unclipped choice tones');
+  assert.deepEqual(notes.map(n=>[n.name,n.source]),expected.flatMap(([key,out])=>[[key+'Down',out],[key,out]]));
+  assert.ok(notes.every(n=>n.peak>.001 && n.peak<1),'audible, unclipped press and release');
 }
 const focused=p=>p.waitForFunction(()=>{
   const d=raxDebug();
@@ -103,6 +122,7 @@ try {
     p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack?.slice(0,380))});
     p.on('console',m=>{if(/Oskie panel|No Paint/i.test(m.text())) errors.push(m.text().slice(0,180))});
     p.on('response',r=>{if(r.status()>=400) console.log('resource',r.status(),new URL(r.url()).pathname.slice(0,110))});
+    await p.addInitScript(listen,paintPads);
     await p.addInitScript(({token,density})=>{
       window.acTOKEN=token;
       if (window===top) sessionStorage.setItem('ac-density',density);
@@ -113,6 +133,7 @@ try {
     m.now=()=>Date.UTC(2026,11,13)+(SEA_PERIOD+95)*1000;
     m.washAshore(0,m.now()/1000);
     await focused(p);
+    assert.equal(new URL(p.url()).pathname,'/~nopaint');
     await p.waitForFunction(()=>raxDebug().noPaint?.settled,null,{timeout:18000});
     await delay(350);
     const state=await report(p), body=m.seats[state.seat].player;
@@ -120,7 +141,6 @@ try {
     // A player can coast a little after focus. Both choices must remain in reach.
     assert.ok(Math.hypot(body.x-spot.x,body.z-spot.z)<1,'missed the approach');
     assert.ok(paintPads.every(pad=>canReachPad(body,pad)),'focused outside reach');
-    await p.evaluate(listen);
     console.log('at wall',name,state);
     return p;
   }
@@ -134,6 +154,7 @@ try {
   // Bring the tide up under the player. F should enter the picture from
   // the water without voting, and the same swimmer can keep the first mark.
   await leave(a);
+  assert.equal(new URL(a.url()).pathname,'/');
   const match=app.rooms.get(STAGE).match, seat=await a.evaluate(()=>raxDebug().seat);
   // On this pass the full bowl tilts toward the painting.
   match.now=()=>Date.UTC(2026,11,13)+(6*SEA_PERIOD+27)*1000;
@@ -154,7 +175,7 @@ try {
   await choice(a,1);
   assert.ok(match.seats[seat].player.swimming);
   assert.equal((await report(a)).wall.kept,1);
-  await heard(a,[[659.25,'screen']]);
+  await heard(a,[['paint','screen']]);
   await snap(a,'accepted');
   const b=await enter('ice',true);
   const [seen,joined]=await Promise.all([still(a),still(b)]);
@@ -173,19 +194,29 @@ try {
   await b.touchscreen.tap(...await point(b,.25,.87));
   await Promise.all([choice(a,2),choice(b,2)]);
   assert.equal((await report(a)).wall.kept,1);
-  await heard(b,[[246.94,'screen']]);
+  await heard(b,[['no','screen']]);
   await delay(850);
   await Promise.all([a.keyboard.press('KeyP'),b.keyboard.press('KeyN')]);
   await Promise.all([choice(a,3),choice(b,3)]);
   await delay(700);
   const third=await report(a);
-  assert.equal(third.wall.turn,3);
-  await heard(a,[[659.25,'screen'],[246.94,'screen'],[third.wall.action==='paint'?659.25:246.94,'screen']]);
+  assert.equal(third.wall.turn,turns[3]);
+  await heard(a,[['paint','screen'],['no','screen'],[third.wall.action,'screen']]);
   console.log('simultaneous',third.wall);
   await a.mouse.click(...await point(a,.75,.87));
   await Promise.all([choice(a,4),choice(b,4)]);
-  await delay(650);
+  await b.waitForFunction(()=>raxDebug().noPaint?.frame>160,null,{timeout:6000});
+  const spinning=await report(b);
+  await snap(b,'spin');
+  await delay(480);
+  const later=await report(b);
+  assert.equal(later.wall.turn,turns[4]);
+  assert.notEqual(later.wall.checksum,spinning.wall.checksum,'Spin stalled');
+  const cues=await b.evaluate(()=>paintNotes.map(n=>n.name));
+  assert.ok(cues.includes('stamp') && cues.includes('rect') && cues.includes('spin'),cues.join(' '));
   await leave(a);
+  await a.waitForFunction(()=>paintNotes.some(n=>n.name==='spin' && n.ended),null,{timeout:1500});
+  assert.ok(await b.evaluate(()=>paintNotes.some(n=>n.name==='spin' && !n.ended)),'stepping away stopped the other player’s theme');
   await snap(a,'approach');
   await a.evaluate(()=>rax.look('no-paint'));
   await a.waitForFunction(()=>raxDebug().focus==='panel:no-paint');
@@ -197,7 +228,7 @@ try {
   await a.waitForFunction(()=>raxDebug().focus==='panel:no-paint');
   await a.keyboard.press('KeyF');
   await focused(a);
-  assert.equal((await report(a)).wall.turn,4,'focusing made a decision');
+  assert.equal((await report(a)).wall.turn,turns[4],'focusing made a decision');
   await leave(a);
   // Walk onto the lip for the jump, closer than the usual Use distance.
   const landed=await a.evaluate(()=>rax.walkTo('paint-paint',{within:.95}));
@@ -208,13 +239,13 @@ try {
   console.log('at button',before.player);
   await snap(a,'at-button');
   assert.ok(onPaintPad(paintPads[1],before.player.x,before.player.z));
-  assert.equal(before.wall.turn,4,'walking tripped a button');
+  assert.equal(before.wall.turn,turns[4],'walking tripped a button');
   await a.keyboard.press('Space',{delay:125});
   await Promise.all([choice(a,5),choice(b,5)]);
   await snap(b,'land');
   await delay(800);
   const [end,peer]=await Promise.all([still(a),still(b)]);
-  assert.equal(end.turn,5,'holding down a button repeated');
+  assert.equal(end.turn,turns[5],'holding down a button repeated');
   assert.equal(end.kept,third.wall.kept+2);
   assert.equal(end.checksum,peer.checksum);
   await aim(a,'paint-paint');
@@ -235,13 +266,8 @@ try {
   });
   await Promise.all([choice(a,6),choice(b,6)]);
   await focused(b);
-  await b.waitForFunction(()=>raxDebug().noPaint?.frame>160,null,{timeout:6000});
-  const spinning=await report(b);
-  await snap(b,'spin');
   await delay(480);
-  const later=await report(b);
-  assert.equal(later.wall.turn,6,'holding RT repeated');
-  assert.notEqual(later.wall.checksum,spinning.wall.checksum,'Spin stalled');
+  assert.equal((await report(b)).wall.turn,turns[6],'holding RT repeated');
   await b.evaluate(async()=>{
     const pad=navigator.getGamepads()[0];
     pad.buttons[8]={pressed:true,value:1};
@@ -260,6 +286,8 @@ try {
   await guest.goto(url);
   await guest.waitForFunction(()=>window.raxDebug?.().guestMode==='nopaint' && raxDebug().watchOnly);
   await guest.waitForFunction(()=>raxDebug().mirroredScreen?.id==='panel:no-paint');
+  await guest.waitForFunction(()=>document.getElementById('game').ariaLabel.startsWith('Watching No Paint'));
+  assert.equal(new URL(guest.url()).pathname,'/~nopaint');
   assert.ok(await guest.evaluate(()=>!raxDebug().dock && !raxDebug().inside));
   const watching=await still(guest);
   assert.equal(watching.sleeping,false);
@@ -272,7 +300,8 @@ try {
   await pointer.waitFor({state:'visible',timeout:3000});
   await guest.mouse.click(...await point(guest,.75,.87));
   await guest.waitForFunction(()=>raxDebug().guestMode!=='nopaint' && !raxDebug().mirroredScreen);
-  assert.equal((await report(a)).wall.turn,7,'spectator made a choice');
+  assert.equal(new URL(guest.url()).pathname,'/');
+  assert.equal((await report(a)).wall.turn,turns[7],'spectator made a choice');
   console.log('Spectator joined at',watching.turn,watching.checksum);
   // The jumper still stands in front of the centre of the smaller glass.
   // F uses the wall under the crosshair, even when the avatar is nearer.
@@ -283,7 +312,7 @@ try {
   });
   await b.keyboard.press('KeyF');
   await focused(b);
-  assert.equal((await report(b)).wall.turn,7,'waking the sleeping wall made a choice');
+  assert.equal((await report(b)).wall.turn,turns[7],'waking the sleeping wall made a choice');
   // A and B choose immediately, even if the other button was highlighted.
   // Outside the dock, the same notes come from the actual wall buttons.
   for (const p of [a,b]) await p.evaluate(()=>{ paintNotes.length=0; });
@@ -294,7 +323,7 @@ try {
     await delay(650);
     await b.evaluate(i=>{navigator.getGamepads()[0].buttons[i]={pressed:false,value:0};},button);
     const result=(await report(b)).wall;
-    assert.equal(result.turn,turn,'holding a face button repeated');
+    assert.equal(result.turn,turns[turn],'holding a face button repeated');
     assert.equal(result.action,action);
   }
   await b.keyboard.down('KeyN');
@@ -303,12 +332,12 @@ try {
   await b.keyboard.down('KeyN');
   await b.keyboard.up('KeyN');
   await delay(150);
-  assert.equal((await report(b)).wall.turn,10,'a repeated key made another choice');
+  assert.equal((await report(b)).wall.turn,turns[10],'a repeated key made another choice');
   await b.keyboard.press('KeyP');
   await Promise.all([choice(a,11),choice(b,11)]);
-  const tones=[246.94,659.25,246.94,659.25];
-  await heard(b,tones.map(hz=>[hz,'screen']));
-  await heard(a,tones.map(hz=>[hz,hz===246.94 ? 'paint-no':'paint-paint']));
+  const actions=['no','paint','no','paint'];
+  await heard(b,actions.map(key=>[key,'screen']));
+  await heard(a,actions.map(key=>[key,'paint-'+key]));
   assert.deepEqual(errors,[]);
   console.log('No Paint passed',{turn:(await report(b)).wall.turn,sharedChecksum:accepted.checksum});
 } catch(e) {

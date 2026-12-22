@@ -397,7 +397,12 @@ export function saberHint(input,action,rockets=false) {
   return null;
 }
 
-export function guestViewHint(source) {
+export function guestViewHint(source, watchingPaint = false) {
+  if (watchingPaint) {
+    if (source === 'touch') return 'Tap QR to paint';
+    if (source === 'pad') return 'Scan QR to paint  [Y] view';
+    return 'Click QR to paint  {V} view';
+  }
   if (source === 'pad') return '[Y] change view';
   if (source === 'touch') return null;
   return 'Click or {V} to change view';

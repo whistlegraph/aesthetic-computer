@@ -5,7 +5,7 @@
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { CFG, eyeHeightOf } from './world.mjs';
-import { paintPads, onPaintPad, canReachPad, paintLimit, paintFrame, between, exhibition } from './no-paint.mjs';
+import { paintPads, onPaintPad, canReachPad, paintLimit, paintFrame, nextPaintTurn, between, exhibition } from './no-paint.mjs';
 
 const valid=n=>Number.isSafeInteger(n) && n>=0 && n<Number.MAX_SAFE_INTEGER;
 function validPaper(p) {
@@ -88,7 +88,7 @@ export function noPaintRoom(directory,sendText) {
       paper=fresh(paper.round+1);
     } else {
       if (pad.action==='paint') paper.marks.push([turn,paintFrame(age,turn)]);
-      paper.turn++;
+      paper.turn=nextPaintTurn(turn,paper.marks.length);
       if (paper.marks.length===paintLimit) keep(paper);
     }
     action=pad.action;

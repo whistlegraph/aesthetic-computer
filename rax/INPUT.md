@@ -271,17 +271,18 @@ When everyone leaves an unfinished climb, the OBBY RESET bar counts down 30 seco
 Land on a stone or grab its rim to cancel the countdown.
 At zero, the spiral folds down from the summit and the spikes sink into the pool.
 
-Enter `rax nopaint` to reach the shared screen on the southeast bank in Origin.
+Choose **Multiplayer** on No Paint or enter `rax nopaint` to reach the shared screen during open practice in Origin.
+Spectators can tap, click or scan the QR code to sign in. Playing takes a handle.
 Aim at the picture and press **F** to focus, even while swimming. Each round starts on blank paper.
 **No** skips the current brush. **Paint** keeps the frame the room is showing.
 Press **N** or controller **B** for No. Press **P** or controller **A** for Paint.
 You can also tap or click a choice, or select with left and right and confirm with **Enter** or **RT**.
-The room plays one low note for No or one high note for Paint when it accepts the choice.
+The room plays the original button sound for the first answer. In close-up you also hear the next brush.
 Press **Escape** or **View** to step back. From the bowl you can choose directly
 by jumping at a button, clicking it, tapping it, or aiming at it and pressing **F** or **RT**.
 With accessible controls, walk to **No button** or **Paint button** and choose **Use**.
 The screen stays visible to everybody. Walking past a button leaves it alone.
-Only the first answer counts. At 37 accepted marks, the next press after ten seconds starts a new painting.
+At 37 accepted marks, the next press after ten seconds starts a new painting.
 
 Press F at the jukebox on the southwest wall or enter `rax jukebox`.
 The idle display changes games every twelve seconds. Focus holds the game.

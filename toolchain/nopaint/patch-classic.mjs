@@ -297,8 +297,8 @@ function raxLabel(project, words) {
   row[0][7] = words ? [0, 0, 0, 1] : [0.25, 1, 1, 1];
   if (words) {
     row[3] = ["Rax"];
-    row[5][0] = "rax.ac";
-    row[5][6] = 2;
+    row[5][0] = "Multiplayer";
+    row[5][6] = 1;
   }
   return row;
 }
@@ -310,7 +310,7 @@ export const PATCHES = [
   // the page module hasn't started yet.
   replace("scripts/c3runtime.js", "rax-links",
     '"https://discord.gg/4BdxKC5gd9",()=>"https://whistlegraph.com",()=>\n"Your Ad Here",()=>"https://tally.so/r/3EQbo3",()=>"https://apps.apple.com/us/app/no-paint/id1107427275"',
-    '"",()=>"https://rax.ac/",()=>\n"",()=>"",()=>""'),
+    '"",()=>"https://rax.ac/~nopaint",()=>\n"",()=>"",()=>""'),
   replace("scripts/c3runtime.js", "account-slot",
     '"Download App",()=>"paintingRetrievalComplete"', '"",()=>"paintingRetrievalComplete"'),
   // 2026-11-18: the odds of each proposal, as parameters. The picker is the

@@ -46,6 +46,13 @@ test('No Paint classic serves the complete archived export without crossing stud
   assert.equal(page.status, 200);
   const html = await page.text();
   assert.match(html, /No Paint: Summer 2021/);
+  assert.equal(await (await fetch(base + '/')).text(), html);
+  assert.match(html, /id="rax-link"[^>]+href="https:\/\/rax\.ac\/~nopaint"/);
+  for (const path of ['/multiplayer', '/multiplayer/', '/multiplayer?code=example&state=test']) {
+    const response = await fetch(base + path, {redirect:'manual'});
+    assert.equal(response.status, 302, path);
+    assert.equal(response.headers.get('location'), 'https://rax.ac/~nopaint', path);
+  }
   for (const name of ['image-path', 'workspace-theme']) {
     const response = await fetch(base + `/aesel/src/${name}.mjs`);
     assert.equal(response.status, 200);

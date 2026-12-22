@@ -1574,10 +1574,8 @@ www.oskiewar.com {
 # (touched 2026-07-19 x2 to force a reload after the DNS flip so ACME retries promptly)
 # This host's DNS points straight at lith (DigitalOcean zone, no Cloudflare
 # proxy), so it cannot ride the origin cert the :443 block uses — Caddy
-# manages a real ACME cert for it instead. The native remake landed, so the
-# root serves the AI painting studio, sharing its interface with the desktop.
-# /classic stays the permanent home of the preserved 2021 Construct build,
-# and /gallery + the per-painting archive record pages keep serving here.
+# manages a real ACME cert for it instead. The root and /classic/ serve
+# the 2021 game. /multiplayer opens its shared screen in Rax.
 nopaint.art {
     import security_headers
     import rax_visit
@@ -1711,6 +1709,10 @@ nopaint.art {
     }
     handle_path /classic/* {
         file_server
+    }
+    @nopaint_multiplayer path /multiplayer /multiplayer/
+    handle @nopaint_multiplayer {
+        redir https://rax.ac/~nopaint 302
     }
     handle /gallery* {
         file_server

@@ -139,7 +139,8 @@ export function askAccount(needs = 'account', mode = 'signup', getHandle = false
   // On rax.ac the sign-in is this page's own.
   if (needs === 'account' && OWN) {
     try {
-      if (location.pathname === '/prompt') sessionStorage.setItem(BACK, location.pathname + location.search + location.hash);
+      if (location.pathname === '/prompt' || location.pathname === '/~nopaint')
+        sessionStorage.setItem(BACK, location.pathname + location.search + location.hash);
       else sessionStorage.removeItem(BACK); // A previous prompt login may have been cancelled.
     } catch {}
     return client().then((auth) => auth.loginWithRedirect(mode === 'signup' ? {

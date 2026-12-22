@@ -24,6 +24,7 @@ try {
     `});
     if (path === '/auth0.js') return route.fulfill({contentType:'text/javascript', body:`
       window.auth0 = { Auth0Client: class {
+        loginWithRedirect() { window.loginRequested = true; }
         handleRedirectCallback() {
           const q = new URLSearchParams(location.search);
           window.checked = [q.get('code'), q.get('state')];
@@ -31,7 +32,7 @@ try {
         }
       }};
     `});
-    const html = path === '/' || path === '/~origin';
+    const html = path === '/' || path === '/~origin' || path === '/~nopaint';
     const file = html ? 'index.html'
       : path.startsWith('/ac/lib/') ? '../system/public/aesthetic.computer' + path.slice(3)
       : ['/gamepad.mjs', '/pmove.mjs'].includes(path) ? '../system/public/aesthetic.computer/lib' + path
@@ -61,6 +62,15 @@ try {
     assert.equal(await page.evaluate(() => sessionStorage.getItem('rax-asked-hi-back')), null);
     assert.deepEqual(result.callback, callback.startsWith('code') ? ['fixture','signed'] : undefined);
   }
+  // A spectator who signs in with the QR badge should return to the painting.
+  await page.goto(origin + '/~nopaint');
+  await page.evaluate(async () => (await import('/account.mjs')).askAccount('account', 'login'));
+  assert.equal(await page.evaluate(() => window.loginRequested), true);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('rax-asked-hi-back')), '/~nopaint');
+  await page.goto(origin + '/?code=fixture&state=paint', {waitUntil:'commit'});
+  await page.waitForFunction(() => window.result);
+  assert.equal(page.url(), origin + '/~nopaint');
+  assert.deepEqual(await page.evaluate(() => window.checked), ['fixture','paint']);
   const chrome = await page.context().newCDPSession(page);
   const ua = await page.evaluate(() => navigator.userAgent);
   for (const [agent, path, expected, warm] of [

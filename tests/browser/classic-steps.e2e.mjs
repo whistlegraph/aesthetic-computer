@@ -412,9 +412,9 @@ try {
   for (let i = 0; i < 40 && (await game.steps()).title?.who !== "Sign In"; i++) await wait(150);
   const raxReady = async () => {
     const { css } = await game.ask("look", { uid: 794 });
-    return (await game.ask("look", { uid: 795 })).text === "rax.ac" && await game.page.evaluate(([[x, y], [right, bottom]]) => {
+    return (await game.ask("look", { uid: 795 })).text === "Multiplayer" && await game.page.evaluate(([[x, y], [right, bottom]]) => {
       const a = document.querySelector("#rax-link");
-      return a?.href === "https://rax.ac/" && a.target === "_blank" && a.relList.contains("noopener") &&
+      return a?.href === "https://rax.ac/~nopaint" && a.target === "_blank" && a.relList.contains("noopener") &&
         [[x + 2, y + 2], [right - 2, bottom - 2]].every(([u, v]) => document.elementFromPoint(u, v) === a);
     }, css);
   };

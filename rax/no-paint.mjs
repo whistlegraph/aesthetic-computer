@@ -35,6 +35,16 @@ export const paintOrder=Object.freeze([
 ]);
 export const paintLimit=paintOrder.length, lastFrame=144, between=18, exhibition=600;
 
+// A turn is also the cartridge's brush and random seed. Pass over the other
+// entries so even an old cartridge replays every saved mark unchanged.
+const drawing = new Set(['line','softy','stamp','rect','triangle','ellipse']);
+export function nextPaintTurn(turn, kept) {
+  for (let step=1; step<=paintOrder.length; step++) {
+    const brush=paintOrder[(turn+step)%paintOrder.length];
+    if (drawing.has(brush) || (brush==='spin' && kept>=2)) return turn+step;
+  }
+}
+
 // A jumper reaches the lip with the front of the body. Keep the gap
 // between buttons so a jump centred in the gap never chooses a side.
 export function onPaintPad(pad,x,z,feet=0,radius=.4) {

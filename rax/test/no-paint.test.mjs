@@ -11,7 +11,8 @@ import {paintButtons,paintGlass,handPose} from '../no-paint-model.mjs';
 import {noPaintDisplay,climbNote} from '../no-paint-client.mjs';
 import {noPaintRoom} from '../no-paint-room.mjs';
 import {aimPaintTarget,canReachPad,onPaintPad,paintApproach,paintPadAt,paintPads,paintScreen,
-  paintOrder,paintFrame,paintLimit,between,lastFrame,exhibition} from '../no-paint.mjs';
+  paintOrder,paintFrame,paintLimit,between,lastFrame,exhibition,nextPaintTurn} from '../no-paint.mjs';
+import {paintRecordings} from '../no-paint-sound.mjs';
 
 const body=({x,z})=>({x,z,y:CFG.eyeHeight,vy:0,alive:true,life:1,onGround:true});
 function setup(dir) {
@@ -287,7 +288,7 @@ test('a fresh landing counts once, walking, standing and concurrent jumps do not
   assert.equal(wall.state().turn,2,'a jump in flight cannot answer a newer turn');
   air(q,.9,1);step();air(q,.5,-2);step();land(q);step();
   for(let i=0;i<190;i++) step();
-  assert.equal(wall.state().turn,3);
+  assert.equal(wall.state().turn,paintOrder.indexOf('rect'));
   assert.equal(wall.state().marks.length,2);
 });
 test('a jump into the face presses on contact, including on a slope, and never again on landing',()=>{
@@ -316,6 +317,34 @@ test('a jump into the face presses on contact, including on a slope, and never a
   jump(.15,8); jump(.6,6); jump(.3,-5); jump(0,0);
   assert.equal(wall.state().turn,1,'the seam must not choose either button');
 });
+test('the wall selects six drawing tools and offers Spin only after two marks',()=>{
+  const {a,step,send,wall}=setup();
+  step();
+  const play=action=>{
+    const {turn}=wall.state();
+    assert.ok(send(a,action));
+    step(42);
+    assert.ok(wall.state().turn>turn);
+    return paintOrder[turn%paintOrder.length];
+  };
+  const tools=['line','softy','stamp','rect','triangle','ellipse'];
+  assert.deepEqual(Array.from({length:12},()=>play('no')),[...tools,...tools]);
+  assert.deepEqual(Array.from({length:7},()=>play('paint')),
+    ['line','softy','stamp','rect','spin','triangle','ellipse']);
+  assert.deepEqual(wall.state().marks.map(([n])=>n),[74,75,76,79,80,84,87]);
+  for (const brush of [...tools,'spin']) assert.ok(paintRecordings[brush]);
+  assert.equal(nextPaintTurn(5,1),10);
+  assert.equal(nextPaintTurn(5,2),6);
+});
+test('each sound comes from the original Construct project',async()=>{
+  const root=new URL('../../system/public/nopaint.art/',import.meta.url);
+  const {project}=JSON.parse(await readFile(new URL('data.json',root)));
+  const names=new Set(project[7].map(([name])=>name));
+  for (const name of Object.values(paintRecordings)) {
+    assert.ok(names.has(name),name);
+    assert.ok((await readFile(new URL('media/'+name+'.webm',root))).length>0);
+  }
+});
 test('Spin keeps going while a completed stroke rests',()=>{
   const spin=paintOrder.indexOf('spin');
   assert.equal(paintFrame(between-1,spin),-1);
@@ -338,6 +367,24 @@ test('older paintings keep their original paper while an empty wall starts blank
     await s.wall.flush();
   }
 });
+test('a saved full-palette turn finishes in place before the next simple brush',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'rax-no-paint-palette-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const paper={round:3,turn:9,marks:[[3,500],[4,60],[7,74]],base:'blank'};
+  await writeFile(join(dir,'no-paint.json'),JSON.stringify({version:1,paper}));
+  const s=setup(dir);
+  await s.wall.load();
+  s.step();
+  assert.deepEqual(s.wall.state(),paper);
+  assert.ok(s.send(s.b,'paint'));
+  const after=s.wall.state();
+  assert.equal(after.turn,10);
+  assert.deepEqual(after.marks,[...paper.marks,[9,paintFrame(exhibition,9)]]);
+  await s.wall.flush();
+  const back=setup(dir);
+  await back.wall.load();
+  assert.deepEqual(back.wall.state(),after);
+});
 test('save, rejoin and a full 37-mark picture with a deliberate next round',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'rax-no-paint-test-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -346,11 +393,11 @@ test('save, rejoin and a full 37-mark picture with a deliberate next round',asyn
   s.step();
   for (let i=0;i<paintLimit;i++) {
     assert.ok(s.send(s.a,'paint'));
-    s.step(i===5 ? 2693:42);
+    s.step(s.wall.state().turn===6 ? 2693:42);
   }
   const final=s.wall.state();
   assert.equal(final.marks.length,37);
-  assert.equal(final.marks[6][1],paintFrame(2693,6));
+  assert.deepEqual(final.marks[4],[6,paintFrame(2693,6)]);
   assert.equal(s.send(s.a,'no'),false);
   await s.wall.flush();
   const back=setup(dir);
@@ -372,11 +419,11 @@ test('save, rejoin and a full 37-mark picture with a deliberate next round',asyn
   // An unfinished round is not a painting. The next finished one is listed first.
   assert.equal(s.wall.paintings().total,1);
   for (let i=0;i<paintLimit;i++) {
-    assert.ok(s.send(s.a,i%2 ? 'paint':'no') || true);
+    assert.ok(s.send(s.a,i%2 ? 'paint':'no'));
     s.step(42);
   }
-  for (let i=0;s.wall.state().marks.length<paintLimit;i++) {
-    s.send(s.a,'paint');
+  while (s.wall.state().marks.length<paintLimit) {
+    assert.ok(s.send(s.a,'paint'));
     s.step(42);
   }
   const second=s.wall.state();
