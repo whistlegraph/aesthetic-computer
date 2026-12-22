@@ -8,12 +8,13 @@
 // drawn on the bank and follows its curve; nothing is cut out of the bowl.
 import { STAGE_HALF, eyeHeightOf, HZ } from './world.mjs';
 import { bowlHeight } from './skate-bowl.mjs';
-import { bankButton, atDoorStone } from './bank-stone.mjs';
+import { bankButton } from './bank-stone.mjs';
+import { BOARD_ANGLE, boardReach } from './stone-board.mjs';
 
 export const DOOR_SECONDS = 8;
 export const DOOR_TICKS = DOOR_SECONDS * HZ;
 export const POP_TICKS = 3 * HZ; // (how long it stands open behind a body that came out of it)
-export const JUNGLE_STONE = bankButton(-Math.PI / 3);
+export const JUNGLE_STONE = bankButton(BOARD_ANGLE);
 
 // The door's own axes on the ground: `n` out from the bowl's centre through the stone, `t` along the bank.
 const R = Math.hypot(JUNGLE_STONE.x, JUNGLE_STONE.z);
@@ -22,7 +23,7 @@ export const WALL_DOOR = Object.freeze({ wide: 2.2, from: R - 2, to: R + 0.9, r:
 export const DOOR_AXES = Object.freeze({ R, n, t });
 const along = (p) => ({ r: p.x * n.x + p.z * n.z, u: p.x * t.x + p.z * t.z });
 
-export const atJungleStone = (p) => atDoorStone(p, JUNGLE_STONE);
+export const atJungleStone = boardReach;
 export const doorOpen = (until, tick) => Number.isFinite(until) && tick < until;
 // In the doorway: between the parted stones and up against the bank.
 export function inWallDoor(p) {

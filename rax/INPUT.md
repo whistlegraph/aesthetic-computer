@@ -111,21 +111,21 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Drop held item | Tap X | Tap X | Drop | Drop |
 | Say something | — | T | Talk | Talk |
 | Open equipped wrist | Hold LB | Hold R or tap Tab without a target | Tap the watch | Tap the watch |
-| Serve RAX BALL at the west stone | RT | F, O or / | Tap the stone | Tap the stone |
+| Serve RAX BALL at the ball on the board | RT | F, O or / | Tap the stone | Tap the stone |
 | Focus No Paint | Aim at the picture and press RT | Click the picture or aim and press F | Tap the picture | Tap the picture |
 | Choose No or Paint in focus | B or A, or stick and RT | N or P, arrows and Enter, or click | Tap a choice | Tap a choice |
-| Draw a Raxette saber at the east wall just south of the radio | RT | Click, F, O or / | Tap the rack | Tap the rack |
+| Draw a Raxette saber at the crossed sabers | RT | Click, F, O or / | Tap the rack | Tap the rack |
 | Strike with a saber | RT | Click, F or E | Strike | Strike |
 | Parry with a saber | Hold B and press RT | Hold Shift and press F | Hold Duck and tap Strike | Hold Duck and tap Strike |
-| Start or join Rocket Fight at the southwest stone | RT | Click, F, O or / | Tap the rocket | Tap the rocket |
+| Start or join Rocket Fight at the rocket on the board | RT | Click, F, O or / | Tap the rocket | Tap the rocket |
 | Fire a rocket | RT | Click, F or E | Fire | Fire |
 | Return the Rox in solo play | X | X | Drop | Drop |
 | Raise OBBY at the butterfly stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
-| Start or join Freaky Flowers at the south stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
-| Start Flying Heads at the northeast head stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
+| Start or join Freaky Flowers at the flower on the board | RT | Click, F, O or / | Tap the stone | Tap the stone |
+| Start Flying Heads at the red head on the board | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Open the Jungle door at the west-northwest palm stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Fire the jungle shotgun | RT | Click, F or E | Fire | Fire |
-| Enter Fungushead's room at the north picture stone with empty hands | RT | Click, F, O or / | Tap the stone | Tap the stone |
+| Enter Fungushead's room at the picture on the board with empty hands | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Switch body and drone | Hold Y for 0.7 s and release | Q or hold Y | — | — |
 | Take control while “Just watching” | Hold Y until the hint says Release, then let go | Q | Tap Play here | Tap Play here |
 | Focus as a drone | Aim + X | Aim + F | Aim + focus | Aim + focus |
@@ -211,7 +211,7 @@ or tap **Play here** to take control. On a controller, hold **Y** until
 the hint says **Release**, then let go. In the bowl, clicking or moving
 in the focused tab also takes control.
 
-In the practice bowl, approach the carved figure in the west wall.
+In the practice bowl, enter `rax stones` or type `/stones` to approach the board on the west-northwest bank.
 When the hatch is ready, click or press **F**, **O** or **/** on a keyboard.
 On a controller, it shows **RT** or the equivalent button (**C** on an M30).
 
@@ -234,7 +234,7 @@ Run over the coins to reload your shotgun. Aim at a tiger or panther and fire be
 A single bite sends you back to the bowl. Walk up to the treasure chest to put on the gold medallion.
 Go around the chest and step into the opening behind it to return to the bowl.
 
-Enter `rax raxette` or walk to the crossed sabers on the east wall in Origin, south of the radio.
+Enter `rax raxette` or walk to the crossed sabers on the stone board.
 Walk or swim up empty-handed. Click, tap or press **F** or **RT** to take one saber.
 Press **X** or tap **Drop** to return it while you wait.
 
@@ -262,7 +262,7 @@ When a second player takes a Rox, both players get full health and five rockets.
 Wait for the three-count. Step sideways to dodge. The first knockout wins.
 With the accessible controls, walk to **Rocket Fight panel**, then choose **Use**.
 
-Approach the faint Freaky Flowers lettering on the south wall empty-handed.
+Approach the flower on the stone board empty-handed.
 One press faces you toward First Freak and gives each player without a saber a flower gun.
 The FF card shows the flower's number and name.
 Hold fire and press Tab to track the three outer parts, the face, then the stem.
@@ -275,7 +275,7 @@ If everyone falls, press the stone within a minute to retry that flower.
 With the accessible controls, walk to **flower stone**, then choose **Use**.
 Choose **Step left** or **Step right** when you hear the warning.
 
-In Origin, press the butterfly etched just right of the north mirror. The first step rises on your right.
+In Origin, press the butterfly on the stone board. The camera turns to the first step.
 Stand on a pad to fill its dark groove with pink. The wall and your score follow the stroke.
 Jump over the rim of each stone. Its sides and underside are solid, even at the tips of the stars.
 Follow the arrows to the crystal. Release movement to brake and ride the stone. Aim ahead
@@ -366,7 +366,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
 | RB | 5 | focus | press | Tap to enter an aimed display or leave a focused display. Otherwise toggle combat tracking. Tap again within 150 ms to restore your previous aim. Hold for 180 ms to select a nearby enemy or, with a gun, another player. |
 | LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
-| RT | 7 | rt | analog | Use the Gib sample in your sights. Draw a saber at the rack south of the radio or strike during a duel. Raise OBBY at the butterfly stone, serve RAX BALL at the west stone or start Flying Heads at the northeast stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun or nade takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
+| RT | 7 | rt | analog | Use the Gib sample in your sights. Draw a saber at the crossed sabers or strike during a duel. Raise OBBY at the butterfly stone, serve RAX BALL at the ball on the board or start Flying Heads at the northeast stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun or nade takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Double-tap to toggle world glass on WebGPU. Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
 | START | 9 | start | release | Tap to play from the TV title or open the wrist’s `$` tab in play. Hold for Prompt. |
 | L3 | 10 | zoomClick | press | Inspect the selected print. Toggle 2× inside a display. Jump off a skateboard with your momentum. On foot, tilt and click to dash. |
@@ -482,7 +482,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Skateboard | A or R3 ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
 | Raxette | Press RT to take one saber. After the countdown press RT to slash, move forward with RT to thrust, jump and press RT to cut down, or hold B and press RT to parry. |
 | Rocket Fight | Press RT to take a Rox. Release and press RT to fire. Press X to return the Rox in solo play. |
-| RAX BALL | At the west stone, press RT to serve when the hatch is ready. The countdown prevents a second serve. |
+| RAX BALL | At the ball on the board, press RT to serve when the hatch is ready. The countdown prevents a second serve. |
 | Golden eye at the bowl | Tap Start to play or scan the QR to sign in. |
 | Drone | Press X to enter or leave a display. Point at a nearby drone and press B to warp to it. From open space, B takes you home. RT boosts forward. Boost into a balloon to pop it. Hold Y and push the left stick to zoom. Hold and release Y with the stick centered to take a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
@@ -565,7 +565,7 @@ also opens the menu. The in-game build prompt stays on G.
 | Input | Edge | Body on foot |
 | --- | --- | --- |
 | W A S D | hold | Move at the full pace. |
-| F, O or / | press | Serve RAX BALL at the west stone, take a Rox at the southwest stone, draw a saber south of the radio or start Flying Heads at the northeast stone. The palm opens the Jungle door for eight seconds. The picture takes you into Fungushead’s room with empty hands. In chat, these keys type text. |
+| F, O or / | press | Serve RAX BALL at the ball on the board, take a Rox at the rocket on the board, draw a saber at the crossed blades or start Flying Heads at the red head. The palm opens the Jungle door for eight seconds. The picture takes you into Fungushead’s room with empty hands. In chat, these keys type text. |
 | M or tap the mic beside the portrait | press | As @jeffrey, toggle the microphone for private live captions. It starts off. |
 | Either Shift | hold | Duck on foot. Release to stand. |
 | Mouse | analog | Turn the eye. The pointer must be locked. |

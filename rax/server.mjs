@@ -3550,7 +3550,7 @@ const needsHandle = new Set(['jungle-open','jungle-return',...bowlCommands.keys(
             room.match.stageScheme === 'practice' && (data.epoch === undefined || data.epoch === ws.movementEpoch)) {
           if (data.type === 'wings-take') room.match.takeWings(member.seat);
           else if (data.type === 'torch-take') room.match.takeTorch(member.seat);
-          else room.match.pressStone(bowlCommands.get(data.type), member.seat, data.bowlTurn);
+          else room.match.pressStone(bowlCommands.get(data.type), member.seat, data.bowlTurn, data.song);
         }
         return;
       }

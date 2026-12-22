@@ -21,10 +21,12 @@ npm run rax
 Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
 
-On the east bank of Raxbowl, face the green zombie for co-op or the red crosshair for PvP.
-The orange letters read **Foundry** and the blue letters read **Silt**. Sign in with a handle,
-drop anything you're carrying, and click, tap, press **F** or squeeze **RT**. These stones
-work in both bowl modes. The purple flashlight on the north bank leads to **Blackout**.
+Enter [rax stones](https://rax.ac/~stones) or type `/stones` to walk to the stone
+board on the west-northwest bank. Aim at a stone and click, tap, press **F** or squeeze **RT**.
+The top row has green zombies for co-op, a flashlight for Blackout and red crosshairs for PvP.
+These five keys work in both bowl modes. Sign in with a handle and empty your hands to travel.
+The middle row has Obby, Campfire, Jungle, Fungushead and Flowers.
+The bottom row has Raxball, Rocket Fight, Raxette and Flying Heads.
 Only you change rooms. The bowl, Foundry, Silt, Blackout, Fungushead and the Gib Shop
 each keep their own scenery, drones and shots.
 
@@ -57,7 +59,7 @@ One headshot drops a brute. The skulls and rib cages are editable KidLisp object
 `rax/blackout-creature.mjs`.
 
 Run `node --test rax/test/{battlefields,battlefield-stones,zombie-waves,blackout,blackout-enemies,field-calls}.test.mjs` for the stones, movement and combat.
-Use `node rax/test/battlefield-stones-browser.mjs` for the walk and press, `node rax/test/battlefields-browser.mjs` for co-op and PvP, `node rax/test/blackout-browser.mjs` for lighting and reloads, and `node rax/test/field-return-browser.mjs` for spoken results and group returns.
+Use `node rax/test/stone-board-browser.mjs` for the local games and `node rax/test/battlefield-stones-browser.mjs` for the walk and press, `node rax/test/battlefields-browser.mjs` for co-op and PvP, `node rax/test/blackout-browser.mjs` for lighting and reloads, and `node rax/test/field-return-browser.mjs` for spoken results and group returns.
 
 **Focused bowl.** `npm run rax` starts in `focused-bowl` unless the keeper
 has saved a mode. For an open local session with no saved setting use
@@ -127,9 +129,9 @@ alarm to sign up for pickups, scoring and other games. The server limits these s
 to Origin and the shop. `RAX_GUEST_PLAY=0` returns them to spectator mode.
 `RAX_GUESTS=1` still grants unrestricted local play.
 
-Six marks in the bank open the Bowl games. Stand at a mark and face it.
+The open bowl has seven game stones for six games. Obby has two routes. Face a stone on the board.
 It nudges out of the stone with a soft tick and its prompt appears. The first valid press takes the court.
-The other stones go blank and their prompts disappear. A second player can
+The other court games go blank and their prompts disappear. A second player can
 still take the other saber or launcher. Teammates can join a running flower fight.
 The marks return when the game ends. A ball left for a minute
 without a kick returns to its hatch. A minute without a draw, swing, parry or shot
@@ -178,7 +180,7 @@ prunes clips aged 24 hours on startup, on save and every 15 minutes.
 `RAX_COURT_REVIEW=0` disables new recording. Without a state directory,
 standings last only for the process and review is unavailable.
 
-**Raxball.** Enter `rax raxball` or [walk to the stone](http://127.0.0.1:8787/~raxball). Click or press F by the smiling stone in the west bank. The countdown locks the living players in the bowl inside the glass and flattens the trampoline into the kickoff circle. Arrivals and visitors on the walk can watch and join the next serve. A respawn keeps your place. A replacement cannot inherit it. For a competitive round, both signed-in players must be inside at the serve for a verified win. The dome and floor release on reset.
+**Raxball.** Enter `rax raxball` or [walk to the stone](http://127.0.0.1:8787/~raxball). Click or press F by the ball on the stone board. The countdown locks the living players in the bowl inside the glass and flattens the trampoline into the kickoff circle. Arrivals and visitors on the walk can watch and join the next serve. A respawn keeps your place. A replacement cannot inherit it. For a competitive round, both signed-in players must be inside at the serve for a verified win. The dome and floor release on reset.
 
 **The dome.** Four screens follow the match live. Watch the hatch open, then see the painted ball up close, from the sideline and from above. The strip below shows the clock, last kick and speed. Reduced motion holds a still. Press T and type `/dome sky`, `/dome video`, `/dome glass` or `/dome both`. Use `/dome load` to choose a panorama or silent video for this tab. Load one of each to combine them. `/dome live` returns to the match and keeps your sky. `/dome reset` also restores the original sky.
 
@@ -194,17 +196,17 @@ When a run of two or more bounces ends, he says the total. Rax saves a signed-in
 
 In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Swim into the striped board to ride it. Press B to step off.
 
-**Raxette.** Open [the local rack](http://127.0.0.1:8787/~raxette) in two browser profiles or enter `rax raxette` in the prompt. At the east wall in Origin, south of the radio, each player takes one saber with F, a click, RT or a tap. X returns the first saber while you wait. The second draw starts a three-count.
+**Raxette.** Open [the local rack](http://127.0.0.1:8787/~raxette) in two browser profiles or enter `rax raxette` in the prompt. At the crossed sabers on the board, each player takes one saber with F, a click, RT or a tap. X returns the first saber while you wait. The second draw starts a three-count.
 
 Press F, click, squeeze RT or tap Strike to slash. Move forward to thrust, jump to cut down or hold Duck to parry. Simultaneous hits clash. The first death ends the duel and returns both sabers to the wall.
 
-**Rocket Fight.** Enter `rax rocket-fight`, open [the local rocket stone](http://127.0.0.1:8787/~rocket-fight) or find the rocket between Raxball and Freaky Flower on the southwest bank. Press F or RT, click or tap. The door slides open and the Rox pops into your hand. You can practice solo. Fire at the stone floor under your feet to rocket jump. Press X or tap Drop to return the Rox.
+**Rocket Fight.** Enter `rax rocket-fight`, open [the local rocket stone](http://127.0.0.1:8787/~rocket-fight) or find the rocket on the bottom row of the stone board. Press F or RT, click or tap. The door slides open and the Rox pops into your hand. You can practice solo. Fire at the stone floor under your feet to rocket jump. Press X or tap Drop to return the Rox.
 
 When a second player takes a Rox, practice shots disappear. You face each other 15 metres apart with full health and five rockets each. Wait for the three-count.
 
 Fire with F, a click, RT or the Fire button. Dodge sideways. Rockets bounce off the open trampoline. A direct hit knocks out either player, even the shooter. A nearby burst hurts and pushes you, and your own splash does half damage. A shot takes 0.8 seconds to recharge. Every fifth shot takes twice as long. Spectators can cross the court safely. The first death returns both launchers and clears the remaining duel rockets.
 
-**Obby.** Press F at the butterfly by the north mirror to climb *Butterfly Cosplayer* with @jeffrey. The southwest bank has its own stone for [*Sad Campfire*](https://rax.ac/~sad-campfire) with Alex Freundlich. Each landing draws one stroke and plays [one sung syllable](sounds/CREDITS.md). A quick tap plays the whole syllable. Stay on the pad to stretch the vowel and hear two voices join in harmony. On Butterfly, lift off to hear the end of the syllable. On Campfire, Alex’s voice follows you through the jump until you land.
+**Obby.** Press F at the butterfly on the stone board to climb *Butterfly Cosplayer* with @jeffrey. The campfire next to it starts [*Sad Campfire*](https://rax.ac/~sad-campfire) with Alex Freundlich. Each landing draws one stroke and plays [one sung syllable](sounds/CREDITS.md). A quick tap plays the whole syllable. Stay on the pad to stretch the vowel and hear two voices join in harmony. On Butterfly, lift off to hear the end of the syllable. On Campfire, Alex’s voice follows you through the jump until you land.
 
 Each pad shows the earlier marks in gold and one dark groove for the next stroke. The pad dips and tips toward your feet. Two people on opposite sides balance the tilt and press it deeper. The last foot off releases the light. On Butterfly it also releases the chord. Jump as it springs back for a little extra lift.
 
@@ -485,7 +487,7 @@ Every binding and every number that defines the feel is laid down in
 
 **[Gold eye](INPUT.md#gold-eye-spectator-controls).** Outside TV mode, tap or click the world, press V, or tap Y on a controller to change view. Cycle through orbit, each player's view from behind, and an overview of the bowl.
 
-Face the head carved into the northeast bowl wall between the mirror and the radio. With empty hands, click, tap, press F or squeeze RT when it turns red. Three reels pick one shared wave of Flying Heads. During the three-second spin, follow the gold arrows to a gun at any of six wall openings. Walk up or reach with F, E or RT. Each hatch refills during the fight. Pink arrows point out the heads. Clear all three or lose the whole team and the bowl returns to practice. Press the stone again to roll a new round.
+Face the head on the bottom row of the stone board. With empty hands, click, tap, press F or squeeze RT when it turns red. Three reels pick one shared wave of Flying Heads. During the three-second spin, follow the gold arrows to a gun at any of six wall openings. Walk up or reach with F, E or RT. Each hatch refills during the fight. Pink arrows point out the heads. Clear all three or lose the whole team and the bowl returns to practice. Press the stone again to roll a new round.
 
 WASD moves at full speed. Hold Alt (Option on Mac) while moving to walk. On foot, tap B to toggle duck or hold B still for 550 ms to sit. Hold C, Shift, Left Ctrl or the touch Duck button to duck and release to stand. On a skateboard hold B, Shift or Duck. Hold C with WASD in the air or while swimming to flip. Keep holding to link turns. The mouse aims, the left button
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
@@ -544,7 +546,7 @@ The renderer follows canvas resizes, adapts portrait camera framing and draws
 without antialiasing. Solid triangle faces, geometric bitmap letters and pixelated canvas
 scaling keep the pixel edges sharp. Resizing is supported.
 
-In Origin, walk up to the Freaky Flowers lettering on the south wall with empty hands.
+In Origin, walk up to the flower on the stone board with empty hands.
 [FF 0, *Title Sign*](https://aesthetic.computer/ff~0) marks the start.
 Click, tap, press F or squeeze RT to wake one random flower from all 128.
 Everyone in the bowl fights the same flower. The person who presses the stone
@@ -583,7 +585,7 @@ Run `node rax/bin/bake-flowers.mjs` from the repository root to rebuild the mesh
 The little plants around the roots replay strokes from the original Wand recordings.
 Rebuild those paths with `node rax/bin/bake-flower-seeds.mjs`.
 
-In Origin, walk to the butterfly by the north mirror or the campfire on the southwest bank. Click, tap, press F or squeeze RT.
+In Origin, walk to the butterfly on the stone board or the adjacent campfire. Click, tap, press F or squeeze RT.
 The wall maps the steps of the current Whistlegraph clockwise from the lower left.
 Each face marks a player. Only occupied steps and their strokes light up.
 Copper marks show past landings. The number records the highest step reached this round.
