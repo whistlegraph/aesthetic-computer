@@ -1,14 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTextures, keyOf } from '../textures.mjs';
-import { VIDEOTRAMP } from '../trampoline-props.mjs';
 import { TRAMP_SOURCES, trampTexture } from '../videotramp.mjs';
 import { ROZ_SOURCE } from '../roz-wallpaper.mjs';
 import { program, tableDigest } from '../roz-kernel.mjs';
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 function rig({ webgpu = true, setup } = {}) {
-  const log = [], key = keyOf(VIDEOTRAMP);
+  const log = [], key = keyOf(trampTexture('roz'));
   const gpu = {
     pending: 0,
     step: layer => log.push(['gpu', layer]),

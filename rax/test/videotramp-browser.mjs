@@ -36,7 +36,7 @@ try {
     return url.origin === base ? route.continue() : route.abort();
   });
   await page.addInitScript(() => { window.RTCPeerConnection = undefined; });
-  await page.goto(base + '/~tramp:berz?debug&grain=0&lens=0&fovea=0' + (gpu ? '' : '&gl=1'));
+  await page.goto(base + '/?debug&grain=0&lens=0&fovea=0' + (gpu ? '' : '&gl=1'));
   await page.waitForFunction(() => window.raxDebug?.().player && raxDebug().seat >= 0);
   assert.equal(await page.locator('#game').getAttribute('data-engine'), gpu ? 'webgpu' : gl ? 'webgl2' : 'canvas2d');
   async function playing(code) {

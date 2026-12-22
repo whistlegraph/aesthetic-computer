@@ -6757,7 +6757,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const opening = locked ? 0 : matOpening(age), open = opening === 1, cloth = open ? trampoline ?? [] : [];
       // 📺 The videotramp: its piece is asked for only while the cloth can be seen (under the closed pool cover the program rests where it is), and until its first picture is on the card the mat is its plain rubber.
       const {x:ex,y:ey,z:ez} = projector.eye;
-      const videotrampKey = opening > 0 ? tramp.resolve(Math.hypot(Math.max(0, Math.hypot(ex-BOWL_TRAMPOLINE.x, ez-BOWL_TRAMPOLINE.z) - BOWL_TRAMPOLINE.half), ey)) : null;
+      const videotrampKey = opening > 0 ? tramp.resolve(Math.hypot(Math.max(0, Math.hypot(ex-BOWL_TRAMPOLINE.x, ez-BOWL_TRAMPOLINE.z) - BOWL_TRAMPOLINE.half), ey), reducedMotion?.matches) : null;
       const playing = videotrampKey !== null;
       const mat = locked ? kickoffCircle() : bowlTrampolineMat(cloth, rubberKey, playing, matSpeaker?.enabled);
       draw(mat,0,0,0,0,0,1,0,false);

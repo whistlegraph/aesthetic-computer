@@ -250,10 +250,11 @@ Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs
 
 The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)
 
-The Bowl’s videotramp starts on `$roz`. Press T and enter `/tramp $berz`
-for flashing black and white lines, `/tramp $bop` for trails on purple, or
-`/tramp $roz` to go back. The choice stays in this tab. Each piece resumes
-where you left it. The mat pauses under the pool cover and during Raxball.
+The open bowl’s videotramp starts on `$berz`, flashing black and white lines.
+Reduced motion shows a still. Press T and enter `/tramp $roz` for the spiral,
+`/tramp $bop` for trails on purple, or `/tramp $berz` to return. The choice
+stays in this tab until you change it or reload. Each piece resumes where
+you left it. Focus, the pool cover and Raxball hide the mat.
 
 From the AC prompt use [`rax tramp berz`](https://aesthetic.computer/rax~tramp~berz),
 [`rax tramp bop`](https://aesthetic.computer/rax~tramp~bop) or
