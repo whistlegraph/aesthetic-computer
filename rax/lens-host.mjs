@@ -791,7 +791,7 @@ fn filmBlur(at: vec2f, px: vec2f, within: bool, depth: f32) -> vec3f {
   return mix(back / nb, front / max(nf, 1e-4), clamp(nf / f32(taps), 0., 1.));
 }
 // 🎥 glide: how the eye's own travel moves what is here, for each unit of nearness (the fragment's, from u.slide).
-fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, rayRadius: f32, glide: vec2f) -> vec3f {
+fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, rayRadius: f32, glide: vec2f, glasses: vec3f) -> vec3f {
   // Tighten the blend between enlarged world texels. The cubic stays
   // between its neighbors and uses the original single color sample.
   // Keep depth, the shutter and the HUD on their original coordinates.
@@ -809,7 +809,7 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, rayRadius: f32, glide: vec
   // (What is near the thing looked at is as sharp as it is: only past a band round the focus does a thing begin to soften. And the picture softens toward its edges whatever is there, as an eye's does. 2026-11-28: it had no band and everything but the one distance was soft.)
   let surface = maskAt(at, within, nearest);
   let depth = inverseZ(surface);
-  let gaze = max(sightline(rim), sunglassFocus(rim,depth));
+  let gaze = max(sightline(rim), sunglassFocus(glasses,depth));
   // 🎥 The smear is the turn and the travel both, each thing by its own distance (2026-12-03, @jeffrey: "especially in 3rd person id say motion blur is less convincing"): a far thing moves on the screen by the turn alone, a near one by the travel too, so a camera swung round the body (u.pivot metres off) leaves the body still and streaks what is past it. What stands at the body's distance goes with it (the body, and a run's own motion, are carried), and what is nearer than a metre or so is the hands, carried with the eye, so they are not smeared by the turn either. The whole is held to u.reach pixels of the screen, however far in the lens is.
   let carried = 1. - smoothstep(1., 1.6, depth);
   let held = select(1., smoothstep(.1, .4, abs(1. - depth * u.pivot)), u.pivot > 0.);
@@ -1027,10 +1027,10 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   if (u.blueprint > .5) {
     return vec4f(look(.5 + ndc*vec2f(.5,-.5), false), 1.);
   }
-  var frameEdge = 0.;
+  var glasses = vec3f(0.);
   if (u.shadeTint.a > 0.) {
-    frameEdge = sunglassEdge(screen);
-    ndc *= 1. - .017*u.shadeFit.w*smoothstep(-.19,-.02,frameEdge)*(1.-smoothstep(.0,.06,frameEdge));
+    glasses = sunglassFrame(screen);
+    ndc *= 1. - .017*u.shadeFit.w*smoothstep(-.19,-.02,glasses.z)*(1.-smoothstep(.0,.06,glasses.z));
   }
   var drops = vec4f(0.);
   var film = vec4f(0.);
@@ -1217,11 +1217,11 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
     rgb = mix(rgb,outlineInk(base,dark),coverage);
     if (masked(p, within) > .5) { rgb = base; }
   } else {
-    rgb = soft(select(farBent, sharpBent, within), px0, within, length(in.at), t, glide);
+    rgb = soft(select(farBent, sharpBent, within), px0, within, length(in.at), t, glide, glasses);
     if (within && detail < 1.) {
       var wideColor: vec3f;
       if (u.foveated > .5 && u.qualityLevel >= 2. && u.shadeTint.a == 0.) { wideColor = glassLook(farBent,false); }
-      else { wideColor = soft(farBent, farWidth, false, length(in.at), t, glide); }
+      else { wideColor = soft(farBent, farWidth, false, length(in.at), t, glide, glasses); }
       rgb = mix(wideColor, rgb, detail);
     }
     // 💡 A lamp (u.lamp: where it is in the eye's own metres, how far it reaches; u.lampColor: its colour and strength): each visible surface lit by how near it is, so it falls on the floor and on whoever walks under it, every frame (2026-12-05, @jeffrey: "can we add dynamic light / a spot light or lamp light on the disk?").
@@ -1382,7 +1382,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   if (worldGrade > 0. && u.dither == 0.) {
     rgb += vec3f(worldGrade * printNoise(in.position.xy, slope));
   }
-  if (u.shadeTint.a > 0.) { rgb = throughGlass(rgb,screen,frameEdge); }
+  if (u.shadeTint.a > 0.) { rgb = throughGlass(rgb,glasses); }
   return vec4f(rgb,1.);
 }`;
 

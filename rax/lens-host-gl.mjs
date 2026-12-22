@@ -594,7 +594,7 @@ vec3 filmBlur(vec2 p, vec2 px, bool within, float depth) {
   }
   return mix(back / nb, front / max(nf, 1e-4), clamp(nf / float(taps), 0., 1.));
 }
-vec3 soft(vec2 p, vec2 px, bool within, float rim, float rayRadius, vec2 glide) {
+vec3 soft(vec2 p, vec2 px, bool within, float rim, float rayRadius, vec2 glide, vec3 glasses) {
   // Tighten the blend between enlarged world texels. The cubic stays
   // between its neighbors and uses the original single color sample.
   // Keep depth, the shutter and the HUD on their original coordinates.
@@ -617,7 +617,7 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim, float rayRadius, vec2 glide) 
   // on small grids, where a few pixels can cover an entire face.
   float rows = size.y / (within ? max(fovea, .0001) : (fovea > 0. ? .5 : 1.));
   float blurScale = mix(.55, 1., smoothstep(320., 720., rows));
-  float gaze = max(sightline(rim), sunglassFocus(rim,depth));
+  float gaze = max(sightline(rim), sunglassFocus(glasses,depth));
   float shutter = blurScale * (1. - .965*gaze);
   turn *= shutter;
   float travel = min(stroke, reach) * shutter;
@@ -774,10 +774,10 @@ void main() {
     outColor = vec4(look(.5 + ndc*vec2(.5,-.5),false), 1.);
     return;
   }
-  float frameEdge = 0.;
+  vec3 glasses = vec3(0.);
   if (shadeTint.a > 0.) {
-    frameEdge = sunglassEdge(screen);
-    ndc *= 1. - .017*shadeFit.w*smoothstep(-.19,-.02,frameEdge)*(1.-smoothstep(.0,.06,frameEdge));
+    glasses = sunglassFrame(screen);
+    ndc *= 1. - .017*shadeFit.w*smoothstep(-.19,-.02,glasses.z)*(1.-smoothstep(.0,.06,glasses.z));
   }
   vec4 drops = vec4(0.);
   vec4 film = vec4(0.);
@@ -961,10 +961,10 @@ void main() {
     rgb = mix(rgb,outlineInk(base,dark),coverage);
     if (masked(p, within) > .5) { rgb = base; }
   } else {
-    rgb = soft(within ? sharpBent : farBent, px0, within, length(at), t, glide);
+    rgb = soft(within ? sharpBent : farBent, px0, within, length(at), t, glide, glasses);
     if (within && detail < 1.) {
       vec3 wideColor = foveated > .5 && qualityLevel >= 2. && shadeTint.a == 0. ? look(farBent,false)
-        : soft(farBent, farWidth, false, length(at), t, glide);
+        : soft(farBent, farWidth, false, length(at), t, glide, glasses);
       rgb = mix(wideColor, rgb, detail);
     }
     // 🌈 Red and blue apart: the wide lens's own toward the corners, and the radio's (lens-host.mjs).
@@ -1084,7 +1084,7 @@ void main() {
   if (worldGrade > 0. && dither == 0.) {
     rgb += vec3(worldGrade * printNoise(pos, slope));
   }
-  if (shadeTint.a > 0.) rgb = throughGlass(rgb,screen,frameEdge);
+  if (shadeTint.a > 0.) rgb = throughGlass(rgb,glasses);
   outColor=vec4(rgb,1.);
 }`;
 

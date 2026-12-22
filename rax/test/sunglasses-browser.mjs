@@ -23,7 +23,13 @@ function sample({data,width,height},x0,y0,x1,y1) {
   }
   return sum.map(v=>v/n);
 }
-const bridge=image=>Math.max(...sample(image,.492,.07,.508,.078));
+// Sample in the original 16:10 view, centred inside the resized canvas.
+function frameInk(image,x,y) {
+  const {width,height}=image, unit=Math.min(width/16,height/10);
+  const w=16*unit/width, h=10*unit/height;
+  return Math.max(...sample(image,.5+(x-.004)*w,.5+(y-.004)*h,.5+(x+.004)*w,.5+(y+.004)*h));
+}
+const bridge=image=>frameInk(image,0,-.426);
 const sky=image=>sample(image,.41,.17,.59,.27);
 
 const backend=process.env.RAX_LENS_BACKEND || 'webgl2', gpu=backend==='webgpu';
@@ -118,9 +124,14 @@ try {
   await page.waitForFunction(()=>!raxDebug().third && raxDebug().deviceProgress<.01);
   await page.evaluate(()=>raxLook({yaw:54,pitch:5}));
   assert.ok(bridge(await shoot('turn'))<70);
-  await page.setViewportSize({width:410,height:820});
-  assert.ok(bridge(await shoot('portrait'))<70);
-  console.log(backend,'saved pair, five tints, removal, drone, turn and portrait view passed');
+  // Use the full 480-column software grid so the status strip clears the brow.
+  for(const [name,width,height] of [['portrait',410,820],['square',640,640],['wide',1440,540],['restored',1120,700]]) {
+    await page.setViewportSize({width,height});
+    const image=await shoot(name);
+    assert.ok(bridge(image)<70 && frameInk(image,0,.319)<70,name+' brow and nose');
+    assert.ok(frameInk(image,-.486,0)<70 && frameInk(image,.486,0)<70,name+' left and right rims');
+  }
+  console.log(backend,'saved pair, five tints, removal, drone, turn and frame proportions after resize passed');
 } finally {
   await browser?.close();
   await app.close();

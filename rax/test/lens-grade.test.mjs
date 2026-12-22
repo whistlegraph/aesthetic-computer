@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
+import { sunglassView } from '../sunglass-lens.mjs';
+import { lensFor } from '../sunglasses.mjs';
 
 // Mirror the server's /engine route for a headless software replay.
 const engine = registerHooks({ resolve(specifier, context, next) {
@@ -95,6 +97,27 @@ test('a translucent HUD drawn before a cabinet still shows its picture on the so
   assert.deepEqual([...host.image.data],[223,32,0,255]);
   host.present({clear:[0,0,0,1],worldOnly:true});
   assert.deepEqual([...host.image.data],[255,0,0,255]);
+});
+
+test('resizing around the rose frames keeps the rims and reflections in place', () => {
+  const scene = Object.create(CanvasScene.prototype);
+  const face = {width: 8, height: 8, rgba: Uint8Array.from({length: 8*8*4}, (_, i) => i%4 === 3 ? 255 : i)};
+  const shades = sunglassView(lensFor('rose'), face, [0,0,1], true);
+  function draw(width, height) {
+    const data = new Uint8ClampedArray(width*height*4).fill(180);
+    scene.image = {width, height, data};
+    scene.drawSunglasses(shades);
+    return data;
+  }
+  const reference = draw(320, 200);
+  assert.ok(reference[(15*320+160)*4] < 70, 'the bridge is visible');
+  for (const [width,height] of [[320,640], [320,320], [640,200]]) {
+    const data = draw(width, height);
+    for (let y = 0; y < 200; y++) {
+      const start = 4*((y+(height-200)/2)*width+(width-320)/2);
+      assert.deepEqual(data.subarray(start,start+320*4), reference.subarray(y*320*4,(y+1)*320*4));
+    }
+  }
 });
 
 test('software waves reuse only the same projection, including after a resize', () => {

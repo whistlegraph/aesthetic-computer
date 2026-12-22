@@ -15,6 +15,7 @@ import { OskiewarScene3D } from './engine/scene3d.mjs';
 import { lensScale, unlens } from './planet.mjs';
 import { gradeChannel } from './lens-grade.mjs';
 import { eyeSpread, faceSample } from './binocular.mjs';
+import { SUNGLASS_ASPECT, REFLECTION_HEIGHT } from './sunglass-lens.mjs';
 import { rocketBend } from './rocket-wave.mjs';
 import { radioTravel } from './radio-field.mjs';
 import { cloudPixel } from './smoke.mjs';
@@ -569,15 +570,16 @@ export class CanvasScene {
       data[p+2]+=wash[3]*(255*wash[2]-data[p+2]);
     }
     const source=this.copyWorld();
-    const [turn,tilt,sun,settled]=fit, aspect=width/height, h=Math.min(1.46,1.54*aspect);
+    const [turn,tilt,sun,settled]=fit;
+    const frameHeight=Math.min(height,width/SUNGLASS_ASPECT), frameWidth=frameHeight*SUNGLASS_ASPECT;
     const face=picture.rgba, amount=tint[3]*1.49;
     for(let col=0;col<width;col++) {
-      const u=(2*col+1)/width-1, x=Math.abs(u)*(1-.06*(1-settled)), side=Math.sign(u);
+      const u=(2*col+1-width)/frameWidth, x=Math.abs(u)*(1-.06*(1-settled)), side=Math.sign(u);
       const brow=.955-.126*(1-smoothstep(0,.21,x))-.044*x*x;
       const nose=-.935+.32*(1-smoothstep(0,.19,x))+.084*x*x;
       const dx=u-side*.741-.046*turn;
       for(let row=0;row<height;row++) {
-        const y=1-(2*row+1)/height+.045*tilt+.12*(1-settled), p=row*stride+4*col;
+        const y=(height-2*row-1)/frameHeight+.045*tilt+.12*(1-settled), p=row*stride+4*col;
         const a=x-.949-.042*y+.255, b=Math.max(y-brow,nose-y)+.255;
         const edge=(a>0 && b>0 ? Math.sqrt(a*a+b*b) : Math.max(a,b))-.255;
         if(edge>=.079) continue;
@@ -588,8 +590,8 @@ export class CanvasScene {
         let reflection=0, i=0;
         if(x>.38 && edge<0) {
           const dy=y+.033+.085*tilt;
-          const fx=.5-(dx*(1.06+.44*dy*dy)+side*.123*dy*dy)*aspect/h;
-          const fy=.5-(dy*(1+side*.64*dx)-side*.17*dx)/h;
+          const fx=.5-(dx*(1.06+.44*dy*dy)+side*.123*dy*dy)*SUNGLASS_ASPECT/REFLECTION_HEIGHT;
+          const fy=.5-(dy*(1+side*.64*dx)-side*.17*dx)/REFLECTION_HEIGHT;
           if(fx>=0 && fx<1 && fy>=0 && fy<1) {
             i=4*(Math.floor(fy*picture.height)*picture.width+Math.floor(fx*picture.width));
             reflection=face[i+3]/255*(.21+.136*sun+.11*side*turn)*smoothstep(.38,.65,x)
