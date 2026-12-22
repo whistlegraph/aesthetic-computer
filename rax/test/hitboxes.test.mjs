@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match, HEAD } from '../match.mjs';
 import { HZ, CFG, bodyBox, wallsOf, cityBoxes, rayBox, moteBlocked, spawn } from '../world.mjs';
+import { MoteGrid } from '../air.mjs';
 import { objectBoxes } from '../objects.mjs';
 import { ENEMIES } from '../enemies.mjs';
 import { rackFor } from '../armory.mjs';
@@ -26,6 +27,30 @@ test('a wind streak stops at a thin wall or a player even when both ends are cle
   assert.ok(!moteBlocked(2,1,0,wind,t,[wall]));
   assert.ok(!moteBlocked(.8,1,0,{x:10,y:8,z:0},t,[{...wall,yMin:.9}]));
   assert.ok(moteBlocked(.8,1,0,wind,t,[bodyBox({x:0,y:CFG.eyeHeight,z:0})]));
+});
+
+test('wind grid follows a whole trail through cells and clears the previous view', () => {
+  const grid = new MoteGrid(moteBlocked);
+  const stops = [
+    { xMin:0, xMax:.03, yMin:0, yMax:2, zMin:-1, zMax:1 },
+    { xMin:-22, xMax:22, yMin:1, yMax:3, zMin:6, zMax:6.1 },
+    { xMin:17, xMax:21, yMin:0, yMax:2, zMin:12, zMax:19 },
+  ];
+  const trails = [
+    [-10, 1, -10, 10, 1, 10], [10, 1, 10, -10, 1, -10],
+    [0, 1, 0, 0, 1, 0], [0, 3, 0, 0, 3, 0],
+    [-16, 1, 4, -16, 1, 7], [24, 1, 15, 16, 1, 15],
+    [8, 1, 1, 8, 1, 5], [12, 4, 12, 12, 4, -12],
+  ];
+  for (const center of [0, 3.25, -6]) {
+    grid.reset(center, -center);
+    assert.equal(grid.blocked(0, 1, 0, { x:0, y:0, z:0 }, .16), false);
+    for (const box of stops) grid.add(box);
+    for (const [x, y, z, a, b, c] of trails) {
+      const wind = { x:(x-a)/.16, y:(y-b)/.16, z:(z-c)/.16 };
+      assert.equal(grid.blocked(x, y, z, wind, .16), moteBlocked(x, y, z, wind, .16, stops));
+    }
+  }
 });
 
 const stage = () => {

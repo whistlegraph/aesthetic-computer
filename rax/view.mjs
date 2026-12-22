@@ -147,7 +147,7 @@ import { AXIS, mapIconSquares, symbolSquares } from './symbols.mjs';
 import { flagSquares, FLAG_W } from './flags.mjs';
 import { ywftLine } from './ywft-bold.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
-import { airAt, sun, heading } from './air.mjs';
+import { airAt, sun, heading, MoteGrid } from './air.mjs';
 import { projectRadio, radioFalloff, radioClock } from './radio-field.mjs';
 import { createCloudBed, cloudTexture, cloudHazeTexture, cloudImmersion, cloudWisps } from './stage-clouds.mjs';
 import { smokeCloud, cloudCap, mistCap, SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
@@ -2836,6 +2836,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let orbitWas = 0, wasHoming = false; // (which way the far view is going: home to the prompt's corner, or in)
   let orbitZoom = 1; // The curtain view's picture scale (below 1 shrinks it).
   let motes = null, motesAt = 0; // the air's own motes
+  const moteStops = new MoteGrid(moteBlocked);
   const rainImpacts = new Float32Array(520 * 3);
   let rain = null, rainAt = 0; // The rain that falls when it rains in Los Angeles.
   const veiled = []; // this frame's half-clear rain and snow, laid over the world at its end (after the smoke)
@@ -7642,7 +7643,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const hudWires = lensNow && projector.hudRuns;
       if (hudWires) {
         wireKept.chords ??= HudStrokes.chords(wireKept.lines, WIRE_PIECE);
-        hudStrokes.project(wireKept.chords,projector,layoutWidth,layoutHeight);
+        hudStrokes.projectFixed(wireKept.chords,projector,layoutWidth,layoutHeight);
       } else projector.draw(wireKept.made ??= wireMesh(wireKept.lines, eye));
       const movingLines = shapeLines(movingShapes({ players: all, heads, flower, items, eyes, fixed, from: eye, time:worldTime }), { eye, far: WIRE_FAR });
       if (hudWires) hudStrokes.project(movingLines, projector, layoutWidth, layoutHeight);
@@ -13085,12 +13086,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const cx = eye.x, cy = eye.y, cz = eye.z, when = Date.now() / 1000, day = sun(phase());
       const count = Math.round(motes.length * Math.min(1, 0.35 + (weather.wind || 0) / 8 + (weather.gust || 0) / 24));
       const r = projector.right, ink = phase() > 0.27 && phase() < 0.73 ? 0xf2f6ff : 0x9fb0d0;
-      const stops = [];
+      moteStops.reset(cx, cz);
       const addStop = b => {
         if (b.water || b.round || !(b.xMin <= b.xMax)) return;
         if (cx > b.xMin && cx < b.xMax && cy > b.yMin && cy < b.yMax && cz > b.zMin && cz < b.zMax) return;
         if (b.xMax > cx-18 && b.xMin < cx+18 && b.zMax > cz-18 && b.zMin < cz+18 &&
-            b.yMax > cy-4 && b.yMin < cy+12) stops.push(b);
+            b.yMax > cy-4 && b.yMin < cy+12) moteStops.add(b);
       };
       airBoxes?.().forEach(addStop);
       objectBoxes(solidObjects, worldTime).forEach(addStop);
@@ -13111,7 +13112,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const x = cx + f.x, y = cy + f.y, z = cz + f.z, w = 0.012, tail = 0.16;
           // The trail is longer than a time step, so this also catches a mote
           // that crossed an entire wall between two pictures.
-          if (stops.length && moteBlocked(x, y, z, a, tail, stops)) {
+          if (moteStops.blocked(x, y, z, a, tail)) {
             f.x = (Math.random() - .5) * 36;
             f.y = Math.random() * 16 - 4;
             f.z = (Math.random() - .5) * 36;

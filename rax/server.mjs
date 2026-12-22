@@ -155,6 +155,7 @@ const fixedAssets = new Map([
   ['/spectate', ['spectate.html', 'text/html']],
   ['/wasm/project.mjs', ['wasm/project.mjs', 'application/javascript']],
   ['/wasm/project.wasm', ['wasm/project.wasm', 'application/wasm']],
+  ['/wasm/strokes.wasm', ['wasm/strokes.wasm', 'application/wasm']],
   ['/pair', ['pair.html', 'text/html']], // 📱 the phone's side of a pairing (pairing.mjs)
   // 🔗 For whoever finds rax.ac: search engines, link previews and models (meta/llms.txt). The preview art itself is on the assets CDN (index.html).
   // Public IndexNow ownership proof for rax.ac.

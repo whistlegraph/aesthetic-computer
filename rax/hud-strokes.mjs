@@ -5,6 +5,52 @@ import { bend, NEAR } from './planet.mjs';
 // How a debugging line's ink goes with its distance: [how far toward white, how bright], from a metre and a half to forty.
 export const depthInk = far => { const near=Math.min(1,1.5/Math.max(far,1.5)), t=Math.min(1,Math.max(0,(far-1.5)/38.5)); return [.45*near*near, 1-.58*Math.sqrt(t)]; };
 
+// wasm/strokes.c reads a 21-double camera and seven doubles per chord,
+// then writes the same 16 floats per visible line as project() below.
+const MAX_CHORDS = 65536;
+export async function wasmStrokes(bytes) {
+  const { instance } = await WebAssembly.instantiate(bytes);
+  const { memory, strokes, __heap_base } = instance.exports;
+  const base = Number(__heap_base), input = base + 21 * 8;
+  let previous, params, buffer, output;
+  return (target, lines, camera, width, height) => {
+    const n = lines.length;
+    if (!n || n > MAX_CHORDS || camera.planet) return false;
+    // wireKept replaces its entire list when any fixed geometry changes.
+    if (previous !== lines) {
+      output = input + n * 7 * 8;
+      const pages = Math.ceil((output + n * 16 * 4 - memory.buffer.byteLength) / 65536);
+      if (pages > 0) memory.grow(pages);
+      params = new Float64Array(memory.buffer, base, 21);
+      const src = new Float64Array(memory.buffer, input, n * 7);
+      for (let i = 0, at = 0; i < n; i++) {
+        const row = lines[i];
+        src[at++] = row[0]; src[at++] = row[1]; src[at++] = row[2];
+        src[at++] = row[3]; src[at++] = row[4]; src[at++] = row[5];
+        src[at++] = row[6] >>> 0;
+      }
+      buffer = new Float32Array(memory.buffer, output, n * 16);
+      previous = lines;
+    }
+    const { eye, right, up, forward } = camera;
+    params[0] = eye.x; params[1] = eye.y; params[2] = eye.z;
+    params.set(right, 3); params.set(up, 6); params.set(forward, 9);
+    params[12] = camera.sx; params[13] = camera.sy; params[14] = camera.stretch;
+    params[15] = camera.lens || 0; params[16] = camera.shiftX || 0; params[17] = camera.shiftY || 0;
+    params[18] = width; params[19] = height; params[20] = NEAR;
+    const count = strokes(base, input, n, output);
+    const at = target.count * 16, end = at + count * 16;
+    if (end > target.data.length) {
+      const larger = new Float32Array(Math.max(end, 2 * target.data.length));
+      larger.set(target.data.subarray(0, at));
+      target.data = larger;
+    }
+    target.data.set(buffer.subarray(0, count * 16), at);
+    target.count += count;
+    return true;
+  };
+}
+
 export class HudStrokes {
   data = new Float32Array(16 * 256);
   count = 0;
@@ -20,6 +66,31 @@ export class HudStrokes {
       }
     }
     return out;
+  }
+
+  // The debug overlay is optional. Fetch its accelerator once on demand
+  // and keep drawing the same frame in JS during startup or on failure.
+  async loadFixedProjector() {
+    this.fixedProjector = null;
+    if (typeof WebAssembly === 'undefined' || typeof fetch !== 'function' || import.meta.url.startsWith('file:')) return;
+    try {
+      const response = await fetch(new URL('./wasm/strokes.wasm', import.meta.url));
+      if (response.ok) this.fixedProjector = await wasmStrokes(await response.arrayBuffer());
+    } catch {
+      // An older server, offline client or CSP can leave only the JS path.
+    }
+  }
+
+  projectFixed(lines, camera, width, height) {
+    if (lines.length >= 1024 && lines.length <= MAX_CHORDS && !camera.planet) {
+      if (this.fixedProjector === undefined) void this.loadFixedProjector();
+      try {
+        if (this.fixedProjector?.(this, lines, camera, width, height)) return;
+      } catch {
+        this.fixedProjector = null;
+      }
+    }
+    this.project(lines, camera, width, height);
   }
 
   project(lines, camera, width, height, radius = 0) {

@@ -27,6 +27,42 @@ export function heading(weather) {
 // How strong the sun is on the ground: 0 by night, 1 at noon (phase 0 is midnight).
 export const sun = (phase) => Math.max(0, Math.sin((phase - 0.25) * 2 * Math.PI));
 
+// Wind streaks occupy a 36 m square around the eye. Index the stops once
+// per picture, then run the same segment test on every cell a trail crosses.
+// Clamp the outer cells because a tail can extend beyond that square.
+const SIDE = 6;
+const cell = d => Math.max(0, Math.min(SIDE - 1, Math.floor(d * SIDE / 36)));
+export class MoteGrid {
+  cells = Array.from({ length: SIDE * SIDE }, () => []);
+
+  constructor(test) { this.test = test; }
+
+  reset(x, z) {
+    this.x = x - 18;
+    this.z = z - 18;
+    for (const list of this.cells) list.length = 0;
+  }
+
+  add(box) {
+    const left = cell(box.xMin - this.x), right = cell(box.xMax - this.x);
+    const start = cell(box.zMin - this.z), end = cell(box.zMax - this.z);
+    for (let k = start; k <= end; k++)
+      for (let j = left; j <= right; j++) this.cells[k * SIDE + j].push(box);
+  }
+
+  blocked(x, y, z, wind, seconds) {
+    const x0 = cell(x - this.x), x1 = cell(x - wind.x * seconds - this.x);
+    const z0 = cell(z - this.z), z1 = cell(z - wind.z * seconds - this.z);
+    for (let k = Math.min(z0, z1); k <= Math.max(z0, z1); k++) {
+      for (let j = Math.min(x0, x1); j <= Math.max(x0, x1); j++) {
+        const list = this.cells[k * SIDE + j];
+        if (list.length && this.test(x, y, z, wind, seconds, list)) return true;
+      }
+    }
+    return false;
+  }
+}
+
 export function airAt(weather, x, y, z, seconds, { day = 0 } = {}) {
   const speed = weather?.wind || 0, gust = Math.max(speed, weather?.gust || speed), cloud = weather?.cloud ?? 0;
   const u = heading(weather), h = Math.max(0.3, y);
