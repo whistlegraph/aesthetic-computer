@@ -266,6 +266,76 @@ test('a real round takes flight, passes through spectators and ends the duel onc
   }
 });
 
+test('a shot banked off the open trampoline can pass a spectator and knock out the rival',()=>{
+  for (const owner of [0,1]) {
+    const m=fight(), other=1-owner, visitor=m.seats[2];
+    Object.assign(visitor.player,{x:owner ? -5 : 5,y:CFG.eyeHeight,z:0,health:100});
+    m.seats[owner].player.pitch=-12;
+    press(m,owner);
+    const {id,born,dir}=m.rockets[0];
+    assert.ok(dir.y<0);
+    for (let i=0;i<HZ && m.rockets.length;i++) m.step();
+    const blast=m.events.find(e=>e.type==='blast');
+    assert.equal(blast.seat,owner);
+    assert.deepEqual(blast.rocket,{id,born,dir:{...dir,y:-dir.y},
+      hits:[{seat:other,dmg:100,direct:true,ko:true}]});
+    assert.equal(visitor.player.health,100);
+    assert.equal(m.duel.result.winner,owner);
+    clear(m);
+  }
+});
+
+test('shooting down can backfire in the same step, even when the mat dips underfoot',()=>{
+  for (const wait of [0,HZ]) {
+    const m=fight(), s=m.seats[0];
+    Object.assign(s.player,{x:0,z:0});
+    for (let i=0;i<wait;i++) m.step();
+    if (wait) assert.ok(s.player.trampoline.top<0);
+    s.player.pitch=-80;
+    press(m);
+    assert.ok(m.rockets[0].dir.y<0);
+    m.step();
+    const blast=m.events.find(e=>e.type==='blast');
+    assert.ok(blast?.rocket.dir.y>0);
+    assert.deepEqual(blast.rocket.hits,[{seat:0,dmg:100,direct:true,ko:true}]);
+    assert.deepEqual(m.duel.result,{winner:1,loser:0,endedAt:m.tick});
+    assert.equal(s.kills || 0,0);
+    clear(m);
+  }
+});
+
+test('a shot can backfire between mat contacts while the muzzle is still below the court',()=>{
+  const m=fight(), s=m.seats[0];
+  m.trampoline.heights.fill(-.25);
+  Object.assign(s.player,{x:.64,y:CFG.eyeHeight-.19,z:0,yaw:90,pitch:-84,vy:1,onGround:false});
+  assert.ok(!s.player.trampoline);
+  press(m);
+  const shot=m.rockets[0];
+  assert.ok(shot.dir.y<0);
+  m.step();
+  assert.equal(shot.bounces,1);
+  assert.ok(shot.dir.y>0);
+  assert.deepEqual(m.events.find(e=>e.type==='blast')?.rocket.hits,
+    [{seat:0,dmg:100,direct:true,ko:true}]);
+  assert.equal(m.duel.result.winner,1);
+  clear(m);
+});
+
+test('in solo practice a rebound can catch its shooter several ticks later',()=>{
+  const m=court(1), s=m.seats[0];
+  assert.ok(take(m,0));
+  Object.assign(s.player,{x:0,y:3.5,z:0,yaw:0,pitch:-85,onGround:false,health:100});
+  press(m);
+  for (let i=0;i<HZ && m.rockets[0]?.dir.y<0;i++) m.step();
+  assert.ok(m.rockets[0]?.dir.y>0);
+  assert.equal(s.player.health,100);
+  for (let i=0;i<HZ && m.rockets.length;i++) m.step();
+  const blast=m.events.find(e=>e.type==='blast');
+  assert.deepEqual(blast?.rocket.hits,[{seat:0,dmg:100,direct:true,air:true,ko:true}]);
+  assert.equal(m.duel.result,null);
+  clear(m);
+});
+
 test('a sidestep after launch dodges the shot, and a rematch cannot inherit it',()=>{
   const m=fight(), b=m.seats[1];
   const turn=m.bowlTurn;

@@ -134,7 +134,7 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
       const {phase,count,fighters,winner} = s.duel;
       const rockets=s.duel.kind==='rocket', game=rockets ? 'Rocket Fight' : 'Raxette';
       if (phase==='solo') lines.push(game+'. '+(fighters[0].launcher===s.you.holding
-        ? 'Solo practice. Choose Use to fire. Aim at your feet to rocket jump. Choose Drop to return the launcher.'
+        ? 'Solo practice. Choose Use to fire. Aim at the stone floor under your feet to rocket jump. A rocket can bounce off the open trampoline and hit you. Choose Drop to return the launcher.'
         : 'Seat '+fighters[0].seat+' is practicing. Take the other launcher to join.'));
       else if (phase==='waiting') lines.push(game+' is waiting for the second player to draw a saber.');
       else if (phase==='won') lines.push('Seat '+winner+' won '+game+'. Both '+(rockets ? 'launchers' : 'sabers')+' are back.');

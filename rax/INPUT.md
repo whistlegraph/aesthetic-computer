@@ -243,7 +243,9 @@ Enter `rax rocket-fight` or walk to the rocket between Raxball and Freaky Flower
 Click, tap or press **F** or **RT**. The door slides open and the Rox pops out.
 
 Press **F**, click, press **RT** or tap **Fire** to practice alone.
-Fire at your feet to jump. The blast can hurt you. Press **X** or tap **Drop** to return the Rox.
+On the stone floor, fire at your feet to jump. The blast can hurt you.
+Rockets bounce off the open trampoline and can hit you or your opponent.
+Press **X** or tap **Drop** to return the Rox.
 
 When a second player takes a Rox, both players get full health and five rockets.
 Wait for the three-count. Step sideways to dodge. The first knockout wins.

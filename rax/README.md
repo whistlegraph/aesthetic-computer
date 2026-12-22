@@ -156,11 +156,11 @@ In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Sw
 
 Press F, click, squeeze RT or tap Strike to slash. Move forward to thrust, jump to cut down or hold Duck to parry. Simultaneous hits clash. The first death ends the duel and returns both sabers to the wall.
 
-**Rocket Fight.** Enter `rax rocket-fight`, open [the local rocket stone](http://127.0.0.1:8787/~rocket-fight) or find the rocket between Raxball and Freaky Flower on the southwest bank. Press F or RT, click or tap. The door slides open and the Rox pops into your hand. You can practice solo. Fire at your feet to rocket jump. Press X or tap Drop to return the Rox.
+**Rocket Fight.** Enter `rax rocket-fight`, open [the local rocket stone](http://127.0.0.1:8787/~rocket-fight) or find the rocket between Raxball and Freaky Flower on the southwest bank. Press F or RT, click or tap. The door slides open and the Rox pops into your hand. You can practice solo. Fire at the stone floor under your feet to rocket jump. Press X or tap Drop to return the Rox.
 
 When a second player takes a Rox, practice shots disappear. You face each other 15 metres apart with full health and five rockets each. Wait for the three-count.
 
-Fire with F, a click, RT or the Fire button. Dodge sideways. A direct hit wins, a nearby burst hurts and pushes you, and your own splash does half damage. A shot takes 0.8 seconds to recharge. Every fifth shot takes twice as long. Spectators can cross the court safely. The first death returns both launchers and clears the remaining duel rockets.
+Fire with F, a click, RT or the Fire button. Dodge sideways. Rockets bounce off the open trampoline. A direct hit knocks out either player, even the shooter. A nearby burst hurts and pushes you, and your own splash does half damage. A shot takes 0.8 seconds to recharge. Every fifth shot takes twice as long. Spectators can cross the court safely. The first death returns both launchers and clears the remaining duel rockets.
 
 **Obby.** Press F at the butterfly by the north mirror to climb *Butterfly Cosplayer* with @jeffrey. The southwest bank has its own stone for [*Sad Campfire*](https://rax.ac/~sad-campfire) with Alex Freundlich. Each landing draws one stroke and plays [one sung syllable](sounds/CREDITS.md). A quick tap plays the whole syllable. Stay on the pad to stretch the vowel and hear two voices join in harmony. On Butterfly, lift off to hear the end of the syllable. On Campfire, Alex’s voice follows you through the jump until you land.
 

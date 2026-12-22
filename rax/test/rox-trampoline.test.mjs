@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../match.mjs';
-import { HZ } from '../world.mjs';
+import { CFG, HZ } from '../world.mjs';
 import { Trampoline, BOWL_TRAMPOLINE, TRAMPOLINE } from '../trampoline.mjs';
 import { DRAIN_AT, matOpening, voyage } from '../bowl-ship.mjs';
 
@@ -52,6 +52,22 @@ for (const [state, age] of [['closed', DRAIN_AT], ['partly open', DRAIN_AT + 0.5
     assert.equal(m.events.some(e => e.type === 'blast'), !exposed);
   });
 }
+
+test('outside a duel the return can hit either player and splash the other in the same tick', () => {
+  for (const victim of [0, 1]) {
+    const { m, r } = shot(BOWL_TRAMPOLINE);
+    m.join();
+    const nearby = m.seats[1 - victim].player;
+    // The shot touches the mat before it reaches the near edge of the body.
+    Object.assign(m.seats[victim].player, { x: 0.55, y: CFG.eyeHeight, z: 0 });
+    Object.assign(nearby, { x: 1.6, y: CFG.eyeHeight, z: 0 });
+    m.stepRockets();
+    assert.ok(r.dir.y > 0);
+    assert.equal(m.rockets.length, 0);
+    assert.deepEqual(m.deaths, [{ seat: victim, attacker: r.owner }]);
+    assert.ok(nearby.health > 0 && nearby.health < 100);
+  }
+});
 
 test('the court outside the disk and ordinary rockets still explode on impact', () => {
   for (const overrides of [{ x: 3, z: 3 }, { rox: false }]) {

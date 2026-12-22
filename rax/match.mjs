@@ -1717,11 +1717,21 @@ export class Match {
     // 🎹 An SMG's rounds are counted while the trigger stays down, so everyone hears the same step of its arpeggio; a breath, and it starts over.
     if (it.auto) { it.run = this.tick - (it.shotAt ?? -Infinity) > HZ * 0.4 ? 0 : (it.run || 0) + 1; it.shotAt = this.tick; }
     const h = muzzleAt(p, it.muzzle, c.sight); // (out of the barrel's end, where the model shows its hole)
+    // The muzzle can dip through the mat even between foot contacts.
+    // Start above the same surface rocketContact uses before aiming down.
+    const mat = it.rocket && this.rocketMat();
+    if (mat?.geometry === BOWL_TRAMPOLINE) {
+      const { x, z, height, half } = mat.geometry;
+      if (origin.y > height && Math.hypot(h.x - x, h.z - z) < half) {
+        const top = Math.max(height, trampolineHeight(mat, h.x, h.z));
+        h.y = Math.max(h.y, top + 0.01);
+      }
+    }
     // 🎯 At a head the round goes where the crosshair is, not beside it: from the barrel to the head the eye's own line meets. It used to fly level with the aim from the hand, half a metre low and to the right, and so passed under a head aimed at dead centre at any range (a body is tall enough not to notice).
     const locked = c.lock && this.lockAim(c.lock,origin,f,h,it.rail ? Infinity : ROUND_SPEED);
     const g = locked || sightDirection(c.sight,h) || this.aimFrom(origin,f,h);
     const follow = locked && isFlowerGun(it.id) && this.flower?.number && c.lock.startsWith('flower:');
-    // 🚀 A rox sends a rocket out of its mouth, the way the aim goes: it flies straight, bursts on what it meets (stepRockets, explode) and throws every body near, its own shooter too.
+    // A Rox can bank a shot off the trampoline before it bursts (stepRocket).
     if (it.rocket) {
       this.rockets.push({ ...h, dir: g, owner: p.seat, born: this.tick, id: ++this.eventId, rox: true, weaponId: it.id });
       while (this.rockets.length > 12) this.rockets.shift();
@@ -3911,7 +3921,8 @@ export class Match {
       p.vz += dir.z * force * knock;
       p.vy += Math.max(0.3, dir.y) * force * knock;
       p.onGround = false;
-      const dmg = p.seat === direct ? 100 : Math.ceil(80 * force * (r.rox && p.seat === r.owner ? ROCKET_SELF : 1)); // (🚀 a rox hurts its own shooter by half: a jump off one is paid for, not died of)
+      // Only splash gets the self-damage discount. A direct rebound is lethal.
+      const dmg = p.seat === direct ? 100 : Math.ceil(80 * force * (r.rox && p.seat === r.owner ? ROCKET_SELF : 1));
       const before = p.health;
       this.damage(p.seat, dmg, r.owner);
       // Give rocket victims time to see the shop and move through the ring.
@@ -3939,13 +3950,18 @@ export class Match {
     }
   }
 
+  rocketMat(front) {
+    const mat = this.trampoline;
+    if (this.slab?.ship && mat?.geometry === BOWL_TRAMPOLINE) {
+      const wash = front ?? voyage(this.now() / 1000, this.focusedBowl).wash;
+      if (wash.pool || matOpening(wash.age) < 1) return null;
+    }
+    return mat;
+  }
+
   stepRockets(front) {
     if (!this.rockets.length) return;
-    let mat = this.trampoline;
-    if (this.slab?.ship && mat?.geometry === BOWL_TRAMPOLINE) {
-      const wash = front ?? voyage(this.now() / 1000).wash;
-      if (matOpening(wash.age) < 1) mat = null;
-    }
+    const mat = this.rocketMat(front);
     const remaining = [];
     for (const r of this.rockets) {
       if (this.phase !== 'playing' && this.phase !== 'waiting') break;
@@ -3964,7 +3980,7 @@ export class Match {
         direct = -1;
       for (const s of this.seats.filter(Boolean)) {
         const p = s.player;
-        if (!p.alive || p.seat === r.owner || this.duel.fighting(p.seat)!==duel) continue;
+        if (!p.alive || (p.seat === r.owner && !r.bounces) || this.duel.fighting(p.seat)!==duel) continue;
         const d = bodyRay(r, r.dir, p, travel, this.tick);
         if (d < distance) {
           distance = d;
@@ -3986,7 +4002,8 @@ export class Match {
           Object.assign(r, along(r, r.dir, hit));
           mat.press(r.x, r.z, 120 * r.dir.y);
           r.dir = { ...r.dir, y: -r.dir.y };
-          // Trace the rest of this tick once, including any target above the mat.
+          // The return can hit the shooter even in the rest of this tick.
+          r.bounces = (r.bounces || 0) + 1;
           return hit >= travel || this.stepRocket(r, duel, travel - hit, null);
         }
       }
