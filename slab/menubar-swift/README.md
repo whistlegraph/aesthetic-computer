@@ -36,6 +36,38 @@ restarted, so routine fleet deployment does not churn macOS privacy prompts.
 Startup also avoids reading the current photo wallpaper; capture permissions
 remain lazy until an explicit frame or reel request needs them.
 
+### Rax awareness
+
+Enable **Rax awareness** in the Rax menu to hear arrivals, room changes,
+departures and play in Origin. **Say it aloud** controls the voice.
+**Play rax sounds** previews Milo starting the obby and picking up butterfly wings.
+
+Slab checks the public `rax.ac/people?actions=1` feed every three seconds.
+It follows players through Raxbowl, the Jungle, Fungushead, the Gib Shop,
+Foundry, Silt, their Zombies variants and Blackout. When a player changes
+rooms, Slab announces the destination and keeps the same visit timer.
+The jump adds no walking distance. On older
+servers Slab also checks `/geography` for signed-in players in other rooms.
+The current feed carries each guest’s public name through room and seat
+changes. If a new guest appears before their name, Slab waits one reading
+to announce them. A name arriving later updates the same visit.
+
+Rax keeps up to 48 actions for 12 seconds in memory. Slab skips the first
+reading and your signed-in handle. The singer gives starts, deaths and
+results priority when several people act at once.
+**Open rax log** shows the full sequence Slab received.
+
+Jeffrey sings the names and actions from local AesthetiVox clips in
+`$SLAB_HOME/sounds/rax/song-v1` (default `~/.local/share/slab/sounds/rax/song-v1`).
+On the voice workstation, `pop/bin/rax-voice --bank` records the fixed phrases
+with ElevenLabs and renders them with Pop's Python environment. The optional
+`~/.local/bin/rax-voice` helper records one paid take per new public handle.
+Until it's ready, the singer uses “a player.” The same phrase covers an
+unnamed guest. Slab sings guest names from Jeffrey’s recorded syllables,
+with no network request per guest. To render just those notes from the
+local voice library, run `pop/bin/rax-voice --guest-names`. Macs without
+the clips use the older presence lines and system speech.
+
 ### Resource TVs
 
 The optional resource strip is one compact five-channel meter for CPU, RAM,

@@ -227,16 +227,14 @@ enum Paths {
     /// layer; this marker exists only once turned off from the menu.
     static var statusSoundsDisabledFlag: String { "\(slabHome)/state/status-sounds-off" }
 
-    /// Rax awareness — tones and words when someone enters Rax, walks or
-    /// leaves (RaxAwareness.swift). Off until switched on from the menu, so a
+    /// Rax awareness — tones and words for presence and stage actions
+    /// (RaxAwareness.swift). Off until switched on from the menu, so a
     /// fresh Slab asks rax.ac nothing; the words have their own off switch,
     /// and every event is kept with its time in the log.
     static var raxAwarenessFlag: String { "\(slabHome)/state/rax-awareness" }
     static var raxSpeechDisabledFlag: String { "\(slabHome)/state/rax-speech-off" }
     static var raxAwarenessLog: String { "\(slabHome)/state/rax-awareness.log" }
-    /// Sung lines for the words, one file an event and a name (RaxEvent.clip).
-    /// A machine with a `rax-voice` helper on its bin path has missing ones
-    /// made in the background; without it the system voice says the words.
+    /// AesthetiVox clips and the optional helper that sings new names.
     static var raxVoiceDir: String { "\(slabHome)/sounds/rax" }
     static var raxVoiceHelper: String { "\(slabBin)/rax-voice" }
 

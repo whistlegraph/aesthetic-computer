@@ -1,21 +1,19 @@
 import AppKit
 import AVFoundation
 
-/// Rax awareness: slab knows when someone comes into Rax, starts to walk, or
-/// leaves, and says so — a tone for each, then the words, sung where a sung
-/// line is on disk (Paths.raxVoiceDir) and spoken by the system voice if not.
+/// Rax awareness. Jeffrey sings the players and their actions from local clips.
 ///
 /// Off until switched on from the menu (Paths.raxAwarenessFlag): a downloaded
 /// Slab does not ask rax.ac anything. On, it reads the game's public people
 /// page every few seconds on its own queue, never the main thread, and keeps
 /// what the menu shows behind a lock so opening the menu waits on nothing.
 ///
-/// The page is the one the game's map already reads. No account, no token and
-/// nothing about this machine is sent; a guest is known only by a seat number.
-final class RaxAwareness {
+/// Guests are announced by the public names assigned by Rax.
+final class RaxAwareness: NSObject, AVSpeechSynthesizerDelegate {
     static let shared = RaxAwareness()
 
-    static let feed = URL(string: "https://rax.ac/people")!
+    static let feed = URL(string: "https://rax.ac/people?actions=1")!
+    static let geography = URL(string: "https://rax.ac/geography")!
     static let home = URL(string: "https://rax.ac/")!
     /// Seconds between readings. The game moves a body many times a second;
     /// three is quick enough to feel live and slow enough to cost nothing.
@@ -30,6 +28,7 @@ final class RaxAwareness {
         var speaks = true
         var reachable = false
         var here: [RaxTracker.Present] = []
+        var scheme: String?
         var watchers = 0
         var recent: [(at: Date, line: String)] = []
     }
@@ -50,9 +49,16 @@ final class RaxAwareness {
     private var handleReadAt = Date.distantPast
     private let lock = NSLock()
     private var held = View()
-    private let voice = AVSpeechSynthesizer()
+    private lazy var voice: AVSpeechSynthesizer = {
+        let voice = AVSpeechSynthesizer()
+        voice.delegate = self
+        return voice
+    }()
+    private var pending: [RaxEvent] = []
     private var singing: [(player: AVAudioPlayer, until: Date)] = []
     private var asked = Set<String>()
+    private var waiting = false
+    private let renders = DispatchQueue(label: "computer.slab.rax-voice", qos: .utility)
 
     /// What the menu draws. Safe from any thread.
     var view: View {
@@ -74,6 +80,14 @@ final class RaxAwareness {
         let on = fm.fileExists(atPath: Paths.raxAwarenessFlag)
         let speaks = !fm.fileExists(atPath: Paths.raxSpeechDisabledFlag)
         edit { $0.on = on; $0.speaks = speaks }
+        if !on || !speaks {
+            DispatchQueue.main.async {
+                self.pending.removeAll()
+                self.voice.stopSpeaking(at: .immediate)
+                self.singing.forEach { $0.player.stop() }
+                self.singing.removeAll()
+            }
+        }
         queue.async {
             if on, self.timer == nil {
                 let timer = DispatchSource.makeTimerSource(queue: self.queue)
@@ -86,8 +100,15 @@ final class RaxAwareness {
                 self.timer = nil
                 self.tracker.forget()
                 self.lastReading = nil
-                self.edit { $0.reachable = false; $0.here = []; $0.watchers = 0 }
+                self.clearRoster()
             }
+        }
+    }
+
+    private func clearRoster() {
+        edit {
+            $0.reachable = false; $0.here = []; $0.watchers = 0
+            $0.scheme = nil
         }
     }
 
@@ -97,26 +118,33 @@ final class RaxAwareness {
         session.dataTask(with: Self.feed) { [weak self] data, response, _ in
             guard let self else { return }
             let ok = (response as? HTTPURLResponse)?.statusCode == 200
-            let roster = ok ? data.flatMap(RaxRoster.parse) : nil
-            self.queue.async {
-                self.inFlight = false
-                guard self.timer != nil else { return }
-                self.took(roster, now: Date())
+            let result = ok ? data.flatMap { RaxRoster.parse($0, requireActions: true) } : nil
+            guard let roster = result, roster.needsGeography else {
+                self.finishReading(result)
+                return
             }
+            self.session.dataTask(with: Self.geography) { [weak self] data, response, _ in
+                let ok = (response as? HTTPURLResponse)?.statusCode == 200
+                self?.finishReading(ok ? roster.includingGeography(data) : nil)
+            }.resume()
         }.resume()
     }
 
-    private func took(_ roster: RaxRoster?, now: Date) {
-        guard let roster else {
-            if let last = lastReading, now.timeIntervalSince(last) > Self.staleAfter {
-                tracker.forget()
-                lastReading = nil
-                edit { $0.reachable = false; $0.here = []; $0.watchers = 0 }
-            } else if lastReading == nil {
-                edit { $0.reachable = false }
-            }
-            return
+    private func finishReading(_ roster: RaxRoster?) {
+        queue.async {
+            self.inFlight = false
+            guard self.timer != nil else { return }
+            self.took(roster, now: Date())
         }
+    }
+
+    private func took(_ roster: RaxRoster?, now: Date) {
+        if let last = lastReading, now.timeIntervalSince(last) > Self.staleAfter {
+            tracker.forget()
+            lastReading = nil
+            clearRoster()
+        }
+        guard let roster else { return }
         // The signed-in handle can change under us (ac-login); the file is
         // small, but one look a minute is plenty.
         if now.timeIntervalSince(handleReadAt) > 60 {
@@ -130,6 +158,7 @@ final class RaxAwareness {
         edit { view in
             view.reachable = true
             view.here = here
+            view.scheme = roster.scheme
             view.watchers = roster.watchers
             for event in events { view.recent.insert((now, event.line), at: 0) }
             if view.recent.count > Self.kept { view.recent.removeLast(view.recent.count - Self.kept) }
@@ -142,6 +171,7 @@ final class RaxAwareness {
             switch event {
             case .entered: cue = .enter
             case .walking: cue = .walk
+            case .action: cue = .action
             case .left: cue = .exit
             }
             if !cues.contains(cue) { cues.append(cue) }
@@ -150,64 +180,130 @@ final class RaxAwareness {
         if view.speaks { aloud(events, after: RaxSound.length(cues)) }
     }
 
-    /// One or two events with their sung lines on disk are sung; anything
-    /// else is said by the system voice. A name with a line missing is handed
-    /// to the helper once, so its lines are there the next time it comes.
+    /// Coalesce anything arriving during the song into one more call.
+    /// The menu and log still receive every action.
     private func aloud(_ events: [RaxEvent], after delay: TimeInterval) {
-        let fm = FileManager.default
-        let files = events.map { "\(Paths.raxVoiceDir)/\($0.clip)" }
-        let have = files.map { fm.fileExists(atPath: $0) }
-        for (event, there) in zip(events, have) where !there { render(RaxEvent.voiceName(event.who)) }
-        if events.count <= 2 && !have.contains(false) {
-            sing(files.map { URL(fileURLWithPath: $0) }, after: delay)
-        } else if let words = RaxEvent.speech(for: events) {
-            say(words, after: delay)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            guard self.view.on && self.view.speaks else { return }
+            self.pending = RaxEvent.call(self.pending + events)
+            self.drain()
         }
     }
 
-    /// Play the lines one after another. A line's last second is its room
-    /// ringing out, so the next may begin over it.
-    func sing(_ files: [URL], after delay: TimeInterval) {
-        DispatchQueue.main.async {
-            let now = Date()
-            self.singing.removeAll { $0.until < now }
-            var at = delay
-            for file in files {
-                guard let player = try? AVAudioPlayer(contentsOf: file) else { continue }
-                player.volume = 0.85
-                player.prepareToPlay()
-                player.play(atTime: player.deviceCurrentTime + at)
-                self.singing.append((player, now.addingTimeInterval(at + player.duration + 1)))
-                at += max(0.5, player.duration - 0.7)
+    private func drain() {
+        guard !pending.isEmpty, !voice.isSpeaking, view.on, view.speaks, !waiting else { return }
+        if let remaining = singing.last?.until.timeIntervalSinceNow, remaining > 0 {
+            waiting = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + remaining) {
+                self.waiting = false
+                self.drain()
             }
+            return
         }
+        let events = pending
+        pending.removeAll()
+        if song(events, after: 0) { return }
+
+        // Compatibility with the first set of complete presence lines.
+        let files = events.compactMap { event -> URL? in
+            guard let clip = event.clip else { return nil }
+            let path = "\(Paths.raxVoiceDir)/\(clip)"
+            if FileManager.default.fileExists(atPath: path) { return URL(fileURLWithPath: path) }
+            if !hasBank { render(RaxEvent.voiceName(event.who), legacy: true) }
+            return nil
+        }
+        if files.count == events.count, sing(files, after: 0, overlap: 0.70) { return }
+        say(events, after: 0)
     }
 
-    /// Ask the helper for a name's three lines. Once a name per run of the
-    /// app: a helper that fails is not asked again on every arrival.
-    private func render(_ name: String) {
+    private var bank: URL { URL(fileURLWithPath: Paths.raxVoiceDir).appendingPathComponent("song-v1") }
+    private var hasBank: Bool { FileManager.default.fileExists(atPath: bank.appendingPathComponent("player.wav").path) }
+
+    /// The singer can name any action immediately. While a new handle's
+    /// take is being made, sing "a player" on the same notes.
+    private func song(_ events: [RaxEvent], after delay: TimeInterval) -> Bool {
+        guard hasBank else { return false }
+        let keys = RaxEvent.song(for: events) { key in
+            FileManager.default.fileExists(atPath: self.bank.appendingPathComponent(key + ".wav").path)
+        }
+        let files = keys.map { key -> URL in
+            let file = bank.appendingPathComponent(key + ".wav")
+            if key.hasPrefix("name-") && !FileManager.default.fileExists(atPath: file.path) {
+                render(String(key.dropFirst(5)))
+                return bank.appendingPathComponent("player.wav")
+            }
+            return file
+        }
+        return sing(files, after: delay, overlap: 0.32)
+    }
+
+    /// Load the whole call before playing its first note. Overlap just the
+    /// reverberation, using a single device clock for all the syllables.
+    @discardableResult
+    private func sing(_ files: [URL], after delay: TimeInterval, overlap: TimeInterval) -> Bool {
+        let players = files.compactMap { try? AVAudioPlayer(contentsOf: $0) }
+        guard players.count == files.count, let first = players.first,
+              players.allSatisfy({ $0.prepareToPlay() }) else { return false }
+        let now = Date()
+        singing.removeAll { $0.until < now }
+        let start = first.deviceCurrentTime
+        var at = max(0.04, delay, singing.last?.until.timeIntervalSince(now) ?? 0)
+        for player in players {
+            player.volume = 0.85
+            player.play(atTime: start + at)
+            singing.append((player, now.addingTimeInterval(at + player.duration)))
+            at += max(0.1, player.duration - overlap)
+        }
+        return true
+    }
+
+    /// Preview uses the same words and timing without adding a fake log entry.
+    func preview() {
+        let cues = RaxSound.Cue.allCases
+        RaxSound.play(cues)
+        let delay = RaxSound.length(cues)
+        let sample = [
+            RaxAction(["id": 1, "who": "guest 2", "name": "milo", "type": "start", "detail": "obby"]),
+            RaxAction(["id": 2, "who": "guest 2", "name": "milo", "type": "pickup", "detail": "butterfly-wings"])
+        ].compactMap { $0 }.map(RaxEvent.action)
+        if song(sample, after: delay) { return }
+        let lines = ["enter", "walk", "exit"].map { "\(Paths.raxVoiceDir)/\($0)-guest.wav" }
+            .filter { FileManager.default.fileExists(atPath: $0) }
+        sing(lines.map { URL(fileURLWithPath: $0) }, after: delay, overlap: 0.70)
+        say(sample, after: delay)
+    }
+
+    /// Only one paid take per missing handle, once per run even on failure.
+    private func render(_ name: String, legacy: Bool = false) {
         guard asked.insert(name).inserted,
               FileManager.default.isExecutableFile(atPath: Paths.raxVoiceHelper) else { return }
-        let helper = Process()
-        helper.executableURL = URL(fileURLWithPath: Paths.raxVoiceHelper)
-        helper.arguments = [name]
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (environment["PATH"] ?? "")
-        helper.environment = environment
-        helper.standardOutput = FileHandle.nullDevice
-        helper.standardError = FileHandle.nullDevice
-        try? helper.run()
+        renders.async {
+            let helper = Process()
+            helper.executableURL = URL(fileURLWithPath: Paths.raxVoiceHelper)
+            helper.arguments = legacy ? [name] : ["--name", name]
+            var environment = ProcessInfo.processInfo.environment
+            environment["PATH"] = "\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (environment["PATH"] ?? "")
+            helper.environment = environment
+            helper.standardOutput = FileHandle.nullDevice
+            helper.standardError = FileHandle.nullDevice
+            do {
+                try helper.run()
+                helper.waitUntilExit()
+            } catch { return }
+        }
     }
 
-    /// Words wait for the tone to finish, and queue behind words still being
-    /// said, so two arrivals a few seconds apart are both heard whole.
-    private func say(_ words: String, after delay: TimeInterval) {
-        DispatchQueue.main.async {
-            let utterance = AVSpeechUtterance(string: words)
-            utterance.preUtteranceDelay = delay
-            utterance.volume = 0.9
-            self.voice.speak(utterance)
-        }
+
+    private func say(_ events: [RaxEvent], after delay: TimeInterval) {
+        guard let words = RaxEvent.speech(for: events) else { return }
+        let utterance = AVSpeechUtterance(string: words)
+        utterance.preUtteranceDelay = max(delay, singing.last?.until.timeIntervalSinceNow ?? 0)
+        utterance.volume = 0.9
+        voice.speak(utterance)
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { self.drain() }
     }
 
     /// One line per event, with the time: the answer to "and when".
@@ -229,16 +325,18 @@ final class RaxAwareness {
     }
 }
 
-/// Three cues in one voice, a note that bends as it sounds — a body on a
+/// Four cues in one voice, a note that bends as it sounds — a body on a
 /// trampoline — so none of them can be taken for a prompt's status cue:
 ///
 ///   enter  — a hop up a fifth and a bright note where it lands.
 ///   walk   — two low, dry taps. Footsteps.
+///   action — one short rising note.
 ///   exit   — the bright note first, then the hop back down, fading.
 enum RaxSound {
     enum Cue: Int, CaseIterable, Comparable {
         case enter
         case walk
+        case action
         case exit
         static func < (a: Cue, b: Cue) -> Bool { a.rawValue < b.rawValue }
     }
@@ -259,6 +357,7 @@ enum RaxSound {
         switch cue {
         case .enter: return 0.62
         case .walk: return 0.34
+        case .action: return 0.16
         case .exit: return 0.66
         }
     }
@@ -318,6 +417,8 @@ enum RaxSound {
         case .walk:
             bend(samples, count, at: 0.00, from: 233.08, to: 196.00, duration: 0.11, decay: 7.0, level: gain * 1.25)
             bend(samples, count, at: 0.17, from: 207.65, to: 174.61, duration: 0.13, decay: 7.0, level: gain * 1.1)
+        case .action:
+            bend(samples, count, at: 0, from: 493.88, to: 659.25, duration: 0.15, decay: 3.0, level: gain)
         case .exit:
             bend(samples, count, at: 0.00, from: 880.00, to: 880.00, duration: 0.24, decay: 4.6, level: gain)
             bend(samples, count, at: 0.20, from: 659.25, to: 440.00, duration: 0.44, decay: 3.4, level: gain * 0.9)
@@ -363,13 +464,8 @@ extension AppDelegate {
         RaxAwareness.shared.sync()
     }
 
-    /// The three cues, then the three sung guest lines where they exist.
     @objc func previewRaxSounds() {
-        RaxSound.play(RaxSound.Cue.allCases)
-        let lines = ["enter", "walk", "exit"].map { "\(Paths.raxVoiceDir)/\($0)-guest.wav" }
-            .filter { FileManager.default.fileExists(atPath: $0) }
-        RaxAwareness.shared.sing(lines.map { URL(fileURLWithPath: $0) },
-                                 after: RaxSound.length(RaxSound.Cue.allCases))
+        RaxAwareness.shared.preview()
     }
 
     @objc func openRax() {

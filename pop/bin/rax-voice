@@ -28,4 +28,7 @@ find_node() {
 }
 
 NODE="$(find_node)" || { echo "rax-voice: no node" >&2; exit 1; }
-exec "$NODE" "$HERE/rax-voice.mjs" "$@"
+case "${1:-}" in
+  --bank|--guest-names|--name) exec "$NODE" "$HERE/rax-song.mjs" "$@" ;;
+  *) exec "$NODE" "$HERE/rax-voice.mjs" "$@" ;;
+esac

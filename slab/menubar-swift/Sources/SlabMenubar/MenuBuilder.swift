@@ -786,14 +786,14 @@ enum MenuBuilder {
 
         let on = item("Rax awareness", selector: #selector(AppDelegate.toggleRaxAwareness), target: target)
         on.state = view.on ? .on : .off
-        on.toolTip = "A tone and a few words when someone enters Rax, starts to walk, or leaves. Reads rax.ac's public people page every few seconds."
+        on.toolTip = "Hear arrivals, room changes, first steps, games, pickups, deaths and departures."
         sub.addItem(on)
         let speaks = item("Say it aloud", selector: #selector(AppDelegate.toggleRaxSpeech), target: target)
         speaks.state = view.speaks ? .on : .off
-        speaks.toolTip = "Off keeps the tones and drops the words."
+        speaks.toolTip = "Hear Jeffrey sing each call when the AesthetiVox clips are installed. Off keeps the tones."
         sub.addItem(speaks)
         let preview = item("Play rax sounds", selector: #selector(AppDelegate.previewRaxSounds), target: target)
-        preview.toolTip = "Enter, walking, exit — in that order."
+        preview.toolTip = "Play the four tones and a guest starting the obby and picking up butterfly wings."
         sub.addItem(preview)
 
         if view.on {
@@ -803,11 +803,13 @@ enum MenuBuilder {
             } else if view.here.isEmpty {
                 sub.addItem(info("Nobody has a body in the world"))
             }
+            if let scheme = view.scheme { sub.addItem(info("Playing \(scheme)")) }
             let now = Date()
             for body in view.here {
                 let stayed = RaxEvent.short(max(0, Int(now.timeIntervalSince(body.since))))
-                let ground = body.walked ? "\(body.meters) m" : "standing"
-                sub.addItem(dotInfo("\(body.key)\(body.own ? " (you)" : "") · \(stayed) · \(ground)",
+                let ground = body.down ? " · down" : body.walked ? " · \(body.meters) m" : ""
+                let place = body.room.map { " · " + $0.name } ?? ""
+                sub.addItem(dotInfo("\(body.key)\(body.own ? " (you)" : "")\(place) · \(stayed)\(ground)",
                                     hue: body.key.hasPrefix("@") ? 0.33 : 0.13))
             }
             if view.watchers > 0 { sub.addItem(info("\(view.watchers) looking on")) }
