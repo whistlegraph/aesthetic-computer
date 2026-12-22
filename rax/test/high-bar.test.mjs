@@ -7,7 +7,8 @@ import {voyage,bowlSurface,tide} from '../bowl-ship.mjs';
 import {bowlHeight} from '../skate-bowl.mjs';
 import {HIGH_BAR as bar,highBarWalls,canReachBar,swingPower} from '../high-bar.mjs';
 import {highBarPose,highBarCamera,createHighBar,highBarHint,highBarLabel,swingCue,barHud} from '../high-bar-view.mjs';
-import {backflipPose,headUp} from '../trick-hud.mjs';
+import {backflipPose,headUp,turnView} from '../trick-hud.mjs';
+import {Projector,LOOK_FOV} from '../project.mjs';
 import {model,skinOf} from '../paint.mjs';
 import {playButtons} from '../touch.mjs';
 
@@ -20,6 +21,14 @@ const jump={buttons:1,jumpPressed:true};
 const step=(p,c={},fixed=walls,course=dry)=>move(p,{seq:1,buttons:0,fwd:0,right:0,yaw:p.yaw,pitch:0,...c},
   [],0,fixed,false,null,STAGE_HALF,null,null,course);
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,a+' != '+b);
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const lens=new Projector({});
+function eyes(p,aspect=16/9,lastGrip) {
+  const {eye,aim,turn,widen,hold}=highBarCamera(p,CFG.eyeHeight,aspect,lastGrip);
+  lens.camera(eye,aim,aspect,0,LOOK_FOV+widen);
+  const {forward,right,up,sx,sy}=lens;
+  return {eye,forward,right,up,sx,sy,hold,...turnView(turn,eye,lens)};
+}
 
 function catchBar(extra,course=dry,hold=false) {
   let p=step(body(extra),jump,walls,course);
@@ -63,7 +72,10 @@ test('a fresh jump catches in reach, with a free pair of hands and the practice 
     assert.ok(p.vy>0 && !p.barReach && !p.highBar);
   }
   const p=catchBar(null,dry,true);
-  assert.deepEqual(highBarCamera(step(body(),jump),CFG.eyeHeight),highBarCamera(p,CFG.eyeHeight));
+  const reach=step(body(),jump);
+  const {eye}=eyes(reach);
+  near(eye.x,reach.x);
+  assert.ok(Math.hypot(eye.y-reach.y,eye.z-reach.z)<.05);
   near(p.y,bar.y+CFG.eyeHeight-.9-bar.length);
   near(p.vy,0);
   assert.ok(step(step(p,{noInput:true}),{buttons:1}).highBar);
@@ -142,21 +154,51 @@ test('reversals build into continuous giants in either direction, even when faci
   }
 });
 
-test('interpolated hands stay on the bar through handstand, and the camera stays level',()=>{
-  for (const yaw of [0,180]) {
-    const {frames}=pump(1,yaw);
-    const camera=highBarCamera(frames[0],CFG.eyeHeight);
+test('the eye turns through handstand with both hands on the rail in landscape and portrait',()=>{
+  for (const yaw of [0,180]) for (const dir of [-1,1]) {
+    const {frames}=pump(dir,yaw);
+    let inverted=false;
     for (let i=0;i+3<frames.length;i+=3) {
       const history=[{tick:i,players:[frames[i]]},{tick:i+3,players:[frames[i+3]]}];
-      const q=highBarPose(interpolate(history,i+1.6,0),CFG.eyeHeight);
+      const p=interpolate(history,i+1.6,0), q=highBarPose(p,CFG.eyeHeight);
       const base=q.y-CFG.eyeHeight, pose=backflipPose(q,base);
-      for (const side of [-1,1]) {
-        const [x,y,z]=pose(q.x+side*.27,base+.9+bar.length,q.z);
-        near(x,q.x+side*.27); near(y,bar.y); near(z,bar.z);
+      for (const aspect of [16/9,390/844]) {
+        const {eye,forward,right,up,sx,sy}=eyes(p,aspect);
+        near(eye.x,q.x);
+        assert.ok(Math.hypot(eye.y-bar.y,eye.z-bar.z)<.5);
+        if (up[1]<-.95 && eye.y>bar.y) inverted=true;
+        for (const side of [-1,1]) {
+          const [x,y,z]=pose(q.x+side*.27,base+.9+bar.length,q.z);
+          near(x,q.x+side*.27); near(y,bar.y); near(z,bar.z);
+          const ray=[x-eye.x,y-eye.y,z-eye.z],depth=dot(ray,forward);
+          assert.ok(depth>.3);
+          const across=dot(ray,right)*sx/depth, above=dot(ray,up)*sy/depth;
+          assert.ok(Math.abs(across)<.8 && across*side*q.highBar.facing<0);
+          assert.ok(above>0 && above<.8);
+        }
       }
-      assert.deepEqual(highBarCamera(q,CFG.eyeHeight),camera);
     }
+    assert.ok(inverted);
   }
+});
+
+test('looking along the rail leaves the swing alone, and a drop eases out of handstand',()=>{
+  const {frames}=pump();
+  const top=frames.find(p=>Math.abs(p.highBar.angle)>3.1);
+  const ahead=eyes(top), side=eyes({...top,yaw:90,pitch:-10});
+  assert.ok(side.forward[0]>.9 && ahead.up[1]<-.8);
+  assert.deepEqual(side.eye,ahead.eye);
+  assert.deepEqual(ahead.hold,side.hold);
+  let p=step(top,{buttons:2}), prev=ahead;
+  for (let i=0;i<bar.cooldown;i++) {
+    const next=eyes(p,16/9,prev.hold);
+    if (!i) near(dot(ahead.up,next.up),1);
+    assert.ok(dot(prev.up,next.up)>.94);
+    prev=next;
+    p=step(p);
+  }
+  assert.ok(prev.up[1]>.999);
+  assert.equal(highBarCamera(p,CFG.eyeHeight,16/9,prev.hold),null);
 });
 
 test('duck drops, an early release is small, a powered release carries the tangent into a layout',()=>{
@@ -177,7 +219,13 @@ test('duck drops, an early release is small, a powered release carries the tange
     const a=highBarPose(rise,CFG.eyeHeight), b=highBarPose(release,CFG.eyeHeight);
     const hand=p=>backflipPose(p,p.y-CFG.eyeHeight)(p.x+.27,p.y-CFG.eyeHeight+.9+bar.length,p.z);
     for (let i=0;i<3;i++) near(hand(a)[i],hand(b)[i]);
-    assert.deepEqual(highBarCamera(rise,CFG.eyeHeight),highBarCamera(release,CFG.eyeHeight));
+    const before=eyes(rise), after=eyes(release);
+    for (const axis of ['x','y','z']) near(before.eye[axis],after.eye[axis]);
+    for (const axis of ['forward','up','right']) near(dot(before[axis],after[axis]),1);
+    const end=eyes({...release,footFrames:release.flipTicks});
+    for (const axis of ['x','y','z']) near(end.eye[axis],release[axis]);
+    near(end.forward[2],rise.highBar.facing);
+    near(end.up[1],1);
     if (release.vz>0) continue;
     for (const sea of [wet,dry]) {
       let p=release, peak=p.y;

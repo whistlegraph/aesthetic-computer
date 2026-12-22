@@ -123,7 +123,7 @@ function release(p,g,cmd,cfg,launch) {
   p.footTrick=sign>0 ? 'backflip' : 'frontflip';
   p.footStartSeq=cmd.seq;
   p.footFrames=0;
-  p.flipOpen={at:0,t0:progress,twist:0,bar:g.facing,barSide:p.x>0?-1:1};
+  p.flipOpen={at:0,t0:progress,twist:0,bar:g.facing};
   p.flipTicks=Math.max(2,Math.round(Math.min(turn,flight*.93)*cfg.simHz));
   p.flipHeading=-sign*g.facing>0 ? 0 : Math.PI;
   return p;

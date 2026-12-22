@@ -1,10 +1,19 @@
 import { HIGH_BAR as bar, canReachBar, swingPower } from './high-bar.mjs';
 import { WALK } from './bowl-walk.mjs';
+import { backflipPose } from './trick-hud.mjs';
 
 const TAU=2*Math.PI;
 const red=0xff355c, gold=0xffcc45, mint=0x59ffe3, navy=0x172640;
 const steel=[0xfffeef,0xd8f5ff,0x7c9ebd,0x253a59,0x8cb0d4,0xe3f8ff,
   0x7da4c9,0x35476a,0xacc6dc,0xefffff,0x607d9e,0xa3c0df];
+
+// The same curled glove used on a handle, rolled onto the horizontal
+// rail. Both thumbs point in and both cuffs meet the extended forearms.
+export const barGloves=[-1,1].map(side=>({
+  roll:-side*Math.PI/2, curl:.064,
+  wrist:[0,0,-.13],palm:[-side*.065,0,-.036],thumb:[side*.051,.068,.023],
+  fingers:[.054,.018,-.018,-.054].map(y=>[side*.061,y,-.011]),
+}));
 
 // A turned steel rail in two enamel uprights. Keep the hand span clear
 // between the tape marks. A row of lamps in each post shows the swing.
@@ -69,11 +78,12 @@ export function createHighBar(model,metal) {
 // Interpolated positions follow a chord, and a movement datagram may
 // carry a newer position than angle. Project back onto the orbit so
 // neither hand leaves the rail, including across the handstand seam.
+const gripAngle=(p,eyeHeight,facing)=>Math.atan2(facing*(p.z-bar.z),bar.y+eyeHeight-.9-p.y);
 export function highBarPose(p,eyeHeight) {
   const g=p.highBar, facing=g?.facing ?? p.flipOpen.bar;
   const body={...p,yaw:facing>0 ? 0 : 180,pitch:0};
   if (g) {
-    const angle=Math.atan2(facing*(p.z-bar.z),bar.y+eyeHeight-.9-p.y);
+    const angle=gripAngle(p,eyeHeight,facing);
     body.highBar={...g,angle};
     body.z=bar.z+bar.length*facing*Math.sin(angle);
     body.y=bar.y+eyeHeight-.9-bar.length*Math.cos(angle);
@@ -81,19 +91,34 @@ export function highBarPose(p,eyeHeight) {
   return body;
 }
 
-// Keep the camera still through handstand. On release the same side
-// view picks up the gymnast's flight without rolling with the body.
-export function highBarCamera(p,eyeHeight) {
-  const flying=p.flipOpen?.bar;
-  const t=flying ? Math.min(1,p.footFrames/10) : 0;
-  const follow=t*t*(3-2*t);
-  const y=bar.y-.22+(p.y-eyeHeight+.9-bar.y+.22)*follow;
-  const z=bar.z+(p.z-bar.z)*follow;
-  const side=flying ? p.flipOpen.barSide : (p.x>0 ? -1 : 1);
-  return {
-    eye:{x:p.x+side*3.94,y:y+1.1,z:z+2.95},
-    aim:{x:p.x,y,z},
-  };
+// Frame the hands just above the sightline. Work in the upright body's
+// coordinates so the eye, its axes and the arms take the same turn about
+// the hip, even looking straight up and through the handstand.
+export function highBarCamera(p,eyeHeight,aspect=16/9,lastGrip) {
+  // Duck and a soft release end the grip without starting a flip. Ease
+  // the last tilt out over the existing cooldown, local to this eye.
+  const drop=lastGrip && p.barCooldown && !p.footTrick && !p.onGround && !p.swimming ? lastGrip : null;
+  if (!p.highBar && !p.barReach && !p.flipOpen?.bar && !drop) return null;
+  const look=(p.lookYaw ?? p.yaw ?? 0)*Math.PI/180;
+  const facing=p.highBar?.facing ?? p.flipOpen?.bar ?? drop?.facing ?? (Math.cos(look)<0 ? -1 : 1);
+  const t=p.barReach ? Math.min(1,(bar.reachTicks-p.barReach)/5)
+    : p.highBar ? 1 : drop ? p.barCooldown/bar.cooldown
+    : Math.max(0,1-p.footFrames/Math.min(22,p.flipTicks));
+  const grip=t*t*(3-2*t);
+  // Lean toward the bar while still rising. At contact the shoulders
+  // have already turned into the swing, even for a catch from the bank.
+  const body=p.barReach || drop ? {...p,highBar:{facing,angle:(drop?.angle ?? gripAngle(p,eyeHeight,facing))*grip}}
+    : highBarPose(p,eyeHeight);
+  const narrow=grip*Math.max(0,Math.min(1,(1.35-aspect)/.35));
+  const eye={x:body.x,y:body.y-.07*grip-.03*narrow,z:body.z-facing*(.21*grip+.05*narrow)};
+  // Aim at the grip during the jump. Once caught, yaw and pitch are
+  // free in the rotating frame, including as the hands let go.
+  const yaw=p.barReach ? look-Math.atan2(facing*Math.sin(look),facing*Math.cos(look))*grip : look;
+  const tilt=p.lookPitch ?? p.pitch ?? 0;
+  const pitch=(tilt+grip*(p.barReach ? 31-tilt : 31*(1-Math.abs(tilt)/90)))*Math.PI/180;
+  const aim={x:eye.x+Math.sin(yaw)*Math.cos(pitch),y:eye.y+Math.sin(pitch),z:eye.z+Math.cos(yaw)*Math.cos(pitch)};
+  return {eye,aim,grip,widen:6*grip+11*narrow,turn:backflipPose(body,body.y-eyeHeight),
+    hold:p.highBar ? body.highBar : drop};
 }
 
 const jumpKey=input=>input==='pad' ? 'A' : input==='touch' ? 'JUMP' : 'SPACE';

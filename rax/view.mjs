@@ -58,7 +58,7 @@ import { StoneSong } from './stone-song.mjs';
 import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
 import { createBowlPole, polePose, poleHand, poleCamera } from './raxbowlpole.mjs';
 import { HIGH_BAR, canReachBar } from './high-bar.mjs';
-import { createHighBar, highBarCamera, highBarPose, barHud } from './high-bar-view.mjs';
+import { createHighBar, highBarCamera, highBarPose, barGloves, barHud } from './high-bar-view.mjs';
 import { makeRCView, rcHint, rcHud, remoteFace } from './rc-view.mjs';
 import { RC_COLORS } from './rc-cars.mjs';
 import { drawWalk, glassPanels, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL_SPEAKER, STONE_INLAY } from './bowl-walk.mjs';
@@ -3110,6 +3110,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🎥 The camera as a thing with weight (2026-11-28): the frame's own seconds; the spot a third-person camera hangs from, which follows the body a moment late; a walker's bob (how far round its stride it is, and how much of one there is); the gun in a first-person hand, which comes round after the eye; the way the camera faced last frame (the lens smears by how far it has turned since); and how far off the thing in the middle of the picture is (the lens is in focus there).
   let camAt = 0, camDt = 0, camFrom = null, bobUp = 0, bobSide = 0, swayYaw = 0, swayPitch = 0, bobCalm = 0, gunYaw = null, gunPitch = 0, lastForward = null, focusFar = 20;
   let smearEye = null; // 🎥 where the eye was last frame (the lens smears by how far it has gone, as well as turned)
+  let lastBarGrip = null;
   const displayedGuns = new Map();
   let aimMeet = 20; // (how far along the body's sightline the third-person camera looks, eased)
   let aimReach = 0; // (how far from the middle the crosshair's corners went last frame: what is written round it stands clear of them)
@@ -5189,8 +5190,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     gripShot = me?.alive && me.obbyGrip && !xr && !camera && !orbit && !docked && !deckIn && !wristIn
       ? onRim(me.obbyGrip) : null;
     const poleShot = me?.alive && me.pole && !xr && !camera && !orbit && !docked && !deckIn && !wristIn;
-    barShot = me?.alive && (me.barReach || me.highBar || me.flipOpen?.bar) && !xr && !camera && !orbit && !docked && !deckIn && !wristIn;
-    if (gripShot || poleShot || barShot) third=true;
+    if (gripShot || poleShot) third=true;
+    barShot = me?.alive && !third && !xr && !camera && !orbit && !docked && !deckIn && !wristIn
+      ? highBarCamera(me,CFG.eyeHeight,aspect,lastBarGrip) : null;
+    lastBarGrip=barShot?.hold;
     overboard = ship && !me?.seaTicks ? fallDepth(me, TOWER_DROP, true) : null;
     ownRaise = 0, pulse = null;
     if (me) {
@@ -5429,7 +5432,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         shotTarget=null;
       }
       if (poleShot) { ({eye,aim}=poleCamera(me)); shotTarget=null; }
-      if (barShot) { ({eye,aim}=highBarCamera(me,CFG.eyeHeight)); shotTarget=null; }
+      if (barShot) { ({eye,aim}=barShot); shotTarget=null; }
       if (third && !xr && me.landingDeath && !me.alive) {
         const torso = gore.cameraTargets().find(t => t.seat === seat && t.tick === me.landingDeath.tick);
         if (torso) {
@@ -5654,7 +5657,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const freeLook = !xr && !scheme?.camera && orbit <= 0;
     // 🤸 In first person a flip turns the view with the body (2026-12-03, @jeffrey: "rotate camera in first person"): a backflip up and over backwards, a sideflip rolling the way it leaps.
     const flyer = !third && !xr && !camera && orbit <= 0 && me?.alive ? me : null;
-    eyeFlip = eyeTurn(flyer);
+    eyeFlip = barShot ? barShot.turn : eyeTurn(flyer);
     flipping = firstPersonFlip(flyer); // (its spread still widens the sight's gap)
     // 24 mm short-axis gate. The same lens fits landscape and portrait camera tapes.
     let focalLength = camera?.focalLength;
@@ -5689,7 +5692,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       shotTarget=null;
       balance=clamp((course.up[0]*Math.cos(race.mine.yaw)-course.up[2]*Math.sin(race.mine.yaw))*.39,-.23,.23);
     }
-    projector.camera(eye, aim, aspect, barShot ? 0 : chase ? balance : roll + slideBank + balance, barShot?68:chase?74:shotFov ?? (freeLook ? LOOK_FOV + 11 * droneBoost : undefined));
+    const lookFov = freeLook ? LOOK_FOV + (barShot?.widen || 0) + 11 * droneBoost : undefined;
+    projector.camera(eye, aim, aspect, chase ? balance : (roll + slideBank + balance)*(1-(barShot?.grip || 0)), chase?74:shotFov ?? lookFov);
     if (offshore || ridingFire) stabilize(projector,course,offshore || ridingFire);
     else if (course && freeLook && !camera && third && me?.monowheel?.type==='skateboard')
       stabilize(projector,course,.45);
@@ -5795,7 +5799,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     f = projector.forward, right = projector.right, up = projector.up;
     let smear = null, slide = null, turnX = 0, turnY = 0;
     // 🔎 (2026-12-03, @jeffrey: "we should consider our zoom level in our post processing alot": the lens closed on a thing, a small turn sweeps many pixels, so the most a smear may run is held in the screen's pixels and shortened as the lens closes; the colour split and the radio's boil are measured in the screen's pixels too, a little finer as it closes.)
-    const smearMost = 18 / Math.sqrt(zoom);
+    // The rail and both hands stay still in the eye, even at the fastest
+    // part of a giant. Keep the scenery's motion from blurring the grip.
+    const smearMost = (18 - 13*(barShot?.grip || 0)) / Math.sqrt(zoom);
     if (tracking && lastForward && camDt > 0 && camDt < .1) {
       const dotLast = axis => lastForward[0] * axis[0] + lastForward[1] * axis[1] + lastForward[2] * axis[2];
       const ahead = dotLast(f), shutter = Math.min(1, 1 / (75 * camDt));
@@ -8243,7 +8249,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // (Looking down, the body goes further back still, up to twelve centimetres more at straight down, so the eye is never inside the top of its own chest and the near plane does not cut the shoulders open: 2026-11-30, @jeffrey: "when i look down the head still cuts off / clips".)
         const lookingDown = Math.max(0, Math.min(1, -(p.pitch || 0) / 80)), tuck = 0.12 * lookingDown * lookingDown;
         // (🎬 As the picture rises out of the eye for the device, device.mjs BEATS, the body comes forward from where the eye's own picture has it to where it is seen from outside, under the lens and while the head is not drawn, not all at once as the picture leaves the eye.)
-        const setBack = !whole ? 1 : i === seat && !far && !replaying && deviceOut > 0 && deviceCam < 1 ? 1 - lens.rise : 0;
+        // The grip already frames the eye behind the arms. Sliding the
+        // whole body back again would pull both hands off the rail.
+        const setBack = !whole ? 1-(barShot?.grip || 0) : i === seat && !far && !replaying && deviceOut > 0 && deviceCam < 1 ? 1 - lens.rise : 0;
         if (setBack) { const a = direction(p.yaw), r = direction(p.yaw - 90), back = (EYE_AHEAD + tuck + Math.sin(rig.lean * 0.55) * CFG.eyeHeight) * setBack, aside = Math.sin(rig.tilt * 0.6) * CFG.eyeHeight * setBack; p = { ...p, x: p.x - a.x * back - r.x * aside, z: p.z - a.z * back - r.z * aside }; }
         // 😱 Falling off the roof it flails, for as long as it screams (the same word as the scream's: client.mjs, past the roof's own block and falling fast): the legs run on the air and the arms are thrown up over the head and beat, each on its own count.
         const surface = p.swimming ? waterAt(p) : -Infinity;
@@ -8759,8 +8767,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (attached) for (let k = 0; k < 3; k++) wrist[k] = grip.wrist[k];
           posedLimb(loose, flesh, side === 1 ? 1 : 0, S, elbow, wrist);
           const localWrist = watch && side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
-          if (p.highBar) {
-            drawPart(f.fist,to[0],base+.9+HIGH_BAR.length,to[2],yaw,-Math.PI/2);
+          if (p.highBar || (p.flipOpen?.bar && p.footFrames<1)) {
+            const glove=barGloves[side>0 ? 1 : 0];
+            drawPart(closedHand(f,glove),to[0],base+.9+HIGH_BAR.length,to[2],yaw,-Math.PI/2,1,glove.roll);
           } else if (rimHand) {
             drawPart(f.fist,wrist[0]+.06*rim.nx,wrist[1]+.01,wrist[2]+.06*rim.nz,yaw);
           } else if (fingertip) {

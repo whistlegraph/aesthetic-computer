@@ -9,7 +9,7 @@ import {phoneInput} from './phone-input.mjs';
 import {createRaxServer} from '../server.mjs';
 import {STAGE,FOCUSED_BOWL} from '../world.mjs';
 import {tide} from '../bowl-ship.mjs';
-import {swingPower} from '../high-bar.mjs';
+import {HIGH_BAR,swingPower} from '../high-bar.mjs';
 
 const open=process.env.RAX_BOWL_MODE==='open';
 const phone=!!process.env.RAX_PHONE, pad=!!process.env.RAX_PAD;
@@ -105,9 +105,20 @@ try {
   await page.waitForFunction(()=>raxDebug().highBar);
   await page.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions.some(x=>x.id==='high-bar'));
   assert.match(await canvas.getAttribute('aria-label'),/High bar.*release/);
+  const eyeOnBar=await page.evaluate(bar=>{
+    const {origin,player,third}=raxDebug();
+    return !third && Math.hypot(origin.x-player.x,origin.y-bar.y,origin.z-bar.z)<.55;
+  },HIGH_BAR);
+  assert.ok(eyeOnBar,'the camera is at the grip');
   if (phone) assert.deepEqual(await page.evaluate(()=>raxDebug().touchButtons.map(b=>b.name)),['jump','duck','talk']);
   await shot('catch');
   if (!phone && !pad) {
+    const yaw=await page.evaluate(()=>raxDebug().yaw);
+    await page.evaluate(()=>raxLook({yaw:50}));
+    await page.waitForFunction(()=>raxDebug().forward.x>.5);
+    await shot('look');
+    await page.evaluate(yaw=>raxLook({yaw}),yaw);
+    await page.waitForFunction(()=>Math.abs(raxDebug().forward.x)<.05);
     await page.keyboard.press('?');
     await page.waitForFunction(()=>!document.querySelector('#game').raxStats.hudRegions.some(x=>x.id==='high-bar'));
     await shot('controls');
@@ -138,7 +149,10 @@ try {
   });
   assert.ok(reversals>=1);
   assert.equal(Math.sign(seat.player.highBar.speed),dir);
-  await page.waitForFunction(()=>rax.state().you.highBar?.giants>=2);
+  await page.waitForFunction(bar=>{
+    const {highBar,origin,forward}=raxDebug();
+    return rax.state().you.highBar?.giants>=2 && origin.y>bar.y && forward.z*highBar.facing<-.7;
+  },HIGH_BAR);
   await shot('giant');
   let flight;
   const step=match.step.bind(match);
@@ -159,6 +173,10 @@ try {
   assert.ok(!flight.highBar && flight.vy>0);
   assert.equal(flight.footTrick,dir>0 ? 'backflip' : 'frontflip');
   await page.waitForFunction(()=>raxDebug().barLayout);
+  assert.ok(await page.evaluate(()=>{
+    const {player,origin,third}=raxDebug();
+    return !third && Math.abs(origin.x-player.x)<.1;
+  }),'the layout stays in first person');
   await shot('layout');
   await until(()=>!seat.player.flipOpen && !seat.player.barCooldown);
   assert.equal(match.seats[id],seat);

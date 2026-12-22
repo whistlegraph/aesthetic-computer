@@ -10862,8 +10862,13 @@ function step(now, xr) {
         const g=player.highBar, prev=before.highBar;
         if (!prev) {
           tapWalk=tapShot=null;
-          // Bring the view back to the horizon after looking up at the grip.
-          if (pitch>45) { pitch=0; lockGlide=null; }
+          // The reach has centred the bar. Let the player look around
+          // from there without changing which way the swing is driven.
+          if (!inHeadset && !third) {
+            yaw=g.facing>0 ? 0 : 180;
+            pitch=0;
+            lockGlide=null;
+          } else if (pitch>45) { pitch=0; lockGlide=null; }
           sfx.catchRim();
         } else {
           if (prev.angle*g.angle<=0 && Math.abs(g.angle)<.2 && Math.abs(g.speed)>2)
