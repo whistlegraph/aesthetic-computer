@@ -3,7 +3,7 @@ import { airColor, blend as blendInk, skyAt, STEPS } from './sky.mjs';
 import { loadMimeSky, placeholderStars } from './mime-sky.mjs';
 
 // 🌞 The sky over the world (sky.mjs): a dome of bands from the horizon's
-// colour up to overhead, the sun and the moon as squares on it, and the
+// colour up to overhead, the sun and moon on it, and the
 // stars at night. Drawn at the eye and far behind everything, so it never
 // comes closer; rebuilt only when the world's clock steps on.
 // 🌌 The stars are the MIMEs (mime-sky.mjs): the old seeded stars until the
@@ -13,8 +13,8 @@ export const skyStars = () => starField;
 const GROUND_FAR = 0x4a5060; // 🌄 the far land's colour under the air (a city floor), before the light and the air are on it
 let domeKept = null;
 
-export function skyDome(step) {
-  if (domeKept?.step === step) return domeKept.model;
+export function skyDome(step, bowl = false) {
+  if (domeKept?.step === step && domeKept.bowl === bowl) return domeKept.model;
   const s = skyAt(step / STEPS), R = 2350, n = 32;
   // (Each corner of the dome takes the air's colour along its own direction (sky.mjs airColor) and the faces cross between their corners: a gradient, with the sun's glow in it. It was seven rings of one colour each, which showed as stripes. Finer near the horizon, where the colour turns fastest.)
   const bands = model(({ quad }) => {
@@ -31,11 +31,14 @@ export function skyDome(step) {
       }
     }
   });
-  const square = (quad, d, size, color) => {
+  const frame = (d, size) => {
     const flat = Math.hypot(d.x, d.z);
     const right = flat ? [d.z / flat, 0, -d.x / flat] : [1, 0, 0];
     const up = [d.y * right[2], d.z * right[0] - d.x * right[2], -d.y * right[0]];
-    const corner = (a, b) => [d.x, d.y, d.z].map((v, i) => v * R + (right[i] * a + up[i] * b) * size / 2);
+    return (a, b, depth = 0) => [d.x, d.y, d.z].map((v, i) => v * (R - depth * size / 2) + (right[i] * a + up[i] * b) * size / 2);
+  };
+  const square = (quad, d, size, color) => {
+    const corner = frame(d, size);
     quad(corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), color);
   };
   if (s.stars > 0.3 && !starsAsked) {
@@ -46,14 +49,55 @@ export function skyDome(step) {
     if (s.stars > 0.3) for (const star of starField) {
       square(quad, star, star.size, star.bright ? blendInk(star.color, 0xffffff, 0.45) : star.color); // (a fresh or talked-about MIME burns whiter)
     }
-    if (s.sun.y > -0.12) {
-      // (The glow round the sun is in the air itself now: no square of it.)
-    }
   });
-  const discs = model(({ quad }) => {
-    if (s.sun.y > -0.12) square(quad, s.sun, 150, s.sunColor);
+  const discs = model(({ tri, quad }) => {
+    if (bowl && s.sun.y > -0.12) {
+      // Only the hemisphere facing the eye is visible. Shade its limb before
+      // the sky pass flattens the depth of all the celestial bodies.
+      const point = frame(s.sun, 150), center = point(0, 0, 1);
+      let inner, innerInk = blendInk(s.sunColor, 0xffffff, .55);
+      for (let j = 1; j <= 4; j++) {
+        const angle = j * Math.PI / 8, radius = Math.sin(angle), depth = Math.cos(angle);
+        const ink = blendInk(s.sunColor, 0xffffff, .55 * depth);
+        const ring = Array.from({ length: n }, (_, i) => {
+          const a = i * 2 * Math.PI / n;
+          return point(radius * Math.cos(a), radius * Math.sin(a), depth);
+        });
+        for (let i = 0; i < n; i++) {
+          const next = (i + 1) % n;
+          if (inner) quad(inner[i], ring[i], ring[next], inner[next], [innerInk, ink, ink, innerInk]);
+          else tri(center, ring[i], ring[next], [innerInk, ink, ink]);
+        }
+        inner = ring;
+        innerInk = ink;
+      }
+    } else if (s.sun.y > -0.12) square(quad, s.sun, 150, s.sunColor);
     if (s.moon.y > -0.12) square(quad, s.moon, 110, 0xe9edf6);
   });
-  domeKept = { step, model: [bands, lights, discs] };
+  domeKept = { step, bowl, model: [bands, lights, discs] };
   return domeKept.model;
+}
+
+// The deck rotates the directions, but the horizon belongs to the original sky.
+// Keep the ghosts at the source's camera depth along the line through the lens.
+export function bowlSkyFlares(camera, sky, sunHeight, scale) {
+  const { eye, forward } = camera, flares = [];
+  for (const moon of [false, true]) {
+    const height = moon ? -sunHeight : sunHeight;
+    if (height <= -.12) continue;
+    const d = moon ? sky.moon : sky.sun, distance = 2350 * .96 * scale;
+    const source = [eye.x + distance * d.x, eye.y + distance * d.y, eye.z + distance * d.z];
+    const screen = camera.project(...source);
+    if (!screen) continue;
+    const edge = Math.max(Math.abs(screen.x), Math.abs(screen.y));
+    if (edge >= 1) continue;
+    const power = Math.min(1, (1 - edge) * 5) * Math.min(1, (height + .12) / .16) * (moon ? .42 : 1);
+    const color = moon ? [.56, .75, 1] : [1, .76, .38];
+    flares.push([source, (moon ? 165 : 240) * scale, color, .48 * power]);
+    const axis = [eye.x, eye.y, eye.z].map((v, i) => v + forward[i] * screen.depth);
+    const ghost = k => axis.map((v, i) => v + (source[i] - v) * k);
+    flares.push([ghost(.38), 44 * scale, color, .12 * power]);
+    flares.push([ghost(-.52), 95 * scale, moon ? [.55, .64, 1] : [.48, .85, 1], .085 * power]);
+  }
+  return flares;
 }

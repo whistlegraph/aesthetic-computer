@@ -113,7 +113,7 @@ import { HudStrokes } from './hud-strokes.mjs';
 import { shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
 import { phase, stepOf, skyAt, STEPS, blend as blendInk } from './sky.mjs';
 import { drawMeteors } from './meteors.mjs';
-import { skyDome } from './sky-dome.mjs';
+import { bowlSkyFlares, skyDome } from './sky-dome.mjs';
 import { flowerLights, flowerDome } from './flower-dome.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
 import { BIKE, lidAt, LID_OPEN, hopAt, boardable } from './bike.mjs';
@@ -4665,7 +4665,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       showTitle, tvSubject, steam, thumb, stickRadius, PLACE_SYMBOLS, hostUpdate, flip, captionText, profileMember, profileIcon, donkeySpace, modeBox,
       sprayCan, spraying, heldChalk, showCardKeys, zoomClicked, rangeView, wristRange, clockInk, markers, markerObstacles, nameBounds, drawObjectLabels,
       speechAnchor, speechPlaced, encounterPanels, lockedHead, lockedBracket, bracketInk, cornerHint, offerAt, buildLines, promptRows, promptRight, typing, sayTop,
-      skyPhase, skyStep, today, plateBase, ringTarget, sunNow, lamp, shade, eye, aim, shotTarget, flightDirection, slideBank, serveOffer, obbyOffer,
+      skyPhase, skyStep, skyToday, today, flareVolumes, plateBase, ringTarget, sunNow, lamp, shade, eye, aim, shotTarget, flightDirection, slideBank, serveOffer, obbyOffer,
       flowerOffer, headsOffer, duelOffer, paintOffer, screenOffer, through, frameDt, previousOut, venting, lens, deviceCam, lensOver, onRim, gripShot, overboard, ownRaise,
       pulse, ground, groundEnemies, contacts, wristK, crossing, rawSink, returning, pull, sunk, saveSea, seaMix, flipping, curvature, hungNear, zoom, inPlay,
       tracking, f, right, up, practice, padInk, soccer, raxball, flowerLight, towerMat, combatRoof, hatchesOpen, launcherBay, loanSite, loanKind, loanAge,
@@ -4987,7 +4987,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // theme, and a game arena its own.
     skyPhase = Number.isFinite(sunAt) ? sunAt : SUN_AT ?? phase();
     skyStep = !ledges ? stepOf(skyPhase) : -1;
-    const skyToday = skyStep >= 0 ? skyAt(skyStep / STEPS) : null;
+    skyToday = skyStep >= 0 ? skyAt(skyStep / STEPS) : null;
     // 🧭 On the raft the deck turns under the sky: the sun and the moon are where the turned deck sees them, and the dome is drawn turned the same (bowl-ship.mjs).
     today = skyToday && course ? { ...skyToday, sun: fromDeck(course, skyToday.sun), moon: fromDeck(course, skyToday.moon) } : skyToday;
     dress(today ? (today.day ? 'day' : 'night') : paletteFor());
@@ -6035,7 +6035,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // packed depth can put the bulb slightly behind its own diamond.
       const skyLamp=courtLight && volumes && qualityLevel<2 &&
         lightTransform(eye.x,eye.y,eye.z,skyPose?.yaw,skyPose?.pitch,.96*SKY_SCALE,skyPose?.roll);
-      const layers = roomSky = flowerDome(skyDome(skyStep), courtLight,skyLamp &&
+      if (ship && projector.card && !xr && !orbit && !submerged && !daylight) {
+        const flares = bowlSkyFlares(projector, today, skyToday.sun.y, SKY_SCALE);
+        if (flares.length) {
+          flareVolumes = volumes || lightVolumes.begin(projector,worldTime,!!reducedMotion?.matches,qualityLevel);
+          for (const flare of flares) flareVolumes.glint(...flare);
+        }
+      }
+      const layers = roomSky = flowerDome(skyDome(skyStep, !!ship), courtLight,skyLamp &&
         ((p,color,level)=>volumes.glint(skyLamp(p),250*SKY_SCALE,color,level)));
       // 🌌 (The sky's layers go to the card with the rest that stays still, each at its own far depth: `skyLayer`. They were kept in the page for that depth's sake, 1,600 faces a view turned every frame: 2026-12-06. In a headset, and where the card keeps nothing, they are drawn here and their depths written over, as before.)
       for (let i = 0; i < layers.length; i++) {
@@ -13980,7 +13987,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash,
       stones, textures.picture(walkMaterial), paintedBowl);
     else {
-      const sceneFrame = approachClear ? { clear: approachClear, lens: lensNow, hudRuns: projector.hudRuns, daylight, darkOutline, strokes: stats ? hudStrokes : null } : { lights, stones, volumes, blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, softLayers, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
+      const sceneFrame = approachClear ? { clear: approachClear, lens: lensNow, hudRuns: projector.hudRuns, daylight, darkOutline, strokes: stats ? hudStrokes : null } : { lights, stones, volumes: volumes || flareVolumes, blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, softLayers, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
       if (host.present(sceneFrame) === false) return true;
     }
     const presentMs = performance.now() - presentAt;
