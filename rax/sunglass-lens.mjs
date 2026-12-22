@@ -73,7 +73,8 @@ ${wgsl?'fn throughGlass(scene: vec3f, at: vec2f, edge: f32) -> vec3f':'vec3 thro
     // Two window streaks travel over the curved surface on a turn.
     ${f} line = at.x - .29*y - side*(.62+.095*y*y) - .18*glance.x + .4*(1.-settled);
     ${f} streak = (1.-smoothstep(.006,.036,abs(line))) + .44*(1.-smoothstep(.0,.016,abs(line+.061)));
-    c += (.65+.35*hue) * streak * smoothstep(.17,.68,y) * (.056+.082*sunward);
+    ${f} glint = smoothstep(.38,.52,x) * (1.-smoothstep(-.075,.0,edge));
+    c += (.65+.35*hue) * streak * glint * smoothstep(.17,.68,y) * (.056+.082*sunward);
   }
   // A dark acetate frame with a polished outer lip, a coloured inner
   // bevel and a pair of brass hinge pins. Defocus it at eye distance.
