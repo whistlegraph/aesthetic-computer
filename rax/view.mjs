@@ -160,7 +160,7 @@ import { outfitFor, bodyPattern, wearOutfit, swingHem, fitHem, drapeHem } from '
 import { movementHints, touchTricks, trickHints, trickResult, trickEndLines, trampolineCombo, backflipPose, firstPersonFlip, flipEye, unbankSight } from './trick-hud.mjs';
 import { flipsDone, TRICK_GAMES } from './trick-calls.mjs';
 import { fallDepth } from './sfx.mjs';
-import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, obbyHint, flowerHint, headsHint, saberHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows, scrollbackLayout } from './hud.mjs';
+import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, obbyHint, flowerHint, headsHint, doorHint, saberHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows, scrollbackLayout } from './hud.mjs';
 import * as initialStrips from './hud-strips.mjs';
 let { ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, connectionStrip, fitTopRight, askRows, colourRow, legendSpanRows } = initialStrips;
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
@@ -4575,7 +4575,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       sprayCan, spraying, heldChalk, showCardKeys, zoomClicked, rangeView, wristRange, clockInk, markers, markerObstacles, nameBounds, drawObjectLabels,
       speechAnchor, speechPlaced, encounterPanels, lockedHead, lockedBracket, bracketInk, cornerHint, offerAt, buildLines, promptRows, promptRight, typing, sayTop,
       skyPhase, skyStep, skyToday, today, flareVolumes, plateBase, ringTarget, sunNow, lamp, shade, eye, aim, shotTarget, flightDirection, slideBank, serveOffer, obbyOffer,
-      flowerOffer, headsOffer, duelOffer, paintOffer, screenOffer, through, frameDt, previousOut, venting, lens, deviceCam, lensOver, onRim, gripShot, overboard, ownRaise,
+      flowerOffer, headsOffer, doorOffer, duelOffer, paintOffer, screenOffer, through, frameDt, previousOut, venting, lens, deviceCam, lensOver, onRim, gripShot, overboard, ownRaise,
       pulse, ground, groundEnemies, contacts, wristK, crossing, rawSink, returning, pull, sunk, saveSea, seaMix, flipping, curvature, hungNear, zoom, inPlay,
       tracking, f, right, up, practice, padInk, soccer, raxball, flowerLight, towerMat, combatRoof, hatchesOpen, launcherBay, loanSite, loanKind, loanAge,
       availableBay, offerAge, bursts, courtLight, rocketOpen, paintedBowl, paintDrop, glowLight, raisedDecks, worldWaves, qualityLevel, lights, volumes, worldScale,
@@ -4956,7 +4956,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       aim = { x: 0, y: 0, z: 0 };
     shotTarget = null, flightDirection = null, slideBank = 0;
     objectHintSpans = null;
-    serveOffer = null, obbyOffer = null, flowerOffer = null, headsOffer = null, duelOffer = null, paintOffer = null, screenOffer = null;
+    serveOffer = null, obbyOffer = null, flowerOffer = null, headsOffer = null, doorOffer = null, duelOffer = null, paintOffer = null, screenOffer = null;
     through = false; // The third-person camera, looking through what hides you.
     // 🎥 The camera is eased by the frame's own time, the one the body it follows was put at (2026-12-06, @jeffrey: "in the free 3rd person / non aiming camera can we make sure the movement is always smooth / no skips … when i run toward myself i see it stutter at times"). It went by the clock at the moment the drawing began, which is later than the frame by however long the step took, a different amount each frame: the body moved a steady sixth of a metre a frame at a run and the camera anything from a twelfth to a quarter, so the body swelled and shrank as it came.
     const camNow = frameAt ?? now;
@@ -9090,6 +9090,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (held.context?.soccer) serveOffer = serveHint(device);
         if (held.context?.obby) obbyOffer = obbyHint(device,held.context.obby,held.context.obby);
         if (held.context?.flyingHeads) headsOffer = headsHint(device);
+        if (held.context?.door) doorOffer = doorHint(device, held.context.door);
         if (held.context?.flower) flowerOffer = flowerHint(device,held.context.flower);
         // Sleeping glass hides its cursor. Put the actual control and
         // the current cartridge under the aim, just like the other stones.
@@ -9108,7 +9109,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             key+(pad==='no' ? ' No' : ' Paint');
         }
       }
-      const stoneOffer = duelOffer || serveOffer || obbyOffer || flowerOffer || headsOffer || paintOffer || screenOffer;
+      const stoneOffer = duelOffer || serveOffer || obbyOffer || flowerOffer || headsOffer || doorOffer || paintOffer || screenOffer;
       crossRows = stoneOffer ? modeLines(stoneOffer, false)
         : sayHere && targetHint && !footHint ? modeLines(targetHint, moded) : null;
       if (sayHere && (droneRows.length || footHint)) introRows = [...(introRows || []), ...droneRows, ...(footHint ? modeLines(footHint, true) : [])];
@@ -13630,7 +13631,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (stats && !(warpLabel && id === 'target-hint')) textPlate(id, slot.at);
         return slot;
       }
-      if (targetHintMesh?.length) placeHint(paintOffer ? 'no-paint-hint' : duelOffer ? held.context?.rocketFight ? 'rocket-hint' : 'saber-hint' : serveOffer ? 'serve-hint' : obbyOffer ? 'obby-hint' : flowerOffer ? 'flower-hint' : headsOffer ? 'heads-hint' : 'target-hint', targetHintMesh, hintOpacity);
+      if (targetHintMesh?.length) placeHint(paintOffer ? 'no-paint-hint' : duelOffer ? held.context?.rocketFight ? 'rocket-hint' : 'saber-hint' : serveOffer ? 'serve-hint' : obbyOffer ? 'obby-hint' : flowerOffer ? 'flower-hint' : headsOffer ? 'heads-hint' : doorOffer ? held.context.door.stone + '-hint' : 'target-hint', targetHintMesh, hintOpacity);
       if (showTargetNav) {
         const {unit} = hud, pad = input === 'pad';
         const prev = pad ? '[D<]' : '{[}', next = pad ? '[D>]' : '{]}';

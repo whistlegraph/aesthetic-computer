@@ -244,6 +244,35 @@ test('the Flying Heads stone names the use control on keys, touch and each pad',
   assert.ok(table('### Player controls').some(r => r[0].includes('Flying Heads') && r[1] === 'RT'));
 });
 
+test('mission door prompts name the next action on each device and retire stale Use captions', async () => {
+  const { doorHint, heldControlHints } = await import('../hud.mjs');
+  const { padHint } = await import('../controller.mjs');
+  for (const [action, destination] of [['open', 'open the Jungle door'], ['enter', "enter Fungushead's room"]]) {
+    const door = { action };
+    assert.equal(doorHint('keys', door), 'Click or {F} to ' + destination);
+    assert.equal(doorHint('touch', door), 'Tap to ' + destination);
+    assert.equal(doorHint('pad', door), '[RT] to ' + destination);
+    assert.equal(padHint(doorHint('pad', door), 'm30'), '[C] to ' + destination);
+    assert.deepEqual(heldControlHints({}, 0, 'keys', ['KeyF', 'KeyO', 'Slash'], {door}).map(h=>h.action), [action]);
+  }
+  assert.equal(doorHint('keys', {action:'walk', seconds:7}), 'Walk into the Jungle (7s)');
+  assert.equal(doorHint('touch', {action:'walk', seconds:3, swimming:true}), 'Swim into the Jungle (3s)');
+  assert.match(doorHint('touch', {action:'drop'}), /Tap Drop/);
+  assert.equal(doorHint('keys', {stone:'jungle', action:'handle'}), 'Get a handle to enter the Jungle');
+  assert.equal(doorHint('touch', {stone:'drawing', action:'handle'}), "Get a handle to enter Fungushead's room");
+  const memory = {};
+  const use = (action, item = false) => heldControlHints(memory, 0, 'pad', ['RT'], {door:{action}, item, stage:true}).map(h=>h.action);
+  assert.deepEqual(use('open'), ['open']);
+  assert.deepEqual(use('walk'), ['grab']);
+  assert.deepEqual(use('drop', true), ['use']);
+  assert.deepEqual(use('enter'), ['enter']);
+  assert.deepEqual(use('handle'), ['get a handle']);
+  for (const name of ['Jungle', 'Fungushead']) {
+    const row = table('### Player controls').find(r => r[0].includes(name));
+    assert.deepEqual(row?.slice(1), ['RT', 'Click, F, O or /', 'Tap the stone', 'Tap the stone']);
+  }
+});
+
 test('Raxette names the second draw, waiting return and strike on each input path', async () => {
   const {saberHint,heldControlHints}=await import('../hud.mjs');
   const {padHint}=await import('../controller.mjs');

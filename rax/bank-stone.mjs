@@ -20,6 +20,14 @@ export function atButton(p, button) {
     Math.abs(p.y-eyeHeightOf(p)-bowlHeight(p.x,p.z,STAGE_HALF)) < 1;
 }
 
+// Both doors can be reached from the bank or from the surface of a full pool.
+// A swimmer's feet can be several metres above the floor under the stone.
+export function atDoorStone(p, stone) {
+  if (!p?.alive || p.skyEntry || p.seaTicks || p.frozen) return false;
+  const feet = p.y - eyeHeightOf(p);
+  return Math.hypot(p.x-stone.x, p.z-stone.z) < 3.4 && feet > -.5 && feet < stone.y + 2.5;
+}
+
 // Test horizontal aim within 70 degrees. Directly over the stone there is
 // no reliable bearing, so the player can press it from either side.
 export function facesStone(player, stone, aim) {

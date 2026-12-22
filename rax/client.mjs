@@ -25,7 +25,7 @@ import { episodeDeck, liveRadios } from './episode-deck.mjs';
 import { voxArp } from './vox-arp.mjs';
 import { voiceURL, voiceAhead, decodeVoice } from './vox-fetch.mjs';
 import { chatSong } from './vox-song.mjs';
-import { SPEECH_HOLD, joinCode, guestViewHint, mirrorViewHint, typedChatText } from './hud.mjs';
+import { SPEECH_HOLD, joinCode, guestViewHint, mirrorViewHint, jungleEntry, typedChatText } from './hud.mjs';
 import { voxWordAt } from './vox.mjs';
 import { skateRoom, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
@@ -240,13 +240,17 @@ let visitJukebox = askedRoom==='jukebox';
 let visitTitle = visitJukebox ? jukeboxAt(Date.now()) : askedRoom;
 let automaticCart=visitTitle==='drift-carts';
 // These addresses approach a stone with ordinary movement. The player
-// still has to press it, and the server still checks reach and turn.
-const courtStones = new Map([
+// still has to press it. The shorter jungle and fungushead addresses
+// continue to go directly into their rooms.
+const bankStones = new Map([
   ['rocket-fight','rocket'], ['raxette','saber'], ['raxball','soccer'],
   ['obby','obby'], ['sad-campfire','campfire'], ['flower','flower'], ['flying-heads','flying-heads'],
+  ['jungle-door','jungle'], ['fungushead-door','drawing'],
 ]);
-const rackVisit = word => courtStones.get(word?.startsWith?.(COMPETITIVE+':') ? word.slice(COMPETITIVE.length+1) : word);
-const stoneSites = {rocket:ROCKET_BUTTON, saber:RACK, soccer:SERVE, obby:OBBY_BUTTON, campfire:FIRE_BUTTON, flower:FLOWER_BUTTON, 'flying-heads':HEADS_BUTTON};
+const rackVisit = word => bankStones.get(word?.startsWith?.(COMPETITIVE+':') ? word.slice(COMPETITIVE.length+1) : word);
+const stoneSites = {rocket:ROCKET_BUTTON, saber:RACK, soccer:SERVE, obby:OBBY_BUTTON, campfire:FIRE_BUTTON,
+  flower:FLOWER_BUTTON, 'flying-heads':HEADS_BUTTON, jungle:JUNGLE_STONE, drawing:DRAWING_STONE};
+const doorReach = {jungle:atJungleStone, drawing:atDrawingStone};
 const stoneTarget = stone => stone==='rocket' || stone==='saber' ? stone+'-rack' : stone==='flying-heads' ? 'heads-stone' : stone+'-stone';
 function stoneApproach(seat, stone) {
   if (stone==='rocket' || stone==='saber') return rackApproach(seat,stone);
@@ -605,8 +609,8 @@ function wallStone(x,y) {
     if (room === STAGE && !holding() && torchPrize(snapshot.items || [],player)) return 'torch';
     if (room === STAGE && wingPrize(snapshot.items || [],player)) return 'wings';
     if (!active && !holding() && atHeads(player) && facingStone(HEADS_BUTTON)) return 'flying-heads';
-    if (room === STAGE && !doorOpen(snapshot.jungleDoor, snapshot.tick) && atJungleStone(player) && facingStone(JUNGLE_STONE)) return 'jungle'; // 🚪
-    if (room === STAGE && !holding() && atDrawingStone(player) && facingStone(DRAWING_STONE)) return 'drawing'; // ✏️
+    if (room === STAGE && !fromJungle && atJungleStone(player) && facingStone(JUNGLE_STONE)) return 'jungle'; // 🚪
+    if (room === STAGE && atDrawingStone(player) && facingStone(DRAWING_STONE)) return 'drawing'; // ✏️
     if (!active && !snapshot.obby && atObby(player,'fire') && facingStone(FIRE_BUTTON)) return campfireTarget(aimedDisplay());
     if (!active && !snapshot.obby && atObby(player) && facingStone(OBBY_BUTTON) && !snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return 'obby';
     if (stoneEnabled(active, 'flower') && !holding() && (!snapshot.flower || flowerStage(snapshot.flower) !== 'down') && atFlower(player) && facingStone(FLOWER_BUTTON)) return 'flower';
@@ -614,6 +618,18 @@ function wallStone(x,y) {
   if (!active && balls[0]?.panels?.phase === 'ready' && atServe(player) && facingStone(SERVE)) return 'soccer';
   return null;
 }
+// An open passage and a picture seen with full hands still have instructions,
+// but neither should light up again or consume the player's Use input.
+function doorAt(stone) {
+  if (!doorReach[stone]) return null;
+  if (guestNeedsHandle()) return { stone, action:'handle' };
+  if (stone === 'jungle') {
+    const seconds = jungleSecondsLeft();
+    return { stone, action: seconds ? 'walk' : 'open', seconds, swimming: player.swimming };
+  }
+  return { stone, action: holding() ? 'drop' : 'enter' };
+}
+const canPressStone = door => door?.action !== 'walk' && door?.action !== 'drop';
 function faceGameTarget(from, target) {
   if (!target || inHeadset) return;
   const dx = target.x-from.x, dz = target.z-from.z;
@@ -626,6 +642,7 @@ function faceGameTarget(from, target) {
 let flowerPressUntil = 0, campfirePressUntil = 0;
 function pressWallStone(x,y) {
   const stone = wallStone(x,y);
+  if (!canPressStone(doorAt(stone))) return false;
   if (stone && stone!=='obby' && stone!=='campfire' && remindGuest(stone==='wings' || stone==='torch' ? 'items' :
       stone===paintScreen.id || stone.startsWith('paint-') ? 'paint' : 'games')) return true;
   if (stone===paintScreen.id) {
@@ -638,6 +655,7 @@ function pressWallStone(x,y) {
     return true;
   }
   if (stone==='drawing') { // ✏️ (the picture stone asks the room nothing: the body that pushed it goes into the picture)
+    tapWalk = tapShot = null;
     if (!sfx.ready) void sfx.wake(); else sfx.ringMove(2);
     travel(FUNGUS_ROOM);
     return true;
@@ -2616,8 +2634,9 @@ function watchAsGuest() {
   guestMode = 'orbit';
   eyeZoom = 1;
 }
+const guestNeedsHandle = () => selfMember?.trial && !selfMember.handle;
 function remindGuest(reason) {
-  if (!selfMember?.trial || selfMember.handle) return false;
+  if (!guestNeedsHandle()) return false;
   if (!document.hidden) handleCue.remind(reason, performance.now());
   return true;
 }
@@ -2730,7 +2749,9 @@ const wristFrames = new Map();
 // Short notices for finished or failed builds, newest last.
 let notices = [];
 let camFollow = false, camMovedAt = 0, camLostAt = 0; // 🎥 this page is a camera gone to the trail; when it last changed rooms; when the body it kept to left the bowl
-let fromJungle = false, jungleDoorNotice = 0; // 🚪 back from the jungle and owed a way out of the wall; the count on the open door
+let fromJungle = false, jungleDoorNotice = ''; // 🚪 back from the jungle and owed a way out of the wall; the count on the open door
+const jungleSecondsLeft = () => doorOpen(snapshot?.jungleDoor, snapshot?.tick)
+  ? Math.ceil((snapshot.jungleDoor - snapshot.tick) / HZ) : 0;
 let missionNoticeUntil = 0; // 🎯 a mission's last word stays up this long (jungle.mjs)
 // 🗺️ A real place is a room of its own (2026-11-30, @jeffrey: "a separate rax map from 'origin'"): its land, streets and buildings from open data (real-place.mjs, bin/osm-place.mjs), at ./places/<room>.json with its pictures in ./places/<room>/. Which rooms are places is said once by ./places/index.json (["name", …]); where there is none, no room is.
 let realPlace = null, realPlaceRoom = null, placeNames = null;
@@ -6102,6 +6123,8 @@ function tapWalkStep(now, elapsed, stick) {
     } else if (far < 1.6) { bikeQueued = true; return (tapWalk = null); }
   }
   if (!player || down || stick || now > tapWalk.until || far < (tapWalk.grab ? 0.15 : 0.35) || (tapWalk.grab && !tapWalk.board && !goalGun())) return (tapWalk = null);
+  // Count a cold start from the first frame that can actually move the body.
+  tapWalk.stuckAt ??= now;
   if (Math.hypot(player.x - tapWalk.last.x, player.z - tapWalk.last.z) > 0.25) { tapWalk.last = { x: player.x, z: player.z }; tapWalk.stuckAt = now; }
   else if (now - tapWalk.stuckAt > 1000) return (tapWalk = null);
   if (!touch.look && !lockOn && now >= manualLookUntil && far > 1) {
@@ -9001,8 +9024,8 @@ function step(now, xr) {
 
   if (gamepad.zoomClick || (!gamepad.zoomHeld && !gamepad.zoomRelease)) boomSticked = false;
   // Capture the control's meaning before it acts (B may warp and X may leave a screen this frame).
-  const stone = wallStone();
-  wakeStone(stone);
+  const stone = wallStone(), door = doorAt(stone);
+  wakeStone(canPressStone(door) ? stone : null);
   const fencing = heldKind()==='saber';
   const launcher = rocketFight();
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
@@ -9012,6 +9035,7 @@ function step(now, xr) {
       paintWall.offer(player,view.aimForward(),stone),
     soccer: stone === 'soccer', obby: stone === 'wings' || stone === 'torch' ? stone : stone === 'campfire' ? 'fire' : stone === 'obby',
     flyingHeads: stone === 'flying-heads',
+    door,
     saber: stone === 'saber' ? snapshot.duel?.holders.some(id=>id!=null) ? 'join' : 'take' :
       fencing ? snapshot.duel.startedAt == null ? 'wait' : 'fight' : null,
     rocketFight: stone === 'rocket' ? snapshot.duel?.holders.some(id=>id!=null) ? 'join' : 'take' :
@@ -10940,8 +10964,9 @@ function step(now, xr) {
     visitRack = false;
     if (stoneEnabled(liveBowl()?.bowlScheme,rack) && player.raxball == null && !holding() && !player.bike && !dock) {
       agentSurface.api.look(stoneTarget(rack));
-      if (!atRack(player,stoneSites[rack])) tapWalk = {...stoneApproach(seat,rack), y:0,
-        until:now+15000, last:{x:player.x,z:player.z}, stuckAt:now, rack};
+      const near = doorReach[rack]?.(player) ?? atRack(player,stoneSites[rack]);
+      if (!near) tapWalk = {...stoneApproach(seat,rack), y:0,
+        until:now+15000, last:{x:player.x,z:player.z}, rack};
     }
   }
   if (!hideBank && sheetOpen && !document.hidden && !down) {
@@ -11007,12 +11032,11 @@ function step(now, xr) {
   partChat.tick(connected ? partition(room)?.chat : null); // 💬
   // 🌴 A body that walks into the wall of the bowl while its stones stand apart is in the jungle. One that walks back through the arch there, or goes down the hole behind the ruin once the idol has fallen, comes out of the wall again (jungle-door.mjs).
   if (connected && seat >= 0 && player?.alive && !held && !query.has('film')) {
-    const open = atPool() && doorOpen(snapshot?.jungleDoor, snapshot.tick);
-    // The count, while the stones stand apart.
-    const left = open && !fromJungle ? Math.ceil((snapshot.jungleDoor - snapshot.tick) / HZ) : 0;
-    if (left !== jungleDoorNotice) {
-      if (left) notice = 'THE WALL IS OPEN — ' + left; else if (notice.startsWith('THE WALL IS OPEN')) notice = '';
-      jungleDoorNotice = left;
+    const open = atPool() && !guestNeedsHandle() ? jungleSecondsLeft() : 0;
+    const entry = open && !fromJungle ? jungleEntry(open, player.swimming) : '';
+    if (entry !== jungleDoorNotice) {
+      if (entry || notice === jungleDoorNotice) notice = entry;
+      jungleDoorNotice = entry;
     }
     if (open && !fromJungle && inWallDoor(player)) travel(JUNGLE_ROOM);
     else if (room === JUNGLE_ROOM && (inDoor(JUNGLE_DOOR, player) || snapshot?.mission?.done && inHole(player))) { fromJungle = true; travel(HOME_ROOM); }
@@ -11276,7 +11300,7 @@ function step(now, xr) {
     watchOnly,
     spectator: seat < 0 && !watchOnly && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz, seat: followedSeat },
-    trial: selfMember?.trial && !selfMember.handle && seat>=0 && player?.alive && !player.midlife &&
+    trial: guestNeedsHandle() && seat>=0 && player?.alive && !player.midlife &&
       sheetOpen && !down && !inHeadset && !plan.replaying && !radial.open && !typing() &&
       !gibShop.open && !deckOut() && !wristControls() && !signal.shown && !archived
       ? handleCue.read(now, !!dock) : null,

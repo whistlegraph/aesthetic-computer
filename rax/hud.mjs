@@ -367,14 +367,27 @@ export function obbyHint(input,action,song) {
   return 'Tap to raise '+title;
 }
 
+const stoneControl = input => input === 'pad' ? '[RT]' : input === 'keys' ? 'Click or {F}' : 'Tap';
+
 export function headsHint(input) {
-  const use = input === 'pad' ? '[RT]' : input === 'keys' ? 'Click or {F}' : 'Tap';
-  return use + ' to start Flying Heads';
+  return stoneControl(input) + ' to start Flying Heads';
+}
+
+export const jungleEntry = (seconds, swimming) => (swimming ? 'Swim' : 'Walk') + ' into the Jungle (' + seconds + 's)';
+
+export function doorHint(input, door) {
+  switch (door?.action) {
+    case 'open': return stoneControl(input) + ' to open the Jungle door';
+    case 'walk': return jungleEntry(door.seconds, door.swimming);
+    case 'enter': return stoneControl(input) + " to enter Fungushead's room";
+    case 'drop': return "Fungushead's room - " + (input === 'pad' ? '[X] drop item' : input === 'keys' ? '{X} drop item' : 'Tap Drop');
+    case 'handle': return 'Get a handle to enter ' + (door.stone === 'jungle' ? 'the Jungle' : "Fungushead's room");
+    default: return null;
+  }
 }
 
 export function flowerHint(input, action) {
-  const use = input === 'pad' ? '[RT]' : input === 'keys' ? 'Click or {F}' : 'Tap';
-  return use + (action === 'join' ? ' to join fight' : ' for a random flower');
+  return stoneControl(input) + (action === 'join' ? ' to join fight' : ' for a random flower');
 }
 
 export function serveHint(input) {
@@ -384,7 +397,7 @@ export function serveHint(input) {
 }
 
 export function saberHint(input,action,rockets=false) {
-  const use = input==='pad' ? '[RT]' : input==='keys' ? 'Click or {F}' : 'Tap';
+  const use = stoneControl(input);
   if (rockets) {
     if (action==='take') return use+' for Rocket Fight';
     if (action==='join') return use+' to join Rocket Fight';
@@ -443,8 +456,12 @@ function controlAction(key, c) {
     if ((key==='f' || key==='RT' || key==='o' || key==='/') && (c.saber==='take' || c.saber==='join'))
       return c.saber==='join' ? 'duel' : 'take saber';
   }
-  if ((c.soccer || c.obby || c.flower || c.flyingHeads) && !c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT'))
-    return c.flyingHeads ? 'spin' : typeof c.flower === 'number' ? 'fight' : c.flower || (c.obby==='wings' ? 'take' : c.obby ? 'raise' : 'serve');
+  if (!c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT')) {
+    if (c.door?.action === 'open' || c.door?.action === 'enter') return c.door.action;
+    if (c.door?.action === 'handle') return 'get a handle';
+    if (c.soccer || c.obby || c.flower || c.flyingHeads)
+      return c.flyingHeads ? 'spin' : typeof c.flower === 'number' ? 'fight' : c.flower || (c.obby==='wings' ? 'take' : c.obby ? 'raise' : 'serve');
+  }
   if (c.swimming && !c.docked) {
     if (['LS','w','a','s','d'].includes(key)) return 'swim';
     if (['shift','ctrl','c'].includes(key) || (key === 'B' && !c.locked)) return 'dive';
@@ -511,7 +528,7 @@ function controlAction(key, c) {
 }
 
 export function heldControlHints(memory, now, input, controls, context) {
-  const scope = context && !context.disabled && `${input}:${context.drone ? 'drone' : context.board || (context.bike ? 'bike' : context.boat ? 'boat' : context.rope ? 'rope' : context.crown ? 'crown' : 'body')}:${context.layout || ''}:${context.wrist !== false}:${!!context.swimming}:${!!context.soccer}:${context.obby || ''}:${context.flower || ''}:${!!context.flyingHeads}`;
+  const scope = context && !context.disabled && `${input}:${context.drone ? 'drone' : context.board || (context.bike ? 'bike' : context.boat ? 'boat' : context.rope ? 'rope' : context.crown ? 'crown' : 'body')}:${context.layout || ''}:${context.wrist !== false}:${!!context.swimming}:${!!context.soccer}:${context.obby || ''}:${context.flower || ''}:${!!context.flyingHeads}:${context.door?.action || ''}`;
   if (memory.scope !== scope) { memory.scope = scope; memory.controls = new Map(); }
   if (!scope) return [];
   const keys = new Set(input === 'keys' ? controls.map(code => KEY_CONTROLS[code]).filter(Boolean) : controls);

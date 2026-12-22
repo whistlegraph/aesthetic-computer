@@ -10,10 +10,12 @@
 //
 // The stone is a bank stone like the others (bank-stone.mjs). Nothing parts
 // and no room keeps a state for it: the push is the page's own travel.
-import { bankButton, atButton } from './bank-stone.mjs';
+import { bankButton, atButton, atDoorStone } from './bank-stone.mjs';
 
 export const DRAWING_STONE = bankButton(0.4);
-export const atDrawingStone = (p) => atButton(p, DRAWING_STONE);
+// Keep the normal ground check up to the rim. A swimmer can reach down
+// to the picture from the surface, just like the palm.
+export const atDrawingStone = p => p?.swimming ? atDoorStone(p, DRAWING_STONE) : atButton(p, DRAWING_STONE);
 
 // The picture, twelve squares by twelve: two trumpets, the head with its two
 // ringed eyes and its teeth, the crate it lies on, and the pole beside it.

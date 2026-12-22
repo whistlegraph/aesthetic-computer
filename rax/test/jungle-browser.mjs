@@ -40,22 +40,27 @@ try {
   // Stand the body somewhere, as the server has it, and let the page hear of it.
   const stand = async (room, at) => { Object.assign(body(room), { vx: 0, vz: 0, pitch: 0, ...at }); await delay(700); };
 
-  await page.goto(base + (gl ? '/?gl=1&fovea=0' : '/'));
+  await page.goto(base + '/~jungle-door?debug' + (gl ? '&gl=1&fovea=0' : ''));
   if (gl) await page.waitForFunction(() => document.querySelector('#game').raxStats?.backend==='webgl2');
   await until('a body in the pool', () => !!body(STAGE));
+  await page.evaluate(() => document.querySelector('#game').setAttribute('data-inspect-hud', ''));
+  const palmHint = () => page.evaluate(() => document.querySelector('#game').raxStats?.hudRegions?.some(r => r.id === 'jungle-hint'));
   await until('down out of the sky, on the court or in the water', () => { const b = body(STAGE); return !b.skyEntry && (b.onGround || b.swimming); }, 30000);
   const look = (yaw) => page.evaluate((yaw) => window.rax.look({ yaw, pitch: 0 }), yaw);
   const walk = (x, z) => page.evaluate((to) => { window.rax.walkTo(to); }, { x, z });
   const out = popOut(), pool = { get jungleDoor() { return app.rooms.get(STAGE).match.jungleDoor; }, get tick() { return app.rooms.get(STAGE).match.tick; } }; // (the room is made again when a body comes back to it)
   const toStone = Math.atan2(JUNGLE_STONE.x, JUNGLE_STONE.z) * 180 / Math.PI;
   const before = async () => { await stand(STAGE, { x: out.x, z: out.z }); await look(toStone); await delay(400); };
-  await before();
+  await until('the palm offers to open the door', palmHint, 18000);
+  await page.waitForFunction(() => !raxDebug().walkingToPoint);
   await snap('stone');
   // Walked into shut, the wall is a wall.
   assert.ok(!doorOpen(pool.jungleDoor, pool.tick));
   await page.keyboard.press('KeyF');
   await until('the stones part', () => doorOpen(pool.jungleDoor, pool.tick));
+  await page.waitForFunction(() => /^(Walk|Swim) into the Jungle \([1-8]s\)/.test(rax.state().notice));
   await delay(900);
+  assert.ok(await palmHint(), 'the walk-in countdown stays by the open door');
   await snap('open');
   await page.keyboard.down('KeyW'); // (on its own feet, or swimming, into the wall)
   // (The pool fills and drains, and its water carries a swimmer: set the body before the door again, and push again if it has shut, until it is through.)
@@ -76,6 +81,7 @@ try {
   await look(0);
   await delay(400);
   await snap('arrived');
+  assert.equal(await palmHint(), false, 'the bank prompt stays in Origin');
   await stand(JUNGLE_ROOM, { x: JUNGLE_GUNS[1].x, z: JUNGLE_GUNS[1].z, yaw: 0 });
   await until('a gun in hand', () => match.held(body(JUNGLE_ROOM).seat) != null);
   await delay(6000);

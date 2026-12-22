@@ -61,6 +61,12 @@ The marks return when the game ends. A ball left for a minute
 without a kick returns to its hatch. A minute without a draw, swing, parry or shot
 returns the dueling weapons to the bank.
 
+Two other stones lead out of Origin. With a handle, enter `rax jungle-door`
+to approach the palm or `rax fungushead-door` to approach the picture.
+Click, tap, press F or squeeze RT. The palm opens a passage for eight
+seconds. The picture takes you straight into [Fungushead’s room](http://127.0.0.1:8787/~fungushead)
+if your hands are empty. Walk through the paper door behind you to return.
+
 **Competitive play.** Every bowl game starts in Origin. Enter `rax` or go
 straight to a stone. Old `rax competitive` addresses enter this same room.
 When exactly two different signed-in accounts with handles are seated and

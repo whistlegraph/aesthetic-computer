@@ -122,7 +122,8 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Raise OBBY at the butterfly stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Start or join Freaky Flowers at the south stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Start Flying Heads at the northeast head stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
-| Open the jungle door at the west-northwest palm stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
+| Open the Jungle door at the west-northwest palm stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
+| Enter Fungushead's room at the north picture stone with empty hands | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Switch body and drone | Hold Y for 0.7 s and release | Q or hold Y | — | — |
 | Take control while “Just watching” | Hold Y until the hint says Release, then let go | Q | Tap Play here | Tap Play here |
 | Focus as a drone | Aim + X | Aim + F | Aim + focus | Aim + focus |
@@ -212,6 +213,11 @@ The blue pointer marks your row. The mint strip follows the last kick and turns 
 Land on another player to bop them. Each bop bounces you high enough to chain another. Steer away to land.
 The board shows the chain beside your bops. Goals come first and bops break ties.
 Both totals carry across serves until you leave. Return to the stone to check the standings and serve again.
+
+With a handle, enter `rax jungle-door` or `rax fungushead-door` to approach a door.
+Face its stone and press **F** or **RT**, click or tap. Walk or swim through the palm
+door within eight seconds. The picture takes you straight into Fungushead’s room.
+Drop a held item with **X** or tap **Drop** first.
 
 Enter `rax raxette` or walk to the crossed sabers on the east wall in Origin, south of the radio.
 Walk or swim up empty-handed. Click, tap or press **F** or **RT** to take one saber.
@@ -542,7 +548,7 @@ also opens the menu. The in-game build prompt stays on G.
 | Input | Edge | Body on foot |
 | --- | --- | --- |
 | W A S D | hold | Move at the full pace. |
-| F, O or / | press | Serve RAX BALL at the west stone, take a Rox at the southwest stone, draw a saber south of the radio or start Flying Heads at the northeast stone. In chat, these keys type text. |
+| F, O or / | press | Serve RAX BALL at the west stone, take a Rox at the southwest stone, draw a saber south of the radio or start Flying Heads at the northeast stone. The palm opens the Jungle door for eight seconds. The picture takes you into Fungushead’s room with empty hands. In chat, these keys type text. |
 | M or tap the mic beside the portrait | press | As @jeffrey, toggle the microphone for private live captions. It starts off. |
 | Either Shift | hold | Duck on foot. Release to stand. |
 | Mouse | analog | Turn the eye. The pointer must be locked. |

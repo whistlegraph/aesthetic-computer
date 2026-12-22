@@ -18,7 +18,7 @@ const { DRAWN_ENEMIES, DRAWN_MISSION } = await import('../enemies.mjs');
 const { FUNGUS_ROOM, FUNGUS_WORDS, FUNGUS, FUNGUS_GUNS, FUNGUS_ARRIVALS, FUNGUS_DOOR, CRATE, fungusSpawn, fungusBoxes, inFungusDoor, paintFungusRoom } = await import('../fungus-room.mjs');
 const { DRAWING_STONE, DRAWING_PICTURE, DRAWING_INKS, atDrawingStone } = await import('../fungus-stone.mjs');
 const { FLOWER_BUTTON, HEADS_BUTTON } = await import('../bank-stone.mjs');
-const { JUNGLE_STONE } = await import('../jungle-door.mjs');
+const { JUNGLE_STONE, atJungleStone } = await import('../jungle-door.mjs');
 const { OBBY_BUTTON } = await import('../obby.mjs');
 const { RACK, ROCKET_BUTTON } = await import('../raxette.mjs');
 const { SERVE } = await import('../bowl-soccer.mjs');
@@ -59,11 +59,24 @@ test('the picture stone is in the north bank, clear of the other stones, and is 
     assert.ok(Math.hypot(other.x - DRAWING_STONE.x, other.z - DRAWING_STONE.z) > 2 * DRAWING_STONE.spacing, 'two stones apart from every other');
   const stood = (x, z) => { const p = { alive: true, x, z, y: 0 }; p.y = bowlHeight(x, z, STAGE_HALF) + eyeHeightOf(p); return p; };
   assert.equal(atDrawingStone(stood(DRAWING_STONE.x * 0.85, DRAWING_STONE.z * 0.85)), true, 'on the court before it');
+  const rim = stood(STAGE_HALF * Math.sin(DRAWING_STONE.bearing), STAGE_HALF * Math.cos(DRAWING_STONE.bearing));
+  assert.ok(atDrawingStone(rim), 'standing above the picture on the rim');
+  assert.equal(atDrawingStone({ ...stood(DRAWING_STONE.x * .8, DRAWING_STONE.z * .8), y:4.1 }), false, 'jumping above dry ground');
   assert.equal(atDrawingStone(stood(0, 0)), false, 'not from the middle of the bowl');
   assert.equal(atDrawingStone({ ...stood(DRAWING_STONE.x * 0.85, DRAWING_STONE.z * 0.85), alive: false }), false);
   // Its picture is a square of squares, every one in an ink it knows.
   assert.equal(DRAWING_PICTURE.length, 12);
   for (const row of DRAWING_PICTURE) { assert.equal(row.length, 12); for (const ch of row) assert.ok(ch === '.' || DRAWING_INKS[ch] != null, ch); }
+});
+
+test('both mission doors stay in reach while swimming above the bank', () => {
+  for (const [stone, near] of [[DRAWING_STONE, atDrawingStone], [JUNGLE_STONE, atJungleStone]]) {
+    const p = { alive: true, swimming: true, x: stone.x * .8, z: stone.z * .8, y: 4.1 };
+    assert.ok(p.y - eyeHeightOf(p) - bowlHeight(p.x, p.z, STAGE_HALF) > 2);
+    assert.ok(near(p));
+    for (const away of [{ x: 0, z: 0 }, { y: 8 }, { y: 0 }, { alive: false }, { skyEntry: true }, { frozen: true }, { seaTicks: 1 }])
+      assert.equal(near({ ...p, ...away }), false, JSON.stringify(away));
+  }
 });
 
 test('the paper door is in the south wall behind the arrivals: no seat is in it, and a body that walks south into it is', () => {
