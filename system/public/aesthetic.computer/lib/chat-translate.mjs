@@ -1,12 +1,11 @@
 // chat-translate, 2026.12.21
-// Chat in the reader's language, one tap from the original.
+// Chat as written, one tap from a translation.
 //
 // The messages on screen are sent by id to /api/chat-translate, which answers
 // with each one's language and, when that is not the reader's, a translation
 // (kept on the server, so a message is translated once per language). A
-// foreign message gets a chip naming the language a tap will show. A room can
-// pass `auto` source languages — laklok passes ["da"] — whose messages show
-// translated from the start; the chip flips any message either way.
+// foreign message gets a chip naming the language a tap will show. Only
+// languages a room explicitly lists in `auto` start out translated.
 
 // Must match LANGS in system/backend/chat-translate.mjs.
 const LANGS = ["en", "da", "sv", "nb", "de", "fr", "es", "it", "pt", "nl", "pl", "fi", "is", "uk", "ja", "ko", "zh"];
@@ -25,8 +24,7 @@ const wordy = (text) => /\p{L}{2}/u.test(text || "");
 const askable = (m) => ID.test(m?.id || "") && !m.deleted && m.from !== "log" && m.from !== "aa" && wordy(m.text);
 
 export function createTranslator({ to = readerLang(), auto = [], fetch = globalThis.fetch, onChange, now = Date.now } = {}) {
-  const known = new Map(); // id → { source, lang, text } — `text` "" when not foreign
-  const flipped = new Set(); // ids the reader tapped away from the room's default
+  const known = new Map(); // id → { source, lang, text, translated } for this edit
   const asked = new Map(); // `${id}\u0001${text}` → when; an edit is a new key
   let busy = false;
   let lookedAt = -Infinity;
@@ -35,10 +33,6 @@ export function createTranslator({ to = readerLang(), auto = [], fetch = globalT
   const entry = (m) => {
     const k = known.get(m.id);
     return k && k.source === m.text ? k : null;
-  };
-  const shows = (m) => {
-    const k = entry(m);
-    return !!k?.text && auto.includes(k.lang) !== flipped.has(m.id);
   };
 
   async function ask(batch) {
@@ -52,7 +46,7 @@ export function createTranslator({ to = readerLang(), auto = [], fetch = globalT
       for (const m of batch) {
         const r = messages[m.id];
         if (!r) continue; // asked again after RETRY_MS
-        known.set(m.id, { source: m.text, lang: r.lang, text: r.text || "" });
+        known.set(m.id, { source: m.text, lang: r.lang, text: r.text || "", translated: !!r.text && auto.includes(r.lang) });
         if (r.text) changed = true;
       }
       if (changed) onChange?.();
@@ -66,18 +60,21 @@ export function createTranslator({ to = readerLang(), auto = [], fetch = globalT
   return {
     to,
     // The words to draw for a message.
-    text: (m) => (shows(m) ? entry(m).text : m.text),
+    text(m) {
+      const k = entry(m);
+      return k?.translated ? k.text : m.text;
+    },
     // `{ label, translated }`, or null when there is nothing to flip. The label
     // is the language a tap would show.
     chip(m) {
       const k = entry(m);
       if (!k?.text) return null;
-      const translated = shows(m);
-      return { label: (translated ? k.lang : to).toUpperCase(), translated };
+      return { label: (k.translated ? k.lang : to).toUpperCase(), translated: k.translated };
     },
     flip(m) {
-      if (flipped.has(m.id)) flipped.delete(m.id);
-      else flipped.add(m.id);
+      const k = entry(m);
+      if (!k?.text) return;
+      k.translated = !k.translated;
       onChange?.();
     },
     // Called every frame with the room's messages and which are on screen;
@@ -93,7 +90,7 @@ export function createTranslator({ to = readerLang(), auto = [], fetch = globalT
         const key = `${m.id}\u0001${m.text}`;
         if (t - (asked.get(key) ?? -Infinity) < RETRY_MS) continue;
         asked.set(key, t);
-        batch.push(m);
+        batch.push({ id: m.id, text: m.text }); // An edit can arrive while the request is in flight.
       }
       if (batch.length) ask(batch);
     },

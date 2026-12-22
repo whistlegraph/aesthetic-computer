@@ -166,7 +166,48 @@ test("readerLang folds a browser tag into a served language", () => {
   assert.equal(readerLang(undefined), "en");
 });
 
-test("the translator batches, auto-shows Danish, flips, and forgets an edit", async () => {
+test("Danish stays as written until tapped, including after an edit", async () => {
+  const line = { id: "0123456789abcdef01234567", from: "@a", text: "god morgen" };
+  let time = 0;
+  let translation = "good morning";
+  const t = createTranslator({
+    to: "en",
+    now: () => time,
+    fetch: async () => {
+      const messages = { [line.id]: { lang: "da", text: translation } };
+      return { ok: true, json: async () => ({ messages }) };
+    },
+  });
+
+  t.want([line]);
+  await new Promise(setImmediate);
+  assert.equal(t.text(line), "god morgen");
+  assert.deepEqual(t.chip(line), { label: "EN", translated: false });
+  t.flip(line);
+  assert.equal(t.text(line), "good morning");
+  assert.deepEqual(t.chip(line), { label: "DA", translated: true });
+  assert.equal(line.text, "god morgen");
+  t.flip(line);
+  assert.equal(t.text(line), "god morgen");
+
+  t.flip(line);
+  line.text = "god aften";
+  translation = "good evening";
+  time += 1000;
+  t.want([line]);
+  line.text = "god nat"; // Edited again while the reply is in flight.
+  await new Promise(setImmediate);
+  assert.equal(t.chip(line), null);
+  translation = "good night";
+  time += 1000;
+  t.want([line]);
+  await new Promise(setImmediate);
+  assert.equal(t.text(line), "god nat");
+  t.flip(line);
+  assert.equal(t.text(line), "good night");
+});
+
+test("the translator batches, honors an explicit auto list, flips, and forgets an edit", async () => {
   const id = (n) => n.toString(16).padStart(24, "0");
   const messages = [
     { id: id(1), from: "@a", text: "god morgen" },
