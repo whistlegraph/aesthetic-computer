@@ -16,6 +16,7 @@ const { WALK, walkTop } = await import('../bowl-walk.mjs');
 const dry = WASH_END-WASH_AT;
 const { BOWL_COURT } = await import('../skate-bowl.mjs');
 const { reconcile } = await import('../net.mjs');
+const { seatWatch } = await import('../trick-calls.mjs');
 const { flagstones, holed } = await import('../flagstones.mjs');
 if (runner !== undefined) process.env.NODE_TEST_CONTEXT = runner;
 
@@ -197,6 +198,34 @@ test('the bowl counts each clean rebound once, keeps it through flight and clear
   assert.equal(w.p.trampolineBeat.streak, 1);
   w.p.x = mat.half + mat.ring + .5;
   assert.equal(w.step().trampolineBeat, undefined);
+});
+
+test('a mat rising between input batches cannot erase a takeoff or restart the count', () => {
+  // Release on the last command of a packet, first on jump one, then on jump two.
+  for (const rest of [5, 4]) {
+    const m = new Match();
+    m.now = () => Date.UTC(2026, 11, 13, 0, 1, 30);
+    m.half = H;
+    m.setStageScheme('practice');
+    m.setWalls(roof);
+    const seat = m.join(), watch = seatWatch(), calls = [];
+    m.seats[seat].player = body(0, 0);
+    m.phase = 'playing';
+    let seq = 0;
+    for (let tick = 1; tick <= 6 * HZ && calls.length < 3; tick++) {
+      if (tick % 4 === 1) {
+        const batch = [];
+        while (seq < tick) {
+          seq++;
+          batch.push({ seq, yaw: 0, pitch: 0, fwd: 0, right: 0, buttons: seq > rest && seq <= rest + 20 ? 1 : 0 });
+        }
+        m.input(seat, batch);
+      }
+      m.step();
+      calls.push(...watch(m.seats[seat].player));
+    }
+    assert.deepEqual(calls, [1, 2, 3].map(count => ({ kind: 'count', game: 'bounce', count })));
+  }
 });
 
 test('one tap starts a strong run through the inner half of the mat but the rail absorbs it', () => {

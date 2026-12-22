@@ -238,7 +238,9 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTic
       next.onGround = false;
       return;
     }
-    if (feet < top - 0.08 || next.onGround || !last) return;
+    // The cloth can spring above the old foot position while the server
+    // waits for more input. A rider already launched is still in flight.
+    if (!last || next.onGround || (last.phase !== 'rise' && feet < top - 0.08)) return;
     const rising = next.vy > 0,
       launch = last.launch || 1;
     next.trampolineBeat = {

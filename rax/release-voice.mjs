@@ -108,11 +108,16 @@ async function recording(build, text, signal) {
   return { audio, words: clip.starts.map(s => ({ s })) };
 }
 
-export async function voiceBuffer(clip, signal, { melody, fallback, onDecoded } = {}) {
+export async function voiceBuffer(clip, signal, { melody, fallback, onDecoded, spoken = false } = {}) {
   const bytes = clip.mp3 ? Uint8Array.from(atob(clip.mp3), c => c.charCodeAt(0)).buffer
     : await (await fetch(clip.audio, { signal })).arrayBuffer();
   const context = new OfflineAudioContext(1, 1, rate);
   const audio = await context.decodeAudioData(bytes);
+  if (spoken) {
+    const take = level(audio);
+    onDecoded?.(take);
+    return take;
+  }
   const pcm = audio.getChannelData(0);
   // Commit a game call as one take. A failed worker on the second word
   // must not put the fallback harmony over an already sung first word.

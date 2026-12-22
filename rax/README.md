@@ -220,11 +220,13 @@ Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. Aes
 
 **Self bop.** Flip into a wall, floor or ceiling to bounce away. Each surface plays a different note and Prutti calls “Self bop!” A player with a handle earns one bop per turn. Self bops leave head combos and Raxball scores alone.
 
-**Trick calls.** The same announcer calls tricks anywhere in Rax. On the trampoline he counts each clean rebound from one. In the air he counts linked flips from the second, then names the landing: “Triple backflip!” He also names a slide, wall run, dash, spin or board flip, at most once every eight seconds for the same move.
+**Trick calls.** Prutti sings the number on the trampoline as it appears, including partial and rim bounces. If there’s time before landing, he explains one equation beside it in his speaking voice. At four you might hear “Two squared means two times two.” Only the jumper hears the math.
+
+In the air he counts linked flips from the second, then names the landing with a call like “Triple backflip!” He also names a slide, wall run, dash, spin or board flip, at most once every eight seconds for the same move.
 
 AesthetiVox sings each count one step higher on A major pentatonic. His delivery gets louder and more excited at three, five and eight. In the Bowl, trampoline calls come from the rim. Switch **Tramp voice** on the Pool Radio or press **K** by the mat. The setting stays on this device and leaves the station and other trick calls alone.
 
-When a run of two or more bounces ends, he says the total. Rax saves a signed-in player’s longest run of bounces and longest run of flips, and ranks them. A few small lines above the sight show the run, your place and the three longest runs for four seconds. He calls “New best!” when you beat your own run and “New record!” when you beat everyone’s. Guests hear the calls but get no rank.
+Rax ranks consecutive clean bounces and linked flips from two onward. A partial bounce ends the clean streak while the number on the mat keeps climbing. When the whole run was clean, Prutti says the total as you leave the mat. The result shows your run, your place and the three longest runs for four seconds. He calls “New best!” when you beat your own run and “New record!” when you beat everyone’s. Guests hear the calls but get no rank.
 
 In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Swim into the striped board to ride it. Press B to step off.
 
@@ -1917,7 +1919,7 @@ Origin is a skate bowl afloat: the bowl is its own raft, a round tub in the sea.
 
 Each player enters the bowl with a Pocket POVkite and adds one skateboard that anyone can ride. The glass, the headphones, the SMG and the wings are switched off (`glass.mjs` `GLASS_STANDS`, `bowl-walk.mjs` `PAD_ITEMS`). The southwest stone lends the Rox.
 
-When the pool timer reaches zero, its face slides open and water spirals into slots around the trampoline. Each clean rebound adds one to your combo. A partial bounce or leaving the mat clears it. Skateboards roll straight across.
+When the pool timer reaches zero, its face slides open and water spirals into slots around the trampoline. Each rebound adds one to your combo. Resting or leaving the mat clears it. Skateboards roll straight across.
 
 Five seconds into the drain the cloth pulls back for eleven seconds. Drop through on foot to swim with the turtle under the deck. Look down or up as you swim forward to dive or rise. Tap Jump under the circle of light to spring out. You can stay after the trampoline returns. The next wave lifts you back to the court when the timer closes.
 

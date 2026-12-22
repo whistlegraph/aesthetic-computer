@@ -167,7 +167,7 @@ import { emoteArm, emoteWeight, mouthPose, speechMouth } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
 import { outfitFor, bodyPattern, wearOutfit, swingHem, fitHem, drapeHem } from './clothing.mjs';
 import { movementHints, touchTricks, trickHints, trickResult, trickEndLines, trampolineCombo, backflipPose, firstPersonFlip, turnView, unbankSight } from './trick-hud.mjs';
-import { flipsDone, TRICK_GAMES } from './trick-calls.mjs';
+import { bounceCount, flipsDone, TRICK_GAMES } from './trick-calls.mjs';
 import { bounceCounter } from './trampoline-combo.mjs';
 import { fallDepth } from './sfx.mjs';
 import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, obbyHint, flowerHint, headsHint, doorHint, saberHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows, scrollbackLayout } from './hud.mjs';
@@ -4557,7 +4557,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     scheme = null, // 🎮 the room's scheme (schemes.mjs): its ledges, legend and what it hides
     bops = [], // bops landed, by seat
     combos = [], // 🔗 a chain in the air, by seat: [how many, worth] or 0
-    matSpeaker = null,
+    matSpeaker = null, onBounceMath = null,
     trickEnd = null, // 🏅 your run of bounces or flips that just ended: { game, count, rank, best, record, top } (trick-calls.mjs)
     debug = false, // 🔲 a game's hitboxes and numbers
     airBoxes = null,
@@ -12062,7 +12062,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           y += 12 * u;
         };
         if (combo && ship && stageScheme === 'practice') {
-          const bounce = me.trampolineBeat, n = bounce.rebounds;
+          const bounce = me.trampolineBeat, n = bounceCount(me);
           if (bounceInk?.n !== n || bounceInk.W !== W || bounceInk.H !== H || bounceInk.safeX !== hud.safeX)
             bounceInk = bounceCounter(n, W, H, hud.safeX);
           const mesh = model(({ rect }) => bounceInk.draw(rect, bounce, reducedMotion?.matches), undefined, filmActors ? null : bounceKeep);
@@ -12070,10 +12070,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (count) {
             y = H / 2 - count.at.y + 12 * u;
             // Keep each expression beside its answer or omit it on a crowded HUD.
-            if (!count.dx && !count.dy) bounceInk.sides.forEach((side, i) =>
-              hudOverlay(i ? 'trampoline-right' : 'trampoline-left',
+            if (!count.dx && !count.dy) bounceInk.sides.forEach((side, i) => {
+              const shown = hudOverlay(i ? 'trampoline-right' : 'trampoline-left',
                 model(({ rect }) => side.draw(rect, bounce, reducedMotion?.matches), undefined, filmActors ? null : bounceSideKeep[i]),
-                W, H, false, { fixed: true, hit: side.bounds }));
+                W, H, false, { fixed: true, hit: side.bounds });
+              if (shown) onBounceMath?.(side); // Prefer the special expression on the right when both fit.
+            });
           }
         } else if (combo) {
           const launch = me.trampolineBeat.phase === 'rise' && me.trampolineBeat.progress < .25;

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Trampoline, trampolineContact, TRAMPOLINE, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, TRAMPOLINE_TIMING } from '../trampoline.mjs';
-import { trampolineCombo } from '../trick-hud.mjs';
-import { bounceStreak } from '../trick-calls.mjs';
+import { trampolineCombo, trickEndLines } from '../trick-hud.mjs';
+import { bounceStreak, trickWatch, TRICK_GAMES } from '../trick-calls.mjs';
 
 for (const [name, mat] of [['square', TRAMPOLINE], ['tower', TOWER_TRAMPOLINE], ['bowl', BOWL_TRAMPOLINE]]) {
   test(`${name} counts center, partial and rim releases independently of clean streak`, () => {
@@ -10,10 +10,14 @@ for (const [name, mat] of [['square', TRAMPOLINE], ['tower', TOWER_TRAMPOLINE], 
     const eye = 1.6, top = mat.height + eye;
     let p = { alive: true, x: mat.x, z: mat.z, y: top, vy: 0, onGround: true };
     let tick = 0, count = 0;
+    const calls = [], placed = [], seat = { player: p };
+    const watch = trickWatch((_, game, n) => { placed.push([game, n]); });
     function step(changes = {}) {
       const next = { ...p, ...changes };
       trampolineContact(bed, p, next, { buttons: 0 }, eye, eye, 1 / 60, ++tick);
       p = next;
+      seat.player = p;
+      calls.push(...watch([seat]));
       return p.trampolineBeat;
     }
     function rebound(radius, result, streak) {
@@ -59,5 +63,11 @@ for (const [name, mat] of [['square', TRAMPOLINE], ['tower', TOWER_TRAMPOLINE], 
     rebound(.99, 'miss', 0);
     assert.equal(step({ x: mat.x + mat.half + .1 }), undefined);
     assert.equal(trampolineCombo(p), null);
+    assert.deepEqual(calls.filter(c => c.kind === 'count').map(c => c.keys[0]),
+      ['n-1', 'n-2', 'n-3', 'n-4', 'n-5', 'n-1']);
+    assert.deepEqual(placed, [['bounce', 2]], 'only consecutive clean landings place');
+    const end = calls.find(c => c.kind === 'end');
+    assert.deepEqual(end.keys, [], 'do not sing an old total over a live rebound');
+    assert.equal(trickEndLines(end, TRICK_GAMES).summary, 'x2 clean bounces');
   });
 }

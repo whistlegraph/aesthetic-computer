@@ -121,6 +121,9 @@ export function trampolineSpeaker(voice, enabled = true, listener = () => null) 
       if (enabled && at) voice.hear(call, now, source);
       return true;
     },
+    bounce(now, rider, side, rate) {
+      if (enabled && at) voice.bounce(now, rider, side, rate, source);
+    },
     frame(now) { if (enabled && at) voice.frame(now); },
   };
 }

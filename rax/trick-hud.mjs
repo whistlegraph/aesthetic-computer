@@ -1,9 +1,10 @@
 import { FOOTWORK } from './footwork.mjs';
 import { WINGS } from './wings.mjs';
+import { bounceCount } from './trick-calls.mjs';
 
 export function trampolineCombo(p) {
-  const beat = p?.trampolineBeat;
-  return p?.alive && beat?.phase !== 'ready' && beat?.rebounds > 0 ? 'x' + beat.rebounds : null;
+  const count = bounceCount(p);
+  return count > 0 ? 'x' + count : null;
 }
 
 function moveControl(input,stickless) {
@@ -118,7 +119,8 @@ export function trickEndLines(end, games, you = null) {
   const place = end.rank ? (end.record ? 'new record' : end.best ? 'new best #' + end.rank : '#' + end.rank) : '';
   const rows = (end.top || []).filter(row => typeof row?.[0] === 'string' && Number.isInteger(row[1]))
     .map(([name, count], i) => ({ text: (i + 1) + ' ' + name.slice(0, 18) + ' ' + count, own: !!you && name.toLowerCase() === you.toLowerCase() }));
-  return { summary: 'x' + end.count + ' ' + (end.count === 1 ? game.one : game.many) + (place ? '  ' + place : ''), record: !!end.record, rows };
+  const label = end.cleanOnly ? 'clean bounces' : end.count === 1 ? game.one : game.many;
+  return { summary: 'x' + end.count + ' ' + label + (place ? '  ' + place : ''), record: !!end.record, rows };
 }
 export function trickResult(state, p, seat, now) {
   const seq = Math.max(p?.bikeAward?.seq ?? -1, p?.footAward?.seq ?? -1);

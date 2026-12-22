@@ -254,6 +254,10 @@ export const bounceSpan = line => span(cells(line), true);
 // → { cols, rows, beads: [[column, row, 0 | 1 | 'ghost', order 0…1]] } or null.
 function picture(style, text, n) {
   const [a, b = 0, c] = text.match(/\d+/g).map(Number), beads = [];
+  // A difference of squares can need far more beads than its answer.
+  // Reject oversized pictures before building the grid or spreading it into Math.max.
+  const maxCols = 24, maxRows = 14;
+  if (n > maxCols * maxRows || (style === 'squares' && a > maxRows)) return null;
   const grid = (rows, cols, ink, left = 0) => {
     for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) beads.push([left + q, r, ink(r, q), r / rows]);
   };
@@ -295,7 +299,7 @@ function picture(style, text, n) {
     if (!less) for (let i = 0; i < b; i++) beads.push([i % a, a + Math.floor(i / a), 1, 1]);
   }
   const cols = 1 + Math.max(...beads.map(bead => bead[0])), rows = 1 + Math.max(...beads.map(bead => bead[1]));
-  if (!beads.length || cols > 24 || rows > 14) return null;
+  if (!beads.length || cols > maxCols || rows > maxRows) return null;
   return { cols, rows, beads };
 }
 const ghost = 0x6a5a9c;

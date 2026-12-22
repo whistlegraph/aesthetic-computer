@@ -4717,15 +4717,15 @@ function connect(adopt = null, replacing = null) {
   let ballClock = new BallClock();
   const calls = ballCalls(sfx, undefined, () => socket === ws && !replay && !deathShow && !voxLine && !updateVoice && !secondPlayer);
   // The mat has its own spatial voice. Other tricks follow their riders.
-  // hear prepares its clips synchronously, even when decoding finishes later.
-  let preparingTrick = null;
   const trickOptions = {
-    prepare: key => bounceClip(preparingTrick, key, loadCall(key), sfx),
+    prepare: (key, call) => bounceClip(call, key, loadCall(key), sfx),
     available: () => socket === ws && !replay && !deathShow && !voxLine && !updateVoice && !secondPlayer,
   };
   const tricks = trickVoice(sfx, trickOptions);
   matSpeaker?.setMat(null);
-  const speaker = trampolineSpeaker(trickVoice(sfx, trickOptions), matSpeakerEnabled, () => sfx.ear);
+  const matVoice = trickVoice(sfx, { ...trickOptions, localSeat: () => seat,
+    available: () => trickOptions.available() && sfx.audible() });
+  const speaker = trampolineSpeaker(matVoice, matSpeakerEnabled, () => sfx.ear);
   matSpeaker = speaker;
   function receiveBalls(data, fast = false, repeated = false) {
     const now = performance.now(), sim = simulationTime(now);
@@ -5792,17 +5792,12 @@ function connect(adopt = null, replacing = null) {
         }
       }
       if (event.type === 'trickcall' && !focusedBowl()) {
-        const body = event.seat;
-        preparingTrick = event;
-        try {
-          const now = performance.now();
-          if (!speaker.hear(event, now, data.players[body]))
-            tricks.hear(event, now, () => (body === seat ? player : snapshot?.players?.[body]) || null);
-        } finally {
-          preparingTrick = null;
-        }
+        const body = event.seat, now = performance.now();
+        if (!speaker.hear(event, now, data.players[body]) &&
+            !(event.kind === 'count' && speaker.enabled && player?.trampolineBeat?.rebounds))
+          tricks.hear(event, now, () => (body === seat ? player : snapshot?.players?.[body]) || null);
         // 🏅 A run of yours that ended: how many, where it placed and who leads, for a few seconds (view.mjs).
-        if (event.kind === 'end' && body === seat) trickEnd = { game: event.game, count: event.count, rank: event.rank ?? null,
+        if (event.kind === 'end' && body === seat) trickEnd = { game: event.game, count: event.count, cleanOnly: event.cleanOnly, rank: event.rank ?? null,
           best: !!event.best, record: !!event.record, top: Array.isArray(event.top) ? event.top.slice(0, 3) : [], at: performance.now() };
       }
       if (event.type === 'headpop') sfx.duckEnvironment();
@@ -11799,7 +11794,7 @@ function step(now, xr) {
       }
     }
   }
-  let pairShown = false, readPair = false;
+  let pairShown = false, readPair = false, bounceSide = null;
   const scene = {
     departures: exits,
     broadcast: broadcast.read(),
@@ -11996,6 +11991,7 @@ function step(now, xr) {
     trainingResult:(then || snapshot)?.trainingResults?.[seat],
     balloons: then ? then.balloons : renderedBalloons,
     matSpeaker: then ? null : matSpeaker,
+    onBounceMath: side => { bounceSide = side; },
     puppetKey: puppetKey(),
     trampoline: then ? then.trampoline : snapshot?.trampoline && (seat >= 0 ? predictedTrampoline || snapshot.trampoline : sampleTrampoline(history, tick)),
     nadeEffects: (then || snapshot)?.nadeEffects,
@@ -12232,6 +12228,7 @@ function step(now, xr) {
     scene.facecam = puppets.frame(members, now, followedSeat >= 0 ? followedSeat : ghostOf);
   }
   view.render(scene);
+  matSpeaker?.bounce(performance.now(), connected && !inReplay && scene.seat === seat ? scene.me : null, bounceSide, simulationRate);
   showFacecamControl(seat >= 0 && scene.facecam && view.facecamBounds());
   if (!readPair) pairVoice.clear();
   const steamControl = scene.steamMode && view.steamBounds();

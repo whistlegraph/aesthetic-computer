@@ -24,6 +24,8 @@ export function ballHarmony(key, pcm, starts, rate) {
 }
 
 export async function ballBuffer(key, data, signal, onDecoded) {
+  // Speak the explanation between sung counts in the announcer's natural voice.
+  if (key.startsWith('math-')) return voiceBuffer(data, signal, { spoken: true, onDecoded });
   const audio = await voiceBuffer(data, signal, {
     melody: melodyFor(key), onDecoded,
     fallback: (pcm, starts, rate) => ballHarmony(key, pcm, starts, rate),

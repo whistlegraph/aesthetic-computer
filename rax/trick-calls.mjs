@@ -1,14 +1,13 @@
-// 🎙️ Trick calls. The announcer counts a run of clean trampoline bounces and
+// 🎙️ Trick calls. The announcer counts each trampoline rebound and
 // the flips in one air, names a landed trick, and gets louder about it as the
 // count climbs (2026-12-19, @jeffrey: "when a user does trick can they be
 // aesthetivoxed announced … it should count them … announcer gets more
 // excited … keep those as ranked schemes / mini games once the combo ends").
 //
 // Pure: the room watches its seats with `trickWatch` (server.mjs), the
-// Pruttivox bank reads `callLine` (raxball-voice.mjs) and the page sings each
-// take on `callMelody` (ball-calls.mjs, trick-voice.mjs). Every key names a
-// line built here from a count or a trick the game awarded, so nobody can ask
-// the voice for words of their own.
+// Pruttivox bank reads `callLine` (raxball-voice.mjs) and the page sings the
+// counts on `callMelody` and speaks the math in between (ball-calls.mjs,
+// trick-voice.mjs). Only the fixed lines here can reach the voice bank.
 import { FOOTWORK } from './footwork.mjs';
 
 // The two counted games. `least` is the shortest run worth a place.
@@ -26,6 +25,54 @@ export function numberWords(n) {
   if (n < 20) return ONES[n];
   if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? ' ' + ONES[n % 10] : '');
   return ONES[Math.floor(n / 100)] + ' hundred' + (n % 100 ? ' ' + numberWords(n % 100) : '');
+}
+
+// Short spoken explanations for the notation on the mat. Only these fixed
+// keys reach the voice bank, even when a different equation fits a small HUD.
+const lessons = new Map(Object.entries({
+  sum: 'Add the parts to find the whole.',
+  times: 'Multiplication counts equal groups.',
+  minus: 'To subtract, count back.',
+  div: 'Divide into equal groups.',
+  frac: 'The bar means divide.',
+  place: 'Split the number by place value.',
+  run: 'Each step adds one more.',
+  fib: 'Fibonacci adds the last two.',
+  square: 'A square uses two equal factors.',
+  squares: 'Square both, then subtract.',
+  cube: 'Three equal factors make a cube.',
+  power: 'The exponent counts the factors.',
+  root: 'A square root undoes squaring.',
+  'cube-root': 'A cube root undoes cubing.',
+  fact: 'Factorial means multiply down to one.',
+  work: 'Multiply down to one.',
+  sigma: 'Sigma says add from bottom to top.',
+}));
+const examples = new Map();
+function example(key, expression, text) {
+  examples.set(expression, key);
+  lessons.set(key, text);
+}
+example('fact-2', '2!', 'Multiply down to one.');
+example('sigma-2', 'Σ2', 'Sigma says add one and two.');
+example('groups', '35÷5', 'Five groups of seven make thirty-five.');
+example('fib-8', '3+5', 'This time, add three and five.');
+example('stairs', '1+2+3+4', 'Each term grows by one.');
+example('square-plus', '3²+2', 'Square three, then add two.');
+example('thirds', '36/3', 'The bar means divide by three.');
+example('fib-13', '5+8', 'Five plus eight keeps the pattern.');
+example('share', '56÷4', 'Share fifty-six four ways.');
+example('double', '2⁵', 'Start at one. Double five times.');
+for (let i = 2; i <= 9; i++) {
+  const word = numberWords(i), name = word[0].toUpperCase() + word.slice(1);
+  if (i > 2) example('sigma-' + i, 'Σ' + i, 'Sigma says add one through ' + word + '.');
+  example('square-' + i, i + '²', name + ' squared means ' + word + ' times ' + word + '.');
+  example('cube-' + i, i + '³', name + ' layers of ' + word + ' by ' + word + '.');
+}
+export function lessonKey(style, expression) {
+  const line = expression.replace('=', '');
+  const key = examples.get(line) || (line.startsWith('∛') ? 'cube-root' : style);
+  return lessons.has(key) ? 'math-' + key : null;
 }
 
 // 🔥 How worked up the announcer is at a count: 0 (level) … 3 (beside himself).
@@ -78,6 +125,10 @@ export function trickKey(name) {
 // A key, read back. → { kind, count, heat, words } or null for anything this file did not write.
 function readKey(key) {
   if (typeof key !== 'string' || key.length > 48) return null;
+  if (key.startsWith('math-')) {
+    const words = lessons.get(key.slice(5));
+    return words ? { kind: 'lesson', heat: 0, words } : null;
+  }
   if (key === 'best') return { kind: 'best', count: 0, heat: 2, words: 'new best' };
   if (key === 'record') return { kind: 'record', count: 0, heat: 3, words: 'new record' };
   let m = /^n-([1-9]\d{0,2})$/.exec(key);
@@ -99,6 +150,7 @@ function readKey(key) {
 // 🗣️ What the voice is sent for a key, and how it should be said. null: not a line of the game's.
 export function callLine(key) {
   const call = readKey(key);
+  if (call?.kind === 'lesson') return { ...call, text: call.words, delivery: DELIVERY[0] };
   return call && { ...call, text: shout(call.words, call.heat), delivery: DELIVERY[call.heat] };
 }
 
@@ -111,7 +163,7 @@ const countNotes = (n, words) => Array.from({ length: words }, (_, i) => SCALE[M
 const above = note => ARPEGGIO.find(a => a > note) ?? ARPEGGIO.at(-1);
 export function callMelody(key) {
   const call = readKey(key);
-  if (!call) return null;
+  if (!call || call.kind === 'lesson') return null;
   const words = call.words.split(' ').length;
   if (call.kind === 'best') return [69, 73];
   if (call.kind === 'record') return [69, 76];
@@ -131,7 +183,12 @@ export function flipsDone(p) {
   if (!p?.alive || !isFlip(p.footTrick)) return 0;
   return (p.flipSeries?.count || 0) + Number(p.footFrames >= (p.flipTicks || FOOTWORK.backflipTicks));
 }
-export const bounceStreak = p => (p?.alive && p.trampolineBeat?.streak) || 0;
+// The HUD and voice count every release. The leaderboard keeps clean runs.
+export const bounceStreak = p => (p?.alive && p.trampolineBeat?.phase !== 'ready' && p.trampolineBeat?.streak) || 0;
+export function bounceCount(p) {
+  const beat = p?.trampolineBeat;
+  return p?.alive && beat?.phase !== 'ready' ? beat?.rebounds ?? bounceStreak(p) : 0;
+}
 
 // 👀 One seat, watched a tick at a time. → the calls that tick gave rise to:
 //   { kind: 'count', game, count }        one more bounce, or one more flip in this air
@@ -141,22 +198,29 @@ export const bounceStreak = p => (p?.alive && p.trampolineBeat?.streak) || 0;
 // flip is named when it lands, and one bounce is the start of a run.
 const NAME_REST = 8 * 60; // (ticks before the same plain trick is named again: a slide every stride is not news)
 export function seatWatch() {
-  let life, bounce = 0, flips = 0, awards = -1, named = new Map(), tick = 0;
+  let life, rebounds = 0, bounce = 0, flips = 0, awards = -1, named = new Map(), tick = 0;
   return p => {
     const calls = [];
+    function finishBounce(continuing = false) {
+      if (bounce < TRICK_GAMES.bounce.least) return;
+      // A partial landing ends a ranked streak while the visible count continues.
+      const cleanOnly = continuing || rebounds !== bounce;
+      calls.push({ kind: 'end', game: 'bounce', count: bounce, ...(cleanOnly && { cleanOnly }) });
+    }
     tick++;
     const seqs = [p?.footAward, p?.bikeAward].map(a => a?.seq ?? -1), seq = Math.max(...seqs);
     if (!p?.alive || p.life !== life) {
       // A death ends the run where it stood. A new life starts clean and never replays an old award.
-      if (bounce >= TRICK_GAMES.bounce.least) calls.push({ kind: 'end', game: 'bounce', count: bounce });
+      finishBounce();
       life = p?.alive ? p.life : undefined;
-      bounce = flips = 0;
+      rebounds = bounce = flips = 0;
       awards = seq;
       if (!p?.alive) return calls;
     }
-    const streak = bounceStreak(p);
-    if (streak > bounce) calls.push({ kind: 'count', game: 'bounce', count: streak });
-    else if (streak < bounce && bounce >= TRICK_GAMES.bounce.least) calls.push({ kind: 'end', game: 'bounce', count: bounce });
+    const count = bounceCount(p), streak = bounceStreak(p);
+    if (count > rebounds) calls.push({ kind: 'count', game: 'bounce', count });
+    if (streak < bounce) finishBounce(count > 0);
+    rebounds = count;
     bounce = streak;
 
     const turned = flipsDone(p);
@@ -195,7 +259,7 @@ export function trickWatch(place = () => null) {
         else {
           const placed = place(seat, call.game, call.count);
           // A flip's landing was just named ("triple backflip"); a bounce run is summed up here.
-          const keys = call.game === 'bounce' ? [endKey(call.game, call.count)] : [];
+          const keys = call.game === 'bounce' && !call.cleanOnly ? [endKey(call.game, call.count)] : [];
           if (placed?.best) keys.push(placed.record ? 'record' : 'best');
           out.push({ ...call, seat, keys, ...(placed && { rank: placed.rank, best: !!placed.best, record: !!placed.record }) });
         }

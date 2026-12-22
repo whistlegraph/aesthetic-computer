@@ -17,8 +17,8 @@ const clips = new URL('../voice/clips/', import.meta.url);
 const mp3 = (await readFile(new URL((await readdir(clips)).find(name => name.startsWith('1-')), clips))).toString('base64');
 const rendered = [];
 const ballVoice = raxballVoice(async text => { rendered.push(text); return { mp3, starts: text.split(' ').map((_, i) => i * .12) }; });
-const app = createRaxServer({ stateDir: dir, guests: true, listHandles: async () => ['jumper'], ballVoice,
-  verifyIdentity: async token => ({ handle: token, sub: 'test:' + token }) });
+const app = createRaxServer({ stateDir: dir, guests: true, defaultBowlMode: 'open', listHandles: async () => ['jumper'], ballVoice,
+  verifyIdentity: async token => ({ handle: token, sub: 'test:' + token }), resolveHandleColors: async () => null });
 let browser;
 try {
   await app.ready;
@@ -33,27 +33,64 @@ try {
   await page.addInitScript(() => {
     window.acTOKEN = 'jumper';
     window.RTCPeerConnection = undefined;
-    // Count the announcer's takes as they start: only a voice take is a 24 kHz buffer.
-    window.takes = 0;
-    const start = AudioBufferSourceNode.prototype.start;
-    AudioBufferSourceNode.prototype.start = function (...args) {
-      if (this.buffer?.sampleRate === 24000) window.takes++;
-      return start.apply(this, args);
-    };
   });
   await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug&grain=0&lens=0');
   await page.waitForFunction(() => window.raxDebug?.().seat >= 0 && raxDebug().player);
-  const seat = await page.evaluate(() => {
-    document.querySelector('#game').setAttribute('data-inspect-hud', '');
+  const seat = await page.evaluate(async () => {
+    const game = document.querySelector('#game');
+    game.setAttribute('data-inspect-hud', '');
+    // Match the actual audio buffer to the take the game requested. Other
+    // effects also use 24 kHz, and a prefetched number may never play.
+    const { loadCall } = await import('./ball-calls.mjs');
+    const { bounceChoir } = await import('./trampoline-clock.mjs');
+    // The rim speaker mixes a new buffer for each harmony. Compare the
+    // samples with the choir for that number, including the decoded fallback.
+    const harmonies = new WeakMap();
+    function matches(take, key, source) {
+      if (!take || !source) return false;
+      if (take === source) return true;
+      const n = key.startsWith('n-') && Number(key.slice(2));
+      if (n < 2 || take.length !== source.length || take.sampleRate !== source.sampleRate) return false;
+      if (!harmonies.has(source)) harmonies.set(source, bounceChoir(source.getChannelData(0), source.sampleRate, n));
+      const pcm = take.getChannelData(0);
+      return harmonies.get(source).every((v, i) => pcm[i] === v);
+    }
+    const clips = new Map(), request = window.fetch;
+    window.fetch = (...args) => {
+      const response = request(...args);
+      const key = String(args[0]).split('/raxball-voice/')[1];
+      if (key) response.then(() => clips.set(key, loadCall(key)));
+      return response;
+    };
+    window.takes = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      for (const [key, clip] of clips) {
+        if (matches(this.buffer, key, clip.buffer) || matches(this.buffer, key, clip.decoded)) {
+          const { trampolineBeat, hudRegions } = game.raxStats;
+          const visible = hudRegions?.some(r => r.id === 'trampoline-combo');
+          window.takes.push([key, visible ? trampolineBeat.rebounds : null]);
+        }
+      }
+      return start.apply(this, args);
+    };
     return raxDebug().seat;
   });
   const match = app.rooms.get(STAGE).match;
   match.lastWash = null;
   match.now = () => Date.UTC(2026, 11, 13, 0, 1, 30);
   const rider = () => match.seats[seat].player;
-  // Every call the room makes, as its screens are told it.
+  // Hold each count until the next takeoff. The local number must still
+  // sound on time, exactly once. Deliver the official result normally.
   const called = [], emit = match.emit.bind(match);
-  match.emit = (type, fields) => { if (type === 'trickcall') called.push(fields); return emit(type, fields); };
+  let delayed;
+  match.emit = (type, fields) => {
+    if (type !== 'trickcall') return emit(type, fields);
+    called.push(fields);
+    if (delayed) emit(type, delayed);
+    delayed = fields.kind === 'count' ? fields : null;
+    if (!delayed) return emit(type, fields);
+  };
   const until = async (test, what) => {
     for (let i = 0; i < 400; i++) { const found = test(); if (found) return found; await new Promise(r => setTimeout(r, 25)); }
     assert.fail('timed out waiting for ' + what);
@@ -64,20 +101,24 @@ try {
     const marker = hudRegions.find(r => r.id === id);
     return shown ? marker && { grid, marker } : !marker;
   }, [id, shown], { timeout: 20000 }).then(r => r.jsonValue());
-  const streak = count => page.waitForFunction(n => document.querySelector('#game').raxStats?.trampolineBeat?.streak === n, count, { timeout: 16000 });
+  const rebound = count => page.waitForFunction(n => document.querySelector('#game').raxStats?.trampolineBeat?.rebounds === n, count, { timeout: 16000 });
   await region('trick-end', false);
   Object.assign(rider(), { x: 0, z: 0, y: CFG.eyeHeight, vx: 0, vy: 0, vz: 0,
     onGround: true, sitting: false, skyEntry: false, life: rider().life + 1 });
   await page.waitForFunction(() => Math.hypot(raxDebug().player.x, raxDebug().player.z) < .1);
   await page.mouse.click(400, 240); // (a gesture, so the page's sound may start)
   await page.keyboard.down('Space');
-  await streak(1);
+  await rebound(1);
   await page.keyboard.up('Space');
-  await streak(4);
+  await rebound(4);
   await until(() => called.some(c => c.kind === 'count' && c.count === 4), 'the fourth count'); // (the page runs ahead of the room)
   const counted = called.filter(c => c.kind === 'count').map(c => c.count);
   assert.deepEqual(counted, [1, 2, 3, 4], 'the room counted each bounce once');
-  await page.waitForFunction(() => window.takes >= 2, null, { timeout: 8000 });
+  await page.waitForFunction(() => window.takes.some(([key]) => key === 'math-square-2'), null, { timeout: 6000 });
+  const takes = await page.evaluate(() => window.takes);
+  assert.deepEqual(takes.filter(([key]) => key.startsWith('n-')), counted.map(n => ['n-' + n, n]));
+  assert.deepEqual(takes.filter(([key]) => key.startsWith('math-')), [['math-fact-2', 2], ['math-sigma-2', 3], ['math-square-2', 4]]);
+  assert.ok(rendered.includes('Two squared means two times two.'));
   await page.keyboard.down('KeyW');
   await page.waitForFunction(radius => Math.hypot(raxDebug().player.x, raxDebug().player.z) > radius, BOWL_TRAMPOLINE.half);
   await page.keyboard.up('KeyW');
@@ -89,13 +130,13 @@ try {
   assert.equal(end.game, 'bounce');
   assert.ok(end.count >= 4 && end.rank === 1 && end.record, 'the first run is the record');
   assert.deepEqual(end.top, [['@jumper', end.count]]);
-  const takes = await page.evaluate(() => window.takes);
-  await page.waitForFunction(n => window.takes > n, takes, { timeout: 8000 }); // (the total, then "new record")
+  await page.waitForFunction(() => window.takes.some(([key]) => key === 'record'), null, { timeout: 8000 });
+  assert.deepEqual(await page.evaluate(n => window.takes.slice(n), takes.length), [['e-bounce-' + end.count, null], ['record', null]]);
   for (const key of ['n-1:200', 'n-2:200', 'n-3:200', 'e-bounce-' + end.count + ':200', 'record:200']) assert.ok(asked.includes(key), key + ' in ' + asked);
   assert.ok(rendered.includes('One!') && rendered.includes('NEW RECORD!!!'));
   await region('trick-end', false); // (the card goes away by itself)
   assert.deepEqual(errors, []);
-  console.log('Trick calls count a run of bounces aloud (' + counted.join(', ') + '), end it with a ranked card and sing ' + (takes + 1) + '+ takes.');
+  console.log('Each number and math lesson matched the HUD with the room one bounce behind. The ranked total and record followed.');
 } finally {
   await browser?.close();
   await app.close();

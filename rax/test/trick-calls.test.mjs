@@ -10,7 +10,8 @@ import { ScoreStore } from '../scores.mjs';
 import { raxballVoice } from '../raxball-voice.mjs';
 import { trickVoice } from '../trick-voice.mjs';
 import { trickEndLines } from '../trick-hud.mjs';
-import { awardParts, callHeat, callLine, callMelody, countKey, endKey, flipsDone, numberWords, seatWatch,
+import { bounceCounter, LEVELS } from '../trampoline-combo.mjs';
+import { awardParts, callHeat, callLine, callMelody, COUNT_MAX, countKey, endKey, flipsDone, lessonKey, numberWords, seatWatch,
   trickKey, trickWatch, TRICK_GAMES } from '../trick-calls.mjs';
 
 test('numbers are said as words and every key reads back to a line of the game only', () => {
@@ -156,6 +157,31 @@ test('the voice bank renders trick lines once, with their own delivery, and noth
   assert.deepEqual(asked, [['Three!', .35], ['NINE!!!', .85], ['Two bounces!', .1], ['Goal!', undefined]]);
 });
 
+test('the teacher speaks only the fixed lessons for the notation on the mat', async () => {
+  const styles = new Set(), keys = new Set();
+  for (let n = 1; n <= COUNT_MAX; n++) {
+    const { sides } = bounceCounter(n, 640, 360, 4);
+    assert.equal(sides.length, 2, 'both expressions at ' + n);
+    for (const { style, line } of sides) {
+      const key = lessonKey(style, line);
+      styles.add(style);
+      keys.add(key);
+      assert.equal(callLine(key)?.kind, 'lesson', line);
+      assert.equal(callMelody(key), null, 'lessons use the speaking voice');
+    }
+  }
+  assert.deepEqual(styles, new Set(Object.keys(LEVELS)));
+  assert.ok(keys.size < 64, 'a bounded set of recordings serves the whole count');
+  const asked = [];
+  const bank = raxballVoice(async text => { asked.push(text); return { mp3: text }; });
+  for (const key of ['math-', 'math-constructor', 'math-__proto__', 'math-square-10', 'math-say-anything'])
+    assert.equal(bank.get(key), undefined, key);
+  const square = lessonKey('square', '=2²');
+  await Promise.all([bank.get(square), bank.get(lessonKey('square', '2²=')), bank.get(lessonKey('sigma', 'Σ2'))]);
+  assert.deepEqual(asked, ['Two squared means two times two.', 'Sigma says add one and two.']);
+  assert.notEqual(lessonKey('root', '∛512'), lessonKey('root', '√676'));
+});
+
 test('ranked runs keep a handle\'s longest of each game across a restart', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'rax-tricks-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -193,6 +219,126 @@ function speaker() {
     } };
   return { sfx, heard };
 }
+
+function matSpeaker(clips = {}) {
+  const { sfx, heard } = speaker();
+  const prepare = key => clips[key] ??= { buffer: { key, duration: key.startsWith('math-') ? 1.3 : .4 } };
+  const voice = trickVoice(sfx, { prepare, localSeat: () => 1 });
+  function draw(ms, n, { life = 1, phase = 'rise', progress = 0, launch = 42, math = true, width = 640, rate = 1 } = {}) {
+    sfx.audio.currentTime = ms / 1000;
+    const side = n && math ? bounceCounter(n, width, 360, 4).sides[1] : null;
+    const player = { alive: true, life, trampolineBeat: { phase, progress, launch, streak: n } };
+    voice.bounce(ms, player, side, rate);
+  }
+  const echo = (ms, count, seat = 1, game = 'bounce') => {
+    sfx.audio.currentTime = ms / 1000;
+    voice.hear({ kind: 'count', game, count, seat, keys: [countKey(count)] }, ms, () => null);
+  };
+  return { clips, sfx, heard, draw, echo, voice, keys: () => heard.map(v => v.key) };
+}
+
+test('the displayed streak owns the count across slow takes, room echoes, flips and prediction rollback', () => {
+  const { draw, echo, keys, clips, heard } = matSpeaker({ 'n-1': {} });
+  draw(0, 0, { phase: 'ready' });
+  assert.ok(clips['n-2'], 'warm the count as soon as the rider steps on the bed');
+  draw(15, 0, { phase: 'compress' });
+  echo(30, 1);
+  draw(50, 1);
+  assert.deepEqual(keys(), []);
+  draw(250, 2);
+  clips['n-1'].buffer = { key: 'n-1', duration: .4 };
+  echo(260, 1);
+  echo(270, 3, 0);
+  echo(280, 3, 1, 'flip');
+  draw(350, 2);
+  assert.deepEqual(keys(), ['n-2']);
+  draw(400, 1, { phase: 'compress' });
+  assert.ok(heard[0].stopped);
+  draw(450, 2);
+  draw(500, 2, { phase: 'fall' });
+  draw(550, 3);
+  assert.deepEqual(keys(), ['n-2', 'n-3']);
+  draw(600, 0);
+  echo(610, 3);
+  echo(620, 7, 0);
+  assert.equal(keys().at(-1), 'n-7', 'the nearby jumper is audible off the mat');
+  draw(650, 1);
+  assert.ok(heard.at(-2).stopped, 'no competing number over the new run');
+  draw(700, 1, { life: 2 });
+  assert.deepEqual(keys(), ['n-2', 'n-3', 'n-7', 'n-1', 'n-1']);
+});
+
+test('a correction into the initial compression cannot repeat one, but a miss starts a fresh count', () => {
+  const { draw, keys, heard } = matSpeaker();
+  draw(0, 1);
+  draw(50, 0, { phase: 'compress' });
+  assert.ok(heard[0].stopped);
+  draw(100, 1);
+  draw(200, 1);
+  assert.deepEqual(keys(), ['n-1']);
+  draw(1500, 0, { phase: 'rise' });
+  draw(2300, 0, { phase: 'compress' });
+  draw(2600, 1);
+  assert.deepEqual(keys(), ['n-1', 'n-1']);
+});
+
+test('teach after the number, only while the equation is visible and the explanation can finish', () => {
+  const { draw, keys, heard, sfx, voice } = matSpeaker();
+  draw(0, 4);
+  draw(300, 4);
+  assert.deepEqual(keys(), ['n-4']);
+  draw(500, 4, { progress: .33 });
+  assert.deepEqual(keys(), ['n-4', 'math-square-2']);
+  draw(600, 4, { math: false });
+  assert.ok(heard[1].stopped);
+  draw(700, 5, { launch: 12 });
+  draw(1150, 5, { launch: 12, progress: .9 });
+  draw(1350, 6, { math: false });
+  draw(1800, 6, { math: false });
+  draw(1900, 7, { rate: 3 });
+  draw(2350, 7, { rate: 3 });
+  assert.deepEqual(keys(), ['n-4', 'math-square-2', 'n-5', 'n-6', 'n-7']);
+  draw(2500, 9);
+  draw(3000, 9, { progress: .3 });
+  assert.equal(keys().at(-1), 'math-square-3');
+  draw(3050, 10);
+  assert.ok(heard.at(-2).stopped, 'a new count always wins');
+  assert.equal(keys().at(-1), 'n-10');
+  sfx.masterVolume.gain.value = 0;
+  draw(3100, 10);
+  assert.ok(heard.at(-1).stopped);
+  sfx.masterVolume.gain.value = 1;
+  draw(3700, 10);
+  assert.equal(keys().at(-1), 'n-10', 'unmuting cannot revive the explanation');
+  voice.clear();
+});
+
+test('the lesson follows the equation that fits, even when a different one was prefetched', () => {
+  const { draw, keys, clips, heard } = matSpeaker();
+  draw(0, 9);
+  assert.ok(clips['math-stairs'], 'the wide display expects 1+2+3+4');
+  draw(3000, 10, { width: 90 });
+  draw(3500, 10, { width: 90 });
+  assert.deepEqual(keys(), ['n-9', 'n-10', 'math-sum'], 'the narrower display shows 5+5');
+  draw(3600, 10);
+  assert.ok(heard.at(-1).stopped, 'the expression changed mid-flight');
+});
+
+test('a missed number cannot leave a lesson behind, and a new run supersedes old totals', () => {
+  const { draw, keys, voice, heard } = matSpeaker({ 'n-4': {}, 'n-5': { failed: true } });
+  draw(0, 4);
+  draw(950, 4);
+  draw(1100, 5);
+  draw(1600, 5);
+  assert.deepEqual(keys(), []);
+  voice.hear({ seat: 1, kind: 'end', game: 'bounce', count: 5, keys: ['e-bounce-5', 'record'] }, 1700, () => null);
+  assert.deepEqual(keys(), [], 'wait until the displayed flight ends');
+  draw(1800, 0);
+  draw(1900, 1);
+  draw(2500, 1);
+  assert.deepEqual(keys(), ['e-bounce-5', 'n-1']);
+  assert.ok(heard[0].stopped);
+});
 
 test('each body has one voice: a newer count replaces a waiting one, a run is summed up in order and stale lines are dropped', () => {
   const { sfx, heard } = speaker();
@@ -279,11 +425,12 @@ test('a room tells its screens about a landed double, ranks it for the handle an
   t.after(() => rm(dir, { recursive: true, force: true }));
   const rendered = [];
   const ballVoice = raxballVoice(async text => { rendered.push(text); return { mp3: 'AAAA', starts: text.split(' ').map((_, i) => i * .2) }; });
-  const app = createRaxServer({ stateDir: dir, guests: true, listHandles: async () => [], ballVoice });
+  const app = createRaxServer({ stateDir: dir, guests: true, listHandles: async () => ['ada'], ballVoice,
+    verifyIdentity: async () => ({ handle: 'ada', sub: 'test:ada' }), resolveHandleColors: async () => null });
   await app.ready;
   app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
   const port = app.server.address().port;
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/play?room=lobby&protocol=${PROTOCOL}`);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/play?room=lobby&protocol=${PROTOCOL}&account=1&stay=1`);
   const messages = on(ws, 'message', { signal: AbortSignal.timeout(8000) });
   const calls = async (want) => {
     const seen = new Map();
@@ -297,15 +444,18 @@ test('a room tells its screens about a landed double, ranks it for the handle an
   try {
     await once(ws, 'open');
     ws.send(JSON.stringify({ type: 'identity' }));
+    ws.send(JSON.stringify({ type: 'account', accessToken: 'test-ada' }));
     let room, seat = -1;
     for (let i = 0; i < 200 && seat < 0; i++) {
       await new Promise(r => setTimeout(r, 25));
       room = app.rooms.get('lobby');
-      seat = room?.match.seats.findIndex(s => s?.player?.alive) ?? -1;
+      seat = room?.match.seats.findIndex((s, i) => s?.player?.alive && room.members[i]?.handle === 'ada') ?? -1;
     }
     assert.ok(seat >= 0, 'seated');
-    room.members[seat].handle = 'ada'; // (as a signed-in player's seat reads)
-    await new Promise(r => setTimeout(r, 60)); // (the watcher has seen the seat standing)
+    // Let the watcher see this rider standing before awarding the trick.
+    const tick = room.match.tick;
+    for (let i = 0; i < 100 && room.match.tick === tick; i++) await new Promise(r => setTimeout(r, 10));
+    assert.notEqual(room.match.tick, tick);
     const player = room.match.seats[seat].player;
     player.footAward = { name: 'double backflip', seq: (player.footAward?.seq ?? 0) + 1e6 };
     const [named, ended] = await calls(2);
