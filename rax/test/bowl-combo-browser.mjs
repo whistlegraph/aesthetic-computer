@@ -9,7 +9,8 @@ import { CFG, STAGE } from '../world.mjs';
 import { BOWL_TRAMPOLINE } from '../trampoline.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-bowl-combo-'));
-const app = createRaxServer({ stateDir: dir, guests: true, listHandles: async () => ['jumper'],
+const app = createRaxServer({ stateDir: dir, guests: true, defaultBowlMode: 'open', listHandles: async () => ['jumper'],
+  ballVoice: { get: async () => null },
   verifyIdentity: async token => ({ handle: token, sub: 'test:' + token }) });
 let browser;
 try {
@@ -41,8 +42,10 @@ try {
       const { grid, hudRegions, trampolineBeat } = document.querySelector('#game').raxStats || {};
       if (!hudRegions) return;
       const marker = hudRegions.find(r => r.id === 'trampoline-combo');
-      if (!expected) return !marker && !trampolineBeat?.streak;
-      return marker && trampolineBeat?.streak === expected && { grid, marker };
+      const left = hudRegions.find(r => r.id === 'trampoline-left');
+      const right = hudRegions.find(r => r.id === 'trampoline-right');
+      if (!expected) return !marker && !left && !right && !trampolineBeat?.rebounds;
+      return marker && trampolineBeat?.rebounds === expected && { grid, marker, left, right };
     }, count, { timeout: 16000 });
     return result.jsonValue();
   };
@@ -51,20 +54,28 @@ try {
     onGround: true, sitting: false, skyEntry: false, life: rider().life + 1 });
   await page.waitForFunction(() => Math.hypot(raxDebug().player.x, raxDebug().player.z) < .1);
   await page.keyboard.down('Space');
-  await combo(1);
+  const first = await combo(1);
+  assert.ok(first.marker.h > 10 && !first.left && !first.right);
   await page.keyboard.up('Space');
   const centered = (marker, grid) => {
-    assert.ok(marker.w > 0 && marker.h > 0 && marker.h <= 10, JSON.stringify(marker));
+    assert.ok(marker.w > 0 && marker.h > 0, JSON.stringify(marker));
     assert.ok(Math.abs(marker.x + marker.w/2 - grid.width/2) <= 2, JSON.stringify(marker));
     assert.ok(marker.x >= 0 && marker.y >= 0 && marker.x + marker.w <= grid.width && marker.y + marker.h <= grid.height);
   };
-  for (const [width, height, count] of [[800, 480, 2], [360, 640, 3]]) {
+  for (const [width, height, count] of [[800, 480, 2], [360, 640, 3], [800, 480, 5], [360, 640, 6]]) {
     await page.setViewportSize({ width, height });
-    const { grid, marker } = await combo(count);
+    const { grid, marker, left, right } = await combo(count);
     centered(marker, grid);
-    assert.ok(Math.abs(marker.y + marker.h/2 - grid.height*.43) <= 3, JSON.stringify({marker,grid}));
-    // Confirm an award on the server during a real streak.
-    rider().footAward = {name: 'frontflip', seq: count};
+    assert.ok(marker.y + marker.h < grid.height / 2, 'keep the sight clear');
+    if (width === 800) assert.ok(marker.h > first.marker.h);
+    if (count < 5) assert.ok(!left && !right);
+    else {
+      assert.ok(left && right, 'both expressions share the number');
+      assert.ok(left.x >= 0 && left.x + left.w < marker.x);
+      assert.ok(right.x > marker.x + marker.w && right.x + right.w <= grid.width);
+    }
+    // Confirm an award on the server during a real run.
+    rider().footAward = {name: 'frontflip', seq: 1e6 + count};
     const stacked = await page.waitForFunction(() => {
       const { grid, hudRegions } = document.querySelector('#game').raxStats;
       const trick = hudRegions.find(r => r.id === 'trick-award');
@@ -73,6 +84,7 @@ try {
     });
     const pair = await stacked.jsonValue();
     centered(pair.trick, pair.grid);
+    assert.ok(pair.trick.h <= 10);
     assert.ok(pair.trick.y + pair.trick.h < pair.combo.y);
     assert.ok(pair.combo.y - pair.trick.y <= 14);
     if (process.env.RAX_COMBO_CAPTURE) await page.screenshot({ path: join(process.env.RAX_COMBO_CAPTURE, 'combo-' + count + '.png') });
@@ -82,7 +94,7 @@ try {
   await page.keyboard.up('KeyW');
   await combo(0);
   assert.deepEqual(errors, []);
-  console.log('Small tricks stack above centered rebound counts in wide and tall views. Leaving the mat clears the combo.');
+  console.log('Rebounds grow into equations below trick awards in wide and tall views. Leaving the mat clears all three parts.');
 } finally {
   await browser?.close();
   await app.close();

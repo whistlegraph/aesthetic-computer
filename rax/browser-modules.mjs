@@ -88,7 +88,7 @@ export const browserModules = [
   'park',
   'bop',
   'noodle', // 🍝 pool noodles: their measurements and the foam the page steps
-  'footwork', 'spin', 'trick-hud',
+  'footwork', 'spin', 'trick-hud', 'trampoline-combo',
   'emotes', // 🙋 a body's emotes: which there are and how they hold the arms (match.mjs, view.mjs)
   'spine', // 🫁 a body's trunk breathing and bending on its spine (view.mjs)
   'clothing',
