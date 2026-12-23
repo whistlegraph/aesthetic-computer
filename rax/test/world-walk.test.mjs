@@ -94,13 +94,13 @@ test('entering a court leaves Origin live, and drawing the second saber starts o
   assert.deepEqual(moves.map(m=>m.window),['walk-east','walk-saber']);
 });
 
-test('only Playrooms lends a car and has a second trampoline in open play',async t=>{
+test('only Playrooms lends a car, and Origin shares its second trampoline in open play',async t=>{
   const {app,join}=await park(t);
   for (const key of [STAGE,PLAYROOMS,COURTS.rocket]) {
     await join(key);
     const m=app.rooms.get(key).match;
     m.syncBowl();
     assert.equal(!!m.rc,key===PLAYROOMS,key);
-    assert.equal(!!m.trampBowl,key===PLAYROOMS,key);
+    assert.equal(!!m.trampBowl,key===PLAYROOMS || key===STAGE,key);
   }
 });

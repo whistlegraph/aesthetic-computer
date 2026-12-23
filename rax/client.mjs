@@ -291,7 +291,7 @@ let visitPractice = practiceAddress(askedRoom);
 let visitFacecam = facecamAddress(askedRoom);
 const visitTramp = trampAddress(askedRoom);
 if (visitTramp) view.tramp.select(visitTramp);
-const activityRoom = () => visitGarden || visitPaint || visitPractice ? PLAYROOMS :
+const activityRoom = () => visitPractice==='trampbowl' ? STAGE : visitGarden || visitPaint || visitPractice ? PLAYROOMS :
   COURTS[visitRack] || (doorReach[visitRack] ? walkBySite(visitRack).from : STAGE);
 const requestedRoom = visitGarden || visitRack || visitPractice || visitPaint ? activityRoom() : visitFacecam || visitTramp ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
 // 🏷️ What this browser kept under the world's old name (dool, until
@@ -1927,8 +1927,15 @@ function trampBowlTarget() {
 function approachTrampBowl(now) {
   if (!snapshot?.trampBowl || player.bike || player.boat || player.remote!=null ||
       player.seaTicks || player.highBar || liveBowl()?.bowlScheme || inTrampBowl(player.x,player.z)) return;
-  const target = player.z > -2 ? {x:player.x<0 ? -6 : 6,z:-2.5} : {x:TRAMP_BOWL.x,z:-WALK.inner-.8};
-  tapWalk={...target,trampBowl:true,until:now+20000,last:{x:player.x,z:player.z}};
+  const side = player.x<0 ? -1 : 1;
+  const target = player.z > -2 ? {x:6*side,z:-2.5} : trampBowlStand(side);
+  tapWalk={...target,side,trampBowl:true,until:now+20000,last:{x:player.x,z:player.z}};
+}
+// In Playrooms the arch home to the landing stands on the south rim, on the
+// line between the two bowls. Take off there from the deck beside it.
+function trampBowlStand(side) {
+  const r=WALK.inner+.8, x=TRAMP_BOWL.x+(room===PLAYROOMS ? TRAMP_BOWL.stand*side : 0);
+  return {x,z:-Math.sqrt(r*r-x*x)};
 }
 // The address walks to the handset. Pickup still requires a press within reach.
 function approachRemote(now) {
@@ -6567,10 +6574,7 @@ function tapWalkStep(now, elapsed, stick) {
   if (tapWalk.trampBowl) {
     if (!player || !snapshot?.trampBowl || player.seaTicks || liveBowl()?.bowlScheme) return (tapWalk=null);
     tapWalk.stuckAt ??= now;
-    if (player.z < -1) {
-      tapWalk.x=TRAMP_BOWL.x;
-      tapWalk.z=-WALK.inner-.8;
-    }
+    if (player.z < -1) Object.assign(tapWalk,trampBowlStand(tapWalk.side));
   }
   if (tapWalk.highBar) {
     if (!player || player.highBar || !highBarOpen()) return (tapWalk=null);
@@ -11610,7 +11614,7 @@ function step(now, xr) {
     ({yaw,pitch} = eye);
     Object.assign(freecam,{x:eye.x,y:eye.y,z:eye.z,yaw,pitch});
   }
-  if (visitPractice && room===PLAYROOMS && sheetOpen && sheetShown && !document.hidden && !down &&
+  if (visitPractice && room===(visitPractice==='trampbowl' ? STAGE : PLAYROOMS) && sheetOpen && sheetShown && !document.hidden && !down &&
       connected && !joining() && !held && !typing() && !watchOnly && !dock && player?.alive && !player.skyEntry && !miniature) {
     if (visitPractice==='highbar') approachHighBar(now);
     else if (visitPractice==='trampbowl') approachTrampBowl(now);
@@ -12321,7 +12325,7 @@ function step(now, xr) {
   const atBowl = !scene.bare && !dock && scene.seat>=0 && scene.trampBowl && scene.me;
   const letter = atBowl && letterFor(atBowl.trampolineBeat?.letters);
   const trampLabel = letter ? letter.letter+'. '+letter.examples.map(e=>e.word+' /'+e.phones+'/').join('. ')+'.' :
-    atBowl?.onGround && Math.abs(atBowl.x-TRAMP_BOWL.x)<3 && atBowl.z<=-WALK.inner && atBowl.z>=-WALK.outer ?
+    atBowl?.onGround && Math.abs(atBowl.x-TRAMP_BOWL.x)<TRAMP_BOWL.lane && atBowl.z<=-WALK.inner && atBowl.z>=-WALK.outer ?
       'Alphabet trampoline. Hold forward toward the orange rim. '+(atBowl.wings ? 'Hold jump to glide.' : 'Jump, then jump again at the top.') : '';
   const remoteLabel = !scene.bare && !dock && scene.rc && (scene.rc.driving
     ? 'RC car. Steer with WASD or the left stick. Jump with Space or A. Boost with Shift or RT. B or Back returns to the remote.'

@@ -7,7 +7,10 @@ import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 const half = 12.6, outer = 13.5, gap = 7.5, heave = .36;
 const x = 0, z = -(WALK.outer + gap + outer);
 const lip = bowlHeight(half, 0, half);
-export const TRAMP_BOWL = Object.freeze({ x, z, half, outer, lip, gap, heave });
+// In Playrooms the arch home to the landing stands on the rim between the
+// two centres. Riders there take off beside it, `stand` metres off the line, inside the lane.
+const lane = 6, stand = 4.2;
+export const TRAMP_BOWL = Object.freeze({ x, z, half, outer, lip, gap, heave, lane, stand });
 // Radius and height above the bed, from the coping down to the keel.
 export const TRAMP_HULL = [
   [outer,lip], [outer,lip-.2], [outer-.04,lip-.31], [outer-.18,.35],
@@ -40,7 +43,7 @@ export function inTrampBowl(px, pz, margin = 0) {
 // Give a standing jumper room to accelerate again after the glass has
 // stopped their run. The same approach works in both directions.
 export function trampCrossing(p, feet) {
-  return Math.abs(p.x-x) < 3 && p.z <= -WALK.inner+.55 && p.z >= z+half-.55 &&
+  return Math.abs(p.x-x) < lane && p.z <= -WALK.inner+.55 && p.z >= z+half-.55 &&
     feet >= WALK.y-.4 && feet <= WALK.y+2;
 }
 

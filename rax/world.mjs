@@ -392,10 +392,11 @@ export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsed
   const field = battlefield(room, wave);
   if (field) return field.boxes;
   if (isBowl(room) && BARE_STAGE) {
-    // These decks share their profile, but only Playrooms has the second hull.
+    // These decks share their profile. Origin and Playrooms have the second
+    // hull across the water. Only Playrooms has the high bar.
     const key = room + ':' + half;
     if (!bareRoofs.has(key)) {
-      const slab={...slabOf(half), district:room, secondHull:room===PLAYROOMS};
+      const slab={...slabOf(half), district:room, secondHull:room===STAGE || room===PLAYROOMS, highBar:room===PLAYROOMS};
       const floor=slab.round ? [slab,...shipBoxes,...walkBoxes(),...glassBoxes()] : officeRoof(half);
       bareRoofs.set(key, [...floor,...stageFurnitureBoxes(false,true)]);
     }
@@ -969,7 +970,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const next = moveBody(player,cmd,objects,time,fixed,flat,open,half,board,closed ? null : trampoline,seaSeconds,trampBowl);
   if (!player.highBar && !closed && (player.barJump || player.barReach || player.barCooldown ||
       (cmd.buttons&1) || (player.onGround && player.footBuffer)))
-    if (!fixed.some(b=>b.slab && b.district && !b.secondHull)) catchHighBar(player,next,cmd,fixed,CFG);
+    if (!fixed.some(b=>b.slab && b.district && !b.highBar)) catchHighBar(player,next,cmd,fixed,CFG);
   return closed ? domeContact(next, player) : next;
 }
 
