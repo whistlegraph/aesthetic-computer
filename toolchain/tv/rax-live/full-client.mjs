@@ -24,6 +24,7 @@ import { incomingQueue, roomBridge, openChat, listenPublic } from "./live-chat.m
 import {
   installDirector,
   stageReady,
+  hostRequired,
   broadcastProfile,
   canUseFullHD,
   nativeCameraPixels,
@@ -42,6 +43,9 @@ let studioPublic = [];
 const following = live && process.env.RAX_TV_FOLLOW === "1";
 const remote = (following || !live) && process.env.RAX_TV_GPU === "1";
 if (gpuStudio && (!remote || !following || studioTools)) throw Error("Invalid studio worker");
+// Only the timed remote TikTok camera can waive its host.
+const unattended = remote && following && !studio && process.env.RAX_TV_UNATTENDED === "1";
+const needsHost = hostRequired({studio: !!studio, unattended});
 if (remote && !live && process.argv[3] !== "pipe:1")
   throw Error("The private GPU camera writes only to its operator");
 if (remote && !live) console.log = console.error;
@@ -411,8 +415,9 @@ try {
       };
     });
   // A studio show runs unattended. It films whoever is skating, or tours
-  // the empty bowl. Only a TikTok-only LIVE still waits for the host.
-  const valid = (s) => stageReady(s, live && !process.argv[3] && !studio);
+  // the empty bowl. A TikTok-only LIVE waits for the host unless it was
+  // started unattended.
+  const valid = (s) => stageReady(s, live && !process.argv[3] && needsHost);
   let initial = await loadStage();
   const cdp = await page.context().newCDPSession(page);
   let frames = 0,
@@ -747,7 +752,7 @@ try {
       console.log("Orbit lens + peak pickup gain", lens);
     }
     if (s.seat >= 0) unsafe = true;
-    const ready = leased() && stageReady(s, following && !studio) && now - last < 650 &&
+    const ready = leased() && stageReady(s, following && needsHost) && now - last < 650 &&
       !(testGap && sent >= fps && sent < fps * 3.5);
     stage.sample(now, ready, frames);
     // state() drains the socket. Count receipts even if this picture will

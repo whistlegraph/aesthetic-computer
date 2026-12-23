@@ -114,7 +114,8 @@ export async function runShow({id, address, key, until, directory, control, stud
     phase("camera");
     // The operator rechecks player presence and room occupancy here.
     if (control) await control.start();
-    camera = gpu.launch({relayChat:readChat, density:process.env.RAX_TV_DENSITY,studio:!!session,manual});
+    camera = gpu.launch({relayChat:readChat, density:process.env.RAX_TV_DENSITY,studio:!!session,manual,
+      unattended:!session && !control && process.env.RAX_TV_UNATTENDED === "1"});
     const sample = () => {
       const lease = control?.current() ?? {present:true,live:true};
       if (lease.lost) return camera.stop();

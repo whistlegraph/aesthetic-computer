@@ -84,6 +84,11 @@ export function installDirector() {
   };
 }
 
+// A TikTok-only LIVE follows its host and waits for them. A studio show,
+// or a TikTok-only one started with RAX_TV_UNATTENDED=1, films whoever is
+// skating and tours the empty bowl.
+export const hostRequired = ({studio = false, unattended = false} = {}) => !studio && !unattended;
+
 // A warm handoff or ongoing show can film a vacant, connected bowl.
 // A fresh LIVE still requires the host, and every frame requires a watch seat.
 export function stageReady(s, requireHost = false) {

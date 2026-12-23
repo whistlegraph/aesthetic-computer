@@ -228,6 +228,7 @@ case "${1:-status}" in
     [[ $# == 3 && $2 == --publish ]] || { echo "Use rax-tv remote --publish 'YYYY-MM-DD HH:MM:SS TZ'" >&2; exit 2; }
     [[ ${RAX_TV_CHAT:-incoming} =~ ^(off|incoming)$ && ${RAX_TV_DENSITY:-720} =~ ^(auto|720)$ ]] ||
       { echo "Remote shows accept incoming or off for chat and 720 or auto for density" >&2; exit 2; }
+    [[ ${RAX_TV_UNATTENDED:-0} =~ ^[01]$ ]] || { echo "RAX_TV_UNATTENDED accepts only 1" >&2; exit 2; }
     require_no_remote
     case "$3" in
       [1-9]*m) [[ $3 =~ ^[1-9][0-9]{0,2}m$ ]] || exit 2; until_ms=$(( $(date +%s%3N) + ${3%m}*60000 )) ;;
@@ -245,6 +246,7 @@ case "${1:-status}" in
       --property=TimeoutStopSec=360s --property=KillMode=mixed --property=Restart=no \
       --property=RuntimeMaxSec="$((duration+45))s" --property=CPUWeight=400 --property=MemoryLow=100M \
       --setenv=RAX_TV_CHAT="${RAX_TV_CHAT:-incoming}" --setenv=RAX_TV_DENSITY="${RAX_TV_DENSITY:-720}" \
+      --setenv=RAX_TV_GPU="${RAX_TV_GPU:-rtx4000}" --setenv=RAX_TV_UNATTENDED="${RAX_TV_UNATTENDED:-0}" \
       --setenv=PATH --setenv=SSH_AUTH_SOCK \
       "$(command -v flock)" -n -F "$state/operator.lock" /bin/bash "$PWD/gpu-run" --remote-show "$until_ms" "$current" ;;
   gpu-preview)

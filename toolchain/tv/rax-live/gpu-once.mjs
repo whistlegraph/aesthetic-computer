@@ -274,6 +274,7 @@ export function remoteSession({presence=false,studio,deferLaunch=false}={}) {
         --property=RuntimeMaxSec=${manual?"infinity":left+"s"} --property=TimeoutStopSec=5s \\
         --setenv=RAX_TV_ON_RELAY=1 --setenv=RAX_TV_CHAT=${session || process.env.RAX_TV_CHAT==="off"?"off":"incoming"} --setenv=PATH \\
         --setenv=RAX_TV_DENSITY=${!session && process.env.RAX_TV_DENSITY==="auto"?"auto":"720"} \\
+        --setenv=RAX_TV_UNATTENDED=${!session && !presence && process.env.RAX_TV_UNATTENDED==="1"?"1":"0"} \\
         /usr/bin/flock -n -F "$HOME/.local/state/rax-tv/remote.lock" "$(command -v node)" gpu-show.mjs ${id} ${address} ${key} ${until}${session?" --studio "+studio:presence?" --presence":""}`;
     // A server show binds a new YouTube event between provisioning and
     // camera startup. Keep that API latency outside the short go window.

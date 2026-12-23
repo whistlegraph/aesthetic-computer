@@ -116,6 +116,7 @@ async function rig(t) {
         reply("ssh-ed25519 AAAA "+name);
       }
       if(script.includes("systemd-run")) {
+        if(!script.includes("RAX_TV_UNATTENDED="+(process.env.RAX_TV_UNATTENDED==="1" && !process.env.FIXTURE_STUDIO?"1":"0")+" ")) process.exit(8);
         if(!script.includes("RAX_TV_DENSITY=720") ||
             !script.includes("RAX_TV_CHAT="+(process.env.FIXTURE_STUDIO?"off":"incoming")))
           process.exit(8);

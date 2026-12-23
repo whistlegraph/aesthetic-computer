@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import {
   installDirector,
   stageReady,
+  hostRequired,
   liveViewport,
   liveScale,
   coarseScale,
@@ -102,6 +103,11 @@ test("a vacant stage is valid only for a continuing show, never a lost connectio
   };
   assert.equal(stageReady(vacant), true);
   assert.equal(stageReady(vacant, true), false);
+  // The host is waived only for a studio or an explicitly unattended show.
+  assert.equal(hostRequired(), true);
+  assert.equal(hostRequired({studio: true}), false);
+  assert.equal(hostRequired({unattended: true}), false);
+  assert.equal(stageReady(vacant, hostRequired({unattended: true})), true);
   assert.equal(
     stageReady({ ...vacant, host: 0, subject: 1, ghostOf: 1 }, true),
     true,

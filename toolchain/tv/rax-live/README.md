@@ -296,6 +296,12 @@ It never places a second order to recover a failed one.
 | `rax-tv public-status` | Read TikTok independently. Confirm `{"public":false}` after disconnect. A null result is inconclusive. |
 | `rax-tv remote-cleanup` | After the service exits, reconcile an interrupted remote show on the same operator and team. The operator lock protects a running show. |
 
+A remote show follows @jeffrey and waits for that host in Origin. Without
+the host the camera stops before TikTok gets video. Set
+`RAX_TV_UNATTENDED=1` on the `--publish` line for a show with nobody
+hosting: the camera then films whoever is skating and tours the empty
+bowl, as a studio show does.
+
 Set `RAX_TV_CHAT=off` to disable the public reader. Set
 `RAX_TV_DENSITY=auto` for a 1080p headroom check at startup. The default
 skips the second page load. The playback probe checks packet timing, decoded
