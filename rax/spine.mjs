@@ -19,7 +19,7 @@ export const tidalAt = (perMinute) => { if (perMinute <= TIDAL[0][0]) return TID
 // A second-order spring, x chasing `target` at `hz` with `damping` (1 critical) under a `force`, stepped at 240 Hz.
 export const spring2 = (x, v, target, hz, damping, force, dt) => { const w = 2 * Math.PI * hz; for (let left = dt; left > 1e-6; left -= 1 / 240) { const h = Math.min(left, 1 / 240); v += (w * w * (target - x) - 2 * damping * w * v + force) * h; x += v * h; } return [x, v]; };
 // A body's spine and breath, still: what breathe moves and bend reads.
-export const newSpine = () => ({ breathing: false, ab: 0, rc: 0, flex: 0, flexV: 0, side: 0, sideV: 0, twist: 0, gut: 0, gutV: 0, lastBase: 0, lastVy: 0, t: NaN, girdleR: [0, 0], girdleL: [0, 0] });
+export const newSpine = () => ({ breathing: false, ab: 0, rc: 0, flex: 0, flexV: 0, wave: 0, side: 0, sideV: 0, twist: 0, gut: 0, gutV: 0, lastBase: 0, lastVy: 0, t: NaN, girdleR: [0, 0], girdleL: [0, 0] });
 
 // This frame's breath and bend for a body (`s`, newSpine), from its gait rig (lean, tilt, phase, amp, bpm, breathPhase: gait.mjs), where it stands (`base`), the time (ms) and how far down it looks (radians).
 export function breathe(fl, rig, base, now, look = 0) {
@@ -30,6 +30,7 @@ export function breathe(fl, rig, base, now, look = 0) {
   const lean = rig.lean || 0, tilt = rig.tilt || 0;
   [fl.flex, fl.flexV] = spring2(fl.flex, fl.flexV, 0.45 * lean + 0.3 * Math.max(0, look - 0.25) - 0.03 * fl.rc, 2.2, 0.38, 0, dt);
   [fl.side, fl.sideV] = spring2(fl.side, fl.sideV, 0.4 * tilt, 2.4, 0.4, 0, dt);
+  fl.wave *= Math.exp(-14 * dt); // (🤸 the S a swing on the high bar puts in the back, high-bar-view.mjs barSpine: set again each frame it hangs, let go otherwise)
   fl.twist = 0.13 * Math.sin(rig.phase || 0) * (rig.amp || 0); // (the pelvis turns with the stepping leg, the shoulders against it)
   if (dt > 0) {
     const vy = (base - fl.lastBase) / dt, ay = Math.max(-400, Math.min(400, (vy - fl.lastVy) / dt)); // (a hard landing, stopped in a frame, throws the belly about a centimetre)
@@ -51,11 +52,13 @@ export const bend = (fl, x, y, z, nx, ny, nz, out, at, faces, fat) => {
   z += front * (0.008 * belly + 0.007 * ribs + fl.gut * wa);
   y += 0.004 * ribs * front + 0.006 * fl.rc * wg;
   const s = Math.max(0, Math.min(1, (y - SPINE.foot) / SPINE_L)), bow = SPINE_L * s * (1 - s), k = 1 - 2 * s;
-  const psi = fl.twist * (1 - s), phi = fl.side * k, theta = -fl.flex * k;
+  // (🤸 a second way to bend, an S: the low back one way and the upper back the other, both ends still pinned. u(s) = −L·w·s(1−s)(1−2s), its slope w·(1−6s+6s²).)
+  const wave = fl.wave || 0;
+  const psi = fl.twist * (1 - s), phi = fl.side * k, theta = -fl.flex * k - wave * (1 - 6 * s * (1 - s));
   const cps = Math.cos(psi), sps = Math.sin(psi), cph = Math.cos(phi), sph = Math.sin(phi), cth = Math.cos(theta), sth = Math.sin(theta);
   // (about the spine: the twist, then the side bend, then the bend forward or back; the row stays on its own height's point of the curve, which is then moved off the line by the bow)
   const tx = x * cps - z * sps, tz = x * sps + z * cps, rise = tx * sph, ry = rise * cth - tz * sth, rz = rise * sth + tz * cth;
-  out[at] = tx * cph - fl.side * bow; out[at + 1] = y + ry; out[at + 2] = rz - fl.flex * bow;
+  out[at] = tx * cph - fl.side * bow; out[at + 1] = y + ry; out[at + 2] = rz - (fl.flex + wave * k) * bow;
   if (faces) {
     const ax = nx * cps - nz * sps, az = nx * sps + nz * cps, bx = ax * cph - ny * sph, by = ax * sph + ny * cph;
     faces[fat] = bx; faces[fat + 1] = by * cth - az * sth; faces[fat + 2] = by * sth + az * cth;

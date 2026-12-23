@@ -1,4 +1,4 @@
-import { HIGH_BAR as bar, canReachBar, swingPower } from './high-bar.mjs';
+import { HIGH_BAR as bar, canReachBar, swingPower, barGravity } from './high-bar.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { backflipPose } from './trick-hud.mjs';
 import { LEG, NECK, turnedPoint } from './gait.mjs';
@@ -36,19 +36,54 @@ export function barHand(p,side) {
   return {shift,lift,glove:(lift>.25 ? reaching : barGloves)[side>0 ? 1 : 0]};
 }
 
+// The body hangs from the hands as a chain: upper back, lower back,
+// thigh, shin, foot. Each link reads the swing a little later than the
+// one above and answers a little harder, so a change of direction runs
+// down to the toes: thrown past the line at each high point, trailing
+// through the bottom. It keeps no history. Every eye works it out from
+// the same grip, and a tape played twice shows the same body.
+const CHAIN=[[.02,.13],[.05,.2],[.085,.34],[.125,.4],[.165,.3]]; // (seconds behind the hands, radians at full throw)
+const calmSway=.16, kick=.14;
+export function barFlow(p,t=0) {
+  const g=p.highBar || p.flipOpen, grip=held(p), tuck=ease(g.tuck || 0)*grip;
+  const speed=g.speed || 0, angle=g.angle ?? Math.sign(speed || 1)*g.t0*TAU;
+  const power=swingPower({angle,speed,tuck:g.tuck}), calm=Math.max(0,1-6*power);
+  const pull=-barGravity*Math.sin(angle), drag=10*(1+power*power);
+  // Where the link is in the swing: thrown out by the turn (the sine)
+  // and left behind by the speed. A still body only breathes and drifts.
+  const [upper,lower,hip,knee,foot]=CHAIN.map(([late,most])=>most*Math.tanh(
+    Math.sin(angle-late*speed+.5*late*late*pull)-(speed-late*pull)/drag+
+    calm*calmSway*Math.sin(1.3*(t-8*late))));
+  const open=grip*(1-.75*tuck);
+  const tap=(g.tap || 0)*kick*(1+Math.cos(angle))*open;
+  // A knee only folds back. Thrown ahead the leg stays long, a pike.
+  const thigh=tap+(lower+hip)*open+2.24*tuck;
+  const shin=thigh-2.61*tuck-(Math.max(0,-knee)+.05*calm)*open;
+  const load=Math.cos(angle)+speed*speed/barGravity;
+  return {thigh,shin,shoePitch:1.02-shin-(foot<0 ? foot : .4*foot)*open+.12*open*(1-calm), // (toes stay pointed: they give less than they trail)
+    flex:(upper+lower)/2*open+.3*tuck, wave:(lower-upper)/2*open,
+    head:(1.4*upper*open+.2*tuck), shrug:grip*.028*Math.tanh(Math.max(0,load)/2.5)};
+}
+
 // Rotate thigh and shin separately so the knees come up to the chest
 // and the heels fold back. Open from that exact pose on a dismount.
-export function barLeg(p,hip,side,right,ahead) {
-  const g=p.highBar || p.flipOpen, grip=held(p);
-  const tuck=ease(g.tuck || 0)*grip;
-  const tap=(g.tap || 0)*.14*(1+Math.cos(g.angle ?? g.t0*TAU))*grip*(1-.75*tuck);
+export function barLeg(p,hip,side,right,ahead,flow=barFlow(p)) {
   const bone=(root,d,angle)=>{
     const x=-side*.058, reach=Math.sqrt(1-x*x), z=reach*Math.sin(angle);
     return [root[0]+d*(right.x*x+ahead.x*z),root[1]-d*reach*Math.cos(angle),
       root[2]+d*(right.z*x+ahead.z*z)];
   };
-  const knee=bone(hip,LEG[0],tap+2.24*tuck), shin=tap-.37*tuck;
-  return {knee,ankle:bone(knee,LEG[1],shin),shoePitch:1.1-shin};
+  const knee=bone(hip,LEG[0],flow.thigh);
+  return {knee,ankle:bone(knee,LEG[1],flow.shin),shoePitch:flow.shoePitch};
+}
+
+// The back takes the same wave: one bow from pelvis to neck, and an S
+// where the low back has moved and the upper back has yet to follow.
+// Both ends stay where the hips and the hands have them (spine.mjs).
+export function barSpine(fl,flow) {
+  fl.flex=flow.flex;
+  fl.flexV=0;
+  fl.wave=flow.wave;
 }
 
 // A turned steel rail in two enamel uprights. Keep the hand span clear

@@ -44,6 +44,7 @@ const drop = c => !c.noInput && (c.barDrop || c.rag || c.drop);
 const gravity=28/1.5; // Angular acceleration of the extended body (g / equivalent pendulum length).
 // Pulling the legs in shortens the effective pendulum. Keep energy in
 // extended-body units so folding and opening alone never earns height.
+export {gravity as barGravity};
 const rate = tuck => 1/Math.sqrt(1-.28*(tuck || 0));
 const energy = (angle,speed) => .5*speed*speed+gravity*(1-Math.cos(angle));
 export const swingPower = g => Math.min(1,energy(g.angle,g.speed/rate(g.tuck))/(2*gravity));
@@ -184,7 +185,8 @@ function release(p,g,cmd,cfg,launch) {
   p.footTrick=sign>0 ? 'backflip' : 'frontflip';
   p.footStartSeq=cmd.seq;
   p.footFrames=0;
-  p.flipOpen={at:0,t0:progress,twist:0,bar:g.facing,tuck:g.tuck,tap:g.tap,
+  // The speed is carried for the eye alone: the body keeps its whip as it lets go.
+  p.flipOpen={at:0,t0:progress,twist:0,bar:g.facing,tuck:g.tuck,tap:g.tap,speed:g.speed,
     ...(g.shimmy && {shimmy:g.shimmy})};
   p.flipTicks=Math.max(2,Math.round(Math.min(turn,flight*.93)*cfg.simHz));
   p.flipHeading=-sign*g.facing>0 ? 0 : Math.PI;

@@ -147,6 +147,12 @@ or back giants. Jump again on the upswing to fly off in a layout.
 Press X or tap Drop to let go gently. In first person, your view
 turns with you from the catch through the dismount.
 
+The body swings as a chain, not a board. The back, the thighs, the shins
+and the feet each follow the hands a little later than the link above.
+The legs float up at each high point and trail through the bottom.
+Every screen works this pose out from the same swing, so all players
+see the same body. The hips and the hands stay where the server has them.
+
 In focus a breaker fills the basin behind glass every 199 seconds. The pool
 is full at 12 seconds, starts down the drain at 42 and is gone at 58. The
 bowl then stays dry until the next breaker. The ship still heels once, empty.

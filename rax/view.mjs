@@ -59,7 +59,7 @@ import { StoneSong } from './stone-song.mjs';
 import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
 import { createBowlPole, polePose, poleHand, poleCamera } from './raxbowlpole.mjs';
 import { HIGH_BAR, canReachBar } from './high-bar.mjs';
-import { createHighBar, highBarCamera, highBarPose, barHand, barLeg, barHud } from './high-bar-view.mjs';
+import { createHighBar, highBarCamera, highBarPose, barHand, barLeg, barFlow, barSpine, barHud } from './high-bar-view.mjs';
 import { makeRCView, rcHint, rcHud, remoteFace } from './rc-view.mjs';
 import { RC_COLORS, unpackCar } from './rc-cars.mjs';
 import { drawWalk, glassPanels, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL_SPEAKER, STONE_INLAY } from './bowl-walk.mjs';
@@ -8498,6 +8498,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (torso) fleshPose(flesh, ...torso);
         else fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
         fleshBreathe(flesh, rig, base, now, Math.max(0, -(p.pitch || 0)) * Math.PI / 180);
+        // 🤸 On the high bar the swing runs down the body as a wave: back, legs, toes (high-bar-view.mjs barFlow).
+        const barBody = gymnast ? barFlow(p, worldTime) : null;
+        if (barBody) barSpine(flesh, barBody);
         if (p.medallion) {
           const [x,y,z,turn,lean,tilt] = torso || [p.x,base,p.z,trunkYaw,rig.lean,rig.tilt];
           const mesh=(goldChain ||= wornMedallion())(flesh,now,p.life,reducedMotion?.matches);
@@ -8555,6 +8558,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         // 🦒 The head turns about the top of the neck, not about the feet (gait.mjs headOnNeck): leaned less than the trunk, it stays on it.
         if (barEye) {headYaw=barEye.headYaw; headLean=barEye.lean;}
+        else if (barBody) headLean+=barBody.head;
         if (loose) [headYaw,headLean,headTilt] = ragEye ? ragEye.head.slice(3) : loose.blendAngles('head',headYaw,headLean,headTilt);
         const [tx,ty,tz,tyaw,tlean,ttilt] = torso || [p.x,base,p.z,trunkYaw,rig.lean,rig.tilt];
         const [nx,nb,nz] = headOnNeck(tx,ty,tz, {yaw:tyaw,lean:tlean,tilt:ttilt}, {yaw:headYaw,lean:headLean,tilt:headTilt});
@@ -8679,7 +8683,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const kickAge = worldTime - p.kickTick / HZ;
           if (gymnast) {
             const root=onTrunk(.125*side,.74), hip=[root.x,root.y,root.z];
-            const {knee,ankle,shoePitch}=barLeg(p,hip,side,right,ahead);
+            const {knee,ankle,shoePitch}=barLeg(p,hip,side,right,ahead,barBody);
             posedLimb(loose,flesh,side===1 ? 3 : 2,hip,knee,ankle);
             drawPart(f.shoe,ankle[0],ankle[1]-.052,ankle[2],yaw,shoePitch);
           } else if (!far && p.kickSide === side && kickAge >= 0 && kickAge < KICK.duration) {
@@ -8943,7 +8947,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           // 🦴 The shoulder rides its collarbone (spine.mjs girdle): up as the arm goes up, forward as the hand goes ahead; the top of the trunk over it goes too.
           if (!attachedGrip(grip)) {
-            const [rise, fwd] = girdle(to[0] - S[0], to[1] - S[1], to[2] - S[2], ahead.x, ahead.z, flesh.rc || 0);
+            let [rise, fwd] = girdle(to[0] - S[0], to[1] - S[1], to[2] - S[2], ahead.x, ahead.z, flesh.rc || 0);
+            if (palm && barBody) rise += barBody.shrug; // (the weight of the swing pulls the shoulders up to the ears, and the elbows give)
             S[0] += ahead.x * fwd; S[1] += rise; S[2] += ahead.z * fwd;
             const kept = flesh[side === 1 ? 'girdleR' : 'girdleL'];
             if (kept) { kept[0] = rise; kept[1] = fwd; }

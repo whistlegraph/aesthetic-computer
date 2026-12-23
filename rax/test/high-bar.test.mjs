@@ -6,8 +6,9 @@ import {WALK,walkBoxes} from '../bowl-walk.mjs';
 import {voyage,bowlSurface,tide} from '../bowl-ship.mjs';
 import {bowlHeight} from '../skate-bowl.mjs';
 import {HIGH_BAR as bar,highBarWalls,canReachBar,swingPower} from '../high-bar.mjs';
-import {highBarPose,highBarCamera,barHand,barLeg,barLookYaw,createHighBar,highBarHint,highBarLabel,swingCue,barHud} from '../high-bar-view.mjs';
+import {highBarPose,highBarCamera,barHand,barLeg,barFlow,barSpine,barLookYaw,createHighBar,highBarHint,highBarLabel,swingCue,barHud} from '../high-bar-view.mjs';
 import {headOnNeck,turnedPoint,LEG} from '../gait.mjs';
+import {SPINE,newSpine,bend} from '../spine.mjs';
 import {backflipPose,headUp,turnView} from '../trick-hud.mjs';
 import {Projector,LOOK_FOV} from '../project.mjs';
 import {model,skinOf} from '../paint.mjs';
@@ -507,4 +508,109 @@ test('predicted swing powers the post lights and input-specific controls',()=>{
   assert.deepEqual(buttons.map(b=>b.name),['jump','duck','drop','talk']);
   assert.deepEqual(buttons.slice(0,3).map(b=>b.code),['Space','ShiftLeft','KeyX']);
   assert.ok(!playButtons({body:true,barLayout:true}).some(b=>b.name==='drop'));
+});
+
+// 🤸 The body on the bar as a chain (high-bar-view.mjs barFlow).
+const grip=(angle,speed=0,more)=>({highBar:{angle,speed,tap:0,tuck:0,facing:1,...more}});
+const level=Math.sqrt(2*28/1.5); // (the speed under the rail of a swing that tops out level with it)
+
+test('every joint of the swinging body stays in its range, with no gaps in the numbers',()=>{
+  for (let angle=-Math.PI;angle<=Math.PI;angle+=Math.PI/12)
+    for (let speed=-10;speed<=10;speed+=1.25)
+      for (const tap of [-1,0,1]) for (const tuck of [0,.5,1]) for (const t of [0,3.7]) {
+        const p=grip(angle,speed,{tap,tuck}), flow=barFlow(p,t);
+        for (const [key,value] of Object.entries(flow)) assert.ok(Number.isFinite(value),key+' at '+[angle,speed,tap,tuck]);
+        const fold=flow.thigh-flow.shin;
+        assert.ok(fold>=0 && fold<3.1,'a knee only folds back: '+fold);
+        assert.ok(Math.abs(flow.flex)<.5 && Math.abs(flow.wave)<.2 && Math.abs(flow.head)<.45);
+        assert.ok(flow.shrug>=0 && flow.shrug<.03);
+        const ankle=flow.shoePitch+flow.shin; // (the foot against its shin: 1.1 was the fixed point of the old pose)
+        assert.ok(ankle>.6 && ankle<1.5,'the toes stay pointed: '+ankle);
+        if (!tuck) assert.ok(Math.abs(flow.thigh)<.95 && fold<.5);
+        for (const side of [-1,1]) {
+          const hip=[side*.125,.74,0], {knee,ankle}=barLeg(p,hip,side,{x:-1,z:0},{x:0,z:1},flow);
+          const distance=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+          near(distance(hip,knee),LEG[0]); near(distance(knee,ankle),LEG[1]);
+        }
+      }
+});
+
+test('a dead hang is long and loose, and only drifts a little',()=>{
+  let low=Infinity, high=-Infinity;
+  for (let t=0;t<12;t+=.1) {
+    const flow=barFlow(grip(0,0),t);
+    assert.ok(Math.abs(flow.thigh)<.09 && Math.abs(flow.flex)<.03 && Math.abs(flow.wave)<.01 && Math.abs(flow.head)<.03);
+    const fold=flow.thigh-flow.shin;
+    assert.ok(fold>.03 && fold<.12,'soft knees');
+    const {ankle}=barLeg(grip(0,0),[0,.74,0],1,{x:-1,z:0},{x:0,z:1},flow);
+    assert.ok(ankle[1]<.012 && Math.abs(ankle[2])<.12);
+    low=Math.min(low,flow.thigh); high=Math.max(high,flow.thigh);
+  }
+  assert.ok(high-low>.03,'it is never quite still');
+  // The drift is gone by the time there is a swing to read.
+  assert.deepEqual(barFlow(grip(.9,0),0),barFlow(grip(.9,0),5));
+});
+
+test('a swing one way is the mirror of the same swing the other way',()=>{
+  for (const [angle,speed] of [[1.2,0],[.6,3],[0,level],[-.7,4],[2.6,5],[0,-level],[-1.4,-1]])
+    for (const tap of [0,.6]) {
+      const a=barFlow(grip(angle,speed,{tap})), b=barFlow(grip(-angle,-speed,{tap:-tap}));
+      for (const key of ['thigh','flex','wave','head']) near(a[key],-b[key]);
+      near(a.shrug,b.shrug);
+      // Only the knees and the toes know front from back.
+      assert.ok(a.thigh-a.shin>=0 && b.thigh-b.shin>=0);
+    }
+});
+
+test('the legs are thrown up at each high point and trail through the bottom, from the back down to the toes',()=>{
+  const front=barFlow(grip(1.4,0)), back=barFlow(grip(-1.4,0));
+  assert.ok(front.thigh>.3 && front.flex>.1,'a hollow float in front');
+  assert.ok(front.thigh-front.shin<.01,'with long legs');
+  assert.ok(back.thigh< -.3 && back.thigh-back.shin>.2,'the heels drift up behind');
+  const forward=barFlow(grip(0,level)), backward=barFlow(grip(0,-level));
+  assert.ok(forward.thigh< -.15 && forward.thigh-forward.shin>.1 && forward.flex<0,'an arch through the bottom, heels last');
+  assert.ok(backward.thigh>.15 && backward.thigh-backward.shin<.01 && backward.flex>0);
+  // Each link is further behind than the one above. Rising in front,
+  // the upper back turns from arch to hollow first and the toes last.
+  let angle=-1.4, speed=0, was;
+  const turned={};
+  for (let i=0;i<2*HZ;i++) {
+    speed-=28/1.5*Math.sin(angle)/HZ; angle+=speed/HZ;
+    const flow=barFlow(grip(angle,speed)), fold=flow.thigh-flow.shin;
+    const now={back:flow.flex-flow.wave,loin:flow.flex+flow.wave,knee:fold>.001 ? -1 : 1,toes:1.14-flow.shoePitch-flow.shin};
+    for (const key in now) if (was?.[key]<0 && now[key]>=0) turned[key] ??= i;
+    was=now;
+  }
+  assert.ok(turned.back<turned.loin && turned.loin<turned.knee && turned.knee<turned.toes,JSON.stringify(turned));
+  assert.ok(turned.toes-turned.back>=6,'about a sixth of a second from the shoulders to the toes');
+  // Over the top of a giant the body is long again.
+  const top=barFlow(grip(Math.PI,4));
+  assert.ok(Math.abs(top.thigh)<.2 && Math.abs(top.flex)<.08);
+});
+
+test('the back bows and snakes between a pinned pelvis and a pinned neck',()=>{
+  const fl={...newSpine(),breathing:true}, out=[0,0,0];
+  const at=y=>{bend(fl,0,y,0,0,0,1,out,0,null,0); return out[2];};
+  barSpine(fl,{flex:.3,wave:.1});
+  near(at(SPINE.foot),0); near(at(SPINE.top),0);
+  assert.ok(at(1.08)< -.03,'a hollow back');
+  barSpine(fl,{flex:0,wave:.15});
+  near(at(SPINE.foot),0); near(at(SPINE.top),0); near(at((SPINE.foot+SPINE.top)/2),0);
+  assert.ok(at(.95)<0 && at(1.21)>0,'the low back one way, the upper back the other');
+  barSpine(fl,{flex:0,wave:0});
+  for (const y of [.7,.9,1.1,1.3]) near(at(y),0);
+});
+
+test('letting go keeps the whip, and a watcher reads the speed between snapshots',()=>{
+  const {frames}=pump(1);
+  const held=frames.find(p=>p.highBar.giants===1 && Math.abs(p.highBar.angle)<.4);
+  const flight=step(held,jump);
+  assert.ok(flight.flipOpen?.bar && !flight.highBar);
+  near(flight.flipOpen.speed,held.highBar.speed);
+  const a=barFlow(held), b=barFlow(flight);
+  for (const key of Object.keys(a)) near(a[key],b[key]);
+  near(barFlow({...flight,footFrames:flight.flipTicks}).thigh,0);
+  const i=frames.indexOf(held), p=frames[i-1], q=held;
+  const mid=interpolate([{tick:0,players:[p]},{tick:2,players:[q]}],1,0);
+  near(mid.highBar.speed,(p.highBar.speed+q.highBar.speed)/2);
 });

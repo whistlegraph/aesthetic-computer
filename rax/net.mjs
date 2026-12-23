@@ -192,7 +192,8 @@ function blendPose(p, q, t) {
   const out = { ...q };
   if (p.highBar && q.highBar) {
     out.highBar={...q.highBar,tuck:(p.highBar.tuck || 0)*(1-t)+(q.highBar.tuck || 0)*t,
-      tap:(p.highBar.tap || 0)*(1-t)+(q.highBar.tap || 0)*t};
+      tap:(p.highBar.tap || 0)*(1-t)+(q.highBar.tap || 0)*t,
+      speed:p.highBar.speed*(1-t)+q.highBar.speed*t}; // (the body's whip reads it each frame: high-bar-view.mjs barFlow)
   }
   if (p.aimRaise || q.aimRaise) out.aimRaise = (p.aimRaise || 0) * (1 - t) + (q.aimRaise || 0) * t;
   for (const key of ['x', 'y', 'z', 'pitch']) out[key] = p[key] + (q[key] - p[key]) * t;
