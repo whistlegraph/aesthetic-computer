@@ -56,7 +56,7 @@ test('the smaller hull leaves a clear channel and the large springs meet the ban
   assert.ok(!new Match().snapshot().trampBowl);
 });
 
-for (const focused of [false,true]) test('jump from the south glass, compress and rebound in '+(focused?'focused':'open')+' Origin',()=>{
+for (const focused of [false,true]) test('double jump from the south glass, compress and rebound in '+(focused?'focused':'open')+' Origin',()=>{
   // Stand against the glass or run over the coping. A closed court, the
   // swimming hole and a tipping pool never interrupt the second bed.
   for (const age of [FULL_AT+5,WASH_END-6,93,TIP_PEAK]) {
@@ -64,8 +64,8 @@ for (const focused of [false,true]) test('jump from the south glass, compress an
     const s=join(m,speed ? -WALK.inner : -WALK.railAt+CFG.playerRadius,WALK.y,-speed);
     const start={...s.player}, clock=m.now(), commands=[];
     let compressed=false, launch=0, peak=0;
-    for (let seq=1;seq<=2*HZ;seq++) {
-      const c=input(seq,180,seq<=HZ ? 1:0,seq===1);
+    for (let seq=1;seq<=2.5*HZ;seq++) {
+      const c=input(seq,180,+(seq<=110),seq===1 || seq===26);
       commands.push(c);
       m.input(s.player.seat,[c]);
       m.step();
@@ -89,6 +89,26 @@ for (const focused of [false,true]) test('jump from the south glass, compress an
   }
 });
 
+test('ordinary running jumps and an early second tap fall short, wings carry a rider across',()=>{
+  for (const [speed,wings,second] of [[CFG.runSpeed,0,0],[0,0,6],[0,3,0],[0,3,24]]) {
+    const m=room(93), s=join(m,-14.5,WALK.y,-speed);
+    if (wings) {
+      m.setObjects([{id:'bag',item:'wings',x:0,z:0}]);
+      Object.assign(m.items.get('bag'),{wearer:s.player.seat,hp:wings});
+      s.player.wings=wings;
+    }
+    let crossed=false;
+    for (let seq=1;seq<=HZ*3;seq++) {
+      m.input(s.player.seat,[input(seq,180,+(seq<=110),seq===1 || seq===second)]);
+      m.step();
+      if (s.player.seaTicks) break;
+      if (s.player.trampolineBeat?.letters) {crossed=true;break;}
+    }
+    assert.equal(crossed,!!wings);
+    if (!wings) assert.ok(s.player.swimming && !m.trampBowl.active);
+  }
+});
+
 test('a shallow meteor wake on the walkway does not swallow the jump input',()=>{
   const z=-14.5;
   const c={...voyage(epoch/1000+90),surge:{x:29,z:4,dt:Math.hypot(29,z-4)/7.5}};
@@ -99,20 +119,20 @@ test('a shallow meteor wake on the walkway does not swallow the jump input',()=>
   assert.ok(!next.swimming && next.vy>8 && feet(next)>WALK.y);
   // Farther out, the second hull parts the crest. The rider meets the
   // drawn waterline in the channel, even at the peak of the swell.
-  const high={...c,surge:{x:0,z:-29,dt:11/7.5}};
-  const crest=openWater(high,0,-18);
-  const surface=waterSurface(high,0,-18,next.y);
+  const edge=bowl.z+bowl.outer+.5, high={...c,surge:{x:0,z:edge-11,dt:11/7.5}};
+  const crest=openWater(high,0,edge);
+  const surface=waterSurface(high,0,edge,next.y);
   assert.ok(surface<crest);
-  close(surface,trampWater(0,-18,trampFloor(high),crest));
+  close(surface,trampWater(0,edge,trampFloor(high),crest));
 });
 
-test('the facing lip lets a standing player jump back across the glass',()=>{
+test('the facing lip lets a standing player double jump back across the glass',()=>{
   for (const focused of [false,true]) {
     const m=room(94,focused);
     const s=join(m,bowl.z+bowl.half+.35,trampFloor(course(m))+bowl.lip);
     let landed=false;
     for (let seq=1;seq<=HZ*2;seq++) {
-      m.input(s.player.seat,[input(seq,0,1,seq===1)]);
+      m.input(s.player.seat,[input(seq,0,1,seq===1 || seq===25)]);
       m.step();
       assert.ok(!s.player.seaTicks);
       if (s.player.onGround || s.player.swimming) {
@@ -124,12 +144,13 @@ test('the facing lip lets a standing player jump back across the glass',()=>{
   }
 });
 
-test('one jump, A B C on the big bed, then a number on the little one',()=>{
+test('double jump, A B C on the big bed, then a number on the little one',()=>{
   const m=room(), s=join(m,-14.5,WALK.y);
   const heard=[], watch=trickWatch(()=>assert.fail('alphabet ranked as a number'));
-  for (let n=0;n<540;n++) {
-    // Coast through A, turn in the air on B, launch from C toward Origin.
-    m.input(s.player.seat,[input(n+1,n<268?180:0,+(n<80 || (n>=268 && n<486)),n===0)]);
+  for (let n=0;n<600;n++) {
+    // Turn on B, fly home from C and jump on the numbered bed.
+    const home=n>=316, ready=home && s.player.trampolineBeat?.phase==='ready';
+    m.input(s.player.seat,[input(n+1,home?0:180,+(n<110 || (home && !ready)),n===0 || n===24 || ready)]);
     m.step();
     assert.ok(!s.player.seaTicks && !s.player.swimming);
     for (const call of watch(m.seats)) heard.push(...call.keys);
@@ -144,7 +165,7 @@ test('release forward over the big bed and stay for a full alphabet, then A agai
   const m=room(96,true), s=join(m,-14.5,WALK.y);
   const watch=trickWatch(), heard=[];
   for (let n=0;n<95*HZ && heard.length<27;n++) {
-    m.input(s.player.seat,[input(n+1,180,+(n<84),n===0)]);
+    m.input(s.player.seat,[input(n+1,180,+(n<110),n===0 || n===24)]);
     m.step();
     for (const call of watch(m.seats)) {
       assert.equal(call.game,'alphabet');
@@ -226,7 +247,7 @@ test('players press only their own cloth, with independent spectator and saved s
   assert.deepEqual(m.snapshot().trampBowl,both.trampBowl);
 });
 
-test('the spring guard stays pinned, and $roz stays centred on the moving cloth',()=>{
+test('the spring guard stays pinned and Tidepool stays centred on the moving cloth',()=>{
   const other=videotramp([],7);
   const mat=new Trampoline([],bed);
   mat.press(0,bed.z,-350);
@@ -298,8 +319,9 @@ test('rays meet the coping and floor separately and a Rox rebounds on a closed-c
   close(depth(0),8);
   close(depth(bowl.half+.2),8-bowl.lip);
   assert.equal(depth(bowl.outer+.5),undefined);
-  const aim=(z,max)=>surfaceHit({x:0,y:floor+1,z:-18},{x:0,y:0,z},max,[],0,STAGE_HALF,null,m.slab,[],floor);
-  close(aim(-1,1).t,-bowl.z-bowl.outer-18);
+  const edge=bowl.z+bowl.outer+.5;
+  const aim=(z,max)=>surfaceHit({x:0,y:floor+1,z:edge},{x:0,y:0,z},max,[],0,STAGE_HALF,null,m.slab,[],floor);
+  close(aim(-1,1).t,.5);
   assert.ok(!aim(-1,.2) && !aim(1,1));
   m.rockets.push({x:0,y:floor+.05,z:bowl.z,dir:down,owner,born:m.tick,id:18,rox:true});
   m.stepRockets();

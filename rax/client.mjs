@@ -6589,6 +6589,7 @@ function tapWalkStep(now, elapsed, stick) {
   const far = player ? Math.hypot(tapWalk.x - player.x, tapWalk.z - player.z) : 0;
   if (tapWalk.trampBowl && player && !stick && far<.35 && !touch.look && now>=manualLookUntil) {
     faceGameTarget(player,trampBowlTarget());
+    streakNote={crossing:true,text:player.wings ? 'Hold jump to glide' : 'Jump again at the top',until:now+3200,color:0x65ffda};
     return (tapWalk=null);
   }
   if (tapWalk.remote!=null) {
@@ -11841,6 +11842,7 @@ function step(now, xr) {
     releaseNotice({now:worldClock, stopAt:worldCues.stopAt, ...roomUpdate,
       waitingUntil:release.waitingUntil, reloadAt:release.checkedUntil >= worldClock ? release.reloadAt : 0,
       playing:release.reloadAt && playingThroughUpdate()});
+  if (streakNote?.crossing && (!player || player.airJump===false || player.seaTicks || inTrampBowl(player.x,player.z))) streakNote=null;
   const releaseNote = release.note(now, releaseVisible && !updateStatus && !xr && !feedCamera && !inReplay &&
     !(streakNote && now < streakNote.until));
   // A TV can return to the title without input. Keep the current update
@@ -12320,7 +12322,7 @@ function step(now, xr) {
   const letter = atBowl && letterFor(atBowl.trampolineBeat?.letters);
   const trampLabel = letter ? letter.letter+'. '+letter.examples.map(e=>e.word+' /'+e.phones+'/').join('. ')+'.' :
     atBowl?.onGround && Math.abs(atBowl.x-TRAMP_BOWL.x)<3 && atBowl.z<=-WALK.inner && atBowl.z>=-WALK.outer ?
-      'Alphabet trampoline. Hold forward and jump over the south rail toward the orange rim.' : '';
+      'Alphabet trampoline. Hold forward toward the orange rim. '+(atBowl.wings ? 'Hold jump to glide.' : 'Jump, then jump again at the top.') : '';
   const remoteLabel = !scene.bare && !dock && scene.rc && (scene.rc.driving
     ? 'RC car. Steer with WASD or the left stick. Jump with Space or A. Boost with Shift or RT. B or Back returns to the remote.'
     : scene.rc.mine ? 'RC remote. Press F, RT or Drive to race. X or Drop puts it down.'

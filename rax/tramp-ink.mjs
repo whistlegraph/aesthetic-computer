@@ -2,11 +2,10 @@ import { TRAMP_BED } from './tramp-bowl.mjs';
 import { TRAMP_SIDE } from './videotramp.mjs';
 import { letterFor } from './tramp-alphabet.mjs';
 import { animalSprite } from './tramp-animals.mjs';
-import { letterFace } from './trampoline-combo.mjs';
 import { keyOf } from './texture-keys.mjs';
 
 // A press stamps a star, a sliding foot draws, and a launch sends a ring
-// into the spiral. All hands share the ink. Only the step between groups
+// across the water. All hands share the ink. Only the step between groups
 // of events advances the feedback, regardless of how many feet landed.
 // Keep a launch point for six more frames (250 ms up close). A remote
 // foot can arrive that much later than a locally predicted takeoff.
@@ -125,21 +124,12 @@ function picture(pixels, {lesson,beat,focus,hands}, trail, still) {
   const p = still ? 0 : beat?.progress || 0;
   const press = beat?.phase==='compress' ? Math.round(p*p*6) : 0;
   const hop = beat?.phase==='rise' || beat?.phase==='fall' ? Math.sin(p*Math.PI) : 0;
-  const {bits,ramp} = letterFace(lesson.letter);
-  // Outline, low edge, then face. A clear strip down the middle leaves
-  // room for a rider and the centre of the ripple under their feet.
-  const y = r => 84-Math.round((9-r)*(45-press)/9);
-  for (const pass of [0,1,2]) for (let r=0;r<9;r++) for (let c=0;c<7;c++) {
-    if (!(bits[r] & (64>>c))) continue;
-    const x=21+c*5, top=y(r), h=y(r+1)-top;
-    if (!pass) box(x-2,top-2,9,h+7,0x160d37);
-    else if (pass===1) box(x,top+3,5,h,0x542492);
-    else box(x,top,5,h,ramp[Math.floor((r+1)/2)]);
-  }
+  // Only the animal lives on the mat. It hops away from the landing
+  // point, leaving the launch ring visible under the rider.
   const sprite = animalSprite(lesson.animal);
   const [tx,ty] = focus && !still ? matPoint(focus) : [64,64];
-  sprite.draw(box,89+Math.round((tx-64)*.10),
-    80+Math.round((ty-64)*.11-hop*9),2,tx>90,press);
+  sprite.draw(box,64-Math.round((tx-64)*.17),
+    64+sprite.height-Math.round((ty-64)*.18+hop*8),2,tx>78,press);
   for (const {x,y} of hands.values()) {
     box(x-3,y-3,7,7,0x160d37);
     box(x-2,y-2,5,5,0xffce41);

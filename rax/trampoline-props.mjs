@@ -374,7 +374,7 @@ export function videotramp(state = [], video, g = BOWL_TRAMPOLINE) {
 }
 
 // Print on the actual sprung vertices, so both screens sink with a foot.
-// The top of the alphabet points away from the approaching main bowl.
+// The animals stand upright when approached from the main bowl.
 const inkLayers = new WeakMap();
 export function trampInkLayer(cloth,key) {
   const skin = skinOf(cloth);

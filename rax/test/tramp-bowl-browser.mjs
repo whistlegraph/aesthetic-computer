@@ -75,9 +75,10 @@ try {
   await shot('rail');
   assert.ok(Math.abs(seat.player.x)<1 && seat.player.z > -16);
   assert.match(await page.locator('#game').getAttribute('aria-label'),/Alphabet trampoline/);
-  assert.equal(await page.evaluate(()=>raxDebug().trampBowl.code),'roz');
+  assert.equal(await page.evaluate(()=>raxDebug().trampBowl.code),'tidepool');
   await page.waitForFunction(()=>raxDebug().trampBowl.ink.live && raxDebug().trampBowl.ink.letter==='A');
-  assert.equal(await page.evaluate(()=>raxDebug().trampBowl.backend==='webgpu'),gpu);
+  assert.equal(await page.evaluate(()=>raxDebug().trampBowl.name),'$tidepool:128');
+  const apex=()=>page.waitForFunction(()=>raxDebug().player.z < -18.5,null,{timeout:4000});
   const cdp=await page.context().newCDPSession(page);
   const touch=(type,...touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
   if (phone) {
@@ -85,9 +86,16 @@ try {
     const home=await (await page.waitForFunction(()=>raxDebug().touchPad?.home)).jsonValue();
     const jump=await page.evaluate(()=>raxDebug().touchButtons.find(b=>b.name==='jump'));
     const thumb={x:home.x,y:home.y-home.r,id:1};
-    await touch('touchStart',{x:home.x,y:home.y,id:1});
-    await touch('touchMove',thumb);
-    await touch('touchStart',thumb,{x:jump.x+jump.w/2,y:jump.y+jump.h/2,id:2});
+    const leap=async()=>{
+      await touch('touchStart',{x:home.x,y:home.y,id:1});
+      await touch('touchMove',thumb);
+      await touch('touchStart',thumb,{x:jump.x+jump.w/2,y:jump.y+jump.h/2,id:2});
+    };
+    await leap();
+    await apex();
+    await touch('touchEnd');
+    await delay(45);
+    await leap();
   } else if (pad) {
     await page.evaluate(()=>{
       window.pad.axes[1]=-1;
@@ -95,11 +103,17 @@ try {
     });
     await delay(170);
     await page.evaluate(()=>Object.assign(window.pad.buttons[0],{pressed:false,value:0}));
+    await apex();
+    await page.evaluate(()=>Object.assign(window.pad.buttons[0],{pressed:true,value:1}));
+    await delay(120);
+    await page.evaluate(()=>Object.assign(window.pad.buttons[0],{pressed:false,value:0}));
   } else {
     await page.keyboard.down('w');
     await page.keyboard.press('Space');
+    await apex();
+    await page.keyboard.press('Space');
   }
-  await page.waitForFunction(()=>raxDebug().player.z<-26,null,{timeout:5000});
+  await page.waitForFunction(z=>raxDebug().player.z<z,TRAMP_BOWL.z+5.5,{timeout:5000});
   if (phone) await touch('touchEnd');
   else if (pad) await page.evaluate(()=>window.pad.axes[1]=0);
   else await page.keyboard.up('w');
@@ -138,9 +152,14 @@ try {
   assert.equal(await page.evaluate(()=>raxDebug().tramp.code),mainCode);
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.waitForFunction(()=>raxDebug().trampBowl.name==='$berz:still:128' && raxDebug().trampBowl.layer>=0);
+  await page.keyboard.press('t');
+  await page.keyboard.type('/tramp tidepool');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>raxDebug().trampBowl.name==='$tidepool:still:128' && raxDebug().trampBowl.layer>=0);
+  assert.equal(await page.evaluate(()=>raxDebug().tramp.code),mainCode);
   assert.deepEqual(sent,[]);
   assert.deepEqual(errors,[]);
-  console.log(mode,'crossed the channel into $roz, switched just this bed to $berz and enabled reduced motion.');
+  console.log(mode,'double jumped into Tidepool, switched just this bed to $berz and restored Tidepool in reduced motion.');
 } catch (e) {
   await shot('error');
   console.error(mode,errors,await page?.evaluate(()=>{

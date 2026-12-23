@@ -1,10 +1,10 @@
 // The smaller hull travels alongside Origin. Both centres are fixed in
-// deck coordinates so the channel is always a running jump across.
+// deck coordinates. A second jump near the apex clears the channel.
 import { WALK } from './bowl-walk.mjs';
 import { BOWL_COURT, bowlHeight, bowlRay } from './skate-bowl.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 
-const half = 12.6, outer = 13.5, gap = 2.1, heave = .36;
+const half = 12.6, outer = 13.5, gap = 7.5, heave = .36;
 const x = 0, z = -(WALK.outer + gap + outer);
 const lip = bowlHeight(half, 0, half);
 export const TRAMP_BOWL = Object.freeze({ x, z, half, outer, lip, gap, heave });
@@ -38,7 +38,7 @@ export function inTrampBowl(px, pz, margin = 0) {
 }
 
 // Give a standing jumper room to accelerate again after the glass has
-// stopped their run. The same short crossing works in both directions.
+// stopped their run. The same approach works in both directions.
 export function trampCrossing(p, feet) {
   return Math.abs(p.x-x) < 3 && p.z <= -WALK.inner+.55 && p.z >= z+half-.55 &&
     feet >= WALK.y-.4 && feet <= WALK.y+2;
@@ -84,7 +84,7 @@ export function stopAtTrampHull(before, next, feet, floor, radius) {
 // Never let the open sea show through a compressed bed. The coarse
 // triangles at the waterline can span several metres in one stride.
 export function trampWater(px, pz, floor, height) {
-  if (height < floor - TRAMP_BED.pit || !inTrampBowl(px, pz, gap+.4)) return height;
+  if (height < floor - TRAMP_BED.pit || !inTrampBowl(px, pz, 2.5)) return height;
   const r = Math.hypot(px-x, pz-z);
   return Math.min(height, floor - TRAMP_BED.pit - .12 + Math.max(0, r-half)*1.7);
 }

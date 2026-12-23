@@ -3,10 +3,10 @@
 // (lens-host.mjs `texture`). Pictures are shrunk on the way in to fit the
 // size asked for, keeping their shape; KidLisp runs in kidlisp-wall.mjs, as
 // the world's screens do.
-import { TRAMP_SOURCES } from './videotramp.mjs';
+import { TIDEPOOL, TRAMP_SOURCES } from './videotramp.mjs';
 import { RAXCAT_COAT } from './raxcat-body.mjs';
 // Pieces whose source is kept here, so they run with no network.
-const PINNED = { ...TRAMP_SOURCES, [RAXCAT_COAT.code]: RAXCAT_COAT.source };
+const PINNED = { ...TRAMP_SOURCES, [TIDEPOOL.code]: TIDEPOOL.source, [RAXCAT_COAT.code]: RAXCAT_COAT.source };
 
 const AC = 'https://aesthetic.computer';
 
@@ -24,6 +24,7 @@ async function picture(url, size) {
 
 export const loaders = {
   async videotramp(host, code = 'roz') {
+    if (code === TIDEPOOL.code) return null; // Circles use the full KidLisp screen.
     const { videotramp } = code === 'roz' ? await import('./roz-tramp.mjs') : await import('./line-tramp.mjs');
     return videotramp(host, code);
   },

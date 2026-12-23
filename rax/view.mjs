@@ -84,7 +84,7 @@ import { TRAMPOLINE, BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, kickoffCircle, videotramp, retractingMat, trampolineShadow, BOWL_MAT_SIDES, matSpeakers, trampBowlHull, trampInkLayer } from './trampoline-props.mjs';
 import { createTrampInk } from './tramp-ink.mjs';
 import { TRAMP_BOWL, TRAMP_BED, inTrampBowl, trampBank, trampFloor, trampRay } from './tramp-bowl.mjs';
-import { createVideotramp } from './videotramp.mjs';
+import { createVideotramp, TIDEPOOL } from './videotramp.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
 import { ErrorCorrectLevel } from './qr.mjs';
@@ -3687,9 +3687,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   textures.register('rubber',rubber);
   const rubberKey = keyOf('fn:rubber:8');
   const tramp = createVideotramp(textures);
-  const bigTramp = createVideotramp(textures);
+  const bigTramp = createVideotramp(textures, TIDEPOOL.code);
   const trampInk = createTrampInk(textures);
-  bigTramp.select('roz');
   let trampHull;
   // The same cloth and live picture from the court or through the arch.
   function courtMat({x,y,z}, cloth, opening, hole, below, locked, speaker) {

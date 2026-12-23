@@ -5,7 +5,7 @@ import { TRAMP_INK, createTrampInk, readTramp, matPoint, touchInk } from '../tra
 import { ALPHABET } from '../tramp-alphabet.mjs';
 import { animalSprite } from '../tramp-animals.mjs';
 import { TRAMP_BED as bed } from '../tramp-bowl.mjs';
-import { TRAMP_SIDE as size } from '../videotramp.mjs';
+import { TRAMP_SIDE as size, createVideotramp, TIDEPOOL, TRAMP_SOURCES } from '../videotramp.mjs';
 import { bounceCounter } from '../trampoline-combo.mjs';
 import { videotramp, trampInkLayer } from '../trampoline-props.mjs';
 import { skinOf, SKIN_FLOATS } from '../skin.mjs';
@@ -14,6 +14,43 @@ const open = () => createKidLispScreen(TRAMP_INK,{width:size,height:size,logical
 const pixel = (p,x,y)=>[...p.slice((size*y+x)*4,(size*y+x+1)*4)];
 const rider = (x,z,letters=1,phase='compress')=>({alive:true,life:2,x:x+bed.x,z:z+bed.z,
   trampolineBeat:{phase,letters,progress:.52}});
+
+test('Tidepool moves on its own clock and stays out of the main mat rotation',async()=>{
+  const pool=createVideotramp({},TIDEPOOL.code), main=createVideotramp({});
+  assert.ok(!Object.values(TRAMP_SOURCES).includes(TIDEPOOL.source));
+  for (let bell=0;bell<6;bell++) {
+    pool.update(bell); main.update(bell);
+    assert.equal(pool.code,'tidepool');
+    assert.equal(main.code,['bop','roz','berz'][bell%3]);
+  }
+  pool.command('/tramp $berz',7);
+  assert.equal(pool.code,'berz');
+  pool.command('/tramp tidepool',7);
+  assert.equal(pool.code,'tidepool');
+  assert.equal(main.select('tidepool'),false);
+  const screen=await createKidLispScreen(TIDEPOOL.source,{width:size,height:size,logical:size});
+  const first=screen.step().slice();
+  for (let i=0;i<12;i++) screen.step();
+  assert.notDeepEqual(first,screen.pixels);
+  assert.ok(new Set(new Uint32Array(first.buffer)).size>10);
+});
+
+test('only the centred animal is printed on the resting cloth for each letter',async()=>{
+  let draw;
+  const screen=await open(), art=createTrampInk({register(name,paint){draw=paint;}},async()=>screen);
+  const layer=new Uint8ClampedArray(size*size*4);
+  for (const [i,{animal}] of ALPHABET.entries()) {
+    const p=rider(0,0,i+1,'rise');
+    art.update([p],p,0,true);
+    draw(layer,size,size);
+    const sprite=animalSprite(animal);
+    let area=0;
+    sprite.draw((x,y,w,h)=>{area+=w*h;},64,64+sprite.height,2);
+    let printed=0;
+    for(let k=3;k<layer.length;k+=4) if(layer[k]) printed++;
+    assert.equal(printed,area,animal);
+  }
+});
 
 test('both feet reach one KidLisp piece and lift independently, even on a recycled seat',async()=>{
   const screen=await open(), events=[];

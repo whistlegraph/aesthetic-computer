@@ -104,21 +104,23 @@ painting and bops. Reopening brings back the activities with a fresh turn.
 
 **Alphabet trampoline.** Enter [rax trampbowl](https://rax.ac/~trampbowl)
 or open [the local approach](http://127.0.0.1:8787/~trampbowl) to reach
-the south rail. Hold forward and jump over the glass toward the orange rim.
-Let go of forward as you bounce toward the centre of the spiral. Each
-rebound brings up a letter, an animal and two words. The coloured letters
+the south rail. The orange rim is **7.5 m** across the water. Hold forward,
+jump over the glass and jump again at the top. If you have butterfly wings,
+hold jump to glide across. Release forward over the big mat.
+Each rebound brings up a letter, an animal and two words. The coloured letters
 match their sounds in the pronunciation below. PruttiVox sings “A, ant,
 ape” and “B, bat, bee.” Short flights leave less time for words. Press K
 to mute or unmute the announcer. Z wraps to A.
 Leaving the mat resets the alphabet. Aim back at the main bowl on a high
-bounce, or climb the bank facing it and jump back over the glass.
+bounce, or climb the bank facing it and double jump back over the glass.
 
-The 27 m bowl floats 2.1 m off the main walk. Its 18.1 m trampoline runs
-KidLisp `$roz` in both modes. Look down to see your letter and animal.
-Each rider paints a separate touch on the cloth. Slide a foot to draw
-and launch to send a ring across the picture. The two mats spring independently. Use
-`/tramp $bop`, `/tramp $berz` or `/tramp $roz` in either bowl to change
-its picture for yourself.
+The 27 m bowl has its own KidLisp piece, **Tidepool**, on an 18.1 m trampoline.
+Look down to see the animal surrounded by moving petals. Each rider paints a
+separate touch. Slide a foot to draw, launch to send a ring across the picture
+or land together to draw a line. The letters stay above the rider.
+The two mats spring independently. Use `/tramp $bop`, `/tramp $berz` or
+`/tramp $roz` in either bowl to change its picture for yourself. Enter
+`/tramp tidepool` in the outer bowl to bring back the petals.
 
 **RC racing**. Everyone in Origin shares one car and one remote in either
 bowl mode. Enter [rax rc](https://aesthetic.computer/rax~rc) to walk to the
