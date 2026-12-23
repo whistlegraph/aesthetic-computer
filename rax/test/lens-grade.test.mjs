@@ -81,6 +81,32 @@ test('software scanlines cover a shared diagonal once in either winding', () => 
   assert.equal(host.image.data[4 * (480 * 110 + 202)], 0);
 });
 
+test('software spans enter and exit a clipped, sloping quad on any triangle edge', () => {
+  const context = {createImageData: (width, height) =>
+    ({width, height, data: new Uint8ClampedArray(width * height * 4)}), putImageData() {}};
+  const host = new CanvasScene({getContext: () => context}, {maxTriangles: 2});
+  host.resize(64, 16);
+  // Both sloping sides cross pixel centers. Rotate each triangle to make
+  // each of its barycentric coordinates take a turn as the final edge.
+  const corners = [[-8,1], [44,5], [74,15], [22,11]];
+  for (const winding of [1, -1]) for (let start = 0; start < 3; start++) {
+    let at = 0;
+    for (const tri of [[0,1,2], [0,2,3]]) for (let i = 0; i < 3; i++) {
+      const [x,y] = corners[tri[(start + i * winding + 3) % 3]];
+      host.scene.vertices.set([x/32-1, 1-y/8, .25, 3, 0, 0], at);
+      at += 6;
+    }
+    host.scene.triangleCount = 2;
+    host.present({clear: [0,0,0,1]});
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 64; x++) {
+      const dx = x + .5 + 8, dy = y + .5 - 1;
+      const across = 10*dx - 30*dy, down = 52*dy - 4*dx;
+      const inside = across >= 0 && across < 400 && down > 0 && down <= 400;
+      assert.equal(host.image.data[4 * (64*y + x)], inside ? 107 : 0);
+    }
+  }
+});
+
 test('a translucent HUD drawn before a cabinet still shows its picture on the software lens', () => {
   const context = {createImageData: (width, height) =>
     ({width, height, data: new Uint8ClampedArray(width * height * 4)}), putImageData() {}};

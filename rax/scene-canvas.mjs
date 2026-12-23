@@ -231,6 +231,10 @@ export class CanvasScene {
       const edgeU = edgeLimit(cx - bx, cy - by, winding);
       const edgeV = edgeLimit(ax - cx, ay - cy, winding);
       const edgeW = edgeLimit(bx - ax, by - ay, winding);
+      // w = 1 - u - v can decrease even when one of u and v increases
+      // and the other decreases. Leave nearly horizontal edges to the
+      // per-pixel test so rounding cannot change shared-edge coverage.
+      const leavingW = du + dv > 1e-12;
       const tag = vertices[a+5] > 15.5 ? 16 : 0;
       const uv = tri * 12, textured = vertices[a+5]-tag > 7.5;
       const ball = tag && vertices[a+5]-tag-(textured?8:0)>3.5;
@@ -293,10 +297,14 @@ export class CanvasScene {
           if (dv <= 0) continue;
           do { u += du; v += dv; x++; } while (v < edgeV && x <= x1);
         }
+        if (1 - u - v < edgeW) {
+          if (leavingW) continue;
+          do { u += du; v += dv; x++; } while (1 - u - v < edgeW && x <= x1);
+        }
         for (; x <= x1; x++, u += du, v += dv) {
           if (u < edgeU || v < edgeV) break;
           const w = 1 - u - v;
-          if (w < edgeW) { if (du >= 0 && dv >= 0) break; continue; }
+          if (w < edgeW) { if (leavingW) break; continue; }
           const index = y * width + x;
           const z = Math.fround(u * az + v * bz + w * cz);
           if (z > depthBuffer[index]) continue;

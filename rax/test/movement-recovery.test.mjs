@@ -111,6 +111,32 @@ test('a blocked data channel resumes from the oldest command, with UTF-8 payload
   assert.deepEqual([...new Set(packets.flat().map(c => c.seq))], pending.map(c => c.seq));
 });
 
+test('awaiting simulation of already delivered input does not time out UDP', async t => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const { lane, packets, ack } = await connect(t);
+  const pending = batch(1, 3);
+  lane.flush(1, 'origin', pending, 0);
+  ack({ movementAck: 3, missing: false });
+  // Receipts confirm delivery. Only a simulation snapshot clears pending.
+  for (now = 50; now <= 3000; now += 50) lane.flush(1, 'origin', pending, 0);
+  assert.equal(packets.length, 1);
+  assert.equal(lane.status().rtcState, 'open');
+  lane.flush(1, 'origin', [...pending, command(4)], 0);
+  assert.equal(packets.at(-1).at(-1).seq, 4);
+  assert.equal(lane.status().rtcAttempts, 1);
+});
+
+test('unanswered movement probes still time out while the input queue is stalled', async t => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const { lane, packets } = await connect(t);
+  const pending = batch(1, 8);
+  for (; now <= 3000; now += 50) lane.flush(1, 'origin', pending, 0);
+  assert.ok(packets.length > 1);
+  assert.equal(lane.status().rtcReason, 'no-feedback');
+});
+
 test('a silent open channel fails over only during active play, then a network change rearms bounded retries', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let now = 0;

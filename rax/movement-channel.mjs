@@ -256,12 +256,6 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
         const trigger = stale ? 4 : Math.max(8, Math.min(40, normal + 4));
         if (pending.length < trigger) return;
       }
-      if (udp && epoch === recoveryEpoch) {
-        // No recent sends while hidden or paused cannot diagnose a dead path.
-        if (lastActive === undefined || now - lastActive > 500) feedbackAt = now;
-        lastActive = now;
-        if (now - feedbackAt > 2500) return fail('no-feedback');
-      }
       if (repair !== undefined) {
         if (repair >= pending[0].seq && repair <= cursor) {
           cursor = repair - 1;
@@ -274,6 +268,13 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
       // the latest input so a missed correction cannot leave us stranded.
       if (index < 0 && pending.length >= 8 && now - lastSent >= 200) index = pending.length - 1;
       if (index < 0) return;
+      if (udp && epoch === recoveryEpoch) {
+        // Delivered input can stay pending until the next simulation snapshot.
+        // Only count attempts to send, including probes and blocked writes.
+        if (lastActive === undefined || now - lastActive > 500) feedbackAt = now;
+        lastActive = now;
+        if (now - feedbackAt > 2500) return fail('no-feedback');
+      }
       for (let i = 0; i < 2 && index < pending.length; i++) {
         const batch = pending.slice(index, index + 12).map(compactCommand);
         if (udp) {
