@@ -22,7 +22,7 @@ import { railRoom } from './rail-room.mjs';
 import { driftRoom } from './drift-room.mjs';
 import { noPaintRoom } from './no-paint-room.mjs';
 import { paintRecordings } from './no-paint-sound.mjs';
-import { DRONE_RESPAWN_MS, skyEntry, BARE_STAGE, PLAIN_ROOF, COMPETITIVE, isBowl, FOCUSED_BOWL } from './world.mjs';
+import { DRONE_RESPAWN_MS, EVENT_TICKS, skyEntry, BARE_STAGE, PLAIN_ROOF, COMPETITIVE, isBowl, FOCUSED_BOWL } from './world.mjs';
 import { FairPlay, games, signedPlayer } from './fair-play.mjs';
 import { courtView, spectatorsPaused } from './competitive-view.mjs';
 import { CourtReview } from './court-review.mjs';
@@ -2468,7 +2468,7 @@ const bowlActions = new Set([
 ]);
 // The court has no travelling, building, cameras or pilot controls.
 const courtMessages = new Set([
-  'identity','account','account-none','handle-check','pair','seat-active','ping','reticle',
+  'identity','account','account-none','handle-check','pair','seat-active','ping','reticle','ac-view',
   'input','movement-open','movement-answer','movement-backup','shapes-kept','shapes-lost',
   'scores','say','court-report','court-standings','linger','rise','wear-sunglasses',...bowlCommands.keys(),
 ]);
@@ -2478,7 +2478,7 @@ const courtMessages = new Set([
 const trialPlace = place => place === STAGE || place === GIB_ROOM;
 const trialMessages = new Set([
   'identity','account','account-none','handle-check','pair','arrive','take-body','guest-play','seat-active',
-  'input','movement-open','movement-answer','movement-backup','race-bind','ping','reticle','pad','device',
+  'input','movement-open','movement-answer','movement-backup','race-bind','ping','reticle','ac-view','pad','device',
   'frame-pace','wire-pace','stall','diagnostic','shapes-kept','shapes-lost','scores',
   'bowl-resume','bowl-restored','bowl-wash-ready','linger','obby-open','gib-t','rc-control',
   // 📏 Counting, not play: the walk log's audience row and the labelled-link milestones (entry-counts.mjs). Left off
@@ -3671,6 +3671,11 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
           lastPuppet = now;
           relayPuppet(data.pose);
         }
+        return;
+      }
+      if (data?.type === 'ac-view') {
+        if (data.in === key && member.ready && room.sessions.get(ws) === member)
+          room.setACView(member, data.view);
         return;
       }
       // 🎮 A pad touched, as it names itself: kept with the visit (walks.mjs).
@@ -5191,7 +5196,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         // The ordered copy goes out every tick, even when the lane is full.
         if (lanes.size || backups.active) {
           for (const [ws, seat] of room.clients) {
-            if (seat < 0 && spectatorsPaused(room)) continue;
+            if ((seat < 0 && spectatorsPaused(room)) || room.sessions.get(ws)?.acView === 'piece') continue;
             const frame = frameFor(seat), {state} = frame;
             const lane = ws.movementPeer, udp = lane?.ready();
             const backup = ws.movementBackup;
@@ -5253,6 +5258,9 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
           tapes.frame(key, room.match, shared.text, room.members, room.tapeBalls, episode, eyes);
         }
         for (const [ws, seat] of room.clients) {
+          // Under a different piece the client draws nothing. Keep one
+          // snapshot per event window. The transparent prompt still draws.
+          if (full.tick % EVENT_TICKS && room.sessions.get(ws)?.acView === 'piece') continue;
           const frame = frameFor(seat);
           const snap = frame.text ??= JSON.stringify(frame.state);
           const datagram = snap.length <= SNAPSHOT_DATAGRAM ? snap : null;

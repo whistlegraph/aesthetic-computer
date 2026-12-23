@@ -8,6 +8,14 @@ const app = createRaxServer({ guests: true, prefix: '/rax' });
 await app.ready; app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
 const base = `http://127.0.0.1:${app.server.address().port}`;
 const browser = await chromium.launch({ args:['--enable-unsafe-webgpu'], headless: true });
+async function expectScreen(member, view) {
+  const stop = AbortSignal.timeout(5000);
+  while ((member.acView ?? null) !== view) {
+    stop.throwIfAborted();
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.ok(member.seat >= 0 && member.room.sessions.get(member.ws) === member, 'same live player');
+}
 try {
   const errors = [];
   const entries=[], peeks=[];
@@ -172,6 +180,15 @@ try {
   await page.waitForFunction(()=>!document.getElementById('aesthetic-computer').style.clipPath);
   assert.equal(await frame.evaluate(chart),undefined);
   assert.ok(live.length && live.every(ws=>app.rooms.get(STAGE).clients.has(ws)),'no socket closed on Escape');
+  const hosted = [...app.rooms.get(STAGE).sessions.values()].find(m=>m.seat>=0);
+  await expectScreen(hosted, 'prompt');
+  await page.evaluate(()=>acRaxSheet.offstage(true));
+  await expectScreen(hosted, 'piece');
+  assert.equal(await page.locator('iframe[title="rax"]').isVisible(), false);
+  await page.evaluate(()=>acRaxSheet.offstage(false));
+  await expectScreen(hosted, 'prompt');
+  await page.evaluate(()=>sheet({action:'show'}));
+  await expectScreen(hosted, null);
   // The standalone case needs a fresh sky drop. Reusing the hosted
   // guest can restore its saved camera when the server recognizes it.
   await page.close();
@@ -212,6 +229,12 @@ try {
   await page.waitForFunction(()=>window.raxDebug().blueprint);
   const prompt=page.frameLocator('iframe[title="Prompt"]');
   await prompt.locator('input').fill('ink');
+  const direct = [...app.rooms.get(STAGE).sessions.values()].find(m=>m.seat>=0);
+  await expectScreen(direct, 'prompt');
+  await prompt.locator('input').evaluate(el=>el.ownerDocument.defaultView.acRaxSheet.offstage(true));
+  await expectScreen(direct, 'piece');
+  await prompt.locator('input').evaluate(el=>el.ownerDocument.defaultView.acRaxSheet.offstage(false));
+  await expectScreen(direct, 'prompt');
   await prompt.locator('input').evaluate(el=>el.ownerDocument.defaultView.acRaxSheet.toggleProfiler());
   await page.waitForFunction(chart);
   assert.equal(await page.evaluate(()=>document.querySelector('#game').raxStats.grid.height),195);
@@ -222,6 +245,7 @@ try {
   assert.equal(page.frames().length, 2 + cartridges, 'no recursive world');
   await prompt.locator('input').evaluate(el=>el.ownerDocument.defaultView.sheet({action:'show'}));
   await page.waitForFunction(()=>window.raxDebug().sheetOpen && !window.raxDebug().blueprint);
+  await expectScreen(direct, null);
   assert.equal(await page.locator('iframe[title="Prompt"]').evaluate(f=>f.contentWindow.innerWidth),465,'paused Prompt keeps its viewport');
   assert.equal(entries.length,drops,'a live Prompt return does not spawn again');
   assert.deepEqual(errors, []);

@@ -1833,10 +1833,17 @@ cancellation and shared animation. `--live --butterfly` tests the remote builder
 ## Presence and connection
 
 The server verifies AC credentials with the existing account verifier and broadcasts
-only handles, seats and object-owner IDs. The desktop rig attaches its native AC
+room presence. The desktop rig attaches its native AC
 session to the game WebSocket handshake, restricted to loopback or aesthetic.computer;
 tokens never enter renderer JavaScript or room state. The public browser entry can
-reuse an existing AC browser login. Unsigned players display as GUEST 1 / GUEST 2.
+reuse an existing AC browser login.
+
+While a connected player uses the AC prompt or another AC piece, their handle
+or guest name shows `prompt` or `AC piece`. Returning to Rax clears the label.
+The `ac-view` message accepts only `prompt`, `piece` or `null` for the sender
+in the current room. Prompt text, piece names and arguments stay private.
+The visible world behind the prompt keeps its normal update rate. A piece
+covering the world pauses drawing and receives one snapshot per event window.
 
 Beside ping, two twelve-pixel rows show the measured link to the game server.
 The upper row shortens with round-trip delay, stale updates, overdue echoes or a

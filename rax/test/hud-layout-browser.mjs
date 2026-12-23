@@ -50,12 +50,16 @@ window.bowlPortrait = handle => {
     worldTime:1, windSeconds:Date.UTC(2026,11,13)/1000+95, self:member, members:[member]}});
 };
 // A view over four overlapping players, from the bowl and its outer walk.
-window.crowd = async (outside, paper = false) => {
+window.crowd = async (outside, paper = false, screens = false) => {
   const me = {...spawn(0), alive:true, x:outside ? STAGE_HALF+.4 : STAGE_HALF-.1,
     y:5.8, z:4, yaw:237, pitch:-8};
   const players = [me, ...[[8,-1],[-4,0],[4,0],[5,2]].map(([x,z],i) =>
     ({...spawn(i+1),x,y:1.7,z,alive:true,onGround:true}))];
   const members = ['local','violet','marigold','olive','periwinkle'].map((handle,seat)=>({seat,handle,country:'US'}));
+  if (screens) {
+    members[1].acView = screens.player;
+    members[2] = {seat:2, name:'guest lino', acView:screens.guest, country:'US'};
+  }
   return frame({stats:false, extra:{roomKey:STAGE, stageScheme:'practice', half:STAGE_HALF, roof:true,
     third:false, me, players, members, self:members[0], worldPosition:me,
     ...(paper && { bare:true, blueprint:true, self:null, members:[],
@@ -279,6 +283,25 @@ try {
   assert.ok(tags.every(t=>t.h===11));
   assert.ok(!paper.hudRegions.some(r=>r.id==='handle'));
   if (process.env.RAX_HUD_CAPTURE) await page.screenshot({path:process.env.RAX_HUD_CAPTURE+'-wire.png'});
+  // The screen label is part of the collision box beside the name. Each
+  // player keeps a tag even when the view is too small for every suffix.
+  for (const width of [1024, 480]) {
+    await page.setViewportSize({width, height:width === 1024 ? 640 : 360});
+    const plain = await page.evaluate(() => crowd(false,false,{}));
+    const {hudRegions,grid} = await page.evaluate(() => crowd(false,false,{player:'prompt', guest:'piece'}));
+    const names = hudRegions.filter(r=>r.id==='player-name');
+    assert.equal(names.length, 4);
+    for (const name of names) {
+      assert.ok(name.x>=0 && name.x+name.w<=grid.width);
+      assert.ok(!names.some(r=>r!==name && name.x<r.x+r.w && r.x<name.x+name.w &&
+        name.y<r.y+r.h && r.y<name.y+name.h));
+    }
+    if (width===1024) {
+      const before = plain.hudRegions.filter(r=>r.id==='player-name');
+      const added = names.map((r,i)=>r.w-before[i].w).filter(Boolean);
+      assert.deepEqual(added.sort(), [smallWidth('prompt')+6, smallWidth('AC piece')+6].sort());
+    }
+  }
   assert.deepEqual(errors,[]);
   console.log('Rax HUD stays clear across resize, peer, distance, caption, debug and touch changes.');
 } finally {

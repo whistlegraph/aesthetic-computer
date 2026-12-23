@@ -747,7 +747,7 @@ addEventListener("message", (e) => {
     loading(false);
     // This module can load after bios last reported focus: ask the window.
     if (!document.hasFocus() && state === "parked") resting = true;
-    post({ type: "rax:sheet", open: state === "open" || toward === "open", trip: awaitingWorld ? caretTrip : undefined, blueprint, grid: grid(), rest: resting, away, ...(dark === null ? {} : { dark }) });
+    post({ type: "rax:sheet", open: state === "open" || toward === "open", trip: awaitingWorld ? caretTrip : undefined, blueprint: blueprint && !away, grid: grid(), rest: resting, away, ...(dark === null ? {} : { dark }) });
     if (away) stow(true); // (loaded under a piece that is not the prompt: uni's `ready`)
     // A server restart reloads the guest without moving the host's paper.
     // Restore the completed transition too: otherwise its HUD stays hidden
@@ -809,18 +809,18 @@ function offstage(on) {
   on = !!on && state !== "open" && state !== "moving";
   if (on === away) return;
   away = on;
-  if (blueprint && away) {
-    blueprint = false;
+  if (blueprint) {
     const s = stage();
-    if (s) s.style.opacity = "";
-    post({ type: "rax:sheet", open: false });
+    if (s) s.style.opacity = away ? "" : ".76";
   }
   placeCursor();
   stow(away);
   // The loading canvas lives on the body and intercepts clicks. Retire it
   // with the prompt even when the guest hasn't answered yet.
   if (frame && !said) loading(!away);
-  if (said) post({ type: "rax:sheet", away });
+  // Tell the guest why it is hidden before it decides whether to release
+  // a live seat. Restore the same underlay when the prompt comes back.
+  if (said) post({ type: "rax:sheet", away, ...(blueprint && { open: false, blueprint: !away }) });
   layWires(); // (back on the prompt)
 }
 

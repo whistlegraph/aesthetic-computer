@@ -233,14 +233,34 @@ export class Room {
       owner: r.owner,
     };
   }
+  setACView(r, view) {
+    if (view !== null && view !== 'prompt' && view !== 'piece') return;
+    if ((r.acView ?? null) === view) return;
+    r.acView = view;
+    // Fold rapid screen switches into a single roster update, including
+    // the final return to play even if it follows a switch immediately.
+    this.viewChange ??= setTimeout(() => this.broadcast(), 100);
+  }
+  // The covering screen belongs to a connection, never to a parked body,
+  // a departure or a recording of the room.
+  presence(r) {
+    const member = this.public(r);
+    if (r.acView) {
+      member.acView = r.acView;
+      if (r.seat < 0 && r.eye) member.eye = r.eye;
+    }
+    return member;
+  }
   broadcast() {
+    clearTimeout(this.viewChange);
+    this.viewChange = null;
     const unique = new Map();
     let spectators = 0;
     for (const r of this.sessions.values()) {
       if (!r.ready) continue;
       if (r.seat < 0) spectators++;
       const key = r.handle?.toLowerCase() || r.owner || r;
-      if (!unique.has(key) || r.seat >= 0) unique.set(key, this.public(r));
+      if (!unique.has(key) || r.seat >= 0) unique.set(key, this.presence(r));
     }
     // (🧍 a body standing idle is its person's place in the room, as a seated one is)
     for (const [key, { seat, about }] of this.parked) unique.set(key, { ...about, seat, role: 'player', idle: true });
@@ -254,7 +274,7 @@ export class Room {
       const allowed = microphoneAllowed(r);
       if (allowed) r.micGrant ??= randomUUID();
       else delete r.micGrant;
-      this.send(r.ws, { ...message, self: r.ready ? { ...this.public(r), ...(r.trial && {trial:true}), signedIn: !!r.signedIn, ...(allowed && {micGrant:r.micGrant}),
+      this.send(r.ws, { ...message, self: r.ready ? { ...this.presence(r), ...(r.trial && {trial:true}), signedIn: !!r.signedIn, ...(allowed && {micGrant:r.micGrant}),
         drone: !!r.drone, canTakeBody: r.seat < 0 && (!!r.drone || !!this.counterpart(r.handle, r, true)) } : null });
     }
   }

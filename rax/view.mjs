@@ -9259,7 +9259,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (const m of members) {
         if (!m.guestView || m.seat >= 0 || m.handle) continue;
         const shot = shown.get(guestEyeKey(m.guestView));
-        if (shot) tags.push({ guestEye: true, faceKey:shot.key, label: m.name || 'guest', x: shot.x, y: shot.y, z: shot.z, radius: shot.r });
+        if (shot) tags.push({ guestEye: true, faceKey:shot.key, label: m.name || 'guest', acView: m.acView, x: shot.x, y: shot.y, z: shot.z, radius: shot.r });
       }
     }
     // 🚁 Piloted quadcopters, hovering with a small bob,
@@ -9299,7 +9299,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       drawPart(droneFor(Math.floor(now / 40) % 2,undefined,d.lostFans), x, bodyY, z, yawR, lean, 1, -bank - (d.roll || 0) + (d.lostFans ? damagedFlight(d.lostFans,now/1000).bank : 0));
       if (d.boost > 0.04) drawPart(dronePlumes(d.boost), x, y, z, yawR, lean, 1, -bank - (d.roll || 0), false);
-      if (!reflectionOnly && d.name) tags.push({ drone: true, label: d.name, color: 0x87dcdb, x: d.x, y: bodyY + 0.45, z: d.z, at: d, country: d.country });
+      if (!reflectionOnly && d.name) tags.push({ drone: true, label: d.name, color: 0x87dcdb, x: d.x, y: bodyY + 0.45, z: d.z, at: d, country: d.country,
+        acView: d.id && members.find(m => m.eye === d.id)?.acView });
     }
     filmActors = null;
     for (const d of departures) {
@@ -10682,6 +10683,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const chatting = !bare && chat && (chat.open || (!tvWall && chat.lines.length)); // (📺 a TV wall shows the lines itself, below)
     if (!episodeCamera && !xr && (tags.length || ownTag || chatting || ride)) {
       const { unit } = hud;
+      const acLabel = view => view === 'prompt' ? ['prompt', 0xffdc69] :
+        view === 'piece' ? ['AC piece', 0x75eaff] : null;
       // 📍 World position in metres (x y z), small, after a handle: yours
       // bottom left, everyone else's over their head.
       const where = (p) => [['x ' + p.x.toFixed(1), AXIS.x], ['y ' + (p.y || 0).toFixed(1), AXIS.y], ['z ' + p.z.toFixed(1), AXIS.z]];
@@ -10764,6 +10767,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 text(ch, center, nameY, 0, unit, ink, keepCase);
               }
               left += set.width * unit + 4 * unit;
+              const status = !plainTags && !replaying && acLabel(peer?.acView);
+              if (status) left = place(small, [status], left, nameY, right);
             }
           }
           place(small, details(null, me ? bops[seat] || 0 : 0, system), left, ownTag.y, guestFooter ? right : Infinity);
@@ -10933,6 +10938,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
               t.platforms ? 7*t.platforms.length*unit : lettering.width/2 + 3*unit;
             const flagWidth = country ? 12*unit : 0;
             let parts = t.at && !plainTags && !paperHandle ? details(t.at, bops[t.seat] || 0) : [];
+            const status = !plainTags && !replaying && !paperHandle && acLabel(member?.acView ?? t.acView);
+            if (status) parts.unshift(status);
             // 🔎 The lens closed on somebody (2026-12-19, @jeffrey: "when zooming in on a user show how long they have been a raxer for / their total bop count … and other interesting stats … like heartrate"): a second line under their name.
             let about = member && t.at && !plainTags && !paperHandle && nearZoom > 1.25 && Math.abs(point.x) < 0.25 * W && point.y > -0.25 * H // (the name stands over the head, so a body filling the lens has it high in the picture)
               ? aboutSeat(t.seat, seatStats?.get(t.seat), rigs.get(t.seat), players[t.seat]) : [];
@@ -10967,6 +10974,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
               return null;
             };
             let at = fit();
+            if (!at && status && parts.length > 1) { parts=[status]; at=fit(); }
+            if (!at && status && about.length) { about=[]; at=fit(); }
             if (!at && parts.length) { parts=[]; at=fit(); }
             if (!at && about.length) { about=[]; at=fit(); }
             // Near the screen edge, allow a small sideways adjustment.

@@ -309,6 +309,7 @@ let gridAwaited = hosted;
 const showWorld = () => { if (!gridAwaited) return; gridAwaited = false; requestAnimationFrame(() => requestAnimationFrame(() => { view.canvas.style.visibility = ''; })); };
 if (hosted) { view.canvas.style.visibility = 'hidden'; setTimeout(showWorld, 3000); }
 let sheetOpen = !hosted, blueprint = false;
+let enteredRax = sheetOpen;
 let revealTrip = null;
 let chartClip = '';
 const listeningToWorld = () => sheetOpen || (blueprint && !away);
@@ -5246,6 +5247,13 @@ function connect(adopt = null, replacing = null) {
       }
       setMediaIdentity(data.self);
       selfMember = data.self ? {...data.self} : null;
+      // Only a ready connection gets self. A fresh socket (or a new room
+      // on the same socket) may join with the prompt already up.
+      if (selfMember && socket.acRoom !== room) {
+        socket.acRoom = room;
+        socket.acView = selfMember.acView ?? null;
+        shareACView();
+      }
       broadcast.audience(data.studio);
       broadcast.read();
       if (selfMember) delete selfMember.micGrant;
@@ -12382,6 +12390,29 @@ function tendWristWarning(now) {
   wristWarningAt = now;
   sfx.radarBeep(r.at, close, !!(seat >= 0 && player?.phones)); // 🎧 (deeper in headphones)
 }
+// The frame clock stops under other pieces. Report screen transitions
+// directly, without sending a prompt line, piece name or address.
+let viewRetry;
+function shareACView() {
+  clearTimeout(viewRetry);
+  if (ws?.readyState !== WebSocket.OPEN || ws.left || ws.acRoom !== room || !selfMember) return;
+  const view = sheetOpen ? null : away ? 'piece' : blueprint ? 'prompt' : null;
+  if (ws.acView === view) return;
+  if (send({ type: 'ac-view', in: room, view })) ws.acView = view;
+  else viewRetry = setTimeout(shareACView, 250);
+}
+function coverACPiece(covered) {
+  if (away === covered) return;
+  away = covered;
+  if (away) {
+    chartClip = '';
+    sfx.quiet();
+  } else {
+    last = performance.now(); // No catch-up for the time spent unseen.
+    debt = 0;
+  }
+  queueMicrotask(shareACView);
+}
 function changeSheet(open, live = false) {
   if (sheetOpen !== open) clearTimeout(unlockCheck);
   const opening = !sheetOpen && open;
@@ -12390,7 +12421,9 @@ function changeSheet(open, live = false) {
     turnPaper(sameOriginHost()?.document.getElementById('aesthetic-computer'), !open);
   }
   sheetOpen = open;
+  if (open) enteredRax = true;
   blueprint = !open && live;
+  queueMicrotask(shareACView);
   sfx.blueprint(blueprint);
   view.paper(open || live);
   if (!open || opening) setFreeCursor(false);
@@ -12458,10 +12491,7 @@ const paper = !hosted && promptLayer({
     if (locked()) document.exitPointerLock();
     canvas.focus();
   },
-  cover(value) {
-    away = value;
-    if (value) { chartClip = ''; sfx.quiet(); }
-  },
+  cover: coverACPiece,
   resume(destination) {
     sheetShown = true;
     changeSheet(true);
@@ -12501,13 +12531,7 @@ if (hosted) {
         debt = 0;
       }
     }
-    if ('away' in e.data && away !== (e.data.away === true)) {
-      away = e.data.away === true;
-      if (!away) {
-        last = performance.now(); // No catch-up for the time spent unseen.
-        debt = 0;
-      }
-    }
+    if ('away' in e.data) coverACPiece(e.data.away === true);
     // (A resting loop keeps running, slower; the next frame picks up the rate.)
     // The HUD shows only between the paper's full drop and the start of its
     // return, so nothing pops in or out mid-fade (2026-11-03).
@@ -12515,7 +12539,10 @@ if (hosted) {
     if (e.data.phase === 'opened') sheetShown = true;
     if ('open' in e.data) {
       revealTrip = e.data.open ? e.data.trip : null;
-      changeSheet(e.data.open === true, e.data.blueprint === true);
+      // Keep an existing player or drone when another piece takes over.
+      // A preview that was never entered still disconnects.
+      const keepRoom = away && blueprint && enteredRax && ws?.readyState === WebSocket.OPEN && !ws.left;
+      changeSheet(e.data.open === true, e.data.blueprint === true || keepRoom);
     } else { syncMic(); headset.show(sheetOpen && sheetShown); }
   });
   toHost({ type: 'rax:sheet:hello', chart: true, liveEntry: true });

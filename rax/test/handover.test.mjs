@@ -32,6 +32,24 @@ function signIn(room, handle) {
   return member;
 }
 
+test('a second window takes the seat without inheriting the first window’s AC screen', () => {
+  const messages = [];
+  const room = new Room((ws, message) => messages.push(message));
+  const first = signIn(room, 'walker');
+  first.welcomed = true;
+  room.setACView(first, 'piece');
+  room.broadcast();
+  assert.equal(messages.at(-1).members[0].acView, 'piece');
+  const second = signIn(room, 'walker');
+  const roster = messages.at(-1).members;
+  assert.equal(roster.length, 1);
+  assert.equal(roster[0].seat, second.seat);
+  assert.equal(roster[0].acView, undefined);
+  room.setACView(first, 'prompt');
+  room.broadcast();
+  assert.equal(messages.at(-1).members[0].acView, undefined);
+});
+
 test('a body handed to a second window walks for it at once', () => {
   const room = new Room(() => {});
   const first = signIn(room, 'jeffrey');

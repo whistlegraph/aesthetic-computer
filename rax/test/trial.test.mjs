@@ -10,7 +10,7 @@ import WebSocket from 'ws';
 // Exercise the current bowl and its stones, just as obby.test.mjs does.
 const context=process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
-const { CFG,HZ,MAX_PLAYERS,PROTOCOL,STAGE,STAGE_HALF,roofBoxes }=await import('../world.mjs');
+const { CFG,EVENT_TICKS,HZ,MAX_PLAYERS,PROTOCOL,STAGE,STAGE_HALF,roofBoxes }=await import('../world.mjs');
 const { Match }=await import('../match.mjs');
 const { Room }=await import('../room.mjs');
 const { OBBY_BUTTON }=await import('../obby.mjs');
@@ -192,6 +192,54 @@ test('a trial takes ordinary movement and the obby only, then promotes on verifi
   send({type:'input',in:STAGE,commands:[{seq:2,fwd:0,right:0,yaw:0,pitch:0,use:true}]});
   await until(p=>p.players && s.ack===2);
   assert.equal(s.last.use,true);
+});
+
+test('AC screen labels follow the sender through guest play, sign-in and return', async t => {
+  const {app,connect}=await fixture(t);
+  const visitor=await connect(), peer=await connect();
+  const room=app.rooms.get(STAGE);
+  const seat=visitor.welcome.seat;
+  const person=p=>p.members?.find(m=>m.seat===seat);
+  const tell=view=>visitor.send({type:'ac-view', in:STAGE, seat:peer.welcome.seat, view});
+  await peer.until(p=>p.self && person(p));
+  const player=room.match.seats[seat];
+  const session=[...room.sessions.values()].find(m=>m.seat===seat);
+  const activity=session.lastSeatInputAt;
+  peer.seen.length=0;
+  visitor.send({type:'ac-view', in:'elsewhere', view:'piece'});
+  tell('prompt with private words');
+  tell({piece:'private'});
+  tell(undefined);
+  visitor.send({type:'ping',at:32});
+  await visitor.until(p=>p.type==='pong' && p.at===32);
+  assert.equal(session.acView,undefined);
+  tell('prompt');
+  const prompt=await peer.until(p=>person(p)?.acView==='prompt');
+  assert.equal(prompt.self.acView,undefined);
+  assert.equal(room.members[seat].acView,undefined,'screen state stays out of recorded seats');
+  assert.equal(room.public(session).acView,undefined,'a parked body cannot inherit a screen');
+  peer.seen.length=0;
+  tell('prompt');
+  await delay(160);
+  assert.ok(!peer.seen.some(p=>p.type==='presence'),'identical reports stay quiet');
+  visitor.send({type:'account',accessToken:'walker'});
+  await peer.until(p=>person(p)?.handle==='walker' && person(p).acView==='prompt');
+  tell('piece');
+  await peer.until(p=>person(p)?.acView==='piece');
+  visitor.seen.length=peer.seen.length=0;
+  const first=await visitor.until(p=>p.type==='snapshot');
+  const second=await visitor.until(p=>p.type==='snapshot' && p.tick>first.tick);
+  assert.equal(first.tick % EVENT_TICKS,0);
+  assert.equal(second.tick-first.tick,EVENT_TICKS);
+  await peer.until(p=>p.type==='snapshot' && p.tick>first.tick && p.tick<second.tick);
+  peer.seen.length=0;
+  tell('prompt');
+  tell(null);
+  const playing=await peer.until(p=>person(p)?.handle==='walker' && !person(p).acView);
+  await visitor.until(p=>p.type==='snapshot' && p.tick>second.tick && p.tick % EVENT_TICKS);
+  assert.ok(!('acView' in person(playing)));
+  assert.equal(room.match.seats[seat],player);
+  assert.equal(session.lastSeatInputAt,activity,'a screen change is not player input');
 });
 
 test('only game pages in the bowl or shop can take a trial seat',async t=>{
