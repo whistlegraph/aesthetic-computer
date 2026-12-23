@@ -65,7 +65,7 @@ def instagram_target(directory):
     path = directory / "instagram.go"
     try:
         url = read_target(path)
-        if not re.fullmatch(r"rtmps://live-upload\.instagram\.com:443/rtmp/"
+        if not re.fullmatch(r"rtmps://(?:live-upload\.instagram\.com|edgetee-upload-[a-z0-9-]{1,63}\.xx\.fbcdn\.net):443/rtmp/"
                             r"[A-Za-z0-9_-][A-Za-z0-9_.-]{4,255}(?:\?[A-Za-z0-9_.=%&~+:/-]{1,2048})?", url):
             raise ValueError("Unexpected Instagram input")
         return url

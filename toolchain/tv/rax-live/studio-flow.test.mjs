@@ -110,13 +110,15 @@ const id="testvideo01", channelId="operator", streamId="camera";
 let phase=process.env.RECOVER ? (process.env.RECOVER==="live" ? "live" : "complete") : "ready", privacyStatus="public",
     bound=process.env.RECOVER ? streamId : undefined;
 function broadcast(){return {id,snippet:{title:"raX origin bowl",channelId},status:{lifeCycleStatus:phase,privacyStatus},
- contentDetails:{boundStreamId:bound,enableAutoStart:false,enableAutoStop:false}};}
+ contentDetails:{boundStreamId:bound,enableAutoStart:false,enableAutoStop:!!process.env.SCENE}};}
 let igStatus=process.env.SCENE && process.env.RECOVER ? "STARTED" : undefined, polls=0;
 globalThis.fetch=async (url,options)=>{
  if(process.env.RAX_TV_SKIP==="youtube"){record("unwanted-youtube");throw Error("Unexpected request");}
  const u=new URL(url),resource=u.pathname.split("/").pop(),p=u.searchParams;
  const ok=data=>({ok:true,json:async()=>data});
  if(u.hostname==="graph.facebook.com" && process.env.FAIL==="gpu-instagram"){
+   if(process.env.SCENE?.startsWith("seat-") && process.env.HOME!==process.env.TEST_ROOT+"/seat")
+     throw Error("Instagram grant must stay on the seat");
    if(options.headers.Authorization!=="Bearer fake-grant")throw Error("Unexpected grant");
    const row={id:"90001",live_status:igStatus,live_title:"raX origin bowl",
      live_url:"https://www.instagram.com/whistlegraph/live/",current_live_viewer_count:5,
@@ -161,6 +163,8 @@ globalThis.fetch=async (url,options)=>{
   case "liveBroadcasts":
    if(options.method==="POST"){
     if(JSON.parse(options.body).snippet.title!=="raX origin bowl") throw Error("Title missing");
+    const details=JSON.parse(options.body).contentDetails;
+    if(details.enableAutoStart!==false || details.enableAutoStop!==!!process.env.SCENE) throw Error("Unexpected lifecycle");
     record("create");return ok(broadcast());
    }
    if(options.method==="PUT"){record("privatize");privacyStatus="private";return ok(broadcast());}
@@ -490,7 +494,8 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
 // Run both ends of the real bidirectional protocol with separate homes.
 // The child PATH contains only the fixtures and filesystem utilities.
 // No account, browser, cloud executable or live SSH command is available.
-for(const scene of ["live","interrupted","wrong-instagram"])test("server studio over a private pipe — "+scene,async t=>{
+for(const scene of ["live","interrupted","wrong-instagram","seat-live","seat-interrupted"])test("server studio over a private pipe — "+scene,async t=>{
+  const mode=scene.startsWith("seat-")?"--instagram-seat":"--instagram";
   const root=await mkdtemp(join(tmpdir(),"studio-server-"));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const save=(path,text,mode=0o600)=>writeFile(join(root,path),text,{mode});
@@ -498,7 +503,7 @@ for(const scene of ["live","interrupted","wrong-instagram"])test("server studio 
   const venv="relay/rax-live/toolchain/tv/rax-live/.venv/bin";
   for(const dir of ["bin","seat","relay/.config/rax-live","relay/.local/state/rax-tv",venv,"wall","whistlegraph"])
     await mkdir(join(root,dir),{recursive:true});
-  for(const name of ["studio-control","studio-seat","studio-server","studio-twitch","studio-bridge","studio-info","studio",
+  for(const name of ["studio-control","studio-seat","studio-server","studio-twitch","studio-twitch-login","studio-bridge","studio-info","studio",
     "studio-youtube","studio-vps","studio-wall","studio-picture","studio-instagram","studio-instagram-chat","wall/layout"])
     await copyFile(join(import.meta.dirname,name+".mjs"),join(root,name+".mjs"));
   await copyFile(join(import.meta.dirname,"studio-info.json"),join(root,"studio-info.json"));
@@ -518,7 +523,7 @@ for(const scene of ["live","interrupted","wrong-instagram"])test("server studio 
     shift
     if [[ "$1" == session ]];then
       shift
-      [[ "$*" == "--publish 3m --rent-gpu --instagram" ]]
+      [[ "$*" == "--publish 3m --rent-gpu ${mode}" ]]
     else
       [[ "$1" == recover && "$2" =~ ^[a-f0-9]{20}$ ]]
     fi
@@ -565,7 +570,7 @@ for(const scene of ["live","interrupted","wrong-instagram"])test("server studio 
              !existsSync(dir+"tiktok.public") || !existsSync(dir+"instagram.public"))return;
           clearInterval(wait);
           appendFileSync("calls","all-live\\n");
-          if(process.env.SCENE==="interrupted")process.exit(31);
+          if(process.env.SCENE.endsWith("interrupted"))process.exit(31);
           process.kill(process.pid,"SIGTERM");
           resolve();
         },20);
@@ -599,10 +604,10 @@ for(const scene of ["live","interrupted","wrong-instagram"])test("server studio 
     {cwd:root,timeout:13000,env:{HOME:seat,PATH:bin,TEST_ROOT:root,FAIL:"gpu-instagram",SCENE:scene,
       RAX_TV_INFO:join(root,"input.json"),RAX_TV_YOUTUBE_DIR:root,AC_VAULT:root,RAX_TV_TIKTOK_WAIT_MS:"1",...env}})
     .then(r=>({...r,code:0}),error=>error);
-  const result=await invoke(["--publish","3m","--rent-gpu","--instagram"]);
+  const result=await invoke(["--publish","3m","--rent-gpu",mode]);
   const calls=()=>readFile(join(root,"calls"),"utf8").catch(()=>"");
   assert.doesNotMatch(result.stdout+result.stderr,/fake-grant|one-time-only|90001.sample|a{64}/);
-  assert.equal(result.code,scene==="live"?0:1,result.stderr+" "+await calls());
+  assert.equal(result.code,scene.endsWith("live")?0:1,result.stderr+" "+await calls());
   if(scene==="wrong-instagram"){
     assert.equal(await calls(),"");
     return;
@@ -611,7 +616,7 @@ for(const scene of ["live","interrupted","wrong-instagram"])test("server studio 
   assert.match(log,/rent\ninput\ncreate\nbind\nready\nactivate\ncenter-publish\nyoutube-live\nig-preview\nig-started\nall-live/);
   assert.equal(log.split("release\n").length,2);
   assert.match(log,/youtube-complete/);
-  if(scene==="interrupted"){
+  if(scene.endsWith("interrupted")){
     const result=await invoke(["cleanup"],{RECOVER:"complete"});
     assert.equal(result.code,0,result.stderr+" "+await calls());
     log=await calls();

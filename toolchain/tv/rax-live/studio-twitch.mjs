@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
+import { relayGrant } from "./studio-twitch-login.mjs";
 
 const login="whistlegraph";
 function check(ok) {if(!ok)throw Error("Check the Whistlegraph Twitch account and relay input");}
@@ -13,12 +14,12 @@ export async function relayTwitch(vault=process.env.AC_VAULT ||
     join(homedir(),"aesthetic-computer/aesthetic-computer-vault")) {
   const raw=await readFile(join(vault,"whistlegraph/twitch.env"),"utf8")
     .catch(e=>{if(e.code!=="ENOENT")throw e;});
-  if(raw===undefined)return;
-  const {WHISTLEGRAPH_TWITCH_CLIENT_ID:clientId,WHISTLEGRAPH_TWITCH_USER_TOKEN:token}=parseEnv(raw);
-  if(!clientId && !token)return;
+  const {WHISTLEGRAPH_TWITCH_CLIENT_ID:clientId,WHISTLEGRAPH_TWITCH_USER_TOKEN:token}=parseEnv(raw||"");
+  const pair=(clientId || token) ? {clientId,token} : await relayGrant();
+  if(!pair)return;
   const input=JSON.parse(await readFile(join(homedir(),".config/rax-live/twitch-whistlegraph-rax.json"),"utf8"));
   check(Array.isArray(input) && input.length===2);
-  return twitchClient({clientId,token,key:input[1]});
+  return twitchClient({...pair,key:input[1]});
 }
 
 export async function twitchClient({clientId,token,key},request=fetch,now=Date.now) {
@@ -79,5 +80,20 @@ export async function twitchClient({clientId,token,key},request=fetch,now=Date.n
       row.game_id===category && Array.isArray(row.tags) && tags.every(tag=>row.tags.includes(tag)));
     return true;
   }
-  return {sample,preflight,update};
+  async function status(){
+    const live=await sample();
+    const row=await call("channels",owner);
+    check(row?.broadcaster_id===id && row.broadcaster_login===login);
+    return {helix:true,metadata:canManage(),live:!!live,viewers:live?.viewers??null,
+      title:row.title,category:row.game_name,tags:row.tags};
+  }
+  return {sample,preflight,update,status};
+}
+
+if(import.meta.main){
+  try {
+    check(process.argv.length===3 && process.argv[2]==="status");
+    const client=await relayTwitch();
+    console.log(JSON.stringify(client ? await client.status() : {helix:false,metadata:false}));
+  } catch {console.error("Check Whistlegraph's Twitch grant and channel.");process.exitCode=1;}
 }

@@ -2,24 +2,27 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import { requests,respond } from "./studio-bridge.mjs";
-import { eventReads,permit,recoveryPermit,reportStatus } from "./studio-seat.mjs";
+import { eventReads,permit,recoveryPermit,reportStatus,ownInstagram } from "./studio-seat.mjs";
 import { serverArgs } from "./studio-server.mjs";
 import { singleInput } from "./studio-youtube.mjs";
 
 test("only a bounded, explicit publish command authorizes a GPU",()=>{
   assert.deepEqual(serverArgs(["check","--gpu"]),{minutes:0,instagram:false,words:["check","--gpu"]});
   assert.equal(serverArgs(["--publish","45m","--rent-gpu","--instagram"]).minutes,45);
+  assert.equal(serverArgs(["check","--gpu","--instagram-seat"]).seatMode,"api");
+  assert.equal(serverArgs(["--publish","45m","--rent-gpu","--instagram-producer"]).seatMode,"producer");
   for(const a of [["--publish","until-cut","--rent-gpu"],["--publish","121m","--rent-gpu"],
-    ["--publish","2m","--rent-gpu"],["--publish","5m"],["--publish","45m","--rent-gpu","--instagram-producer"],
+    ["--publish","2m","--rent-gpu"],["--publish","5m"],["--publish","45m","--rent-gpu","--instagram","--instagram-producer"],
     ["check","--gpu;true"]])assert.throws(()=>serverArgs(a));
 });
 
-function fixture(minutes=45) {
+function fixture(minutes=45,instagram) {
   const calls=[],event={id:"testvideo01",channelId:"channel",streamId:"stream"};
   const session="f".repeat(20);
   let now=9000;
   const stop=new AbortController();
-  const handle=permit({minutes},{
+  const handle=permit({minutes,...(instagram && {instagram:true,seatMode:"producer"})},{
+    instagram,
     signal:stop.signal,now:()=>now,channel:async()=>"channel",plan:()=>1,
     reserve:async id=>assert.equal(id,session),record:async()=>{},
     rent:async(id,until)=>{
@@ -43,9 +46,54 @@ test("preflight cannot rent, publish, read chat or use a dashboard",async()=>{
   const s=fixture(0);
   await s.handle("setup");await s.handle("channel");
   assert.equal(await s.handle("plan"),1);
-  for (const op of ["reserve","acquire","event","input","activate","live","read","center-publish","center-stop","command"])
+  for (const op of ["reserve","acquire","event","input","activate","live","read","center-publish","center-stop","command","ig-create","ig-end"])
     await assert.rejects(()=>s.handle(op,s.session));
   assert.deepEqual(s.calls,[]);
+});
+
+test("Instagram is bound to one seat preview, after publication and before cutoff",async()=>{
+  const stored=[],actions=[];
+  const client={
+    async create(state,save,validate){
+      validate();
+      actions.push("create");
+      Object.assign(state,{account:"11111",id:"22222"});
+      await save();
+      return ["server","test-key"];
+    },
+    ready:async()=>true,
+    start:async(state,validate)=>{validate();actions.push("start");},
+    sample:async()=>({status:"STARTED"}),
+    comments:async()=>({kind:"api",rows:[]}),
+    end:async state=>{assert.equal(state.id,"22222");actions.push("end");}
+  };
+  const ig=ownInstagram(client,{mode:"producer",title:"raX"},{save:row=>stored.push(structuredClone(row))});
+  const {handle,session,event,advance}=fixture(10,ig);
+  for(const op of ["setup","channel","reserve","acquire","input","event","ready","activate"]) {
+    await assert.rejects(()=>handle("ig-create"));
+    await handle(op,session);
+  }
+  await assert.rejects(()=>handle("ig-create"));
+  await handle("live",event.id);
+  await assert.rejects(()=>handle("ig-create",{title:"other"}));
+  await assert.rejects(()=>handle("ig-start"));
+  assert.deepEqual(await handle("ig-create"),["server","test-key"]);
+  await assert.rejects(()=>handle("ig-create"));
+  await assert.rejects(()=>handle("ig-start"));
+  assert.equal(await handle("ig-ready"),true);
+  await handle("ig-start");
+  await assert.rejects(()=>handle("ig-start"));
+  assert.equal((await handle("ig-sample")).status,"STARTED");
+  assert.deepEqual((await handle("ig-comments")).rows,[]);
+  advance();
+  await assert.rejects(()=>handle("ig-sample"));
+  await handle("release");
+  await handle("ig-end");
+  await handle("ig-end");
+  assert.deepEqual(actions,["create","start","end"]);
+  assert.equal(stored[0].id,"22222");
+  assert.equal(stored.at(-1),null);
+  assert.doesNotMatch(JSON.stringify(stored),/test-key/);
 });
 
 test("private, single-use program control, in order, with a fixed cutoff",async()=>{
@@ -109,6 +157,19 @@ test("YouTube reads are pinned to this event and the chat it returned",async()=>
   await assert.rejects(()=>read({resource:"liveChat/messages",params:{liveChatId:"other"}}));
   await read({resource:"liveChat/messages",params:{liveChatId:"room",pageToken:"next"}});
   assert.deepEqual(calls.map(c=>c.name),["videos","liveChat/messages"]);
+});
+
+test("quota exhaustion stops optional reads and is distinguishable from an offline show",async()=>{
+  const event={id:"testvideo01",channelId:"channel"};
+  let calls=0;
+  const api=async()=>{calls++;throw Object.assign(Error(),{code:"YOUTUBE_QUOTA"});};
+  const read=eventReads(api,event);
+  for(const resource of ["liveBroadcasts","videos","channels"])
+    await assert.rejects(read({resource,params:{id:event.id}}));
+  assert.equal(calls,1);
+  const status={active:true,links:{youtube:"https://www.youtube.com/watch?v="+event.id}};
+  assert.deepEqual(await reportStatus(status,event,api),{...status,youtube:null,youtubeError:"quota-exceeded"});
+  assert.equal(calls,2);
 });
 
 test("one-time YouTube destinations reject busy, reused or misdirected inputs",async()=>{

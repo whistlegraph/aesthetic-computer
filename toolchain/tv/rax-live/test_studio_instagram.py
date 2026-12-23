@@ -25,6 +25,7 @@ class InstagramRelay(TestCase):
             path = Path(root) / "instagram.go"
             for server, key, mode in [(SERVER, DUMMY, 0o644), (SERVER, "../bad/key", 0o600),
                                       ("rtmps://another.invalid/rtmp/", DUMMY, 0o600),
+                                      ("rtmps://edgetee-upload-test.xx.fbcdn.net.invalid:443/rtmp/", DUMMY, 0o600),
                                       (SERVER + "extra/", DUMMY, 0o600)]:
                 path.write_text(json.dumps([server, key]))
                 path.chmod(mode)
@@ -34,6 +35,10 @@ class InstagramRelay(TestCase):
             path.write_text(json.dumps([SERVER, DUMMY]))
             path.chmod(0o600)
             self.assertEqual(studio.instagram_target(path.parent), SERVER + DUMMY)
+            edge = "rtmps://edgetee-upload-west-1.xx.fbcdn.net:443/rtmp/"
+            path.write_text(json.dumps([edge, DUMMY]))
+            path.chmod(0o600)
+            self.assertEqual(studio.instagram_target(path.parent), edge + DUMMY)
             self.assertFalse(path.exists())
 
     def test_marker_expires(self):

@@ -12,6 +12,12 @@ case "$*" in
   rehearse) exec node studio-control.mjs rehearse ;;
   inputs) exec node studio-control.mjs inputs ;;
   instagram-check) exec node studio-instagram.mjs api ;;
+  instagram-mode) exec node studio-instagram.mjs mode ;;
+  twitch-status) exec node studio-twitch.mjs status ;;
+  twitch-connect)
+    [[ ! -t 0 && ! -t 1 ]] || exit 2
+    mkdir -p -m 700 "$state/twitch"
+    exec flock -n -F "$state/twitch/auth.lock" node studio-twitch-login.mjs authorize ;;
 esac
 if [[ $# == 2 && $2 =~ ^[a-f0-9]{20}$ ]]; then
   if [[ $1 == stop ]]; then
@@ -31,14 +37,14 @@ if [[ $# == 2 && $2 =~ ^[a-f0-9]{20}$ ]]; then
 fi
 [[ $1 == session && ! -t 0 && ! -t 1 ]] || exit 2
 shift
-if [[ $# == 3 && $1 == check && $2 == --gpu && $3 == --instagram ]] ||
+if [[ $# == 3 && $1 == check && $2 == --gpu && $3 =~ ^--instagram(-producer|-seat)?$ ]] ||
    [[ $# == 2 && $1 == check && $2 == --gpu ]]; then
   exec systemd-run --user --quiet --wait --pipe --collect --working-directory="$PWD" \
     --property=RuntimeMaxSec=110s --property=Restart=no --property=UMask=0077 \
     --setenv=PATH --setenv=RAX_TV_ON_RELAY=1 --setenv=RAX_TV_YOUTUBE_ONCE=1 \
     "$(command -v node)" "$PWD/studio-server.mjs" "$@"
 fi
-[[ ( $# == 3 || ( $# == 4 && $4 == --instagram ) ) &&
+[[ ( $# == 3 || ( $# == 4 && $4 =~ ^--instagram(-producer|-seat)?$ ) ) &&
     $1 == --publish && $2 =~ ^[1-9][0-9]{0,2}m$ && $3 == --rent-gpu ]] || exit 2
 minutes="${2%m}"
 (( minutes>=3 && minutes<=120 )) || exit 2

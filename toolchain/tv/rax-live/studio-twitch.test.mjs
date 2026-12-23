@@ -52,6 +52,8 @@ test("Helix checks ownership without changing the channel and verifies the reque
   assert.equal(s.writes,1);
   s.live={type:"live",user_login:"whistlegraph",user_id:"234",viewer_count:0};
   assert.deepEqual(await client.sample(),{viewers:0});
+  assert.deepEqual(await client.status(),{helix:true,metadata:true,live:true,viewers:0,
+    title:brand.title,category:undefined,tags:brand.tags});
   await assert.rejects(()=>client.update(brand));
   assert.equal(s.writes,1);
   s.now+=3600000;
@@ -81,4 +83,15 @@ test("a read-only grant leaves the Twitch title and input alone",async()=>{
   assert.deepEqual(await client.preflight(),{metadata:false,verifiedKey:false});
   assert.equal(await client.update(brand),false);
   assert.equal(s.writes,0);
+});
+
+test("the device grant updates the listing without requesting the stream key",async()=>{
+  const s=fake();
+  s.grant.scopes=["channel:manage:broadcast"];
+  s.key="must not read this";
+  const client=await s.open();
+  assert.deepEqual(await client.preflight(),{metadata:true,verifiedKey:false});
+  await client.update(brand);
+  assert.equal(s.writes,1);
+  assert.equal((await client.status()).live,false);
 });

@@ -303,7 +303,7 @@ async function finishChannels(show,camera,instagramTask) {
     if (!show.instagram) return;
     await instagramTask;
     const {endInstagram}=await import("./studio-instagram.mjs");
-    await endInstagram(show,remote);
+    await endInstagram(show,remote,show.instagram.seat ? operator?.instagram : undefined);
   };
   const close=Promise.allSettled([endYoutube(show),endTikTok(show),closeInstagram()]);
   // Let the dashboards end a healthy feed. Bound transmission even if a
@@ -372,8 +372,9 @@ async function publish(minutes,profilePath,option) {
     if (mode!=="gpu" || manual || !["api","producer"].includes(instagramMode))
       throw Error("Instagram needs a timed GPU studio");
     const {checkInstagram}=await import("./studio-instagram.mjs");
-    instagramClient=await checkInstagram(instagramMode);
-    show.instagram={mode:instagramMode,title:show.brand.title,phase:"requested"};
+    instagramClient=operator?.instagram || await checkInstagram(instagramMode);
+    show.instagram={mode:instagramMode,title:show.brand.title,phase:"requested",
+      ...(operator?.instagram && {seat:true})};
   }
   const validate=()=>{if(stop.signal.aborted || Date.now()+5000>=until)throw Error("Show ended");};
   const verified=await check(skip);

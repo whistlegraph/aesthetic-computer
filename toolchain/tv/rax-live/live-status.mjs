@@ -64,22 +64,28 @@ export const publicSession = async () => (await publicAudience())?.session ?? nu
 
 // Read just the public playback path. The signed CDN URL stays in memory
 // and is never passed to a subprocess, terminal, status file or log.
-export async function publicVideo(ms) {
-  const room = publicRoom(await page());
-  if (!room) throw Error("Room offline");
+export async function publicFeed(signal, session) {
+  const html = await page();
+  const room = publicRoom(html);
+  if (!room || (session && roomAudience(html)?.session!==session)) throw Error("Room unavailable");
   const sources = JSON.parse(room.streamData.pull_data.stream_data).data;
   const url = new URL(sources.hd?.main?.flv);
   if (url.protocol!=="https:" || url.port || url.username || url.password ||
       !/\.(?:tiktokcdn|tiktokcdn-us)\.com$/.test(url.hostname)) throw Error("Unavailable public feed");
-  const signal = AbortSignal.timeout(ms);
   const response = await fetch(url,{signal,redirect:"error",headers:{
     "user-agent":"Mozilla/5.0","referer":"https://www.tiktok.com/",
   }});
   if (!response.ok) throw Error("Playback unavailable");
+  return response.body;
+}
+
+export async function publicVideo(ms) {
+  const signal = AbortSignal.timeout(ms);
+  const body = await publicFeed(signal);
   const chunks = [];
   let size = 0;
   try {
-    for await (const chunk of response.body) {
+    for await (const chunk of body) {
       chunks.push(chunk);
       size += chunk.length;
       if (size>28*1024*1024) break;

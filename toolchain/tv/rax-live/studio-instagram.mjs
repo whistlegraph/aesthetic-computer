@@ -1,7 +1,7 @@
 // Instagram is an opt-in fourth output. Only this operator sees the API
 // grant. Only the verified RTMPS destination goes to the private relay.
 import { execFile, execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, lstat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseEnv, promisify } from "node:util";
@@ -17,18 +17,58 @@ const requireThat = (ok, reason = "Instagram verification failed") => {
   if (!ok) throw Error(reason);
 };
 
-export function instagramTarget(server, key) {
-  requireThat(server === ingest && typeof key === "string" &&
-    /^[A-Za-z0-9_-][A-Za-z0-9_.-]{4,255}(?:\?[A-Za-z0-9_.=%&~+:/-]{1,2048})?$/.test(key),
-    "Unexpected Instagram destination");
-  return [ingest, key];
+// Never downgrade a configured vault grant if authentication fails.
+export async function hasLiveGrant(vault = process.env.AC_VAULT ||
+    join(homedir(), "aesthetic-computer/aesthetic-computer-vault")) {
+  const raw = await readFile(join(vault,"whistlegraph/instagram.env"),"utf8")
+    .catch(error=>{if(error.code!=="ENOENT")throw error;});
+  if (raw === undefined) return false;
+  const cfg=parseEnv(raw);
+  return !!(cfg.WHISTLEGRAPH_IG_LIVE_PAGE_TOKEN || cfg.WHISTLEGRAPH_IG_LIVE_USER_ID);
 }
 
-async function credentials(mode, vault = process.env.AC_VAULT ||
+// A separate, optional Facebook Login on the seat has an explicit expiry.
+// Leave time to end the show and recover even on a slow connection.
+export function validLogin(grant,minutes=0,now=Date.now()) {
+  requireThat(numeric(grant?.user) && typeof grant.token==="string" &&
+    /^[A-Za-z0-9_.~+/=-]{35,4096}$/.test(grant.token) && Number.isSafeInteger(grant.expires));
+  return grant.expires*1000>now+(minutes+5)*60000;
+}
+
+async function localLogin(minutes) {
+  const path=join(homedir(),".local/state/rax-tv/instagram-grant.gpg");
+  const stat=await lstat(path).catch(e=>{if(e.code!=="ENOENT")throw e;});
+  if(!stat)return;
+  requireThat(stat.isFile() && !(stat.mode & 0o077) && stat.uid===process.getuid() && stat.size<65536);
+  const {stdout}=await exec("gpg",["--quiet","--batch","--no-tty","--decrypt",path],
+    {timeout:9000,maxBuffer:65536});
+  const grant=JSON.parse(stdout);
+  if(validLogin(grant,minutes))return grant;
+}
+
+export async function seatLiveGrant(minutes) {
+  return await hasLiveGrant() || !!await localLogin(minutes);
+}
+
+export function instagramTarget(server, key) {
+  // Live API also hands out a regional Meta edge for this one broadcast.
+  requireThat(typeof server === "string" && (server === ingest ||
+    /^rtmps:\/\/edgetee-upload-[a-z0-9-]{1,63}\.xx\.fbcdn\.net:443\/rtmp\/$/.test(server)) &&
+    typeof key === "string" &&
+    /^[A-Za-z0-9_-][A-Za-z0-9_.-]{4,255}(?:\?[A-Za-z0-9_.=%&~+:/-]{1,2048})?$/.test(key),
+    "Unexpected Instagram destination");
+  return [server, key];
+}
+
+async function credentials(mode, minutes, vault = process.env.AC_VAULT ||
     join(homedir(), "aesthetic-computer/aesthetic-computer-vault")) {
   const path = "whistlegraph/instagram.env";
   let cfg = parseEnv(await readFile(join(vault, path), "utf8"));
   if (mode === "api") {
+    if (!cfg.WHISTLEGRAPH_IG_LIVE_PAGE_TOKEN && !cfg.WHISTLEGRAPH_IG_LIVE_USER_ID) {
+      const grant=await localLogin(minutes);
+      if(grant)return grant;
+    }
     // An Instagram Login token cannot start a Live API broadcast. Never
     // transmit it to Facebook or try another account when a grant is absent.
     requireThat(cfg.WHISTLEGRAPH_IG_LIVE_PAGE_TOKEN,
@@ -278,15 +318,15 @@ export function producer(call, cfg, browser = dashboard) {
   };
 }
 
-export async function instagram(mode) {
-  const cfg = await credentials(mode);
+export async function instagram(mode,minutes=0) {
+  const cfg = await credentials(mode,minutes);
   const call = graph(cfg.token, mode);
   return mode === "api" ? liveApi(call, cfg.user) : producer(call, cfg);
 }
 
-export async function checkInstagram(mode) {
+export async function checkInstagram(mode,minutes=0) {
   try {
-    const client = await instagram(mode);
+    const client = await instagram(mode,minutes);
     await client.check();
     return client;
   } catch (error) {
@@ -352,7 +392,10 @@ export async function endInstagram(show, remote, client) {
   const cut = () => remote("test ! -e " + dir + " || (cd " + dir +
     " && touch instagram.stop && rm -f instagram.tmp instagram.go instagram.public)");
   try {
-    if (state.id || state.window) await (client || await instagram(state.mode)).end(state);
+    if (state.seat) {
+      requireThat(client);
+      await client.end(state);
+    } else if (state.id || state.window) await (client || await instagram(state.mode)).end(state);
   } finally {
     await cut();
   }
@@ -414,7 +457,10 @@ export async function runInstagram(show, options) {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  if (args.length !== 1 || !["api","producer"].includes(args[0])) process.exitCode = 2;
+  if (args.length === 1 && args[0] === "mode") {
+    try { console.log(await hasLiveGrant() ? "api" : "none"); }
+    catch { process.exitCode=1; }
+  } else if (args.length !== 1 || !["api","producer"].includes(args[0])) process.exitCode = 2;
   else {
     try {
       await checkInstagram(args[0]);

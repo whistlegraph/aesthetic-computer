@@ -26,6 +26,23 @@ output. The relay verifies the Instagram Live API Page grant before
 ordering. `rax-tv server instagram-check` checks only that grant. A token
 for publishing Reels cannot start an Instagram Live.
 
+`rax-control` is the one switch for all four channels. `install-server`
+puts it on PATH on this computer and on the relay, where it forwards one
+JSON request back to this seat. Every answer is one JSON object.
+
+| Command | Result |
+| --- | --- |
+| `rax-control live check` | Preflight TikTok, Twitch, YouTube and Instagram. Rents and publishes nothing. |
+| `rax-control live on 45m --rent-gpu` | Rent once and go live on all four. `--title TITLE` names this show. |
+| `rax-control live on 45m --rent-gpu --no-instagram` | The same show on TikTok, Twitch and YouTube only. The flag works with `live check` too. |
+| `rax-control live status` | The operator status, plus Twitch as Helix confirms it, Instagram's live state, and the GPU camera's frame rate and audio. A reading that fails shows as `null`, never as offline. |
+| `rax-control live off` | End the show and release the rental. Repeat after a lost connection. |
+
+A timed show's YouTube event has automatic stop enabled, so it ends when
+the relay stops sending if the API cannot close it. YouTube chat is read
+at most every 12 seconds, and chat and audience reads stop for the rest
+of the show once the daily API quota is used up.
+
 Jasellite runs the show, gates publication, routes both cameras and reads
 chat. Keep this computer online. Its private user service retains the
 billing account, the YouTube refresh token and the signed-in LIVE Center

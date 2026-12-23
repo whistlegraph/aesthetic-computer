@@ -15,6 +15,7 @@ import { remoteSession, recover } from "./gpu-once.mjs";
 import { publicSession } from "./live-status.mjs";
 import { serverArgs } from "./studio-server.mjs";
 import { respond } from "./studio-bridge.mjs";
+import { checkInstagram, instagram as instagramClient } from "./studio-instagram.mjs";
 
 const folder=join(homedir(),".local/state/rax-tv");
 const jobFile=join(folder,"server-job.json");
@@ -32,7 +33,15 @@ function requireThat(ok) {if(!ok) throw Error("Operation outside this show");}
 // Only reads for the verified event and its public chat. Never accept an
 // endpoint, request body, stream binding, account or destination from SSH.
 export function eventReads(api,event) {
-  let chat;
+  let chat,quota=false;
+  // Optional chat and audience requests share the channel's daily quota.
+  // Stop those reads on exhaustion. End and recovery use the original API.
+  const request=api;
+  api=async(...args)=>{
+    requireThat(!quota);
+    try{return await request(...args);}
+    catch(error){if(error.code==="YOUTUBE_QUOTA")quota=true;throw error;}
+  };
   return async ({resource,params})=>{
     if(resource==="channels") {
       const id=await myChannel(api);
@@ -63,6 +72,53 @@ async function center(task,brand,signal) {
     cwd:import.meta.dirname,signal,timeout:task==="publish"?110000:60000,
     env:{...process.env,RAX_TV_DASHBOARD:JSON.stringify({title:brand.title})}});
   requireThat(stdout.trim()===(task==="publish"?"live":"ended"));
+}
+
+// One instance belongs to one show. Neither remote inputs nor arbitrary
+// arguments can change the account, title, local window or broadcast ID.
+export function ownInstagram(client,state,{save,signal}) {
+  let stage="new",busy=false;
+  return async (op,validate)=>{
+    requireThat(!busy);
+    busy=true;
+    try {
+      if(op==="ig-end"){
+        if(stage==="ended")return;
+        stage="closing";
+        if(state.id || state.window) await client.end(state);
+        stage="ended";
+        if(state.id || state.window) await save(null);
+        return;
+      }
+      validate();
+      if(op==="ig-create"){
+        requireThat(stage==="new");
+        stage="creating";
+        const input=await client.create(state,()=>save(state),validate);
+        requireThat(state.id && state.account);
+        validate();
+        stage="preview";
+        return input;
+      }
+      if(op==="ig-ready"){
+        requireThat(stage==="preview" || stage==="ready");
+        const ready=await client.ready(state);
+        stage=ready ? "ready" : "preview";
+        return ready;
+      }
+      if(op==="ig-start"){
+        requireThat(stage==="ready");
+        stage="starting";
+        await client.start(state,validate,signal);
+        stage="started";
+        return;
+      }
+      requireThat(stage==="started");
+      if(op==="ig-sample")return await client.sample(state);
+      if(op==="ig-comments")return await client.comments(state);
+      throw Error("Unexpected Instagram action");
+    } finally {busy=false;}
+  };
 }
 
 export function permit(settings,ops) {
@@ -150,6 +206,12 @@ export function permit(settings,ops) {
       started||=["live","liveStarting"].includes(status);
       return status;
     }
+    if(op.startsWith("ig-")){
+      requireThat(settings.instagram && settings.seatMode && minutes && arg===undefined && studio);
+      const validate=()=>requireThat(active() && phase==="running" && started &&
+        ops.now()+10000<until);
+      return ops.instagram(op,validate);
+    }
     if(op==="release"){
       requireThat(minutes && phase!=="renting" && phase!=="reserving");
       closed=true;
@@ -170,8 +232,8 @@ export function permit(settings,ops) {
 
 export async function seat(args) {
   process.umask(0o077);
-  const {minutes,instagram}=serverArgs(args);
-  const brand=await loadBrand();
+  const {minutes,instagram,seatMode}=serverArgs(args);
+  const brand=await loadBrand(process.env.RAX_TV_INFO,process.env.RAX_TV_TITLE);
   const api=youtubeApi(),halt=new AbortController();
   const {signal}=halt;
   await mkdir(folder,{recursive:true,mode:0o700});
@@ -181,13 +243,20 @@ export async function seat(args) {
     requireThat(!await publicSession());
     await Promise.all([account(doctl),checkPlan()]);
   }
-  let camera,job,released,finished=false,child;
-  async function record(fields) {
-    const next={...job,...fields};
-    await writeFile(jobFile+".tmp",JSON.stringify(next),{mode:0o600,flush:true});
-    await rename(jobFile+".tmp",jobFile);
-    job=next;
+  let camera,job,released,finished=false,child,recorded=Promise.resolve();
+  function record(fields) {
+    // TikTok, YouTube and Instagram can all confirm at the same time.
+    const update=structuredClone(fields);
+    recorded=recorded.then(async()=>{
+      const next={...job,...update};
+      await writeFile(jobFile+".tmp",JSON.stringify(next),{mode:0o600,flush:true});
+      await rename(jobFile+".tmp",jobFile);
+      job=next;
+    });
+    return recorded;
   }
+  const ig=seatMode && ownInstagram(await checkInstagram(seatMode,minutes),
+    {mode:seatMode,title:brand.title},{save:state=>record({instagram:state}),signal});
   const release=async()=>{
     if(camera) await (released??=camera.release());
   };
@@ -199,23 +268,25 @@ export async function seat(args) {
     await record({ended:stored.id});
     await unlink(eventFile);
   };
-  const handle=permit({minutes,instagram,brand},{
+  const handle=permit({minutes,instagram,seatMode,brand},{
     now:Date.now,signal,channel:()=>availableChannel(api),plan:async()=>{
       await account(doctl);
       return checkPlan();
     },
     reserve:async(studio,until)=>{
-      const next={studio,until,title:brand.title};
+      const next={studio,until,title:brand.title,seatMode};
       await writeFile(jobFile,JSON.stringify(next),{flag:"wx",mode:0o600,flush:true});
       job=next;
-    },record,
+    },record,instagram:ig,
     rent:async(studio,until)=>{
       camera=remoteSession({studio,deferLaunch:true});
       await camera.acquire({signal,until});
       return camera;
     },
     input:channel=>singleInput(api,channel,brand.title),
-    create:(channelId,streamId)=>createShow(api,eventFile,{...brand,channelId,streamId}),
+    // A timed one-use broadcast can also end on ingest loss if the normal
+    // complete transition is unavailable at the rental cutoff.
+    create:(channelId,streamId)=>createShow(api,eventFile,{...brand,channelId,streamId,autoStop:true}),
     reads:event=>eventReads(api,event),publicSession,
     center:(task,signal)=>center(task,brand,signal),
     live:event=>transition(api,event,"live"),release,end,
@@ -236,7 +307,7 @@ export async function seat(args) {
     child?.stdin.end();
     for(const sig of ["SIGTERM","SIGINT","SIGHUP"]) process.off(sig,onStop);
     if (job) {
-      const result=await Promise.allSettled([release(),end(null,false)]);
+      const result=await Promise.allSettled([release(),end(null,false),ig && ig("ig-end")]);
       requireThat(result.every(r=>r.status==="fulfilled"));
       // On an interrupted pipe the local worker still owns recovery.
       if(finished) await unlink(jobFile);
@@ -261,6 +332,11 @@ export function recoveryPermit(job,{publicSession,stop,finish}) {
       requireThat(!arg || (validVideo(job.ended) && job.ended===arg));
       return;
     }
+    // Cleanup closes the local handle before it opens a recovery pipe.
+    if(op==="ig-end"){
+      requireThat(job.seatMode && !job.instagram && arg===undefined);
+      return;
+    }
     requireThat(op==="finished");
     opened=false;
     return finish();
@@ -281,27 +357,43 @@ export async function cleanup() {
   if(!await exists(jobFile))return;
   const job=await read(jobFile);
   requireThat(studioSession(job.studio));
-  // Billing cleanup never waits on a video API or browser.
-  const result=await Promise.allSettled([recover(job.studio),(async()=>{
-    if(await exists(eventFile)){
-      const event=await read(eventFile);
-      requireThat(validVideo(event.id) && (!job.ended || event.id===job.ended));
-      await endYoutube({event,published:false},youtubeApi());
-      job.ended=event.id;
-      await writeFile(jobFile+".tmp",JSON.stringify(job),{mode:0o600,flush:true});
-      await rename(jobFile+".tmp",jobFile);
-      await unlink(eventFile);
-    }
+  const closeInstagram=async()=>{
+    if(!job.instagram)return;
+    requireThat(["api","producer"].includes(job.seatMode) &&
+      job.instagram.mode===job.seatMode && job.instagram.title===job.title);
+    const client=await instagramClient(job.seatMode);
+    await client.end(job.instagram);
+    job.instagram=null;
+  };
+  const closeYouTube=async()=>{
+    if(!await exists(eventFile))return;
+    const event=await read(eventFile);
+    requireThat(validVideo(event.id) && (!job.ended || event.id===job.ended));
+    await endYoutube({event,published:false},youtubeApi());
+    job.ended=event.id;
+    return true;
+  };
+  // Even if one account fails, attempt the others and keep the journal
+  // for recovery. Billing cleanup never waits on a video API or browser.
+  const closeChannels=async()=>{
+    const channels=await Promise.allSettled([closeYouTube(),closeInstagram()]);
+    await writeFile(jobFile+".tmp",JSON.stringify(job),{mode:0o600,flush:true});
+    await rename(jobFile+".tmp",jobFile);
+    if(channels[0].value)await unlink(eventFile);
     await closeRelay(job);
-  })()]);
+    requireThat(channels.every(x=>x.status==="fulfilled"));
+  };
+  const result=await Promise.allSettled([recover(job.studio),closeChannels()]);
   requireThat(result.every(x=>x.status==="fulfilled"));
   await unlink(jobFile);
 }
 
 export async function reportStatus(status,event,api) {
   if(!event || !validVideo(event.id) || status.links?.youtube!==videoLink(event.id)) return status;
-  const youtube=await showStatus(api,event).catch(()=>null);
-  return {...status,youtube};
+  try{return {...status,youtube:await showStatus(api,event)};}
+  catch(error){
+    return {...status,youtube:null,...(error.code==="YOUTUBE_QUOTA" && {youtubeError:"quota-exceeded"})};
+  }
 }
 
 async function status() {

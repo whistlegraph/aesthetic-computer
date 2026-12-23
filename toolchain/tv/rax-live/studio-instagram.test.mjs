@@ -80,7 +80,12 @@ test("fixed provider origins, bearer headers, no redirects, no comment writes or
   assert.deepEqual(calls,["GET","GET"]);
   for (const pair of [["rtmp://live-upload.instagram.com/rtmp/",key],[url+"extra/",key],
        [url,"bad/../key"],["rtmps://live-upload.instagram.com.example.net:443/rtmp/",key],
+       ["rtmps://edgetee-upload-west.xx.fbcdn.net.invalid:443/rtmp/",key],
+       ["rtmps://edgetee-upload-west.xx.fbcdn.net:443/rtmp/extra/",key],
+       ["rtmps://edgetee-upload-west.xx.fbcdn.net@elsewhere.example:443/rtmp/",key],
        [url,key+"\n"]]) assert.throws(()=>instagramTarget(...pair));
+  const edge="rtmps://edgetee-upload-west-1.xx.fbcdn.net:443/rtmp/";
+  assert.deepEqual(instagramTarget(edge,key),[edge,key]);
 });
 
 test("native lifecycle binds the private input to one broadcast and confirms live before the badge", async () => {

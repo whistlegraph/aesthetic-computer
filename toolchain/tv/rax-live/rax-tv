@@ -46,12 +46,12 @@ runner="$HOME/.local/share/rax-live-seat/current/toolchain/tv/rax-live/server-ru
 if [[ -x "$runner" && -z ${RAX_TV_SKIP:-} ]]; then
   case "${1:-status}" in
     studio-check)
-      if [[ ${2:-} == --gpu && ( $# == 2 || ( $# == 3 && $3 == --instagram ) ) ]]; then
+      if [[ ${2:-} == --gpu && ( $# == 2 || ( $# == 3 && $3 =~ ^--instagram(-producer|-seat)?$ ) ) ]]; then
         set -- server check "${@:2}"
       fi ;;
     studio)
       if [[ ${2:-} == --publish && ${3:-} != until-cut && ${4:-} == --rent-gpu &&
-            ( $# == 4 || ( $# == 5 && $5 == --instagram ) ) ]]; then
+            ( $# == 4 || ( $# == 5 && $5 =~ ^--instagram(-producer|-seat)?$ ) ) ]]; then
         set -- server "${@:2}"
       fi ;;
   esac
@@ -354,7 +354,8 @@ case "${1:-status}" in
     fi
     exec ssh -T jasellite systemctl --user stop rax-live ;;
   help|-h|--help)
-    printf '%s\n' 'rax-tv server check --gpu [--instagram]    Check the remote controller' \
+    printf '%s\n' 'rax-control live check | status | on 45m --rent-gpu | off   Installed four-channel operator' \
+      'rax-tv server check --gpu [--instagram]    Check the remote controller' \
       'rax-tv server --publish 45m --rent-gpu [--instagram]    Rent and go live' \
       'rax-tv server status | stop | rehearse | inputs | instagram-check'
     printf '%s\n' 'rax-tv studio-rehearse           Six seconds of the station drawing to private files' \

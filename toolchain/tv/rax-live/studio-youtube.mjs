@@ -35,7 +35,9 @@ export function youtubeApi(folder=process.env.RAX_TV_YOUTUBE_DIR ||
     const value = response.status===204 ? {} : await response.json();
     if (!response.ok) {
       const reason=String(value.error?.errors?.[0]?.reason||"").replace(/[^a-zA-Z0-9_]/g,"").slice(0,40);
-      throw Error("YouTube "+resource+" "+response.status+" "+reason);
+      const error=Error("YouTube "+resource+" "+response.status+" "+reason);
+      if(response.status===403 && reason==="quotaExceeded")error.code="YOUTUBE_QUOTA";
+      throw error;
     }
     return value;
   };
@@ -90,12 +92,12 @@ export async function dedicatedStream(api,relayKeyDigest) {
   return input.id;
 }
 
-export async function createShow(api,file,{title,description,channelId,streamId}) {
+export async function createShow(api,file,{title,description,channelId,streamId,autoStop=false}) {
   if (await access(file).then(()=>true,()=>false)) throw Error("Show already created");
   const created = await api("liveBroadcasts",{part:parts},"POST",{
     snippet:{title,description,categoryId:"20",scheduledStartTime:new Date(Date.now()+60000).toISOString()},
     status:{privacyStatus:"public",selfDeclaredMadeForKids:false},
-    contentDetails:{monitorStream:{enableMonitorStream:false},enableAutoStart:false,enableAutoStop:false,
+    contentDetails:{monitorStream:{enableMonitorStream:false},enableAutoStart:false,enableAutoStop:autoStop,
       latencyPreference:"low",enableDvr:true,recordFromStart:true}});
   if (!/^[\w-]{11}$/.test(created.id)) throw Error("Missing YouTube event");
   const event={id:created.id,streamId,channelId,title};
@@ -103,7 +105,7 @@ export async function createShow(api,file,{title,description,channelId,streamId}
   const b=await api("liveBroadcasts/bind",{id:event.id,streamId,part:parts},"POST");
   if (b.id!==event.id || b.snippet.channelId!==channelId || b.status.lifeCycleStatus!=="ready" ||
       b.contentDetails.boundStreamId!==streamId || b.contentDetails.enableAutoStart ||
-      b.contentDetails.enableAutoStop) throw Error("Check YouTube event binding");
+      b.contentDetails.enableAutoStop!==autoStop) throw Error("Check YouTube event binding");
   return event;
 }
 
@@ -170,7 +172,9 @@ export async function listenYoutube(api,event,emit,status,signal) {
         maxResults:200,...(pageToken && {pageToken})});
       if (signal.aborted) return;
       pageToken=result.nextPageToken;
-      delay=Math.max(3000,Number(result.pollingIntervalMillis)||5000);
+      // Chat reads cost five units each. Stay inside the 15-second freshness
+      // window while leaving room for the show controls and other broadcasts.
+      delay=Math.max(12000,Number(result.pollingIntervalMillis)||5000);
       retries=0;
       status("incoming");
       for (const entry of result.items) {

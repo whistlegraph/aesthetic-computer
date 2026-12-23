@@ -1,0 +1,16 @@
+#!/bin/bash
+# Works from a desktop or a non-interactive SSH session on this seat.
+set -euo pipefail
+umask 077
+cd "$(dirname "$(readlink -f "$0")")"
+export PATH="$HOME/.local/bin:$PATH"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+# Use only the display/session addresses from the user's service manager.
+while IFS='=' read -r name value; do
+  case "$name" in
+    DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|SSH_AUTH_SOCK)
+      if [[ -z ${!name:-} ]]; then export "$name=$value"; fi ;;
+  esac
+done < <(systemctl --user show-environment 2>/dev/null | grep -E '^(DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|SSH_AUTH_SOCK)=' || :)
+exec node ./studio-switch.mjs seat "$@"

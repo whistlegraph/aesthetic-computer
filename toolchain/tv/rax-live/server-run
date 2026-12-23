@@ -4,31 +4,47 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 state="$HOME/.local/state/rax-tv"
 umask 077
+lock_launch(){
+  mkdir -m 700 -p "$state"
+  exec 9>"$state/launch.lock"
+  flock -w 10 9
+}
 case "$1" in
   status)
     [[ $# == 1 ]] || exit 2
     exec node studio-seat.mjs status ;;
-  rehearse|inputs|instagram-check)
+  twitch-connect)
+    [[ $# == 1 ]] || exit 2
+    exec node studio-twitch-login.mjs seat ;;
+  rehearse|inputs|instagram-check|instagram-mode|twitch-status)
     [[ $# == 1 ]] || exit 2
     exec ssh -T -oBatchMode=yes -oForwardAgent=no -oClearAllForwardings=yes -oConnectTimeout=8 jasellite "~/.local/bin/rax-tv-server $1" ;;
   check)
     exec node studio-seat.mjs "$@" ;;
   stop)
     [[ $# == 1 ]] || exit 2
+    lock_launch
+    rm -f -- "$state"/start-*.pending
     node studio-seat.mjs stop || echo "Relay unavailable. Checking the local lease." >&2
-    if systemctl --user is-active --quiet rax-tv-server-seat; then systemctl --user stop rax-tv-server-seat; fi
-    mkdir -m 700 -p "$state"
+    if systemctl --user is-active --quiet rax-tv-server-seat; then
+      systemctl --user stop rax-tv-server-seat || echo "Checking recovery." >&2
+    fi
     exec flock -n -F "$state/operator.lock" node studio-seat.mjs cleanup ;;
   --publish)
-    [[ ( $# == 3 || ( $# == 4 && $4 == --instagram ) ) &&
+    [[ ( $# == 3 || ( $# == 4 && $4 =~ ^--instagram(-producer|-seat)?$ ) ) &&
        $2 =~ ^[1-9][0-9]{0,2}m$ && $3 == --rent-gpu ]] || exit 2
     minutes="${2%m}"
     ((minutes>=3 && minutes<=120)) || exit 2
-    mkdir -p -m 700 "$state"
+    lock_launch
+    if [[ -n ${RAX_TV_LAUNCH_ID:-} ]]; then
+      [[ $RAX_TV_LAUNCH_ID =~ ^[a-f0-9]{24}$ && -f "$state/start-$RAX_TV_LAUNCH_ID.pending" ]] || exit 75
+    fi
+    rm -f -- "$state"/start-*.pending
     exec systemd-run --user --collect --unit=rax-tv-server-seat --working-directory="$PWD" \
       --property=RuntimeMaxSec="$((minutes*60+150))s" --property=TimeoutStopSec=360s \
       --property=KillMode=mixed --property=Restart=no --property=UMask=0077 \
       --setenv=PATH --setenv=SSH_AUTH_SOCK --setenv=RAX_TV_YOUTUBE_DIR --setenv=RAX_TV_INFO \
+      --setenv=AC_VAULT --setenv=RAX_TV_TITLE \
       --setenv=RAX_TV_TIKTOK_PROFILE --setenv=RAX_TV_GPU --setenv=RAX_TV_PLAY_LINK \
       "$(command -v flock)" -n -F "$state/operator.lock" /bin/bash "$PWD/server-run" worker "$@" ;;
   worker)
