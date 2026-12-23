@@ -19,7 +19,7 @@
 //   node toolchain/analytics/ac-fishery-wallpaper.mjs          loop (LaunchAgent)
 //   node toolchain/analytics/ac-fishery-wallpaper.mjs --once   one snapshot to stdout
 import { execFile } from "node:child_process";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, openSync, readSync, closeSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,6 +41,9 @@ const TEXT_SCALE = Number(process.env.AC_FISHERY_TEXT || 2);
 // Who left stays as a faded ghost this long, with how long they were on.
 const GHOST_MINUTES = 20;
 const GHOSTS_MAX = 12;
+// 🆕 A handle made this recently is news. Each tick asks for this window again
+// and says only the ones it has not seen, so a missed tick loses nothing.
+const HANDLE_MINUTES = Number(process.env.AC_FISHERY_HANDLE_MINUTES || 15);
 const STAFF = (process.env.AC_FISHERY_STAFF || "jeffrey").split(",").map(h => h.trim().replace(/^@/, "")).filter(Boolean);
 
 // Only properties that boot the AC runtime walk the wallpaper: client domains,
@@ -115,7 +118,17 @@ try {
     ], { maxTimeMS: 15000 }).toArray();
     referrers = rows.map(r => ({ domain: r._id || "", n: r.n }));
   }
-  console.log("ACFISH:" + JSON.stringify({ observedAt: +now / 1000, hourStart: +hourStart / 1000, anon, events, hour, referrers }));
+  // New handles, from the server's own record of each one (handle.mjs logs
+  // "handle:create" once, when a handle is first made; a rename is not one).
+  // A slow log never holds the walkers: without it the tick says null.
+  let made = null;
+  try {
+    made = (await db.collection("logs").find(
+      { action: "handle:create", when: { $gte: new Date(+now - ${HANDLE_MINUTES} * 60000) } },
+      { projection: { _id: 1, value: 1, when: 1 }, maxTimeMS: 5000 },
+    ).sort({ when: 1 }).limit(40).toArray()).map(r => ({ id: "h" + h(String(r._id)), handle: String(r.value || ""), at: +r.when / 1000 }));
+  } catch {}
+  console.log("ACFISH:" + JSON.stringify({ observedAt: +now / 1000, hourStart: +hourStart / 1000, anon, events, hour, referrers, made }));
 } finally { await closePool(); }
 `;
 }
@@ -240,6 +253,103 @@ async function raxMap() {
   return map;
 }
 
+// 🆕 Which of Lith's recent handles are news. The first reading is history:
+// it is remembered and nothing is said, so a restart never repeats a name.
+// A reading that failed (null) leaves what was seen alone.
+export function newHandles(made, state) {
+  if (!Array.isArray(made)) return [];
+  const seen = state.handlesSeen;
+  // (lib/text.mjs validateHandle: letters and digits, joined by single dots or underscores.)
+  const rows = made.filter(m => m && m.id && /^[a-z0-9]+([._][a-z0-9]+)*$/i.test(m.handle || "") && m.handle.length <= 16);
+  state.handlesSeen = new Set([...(seen || []), ...rows.map(m => m.id)].slice(-400));
+  return seen ? rows.filter(m => !seen.has(m.id)) : [];
+}
+
+// The words for a Mac without the sung clips: "New handle, cozy sac."
+// A handle's dots and underscores are read as spaces.
+export function handleWords(fresh) {
+  const names = fresh.map(m => m.handle.replace(/[._-]+/g, " ").trim()).filter(Boolean);
+  if (!names.length) return "";
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  return `New handle${names.length > 1 ? "s" : ""}, ${list}.`;
+}
+
+// 🎤 The AesthetiVox call, as Slab's Rax awareness sings a player
+// (slab/menubar-swift RaxAwareness.swift `song`): the name's clip, then the
+// action's, from the same bank. `made-a-new-handle` is in pop/bin/rax-song.mjs;
+// a name's clip is `name-<handle, dashes for dots and underscores>`.
+const SLAB_HOME = process.env.SLAB_HOME || join(homedir(), ".local/share/slab");
+const SLAB_STATE = join(SLAB_HOME, "state");
+const BANK = join(SLAB_HOME, "sounds/rax/song-v1");
+const VOICE_HELPER = join(process.env.SLAB_BIN || join(homedir(), ".local/bin"), "rax-voice");
+const HANDLE_LINE = "made-a-new-handle";
+const clip = key => join(BANK, key + ".wav");
+export const nameKey = handle => "name-" + handle.toLowerCase().replace(/[._]+/g, "-");
+const run = (file, args, options = {}) => new Promise(resolve => execFile(file, args, options, error => resolve(!error)));
+
+// Seconds of a PCM wav, from its header: where the next clip comes in.
+function wavSeconds(file) {
+  const head = Buffer.alloc(44), fd = openSync(file, "r");
+  try { readSync(fd, head, 0, 44, 0); } finally { closeSync(fd); }
+  const rate = head.readUInt32LE(28);
+  return rate ? Math.max(0, statSync(file).size - 44) / rate : 0;
+}
+
+// One call, loaded whole and played on one clock (afplay cannot be told when
+// to start a second file): the clips are joined with the menu bar's overlap,
+// so only the name's reverberation runs under the action.
+async function singClips(files) {
+  if (files.length === 1) return run("/usr/bin/afplay", ["-v", "0.85", files[0]], { timeout: 20000 });
+  const out = join(SLAB_STATE, `.handle-call-${process.pid}.wav`);
+  let at = 0;
+  const delays = files.map(file => { const ms = Math.round(at * 1000); at += Math.max(0.1, wavSeconds(file) - 0.32); return ms; });
+  const graph = files.map((_, i) => `[${i}]adelay=${delays[i]}[c${i}]`).join(";") + ";" +
+    files.map((_, i) => `[c${i}]`).join("") + `amix=inputs=${files.length}:normalize=0`;
+  const ffmpeg = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].find(existsSync);
+  try {
+    if (ffmpeg && await run(ffmpeg, ["-v", "error", "-y", ...files.flatMap(f => ["-i", f]), "-filter_complex", graph, out], { timeout: 20000 }))
+      return await run("/usr/bin/afplay", ["-v", "0.85", out], { timeout: 30000 });
+    // Without ffmpeg, one clip after another.
+    for (const file of files) if (!await run("/usr/bin/afplay", ["-v", "0.85", file], { timeout: 20000 })) return false;
+    return true;
+  } finally { try { rmSync(out, { force: true }); } catch {} }
+}
+
+// A new handle has no clip of its name yet: the same helper the menu bar
+// uses makes it (one short paid take, kept for good). If that fails the
+// call is "a player made a new handle", and with no bank at all the system
+// voice says it.
+let singing = Promise.resolve();
+function singHandle(m) {
+  singing = singing.then(async () => {
+    if (!existsSync(clip(HANDLE_LINE)) || !existsSync(clip("player"))) return run("/usr/bin/say", [handleWords([m])], { timeout: 30000 });
+    const key = nameKey(m.handle);
+    if (!existsSync(clip(key)) && existsSync(VOICE_HELPER)) {
+      await run(VOICE_HELPER, ["--name", key.slice(5)], { timeout: 150000,
+        env: { ...process.env, PATH: `${join(homedir(), ".local/bin")}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${process.env.PATH || ""}` } });
+    }
+    const sung = await singClips([clip(existsSync(clip(key)) ? key : "player"), clip(HANDLE_LINE)]);
+    console.log(`${new Date().toISOString()} sang @${m.handle}${existsSync(clip(key)) ? "" : " as a player"}${sung ? "" : " (playback failed)"}`);
+  }).catch(error => console.error(`${new Date().toISOString()} handle song: ${error.message}`));
+  return singing;
+}
+
+// 📣 Sung on this Mac, beside Slab's Rax awareness and under its two
+// switches (slab/menubar-swift Paths.swift): nothing without "Rax awareness",
+// a line in its log with it, and the voice unless "Say it aloud" is off.
+export function announceHandles(fresh) {
+  if (!fresh.length) return;
+  console.log(`${new Date().toISOString()} new handle ${fresh.map(m => "@" + m.handle).join(" ")}`);
+  if (process.platform !== "darwin" || !existsSync(join(SLAB_STATE, "rax-awareness"))) return;
+  const local = at => {
+    const d = new Date(at * 1000), off = -d.getTimezoneOffset(), p = n => String(Math.trunc(Math.abs(n))).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${off < 0 ? "-" : "+"}${p(off / 60)}:${p(off % 60)}`;
+  };
+  try { appendFileSync(join(SLAB_STATE, "rax-awareness.log"), fresh.map(m => `${local(m.at)}\t@${m.handle} made a new handle\n`).join("")); } catch {}
+  if (existsSync(join(SLAB_STATE, "rax-speech-off"))) return;
+  return Promise.all(fresh.map(singHandle));
+}
+
 function write(data) {
   mkdirSync(dirname(OUT), { recursive: true });
   const tmp = `${OUT}.${process.pid}.tmp`;
@@ -251,8 +361,12 @@ async function tick(state) {
   const out = await lith(remoteScript({ referrers: state.n % REFERRERS_EVERY === 0 }));
   const at = out.indexOf("ACFISH:");
   if (at < 0) throw new Error("Lith returned no fishery rows");
-  const snap = snapshot(JSON.parse(out.slice(at + 7)), state);
+  const raw = JSON.parse(out.slice(at + 7));
+  const snap = snapshot(raw, state);
   state.n++;
+  // The window's handles ride the snapshot too, newest last (public names only).
+  if (Array.isArray(raw.made)) snap.handles = raw.made.map(({ handle, at }) => ({ handle, at }));
+  try { announceHandles(newHandles(raw.made, state)); } catch (error) { console.error(`${new Date().toISOString()} handles: ${error.message}`); }
   // A map that does not answer keeps the last one; the walkers go out anyway.
   try { state.map = await raxMap(); } catch (error) { console.error(`${new Date().toISOString()} ${error.message}`); }
   if (state.map) snap.world = state.map;
