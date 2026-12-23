@@ -62,6 +62,11 @@ export const score = [
   ...[['picked up','lift'], ['dropped','drop'], ['threw','throw']].flatMap(([verb,tune]) =>
     [items.slice(0,9), items.slice(9)].map(group => group.map(item => phrase(verb + ' ' + item, tune)))),
 ];
+// 🆕 Lines another singer calls for, recorded with the bank. `score` alone is
+// the menu bar's vocabulary (slab/menubar-swift/tests/rax-presence.sh holds
+// the two equal). An AC handle was made: the fishery feeder sings it after
+// the name (toolchain/analytics/ac-fishery-wallpaper.mjs).
+export const beside = [[phrase('made a new han/dle', 'win')]];
 
 export function handle(name) {
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 64) throw Error('Invalid Rax handle');
@@ -111,5 +116,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const prepare = args.includes('--takes-only');
   if (mode === '--guest-names' || (mode === '--bank' && !prepare)) guestNames();
   if (mode === '--name') sing([handle(args[0] || '')], prepare);
-  if (mode === '--bank') for (const group of score) sing(group, prepare);
+  if (mode === '--bank') for (const group of [...score, ...beside]) sing(group, prepare);
 }
