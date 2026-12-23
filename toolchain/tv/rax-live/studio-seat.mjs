@@ -20,6 +20,7 @@ import { checkInstagram, instagram as instagramClient } from "./studio-instagram
 const folder=join(homedir(),".local/state/rax-tv");
 const jobFile=join(folder,"server-job.json");
 const eventFile=join(folder,"server-event.json");
+const pendingFile=join(folder,"youtube-pending.json");
 const exec=promisify(execFile);
 const ssh=["-T","-oBatchMode=yes","-oForwardAgent=no","-oClearAllForwardings=yes",
   "-oConnectTimeout=8","-oServerAliveInterval=4","-oServerAliveCountMax=2","jasellite"];
@@ -317,7 +318,7 @@ export async function seat(args) {
 
 // A recovery pipe can end only the recorded room. It cannot rent a
 // machine, create an input, open a dashboard for publishing or read chat.
-export function recoveryPermit(job,{publicSession,stop,finish}) {
+export function recoveryPermit(job,{publicSession,stop,finish,parked}) {
   requireThat(studioSession(job.studio));
   let opened=false,attempted=false;
   return async (op,arg)=>{
@@ -329,7 +330,9 @@ export function recoveryPermit(job,{publicSession,stop,finish}) {
       return stop();
     }
     if(op==="end"){
-      requireThat(!arg || (validVideo(job.ended) && job.ended===arg));
+      // A parked event stays on this seat. The relay may then finish.
+      requireThat(!arg || (validVideo(job.ended) && job.ended===arg) ||
+        (validVideo(parked) && parked===arg));
       return;
     }
     // Cleanup closes the local handle before it opens a recovery pipe.
@@ -343,9 +346,9 @@ export function recoveryPermit(job,{publicSession,stop,finish}) {
   };
 }
 
-async function closeRelay(job) {
+async function closeRelay(job,parked) {
   let finished=false;
-  const handle=recoveryPermit(job,{publicSession,stop:()=>center("stop",job),finish:()=>{finished=true;}});
+  const handle=recoveryPermit(job,{publicSession,stop:()=>center("stop",job),finish:()=>{finished=true;},parked});
   const child=spawn("ssh",[...ssh,endpoint+"recover "+job.studio],{
     timeout:120000,stdio:["pipe","pipe","inherit"]});
   const [code]=await Promise.all([once(child,"close").then(([code])=>code),
@@ -353,39 +356,83 @@ async function closeRelay(job) {
   requireThat(code===0 && finished);
 }
 
-export async function cleanup() {
-  if(!await exists(jobFile))return;
-  const job=await read(jobFile);
+// Close one finished show. Effects are injected so the order can be tested.
+// An exhausted daily quota is the only YouTube failure that parks an event,
+// and only after the rental is verified deleted, Instagram has ended and the
+// relay has closed TikTok and removed this show's inputs. Any other failure
+// keeps the whole journal for the next attempt.
+export async function closeShow(job,ops) {
   requireThat(studioSession(job.studio));
-  const closeInstagram=async()=>{
-    if(!job.instagram)return;
-    requireThat(["api","producer"].includes(job.seatMode) &&
-      job.instagram.mode===job.seatMode && job.instagram.title===job.title);
-    const client=await instagramClient(job.seatMode);
-    await client.end(job.instagram);
-    job.instagram=null;
-  };
+  let event,parked=false;
   const closeYouTube=async()=>{
-    if(!await exists(eventFile))return;
-    const event=await read(eventFile);
+    event=await ops.event();
+    if(!event)return false;
     requireThat(validVideo(event.id) && (!job.ended || event.id===job.ended));
-    await endYoutube({event,published:false},youtubeApi());
+    try {await ops.endYoutube(event);}
+    catch(error){
+      if(error?.code!=="YOUTUBE_QUOTA")throw error;
+      parked=true;
+      return false;
+    }
     job.ended=event.id;
     return true;
   };
   // Even if one account fails, attempt the others and keep the journal
   // for recovery. Billing cleanup never waits on a video API or browser.
   const closeChannels=async()=>{
-    const channels=await Promise.allSettled([closeYouTube(),closeInstagram()]);
-    await writeFile(jobFile+".tmp",JSON.stringify(job),{mode:0o600,flush:true});
-    await rename(jobFile+".tmp",jobFile);
-    if(channels[0].value)await unlink(eventFile);
-    await closeRelay(job);
+    const channels=await Promise.allSettled([closeYouTube(),ops.endInstagram(job)]);
+    await ops.saveJob(job);
+    if(channels[0].value)await ops.dropEvent();
+    await ops.closeRelay(job,parked ? event.id : undefined);
     requireThat(channels.every(x=>x.status==="fulfilled"));
   };
-  const result=await Promise.allSettled([recover(job.studio),closeChannels()]);
+  const result=await Promise.allSettled([ops.recover(job.studio),closeChannels()]);
   requireThat(result.every(x=>x.status==="fulfilled"));
-  await unlink(jobFile);
+  if(parked){
+    await ops.park(event);
+    await ops.dropEvent();
+  }
+  await ops.dropJob();
+  return parked;
+}
+
+// The same list that rax-tv studio-stop --youtube ends. While it exists no
+// show with YouTube can start. A show without YouTube can.
+async function pendingRows() {
+  if(!await exists(pendingFile))return [];
+  const rows=await read(pendingFile);
+  requireThat(Array.isArray(rows) && rows.length && rows.every(row=>validVideo(row?.event?.id) &&
+    typeof row.published==="boolean"));
+  return rows;
+}
+async function park(event) {
+  const rows=await pendingRows();
+  if(rows.some(row=>row.event.id===event.id))return;
+  await writeFile(pendingFile+".tmp",JSON.stringify([...rows,{event,published:false}]),{mode:0o600,flush:true});
+  await rename(pendingFile+".tmp",pendingFile);
+}
+
+export async function cleanup() {
+  if(!await exists(jobFile))return;
+  const job=await read(jobFile);
+  const parked=await closeShow(job,{
+    event:async()=>await exists(eventFile) ? read(eventFile) : undefined,
+    endYoutube:event=>endYoutube({event,published:false},youtubeApi()),
+    endInstagram:async job=>{
+      if(!job.instagram)return;
+      requireThat(["api","producer"].includes(job.seatMode) &&
+        job.instagram.mode===job.seatMode && job.instagram.title===job.title);
+      const client=await instagramClient(job.seatMode);
+      await client.end(job.instagram);
+      job.instagram=null;
+    },
+    saveJob:async job=>{
+      await writeFile(jobFile+".tmp",JSON.stringify(job),{mode:0o600,flush:true});
+      await rename(jobFile+".tmp",jobFile);
+    },
+    dropEvent:()=>unlink(eventFile),closeRelay,recover,park,dropJob:()=>unlink(jobFile)});
+  if(parked)console.error("YouTube's API quota is used up, so its event is parked. Everything else is closed. "+
+    "Run rax-tv studio-stop --youtube after the quota resets at midnight Pacific.");
 }
 
 export async function reportStatus(status,event,api) {
@@ -401,6 +448,8 @@ async function status() {
   const event=await read(eventFile).catch(e=>{if(e.code!=="ENOENT")throw e;});
   const report=await reportStatus(JSON.parse(stdout),event,youtubeApi());
   if(!report.active && await exists(jobFile))report.recoveryPending=true;
+  const waiting=await pendingRows().then(rows=>rows.length,()=>1);
+  if(waiting)report.youtubePending=waiting;
   console.log(JSON.stringify(report));
 }
 

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import { requests,respond } from "./studio-bridge.mjs";
-import { eventReads,permit,recoveryPermit,reportStatus,ownInstagram } from "./studio-seat.mjs";
+import { eventReads,permit,recoveryPermit,reportStatus,ownInstagram,closeShow } from "./studio-seat.mjs";
 import { serverArgs } from "./studio-server.mjs";
 import { singleInput } from "./studio-youtube.mjs";
 
@@ -225,4 +225,68 @@ test("the seat checks YouTube only for the current relay link and binding", asyn
   status.links.youtube="https://www.youtube.com/watch?v=testvideo01";
   assert.equal((await reportStatus(status,event,api)).youtube,"live");
   assert.equal((await reportStatus(status,{...event,streamId:"elsewhere"},api)).youtube,null);
+});
+
+function closing(job,fail={}) {
+  const calls=[],event={id:"testvideo01",streamId:"testinput",channelId:"channel",title:"raX"};
+  const step=name=>async(...args)=>{
+    calls.push(name);
+    if(fail[name])throw fail[name];
+    if(name==="closeRelay")calls.push("relay:"+args[1]);
+  };
+  const ops={event:async()=>fail.noEvent ? undefined : event};
+  for(const name of ["endYoutube","endInstagram","saveJob","dropEvent","closeRelay","recover","park","dropJob"])
+    ops[name]=step(name);
+  return {calls,event,run:()=>closeShow(job,ops)};
+}
+const quota=()=>Object.assign(Error("YouTube channels 403 quotaExceeded"),{code:"YOUTUBE_QUOTA"});
+
+test("an exhausted YouTube quota parks only the event, after the rental and relay are closed",async()=>{
+  const job={studio:"f".repeat(20),room:"e".repeat(64)};
+  const show=closing(job,{endYoutube:quota()});
+  assert.equal(await show.run(),true);
+  assert.equal(job.ended,undefined);
+  assert.ok(show.calls.includes("recover") && show.calls.includes("relay:"+show.event.id));
+  // Nothing is parked or dropped until every other part has closed.
+  assert.deepEqual(show.calls.slice(-3),["park","dropEvent","dropJob"]);
+  assert.ok(show.calls.indexOf("closeRelay")<show.calls.indexOf("park"));
+  // The relay may finish with the parked event and no other.
+  const handle=recoveryPermit(job,{finish(){},stop(){},publicSession:async()=>null,parked:show.event.id});
+  await handle("recovery");
+  await assert.rejects(()=>handle("end","testvideo02"));
+  await handle("end",show.event.id);
+  const strict=recoveryPermit(job,{finish(){},stop(){},publicSession:async()=>null});
+  await strict("recovery");
+  await assert.rejects(()=>strict("end",show.event.id));
+});
+
+test("a rental, relay, Instagram or other YouTube failure keeps the whole journal",async()=>{
+  const job=()=>({studio:"f".repeat(20),room:"e".repeat(64)});
+  for(const fail of [{endYoutube:quota(),recover:Error("rental")},{endYoutube:quota(),closeRelay:Error("relay")},
+      {endYoutube:quota(),endInstagram:Error("instagram")},{endYoutube:Error("YouTube liveBroadcasts 500 ")},
+      {endYoutube:Object.assign(Error(),{code:"OTHER"})}]) {
+    const show=closing(job(),fail);
+    await assert.rejects(show.run);
+    assert.ok(!show.calls.includes("park") && !show.calls.includes("dropJob") && !show.calls.includes("dropEvent"));
+  }
+  // A normal end and a show with no event park nothing.
+  for(const fail of [{},{noEvent:true}]) {
+    const show=closing(job(),fail);
+    assert.equal(await show.run(),false);
+    assert.ok(!show.calls.includes("park") && show.calls.at(-1)==="dropJob" && show.calls.includes("relay:undefined"));
+  }
+});
+
+test("a parked YouTube event blocks every show with YouTube and leaves the TikTok camera free",async()=>{
+  const {readFile}=await import("node:fs/promises");
+  const seat=await readFile(new URL("./studio-seat.mjs",import.meta.url),"utf8");
+  assert.match(seat,/for\(const name of \[[^\]]*"youtube-pending"\]\)\s*requireThat\(!await exists/);
+  const control=await readFile(new URL("./studio-control.mjs",import.meta.url),"utf8");
+  assert.match(control,/if \(!skip && await exists\(pendingFile\)\) throw Error\("An earlier YouTube event is still open"\)/);
+  const {liveState}=await import("./studio-switch.mjs");
+  assert.equal(liveState({active:false,youtubePending:1},false).state,"recovery-pending");
+  const launcher=await readFile(new URL("./rax-tv",import.meta.url),"utf8");
+  const guard=/require_no_remote\(\) \{[\s\S]*?\n\}/.exec(launcher)[0];
+  assert.match(guard,/server-job\.json/);
+  assert.doesNotMatch(guard,/youtube-pending/);
 });

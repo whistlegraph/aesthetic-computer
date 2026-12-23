@@ -43,6 +43,15 @@ the relay stops sending if the API cannot close it. YouTube chat is read
 at most every 12 seconds, and chat and audience reads stop for the rest
 of the show once the daily API quota is used up.
 
+If the YouTube quota is used up when a show ends, `rax-tv server stop`
+still deletes the rental, ends the other channels and closes the relay.
+It then keeps the YouTube event alone in `youtube-pending.json`, and
+status shows `youtubePending`. Any other failure keeps the whole show
+for the next `rax-tv server stop`. While an event is parked no show with
+YouTube starts. The TikTok camera of `rax-tv remote` can. Run
+`rax-tv studio-stop --youtube` after the quota resets at midnight Pacific
+time.
+
 Jasellite runs the show, gates publication, routes both cameras and reads
 chat. Keep this computer online. Its private user service retains the
 billing account, the YouTube refresh token and the signed-in LIVE Center
