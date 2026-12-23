@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-// Run with the same bare Origin geometry as the browser. Playrooms keeps
-// a second hull too, behind the arch home to the landing.
+// Run with the same bare Origin geometry as the browser.
 const runner = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { Match } = await import('../match.mjs');
@@ -20,19 +19,16 @@ const { bounceCounter } = await import('../trampoline-combo.mjs');
 if (runner != null) process.env.NODE_TEST_CONTEXT = runner;
 
 const epoch = Date.UTC(2026,11,13);
-const { PLAYROOMS, LANDING } = await import('../world-paths.mjs');
-const { crossing } = await import('../world-walk.mjs');
 const roof = roofBoxes(STAGE_HALF,STAGE);
 const feet = p => p.y-eyeHeightOf(p);
 const close = (a,b,epsilon=.001) => assert.ok(Math.abs(a-b)<epsilon, a+' vs '+b);
 const course = m => voyage(m.now()/1000,m.focusedBowl);
-function room(age=90,focused=false,district=STAGE) {
+function room(age=90,focused=false) {
   const m = new Match();
-  m.district = district;
   m.now = () => epoch + 1000*(age+m.tick/HZ);
   m.half = STAGE_HALF;
   m.setStageScheme('practice');
-  m.setWalls(district===STAGE ? roof : roofBoxes(STAGE_HALF,district));
+  m.setWalls(roof);
   if (focused) m.setFocusedBowl(true);
   m.phase = 'playing';
   return m;
@@ -111,29 +107,6 @@ test('ordinary running jumps and an early second tap fall short, wings carry a r
     assert.equal(crossed,!!wings);
     if (!wings) assert.ok(s.player.swimming && !m.trampBowl.active);
   }
-});
-
-test('beside the home arch a timed second jump crosses and no stride toward the bowl leaves Playrooms',()=>{
-  // The arch to the landing stands on the line between the two centres.
-  for (const side of [-1,1]) for (const second of [0,6,30]) {
-    const m=room(93,false,PLAYROOMS), x=bowl.stand*side, r=WALK.inner+.8, z=-Math.sqrt(r*r-x*x);
-    const yaw=Math.atan2(bowl.x-x,bowl.z-z)*180/Math.PI;
-    const s=join(m,z,WALK.y);
-    s.player.x=x;
-    let crossed=false;
-    for (let seq=1;seq<=HZ*3;seq++) {
-      const c={...input(seq,yaw,+(seq<=110),seq===1 || seq===second)};
-      m.input(s.player.seat,[c]);
-      m.step();
-      assert.equal(crossing(PLAYROOMS,s.player,c),null);
-      if (s.player.seaTicks || s.player.swimming) break;
-      if (s.player.trampolineBeat?.letters) {crossed=true;break;}
-    }
-    assert.equal(crossed,second===30,side+' '+second);
-  }
-  // The same stride down the middle walks home through the arch.
-  const m=room(93,false,PLAYROOMS), s=join(m,-15.5,WALK.y);
-  assert.equal(crossing(PLAYROOMS,s.player,input(1,180,1))?.out,LANDING);
 });
 
 test('a shallow meteor wake on the walkway does not swallow the jump input',()=>{

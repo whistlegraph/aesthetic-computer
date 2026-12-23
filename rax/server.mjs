@@ -97,8 +97,6 @@ import { ZombieWaves } from './zombie-waves.mjs';
 import { Trampoline } from './trampoline.mjs';
 import { JUNGLE_ROOM } from './jungle.mjs';
 import { popOut } from './jungle-door.mjs';
-import { COURTS, LANDING, PLAYROOMS, courtHeight, landingSpawn, publicWalk, sideBowl, walkRoom } from './world-paths.mjs';
-import { crossing, walks as paths, walkAllowed, walkArrival, walkFrom } from './world-walk.mjs';
 import { bowlWindows, portalArrival, windowById } from './bowl-windows.mjs';
 import { canStep, tellWindows, windowAim } from './window-view.mjs';
 import { FUNGUS_ROOM, FUNGUS_ARRIVALS, fungusSpawn } from './fungus-room.mjs';
@@ -796,9 +794,8 @@ export function createRaxServer({
   // 📋 Everyone who has been here, with their kills and deaths (scores.mjs), for the wrist's scores (2026-12-06, @jeffrey: "why doesnt scores show all users who have been in rax").
   const scores = new ScoreStore(stateDir);
   const stageActions = new StageActions();
-  const publicRooms = [STAGE, GIB_ROOM, ...paths.map(w=>w.to)];
+  const publicRooms = [STAGE, GIB_ROOM, ...bowlWindows.map(w => w.to)];
   // Turning off recording must not leave old reviews on disk forever.
-  const courtReviews = new Map();
   const reviews = stateDir && !satellite ? new CourtReview(stateDir) : null;
   const review = !guests && !debugClock && process.env.RAX_COURT_REVIEW !== '0' ? reviews : null;
   // 🎙️ The announcer counts clean bounces and the flips in one air, and names a landed trick (trick-calls.mjs). A run that ends is ranked for a signed-in player, and the room hears where it placed.
@@ -2478,7 +2475,7 @@ const courtMessages = new Set([
 // Public guests can move, drive the RC car, use the Whistlegraph stone and browse the shop.
 // Keep transport, recovery, identity and pairing working on the same wire.
 // New game actions need an explicit decision here before trials can use them.
-const trialPlace = place => publicWalk(place) || place === GIB_ROOM;
+const trialPlace = place => place === STAGE || place === GIB_ROOM;
 const trialMessages = new Set([
   'identity','account','account-none','handle-check','pair','arrive','take-body','guest-play','seat-active',
   'input','movement-open','movement-answer','movement-backup','race-bind','ping','reticle','ac-view','pad','device',
@@ -2670,17 +2667,6 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       rooms.set(key, new Room(send, { guests, connections, equip }));
       const opened = rooms.get(key);
       opened.key = key;
-      if (BARE_STAGE && PLAIN_ROOF) {
-        // A distinct authority for every game. Changing a wave here must
-        // not replace anyone's loadout or move a body in the home bowl.
-        opened.match.district=key;
-        if (key===LANDING) opened.match.spawnAt=landingSpawn;
-        if (sideBowl(key)) opened.match.spawnAt=seat=>{
-          const angle=(seat%2?1:-1)*Math.ceil(seat/2)*.085;
-          return {x:14.72*Math.sin(angle),z:-14.72*Math.cos(angle),
-            yaw:-angle*180/Math.PI,pitch:-12,y:courtHeight+CFG.eyeHeight,onGround:true};
-        };
-      }
       opened.match.handleNeeded = seat => {
         for (const m of opened.sessions.values())
           if (m.seat === seat && m.trial) m.needHandle?.();
@@ -2760,51 +2746,39 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         const mode = process.env.RAX_BOWL_WRIST;
         const wrist = mode === 'attached' || mode === 'off' ? mode : 'pickup';
         m.wristMode = wrist;
-        const side=sideBowl(key);
-        if (side) store.courtItems.set(key,[]);
-        // Local loan racks are projections. No handles or shared mutable
-        // loadout are copied from Origin into another court.
-        const kit=side ? {} : store;
-        const dress=()=>{
-          if (side) store.courtItems.set(key,kit.courtGear || (m.headsRound ?
-            rackFor(STAGE,HATCH_HOMES.map((_,i)=>i),HATCH_HOMES) : kit.bowlGuns));
-          builders.broadcast(key);
-        };
-        opened.dress=dress;
-        if (side && review && !courtReviews.has(key)) courtReviews.set(key,new CourtReview(stateDir));
-        kit.bowlGuns = [];
-        kit.waveItems = [];
-        delete kit.courtGear;
+        store.bowlGuns = [];
+        store.waveItems = [];
+        delete store.courtGear;
         m.onBowlGuns = guns => {
           // Only a projected snapshot may place a gun in a player's hand.
-          kit.bowlGuns = guns.map(o => ({...o, x:0, z:0}));
-          if (m.competitive) kit.courtGear = kit.bowlGuns;
-          dress();
+          store.bowlGuns = guns.map(o => ({...o, x:0, z:0}));
+          if (m.competitive) store.courtGear = store.bowlGuns;
+          builders.broadcast(STAGE);
         };
         m.onWaveItems = items => {
-          kit.waveItems = items;
-          dress();
+          store.waveItems = items;
+          builders.broadcast(STAGE);
         };
         // The public bowl keeps its full capacity between games. Protect a
         // verified round in place, then admit everyone who arrived during it.
         opened.fairPlay = new FairPlay(opened, scores, {
-          official:!guests && !debugClock && !satellite, review:side ? courtReviews.get(key) : review,
+          official:!guests && !debugClock && !satellite, review,
           protect(on) {
             m.competitive = on;
             m.wristMode = on ? 'off' : wrist;
             if (on) {
-              kit.courtGear = m.headsRound
-                ? rackFor(STAGE, HATCH_HOMES.map((_, i) => i), HATCH_HOMES) : kit.bowlGuns;
+              store.courtGear = m.headsRound
+                ? rackFor(STAGE, HATCH_HOMES.map((_, i) => i), HATCH_HOMES) : store.bowlGuns;
               for (const ws of opened.clients.keys()) leaveBowlScreens(ws);
             } else {
-              delete kit.courtGear;
+              delete store.courtGear;
               // Ranked results have their own ledger. Keep their final
               // knockouts out of public kill and death totals.
               m.deaths.length = 0;
               scores.baseline(opened);
               opened.admitWaiting = true;
             }
-            dress();
+            builders.broadcast(STAGE);
           },
         });
         opened.match.setObjects(store.objects(key));
@@ -2812,8 +2786,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       if (isBowl(key)) {
         opened.match.refreshWaveWalls = () => opened.match.setWalls(solidsFor(key));
         opened.match.stageChanged = heldSlots => {
-          if (sideBowl(key) && opened.dress) opened.dress();
-          else if (opened.match.competitive) {
+          if (opened.match.competitive) {
             store.courtGear = opened.match.headsRound
               ? rackFor(STAGE, HATCH_HOMES.map((_, i) => i), HATCH_HOMES) : [];
             builders.broadcast(key);
@@ -3089,21 +3062,9 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       const shop = destination === GIB_ROOM || fromKey === GIB_ROOM;
       const leavingSeat = from.match.seats[member.seat];
       if ((shop || told.window) && leavingSeat && !next.hasSpaceFor(member)) return false;
-      // Carry the rider's actual deck between the park and its paths.
-      // The worlds keep their own tools, pickups and combat equipment.
-      const rider=leavingSeat?.player;
-      const riding=told.window && publicWalk(fromKey) && publicWalk(destination) &&
-        rider?.monowheel?.type==='skateboard' && !rider.monowheel.skates &&
-        !next.bowlBall?.active && !next.match.bowlScheme &&
-        from.match.bikes.find(b=>b.rider===member.seat);
-      if (riding) {
-        position.bike=true;
-        position.monowheel={type:'skateboard',speed:rider.monowheel.speed||0,roll:rider.monowheel.roll||0};
-        if (riding.washed) from.match.bikes.splice(from.match.bikes.indexOf(riding),1);
-      }
-      // Keep the bank and best combo across a walk.
+      // Only the bank and best combo travel with the shop visit.
       // The destination equips the buyer's saved accessories.
-      const wallet = (shop || told.window) && leavingSeat && {
+      const wallet = shop && leavingSeat && {
         bops:leavingSeat.bops || 0, best:leavingSeat.best || 0,
       };
       if (visit) position = openEntrance(position,next.match.seats);
@@ -3134,7 +3095,6 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       if (body) {
         if (told.window) room.match.takeFieldKit(member.seat);
         Object.assign(body, position);
-        if (riding) room.match.arriveOnDeck(body);
         room.bowlBall?.assign(room.match.seats[member.seat]);
         if (wallet) Object.assign(room.match.seats[member.seat], wallet);
         if (visit) visit.shopper = room.match.seats[member.seat];
@@ -3165,28 +3125,6 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       if (member.seat >= 0) bringWatchers();
       return true;
     };
-    // Resolve each crossing once, after the tick. A movement packet may
-    // steer the body, but never names a destination or an arrival point.
-    let threshold;
-    member.crossWorld = () => {
-      const m=room.match, s=m.seats[member.seat];
-      if (!stays || waiting || watching || !member.ready || room.clients.get(ws)!==member.seat ||
-          !s || m.district!==key || m.focusedBowl || m.tick!==s.strideTick) return;
-      const gate=crossing(key,s.player,s.last,bowlMode()===FOCUSED_BOWL);
-      if (!gate) { threshold=null; return; }
-      if (threshold===gate || !walkAllowed(room,member.seat,gate)) return;
-      threshold=gate;
-      const target=rooms.get(gate.out);
-      const {yaw,pitch}=windowAim(s);
-      const at=walkArrival(gate,{...s.player,yaw,pitch},target?.match.seats,target?.bowlBall?.active);
-      if (relocate(gate.out,at,{told:{window:gate.link.id,ack:s.ack}})) threshold=null;
-    };
-    const returnToWalk = (extra={}) => {
-      const gate=walkFrom(key,bowlMode()===FOCUSED_BOWL).find(g=>g.back);
-      if (!gate || room.match.district!==key) return false;
-      const at=walkArrival(gate,{x:0,yaw:180},rooms.get(gate.out)?.match.seats);
-      return relocate(gate.out,at,{told:{window:gate.link.id,...extra}});
-    };
     // Only crossing the server's ring grants a print. A visitor arriving
     // by address shares the same shop, with no other shopper's photo.
     member.crossShop = () => {
@@ -3214,7 +3152,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
     member.followBody = (destination, position) => relocate(destination, position);
     let returnSent=false;
     member.returnFromField = source => {
-      if (room!==source || returnSent || returnToWalk()) return;
+      if (room!==source || returnSent) return;
       // Leave the destination spawn intact. No gun, fallen body, stale aim
       // or upper walkway altitude should travel into the bowl.
       if (!relocate(STAGE, {}, {told:{at:null}})) {
@@ -3223,7 +3161,6 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       }
     };
     member.jungleBite = run => {
-      if (returnToWalk({jungleBite:run.bitten,gold:run.gold})) return;
       const at = popOut();
       if (relocate(STAGE, {...at, y:at.y+CFG.eyeHeight, pitch:0, onGround:true, skyEntry:false},
           {told:{jungleBite:run.bitten, gold:run.gold}})) room.match.popFromJungle(member.seat);
@@ -3633,7 +3570,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       // 🧵 Said in a room this socket has since left (the word crossed the move on the wire): not this room's to hear.
       if (typeof data?.in === 'string' && data.in !== key) return;
       if (data?.type === 'no-paint-press') {
-        if (key===PLAYROOMS && data.in===key && BARE_STAGE && !waiting && !watching &&
+        if (key===STAGE && data.in===key && BARE_STAGE && !waiting && !watching &&
             data.bowlTurn===room.match.bowlTurn &&
             (ws.movementEpoch===undefined || data.epoch===ws.movementEpoch))
           paintWall.press(room,ws,data,guests);
@@ -3643,7 +3580,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         const w=windowById(data.id), back=key!==STAGE, seat=member.seat;
         if (waiting || watching || data.in!==key || !member.ready || seat<0 || room.clients.get(ws)!==seat ||
             data.epoch!==(ws.movementEpoch??0) || !back && data.bowlTurn!==room.match.bowlTurn ||
-            (room.match.district && bowlMode()!==FOCUSED_BOWL) || !canStep(room,seat,w)) {
+            !canStep(room,seat,w)) {
           send(ws,{type:'window-blocked',id:data.id});
           return;
         }
@@ -3716,7 +3653,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         return;
       }
       if (data?.type==='rc-control') {
-        if (!fast && (key===PLAYROOMS || (key===STAGE && room.match.focusedBowl)) && data.in===key && data.epoch===(ws.movementEpoch??0) &&
+        if (!fast && key===STAGE && data.in===key && data.epoch===(ws.movementEpoch??0) &&
             member.ready && member.seat>=0 && room.clients.get(ws)===member.seat && !watching && !waiting &&
             room.match.remoteControl(member.seat,data.action,data.id,data.bowlTurn))
           member.lastControlAt=Date.now();
@@ -3910,8 +3847,8 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
             ![data.zoom,data.peekX,data.peekY].every(Number.isFinite)) return;
         const id = data.id;
         if (typeof id !== 'string' || id.length > 100 || !(
-          (key === STAGE && (BARE_STAGE ? id === 'panel:pool-panel' : id === 'panel:tower-dial')) ||
-          (key===PLAYROOMS && BARE_STAGE && (id==='panel:oskie-panel' || id==='panel:no-paint' || cabinetAt(id))) ||
+          (key === STAGE && (BARE_STAGE ? id === 'panel:oskie-panel' || id === 'panel:pool-panel' ||
+            id === 'panel:no-paint' || cabinetAt(id) : id === 'panel:tower-dial')) ||
           (key === 'lobby' && kioskPlan(key).some(k => 'panel:'+k.id === id)) ||
           (id.startsWith('screen:') && store.screens(key).some(s => 'screen:'+s.id === id))
         )) return;
@@ -4103,7 +4040,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         if (!room.fairPlay || data.in !== key) return reply('Enter the bowl to use this command');
         if (data.type === 'court-report') {
           if (!review) return reply('Private review unavailable on this server');
-          const saved = room.fairPlay.review.report(member, data.id);
+          const saved = review.report(member, data.id);
           if (!saved) return reply('No eligible round to report');
           return void saved.then(ok => reply(ok ? 'Sent for private review' : 'Could not save this report'));
         }
@@ -4199,7 +4136,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         return;
       }
       if (data?.type==='drift-watch') {
-        if (key===PLAYROOMS && data.in===key && BARE_STAGE && !waiting && (member.ready || watching) &&
+        if (key===STAGE && data.in===key && BARE_STAGE && !waiting && (member.ready || watching) &&
             typeof data.on==='boolean' && (!data.on || now-(member.driftWatchAt ?? -Infinity)>=100)) {
           if (data.on) {member.driftWatchAt=now;drift.watch(ws,true);}
           else drift.leave(ws);
@@ -4208,7 +4145,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       }
       if (data?.type==='drift-stop') return drift.release(ws);
       if (data?.type==='drift-drive') {
-        if (key!==PLAYROOMS || data.in!==key || !BARE_STAGE || watching || waiting || !member.ready ||
+        if (key!==STAGE || data.in!==key || !BARE_STAGE || watching || waiting || !member.ready ||
             !(member.signedIn || guests) || member.seat<0 || room.clients.get(ws)!==member.seat ||
             (data.side!==0 && data.side!==1) || member.screenFocus?.id!=='panel:'+driftCabinets[data.side].face.id ||
             now-member.focusAt>1500) return;
@@ -4218,7 +4155,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         return;
       }
       if (data?.type === 'rail-watch') {
-        if (key===PLAYROOMS && data.in===key && BARE_STAGE && !waiting && typeof data.on==='boolean' &&
+        if (key===STAGE && data.in===key && BARE_STAGE && !waiting && typeof data.on==='boolean' &&
             (!data.on || now-(member.railWatchAt ?? -Infinity)>=100)) {
           if (data.on) member.railWatchAt=now;
           arcade.watch(ws,data.on,now);
@@ -4227,7 +4164,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       }
       if (data?.type === 'rail-stop') return arcade.release(ws);
       if (data?.type === 'rail-start' || data?.type === 'rail-pulse') {
-        if (key!==PLAYROOMS || data.in!==key || !BARE_STAGE || waiting || watching ||
+        if (key!==STAGE || data.in!==key || !BARE_STAGE || waiting || watching ||
             !member.ready || !(member.signedIn || guests)) return;
         const cabinet=cabinetFor(data.slug);
         if (!cabinet) return;
@@ -4239,7 +4176,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         return;
       }
       if (data?.type === 'oskie-watch') {
-        if (key === PLAYROOMS && data.in === key && BARE_STAGE && !waiting && (member.ready || watching) &&
+        if (key === STAGE && data.in === key && BARE_STAGE && !waiting && (member.ready || watching) &&
             (data.fps === 0 || now-(member.gardenWatchAt ?? -Infinity) >= 100)) {
           member.gardenWatchAt=now;
           garden.watch(ws,data.fps,now);
@@ -4248,7 +4185,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       }
       if (data?.type === 'oskie-end') return garden.stop(ws);
       if (data?.type === 'oskie-frame') {
-        if (key === PLAYROOMS && data.in === key && BARE_STAGE && !waiting && !watching &&
+        if (key === STAGE && data.in === key && BARE_STAGE && !waiting && !watching &&
             member.ready && (member.signedIn || guests) &&
             (member.seat >= 0 || (!member.following && droneAtPanel(OSKIE_PANEL))))
           garden.frame(ws,data,room.clients,now);
@@ -4437,7 +4374,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         (data?.type === 'screen' || (data?.type === 'kidlisp-mod' && typeof data.code==='string') ||
           (data?.type === 'prompt' && !data.item && !data.chalk && (!labTarget || labTarget.bowlBuild)) ||
           data?.type === 'restore');
-      if ((walkRoom(key) || key === GIB_ROOM || (key === HOME_ROOM && !labWork && !bowlWork && process.env.RAX_ORIGIN_BUILD !== '1')) && ['prompt', 'clear-room', 'remove', 'wall-res', 'kidlisp-mod', 'screen', 'paint', 'restore', 'chalk-clear', 'chalk-dust'].includes(data?.type)) {
+      if ((key === GIB_ROOM || (key === HOME_ROOM && !labWork && !bowlWork && process.env.RAX_ORIGIN_BUILD !== '1')) && ['prompt', 'clear-room', 'remove', 'wall-res', 'kidlisp-mod', 'screen', 'paint', 'restore', 'chalk-clear', 'chalk-dust'].includes(data?.type)) {
         send(ws, { type: 'build-result', rid: Builders.rid(data) || undefined, error: key === GIB_ROOM ? 'No building in the Gib Shop' : 'building is off in the origin for now' });
         if (data.type === 'paint') builders.broadcast(key);
         return;
@@ -5215,7 +5152,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
           for (const m of [...room.sessions.values()]) if (m.ready) m.returnFromField?.(room);
           continue;
         }
-        if (key===PLAYROOMS && BARE_STAGE) paintWall.step(room,guests);
+        if (key===STAGE && BARE_STAGE) paintWall.step(room,guests);
         if ((wasRun && !room.match.wave && room.match.openingWaveAt === null) ||
             (wasFinished && room.match.phase === 'countdown')) roundResetAt = Date.now();
         if (horde && room.match.zombieKills.length) for (const id of room.match.zombieKills.splice(0)) horde.kill(id);
@@ -5341,12 +5278,10 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       }
       // Transfer after every room has advanced. Never simulate the same
       // body twice, even when both the shop and the source are awake.
-      for (const m of [...connections]) {
-        const r=m.room;
-        if (!r || m.seat<0) continue;
-        if (r.key===GIB_ROOM || r.match.seats[m.seat]?.player.midlife?.phase==='hall') m.crossShop?.();
-        else m.crossWorld?.();
-      }
+      for (const r of [...rooms.values()])
+        for (const m of [...r.sessions.values()])
+          if (m.seat >= 0 && (r.key === GIB_ROOM || r.match.seats[m.seat]?.player.midlife?.phase === 'hall'))
+            m.crossShop?.();
       // 🏙️ Gibbed bodies queued for the roof go up now, outside the loop over rooms (relocate changes it).
       for (const room of [...rooms.values()])
         for (const seat of room.match.toRoof.splice(0))
@@ -5492,7 +5427,6 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       await walks.close();
       await scores.close();
       await reviews?.close();
-      for (const recorder of courtReviews.values()) await recorder.close();
       await tapes.close();
       await keepBall();
       await notepat.close();

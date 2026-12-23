@@ -54,7 +54,6 @@ import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface
 import { clock, skyOf, skyAt } from './sky.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
-import { PLAYROOMS, playsAt, sideBowl } from './world-paths.mjs';
 import { popOut } from './jungle-door.mjs';
 import { jungleSpawn, jungleGun, trailY } from './jungle.mjs';
 import { JungleRun } from './jungle-run.mjs';
@@ -664,7 +663,7 @@ export class Match {
 
   // Raxball gets fresh cans every wave. Other courts alternate chalk and paint.
   washAshore(cycle, landed = this.now() / 1000) {
-    if (this.focusedBowl || sideBowl(this.district)) return;
+    if (this.focusedBowl) return;
     const chalk = !this.soccer && cycle % 2 === 0;
     const kind = chalk ? 'chalk' : 'spraypaint';
     // A player's can or chalk remains theirs while the stone has it.
@@ -683,7 +682,7 @@ export class Match {
       drops.push({id, a, radius, lane:0, board:true});
     };
     if (this.soccer || (chalk && !this.count)) park('skateboard', 5);
-    if (!this.district) park('skates', 2);
+    park('skates', 2);
     if (this.soccer) {
       // The skimboard needs swimming depth. Moor it beside the bank.
       const {a} = rimDrop(cycle, 9), radius = BOWL_COURT + 1.6;
@@ -882,7 +881,7 @@ export class Match {
     this.walkway = boxes.some(b => b.walk); // 🛤️ (the deck round the bowl's lip, bowl-walk.mjs)
     this.slab = boxes.find((b) => b.slab) || null; // 🧱 a platform's block (world.mjs slabOf): rounds meet it and nothing round it
     // The second hull keeps its own bed through covers and court changes.
-    if (this.slab?.ship && this.slab.secondHull!==false) {
+    if (this.slab?.ship) {
       this.trampBowl ??= new Trampoline([], TRAMP_BED);
       this.trampY ??= trampFloor(voyage(this.now()/1000,this.focusedBowl));
     } else {
@@ -1234,10 +1233,10 @@ export class Match {
     return null;
   }
   canPlay(stone) {
-    return !this.focusedBowl && playsAt(this.district,stone) && stoneEnabled(this.bowlScheme, stone);
+    return !this.focusedBowl && stoneEnabled(this.bowlScheme, stone);
   }
   get catHere() {
-    return !!this.slab?.ship && !sideBowl(this.district) && !this.competitive && this.stageScheme === 'practice';
+    return !!this.slab?.ship && !this.competitive && this.stageScheme === 'practice';
   }
   // A turn includes the idle approach and the run it starts. Two players
   // can draw sabers together. A delayed press from that turn cannot start
@@ -1248,13 +1247,12 @@ export class Match {
     const active = this.bowlScheme;
     if (this.#occupied && !active) this.bowlTurn++;
     this.#occupied = !!active;
-    if (active || this.competitive || !this.slab?.ship || this.stageScheme!=='practice' ||
-        (this.district && this.district!==PLAYROOMS && !this.focusedBowl)) this.#clearRace();
+    if (active || this.competitive || !this.slab?.ship || this.stageScheme!=='practice') this.#clearRace();
     else this.rc ??= new RemoteRace(voyage(this.now()/1000,this.focusedBowl));
     return active;
   }
   pressStone(stone, seat, turn) {
-    if (this.focusedBowl || !playsAt(this.district,stone) || (this.trialGuest(seat) && stone !== 'obby')) return false;
+    if (this.focusedBowl || (this.trialGuest(seat) && stone !== 'obby')) return false;
     const active = this.syncBowl();
     if (this.stageScheme !== 'practice' || !this.seats[seat] ||
         (turn !== undefined && turn !== this.bowlTurn) || !stoneEnabled(active, stone)) return false;
@@ -2890,13 +2888,6 @@ export class Match {
     this.bikes.push({id:`skateboard-bowl-${++this.bikeId}`, bowlSeat:seat, ...home, home, rider:-1, vy:0, lidAt:-999});
   }
 
-  arriveOnDeck(p) {
-    this.removeBowlBoard(p.seat);
-    const home={x:p.x,y:p.y,z:p.z,yaw:p.yaw};
-    this.bikes.push({id:'skateboard-walk-'+(++this.bikeId),bowlSeat:p.seat,...home,home,
-      rider:p.seat,vy:0,lidAt:this.tick});
-  }
-
   removeBowlBoard(seat) {
     const assigned = this.bikes.find(b => b.bowlSeat === seat);
     if (!assigned) return;
@@ -3301,7 +3292,6 @@ export class Match {
         if (c) {
           s.ack = c.seq;
           s.last = c;
-          s.strideTick = this.tick;
           if (c.focusZoom) s.zoomTick = this.tick;
           if (c.aimRaise && this.held(p.seat)?.kind === 'shoot') p.aimRaise = c.aimRaise;
           else if (p.aimRaise) delete p.aimRaise;

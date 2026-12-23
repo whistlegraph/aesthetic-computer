@@ -1,17 +1,14 @@
+// The landing and its doorways are not part of the game: Origin is one bowl
+// again, with its stones. These modules stay in the tree, unloaded, because a
+// Rax-only release cannot take a file away. This keeps their geometry honest.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
-import { setTimeout as delay } from 'node:timers/promises';
-import WebSocket from 'ws';
 
 const context=process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
-const { createRaxServer }=await import('../server.mjs');
-const { STAGE,CFG,PROTOCOL }=await import('../world.mjs');
+const { STAGE }=await import('../world.mjs');
 const { COURTS,LANDING,PLAYROOMS }=await import('../world-paths.mjs');
 const { crossing,walks,walkFrom,walkArrival,walkAllowed,east }=await import('../world-walk.mjs');
-const { rackApproach }=await import('../raxette.mjs');
-const { command }=await import('../net.mjs');
 if(context!==undefined) process.env.NODE_TEST_CONTEXT=context;
 
 test('each doorway has two physical ends and a return that faces away from it',()=>{
@@ -35,72 +32,5 @@ test('each doorway has two physical ends and a return that faces away from it',(
     const room={match:{seats:[{trial:true}]}};
     assert.equal(walkAllowed(room,0,gate),gate.back || !gate.link.part &&
       [PLAYROOMS,...Object.values(COURTS)].includes(gate.out));
-  }
-});
-
-const waitFor=async(test,why)=>{
-  for(let i=0;i<220;i++) { if(test())return; await delay(10); }
-  assert.fail(why);
-};
-
-async function park(t) {
-  const app=createRaxServer({guests:true,defaultBowlMode:'open',listHandles:async()=>[]});
-  const clients=[];
-  t.after(async()=>{for (const ws of clients)ws.close();await app.close();});
-  await app.ready;
-  app.server.listen(0,'127.0.0.1');
-  await once(app.server,'listening');
-  const join=async key=>{
-    const n=app.rooms.get(key)?.match.count||0;
-    const ws=new WebSocket('ws://127.0.0.1:'+app.server.address().port+'/play?room='+key+'&protocol='+PROTOCOL+'&stay=1');
-    clients.push(ws);
-    const moves=[];
-    ws.on('message',s=>{
-      const packet=JSON.parse(s);
-      if(packet.type==='travel') moves.push(packet);
-    });
-    await waitFor(()=>app.rooms.get(key)?.match.count>n,'join '+key);
-    return {ws,moves,member:[...app.rooms.get(key).sessions.values()].at(-1)};
-  };
-  return {app,join};
-}
-
-test('entering a court leaves Origin live, and drawing the second saber starts only that court',async t=>{
-  const {app,join}=await park(t);
-  await join(STAGE);
-  const {member,moves}=await join(STAGE);
-  const home=app.rooms.get(STAGE).match;
-  const step=async(x,z,yaw,out)=>{
-    const m=member.room.match,s=m.seats[member.seat];
-    Object.assign(s.player,{x,z,y:CFG.eyeHeight,skyEntry:false,onGround:true,vx:0,vy:0,vz:0});
-    m.input(member.seat,[command({seq:s.ack+1,yaw,pitch:0,fwd:1,right:0,buttons:0})]);
-    await waitFor(()=>member.room.key===out && moves.at(-1)?.room===out,'cross to '+out);
-    assert.ok(member.seat>=0 && moves.at(-1).here);
-  };
-  await step(east.site.x-.04,0,90,LANDING);
-  await step(0,5.92,0,COURTS.saber);
-  const court=member.room.match;
-  assert.deepEqual(court.duel.holders,[null,null]);
-  assert.equal(home.count,1);
-  assert.equal(court.slab?.ship,true);
-  await join(COURTS.saber);
-  for (const [m,seat] of [[home,0],[court,0],[court,1]]) {
-    Object.assign(m.seats[seat].player,{...rackApproach(seat),y:CFG.eyeHeight,onGround:true});
-    assert.equal(m.pressStone('saber',seat),m===court);
-  }
-  assert.deepEqual(court.duel.holders,[0,1]);
-  assert.ok(court.duel.startedAt!=null);
-  assert.equal(home.bowlScheme,null);
-  assert.deepEqual(moves.map(m=>m.window),['walk-east','walk-saber']);
-});
-
-test('only Playrooms lends a car, and Origin shares its second trampoline in open play',async t=>{
-  const {app,join}=await park(t);
-  for (const key of [STAGE,PLAYROOMS,COURTS.rocket]) {
-    await join(key);
-    const m=app.rooms.get(key).match;
-    m.syncBowl();
-    assert.equal(!!m.rc,key===PLAYROOMS,key);
-    assert.equal(!!m.trampBowl,key===PLAYROOMS || key===STAGE,key);
   }
 });

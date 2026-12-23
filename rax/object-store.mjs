@@ -1,4 +1,3 @@
-import { LANDING, sideBowl } from './world-paths.mjs';
 import { itemOfObject, targetOfObject, autoOfObject, scatterOfObject } from './item-words.mjs';
 import { guestName } from './guest-name.mjs';
 import { TRAINING, WEAPONS, trainingLoan } from './drone-training.mjs';
@@ -175,12 +174,7 @@ export class ObjectStore {
       return { owner, token, droneName: data.droneNames[owner] };
     });
   }
-  // Each public court owns its equipment. Its hatches and loan weapons
-  // must never change the inventory in Origin or another live match.
-  courtItems = new Map();
   objects(room) {
-    if (room===LANDING) return [];
-    if (sideBowl(room)) return this.courtItems.get(room) || [];
     if (room === COMPETITIVE) return this.courtGear || [];
     const here = o => {
       const carried = this.carried.get(o.id);

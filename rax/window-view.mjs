@@ -2,8 +2,6 @@
 // snapshot machinery on behalf of an eye in another match.
 import { CFG, HZ, STAGE, direction } from './world.mjs';
 import { bankWindow, homeWindow, nearHome, portalPoint, windowAllowed } from './bowl-windows.mjs';
-import { lookThrough, walkFrom } from './world-walk.mjs';
-import { sideBowl } from './world-paths.mjs';
 import { packCar } from './rc-cars.mjs';
 import { distantBoxes, poseObject } from './objects.mjs';
 import { AFTERGLOW, isLauncher, rocketDoorTick } from './raxette.mjs';
@@ -43,7 +41,7 @@ export function windowFrame(from,w,back,viewer,focused) {
     return range<1.3 || (x*dx+z*dz>0 && Math.abs(x*dz-z*dx)<1.35*Math.hypot(x,z)+1.5*range);
   };
   frame.tick=m.tick;
-  if (back || sideBowl(w.to)) {
+  if (back) {
     frame.scheme=m.bowlScheme || undefined;
     if (frame.scheme==='rocket') frame.duel={kind:'rocket',startedAt:m.duel.startedAt,
       door:rocketDoorTick(m.items.values())};
@@ -108,17 +106,6 @@ export function windowFrame(from,w,back,viewer,focused) {
 
 export function tellWindows(rooms,focused,send) {
   for (const [key,to] of rooms) {
-    if (to.match.district && !focused) {
-      if (to.match.competitive || !walkFrom(key).length) continue;
-      for (const [ws,seat] of to.clients) {
-        const s=to.match.seats[seat], p=s?.player;
-        if (!p?.alive || ws.bufferedAmount>65536) continue;
-        const {yaw,pitch}=windowAim(s);
-        const gate=lookThrough(key,p,direction(yaw,pitch));
-        if (gate) send(ws,windowFrame(rooms.get(gate.out),gate.link,gate.back,p,focused));
-      }
-      continue;
-    }
     const back=key!==STAGE, home=back && homeWindow(key);
     if (to.match.competitive || (back ? !home : to.match.stageScheme!=='practice')) continue;
     for (const [ws,seat] of to.clients) {

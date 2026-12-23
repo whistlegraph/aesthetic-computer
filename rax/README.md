@@ -104,7 +104,7 @@ painting and bops. Reopening brings back the activities with a fresh turn.
 
 **Alphabet trampoline.** Enter [rax trampbowl](https://rax.ac/~trampbowl)
 or open [the local approach](http://127.0.0.1:8787/~trampbowl) to reach
-the south rail of Origin. Playrooms has the same bowl: take off beside its arch.
+the south rail of Origin.
 The orange rim is **7.5 m** across the water. Hold forward,
 jump over the glass and jump again at the top. If you have butterfly wings,
 hold jump to glide across. Release forward over the big mat.
