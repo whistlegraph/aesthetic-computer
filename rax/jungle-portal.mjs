@@ -37,7 +37,7 @@ export function portalCamera(camera, source, w, back, {left,right,bottom,top}) {
   const here=back ? w.home : w.site, there=back ? w.site : w.home;
   const depth=Math.hypot(here.x-source.eye.x,here.z-source.eye.z);
   const rise=source.eye.y-here.y;
-  const angle=Math.min(.98,Math.max(-.32,Math.atan2(.82*rise,Math.max(.55,depth))));
+  const angle=w.walk ? 0 : Math.min(.98,Math.max(-.32,Math.atan2(.82*rise,Math.max(.55,depth))));
   const c=Math.cos(angle), s=Math.sin(angle);
   const nx=back ? -w.n.x : 0, nz=back ? -w.n.z : 1;
   const lift=(x,y,z)=>{
@@ -146,10 +146,10 @@ export function roomWindows(host) {
           // further metre so the bottom of the socket cannot cover the
           // return view. Bodies still reach the exact plane of the hole.
           const [x,y,z,d]=plane;
-          const near = acrossPlane(mesh,x,y,z,d+(back ? 1 : 0));
+          const near = acrossPlane(mesh,x,y,z,d+(back && !w.walk ? 1 : 0));
           // On the small software target reserve space for coins and
           // cats by omitting foliage beyond the first two bends.
-          clipped.set(mesh,back || w.id!=='jungle' || source.card || !near ? near : acrossPlane(near,0,0,-1,-(JUNGLE_DOOR.z+52)));
+          clipped.set(mesh,back || (w.via||w.id)!=='jungle' || source.card || !near ? near : acrossPlane(near,0,0,-1,-(JUNGLE_DOOR.z+52)));
         }
         const made=clipped.get(mesh);
         if (made) {

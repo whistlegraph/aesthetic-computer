@@ -1,3 +1,4 @@
+import { LANDING, LANDING_HALF, PLAYROOMS, landingWalls, sideBowl } from './world-paths.mjs';
 import { stepBell } from './bell-grip.mjs';
 import { TRAINING } from './drone-training.mjs';
 import { heldPose, gripPoint } from './sights.mjs';
@@ -81,7 +82,7 @@ export const PLAZA = 'lobby', PLAZA_WORD = 'plaza';
 export const STAGE = HOME_ROOM;
 // Older competitive addresses and clients enter the same bowl as everyone else.
 export const COMPETITIVE = 'competitive';
-export const isBowl = room => room === STAGE || room === COMPETITIVE;
+export const isBowl = room => room === STAGE || room === COMPETITIVE || sideBowl(room);
 export const FOCUSED_BOWL = 'focused-bowl';
 export const STAGE_SPEAKER = Object.freeze({ x: STAGE_RADIO.x - .26, y: STAGE_RADIO.faceY, z: STAGE_RADIO.z + .285 });
 export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: STAGE_RADIO.faceY, z: STAGE_RADIO.z - .325, yaw: STAGE_RADIO.yaw, pitch: 0, w: .38, h: .463, cols: 64, rows: 78 });
@@ -90,7 +91,7 @@ export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: STAGE_RADI
 export const CONJURE_MS = 60_000;
 export const worldPlace = (id) => id === BASEMENT || id === 'lobby' || id === 'roof' || id === 'east' || /^(floor-|pod-)/.test(id || '') || /^[ew]\d{1,4}[ns]\d{1,4}$/.test(id || '') || (!!cubeOf(id) && !partitionKey(id)); // (🧊 a cube of the lattice, lattice.mjs: until cubes are rooms of their own, every one is home; 🧩 but for the ones that are, partitions.mjs)
 // (🧩 a partition is asked for by its cube or by any of its words, and is its own room: partitions.mjs)
-export const placeFor = (room, one = ONE_ROOM) => (room === COMPETITIVE || room === FOCUSED_BOWL || inactiveRegion(room) ? HOME_ROOM : room === PLAZA_WORD ? PLAZA : room === 'zombies' ? 'foundry-zombies' : partitionKey(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
+export const placeFor = (room, one = ONE_ROOM) => (room === COMPETITIVE || room === FOCUSED_BOWL || inactiveRegion(room) ? HOME_ROOM : room === 'arena' ? 'raxette-court' : room === PLAZA_WORD ? PLAZA : room === 'zombies' ? 'foundry-zombies' : partitionKey(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
 // 🏙️ Where each host stands, for the line beside the ping: home (lith) is in
 // Santa Clara, the satellite in New Jersey. A host not listed shows its name.
 // (Said as the state it is in, two letters, beside the ping. They were 'santa clara' and 'new jersey' until 2026-11-28.)
@@ -126,7 +127,7 @@ export const TOWER_HALF = WORLD;
 // (The plain roof is a little larger than a room made by name, 2026-11-28: ten metres to an edge from its middle, twenty across.)
 // ⭕ (…and round, and larger again, 2026-11-29, @jeffrey: "make the building circular and larger so we can bunny hop more": a disc fourteen metres from its middle to its edge, twenty-eight across, with no corner to stop a run that curves. A room made by name keeps its square.)
 export const STAGE_HALF = TOWER_TRAMPOLINE.half;
-export const halfOf = (room, space) => battlefield(room, space)?.half ?? (room === JUNGLE_ROOM ? JUNGLE.half : room === FUNGUS_ROOM ? FUNGUS.half : isBowl(room) && PLAIN_ROOF ? STAGE_HALF : room === BASEMENT ? SEA_HALF : room === 'lobby' || /^(floor-|roof$)/.test(room || '') ? TOWER_HALF : WORLD);
+export const halfOf = (room, space) => battlefield(room, space)?.half ?? (room === LANDING ? LANDING_HALF : room === JUNGLE_ROOM ? JUNGLE.half : room === FUNGUS_ROOM ? FUNGUS.half : isBowl(room) && PLAIN_ROOF ? STAGE_HALF : room === BASEMENT ? SEA_HALF : room === 'lobby' || /^(floor-|roof$)/.test(room || '') ? TOWER_HALF : WORLD);
 // The farthest a point in any room can be from its middle.
 export const MAX_HALF = Math.max(WORLD, TOWER_HALF, SEA_HALF);
 export const SCREEN = 40;
@@ -383,18 +384,22 @@ const trampolineRoofs = new Map(), trainingRoofs = new Map(), bareRoofs = new Ma
 const roofs = new Map(), practiceRoofs = new Map(), combatRoofs = new Map();
 let jungleRoof = null, fungusRoof = null;
 export const stagePractice = (room, scheme) => isBowl(room) && (scheme == null || scheme === 'practice' || scheme === TRAINING);
+let landingFloor;
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
   if (room === COMPETITIVE) room = STAGE;
   if (room === GIB_ROOM) return shopWalls;
+  if (room === LANDING) return landingFloor ??= [slabOf(LANDING_HALF), ...landingWalls];
   const field = battlefield(room, wave);
   if (field) return field.boxes;
-  if (room === STAGE && BARE_STAGE) {
-    // 🛤️ (the bare roof is its block and, round the bowl's lip, the walkway: bowl-walk.mjs; and on the court by the mat, the glass: glass.mjs)
-    if (!bareRoofs.has(half)) {
-      const floor = slabOf(half).round ? [slabOf(half), ...shipBoxes, ...walkBoxes(), ...glassBoxes()] : officeRoof(half);
-      bareRoofs.set(half, [...floor, ...stageFurnitureBoxes(false, true)]);
+  if (isBowl(room) && BARE_STAGE) {
+    // These decks share their profile, but only Playrooms has the second hull.
+    const key = room + ':' + half;
+    if (!bareRoofs.has(key)) {
+      const slab={...slabOf(half), district:room, secondHull:room===PLAYROOMS};
+      const floor=slab.round ? [slab,...shipBoxes,...walkBoxes(),...glassBoxes()] : officeRoof(half);
+      bareRoofs.set(key, [...floor,...stageFurnitureBoxes(false,true)]);
     }
-    return bareRoofs.get(half);
+    return bareRoofs.get(key);
   }
   if (room === STAGE) {
     if (practice === 'tower-trampoline') {
@@ -964,7 +969,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const next = moveBody(player,cmd,objects,time,fixed,flat,open,half,board,closed ? null : trampoline,seaSeconds,trampBowl);
   if (!player.highBar && !closed && (player.barJump || player.barReach || player.barCooldown ||
       (cmd.buttons&1) || (player.onGround && player.footBuffer)))
-    catchHighBar(player,next,cmd,fixed,CFG);
+    if (!fixed.some(b=>b.slab && b.district && !b.secondHull)) catchHighBar(player,next,cmd,fixed,CFG);
   return closed ? domeContact(next, player) : next;
 }
 
@@ -976,7 +981,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   // (The sea's clock, or a pose of the bowl itself: the tests hold the deck level with one.)
   const sea = !slab?.ship ? null : Number.isFinite(seaSeconds) ? voyage(seaSeconds) : seaSeconds?.up ? seaSeconds : null;
   const reach = 1.6 + Math.hypot(player.vx || 0, player.vz || 0)*DT;
-  const nearTramp = slab?.ship && inTrampBowl(player.x,player.z,reach);
+  const nearTramp = slab?.ship && slab.secondHull!==false && inTrampBowl(player.x,player.z,reach);
   const base = nearTramp ? trampFloor(sea) : 0;
   const aboveTramp = nearTramp && player.y-eyeHeightOf(player) >= base-TRAMP_BED.pit-.1;
   const onTrampBowl = p => aboveTramp && inTrampBowl(p.x,p.z);
@@ -1176,7 +1181,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round && !slab.shaftInset && !inPit(player) ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...(railed ? solid.filter((b) => b.walk !== 'rail') : solid).filter((b) => !b.added || b.yMax > feet + step) /* (🧱 a box put in, cuts.mjs, is a wall only to a body below its top, as a built thing is) */, ...boxes.filter((b) => b.yMax > feet + step),
       ...(player.shut > 0 ? [CAR_DOOR] : [])], // 🛗 riding: the car's door is shut for this body (`shut` ticks to go)
   };
-  if (slab?.ship && !afloat && !wheel && trampCrossing(player,feet)) cfg.airCapSpeed = CFG.runSpeed;
+  if (slab?.ship && slab.secondHull!==false && !afloat && !wheel && trampCrossing(player,feet)) cfg.airCapSpeed = CFG.runSpeed;
   lastObstacles = cfg.obstacles;
   if (feel) cfg.gravity *= feel.y;
   const body = { ...player, onGround: grounded };
@@ -1468,7 +1473,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   }
   // A wave can reach the south rail in the middle of a jump. As with a
   // surface leap, let the upward stroke finish before checking immersion.
-  const takeoff = overWalk && !afloat && next.vy>0 && next.jumpAgo<.4 && trampCrossing(next,next.y-eyeHeightOf(next));
+  const takeoff = overWalk && slab?.secondHull!==false && !afloat && next.vy>0 && next.jumpAgo<.4 && trampCrossing(next,next.y-eyeHeightOf(next));
   const inBowl = !takeoff && !onStone && level > bed + swimDepth;
   // Catch the last few centimetres of buoyancy lag on the bank or
   // falling tide. A deliberate leap still follows its airborne arc.
@@ -1684,7 +1689,7 @@ export function surfaceHit(origin, dir, max = 1000, objects = [], time = 0, half
     if (!best || near < best.t)
       best = { t: near, normal: { x: axis === 'x' ? sign : 0, y: axis === 'y' ? sign : 0, z: axis === 'z' ? sign : 0 } };
   }
-  if (slab?.ship) best = trampRay(origin,dir,best?.t ?? max,secondFloor) ?? best;
+  if (slab?.ship && slab.secondHull!==false) best = trampRay(origin,dir,best?.t ?? max,secondFloor) ?? best;
   if (!slab && dir.y < 0 && origin.y >= 0) {
     const t = -origin.y / dir.y;
     if (t <= max && (!best || t < best.t)) best = { t, normal: { x: 0, y: 1, z: 0 } };

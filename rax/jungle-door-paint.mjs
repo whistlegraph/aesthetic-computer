@@ -1,4 +1,5 @@
 // The palm sign and the stonework around both sides of each window.
+import { walkMouth } from './landing-art.mjs';
 import { band, stoneMesh, stonePlane, stonePlug } from './stone-plug.mjs';
 import { keyOf } from './texture-keys.mjs';
 import { screen } from './project.mjs';
@@ -26,6 +27,7 @@ export function jungleStone(texture) {
 // rounds off in stages, with a pale mineral vein and a dark cut edge.
 const mouths=new WeakMap();
 export function windowMouth(w,back) {
+  if (w.walk) return walkMouth(w,back);
   const key=back ? w.home : w.site;
   if (mouths.has(key)) return mouths.get(key);
   const plane=stonePlane(w.site);
