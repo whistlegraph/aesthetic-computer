@@ -35,7 +35,7 @@ export function headsLights(round,tick,heads,still=false) {
 // along the local normal, leaving the stepped lining and delivery rails.
 export function hatchModels(texture) {
   const bays = HATCHES.map((site,i)=>{
-    const hole = stonePlug(site), {rim,normal}=hole, point = hole.face;
+    const hole = stonePlug(site,undefined,1), {rim,normal}=hole, point = hole.face;
     const plug = hole.plug(texture);
     const pivot = point(0,0);
     const rimLight = model(({quad})=>{

@@ -1322,7 +1322,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const stoneFrames = new Map();
   for (const [name,site] of Object.entries({...travelSites,soccer:SERVE,flower:FLOWER_BUTTON,'flying-heads':HEADS_BUTTON,
       saber:RACK,obby:OBBY_BUTTON,campfire:FIRE_BUTTON,rocket:ROCKET_BUTTON,jungle:JUNGLE_STONE,drawing:DRAWING_STONE})) {
-    const {normal,rim} = stonePlane(site);
+    const {normal,rim} = stonePlane(site,site===SERVE ? 1 : undefined);
     // Only the hairline keeps its colour in deep shade. The engraving,
     // mineral face and bevel still take light from the court.
     const edge = screen(model(({quad})=>band(quad,rim(.873,-.028),rim(.852,-.028),0x72958f)));
@@ -6710,7 +6710,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (focus) drawPole(part,cam.eye,sea,windSeconds,still,weather,live.players,null,-1);
             else {
               bankPlugs ||= [SERVE,OBBY_BUTTON,FIRE_BUTTON,FLOWER_BUTTON,RACK,HEADS_BUTTON,ROCKET_BUTTON,DRAWING_STONE]
-                .map(site=>stonePlug(site).plug(flagstoneMaterial));
+                .map(site=>stonePlug(site,undefined,site===SERVE ? 1 : undefined).plug(flagstoneMaterial));
               for (const plug of bankPlugs) terrain(plug);
               const locked=live?.scheme==='soccer';
               const opening = locked ? 0 : matOpening(sea.wash.age);

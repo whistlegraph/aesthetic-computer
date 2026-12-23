@@ -22,17 +22,21 @@ export function band(quad, a, b, ink) {
 // Fit a flat inlay to the actual slope at the centre of this cell. Measure
 // from the bank even when the interaction point sits in front of it (the
 // ball goal). Positive depth points into the bowl, zero is the tangent.
-export function stonePlane({x,y,z,edge}) {
+// Every bank stone is a small button set in a whole flagstone. Its socket,
+// carving, sign and window keep their drawn proportions at this size.
+export const STONE_SCALE = .62;
+export function stonePlane({x,y,z,edge}, k=STONE_SCALE) {
   const radius = Math.hypot(x,z), nx = x/radius, nz = z/radius;
   const {t,normal} = bowlRay({x:0,y,z:0},{x:nx,y:0,z:nz},STAGE_HALF,STAGE_HALF);
   const bx = nx*t, bz = nz*t, s = normal.y, c = Math.hypot(normal.x,normal.z);
-  const point = (u,v,d) => [bx+nz*u+nx*(s*v-c*d), y+c*v+s*d, bz-nx*u+nz*(s*v-c*d)];
+  const metres = (u,v,d) => [bx+nz*u+nx*(s*v-c*d), y+c*v+s*d, bz-nx*u+nz*(s*v-c*d)];
+  const point = (u,v,d) => metres(u*k,v*k,d);
   const local = ([a,b,f]) => {
     const h = (a-bx)*nx+(f-bz)*nz;
-    return [(a-bx)*nz-(f-bz)*nx, (b-y)*c+h*s, (b-y)*s-h*c];
+    return [((a-bx)*nz-(f-bz)*nx)/k, ((b-y)*c+h*s)/k, (b-y)*s-h*c];
   };
   const outline = edge.map(local);
-  const rim = (scale,d) => outline.map(([u,v]) => point(u*scale,v*scale,d));
+  const rim = (scale,d) => outline.map(([u,v]) => point(u*scale*k,v*scale*k,d));
   return {point,local,rim,normal};
 }
 
@@ -53,8 +57,8 @@ export function stoneMesh(texture, build) {
   }));
 }
 
-export function stonePlug(button, socketDepth=.28) {
-  const plane = stonePlane(button), {point,rim,normal} = plane;
+export function stonePlug(button, socketDepth=.28, scale=STONE_SCALE) {
+  const plane = stonePlane(button,scale), {point,rim,normal} = plane;
   // Leave room for the live climbing score and keep the flat mark just
   // clear of the face so the two planes never fight at a grazing angle.
   const inset=.925, faceDepth=-.032;

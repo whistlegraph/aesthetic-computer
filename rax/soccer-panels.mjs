@@ -142,7 +142,7 @@ export function rollingBall(base) {
 }
 
 // Keep the launch and score plane independent of the stone's tilt.
-const hatch = stonePlug(SERVE,1.3);
+const hatch = stonePlug(SERVE,1.3,1); // The goal mouth keeps its whole stone.
 export const stoneSocket = hatch.socket;
 
 export function stoneCover(texture) {
