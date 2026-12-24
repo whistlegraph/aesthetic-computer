@@ -277,7 +277,7 @@ export function patchHostAudio(source) {
     ["noSignal: signal.shown ?", "noSignal: false ?"],
     ["signalCut(signal, now) !== null &&", "false &&"],
     [
-      /const playFootfall = (?:strike|\(strike,\s*wetStep\)) => \{/,
+      /const playFootfall = (?:strike|\(strike,\s*wetStep(?:,\s*snow)?\)) => \{/,
       "$& const player = snapshot?.players?.[window.station?.subject]; if (!player?.alive) return; const sfx = window.liveMotion(window.raxSfx,player);",
     ],
     [

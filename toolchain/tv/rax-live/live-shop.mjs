@@ -50,8 +50,9 @@ export function patchShopClient(source) {
     const pick = visit?.member.seat ?? zoomShot?.seat`],
     ["liveFollow(now, onAir ? pick : -1, bowlGuest ? members : []",
       "liveFollow(now, onAir ? pick : -1, visit ? [visit.member] : bowlGuest ? members : []"],
-    ["if (onAir && follow?.locked) {", "if (onAir && follow && (follow.locked || visit)) {"],
-    ["groupShot = { ...follow.shot, focalLength: 42 };",
+    [source.includes("if (onAir && follow?.locked) {") ? "if (onAir && follow?.locked) {" : "if (follow?.locked) {",
+      "if (onAir && follow && (follow.locked || visit)) {"],
+    [source.includes("groupShot = { ...follow.shot, focalLength: 42 };") ? "groupShot = { ...follow.shot, focalLength: 42 };" : "groupShot = follow.shot;",
       "groupShot = { ...follow.shot, focalLength: 42, liveShop: visit?.pose, liveSeat: visit?.member.seat };"],
   ];
   if (!hooks.every(([from]) => source.includes(from))) throw Error("Rax LIVE shop camera changed");

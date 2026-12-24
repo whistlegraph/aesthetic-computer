@@ -296,11 +296,13 @@ test("only the subject's actual gait strikes trigger steps, once per frame", () 
 
 test("wet footsteps keep the water flag and follow the featured player", () => {
   const source = readRax("client")
-    .replace("const playFootfall = strike => {", "const playFootfall = (strike,wetStep) => {")
+    .replace(/const playFootfall = (?:strike|\([^)]*\)) => \{/, "const playFootfall = (strike,wetStep) => {")
     .replace(/  \/\/ The listener is wherever[^\n]*\n  \{\n(?:    const body = [^\n]+\n)?    const at = [^\n]+/, "  {\n    const at = view.aimOrigin();");
   const audio = patchHostAudio(source);
   assert.match(audio, /const playFootfall = \(strike,wetStep\) => \{ const player = snapshot/);
   assert.ok(audio.indexOf("const at = view.aimOrigin()", audio.indexOf("const liveSeat =")) > 0);
+  // (And the holiday bowl's snow, a third word of the same call.)
+  assert.match(patchHostAudio(source.replace("(strike,wetStep) => {", "(strike,wetStep,snow) => {")), /\(strike,wetStep,snow\) => \{ const player = snapshot/);
   const trigger = patchFootfalls("if (i===seat) onFootfall?.(strike,wetStep);");
   const heard = [];
   for (const i of [1, 2])
