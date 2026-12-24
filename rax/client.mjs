@@ -5838,7 +5838,7 @@ function connect(adopt = null, replacing = null) {
         }
       }
       if (event.type === 'snowsplat') {
-        snowSplats = [...snowSplats.slice(-15), {id:event.id, at:event.at, power:event.seat === undefined ? .6 : 1}];
+        snowSplats = [...snowSplats.slice(-15), {id:event.id, tick:event.tick, ball:event.ball, at:event.at, seat:event.seat, power:event.seat === undefined ? .6 : 1}];
         // (A soft slap and the powder after it.)
         sfx.noise(.07, {from:event.seat === undefined ? 900 : 1500, to:240, volume:event.seat === undefined ? .05 : .085, place:event.at});
         sfx.noise(.22, {at:.03, from:3800, to:1600, volume:.022, place:event.at});

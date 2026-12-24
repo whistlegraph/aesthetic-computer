@@ -3,7 +3,8 @@
 // ribbons run from the crown to candy canes in the snow. A jump at a cane
 // takes its ribbon: run and it lifts the runner off their feet, and round
 // they go. Let go and it streams loose in the wind (`ribbons`, below) until
-// it finds its cane again. The swing runs in the same command stream as the
+// it finds its cane again. Going round winds the ribbon on to the pole, and it
+// stays wound until someone goes back round the other way to undo it. The swing runs in the same command stream as the
 // pole's grip, for the room and its predictors. The top is raxbowlpole.mjs's.
 import { clearFootwork, FOOTWORK } from './footwork.mjs';
 import { RAXBOWLPOLE, poleStop } from './raxbowlpole.mjs';
@@ -15,7 +16,11 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 export const MAYPOLE = Object.freeze({
   count: 8, crown: 11.6, length: 9.9, stake: 2.4, cane: 1.95, // (m: where the ribbons start, how long they are, how far out a cane stands and how tall)
   reach: 1.15, hand: .34, gravity: 20, run: 10, pump: 9, top: 13, cooldown: 24,
+  wrap: 1.45, tight: 4 * TAU, // (m of ribbon a turn round the pole takes up, coming as far down it; the most it winds)
 });
+// A ribbon wound round the pole starts that much lower and is that much
+// shorter, so its end still comes to the same height.
+export const woundDown = wound => Math.abs(wound || 0) / TAU * M.wrap;
 const M = MAYPOLE;
 export const caneAt = i => ({ x: Math.sin(i * TAU / M.count) * M.stake, z: Math.cos(i * TAU / M.count) * M.stake });
 
@@ -39,7 +44,7 @@ export function stepRibbon(player, cmd, cfg, half) {
   const dt = 1 / cfg.simHz, p = { ...player, yaw: cmd.yaw ?? player.yaw, pitch: cmd.pitch ?? player.pitch };
   if (!cmd.noInput) p.footButtons = buttons;
   const flat = Math.hypot(p.vx, p.vz);
-  const astray = Math.hypot(p.x, p.y + M.hand - M.crown, p.z) > M.length + 3;
+  const astray = Math.hypot(p.x, p.y + M.hand - M.crown, p.z) > M.length + 4;
   if (held && (jump || drop || astray || !able(player))) {
     delete p.ribbon;
     p.ribbonCooldown = M.cooldown;
@@ -64,7 +69,7 @@ export function stepRibbon(player, cmd, cfg, half) {
     clearFootwork(p);
     for (const key of ['swimming', 'poolJump', 'leapt', 'landingHit', 'climbYaw', 'sitting']) delete p[key];
     p.crouchT = 0;
-    p.ribbon = { i: near };
+    p.ribbon = { i: near, wound: 0, new: 1 }; // (how it was left wound is the room's to say: snowball.mjs)
     p.vy = Math.max(p.vy, 5); // (a hop, to get some air under them)
     p.onGround = false;
   }
@@ -92,9 +97,18 @@ export function stepRibbon(player, cmd, cfg, half) {
   p.vy -= M.gravity * dt;
   p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
   // The ribbon gives no more than its length: what pulls past it is turned along the swing.
-  const hy = p.y + M.hand - M.crown, d = Math.hypot(p.x, hy, p.z);
-  if (d > M.length) {
-    const nx = p.x / d, ny = hy / d, nz = p.z / d, over = d - M.length, out = p.vx * nx + p.vy * ny + p.vz * nz;
+  const turned = Math.atan2(player.z * p.x - player.x * p.z, player.x * p.x + player.z * p.z);
+  let wound = (p.ribbon.wound || 0) + (Math.hypot(p.x, p.z) > .3 ? turned : 0);
+  if (Math.abs(wound) > M.tight) { // wound tight: it gives them back the other way
+    wound = M.tight * Math.sign(wound);
+    const r = Math.hypot(p.x, p.z) || 1, tx = p.z / r * Math.sign(wound), tz = -p.x / r * Math.sign(wound), round = p.vx * tx + p.vz * tz;
+    if (round > 0) { p.vx -= 1.5 * round * tx; p.vz -= 1.5 * round * tz; }
+  }
+  p.ribbon = { ...p.ribbon, wound: Math.round(wound * 1000) / 1000 };
+  const down = woundDown(wound), length = M.length - down;
+  const hy = p.y + M.hand - M.crown + down, d = Math.hypot(p.x, hy, p.z);
+  if (d > length) {
+    const nx = p.x / d, ny = hy / d, nz = p.z / d, over = Math.min(d - length, .1), out = p.vx * nx + p.vy * ny + p.vz * nz;
     p.x -= nx * over; p.y -= ny * over; p.z -= nz * over;
     if (out > 0) { p.vx -= out * nx; p.vy -= out * ny; p.vz -= out * nz; }
   }
@@ -111,6 +125,7 @@ export function maypoleHint(p, input) {
   const jump = input === 'pad' ? '[A]' : input === 'touch' ? 'jump' : '{space}', stick = input === 'pad' ? '[LS]' : input === 'touch' ? 'stick' : '{W}{A}{D}';
   if (p?.pole?.top) return jump + ' flip off';
   if (p?.pole) return (input === 'keys' ? '{W}' : stick) + ' climb, handstand on top   ' + jump + ' launch';
+  if (Math.abs(p?.ribbon?.wound || 0) > M.tight - 1) return 'wound tight - ' + stick + ' the other way   ' + jump + ' let go';
   if (p?.ribbon) return stick + ' swing round   ' + jump + ' let go';
   if (ribbonNear(p) >= 0) return jump + ' grab the ribbon';
   return null;
@@ -146,10 +161,11 @@ export function createMaypole(model, tint) {
   });
   const ropes = new Map(); // ribbon index, or 'x' + seat for a second hand on one → { at, was, held, loose }
   let last = 0;
-  const top = i => { const a = i * TAU / M.count; return [Math.sin(a) * .34, M.crown, Math.cos(a) * .34]; };
+  const round = RAXBOWLPOLE.radius + .03;
+  const top = (i, wound = 0) => { const a = i * TAU / M.count + wound, r = wound ? round + .02 : .34; return [Math.sin(a) * r, M.crown - woundDown(wound), Math.cos(a) * r]; };
   const line = (a, b) => Array.from({ length: LINKS + 1 }, (_, k) => a.map((v, j) => v + (b[j] - v) * k / LINKS));
 
-  return (draw, { now, weather, players, me, seat, still }) => {
+  return (draw, { now, weather, players, me, seat, still, wound = [] }) => {
     draw(crown);
     const dt = Math.min(.05, (now - (last || now)) / 1000), t = now / 1000;
     last = now;
@@ -158,20 +174,27 @@ export function createMaypole(model, tint) {
       const p = s === seat && me ? me : players[s];
       if (!p?.alive || !p.ribbon) continue;
       const i = p.ribbon.i;
-      hands.set(hands.has(i) ? 'x' + s : i, { i, to: [p.x, p.y + M.hand, p.z] });
+      hands.set(hands.has(i) ? 'x' + s : i, { i, to: [p.x, p.y + M.hand, p.z], wound: p.ribbon.wound || 0 });
     }
     for (let i = 0; i < M.count; i++) {
       const c = caneAt(i);
       draw(cane, c.x, 0, c.z, i * TAU / M.count);
-      if (!hands.has(i)) hands.set(i, { i, free: true, to: [c.x * .93, M.cane - .02, c.z * .93] });
+      if (!hands.has(i)) hands.set(i, { i, free: true, wound: wound[i] || 0, to: [c.x * .93, M.cane - .02, c.z * .93] });
     }
     for (const key of ropes.keys()) if (!hands.has(key)) ropes.delete(key);
     // The open wind over the bowl, never quite still, stronger up the pole.
     const blow = heading(weather), speed = 2.6 + (weather?.wind || 0) + Math.max(0, (weather?.gust || 0) - (weather?.wind || 0)) * (.5 + .5 * Math.sin(t * .73) * Math.sin(t * .31 + 1));
     const wind = still ? null : [.75, .95, 1.15].map(k => ({ x: blow.x * speed * k, z: blow.z * speed * k }));
     const cloth = model(({ quad }) => {
-      for (const [key, { i, to, free }] of hands) {
-        const from = top(i);
+      for (const [key, { i, to, free, wound }] of hands) {
+        const from = top(i, wound);
+        // What is wound on lies round the pole, down from the crown.
+        const turns = Math.abs(wound) / TAU, cuts = Math.ceil(turns * 14);
+        for (let k = 0; k < cuts; k++) {
+          const lies = u => { const a = i * TAU / M.count + wound * u, r = round + (u < .04 ? .3 * (1 - u / .04) * .4 : 0); return [Math.sin(a) * r, M.crown - woundDown(wound) * u, Math.cos(a) * r]; };
+          const a = lies(k / cuts), b = lies((k + 1) / cuts), ink = tint(INKS[i], .78 + .22 * Math.abs(Math.sin(i + wound * k / cuts)));
+          quad([a[0], a[1] + WIDE, a[2]], [b[0], b[1] + WIDE, b[2]], [b[0], b[1] - WIDE, b[2]], [a[0], a[1] - WIDE, a[2]], ink);
+        }
         let rope = ropes.get(key);
         if (!rope) { const at = line(from, to); ropes.set(key, rope = { at, was: at.map(p => [...p]), held: false, loose: -1e9 }); }
         if (rope.held && free) rope.loose = now; // let go: undone, until it blows back to its cane
@@ -179,7 +202,7 @@ export function createMaypole(model, tint) {
         const age = now - rope.loose, home = !free ? 1 : age < LOOSE ? 0 : Math.min(1, (age - LOOSE) / 2500);
         if (still) rope.at = line(from, to);
         else for (let steps = 0; steps < 2; steps++) {
-          const h = dt / 2, link = M.length / LINKS;
+          const h = dt / 2, link = (M.length - woundDown(wound)) / LINKS;
           for (let k = 1; k <= LINKS; k++) {
             const p = rope.at[k], w = rope.was[k], air = wind[p[1] < 4.5 ? 0 : p[1] < 8 ? 1 : 2], free = 1 - .985 * home;
             // A loose ribbon rides the wind, with a flutter that runs down it and grows toward the end.

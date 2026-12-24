@@ -98,6 +98,20 @@ const ball = ({ tri }) => { // (an octahedron cut once: round enough at a hand's
   }
 };
 
+const dab = ({ tri }) => ball({ tri: (a, b, c, ink) => tri(...[a, b, c].map(([x, y, z]) => [x * (1 + .2 * Math.sin(z * 5)), y * (.8 + .2 * Math.sin(x * 4)), z]), ink) });
+const SPLAT = 1.35; // how much larger it is drawn on stone, to be seen across the bowl
+const STONE = 40, BODY = 9, WORK = 1.3; // seconds snow stays on stone and on a body, and how long it goes on moving after a hit
+// Which way the thing at a place faces: the mast, the bowl's own slope, or back the way the ball came.
+function faceOf(at, dir) {
+  const r = Math.hypot(at.x, at.z);
+  if (r < RAXBOWLPOLE.radius + .12 && at.y > .3) return [at.x / (r || 1), 0, at.z / (r || 1)];
+  if (r < WALK.outer && Math.abs(at.y - (r > WALK.inner ? WALK.y : bowlHeight(at.x, at.z, WALK.inner))) < .35) {
+    const e = .08, y = (x, z) => snowGround(x, z, true) ?? at.y, n = [y(at.x - e, at.z) - y(at.x + e, at.z), 2 * e, y(at.x, at.z - e) - y(at.x, at.z + e)], d = Math.hypot(...n);
+    return n.map(v => v / d);
+  }
+  return dir.map(v => -v);
+}
+
 // --- The snow in the air
 // Two lattices, one inside the other: the snow all round, and more of it close by, where it is run through.
 const BOXES = [{ span: 26, tall: 15 }, { span: 10, tall: 8 }], HALF = BOXES[0].span / 2;
@@ -173,24 +187,107 @@ export class Holiday {
     if (this.#powder.length > 420) this.#powder.splice(0, this.#powder.length - 420);
   }
 
-  // The ball in a hand, growing as it is made.
-  inHand(draw, x, y, z, scale, now) { draw(this.ballMesh ??= model(ball), x, y, z, now / 900, 0, .085 * scale); }
+  // A lump of real snow (snow-sim.mjs) where the card has it, `reach` metres
+  // round its middle, and a mesh of the same size where it does not.
+  #lump(draw, s, x, y, z, { yaw = 0, pitch = 0, big = 1, reach = .2, iso = .4, size = .1, flat = false }) {
+    if (!s) return draw(flat ? this.dabMesh ??= model(dab) : this.ballMesh ??= model(ball), x, y, z, yaw, pitch, size);
+    const mesh = s.mesh ??= model(({ tri }) => ball({ tri: (a, b, c, ink) => tri(...[a, b, c].map(p => p.map(v => v * .1)), ink) }));
+    mesh.snow = Object.assign(s.look ??= {}, { n: s.n, reach, iso, tone: this.tone });
+    draw(mesh, x, y, z, yaw, pitch, big, 0, false);
+  }
+  // Once a picture: the card that works the snow, or none, and how light it is.
+  frame(card, now, night) {
+    this.card = card || null;
+    card?.warm(); // (its shaders are made before the first snowball asks for them)
+    this.dt = Math.min(.05, Math.max(0, (now - (this.framed || now)) / 1000));
+    this.framed = now;
+    const k = 1.02 - .62 * night;
+    this.tone = [.96 * k, .98 * k, 1.02 * k, .8 * (1 - .6 * night)];
+  }
+
+  // The ball in a hand. Being made it is loose snow drawn together and
+  // squeezed between two palms, `packed` 0 to 1; made, it only sags and springs.
+  inHand(draw, x, y, z, packed, now, seat, bounce = 0) {
+    const key = 'h' + seat;
+    if (this.made?.[seat] && packed < this.made[seat] - .2) this.card?.free(key); // (another one begun)
+    (this.made ??= {})[seat] = packed;
+    const s = this.card?.slot(key, now, packed < .5 ? 'loose' : 'ball');
+    if (s && packed < 1) this.card.move(s, this.dt, { pull: [0, -3, 0], squeeze: 15 + 80 * packed, palms: .17 - .07 * packed + .02 * Math.cos(packed * Math.PI * 10) });
+    else if (s && bounce) this.card.move(s, this.dt, { pull: [0, -bounce, 0], squeeze: 24, palms: .16 });
+    this.#lump(draw, s, x, y, z, { yaw: s ? 0 : now / 900, size: .1 * (.25 + .75 * packed), reach: packed < 1 ? .34 : .17, iso: packed < 1 ? .22 + .16 * packed : .38 });
+  }
 
   // The balls in the air at `tick`, each with a little powder off its back.
+  // A ball is known until this picture's clock has it land, though the room,
+  // a moment ahead, has already dropped it.
   balls(draw, fight, tick, now) {
-    const live = new Set();
-    for (const row of fight?.balls || []) {
-      const b = readBall(row), age = (tick - b.born) / HZ;
-      if (age < 0 || age > SNOW.life / HZ) continue;
-      live.add(b.id);
-      const p = snowAt(b, age), last = this.#seen.get(b.id);
-      draw(this.ballMesh ??= model(ball), p.x, p.y, p.z, age * 9, age * 7, .1);
+    const air = this.flying ??= new Map();
+    for (const row of fight?.balls || []) if (!air.has(row[0]) && !this.landed?.has(row[0])) air.set(row[0], readBall(row));
+    for (const [id, b] of air) {
+      const age = (tick - b.born) / HZ;
+      if (age > SNOW.life / HZ || age < -2) { air.delete(id); this.card?.free('b' + id); continue; }
+      if (age < 0) continue;
+      const p = snowAt(b, age), last = this.#seen.get(id), key = 'b' + id;
+      let s = this.card?.slot(key, now);
+      if (!s && this.card) s = this.card.rename('h' + b.owner, key) || this.card.slot(key, now, 'ball');
+      this.#lump(draw, s, p.x, p.y, p.z, { yaw: Math.atan2(b.vx, b.vz), pitch: age * 11, reach: .17, iso: .38 });
       if (!last || Math.hypot(last.x - p.x, last.y - p.y, last.z - p.z) > .5) {
-        this.#seen.set(b.id, p);
-        if (last) this.#powder.push({ ...p, vx: b.vx * .08, vy: 0, vz: b.vz * .08, s: .03, born: now, life: 300 });
+        this.#seen.set(id, p);
+        if (last) this.#powder.push({ ...p, vx: b.vx * .08, vy: 0, vz: b.vz * .08, s: .02, born: now, life: 300 });
       }
     }
-    for (const id of this.#seen.keys()) if (!live.has(id)) this.#seen.delete(id);
+    for (const id of this.#seen.keys()) if (!air.has(id)) this.#seen.delete(id);
+  }
+
+  // What has landed. `splats`: { id, tick, ball, at, seat, power }. It bursts,
+  // and what sticks stays: on stone for a while, on a body until it melts,
+  // going where the body goes. `self`: the seat whose own eye this is.
+  hits(draw, splats, { tick, now, players, self = -1, still }) {
+    const stuck = this.stuck ??= [], landed = this.landed ??= new Set();
+    for (const e of splats || []) {
+      if (landed.has(e.id) || tick < e.tick) continue;
+      landed.add(e.id); landed.add(e.ball);
+      if (tick - e.tick > 2 * HZ) continue;
+      const b = this.flying?.get(e.ball), key = 's' + e.id;
+      this.flying?.delete(e.ball);
+      this.burst(e.at, e.power * (this.card ? .55 : 1), now);
+      const v = b ? [b.vx, b.vy - SNOW.gravity * (e.tick - b.born) / HZ, b.vz] : [0, -8, 0], fast = Math.hypot(...v) || 1, dir = v.map(n => n / fast);
+      const s = this.card && (this.card.rename('b' + e.ball, key) || this.card.slot(key, now, 'ball'));
+      const p = e.seat === undefined ? null : players[e.seat], hold = { key, s, born: now, seat: p ? e.seat : null, life: p ? BODY : STONE, strike: null, box: { pull: [0, -9.8, 0] } };
+      const hit = Math.min(fast, p ? 9 : 7), kick = dir.map(n => n * hit);
+      if (p) {
+        // Round a chest, or round a head: the snow wraps what it met.
+        const head = e.at.y > p.y - .2, r = head ? .235 : .2, cy = head ? p.y - .02 : Math.max(p.y - 1.1, Math.min(p.y - .45, e.at.y));
+        let out = [e.at.x - p.x, head ? e.at.y - cy : 0, e.at.z - p.z]; const far = Math.hypot(...out) || 1; out = out.map(n => n / far);
+        const face = [p.x + out[0] * r, cy + out[1] * r, p.z + out[2] * r], mid = face.map((n, i) => n + out[i] * .08);
+        Object.assign(hold, { off: [mid[0] - p.x, mid[1] - p.y, mid[2] - p.z], yaw: p.yaw || 0, head, n: out });
+        hold.box.bone = [p.x - mid[0], cy - (head ? 0 : .5) - mid[1], p.z - mid[2], r];
+        hold.box.end = [p.x - mid[0], cy + (head ? .01 : .5) - mid[1], p.z - mid[2]];
+        hold.strike = { shift: out.map(n => n * .06), kick };
+      } else {
+        const n = faceOf(e.at, dir), deep = .2;
+        Object.assign(hold, { mid: [e.at.x + n[0] * deep * SPLAT, e.at.y + n[1] * deep * SPLAT, e.at.z + n[2] * deep * SPLAT], n });
+        hold.box.plane = [...n, -deep - .015];
+        hold.strike = { shift: n.map(k => k * (.11 - deep)), kick };
+      }
+      stuck.push(hold);
+      if (stuck.length > 16) this.card?.free(stuck.shift().key);
+    }
+    this.stuck = stuck.filter(q => {
+      const age = (now - q.born) / 1000, p = q.seat === null ? null : players[q.seat];
+      if (age > q.life || (q.seat !== null && !p?.alive) || (q.s && q.s.key !== q.key)) { this.card?.free(q.key); return false; }
+      if (q.s) {
+        q.s.used = now;
+        if (q.strike || age < WORK) { this.card.move(q.s, this.dt, q.box, q.strike); q.strike = null; }
+      }
+      const melt = Math.max(0, (age - q.life + 2.5) / 2.5), look = { reach: .46, iso: .3 + .75 * melt, size: .16 * (1 - melt), flat: true };
+      if (!p) this.#lump(draw, q.s, ...q.mid.map((v, i) => q.s ? v : v - q.n[i] * .2 * SPLAT), { ...look, big: SPLAT });
+      else if (!(q.head && q.seat === self)) {
+        const t = ((p.yaw || 0) - q.yaw) * Math.PI / 180, c = Math.cos(t), n = Math.sin(t);
+        this.#lump(draw, q.s, p.x + q.off[0] * c + q.off[2] * n, p.y + q.off[1], p.z - q.off[0] * n + q.off[2] * c, { ...look, yaw: t });
+      }
+      return true;
+    });
   }
 
   // The falling flakes and the loose powder as one half-clear mesh. A flake
@@ -248,7 +345,8 @@ export class Holiday {
           x += dx * out + (p.vx || 0) * .07 * k; z += dz * out + (p.vz || 0) * .07 * k;
         }
         // Never under about a pixel across; fading into the depth of the fall.
-        const s = Math.max(f.s, d * .0034), k = d > .8 * half ? 3 : d > 6 ? 6 : 7;
+        const s = Math.max(Math.min(f.s, d * .009), d * .0034), // (nor so near the eye that it is seen to be a lozenge)
+          k = d > .8 * half ? 3 : d > 6 ? 6 : 7;
         if (streak && d < 6) { // run at it and the near snow draws out into lines
           const tail = .03 * streak * (1 - d / 6), ax = ride.x * tail, ay = ride.y * tail, az = ride.z * tail;
           quad([x - right[0] * s, wy - right[1] * s, z - right[2] * s], [x + right[0] * s, wy + right[1] * s, z + right[2] * s],
@@ -261,7 +359,8 @@ export class Holiday {
       this.#powder = this.#powder.filter(g => now - g.born < g.life);
       for (const g of this.#powder) {
         const a = (now - g.born) / 1000, k = 1 - (now - g.born) / g.life, slow = (1 - Math.exp(-2.2 * a)) / 2.2;
-        flake(g.x + g.vx * slow, g.y + g.vy * slow - 2.2 * a * a, g.z + g.vz * slow, g.s * (1 + a), 0xffffff, Math.max(1, Math.round(6 * k)));
+        const x = g.x + g.vx * slow, y = g.y + g.vy * slow - 2.2 * a * a, z = g.z + g.vz * slow;
+        flake(x, y, z, Math.min(g.s * (1 + a), .012 * Math.hypot(x - eye.x, y - eye.y, z - eye.z)), 0xffffff, Math.max(1, Math.round(6 * k)));
       }
     });
     // (A quad is two triangles, six corners of six numbers: the red is the fourth, and 2k more says k - 1 eighths.)

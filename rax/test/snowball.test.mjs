@@ -2,12 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../match.mjs';
-import { SNOW, HAND, SNOW_SCHEME, readBall, snowAt } from '../snowball.mjs';
+import { SNOW, HAND, SNOW_SCHEME, readBall, snowLaunch, snowAt } from '../snowball.mjs';
 import { command, bowlMovement } from '../net.mjs';
 import { voyage, bowlSurface, SEA_PERIOD } from '../bowl-ship.mjs';
 import { holidayWeather, CLEAR } from '../weather.mjs';
 import { slabOf, STAGE, STAGE_HALF, HZ, HOLIDAY_BOWL, FOCUSED_BOWL, bowlFocused, placeFor, HOME_ROOM } from '../world.mjs';
-import { MAYPOLE } from '../maypole.mjs';
+import { MAYPOLE, woundDown } from '../maypole.mjs';
 import { RAXBOWLPOLE } from '../raxbowlpole.mjs';
 import { windowAllowed } from '../bowl-windows.mjs';
 
@@ -37,7 +37,7 @@ function pitch(m, seat, pull = SNOW.pull) {
   run(m, seat, 1, { snow: true });
   run(m, seat, SNOW.pack + 1, {});
   run(m, seat, pull, { snow: true });
-  run(m, seat, 1, {});
+  run(m, seat, SNOW.whip + 1, {}); // (the arm comes over before the ball is away)
 }
 
 test('a throw survives both transports and focus, and nothing else of a hand does', () => {
@@ -86,6 +86,9 @@ test('a snowball is made on the snow, held, drawn back and thrown harder the fur
   assert.equal(hand()[0], HAND.pull);
   assert.equal(m.snowFight.balls.length, 0);
   run(m, a, 1, {});
+  assert.equal(hand()[0], HAND.whip);
+  assert.equal(m.snowFight.balls.length, 0);
+  run(m, a, SNOW.whip, {});
   assert.equal(hand(), 0);
   const speed = () => { const b = m.snowFight.balls.at(-1); return Math.hypot(b.vx, b.vz); };
   const soft = speed();
@@ -158,13 +161,14 @@ test('a guest on a trial seat throws without being asked for a handle', () => {
 test('a ribbon is caught with a jump, lifts a runner, stays its length and lets go with the speed', () => {
   const m = bowl(), a = seated(m, 0, 2.6, 90);
   run(m, a, 1, { buttons: 1, jumpPressed: true });
-  assert.deepEqual(m.seats[a].player.ribbon, { i: 0 });
+  assert.equal(m.seats[a].player.ribbon.i, 0);
   let high = 0, fast = 0, round = 0, last = 0;
   run(m, a, 360, { fwd: 1 }, p => {
     high = Math.max(high, p.y); fast = Math.max(fast, Math.hypot(p.vx, p.vz));
     const now = Math.atan2(p.x, p.z), turn = now - last; last = now;
     round += Math.atan2(Math.sin(turn), Math.cos(turn));
-    assert.ok(Math.hypot(p.x, p.y + MAYPOLE.hand - MAYPOLE.crown, p.z) <= MAYPOLE.length + .02);
+    const down = woundDown(p.ribbon.wound);
+    assert.ok(Math.hypot(p.x, p.y + MAYPOLE.hand - MAYPOLE.crown + down, p.z) <= MAYPOLE.length - down + .1);
     assert.ok(p.ribbon && p.y >= 1.69);
   });
   assert.ok(high > 3, `off the ground: ${high}`);
@@ -210,4 +214,31 @@ test('the ribbons are the holiday bowl\'s alone, and ending it lets everyone go'
   m.setFocusedBowl(false);
   assert.equal(m.seats[a].player.ribbon, undefined);
   assert.equal(voyage(epoch / 1000, true).wash.maypole, undefined);
+});
+
+test('a ribbon winds on to the pole, stays wound for the next hand, and is undone the other way', () => {
+  const m = bowl(), a = seated(m, 0, 2.6, 90);
+  run(m, a, 1, { buttons: 1, jumpPressed: true });
+  run(m, a, 900, { fwd: 1 });
+  const wound = m.snowFight.wound[0];
+  assert.ok(Math.abs(wound) > 2 * Math.PI && Math.abs(wound) <= MAYPOLE.tight, `wound: ${wound}`);
+  run(m, a, 1, { buttons: 1, jumpPressed: true });
+  run(m, a, 120, {});
+  assert.ok(Math.abs(m.snapshot().snow.wound[0] - wound) < .2, 'it stays as it was left');
+  const b = seated(m, 0, 2.6, wound > 0 ? 270 : 90);
+  run(m, b, 1, { buttons: 1, jumpPressed: true });
+  assert.ok(Math.abs(m.seats[b].player.ribbon.wound - wound) < .3, 'and the next hand has it so');
+  let least = Infinity;
+  run(m, b, 900, { fwd: 1 }, p => { if (p.ribbon) least = Math.min(least, Math.abs(p.ribbon.wound)); });
+  assert.ok(least < .6, `undone: ${least}`);
+});
+
+test('a throw leaves from over the shoulder when the arm gets there, and goes through the middle of the look', () => {
+  for (const pull of [0, .5, 1]) for (const pitch of [-10, 0, 12]) {
+    const p = { x: 0, y: 1.7, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch }, b = snowLaunch(p, pull);
+    assert.ok(b.y > p.y - .1 && b.x < 0, 'high and on the right');
+    let near = Infinity;
+    for (let t = 0; t < 2; t += .002) { const q = snowAt(b, t), a = pitch * Math.PI / 180; near = Math.min(near, Math.hypot(q.x, (q.y - 1.7) * Math.cos(a) - q.z * Math.sin(a))+(q.z<3?9:0)); }
+    assert.ok(near < .05, `by ${near} at ${pull} ${pitch}`);
+  }
 });

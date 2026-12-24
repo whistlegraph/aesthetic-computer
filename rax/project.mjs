@@ -778,7 +778,7 @@ export class Projector {
     const near = NEAR;
     // 📺 A screen's green is lifted by 4 so the lens knows its pixels (marks: on for the WebGPU host only).
     const lift = (this.marks && isScreen(vertices) ? 4 : 0) + ((this.card || this.scene.fragmentPortal) && !this.immersive && this.cut && this.aperture ? 8 : 0);
-    if (vertices.length >= 216 && !vertices.volumes && this.unseen(vertices, x, y, z, yaw, pitch, scale, roll)) return; // (a dozen triangles and up: fewer are as soon drawn as asked about)
+    if (vertices.length >= 216 && !vertices.volumes && !vertices.snow && this.unseen(vertices, x, y, z, yaw, pitch, scale, roll)) return; // (a dozen triangles and up: fewer are as soon drawn as asked about)
     // 🕳️ Inside the ball the land is overhead and all round: what is behind
     // the eye in the flat world may be ahead of it on the ball, so nothing
     // is cut away here, before the bending (`put` cuts after it).
@@ -802,6 +802,14 @@ export class Projector {
       m[k + 1] = (up * cr - across * sr) * scale;
       m[k + 2] = (ahead * cp - axis[1] * sp) * scale;
       m[k + 3] = dx * axis[0] + dy * axis[1] + dz * axis[2];
+    }
+    // ❄️ Snow the card keeps as a volume (snow-sim.mjs). The mesh is for hosts without it.
+    if (vertices.snow && this.scene.snow && this.card && !this.immersive && !this.warpStrength && !(lift & 4) && !(this.planet && this.bends)) {
+      if (M) return;
+      this.lift = lift;
+      const added = this.scene.snow.add(vertices.snow, m, this);
+      this.lift = 0;
+      if (added) return;
     }
     // Intact faces already have all three colours and UVs in their source arrays.
     // The perspective divide goes directly to the output when no edge needs clipping.

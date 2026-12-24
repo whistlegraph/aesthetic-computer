@@ -34,6 +34,7 @@ import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
 import { reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
 import { GooPass, gooShader } from './goo.mjs';
+import { SnowPass, snowShader } from './snow-sim.mjs';
 import { glassShader, FULL } from './glass.mjs';
 import { oceanShader, dropletShader } from './bowl-ship.mjs';
 import { GLASS_SURFACE, PORTAL_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, SCALE_SURFACE, FUR_SURFACE, finishShader } from './skin.mjs';
@@ -191,6 +192,7 @@ fn throughPortal(at: vec2f, invZ: f32) -> bool {
   return invZ > body.w && distance(ray,body.xy) < radius*(.91+.19*(f32(rank)+.5)/16.);
 }
 ${gooShader}
+${snowShader}
 ${glassShader(true)}
 ${cloudShader(true)}
 ${oceanShader(true)}
@@ -1536,6 +1538,9 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'less', stencilFront: inside, stencilBack: inside, stencilWriteMask: 0 },
       }));
     }
+    // ❄️ Made when the first snowball is.
+    this.snowPipe = () => device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: worldModule, entryPoint: 'snowVertex' },
+      fragment: { module: worldModule, entryPoint: 'snowFragment', targets: [{ format }, { format: MASK }] }, primitive, depthStencil: depth });
     this.uniform = device.createBuffer({ size: LENS_BYTES + FLOATERS.length*STRAND_FLOATS*4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = device.createSampler({ magFilter: 'nearest', minFilter: 'nearest' });
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' }); // for a picture drawn finer than it is shown (aa)
@@ -1575,6 +1580,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   beginFrame() {
     super.beginFrame();
     this.scene.goo?.begin();
+    this.scene.snow?.begin();
   }
   allocateCamera() {
     const { device } = this;
@@ -1613,6 +1619,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.layers = [camera(), camera()];
     this.cameras = [...this.layers, camera(), camera()];
     if (!this.isReplayTarget) this.scene.goo = new GooPass(device, this.gooPipe, this.cameras, this.gooHudPipe);
+    if (this.snowPipe && !this.isReplayTarget && !this.isPrintTarget) this.scene.snow = new SnowPass(device, this.snowPipe, this.cameras, this.smooth);
     this.bindWorldLayers();
   }
   attachResident(pipe) {
@@ -1867,6 +1874,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const soft = LIT && new Float32Array([...(softLayers || [-1,-1,-1]), 0]);
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     scene.goo?.upload();
+    scene.snow?.upload();
     if (volumes?.count) {
       this.lightBuffer ??= device.createBuffer({size:volumes.data.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
       device.queue.writeBuffer(this.lightBuffer,0,volumes.data,0,volumes.count*LIGHT_FLOATS);
@@ -1874,6 +1882,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const residents = this.isPrintTarget ? this.resident?.count : (!worldOnly || this.isReplayTarget) && !!this.resident?.flush();
     const sheet = residents ? this.resident.sheetStart(hudRuns) : null;
     const encoder = device.createCommandEncoder();
+    if (!this.isReplayTarget && !this.isPrintTarget) scene.snow?.compute(encoder); // ❄️
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.
     const draw = (layer, target, n, cone) => {
       const buffer = layer.zoom;
@@ -1894,6 +1903,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       // 🧱 (The resident shapes first, the page's after: what is drawn over them, the see-through and the smoke, is still laid over what is there.)
       if (residents && layer.resident) { pass.setPipeline(this.residentPipe); pass.setBindGroup(0, layer.resident); this.resident.encode(pass); }
       scene.goo?.encode(pass, layer);
+      scene.snow?.encode(pass, layer);
       if (worldCount) {
         pass.setPipeline(this.worldPipe); pass.setBindGroup(0, layer.world);
         pass.setVertexBuffer(0, this.buffer); pass.setVertexBuffer(1, this.uvBuffer);
@@ -2027,6 +2037,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   }
   releaseLayers() {
     this.scene.goo?.buffer.destroy();
+    this.scene.snow?.destroy();
     this.filmMap?.destroy();
     this.shadeFace?.destroy();
     this.undertow?.texture.destroy();

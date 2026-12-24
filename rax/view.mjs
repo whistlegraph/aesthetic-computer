@@ -161,6 +161,7 @@ import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading, MoteGrid } from './air.mjs';
 import { Holiday, snowGround } from './holiday.mjs';
 import { SNOW, HAND, onSnow, packOf, pullOf } from './snowball.mjs';
+import { drawPose, throwPose, PITCH } from './pitch.mjs';
 import { projectRadio, radioFalloff, radioClock } from './radio-field.mjs';
 import { createCloudBed, cloudTexture, cloudHazeTexture, cloudImmersion, cloudWisps } from './stage-clouds.mjs';
 import { smokeCloud, cloudCap, mistCap, SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
@@ -2948,7 +2949,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let lastEye = null; // Where the camera stood last frame, for the cursor's aim ray.
   let natural = null; // 🖥️ The picture's scale last frame before any zoom a camera asked for: what going in to a screen works its own zoom from (dock.mjs).
   const holiday = new Holiday(); // ❄️ the snow, in the air and lying, and the lights
-  let snowSplat = 0; // the last splat burst
   const snowPlugs = new Map(); // window id → the snow packed in its mouth
   let orbitAngle = 0, spinAt = null, flightTurn = null;
   let orbitWas = 0, wasHoming = false; // (which way the far view is going: home to the prompt's corner, or in)
@@ -3465,6 +3465,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     projector.overlay(lensStatic.frames[reducedMotion?.matches ? 0 : Math.floor(now/105)%4],W,H);
   }
   const noodleSwings = new Map(), noodleFoam = new Map(); // 🍝 seat → when its noodle was last swung; a noodle's id → its foam (noodle.mjs)
+  const snowThrows = new Map(); // ⚾ seat → { at, drawn }: the tick its last snowball was let go, and how far back it was
   const throwsAt = new Map(); // 🤾 seat → when it last threw (performance.now): its arm swings through
   function effect(e) {
     if (e.type==='gib' && e.at && !e.zombie && gibWorld && e.seat===gibWorld.seat) {
@@ -6828,8 +6829,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         draw(floor);
         rimCasts = casting && bowl && half === STAGE_HALF;
         if (bowl && ship && focusedBowl) drawPole(draw,eye,course,windSeconds,!!reducedMotion?.matches,weather,players,me,seat);
+        if (focusedBowl === 'holiday') holiday.frame(ff1Player ? null : projector.scene?.snow,now,glowLight);
         if (bowl && focusedBowl === 'holiday' && !blueprint) holiday.scenery(draw,{eye,now,still:!!reducedMotion?.matches,night:glowLight,volumes});
-        if (bowl && focusedBowl === 'holiday' && !blueprint) drawMaypole(draw,{now,weather,players,me,seat,still:!!reducedMotion?.matches});
+        if (bowl && focusedBowl === 'holiday' && !blueprint) drawMaypole(draw,{now,weather,players,me,seat,still:!!reducedMotion?.matches,wound:snowFight?.wound});
         if (bowl && barOpen) drawHighBar(draw,players,me,seat);
         if (bowl && BARE_STAGE && !focusedBowl) drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
         if (bowl && BARE_STAGE) {
@@ -8497,6 +8499,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rig = {...rig, lean:rig.lean + writing.lean, tilt:rig.tilt + writing.tilt};
           base -= writing.sink;
         }
+        // ⚾ Drawing back to throw a snowball, and the throw (pitch.mjs): the trunk, both arms and, standing, the legs.
+        const snowRow = !far && !gymnast && snowFight?.hands?.[i], snowTick = worldTime*HZ;
+        if (snowRow?.[0]===HAND.whip) snowThrows.set(i,{at:snowRow[1],drawn:snowRow[2]});
+        const thrown = !far && snowThrows.get(i);
+        const pitching = far || loose || gymnast || p.swimming || p.bike || p.pole || p.ribbon ? null
+          : snowRow?.[0]===HAND.pull ? drawPose(pullOf(snowRow,snowTick))
+          // (This picture is of a moment ago: until its clock gets to the throw the arm waits where it was drawn to.)
+          : thrown && (!snowRow || snowRow[0]===HAND.whip) ? throwPose(Math.max(0,(snowTick-thrown.at)/HZ),thrown.drawn) : null;
+        const inFingers = pitching && (snowRow?.[0]===HAND.pull || thrown && (snowTick-thrown.at)/HZ < PITCH.away);
+        const planted0 = pitching && !reducedMotion?.matches && p.onGround && !p.sitting ? Math.max(0,1-Math.hypot(p.vx||0,p.vz||0)/2.5) : 0;
+        if (pitching && !reducedMotion?.matches) rig = {...rig, lean:rig.lean+pitching.lean*(whole ? 1 : .2), tilt:(rig.tilt||0)+pitching.tilt*(whole ? 1 : .2)};
         const stand = standOf(rig, p, base, now, i, !!p.bike || flail || !!wall || !!rim || !!gymnast, floorY, tread);
         if (!far && !asleep && p.alive && onBubbles) waterMotion.wade(i,stand.legs);
         if (!far && !asleep && p.alive && rig.gait.strike && rig.gait.heardAt!==now) {
@@ -8506,8 +8519,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (i===seat) onFootfall?.(strike,wetStep);
         }
         if (!gymnast) base = p.sitting ? floorY - .51 : stand.base;
+        if (planted0 && stand.legs) {
+          base -= pitching.sink*planted0;
+          const f = direction(p.yaw), r = direction(p.yaw-90);
+          for (const [n,want] of [[0,pitching.front],[1,pitching.back]]) {
+            const leg = stand.legs[n], k = planted0*want[3], hip = [leg.hip[0],leg.hip[1]-pitching.sink*planted0,leg.hip[2]];
+            const to = [hip[0]+f.x*want[0]+r.x*want[1],Math.max(floorY+.075,hip[1]+want[2]),hip[2]+f.z*want[0]+r.z*want[1]].map((v,j) => leg.ankle[j]+(v-leg.ankle[j])*k);
+            const [knee,ankle] = jointOf(hip,to,LEG[0],LEG[1],[f.x,.25,f.z]);
+            // (The front toe hangs as the knee comes up; the back foot goes up on its toe, then sole to the sky.)
+            const off = Math.max(0,ankle[1]-floorY-.075);
+            Object.assign(leg,{hip,knee,ankle,lift:0,pitch:(leg.pitch||0)+Math.min(1.9,off*(n ? 3.4 : 1.1))*k});
+          }
+        }
         const beat = Math.sin(rig.phase);
-        const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist + headLead * .3 * Math.PI / 180;
+        const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist + headLead * .3 * Math.PI / 180 + (pitching && whole && !reducedMotion?.matches ? pitching.turn : 0);
         // 🧸 The trunk and the limbs are one skin (fleshFor, above): posed here, given each limb's joints below, drawn once they all are. (Through its own eye too: looking down, its chest and belly are under it.)
         const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${f.key}`, f);
         const torso = loose?.blendFrame('torso', p.x, base, p.z, trunkYaw, rig.lean, rig.tilt, ragEye?.neck);
@@ -8567,7 +8592,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         const warp = p.phones ? headWarp(p.loud, worldTime * HZ, p.seat ?? i) : null;
         // Hips stay across the deck. Look over the leading shoulder into the landing.
-        let headYaw = skating ? deckYaw + headLead * Math.PI / 180 : gaze ? yaw + gaze : trunkYaw; // (👀 turned to where it looks, steady over the stride's twist)
+        let headYaw = skating ? deckYaw + headLead * Math.PI / 180 : gaze ? yaw + gaze : pitching ? yaw + .15*pitching.turn : trunkYaw; // (👀 turned to where it looks, steady over the stride's twist)
         if (edge) {
           headLean += edge.nod;
           headYaw += edge.glance;
@@ -8778,7 +8803,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             continue;
           }
           // 💪 An arm: from the shoulder to the hand, which swings as it did; the elbow gives a little, behind it and out from the body, so the arm hangs bent as an arm does.
-          const shoulder = onTrunk(0.27 * side, 1.27), S = [shoulder.x, shoulder.y, shoulder.z], hang = ARM[0] + ARM[1] - 0.05;
+          const shoulder = onTrunk(0.27 * side, 1.27), S = pitching && whole ? turnedPoint([-.27*side,1.27,0],trunkYaw,rig.lean,rig.tilt).map((v,k) => v+[p.x,base,p.z][k]) : [shoulder.x, shoulder.y, shoulder.z], hang = ARM[0] + ARM[1] - 0.05;
           const to = [S[0] - Math.sin(trunkYaw) * Math.sin(armPitch) * hang + right.x * 0.04 * side, S[1] - Math.cos(armPitch) * hang, S[2] - Math.cos(trunkYaw) * Math.sin(armPitch) * hang + right.z * 0.04 * side];
           const pole = (swimmingUnder || flail) ? [right.x * side, 0.2, right.z * side] : [-ahead.x + right.x * 0.5 * side, 0.1, -ahead.z + right.z * 0.5 * side];
           // Scull just below the surface. A raised watch or grip still takes priority.
@@ -8939,8 +8964,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
             for (let k=0;k<3;k++) to[k]=hand[k];
           }
           // ❄️ A snowball in the making, in the hand, or drawn back over the shoulder.
-          const snowHand = !far && !gymnast && snowFight?.hands?.[i];
-          if (snowHand && (side===1 || snowHand[0]===HAND.pack)) {
+          const snowHand = snowRow;
+          if (pitching) {
+            const arm = side===1 ? pitching.hand : pitching.glove, seen = side===1 ? pitching.eye : pitching.off, k = pitching.weight ?? 1;
+            const sight = direction(p.yaw,p.pitch), {eye:e,forward:fw,right:rt,up:u} = rigView;
+            const at = whole ? [0,1,2].map(j => S[j]+arm[0]*[sight.x,sight.y,sight.z][j]+arm[1]*[right.x,0,right.z][j]+arm[2]*[0,1,0][j])
+              : [0,1,2].map(j => [e.x,e.y,e.z][j]+seen[0]*fw[j]+seen[1]*rt[j]+seen[2]*u[j]);
+            // (The elbow is out to the side and up as the arm comes over, and folds in by the ribs for the glove.)
+            const elbow = [0,1,2].map(j => side*[right.x,0,right.z][j]*.9-[ahead.x,0,ahead.z][j]*.3+[0,1,0][j]*(side===1 ? .15 : -.7));
+            for (let j=0;j<3;j++) { to[j]+=(at[j]-to[j])*k; pole[j]+=(elbow[j]-pole[j])*k; }
+            if (side===1 && inFingers) {
+              // In the fingers, on past the wrist.
+              const reach = Math.hypot(to[0]-S[0],to[1]-S[1],to[2]-S[2]) || 1, on = whole ? [0,1,2].map(j => .09*(to[j]-S[j])/reach) : u.map((v,j) => .1*v+.03*fw[j]);
+              holiday.inHand(draw,to[0]+on[0],to[1]+on[1]+(whole ? .04 : 0),to[2]+on[2],1,now,i);
+            }
+          }
+          if (snowHand && !pitching && (side===1 || snowHand[0]===HAND.pack)) {
             const at = worldTime*HZ, packed = packOf(snowHand,at), pull = pullOf(snowHand,at), ready = snowHand[0]===HAND.hold;
             const bob = ready && !reducedMotion?.matches ? Math.abs(Math.sin(now/230)) : 0, squeeze = snowHand[0]===HAND.pack ? Math.sin(packed*Math.PI*10) : 0;
             // Over (right), out (ahead) and up from the body's own shoulders, or from the eye it is seen through.
@@ -8956,7 +8995,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
             if (side===1) {
               const mid = snowHand[0]===HAND.pack ? .1 : 0, x = whole ? right.x : rigView.right[0], z = whole ? right.z : rigView.right[2];
-              holiday.inHand(draw,to[0]-mid*x,to[1]+.1+.24*bob*(whole ? 1 : .5),to[2]-mid*z,snowHand[0]===HAND.pack ? .25+.75*packed : 1,now);
+              holiday.inHand(draw,to[0]-mid*x,to[1]+.1+.24*bob*(whole ? 1 : .5),to[2]-mid*z,snowHand[0]===HAND.pack ? Math.min(.99,packed) : 1,now,i,bob ? 9+40*Math.max(0,.3-bob) : 0);
             }
           }
           const palm=gymnast && barHand(p,side), onBar=palm && (p.highBar || p.footFrames<1);
@@ -9498,7 +9537,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (snowFight && !blueprint) {
       // A splat is told once with the snapshot it came in: burst each the first time it is seen.
-      for (const s of snowSplats || []) if (s.id > snowSplat) { snowSplat = s.id; holiday.burst(s.at,s.power,now); }
+      holiday.hits(draw,snowSplats,{tick:worldTime*HZ,now,players:players.map((p,n) => n===seat && me ? me : p),self:third ? -1 : seat});
       holiday.balls(draw,snowFight,worldTime*HZ,now);
     }
     for (const b of bullets) {
