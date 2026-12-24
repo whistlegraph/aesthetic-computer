@@ -37,11 +37,16 @@ for (let tick = 1; tick <= TICKS; tick++) script.push(held.map((s) => {
 const shot = (m) => JSON.stringify(m.snapshot());
 const where = (m) => m.seats.slice(0, SEATS).map((s) => [s.player.x, s.player.y, s.player.z]);
 const feed = (m, tick) => { script[tick].forEach((c, seat) => m.input(seat, [c])); m.step(); };
-// The bowl with every input on its own tick, and then left alone a second.
+// The bowl with every input on its own tick: what it would send on each tick, and where everyone was.
 const truth = bowl(), shots = [null], places = [null];
 for (let tick = 1; tick <= TICKS; tick++) { feed(truth, tick); shots.push(shot(truth)); places.push(where(truth)); }
-for (let k = 0; k < REST; k++) truth.step();
-const settled = shot(truth);
+// …and the same bowl left alone a second after, asked only then what it would send. (Asking is not
+// free of effect: a snapshot carries what is new, the stains made since the last one, and then it is
+// no longer new. So a bowl asked every tick and one asked at the end are compared with their like.)
+const quiet = bowl();
+for (let tick = 1; tick <= TICKS; tick++) feed(quiet, tick);
+for (let k = 0; k < REST; k++) quiet.step();
+const settled = shot(quiet);
 
 test('a bowl put back and stepped again is the same bowl', () => {
   const m = bowl();
