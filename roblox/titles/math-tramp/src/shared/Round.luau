@@ -5,13 +5,13 @@ Round.__index = Round
 
 Round.gravity = 90
 Round.first, Round.step, Round.most, Round.weak = 130, 8, 260, 105
-Round.pads = 3
 -- The streak at which each tier of questions opens.
-Round.tiers = { 0, 4, 10, 18 }
+Round.tiers = { 0, 2, 6, 12, 20 }
 
-function Round.new(baked, random)
+-- `answers` is kit/Answers.luau, handed in so plain luau can run this file.
+function Round.new(baked, answers, random)
 	return setmetatable({
-		baked = baked, random = random,
+		baked = baked, answers = answers, random = random,
 		streak = 0, best = 0, right = 0, launch = 0, launchedAt = nil, last = nil,
 	}, Round)
 end
@@ -28,31 +28,14 @@ function Round.tier(streak)
 	return tier
 end
 
--- Three different positive answers. The wrong ones are the slips people make:
--- one or two off, ten off, or the digits turned round.
-function Round:answers(n)
-	local near = { n + 1, n - 1, n + 2, n - 2, n + 10, n - 10 }
-	if n > 11 then table.insert(near, (n % 10) * 10 + n // 10) end
-	local wrong, seen = {}, { [n] = true }
-	while #wrong < Round.pads - 1 do
-		local pick = table.remove(near, self.random:NextInteger(1, #near))
-		if pick > 0 and not seen[pick] then
-			seen[pick] = true
-			table.insert(wrong, pick)
-		end
-	end
-	local right = self.random:NextInteger(1, Round.pads)
-	table.insert(wrong, right, n)
-	return wrong, right
-end
-
 function Round:ask()
 	local tier = self.baked.tiers[Round.tier(self.streak)]
 	local index
 	repeat index = tier[self.random:NextInteger(1, #tier)] until index ~= self.last
 	self.last = index
 	local question = self.baked.questions[index]
-	local answers, right = self:answers(question.n)
+	-- Two answers to begin with, then the third pad lights.
+	local answers, right = self.answers(question.n, if self.streak < Round.tiers[2] then 2 else 3, self.random)
 	self.question, self.right_pad = question, right
 	return { line = question.line, answers = answers }
 end

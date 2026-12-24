@@ -116,7 +116,7 @@ local function launch(result)
 		trail.Color = if player:GetAttribute("rainbow") then ColorSequence.new(rainbow) else ColorSequence.new(Court.colors[(result.streak % 3) + 1])
 	end
 	sum.Text = result.ask.line
-	for pad = 1, 3 do faces[pad].Text = tostring(result.ask.answers[pad]) end
+	for pad = 1, 3 do faces[pad].Text = tostring(result.ask.answers[pad] or "") end
 end
 remote.OnClientEvent:Connect(function(result)
 	local good = result.kind ~= "miss"

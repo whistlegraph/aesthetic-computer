@@ -1,0 +1,195 @@
+local Players = game:GetService("Players")
+local Shared = game.ReplicatedStorage:WaitForChild("Game")
+local Climb, Baked, Title, Answers = require(Shared.Climb), require(Shared.Baked), require(Shared.Title), require(Shared.Answers)
+local Store, Shop = require(script.Store), require(script.Shop)
+
+local REROLL = 8 * 60
+local remote = Instance.new("RemoteEvent")
+remote.Name, remote.Parent = "Jump", Shared
+local store, random = Store.new(Title.slug), Random.new()
+local climbers, tiles, signs, set = {}, {}, {}, {}
+local white, ink = Color3.new(1, 1, 1), Color3.fromRGB(20, 14, 48)
+
+local world = Instance.new("Model")
+world.Name = "Tower"
+local function text(parent, class, size)
+	local gui = Instance.new(class)
+	if class == "SurfaceGui" then
+		gui.Face, gui.CanvasSize = Enum.NormalId.Top, Vector2.new(400, 400)
+	else
+		gui.Size, gui.MaxDistance = size, 90
+	end
+	gui.Parent = parent
+	local label = Instance.new("TextLabel")
+	label.Size, label.BackgroundTransparency, label.TextScaled = UDim2.fromScale(1, 1), 1, true
+	label.Font, label.TextColor3, label.TextStrokeColor3, label.TextStrokeTransparency = Enum.Font.FredokaOne, white, ink, 0
+	label.Text, label.Parent = "", gui
+	return label
+end
+local function block(step, side, size, color)
+	local x, y, z, a = Climb.place(step, side)
+	local p = Instance.new("Part")
+	p.Anchored, p.Size, p.Color, p.Material = true, size, color, Enum.Material.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	-- Turned so the top's writing is upright to somebody climbing toward it.
+	p.CFrame, p.Parent = CFrame.new(x, y, z) * CFrame.Angles(0, -a + math.pi, 0), world
+	return p
+end
+local function above(step)
+	local x, y, z = Climb.place(step)
+	return CFrame.new(x, y + 5, z)
+end
+
+local function climberOf(hit)
+	local character = hit:FindFirstAncestorOfClass("Model")
+	local player = character and Players:GetPlayerFromCharacter(character)
+	return player and climbers[player]
+end
+local function arrive(climber, step)
+	if not Climb.follows(climber.at, step) then return end
+	climber.at = step
+	climber.stats.Stage.Value = step
+	remote:FireClient(climber.player, { kind = "right", step = step })
+	if step == Climb.steps then
+		climber.wins += 1
+		climber.stats.Wins.Value += 1
+		climber.at = 0
+		remote:FireClient(climber.player, { kind = "win" })
+		task.delay(3, function()
+			if climbers[climber.player] == climber then climber.stats.Stage.Value = 0; climber.home() end
+		end)
+	end
+end
+
+for step = 0, Climb.steps do
+	if Climb.checkpoint(step) then
+		local wide = Climb.apart + Climb.size
+		local p = block(step, nil, Vector3.new(wide, 1.4, Climb.size + 2), Color3.fromHSV(step / Climb.steps * 0.8, 0.55, 1))
+		text(p, "SurfaceGui").Text = if step == 0 then "START" elseif step == Climb.steps then "🏆" else tostring(step)
+		p.Touched:Connect(function(hit) local c = climberOf(hit); if c then arrive(c, step) end end)
+	else
+		tiles[step] = {}
+		for side = 1, 2 do
+			local p = block(step, side, Vector3.new(Climb.size, 1.4, Climb.size), Color3.fromRGB(100, 200, 255))
+			local tile = { part = p, label = text(p, "SurfaceGui"), down = false }
+			tiles[step][side] = tile
+			p.Touched:Connect(function(hit)
+				local climber = climberOf(hit)
+				local q = set[step]
+				if not climber or not q or tile.down then return end
+				if side == q.right then arrive(climber, step) return end
+				tile.down = true
+				p.CanCollide, p.Transparency, p.Color = false, 0.6, Color3.fromRGB(255, 70, 90)
+				remote:FireClient(climber.player, { kind = "wrong", line = q.line, n = q.n, why = Baked.lessons[q.why] })
+				task.delay(2.5, function()
+					p.CanCollide, p.Transparency, p.Color, tile.down = true, 0, Color3.fromRGB(100, 200, 255), false
+				end)
+			end)
+		end
+		local post = Instance.new("Part")
+		post.Anchored, post.CanCollide, post.CanTouch, post.CanQuery, post.Transparency = true, false, false, false, 1
+		post.Size, post.CFrame, post.Parent = Vector3.one, above(step), world
+		signs[step] = text(post, "BillboardGui", UDim2.fromScale(14, 4))
+	end
+end
+world.Parent = workspace
+
+local function reroll()
+	set = Climb.roll(Baked, Answers, random)
+	for step, q in set do
+		signs[step].Text = q.line .. " = ?"
+		for side = 1, 2 do tiles[step][side].label.Text = tostring(q.answers[side]) end
+	end
+end
+reroll()
+
+local function flush(climber)
+	local change = { best = climber.stats.Wins.Value, right = climber.wins, savers = -climber.spent }
+	if change.right == 0 and change.savers == 0 then return end
+	climber.wins -= change.right
+	climber.spent += change.savers
+	if not store:save(climber.player.UserId, change) then
+		climber.wins += change.right
+		climber.spent -= change.savers
+	end
+end
+local function join(player)
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	for _, name in { "Stage", "Wins" } do
+		local value = Instance.new("IntValue")
+		value.Name, value.Parent = name, stats
+	end
+	stats.Parent = player
+	local climber = { player = player, stats = stats, at = 0, wins = 0, skips = 0, spent = 0 }
+	function climber.home()
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if not root then return end
+		local x, y, z = Climb.place(Climb.back(climber.at))
+		climber.at = Climb.back(climber.at)
+		stats.Stage.Value = climber.at
+		root.AssemblyLinearVelocity = Vector3.zero
+		local ax, _, az = Climb.place(climber.at + 1)
+		player.Character:PivotTo(CFrame.lookAt(Vector3.new(x, y + 5, z), Vector3.new(ax, y + 5, az)))
+	end
+	climbers[player] = climber
+	local function seat(character)
+		if character:WaitForChild("HumanoidRootPart", 10) then task.wait(); climber.home() end
+	end
+	player.CharacterAdded:Connect(seat)
+	if player.Character then task.spawn(seat, player.Character) end
+	local saved = store:load(player.UserId)
+	if climbers[player] ~= climber then return end
+	climber.skips += saved.savers
+	stats.Wins.Value += saved.best
+	player:SetAttribute("Skips", climber.skips)
+	for key, pass in Title.passes do player:SetAttribute(key, Shop.owns(player, pass.id)) end
+end
+local function leave(player)
+	local climber = climbers[player]
+	if not climber then return end
+	climbers[player] = nil
+	flush(climber)
+end
+
+-- The one thing a client may ask for: to spend a skip it has.
+remote.OnServerEvent:Connect(function(player)
+	local climber = climbers[player]
+	if not climber or climber.skips < 1 or climber.at >= Climb.steps - Climb.every then return end
+	climber.skips -= 1
+	climber.spent += 1
+	player:SetAttribute("Skips", climber.skips)
+	climber.at = Climb.back(climber.at) + Climb.every
+	climber.home()
+end)
+Shop.open({
+	[Title.products.skip.id] = function(player, receipt)
+		local kept, repeated = store:save(player.UserId, { savers = 1, receipt = receipt })
+		if not kept then return false end
+		local climber = climbers[player]
+		if climber and not repeated then
+			climber.skips += 1
+			player:SetAttribute("Skips", climber.skips)
+		end
+		return true
+	end,
+})
+
+Players.PlayerAdded:Connect(join)
+Players.PlayerRemoving:Connect(leave)
+for _, player in Players:GetPlayers() do task.spawn(join, player) end
+game:BindToClose(function() for player in table.clone(climbers) do task.spawn(leave, player) end; task.wait(3) end)
+
+local since = 0
+while true do
+	since += task.wait(0.25)
+	for player, climber in climbers do
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if root and root.Position.Y < climber.at * Climb.rise - 14 then climber.home() end
+	end
+	if since > REROLL then
+		since = 0
+		reroll()
+		for _, climber in table.clone(climbers) do task.spawn(flush, climber) end
+	end
+end

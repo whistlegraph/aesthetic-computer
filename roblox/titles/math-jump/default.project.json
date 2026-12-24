@@ -1,0 +1,13 @@
+{
+  "name": "Math Jump",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": { "$properties": { "FallenPartsDestroyHeight": -200, "StreamingEnabled": false } },
+    "ReplicatedStorage": { "Game": { "$path": "src/shared", "Answers": { "$path": "../kit/Answers.luau" } } },
+    "ServerScriptService": {
+      "MathJump": { "$path": "src/server", "Store": { "$path": "../kit/Store.luau" }, "Shop": { "$path": "../kit/Shop.luau" } }
+    },
+    "StarterPlayer": { "StarterPlayerScripts": { "MathJumpClient": { "$path": "src/client" } } },
+    "Lighting": { "$properties": { "ClockTime": 14, "Brightness": 2, "Ambient": [0.5, 0.5, 0.6] } }
+  }
+}

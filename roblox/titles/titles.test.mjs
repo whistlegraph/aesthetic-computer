@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { luau, review, slugs } from './titles.mjs';
-import { baked } from './math-tramp/export.mjs';
+import { mathBank as baked } from './kit/math-bank.mjs';
 
 test('every listing passes review', () => {
   for (const slug of slugs()) assert.deepEqual(review(JSON.parse(readFileSync(new URL(`${slug}/title.json`, import.meta.url)))), []);

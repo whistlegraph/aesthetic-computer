@@ -3,7 +3,7 @@
   "tree": {
     "$className": "DataModel",
     "Workspace": { "$properties": { "Gravity": 90, "FallenPartsDestroyHeight": -120, "StreamingEnabled": false } },
-    "ReplicatedStorage": { "MathTramp": { "$path": "src/shared" } },
+    "ReplicatedStorage": { "MathTramp": { "$path": "src/shared", "Answers": { "$path": "../kit/Answers.luau" } } },
     "ServerScriptService": {
       "MathTramp": { "$path": "src/server", "Store": { "$path": "../kit/Store.luau" }, "Shop": { "$path": "../kit/Shop.luau" } }
     },

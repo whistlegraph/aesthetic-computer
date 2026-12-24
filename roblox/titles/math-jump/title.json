@@ -1,0 +1,11 @@
+{
+  "slug": "math-jump",
+  "name": "Math Jump 🧠 Tower",
+  "description": "Do the math, then JUMP! Two platforms, one right answer. Land on the wrong one and it drops you.\n\n🧠 Math jump tower: addition, subtraction, times tables, division, squares, roots and powers\n🏁 A checkpoint every five jumps\n🏆 Reach the top and count your wins\n🔄 New questions every eight minutes\n\nStarts with sums anyone can do. Climb with friends and see who gets stuck first.\n\nMade by whistlegraph.",
+  "keywords": ["math", "jump", "tower", "times tables"],
+  "rax": { "activity": "bowl trampoline equations", "address": "https://rax.ac/~trampbowl", "modules": ["trampoline-combo.mjs", "trick-calls.mjs"] },
+  "serverSize": 24,
+  "target": { "universeId": null, "placeId": null, "shareLink": null },
+  "products": { "skip": { "id": 0, "name": "Skip Ahead", "robux": 19 } },
+  "passes": { "rainbow": { "id": 0, "name": "Rainbow Trail", "robux": 49 } }
+}

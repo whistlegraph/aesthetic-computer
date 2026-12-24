@@ -26,7 +26,7 @@ local function join(player)
 	local seat = 1
 	while seats[seat] do seat += 1 end
 	seats[seat] = player
-	local rider = { player = player, seat = seat, round = Round.new(Baked, Random.new()), savers = 0, savedRight = 0, spent = 0 }
+	local rider = { player = player, seat = seat, round = Round.new(Baked, require(Shared.Answers), Random.new()), savers = 0, savedRight = 0, spent = 0 }
 	riders[player] = rider
 	local stats = Instance.new("Folder")
 	stats.Name = "leaderstats"
