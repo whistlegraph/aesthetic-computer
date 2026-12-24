@@ -18,6 +18,7 @@
 import { createCommentCounts } from "../lib/chat-comments.mjs";
 import { Chat } from "../lib/chat.mjs"; // TODO: Eventually expand to `net.Socket`
 import * as chat from "./chat.mjs"; // Import chat everywhere.
+import { paintSnowflakes } from "../lib/snowflakes.mjs";
 import { laklokAction } from "../lib/laklok-activity.mjs";
 import {
   LAK_THEMES,
@@ -346,6 +347,8 @@ function paint($) {
     // 🖼️ The newest painting posted here, behind the room. The veil is the
     // room's own ground; at 205 the picture could not be seen at all.
     paintingWallpaper: { fade: 150 },
+    // ❄️ A few snowflakes behind the messages.
+    paintBackdrop: (api, top) => paintSnowflakes(api, [235, 248, 255], { top, alpha: 110 }),
     // The banner, badge and plates, under the people line.
     paintHeader: (api, tm) => paintHeader(api, tm),
   }));

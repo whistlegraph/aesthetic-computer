@@ -97,6 +97,7 @@ function editingOnIOS(input) {
 import { validateHandle } from "../lib/text.mjs";
 import { skyPaper, skyIsDark } from "../lib/sky-paper.mjs";
 import { paintSky } from "../lib/sky-fx.mjs";
+import { paintSnowflakes, SNOW_FRAME_MS } from "../lib/snowflakes.mjs";
 import { merryFrame, merrySlot, nextMerryJoin } from "../lib/merry-order.mjs";
 import { generatedTapeRecipe } from "../lib/bag-address.mjs";
 import { synthSpec } from "../lib/synth-tape-format.mjs";
@@ -989,7 +990,12 @@ function paintPromptSky($) {
   if (glow) $.ink(...glow).box(0, 0, $.screen.width, $.screen.height);
   input.backdropPainted = true;
   if (next === 0) $.needsPaint();
-  else if (next && !skyTimer) skyTimer = setTimeout(() => { skyTimer = null; $.needsPaint(); }, next);
+  else if (next) wakePrompt($, next);
+}
+
+// One slow frame soon, however many things ask for it.
+function wakePrompt($, ms) {
+  if (!skyTimer) skyTimer = setTimeout(() => { skyTimer = null; if (!promptAway) $.needsPaint(); }, ms);
 }
 let darkModeOn;
 let pal;
@@ -6012,6 +6018,7 @@ function paint($) {
     // A veil of the curtain's own colour: the world reads through it, faded.
     scheme.dark.background[3] = scheme.light.background[3] = 0;
     $.wipe(pal.background[0], pal.background[1], pal.background[2], 44);
+    paintPromptSnow($, true); // Pale flakes: the world behind is deep blue.
   } else if ($.store["painting"]) {
     scheme.dark.background[3] = 176; // Half semi-opaque palette background.
     scheme.light.background[3] = 190;
@@ -6026,13 +6033,14 @@ function paint($) {
     if (!paintVeiledBackdrop($, pal)) {
       $.wipe(pal.background);
       $.system.nopaint.present($); // Render the painting.
-    }
+    } else paintPromptSnow($, darkPaper);
     // Override pal if available from nopaint
     if ($.system.prompt.input.pal) {
       pal = $.system.prompt.input.pal;
     }
   } else if (theme === "default" && promptSky) {
     paintPromptSky($);
+    if (!(promptSky.weather.snow > 0)) paintPromptSnow($, darkPaper); // Real snow is enough.
   } else {
     scheme.dark.background[3] = scheme.light.background[3] = 255;
     $.wipe(pal.background);
@@ -6867,15 +6875,6 @@ function paint($) {
     raxBtn = undefined;
   }
   if (showLoginCurtain) {
-    // ✨ Starfield on the backdrop layer, under everything else on the curtain.
-    if (flairEnabled && starsEnabled && theme === "default") {
-      $.layer(0);
-      // Winter: the snow now falls in 3D inside the rax world under the
-      // curtain (rax/view.mjs), so the flat curtain snow rests.
-      if (!CURTAIN_WORLD_SNOW) paintSnow($);
-      $.layer(1);
-    }
-
     // Spinning wireframe cube — hidden.
     if (false) {
       const cx = screen.width / 2;
@@ -8118,10 +8117,6 @@ function paintThinkingGuy($) {
   $.needsPaint(); // Keep the animation ticking while thinking.
 }
 
-// ❄️ Snow on the curtain: a few dozen flakes falling slowly with a sideways
-// drift, faint and mostly single pixels, a few small crosses in front.
-const snow = [];
-let snowAt = 0;
 const caretDrips = []; // Beads dripping from the curtain caret's bottom edge.
 let caretDripAt = 0;
 let caretFill = 0, caretFillAt = 0, caretOrder = null; // Hover fill of the curtain caret.
@@ -8174,30 +8169,13 @@ let mimeBox = null; // The MIMEs mark's box this frame, for its halo.
 let raxHover = false; // The pointer is over the corner crosshair.
  // The last nearness told to the world.
 let raxDarkSent; // The last theme told to the world: its room is dark or light with the prompt.
-const CURTAIN_WORLD_SNOW = true; // The world under the curtain carries the snow.
-function paintSnow($) {
-  const { width, height } = $.screen;
-  const now = performance.now();
-  const dt = Math.min(0.1, snowAt ? (now - snowAt) / 1000 : 0);
-  snowAt = now;
-  const want = Math.max(24, Math.min(90, Math.floor((width * height) / 5200)));
-  while (snow.length < want)
-    snow.push({ x: Math.random() * width, y: Math.random() * height, v: 6 + Math.random() * 14, p: Math.random() * 6.28, z: Math.random() });
-  snow.length = want;
-  const c = $.dark ? [220, 232, 255] : [120, 140, 175];
-  for (const f of snow) {
-    f.y += f.v * (0.5 + f.z) * dt;
-    f.x += Math.sin(now / 1400 + f.p) * 6 * dt;
-    if (f.y > height + 2) {
-      f.y = -2;
-      f.x = Math.random() * width;
-    }
-    const x = Math.floor(f.x), y = Math.floor(f.y), a = Math.floor(($.dark ? 70 : 90) + f.z * 90);
-    if (f.z > 0.86) {
-      $.ink(...c, a).box(x, y - 1, 1, 3);
-      $.ink(...c, a).box(x - 1, y, 3, 1);
-    } else $.ink(...c, a).plot(x, y);
-  }
+
+// ❄️ A few snowflakes on the prompt's backdrop, under the words. They ask for
+// a slow frame rate of their own, so an idle prompt does not run at 60.
+function paintPromptSnow($, dark) {
+  if (theme !== "default" || !flairEnabled || !starsEnabled) return;
+  paintSnowflakes($, dark ? [220, 232, 255] : [105, 135, 185]);
+  wakePrompt($, SNOW_FRAME_MS);
 }
 
 // A soft glow around a box: every pixel within R of it, alpha falling off
@@ -8321,15 +8299,6 @@ function sim($) {
     }
   }
 
-
-  // ✨ Starfield sim, while the curtain shows it. The curtain's own snow
-  // rests while the world under it carries the snow (CURTAIN_WORLD_SNOW), and
-  // then nothing here is drawn: no sim, and no repaint every tick for it
-  // (that alone kept an idle homepage painting at 60 fps, 2026-11-08).
-  if (!CURTAIN_WORLD_SNOW && flairEnabled && starsEnabled && theme === "default" && (!login?.btn.disabled || !profile?.btn.disabled)) {
-    starfield.sim($);
-    $.needsPaint();
-  }
 
   // Drive blinking animation for non-default theme unfocused cues
   if (theme !== "default" && !$.system.prompt.input.canType) {

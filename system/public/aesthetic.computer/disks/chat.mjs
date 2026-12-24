@@ -1513,6 +1513,9 @@ function paint(
     paintWallpaper(api, client, theme, options.paintingWallpaper, store);
   }
 
+  // Anything a room drifts behind its messages (laklok's snowflakes).
+  options?.paintBackdrop?.(api, topMargin);
+
   // Top chrome panel — distinct bg behind online counter + News/r8dio banner.
   // Matches the bottom panel so the scroll region is visually framed.
   {
