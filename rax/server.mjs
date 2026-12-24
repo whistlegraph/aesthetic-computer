@@ -51,6 +51,7 @@ import { tide } from './bowl-ship.mjs';
 import { createDispenser, clearPass, DISPENSER_WALL, MAX_BALLS, FLIGHT_TICKS, carry as carryBall, liftOf } from './ball.mjs';
 import { readFileSync as readBall, existsSync as fileThere } from 'node:fs';
 import { auditBowl } from './bowl-audit.mjs';
+import { recordBowl } from './tape.mjs';
 import { mkdir as mkdirBall, writeFile as writeBall, rename as renameBall } from 'node:fs/promises';
 import { MAX_FOCUS_ZOOM, OBJECT_PROXY_DISTANCE } from './screen-lod.mjs';
 import { objectBoxes, distantBoxes } from './objects.mjs';
@@ -322,6 +323,8 @@ export function createRaxServer({
   resolveHandleColors = handleColors,
   // 🧹 Who keeps the ground nobody owns: the plaza and the blocks' commons.
   keeper = process.env.RAX_KEEPER || 'jeffrey',
+  // 📼 Given each line of the bowl's tape, a tick a line (tape.mjs): a function, or { write, …recordBowl's options }. Nothing is taped unless this is given.
+  bowlTape = null,
   // 🎙️ Where spoken asks' recordings are kept: { put(key, bytes, type), url(key), remove(key) } (ask-audio.mjs). Lith's Spaces when it has the keys.
   askAudio = spacesStore(),
   // 🔒 A floor or pod is arranged by its owner, the roof, plaza and blocks by
@@ -438,7 +441,7 @@ export function createRaxServer({
   // GET /bowl-audit?seconds=N with the keeper's session starts it for N seconds (900 at the most) and GET
   // /bowl-audit reads what was seen (rax/bin/bowl-audit.mjs does both). On the box itself, a file does the
   // same: `touch <state>/bowl-audit.on` and bowl-audit.json beside it. It only reads the bowl.
-  let bowlAudit = null, auditUntil = 0, auditSeen = null;
+  let bowlAudit = null, auditUntil = 0, auditSeen = null, taping = null;
   const auditTimer = !satellite ? setInterval(() => {
     const on = Date.now() < auditUntil || (!!stateDir && fileThere(resolve(stateDir, 'bowl-audit.on'))), match = rooms.get(STAGE)?.match;
     if (on && match && bowlAudit?.match !== match) {
@@ -2722,7 +2725,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
     const openRoom = (key) => {
       if (rooms.has(key)) return rooms.get(key);
       if (rooms.size >= 96) return null;
-      rooms.set(key, new Room(send, { guests, connections, equip }));
+      rooms.set(key, new Room(send, { guests, connections, equip, born: bowlTape && key === STAGE ? (match) => (taping = recordBowl(match, typeof bowlTape === 'function' ? { write: bowlTape } : bowlTape)).match : undefined }));
       const opened = rooms.get(key);
       opened.key = key;
       opened.match.handleNeeded = seat => {
@@ -5425,6 +5428,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
     // ⏱️ The room's clock for a film shot offline: stepping(true) stops wall time; peek(ms) says how many ticks a step of ms would run; step(ms) runs them and resolves with the count.
     clock: { stepping: (on) => { stepping = !!on; }, peek: (ms) => Math.floor((debt + ms * simulationRate) / (1000 / HZ)), step: (ms) => new Promise((resolve) => stepRequests.push({ ms, resolve })), rate: () => simulationRate, tick: (key) => rooms.get(key)?.match.tick ?? null },
     rooms,
+    taping: () => taping,
     horde,
     ball,
     flights,

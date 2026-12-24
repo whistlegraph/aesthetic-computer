@@ -14,12 +14,14 @@ export const keepsSeat = r => !!(r.ready && r.signedIn && r.accountId && r.handl
 export class Room {
   // `guests` is unrestricted local play. A public trial is a distinct,
   // limited seat, granted by the server to an active game page.
-  constructor(send, { guests = true, connections = new Set(), equip, competitive = false } = {}) {
+  // `born` is given the bowl before anything else touches it, and may give back the bowl this room is to hold in its place (tape.mjs: a bowl on tape is taped from its birth).
+  constructor(send, { guests = true, connections = new Set(), equip, competitive = false, born } = {}) {
     this.send = send;
     this.connections = connections;
     this.guests = guests;
     this.equip = equip;
     this.match = new Match();
+    this.match = born?.(this.match) ?? this.match;
     this.match.competitive = competitive;
     this.capacity = competitive ? 2 : MAX_PLAYERS;
     this.clients = new Map();
