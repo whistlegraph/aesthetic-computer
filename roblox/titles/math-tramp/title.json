@@ -1,0 +1,14 @@
+{
+  "slug": "math-tramp",
+  "name": "Math Trampoline 🧠",
+  "description": "Bounce on the right answer and fly higher! Solve the math in the air, steer to the pad with the answer and keep your streak alive.\n\n🧠 Math trampoline game: addition, subtraction, times tables, division, squares, roots and powers\n🚀 Every right answer launches you higher\n🏆 Beat your best streak and climb the leaderboard\n🤸 12 trampolines, play with friends\n\nStarts easy and gets harder as you climb. Miss one and the game shows you why.\n\nMade by whistlegraph.",
+  "keywords": ["math", "trampoline", "bounce", "times tables"],
+  "rax": { "activity": "bowl trampoline", "address": "https://rax.ac/~trampbowl", "modules": ["trampoline.mjs", "trampoline-combo.mjs", "trick-calls.mjs"] },
+  "serverSize": 12,
+  "target": { "universeId": null, "placeId": null, "shareLink": null },
+  "products": { "saver": { "id": 0, "name": "Streak Saver", "robux": 15 } },
+  "passes": {
+    "rainbow": { "id": 0, "name": "Rainbow Trail", "robux": 49 },
+    "gold": { "id": 0, "name": "Gold Mat", "robux": 99 }
+  }
+}
