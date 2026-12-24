@@ -29,8 +29,19 @@ export const OBJECT_PROXY_DISTANCE = 64;
 // Measure the active client's presentation clock separately from the room's
 // fixed tick. One slow frame cannot resize the targets, and a cheap renderer
 // on a refresh-capped display keeps its detail.
+//
+// Two ladders come out of it (2026-12-24, @jeffrey: "less late frames", and
+// "the edges of foveation are way too chunky"). `level` is what the frame
+// sheds on the main thread and the card both: coarse limbs, cheap light,
+// fewer things. `picture` is how small the world's picture is drawn, and it
+// is stepped only when a smaller picture can help: the card is behind, or
+// the late frames were mostly not our own work. A main thread that ran long
+// used to cost the picture its pixels as well, which bought nothing back.
+const RECOVERY = 8, RECOVERY_MOST = 64, CARD_LATE = 26, CARD_STUCK = 120;
+export const PICTURE_MOST = 5;
 export class FrameQuality {
   level = 0;
+  picture = 0; // 0: the wide picture at its finest (lensScales `sharp`); 1: at half the grid, as it always was; then WORLD_SCALES one by one
   last = null;
   elapsed = 0;
   frames = 0;
@@ -38,22 +49,57 @@ export class FrameQuality {
   busy = 0;
   recovery = 0;
   severe = 0;
+  heavy = 0;
+  backlog = 0;
+  reports = 0;
+  late = 0;
+  wait = RECOVERY; // good windows before the picture is tried one step finer
+  roseAt = -Infinity;
+  fellAt = -Infinity;
+
+  clear() { this.elapsed = this.frames = this.missed = this.busy = this.heavy = this.backlog = this.reports = this.late = 0; }
+  // The picture one step smaller. A step finer that did not last half a
+  // minute is waited for twice as long the next time: a scene the card
+  // cannot carry is not tried again every nine seconds.
+  fall(now) {
+    if (this.picture >= PICTURE_MOST) return;
+    this.picture++;
+    if (now - this.roseAt < 30000) this.wait = Math.min(RECOVERY_MOST, this.wait * 2);
+    this.fellAt = now;
+  }
 
   sample(now, active, workMs, gpuMs, pending = 0) {
     const gap = now - (this.last ?? now);
     this.last = active ? now : null;
     if (!active || gap <= 0 || gap > 250) {
-      this.elapsed = this.frames = this.missed = this.busy = this.recovery = this.severe = 0;
+      this.clear();
+      this.recovery = this.severe = 0;
       return;
     }
     this.elapsed += gap;
     this.frames++;
-    if (gap > 19) this.missed++;
+    if (gap > 19) {
+      this.missed++;
+      if (workMs >= 9) this.heavy++;
+    }
     // One completion marker is issued every six submissions. Two still
     // outstanding means an entire sample period has passed without a
     // completion. Timely callbacks during that backlog aren't headroom
     // for more detail. Only count the backlog as work on missed frames.
-    if (pending >= 2) this.recovery = 0;
+    if (pending >= 2) { this.recovery = 0; this.backlog++; }
+    if (gpuMs > 0) {
+      this.reports++;
+      if (gpuMs >= CARD_LATE) this.late++;
+      // WebKit queues what the card cannot finish: the callbacks stay on
+      // time while the picture runs a third of a second behind the hand.
+      // One report that late steps the picture at once, before the count.
+      if (gpuMs >= CARD_STUCK && this.picture < PICTURE_MOST - 1 && now - this.fellAt > 1000) {
+        this.fall(now);
+        this.clear();
+        this.recovery = 0;
+        return;
+      }
+    }
     if (workMs >= 9 || gpuMs >= 13 || (pending >= 2 && gap > 19)) this.busy++;
     if (this.elapsed < 1100) return;
     // Only halve the world resolution after two busy windows below 25 fps
@@ -62,18 +108,41 @@ export class FrameQuality {
       this.busy >= this.frames * .5 ? this.severe + 1 : 0;
     if (this.missed >= this.frames * .22 && this.busy >= this.frames * .2) {
       if (this.level < 3 || this.severe >= 2) this.level++;
+      const behind = this.backlog >= this.frames * .2 ||
+        (this.reports >= 2 && this.late * 2 >= this.reports) || this.heavy * 2 < this.missed;
+      if (behind && (this.picture < PICTURE_MOST - 1 || this.severe >= 2)) this.fall(now);
       this.recovery = 0;
     } else if (this.missed < this.frames * .06 && this.busy < this.frames * .25) {
-      if (++this.recovery >= 8) {
+      if (this.wait > RECOVERY && this.roseAt > this.fellAt && now - this.roseAt > 90000) this.wait = RECOVERY;
+      if (++this.recovery >= (this.picture > 0 ? this.wait : RECOVERY)) {
         this.level = Math.max(0, this.level - 1);
+        if (this.picture > 0) { this.picture--; this.roseAt = now; }
         this.recovery = 0;
       }
     } else this.recovery = 0;
-    this.elapsed = this.frames = this.missed = this.busy = 0;
+    this.clear();
   }
 }
 
 export const WORLD_SCALES = [1, .85, .72, .6, .5];
+// What a `picture` step asks of the lens: whether the wide picture is drawn
+// at its finest, and the world's scale (the same scales, one step later).
+export const pictureScale = (picture) => WORLD_SCALES[Math.max(0, Math.min(WORLD_SCALES.length - 1, picture - 1))];
+
+// 👁️ The wide picture's pixels. Round the sharp middle the world is drawn at
+// half the grid, and on a grid that is itself three screen pixels wide (Rax
+// under the prompt, or at a chosen density) that left blocks six screen
+// pixels across. With room on the card (`sharp`) it is drawn up to the whole
+// grid, inside this many pixels: full in a window, about seven tenths of a
+// laptop's whole screen. A full grid there cost the card 21 ms a frame in
+// the flood and in Blackout (an A18 Pro, 939 by 588); half took it at 60.
+export const FAR_PIXELS = 280000;
+export function farShare(lens, width, height, grid = 1) {
+  if (!lens.sharp || lens.smooth || lens.iphoneDisplay || lens.readingDisplay) return .5;
+  const over = Math.max(1, Math.min(2, lens.over || 1)) * Math.max(1, Math.min(3, Math.round(lens.aa || 1)));
+  const room = Math.sqrt(FAR_PIXELS / Math.max(1, width * grid * height * grid)) / over;
+  return room >= .97 ? 1 : Math.max(.5, room);
+}
 
 // Both GPU renderers draw a wide image and a crop. Focusing a screen
 // moves the crop to its glass and samples it through the visible screen
@@ -106,7 +175,7 @@ export function lensScales(lens, {width, height}, mapped = false) {
   const playCrop = core && aa === 1 && fovea === .36;
   const crop = playCrop && lens.qualityLevel === 3 ? .24
     : playCrop && lens.qualityLevel === 4 ? .20 : fovea;
-  return {aa, fovea:crop, core, sizes:[wide * .5 * grid, detail]};
+  return {aa, fovea:crop, core, sizes:[wide * farShare(lens, width, height, grid) * grid, detail]};
 }
 
 // Distance is already corrected for zoom. Keep close objects at full detail.

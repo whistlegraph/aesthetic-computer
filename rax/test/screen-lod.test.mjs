@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lensScales, WORLD_SCALES, SCREEN_TIERS, screenDetail, screenSeen, screenRows, carryPixels } from '../screen-lod.mjs';
+import { lensScales, farShare, FAR_PIXELS, WORLD_SCALES, SCREEN_TIERS, screenDetail, screenSeen, screenRows, carryPixels } from '../screen-lod.mjs';
 import { clearOfCar, inCar, CAR, CAR_Z, CAR_WALL } from '../elevator.mjs';
 
 test('screen supersampling leaves the wide image on its own grid', () => {
@@ -115,4 +115,24 @@ test('no screen stands on the car, in its shaft or across its door', () => {
     }
   assert.deepEqual(clearOfCar(-5, -3), { x: -5, z: -3 }, 'open floor is left alone');
   assert.equal(clearOfCar(0, CAR_Z).z < CAR_Z - CAR - 2, true, 'from inside the car, back from its door');
+});
+
+test('with room on the card the wide picture is drawn finer, inside a budget', () => {
+  const lens = {fovea:.36, core:true, baseWidth:467};
+  const window = {width:467, height:544}, whole = {width:939, height:588};
+  assert.equal(lensScales(lens, window).sizes[0], .5);
+  assert.equal(lensScales({...lens, sharp:true}, window).sizes[0], 1, 'a window takes the whole grid');
+  const full = lensScales({...lens, sharp:true, baseWidth:939}, whole).sizes[0];
+  assert.ok(full > .5 && full < 1);
+  assert.ok(full * 939 * full * 588 <= FAR_PIXELS * 1.01);
+  // The middle is the same picture either way.
+  assert.equal(lensScales({...lens, sharp:true}, window).sizes[1], lensScales(lens, window).sizes[1]);
+  // A world already drawn finer than the grid, a phone and a screen being read keep the half.
+  for (const option of [{smooth:true}, {iphoneDisplay:true}, {readingDisplay:true}])
+    assert.equal(farShare({...lens, sharp:true, ...option}, 467, 544), .5);
+  // A zoom's finer picture stays inside the same budget.
+  const zoomed = farShare({...lens, sharp:true, over:2}, 467, 544) * 2;
+  assert.ok(zoomed >= 1 && zoomed * 467 * zoomed * 544 <= FAR_PIXELS * 1.01);
+  // The scales still make it smaller.
+  assert.equal(lensScales({...lens, sharp:true, worldScale:.6}, window).sizes[0], .6);
 });

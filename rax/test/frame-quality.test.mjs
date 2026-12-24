@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FrameQuality, WORLD_SCALES, objectProxyScale, screenDetail } from '../screen-lod.mjs';
+import { FrameQuality, WORLD_SCALES, pictureScale, objectProxyScale, screenDetail } from '../screen-lod.mjs';
 
 test('sustained busy 15 FPS enters level 4 and smooth frames restore full quality', () => {
   const q = new FrameQuality();
@@ -60,4 +60,62 @@ test('unresolved GPU samples reduce detail only during sustained missed frames',
   assert.equal(q.level, 4, 'timely callbacks alone cannot restore detail while the GPU is still behind');
   run(2400, 16, 0);
   assert.equal(q.level, 0);
+});
+
+test('a main thread that runs long sheds work and keeps the picture its pixels', () => {
+  const q = new FrameQuality();
+  let t = 0;
+  // Thirty a second with 13 ms of our own drawing in each, and the card on time.
+  for (let i = 0; i < 400; i++) q.sample(t += 33, true, 13, i % 6 ? 0 : 17);
+  assert.equal(q.level, 3);
+  assert.equal(q.picture, 0);
+  assert.equal(pictureScale(q.picture), 1);
+});
+
+test('a card that is behind gives up the fine wide picture first, then the scales', () => {
+  const q = new FrameQuality();
+  let t = 0;
+  const run = (n, gap, work, gpu, pending = 0) => { for (let i = 0; i < n; i++) q.sample(t += gap, true, work, i % 6 ? 0 : gpu, pending); };
+  // On time by the callbacks, a third of a second behind on the card: one report is enough.
+  run(7, 16, 3, 340);
+  assert.equal(q.picture, 1);
+  assert.equal(pictureScale(q.picture), 1, 'the first step is the picture as it always was');
+  assert.equal(q.level, 0);
+  // Still behind, and now late as well: the scales, one a window.
+  run(140, 33, 3, 60, 2);
+  assert.ok(q.picture >= 3 && q.picture <= 4, `picture ${q.picture}`);
+  assert.ok(pictureScale(q.picture) < 1);
+  run(4000, 16, 3, 17);
+  assert.equal(q.picture, 0);
+  assert.equal(q.level, 0);
+});
+
+test('late frames that are not our own work count for the card', () => {
+  const q = new FrameQuality();
+  let t = 0;
+  for (let i = 0; i < 200; i++) q.sample(t += 33, true, i % 4 ? 3 : 10, 0);
+  assert.ok(q.level > 0);
+  assert.ok(q.picture > 0);
+});
+
+test('a finer picture that does not last is waited for longer each time', () => {
+  const q = new FrameQuality();
+  let t = 0;
+  const good = (n) => { for (let i = 0; i < n; i++) q.sample(t += 16, true, 3, i % 6 ? 0 : 17); };
+  const stuck = () => { q.sample(t += 16, true, 3, 400); };
+  good(30); stuck();
+  assert.equal(q.picture, 1);
+  const rise = () => { const from = t; while (q.picture > 0 && t - from < 200000) good(6); return t - from; };
+  const first = rise();
+  good(30); stuck();
+  const second = rise();
+  good(30); stuck();
+  const third = rise();
+  assert.ok(first < 11000, `first ${first}`);
+  assert.ok(second > first * 1.8, `second ${second}`);
+  assert.ok(third > second * 1.8, `third ${third}`);
+  // Held for a minute and a half, the wait is the short one again.
+  good(6000);
+  good(30); stuck();
+  assert.ok(rise() < 11000);
 });

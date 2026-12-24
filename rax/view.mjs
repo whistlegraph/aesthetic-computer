@@ -103,7 +103,7 @@ import { NOODLE, NOODLE_COLORS, newNoodle, stepNoodle, whackNoodle, looseNoodle,
 import { groundsOf, promenade, GROUNDS, SPAN } from './park.mjs';
 import { CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, carSolids, carScreenSolids, CAR_SCREEN_Z, STOREY, ATRIUM, SLAB, LEG, storeyOf, storeyAt, heightOf, LOBBY_FRONT, DOOR, DOOR_HEIGHT, PLANTERS, PLANTER, roofSolids, standsOn } from './elevator.mjs';
 import { RENDER_SECTIONS as SECTIONS } from './stalls.mjs';
-import { coarseLimbs, objectProxyScale, WORLD_SCALES, SCREEN_SPAN, screenDetail, screenSeen, carryPixels } from './screen-lod.mjs';
+import { coarseLimbs, objectProxyScale, WORLD_SCALES, pictureScale, farShare, SCREEN_SPAN, screenDetail, screenSeen, carryPixels } from './screen-lod.mjs';
 import { touchArt, pressedArt } from './touch-art.mjs';
 import { episodeInk } from './episode-hud.mjs';
 import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
@@ -4830,7 +4830,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       flowerOffer, headsOffer, doorOffer, duelOffer, paintOffer, screenOffer, through, frameDt, previousOut, venting, lens, deviceCam, lensOver, onRim, gripShot, overboard, ownRaise,
       pulse, ground, groundEnemies, contacts, wristK, crossing, rawSink, returning, pull, sunk, saveSea, seaMix, flipping, eyeFlip, rigView, curvature, hungNear, zoom, inPlay,
       tracking, f, right, up, practice, padInk, soccer, raxball, flowerLight, towerMat, combatRoof, hatchesOpen, launcherBay, loanSite, loanKind, loanAge,
-      availableBay, offerAge, bursts, courtLight, rocketOpen, paintedBowl, paintDrop, glowLight, raisedDecks, worldWaves, qualityLevel, lights, volumes, worldScale,
+      availableBay, offerAge, bursts, courtLight, rocketOpen, paintedBowl, paintDrop, glowLight, raisedDecks, worldWaves, qualityLevel, pictureLevel, lights, volumes, worldScale,
       cloudStage, flashWash, grade, submerged, depth, showShop, under, tags, liveCamera, speaker, speech, talker, talking, waterSheet, skylight, underSkylight, focusedPickup,
       ringPickup, keepWorld, ballDt, matchInk, headInkOn, scenery, stand, faceYaw, facePitch, sprayHalf, gripOf, torchHands, torchTime, writingHands, chalkHudForm, grinding,
       muzzleGlint, gunSight, punchHands, poses, drawActor, posedLimb, paths, flight, ballPath, cut, glassSelf, lostLens, lensMark, aerosol, reflectedMist,
@@ -6020,6 +6020,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (worldWaves.rocketWaves) worldWaves.unit = 1 / (layoutWidth * Math.sqrt(zoom));
     }
     qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
+    // 🖼️ How small the picture is drawn is its own step (screen-lod.mjs FrameQuality): a main thread that runs long sheds work by `qualityLevel` and keeps its pixels.
+    pictureLevel = !xr && !parked && orbit <= 0 ? quality.picture : 1;
     const yardLight=survival && !blueprint && !daylight && !orbit && !xr?.mixed &&
       rocketLights(null,trainingTick,rockets,bursts,!!reducedMotion?.matches);
     lights = bowlLights(blackout || blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball, courtLight || yardLight);
@@ -6034,11 +6036,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (ship && volumes) bowlVolumes(volumes,lights,courtLight);
     if (yard?.key === FOUNDRY.key && volumes) foundryLight(yard,volumes);
-    worldScale = WORLD_SCALES[qualityLevel];
+    worldScale = pictureScale(pictureLevel);
     if (seats?.[side]) seats[side].quality = worldScale;
     const core = !parked && !headset && !orbit && !ff1Player && !replaying && !camera?.focalLength &&
       !camera?.aperture && !daylight && !blueprint && !readingDisplay;
-    lensNow = projector.card ? { squint: !xr && !deckIn && !docked && !third && me?.alive && !camera?.focalLength ? Math.max(0, Math.min(1,(nearZoom-1)/1.5)) : 0, daylight, darkOutline, asleep, qualityLevel, worldScale, iphoneDisplay, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, core, lit: LIT, fovea: parked || headset ? 0 : FOVEA ?? (core ? .36 : .5), aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
+    lensNow = projector.card ? { squint: !xr && !deckIn && !docked && !third && me?.alive && !camera?.focalLength ? Math.max(0, Math.min(1,(nearZoom-1)/1.5)) : 0, daylight, darkOutline, asleep, qualityLevel: Math.max(0, pictureLevel - 1), sharp: pictureLevel === 0, worldScale, iphoneDisplay, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, core, lit: LIT, fovea: parked || headset ? 0 : FOVEA ?? (core ? .36 : .5), aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (blackout) {
       const spark=Math.max(0,1-shotAge/.145)*(reducedMotion?.matches ? .24 : 1);
       const beam=pumpBeam(lightEye,survival?.foes,spark);
@@ -12010,7 +12012,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const groups = [], group = name => { groups.push({ name, ink: chartInk.get(name), rows: [] }); return groups.at(-1).rows; };
       const frame = group('frame'), under = Math.floor(below60Ms / 1000);
       frame.push({ icon: 'clock', label: 'u60', value: Math.min(1, under / 60), text: under + 's', ink: under ? grade(.6 + under / 150) : GOOD });
-      frame.push({ icon: 'grid', label: 'qual', value: worldScale, text: Math.round(worldScale * 100) + '%', ink: grade(1.45 - worldScale) });
+      // (Over 100% is the wide picture drawn finer than half the grid: `sharp`, screen-lod.mjs.)
+      const wideScale = worldScale * (lensNow?.sharp ? 2 * farShare(lensNow, canvas.width, canvas.height, (lensNow.baseWidth || canvas.width) / canvas.width) : 1);
+      frame.push({ icon: 'grid', label: 'qual', value: Math.min(1, wideScale), text: Math.round(wideScale * 100) + '%', ink: grade(1.45 - Math.min(1, wideScale)) });
       frame.push({ icon: 'tri', label: 'tri', value: lensFull, text: Math.round(lensFull * 100) + '%', ink: grade(lensFull) });
       const last = host.frameGeometry;
       // (World, HUD and line triangles are one bar in three parts, and their sum.)
@@ -13833,7 +13837,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       const dt = Math.min(0.1, (now - (rainAt || now)) / 1000);
       rainAt = now;
-      const r = projector.right, lean = Math.min(0.35, (weather.wind || 0) * 0.03), blown = heading(weather), count = Math.round(rain.length * worldScale * Math.min(1, 0.15 + weather.rain));
+      const r = projector.right, lean = Math.min(0.35, (weather.wind || 0) * 0.03), blown = heading(weather), count = Math.round(rain.length * WORLD_SCALES[qualityLevel] * Math.min(1, 0.15 + weather.rain));
       const cx = eye?.x || 0, cy = eye?.y || 0, cz = eye?.z || 0;
       // 🌧️ Soft streaks (2026-12-03, @jeffrey: "less pixelated smoother rain"): on the card each drop is a tapering streak as long as it falls in a moment (and as far as the wind carries it then), its head the densest and the rest fading off in eighths behind it, laid over the world at the frame's end. An FF1 draws two steps of fade and a shorter streak; off the card, the solid dash.
       const soft = projector.card, cuts = ff1Player ? [0, 0.4, 1] : [0, 0.18, 0.45, 1], fade = ff1Player ? [5, 2] : [6, 4, 2], shutter = ff1Player ? 0.05 : 0.065, eighths = [];
@@ -13891,7 +13895,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const cx = eye.x, cy = eye.y, cz = eye.z, when = Date.now() / 1000, day = sun(phase());
       // At low resolution, scale cosmetic streaks with the number of world
       // pixels. The wind field used for movement stays at full precision.
-      const density = qualityLevel >= 2 ? worldScale * worldScale : 1;
+      const density = qualityLevel >= 2 ? WORLD_SCALES[qualityLevel] ** 2 : 1;
       const count = Math.round(motes.length * density * Math.min(1, 0.35 + (weather.wind || 0) / 8 + (weather.gust || 0) / 24));
       const r = projector.right, ink = phase() > 0.27 && phase() < 0.73 ? 0xf2f6ff : 0x9fb0d0;
       moteStops.reset(cx, cz);
@@ -14758,7 +14762,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (casting && (rimCasts || casters.length || ballCasters.length || actorCasters.length || playerCasters.length)) {
       const first = host.scene.triangleCount;
       // What the shadows may take of the frame: a share of it, so they cost no more than a few milliseconds to work out.
-      const most = Math.min(first + Math.round(SHADOW_MOST * worldScale * worldScale), host.scene.maxTriangles - 64);
+      const most = Math.min(first + Math.round(SHADOW_MOST * WORLD_SCALES[qualityLevel] ** 2), host.scene.maxTriangles - 64);
       const light = { x: -lamp.x, y: -lamp.y, z: -lamp.z };
       let n = 0;
       for (let i = 0; i < casters.length && n < castFar.length; i += 6) {
@@ -15012,7 +15016,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       frameGeometry: stats ? host.frameGeometry : undefined, triangles: host.scene.triangleCount, residentFaces: host.resident?.faces || 0, residentShapes: host.resident?.count || 0,
       arenaMeshes: inspectScenery ? arenas.size : undefined,
       drawCalls: 1,
-      qualityLevel, worldScale, screenPass: readingDisplay ? host.worldPixels : undefined,
+      qualityLevel, pictureLevel, worldScale, screenPass: readingDisplay ? host.worldPixels : undefined,
       cpuMs: (section(-1), performance.now() - start), sectionMs: sectionNow, presentMs,
       gpu,
     };
