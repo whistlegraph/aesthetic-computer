@@ -2902,6 +2902,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   const frameChart = createFrameChart();
   let playChart = null, chartMesh = null;
+  const CHART_HOLD = 1500; // ms the graph keeps the room over it after what was there has gone
   let idleWarning = null;
   let watchDescription = null;
   let lastChartFrame = null, statusDescription = null, statusPaintAt = -Infinity;
@@ -12085,16 +12086,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       hudOverlay('arrival', m, W, H, false);
     }
-    // Keep the space above the graph when the clock or invitation
-    // disappears. Release it on resize or when the graph is closed.
+    // 📐 The graph takes its place under what is over it now, as every other part of the HUD does.
+    // What is over it comes and goes (the clock, the invitation, a typing hint), so the room is
+    // kept for CHART_HOLD ms after one goes: the graph is not to hop with each. It is let go at
+    // once on a resize or a new pixel size, when the paper comes or goes, and when the graph is
+    // closed. (It was kept until a resize: back at the paper from the world the graph hung in the
+    // middle of the screen's side under nothing, and stayed low after a hint had gone, 2026-12-24,
+    // @jeffrey: "the fps / performance meter doesnt change location ... should like other ui elements".)
     if (grid && !seats) {
       // Reserve the prompt badge on both sides of Escape so the chart
       // and the opening in the paper land on the same pixels.
       if (blueprint || stats) chartTop = Math.max(chartTop, hud.safeY + (badgeHeight + 3) * hud.unit);
-      if (stats && playChart?.width === W && playChart.height === H)
-        chartTop = Math.max(chartTop, playChart.top);
-      if (playChart?.top !== chartTop || playChart.width !== W || playChart.height !== H)
-        playChart = { width: W, height: H, top: chartTop };
+      const kept = stats && playChart && playChart.width === W && playChart.height === H && playChart.unit === hud.unit && playChart.blueprint === !!blueprint;
+      if (kept && chartTop < playChart.top && Math.abs(now - playChart.at) < CHART_HOLD) chartTop = playChart.top;
+      else playChart = { width: W, height: H, unit: hud.unit, blueprint: !!blueprint, top: chartTop, at: now };
     } else playChart = null;
     // Rax supplies scene readings and draws the shared AC panel as a HUD mesh.
     if (stats && (!seats || side === tvWindow().raxLocalSlots.at(-1))) {
