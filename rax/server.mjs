@@ -443,7 +443,7 @@ export function createRaxServer({
     const on = Date.now() < auditUntil || (!!stateDir && fileThere(resolve(stateDir, 'bowl-audit.on'))), match = rooms.get(STAGE)?.match;
     if (on && match && bowlAudit?.match !== match) {
       bowlAudit?.audit.stop();
-      bowlAudit = { match, audit: auditBowl(match, { every: 30 }) };
+      bowlAudit = { match, audit: auditBowl(match) };
     }
     if (!bowlAudit) return;
     auditSeen = { at: Date.now(), ...bowlAudit.audit.report() };

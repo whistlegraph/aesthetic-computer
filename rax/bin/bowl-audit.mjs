@@ -38,7 +38,7 @@ if (json) { console.log(JSON.stringify(said, null, 1)); process.exit(0); }
 console.log(`🔎 bowl audit: ${said.running ? 'running' : 'not running'}${said.left ? `, ${said.left} s left` : ''} · ${said.seated} seated`);
 const r = said.seen;
 if (!r) { console.log('nothing seen yet (a report comes within five seconds of the start)'); process.exit(0); }
-console.log(`seen ${r.ticks} ticks (${r.seconds} s), ${r.watched} of them watched for writes · a noting ${r.walkMs} ms, ${r.walksATick} a tick\n`);
+console.log(`seen ${r.ticks} ticks (${r.seconds} s), ${r.watched} of them watched for writes · a noting ${r.walkMs} ms (worst ${r.worstMs}), ${r.walksATick} a tick${r.tripped ? ` · ENDED ITSELF: ${r.tripped}` : ''}\n`);
 console.log('called from outside the bowl         times   a tick   bytes (most)');
 for (const [name, c] of Object.entries(r.calls)) console.log(`  ${name.padEnd(32)} ${String(c.times).padStart(7)} ${String(c.aTick).padStart(8)}   ${c.bytes} (${c.most})`);
 console.log('\nwritten straight in                              watched ticks   times  (the same thing again)   an example');
