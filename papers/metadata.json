@@ -136,8 +136,8 @@
   },
   "arxiv-whistlegraph": {
     "created": "2026-03-21",
-    "revisions": 5693,
-    "updated": "2026-12-15T22:02:07.799Z"
+    "revisions": 5694,
+    "updated": "2026-12-24T17:54:29.322Z"
   },
   "arxiv-plork": {
     "created": "2026-03-21",
@@ -371,8 +371,8 @@
   },
   "arxiv-harness-factory": {
     "created": "2026-10-30",
-    "revisions": 6,
-    "updated": "2026-12-15T22:02:07.799Z"
+    "revisions": 7,
+    "updated": "2026-12-24T17:54:29.322Z"
   },
   "arxiv-laptop-performance": {
     "created": "2026-11-02",
@@ -431,7 +431,7 @@
   },
   "carols-tv": {
     "created": "2026-12-24",
-    "revisions": 0,
-    "updated": "2026-12-24T17:50:00.000Z"
+    "revisions": 1,
+    "updated": "2026-12-24T17:54:29.322Z"
   }
 }
