@@ -2,11 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../match.mjs';
-import { SNOW, readBall, snowAt } from '../snowball.mjs';
+import { SNOW, HAND, SNOW_SCHEME, readBall, snowAt } from '../snowball.mjs';
 import { command, bowlMovement } from '../net.mjs';
 import { voyage, bowlSurface, SEA_PERIOD } from '../bowl-ship.mjs';
 import { holidayWeather, CLEAR } from '../weather.mjs';
 import { slabOf, STAGE, STAGE_HALF, HZ, HOLIDAY_BOWL, FOCUSED_BOWL, bowlFocused, placeFor, HOME_ROOM } from '../world.mjs';
+import { MAYPOLE } from '../maypole.mjs';
+import { RAXBOWLPOLE } from '../raxbowlpole.mjs';
 import { windowAllowed } from '../bowl-windows.mjs';
 
 const epoch = Date.UTC(2026, 11, 24);
@@ -29,6 +31,15 @@ function seated(m, x, z, yaw) {
 }
 const press = (m, seat, fields) => m.input(seat, [{ seq: (m.seats[seat].queue.at(-1)?.seq ?? m.seats[seat].ack) + 1, fwd: 0, right: 0, yaw: m.seats[seat].player.yaw, pitch: 0, buttons: 0, ...fields }]);
 
+const run = (m, seat, ticks, fields, each) => { for (let i = 0; i < ticks; i++) { press(m, seat, typeof fields === 'function' ? fields(i) : fields); m.step(); each?.(m.seats[seat].player, i); } };
+// Make a ball, draw it back for `pull` ticks and let it go.
+function pitch(m, seat, pull = SNOW.pull) {
+  run(m, seat, 1, { snow: true });
+  run(m, seat, SNOW.pack + 1, {});
+  run(m, seat, pull, { snow: true });
+  run(m, seat, 1, {});
+}
+
 test('a throw survives both transports and focus, and nothing else of a hand does', () => {
   const c = command({ seq: 1, fwd: 0, right: 0, yaw: 0, pitch: 0, snow: true, use: true, fire: true });
   assert.equal(c.snow, true);
@@ -39,8 +50,7 @@ test('a throw survives both transports and focus, and nothing else of a hand doe
 test('a snowball hits, scores, shoves and does not hurt; ten points take the round, which starts over', () => {
   const m = bowl(), a = seated(m, 0, 2, 0), b = seated(m, 0, 7, 180);
   const health = m.seats[b].player.health;
-  press(m, a, { snow: true });
-  m.step();
+  pitch(m, a);
   assert.equal(m.snapshot().snow.balls.length, 1);
   const told = readBall(m.snapshot().snow.balls[0]);
   assert.ok(snowAt(told, .1).z > told.z + 1, 'it flies the way the thrower looks');
@@ -52,8 +62,9 @@ test('a snowball hits, scores, shoves and does not hurt; ten points take the rou
   assert.equal(m.seats[b].player.health, health);
   assert.equal(m.snapshot().snow.balls.length, 0);
   m.seats[a].snow = SNOW.goal - 1;
+  Object.assign(m.seats[a].player, { x: 0, z: 2, y: 1.7, vx: 0, vz: 0, vy: 0 });
   Object.assign(m.seats[b].player, { x: 0, z: 6, y: 1.7, vx: 0, vz: 0, vy: 0 });
-  press(m, a, { snow: true });
+  pitch(m, a);
   for (let i = 0; i < 40; i++) m.step();
   assert.equal(m.snapshot().snow.winner, a);
   assert.ok(m.events.some(e => e.type === 'snowwin' && e.seat === a));
@@ -62,17 +73,36 @@ test('a snowball hits, scores, shoves and does not hurt; ten points take the rou
   assert.deepEqual(m.snapshot().snow.scores.filter(Boolean), []);
 });
 
-test('a held throw is paced by the room', () => {
-  const m = bowl(), a = seated(m, 0, 0, 0);
-  let thrown = 0;
-  for (let i = 0; i < HZ; i++) { press(m, a, { snow: true }); m.step(); thrown = Math.max(thrown, m.events.filter(e => e.type === 'snowtoss').length); }
-  assert.ok(thrown >= 3 && thrown <= 4, `${thrown} in a second`);
+test('a snowball is made on the snow, held, drawn back and thrown harder the further it was drawn', () => {
+  const m = bowl(), a = seated(m, 0, 4, 0), hand = () => m.snapshot().snow.hands[a];
+  run(m, a, 1, { snow: true });
+  assert.equal(hand()[0], HAND.pack);
+  // Holding on through the making draws nothing back: it takes a fresh press.
+  run(m, a, SNOW.pack + 20, { snow: true });
+  assert.equal(hand()[0], HAND.hold);
+  run(m, a, 60, {});
+  assert.equal(hand()[0], HAND.hold);
+  run(m, a, 5, { snow: true });
+  assert.equal(hand()[0], HAND.pull);
+  assert.equal(m.snowFight.balls.length, 0);
+  run(m, a, 1, {});
+  assert.equal(hand(), 0);
+  const speed = () => { const b = m.snowFight.balls.at(-1); return Math.hypot(b.vx, b.vz); };
+  const soft = speed();
+  pitch(m, a);
+  assert.ok(speed() > soft + 8, `${soft} then ${speed()}`);
+  // Off the snow there is nothing to make one of.
+  Object.assign(m.seats[a].player, { y: 6, onGround: false, vy: 0 });
+  run(m, a, 1, { snow: true });
+  assert.equal(hand(), 0);
 });
 
 test('the holiday closes every other game, and ending it reopens them', () => {
   const m = bowl();
   assert.equal(m.snapshot().bowlMode, HOLIDAY_BOWL);
   assert.ok(!m.rc);
+  assert.equal(m.bowlScheme, SNOW_SCHEME);
+  assert.equal(m.snapshot().trampBowl, undefined);
   for (const stone of ['soccer', 'saber', 'rocket', 'flower', 'flying-heads', 'obby']) assert.equal(m.canPlay(stone), false, stone);
   for (const part of [undefined, 'x']) assert.equal(windowAllowed({ part }, 'holiday'), false);
   assert.equal(windowAllowed({ part: 'x' }, true), true);
@@ -82,6 +112,8 @@ test('the holiday closes every other game, and ending it reopens them', () => {
   m.setFocusedBowl(false);
   assert.equal(m.snapshot().bowlMode, undefined);
   assert.equal(m.canPlay('soccer'), true);
+  assert.equal(m.bowlScheme, null);
+  assert.ok(m.snapshot().trampBowl);
   assert.deepEqual(['open', undefined, FOCUSED_BOWL, HOLIDAY_BOWL].map(bowlFocused), [false, false, true, 'holiday']);
   assert.equal(placeFor(HOLIDAY_BOWL), HOME_ROOM);
 });
@@ -116,9 +148,66 @@ test('a guest on a trial seat throws without being asked for a handle', () => {
   m.seats[a].trial = true;
   press(m, a, { snow: true, use: true });
   m.step();
-  assert.equal(m.snowFight.balls.length, 1);
+  assert.ok(m.seats[a].snowball);
   assert.equal(asked, 0);
   m.setFocusedBowl(false);
   press(m, a, { use: true });
   assert.equal(asked, 1);
+});
+
+test('a ribbon is caught with a jump, lifts a runner, stays its length and lets go with the speed', () => {
+  const m = bowl(), a = seated(m, 0, 2.6, 90);
+  run(m, a, 1, { buttons: 1, jumpPressed: true });
+  assert.deepEqual(m.seats[a].player.ribbon, { i: 0 });
+  let high = 0, fast = 0, round = 0, last = 0;
+  run(m, a, 360, { fwd: 1 }, p => {
+    high = Math.max(high, p.y); fast = Math.max(fast, Math.hypot(p.vx, p.vz));
+    const now = Math.atan2(p.x, p.z), turn = now - last; last = now;
+    round += Math.atan2(Math.sin(turn), Math.cos(turn));
+    assert.ok(Math.hypot(p.x, p.y + MAYPOLE.hand - MAYPOLE.crown, p.z) <= MAYPOLE.length + .02);
+    assert.ok(p.ribbon && p.y >= 1.69);
+  });
+  assert.ok(high > 3, `off the ground: ${high}`);
+  assert.ok(fast > 9 && fast <= MAYPOLE.top + .2, `fast: ${fast}`);
+  assert.ok(Math.abs(round) > 2 * Math.PI, `round the pole: ${round}`);
+  const speed = Math.hypot(m.seats[a].player.vx, m.seats[a].player.vz);
+  run(m, a, 1, { buttons: 1, jumpPressed: true });
+  const p = m.seats[a].player;
+  assert.equal(p.ribbon, undefined);
+  assert.ok(Math.hypot(p.vx, p.vz) > speed * .9 && p.vy > 5);
+  const health = p.health;
+  run(m, a, 180, {});
+  assert.equal(m.seats[a].player.onGround, true);
+  assert.equal(m.seats[a].player.health, health);
+});
+
+test('the maypole is climbed to a handstand, flipped off both ways, and lands on its feet unhurt', () => {
+  for (const fwd of [0, -1]) {
+    const m = bowl(), a = seated(m, 0, .8, 180), health = m.seats[a].player.health;
+    run(m, a, 1, { buttons: 1, jumpPressed: true });
+    assert.ok(m.seats[a].player.pole);
+    run(m, a, 300, { fwd: 1 });
+    const top = m.seats[a].player;
+    assert.equal(top.pole.top, RAXBOWLPOLE.rise);
+    assert.ok(top.y > 13.8 && Math.hypot(top.x, top.z) < .01, JSON.stringify([top.x, top.y, top.z]));
+    run(m, a, 1, { fwd, buttons: 1, jumpPressed: true });
+    assert.equal(m.seats[a].player.footTrick, fwd ? 'backflip' : 'frontflip');
+    run(m, a, 200, {});
+    const p = m.seats[a].player;
+    assert.ok(p.onGround && !p.pole && p.health === health, JSON.stringify([p.onGround, p.health]));
+  }
+  // Back comes down off the hands and onto the shaft again.
+  const m = bowl(), a = seated(m, 0, .8, 180);
+  run(m, a, 1, { buttons: 1, jumpPressed: true });
+  run(m, a, 300, { fwd: 1 });
+  run(m, a, RAXBOWLPOLE.rise + 2, { fwd: -1 });
+  assert.ok(m.seats[a].player.pole && !m.seats[a].player.pole.top);
+});
+
+test('the ribbons are the holiday bowl\'s alone, and ending it lets everyone go', () => {
+  const m = bowl(), a = seated(m, 0, 2.6, 90);
+  run(m, a, 1, { buttons: 1, jumpPressed: true });
+  m.setFocusedBowl(false);
+  assert.equal(m.seats[a].player.ribbon, undefined);
+  assert.equal(voyage(epoch / 1000, true).wash.maypole, undefined);
 });

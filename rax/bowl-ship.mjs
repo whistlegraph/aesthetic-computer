@@ -444,7 +444,7 @@ function adrift(t,focused) {
   const holiday=focused==='holiday';
   const drift=passage(t), wash=tide(t+epoch), bearing=incoming(wash.cycle);
   // 🎄 No wave comes over a bowl with snow lying in it: its clock stands at the first dry second.
-  if (holiday) wash.age=WASH_END+1;
+  if (holiday) { wash.age=WASH_END+1; wash.maypole=true; } // (and its mast has ribbons: maypole.mjs)
   const tick=Math.floor(t*rate), f=t*rate-tick;
   const turned=turnAt(tick), spin=(((t*YAW.steady+turned+f*(turnAt(tick+1)-turned))%360)+360)%360;
   wash.angle=bearing-spin*RAD;

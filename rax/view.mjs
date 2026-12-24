@@ -57,7 +57,8 @@ import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soc
 import { flagstones, holed } from './flagstones.mjs';
 import { StoneSong } from './stone-song.mjs';
 import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
-import { createBowlPole, polePose, poleHand, poleCamera } from './raxbowlpole.mjs';
+import { createBowlPole, polePose, poleHand, poleCamera, poleStand } from './raxbowlpole.mjs';
+import { createMaypole, maypoleHint, ribbonHand } from './maypole.mjs';
 import { HIGH_BAR, canReachBar } from './high-bar.mjs';
 import { createHighBar, highBarCamera, highBarPose, barHand, barLeg, barFlow, barSpine, barHud } from './high-bar-view.mjs';
 import { makeRCView, rcHint, rcHud, remoteFace } from './rc-view.mjs';
@@ -159,7 +160,7 @@ import { ywftLine } from './ywft-bold.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading, MoteGrid } from './air.mjs';
 import { Holiday, snowGround } from './holiday.mjs';
-import { SNOW } from './snowball.mjs';
+import { SNOW, HAND, onSnow, packOf, pullOf } from './snowball.mjs';
 import { projectRadio, radioFalloff, radioClock } from './radio-field.mjs';
 import { createCloudBed, cloudTexture, cloudHazeTexture, cloudImmersion, cloudWisps } from './stage-clouds.mjs';
 import { smokeCloud, cloudCap, mistCap, SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
@@ -2680,7 +2681,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // (They fly as gore's pieces: gib-bit0 … gib-bit5.)
   const HEAD_PARTS = HEAD_BITS.map((m, k) => (goreModels[`gib-bit${k}`] = m, `bit${k}`));
   const stageFlag = new StageFlag();
-  const drawPole = createBowlPole(model,MATERIAL.metal);
+  const drawPole = createBowlPole(model,MATERIAL.metal), drawMaypole = createMaypole(model,tint);
   const drawHighBar = createHighBar(model,MATERIAL.metal);
   const rcView=makeRCView();
   let rcSurface,rcLens,rcCamera,rcDrawing=false,rcAt=-Infinity,rcId=null,rcFeed=0;
@@ -5538,7 +5539,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         aim={x:me.x+.16*nx,y:me.y-.61,z:me.z+.16*nz};
         shotTarget=null;
       }
-      if (poleShot) { ({eye,aim}=poleCamera(me)); shotTarget=null; }
+      if (poleShot) { ({eye,aim}=poleCamera(me,focusedBowl === 'holiday')); shotTarget=null; }
       if (barShot) { ({eye,aim}=barShot); shotTarget=null; }
       if (third && !xr && me.landingDeath && !me.alive) {
         const torso = gore.cameraTargets().find(t => t.seat === seat && t.tick === me.landingDeath.tick);
@@ -6828,6 +6829,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         rimCasts = casting && bowl && half === STAGE_HALF;
         if (bowl && ship && focusedBowl) drawPole(draw,eye,course,windSeconds,!!reducedMotion?.matches,weather,players,me,seat);
         if (bowl && focusedBowl === 'holiday' && !blueprint) holiday.scenery(draw,{eye,now,still:!!reducedMotion?.matches,night:glowLight,volumes});
+        if (bowl && focusedBowl === 'holiday' && !blueprint) drawMaypole(draw,{now,weather,players,me,seat,still:!!reducedMotion?.matches});
         if (bowl && barOpen) drawHighBar(draw,players,me,seat);
         if (bowl && BARE_STAGE && !focusedBowl) drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
         if (bowl && BARE_STAGE) {
@@ -8360,8 +8362,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const f = fighterFor(i, far || member, handle);
       projector.ringed = !far && i !== seat && (i === tvSubject || ringTarget('seat:' + i) ||
         (matchInk && !bare && ballEffects.raxballRival(p) ? 'rival' : false));
+      const handstand = p.alive && p.pole?.top; // 🤸 on the maypole's plate
+      if (handstand) p=poleStand(p);
       const gymnast = p.alive && (p.highBar || p.flipOpen?.bar);
-      if (gymnast) p=highBarPose(p,CFG.eyeHeight);
+      if (gymnast && !handstand) p=highBarPose(p,CFG.eyeHeight);
       let base = p.y - CFG.eyeHeight + .61 * (p.proneT || 0) - (scheme ? ducked(p) : 0); // 🦆 a ducking body sits lower
       if (!far) lastPose.set(i, { x: p.x, base, z: p.z, yaw: p.yaw, pitch: p.pitch || 0, vx: p.vx || 0, vy: p.vy || 0, vz: p.vz || 0, at: performance.now() });
       const lay = boardLayNow = p.monowheel?.type === 'skateboard' ? boardLay(p, far ? 'far:' + (far.name || i) : i, now) : null;
@@ -8929,6 +8933,31 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (p.pole) {
             const hand=poleHand(p,side);
             for (let k=0;k<3;k++) to[k]=hand[k];
+          }
+          if (p.ribbon) {
+            const hand=ribbonHand(p,side);
+            for (let k=0;k<3;k++) to[k]=hand[k];
+          }
+          // ❄️ A snowball in the making, in the hand, or drawn back over the shoulder.
+          const snowHand = !far && !gymnast && snowFight?.hands?.[i];
+          if (snowHand && (side===1 || snowHand[0]===HAND.pack)) {
+            const at = worldTime*HZ, packed = packOf(snowHand,at), pull = pullOf(snowHand,at), ready = snowHand[0]===HAND.hold;
+            const bob = ready && !reducedMotion?.matches ? Math.abs(Math.sin(now/230)) : 0, squeeze = snowHand[0]===HAND.pack ? Math.sin(packed*Math.PI*10) : 0;
+            // Over (right), out (ahead) and up from the body's own shoulders, or from the eye it is seen through.
+            const drawn = pull*pull*(3-2*pull), scoop = Math.max(0,1-packed*2.4);
+            const over = snowHand[0]===HAND.pack ? side*(.1+.035*squeeze) : .3+.08*drawn, out = snowHand[0]===HAND.pack ? .42 : .44-.72*drawn, up = snowHand[0]===HAND.pack ? -.5-.32*scoop : -.42+.05*bob+.62*drawn;
+            if (whole) {
+              to[0]=p.x+over*right.x+out*ahead.x;
+              to[1]=p.y+up;
+              to[2]=p.z+over*right.z+out*ahead.z;
+            } else {
+              const {eye,forward,right:r,up:u} = rigView, o=[eye.x,eye.y,eye.z], ahead1=.5-.12*drawn, up1=(snowHand[0]===HAND.pack ? -.3-.2*scoop : -.27+.03*bob+.3*drawn);
+              for (let k=0;k<3;k++) to[k]=o[k]+ahead1*forward[k]+(snowHand[0]===HAND.pack ? over : .27+.1*drawn)*r[k]+up1*u[k];
+            }
+            if (side===1) {
+              const mid = snowHand[0]===HAND.pack ? .1 : 0, x = whole ? right.x : rigView.right[0], z = whole ? right.z : rigView.right[2];
+              holiday.inHand(draw,to[0]-mid*x,to[1]+.1+.24*bob*(whole ? 1 : .5),to[2]-mid*z,snowHand[0]===HAND.pack ? .25+.75*packed : 1,now);
+            }
           }
           const palm=gymnast && barHand(p,side), onBar=palm && (p.highBar || p.footFrames<1);
           if (palm) {
@@ -9938,7 +9967,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
             !me.seaTicks && input!=='touch' && seatedAt!=null && now-seatedAt<16000)
           hints.push((input==='pad' ? '[Y]' : '{Y}')+' build');
         // ❄️ Until this body has landed one, how a snowball is thrown.
-        if (snowFight && !snowFight.scores[seat] && input !== 'touch') hints.push((input === 'pad' ? '[RT]' : '{f}') + ' throw a snowball');
+        if (snowFight && !snowFight.scores[seat] && input !== 'touch') {
+          const phase = snowFight.hands?.[seat]?.[0], key = input === 'pad' ? '[RT]' : '{f}';
+          if (phase === HAND.hold) hints.push('hold ' + key + ' draw back, let go to throw');
+          else if (!phase && onSnow(me)) hints.push(key + ' make a snowball');
+        }
         if (input === 'keys' && !puppetKey && matSpeaker?.near(me))
           hints.push('{k} ' + (matSpeaker.enabled ? 'mute' : 'unmute') + ' tramp announcer');
         for (const line of hints) rows.push(colourRow(hintSpans(line, THEME.text)));
@@ -11244,7 +11277,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     rideHint = nearWheel && (input === 'pad' ? '[Y] ride board'
       : input === 'keys' ? '{B} ride board'
       : (freeCursor ? 'click ' : 'tap ') + 'board to ride');
-    rideHint=rcHint(race,me,input) || rideHint;
+    rideHint=rcHint(race,me,input) || (snowFight && maypoleHint(me,input)) || rideHint;
     const tapSay = !held.context?.saber && !held.context?.rocketFight && !held.context?.noPaint && touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch
       ? holding?.item === 'chalk' ? 'drag on the bowl to draw' : rideHint || gestureHint : null;
     const lastButton = touch?.lastButton;
@@ -12198,6 +12231,34 @@ export async function createView(canvas, onSubmit, onRainHits) {
         small(caption,0,top,0,scale,ink);
         schemeText.drawSchemeLine(flip(rect),number,number.offset,top-10*scale-2*u,INK);
       }),W,H);
+    }
+    // ❄️ The snowball's own cursor: a flake where one can be made, gathered into a ball as it is, then the ball, with how far it is drawn round it.
+    if (snowFight && !bare && !xr && !replaying && !prompt?.open && !radial && !docked && !deckIn && !wristPreview && seat >= 0 && me?.alive && input !== 'touch') {
+      const unit = hud.unit, hand = snowFight.hands?.[seat], at = worldTime*HZ, packed = packOf(hand,at), pull = pullOf(hand,at);
+      const k = layoutWidth / Math.max(1,canvas.clientWidth), cx = cursor ? Math.round(cursor.x*k*W/layoutWidth-W/2) : 0, cy = cursor ? Math.round(H/2-cursor.y*k*W/layoutWidth) : 0;
+      const bob = hand?.[0]===HAND.hold && !reducedMotion?.matches ? Math.round(Math.abs(Math.sin(now/230))*2)*unit : 0;
+      const drawn = [];
+      const dot = (x,y,ink) => drawn.push([x,y,ink]);
+      if (!hand || hand[0]===HAND.pack) {
+        const ink = hand || onSnow(me) ? 0xe8f4ff : 0x7d8a9c, arm = Math.round(4*(1-packed));
+        for (let n=1;n<=arm;n++) for (const [x,y] of [[n,0],[-n,0],[0,n],[0,-n],...(n<4 ? [[n,n],[-n,n],[n,-n],[-n,-n]] : [])]) dot(x,y,n===arm ? 0xa9d4ff : ink);
+        dot(0,0,ink);
+      }
+      const ball = hand ? hand[0]===HAND.pack ? 3*packed : 3 : 0;
+      if (ball) for (let x=-3;x<=3;x++) for (let y=-3;y<=3;y++) if (x*x+y*y<=ball*ball+.8) dot(x,y,x-y>2 ? 0xa9c4e6 : 0xffffff);
+      const ring = hand?.[0]===HAND.pack ? packed : pull, ticks = 16;
+      if (hand && ring) for (let n=0;n<ticks*ring;n++) { const a=n/ticks*Math.PI*2; dot(Math.round(6.4*Math.sin(a)),Math.round(6.4*Math.cos(a)),hand[0]===HAND.pack ? 0x8fd0ff : pull>=1 ? 0xff5a4d : 0xffc63a); }
+      hudOverlay('snow-cursor',model(({rect}) => {
+        // (Lined all round in the dark ink: it is white, over white.)
+        const own = new Set(drawn.map(([x,y]) => x+','+y)), lined = new Set();
+        for (const [x,y] of drawn) for (let i=-1;i<=1;i++) for (let j=-1;j<=1;j++) {
+          const key = (x+i)+','+(y+j);
+          if (own.has(key) || lined.has(key)) continue;
+          lined.add(key);
+          rect(cx+(x+i-.5)*unit,cy+bob+(y+j-.5)*unit,.000002,unit,unit,INK);
+        }
+        for (const [x,y,ink] of drawn) rect(cx+(x-.5)*unit,cy+bob+(y-.5)*unit,0,unit,unit,ink);
+      }),W,H,false);
     }
     // ❄️ The fight's standing, one line at the top: your score, then whoever leads.
     if (snowFight && !bare && !xr && !replaying && !prompt?.open) {
@@ -14681,7 +14742,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (runoff) draw(runoff,0,0,0,0,0,1,0,false);
     // Lay the translucent offshore plumes over the sky and sea, behind nearby spray.
     if (ship && orbit < 1 && !xr?.mixed && !blueprint)
-      drawWaterFire(draw,course,windSeconds,clamp((sunNow?.y ?? 1)*3+.22,0,1),eye);
+      if (focusedBowl !== 'holiday') drawWaterFire(draw,course,windSeconds,clamp((sunNow?.y ?? 1)*3+.22,0,1),eye);
     // 🌫️ The smoke, after all the world and the far puffs first: each is laid over what is already there (lens-host.mjs).
     if (smokeShown.length) {
       filmActors = filmSample?.actors;

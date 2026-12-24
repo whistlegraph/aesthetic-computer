@@ -31,6 +31,8 @@ try {
     await page.setViewport({ width: 1120, height: 630 });
     page.on('pageerror', e => { errors.push(e.message); console.error(e.stack); });
     page.on('console', m => { if (/validation error|parsing WGSL|shader.*failed/i.test(m.text())) errors.push(m.text().slice(0, 400)); });
+    // (The Mac this runs on may ask for less motion, and then the ribbons hang still.)
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: process.env.RAX_STILL === '1' ? 'reduce' : 'no-preference' }]);
     await page.evaluateOnNewDocument(n => { window.acTOKEN = n; window.RTCPeerConnection = undefined; }, name);
     await page.goto(base + '/~holiday?debug&sun=' + sun);
     await page.waitForFunction(() => window.raxDebug?.().seat >= 0 && raxDebug().player && raxDebug().bowlMode === 'holiday', { timeout: 40000 });
@@ -44,18 +46,51 @@ try {
   await a.keyboard.press('KeyF');
   await wait(2500);
   put(sa, 0, -5); put(sb, 0, 2);
+  delete m.seats[sa].snowball;
   const look = (yaw, pitch) => a.evaluate((y, p) => rax.look({ yaw: y, pitch: p }), yaw, pitch);
   const snap = async name => { if (out) await a.screenshot({ path: join(out, name + '.png') }); };
   await look(0, 0); await wait(900);
   await snap('court');
-  // Hold the throw until it lands.
-  await a.keyboard.down('KeyF');
-  await wait(420); await snap('throw');
-  for (let i = 0; i < 40 && !(m.seats[sa].snow > 0); i++) { put(sb, 0, 2); await wait(100); }
-  await wait(120); await snap('hit');
-  await a.keyboard.up('KeyF');
+  // Make a ball, hold it, draw it back and let go, until one lands.
+  for (let n = 0; n < 5 && !(m.seats[sa].snow > 0); n++) {
+    put(sb, 0, 2);
+    await a.keyboard.press('KeyF', { delay: 60 });
+    await wait(380); if (!n) await snap('pack');
+    await wait(900); if (!n) await snap('hold');
+    await a.keyboard.down('KeyF');
+    await wait(750); if (!n) await snap('pull');
+    put(sb, 0, 2);
+    await a.keyboard.up('KeyF');
+    await wait(180); if (!n) await snap('throw');
+    await wait(500);
+  }
+  await snap('hit');
   assert.ok(m.seats[sa].snow > 0, 'the ball landed');
   assert.ok((await a.evaluate(() => rax.describe())).includes('snowball fight'));
+  // A ribbon: caught, run round on, let go.
+  put(sa, 0, -2.6); put(sb, 5, 5); await look(90, 0); await wait(300);
+  await snap('ribbons');
+  await a.keyboard.press('Space', { delay: 60 });
+  await a.keyboard.down('KeyW'); await wait(2600);
+  assert.ok(m.seats[sa].player.ribbon, 'on a ribbon');
+  await snap('swing');
+  await b.bringToFront(); await b.evaluate(() => rax.look({ yaw: 225, pitch: 12 })); await wait(500);
+  if (out) await b.screenshot({ path: join(out, 'swing-night.png') });
+  await a.bringToFront(); await a.keyboard.up('KeyW');
+  const held = m.seats[sa].player.ribbon;
+  await a.keyboard.press('Space', { delay: 60 }); await wait(700);
+  console.log('ribbon', JSON.stringify(held), 'then', JSON.stringify(m.seats[sa].player.ribbon), m.seats[sa].player.y);
+  assert.equal(m.seats[sa].player.ribbon, undefined, 'let go');
+  put(sa, 0, -9.5); await look(0, 18); await wait(700); await snap('loose'); await wait(900); await snap('loose2');
+  // The pole, to the top and onto the hands.
+  put(sa, 0, -.8); await look(0, 0); await wait(200);
+  await a.keyboard.press('Space', { delay: 60 }); await a.keyboard.down('KeyW');
+  await wait(3500); await snap('kick-up');
+  for (let n = 0; n < 30 && m.seats[sa].player.pole?.top !== 38; n++) await wait(100);
+  await wait(200); assert.equal(m.seats[sa].player.pole?.top, 38);
+  await snap('handstand');
+  await a.keyboard.up('KeyW');
+  await a.keyboard.press('Space', { delay: 60 }); await wait(420); await snap('flip'); await wait(1800);
   put(sb, 5, 5); put(sa, 0, -9); await look(20, 14); await wait(700); await snap('rim');
   await a.keyboard.down('KeyW'); await look(35, 2); await wait(500); await snap('run'); await a.keyboard.up('KeyW');
   console.log('frame', JSON.stringify(await a.evaluate(async () => { let n = 0, t0 = performance.now(), worst = 0, last = t0;

@@ -90,7 +90,7 @@ import { highBarWalls } from './high-bar.mjs';
 import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
 import { command, commandActive, deviceBox, waveArt, bowlMovement } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
-import { SnowFight } from './snowball.mjs';
+import { SnowFight, SNOW_SCHEME } from './snowball.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS, chalkFor, houseSmg, houseRox, waveSprays } from './armory.mjs';
@@ -1177,7 +1177,13 @@ export class Match {
     if (this.focusedBowl === on) return;
     this.focusedBowl = on;
     this.snowFight = on === HOLIDAY_BOWL ? new SnowFight() : null;
-    for (const s of this.seats) if (s) delete s.snow;
+    for (const s of this.seats) if (s) {
+      delete s.snow;
+      delete s.snowball;
+      delete s.player?.ribbon;
+      delete s.player?.ribbonCooldown;
+      if (s.player?.pole?.top) delete s.player.pole;
+    }
     this.#clearRace();
     this.bowlTurn++;
     this.#occupied = false;
@@ -1231,6 +1237,7 @@ export class Match {
   // second player. Results, saved scores and flower retries are not games.
   get bowlScheme() {
     if (this.stageScheme && this.stageScheme !== 'practice') return this.stageScheme;
+    if (this.snowFight) return SNOW_SCHEME; // ❄️ (whoever joins is in it)
     if (this.flower) return 'flower';
     if (this.obby || this.loot.some(o => this.items.get(o.id)?.popAt != null)) return 'obby';
     if (this.duel.holders.some(id => id != null)) return this.duel.kind;
@@ -3336,7 +3343,7 @@ export class Match {
             const start = p.alive && p.seaTicks && p.seaTicks !== breath ? { ...p, seaTicks:breath } : p;
             const walls = course && this.stageScheme==='practice' && !this.bowlScheme && !this.competitive
               ? highBarWalls(this.walls,!s.grab && !this.held(p.seat)) : this.walls;
-            p = move(start, input, this.objects, this.tick / HZ, walls, !!this.arena, this.open, this.half, board, this.trampoline, course, this.trampBowl);
+            p = move(start, input, this.objects, this.tick / HZ, walls, !!this.arena, this.open, this.half, board, this.trampoline, course, this.snowFight ? null : this.trampBowl);
             if (this.obby && before.obbyRide?.[0]!==p.obbyRide?.[0])
               this.obby.contact(s,p,this.tick,before);
             const spike = this.obby && spikeHit(before,p,this.obby,this.tick,s);
@@ -3494,7 +3501,7 @@ export class Match {
           const held = this.held(p.seat);
           if (p.alive && tableNade(held) && s.drawNade?.id !== held.id) s.drawNade = {id:held.id, tick:this.tick};
         } else if (c && !c.use) s.drawNade = null;
-        if (c?.snow) this.snowFight?.toss(this, s);
+        if (c) this.snowFight?.hand(this, s, !!c.snow);
         if (c && (c.use || c.drop || c.punch || c.kick)) this.useItem(s, c);
         if (c) {
           const point = c.chalk && (this.stageScheme ? this.bowlChalk(p,c.chalk) :
@@ -4405,7 +4412,7 @@ export class Match {
       ...(this.obby ? {obby:this.obby.snapshot(this.seats)} : {}),
       ...(this.balloons ? { balloons: this.balloons.snapshot() } : {}),
       ...(this.trampoline ? { trampoline: this.trampoline.snapshot() } : {}),
-      ...(this.trampBowl && {trampBowl:this.trampBowl.snapshot()}),
+      ...(this.trampBowl && !this.snowFight && {trampBowl:this.trampBowl.snapshot()}),
       ...(this.cuts.length ? { cuts: this.cuts } : {}), // ✂️ (cuts.mjs: each a box and the tick it is gone from)
       ...(this.adds.length ? { adds: this.adds } : {}), // 🧱 (and each box put in, with the tick it stands from)
       ...(this.flower && {flower:flowerFrame(this.flower,this.tick/HZ)}),

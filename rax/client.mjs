@@ -164,7 +164,7 @@ const kidlispWall = (...given) => import('./kidlisp-wall.mjs').then((m) => m.kid
 import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
 import { tapeDots, tapePlan, wristPiece, wristPointer, wristApps, wristRadioRows, wristXYZ, wristTheme } from './wrist.mjs';
 import { weatherAt, holidayWeather } from './weather.mjs';
-import { SNOW } from './snowball.mjs';
+import { SNOW, HAND, onSnow } from './snowball.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { contactLevelAt, feetWet } from './water-motion.mjs';
 import { surfAt, waterSurface, bowlBuildHeight, voyage, tide, matCountdown } from './bowl-ship.mjs';
@@ -556,8 +556,23 @@ function liveBowl() {
   return snapshot && bowlCorrection?.tick > snapshot.tick ? bowlCorrection : snapshot;
 }
 const focusedBowl = () => isBowl(room) && bowlFocused(liveBowl()?.bowlMode);
-// ❄️ In the holiday bowl an empty hand is a snowball (snowball.mjs): any use of it throws, and held it goes on throwing.
+// ❄️ In the holiday bowl an empty hand makes snowballs (snowball.mjs): use on the snow makes one, use held draws it back, let go throws it.
 const snowReady = () => focusedBowl() === 'holiday' && emptyHandsOnFoot() && !player.skyEntry && !player.midlife && !player.seaTicks && !player.highBar;
+const snowHandOf = () => (seat >= 0 && snapshot?.snow?.hands?.[seat]) || null;
+// The room says what the hand is doing. Its own changes are heard here.
+let snowHandWas = 0, snowJoined = false;
+function hearSnowHand() {
+  const phase = snowHandOf()?.[0] || 0, was = snowHandWas;
+  snowHandWas = phase;
+  if (focusedBowl() !== 'holiday' || seat < 0) { snowJoined = false; return; }
+  if (!snowJoined) {
+    snowJoined = true;
+    streakNote = {text:"you're in the snowball fight!", until:performance.now()+4500, color:0xdff0ff};
+  }
+  if (!sfx.ready || phase === was) return;
+  if (was === HAND.pack && phase === HAND.hold) { sfx.voice(660, .09, {type:'sine', volume:.05}); sfx.voice(990, .16, {type:'sine', volume:.045, at:.07}); }
+  if (phase === HAND.pull) sfx.noise(.6, {from:260, to:1500, volume:.02});
+}
 function snowNote(event) {
   if (seat < 0) return;
   const name = i => { const m = members.find(m => m.seat === i); return m?.handle ? '@' + m.handle : m?.name || 'someone'; };
@@ -5657,6 +5672,7 @@ function connect(adopt = null, replacing = null) {
       }
     }
     snapshot = data;
+    if (!replay && !deathShow) hearSnowHand();
     speaker.setMat(room === STAGE && data.trampoline != null && (practiceHere() || data.stageScheme === 'tower-trampoline')
       ? trampolineGeometry(data.stageScheme, BARE_STAGE) : null, data.trampBowl ? TRAMP_BED : null);
     if (lockOn && wornTarget(lockOn.id)) selectTarget(null);
@@ -5814,6 +5830,13 @@ function connect(adopt = null, replacing = null) {
         if (event.seat === seat) { face.hurtAt = performance.now(); face.hurtSide = 0; }
       }
       if (event.type === 'throw' || event.type === 'snowtoss') sfx.toss();
+      if (event.type === 'snowpack') {
+        // Five squeezes, each tighter and higher than the last.
+        for (let k = 0; k < 5; k++) {
+          sfx.noise(.1, {at:k*.16, from:1500+520*k, to:420+160*k, volume:event.seat === seat ? .06 : .03, place:event.seat === seat ? undefined : event.at});
+          if (event.seat === seat) sfx.voice(196*2**(k*3/12), .07, {type:'triangle', at:k*.16+.02, volume:.022});
+        }
+      }
       if (event.type === 'snowsplat') {
         snowSplats = [...snowSplats.slice(-15), {id:event.id, at:event.at, power:event.seat === undefined ? .6 : 1}];
         // (A soft slap and the powder after it.)
@@ -6703,7 +6726,7 @@ function playCaps() {
   return playButtons({ body, highBar:!!player?.highBar, barLayout:!!player?.flipOpen?.bar, skate: skating(), held: body && holding(), face: aimedDisplay(),
     remote: player?.remote!=null ? (player.rcDrive?'driving':'held') : reachRemote() ? 'near' : null,
     build: room===STAGE && BARE_STAGE && !liveBowl()?.bowlScheme && !holding() && buildBodyReady(),
-    cat: reachCat(), snow: snowReady(),
+    cat: reachCat(), snow: snowReady() && (snowHandOf() ? 'throw' : 'snowball'),
     shot: heldKind() === 'shoot', ride: !!vehicleAction(),
     fencing: body && heldKind()==='saber' && (snapshot.duel.startedAt == null ? 'wait' : 'fight'),
     launcher: body && rocketFight(),
@@ -11037,7 +11060,12 @@ function step(now, xr) {
           sfx.selfBop(player.flipBop);
         }
       }
-      if (!before.pole && player.pole && !replay) sfx.catchRim();
+      if (((!before.pole && player.pole) || (!before.ribbon && player.ribbon) || (!before.pole?.top && player.pole?.top)) && !replay) sfx.catchRim();
+      // 🎀 Swinging on a ribbon the look goes round with the swing, so ahead stays ahead.
+      if (before.ribbon && player.ribbon && !player.onGround && !replay && !inHeadset) {
+        const turn = Math.atan2(player.x, player.z) - Math.atan2(before.x, before.z);
+        yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * 180 / Math.PI;
+      }
       if (player.highBar && !replay) {
         const g=player.highBar, prev=before.highBar;
         if (!prev) {
@@ -12362,7 +12390,7 @@ function step(now, xr) {
     pairShown ? guestPair.userCode ? 'Check the sign-in code on your phone before continuing.' :
       'Enter the four-digit sign-in code on your phone.' :
     barLabel || trampLabel || (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || remoteLabel || catLabel || (!scene.bare && (scene.mirrorHint?.label ||
-    guestLabels[watching ? (watchingPaint && guestPair?.url ? 'nopaint' : 'watch') : scene.guestStart ? 'play' : scene.guestLogin])) || (snowReady() ? 'Snowball fight. Press F, click, RT or Throw to throw. A body is one point, a head two, first to ten wins.' : focusedBowl() ? 'Focused bowl. WASD moves, mouse aims and Space jumps.' + kiteLabel : scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : promptUnavailable() ? localLabel : playLabel);
+    guestLabels[watching ? (watchingPaint && guestPair?.url ? 'nopaint' : 'watch') : scene.guestStart ? 'play' : scene.guestLogin])) || (snowReady() ? 'Snowball fight. On snow press F, click, RT or Snowball to make a snowball. Hold it to draw back and let go to throw. A body is one point, a head two, first to ten wins.' : focusedBowl() ? 'Focused bowl. WASD moves, mouse aims and Space jumps.' + kiteLabel : scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : promptUnavailable() ? localLabel : playLabel);
   const description = scene.guestLive && !scene.bare ? label + ' ' + scene.guestLive.label : label;
   if (canvas.ariaLabel !== description) canvas.ariaLabel = description;
   if (bootCover && ((connected && snapshot) || signal.shown)) {

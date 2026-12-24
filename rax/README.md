@@ -82,13 +82,21 @@ without reloading pages, replacing players or resetting the server.
 Visiting the link leaves the shared mode unchanged.
 
 **Holiday bowl.** `holiday` is focus with snow over the bowl, lights on its
-rail, lip and mast, no tide, and one game: a snowball fight. F, click, RT
-or Throw packs and throws a snowball. A body is one point, a head is two,
-and the first to ten takes the round. It snows whatever the real weather is.
+rail, lip and mast, no tide, and one scheme that everyone who joins is in:
+`snowball`. On snow, press F, click, RT or Snowball to make a snowball. Hold
+the same control to draw it back and let go to throw it. A body is one point,
+a head is two, and the first to ten takes the round. It snows whatever the
+real weather is. The fires on the sea and the second bowl are away.
+
+The mast is a maypole. Jump at a candy cane to take its ribbon, then run and
+swing. Jump lets go, and the ribbon blows loose until it finds its cane.
+Climb the mast to the top for a handstand. Jump flips off it, forward, or
+backward with back held.
 A holiday lasts 48 hours unless you give the hours. It then returns the bowl
 to the mode before it, also after a server restart.
 [rax holiday](https://aesthetic.computer/rax~holiday) enters the same room.
-`snowball.mjs` is the game and `holiday.mjs` draws the snow and the lights.
+`snowball.mjs` is the game, `maypole.mjs` the ribbons, and `holiday.mjs` draws
+the snow and the lights.
 Check it with `node --test rax/test/snowball.test.mjs` and
 `node rax/test/holiday-browser.mjs` (`RAX_CAPTURE=dir` keeps pictures).
 

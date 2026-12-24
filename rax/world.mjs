@@ -7,6 +7,7 @@ import { landingDamage } from './landing.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlDome, bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
 import { stepPole, poleStop } from './raxbowlpole.mjs';
+import { stepRibbon } from './maypole.mjs';
 import { catchHighBar, stepHighBar } from './high-bar.mjs';
 import { WALK, walkBoxes, railStop } from './bowl-walk.mjs';
 import { TRAMP_BOWL, TRAMP_BED, inTrampBowl, trampBank, trampCrossing, trampFloor, stopAtTrampHull, trampRay } from './tramp-bowl.mjs';
@@ -981,7 +982,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   // (The sea's clock, or a pose of the bowl itself: the tests hold the deck level with one.)
   const sea = !slab?.ship ? null : Number.isFinite(seaSeconds) ? voyage(seaSeconds) : seaSeconds?.up ? seaSeconds : null;
   const reach = 1.6 + Math.hypot(player.vx || 0, player.vz || 0)*DT;
-  const nearTramp = slab?.ship && inTrampBowl(player.x,player.z,reach);
+  const nearTramp = slab?.ship && !sea?.wash.maypole && inTrampBowl(player.x,player.z,reach);
   const base = nearTramp ? trampFloor(sea) : 0;
   const aboveTramp = nearTramp && player.y-eyeHeightOf(player) >= base-TRAMP_BED.pit-.1;
   const onTrampBowl = p => aboveTramp && inTrampBowl(p.x,p.z);
@@ -1009,6 +1010,14 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   if (sea?.wash.pool && player.remote == null) {
     const gripping = stepPole(player,cmd,CFG,sea.wash);
     if (gripping) return gripping;
+    if (sea.wash.maypole) {
+      if (player.ribbonCooldown) {
+        player = {...player};
+        if (!--player.ribbonCooldown) delete player.ribbonCooldown;
+      }
+      const swinging = stepRibbon(player,cmd,CFG,half);
+      if (swinging) return swinging;
+    }
   }
   if (player.bell) {
     player = stepBell(player, cmd, direction);

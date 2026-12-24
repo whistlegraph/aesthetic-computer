@@ -9,7 +9,58 @@ const clamp = (x, lo, hi) => Math.max(lo,Math.min(hi,x));
 export const RAXBOWLPOLE = Object.freeze({
   radius:.18, height:12, reach:1.05, hold:.59, high:9.38,
   climb:3.5, slide:5.5, rate:TAU, cooldown:20,
+  // 🎀 The holiday maypole (maypole.mjs) has no flag in the way: it is climbed to the plate, and stood on, on the hands.
+  peak:11.1, plate:12.03, arm:1.08, rise:38,
 });
+const ease = t => t*t*(3-2*t);
+
+// 🤸 Up on the plate (2026-12-24, @jeffrey: "if you climb to top of maypole can
+// you flip with legs up / do a hand stand then be able to flip off?"). `top`
+// counts the kick up, from hanging to upright on the hands. Duck or back
+// comes down again. Jump goes off it, over forward or, holding back, backward.
+function standPole(p,cmd,cfg,jump,drop) {
+  const g=p.pole, P=RAXBOWLPOLE, facing=g.facing;
+  const lost=p.frozen || p.limp || p.remote!=null || p.seaTicks || p.skyEntry || cmd.rag;
+  if (jump || lost) {
+    delete p.pole;
+    p.poleCooldown=P.cooldown;
+    p.vy=lost ? 0 : cfg.jumpVelocity*.75;
+    if (lost) return p;
+    const sign=(cmd.fwd||0)< -.25 ? 1 : -1, up=ease(g.top/P.rise);
+    p.vx=0;
+    p.vz=-sign*facing*5.5;
+    p.leapt=p.airJump=true;
+    if (up<.5) return p;
+    const height=p.y-cfg.eyeHeight, flight=(p.vy+Math.sqrt(p.vy*p.vy+2*cfg.gravity*height))/cfg.gravity;
+    p.footTrick=sign>0 ? 'backflip' : 'frontflip';
+    p.footStartSeq=cmd.seq;
+    p.footFrames=0;
+    p.flipOpen={at:0,t0:sign>0 ? up/2 : 1-up/2,twist:0,bar:facing,tuck:0,tap:0,speed:4*sign};
+    p.flipTicks=Math.max(2,Math.round(Math.min(.95,flight*.9)*cfg.simHz));
+    p.flipHeading=-sign*facing>0 ? 0 : Math.PI;
+    return p;
+  }
+  const down=drop || (!cmd.noInput && (cmd.fwd||0)< -.25);
+  const top=clamp(g.top+(down ? -1 : 1),0,P.rise), angle=Math.PI*ease(top/P.rise);
+  p.vx=p.vy=p.vz=0;
+  if (!top) {
+    p.pole={spin:0,turn:0};
+    p.x=0; p.z=facing*P.hold; p.y=P.peak-.05;
+    return p;
+  }
+  // The first steps draw the body in from its grip on the shaft to the arc over the plate.
+  const near=top>10 ? 1 : .3;
+  p.x+=(0-p.x)*near;
+  p.z+=(facing*P.arm*Math.sin(angle)-p.z)*near;
+  p.y+=(P.plate+cfg.eyeHeight-.9-P.arm*Math.cos(angle)-p.y)*near;
+  p.pole={...g,top};
+  return p;
+}
+// The same body as the high bar's own gymnast, for the view.
+export function poleStand(p) {
+  const {pole:{top,facing},...body}=p;
+  return {...body,yaw:facing>0 ? 0 : 180,pitch:0,highBar:{angle:Math.PI*ease(top/RAXBOWLPOLE.rise),speed:0,facing,tap:0,arc:0,giants:0,tuck:0}};
+}
 
 // A swept disc against the shaft. A boosted car can pass clear through
 // in one step. Keep all the travel and speed along the tangent at contact.
@@ -52,21 +103,25 @@ export function poleStop(before, next, radius, feet = 0) {
   return next;
 }
 
-export function canGrabPole(p) {
+export function canGrabPole(p,high=RAXBOWLPOLE.high) {
   return !!p?.alive && p.remote == null && !p.poleCooldown && !p.frozen && !p.bike && !p.boat &&
     !p.balloon && !p.seaTicks && !p.skyEntry && !p.prone && !p.layout && !p.limp &&
-    !p.obbyGrip && !p.bell && p.y>=1.45 && p.y<=RAXBOWLPOLE.high &&
+    !p.obbyGrip && !p.bell && p.y>=1.45 && p.y<=high+.01 &&
     p.x*p.x+p.z*p.z <= RAXBOWLPOLE.reach**2;
 }
 
 // Return the next body when the mast takes this step, otherwise let
 // world.move handle the command normally. A missing packet is no press.
 export function stepPole(player,cmd,cfg,wash) {
-  const g = player.pole, buttons = cmd.buttons || 0;
+  const g = player.pole, buttons = cmd.buttons || 0, high = wash?.maypole ? RAXBOWLPOLE.peak : RAXBOWLPOLE.high;
   const jump = !cmd.noInput && (cmd.jumpPressed ?? ((buttons&1) && !(player.footButtons&1)));
   const drop = !!(buttons&2) || cmd.rag || cmd.drop;
-  if (!g && (!jump || drop || !canGrabPole(player))) return null;
+  if (!g && (!jump || drop || !canGrabPole(player,high))) return null;
   const p = {...player, yaw:cmd.yaw ?? player.yaw, pitch:cmd.pitch ?? player.pitch};
+  if (g?.top) {
+    if (!cmd.noInput) p.footButtons = buttons;
+    return standPole(p,cmd,cfg,jump,drop);
+  }
   const distance = Math.hypot(p.x,p.z);
   const x = distance ? p.x/distance : 0, z = distance ? p.z/distance : 1;
   if (!g) {
@@ -80,10 +135,10 @@ export function stepPole(player,cmd,cfg,wash) {
     delete p.climbYaw;
   }
   if (!cmd.noInput) p.footButtons = buttons;
-  if (g && (jump || drop || !canGrabPole(player))) {
+  if (g && (jump || drop || !canGrabPole(player,high))) {
     delete p.pole;
     p.poleCooldown = RAXBOWLPOLE.cooldown;
-    if (!drop && jump && canGrabPole(player)) {
+    if (!drop && jump && canGrabPole(player,high)) {
       // The planted foot supplies radial thrust. Grip speed supplies
       // the tangent. One full turn at speed earns an airborne sideflip.
       const flip = charged(g);
@@ -126,10 +181,11 @@ export function stepPole(player,cmd,cfg,wash) {
   p.vz = (p.z-player.z)/dt;
   const vy = clamp(p.vy,-RAXBOWLPOLE.slide,RAXBOWLPOLE.climb);
   p.vy = vy+clamp(speed-vy,-32*dt,32*dt);
-  p.y = clamp(p.y+p.vy*dt,cfg.eyeHeight,RAXBOWLPOLE.high);
-  if (p.y===cfg.eyeHeight || p.y===RAXBOWLPOLE.high) p.vy = 0;
+  p.y = clamp(p.y+p.vy*dt,cfg.eyeHeight,high);
+  if (p.y===cfg.eyeHeight || p.y===high) p.vy = 0;
   // Reversing unwinds a turn. Short oscillations cannot earn the flip.
   p.pole = {spin:omega, turn:clamp((g?.turn||0)+arc,-TAU,TAU)};
+  if (wash?.maypole && p.y===high && climb>.3) p.pole = {spin:0,turn:0,top:1,facing:p.z<0 ? -1 : 1};
   return p;
 }
 
@@ -148,14 +204,14 @@ export function poleHand(p,side) {
 
 // Keep the horizon steady through a full turn and the camera independent
 // of the grip angle. The player can pan to watch the cars from the mast.
-export function poleCamera(p) {
+export function poleCamera(p,maypole=false) {
   const yaw = (p.lookYaw ?? p.yaw)*Math.PI/180+.56;
   const x = Math.sin(yaw), z = Math.cos(yaw);
   const lift = clamp(-(p.lookPitch ?? p.pitch)*.03,-.15,2.1);
   // The sail can pass between a high camera and the rider. Keep the lens
   // below the foot of the sail even when the rider is looking straight down.
   return {
-    eye:{x:-3.35*x,y:Math.min(RAXBOWLPOLE.high,p.y+.98+lift),z:-3.35*z},
+    eye:{x:-3.35*x,y:Math.min(maypole ? 20 : RAXBOWLPOLE.high,p.y+.98+lift),z:-3.35*z},
     aim:{x:.26*p.x,y:p.y-.5,z:.26*p.z},
   };
 }
@@ -264,8 +320,9 @@ export function createBowlPole(model,metal) {
   let frame, cloth, yaw;
   return (draw,eye,course,seconds,reducedMotion=false,weather,players=[],me,seat=-1) => {
     draw(mast,0,0,0,Math.atan2(eye.x,eye.z));
+    const flag = !course.wash?.maypole;
     const tick = reducedMotion ? null : Math.floor(seconds*30);
-    if (tick!==frame) {
+    if (flag && (tick!==frame || !cloth)) {
       frame=tick;
       const t=reducedMotion ? 0 : tick/30;
       const wind=airAt(weather,0,11,0,t);
@@ -280,11 +337,11 @@ export function createBowlPole(model,metal) {
       // bounds while both eyes can still share a frame and buffer.
       cloth=vertices.subarray();
     }
-    draw(cloth,0,0,0,yaw,0,1,0,false);
+    if (flag) draw(cloth,0,0,0,yaw,0,1,0,false);
     // Match the body that view draws, including local prediction.
     for (let i=0;i<Math.max(players.length,seat+1);i++) {
       const p=i===seat && me ? me : players[i];
-      if (!p?.alive || !p.pole) continue;
+      if (!p?.alive || !p.pole || p.pole.top) continue;
       const g=p.pole;
       const count=charged(g) ? segments : Math.min(segments-1,Math.floor(segments*Math.abs(g.turn)/TAU));
       if (!count || Math.abs(g.spin)<.25) continue;

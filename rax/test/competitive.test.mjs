@@ -807,13 +807,13 @@ test('a holiday lasts its hours, gives the bowl back to the mode before it, and 
   assert.equal(JSON.parse(await readFile(join(stateDir,'objects.json'),'utf8')).bowlHoliday.then,'focused-bowl');
   await until(()=>a.last('snapshot')?.bowlMode==='holiday');
   delete m.seats[a.seat].player.skyEntry; delete m.seats[a.seat].entryUntil;
-  Object.assign(m.seats[a.seat].player,{x:0,y:1.7,z:3,vx:0,vy:0,vz:0});
+  Object.assign(m.seats[a.seat].player,{x:0,y:1.7,z:4,vx:0,vy:0,vz:0,onGround:true});
   a.request('input',{commands:[input(1,m.bowlTurn,{snow:true,use:true,bike:true})]});
   a.request('ping',{at:7});
   await until(()=>a.last('pong'));
   await step(2);
-  assert.equal(m.snowFight.balls.length,1);
-  assert.equal(m.bowlScheme,null);
+  assert.ok(m.seats[a.seat].snowball);
+  assert.equal(m.bowlScheme,'snowball');
   // Extending a holiday keeps the mode under it. The end comes by itself.
   assert.equal((await set({mode:'holiday',hours:.4/3600})).status,200);
   await until(()=>m.focusedBowl===true && m.snowFight===null);

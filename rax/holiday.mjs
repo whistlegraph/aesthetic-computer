@@ -173,6 +173,9 @@ export class Holiday {
     if (this.#powder.length > 420) this.#powder.splice(0, this.#powder.length - 420);
   }
 
+  // The ball in a hand, growing as it is made.
+  inHand(draw, x, y, z, scale, now) { draw(this.ballMesh ??= model(ball), x, y, z, now / 900, 0, .085 * scale); }
+
   // The balls in the air at `tick`, each with a little powder off its back.
   balls(draw, fight, tick, now) {
     const live = new Set();
