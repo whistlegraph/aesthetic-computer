@@ -37,7 +37,7 @@ export const OBJECT_PROXY_DISTANCE = 64;
 // is stepped only when a smaller picture can help: the card is behind, or
 // the late frames were mostly not our own work. A main thread that ran long
 // used to cost the picture its pixels as well, which bought nothing back.
-const RECOVERY = 8, RECOVERY_MOST = 64, CARD_LATE = 26, CARD_STUCK = 120;
+const RECOVERY = 8, RECOVERY_MOST = 64, CARD_LATE = 50, CARD_STUCK = 120;
 export const PICTURE_MOST = 5;
 export class FrameQuality {
   level = 0;
@@ -53,6 +53,7 @@ export class FrameQuality {
   backlog = 0;
   reports = 0;
   late = 0;
+  stuck = 0;
   wait = RECOVERY; // good windows before the picture is tried one step finer
   roseAt = -Infinity;
   fellAt = -Infinity;
@@ -73,7 +74,7 @@ export class FrameQuality {
     this.last = active ? now : null;
     if (!active || gap <= 0 || gap > 250) {
       this.clear();
-      this.recovery = this.severe = 0;
+      this.recovery = this.severe = this.stuck = 0;
       return;
     }
     this.elapsed += gap;
@@ -88,12 +89,20 @@ export class FrameQuality {
     // for more detail. Only count the backlog as work on missed frames.
     if (pending >= 2) { this.recovery = 0; this.backlog++; }
     if (gpuMs > 0) {
+      // The card's report is heard on the main thread, so a main thread
+      // that runs long hears it late: a report counts against the card
+      // only when it is frames behind this frame's own gap. (Blueberry
+      // under load drew a frame in 22 ms, heard its reports at 40 to 60,
+      // and lost its picture for a card that sat idle.)
       this.reports++;
-      if (gpuMs >= CARD_LATE) this.late++;
+      if (gpuMs >= Math.max(CARD_LATE, gap * 3)) this.late++;
       // WebKit queues what the card cannot finish: the callbacks stay on
       // time while the picture runs a third of a second behind the hand.
-      // One report that late steps the picture at once, before the count.
-      if (gpuMs >= CARD_STUCK && this.picture < PICTURE_MOST - 1 && now - this.fellAt > 1000) {
+      // Two reports that late, one after the other, step the picture at
+      // once, before the count. (One alone is a hitch of our own.)
+      this.stuck = gpuMs >= Math.max(CARD_STUCK, gap * 4) ? this.stuck + 1 : 0;
+      if (this.stuck >= 2 && this.picture < PICTURE_MOST - 1 && now - this.fellAt > 1000) {
+        this.stuck = 0;
         this.fall(now);
         this.clear();
         this.recovery = 0;

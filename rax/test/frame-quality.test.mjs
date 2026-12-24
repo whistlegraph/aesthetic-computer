@@ -70,6 +70,10 @@ test('a main thread that runs long sheds work and keeps the picture its pixels',
   assert.equal(q.level, 3);
   assert.equal(q.picture, 0);
   assert.equal(pictureScale(q.picture), 1);
+  // A slower one still hears the card's reports late (they wait for the
+  // thread), and now and then stalls outright: neither is the card's.
+  for (let i = 0; i < 600; i++) q.sample(t += i % 97 ? 27 : 220, true, 22, i % 6 ? 0 : i % 97 < 6 ? 240 : 40 + i % 25);
+  assert.equal(q.picture, 0);
 });
 
 test('a card that is behind gives up the fine wide picture first, then the scales', () => {
@@ -77,8 +81,8 @@ test('a card that is behind gives up the fine wide picture first, then the scale
   let t = 0;
   const run = (n, gap, work, gpu, pending = 0) => { for (let i = 0; i < n; i++) q.sample(t += gap, true, work, i % 6 ? 0 : gpu, pending); };
   // On time by the callbacks, a third of a second behind on the card: one report is enough.
-  run(7, 16, 3, 340);
-  assert.equal(q.picture, 1);
+  run(13, 16, 3, 340);
+  assert.equal(q.picture, 1, 'two reports that late, one after the other');
   assert.equal(pictureScale(q.picture), 1, 'the first step is the picture as it always was');
   assert.equal(q.level, 0);
   // Still behind, and now late as well: the scales, one a window.
@@ -102,7 +106,7 @@ test('a finer picture that does not last is waited for longer each time', () => 
   const q = new FrameQuality();
   let t = 0;
   const good = (n) => { for (let i = 0; i < n; i++) q.sample(t += 16, true, 3, i % 6 ? 0 : 17); };
-  const stuck = () => { q.sample(t += 16, true, 3, 400); };
+  const stuck = () => { q.sample(t += 16, true, 3, 400); q.sample(t += 16, true, 3, 400); };
   good(30); stuck();
   assert.equal(q.picture, 1);
   const rise = () => { const from = t; while (q.picture > 0 && t - from < 200000) good(6); return t - from; };
