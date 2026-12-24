@@ -130,6 +130,32 @@ test('she walks over to someone standing still on the walkway and sits looking a
   assert.ok(visits);
 });
 
+test('in the snow she goes down into the bowl, plays, comes home, and never touches the mast', () => {
+  const cat = new Raxcat(dice(5)), moods = new Set(); let inside = 0, leapt = 0, homes = 0, was = cat.r;
+  for (let t = 0; t < 60 * 600; t++) {
+    cat.step([], dry, true);
+    const at = catAt(cat), r = Math.hypot(at.x, at.z);
+    assert.ok(Number.isFinite(at.y) && r >= CAT.near - 1e-6 && r <= WALK.railAt + .001, `at ${r}`);
+    assert.ok(Math.abs(cat.r - was) < .3, 'she does not skip'); was = cat.r;
+    if (r < 10) { inside++; assert.ok(at.y < 1.2); if (at.y > .4) leapt++; }
+    if (cat.mood === MOOD.loaf) homes++;
+    moods.add(cat.mood);
+  }
+  assert.ok(inside > 60 * 180 && leapt > 200 && homes > 60 * 20 && moods.has(MOOD.play), JSON.stringify([inside, leapt, homes]));
+  // The snow goes: so does she.
+  for (let t = 0; t < 60 * 60; t++) cat.step([], dry);
+  assert.ok(cat.r > WALK.inner);
+});
+test('a snowball that hits her makes her meow, and one too many sends her off', () => {
+  const cat = new Raxcat(dice(5));
+  while (!(cat.mood === MOOD.play && cat.r < 9)) cat.step([], dry, true);
+  const at = catAt(cat), from = { x: at.x, y: at.y + 3, z: at.z };
+  assert.ok(Math.abs(cat.ray(from, { x: 0, y: -1, z: 0 }, 9) - 2.32) < .02);
+  assert.equal(cat.ray(from, { x: 0, y: 1, z: 0 }, 9), Infinity);
+  assert.equal(cat.ray(from, { x: 0, y: -1, z: 0 }, 1), Infinity);
+  assert.deepEqual([0, 0, 0].map(() => cat.struck({ x: 1, y: 0, z: 0 })), ['meow', 'meow', 'yowl']);
+  assert.ok(nearCat(unpackCat(cat.snapshot()), beside(cat, 0, .5)) || cat.mood === MOOD.play);
+});
 test('a fright near her sends her off the rail and round the walkway away from it, yowling', () => {
   const away = (a, b) => Math.abs(((a - b + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
   for (const side of [-1, 1]) {

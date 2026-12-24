@@ -89,10 +89,10 @@ what is in the middle of your look. A body is one point,
 a head is two, and the first to ten takes the round. It snows whatever the
 real weather is. The fires on the sea and the second bowl are away.
 
-The mast is a maypole. Jump at a candy cane to take its ribbon, then run and
-swing. Going round winds the ribbon on to the pole. It stays wound until
-someone swings back the other way. Jump lets go, and the ribbon blows loose
-until it finds its cane.
+The mast is a maypole. Its ribbons hang free from the crown. Jump under them
+to take the nearest, then run and swing. Going round winds the ribbon on to the pole. It stays wound until
+someone swings back the other way. Jump lets go, and the ribbon streams
+out until it hangs again.
 Climb the mast to the top for a handstand. Jump flips off it, forward, or
 backward with back held.
 A holiday lasts 48 hours unless you give the hours. It then returns the bowl
@@ -1832,6 +1832,14 @@ or the hose near her, a shot, a blast, a grenade, a bouncing ball and a kick
 or a punch beside her all frighten her (`FRIGHT` in `raxcat.mjs`, in metres).
 Then she yowls, jumps down if she was on the rail, and runs round the walkway
 away from it.
+
+In the holiday bowl she plays in the snow. She runs down the bank, springs at
+places in the snow and goes after a snowball that lands near her. She leaves a
+track. A snowball that hits her makes her meow and jump, and scores nothing.
+After three or four she yowls and runs. Beside her with an empty hand, the
+snowball control strokes her and makes no ball. The prompts for her and for
+the snowball stand under the crosshair, as for any other object (`hud.mjs`
+`catHint`, `snowHint`).
 
 Raxcat is made of balls and rods, and she is furred. `(fur length ...)` round
 a part of her gives the length of the fur there. The page draws that part

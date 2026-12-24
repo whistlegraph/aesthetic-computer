@@ -580,6 +580,7 @@ function snowNote(event) {
   const note = (text, color, ms = 1600) => { streakNote = {text, until:performance.now()+ms, color}; };
   if (event.type === 'snowwin') note(event.seat === seat ? 'You win the snowball fight!' : name(event.seat) + ' wins the snowball fight!', 0xffe066, 5000);
   else if (event.score >= SNOW.goal) return;
+  else if (event.attacker === seat && event.cat) note('You hit Raxcat!', 0xffb0d0);
   else if (event.attacker === seat && event.seat !== undefined) note((event.head ? 'Head! +2' : 'Hit! +1') + (event.score ? ' - ' + event.score + ' of ' + SNOW.goal : ''), 0xdff0ff);
   else if (event.seat === seat) note(name(event.attacker) + ' got you', 0xffb0a8);
 }
@@ -1920,7 +1921,7 @@ function reachRemote() {
     return nearbyRemote(cars,player,voyage(roomUTC()/1000,focusedBowl()));
 }
 // 🐈 Raxcat as a frame has her (raxcat.mjs), or null where she is not. The room moves her and decides what a hand gets.
-let catRow, catNow = null, catInReach = false, catCall = null;
+let catRow, catNow = null, catCall = null;
 // 😺 Her mouth as she calls (the room's `cat` event): open quickly, held, and shut by the end of the sound.
 function catVoice(cat, now = performance.now()) {
   const t = catCall ? (now - catCall.at) / catCall.for : 2;
@@ -1932,7 +1933,8 @@ function catOf(frame = snapshot) {
   if (frame.cat !== catRow) catNow = unpackCat(catRow = frame.cat);
   return catNow;
 }
-const reachCat = () => seat >= 0 && !holding() && player?.remote == null && !player?.bell && nearCat(catOf(), player);
+// (Focus puts her out of reach, and a hand with a snowball in it is busy.)
+const reachCat = () => seat >= 0 && (!focusedBowl() || (focusedBowl() === 'holiday' && !snowHandOf())) && !holding() && player?.remote == null && !player?.bell && nearCat(catOf(), player);
 // Walk around the mast and trampoline. The player takes the jump.
 function approachHighBar(now) {
   if (player.highBar) return;
@@ -4186,7 +4188,7 @@ const agentSurface = createAgentSurface({
         (rcCars() || []).filter(c=>c.owner<0).map(c=>({
           id:'rc-remote-'+c.id, name:'RC remote', x:c.rx, z:c.rz,
         })),
-        catOf() ? [{id:'raxcat', name:['Raxcat, asleep','Raxcat, sitting','Raxcat, walking','Raxcat, running','Raxcat, purring','Raxcat, swatting','Raxcat, leaping'][catOf().mood] || 'Raxcat', x:catOf().x, y:catOf().y, z:catOf().z}] : [],
+        catOf() ? [{id:'raxcat', name:['Raxcat, asleep','Raxcat, sitting','Raxcat, walking','Raxcat, running','Raxcat, purring','Raxcat, swatting','Raxcat, leaping','Raxcat, playing in the snow'][catOf().mood] || 'Raxcat', x:catOf().x, y:catOf().y, z:catOf().z}] : [],
         BARE_STAGE && room===STAGE && snapshot?.stageScheme==='practice'
           ? fieldDoors.map(({id,label,site:{x,y,z}})=>({id:stoneTarget(id),name:label+' window',x,y,z})) : [],
         BARE_STAGE && isBowl(room) && !focusedBowl() && snapshot?.stageScheme === 'practice' ?
@@ -5841,7 +5843,7 @@ function connect(adopt = null, replacing = null) {
         }
       }
       if (event.type === 'snowsplat') {
-        snowSplats = [...snowSplats.slice(-15), {id:event.id, tick:event.tick, ball:event.ball, at:event.at, seat:event.seat, power:event.seat === undefined ? .6 : 1}];
+        snowSplats = [...snowSplats.slice(-15), {id:event.id, tick:event.tick, ball:event.ball, at:event.at, seat:event.seat, cat:event.cat, power:event.seat === undefined ? .6 : 1}];
         // (A soft slap and the powder after it.)
         sfx.noise(.07, {from:event.seat === undefined ? 900 : 1500, to:240, volume:event.seat === undefined ? .05 : .085, place:event.at});
         sfx.noise(.22, {at:.03, from:3800, to:1600, volume:.022, place:event.at});
@@ -9725,6 +9727,9 @@ function step(now, xr) {
       paintWall.offer(player,view.aimForward(),stone),
     soccer: stone === 'soccer', obby: stone === 'wings' || stone === 'torch' ? stone : stone === 'campfire' ? 'fire' : stone === 'obby',
     flyingHeads: stone === 'flying-heads',
+    cat: !stone && reachCat(), snowball: snowReady(),
+    // ❄️ (Said until this body has landed one.)
+    snow: snowReady() && !snapshot?.snow?.scores?.[seat] ? (snowHandOf()?.[0] === HAND.hold ? 'throw' : !snowHandOf() && onSnow(player) ? 'make' : null) : null,
     door,
     saber: stone === 'saber' ? snapshot.duel?.holders.some(id=>id!=null) ? 'join' : 'take' :
       fencing ? snapshot.duel.startedAt == null ? 'wait' : 'fight' : null,
@@ -12420,9 +12425,6 @@ function step(now, xr) {
     : scene.rc.mine ? 'RC remote. Press F, RT or Drive to race. X or Drop puts it down.'
     : reachRemote() ? 'RC remote nearby. Press Y or tap Take.' : '');
   const catLabel = !scene.bare && !dock && reachCat() ? 'Raxcat is here. Press F, RT or Use to pet her.' : '';
-  // (Said on the screen once, as a hand first comes within reach of her.)
-  if (catLabel && !catInReach) streakNote = { text: 'Raxcat · ' + (scene.input === 'touch' ? 'tap pet' : (scene.input === 'pad' ? 'RT' : 'F') + ' to pet her'), until: performance.now() + 2600, color: 0xffb0d0 };
-  catInReach = !!catLabel;
   const label = attract ? 'raX TV. Press a button or move a stick to show sign-in.' :
     pairShown ? guestPair.userCode ? 'Check the sign-in code on your phone before continuing.' :
       'Enter the four-digit sign-in code on your phone.' :

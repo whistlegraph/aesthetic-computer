@@ -119,6 +119,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Serve RAX BALL at the west stone | RT | F, O or / | Tap the stone | Tap the stone |
 | Make a snowball (holiday bowl, on snow) | RT | Click, F or E | Snowball | Snowball |
 | Draw back and throw it | Hold RT, let go | Hold click, F or E, let go | Hold Throw, let go | Hold Throw, let go |
+| Pet Raxcat beside you, with empty hands | RT | Click, F or E | Pet | Pet |
 | Take a ribbon, let go of it | A | Space | Jump | Jump |
 | Focus No Paint | Aim at the picture and press RT | Click the picture or aim and press F | Tap the picture | Tap the picture |
 | Choose No or Paint in focus | B or A, or stick and RT | N or P, arrows and Enter, or click | Tap a choice | Tap a choice |

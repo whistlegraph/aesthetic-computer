@@ -26,7 +26,7 @@ export function playButtons({ body, highBar, barLayout, skate, held, shot, ride,
   if (body && remote==='held') return [...caps,B('drive','KeyF','f',0x8be2ff),B('drop','KeyX','x',0xc7b2ff)];
   if (body && remote==='near') return [...caps,action('take',0x8be2ff,'rc-take'),action('talk',0x9be7a0,'talk')];
   // ❄️ (The holiday bowl: the use key makes a snowball, then draws it back while it is held.)
-  if (body && snow) return [...caps,B(snow,'KeyF','f',0xdff0ff),action('talk',0x9be7a0,'talk')];
+  if (body && snow && !cat) return [...caps,B(snow,'KeyF','f',0xdff0ff),action('talk',0x9be7a0,'talk')];
   // 🐈 (Raxcat within reach, raxcat.mjs: the use key under a name of its own.)
   if (body && cat && !ride && !face) return [...caps,B('pet','KeyF','f',0xffb0d0),action('talk',0x9be7a0,'talk')];
   if (body && build && !ride && !face) return [...caps,B('build','KeyY','y',0x8be2ff),action('talk',0x9be7a0,'talk')];

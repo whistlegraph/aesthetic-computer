@@ -65,16 +65,20 @@ export function nextDeckReflection(boards, projector, stamps, now) {
 }
 // Surface gradient of the height map in eye space. The frame comes from the
 // projected stone itself, so rotated UV islands and steep banks light correctly.
+// `curve`: the way the bowl's own curve faces there (skate-bowl.mjs marbleNormal). A face that lies along the
+// curve takes it, so the bank is lit as one smooth bend across its triangles (2026-12-24, @jeffrey: "can we add
+// smooth shading to the bowl too"); a worn arris, the coping and the loose stones lean off it and keep their own.
 export function flagstoneLightShader(wgsl) {
   const v = wgsl ? 'vec3f' : 'vec3', f = wgsl ? 'let' : 'float', local = wgsl ? 'let' : v;
   const signature = wgsl
-    ? 'fn flagstoneLight(dx: vec3f, dy: vec3f, eye: vec3f, dh: vec2f, up: vec3f, lamp: vec3f, power: f32, horizon: vec3f) -> vec3f'
-    : 'vec3 flagstoneLight(vec3 dx, vec3 dy, vec3 eye, vec2 dh, vec3 up, vec3 lamp, float power, vec3 horizon)';
+    ? 'fn flagstoneLight(dx: vec3f, dy: vec3f, eye: vec3f, dh: vec2f, curve: vec3f, up: vec3f, lamp: vec3f, power: f32, horizon: vec3f) -> vec3f'
+    : 'vec3 flagstoneLight(vec3 dx, vec3 dy, vec3 eye, vec2 dh, vec3 curve, vec3 up, vec3 lamp, float power, vec3 horizon)';
   return signature + ` {
     ${local} area = cross(dx,dy);
     ${f} lengthArea = max(length(area), 1e-9);
     ${local} face = area / lengthArea;
-    ${local} outward = -sign(dot(face,eye)) * face;
+    ${local} plane = -sign(dot(face,eye)) * face;
+    ${local} outward = normalize(mix(plane, curve, smoothstep(.91,.97,dot(plane,curve))));
     ${local} gradient = (cross(dy,face)*dh.x + cross(face,dx)*dh.y)/lengthArea;
     ${local} normal = normalize(outward - gradient/max(1.,length(gradient)*1.6));
     ${f} sky = .5 + .5*dot(normal,up);

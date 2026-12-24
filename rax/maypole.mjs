@@ -1,9 +1,10 @@
 // 🎀 The holiday mast is a maypole (2026-12-24, @jeffrey: "can the pole be a
 // may pole / ribbons so people can grab a ribbon and swing it around"). Eight
-// ribbons run from the crown to candy canes in the snow. A jump at a cane
-// takes its ribbon: run and it lifts the runner off their feet, and round
-// they go. Let go and it streams loose in the wind (`ribbons`, below) until
-// it finds its cane again. Going round winds the ribbon on to the pole, and it
+// ribbons hang loose from the crown and stir in the air ("can the ribbons be
+// free floating and not connected to candy canes?"); the canes only stand
+// round them. A jump under them takes the nearest: run and it lifts the runner
+// off their feet, and round they go. Let go and it streams out in the wind
+// until it hangs again. Going round winds the ribbon on to the pole, and it
 // stays wound until someone goes back round the other way to undo it. The swing runs in the same command stream as the
 // pole's grip, for the room and its predictors. The top is raxbowlpole.mjs's.
 import { clearFootwork, FOOTWORK } from './footwork.mjs';
@@ -29,8 +30,8 @@ const able = p => !!p?.alive && p.remote == null && !p.frozen && !p.bike && !p.b
 // The ribbon within reach of a free hand, or -1.
 export function ribbonNear(p) {
   if (!able(p) || p.ribbon || p.ribbonCooldown || p.y > 3.6) return -1;
-  const i = (Math.round(Math.atan2(p.x, p.z) / TAU * M.count) + M.count) % M.count, c = caneAt(i);
-  return Math.hypot(p.x - c.x, p.z - c.z) <= M.reach ? i : -1;
+  if (Math.abs(Math.hypot(p.x, p.z) - M.stake) > M.reach) return -1;
+  return (Math.round(Math.atan2(p.x, p.z) / TAU * M.count) + M.count) % M.count;
 }
 
 // The next body when a ribbon has it, or null for world.move to take the step.
@@ -179,7 +180,7 @@ export function createMaypole(model, tint) {
     for (let i = 0; i < M.count; i++) {
       const c = caneAt(i);
       draw(cane, c.x, 0, c.z, i * TAU / M.count);
-      if (!hands.has(i)) hands.set(i, { i, free: true, wound: wound[i] || 0, to: [c.x * .93, M.cane - .02, c.z * .93] });
+      if (!hands.has(i)) hands.set(i, { i, free: true, wound: wound[i] || 0, to: [c.x * .6, 1.75, c.z * .6] });
     }
     for (const key of ropes.keys()) if (!hands.has(key)) ropes.delete(key);
     // The open wind over the bowl, never quite still, stronger up the pole.
@@ -197,27 +198,30 @@ export function createMaypole(model, tint) {
         }
         let rope = ropes.get(key);
         if (!rope) { const at = line(from, to); ropes.set(key, rope = { at, was: at.map(p => [...p]), held: false, loose: -1e9 }); }
-        if (rope.held && free) rope.loose = now; // let go: undone, until it blows back to its cane
+        if (rope.held && free) rope.loose = now; // let go: it streams out, until it hangs again
         rope.held = !free;
-        const age = now - rope.loose, home = !free ? 1 : age < LOOSE ? 0 : Math.min(1, (age - LOOSE) / 2500);
+        const age = now - rope.loose, calm = !free ? 0 : age < LOOSE ? 0 : Math.min(1, (age - LOOSE) / 2500);
         if (still) rope.at = line(from, to);
         else for (let steps = 0; steps < 2; steps++) {
+          // Hanging, it stands a little out from the pole and leans with a breeze that comes and goes.
+          const c = caneAt(i), lean = Math.min(1.9, speed * .32) * (.7 + .5 * Math.sin(t * .8 + i * 1.9));
           const h = dt / 2, link = (M.length - woundDown(wound)) / LINKS;
           for (let k = 1; k <= LINKS; k++) {
-            const p = rope.at[k], w = rope.was[k], air = wind[p[1] < 4.5 ? 0 : p[1] < 8 ? 1 : 2], free = 1 - .985 * home;
+            const p = rope.at[k], w = rope.was[k], air = wind[p[1] < 4.5 ? 0 : p[1] < 8 ? 1 : 2];
             // A loose ribbon rides the wind, with a flutter that runs down it and grows toward the end.
             const f = Math.sin(t * 7 - k * .9 + i * 2.1) * (2 + k * .55), up = Math.sin(t * 5.3 - k * .7 + i) * (1.5 + k * .3);
             const pull = [air.x * 3.6 - air.z * .32 * f, up - 8.5 + 1.1 * Math.hypot(air.x, air.z), air.z * 3.6 + air.x * .32 * f];
+            const rest = [c.x * .6 + blow.x * lean - blow.z * .22 * f, -8.5 + .3 * up, c.z * .6 + blow.z * lean + blow.x * .22 * f];
             for (let j = 0; j < 3; j++) {
               const v = (p[j] - w[j]) * (1 - 1.6 * h);
               w[j] = p[j];
-              p[j] += clamp(v, -.4, .4) + pull[j] * (free + .1 * home) * h * h;
+              p[j] += clamp(v, -.4, .4) + (free ? pull[j] + (rest[j] - pull[j]) * calm : pull[j] * .115) * h * h;
             }
           }
           for (let pass = 0; pass < 10; pass++) {
             for (let j = 0; j < 3; j++) {
               rope.at[0][j] = from[j];
-              if (home) rope.at[LINKS][j] += (to[j] - rope.at[LINKS][j]) * (home === 1 ? 1 : .02 + .1 * home);
+              if (!free) rope.at[LINKS][j] = to[j];
             }
             for (let k = 1; k <= LINKS; k++) {
               const a = rope.at[k - 1], b = rope.at[k], d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1;
@@ -227,7 +231,7 @@ export function createMaypole(model, tint) {
             }
           }
           for (const p of rope.at) if (p[1] < .12) p[1] = .12;
-          if (home === 1) rope.at[LINKS] = [...to];
+          if (!free) rope.at[LINKS] = [...to];
         }
         // The strip, turning over slowly down its length.
         const edge = k => {

@@ -185,6 +185,17 @@ test('a ribbon is caught with a jump, lifts a runner, stays its length and lets 
   assert.equal(m.seats[a].player.health, health);
 });
 
+test('a ribbon hangs free, so one is caught anywhere under them and none out on the court', () => {
+  for (let k = 0; k < 16; k++) {
+    const a = k * Math.PI / 8 + .01, m = bowl(), s = seated(m, Math.sin(a) * 2.6, Math.cos(a) * 2.6, 90);
+    run(m, s, 1, { buttons: 1, jumpPressed: true });
+    assert.equal(m.seats[s].player.ribbon?.i, Math.round(a / (Math.PI / 4)) % 8);
+  }
+  const m = bowl(), s = seated(m, 0, 4.2, 90);
+  run(m, s, 1, { buttons: 1, jumpPressed: true });
+  assert.equal(m.seats[s].player.ribbon, undefined);
+});
+
 test('the maypole is climbed to a handstand, flipped off both ways, and lands on its feet unhurt', () => {
   for (const fwd of [0, -1]) {
     const m = bowl(), a = seated(m, 0, .8, 180), health = m.seats[a].player.health;
@@ -241,4 +252,30 @@ test('a throw leaves from over the shoulder when the arm gets there, and goes th
     for (let t = 0; t < 2; t += .002) { const q = snowAt(b, t), a = pitch * Math.PI / 180; near = Math.min(near, Math.hypot(q.x, (q.y - 1.7) * Math.cos(a) - q.z * Math.sin(a))+(q.z<3?9:0)); }
     assert.ok(near < .05, `by ${near} at ${pull} ${pitch}`);
   }
+});
+
+test('beside Raxcat a press strokes her and makes no ball, and a ball that meets her is a hit on her', () => {
+  const m = bowl(), a = seated(m, 0, 5, 0);
+  run(m, a, 2, {});
+  assert.ok(m.cat);
+  const still = () => Object.assign(m.cat, { a: 0, r: 6, h: 0, arc: 0, pounce: null, mood: 1, pose: 1, until: 9999, energy: .2, patience: 1 });
+  still();
+  run(m, a, 2, { snow: true });
+  assert.equal(m.seats[a].snowball, undefined);
+  assert.ok(m.events.some(e => e.type === 'pet' && e.took === 'purr'));
+  still(); m.cat.r = 9;
+  run(m, a, 1, {}); run(m, a, 2, { snow: true });
+  assert.ok(m.seats[a].snowball, 'out of her reach it is a snowball');
+  still(); m.cat.r = 9; m.events = [];
+  m.snowFight.balls.push({ id: 991, owner: a, born: m.tick, x: 0, y: .6, z: 7, vx: 0, vy: 0, vz: 20 });
+  run(m, a, 12, {});
+  assert.ok(m.events.some(e => e.type === 'snowsplat' && e.cat) && m.events.some(e => e.type === 'cat' && e.say === 'meow'), JSON.stringify(m.events));
+  assert.equal(m.snapshot().snow.scores[a], 0);
+  // Thrown from the hand with her under the crosshair, it goes to her.
+  run(m, a, 60, {}); assert.equal(m.seats[a].snowball?.phase, 2);
+  Object.assign(m.seats[a].player, { x: 0, z: 4, vx: 0, vz: 0 });
+  const aim = { pitch: -Math.atan2(m.seats[a].player.y - .26, 5) * 180 / Math.PI };
+  m.events = [];
+  for (let k = 0; k < 90; k++) { still(); m.cat.r = 9; run(m, a, 1, { ...aim, ...(k < 30 && { snow: true }) }); }
+  assert.ok(m.events.some(e => e.type === 'snowsplat' && e.cat), JSON.stringify(m.events));
 });

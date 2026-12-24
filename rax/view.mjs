@@ -179,7 +179,7 @@ import { movementHints, touchTricks, trickHints, trickResult, trickEndLines, tra
 import { bounceCount, flipsDone, TRICK_GAMES } from './trick-calls.mjs';
 import { bounceCounter } from './trampoline-combo.mjs';
 import { fallDepth } from './sfx.mjs';
-import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, obbyHint, flowerHint, headsHint, doorHint, saberHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows, scrollbackLayout } from './hud.mjs';
+import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, catHint, snowHint, obbyHint, flowerHint, headsHint, doorHint, saberHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows, scrollbackLayout } from './hud.mjs';
 import * as initialStrips from './hud-strips.mjs';
 let { ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, connectionStrip, fitTopRight, askRows, colourRow, legendSpanRows } = initialStrips;
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
@@ -4835,7 +4835,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       sprayCan, spraying, heldChalk, showCardKeys, zoomClicked, rangeView, wristRange, clockInk, markers, markerObstacles, nameBounds, drawObjectLabels,
       speechAnchor, speechPlaced, encounterPanels, lockedHead, lockedBracket, bracketInk, cornerHint, offerAt, buildLines, promptRows, promptRight, typing, sayTop,
       skyPhase, skyStep, skyToday, today, flareVolumes, plateBase, ringTarget, sunNow, lamp, shade, eye, aim, shotTarget, flightDirection, slideBank, serveOffer, obbyOffer,
-      flowerOffer, headsOffer, doorOffer, duelOffer, paintOffer, screenOffer, through, frameDt, previousOut, venting, lens, deviceCam, lensOver, onRim, gripShot, overboard, ownRaise,
+      flowerOffer, headsOffer, doorOffer, duelOffer, paintOffer, screenOffer, snowOffer, through, frameDt, previousOut, venting, lens, deviceCam, lensOver, onRim, gripShot, overboard, ownRaise,
       pulse, ground, groundEnemies, contacts, wristK, crossing, rawSink, returning, pull, sunk, saveSea, seaMix, flipping, eyeFlip, rigView, curvature, hungNear, zoom, inPlay,
       tracking, f, right, up, practice, padInk, soccer, raxball, flowerLight, towerMat, combatRoof, hatchesOpen, launcherBay, loanSite, loanKind, loanAge,
       availableBay, offerAge, bursts, courtLight, rocketOpen, paintedBowl, paintDrop, glowLight, raisedDecks, worldWaves, qualityLevel, pictureLevel, lights, volumes, worldScale,
@@ -5242,7 +5242,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       aim = { x: 0, y: 0, z: 0 };
     shotTarget = null, flightDirection = null, slideBank = 0;
     objectHintSpans = null;
-    serveOffer = null, obbyOffer = null, flowerOffer = null, headsOffer = null, doorOffer = null, duelOffer = null, paintOffer = null, screenOffer = null;
+    serveOffer = null, obbyOffer = null, flowerOffer = null, headsOffer = null, doorOffer = null, duelOffer = null, paintOffer = null, screenOffer = null, snowOffer = null;
     through = false; // The third-person camera, looking through what hides you.
     // 🎥 The camera is eased by the frame's own time, the one the body it follows was put at (2026-12-06, @jeffrey: "in the free 3rd person / non aiming camera can we make sure the movement is always smooth / no skips … when i run toward myself i see it stutter at times"). It went by the clock at the moment the drawing began, which is later than the frame by however long the step took, a different amount each frame: the body moved a steady sixth of a metre a frame at a run and the camera anything from a twelfth to a quarter, so the body swelled and shrank as it came.
     const camNow = frameAt ?? now;
@@ -8119,7 +8119,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     if (cat) {
-      const at = catShown(cat, worldTime, eye), far = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z), low = at.y - RAXCAT_LIFT * CAT_SIZE;
+      const at = catShown(cat, worldTime, eye), far = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
+      let low = at.y - RAXCAT_LIFT * CAT_SIZE;
+      if (focusedBowl === 'holiday') low += holiday.paws(at, at.state.speed, now, !!reducedMotion?.matches);
       const how = backend === 'canvas2d' ? null : { time: worldTime, flow: [0, 0, -Math.min(.7, .11 * at.state.speed)], shiver: cat.mood === MOOD.purr ? 1 : 0, coat: textures.picture(catCoatKey) };
       for (const { shape, fur } of catBody(cat.pose)) {
         const frame = sourceFrame(shape, worldTime, true, undefined, at.state);
@@ -9977,6 +9979,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (held.context?.saber || held.context?.rocketFight)
           duelOffer = saberHint(device,held.context.saber || held.context.rocketFight,!!held.context.rocketFight);
         if (held.context?.soccer) serveOffer = serveHint(device);
+        // 🐈❄️ Raxcat and a snowball are asked for as any other object is.
+        if (held.context?.cat) snowOffer = catHint(device);
+        else if (held.context?.snow && !maypoleHint(me,device)) snowOffer = snowHint(device,held.context.snow);
         if (held.context?.obby) obbyOffer = obbyHint(device,held.context.obby,held.context.obby);
         if (held.context?.flyingHeads) headsOffer = headsHint(device);
         if (held.context?.door) doorOffer = doorHint(device, held.context.door);
@@ -9998,7 +10003,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             key+(pad==='no' ? ' No' : ' Paint');
         }
       }
-      const stoneOffer = duelOffer || serveOffer || obbyOffer || flowerOffer || headsOffer || doorOffer || paintOffer || screenOffer;
+      const stoneOffer = duelOffer || serveOffer || obbyOffer || flowerOffer || headsOffer || doorOffer || paintOffer || screenOffer || snowOffer;
       crossRows = race?.mine ? null : stoneOffer ? modeLines(stoneOffer, false)
         : sayHere && targetHint && !footHint ? modeLines(targetHint, moded) : null;
       if (sayHere && (droneRows.length || footHint)) introRows = [...(introRows || []), ...droneRows, ...(footHint ? modeLines(footHint, true) : [])];
@@ -10011,12 +10016,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!atBar && !barShot && focusedBowl && race && !race.mine && !race.near && !me.pole && !me.skyEntry &&
             !me.seaTicks && input!=='touch' && seatedAt!=null && now-seatedAt<16000)
           hints.push((input==='pad' ? '[Y]' : '{Y}')+' build');
-        // ❄️ Until this body has landed one, how a snowball is thrown.
-        if (snowFight && !snowFight.scores[seat] && input !== 'touch') {
-          const phase = snowFight.hands?.[seat]?.[0], key = input === 'pad' ? '[RT]' : '{f}';
-          if (phase === HAND.hold) hints.push('hold ' + key + ' draw back, let go to throw');
-          else if (!phase && onSnow(me)) hints.push(key + ' make a snowball');
-        }
         if (input === 'keys' && !puppetKey && matSpeaker?.near(me))
           hints.push('{k} ' + (matSpeaker.enabled ? 'mute' : 'unmute') + ' tramp announcer');
         for (const line of hints) rows.push(colourRow(hintSpans(line, THEME.text)));

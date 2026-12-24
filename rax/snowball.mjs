@@ -66,6 +66,8 @@ export class SnowFight {
     s.snowDown = down;
     if (!canThrow(p)) return;
     if (!h) {
+      // (Beside Raxcat an empty hand is hers: one press never both strokes her and makes a ball.)
+      if (fresh && match.strokeCat?.(p)) return;
       if (fresh && onSnow(p)) {
         s.snowball = { phase: HAND.pack, at: match.tick };
         match.emit('snowpack', { seat: p.seat, at: { x: mm(p.x), y: mm(p.y - 1), z: mm(p.z) } });
@@ -79,7 +81,7 @@ export class SnowFight {
     const { pull } = s.snowball, p = s.player;
     delete s.snowball;
     const { origin, dir } = actionRay(p), met = match.projectileContact(origin, dir, SNOW.far, match.tick / HZ, p.seat);
-    const seen = met.surface && met.surface.t < met.at ? met.surface.t : met.at;
+    const seen = Math.min(met.at, met.surface?.t ?? Infinity, match.catHere && match.cat ? match.cat.ray(origin, dir, SNOW.far) : Infinity);
     this.balls.push({ id: ++match.eventId, owner: p.seat, born: match.tick, ...snowLaunch(p, pull, match.slab, seen) });
     if (this.balls.length > SNOW.most) this.balls.shift();
     match.emit('snowtoss', { seat: p.seat, pull });
@@ -113,11 +115,20 @@ export class SnowFight {
       const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, travel = Math.hypot(dx, dy, dz);
       const dir = { x: dx / travel, y: dy / travel, z: dz / travel };
       const met = match.projectileContact(from, dir, travel, match.tick / HZ, b.owner);
+      const cat = match.catHere && match.cat ? match.cat.ray(from, dir, travel) : Infinity;
+      if (cat < Math.min(met.at, met.surface?.t ?? Infinity)) { // 🐈
+        const at = { x: mm(from.x + dir.x * cat), y: mm(from.y + dir.y * cat), z: mm(from.z + dir.z * cat) };
+        match.emit('snowsplat', { attacker: b.owner, ball: b.id, at, cat: true });
+        match.emit('cat', { say: match.cat.struck(dir), at });
+        return false;
+      }
       const wall = met.surface && met.surface.t < met.at - .01;
       if (!wall && met.body) { this.#land(match, b, met.body, from, dir, met.at); return false; }
       if (met.surface || met.watcher || met.wing) {
         const t = Math.max(0, (met.surface ? met.surface.t : met.at) - .02);
-        match.emit('snowsplat', { attacker: b.owner, ball: b.id, at: { x: mm(from.x + dir.x * t), y: mm(from.y + dir.y * t), z: mm(from.z + dir.z * t) } });
+        const at = { x: mm(from.x + dir.x * t), y: mm(from.y + dir.y * t), z: mm(from.z + dir.z * t) };
+        match.emit('snowsplat', { attacker: b.owner, ball: b.id, at });
+        if (match.catHere) match.cat?.notice(at);
         return false;
       }
       return age < SNOW.life && to.y > -30;

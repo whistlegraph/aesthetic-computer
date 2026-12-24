@@ -120,9 +120,10 @@ layout(location = 1) out vec4 outScreen;
 // ✨ Metal (lens-host.mjs metallic, line for line: the why is there). 2026-11-29.
 // ☀️ A face lit by the sun and the sky as a real one is (lens-host.mjs, sunlit: line for line).
 vec3 filmic(vec3 x) { return clamp(x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14), 0., 1.); }
-vec4 sunlit(vec3 c, vec3 place, vec3 dx, vec3 dy, bool soft) {
+vec4 sunlit(vec3 c, vec3 place, vec3 dx, vec3 dy, vec3 curve, bool soft) {
   vec3 n = normalize(cross(dx, dy) + vec3(0., 0., 1e-12));
   if (dot(n, place) > 0.) n = -n;
+  n = normalize(mix(n, curve, smoothstep(.91, .97, dot(n, curve))));
   vec3 v = -normalize(place), l = normalize(lamp);
   vec3 matter = pow(clamp(c, 0., 1.), vec3(2.2));
   float power = sky.a, high = clamp(dot(l, up), 0., 1.);
@@ -193,6 +194,7 @@ void main() {
   if (seaBend > 0.) wireWidth = fwidth(vEdge);
   // A shallow lit lip on broad facets. Subpixel triangles keep their material.
   float bevel = 0.;
+  vec3 curve = vec3(0.);
   if (asleep) {
     vec3 dx = dFdx(vEdge);
     vec3 dy = -dFdy(vEdge);
@@ -313,7 +315,9 @@ void main() {
       float hu = textureLod(pictures,vec3(fract(uv+vec2(1./256.,0.))*scales[at],float(at)),0.).a-texel.a;
       float hv = textureLod(pictures,vec3(fract(uv+vec2(0.,1./256.))*scales[at],float(at)),0.).a-texel.a;
       vec2 relief = vec2(hu,hv)*6.4*(1.-smoothstep(.008,.035,max(length(uvDX),length(uvDY))));
-      c *= flagstoneLight(stoneDX,stoneDY,eyePoint,vec2(dot(relief,uvDX),dot(relief,uvDY)),up,lamp,sky.a,sky.rgb);
+      vec2 mapped = flagstoneGround(uv);
+      curve = marbleNormal(mapped*groundScale(length(mapped))/15., vec3(0.), up, east);
+      c *= flagstoneLight(stoneDX,stoneDY,eyePoint,vec2(dot(relief,uvDX),dot(relief,uvDY)),curve,up,lamp,sky.a,sky.rgb);
       bevel = 0.;
     }
     if (!daylight && at == roof && sky.a > 0.) {
@@ -434,7 +438,7 @@ void main() {
     if (flower) outScreen.r = flowerShade * .45;
     else {
       float worn = floor(vTex.w + .5);
-      vec4 s = sunlit(outColor.rgb, eyePoint, stoneDX, stoneDY, vTex.w < -1.5 || (textured && (worn == soft.x || worn == soft.y || worn == soft.z)));
+      vec4 s = sunlit(outColor.rgb, eyePoint, stoneDX, stoneDY, curve, vTex.w < -1.5 || (textured && (worn == soft.x || worn == soft.y || worn == soft.z)));
       outColor.rgb = s.rgb; outScreen.r = s.a * .45;
     }
   }

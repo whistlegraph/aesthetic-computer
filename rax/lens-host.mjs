@@ -94,9 +94,11 @@ ${eyeVertexWGSL}
 // face's brightness is the sky's and the ground's alone: what is left of it in a shadow (the lens: shadeAt).
 fn filmic(x: vec3f) -> vec3f { return clamp(x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14), vec3f(0.), vec3f(1.)); }
 // (🧵 A soft face, cloth, flesh, bone or a smooth object, is shaded round by the page, corner by corner (view.mjs fleshShade), and its triangles' own flat faces would show through that as facets and a plastic gleam (2026-12-19, @jeffrey: "the characters look too plasticy / there is no more smooth shading on them"): it takes the sun and the sky evenly, matte, and keeps the page's roundness.)
-fn sunlit(c: vec3f, place: vec3f, dx: vec3f, dy: vec3f, soft: bool) -> vec4f {
+// (curve: the bowl's own bend at a stone of its bank, or nothing: platform-material.mjs flagstoneLightShader.)
+fn sunlit(c: vec3f, place: vec3f, dx: vec3f, dy: vec3f, curve: vec3f, soft: bool) -> vec4f {
   var n = normalize(cross(dx, dy) + vec3f(0., 0., 1e-12));
   if (dot(n, place) > 0.) { n = -n; }
+  n = normalize(mix(n, curve, smoothstep(.91, .97, dot(n, curve))));
   let v = -normalize(place);
   let l = normalize(layer.lamp);
   let matter = pow(clamp(c, vec3f(0.), vec3f(1.)), vec3f(2.2));
@@ -216,6 +218,7 @@ ${stoneShader(true)}
   let uvDX = dpdx(in.tex.xy/invZ); let uvDY = dpdy(in.tex.xy/invZ);
   // A shallow lit lip on broad facets. Subpixel triangles keep their material.
   var bevel = 0.;
+  var curve = vec3f(0.);
   if (layer.asleep > .5) {
     let dx = dpdx(in.edge);
     let dy = dpdy(in.edge);
@@ -333,7 +336,9 @@ ${stoneShader(true)}
       let hu = textureSampleLevel(pictures,pixel,fract(uv+vec2f(1./256.,0.))*s,at,0.).a-tex.a;
       let hv = textureSampleLevel(pictures,pixel,fract(uv+vec2f(0.,1./256.))*s,at,0.).a-tex.a;
       let relief = vec2f(hu,hv)*6.4*(1.-smoothstep(.008,.035,max(length(uvDX),length(uvDY))));
-      c *= flagstoneLight(stoneDX,stoneDY,eyePoint,vec2f(dot(relief,uvDX),dot(relief,uvDY)),layer.up,layer.lamp,layer.sky.a,layer.sky.rgb);
+      let mapped = flagstoneGround(uv);
+      curve = marbleNormal(mapped*groundScale(length(mapped))/15., vec3f(0.), layer.up, layer.east.xyz);
+      c *= flagstoneLight(stoneDX,stoneDY,eyePoint,vec2f(dot(relief,uvDX),dot(relief,uvDY)),curve,layer.up,layer.lamp,layer.sky.a,layer.sky.rgb);
       bevel = 0.;
     }
     if (layer.daylight < .5 && at == i32(layer.roof) && layer.sky.a > 0.) {
@@ -469,7 +474,7 @@ ${stoneShader(true)}
     if (flower) { out.screen.r = flowerShade * .45; }
     else {
       let worn = floor(in.tex.w + .5);
-      let s = sunlit(out.color.rgb, eyePoint, stoneDX, stoneDY, in.tex.w < -1.5 || (textured && (worn == layer.soft.x || worn == layer.soft.y || worn == layer.soft.z)));
+      let s = sunlit(out.color.rgb, eyePoint, stoneDX, stoneDY, curve, in.tex.w < -1.5 || (textured && (worn == layer.soft.x || worn == layer.soft.y || worn == layer.soft.z)));
       out.color = vec4f(s.rgb, out.color.a); out.screen.r = s.a * .45;
     }
   }

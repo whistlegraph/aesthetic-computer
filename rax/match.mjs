@@ -1642,8 +1642,7 @@ export class Match {
     }
     // 🐈 An empty hand near Raxcat strokes her. Whether she lets it is up to her (raxcat.mjs pet).
     if (c.use && !c.repeatUse && !c.drop && !it && !p.bell && !s.grab && this.cat && this.catHere) {
-      const took = this.cat.pet(p);
-      if (took) return void this.emit('pet', { seat: p.seat, took, at: catAt(this.cat) });
+      if (this.strokeCat(p)) return;
     }
     if (!this.competitive && this.stageScheme && c.use && !c.repeatUse && !c.drop && !p.bike) {
       const {origin, dir:f} = actionRay(p);
@@ -3167,6 +3166,12 @@ export class Match {
   }
 
   // 🙀 Something at `at` that could frighten the cat: she decides (raxcat.mjs scare), and if she bolts everyone hears her.
+  // 🐈 A hand on her, if one can reach: what she made of it, or nothing.
+  strokeCat(p) {
+    const took = this.cat && this.catHere && this.cat.pet(p);
+    if (took) this.emit('pet', { seat: p.seat, took, at: catAt(this.cat) });
+    return took || null;
+  }
   scareCat(at, kind) {
     const said = this.cat && this.catHere && this.cat.scare(at, kind);
     if (said) this.emit('cat', { say: said, at: catAt(this.cat) });
@@ -3562,7 +3567,7 @@ export class Match {
     }
     // 🐈 Raxcat is on the walkway for as long as the walkway is there (raxcat.mjs). She is kept while it is away, and is found where she was.
     if (this.catHere) {
-      (this.cat ??= new Raxcat(this.random)).step(this.seats,course);
+      (this.cat ??= new Raxcat(this.random)).step(this.seats,course,!!this.snowFight);
       const said = this.cat.voice();
       if (said) this.emit('cat', { say: said, at: catAt(this.cat) });
     }

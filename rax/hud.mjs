@@ -373,6 +373,16 @@ export function headsHint(input) {
   return stoneControl(input) + ' to start Flying Heads';
 }
 
+// (On glass both have a button of their own: touch.mjs playButtons.)
+export function catHint(input) {
+  return input === 'touch' ? null : stoneControl(input) + ' to pet Raxcat';
+}
+
+export function snowHint(input, action) {
+  if (input === 'touch') return null;
+  return action === 'throw' ? (input === 'pad' ? 'Hold [RT]' : 'Hold click or {F}') + ', let go to throw' : stoneControl(input) + ' to make a snowball';
+}
+
 export function doorHint(input,door) {
   if (!door?.label) return null;
   if (door.action==='handle') return 'Get a handle for '+door.label;
@@ -485,7 +495,7 @@ function controlAction(key, c) {
     case 'RS': if (c.cameraStick) return c.third ? 'zoom / orbit' : c.gun ? 'zoom / aim' : 'camera zoom';
       return c.docked || c.locked ? 'cursor' : 'look';
     case 'up': case 'down': return c.docked || c.locked ? 'cursor' : 'look';
-    case 'RT': return c.docked || c.panel ? 'push' : c.drone ? 'boost' : c.spray ? 'spray' : c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.noodle ? 'bop' : c.item ? 'use' : c.fists ? (c.stage ? 'grab / punch' : 'punch') : c.stage ? 'grab' : null;
+    case 'RT': return c.docked || c.panel ? 'push' : c.drone ? 'boost' : c.spray ? 'spray' : c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.noodle ? 'bop' : c.item ? 'use' : c.cat ? 'pet' : c.snowball ? 'snowball' : c.fists ? (c.stage ? 'grab / punch' : 'punch') : c.stage ? 'grab' : null;
     case 'LT': return 'zoom';
     case 'z': return 'zoom';
     case 'RB': return c.docked ? 'leave screen' : !c.drone && c.screen ? 'enter screen' : c.gun ? 'hunt' : 'watch'; // (the lock is a watch with empty hands and a hunt over a gun, 2026-12-12)
@@ -513,7 +523,7 @@ function controlAction(key, c) {
     case 'e': case 'f':
       if (c.drone && key === 'e') return 'boost';
       return c.docked ? 'leave screen' : c.screen ? 'enter screen' : c.drone ? 'full screen' :
-        c.spray ? 'spray' : c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.noodle ? 'bop' : c.item ? 'use' : c.stage ? 'grab' : null;
+        c.spray ? 'spray' : c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.noodle ? 'bop' : c.item ? 'use' : c.cat ? 'pet' : c.snowball ? 'snowball' : c.stage ? 'grab' : null;
     case 'enter': return c.panel ? 'push' : null;
     case '[': case ']': return c.locked || c.docked ? 'switch target' : null;
     case 'esc': return c.docked ? 'leave screen' : exitTarget;

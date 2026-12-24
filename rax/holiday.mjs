@@ -313,6 +313,7 @@ export class Holiday {
         const p = players[self], { right = [1, 0, 0] } = this.axes || {}, side = ((e.at.x - p.x) * right[0] + (e.at.z - p.z) * right[2]) / .25;
         this.glass.hit(Math.max(-1, Math.min(1, side)), e.at.y > p.y - .2 ? 1 : .45, now);
       }
+      if (e.cat) { this.card?.free('b' + e.ball); if (!still) this.kick(e.at.x, e.at.y - .1, e.at.z, 24, 2, [0, 0], now, .16); continue; }
       const v = b ? [b.vx, b.vy - SNOW.gravity * (e.tick - b.born) / HZ, b.vz] : [0, -8, 0], fast = Math.hypot(...v) || 1, dir = v.map(n => n / fast);
       const s = this.card && (this.card.rename('b' + e.ball, key) || this.card.slot(key, now, 'ball'));
       const p = e.seat === undefined ? null : players[e.seat], hold = { key, s, born: now, seat: p ? e.seat : null, life: p ? BODY : STONE, strike: null, box: { pull: [0, -9.8, 0] } };
@@ -413,6 +414,17 @@ export class Holiday {
     }
     was.x = p.x; was.z = p.z;
     return on;
+  }
+  // 🐈 Raxcat in the snow: the track she leaves, the powder she throws, and how high on it she stands.
+  paws(at, speed, now, still) {
+    const ground = snowGround(at.x, at.z, true), up = ground === null ? 9 : at.y - ground, deep = this.depthAt(at.x, at.z), was = this.trail ??= { x: at.x, z: at.z, up: 0 };
+    if (up < .16 && deep > .012) {
+      const gone = Math.hypot(at.x - was.x, at.z - was.z), landed = was.up > .3;
+      if (landed) { this.bed?.dig(at.x, at.z, .2, .6, .5); if (!still) this.kick(at.x, ground, at.z, 26, 2.2, [0, 0], now, .22); }
+      else if (gone > .2) { this.bed?.dig(at.x, at.z, .06, .7, .35); if (!still && speed > 2) this.kick(at.x, ground, at.z, 5, 1.3, [0, 0], now, .1); }
+      if (landed || gone > .2) { was.x = at.x; was.z = at.z; was.up = 0; }
+    } else was.up = Math.max(was.up, up);
+    return .6 * deep * Math.max(0, 1 - up);
   }
   depthAt(x, z) { return this.bed?.rows ? this.bed.depth(x, z) : snowGround(x, z) === null ? 0 : .06; }
   // Powder thrown up from a place: grains that fall, and a little cloud of it that hangs.
