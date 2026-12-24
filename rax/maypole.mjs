@@ -1,8 +1,7 @@
 // 🎀 The holiday mast is a maypole (2026-12-24, @jeffrey: "can the pole be a
 // may pole / ribbons so people can grab a ribbon and swing it around"). Eight
 // ribbons hang loose from the crown and stir in the air ("can the ribbons be
-// free floating and not connected to candy canes?"); the canes only stand
-// round them. A jump under them takes the nearest: run and it lifts the runner
+// free floating and not connected to candy canes?"). A jump under them takes the nearest: run and it lifts the runner
 // off their feet, and round they go. Let go and it streams out in the wind
 // until it hangs again. Going round winds the ribbon on to the pole, and it
 // stays wound until someone goes back round the other way to undo it. The swing runs in the same command stream as the
@@ -15,7 +14,7 @@ import { heading } from './air.mjs';
 const TAU = 2 * Math.PI;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 export const MAYPOLE = Object.freeze({
-  count: 8, crown: 11.6, length: 9.9, stake: 2.4, cane: 1.95, // (m: where the ribbons start, how long they are, how far out a cane stands and how tall)
+  count: 8, crown: 11.6, length: 9.9, ring: 2.4, // (m: where the ribbons start, how long they are, how far out from the pole they are taken)
   reach: 1.15, hand: .34, gravity: 20, run: 10, pump: 9, top: 13, cooldown: 24,
   wrap: 1.45, tight: 4 * TAU, // (m of ribbon a turn round the pole takes up, coming as far down it; the most it winds)
 });
@@ -23,14 +22,14 @@ export const MAYPOLE = Object.freeze({
 // shorter, so its end still comes to the same height.
 export const woundDown = wound => Math.abs(wound || 0) / TAU * M.wrap;
 const M = MAYPOLE;
-export const caneAt = i => ({ x: Math.sin(i * TAU / M.count) * M.stake, z: Math.cos(i * TAU / M.count) * M.stake });
+const ringAt = i => ({ x: Math.sin(i * TAU / M.count) * M.ring, z: Math.cos(i * TAU / M.count) * M.ring });
 
 const able = p => !!p?.alive && p.remote == null && !p.frozen && !p.bike && !p.boat && !p.monowheel && !p.balloon && !p.pole && !p.highBar &&
   !p.seaTicks && !p.skyEntry && !p.prone && !p.layout && !p.limp && !p.obbyGrip && !p.bell && !p.rag;
 // The ribbon within reach of a free hand, or -1.
 export function ribbonNear(p) {
   if (!able(p) || p.ribbon || p.ribbonCooldown || p.y > 3.6) return -1;
-  if (Math.abs(Math.hypot(p.x, p.z) - M.stake) > M.reach) return -1;
+  if (Math.abs(Math.hypot(p.x, p.z) - M.ring) > M.reach) return -1;
   return (Math.round(Math.atan2(p.x, p.z) / TAU * M.count) + M.count) % M.count;
 }
 
@@ -149,17 +148,6 @@ export function createMaypole(model, tint) {
       tri(at(k, .42, 12.01), at(k + 1, .42, 12.01), [0, 12.01, 0], 0xffe9a0);
     }
   });
-  const cane = model(({ quad }) => {
-    // Straight up, then a hook over toward the pole (-z).
-    const path = [];
-    for (let k = 0; k <= 9; k++) path.push([0, k / 9 * (M.cane - .2), 0]);
-    for (let k = 1; k <= 7; k++) { const a = k / 7 * Math.PI * .95; path.push([0, M.cane - .2 + .2 * Math.sin(a), -.2 + .2 * Math.cos(a)]); }
-    for (let k = 1; k < path.length; k++) for (let j = 0; j < 6; j++) {
-      const p = path[k - 1], q = path[k], ink = (k + (j >> 1)) % 3 ? 0xfbf6f0 : 0xe02634;
-      const rim = (o, i) => [o[0] + .055 * Math.cos(i * TAU / 6), o[1], o[2] + .055 * Math.sin(i * TAU / 6)];
-      quad(rim(p, j), rim(p, j + 1), rim(q, j + 1), rim(q, j), tint(ink, j % 2 ? 1 : .86));
-    }
-  });
   const ropes = new Map(); // ribbon index, or 'x' + seat for a second hand on one → { at, was, held, loose }
   let last = 0;
   const round = RAXBOWLPOLE.radius + .03;
@@ -178,8 +166,7 @@ export function createMaypole(model, tint) {
       hands.set(hands.has(i) ? 'x' + s : i, { i, to: [p.x, p.y + M.hand, p.z], wound: p.ribbon.wound || 0 });
     }
     for (let i = 0; i < M.count; i++) {
-      const c = caneAt(i);
-      draw(cane, c.x, 0, c.z, i * TAU / M.count);
+      const c = ringAt(i);
       if (!hands.has(i)) hands.set(i, { i, free: true, wound: wound[i] || 0, to: [c.x * .6, 1.75, c.z * .6] });
     }
     for (const key of ropes.keys()) if (!hands.has(key)) ropes.delete(key);
@@ -204,7 +191,7 @@ export function createMaypole(model, tint) {
         if (still) rope.at = line(from, to);
         else for (let steps = 0; steps < 2; steps++) {
           // Hanging, it stands a little out from the pole and leans with a breeze that comes and goes.
-          const c = caneAt(i), lean = Math.min(1.9, speed * .32) * (.7 + .5 * Math.sin(t * .8 + i * 1.9));
+          const c = ringAt(i), lean = Math.min(1.9, speed * .32) * (.7 + .5 * Math.sin(t * .8 + i * 1.9));
           const h = dt / 2, link = (M.length - woundDown(wound)) / LINKS;
           for (let k = 1; k <= LINKS; k++) {
             const p = rope.at[k], w = rope.was[k], air = wind[p[1] < 4.5 ? 0 : p[1] < 8 ? 1 : 2];
