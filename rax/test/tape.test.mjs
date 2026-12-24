@@ -129,3 +129,61 @@ test('a server\'s bowl, taped from its birth and played over sockets, is the sha
     await app.close();
   }
 });
+
+// 👥 The whole way: a server whose keeper names a box, the tape over a socket to the box, the box's report.
+test('a shadow box named by the keeper is sent the bowl from its next birth, and takes it up again after a dropped socket', async () => {
+  const { createShadowBox } = await import('../shadow-box.mjs');
+  const box = createShadowBox();
+  box.server.listen(0, '127.0.0.1'); await once(box.server, 'listening');
+  const boxAt = `127.0.0.1:${box.server.address().port}`;
+  const app = createRaxServer({ guests: true, oneRoom: true, listHandles: async () => ['jeffrey'], movementRTC: false, stateDir: undefined, verifyIdentity: async (token) => ({ handle: token, sub: `account:${token}` }) });
+  await app.ready; app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
+  const at = `127.0.0.1:${app.server.address().port}`;
+  const keeper = async (query, token = 'jeffrey') => { const r = await fetch(`http://${at}/bowl-shadow${query}`, { headers: { authorization: `Bearer ${token}` } }); return [r.status, await r.json()]; };
+  const sockets = [];
+  const body = async (i) => {
+    const ws = new WebSocket(`ws://${at}/play?room=${STAGE}&protocol=${PROTOCOL}&watch=0`);
+    let seat = -1, seq = 0;
+    sockets.push(ws);
+    ws.on('message', (raw) => {
+      const d = JSON.parse(raw);
+      if (d.type === 'welcome' || d.type === 'role') seat = d.seat;
+      if (d.type !== 'snapshot' || seat < 0 || ws.readyState !== 1) return;
+      seq++;
+      ws.send(JSON.stringify({ type: 'input', in: STAGE, commands: [{ seq, fwd: Math.sin(seq / 40), right: Math.cos(seq / 55), yaw: (seq + i * 120) % 360, pitch: 12, buttons: seq % 90 < 6 ? 1 : 0, fire: seq % 50 === 1 }] }));
+    });
+    await once(ws, 'open');
+  };
+  try {
+    assert.equal((await keeper('?to=ws://x/rax/shadow/tape', 'somebody'))[0], 403);
+    assert.equal((await keeper('?to=ws://x/elsewhere'))[0], 400);
+    const [status, named] = await keeper(`?to=ws://${boxAt}/rax/shadow/tape`);
+    assert.equal(status, 200);
+    assert.equal(named.born, false);
+    assert.equal(named.tape, null);
+    await body(0); await body(1);
+    await delay(2500);
+    // The socket to the box drops; the link takes up where the box says it is.
+    for (const ws of box.server._wss?.clients ?? []) ws.terminate();
+    await delay(3000);
+    const [, going] = await keeper('');
+    assert.equal(going.tape.ended, null);
+    assert.equal(going.link.lost, null);
+    assert.ok(going.link.lines > 200 && going.link.held < 120, JSON.stringify(going.link));
+    const r = box.report();
+    assert.equal(r.born, going.link.born);
+    assert.ok(r.checks >= 3 && r.same === r.checks, JSON.stringify([r.checks, r.same, r.partedAt?.slice(0, 2)]));
+    assert.deepEqual([r.errors, r.strays, r.missed, r.bad], [{}, {}, {}, 0]);
+    assert.ok(going.link.lines - r.have < 60, 'the box is within a second of the bowl');
+    assert.equal((await (await fetch(`http://${boxAt}/rax/shadow`)).json()).born, r.born);
+    // Turned off: the tape ends, and the bowl plays on.
+    const [, off] = await keeper('?to=off');
+    assert.equal(off.to, null);
+    const tick = app.rooms.get(STAGE).match.tick;
+    await delay(400);
+    assert.ok(app.rooms.get(STAGE).match.tick > tick + 10);
+  } finally {
+    for (const ws of sockets) ws.close();
+    await app.close(); await box.close();
+  }
+});

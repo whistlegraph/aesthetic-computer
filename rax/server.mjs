@@ -52,6 +52,7 @@ import { createDispenser, clearPass, DISPENSER_WALL, MAX_BALLS, FLIGHT_TICKS, ca
 import { readFileSync as readBall, existsSync as fileThere } from 'node:fs';
 import { auditBowl } from './bowl-audit.mjs';
 import { recordBowl } from './tape.mjs';
+import { tapeSender } from './tape-link.mjs';
 import { mkdir as mkdirBall, writeFile as writeBall, rename as renameBall } from 'node:fs/promises';
 import { MAX_FOCUS_ZOOM, OBJECT_PROXY_DISTANCE } from './screen-lod.mjs';
 import { objectBoxes, distantBoxes } from './objects.mjs';
@@ -325,6 +326,8 @@ export function createRaxServer({
   keeper = process.env.RAX_KEEPER || 'jeffrey',
   // 📼 Given each line of the bowl's tape, a tick a line (tape.mjs): a function, or { write, …recordBowl's options }. Nothing is taped unless this is given.
   bowlTape = null,
+  // 👥 Where the bowl's tape is sent for a shadow bowl to play (tape-link.mjs, shadow-box.mjs): wss://kc.rax.ac/rax/shadow/tape. Unset, the keeper may still name one (/bowl-shadow).
+  shadowTo = process.env.RAX_SHADOW || '',
   // 🎙️ Where spoken asks' recordings are kept: { put(key, bytes, type), url(key), remove(key) } (ask-audio.mjs). Lith's Spaces when it has the keys.
   askAudio = spacesStore(),
   // 🔒 A floor or pod is arranged by its owner, the roof, plaza and blocks by
@@ -442,6 +445,23 @@ export function createRaxServer({
   // /bowl-audit reads what was seen (rax/bin/bowl-audit.mjs does both). On the box itself, a file does the
   // same: `touch <state>/bowl-audit.on` and bowl-audit.json beside it. It only reads the bowl.
   let bowlAudit = null, auditUntil = 0, auditSeen = null, taping = null;
+  // 👥 The shadow's link. It is named by RAX_SHADOW, or by the keeper while the server runs (kept in
+  // <state>/bowl-shadow.to across restarts). A bowl is taped from its birth or not at all, so a link
+  // named now is used from the next time Origin is born: when it has stood empty, or the server starts.
+  let shadowLink = null;
+  const shadowFile = stateDir ? resolve(stateDir, 'bowl-shadow.to') : null;
+  const nameShadow = (to) => {
+    shadowLink?.close();
+    shadowLink = /^wss?:\/\//.test(to) ? tapeSender(to, { WebSocket, onLost: () => taping?.stop() }) : null;
+  };
+  if (!satellite) { let to = shadowTo; if (!to && shadowFile) try { to = readBall(shadowFile, 'utf8').trim(); } catch {} nameShadow(to); }
+  const bowlBorn = (match) => {
+    if (bowlTape) return (taping = recordBowl(match, typeof bowlTape === 'function' ? { write: bowlTape } : bowlTape)).match;
+    if (!shadowLink) { taping = null; return match; }
+    const link = shadowLink;
+    link.reset(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+    return (taping = recordBowl(match, { write: link.write, most: 250 })).match;
+  };
   const auditTimer = !satellite ? setInterval(() => {
     const on = Date.now() < auditUntil || (!!stateDir && fileThere(resolve(stateDir, 'bowl-audit.on'))), match = rooms.get(STAGE)?.match;
     if (on && match && bowlAudit?.match !== match) {
@@ -1713,6 +1733,25 @@ export function createRaxServer({
       else if (url.searchParams.get('seconds') === '0') auditUntil = 0;
       return say(200, { running: !!bowlAudit, left: Math.max(0, Math.round((auditUntil - Date.now()) / 1000)), seated: rooms.get(STAGE)?.match.seats.filter(Boolean).length ?? 0, seen: auditSeen });
     }
+    // 👥 The keeper's agent names the box a shadow bowl runs on, or reads how the tape to it goes (tape.mjs). The key is as for a cut.
+    //    GET /bowl-shadow               the link, and the tape of the bowl now running
+    //    GET /bowl-shadow?to=wss://…    name the box (from Origin's next birth) · ?to=off  none
+    if (path === '/bowl-shadow' && req.method === 'GET') {
+      const say = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
+      const token = /^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1];
+      const account = !req.headers.origin && token ? await verifyOnce(token).catch(() => null) : null;
+      if (handleOf(account)?.toLowerCase() !== keeper) return say(403, { error: 'Only the keeper names the shadow' });
+      const to = url.searchParams.get('to');
+      if (to !== null) {
+        if (to !== 'off' && !/^wss?:\/\/[a-z0-9.-]+(:\d+)?\/rax\/shadow\/tape$/.test(to)) return say(400, { error: 'to=wss://<box>/rax/shadow/tape, or to=off' });
+        nameShadow(to === 'off' ? '' : to);
+        if (to === 'off') taping?.stop();
+        if (shadowFile) await writeBall(shadowFile, to === 'off' ? '' : to).catch(() => {});
+      }
+      const t = taping?.stats;
+      return say(200, { to: shadowLink?.stats.to ?? null, link: shadowLink?.stats ?? null, seated: rooms.get(STAGE)?.match.seats.filter(Boolean).length ?? 0, born: rooms.has(STAGE),
+        tape: t ? { ticks: t.ticks, records: t.records, bytes: t.bytes, calls: t.calls, writes: t.writes, asks: t.asks, reads: t.reads, msATick: t.ticks ? Math.round((t.ms / t.ticks) * 1000) / 1000 : 0, worstMs: Math.round(t.worstMs * 100) / 100, ended: t.ended, unfed: [...t.unfed], unsaid: [...t.unsaid], asked: [...t.asked] } : null });
+    }
     // ✂️ The keeper's agent cuts a box out of a room while it runs, or puts one back (cuts.mjs, bin/cut.mjs). The keeper's AC token is the key; a page is refused (it could hold its person's token), as on the agent lane.
     if (path === '/cut' && (req.method === 'POST' || req.method === 'GET')) {
       const say = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
@@ -2725,7 +2764,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
     const openRoom = (key) => {
       if (rooms.has(key)) return rooms.get(key);
       if (rooms.size >= 96) return null;
-      rooms.set(key, new Room(send, { guests, connections, equip, born: bowlTape && key === STAGE ? (match) => (taping = recordBowl(match, typeof bowlTape === 'function' ? { write: bowlTape } : bowlTape)).match : undefined }));
+      rooms.set(key, new Room(send, { guests, connections, equip, born: key === STAGE ? bowlBorn : undefined }));
       const opened = rooms.get(key);
       opened.key = key;
       opened.match.handleNeeded = seat => {
@@ -5469,6 +5508,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       clearInterval(fadeTimer);
       clearInterval(auditTimer);
       bowlAudit?.audit.stop();
+      shadowLink?.close();
       for (const remove of detach) remove();
       // Capture every body before closing sockets can transfer a seat
       // to another screen or unpark an idle player.

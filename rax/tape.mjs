@@ -40,7 +40,7 @@ import { seedChance } from './replica.mjs';
 
 const held = (v) => v !== null && typeof v === 'object';
 const BIG = 4000, ARGS = 1 << 20; // characters: a field's new value past this is not sent; nor what a method was given
-const MOST = 100; // ms of any five seconds
+const MOST = 100; // ms of any five seconds (a server gives 250: a bowl's birth says its walls nine times, a tenth of a megabyte each)
 
 // What JSON cannot say, said: a Map, a Set, a number that is not finite, nothing at all.
 const replacer = (key, v) =>
