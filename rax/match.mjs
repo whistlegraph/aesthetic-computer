@@ -1255,6 +1255,8 @@ export class Match {
   // a fresh run after the last player drops out, even within the same tick.
   bowlTurn = 0;
   #occupied = false;
+  // 🪞 (What a rewind cannot read from outside: replica.mjs REWIND.)
+  [Symbol.for('rax.rewind')]() { const occupied = this.#occupied; return () => { this.#occupied = occupied; }; }
   syncBowl() {
     const active = this.bowlScheme;
     if (this.#occupied && !active) this.bowlTurn++;
