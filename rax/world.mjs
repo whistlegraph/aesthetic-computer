@@ -17,7 +17,7 @@ import { isRideBoard, isRollerSkates, boardType, advancePipe, wheelDrive, wheelG
 import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
 import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes, wavePlatforms } from './stage-furniture.mjs';
 export { STAGE_RACK, STAGE_RADIO, STAGE_FLAG };
-import { BASEMENT, SEA_HALF, floatInPool } from './basement.mjs';
+import { BASEMENT, SEA_HALF, LEAP, floatInPool } from './basement.mjs';
 import { holeAt } from './cuts.mjs';
 import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
@@ -1494,7 +1494,25 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   }
   const surface = inBowl ? {level, bottom:bed} :
     outside && sea ? {...SHIP_SEA, level:waterSurface(sea,next.x,next.z,next.y)} : SHIP_SEA;
-  if (sea && !poolRoom && (inBowl || outside) && !wheel && !next.balloon &&
+  // 🧊 In the holiday bowl the sea is ice (bowl-ship.mjs FROZEN): a body that
+  // goes over the rail stands on it, and jumps from it as a swimmer leaps.
+  if (outside && sea?.iced && !next.balloon && !next.skyEntry) {
+    const foot = surface.level + eyeHeightOf(next);
+    for (const key of ['swimming', 'boat', 'poolJump', 'seaTicks']) delete next[key];
+    // (The step above knows no ground here, so the button is read here.)
+    const pressed = !!(cmd.buttons & 1);
+    if (pressed) next.poolJump = true;
+    if (player.onGround && !player.leapt && pressed && (cmd.jumpPressed ?? !player.poolJump) && !wheel) {
+      // Beside the raft it is a spring that clears the rail: the only way back up.
+      next.vy = Math.hypot(next.x, next.z) < half + 9 ? LEAP + 9 : LEAP;
+      next.leapt = true; next.onGround = false;
+    }
+    else if (next.vy <= 0 && next.y <= foot + (player.onGround ? .4 : 0) || next.y < foot - .3) {
+      next.y = foot; next.vy = 0; next.onGround = true;
+      delete next.leapt;
+      if (!cmd.fwd && !cmd.right) { next.vx *= .95; next.vz *= .95; } // (it slides, and not for ever)
+    }
+  } else if (sea && !poolRoom && (inBowl || outside) && !wheel && !next.balloon &&
       (player.boat || (skimToggle && player.swimming && player.y >= surface.level - .6))) {
     const pressed = !!(cmd.buttons & 1);
     const leap = player.boat && pressed && !player.poolJump;

@@ -1959,6 +1959,14 @@ export class Sfx {
     if (accent) this.wet(this.output,this.audio.currentTime,.125,
       {from:3400,to:1350,q:.75,volume:.023+.018*travel});
   }
+  // ❄️ A step in snow: a soft press, then the creak of it packing.
+  crunch({side,accent,travel}) {
+    if (!this.ready) return;
+    const pitch = side ? 1.12 : 1, a = this.audio;
+    this.noise(.05+.03*travel,{from:620*pitch,to:210,volume:.03+.016*travel});
+    for (let k = 0; k < 4; k++) this.wet(this.output,a.currentTime+.012+k*(.017+.006*Math.random()),.03,
+      {from:(2300+900*Math.random())*pitch,to:1200,q:1.6,volume:(.02+.012*travel)*(accent ? 1.15 : 1)*(1-k*.17)});
+  }
   // Synthesize once per disturbance. Hundreds of short air pockets
   // and the sheet they break through share one buffer and panner.
   waterBurst(hit, detail) {

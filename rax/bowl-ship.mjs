@@ -440,9 +440,13 @@ function turnAt(tick) {
   turnCache.set(tick,angle);
   return angle;
 }
-function adrift(t,focused) {
-  const holiday=focused==='holiday';
-  const drift=passage(t), wash=tide(t+epoch), bearing=incoming(wash.cycle);
+// 🧊 The sea round the holiday bowl is ice (2026-12-24, @jeffrey: "can the
+// waves outside the bowl be frozen"): its swells stand as they were at one
+// moment, and the raft is held level and still in them.
+const FROZEN=431.5, HELD=Object.freeze({lift:0,sx:0,sz:0,vy:0,vx:0,vz:0});
+function adrift(clock,focused) {
+  const holiday=focused==='holiday', t=holiday ? FROZEN : clock;
+  const drift=passage(t), wash=tide(clock+epoch), bearing=incoming(wash.cycle);
   // 🎄 No wave comes over a bowl with snow lying in it: its clock stands at the first dry second.
   if (holiday) { wash.age=WASH_END+1; wash.maypole=true; } // (and its mast has ribbons: maypole.mjs)
   const tick=Math.floor(t*rate), f=t*rate-tick;
@@ -453,7 +457,7 @@ function adrift(t,focused) {
     const phase=w*t+k*(x*drift[0]+z*(t*speed+drift[1]));
     return {phase:phase%(2*Math.PI), kx:k*(x*ca-z*sa), kz:k*(z*ca+x*sa),height,sharp,k};
   });
-  const a=floatAt(tick), b=floatAt(tick+1);
+  const a=holiday ? HELD : floatAt(tick), b=holiday ? HELD : floatAt(tick+1);
   const [heel,rollRate,rollAccel] = focused === true ? heelAt(wash.age) : [0,0,0];
   const low = incoming(wash.cycle+1), hx = -.92*Math.sin(low), hz = -.92*Math.cos(low);
   const lift=a.lift+f*(b.lift-a.lift)+12.6*heel;
@@ -475,7 +479,7 @@ function adrift(t,focused) {
   else wash.slope=poolSlope(up,rates,wash.age);
   const meteor=meteorPass(wash);
   const surge=meteor && meteor.dt>=0 ? meteor : undefined;
-  return {meteor,surge,spin,drift,sway,heave:-lift,trampHeave:trampHeave(waves),pitch,roll,right,up,forward,wash,waves,rates,accel,
+  return {...(holiday && {iced:true}),meteor,surge,spin,drift,sway,heave:-lift,trampHeave:trampHeave(waves),pitch,roll,right,up,forward,wash,waves,rates,accel,
     ripples:[drift[0]+(t*.55)%(20*Math.PI),drift[1]+(t*(speed+1.25))%(20*Math.PI)]};
 }
 
@@ -588,7 +592,8 @@ export function seaCurrent(course,x,z) {
 }
 export function waterSurface(course,x,z,y=0) {
   // The second hull stays dry even while a breaker is filling the main pool.
-  if (y>0 && inTrampBowl(x,z)) return -Infinity;
+  // (Put away for the holiday: there is ice where it hung.)
+  if (y>0 && !course.wash.maypole && inTrampBowl(x,z)) return -Infinity;
   const r=Math.hypot(x,z);
   if (belowSkylight(course.wash,x,y,z) || r<skylightRadius(course.wash)) return SKYLIGHT.level;
   if(y>=0 && course.wash.pool && r<WALK.outer) return bowlSurface(course.wash,x,z);
@@ -799,7 +804,7 @@ export function oceanGrid(blueprint = false, level = 0) {
         const foam=Math.min(1,Math.max(main,side,smooth((crest-.16)/.24)));
         rows[index++]=x; rows[index++]=y; rows[index++]=z;
         if(shaded) {
-          rows[index++]=.5+.5*dx; rows[index++]=.5+.5*dz; rows[index++]=foam;
+          rows[index++]=.5+.5*dx; rows[index++]=.5+.5*dz; rows[index++]=course.iced ? -5-foam : foam;
         } else {
           const light=.42+.4*dz+.3*dx;
           rows[index++]=.04+.72*foam; rows[index++]=.17+.46*light+.53*foam; rows[index++]=.29+.45*light+.4*foam;
@@ -917,6 +922,40 @@ export function oceanShader(wgsl) {
     ${v} north=cross(up,east);
     ${v} atSea=origin+${v3}(dot(eye,east),dot(eye,up),dot(eye,north));
     ${wgsl?'let':'vec2'} slope=2.*field.rg-${v2}(1.);
+    // 🧊 Ice: deep and blue in the hollows, clear and green where a crest is
+    // thin, cracked across, with snow blown over what lies flat.
+    if (field.b < -3.5) {
+      ${v} ray=normalize(eye);
+      ${f} far=length(eye);
+      ${f} foot=far*.0013/max(.06,abs(dot(ray,up)));
+      ${f} close=1.-smoothstep(.02,.16,foot);
+      ${f} half1=1.-smoothstep(.12,.9,foot);
+      ${f} broad=seaNoise(p,11.);
+      ${f} drift=seaNoise(p+${v2}(3.*broad,1.4*broad),37.);
+      ${f} grit=half1*seaNoise(p+.4*drift,287.);
+      ${f} speck=close*seaNoise(p,1409.);
+      ${wgsl?'let':'vec2'} q=p+${v2}(2.2*broad+.5*drift+.10*grit,2.2*seaNoise(p.yx,17.)+.12*grit);
+      ${f} big=(1.-smoothstep(.004+.10*foot,.012+.22*foot,abs(seaNoise(q,21.))))*(1.-smoothstep(.5,3.,foot));
+      ${f} small=half1*(1.-smoothstep(.010+.3*foot,.034+.9*foot,abs(seaNoise(q.yx+${v2}(7.,2.),83.))))*smoothstep(-.12,.2,broad);
+      ${f} crack=clamp(big+.55*small,0.,1.);
+      ${f} steep=length(slope);
+      ${f} high=clamp((atSea.y+1.4)*.40+.5,0.,1.);
+      ${f} lies=smoothstep(-.05,.09,.85*broad+.55*drift+.16*grit+.05*speck+.8*(-5.-field.b)-.5*steep+.10);
+      ${wgsl?'let':'vec2'} rough=(.20*drift+.16*grit+.10*speck)*${v2}(1.,-.8)*(.35+.65*lies)+(1.-lies)*.22*crack*${v2}(.6,.8);
+      ${v} n=normalize(up-(slope.x+rough.x)*east-(slope.y+rough.y)*north);
+      ${v} refl=reflect(ray,n);
+      ${f} grazing=1.-clamp(abs(dot(n,ray)),0.,1.);
+      ${f} facing=clamp(dot(n,lamp),0.,1.);
+      ${f} day=.26+.74*sky.a;
+      ${v} deep=mix(${v3}(.035,.115,.20),${v3}(.25,.47,.58),clamp(high*high+.35*drift+.1*grit,0.,1.))*day*(.66+.5*facing);
+      ${v} mirror=mix(sky.rgb,zenith,smoothstep(0.,.77,dot(refl,up)));
+      ${f} glint=pow(clamp(dot(refl,lamp),0.,1.),150.)*.6*sky.a;
+      ${v} ice=mix(deep,mirror,.07+.55*pow(grazing,4.))+glint*${v3}(1.,.96,.86);
+      ${v} split=mix(ice*.45,${v3}(.80,.90,.97)*day,.72+.5*drift);
+      ${v} snow=mix(${v3}(.50,.59,.75),${v3}(.95,.965,1.),clamp(.18+.95*facing+.10*speck,0.,1.))*day;
+      ${f} haze=smoothstep(110.,880.,far);
+      return mix(mix(mix(ice,split,crack*.85),snow,lies),sky.rgb,haze*.88);
+    }
     // Inside the hull the two sheets carry the phase and aperture in
     // place of sea slopes. Project the same moving highlights on the tiles.
     if (field.b < -.5) {

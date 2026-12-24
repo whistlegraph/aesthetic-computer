@@ -16,10 +16,11 @@
 // Jacobi turns find, where they took the SVD of F. And steps are explicit, so
 // the snow is softer than theirs (E) for a step the card can afford.
 import { NEAR, FAR, SHARE } from './planet.mjs';
+import { BED, BED_CORNERS, PUFFS, bedShader } from './snowbed.mjs';
 
 export const SNOW_SIM = Object.freeze({ slots: 20, grains: 4096, side: 48, dx: .02, dt: 1 / 1000, ball: .1, most: 18 });
 const { slots: SLOTS, grains: GRAINS, side: SIDE, dx: DX } = SNOW_SIM;
-const HALF = SIDE * DX / 2, PARAMS = 256, FIELD = 36; // (bytes a slot's settings take; floats a drawn slot takes)
+const HALF = SIDE * DX / 2, PARAMS = 256, FIELD = 36, BEDS = 4; // (bytes a slot's settings take; floats a drawn slot takes)
 const REST = GRAINS * DX ** 3 / (4 / 3 * Math.PI * SNOW_SIM.ball ** 3); // grains a cell holds in a ball as made
 
 const common = `
@@ -166,7 +167,7 @@ export const snowShader = `
 struct SnowField { rect: vec4f, camera: vec4f, r0: vec4f, r1: vec4f, r2: vec4f, depth: vec4f, span: vec4f, style: vec4f, tone: vec4f }
 @group(0) @binding(11) var snowSmooth: sampler;
 @group(0) @binding(12) var snowAtlas: texture_3d<f32>;
-@group(0) @binding(13) var<uniform> snowFields: array<SnowField, ${SLOTS}>;
+@group(0) @binding(13) var<uniform> snowFields: array<SnowField, ${SLOTS + BEDS}>; // (the last few are the lying snow's: snowbed.mjs)
 struct SnowRay { @builtin(position) position: vec4f, @location(0) ray: vec3f, @location(1) @interpolate(flat) id: u32 }
 @vertex fn snowVertex(@builtin(vertex_index) n: u32, @builtin(instance_index) id: u32) -> SnowRay {
   let rect = snowFields[id].rect; let camera = snowFields[id].camera;
@@ -191,6 +192,14 @@ fn snowEdge(p: vec3f, slot: f32, iso: f32) -> f32 {
   return much - iso + .22 * (snowGrit(p * 85.) - .5) + .10 * (snowGrit(p * 210.) - .5);
 }
 struct SnowPixel { @location(0) color: vec4f, @location(1) screen: vec4f, @builtin(frag_depth) depth: f32 }
+// (share: how much of its light is not the sun's, which a shadow leaves it.)
+fn snowPixel(color: vec3f, share: f32, z: f32, f: SnowField) -> SnowPixel {
+  let invZ = 1. / z;
+  var depth = f.depth.x - f.depth.y * invZ;
+  if (z > f.span.x) { depth = select(${SHARE}, f.depth.z - f.depth.w * invZ, z >= f.span.y); }
+  let nv = sqrt(clamp(invZ * select(.5, .05, layer.cone.x != 0.), 0., 1.)); let high = floor(nv * 255.) / 255.;
+  return SnowPixel(vec4f(color, 1.), vec4f(share, high, 0., (nv - high) * 255.), depth * .5 + .5);
+}
 @fragment fn snowFragment(in: SnowRay) -> SnowPixel {
   let f = snowFields[in.id]; let slot = f.style.x; let iso = f.style.y;
   let origin = vec3f(layer.cone.x, 0., 0.);
@@ -229,19 +238,16 @@ struct SnowPixel { @location(0) color: vec4f, @location(1) screen: vec4f, @built
   color += vec3f(.55) * step(.985, fleck) * step(.72, turn) * facing * f.tone.a;
   let invZ = 1. / z;
   if (f.style.w > 0. && layer.portalHead.w > 0.) { if (throughPortal(ray.xy * invZ * z * f.camera.xy + f.camera.zw, invZ)) { discard; } }
-  var depth = f.depth.x - f.depth.y * invZ;
-  if (z > f.span.x) { depth = select(${SHARE}, f.depth.z - f.depth.w * invZ, z >= f.span.y); }
-  let nv = sqrt(clamp(invZ * select(.5, .05, layer.cone.x != 0.), 0., 1.)); let high = floor(nv * 255.) / 255.;
-  return SnowPixel(vec4f(color, 1.), vec4f(0., high, 0., (nv - high) * 255.), depth * .5 + .5);
-}`;
+  return snowPixel(color, .27, z, f);
+}` + bedShader;
 
 // The card's side. `scene.snow` on the WebGPU host, made with the first snowball.
 export class SnowPass {
   constructor(device, pipeline, layers, smooth) {
-    Object.assign(this, { device, makePipeline: pipeline, layers, smooth, count: 0, work: [], fields: new Float32Array(SLOTS * FIELD), keys: new Map() });
+    Object.assign(this, { device, makePipeline: pipeline, layers, smooth, count: 0, work: [], beds: 0, fields: new Float32Array((SLOTS + BEDS) * FIELD), keys: new Map() });
     this.slots = Array.from({ length: SLOTS }, (_, n) => ({ n, key: null, used: 0 }));
   }
-  begin() { this.count = 0; }
+  begin() { this.count = this.beds = 0; }
   warm() {
     if (this.making) return;
     const { device } = this, U = GPUBufferUsage;
@@ -259,11 +265,20 @@ export class SnowPass {
         { binding: 4, visibility, storageTexture: { access: 'write-only', format: 'rgba8unorm', viewDimension: '3d' } }] });
       const module = device.createShaderModule({ code: compute }), over = device.createPipelineLayout({ bindGroupLayouts: [layout] });
       const names = ['fill', 'strike', 'scatter', 'settle', 'gather', 'bake'];
-      const [pipe, ...made] = await Promise.all([this.makePipeline(), ...names.map(entryPoint => device.createComputePipelineAsync({ layout: over, compute: { module, entryPoint } }))]);
+      const [pipe, bedPipe, shellPipe, puffPipe, ...made] = await Promise.all([this.makePipeline('snow'), this.makePipeline('bed'), this.makePipeline('shell'), this.makePipeline('puff'), ...names.map(entryPoint => device.createComputePipelineAsync({ layout: over, compute: { module, entryPoint } }))]);
       this.step = Object.fromEntries(names.map((name, i) => [name, made[i]]));
       this.group = device.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: this.params, size: 112 } },
         ...[this.grains, this.marks, this.cells].map((buffer, i) => ({ binding: i + 1, resource: { buffer } })), { binding: 4, resource: view }] });
-      this.pipeline = pipe;
+      Object.assign(this, { pipeline: pipe, bedPipe, shellPipe, puffPipe });
+      this.map = device.createTexture({ size: [BED.side, BED.side], format: 'rg16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+      this.puffs = device.createBuffer({ size: PUFFS * 32, usage: U.VERTEX | U.COPY_DST });
+      const fieldsAt = { binding: 13, resource: { buffer: this.fieldBuffer } };
+      for (const layer of this.layers) {
+        const eye = { binding: 0, resource: { buffer: layer.zoom } };
+        layer.bed = device.createBindGroup({ layout: bedPipe.getBindGroupLayout(0), entries: [eye, { binding: 11, resource: this.smooth }, fieldsAt, { binding: 14, resource: this.map.createView() }] });
+        layer.puff = device.createBindGroup({ layout: puffPipe.getBindGroupLayout(0), entries: [eye, fieldsAt] });
+        layer.shell = device.createBindGroup({ layout: shellPipe.getBindGroupLayout(0), entries: [eye, fieldsAt] });
+      }
       for (const layer of this.layers) layer.snow = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
         { binding: 0, resource: { buffer: layer.zoom } }, { binding: 11, resource: this.smooth }, { binding: 12, resource: view }, { binding: 13, resource: { buffer: this.fieldBuffer } }] });
       this.ready = true;
@@ -329,7 +344,10 @@ export class SnowPass {
   }
   // One slot into this picture: `m` takes its box to the eye (project.mjs). `look`: { n, reach, iso, tone }.
   add(look, m, p) {
-    if (!this.ready || this.count >= SLOTS) return false;
+    if (!this.ready) return false;
+    if (look.plug) return this.beds > 0;
+    if (look.bed) return this.addBed(look, m, p);
+    if (this.count >= SLOTS) return false;
     const R = look.reach, scale = Math.hypot(m[0], m[4], m[8]) || 1, r = R * scale, [a, b, c] = [m[3], m[7], m[11]];
     const z1 = c + r, z0 = Math.max(NEAR, c - r);
     if (z1 <= z0) return true;
@@ -337,20 +355,51 @@ export class SnowPass {
     const side = (v, k, t, way) => t + way * k * margin + k * (v + way * r) / ((v + way * r) * way > 0 ? z0 : z1);
     const rect = [Math.max(-1, side(a, sx, tx, -1)), Math.max(-1, side(b, sy, ty, -1)), Math.min(1, side(a, sx, tx, 1)), Math.min(1, side(b, sy, ty, 1))];
     if (rect[0] >= rect[2] || rect[1] >= rect[3]) return true;
-    // (A turn and a size: its other way round is its transpose over the size squared.)
-    const k = 1 / (scale * scale), row = j => [m[j] * k, m[4 + j] * k, m[8 + j] * k, -(m[j] * a + m[4 + j] * b + m[8 + j] * c) * k], range = p.range;
-    this.fields.set([...rect, sx, sy, tx, ty, ...row(0), ...row(1), ...row(2), range?.a ?? 0, range?.b ?? 0, range?.c ?? 0, range?.d ?? 0,
-      Math.min(range?.split ?? FAR, FAR), range?.open ?? 0, 0, R, look.n, look.iso ?? .4, 0, p.lift & 8, ...(look.tone || [1, 1, 1, 1])], this.count * FIELD);
-    this.count++;
+    this.#field(this.count++, rect, look, m, p, scale, R);
     p.nearest = Math.min(p.nearest, z0);
     return true;
   }
-  upload() { if (this.count) this.device.queue.writeBuffer(this.fieldBuffer, 0, this.fields, 0, this.count * FIELD); }
+  #field(at, rect, look, m, p, scale, reach) {
+    // (A turn and a size: its other way round is its transpose over the size squared.)
+    const k = 1 / (scale * scale), row = j => [m[j] * k, m[4 + j] * k, m[8 + j] * k, -(m[j] * m[3] + m[4 + j] * m[7] + m[8 + j] * m[11]) * k], range = p.range;
+    this.fields.set([...rect, p.sx * (p.stretch || 1), p.sy * (p.stretch || 1), p.shiftX || 0, p.shiftY || 0, ...row(0), ...row(1), ...row(2), range?.a ?? 0, range?.b ?? 0, range?.c ?? 0, range?.d ?? 0,
+      Math.min(range?.split ?? FAR, FAR), range?.open ?? 0, 0, reach, look.n || 0, look.iso ?? .4, 0, p.lift & 8, ...(look.tone || [1, 1, 1, 1])], at * FIELD);
+  }
+  // The lying snow (snowbed.mjs), into this picture.
+  addBed(look, m, p) {
+    if (this.beds >= BEDS) return false;
+    this.bed = look.bed;
+    this.#field(SLOTS + this.beds++, [0, 0, 0, 0], look, m, p, 1, 0);
+    p.nearest = Math.min(p.nearest, look.near ?? NEAR);
+    return true;
+  }
+  upload() {
+    const { queue } = this.device, { bed } = this;
+    if (this.count) queue.writeBuffer(this.fieldBuffer, 0, this.fields, 0, this.count * FIELD);
+    if (!this.beds) return;
+    queue.writeBuffer(this.fieldBuffer, SLOTS * FIELD * 4, this.fields, SLOTS * FIELD, this.beds * FIELD);
+    const write = ({ data, w, x, y }) => queue.writeTexture({ texture: this.map, origin: [x, y] }, data, { bytesPerRow: w * 4 }, [w, w]);
+    if (this.mapped !== bed) write(bed.texels()); else for (const t of bed.dirty) write(bed.texels(t));
+    bed.dirty.clear();
+    if (bed.puffing) queue.writeBuffer(this.puffs, 0, bed.puffs, 0, bed.puffing * 8);
+    if (this.mapped !== bed || this.shelled !== bed.shellRevision) {
+      const data = bed.shell();
+      if (!this.shell || this.shell.size < data.byteLength) { this.shell?.destroy(); this.shell = this.device.createBuffer({ size: data.byteLength + 65536, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }); }
+      queue.writeBuffer(this.shell, 0, data);
+      this.shellCorners = data.length / 6; this.shelled = bed.shellRevision;
+    }
+    this.mapped = bed;
+  }
   encode(pass, layer) {
+    if (this.beds && layer.bed) {
+      pass.setPipeline(this.bedPipe); pass.setBindGroup(0, layer.bed); pass.draw(BED_CORNERS, this.beds, 0, SLOTS);
+      pass.setPipeline(this.shellPipe); pass.setBindGroup(0, layer.shell); pass.setVertexBuffer(0, this.shell); pass.draw(this.shellCorners, this.beds, 0, SLOTS);
+      if (this.bed.puffing) { pass.setPipeline(this.puffPipe); pass.setBindGroup(0, layer.puff); pass.setVertexBuffer(0, this.puffs); pass.draw(6, this.bed.puffing); }
+    }
     if (!this.count || !layer.snow) return;
     pass.setPipeline(this.pipeline);
     pass.setBindGroup(0, layer.snow);
     pass.draw(6, this.count);
   }
-  destroy() { for (const b of [this.params, this.grains, this.marks, this.cells, this.fieldBuffer, this.atlas]) b?.destroy(); }
+  destroy() { for (const b of [this.params, this.grains, this.marks, this.cells, this.fieldBuffer, this.atlas, this.map, this.shell, this.puffs]) b?.destroy(); }
 }

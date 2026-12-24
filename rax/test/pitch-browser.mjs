@@ -55,6 +55,31 @@ try {
     console.log('fps', await a.evaluate(async () => { let n = 0, t0 = performance.now(); while (performance.now() - t0 < 1500) { await new Promise(requestAnimationFrame); n++; } return Math.round(n / 1.5); }), 'card', await a.evaluate(() => document.querySelector('#game').raxStats?.backend));
     await browser.close(); process.exit(0);
   }
+  // 👣 What bodies do to the lying snow, and the frozen sea round it (snowbed.mjs).
+  if (process.env.RAX_VIEW === 'bed') {
+    for (const p of [a, b]) { p.on('console', m => { if (/error|snow|WebGL/i.test(m.text())) console.log(m.text().slice(0, 600)); }); await p.setViewport({ width: 960, height: 600 }); }
+    m.snowFight.hand = () => {}; for (const s of [sa, sb]) delete m.seats[s].snowball;
+    let n = 0; const shot = async (page, label) => { await page.screenshot({ path: join(out, 'bed' + String(n++).padStart(2, '0') + '.png') }); console.log(n - 1, label, JSON.stringify(await page.evaluate(() => { const p = raxDebug().player; return [p.x, p.y, p.z, p.onGround, !!p.swimming].map(v => typeof v === 'number' ? +v.toFixed(2) : v); }))); };
+    const look = (page, yaw, pitch) => page.evaluate((yaw, pitch) => rax.look({ yaw, pitch }), yaw, pitch);
+    const wheel = async (page, by, times = 12) => { await page.bringToFront(); await page.mouse.move(480, 300); for (let k = 0; k < times; k++) { await page.mouse.wheel({ deltaY: by }); await wait(20); } };
+    const fps = page => page.evaluate(async () => { let n = 0, t0 = performance.now(); while (performance.now() - t0 < 1200) { await new Promise(requestAnimationFrame); n++; } return Math.round(n / 1.2); });
+    put(sb, 9, 9); await wheel(a, -400); put(sa, -6, -3); await look(a, 90, -24); await wait(900); await shot(a, 'fresh');
+    await a.keyboard.down('KeyW'); await wait(800); await a.keyboard.up('KeyW'); await wait(500);
+    await look(a, 270, -38); await wait(300); await shot(a, 'my prints');
+    await wheel(a, 400, 2); put(sa, -7, 3); await look(a, 100, -14); await wait(400);
+    await a.keyboard.down('KeyW'); await wait(750); await shot(a, 'running'); await wait(130); await shot(a, 'running'); await a.keyboard.up('KeyW');
+    put(sb, .3, 5.4); await wheel(b, -400); await look(b, 180, -22); put(sa, -4.5, 3.6); await look(a, 90, 0); await wait(300);
+    await a.keyboard.down('KeyW'); await wait(330); for (let k = 0; k < 6; k++) { await shot(b, 'a run past'); } await a.keyboard.up('KeyW');
+    put(sa, -5, -6); await look(a, 60, -20); await wait(400); await a.keyboard.press('Space', { delay: 60 }); await wait(260); await a.keyboard.press('Space', { delay: 60 }); for (let k = 0; k < 40 && !m.seats[sa].player.onGround; k++) await wait(30); await wait(150); await shot(a, 'landing');
+    await wheel(a, -400); put(sa, 0, -5); await look(a, 180, -6); await wait(500); await shot(a, 'bank');
+    { const p = m.seats[sa].player; Object.assign(p, { x: 0, z: -15.2, y: 7, vx: 0, vz: 0, vy: 0 }); } await look(a, 250, -22); await wait(1200); await shot(a, 'walkway');
+    await look(a, 180, -8); await wait(300); await shot(a, 'sea from the rail'); console.log('fps', await fps(a));
+    { const p = m.seats[sa].player; Object.assign(p, { x: 0, z: -24, y: 4, vx: 0, vz: 0, vy: 0 }); } await look(a, 200, -12); await wait(1500); await shot(a, 'on the ice');
+    await wheel(a, 400, 2); await look(a, 20, -2); await a.keyboard.down('KeyW'); await wait(500); await a.keyboard.up('KeyW'); await shot(a, 'the raft from the ice');
+    await a.keyboard.press('Space', { delay: 60 }); await wait(250); await shot(a, 'leap');
+    put(sa, -3, 0); put(sb, 0, -7); await wheel(b, -400); await look(b, 20, -12); await wait(500); await shot(b, 'court'); console.log('fps', await fps(b), await a.evaluate(() => raxStats?.gpu?.backend ?? raxDebug().backend ?? document.querySelector('canvas')?.dataset?.renderer));
+    await browser.close(); process.exit(0);
+  }
   // The room is held at one moment of the throw while each picture is taken.
   const fight = m.snowFight; fight.step = () => {};
   const lag = Number(process.env.RAX_LAG || .1); // the picture's clock behind the room's

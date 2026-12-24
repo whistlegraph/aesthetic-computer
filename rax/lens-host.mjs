@@ -443,6 +443,7 @@ ${stoneShader(true)}
   } else if (in.tex.w < ${GLOSS_SURFACE + .5} && c.r < 1.5) { c = objectFinish(c, cross(stoneDX, stoneDY), eyePoint, layer.lamp, in.tex.w); }
   // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
   if (abs(in.tex.w - (${GLASS_SURFACE}.)) < .5) { c = glassPixel(in.tex.xy / invZ, eyePoint, stoneDX, stoneDY, uvDX, uvDY, layer.scale, vec2f(layer.shiftX, layer.shiftY), layer.lamp, layer.sky, layer.glassCrop); }
+  let iced = abs(in.tex.w - (${OCEAN_SURFACE}.)) < .5 && c.b < -3.5; // 🧊 (the holiday bowl's sea: bowl-ship.mjs)
   if (abs(in.tex.w - (${OCEAN_SURFACE}.)) < .5) { c = oceanPixel(in.tex.xy / invZ, c, eyePoint, layer.up, layer.east.xyz, layer.lamp, layer.sky, layer.zenith.rgb, layer.seaEye.xyz, max(length(uvDX),length(uvDY))); }
   if (layer.seaBend > 0.) {
     let wire = seaWire(c, in.edge, wireWidth, in.wave);
@@ -458,6 +459,7 @@ ${stoneShader(true)}
   if (out.screen.r < .5 && out.color.a >= .99) {
     out.color = vec4f(out.color.rgb + bevel * (vec3f(.12, .20, .23) + .14 * out.color.rgb), out.color.a);
   }
+  if (iced && out.screen.r < .5) { out.screen.r = .27; }
   // ☀️ The face, lit (sunlit, above): not the sky's own dome, a screen, a thing seen through, the glass or the sea, which are light or carry their own. How much of it is not the sun's goes beside the screens' mark, under a half, where the lens's shadow reads it. The court's own lights (below) fall on it after.
   if (layer.blackout[0].x > .5 && out.screen.r < .5) {
     let dark = pumpLight(out.color.rgb,eyePoint,cross(stoneDX,stoneDY),layer.east.xyz,layer.up,layer.seaEye.xyz,layer.blackout[0]);
@@ -1539,8 +1541,10 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       }));
     }
     // ❄️ Made when the first snowball is.
-    this.snowPipe = () => device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: worldModule, entryPoint: 'snowVertex' },
-      fragment: { module: worldModule, entryPoint: 'snowFragment', targets: [{ format }, { format: MASK }] }, primitive, depthStencil: depth });
+    this.snowPipe = kind => device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: worldModule, entryPoint: kind + 'Vertex',
+      ...(kind === 'shell' && { buffers: [{ arrayStride: 24, attributes: [0, 1].map(n => ({ shaderLocation: n, offset: n * 12, format: 'float32x3' })) }] }),
+      ...(kind === 'puff' && { buffers: [{ arrayStride: 32, stepMode: 'instance', attributes: [0, 1].map(n => ({ shaderLocation: n, offset: n * 16, format: 'float32x4' })) }] }) },
+      fragment: { module: worldModule, entryPoint: kind + 'Fragment', targets: [{ format }, { format: MASK }] }, primitive, depthStencil: depth });
     this.uniform = device.createBuffer({ size: LENS_BYTES + FLOATERS.length*STRAND_FLOATS*4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = device.createSampler({ magFilter: 'nearest', minFilter: 'nearest' });
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' }); // for a picture drawn finer than it is shown (aa)

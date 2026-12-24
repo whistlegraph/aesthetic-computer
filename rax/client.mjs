@@ -2368,10 +2368,11 @@ for (const type of ['pointerdown', 'pointermove']) {
   });
 }
 // 💓 (Heard from the chest, so from a third-person camera, a drone or a death show it is further off and to a side: sfx.mjs heartHeard.)
-const playFootfall = (strike,wetStep) => {
+const playFootfall = (strike,wetStep,snow) => {
   const slab = platformSlab();
   if (canSpray()) sfx.canRattle(strike.travel);
-  if (!wetStep) sfx.footfall(strike, slab && player ? slabOut(slab,player.x,player.z) : 0);
+  if (snow) sfx.crunch(strike);
+  else if (!wetStep) sfx.footfall(strike, slab && player ? slabOut(slab,player.x,player.z) : 0);
 };
 let swimChimed = false;
 const playVitals = (beat, inhale, bpm, innerPulse, monitor, panic) => sfx.vitals(beat, inhale, bpm, player && !innerPulse ? { x: player.x, y: player.y - .55, z: player.z } : null, monitor, panic);
@@ -2582,7 +2583,7 @@ function ambientState(at, f, ocean) {
   const exposure = (roof ? 0.25 + 0.4 * Math.min(1, Math.max(0, at.y) / 15) + 0.35 * rim : 0.15) * (1 - 0.7 * lee);
   const body = seat >= 0 ? (player?.alive !== false ? player : null) : freecam;
   let near = Infinity; for (const [, x, y, z] of snapshot?.heads || []) near = Math.min(near, Math.hypot(x - at.x, y - at.y, z - at.z));
-  return { surf: ocean ? surfAt(ocean,at) : undefined,
+  return { surf: ocean ? (ocean.iced ? 0 : surfAt(ocean,at)) : undefined, // (a frozen sea has no surf)
     time: performance.now() / 1000, wind, gust: weather?.gust, rain: weather?.rain, snow: weather?.snow, height: at.y, exposure, rail, day,
     side: wind > 0.05 ? (air.x * f.z - air.z * f.x) / wind : 0, // (from the ear's right, as the panners hear it: forward × up)
     speed: body ? Math.hypot(body.vx || 0, body.vz || 0) : 0, fall: body && !body.onGround ? Math.abs(body.vy || 0) : 0,

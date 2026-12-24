@@ -411,6 +411,7 @@ void main() {
   } else if (vTex.w < ${GLOSS_SURFACE + .5} && c.r < 1.5) { c = objectFinish(c, cross(stoneDX, stoneDY), eyePoint, lamp, vTex.w); }
   // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
   if (abs(vTex.w - (${GLASS_SURFACE}.)) < .5) c = glassPixel(vTex.xy / invZ, eyePoint, stoneDX, stoneDY, uvDX, uvDY, scale, shift, lamp, sky, glassCrop);
+  bool iced = abs(vTex.w - (${OCEAN_SURFACE}.)) < .5 && c.b < -3.5;
   if (abs(vTex.w - (${OCEAN_SURFACE}.)) < .5) { c = oceanPixel(vTex.xy / invZ, c, eyePoint, up, east, lamp, sky, zenith, seaEye, max(length(uvDX),length(uvDY))); }
   if (seaBend > 0.) {
     vec3 wire = seaWire(c, vEdge, wireWidth, vWave);
@@ -428,6 +429,7 @@ void main() {
   if (blackout[0].x > .5 && screen < .5) {
     outColor.rgb = pumpLight(outColor.rgb,eyePoint,cross(stoneDX,stoneDY),east,up,seaEye,blackout[0]);
     outScreen.r = .44;
+  } else if (iced && screen < .5) { outScreen.r = .27;
   } else if (worldLit && screen < .5 && outColor.a >= .99 && invZ > .0008 && abs(vTex.w - (${GLASS_SURFACE}.)) > .5 && abs(vTex.w - (${OCEAN_SURFACE}.)) > .5) {
     if (flower) outScreen.r = flowerShade * .45;
     else {

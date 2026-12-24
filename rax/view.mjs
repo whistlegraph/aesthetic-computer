@@ -6445,7 +6445,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         glassHold = tileView; // Open water is hidden behind the reflected bank.
         draw(oceanMesh.vertices,0,0,0,0,0,1,0,false);
         glassHold = false;
-        if (!blueprint && projector.card) seaMist(course,mist);
+        if (!blueprint && projector.card && !course.iced) seaMist(course,mist);
       }
       if (!blueprint) drawMeteors(course,draw);
       const {age, cycle} = course.wash;
@@ -8516,8 +8516,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rig.gait.heardAt=now;
           const strike = rig.gait.strike;
           const wetStep = waterMotion.foot(p,rig.gait.feet[strike.side],strike.travel);
-          if (i===seat) onFootfall?.(strike,wetStep);
+          if (i===seat) onFootfall?.(strike,wetStep,focusedBowl==='holiday' && holiday.depthAt(p.x,p.z)>.012);
         }
+        // 👣 In the holiday bowl it marks the snow it goes over (snowbed.mjs).
+        if (focusedBowl==='holiday' && ship && !far && !asleep && p.alive && !p.swimming && !p.pole && !p.ribbon)
+          holiday.tread(i,p,!p.bike && rig.gait.set ? rig.gait.feet : null,floorY,now,!!reducedMotion?.matches);
         if (!gymnast) base = p.sitting ? floorY - .51 : stand.base;
         if (planted0 && stand.legs) {
           base -= pitching.sink*planted0;
