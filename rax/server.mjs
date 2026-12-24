@@ -49,7 +49,8 @@ import { HATCH_HOMES } from './heads-round.mjs';
 import { saberEvent } from './raxette.mjs';
 import { tide } from './bowl-ship.mjs';
 import { createDispenser, clearPass, DISPENSER_WALL, MAX_BALLS, FLIGHT_TICKS, carry as carryBall, liftOf } from './ball.mjs';
-import { readFileSync as readBall } from 'node:fs';
+import { readFileSync as readBall, existsSync as fileThere } from 'node:fs';
+import { auditBowl } from './bowl-audit.mjs';
 import { mkdir as mkdirBall, writeFile as writeBall, rename as renameBall } from 'node:fs/promises';
 import { MAX_FOCUS_ZOOM, OBJECT_PROXY_DISTANCE } from './screen-lod.mjs';
 import { objectBoxes, distantBoxes } from './objects.mjs';
@@ -433,6 +434,21 @@ export function createRaxServer({
   // ⏱️ A film shot offline (rax/film/shoot.mjs --offline): the room's clock stops taking wall time and advances only by app.clock.step(ms), one frame at a time.
   let stepRequests = [], stepping = false;
   const rooms = new Map();
+  // 🔎 The bowl is audited while a file says so (bowl-audit.mjs, for one bowl on several boxes):
+  // `touch <state>/bowl-audit.on` on the box starts it within five seconds, removing the file ends it,
+  // and what was seen is in bowl-audit.json beside it, written again every five seconds. It only reads.
+  let bowlAudit = null;
+  const auditTimer = stateDir && !satellite ? setInterval(() => {
+    const on = fileThere(resolve(stateDir, 'bowl-audit.on')), match = rooms.get(STAGE)?.match;
+    if (on && match && bowlAudit?.match !== match) {
+      bowlAudit?.audit.stop();
+      bowlAudit = { match, audit: auditBowl(match, { every: 30 }) };
+    }
+    if (!bowlAudit) return;
+    writeBall(resolve(stateDir, 'bowl-audit.json'), JSON.stringify(bowlAudit.audit.report())).catch(() => {});
+    if (!on) { bowlAudit.audit.stop(); bowlAudit = null; }
+  }, 5000) : null;
+  auditTimer?.unref();
   const freshComment = freshComments();
   // 🚪 Drones the keeper has sent away, by name (a browser's own, kept across its reconnects), until the server starts again (2026-12-03, @jeffrey: "can we kick siya drone? … close it").
   const barredDrones = new Set();
@@ -5434,6 +5450,8 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       clearInterval(weatherTimer);
       clearTimeout(holidayTimer);
       clearInterval(fadeTimer);
+      clearInterval(auditTimer);
+      bowlAudit?.audit.stop();
       for (const remove of detach) remove();
       // Capture every body before closing sockets can transfer a seat
       // to another screen or unpark an idle player.
