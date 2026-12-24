@@ -32,7 +32,7 @@ REMOTE
   exit 0
 fi
 
-ESBUILD=${ESBUILD:-$(ls "$ROOT/system/node_modules/.bin/esbuild" "$HOME/aesthetic-computer/system/node_modules/.bin/esbuild" 2>/dev/null | head -1)}
+ESBUILD=${ESBUILD:-$( (ls "$ROOT/system/node_modules/.bin/esbuild" "$HOME/aesthetic-computer/system/node_modules/.bin/esbuild" 2>/dev/null || true) | head -1)}
 [ -x "$ESBUILD" ] || { echo "no esbuild (ESBUILD=…)"; exit 1; }
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
@@ -70,7 +70,8 @@ grep -q '/rax/shadow' $SITE || {
   sed -i 's#^\(\s*\)reverse_proxy /rax/\* #\1reverse_proxy /rax/shadow* 127.0.0.1:8787\n\1reverse_proxy /rax/* #' $SITE
 }
 grep -q '/rax/shadow' $SITE || { echo "could not add the route to $SITE"; exit 1; }
-caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+# (A site Caddy refuses is put back as it was: the relay's own route is in this file.)
+caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || { [ -f $SITE.before-shadow ] && cp $SITE.before-shadow $SITE; echo "caddy refused the route: $SITE is as it was"; exit 1; }
 systemctl daemon-reload
 systemctl enable rax-shadow >/dev/null 2>&1
 systemctl restart rax-shadow
