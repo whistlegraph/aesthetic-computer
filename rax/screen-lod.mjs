@@ -37,7 +37,7 @@ export const OBJECT_PROXY_DISTANCE = 64;
 // is stepped only when a smaller picture can help: the card is behind, or
 // the late frames were mostly not our own work. A main thread that ran long
 // used to cost the picture its pixels as well, which bought nothing back.
-const RECOVERY = 8, RECOVERY_MOST = 64, CARD_LATE = 50, CARD_STUCK = 120;
+const RECOVERY = 8, RECOVERY_MOST = 256, CARD_LATE = 50, CARD_STUCK = 120, DRAIN = 1500;
 export const PICTURE_MOST = 5;
 export class FrameQuality {
   level = 0;
@@ -54,6 +54,7 @@ export class FrameQuality {
   reports = 0;
   late = 0;
   stuck = 0;
+  run = 0; // late reports one after the other
   rise = 0; // windows in a row with the card on time: the picture's own way back, whatever the main thread is doing
   wait = RECOVERY; // good windows before the picture is tried one step finer
   roseAt = -Infinity;
@@ -75,7 +76,7 @@ export class FrameQuality {
     this.last = active ? now : null;
     if (!active || gap <= 0 || gap > 250) {
       this.clear();
-      this.recovery = this.severe = this.stuck = this.rise = 0;
+      this.recovery = this.severe = this.stuck = this.run = this.rise = 0;
       return;
     }
     this.elapsed += gap;
@@ -95,15 +96,24 @@ export class FrameQuality {
       // only when it is frames behind this frame's own gap. (Blueberry
       // under load drew a frame in 22 ms, heard its reports at 40 to 60,
       // and lost its picture for a card that sat idle.)
+      // After a step down the card is still finishing what was queued at
+      // the larger size: for a second and a half its reports say nothing
+      // of the new one. (Counted, they took a second step for nothing:
+      // neo, full screen at the finest grain, 100% to 85% and on to 72%.)
+      const draining = now - this.fellAt < DRAIN;
       this.reports++;
-      if (gpuMs >= Math.max(CARD_LATE, gap * 3)) this.late++;
+      const late = !draining && gpuMs >= Math.max(CARD_LATE, gap * 3);
+      if (late) this.late++;
       // WebKit queues what the card cannot finish: the callbacks stay on
       // time while the picture runs a third of a second behind the hand.
-      // Two reports that late, one after the other, step the picture at
-      // once, before the count. (One alone is a hitch of our own.)
-      this.stuck = gpuMs >= Math.max(CARD_STUCK, gap * 4) ? this.stuck + 1 : 0;
-      if (this.stuck >= 2 && this.picture < PICTURE_MOST - 1 && now - this.fellAt > 1000) {
-        this.stuck = this.rise = 0;
+      // Two reports that far behind, one after the other, step the picture
+      // at once, before the count; so do three that are late at all, which
+      // is the queue growing (70, 88, 91 ms, a tenth of a second apart).
+      // One alone is a hitch of our own.
+      this.run = late ? this.run + 1 : 0;
+      this.stuck = !draining && gpuMs >= Math.max(CARD_STUCK, gap * 4) ? this.stuck + 1 : 0;
+      if ((this.stuck >= 2 || this.run >= 3) && this.picture < PICTURE_MOST - 1) {
+        this.stuck = this.run = this.rise = 0;
         this.fall(now);
         this.clear();
         return;
@@ -136,7 +146,7 @@ export class FrameQuality {
     if (behind) {
       if (this.picture < PICTURE_MOST - 1 || this.severe >= 2) this.fall(now);
       this.rise = 0;
-    } else if (!this.backlog && !this.late) {
+    } else if (!this.backlog && this.late < 2) {
       if (this.wait > RECOVERY && this.roseAt > this.fellAt && now - this.roseAt > 90000) this.wait = RECOVERY;
       if (this.picture > 0 && ++this.rise >= this.wait) {
         this.picture--;

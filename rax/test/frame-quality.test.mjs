@@ -137,3 +137,21 @@ test('the picture comes back while the main thread is still busy, if the card ke
   assert.ok(q.level >= 3);
   assert.equal(q.picture, 0);
 });
+
+test('a card that falls behind a finer picture gives one step back, soon, and no more', () => {
+  const q = new FrameQuality();
+  let t = 0;
+  const frame = (gpu) => q.sample(t += 16.7, true, 5, gpu, 0);
+  // What neo did at the finest grain when the picture came back to full: on time, then a growing queue.
+  q.picture = 1;
+  for (let i = 0; i < 300; i++) frame(i % 6 ? 0 : 17);
+  let at = null;
+  [47, 70, 88, 91, 101, 115].forEach((ms) => { for (let i = 0; i < 6; i++) { frame(i ? 0 : ms); if (q.picture === 2) at ??= t; } });
+  assert.equal(q.picture, 2);
+  const lateFor = at - 300 * 16.7;
+  assert.ok(lateFor < 500, `${lateFor} ms`);
+  // The queue from the larger picture drains over the next second: not a reason for a second step.
+  [138, 119, 113, 79, 73, 71, 48, 38, 28, 36, 16, 18, 20, 17].forEach((ms) => { for (let i = 0; i < 6; i++) frame(i ? 0 : ms); });
+  for (let i = 0; i < 200; i++) frame(i % 6 ? 0 : 17);
+  assert.equal(q.picture, 2);
+});
