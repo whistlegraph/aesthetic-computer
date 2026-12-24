@@ -13,6 +13,13 @@ say.AnchorPoint, say.Position, say.Size = Vector2.new(0.5, 0), UDim2.fromScale(0
 say.BackgroundTransparency, say.TextScaled, say.Font = 1, true, Enum.Font.FredokaOne
 say.TextColor3, say.TextStrokeColor3, say.TextStrokeTransparency = white, ink, 0
 say.Text, say.Parent = "Jump to the right answer!", gui
+-- A small screen gives up the list of people: it would cover an answer.
+local function fit()
+	local view = workspace.CurrentCamera.ViewportSize
+	game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, math.min(view.X, view.Y) > 500)
+end
+workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+fit()
 
 local run, told = 0, 0
 local function note(midi)
@@ -77,4 +84,23 @@ if pass.id ~= 0 then
 	end)
 	owned()
 end
+-- A jump asked for just past the edge still counts.
+local left, jumped = 0, false
+local function sure(character)
+	local humanoid = character:WaitForChild("Humanoid")
+	humanoid.StateChanged:Connect(function(was, now)
+		if now == Enum.HumanoidStateType.Jumping then jumped = true
+		elseif now == Enum.HumanoidStateType.Landed or now == Enum.HumanoidStateType.Running then jumped = false
+		elseif now == Enum.HumanoidStateType.Freefall and was == Enum.HumanoidStateType.Running then left = os.clock() end
+	end)
+end
+game:GetService("UserInputService").JumpRequest:Connect(function()
+	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if humanoid and not jumped and humanoid:GetState() == Enum.HumanoidStateType.Freefall and os.clock() - left < 0.12 then
+		jumped = true
+		humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+end)
+player.CharacterAdded:Connect(sure)
+if player.Character then task.spawn(sure, player.Character) end
 player.CharacterAdded:Connect(trail)

@@ -142,5 +142,22 @@ animals), the obby, Flying Heads. Start another when one of these holds players.
 
 Both titles have run in Studio on a Mac (2026-12-24), played by a script. Math
 Jump: all 60 steps, a wrong answer back to the checkpoint, the win. Math
-Trampoline: a run of 6, a miss, a new run. Not tried: phone controls and
-layout, two or more players, lag, saving and purchases on a published place.
+Trampoline: idle counting, a run of 10, a miss, a new run, 60 frames a second.
+Seen on a simulated iPhone, but the stick was not tried. Not tried: a real
+phone, two or more players, lag, saving and purchases on a published place.
+
+## The mat
+
+`Cloth.luau` is rax's sprung mat with finer nodes. The rider's client moves the
+body: down with the cloth, up, and away, in rax's 18 ticks. The server still
+judges the landing. A bounce on the net with no run on is counted, never wrong,
+with rax's two ways to make the number beside it (`Baked.counts`).
+
+## Asked for next
+
+- **Counting Trampoline**, its own title from the same mat and `Baked.counts`.
+- **An announcer.** rax's lines are `trick-calls.mjs`. Roblox needs the sound
+  uploaded: one long clip of many lines, played by position. Prutti has to agree
+  to the voice being in a paid Roblox game first.
+- **AC assets.** `roblox/bridge/import.mjs` uploads approved AC pictures; it
+  needs a working key, and sound and meshes added.

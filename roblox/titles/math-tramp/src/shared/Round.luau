@@ -5,6 +5,7 @@ Round.__index = Round
 
 Round.gravity = 90
 Round.first, Round.step, Round.most, Round.weak = 130, 8, 260, 105
+Round.idle = 2 -- what each counted bounce adds, for the first twenty
 -- The streak at which each tier of questions opens.
 Round.tiers = { 0, 2, 6, 12, 20 }
 
@@ -12,7 +13,7 @@ Round.tiers = { 0, 2, 6, 12, 20 }
 function Round.new(baked, answers, random)
 	return setmetatable({
 		baked = baked, answers = answers, random = random,
-		streak = 0, best = 0, right = 0, launch = 0, launchedAt = nil, last = nil,
+		streak = 0, count = 0, best = 0, right = 0, launch = 0, launchedAt = nil, last = nil,
 	}, Round)
 end
 
@@ -47,6 +48,10 @@ function Round:land(pad, now, saver)
 	local result = { pad = pad, answer = self.right_pad }
 	if not self.question then
 		result.kind = "start"
+	elseif pad == 0 and self.streak == 0 then
+		-- Nothing at stake and no answer given: the mat just counts the bounces.
+		self.count += 1
+		result.kind, result.count = "count", self.count
 	elseif pad == self.right_pad then
 		result.kind = "right"
 		self.streak += 1
@@ -62,9 +67,11 @@ function Round:land(pad, now, saver)
 		result.line, result.n = self.question.line, self.question.n
 		result.why = self.baked.lessons[self.question.why]
 	end
+	if result.kind ~= "count" then self.count = 0 end
 	self.launch = if result.kind == "right" then Round.speed(self.streak)
 		elseif result.kind == "saved" then Round.speed(self.streak)
 		elseif result.kind == "start" then Round.first
+		elseif result.kind == "count" then Round.first + Round.idle * math.min(self.count, 20)
 		else Round.weak
 	self.launchedAt = now
 	result.streak, result.launch = self.streak, self.launch

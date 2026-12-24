@@ -78,7 +78,7 @@ for step = 0, Climb.steps do
 		tiles[step] = {}
 		for side = 1, 2 do
 			local p = block(step, side, Vector3.new(Climb.size, 1.4, Climb.size), sides[side])
-			local tile = { part = p, label = sign(step, side, 3, UDim2.fromScale(8, 4.2)), down = false }
+			local tile = { part = p, label = sign(step, side, 3, UDim2.fromScale(6, 3.2)), down = false }
 			tiles[step][side] = tile
 			p.Touched:Connect(function(hit)
 				local climber = climberOf(hit)
@@ -94,7 +94,7 @@ for step = 0, Climb.steps do
 				end)
 			end)
 		end
-		signs[step] = sign(step, nil, 8, UDim2.fromScale(14, 4))
+		signs[step] = sign(step, nil, 8, UDim2.fromScale(11, 3.1))
 	end
 end
 world.Parent = workspace

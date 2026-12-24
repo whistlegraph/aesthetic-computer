@@ -71,8 +71,9 @@ remote.OnServerEvent:Connect(function(player, x, z)
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	if not rider or not root or type(x) ~= "number" or type(z) ~= "number" or x ~= x or z ~= z then return end
 	-- The client says where it came down; the body the server sees must agree.
-	local seen = root.Position
-	if (Vector2.new(x, z) - Vector2.new(seen.X, seen.Z)).Magnitude > 14 or math.abs(seen.Y - Court.top) > 25 then return end
+	-- Ours is a little old, and a long run comes down fast: allow it a third of a second.
+	local seen, late = root.Position, 25 + rider.round.launch * 0.35
+	if (Vector2.new(x, z) - Vector2.new(seen.X, seen.Z)).Magnitude > 14 or math.abs(seen.Y - Court.top) > late then return end
 	local pad = Court.at(rider.seat, x, z)
 	if not pad then return end
 	local result = rider.round:land(pad, os.clock(), function()
@@ -83,7 +84,8 @@ remote.OnServerEvent:Connect(function(player, x, z)
 		return true
 	end)
 	if not result then return end
-	result.ask = rider.round:ask()
+	-- Counting leaves the question up; anything else brings the next.
+	if result.kind ~= "count" then result.ask = rider.round:ask() end
 	player.leaderstats.Streak.Value, player.leaderstats.Best.Value = rider.round.streak, rider.round.best
 	remote:FireClient(player, result)
 end)

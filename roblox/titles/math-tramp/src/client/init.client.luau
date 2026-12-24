@@ -4,6 +4,7 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local Shared = game.ReplicatedStorage:WaitForChild("MathTramp")
 local Court, Round, Baked, Title = require(Shared:WaitForChild("Court")), require(Shared:WaitForChild("Round")), require(Shared:WaitForChild("Baked")), require(Shared:WaitForChild("Title"))
 local remote = Shared:WaitForChild("Tramp")
+local Cloth, Mat = require(Shared:WaitForChild("Cloth")), require(script:WaitForChild("Mat"))
 local player = Players.LocalPlayer
 while not player:GetAttribute("Seat") do player:GetAttributeChangedSignal("Seat"):Wait() end
 local seat = player:GetAttribute("Seat")
@@ -20,15 +21,31 @@ local function label(parent, size, position, color)
 	return l
 end
 local sum = label(gui, UDim2.fromScale(0.38, 0.14), UDim2.fromScale(0.5, 0.07), white)
-local count = label(gui, UDim2.fromScale(0.4, 0.07), UDim2.fromScale(0.5, 0.21), Color3.fromRGB(255, 234, 104))
-local why = label(gui, UDim2.fromScale(0.8, 0.055), UDim2.fromScale(0.5, 0.29), Color3.fromRGB(100, 255, 224))
+local run = label(gui, UDim2.fromScale(0.4, 0.07), UDim2.fromScale(0.5, 0.21), Color3.fromRGB(255, 234, 104))
+local why = label(gui, UDim2.fromScale(0.8, 0.07), UDim2.fromScale(0.5, 0.88), Color3.fromRGB(100, 255, 224))
+-- The bounces nobody is asking about, counted large under the mat, clear of the answers,
+-- with rax's two ways to make the number either side.
+local tally = label(gui, UDim2.fromScale(0.2, 0.17), UDim2.fromScale(0.5, 0.76), white)
+local ways = { label(gui, UDim2.fromScale(0.16, 0.075), UDim2.fromScale(0.31, 0.81), Court.colors[2]), label(gui, UDim2.fromScale(0.16, 0.075), UDim2.fromScale(0.69, 0.81), Court.colors[1]) }
 sum.Text = "Bounce to start!"
+-- The pads need the middle. A wide screen puts the sum up beside Roblox's own
+-- buttons; a small one gives up the list of people.
+local function fit()
+	local view = workspace.CurrentCamera.ViewportSize
+	local wide = view.X > view.Y
+	gui.IgnoreGuiInset = wide
+	sum.Size, sum.Position = UDim2.fromScale(0.38, if wide then 0.13 else 0.08), UDim2.fromScale(0.5, 0.01)
+	run.Size, run.Position = UDim2.fromScale(0.4, if wide then 0.065 else 0.045), UDim2.fromScale(0.5, if wide then 0.14 else 0.09)
+	game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, math.min(view.X, view.Y) > 500)
+end
+workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+fit()
 
 local faces = {}
 for pad = 1, 3 do
 	local board = Instance.new("BillboardGui")
 	board.Adornee, board.AlwaysOnTop = court:WaitForChild("Pad" .. pad), true
-	board.Size, board.StudsOffsetWorldSpace, board.MaxDistance = UDim2.new(13, 80, 8, 50), Vector3.new(0, 3, 0), 2000
+	board.Size, board.StudsOffsetWorldSpace, board.MaxDistance = UDim2.new(10, 56, 6, 34), Vector3.new(0, 3, 0), 2000
 	board.Name, board.ResetOnSpawn, board.Parent = "Face" .. pad, false, player.PlayerGui
 	faces[pad] = label(board, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0), white)
 end
@@ -68,8 +85,11 @@ for key, pass in Title.passes do
 		end)
 	end
 end
+for _, name in { "Net", "Rim", "Pad1", "Pad2", "Pad3" } do court:WaitForChild(name) end
+local cloth = Cloth.new(Court.netRadius)
+local mat = Mat.new(court, seat, cloth)
 local function dress()
-	if player:GetAttribute("gold") then court.Net.Color, court.Net.Material = Color3.fromRGB(255, 200, 60), Enum.Material.Metal end
+	if player:GetAttribute("gold") then mat:paint(Color3.fromRGB(255, 200, 60), Enum.Material.Metal) end
 end
 player:GetAttributeChangedSignal("gold"):Connect(dress)
 dress()
@@ -92,46 +112,55 @@ local camera = workspace.CurrentCamera
 local spot = Instance.new("Part")
 spot.Shape, spot.Size, spot.Material, spot.Color = Enum.PartType.Cylinder, Vector3.new(0.2, 5, 5), Enum.Material.Neon, white
 spot.Anchored, spot.CanCollide, spot.CanTouch, spot.CanQuery, spot.Transparency, spot.Parent = true, false, false, false, 0.25, workspace
-RunService:BindToRenderStep("MathTramp", Enum.RenderPriority.Camera.Value + 1, function()
+local watching
+RunService:BindToRenderStep("MathTramp", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	if not root then return end
+	local p, middle = root.Position, Court.centre(seat)
+	-- It drifts after the body sideways, and is all but tied to it up and down.
+	local want = Vector3.new((p.X + middle.X) / 2, p.Y + 36, (p.Z + middle.Z) / 2 + 6)
+	if not watching or (watching - want).Magnitude > 120 then watching = want end
+	local side, rise = 1 - math.exp(-5 * dt), 1 - math.exp(-14 * dt)
+	watching = Vector3.new(watching.X + (want.X - watching.X) * side, watching.Y + (want.Y - watching.Y) * rise, watching.Z + (want.Z - watching.Z) * side)
 	camera.CameraType = Enum.CameraType.Scriptable
-	camera.CFrame = CFrame.new(root.Position:Lerp(Vector3.new(Court.centre(seat).X, root.Position.Y, Court.centre(seat).Z), 0.5) + Vector3.new(0, 36, 6)) * CFrame.Angles(math.rad(-82), 0, 0)
-	local under = Court.at(seat, root.Position.X, root.Position.Z)
-	spot.CFrame = CFrame.new(root.Position.X, if under then Court.top + 1.2 else -500, root.Position.Z) * CFrame.Angles(0, 0, math.pi / 2)
+	camera.CFrame = CFrame.new(watching) * CFrame.Angles(math.rad(-82), 0, 0)
+	mat:draw()
+	local under = Court.at(seat, p.X, p.Z)
+	local y = if under then Court.top + cloth:height(p.X - middle.X, p.Z - middle.Z) + 0.9 else -500
+	spot.CFrame = CFrame.new(p.X, y, p.Z) * CFrame.Angles(0, 0, math.pi / 2)
 end)
 
--- Coming down: tell the server where, press into the mat for as long as rax's
--- cloth takes, then go. The wait for the answer hides inside the press.
+-- Coming down: tell the server where, then ride the cloth down and up for as
+-- long as rax's does, and go. The wait for the answer hides at the bottom.
 local pressed, body
-local function land(root)
-	local p = root.Position
-	if not Court.at(seat, p.X, p.Z) then return end
-	pressed = { at = os.clock(), sent = os.clock() }
-	remote:FireServer(p.X, p.Z)
-end
-local function launch(result)
-	local root = body and body:FindFirstChild("HumanoidRootPart")
-	local humanoid = body and body:FindFirstChildOfClass("Humanoid")
-	pressed = nil
-	if not root or not humanoid then return end
+local function launch(root, humanoid, result)
 	humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
 	local v = root.AssemblyLinearVelocity
 	root.AssemblyLinearVelocity = Vector3.new(v.X, result.launch, v.Z)
 	if trail then
 		trail.Color = if player:GetAttribute("rainbow") then ColorSequence.new(rainbow) else ColorSequence.new(Court.colors[(result.streak % 3) + 1])
 	end
-	sum.Text = result.ask.line
-	for pad = 1, 3 do faces[pad].Text = tostring(result.ask.answers[pad] or "") end
+end
+local function count(n)
+	tally.Text = if n then tostring(n) else ""
+	local pair = n and Baked.counts[n] or {}
+	for i = 1, 2 do ways[i].Text = pair[i] or "" end
+end
+local function tell(result)
+	count(result.count)
+	run.Text = if result.kind == "saved" then "🛟 Saved! Streak " .. result.streak
+		elseif result.streak > 0 then "Streak " .. result.streak
+		elseif (result.lost or 0) > 0 then "Streak over: " .. result.lost else ""
+	why.Text = if result.why then result.line .. " = " .. result.n .. ".  " .. result.why else ""
+	note(result.count or result.streak, result.kind ~= "miss")
+	if result.ask then
+		sum.Text = result.ask.line
+		for pad = 1, 3 do faces[pad].Text = tostring(result.ask.answers[pad] or "") end
+	end
 end
 remote.OnClientEvent:Connect(function(result)
-	local good = result.kind ~= "miss"
-	count.Text = if result.streak > 0 then "Streak " .. result.streak elseif (result.lost or 0) > 0 then "Streak over: " .. result.lost else ""
-	why.Text = if result.why then result.line .. " = " .. result.n .. ".  " .. result.why else ""
-	if result.kind == "saved" then count.Text = "🛟 Saved! Streak " .. result.streak end
-	note(result.streak, good)
-	task.wait(math.max(0, Baked.press - (os.clock() - (if pressed then pressed.at else 0))))
-	launch(result)
+	if pressed then pressed.result = result end
+	tell(result)
 end)
 
 local function embody(character)
@@ -142,18 +171,65 @@ end
 player.CharacterAdded:Connect(embody)
 if player.Character then task.spawn(embody, player.Character) end
 
-RunService.Heartbeat:Connect(function()
+-- From the middle of the body to the soles.
+local function soles(root, humanoid) return humanoid.HipHeight + root.Size.Y / 2 end
+local STEER, EASE = 32, 7
+RunService.Stepped:Connect(function(_, dt)
+	cloth:step(dt)
 	local root = body and body:FindFirstChild("HumanoidRootPart")
 	local humanoid = body and body:FindFirstChildOfClass("Humanoid")
 	if not root or not humanoid or humanoid.Health <= 0 then return end
-	if pressed then
-		-- Nothing came back (a lost or refused landing): land again.
-		if os.clock() - pressed.sent > 1 then pressed = nil end
-	elseif humanoid.FloorMaterial ~= Enum.Material.Air and root.AssemblyLinearVelocity.Y < 5 then
-		land(root)
+	local p, v, middle = root.Position, root.AssemblyLinearVelocity, Court.centre(seat)
+	-- One way of steering, in the air and on the cloth: ease toward the stick.
+	local want, ease = humanoid.MoveDirection * STEER, 1 - math.exp(-EASE * dt)
+	local x, z = v.X + (want.X - v.X) * ease, v.Z + (want.Z - v.Z) * ease
+	local feet = p.Y - soles(root, humanoid)
+	if not pressed and v.Y < 0 and feet <= Court.top and feet > Court.top - 12 and Court.at(seat, p.X, p.Z) then
+		-- A fast body is already into the cloth when it is noticed. Carry on from there.
+		local depth = Cloth.depth(-v.Y)
+		local into = math.asin(math.clamp((Court.top - feet) / depth, 0, 1)) / (math.pi / 2)
+		pressed = { at = os.clock() - into * Baked.press / 2, depth = depth, sent = os.clock() }
+		remote:FireServer(p.X, p.Z)
 	end
-	-- Off the edge: back over the middle, not a death.
-	if root.Position.Y < Court.top - 20 then
-		root.CFrame, root.AssemblyLinearVelocity = CFrame.new(Court.centre(seat) + Vector3.new(0, 12, 0)), Vector3.zero
+	if pressed then
+		local half, t = Baked.press / 2, os.clock() - pressed.at
+		if pressed.result and not pressed.rising then
+			-- Turn at the bottom, never before it.
+			if t >= half then pressed.rising = os.clock() end
+		end
+		local down
+		if pressed.rising then
+			local up = (os.clock() - pressed.rising) / half
+			down = math.cos(math.min(1, up) * math.pi / 2)
+			if up >= 1 then
+				local result = pressed.result
+				pressed = nil
+				root.AssemblyLinearVelocity = Vector3.new(x, 0, z)
+				return launch(root, humanoid, result)
+			end
+		else
+			down = math.sin(math.min(1, t / half) * math.pi / 2)
+			-- Not answered yet: ask again, and in the end hop and land again.
+			if os.clock() - pressed.sent > 0.3 then
+				pressed.sent = os.clock()
+				remote:FireServer(p.X, p.Z)
+			end
+			if t > 1 then
+				pressed = nil
+				root.CFrame += Vector3.new(0, Court.top + soles(root, humanoid) - p.Y, 0)
+				root.AssemblyLinearVelocity = Vector3.new(x, 60, z)
+				return
+			end
+		end
+		local depth = pressed.depth * down
+		cloth:press(p.X - middle.X, p.Z - middle.Z, depth)
+		root.AssemblyLinearVelocity = Vector3.new(x * 0.5, 0, z * 0.5)
+		root.CFrame += Vector3.new(0, Court.top + soles(root, humanoid) - depth - p.Y, 0)
+		return
+	end
+	root.AssemblyLinearVelocity = Vector3.new(x, v.Y, z)
+	if p.Y < Court.top - 20 then
+		-- Off the edge: back over the middle, not a death.
+		root.CFrame, root.AssemblyLinearVelocity = CFrame.new(middle + Vector3.new(0, 12, 0)), Vector3.zero
 	end
 end)

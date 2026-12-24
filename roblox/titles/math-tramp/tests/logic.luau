@@ -38,11 +38,40 @@ local miss = r:land(r.right_pad % 3 + 1, now, function() return false end)
 check(miss.kind == "miss" and miss.lost == 60 and miss.streak == 0 and miss.why, "a miss ends it and explains")
 check(r.best == 60 and miss.launch < Round.first, "best stands; the bounce is weak")
 r:ask(); now += 10
-check(r:land(0, now, function() error("asked with nothing to save") end).kind == "miss", "no saver spent at streak 0")
+check(r:land(r.right_pad % 2 + 1, now, function() error("asked with nothing to save") end).kind == "miss", "no saver spent at streak 0")
 for n = 2, 150 do
 	for _ = 1, 20 do
 		local a, right = Answers(n, 3, random)
 		check(a[right] == n and #a == 3, "answers for " .. n)
 	end
 end
+
+-- Idle bounces count; they are never wrong, and a wrong pad starts them over.
+local idle = Round.new(Baked, Answers, random)
+now = 0
+idle:land(0, now); idle:ask()
+local asked = idle.question
+for i = 1, 30 do
+	now += 10
+	local result = idle:land(0, now)
+	check(result.kind == "count" and result.count == i and not result.why and idle.question == asked, "bounce " .. i .. " counted")
+	check(result.launch <= Round.first + 40, "counting stays low")
+end
+now += 10
+check(idle:land(idle.right_pad % 2 + 1, now).kind == "miss" and idle.count == 0, "a wrong pad is still wrong")
+idle:ask(); now += 10
+check(idle:land(idle.right_pad, now).kind == "right", "and the right one right")
+idle:ask(); now += 10
+check(idle:land(0, now).kind == "miss", "with a run on, the net ends it")
+for n = 2, 200 do check(#Baked.counts[n] == 2, "two ways to make " .. n) end
+
+local Cloth = require("../src/shared/Cloth")
+local cloth = Cloth.new(27)
+check(cloth.still and cloth:height(3, 4) == 0, "flat to begin with")
+for i = 1, 9 do cloth:press(13, 0, 6 * i / 9); cloth:step(1 / 60) end
+check(cloth:height(13, 0) < -3 and cloth:height(-20, 0) > -1.5 and math.abs(cloth:height(26.9, 0)) < 1.5, "it gives under the body and holds at the rim")
+local high, ticks = -9, 0
+while not cloth.still and ticks < 1200 do cloth:step(1 / 60); high = math.max(high, cloth:height(13, 0)); ticks += 1 end
+check(high > 0.3 and high < 6, "it springs past flat: " .. high)
+check(cloth.still and ticks > 60 and ticks < 600, "and rings down in a few seconds: " .. ticks)
 print("ok " .. checks .. " checks")
