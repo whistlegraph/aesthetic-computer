@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local Shared = game.ReplicatedStorage:WaitForChild("Game")
 local Climb, Baked, Title, Answers = require(Shared.Climb), require(Shared.Baked), require(Shared.Title), require(Shared.Answers)
+local Ink = require(Shared.Ink)
 local Store, Shop = require(script.Store), require(script.Shop)
 
 local REROLL = 8 * 60
@@ -26,7 +27,7 @@ local function text(parent, class, size)
 	label.Font, label.TextColor3, label.TextStrokeColor3, label.TextStrokeTransparency = Enum.Font.FredokaOne, white, ink, 0
 	-- A top's writing runs along the stair; turn it to face the climber.
 	label.Rotation = if class == "SurfaceGui" then 90 else 0
-	label.Text, label.Parent = "", gui
+	label.RichText, label.Text, label.Parent = true, "", gui
 	return label
 end
 local function block(step, side, size, color)
@@ -102,7 +103,7 @@ world.Parent = workspace
 local function reroll()
 	set = Climb.roll(Baked, Answers, random)
 	for step, q in set do
-		signs[step].Text = q.line .. " = ?"
+		signs[step].Text = Ink(q.line .. " = ?")
 		for side = 1, 2 do tiles[step][side].label.Text = tostring(q.answers[side]) end
 	end
 end

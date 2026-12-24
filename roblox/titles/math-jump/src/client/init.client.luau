@@ -2,6 +2,7 @@ local Players = game:GetService("Players")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Shared = game.ReplicatedStorage:WaitForChild("Game")
 local Baked, Title = require(Shared:WaitForChild("Baked")), require(Shared:WaitForChild("Title"))
+local Ink = require(Shared:WaitForChild("Ink"))
 local remote = Shared:WaitForChild("Jump")
 local player = Players.LocalPlayer
 local ink, white = Color3.fromRGB(20, 14, 48), Color3.new(1, 1, 1)
@@ -12,7 +13,7 @@ local say = Instance.new("TextLabel")
 say.AnchorPoint, say.Position, say.Size = Vector2.new(0.5, 0), UDim2.fromScale(0.5, 0.74), UDim2.fromScale(0.7, 0.08)
 say.BackgroundTransparency, say.TextScaled, say.Font = 1, true, Enum.Font.FredokaOne
 say.TextColor3, say.TextStrokeColor3, say.TextStrokeTransparency = white, ink, 0
-say.Text, say.Parent = "Jump to the right answer!", gui
+say.RichText, say.Text, say.Parent = true, "Jump to the right answer!", gui
 -- A small screen gives up the list of people: it would cover an answer.
 local function fit()
 	local view = workspace.CurrentCamera.ViewportSize
@@ -38,7 +39,7 @@ remote.OnClientEvent:Connect(function(event)
 	elseif event.kind == "wrong" then
 		run = 0
 		note(45)
-		say.Text = event.line .. " = " .. event.n .. ".  " .. event.why
+		say.Text = Ink(event.line .. " = " .. event.n) .. ".  " .. event.why
 	else
 		say.Text = "🏆 You reached the top!"
 	end

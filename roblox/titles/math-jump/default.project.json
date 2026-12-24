@@ -3,7 +3,7 @@
   "tree": {
     "$className": "DataModel",
     "Workspace": { "$properties": { "FallenPartsDestroyHeight": -200, "StreamingEnabled": false } },
-    "ReplicatedStorage": { "Game": { "$path": "src/shared", "Answers": { "$path": "../kit/Answers.luau" } } },
+    "ReplicatedStorage": { "Game": { "$path": "src/shared", "Answers": { "$path": "../kit/Answers.luau" }, "Ink": { "$path": "../kit/Ink.luau" } } },
     "ServerScriptService": {
       "MathJump": { "$path": "src/server", "Store": { "$path": "../kit/Store.luau" }, "Shop": { "$path": "../kit/Shop.luau" } }
     },

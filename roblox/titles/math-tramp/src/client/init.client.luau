@@ -4,6 +4,7 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local Shared = game.ReplicatedStorage:WaitForChild("MathTramp")
 local Court, Round, Baked, Title = require(Shared:WaitForChild("Court")), require(Shared:WaitForChild("Round")), require(Shared:WaitForChild("Baked")), require(Shared:WaitForChild("Title"))
 local remote = Shared:WaitForChild("Tramp")
+local Ink = require(Shared:WaitForChild("Ink"))
 local Cloth, Mat = require(Shared:WaitForChild("Cloth")), require(script:WaitForChild("Mat"))
 local player = Players.LocalPlayer
 while not player:GetAttribute("Seat") do player:GetAttributeChangedSignal("Seat"):Wait() end
@@ -17,16 +18,16 @@ local function label(parent, size, position, color)
 	local l = Instance.new("TextLabel")
 	l.Size, l.Position, l.AnchorPoint = size, position, Vector2.new(0.5, 0)
 	l.BackgroundTransparency, l.TextColor3, l.TextStrokeColor3, l.TextStrokeTransparency = 1, color, ink, 0
-	l.Font, l.TextScaled, l.Text, l.Parent = Enum.Font.FredokaOne, true, "", parent
+	l.RichText, l.Font, l.TextScaled, l.Text, l.Parent = true, Enum.Font.FredokaOne, true, "", parent
 	return l
 end
 local sum = label(gui, UDim2.fromScale(0.38, 0.14), UDim2.fromScale(0.5, 0.07), white)
 local run = label(gui, UDim2.fromScale(0.4, 0.07), UDim2.fromScale(0.5, 0.21), Color3.fromRGB(255, 234, 104))
-local why = label(gui, UDim2.fromScale(0.8, 0.07), UDim2.fromScale(0.5, 0.88), Color3.fromRGB(100, 255, 224))
+local why = label(gui, UDim2.fromScale(0.8, 0.07), UDim2.fromScale(0.5, 0.88), white)
 -- The bounces nobody is asking about, counted large under the mat, clear of the answers,
 -- with rax's two ways to make the number either side.
 local tally = label(gui, UDim2.fromScale(0.2, 0.17), UDim2.fromScale(0.5, 0.76), white)
-local ways = { label(gui, UDim2.fromScale(0.16, 0.075), UDim2.fromScale(0.31, 0.81), Court.colors[2]), label(gui, UDim2.fromScale(0.16, 0.075), UDim2.fromScale(0.69, 0.81), Court.colors[1]) }
+local ways = { label(gui, UDim2.fromScale(0.16, 0.075), UDim2.fromScale(0.31, 0.81), white), label(gui, UDim2.fromScale(0.16, 0.075), UDim2.fromScale(0.69, 0.81), white) }
 sum.Text = "Bounce to start!"
 -- The pads need the middle. A wide screen puts the sum up beside Roblox's own
 -- buttons; a small one gives up the list of people.
@@ -45,7 +46,7 @@ local faces = {}
 for pad = 1, 3 do
 	local board = Instance.new("BillboardGui")
 	board.Adornee, board.AlwaysOnTop = court:WaitForChild("Pad" .. pad), true
-	board.Size, board.StudsOffsetWorldSpace, board.MaxDistance = UDim2.new(10, 56, 6, 34), Vector3.new(0, 3, 0), 2000
+	board.Size, board.StudsOffsetWorldSpace, board.MaxDistance = UDim2.new(10, 24, 6, 18), Vector3.new(0, 3, 0), 2000
 	board.Name, board.ResetOnSpawn, board.Parent = "Face" .. pad, false, player.PlayerGui
 	faces[pad] = label(board, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0), white)
 end
@@ -144,17 +145,17 @@ end
 local function count(n)
 	tally.Text = if n then tostring(n) else ""
 	local pair = n and Baked.counts[n] or {}
-	for i = 1, 2 do ways[i].Text = pair[i] or "" end
+	for i = 1, 2 do ways[i].Text = Ink(pair[i] or "") end
 end
 local function tell(result)
 	count(result.count)
 	run.Text = if result.kind == "saved" then "🛟 Saved! Streak " .. result.streak
 		elseif result.streak > 0 then "Streak " .. result.streak
 		elseif (result.lost or 0) > 0 then "Streak over: " .. result.lost else ""
-	why.Text = if result.why then result.line .. " = " .. result.n .. ".  " .. result.why else ""
+	why.Text = if result.why then Ink(result.line .. " = " .. result.n) .. ".  " .. result.why else ""
 	note(result.count or result.streak, result.kind ~= "miss")
 	if result.ask then
-		sum.Text = result.ask.line
+		sum.Text = Ink(result.ask.line)
 		for pad = 1, 3 do faces[pad].Text = tostring(result.ask.answers[pad] or "") end
 	end
 end

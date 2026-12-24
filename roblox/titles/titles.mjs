@@ -53,18 +53,19 @@ export function review(title, code = '') {
 
 async function check(slug) {
   await bake(slug);
-  const files = [...sources(at(slug, 'src')), ...['Store', 'Shop', 'Answers'].map(f => resolve(here, 'kit', `${f}.luau`))];
+  const files = [...sources(at(slug, 'src')), ...['Store', 'Shop', 'Answers', 'Ink'].map(f => resolve(here, 'kit', `${f}.luau`))];
   const problems = review(read(slug), files.map(f => readFileSync(f, 'utf8')).join('\n'));
   if (problems.length) throw new Error(problems.join('\n'));
   execFileSync('luau-compile', ['--null', ...files], { stdio: ['ignore', 'ignore', 'inherit'] });
   const tests = execFileSync('luau', [at(slug, 'tests/logic.luau')], { encoding: 'utf8' }).trim();
+  const ink = execFileSync('luau', [resolve(here, 'kit/tests/ink.luau')], { encoding: 'utf8' }).trim();
   // The real Store.luau, run between a stand-in data store and its checks.
   const [before, after] = readFileSync(resolve(here, 'kit/tests/store.luau'), 'utf8').split('--STORE--');
   mkdirSync(resolve(here, 'build'), { recursive: true });
   const joined = resolve(here, 'build/store-test.luau');
   writeFileSync(joined, before + readFileSync(resolve(here, 'kit/Store.luau'), 'utf8') + after);
   const saving = execFileSync('luau', [joined], { encoding: 'utf8' }).trim();
-  return { slug, listing: 'ok', compiled: files.length, tests, saving };
+  return { slug, listing: 'ok', compiled: files.length, tests, ink, saving };
 }
 
 async function build(slug) {
