@@ -2,8 +2,9 @@
 -- Every sixth step is a checkpoint, one wide platform with no question.
 local Climb = {}
 Climb.steps, Climb.every = 60, 6
-Climb.radius, Climb.apart, Climb.size = 60, 12, 9
-Climb.turn, Climb.rise = math.rad(14), 5
+-- Under half of what a body can jump: the sum is the hard part, not the leap.
+Climb.radius, Climb.apart, Climb.size = 60, 11, 10
+Climb.turn, Climb.rise = math.rad(12.5), 3
 
 function Climb.checkpoint(step) return step % Climb.every == 0 end
 -- The checkpoint a player at this step goes back to.

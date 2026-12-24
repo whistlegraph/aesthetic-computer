@@ -19,7 +19,7 @@ local function label(parent, size, position, color)
 	l.Font, l.TextScaled, l.Text, l.Parent = Enum.Font.FredokaOne, true, "", parent
 	return l
 end
-local sum = label(gui, UDim2.fromScale(0.7, 0.14), UDim2.fromScale(0.5, 0.07), white)
+local sum = label(gui, UDim2.fromScale(0.38, 0.14), UDim2.fromScale(0.5, 0.07), white)
 local count = label(gui, UDim2.fromScale(0.4, 0.07), UDim2.fromScale(0.5, 0.21), Color3.fromRGB(255, 234, 104))
 local why = label(gui, UDim2.fromScale(0.8, 0.055), UDim2.fromScale(0.5, 0.29), Color3.fromRGB(100, 255, 224))
 sum.Text = "Bounce to start!"
@@ -28,9 +28,9 @@ local faces = {}
 for pad = 1, 3 do
 	local board = Instance.new("BillboardGui")
 	board.Adornee, board.AlwaysOnTop = court:WaitForChild("Pad" .. pad), true
-	board.Size, board.StudsOffsetWorldSpace, board.MaxDistance = UDim2.new(10, 70, 6, 42), Vector3.new(0, 3, 0), 2000
-	board.Parent = gui
-	faces[pad] = label(board, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0), Court.colors[pad])
+	board.Size, board.StudsOffsetWorldSpace, board.MaxDistance = UDim2.new(13, 80, 8, 50), Vector3.new(0, 3, 0), 2000
+	board.Name, board.ResetOnSpawn, board.Parent = "Face" .. pad, false, player.PlayerGui
+	faces[pad] = label(board, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0), white)
 end
 
 local function note(streak, good)
@@ -85,14 +85,20 @@ end
 local rainbow = {}
 for i = 0, 6 do rainbow[i + 1] = ColorSequenceKeypoint.new(i / 6, Color3.fromHSV(i / 7, 0.7, 1)) end
 
--- The camera hangs over the rider and tips to keep the pads in view: from high
--- up they are straight below. The sticks steer by it, so every court feels the same.
+-- The camera hangs over the rider, leaning to the middle of the court, and never
+-- turns: left stays left. The sticks steer by it, so every court feels the same.
 local camera = workspace.CurrentCamera
+-- Where the body would come down now: from the air nothing else tells you.
+local spot = Instance.new("Part")
+spot.Shape, spot.Size, spot.Material, spot.Color = Enum.PartType.Cylinder, Vector3.new(0.2, 5, 5), Enum.Material.Neon, white
+spot.Anchored, spot.CanCollide, spot.CanTouch, spot.CanQuery, spot.Transparency, spot.Parent = true, false, false, false, 0.25, workspace
 RunService:BindToRenderStep("MathTramp", Enum.RenderPriority.Camera.Value + 1, function()
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	if not root then return end
 	camera.CameraType = Enum.CameraType.Scriptable
-	camera.CFrame = CFrame.lookAt(root.Position + Vector3.new(0, 30, 16), root.Position:Lerp(Court.centre(seat), 0.5))
+	camera.CFrame = CFrame.new(root.Position:Lerp(Vector3.new(Court.centre(seat).X, root.Position.Y, Court.centre(seat).Z), 0.5) + Vector3.new(0, 36, 6)) * CFrame.Angles(math.rad(-82), 0, 0)
+	local under = Court.at(seat, root.Position.X, root.Position.Z)
+	spot.CFrame = CFrame.new(root.Position.X, if under then Court.top + 1.2 else -500, root.Position.Z) * CFrame.Angles(0, 0, math.pi / 2)
 end)
 
 -- Coming down: tell the server where, press into the mat for as long as rax's

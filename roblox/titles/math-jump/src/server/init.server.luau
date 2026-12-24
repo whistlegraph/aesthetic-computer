@@ -17,12 +17,15 @@ local function text(parent, class, size)
 	if class == "SurfaceGui" then
 		gui.Face, gui.CanvasSize = Enum.NormalId.Top, Vector2.new(400, 400)
 	else
-		gui.Size, gui.MaxDistance = size, 90
+		-- Near enough for this jump, and little of the next.
+		gui.Size, gui.MaxDistance = size, 34
 	end
 	gui.Parent = parent
 	local label = Instance.new("TextLabel")
 	label.Size, label.BackgroundTransparency, label.TextScaled = UDim2.fromScale(1, 1), 1, true
 	label.Font, label.TextColor3, label.TextStrokeColor3, label.TextStrokeTransparency = Enum.Font.FredokaOne, white, ink, 0
+	-- A top's writing runs along the stair; turn it to face the climber.
+	label.Rotation = if class == "SurfaceGui" then 90 else 0
 	label.Text, label.Parent = "", gui
 	return label
 end
@@ -31,14 +34,18 @@ local function block(step, side, size, color)
 	local p = Instance.new("Part")
 	p.Anchored, p.Size, p.Color, p.Material = true, size, color, Enum.Material.SmoothPlastic
 	p.TopSurface = Enum.SurfaceType.Smooth
-	-- Turned so the top's writing is upright to somebody climbing toward it.
 	p.CFrame, p.Parent = CFrame.new(x, y, z) * CFrame.Angles(0, -a + math.pi, 0), world
 	return p
 end
-local function above(step)
-	local x, y, z = Climb.place(step)
-	return CFrame.new(x, y + 5, z)
+-- Words that hang in the air. From the step below, a platform's top is edge on.
+local function sign(step, side, up, size)
+	local x, y, z = Climb.place(step, side)
+	local post = Instance.new("Part")
+	post.Anchored, post.CanCollide, post.CanTouch, post.CanQuery, post.Transparency = true, false, false, false, 1
+	post.Size, post.CFrame, post.Parent = Vector3.one, CFrame.new(x, y + up, z), world
+	return text(post, "BillboardGui", size)
 end
+local sides = { Color3.fromRGB(255, 110, 185), Color3.fromRGB(80, 225, 200) }
 
 local function climberOf(hit)
 	local character = hit:FindFirstAncestorOfClass("Model")
@@ -70,26 +77,24 @@ for step = 0, Climb.steps do
 	else
 		tiles[step] = {}
 		for side = 1, 2 do
-			local p = block(step, side, Vector3.new(Climb.size, 1.4, Climb.size), Color3.fromRGB(100, 200, 255))
-			local tile = { part = p, label = text(p, "SurfaceGui"), down = false }
+			local p = block(step, side, Vector3.new(Climb.size, 1.4, Climb.size), sides[side])
+			local tile = { part = p, label = sign(step, side, 3, UDim2.fromScale(8, 4.2)), down = false }
 			tiles[step][side] = tile
 			p.Touched:Connect(function(hit)
 				local climber = climberOf(hit)
 				local q = set[step]
-				if not climber or not q or tile.down then return end
+				-- A step already answered is safe on both sides.
+				if not climber or not q or tile.down or climber.at >= step then return end
 				if side == q.right then arrive(climber, step) return end
 				tile.down = true
 				p.CanCollide, p.Transparency, p.Color = false, 0.6, Color3.fromRGB(255, 70, 90)
 				remote:FireClient(climber.player, { kind = "wrong", line = q.line, n = q.n, why = Baked.lessons[q.why] })
 				task.delay(2.5, function()
-					p.CanCollide, p.Transparency, p.Color, tile.down = true, 0, Color3.fromRGB(100, 200, 255), false
+					p.CanCollide, p.Transparency, p.Color, tile.down = true, 0, sides[side], false
 				end)
 			end)
 		end
-		local post = Instance.new("Part")
-		post.Anchored, post.CanCollide, post.CanTouch, post.CanQuery, post.Transparency = true, false, false, false, 1
-		post.Size, post.CFrame, post.Parent = Vector3.one, above(step), world
-		signs[step] = text(post, "BillboardGui", UDim2.fromScale(14, 4))
+		signs[step] = sign(step, nil, 8, UDim2.fromScale(14, 4))
 	end
 end
 world.Parent = workspace

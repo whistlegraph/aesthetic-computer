@@ -24,13 +24,14 @@ function World.build()
 		disk(court, "Rim", Court.netRadius + 1.5, 1.6, centre - Vector3.new(0, 0.5, 0), Color3.fromRGB(255, 138, 60))
 		disk(court, "Net", Court.netRadius, 1, centre, Color3.fromRGB(46, 36, 84), Enum.Material.Fabric)
 		for pad = 1, 3 do
-			disk(court, "Pad" .. pad, Court.padRadius, 1, Court.pad(seat, pad) + Vector3.new(0, 0.3, 0), Court.colors[pad], Enum.Material.Neon)
+			disk(court, "Pad" .. pad, Court.padRadius, 1, Court.pad(seat, pad) + Vector3.new(0, 0.3, 0), Court.colors[pad])
 		end
 	end
-	-- Rings to fly through, one for each stretch of a run.
+	-- Marks to pass, one for each stretch of a run, off the far edge: over the
+	-- middle the camera runs into them.
 	for i, height in { 90, 160, 240, 330 } do
 		for seat = 1, Court.count do
-			local ring = disk(model, "Sky" .. i, 1.6, 1.6, Court.centre(seat) + Vector3.new(0, height, 0), Color3.fromHSV(i / 5, 0.6, 1), Enum.Material.Neon)
+			local ring = disk(model, "Sky" .. i, 1.6, 1.6, Court.centre(seat) + Vector3.new(0, height, -Court.netRadius), Color3.fromHSV(i / 5, 0.6, 1), Enum.Material.Neon)
 			ring.CanCollide, ring.CanTouch, ring.Transparency = false, false, 0.25
 		end
 	end

@@ -140,5 +140,7 @@ animals), the obby, Flying Heads. Start another when one of these holds players.
 
 ## Not proven yet
 
-Neither title has run in the Roblox engine. Local tests cover the rules, saving,
-equations and compilation, not movement, camera, phone controls, sound or lag.
+Both titles have run in Studio on a Mac (2026-12-24), played by a script. Math
+Jump: all 60 steps, a wrong answer back to the checkpoint, the win. Math
+Trampoline: a run of 6, a miss, a new run. Not tried: phone controls and
+layout, two or more players, lag, saving and purchases on a published place.
