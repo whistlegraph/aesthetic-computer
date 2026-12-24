@@ -17,7 +17,7 @@ export function voyage(seconds,focused = false) {
   const latitude=Math.asin(.5*Math.sin(angle));
   return {latitude:latitude*180/Math.PI, longitude:Math.atan2(Math.sqrt(.75)*Math.sin(angle),Math.cos(angle))*180/Math.PI,
     heading:Math.atan2(Math.sqrt(.75),.5*Math.cos(angle))*180/Math.PI, speed,
-    offset:distance%(20*Math.PI), crestOffset:distance%32, ...adrift(seconds-epoch,focused === true)};
+    offset:distance%(20*Math.PI), crestOffset:distance%32, ...adrift(seconds-epoch,focused)};
 }
 const RAD=Math.PI/180;
 const FLOOD_AT = 9;
@@ -441,7 +441,10 @@ function turnAt(tick) {
   return angle;
 }
 function adrift(t,focused) {
+  const holiday=focused==='holiday';
   const drift=passage(t), wash=tide(t+epoch), bearing=incoming(wash.cycle);
+  // 🎄 No wave comes over a bowl with snow lying in it: its clock stands at the first dry second.
+  if (holiday) wash.age=WASH_END+1;
   const tick=Math.floor(t*rate), f=t*rate-tick;
   const turned=turnAt(tick), spin=(((t*YAW.steady+turned+f*(turnAt(tick+1)-turned))%360)+360)%360;
   wash.angle=bearing-spin*RAD;
@@ -451,7 +454,7 @@ function adrift(t,focused) {
     return {phase:phase%(2*Math.PI), kx:k*(x*ca-z*sa), kz:k*(z*ca+x*sa),height,sharp,k};
   });
   const a=floatAt(tick), b=floatAt(tick+1);
-  const [heel,rollRate,rollAccel] = focused ? heelAt(wash.age) : [0,0,0];
+  const [heel,rollRate,rollAccel] = focused === true ? heelAt(wash.age) : [0,0,0];
   const low = incoming(wash.cycle+1), hx = -.92*Math.sin(low), hz = -.92*Math.cos(low);
   const lift=a.lift+f*(b.lift-a.lift)+12.6*heel;
   const sx=a.sx+f*(b.sx-a.sx)+hx*heel, sz=a.sz+f*(b.sz-a.sz)+hz*heel;
@@ -468,7 +471,7 @@ function adrift(t,focused) {
   // How fast those rates are changing: the tub's own acceleration over this step of its float (deckFeel, below).
   const ax=(b.vx-a.vx)*rate+hx*rollAccel, az=(b.vz-a.vz)*rate+hz*rollAccel;
   const accel=[ax*ca-az*sa,(b.vy-a.vy)*rate+12.6*rollAccel,az*ca+ax*sa];
-  if (focused) swimPool(wash,up,rates,heel);
+  if (focused === true || holiday) swimPool(wash,up,rates,heel);
   else wash.slope=poolSlope(up,rates,wash.age);
   const meteor=meteorPass(wash);
   const surge=meteor && meteor.dt>=0 ? meteor : undefined;

@@ -91,7 +91,7 @@ import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
-import { BARE_STAGE, COMPETITIVE, FOCUSED_BOWL, isBowl, HZ, DT, SWIM_TICKS, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
+import { BARE_STAGE, COMPETITIVE, bowlFocused, isBowl, HZ, DT, SWIM_TICKS, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, bowlMovement, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, sampleWaveItems, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
 import { WireWatch, browserFamily, engineNames } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
@@ -163,7 +163,8 @@ import { pickGoreSounds } from './gore.mjs';
 const kidlispWall = (...given) => import('./kidlisp-wall.mjs').then((m) => m.kidlispWall(...given));
 import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
 import { tapeDots, tapePlan, wristPiece, wristPointer, wristApps, wristRadioRows, wristXYZ, wristTheme } from './wrist.mjs';
-import { weatherAt } from './weather.mjs';
+import { weatherAt, holidayWeather } from './weather.mjs';
+import { SNOW } from './snowball.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { contactLevelAt, feetWet } from './water-motion.mjs';
 import { surfAt, waterSurface, bowlBuildHeight, voyage, tide, matCountdown } from './bowl-ship.mjs';
@@ -554,7 +555,18 @@ let bowlCorrection;
 function liveBowl() {
   return snapshot && bowlCorrection?.tick > snapshot.tick ? bowlCorrection : snapshot;
 }
-const focusedBowl = () => isBowl(room) && liveBowl()?.bowlMode === FOCUSED_BOWL;
+const focusedBowl = () => isBowl(room) && bowlFocused(liveBowl()?.bowlMode);
+// ❄️ In the holiday bowl an empty hand is a snowball (snowball.mjs): any use of it throws, and held it goes on throwing.
+const snowReady = () => focusedBowl() === 'holiday' && emptyHandsOnFoot() && !player.skyEntry && !player.midlife && !player.seaTicks && !player.highBar;
+function snowNote(event) {
+  if (seat < 0) return;
+  const name = i => { const m = members.find(m => m.seat === i); return m?.handle ? '@' + m.handle : m?.name || 'someone'; };
+  const note = (text, color, ms = 1600) => { streakNote = {text, until:performance.now()+ms, color}; };
+  if (event.type === 'snowwin') note(event.seat === seat ? 'You win the snowball fight!' : name(event.seat) + ' wins the snowball fight!', 0xffe066, 5000);
+  else if (event.score >= SNOW.goal) return;
+  else if (event.attacker === seat && event.seat !== undefined) note((event.head ? 'Head! +2' : 'Hit! +1') + (event.score ? ' - ' + event.score + ' of ' + SNOW.goal : ''), 0xdff0ff);
+  else if (event.seat === seat) note(name(event.attacker) + ' got you', 0xffb0a8);
+}
 const highBarOpen = () => room===STAGE && BARE_STAGE && PLAIN_ROOF && snapshot?.stageScheme==='practice' && !liveBowl()?.bowlScheme;
 let paintPoint; // Where the last aim met the No Paint glass, for its hand.
 function pointedPaint(x,y) {
@@ -633,7 +645,7 @@ function wallStone(x,y) {
   if (!practiceHere()) return null;
   const active = liveBowl()?.bowlScheme;
   // A trip changes only this player's room. The bowl's games stay put.
-  if (BARE_STAGE && room===STAGE && snapshot?.stageScheme==='practice' &&
+  if (BARE_STAGE && room===STAGE && snapshot?.stageScheme==='practice' && focusedBowl() !== 'holiday' &&
       !panels.hot?.panel && !snapshot.duel?.holders.includes(seat)) {
     const target=facingField(player,x==null ? view.aimForward() : view.aimRay(x,y));
     if (target) return target;
@@ -1261,7 +1273,7 @@ function carScreen(rideNow) {
 // 🌧️ What falls over Los Angeles falls here: asked of the server now and
 // every five minutes (weather.mjs).
 const placeOf = (id) => { const c = cellOf(id); return c ? { x: c.i * SPAN, z: c.j * SPAN } : null; };
-let weather = null, localForecast = null, weatherSecond = -1, weatherRoom = null;
+let weather = null, localForecast = null, weatherSecond = -1, weatherRoom = null, weatherHoliday = false;
 // 👀 The people in the rooms around this one (the server's `beyond`), eased
 // from where each was last drawn to where they were last heard of.
 // 🛫 The idle flyover (flyover.mjs): the tour, where on it this drone is, and when anyone last touched a control.
@@ -5630,7 +5642,7 @@ function connect(adopt = null, replacing = null) {
     if (data.duel || duelPlayback.duel)
       duelPlayback.receive(replay || deathShow ? null : data.duel,
         {tick:data.tick,seat,ack:data.acks[seat],life:own?.life,now:simulationTime(messageAt)});
-    if (data.bowlMode === FOCUSED_BOWL && snapshot?.bowlMode !== FOCUSED_BOWL) leaveBowlActivities();
+    if (bowlFocused(data.bowlMode) && !bowlFocused(snapshot?.bowlMode)) leaveBowlActivities();
     const field=battlefield(room);
     if (field && sheetOpen && !document.hidden && !secondPlayer && sfx.ready && seat>=0) {
       const cue=(fieldCalls??=new FieldCalls()).read(field.name,data,seat);
@@ -5801,7 +5813,16 @@ function connect(adopt = null, replacing = null) {
         if (event.attacker === seat) face.grinAt = performance.now();
         if (event.seat === seat) { face.hurtAt = performance.now(); face.hurtSide = 0; }
       }
-      if (event.type === 'throw') sfx.toss();
+      if (event.type === 'throw' || event.type === 'snowtoss') sfx.toss();
+      if (event.type === 'snowsplat') {
+        snowSplats = [...snowSplats.slice(-15), {id:event.id, at:event.at, power:event.seat === undefined ? .6 : 1}];
+        // (A soft slap and the powder after it.)
+        sfx.noise(.07, {from:event.seat === undefined ? 900 : 1500, to:240, volume:event.seat === undefined ? .05 : .085, place:event.at});
+        sfx.noise(.22, {at:.03, from:3800, to:1600, volume:.022, place:event.at});
+        if (event.seat === seat) face.hurtAt = performance.now();
+        snowNote(event);
+      }
+      if (event.type === 'snowwin') { snowNote(event); sfx.obby('prize'); if (event.seat === seat) face.grinAt = performance.now(); }
       if (event.type === 'hit') soundHit(event, data.events);
       const splash=event.type==='blast' && event.rocket?.hits.some(h=>h.seat===seat && !h.ko);
       if (((event.type==='hit' && event.seat===seat) || splash) && player) {
@@ -6016,6 +6037,7 @@ canvas.addEventListener('click', (e) => {
   // Taking the weapon can leave the mouse unlocked until the next click.
   // That click still belongs to the duel.
   if (!locked() && !touchy(e) && e.button === 0 && !typing() && !dock && snapshot?.duel?.holders.includes(seat)) useQueued = true;
+  if (!locked() && !touchy(e) && e.button === 0 && !typing() && !dock && !wristControls() && !radial.open && snowReady()) { useQueued = true; if (freeCursor) return; }
   if (!locked() && !freeCursor && !touchy(e) && isBowl(room) && !holding() && !wristControls() &&
       !typing() && !dock && !radial.open && player?.alive && !player.bike) {
     tapOrder(e.offsetX, e.offsetY, performance.now(), true);
@@ -6681,7 +6703,7 @@ function playCaps() {
   return playButtons({ body, highBar:!!player?.highBar, barLayout:!!player?.flipOpen?.bar, skate: skating(), held: body && holding(), face: aimedDisplay(),
     remote: player?.remote!=null ? (player.rcDrive?'driving':'held') : reachRemote() ? 'near' : null,
     build: room===STAGE && BARE_STAGE && !liveBowl()?.bowlScheme && !holding() && buildBodyReady(),
-    cat: reachCat(),
+    cat: reachCat(), snow: snowReady(),
     shot: heldKind() === 'shoot', ride: !!vehicleAction(),
     fencing: body && heldKind()==='saber' && (snapshot.duel.startedAt == null ? 'wait' : 'fight'),
     launcher: body && rocketFight(),
@@ -7794,7 +7816,7 @@ document.addEventListener('keydown', (e) => {
     else if (canSpray()) {
       if (!firingKeys.size) chalkEdges.push(markOnBowl(sprayPointer()));
       firingKeys.add(e.code);
-    } else { if (holding()) firingKeys.add(e.code); useQueued = true; }
+    } else { if (holding() || snowReady()) firingKeys.add(e.code); useQueued = true; }
   }
   // B and D-pad left share the ride action.
   if (seat >= 0 && e.code === 'KeyB' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) bikeQueued = true;
@@ -7853,7 +7875,7 @@ document.addEventListener('mousedown', (e) => {
   if (seat >= 0 && locked() && e.button === 0 && (holding() || isBowl(room))) {
     e.preventDefault();
     if (officeFists()) { punchQueued |= 2; return; }
-    mouseFiring = !!holding();
+    mouseFiring = !!holding() || snowReady();
     if (canMarkBowl()) chalkEdges.push(markOnBowl(null));
     else useQueued = true;
     return;
@@ -8841,7 +8863,7 @@ function soundHit(event, events, start = 0) {
 const downed = () => seat >= 0 && player?.alive === false && !player.midlife && !!snapshot?.heads;
 // 🔥 More than one ended by one shot, in the upper-left status line (match.mjs streak): two is a double kill, and on.
 const STREAKS = ['double kill', 'multi kill', 'mega kill', 'giga kill', 'tera kill', 'rax kill'];
-let streakNote = null;
+let streakNote = null, snowSplats = [];
 let turnHeld = 0; // 🎯 seconds the look stick has been hard across (the turn boost)
 const BILLBOARD_RES = { north: 64, west: 96 }; // 🪧 (ninety-six squares across its thirty-two metres, a third of a metre each. A hundred and sixty read finer but every square is two triangles turned in JavaScript each frame it is in view: 28,800 of them took the frame rate to fifteen. The finer picture wants the billboard as one texture: not yet.)
 let billboardCodes = [], billboardShown = -1; // 🪧 the pieces it turns through, and which is up
@@ -9267,7 +9289,7 @@ function applyPrediction() {
   const bed = battlefield(room)?.key === FOUNDRY.key ? FOUNDRY_MAT : trampolineGeometry(data.stageScheme, BARE_STAGE);
   predictedTrampoline = data.trampoline && bed ? new Trampoline(data.trampoline, bed) : null;
   predictedTrampBowl = data.trampBowl && new Trampoline(data.trampBowl, TRAMP_BED);
-  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players, data.epoch, data.bowlMode===FOCUSED_BOWL, predictedTrampBowl);
+  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players, data.epoch, bowlFocused(data.bowlMode), predictedTrampBowl);
   // How far the server's word moved us from where we thought we were: zero
   // when prediction holds (?debug reads it).
   if (player && !changedLife) {
@@ -9487,10 +9509,11 @@ function step(now, xr) {
     return;
   }
   const second = Math.floor(worldClock / 1000);
-  if (!filmWeather && (second !== weatherSecond || weatherRoom !== room)) {
-    weather = battlefield(room)?.weather ?? (localForecast && weatherAt(localForecast, second));
+  if (!filmWeather && (second !== weatherSecond || weatherRoom !== room || weatherHoliday !== (focusedBowl() === 'holiday'))) {
+    weather = battlefield(room)?.weather ?? (focusedBowl() === 'holiday' ? holidayWeather(localForecast, second) : localForecast && weatherAt(localForecast, second));
     weatherRoom = room;
     weatherSecond = second;
+    weatherHoliday = focusedBowl() === 'holiday';
   }
   stepLifts(worldClock); // 🛗 the annex's lift, where the room's clock has it (world.mjs): the body is moved over the same boxes the room moves it over
   const connectedPads = readGamepads(padBrowser());
@@ -10092,7 +10115,8 @@ function step(now, xr) {
   const canPunch = !focusedBowl() && emptyHandsOnFoot() && !player.balloon && (controller.id || officeFists()) && sheetOpen && !down && !away &&
     !resting && !document.hidden && !screenHasControls && !typing() && !radial.open && !chalkMode && !replay && !xr;
   if (!canPunch) punchQueued = 0; // 👊 (One punch, the right hand's, on RT: LT threw a left until 2026-12-06, @jeffrey: "no need for a left handed punch".)
-  if ((gunHeld || canReach || canPunch) && controller.id && !screenHasControls) {
+  const snowHand = snowReady() && sheetOpen && !down && !away && !document.hidden && !screenHasControls && !typing() && !radial.open && !chalkMode && !replay && !deathShow;
+  if ((gunHeld || canReach || canPunch || snowHand) && controller.id && !screenHasControls) {
     if (trigger(rtState, rt).fired && !safetyHeld && !typing() && !radial.open && !chalkMode) {
       if (schemeAtHand) selectSchemeRow(schemeAtHand);
       else useQueued = true;
@@ -10127,6 +10151,7 @@ function step(now, xr) {
   const drawPower = pullingNade ? nadePower(now - nadeGrip.since) : 0;
   const continuingFire = gunHeld && !emptyGun && !safety && !safetyHeld && !screenHasControls && heldAuto() &&
     !typing() && !radial.open && !chalkMode && !dock && (firingKeys.size || mouseFiring || (controller.id && rtState.down));
+  const throwingSnow = snowHand && (firingKeys.size || mouseFiring || (controller.id && rtState.down));
   if (safety) {
     if (useQueued && player?.alive && !wristInput) safetyClick(now);
     if (firingKeys.size || mouseFiring || rtState.down) safetyHeld = true;
@@ -10856,6 +10881,7 @@ function step(now, xr) {
       // Holding jump also controls a ride, a trampoline bounce or an airborne climb.
       buttons: jumpQueued || (!screenHasControls && ((!skating() && keys.has('Space')) || gamepad.hold) && (!!player?.bike || !!player?.trampoline || player?.onGround === false)) ? 1 : 0,
       use: (throwQueued || ((nade ? !!nadeGrip?.released : useQueued || !!continuingFire) && !safety)) && !screenHasControls,
+      ...(snowHand && (useQueued || throwingSnow || gamepad.use) ? {snow:true} : {}),
       ...(canPunch && punchQueued && !dropQueued && !pendingScheme ? {punch:punchQueued} : {}),
       ...(pullingNade ? {nadePull:true} : {}),
       ...(nadeGrip?.released ? {nadeThrow:true} : {}),
@@ -11002,7 +11028,7 @@ function step(now, xr) {
       const worldTick = Math.max(snapshot.tick, predictionTick) + pending.length;
       const obstacles = solids(), fixed = fixedBoxes(worldTick);
       const seaSeconds = roomTimeAtTick(snapshot, worldTick)/1000;
-      player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, focusedBowl() ? voyage(seaSeconds,true) : seaSeconds, predictedTrampBowl));
+      player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, focusedBowl() ? voyage(seaSeconds,focusedBowl()) : seaSeconds, predictedTrampBowl));
       // Sound the impact on this step and suppress its echo from the room.
       if (player.flipBop && !before.flipBop && sfx.ready && !replay && !deathShow) {
         for (const start of predictedSelfBops) if (start < c.seq - HORIZON) predictedSelfBops.delete(start);
@@ -12046,7 +12072,8 @@ function step(now, xr) {
     replayBursts:shown!==null ? replayRocketBursts(replay?.log || replayLog,shown) : null,
     items: (then || snapshot)?.items,
     bowlScheme: (then || liveBowl())?.bowlScheme,
-    focusedBowl: (then || liveBowl())?.bowlMode === FOCUSED_BOWL,
+    focusedBowl: bowlFocused((then || liveBowl())?.bowlMode),
+    snowFight: (then || snapshot)?.snow, snowSplats: then ? null : snowSplats,
     sunglasses: (isBowl(room) || room === GIB_ROOM) && seat >= 0 ? lensFor(snapshot?.players?.[seat]?.sunglasses) || null : undefined,
     rc:raceView(then || snapshot,ocean),
     cat: catVoice(catOf(then || snapshot)),
@@ -12335,7 +12362,7 @@ function step(now, xr) {
     pairShown ? guestPair.userCode ? 'Check the sign-in code on your phone before continuing.' :
       'Enter the four-digit sign-in code on your phone.' :
     barLabel || trampLabel || (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || remoteLabel || catLabel || (!scene.bare && (scene.mirrorHint?.label ||
-    guestLabels[watching ? (watchingPaint && guestPair?.url ? 'nopaint' : 'watch') : scene.guestStart ? 'play' : scene.guestLogin])) || (focusedBowl() ? 'Focused bowl. WASD moves, mouse aims and Space jumps.' + kiteLabel : scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : promptUnavailable() ? localLabel : playLabel);
+    guestLabels[watching ? (watchingPaint && guestPair?.url ? 'nopaint' : 'watch') : scene.guestStart ? 'play' : scene.guestLogin])) || (snowReady() ? 'Snowball fight. Press F, click, RT or Throw to throw. A body is one point, a head two, first to ten wins.' : focusedBowl() ? 'Focused bowl. WASD moves, mouse aims and Space jumps.' + kiteLabel : scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : promptUnavailable() ? localLabel : playLabel);
   const description = scene.guestLive && !scene.bare ? label + ' ' + scene.guestLive.label : label;
   if (canvas.ariaLabel !== description) canvas.ariaLabel = description;
   if (bootCover && ((connected && snapshot) || signal.shown)) {

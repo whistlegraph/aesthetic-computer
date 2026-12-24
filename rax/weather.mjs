@@ -32,6 +32,15 @@ export function read(json, now = Date.now()) {
     rise: share(json?.daily?.sunrise?.[0], 0.25), set: share(json?.daily?.sunset?.[0], 0.75), at: now };
 }
 
+// ❄️ The holiday bowl's own weather, whatever Los Angeles is doing: snow, a
+// low sky and an easy wind that swells and turns. The real sun is kept.
+export function holidayWeather(base, seconds) {
+  const swell = .5 + .5 * Math.sin(seconds * 2 * Math.PI / 97);
+  return { ...CLEAR, rise: base?.rise ?? CLEAR.rise, set: base?.set ?? CLEAR.set, at: base?.at ?? 0,
+    snow: +(.62 + .3 * swell).toFixed(3), cloud: .7, wind: 1.4 + 2 * swell, gust: 2.4 + 2.6 * swell,
+    from: (300 + 35 * Math.sin(seconds * 2 * Math.PI / 263) + 360) % 360 };
+}
+
 // Passing fronts use the shared world clock in seconds. A player joining
 // mid-shower sees the same intensity and wind as everyone already outside.
 export function weatherAt(base, seconds) {

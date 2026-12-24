@@ -68,7 +68,7 @@ export const browserModules = [
   'obby', 'torch', 'obby-grip', 'bell-grip', 'obby-shapes', 'obby-spring', 'obby-stones', 'obby-speakers', 'obby-playback', 'stone-glyphs', 'fire-lettering',
   'bang-nade',
   'balloons', 'balloon-props', 'stage-flag',
-  'weather',
+  'weather', 'holiday', 'snowball', // 🎄
   'air',
   'planet',
   'lens-host', 'lens-host-gl', 'lens-grade', 'binocular', 'eye-fusion', 'sunglass-lens', 'scene-canvas', // 🔭 the lens on the card: WebGPU, and WebGL 2 where there is none

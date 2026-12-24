@@ -28,7 +28,7 @@ export const bowlWindows=Object.freeze([
 ]);
 export const windowById=id=>bowlWindows.find(w=>w.id===id);
 export const homeWindow=room=>bowlWindows.find(w=>w.to===room);
-export const windowAllowed=(w,focused)=>!!w && (!focused || !!w.part);
+export const windowAllowed=(w,focused)=>!!w && (!focused || (focused !== 'holiday' && !!w.part));
 
 export function nearHome(p,w) {
   return !!w && !!p?.alive && !p.frozen && !p.skyEntry && !p.seaTicks && !p.midlife &&

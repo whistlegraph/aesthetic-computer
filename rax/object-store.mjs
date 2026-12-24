@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile, rename, copyFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { geometry, MAX_OBJECTS, MAX_VERSIONS } from './objects.mjs';
-import { COMPETITIVE, FOCUSED_BOWL, STAGE, WORLD, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE, halfOf } from './world.mjs';
+import { COMPETITIVE, bowlFocused, STAGE, WORLD, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE, halfOf } from './world.mjs';
 import { onPad, PAD_ITEMS } from './bowl-walk.mjs';
 const digest = (token) => createHash('sha256').update(token).digest('hex');
 // Builds placed when the room was larger come inside the walls: the whole
@@ -189,7 +189,7 @@ export class ObjectStore {
       : [];
     if (room === STAGE && BARE_STAGE) {
       const builds = this.stored(room).filter(o=>o.bowlBuild && here(o));
-      if (this.data.bowlMode === FOCUSED_BOWL) return builds;
+      if (bowlFocused(this.data.bowlMode)) return builds;
       if (this.courtGear) return this.courtGear;
       if (this.stageScheme === 'flying-heads')
         return rackFor(room, this.combatSlots, this.hatches).filter(here);

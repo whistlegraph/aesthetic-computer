@@ -122,7 +122,7 @@ import { drawFlowerGarden } from './flower-garden.mjs';
 import { FLOWER_KIND, drawFlower, flowerStage, flowerStats, isFlowerGun, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
 import { HudStrokes } from './hud-strokes.mjs';
 import { shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
-import { phase, stepOf, skyAt, STEPS, blend as blendInk } from './sky.mjs';
+import { phase, stepOf, overcast, skyAt, STEPS, blend as blendInk } from './sky.mjs';
 import { drawMeteors } from './meteors.mjs';
 import { bowlSkyFlares, skyDome, ROCKET_SKY } from './sky-dome.mjs';
 import { flowerLights, flowerDome } from './flower-dome.mjs';
@@ -158,6 +158,8 @@ import { flagSquares, FLAG_W } from './flags.mjs';
 import { ywftLine } from './ywft-bold.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading, MoteGrid } from './air.mjs';
+import { Holiday, snowGround } from './holiday.mjs';
+import { SNOW } from './snowball.mjs';
 import { projectRadio, radioFalloff, radioClock } from './radio-field.mjs';
 import { createCloudBed, cloudTexture, cloudHazeTexture, cloudImmersion, cloudWisps } from './stage-clouds.mjs';
 import { smokeCloud, cloudCap, mistCap, SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
@@ -2944,7 +2946,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let sideBank = 0;
   let lastEye = null; // Where the camera stood last frame, for the cursor's aim ray.
   let natural = null; // 🖥️ The picture's scale last frame before any zoom a camera asked for: what going in to a screen works its own zoom from (dock.mjs).
-  let snow = null, snowAt = 0; // The room's falling snow.
+  const holiday = new Holiday(); // ❄️ the snow, in the air and lying, and the lights
+  let snowSplat = 0; // the last splat burst
+  const snowPlugs = new Map(); // window id → the snow packed in its mouth
   let orbitAngle = 0, spinAt = null, flightTurn = null;
   let orbitWas = 0, wasHoming = false; // (which way the far view is going: home to the prompt's corner, or in)
   let orbitZoom = 1; // The curtain view's picture scale (below 1 shrinks it).
@@ -4635,7 +4639,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     bowlScheme = null,
-    focusedBowl = false,
+    focusedBowl = false, snowFight = null, snowSplats = null, // 🎄 ('holiday' is focus with snow and lights on it: holiday.mjs)
     sunglasses,
     rc = null,
     cat = null, // 🐈 Raxcat as the room last sent her (raxcat.mjs unpackCat)
@@ -5177,6 +5181,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     skyPhase = Number.isFinite(sunAt) ? sunAt : SUN_AT ?? yard?.sun ?? phase();
     skyStep = !ledges ? stepOf(skyPhase) : -1;
     skyToday = skyStep >= 0 ? skyAt(skyStep / STEPS) : null;
+    if (focusedBowl === 'holiday' && skyToday) skyToday = overcast(skyToday);
     // 🧭 On the raft the deck turns under the sky: the sun and the moon are where the turned deck sees them, and the dome is drawn turned the same (bowl-ship.mjs).
     today = skyToday && course ? { ...skyToday, sun: fromDeck(course, skyToday.sun), moon: fromDeck(course, skyToday.moon) } : skyToday;
     dress(today ? (today.day ? 'day' : 'night') : paletteFor());
@@ -6359,13 +6364,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         lightTransform(eye.x,eye.y,eye.z,skyPose?.yaw,skyPose?.pitch,.96*SKY_SCALE,skyPose?.roll);
       if (ship && projector.card && !xr && !orbit && !submerged && !daylight) {
         const flares = bowlSkyFlares(projector, today, skyToday.sun.y, SKY_SCALE);
-        if (flares.length) {
+        if (flares.length && !today.veiled) {
           flareVolumes = volumes || lightVolumes.begin(projector,worldTime,!!reducedMotion?.matches,qualityLevel);
           for (const flare of flares) flareVolumes.glint(...flare);
         }
       }
       const layers = roomSky = rocketOpen != null ? skyDome(skyStep, !!ship, rocketOpen) :
-        flowerDome(skyDome(skyStep, !!ship), courtLight,skyLamp &&
+        flowerDome(skyDome(skyStep, !!ship, 0, focusedBowl === 'holiday'), courtLight,skyLamp &&
           ((p,color,level)=>volumes.glint(skyLamp(p),250*SKY_SCALE,color,level)));
       // 🌌 (The sky's layers go to the card with the rest that stays still, each at its own far depth: `skyLayer`. They were kept in the page for that depth's sake, 1,600 faces a view turned every frame: 2026-12-06. In a headset, and where the card keeps nothing, they are drawn here and their depths written over, as before.)
       for (let i = 0; i < layers.length; i++) {
@@ -6453,7 +6458,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!focusedBowl && age >= FULL_AT && age <= SPRAY_END)
           draw(model(mesh => paintJet(mesh, age, ink, cycle)));
         // Reuse one sheet between eyes and high refresh frames.
-        const frame = Math.floor(windSeconds*30)*2+Number(focusedBowl);
+        const frame = Math.floor(windSeconds*30)*2+Number(!!focusedBowl);
         if (frame !== washFrame || washShaded !== projector.card) {
           washFrame = frame;
           washShaded = projector.card;
@@ -6676,7 +6681,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const still = !!reducedMotion?.matches;
         const live=portalView?.id===w.id && portalView.back===back ? portalView : null;
         portalPicture = passage.draw(projector,w,back,(cam,terrain,part) => {
-          const focus = !!live?.focused;
+          const focus = live?.focused || false;
           const sea = back && voyage(windSeconds,focus);
           const court=!back && w.part ? battlefield(w.to,live?.survival?.space || 1) : null;
           const dark=court?.key===BLACKOUT.key;
@@ -6822,6 +6827,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         draw(floor);
         rimCasts = casting && bowl && half === STAGE_HALF;
         if (bowl && ship && focusedBowl) drawPole(draw,eye,course,windSeconds,!!reducedMotion?.matches,weather,players,me,seat);
+        if (bowl && focusedBowl === 'holiday' && !blueprint) holiday.scenery(draw,{eye,now,still:!!reducedMotion?.matches,night:glowLight,volumes});
         if (bowl && barOpen) drawHighBar(draw,players,me,seat);
         if (bowl && BARE_STAGE && !focusedBowl) drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
         if (bowl && BARE_STAGE) {
@@ -6847,7 +6853,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const behind=neon.set(draw,projector.card ? glowLight : 0,now,!!reducedMotion?.matches,volumes,eye);
             paint((mesh,x=0,y=0,z=0,...rest)=>behind(mesh,x-.15*n.x,y-.15*n.y,z-.15*n.z,...rest));
           };
-          for (const stone of travelStones) inset(stone.id,fd=>stone.draw(fd,readyStone===stone.id));
+          // ❄️ In the holiday bowl the ways out are packed with snow.
+          if (focusedBowl === 'holiday') for (const {id} of travelStones) {
+            if (!snowPlugs.has(id)) snowPlugs.set(id,holiday.plug(stonePlane(travelSites[id])));
+            draw(snowPlugs.get(id));
+          } else for (const stone of travelStones) inset(stone.id,fd=>stone.draw(fd,readyStone===stone.id));
           if (hatchesOpen) {
             drawHatches(draw,waveTick-headsRound.start,reducedMotion?.matches,volumes);
             inset('jungle',fd=>drawJungleStone(fd,true,false,false));
@@ -9457,6 +9467,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         draw(shotMesh(railSpark), t.from.x + d[0] * m + u[0] * c + v[0] * sn, t.from.y + d[1] * m + u[1] * c + v[1] * sn + k * 0.25, t.from.z + d[2] * m + u[2] * c + v[2] * sn, a, 0, size, 0, false);
       }
     }
+    if (snowFight && !blueprint) {
+      // A splat is told once with the snapshot it came in: burst each the first time it is seen.
+      for (const s of snowSplats || []) if (s.id > snowSplat) { snowSplat = s.id; holiday.burst(s.at,s.power,now); }
+      holiday.balls(draw,snowFight,worldTime*HZ,now);
+    }
     for (const b of bullets) {
       live.add(b.id);
       const t = b.flown ? 0 : Math.min(0.1, since); // (rounds.mjs has already flown it to now)
@@ -9922,6 +9937,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!atBar && !barShot && focusedBowl && race && !race.mine && !race.near && !me.pole && !me.skyEntry &&
             !me.seaTicks && input!=='touch' && seatedAt!=null && now-seatedAt<16000)
           hints.push((input==='pad' ? '[Y]' : '{Y}')+' build');
+        // ❄️ Until this body has landed one, how a snowball is thrown.
+        if (snowFight && !snowFight.scores[seat] && input !== 'touch') hints.push((input === 'pad' ? '[RT]' : '{f}') + ' throw a snowball');
         if (input === 'keys' && !puppetKey && matSpeaker?.near(me))
           hints.push('{k} ' + (matSpeaker.enabled ? 'mute' : 'unmute') + ' tramp announcer');
         for (const line of hints) rows.push(colourRow(hintSpans(line, THEME.text)));
@@ -12182,6 +12199,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
         schemeText.drawSchemeLine(flip(rect),number,number.offset,top-10*scale-2*u,INK);
       }),W,H);
     }
+    // ❄️ The fight's standing, one line at the top: your score, then whoever leads.
+    if (snowFight && !bare && !xr && !replaying && !prompt?.open) {
+      const {scores,winner} = snowFight, unit = hud.unit, best = scores.reduce((k,n,i) => i !== seat && n > (scores[k] || 0) ? i : k, -1);
+      const name = i => { const m = members.find(m => m.seat === i); return m?.handle ? '@' + m.handle : m?.name || 'guest'; };
+      const words = winner !== undefined ? (winner === seat ? 'you win!' : name(winner) + ' wins!')
+        : [seat >= 0 && 'you ' + (scores[seat] || 0), best >= 0 && name(best) + ' ' + scores[best]].filter(Boolean).join('  ') || 'snowball fight';
+      const title = 'snowball fight - first to ' + SNOW.goal, top = H/2 - hud.safeY - 7*unit;
+      hudOverlay('snow-fight',model(({small}) => {
+        shadowed(small,title,0,top,unit,0xbfd8f5);
+        shadowed(small,words,0,top-16*unit,2*unit,winner !== undefined ? 0xffe066 : PAPER);
+      }),W,H,false);
+    }
     // Tricks stack above the live count, leaving the landing spot clear.
     const alphabet = me?.trampolineBeat?.letters != null;
     if ((!focusedBowl || alphabet) && !bare && !xr && !replaying && seat >= 0) {
@@ -13936,36 +13965,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       draw(m, 0, 0, 0);
     }
+    // ❄️ Falling snow is a volume the room stands in (holiday.mjs): the eye goes through it, and bodies part it.
     if (weather?.snow > 0) {
-      if (!snow) {
-        snow = [];
-        for (let i = 0; i < 260; i++)
-          snow.push({ x: (Math.random() - 0.5) * 30, y: Math.random() * 14, z: (Math.random() - 0.5) * 30, v: 0.5 + Math.random() * 0.7, p: Math.random() * 6.3, s: 0.025 + Math.random() * 0.035 });
-      }
-      const dt = Math.min(0.1, (now - (snowAt || now)) / 1000);
-      snowAt = now;
-      const r = projector.right, u = projector.up;
-      // ❄️ (2026-12-03) On the card a flake is a little seen through, in a faint diamond of its own glow, so it reads as a soft flake and not a hard square; an FF1 leaves the glow out.
-      const soft = projector.card, glow = soft && !ff1Player, eighths = [];
-      const m = model(({ quad }) => {
-        for (const f of snow) {
-          f.y -= f.v * dt;
-          f.x += Math.sin(now / 1700 + f.p) * 0.25 * dt;
-          f.z += Math.cos(now / 2100 + f.p) * 0.2 * dt;
-          if (f.y < 0.02) {
-            f.y = 13 + Math.random();
-            f.x = (Math.random() - 0.5) * 30;
-            f.z = (Math.random() - 0.5) * 30;
-          }
-          const s = f.s;
-          const c = (sx, sy) => [f.x + (r[0] * sx + u[0] * sy) * s, f.y + (r[1] * sx + u[1] * sy) * s, f.z + (r[2] * sx + u[2] * sy) * s];
-          if (glow) { quad(c(0, -1.9), c(1.9, 0), c(0, 1.9), c(-1.9, 0), 0xf2f6ff); eighths.push(2); }
-          quad(c(-1, -1), c(1, -1), c(1, 1), c(-1, 1), 0xe6eeff);
-          if (soft) eighths.push(6);
-        }
-      });
-      eighths.forEach((k, n) => { for (let v = 0; v < 6; v++) m[(n * 6 + v) * 6 + 3] += 2 * (k + 1); });
-      if (soft) veiled.push(m);
+      const m = holiday.air({ eye:{x:eye?.x || 0,y:eye?.y || 0,z:eye?.z || 0}, ride:me?.alive && !third ? {x:me.vx || 0,y:me.vy || 0,z:me.vz || 0} : null,
+        right:projector.right, up:projector.up, now, wind:weather.wind || 0, blown:heading(weather), density:weather.snow,
+        still:!!reducedMotion?.matches, players, soft:projector.card,
+        ground:ship ? snowGround : () => 0, quads:(ff1Player ? 500 : qualityLevel >= 2 ? 800 : 1700) * Math.min(1,worldScale) });
+      if (projector.card) veiled.push(m);
       else draw(m, 0, 0, 0);
     }
     // Painted floor squares, rebuilt only when they change.

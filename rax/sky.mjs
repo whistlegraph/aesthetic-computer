@@ -79,6 +79,14 @@ export function skyAt(t) {
   };
 }
 
+// ❄️ The same hour under a low snow sky (the holiday bowl): slate by day, a
+// dim lit violet by night, no sun, moon or stars through it. (`stars` still says how dark it is.)
+export function overcast(s) {
+  const lit = Math.min(1, Math.max(0, (s.sun.y + .12) / .4)), under = (night, day, k, own) => mix(own, mix(night, day, lit), k);
+  return { ...s, veiled: true, zenith: under(0x171a30, 0x6d7f99, .86, s.zenith), mid: under(0x23243f, 0x8596ad, .86, s.mid),
+    horizon: under(0x3a3450, 0xa9b6c6, .8, s.horizon), sunColor: mix(s.sunColor, 0xb9c4d2, .85) };
+}
+
 // The colour of the sky at an elevation (radians above the horizon).
 export function skyColor(sky, elevation) {
   if (elevation <= 0) return sky.horizon;

@@ -22,7 +22,7 @@ import { railRoom } from './rail-room.mjs';
 import { driftRoom } from './drift-room.mjs';
 import { noPaintRoom } from './no-paint-room.mjs';
 import { paintRecordings } from './no-paint-sound.mjs';
-import { DRONE_RESPAWN_MS, EVENT_TICKS, skyEntry, BARE_STAGE, PLAIN_ROOF, COMPETITIVE, isBowl, FOCUSED_BOWL } from './world.mjs';
+import { DRONE_RESPAWN_MS, EVENT_TICKS, skyEntry, BARE_STAGE, PLAIN_ROOF, COMPETITIVE, isBowl, FOCUSED_BOWL, HOLIDAY_BOWL, bowlFocused } from './world.mjs';
 import { FairPlay, games, signedPlayer } from './fair-play.mjs';
 import { courtView, spectatorsPaused } from './competitive-view.mjs';
 import { CourtReview } from './court-review.mjs';
@@ -58,7 +58,7 @@ import { raxMarkSVG } from './rax-mark.mjs';
 import { renderDecree } from './io-decree.mjs';
 import { guideHead } from './meta/guide.mjs';
 import { steamAvailability, steamStore } from './steam-store.mjs';
-import { WEATHER_URL, CLEAR, weatherAt, read as readWeather } from './weather.mjs';
+import { WEATHER_URL, CLEAR, weatherAt, holidayWeather, read as readWeather } from './weather.mjs';
 import { hungFor } from './orbits.mjs';
 import { atriumRoof, aloft, storeyWindows, towerSides, SLAB, clearOfCar, altitude, floorsNear, rideSeconds, rideEase, shutTicks, ROOF, roofOf, roofNumber, roofWalls, storeyAt, storeyOf, PARAPET } from './elevator.mjs';
 import { TowerStore, GROUND, floorRoom, isFloorRoom, carTo, carWalls, lobbyWalls, inCar, CAR_ARRIVAL, CAR, CAR_Z, LOBBY_FRONT, DOOR } from './tower.mjs';
@@ -866,8 +866,28 @@ export function createRaxServer({
       .then((r) => { diagnostics.setRevision(r.trim()); stallRevision = r.trim().slice(0, 10); }).catch(() => {})]);
   // The pool and rooftop remember separate stations, including an explicit Off.
   const stationKey = BARE_STAGE ? 'poolStation' : 'towerStation';
-  const bowlMode = () => store.data.bowlMode === FOCUSED_BOWL ? FOCUSED_BOWL : 'open';
-  const savedStation = () => bowlMode() === FOCUSED_BOWL ? 'off' : store.data[stationKey] ?? (BARE_STAGE ? 'off' : 'ac');
+  // 🎄 A holiday is kept with the moment it ends and the mode it gives back to
+  // (`bowlHoliday`), so it ends on time through a restart or an empty room.
+  const holidayLeft = () => store.data.bowlMode === HOLIDAY_BOWL ? Math.max(0, (store.data.bowlHoliday?.until || 0) - Date.now()) : 0;
+  const bowlMode = () => {
+    const kept = store.data.bowlMode, mode = kept === HOLIDAY_BOWL && !holidayLeft() ? store.data.bowlHoliday?.then : kept;
+    return bowlFocused(mode) ? mode : 'open';
+  };
+  let holidayTimer = null;
+  function watchHoliday() {
+    clearTimeout(holidayTimer);
+    if (store.data.bowlMode !== HOLIDAY_BOWL) return;
+    holidayTimer = setTimeout(() => {
+      if (store.data.bowlMode !== HOLIDAY_BOWL || holidayLeft()) return watchHoliday();
+      setBowlMode(bowlMode()).catch(e => {
+        console.warn('[rax] the holiday did not end:', e.message);
+        holidayTimer = setTimeout(watchHoliday, 5000);
+        holidayTimer.unref?.();
+      });
+    }, holidayLeft());
+    holidayTimer.unref?.();
+  }
+  const savedStation = () => bowlFocused(bowlMode()) ? 'off' : store.data[stationKey] ?? (BARE_STAGE ? 'off' : 'ac');
 
   // Change only Origin. Empty rooms are re-created on demand, so store the
   // selection before applying it to any current players and spectators.
@@ -877,9 +897,15 @@ export function createRaxServer({
     if (flight?.chalk) flights.set(STAGE, {chalk:flight.chalk});
     else flights.delete(STAGE);
   }
-  async function setBowlMode(mode) {
-    await store.transact(data => { data.bowlMode = mode; });
-    const focused = mode === FOCUSED_BOWL;
+  async function setBowlMode(mode, hours) {
+    const then = bowlMode() === HOLIDAY_BOWL ? store.data.bowlHoliday?.then : bowlMode();
+    await store.transact(data => {
+      data.bowlMode = mode;
+      if (mode === HOLIDAY_BOWL) data.bowlHoliday = { until: Date.now() + hours * 3600e3, then };
+      else delete data.bowlHoliday;
+    });
+    watchHoliday();
+    const focused = bowlFocused(mode);
     if (focused) clearBowlRound();
     const room = rooms.get(STAGE);
     if (!room || room.match.focusedBowl === focused) return;
@@ -958,7 +984,8 @@ export function createRaxServer({
     .map(([code, x, z, yaw]) => ({ id: `lobby-${code}`, owner: null, code, x, z, yaw, at: 0 })) };
   const ready = loaded.then(async () => {
     if (store.data.bowlMode == null && defaultBowlMode === FOCUSED_BOWL) store.data.bowlMode = FOCUSED_BOWL;
-    if (bowlMode() === FOCUSED_BOWL) clearBowlRound();
+    if (bowlFocused(bowlMode())) clearBowlRound();
+    watchHoliday();
     if (!satellite) await loadModules();
     const pods = Object.values(geography.geography.pods);
     if (!pods.length) return;
@@ -1646,11 +1673,13 @@ export function createRaxServer({
           } finally { clearingPaint = false; }
         }
         const mode = request?.mode;
-        if (mode !== FOCUSED_BOWL && mode !== 'open') return say(400, {error:'Choose focused-bowl or open'});
-        try { await setBowlMode(mode); }
+        if (!bowlFocused(mode) && mode !== 'open') return say(400, {error:'Choose holiday, focused-bowl or open'});
+        const hours = request.hours ?? 48;
+        if (mode === HOLIDAY_BOWL && !(Number.isFinite(hours) && hours > 0 && hours <= 336)) return say(400, {error:'A holiday lasts up to 336 hours'});
+        try { await setBowlMode(mode, hours); }
         catch { return say(503, {error:'Could not change Raxbowl'}); }
       }
-      return say(200, {room:STAGE, mode:bowlMode()});
+      return say(200, {room:STAGE, mode:bowlMode(), ...(holidayLeft() && {until:store.data.bowlHoliday.until})});
     }
     // ✂️ The keeper's agent cuts a box out of a room while it runs, or puts one back (cuts.mjs, bin/cut.mjs). The keeper's AC token is the key; a page is refused (it could hold its person's token), as on the agent lane.
     if (path === '/cut' && (req.method === 'POST' || req.method === 'GET')) {
@@ -2813,7 +2842,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       if (key === DIVE_ROOM) rooms.get(key).match.spawnAt = diveSpawn; // 🤿 (on the ledge, facing over the edge)
       if (key === FUNGUS_ROOM) { rooms.get(key).match.spawnAt = fungusSpawn; rooms.get(key).match.startMission({ ...DRAWN_MISSION, ...FUNGUS_ARRIVALS }); } // ✏️ (by the south wall, and the drawn cast comes from the north once a gun is taken up)
       if (isArena(key)) rooms.get(key).match.setArena(LEDGES);
-      if (key === STAGE && bowlMode() === FOCUSED_BOWL) opened.match.setFocusedBowl(true);
+      if (key === STAGE && bowlFocused(bowlMode())) opened.match.setFocusedBowl(bowlFocused(bowlMode()));
       else handoff.open(opened);
       return rooms.get(key);
     };
@@ -3450,7 +3479,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         return;
       }
       if (fast === 'race' && data?.type !== 'input') return;
-      if (key === STAGE && (requested === COMPETITIVE || requested === FOCUSED_BOWL) && data?.in === requested) data.in = STAGE;
+      if (key === STAGE && (requested === COMPETITIVE || requested === FOCUSED_BOWL || requested === HOLIDAY_BOWL) && data?.in === requested) data.in = STAGE;
       if (room.match.competitive && !courtMessages.has(data?.type)) return;
       if (room.match.focusedBowl && (bowlActions.has(data?.type) ||
           (data?.type === 'guest-view' && ['nopaint','jukebox'].includes(data.mode)))) return;
@@ -4917,7 +4946,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
   const tellBeyond = () => {
     if (++beyondTick % 4 || (!rooms.size && !links.size)) return;
     const r = (n) => Math.round(n * 100) / 100, stood = [], fresh = Date.now() - 4000;
-    tellWindows(rooms,bowlMode()===FOCUSED_BOWL,send);
+    tellWindows(rooms,bowlFocused(bowlMode()),send);
     for (const [key, room] of rooms) {
       if (room.match.competitive) continue;
       const centre = latticeCentre(key, HOME_ROOM), at = cellOf(key);
@@ -5135,7 +5164,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         if (room.match.balloons || room.match.onWaveItems) {
           const second = Math.floor(room.match.now() / 1000);
           if (room.weatherSecond !== second) {
-            room.match.weather = weatherAt(weather, second);
+            room.match.weather = room.match.snowFight ? holidayWeather(weather, second) : weatherAt(weather, second);
             room.weatherSecond = second;
           }
         }
@@ -5403,6 +5432,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       clearInterval(timer);
       clearInterval(admitTimer);
       clearInterval(weatherTimer);
+      clearTimeout(holidayTimer);
       clearInterval(fadeTimer);
       for (const remove of detach) remove();
       // Capture every body before closing sockets can transfer a seat

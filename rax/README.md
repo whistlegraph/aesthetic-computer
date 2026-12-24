@@ -81,9 +81,21 @@ without reloading pages, replacing players or resetting the server.
 [rax focused-bowl](https://aesthetic.computer/rax~focused-bowl) enters the same room.
 Visiting the link leaves the shared mode unchanged.
 
+**Holiday bowl.** `holiday` is focus with snow over the bowl, lights on its
+rail, lip and mast, no tide, and one game: a snowball fight. F, click, RT
+or Throw packs and throws a snowball. A body is one point, a head is two,
+and the first to ten takes the round. It snows whatever the real weather is.
+A holiday lasts 48 hours unless you give the hours. It then returns the bowl
+to the mode before it, also after a server restart.
+[rax holiday](https://aesthetic.computer/rax~holiday) enters the same room.
+`snowball.mjs` is the game and `holiday.mjs` draws the snow and the lights.
+Check it with `node --test rax/test/snowball.test.mjs` and
+`node rax/test/holiday-browser.mjs` (`RAX_CAPTURE=dir` keeps pictures).
+
 ```sh
 node rax/bin/bowl.mjs status
 node rax/bin/bowl.mjs focused-bowl
+node rax/bin/bowl.mjs holiday 48
 node rax/bin/bowl.mjs open
 node rax/bin/bowl.mjs clear-paint
 node rax/bin/bowl.mjs history

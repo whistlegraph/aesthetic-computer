@@ -63,7 +63,7 @@ import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDro
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
-  HZ, DRONE_RESPAWN_MS, SCHEME_LEAD, PAX_PULL_TICKS, FOCUSED_BOWL,
+  HZ, DRONE_RESPAWN_MS, SCHEME_LEAD, PAX_PULL_TICKS, FOCUSED_BOWL, HOLIDAY_BOWL,
   DT,
   FRAG_LIMIT, KICK,
   MAX_PLAYERS,
@@ -90,6 +90,7 @@ import { highBarWalls } from './high-bar.mjs';
 import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
 import { command, commandActive, deviceBox, waveArt, bowlMovement } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
+import { SnowFight } from './snowball.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS, chalkFor, houseSmg, houseRox, waveSprays } from './armory.mjs';
@@ -1169,10 +1170,14 @@ export class Match {
   }
   // Focus is a room setting, never a running game. Keep the clock, bodies,
   // cuts, paint and earned scores. Invalidate presses on both transitions.
+  // `on` is false, true, or 'holiday' (world.mjs bowlFocused): focus with a snowball fight in it.
   focusedBowl = false;
+  snowFight = null;
   setFocusedBowl(on) {
     if (this.focusedBowl === on) return;
     this.focusedBowl = on;
+    this.snowFight = on === HOLIDAY_BOWL ? new SnowFight() : null;
+    for (const s of this.seats) if (s) delete s.snow;
     this.#clearRace();
     this.bowlTurn++;
     this.#occupied = false;
@@ -1247,7 +1252,7 @@ export class Match {
     const active = this.bowlScheme;
     if (this.#occupied && !active) this.bowlTurn++;
     this.#occupied = !!active;
-    if (active || this.competitive || !this.slab?.ship || this.stageScheme!=='practice') this.#clearRace();
+    if (active || this.snowFight || this.competitive || !this.slab?.ship || this.stageScheme!=='practice') this.#clearRace();
     else this.rc ??= new RemoteRace(voyage(this.now()/1000,this.focusedBowl));
     return active;
   }
@@ -3112,10 +3117,10 @@ export class Match {
       if (s.trial || this.shop) {
         // Both movement transports enter here. Keep only locomotion,
         // camera and jumping (including the obby's ledge grip).
-        const {seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed}=c;
-        s.queue.push({seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed,
+        const {seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed,snow}=c;
+        s.queue.push({seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed,...(snow && {snow:true}),
           ...(c.barDrop && {barDrop:true})});
-        if (s.trial && (c.use || c.bike || c.stageScheme || c.chalk || c.drop)) this.handleNeeded?.(seat);
+        if (s.trial && !(c.snow && this.snowFight) && (c.use || c.bike || c.stageScheme || c.chalk || c.drop)) this.handleNeeded?.(seat);
       } else if (this.focusedBowl || (!this.competitive && this.stageScheme &&
           raw.bowlTurn !== undefined && raw.bowlTurn !== this.bowlTurn)) {
         // A delayed input can cross both edges of a short pause.
@@ -3489,6 +3494,7 @@ export class Match {
           const held = this.held(p.seat);
           if (p.alive && tableNade(held) && s.drawNade?.id !== held.id) s.drawNade = {id:held.id, tick:this.tick};
         } else if (c && !c.use) s.drawNade = null;
+        if (c?.snow) this.snowFight?.toss(this, s);
         if (c && (c.use || c.drop || c.punch || c.kick)) this.useItem(s, c);
         if (c) {
           const point = c.chalk && (this.stageScheme ? this.bowlChalk(p,c.chalk) :
@@ -3558,6 +3564,7 @@ export class Match {
       this.balloons?.step(this.tick, this.seats, this.weather, (type, fields) => this.emit(type, fields), this.now() / 1000);
       this.stepRockets(front);
       this.stepItems();
+      this.snowFight?.step(this);
       if (this.waves) this.aimHeads();
       this.stepPracticeDrone();
       if (this.flower) this.stepFlower(front ? bowlLevel(front.age) : 0);
@@ -4380,7 +4387,8 @@ export class Match {
       this.headsRound ? [...this.items.values()].filter(it=>it.stageSlot==null || it.awayUntil!==Infinity) : this.items.values();
     return {
       type: 'snapshot',
-      ...(this.focusedBowl && {bowlMode:FOCUSED_BOWL}),
+      ...(this.focusedBowl && {bowlMode:this.snowFight ? HOLIDAY_BOWL : FOCUSED_BOWL}),
+      ...(this.snowFight && {snow:this.snowFight.snapshot(this.seats)}),
       ...(this.rc && {rc:this.rc.snapshot()}),
       ...(this.cat && this.catHere && {cat:this.cat.snapshot()}),
       ...(bowlScheme && {bowlScheme}),

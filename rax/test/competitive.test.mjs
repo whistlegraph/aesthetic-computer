@@ -796,6 +796,32 @@ test('the same two visits can reopen, play and stop every competitive game', asy
   }
 });
 
+test('a holiday lasts its hours, gives the bowl back to the mode before it, and takes snowballs from a live page',async t=>{
+  const {app,enter,step,get,stateDir}=await listen(t,{persist:true});
+  const set=body=>get('/raxbowl/mode',{method:'POST',headers:{authorization:'Bearer host','content-type':'application/json'},body:JSON.stringify(body)});
+  const a=await enter('rose',STAGE), m=app.rooms.get(STAGE).match;
+  for (const hours of [0,-1,400,'2']) assert.equal((await set({mode:'holiday',hours})).status,400);
+  assert.equal((await set({mode:'focused-bowl'})).status,200);
+  const long=await (await set({mode:'holiday'})).json();
+  assert.ok(Math.abs(long.until-Date.now()-48*3600e3)<5000);
+  assert.equal(JSON.parse(await readFile(join(stateDir,'objects.json'),'utf8')).bowlHoliday.then,'focused-bowl');
+  await until(()=>a.last('snapshot')?.bowlMode==='holiday');
+  delete m.seats[a.seat].player.skyEntry; delete m.seats[a.seat].entryUntil;
+  Object.assign(m.seats[a.seat].player,{x:0,y:1.7,z:3,vx:0,vy:0,vz:0});
+  a.request('input',{commands:[input(1,m.bowlTurn,{snow:true,use:true,bike:true})]});
+  a.request('ping',{at:7});
+  await until(()=>a.last('pong'));
+  await step(2);
+  assert.equal(m.snowFight.balls.length,1);
+  assert.equal(m.bowlScheme,null);
+  // Extending a holiday keeps the mode under it. The end comes by itself.
+  assert.equal((await set({mode:'holiday',hours:.4/3600})).status,200);
+  await until(()=>m.focusedBowl===true && m.snowFight===null);
+  const now=await (await get('/raxbowl/mode')).json();
+  assert.deepEqual(now,{room:STAGE,mode:'focused-bowl'});
+  assert.equal(JSON.parse(await readFile(join(stateDir,'objects.json'),'utf8')).bowlHoliday,undefined);
+});
+
 test('focused-bowl persists with no room open and through a process restart',async t=>{
   const {get,stateDir,stop} = await listen(t,{persist:true});
   const path='/raxbowl/mode';

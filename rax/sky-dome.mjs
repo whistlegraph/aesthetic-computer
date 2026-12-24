@@ -1,5 +1,5 @@
 import { model, tint } from './paint.mjs';
-import { airColor, blend as blendInk, skyAt, skyColor, STEPS } from './sky.mjs';
+import { airColor, blend as blendInk, overcast, skyAt, skyColor, STEPS } from './sky.mjs';
 import { loadMimeSky, placeholderStars } from './mime-sky.mjs';
 
 // 🌞 The sky over the world (sky.mjs): a dome of bands from the horizon's
@@ -16,12 +16,12 @@ const domes = [null, null];
 
 export const ROCKET_SKY = { horizon: 0xd76b39, mid: 0x293453, zenith: 0x05091c };
 
-export function skyDome(step, bowl = false, rocketOpen = 0) {
+export function skyDome(step, bowl = false, rocketOpen = 0, snowing = false) {
   const index = bowl ? 1 : 0, domeKept = domes[index];
   // Limit rebuilds during the launch fade.
   const launch = Math.round(Math.max(0, Math.min(1, rocketOpen)) * 24) / 24;
-  if (domeKept?.step === step && domeKept.bowl === bowl && domeKept.launch === launch) return domeKept.model;
-  const s = skyAt(step / STEPS), R = 2350, n = 32;
+  if (domeKept?.step === step && domeKept.bowl === bowl && domeKept.launch === launch && domeKept.snowing === snowing) return domeKept.model;
+  const s = snowing ? overcast(skyAt(step / STEPS)) : skyAt(step / STEPS), R = 2350, n = 32;
   // (Each corner of the dome takes the air's colour along its own direction (sky.mjs airColor) and the faces cross between their corners: a gradient, with the sun's glow in it. It was seven rings of one colour each, which showed as stripes. Finer near the horizon, where the colour turns fastest.)
   const bands = model(({ quad }) => {
     // 🌄 Under the horizon the dome is the land, painted (2026-11-30, @jeffrey: an endless landscape, to be seen only): the air's own colour at the line, going over into a city floor's further down, so what lies off a roof is a ground lost in the air and not the sky again under it.
@@ -51,17 +51,18 @@ export function skyDome(step, bowl = false, rocketOpen = 0) {
     const corner = frame(d, size);
     quad(corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), color);
   };
-  if (s.stars > 0.3 && !starsAsked) {
+  if (!snowing && s.stars > 0.3 && !starsAsked) {
     starsAsked = true;
     loadMimeSky().then((mimes) => { if (mimes) { starField = mimes; domes.fill(null); } });
   }
   const lights = model(({ quad }) => {
-    const visibility = s.stars > 0.3 ? 1 : launch;
+    const visibility = snowing ? 0 : s.stars > 0.3 ? 1 : launch;
     if (visibility) for (const star of starField) {
       square(quad, star, star.size * visibility, star.bright ? blendInk(star.color, 0xffffff, 0.45) : star.color); // (a fresh or talked-about MIME burns whiter)
     }
   });
   const discs = model(({ tri, quad }) => {
+    if (snowing) return;
     if (bowl && s.sun.y > -0.12) {
       // Only the hemisphere facing the eye is visible. Shade its limb before
       // the sky pass flattens the depth of all the celestial bodies.
@@ -85,7 +86,7 @@ export function skyDome(step, bowl = false, rocketOpen = 0) {
     } else if (s.sun.y > -0.12) square(quad, s.sun, 150, s.sunColor);
     if (s.moon.y > -0.12) square(quad, s.moon, 110, 0xe9edf6);
   });
-  domes[index] = { step, bowl, launch, model: [bands, lights, discs] };
+  domes[index] = { step, bowl, launch, snowing, model: [bands, lights, discs] };
   return domes[index].model;
 }
 

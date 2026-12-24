@@ -140,6 +140,7 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
     const lines = [];
     lines.push(`${s.place}. ${s.connected ? '' : 'Not connected. '}You are ${s.you.name || 'a guest'}${s.you.seated ? '' : ', looking on'}, facing ${s.you.facing}.`);
     if (s.bowlMode === 'focused-bowl') lines.push('The bowl is focused.');
+    if (s.bowlMode === 'holiday') lines.push('It is snowing in the bowl, and the one game is a snowball fight: use throws. A body is one point, a head two, and the first to ten takes the round.');
     if (s.bowlScheme === 'obby') lines.push('Obby is active in the bowl.');
     if (s.bowlScheme === 'soccer') lines.push(s.raxball
       ? (s.raxball.playing ? 'Playing Raxball.' : 'Watching Raxball.') : 'Raxball is active in the bowl.');

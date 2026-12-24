@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Keeper controls for the single live Origin bowl.
 import { freshSession } from '../../shared/ac-token.mjs';
-import { FOCUSED_BOWL } from '../world.mjs';
+import { FOCUSED_BOWL, HOLIDAY_BOWL } from '../world.mjs';
 
 const [command='status', file, ...extra] = process.argv.slice(2);
 const history = command === 'history', clear = command === 'clear-paint';
-if (extra.length || (file && !(history && /\.(html|mp4)$/.test(file))) ||
-    !['status','open',FOCUSED_BOWL,'clear-paint','history'].includes(command)) {
-  console.error('Usage: node rax/bin/bowl.mjs status|focused-bowl|open|clear-paint|history [film.html|film.mp4]');
+const holiday = command === HOLIDAY_BOWL, hours = holiday ? Number(file ?? 48) : undefined;
+if (extra.length || (file && !(history && /\.(html|mp4)$/.test(file)) && !(holiday && hours > 0)) ||
+    !['status','open',FOCUSED_BOWL,HOLIDAY_BOWL,'clear-paint','history'].includes(command)) {
+  console.error('Usage: node rax/bin/bowl.mjs status|focused-bowl|open|holiday [hours]|clear-paint|history [film.html|film.mp4]');
   process.exit(1);
 }
 try {
@@ -48,8 +49,8 @@ try {
     const result = await get('clear-paint',{action:command});
     console.log(result.room, result.mode, '· cleared',result.cleared,'tiles ·',result.remaining,'remaining');
   } else {
-    const result = await get('mode',command === 'status' ? null : {mode:command});
-    console.log(result.room,result.mode);
+    const result = await get('mode',command === 'status' ? null : {mode:command,...(holiday && {hours})});
+    console.log(result.room,result.mode,...(result.until ? ['until',new Date(result.until).toLocaleString()] : []));
   }
 } catch (e) {
   console.error(e.code === 'ENOENT' && !history ? 'Sign in with ac-login' : e.message);

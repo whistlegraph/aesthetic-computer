@@ -9,7 +9,7 @@ const buttons = {
   chalk: [B('build', 'Enter', 'Enter', 0xffe066), B('cancel', 'Escape', 'Escape', 0xff6b6b), B('draw', 'KeyC', 'c', 0xe8e8e8)],
   play: [],
 };
-export function playButtons({ body, highBar, barLayout, skate, held, shot, ride, fencing, launcher, face, docked, extended, mirror, guest, remote, build, cat }) {
+export function playButtons({ body, highBar, barLayout, skate, held, shot, ride, fencing, launcher, face, docked, extended, mirror, guest, remote, build, cat, snow }) {
   const action = (name, color, act) => ({ name, color, act });
   if (guest) return [action('hop', 0xbda8ff, 'hop')];
   if (mirror) return [{ ...action('play here', 0x90ef9c, 'play-here'), label: 'Play here' }];
@@ -25,6 +25,8 @@ export function playButtons({ body, highBar, barLayout, skate, held, shot, ride,
   if (body && (highBar || barLayout)) return [...caps,action('talk',0x9be7a0,'talk')];
   if (body && remote==='held') return [...caps,B('drive','KeyF','f',0x8be2ff),B('drop','KeyX','x',0xc7b2ff)];
   if (body && remote==='near') return [...caps,action('take',0x8be2ff,'rc-take'),action('talk',0x9be7a0,'talk')];
+  // ❄️ (The holiday bowl: the use key packs and throws, and goes on throwing while it is held.)
+  if (body && snow) return [...caps,B('throw','KeyF','f',0xdff0ff),action('talk',0x9be7a0,'talk')];
   // 🐈 (Raxcat within reach, raxcat.mjs: the use key under a name of its own.)
   if (body && cat && !ride && !face) return [...caps,B('pet','KeyF','f',0xffb0d0),action('talk',0x9be7a0,'talk')];
   if (body && build && !ride && !face) return [...caps,B('build','KeyY','y',0x8be2ff),action('talk',0x9be7a0,'talk')];
