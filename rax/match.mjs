@@ -145,6 +145,7 @@ function localHitZone(p, at) {
   return 'torso';
 }
 
+const TELEPORT_TOP = 400; // (metres: the highest a typed place may be)
 const LINGER_MOST = 30 * HZ; // (ticks: the most a death is watched before the body stands anyway)
 
 // A deck across the bank is level nose to tail. Gravity still turns it
@@ -1153,6 +1154,21 @@ export class Match {
     if (this.headsRound) return {...approachHatch(seat), y, onGround:true, vx:0, vy:0, vz:0};
     return { x: (seat % 4 - 1.5) * 1.15, y, z: -3 + Math.floor(seat / 4) * 1.15,
       yaw: 0, pitch: 0, onGround: true, vx: 0, vy: 0, vz: 0 };
+  }
+  // 📍 A body sent to a place in its own room, by coordinates typed at the prompt. Not in a game,
+  // nor with something holding the body, nor into a solid or under the floor (restorePose).
+  teleport(seat, point) {
+    const s = this.seats[seat], p = s?.player;
+    if (this.competitive || (this.bowlScheme && this.bowlScheme !== SNOW_SCHEME) || s?.grab ||
+        p?.rcDrive || p?.highBar || p?.balloon || p?.skylight) return false;
+    const pose = this.returnPose(p);
+    if (!pose || !point || ![point.x, point.y, point.z].every(Number.isFinite) || point.y > TELEPORT_TOP) return false;
+    const { x, y, z } = point;
+    if (!this.restorePose(s, { yaw: pose.yaw, pitch: pose.pitch, x, y, z, onGround: false })) return false;
+    p.sitting = p.prone = false;
+    p.proneT = p.crouchT = 0;
+    s.pending = s.combo = 0; // (a chain is made by jumping)
+    return true;
   }
   liftOntoMat(p) {
     if (!p.alive || this.inOffice(p) || Math.hypot(p.x,p.z) > TOWER_TRAMPOLINE.half) return;

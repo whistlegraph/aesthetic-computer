@@ -408,11 +408,11 @@ const toHost = (message) => {
 };
 // ⎋ The step of Escape just taken, { color, at }: the view flashes the screen border.
 let escFlash = null;
-function leave() {
+function leave(words = null) { // (`words`: what the prompt opens with)
   if (!sheetOpen || blueprint) return;
   if (secondPlayer) return leaveSplit('https://aesthetic.computer/prompt?density=' + view.densityNow()); // (🔬 at the one density: rax/prompt-layer.mjs)
-  if (hosted) toHost({ type:'rax:sheet:leave' });
-  else paper.show();
+  if (hosted) toHost({ type:'rax:sheet:leave', ...(words && { words }) });
+  else paper.show(true, words);
 }
 // Escape backs out of a world screen first. Keep the return flight
 // inside Rax even if the same press also releases pointer lock.
@@ -5208,6 +5208,7 @@ function connect(adopt = null, replacing = null) {
         jungleBiteNote(data.jungleBite, data.gold);
       }
     }
+    if (data.type === 'teleported' && !data.ok) warpMessage('no room for you there just now');
     if (data.type==='window-blocked' && windowStep?.window.id===data.id) {
       windowStep=null;
       streakNote={text:data.full ? 'Room full' : 'Move closer to the window',
@@ -7850,8 +7851,11 @@ document.addEventListener('keydown', (e) => {
       ['BracketLeft', 'BracketRight', 'ArrowLeft', 'ArrowRight'].includes(e.code))
     cycleLock(e.code === 'BracketRight' || e.code === 'ArrowRight' ? 1 : -1, true);
   if (seat >= 0 && (e.code === 'Delete' || e.code === 'Backspace') && !e.repeat) {
-    if (!lockOn && focusObject && !focusObject.wall) removeAimed();
+    if (!lockOn && focusObject && !focusObject.wall) { removeAimed(); return; }
   }
+  // ⌫ As in any AC piece: back to the prompt with where you are typed there, to change and Enter.
+  if (e.code === 'Backspace' && !e.repeat && !typing() && !dock && !lockOn && !radial.open && !chalkMode && !wristControls() &&
+      !e.metaKey && !e.ctrlKey && !e.altKey) { leave(placeWords()); return; }
   if (e.code === 'KeyX' && !e.repeat && !typing() && !chalkMode) keyXPressed = true;
   if (e.code === 'KeyC' && !e.repeat && !typing() && !chalkMode && skating()) flipQueued = true;
 });
@@ -8469,6 +8473,30 @@ function hudPosition(p, lift = 0, sky = plazaFrom()) {
   const cube = cubeFromKey(room), mid = cube && cubeMiddle(cube), scale = cube ? PER ** cube.level : 1;
   return { x:p.x*scale + (mid?.x ?? -(sky?.dx || 0)), y:(p.y+lift)*scale + (mid?.y ?? -(sky?.dy || 0)), z:p.z*scale + (mid?.z ?? -(sky?.dz || 0)) };
 }
+// 📍 And back: a place as the corner says it, in this room's own metres.
+function roomPoint(at) {
+  const zero = hudPosition({ x: 0, y: 0, z: 0 }), scale = hudPosition({ x: 1, y: 0, z: 0 }).x - zero.x;
+  return { x: (at.x - zero.x) / scale, y: (at.y - zero.y) / scale, z: (at.z - zero.z) / scale };
+}
+// The place as the prompt reads it (lib/rax-address.mjs): a bare point is in the bowl, any other room is named.
+function placeWords() {
+  const at = hudPosition(seat >= 0 ? player : freecam);
+  if (!at) return null;
+  return (room === STAGE ? '' : room + ' @ ') + [at.x, at.y, at.z].map(v => v.toFixed(1)).join(',');
+}
+// A place typed at the prompt: your body goes there if it is in that room, or else you look on from there.
+function visitPoint({ room: to, point }) {
+  roamed = true;
+  if (placeFor(to) === room && seat >= 0 && !selfMember?.trial && ws?.readyState === WebSocket.OPEN && !ws.left) {
+    send({ type: 'teleport', in: room, point: roomPoint(point) });
+    return;
+  }
+  addressVisit = { point, placed: false };
+  if (placeFor(to) !== room) travel(to);
+  else if (sheetOpen && ws && !ws.left) { ws.close(); connect(); }
+}
+const pointOf = destination => !!destination?.point && /^[a-z0-9-]{1,32}$/.test(destination.room) &&
+  ['x', 'y', 'z'].every(axis => Number.isFinite(destination.point[axis]));
 function watchData(p) {
   const phase = query.has('sun') ? Number(query.get('sun')) : skyPhase();
   return { xyz:wristXYZ(hudPosition(p, liftAt(performance.now()))), theme:wristTheme(sun(phase), weather?.cloud, p?.y < (p && platformSlab()?.ship ? waterSurface(voyage(roomUTC()/1000,focusedBowl()),p.x,p.z,p.y) : waterLevelIn(room))) };
@@ -12564,6 +12592,7 @@ const paper = !hosted && promptLayer({
     sheetShown = true;
     changeSheet(true);
     if (typeof destination === 'string' && destination !== room) travel(destination);
+    else if (pointOf(destination)) visitPoint(destination);
   },
 });
 if (paper) retunePaper = paper.retune;
@@ -12585,13 +12614,7 @@ if (hosted) {
     // A room asked for by address (aesthetic.computer/botbop, rax~room).
     const destination = e.data.room;
     if (typeof destination === 'string') { addressVisit = null; roamed = true; travel(destination); }
-    else if (destination?.point && /^[a-z0-9-]{1,32}$/.test(destination.room) &&
-      ['x', 'y', 'z'].every(axis => Number.isFinite(destination.point[axis]))) {
-      addressVisit = { point: destination.point, placed: false };
-      roamed = true;
-      if (placeFor(destination.room) !== room) travel(destination.room);
-      else if (sheetOpen && ws && !ws.left) { ws.close(); connect(); }
-    }
+    else if (pointOf(destination)) visitPoint(destination);
     if ('rest' in e.data && resting !== (e.data.rest === true)) {
       resting = e.data.rest === true;
       if (!resting) {

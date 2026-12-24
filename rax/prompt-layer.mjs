@@ -45,10 +45,12 @@ function createLayer(game) {
   };
   const origin = loopback || location.hostname === 'aesthetic.computer'
     ? location.origin : 'https://aesthetic.computer';
-  let frame, open = false, ready = false, piece = false, previous, chartBox = null, paperGrid;
+  let frame, open = false, ready = false, piece = false, previous, chartBox = null, paperGrid, words = null;
   const send = () => {
     // A closed paper pauses its own loop. Let it paint once before pausing.
-    if (ready) frame.contentWindow?.postMessage({type:'rax:paper',open,chart:true,density:density()},origin);
+    if (!ready) return;
+    frame.contentWindow?.postMessage({type:'rax:paper',open,chart:true,density:density(),...(open && words && {words})},origin);
+    if (open) words = null;
   };
   const laidHere = g => !Number.isFinite(g.density) || Math.abs(g.density - density()) < 1e-3; // (an older prompt says no density: take its grid as before)
   const sendChart = () => {
@@ -126,8 +128,10 @@ function createLayer(game) {
     if (open && !e.state?.raxPrompt) close();
     else if (!open && e.state?.raxPrompt) show(false);
   });
-  function show(push=true) {
+  // `typed`: words the prompt opens with (Backspace in the world: client.mjs).
+  function show(push=true, typed=null) {
     if (open) return;
+    words = typed;
     warm();
     if (promptUnavailable()) {
       game.unavailable?.();

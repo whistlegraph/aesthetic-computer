@@ -39,9 +39,14 @@ if (overGame) addEventListener("message", e => {
   gameChart = e.data.open && e.data.chart;
   overOpen = e.data.open === true;
   if (Number.isFinite(e.data.density)) takeDensity(e.data.density);
-  if (e.data.open) resumePrompt();
+  if (e.data.open) { resumePrompt(); typeWords(e.data.words); }
   else pausePrompt();
 });
+// ⌫ Backspace in the world opens the prompt with the place typed in it.
+function typeWords(text) {
+  if (typeof text === "string" && /^[a-z0-9@ ,.-]{1,80}$/.test(text))
+    window.acSEND?.({ type: "piece:act-alert", content: { name: "rax:words", text } });
+}
 
 let frame, blueprint = false, gameChart = false;
 // 🕸️ A guest that draws with WebGPU says so (`rax:sheet:wires`), and the paper is see-through over its
@@ -766,7 +771,7 @@ addEventListener("message", (e) => {
       show();
     }
   }
-  else if (d.type === "rax:sheet:leave") hide();
+  else if (d.type === "rax:sheet:leave") { hide(); typeWords(d.words); }
   // 🥀 The guest drew (about once a second, in its own words): the page is
   // not quiet, whatever became of the meter's chain in the guest's window.
   else if (d.type === "rax:sheet:drew") window.acDrew?.();

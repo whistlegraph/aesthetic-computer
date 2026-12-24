@@ -8402,6 +8402,21 @@ function act({
     needsPaint();
     return;
   }
+  // ⌫ Backspaced out of rax: where you stood is typed here, ready to change.
+  if (e.is("rax:words")) {
+    const input = system.prompt.input, text = e.text;
+    activated({ ...api, params: [text] }, true);
+    input.text = text;
+    input.addUserText(text);
+    input.snap();
+    input.runnable = input.canType = true;
+    firstActivation = false;
+    send({ type: "keyboard:text:replace", content: { text } });
+    send({ type: "keyboard:unlock" });
+    send({ type: "keyboard:open" });
+    needsPaint();
+    return;
+  }
   if (e.is("focus") || e.is("aesthetic-parent:focused") || e.is("move") || e.is("touch") || e.is("draw") || e.is("lift") || e.is("scroll") || e.is("keyboard:down") || e.is("gamepad:down")) {
     fairyIdleSince = performance.now();
     if (guide().isAway()) needsPaint();

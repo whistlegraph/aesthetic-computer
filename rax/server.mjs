@@ -2591,7 +2591,7 @@ const screenHandle = new Map([
   ['no-paint-press','paint'], ['tower-station','radio'], ['piano-voice','piano'],
 ]);
 const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(),'wings-take','torch-take',
-  'buy-pop','buy-sunglasses','prompt','screen','kidlisp-mod','paint','restore','say','take-drone','drone-training']);
+  'buy-pop','buy-sunglasses','prompt','screen','kidlisp-mod','paint','restore','say','take-drone','drone-training','teleport']);
   const sendText = (ws, text, type) => {
     if (ws.readyState !== WebSocket.OPEN) return;
     if (ws.bufferedAmount > 256 * 1024) {
@@ -3695,6 +3695,14 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         const at=portalArrival(w,{...s.player,yaw,pitch},back,target?.match.seats,target?.bowlBall?.active);
         if (!relocate(destination,at,{told:{window:w.id,ack:s.ack}}))
           send(ws,{type:'window-blocked',id:w.id,full:true});
+        return;
+      }
+      // 📍 Coordinates typed at the prompt move the body in its own room (match.mjs teleport). Once a second at most.
+      if (data?.type === 'teleport') {
+        if (data.in !== key || room.handoff || waiting || watching || !member.ready || member.seat < 0 || room.clients.get(ws) !== member.seat) return;
+        const soon = Date.now() - member.teleportAt < 1000;
+        if (!soon) member.teleportAt = Date.now();
+        send(ws, { type: 'teleported', ok: !soon && room.match.teleport(member.seat, data.point) });
         return;
       }
       if (data?.type==='jungle-return') {

@@ -225,7 +225,7 @@ export const LEGEND = {
     [['f','KeyF'], ' take Rox / fire'],
     [['g', 'KeyG'], ' build'],
     ['hold ', ['r', 'KeyR'], ' wrist'],
-    [['del', ['Delete', 'Backspace']], ' remove'],
+    [['del', ['Delete', 'Backspace']], ' remove / ', ['backspace', 'Backspace'], ' edit place'],
     [['$', 'Digit4'], ' wrist history'],
     [['t', 'KeyT'], ' chat / ', ['k', 'KeyK'], ' facecam'],
     [['enter', 'Enter'], ' chat'],
@@ -10202,7 +10202,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (corner && !wristK && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length) {
       const { unit } = hud;
       const caret = paperHud ? Math.round(6 * paperUnit) : 0;
-      const safeX = promptX + (caret ? caret + 2 * unit : 0), safeY = promptY;
+      const safeX = promptX, safeY = promptY;
       const label = [];
       // (Where you are is said here, in every pane, on every screen: an FF1's strip along the top no longer says it too.)
       const padTag = seats && tv?.raxPadTags?.[side];
@@ -10213,24 +10213,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (const span of hint) if (span.badge === 'START') span.progress = startProgress;
       const hintW = smallSpanWidth(hint, unit);
       const wide = spanWidthOf(label, unit);
+      // The prompt's block stands after the place, as it does after words typed there.
+      const caretW = caret ? caret + (label.length ? 2 * unit : 0) : 0;
       const strip = topLeft({
         unit, width: W, height: H, safeX, safeY, safeRight: hud.safeX,
-        label: { wide, small: smallSpanWidth(label, unit) }, hint: hintW,
-        compact: !!seats || wide > W - safeX - hud.safeX, press: input === 'touch' ? 44 * pixel : 0,
+        label: { wide: wide + caretW, small: smallSpanWidth(label, unit) + caretW }, hint: hintW,
+        compact: !!seats || wide + caretW > W - safeX - hud.safeX, press: input === 'touch' ? 44 * pixel : 0,
       });
-      const { compact, labelW } = strip, across = (at, w) => at.x - W / 2 + w / 2, down = (at) => H / 2 - at.y - 2 * unit;
+      const { compact } = strip, labelW = strip.labelW - caretW, across = (at, w) => at.x - W / 2 + w / 2, down = (at) => H / 2 - at.y - 2 * unit;
       cornerCompact = compact;
       cornerRows = strip.rows;
       cornerRect = strip.rect;
-      if (caret) {
-        cornerRect.w += cornerRect.x - promptX;
-        cornerRect.x = promptX;
-      }
       const m = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
         if (caret) {
           const h = Math.round(10 * paperUnit);
-          rect(promptX - W / 2, H / 2 - promptY - h, 0, caret, h, 0x00ffff);
+          rect(strip.label.x + strip.labelW - caret - W / 2, H / 2 - strip.label.y - h, 0, caret, h, 0x00ffff);
         }
         drawSpans({ rect, text, small }, label, across(strip.label, labelW), down(strip.label), unit, { shadow: INK, tiny: compact });
         if (hintW) drawSpans({ rect, text, small }, hint, across(strip.hint, hintW), down(strip.hint), unit, { shadow: INK, tiny: true });
