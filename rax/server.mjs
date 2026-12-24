@@ -434,18 +434,20 @@ export function createRaxServer({
   // ⏱️ A film shot offline (rax/film/shoot.mjs --offline): the room's clock stops taking wall time and advances only by app.clock.step(ms), one frame at a time.
   let stepRequests = [], stepping = false;
   const rooms = new Map();
-  // 🔎 The bowl is audited while a file says so (bowl-audit.mjs, for one bowl on several boxes):
-  // `touch <state>/bowl-audit.on` on the box starts it within five seconds, removing the file ends it,
-  // and what was seen is in bowl-audit.json beside it, written again every five seconds. It only reads.
-  let bowlAudit = null;
-  const auditTimer = stateDir && !satellite ? setInterval(() => {
-    const on = fileThere(resolve(stateDir, 'bowl-audit.on')), match = rooms.get(STAGE)?.match;
+  // 🔎 The bowl is audited for a while when the keeper asks (bowl-audit.mjs, for one bowl on several boxes):
+  // GET /bowl-audit?seconds=N with the keeper's session starts it for N seconds (900 at the most) and GET
+  // /bowl-audit reads what was seen (rax/bin/bowl-audit.mjs does both). On the box itself, a file does the
+  // same: `touch <state>/bowl-audit.on` and bowl-audit.json beside it. It only reads the bowl.
+  let bowlAudit = null, auditUntil = 0, auditSeen = null;
+  const auditTimer = !satellite ? setInterval(() => {
+    const on = Date.now() < auditUntil || (!!stateDir && fileThere(resolve(stateDir, 'bowl-audit.on'))), match = rooms.get(STAGE)?.match;
     if (on && match && bowlAudit?.match !== match) {
       bowlAudit?.audit.stop();
       bowlAudit = { match, audit: auditBowl(match, { every: 30 }) };
     }
     if (!bowlAudit) return;
-    writeBall(resolve(stateDir, 'bowl-audit.json'), JSON.stringify(bowlAudit.audit.report())).catch(() => {});
+    auditSeen = { at: Date.now(), ...bowlAudit.audit.report() };
+    if (stateDir) writeBall(resolve(stateDir, 'bowl-audit.json'), JSON.stringify(auditSeen)).catch(() => {});
     if (!on) { bowlAudit.audit.stop(); bowlAudit = null; }
   }, 5000) : null;
   auditTimer?.unref();
@@ -1696,6 +1698,17 @@ export function createRaxServer({
         catch { return say(503, {error:'Could not change Raxbowl'}); }
       }
       return say(200, {room:STAGE, mode:bowlMode(), ...(holidayLeft() && {until:store.data.bowlHoliday.until})});
+    }
+    // 🔎 The keeper's agent has the bowl audited for a while, or reads what the audit saw (bowl-audit.mjs). The key is as for a cut.
+    if (path === '/bowl-audit' && req.method === 'GET') {
+      const say = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
+      const token = /^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1];
+      const account = !req.headers.origin && token ? await verifyOnce(token).catch(() => null) : null;
+      if (handleOf(account)?.toLowerCase() !== keeper) return say(403, { error: 'Only the keeper audits the bowl' });
+      const seconds = Number(url.searchParams.get('seconds'));
+      if (seconds > 0) auditUntil = Date.now() + Math.min(900, seconds) * 1000;
+      else if (url.searchParams.get('seconds') === '0') auditUntil = 0;
+      return say(200, { running: !!bowlAudit, left: Math.max(0, Math.round((auditUntil - Date.now()) / 1000)), seated: rooms.get(STAGE)?.match.seats.filter(Boolean).length ?? 0, seen: auditSeen });
     }
     // ✂️ The keeper's agent cuts a box out of a room while it runs, or puts one back (cuts.mjs, bin/cut.mjs). The keeper's AC token is the key; a page is refused (it could hold its person's token), as on the agent lane.
     if (path === '/cut' && (req.method === 'POST' || req.method === 'GET')) {
