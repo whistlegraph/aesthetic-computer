@@ -8,6 +8,11 @@ import {
   TRAMPOLINE_TIMING,
   sampleTrampoline,
   trampolineHeight,
+  clothSample,
+  clothHeights,
+  sampledHeight,
+  BOWL_TRAMPOLINE,
+  TOWER_TRAMPOLINE,
 } from '../trampoline.mjs';
 import { rackFor, nadesFor, wingsFor, chalkFor } from '../armory.mjs';
 import { PICKUP } from '../hitboxes.mjs';
@@ -356,4 +361,21 @@ test('the full roof has a round pinned rim and shares its contacts and samples a
   const before = {tick:1,stageScheme:'practice',trampoline:[200]};
   const after = {tick:3,stageScheme:'tower-trampoline',trampoline:packed};
   assert.equal(sampleTrampoline([before,after],2),before.trampoline);
+});
+
+test('a place on the cloth worked out once reads the height the long way gives', () => {
+  for (const g of [BOWL_TRAMPOLINE, TOWER_TRAMPOLINE, mat]) {
+    const bed = new Trampoline([], g);
+    for (let k = 0; k < bed.heights.length; k++) bed.heights[k] = Math.sin(k * 1.7) * .3;
+    // (The edge is pinned: only the inner nodes move, as on the wire.)
+    for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) if (!i || !j || i === 6 || j === 6) bed.heights[j * 7 + i] = 0;
+    for (const state of [bed, bed.snapshot()]) {
+      const heights = clothHeights(state);
+      for (let n = 0; n < 400; n++) {
+        const x = g.x + Math.sin(n * 12.9898) * g.half * 1.1, z = g.z + Math.cos(n * 78.233) * g.half * 1.1;
+        const long = trampolineHeight(state, x, z, g), short = sampledHeight(heights, clothSample(g, x, z));
+        assert.ok(Math.abs(long - short) < 1e-12, `${g.half} ${x},${z}: ${long} ${short}`);
+      }
+    }
+  }
 });

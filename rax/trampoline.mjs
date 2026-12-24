@@ -76,6 +76,39 @@ function displacement(state, i, j) {
 }
 // (Catmull-Rom: the curve through four nodes in a row, between the middle two.)
 const curve = (p, q, r, s, t) => q + .5 * t * (r - p + t * (2*p - 5*q + 4*r - s + t * (3*(q - r) + s - p)));
+// 🧵 A place on the cloth, worked out once (2026-12-24, @jeffrey: "see if we
+// can get this bounce loop rendering smooth"). The cloth's height at a place
+// is the same sum of its nodes every frame, with only the nodes moving, and a
+// bouncing bed asked for it five times a point through sixteen node lookups
+// each: 1.6 ms of every frame in Chrome and more in the Mac app. `clothSample`
+// keeps the nodes and their shares; `clothHeights` lays the nodes out once a
+// frame; `sampledHeight` is then sixteen multiplications. It agrees with
+// `trampolineHeight` to the last few bits (test/trampoline.test.mjs).
+const cubic = (t) => [.5 * t * (-1 + t * (2 - t)), 1 + .5 * t * t * (-5 + 3 * t), .5 * t * (1 + t * (4 - 3 * t)), .5 * t * t * (t - 1)];
+const pinned = (i, j) => i <= 0 || j <= 0 || i >= size - 1 || j >= size - 1;
+export function clothSample(geometry, x, z) {
+  const [u, v] = gridPoint(geometry, x, z), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+  const nodes = [], shares = [];
+  const add = (m, n, share) => { if (share && !pinned(m, n)) { nodes.push(n * size + m); shares.push(share); } };
+  if (geometry.smooth) {
+    const wa = cubic(a), wb = cubic(b);
+    for (let n = 0; n < 4; n++) for (let m = 0; m < 4; m++) add(i - 1 + m, j - 1 + n, wa[m] * wb[n]);
+    return { nodes: Int16Array.from(nodes), shares: Float64Array.from(shares), base: geometry.height, low: -geometry.dip, high: .42 };
+  }
+  add(i, j, (1 - a) * (1 - b)); add(i + 1, j, a * (1 - b)); add(i, j + 1, (1 - a) * b); add(i + 1, j + 1, a * b);
+  return { nodes: Int16Array.from(nodes), shares: Float64Array.from(shares), base: geometry.height, low: -Infinity, high: Infinity };
+}
+// (Every node of the lattice in metres, the pinned edge at 0, from a live bed or its wire form.)
+export function clothHeights(state, into = new Float64Array(size * size)) {
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) into[j * size + i] = displacement(state, i, j);
+  return into;
+}
+export function sampledHeight(heights, sample) {
+  const { nodes, shares } = sample;
+  let h = 0;
+  for (let k = 0; k < nodes.length; k++) h += heights[nodes[k]] * shares[k];
+  return sample.base + (h < sample.low ? sample.low : h > sample.high ? sample.high : h);
+}
 export function trampolineHeight(state, x, z, geometry = state?.geometry || TRAMPOLINE) {
   const [u, v] = gridPoint(geometry, x, z),
     i = Math.floor(u),

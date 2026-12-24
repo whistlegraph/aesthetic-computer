@@ -7,6 +7,9 @@ import {
   TRAMPOLINE_STEPS,
   TRAMPOLINE_POSTS,
   trampolineHeight,
+  clothSample,
+  clothHeights,
+  sampledHeight,
 } from './trampoline.mjs';
 import { setSkin, skinOf, SKIN_FLOATS } from './skin.mjs';
 import { TRAMP_BOWL, TRAMP_HULL } from './tramp-bowl.mjs';
@@ -323,24 +326,36 @@ export const RUBBER_REPEAT = 1/15; // (the studs repeat every 1/30 across and 2/
 const MAT_SUN = [-.49, .78, .39], MAT_CONTRAST = 2, REACH = .09;
 export function bowlMatLight(state, x, z, g = BOWL_TRAMPOLINE) {
   const h = (dx,dz) => trampolineHeight(state,x+dx,z+dz,g);
-  const y = h(0,0), sx = (h(REACH,0)-h(-REACH,0))/(2*REACH), sz = (h(0,REACH)-h(0,-REACH))/(2*REACH);
-  const facing = (MAT_SUN[1] - sx*MAT_SUN[0] - sz*MAT_SUN[2]) / Math.hypot(sx,1,sz) / MAT_SUN[1];
-  return Math.max(.42, Math.min(1.7, (1 + .3*y) * (1 + MAT_CONTRAST*(facing-1)))); // (a little darker with depth, as it was all there was before; the slope does the rest)
+  return litFrom(h(0,0), h(REACH,0), h(-REACH,0), h(0,REACH), h(0,-REACH));
 }
 
+// The light at a place on the cloth, from the heights at it and a reach to each side.
+const litFrom = (y, east, west, south, north) => {
+  const sx = (east-west)/(2*REACH), sz = (south-north)/(2*REACH);
+  const facing = (MAT_SUN[1] - sx*MAT_SUN[0] - sz*MAT_SUN[2]) / Math.hypot(sx,1,sz) / MAT_SUN[1];
+  return Math.max(.42, Math.min(1.7, (1 + .3*y) * (1 + MAT_CONTRAST*(facing-1)))); // (a little darker with depth, as it was all there was before; the slope does the rest)
+};
 // A bed's mesh as the cloth now lies, kept until the cloth moves 2 mm.
 // (No channel goes over 1.45: above it the card reads a mark, not a colour.)
+// Each point keeps where it and its four neighbours lie on the lattice
+// (trampoline.mjs clothSample), so a moving cloth costs sums, not lookups.
+const lattice = new Float64Array(49);
 function sprung(slot, state) {
   const packed = state.heights ? state.snapshot() : state;
-  const key = packed.filter((_,i) => !(i % 2)).map((h) => Math.round(h * 500)).join(',');
+  let key = '';
+  for (let i = 0; i < packed.length; i += 2) key += Math.round(packed[i] * 500) + ',';
   if (slot.mesh && key === slot.key) return slot.mesh;
   slot.key = key;
   const {surface,points,g}=slot.bed;
   if (!packed.length) return slot.mesh=surface;
   const mesh=surface.slice(), skin=skinOf(surface);
   if (skin) setSkin(mesh,skin);
-  for (const {x,z,vertices} of points) {
-    const y=trampolineHeight(state,x,z,g), light=bowlMatLight(state,x,z,g);
+  const heights = clothHeights(state, lattice);
+  for (const point of points) {
+    const {x,z,vertices} = point;
+    const at = point.at ??= [[0,0],[REACH,0],[-REACH,0],[0,REACH],[0,-REACH]].map(([dx,dz]) => clothSample(g,x+dx,z+dz));
+    const y=sampledHeight(heights,at[0]);
+    const light=litFrom(y, sampledHeight(heights,at[1]), sampledHeight(heights,at[2]), sampledHeight(heights,at[3]), sampledHeight(heights,at[4]));
     for (const i of vertices) {
       mesh[i+1]=y;
       for (let k=i+3;k<i+6;k++) mesh[k]=Math.min(1.45,mesh[k]*light);
