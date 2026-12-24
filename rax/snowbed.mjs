@@ -16,8 +16,9 @@ import { NEAR } from './planet.mjs';
 
 export const PUFFS = 160, FIRST = 20; // (the most clouds of powder in a picture; the lying snow's first field in snow-sim.mjs)
 
-export const BED = Object.freeze({ side: 1280, span: 33, top: .3, tile: 32, refill: 100, steep: 1.7 });
+export const BED = Object.freeze({ side: 1280, span: 33, top: .55, tile: 32, refill: 100, steep: 1.7 });
 const { side: N, span: SPAN, tile: TILE, top: TOP } = BED, CELL = SPAN / N, TILES = N / TILE, TURN = Math.PI * 2;
+const PILE = .26, CLIMB = [166, 66]; // as deep as one mark heaps it; and how far out, as r², what gathers over all of it goes up the bank (geyser.mjs)
 const CAPS = 768, PROFILE = 4; // the rail's cap: pieces round it, and faces over it
 const smooth = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -33,7 +34,8 @@ export function freshAt(x, z) {
   const r = Math.hypot(x, z), a = Math.atan2(x, z), wave = noise(x * .9 + 7, z * .9) - .5, small = noise(x * 4.1, z * 4.1 + 3) - .5;
   // (It lies smooth over the joints of the bank's rings.)
   const h = d => bowlHeight(r + d, 0, WALK.inner), eased = r > 9.5 && r < 12.6 ? (h(-.5) + h(-.36) + h(-.2) + h(.2) + h(.36) + h(.5)) / 6 - h(0) : 0;
-  if (r <= WALK.inner) return -.05 + smooth((ragged(a) - r) / 1.1) * (.135 + Math.max(0, eased) + .05 * lump(a, r) * smooth(r / 3) + .05 * wave + .012 * small);
+  const bare = -.05 - .05 * lump(a * 1.4, r) - .06 * (wave + .5); // (deeper under where it comes last, so that its edge stays ragged as it climbs)
+  if (r <= WALK.inner) return bare + smooth((ragged(a) - r) / 1.1) * (.085 - bare + Math.max(0, eased) + .05 * lump(a, r) * smooth(r / 3) + .05 * wave + .012 * small);
   const rail = WALK.railAt;
   if (r > rail - .02) return -.05;
   return -.03 + smooth((r - WALK.inner - .3 - .2 * lump(a * 2, 4)) / .5) * (.075 + .05 * wave + .01 * small) + smooth((r - rail + .7) / .6) * (.05 + .1 * lump(a * 2, 7));
@@ -79,7 +81,7 @@ export class SnowBed {
   // How deep it is at a place now; nothing off the snow.
   depth(x, z) {
     const k = Math.floor((x + SPAN / 2) / CELL), j = Math.floor((z + SPAN / 2) / CELL);
-    return k < 0 || j < 0 || k >= N || j >= N ? 0 : Math.max(0, this.deep[j * N + k]);
+    return k < 0 || j < 0 || k >= N || j >= N ? 0 : Math.max(0, this.deep[j * N + k] + (this.lift || 0) * Math.max(0, Math.min(1, (CLIMB[0] - x * x - z * z) / CLIMB[1])));
   }
   // Every cell within `reach` of a place: `change(depth, dx, dz, fresh)` gives its new depth.
   #work(x, z, reach, change, slump = 6) {
@@ -89,7 +91,7 @@ export class SnowBed {
     for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) {
       const i = j * N + k, d = this.deep[i];
       if (this.fresh[i] < .004) continue;
-      this.deep[i] = Math.max(.004, Math.min(TOP - .04, change(d, (k + .5) * CELL - SPAN / 2 - x, (j + .5) * CELL - SPAN / 2 - z, this.fresh[i])));
+      this.deep[i] = Math.max(.004, Math.min(PILE, change(d, (k + .5) * CELL - SPAN / 2 - x, (j + .5) * CELL - SPAN / 2 - z, this.fresh[i])));
     }
     const now = performance.now();
     for (let j = j0 / TILE | 0; j <= (j1 / TILE | 0); j++) for (let k = k0 / TILE | 0; k <= (k1 / TILE | 0); k++) {
@@ -217,7 +219,8 @@ export const BED_CORNERS = bands.length * BOWL_SIDES * 6;
 export const bedShader = `
 @group(0) @binding(14) var bedMap: texture_2d<f32>;
 struct BedRay { @builtin(position) position: vec4f, @location(0) ray: vec3f, @location(1) @interpolate(flat) id: u32, @location(2) place: vec3f, @location(3) normal: vec3f }
-fn bedAt(p: vec2f) -> vec2f { return textureSampleLevel(bedMap, snowSmooth, p / ${SPAN}. + .5, 0.).rg; }
+var<private> bedLift: f32; // what has gathered over all of it
+fn bedAt(p: vec2f) -> vec2f { return textureSampleLevel(bedMap, snowSmooth, p / ${SPAN}. + .5, 0.).rg + bedLift * clamp((${CLIMB[0]}. - dot(p, p)) / ${CLIMB[1]}., 0., 1.); }
 fn bedCorner(p: vec3f, normal: vec3f, id: u32) -> BedRay {
   let f = snowFields[id]; let q = p - vec3f(f.r0.w, f.r1.w, f.r2.w);
   let e = q.x * f.r0.xyz + q.y * f.r1.xyz + q.z * f.r2.xyz;
@@ -229,7 +232,7 @@ fn bedCorner(p: vec3f, normal: vec3f, id: u32) -> BedRay {
   let band = array<vec2f, ${bands.length}>(${bands.map(([a, b]) => `vec2f(${a.toFixed(4)}, ${b.toFixed(4)})`).join(', ')})[n / ${BOWL_SIDES * 6}u];
   let corner = array<vec2f, 6>(vec2f(0.,0.), vec2f(1.,0.), vec2f(1.,1.), vec2f(0.,0.), vec2f(1.,1.), vec2f(0.,1.))[n % 6u];
   let a = (f32((n / 6u) % ${BOWL_SIDES}u) + corner.y) * ${TURN / BOWL_SIDES}; let r = select(band.x, band.y, corner.x > .5);
-  let xz = r * vec2f(sin(a), cos(a)); let here = bedAt(xz);
+  bedLift = snowFields[id].style.z; let xz = r * vec2f(sin(a), cos(a)); let here = bedAt(xz);
   return bedCorner(vec3f(xz.x, here.x - here.y + ${TOP}, xz.y), vec3f(0., 1., 0.), id);
 }
 @vertex fn shellVertex(@location(0) p: vec3f, @location(1) normal: vec3f, @builtin(instance_index) id: u32) -> BedRay { return bedCorner(p, normal, id); }
@@ -259,7 +262,7 @@ fn bedPaint(p: vec3f, n: vec3f, look: vec3f, light: vec3f, clear: f32, open: f32
   return snowPixel(color, .45 * clamp(round / (round + sun + .001), .1, 1.), z, f);
 }
 @fragment fn bedFragment(in: BedRay) -> SnowPixel {
-  let f = snowFields[in.id]; let slant = in.ray / in.ray.z;
+  let f = snowFields[in.id]; bedLift = f.style.z; let slant = in.ray / in.ray.z;
   let ray = slant + vec3f(layer.cone.zw - vec2f(layer.cone.x * layer.cone.y, 0.), 0.);
   let toLocal = transpose(mat3x3f(f.r0.xyz, f.r1.xyz, f.r2.xyz));
   let o = toLocal * vec3f(layer.cone.x, 0., 0.) + vec3f(f.r0.w, f.r1.w, f.r2.w); let d = toLocal * ray;

@@ -1,5 +1,5 @@
 // Summarize the current /stalls rings without printing session identifiers.
-import { RENDER_SECTIONS, framePaceRow, stallRow } from './stalls.mjs';
+import { RENDER_SECTIONS, SNOW_KEYS, framePaceRow, stallRow } from './stalls.mjs';
 
 const round = n => Math.round(100 * n) / 100;
 function median(sorted) {
@@ -41,6 +41,14 @@ function late(rows) {
     ...(every.length && {everyMs: median(every)})};
 }
 
+// ❄️ What the holiday snow cost those pages: the usual and the worst of each number (snow-sim.mjs SnowTally).
+function snowed(rows) {
+  const snow = rows.map(r => r.snow).filter(Boolean);
+  if (!snow.length) return;
+  const list = key => snow.map(s => s[key]).filter(Number.isFinite).sort((a, b) => a - b);
+  return {samples: snow.length, ...Object.fromEntries(SNOW_KEYS.map(key => [key, list(key)]).filter(([, v]) => v.length).map(([key, v]) => [key, {median: median(v), max: v.at(-1)}]))};
+}
+
 export function summarizePace({framePace = [], stalls = []}) {
   const previous = new Map(), groups = new Map();
   for (const raw of framePace) {
@@ -68,6 +76,7 @@ export function summarizePace({framePace = [], stalls = []}) {
     const dropped = late(rows);
     renderers[name] = {samples: rows.length, minFps: fps[0], medianFps: median(fps), watchedMs, below60Ms,
       ...(dropped && {late: dropped}),
+      ...(snowed(rows) && {snow: snowed(rows)}),
       low: costs(rows.filter(r => r.fps < 55)),
       near: costs(rows.filter(r => r.fps >= 55 && r.fps < 60)),
       steady: costs(rows.filter(r => r.fps >= 60))};
@@ -111,6 +120,11 @@ if (import.meta.main) {
       if (row.late) {
         console.log('Dropped refreshes (frames over 25 ms apart), by what ran before them');
         console.table([row.late]);
+      }
+      if (row.snow) {
+        const {samples, ...numbers} = row.snow;
+        console.log('Snow,', samples, 'samples: the card (sim, the whole world), the page (cpu), and what was worked');
+        console.table(numbers);
       }
     }
     if (Object.keys(report.stallsByRenderer).length) {

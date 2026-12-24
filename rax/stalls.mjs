@@ -17,6 +17,7 @@ import { audioRow, CLIENT_AGENTS } from './audio-health.mjs';
 export const QUIET_MS = 160;
 export const STALL_MS = 50;
 export const RENDER_SECTIONS = ['world', 'things', 'shadows', 'heads', 'bodies+wrist', 'drones', 'rounds', 'hud+card'];
+export const SNOW_KEYS = ['simMs', 'simMaxMs', 'worldMs', 'worldMaxMs', 'cpuMs', 'cpuMaxMs', 'steps', 'stepsMax', 'boxesMax', 'late'];
 export const FRAME_RING = 600; // (ten seconds at 60)
 // 🐢 A frame this late dropped a refresh without stopping the picture (wire.mjs counts the same as `long`). A pace row says what they were while they are few: more than SLOW_KEPT in five seconds is a slow page, and its fps says so.
 export const SLOW_MS = 25, SLOW_KEPT = 40;
@@ -31,8 +32,9 @@ export function cause({ gap, work = 0, render = 0, message = 0, messageType = ''
 }
 
 export class Stalls {
-  constructor({ send = () => {}, now = () => performance.now(), audio } = {}) {
+  constructor({ send = () => {}, now = () => performance.now(), audio, snow } = {}) {
     this.send = send;
+    this.snow = snow;
     this.audio = audio;
     this.now = now;
     this.list = []; // The newest few, for the HUD.
@@ -200,8 +202,8 @@ export class Stalls {
             this.sectionTotals.fill(0);
             this.draws = this.renderTotal = this.triangleTotal = this.gpuMax = 0;
           }
-          const slow = this.slowRow();
-          const sent = this.send({ type: 'frame-pace', fps, ...timings, ...(audio && {audio}), ...(slow && { slow }), watchedMs: Math.round(this.watchedMs),
+          const slow = this.slowRow(), snow = this.snow?.();
+          const sent = this.send({ type: 'frame-pace', fps, ...timings, ...(audio && {audio}), ...(slow && { slow }), ...(snow && { snow }), watchedMs: Math.round(this.watchedMs),
             below60Ms: Math.round(this.below60Ms), qualityLevel: context.qualityLevel, backend: context.backend });
           // send() declines when the socket is congested. Retain evidence
           // through the next one-second window instead of dropping the fault.
@@ -314,6 +316,9 @@ export function framePaceRow(data, { at = Date.now(), session = '' } = {}) {
     row.slow = { frames: slow.frames, ...Object.fromEntries(SLOW_CAUSES.map((k) => [k, slow[k]])) };
     for (const k of ['workMs', 'renderMs', 'messageMs', 'waitMs', 'everyMs']) if (ms(slow[k])) row.slow[k] = slow[k];
   }
+  // ❄️ What the snow cost (snow-sim.mjs SnowTally).
+  if (data.snow && SNOW_KEYS.every(k => ms(data.snow[k] ?? 0)) && SNOW_KEYS.some(k => data.snow[k] > 0))
+    row.snow = Object.fromEntries(SNOW_KEYS.filter(k => data.snow[k] !== undefined).map(k => [k, data.snow[k]]));
   return row;
 }
 export function stallRow(data, { at = Date.now(), session = '', revision = '' } = {}) {

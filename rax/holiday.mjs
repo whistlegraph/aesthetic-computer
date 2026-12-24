@@ -11,6 +11,7 @@ import { RAXBOWLPOLE } from './raxbowlpole.mjs';
 import { SnowBed, lump, ragged } from './snowbed.mjs';
 import { readBall, snowAt, SNOW } from './snowball.mjs';
 import { HZ } from './world.mjs';
+import { blastAt, drawGeyser, gathered } from './geyser.mjs';
 
 const TURN = Math.PI * 2;
 const at = (a, r, y) => [Math.sin(a) * r, y, Math.cos(a) * r];
@@ -117,6 +118,43 @@ function faceOf(at, dir) {
 const BOXES = [{ span: 26, tall: 15 }, { span: 10, tall: 8 }], HALF = BOXES[0].span / 2;
 const wrap = (n, span) => n - span * Math.floor(n / span);
 
+// 🥽 Snow on the glass before your own eyes, when you are hit (as the spray's
+// drops are: spray-particles.mjs SprayVisor). Clumps stick for a moment, slip
+// and thin from the edge; the middle, where one aims, is kept clear.
+export class SnowGlass {
+  clumps = [];
+  hit(side, power, now) {
+    const count = Math.round(4 + 9 * power), x0 = side * .3, y0 = .1 * (Math.random() - .3);
+    for (let k = 0; k < count; k++) {
+      const a = Math.random() * TURN, d = k ? .1 + .34 * Math.random() : .06;
+      let x = x0 + Math.cos(a) * d * 1.25, y = y0 + Math.sin(a) * d;
+      const size = (k ? .022 + .05 * Math.random() ** 2 : .12) * (.55 + .5 * power), near = Math.hypot(x, y), clear = size + .07;
+      if (near < clear) { const m = clear / Math.max(near, .01), w = near < .01 ? 1 : 0; x = x * m + w * clear; y *= m; }
+      this.clumps.push({ x, y, size, seed: Math.random() * 99, born: now, life: 2600 + 2600 * Math.random() * (k ? 1 : 1.4), slip: .05 + .2 * Math.random() });
+    }
+    if (this.clumps.length > 26) this.clumps.splice(0, this.clumps.length - 26);
+  }
+  // Those still there at `now`; none when the glass is off (`on` false) or it is another life.
+  frame(now, on, life) {
+    if (!on || this.life !== life) this.clumps.length = 0;
+    this.life = life;
+    this.clumps = this.clumps.filter(c => now - c.born < c.life);
+    return this.clumps.length;
+  }
+  draw({ tri }, size, now, still) {
+    for (const c of this.clumps) {
+      const age = (now - c.born) / c.life, land = Math.min(1, (now - c.born) / 70), left = land * (1 - smooth((age - .35) / .65) * .92), down = still ? 0 : c.slip * Math.max(0, age - .15) ** 1.7;
+      const x = -size * c.x, y = size * (c.y - down), blob = (grow, ox, oy, ink, z) => {
+        const rim = k => { const a = k * TURN / 24, rag = .82 + .15 * Math.sin(a * 2 + c.seed) + .08 * Math.sin(a * 5 + c.seed * 2.3) + .035 * Math.sin(a * 11 + c.seed), r = size * c.size * left * grow * rag, run = still ? 0 : 1 + 1.6 * age * Math.max(0, -Math.sin(a)) ** 4;
+          return [x + size * c.size * ox * left + r * Math.cos(a), y + size * c.size * oy * left + r * Math.sin(a) * (run || 1), z]; };
+        const mid = [x + size * c.size * ox * left, y + size * c.size * oy * left, z];
+        for (let k = 0; k < 24; k++) tri(mid, rim(k), rim(k + 1), ink);
+      };
+      blob(1.06, .05, -.09, 0x9db2d1, .000005); blob(1, 0, 0, 0xdbe7f6, .000004); blob(.72, -.07, .1, 0xfafcff, .000003);
+    }
+  }
+}
+
 // One per view: the flakes, the powder that is kicked and burst, and the lights' meshes.
 export class Holiday {
   #lit = new Map();
@@ -124,6 +162,7 @@ export class Holiday {
   #powder = [];
   #at = 0;
   #steps = new Map(); // seat → where its feet were (tread)
+  glass = new SnowGlass();
   #seen = new Map(); // ball id → where it was last drawn
 
   #strings() { return this.dress ??= strings(); }
@@ -140,12 +179,17 @@ export class Holiday {
   }
 
   // The lights and the lying snow. `night` 0 by day to 1; `volumes` lets the bulbs near the eye glow.
-  scenery(draw, { eye, now, still, night, volumes }) {
+  scenery(draw, { eye, now, utc = Date.now() / 1000, still, night, volumes }) {
+    this.eye = eye; this.utc = utc;
     this.cover ??= model(lying);
     if (this.bed?.lay()) {
+      const began = performance.now(), blast = blastAt(utc);
+      if (this.blast !== undefined && blast.n !== this.blast && blast.t < 1) this.bed.dig(0, 0, 1.1, .8, .3); // (it blows its own hole)
+      this.blast = blast.n; this.bed.lift = gathered(utc);
       this.bed.step(now);
+      if (this.card) this.card.spent = (this.card.spent || 0) + performance.now() - began;
       const r = Math.hypot(eye.x, eye.z), ground = snowGround(eye.x, eye.z, true);
-      this.cover.snow = Object.assign(this.bedLook ??= { bed: this.bed }, { tone: this.tone, near: ground === null ? Math.max(.1, r - WALK.outer) : Math.max(.1, eye.y - ground - .3) });
+      this.cover.snow = Object.assign(this.bedLook ??= { bed: this.bed }, { tone: this.tone, near: ground === null ? Math.max(.1, r - WALK.outer) : Math.max(.1, eye.y - ground - .55), lift: this.bed.lift });
     } else delete this.cover.snow;
     draw(this.cover, 0, 0, 0, 0, 0, 1, 0, false);
     draw(this.cord ??= model(({ quad }) => {
@@ -226,8 +270,8 @@ export class Holiday {
     }
     (this.made ??= {})[seat] = packed;
     const s = this.card?.slot(key, now, packed < .5 ? 'loose' : 'ball');
-    if (s && packed < 1) this.card.move(s, this.dt, { pull: [0, -3, 0], squeeze: 15 + 80 * packed, palms: .17 - .07 * packed + .02 * Math.cos(packed * Math.PI * 10) });
-    else if (s && bounce) this.card.move(s, this.dt, { pull: [0, -bounce, 0], squeeze: 24, palms: .16 });
+    if (s && packed < 1) this.card.move(s, this.dt, { pull: [0, -3, 0], squeeze: 15 + 80 * packed, palms: .17 - .07 * packed + .02 * Math.cos(packed * Math.PI * 10) }, null, this.#far(x, y, z));
+    else if (s && bounce) this.card.move(s, this.dt, { pull: [0, -bounce, 0], squeeze: 24, palms: .16 }, null, this.#far(x, y, z));
     this.#lump(draw, s, x, y, z, { yaw: s ? 0 : now / 900, size: .1 * (.25 + .75 * packed), reach: packed < 1 ? .34 : .17, iso: packed < 1 ? .22 + .16 * packed : .38 });
   }
 
@@ -265,6 +309,10 @@ export class Holiday {
       const b = this.flying?.get(e.ball), key = 's' + e.id;
       this.flying?.delete(e.ball);
       this.burst(e.at, e.power * (this.card ? .55 : 1), now);
+      if (e.seat !== undefined && e.seat === self && players[self]) { // (in your own face: on the glass, from the side it came)
+        const p = players[self], { right = [1, 0, 0] } = this.axes || {}, side = ((e.at.x - p.x) * right[0] + (e.at.z - p.z) * right[2]) / .25;
+        this.glass.hit(Math.max(-1, Math.min(1, side)), e.at.y > p.y - .2 ? 1 : .45, now);
+      }
       const v = b ? [b.vx, b.vy - SNOW.gravity * (e.tick - b.born) / HZ, b.vz] : [0, -8, 0], fast = Math.hypot(...v) || 1, dir = v.map(n => n / fast);
       const s = this.card && (this.card.rename('b' + e.ball, key) || this.card.slot(key, now, 'ball'));
       const p = e.seat === undefined ? null : players[e.seat], hold = { key, s, born: now, seat: p ? e.seat : null, life: p ? BODY : STONE, strike: null, box: { pull: [0, -9.8, 0] } };
@@ -296,7 +344,9 @@ export class Holiday {
       if (age > q.life || (q.seat !== null && !p?.alive) || (q.s && q.s.key !== q.key)) { this.card?.free(q.key); return false; }
       if (q.s) {
         q.s.used = now;
-        if (q.strike || age < WORK) { this.card.move(q.s, this.dt, q.box, q.strike); q.strike = null; }
+        // (Most of it is over in half a second: after that, and far away, it is worked every other picture, and not for as long.)
+        const far = this.#far(...(p ? [p.x, p.y, p.z] : q.mid)), turn = age < (far > 9 ? .25 : .5) || (q.turn = !q.turn);
+        if (q.strike || (turn && age < (far > 9 ? WORK / 2 : WORK))) { this.card.move(q.s, this.dt, q.box, q.strike, far); q.strike = null; }
       }
       if (q.heap && age > q.life - 2.5) { this.bed.heap(...q.heap, .19, .05); q.heap = null; } // (what fell on snow is snow lying there)
       const melt = Math.max(0, (age - q.life + 2.5) / 2.5), look = { reach: .46, iso: .3 + .75 * melt, size: .16 * (1 - melt), flat: true };
@@ -314,6 +364,7 @@ export class Holiday {
     const ground = snowGround(at.x, at.z, true);
     return this.bed && ground !== null && Math.abs(at.y - ground) < .3 ? Math.max(0, this.bed.depth(at.x, at.z) - .01) : 0;
   }
+  #far(x, y, z) { return this.eye ? Math.hypot(x - this.eye.x, y - this.eye.y, z - this.eye.z) : 0; }
   #knock(at) {
     const top = WALK.y + WALK.rail;
     if (this.bed && Math.abs(Math.hypot(at.x, at.z) - WALK.railAt) < .3 && Math.abs(at.y - top) < .3) this.bed.knock(at.x, at.z);
@@ -366,7 +417,7 @@ export class Holiday {
   depthAt(x, z) { return this.bed?.rows ? this.bed.depth(x, z) : snowGround(x, z) === null ? 0 : .06; }
   // Powder thrown up from a place: grains that fall, and a little cloud of it that hangs.
   kick(x, ground, z, count, up, [bx, bz], now, wide) {
-    const y = ground + .11;
+    const y = Math.max(ground + .11, ground + this.depthAt(x, z) - .04);
     for (let k = 0; k < count; k++) {
       const a = Math.random() * TURN, out = Math.random() * up * .55, haze = k % 3 === 0;
       this.#powder.push({ x: x + Math.sin(a) * wide * Math.random(), y, z: z + Math.cos(a) * wide * Math.random(),
@@ -401,19 +452,29 @@ export class Holiday {
     const streak = ride && !still ? Math.min(1, Math.max(0, Math.hypot(ride.x, ride.y, ride.z) - 3) / 9) : 0;
     const puffs = this.bed?.puffs; // (a card without the lying snow has the grains and no clouds)
     if (puffs) this.bed.puffing = 0;
+    this.axes = { right, up };
     const mesh = model(({ quad }) => {
       const flake = (x, y, z, s, ink, k) => {
         const c = (u, v) => [x + (right[0] * u + up[0] * v) * s, y + (right[1] * u + up[1] * v) * s, z + (right[2] * u + up[2] * v) * s];
         quad(c(0, -1), c(1, 0), c(0, 1), c(-1, 0), ink);
         eighths.push(k);
       };
+      const line = (p, q, w, v, ink, k) => { // (between two places, as wide at each as told, square to the eye)
+        quad([p[0] - right[0] * w, p[1], p[2] - right[2] * w], [p[0] + right[0] * w, p[1], p[2] + right[2] * w], [q[0] + right[0] * v, q[1], q[2] + right[2] * v], [q[0] - right[0] * v, q[1], q[2] - right[2] * v], ink);
+        eighths.push(k);
+      };
+      const puff = (x, y, z, size, much, own) => { if (puffs && this.bed.puffing < puffs.length / 8 && Math.hypot(x - eye.x, y - eye.y, z - eye.z) > .5) puffs.set([x, y, z, size, much, own, 0, 0], this.bed.puffing++ * 8); };
+      if (this.utc && this.dress) drawGeyser({ utc: this.utc, count: quads > 1000 ? 420 : 180, still, puff, floor: (x, z) => (ground(x, z, true) ?? 0) + this.depthAt(x, z),
+        streak: (p, vy, w, ink, k) => line([p.x, p.y - Math.max(.05, vy * .035), p.z], [p.x, p.y, p.z], w * .4, w, ink, k),
+        flake: (x, y, z, s, ink, k) => { const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z); if (d > .4) flake(x, y, z, Math.max(Math.min(s, d * .009), .0034 * d), ink, k); },
+        strip: (y0, y1, w0, w1, ink, k) => line([0, y0, 0], [0, y1, 0], w0, w1, ink, k) });
       // (What bodies throw up first: should the picture run out of room, the far flakes go.)
       this.#powder = this.#powder.filter(g => now - g.born < g.life);
       for (const g of this.#powder) {
         const a = (now - g.born) / 1000, k = 1 - (now - g.born) / g.life, slow = (1 - Math.exp(-2.2 * a)) / 2.2;
         if (g.haze) { // (a puff: it spreads, hangs and thins, and the wind has it)
           const x = g.x + g.vx * slow + blown.x * wind * .3 * a, y = g.y + g.vy * slow - .12 * a * a, z = g.z + g.vz * slow + blown.z * wind * .3 * a, size = g.s * (1 + 3.2 * a);
-          if (puffs && this.bed.puffing < puffs.length / 8 && Math.hypot(x - eye.x, y - eye.y, z - eye.z) > .5) puffs.set([x, y, z, size * 1.7, Math.min(1, 1.5 * k), g.born % 7 + g.s, 0, 0], this.bed.puffing++ * 8);
+          puff(x, y, z, size * 1.7, Math.min(1, 1.5 * k), g.born % 7 + g.s);
           continue;
         }
         const x = g.x + g.vx * slow, y = g.y + g.vy * slow - 4.2 * a * a, z = g.z + g.vz * slow;

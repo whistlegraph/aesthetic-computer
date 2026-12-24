@@ -9,6 +9,8 @@ import { STAGE, HZ } from '../world.mjs';
 import { SNOW } from '../snowball.mjs';
 
 const out = process.env.RAX_CAPTURE; await mkdir(out, { recursive: true });
+// (The geyser and what it leaves go by the room's clock: near the end of a round here, a little before a blast.)
+if (process.env.RAX_VIEW === 'geyser') { const real = Date.now, on = 1450000 - real() % 1800000; Date.now = () => real() + on; }
 const app = createRaxServer({ stateDir: await mkdtemp(join(tmpdir(), 'pitch-')), guests: true, keeper: 'host', listHandles: async () => [],
   verifyIdentity: async token => ({ handle: token, sub: 'test:' + token }), resolveHandleColors: async () => null });
 await app.ready; app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
@@ -53,6 +55,41 @@ try {
     throwAt([1.1, 1.7, -5], [0, 1.15, -7], sa); await wait(200); await back(); await wait(700); await shot(a);
     throwAt([1.1, 1.7, -5], [0, 1.66, -7], sa); await wait(200); await back(); await wait(700); await shot(a);
     console.log('fps', await a.evaluate(async () => { let n = 0, t0 = performance.now(); while (performance.now() - t0 < 1500) { await new Promise(requestAnimationFrame); n++; } return Math.round(n / 1.5); }), 'card', await a.evaluate(() => document.querySelector('#game').raxStats?.backend));
+    await browser.close(); process.exit(0);
+  }
+  // ⛲ The geyser, what it leaves, and snow on the glass.
+  if (process.env.RAX_VIEW === 'geyser') {
+    for (const p of [a, b]) p.on('console', m => { if (/error|snow|WebGL/i.test(m.text())) console.log(m.text().slice(0, 600)); });
+    m.snowFight.hand = () => {}; for (const s of [sa, sb]) delete m.seats[s].snowball;
+    let n = 0; const shot = async label => { await b.screenshot({ path: join(out, 'gey' + String(n++).padStart(2, '0') + '.png') }); console.log(n - 1, label); };
+    await b.setViewport({ width: 960, height: 600 }); await b.bringToFront(); await b.mouse.move(480, 300); for (let k = 0; k < 12; k++) { await b.mouse.wheel({ deltaY: -400 }); await wait(20); }
+    put(sa, 2.5, -3); put(sb, 0, -9.5); await b.evaluate(() => rax.look({ yaw: 0, pitch: 18 })); await wait(600);
+    const next = () => 30000 - Date.now() % 30000; await wait(next() - 700); await shot('before'); await wait(next());
+    for (const t of [350, 800, 1700, 3000, 5000, 8000]) { await wait(Math.max(0, t - Date.now() % 30000)); await shot('blast at ' + Date.now() % 30000); }
+    await b.evaluate(() => rax.look({ yaw: 0, pitch: -8 })); await wait(300); await shot('gathered');
+    put(sb, 0, -7); put(sa, 0, -5); await b.evaluate(() => rax.look({ yaw: 0, pitch: 0 })); await wait(400);
+    const f = m.snowFight, to = [0, 1.66, -7], from = [.9, 1.7, -3]; { const d = to.map((v, i) => v - from[i]), t = Math.hypot(...d) / 24; f.balls.push({ id: ++m.eventId, owner: sa, born: m.tick, x: from[0], y: from[1], z: from[2], vx: d[0]/t, vy: d[1]/t + SNOW.gravity*t/2, vz: d[2]/t }); }
+    await wait(480); await shot('on the glass'); await wait(1500); await shot('slipping'); await wait(1400); await shot('thinning');
+    await wait(Math.min(next(), 20000)); console.log(JSON.stringify(await b.evaluate(async () => { document.querySelector('canvas').raxStats.snow.report(); await new Promise(r => setTimeout(r, 3500)); return { ...document.querySelector('canvas').raxStats.snow.now, fps: raxFrames(150).fps }; })));
+    await browser.close(); process.exit(0);
+  }
+  // ⏱️ What the snow costs the card and the page (snow-sim.mjs SnowTally), a scene at a time.
+  if (process.env.RAX_VIEW === 'cost') {
+    m.snowFight.hand = () => {}; for (const s of [sa, sb]) delete m.seats[s].snowball;
+    await a.setViewport({ width: 1280, height: 800 }); await b.goto('about:blank'); await a.bringToFront(); await a.mouse.move(640, 400); for (let k = 0; k < 12; k++) { await a.mouse.wheel({ deltaY: -400 }); await wait(20); }
+    const f = m.snowFight, throwAt = (from, to) => { const d = [to[0]-from[0], to[1]-from[1], to[2]-from[2]], t = Math.hypot(...d) / 24;
+      f.balls.push({ id: ++m.eventId, owner: sb, born: m.tick, x: from[0], y: from[1], z: from[2], vx: d[0]/t, vy: d[1]/t + SNOW.gravity*t/2, vz: d[2]/t }); };
+    // (The page empties the tally for its own pace rows: the bench keeps it to itself.)
+    await a.evaluate(() => { const t = document.querySelector('canvas').raxStats.snow; t.take = t.report; t.report = () => null; });
+    const cost = async (label, ms = 4000) => { const during = label.startsWith('fight') ? setInterval(() => { for (let k = 0; k < 2; k++) { const w = Math.random() * 6.28; throwAt([0, 2, 0], [13 * Math.sin(w), 1.4, 13 * Math.cos(w)]); } }, 250) : 0;
+      if (during) await wait(2000);
+      await a.evaluate(() => { document.querySelector('canvas').raxStats.snow.take(); }); await wait(ms);
+      console.log(label.padEnd(22), JSON.stringify(await a.evaluate(() => { const s = document.querySelector('canvas').raxStats, f = raxFrames(120); return { ...s.snow.take(), q: s.qualityLevel, frames: f, sections: s.sectionMs?.map?.(v => +v.toFixed(1)), present: s.presentMs, gpu: s.gpu }; }))); clearInterval(during); };
+    put(sa, 0, -8); await a.evaluate(() => rax.look({ yaw: 0, pitch: -12 })); await wait(3000); await cost('still, court');
+    await a.evaluate(() => rax.look({ yaw: 0, pitch: -60 })); await wait(300); await cost('looking at the snow');
+    put(sa, -6, -4); await a.evaluate(() => rax.look({ yaw: 40, pitch: -12 })); await a.keyboard.down('KeyW'); await a.keyboard.down('KeyD'); await cost('running'); await a.keyboard.up('KeyW'); await a.keyboard.up('KeyD');
+    put(sa, 0, -8); await a.evaluate(() => rax.look({ yaw: 0, pitch: -8 })); await a.evaluate(() => raxStatsPanel(true)); await cost('fight, 8 a second'); await a.screenshot({ path: join(out, 'panel.png') }); await a.evaluate(() => raxStatsPanel(false));
+    await a.evaluate(() => { const c = document.querySelector('canvas').raxStats.snow; c.off = true; }); await wait(1500); await cost('fight, sim off');
     await browser.close(); process.exit(0);
   }
   // 👣 What bodies do to the lying snow, and the frozen sea round it (snowbed.mjs).

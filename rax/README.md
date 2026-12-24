@@ -104,7 +104,14 @@ snowball is a small material point simulation (`snow-sim.mjs`): it packs,
 bursts and sticks to stone and to bodies. The snow that lies is a map of its
 depth (`snowbed.mjs`): feet leave prints and throw up powder, a landing or a
 scooped ball leaves a hollow, steep edges slump, and the falling snow fills it
-all in a few minutes. Each page marks its own. WebGL draws meshes. The sea is
+all in a few minutes. Each page marks its own. WebGL draws meshes. Every
+half minute, on the room's clock, water is blown up round the mast and comes
+down as snow (`geyser.mjs`); what it leaves gathers for 25 minutes and settles
+in five, to the same depth on every page. A hit in your own face stays on the
+glass for a few seconds. The sim works all moving balls side by side, touches
+only the cells they are in, and works fewer at once when the card says it takes
+over 6 ms a picture. The ` panel shows those times, and every page sends them
+with its pace: `node rax/pace-cli.mjs`. The sea is
 ice for as long as the holiday lasts: a body that goes over the rail stands on
 it, and Jump beside the raft clears the rail.
 Check it with `node --test rax/test/snowball.test.mjs` and

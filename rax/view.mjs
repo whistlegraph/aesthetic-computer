@@ -2571,6 +2571,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map((c, n) => smokeModel(c, n));
   const sprayCloud = new SprayCloud(), visor = new SprayVisor();
+  let snowed = 0; // clumps on the glass now (holiday.mjs SnowGlass)
   const bowlDye = new BowlDye();
   let dyePipe, pipeCycle, washFilter, filterInk;
   // 🦷 An enemy with a body of its own (enemies.mjs): its KidLisp, compiled once for each stage of it, and drawn as a built thing is.
@@ -6830,7 +6831,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         rimCasts = casting && bowl && half === STAGE_HALF;
         if (bowl && ship && focusedBowl) drawPole(draw,eye,course,windSeconds,!!reducedMotion?.matches,weather,players,me,seat);
         if (focusedBowl === 'holiday') holiday.frame(ff1Player ? null : projector.scene?.snow,now,glowLight);
-        if (bowl && focusedBowl === 'holiday' && !blueprint) holiday.scenery(draw,{eye,now,still:!!reducedMotion?.matches,night:glowLight,volumes});
+        if (bowl && focusedBowl === 'holiday' && !blueprint) holiday.scenery(draw,{eye,now,utc:windSeconds,still:!!reducedMotion?.matches,night:glowLight,volumes});
         if (bowl && focusedBowl === 'holiday' && !blueprint) drawMaypole(draw,{now,weather,players,me,seat,still:!!reducedMotion?.matches,wound:snowFight?.wound});
         if (bowl && barOpen) drawHighBar(draw,players,me,seat);
         if (bowl && BARE_STAGE && !focusedBowl) drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
@@ -9461,6 +9462,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const inVisor = roomKey===STAGE && seat>=0 && tracking && me.alive && !me.skyEntry &&
       !third && !headset && !docked && !deckIn && !replaying && !watchOnly && !blueprint && !submerged;
     const glass = visor.frame(now,inVisor ? eye : null,projector,me?.life);
+    snowed = holiday.glass.frame(now,inVisor && focusedBowl === 'holiday',me?.life);
     if (blueprint || roomKey !== STAGE) sprayCloud.clear();
     else if (sprayCloud.grains.length) {
       const cloud = model(({box}) => {
@@ -12101,7 +12103,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const grade = v => v < .6 ? GOOD : v < .85 ? WARN : BAD; // (a reading's own colour: how near its limit it runs)
       const shortCount = n => n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
       const signed = (n, d = 1) => (n >= 0 ? '+' : '') + n.toFixed(d);
-      const groups = [], group = name => { groups.push({ name, ink: chartInk.get(name), rows: [] }); return groups.at(-1).rows; };
+      const groups = [], group = name => { groups.push({ name, ink: chartInk.get(name) ?? 0xcfe4ff, rows: [] }); return groups.at(-1).rows; };
       const frame = group('frame'), under = Math.floor(below60Ms / 1000);
       frame.push({ icon: 'clock', label: 'u60', value: Math.min(1, under / 60), text: under + 's', ink: under ? grade(.6 + under / 150) : GOOD });
       // (Over 100% is the wide picture drawn finer than half the grid: `sharp`, screen-lod.mjs.)
@@ -12142,6 +12144,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
           w.push({ icon: 'age', label: 'gap', value: Math.min(1, lanes.ballGapMs / 250), text: lanes.ballGapMs + 'ms', ink: grade(lanes.ballGapMs / 250) });
           if (lanes.ballHolds) w.push({ icon: 'bang', label: 'hold', text: String(lanes.ballHolds), ink: BAD });
         }
+      }
+      // ❄️ The snow: the card's time for its sim and for the world's whole picture, the page's time, and the boxes worked (snow-sim.mjs).
+      const flurry = focusedBowl === 'holiday' && !seats && projector.scene?.snow?.tally?.now;
+      if (flurry) {
+        const sn = group('snow'), ms = (icon, label, n, full) => sn.push({ icon, label, value: Math.min(1, n / full), text: n.toFixed(1) + 'ms', ink: grade(n / full) });
+        ms('fast', 'sim', flurry.sim, 6); ms('box', 'draw', flurry.world, 12); ms('clock', 'cpu', flurry.cpu, 3);
+        sn.push({ icon: 'grid', label: 'ball', value: Math.min(1, flurry.boxes / 12), text: flurry.boxes + ' ' + flurry.steps });
       }
       // 🧮 The page this world sits in, so one panel reads for the whole window: its display frames, the worker's busy share and paint time, frames over 50 ms and memory.
       if (pageStats && !seats) {
@@ -14792,6 +14801,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       filmActors = null;
       smokeShown.length = 0;
     }
+    if (snowed) projector.overlay(model(pen=>holiday.glass.draw(pen,Math.min(W,H),now,!!reducedMotion?.matches)),W,H,true,.94);
     if (visor.spots.length) {
       const flecks=model(pen=>visor.draw(pen,Math.min(W,H),reducedMotion?.matches));
       projector.overlay(flecks,W,H,true,.72*Math.min(1,(1850-now+visor.last)/450));
@@ -15070,6 +15080,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Local inspection only; no telemetry, labels or DOM overlays.
     canvas.raxStats = {
+      snow: focusedBowl === 'holiday' ? projector.scene?.snow?.tally : undefined, // ❄️ what the snow costs (snow-sim.mjs SnowTally)
       rc:race && {id:race.mine?.id,feed:rcFeed,focus:race.focus,chase:!!chase,near:race.near?.id},
       clearingPaint: !!paintDrop?.clear, paintDrop: paintDrop?.progress, paintLoading: !!paintedBowl?.loading,
       reflectedMist, visorDrops:visor.spots.length, lostLens:!!lostLens, lensPaint:!!lensMark, wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size, wetPaint:paintedBowl?.pending?.size, aerosol,

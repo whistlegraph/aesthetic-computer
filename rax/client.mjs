@@ -164,6 +164,7 @@ const kidlispWall = (...given) => import('./kidlisp-wall.mjs').then((m) => m.kid
 import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
 import { tapeDots, tapePlan, wristPiece, wristPointer, wristApps, wristRadioRows, wristXYZ, wristTheme } from './wrist.mjs';
 import { weatherAt, holidayWeather } from './weather.mjs';
+import { GEYSER } from './geyser.mjs';
 import { SNOW, HAND, onSnow } from './snowball.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { contactLevelAt, feetWet } from './water-motion.mjs';
@@ -215,7 +216,7 @@ tellApp('boot:heartbeat');
 // app loads the page again only when it stops. A room slow to let us in, or
 // a picture gone quiet, is not a hung page.
 setInterval(() => tellApp('boot:heartbeat'), 8000);
-const stalls = new Stalls({ send: (m) => send(m), audio: () => sfx.health });
+const stalls = new Stalls({ send: (m) => send(m), audio: () => sfx.health, snow: () => canvas.raxStats?.snow?.report() });
 // 📡 How each lane brings the room (wire.mjs): the ` panel's wire rows, and a row to the server every five seconds.
 const wire = new WireWatch();
 // 🙈 (A hidden page's messages are held back by the browser: none of them is measured, and the tally starts again when it is seen. wire.mjs rest.)
@@ -9537,6 +9538,13 @@ function step(now, xr) {
     weather = battlefield(room)?.weather ?? (focusedBowl() === 'holiday' ? holidayWeather(localForecast, second) : localForecast && weatherAt(localForecast, second));
     weatherRoom = room;
     weatherSecond = second;
+    // ⛲ The blast: a thump, the rush of it going up, and the hush of it coming down as snow.
+    if (weatherHoliday && focusedBowl() === 'holiday' && second % GEYSER.every === 0) {
+      const place = { x: 0, y: 1, z: 0 };
+      sfx.noise(.3, { from: 240, to: 60, volume: .11, place });
+      sfx.noise(2.6, { at: .04, from: 900, to: 3000, volume: .05, place });
+      sfx.noise(3.6, { at: 2.4, from: 5200, to: 2600, volume: .012, place: { x: 0, y: 9, z: 0 } });
+    }
     weatherHoliday = focusedBowl() === 'holiday';
   }
   stepLifts(worldClock); // 🛗 the annex's lift, where the room's clock has it (world.mjs): the body is moved over the same boxes the room moves it over

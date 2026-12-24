@@ -1469,7 +1469,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       if (info.isFallbackAdapter || adapter.isFallbackAdapter || /swiftshader/i.test(`${info.vendor} ${info.architecture} ${info.device} ${info.description}`)) {
         throw new Error(`WebGPU adapter is software (${info.vendor || '?'} ${info.architecture || ''})`.trim());
       }
-      device = await adapter.requestDevice();
+      // (The card's own clock, where it has one: what the snow costs, snow-sim.mjs.)
+      device = await adapter.requestDevice(adapter.features?.has('timestamp-query') ? { requiredFeatures: ['timestamp-query'] } : {});
       const host = new LensScene3D(canvas, device, options);
       await host.ready;
       return host;
@@ -1900,7 +1901,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         layer.hasBeam=!!l.blackout;
       }
 
-      const pass = encoder.beginRenderPass({
+      const timestampWrites = n || worldOnly ? undefined : scene.snow?.clock('world');
+      const pass = encoder.beginRenderPass({ ...(timestampWrites && { timestampWrites }),
         colorAttachments: [{ view: target.view, clearValue: clear, loadOp: 'clear', storeOp: 'store' }, { view: target.maskView, clearValue: [0, 0, 0, 0], loadOp: 'clear', storeOp: l.blueprint && !strokes ? 'discard' : 'store' }],
         depthStencilAttachment: { view: this.layers[n].depthView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', ...stencil },
       });
@@ -1992,7 +1994,9 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (!worldOnly) scene.goo?.encodeHud(pass);
     if (hudCount) { pass.setPipeline(this.hudPipe); pass.setVertexBuffer(0, this.buffer); pass.draw(hudCount * 3, 1, hudFirst * 3); }
     pass.end();
+    const timed = !worldOnly && scene.snow?.resolve(encoder);
     device.queue.submit([encoder.finish()]);
+    if (timed) scene.snow.read(timed);
   }
   // 🖼️ Lay a picture on texture layer `layer`: { width, height, pixels }
   // (RGBA bytes, as a KidLisp buffer is), or anything the browser can copy
