@@ -92,6 +92,10 @@ The essay lane sits between the argumentative arXiv papers and the personal-voic
 
 Condensed software papers for the [Journal of Open Source Software](https://joss.theoj.org/). Markdown with LaTeX includes. JOSS review process focuses on software quality, documentation, and community impact — distinct from academic-novelty review. Current: `joss-ac/`, `joss-kidlisp/`.
 
+### Melodies (`carols-tv/`)
+
+Songs in letter notes, one song to a 16:9 page, for reading off a television with an instrument in hand. Added **2026-12-24**. Style file: [`ac-song-sheet.sty`](ac-song-sheet.sty) (white by default, `holiday` for the dark carol theme). Each song is a short text file in `songs/`; `make.mjs` turns them into the `.tex`, and `check.py` compares every note with the saved source pages. The index lists the lane under its own Melodies heading, above the papers.
+
 ### 5. Cards (`*-cards.tex`, generated)
 
 Single-sheet index-card layout reformatted from arXiv source via [`cards-convert.mjs`](cards-convert.mjs). Designed for printing, passing hand-to-hand, pinning on walls. The same `.tex` source produces both the full arXiv PDF and the card.

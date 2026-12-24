@@ -378,6 +378,12 @@ const PAPER_MAP = {
     title: "The Media Estate",
     format: "deck",
   },
+  "carols-tv": {
+    base: "carols-tv",
+    siteName: "carols-tv-26-melodies",
+    title: "Carols for the Television",
+    format: "melodies",
+  },
   "nopaint-3-full-shape": {
     base: "nopaint-3-full-shape",
     siteName: "nopaint-3-full-shape-2026",
@@ -612,6 +618,12 @@ const dossierRank = (dir) => {
 // from PAPER_MAP, so its `dirs` stays empty. Lists flagged `nosort` keep
 // their curated DOM order and are skipped by the client-side sort bar.
 const CATEGORIES = [
+  {
+    key: "melodies",
+    title: "Melodies",
+    sub: "Songs in letter notes, set to be read from across the room and played.",
+    dirs: ["carols-tv"],
+  },
   {
     key: "platform",
     title: "Platform &amp; Language",
@@ -1314,6 +1326,11 @@ function updateIndex(entries) {
       abstract:
         "A record scratch gives you continuous, gestural, real-time control over a recording; YouTube and Spotify give you a dropdown of round speeds, and some give nothing at all. This paper names that gap 'granularity,' grounds it in the theory of directness and the mature craft of turntablism and elastic audio, and shows that Aesthetic Computer already ships the alternative across its players. The real opening is not that the instrument is impossible, but that it lives everywhere except the default transport of the apps you actually listen and watch through.",
     },
+    "carols-tv-26-melodies": {
+      detail: "Thirteen carols &middot; letter notes for guitar &middot; 16:9",
+      abstract:
+        "Thirteen Christmas carols in letter notes, one song to a widescreen page, set large enough to read from a television while playing guitar. Each note sits above its syllable, and a map on every page shows where the notes fall in the first four frets.",
+    },
     "media-estate-26-deck": {
       detail: "One Funnel, Nine Surfaces &middot; 16:9 deck 10pp",
       abstract:
@@ -1644,7 +1661,7 @@ function updateIndex(entries) {
   // a paper with no submission record is self-published here.
   const subs = loadSubmissions();
   generateRecordPages(PAPERS_DIR, SITE_DIR, subs.venueOnly || []);
-  const KIND = { platform: "platform", essays: "essay", audits: "audit", decks: "deck", dossiers: "dossier", software: "software", archive: "archive" };
+  const KIND = { melodies: "melody", platform: "platform", essays: "essay", audits: "audit", decks: "deck", dossiers: "dossier", software: "software", archive: "archive" };
 
   function latestSub(key) {
     const list = (subs.papers && subs.papers[key]) || [];
@@ -1739,10 +1756,16 @@ function updateIndex(entries) {
   // Actual PDFs first, newest original date first within each group.
   sortPaperRows(rows, SITE_DIR);
 
+  // Songs sit in their own group above the papers, in the one table the
+  // page script reads.
+  const melodies = rows.filter((r) => r.kind === "melody");
+  const written = rows.filter((r) => r.kind !== "melody");
+  const groupRow = (id, title) => `      <tr class="group" id="${id}"><th scope="rowgroup">${title}</th></tr>\n`;
+
   const papersHtml = `
     <table class="pubs" id="pubs" aria-label="Papers">
       <tbody>
-${rows.map(renderRow).join("")}      </tbody>
+${melodies.length ? groupRow("melodies", "Melodies") + melodies.map(renderRow).join("") + groupRow("papers", "Papers") : ""}${written.map(renderRow).join("")}      </tbody>
     </table>`;
 
   // Read current index, replace the categorized block between markers.

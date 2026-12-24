@@ -1,0 +1,189 @@
+% ac-song-sheet.sty — one song on one 16:9 screen, in letter notes.
+% A television is the page: a melody set large enough to read from across the
+% room, each note above its syllable, with a map of where the notes sit on a
+% guitar. First used by o-holy-night-tv and the-first-noel-tv (2026-12-24).
+%
+% The paper sets its own geometry (16 x 9 in), then:
+%   \songscale{note pt}{lyric pt}{note-to-lyric lead}{word gap}{syllable gap}{line gap}
+%   \songhead{Title}{credit line one}{credit line two}
+%   \songline{\w{E}{O}\y{E}{ho-}\w{E}{ly}\w{G}{night}}
+%   \songmap[frets]{x unit}{y unit}{\fn{mid}{3}{1}{C} ...}
+%   \songkey{a sentence of the song's own, or nothing}
+%
+% Themes: the default is paper (white, AC colours). \usepackage[holiday]{...}
+% is a pine-dark screen with cream notes, gold for the upper octave, a candy
+% rule and snow in the head. The wordmark keeps its AC pink period in both.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{ac-song-sheet}[2026/12/24 Aesthetic Computer song sheet]
+\newif\ifsongholiday\songholidayfalse
+\DeclareOption{holiday}{\songholidaytrue}
+\ProcessOptions\relax
+\RequirePackage{fontspec}
+\RequirePackage{xcolor}
+\RequirePackage{graphicx}
+\RequirePackage{ragged2e}
+\RequirePackage{tikz}
+\RequirePackage{eso-pic}
+\usetikzlibrary{shapes.geometric}
+
+% Latin Modern by OTF filename: xelatex on macOS cannot resolve the family by
+% name and silently falls back to nullfont (see papers/SCORE.md, cards lane).
+\setmainfont{lmsans10-regular.otf}[
+  BoldFont=lmsans10-bold.otf,
+  ItalicFont=lmsans10-oblique.otf,
+  BoldItalicFont=lmsans10-boldoblique.otf,
+]
+\setmonofont{lmmonolt10-regular.otf}[
+  BoldFont=lmmonolt10-bold.otf,
+  ItalicFont=lmmonolt10-oblique.otf,
+]
+\newfontfamily\kick{lmmonolt10-bold.otf}[LetterSpace=9]
+% The YWFT display face: the title only. Its punctuation is broken.
+\newfontfamily\acbold{ywft-processing-bold}[Path=../../system/public/type/webfonts/,Extension=.ttf]
+
+% ── colours ─────────────────────────────────────────────────────────────
+% Every mark on the sheet draws from these names, so a theme is one block.
+\definecolor{acpink}{HTML}{B44887}
+\ifsongholiday
+  \definecolor{songbg}{HTML}{0C2620}      % pine at night
+  \definecolor{songnote}{HTML}{F7F0DC}    % cream: the middle octave
+  \definecolor{songhi}{HTML}{F4C04F}      % gold: the upper octave
+  \definecolor{songlo}{HTML}{FF8E7F}      % berry: the lower octave
+  \definecolor{songlyric}{HTML}{A7C4B5}
+  \definecolor{songaccent}{HTML}{FF6F61}
+  \definecolor{songrule}{HTML}{D8402F}
+  \definecolor{songfret}{HTML}{2F5248}
+  \definecolor{songstring}{HTML}{7FA393}
+  \definecolor{songjoin}{HTML}{5E8576}
+  \definecolor{songdottext}{HTML}{0C2620}
+\else
+  \definecolor{songbg}{HTML}{FFFFFF}
+  \definecolor{songnote}{HTML}{312B38}
+  \definecolor{songhi}{HTML}{B44887}
+  \definecolor{songlo}{HTML}{1559A6}
+  \definecolor{songlyric}{HTML}{66636A}
+  \definecolor{songaccent}{HTML}{B44887}
+  \definecolor{songrule}{HTML}{312B38}
+  \definecolor{songfret}{HTML}{DCD6DF}
+  \definecolor{songstring}{HTML}{66636A}
+  \definecolor{songjoin}{HTML}{B7AFBD}
+  \definecolor{songdottext}{HTML}{FFFFFF}
+\fi
+\newcommand{\acdot}{{\color{acpink}.}}
+\newcommand{\ac}{Aesthetic{\acdot}Computer}
+
+\pagestyle{empty}
+\pagecolor{songbg}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\hyphenpenalty=10000\exhyphenpenalty=10000
+
+% Holiday snow falls in the margins only, never beside type: a stray dot next
+% to a letter or a credit would read as notation or punctuation. Flakes are
+% flat mixes of cream into the ground, since PDF transparency set from the
+% shipout hook does not reach every page's resources under Tectonic.
+\ifsongholiday
+\newcommand{\songflakes}[5]{% count, x from, x span, y from, y span
+  \foreach \i in {1,...,#1} {
+    \pgfmathsetmacro{\sx}{#2+rnd*#3}\pgfmathsetmacro{\sy}{#4+rnd*#5}
+    \pgfmathsetmacro{\sr}{0.7+rnd*1.7}\pgfmathtruncatemacro{\so}{16+rnd*42}
+    \fill[songnote!\so!songbg] (\sx,\sy) circle (\sr pt);}}
+\AddToShipoutPictureBG{\AtPageLowerLeft{%
+  \begin{tikzpicture}[x=1in,y=1in]
+    \useasboundingbox (0,0) rectangle (16,9);
+    \pgfmathsetseed{1224}
+    \songflakes{44}{0.05}{15.9}{8.66}{0.3}
+    \songflakes{20}{0.05}{0.5}{0.4}{8.2}
+    \songflakes{20}{15.45}{0.5}{0.4}{8.2}
+    \songflakes{36}{0.05}{15.9}{0.05}{0.27}
+  \end{tikzpicture}}}
+\fi
+
+% ── notes and syllables ─────────────────────────────────────────────────
+% A cell is one syllable with its note above it, both starting at the same
+% left edge. \w ends a word, \y ends a syllable inside a word. \up marks the
+% upper octave and \dn the lower, as noobnotes writes them (^C and .C).
+% \jn joins notes sung on one word, \hold is a held note.
+\newcommand{\notept}{30pt}
+\newcommand{\lyrpt}{17pt}
+\newlength{\celllead}\newlength{\cellgap}\newlength{\sylgap}\newlength{\linegap}
+\newcommand{\songscale}[6]{%
+  \renewcommand{\notept}{#1}\renewcommand{\lyrpt}{#2}%
+  \setlength{\celllead}{#3}\setlength{\cellgap}{#4}\setlength{\sylgap}{#5}\setlength{\linegap}{#6}}
+\newcommand{\notefont}{\ttfamily\bfseries\fontsize{\notept}{\notept}\selectfont\color{songnote}}
+\newcommand{\lyrfont}{\normalfont\fontsize{\lyrpt}{\lyrpt}\selectfont\color{songlyric}}
+\newcommand{\up}[1]{{\color{songhi}\textasciicircum #1}}
+\newcommand{\dn}[1]{{\color{songlo}.#1}}
+\newcommand{\jn}{{\color{songjoin}\kern0.06em\rule[0.26em]{0.26em}{0.075em}\kern0.06em}}
+\newcommand{\hold}{{\color{songhi}\textasciitilde}}
+\newcommand{\cell}[2]{\leavevmode\vtop{\baselineskip=\celllead\lineskiplimit=-\maxdimen
+  \hbox{\notefont\vphantom{\textasciicircum C\#}#1}%
+  \hbox{\lyrfont\vphantom{gh}#2}}}
+\newcommand{\w}[2]{\cell{#1}{#2}\hspace{\cellgap}}
+\newcommand{\y}[2]{\cell{#1}{#2}\hspace{\sylgap}}
+% A line wider than its column is reported in the log, never clipped silently.
+\newcommand{\songline}[1]{%
+  \setbox0\hbox{#1}%
+  \wlog{songline \the\wd0 \space of \the\linewidth}%
+  \ifdim\wd0>\dimexpr\linewidth+\cellgap\relax
+    \PackageWarning{ac-song-sheet}{Song line too wide by \the\dimexpr\wd0-\linewidth-\cellgap\relax}%
+  \fi
+  \noindent\hbox to \linewidth{\unhbox0\hss}\par\vspace{\linegap}}
+
+% ── the head of the sheet ───────────────────────────────────────────────
+\newcommand{\kicker}[2]{{\kick\fontsize{13pt}{13pt}\selectfont\color{#1}#2}}
+\newcommand{\sep}{\enspace\textperiodcentered\enspace}
+\newcommand{\songhandle}[1]{{\bfseries\color{songnote}#1}}
+% The rule under the head: a candy cane on the holiday screen.
+\newcommand{\songrule}{%
+  \ifsongholiday
+    \noindent\begin{tikzpicture}[x=1pt,y=1pt]
+      \clip (0,0) rectangle (\linewidth,4.2);
+      \fill[songnote] (0,0) rectangle (\linewidth,4.2);
+      \foreach \k in {-1,...,90} \fill[songrule] (\k*13,0) -- (\k*13+6.5,0) -- (\k*13+10.7,4.2) -- (\k*13+4.2,4.2) -- cycle;
+    \end{tikzpicture}\par
+  \else
+    {\color{songrule}\hrule height 2.4pt}%
+  \fi}
+\newcommand{\songhead}[3]{%
+  \noindent\hbox to \linewidth{%
+    {\acbold\fontsize{42pt}{42pt}\selectfont\color{songnote}\kern-3pt #1}%
+    \ifsongholiday\hspace{0.22in}\raisebox{7pt}{\tikz\node[star,star points=5,star point ratio=2.3,fill=songhi,minimum size=22pt,inner sep=0pt]{};}\fi
+    \hfil
+    \fontsize{12pt}{16.5pt}\selectfont\color{songlyric}%
+    \begin{tabular}[b]{@{}r@{}}#2\\#3\end{tabular}}\par
+  \vspace{0.12in}\songrule}
+
+% ── where the notes live: open position, low E at the bottom ────────────
+% \fn{octave}{fret}{string}{label}: octave is lo, mid or hi; fret 0 is an open
+% string, drawn as a ring left of the nut; strings count 0 (low E) to 5.
+\newcommand{\fn}[4]{%
+  \ifnum#2=0 \node[#1open] at ([xshift=-0.33in]0,#3) {#4};\else \node[#1dot] at (#2-0.5,#3) {#4};\fi}
+% \songmap[frets]{x unit}{y unit}{notes}
+\newcommand{\songmap}[4][4]{%
+  \kicker{songaccent}{WHERE THE NOTES LIVE}\par\vspace{0.24in}%
+  \begin{tikzpicture}[x=#2,y=#3,
+    fnlabel/.style={font=\ttfamily\bfseries\fontsize{14pt}{14pt}\selectfont},
+    middot/.style={circle,fill=songnote,text=songdottext,minimum size=0.385in,inner sep=0pt,fnlabel},
+    hidot/.style={middot,fill=songhi},
+    lodot/.style={middot,fill=songlo},
+    midopen/.style={circle,draw=songnote,line width=1.7pt,fill=songbg,text=songnote,minimum size=0.385in,inner sep=0pt,fnlabel},
+    hiopen/.style={midopen,draw=songhi,text=songhi},
+    loopen/.style={midopen,draw=songlo,text=songlo},
+    lab/.style={fnlabel,text=songlyric}]
+    \foreach \s in {0,...,5} \draw[songstring,line width=1.1pt] (0,\s) -- (#1,\s);
+    \foreach \f in {1,...,#1} \draw[songfret,line width=2.4pt] (\f,0) -- (\f,5);
+    \draw[songnote,line width=6pt] (0,-0.03) -- (0,5.03);
+    \foreach \f in {1,...,#1} \node[lab,anchor=base] at (\f-0.5,-1.05) {\f};
+    \node[lab,anchor=base] at ([xshift=-0.33in]0,-1.05) {0};
+    \foreach \n/\s in {E/0,A/1,D/2,G/3,B/4,e/5} \node[lab,font=\ttfamily\fontsize{14pt}{14pt}\selectfont] at ([xshift=-0.72in]0,\s) {\n};
+    #4
+  \end{tikzpicture}\par}
+% The key to the notation, set under the map. #1 is a sentence the song adds,
+% with its own leading space.
+\newcommand{\songkey}[1]{%
+  {\fontsize{13pt}{18.5pt}\selectfont\color{songlyric}\RaggedRight
+  {\ttfamily\bfseries\up C} is one octave above {\ttfamily\bfseries\color{songnote}C}.
+  A bar joins the notes of one word.#1
+  Under the map, 0 is an open string.\par}}
+\endinput

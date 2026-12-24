@@ -1,0 +1,287 @@
+{
+  "schema": 1,
+  "paper": "Carols for the television, letter notes for guitar",
+  "pdf": "carols-tv.pdf",
+  "expectedFigures": 0,
+  "expectedDiagrams": 13,
+  "visualInference": true,
+  "pdfSha256": "93d0e99d58b7c79068c0a32bbfcbc3b93497c8af4b0949c265318e6d992d3d5e",
+  "reviewedAt": "2026-12-24T17:40:14Z",
+  "reviewer": {
+    "kind": "visual-inference",
+    "agent": "Claude"
+  },
+  "brand": {
+    "canonicalName": "Aesthetic.Computer",
+    "dotColor": "#B44887",
+    "design": "pass",
+    "checks": {
+      "period": "pass",
+      "dotColor": "pass"
+    },
+    "notes": "Thirteen 16 x 9 in screens on a dark ground. The wordmark sits once per page in the credits through the \\ac macro; the pink period was checked on a 500 dpi crop of page 1."
+  },
+  "figures": [],
+  "diagrams": [
+    {
+      "id": "fretboard-o-holy-night",
+      "page": 1,
+      "crop": [
+        0.619,
+        0.466,
+        0.284,
+        0.415
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Open-position map, nut at the left, low E at the bottom. Dots on frets, rings for open strings, gold for the upper octave. Rings clear the nut and the string names; numerals share one baseline."
+    },
+    {
+      "id": "fretboard-the-first-noel",
+      "page": 2,
+      "crop": [
+        0.513,
+        0.464,
+        0.334,
+        0.428
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Open-position map, nut at the left, low E at the bottom. Dots on frets, rings for open strings, gold for the upper octave. Rings clear the nut and the string names; numerals share one baseline."
+    },
+    {
+      "id": "fretboard-silent-night",
+      "page": 3,
+      "crop": [
+        0.607,
+        0.159,
+        0.334,
+        0.482
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Open-position map, nut at the left, low E at the bottom. Dots on frets, rings for open strings, gold for the upper octave. Rings clear the nut and the string names; numerals share one baseline."
+    },
+    {
+      "id": "fretboard-joy-to-the-world",
+      "page": 4,
+      "crop": [
+        0.588,
+        0.159,
+        0.349,
+        0.482
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Open-position map, nut at the left, low E at the bottom. Dots on frets, rings for open strings, gold for the upper octave. Rings clear the nut and the string names; numerals share one baseline."
+    },
+    {
+      "id": "fretboard-hark-the-herald-angels-sing",
+      "page": 5,
+      "crop": [
+        0.738,
+        0.159,
+        0.227,
+        0.442
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Open-position map, nut at the left, low E at the bottom. Dots on frets, rings for open strings, gold for the upper octave. Rings clear the nut and the string names; numerals share one baseline."
+    },
+    {
+      "id": "fretboard-o-come-all-ye-faithful",
+      "page": 6,
+      "crop": [
+        0.738,
+        0.157,
+        0.227,
+        0.442
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Open-position map, nut at the left, low E at the bottom. Dots on frets, rings for open strings, gold for the upper octave. Rings clear the nut and the string names; numerals share one baseline."
+    },
+    {
+      "id": "fretboard-angels-we-have-heard-on-high",
+      "page": 7,
+      "crop": [
+        0.738,
+        0.159,
+        0.227,
+        0.442
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Open-position map, nut at the left, low E at the bottom. Dots on frets, rings for open strings, gold for the upper octave. Rings clear the nut and the string names; numerals share one baseline."
+    },
+    {
+      "id": "fretboard-away-in-a-manger",
+      "page": 8,
+      "crop": [
+        0.738,
+        0.159,
+        0.227,
+        0.442
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Open-position map, nut at the left, low E at the bottom. Dots on frets, rings for open strings, gold for the upper octave. Rings clear the nut and the string names; numerals share one baseline."
+    },
+    {
+      "id": "fretboard-what-child-is-this",
+      "page": 9,
+      "crop": [
+        0.569,
+        0.157,
+        0.359,
+        0.482
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Open-position map, nut at the left, low E at the bottom. Dots on frets, rings for open strings, gold for the upper octave. Rings clear the nut and the string names; numerals share one baseline."
+    },
+    {
+      "id": "fretboard-god-rest-ye-merry-gentlemen",
+      "page": 10,
+      "crop": [
+        0.738,
+        0.159,
+        0.227,
+        0.442
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Open-position map, nut at the left, low E at the bottom. Dots on frets, rings for open strings, gold for the upper octave. Rings clear the nut and the string names; numerals share one baseline."
+    },
+    {
+      "id": "fretboard-we-wish-you-a-merry-christmas",
+      "page": 11,
+      "crop": [
+        0.576,
+        0.159,
+        0.359,
+        0.482
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Open-position map, nut at the left, low E at the bottom. Dots on frets, rings for open strings, gold for the upper octave. Rings clear the nut and the string names; numerals share one baseline."
+    },
+    {
+      "id": "fretboard-jingle-bells",
+      "page": 12,
+      "crop": [
+        0.738,
+        0.159,
+        0.227,
+        0.442
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Open-position map, nut at the left, low E at the bottom. Dots on frets, rings for open strings, gold for the upper octave. Rings clear the nut and the string names; numerals share one baseline."
+    },
+    {
+      "id": "fretboard-deck-the-halls",
+      "page": 13,
+      "crop": [
+        0.588,
+        0.157,
+        0.349,
+        0.482
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Open-position map, nut at the left, low E at the bottom. Dots on frets, rings for open strings, gold for the upper octave. Rings clear the nut and the string names; numerals share one baseline."
+    }
+  ]
+}
