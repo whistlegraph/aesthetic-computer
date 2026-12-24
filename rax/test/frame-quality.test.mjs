@@ -123,3 +123,17 @@ test('a finer picture that does not last is waited for longer each time', () => 
   good(30); stuck();
   assert.ok(rise() < 11000);
 });
+
+test('the picture comes back while the main thread is still busy, if the card keeps up', () => {
+  const q = new FrameQuality();
+  let t = 0;
+  const run = (n, gap, work, gpu, pending = 0) => { for (let i = 0; i < n; i++) q.sample(t += gap, true, work, i % 6 ? 0 : gpu, pending); };
+  // The card behind for a while: the picture goes down some steps.
+  run(200, 33, 3, 60, 2);
+  const low = q.picture;
+  assert.ok(low >= 3, `picture ${low}`);
+  // Then 25 ms frames of our own drawing, the card idle: not a good second by the old count, and the picture's all the same.
+  run(4000, 25, 15, 18);
+  assert.ok(q.level >= 3);
+  assert.equal(q.picture, 0);
+});

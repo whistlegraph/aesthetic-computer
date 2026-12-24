@@ -54,6 +54,7 @@ export class FrameQuality {
   reports = 0;
   late = 0;
   stuck = 0;
+  rise = 0; // windows in a row with the card on time: the picture's own way back, whatever the main thread is doing
   wait = RECOVERY; // good windows before the picture is tried one step finer
   roseAt = -Infinity;
   fellAt = -Infinity;
@@ -74,7 +75,7 @@ export class FrameQuality {
     this.last = active ? now : null;
     if (!active || gap <= 0 || gap > 250) {
       this.clear();
-      this.recovery = this.severe = this.stuck = 0;
+      this.recovery = this.severe = this.stuck = this.rise = 0;
       return;
     }
     this.elapsed += gap;
@@ -87,7 +88,7 @@ export class FrameQuality {
     // outstanding means an entire sample period has passed without a
     // completion. Timely callbacks during that backlog aren't headroom
     // for more detail. Only count the backlog as work on missed frames.
-    if (pending >= 2) { this.recovery = 0; this.backlog++; }
+    if (pending >= 2) { this.recovery = this.rise = 0; this.backlog++; }
     if (gpuMs > 0) {
       // The card's report is heard on the main thread, so a main thread
       // that runs long hears it late: a report counts against the card
@@ -102,10 +103,9 @@ export class FrameQuality {
       // once, before the count. (One alone is a hitch of our own.)
       this.stuck = gpuMs >= Math.max(CARD_STUCK, gap * 4) ? this.stuck + 1 : 0;
       if (this.stuck >= 2 && this.picture < PICTURE_MOST - 1 && now - this.fellAt > 1000) {
-        this.stuck = 0;
+        this.stuck = this.rise = 0;
         this.fall(now);
         this.clear();
-        this.recovery = 0;
         return;
       }
     }
@@ -115,20 +115,35 @@ export class FrameQuality {
     // at the old floor. A stable 30 Hz display keeps its existing detail.
     this.severe = this.level === 3 && this.elapsed > 40 * this.frames &&
       this.busy >= this.frames * .5 ? this.severe + 1 : 0;
-    if (this.missed >= this.frames * .22 && this.busy >= this.frames * .2) {
+    const slow = this.missed >= this.frames * .22 && this.busy >= this.frames * .2;
+    if (slow) {
       if (this.level < 3 || this.severe >= 2) this.level++;
-      const behind = this.backlog >= this.frames * .2 ||
-        (this.reports >= 2 && this.late * 2 >= this.reports) || this.heavy * 2 < this.missed;
-      if (behind && (this.picture < PICTURE_MOST - 1 || this.severe >= 2)) this.fall(now);
       this.recovery = 0;
     } else if (this.missed < this.frames * .06 && this.busy < this.frames * .25) {
-      if (this.wait > RECOVERY && this.roseAt > this.fellAt && now - this.roseAt > 90000) this.wait = RECOVERY;
-      if (++this.recovery >= (this.picture > 0 ? this.wait : RECOVERY)) {
+      if (++this.recovery >= RECOVERY) {
         this.level = Math.max(0, this.level - 1);
-        if (this.picture > 0) { this.picture--; this.roseAt = now; }
         this.recovery = 0;
       }
     } else this.recovery = 0;
+    // The picture answers to the card alone. It is made smaller when the
+    // card is behind, or when a slow second was mostly not our own work.
+    // It comes back by seconds in which the card kept up, and a busy main
+    // thread does not hold it down: the bounce loop on a laptop drew for
+    // 15 ms a frame with the card idle, and a picture that had lost two
+    // steps at the page's start never got them back.
+    const behind = this.backlog >= this.frames * .2 || (this.reports >= 2 && this.late * 2 >= this.reports) ||
+      (slow && this.heavy * 2 < this.missed);
+    if (behind) {
+      if (this.picture < PICTURE_MOST - 1 || this.severe >= 2) this.fall(now);
+      this.rise = 0;
+    } else if (!this.backlog && !this.late) {
+      if (this.wait > RECOVERY && this.roseAt > this.fellAt && now - this.roseAt > 90000) this.wait = RECOVERY;
+      if (this.picture > 0 && ++this.rise >= this.wait) {
+        this.picture--;
+        this.roseAt = now;
+        this.rise = 0;
+      }
+    } else this.rise = 0;
     this.clear();
   }
 }
