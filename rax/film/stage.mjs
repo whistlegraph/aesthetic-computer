@@ -59,6 +59,7 @@ export function stage({ canvas, world, travel, weather }) {
   const unseen = new Set(), hidden = new Map(); // 👁️ handles the camera is looking out of (not drawn), and their bodies this frame (for the blocking)
   const find = (handle) => {
     const w = world(), who = String(handle).replace(/^@/, '').toLowerCase();
+    if (who === 'raxcat' && w.cat) return { ...w.cat, yaw: w.cat.yaw * 180 / Math.PI }; // 🐈 (she is no member, but a camera can follow her)
     const m = (w.members || []).find((x) => x.handle?.toLowerCase() === who && x.seat >= 0);
     return (m && (w.players?.[m.seat] || hidden.get(who))) || null;
   };

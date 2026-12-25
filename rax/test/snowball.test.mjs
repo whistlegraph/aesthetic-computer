@@ -269,7 +269,7 @@ test('beside Raxcat a press strokes her and makes no ball, and a ball that meets
   still(); m.cat.r = 9; m.events = [];
   m.snowFight.balls.push({ id: 991, owner: a, born: m.tick, x: 0, y: .6, z: 7, vx: 0, vy: 0, vz: 20 });
   run(m, a, 12, {});
-  assert.ok(m.events.some(e => e.type === 'snowsplat' && e.cat) && m.events.some(e => e.type === 'cat' && e.say === 'meow'), JSON.stringify(m.events));
+  assert.ok(m.events.some(e => e.type === 'snowsplat' && e.cat) && m.events.some(e => e.type === 'cat' && e.say === 'mrow'), JSON.stringify(m.events));
   assert.equal(m.snapshot().snow.scores[a], 0);
   // Thrown from the hand with her under the crosshair, it goes to her.
   run(m, a, 60, {}); assert.equal(m.seats[a].snowball?.phase, 2);

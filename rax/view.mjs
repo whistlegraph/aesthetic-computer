@@ -150,8 +150,8 @@ try {
 import { poseObject, objectBoxes, distantBoxes } from './objects.mjs';
 import { OBJECT_FORMAT, sourceFrame, sourceTree, sourceHair, sourceGeometry, sourceStates, sourceFurs } from './object-language.mjs';
 import { groundContacts, ENEMIES, jawPhase } from './enemies.mjs';
-import { MOOD } from './raxcat.mjs';
-import { RAXCAT_BODIES, RAXCAT_COAT, RAXCAT_LIFT } from './raxcat-body.mjs';
+import { MOOD, POSE } from './raxcat.mjs';
+import { RAXCAT_BODIES, RAXCAT_COAT, RAXCAT_LIFT, RAXCAT_MIDDLE } from './raxcat-body.mjs';
 import { createFurCoat, furShells } from './fur.mjs';
 import { packReticle, reticleRuns } from './reticle.mjs';
 import { AXIS, mapIconSquares, symbolSquares } from './symbols.mjs';
@@ -2630,7 +2630,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const CAT_SIZE = 1.3;
   let catShapes = null;
   const catRest = { hit: 9, hurt: 0, speed: 0, distance: 0, look: 0, temper: 0, voice: 0 };
-  const catSeen = { state: { ...catRest } };
+  const catSeen = { state: { ...catRest }, rag: { ...catRest, on: false, flop: 0, vy: 0 } };
   // Her body in a pose: its parts (a trunk, a head, a tail: raxcat-body.mjs), each with its fur.
   function catBody(pose) {
     catShapes ||= RAXCAT_BODIES.map((parts) => parts.map((source) => {
@@ -2660,6 +2660,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     state.hurt = cat.mood === MOOD.swat ? 1 : 0;
     state.voice = Math.max(0, Math.min(1, cat.voice || 0));
+    // 🤸 Thrown (raxcat-body.mjs LIMP): turning end over end while she moves, faster the faster she goes; her limbs trail on a spring that each launch
+    // and each bounce kicks; and when she stops she rolls out flat on her side.
+    const rag = c.rag;
+    if (cat.pose !== POSE.limp) rag.on = false;
+    else {
+      if (!rag.on) Object.assign(rag, { on: true, distance: 0, look: 0, flop: 0, temper: 0, speed: 1, vy: 0, y: cat.y });
+      const moving = cat.speed > .3, step = Math.max(0, Math.min(.05, dt));
+      if (step) {
+        const vy = (cat.y - rag.y) / step; rag.y = cat.y;
+        const kick = Math.max(-14, Math.min(14, vy - rag.vy)); rag.vy = vy;
+        rag.flop += (-85 * rag.look - 5 * rag.flop) * step - .55 * kick;
+        rag.look = Math.max(-1.5, Math.min(1.5, rag.look + rag.flop * step));
+        if (moving) rag.distance += (3 + 1.35 * Math.min(9, cat.speed)) * step;
+        else rag.distance += (Math.round(rag.distance / (2 * Math.PI)) * 2 * Math.PI - rag.distance) * (1 - Math.exp(-step * 9));
+        rag.speed += ((moving ? Math.min(1, .25 + cat.speed / 8) : 0) - rag.speed) * (1 - Math.exp(-step * (moving ? 12 : 5)));
+        rag.temper += ((moving ? 0 : 1) - rag.temper) * (1 - Math.exp(-step * 10));
+      }
+      rag.hurt = moving ? 1 : 0; rag.voice = Math.max(state.voice, moving ? .5 : 0);
+    }
     c.time = time;
     return c;
   }
@@ -8121,11 +8140,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (cat) {
       const at = catShown(cat, worldTime, eye), far = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
       let low = at.y - RAXCAT_LIFT * CAT_SIZE;
-      if (focusedBowl === 'holiday') low += holiday.paws(at, at.state.speed, now, !!reducedMotion?.matches);
-      const how = backend === 'canvas2d' ? null : { time: worldTime, flow: [0, 0, -Math.min(.7, .11 * at.state.speed)], shiver: cat.mood === MOOD.purr ? 1 : 0, coat: textures.picture(catCoatKey) };
+      const limp = cat.pose === POSE.limp, felt = limp ? at.rag : at.state;
+      const deep = focusedBowl === 'holiday' ? holiday.paws(at, at.state.speed, now, !!reducedMotion?.matches, limp) : 0;
+      low += deep;
+      // 🤸 (She turns about her middle: a tumble end over end and a roll on to her side, and is put where that leaves her middle over the ground.)
+      let px = at.x, pz = at.z, spin = 0, side = 0;
+      if (limp) {
+        spin = at.rag.distance; side = 1.45 * at.rag.temper;
+        const [ox, oy, oz] = turnedPoint([0, RAXCAT_MIDDLE * CAT_SIZE, 0], at.yaw, spin, side);
+        px -= ox; pz -= oz; low = at.y + deep + (.32 - .19 * at.rag.temper) * CAT_SIZE - oy;
+      }
+      const how = backend === 'canvas2d' ? null : { time: worldTime, flow: [0, 0, limp ? 0 : -Math.min(.7, .11 * at.state.speed)], shiver: cat.mood === MOOD.purr ? 1 : 0, coat: textures.picture(catCoatKey) };
       for (const { shape, fur } of catBody(cat.pose)) {
-        const frame = sourceFrame(shape, worldTime, true, undefined, at.state);
-        drawActor(filmSource(shape, worldTime, frame.vertices, far, true), at.x, low, at.z, at.yaw, 0, CAT_SIZE, 0, frame.boxes);
+        const frame = sourceFrame(shape, worldTime, true, undefined, felt);
+        drawActor(filmSource(shape, worldTime, frame.vertices, far, true), px, low, pz, at.yaw, spin, CAT_SIZE, side, frame.boxes);
         // 🧶 Her fur: soft shells round her, more of them the nearer she is, coloured by her coat as it runs. It is swept back as she
         // runs and trembles as she purrs (fur.mjs). (Not on the canvas, which has no pigments; and not on a tape, which keeps her body.)
         const coat = how && fur?.(frame, furShells(far / zoom), how);
@@ -8133,7 +8161,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const taped = filmActors;
         filmActors = null;
         setSkin(coat.vertices, coat.skin);
-        draw(coat.vertices, at.x, low, at.z, at.yaw, 0, CAT_SIZE, 0, false);
+        draw(coat.vertices, px, low, pz, at.yaw, spin, CAT_SIZE, side, false);
         filmActors = taped;
       }
     }

@@ -16,9 +16,9 @@ const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 const turn = (a, b) => ((b - a + Math.PI) % TAU + TAU) % TAU - Math.PI;
 
 // What she is doing. A hop is the leap between the floor and the rail.
-export const MOOD = Object.freeze({ loaf: 0, sit: 1, prowl: 2, zoom: 3, purr: 4, swat: 5, hop: 6, play: 7 });
-// How she is drawn (view.mjs): lying, sitting or on her feet.
-export const POSE = Object.freeze({ loaf: 0, sit: 1, stand: 2 });
+export const MOOD = Object.freeze({ loaf: 0, sit: 1, prowl: 2, zoom: 3, purr: 4, swat: 5, hop: 6, play: 7, tumble: 8 });
+// How she is drawn (view.mjs): lying, sitting, on her feet, or thrown about with nothing held.
+export const POSE = Object.freeze({ loaf: 0, sit: 1, stand: 2, limp: 3 });
 
 export const CAT = Object.freeze({
   walk: 1.15, run: 6.4, // metres a second
@@ -38,6 +38,9 @@ export const CAT = Object.freeze({
   romp: 4.8, pounce: .46, spring: .55, // ❄️ in the snow: her run, how long a pounce lasts and how high it goes
   near: 2.7, far: 9.6, // … and how close to the mast and to the bank she plays
   body: .42, // how big she is to a snowball
+  // 🤸 Thrown (2026-12-24, @jeffrey: "more extreme ragdoll cats"): how fast a snowball sends her along and up, how much more a blast does,
+  // what pulls her down, what a bounce gives back, and how many seconds she lies there after.
+  fling: 6.6, loft: 6.4, blast: 1.45, fall: 13, bounce: .52, daze: .95,
 });
 // Places on the rail she likes, as angles round the bowl, clear of the bells
 // and the voice panel that hang there.
@@ -110,32 +113,64 @@ export class Raxcat {
     const here = catAt(this), r = Math.hypot(at.x, at.z);
     if (r > CAT.near && r < CAT.far && at.y < 1.2 && Math.hypot(at.x - here.x, at.z - here.z) < 7 && this.random() < .7) this.#chase(at);
   }
+  // 🤸 Off her feet: thrown along (x, z) and up, whatever she was doing, and `then` once she has picked herself up. Thrown again in the air she goes
+  // higher, so she can be kept up. She is a loose thing till she stops: she bounces, slides, and comes down off the bank.
+  #fling(x, z, power, then) {
+    const here = catAt(this), long = Math.hypot(x, z) || 1, old = this.mood === MOOD.tumble ? this.fly : null;
+    this.#set(MOOD.tumble, POSE.limp, 0);
+    this.h = 0; this.jump = this.goal = this.next = null;
+    this.fly = { x: here.x, y: here.y + .05, z: here.z, vx: x / long * CAT.fling * power, vy: CAT.loft * power + Math.max(0, old?.vy || 0) * .35, vz: z / long * CAT.fling * power, rest: 0, age: 0 };
+    this.yaw = Math.atan2(x, z);
+    this.then = then;
+    this.#fly();
+  }
+  #fly() {
+    const f = this.fly, floor = (r) => r < WALK.inner ? bowlHeight(r, 0, WALK.inner) : WALK.y;
+    f.vy -= CAT.fall * dt; f.age += dt;
+    f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
+    let r = Math.hypot(f.x, f.z) || .001;
+    const ux = f.x / r, uz = f.z / r, out = f.vx * ux + f.vz * uz;
+    // The mast in the middle and the rail round the edge turn her back.
+    const edge = Math.max(CAT.near, Math.min(CAT.rail - .35, r));
+    if (edge !== r) { r = edge; f.x = ux * r; f.z = uz * r; if (out * (r > 9 ? 1 : -1) > 0) { f.vx -= 1.5 * out * ux; f.vz -= 1.5 * out * uz; } }
+    const low = floor(r);
+    let down = false;
+    if (f.y <= low) {
+      down = true; f.y = low;
+      if (f.vy < -1.6) { f.vy *= -CAT.bounce; f.vx *= .74; f.vz *= .74; }
+      else {
+        f.vy = 0; f.vx *= .93; f.vz *= .93;
+        const slope = r > CAT.far + .9 && r < WALK.inner + .45 ? 9 : 0; // (nobody lies on the bank: it slides them in)
+        f.vx -= ux * slope * dt * 2; f.vz -= uz * slope * dt * 2;
+        f.rest = slope ? 0 : f.rest + (Math.hypot(f.vx, f.vz) < .5 ? dt : 0);
+      }
+    }
+    this.r = r; this.a = (Math.atan2(f.x, f.z) + TAU) % TAU; this.arc = f.y - low;
+    this.speed = down && !f.vy && f.rest ? 0 : Math.min(20, Math.hypot(f.vx, f.vy, f.vz));
+    if (f.rest < CAT.daze && f.age < 8) return;
+    // Up again, with something to say about it.
+    const then = this.then; this.fly = this.then = null;
+    this.#sit(.7, 1.1); this.said = 'mew'; this.next = then;
+  }
   // How far along a ray she is, or Infinity.
   ray(from, dir, max) {
     const c = catAt(this), x = c.x - from.x, y = c.y + .26 - from.y, z = c.z - from.z, along = x * dir.x + y * dir.y + z * dir.z;
     const off = CAT.body ** 2 - (x * x + y * y + z * z - along * along), t = along - Math.sqrt(Math.max(0, off));
     return off >= 0 && t <= max && along > 0 ? Math.max(0, t) : Infinity;
   }
-  // A snowball has hit her, thrown along `dir`. She meows, jumps and is in the game. Too many, and she yowls and is off.
+  // A snowball has hit her, thrown along `dir`. She is knocked off her feet, and is in the game when she is up again. Too many, and she yowls and is off.
   struck(dir) {
-    if (this.mood === MOOD.hop) return 'yowl';
     this.patience = Math.max(0, this.patience - .3);
     this.energy = Math.max(this.energy, .55);
     this.friend = -1;
     const here = catAt(this), done = this.patience < .15, from = { x: here.x - dir.x * 4, z: here.z - dir.z * 4 };
-    if (!inBowl(this)) {
-      const then = done ? () => this.#zoom() : () => this.#romp();
-      if (ground(this)) then(); else this.#leap(false, then);
-    } else if (done) this.#flee(from);
-    else {
-      this.#chase({ x: here.x + dir.x * 3, z: here.z + dir.z * 3 });
-      this.yaw = Math.atan2(dir.x, dir.z);
-      this.#spring();
-    }
-    return done ? 'yowl' : 'meow';
+    const air = this.mood === MOOD.tumble && this.arc > .15, high = here.y > WALK.y - .2;
+    // (Off the rail and the walkway she always goes in, over the edge and down.)
+    this.#fling(high ? -here.x : dir.x, high ? -here.z : dir.z, air ? 1.12 : 1, () => inBowl(this) ? (done ? this.#flee(from) : this.#romp()) : this.#zoom());
+    return done ? 'yowl' : air ? 'wail' : 'mrow';
   }
 
-  // What she has just said, once: the room sends it on (match.mjs). 'meow', 'mew', 'trill', 'yowl'.
+  // What she has just said, once: the room sends it on (match.mjs). 'meow', 'mew', 'trill', 'yowl', and 'mrow' and 'wail' as she is thrown (cat-voice.mjs).
   voice() { const said = this.said; this.said = null; return said || null; }
 
   // 🙀 A fright at `at` (x, y, z), of a kind in FRIGHT. Near enough, she yowls and is gone: down off the rail if
@@ -152,6 +187,13 @@ export class Raxcat {
     // (Away is whichever way round takes her from it. Dead ahead or behind, either will do.)
     const away = -Math.sign(turn(this.a, Math.atan2(at.x, at.z))) || (this.random() < .5 ? -1 : 1);
     const run = () => { this.#zoom(away); this.bolt = Math.round(CAT.bolt * 60); };
+    // 💥 A blast close by does not frighten her: it takes her with it.
+    if (BLASTS.has(kind) && Math.hypot(at.x - here.x, at.z - here.z) < reach / 2) {
+      const high = here.y > WALK.y - .2;
+      this.#fling(high ? -here.x : here.x - at.x, high ? -here.z : here.z - at.z, CAT.blast, () => inBowl(this) ? this.#flee(at) : run());
+      return 'wail';
+    }
+    if (this.mood === MOOD.tumble) return null;
     if (inBowl(this)) this.#flee(at);
     else if (ground(this)) run();
     else this.#leap(false, run);
@@ -177,7 +219,7 @@ export class Raxcat {
   pet(p) {
     const at = catAt(this);
     if (!p?.alive || Math.hypot(p.x - at.x, p.z - at.z) > CAT.reach || Math.abs(p.y - at.y) > CAT.tall) return null;
-    if (this.mood === MOOD.zoom || this.mood === MOOD.swat || this.mood === MOOD.hop) return null;
+    if (this.mood === MOOD.zoom || this.mood === MOOD.swat || this.mood === MOOD.hop || this.mood === MOOD.tumble) return null;
     // She has had enough, or she is too wound up to be held.
     if (this.patience < CAT.pet || (this.energy > .82 && this.random() < .5)) {
       this.patience = 0;
@@ -216,6 +258,7 @@ export class Raxcat {
       if (t >= 1) { this.arc = 0; this.jump = null; j.then(); }
       return;
     }
+    if (this.mood === MOOD.tumble) return this.#fly();
     // 🌊 Water on the deck: up on to the rail from wherever she is, and she stays there.
     if (wet && ground(this) && !inBowl(this)) return this.#leap(true, () => this.#sit(3, 6));
 
@@ -279,6 +322,7 @@ export class Raxcat {
       if (near && best < CAT.call && this.random() < dt / CAT.meow) this.said = this.random() < .35 ? 'mew' : 'meow';
     }
     if (this.until > 0) return;
+    if (this.next) { const next = this.next; this.next = null; return next(); } // (what she had in mind when she was knocked down)
     // ⏰ Done lounging or sitting: what next is up to her.
     if (inBowl(this)) return snow && this.romp > 0 ? this.#chase() : this.#home();
     if (snow && !wet && this.random() < .8) return ground(this) ? this.#romp() : this.#leap(false, () => this.#romp());
@@ -303,9 +347,11 @@ export function unpackCat(a) {
 
 // 🙀 What frightens her, and from how many metres (the room's events of those names, and the spray and the hose).
 export const FRIGHT = Object.freeze({ spray: 2.4, wash: 3, blast: 10, nade: 7, shot: 5.5, launch: 6, ricochet: 3.5, bounce: 2.6, kick: 1.7, punch: 1.7 });
+// The ones that throw her, near enough.
+const BLASTS = new Set(['blast', 'nade', 'launch']);
 
 // Whether a hand at `p` could reach her, for the prompt on the page. The room decides again.
 export function nearCat(cat, p) {
-  return !!cat && !!p?.alive && cat.mood !== MOOD.zoom && cat.mood !== MOOD.swat && cat.mood !== MOOD.hop &&
+  return !!cat && !!p?.alive && cat.mood !== MOOD.zoom && cat.mood !== MOOD.swat && cat.mood !== MOOD.hop && cat.mood !== MOOD.tumble &&
     Math.hypot(p.x - cat.x, p.z - cat.z) <= CAT.reach && Math.abs(p.y - cat.y) <= CAT.tall;
 }

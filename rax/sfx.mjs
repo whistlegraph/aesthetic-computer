@@ -42,6 +42,7 @@ const RETURN_NOTES = [220, 330, 440];
 let Smash = null;
 import { speakFromWrist, scratchGreeting, singWristLines, singNotch, NOTCHES, SONGS } from './drone-sfx.mjs';
 import { PHONES } from './phones.mjs';
+import { catCall } from './cat-voice.mjs';
 import { heard, sightBus, sightMix, sightOpen } from './sound-sight.mjs'; // 👂 (what sounds says where it is, while a drone's lens is held)
 import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
 
@@ -2929,34 +2930,23 @@ export class Sfx {
     this.voice(pitch * 2, 0.08, { type: 'sine', volume: 0.025 });
   }
   // 🐈 Raxcat under a hand (raxcat.mjs pet), heard from where she is: a chirp and a long purr when she lets it, a hiss and a short yowl when she does not.
-  // 😺 And what she says of her own accord (raxcat.mjs voice): a meow that rises and falls, a small mew, the trill
-  // she makes going up to a perch, and the yowl of a fright. No two the same: each is pitched a little off the last.
+  // 😺 And what she says (raxcat.mjs voice): a meow, a small mew, the trill she makes going up to a perch, the yowl of a fright, and
+  // what is knocked out of her as she is thrown. cat-voice.mjs has her throat and her mouth. No two are the same.
   // Returns how many seconds her mouth is open.
   cat(took, at = null) {
-    const up = 0.9 + 0.24 * Math.random();
-    if (took === 'meow') {
-      // "Mee": up through the nose. "Ow": a long fall, brighter at first.
-      this.voice(470 * up, 0.17, { place: at, volume: 0.026, type: 'triangle', slide: 1.62, attack: 0.03 });
-      this.voice(940 * up, 0.15, { place: at, volume: 0.008, type: 'sawtooth', slide: 1.62, attack: 0.04 });
-      this.voice(762 * up, 0.5, { place: at, volume: 0.03, type: 'triangle', slide: 0.56, at: 0.15, attack: 0.02 });
-      this.voice(1524 * up, 0.3, { place: at, volume: 0.007, type: 'sawtooth', slide: 0.56, at: 0.15, attack: 0.02 });
-      return 0.65;
-    }
-    if (took === 'mew') {
-      this.voice(820 * up, 0.09, { place: at, volume: 0.022, type: 'triangle', slide: 1.3, attack: 0.015 });
-      this.voice(1060 * up, 0.2, { place: at, volume: 0.022, type: 'triangle', slide: 0.72, at: 0.08, attack: 0.01 });
-      return 0.28;
-    }
-    if (took === 'trill') {
-      for (let i = 0; i < 9; i++) this.voice((520 + 34 * i) * up, 0.034, { place: at, volume: 0.02, type: 'triangle', slide: 1.12, at: i * 0.03, attack: 0.004 });
-      return 0.3;
-    }
-    if (took === 'yowl') {
-      this.noise(0.12, { place: at, volume: 0.022, from: 6800, to: 3000 });
-      this.voice(1040 * up, 0.16, { place: at, volume: 0.034, type: 'sawtooth', slide: 1.25, attack: 0.01 });
-      this.voice(1300 * up, 0.46, { place: at, volume: 0.034, type: 'sawtooth', slide: 0.42, at: 0.15, attack: 0.01 });
-      this.voice(650 * up, 0.46, { place: at, volume: 0.02, type: 'triangle', slide: 0.42, at: 0.15, attack: 0.01 });
-      return 0.6;
+    const call = this.ready && catCall(took, this.audio.sampleRate);
+    if (call) {
+      const a = this.audio, slow = this.rate || 1, seconds = call.length / a.sampleRate / slow, output = this.effectOutput(at, a.currentTime + seconds + .02);
+      if (!output) return seconds;
+      const source = a.createBufferSource(), gain = a.createGain();
+      source.buffer = a.createBuffer(1, call.length, a.sampleRate);
+      source.buffer.copyToChannel(call, 0);
+      source.playbackRate.value = slow;
+      gain.gain.value = MASTER * ({ mew: .06, trill: .055, meow: .095, mrow: .13, yowl: .14, wail: .15 }[took] || .1);
+      source.connect(gain).connect(output);
+      retire(source, gain);
+      source.start();
+      return seconds;
     }
     if (took === 'swat') {
       this.noise(0.24, { place: at, volume: 0.03, from: 7600, to: 3200 });

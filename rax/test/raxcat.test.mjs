@@ -4,6 +4,7 @@ import { WALK } from '../bowl-walk.mjs';
 import { voyage, SEA_PERIOD, deckWaterLevel } from '../bowl-ship.mjs';
 import { chimeMounts, VOICE_PANEL } from '../bell-grip.mjs';
 import { Raxcat, CAT, FRIGHT, MOOD, POSE, PERCHES, catAt, unpackCat, nearCat } from '../raxcat.mjs';
+import { catCall, CAT_CALLS } from '../cat-voice.mjs';
 import { RAXCAT_BODIES, RAXCAT_COAT, RAXCAT_LIFT } from '../raxcat-body.mjs';
 import { sourceGeometry, sourceFrame, sourceStates, sourceFurs } from '../object-language.mjs';
 import { createFurCoat } from '../fur.mjs';
@@ -153,8 +154,10 @@ test('a snowball that hits her makes her meow, and one too many sends her off', 
   assert.ok(Math.abs(cat.ray(from, { x: 0, y: -1, z: 0 }, 9) - 2.32) < .02);
   assert.equal(cat.ray(from, { x: 0, y: 1, z: 0 }, 9), Infinity);
   assert.equal(cat.ray(from, { x: 0, y: -1, z: 0 }, 1), Infinity);
-  assert.deepEqual([0, 0, 0].map(() => cat.struck({ x: 1, y: 0, z: 0 })), ['meow', 'meow', 'yowl']);
-  assert.ok(nearCat(unpackCat(cat.snapshot()), beside(cat, 0, .5)) || cat.mood === MOOD.play);
+  assert.deepEqual([0, 0, 0].map(() => cat.struck({ x: 1, y: 0, z: 0 })), ['mrow', 'wail', 'yowl']);
+  assert.equal(cat.mood, MOOD.tumble);
+  assert.equal(cat.pet(beside(cat, 0, .5)), null, 'nobody strokes a cat in the air');
+  assert.ok(!nearCat(unpackCat(cat.snapshot()), beside(cat, 0, .5)));
 });
 test('a fright near her sends her off the rail and round the walkway away from it, yowling', () => {
   const away = (a, b) => Math.abs(((a - b + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
@@ -231,14 +234,14 @@ test('the row the room sends is whole numbers and reads back to within a centime
   assert.equal(nearCat(null, beside(cat)), false);
 });
 
-test('her three bodies are admitted, wear the running piece and read what she is doing', () => {
+test('her four bodies are admitted, wear the running piece and read what she is doing', () => {
   for (const module of ['raxcat', 'raxcat-body', 'fur', 'fur-shader']) assert.ok(browserModules.includes(module), module);
   // A touch screen has no F: within reach of her the use key is a cap named for what it does.
   assert.deepEqual(playButtons({ body: true, build: true, cat: true }).find(b => b.name === 'pet'), { name: 'pet', code: 'KeyF', key: 'f', color: 0xffb0d0 });
   assert.ok(!playButtons({ body: true, build: true }).some(b => b.name === 'pet'));
   const REST = { hit: 9, hurt: 0, speed: 0, distance: 0, look: 0, temper: 0, voice: 0 };
   const bodies = RAXCAT_BODIES.map(parts => parts.map(source => sourceGeometry({ name: 'Raxcat', source })));
-  assert.equal(bodies.length, 3);
+  assert.equal(bodies.length, 4);
   const moves = (shape, state, time = .1) => {
     const still = Float32Array.from(sourceFrame(shape, time, true, undefined, REST).vertices);
     return still.some((v, i) => Math.abs(v - sourceFrame(shape, time, true, undefined, { ...REST, ...state }).vertices[i]) > 1e-4);
@@ -264,6 +267,13 @@ test('her three bodies are admitted, wear the running piece and read what she is
       assert.ok(createFurCoat(frame, furs)(frame, [2, 4, 8], { time: 1, flow: [0, 0, -.5], shiver: 1 }).vertices.every(Number.isFinite));
     });
     assert.ok(Math.max(...sourceFurs(trunk).filter(Boolean).map(f => f.length)) >= .07);
+    // 🤸 Thrown, every part of her swings, and flat out her eyes are shut.
+    if (pose === POSE.limp) {
+      for (const shape of parts) for (const state of [{ speed: 1 }, { look: 1 }]) assert.ok(moves(shape, state), JSON.stringify(state));
+      assert.ok(moves(head, { temper: 1 }));
+      assert.ok(trunk.source.length < 8000);
+      return;
+    }
     // A paw up when she swats.
     assert.ok(moves(trunk, { hurt: 1 }));
     // 😺 Her head turns to who is watching, her ears go flat, her eyes shut when she purrs.
@@ -339,4 +349,57 @@ test('the room keeps her in the bowl, sends her to every screen and gives a use 
   // She is not in a competitive room.
   m.competitive = true;
   assert.equal(m.snapshot().cat, undefined);
+});
+
+test('thrown, she flies, bounces, lies there and gets up, inside the bowl and wherever it was from', () => {
+  let bounced = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const roll = dice(seed), cat = new Raxcat(roll), rail = seed % 3 === 0, a = roll() * 6.28, turn = roll() * 6.28;
+    Object.assign(cat, rail ? {} : { a, r: seed % 3 === 1 ? 3 + 6 * roll() : CAT.lane, h: 0, mood: MOOD.sit, pose: POSE.sit, until: 600 });
+    cat.step([], dry, true);
+    const from = catAt(cat);
+    assert.equal(cat.struck({ x: Math.sin(turn), y: 0, z: Math.cos(turn) }), 'mrow');
+    let top = 0, last = catAt(cat), ups = 0, vy = 0, ticks = 0;
+    while (cat.mood === MOOD.tumble && ++ticks < 600) {
+      cat.step([], dry, true);
+      const at = catAt(cat), r = Math.hypot(at.x, at.z), up = at.y - last.y;
+      assert.ok(Number.isFinite(at.y) && r >= CAT.near - 1e-6 && r <= CAT.rail && cat.arc >= -1e-6, `${seed}: r ${r} arc ${cat.arc}`);
+      assert.ok(Math.hypot(at.x - last.x, up, at.z - last.z) < .5, `${seed}: she skips`);
+      if (vy < -.02 && up > .02) ups++;
+      vy = up; last = at; top = Math.max(top, at.y - from.y);
+    }
+    assert.ok(ticks > 90 && ticks < 480, `${seed}: ${ticks} ticks`);
+    bounced += ups > 0;
+    assert.ok(top > 1.2, `${seed}: ${top} m up, ${ups} bounces`);
+    assert.equal(cat.arc, 0); assert.equal(cat.pose, POSE.sit); assert.equal(cat.voice(), 'mew');
+    const r = Math.hypot(last.x, last.z);
+    assert.ok(r < CAT.far + 1 || r > WALK.inner, `${seed}: she does not rest on the bank (${r})`);
+    for (let t = 0; t < 60 * 30; t++) { cat.step([], dry, true); assert.ok(Number.isFinite(catAt(cat).y)); }
+  }
+  assert.ok(bounced > 50, `${bounced} of 60 bounced`);
+});
+test('hit again in the air she goes higher, and a blast close by takes her with it', () => {
+  const high = (hits) => {
+    const cat = new Raxcat(dice(4)); let top = 0;
+    Object.assign(cat, { a: 0, r: 6, h: 0, mood: MOOD.sit, pose: POSE.sit, until: 600 });
+    assert.equal(cat.struck({ x: 1, y: 0, z: 0 }), 'mrow');
+    for (let t = 1; t < 200; t++) { cat.step([], dry, true); if (t % 24 === 0 && --hits > 0) assert.equal(cat.struck({ x: -1, y: 0, z: 0 }), hits === 1 && cat.patience < .15 ? 'yowl' : 'wail'); top = Math.max(top, catAt(cat).y); }
+    return top;
+  };
+  assert.ok(high(2) > high(1) + .5);
+  const cat = new Raxcat(dice(3));
+  Object.assign(cat, { a: 0, r: 6, h: 0, mood: MOOD.sit, pose: POSE.sit, until: 600 });
+  assert.equal(cat.scare({ x: 1, y: 0, z: 6 }, 'nade'), 'wail');
+  assert.equal(cat.mood, MOOD.tumble);
+  let top = 0; for (let t = 0; t < 120; t++) { cat.step([], dry); top = Math.max(top, catAt(cat).y); }
+  assert.ok(top > 2.5, String(top));
+});
+test('her calls are clean samples, no two alike, and each has its own length and bend', () => {
+  for (const say of CAT_CALLS) for (let seed = 1; seed < 9; seed++) {
+    const call = catCall(say, 44100, dice(seed)), peak = call.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+    assert.ok(peak > .9 && peak <= 1.0001 && Math.abs(call[0]) < .01 && Math.abs(call.at(-1)) < .01, `${say} ${peak}`);
+    assert.ok(call.length > 7000 && call.length < 90000);
+  }
+  assert.notDeepEqual(catCall('meow', 44100, dice(1)), catCall('meow', 44100, dice(2)));
+  assert.equal(catCall('purr'), null);
 });

@@ -1,5 +1,5 @@
-// 🐈 Raxcat's three bodies, in KidLisp: lying, sitting and on her feet
-// (raxcat.mjs POSE). Each is three objects drawn at one place, a trunk with
+// 🐈 Raxcat's four bodies, in KidLisp: lying, sitting, on her feet and
+// thrown about (raxcat.mjs POSE). Each is three objects drawn at one place, a trunk with
 // its legs, a head and a tail, since one object holds 512 triangles and
 // sixteen levels of joints (RAXCAT_BODIES, RAXCAT_LIFT). Her coat is a running
 // piece worn as a living skin, so her stripes never hold still (RAXCAT_COAT).
@@ -223,5 +223,36 @@ const LOAF = [
   ${tail(.12, RAXCAT_LIFT + .05, -.25, 0, 2.55, `(+ .3 (* .5 k dream) (* .4 ${FAST}))`, '(* .1 k dream)')}`,
 ];
 
+// 🤸 Thrown (raxcat.mjs MOOD.tumble): nothing in her is held. The page turns her end over end about her middle, which is RAXCAT_MIDDLE up, and lays
+// her on her side when she stops (view.mjs); here every leg, her neck and her tail swing late. The creature states say how she is flying:
+//   speed   how hard her limbs are thrown about, 0 … 1     look  how far they trail behind her (a spring)
+//   temper  0 in the air … 1 flat out: her eyes shut, till she opens her mouth
+export const RAXCAT_MIDDLE = RAXCAT_LIFT + 1; // (high enough that no swing of a limb could carry it under the ground: see RAXCAT_LIFT)
+const RAG_LETS = `(let wild (min 1 speed))
+(let purr 0) (let blink (* temper (- 1 voice))) (let wide 1) (let lash 0) (let ear-l (* .9 look)) (let ear-r (* -.7 look))`;
+const flail = (rate, phase, size) => `(* ${size} wild (sin (+ ${phase} (* ${rate} time))))`;
+const LIMP = [
+  `; Raxcat, thrown\n${RAG_LETS}\n(move 0 ${RAXCAT_MIDDLE} 0
+  ${fur(FLUFF.body, egg(0, -.005, 0, 1, .95, 1.5, .1))}
+  (rotate x (+ (* .4 look) ${flail(9, 0, .28)})
+    ${fur(FLUFF.body, egg(0, 0, .15, 1, 1.05, 1.25, .108), ball(0, .035, .21, .098, 6), egg(0, .085, .3, 1, 1, 1.2, .074, 6))}
+    (repeat 2 side
+      (let arm (+ (* -1.5 wild) (* -1.1 look) (* 1.3 wild (sin (+ (* 2.4 side) (* 15 time))))))
+      (let fore (+ -.5 (* .9 look) (* .9 wild (sin (+ 1 (* 2 side) (* 19 time))))))
+      ${frontLeg('(- (* side .17) .085)', -.03, .19, 'arm', 'fore')}))
+  (rotate x (+ (* -.4 look) ${flail(9, 1.6, .28)})
+    ${fur(FLUFF.body, ball(0, 0, -.16, .115, 6))}
+    (repeat 2 side
+      (let thigh (+ (* 1.2 wild) (* 1.1 look) (* 1.2 wild (sin (+ 1.3 (* 2.7 side) (* 14 time))))))
+      (let shin (+ .5 (* .6 look) (* .8 wild (sin (+ (* 2 side) (* 18 time))))))
+      (let hock (+ -.4 (* .7 wild (sin (+ 2 side (* 21 time))))))
+      ${hindLeg('(- (* side .17) .085)', 0, -.17, 'thigh', 'shin', 'hock')})))`,
+  `; Raxcat's head, thrown\n${RAG_LETS}\n(move 0 ${RAXCAT_MIDDLE + .12} .39
+  (rotate x (+ (* .8 look) ${flail(12, .7, .5)})
+    ${HEAD}))`,
+  `; Raxcat's tail, thrown\n${RAG_LETS}
+  ${tail(0, RAXCAT_MIDDLE + .05, -.26, '(+ .3 (* .6 look))', flail(8, 0, .9), `(* .55 wild (sin (- (* 16 time) (* 1.6 k))))`, `(+ (* .35 look) (* .5 wild (sin (- (* 13 time) k))))`)}`,
+];
+
 // Her bodies by raxcat.mjs POSE: each a trunk, a head and a tail.
-export const RAXCAT_BODIES = Object.freeze([LOAF, SIT, STAND].map(Object.freeze));
+export const RAXCAT_BODIES = Object.freeze([LOAF, SIT, STAND, LIMP].map(Object.freeze));

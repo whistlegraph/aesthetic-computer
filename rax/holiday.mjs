@@ -416,15 +416,16 @@ export class Holiday {
     return on;
   }
   // 🐈 Raxcat in the snow: the track she leaves, the powder she throws, and how high on it she stands.
-  paws(at, speed, now, still) {
+  // (`flung`: thrown, she comes down whole, lies on top of it and leaves a crater at every bounce.)
+  paws(at, speed, now, still, flung = false) {
     const ground = snowGround(at.x, at.z, true), up = ground === null ? 9 : at.y - ground, deep = this.depthAt(at.x, at.z), was = this.trail ??= { x: at.x, z: at.z, up: 0 };
     if (up < .16 && deep > .012) {
       const gone = Math.hypot(at.x - was.x, at.z - was.z), landed = was.up > .3;
-      if (landed) { this.bed?.dig(at.x, at.z, .2, .6, .5); if (!still) this.kick(at.x, ground, at.z, 26, 2.2, [0, 0], now, .22); }
+      if (landed) { this.bed?.dig(at.x, at.z, flung ? .34 : .2, .6, .5); if (!still) this.kick(at.x, ground, at.z, flung ? 70 : 26, flung ? 3.4 : 2.2, [0, 0], now, flung ? .4 : .22); }
       else if (gone > .2) { this.bed?.dig(at.x, at.z, .06, .7, .35); if (!still && speed > 2) this.kick(at.x, ground, at.z, 5, 1.3, [0, 0], now, .1); }
       if (landed || gone > .2) { was.x = at.x; was.z = at.z; was.up = 0; }
     } else was.up = Math.max(was.up, up);
-    return .6 * deep * Math.max(0, 1 - up);
+    return (flung ? .92 : .6) * deep * Math.max(0, 1 - up);
   }
   depthAt(x, z) { return this.bed?.rows ? this.bed.depth(x, z) : snowGround(x, z) === null ? 0 : .06; }
   // Powder thrown up from a place: grains that fall, and a little cloud of it that hangs.

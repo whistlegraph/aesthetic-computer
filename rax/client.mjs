@@ -1373,7 +1373,7 @@ if (query.has('film'))
   void import('./film/stage.mjs').then((m) => {
     film = m.stage({ canvas, travel: (to, riding) => travel(to, true, null, riding || null),
       weather: (w) => { filmWeather = true; weather = { rain: 0, snow: 0, cloud: 0, wind: 0, gust: 0, from: 270, rise: 0.25, set: 0.75, ...weather, ...w, at: Date.now() }; sunTimes(weather.rise, weather.set); },
-      world: () => ({ room, tick: snapshot?.tick ?? null, members, watchData, players: filmPlayers, connected: ws?.readyState === WebSocket.OPEN, ride: filmRide }) });
+      world: () => ({ room, tick: snapshot?.tick ?? null, members, watchData, players: filmPlayers, cat: catOf(), connected: ws?.readyState === WebSocket.OPEN, ride: filmRide }) });
   }).catch(() => {});
 let filmPlayers = [], filmRide = null;
 const hasCar = () => room === BASEMENT || room === 'lobby' || aloft(room);
@@ -4188,7 +4188,7 @@ const agentSurface = createAgentSurface({
         (rcCars() || []).filter(c=>c.owner<0).map(c=>({
           id:'rc-remote-'+c.id, name:'RC remote', x:c.rx, z:c.rz,
         })),
-        catOf() ? [{id:'raxcat', name:['Raxcat, asleep','Raxcat, sitting','Raxcat, walking','Raxcat, running','Raxcat, purring','Raxcat, swatting','Raxcat, leaping','Raxcat, playing in the snow'][catOf().mood] || 'Raxcat', x:catOf().x, y:catOf().y, z:catOf().z}] : [],
+        catOf() ? [{id:'raxcat', name:['Raxcat, asleep','Raxcat, sitting','Raxcat, walking','Raxcat, running','Raxcat, purring','Raxcat, swatting','Raxcat, leaping','Raxcat, playing in the snow','Raxcat, tumbling through the air'][catOf().mood] || 'Raxcat', x:catOf().x, y:catOf().y, z:catOf().z}] : [],
         BARE_STAGE && room===STAGE && snapshot?.stageScheme==='practice'
           ? fieldDoors.map(({id,label,site:{x,y,z}})=>({id:stoneTarget(id),name:label+' window',x,y,z})) : [],
         BARE_STAGE && isBowl(room) && !focusedBowl() && snapshot?.stageScheme === 'practice' ?
@@ -11516,7 +11516,7 @@ function step(now, xr) {
       chimes = stepChimes(worldClock/1000, weather, ocean, placeOf(room), listening ? ringBell : null, held);
       // 🐈 (Raxcat's feet play the floor piano as anybody's do: she is given a standing body's height while she is down on the deck.)
       const puss = catOf();
-      if (puss && puss.y < WALK.y + .3) bodies.set('raxcat', { x: puss.x, y: WALK.y + 1.2, z: puss.z, onGround: puss.mood !== MOOD.hop });
+      if (puss && puss.y < WALK.y + .3) bodies.set('raxcat', { x: puss.x, y: WALK.y + 1.2, z: puss.z, onGround: puss.mood !== MOOD.hop && puss.mood !== MOOD.tumble });
       chimes.pads = stepPads(worldClock/1000, bodies, listening ? ringPad : null, releasePad);
       chimes.stones = view.stoneSong.step(worldClock/1000, bodies, listening ? ringStone : null);
     } else view.stoneSong.reset();
