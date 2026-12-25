@@ -9,7 +9,7 @@ local remote = Instance.new("RemoteEvent")
 remote.Name, remote.Parent = "Tramp", Shared
 local store = Store.new(Title.slug)
 local riders = {}
-local kit = { sums = require(Shared.Sums).make, answers = require(Shared.Answers), lessons = Baked.lessons, length = Court.length }
+local kit = { sums = require(Shared.Sums).make, answers = require(Shared.Answers), lessons = Baked.lessons, length = Court.length, each = Court.each }
 -- Everyone shares the tramps: bodies pass through each other.
 local Physics = game:GetService("PhysicsService")
 Physics:RegisterCollisionGroup("Riders")
@@ -92,9 +92,9 @@ remote.OnServerEvent:Connect(function(player, x, z)
 	-- The client says where it came down; the body the server sees must agree.
 	-- Ours is a little old, and a long flight comes in fast: allow it a third of a second.
 	local seen, across = root.Position, 22 + round.far * Court.apart / math.max(1, Round.flight(round.launch)) * 0.35
-	if (Vector2.new(x, z) - Vector2.new(seen.X, seen.Z)).Magnitude > across or math.abs(seen.Y - Court.top) > 25 + round.launch * 0.35 then return end
-	local id, pad = Court.find(x, z)
-	if not id then return end
+	if (Vector2.new(x, z) - Vector2.new(seen.X, seen.Z)).Magnitude > across then return end
+	local id, pad = Court.find(x, z, seen.Y)
+	if not id or math.abs(seen.Y - Court.level(id)) > 25 + round.launch * 0.35 then return end
 	local result = round:land(id, pad, os.clock(), saver)
 	if result then tell(player, rider, result) end
 end)

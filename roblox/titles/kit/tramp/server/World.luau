@@ -26,8 +26,7 @@ function World.build()
 		-- body up, until that is there.
 		if id ~= 0 then for _, part in court:GetChildren() do part.CanCollide, part.CanTouch, part.CanQuery = false, false, false end end
 	end
-	tramp(0, Color3.fromRGB(255, 138, 60))
-	for road = 1, Court.roads do for n = 1, Court.length do tramp(Court.id(road, n), Court.colors[road]) end end
+	for _, one in Court.all() do tramp(one[1], one[2]) end
 	model.Parent = workspace
 	return model
 end

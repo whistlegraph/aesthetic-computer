@@ -53,7 +53,7 @@ export function review(title, code = '') {
 
 async function check(slug) {
   await bake(slug);
-  const files = [...sources(at(slug, 'src')), ...['Store', 'Shop', 'Answers', 'Ink', 'Letters', 'Signs', 'Tones', 'Gongs', 'Scream'].map(f => resolve(here, 'kit', `${f}.luau`))];
+  const files = [...sources(at(slug, 'src')), ...sources(resolve(here, 'kit')).filter(f => !f.includes('/tests/'))];
   const problems = review(read(slug), files.map(f => readFileSync(f, 'utf8')).join('\n'));
   if (problems.length) throw new Error(problems.join('\n'));
   execFileSync('luau-compile', ['--null', ...files], { stdio: ['ignore', 'ignore', 'inherit'] });

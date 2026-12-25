@@ -11,7 +11,7 @@ local Peek = require(Shared:WaitForChild("Peek"))
 local Cloth, Mat = require(Shared:WaitForChild("Cloth")), require(script:WaitForChild("Mat"))
 local player = Players.LocalPlayer
 local world = workspace:WaitForChild("MathTramp")
-local here = 0 -- the tramp we are on, or on the way to
+local here, from = 0, 0 -- the tramp we are on, or on the way to; and the one before
 
 local ink, white = Color3.fromRGB(20, 14, 48), Color3.new(1, 1, 1)
 local gui = Instance.new("ScreenGui")
@@ -103,7 +103,7 @@ for key, pass in Title.passes do
 	end
 end
 -- Two cloths: the start's stays there, the other goes from tramp to tramp with us.
-local start, road = Mat.new(0, Cloth.new(Court.netRadius)), Mat.new(Court.id(1, 1), Cloth.new(Court.netRadius))
+local start, road = Mat.new(0, Cloth.new(Court.netRadius)), Mat.new(Court.first, Cloth.new(Court.netRadius))
 local function matFor(id)
 	if id == 0 then return start end
 	if road.id ~= id then road:move(id) end
@@ -129,29 +129,33 @@ for i = 0, 6 do rainbow[i + 1] = ColorSequenceKeypoint.new(i / 6, Color3.fromHSV
 -- The camera hangs over the rider, leaning toward the tramp they are bound for, and never
 -- turns: left stays left. The sticks steer by it, so every court feels the same.
 local camera = workspace.CurrentCamera
--- Where the body will come down if nobody steers: from the air nothing else tells you.
--- A shadow in a bright ring, which closes in as the landing comes. Red is a miss.
-local function disk(color, material, clear)
-	local d = Instance.new("Part")
-	d.Shape, d.Size, d.Material, d.Color, d.Transparency = Enum.PartType.Cylinder, Vector3.new(0.2, 5, 5), material, color, clear
-	d.Anchored, d.CanCollide, d.CanTouch, d.CanQuery, d.CastShadow, d.Parent = true, false, false, false, false, workspace
-	return d
-end
-local ring, shadow = disk(white, Enum.Material.Neon, 0), disk(ink, Enum.Material.SmoothPlastic, 0)
-local miss = Color3.fromRGB(255, 40, 60)
--- A pixel on the glass, in studs down where the tramps are.
-local drag = require(Shared:WaitForChild("Drag")).new(function()
-	local down = math.max(40, camera.CFrame.Position.Y - Court.top)
-	return 2 * down * math.tan(math.rad(camera.FieldOfView / 2)) / camera.ViewportSize.Y
+local lens = require(Shared:WaitForChild("Lens")).new(70, Court.blur or 0.4)
+local mark = require(Shared:WaitForChild("Mark")).new(5)
+local Moves = require(Shared:WaitForChild("Moves"))
+local next_move = Moves.new()
+-- Where a touch points to, at the height of the tramp we are bound for.
+local Drag = require(Shared:WaitForChild("Drag"))
+local drag = Drag.new(function(at)
+	local ray = camera:ScreenPointToRay(at.X, at.Y)
+	return ray.Origin + ray.Direction * ((Court.level(here) - ray.Origin.Y) / math.min(-0.05, ray.Direction.Y))
+end, function(place)
+	local c = Court.centre(here)
+	if Court.find(place.X, place.Z, c.Y) then return place end
+	local x, z = Drag.edge(place.X - c.X, place.Z - c.Z, Court.netRadius, 9)
+	return Vector3.new(c.X + x, place.Y, c.Z + z)
 end)
+-- How long until the body is down at the height of where it is bound.
+local function falls(y, up)
+	return (up + math.sqrt(math.max(0, up * up + 2 * Round.gravity * (y - Court.level(here))))) / Round.gravity
+end
 local watching
 local drift, steer = Vector3.zero, Vector3.zero -- what the launch gave it, what the stick adds
 RunService:BindToRenderStep("MathTramp", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	if not root then return end
-	local p, middle = root.Position, Court.centre(here)
+	local p, v, middle = root.Position, root.AssemblyLinearVelocity, Court.centre(here)
 	-- It drifts after the body sideways, and is all but tied to it up and down.
-	local back, tight = Peek.over(p.Y - Court.top)
+	local back, tight = Peek.over(p.Y - Court.level(if v.Y > 0 then from else here))
 	local mine = 0.5 + 0.4 * tight
 	local ahead = Vector3.new(middle.X - p.X, 0, middle.Z - p.Z)
 	if ahead.Magnitude > Court.apart then ahead = ahead.Unit * Court.apart end
@@ -161,39 +165,52 @@ RunService:BindToRenderStep("MathTramp", Enum.RenderPriority.Camera.Value + 1, f
 	if not watching or (watching - want).Magnitude > 120 then watching = want end
 	local side, rise = 1 - math.exp(-9 * dt), 1 - math.exp(-14 * dt)
 	watching = Vector3.new(watching.X + (want.X - watching.X) * side, watching.Y + (want.Y - watching.Y) * rise, watching.Z + (want.Z - watching.Z) * side)
-	camera.CameraType = Enum.CameraType.Scriptable
-	camera.CFrame = CFrame.new(watching) * CFrame.Angles(math.rad(-82), 0, 0)
 	-- Close in, the pads fill the screen, and a count beside an answer reads as a power.
 	tally.Visible = tight < 0.4
 	for i = 1, 2 do ways[i].Visible = tight < 0.4 end
 	-- Over the top of the flight, the next tramp gets the cloth: the last has stopped shaking.
-	local v = root.AssemblyLinearVelocity
 	if here ~= 0 and road.id ~= here and v.Y < 0 then road:move(here) end
 	start:draw()
 	road:draw()
-	local left = (v.Y + math.sqrt(math.max(0, v.Y * v.Y + 2 * Round.gravity * (p.Y - Court.top)))) / Round.gravity
-	local x, z = p.X + drift.X * left + drag.x, p.Z + drift.Z * left + drag.z
-	local id = Court.find(x, z)
-	local y = Court.top + 0.9
+	local left = falls(p.Y, v.Y)
+	local x, z = p.X + drift.X * left, p.Z + drift.Z * left
+	-- As far toward the touch as there is time to go.
+	local dx, dz = drag:left(x, z)
+	local some = math.min(1, Drag.most * left / math.max(0.01, math.sqrt(dx * dx + dz * dz)))
+	x, z = x + dx * some, z + dz * some
+	local id = Court.find(x, z, middle.Y)
+	local y = middle.Y + 0.9
 	if id then
 		local under, c = if id == 0 then start elseif id == road.id then road else nil, Court.centre(id)
-		y = Court.top + (if under then under.cloth:height(x - c.X, z - c.Z) else 0) + 0.9
+		y = c.Y + (if under then under.cloth:height(x - c.X, z - c.Z) else 0) + 0.9
 	end
-	local wide = 5 + 2.2 * math.clamp(left, 0, 3)
-	ring.Size, shadow.Size, ring.Color = Vector3.new(0.2, wide, wide), Vector3.new(0.2, wide - 1.2, wide - 1.2), if id then white else miss
-	ring.CFrame = CFrame.new(x, y, z) * CFrame.Angles(0, 0, math.pi / 2)
-	shadow.CFrame = ring.CFrame + Vector3.new(0, 0.1, 0)
+	local spot = Vector3.new(x, y, z)
+	mark(spot, left, id ~= nil)
+	-- The focus goes up with the body and stays for the wave, then drops to where it will land.
+	local flying = v.Y > -16
+	lens:frame(CFrame.new(watching) * CFrame.Angles(math.rad(-82), 0, 0), dt, if flying then "body" else "landing",
+		(watching - (if flying then p else spot)).Magnitude, Moves.hang(v.Y), -(steer.X + dx * 3) / 40)
 end)
 
 -- Coming down: tell the server where, then ride the cloth down and up for as
 -- long as rax's does, and go. The wait for the answer hides at the bottom.
 local pressed, body
 local function launch(root, humanoid, result)
+	-- Dropped: through the cloth, and up again wherever the server says.
+	if result.drop then
+		here, falling, drift = result.at, os.clock(), Vector3.zero
+		if result.kind ~= "finish" then scream(result.line and `{result.line} = {result.n}`) end
+		return Gongs.fall()
+	end
 	humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
 	-- Bound for another tramp, the launch throws it to the middle of that one.
 	local p, to = root.Position, Court.centre(result.at)
-	drift = if result.at == result.from then Vector3.zero else Vector3.new(to.X - p.X, 0, to.Z - p.Z) / Round.flight(result.launch)
-	here = result.at
+	drift = if result.at == result.from then Vector3.zero else Vector3.new(to.X - p.X, 0, to.Z - p.Z) / Round.flight(result.launch, to.Y - Court.level(result.from))
+	-- A court may throw it short, and leave the rest to the steering.
+	if Court.carry then drift *= Court.carry(result.at) end
+	from, here = result.from, result.at
+	-- A tap meant for the last tramp is not meant for this one.
+	if from ~= here then drag:clear() end
 	root.AssemblyLinearVelocity = Vector3.new(drift.X, result.launch, drift.Z)
 	if trail then
 		trail.Color = if player:GetAttribute("rainbow") then ColorSequence.new(rainbow) else ColorSequence.new(Court.colors[(result.streak % 3) + 1])
@@ -204,20 +221,21 @@ local function count(n)
 	local pair = n and Baked.counts[n] or {}
 	for i = 1, 2 do ways[i].Text = Ink(pair[i] or "") end
 end
-local lost = { miss = "Back to the start!", fell = "Back to the start!", finish = "You finished the road!", stray = "This way!" }
 local function tell(result)
 	count(result.count)
-	local way, n = Court.split(result.at)
-	run.Text = if way > 0 then `{Court.names[way]} {n}/{Court.length}` .. (if result.streak > 0 then `   Streak {result.streak}` else "")
+	if result.kind == "miss" or result.kind == "fell" then next_move(player, "oops") end
+	local place = Court.place(result.at)
+	run.Text = if place then place .. (if result.streak > 0 then `   Streak {result.streak}` else "")
 		elseif result.streak > 0 then "Streak " .. result.streak
 		elseif (result.lost or 0) > 0 then "Streak over: " .. result.lost else ""
-	why.Text = if result.why then Ink(result.line .. " = " .. result.n) .. ".  " .. result.why else ""
-	if result.kind ~= "stray" and result.kind ~= "again" then note(result.count or result.streak, result.kind ~= "miss") end
+	-- A bounce with no answer leaves the last lesson up to be read.
+	if result.why then why.Text = Ink(result.line .. " = " .. result.n) .. ".  " .. result.why elseif result.kind ~= "again" then why.Text = "" end
+	if result.kind ~= "stray" and result.kind ~= "again" and result.kind ~= "fell" then note(result.count or result.streak, result.kind ~= "miss") end
 	if result.ask then
 		sum.Text = Ink(result.ask.line)
 		write(result.at, result.ask.answers)
 	elseif result.at == 0 then
-		sum.Text = lost[result.kind] or if (result.count or 0) > 3 then "Pick a pad!" else "Bounce!"
+		sum.Text = Court.lost[result.kind] or if (result.count or 0) > 3 then "Pick a pad!" else "Bounce!"
 		write(0, Court.signs)
 	end
 end
@@ -228,7 +246,7 @@ remote.OnClientEvent:Connect(function(result)
 end)
 
 local function embody(character)
-	body, pressed, falling, here, drift, steer = character, nil, nil, 0, Vector3.zero, Vector3.zero
+	body, pressed, falling, here, from, drift, steer = character, nil, nil, 0, 0, Vector3.zero, Vector3.zero
 	watching = nil
 	drag:clear()
 	sum.Text = "Bounce!"
@@ -264,17 +282,20 @@ RunService.Stepped:Connect(function(_, dt)
 	local x, z = drift.X + steer.X, drift.Z + steer.Z
 	local feet = p.Y - soles(root, humanoid)
 	-- A slow device can carry a fast body clean through between two steps.
-	local crossed = before > Court.top or feet > Court.top - 12
+	local id, pad = Court.find(p.X, p.Z, feet)
+	local level = if id then Court.level(id) else 0
+	local crossed = before > level or feet > level - 12
 	before = feet
-	local id, pad = Court.find(p.X, p.Z)
-	if not pressed and not falling and v.Y < 0 and feet <= Court.top and crossed and id then
+	if not pressed and not falling and v.Y < 0 and id and feet <= level and crossed then
 		-- A fast body is already into the cloth when it is noticed. Carry on from there.
 		local depth = Cloth.depth(-v.Y)
-		local into = math.asin(math.clamp((Court.top - feet) / depth, 0, 1)) / (math.pi / 2)
+		local into = math.asin(math.clamp((level - feet) / depth, 0, 1)) / (math.pi / 2)
 		pressed = { id = id, at = os.clock() - into * Baked.press / 2, depth = depth, sent = os.clock() }
 		remote:FireServer(p.X, p.Z)
+		drag:clear()
 		Gongs.strike(pad, depth / Cloth.dip)
 		glow(depth / Cloth.dip)
+		lens:hit(depth / Cloth.dip)
 		drift = Vector3.zero
 		local c = Court.centre(id)
 		matFor(id).pixels:ring(p.X - c.X, p.Z - c.Z)
@@ -303,7 +324,7 @@ RunService.Stepped:Connect(function(_, dt)
 			end
 			if t > 1 then
 				pressed = nil
-				root.CFrame += Vector3.new(0, Court.top + soles(root, humanoid) - p.Y, 0)
+				root.CFrame += Vector3.new(0, Court.level(id or here) + soles(root, humanoid) - p.Y, 0)
 				root.AssemblyLinearVelocity = Vector3.new(x, 60, z)
 				return
 			end
@@ -312,14 +333,15 @@ RunService.Stepped:Connect(function(_, dt)
 		local c = Court.centre(pressed.id)
 		matFor(pressed.id).cloth:press(p.X - c.X, p.Z - c.Z, depth)
 		root.AssemblyLinearVelocity = Vector3.new(steer.X * 0.5, 0, steer.Z * 0.5)
-		root.CFrame += Vector3.new(0, Court.top + soles(root, humanoid) - depth - p.Y, 0)
+		root.CFrame += Vector3.new(0, c.Y + soles(root, humanoid) - depth - p.Y, 0)
 		return
 	end
-	local dx, dz = drag:take(dt)
+	local left = falls(p.Y, v.Y)
+	local dx, dz = drag:take(dt, p.X + drift.X * left, p.Z + drift.Z * left)
 	x, z = x + dx, z + dz
 	root.AssemblyLinearVelocity = Vector3.new(x, v.Y, z)
 	-- Off the edge: the scream takes the screen, then back to where the server says.
-	if not falling and p.Y < Court.top - 4 then
+	if not falling and v.Y < 0 and p.Y < math.min(Court.level(from), Court.level(here)) - 4 then
 		falling = os.clock()
 		scream()
 		remote:FireServer("fall")
@@ -328,7 +350,7 @@ RunService.Stepped:Connect(function(_, dt)
 	if falling then
 		root.AssemblyLinearVelocity = Vector3.new(x, -25, z)
 		if os.clock() - falling > 1.2 then
-			falling = nil
+			falling, from = nil, here
 			before, drift, steer, watching = -math.huge, Vector3.zero, Vector3.zero, nil
 			drag:clear()
 			root.CFrame, root.AssemblyLinearVelocity = CFrame.new(Court.centre(here) + Vector3.new(0, 12, 0)), Vector3.zero

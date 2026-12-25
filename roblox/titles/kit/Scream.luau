@@ -21,9 +21,10 @@ function Scream.new(gui, Letters)
 	local black = Color3.new()
 	local word = line(UDim2.fromScale(0.94, 0.7), 0.46, Color3.fromRGB(255, 255, 0), black)
 	local small = line(UDim2.fromScale(0.8, 0.05), 0.92, Color3.fromRGB(255, 190, 190), Color3.fromRGB(120, 0, 0))
-	return function()
+	-- `note` is worth reading, so it is written larger: what the answer was.
+	return function(note)
 		local at, last, shaken = os.clock(), nil, 0
-		small.Text, field.Visible = "over the edge!", true
+		small.Size, small.Text, field.Visible = UDim2.fromScale(0.8, if note then 0.1 else 0.05), note or "over the edge!", true
 		local loop
 		loop = RunService.RenderStepped:Connect(function()
 			local t = os.clock() - at

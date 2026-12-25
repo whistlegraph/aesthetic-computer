@@ -16,6 +16,19 @@ function Court.centre(id)
 	local start = Vector3.new(0, Court.top, 0)
 	return if road == 0 then start else start + Court.ways[road] * (n * Court.apart)
 end
+function Court.level(id) return Court.top end
+Court.first = Court.id(1, 1)
+-- → every tramp and its colour, the start first.
+function Court.all()
+	local list = { { 0, Color3.fromRGB(255, 138, 60) } }
+	for road = 1, Court.roads do for n = 1, Court.length do table.insert(list, { Court.id(road, n), Court.colors[road] }) end end
+	return list
+end
+function Court.place(id)
+	local road, n = Court.split(id)
+	return if road > 0 then `{Court.names[road]} {n}/{Court.length}` else nil
+end
+Court.lost = { miss = "Back to the start!", fell = "Back to the start!", finish = "You finished the road!", stray = "This way!" }
 -- The start has a pad for each road, on the side it leaves by. The rest have three answers.
 function Court.pads(id) return if id == 0 then Court.roads else 3 end
 function Court.padRadius(id) return if id == 0 then 7.5 else 9 end

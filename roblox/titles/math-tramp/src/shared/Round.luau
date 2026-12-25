@@ -17,7 +17,8 @@ function Round.new(kit, random)
 	}, Round)
 end
 function Round.speed(streak) return math.min(Round.most, Round.first + Round.step * streak) end
-function Round.flight(speed) return 2 * speed / Round.gravity end
+-- Up at `speed` and down again onto something `rise` higher.
+function Round.flight(speed, rise) return (speed + math.sqrt(math.max(0, speed * speed - 2 * Round.gravity * (rise or 0)))) / Round.gravity end
 function Round:at() return self.road * 1000 + self.n end
 
 function Round:ask()

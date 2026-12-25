@@ -67,7 +67,7 @@ for n = 1, 150 do for _ = 1, 20 do
 	check(a[right] == n and #a == 3 and a[1] ~= a[2] and a[2] ~= a[3] and a[1] ~= a[3] and math.min(a[1], a[2], a[3]) > 0, "answers for " .. n)
 end end
 for n = 2, 200 do check(#Baked.counts[n] == 2, "two ways to make " .. n) end
-local Cloth = require("../src/shared/Cloth")
+local Cloth = require("../../kit/tramp/Cloth")
 local cloth = Cloth.new(27)
 check(cloth.still and cloth:height(3, 4) == 0, "flat to begin with")
 for i = 1, 9 do cloth:press(13, 0, 6 * i / 9); cloth:step(1 / 60) end
@@ -77,10 +77,24 @@ while not cloth.still and ticks < 1200 do cloth:step(1 / 60); high = math.max(hi
 check(high > 0.3 and high < 6, "it springs past flat: " .. high)
 check(cloth.still and ticks > 60 and ticks < 600, "and rings down in a few seconds: " .. ticks)
 
-local Peek = require("../src/shared/Peek")
+local Peek = require("../../kit/tramp/Peek")
 local before = Peek.over(0)
 check(before == Peek.close and Peek.over(1000) == Peek.wide, "close for the hit, wide for the choice")
 for h = 1, 60 do local back = Peek.over(h); check(back >= before and back - before < 1.1, "the zoom is smooth"); before = back end
+
+-- The hello at the top.
+local Moves = require("../../kit/Moves")
+check(Moves.hang(0) == 1 and Moves.hang(Moves.speed) == 0 and Moves.hang(-Moves.speed) == 0, "only at the top")
+for pool, names in Moves.pools do
+	for n = 1, 20 do check(Moves.pick(pool, n) ~= Moves.pick(pool, n + 1), "never the same twice running") end
+	for _, name in names do check(Moves.all[name], name) end
+end
+local Lens = require("../../kit/Lens")
+for _, dt in { 1 / 60, 1 / 15 } do
+	local at, rate, past = 0.2, 0, 0
+	for _ = 1, math.ceil(1.2 / dt) do at, rate = Lens.spring(at, rate, 0.6, 11, 0.5, dt); past = math.max(past, at) end
+	check(math.abs(at - 0.6) < 0.005 and past > 0.62 and past < 0.7, "focus runs past, and settles")
+end
 
 local Tones = require("../../kit/Tones")
 local major = { [9] = true, [11] = true, [1] = true, [2] = true, [4] = true, [6] = true, [8] = true }
@@ -107,13 +121,19 @@ end
 check(Letters.lay("🛟") == nil, "no drawing, no letters")
 for _, q in Baked.questions or {} do check(Letters.lay(Ink(q.line or q[1])), "every sum can be drawn") end
 for road = 1, 4 do for n = 1, 30 do for _ = 1, 10 do check(Letters.lay(Ink((Sums.make(road, n, random)))), "every road's sums can be drawn") end end end
--- A finger moves the landing from its first pixel, all of the way it asked, and never past it.
+-- The landing goes all the way to a touch, quickly, and never past it.
 local Drag = require("../../kit/Drag")
-check(Drag.gain(0) >= 1, "no dead zone")
-for i = 1, 40 do check(Drag.gain(i / 10) >= Drag.gain((i - 1) / 10), "a quicker finger reaches further") end
-for _, dt in { 1 / 60, 1 / 20, 1 / 5 } do for _, far in { 0.01, 3, 20, Drag.reach } do
+for _, dt in { 1 / 60, 1 / 20, 1 / 5 } do for _, far in { 0.01, 3, 20, 44 } do
 	local left, t = far, 0
-	while t < 1.5 do left -= Drag.speed(left, dt) * dt; t += dt; check(left >= -1e-9, "never overshoots") end
+	while t < 1.2 do left -= Drag.speed(left, dt) * dt; t += dt; check(left >= -1e-9, "never overshoots") end
 	check(left < 0.05, "gets there: " .. far)
 end end
+local lag = 1
+for _ = 1, 10 do lag *= 1 - Drag.back(0.02) end
+check(Drag.back(0) == 0 and lag < 0.07, "a fifth of the screen puts it back under the finger, in however many steps")
+local x, z = Drag.edge(3, 4, 27, 9)
+check(x == 3 and z == 4, "inside stays put")
+x, z = Drag.edge(30, 0, 27, 9)
+check(x == 25 and z == 0, "just past the rim is the rim")
+check(Drag.edge(40, 0, 27, 9) == 40, "well past it is a miss")
 print("ok " .. checks .. " checks")
