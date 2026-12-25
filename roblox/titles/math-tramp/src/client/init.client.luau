@@ -47,8 +47,11 @@ fit()
 local faces = {}
 for pad = 1, 3 do
 	local board = Instance.new("BillboardGui")
-	board.Adornee, board.AlwaysOnTop = court:WaitForChild("Pad" .. pad), true
-	board.Size, board.StudsOffsetWorldSpace, board.MaxDistance = UDim2.new(10, 24, 6, 18), Vector3.new(0, 3, 0), 2000
+	local disk = court:WaitForChild("Pad" .. pad)
+	board.Adornee, board.AlwaysOnTop = disk, true
+	-- The disk is a cylinder on its side, and the offset turns with it: ask for up.
+	local up = disk.CFrame:VectorToObjectSpace(Vector3.yAxis * 3)
+	board.Size, board.StudsOffsetWorldSpace, board.MaxDistance = UDim2.new(10, 24, 6, 18), up, 2000
 	board.Name, board.ResetOnSpawn, board.Parent = "Face" .. pad, false, player.PlayerGui
 	faces[pad] = label(board, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0), white)
 end
@@ -142,7 +145,9 @@ RunService:BindToRenderStep("MathTramp", Enum.RenderPriority.Camera.Value + 1, f
 	if not root then return end
 	local p, middle = root.Position, Court.centre(seat)
 	-- It drifts after the body sideways, and is all but tied to it up and down.
-	local want = Vector3.new((p.X + middle.X) / 2, p.Y + 36, (p.Z + middle.Z) / 2 + 6)
+	local back, tight = Peek.over(p.Y - Court.top)
+	local mine = 0.5 + 0.4 * tight
+	local want = Vector3.new(middle.X + (p.X - middle.X) * mine, p.Y + back, middle.Z + (p.Z - middle.Z) * mine + back / 6)
 	if not watching or (watching - want).Magnitude > 120 then watching = want end
 	local side, rise = 1 - math.exp(-5 * dt), 1 - math.exp(-14 * dt)
 	watching = Vector3.new(watching.X + (want.X - watching.X) * side, watching.Y + (want.Y - watching.Y) * rise, watching.Z + (want.Z - watching.Z) * side)
@@ -161,6 +166,9 @@ RunService:BindToRenderStep("MathTramp", Enum.RenderPriority.Camera.Value + 1, f
 		camera.CFrame = above
 	end
 	for pad = 1, 3 do faces[pad].Visible = near < 0.35 end
+	-- Close in, the pads fill the screen, and a count beside an answer reads as a power.
+	tally.Visible = tight < 0.4
+	for i = 1, 2 do ways[i].Visible = tight < 0.4 end
 	mat:draw()
 	local under = Court.at(seat, p.X, p.Z)
 	local y = if under then Court.top + cloth:height(p.X - middle.X, p.Z - middle.Z) + 0.9 else -500

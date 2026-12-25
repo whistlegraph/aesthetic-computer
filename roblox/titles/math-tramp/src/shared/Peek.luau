@@ -12,4 +12,12 @@ function Peek.weight(rise, launch)
 	local w = math.clamp((1 - math.abs(rise) / Peek.gravity / window) * 1.35, 0, 1)
 	return w * w * (3 - 2 * w)
 end
+-- Overhead, the camera keeps back while there is a choice to make and closes on
+-- the body for the hit. → how far above it, and 0…1 for how tightly it follows.
+Peek.wide, Peek.close, Peek.deciding = 42, 17, 48
+function Peek.over(height)
+	local s = math.clamp(height / Peek.deciding, 0, 1)
+	s = s * s * (3 - 2 * s)
+	return Peek.close + (Peek.wide - Peek.close) * s, 1 - s
+end
 return Peek

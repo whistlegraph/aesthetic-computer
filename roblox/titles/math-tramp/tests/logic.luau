@@ -94,5 +94,8 @@ for streak = 1, 60 do
 	local last = 1
 	for v = 0, up do local w = Peek.weight(-v, up); check(w <= last and last - w < 0.12, "no jump in the camera"); last = w end
 end
+local before = Peek.over(0)
+check(before == Peek.close and Peek.over(1000) == Peek.wide, "close for the hit, wide for the choice")
+for h = 1, 60 do local back = Peek.over(h); check(back >= before and back - before < 1, "the zoom is smooth"); before = back end
 check(Peek.weight(0, 0) == 0, "nothing before the first launch")
 print("ok " .. checks .. " checks")
