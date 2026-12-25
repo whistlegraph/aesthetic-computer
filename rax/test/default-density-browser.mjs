@@ -32,7 +32,7 @@ try {
     ['iPad', 'Mozilla/5.0 (Macintosh; Intel Mac OS X)', true, 2, 2],
     ['iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)', true, 3, 2],
     ['iPad app', 'Aesthetic', true, 2, 2],
-    ['Mac app', 'AestheticMac', false, 2, 2],
+    ['Mac app', 'AestheticMac', false, 2, 1.5],
     ['Windows Electron', undefined, false, 1, 2, 'win32'],
     ['Linux Electron', undefined, false, 1, 2, 'linux'],
   ]) {

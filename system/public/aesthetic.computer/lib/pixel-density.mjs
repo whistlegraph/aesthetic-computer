@@ -1,8 +1,11 @@
 import { iphonePixelSize } from "./iphone-display.mjs";
 
-// Both sites and the app shells start at the phone's pixel size.
-export function defaultPixelDensity() {
-  return iphonePixelSize;
+// Both sites and the app shells start at the phone's pixel size. The Mac app
+// starts finer: three of a Retina screen's own pixels. (On a 1x screen that
+// is drawn at 2, the nearest whole size: projectPixelFrame.)
+export const macAppPixelSize = 1.5;
+export function defaultPixelDensity(userAgent = globalThis.navigator?.userAgent || "") {
+  return /\bAestheticMac\b/.test(userAgent) ? macAppPixelSize : iphonePixelSize;
 }
 
 // Browser zoom belongs to this tab. Only a dedicated display keeps it across visits.
