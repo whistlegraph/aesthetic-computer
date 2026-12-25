@@ -69,6 +69,9 @@ export class FrameQuality {
   brief = 0;
   skipped = 0;
   long = 0;
+  pace = 17; // the time between frames, eased: a marker goes out every six of them
+  runAt = 0;
+  stuckAt = 0;
 
   clear() { this.brief = this.skipped = this.long = this.elapsed = this.frames = this.missed = this.busy = this.heavy = this.backlog = this.reports = this.late = 0; }
   // The picture one step smaller. A step finer that did not last half a
@@ -89,6 +92,7 @@ export class FrameQuality {
       this.recovery = this.severe = this.stuck = this.run = this.rise = 0;
       return;
     }
+    this.pace += (Math.min(gap, 17) - this.pace) * .05;
     this.elapsed += gap;
     this.frames++;
     if (gap < 11) this.brief++;
@@ -102,7 +106,12 @@ export class FrameQuality {
     // outstanding means an entire sample period has passed without a
     // completion. Timely callbacks during that backlog aren't headroom
     // for more detail. Only count the backlog as work on missed frames.
-    if (pending >= 2) { this.recovery = this.rise = 0; this.backlog++; }
+    // (Two markers are a fifth of a second at 60 and a tenth at 120, where
+    // any hiccup leaves two out: every one began the wait for a finer
+    // picture again, and an iPhone that kept up stayed at 60% for good. So
+    // all of these are counted in time: more markers on a faster screen.)
+    const queued = pending >= Math.max(2, Math.round(2 * 16.7 / this.pace));
+    if (queued) { this.recovery = this.rise = 0; this.backlog++; }
     if (gpuMs > 0) {
       // The card's report is heard on the main thread, so a main thread
       // that runs long hears it late: a report counts against the card
@@ -124,15 +133,18 @@ export class FrameQuality {
       // is the queue growing (70, 88, 91 ms, a tenth of a second apart).
       // One alone is a hitch of our own.
       this.run = late ? this.run + 1 : 0;
+      if (this.run === 1) this.runAt = now;
       this.stuck = !draining && gpuMs >= Math.max(CARD_STUCK, gap * 4) ? this.stuck + 1 : 0;
-      if ((this.stuck >= 2 || this.run >= 3) && this.picture < PICTURE_MOST - 1) {
+      if (this.stuck === 1) this.stuckAt = now;
+      const quickly = this.pace < 13; // (reports come closer together than a tenth of a second)
+      if (((this.stuck >= 2 && (!quickly || now - this.stuckAt >= 90)) || (this.run >= 3 && (!quickly || now - this.runAt >= 180))) && this.picture < PICTURE_MOST - 1) {
         this.stuck = this.run = this.rise = 0;
         this.fall(now);
         this.clear();
         return;
       }
     }
-    if (workMs >= 9 || gpuMs >= 13 || (pending >= 2 && gap > 19)) this.busy++;
+    if (workMs >= 9 || gpuMs >= 13 || (queued && gap > 19)) this.busy++;
     if (this.elapsed < 1100) return;
     // Only halve the world resolution after two busy windows below 25 fps
     // at the old floor. A stable 30 Hz display keeps its existing detail.

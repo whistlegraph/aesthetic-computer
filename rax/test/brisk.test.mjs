@@ -39,3 +39,32 @@ test('any other screen is judged as before', () => {
   assert.equal(q.level, 0);
 });
 test('the page is served the module', () => assert.ok(JSON.stringify([...browserModules]).includes('brisk')));
+
+// A card at 120 Hz: a marker every six frames, heard when it is done. `cost`: its milliseconds a frame at each picture step.
+function card(q, seconds, cost, hiccup = null, hz = 120) {
+  const gap = 1000 / hz, out = []; let done = 0, tick = 0, from = q.last ?? 0, held = 0, next = from + (hiccup?.every || Infinity);
+  for (let t = from + gap; t < from + seconds * 1000; t += gap) {
+    if (t > next) { held = t + hiccup.ms; next += hiccup.every; }
+    let max = 0;
+    if (t >= held) while (out.length && out[0][1] <= t) max = Math.max(max, t - out.shift()[0]);
+    q.sample(t, true, 5, max, out.length);
+    done = Math.max(done, t) + cost(q.picture);
+    if (tick++ % 6 === 0) out.push([t, done + 4]);
+  }
+}
+test('a 120 Hz card that keeps up has its whole picture back, small hiccups or not', () => {
+  for (const hiccup of [null, { every: 5000, ms: 60 }, { every: 5000, ms: 90 }, { every: 3000, ms: 80 }]) {
+    const q = new FrameQuality(); q.quick = true; q.picture = 4;
+    card(q, 60, () => 6, hiccup);
+    assert.equal(q.picture, 0, JSON.stringify(hiccup));
+  }
+});
+test('a 120 Hz card that cannot carry the whole picture still gives it up, soon, and settles where it can', () => {
+  const q = new FrameQuality(); q.quick = true;
+  card(q, 1, () => 6); // (its pace is known)
+  const cost = (picture) => [11, 10, 7.5, 6, 5][Math.min(4, picture)];
+  card(q, 4, cost);
+  assert.ok(q.picture >= 2, `picture ${q.picture} after four seconds`);
+  card(q, 20, cost);
+  assert.ok(q.picture >= 1 && q.picture <= 3, `picture ${q.picture}`);
+});
