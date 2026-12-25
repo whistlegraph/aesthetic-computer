@@ -1,5 +1,5 @@
 {
-  "name": "Butterfly Trampoline Obby",
+  "name": "Butterfly Song Obby",
   "tree": {
     "$className": "DataModel",
     "Workspace": {"$properties": {"Gravity": 90, "FallenPartsDestroyHeight": -120, "StreamingEnabled": false}},

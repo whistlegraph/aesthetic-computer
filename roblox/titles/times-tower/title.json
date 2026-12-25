@@ -1,8 +1,8 @@
 {
   "slug": "times-tower",
-  "name": "Times Tower ✖️ Multiplication",
-  "description": "Bounce up the tower one times table at a time! Every trampoline is a multiplication question. Land on the right answer and fly up to the next one. Land on a wrong one and you drop to the bottom of that floor.\n\n✖️ 12 floors, one for each times table: ×1 all the way up to ×12\n🤸 72 trampolines to climb\n📱 On a phone, drag anywhere to steer\n🏆 Keep your streak and climb the leaderboard\n👯 Play with friends\n\nA multiplication game for learning your times tables. Miss one and the game shows you the answer and why.\n\nMade by whistlegraph.",
-  "keywords": ["times tower", "multiplication", "times tables", "multiplication game"],
+  "name": "Times Tower ✖️ Multiplication Obby",
+  "description": "A multiplication obby on trampolines! Bounce up the tower one times table at a time. Every trampoline is a question, read out loud. Land on the right answer and fly up to the next one. Land on a wrong one and you drop to the bottom of that floor.\n\n✖️ 12 floors, one for each times table: ×1 all the way up to ×12\n🤸 72 trampolines to climb\n📱 On a phone, drag anywhere to steer\n🏆 Keep your streak and climb the leaderboard\n👯 Play with friends\n\nA multiplication game for learning your times tables. Miss one and the game shows you the answer and why.\n\nMade by whistlegraph.",
+  "keywords": ["times tower", "multiplication", "times tables", "multiplication obby"],
   "rax": { "activity": "bowl trampoline", "address": "https://rax.ac/~trampbowl", "modules": ["trampoline.mjs", "trampoline-combo.mjs"] },
   "serverSize": 12,
   "target": { "universeId": 10794390269, "placeId": 139514635112858, "shareLink": null },

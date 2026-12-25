@@ -1,8 +1,8 @@
 {
   "slug": "imab-tramp",
-  "name": "Butterfly Trampoline Obby 🦋",
-  "description": "Bounce up the spiral and draw a butterfly in the sky! Every trampoline sings one piece of the song and draws one line of the butterfly. Reach the top and it opens its wings.\n\n🦋 20 trampolines, 20 lines, one butterfly\n🎵 Bounce to play the tune\n🤸 Easy at the start, trickier near the top\n📱 On a phone, drag anywhere to steer\n🪂 Fall off and you only drop back a little\n👯 Play with friends\n\nA gentle trampoline obby with a song in it.\n\nMade by whistlegraph.",
-  "keywords": ["butterfly", "trampoline", "obby", "trampoline obby"],
+  "name": "Butterfly Song Obby 🦋",
+  "description": "A song obby on trampolines! Bounce up the spiral and draw a butterfly in the sky! Every trampoline sings one piece of the song and draws one line of the butterfly. Reach the top and it opens its wings.\n\n🦋 20 trampolines, 20 lines, one butterfly\n🎵 Bounce to play the tune\n🤸 Easy at the start, trickier near the top\n📱 On a phone, drag anywhere to steer\n🪂 Fall off and you only drop back a little\n👯 Play with friends\n\nA gentle trampoline obby with a song in it.\n\nMade by whistlegraph.",
+  "keywords": ["butterfly", "song obby", "trampoline obby", "obby"],
   "rax": { "activity": "imab obby", "address": "https://rax.ac", "modules": ["obby.mjs", "obby-stones.mjs", "stone-glyphs.mjs"] },
   "serverSize": 12,
   "target": { "universeId": 10794390754, "placeId": 105238290663362, "shareLink": null },
