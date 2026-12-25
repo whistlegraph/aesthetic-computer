@@ -341,13 +341,13 @@ function guitar(t, root, dur, o = {}) {
   }
 }
 // ── grand piano: the AC grand (Salamander V3, fedac/native/samples/piano: an anchor every
-// three semitones, 48 k stereo s16, 3 s), nearest anchor repitched by playback rate ──
+// three semitones, 48 k mono f32, 3 s), nearest anchor repitched by playback rate ──
 const PIANO = new Map();
 function piano(t, midi, dur, vel = 0.6, pan = 0) {
   const anchor = Math.min(96, Math.max(21, 21 + 3 * Math.round((midi - 21) / 3)));
   if (!PIANO.has(anchor)) {
     const f = join(HERE, "..", "..", "..", "fedac", "native", "samples", "piano", `${anchor}.raw`);
-    PIANO.set(anchor, existsSync(f) ? readFileSync(f) : null);
+    PIANO.set(anchor, existsSync(f) ? readFileSync(f) : null); // mono float32: read as s16 pairs, every note was white noise
   }
   const b = PIANO.get(anchor); if (!b) return;
   const frames = b.length / 4, rate = 2 ** ((midi - anchor) / 12) * 48000 / SR, i0 = Math.round(t * SR);
@@ -356,7 +356,7 @@ function piano(t, midi, dur, vel = 0.6, pan = 0) {
     const src = k * rate, j = Math.floor(src), fr = src - j, sT = k / SR;
     if (j + 1 >= frames || i0 + k >= LEN) break;
     const env = (sT < dur ? 1 : Math.exp(-(sT - dur) / 0.18)) * Math.min(1, (frames - j) / 4800); if (sT > dur && env < 1e-3) break;
-    const sl = (b.readInt16LE(j * 4) * (1 - fr) + b.readInt16LE(j * 4 + 4) * fr) / 32768, sr = (b.readInt16LE(j * 4 + 2) * (1 - fr) + b.readInt16LE(j * 4 + 6) * fr) / 32768;
+    const sl = 1.6 * (b.readFloatLE(j * 4) * (1 - fr) + b.readFloatLE(j * 4 + 4) * fr), sr = sl;
     const i = i0 + k; if (i < 0) continue;
     B.piano.L[i] += sl * g * env * l; B.piano.R[i] += sr * g * env * r;
     B.verb.L[i] += sl * g * env * 0.3; B.verb.R[i] += sr * g * env * 0.3;
@@ -662,6 +662,17 @@ if (existsSync(LYR)) {
     B.verb.L[i] += v[2 * i] * LYRIC_SEND; B.verb.R[i] += v[2 * i + 1] * LYRIC_SEND;
   }
 }
+// meta "lyricDelay": {s16, gain, fb}: the words' echo, bouncing left and right in time with the song, thinned at
+// both ends so it stays behind them; it goes out on the space stem, which the master tucks under the words
+B.echo = bus();
+if (META.lyricDelay) {
+  const { s16, gain, fb } = META.lyricDelay, d = Math.round(s16 * S16 * SR), a = 1 - Math.exp(-2 * Math.PI * 350 / SR), b = 1 - Math.exp(-2 * Math.PI * 3200 / SR);
+  let lo = 0, top = 0;
+  for (let i = d; i < LEN; i++) {
+    const x = 0.5 * (B.lyric.L[i - d] + B.lyric.R[i - d]); lo += a * (x - lo); top += b * (x - lo - top);
+    B.echo.L[i] = top * gain + B.echo.R[i - d] * fb; B.echo.R[i] = B.echo.L[i - d] * 0.9;
+  }
+}
 // the choir stem (stretched vowels + vowel arpeggios), when voice.py wrote it apart: bin/master.mjs moves it around the head
 B.choir = bus();
 const CHO = VOX.replace(/\.wav$/, "-choir.wav");
@@ -695,7 +706,7 @@ for (let i = 0; i < LEN; i++) {
     S.vox[ch][i] = B.vox[ch][i] * (0.8 + 0.2 * d);
     S.choir[ch][i] = B.choir[ch][i] * (0.8 + 0.2 * d);
     S.lyric[ch][i] = B.lyric[ch][i];
-    S.space[ch][i] = wet[ch][i] * ROOM.wet * dp + (plate ? plate[ch][i] * ROOM.plate * d ** 3 : 0);
+    S.space[ch][i] = wet[ch][i] * ROOM.wet * dp + (plate ? plate[ch][i] * ROOM.plate * d ** 3 : 0) + B.echo[ch][i];
   }
 }
 const L = new Float32Array(LEN), R = new Float32Array(LEN);

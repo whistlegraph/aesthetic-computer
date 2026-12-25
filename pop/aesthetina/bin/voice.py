@@ -131,6 +131,7 @@ def sing(name, midi, hold, slide_from=None, toot=True, halo=0.2, vib=0.12, rel=0
 # span fills the note's slot. One continuous WORLD synthesis per line, f0 replaced by
 # the notes (monotone 40 ms glides), octave halo on voiced frames only.
 _phr = {}
+VOX = META.get("vox", {})  # {breath, consonants, glide}: how far the voice is from the recording
 PFS = 44100  # phrases are analysed and sung at full rate: the consonants and the air stay
 
 
@@ -209,13 +210,17 @@ def sing_phrase(voice, slug, starts, midis, end_hold, halo=0.0, vib=0.1, nat=0.5
             else: d[vo] = r
             edges = np.r_[0, np.cumsum(d)]  # sums to T: the span lands exactly on its slot
             seg = list(np.interp(np.arange(T) + 0.5, edges, np.r_[fr, fr[-1] + 1] - 0.0).clip(a, max(a, b - 1)))
-        m = midis[i] + rng.normal(0, 0.03)  # nobody lands dead centre
+        run = midis[i] if isinstance(midis[i], tuple) else ((0.0, midis[i]),)  # a run: ((seconds in, note), …) on one syllable
+        off = rng.normal(0, 0.03)  # nobody lands dead centre
+        m = run[0][1] + off; t0 = 0.0; rk = 0
         vf = [f for f in frames if v[f]]
         ctr = float(np.median(A["st"][vf])) if vf else 0.0
-        glide = 0.085 + 0.016 * abs(m - prev_m)  # legato: each note is slid into, a wider leap takes longer
+        gl = VOX.get("glide", 0.085); glide = gl + 0.016 * abs(m - prev_m)  # legato: each note is slid into, a wider leap takes longer
         for q, src in enumerate(seg):
             tq = q * FP / 1000
-            x = min(1, tq / glide); mm = prev_m + (m - prev_m) * (x * x * (3 - 2 * x))  # eased at both ends
+            if rk + 1 < len(run) and tq >= run[rk + 1][0]:
+                rk += 1; prev_m, m, t0 = m, run[rk][1] + off, run[rk][0]; glide = 0.045 + 0.006 * abs(m - prev_m)
+            x = min(1, (tq - t0) / glide); mm = prev_m + (m - prev_m) * (x * x * (3 - 2 * x))  # eased at both ends
             mm += nat * float(np.clip(A["st"][min(int(src), n - 1)] - ctr, -2.5, 2.5))
             mm += vib * min(1, max(0, (tq - 0.28) / 0.25)) * np.sin(2 * np.pi * 5.2 * tq)
             pos.append(src); f0.append(440 * 2 ** ((mm - 69) / 12) if v[min(int(src), n - 1)] else 0.0)
@@ -228,7 +233,9 @@ def sing_phrase(voice, slug, starts, midis, end_hold, halo=0.0, vib=0.1, nat=0.5
     # roughness goes, the vowels' own motion stays; consonant frames are left as they are
     f0 = np.array(f0); ls = np.log(sp + 1e-16); sm = ls.copy(); sm[1:-1] = (ls[:-2] + ls[1:-1] + ls[2:]) / 3
     sp = np.exp(np.where((f0 > 0)[:, None], sm, ls))
-    sp = np.ascontiguousarray(np.maximum(sp, 1e-12)); ap = np.ascontiguousarray(np.clip(ap, 0, 1))
+    sp = np.ascontiguousarray(np.maximum(sp, 1e-12)); ap = np.clip(ap, 0, 1)
+    # meta "vox".breath: how much of the source's breath noise the sung (voiced) frames keep
+    ap = np.ascontiguousarray(np.where((f0 > 0)[:, None], np.maximum(ap * VOX.get("breath", 1.0), 1e-4), ap))
     y = pw.synthesize(f0, sp, ap, PFS, FP)
     if halo:
         sph = np.where((f0 > 0)[:, None], sp, sp * 1e-4)
@@ -245,7 +252,7 @@ def sing_phrase(voice, slug, starts, midis, end_hold, halo=0.0, vib=0.1, nat=0.5
                 L = min(L, len(y) - o0, len(xr) - s0)
                 if L > 2 * hop:
                     w = np.ones(L); w[:hop] = np.linspace(0, 1, hop); w[-hop:] = np.linspace(1, 0, hop)
-                    y[o0:o0 + L] = y[o0:o0 + L] * (1 - w) + 0.8 * xr[s0:s0 + L] * w  # a little under: crisp, not spitting
+                    y[o0:o0 + L] = y[o0:o0 + L] * (1 - w) + VOX.get("consonants", 0.8) * xr[s0:s0 + L] * w  # a little under: crisp, not spitting
             q = e + 1
         else: q += 1
     tail = int(0.08 * PFS); y[-tail:] *= np.linspace(1, 0, tail)
@@ -308,7 +315,7 @@ def main():
     for k, (starts, voice, slug, midis, end_hold, g, b, pan, reveal) in enumerate(phrases):
         rel = [t - starts[0] for t in starts]
         key = ("phrase", voice, slug, tuple(np.round(rel, 4)), tuple(midis), round(end_hold, 3))
-        if key not in cache: cache[key] = sing_phrase(voice, slug, rel, midis, end_hold, seed=k)
+        if key not in cache: cache[key] = sing_phrase(voice, slug, rel, midis, end_hold, seed=k, nat=META.get("nat", 0.55))
         pick, y = cache[key]
         if reveal and reveal < len(rel):  # stop before the next word's onset
             cut = int((pick + rel[reveal] - 0.07) * PFS); fade = int(0.05 * PFS)
@@ -329,8 +336,8 @@ def main():
             y = y + (10 ** (ang.get("air", 4) / 20) - 1) * sosfilt(f("highpass", 6000, 1), y)
             dry = np.zeros((len(y), 2)); dry += y[:, None] * lr
             if ang.get("halo"):
-                hkey = ("phrase", voice, slug, tuple(np.round(rel, 4)), tuple(m + 12 for m in midis), round(end_hold, 3))
-                if hkey not in cache: cache[hkey] = sing_phrase(voice, slug, rel, [m + 12 for m in midis], end_hold, seed=k)
+                hkey = ("phrase", voice, slug, tuple(np.round(rel, 4)), tuple(tuple((q, n + 12) for q, n in m) if isinstance(m, tuple) else m + 12 for m in midis), round(end_hold, 3))
+                if hkey not in cache: cache[hkey] = sing_phrase(voice, slug, rel, [tuple((q, n + 12) for q, n in m) if isinstance(m, tuple) else m + 12 for m in midis], end_hold, seed=k, nat=META.get("nat", 0.55))
                 hp, hy = cache[hkey]; off = int(round((pick - hp) * PFS)); hy = sosfilt(f("highpass", 400), hy)
                 a, b2 = max(0, off), max(0, -off); m2 = min(len(y) - a, len(hy) - b2)
                 if m2 > 0: dry[a: a + m2] += ang["halo"] * hy[b2: b2 + m2, None] * lr[::-1]

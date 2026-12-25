@@ -74,6 +74,9 @@ const PLACE = {
 };
 for (const k of Object.keys(PLACE)) if (!existsSync(join(STEMS, `${k}.wav`))) delete PLACE[k]; // older renders have no choir stem
 
+// meta "stemGain": {stem: dB} — an arrangement's own balance, on top of the places above
+for (const [k, db] of Object.entries(META.stemGain ?? {})) if (PLACE[k]) PLACE[k].gain = (PLACE[k].gain ?? 0) + db;
+
 function readWav(file) {
   const b = readFileSync(file), n = (b.length - 44) / 8;
   const L = new Float32Array(n), R = new Float32Array(n);

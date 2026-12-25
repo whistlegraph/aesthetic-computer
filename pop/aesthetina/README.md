@@ -47,6 +47,7 @@ node pop/aesthetina/bin/master.mjs --arr=radio                 # → out/aesthet
 | arrangement | what it is |
 |---|---|
 | `reveal` | **the long cut**: 96 bars, 3:00; piano and synth opening, layers enter one at a time, a different sung line every two bars in a mood arc, guitar and rock kit, spatial impacts |
+| `passthachubby` | **the song cut**, titled passthachubby: 65 bars, 2:05; a tune for every line in A major, the title line as the chorus, sung runs and harmonies |
 | `radio` | the two-minute cut: 64 bars, 2:03, bedroom room; typo intro, typed tunes, sung lyrics |
 | `country` | the 80-bar square-dance version it grew from |
 | `phasing` · `palindrome` · `callresponse` · `generative` | composition studies |
