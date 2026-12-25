@@ -385,7 +385,7 @@ let confirmed = false, earlyTimer = 0;
 // 🌍 Under any other piece the world loads too, off stage and still (`offstage`), and is kept: the prompt, or a
 // landing, finds it already there (2026-12-20, @jeffrey: "lets try and always load rax from now on").
 export function raxSheetEarly({ under = false } = {}) {
-  if (overGame || window.frameElement?.dataset?.raxWindow || frame) return;
+  if (overGame || window.frameElement?.dataset?.raxWindow || window.acPREVIEW_OR_ICON || frame) return;
   if (under) away = true;
   ensure();
   if (!under) earlyTimer = setTimeout(() => { if (!confirmed && state === "parked") abandon(); }, 8000);
@@ -893,6 +893,8 @@ export function raxSheet({ action, value } = {}) {
     return;
   }
   if (window.frameElement?.dataset?.raxWindow) return;
+  // 🖼️ A preview or an icon is nobody: its world would stand in rax as a person (2026-12-25, a render worker's three tabs were "+ 3 others").
+  if (action === "warm" && window.acPREVIEW_OR_ICON) return;
   if (action === "warm") warm();
   else if (action === "show") show(value);
   else if (action === "hide") hide();
