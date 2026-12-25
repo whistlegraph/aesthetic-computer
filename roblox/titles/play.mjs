@@ -62,6 +62,7 @@ export async function play({ place, script, host, phone, to, live }) {
     for (const [i, part] of parts.entries()) {
       if (part.trim()) console.log((await run('Client', part)).text);
       if (i === parts.length - 1) break;
+      // The picture leaves out every AlwaysOnTop label, so the pads look bare in it; players see them.
       const { images } = await s.call('screen_capture', { ...on, datamodel_type: 'Client', capture_id: `ScreenCapture_${i + 1}` });
       const file = join(to, `shot-${i + 1}.${images[0]?.mimeType === 'image/png' ? 'png' : 'jpg'}`);
       if (images[0]) { writeFileSync(file, Buffer.from(images[0].data, 'base64')); console.log(file); }

@@ -1,0 +1,30 @@
+{
+  "sound": {
+    "number": "E3", "sign": "F#3", "call": "A3", "codec": "vorbis",
+    "avox": { "inflect": 0.2, "halo": -20, "lufs": -16 }
+  },
+  "most": 168,
+  "heard": [1, 2, 3, 4, 5, 7, 8, 18, 23, 34, 37, 38, 39, 48, 49, 57, 58, 71, 75],
+  "ask": {
+    "plus": { "say": "plus", "text": "plus." },
+    "minus": { "say": "minus", "text": "minus." },
+    "times": { "say": "times", "text": "times." },
+    "divided-by": { "say": "divided by", "text": "divided by." },
+    "squared": { "say": "squared", "text": "squared." },
+    "cubed": { "say": "cubed", "text": "cubed." },
+    "square-root-of": { "say": "square root of", "text": "square root of." },
+    "cube-root-of": { "say": "cube root of", "text": "cube root of." },
+    "to-the-power-of": { "say": "to the power of", "text": "to the power of." },
+    "factorial": { "say": "factorial", "text": "factorial." },
+    "add-one-through": { "say": "add one through", "text": "add one through." },
+    "equals": { "say": "equals", "text": "equals." },
+    "or": { "say": "or", "text": "or." },
+    "hundred": { "say": "hundred", "text": "hundred." },
+    "thousand": { "say": "thousand", "text": "thousand." },
+    "bounce": { "call": true, "say": "bounce", "text": "Bounce!" },
+    "pick-a-pad": { "call": true, "say": "pick a pad", "text": "Pick a pad!" },
+    "nice": { "call": true, "say": "nice", "text": "Nice!" },
+    "oops": { "call": true, "say": "oops", "text": "Oops!" },
+    "new-floor": { "call": true, "say": "new floor", "text": "New floor!" }
+  }
+}

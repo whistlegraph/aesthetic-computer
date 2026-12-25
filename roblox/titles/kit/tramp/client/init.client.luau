@@ -70,6 +70,7 @@ end
 write(0, Court.signs)
 
 local Gongs = require(Shared:WaitForChild("Gongs"))
+local Talk = require(Shared:WaitForChild("Talk"))
 local glow = require(Shared:WaitForChild("Sky")).new(0.62)
 local function note(streak, good) Gongs.sing(if good then Baked.notes[math.clamp(streak, 1, #Baked.notes)] else 45) end
 
@@ -144,6 +145,13 @@ end, function(place)
 	local x, z = Drag.edge(place.X - c.X, place.Z - c.Z, Court.netRadius, 9)
 	return Vector3.new(c.X + x, place.Y, c.Z + z)
 end)
+-- Point at an answer and hear it.
+local answers = {}
+function drag.tapped(place)
+	local _, pad = Court.find(place.X, place.Z, Court.centre(here).Y)
+	local n = pad and here ~= 0 and tonumber(answers[pad])
+	if n then Talk.number(n) end
+end
 -- How long until the body is down at the height of where it is bound.
 local function falls(y, up)
 	return (up + math.sqrt(math.max(0, up * up + 2 * Round.gravity * (y - Court.level(here))))) / Round.gravity
@@ -213,6 +221,8 @@ local function launch(root, humanoid, result)
 	from, here = result.from, result.at
 	-- A tap meant for the last tramp is not meant for this one.
 	if from ~= here then drag:clear() end
+	-- The sum is read on the way up, once; the start counts instead.
+	if result.ask and result.kind ~= "again" then Talk.sum(result.ask.line) elseif result.at == 0 and result.count then Talk.number(result.count) end
 	root.AssemblyLinearVelocity = Vector3.new(drift.X, result.launch, drift.Z)
 	if trail then
 		trail.Color = if player:GetAttribute("rainbow") then ColorSequence.new(rainbow) else ColorSequence.new(Court.colors[(result.streak % 3) + 1])
@@ -235,7 +245,8 @@ local function tell(result)
 	if result.kind ~= "stray" and result.kind ~= "again" and result.kind ~= "fell" then note(result.count or result.streak, result.kind ~= "miss") end
 	if result.ask then
 		sum.Text = Ink(result.ask.line)
-		write(result.at, result.ask.answers)
+		answers = result.ask.answers
+		write(result.at, answers)
 	elseif result.at == 0 then
 		sum.Text = Court.lost[result.kind] or if (result.count or 0) > 3 then "Pick a pad!" else "Bounce!"
 		write(0, Court.signs)

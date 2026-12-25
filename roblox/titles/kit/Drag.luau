@@ -20,13 +20,17 @@ end
 
 -- `under(position)` → the place in the world below a point on the glass.
 -- `settle(place)` → the place to use for it.
+-- `self.tapped(place)`, if set, hears each new touch.
 function Drag.new(under, settle)
 	local self = setmetatable({ settle = settle }, Drag)
 	local input, finger, was = game:GetService("UserInputService"), nil, nil
 	game:GetService("GuiService").TouchControlsEnabled = false
 	-- Positions are turned into places in the world at once, so an inch of finger is what it
 	-- covers there: the same on any screen, at any density, either way up.
-	local function down(id, at) finger, was, self.target = id, at, under(at) end
+	local function down(id, at)
+		finger, was, self.target = id, at, under(at)
+		if self.tapped then self.tapped(self.settle(self.target)) end
+	end
 	local function move(at)
 		-- The camera closes in all the while. A still finger keeps the place it chose; one that
 		-- moves carries it along, and has it back underneath within a small part of the screen.
