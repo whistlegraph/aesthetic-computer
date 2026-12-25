@@ -2,6 +2,7 @@ local Players = game:GetService("Players")
 local Shared = game.ReplicatedStorage:WaitForChild("Game")
 local Climb, Baked, Title, Answers = require(Shared.Climb), require(Shared.Baked), require(Shared.Title), require(Shared.Answers)
 local Ink = require(Shared.Ink)
+local Letters = require(Shared.Letters).use(require(Shared.Glyphs), require(Shared.Signs))
 local Store, Shop = require(script.Store), require(script.Shop)
 
 local REROLL = 8 * 60
@@ -85,7 +86,12 @@ for step = 0, Climb.steps do
 	if Climb.checkpoint(step) then
 		local wide = Climb.apart + Climb.size
 		local p = block(step, nil, Vector3.new(wide, 1.4, Climb.size + 2), Color3.fromHSV(step / Climb.steps * 0.8, 0.55, 1))
-		text(p, "SurfaceGui").Text = if step == 0 then "START" elseif step == Climb.steps then "🏆" else tostring(step)
+		local label = text(p, "SurfaceGui")
+		label.Text = if step == 0 then "START" elseif step == Climb.steps then "TOP!" else tostring(step)
+		-- Square pixels, and the words along the platform's long side.
+		label.Parent.SizingMode, label.Parent.PixelsPerStud = Enum.SurfaceGuiSizingMode.PixelsPerStud, 20
+		label.AnchorPoint, label.Position, label.Size = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), UDim2.fromOffset(wide * 17, Climb.size * 17)
+		Letters.label(label, ink)
 		p.Touched:Connect(function(hit) local c = climberOf(hit); if c then arrive(c, step) end end)
 	else
 		tiles[step] = {}
