@@ -5,7 +5,7 @@
   "keywords": ["times tower", "multiplication", "times tables", "multiplication game"],
   "rax": { "activity": "bowl trampoline", "address": "https://rax.ac/~trampbowl", "modules": ["trampoline.mjs", "trampoline-combo.mjs"] },
   "serverSize": 12,
-  "target": { "universeId": null, "placeId": null, "shareLink": null },
+  "target": { "universeId": 10794390269, "placeId": 139514635112858, "shareLink": null },
   "products": { "saver": { "id": 0, "name": "Streak Saver", "robux": 15 } },
   "passes": {
     "rainbow": { "id": 0, "name": "Rainbow Trail", "robux": 49 },

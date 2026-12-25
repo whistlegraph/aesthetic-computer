@@ -32,6 +32,8 @@ end
 
 -- A mesh that is redrawn in place. Two unseen slivers hold its box still, so
 -- the part keeps its scale and its middle while the cloth moves inside it.
+-- A mesh that can still grow books far more of a phone's small mesh budget than
+-- one that cannot, so what stays is a fixed-size copy.
 local DEEP = 10
 local function sheet(parent, color, radius, points, tris)
 	local mesh = AssetService:CreateEditableMesh()
@@ -45,6 +47,12 @@ local function sheet(parent, color, radius, points, tris)
 		if (b.dz - a.dz) * (c.dx - a.dx) - (b.dx - a.dx) * (c.dz - a.dz) < 0 then b, c = c, b end
 		mesh:SetFaceNormals(mesh:AddTriangle(a.vertex, b.vertex, c.vertex), { a.normal, b.normal, c.normal })
 	end
+	local fixed = AssetService:CreateEditableMeshAsync(Content.fromObject(mesh), { FixedSize = true })
+	mesh:Destroy()
+	assert(fixed, "no room for another mesh")
+	-- The copy keeps the ids it was made from.
+	for _, p in points do assert(fixed:GetPosition(p.vertex):FuzzyEq(Vector3.new(p.dx, 0, p.dz), 0.01), "the copy lost a point") end
+	mesh = fixed
 	local part = AssetService:CreateMeshPartAsync(Content.fromObject(mesh))
 	part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = true, false, false, false, false
 	part.Material, part.Color, part.Parent = Enum.Material.SmoothPlastic, color, parent
@@ -95,6 +103,7 @@ function Mat.new(id, cloth)
 	if not ok then
 		warn("Mat: no smooth mesh here, wedges instead: " .. tostring(wrong))
 		folder:ClearAllChildren()
+		for _, sheet in self.sheets do sheet.mesh:Destroy() end
 		self.net, self.sheets = {}, {}
 		fans(false)
 	end

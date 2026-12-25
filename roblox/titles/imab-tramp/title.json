@@ -5,7 +5,7 @@
   "keywords": ["butterfly", "trampoline", "obby", "trampoline obby"],
   "rax": { "activity": "imab obby", "address": "https://rax.ac", "modules": ["obby.mjs", "obby-stones.mjs", "stone-glyphs.mjs"] },
   "serverSize": 12,
-  "target": { "universeId": null, "placeId": null, "shareLink": null },
+  "target": { "universeId": 10794390754, "placeId": 105238290663362, "shareLink": null },
   "products": { "saver": { "id": 0, "name": "Fall Saver", "robux": 15 } },
   "passes": {
     "rainbow": { "id": 0, "name": "Rainbow Trail", "robux": 49 },
