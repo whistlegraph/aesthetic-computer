@@ -107,4 +107,13 @@ end
 check(Letters.lay("🛟") == nil, "no drawing, no letters")
 for _, q in Baked.questions or {} do check(Letters.lay(Ink(q.line or q[1])), "every sum can be drawn") end
 for road = 1, 4 do for n = 1, 30 do for _ = 1, 10 do check(Letters.lay(Ink((Sums.make(road, n, random)))), "every road's sums can be drawn") end end end
+-- A finger moves the landing from its first pixel, all of the way it asked, and never past it.
+local Drag = require("../../kit/Drag")
+check(Drag.gain(0) >= 1, "no dead zone")
+for i = 1, 40 do check(Drag.gain(i / 10) >= Drag.gain((i - 1) / 10), "a quicker finger reaches further") end
+for _, dt in { 1 / 60, 1 / 20, 1 / 5 } do for _, far in { 0.01, 3, 20, Drag.reach } do
+	local left, t = far, 0
+	while t < 1.5 do left -= Drag.speed(left, dt) * dt; t += dt; check(left >= -1e-9, "never overshoots") end
+	check(left < 0.05, "gets there: " .. far)
+end end
 print("ok " .. checks .. " checks")

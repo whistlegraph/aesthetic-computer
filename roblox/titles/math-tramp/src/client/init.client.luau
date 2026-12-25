@@ -70,6 +70,7 @@ end
 write(0, Court.signs)
 
 local Gongs = require(Shared:WaitForChild("Gongs"))
+local glow = require(Shared:WaitForChild("Sky")).new(0.62)
 local function note(streak, good) Gongs.sing(if good then Baked.notes[math.clamp(streak, 1, #Baked.notes)] else 45) end
 
 local scream, falling = require(Shared:WaitForChild("Scream")).new(gui, Letters), nil
@@ -129,9 +130,20 @@ for i = 0, 6 do rainbow[i + 1] = ColorSequenceKeypoint.new(i / 6, Color3.fromHSV
 -- turns: left stays left. The sticks steer by it, so every court feels the same.
 local camera = workspace.CurrentCamera
 -- Where the body will come down if nobody steers: from the air nothing else tells you.
-local spot = Instance.new("Part")
-spot.Shape, spot.Size, spot.Material, spot.Color = Enum.PartType.Cylinder, Vector3.new(0.2, 5, 5), Enum.Material.Neon, white
-spot.Anchored, spot.CanCollide, spot.CanTouch, spot.CanQuery, spot.Transparency, spot.Parent = true, false, false, false, 0.25, workspace
+-- A shadow in a bright ring, which closes in as the landing comes. Red is a miss.
+local function disk(color, material, clear)
+	local d = Instance.new("Part")
+	d.Shape, d.Size, d.Material, d.Color, d.Transparency = Enum.PartType.Cylinder, Vector3.new(0.2, 5, 5), material, color, clear
+	d.Anchored, d.CanCollide, d.CanTouch, d.CanQuery, d.CastShadow, d.Parent = true, false, false, false, false, workspace
+	return d
+end
+local ring, shadow = disk(white, Enum.Material.Neon, 0), disk(ink, Enum.Material.SmoothPlastic, 0)
+local miss = Color3.fromRGB(255, 40, 60)
+-- A pixel on the glass, in studs down where the tramps are.
+local drag = require(Shared:WaitForChild("Drag")).new(function()
+	local down = math.max(40, camera.CFrame.Position.Y - Court.top)
+	return 2 * down * math.tan(math.rad(camera.FieldOfView / 2)) / camera.ViewportSize.Y
+end)
 local watching
 local drift, steer = Vector3.zero, Vector3.zero -- what the launch gave it, what the stick adds
 RunService:BindToRenderStep("MathTramp", Enum.RenderPriority.Camera.Value + 1, function(dt)
@@ -147,7 +159,7 @@ RunService:BindToRenderStep("MathTramp", Enum.RenderPriority.Camera.Value + 1, f
 	-- Carried along by the flight, or a long one would leave it behind.
 	if watching then watching += drift * (if ahead.Magnitude >= Court.apart then 1 else mine) * dt end
 	if not watching or (watching - want).Magnitude > 120 then watching = want end
-	local side, rise = 1 - math.exp(-5 * dt), 1 - math.exp(-14 * dt)
+	local side, rise = 1 - math.exp(-9 * dt), 1 - math.exp(-14 * dt)
 	watching = Vector3.new(watching.X + (want.X - watching.X) * side, watching.Y + (want.Y - watching.Y) * rise, watching.Z + (want.Z - watching.Z) * side)
 	camera.CameraType = Enum.CameraType.Scriptable
 	camera.CFrame = CFrame.new(watching) * CFrame.Angles(math.rad(-82), 0, 0)
@@ -160,14 +172,17 @@ RunService:BindToRenderStep("MathTramp", Enum.RenderPriority.Camera.Value + 1, f
 	start:draw()
 	road:draw()
 	local left = (v.Y + math.sqrt(math.max(0, v.Y * v.Y + 2 * Round.gravity * (p.Y - Court.top)))) / Round.gravity
-	local x, z = p.X + drift.X * left, p.Z + drift.Z * left
+	local x, z = p.X + drift.X * left + drag.x, p.Z + drift.Z * left + drag.z
 	local id = Court.find(x, z)
-	local y = -500
+	local y = Court.top + 0.9
 	if id then
 		local under, c = if id == 0 then start elseif id == road.id then road else nil, Court.centre(id)
 		y = Court.top + (if under then under.cloth:height(x - c.X, z - c.Z) else 0) + 0.9
 	end
-	spot.CFrame = CFrame.new(x, y, z) * CFrame.Angles(0, 0, math.pi / 2)
+	local wide = 5 + 2.2 * math.clamp(left, 0, 3)
+	ring.Size, shadow.Size, ring.Color = Vector3.new(0.2, wide, wide), Vector3.new(0.2, wide - 1.2, wide - 1.2), if id then white else miss
+	ring.CFrame = CFrame.new(x, y, z) * CFrame.Angles(0, 0, math.pi / 2)
+	shadow.CFrame = ring.CFrame + Vector3.new(0, 0.1, 0)
 end)
 
 -- Coming down: tell the server where, then ride the cloth down and up for as
@@ -215,6 +230,7 @@ end)
 local function embody(character)
 	body, pressed, falling, here, drift, steer = character, nil, nil, 0, Vector3.zero, Vector3.zero
 	watching = nil
+	drag:clear()
 	sum.Text = "Bounce!"
 	run.Text = ""
 	write(0, Court.signs)
@@ -258,6 +274,7 @@ RunService.Stepped:Connect(function(_, dt)
 		pressed = { id = id, at = os.clock() - into * Baked.press / 2, depth = depth, sent = os.clock() }
 		remote:FireServer(p.X, p.Z)
 		Gongs.strike(pad, depth / Cloth.dip)
+		glow(depth / Cloth.dip)
 		drift = Vector3.zero
 		local c = Court.centre(id)
 		matFor(id).pixels:ring(p.X - c.X, p.Z - c.Z)
@@ -298,6 +315,8 @@ RunService.Stepped:Connect(function(_, dt)
 		root.CFrame += Vector3.new(0, Court.top + soles(root, humanoid) - depth - p.Y, 0)
 		return
 	end
+	local dx, dz = drag:take(dt)
+	x, z = x + dx, z + dz
 	root.AssemblyLinearVelocity = Vector3.new(x, v.Y, z)
 	-- Off the edge: the scream takes the screen, then back to where the server says.
 	if not falling and p.Y < Court.top - 4 then
@@ -311,6 +330,7 @@ RunService.Stepped:Connect(function(_, dt)
 		if os.clock() - falling > 1.2 then
 			falling = nil
 			before, drift, steer, watching = -math.huge, Vector3.zero, Vector3.zero, nil
+			drag:clear()
 			root.CFrame, root.AssemblyLinearVelocity = CFrame.new(Court.centre(here) + Vector3.new(0, 12, 0)), Vector3.zero
 		end
 	end

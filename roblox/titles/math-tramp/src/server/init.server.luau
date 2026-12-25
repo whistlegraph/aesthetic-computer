@@ -91,7 +91,7 @@ remote.OnServerEvent:Connect(function(player, x, z)
 	if type(x) ~= "number" or type(z) ~= "number" or x ~= x or z ~= z then return end
 	-- The client says where it came down; the body the server sees must agree.
 	-- Ours is a little old, and a long flight comes in fast: allow it a third of a second.
-	local seen, across = root.Position, 14 + round.far * Court.apart / math.max(1, Round.flight(round.launch)) * 0.35
+	local seen, across = root.Position, 22 + round.far * Court.apart / math.max(1, Round.flight(round.launch)) * 0.35
 	if (Vector2.new(x, z) - Vector2.new(seen.X, seen.Z)).Magnitude > across or math.abs(seen.Y - Court.top) > 25 + round.launch * 0.35 then return end
 	local id, pad = Court.find(x, z)
 	if not id then return end

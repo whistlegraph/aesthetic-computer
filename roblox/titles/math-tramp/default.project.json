@@ -3,7 +3,7 @@
   "tree": {
     "$className": "DataModel",
     "Workspace": { "$properties": { "Gravity": 90, "FallenPartsDestroyHeight": -120, "StreamingEnabled": false } },
-    "ReplicatedStorage": { "MathTramp": { "$path": "src/shared", "Answers": { "$path": "../kit/Answers.luau" }, "Ink": { "$path": "../kit/Ink.luau" }, "Letters": { "$path": "../kit/Letters.luau" }, "Signs": { "$path": "../kit/Signs.luau" }, "Glyphs": { "$path": "../../shared/Glyphs.luau" }, "Tones": { "$path": "../kit/Tones.luau" }, "Gongs": { "$path": "../kit/Gongs.luau" }, "Scream": { "$path": "../kit/Scream.luau" } } },
+    "ReplicatedStorage": { "MathTramp": { "$path": "src/shared", "Answers": { "$path": "../kit/Answers.luau" }, "Ink": { "$path": "../kit/Ink.luau" }, "Letters": { "$path": "../kit/Letters.luau" }, "Signs": { "$path": "../kit/Signs.luau" }, "Glyphs": { "$path": "../../shared/Glyphs.luau" }, "Tones": { "$path": "../kit/Tones.luau" }, "Gongs": { "$path": "../kit/Gongs.luau" }, "Scream": { "$path": "../kit/Scream.luau" }, "Sky": { "$path": "../kit/Sky.luau" }, "Drag": { "$path": "../kit/Drag.luau" } } },
     "ServerScriptService": {
       "MathTramp": { "$path": "src/server", "Store": { "$path": "../kit/Store.luau" }, "Shop": { "$path": "../kit/Shop.luau" } }
     },

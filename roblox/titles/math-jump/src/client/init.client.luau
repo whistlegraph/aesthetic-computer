@@ -5,6 +5,7 @@ local Baked, Title = require(Shared:WaitForChild("Baked")), require(Shared:WaitF
 local Ink = require(Shared:WaitForChild("Ink"))
 local Letters = require(Shared:WaitForChild("Letters")).use(require(Shared:WaitForChild("Glyphs")), require(Shared:WaitForChild("Signs")))
 local Gongs = require(Shared:WaitForChild("Gongs"))
+local glow = require(Shared:WaitForChild("Sky")).new(0.35)
 local remote = Shared:WaitForChild("Jump")
 local player = Players.LocalPlayer
 local ink, white = Color3.fromRGB(20, 14, 48), Color3.new(1, 1, 1)
@@ -50,6 +51,7 @@ remote.OnClientEvent:Connect(function(event)
 	if event.kind == "right" then
 		run += 1
 		Gongs.strike((run - 1) % 3 + 1, 0.4)
+		glow(0.6)
 		Gongs.sing(Baked.notes[math.min(run, #Baked.notes)])
 		say.Text = ""
 	elseif event.kind == "wrong" then
