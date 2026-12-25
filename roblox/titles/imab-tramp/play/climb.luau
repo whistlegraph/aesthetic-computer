@@ -1,6 +1,8 @@
 -- Climbs the whole spiral by itself: the butterfly half drawn, then finished.
 local pl, RS = game.Players.LocalPlayer, game:GetService("RunService")
 pl.PlayerGui:WaitForChild("Scream", 20)
+local body = pl.Character or pl.CharacterAdded:Wait()
+body:WaitForChild("HumanoidRootPart", 20)
 local M = game.ReplicatedStorage.MathTramp
 local Court = require(M.Court)
 shared.log, shared.at, shared.n, shared.t0 = {}, 0, 0, os.clock()
