@@ -1,10 +1,12 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local UserInputService, GuiService = game:GetService("UserInputService"), game:GetService("GuiService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Shared = game.ReplicatedStorage:WaitForChild("MathTramp")
 local Court, Round, Baked, Title = require(Shared:WaitForChild("Court")), require(Shared:WaitForChild("Round")), require(Shared:WaitForChild("Baked")), require(Shared:WaitForChild("Title"))
 local remote = Shared:WaitForChild("Tramp")
 local Ink = require(Shared:WaitForChild("Ink"))
+local Peek = require(Shared:WaitForChild("Peek"))
 local Cloth, Mat = require(Shared:WaitForChild("Cloth")), require(script:WaitForChild("Mat"))
 local player = Players.LocalPlayer
 while not player:GetAttribute("Seat") do player:GetAttributeChangedSignal("Seat"):Wait() end
@@ -51,12 +53,32 @@ for pad = 1, 3 do
 	faces[pad] = label(board, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0), white)
 end
 
-local function note(streak, good)
+-- Roblox has no oscillator, so a sound warbles by having its speed swung about
+-- while it plays: deep and quick at first, settling like the cloth does.
+local warbling = {}
+local function warble(id, speed, volume, deep, rate, fade)
 	local s = Instance.new("Sound")
-	s.SoundId, s.Volume = "rbxasset://sounds/electronicpingshort.wav", 0.6
+	s.SoundId, s.PlaybackSpeed, s.Volume, s.Parent = "rbxasset://sounds/" .. id, speed, volume, gui
+	s:Play()
+	warbling[s] = { at = os.clock(), speed = speed, deep = deep, rate = rate, fade = fade }
+	game:GetService("Debris"):AddItem(s, 3)
+end
+RunService.Heartbeat:Connect(function()
+	for s, w in warbling do
+		local t = os.clock() - w.at
+		if t > 2.5 or not s.Parent then warbling[s] = nil
+		else s.PlaybackSpeed = w.speed * (1 + w.deep * math.exp(-w.fade * t) * math.sin(t * w.rate * 2 * math.pi)) end
+	end
+end)
+local function note(streak, good)
 	local midi = if good then Baked.notes[math.clamp(streak, 1, #Baked.notes)] else 45
-	s.PlaybackSpeed, s.PlayOnRemove, s.Parent = 2 ^ ((midi - 69) / 12), true, gui
-	s:Destroy()
+	warble("electronicpingshort.wav", 2 ^ ((midi - 69) / 12), 0.6, 0.05, 7, 1.5)
+end
+-- The cloth taking a body: the deeper it goes, the lower and looser it sounds.
+local function boing(depth)
+	local deep = depth / Cloth.dip
+	warble("bass.wav", 1.5 - 0.7 * deep, 0.35 + 0.35 * deep, -0.45, 8 - 3 * deep, 2.6)
+	warble("electronicpingshort.wav", 0.42 - 0.12 * deep, 0.25, -0.35, 11 - 4 * deep, 3)
 end
 
 local saver = Title.products.saver
@@ -114,6 +136,7 @@ local spot = Instance.new("Part")
 spot.Shape, spot.Size, spot.Material, spot.Color = Enum.PartType.Cylinder, Vector3.new(0.2, 5, 5), Enum.Material.Neon, white
 spot.Anchored, spot.CanCollide, spot.CanTouch, spot.CanQuery, spot.Transparency, spot.Parent = true, false, false, false, 0.25, workspace
 local watching
+local launched = 0 -- the speed of the last launch
 RunService:BindToRenderStep("MathTramp", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	if not root then return end
@@ -124,7 +147,20 @@ RunService:BindToRenderStep("MathTramp", Enum.RenderPriority.Camera.Value + 1, f
 	local side, rise = 1 - math.exp(-5 * dt), 1 - math.exp(-14 * dt)
 	watching = Vector3.new(watching.X + (want.X - watching.X) * side, watching.Y + (want.Y - watching.Y) * rise, watching.Z + (want.Z - watching.Z) * side)
 	camera.CameraType = Enum.CameraType.Scriptable
-	camera.CFrame = CFrame.new(watching) * CFrame.Angles(math.rad(-82), 0, 0)
+	local above = CFrame.new(watching) * CFrame.Angles(math.rad(-82), 0, 0)
+	-- At the top it swings down in front of the face and back. It tips and never
+	-- turns, so left stays left the whole way round.
+	local head = player.Character:FindFirstChild("Head")
+	local near = if head and not GuiService.ReducedMotionEnabled then Peek.weight(root.AssemblyLinearVelocity.Y, launched) else 0
+	if near > 0 then
+		local far = (watching - p).Magnitude
+		local under = watching + above.LookVector * far
+		local tip, back = math.rad(-82 + 80 * near), far + (5.5 - far) * near
+		camera.CFrame = CFrame.new(under:Lerp(head.Position, near)) * CFrame.Angles(tip, 0, 0) * CFrame.new(0, 0, back)
+	else
+		camera.CFrame = above
+	end
+	for pad = 1, 3 do faces[pad].Visible = near < 0.35 end
 	mat:draw()
 	local under = Court.at(seat, p.X, p.Z)
 	local y = if under then Court.top + cloth:height(p.X - middle.X, p.Z - middle.Z) + 0.9 else -500
@@ -136,6 +172,7 @@ end)
 local pressed, body
 local function launch(root, humanoid, result)
 	humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+	launched = result.launch
 	local v = root.AssemblyLinearVelocity
 	root.AssemblyLinearVelocity = Vector3.new(v.X, result.launch, v.Z)
 	if trail then
@@ -182,7 +219,15 @@ RunService.Stepped:Connect(function(_, dt)
 	if not root or not humanoid or humanoid.Health <= 0 then return end
 	local p, v, middle = root.Position, root.AssemblyLinearVelocity, Court.centre(seat)
 	-- One way of steering, in the air and on the cloth: ease toward the stick.
-	local want, ease = humanoid.MoveDirection * STEER, 1 - math.exp(-EASE * dt)
+	-- Roblox keeps the left and right arrows for its own camera; here they steer.
+	local lean = 0
+	if not UserInputService:GetFocusedTextBox() then
+		if UserInputService:IsKeyDown(Enum.KeyCode.Left) then lean -= 1 end
+		if UserInputService:IsKeyDown(Enum.KeyCode.Right) then lean += 1 end
+	end
+	local push = humanoid.MoveDirection + Vector3.new(lean, 0, 0)
+	if push.Magnitude > 1 then push = push.Unit end
+	local want, ease = push * STEER, 1 - math.exp(-EASE * dt)
 	local x, z = v.X + (want.X - v.X) * ease, v.Z + (want.Z - v.Z) * ease
 	local feet = p.Y - soles(root, humanoid)
 	if not pressed and v.Y < 0 and feet <= Court.top and feet > Court.top - 12 and Court.at(seat, p.X, p.Z) then
@@ -191,6 +236,7 @@ RunService.Stepped:Connect(function(_, dt)
 		local into = math.asin(math.clamp((Court.top - feet) / depth, 0, 1)) / (math.pi / 2)
 		pressed = { at = os.clock() - into * Baked.press / 2, depth = depth, sent = os.clock() }
 		remote:FireServer(p.X, p.Z)
+		boing(depth)
 	end
 	if pressed then
 		local half, t = Baked.press / 2, os.clock() - pressed.at
@@ -229,6 +275,10 @@ RunService.Stepped:Connect(function(_, dt)
 		return
 	end
 	root.AssemblyLinearVelocity = Vector3.new(x, v.Y, z)
+	-- Turn to the camera on the way up, ready for it.
+	local posing = math.abs(v.Y) / Peek.gravity < Peek.window(launched) * 1.5
+	humanoid.AutoRotate = not posing
+	if posing then root.CFrame = root.CFrame:Lerp(CFrame.new(p) * CFrame.Angles(0, math.pi, 0), 1 - math.exp(-10 * dt)) end
 	if p.Y < Court.top - 20 then
 		-- Off the edge: back over the middle, not a death.
 		root.CFrame, root.AssemblyLinearVelocity = CFrame.new(middle + Vector3.new(0, 12, 0)), Vector3.zero

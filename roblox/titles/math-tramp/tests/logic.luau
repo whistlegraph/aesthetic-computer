@@ -83,4 +83,16 @@ for person = 1, 50 do
 end
 held[7] -= 5
 check(Round.emptiest(held, 12) == 7, "a court left is filled first")
+
+local Peek = require("../src/shared/Peek")
+for streak = 1, 60 do
+	local up = Round.speed(streak)
+	check(Peek.weight(0, up) == 1, "the face fills the top of streak " .. streak)
+	-- Overhead again for at least a quarter of the flight, to steer by.
+	check(Peek.window(up) <= Round.flight(up) / 2 * 0.5, "time left to see the pads")
+	check(Peek.weight(-up * 0.55, up) == 0 and Peek.weight(up * 0.55, up) == 0, "overhead when leaving and landing")
+	local last = 1
+	for v = 0, up do local w = Peek.weight(-v, up); check(w <= last and last - w < 0.12, "no jump in the camera"); last = w end
+end
+check(Peek.weight(0, 0) == 0, "nothing before the first launch")
 print("ok " .. checks .. " checks")

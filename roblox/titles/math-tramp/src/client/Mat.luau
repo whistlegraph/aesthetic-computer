@@ -1,5 +1,7 @@
--- Draws a rider's own cloth: fans of triangles that follow it, each made of two
--- wedges. The server's flat disks stay for everybody else's courts.
+-- Draws a rider's own cloth: fans of triangles that follow it. A smooth-shaded
+-- mesh where Roblox lets the game make one, else two wedges a triangle. The
+-- server's flat disks stay for everybody else's courts.
+local AssetService = game:GetService("AssetService")
 local Court = require(game.ReplicatedStorage.MathTramp.Court)
 local Mat = {}
 Mat.__index = Mat
@@ -26,32 +28,71 @@ local function lay(tri, a, b, c)
 	tri[2].CFrame = CFrame.fromMatrix((a + c) / 2, -right, up, -back)
 end
 
+-- A mesh that is redrawn in place. Two unseen slivers hold its box still, so
+-- the part keeps its scale and its middle while the cloth moves inside it.
+local DEEP = 10
+local function sheet(parent, color, radius, points, tris)
+	local mesh = AssetService:CreateEditableMesh()
+	for _, y in { -DEEP, DEEP } do
+		local a, b = mesh:AddVertex(Vector3.new(-radius, y, -radius)), mesh:AddVertex(Vector3.new(radius, y, radius))
+		mesh:AddTriangle(a, b, mesh:AddVertex(Vector3.new(radius, y, radius)))
+	end
+	for _, p in points do p.vertex, p.normal = mesh:AddVertex(Vector3.new(p.dx, 0, p.dz)), mesh:AddNormal(Vector3.yAxis) end
+	for _, t in tris do
+		local a, b, c = points[t[1]], points[t[2]], points[t[3]]
+		if (b.dz - a.dz) * (c.dx - a.dx) - (b.dx - a.dx) * (c.dz - a.dz) < 0 then b, c = c, b end
+		mesh:SetFaceNormals(mesh:AddTriangle(a.vertex, b.vertex, c.vertex), { a.normal, b.normal, c.normal })
+	end
+	local part = AssetService:CreateMeshPartAsync(Content.fromObject(mesh))
+	part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = true, false, false, false, false
+	part.Material, part.Color, part.Parent = Enum.Material.SmoothPlastic, color, parent
+	return mesh, part
+end
+
 function Mat.new(court, seat, cloth)
-	local self = setmetatable({ cloth = cloth, centre = Court.centre(seat), points = {}, tris = {}, net = {} }, Mat)
+	local self = setmetatable({ cloth = cloth, centre = Court.centre(seat), points = {}, tris = {}, net = {}, sheets = {} }, Mat)
 	local folder = Instance.new("Folder")
 	folder.Name, folder.Parent = "Mat", court
-	local function fan(x, z, radius, spokes, rings, lift, color, list)
-		local first = #self.points
-		table.insert(self.points, { x = x, z = z, lift = lift })
+	local function fan(x, z, radius, spokes, rings, lift, color, list, fine)
+		if fine then spokes, rings = spokes * 2, rings * 2 end
+		local points, tris = { { x = x, z = z, dx = 0, dz = 0, lift = lift } }, {}
 		for ring = 1, rings do for s = 1, spokes do
 			local turn, r = (s + ring / 2) / spokes * 2 * math.pi, radius * ring / rings
-			table.insert(self.points, { x = x + math.cos(turn) * r, z = z + math.sin(turn) * r, lift = lift })
+			local dx, dz = math.cos(turn) * r, math.sin(turn) * r
+			table.insert(points, { x = x + dx, z = z + dz, dx = dx, dz = dz, lift = lift })
 		end end
-		local function at(ring, s) return if ring == 0 then first + 1 else first + 1 + (ring - 1) * spokes + (s - 1) % spokes + 1 end
-		local function tri(a, b, c)
-			local t = { wedge(folder, color), wedge(folder, color), a, b, c }
-			table.insert(self.tris, t)
-			if list then table.insert(list, t) end
-		end
+		local function at(ring, s) return if ring == 0 then 1 else 1 + (ring - 1) * spokes + (s - 1) % spokes + 1 end
 		for ring = 1, rings do for s = 1, spokes do
-			tri(at(ring - 1, s), at(ring, s), at(ring, s + 1))
-			if ring > 1 then tri(at(ring - 1, s), at(ring - 1, s + 1), at(ring, s + 1)) end
+			table.insert(tris, { at(ring - 1, s), at(ring, s), at(ring, s + 1) })
+			if ring > 1 then table.insert(tris, { at(ring - 1, s), at(ring - 1, s + 1), at(ring, s + 1) }) end
 		end end
+		if fine then
+			local mesh, part = sheet(folder, color, radius, points, tris)
+			part.CFrame = CFrame.new(self.centre + Vector3.new(x, 0, z))
+			table.insert(self.sheets, { mesh = mesh, points = points })
+			if list then table.insert(list, part) end
+			return
+		end
+		for _, t in tris do
+			local one, two = wedge(folder, color), wedge(folder, color)
+			table.insert(self.tris, { one, two, points[t[1]], points[t[2]], points[t[3]] })
+			if list then table.insert(list, one); table.insert(list, two) end
+		end
+		for _, p in points do table.insert(self.points, p) end
 	end
-	fan(0, 0, Court.netRadius, 18, 4, 0, court.Net.Color, self.net)
-	for pad = 1, 3 do
-		local p = Court.pad(seat, pad) - self.centre
-		fan(p.X, p.Z, Court.padRadius, 14, 2, 0.45, Court.colors[pad])
+	local function fans(fine)
+		fan(0, 0, Court.netRadius, 18, 4, 0, court.Net.Color, self.net, fine)
+		for pad = 1, 3 do
+			local p = Court.pad(seat, pad) - self.centre
+			fan(p.X, p.Z, Court.padRadius, 14, 2, 0.45, Court.colors[pad], nil, fine)
+		end
+	end
+	local ok, wrong = pcall(fans, true)
+	if not ok then
+		warn("Mat: no smooth mesh here, wedges instead: " .. tostring(wrong))
+		folder:ClearAllChildren()
+		self.net, self.sheets = {}, {}
+		fans(false)
 	end
 	-- The body rides the cloth, so nothing flat may stop it first.
 	for _, part in court:GetChildren() do
@@ -73,18 +114,29 @@ function Mat.new(court, seat, cloth)
 	return self
 end
 function Mat:paint(color, material)
-	for _, t in self.net do for i = 1, 2 do t[i].Color, t[i].Material = color, material end end
+	for _, part in self.net do part.Color, part.Material = color, material end
 end
 function Mat:draw(all)
 	if self.cloth.still and self.rested and not all then return end
 	self.rested = self.cloth.still
+	-- The slope over a whole node each way, so the light has no creases in it.
+	local cloth, reach = self.cloth, self.cloth.gap * 0.75
+	for _, sheet in self.sheets do for _, p in sheet.points do
+		local y = cloth:height(p.x, p.z)
+		if all or self.rested or math.abs(y - (p.y or 0)) > 0.004 then
+			p.y = y
+			sheet.mesh:SetPosition(p.vertex, Vector3.new(p.dx, y + p.lift, p.dz))
+		end
+		local n = Vector3.new(cloth:height(p.x - reach, p.z) - cloth:height(p.x + reach, p.z), 2 * reach, cloth:height(p.x, p.z - reach) - cloth:height(p.x, p.z + reach)).Unit
+		if all or not p.n or (n - p.n).Magnitude > 0.01 then p.n = n; sheet.mesh:SetNormal(p.normal, n) end
+	end end
 	for _, p in self.points do
 		local y = self.cloth:height(p.x, p.z) + p.lift
 		p.moved = all or not p.y or math.abs(y - p.y) > 0.03 or self.rested
 		if p.moved then p.y, p.at = y, self.centre + Vector3.new(p.x, y, p.z) end
 	end
 	for _, t in self.tris do
-		local a, b, c = self.points[t[3]], self.points[t[4]], self.points[t[5]]
+		local a, b, c = t[3], t[4], t[5]
 		if a.moved or b.moved or c.moved then lay(t, a.at, b.at, c.at) end
 	end
 end
