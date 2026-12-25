@@ -18,24 +18,34 @@ say.BackgroundTransparency, say.TextScaled, say.Font = 1, true, Enum.Font.Fredok
 say.TextColor3, say.TextStrokeColor3, say.TextStrokeTransparency = white, ink, 0
 say.RichText, say.Text, say.Parent = true, "Jump to the right answer!", gui
 Letters.label(say, ink)
-local scream = require(Shared:WaitForChild("Scream")).new(gui, Letters)
--- The words on the next few steps are drawn in pixels; the rest are too far off to read.
+local Scream, Climb = require(Shared:WaitForChild("Scream")), require(Shared:WaitForChild("Climb"))
+local scream = Scream.new(gui, Letters)
+local Moves = require(Shared:WaitForChild("Moves"))
+Moves.speed = math.huge -- a jump is not a launch: nobody turns round in the middle of one
+local _, cheer = Moves.new()
+-- Only the next question is up, drawn in pixels; a wide screen has room for the one after.
 local stage = player:WaitForChild("leaderstats"):WaitForChild("Stage")
 local tower, drawn = workspace:WaitForChild("Tower"), {}
 local function near()
-	for words, sheet in drawn do
-		local step = tonumber(words.Name:match("%d+"))
-		if step <= stage.Value or step > stage.Value + 4 then sheet:Destroy(); drawn[words] = nil end
-	end
+	local view = workspace.CurrentCamera.ViewportSize
+	local last = stage.Value + (if view.X > view.Y then 2 else 1)
 	for _, words in tower:GetChildren() do
 		local step = tonumber(words.Name:match("^Words(%d+)$"))
-		if step and step > stage.Value and step <= stage.Value + 4 and not drawn[words] then
-			drawn[words] = Letters.label(words:WaitForChild("BillboardGui"):WaitForChild("TextLabel"), ink).Letters
+		if not step then continue end
+		local up, board = step > stage.Value and step <= last, words:WaitForChild("BillboardGui")
+		board.Enabled = up
+		if up and not drawn[words] then
+			drawn[words] = Letters.label(board:WaitForChild("TextLabel"), ink).Letters
+		elseif drawn[words] and not up then
+			drawn[words]:Destroy()
+			drawn[words] = nil
 		end
 	end
 end
 stage.Changed:Connect(near)
+workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(near)
 near()
+require(script:WaitForChild("View"))(player, stage, tower)
 -- A small screen gives up the list of people: it would cover an answer.
 local function fit()
 	local view = workspace.CurrentCamera.ViewportSize
@@ -54,11 +64,15 @@ remote.OnClientEvent:Connect(function(event)
 		glow(0.6)
 		Gongs.sing(Baked.notes[math.min(run, #Baked.notes)])
 		say.Text = ""
+		cheer(player, "cheer", if Climb.checkpoint(event.step) then 2.2 else 1.3)
 	elseif event.kind == "wrong" then
 		run = 0
 		Gongs.sing(45)
 		say.Text = Ink(event.line .. " = " .. event.n) .. ".  " .. event.why
+		-- Once the scream is off the screen, and it stands at the checkpoint.
+		task.delay(Scream.hold, cheer, player, "oops", 1.6)
 	else
+		cheer(player, "cheer", 2.6)
 		say.Text = "You reached the top!"
 	end
 	task.delay(5, function() if told == mine then say.Text = "" end end)
@@ -104,7 +118,7 @@ if pass.id ~= 0 then
 	owned()
 end
 -- Off the stair: the scream covers the way back to the checkpoint.
-local Climb, falling = require(Shared:WaitForChild("Climb")), 0
+local falling = 0
 game:GetService("RunService").Heartbeat:Connect(function()
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	if not root or os.clock() - falling < 2 then return end
@@ -124,13 +138,15 @@ local function sure(character)
 		elseif now == Enum.HumanoidStateType.Freefall and was == Enum.HumanoidStateType.Running then left = os.clock() end
 	end)
 end
-game:GetService("UserInputService").JumpRequest:Connect(function()
+local function late()
 	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 	if humanoid and not jumped and humanoid:GetState() == Enum.HumanoidStateType.Freefall and os.clock() - left < 0.12 then
 		jumped = true
 		humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
 	end
-end)
+end
+game:GetService("UserInputService").JumpRequest:Connect(late)
+require(Shared:WaitForChild("Thumb")).new(late)
 player.CharacterAdded:Connect(sure)
 if player.Character then task.spawn(sure, player.Character) end
 player.CharacterAdded:Connect(trail)

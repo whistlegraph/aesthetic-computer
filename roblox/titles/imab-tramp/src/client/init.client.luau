@@ -68,7 +68,7 @@ RunService:BindToRenderStep("Butterfly", Enum.RenderPriority.Camera.Value + 3, f
 	grown = grown * grown * (3 - 2 * grown)
 	local size = small + (large - small) * grown
 	-- A wide screen has room for it at the side.
-	local x, y = if wide > high then wide - small * 0.7 else 0, small * 0.85 - high
+	local x, y = if wide > high then wide - small * 0.7 else 0, small - high
 	local place = camera.CFrame * CFrame.new(x * (1 - grown), y * (1 - grown), -DEPTH)
 
 	local flap = if whole and not still then Pen.flap(now - whole) else 0

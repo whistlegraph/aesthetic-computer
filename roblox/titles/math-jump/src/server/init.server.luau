@@ -85,7 +85,7 @@ end
 for step = 0, Climb.steps do
 	if Climb.checkpoint(step) then
 		local wide = Climb.apart + Climb.size
-		local p = block(step, nil, Vector3.new(wide, 1.4, Climb.size + 2), Color3.fromHSV(step / Climb.steps * 0.8, 0.55, 1))
+		local p = block(step, nil, Vector3.new(wide, Climb.thick, Climb.size + 2), Color3.fromHSV(step / Climb.steps * 0.8, 0.55, 1))
 		local label = text(p, "SurfaceGui")
 		label.Text = if step == 0 then "START" elseif step == Climb.steps then "TOP!" else tostring(step)
 		-- Square pixels, and the words along the platform's long side.
@@ -96,8 +96,8 @@ for step = 0, Climb.steps do
 	else
 		tiles[step] = {}
 		for side = 1, 2 do
-			local p = block(step, side, Vector3.new(Climb.size, 1.4, Climb.size), sides[side])
-			p.Name = "Tile"
+			local p = block(step, side, Vector3.new(Climb.size, Climb.thick, Climb.size), sides[side])
+			p.Name = `Tile{step}-{side}`
 			local tile = { part = p, check = check(p), label = sign(step, side, 3, UDim2.fromScale(6, 3.2)), down = false }
 			tiles[step][side] = tile
 			p.Touched:Connect(function(hit)
