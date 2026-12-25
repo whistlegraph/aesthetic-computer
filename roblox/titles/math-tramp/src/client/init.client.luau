@@ -66,10 +66,10 @@ local function write(id, words)
 end
 write(0, Court.signs)
 
-local Gongs = require(script:WaitForChild("Gongs"))
+local Gongs = require(Shared:WaitForChild("Gongs"))
 local function note(streak, good) Gongs.sing(if good then Baked.notes[math.clamp(streak, 1, #Baked.notes)] else 45) end
 
-local scream, falling = require(script:WaitForChild("Scream")).new(gui, Letters), nil
+local scream, falling = require(Shared:WaitForChild("Scream")).new(gui, Letters), nil
 
 local saver = Title.products.saver
 local buttons = Instance.new("Frame")

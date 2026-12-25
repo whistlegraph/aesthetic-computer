@@ -43,8 +43,20 @@ local function sign(step, side, up, size)
 	local x, y, z = Climb.place(step, side)
 	local post = Instance.new("Part")
 	post.Anchored, post.CanCollide, post.CanTouch, post.CanQuery, post.Transparency = true, false, false, false, 1
+	post.Name = "Words" .. step
 	post.Size, post.CFrame, post.Parent = Vector3.one, CFrame.new(x, y + up, z), world
 	return text(post, "BillboardGui", size)
+end
+-- A check of big square pixels on a platform's top, as on the tramps.
+local function check(part)
+	local gui = Instance.new("SurfaceGui")
+	gui.Name, gui.Face, gui.CanvasSize, gui.LightInfluence, gui.Parent = "Check", Enum.NormalId.Top, Vector2.new(300, 300), 1, part
+	for i = 0, 5 do for j = i % 2, 5, 2 do
+		local dot = Instance.new("Frame")
+		dot.Size, dot.Position = UDim2.fromScale(1 / 6, 1 / 6), UDim2.fromScale(i / 6, j / 6)
+		dot.BackgroundColor3, dot.BackgroundTransparency, dot.BorderSizePixel, dot.Parent = white, 0.72, 0, gui
+	end end
+	return gui
 end
 local sides = { Color3.fromRGB(255, 110, 185), Color3.fromRGB(80, 225, 200) }
 
@@ -79,7 +91,8 @@ for step = 0, Climb.steps do
 		tiles[step] = {}
 		for side = 1, 2 do
 			local p = block(step, side, Vector3.new(Climb.size, 1.4, Climb.size), sides[side])
-			local tile = { part = p, label = sign(step, side, 3, UDim2.fromScale(6, 3.2)), down = false }
+			p.Name = "Tile"
+			local tile = { part = p, check = check(p), label = sign(step, side, 3, UDim2.fromScale(6, 3.2)), down = false }
 			tiles[step][side] = tile
 			p.Touched:Connect(function(hit)
 				local climber = climberOf(hit)
@@ -87,11 +100,12 @@ for step = 0, Climb.steps do
 				-- A step already answered is safe on both sides.
 				if not climber or not q or tile.down or climber.at >= step then return end
 				if side == q.right then arrive(climber, step) return end
-				tile.down = true
+				tile.down, tile.check.Enabled = true, false
 				p.CanCollide, p.Transparency, p.Color = false, 0.6, Color3.fromRGB(255, 70, 90)
 				remote:FireClient(climber.player, { kind = "wrong", line = q.line, n = q.n, why = Baked.lessons[q.why] })
 				task.delay(2.5, function()
 					p.CanCollide, p.Transparency, p.Color, tile.down = true, 0, sides[side], false
+					tile.check.Enabled = true
 				end)
 			end)
 		end

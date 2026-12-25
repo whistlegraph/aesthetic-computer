@@ -82,7 +82,7 @@ local before = Peek.over(0)
 check(before == Peek.close and Peek.over(1000) == Peek.wide, "close for the hit, wide for the choice")
 for h = 1, 60 do local back = Peek.over(h); check(back >= before and back - before < 1.1, "the zoom is smooth"); before = back end
 
-local Tones = require("../src/shared/Tones")
+local Tones = require("../../kit/Tones")
 local major = { [9] = true, [11] = true, [1] = true, [2] = true, [4] = true, [6] = true, [8] = true }
 for landing = 1, 16 do
 	local heard = {}

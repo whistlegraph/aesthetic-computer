@@ -62,7 +62,12 @@ function Letters.label(like, edge)
 		end
 		for i = used + 1, #pool do pool[i].Visible = false end
 	end
-	like:GetPropertyChangedSignal("Text"):Connect(draw)
+	local listening = like:GetPropertyChangedSignal("Text"):Connect(draw)
+	-- Take the sheet away and the plain words come back.
+	sheet.Destroying:Once(function()
+		listening:Disconnect()
+		like.TextTransparency, like.TextStrokeTransparency = 0, stroke
+	end)
 	draw()
 	return like
 end

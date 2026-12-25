@@ -2,7 +2,7 @@
 -- all in one long room. Roblox has no oscillator, so every voice is a built-in
 -- tone played at the speed that puts it in tune.
 local SoundService, RunService = game:GetService("SoundService"), game:GetService("RunService")
-local Tones = require(game.ReplicatedStorage.MathTramp.Tones)
+local Tones = require(script.Parent:WaitForChild("Tones"))
 local Gongs = { landing = 0 }
 
 local room = Instance.new("SoundGroup")

@@ -3,6 +3,8 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local Shared = game.ReplicatedStorage:WaitForChild("Game")
 local Baked, Title = require(Shared:WaitForChild("Baked")), require(Shared:WaitForChild("Title"))
 local Ink = require(Shared:WaitForChild("Ink"))
+local Letters = require(Shared:WaitForChild("Letters")).use(require(Shared:WaitForChild("Glyphs")), require(Shared:WaitForChild("Signs")))
+local Gongs = require(Shared:WaitForChild("Gongs"))
 local remote = Shared:WaitForChild("Jump")
 local player = Players.LocalPlayer
 local ink, white = Color3.fromRGB(20, 14, 48), Color3.new(1, 1, 1)
@@ -14,6 +16,25 @@ say.AnchorPoint, say.Position, say.Size = Vector2.new(0.5, 0), UDim2.fromScale(0
 say.BackgroundTransparency, say.TextScaled, say.Font = 1, true, Enum.Font.FredokaOne
 say.TextColor3, say.TextStrokeColor3, say.TextStrokeTransparency = white, ink, 0
 say.RichText, say.Text, say.Parent = true, "Jump to the right answer!", gui
+Letters.label(say, ink)
+local scream = require(Shared:WaitForChild("Scream")).new(gui, Letters)
+-- The words on the next few steps are drawn in pixels; the rest are too far off to read.
+local stage = player:WaitForChild("leaderstats"):WaitForChild("Stage")
+local tower, drawn = workspace:WaitForChild("Tower"), {}
+local function near()
+	for words, sheet in drawn do
+		local step = tonumber(words.Name:match("%d+"))
+		if step <= stage.Value or step > stage.Value + 4 then sheet:Destroy(); drawn[words] = nil end
+	end
+	for _, words in tower:GetChildren() do
+		local step = tonumber(words.Name:match("^Words(%d+)$"))
+		if step and step > stage.Value and step <= stage.Value + 4 and not drawn[words] then
+			drawn[words] = Letters.label(words:WaitForChild("BillboardGui"):WaitForChild("TextLabel"), ink).Letters
+		end
+	end
+end
+stage.Changed:Connect(near)
+near()
 -- A small screen gives up the list of people: it would cover an answer.
 local function fit()
 	local view = workspace.CurrentCamera.ViewportSize
@@ -23,25 +44,20 @@ workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
 fit()
 
 local run, told = 0, 0
-local function note(midi)
-	local s = Instance.new("Sound")
-	s.SoundId, s.Volume, s.PlaybackSpeed = "rbxasset://sounds/electronicpingshort.wav", 0.6, 2 ^ ((midi - 69) / 12)
-	s.PlayOnRemove, s.Parent = true, gui
-	s:Destroy()
-end
 remote.OnClientEvent:Connect(function(event)
 	told += 1
 	local mine = told
 	if event.kind == "right" then
 		run += 1
-		note(Baked.notes[math.min(run, #Baked.notes)])
+		Gongs.strike((run - 1) % 3 + 1, 0.4)
+		Gongs.sing(Baked.notes[math.min(run, #Baked.notes)])
 		say.Text = ""
 	elseif event.kind == "wrong" then
 		run = 0
-		note(45)
+		Gongs.sing(45)
 		say.Text = Ink(event.line .. " = " .. event.n) .. ".  " .. event.why
 	else
-		say.Text = "🏆 You reached the top!"
+		say.Text = "You reached the top!"
 	end
 	task.delay(5, function() if told == mine then say.Text = "" end end)
 end)
@@ -85,6 +101,17 @@ if pass.id ~= 0 then
 	end)
 	owned()
 end
+-- Off the stair: the scream covers the way back to the checkpoint.
+local Climb, falling = require(Shared:WaitForChild("Climb")), 0
+game:GetService("RunService").Heartbeat:Connect(function()
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not root or os.clock() - falling < 2 then return end
+	if root.AssemblyLinearVelocity.Y < -30 and root.Position.Y < stage.Value * Climb.rise - 4 then
+		falling = os.clock()
+		scream()
+		Gongs.fall()
+	end
+end)
 -- A jump asked for just past the edge still counts.
 local left, jumped = 0, false
 local function sure(character)
