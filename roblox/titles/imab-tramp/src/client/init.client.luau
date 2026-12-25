@@ -3,7 +3,7 @@
 local RunService, SoundService = game:GetService("RunService"), game:GetService("SoundService")
 local still = game:GetService("GuiService").ReducedMotionEnabled
 local Shared = game.ReplicatedStorage:WaitForChild("MathTramp")
-local Baked, Pen, Voice = require(Shared:WaitForChild("Baked")), require(Shared:WaitForChild("Pen")), require(Shared:WaitForChild("Voice"))
+local Baked, Pen, Song = require(Shared:WaitForChild("Baked")), require(Shared:WaitForChild("Pen")), require(Shared:WaitForChild("Song"))
 local Letters = require(Shared:WaitForChild("Letters")).use(require(Shared:WaitForChild("Glyphs")), require(Shared:WaitForChild("Signs")))
 local inks = {}
 for name, hex in Baked.inks do inks[name] = Color3.fromHex(hex) end
@@ -39,12 +39,19 @@ word.TextColor3, word.Text, word.Parent = inks.rose, "", board
 Letters.label(word, Color3.fromRGB(20, 14, 48))
 
 local shown, pen, whole = 0, nil, nil -- strokes in the sky; the one being drawn; when it was finished
+-- jeffrey sings it. One recording holds the whole song, and each tramp has its own stretch.
+local singer
+if Song.id ~= 0 then
+	singer = Instance.new("Sound")
+	singer.Name, singer.SoundId, singer.Volume, singer.PlaybackRegionsEnabled, singer.Parent = "Song", "rbxassetid://" .. Song.id, 0.8, true, SoundService
+	task.spawn(function() game:GetService("ContentProvider"):PreloadAsync({ singer }) end)
+end
 local function sing(n)
-	if not Voice[n] then return end
-	local s = Instance.new("Sound")
-	s.SoundId, s.Volume, s.Parent = Voice[n], 0.8, SoundService
-	s.Ended:Once(function() s:Destroy() end)
-	s:Play()
+	local cut = Song.cuts[n]
+	if not singer or not cut then return end
+	singer:Stop()
+	singer.PlaybackRegion = NumberRange.new(cut[1], cut[1] + cut[2])
+	singer:Play()
 end
 Shared:WaitForChild("Tramp").OnClientEvent:Connect(function(result)
 	shown = result.drawn or shown

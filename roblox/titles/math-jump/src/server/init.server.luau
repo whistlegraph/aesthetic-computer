@@ -125,7 +125,10 @@ local function reroll()
 	for step, q in set do
 		signs[step].Text = Ink(q.line .. " = ?")
 		signs[step]:SetAttribute("Line", q.line)
-		for side = 1, 2 do tiles[step][side].label.Text = tostring(q.answers[side]) end
+		for side = 1, 2 do
+			tiles[step][side].label.Text = tostring(q.answers[side])
+			tiles[step][side].part:SetAttribute("Answer", q.answers[side])
+		end
 	end
 end
 reroll()

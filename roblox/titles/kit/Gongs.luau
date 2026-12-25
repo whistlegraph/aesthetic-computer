@@ -52,6 +52,9 @@ function Gongs.strike(pad, hard)
 	end
 	voice(Tones.bass, Tones.chord(Gongs.landing)[1], 0.3 + 0.3 * hard, -0.3)
 end
+-- For the voice: the chord that is sounding, and what a pad will ring if it is landed on next.
+function Gongs.chord() return Tones.chord(math.max(1, Gongs.landing)) end
+function Gongs.note(pad) return Tones.strike(Gongs.landing + 1, pad) end
 -- The run's own tune, over the top.
 function Gongs.sing(midi) voice(Tones.ping, midi + 12, 0.4, 0.03) end
 -- Over the edge: a cry that slides down and away.

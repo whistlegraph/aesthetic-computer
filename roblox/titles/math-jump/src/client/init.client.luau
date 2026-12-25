@@ -17,7 +17,8 @@ local say = Instance.new("TextLabel")
 say.AnchorPoint, say.Position, say.Size = Vector2.new(0.5, 0), UDim2.fromScale(0.5, 0.74), UDim2.fromScale(0.7, 0.08)
 say.BackgroundTransparency, say.TextScaled, say.Font = 1, true, Enum.Font.FredokaOne
 say.TextColor3, say.TextStrokeColor3, say.TextStrokeTransparency = white, ink, 0
-say.RichText, say.Text, say.Parent = true, "Jump to the right answer!", gui
+local typing = game:GetService("UserInputService").PreferredInput == Enum.PreferredInput.KeyboardAndMouse
+say.RichText, say.Text, say.Parent = true, if typing then "Type the answer, or jump to it!" else "Jump to the right answer!", gui
 Letters.label(say, ink)
 local Scream, Climb = require(Shared:WaitForChild("Scream")), require(Shared:WaitForChild("Climb"))
 local scream = Scream.new(gui, Letters)
@@ -47,14 +48,35 @@ stage.Changed:Connect(near)
 workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(near)
 near()
 -- The question ahead, read aloud. A checkpoint asks none.
+local keys, asked -- `asked`: the line of the question ahead
 local function ask()
+	asked = nil
+	keys:reset()
 	local words = tower:FindFirstChild("Words" .. stage.Value + 1)
 	for _, o in tower:GetChildren() do
 		local label = words and o.Name == words.Name and o:FindFirstChild("TextLabel", true)
 		local line = label and label:GetAttribute("Line")
-		if line then return Talk.sum(line) end
+		if line then
+			asked = line
+			return Talk.sum(line, Gongs.chord())
+		end
 	end
 end
+-- Type an answer, and the body hops to it.
+local hop = require(script:WaitForChild("Hop"))(player, stage)
+local function answers()
+	local list = {}
+	for side = 1, 2 do
+		local tile = asked and tower:FindFirstChild(`Tile{stage.Value + 1}-{side}`)
+		list[side] = tile and tile:GetAttribute("Answer")
+	end
+	return if #list == 2 then list else {}
+end
+keys = require(Shared:WaitForChild("Keys")).new(answers, function(text, side)
+	if not asked then return end
+	say.Text = if text == "" then "" else Ink(asked .. "=" .. text)
+	hop(side)
+end, function(n, side) Talk.number(n, side and Gongs.note(side)) end)
 stage.Changed:Connect(ask)
 task.delay(2, ask)
 require(script:WaitForChild("View"))(player, stage, tower)
@@ -79,6 +101,7 @@ remote.OnClientEvent:Connect(function(event)
 		cheer(player, "cheer", if Climb.checkpoint(event.step) then 2.2 else 1.3)
 	elseif event.kind == "wrong" then
 		run = 0
+		hop(nil)
 		Gongs.sing(45)
 		say.Text = Ink(event.line .. " = " .. event.n) .. ".  " .. event.why
 		-- Once the scream is off the screen, and it stands at the checkpoint.
@@ -136,6 +159,7 @@ game:GetService("RunService").Heartbeat:Connect(function()
 	if not root or os.clock() - falling < 2 then return end
 	if root.AssemblyLinearVelocity.Y < -30 and root.Position.Y < stage.Value * Climb.rise - 4 then
 		falling = os.clock()
+		hop(nil)
 		scream()
 		Gongs.fall()
 	end

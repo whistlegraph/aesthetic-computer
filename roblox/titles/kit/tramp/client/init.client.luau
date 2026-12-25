@@ -146,12 +146,23 @@ end, function(place)
 	return Vector3.new(c.X + x, place.Y, c.Z + z)
 end)
 -- Point at an answer and hear it.
-local answers = {}
+local answers, asked = {}, nil -- what is on the pads, and the tramp and line they belong to
+local keys
 function drag.tapped(place)
+	keys:clear()
+	drag.target = place
 	local _, pad = Court.find(place.X, place.Z, Court.centre(here).Y)
 	local n = pad and here ~= 0 and tonumber(answers[pad])
-	if n then Talk.number(n) end
+	if n then Talk.number(n, Gongs.note(pad)) end
 end
+-- Or type it: the number finishes the sum on the screen, and the body goes to that answer.
+local typist = false
+keys = require(Shared:WaitForChild("Keys")).new(function() return if asked then answers else {} end, function(text, pad)
+	if not asked then return end
+	typist = true
+	sum.Text = Ink(asked.line .. (if text == "" then "" else "=" .. text))
+	drag.target = pad and Court.pad(asked.at, pad)
+end, function(n, pad) Talk.number(n, pad and Gongs.note(pad)) end)
 -- How long until the body is down at the height of where it is bound.
 local function falls(y, up)
 	return (up + math.sqrt(math.max(0, up * up + 2 * Round.gravity * (y - Court.level(here))))) / Round.gravity
@@ -221,10 +232,11 @@ local function launch(root, humanoid, result)
 	from, here = result.from, result.at
 	-- A tap meant for the last tramp is not meant for this one.
 	if from ~= here then drag:clear() end
+	keys:again()
 	-- The sum is read on the way up, once; one given in a fall waits for the next
 	-- bounce. The start counts instead.
-	if result.at == 0 then unsaid = nil; if result.count then Talk.number(result.count) end
-	elseif unsaid then Talk.sum(unsaid); unsaid = nil end
+	if result.at == 0 then unsaid = nil; if result.count then Talk.number(result.count, Baked.notes[math.min(result.count, #Baked.notes)]) end
+	elseif unsaid then Talk.sum(unsaid, Gongs.chord()); unsaid = nil end
 	root.AssemblyLinearVelocity = Vector3.new(drift.X, result.launch, drift.Z)
 	if trail then
 		trail.Color = if player:GetAttribute("rainbow") then ColorSequence.new(rainbow) else ColorSequence.new(Court.colors[(result.streak % 3) + 1])
@@ -248,8 +260,15 @@ local function tell(result)
 	if result.ask then
 		sum.Text = Ink(result.ask.line)
 		answers = result.ask.answers
+		asked = { at = result.at, line = result.ask.line }
+		keys:reset()
+		if #answers > 0 and not typist and why.Text == "" and UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse then
+			why.Text = "Type the answer, or steer to it!"
+		end
 		write(result.at, answers)
 	elseif result.at == 0 then
+		asked = nil
+		keys:reset()
 		sum.Text = Court.lost[result.kind] or if (result.count or 0) > 3 then "Pick a pad!" else "Bounce!"
 		write(0, Court.signs)
 	end
@@ -263,8 +282,9 @@ end)
 
 local function embody(character)
 	body, pressed, falling, here, from, drift, steer = character, nil, nil, 0, 0, Vector3.zero, Vector3.zero
-	watching = nil
+	watching, asked = nil, nil
 	drag:clear()
+	keys:reset()
 	sum.Text = "Bounce!"
 	run.Text = ""
 	write(0, Court.signs)

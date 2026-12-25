@@ -7,7 +7,8 @@
 // --live plays the place that live.mjs left open, and leaves it open.
 //
 // The script runs as the player. A line `-- shot` takes a picture there; each part
-// between shots is a run of its own, so what they share goes in `shared`.
+// between shots is a run of its own, so what they share goes in `shared`. A line `-- type`
+// presses the keys of the number the part above it returned.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -58,10 +59,17 @@ export async function play({ place, script, host, phone, to, live }) {
     if (phone) await run('Edit', `local d = game:GetService("StudioDeviceSimulatorService") d:SetDeviceAsync("iphone_13") task.wait(0.4) d:SetOrientationAsync(Enum.ScreenOrientation.${phone === 'landscape' ? 'LandscapeRight' : 'Portrait'})`);
     await s.call('start_stop_play', { ...on, is_start: true }, 90);
     mkdirSync(to, { recursive: true });
-    const parts = script.split(/^-- shot.*$/m);
+    const parts = script.split(/^-- (?:shot|type).*$/m), marks = script.match(/^-- (?:shot|type)/gm) || [];
     for (const [i, part] of parts.entries()) {
-      if (part.trim()) console.log((await run('Client', part)).text);
+      const said = part.trim() ? (await run('Client', part)).text : '';
+      if (said) console.log(said);
       if (i === parts.length - 1) break;
+      if (marks[i] === '-- type') {
+        const names = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+        const keys = (said.match(/\d+/)?.[0] || '').split('').flatMap(d => [{ action: 'keyPress', key_code: names[d] }, { action: 'wait', wait_time_ms: 120 }]);
+        if (keys.length) await s.call('user_keyboard_input', { ...on, datamodel_type: 'Client', actions: keys });
+        continue;
+      }
       // The picture leaves out every AlwaysOnTop label, so the pads look bare in it; players see them.
       const { images } = await s.call('screen_capture', { ...on, datamodel_type: 'Client', capture_id: `ScreenCapture_${i + 1}` });
       const file = join(to, `shot-${i + 1}.${images[0]?.mimeType === 'image/png' ? 'png' : 'jpg'}`);
