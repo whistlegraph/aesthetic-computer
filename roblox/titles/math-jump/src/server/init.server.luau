@@ -124,6 +124,7 @@ local function reroll()
 	set = Climb.roll(Baked, Answers, random)
 	for step, q in set do
 		signs[step].Text = Ink(q.line .. " = ?")
+		signs[step]:SetAttribute("Line", q.line)
 		for side = 1, 2 do tiles[step][side].label.Text = tostring(q.answers[side]) end
 	end
 end

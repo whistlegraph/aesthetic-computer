@@ -5,6 +5,7 @@ local Baked, Title = require(Shared:WaitForChild("Baked")), require(Shared:WaitF
 local Ink = require(Shared:WaitForChild("Ink"))
 local Letters = require(Shared:WaitForChild("Letters")).use(require(Shared:WaitForChild("Glyphs")), require(Shared:WaitForChild("Signs")))
 local Gongs = require(Shared:WaitForChild("Gongs"))
+local Talk = require(Shared:WaitForChild("Talk"))
 local glow = require(Shared:WaitForChild("Sky")).new(0.35)
 local remote = Shared:WaitForChild("Jump")
 local player = Players.LocalPlayer
@@ -45,6 +46,17 @@ end
 stage.Changed:Connect(near)
 workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(near)
 near()
+-- The question ahead, read aloud. A checkpoint asks none.
+local function ask()
+	local words = tower:FindFirstChild("Words" .. stage.Value + 1)
+	for _, o in tower:GetChildren() do
+		local label = words and o.Name == words.Name and o:FindFirstChild("TextLabel", true)
+		local line = label and label:GetAttribute("Line")
+		if line then return Talk.sum(line) end
+	end
+end
+stage.Changed:Connect(ask)
+task.delay(2, ask)
 require(script:WaitForChild("View"))(player, stage, tower)
 -- A small screen gives up the list of people: it would cover an answer.
 local function fit()

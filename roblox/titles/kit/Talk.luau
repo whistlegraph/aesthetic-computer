@@ -3,7 +3,7 @@
 local SoundService, RunService = game:GetService("SoundService"), game:GetService("RunService")
 local Say, Voice = require(script.Parent:WaitForChild("Say")), require(script.Parent:WaitForChild("Voice"))
 local Talk = {}
-Talk.id = 0 -- the uploaded voice/voice.ogg; 0 is silence
+Talk.id = 112435907224216 -- the uploaded voice/voice.ogg; 0 is silence
 
 -- Two mouths, turn about: a word starts while the last is still ending.
 local mouths, turn, line = {}, 0, nil
