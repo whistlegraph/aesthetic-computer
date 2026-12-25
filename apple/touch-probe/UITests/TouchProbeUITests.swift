@@ -43,8 +43,7 @@ final class TouchProbeUITests: XCTestCase {
 
     func testSafari() {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        safari.activate()
-        XCUIDevice.shared.system.open(URL(string: "https://aesthetic.computer/prompt")!)
+        safari.open(URL(string: "https://aesthetic.computer/prompt")!) // Not the system's open: another app may take the link.
         sleep(8)
         cycle(safari, "safari")
     }
