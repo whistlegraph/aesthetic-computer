@@ -269,8 +269,8 @@ test("the broadcast hears only the subject's paint and motion without taking a s
 test("only the subject's actual gait strikes trigger steps, once per frame", () => {
   const src = patchFootfalls(readRax("view"));
   const start = src.indexOf("if (!far && !asleep && p.alive && rig.gait.strike");
-  const end = src.indexOf("base = p.sitting", start);
-  assert.ok(start >= 0 && end > start);
+  const end = src.indexOf("\n        }\n", start) + 11;
+  assert.ok(start >= 0 && end > start + 11);
   let count = 0;
   const ctx = {
     station: { host: 1, subject: 0 },
@@ -281,6 +281,7 @@ test("only the subject's actual gait strikes trigger steps, once per frame", () 
     rig: { gait: { strike: { travel: 0.7, side: 0 }, feet: [{}] } },
     waterMotion: { foot: () => false },
     now: 4,
+    focusedBowl: null,
     onFootfall: () => count++,
   };
   const step = () => runInNewContext(src.slice(start, end), ctx);
