@@ -78,4 +78,11 @@ function Round:land(pad, now, saver)
 	return result
 end
 
+-- held: seat → how many are on it.
+function Round.emptiest(held, courts)
+	local best = 1
+	for seat = 2, courts do if (held[seat] or 0) < (held[best] or 0) then best = seat end end
+	return best
+end
+
 return Round

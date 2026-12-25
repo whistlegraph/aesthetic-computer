@@ -74,4 +74,13 @@ local high, ticks = -9, 0
 while not cloth.still and ticks < 1200 do cloth:step(1 / 60); high = math.max(high, cloth:height(13, 0)); ticks += 1 end
 check(high > 0.3 and high < 6, "it springs past flat: " .. high)
 check(cloth.still and ticks > 60 and ticks < 600, "and rings down in a few seconds: " .. ticks)
+
+local held = {}
+for person = 1, 50 do
+	local seat = Round.emptiest(held, 12)
+	held[seat] = (held[seat] or 0) + 1
+	check(seat >= 1 and seat <= 12 and held[seat] <= math.ceil(person / 12), "person " .. person .. " has a court")
+end
+held[7] -= 5
+check(Round.emptiest(held, 12) == 7, "a court left is filled first")
 print("ok " .. checks .. " checks")

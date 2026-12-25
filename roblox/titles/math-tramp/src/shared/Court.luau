@@ -23,5 +23,4 @@ function Court.at(seat, x, z, slack)
 	local c = Court.centre(seat)
 	return if math.sqrt((x - c.X) ^ 2 + (z - c.Z) ^ 2) <= Court.netRadius + slack then 0 else nil
 end
-
 return Court

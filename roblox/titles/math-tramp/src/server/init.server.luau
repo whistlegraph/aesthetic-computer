@@ -23,9 +23,9 @@ local function flush(rider)
 end
 
 local function join(player)
-	local seat = 1
-	while seats[seat] do seat += 1 end
-	seats[seat] = player
+	-- The emptiest court. A server can hold more people than courts: they share.
+	local seat = Round.emptiest(seats, Court.count)
+	seats[seat] = (seats[seat] or 0) + 1
 	local rider = { player = player, seat = seat, round = Round.new(Baked, require(Shared.Answers), Random.new()), savers = 0, savedRight = 0, spent = 0 }
 	riders[player] = rider
 	local stats = Instance.new("Folder")
@@ -62,7 +62,8 @@ end
 local function leave(player)
 	local rider = riders[player]
 	if not rider then return end
-	riders[player], seats[rider.seat] = nil, nil
+	riders[player] = nil
+	seats[rider.seat] -= 1
 	flush(rider)
 end
 
