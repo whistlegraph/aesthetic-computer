@@ -182,7 +182,9 @@ export class Holiday {
   scenery(draw, { eye, now, utc = Date.now() / 1000, still, night, volumes }) {
     this.eye = eye; this.utc = utc;
     this.cover ??= model(lying);
-    if (this.bed?.lay()) {
+    const began = performance.now(), lies = this.bed?.lay();
+    if (this.card && this.bed) this.card.spent = (this.card.spent || 0) + performance.now() - began;
+    if (lies) {
       const began = performance.now(), blast = blastAt(utc);
       if (this.blast !== undefined && blast.n !== this.blast && blast.t < 1) this.bed.dig(0, 0, 1.1, .8, .3); // (it blows its own hole)
       this.blast = blast.n; this.bed.lift = gathered(utc);
@@ -271,7 +273,8 @@ export class Holiday {
     (this.made ??= {})[seat] = packed;
     const s = this.card?.slot(key, now, packed < .5 ? 'loose' : 'ball');
     if (s && packed < 1) this.card.move(s, this.dt, { pull: [0, -3, 0], squeeze: 15 + 80 * packed, palms: .17 - .07 * packed + .02 * Math.cos(packed * Math.PI * 10) }, null, this.#far(x, y, z));
-    else if (s && bounce) this.card.move(s, this.dt, { pull: [0, -bounce, 0], squeeze: 24, palms: .16 }, null, this.#far(x, y, z));
+    else if (s && bounce) this.card.move(s, this.dt / 2, { // (only held, it sags half as fast for half the card's time)
+       pull: [0, -bounce, 0], squeeze: 24, palms: .16 }, null, this.#far(x, y, z));
     this.#lump(draw, s, x, y, z, { yaw: s ? 0 : now / 900, size: .1 * (.25 + .75 * packed), reach: packed < 1 ? .34 : .17, iso: packed < 1 ? .22 + .16 * packed : .38 });
   }
 

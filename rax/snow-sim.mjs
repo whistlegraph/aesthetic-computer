@@ -290,7 +290,7 @@ export class SnowTally {
 // The card's side. `scene.snow` on the WebGPU host, made with the first snowball.
 export class SnowPass {
   constructor(device, pipeline, layers, smooth) {
-    Object.assign(this, { device, makePipeline: pipeline, layers, smooth, count: 0, work: [], room: LANES, steps: null, beds: 0, fields: new Float32Array((SLOTS + BEDS) * FIELD), keys: new Map() });
+    Object.assign(this, { device, makePipeline: pipeline, layers, smooth, count: 0, work: [], room: LANES, asked: 0, owed: 0, beds: 0, fields: new Float32Array((SLOTS + BEDS) * FIELD), keys: new Map() });
     this.slots = Array.from({ length: SLOTS }, (_, n) => ({ n, key: null, used: 0 }));
     this.tally = new SnowTally();
     if (!device.features?.has('timestamp-query')) this.room = 4; // (a card that does not say what it costs is asked for less)
@@ -303,7 +303,7 @@ export class SnowPass {
   // Over its milliseconds a picture, the sim works fewer boxes at once; well under, more again.
   #afford() {
     const { sim } = this.tally.now;
-    if (sim > SNOW_SIM.budget && this.full) this.room = Math.max(2, this.room - 1);
+    if (sim > SNOW_SIM.budget) this.room = Math.max(2, Math.min(this.room, this.worked) - 1); // (fewer than it works now, and not only than it may)
     else if (sim < SNOW_SIM.budget * .6) this.room = Math.min(LANES, this.room + 1);
   }
   // One picture in four is timed. `clock(name)`: what a pass is given to be timed whole, or nothing.
@@ -404,11 +404,7 @@ export class SnowPass {
   // Moved on by `seconds` in a box: { pull, squeeze, palms, plane, bone, end }.
   // `far`: how far it is from the eye.
   move(s, seconds, box, strike = null, far = 0) {
-    if (this.steps === null) { // (the same for every box in a picture: they step together)
-      this.owed = Math.min((this.owed || 0) + seconds, SNOW_SIM.most * SNOW_SIM.dt);
-      this.steps = Math.floor(this.owed / SNOW_SIM.dt);
-      this.owed -= this.steps * SNOW_SIM.dt;
-    }
+    this.asked = Math.max(this.asked, seconds); // (every box in a picture steps together, as long as the one that asks the most)
     this.#job(s, { box, far, ...(strike && { strike }) });
   }
   #job(s, change) {
@@ -419,12 +415,12 @@ export class SnowPass {
   compute(encoder) {
     if (this.tally.off) this.work.length = 0; // (for the bench: test/pitch-browser.mjs RAX_VIEW=cost)
     const began = performance.now();
-    if (!this.ready || !this.work.length) { this.tally.add('steps', 0); this.tally.add('boxes', 0); this.steps = null; return; }
+    if (!this.ready || !this.work.length) { this.tally.add('steps', 0); this.tally.add('boxes', 0); this.asked = 0; return; }
     // What begins or is struck has to go now, and then the nearest. Of the rest, what is only moving stands still a picture.
     const now = w => w.fill || w.strike ? 0 : 1, due = this.work.filter(w => w.s.key !== null).sort((a, b) => now(a) - now(b) || (a.far || 0) - (b.far || 0));
-    const jobs = due.slice(0, this.room), steps = Math.max(1, this.steps || 0), data = new Float32Array(BOX * LANES);
+    const jobs = due.slice(0, this.room), owed = Math.min(this.owed + this.asked, SNOW_SIM.most * SNOW_SIM.dt), whole = Math.floor(owed / SNOW_SIM.dt), steps = Math.max(1, whole), data = new Float32Array(BOX * LANES);
     this.work = due.slice(this.room).filter(w => !now(w));
-    this.steps = null; this.full = jobs.length >= this.room;
+    this.owed = owed - whole * SNOW_SIM.dt; this.asked = 0; this.worked = jobs.length;
     this.tally.add('steps', steps * jobs.length); this.tally.add('boxes', jobs.length);
     if (due.length > jobs.length) this.tally.add('late', due.length - jobs.length);
     jobs.forEach(({ s, box = {}, strike, fill, seed = 0 }, i) => {
@@ -492,7 +488,8 @@ export class SnowPass {
     if (!this.beds) return;
     queue.writeBuffer(this.fieldBuffer, SLOTS * FIELD * 4, this.fields, SLOTS * FIELD, this.beds * FIELD);
     const write = ({ data, w, x, y }) => queue.writeTexture({ texture: this.map, origin: [x, y] }, data, { bytesPerRow: w * 4 }, [w, w]);
-    if (this.mapped !== bed) write(bed.texels()); else for (const t of bed.dirty) write(bed.texels(t));
+    if (this.mapped !== bed) write(bed.whole());
+    for (const t of bed.dirty) write(bed.texels(t));
     bed.dirty.clear();
     if (bed.puffing) queue.writeBuffer(this.puffs, 0, bed.puffs, 0, bed.puffing * 8);
     if (this.mapped !== bed || this.shelled !== bed.shellRevision) {

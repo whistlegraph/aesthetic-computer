@@ -22,22 +22,30 @@ const PILE = .26, CLIMB = [166, 66]; // as deep as one mark heaps it; and how fa
 const CAPS = 768, PROFILE = 4; // the rail's cap: pieces round it, and faces over it
 const smooth = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
-const noise = (x, z) => {
-  const i = Math.floor(x), j = Math.floor(z), u = smooth(x - i), v = smooth(z - j);
-  return (hash(i, j) * (1 - u) + hash(i + 1, j) * u) * (1 - v) + (hash(i, j + 1) * (1 - u) + hash(i + 1, j + 1) * u) * v;
+// (Each noise keeps the four corners it was last between: the next cell along is nearly always between the same.)
+const noiseOf = () => {
+  let i = NaN, j = NaN, a, b, c, d;
+  return (x, z) => {
+    const m = Math.floor(x), n = Math.floor(z), u = smooth(x - m), v = smooth(z - n);
+    if (m !== i || n !== j) { i = m; j = n; a = hash(m, n); b = hash(m + 1, n); c = hash(m, n + 1); d = hash(m + 1, n + 1); }
+    return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+  };
 };
+const noise = noiseOf(), broad = noiseOf(), fine = noiseOf();
 export const lump = (a, r) => .5 + .5 * Math.sin(a * 7 + r * 1.9) * Math.sin(a * 3 - r * 2.7 + 1.1);
 export const ragged = a => 11.7 + .5 * Math.sin(a * 5 + .6) + .34 * Math.sin(a * 11 + 2) + .2 * Math.sin(a * 23);
 
 // How deep it lies before anyone has walked in it. Less than nothing is bare stone.
 export function freshAt(x, z) {
-  const r = Math.hypot(x, z), a = Math.atan2(x, z), wave = noise(x * .9 + 7, z * .9) - .5, small = noise(x * 4.1, z * 4.1 + 3) - .5;
+  const r = Math.hypot(x, z), rail = WALK.railAt;
+  if (r > rail - .02 && r > WALK.inner) return -.05;
+  const a = Math.atan2(x, z), wave = broad(x * .9 + 7, z * .9) - .5;
+  const bare = -.05 - .05 * lump(a * 1.4, r) - .06 * (wave + .5); // (deeper under where it comes last, so that its edge stays ragged as it climbs)
+  if (r <= WALK.inner && ragged(a) <= r) return bare; // (the bare bank)
+  const small = fine(x * 4.1, z * 4.1 + 3) - .5;
   // (It lies smooth over the joints of the bank's rings.)
   const h = d => bowlHeight(r + d, 0, WALK.inner), eased = r > 9.5 && r < 12.6 ? (h(-.5) + h(-.36) + h(-.2) + h(.2) + h(.36) + h(.5)) / 6 - h(0) : 0;
-  const bare = -.05 - .05 * lump(a * 1.4, r) - .06 * (wave + .5); // (deeper under where it comes last, so that its edge stays ragged as it climbs)
   if (r <= WALK.inner) return bare + smooth((ragged(a) - r) / 1.1) * (.085 - bare + Math.max(0, eased) + .05 * lump(a, r) * smooth(r / 3) + .05 * wave + .012 * small);
-  const rail = WALK.railAt;
-  if (r > rail - .02) return -.05;
   return -.03 + smooth((r - WALK.inner - .3 - .2 * lump(a * 2, 4)) / .5) * (.075 + .05 * wave + .01 * small) + smooth((r - rail + .7) / .6) * (.05 + .1 * lump(a * 2, 7));
 }
 // Its floor: the stone, whose rings are cut into BOWL_SIDES flats.
@@ -67,15 +75,27 @@ export class SnowBed {
     this.shellRevision = 1;
     this.puffs = new Float32Array(PUFFS * 8); this.puffing = 0;
   }
-  // Laid a few rows a picture, so that no picture waits for all of it. True when it lies.
-  lay(most = 36) {
-    const from = this.rows, to = this.rows = Math.min(N, from + most);
-    for (let j = from, i = from * N; j < to; j++) for (let k = 0; k < N; k++, i++) {
-      const x = (k + .5) * CELL - SPAN / 2, z = (j + .5) * CELL - SPAN / 2, far = x * x + z * z > (WALK.outer + .1) ** 2;
-      this.deep[i] = this.fresh[i] = far ? -.05 : freshAt(x, z);
-      this.stone[i] = far ? WALK.y : stoneAt(x, z);
-    }
-    return to === N;
+  // Laid a few rows a picture, and no more than `ms` of them, so that no picture waits for it (2026-12-24: 36 rows took
+  // 18 ms, and the first half second in the bowl dropped every other refresh). True when it lies.
+  lay(most = 36, ms = 3) {
+    if (this.rows === N) return true;
+    const began = performance.now(), to = Math.min(N, this.rows + most), sheet = this.sheet ??= new Uint16Array(N * N * 2);
+    do {
+      const j = this.rows++;
+      for (let k = 0, i = j * N; k < N; k++, i++) {
+        const x = (k + .5) * CELL - SPAN / 2, z = (j + .5) * CELL - SPAN / 2, far = x * x + z * z > (WALK.outer + .1) ** 2;
+        this.deep[i] = this.fresh[i] = far ? -.05 : freshAt(x, z);
+        this.stone[i] = far ? WALK.y : stoneAt(x, z);
+        sheet[2 * i] = half(this.stone[i] + this.deep[i]); sheet[2 * i + 1] = half(this.deep[i]);
+      }
+    } while (this.rows < to && performance.now() - began < ms);
+    return this.rows === N;
+  }
+  // The whole map for a card that has none of it: as it was laid the first time (what has been marked since is `dirty`), then as it lies.
+  whole() {
+    const data = this.sheet;
+    this.sheet = null;
+    return data ? { data, w: N, x: 0, y: 0 } : this.texels();
   }
   capAt(k) { const a = k * TURN / CAPS; return .04 + .05 * lump(a * 3, 5) + .025 * noise(k * .37, 2); }
   // How deep it is at a place now; nothing off the snow.

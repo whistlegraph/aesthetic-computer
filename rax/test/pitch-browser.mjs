@@ -88,6 +88,7 @@ try {
     put(sa, 0, -8); await a.evaluate(() => rax.look({ yaw: 0, pitch: -12 })); await wait(3000); await cost('still, court');
     await a.evaluate(() => rax.look({ yaw: 0, pitch: -60 })); await wait(300); await cost('looking at the snow');
     put(sa, -6, -4); await a.evaluate(() => rax.look({ yaw: 40, pitch: -12 })); await a.keyboard.down('KeyW'); await a.keyboard.down('KeyD'); await cost('running'); await a.keyboard.up('KeyW'); await a.keyboard.up('KeyD');
+    put(sa, 0, -8); m.seats[sa].snowball = { phase: 2, at: m.tick, pull: 0 }; await wait(1500); await cost('holding a ball'); delete m.seats[sa].snowball;
     put(sa, 0, -8); await a.evaluate(() => rax.look({ yaw: 0, pitch: -8 })); await a.evaluate(() => raxStatsPanel(true)); await cost('fight, 8 a second'); await a.screenshot({ path: join(out, 'panel.png') }); await a.evaluate(() => raxStatsPanel(false));
     await a.evaluate(() => { const c = document.querySelector('canvas').raxStats.snow; c.off = true; }); await wait(1500); await cost('fight, sim off');
     await browser.close(); process.exit(0);
