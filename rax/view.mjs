@@ -6055,7 +6055,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     brisk.step(now, !xr && !replaying && !filmSample && !blueprint);
     // 🖼️ How small the picture is drawn is its own step (screen-lod.mjs FrameQuality): a main thread that runs long sheds work by `qualityLevel` and keeps its pixels.
-    pictureLevel = !xr && !parked && orbit <= 0 ? quality.picture : 1;
+    // (`raxPicture = 0` to 5, from an inspector, holds one step so what each costs a card can be measured on it.)
+    pictureLevel = !xr && !parked && orbit <= 0 ? globalThis.raxPicture ?? quality.picture : 1;
     const yardLight=survival && !blueprint && !daylight && !orbit && !xr?.mixed &&
       rocketLights(null,trainingTick,rockets,bursts,!!reducedMotion?.matches);
     lights = bowlLights(blackout || blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball, courtLight || yardLight);
