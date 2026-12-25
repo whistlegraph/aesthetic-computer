@@ -5,7 +5,7 @@
   "keywords": ["math", "jump", "tower", "times tables"],
   "rax": { "activity": "bowl trampoline equations", "address": "https://rax.ac/~trampbowl", "modules": ["trampoline-combo.mjs", "trick-calls.mjs"] },
   "serverSize": 24,
-  "target": { "universeId": null, "placeId": null, "shareLink": null },
+  "target": { "universeId": 10794270133, "placeId": 118233766891684, "shareLink": null },
   "products": { "skip": { "id": 0, "name": "Skip Ahead", "robux": 19 } },
   "passes": { "rainbow": { "id": 0, "name": "Rainbow Trail", "robux": 49 } }
 }
