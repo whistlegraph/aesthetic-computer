@@ -85,6 +85,7 @@ export class Pen {
     //   touch events actually takes effect in browsers that default to passive.
     // - The goal is to prevent double-tap-to-zoom when `native-cursor` is not set.
     const preventDoubleTap = (event) => {
+      if (event.type === "touchend" && this.keepTap?.()) return; // Its click opens the keyboard.
       // Only prevent double tap to Zoom if native-cursor is disabled.
       if (document.body.classList.contains("native-cursor") === false) {
         event.preventDefault();

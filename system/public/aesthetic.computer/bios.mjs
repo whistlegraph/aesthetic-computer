@@ -3291,6 +3291,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       wrapper.addEventListener(
         "touchstart",
         function (event) {
+          if (event.touches.length === 1 && keyboard?.tapThrough?.()) return;
           if (
             (document.hasFocus() &&
               !ticketWrapper &&
@@ -16217,8 +16218,37 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           input.blur();
         });
 
+        // iOS 27 raises its keyboard only for a focus made in the tap's own
+        // `click`, and a prevented touch never gets one. A focus made on the
+        // lift takes the caret and shows no keys (iPhone, 27.2.1, 2026-12-24).
+        // So the lift decides, and the click right after it opens.
+        let openOnClick = false;
+        keyboard.tapThrough = () => touchKeyboard && currentPieceHasKeyboard;
+        pen.keepTap = keyboard.tapThrough;
+        if (touchKeyboard) {
+          // Pressing the canvas would otherwise take the editor's focus away.
+          wrapper.addEventListener("mousedown", (e) => {
+            if (currentPieceHasKeyboard && (e.target === wrapper || e.target.tagName === "CANVAS")) e.preventDefault();
+          });
+          wrapper.addEventListener("click", () => {
+            if (!openOnClick) return;
+            openOnClick = false;
+            openEditor();
+          });
+        }
+        function openEditor() {
+          keyboardOpenMethod = "pointer";
+          console.log("⌨️🟢 [bios tap] calling input.focus() | keyboardOpen:", keyboardOpen);
+          // The tap that lifts the prompt's curtain is felt (before the
+          // focus, so the hidden switch never holds it).
+          if (touchKeyboard && currentPiece?.endsWith("/disks/prompt")) haptic();
+          if (!touchKeyboard) window.focus();
+          input.focus({ preventScroll: true });
+        }
+
         let keyboardPress, suggestionPress;
         window.addEventListener("pointerdown", (e) => {
+          openOnClick = false; // A drag or a long hold ends without a click.
           if (e.isPrimary) {
             // The worker may already have completed the row by pointerup.
             suggestionPress = keyboard.promptControls && hitboxes["prompt-suggestions"]?.contains(e)
@@ -16274,14 +16304,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
                 input.blur();
               }
             } else {
-              keyboardOpenMethod = "pointer";
-              // input.removeAttribute("readonly");
-              console.log("⌨️🟢 [bios pointerup] calling input.focus() | keyboardOpen:", keyboardOpen);
-              // The tap that lifts the prompt's curtain is felt (before the
-              // focus, so the hidden switch never holds it).
-              if (touchKeyboard && currentPiece?.endsWith("/disks/prompt")) haptic();
-              if (!touchKeyboard) window.focus();
-              input.focus({ preventScroll: true });
+              if (touchKeyboard) openOnClick = true;
+              else openEditor();
             }
           }
         });
