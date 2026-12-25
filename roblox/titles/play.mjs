@@ -2,7 +2,9 @@
 // Plays a built title in Roblox Studio, here or on another Mac over ssh, and brings
 // back what it saw.
 //
-//   node play.mjs <slug> <script.luau> [--on poorslice] [--phone portrait|landscape] [--to dir]
+//   node play.mjs <slug> <script.luau> [--on poorslice] [--phone portrait|landscape] [--to dir] [--live]
+//
+// --live plays the place that live.mjs left open, and leaves it open.
 //
 // The script runs as the player. A line `-- shot` takes a picture there; each part
 // between shots is a run of its own, so what they share goes in `shared`.
@@ -41,17 +43,17 @@ export async function studio(host) {
 }
 const list = async s => JSON.parse((await s.call('list_roblox_studios')).text).studios;
 
-export async function play({ place, script, host, phone, to }) {
+export async function play({ place, script, host, phone, to, live }) {
   const s = await studio(host);
   try {
     let one;
-    for (let i = 0; i < 10 && !(one = (await list(s))[0]); i++) await wait(1000);
+    for (let i = 0; i < 25 && !(one = (await list(s))[0]); i++) await wait(1000);
     if (!one) throw Error(`No Studio is open on ${host || 'this Mac'}.`);
-    if (one.mode && one.mode !== 'Unavailable') throw Error(`Studio is busy with ${one.name}. Close it first.`);
-    if (host) execFileSync('scp', ['-q', place, `${host}:/tmp/titles-play.rbxlx`]);
+    if (live && one.placeId !== live) throw Error('That place is not open: run live.mjs first.');
+    if (!live && one.mode && one.mode !== 'Unavailable') throw Error(`Studio is busy with ${one.name}. Close it first.`);
+    if (host && !live) execFileSync('scp', ['-q', place, `${host}:/tmp/titles-play.rbxlx`]);
     const on = { studio_id: one.id };
-    const opened = JSON.parse((await s.call('open_place', { ...on, file_path: host ? '/tmp/titles-play.rbxlx' : place }, 90)).text);
-    on.studio_id = opened.studio_id || one.id;
+    if (!live) on.studio_id = JSON.parse((await s.call('open_place', { ...on, file_path: host ? '/tmp/titles-play.rbxlx' : place }, 90)).text).studio_id || one.id;
     const run = (datamodel_type, code, timeout = 60) => s.call('execute_luau', { ...on, datamodel_type, code, timeout }, timeout + 15);
     if (phone) await run('Edit', `local d = game:GetService("StudioDeviceSimulatorService") d:SetDeviceAsync("iphone_13") task.wait(0.4) d:SetOrientationAsync(Enum.ScreenOrientation.${phone === 'landscape' ? 'LandscapeRight' : 'Portrait'})`);
     await s.call('start_stop_play', { ...on, is_start: true }, 90);
@@ -67,6 +69,7 @@ export async function play({ place, script, host, phone, to }) {
     console.log('console:', (await s.call('get_console_output', on)).text || 'nothing');
     await s.call('start_stop_play', { ...on, is_start: false }, 90);
     if (phone) await run('Edit', 'game:GetService("StudioDeviceSimulatorService"):StopSimulationAsync()');
+    if (live) return;
     await s.call('save_place', on, 60);
     await s.call('close_place', on, 75);
   } finally { s.close(); }
@@ -76,6 +79,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [slug, file, ...rest] = process.argv.slice(2);
   const flag = name => { const i = rest.indexOf(`--${name}`); return i < 0 ? null : rest[i + 1]; };
   if (!slug || !file) { console.error('node play.mjs <slug> <script.luau> [--on host] [--phone portrait|landscape] [--to dir]'); process.exit(1); }
-  await play({ place: resolve(here, slug, 'build', `${slug}.rbxlx`), script: readFileSync(file, 'utf8'), host: flag('on'), phone: flag('phone'), to: resolve(flag('to') || join(here, slug, 'build', 'play')) });
+  const live = rest.includes('--live') && Number(JSON.parse(readFileSync(resolve(here, slug, 'title.json'), 'utf8')).target.placeId);
+  await play({ live, place: resolve(here, slug, 'build', `${slug}.rbxlx`), script: readFileSync(file, 'utf8'), host: flag('on'), phone: flag('phone'), to: resolve(flag('to') || join(here, slug, 'build', 'play')) });
   process.exit(0);
 }

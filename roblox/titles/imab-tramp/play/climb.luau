@@ -29,6 +29,6 @@ return string.format("%.0f fps", shared.n / (os.clock() - shared.t0))
 -- shot
 local t = os.clock()
 repeat task.wait() until (shared.log[#shared.log]):find("right 20$") or os.clock() - t > 45
-task.wait(2.6)
+task.wait(4.4)
 return table.concat(shared.log, ", ")
 -- shot

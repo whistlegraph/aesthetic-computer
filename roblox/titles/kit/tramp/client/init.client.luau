@@ -166,8 +166,10 @@ RunService:BindToRenderStep("MathTramp", Enum.RenderPriority.Camera.Value + 1, f
 	local side, rise = 1 - math.exp(-9 * dt), 1 - math.exp(-14 * dt)
 	watching = Vector3.new(watching.X + (want.X - watching.X) * side, watching.Y + (want.Y - watching.Y) * rise, watching.Z + (want.Z - watching.Z) * side)
 	-- Close in, the pads fill the screen, and a count beside an answer reads as a power.
-	tally.Visible = tight < 0.4
-	for i = 1, 2 do ways[i].Visible = tight < 0.4 end
+	-- And away from the start nobody is counting.
+	local counting = tight < 0.4 and here == 0
+	tally.Visible = counting
+	for i = 1, 2 do ways[i].Visible = counting end
 	-- Over the top of the flight, the next tramp gets the cloth: the last has stopped shaking.
 	if here ~= 0 and road.id ~= here and v.Y < 0 then road:move(here) end
 	start:draw()
