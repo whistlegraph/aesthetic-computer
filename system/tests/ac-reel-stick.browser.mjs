@@ -157,42 +157,25 @@ try {
   // A browser may keep its wheel target on the prompt after the iframe slides
   // under the stationary mouse. Exercise that delivery, then a native guest wheel.
   await page.emulateMedia({reducedMotion: 'no-preference'});
-  // Playwright sends a complete mouse notch. Delay its scrollend to model
-  // a trackpad that remains in contact after the same native displacement.
-  const hold = frame => frame.evaluate(() => {
-    window.addEventListener('scrollend', e => e.stopImmediatePropagation(), {
-      capture:true, signal:(window.heldEnd = new AbortController()).signal,
-    });
+  // Travel is followed both ways while deltas keep coming, and a silence lets go
+  // (lib/mime-wheel.mjs). The sheet's lowest reach is noted as it moves.
+  await page.evaluate(() => {
+    window.reached = innerHeight;
+    (function watch() { reached = Math.min(reached, document.querySelector('iframe').getBoundingClientRect().y); requestAnimationFrame(watch); })();
   });
-  const lift = frame => frame.evaluate(() => {
-    window.heldEnd.abort();
-    document.dispatchEvent(new Event('scrollend'));
-  });
-  await hold(page);
-  await hold(guest);
-  await page.mouse.wheel(0, 60);
-  await page.waitForFunction(() => Math.abs(document.querySelector('iframe').getBoundingClientRect().y - 40) < 1);
-  await page.waitForTimeout(450);
-  assert.equal(await page.locator('iframe').evaluate(el => el.getBoundingClientRect().y), 40);
+  const range = frame => frame.evaluate(() => [document.documentElement.scrollHeight <= innerHeight + 1, scrollY]);
+  assert.deepEqual([await range(page), await range(guest)], [[true, 0], [true, 0]], 'nothing on the page can scroll');
+  await page.mouse.wheel(0, 45);
   await page.mouse.wheel(0, -32);
-  await page.waitForFunction(() => Math.abs(document.querySelector('iframe').getBoundingClientRect().y - 72) < 1);
-  await lift(page);
-  await lift(guest);
   await page.waitForFunction(() => !acMimeSheet.up);
+  const reached = await page.evaluate(() => reached);
+  assert.ok(reached >= 54 && reached < 100, `the sheet followed the wheel and went home (${reached})`);
   await page.mouse.wheel(0, 70);
   await page.waitForFunction(() => document.querySelector('iframe').style.pointerEvents === 'auto');
   assert.equal(await guest.evaluate(() => window.atCard), '$one');
-  await hold(guest);
-  await hold(page);
   await page.mouse.wheel(0, 70);
-  await guest.waitForFunction(() => document.querySelector('canvas').getContext('2d').getImageData(0,30,1,1).data[0] === 255);
-  await page.waitForTimeout(450);
-  shot = await pixels();
-  assert.deepEqual(rgb(shot, 0, 30), [255,220,145]);
-  assert.equal(await guest.evaluate(() => window.atCard), '$one');
-  await lift(page);
-  await lift(guest);
   await guest.waitForFunction(() => window.atCard === '$two');
+  assert.deepEqual([await range(page), await range(guest)], [[true, 0], [true, 0]]);
   await page.mouse.wheel(0, 60);
   await guest.waitForFunction(() => window.atCard === '$three');
   await page.mouse.wheel(0, 60);
