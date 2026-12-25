@@ -54,7 +54,10 @@ end
 -- Put what is written on the pads onto a tramp's pads.
 local function write(id, words)
 	local court = world:WaitForChild("Court" .. id)
+	-- One sign has a whole pad to itself.
+	local size = if id == 0 then UDim2.new(14, 30, 10, 24) else UDim2.new(10, 24, 6, 18)
 	for pad, face in faces do
+		face.board.Size = size
 		local disk = pad <= Court.pads(id) and court:WaitForChild("Pad" .. pad)
 		face.board.Enabled = disk and words[pad] ~= nil
 		if disk then

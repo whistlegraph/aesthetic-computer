@@ -23,7 +23,7 @@ function Letters.lay(text)
 				table.insert(out, { x = column + r[1], y = r[2], w = r[3], color = color })
 				widest = math.max(widest, r[1] + r[3])
 			end
-			column += if Signs[drawn] and widest <= 3 then 4 else Letters.wide
+			column += if Signs[drawn] and widest <= 3 then 4 else math.max(Letters.wide, widest + 1)
 			i += #(c or drawn)
 		end
 	end
