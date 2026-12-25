@@ -8,6 +8,7 @@
       "MathTramp": { "$path": "src/server", "Store": { "$path": "../kit/Store.luau" }, "Shop": { "$path": "../kit/Shop.luau" } }
     },
     "StarterPlayer": { "StarterPlayerScripts": { "MathTrampClient": { "$path": "src/client" } } },
+    "StarterGui": { "$properties": { "ScreenOrientation": "Sensor" } },
     "Lighting": { "$properties": { "Technology": "ShadowMap", "ClockTime": 14, "Brightness": 2, "Ambient": [0.5, 0.45, 0.6] } }
   }
 }
