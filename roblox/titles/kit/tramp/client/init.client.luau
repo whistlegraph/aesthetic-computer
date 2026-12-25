@@ -204,7 +204,7 @@ end)
 
 -- Coming down: tell the server where, then ride the cloth down and up for as
 -- long as rax's does, and go. The wait for the answer hides at the bottom.
-local pressed, body
+local pressed, body, unsaid
 local function launch(root, humanoid, result)
 	-- Dropped: through the cloth, and up again wherever the server says.
 	if result.drop then
@@ -221,8 +221,10 @@ local function launch(root, humanoid, result)
 	from, here = result.from, result.at
 	-- A tap meant for the last tramp is not meant for this one.
 	if from ~= here then drag:clear() end
-	-- The sum is read on the way up, once; the start counts instead.
-	if result.ask and result.kind ~= "again" then Talk.sum(result.ask.line) elseif result.at == 0 and result.count then Talk.number(result.count) end
+	-- The sum is read on the way up, once; one given in a fall waits for the next
+	-- bounce. The start counts instead.
+	if result.at == 0 then unsaid = nil; if result.count then Talk.number(result.count) end
+	elseif unsaid then Talk.sum(unsaid); unsaid = nil end
 	root.AssemblyLinearVelocity = Vector3.new(drift.X, result.launch, drift.Z)
 	if trail then
 		trail.Color = if player:GetAttribute("rainbow") then ColorSequence.new(rainbow) else ColorSequence.new(Court.colors[(result.streak % 3) + 1])
@@ -253,6 +255,7 @@ local function tell(result)
 	end
 end
 remote.OnClientEvent:Connect(function(result)
+	unsaid = result.ask and result.ask.line or unsaid
 	if pressed then result.from = pressed.id; pressed.result = result end
 	if result.kind == "fell" or falling then here = result.at end
 	tell(result)
