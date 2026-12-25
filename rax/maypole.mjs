@@ -149,13 +149,15 @@ export function createMaypole(model, tint) {
     }
   });
   const ropes = new Map(); // ribbon index, or 'x' + seat for a second hand on one → { at, was, held, loose }
-  let last = 0;
+  let last = 0, hung = null;
   const round = RAXBOWLPOLE.radius + .03;
   const top = (i, wound = 0) => { const a = i * TAU / M.count + wound, r = wound ? round + .02 : .34; return [Math.sin(a) * r, M.crown - woundDown(wound), Math.cos(a) * r]; };
   const line = (a, b) => Array.from({ length: LINKS + 1 }, (_, k) => a.map((v, j) => v + (b[j] - v) * k / LINKS));
 
-  return (draw, { now, weather, players, me, seat, still, wound = [] }) => {
+  // `due`: false on a picture that may show the ribbons as they last hung (brisk.mjs). One in a hand is always made.
+  return (draw, { now, weather, players, me, seat, still, wound = [], due = true }) => {
     draw(crown);
+    if (!due && hung && !(me?.alive && me.ribbon) && !players.some(p => p?.alive && p.ribbon)) return draw(hung, 0, 0, 0, 0, 0, 1, 0, false);
     const dt = Math.min(.05, (now - (last || now)) / 1000), t = now / 1000;
     last = now;
     const hands = new Map();
@@ -237,6 +239,6 @@ export function createMaypole(model, tint) {
         }
       }
     });
-    draw(cloth, 0, 0, 0, 0, 0, 1, 0, false);
+    draw(hung = cloth, 0, 0, 0, 0, 0, 1, 0, false);
   };
 }

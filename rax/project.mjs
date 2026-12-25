@@ -185,6 +185,21 @@ export class Projector {
     const a = this.wide() + Math.asin(r / far);
     return a < Math.PI && (wx * f[0] + wy * f[1] + wz * f[2]) / far < Math.cos(a);
   }
+  // The planes of `unseen` for one point with some room about it, asked before
+  // a mote or a flake is made at all. Null where the picture isn't flat.
+  misses() {
+    if ((this.planet && this.bends) || (!this.card && this.lens) || this.warpStrength || this.reflect || this.immersive) return null;
+    const { x: ex, y: ey, z: ez } = this.eye, [fx, fy, fz] = this.forward, [rx, ry, rz] = this.right, [ux, uy, uz] = this.up;
+    const stretch = this.card ? this.stretch || 1 : 1, sx = this.sx * stretch, sy = this.sy * stretch, ox = this.shiftX || 0, oy = this.shiftY || 0;
+    const wide = Math.hypot(sx, 1 + Math.abs(ox)), tall = Math.hypot(sy, 1 + Math.abs(oy)), eyes = this.eyeBounds;
+    return (px, py, pz, r) => {
+      const x = px - ex, y = py - ey, z = pz - ez, ahead = x * fx + y * fy + z * fz;
+      if (ahead + r < NEAR) return true;
+      if (eyes) r += eyes.gap + eyes.turn * (ahead + r);
+      return Math.abs((x * rx + y * ry + z * rz) * sx + ox * ahead) - ahead > r * wide ||
+        Math.abs((x * ux + y * uy + z * uz) * sy + oy * ahead) - ahead > r * tall;
+    };
+  }
   // A screen-space mesh is contiguous in the scene. Keep its range so the
   // lens can submit it in one HUD pass, even when more world geometry follows.
   markOverlay(first) {

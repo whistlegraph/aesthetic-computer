@@ -59,8 +59,18 @@ export class FrameQuality {
   wait = RECOVERY; // good windows before the picture is tried one step finer
   roseAt = -Infinity;
   fellAt = -Infinity;
+  // A phone with a 120 Hz screen (`quick`, set by the view). Once some of its
+  // pictures do come 8 ms apart it is `fast`, and then work that costs it
+  // that rate is shed too, and detail is not given back while it would.
+  // `picture` has no part in this: 120 a second is never bought with a
+  // coarser picture.
+  quick = false;
+  fast = false;
+  brief = 0;
+  skipped = 0;
+  long = 0;
 
-  clear() { this.elapsed = this.frames = this.missed = this.busy = this.heavy = this.backlog = this.reports = this.late = 0; }
+  clear() { this.brief = this.skipped = this.long = this.elapsed = this.frames = this.missed = this.busy = this.heavy = this.backlog = this.reports = this.late = 0; }
   // The picture one step smaller. A step finer that did not last half a
   // minute is waited for twice as long the next time: a scene the card
   // cannot carry is not tried again every nine seconds.
@@ -81,6 +91,9 @@ export class FrameQuality {
     }
     this.elapsed += gap;
     this.frames++;
+    if (gap < 11) this.brief++;
+    if (gap > 12) this.skipped++;
+    if (workMs >= 7) this.long++;
     if (gap > 19) {
       this.missed++;
       if (workMs >= 9) this.heavy++;
@@ -126,8 +139,13 @@ export class FrameQuality {
     this.severe = this.level === 3 && this.elapsed > 40 * this.frames &&
       this.busy >= this.frames * .5 ? this.severe + 1 : 0;
     const slow = this.missed >= this.frames * .22 && this.busy >= this.frames * .2;
+    this.fast = this.quick && this.brief >= this.frames * .1;
+    const short = this.fast && this.long >= this.frames * .25;
     if (slow) {
       if (this.level < 3 || this.severe >= 2) this.level++;
+      this.recovery = 0;
+    } else if (short) {
+      if (this.level < 3 && this.skipped >= this.frames * .25) this.level++;
       this.recovery = 0;
     } else if (this.missed < this.frames * .06 && this.busy < this.frames * .25) {
       if (++this.recovery >= RECOVERY) {

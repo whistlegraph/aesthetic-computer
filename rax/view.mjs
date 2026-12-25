@@ -160,6 +160,7 @@ import { ywftLine } from './ywft-bold.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading, MoteGrid } from './air.mjs';
 import { Holiday, snowGround } from './holiday.mjs';
+import { Brisk } from './brisk.mjs';
 import { SNOW, HAND, onSnow, packOf, pullOf } from './snowball.mjs';
 import { drawPose, throwPose, PITCH } from './pitch.mjs';
 import { projectRadio, radioFalloff, radioClock } from './radio-field.mjs';
@@ -2902,6 +2903,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let cost = 0; // milliseconds a frame's drawing takes on this machine, eased
   let plain = 0;
   const quality = new FrameQuality();
+  quality.quick = !!iphoneDisplay;
+  const brisk = new Brisk(); // 🏃 which picture makes the decorations again on a fast screen
+  let snowAir = null, glassPanes = null, catFelt = null; // what each last made
+  const catCoats = new Map();
   let lensFull = 0; // how full of triangles the last frame was, 0 to 1: the lens halves edges less finely when it runs high
   // Standalone Rax uses the prompt's default. Split TV views follow the first seat.
   const defaultDensity = defaultPixelDensity();
@@ -6048,6 +6053,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (worldWaves.rocketWaves) worldWaves.unit = 1 / (layoutWidth * Math.sqrt(zoom));
     }
     qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
+    brisk.step(now, !xr && !replaying && !filmSample && !blueprint);
     // 🖼️ How small the picture is drawn is its own step (screen-lod.mjs FrameQuality): a main thread that runs long sheds work by `qualityLevel` and keeps its pixels.
     pictureLevel = !xr && !parked && orbit <= 0 ? quality.picture : 1;
     const yardLight=survival && !blueprint && !daylight && !orbit && !xr?.mixed &&
@@ -6852,7 +6858,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (bowl && ship && focusedBowl) drawPole(draw,eye,course,windSeconds,!!reducedMotion?.matches,weather,players,me,seat);
         if (focusedBowl === 'holiday') holiday.frame(ff1Player ? null : projector.scene?.snow,now,glowLight);
         if (bowl && focusedBowl === 'holiday' && !blueprint) holiday.scenery(draw,{eye,now,utc:windSeconds,still:!!reducedMotion?.matches,night:glowLight,volumes});
-        if (bowl && focusedBowl === 'holiday' && !blueprint) drawMaypole(draw,{now,weather,players,me,seat,still:!!reducedMotion?.matches,wound:snowFight?.wound});
+        if (bowl && focusedBowl === 'holiday' && !blueprint) drawMaypole(draw,{now,weather,players,me,seat,still:!!reducedMotion?.matches,wound:snowFight?.wound,due:brisk.due(1)});
         if (bowl && barOpen) drawHighBar(draw,players,me,seat);
         if (bowl && BARE_STAGE && !focusedBowl) drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
         if (bowl && BARE_STAGE) {
@@ -8151,12 +8157,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
         px -= ox; pz -= oz; low = at.y + deep + (.32 - .19 * at.rag.temper) * CAT_SIZE - oy;
       }
       const how = backend === 'canvas2d' ? null : { time: worldTime, flow: [0, 0, limp ? 0 : -Math.min(.7, .11 * at.state.speed)], shiver: cat.mood === MOOD.purr ? 1 : 0, coat: textures.picture(catCoatKey) };
+      // 🏃 (On a fast screen she is posed and her fur blown every second picture; where she is, is new in every one.)
+      if (brisk.due(0) || !catFelt || catFelt.pose !== cat.pose) catFelt = { pose: cat.pose, time: worldTime, felt: { ...felt }, n: brisk.n };
+      const posed = catFelt.time;
       for (const { shape, fur } of catBody(cat.pose)) {
-        const frame = sourceFrame(shape, worldTime, true, undefined, felt);
-        drawActor(filmSource(shape, worldTime, frame.vertices, far, true), px, low, pz, at.yaw, spin, CAT_SIZE, side, frame.boxes);
+        const frame = sourceFrame(shape, posed, true, undefined, catFelt.felt);
+        drawActor(filmSource(shape, posed, frame.vertices, far, true), px, low, pz, at.yaw, spin, CAT_SIZE, side, frame.boxes);
         // 🧶 Her fur: soft shells round her, more of them the nearer she is, coloured by her coat as it runs. It is swept back as she
         // runs and trembles as she purrs (fur.mjs). (Not on the canvas, which has no pigments; and not on a tape, which keeps her body.)
-        const coat = how && fur?.(frame, furShells(far / zoom), how);
+        const picks = furShells(far / zoom), worn = picks.join();
+        let kept = catCoats.get(shape);
+        if (!kept || kept.worn !== worn || kept.how !== !!how || kept.n !== catFelt.n) catCoats.set(shape, kept = { worn, how: !!how, n: catFelt.n, coat: how && fur?.(frame, picks, how) });
+        const coat = kept.coat;
         if (!coat) continue;
         const taped = filmActors;
         filmActors = null;
@@ -14107,12 +14119,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       draw(m, 0, 0, 0);
     }
+    if (!(weather?.snow > 0)) snowAir = null;
     // ❄️ Falling snow is a volume the room stands in (holiday.mjs): the eye goes through it, and bodies part it.
     if (weather?.snow > 0) {
-      const m = holiday.air({ eye:{x:eye?.x || 0,y:eye?.y || 0,z:eye?.z || 0}, ride:me?.alive && !third ? {x:me.vx || 0,y:me.vy || 0,z:me.vz || 0} : null,
+      const m = !brisk.due(0) && snowAir ? snowAir : holiday.air({ eye:{x:eye?.x || 0,y:eye?.y || 0,z:eye?.z || 0}, ride:me?.alive && !third ? {x:me.vx || 0,y:me.vy || 0,z:me.vz || 0} : null,
         right:projector.right, up:projector.up, now, wind:weather.wind || 0, blown:heading(weather), density:weather.snow,
         still:!!reducedMotion?.matches, players, soft:projector.card,
-        ground:ship ? snowGround : () => 0, quads:(ff1Player ? 500 : qualityLevel >= 2 ? 800 : 1700) * Math.min(1,worldScale) });
+        ground:ship ? snowGround : () => 0, quads:(ff1Player ? 500 : qualityLevel >= 2 ? 800 : 1700) * Math.min(1,worldScale), misses:projector.misses() });
+      snowAir = m;
       if (projector.card) veiled.push(m);
       else draw(m, 0, 0, 0);
     }
@@ -14739,18 +14753,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     if (ship && !blueprint && !xr?.mixed) {
-      const reflected=[];
-      if (focusedBowl) reflected.push({x:0,z:0,y:0,width:.36,height:12,ink:0xd4f6ff});
-      if (race) for (const c of race.cars)
-        reflected.push({x:c.x,z:c.z,y:c.y+.12,width:.96,height:.39,ink:RC_COLORS[c.id][1]});
-      for (const p of players) if (p?.alive && p.y>1 && Math.hypot(p.x,p.z)<WALK.railAt) {
-        reflected.push({x:p.x,z:p.z,y:p.y-1.48,width:.45,height:1.26,ink:seatColor(p.seat)});
-        reflected.push({x:p.x,z:p.z,y:p.y-.21,width:.34,height:.42,ink:0xfbe6c9});
+      if (brisk.due(1) || !glassPanes) {
+        const reflected=[];
+        if (focusedBowl) reflected.push({x:0,z:0,y:0,width:.36,height:12,ink:0xd4f6ff});
+        if (race) for (const c of race.cars)
+          reflected.push({x:c.x,z:c.z,y:c.y+.12,width:.96,height:.39,ink:RC_COLORS[c.id][1]});
+        for (const p of players) if (p?.alive && p.y>1 && Math.hypot(p.x,p.z)<WALK.railAt) {
+          reflected.push({x:p.x,z:p.z,y:p.y-1.48,width:.45,height:1.26,ink:seatColor(p.seat)});
+          reflected.push({x:p.x,z:p.z,y:p.y-.21,width:.34,height:.42,ink:0xfbe6c9});
+        }
+        glassPanes=glassPanels(model,eye,course.up,lamp,sky,today ? rgb(today.zenith) : sky,reflected,cuts);
       }
-      const panes=glassPanels(model,eye,course.up,lamp,sky,today ? rgb(today.zenith) : sky,reflected,cuts);
       const {thin,resident}=projector;
       projector.thin=projector.resident=null;
-      try { draw(panes,0,0,0,0,0,1,0,false); }
+      try { draw(glassPanes,0,0,0,0,0,1,0,false); }
       finally { projector.thin=thin; projector.resident=resident; }
     }
     if (rcDrawing) {

@@ -446,8 +446,9 @@ export class Holiday {
   // The falling flakes and the loose powder as one half-clear mesh. A flake
   // is a point of an endless lattice that falls and drifts with the wind;
   // the box round the eye is where it is drawn. `density` 0 to 1. `eighths`
-  // takes how solid each quad is.
-  air({ eye, ride, right, up, now, wind, blown, density, still, players, soft, ground, quads = 1500 }) {
+  // takes how solid each quad is. `misses` (project.mjs) passes over a flake
+  // outside the picture: the box goes all the way round the eye.
+  air({ eye, ride, right, up, now, wind, blown, density, still, players, soft, ground, quads = 1500, misses = null }) {
     const flakes = this.#flakes ??= Array.from({ length: 2600 }, (_, i) => {
       const box = BOXES[i % 5 < 2 ? 1 : 0];
       return { box, x: hash(i) * box.span, y: hash(i + .31) * box.tall, z: hash(i + .67) * box.span,
@@ -466,6 +467,7 @@ export class Holiday {
     });
     const eighths = [], count = Math.min(flakes.length, Math.round(quads * Math.min(1, .3 + .8 * density)));
     const streak = ride && !still ? Math.min(1, Math.max(0, Math.hypot(ride.x, ride.y, ride.z) - 3) / 9) : 0;
+    const trail = streak ? .03 * streak * Math.hypot(ride.x, ride.y, ride.z) : 0;
     const puffs = this.bed?.puffs; // (a card without the lying snow has the grains and no clouds)
     if (puffs) this.bed.puffing = 0;
     this.axes = { right, up };
@@ -506,6 +508,11 @@ export class Holiday {
         if (d < .3 || d > half) continue;
         x += eye.x; z += eye.z;
         const wy = y + eye.y;
+        if (misses) { // (room about it for its own size, and beside a body for the push that may bring it into the picture)
+          let room = .2 + trail;
+          for (const { p } of near) if (Math.abs(x - p.x) < 1.1 && Math.abs(z - p.z) < 1.1) { room = 2 + trail; break; }
+          if (misses(x, wy, z, room)) continue;
+        }
         // Under the stone it is already lying.
         const floor = ground(x, z, true);
         if (floor != null && wy < floor) continue;
@@ -518,6 +525,7 @@ export class Holiday {
         // Never under about a pixel across; fading into the depth of the fall.
         const s = Math.max(Math.min(f.s, d * .009), d * .0034), // (nor so near the eye that it is seen to be a lozenge)
           k = d > .8 * half ? 3 : d > 6 ? 6 : 7;
+        if (misses?.(x, wy, z, s * 2.2 + trail)) continue;
         if (streak && d < 6) { // run at it and the near snow draws out into lines
           const tail = .03 * streak * (1 - d / 6), ax = ride.x * tail, ay = ride.y * tail, az = ride.z * tail;
           quad([x - right[0] * s, wy - right[1] * s, z - right[2] * s], [x + right[0] * s, wy + right[1] * s, z + right[2] * s],
