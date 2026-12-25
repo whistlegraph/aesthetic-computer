@@ -98,4 +98,19 @@ local before = Peek.over(0)
 check(before == Peek.close and Peek.over(1000) == Peek.wide, "close for the hit, wide for the choice")
 for h = 1, 60 do local back = Peek.over(h); check(back >= before and back - before < 1, "the zoom is smooth"); before = back end
 check(Peek.weight(0, 0) == 0, "nothing before the first launch")
+
+local Tones = require("../src/shared/Tones")
+local major = { [9] = true, [11] = true, [1] = true, [2] = true, [4] = true, [6] = true, [8] = true }
+for landing = 1, 16 do
+	local heard = {}
+	for pad = 0, 3 do
+		local midi = Tones.strike(landing, pad)
+		check(major[midi % 12], "gong " .. midi .. " is in A major")
+		check(not heard[midi], "each pad has its own note"); heard[midi] = true
+		local speed = Tones.speed(Tones.ping, midi)
+		check(speed > 0.05 and speed < 4, "Roblox can play it")
+		check(math.abs(918 * speed - 440 * 2 ^ ((midi - 69) / 12)) < 0.01, "in tune")
+	end
+end
+check(Tones.chord(1) == Tones.chord(2) and Tones.chord(2) ~= Tones.chord(3) and Tones.chord(9) == Tones.chord(1), "the chord moves on and comes round")
 print("ok " .. checks .. " checks")

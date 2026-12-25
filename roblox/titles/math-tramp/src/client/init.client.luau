@@ -56,33 +56,8 @@ for pad = 1, 3 do
 	faces[pad] = label(board, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0), white)
 end
 
--- Roblox has no oscillator, so a sound warbles by having its speed swung about
--- while it plays: deep and quick at first, settling like the cloth does.
-local warbling = {}
-local function warble(id, speed, volume, deep, rate, fade)
-	local s = Instance.new("Sound")
-	s.SoundId, s.PlaybackSpeed, s.Volume, s.Parent = "rbxasset://sounds/" .. id, speed, volume, gui
-	s:Play()
-	warbling[s] = { at = os.clock(), speed = speed, deep = deep, rate = rate, fade = fade }
-	game:GetService("Debris"):AddItem(s, 3)
-end
-RunService.Heartbeat:Connect(function()
-	for s, w in warbling do
-		local t = os.clock() - w.at
-		if t > 2.5 or not s.Parent then warbling[s] = nil
-		else s.PlaybackSpeed = w.speed * (1 + w.deep * math.exp(-w.fade * t) * math.sin(t * w.rate * 2 * math.pi)) end
-	end
-end)
-local function note(streak, good)
-	local midi = if good then Baked.notes[math.clamp(streak, 1, #Baked.notes)] else 45
-	warble("electronicpingshort.wav", 2 ^ ((midi - 69) / 12), 0.6, 0.05, 7, 1.5)
-end
--- The cloth taking a body: the deeper it goes, the lower and looser it sounds.
-local function boing(depth)
-	local deep = depth / Cloth.dip
-	warble("bass.wav", 1.5 - 0.7 * deep, 0.35 + 0.35 * deep, -0.45, 8 - 3 * deep, 2.6)
-	warble("electronicpingshort.wav", 0.42 - 0.12 * deep, 0.25, -0.35, 11 - 4 * deep, 3)
-end
+local Gongs = require(script:WaitForChild("Gongs"))
+local function note(streak, good) Gongs.sing(if good then Baked.notes[math.clamp(streak, 1, #Baked.notes)] else 45) end
 
 local saver = Title.products.saver
 local buttons = Instance.new("Frame")
@@ -244,7 +219,7 @@ RunService.Stepped:Connect(function(_, dt)
 		local into = math.asin(math.clamp((Court.top - feet) / depth, 0, 1)) / (math.pi / 2)
 		pressed = { at = os.clock() - into * Baked.press / 2, depth = depth, sent = os.clock() }
 		remote:FireServer(p.X, p.Z)
-		boing(depth)
+		Gongs.strike(Court.at(seat, p.X, p.Z), depth / Cloth.dip)
 	end
 	if pressed then
 		local half, t = Baked.press / 2, os.clock() - pressed.at
