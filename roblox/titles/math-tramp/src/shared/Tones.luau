@@ -14,6 +14,6 @@ function Tones.chord(landing) return Tones.chords[(landing - 1) // Tones.hold % 
 -- The net is the deep root; a pad has its own note.
 function Tones.strike(landing, pad)
 	local chord = Tones.chord(landing)
-	return if pad and pad > 0 then chord[pad + 1] else chord[1]
+	return if pad and pad > 0 then chord[(pad - 1) % 3 + 2] else chord[1]
 end
 return Tones

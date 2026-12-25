@@ -14,12 +14,12 @@ squeeze.Threshold, squeeze.Ratio, squeeze.Attack, squeeze.Release, squeeze.Prior
 
 local voices = {}
 -- `bend` swings the pitch and settles; `swell` fades the voice in and out over its life.
-local function voice(tone, midi, volume, bend, swell)
+local function voice(tone, midi, volume, bend, swell, slide)
 	local s = Instance.new("Sound")
 	s.SoundId, s.PlaybackSpeed, s.SoundGroup = tone.id, Tones.speed(tone, midi), room
 	s.Volume, s.Parent = if swell then 0 else volume, room
 	s:Play()
-	voices[s] = { at = os.clock(), speed = s.PlaybackSpeed, volume = volume, bend = bend, swell = swell }
+	voices[s] = { at = os.clock(), speed = s.PlaybackSpeed, volume = volume, bend = bend, swell = swell, slide = slide }
 end
 local next, step = 0, 0
 RunService.Heartbeat:Connect(function()
@@ -31,6 +31,7 @@ RunService.Heartbeat:Connect(function()
 			s:Destroy()
 		else
 			if v.bend then s.PlaybackSpeed = v.speed * (1 + v.bend * math.exp(-4.5 * t) * math.sin(t * 7 * 2 * math.pi)) end
+			if v.slide then s.PlaybackSpeed = v.speed * math.exp(-v.slide * t) * (1 + 0.04 * math.sin(t * 60)) end
 			if v.swell then s.Volume = v.volume * math.sin(t / v.swell * math.pi) ^ 2 end
 		end
 	end
@@ -53,4 +54,8 @@ function Gongs.strike(pad, hard)
 end
 -- The run's own tune, over the top.
 function Gongs.sing(midi) voice(Tones.ping, midi + 12, 0.4, 0.03) end
+-- Over the edge: a cry that slides down and away.
+function Gongs.fall()
+	for _, midi in { 88, 81 } do voice(Tones.ping, midi, 0.5, nil, nil, 1.1) end
+end
 return Gongs

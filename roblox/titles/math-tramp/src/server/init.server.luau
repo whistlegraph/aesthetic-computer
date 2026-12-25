@@ -8,7 +8,12 @@ Players.CharacterAutoLoads = true
 local remote = Instance.new("RemoteEvent")
 remote.Name, remote.Parent = "Tramp", Shared
 local store = Store.new(Title.slug)
-local seats, riders = {}, {}
+local riders = {}
+local kit = { sums = require(Shared.Sums).make, answers = require(Shared.Answers), lessons = Baked.lessons, length = Court.length }
+-- Everyone shares the tramps: bodies pass through each other.
+local Physics = game:GetService("PhysicsService")
+Physics:RegisterCollisionGroup("Riders")
+Physics:CollisionGroupSetCollidable("Riders", "Riders", false)
 
 local function flush(rider)
 	local change = { best = rider.round.best, right = rider.round.right - rider.savedRight, savers = -rider.spent }
@@ -23,10 +28,7 @@ local function flush(rider)
 end
 
 local function join(player)
-	-- The emptiest court. A server can hold more people than courts: they share.
-	local seat = Round.emptiest(seats, Court.count)
-	seats[seat] = (seats[seat] or 0) + 1
-	local rider = { player = player, seat = seat, round = Round.new(Baked, require(Shared.Answers), Random.new()), savers = 0, savedRight = 0, spent = 0 }
+	local rider = { player = player, round = Round.new(kit, Random.new()), savers = 0, savedRight = 0, spent = 0 }
 	riders[player] = rider
 	local stats = Instance.new("Folder")
 	stats.Name = "leaderstats"
@@ -40,14 +42,17 @@ local function join(player)
 		local humanoid = character:WaitForChild("Humanoid", 10)
 		if not root or not humanoid then return end
 		humanoid.WalkSpeed, humanoid.JumpPower, humanoid.UseJumpPower = 30, 0, true
+		local function ghost(part) if part:IsA("BasePart") then part.CollisionGroup = "Riders" end end
+		character.DescendantAdded:Connect(ghost)
+		for _, part in character:GetDescendants() do ghost(part) end
 		task.wait()
-		character:PivotTo(CFrame.new(Court.centre(seat) + Vector3.new(0, 6, 0)))
-		rider.round.question, rider.round.launchedAt = nil, nil
+		character:PivotTo(CFrame.new(Court.centre(0) + Vector3.new(math.random(-6, 6), 6, math.random(-6, 6))))
+		rider.round:home()
+		rider.round.launchedAt = nil
 	end
 	player.CharacterAdded:Connect(seatBody)
 	if player.Character then task.spawn(seatBody, player.Character) end
 
-	player:SetAttribute("Seat", seat)
 	local saved = store:load(player.UserId)
 	if riders[player] ~= rider then return end
 	rider.savers += saved.savers
@@ -63,32 +68,35 @@ local function leave(player)
 	local rider = riders[player]
 	if not rider then return end
 	riders[player] = nil
-	seats[rider.seat] -= 1
 	flush(rider)
 end
 
+local function tell(player, rider, result)
+	player.leaderstats.Streak.Value, player.leaderstats.Best.Value = rider.round.streak, rider.round.best
+	remote:FireClient(player, result)
+end
 remote.OnServerEvent:Connect(function(player, x, z)
 	local rider = riders[player]
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-	if not rider or not root or type(x) ~= "number" or type(z) ~= "number" or x ~= x or z ~= z then return end
-	-- The client says where it came down; the body the server sees must agree.
-	-- Ours is a little old, and a long run comes down fast: allow it a third of a second.
-	local seen, late = root.Position, 25 + rider.round.launch * 0.35
-	if (Vector2.new(x, z) - Vector2.new(seen.X, seen.Z)).Magnitude > 14 or math.abs(seen.Y - Court.top) > late then return end
-	local pad = Court.at(rider.seat, x, z)
-	if not pad then return end
-	local result = rider.round:land(pad, os.clock(), function()
+	if not rider or not root then return end
+	local round = rider.round
+	local function saver()
 		if rider.savers < 1 then return false end
 		rider.savers -= 1
 		rider.spent += 1
 		player:SetAttribute("Savers", rider.savers)
 		return true
-	end)
-	if not result then return end
-	-- Counting leaves the question up; anything else brings the next.
-	if result.kind ~= "count" then result.ask = rider.round:ask() end
-	player.leaderstats.Streak.Value, player.leaderstats.Best.Value = rider.round.streak, rider.round.best
-	remote:FireClient(player, result)
+	end
+	if x == "fall" then return tell(player, rider, round:fall(os.clock(), saver)) end
+	if type(x) ~= "number" or type(z) ~= "number" or x ~= x or z ~= z then return end
+	-- The client says where it came down; the body the server sees must agree.
+	-- Ours is a little old, and a long flight comes in fast: allow it a third of a second.
+	local seen, across = root.Position, 14 + round.far * Court.apart / math.max(1, Round.flight(round.launch)) * 0.35
+	if (Vector2.new(x, z) - Vector2.new(seen.X, seen.Z)).Magnitude > across or math.abs(seen.Y - Court.top) > 25 + round.launch * 0.35 then return end
+	local id, pad = Court.find(x, z)
+	if not id then return end
+	local result = round:land(id, pad, os.clock(), saver)
+	if result then tell(player, rider, result) end
 end)
 
 Shop.open({

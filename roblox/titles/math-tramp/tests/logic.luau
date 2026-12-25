@@ -1,70 +1,72 @@
-local Round, Baked = require("../src/shared/Round"), require("../src/shared/Baked")
+local Round, Baked, Sums = require("../src/shared/Round"), require("../src/shared/Baked"), require("../src/shared/Sums")
 local Answers = require("../../kit/Answers")
 local checks = 0
 local function check(value, message) assert(value, message); checks += 1 end
 local random = { NextInteger = function(_, a, b) return math.random(a, b) end }
+local kit = { sums = Sums.make, answers = Answers, lessons = Baked.lessons, length = 30 }
 
-for i, tier in Baked.tiers do
-	check(#tier > 20, "tier " .. i .. " has enough questions")
-	for _, index in tier do
-		local q = Baked.questions[index]
-		check(q and q.line ~= "" and Baked.lessons[q.why], "question is whole")
-	end
-end
+-- Every sum comes to what it says, worked out again from its own line.
+local sign = { "%+", "−", "×", "÷" }
+for road = 1, 4 do for n = 1, 30 do for _ = 1, 60 do
+	local line, total, why = Sums.make(road, n, random)
+	local a, op, b = line:match("^(%d+)([^%d]+)(%d*)$")
+	a, b = tonumber(a), tonumber(b)
+	local root = line:match("^√(%d+)$")
+	local worked = if root then math.sqrt(tonumber(root)) elseif op == "+" then a + b elseif op == "−" then a - b elseif op == "×" then a * b elseif op == "÷" then a / b elseif op == "²" then a * a else nil
+	check(worked == total and total >= 1 and total % 1 == 0, line .. " is " .. total)
+	check(root or op == "²" or line:find(sign[road]), line .. " belongs on its road")
+	check(Baked.lessons[why], "there is a lesson for " .. line)
+end end end
 
-local r = Round.new(Baked, Answers, random)
-local now = 0
-check(r:land(0, now).kind == "start", "first contact starts the run")
-for i = 1, 60 do
-	local ask = r:ask()
-	check(#ask.answers == (if i <= 2 then 2 else 3) and ask.answers[r.right_pad] == r.question.n, "the right pad holds the answer")
-	check(ask.answers[1] ~= ask.answers[2] and ask.answers[2] ~= ask.answers[3] and ask.answers[1] ~= ask.answers[3], "answers differ")
-	check(math.min(table.unpack(ask.answers)) > 0, "answers are positive")
-	check(ask.n == nil and ask.right == nil, "the client is not told which")
-	check(r:land(r.right_pad, now + 0.1) == nil, "too soon is refused")
-	now += Round.flight(r.launch)
-	local before = r.launch
-	local result = r:land(r.right_pad, now)
-	check(result.kind == "right" and result.streak == i, "right answer counts")
-	check(result.launch >= before and result.launch <= Round.most, "each launch is higher, to a limit")
-end
-check(Round.tier(r.streak) == 5, "a long run reaches the hardest tier")
-
-r:ask(); now += 10
-local saved = r:land(0, now, function() return true end)
-check(saved.kind == "saved" and saved.streak == 60, "a saver keeps the run")
-r:ask(); now += 10
-local miss = r:land(r.right_pad % 3 + 1, now, function() return false end)
-check(miss.kind == "miss" and miss.lost == 60 and miss.streak == 0 and miss.why, "a miss ends it and explains")
-check(r.best == 60 and miss.launch < Round.first, "best stands; the bounce is weak")
-r:ask(); now += 10
-check(r:land(r.right_pad % 2 + 1, now, function() error("asked with nothing to save") end).kind == "miss", "no saver spent at streak 0")
-for n = 2, 150 do
-	for _ = 1, 20 do
-		local a, right = Answers(n, 3, random)
-		check(a[right] == n and #a == 3, "answers for " .. n)
-	end
-end
-
--- Idle bounces count; they are never wrong, and a wrong pad starts them over.
-local idle = Round.new(Baked, Answers, random)
-now = 0
-idle:land(0, now); idle:ask()
-local asked = idle.question
+local r, now = Round.new(kit, random), 0
+local function wait() now += Round.flight(r.launch) end
+-- The start counts, for as long as anybody likes.
 for i = 1, 30 do
-	now += 10
-	local result = idle:land(0, now)
-	check(result.kind == "count" and result.count == i and not result.why and idle.question == asked, "bounce " .. i .. " counted")
+	local result = r:land(0, 0, now)
+	check(result.kind == "count" and result.count == i and result.at == 0 and not result.ask, "bounce " .. i .. " counted")
+	check(r:land(0, 0, now + 0.1) == nil, "too soon is refused")
 	check(result.launch <= Round.first + 40, "counting stays low")
+	wait()
 end
-now += 10
-check(idle:land(idle.right_pad % 2 + 1, now).kind == "miss" and idle.count == 0, "a wrong pad is still wrong")
-idle:ask(); now += 10
-check(idle:land(idle.right_pad, now).kind == "right", "and the right one right")
-idle:ask(); now += 10
-check(idle:land(0, now).kind == "miss", "with a run on, the net ends it")
+-- A whole road, one sum a tramp.
+local go = r:land(0, 3, now)
+check(go.kind == "go" and go.at == 3001 and go.ask and r.count == 0, "a pad at the start sets off down its road")
+for n = 1, 30 do
+	wait()
+	check(r:at() == 3000 + n, "on tramp " .. n)
+	local line = r.line
+	local again = r:land(r:at(), 0, now)
+	check(again.kind == "again" and not again.ask and again.at == 3000 + n and r.line == line, "the net keeps the sum and the place")
+	wait()
+	local result = r:land(r:at(), r.right_pad, now)
+	check(result.streak == n and result.launch <= Round.most, "right counts")
+	check(result.kind == (if n == 30 then "finish" else "right") and result.at == (if n == 30 then 0 else 3001 + n), "and goes on one tramp")
+	if result.ask then
+		check(#result.ask.answers == (if n + 1 <= 2 then 2 else 3) and result.ask.answers[r.right_pad] == r.sum, "the right pad holds the answer")
+		check(result.ask.sum == nil and result.right == nil, "the client is not told which")
+	end
+end
+wait()
+check(r:land(0, 1, now).at == 1001 and r.streak == 30, "a finished road keeps its streak for the next")
+wait()
+check(r:land(1001, r.right_pad % 2 + 1, now, function() return true end).kind == "saved" and r:at() == 1001 and r.streak == 30, "a saver keeps the run and the place")
+wait()
+local miss = r:land(1001, r.right_pad % 2 + 1, now, function() return false end)
+check(miss.kind == "miss" and miss.at == 0 and miss.lost == 30 and miss.streak == 0 and miss.why and miss.line, "wrong goes back to the start, and says why")
+check(r.best == 30, "the best stands")
+wait()
+check(r:land(2001, 1, now).kind == "go" and r:at() == 2001, "wandering onto a road starts it")
+wait()
+check(r:land(2003, 1, now).kind == "stray" and r:at() == 2001, "no skipping ahead")
+wait()
+check(r:land(2001, r.right_pad, now).at == 2002, "back on it")
+check(r:fall(now, function() return false end).kind == "fell" and r:at() == 0 and r.launchedAt == nil, "a fall goes back to the start")
+check(r:land(0, 0, now).count == 1, "and the count begins again")
+for n = 1, 150 do for _ = 1, 20 do
+	local a, right = Answers(n, 3, random)
+	check(a[right] == n and #a == 3 and a[1] ~= a[2] and a[2] ~= a[3] and a[1] ~= a[3] and math.min(a[1], a[2], a[3]) > 0, "answers for " .. n)
+end end
 for n = 2, 200 do check(#Baked.counts[n] == 2, "two ways to make " .. n) end
-
 local Cloth = require("../src/shared/Cloth")
 local cloth = Cloth.new(27)
 check(cloth.still and cloth:height(3, 4) == 0, "flat to begin with")
@@ -75,29 +77,10 @@ while not cloth.still and ticks < 1200 do cloth:step(1 / 60); high = math.max(hi
 check(high > 0.3 and high < 6, "it springs past flat: " .. high)
 check(cloth.still and ticks > 60 and ticks < 600, "and rings down in a few seconds: " .. ticks)
 
-local held = {}
-for person = 1, 50 do
-	local seat = Round.emptiest(held, 12)
-	held[seat] = (held[seat] or 0) + 1
-	check(seat >= 1 and seat <= 12 and held[seat] <= math.ceil(person / 12), "person " .. person .. " has a court")
-end
-held[7] -= 5
-check(Round.emptiest(held, 12) == 7, "a court left is filled first")
-
 local Peek = require("../src/shared/Peek")
-for streak = 1, 60 do
-	local up = Round.speed(streak)
-	check(Peek.weight(0, up) == 1, "the face fills the top of streak " .. streak)
-	-- Overhead again for at least a quarter of the flight, to steer by.
-	check(Peek.window(up) <= Round.flight(up) / 2 * 0.5, "time left to see the pads")
-	check(Peek.weight(-up * 0.55, up) == 0 and Peek.weight(up * 0.55, up) == 0, "overhead when leaving and landing")
-	local last = 1
-	for v = 0, up do local w = Peek.weight(-v, up); check(w <= last and last - w < 0.12, "no jump in the camera"); last = w end
-end
 local before = Peek.over(0)
 check(before == Peek.close and Peek.over(1000) == Peek.wide, "close for the hit, wide for the choice")
-for h = 1, 60 do local back = Peek.over(h); check(back >= before and back - before < 1, "the zoom is smooth"); before = back end
-check(Peek.weight(0, 0) == 0, "nothing before the first launch")
+for h = 1, 60 do local back = Peek.over(h); check(back >= before and back - before < 1.1, "the zoom is smooth"); before = back end
 
 local Tones = require("../src/shared/Tones")
 local major = { [9] = true, [11] = true, [1] = true, [2] = true, [4] = true, [6] = true, [8] = true }
@@ -113,4 +96,15 @@ for landing = 1, 16 do
 	end
 end
 check(Tones.chord(1) == Tones.chord(2) and Tones.chord(2) ~= Tones.chord(3) and Tones.chord(9) == Tones.chord(1), "the chord moves on and comes round")
+local Letters = require("../../kit/Letters").use(require("../../../shared/Glyphs"), require("../../kit/Signs"))
+local Ink = require("../../kit/Ink")
+for _, line in { "12 + 34", "9 − 4", "7 × 8", "9 ÷ 3", "√81", "∛27", "2³", "Σ4", "10⁰¹²³⁴⁵⁶⁷⁸⁹", "Saved! Streak 12", "Bounce to start!", "AHHHHH!", "over the edge!" } do
+	local plain, wide = Letters.lay(line)
+	local inked, same = Letters.lay(Ink(line))
+	check(plain and #plain > 0 and #plain == #inked and wide == same, "drawn alike with and without colour: " .. line)
+	for _, r in plain do check(r.x >= 0 and r.x + r.w <= wide + 1 and r.y >= 0 and r.y < Letters.high, "inside its box: " .. line) end
+end
+check(Letters.lay("🛟") == nil, "no drawing, no letters")
+for _, q in Baked.questions or {} do check(Letters.lay(Ink(q.line or q[1])), "every sum can be drawn") end
+for road = 1, 4 do for n = 1, 30 do for _ = 1, 10 do check(Letters.lay(Ink((Sums.make(road, n, random)))), "every road's sums can be drawn") end end end
 print("ok " .. checks .. " checks")

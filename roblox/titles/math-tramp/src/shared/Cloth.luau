@@ -33,6 +33,10 @@ function Cloth:press(x, z, depth)
 		end
 	end
 end
+function Cloth:settle()
+	for k in self.h do self.h[k], self.v[k] = 0, 0 end
+	self.still = true
+end
 function Cloth:step(dt)
 	if self.still then return end
 	self.over = math.min(self.over + dt, STEP * 4)

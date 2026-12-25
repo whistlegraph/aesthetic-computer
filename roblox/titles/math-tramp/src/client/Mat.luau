@@ -1,8 +1,10 @@
--- Draws a rider's own cloth: fans of triangles that follow it. A smooth-shaded
+-- Draws the cloth a rider is on, and moves along with them: fans of triangles
+-- that follow it. A smooth-shaded
 -- mesh where Roblox lets the game make one, else two wedges a triangle. The
 -- server's flat disks stay for everybody else's courts.
 local AssetService = game:GetService("AssetService")
 local Court = require(game.ReplicatedStorage.MathTramp.Court)
+local Pixels = require(script.Parent:WaitForChild("Pixels"))
 local Mat = {}
 Mat.__index = Mat
 
@@ -49,10 +51,12 @@ local function sheet(parent, color, radius, points, tris)
 	return mesh, part
 end
 
-function Mat.new(court, seat, cloth)
-	local self = setmetatable({ cloth = cloth, centre = Court.centre(seat), points = {}, tris = {}, net = {}, sheets = {} }, Mat)
+local function find(id) return workspace.MathTramp:WaitForChild("Court" .. id) end
+function Mat.new(id, cloth)
+	local court = find(id)
+	local self = setmetatable({ id = id, cloth = cloth, centre = Court.centre(id), blocks = {}, points = {}, tris = {}, net = {}, sheets = {} }, Mat)
 	local folder = Instance.new("Folder")
-	folder.Name, folder.Parent = "Mat", court
+	folder.Name, folder.Parent = "Mat" .. id, workspace
 	local function fan(x, z, radius, spokes, rings, lift, color, list, fine)
 		if fine then spokes, rings = spokes * 2, rings * 2 end
 		local points, tris = { { x = x, z = z, dx = 0, dz = 0, lift = lift } }, {}
@@ -69,7 +73,7 @@ function Mat.new(court, seat, cloth)
 		if fine then
 			local mesh, part = sheet(folder, color, radius, points, tris)
 			part.CFrame = CFrame.new(self.centre + Vector3.new(x, 0, z))
-			table.insert(self.sheets, { mesh = mesh, points = points })
+			table.insert(self.sheets, { mesh = mesh, points = points, part = part, x = x, z = z })
 			if list then table.insert(list, part) end
 			return
 		end
@@ -82,9 +86,9 @@ function Mat.new(court, seat, cloth)
 	end
 	local function fans(fine)
 		fan(0, 0, Court.netRadius, 18, 4, 0, court.Net.Color, self.net, fine)
-		for pad = 1, 3 do
-			local p = Court.pad(seat, pad) - self.centre
-			fan(p.X, p.Z, Court.padRadius, 14, 2, 0.45, Court.colors[pad], nil, fine)
+		for pad = 1, Court.pads(id) do
+			local p = Court.pad(id, pad) - self.centre
+			fan(p.X, p.Z, Court.padRadius(id), 14, 2, 0.45, Court.colors[pad], nil, fine)
 		end
 	end
 	local ok, wrong = pcall(fans, true)
@@ -94,29 +98,43 @@ function Mat.new(court, seat, cloth)
 		self.net, self.sheets = {}, {}
 		fans(false)
 	end
-	-- The body rides the cloth, so nothing flat may stop it first.
-	for _, part in court:GetChildren() do
-		if part:IsA("BasePart") then
-			part.CanCollide = false
-			part.Transparency = 1
-		end
-	end
 	-- The rim is a whole disk, and would show through a dent: draw it hollow.
 	local bars, out = 36, Court.netRadius + 0.75
 	for i = 1, bars do
 		local block = Instance.new("Part")
 		block.Anchored, block.CanCollide, block.CanTouch, block.CanQuery = true, false, false, false
 		block.Material, block.Color, block.Size = Enum.Material.SmoothPlastic, court.Rim.Color, Vector3.new(1.6, 1.6, 2 * math.pi * out / bars + 0.3)
-		block.CFrame = CFrame.new(self.centre) * CFrame.Angles(0, i / bars * 2 * math.pi, 0) * CFrame.new(out, -0.3, 0)
 		block.Parent = folder
+		self.blocks[i] = { part = block, place = CFrame.Angles(0, i / bars * 2 * math.pi, 0) * CFrame.new(out, -0.3, 0) }
 	end
-	self:draw(true)
+	self.pixels = Pixels.new(folder, id, cloth)
+	self:move(id)
 	return self
+end
+-- Stand in for the server's flat tramp here, and give the last one back.
+function Mat:move(id)
+	local function flat(which, seen)
+		for _, part in find(which):GetChildren() do
+			part.Transparency = if seen then 0 else 1
+			if which == 0 then part.CanCollide = false end
+		end
+	end
+	flat(self.id, true)
+	flat(id, false)
+	self.id, self.centre = id, Court.centre(id)
+	local rim = find(id).Rim.Color
+	for _, block in self.blocks do block.part.CFrame, block.part.Color = CFrame.new(self.centre) * block.place, rim end
+	for _, sheet in self.sheets do sheet.part.CFrame = CFrame.new(self.centre + Vector3.new(sheet.x, 0, sheet.z)) end
+	self.cloth:settle()
+	self.pixels:move(id)
+	self:draw(true)
 end
 function Mat:paint(color, material)
 	for _, part in self.net do part.Color, part.Material = color, material end
+	self.pixels.gold = true
 end
 function Mat:draw(all)
+	self.pixels:draw()
 	if self.cloth.still and self.rested and not all then return end
 	self.rested = self.cloth.still
 	-- The slope over a whole node each way, so the light has no creases in it.
