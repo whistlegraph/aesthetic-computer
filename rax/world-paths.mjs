@@ -35,9 +35,7 @@ export const gates=Object.freeze({
   jungle:gate(12,-6,1,0x307e57,4),
   drawing:gate(11,0,1,0x8e55a5),
   // Walk across the bridge to the streets and the stairs of the mills.
-  foundry:gate(-16,-4,-1,0xaf5b35),
   'foundry-zombies':gate(-16,-8,-1,0x5b7948),
-  silt:gate(-16,.4,-1,0x46799a),
   'silt-zombies':gate(-16,4.5,-1,0x48667b),
   'blackout':gate(-12,9,0,0x63557d),
   playrooms:gate(-7.6,-11,-1,0xe89e34,3.6),

@@ -29,8 +29,8 @@ const bank=(d,u=0,link=w)=>{
 const arch=(d,u=0)=>({...w.home,z:w.home.z+d,x:u,yaw:180,pitch:0});
 
 test('one return per destination, a reversible camera and a safe, armed-room-only loadout',()=>{
-  assert.equal(bowlWindows.length,7);
-  assert.equal(new Set(bowlWindows.map(w=>w.to)).size,7);
+  assert.equal(bowlWindows.length,5);
+  assert.equal(new Set(bowlWindows.map(w=>w.to)).size,5);
   for (const w of bowlWindows) {
     const p=bank(2,.13,w);
     p.y=CFG.eyeHeight+bowlHeight(p.x,p.z,STAGE_HALF);
@@ -125,7 +125,7 @@ test('only the actual nearby seat can use an available window',()=>{
   assert.ok(canStep(room,seat,w));
   assert.ok(!canStep(room,seat,undefined));
   assert.ok(!canStep(room,seat+1,w));
-  assert.ok(!canStep(room,seat,windowById('foundry')));
+  assert.ok(!canStep(room,seat,windowById('foundry-zombies')));
   for (const field of ['trial','grab']) {
     m.seats[seat][field]=true;
     assert.ok(!canStep(room,seat,w));
@@ -141,7 +141,7 @@ test('only the actual nearby seat can use an available window',()=>{
   delete room.handoff;
   m.focusedBowl=true;
   assert.ok(!canStep(room,seat,w));
-  const door=windowById('foundry');
+  const door=windowById('foundry-zombies');
   Object.assign(p,bank(2,0,door),{y:CFG.eyeHeight});
   assert.ok(canStep(room,seat,door));
   m.items.set('gun',{holder:seat});

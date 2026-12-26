@@ -19,8 +19,8 @@ import { signOf } from '../neon.mjs';
 import { bankGlass } from '../glass.mjs';
 
 test('east and northwest bank stones enter the same rooms as the commands',()=>{
-  assert.deepEqual(fieldDoors.map(d=>d.id),['foundry-zombies','foundry','silt-zombies','silt','blackout']);
-  assert.equal(new Set(fieldDoors.map(d=>d.to)).size,5);
+  assert.deepEqual(fieldDoors.map(d=>d.id),['foundry-zombies','silt-zombies','blackout']);
+  assert.equal(new Set(fieldDoors.map(d=>d.to)).size,3);
   for (const door of fieldDoors) {
     const {id,site,to,label}=door;
     assert.equal(fieldDoor(id),door);
@@ -65,8 +65,10 @@ test('travel sockets fit both banks without displacing a game or a screen',()=>{
   assert.ok(before.panels.length);
   assert.ok(before.mirror.length);
   assert.deepEqual(after.mirror,bank([],true).mirror,'every north mirror panel stays intact');
-  assert.deepEqual(after.panels,before.panels);
-  assert.deepEqual(after.edges.slice(sites.length),before.edges);
+  // A neighbour cut in another order differs in the last bit.
+  const near=(a,b)=>Array.isArray(a) ? a.length===b.length && a.every((v,i)=>near(v,b[i])) : Math.abs(a-b)<1e-9;
+  assert.ok(near(after.panels,before.panels));
+  assert.ok(near(after.edges.slice(sites.length),before.edges));
   assert.deepEqual(after.edges.slice(0,sites.length),sites.map(s=>s.edge));
   assert.deepEqual(bank(sites,false).edges,sites.map(s=>s.edge));
 });

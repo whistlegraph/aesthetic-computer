@@ -60,7 +60,7 @@ try {
   };
   for (const part of [FOUNDRY,SILT]) {
     const steel = part===FOUNDRY;
-    const page = await open(part,part.name);
+    const page = await open(part,part.key);
     const peer = await open(part,part.address);
     const match = app.rooms.get(part.key).match;
     const body = seat => match.seats[seat]?.player;
@@ -132,10 +132,7 @@ try {
   await type('/maps');
   for (const part of [FOUNDRY,SILT]) {
     const steel=part===FOUNDRY, key=part.name+'-zombies';
-    await go('/'+part.name,part.key);
-    assert.equal(await first.evaluate(()=>window.rax.state().survival),undefined);
-    if (steel) await go('/bowl',HOME_ROOM);
-    await go('/zombies',key);
+    await go('/'+part.name,key);
     const peer=await open({name:part.name,key,cube:null},steel ? 'zombies' : key);
     const m=app.rooms.get(key).match, w=m.survival;
     const player=seat=>m.seats[seat].player;
@@ -183,7 +180,7 @@ try {
     const gate=w.field.gates.find(g=>g.wave===2);
     for (const page of [first,late]) {
       const gates=await page.evaluate(()=>window.rax.state().nearby.filter(t=>t.kind==='gate'));
-      assert.deepEqual(gates.map(g=>g.name),[gate.name,gate.name]);
+      assert.deepEqual(gates.map(g=>g.name),steel ? [gate.name] : [gate.name,gate.name]);
     }
     assert.equal(m.slab.space,2);
     await first.bringToFront();

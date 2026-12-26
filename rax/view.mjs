@@ -6781,7 +6781,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               for (const mesh of pumpMeshes) terrain(mesh);
             } else terrain(fieldMesh(court));
             if (court.gates) drawZombieGates(part,court);
-            if (court.key===FOUNDRY.key) part(foundryBed(live?.trampoline));
+            if (court.key===FOUNDRY.key && court.yard!==false) part(foundryBed(live?.trampoline));
           }
           const sun = !dark && skyAt(time).sun;
           const light = sun && (back ? fromDeck(sea,sun) : sun);
@@ -6818,7 +6818,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           for (const mesh of pumpMeshes) draw(mesh,0,0,0,0,0,1,0,false);
         } else draw(fieldMesh(yard));
         if (yard.gates) drawZombieGates(draw,yard,volumes);
-        if (yard.key === FOUNDRY.key) draw(foundryBed(trampoline),0,0,0,0,0,1,0,false);
+        if (yard.key === FOUNDRY.key && yard.yard !== false) draw(foundryBed(trampoline),0,0,0,0,0,1,0,false);
       } else if (cliff) draw(lensNow?.poolEye ? (diveBasin ||= model(mesh => paintDive(mesh, false))) : (diveCliff ||= model(paintDive)));
       else if (fungus) draw(fungusGround ||= model(paintFungusRoom));
       else if (jungle) {

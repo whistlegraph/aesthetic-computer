@@ -42,7 +42,7 @@ for (const part of [FOUNDRY,SILT]) {
   const field = battlefield(part.key), name = part.name;
   test(name+' keeps its named and numbered entrances and local collision geometry', () => {
     assert.ok(PARTITIONS.includes(part) && clearOfOrigin(part.cube));
-    for (const address of [part.name,part.key,part.address]) {
+    for (const address of [part.key,part.address]) {
       assert.equal(placeFor(address,true),part.key);
       assert.equal(placeFor(address,false),part.key);
     }

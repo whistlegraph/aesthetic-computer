@@ -4,6 +4,7 @@ import { model, tint } from './paint.mjs';
 import { keyOf } from './texture-keys.mjs';
 import { FOUNDRY } from './partitions.mjs';
 import { FOUNDRY_MAT, WING_DEPTH } from './battlefields.mjs';
+import { HALLS, turn } from './zombie-loop.mjs';
 import { trampolineHeight } from './trampoline.mjs';
 
 const TAU = Math.PI*2;
@@ -58,7 +59,7 @@ function surface({quad,hull}, b, metal, texture) {
   quad([x,y,Z],[x,y,z],[x,Y,z],[x,Y,Z],ends,wear(Z/w,y/h,z/w,Y/h));
   quad([X,y,z],[X,y,Z],[X,Y,Z],[X,Y,z],ends,wear(z/w,y/h,Z/w,Y/h));
   const floor = (a,b,d,e) => quad([a,Y,d],[b,Y,d],[b,Y,e],[a,Y,e],c,wear(a/w,d/w,b/w,e/w));
-  if (metal && b.slab) {
+  if (metal && x<0 && X>0 && z<0 && Z>0) {
     const r = FOUNDRY_MAT.half;
     floor(x,X,z,-r); floor(x,X,r,Z); floor(x,-r,-r,r); floor(r,X,-r,r);
     // The square aperture meets the round spring on all four sides.
@@ -127,9 +128,8 @@ function foundryArt(mesh, field) {
         for (const a of [x+.12,X-.12]) box(a,2.88,face,.13,5.76,.13,rim,blue);
       }
     } else if (b.field==='step') {
-      const front = mid<0 ? z : Z;
-      const back = front+(mid < 0 ? .09 : -.09);
-      quad([x,Y+.007,front],[X,Y+.007,front],[X,Y+.007,back],[x,Y+.007,back],yellow);
+      const [a,A,front,back] = b.lip ?? (mid<0 ? [x,X,z,z+.09] : [x,X,Z,Z-.09]);
+      quad([a,Y+.007,front],[A,Y+.007,front],[A,Y+.007,back],[a,Y+.007,back],yellow);
     } else if (['crate','baffle','pier'].includes(b.field)) {
       band(mesh,b,y+.05,y+.2,rim);
       band(mesh,b,Y-.23,Y-.07,rim);
@@ -143,6 +143,7 @@ function foundryArt(mesh, field) {
       }
     }
   }
+  if (field.yard===false) return;
   // Slip-resistant edge paint and floodlights guide the two climbs.
   for (const s of [-1,1]) {
     mouth(mesh,0,3.34,s*15.5,2.55,s);
@@ -206,6 +207,7 @@ export function foundryLight(field, volumes) {
       }
     }
   }
+  if (field.yard===false) return;
   for (const s of [-1,1]) {
     volumes.glint([0,3.34,s*15.21],3.6,hot,1.24);
     volumes.line([s*8.9,9.26,-13],[s*8.9,9.26,13],.59,cool,.4);
@@ -401,8 +403,8 @@ function backWall(mesh,side,metal) {
 // The number on a shutter is the wave that opens it. The two doors of a
 // room share a sign and mesh, including the arrows across the open sill.
 const signs = new Map();
-function gateModel({wave,name,side},open,metal) {
-  const key = name+open;
+function gateModel({wave,name,side,loop,home,shut,closed},open,metal) {
+  const key = name+open+!!loop+!!shut+!!closed;
   if (!signs.has(key)) signs.set(key,model(mesh=>{
     const {box,rect,quad,text}=mesh;
     const ink = open ? 0x7bffbd : yellow, frame = metal ? iron : lapis;
@@ -414,7 +416,7 @@ function gateModel({wave,name,side},open,metal) {
       rect(s*2.11-.055,.08,-.25,.11,3.42,ink);
     }
     if (open) {
-      backWall(mesh,side,metal);
+      if (!loop) backWall(mesh,side,metal);
       rect(-2,3.5,-.16,4,.07,ink);
       for (const z of [-1.4,-.55,.3]) for (const s of [-1,1]) {
         const x=s*.85;
@@ -424,8 +426,11 @@ function gateModel({wave,name,side},open,metal) {
       rect(-2,0,-.015,4,3.5,frame);
       for (let j=0;j<10;j++) rect(-2,.08+j*.35,-.025,4,.26,metal ? blue : rust);
       rect(-1.13,.4,-.04,2.26,2.7,rim);
-      text('WAVE',0,2.85,-.05,.073,ink,true);
-      text(wave,0,2.08,-.05,.23,chalk);
+      if (shut || closed || home) text(home ? 'HOME' : 'SHUT',0,2.1,-.05,.073,home ? ink : heat,true);
+      else {
+        text('WAVE',0,2.85,-.05,.073,ink,true);
+        text(wave,0,2.08,-.05,.23,chalk);
+      }
       for (const x of [-1.64,1.64]) for (let j=0;j<4;j++) {
         const y=.57+.67*j;
         quad([x-.18,y,-.04],[x+.18,y+.27,-.04],[x+.18,y+.53,-.04],[x-.18,y+.26,-.04],ink);
@@ -435,17 +440,55 @@ function gateModel({wave,name,side},open,metal) {
   return signs.get(key);
 }
 
+// What sets each hall of the loop apart: its own colour along the walls, its
+// name over them, and a landmark at the far end to walk toward.
+const glow = [heat,yellow,ice,0xff4fa3], fittings = [], landmarks = [];
+function hallModel(k) {
+  return fittings[k] ??= model(({box,rect,text})=>{
+    const ink=glow[k];
+    for (let i=0;i<10;i++) {
+      const a=-13.4+i*4.6;
+      box(a,4.7,29.39,.29,9.4,.22,iron,rim,blue);
+      if (i<9) box(a+2.3,7.1,29.46,3.5,.54,.06,i%3 ? 0x829eaf : 0xb4f6ff,blue);
+    }
+    for (const b of [29.42,16.08]) {
+      box(7,6.2,b,44.6,.14,.1,ink,rim);
+      box(7,9.2,b,44.6,.2,.16,rim,iron,blue);
+    }
+    rect(3.4,7.7,29.27,9.2,1.3,rim);
+    text(HALLS[k].toUpperCase(),8,8.72,29.25,.13,ink,true);
+  });
+}
+// The way out for a team that has come all the way round.
+let wayOut;
+const outModel = () => wayOut ??= model(({quad})=>{
+  for (const z of [-9.6,-10.8,-12,-13.2]) for (const s of [-1,1])
+    quad([s*.6,.02,z],[0,.02,z-.42],[0,.02,z-.7],[s*.6,.02,z-.28],0x7bffbd);
+});
+
 export function drawZombieGates(draw,field,volumes) {
   const metal=field.key===FOUNDRY.key;
+  for (const k of field.halls || []) {
+    const yaw=k*Math.PI/2, end=turn(k,20.5,22.75);
+    draw(hallModel(k),0,0,0,yaw);
+    draw(landmarks[k] ??= model(mesh=>backWall(mesh,['north','east','south','west'][k],true)),end.x,0,end.z,yaw+Math.PI/2);
+    if (volumes) {
+      const c=glow[k], tone=[(c>>16)/255,(c>>8&255)/255,(c&255)/255];
+      for (const b of [29.3,16.2]) {
+        const p=turn(k,-14.5,b), q=turn(k,28.5,b);
+        volumes.line([p.x,6.2,p.z],[q.x,6.2,q.z],.6,tone,.4);
+      }
+    }
+  }
+  if (field.won) draw(outModel(),0,0,0,0);
   for (const g of field.gates) {
-    const {x,z,floor,dx,dz,wave}=g;
-    const open=wave<=field.space;
+    const {x,z,floor,dx,dz,open}=g;
     draw(gateModel(g,open,metal),x,floor,z,Math.atan2(dx,dz));
     if (!volumes) continue;
     const lamp = (u,y,v) => [x+u*dz+v*dx,floor+y,z-u*dx+v*dz];
     if (open || metal)
-      volumes.line(lamp(-2,3.5,-.22),lamp(2,3.5,-.22),.65,open ? [.18,1,.59] : [1,.53,.1],wave===field.space ? .66 : .23);
-    if (metal && open && g.side==='north')
+      volumes.line(lamp(-2,3.5,-.22),lamp(2,3.5,-.22),.65,open ? [.18,1,.59] : [1,.53,.1],g.loop || g.wave===field.space ? .66 : .23);
+    if (metal && open && !g.loop && g.side==='north')
       volumes.glint(lamp(0,2.73,WING_DEPTH-.28),3,[1,.3,.035],1.2);
   }
 }

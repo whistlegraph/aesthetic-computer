@@ -66,7 +66,8 @@ test('Raxbowl chat and AC words resolve to isolated co-op rooms',()=>{
   assert.equal(fieldCommand('/zombies alone',HOME_ROOM,HOME_ROOM),null);
   for (const part of [FOUNDRY,SILT]) {
     const key=part.name+'-zombies';
-    assert.equal(fieldCommand('/'+part.name,HOME_ROOM,HOME_ROOM),part.key);
+    assert.equal(fieldCommand('/'+part.name,HOME_ROOM,HOME_ROOM),key);
+    assert.equal(placeFor(part.name),key);
     assert.equal(fieldCommand('/bowl',key,HOME_ROOM),HOME_ROOM);
     assert.equal(fieldCommand('/zombies',part.key,HOME_ROOM),key);
     assert.equal(fieldCommand(' /ZOMBIES  '+part.name,HOME_ROOM,HOME_ROOM),key);
@@ -85,7 +86,7 @@ test('Raxbowl chat and AC words resolve to isolated co-op rooms',()=>{
 
 for (const part of [FOUNDRY,SILT]) {
   const name=part.name+' · ';
-  test(name+'each clear opens both doors of one room for walking, shots and pursuit',()=>{
+  if (part===SILT) test(name+'each clear opens both doors of one room for walking, shots and pursuit',()=>{
     const room=part.name+'-zombies', court=battlefield(part.key);
     const m=game(part), w=m.survival;
     assert.equal(w.snapshot().space,1);
@@ -144,7 +145,7 @@ for (const part of [FOUNDRY,SILT]) {
     checkDoor(m,w.field.gates[0],false);
   });
 
-  test(name+'late arrivals keep rooms open and the last departure locks them again',()=>{
+  if (part===SILT) test(name+'late arrivals keep rooms open and the last departure locks them again',()=>{
     const m=game(part),w=start(m,3), gate=w.field.gates.find(g=>g.wave===3);
     const p=players(m)[0];
     Object.assign(p,entrance(gate,1.5));
@@ -181,7 +182,7 @@ for (const part of [FOUNDRY,SILT]) {
     checkDoor(m,w.field.gates[0],false);
   });
 
-  test(name+'zombies can hunt players at all 16 starts and inside every new door',()=>{
+  if (part===SILT) test(name+'zombies can hunt players at all 16 starts and inside every new door',()=>{
     const m=game(part), w=m.survival, nav=w.paths;
     const p=players(m)[0];
     nav.aim([p]);
@@ -439,7 +440,7 @@ test('a clear heals survivors and holds the final score for the trip back to Rax
 });
 
 test('a player can complete each court with ordinary shots, respecting cover and fire rate',()=>{
-  for(const part of [FOUNDRY,SILT,BLACKOUT]) {
+  for(const part of [SILT,BLACKOUT]) { // (Foundry's loop: zombie-loop.test.mjs)
     const m=game(part),w=m.survival;
     for(let i=0;i<120*HZ && !['won','lost'].includes(w.phase);i++) {
       const p=m.seats[0].player, gun=m.held(0);

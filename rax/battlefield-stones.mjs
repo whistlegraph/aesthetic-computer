@@ -1,4 +1,4 @@
-// The two east-bank pairs and the northwest flashlight each replace one whole
+// The two east-bank stones and the northwest flashlight each replace one whole
 // flagstone in both bowl modes. Travel leaves the bowl game running.
 import { bankButton, atDoorStone, facesStone } from './bank-stone.mjs';
 import { FOUNDRY, SILT } from './partitions.mjs';
@@ -16,13 +16,9 @@ function entrance(part, site, zombies) {
   return Object.freeze({id,site,part,label,zombies,near,to:zombies ? id : part.key});
 }
 
-function pair(part, green, red) {
-  const a=green*Math.PI/180, b=red*Math.PI/180;
-  return [entrance(part,bankButton(a,[b]),true),entrance(part,bankButton(b,[a]),false)];
-}
-
 export const fieldDoors=Object.freeze([
-  ...pair(FOUNDRY,63,75), ...pair(SILT,132,160),
+  entrance(FOUNDRY,bankButton(63*Math.PI/180),true),
+  entrance(SILT,bankButton(132*Math.PI/180),true),
   // A tighter socket between the palm and butterfly leaves both neighbours intact.
   entrance(BLACKOUT,bankButton(-.768,[],1.5),true),
 ]);

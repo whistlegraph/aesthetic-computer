@@ -2817,7 +2817,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       rooms.get(key).match.half = halfOf(key);
       const field = battlefield(key);
       if (field) {
-        opened.match.spawnAt = seat => fieldSpawn(field, seat, CFG.eyeHeight);
+        opened.match.spawnAt = seat => fieldSpawn(opened.match.survival?.field ?? field, seat, CFG.eyeHeight);
         if (zombieField(key)) opened.match.survival = new ZombieWaves(field);
         if (field.key === FOUNDRY.key) opened.match.trampoline = new Trampoline([], FOUNDRY_MAT);
       }
@@ -3691,6 +3691,12 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         }
         const s=room.match.seats[seat];
         const target=rooms.get(destination);
+        // A team that has gone on round the loop is joined where it is. The yard is shut.
+        if (!back && target?.match.survival?.field.yard===false) {
+          if (!relocate(destination,{},{told:{at:null,ack:s.ack}}))
+            send(ws,{type:'window-blocked',id:w.id,full:true});
+          return;
+        }
         const {yaw,pitch}=windowAim(s);
         const at=portalArrival(w,{...s.player,yaw,pitch},back,target?.match.seats,target?.bowlBall?.active);
         if (!relocate(destination,at,{told:{window:w.id,ack:s.ack}}))

@@ -929,6 +929,7 @@ export class Match {
     }
     for (const id of this.items.keys()) if (!ids.has(id)) this.items.delete(id);
     this.jungle?.equip(this);
+    this.survival?.rack(this);
     for (const it of this.items.values()) if (it.twin && !it.dealt) this.deal(it);
   }
 
@@ -2878,7 +2879,7 @@ export class Match {
   // returns the room to Raxbowl together, even if one player leaves first.
   get fieldReturnAt() {
     if (!this.slab?.fieldKey) return 0;
-    if (this.survival) return this.survival.ended ? this.survival.until : 0;
+    if (this.survival) return this.survival.returnAt(this.tick);
     return this.phase==='finished' ? this.until : 0;
   }
 

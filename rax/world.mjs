@@ -96,7 +96,7 @@ export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: STAGE_RADI
 export const CONJURE_MS = 60_000;
 export const worldPlace = (id) => id === BASEMENT || id === 'lobby' || id === 'roof' || id === 'east' || /^(floor-|pod-)/.test(id || '') || /^[ew]\d{1,4}[ns]\d{1,4}$/.test(id || '') || (!!cubeOf(id) && !partitionKey(id)); // (🧊 a cube of the lattice, lattice.mjs: until cubes are rooms of their own, every one is home; 🧩 but for the ones that are, partitions.mjs)
 // (🧩 a partition is asked for by its cube or by any of its words, and is its own room: partitions.mjs)
-export const placeFor = (room, one = ONE_ROOM) => (room === COMPETITIVE || room === FOCUSED_BOWL || room === HOLIDAY_BOWL || inactiveRegion(room) ? HOME_ROOM : room === PLAZA_WORD ? PLAZA : room === 'zombies' ? 'foundry-zombies' : partitionKey(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
+export const placeFor = (room, one = ONE_ROOM) => (room === COMPETITIVE || room === FOCUSED_BOWL || room === HOLIDAY_BOWL || inactiveRegion(room) ? HOME_ROOM : room === PLAZA_WORD ? PLAZA : room === 'zombies' || room === 'foundry' ? 'foundry-zombies' : room === 'silt' ? 'silt-zombies' : partitionKey(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
 // 🏙️ Where each host stands, for the line beside the ping: home (lith) is in
 // Santa Clara, the satellite in New Jersey. A host not listed shows its name.
 // (Said as the state it is in, two letters, beside the ping. They were 'santa clara' and 'new jersey' until 2026-11-28.)
@@ -188,9 +188,9 @@ export function slabOf(half = WORLD) {
 // Whether (x, z) is over the block.
 export const onSlab = (slab, x, z) => (slab.round ? x * x + z * z <= slab.round * slab.round : x >= slab.xMin && x <= slab.xMax && z >= slab.zMin && z <= slab.zMax);
 // How far out on the block (x, z) is: 0 its middle, 1 its edge, more past it.
-export const slabOut = (slab, x, z) => (slab.round ? Math.hypot(x, z) / slab.round : Math.max(Math.abs(x) / slab.xMax, Math.abs(z) / slab.zMax));
+export const slabOut = (slab, x, z) => (slab.round ? Math.hypot(x, z) / slab.round : Math.max(Math.abs(2*x - slab.xMin - slab.xMax) / (slab.xMax - slab.xMin), Math.abs(2*z - slab.zMin - slab.zMax) / (slab.zMax - slab.zMin)));
 // How many metres (x, z) is in from the block's edge (less than nothing: past it).
-export const slabEdge = (slab, x, z) => (slab.round ? slab.round - Math.hypot(x, z) : Math.min(slab.xMax - Math.abs(x), slab.zMax - Math.abs(z)));
+export const slabEdge = (slab, x, z) => (slab.round ? slab.round - Math.hypot(x, z) : Math.min(slab.xMax - x, x - (slab.xMin ?? -slab.xMax), slab.zMax - z, z - (slab.zMin ?? -slab.zMax)));
 // The point of the block nearest (x, z), as [x, z].
 export const slabNearest = (slab, x, z) => { if (!slab.round) return [clamp(x, slab.xMin, slab.xMax), clamp(z, slab.zMin, slab.zMax)]; const d = Math.hypot(x, z); return d <= slab.round ? [x, z] : [(x / d) * slab.round, (z / d) * slab.round]; };
 // 🕰️ The clock tower (2026-11-27): north of the roof, across the street, a

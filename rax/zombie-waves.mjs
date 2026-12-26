@@ -4,6 +4,9 @@ import { CFG, HZ, bodyBox, surfaceHit } from './world.mjs';
 import { FOUNDRY } from './partitions.mjs';
 import { BLACKOUT, battlefield, ZOMBIE_WAVES } from './battlefields.mjs';
 
+// Once somebody is through a door the rest have this long. Then they are
+// brought in and it shuts. The winners may stay a while in the yard.
+const FOLLOW = 20, LINGER = 60;
 const CELL = .5, RADIUS = .34;
 const routes = new WeakMap();
 const floors = new Set(['floor','step','deck','bridge','bank']);
@@ -58,7 +61,7 @@ function paths(field) {
   }
   // Four clear jumps between the ring and the upper landings. Only these
   // long edges get an arc, so walkers cannot climb through a ceiling.
-  if (field.key===FOUNDRY.key) for (const x of [-3.25,3.25]) for (const s of [-1,1]) {
+  if (field.key===FOUNDRY.key && field.yard!==false) for (const x of [-3.25,3.25]) for (const s of [-1,1]) {
     const a=closest(x,3.6+CFG.eyeHeight,s*9.75), b=closest(x,6.7+CFG.eyeHeight,s*12.25);
     a.edges.push(b.id);
     b.edges.push(a.id);
@@ -165,31 +168,50 @@ export class ZombieWaves {
     const field=battlefield(this.room,space);
     if (field===this.field) return;
     this.field=field;
-    this.paths=new Pursuit(field);
+    // Nothing hunts while a door of the loop stands open.
+    if (!field.open && !field.won) this.paths=new Pursuit(field);
     if (m) {
       m.half=field.half;
       m.setWalls(field.boxes);
+      if (field.loop) this.rack(m,true);
+    }
+  }
+  get loop() { return !!this.field?.loop; }
+  // The guns go round with the team. Any that lie about go to their new
+  // places; one in a hand is only told where its place is now.
+  rack(m,recall=false) {
+    if (!this.loop) return;
+    let i=0;
+    for (const it of m.items.values()) if (it.house && it.kind==='shoot') {
+      const to=this.field.starts[i++];
+      if (!to) break;
+      const moved=it.home.x!==to.x || it.home.z!==to.z;
+      const placed=it.x===to.x && it.z===to.z;
+      it.home={x:to.x,z:to.z};
+      it.shelf=to.floor;
+      if (it.holder<0 && !placed && (recall || moved)) m.returnSurvivalGun(it);
     }
   }
   reset(m) {
     // The last player has left. A spectator can keep the court loaded,
     // so recover loose guns before closing their rooms for the next team.
-    if (m && this.field?.space>1) {
+    if (m && !this.loop && this.field?.space>1) {
       for (const it of m.items.values())
         if (it.house && it.kind==='shoot' && it.holder<0 && Math.max(Math.abs(it.x),Math.abs(it.z))>this.court.half-.5)
           m.returnSurvivalGun(it);
-      m.bullets.length=m.rockets.length=0;
     }
+    if (m) m.bullets.length=m.rockets.length=0;
     this.open(m,1);
     this.phase='ready';
     this.wave=0;
     this.until=0;
+    this.waiting=0;
     this.kills=0;
     this.foes=[];
   }
   start(m,players) {
     this.wave++;
-    this.open(m,this.wave);
+    this.open(m,this.loop ? 2*this.wave-1 : this.wave);
     this.phase='fight';
     this.until=0;
     this.paths.aim(players);
@@ -274,10 +296,31 @@ export class ZombieWaves {
     }
     this.paths.walk(z,type.speed+.1*(this.wave-1),this.foes);
   }
-  get ended() { return this.phase==='lost' || this.phase==='won'; }
+  // The loop ends back in the yard with the way out open, so its winners
+  // leave when they like. Anyone still there after a minute is sent along.
+  get ended() { return this.phase==='lost' || (this.phase==='won' && !this.loop); }
+  returnAt(tick) {
+    return this.ended || (this.phase==='won' && tick>=this.until) ? this.until : 0;
+  }
+  // Between two rooms of the loop: wait for the team, then shut the door.
+  follow(m,players) {
+    if (!players.length) return;
+    if (this.field.open) {
+      const late=players.filter(p=>!this.field.through(p));
+      this.waiting=late.length;
+      if (late.length===players.length) { this.until=0; return; }
+      if (!this.until) this.until=m.tick+FOLLOW*HZ;
+      if (late.length && m.tick<this.until) return;
+      for (const p of late) Object.assign(p,m.spawnAt(p.seat),{vx:0,vy:0,vz:0,onGround:true});
+      this.waiting=0;
+      this.open(m,this.field.space+1);
+      if (this.field.won) this.phase='won';
+      this.until=m.tick+(this.field.won ? LINGER : 3)*HZ;
+    } else if (m.tick>=this.until) this.start(m,players);
+  }
   step(m) {
     if (!m.count) { if (this.until || this.wave) this.reset(m); return; }
-    if (this.ended) return;
+    if (this.ended || this.phase==='won') return;
     const players=m.seats.filter(s=>s?.player.alive).map(s=>s.player);
     if (this.phase==='fight') {
       if (m.tick%12===0) this.paths.aim(players);
@@ -285,20 +328,21 @@ export class ZombieWaves {
       const wiped=!players.some(p=>p.alive);
       if (!wiped && this.foes.length) return;
       this.foes=[];
-      this.phase=wiped ? 'lost' : this.wave===ZOMBIE_WAVES ? 'won' : 'break';
-      if (this.phase==='break') this.open(m,this.wave+1);
-      this.until=m.tick+(this.phase==='break' ? 4 : 5)*HZ;
+      this.phase=wiped ? 'lost' : this.wave===ZOMBIE_WAVES && !this.loop ? 'won' : 'break';
+      if (this.phase==='break') this.open(m,this.loop ? 2*this.wave : this.wave+1);
+      this.until=this.loop && !wiped ? 0 : m.tick+(this.phase==='break' ? 4 : 5)*HZ;
       m.bullets.length=m.rockets.length=0;
       for (const p of players) if (p.alive) p.health=Math.min(100,p.health+30);
       return;
     }
+    if (this.loop && this.phase==='break') { this.follow(m,players); return; }
     if (!this.until) this.until=m.tick+4*HZ;
     if (m.tick<this.until || !players.length) return;
     this.start(m,players);
   }
   snapshot() {
     const {phase,wave,until,kills}=this;
-    return {phase,wave,total:ZOMBIE_WAVES,space:this.field.space,until,kills,foes:this.foes.map(({id,x,y,z,yaw,kind,shots,max,wind})=>({
+    return {phase,wave,total:ZOMBIE_WAVES,space:this.field.space,until,kills,...(this.waiting && {waiting:this.waiting}),foes:this.foes.map(({id,x,y,z,yaw,kind,shots,max,wind})=>({
       id,x:short(x),y:short(y),z:short(z),yaw:Math.round(yaw),kind,hp:shots,max,
       ...(wind && {wind:{seat:wind.seat,start:wind.start,end:wind.end,...(wind.spit && {
         aim:[short(wind.x),short(wind.y-CFG.eyeHeight),short(wind.z)]})}}),

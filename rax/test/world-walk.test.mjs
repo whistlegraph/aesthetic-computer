@@ -12,7 +12,7 @@ const { crossing,walks,walkFrom,walkArrival,walkAllowed,east }=await import('../
 if(context!==undefined) process.env.NODE_TEST_CONTEXT=context;
 
 test('each doorway has two physical ends and a return that faces away from it',()=>{
-  assert.equal(walks.length,13);
+  assert.equal(walks.length,11);
   for (const link of walks) for (const back of [false,true]) {
     const room=back?link.to:link.from, {centre:c,nx,nz,out}=walkFrom(room).find(g=>g.link===link);
     const p={x:c.x-.06*nx,z:c.z-.06*nz,y:c.y,alive:true,vx:5*nx,vz:5*nz,yaw:Math.atan2(nx,nz)*180/Math.PI};

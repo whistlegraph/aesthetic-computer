@@ -106,16 +106,23 @@ export function sampleSurvival(history,tick) {
   })};
 }
 
-export function survivalObjective({phase,wave,space,total,foes,until,kills},tick,me,field) {
+export function survivalObjective({phase,wave,space,total,foes,until,kills,waiting},tick,me,field) {
   if (phase==='ready' && !until)
     return {name:'WAVE',progress:'1/'+total,action:'Sign in to play',count:0};
   const seconds=Math.max(1,Math.ceil((until-tick)/HZ));
-  const progress=(space || wave || 1)+'/'+total;
-  const gate=phase==='break' && field?.gates?.find(g=>g.wave===space);
+  const progress=Math.min(total,phase==='break' && field?.gates ? wave+1 : wave || 1)+'/'+total;
+  const gate=phase==='break' && field?.gates?.find(g=>g.open && g.wave===wave+1);
+  if (gate?.loop) {
+    const inside=me?.alive && field.through(me);
+    return {name:'WAVE',progress:wave+'/'+total,count:until ? seconds : 0,
+      action:inside && waiting ? 'Waiting for '+waiting+' more' : gate.home ? 'Back to the yard ('+gate.side+')' : 'On to the '+gate.name+' ('+gate.side+')'};
+  }
+  if (phase==='won' && field?.loop) return {name:'WAVE',progress:progress+' WON',count:0,action:kills+' kills / South window'};
   const danger=me?.alive && foes.some(({wind})=>wind?.aim && wind.seat===me.seat &&
     Math.hypot(me.x-wind.aim[0],me.y-CFG.eyeHeight-wind.aim[1],me.z-wind.aim[2])<=1.45);
   const action=danger ? 'Dodge the spit!' : phase==='fight' ? foes.length+(foes.length===1 ? ' zombie left' : ' zombies left')
     : gate ? gate.name+' open ('+gate.side+')'
+    : phase==='break' && field?.loop ? 'Door shut. Next wave in '+seconds
     : phase==='break' ? 'Clear! Next wave in '+seconds
     : phase==='ready' ? 'Zombies in '+seconds
     : kills+(kills===1 ? ' kill' : ' kills')+' / Bowl in '+seconds;

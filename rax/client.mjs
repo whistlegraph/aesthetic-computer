@@ -267,6 +267,7 @@ const bankStones = new Map([
   ['obby','obby'], ['sad-campfire','campfire'], ['flower','flower'], ['flying-heads','flying-heads'],
   ['jungle-door','jungle'], ['fungushead-door','drawing'],
   ...fieldDoors.map(({id})=>[id+'-door',id]),
+  ['foundry-door','foundry-zombies'], ['silt-door','silt-zombies'], // (links from when the duels had stones)
 ]);
 const rackVisit = word => bankStones.get(word?.startsWith?.(COMPETITIVE+':') ? word.slice(COMPETITIVE.length+1) : word);
 const stoneSites = {...Object.fromEntries(fieldDoors.map(d=>[d.id,d.site])),
@@ -4600,7 +4601,7 @@ function mapCommand(text) {
     return true;
   }
   if (!/^\/(?:maps|zombies)(?:\s|$)/i.test(text)) return false;
-  streakNote = {text:'/foundry  /silt  /zombies [map]  /blackout  /bowl', until:performance.now()+6500};
+  streakNote = {text:'/zombies  /foundry  /silt  /blackout  /bowl', until:performance.now()+6500};
   return true;
 }
 

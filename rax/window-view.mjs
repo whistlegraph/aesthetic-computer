@@ -60,7 +60,8 @@ export function windowFrame(from,w,back,viewer,focused) {
     .map(p=>[p.id,r(p.x),r(p.y),r(p.z),r(p.yaw),p.kind,p.stage,Math.min(1,(m.tick-p.born)/HZ)]);
   if (m.survival) {
     const {phase,wave,field,foes}=m.survival;
-    frame.survival={phase,wave,space:field.space,foes:foes.filter(visible).slice(0,32).map(p=>({
+    frame.survival={phase,wave,space:field.yard===false ? 1 : field.space, // (the window looks into the yard)
+      foes:foes.filter(visible).slice(0,32).map(p=>({
       id:p.id,kind:p.kind,...xyz(p),yaw:r(p.yaw),
       ...(p.wind && {wind:{start:p.wind.start,end:p.wind.end,...(p.wind.spit && {
         aim:[r(p.wind.x),r(p.wind.y-CFG.eyeHeight),r(p.wind.z)]})}}),
