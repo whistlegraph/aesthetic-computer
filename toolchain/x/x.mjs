@@ -566,10 +566,10 @@ async function commandTimeline() {
   } }, creds);
   const posts = (result.data || []).map((post) => ({
     id: post.id, url: `https://x.com/${user.username}/status/${post.id}`,
-    createdAt: post.created_at, text: post.text,
+    createdAt: post.created_at, text: post.text, metrics: post.public_metrics,
     links: (post.entities?.urls || []).map((u) => u.expanded_url).filter(Boolean),
   }));
-  console.log(JSON.stringify({ of: `@${user.username}`, count: posts.length,
+  console.log(JSON.stringify({ of: `@${user.username}`, metrics: user.public_metrics, count: posts.length,
     remainingTodayUsd: budget.remainingUsd, posts }, null, 2));
 }
 

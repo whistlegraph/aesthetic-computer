@@ -12,6 +12,7 @@
 # promptdotac/x.env. Without the lith key the run fails and no snapshot is
 # written, so Macs build live. Re-copy an instagram.env after its token is
 # refreshed on a Mac.
+# TikTok videos need yt-dlp in ~/.local/bin; without it only the counts show.
 #
 #   toolchain/analytics/install-snapshot-timer.sh            install and start
 #   toolchain/analytics/install-snapshot-timer.sh --remove   stop and remove
@@ -38,6 +39,7 @@ Description=Aesthetic network report snapshot
 Type=oneshot
 WorkingDirectory=$REPO
 Environment=AC_ANALYTICS_SNAPSHOT_HOST=
+Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=$(command -v node) toolchain/mcp/analytics-mcp.mjs --snapshot
 TimeoutStartSec=120
 UNIT
