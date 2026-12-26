@@ -65,3 +65,24 @@ test('kept games are listed newest first, and only a tape by its own name is ope
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('a co-op zombies game is taped by its own wave clock, until its room closes', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'rax-tapes-'));
+  try {
+    const tapes = createTapes({ directory: dir });
+    await tapes.ready();
+    const match = { waves: false, wave: 0, tick: 0, survival: { wave: 0 } };
+    const tick = () => { match.tick++; tapes.frame('foundry-zombies', match, JSON.stringify({ tick: match.tick, survival: match.survival }), [{ handle: 'jeffrey' }]); };
+    tick();
+    assert.deepEqual(tapes.running(), []);
+    match.survival.wave = 1; tick(); tick();
+    match.survival.wave = 2; tick(); tick();
+    assert.deepEqual(tapes.running(), ['foundry-zombies']);
+    await tapes.end('foundry-zombies');
+    const [listed] = await tapes.list();
+    assert.equal(listed.wave, 2);
+    assert.equal(listed.room, 'foundry-zombies');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

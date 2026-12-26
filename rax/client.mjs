@@ -9,6 +9,7 @@ import { promptLayer, promptUnavailable, turnPaper } from './prompt-layer.mjs';
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleSurvival } from './zombie-art.mjs';
 import { FieldCalls } from './field-calls.mjs';
+import { ZombieEars, zombieSound } from './zombie-voice.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
 import { activeLaunch, sprayFlight, sprayTarget } from './spray-flight.mjs';
@@ -644,6 +645,7 @@ function paintAct({event}) {
 }
 const facingStone = stone => facesStone(player,stone,view.aimForward());
 let readyStone = null, flashlightOn = true, fieldCalls=null;
+let zombieEars=null; // (zombie-voice.mjs)
 function wakeStone(stone) {
   const hot = !dock && panels.hot?.panel;
   const screen = hot && (hot.jukebox || hot.id === 'pool-panel') ? 'screen:' + hot.id : null;
@@ -5670,12 +5672,10 @@ function connect(adopt = null, replacing = null) {
     }
     if (data.survival && !replay && !deathShow && sfx.ready && !document.hidden) {
       if (data.survival.phase==='break' && data.survival.space>snapshot?.survival?.space) sfx.waveDing(0);
-      for (const z of data.survival.foes) {
-        if (!z.wind || (snapshot?.tick ?? 0)>=z.wind.start) continue;
-        if (z.wind.aim) sfx.noise(.68,{place:z,volume:.12,from:840,to:4100});
-        else sfx.noise(.27,{place:z,volume:.11,from:370,to:85});
-      }
-    }
+      const ears=zombieEars??=new ZombieEars();
+      for (const heard of ears.read(data.survival,player && {x:player.x,y:player.y,z:player.z},performance.now()/1000,snapshot?.tick ?? 0))
+        zombieSound(sfx,heard);
+    } else zombieEars=null;
     snapshot = data;
     if (!replay && !deathShow) hearSnowHand();
     speaker.setMat(room === STAGE && data.trampoline != null && (practiceHere() || data.stageScheme === 'tower-trampoline')

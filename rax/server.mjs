@@ -5384,6 +5384,8 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
           for (const [ws,seat] of room.clients) sendRoomPaint(ws, room.match, seat);
         sendMs += performance.now() - sendAt;
       }
+      // 📼 A room that has closed has no more ticks to end its tape with.
+      for (const key of tapes.running()) if (!rooms.has(key)) void tapes.end(key);
       // Transfer after every room has advanced. Never simulate the same
       // body twice, even when both the shop and the source are awake.
       for (const r of [...rooms.values()])

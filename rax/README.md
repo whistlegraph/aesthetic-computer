@@ -62,7 +62,9 @@ which wave opens it.
 In Silt, the Cistern and Vault stairs connect the canal to the market.
 
 The announcer calls each wave and the result. After the last wave or a team wipe,
-everyone returns to Raxbowl in five seconds.
+everyone returns to Raxbowl in five seconds. It also counts the last
+ones down, at ten and from five. Zombies moan, snarl, cry out when hit and die aloud
+from where they stand (`zombie-voice.mjs`). Each game is kept as a tape (`tapes.mjs`).
 
 **[Blackout](http://127.0.0.1:8787/~blackout)** runs the same five waves inside Pump House 06.
 Enter `rax blackout` or type `/blackout` in chat. Use the flashlight in your left hand to

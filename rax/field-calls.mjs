@@ -21,6 +21,12 @@ export const FIELD_CALLS=Object.freeze({
   win:'Victory! Back to the bowl.',
   loss:'Defeat. Back to the bowl.',
   over:'Game over. Back to the bowl.',
+  left10:'Ten left.',
+  left5:'Five left.',
+  left4:'Four left.',
+  left3:'Three left.',
+  left2:'Two left.',
+  left1:'Last one!',
 });
 
 // Read the current phase on the first audible snapshot (a visit by address
@@ -31,7 +37,11 @@ export class FieldCalls {
     if (run) {
       if (run.phase==='ready' && !run.until) return;
       const key=run.wave+'-'+run.phase;
-      if (key===this.last) return;
+      const left=run.foes?.length ?? 0, before=this.left;
+      this.left=left;
+      // Say how many are left as the wave thins out. Two that fall together
+      // are one call.
+      if (key===this.last) return run.phase==='fight' && left<before && FIELD_CALLS['left'+left] ? 'left'+left : undefined;
       this.last=key;
       if (run.phase==='ready') return name+'Team';
       if (run.phase==='fight') return 'wave'+run.wave;

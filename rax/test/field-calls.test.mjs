@@ -60,3 +60,15 @@ test('PvP calls the score milestones once, then the right result on both clients
     assert.equal(m.phase,'waiting');
   }
 });
+
+test('the last zombies of a wave are counted down',()=>{
+  const calls=new FieldCalls(), queue=[];
+  const say=(left,wave=4,phase='fight')=>{
+    const cue=calls.read('foundry',{survival:{phase,wave,foes:Array(left)}},0);
+    if(cue) { assert.ok(FIELD_CALLS[cue]); queue.push(cue); }
+  };
+  for(const left of [12,12,11,10,10,9,6,5,3,2,1]) say(left);
+  say(0,4,'break');
+  say(14,5);
+  assert.deepEqual(queue,['wave4','left10','left5','left3','left2','left1','clear','wave5']);
+});

@@ -6,7 +6,7 @@ import { FIELD_CALLS, FIELD_SECONDS } from '../field-calls.mjs';
 const rate=24000, stride=FIELD_SECONDS*rate, calls=Object.entries(FIELD_CALLS);
 const bank=new Float32Array(stride*calls.length);
 for (const [i,[cue,text]] of calls.entries()) {
-  const team=cue.endsWith('Team') || cue.startsWith('wave') || ['clear','lost','won'].includes(cue);
+  const team=cue.endsWith('Team') || cue.startsWith('wave') || cue.startsWith('left') || ['clear','lost','won'].includes(cue);
   const wav=execFileSync('espeak-ng',['--stdout','-z','-v',team?'en-us+m3':'en-us+f4',
     '-p',team?'38':'58','-s',team?'163':'171','-a','128',text]);
   const raw=execFileSync('ffmpeg',['-loglevel','error','-i','pipe:0','-ar',String(rate),'-af',

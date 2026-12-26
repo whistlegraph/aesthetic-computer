@@ -12,8 +12,9 @@
 //   index.jsonl   one line a finished tape:
 //       {file, room, started, ended, seconds, frames, wave, players: [handle or name]}
 //
-// A game begins when a room with waves flies its first (match.wave leaves 0)
-// and ends when it has none again; one that runs past LONGEST is cut there and
+// A game begins when a room with waves flies its first (match.wave leaves 0,
+// or in a co-op zombies room the wave of its own `survival` clock) and ends
+// when it has none again or the room closes; one that runs past LONGEST is cut there and
 // goes on in a new tape. Tapes older than `keepDays` are deleted, and the
 // oldest go first when the folder is over `mostBytes`.
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -71,19 +72,20 @@ export function createTapes({ directory = null, keepDays = 30, mostBytes = 2e9, 
     // Each tick of a room: its match, the snapshot as it was sent (text), and who is in its seats.
     frame(room, match, snap, members = [], balls = [], episode = null, eyes = []) {
       if (!directory) return;
+      const wave = match?.survival ? match.survival.wave : match?.waves ? match.wave : 0;
       let tape = running.get(room);
       if (tape && tape.show?.take !== episode?.take) {
         void end(room);
         tape = null;
       }
       if (!tape) {
-        if (!episode && !(match?.waves && match.wave > 0)) return;
+        if (!episode && !(wave > 0)) return;
         if (!made) { ready().then(() => {}); return; } // (the folder is made first; the game's first frames after that)
         tape = begin(room, episode);
         void sweep();
       }
-      if (!episode && !(match.wave > 0)) { void end(room); return; }
-      tape.wave = Math.max(tape.wave, match.wave || 0);
+      if (!episode && !(wave > 0)) { void end(room); return; }
+      tape.wave = Math.max(tape.wave, wave || 0);
       for (const n of names(members)) tape.players.add(n);
       tape.ticks++;
       if (match.tick % EVERY === 0 || episode?.playbackRate < 1) {
