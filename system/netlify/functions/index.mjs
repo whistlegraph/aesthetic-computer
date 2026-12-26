@@ -983,6 +983,15 @@ async function fun(event, context) {
     <html lang="en">
       <head>
         <meta charset="utf-8" />
+        <script>
+          // 📬 Auth0 returns every login to this root. One that amail started
+          // (same state, this tab) goes back to amail before anything loads.
+          try {
+            const q = new URLSearchParams(location.search), trip = JSON.parse(sessionStorage.getItem("amail-login"));
+            if (location.pathname === "/" && trip && trip.state && trip.state === q.get("state") && (q.has("code") || q.has("error")))
+              location.replace("/amail" + location.search);
+          } catch (e) {}
+        </script>
         <title>${title}</title>
         ${!previewOrIcon && iconWebp
           ? html`<link rel="icon" href="${iconWebp}" type="image/webp" />`

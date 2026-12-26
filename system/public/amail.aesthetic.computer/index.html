@@ -229,17 +229,76 @@ const $ = (id) => document.getElementById(id);
 const state = { folder: "inbox", data: null, selected: null, query: "", images: new Set(), routed: false };
 let auth0Client = null;
 
-// 🔐 The prompt's session: same Auth0 app, same localStorage cache.
+// 🔐 The prompt's session, whichever door made it: the in-page email code or a
+// host app (`session-aesthetic`), else the Auth0 cache. With neither, sign-in
+// is rax's (rax/account.mjs): ask hi.aesthetic.computer once a tab without
+// showing it, then a full-page trip from the button. No pop-ups.
+const CLIENT_ID = "LVdZaMbyXctkGfZDnpzDATB5nR0ZhmMt";
+const TRIP = "amail-login"; // { state, back, silent }: read by the root page too (functions/index.mjs)
+const ASKED = "amail-asked-hi";
+const SIGNED_OUT = new Set(["login_required", "invalid_grant", "missing_refresh_token", "consent_required", "interaction_required"]);
+let handedRefused = false, otpDoor = null;
+
 async function setupAuth() {
   auth0Client = await window.auth0.createAuth0Client({
     domain: "https://hi.aesthetic.computer",
-    clientId: "LVdZaMbyXctkGfZDnpzDATB5nR0ZhmMt",
+    clientId: CLIENT_ID,
     cacheLocation: "localstorage",
     useRefreshTokens: true,
     authorizationParams: { redirect_uri: location.origin },
+    httpTimeoutInSeconds: 30,
   });
 }
-async function token() { return auth0Client.getTokenSilently(); }
+
+function handed() {
+  if (handedRefused) return null;
+  try {
+    const kept = JSON.parse(atob(decodeURIComponent(localStorage.getItem("session-aesthetic"))));
+    return kept?.accessToken ? kept : null;
+  } catch { return null; }
+}
+
+async function token() {
+  const kept = handed();
+  if (!kept) return auth0Client.getTokenSilently();
+  if (localStorage.getItem("ac-otp-session")) { // the email-code door renews its own
+    otpDoor ||= (await import("/aesthetic.computer/lib/auth0-otp.mjs")).otpSignIn({ clientId: CLIENT_ID });
+    if (otpDoor.session()?.sub === kept.account?.id) return (await otpDoor.token()) || kept.accessToken;
+  }
+  return kept.accessToken;
+}
+
+// Auth0 only returns to the site root, which sends a trip with this `state` back here.
+async function leaveToLogin(silent) {
+  const back = location.pathname + location.hash;
+  await auth0Client.loginWithRedirect({
+    authorizationParams: silent ? { prompt: "none" } : {},
+    openUrl: (url) => {
+      sessionStorage.setItem(TRIP, JSON.stringify({ state: new URL(url).searchParams.get("state"), back, silent }));
+      location.assign(url);
+    },
+  });
+  await new Promise(() => {}); // the page is leaving
+}
+
+// Back from hi.aesthetic.computer. Returns what to tell the person, if anything.
+async function land() {
+  const query = new URLSearchParams(location.search);
+  if (!query.has("state") || !(query.has("code") || query.has("error"))) return "";
+  let trip = {};
+  try { trip = JSON.parse(sessionStorage.getItem(TRIP)) || {}; sessionStorage.removeItem(TRIP); } catch {}
+  let problem = "";
+  try {
+    await auth0Client.handleRedirectCallback();
+    localStorage.removeItem("session-aesthetic"); // a fresh login replaces a session kept from before
+    localStorage.removeItem("ac-otp-session");
+  } catch (err) {
+    console.warn("🔐 amail login:", err);
+    if (!trip.silent) problem = err.error === "access_denied" ? "Login was cancelled." : "Login didn't finish: " + (err.error_description || err.message || "unknown error");
+  }
+  history.replaceState(null, "", trip.back || location.pathname);
+  return problem;
+}
 
 async function api(path, options = {}) {
   const res = await fetch("/api/mail" + path, {
@@ -259,7 +318,17 @@ function showGate(text, canLogin) {
 
 async function start() {
   try { await setupAuth(); } catch { return showGate("Login is unavailable right now. Try again later.", false); }
-  try { await token(); } catch { return showGate("Log in with your aesthetic.computer account to read your amail.", true); }
+  const problem = await land();
+  if (handed()) {
+    try { await api("?count"); } catch (err) { if (err.status === 401) handedRefused = true; }
+  }
+  try { await token(); } catch (err) {
+    if (!SIGNED_OUT.has(err.error)) return showGate("Couldn't check your login: " + (err.message || "no connection"), true);
+    let ask = false;
+    try { ask = !problem && window.top === window && !navigator.webdriver && !sessionStorage.getItem(ASKED); if (ask) sessionStorage.setItem(ASKED, "1"); } catch { ask = false; }
+    if (ask) { try { await leaveToLogin(true); } catch {} }
+    return showGate(problem || "Log in with your aesthetic.computer account to read your amail.", true);
+  }
   $("gate").hidden = true; $("app").hidden = false;
   await refresh();
   route();
@@ -267,13 +336,14 @@ async function start() {
 }
 
 $("login").addEventListener("click", async () => {
-  try {
-    await auth0Client.loginWithPopup({ authorizationParams: { prompt: "login" } });
-    start();
-  } catch {
-    showGate("Login didn't finish. Allow pop-ups for aesthetic.computer and try again.", true);
-  }
+  $("login").disabled = true;
+  $("gate-text").textContent = "Opening login…";
+  try { await leaveToLogin(false); }
+  catch (err) { showGate("Login couldn't open: " + (err.message || "unknown error"), true); }
+  $("login").disabled = false;
 });
+// Back button from the login page can restore this one as it was left.
+addEventListener("pageshow", (e) => { if (e.persisted && !$("gate").hidden) location.reload(); });
 
 // 🧭 #letter=<id> (a notification) and #with=<address> (`mail~@handle`).
 function route() {
