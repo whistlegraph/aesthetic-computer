@@ -12,6 +12,7 @@ import {
   buildMessage, handleColors, newDraftId, planReply, previewHeight, previewPage,
   markupToText, sha256, signatureHtml, splitAfterSignature, textToHtml, wrapHtml,
 } from "./compose.mjs";
+import { amailId, amailRow, describeLetter, matchAmail, mergeRows } from "./amail.mjs";
 
 const execFile = promisify(execFileCb);
 
@@ -65,6 +66,12 @@ const HELPER =
   (REMOTE
     ? "/home/jas/services/mail-mcp/helper.py"
     : join(dirname(fileURLToPath(import.meta.url)), "helper.py"));
+// amail.mjs reads @jeffrey's aesthetic.computer letters, beside the mail too.
+const AMAIL =
+  process.env.AC_MAIL_AMAIL ||
+  (REMOTE
+    ? "/home/jas/services/mail-mcp/amail.mjs"
+    : join(dirname(fileURLToPath(import.meta.url)), "amail.mjs"));
 // Preview images are copied here, on the machine the session runs on, so
 // they can be opened and shown.
 const PREVIEW_DIR = process.env.AC_MAIL_PREVIEWS || join(HOME, ".cache", "ac-mail", "previews");
@@ -273,6 +280,29 @@ async function run(rawCmd, rawArgs, { input, timeout = 30_000 } = {}) {
 const helper = (args, { input = "", timeout = 60_000 } = {}) =>
   run("python3", [HELPER, ...args], { input, timeout });
 
+// The amail mailbox. When it can't be reached the email still answers, with a
+// line saying the letters are missing: silence would read as "no amail".
+const amailBox = async () =>
+  JSON.parse((await run("node", [AMAIL, "box"], { timeout: 45_000 })).stdout);
+async function amailBeside() {
+  try {
+    return { box: await amailBox(), notes: [] };
+  } catch (err) {
+    const why = `${err.stderr || err.message}`.trim().split("\n").pop();
+    return { box: { inbox: [], sent: [], unread: 0 }, notes: [{ type: "text", text: `Amail could not be read: ${why}` }] };
+  }
+}
+// mu's rows for a query; none when it exits 4 for no match.
+async function muRows(args) {
+  try {
+    return JSON.parse((await run(MU, ["find", "--format=json", "--sortfield=date", "--reverse", ...args])).stdout || "[]");
+  } catch (err) {
+    if (err.code === 4 || err.stderr?.includes("no matches")) return [];
+    throw err;
+  }
+}
+const rowsText = (rows) => `[\n${rows.map((row) => JSON.stringify(row)).join(",\n")}\n]`;
+
 // Saved per-character colours for a handle, from the AC API. Cached for an
 // hour; a miss or an outage falls back to the default palette in compose.
 const colorCache = new Map();
@@ -460,28 +490,20 @@ server.tool(
 // --- mail_search ---
 server.tool(
   "mail_search",
-  "Search mail using mu find with query string (mu query syntax)",
+  "Search mail using mu find with query string (mu query syntax). Plain words and from:/to:/subject: also search amail, the letters on aesthetic.computer (ids start amail:).",
   { query: z.string().describe("mu find query string, e.g. 'from:alice subject:hello'") },
   async ({ query }) => {
     try {
       await ensureMuIndex();
-      const { stdout } = await run(MU, [
-        "find",
-        "--format=json",
-        "--sortfield=date",
-        "--reverse",
-        query,
+      const [rows, { box, notes }] = await Promise.all([muRows([query]), amailBeside()]);
+      const letters = matchAmail(query, [
+        ...box.inbox.map((m) => amailRow(m)),
+        ...box.sent.map((m) => amailRow(m, "sent")),
       ]);
-      return { content: [{ type: "text", text: stdout || "No results." }] };
+      const all = mergeRows(rows, letters);
+      return { content: [{ type: "text", text: all.length ? rowsText(all) : "No results found." }, ...notes] };
     } catch (err) {
-      // mu returns exit code 4 for no matches
-      if (err.code === 4 || (err.stderr && err.stderr.includes("no matches"))) {
-        return { content: [{ type: "text", text: "No results found." }] };
-      }
-      return {
-        content: [{ type: "text", text: `Search failed: ${err.message}` }],
-        isError: true,
-      };
+      return fail("Search", err);
     }
   },
 );
@@ -489,7 +511,7 @@ server.tool(
 // --- mail_read ---
 server.tool(
   "mail_read",
-  "Read a specific email by message-id or file path using mu view",
+  "Read a specific email by message-id or file path using mu view, or an amail letter by its amail: id. Marks nothing read.",
   {
     identifier: z
       .string()
@@ -497,6 +519,14 @@ server.tool(
   },
   async ({ identifier }) => {
     try {
+      const letterId = amailId(identifier);
+      if (letterId) {
+        const box = await amailBox();
+        const got = box.inbox.find((m) => m.id === letterId);
+        const letter = got ?? box.sent.find((m) => m.id === letterId);
+        if (!letter) throw new Error("no such letter among the latest 50");
+        return { content: [{ type: "text", text: describeLetter(letter, got ? "inbox" : "sent") }] };
+      }
       await ensureMuIndex();
       let filePath = identifier;
 
@@ -538,7 +568,7 @@ server.tool(
 // --- mail_inbox ---
 server.tool(
   "mail_inbox",
-  `List recent inbox messages sorted by date descending. Default covers all accounts; pass account=${ACCOUNT_NAMES.map((a) => `'${a}'`).join(" | ")} to filter.`,
+  `List recent inbox messages sorted by date descending. Default covers all accounts plus unread amail (letters on aesthetic.computer, ids start amail:, text included); pass account=${[...ACCOUNT_NAMES, "amail"].map((a) => `'${a}'`).join(" | ")} to filter. 'amail' lists read letters too.`,
   {
     count: z
       .number()
@@ -546,35 +576,25 @@ server.tool(
       .default(20)
       .describe("Number of messages to return (default 20)"),
     account: z
-      .enum([...ACCOUNT_NAMES, "all"])
+      .enum([...ACCOUNT_NAMES, "amail", "all"])
       .optional()
       .default("all")
       .describe("Which account inbox to list (default all)"),
   },
   async ({ count, account }) => {
     try {
-      await ensureMuIndex();
-      const query =
-        account === "all"
-          ? `(${INBOX_QUERY_ALL})`
-          : `maildir:/${account}/INBOX`;
-      const { stdout } = await run(MU, [
-        "find",
-        "--format=json",
-        "--sortfield=date",
-        "--reverse",
-        `--maxnum=${count}`,
-        query,
-      ]);
-      return { content: [{ type: "text", text: stdout || "Inbox is empty." }] };
-    } catch (err) {
-      if (err.code === 4 || (err.stderr && err.stderr.includes("no matches"))) {
-        return { content: [{ type: "text", text: "Inbox is empty." }] };
+      const letters = account === "all" || account === "amail" ? amailBeside() : { box: { inbox: [] }, notes: [] };
+      let rows = [];
+      if (account !== "amail") {
+        await ensureMuIndex();
+        rows = await muRows([`--maxnum=${count}`, account === "all" ? `(${INBOX_QUERY_ALL})` : `maildir:/${account}/INBOX`]);
       }
-      return {
-        content: [{ type: "text", text: `Inbox failed: ${err.message}` }],
-        isError: true,
-      };
+      const { box, notes } = await letters;
+      const shown = box.inbox.filter((m) => account === "amail" || !m.read).map((m) => amailRow(m));
+      const all = mergeRows(rows, shown, count);
+      return { content: [{ type: "text", text: all.length ? rowsText(all) : "Inbox is empty." }, ...notes] };
+    } catch (err) {
+      return fail("Inbox", err);
     }
   },
 );
@@ -653,6 +673,8 @@ server.tool(
   },
   async ({ message_id, reply_all, to, cc, from_account, ...rest }) => {
     try {
+      const letterId = amailId(message_id);
+      if (letterId) throw new Error(`amail is answered at https://aesthetic.computer/amail#letter=${letterId}`);
       await ensureMuIndex();
       const original = pickCopy(await findCopies(message_id));
       if (!original) throw new Error(`no message with id ${message_id}`);
@@ -736,14 +758,20 @@ server.tool(
 // --- mail_archive ---
 server.tool(
   "mail_archive",
-  "Archive inbox messages by Message-ID: removes them from the inbox, keeps them in All Mail. The account is worked out from where each message sits.",
+  "Archive inbox messages by Message-ID: removes them from the inbox, keeps them in All Mail. An amail: id is marked read, which takes the letter out of the default mail_inbox. The account is worked out from where each message sits.",
   { message_ids: z.array(z.string()).describe("Message-IDs to archive") },
   async ({ message_ids }) => {
     try {
-      await ensureMuIndex();
       const byAccount = new Map();
       const lines = [];
-      for (const id of message_ids) {
+      const letters = message_ids.map(amailId).filter(Boolean);
+      if (letters.length) {
+        await run("node", [AMAIL, "read", ...letters], { timeout: 45_000 });
+        lines.push(...letters.map((id) => `marked read amail:${id}`));
+      }
+      const emails = message_ids.filter((id) => !amailId(id));
+      if (emails.length) await ensureMuIndex();
+      for (const id of emails) {
         const inbox = (await findCopies(id)).find((h) => /\/INBOX$/.test(h[":maildir"] ?? ""));
         if (!inbox) {
           lines.push(`not in an inbox: ${id}`);
@@ -767,29 +795,16 @@ server.tool(
 // --- mail_count ---
 server.tool(
   "mail_count",
-  "Return count of unread inbox messages (all accounts, avoids Gmail All Mail duplication)",
+  "Return count of unread inbox messages (all accounts and amail, avoids Gmail All Mail duplication)",
   {},
   async () => {
     try {
       await ensureMuIndex();
-      const { stdout } = await run(MU, [
-        "find",
-        "--format=plain",
-        "--fields=l",
-        `flag:unread AND (${INBOX_QUERY_ALL})`,
-      ]);
-      const count = stdout ? stdout.split("\n").filter(Boolean).length : 0;
-      return {
-        content: [{ type: "text", text: `Unread messages: ${count}` }],
-      };
+      const [rows, { box, notes }] = await Promise.all([muRows([`flag:unread AND (${INBOX_QUERY_ALL})`]), amailBeside()]);
+      const unread = Number(box.unread) || 0;
+      return { content: [{ type: "text", text: `Unread messages: ${rows.length + unread} (email ${rows.length}, amail ${unread})` }, ...notes] };
     } catch (err) {
-      if (err.code === 4 || (err.stderr && err.stderr.includes("no matches"))) {
-        return { content: [{ type: "text", text: "Unread messages: 0" }] };
-      }
-      return {
-        content: [{ type: "text", text: `Count failed: ${err.message}` }],
-        isError: true,
-      };
+      return fail("Count", err);
     }
   },
 );
