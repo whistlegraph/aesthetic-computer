@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ACSession} from '../src/ac-session.mjs';
 import {requireAccountEntry} from '../src/account-entry.mjs';
+import {turnBlocker} from '../src/account-access.mjs';
 
 async function fixture(t, fetch) {
   const root=await mkdtemp(join(tmpdir(),'aesel-account-'));
@@ -76,4 +77,14 @@ test('signing in on the door agrees to the sharing sentence shown over its keys'
   written='';
   await requireAccountEntry(engine,{output:{write(s){written+=s;}},question:async()=>'q'});
   assert.doesNotMatch(written,/agrees/,'a private door asks nothing');
+});
+
+test('an expired sign-in never stops a turn on an engine opened without an account',async()=>{
+  const expired={handle:'cached',async requireAccount(){throw Error('session refresh failed (HTTP 403) — run /login');}};
+  assert.equal(await turnBlocker(expired,{accountless:true}),null);
+  assert.match((await turnBlocker(expired)).message,/run \/login/);
+  const offline=handle=>({handle,async requireAccount(){throw Object.assign(Error('offline'),{code:'offline'});}});
+  assert.equal(await turnBlocker(offline('cached')),null);
+  assert.equal((await turnBlocker(offline(''))).code,'offline');
+  assert.equal(await turnBlocker({async requireAccount(){}}),null);
 });

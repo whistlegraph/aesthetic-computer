@@ -2,7 +2,7 @@
 // AESEL_* still means what it meant; see env.mjs.
 import {bothNames} from "./env.mjs";
 import {requireAccountEntry} from "./account-entry.mjs";
-import {isOffline} from "./account-access.mjs";
+import {isOffline, turnBlocker} from "./account-access.mjs";
 import {PIECE_VISUAL,PIECE_RESPONSIVE,PIECE_CLOCK,PIECE_SOUND,PIECE_PERFORMANCE,PIECE_REPLY} from './piece-prompt.mjs';
 import {createSettingsController,serveSettings,isHarnessRequest,isLiveSurfaceRequest,HARNESS_INSTRUCTIONS,PIECE_INSTRUCTIONS} from './harness-settings.mjs';
 import { liveChannel } from "./broadcast.mjs";
@@ -4152,18 +4152,18 @@ async function startTurn(text, { from = "", recovery = false, ticketIds } = {}) 
     missions.board.begin(ticketIds);
   }
   if(!recovery){turnRecovery.reset();recoveryPaused=false;recoveryRequest={text,from,accepted:false,submitted:false};}
-  let accountError = null;
-  try { await session.requireAccount(); }
-  catch (error) {
-    // Offline with a known handle: let the engine try; it may be local.
-    if (!(isOffline(error) && session.handle)) accountError = error;
-  }
+  const accountError = await turnBlocker(session, { accountless: Boolean(accountless) && ACCOUNTLESS.has(backend.id) });
   if (accountError) {
-    addEntry("error", isOffline(accountError)
-      ? accountError.message + " Send again to retry."
-      : accountError.message + " Reopen a to complete account setup.");
+    if (recovery) throw accountError;
+    // Stay open: quitting here wiped the reason off the screen and read as a
+    // crash. The editor stays free for /login; ↑ brings the message back.
+    if (ticketIds?.length) missions.board.finish("failed");
+    recoveryRequest = null;
     state.queued = [];
-    return finish(0, "account-error");
+    state.busy = false;
+    state.status = "ready";
+    addEntry("error", `${accountError.message} ${isOffline(accountError) ? "Send again to retry." : "Not sent. Run /login, then press ↑ to send it again."}`);
+    return redraw();
   }
   // A typed message carries the file it is about; a retry carries it again.
   const about = recovery ? recoveryRequest?.about : !from ? state.subject : null;

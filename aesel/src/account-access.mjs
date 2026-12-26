@@ -21,6 +21,14 @@ export function offlineError(error) {
   return Object.assign(new Error(`Can't reach aesthetic.computer — offline (${error?.cause?.code || error?.name || error?.message || 'no answer'}).`), {code:'offline', cause:error});
 }
 export const isOffline = error => error?.code === 'offline';
+// What stops a turn: nothing on an engine the person's own sign-in or key pays
+// for, in a session opened without an account. Otherwise the account's error,
+// except offline with a known handle: the engine may be local, so let it try.
+export async function turnBlocker(session, {accountless = false} = {}) {
+  if (accountless) return null;
+  try { await session.requireAccount(); return null; }
+  catch (error) { return isOffline(error) && session.handle ? null : error; }
+}
 export function requireHandle(account) {
   if (!account?.handle) throw Object.assign(new Error('An AC @handle is required to use Aesel. Claim one before continuing.'), {code:'no-handle'});
   return account;
