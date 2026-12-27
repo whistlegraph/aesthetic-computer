@@ -665,7 +665,7 @@ function wallStone(x,y) {
   if (!practiceHere()) return null;
   const active = liveBowl()?.bowlScheme;
   // A trip changes only this player's room. The bowl's games stay put.
-  if (BARE_STAGE && room===STAGE && snapshot?.stageScheme==='practice' && focusedBowl() !== 'holiday' &&
+  if (BARE_STAGE && room===STAGE && snapshot?.stageScheme==='practice' && focusedBowl() !== 'holiday' && !onIce() &&
       !panels.hot?.panel && !snapshot.duel?.holders.includes(seat)) {
     const target=facingField(player,x==null ? view.aimForward() : view.aimRay(x,y));
     if (target) return target;
@@ -4193,7 +4193,7 @@ const agentSurface = createAgentSurface({
           id:'rc-remote-'+c.id, name:'RC remote', x:c.rx, z:c.rz,
         })),
         catOf() ? [{id:'raxcat', name:['Raxcat, asleep','Raxcat, sitting','Raxcat, walking','Raxcat, running','Raxcat, purring','Raxcat, swatting','Raxcat, leaping','Raxcat, playing in the snow','Raxcat, tumbling through the air'][catOf().mood] || 'Raxcat', x:catOf().x, y:catOf().y, z:catOf().z}] : [],
-        BARE_STAGE && room===STAGE && snapshot?.stageScheme==='practice'
+        BARE_STAGE && room===STAGE && !onIce() && snapshot?.stageScheme==='practice'
           ? fieldDoors.map(({id,label,site:{x,y,z}})=>({id:stoneTarget(id),name:label+' window',x,y,z})) : [],
         BARE_STAGE && isBowl(room) && !focusedBowl() && snapshot?.stageScheme === 'practice' ?
           [...(room === STAGE ? paintPads.map(p=>({id:p.id,name:p.text+' button',x:p.x,y:p.y,z:p.z})) : []),

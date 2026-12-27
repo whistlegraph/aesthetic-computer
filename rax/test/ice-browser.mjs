@@ -50,6 +50,7 @@ try {
   await a.bringToFront(); await wait(2500);
   put(sa, 0, -11); put(sb, 3, -4); await look(a, 0, 8); await wait(1200); await snap('maypole');
   await look(a, 180, 0); await wait(600); await snap('out');
+  assert.ok(!/window/.test(await a.evaluate(() => rax.describe())), 'no doorways are told of');
   // Straight over where the bank, the walkway and the rail were.
   await a.keyboard.down('KeyW'); await wait(3500); await a.keyboard.up('KeyW'); await wait(500);
   console.log('walked to', body(sa).x.toFixed(2), body(sa).y.toFixed(2), body(sa).z.toFixed(2));
