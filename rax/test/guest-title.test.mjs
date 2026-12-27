@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPack, joinCode } from '../hud.mjs';
 import { ErrorCorrectLevel } from '../qr.mjs';
-import { GooPass } from '../goo.mjs';
+import { GooPass, LIMIT } from '../goo.mjs';
 import { drawTitlePad, titlePadArt } from '../title-pad.mjs';
 import { titleLayout, makeGuestTitle, guestPlayHint, padLayout, steamCard, steamControl } from '../guest-title.mjs';
 import { liveChannels, guestLiveSign } from '../live-channels.mjs';
@@ -218,13 +218,13 @@ test('the world and HUD share a limited buffer without painting each other’s f
   while (pass.add(field,m,1,camera)) {}
   assert.equal(camera.nearest,29);
   assert.equal(pass.hudCount,1);
-  assert.equal(pass.count,23);
+  assert.equal(pass.count,LIMIT-1);
   assert.deepEqual(pass.data.slice(-84),last);
   const draws=[];
   const render = {setPipeline(){}, setBindGroup(){}, draw(...args){draws.push(args);}};
   pass.encode(render,{});
   pass.encodeHud(render);
-  assert.deepEqual(draws,[[6,23],[6,1,0,23]]);
+  assert.deepEqual(draws,[[6,LIMIT-1],[6,1,0,LIMIT-1]]);
 });
 
 test('each controller input lights its own pixels without moving the code', () => {

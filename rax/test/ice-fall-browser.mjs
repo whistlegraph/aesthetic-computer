@@ -40,8 +40,8 @@ try {
   const snap = async name => { if (out) await b.screenshot({ path: join(out, name + '.png') }); };
   const body = () => m.seats[sa].player;
   await wait(4000);
-  put(sa, 20, 20, 0); await until(() => body().onGround, 6000);
-  console.log('20 m, health', body().health); assert.ok(body().alive && body().health > 0 && body().health < 100);
+  put(sa, 20, 26, 0); await until(() => body().onGround, 6000);
+  console.log('26 m, health', body().health); assert.ok(body().alive && body().health > 0 && body().health < 100);
   for (const [name, x] of [['block', 20], ['past', 115]]) {
     await until(() => body().alive && !body().skyEntry, 15000);
     put(sb, x, 0, -9, true); await b.evaluate(() => rax.look({ yaw: 0, pitch: -6 })); await b.bringToFront(); await wait(1200);

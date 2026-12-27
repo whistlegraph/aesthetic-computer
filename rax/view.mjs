@@ -9,6 +9,7 @@ import { drawMidlife, gibDisplay } from './midlife-view.mjs';
 import { popOnFace } from './pop.mjs';
 import { lensFor, sunglassesOnFace, paneRect, SUNGLASSES_COST } from './sunglasses.mjs';
 import { renderImpact, seaImpact, filmLight } from './gib-print.mjs';
+import { gooFields, gooModel } from './gore-goo.mjs';
 import { captureImpact, gibBursts, gibLead, gibReplay, gibSample } from './gib-replay.mjs';
 import { makeGuestTitle, guestPlayHint, titleLayout, padLayout as titlePadLayout, steamCard, steamControl } from './guest-title.mjs';
 import { pairCard } from './pair-card.mjs';
@@ -2409,9 +2410,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🩸 Gore (gore.mjs): the same parts, centred so a flying one spins about
   // itself, with a red cut where it came away; drops; three splats.
   const RED = 0xa8101c, DARK = 0x5c0610;
+  // A stain flat on y = 0: an uneven round of `size`, drawn out `long` times along `turn`.
+  const stain = (tri, r, x, z, size, y, ink, turn = 0, long = 1) => {
+    const sides = size > .4 ? 40 : size > .1 ? 22 : 8, c = Math.cos(turn), s = Math.sin(turn);
+    const at = k => { const a = k % sides / sides * Math.PI * 2, d = size * (sides < 12 ? .75 + r(k % sides) * .4 : .8 + .16 * Math.sin(a * 3 + r(1) * 6) + .12 * Math.sin(a * 5 + r(2) * 6) + .07 * Math.sin(a * 11 + r(3) * 6)), u = Math.cos(a) * d * long, w = Math.sin(a) * d; return [x + u * c - w * s, y, z + u * s + w * c]; };
+    for (let k = 0; k < sides; k++) tri([x, y, z], at(k + 1), at(k), ink);
+  };
   const goreModels = {
     'gib-meat': model(({ box }) => { box(0, 0, 0, 0.14, 0.11, 0.12, RED, DARK, 0xd4303c); box(0.04, 0.05, 0, 0.06, 0.05, 0.06, 0xf0e6d8, 0xc8b8a0, 0xf0e6d8); }),
-    drop: model(({ box }) => box(0, 0, 0, 0.045, 0.045, 0.045, RED, DARK, 0xd02030)),
+    drop: model(({ tri }) => { const r = .032; for (const x of [-r, r]) for (const y of [-r, r]) for (const z of [-r, r]) { const p = [[x, 0, 0], [0, y, 0], [0, 0, z]]; tri(...(x * y * z > 0 ? p : [p[0], p[2], p[1]]), y > 0 ? 0xd02030 : DARK); } }),
     // 🚁 A drone's pieces, when it goes up (2026-11-30): an arm with its rotor, a plate of its shell, its eye.
     'gib-barrel': model(({ box }) => box(0, 0, 0, .07, .07, .32, 0x777783, 0x40404c, 0x555561)),
     'gib-grip': model(({ box }) => box(0, 0, 0, .08, .18, .1, 0x5c443d, 0x302824, 0x413632)),
@@ -2424,18 +2431,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     'gib-stone': model(({ box }) => box(0, 0, 0, 0.18, 0.05, 0.14, 0xd8c8a4, 0xa89878, 0xc4b490)),
     'gib-eye': model(({ box }) => { box(0, 0, 0, 0.12, 0.12, 0.06, 0x10131c, 0x10131c, 0x10131c); box(0, 0, 0.035, 0.06, 0.06, 0.01, 0xff6b9d, 0xff6b9d, 0xff6b9d); }),
     // Splats: a pool and its droplets, flat on y = 0 (each a different throw).
-    ...Object.fromEntries([0, 1, 2].map((k) => [`splat${k}`, model(({ box }) => {
-      let seed = 7 + k * 31;
-      const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-      box(0, 0, 0, 0.42 + k * 0.08, 0.006, 0.34 + k * 0.05, DARK, DARK, DARK);
-      box(0.05, 0.002, -0.03, 0.3, 0.006, 0.26, RED, DARK, RED);
-      for (let n = 0; n < 9 + k * 3; n++) {
-        const a = r() * Math.PI * 2, d = 0.22 + r() * 0.4, w = 0.03 + r() * 0.07;
-        box(Math.cos(a) * d, 0.001, Math.sin(a) * d, w * (1 + r()), 0.006, w, r() < 0.5 ? RED : DARK, DARK, RED);
+    // (Round, and running out in points the way they were thrown: until 2026-12-26 they were squares.)
+    ...Object.fromEntries([0, 1, 2].map((k) => [`splat${k}`, model(({ tri }) => {
+      const r = n => { const s = Math.sin((n + k * 31) * 78.233 + 7) * 43758.5453; return s - Math.floor(s); };
+      stain(tri, r, 0, 0, .22 + k * .03, 0, DARK); stain(tri, n => r(n + 40), .02, -.015, .16, .002, RED);
+      for (let n = 0; n < 8 + k * 3; n++) {
+        const a = r(n + 80) * Math.PI * 2, d = .24 + r(n + 100) * .36;
+        stain(tri, i => r(i + n * 13), Math.cos(a) * d, Math.sin(a) * d, .014 + r(n + 120) * .034, .001, r(n + 140) < .5 ? RED : DARK, a, 1.3 + r(n + 160) * 1.6);
       }
     })])),
   };
-  const gore = new Gore();
+  const gore = new Gore({ sticky: true });
   const blood = new BlackoutBlood();
   const livingDolls = new Map();
   // (A target's box is bigger than its straw man: blood would hang in the air beside it.)
@@ -3508,7 +3514,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const noodleSwings = new Map(), noodleFoam = new Map(); // 🍝 seat → when its noodle was last swung; a noodle's id → its foam (noodle.mjs)
   const snowThrows = new Map(); // ⚾ seat → { at, drawn }: the tick its last snowball was let go, and how far back it was
   const throwsAt = new Map(); // 🤾 seat → when it last threw (performance.now): its arm swings through
+  // 💥 The word that someone struck the ice comes a moment before they are drawn there: the burst waits for the body, so it is the ice that bursts it.
+  const striking = [];
   function effect(e) {
+    if (e.ice && e.type === 'gib' && e.at && !e.struck) {
+      const was = lastPose.get(e.seat), now = performance.now();
+      if (was && now - was.at < 120 && was.base > e.at.y - .9 + .4) return void striking.push({ e, until: now + 260 });
+    }
     if (e.type==='gib' && e.at && !e.zombie && gibWorld && e.seat===gibWorld.seat) {
       // Several socket snapshots can arrive before the next animation frame.
       gibWorld.hit=e;
@@ -3577,14 +3589,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (sparkles.length < 400) sparkles.push({...e.at, vx:-(e.dir?.x || 0), vy:-(e.dir?.y || 0),
         vz:-(e.dir?.z || 0), spin:0, born:performance.now(), life:95, model:impactGlint});
     }
-    if (e.at && e.type === 'hit') burst(e.at.x, e.at.y + 0.6, e.at.z, 10, 0.7);
+    if (e.at && e.type === 'hit' && e.item !== 'landing') burst(e.at.x, e.at.y + 0.6, e.at.z, 10, 0.7);
     if (e.kind === 'landing' && e.type === 'gib') { if (e.mirror && e.at) { burstColor(e.at.x, e.at.y + 1, e.at.z, 90, splashModels); burstColor(e.at.x, e.at.y + 0.3, e.at.z, 40, splashModels); } gore.land(e); return; } // 🩸 (through the glass: blood thrown wide, glass.mjs)
     if (e.at && e.type === 'gib') {
       // 🏙️ Off the roof and on to the street: a big one. Blood thrown out wide round where it struck, and a mark left on the street that stays (the last sixteen), to be looked down at from the roof.
       if (e.fell) {
-        burstColor(e.at.x, e.at.y + 0.4, e.at.z, 70, splashModels);
+        if (!e.ice) burstColor(e.at.x, e.at.y + 0.4, e.at.z, 70, splashModels);
         const r = (n) => { const v = Math.sin((e.at.x * 12.9898 + e.at.z * 78.233 + n * 37.719) * 43758.5453); return v - Math.floor(v); };
-        streetMarks.push({ x: e.at.x, z: e.at.z, ...(e.ice && { ice: e.at.y - 0.88 }), model: model(({ box }) => {
+        streetMarks.push({ x: e.at.x, z: e.at.z, ...(e.ice && { ice: e.at.y - 0.892 }), model: e.ice ? model(({ tri }) => {
+          stain(tri, r, 0, 0, .95, 0, 0x5e0810); stain(tri, r, .03, -.02, .84, .003, 0x7d0d16);
+          for (let n = 0; n < 16; n++) { const a = r(n) * Math.PI * 2, far = 1.1 + r(n + 50) ** 1.4 * 3.6; stain(tri, k => r(k + n * 17), Math.cos(a) * far, Math.sin(a) * far, .04 + r(n + 90) ** 2 * .16, .001, [0x7a0c14, 0x8f1119, 0x5e0810][n % 3], a, 1.4 + r(n + 70) * 2.2); }
+        }) : model(({ box }) => {
           for (let n = 0; n < 22; n++) {
             const a = r(n) * Math.PI * 2, far = n < 4 ? r(n + 50) * 0.8 : 0.8 + r(n + 50) ** 0.7 * 4.2, size = (n < 4 ? 2.2 + r(n + 90) * 1.6 : 0.3 + r(n + 90) * 1.3) * (e.ice ? 0.4 : 1), c = [0x7a0c14, 0x8f1119, 0x5e0810][n % 3];
             box(Math.cos(a) * far, n * 0.002, Math.sin(a) * far, size, 0.02, size * (0.6 + r(n + 130) * 0.8), c, c, c);
@@ -3594,16 +3609,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 💥 (2026-12-03, @jeffrey: "a cooler fall death gib … more spurty / explosive"): a blast's flash and fire on the street, meat thrown up and out hard off the street, and jets of blood that throb for a second and a half. An FF1 gets fewer of each.
         const street = { x: e.at.x, y: e.ice ? e.at.y - 0.75 : -TOWER_DROP + 0.15, z: e.at.z }, cheap = !!ff1Player;
         if (effects.length >= 24) effects.shift();
-        effects.push({ at: street, born: performance.now(), size: 1.4 });
-        burstColor(street.x, street.y + 0.3, street.z, cheap ? 8 : 24, flameChips);
-        gore.firework(street, { dir: { x: 0, y: 1, z: 0 }, count: cheap ? 6 : 16, blood: cheap ? 20 : 60, speed: 13, parts: ['meat'], seat: e.seat, sound: 0 });
-        gore.fountain(street, { jets: cheap ? 2 : 6, drops: cheap ? 1 : 2, size: 1.8, speed: 14, seconds: 1.5 });
+        if (!e.ice) effects.push({ at: street, born: performance.now(), size: 1.4 }); // (no fire on the ice: what is thrown there is all of it wet)
+        if (!e.ice) burstColor(street.x, street.y + 0.3, street.z, cheap ? 8 : 24, flameChips);
+        // (On the ice it is seen from close by, so nothing comes out of the empty middle: the body and its pieces do all the bleeding.)
+        if (!e.ice) gore.firework(street, { dir: { x: 0, y: 1, z: 0 }, count: cheap ? 6 : 16, blood: cheap ? 20 : 60, speed: 13, parts: ['meat'], seat: e.seat, sound: 0 });
+        if (!e.ice) gore.fountain(street, { jets: cheap ? 2 : 6, drops: cheap ? 1 : 2, size: 1.8, speed: 14, seconds: 1.5 });
       }
       // 🩸 The body comes down as a ragdoll or comes apart (gore.mjs), from how it last stood.
       const was = e.zombie ? null : lastPose.get(e.seat), fresh = was && performance.now() - was.at < 1500; // (a zombie shares a seat's colour, not its pose)
       // (A fall's pieces go up off the street, not on down into it at the speed it hit: its burst points up and the fall's speed is left out.)
       const body = fresh ? (e.fell ? { ...was, vy: 0 } : was) : { x: e.at.x, base: e.at.y - 0.9, z: e.at.z, yaw: 0, pitch: 0 };
       // The last rendered pose may still be several metres above the spikes.
+      // Nor is it up where a fall was last drawn: it bursts on what it struck.
+      if (e.ice) return gore.gib(e,{...body,x:e.at.x,base:e.at.y-.9,z:e.at.z,vx:0,vy:0,vz:0});
       if (e.item==='spike') return gore.gib(e,{...body,x:e.at.x,base:e.at.y-.9,z:e.at.z,vy:0});
       gore.gib(e.fell ? { ...e, dir: { x: 0, y: 1, z: 0 } } : e, body);
       // (Meat thrown out round it, that falls and lands: gore.mjs firework. A blast's body is already all pieces. Until 2026-11-28 a puff of squares that curled upward.)
@@ -8330,11 +8348,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
     {
       const t = performance.now(), dt = goreAt ? (t - goreAt) / 1000 : 0;
       goreAt = t;
-      gore.step(dt, goreSolids(solidObjects), ice ? 1e4 : half, scheme ? null : ice ? wideIce : slabOf(half));
-      for (const g of gore.draws()) {
+      for (let k = striking.length; k--;) {
+        const { e, until } = striking[k], was = lastPose.get(e.seat);
+        if (t < until && players[e.seat]?.alive && was?.base > e.at.y - .9 + .4) continue;
+        striking.splice(k, 1); effect({ ...e, struck: true });
+      }
+      gore.step(dt, goreSolids(solidObjects), ice ? 1e4 : half, scheme ? null : ice ? wideIce : slabOf(half),
+        players.flatMap((p, i) => p?.alive && !p.bike && !p.skyEntry ? [{ seat: i, x: p.x, base: p.y - eyeHeightOf(p), z: p.z, yaw: p.yaw * Math.PI / 180, self: i === seat }] : []));
+      // 🫠 The wet of it as one skin, where the card can (gore-goo.mjs). What it leaves, and every other host, has the plain shapes.
+      const wet = !blackout && projector.takesGoo ? gooFields(gore, projector.eye || camera) : null;
+      if (wet?.fields.length) draw(gooModel(wet.fields), 0, 0, 0, 0, 0, 1, 0, false);
+      for (const g of gore.draws(wet)) {
         if (blackout && g.part.startsWith('splat')) continue;
         const fig = g.seat === undefined ? null : fighterFor(g.seat, members.find(m => m.seat === g.seat), players[g.seat]?.tee);
-        const m = fig?.[g.part] || goreModels[g.part];
+        // (A body keeps its hair and its face when it goes down.)
+        const style = g.part === 'hair' || g.part === 'face' ? hairStyle(members.find(m => m.seat === g.seat)?.handle) : null;
+        const m = style ? (g.zombie ? null : g.part === 'hair' ? style.mesh : eyeFor({ yaw: 0, pitch: 0, alive: false }, g.seat, t, null, 'flat', fig?.lightMouth, style)) : fig?.[g.part] || goreModels[g.part];
         if (m) draw(m, g.x, g.y, g.z, g.yaw, g.pitch, g.scale, g.roll);
       }
     }

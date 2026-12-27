@@ -11886,6 +11886,9 @@ function step(now, xr) {
     if (heard.length && sfx.ready) for (const e of pickGoreSounds(heard, 6)) {
       if (e.kind === 'burst') { if (e.at.y > -TOWER_DROP / 2) sfx.gibBurst(e.at, e.size); } // (at the street the blow itself brings it: streetHit)
       else if (e.kind === 'land') sfx.gibLand(e.at, e);
+      else if (e.kind === 'bonk') sfx.gooBonk(e.at, e);
+      else if (e.kind === 'stick') sfx.gooStick(e.at, e.size);
+      else if (e.kind === 'snap') sfx.gooSnap(e.at, e.size);
       else if (e.kind === 'spurt') sfx.bloodSpurt(e.at, e.size);
       else if (e.kind === 'patter') sfx.bloodPatter(e.at, e.size);
     }

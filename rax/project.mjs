@@ -777,6 +777,8 @@ export class Projector {
     w.mark = mark;
     return w;
   }
+  // Whether a field of spheres (goo.mjs) can be drawn as one now.
+  get takesGoo() { return !!(this.scene.goo && this.card && !this.immersive && !this.warpStrength && !this.reflect && !(this.planet && this.bends)); }
   draw(vertices, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0, fixed = false) {
     const cy = Math.cos(yaw),
       sy = Math.sin(yaw),
@@ -864,8 +866,7 @@ export class Projector {
     const pr = pieces ? Math.abs(scale) : 0;
     // Every goo field owns a consecutive run of fallback orbs. A host with
     // a field pass can replace the whole run, including within a mixed model.
-    const volumes = vertices.volumes && this.scene.goo && this.card && !this.immersive &&
-      !this.warpStrength && !this.reflect && !(lift & 4) && !(this.planet && this.bends) ? vertices.volumes : null;
+    const volumes = vertices.volumes && this.takesGoo && !(lift & 4) ? vertices.volumes : null;
     const direct = still && !this.warpStrength && (this.card || this.scene.fragmentPortal || !this.cut);
     let volume = 0, previousKey = NaN;
     for (let i = 0; i < vertices.length; i += 18) {

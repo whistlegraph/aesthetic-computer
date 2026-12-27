@@ -3,7 +3,8 @@
 import { NEAR, FAR, SHARE } from './planet.mjs';
 import { finishTag, GLOSS_SURFACE, SMOOTH_SURFACE } from './skin.mjs';
 
-const LIMIT = 24, STRIDE = 20 + 8 * 8; // five vec4s and eight (sphere, ink) pairs
+export const LIMIT = 176, STRIDE = 20 + 8 * 8; // five vec4s and eight (sphere, ink) pairs
+export const GORE_SURFACE = -90; // 🫠 (wet meat, gore-goo.mjs: only a field wears it)
 export class GooPass {
   constructor(device, pipeline, layers, hudPipeline) {
     this.data = new Float32Array(LIMIT * STRIDE);
@@ -58,7 +59,7 @@ export class GooPass {
     const range = p.range;
     data.set([left, bottom, right, top, sx, sy, tx, ty,
       z0, z1, k, field.balls.length, range?.a ?? 0, range?.b ?? 0, range?.c ?? 0, range?.d ?? 0,
-      Math.min(range?.split ?? FAR, FAR), range?.open ?? 0, finishTag(field.material), p.lift & 8], base);
+      Math.min(range?.split ?? FAR, FAR), range?.open ?? 0, field.material === 'gore' ? GORE_SURFACE : finishTag(field.material), p.lift & 8], base);
     this.area += area;
     if (hud) this.hudCount++;
     else {
@@ -257,6 +258,20 @@ fn gooTrace(id: u32, origin:vec3f, ray: vec3f, halo: bool) -> GooTrace {
 fn gooSurface(hit: GooHit, p: vec3f, material: f32, lamp: vec3f) -> vec3f {
   let n = hit.gradient / max(.000001, length(hit.gradient));
   let light = normalize(vec3f(-.45, .78, -.55));
+  if (material == ${GORE_SURFACE}.) {
+    // Slime over meat: light soaks in and comes out redder, the rim takes the sky, and two hard glints ride on top.
+    let toEye = -normalize(p);
+    let sun = normalize(lamp + vec3f(0., .0001, 0.));
+    let facing = clamp(dot(n, toEye), 0., 1.);
+    let soak = clamp(dot(n, sun) * .6 + .4, 0., 1.);
+    let rim = pow(1. - facing, 3.);
+    let through = pow(clamp(dot(-toEye, sun), 0., 1.), 3.) * (1. - facing);
+    var wet = hit.ink * mix(vec3f(.42,.26,.3), vec3f(1.12,1.,.98), soak) + vec3f(.55,.05,.04) * through;
+    wet = mix(wet, vec3f(.72,.8,.92), .42 * rim);
+    let glint = max(0., dot(n, normalize(sun + toEye)));
+    let window = max(0., dot(n, normalize(light + toEye)));
+    return wet + vec3f(1.,.97,.93) * (.95 * smoothstep(.985, .996, glint) + .3 * pow(glint, 24.) + .28 * pow(window, 60.));
+  }
   var color = hit.ink * (.55 + .45 * max(0., dot(n, light)));
   if (material == ${SMOOTH_SURFACE}.) { color = hit.ink; }
   if (material <= ${GLOSS_SURFACE}.) { color = objectFinish(color, n, p, lamp, material); }

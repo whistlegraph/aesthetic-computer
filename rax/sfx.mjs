@@ -3128,6 +3128,35 @@ export class Sfx {
     const t = this.audio.currentTime, f = (175 / big) * (0.9 + Math.random() * 0.2);
     this.thump(out, t, long + .02, f, f * .64, .013 * k * big);
   }
+  // 🫠 A sticky bonk (gore-goo.mjs): a hollow knock, and a wet slap over it.
+  gooBonk(at, { size = 1, speed = 5, bounce = 0 } = {}) {
+    if (!this.ready) return;
+    const hard = Math.min(1, speed / 11) * .7 ** bounce, big = Math.sqrt(Math.max(.15, size));
+    if (hard < .08) return;
+    const out = this.goreOut(at, .24);
+    if (!out) return;
+    const t = this.audio.currentTime, f = (290 / big) * (.88 + Math.random() * .24);
+    this.thump(out, t, .1 + .05 * big, f, f * .52, .03 * hard * big);
+    this.wet(out, t + .008, .1 + .06 * big, {from:1500, to:240, q:2.4, volume:.03 * hard, attack:.003, wobble:26});
+  }
+  // It takes hold: a squelch that closes and opens again.
+  gooStick(at, size = 1) {
+    if (!this.ready) return;
+    const out = this.goreOut(at, .3, { cheap: true });
+    if (!out) return;
+    const t = this.audio.currentTime, k = .9 + Math.random() * .3;
+    this.wet(out, t, .12, {from:780 * k, to:190, q:5, volume:.02 * Math.min(1.4, size), attack:.012, wobble:17});
+    this.wet(out, t + .1, .15, {from:210, to:640 * k, q:6, volume:.013 * Math.min(1.4, size), attack:.03, wobble:12});
+  }
+  // A string parts: a small wet pluck, upward.
+  gooSnap(at, size = 1) {
+    if (!this.ready) return;
+    const out = this.goreOut(at, .12, { cheap: true });
+    if (!out) return;
+    const t = this.audio.currentTime, f = 360 + Math.random() * 160;
+    this.thump(out, t, .07, f, f * 1.9, .009 * Math.min(1.3, size));
+    this.wet(out, t, .06, {from:900, to:1900, q:3, volume:.008, attack:.004});
+  }
   // Keep a trace of spray below the pitched drops.
   bloodSpurt(at, strength = 1) {
     if (!this.ready || strength < 0.1) return;

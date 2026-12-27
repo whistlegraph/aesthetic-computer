@@ -23,6 +23,8 @@
 // gib-limb, gib-hand, gib-meat (flying, centred), drop, splat0, splat1, splat2.
 import { bowlHeight } from './skate-bowl.mjs';
 import { surfaceHit, TOWER_DROP } from './world.mjs';
+import { Sticky } from './gore-goo.mjs';
+import { Body, LIMBS, STEP, drawBody, push, skeleton, stepBody, tear, whirl, wounds } from './gore-body.mjs';
 
 const G = 18; // A little over the world's gravity: a body falls heavily.
 const SUB = 3; // Physics steps a frame (verlet holds together better in short steps).
@@ -103,7 +105,9 @@ export function pose({ x, base, z, yaw = 0, pitch = 0 }) {
 }
 
 export class Gore {
-  constructor({ random = Math.random } = {}) {
+  // (`sticky`: its pieces cling and string, gore-goo.mjs. A print is made of the gore as it was.)
+  constructor({ random = Math.random, sticky = false } = {}) {
+    this.sticky = sticky ? new Sticky(this) : null;
     this.random = random;
     this.dolls = [];
     this.gibs = [];
@@ -116,7 +120,7 @@ export class Gore {
   }
 
   clear() {
-    this.dolls = []; this.gibs = []; this.spurts = []; this.drops = []; this.splats = []; this.fountains = []; this.events = [];
+    this.dolls = []; this.gibs = []; this.spurts = []; this.drops = []; this.splats = []; this.fountains = []; this.events = []; this.sticky?.clear();
   }
 
   // 🔊 What was heard since last asked (the simulation has no sound of its own: whoever owns it and the sound plays these, client.mjs):
@@ -138,6 +142,7 @@ export class Gore {
   // A body ended: `body` { x, base, z, yaw, pitch, vx, vy, vz }, `e` the match's gib event.
   gib(e, body, seat = e.seat) {
     const joints = pose(body);
+    if (this.sticky) return this.bodyGib(e, body, joints, seat);
     const dir = unit(v(e.dir?.x || 0, e.dir?.y || 0, e.dir?.z || 0), v(0, 0, 1));
     const carry = v(body.vx || 0, body.vy || 0, body.vz || 0);
     const hit = e.hit ? v(e.hit.x, e.hit.y, e.hit.z) : joints.pelvis;
@@ -172,11 +177,93 @@ export class Gore {
     return doll;
   }
 
+  // The whole skeleton (gore-body.mjs) struck, torn at a joint, or burst at all of them.
+  bodyGib(e, body, joints, seat) {
+    const dir = unit(v(e.dir?.x || 0, e.dir?.y || 0, e.dir?.z || 0), v(0, 0, 1)), rnd = (lo, hi) => lo + this.random() * (hi - lo);
+    const carry = v(body.vx || 0, body.vy || 0, body.vz || 0), hit = e.hit ? v(e.hit.x, e.hit.y, e.hit.z) : joints.pelvis, blast = e.kind === 'blast';
+    if (!blast) this.bloodBurst(hit, dir, 26);
+    this.hear('burst', hit, len(carry), blast ? 1.5 : 0.8);
+    const d = this.jointed(skeleton(joints, body.base, body.yaw), carry, seat, e.zombie ? undefined : e.tick);
+    d.zombie = !!e.zombie;
+    const trunk = ['pelvis', 'neck', 'shoulderL', 'shoulderR', 'hipL', 'hipR'], spin = k => v(rnd(-k, k), rnd(-k, k), rnd(-k, k));
+    if (!blast) {
+      // The push of the round, hardest where it struck, so the body turns round the blow.
+      for (const [name, p] of Object.entries(d.points)) {
+        const k = 6.5 * Math.max(0, 1 - len(sub(p.at, hit)) / 1.1);
+        push(d, [name], v(dir.x * k, dir.y * k * .4 + .3, dir.z * k));
+      }
+      // No two go down alike: a knee gives first, and the trunk twists off it.
+      whirl(d, trunk, v(rnd(-1.2, 1.2), rnd(-2.5, 2.5), rnd(-1.2, 1.2)));
+      push(d, [this.random() < .5 ? 'kneeL' : 'kneeR'], v(dir.x * 1.5, rnd(0, 1), dir.z * 1.5));
+      const limb = LIMBS[e.zone];
+      if (limb) {
+        tear(d, e.zone);
+        push(d, limb.points, add(v(dir.x * rnd(4, 7), 0, dir.z * rnd(4, 7)), v(0, rnd(2, 4.5), 0)));
+        whirl(d, limb.points, spin(11));
+        for (let k = 0; k < 3; k++) this.sticky.string(d.points[limb.on], d.points[limb.root], { r: .075 - k * .014, snap: 2.6 - k * .5, life: 2 - k * .4, doll: d });
+      }
+      return d;
+    }
+    // A fall drives everything out along the ground, the legs the farthest; a blast throws it from where it went off.
+    const fast = Math.min(60, e.impactSpeed || 20), turn = rnd(0, Math.PI * 2);
+    Object.entries(LIMBS).forEach(([name, limb], k) => {
+      const mid = d.points[limb.points[1]].at, a = turn + k * 2.4 + rnd(-.4, .4);
+      const out = e.fell ? v(Math.cos(a), 0, Math.sin(a)) : unit(add(sub(mid, hit), dir, .6));
+      const far = e.fell ? rnd(4, 7) + fast * (name.startsWith('leg') ? .2 : .13) : rnd(6, 12);
+      tear(d, name);
+      push(d, limb.points, add(v(out.x * far, out.y * far * .6, out.z * far), v(0, e.fell ? rnd(1, 3.5) : rnd(2.5, 5.5), 0)));
+      whirl(d, limb.points, spin(14));
+      this.sticky.string(d.points[limb.on], d.points[limb.root], { r: .085, snap: 4.2, life: 2.2, doll: d });
+    });
+    push(d, trunk, e.fell ? v(rnd(-1.5, 1.5), -Math.min(16, fast * .45), rnd(-1.5, 1.5)) : // (driven flat, not tossed up)
+      add(v(0, rnd(1.5, 3), 0), unit(add(sub(joints.pelvis, hit), dir, .6)), rnd(2.5, 4.5)));
+    whirl(d, trunk, spin(e.fell ? 5 : 8));
+    for (let k = 0; k < (e.fell ? 18 : 12); k++) {
+      const a = turn + k * 2.4, far = rnd(4, 9) + fast * .12, vel = e.fell ? v(Math.cos(a) * far, rnd(1.5, 6), Math.sin(a) * far) : add(add(carry, dir, rnd(1, 5)), v(rnd(-4, 4), rnd(2, 7), rnd(-4, 4)));
+      const g = this.piece('meat', seat, add(joints.pelvis, v(rnd(-.2, .2), rnd(0, .6), rnd(-.2, .2))), frame(v(rnd(-1, 1), 1, rnd(-1, 1)), v(1, 0, 0)), vel, 'meat');
+      if (k % 3 === 1) this.sticky.string(d.points.pelvis, g, { r: .055, snap: 3.4, life: 2, doll: d });
+    }
+    // What the blow wrings out of it leaves from the flesh itself, all along every part, and goes on the way that part goes.
+    const parts = [...Object.values(LIMBS).map(l => l.points), trunk];
+    for (let k = 0; k < 110; k++) {
+      const names = parts[k % parts.length], n = this.random() * (names.length - 1), i = Math.floor(n);
+      const p = d.points[names[i]], q = d.points[names[Math.min(i + 1, names.length - 1)]];
+      const at = add(p.at, sub(q.at, p.at), n - i), own = add(v(), sub(p.at, p.was), 1 / STEP), out = unit(v(at.x - joints.pelvis.x + rnd(-.3, .3), 0, at.z - joints.pelvis.z + rnd(-.3, .3)));
+      const lash = rnd(.3, 1.35), wide = e.fell ? rnd(1, 5) + fast * .1 * this.random() : rnd(0, 4);
+      this.drop(at, v(own.x * lash + out.x * wide, Math.max(0, own.y) * lash + rnd(.3, e.fell ? 3.2 : 4), own.z * lash + out.z * wide), 1.15);
+    }
+    this.hear('spurt', joints.pelvis, 8, 1);
+    return d;
+  }
+  jointed(joints, carry, seat, deathTick) {
+    const d = new Body(joints, carry, seat, this.time);
+    d.deathTick = deathTick;
+    this.dolls.push(d);
+    while (this.dolls.length > 8) this.dolls.shift();
+    return d;
+  }
+  // Every torn face runs: hard while the part flies, in beats after, less and less, thrown out of the wound and left behind by the part.
+  bleed(d, dt) {
+    const age = this.time - d.born;
+    if (age > SPURT_SECONDS) return;
+    const left = 1 - age / SPURT_SECONDS;
+    for (const { at, from, vel } of wounds(d)) {
+      const flying = Math.min(1, len(vel) / 6), beat = (age * 1.7) % 1 < .4 ? 1 : .15;
+      const rate = (26 * flying + 34 * beat * left) * left; // drops a second
+      if (this.random() > rate * dt) continue;
+      const out = unit(sub(at, from));
+      for (let k = 0; k < 2; k++) this.drop(at, add(add(v(vel.x * .55, vel.y * .55, vel.z * .55), out, (1.2 + this.random() * 3.2) * left), v((this.random() - .5) * .9, this.random() * 1.2, (this.random() - .5) * .9)), .95);
+    }
+    const beatNo = Math.floor(age * 1.7);
+    if (d.gone.length && beatNo !== d.heard && left > .15) { d.heard = beatNo; this.hear('spurt', d.points.pelvis.at, 4 * left, left); }
+  }
+  floor(x, z) { return bowlHeight(x, z, this.slab.round); }
+
   // Rotate every joint about the horizontal axis of the fall, then set the
   // lowest joint on the actual contact surface. Spectators receive the same pose.
   land(e) {
     if (this.dolls.some(d => d.seat === e.seat && d.deathTick === e.tick)) return;
-    const joints = pose({x:0, base:0, z:0, yaw:e.yaw});
+    const plain = pose({x:0, base:0, z:0, yaw:e.yaw}), joints = this.sticky ? skeleton(plain, 0, e.yaw) : plain;
     const up = Math.max(-.995, Math.min(1,e.up)), tilt = Math.sqrt(1-up*up);
     const x = Math.sin(e.heading), z = Math.cos(e.heading);
     let bottom = Infinity;
@@ -188,7 +275,7 @@ export class Gore {
       bottom = Math.min(bottom,p.y);
     }
     for (const p of Object.values(joints)) p.y += e.at.y + .055 - bottom;
-    const doll = this.ragdoll(joints,v((e.vx || 0)*.16,-.18,(e.vz || 0)*.16),e.seat);
+    const doll = this.sticky ? this.jointed(joints,v((e.vx || 0)*.5,-1,(e.vz || 0)*.5),e.seat) : this.ragdoll(joints,v((e.vx || 0)*.16,-.18,(e.vz || 0)*.16),e.seat);
     doll.deathTick = e.tick;
     doll.support = e.support;
     this.hear('land',e.at,e.mph/2.23694,1.6);
@@ -247,6 +334,8 @@ export class Gore {
 
   // A blast: every part its own piece, and meat besides.
   explode(joints, hit, dir, carry, seat, deathTick) {
+    while (this.sticky && this.gibs.length > 31) this.gibs.shift(); // (room for this one's seventeen, so that `from` holds)
+    const from = this.gibs.length;
     const out = (at, k = 1) => add(add(carry, unit(add(sub(at, hit), dir, 0.6)), (6 + this.random() * 7) * k), v(0, 4 + this.random() * 5, 0));
     const torsoUp = sub(joints.neck, joints.pelvis), side = sub(joints.shoulderL, joints.shoulderR), body = frame(torsoUp, side);
     this.piece('torso', seat, add(joints.pelvis, body.Y, TORSO_UP), body, out(joints.pelvis, 0.6), 'torso').deathTick = deathTick;
@@ -257,6 +346,7 @@ export class Gore {
     }
     for (const h of ['handL', 'handR']) this.piece('hand', seat, joints[h], frame(torsoUp, side), out(joints[h], 1.3), 'hand');
     for (let k = 0; k < 9; k++) this.piece('meat', seat, add(joints.pelvis, v((this.random() - 0.5) * 0.4, this.random() * 0.6, (this.random() - 0.5) * 0.4)), frame(v(this.random() - 0.5, 1, this.random() - 0.5), v(1, 0, 0)), out(joints.neck, 1.4), 'meat');
+    this.sticky?.tie(this.gibs.slice(from));
     return null;
   }
 
@@ -287,7 +377,7 @@ export class Gore {
   }
 
   drop(at, velocity, size = 1) {
-    if (this.drops.length >= MAX_DROPS) this.drops.shift();
+    if (this.drops.length >= (this.sticky ? 380 : MAX_DROPS)) this.drops.shift();
     this.drops.push({ at: { ...at }, vel: { ...velocity }, size: (0.5 + this.random() * 0.8) * size, born: this.time });
   }
 
@@ -299,12 +389,16 @@ export class Gore {
 
   // Move everything on `dt` seconds. `solids` and `half` as world.mjs surfaceHit takes them.
   // (`slab`: the room is a roof, world.mjs slabOf: nothing stands at its edge and there is no floor past it. Blood went on to the air there as on to a wall, and nothing fell off, until 2026-11-28.)
-  step(dt, solids = [], half, slab = null) {
+  // (`bodies`: who is standing there for a sticky piece to land on, { seat, x, base, z, yaw, self }.)
+  step(dt, solids = [], half, slab = null, bodies = []) {
     this.slab = slab;
+    if (this.sticky) this.sticky.bodies = bodies;
     dt = Math.min(0.05, Math.max(0, dt));
     this.time += dt;
     const h = dt / SUB;
-    for (let s = 0; s < SUB; s++) for (const d of this.dolls) this.stepDoll(d, h, solids, half);
+    for (let s = 0; s < SUB; s++) for (const d of this.dolls) if (!d.jointed) this.stepDoll(d, h, solids, half);
+    for (const d of this.dolls) if (d.jointed) { stepBody(d, dt, this, solids, half); if (this.sticky) this.bleed(d, dt); }
+    this.sticky?.step(dt);
     for (const g of this.gibs) this.stepGib(g, dt, solids, half);
     for (const sp of this.spurts) this.stepSpurt(sp);
     for (const f of this.fountains) this.stepFountain(f);
@@ -368,12 +462,13 @@ export class Gore {
   }
 
   stepGib(g, dt, solids, half) {
-    if (g.resting) return;
+    if (g.resting || this.sticky?.hold(g, dt, solids, half)) return;
     g.vel.y -= G * dt;
     const speed = len(g.vel), dist = speed * dt;
     const hit = dist > 1e-5 ? this.hit(g.at, unit(g.vel), dist, solids, half) : null;
     if (hit) {
       g.at = add(g.at, unit(g.vel), Math.max(0, hit.t - 0.02));
+      if (this.sticky?.bonk(g, hit, speed)) return;
       const n = hit.normal, d = dot(g.vel, n);
       g.vel = add(g.vel, n, -2 * d);
       g.vel = v(g.vel.x * DAMPEN, g.vel.y * DAMPEN, g.vel.z * DAMPEN);
@@ -383,12 +478,17 @@ export class Gore {
       g.bounces = (g.bounces || 0) + 1;
       if (len(g.vel) < 0.6 && n.y > 0.5) { g.resting = true; g.vel = v(); }
     } else g.at = add(g.at, g.vel, dt);
-    if (half && !this.slab) for (const k of ['x', 'z']) if (Math.abs(g.at[k]) > half - 0.1) { g.at[k] = Math.sign(g.at[k]) * (half - 0.1); g.vel[k] *= -DAMPEN; }
+    if (half && !this.slab) for (const k of ['x', 'z']) if (Math.abs(g.at[k]) > half - 0.1) {
+      const side = Math.sign(g.at[k]), n = v(); n[k] = -side;
+      g.at[k] = side * (half - 0.1);
+      if (this.sticky?.bonk(g, { normal: n }, speed)) return;
+      g.vel[k] *= -DAMPEN;
+    }
     g.yaw += g.spin.y * dt; g.pitch += g.spin.x * dt; g.roll += g.spin.z * dt;
     // The trail: drops shed as it flies, for its first 1.8 s.
-    if (this.time - g.born < (g.trailFor || TRAIL_SECONDS) && (g.trail += dt) > (g.trailEvery || 0.035)) {
+    if (this.time - g.born < (g.trailFor || TRAIL_SECONDS) && (g.trail += dt) > (g.trailEvery || 0.035) * (this.sticky ? .6 : 1)) {
       g.trail = 0;
-      this.drop(g.at, add(g.vel, v((this.random() - 0.5) * 0.6, 0, (this.random() - 0.5) * 0.6), 0.2), 0.6);
+      this.drop(g.at, this.sticky ? add(v(g.vel.x * .6, g.vel.y * .6, g.vel.z * .6), v(this.random() - .5, this.random() - .3, this.random() - .5), 1.6) : add(g.vel, v((this.random() - 0.5) * 0.6, 0, (this.random() - 0.5) * 0.6), 0.2), this.sticky ? .9 : 0.6);
     }
   }
 
@@ -433,7 +533,7 @@ export class Gore {
     if (hit) {
       d.dead = true;
       this.hear('patter', d.at, speed, d.size);
-      if (this.random() < 0.18) this.splat(add(d.at, unit(d.vel), hit.t), hit.normal, 0.35 * d.size);
+      if (this.random() < (this.sticky ? 0.3 : 0.18)) this.splat(add(d.at, unit(d.vel), hit.t), hit.normal, 0.35 * d.size);
       return;
     }
     d.at = add(d.at, d.vel, dt);
@@ -454,12 +554,14 @@ export class Gore {
     return targets;
   }
 
-  draws() {
+  // (`wet`: what gore-goo.mjs has drawn already; its `drops` and `splats` are the ones it left.)
+  draws(wet = null) {
     const out = [];
     for (const d of this.dolls) this.drawDoll(d, out);
-    for (const g of this.gibs) out.push({ part: g.part, seat: g.seat, x: g.at.x, y: g.at.y, z: g.at.z, yaw: g.yaw, pitch: g.pitch, roll: g.roll, scale: g.scale });
-    for (const d of this.drops) out.push({ part: 'drop', x: d.at.x, y: d.at.y, z: d.at.z, yaw: 0, pitch: 0, roll: 0, scale: d.size });
+    for (const g of this.gibs) if (!wet || g.part !== 'gib-meat' || g.kind === 'dry') out.push({ part: g.part, seat: g.seat, x: g.at.x, y: g.at.y, z: g.at.z, yaw: g.yaw, pitch: g.pitch, roll: g.roll, scale: g.scale });
+    for (const d of wet?.drops || this.drops) out.push({ part: 'drop', x: d.at.x, y: d.at.y, z: d.at.z, yaw: 0, pitch: 0, roll: 0, scale: d.size });
     for (const p of this.splats) {
+      if (wet && Math.abs(p.normal.y) < .5 && !wet.splats.includes(p)) continue; // (on a wall the slime is all of it)
       const age = this.time - p.born, fade = age > SPLAT_SECONDS - 6 ? Math.max(0.05, (SPLAT_SECONDS - age) / 6) : 1;
       const f = frame(p.normal, Math.abs(p.normal.y) > 0.9 ? v(Math.cos(p.turn), 0, Math.sin(p.turn)) : v(0, 1, 0));
       const a = anglesOf(f.X, f.Y, f.Z);
@@ -469,6 +571,7 @@ export class Gore {
   }
 
   drawDoll(d, out) {
+    if (d.jointed) return drawBody(d, out, anglesOf, frame, NECK, PELVIS);
     const P = (n) => d.points[n].at;
     const side = sub(P('shoulderL'), P('shoulderR'));
     const torso = frame(sub(P('neck'), P('pelvis')), side);
@@ -489,10 +592,10 @@ export class Gore {
 
 // 🔊 Of a frame's events, the few that are played (many pieces land in the same frame): the bursts first, then the pieces that landed, the spurts, the drops;
 // within a kind the hardest and heaviest. No more than `most`.
-const RANK = { burst: 0, land: 1, spurt: 2, patter: 3 };
+const RANK = { burst: 0, bonk: 1, land: 1, stick: 2, snap: 2, spurt: 2, patter: 3 };
 export function pickGoreSounds(events, most = 6) {
   const weight = (e) => (e.speed || 0) * (e.size || 1) * 0.6 ** (e.bounce || 0);
-  const left = { spurt: 2, patter: 2 }; // (of these, two a frame at most: a rain of drops is a few ticks, not a hundred)
+  const left = { spurt: 2, patter: 2, stick: 2, snap: 1 }; // (of these, two a frame at most: a rain of drops is a few ticks, not a hundred)
   return [...events].sort((a, b) => (RANK[a.kind] ?? 9) - (RANK[b.kind] ?? 9) || weight(b) - weight(a))
     .filter((e) => !(e.kind in left) || left[e.kind]-- > 0).slice(0, most);
 }

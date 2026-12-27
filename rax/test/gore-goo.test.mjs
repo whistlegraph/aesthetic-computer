@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Gore } from '../gore.mjs';
+import { GOO, gooFields, gooModel } from '../gore-goo.mjs';
+
+const seeded = n => () => (n = (n * 16807) % 2147483647) / 2147483647;
+const body = { x: 0, base: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vy: 0, vz: 0 };
+const blast = { seat: 2, kind: 'blast', dir: { x: 0, y: .3, z: 1 }, hit: { x: 0, y: .5, z: -.5 } };
+const eye = { x: 0, y: 1.7, z: -5 };
+const run = (gore, seconds, each, half = 4, bodies) => { for (let t = 0; t < seconds; t += 1 / 60) { gore.step(1 / 60, [], half, null, bodies); each?.(); } };
+const finite = f => f.balls.every(b => b.center.every(Number.isFinite) && b.radius > 0 && b.color.length === 3);
+
+test('a burst is strung together, sticks to walls and floor, slides and lets go', () => {
+  const gore = new Gore({ sticky: true, random: seeded(5) }), heard = new Set(); let strings = 0, wall = 0, slid = 0, drawn = 0;
+  gore.gib(blast, body);
+  assert.ok(gore.sticky.strings.length > 8);
+  for (let k = 0; k < 4; k++) gore.piece('meat', 2, { x: k * .4 - .6, y: 1.4, z: 0 }, { X: { x: 1, y: 0, z: 0 }, Y: { x: 0, y: 1, z: 0 }, Z: { x: 0, y: 0, z: 1 } }, { x: 0, y: 2, z: 8 }, 'meat');
+  run(gore, 7, () => {
+    for (const e of gore.takeEvents()) heard.add(e.kind);
+    strings = Math.max(strings, gore.sticky.strings.length);
+    for (const g of gore.gibs) if (g.stuck && Math.abs(g.stuck.n.y) < .5) { wall++; slid = Math.max(slid, g.stuck.slide || 0); }
+    const { fields } = gooFields(gore, eye);
+    drawn = Math.max(drawn, fields.length);
+    assert.ok(fields.length <= GOO.fields && fields.every(f => f.balls.length <= GOO.balls && finite(f)));
+  }, 2);
+  for (const kind of ['bonk', 'stick', 'snap']) assert.ok(heard.has(kind), kind);
+  assert.ok(wall > 0 && slid > .02 && drawn > 20, [wall, slid, drawn].join());
+  assert.ok(strings <= GOO.strings);
+  assert.ok(gore.gibs.every(g => g.at.y > -.1 && Math.abs(g.at.x) <= 2.1 && Math.abs(g.at.z) <= 2.1));
+});
+
+test('a heavy piece comes off once on a string, and is pulled up short', () => {
+  const far = sticky => {
+    const gore = new Gore({ sticky, random: seeded(9) }); let most = 0, hit = false;
+    const g = gore.piece('head', 0, { x: 0, y: 1.5, z: 3 }, { X: { x: 1, y: 0, z: 0 }, Y: { x: 0, y: 1, z: 0 }, Z: { x: 0, y: 0, z: 1 } }, { x: 0, y: 2, z: 12 }, 'head');
+    run(gore, .8, () => { hit ||= g.bounces > 0; if (hit) most = Math.max(most, 4 - g.at.z); });
+    return most;
+  };
+  assert.ok(far(true) < far(false) * .6);
+});
+
+test('meat lands on whoever stands there, rides with them and drops off', () => {
+  const gore = new Gore({ sticky: true, random: seeded(3) }), who = { seat: 1, x: 0, base: 0, z: 2, yaw: 0 };
+  const g = gore.piece('meat', 0, { x: 0, y: 1.2, z: 0 }, { X: { x: 1, y: 0, z: 0 }, Y: { x: 0, y: 1, z: 0 }, Z: { x: 0, y: 0, z: 1 } }, { x: 0, y: 1, z: 9 }, 'meat');
+  run(gore, .4, null, 8, [who]);
+  assert.equal(g.on?.seat, 1);
+  who.x = 3; run(gore, .1, null, 8, [who]);
+  assert.ok(Math.abs(g.at.x - 3) < .3);
+  run(gore, .5, null, 8, []);
+  assert.ok(!g.on && g.at.y < 1);
+});
+
+test('the printed gore is as it was: nothing sticks unless asked', () => {
+  const gore = new Gore({ random: seeded(5) });
+  gore.gib(blast, body); run(gore, 2);
+  assert.equal(gore.sticky, null);
+  assert.ok(gore.gibs.every(g => !g.stuck) && gore.takeEvents().every(e => !['bonk', 'stick', 'snap'].includes(e.kind)));
+});
+
+test('every ball has its plain shape in the model, in its own field\'s run', () => {
+  const gore = new Gore({ sticky: true, random: seeded(5) });
+  gore.gib(blast, body); run(gore, .5);
+  const wet = gooFields(gore, eye), made = gooModel(wet.fields); let at = 0;
+  for (const f of made.volumes) { assert.equal(f.start, at); assert.equal(f.end - f.start, f.balls.length * 72); at = f.end; }
+  assert.equal(at, made.length);
+  assert.ok(gore.draws(wet).every(d => d.part !== 'gib-meat'));
+  assert.ok(gooFields(gore, { x: 500, y: 0, z: 0 }).fields.length === 0, 'far off it is plain');
+});
