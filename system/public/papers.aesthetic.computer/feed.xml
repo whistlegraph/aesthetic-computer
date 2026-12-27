@@ -5,7 +5,7 @@
   <link rel="alternate" type="text/html" href="https://papers.aesthetic.computer/"/>
   <link rel="self" type="application/atom+xml" href="https://papers.aesthetic.computer/feed.xml"/>
   <id>https://papers.aesthetic.computer/</id>
-  <updated>2026-12-27T03:16:57.551Z</updated>
+  <updated>2026-12-27T06:03:09.145Z</updated>
   <author>
     <name>@jeffrey</name>
     <uri>https://prompt.ac/@jeffrey</uri>
@@ -16,7 +16,7 @@
     <title>Whistlegraph</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/whistlegraph-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/whistlegraph-26-arxiv.pdf</id>
-    <updated>2026-12-27T03:16:57.551Z</updated>
+    <updated>2026-12-27T06:03:09.145Z</updated>
     <published>2026-03-21T00:00:00.000Z</published>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
@@ -26,8 +26,17 @@
     <title>Pick the Type First</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/pick-the-type-first-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/pick-the-type-first-26-arxiv.pdf</id>
-    <updated>2026-12-27T03:16:57.551Z</updated>
+    <updated>2026-12-27T06:03:09.145Z</updated>
     <published>2026-10-30T00:00:00.000Z</published>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>Jeffrey Alan Scudder — CV</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/jeffrey-alan-scudder-cv.pdf"/>
+    <id>https://papers.aesthetic.computer/jeffrey-alan-scudder-cv.pdf</id>
+    <updated>2026-12-27T06:03:09.145Z</updated>
+    <published>2026-07-03T00:00:00.000Z</published>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -35,7 +44,7 @@
     <title>Aesthetic Network Traffic Report</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf</id>
-    <updated>2026-12-27T03:16:57.481Z</updated>
+    <updated>2026-12-27T06:03:09.027Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -43,7 +52,7 @@
     <title>Taking Turf</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf</id>
-    <updated>2026-12-27T03:16:57.481Z</updated>
+    <updated>2026-12-27T06:03:09.027Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -51,7 +60,7 @@
     <title>iOS So Far</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf</id>
-    <updated>2026-12-27T03:16:57.478Z</updated>
+    <updated>2026-12-27T06:03:09.023Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -59,7 +68,7 @@
     <title>No Paint 3.0: The Full Shape</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf"/>
     <id>https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf</id>
-    <updated>2026-12-27T03:16:57.437Z</updated>
+    <updated>2026-12-27T06:03:08.980Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -67,7 +76,7 @@
     <title>Close of August &apos;26</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/close-of-august-26-essay.pdf"/>
     <id>https://papers.aesthetic.computer/close-of-august-26-essay.pdf</id>
-    <updated>2026-12-27T03:16:57.433Z</updated>
+    <updated>2026-12-27T06:03:08.975Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -75,7 +84,7 @@
     <title>Paying for Strangers</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf</id>
-    <updated>2026-12-27T03:16:57.087Z</updated>
+    <updated>2026-12-27T06:03:08.593Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -223,15 +232,6 @@
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
     <summary type="text">An implementation map for portable game files in Unreal Engine — A six-stage plan for running .oskie games through an Unreal runtime plugin: bundle loading, QuickJS execution, rendering compatibility, input and sound, packaged desktop playback, and an optional world-space bridge. Architecture, module boundaries, and acceptance tests; the Unreal host remains to be built.</summary>
-  </entry>
-  <entry>
-    <title>Jeffrey Alan Scudder — CV</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/jeffrey-alan-scudder-cv.pdf"/>
-    <id>https://papers.aesthetic.computer/jeffrey-alan-scudder-cv.pdf</id>
-    <updated>2026-11-06T22:19:28.129Z</updated>
-    <published>2026-07-03T00:00:00.000Z</published>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
   </entry>
   <entry>
     <title>Who Is Painting</title>
