@@ -13,11 +13,13 @@ const sign = (key, body) => createHmac('sha256', key).update(body).digest('hex')
 
 export function issueGibT(member, player, key, now = Date.now(), color = 'black') {
   if (typeof color !== 'string' || !orderable(product(color))) return null;
+  // A tee prints no fall, so it can be bought after walking in by address.
+  const { tee } = product(color);
   if (!key || !Number.isSafeInteger(player?.life)) return null;
-  const entry = player.alive ? member.gibVisit : player.midlife;
+  const entry = player.alive ? member.gibVisit || (tee ? {} : null) : player.midlife;
   if (player.alive) {
-    if (member.room?.key !== GIB_ROOM || entry?.life !== player.life ||
-        entry.shopper !== member.room.match?.seats[member.seat] || entry.shopper?.player !== player) return null;
+    if (member.room?.key !== GIB_ROOM || !tee && (entry?.life !== player.life ||
+        entry.shopper !== member.room.match?.seats[member.seat] || entry.shopper?.player !== player)) return null;
   } else if (entry?.phase !== 'hall' || !(player.drowned || entry.kind === 'air')) return null;
   // The name and palette can arrive after the photo. A changed print
   // needs a fresh grant. Only the random ID goes into the ticket or QR.

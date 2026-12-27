@@ -105,9 +105,9 @@ test('each item has only its own options, proof and handoff, with disjoint targe
   for(const {item} of exhibits) for(const input of ['keys','pad','touch']) {
     const tv=input==='pad',touch=input==='touch';
     const states=[{}];
-    if(rack.includes(item)) states.push({proof:true});
-    const usesBops=item===pop || item===sunglasses;
-    if(!usesBops) states.push({qr:item===handleColors?subscription:order});
+    if(item.color) states.push({proof:true});
+    const usesBops=item===pop || item===sunglasses, shown=item.tee && !item.sale;
+    if(!usesBops && !shown) states.push({qr:item===handleColors?subscription:order});
     for(const s of states) {
       const tag=tagLayout({item,handle,tv,touch,...s});
       const {targets}=tag;
@@ -127,11 +127,12 @@ test('each item has only its own options, proof and handoff, with disjoint targe
         assert.equal(!!targets.pop,item===pop);
         assert.equal(!!targets.sunglasses,item===sunglasses);
         for(const lens of lenses) assert.equal(!!targets[lens.name],item===sunglasses);
-        assert.equal(!!targets.scan,!usesBops);
-        assert.equal(!!targets.buy,!tv && !usesBops);
-        assert.equal(!!targets.proof,rack.includes(item));
-        for(const id of [...Object.keys(gibT.variants),...shirtColors.map(s=>s.color)])
-          assert.equal(!!targets[id],!!item.color);
+        assert.equal(!!targets.scan,!usesBops && !shown);
+        assert.equal(!!targets.buy,!tv && !usesBops && !shown);
+        assert.equal(!!targets.proof,!!item.color);
+        for(const id of Object.keys(gibT.variants)) assert.equal(!!targets[id],!!item.color && !shown);
+        // An @handle tee comes in the one shirt it hangs in.
+        for(const {color} of shirtColors) assert.equal(!!targets[color],rack.includes(item));
         assert.ok(!Object.keys(targets).some(id=>id.startsWith('$')));
       }
       for(const [W,H,pixelScale,inset,dpr=1] of [

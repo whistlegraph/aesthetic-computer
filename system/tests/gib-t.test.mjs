@@ -121,9 +121,9 @@ test('each color has a distinct signed proof for this life and the matching Prin
     assert.equal(issueGibT(member,swimmer,key,now,color),null);
 });
 
-test('only the Gib T and its four colors can start a new print checkout',()=>{
+test('only the Gib T, its four colors and @jeffrey tee can start a new print checkout',()=>{
   assert.deepEqual(rack.map(i=>i.sku),['royal']);
-  assert.deepEqual(catalog.filter(orderable).map(i=>i.sku).sort(),['ash','black','red','royal']);
+  assert.deepEqual(catalog.filter(orderable).map(i=>i.sku).sort(),['ash','black','jeffrey','red','royal']);
   for(const sku of ['art','sleeve']) {
     assert.equal(issueGibT({},swimmer,key,Date.now(),sku),null);
     assert.throws(()=>checkoutParams(id,'OS',sku),/unavailable/);
@@ -479,4 +479,18 @@ test('the TV saves once, the phone chooses the size, only an explicit POST start
   assert.equal((await handler(scan)).statusCode,410);
   assert.equal((await handler(submit)).statusCode,410);
   assert.equal(calls.length,1);
+});
+
+test('an @handle tee orders its own shirt, with its name on the bill and its cloth in the proof',async()=>{
+  const {line_items:[line],metadata}=checkoutParams(id,'M','jeffrey');
+  assert.throws(()=>checkoutParams(id,'M','lenko'),/unavailable/);
+  assert.equal(line.price_data.product_data.name,'@jeffrey tee · raX · Black / M');
+  assert.equal(line.price_data.unit_amount,gibT.cents);
+  assert.equal(metadata.color,'jeffrey');
+  const [item]=printfulOrder({...session,metadata:{...session.metadata,color:'jeffrey'}}).items;
+  assert.equal(item.variant_id,shirts.black.variants.M);
+  assert.equal(item.files.length,1);
+  const {preview}=await printFiles(await png(1800,1800),'lenko');
+  const [r,g,b]=await sharp(preview).extract({left:120,top:400,width:1,height:1}).removeAlpha().raw().toBuffer();
+  assert.ok(r>120 && r>3*g && r>3*b,'red cloth');
 });

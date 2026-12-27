@@ -206,7 +206,10 @@ export function bankGlass() {
 export function glassCamera(target, source, crop = FULL, tiles=false, poolLevel=0) {
   if(tiles) mirrorAbout(target,source,[0,0,1],bankPlane(source.eye.z, poolLevel));
   else mirrorAbout(target, source, normal, offset);
-  const [cx, cy, hx, hy] = crop;
+  aimCrop(target, crop);
+}
+// Spend a second drawing's whole picture on one part of the view.
+export function aimCrop(target, [cx, cy, hx, hy]) {
   target.sx /= hx; target.sy /= hy;
   target.shiftX = (target.shiftX - cx) / hx; target.shiftY = (target.shiftY - cy) / hy;
 }
@@ -216,12 +219,20 @@ export function glassCamera(target, source, crop = FULL, tiles=false, poolLevel=
 // corner of it is behind the eye.
 export const FULL = Object.freeze([0, 0, 1, 1]);
 export function glassCrop(v, tiles=false) {
-  const stretch = v.card ? v.stretch || 1 : 1, sx = v.sx * stretch, sy = v.sy * stretch, ox = v.shiftX || 0, oy = v.shiftY || 0;
-  const e = v.eye, r = v.right, u = v.up, f = v.forward, { w, h } = tiles ? bank : GLASS;
+  const { w, h } = tiles ? bank : GLASS, corners = [];
   const depths = tiles ? [bank.near,tilePlane] : [-GLASS.thick/2,GLASS.thick/2];
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const across of [-w/2,w/2]) for (const cy of [0, h]) for (const d of depths) {
     const [cx,cz] = tiles ? [across,d] : panePoint(across,d);
+    corners.push([cx, cy, cz]);
+  }
+  return cropTo(v, corners) || FULL;
+}
+// The same for any corners in the room's metres. Null when none of them is in the picture.
+export function cropTo(v, corners) {
+  const stretch = v.card ? v.stretch || 1 : 1, sx = v.sx * stretch, sy = v.sy * stretch, ox = v.shiftX || 0, oy = v.shiftY || 0;
+  const e = v.eye, r = v.right, u = v.up, f = v.forward;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [cx, cy, cz] of corners) {
     const dx = cx - e.x, dy = cy - e.y, dz = cz - e.z, depth = dx * f[0] + dy * f[1] + dz * f[2];
     if (depth < 0.05) return FULL;
     const px = ((dx * r[0] + dy * r[1] + dz * r[2]) / depth) * sx + ox, py = ((dx * u[0] + dy * u[1] + dz * u[2]) / depth) * sy + oy;
@@ -229,7 +240,7 @@ export function glassCrop(v, tiles=false) {
   }
   const padX = 0.02 + 0.04 * (x1 - x0), padY = 0.02 + 0.04 * (y1 - y0);
   x0 = Math.max(-1, x0 - padX); x1 = Math.min(1, x1 + padX); y0 = Math.max(-1, y0 - padY); y1 = Math.min(1, y1 + padY);
-  if (!(x1 - x0 > 1e-3 && y1 - y0 > 1e-3)) return FULL;
+  if (!(x1 - x0 > 1e-3 && y1 - y0 > 1e-3)) return null;
   return [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2];
 }
 

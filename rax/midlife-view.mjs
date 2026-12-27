@@ -3,6 +3,7 @@ import { keyOf } from './textures.mjs';
 import { gibHandle } from './gib-handle.mjs';
 import { gearPreview, shirtPrint } from './gib-gear.mjs';
 import { mockup } from './gib-models.mjs';
+import { teePrint } from './gib-tee.mjs';
 import { samples, exhibits, handleColors } from './gib-showroom.mjs';
 export { drawMidlife } from './gib-showroom.mjs';
 
@@ -39,8 +40,14 @@ export function deathPrint(source) {
 }
 
 // Unlisted local textures. They must never join the stills in a death tape.
-export function gibDisplay(textures) {
+export function gibDisplay(textures,portrait) {
   let frame=null, revision=0;
+  // The five heads never change in a visit. Take each picture once.
+  const pictures=new Map();
+  const picture=item=>{
+    if(!pictures.has(item)) pictures.set(item,portrait?.(item));
+    return pictures.get(item);
+  };
   const keys=rack.map((item,i)=>{
     const name='gib-t-'+item.sku;
     let last=-1;
@@ -67,7 +74,7 @@ export function gibDisplay(textures) {
   function display(art,seat,life,room,kind) {
     let canvas, thumbs=[], lastName, lastColors;
     return {
-      seat, life, room, kind, printable:!!art, hits:[], meshes:samples(art?keys:[]),
+      seat, life, room, kind, printable:!!art, hits:[], meshes:samples(art?keys:[],null,picture),
       shirt:rack[0], handle:null,
       // Presence can arrive after the camera has fired. Recompose from the
       // original, never from a previously signed print.
@@ -95,6 +102,7 @@ export function gibDisplay(textures) {
         revision++;
       },
       proof(item) {
+        if(item.tee) return teePrint(item,picture(item));
         return item.color ? this.canvas : gearPreview(art,item,undefined,this.handle);
       },
     };

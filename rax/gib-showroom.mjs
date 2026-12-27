@@ -2,7 +2,8 @@ import { shopCentre, shopPose } from './gib-place.mjs';
 import { drawMarquee } from './laklok-marquee.mjs';
 import { gate, showroom, swimAxes, tables } from './midlife.mjs';
 import { model, smallWidth, tint } from './paint.mjs';
-import { rack, shopName } from './gib-t-product.mjs';
+import { rack, handleTees, shopName } from './gib-t-product.mjs';
+import { mirrorMeshes } from './gib-mirror.mjs';
 import { mockup } from './gib-models.mjs';
 import { raxMark } from './rax-mark.mjs';
 import { screen } from './project.mjs';
@@ -16,15 +17,19 @@ const air={deep:0x320e2b,shade:0x98123f,accent:0xf6374b,glow:0xffb46a,sky:0xffe6
 export const pop={sku:'pop',name:'Pop',hex:'#ff387b'};
 export const handleColors={sku:'handle-colors',name:'Handle colors',hex:'#b778f8'};
 export const sunglasses={sku:'sunglasses',name:'Sunglasses',hex:'#151325'};
-export const exhibits=[...rack,pop,handleColors,sunglasses].map((item,index)=>{
+// The @handle tees hang on the wall behind the shirt and the glasses,
+// over the tables, facing the aisle and the mirror.
+const wall={x:tables[0].side*-(width-.2),y:floor+1.98,z:gate.z+1.6,step:1.52,yaw:-tables[0].side*Math.PI/2};
+export const exhibits=[...rack,pop,handleColors,sunglasses,...handleTees].map((item,index)=>{
+  if(item.tee) return {item,index,wall:true,x:wall.x,y:wall.y,z:wall.z+wall.step*handleTees.indexOf(item),yaw:wall.yaw};
   const table=tables[item.color ? 0 : item===sunglasses ? 2 : 1];
   const x=-table.x+(item===pop ? -.66 : item===handleColors ? .45 : item===sunglasses ? -.3 : .24);
   const z=table.z+(item===pop ? -.24 : item===handleColors ? .08 : 0);
   return {item,index,table,x,y:floor+table.height,z,yaw:-table.side*(.16+.07*Math.abs(x))};
 });
 
-export function samples(keys=[],handle) {
-  return exhibits.map(({item,index})=>mockup(item,keys[index],handle));
+export function samples(keys=[],handle,picture) {
+  return exhibits.map(({item,index})=>mockup(item,keys[index],handle,item.tee && picture?.(item)));
 }
 
 // White stock labels on the front edge. Render their fine print only
@@ -264,11 +269,11 @@ function drawTables(p,state,display,plates,wearingPop) {
     // Keep the other exhibits' indices stable across a purchase.
     if (item===pop && wearingPop) continue;
     const mesh=meshes[index];
-    p.draw(shadow,x,y,z,yaw);
+    if(!sample.wall) p.draw(shadow,x,y,z,yaw);
     p.draw(mesh,x,y,z,yaw);
     const distance=Math.hypot(state.x+x,state.z-z);
-    if(distance<(item===sunglasses ? 8.3 : 6.5)) {
-      if (plates) p.draw(sample.plate??=nameplate(item),x,y-.07,table.z-table.depth/2-.004);
+    if(distance<(sample.wall || item===sunglasses ? 8.3 : 6.5)) {
+      if (plates && !sample.wall) p.draw(sample.plate??=nameplate(item),x,y-.07,table.z-table.depth/2-.004);
       if(display && state.phase==='hall')
         display.hits[index]=hitBox(p,mesh,x,y,z,yaw);
     }
@@ -291,19 +296,29 @@ const bezel=model(({box,quad})=>{
 });
 
 function drawFilm(p,display,now,still,projectFilm) {
+  if (display.reflected) {
+    // The wall film in the mirror is the picture the eye's pass just made.
+    if (display.flip!==undefined) {
+      p.draw(bezel,0,filmY,filmZ);
+      p.draw(screens[+display.flip],0,filmY,filmZ);
+    }
+    return;
+  }
+  display.flip=undefined;
   display.screenHit=hitBox(p,screens[0],0,filmY,filmZ,0);
   if (!display.screenHit && !corners.some(([x,y])=>{
     const point=p.project(x,y+filmY,filmZ);
     return point && Math.abs(point.x)<1 && Math.abs(point.y)<1;
   })) return;
-  const flip=projectFilm(display.reel,now,still,filmW/filmH);
+  const flip=display.flip=projectFilm(display.reel,now,still,filmW/filmH);
   p.draw(bezel,0,filmY,filmZ);
   p.draw(screens[+flip],0,filmY,filmZ);
 }
 
 // Keep the game's own camera, including prediction, lens, aspect and
 // interpolation. Translate the gallery and all hit tests by the same amount.
-export function drawShop(projector,body,display,marquee,now,still,projectFilm) {
+// `mirror`: true draws the live glass, false a plain silvered one.
+export function drawShop(projector,body,display,marquee,now,still,projectFilm,mirror=false) {
   const state=shopPose(body,display?.kind);
   const room=interior(state.kind==='air'?air:water);
   const p={
@@ -316,7 +331,21 @@ export function drawShop(projector,body,display,marquee,now,still,projectFilm) {
   if (display?.reel && projectFilm) drawFilm(p,display,now,still,projectFilm);
   p.draw(room.bowl,-exit.x,exit.y,exit.z,Math.atan2(state.x-exit.x,exit.z-state.z),Math.PI/2,exit.radius);
   drawTables(p,state,display,false,body.pop);
+  if (!display?.reflected) drawMirror(p,mirror);
   if (marquee) drawMarquee(p,state,marquee,now,still);
+}
+
+function drawMirror(p,live) {
+  const m=mirrorMeshes();
+  p.draw(m.frame,0,floor,shopCentre);
+  p.draw(live ? m.live : m.plain,0,floor,shopCentre);
+}
+
+// What the glass sees, through `draw`. It has no targets of its own, and
+// takes the samples and the film from the eye's display.
+export function reflectShop(draw,body,display,marquee,now,still) {
+  drawShop({draw,project:()=>null},body,{kind:display?.kind,meshes:display?.meshes,reel:display?.reel,flip:display?.flip,
+    hits:[],reflected:true},marquee,now,still,()=>false);
 }
 
 const smooth=t=>t*t*(3-2*t);
@@ -354,4 +383,5 @@ export function drawMidlife(p,state,aspect,time,still,look=state,display=null,we
     p.draw(room.bowl,-exit.x,exit.y,exit.z,yaw,Math.PI/2,exit.radius);
   }
   drawTables(p,state,display,true,wearingPop);
+  drawMirror(p,false);
 }

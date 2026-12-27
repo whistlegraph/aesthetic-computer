@@ -1,7 +1,8 @@
 import { exitTarget, promptUnavailable } from './prompt-layer.mjs';
 import { CHAT_MAX } from './prompt.mjs';
 import { pullSeconds, gate as shopGate } from './midlife.mjs';
-import { drawShop, gibScreen } from './gib-showroom.mjs';
+import { drawShop, reflectShop, gibScreen } from './gib-showroom.mjs';
+import { mirrorInSight, mirrorCrop, mirrorEye, beforeMirror } from './gib-mirror.mjs';
 import { drawMidlife, gibDisplay } from './midlife-view.mjs';
 import { popOnFace } from './pop.mjs';
 import { lensFor, sunglassesOnFace, paneRect, SUNGLASSES_COST } from './sunglasses.mjs';
@@ -949,7 +950,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const textures = createTextures({ host, layers: DYE_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
   const domeDisplay = createDomeDisplay(textures);
   let domeSurface, domeCamera;
-  const gib = gibDisplay(textures);
+  // 👕 The heads on the @handle tees: the HUD's portrait, at rest, smiling.
+  const gib = gibDisplay(textures, ({handle,colors,seat}) => {
+    const fighter = fighterFor(seat, {handle,colors});
+    return createReflection()(portraitFor(handle, fighter), rect =>
+      avatarFace(rect, 0, 0, .07, 'smile', fighter.lightMouth, INK, PAPER));
+  });
   let impactRecord = null, gibWorld = null;
   const shirtKey = keyOf('fn:shirtqr:225');
   // Factory by Whistlegraph (whistlegraph.org/fact), traced from https://whistlegraph.org/post/7645446044792261919.
@@ -4215,13 +4221,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🐢 A device whose picture has been made as small as it goes and is slow still (the lowest step, once reached) gives up the glass's second drawing for the rest of the visit: about a quarter of a frame's drawing where the glass is in sight (2026-12-12, fixa, a small Android phone at 25 fps). The glass is then drawn plain, as it is where there is no card.
   let slowDevice = false;
   let tileSample = null;
+  let shopGlass = false; // (the Gib Shop's mirror has the second drawing: gib-mirror.mjs)
   let tileWall = null, tileView = false, glassDrawing = false, glassHold = false, glassAlone = false, glassSide = 1, glassShown = -Infinity, glassFrame = GLASS_FULL; // (`glassAlone`: the shape at hand is in the glass and nowhere else)
   let tileBackdrop, tileResident;
   const glassOnly = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) => {
     if (reflectionHold) return;
     const wall = tileView && made === tileWall;
     if (wall && tileBackdrop) made = tileBackdrop;
-    const kept = beyondGlass(made, glassSide, x, y, z, yaw, pitch, scale, roll, tileView, wall);
+    const kept = shopGlass ? beforeMirror(made, x, y, z, yaw, pitch, scale, roll) : beyondGlass(made, glassSide, x, y, z, yaw, pitch, scale, roll, tileView, wall);
     if (!kept) return;
     // Reuse the fixed bank cut and whole models eligible in the eye (the
     // mat, rigid parts and posed swimmers). Other cuts and the changing
@@ -6429,6 +6436,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       glassFrame = glassCrop(projector, true);
       glassDrawing = refreshBankGlass(qualityLevel, now-glassShown, tileSample, glassFrame);
     } else tileSample = null;
+    shopGlass = roomKey === GIB_ROOM && !glassDrawing && !blueprint && !slowDevice && !xr && backend !== 'canvas2d' &&
+      projector.card && globalThis.raxGlass !== false && mirrorInSight(projector);
+    glassDrawing ||= shopGlass;
     if (glassDrawing) {
       if (!mirrorSurface) {
         mirrorSurface = host.replayTarget({ mirror: true });
@@ -6437,9 +6447,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       const resident = mirrorSurface.beginFrame();
       tileResident = tileView && globalThis.raxResident !== false ? resident : null;
+      if (shopGlass) mirrorEye(mirrorView, projector, glassFrame = mirrorCrop(projector));
+      else {
       if (!tileView) glassFrame = glassCrop(projector); // (🔲 the second drawing on the glass's part of the picture only: glass.mjs)
       glassCamera(mirrorView, projector, glassFrame, tileView, tileView ? bowlLevel(course.wash.age) : 0);
       if (roomSky) mirrorView.replaySky(roomSky);
+      }
     }
     waterSheet = undefined;
     // A breaker can cross the glass. Keep the close-up clear until we step back.
@@ -6681,7 +6694,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const display = gibShop && me?.alive && seat >= 0 && W>1 && H>1
         ? gib.hall(seat,me.life,roomKey,gib.frame?.kind,self?.seat===seat ? self : members.find(m=>m.seat===seat))
         : null;
-      drawShop(projector,me ?? eye,display,marquee,now,reducedMotion?.matches,projectFilm);
+      drawShop(projector,me ?? eye,display,marquee,now,reducedMotion?.matches,projectFilm,shopGlass);
+      if (shopGlass) reflectShop(glassOnly,me ?? eye,display,marquee,now,reducedMotion?.matches);
       const shop = showShop(display);
       if (shop) hudPack.claim('gib-item',shop.region);
     }

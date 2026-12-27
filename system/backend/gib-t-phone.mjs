@@ -14,10 +14,10 @@ const options = Object.keys(gibT.variants).map(size =>
 export function phonePage(record, error = '') {
   const item=product(record?.color ?? 'black');
   if(!record || !item) return shopPage('<h1>Link expired</h1><p>Select Get QR in the Gib Room for a new code.</p>');
-  const title=item.color?'Gib T':item.name;
-  const detail=item.color?`<i style="background:${item.hex}"></i>${item.name} · Bella + Canvas 3001`:item.size+' · '+item.detail;
+  const title=item.color && !item.tee?'Gib T':item.name;
+  const detail=item.color?`<i style="background:${item.hex}"></i>${item.shade || item.name} · Bella + Canvas 3001`:item.size+' · '+item.detail;
   const preview=record.preview ?
-    `<img width="480" height="480" alt="Your gib pic on the ${item.name}${item.color?' Gib T':''}" src="data:image/png;base64,${Buffer.from(record.preview).toString('base64')}">` : '';
+    `<img width="480" height="480" alt="${item.tee?item.name:'Your gib pic on the '+item.name+(item.color?' Gib T':'')}" src="data:image/png;base64,${Buffer.from(record.preview).toString('base64')}">` : '';
   const summary=`${preview}
     <h1>${title} <strong>$${item.cents/100}</strong></h1>
     <p>${detail}</p>`;

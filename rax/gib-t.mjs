@@ -1,4 +1,4 @@
-import { orderable, oneSize, shirtColors, shopName } from './gib-t-product.mjs';
+import { orderable, oneSize, rack, shirtColors, shopName } from './gib-t-product.mjs';
 import { exhibits, handleColors, pop, sunglasses } from './gib-showroom.mjs';
 import { handleMonthlyUSD, sizes, price, sampleRect, tagPosition, tagLayout, paintTag, paintHint } from './gib-tag.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
@@ -58,7 +58,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     <p class="visually-hidden terms"></p>
     <div class="message visually-hidden" role="status" aria-live="polite"></div>`;
   const ink=tag.querySelector('.ink'), terms=tag.querySelector('.terms'), message=tag.querySelector('.message');
-  const items=localOnly?exhibits.filter(e=>orderable(e.item)):exhibits;
+  const items=localOnly?exhibits.filter(e=>e.item===rack[0]):exhibits;
   const film=document.createElement('button');
   film.id='gib-replay';
   film.hidden=true;
@@ -111,7 +111,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
       tag.append(row);
     };
     group('Shirt color',shirtColors.map(s=>s.color),i=>{
-      if(!selected?.color || pending || link || proof) return;
+      if(!selected?.color || selected.tee || pending || link || proof) return;
       current.chooseShirt(shirtColors[i]);
       selected=current.shirt;
       change(selected.color);
@@ -143,8 +143,9 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
   tag.append(image,back);
   const idOf=node=>node?.className;
   const primary=()=>tv?'scan':'buy';
-  const preview=()=>!current?.printable && orderable(selected);
-  const start=()=>preview()?(selected.color||'close'):localOnly?'image':selected===pop?'pop':selected===sunglasses?lens.name:
+  const preview=()=>!current?.printable && !selected.tee && orderable(selected);
+  const viewable=()=>orderable(selected) || selected.tee;
+  const start=()=>selected.tee && !selected.sale?'proof':preview()?(selected.color||'close'):localOnly?'image':selected===pop?'pop':selected===sunglasses?lens.name:
     selected.color&&!size?'M':primary();
   const fullPrint=()=>art??=current.proof(selected);
   function change(id) {
@@ -194,7 +195,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     const disabled=new Set();
     if(pending || needsSize) { disabled.add('buy'); disabled.add('scan'); }
     if((selected===pop || selected===sunglasses) && !layout.trial && !owned && bops<cost) disabled.add(selected.sku);
-    return {item:selected,handle:signature,size,tv,touch:mobile,landscape,localOnly,preview:preview(),proof,qr:link?.bitmap.width,
+    return {item:selected,handle:selected.tee?null:signature,size,tv,touch:mobile,landscape,localOnly,preview:preview(),proof,qr:link?.bitmap.width,
       bops,lens,owned,trial:layout.trial,labels,disabled,focus:idOf(document.activeElement),
       message:preview()?'Enter via bowl to print':message.textContent};
   }
@@ -202,12 +203,12 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
   function update(focusId) {
     const s=state();
     card=tagLayout(s);
-    const title=selected===handleColors?'Custom handle colors':selected.color?selected.name+' Gib T':shopName(selected);
+    const title=selected===handleColors?'Custom handle colors':selected.color && !selected.tee?selected.name+' Gib T':shopName(selected);
     tag.dataset.sku=selected.sku;
     tag.setAttribute('aria-label',localOnly?'Your raX gib pic':title+', '+price(selected,s.owned)+
       (selected===sunglasses?', '+lens.name+' selected, all five colors included':'')+
-      (signature?', '+signature.text:''));
-    terms.textContent=s.preview?'Enter through the Gib Shop ring in the bowl to print your fall.':localOnly?'':s.owned?
+      (signature && !selected.tee?', '+signature.text:''));
+    terms.textContent=s.preview?'Enter through the Gib Shop ring in the bowl to print your fall.':localOnly?'':selected.tee && !selected.sale?'On display, not for sale.':s.owned?
       'Type /shades in the bowl to change lenses.':selected===pop || selected===sunglasses?bops+' bops in bank.':selected===handleColors?
       'Monthly AC support. Renews monthly. Cancel anytime.':
       (selected.color?'Bella + Canvas 3001. ':selected.size+'. '+selected.detail+'. ')+
@@ -259,7 +260,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
   }
   function open(index) {
     if(!current || displays[index]?.hidden!==false || !current.hits[index]) return;
-    if(active===index) return selected && orderable(selected) ? zoom() : close();
+    if(active===index) return selected && viewable() ? zoom() : close();
     if(active>=0) close(false);
     else {
       relock=document.pointerLockElement===canvas;
@@ -267,7 +268,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     }
     active=index;
     const item=exhibits[index].item;
-    selected=item.color?current.shirt:item;
+    selected=item.color && !item.tee?current.shirt:item;
     if(item===sunglasses) lens=lenses.find(l=>l.name===layout.sunglasses) || lenses[0];
     displays[index].setAttribute('aria-expanded','true');
     column=2;
@@ -351,7 +352,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
   }
   function zoom() {
     if(proof) return backOne();
-    if(!orderable(selected) || preview() || link || pending) return;
+    if(!viewable() || preview() || link || pending) return;
     sound('zoom');
     restoreFocus=tag.contains(document.activeElement)?idOf(document.activeElement):start();
     image.replaceChildren(fullPrint());

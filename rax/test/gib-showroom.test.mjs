@@ -41,14 +41,15 @@ test('only the buyer loses the Pop, shadow, plate and hit while every other targ
 });
 
 test('sunglasses have their own table past the shirt and the aisle stays clear',()=>{
+  const tabled=exhibits.filter(e=>!e.wall);
   const all=['royal','pop','handle-colors','sunglasses'];
   assert.equal(tables.length,3);
-  assert.deepEqual(exhibits.map(e=>e.item.sku),all);
-  assert.deepEqual(new Set(exhibits.map(e=>e.table)),new Set(tables));
+  assert.deepEqual(tabled.map(e=>e.item.sku),all);
+  assert.deepEqual(new Set(tabled.map(e=>e.table)),new Set(tables));
   assert.deepEqual(exhibits.filter(e=>e.table===tables[2]).map(e=>e.item.sku),['sunglasses']);
   assert.ok(tables[2].z-tables[2].depth/2>tables[0].z+tables[0].depth/2);
   assert.ok(tables.every(t=>Math.abs(t.x)-t.width/2>.8));
-  for(const {index,item,table,x,y,z,yaw} of exhibits) {
+  for(const {index,item,table,x,y,z,yaw} of tabled) {
     const mesh=meshes[index],skin=skinOf(mesh);
     assert.equal(item.sku,all[index]);
     assert.equal(y,showroom.exit.y+table.height);
@@ -78,10 +79,10 @@ test('projected targets follow the table in front of either camera and clear whe
   for(const kind of ['water','air']) {
     const s={phase:'hall',kind,x:0,y:0,z:tables[0].z-3.85};
     drawMidlife(p,s,16/10,0,true,s,frame);
-    assert.deepEqual(targets(),exhibits.map(e=>e.index));
+    assert.deepEqual(targets(),exhibits.filter(e=>frame.hits[e.index] || !e.wall).map(e=>e.index));
     assert.ok(frame.hits[2].right<frame.hits[1].left,'two independent targets');
     assert.ok(frame.hits[0].right<frame.hits[3].left,'the shirt and glasses have separate targets');
-    for(const {index,x,z} of exhibits) {
+    for(const {index,x,z} of exhibits.filter(e=>!e.wall)) {
       const h=frame.hits[index];
       assert.ok(h.left>0 || h.right<0,'center aisle accepts movement');
       const pt=p.project(x,showroom.exit.y+.98,z);

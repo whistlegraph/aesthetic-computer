@@ -15,7 +15,7 @@ export const stripeURL = url => typeof url === 'string' &&
 export const maxBytes = 12 * 1024 * 1024;
 // The persisted color field is the signed rack key. Legacy shirts default to black.
 export const productFields = { color:1, variant:1, printfile:1, panels:1 };
-const name = (size,item) => item.color ? 'Gib T · raX · '+item.name+' / '+size : item.name+' · raX · '+item.size;
+const name = (size,item) => item.tee ? item.name+' · raX · '+item.shade+' / '+size : item.color ? 'Gib T · raX · '+item.name+' / '+size : item.name+' · raX · '+item.size;
 const artURL = id => origin + '/frame/' + id + '.png';
 
 // Stripe Tax distinguishes clothing, bedding and school supplies from
@@ -103,7 +103,7 @@ export function checkoutParams(id, size, color='black') {
     line_items:[{ quantity:1, price_data:{
       currency:'usd', unit_amount:item.cents, tax_behavior:'exclusive',
       product_data:{ name:name(size,item), images:[origin+'/preview/'+id+'.png'],
-        description:(item.color?'Your gib pic on a Bella + Canvas 3001. ':item.detail+'. ')+'Printed by Printful. US shipping included.',
+        description:(item.tee?'Their raX portrait on a Bella + Canvas 3001. ':item.color?'Your gib pic on a Bella + Canvas 3001. ':item.detail+'. ')+'Printed by Printful. US shipping included.',
         tax_code:taxCode(item) },
     }}],
     metadata:{ type:productType, frame:id, size, color },

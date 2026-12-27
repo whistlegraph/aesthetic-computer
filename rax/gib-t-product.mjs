@@ -12,10 +12,26 @@ export const shirts = {
   red:{ name:'Red', hex:'#d0071e', variants:{XS:9552,S:4141,M:4142,L:4143,XL:4144,'2XL':4145,'3XL':5304,'4XL':5319,'5XL':12877} },
   black:{ name:'Black', hex:'#0c0c0c', variants:gibT.variants },
 };
+// The five most visited players with a cut of hair of their own (hair.mjs and
+// view.mjs rigidCuts), by visits over the 35 days to 2026-12-26. The key is
+// signed into the checkout, so keep it to twelve lower-case letters. Without
+// `colors` (saved at that date) a player wears the seat colour, as in a room.
+// `sale` waits for each player's own yes. Until then a tee only hangs there.
+const tee=(handle,shirt,seat,{sale=false,colors}={})=>({...shirts[shirt],shade:shirts[shirt].name,name:'@'+handle+' tee',
+  tee:true,sale,handle,seat,
+  colors:colors?.map(c=>({r:c>>16,g:c>>8&255,b:c&255})),color:handle.toLowerCase(),sku:handle.toLowerCase(),cents:gibT.cents});
+const tees = [
+  tee('jeffrey','black',0,{sale:true,colors:[0x77bb41,0xf5ec00,0xf5ec00,0xfffc41,0xc3d117,0x669c35,0x263e0f,0xfec700]}),
+  tee('cheese','royal',2),
+  tee('Lenko','red',1),
+  tee('ouchjake','black',4),
+  tee('holybeavis','royal',5),
+];
 // Keep the full catalog for signed checkout links, paid orders and print
 // files. Only the rack and its shirt colors can start a new sale.
 export const catalog = [
   ...Object.entries(shirts).map(([color,shirt])=>({...shirt,color,sku:color,cents:gibT.cents})),
+  ...tees,
   // Printful US default placements, checked 2026-12-17. Dimensions include
   // bleed. Leave printfile unset until a new variant is approved for sale.
   { name:'Gaming pad', detail:'Stitched edges', size:'36 x 18 in', hex:'#191435', catalog:583, sku:'gaming', variant:14942, printfile:293, width:10950, height:5550, cents:4000 },
@@ -53,11 +69,12 @@ export const catalog = [
 ].map(item=>item.color?{...item,section:'Shirts'}:{section:'Gear',...item,aspect:item.width/item.height});
 
 export const product = sku => catalog.find(item=>item.sku===sku);
-export const shirtColors = catalog.filter(item=>item.color);
+export const handleTees = catalog.filter(item=>item.tee);
+export const shirtColors = catalog.filter(item=>item.color && !item.tee);
 export const rack = [product('royal')];
-export const shopName = item => item.color ? 'Gib T' : item.name;
+export const shopName = item => item.color && !item.tee ? 'Gib T' : item.name;
 const hasPrint = item => !!(item?.color || (item?.variant && item.printfile));
-export const orderable = item => shirtColors.includes(item);
+export const orderable = item => shirtColors.includes(item) || !!item?.sale && handleTees.includes(item);
 // A purchase authorizes the exact panels and thread in its proof. Older
 // one-panel items have no extra options and keep their existing grants.
 export const panelKey = item => item.placements && JSON.stringify([item.placements,item.stitch,item.width,item.height]);
@@ -83,7 +100,7 @@ export function placement(width, height) {
 // The same flat proof in Midlife and at Stripe. Ten print pixels per unit.
 export const proof = { size:480, left:150, top:96, width:180, height:240 };
 export function shirtFor(color='black') {
-  const {hex}=shirts[color];
+  const {hex}=product(color);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480" width="480" height="480">
   <defs>
     <linearGradient id="cotton" x2=".9" y2="1">

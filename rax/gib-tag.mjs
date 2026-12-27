@@ -10,7 +10,7 @@ export const sizes=Object.keys(gibT.variants);
 export const handleMonthlyUSD=8;
 export const price=(item,owned=false)=>item.sku==='sunglasses' ? (owned?'Owned':SUNGLASSES_COST+' bops') :
   item.sku==='pop' ? POP_COST+' bops' :
-  item.sku==='handle-colors' ? '$'+handleMonthlyUSD+'/mo' : '$'+item.cents/100;
+  item.sku==='handle-colors' ? '$'+handleMonthlyUSD+'/mo' : item.tee && !item.sale ? 'Display' : '$'+item.cents/100;
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 export function sampleRect(hit,{W,H,pixelScale}) {
@@ -104,9 +104,11 @@ export function tagLayout({item,handle,qr=0,proof=false,tv=false,touch=false,lan
     targets.image={x:inset,y,w:span,h};
     rows.push(['image']);
     y+=h+gap;
+  } else if(item.tee && !item.sale) {
+    row(['proof']);
   } else {
     if(item.color) {
-      row(shirtColors.map(s=>s.color));
+      if(!item.tee) row(shirtColors.map(s=>s.color));
       if(wide) row(sizes);
       else {
         row(sizes.slice(0,5));
@@ -206,7 +208,8 @@ export function paintTag(canvas,tag,state,scale) {
     }
   }
   const guide=proof ? 'Back to '+(localOnly?'room':shopName(item)) :
-    qr ? (colors?'Scan to subscribe':(item.color?item.name+'  '+size:item.size)+' / Scan to pay') :
+    qr ? (colors?'Scan to subscribe':(item.color?(item.shade || item.name)+'  '+size:item.size)+' / Scan to pay') :
+    item.tee && !item.sale ? 'On display, not for sale' :
     colors ? 'Renews monthly. Cancel anytime.' : shades ? (state.owned?'/shades in the bowl':'All 5 colors included') :
     pop ? 'Wear until you leave' : 'US shipping incl. + tax';
   text(message || guide,{x:3,y:footer,w:w-6,h:12},message?gold:dim);
