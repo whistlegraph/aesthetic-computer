@@ -1411,7 +1411,8 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   if (footwork && !grounded && next.onGround && !next.trampoline && !poolRoom && !player.skyEntry && !player.balloon) {
     const mph = Math.max(0, -player.vy + cfg.gravity * DT) * 2.236936292;
     const up = headUp(next);
-    if (mph > 12 && up < .75) next.landingHit = { mph, up };
+    const ice = !!slab?.ice && Math.abs(next.y - eyeHeightOf(next)) < .05; // (the ice itself, not a thing standing on it)
+    if (mph > 12 && (ice || up < .75)) next.landingHit = { mph, up, ...(ice && {ice}) };
     if (next.layout) next.prone = true;
   }
   if (turning && !next.trampoline && !next.trampolineBeat && !deckAfloat(sea, next.x, next.y, next.z)) {
@@ -1516,6 +1517,9 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
       next.leapt = true; next.onGround = false;
     }
     else if (next.vy <= 0 && next.y <= foot + (player.onGround ? .4 : 0) || next.y < foot - .3) {
+      // Past the edge of the block the ice is as hard as on it.
+      const mph = -next.vy * 2.236936292;
+      if (slab.ice && footwork && !player.onGround && mph > 12) next.landingHit = { mph, up:headUp(next), ice:true };
       next.y = foot; next.vy = 0; next.onGround = true;
       delete next.leapt;
       if (!cmd.fwd && !cmd.right) { next.vx *= .95; next.vz *= .95; } // (it slides, and not for ever)

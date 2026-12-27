@@ -3584,15 +3584,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (e.fell) {
         burstColor(e.at.x, e.at.y + 0.4, e.at.z, 70, splashModels);
         const r = (n) => { const v = Math.sin((e.at.x * 12.9898 + e.at.z * 78.233 + n * 37.719) * 43758.5453); return v - Math.floor(v); };
-        streetMarks.push({ x: e.at.x, z: e.at.z, model: model(({ box }) => {
+        streetMarks.push({ x: e.at.x, z: e.at.z, ...(e.ice && { ice: e.at.y - 0.88 }), model: model(({ box }) => {
           for (let n = 0; n < 22; n++) {
-            const a = r(n) * Math.PI * 2, far = n < 4 ? r(n + 50) * 0.8 : 0.8 + r(n + 50) ** 0.7 * 4.2, size = n < 4 ? 2.2 + r(n + 90) * 1.6 : 0.3 + r(n + 90) * 1.3, c = [0x7a0c14, 0x8f1119, 0x5e0810][n % 3];
+            const a = r(n) * Math.PI * 2, far = n < 4 ? r(n + 50) * 0.8 : 0.8 + r(n + 50) ** 0.7 * 4.2, size = (n < 4 ? 2.2 + r(n + 90) * 1.6 : 0.3 + r(n + 90) * 1.3) * (e.ice ? 0.4 : 1), c = [0x7a0c14, 0x8f1119, 0x5e0810][n % 3];
             box(Math.cos(a) * far, n * 0.002, Math.sin(a) * far, size, 0.02, size * (0.6 + r(n + 130) * 0.8), c, c, c);
           }
         }) });
         if (streetMarks.length > 16) streetMarks.shift();
         // 💥 (2026-12-03, @jeffrey: "a cooler fall death gib … more spurty / explosive"): a blast's flash and fire on the street, meat thrown up and out hard off the street, and jets of blood that throb for a second and a half. An FF1 gets fewer of each.
-        const street = { x: e.at.x, y: -TOWER_DROP + 0.15, z: e.at.z }, cheap = !!ff1Player;
+        const street = { x: e.at.x, y: e.ice ? e.at.y - 0.75 : -TOWER_DROP + 0.15, z: e.at.z }, cheap = !!ff1Player;
         if (effects.length >= 24) effects.shift();
         effects.push({ at: street, born: performance.now(), size: 1.4 });
         burstColor(street.x, street.y + 0.3, street.z, cheap ? 8 : 24, flameChips);
@@ -3672,6 +3672,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🌑 The bowl's own wall casts too: its banks and walkway are drawn as faces, not boxes, so nothing of them was in the list above and a body's shadow lay alone on stone the rim should have had in shade already. The whole of what the bowl shades inside itself is what its lip hides of the sun, so the caster is a ring of plain boxes standing in the wall just behind the lip, their tops a little under the walkway's so neither lies in the other. (2026-12-19, @jeffrey: "our rax bowl doesnt get global illumination / shadows like the rest of the world".)
   const RIM_SIDES = 32, RIM_TOP = WALK.y - 0.08, RIM_IN = WALK.inner + 0.06, RIM_DEEP = 0.5;
   const rimBox = { x: 0, y: RIM_TOP / 2, z: RIM_IN + RIM_DEEP / 2, w: 2 * (RIM_IN + RIM_DEEP) * Math.tan(Math.PI / RIM_SIDES) + 0.02, h: RIM_TOP, d: RIM_DEEP };
+  const wideIce = { ...iceSlab, xMin: -1e4, xMax: 1e4, zMin: -1e4, zMax: 1e4 }; // (what is thrown lands past the block too)
   let rimCasts = false, ice = false, icePlain = null;
   const SHADOW_BUDGET = 14000; // triangles of shadow volume in a frame, at most
   const SHADOW_SIGHT = 45; // metres from the eye a box still casts
@@ -8329,7 +8330,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     {
       const t = performance.now(), dt = goreAt ? (t - goreAt) / 1000 : 0;
       goreAt = t;
-      gore.step(dt, goreSolids(solidObjects), half, scheme ? null : ice ? iceSlab : slabOf(half));
+      gore.step(dt, goreSolids(solidObjects), ice ? 1e4 : half, scheme ? null : ice ? wideIce : slabOf(half));
       for (const g of gore.draws()) {
         if (blackout && g.part.startsWith('splat')) continue;
         const fig = g.seat === undefined ? null : fighterFor(g.seat, members.find(m => m.seat === g.seat), players[g.seat]?.tee);
@@ -9484,7 +9485,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     projector.cut = cut;
     filmActors = filmSample?.actors;
     gibLayer=gibFrame?.fx;
-    if (roof && !cloudStage && !ship) for (const m of streetMarks) draw(m.model, m.x, -TOWER_DROP + 0.04, m.z);
+    if (roof && !cloudStage && !ship) for (const m of streetMarks) if (m.ice == null) draw(m.model, m.x, -TOWER_DROP + 0.04, m.z);
+    if (ice) for (const m of streetMarks) if (m.ice != null) draw(m.model, m.x, m.ice, m.z);
     for (const fx of roomKey !== STAGE || practice ? nadeEffects : []) {
       const phase = (worldTime * HZ - fx.start) / (fx.end - fx.start);
       if (phase < 0 || phase >= 1) continue;

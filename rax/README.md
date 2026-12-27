@@ -91,6 +91,8 @@ horizon under the real sun, with the maypole in the middle and Raxcat round
 it. There are no stones, so the games are reached by their commands
 (`/foundry`, `/silt`). People who leave a game land by the maypole. It stays
 until another mode is chosen, and any other mode brings the bowl back.
+A long fall on to the ice hurts, on the feet too: from about 16 metres, and
+from about 30 the body bursts (`rax/landing.mjs` `ICE_FALL`).
 [rax ice](https://aesthetic.computer/rax~ice) enters the same room.
 Check it with `node --test rax/test/ice.test.mjs` and
 `node rax/test/ice-browser.mjs` (`RAX_CAPTURE=dir` keeps pictures).

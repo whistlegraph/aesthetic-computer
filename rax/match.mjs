@@ -9,7 +9,7 @@ import { TRAINING, TRAINING_GUN, trainingOptions, trainingLoan, trainingWeapon }
 import { CHALK_COLORS, CHALK_METRES } from './bowl-chalk.mjs';
 import { OfficePatrol } from './office-patrol.mjs';
 import { REVOLVER, revolverId } from './battlefields.mjs';
-import { landingDamage } from './landing.mjs';
+import { ICE_FALL, landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
 import { TRAMP_BOWL, TRAMP_BED, inTrampBowl, trampFloor, trampBank } from './tramp-bowl.mjs';
 import { SKATE } from './skateboard.mjs';
@@ -4103,6 +4103,15 @@ export class Match {
     this.emit('hit', {seat:p.seat, attacker:-1, item:'landing', dmg:amount, at});
     this.damage(p.seat, amount, -1, true);
     if (p.alive) return;
+    // 🧊 From far up, on to the ice: the body bursts, as it did on the street under the roof.
+    if (contact.ice && contact.mph >= ICE_FALL.gib) {
+      p.gibbed = true;
+      p.vx = p.vy = p.vz = 0;
+      p.respawnAt = Math.max(p.respawnAt, this.tick + Math.round(HZ * 2.5));
+      this.emit('gib', {seat:p.seat, attacker:-1, kind:'blast', zone:'legs', fell:1, ice:true, impactSpeed:contact.mph / 2.236936292,
+        at:{x:at.x, y:at.y + .9, z:at.z}, hit:{x:at.x, y:at.y + .1, z:at.z}, dir:{x:0,y:-1,z:0}});
+      return;
+    }
     const heading = contact.heading ?? before.flipHeading ?? p.yaw * Math.PI / 180;
     p.landingDeath = {tick:this.tick, at, up:contact.up, heading, yaw:p.yaw,
       mph:Math.round(contact.mph), vx:before.vx, vz:before.vz};
