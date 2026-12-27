@@ -193,6 +193,7 @@ export class Gore {
     this.hear('burst', hit, len(carry), blast ? 1.5 : 0.8);
     const d = this.jointed(skeleton(joints, body.base, body.yaw), carry, seat, e.zombie ? undefined : e.tick);
     d.zombie = !!e.zombie;
+    d.struck = Object.values(d.points).sort((a, b) => len(sub(a.at, hit)) - len(sub(b.at, hit))).slice(0, 2);
     const trunk = ['pelvis', 'neck', 'shoulderL', 'shoulderR', 'hipL', 'hipR'], spin = k => v(rnd(-k, k), rnd(-k, k), rnd(-k, k));
     if (!blast) {
       // The push of the round, hardest where it struck, so the body turns round the blow.
@@ -242,9 +243,9 @@ export class Gore {
     }
     this.hear('spurt', joints.pelvis, 8, 1);
     // A few are blown clear of it, and burst in the air.
-    for (let k = 0; k < 6; k++) {
-      const a = turn + k * 1.9, far = rnd(1.5, 4.5);
-      this.sticky.bubble(add(joints.pelvis, v(rnd(-.3, .3), rnd(-.2, .7), rnd(-.3, .3))), { vel: v(Math.cos(a) * far, rnd(2, 4.2), Math.sin(a) * far), size: rnd(.14, .3), seconds: rnd(.35, 1.1) });
+    for (let k = 0; k < 11; k++) {
+      const a = turn + k * 1.9, far = rnd(1, 3.8);
+      this.sticky.bubble(add(joints.pelvis, v(rnd(-.3, .3), rnd(-.2, .7), rnd(-.3, .3))), { vel: v(Math.cos(a) * far, rnd(2, 4.2), Math.sin(a) * far), size: rnd(.18, .42), seconds: rnd(.8, 2) });
     }
     return d;
   }
@@ -291,6 +292,7 @@ export class Gore {
     const doll = this.sticky ? this.jointed(joints,v((e.vx || 0)*.5,-1,(e.vz || 0)*.5),e.seat) : this.ragdoll(joints,v((e.vx || 0)*.16,-.18,(e.vz || 0)*.16),e.seat);
     doll.deathTick = e.tick;
     doll.support = e.support;
+    if (this.sticky) { doll.struck = [doll.points.pelvis, doll.points.neck]; this.bloodBurst(doll.points.neck.at, v(0, .4, 0), 14); }
     this.hear('land',e.at,e.mph/2.23694,1.6);
     return doll;
   }
@@ -574,7 +576,7 @@ export class Gore {
     for (const d of this.dolls) this.drawDoll(d, out);
     for (const g of this.gibs) if (!wet || g.part !== 'gib-meat' || g.kind === 'dry') out.push({ part: g.part, seat: g.seat, x: g.at.x, y: g.at.y, z: g.at.z, yaw: g.yaw, pitch: g.pitch, roll: g.roll, scale: g.scale });
     for (const d of wet?.drops || this.drops) out.push({ part: 'drop', x: d.at.x, y: d.at.y, z: d.at.z, yaw: 0, pitch: 0, roll: 0, scale: d.size });
-    if (!wet) for (const b of this.sticky?.bubbles || []) out.push({ part: 'drop', x: b.at.x, y: b.at.y, z: b.at.z, yaw: b.turn, pitch: 0, roll: 0, scale: b.r / .032 });
+    if (!wet) for (const b of this.sticky?.bubbles || []) out.push({ part: 'bubble', x: b.at.x, y: b.at.y, z: b.at.z, yaw: b.turn, pitch: 0, roll: 0, scale: b.r });
     for (const p of this.splats) {
       if (wet && Math.abs(p.normal.y) < .5 && !wet.splats.includes(p)) continue; // (on a wall the slime is all of it)
       const age = this.time - p.born, fade = age > SPLAT_SECONDS - 6 ? Math.max(0.05, (SPLAT_SECONDS - age) / 6) : 1;

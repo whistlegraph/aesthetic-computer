@@ -74,7 +74,7 @@ test('blood bubbles swell, are seen through, and burst into drops', () => {
   run(gore, 7, () => {
     const { bubbles } = gore.sticky, events = gore.takeEvents();
     most = Math.max(most, bubbles.length);
-    for (const b of bubbles) { if (grown.has(b)) assert.ok(b.r >= grown.get(b) - 1e-9, 'only ever larger'); grown.set(b, b.r); assert.ok(b.r < .4 && [b.at.x, b.at.y, b.at.z].every(Number.isFinite)); }
+    for (const b of bubbles) { if (grown.has(b)) assert.ok(b.r >= grown.get(b) - 1e-9, 'only ever larger'); grown.set(b, b.r); assert.ok(b.r < .55 && [b.at.x, b.at.y, b.at.z].every(Number.isFinite)); }
     pops.push(...events.filter(e => e.kind === 'pop'));
     const seen = gooFields(gore, eye).fields.filter(f => f.material === 'bubble');
     see = Math.max(see, seen.length);

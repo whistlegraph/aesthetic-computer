@@ -16,7 +16,7 @@ const len = a => Math.hypot(a.x, a.y, a.z);
 const unit = a => { const l = len(a); return l > 1e-6 ? v(a.x / l, a.y / l, a.z / l) : v(0, 1, 0); };
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
-export const GOO = Object.freeze({ strings: 40, fields: 132, bubbles: 20, balls: 8, far: 45, worn: 5, pull: 34, heavy: ['torso', 'head', 'limb'] });
+export const GOO = Object.freeze({ strings: 40, fields: 132, bubbles: 34, balls: 8, far: 45, worn: 5, pull: 34, heavy: ['torso', 'head', 'limb'] });
 const BLOOD = [150, 6, 16], DEEP = [84, 2, 10], FLESH = [206, 52, 58], FAT = [236, 176, 128], SLIME = [178, 14, 24], FILM = [204, 20, 30];
 // A gob's lumps about its middle, and what each is made of.
 const LUMPS = [[0, 0, 0, .075, SLIME], [.06, .025, .02, .05, FLESH], [-.055, .03, -.03, .052, BLOOD], [.01, -.05, .05, .046, DEEP], [-.02, .05, .045, .036, FAT]];
@@ -37,8 +37,10 @@ export class Sticky {
   // piece, whose .at it follows) or nothing, for one in the air that goes by `vel`; `n` the way it bulges out.
   bubble(at, { on = null, n = v(0, 1, 0), size = .11, seconds = .8, vel = null, foot = 0 } = {}) {
     if (this.bubbles.length >= GOO.bubbles) return;
-    this.bubbles.push({ at: { ...at }, on, n: unit(n), size, seconds, vel, foot, r: .012, thin: 0, born: this.gore.time, turn: this.gore.random() * 6.28 });
-    if (size > .1 && seconds > .5) this.gore.hear('balloon', at, seconds, size * 5);
+    const loose = !vel && this.gore.random() < .45;
+    if (loose) seconds += .7;
+    this.bubbles.push({ at: { ...at }, on, n: unit(n), size, seconds, vel, foot, loose, r: .012, thin: 0, born: this.gore.time, turn: this.gore.random() * 6.28 });
+    if (size > .14 && seconds > .5) this.gore.hear('balloon', at, seconds, size * 5);
   }
   pop(b) {
     const gore = this.gore, n = b.n, across = unit(Math.abs(n.y) > .9 ? v(1, 0, 0) : v(-n.z, 0, n.x)), other = v(n.y * across.z - n.z * across.y, n.z * across.x - n.x * across.z, n.x * across.y - n.y * across.x);
@@ -56,15 +58,20 @@ export class Sticky {
     const gore = this.gore, some = rate => gore.random() < rate * dt, rnd = (lo, hi) => lo + gore.random() * (hi - lo);
     for (const d of gore.dolls) if (d.jointed) {
       const age = gore.time - d.born;
-      if (age > .12 && age < 5.5) for (const w of wounds(d)) if (some(age < 1 ? 1.1 : .42))
-        this.bubble(w.at, { on: w.on, n: add(unit(sub(w.at, w.from)), v(rnd(-.4, .4), .5, rnd(-.4, .4))), size: rnd(.12, .27), seconds: rnd(.45, 1.5) });
+      if (age < .12 || age > 7) continue;
+      const open = wounds(d);
+      for (const w of open) if (some(age < 1.5 ? 1.8 : .7))
+        this.bubble(w.at, { on: w.on, n: add(unit(sub(w.at, w.from)), v(rnd(-.4, .4), .5, rnd(-.4, .4))), size: rnd(.16, .36), seconds: rnd(.8, 2.1) });
+      // (Shot through or fallen, and still in one piece: they come up where it was struck. Until 2026-12-27 it made none.)
+      if (!open.length) for (const on of d.struck || []) if (some(age < 2.5 ? 1.7 : .7))
+        this.bubble(on.at, { on, n: v(rnd(-.6, .6), 1, rnd(-.6, .6)), size: rnd(.15, .34), seconds: rnd(.8, 2.1) });
     }
     for (const g of gore.gibs) if (g.part === 'gib-meat' && g.kind !== 'dry' && gore.time - g.born < 5 && some(g.stuck || g.resting ? .1 : .4))
-      this.bubble(g.at, { on: g, n: v(rnd(-.5, .5), 1, rnd(-.5, .5)), size: rnd(.09, .17) * (g.scale || 1), seconds: rnd(.3, .9) });
+      this.bubble(g.at, { on: g, n: v(rnd(-.5, .5), 1, rnd(-.5, .5)), size: rnd(.12, .22) * (g.scale || 1), seconds: rnd(.6, 1.4) });
     const fresh = gore.splats.filter(p => p.normal.y > .5 && p.size > .5 && gore.time - p.born < 6);
     if (fresh.length && some(Math.min(2.4, fresh.length * .25))) {
       const p = fresh[Math.floor(gore.random() * fresh.length)];
-      this.bubble(add(p.at, v(rnd(-.08, .08), 0, rnd(-.08, .08))), { n: p.normal, size: rnd(.1, .27), seconds: rnd(.6, 1.9), foot: 1 });
+      this.bubble(add(p.at, v(rnd(-.08, .08), 0, rnd(-.08, .08))), { n: p.normal, size: rnd(.14, .34), seconds: rnd(.9, 2.3), foot: 1 });
     }
   }
   swell(dt) {
@@ -74,11 +81,13 @@ export class Sticky {
       // Quick, then slower as the skin pulls, then all at once at the very end.
       b.r = b.size * Math.min(1.25, .12 + .8 * clamp(t, 0, 1) ** .55 + .3 * clamp((t - .86) / .14, 0, 1) ** 2);
       b.thin = clamp(t, 0, 1);
+      // (Some come away once they are full and drift up, clear of the mess.)
+      if (b.loose && t > .4) { b.loose = false; b.on = null; b.vel = v(b.n.x * .5, .9, b.n.z * .5); }
       if (b.on) {
         if (b.on.vel ? !gore.gibs.includes(b.on) : !gore.dolls.some(d => d.jointed && Object.values(d.points).includes(b.on))) { this.pop(b); return false; }
         b.at = add(b.on.at, b.n, b.r * .8 + (b.on.vel ? .05 : .03));
       } else if (b.vel) {
-        b.vel = v(b.vel.x * (1 - 1.8 * dt), b.vel.y - 3.5 * dt, b.vel.z * (1 - 1.8 * dt)); // (mostly air)
+        b.vel = v(b.vel.x * (1 - 1.8 * dt), b.vel.y + (.75 - b.vel.y) * 2.4 * dt, b.vel.z * (1 - 1.8 * dt)); // (mostly air)
         b.at = add(b.at, b.vel, dt);
         if (gore.floor && gore.slab && b.at.y - b.r < gore.floor(b.at.x, b.at.z)) { this.pop(b); return false; }
       } else b.at = add(b.at, b.n, (b.r - before) * .75);
@@ -301,12 +310,13 @@ export function gooFields(gore, eye) {
   for (const q of pools) if (!field(.03, q.balls)) rest.splats.push(...q.stains);
   // 🫧 The far ones first, so that each is seen through the next.
   const blown = (gore.sticky?.bubbles || []).filter(b => near(b.at)).sort((a, b) => len(sub(b.at, eye)) - len(sub(a.at, eye)));
-  for (const b of blown) {
+  const films = blown.map(b => {
     const age = now - b.born, wob = b.r * (.1 + .12 * b.thin), side = v(Math.sin(age * 13 + b.turn), Math.sin(age * 17 + b.turn * 2) * .7, Math.cos(age * 11 + b.turn)), film = [...FILM, b.thin];
-    fields.push({ blend: Math.max(.012, b.r * .5), material: 'bubble', balls: [ball(add(b.at, side, wob), b.r * .9, film, true), ball(add(b.at, side, -wob), b.r * .88, film, true),
-      ...(b.vel ? [] : [ball(add(b.at, b.n, -b.r * .85), b.r * .42, BLOOD, true)])] });
-  }
-  return { fields, bubbles: [], ...rest };
+    return { blend: Math.max(.012, b.r * .5), material: 'bubble', balls: [ball(add(b.at, side, wob), b.r * .9, film, true), ball(add(b.at, side, -wob), b.r * .88, film, true),
+      ...(b.vel ? [] : [ball(add(b.at, b.n, -b.r * .85), b.r * .3, BLOOD, true)])] };
+  });
+  // (Ahead of the rest: the pass has only so much of the screen to spend, and near a body the last in line got none.)
+  return { fields: [...films, ...fields], bubbles: [], ...rest };
 }
 
 // 📼 A frame of it for a tape: eight numbers a ball and none of the triangles (they were a quarter of a megabyte a frame).
@@ -370,7 +380,7 @@ export function gooModel(fields) {
   made.volumes = fields.map(f => {
     const start = at;
     for (const { center: [x, y, z], radius, color, flat } of f.balls) for (const [a, b, d] of OCTA) {
-      const r = flat ? 0 : radius, lit = (.72 + .28 * b) / 255;
+      const r = flat && f.material !== 'bubble' ? 0 : radius, lit = (.72 + .28 * b) / 255;
       made[at++] = x + a * r; made[at++] = y + b * r; made[at++] = z + d * r;
       made[at++] = color[0] * lit; made[at++] = color[1] * lit; made[at++] = color[2] * lit;
     }

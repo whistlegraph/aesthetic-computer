@@ -2419,6 +2419,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const goreModels = {
     'gib-meat': model(({ box }) => { box(0, 0, 0, 0.14, 0.11, 0.12, RED, DARK, 0xd4303c); box(0.04, 0.05, 0, 0.06, 0.05, 0.06, 0xf0e6d8, 0xc8b8a0, 0xf0e6d8); }),
     drop: model(({ tri }) => { const r = .032; for (const x of [-r, r]) for (const y of [-r, r]) for (const z of [-r, r]) { const p = [[x, 0, 0], [0, y, 0], [0, 0, z]]; tri(...(x * y * z > 0 ? p : [p[0], p[2], p[1]]), y > 0 ? 0xd02030 : DARK); } }),
+    // 🫧 A blood bubble one metre round, where the card has no pass for the wet of it (gore-goo.mjs): a cage of
+    // thin red ribs with nothing between them, so what is behind shows through, and the light on it.
+    bubble: model(({ quad }) => {
+      const rings = 7, sides = 12, at = (i, k, r = 1) => { const t = i / rings * Math.PI, a = k / sides * Math.PI * 2; return [Math.sin(t) * Math.cos(a) * r, Math.cos(t) * r, Math.sin(t) * Math.sin(a) * r]; };
+      const between = (p, q, t) => p.map((x, i) => x + (q[i] - x) * t);
+      for (let i = 0; i < rings; i++) for (let k = 0; k < sides; k++) {
+        const a = at(i, k), b = at(i, k + 1), c = at(i + 1, k + 1), d = at(i + 1, k), ink = i < 2 ? 0xff8a80 : i < 4 ? 0xe0303a : 0x8e0c18;
+        if ((i === 1 && k < 2) || (i === 2 && k === 0)) { quad(a, b, c, d, 0xfff2ea); continue; } // (the glint)
+        quad(a, b, between(b, c, .13), between(a, d, .13), ink);
+        quad(a, between(a, b, .13), between(d, c, .13), d, ink);
+      }
+    }),
     // 🚁 A drone's pieces, when it goes up (2026-11-30): an arm with its rotor, a plate of its shell, its eye.
     'gib-barrel': model(({ box }) => box(0, 0, 0, .07, .07, .32, 0x777783, 0x40404c, 0x555561)),
     'gib-grip': model(({ box }) => box(0, 0, 0, .08, .18, .1, 0x5c443d, 0x302824, 0x413632)),

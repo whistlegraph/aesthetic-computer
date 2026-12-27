@@ -367,16 +367,16 @@ fn gooWorldAt(at: vec2f) -> vec3f {
   let toEye = -ray;
   let sun = normalize(layer.lamp + vec3f(0., .0001, 0.));
   let facing = clamp(dot(n, toEye), 0., 1.);
-  let rim = pow(1. - facing, 1.7);
+  let rim = pow(1. - facing, 2.2);
   let film = .5 + .5 * cos(6.283 * (vec3f(0.,.33,.67) + facing * 1.6 + n.y * .5 + thin));
   let lit = .55 + .45 * clamp(dot(n, sun), 0., 1.);
-  var color = mix(hit.ink * lit, vec3f(.95,.2,.2), .3 * rim) + film * vec3f(.16,.12,.2) * thin * rim;
+  var color = mix(hit.ink * lit, vec3f(1.,.42,.38), .65 * rim) + film * vec3f(.34,.26,.42) * thin * rim;
   // A hard glint in front, and the sun again on the inside of the far wall.
   let glint = smoothstep(.975, .992, dot(n, normalize(sun + toEye)));
   let inner = smoothstep(.9, .985, dot(vec3f(-n.xy, n.z), normalize(sun + toEye))) * .45;
   let shine = clamp(glint + inner, 0., 1.);
   color = mix(color, vec3f(1.,.95,.92), shine);
-  let alpha = clamp(mix(.66, .36, thin) + .6 * rim + .85 * shine, 0., .96);
+  let alpha = clamp(mix(.4, .13, thin) + .62 * rim + .85 * shine, 0., .96);
   let range = fields[id].depth;
   var depth = range.x - range.y * invZ;
   if (p.z > style.x) { depth = select(${SHARE}, range.z - range.w * invZ, p.z >= style.y); }
