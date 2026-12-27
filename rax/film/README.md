@@ -24,6 +24,18 @@ needed; on Linux run it under `xvfb-run` (a headless Linux Chrome has no GPU).
 (`index.json`: `{ url: file }`), for a box that cannot reach it. `--record`
 also writes `<take>.raxrec`, the take as data for Blender (`rax/export/README.md`).
 
+## A game from its tape
+
+```
+curl -O https://rax.ac/tapes/<file>            # the names are at /tapes
+node rax/film/game.mjs <file> out.mp4 [--from s] [--seconds s] [--size 1280x720]
+```
+
+A co-op game (Foundry, Silt, Blackout) as an mp4 with its sound, through the eyes of whoever
+held `--seat` (0). The production page draws it: a private rax seats the player and sends the tape's
+snapshots in place of the match's. It runs in real time and needs a GPU. The sound is recorded
+and never played. `--handle` names the player.
+
 ## Writing a film
 
 A film is a module in `films/` (see `films/tower.mjs`):
