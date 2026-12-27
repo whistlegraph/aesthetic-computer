@@ -193,7 +193,7 @@ git clone --filter=blob:none --no-checkout git@knot.aesthetic.computer:aesthetic
 cd ~/.local/share/aesel-land/core
 git sparse-checkout set --no-cone /rax/ /system/public/aesthetic.computer/ /system/tests/ /system/scripts/ \
   /system/package.json /aesel/src/ /aesel/bin/ /aesel/package.json /slab/bin/ /lith/ /shared/ /xbox/live/ \
-  /toolchain/private-products.mjs /private-products.json /package.json
+  /toolchain/ /slab/menuband/bin/ /.gitignore /private-products.json /package.json
 git checkout main
 git config --local aesel.lander true
 git config --local user.name Aesel
@@ -202,10 +202,22 @@ install -m 0644 aesel/bin/fleet-land.service ~/.config/systemd/user/aesel-land.s
 systemctl --user daemon-reload && systemctl --user enable --now aesel-land.service
 ```
 
-`ac-deploy rax` needs the vault's deploy key at `aesthetic-computer-vault/home/.ssh/id_rsa`
-in the clone. The full `ac-deploy`, and so an AC patch, also needs the vault's
-products and edge credentials there and `npm ci` in `system/` for the worker
-build. A host without them lists only what it can release:
+A release reads these from the host. None of them is a worker credential.
+
+- `aesthetic-computer-vault` in the clone: a link to a clone of the vault
+  repository, with the lith deploy key at `home/.ssh/id_rsa`. `ac-deploy rax`
+  needs only that key.
+- For the full `ac-deploy`, and so for an AC patch: read access to the vault
+  repository (a read-only deploy key is enough; `ac-deploy` keeps its own
+  products clone in `~/.cache/ac-deploy/vault`), the edge credentials in
+  `~/.config/aesel-land/env`, and `esbuild` in `system/node_modules` at the
+  version the Macs use, for the disk worker build. No `lith/.env` belongs
+  there: without one a release keeps the server's environment as it is.
+
+Make both vault clones with `--filter=blob:none`, the first with only
+`/lith/.env.keys` checked out and the second with `git sparse-checkout set
+products`. Add `node_modules` to the lander clone's `.git/info/exclude`. A
+host that lacks the full set lists what it can release in a drop-in:
 `--projects rax`. Read its work with `journalctl --user -u aesel-land`.
 
 ## Capacity with doctl

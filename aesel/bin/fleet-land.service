@@ -7,10 +7,12 @@ Type=simple
 WorkingDirectory=%h/.local/share/aesel-land/core
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Environment=GIT_TERMINAL_PROMPT=0
-ExecStart=/usr/local/bin/node aesel/bin/fleet-land.mjs --live --projects rax
+# Edge credentials for a full release: CLOUDFLARE_EMAIL and CLOUDFLARE_API_KEY, mode 0600.
+EnvironmentFile=-%h/.config/aesel-land/env
+ExecStart=/usr/local/bin/node aesel/bin/fleet-land.mjs --live
 Restart=on-failure
 RestartSec=30s
-TimeoutStopSec=600s
+TimeoutStopSec=1500s
 KillMode=mixed
 Nice=10
 UMask=0077
