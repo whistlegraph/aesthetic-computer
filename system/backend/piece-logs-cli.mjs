@@ -7,9 +7,9 @@
 // system/public/aesthetic.computer/lib/disk.mjs).
 //
 // Intended invocation: via the ac-piece-logs fish function which
-// SSHes to lith and runs `node system/backend/piece-logs-cli.mjs ...`
-// with args. Works locally too if your shell has MONGODB_CONNECTION_STRING
-// + MONGODB_NAME set (e.g. source /opt/ac/system/.env).
+// SSHes to lith and runs the command below from /opt/ac. Let Node parse
+// the environment file. Its values are not shell commands.
+//   node --env-file=system/.env system/backend/piece-logs-cli.mjs --errors-only
 //
 // Flags:
 //   --slug <piece>     filter by slug (e.g. notepat)
@@ -28,7 +28,7 @@
 //   node system/backend/piece-logs-cli.mjs --errors-only --since 60
 //   node system/backend/piece-logs-cli.mjs --grep "drumMode" --limit 3
 
-import { connect } from "./database.mjs";
+import { connect, closePool } from "./database.mjs";
 
 const args = process.argv.slice(2);
 const opts = {
@@ -90,15 +90,18 @@ const projection = { _id: 0 };
 if (!opts.events) projection.events = 0;
 
 async function main() {
-  const database = await connect();
+  // A one-shot CLI owns its pool. Keep connection diagnostics (which can
+  // contain connection details) out of the terminal and the JSON stream.
+  const saved = console.log;
   let results;
   try {
-    const runs = database.db.collection("piece-runs");
+    console.log = () => {};
+    const { db } = await connect();
+    const runs = db.collection("piece-runs");
     results = await runs.find(query, { projection }).sort({ updatedAt: -1 }).limit(opts.limit).toArray();
   } finally {
-    // Disconnect even if the query throws, so a failed lookup cannot leave the
-    // driver holding a live connection.
-    await database.disconnect();
+    console.log = saved;
+    await closePool();
   }
 
   if (opts.grep) {
@@ -141,13 +144,10 @@ function truncate(s, n) {
   return s.length > n ? s.slice(0, n - 1) + "…" : s;
 }
 
-// Exit explicitly rather than waiting for the event loop to drain. The Mongo
-// driver can keep a handle alive past disconnect(), and this is a one-shot
-// read-only query — without this, invocations linger forever. On lith, 32 of
-// them had accumulated over three weeks holding ~890MB.
-main()
-  .then(() => process.exit(0))
-  .catch((err) => {
-    console.error("piece-logs-cli failed:", err?.stack || err);
-    process.exit(1);
-  });
+// Let stdout drain, including large --events --json responses over SSH.
+main().catch((err) => {
+  console.error(err instanceof SyntaxError && opts.grep
+    ? "piece-logs-cli: invalid --grep expression"
+    : "piece-logs-cli: check database access and query options");
+  process.exitCode = 1;
+});

@@ -121,6 +121,61 @@ test("translations serves only the newest 500 messages of a room", async () => {
   assert.deepEqual(calls[0].texts, ["ny 0"]);
 });
 
+test("Laklok resolves a cached Norwegian guess from the same Danish line, in either lookup order", async () => {
+  for (const order of [["en", "da"], ["da", "en"]]) {
+    const line = msg("er det en gave?");
+    const db = fakeDb({ "chat-clock": [line] });
+    const model = fakeModel(() => [{ i: 0, lang: "no", text: "is it a gift?" }]);
+    const danish = fakeModel(() => [{ i: 0, lang: "da", text: "" }]);
+    const read = (to) => translations(db, [line._id], to, {
+      providers: one(), fetch: to === "en" ? model.fetch : danish.fetch,
+    });
+    for (const to of order) await read(to);
+    const result = await translations(db, [line._id], "en", { providers: [] });
+    assert.deepEqual(result[line._id], { lang: "da", text: "is it a gift?" });
+    assert.equal(model.calls.length, 1);
+    assert.equal(danish.calls.length, 1);
+
+    const m = { id: String(line._id), text: line.text };
+    const reader = createTranslator({
+      to: "en", fetch: async () => ({ ok: true, json: async () => ({ messages: result }) }),
+    });
+    reader.want([m]);
+    await new Promise(setImmediate);
+    assert.equal(reader.text(m), line.text);
+    assert.equal(reader.chip(m).label, "EN");
+    reader.flip(m);
+    assert.equal(reader.text(m), "is it a gift?");
+    assert.equal(reader.chip(m).label, "DA");
+  }
+});
+
+test("the room hint stays with each line and never overrides other rooms, edits or specific Norwegian labels", async () => {
+  const edited = msg("vi ses");
+  const bokmal = msg("jeg vil ikke");
+  const nynorsk = msg("eg vil ikkje");
+  const norwegian = msg("hva skjer?");
+  const unknown = msg("god jul");
+  const other = msg("er det en gave?");
+  const lines = [edited, bokmal, nynorsk, norwegian, unknown, other];
+  const db = fakeDb({ "chat-clock": lines.slice(0, -1), "chat-system": [other] });
+  const danish = fakeModel((texts) => texts.map((text, i) =>
+    text === norwegian.text ? { i, lang: "no", text: "hvad sker der?" } : { i, lang: "da", text: "" }));
+  await translations(db, lines.filter((m) => m !== unknown).map((m) => m._id), "da",
+    { providers: one(), fetch: danish.fetch });
+  edited.text = "hva gjør du?";
+  const model = fakeModel((texts) => texts.map((text, i) => ({
+    i, lang: text === bokmal.text ? "nb" : text === nynorsk.text ? "nn" : "no", text: "translated",
+  })));
+  const result = await translations(db, lines.map((m) => m._id), "en", { providers: one(), fetch: model.fetch });
+  assert.deepEqual(lines.map((m) => result[m._id].lang), ["no", "nb", "nn", "no", "no", "no"]);
+  const { body } = model.calls[0];
+  const items = JSON.parse(body.messages[0].content);
+  assert.deepEqual(items.map((m) => m.danishRoom), [true, true, true, true, true, undefined]);
+  assert.match(body.system, /could equally be Danish or Norwegian/);
+  assert.deepEqual(Object.keys(items[0]).sort(), ["danishRoom", "i", "text"]);
+});
+
 test("without a provider, unknown messages are left out to be asked again", async () => {
   const hej = msg("hej");
   const db = fakeDb({ "chat-clock": [hej], "chat-system": [] });

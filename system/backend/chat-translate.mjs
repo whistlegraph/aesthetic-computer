@@ -80,6 +80,7 @@ export function system(to) {
   return [
     `You translate the messages of an art community's chat into ${name}.`,
     `For each message, name the language it is written in as an ISO 639-1 code, and translate it into ${name}.`,
+    'For items with "danishRoom":true, prefer Danish (da) only when the wording could equally be Danish or Norwegian. Keep distinct Norwegian and other languages.',
     `When a message is already in ${name}, or has no words to translate, give an empty translation.`,
     "Keep @handles, links, $codes, #codes, emoji and backslash colour codes such as \\red\\ exactly as written.",
     "Keep the writer's voice: lower case stays lower case, slang stays slang, short stays short.",
@@ -110,7 +111,7 @@ const TOOL = {
   },
 };
 
-async function call(p, texts, to, fetch) {
+async function call(p, items, to, fetch) {
   const res = await fetch(p.url, {
     method: "POST",
     headers: { "content-type": "application/json", "anthropic-version": "2023-06-01", ...p.headers },
@@ -120,7 +121,7 @@ async function call(p, texts, to, fetch) {
       system: system(to),
       tools: [TOOL],
       tool_choice: { type: "tool", name: TOOL.name },
-      messages: [{ role: "user", content: JSON.stringify(texts.map((text, i) => ({ i, text }))) }],
+      messages: [{ role: "user", content: JSON.stringify(items) }],
     }),
     signal: AbortSignal.timeout(25_000),
   });
@@ -134,12 +135,13 @@ async function call(p, texts, to, fetch) {
 // [{ lang, text }] in the order of `texts`; `text` is "" when the message is
 // already in `to`. A message the model skipped comes back null. Throws when
 // no provider answered.
-export async function ask(texts, to, { providers: list = providers(), fetch = globalThis.fetch, now = Date.now } = {}) {
+export async function ask(texts, to, { providers: list = providers(), fetch = globalThis.fetch, now = Date.now, rooms = [] } = {}) {
+  const items = texts.map((text, i) => ({ i, text, danishRoom: rooms[i] === "chat-clock" || undefined }));
   let rows, model, last;
   for (const p of list) {
     if (now() - (resting.get(p.name) ?? -Infinity) < REST_MS) continue;
     try {
-      rows = await call(p, texts, to, fetch);
+      rows = await call(p, items, to, fetch);
       model = p.model;
       break;
     } catch (err) {
@@ -174,7 +176,7 @@ export async function translations(db, ids, to, { providers: list = providers(),
       { _id: { $in: ids }, ...(edge?.when ? { when: { $gte: edge.when } } : {}) },
       { projection: { text: 1, deleted: 1 } },
     ).toArray();
-    found.push(...docs);
+    for (const doc of docs) found.push({ ...doc, room });
   }
 
   const out = {};
@@ -183,14 +185,28 @@ export async function translations(db, ids, to, { providers: list = providers(),
   if (!live.length) return out;
 
   const cache = db.collection(CACHE);
+  const keys = live.map((m) => `${m._id}:${to}`);
+  if (to !== "da") {
+    for (const m of live) if (m.room === "chat-clock") keys.push(`${m._id}:da`);
+  }
   const kept = new Map(
-    (await cache.find({ _id: { $in: live.map((m) => `${m._id}:${to}`) } }).toArray())
+    (await cache.find({ _id: { $in: keys } }).toArray())
       .map((c) => [c._id, c]),
   );
+  // A short line can be identical in Danish and Norwegian. For Laklok's
+  // generic "no" guesses only, use the Danish reader's same-edit verdict.
+  // Do this on reads too so existing translations need no paid refresh.
+  function answer(m, { lang, text }) {
+    if (m.room === "chat-clock" && to !== "da" && lang === "no") {
+      const da = kept.get(`${m._id}:da`);
+      if (da?.lang === "da" && !da.text && da.sum === sum(m.text)) lang = "da";
+    }
+    return text ? { lang, text } : { lang };
+  }
   const fresh = [];
   for (const m of live) {
     const c = kept.get(`${m._id}:${to}`);
-    if (c && c.sum === sum(m.text)) out[String(m._id)] = c.text ? { lang: c.lang, text: c.text } : { lang: c.lang };
+    if (c && c.sum === sum(m.text)) out[String(m._id)] = answer(m, c);
     else fresh.push(m);
   }
   if (!fresh.length) return out;
@@ -198,19 +214,21 @@ export async function translations(db, ids, to, { providers: list = providers(),
   for (const m of fresh) delete out[String(m._id)]; // asked again unless answered below
   let answers;
   try {
-    answers = await ask(fresh.map((m) => m.text), to, { providers: list, fetch, now });
+    answers = await ask(fresh.map((m) => m.text), to, {
+      providers: list, fetch, now, rooms: fresh.map((m) => m.room),
+    });
   } catch {
     return out; // (ask logged why)
   }
   const writes = [];
   fresh.forEach((m, i) => {
-    const a = answers[i];
-    if (!a?.lang) return;
-    out[String(m._id)] = a.text ? { lang: a.lang, text: a.text } : { lang: a.lang };
+    if (!answers[i]?.lang) return;
+    const a = answer(m, answers[i]);
+    out[String(m._id)] = a;
     writes.push({
       replaceOne: {
         filter: { _id: `${m._id}:${to}` },
-        replacement: { sum: sum(m.text), lang: a.lang, text: a.text, model: answers.model, at: new Date() },
+        replacement: { sum: sum(m.text), lang: a.lang, text: a.text || "", model: answers.model, at: new Date() },
         upsert: true,
       },
     });

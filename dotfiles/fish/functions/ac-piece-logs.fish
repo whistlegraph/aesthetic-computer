@@ -6,10 +6,6 @@
 # system/backend/piece-logs-cli.mjs with the deployed env loaded.
 # The piece-logs CLI ships with lith on every deploy.
 
-set -l LITH_HOST lith.aesthetic.computer
-set -l LITH_USER root
-set -l REMOTE_DIR /opt/ac
-
 # Find the vault SSH key relative to wherever aesthetic-computer lives.
 # Matches the logic in lith/deploy.fish.
 function _ac_piece_logs_ssh_key
@@ -25,16 +21,26 @@ function _ac_piece_logs_ssh_key
     return 1
 end
 
-function _ac_piece_logs_run --no-scope-shadowing
+function _ac_piece_logs_run
     set -l key (_ac_piece_logs_ssh_key)
     if test -z "$key"
         echo "❌ No vault SSH key found. Set AESTHETIC_VAULT or clone aesthetic-computer-vault beside this repo." >&2
         return 1
     end
-    # Source the deployed env so MONGODB_CONNECTION_STRING / MONGODB_NAME
-    # are available to the CLI, then run it with whatever args came in.
-    ssh -i $key $LITH_USER@$LITH_HOST \
-        "set -a; source $REMOTE_DIR/system/.env; cd $REMOTE_DIR && node system/backend/piece-logs-cli.mjs $argv"
+    # Older releases write connection messages ahead of the JSON array.
+    if contains -- --json $argv; and not contains -- --help $argv; and not contains -- -h $argv
+        _ac_piece_logs_ssh "$key" $argv | sed -n '/^\[/,$p'
+        return $pipestatus[1]
+    end
+    _ac_piece_logs_ssh "$key" $argv
+end
+
+function _ac_piece_logs_ssh --argument-names key
+    # Lith runs Bash. Keep the remote command fixed and send each argument
+    # over stdin so even multiline patterns reach Node verbatim. The deployed
+    # .env contains data that would be executed if sourced by the shell.
+    string join0 -- $argv[2..-1] | ssh -T -o BatchMode=yes -o ConnectTimeout=10 -i "$key" root@lith.aesthetic.computer \
+        'cd /opt/ac && mapfile -d "" -t args && exec node --env-file=system/.env system/backend/piece-logs-cli.mjs "${args[@]}"'
 end
 
 function ac-piece-logs --description "Recent piece-runs (default 20). Pass a slug to filter: ac-piece-logs notepat"
