@@ -16,8 +16,8 @@ export const allCabinets=Object.freeze([...cabinets,...driftCabinets]);
 export const cabinetAt=id=>allCabinets.find(c=>'panel:'+c.face.id===id);
 export const cabinetFor=slug=>cabinets.find(c=>c.ride.slug===slug);
 
-export const stoneGames = new Map([['cop','COP'],['bell-garden','Bell Garden'],['island-crisis','Island Crisis']]);
-export const jukebox = Object.freeze(['cop',...rides.map(r=>r.slug),'drift-carts','bell-garden','island-crisis']);
+export const stoneGames = new Map([['cop','COP'],['bell-garden','Bell Garden'],['island-crisis','Island Crisis'],['flower-eater','Flower Eater']]);
+export const jukebox = Object.freeze(['cop',...rides.map(r=>r.slug),'drift-carts','bell-garden','island-crisis','flower-eater']);
 export const gameAddress = slug => stoneGames.has(slug) ? 'oskie-panel' :
   slug==='drift-carts' ? 'drift-carts-1' : /^drift-carts-[12]$/.test(slug) ? slug : cabinetFor(slug)?.face.id;
 export const rotationMs = 12000;

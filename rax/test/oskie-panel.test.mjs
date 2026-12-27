@@ -9,8 +9,8 @@ import { jukebox, jukeboxAt, gameAddress, nextGame, jukeboxStepAt, allCabinets, 
 import { bowlRay } from '../skate-bowl.mjs';
 import { bowlLevel, DRAIN_AT } from '../bowl-ship.mjs';
 
-test('ten games rotate on the room clock and can be stepped in both directions',()=>{
-  assert.equal(new Set(jukebox).size,10);
+test('eleven games rotate on the room clock and can be stepped in both directions',()=>{
+  assert.equal(new Set(jukebox).size,11);
   for (const [i,slug] of jukebox.entries()) {
     assert.ok(gameAddress(slug));
     assert.equal(jukeboxAt(12000*i),slug);
@@ -18,7 +18,9 @@ test('ten games rotate on the room clock and can be stepped in both directions',
     assert.equal(nextGame(slug,1),jukeboxAt(12000*(i+1)));
     assert.equal(nextGame(nextGame(slug,1),-1),slug);
   }
-  assert.equal(jukeboxAt(120000),jukebox[0]);
+  assert.equal(jukeboxAt(120000),'flower-eater');
+  assert.equal(gameAddress('flower-eater'),'oskie-panel');
+  assert.equal(jukeboxAt(132000),jukebox[0]);
   assert.equal(gameAddress('drift-carts-2'),'drift-carts-2');
   assert.equal(gameAddress('nopaint'),undefined);
 });

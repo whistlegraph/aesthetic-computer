@@ -17,6 +17,7 @@ import { POOL_PANEL, OSKIE_PANEL } from './bowl-walk.mjs';
 import { pianoProgram, VOICE_PANEL } from './bell-grip.mjs';
 import { oskieRelay } from './oskie-stream.mjs';
 import { rides } from './pieces/rail-rules.mjs';
+import { flowerEaterBundle } from './flower-eater-bundle.mjs';
 import { cabinetAt, cabinetFor, driftCabinets } from './rail-bank.mjs';
 import { railRoom } from './rail-room.mjs';
 import { driftRoom } from './drift-room.mjs';
@@ -193,6 +194,7 @@ const fixedAssets = new Map([
     '/sounds/no-paint/'+key+'.webm', ['../system/public/nopaint.art/media/'+name+'.webm','audio/webm'],
   ]),
   ['/oskie/examples/bell-garden.oskie', ['../system/public/oskie/examples/bell-garden.oskie', 'application/vnd.aesthetic.oskie+json']],
+  ['/oskie/examples/flower-eater.oskie', [flowerEaterBundle, 'application/vnd.aesthetic.oskie+json']],
   ['/oskie/examples/island-crisis.oskie', ['../system/public/oskie/examples/island-crisis-engine-455.oskie', 'application/vnd.aesthetic.oskie+json']],
   ['/oskie/examples/drift-carts.oskie', ['pieces/drift-carts.mjs','application/vnd.aesthetic.oskie+json',
     {slug:'drift-carts',title:'Drift Carts',rule:'Two drivers. WASD and arrows. Brake through bends and release to boost.'}]],
@@ -2113,7 +2115,9 @@ export function createRaxServer({
       return;
     }
     try {
-      let body = await readFile(resolve(here, asset[0]));
+      let body = typeof asset[0] === 'function'
+        ? JSON.stringify(await asset[0]())
+        : await readFile(resolve(here, asset[0]));
       // Package the same source the game tests exercise. The panel runs it
       // only in the opaque player, exactly like a dropped cartridge.
       if (asset[2]) {

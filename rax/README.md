@@ -530,7 +530,9 @@ Each kept mark lights one of 37 pips. When all are lit, a fanfare plays and the 
 
 [Download No Paint](https://rax.ac/oskie/examples/nopaint.oskie) for solo play in the [AC player](https://aesthetic.computer/oskie/). Drag to adjust a mark and tap the painting for Undo, Redo, New and Done.
 
-The [game jukebox](https://rax.ac/~jukebox) on the southwest wall in Origin rotates through ten `.oskie` games every twelve seconds when idle. Spectators can watch the rotation and tap to leave. Press F at the glass or enter `rax jukebox` to hold the current game. Tap the side arrows, press `[` or `]`, or use either controller bumper on its own to change games. Each player can choose independently. Escape or View leaves the cabinet. Drop an `.oskie` file onto the focused cabinet or use Ctrl+O to play your own game.
+The [game jukebox](https://rax.ac/~jukebox) on the southwest wall in Origin rotates through eleven `.oskie` games every twelve seconds when idle. Spectators can watch the rotation and tap to leave. Press F at the glass or enter `rax jukebox` to hold the current game. Tap the side arrows, press `[` or `]`, or use either controller bumper on its own to change games. Each player can choose independently. Escape or View leaves the cabinet. Drop an `.oskie` file onto the focused cabinet or use Ctrl+O to play your own game.
+
+Enter `rax flower-eater` or open [Flower Eater](https://rax.ac/~flower-eater). Tap, press Space or squeeze RT as she reaches for a blossom. Each bite sings and draws. After a minute, press R or X to replay your walk. [Download the cartridge](https://rax.ac/oskie/examples/flower-eater.oskie) or [build it locally](../flower-eater/README.md).
 
 For **COP**, enter `rax cop` at the prompt or open [rax.ac/~cop](https://rax.ac/~cop). Fire to start a 33-second ride. Tag 24 flying drones by clicking, dragging, aiming with the arrows and pressing Space, or steering either stick and pressing RT. Each consecutive hit adds 100 points to the next hit up to 500. Letting a drone fly past resets the streak. Fire again after the score appears to replay.
 

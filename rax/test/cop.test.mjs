@@ -109,14 +109,14 @@ test('an escaped drone breaks a streak, holding the trigger cannot restart and r
   draw();
 });
 
-test('the room serves the tested source as a portable game, alongside the two older cartridges',async t=>{
+test('the room serves the tested source for its portable games',async t=>{
   const app=createRaxServer({guests:true});
   t.after(async()=>app.close());
   await app.ready;
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
   const base='http://127.0.0.1:'+app.server.address().port;
-  for (const slug of ['cop','bell-garden','island-crisis']) {
+  for (const slug of ['cop','bell-garden','island-crisis','flower-eater']) {
     const page=await fetch(base+'/~'+slug,{method:'HEAD'});
     assert.equal(page.status,200);
     const response=await fetch(base+'/oskie/examples/'+slug+'.oskie');
@@ -124,6 +124,12 @@ test('the room serves the tested source as a portable game, alongside the two ol
     assert.match(response.headers.get('content-type'),/oskie/);
     const bundle=validateGame(await response.json());
     assert.equal(bundle.manifest.slug,slug);
+    if (slug==='flower-eater') {
+      assert.equal(bundle.manifest.runtime,'ac-game-1');
+      assert.equal(bundle.files['radio.mp3'].type,'audio/mpeg');
+      const sim=new URL('../../system/public/aesthetic.computer/lib/flower-eater/meadow.mjs',import.meta.url);
+      assert.equal(bundle.files['meadow.mjs'].text,await readFile(sim,'utf8'));
+    }
     if(slug==='cop') {
       assert.equal(bundle.manifest.runtime,'ac-game-1');
       assert.equal(bundle.files['radio.mp3'].type,'audio/mpeg');

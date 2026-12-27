@@ -5730,9 +5730,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         return;
       }
 
-      if (!sfx[soundData]) {
-        // console.log("🎵 BIOS sfx not found after decode, queuing:", soundData?.substring?.(0, 50));
-        // Queue the sound effect to be played once it's loaded
+      // A first gesture may decode the sample before the speaker worklet
+      // has installed triggerSound. Keep that play until both are ready.
+      if (!sfx[soundData] || !triggerSound) {
         pendingSfxQueue.push({
           id,
           soundData,
@@ -26918,7 +26918,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
   // Process any queued sound effects once audio context is ready
   function processPendingSfx() {
-    if (audioContext && pendingSfxQueue.length > 0) {
+    if (audioContext && triggerSound && pendingSfxQueue.length > 0) {
       const remaining = [];
       const currentTime = Date.now();
 
@@ -26928,8 +26928,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           const queueTime = queuedAt || currentTime;
           const timeInQueue = currentTime - queueTime;
 
-          // Only play sounds that have been loaded into the sfx cache
-          if (sfx[soundData] && !(sfx[soundData] instanceof ArrayBuffer)) {
+          // A preload before the first tap stores an ArrayBuffer. playSfx
+          // decodes it now that the audio context is available.
+          if (sfx[soundData]) {
             playSfx(id, soundData, options, completed);
           } else if (timeInQueue < 5000) {
             // Only retry for 5 seconds

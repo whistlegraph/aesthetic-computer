@@ -1,4 +1,7 @@
-# Flower Eater
+# Flower Eater, August 2026 plan
+
+See the [playable build and source notes](README.md) for the December walk,
+the recovered 2015 C game and the replay format in use.
 
 A revival. The girl who eats flowers has been drawn, coded, painted, and
 sung across a decade of Jeffrey's work; this lane brings her back as a
@@ -15,9 +18,9 @@ living title at flower-eater.com, run on the oskiewar.com pattern.
 2. **2017 — the constraint.** The platter's software history: "One button
    web game about a girl who eats flowers," with the domain and a scaffold
    repo (`whistlegraph/flower-eater.com` — the game itself never landed
-   there). The real engine work is the `mood` engine in C, source and
-   videos in the Dropbox archive (see the excavation note below); BW-Flower
-   is its native-C sibling from the same year.
+   there). [MOOD](https://github.com/whistlegraph/mood) already had a
+   Flower Eater overworld in 2015. [BW-Flower](https://github.com/whistlegraph/BW-Flower)
+   is a separate 2017 drawing experiment.
 3. **2019 — the mood.** A second Flower Eater: the role-painting game
    (TikTok 6759484642547518726, 2019-11-15 — the whistlegraph registry
    disambiguates it from the song). Role and mood as the mechanic, not
@@ -116,7 +119,7 @@ the oskiewar lane on 2026-08-26:
    Express functions, the test harness, the reel oven, reelboy. The same
    sim file is the client, the server validator, and the replay renderer;
    introducing a second language would split the decree's one truth into
-   two. The 2017 mood engine's C ideas port INTO the sim; a native C++
+   two. The 2015 mood engine's C ideas port INTO the sim; a native C++
    BIOS host can carry her to console later exactly as it carries
    oskiewar, without changing a line of the game.
 5. **Storage**: MongoDB collection beside oskiewar-replays; no Redis, no
@@ -147,11 +150,8 @@ PORKBUN_SECRET_API_KEY — if the tool says they're missing, the decrypted
 .env is stale against .env.gpg; re-decrypt). Registration + DNS + Caddy
 wiring is `npm run domain` (toolchain/domains/).
 
-## Excavation still owed (needs @jeffrey)
+## Open questions from the August plan
 
-- The `mood` engine C source + videos in the Dropbox archive — worth
-  reading before the standalone build, in case the 2017 engine holds
-  mechanics the fusion should honor.
 - Un-parking the domain at the registrar.
 - Deciding whether the 2021 song's stems (Goodiepal session) can be cut
   into the title loop, and whether the reissue wants its own IG handle.
