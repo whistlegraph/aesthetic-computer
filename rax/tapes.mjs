@@ -7,8 +7,10 @@
 //
 // Under <state>/tapes/:
 //   <room>-<start as ISO, no colons>.jsonl.gz   one tape. Its first line is
-//       {tape: 1, room, hz, every, started}, then one snapshot a line, every
+//       {tape: 1, room, hz, every, started, origin}, then one snapshot a line, every
 //       `every`th tick (30 Hz), or every tick during an episode's slow-motion shot.
+//       `origin` is how the origin stood (ice, open, …). A line's `mid` is where each
+//       body stood and looked on the tick left out before it, so a body has 60 a second.
 //   index.jsonl   one line a finished tape:
 //       {file, room, started, ended, seconds, frames, wave, players: [handle or name]}
 //
@@ -25,7 +27,11 @@ import { HZ } from './world.mjs';
 
 export const EVERY = 2, LONGEST = 45 * 60;
 
-export function createTapes({ directory = null, keepDays = 30, mostBytes = 2e9, now = () => Date.now() } = {}) {
+// Where each body stood and looked on a tick the tape leaves out: [x, y, z, yaw, pitch] a seat, or 0.
+const near = (v) => Math.round(v * 1000) / 1000;
+const poses = (match) => (match?.seats || []).map((s) => (s?.player?.alive ? [s.player.x, s.player.y, s.player.z, s.player.yaw, s.player.pitch].map(near) : 0));
+
+export function createTapes({ directory = null, keepDays = 30, mostBytes = 2e9, now = () => Date.now(), origin = () => null } = {}) {
   const running = new Map(); // room → { file, gzip, out, started, frames, wave, players }
   let made = null, swept = 0;
   const ending = new Set(); // (tapes being finished: close waits for them)
@@ -53,7 +59,7 @@ export function createTapes({ directory = null, keepDays = 30, mostBytes = 2e9, 
     const gzip = createGzip({ level: 6 }), out = createWriteStream(join(directory, file));
     gzip.pipe(out);
     out.on('error', () => {}); gzip.on('error', () => {});
-    gzip.write(JSON.stringify({ tape: 1, room, hz: HZ, every: EVERY, started, ...(show && { episode:show, variableCadence: true }) }) + '\n');
+    gzip.write(JSON.stringify({ tape: 1, room, hz: HZ, every: EVERY, started, origin: origin() || 'open', ...(show && { episode:show, variableCadence: true }) }) + '\n');
     const tape = { show, file, gzip, out, started, ticks: 0, frames: 0, wave: 0, players: new Set() };
     running.set(room, tape);
     return tape;
@@ -99,9 +105,10 @@ export function createTapes({ directory = null, keepDays = 30, mostBytes = 2e9, 
           extra.objects = tape.objects.map(({ id, x, y, z, geometry, item }) => ({ id, x, y, z, geometry, item }));
         }
         if (balls.length) extra.balls = balls;
+        if (tape.mid) { extra.mid = tape.mid; tape.mid = null; }
         const line = Object.keys(extra).length ? snap.slice(0, -1) + ',' + JSON.stringify(extra).slice(1) : snap;
         tape.gzip.write(line + '\n'); tape.frames++;
-      }
+      } else tape.mid = poses(match);
       if (tape.ticks / HZ >= LONGEST) void end(room);
     },
     running: () => [...running.keys()],

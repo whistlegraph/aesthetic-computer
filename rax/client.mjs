@@ -1380,6 +1380,8 @@ if (query.has('film'))
       world: () => ({ room, tick: snapshot?.tick ?? null, members, watchData, players: filmPlayers, cat: catOf(), connected: ws?.readyState === WebSocket.OPEN, ride: filmRide }) });
   }).catch(() => {});
 let filmPlayers = [], filmRide = null;
+// 📼 A page a video is made from (film/game.mjs) shows the game, and none of the machine's readings or key reminders.
+const forTape = !!window.raxForTape;
 const hasCar = () => room === BASEMENT || room === 'lobby' || aloft(room);
 // 📐 This room's half-width (world.mjs): the same number the server moves us by.
 const half = () => halfOf(room, snapshot?.survival?.space);
@@ -4238,6 +4240,8 @@ const agentSurface = createAgentSurface({
     elevator: (to) => send({ type: 'elevator', to }),
     signIn: () => askAccount('account'),
     drone: () => takeDrone(),
+    // 🎥 The view stepped back behind the body by so many metres (the wrist's camera), or 0 for the eyes again.
+    behind: (metres) => { chooseThird(metres > 0); if (third) { boomLength = clamp(metres, BOOM_MIN, BOOM_MAX); keepBoom(); } return third; },
     body: () => (seat < 0 && selfMember?.canTakeBody ? (takeBody(), true) : false),
   },
 });
@@ -12344,9 +12348,10 @@ function step(now, xr) {
     flash: escFlash,
     flashlightOn,
     shotFlashes: now - (shotFlashes.at(-1)?.at ?? -Infinity) < 300 ? shotFlashes : [],
-    legend: sheetOpen && sheetShown && seat >= 0 && legendShown(),
+    legend: sheetOpen && sheetShown && seat >= 0 && legendShown() && !forTape,
+    forTape,
     crib: cribOpen && sheetOpen && sheetShown,
-    corner: !feedCamera && !attract && sheetOpen && sheetShown && !down && !film,
+    corner: !feedCamera && !attract && sheetOpen && sheetShown && !down && !film && !forTape,
     screens: sceneScreens,
     screenPrograms,
     notepatVoices: notepatScreen.voices,

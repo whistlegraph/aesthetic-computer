@@ -28,13 +28,30 @@ also writes `<take>.raxrec`, the take as data for Blender (`rax/export/README.md
 
 ```
 curl -O https://rax.ac/tapes/<file>            # the names are at /tapes
-node rax/film/game.mjs <file> out.mp4 [--from s] [--seconds s] [--size 1280x720]
+node rax/film/game.mjs <file> out.mp4 [--from s] [--seconds s] [--size 1280x720] [--seat n] [--handle name] [--raw]
 ```
 
 A co-op game (Foundry, Silt, Blackout) as an mp4 with its sound, through the eyes of whoever
 held `--seat` (0). The production page draws it: a private rax seats the player and sends the tape's
 snapshots in place of the match's. It runs in real time and needs a GPU. The sound is recorded
 and never played. `--handle` names the player.
+
+The video is cut as it is made (`game-cut.mjs`):
+
+- It starts a second and a half before the player first moves.
+- The page shows the game and none of the machine's readings or key reminders.
+- The body's path is evened out where its inputs reached the room in clumps.
+- The view steps back behind the body as each room is entered, with the room's name, and on a kill of two or more.
+- The last kill plays at half speed.
+- A card at the end says who played, the kills, the deaths and the time.
+
+`--raw` is the take as it was played, with none of that. The last line it prints is what it made,
+as JSON; `lookOff` is how far the view was from the tape's look, in degrees.
+
+A tape keeps how the origin stood (`origin`) and each body on the ticks between its frames (`mid`),
+so a body and its look have sixty a second. A tape from before that is drawn through its thirty.
+
+`node rax/test/film-game-browser.mjs` plays a game in a real page, tapes it and makes the video.
 
 ## Writing a film
 

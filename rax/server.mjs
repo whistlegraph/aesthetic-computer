@@ -885,7 +885,7 @@ export function createRaxServer({
   }
   const handoff = new SchemeHandoff(stateDir);
   // 📼 Whole games, kept from the first wave to the last body down (tapes.mjs).
-  const tapes = createTapes({ directory: stateDir && resolve(stateDir, 'tapes') });
+  const tapes = createTapes({ directory: stateDir && resolve(stateDir, 'tapes'), origin: () => bowlMode() });
   void tapes.ready();
   function startBowlEpisode() {
     const room = rooms.get(STAGE);
@@ -1032,7 +1032,7 @@ export function createRaxServer({
   store.standing = { [GROUND]: [['roz', 7.2, 4.6, 90], ['bop', -7.2, 4.6, 270], ['berz', 4.9, 7.7, 0]]
     .map(([code, x, z, yaw]) => ({ id: `lobby-${code}`, owner: null, code, x, z, yaw, at: 0 })) };
   const ready = loaded.then(async () => {
-    if (store.data.bowlMode == null && defaultBowlMode === FOCUSED_BOWL) store.data.bowlMode = FOCUSED_BOWL;
+    if (store.data.bowlMode == null && bowlFocused(defaultBowlMode)) store.data.bowlMode = defaultBowlMode;
     if (bowlFocused(bowlMode())) clearBowlRound();
     watchHoliday();
     if (!satellite) await loadModules();

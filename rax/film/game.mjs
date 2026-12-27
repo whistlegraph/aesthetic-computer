@@ -1,15 +1,22 @@
 // 📼 A co-op game back from its tape as an mp4, through the eyes of who played it.
 //
-//   node rax/film/game.mjs <tape.jsonl[.gz]> <out.mp4> [--from s] [--seconds s] [--size 1280x720] [--seat n] [--handle name]
+//   node rax/film/game.mjs <tape.jsonl[.gz]> <out.mp4> [--from s] [--seconds s] [--size 1280x720] [--seat n] [--handle name] [--raw]
 //
 // The production page plays the tape: a private rax seats the player by name,
 // and the room's snapshots are the tape's instead of the match's. So the gun,
 // the wave card, the calls and the zombies are drawn and heard as in the game.
 // Runs in real time. The sound goes to the recording and never to a speaker.
+//
+// It is cut as it is made (game-cut.mjs): it starts as the player first moves,
+// shows the game and none of the machine's readings, evens out the body where
+// its inputs came in clumps, steps back behind the body as each room is entered
+// (with the room's name) and on a kill of two or more, slows the last kill, and
+// ends on a card that says how it went. `--raw` is the take as it was played.
+// Its last line out is what it made, as JSON.
 import { once } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { existsSync, createWriteStream } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,22 +26,27 @@ import { gunzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { handleColors } from '../handle-style.mjs';
+import { ownBody, evened, topSpeed, cutOf, titlePNG, cardPNG } from './game-cut.mjs';
 
-const HZ = 60, LEAD = 1, TAIL = .8;
+const HZ = 60, LEAD = 1, TAIL = .8, IN = .3, SLOW = .5, CARD = 4; // (IN: s of the room standing still before the tape runs; SLOW: the last kill's speed; CARD: s the end card is up)
 const [file, out, ...flags] = process.argv.slice(2);
-if (!file || !out) { console.error('game.mjs <tape.jsonl[.gz]> <out.mp4> [--from s] [--seconds s] [--size WxH] [--seat n]'); process.exit(2); }
+if (!file || !out) { console.error('game.mjs <tape.jsonl[.gz]> <out.mp4> [--from s] [--seconds s] [--size WxH] [--seat n] [--handle name] [--raw]'); process.exit(2); }
 const flag = (name, or) => flags.includes('--' + name) ? flags[flags.indexOf('--' + name) + 1] : or;
 const [W, H] = flag('size', '1280x720').split('x').map(Number);
-const seat = Number(flag('seat', 0)), handle = flag('handle', 'jeffrey').replace(/^@/, '');
+const seat = Number(flag('seat', 0)), handle = flag('handle', 'jeffrey').replace(/^@/, ''), plain = !flags.includes('--raw');
 
 const raw = await readFile(file);
 const lines = (raw[0] === 0x1f ? gunzipSync(raw) : raw).toString('utf8').trim().split('\n').map(l => JSON.parse(l));
-const { room } = lines.shift();
+const { room, origin = 'ice' } = lines.shift(); // (a tape from before `origin` was kept is from the empty ice)
 const all = lines.filter(f => f.type === 'snapshot' && f.players?.[seat]);
-const from = all[0].tick + Number(flag('from', 0)) * HZ;
+const whole = plain ? cutOf(all, seat, { handle, room }) : null;
+const from = all[0].tick + (flags.includes('--from') ? Number(flag('from')) * HZ : whole?.start ?? 0);
 const upTo = from + Number(flag('seconds', Infinity)) * HZ;
 const tape = all.filter(f => f.tick >= from && f.tick <= upTo);
 const first = tape[0].tick, last = tape.at(-1).tick;
+// (The cut is of what is shown: a part of a tape has its own first kill, its own end.)
+const cut = plain ? { ...cutOf(tape, seat, { handle, room }), start: 0 } : null;
+const taped = ownBody(tape, seat), own = plain ? evened(taped) : taped;
 
 // The tape has every other tick. Between two of its frames bodies are put
 // halfway; the page does the rest.
@@ -54,7 +66,7 @@ function frameAt(tick, live) { // the tape at `tick`, its clocks moved to the ro
   const later = o => o && { ...o, ...(o.born && { born: o.born + shift }) };
   const mixed = (list, other) => list.map(o => k ? between(o, other?.find(n => n.id === o.id), k) : o);
   return { ...a, tick: live, epoch: Date.now(),
-    players: a.players.map((p, i) => k ? between(p, b.players[i], k) : p),
+    players: a.players.map((p, i) => { const v = k ? between(p, b.players[i], k) : p, o = i === seat && own[Math.round(tick - first)]; return o ? { ...v, x: o.x, y: o.y, z: o.z, yaw: o.yaw, pitch: o.pitch } : v; }),
     rockets: mixed(a.rockets, b?.rockets).map(later),
     items: a.items.map(i => i.shotAt ? { ...i, shotAt: i.shotAt + shift } : i),
     events: a.events.map(e => ({ ...e, id: e.id + 1e6, tick: e.tick + shift, ...(e.rocket && { rocket: later(e.rocket) }) })),
@@ -63,7 +75,7 @@ function frameAt(tick, live) { // the tape at `tick`, its clocks moved to the ro
 }
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-game-')), webm = join(dir, 'take.webm');
-const app = createRaxServer({ stateDir: dir, listHandles: async () => [handle],
+const app = createRaxServer({ stateDir: dir, defaultBowlMode: origin, listHandles: async () => [handle],
   verifyIdentity: async token => ({ handle: token, sub: `game-${token}` }), resolveHandleColors: handleColors });
 await app.ready;
 app.server.listen(0, '127.0.0.1');
@@ -79,12 +91,14 @@ await once(sink, 'listening');
 const browser = await chromium.launch({ ...(existsSync('/Applications/Google Chrome.app') && { channel: 'chrome' }), headless: true,
   args: ['--enable-unsafe-webgpu', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
 let failed = null;
-try {
-  const page = await (await browser.newContext({ viewport: { width: W, height: H }, bypassCSP: true })).newPage();
+// (A page that reconnects mid-take is given an empty room and the take is lost: it is taken again, three times at most.)
+for (let go = 1; ; go++) { const context = await browser.newContext({ viewport: { width: W, height: H }, bypassCSP: true }); try {
+  const page = await context.newPage();
   const errors = new Set();
   page.on('pageerror', e => errors.add(e.message));
-  await page.addInitScript(({ handle, look }) => {
+  await page.addInitScript(({ handle, look, shots, plain }) => {
     window.acTOKEN = handle;
+    window.raxForTape = plain;
     // 🔇 Whatever would reach a speaker goes to the recorder.
     const connect = AudioNode.prototype.connect;
     AudioNode.prototype.connect = function (to, ...rest) {
@@ -105,15 +119,31 @@ try {
         });
       }
     };
+    // ⏱️ The room's tick now, kept by this page's own clock and drawn gently to what it last heard: a snapshot that comes late does not hold the look still.
+    let clock = null, was = 0, at = 0, back = 0;
+    // 〰️ The look between two of the tape's: a curve through them that never swings past either (`look` is [tick, yaw, pitch]).
+    const eased = (i, k, t) => {
+      const p = n => look[Math.max(0, Math.min(look.length - 1, n))], [a, b] = [p(i), p(i + 1)], span = b[0] - a[0] || 1, u = (t - a[0]) / span;
+      const slope = (m, n) => (p(n)[k] - p(m)[k]) / (p(n)[0] - p(m)[0] || 1), lean = (d, e) => d * e <= 0 ? 0 : 2 * d * e / (d + e);
+      const d = slope(i, i + 1), m0 = lean(slope(i - 1, i), d) * span, m1 = lean(d, slope(i + 1, i + 2)) * span;
+      return (2 * u ** 3 - 3 * u ** 2 + 1) * a[k] + (u ** 3 - 2 * u ** 2 + u) * m0 + (3 * u ** 2 - 2 * u ** 3) * b[k] + (u ** 3 - u ** 2) * m1;
+    };
     const aim = () => {
       requestAnimationFrame(aim);
       if (!window.rax || !heard.tick || window.raxTapeShift === undefined) return;
-      const i = Math.max(0, Math.min(look.length - 1.001, (heard.tick + Math.min(2, (performance.now() - heard.at) * .06) - window.raxTapeShift) / 2));
-      const a = look[Math.floor(i)], b = look[Math.floor(i) + 1], k = i % 1;
-      window.rax.look({ yaw: a[0] + ((b[0] - a[0] + 540) % 360 - 180) * k, pitch: a[1] + (b[1] - a[1]) * k });
+      const now = performance.now(), said = heard.tick + Math.min(6, (now - heard.at) * .06);
+      clock = clock === null || Math.abs(said - clock) > 8 ? said : clock + (now - was) * .06 + (said - clock - (now - was) * .06) * .08;
+      was = now;
+      const t = Math.max(0, Math.min(look.at(-1)[0], clock - window.raxTapeShift));
+      while (at < look.length - 2 && look[at + 1][0] <= t) at++;
+      while (at > 0 && look[at][0] > t) at--;
+      window.rax.look({ yaw: plain ? eased(at, 1, t) : look[at][1] + (look[at + 1][1] - look[at][1]) * (t - look[at][0]) / (look[at + 1][0] - look[at][0] || 1), pitch: eased(at, 2, t) });
+      // 🎥 Behind the body for a shot, and through its eyes again after.
+      const want = shots.find(s => t >= s[0] && t < s[1])?.[2] || 0;
+      if (want !== back) { back = want; window.raxBehind = window.rax.camera(want); }
     };
     requestAnimationFrame(aim);
-  }, { handle, look: tape.map(f => [f.players[seat].yaw, f.players[seat].pitch]) });
+  }, { handle, plain, shots: cut?.shots || [], look: taped.map((p, t) => p.real && [t, p.yaw, p.pitch]).filter(Boolean) });
   await page.goto(`http://127.0.0.1:${app.server.address().port}/?room=${room}`);
   const state = () => page.evaluate(() => window.rax?.state());
   let s; for (const end = Date.now() + 30000; Date.now() < end; await delay(100)) { s = await state(); if (s?.connected && s.you.seated && s.you.x !== null) break; }
@@ -134,7 +164,7 @@ try {
   await delay(3000); // (the first picture settles)
   start = match.tick + Math.round((LEAD + .3) * HZ);
   await page.evaluate(({ shift, size, sink }) => {
-    window.raxTapeShift = shift;
+    window.raxTapeShift = shift; // (the room's tick at which the tape's first frame is sent)
     const canvas = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0];
     const stream = canvas.captureStream(60);
     for (const tap of window.raxTaps || []) for (const t of tap.stream.getAudioTracks()) stream.addTrack(t);
@@ -147,21 +177,64 @@ try {
     let n = 0; const count = () => { n++; requestAnimationFrame(count); }; count();
     window.raxDrew = () => n;
     return console.log(type, canvas.width, canvas.height, stream.getTracks().length);
-  }, { shift: start - first, sink: `http://127.0.0.1:${sink.address().port}/` });
-  console.log('recording', { seconds: (last - first) / HZ, canvas: await page.evaluate(() => [...document.querySelectorAll('canvas')].map(c => [c.width, c.height])), taps: await page.evaluate(() => window.raxTaps?.size ?? 0) });
-  const began = Date.now();
+  }, { shift: start, sink: `http://127.0.0.1:${sink.address().port}/` });
+  const rolled = match.tick; // (the take's second 0, near enough)
+  console.error('recording', { seconds: (last - first) / HZ, canvas: await page.evaluate(() => [...document.querySelectorAll('canvas')].map(c => [c.width, c.height])), taps: await page.evaluate(() => window.raxTaps?.size ?? 0) });
+  const began = Date.now(), off = [];
   while (match.tick < start + last - first + TAIL * HZ) {
     if (app.rooms.get(room)?.match !== match) throw Error('the page lost its room');
-    await delay(50);
+    // 🎯 Is the view where the tape has it? Its yaw beside the tape's at this tick, a few times a second.
+    const t = match.tick - start;
+    if (t > 0 && t < own.length) {
+      const seen = await page.evaluate(() => window.rax.state().you.yaw);
+      let least = 360; // (the nearest the tape's look comes to it over the ticks the asking took)
+      for (let k = t - 4; k <= match.tick - start + 1; k++) if (own[k]) least = Math.min(least, Math.abs((seen - own[k].yaw + 540) % 360 - 180));
+      off.push(least);
+    }
+    await delay(250);
   }
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   const seconds = (Date.now() - began) / 1000, drew = await page.evaluate(() => window.raxDrew());
   await page.evaluate(() => window.raxCut());
   await Promise.race([taken, delay(60000).then(() => { throw Error('the recording never came back'); })]);
-  console.log({ seconds, fps: +(drew / seconds).toFixed(1), errors: [...errors].slice(0, 5) });
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', webm, '-vf', `fps=60,scale=${W}:${H}:force_original_aspect_ratio=increase:flags=neighbor,crop=${W}:${H},fade=in:0:d=0.4,format=yuv420p`,
-    '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out], { stdio: 'inherit' });
-} catch (e) { failed = e; }
+  const behind = await page.evaluate(() => window.raxBehind ?? null);
+  // ✂️ The take, cut. Its second `lead` is the tape's first frame; `tapeAt` is a tick's second in what is kept.
+  const sound = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', webm]).toString().trim() !== '';
+  const lead = (start - rolled) / HZ, tapeAt = tick => tick / HZ + IN, long = (last - first) / HZ + IN + TAIL;
+  const inputs = ['-i', webm], graph = [], say = n => n.toFixed(3);
+  graph.push(`[0:v]trim=start=${say(Math.max(0, lead - IN))},setpts=PTS-STARTPTS,fps=60,scale=${W}:${H}:force_original_aspect_ratio=increase:flags=neighbor,crop=${W}:${H},fade=in:0:d=0.4[v0]`);
+  if (sound) graph.push(`[0:a]atrim=start=${say(Math.max(0, lead - IN))},asetpts=PTS-STARTPTS,aresample=48000[a0]`);
+  let v = 'v0', a = 'a0', total = long;
+  const lay = async (png, at, up, name) => { // words over the picture from `at` for `up` seconds, fading in and out
+    const file = join(dir, name + '.png');
+    await writeFile(file, png);
+    inputs.push('-loop', '1', '-framerate', '60', '-t', say(up), '-i', file);
+    const n = inputs.filter(f => f === '-i').length - 1;
+    graph.push(`[${n}:v]format=rgba,fade=in:st=0:d=0.3:alpha=1,fade=out:st=${say(up - .4)}:d=0.4:alpha=1,setpts=PTS+${say(at)}/TB[w${n}]`, `[${v}][w${n}]overlay=eof_action=pass:enable='gte(t,${say(at)})'[o${n}]`);
+    v = 'o' + n;
+  };
+  if (cut) {
+    for (const [i, t] of cut.titles.entries()) if (tapeAt(t.at) + 2.6 < long) await lay(titlePNG(W, H, t), tapeAt(t.at), 2.6, 'title' + i);
+    if (cut.slow) { // 🐢 the last kill at half speed, and its sound an octave down
+      const [from, to] = cut.slow.map(tapeAt);
+      graph.push(`[${v}]split=3[s1][s2][s3]`, `[s1]trim=end=${say(from)},setpts=PTS-STARTPTS[t1]`, `[s2]trim=${say(from)}:${say(to)},setpts=(PTS-STARTPTS)/${SLOW}[t2]`, `[s3]trim=start=${say(to)},setpts=PTS-STARTPTS[t3]`, '[t1][t2][t3]concat=n=3:v=1:a=0,fps=60[vs]');
+      if (sound) graph.push(`[${a}]asplit=3[b1][b2][b3]`, `[b1]atrim=end=${say(from)},asetpts=PTS-STARTPTS[c1]`, `[b2]atrim=${say(from)}:${say(to)},asetpts=PTS-STARTPTS,asetrate=${48000 * SLOW},aresample=48000[c2]`, `[b3]atrim=start=${say(to)},asetpts=PTS-STARTPTS[c3]`, '[c1][c2][c3]concat=n=3:v=0:a=1[as]');
+      v = 'vs'; a = 'as'; total += (to - from) * (1 / SLOW - 1);
+    }
+    graph.push(`[${v}]tpad=stop_mode=clone:stop_duration=${CARD}[vp]`); v = 'vp';
+    await lay(cardPNG(W, H, cut.card), total - .3, CARD + .3, 'card');
+    if (sound) { graph.push(`[${a}]apad=pad_dur=${CARD},afade=t=out:st=${say(total - .3)}:d=1.5[ap]`); a = 'ap'; }
+    total += CARD;
+  }
+  graph.push(`[${v}]format=yuv420p[out]`);
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...inputs, '-filter_complex', graph.join(';'), '-map', '[out]', ...(sound ? ['-map', `[${a}]`, '-c:a', 'aac', '-b:a', '192k'] : []),
+    '-t', say(total), '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-movflags', '+faststart', out], { stdio: ['ignore', 'inherit', 'inherit'] });
+  console.log(JSON.stringify({ out, seconds: +total.toFixed(2), played: +seconds.toFixed(1), fps: +(drew / seconds).toFixed(1), sound, errors: [...errors].slice(0, 5), origin,
+    lookOff: off.length ? { median: +off.sort((a, b) => a - b)[off.length >> 1].toFixed(1), worst: +off.at(-1).toFixed(1), n: off.length } : null, // ° between the view and the tape's look
+    ...(cut && { from: +((first - all[0].tick) / HZ).toFixed(1), rooms: cut.titles.map(t => t.title), behind: { shots: cut.shots.length, taken: behind?.ok ?? null }, slow: cut.slow?.map(t => +tapeAt(t).toFixed(2)) ?? null,
+      card: cut.card, kills: cut.kills, won: cut.won, topSpeed: { taped: +topSpeed(taped).toFixed(1), shown: +topSpeed(own).toFixed(1) } }) }));
+  break;
+} catch (e) { if (go < 3 && /lost its room/.test(e.message)) { console.error('the page lost its room: taking it again'); cursor = 0; await context.close(); continue; } failed = e; break; } }
 await browser.close();
 sink.close();
 await app.close();

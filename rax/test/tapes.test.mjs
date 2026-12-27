@@ -86,3 +86,20 @@ test('a co-op zombies game is taped by its own wave clock, until its room closes
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+// 🧍 Between two of its frames a tape keeps where each body stood and looked, and it says how the origin stood.
+test('a tape keeps each body on the tick between its frames, and the origin\'s mode', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'rax-tapes-'));
+  try {
+    const tapes = createTapes({ directory: dir, origin: () => 'ice' });
+    await tapes.ready();
+    const body = { alive: true, x: 0, y: 1.7, z: 0, yaw: 0, pitch: 0 }, match = { waves: true, wave: 1, tick: 0, seats: [{ player: body }, null, { player: { alive: false } }] };
+    for (let k = 0; k < 9; k++) { match.tick++; body.x = match.tick / 3; body.yaw = match.tick * 2; tapes.frame('room', match, JSON.stringify({ tick: match.tick })); }
+    await tapes.close();
+    const file = (await readdir(dir)).find((f) => f.endsWith('.jsonl.gz'));
+    const [head, ...lines] = gunzipSync(await readFile(join(dir, file))).toString().trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(head.origin, 'ice');
+    assert.deepEqual(lines.map((l) => l.tick), [2, 4, 6, 8]);
+    assert.deepEqual(lines[1].mid, [[1, 1.7, 0, 6, 0], 0, 0], 'tick 3, to a millimetre');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

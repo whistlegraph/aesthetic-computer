@@ -4767,6 +4767,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     braincells = null,
     spending = false,
     served = null,
+    forTape = false, // 📼 a video is being made of this page (film/game.mjs): none of the machine's readings, no key reminders
     roomName = null, worldPosition = null,
     outputVolume = null,
     consoleMode = false,
@@ -10356,6 +10357,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       available = Math.floor(statusWidth / 2) - tvHud.safeX - Math.ceil(inset / pixelScale);
     }
     clockFace = (() => {
+      if (forTape) return { line: [], wide: 0 };
       const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
       // (This machine's own readings first; then the connection, where the room is kept and the time, which read together: 2026-11-30, @jeffrey.)
@@ -10763,7 +10765,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       meshPlate('handle', presenceModel);
       labelOverlay(presenceModel, width, height);
-      if (meter && !face && !bare && !scheme && !clockBox && !seats && !ff1Player) {
+      if (meter && !face && !bare && !scheme && !clockBox && !seats && !ff1Player && !forTape) {
         hudOverlay('ping', model(({ rect: raw, text, small }) => {
           const rect = flip(raw);
           // Without a portrait, align the text under the QR and colour it by health.
@@ -10818,7 +10820,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         d(8, 9, 8, 8, 0xd0d4e0); d(9, 8, 6, 1, 0xd0d4e0); d(9, 17, 6, 1, 0xd0d4e0); // the body
         d(10, 11, 4, 4, 0x10131c); d(11, 12, 2, 2, Math.floor(now / 600) % 5 ? 0xff6b9d : 0xffffff); // its eye, which winks
         d(8, 6, 1, 2, 0x8b90a0); d(15, 6, 1, 2, 0x8b90a0); d(7, 5, 3, 1, 0x8b90a0); d(14, 5, 3, 1, 0x8b90a0); // the feet
-        const ping = ff1Player ? '' : (connection?.label || '').toLowerCase(), bars = connection?.bars || 0; // (🖥️ an FF1 says it once, along the top)
+        const ping = ff1Player || forTape ? '' : (connection?.label || '').toLowerCase(), bars = connection?.bars || 0; // (🖥️ an FF1 says it once, along the top)
         const pingColor = !ping ? 0x8b90a0 : bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
         const row = 20;
         if (ping) {
@@ -11350,7 +11352,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Leave the lower center to equipment. A touch fires directly on the card.
     cardKeys = null, cardKeysBox = null;
-    if (triggerBox && showCardKeys && !doorOffer && !windowStep) {
+    if (triggerBox && showCardKeys && !doorOffer && !windowStep && !forTape) {
       cardKeys = hintSpans(revolverHint || (input === 'pad' ? '[RT] fire / [X] drop' : 'click or {f} fire / {x} drop'), THEME.dim);
       const w = Math.ceil(smallSpanWidth(cardKeys, hud.unit)), h = 12 * hud.unit;
       // 🪟 (In a split the card's keys stand over the card they are for, in the middle, and not in the bottom right corner: there they pushed that view's own control rows a line higher than its neighbours'.)
@@ -13999,7 +14001,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rows.forEach((row, r) => [...row].forEach((ch, c) => ch === '#' && px(left + c, top - 1 - r, 1, 1, typeof color === 'function' ? color(r, c) : color)));
         };
         // The connection: four rising bars, its ping, and which server answers (its city, or its host).
-        const ping = seats || clockBox || ff1Player ? '' : (connection?.label || '').toLowerCase(); // (with the time in the top right corner the connection is there too, on its line: clockFace)
+        const ping = seats || clockBox || ff1Player || forTape ? '' : (connection?.label || '').toLowerCase(); // (with the time in the top right corner the connection is there too, on its line: clockFace)
         if (ping) {
           const bars = connection?.bars || 0;
           const good = 0x3fb950, fair = 0xffe066, poor = 0xff6b6b;

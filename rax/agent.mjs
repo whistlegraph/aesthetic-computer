@@ -258,7 +258,7 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
   }
 
   const api = {
-    help: 'rax.state() → where you are and what is near. rax.describe() → the same in words. rax.walkTo(name | id | side | {x,z}) → Promise once there. rax.look({ yaw, pitch } | name) turns. rax.move({ fwd, right, seconds }) holds the stick. rax.use(), rax.drop(), rax.jump(). rax.say(text). rax.elevator(floor | handle). rax.spectate() and rax.takeBody(). rax.stop(). rax.perf({ ms }) → frame pace, what each part of a frame cost, and with ms the costliest functions. Distances are metres; yaw is degrees, 0 = north (+z), 90 = east (+x).',
+    help: 'rax.state() → where you are and what is near. rax.describe() → the same in words. rax.camera(metres) steps the view back behind you, 0 for your eyes. rax.walkTo(name | id | side | {x,z}) → Promise once there. rax.look({ yaw, pitch } | name) turns. rax.move({ fwd, right, seconds }) holds the stick. rax.use(), rax.drop(), rax.jump(). rax.say(text). rax.elevator(floor | handle). rax.spectate() and rax.takeBody(). rax.stop(). rax.perf({ ms }) → frame pace, what each part of a frame cost, and with ms the costliest functions. Distances are metres; yaw is degrees, 0 = north (+z), 90 = east (+x).',
     state,
     describe: () => describe(),
     walkTo,
@@ -319,6 +319,8 @@ export function createAgentSurface({ canvas, read, act, sampleState }) {
     // 🚁 Step back to look on as a drone, and take the body again (signed in).
     spectate: () => (act.drone() ? { ok: true } : { ok: false, error: 'only a signed-in body can step back to a drone' }),
     takeBody: () => (act.body() ? { ok: true } : { ok: false, error: 'there is no body to take' }),
+    // 🎥 Look on from behind your own body, so many metres back (1.5 to 14), or through its eyes again with 0. Needs the wrist's camera.
+    camera(behind = 0) { const on = act.behind(Number(behind) || 0); return behind > 0 && !on ? { ok: false, error: 'no camera to step back to here' } : { ok: true, behind: on }; },
     // 🫨 Feel one of the room's kicks now (rumble.mjs): 'shot', 'auto', 'hit', 'left', 'right', 'death', 'frag', 'headshot'.
     rumble(kind = 'hit') {
       const done = kind === 'auto' ? kick.shot(true) : kind === 'left' ? kick.hit(-1) : kind === 'right' ? kick.hit(1) : kick[kind]?.();
