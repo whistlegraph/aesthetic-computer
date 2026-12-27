@@ -158,7 +158,7 @@ export const ASK_ICON_W = 10;
 export function askRows(board, available, measure) {
   if (!board?.asks?.length || available <= 0) return [];
   const { asks, waiting = 0 } = board;
-  const ink = { working: 0xffa9d8, reviewing: 0xffdb82, testing: 0xffa9d8, deploying: 0xffa9d8, ready: 0x69edac, live: 0x69edac, done: 0x69edac, failed: 0xff6868, stopped: 0xff997a };
+  const ink = { working: 0xffa9d8, reviewing: 0xffdb82, testing: 0xffa9d8, deploying: 0xffa9d8, ready: 0x69edac, live: 0x69edac, done: 0x69edac, failed: 0xff6868, stopped: 0xff997a, cancelled: 0xff997a };
   const active = board.active ?? asks.filter(t => ['working', 'retrying', 'reviewing', 'testing', 'deploying'].includes(t.status)).length;
   const count = active === 5 && board.active == null ? '5+' : String(active);
   const compact = available < 200;
