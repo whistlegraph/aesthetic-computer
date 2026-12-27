@@ -6,7 +6,7 @@
 // to the Forge open, 3 is the Forge, shut, and so on to 9, the Press. 10 opens
 // the Press to the yard, and 11 is the yard again, won. Only the halls in play
 // have a floor, so nobody can be left in one, nor get ahead.
-const LO = -15.5, HI = 29.5, NEAR = 16, FAR = 29.5; // inside faces, before the turn
+const LO = -15.5, HI = 29.5, NEAR = 16; // inside faces, before the turn
 export const HALLS = Object.freeze(['Forge','Depot','Mill','Press']);
 export const LOOP_SPACES = 11;
 const compass = ['north','east','south','west'];
@@ -15,35 +15,34 @@ const compass = ['north','east','south','west'];
 // yard. k quarter turns clockwise put it on its own side.
 export const turn = (k,a,b) => k===0 ? {x:a,z:b} : k===1 ? {x:b,z:-a} : k===2 ? {x:-a,z:-b} : {x:-b,z:a};
 
-const layouts = [
-  // Three furnaces down the middle, under a gallery with a stair at each end.
-  ({block,stairs}) => {
-    for (const a of [2,10,18]) block('kiln',a-1.2,a+1.2,21.5,24.5,0,5.9);
-    stairs(-5,2,27,FAR); block('deck',2,20,27,FAR,3.25,3.6); stairs(27,20,27,FAR);
-    for (const a of [6,14]) block('crate',a-1,a+1,16.6,18.6,0,1.25);
-  },
-  // Containers from alternate walls. The way through winds between them.
-  ({block}) => {
-    [-4,2,8,14,20].forEach((a,i)=>{
-      const inner = i%2===1;
-      block('baffle',a-1.4,a+1.4,inner ? NEAR : 24,inner ? 21.5 : FAR,0,i%2 ? 2.5 : 5);
-      if (i<4) block('crate',a+2.2,a+3.6,inner ? 27 : 17.4,inner ? 28.4 : 18.8,0,1.25);
-    });
-  },
-  // Up the stair, over the millrace deck and down, or round between the posts.
-  ({block,stairs}) => {
-    stairs(-5,2,20.6,24.9); block('deck',2,14,20.6,24.9,3.25,3.6); stairs(21,14,20.6,24.9);
-    for (const a of [3,8,13]) for (const b of [18.4,27.1]) block('pier',a-.7,a+.7,b-.7,b+.7,0,5);
-    for (const a of [4.6,11.4]) block('pier',a-.5,a+.5,22.25,23.25,0,3.25);
-  },
-  // Two gates of steel, then an open floor round the press itself.
-  ({block}) => {
-    block('baffle',-4.5,-3.5,NEAR,24.2,0,5);
-    block('baffle',1.5,2.5,21.3,FAR,0,5);
-    block('pier',16.4,19.6,21.2,24.4,0,7);
-    for (const [a,b] of [[12,18.5],[12,27],[24,18.5],[24,27]]) block('crate',a-1,a+1,b-1,b+1,0,1.25);
-  },
+// Each hall is one idea and its own hour of the day. `far` is how deep it goes,
+// `stand` the four rows its sixteen places stand in.
+const clear = {rain:0,snow:0,cloud:.04,wind:1.2,gust:2,from:155};
+const plans = [
+  // Forge. A low tunnel that winds between furnaces, from one wall and the other.
+  {far:26.5, stand:[17.6,20.1,22.6,25.1], sun:.92, weather:clear, layout(block) {
+    block('ceiling',LO,HI,NEAR,26.5,4.6,5);
+    for (const a of [-1,13]) block('kiln',a-1.2,a+1.2,21,26.5,0,4.6);
+    for (const a of [6,18.4]) block('kiln',a-1.2,a+1.2,NEAR,21.5,0,4.6);
+  }},
+  // Depot. A wide yard in the sun, with a few great containers to go round.
+  {far:39.5, stand:[19,25,30,36], sun:.5, weather:clear, layout(block) {
+    const box = (tone,a,A,b,B,y=0) => block('container',a,A,b,B,y,y+2.8,{tone});
+    box(0,-4,2.5,31,34); box(1,1,4,19,25.5);
+    box(2,9,15.5,26,29); box(3,10.5,17,26,29,2.8);
+    box(1,10,16.5,35,38); box(0,22,25,28,34.5);
+  }},
+  // Mill. A stepped hill fills the room. Go over the top, or round its foot.
+  {far:37.5, stand:[17.6,24,30,35.9], sun:.33, weather:{...clear,cloud:.3}, layout(block) {
+    for (let i=0;i<12;i++) block('bank',-6+i/2,20-i/2,18.5+i/2,35-i/2,0,(i+1)*.3,{tone:i%2});
+    block('pier',6.25,7.75,26,27.5,3.6,9.4);
+  }},
+  // Press. One block to the full height, so the room is a ring.
+  {far:37.5, stand:[19,25,30,35], sun:.745, weather:{...clear,cloud:.2}, layout(block) {
+    block('press',1,15,22.5,31.5,0,9.4);
+  }},
 ];
+export const hallFar = k => plans[k].far;
 
 export function zombieLoop(base, room, space) {
   const height = base.boxes.find(b=>b.field==='wall').yMax;
@@ -54,42 +53,33 @@ export function zombieLoop(base, room, space) {
   const boxes = [], gates = [];
   const add = (k,field,a,A,b,B,y,Y,more) => {
     const p=turn(k,a,b), q=turn(k,A,B);
-    boxes.push(Object.freeze({type:'box',field,xMin:Math.min(p.x,q.x),xMax:Math.max(p.x,q.x),
+    boxes.push(Object.freeze({type:'box',field,...(k>=0 && {hall:k}),xMin:Math.min(p.x,q.x),xMax:Math.max(p.x,q.x),
       zMin:Math.min(p.z,q.z),zMax:Math.max(p.z,q.z),yMin:y,yMax:Y,...more}));
   };
   const slab = k => k===here && {slab:true,fieldKey:room,space};
   // A wall along a, with a doorway four metres wide and three and a half tall.
-  const wall = (k,a,A,b,B,door) => {
-    if (door==null) return add(k,'wall',a,A,b,B,0,height);
-    add(k,'wall',a,door-2,b,B,0,height);
-    add(k,'wall',door-2,door+2,b,B,3.5,height);
-    add(k,'wall',door+2,A,b,B,0,height);
+  const wall = (k,a,A,b,B,door,more) => {
+    if (door==null) return add(k,'wall',a,A,b,B,0,height,more);
+    add(k,'wall',a,door-2,b,B,0,height,more);
+    add(k,'wall',door-2,door+2,b,B,3.5,height,more);
+    add(k,'wall',door+2,A,b,B,0,height,more);
   };
   for (const k of halls) {
     if (k<0) {
-      add(0,'floor',-16,16,-16,16,-.6,0,slab(k));
+      add(0,'floor',-16,16,-16,16,-.6,0,{...slab(k),hall:null});
       // The hall beyond an open door brings the wall it shares.
-      for (let i=0;i<4;i++) if (!halls.includes(i)) wall(i,i%2 ? LO : -16,i%2 ? -LO : 16,-LO,16);
+      for (let i=0;i<4;i++) if (!halls.includes(i)) wall(i,i%2 || (i===0 && halls.includes(3)) ? LO : -16,i%2 || (i===2 && halls.includes(3)) ? -LO : 16,-LO,16,null,{hall:null});
       boxes.push(...base.boxes.filter(b=>!b.slab && b.field!=='wall'));
       continue;
     }
-    add(k,'floor',-16,30,16,30,-.6,0,slab(k));
-    wall(k,-16,30,FAR,30);
-    add(k,'wall',HI,30,NEAR,FAR,0,height);
-    if (k===0 || !halls.includes(k-1)) add(k,'wall',-16,LO,NEAR,FAR,0,height);
-    wall(k,-16,30,-LO,NEAR,k===0 && yard ? -6.5 : k===3 && yard ? 6.5 : k<3 && halls.includes(k+1) ? 23 : null);
-    layouts[k]({
-      block:(field,a,A,b,B,y,Y)=>add(k,field,a,A,b,B,y,Y),
-      // Twelve treads of 30 cm, climbing from one end of the run to the other.
-      stairs(from,to,b,B) {
-        const at=i=>from+(to-from)*i/12, s=Math.sign(to-from);
-        for (let i=0;i<12;i++) {
-          const p=turn(k,at(i),b), q=turn(k,at(i)+.09*s,B);
-          add(k,'step',Math.min(at(i),at(i+1)),Math.max(at(i),at(i+1)),b,B,0,(i+1)*.3,
-            {lip:[Math.min(p.x,q.x),Math.max(p.x,q.x),Math.min(p.z,q.z),Math.max(p.z,q.z)]});
-        }
-      },
-    });
+    const {far,layout} = plans[k], next = k<3 && halls.includes(k+1);
+    add(k,'floor',-16,30,16,far+.5,-.6,0,slab(k));
+    wall(k,-16,30,far,far+.5);
+    add(k,'wall',HI,30,NEAR,far,0,height);
+    if (k===0 || !halls.includes(k-1)) add(k,'wall',-16,LO,NEAR,far,0,height);
+    // The shared wall reaches as far as the deeper of its two rooms.
+    wall(k,halls.includes(k-1) && k ? LO : -16,next ? Math.max(30,plans[k+1].far+.5) : 30,-LO,NEAR,k===0 && yard ? -6.5 : k===3 && yard ? 6.5 : next ? 23 : null);
+    layout((field,a,A,b,B,y,Y,more)=>add(k,field,a,A,b,B,y,Y,more));
   }
   // A door stands on the near face of its wall, and points the way through.
   function gate(from, more) {
@@ -111,15 +101,17 @@ export function zombieLoop(base, room, space) {
 
   // Come back to life, and find the guns, in the room the team is bound for.
   const starts = next<0 ? base.starts : Object.freeze(Array.from({length:16},(_,i)=>Object.freeze({
-    ...turn(next,-14+2.3*(i>>2),[21,25,18,28][i%4]),floor:0,yaw:90*(next+1),pitch:0})));
+    ...turn(next,-14+2.3*(i>>2),plans[next].stand[i%4]),floor:0,yaw:90*(next+1),pitch:0})));
   // Clear of the sill, so a closing door meets nobody.
   const through = p => {
     if (next<0) return p.x>-14.8 && p.x<16 && Math.abs(p.z)<16;
     const q = turn((4-next)%4,p.x,p.z);
-    return q.x>(next ? -14.8 : -16) && q.x<30 && q.z>(next ? NEAR : 16.7) && q.z<30;
+    return q.x>(next ? -14.8 : -16) && q.x<30 && q.z>(next ? NEAR : 16.7) && q.z<plans[next].far+.5;
   };
   const list = Object.freeze(boxes);
   return Object.freeze({...base,space,loop:true,open,yard,won:stage>5,halls:Object.freeze(halls.filter(k=>k>=0)),
     slab:list.find(b=>b.slab),boxes:list,gates:Object.freeze(gates),starts,through,
-    half:halls.length===1 && yard ? base.half : 30});
+    // The sky is the room's own, from the moment its door shuts.
+    ...(here>=0 && {sun:plans[here].sun,weather:Object.freeze(plans[here].weather)}),
+    half:Math.max(...halls.map(k=>k<0 ? base.half : Math.max(30,plans[k].far+.5)))});
 }

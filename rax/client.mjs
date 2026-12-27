@@ -9567,7 +9567,7 @@ function step(now, xr) {
   }
   const second = Math.floor(worldClock / 1000);
   if (!filmWeather && (second !== weatherSecond || weatherRoom !== room || weatherHoliday !== (focusedBowl() === 'holiday') || weatherIce !== onIce())) {
-    weather = battlefield(room)?.weather ?? (focusedBowl() === 'holiday' ? holidayWeather(localForecast, second) : localForecast && weatherAt(localForecast, second));
+    weather = battlefield(room,snapshot?.survival?.space)?.weather ?? (focusedBowl() === 'holiday' ? holidayWeather(localForecast, second) : localForecast && weatherAt(localForecast, second));
     weatherIce = onIce();
     if (weatherIce) weather = iceWeather(localForecast, second);
     weatherRoom = room;

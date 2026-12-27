@@ -186,20 +186,43 @@ test('each hall has 16 clear places to stand, and foes reach a player at all of 
   assert.equal(shapes.size,4,'every hall has a layout of its own');
 });
 
-test('both stairs of the Forge and the Mill can be climbed',()=>{
-  for (const [space,b,k] of [[3,28.2,0],[7,22,2]]) {
-    const field=battlefield(room,space), way=k ? -1 : 1;
-    for (const [a,face] of [[-6.5,1],[28,-1]]) {
-      const yaw=90*face*way;
-      let p={...spawn(0),x:a*way,z:b*way,y:CFG.eyeHeight,yaw}, top=0;
-      if (k===2 && a===28) p.x=-23.5;
-      for (let i=0;i<150;i++) {
-        p=move(p,{seq:i,yaw,pitch:0,fwd:1,right:0,buttons:0},[],i/HZ,field.boxes,false,null,field.half);
-        top=Math.max(top,p.y);
-      }
-      assert.ok(Math.abs(top-CFG.eyeHeight-3.6)<.02,'climbed to '+top);
+test('the hill in the Mill is walked over from either end, and the Forge has a low roof',()=>{
+  const field=battlefield(room,7);
+  for (const [a,face] of [[-9,1],[24,-1]]) {
+    // (k = 2: along is -x and out is -z. The marker on the top is passed to one side.)
+    let p={...spawn(0),x:-a,z:-25,y:CFG.eyeHeight,yaw:-90*face}, top=0;
+    for (let i=0;i<9*HZ;i++) {
+      p=move(p,{seq:i,yaw:-90*face,pitch:0,fwd:1,right:0,buttons:0},[],i/HZ,field.boxes,false,null,field.half);
+      top=Math.max(top,p.y);
+    }
+    assert.ok(Math.abs(top-CFG.eyeHeight-3.6)<.02,'climbed to '+top);
+    assert.ok(Math.abs(p.y-CFG.eyeHeight)<.02 && (-p.x-7)*face>13,'came down at '+p.x+','+p.y);
+  }
+  const roof=battlefield(room,3).boxes.filter(b=>b.field==='ceiling');
+  assert.ok(roof.length===1 && roof[0].yMin===4.6);
+});
+
+test('no gap opens between two rooms of different depths',()=>{
+  for (let space=2;space<=10;space+=2) {
+    const field=battlefield(room,space), walls=field.boxes.filter(b=>b.field==='wall'), floors=field.boxes.filter(b=>b.field==='floor');
+    const over=(b,x,z)=>x>=b.xMin && x<=b.xMax && z>=b.zMin && z<=b.zMax;
+    // Flood the floor at chest height from the first start: it never reaches an edge.
+    const seen=new Set(), n=2*field.half*4, start=field.starts[0], queue=[[Math.round((start.x+field.half)*4),Math.round((start.z+field.half)*4)]];
+    while (queue.length) {
+      const [i,j]=queue.pop(), key=i*1000+j, x=i/4-field.half, z=j/4-field.half;
+      if (seen.has(key) || walls.some(b=>b.yMin<1 && over(b,x,z))) continue;
+      seen.add(key);
+      assert.ok(i>0 && j>0 && i<n && j<n && floors.some(b=>over(b,x,z)),'space '+space+' is open at '+x+','+z);
+      queue.push([i+1,j],[i-1,j],[i,j+1],[i,j-1]);
     }
   }
+});
+
+test('every hall has a sky and a set of colours of its own',()=>{
+  const fields=[3,5,7,9].map(space=>battlefield(room,space));
+  assert.equal(new Set([court,...fields].map(f=>f.sun)).size,5);
+  assert.equal(battlefield(room,1).weather,court.weather);
+  assert.ok(fields.every(f=>f.weather.rain===0));
 });
 
 test('all eleven spaces draw finite shapes and light',()=>{

@@ -52,7 +52,10 @@ opens one door, marked in green. Once the living team is through, or 20 seconds 
 the first of them, it shuts behind them and the next wave starts: Forge (north), Depot
 (east), Mill (south), Press (west). The last door leads home to the yard. The winners
 leave by the south window when they like, and are sent to the bowl after a minute.
-Guns, respawns and late arrivals follow the team.
+Guns, respawns and late arrivals follow the team. Each hall is one shape in its own
+colours, under its own sky: the Forge a low red tunnel between furnaces, the Depot a wide
+yellow yard of containers in the sun, the Mill a green hill in steps, the Press a pink ring
+round one block.
 
 **Silt opens up.** Wave one is in the market. Each break opens one more room for the rest
 of the run, by two doors: Bazaar (north), Cistern (east), Court (south), Vault (west).

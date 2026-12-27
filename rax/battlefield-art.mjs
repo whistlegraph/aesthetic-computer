@@ -4,7 +4,7 @@ import { model, tint } from './paint.mjs';
 import { keyOf } from './texture-keys.mjs';
 import { FOUNDRY } from './partitions.mjs';
 import { FOUNDRY_MAT, WING_DEPTH } from './battlefields.mjs';
-import { HALLS, turn } from './zombie-loop.mjs';
+import { HALLS, hallFar, turn } from './zombie-loop.mjs';
 import { trampolineHeight } from './trampoline.mjs';
 
 const TAU = Math.PI*2;
@@ -18,6 +18,19 @@ const steel = {
 const stone = {
   wall:0xf0b476, floor:0xc68a55, bank:0xffdc92, bridge:0xffd889, pier:0xb96842,
   step:0xecaf6f, screen:0xd57a4e, parapet:0xf3af69, gate:0xffcf81, tower:0xef9651, stall:0xffc575,
+};
+
+// The halls of the loop, each in two or three colours of its own.
+const halls = [
+  {floor:0x3b2226, wall:0x7d2320, ceiling:0x54191b, kiln:0x9c2f1f},
+  {floor:0xe9cf95, wall:0xf6b733, containers:[0xf0437c,0x12a79d,0x3a6be0,0xfff3dc]},
+  {floor:0x2c7a52, wall:0xdcefdc, bank:[0x3fae6b,0x57c97f], pier:0xf7fff4},
+  {floor:0xf6f0f7, wall:0xf06aa8, press:0x6a1f63},
+];
+const colourOf = ({hall,field,tone}, metal) => {
+  const of = halls[hall];
+  if (!of) return (metal ? steel : stone)[field];
+  return field==='container' ? of.containers[tone] : field==='bank' ? of.bank[tone] : of[field];
 };
 
 // A tile of rolled steel or sun-baked stone. Keep the variations in the
@@ -49,8 +62,8 @@ export const steelTexture = material(true), sandstoneTexture = material(false);
 
 function surface({quad,hull}, b, metal, texture) {
   const {xMin:x, xMax:X, zMin:z, zMax:Z, yMin:y, yMax:Y, field:name} = b;
-  const c = (metal ? steel : stone)[name], wall = name==='wall';
-  const side = tint(c,metal ? .78 : .83), low = tint(side,.66);
+  const c = colourOf(b,metal), wall = name==='wall';
+  const side = tint(c,metal ? .78 : .83), low = tint(side,b.hall==null ? .66 : .86);
   const wear = (u,v,U,V) => ({texture,uv:[[u,v],[U,v],[U,V],[u,V]]});
   const w=metal?3:3.6, h=metal?3:2.2;
   const front = [low, low, c,c], ends = [low,low,side,side];
@@ -69,7 +82,7 @@ function surface({quad,hull}, b, metal, texture) {
     };
     for (let i=0;i<40;i++) quad(edge(i,false),edge(i,true),edge(i+1,true),edge(i+1,false),iron);
   } else floor(x,X,z,Z);
-  quad([x,y,Z],[X,y,Z],[X,y,z],[x,y,z],metal ? rim : 0x884935);
+  quad([x,y,Z],[X,y,Z],[X,y,z],[x,y,z],name==='ceiling' ? c : metal ? rim : 0x884935);
   if (!b.slab) hull((x+X)/2,(y+Y)/2,(z+Z)/2,X-x,Y-y,Z-z);
   if (wall || name==='step') return;
   if (metal && name==='deck') {
@@ -102,9 +115,29 @@ function mouth({quad,tri}, x, y, z, r, side) {
   }
 }
 
+// What stands in a hall is drawn plainly: one mark on each thing.
+function hallArt(mesh, b) {
+  const {quad} = mesh, {xMin:x,xMax:X,zMin:z,zMax:Z,yMin:y,yMax:Y} = b;
+  // The same panel on all four sides, `d` in from the corners.
+  const sides = (d,out,lo,hi,ink) => {
+    for (const a of [z-out,Z+out]) quad([x+d,lo,a],[X-d,lo,a],[X-d,hi,a],[x+d,hi,a],ink);
+    for (const a of [x-out,X+out]) quad([a,lo,z+d],[a,lo,Z-d],[a,hi,Z-d],[a,hi,z+d],ink);
+  };
+  if (b.field==='kiln') {
+    sides(.3,.03,.45,3.8,0x2a0d10);
+    sides(.5,.08,.65,3.6,[yellow,yellow,heat,heat]);
+  } else if (b.field==='container') {
+    const c = colourOf(b,true);
+    for (let k=0;k<3;k++) band(mesh,b,y+.5+k*.8,y+.62+k*.8,tint(c,.72));
+  } else if (b.field==='press') {
+    for (const v of [1.1,4.6,8.1]) band(mesh,b,v,v+.35,0xff8fc4);
+  } else if (b.field==='pier') band(mesh,b,8.2,8.9,0x2c7a52);
+}
+
 function foundryArt(mesh, field) {
   const {box,quad} = mesh;
   for (const b of field.boxes) {
+    if (b.hall!=null) { hallArt(mesh,b); continue; }
     const {xMin:x,xMax:X,zMin:z,zMax:Z,yMin:y,yMax:Y} = b, mid=(x+X)/2;
     if (b.field==='kiln') {
       band(mesh,b,0,.27,rim);
@@ -198,7 +231,10 @@ function foundryArt(mesh, field) {
 // Match each strip to the actual face rather than lighting through the kiln.
 export function foundryLight(field, volumes) {
   const hot = [1,.31,.045], cool = [.16,.8,1];
-  for (const b of field.boxes) if (b.field === 'kiln') {
+  for (const b of field.boxes) if (b.field === 'kiln' && b.hall!=null) {
+    for (const z of [b.zMin-.1,b.zMax+.1]) volumes.line([b.xMin+.6,2,z],[b.xMax-.6,2,z],1.6,hot,.6);
+    for (const x of [b.xMin-.1,b.xMax+.1]) volumes.line([x,2,b.zMin+.6],[x,2,b.zMax-.6],1.6,hot,.6);
+  } else if (b.field === 'kiln') {
     for (const z of [b.zMin-.09,b.zMax+.09]) {
       volumes.line([b.xMin+.4,1.04,z],[b.xMax-.4,1.04,z],.95,hot,.62);
       for (let k=0;k<3;k++) {
@@ -440,23 +476,15 @@ function gateModel({wave,name,side,loop,home,shut,closed},open,metal) {
   return signs.get(key);
 }
 
-// What sets each hall of the loop apart: its own colour along the walls, its
-// name over them, and a landmark at the far end to walk toward.
-const glow = [heat,yellow,ice,0xff4fa3], fittings = [], landmarks = [];
+// Each hall has its name on the far wall over a line of its own colour.
+const glow = [heat,0xfff3dc,0x8dffb8,0xff9fd0], fittings = [];
+const places = [[6,2.9],[8,7.6],[7,7.8],[8,7.6]];
 function hallModel(k) {
   return fittings[k] ??= model(({box,rect,text})=>{
-    const ink=glow[k];
-    for (let i=0;i<10;i++) {
-      const a=-13.4+i*4.6;
-      box(a,4.7,29.39,.29,9.4,.22,iron,rim,blue);
-      if (i<9) box(a+2.3,7.1,29.46,3.5,.54,.06,i%3 ? 0x829eaf : 0xb4f6ff,blue);
-    }
-    for (const b of [29.42,16.08]) {
-      box(7,6.2,b,44.6,.14,.1,ink,rim);
-      box(7,9.2,b,44.6,.2,.16,rim,iron,blue);
-    }
-    rect(3.4,7.7,29.27,9.2,1.3,rim);
-    text(HALLS[k].toUpperCase(),8,8.72,29.25,.13,ink,true);
+    const ink=glow[k], b=hallFar(k), [a,y]=places[k];
+    rect(-15.3,k ? 6.15 : 4.35,b-.06,44.6,.18,ink);
+    rect(a-4.6,y,b-.1,9.2,1.3,rim);
+    text(HALLS[k].toUpperCase(),-a,y+1.02,b-.12,.13,ink,true); // (set flipped, so along is negative)
   });
 }
 // The way out for a team that has come all the way round.
@@ -469,15 +497,10 @@ const outModel = () => wayOut ??= model(({quad})=>{
 export function drawZombieGates(draw,field,volumes) {
   const metal=field.key===FOUNDRY.key;
   for (const k of field.halls || []) {
-    const yaw=k*Math.PI/2, end=turn(k,20.5,22.75);
-    draw(hallModel(k),0,0,0,yaw);
-    draw(landmarks[k] ??= model(mesh=>backWall(mesh,['north','east','south','west'][k],true)),end.x,0,end.z,yaw+Math.PI/2);
-    if (volumes) {
-      const c=glow[k], tone=[(c>>16)/255,(c>>8&255)/255,(c&255)/255];
-      for (const b of [29.3,16.2]) {
-        const p=turn(k,-14.5,b), q=turn(k,28.5,b);
-        volumes.line([p.x,6.2,p.z],[q.x,6.2,q.z],.6,tone,.4);
-      }
+    draw(hallModel(k),0,0,0,k*Math.PI/2);
+    if (volumes && k===0) {
+      const p=turn(k,-14.5,hallFar(k)-.15), q=turn(k,28.5,hallFar(k)-.15);
+      volumes.line([p.x,4.4,p.z],[q.x,4.4,q.z],.5,[1,.31,.045],.4);
     }
   }
   if (field.won) draw(outModel(),0,0,0,0);
@@ -496,14 +519,14 @@ export function drawZombieGates(draw,field,volumes) {
 export function fieldModel(field, far=false) {
   const metal = field.key===FOUNDRY.key;
   return model(mesh => {
-    const texture = keyOf(metal?'fn:rolled:128':'fn:sandstone:128');
+    const texture = keyOf(metal?'fn:rolled:128':'fn:sandstone:128'), sand = keyOf('fn:sandstone:128');
     for (const b of field.boxes) {
       if (far) {
         if (!['wall','floor','tower','kiln','bank','deck'].includes(b.field)) continue;
         const c = (metal ? steel : stone)[b.field];
         mesh.box((b.xMin+b.xMax)/2,(b.yMin+b.yMax)/2,(b.zMin+b.zMax)/2,
           b.xMax-b.xMin,b.yMax-b.yMin,b.zMax-b.zMin,c,tint(c,.72));
-      } else surface(mesh,b,metal,texture);
+      } else surface(mesh,b,metal,b.hall===1 && b.field!=='container' ? sand : texture);
     }
     if (!far) (metal ? foundryArt : siltArt)(mesh,field);
   });
