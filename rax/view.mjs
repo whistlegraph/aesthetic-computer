@@ -718,7 +718,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HORIZON, HZ, PAX_PULL_TICKS, SINK_TICKS, sinkPhase, spawn, skyEntry, KICK, slabOf, eyeHeightOf, wadeWeight, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HORIZON, HZ, PAX_PULL_TICKS, SINK_TICKS, sinkPhase, spawn, skyEntry, KICK, slabOf, eyeHeightOf, wadeWeight, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, iceSlab, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 import { advanceCrossing, bodyForm, chest, dropLines, growth, materialize, returnMotion, waveRadius, stoneSeeds, stoneShards } from './sea-return.mjs';
@@ -3663,7 +3663,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🌑 The bowl's own wall casts too: its banks and walkway are drawn as faces, not boxes, so nothing of them was in the list above and a body's shadow lay alone on stone the rim should have had in shade already. The whole of what the bowl shades inside itself is what its lip hides of the sun, so the caster is a ring of plain boxes standing in the wall just behind the lip, their tops a little under the walkway's so neither lies in the other. (2026-12-19, @jeffrey: "our rax bowl doesnt get global illumination / shadows like the rest of the world".)
   const RIM_SIDES = 32, RIM_TOP = WALK.y - 0.08, RIM_IN = WALK.inner + 0.06, RIM_DEEP = 0.5;
   const rimBox = { x: 0, y: RIM_TOP / 2, z: RIM_IN + RIM_DEEP / 2, w: 2 * (RIM_IN + RIM_DEEP) * Math.tan(Math.PI / RIM_SIDES) + 0.02, h: RIM_TOP, d: RIM_DEEP };
-  let rimCasts = false;
+  let rimCasts = false, ice = false, icePlain = null;
   const SHADOW_BUDGET = 14000; // triangles of shadow volume in a frame, at most
   const SHADOW_SIGHT = 45; // metres from the eye a box still casts
   const SHADOW_MOST = 12000; // triangles in the frame the shadows may come to, once their long faces are halved for the lens
@@ -4493,7 +4493,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (course) {
       metal.seaEye=[eye.x,eye.y,eye.z];
       lens.water=immersion(waterSurface(course,eye.x,eye.z,eye.y),eye.y);
-      if (course.surge || eye.y>3.5 || eye.y<0 || Math.hypot(eye.x,eye.z)>13) {
+      if (ice || course.surge || eye.y>3.5 || eye.y<0 || Math.hypot(eye.x,eye.z)>13) {
         if (!filmSea) {
           filmSea=oceanGrid(false,3);
           setSkin(filmSea.vertices,filmSea.skin);
@@ -4888,7 +4888,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const drawSetup1 = () => {
     revealing = reveal;
     ship = roomKey===STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !realPlace && !basement && !park?.neighbours && !(tower?.here?.number>0);
-    barOpen = ship && stageScheme==='practice' && !bowlScheme;
+    ice = ship && focusedBowl === 'ice'; // 🧊 (world.mjs ICE_BOWL: no bowl is drawn, and the sea is the ground)
+    barOpen = ship && !ice && stageScheme==='practice' && !bowlScheme;
     atBar = barOpen && seat>=0 && me?.alive && (me.highBar || (!holding && canReachBar(me)));
     course = ship ? voyage(windSeconds,focusedBowl) : null;
     skyPose = course && skyFrame(course);
@@ -5477,7 +5478,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         if (bowlChase || inSecond) {
           // Ease inside the handrail before it passes between the lens and board.
-          const radius = Math.hypot(eye.x, eye.z), inside = WALK.railAt - .2;
+          const radius = ice ? 0 : Math.hypot(eye.x, eye.z), inside = WALK.railAt - .2;
           if (bank && radius > inside) {
             const t = Math.min(1, Math.max(0, (WALK.y + WALK.rail + 2 - eye.y) / 1.6));
             const scale = 1 - bank * t * t * (3 - 2 * t) * (1 - inside / radius);
@@ -5517,7 +5518,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       let meet = 20;
       // 🌫️ (What the body's sightline meets, and how far off: the lens is in focus there, coming to it over a moment as an eye does.)
       let sight = surfaceHit(origin, dir, 160, objects, worldTime, half, null,
-        scheme ? null : yard?.slab ?? slabOf(half), [], trampFloor(course))?.t ?? 160;
+        scheme ? null : yard?.slab ?? (ice ? iceSlab : slabOf(half)), [], trampFloor(course))?.t ?? 160;
       for (const [, hx, hy, hz, , kind, stage] of heads) {
         const t = (hx - origin.x) * dir.x + (hy - origin.y) * dir.y + (hz - origin.z) * dir.z;
         if (t <= 0.5 || t >= sight) continue;
@@ -5573,7 +5574,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         aim={x:me.x+.16*nx,y:me.y-.61,z:me.z+.16*nz};
         shotTarget=null;
       }
-      if (poleShot) { ({eye,aim}=poleCamera(me,focusedBowl === 'holiday')); shotTarget=null; }
+      if (poleShot) { ({eye,aim}=poleCamera(me,ice || focusedBowl === 'holiday')); shotTarget=null; }
       if (barShot) { ({eye,aim}=barShot); shotTarget=null; }
       if (third && !xr && me.landingDeath && !me.alive) {
         const torso = gore.cameraTargets().find(t => t.seat === seat && t.tick === me.landingDeath.tick);
@@ -5811,7 +5812,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const shotFov = focalLength > 0 ? (2 * Math.atan(12 / focalLength) * 180) / Math.PI : undefined;
     // Fade out the offshore horizon correction on approach to either deck.
     const deckHeld = camera?.face ? (seat >= 0 ? 0 : 1 - (camera.flat || 0)) : 1;
-    const offshore = ship && !xr && (orbit>0 || (camera && !camera.liveFollow && freeLook))
+    const offshore = ship && !ice && !xr && (orbit>0 || (camera && !camera.liveFollow && freeLook))
       ? clamp(Math.min(Math.hypot(eye.x,eye.z)-WALK.outer,
           trampBowl ? Math.hypot(eye.x-TRAMP_BOWL.x,eye.z-TRAMP_BOWL.z)-TRAMP_BOWL.outer : Infinity)/12,0,1) * deckHeld : 0;
     let balance=0;
@@ -6133,7 +6134,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (distance < 19) {
             const divisor = Math.max(.0001, distance);
             const dir = { x: dx / divisor, y: dy / divisor, z: dz / divisor };
-            const solids = [...roofBoxes(half, STAGE), ...objectBoxes(solidObjects, worldTime)];
+            const solids = [...roofBoxes(half, STAGE, ice ? 'ice' : true), ...objectBoxes(solidObjects, worldTime)];
             const blocked = solids.some(b => rayBox(eye, dir, b, distance) < distance - .015);
             const facing = clamp(dir.x*f[0] + dir.y*f[1] + dir.z*f[2], 0, 1);
             if (!blocked) flashPulse.peak = .62 * (1 - distance / 19) ** 1.35 * (.22 + .78 * facing);
@@ -6147,7 +6148,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash}) brightness(${1 + fallWash * (today?.day ? .64 : -.25)})`;
     const waterLevel = waterAt(eye);
     underSkylight = ship && belowSkylight(course.wash,eye.x,eye.y,eye.z);
-    const inBowlWater = underSkylight || ship && eye.y >= 0 && Math.hypot(eye.x,eye.z) < WALK.inner;
+    const inBowlWater = underSkylight || ship && !ice && eye.y >= 0 && Math.hypot(eye.x,eye.z) < WALK.inner;
     submerged = readingBank ? 0 : immersion(waterLevel, eye.y) * (inBowlWater ? .65 : 1);
     if (lensNow && motion) {
       lensNow.seaBend = motion.bend;
@@ -6421,7 +6422,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.bends = true;
     }
     // 🪞 The glass by the mat (glass.mjs): while it is in sight the world is drawn a second time, from here on (its sky first), from the eye reflected through it, and the glass reads that drawing (2026-12-09).
-    const glassHere = GLASS_STANDS && ship && half === STAGE_HALF && !ledges;
+    const glassHere = GLASS_STANDS && ship && !ice && half === STAGE_HALF && !ledges;
     glassSide = glassDistance(eye.x,eye.z) >= 0 ? 1 : -1;
     if (qualityLevel >= 3) slowDevice = true;
     reflectionHold = false;
@@ -6464,7 +6465,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       };
       // Below the coping the opaque bowl hides the entire open sea.
       // The breaker still overtops it, so always draw that pass.
-      if (course.surge || eye.y>3.5 || eye.y<0 || Math.hypot(eye.x,eye.z)>13) {
+      if (ice || course.surge || eye.y>3.5 || eye.y<0 || Math.hypot(eye.x,eye.z)>13) {
         // Keep separate buffers and revisions across quality transitions.
         const slot = blueprint ? 1 : Math.min(3, qualityLevel < 2 ? 0 : qualityLevel);
         let oceanMesh = oceans[slot];
@@ -6496,7 +6497,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         dyePipe = model(mesh => paintDyePipe(mesh, ink, cycle));
       }
       if (!focusedBowl) draw(dyePipe);
-      if (!blueprint && (focusedBowl || course.surge || incomingWave(course.wash).age < WASH_END)) {
+      if (!blueprint && !ice && (focusedBowl || course.surge || incomingWave(course.wash).age < WASH_END)) {
         dryCycle = undefined;
         if (!focusedBowl && age >= FULL_AT && age <= SPRAY_END)
           draw(model(mesh => paintJet(mesh, age, ink, cycle)));
@@ -6587,7 +6588,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         stainModel = model(({ quad }) => {
           const inks = [0, paletteName === 'day' ? 0xa9afbd : 0x4b4f5e, 0x0d0e13, 0x7a0c14, 0x8f1119, 0x5e0810], y = 0.013; // (a footprint, a pock, and blood's three)
-          const onRoof = roomKey===STAGE && PLAIN_ROOF;
+          const onRoof = roomKey===STAGE && PLAIN_ROOF && !ice;
           const ground = (x,z,offset=y) => [x, (onRoof ? bowlHeight(x,z,half) : 0)+offset, z];
           for (const [x, z, , shade, yaw = 0] of stains) {
             if (shade !== 4) continue;
@@ -6713,7 +6714,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     else {
       // A room made by name stands in the open, on a platform; a game's arena has its walls.
       // (Behind the prompt's curtain the room is a small thing in a corner: only the roof is drawn there. The tower under it and the street, four hundred metres of them, ran out over the whole prompt.)
-      const bowl = roomKey===STAGE && !scheme && PLAIN_ROOF;
+      const bowl = roomKey===STAGE && !scheme && PLAIN_ROOF && !ice;
       const kind = `${half}:${focusedBowl ? 'focused-bowl' : bowl ? 'bowl' : scheme ? 'walled' : 'open'}:${orbit > 0.02 ? 'roof' : 'tower'}`;
       const cliff = roomKey === DIVE_ROOM && !scheme; // 🤿 (the cliff is its own ground: no block, no tower under it, no city)
       const jungle = roomKey === JUNGLE_ROOM && !scheme; // 🌴 (and so is the clearing)
@@ -6752,7 +6753,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
               rcView.drawFleet(part,{cars},sea,bodies,now,-1,true,still);
             }
           }
-          if (back) {
+          if (back && focus === 'ice') {
+            terrain(icePlain ||= model(({box}) => box(0,-.2,0,180,.4,180,0xa9c4d6)));
+            drawPole(part,cam.eye,sea,windSeconds,still,weather,live.players,null,-1);
+          } else if (back) {
             const key = `${STAGE_HALF}:${focus ? 'focused-bowl' : 'bowl'}:tower${cam.card ? '' : ':glass'}`;
             if (!arenas.has(key)) arenas.set(key,buildArena(PALETTES[paletteName],STAGE_HALF,false,true,true,null,false,{bevel:cam.card,focusedBowl:focus}));
             terrain(arenas.get(key));
@@ -6777,7 +6781,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const cover=locked ? null : poolCover(sea.wash.age,poolInk(sea.wash.cycle)[1]);
               if (cover) part(cover);
             }
-            if (sea.surge || incomingWave(sea.wash).age<WASH_END) part(model(mesh=>paintWash(mesh,sea)));
+            if (focus !== 'ice' && (sea.surge || incomingWave(sea.wash).age<WASH_END)) part(model(mesh=>paintWash(mesh,sea)));
           } else if (w.to===JUNGLE_ROOM) {
             const art = trailArt ||= jungleArt();
             art.trail(part,null,cam.eye,worldTime,0,still,null);
@@ -6849,7 +6853,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             !(orbit > 0.02), bowl, cuts, false, { bevel, focusedBowl }));
           return arenas.get(key);
         };
-        const floor = arenaFor(cutKind, true);
+        const floor = ice ? null : arenaFor(cutKind, true);
         tileWall = (tileView || bowl) ? floor : null;
         tileBackdrop = tileView && glassDrawing ? arenaFor(cutKind + ':glass', false) : null;
         if (remoteVisible && !chase && (rcId!==race.mine.id || race.focus>0 || now-rcAt>=65)) {
@@ -6868,12 +6872,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rcCamera.replaySky(roomSky);
         }
         if (race && !docked) rcView.drawFleet(draw,race,course,players,now,seat,third,!!reducedMotion?.matches);
-        draw(floor);
+        if (floor) draw(floor);
         rimCasts = casting && bowl && half === STAGE_HALF;
-        if (bowl && ship && focusedBowl) drawPole(draw,eye,course,windSeconds,!!reducedMotion?.matches,weather,players,me,seat);
+        if ((bowl || ice) && ship && focusedBowl) drawPole(draw,eye,course,windSeconds,!!reducedMotion?.matches,weather,players,me,seat);
         if (focusedBowl === 'holiday') holiday.frame(ff1Player ? null : projector.scene?.snow,now,glowLight);
         if (bowl && focusedBowl === 'holiday' && !blueprint) holiday.scenery(draw,{eye,now,utc:windSeconds,still:!!reducedMotion?.matches,night:glowLight,volumes});
-        if (bowl && focusedBowl === 'holiday' && !blueprint) drawMaypole(draw,{now,weather,players,me,seat,still:!!reducedMotion?.matches,wound:snowFight?.wound,due:brisk.due(1)});
+        if ((ice || bowl && focusedBowl === 'holiday') && !blueprint) drawMaypole(draw,{now,weather,players,me,seat,still:!!reducedMotion?.matches,wound:snowFight?.wound,due:brisk.due(1)});
         if (bowl && barOpen) drawHighBar(draw,players,me,seat);
         if (bowl && BARE_STAGE && !focusedBowl) drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
         if (bowl && BARE_STAGE) {
@@ -7035,7 +7039,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         court:courtLight && {heat:courtLight.heat,score:courtLight.score},
         rocket:courtLight?.rocket && {kind:'rocket',startedAt:duel.startedAt,door:rocketDoorTick(items),
           result:duel.result && {endedAt:duel.result.endedAt}}},
-      slab:scheme?null:slabOf(half),room:roomKey,life:me.life,seat} : null;
+      slab:scheme?null:ice?iceSlab:slabOf(half),room:roomKey,life:me.life,seat} : null;
     if (filmSample) {
       if (gibWorld) gibFrame=gibSample(gibWorld.frames,trainingTick,me);
       else if (depth && impactRecord && !impactRecord.drawn)
@@ -8316,7 +8320,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     {
       const t = performance.now(), dt = goreAt ? (t - goreAt) / 1000 : 0;
       goreAt = t;
-      gore.step(dt, goreSolids(solidObjects), half, scheme ? null : slabOf(half));
+      gore.step(dt, goreSolids(solidObjects), half, scheme ? null : ice ? iceSlab : slabOf(half));
       for (const g of gore.draws()) {
         if (blackout && g.part.startsWith('splat')) continue;
         const fig = g.seat === undefined ? null : fighterFor(g.seat, members.find(m => m.seat === g.seat));
@@ -8402,7 +8406,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const age = worldTime-drop.start, impact = drop.at ? (worldTime-drop.landed)/.95 : -1;
           if (impact >= 1 || (!drop.at && !p.skyEntry)) drops.delete(i);
           else {
-            const at = drop.at || p, ground = drop.at?.y ?? bowlHeight(p.x,p.z,half);
+            const at = drop.at || p, ground = drop.at?.y ?? (ice ? 0 : bowlHeight(p.x,p.z,half));
             const lines = dropLines(at, Math.max(0,age), impact, ground, form);
             // Other players see the landing wave. Keep the returning view steady.
             if (i !== seat && impact >= 0 && impact < .45 && lensNow && !lensNow.bang) {
@@ -9506,7 +9510,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!reducedMotion?.matches && !xr) {
           const dx = x - eye.x, dy = y - eye.y, dz = z - eye.z, distance = Math.hypot(dx,dy,dz);
           const dir = { x:dx/(distance || 1), y:dy/(distance || 1), z:dz/(distance || 1) };
-          const cover = [...(roomKey === STAGE ? roofBoxes(half,STAGE,stageScheme,wave,waveElapsed) : []), ...objectBoxes(solidObjects,worldTime)];
+          const cover = [...(roomKey === STAGE ? roofBoxes(half,STAGE,ice ? 'ice' : stageScheme,wave,waveElapsed) : []), ...objectBoxes(solidObjects,worldTime)];
           if (!cover.some(box => rayBox(eye,dir,box,distance) < distance - .025)) {
             const dot = axis => dx*axis[0] + dy*axis[1] + dz*axis[2];
             worldWaves.bang = [dot(projector.right), dot(projector.up), dot(projector.forward), radius];
@@ -14767,7 +14771,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           volumes.line(a,b,r,[1,.26,.035],.37);
       }
     }
-    if (ship && !blueprint && !xr?.mixed) {
+    if (ship && !ice && !blueprint && !xr?.mixed) {
       if (brisk.due(1) || !glassPanes) {
         const reflected=[];
         if (focusedBowl) reflected.push({x:0,z:0,y:0,width:.36,height:12,ink:0xd4f6ff});
@@ -14854,7 +14858,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (runoff) draw(runoff,0,0,0,0,0,1,0,false);
     // Lay the translucent offshore plumes over the sky and sea, behind nearby spray.
     if (ship && orbit < 1 && !xr?.mixed && !blueprint)
-      if (focusedBowl !== 'holiday') drawWaterFire(draw,course,windSeconds,clamp((sunNow?.y ?? 1)*3+.22,0,1),eye);
+      if (focusedBowl !== 'holiday' && !ice) drawWaterFire(draw,course,windSeconds,clamp((sunNow?.y ?? 1)*3+.22,0,1),eye);
     // 🌫️ The smoke, after all the world and the far puffs first: each is laid over what is already there (lens-host.mjs).
     if (smokeShown.length) {
       filmActors = filmSample?.actors;

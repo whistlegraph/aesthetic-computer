@@ -36,6 +36,7 @@ export const CAT = Object.freeze({
   meow: 13, // about how many seconds between her calls to someone she sits by
   call: 3.4, // … and how near they must be
   romp: 4.8, pounce: .46, spring: .55, // ❄️ in the snow: her run, how long a pounce lasts and how high it goes
+  range: 13, // 🧊 on the empty ice: how far from the maypole she goes
   near: 2.7, far: 9.6, // … and how close to the mast and to the bank she plays
   body: .42, // how big she is to a snowball
   // 🤸 Thrown (2026-12-24, @jeffrey: "more extreme ragdoll cats"): how fast a snowball sends her along and up, how much more a blast does,
@@ -47,10 +48,10 @@ export const CAT = Object.freeze({
 export const PERCHES = Object.freeze([.9, 2.1, 3.75, 4.5, 5.2, 5.9]);
 
 const ground = (cat) => cat.h < .5;
-const inBowl = (cat) => cat.r < WALK.inner && ground(cat);
+const inBowl = (cat) => ground(cat) && (cat.ice || cat.r < WALK.inner);
 // Where she is in the world, from her place round the ring.
 export function catAt(cat) {
-  return { x: Math.sin(cat.a) * cat.r, y: (cat.r < WALK.inner ? bowlHeight(cat.r, 0, WALK.inner) : WALK.y) + cat.h * CAT.top + (cat.arc || 0), z: Math.cos(cat.a) * cat.r };
+  return { x: Math.sin(cat.a) * cat.r, y: (cat.ice ? 0 : cat.r < WALK.inner ? bowlHeight(cat.r, 0, WALK.inner) : WALK.y) + cat.h * CAT.top + (cat.arc || 0), z: Math.cos(cat.a) * cat.r };
 }
 
 export class Raxcat {
@@ -72,6 +73,36 @@ export class Raxcat {
   }
   #loaf() { this.#set(MOOD.loaf, POSE.loaf, this.snowy ? this.#seconds(7, 16) : this.#seconds(18, 55)); if (!ground(this)) this.yaw = this.a + this.dir * Math.PI / 2; }
   #sit(low = 4, high = 11) { this.#set(MOOD.sit, POSE.sit, this.#seconds(low, high)); }
+  // 🧊 The bowl is put away, or back: she is set down on what ground there is.
+  #settle(ice) {
+    this.ice = ice; this.jump = this.goal = this.fly = this.next = this.pounce = null;
+    this.romp = 0; this.h = 0; this.r = ice ? 6 : CAT.lane;
+    this.#sit(2, 5);
+  }
+  // On the ice she walks straight to a place, or to someone who stands still.
+  #stroll(seats) {
+    const still = (seats || []).map(s => s?.player).filter(p => p?.alive && p.y < 2.6 && Math.hypot(p.x, p.z) < CAT.range && Math.hypot(p.vx || 0, p.vz || 0) < .4);
+    const p = still.length && this.random() < .6 ? still[Math.floor(this.random() * still.length) % still.length] : null;
+    const a = this.random() * TAU, r = CAT.near + 1 + (CAT.range - CAT.near - 1) * Math.sqrt(this.random());
+    this.#set(MOOD.prowl, POSE.stand, this.#seconds(14, 20));
+    this.goal = p ? { x: p.x, z: p.z, seat: p.seat } : { x: Math.sin(a) * r, z: Math.cos(a) * r };
+  }
+  #pace(seats) {
+    const here = catAt(this), g = this.goal, left = Math.hypot(g.x - here.x, g.z - here.z), p = seats?.[g.seat]?.player;
+    if (left < (p ? .8 : .3) || this.until <= 0) {
+      if (p) { this.yaw = Math.atan2(p.x - here.x, p.z - here.z); this.said = 'meow'; return this.#sit(6, 14); }
+      return this.random() < .5 ? this.#loaf() : this.#sit();
+    }
+    this.speed = CAT.walk;
+    this.yaw += clamp(turn(this.yaw, Math.atan2(g.x - here.x, g.z - here.z)), -.06, .06);
+    this.#go();
+  }
+  // A step along her nose, kept off the mast and inside her range.
+  #go() {
+    const here = catAt(this), x = here.x + Math.sin(this.yaw) * this.speed * dt, z = here.z + Math.cos(this.yaw) * this.speed * dt;
+    this.a = (Math.atan2(x, z) + TAU) % TAU;
+    this.r = clamp(Math.hypot(x, z), 1, CAT.range);
+  }
   #zoom(dir = this.random() < .5 ? -1 : 1) {
     this.dir = dir;
     this.#set(MOOD.zoom, POSE.stand, this.#seconds(3, 6.5));
@@ -95,10 +126,10 @@ export class Raxcat {
       this.yaw += clamp(off, -.13, .13);
       if (!g.home && ((left < 1.4 && Math.abs(off) < .5) || this.until <= 0)) this.#spring();
     }
-    this.speed = this.r > CAT.far + 1 ? CAT.romp * .55 : CAT.romp; // (slower on the bank)
+    this.speed = !this.ice && this.r > CAT.far + 1 ? CAT.romp * .55 : CAT.romp; // (slower on the bank)
     const nx = x + Math.sin(this.yaw) * this.speed * dt, nz = z + Math.cos(this.yaw) * this.speed * dt, r = Math.hypot(nx, nz);
     this.a = (Math.atan2(nx, nz) + TAU) % TAU;
-    this.r = Math.max(CAT.near, g.home || this.r > CAT.far + .1 ? r : Math.min(CAT.far, r));
+    this.r = this.ice ? clamp(r, CAT.near, CAT.range) : Math.max(CAT.near, g.home || this.r > CAT.far + .1 ? r : Math.min(CAT.far, r));
     if (g.home && this.r >= CAT.lane) { this.r = CAT.lane; this.said = 'trill'; return this.#leap(true, () => this.#loaf()); }
     if (!this.pounce) return;
     const t = Math.min(1, (this.pounce.age += dt) / CAT.pounce);
@@ -125,13 +156,13 @@ export class Raxcat {
     this.#fly();
   }
   #fly() {
-    const f = this.fly, floor = (r) => r < WALK.inner ? bowlHeight(r, 0, WALK.inner) : WALK.y;
+    const f = this.fly, floor = (r) => this.ice ? 0 : r < WALK.inner ? bowlHeight(r, 0, WALK.inner) : WALK.y;
     f.vy -= CAT.fall * dt; f.age += dt;
     f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
     let r = Math.hypot(f.x, f.z) || .001;
     const ux = f.x / r, uz = f.z / r, out = f.vx * ux + f.vz * uz;
     // The mast in the middle and the rail round the edge turn her back.
-    const edge = Math.max(CAT.near, Math.min(CAT.rail - .35, r));
+    const edge = Math.max(CAT.near, Math.min(this.ice ? CAT.range : CAT.rail - .35, r));
     if (edge !== r) { r = edge; f.x = ux * r; f.z = uz * r; if (out * (r > 9 ? 1 : -1) > 0) { f.vx -= 1.5 * out * ux; f.vz -= 1.5 * out * uz; } }
     const low = floor(r);
     let down = false;
@@ -140,7 +171,7 @@ export class Raxcat {
       if (f.vy < -1.6) { f.vy *= -CAT.bounce; f.vx *= .74; f.vz *= .74; }
       else {
         f.vy = 0; f.vx *= .93; f.vz *= .93;
-        const slope = r > CAT.far + .9 && r < WALK.inner + .45 ? 9 : 0; // (nobody lies on the bank: it slides them in)
+        const slope = !this.ice && r > CAT.far + .9 && r < WALK.inner + .45 ? 9 : 0; // (nobody lies on the bank: it slides them in)
         f.vx -= ux * slope * dt * 2; f.vz -= uz * slope * dt * 2;
         f.rest = slope ? 0 : f.rest + (Math.hypot(f.vx, f.vz) < .5 ? dt : 0);
       }
@@ -164,7 +195,7 @@ export class Raxcat {
     this.energy = Math.max(this.energy, .55);
     this.friend = -1;
     const here = catAt(this), done = this.patience < .15, from = { x: here.x - dir.x * 4, z: here.z - dir.z * 4 };
-    const air = this.mood === MOOD.tumble && this.arc > .15, high = here.y > WALK.y - .2;
+    const air = this.mood === MOOD.tumble && this.arc > .15, high = !this.ice && here.y > WALK.y - .2;
     // (Off the rail and the walkway she always goes in, over the edge and down.)
     this.#fling(high ? -here.x : dir.x, high ? -here.z : dir.z, air ? 1.12 : 1, () => inBowl(this) ? (done ? this.#flee(from) : this.#romp()) : this.#zoom());
     return done ? 'yowl' : air ? 'wail' : 'mrow';
@@ -189,7 +220,7 @@ export class Raxcat {
     const run = () => { this.#zoom(away); this.bolt = Math.round(CAT.bolt * 60); };
     // 💥 A blast close by does not frighten her: it takes her with it.
     if (BLASTS.has(kind) && Math.hypot(at.x - here.x, at.z - here.z) < reach / 2) {
-      const high = here.y > WALK.y - .2;
+      const high = !this.ice && here.y > WALK.y - .2;
       this.#fling(high ? -here.x : here.x - at.x, high ? -here.z : here.z - at.z, CAT.blast, () => inBowl(this) ? this.#flee(at) : run());
       return 'wail';
     }
@@ -239,7 +270,9 @@ export class Raxcat {
   }
 
   // `snow`: the bowl is lying in it (the holiday bowl).
-  step(seats, course, snow = false) {
+  // `ice`: there is no bowl, and she is on the flat (world.mjs ICE_BOWL).
+  step(seats, course, snow = false, ice = false) {
+    if (ice !== !!this.ice) this.#settle(ice);
     if (snow !== !!this.snowy) { this.snowy = snow; if (snow) this.until = Math.min(this.until, 180); }
     const wet = !!course?.wash && deckWaterLevel(course, Math.sin(this.a) * CAT.lane, Math.cos(this.a) * CAT.lane) > WALK.y + .04;
     this.patience = Math.min(1, this.patience + dt / CAT.calm);
@@ -264,7 +297,7 @@ export class Raxcat {
 
     if (inBowl(this) && this.romp > 0) this.romp--;
     if (this.mood === MOOD.play) {
-      if (!snow && !this.goal.home && !this.pounce) this.#home();
+      if (!snow && !ice && !this.goal.home && !this.pounce) this.#home();
       return this.#play();
     }
     if (this.mood === MOOD.purr) {
@@ -285,6 +318,16 @@ export class Raxcat {
       if (this.bolt > 0) this.bolt--; // (straight away from what frightened her)
       else if (this.random() < dt * .45) this.dir = -this.dir;
       this.weave = (this.weave || 0) + dt * 5;
+      if (ice) {
+        // On the ice it is a ring round the maypole, and she drifts wide of it.
+        const ring = 7.5 + 2.2 * Math.sin(this.weave * .4);
+        this.r += clamp(ring - this.r, -3 * dt, 3 * dt);
+        this.a = (this.a + this.dir * CAT.run * dt / this.r + TAU) % TAU;
+        this.yaw = this.a + this.dir * Math.PI / 2;
+        this.speed = CAT.run;
+        if (this.until <= 0 || this.energy <= .02) this.#sit(3, 7);
+        return;
+      }
       this.r = clamp(this.r + (CAT.lane + .55 * Math.sin(this.weave) - this.r) * .12, WALK.inner + .4, CAT.rail - .5);
       this.a = (this.a + this.dir * CAT.run * dt / this.r + TAU) % TAU;
       this.yaw = this.a + this.dir * Math.PI / 2;
@@ -293,6 +336,7 @@ export class Raxcat {
       return;
     }
     if (this.mood === MOOD.prowl) {
+      if (ice) return this.#pace(seats);
       const left = turn(this.a, this.goal.a);
       if (Math.abs(left) < CAT.walk * dt / this.r || this.until <= 0) {
         this.a = (this.a + left + TAU) % TAU;
@@ -324,6 +368,11 @@ export class Raxcat {
     if (this.until > 0) return;
     if (this.next) { const next = this.next; this.next = null; return next(); } // (what she had in mind when she was knocked down)
     // ⏰ Done lounging or sitting: what next is up to her.
+    if (ice) {
+      if (this.romp > 0) return this.#chase();
+      if (this.energy > .7 && this.random() < .5) return this.random() < .5 ? this.#zoom() : this.#romp();
+      return this.random() < .3 ? this.mood === MOOD.loaf ? this.#sit() : this.#loaf() : this.#stroll(seats);
+    }
     if (inBowl(this)) return snow && this.romp > 0 ? this.#chase() : this.#home();
     if (snow && !wet && this.random() < .8) return ground(this) ? this.#romp() : this.#leap(false, () => this.#romp());
     if (wet) return this.mood === MOOD.sit ? this.#loaf() : this.#sit();

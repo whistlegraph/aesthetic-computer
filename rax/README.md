@@ -83,6 +83,15 @@ without reloading pages, replacing players or resetting the server.
 [rax focused-bowl](https://aesthetic.computer/rax~focused-bowl) enters the same room.
 Visiting the link leaves the shared mode unchanged.
 
+**Empty ice.** `ice` puts the bowl away. The origin is flat ice to the
+horizon under the real sun, with the maypole in the middle and Raxcat round
+it. There are no stones, so the games are reached by their commands
+(`/foundry`, `/silt`). People who leave a game land by the maypole. It stays
+until another mode is chosen, and any other mode brings the bowl back.
+[rax ice](https://aesthetic.computer/rax~ice) enters the same room.
+Check it with `node --test rax/test/ice.test.mjs` and
+`node rax/test/ice-browser.mjs` (`RAX_CAPTURE=dir` keeps pictures).
+
 **Holiday bowl.** `holiday` is focus with snow over the bowl, lights on its
 rail, lip and mast, no tide, and one scheme that everyone who joins is in:
 `snowball`. On snow, press F, click, RT or Snowball to make a snowball. Hold
@@ -121,6 +130,7 @@ Check it with `node --test rax/test/snowball.test.mjs` and
 
 ```sh
 node rax/bin/bowl.mjs status
+node rax/bin/bowl.mjs ice
 node rax/bin/bowl.mjs focused-bowl
 node rax/bin/bowl.mjs holiday 48
 node rax/bin/bowl.mjs open

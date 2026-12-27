@@ -63,7 +63,7 @@ import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDro
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
-  HZ, DRONE_RESPAWN_MS, SCHEME_LEAD, PAX_PULL_TICKS, FOCUSED_BOWL, HOLIDAY_BOWL,
+  HZ, DRONE_RESPAWN_MS, SCHEME_LEAD, PAX_PULL_TICKS, FOCUSED_BOWL, HOLIDAY_BOWL, ICE_BOWL,
   DT,
   FRAG_LIMIT, KICK,
   MAX_PLAYERS,
@@ -883,7 +883,7 @@ export class Match {
     this.walkway = boxes.some(b => b.walk); // 🛤️ (the deck round the bowl's lip, bowl-walk.mjs)
     this.slab = boxes.find((b) => b.slab) || null; // 🧱 a platform's block (world.mjs slabOf): rounds meet it and nothing round it
     // The second hull keeps its own bed through covers and court changes.
-    if (this.slab?.ship) {
+    if (this.slab?.ship && !this.slab.ice) {
       this.trampBowl ??= new Trampoline([], TRAMP_BED);
       this.trampY ??= trampFloor(voyage(this.now()/1000,this.focusedBowl));
     } else {
@@ -1192,6 +1192,12 @@ export class Match {
   snowFight = null;
   setFocusedBowl(on) {
     if (this.focusedBowl === on) return;
+    // 🧊 The ground itself changes with the ice: whoever is far out is put back by the maypole.
+    if (on === ICE_BOWL || this.focusedBowl === ICE_BOWL) for (const s of this.seats) if (s?.player?.alive) {
+      const p = s.player;
+      if (Math.hypot(p.x, p.z) > 9) Object.assign(p, spawnPoint(p.seat, this.half));
+      Object.assign(p, { y: Math.max(p.y, CFG.eyeHeight), vx: 0, vy: 0, vz: 0 });
+    }
     this.focusedBowl = on;
     this.snowFight = on === HOLIDAY_BOWL ? new SnowFight() : null;
     for (const s of this.seats) if (s) {
@@ -1278,7 +1284,7 @@ export class Match {
     const active = this.bowlScheme;
     if (this.#occupied && !active) this.bowlTurn++;
     this.#occupied = !!active;
-    if (active || this.snowFight || this.competitive || !this.slab?.ship || this.stageScheme!=='practice') this.#clearRace();
+    if (active || this.snowFight || this.focusedBowl === ICE_BOWL || this.competitive || !this.slab?.ship || this.stageScheme!=='practice') this.#clearRace();
     else this.rc ??= new RemoteRace(voyage(this.now()/1000,this.focusedBowl));
     return active;
   }
@@ -3365,7 +3371,7 @@ export class Match {
             const before = p;
             // Each stroke in a batch starts with the same remaining breath.
             const start = p.alive && p.seaTicks && p.seaTicks !== breath ? { ...p, seaTicks:breath } : p;
-            const walls = course && this.stageScheme==='practice' && !this.bowlScheme && !this.competitive
+            const walls = course && this.stageScheme==='practice' && !this.bowlScheme && !this.competitive && this.focusedBowl !== ICE_BOWL
               ? highBarWalls(this.walls,!s.grab && !this.held(p.seat)) : this.walls;
             p = move(start, input, this.objects, this.tick / HZ, walls, !!this.arena, this.open, this.half, board, this.trampoline, course, this.snowFight ? null : this.trampBowl);
             if (this.obby && before.obbyRide?.[0]!==p.obbyRide?.[0])
@@ -3568,7 +3574,7 @@ export class Match {
     }
     // 🐈 Raxcat is on the walkway for as long as the walkway is there (raxcat.mjs). She is kept while it is away, and is found where she was.
     if (this.catHere) {
-      (this.cat ??= new Raxcat(this.random)).step(this.seats,course,!!this.snowFight);
+      (this.cat ??= new Raxcat(this.random)).step(this.seats,course,!!this.snowFight,this.focusedBowl === ICE_BOWL);
       const said = this.cat.voice();
       if (said) this.emit('cat', { say: said, at: catAt(this.cat) });
     }
@@ -3655,7 +3661,7 @@ export class Match {
     let x=p.x+f.x*distance, z=p.z+f.z*distance;
     const scale=Math.max(1,Math.hypot(x,z)/(this.slab.round-.8));
     x/=scale; z/=scale;
-    return {x,z,y:Math.max(bowlHeight(x,z,this.slab.round)+1.2,p.y-.1)};
+    return {x,z,y:Math.max((this.slab.round ? bowlHeight(x,z,this.slab.round) : 0)+1.2,p.y-.1)};
   }
   startTraining(seat, options, name, tossed=null, origin=null, pilotEye=null) {
     if (!this.canPlay(TRAINING) || !this.mayTrain?.(seat, pilotEye)) return false;
@@ -3784,7 +3790,7 @@ export class Match {
     d.x += d.vx*DT; d.z += d.vz*DT;
     const reach = Math.max(1,Math.hypot(d.x,d.z)/(this.slab.round-.8));
     d.x /= reach; d.z /= reach;
-    const floor = bowlHeight(d.x,d.z,this.slab.round);
+    const floor = this.slab.round ? bowlHeight(d.x,d.z,this.slab.round) : 0;
     const y = Math.max(floor+(damage?.control ?? .9), (target?.y ?? 1.7) - (damage?.sink || 0) + (charge ? -.35 : .45+.35*Math.sin(cycle/HZ*3)));
     d.vy = clamp((y-d.y)*5,-5,5); d.y += d.vy*DT;
     d.box = cube(d,d.r);
@@ -4418,7 +4424,7 @@ export class Match {
       this.headsRound ? [...this.items.values()].filter(it=>it.stageSlot==null || it.awayUntil!==Infinity) : this.items.values();
     return {
       type: 'snapshot',
-      ...(this.focusedBowl && {bowlMode:this.snowFight ? HOLIDAY_BOWL : FOCUSED_BOWL}),
+      ...(this.focusedBowl && {bowlMode:this.focusedBowl === true ? FOCUSED_BOWL : this.focusedBowl}),
       ...(this.snowFight && {snow:this.snowFight.snapshot(this.seats)}),
       ...(this.rc && {rc:this.rc.snapshot()}),
       ...(this.cat && this.catHere && {cat:this.cat.snapshot()}),

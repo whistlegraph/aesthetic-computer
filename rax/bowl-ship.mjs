@@ -246,6 +246,7 @@ export function bowlBuildHeight(course,x,z) {
 }
 
 export function deckWaterLevel(course,x,z) {
+  if (course.flat) return -Infinity;
   if (course.wash.pool) return bowlSurface(course.wash,x,z);
   const {age,angle} = course.wash;
   if (course.surge) {
@@ -444,8 +445,11 @@ function turnAt(tick) {
 // waves outside the bowl be frozen"): its swells stand as they were at one
 // moment, and the raft is held level and still in them.
 const FROZEN=431.5, HELD=Object.freeze({lift:0,sx:0,sz:0,vy:0,vx:0,vz:0});
+// 🧊 With the bowl put away (world.mjs ICE_BOWL) the ice is raised to the origin's own ground and is flat there. The frozen swells rise far off, from CALM metres out to ROUGH.
+const LEVEL=Object.freeze({...HELD,lift:SHIP_SEA.level}), CALM=128, ROUGH=230;
+export const swellShare=(course,x,z)=>course.flat ? smooth((Math.hypot(x,z)-CALM)/(ROUGH-CALM)) : 1;
 function adrift(clock,focused) {
-  const holiday=focused==='holiday', t=holiday ? FROZEN : clock;
+  const flat=focused==='ice', holiday=flat || focused==='holiday', held=flat ? LEVEL : HELD, t=holiday ? FROZEN : clock;
   const drift=passage(t), wash=tide(clock+epoch), bearing=incoming(wash.cycle);
   // 🎄 No wave comes over a bowl with snow lying in it: its clock stands at the first dry second.
   if (holiday) { wash.age=WASH_END+1; wash.maypole=true; } // (and its mast has ribbons: maypole.mjs)
@@ -457,7 +461,7 @@ function adrift(clock,focused) {
     const phase=w*t+k*(x*drift[0]+z*(t*speed+drift[1]));
     return {phase:phase%(2*Math.PI), kx:k*(x*ca-z*sa), kz:k*(z*ca+x*sa),height,sharp,k};
   });
-  const a=holiday ? HELD : floatAt(tick), b=holiday ? HELD : floatAt(tick+1);
+  const a=holiday ? held : floatAt(tick), b=holiday ? held : floatAt(tick+1);
   const [heel,rollRate,rollAccel] = focused === true ? heelAt(wash.age) : [0,0,0];
   const low = incoming(wash.cycle+1), hx = -.92*Math.sin(low), hz = -.92*Math.cos(low);
   const lift=a.lift+f*(b.lift-a.lift)+12.6*heel;
@@ -475,11 +479,11 @@ function adrift(clock,focused) {
   // How fast those rates are changing: the tub's own acceleration over this step of its float (deckFeel, below).
   const ax=(b.vx-a.vx)*rate+hx*rollAccel, az=(b.vz-a.vz)*rate+hz*rollAccel;
   const accel=[ax*ca-az*sa,(b.vy-a.vy)*rate+12.6*rollAccel,az*ca+ax*sa];
-  if (focused === true || holiday) swimPool(wash,up,rates,heel);
+  if (focused === true || (holiday && !flat)) swimPool(wash,up,rates,heel);
   else wash.slope=poolSlope(up,rates,wash.age);
   const meteor=meteorPass(wash);
   const surge=meteor && meteor.dt>=0 ? meteor : undefined;
-  return {...(holiday && {iced:true}),meteor,surge,spin,drift,sway,heave:-lift,trampHeave:trampHeave(waves),pitch,roll,right,up,forward,wash,waves,rates,accel,
+  return {...(holiday && {iced:true}),...(flat && {flat:true}),meteor,surge,spin,drift,sway,heave:-lift,trampHeave:trampHeave(waves),pitch,roll,right,up,forward,wash,waves,rates,accel,
     ripples:[drift[0]+(t*.55)%(20*Math.PI),drift[1]+(t*(speed+1.25))%(20*Math.PI)]};
 }
 
@@ -554,9 +558,11 @@ export function openWater(course,x,z,out=null,spacing=0) {
 }
 function waveHeight(course,x,z,out,spacing,filtered) {
   let y=seaLevel(course,x,z), dx=-course.up[0]/course.up[1], dz=-course.up[2]/course.up[1], crest=0;
+  const share=swellShare(course,x,z);
+  if (!share) { if (out) { out.dx=dx; out.dz=dz; out.crest=0; } return y; }
   for (let i=0;i<course.waves.length;i++) {
     const w=course.waves[i];
-    const h=filtered ? filtered[i] : w.height*(spacing ? 1-smooth((w.k*spacing-.9)/1.6) : 1);
+    const h=share*(filtered ? filtered[i] : w.height*(spacing ? 1-smooth((w.k*spacing-.9)/1.6) : 1));
     if (!h) continue;
     const phase=w.phase+x*w.kx+z*w.kz, c=Math.cos(phase);
     y+=h*(c+w.sharp*(c*c-.5));
@@ -591,6 +597,7 @@ export function seaCurrent(course,x,z) {
   return {x:Math.sin(heading)*slip,z:-Math.cos(heading)*slip};
 }
 export function waterSurface(course,x,z,y=0) {
+  if (course.flat) return openWater(course,x,z);
   // The second hull stays dry even while a breaker is filling the main pool.
   // (Put away for the holiday: there is ice where it hung.)
   if (y>0 && !course.wash.maypole && inTrampBowl(x,z)) return -Infinity;
@@ -745,7 +752,7 @@ export function oceanGrid(blueprint = false, level = 0) {
     const offshore=Math.hypot(eye.x,eye.z)>40;
     // The first three rings normally lie hidden in the hull. Lower
     // them past the pool floor wherever the skylight exposes it.
-    const poolVisible=!offshore && (skylightRadius(course.wash)>0 || belowSkylight(course.wash,eye.x,eye.y,eye.z));
+    const poolVisible=!offshore && !course.flat && (skylightRadius(course.wash)>0 || belowSkylight(course.wash,eye.x,eye.y,eye.z));
     const cx=offshore?Math.round(eye.x/4)*4:0, cz=offshore?Math.round(eye.z/4)*4:0;
     const c=Math.cos(course.spin*RAD),s=Math.sin(course.spin*RAD);
     const sideA=c*TRAMP_BOWL.x+s*TRAMP_BOWL.z, sideB=c*TRAMP_BOWL.z-s*TRAMP_BOWL.x;
@@ -779,11 +786,16 @@ export function oceanGrid(blueprint = false, level = 0) {
           surface[offset+2]+=slope.dz;
           surface[offset+3]+=slope.crest;
         }
+        if (course.flat && !blueprint) {
+          const share=swellShare(course,x,z), still=seaLevel(course,x,z);
+          surface[offset]=still+(surface[offset]-still)*share;
+          for (let k=1;k<4;k++) surface[offset+k]*=share;
+        }
         const height=blueprint ? waveHeight(course,x,z,null,0,ring.heights) : surface[offset];
         const cap = poolVisible && radius<=9 ? SKYLIGHT.bottom-.1 : course.wash.pool && radius<WALK.outer
           ? Math.min(WALK.y-.18, -.35+Math.max(0,radius-11.8)*1.7)
           : -.35+Math.max(0,radius-11.8)*1.7;
-        const level=Math.min(height,cap);
+        const level=course.flat ? height : Math.min(height,cap);
         const y=secondFloor==null ? level : trampWater(x,z,secondFloor,level);
         if (blueprint) {
           rows[index]=x; rows[index+1]=y; rows[index+2]=z;
@@ -794,7 +806,7 @@ export function oceanGrid(blueprint = false, level = 0) {
         // The bow parts the water. Two trails spread astern and disperse.
         const rim=radius<21 ? Math.abs(radius-hullRadius(y)) : Infinity;
         const runup=smooth(.5+.36*(y-SHIP_SEA.level));
-        const main=hullFoam(a,b,rim,waterlineRadius,runup);
+        const main=course.flat ? 0 : hullFoam(a,b,rim,waterlineRadius,runup);
         let side=0;
         if (sideWaterline && Math.abs(a-sideA)<37 && b-sideB<20 && b-sideB>-75) {
           const r=Math.hypot(x-TRAMP_BOWL.x,z-TRAMP_BOWL.z);

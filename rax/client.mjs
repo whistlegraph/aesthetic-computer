@@ -92,7 +92,7 @@ import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
-import { BARE_STAGE, COMPETITIVE, bowlFocused, isBowl, HZ, DT, SWIM_TICKS, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
+import { BARE_STAGE, COMPETITIVE, ICE_BOWL, iceSlab, bowlFocused, isBowl, HZ, DT, SWIM_TICKS, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, bowlMovement, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, sampleWaveItems, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
 import { WireWatch, browserFamily, engineNames } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
@@ -164,7 +164,7 @@ import { pickGoreSounds } from './gore.mjs';
 const kidlispWall = (...given) => import('./kidlisp-wall.mjs').then((m) => m.kidlispWall(...given));
 import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
 import { tapeDots, tapePlan, wristPiece, wristPointer, wristApps, wristRadioRows, wristXYZ, wristTheme } from './wrist.mjs';
-import { weatherAt, holidayWeather } from './weather.mjs';
+import { weatherAt, holidayWeather, iceWeather } from './weather.mjs';
 import { GEYSER } from './geyser.mjs';
 import { SNOW, HAND, onSnow } from './snowball.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
@@ -586,7 +586,7 @@ function snowNote(event) {
   else if (event.attacker === seat && event.seat !== undefined) note((event.head ? 'Head! +2' : 'Hit! +1') + (event.score ? ' - ' + event.score + ' of ' + SNOW.goal : ''), 0xdff0ff);
   else if (event.seat === seat) note(name(event.attacker) + ' got you', 0xffb0a8);
 }
-const highBarOpen = () => room===STAGE && BARE_STAGE && PLAIN_ROOF && snapshot?.stageScheme==='practice' && !liveBowl()?.bowlScheme;
+const highBarOpen = () => room===STAGE && BARE_STAGE && PLAIN_ROOF && snapshot?.stageScheme==='practice' && !liveBowl()?.bowlScheme && !onIce();
 let paintPoint; // Where the last aim met the No Paint glass, for its hand.
 function pointedPaint(x,y) {
   // A tap lands where it was made. A jumper can also use the button underfoot.
@@ -1293,7 +1293,7 @@ function carScreen(rideNow) {
 // 🌧️ What falls over Los Angeles falls here: asked of the server now and
 // every five minutes (weather.mjs).
 const placeOf = (id) => { const c = cellOf(id); return c ? { x: c.i * SPAN, z: c.j * SPAN } : null; };
-let weather = null, localForecast = null, weatherSecond = -1, weatherRoom = null, weatherHoliday = false;
+let weather = null, localForecast = null, weatherSecond = -1, weatherRoom = null, weatherHoliday = false, weatherIce = false;
 // 👀 The people in the rooms around this one (the server's `beyond`), eased
 // from where each was last drawn to where they were last heard of.
 // 🛫 The idle flyover (flyover.mjs): the tour, where on it this drone is, and when anyone last touched a control.
@@ -1455,7 +1455,8 @@ function selectSchemeRow(row) {
   tapShot=tapWalk=null;
   return true;
 }
-const platformSlab = () => battlefield(room, snapshot?.survival?.space)?.slab ?? (!worldPlace(room) && !scheme() ? slabOf(half()) : null);
+const platformSlab = () => battlefield(room, snapshot?.survival?.space)?.slab ?? (!worldPlace(room) && !scheme() ? onIce() ? iceSlab : slabOf(half()) : null);
+const onIce = () => focusedBowl() === ICE_BOWL;
 // 🏙️ The street stops a predicted fall where the server stops the body (match.mjs: under FALL_Y it dies there). The page runs a round trip ahead of the server's word, so without this the eye went on past the street, metres under it at speed, and was then thrown back up when the death came: the skip at the end of a fall.
 const streetStop = (p) => {
   const stop = platformSlab()?.ship ? -Infinity : isBowl(room) ? STAGE_CLOUD_BOTTOM : FALL_Y;
@@ -1465,7 +1466,7 @@ function fixedBoxes(worldTick = snapshot?.tick) {
   if (scheme()?.ledges) return scheme().ledges;
   // 🧱 A platform's block (world.mjs slabOf), as the server has it: the room's one solid.
   if (platformSlab()) {
-    const roof = roofBoxes(half(), room, snapshot?.stageScheme, snapshot?.survival?.space ?? snapshot?.wave, worldTick - (snapshot?.waveChangedAt ?? 0));
+    const roof = roofBoxes(half(), room, onIce() ? ICE_BOWL : snapshot?.stageScheme, snapshot?.survival?.space ?? snapshot?.wave, worldTick - (snapshot?.waveChangedAt ?? 0));
     const glassGone = snapshot?.glassBroken != null; // 🪞 (the glass by the mat, broken, is out of the walls, as on the server: match.mjs breakGlass)
     if (slabFor !== roof || slabRoom !== room || slabGlassGone !== glassGone) {
       slabFor = roof; slabRoom = room; slabGlassGone = glassGone; slabKept = [...hungHere(), ...(glassGone ? roof.filter((b) => !b.glass) : roof)];
@@ -1937,7 +1938,7 @@ function catOf(frame = snapshot) {
   return catNow;
 }
 // (Focus puts her out of reach, and a hand with a snowball in it is busy.)
-const reachCat = () => seat >= 0 && (!focusedBowl() || (focusedBowl() === 'holiday' && !snowHandOf())) && !holding() && player?.remote == null && !player?.bell && nearCat(catOf(), player);
+const reachCat = () => seat >= 0 && (!focusedBowl() || onIce() || (focusedBowl() === 'holiday' && !snowHandOf())) && !holding() && player?.remote == null && !player?.bell && nearCat(catOf(), player);
 // Walk around the mast and trampoline. The player takes the jump.
 function approachHighBar(now) {
   if (player.highBar) return;
@@ -9565,8 +9566,10 @@ function step(now, xr) {
     return;
   }
   const second = Math.floor(worldClock / 1000);
-  if (!filmWeather && (second !== weatherSecond || weatherRoom !== room || weatherHoliday !== (focusedBowl() === 'holiday'))) {
+  if (!filmWeather && (second !== weatherSecond || weatherRoom !== room || weatherHoliday !== (focusedBowl() === 'holiday') || weatherIce !== onIce())) {
     weather = battlefield(room)?.weather ?? (focusedBowl() === 'holiday' ? holidayWeather(localForecast, second) : localForecast && weatherAt(localForecast, second));
+    weatherIce = onIce();
+    if (weatherIce) weather = iceWeather(localForecast, second);
     weatherRoom = room;
     weatherSecond = second;
     // ⛲ The blast: a thump, the rush of it going up, and the hush of it coming down as snow.
@@ -11522,7 +11525,7 @@ function step(now, xr) {
       chimes.stones = view.stoneSong.step(worldClock/1000, bodies, listening ? ringStone : null);
     } else view.stoneSong.reset();
     if (listening && ocean) {
-      if (!ocean.wash.pool) sfx.poolClock(ocean.wash);
+      if (!ocean.wash.pool && !ocean.flat) sfx.poolClock(ocean.wash);
       sfx.drain(ocean.wash);
       sfx.meteors(ocean);
     }

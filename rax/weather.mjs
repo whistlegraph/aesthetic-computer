@@ -41,6 +41,13 @@ export function holidayWeather(base, seconds) {
     from: (300 + 35 * Math.sin(seconds * 2 * Math.PI / 263) + 360) % 360 };
 }
 
+// 🧊 Over the empty ice the sky is clear: the real sun, and an easy wind for the ribbons.
+export function iceWeather(base, seconds) {
+  const swell = .5 + .5 * Math.sin(seconds * 2 * Math.PI / 97);
+  return { ...CLEAR, rise: base?.rise ?? CLEAR.rise, set: base?.set ?? CLEAR.set, at: base?.at ?? 0,
+    wind: 1 + 1.6 * swell, gust: 2 + 2 * swell, from: (300 + 35 * Math.sin(seconds * 2 * Math.PI / 263) + 360) % 360 };
+}
+
 // Passing fronts use the shared world clock in seconds. A player joining
 // mid-shower sees the same intensity and wind as everyone already outside.
 export function weatherAt(base, seconds) {

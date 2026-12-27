@@ -108,7 +108,7 @@ export function contentShapes(block, room = {}) {
 // clock's `face` is a panel on the side that looks at the roof.
 export function stageShapes(half = halfOf(STAGE), practice = true, wave = 0, elapsedTicks) {
   const c = CLOCK, over = (b, x, z) => b.xMin <= x && b.xMax >= x && b.zMin <= z && b.zMax >= z;
-  const out = roofBoxes(half, STAGE, practice, wave, elapsedTicks).filter((b) => !b.lab && !b.walk && b.drawn !== false).map((b) => solid(b.slab ? 'roof' : b.glass ? 'glass' : b.fixture || (b.wavePlatform ? 'wavePlatform' : b.escape ? 'escape' : b.annex ? 'annex' : b.office ? 'office' : 'fixture'), b));
+  const out = roofBoxes(half, STAGE, practice, wave, elapsedTicks).filter((b) => !b.lab && !b.walk && !b.ice && b.drawn !== false).map((b) => solid(b.slab ? 'roof' : b.glass ? 'glass' : b.fixture || (b.wavePlatform ? 'wavePlatform' : b.escape ? 'escape' : b.annex ? 'annex' : b.office ? 'office' : 'fixture'), b));
   // 🛹 The round roof is a skate bowl (skate-bowl.mjs): its court and banks as rings up to the coping, then the walkway's outer edge and its rail (bowl-walk.mjs). The walkway's own boxes and the solids nobody sees stay off the map.
   const roof = roofBoxes(half, STAGE, practice, wave, elapsedTicks);
   if (roof.find((b) => b.slab)?.round) {

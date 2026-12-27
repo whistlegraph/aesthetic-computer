@@ -87,8 +87,11 @@ export const FOCUSED_BOWL = 'focused-bowl';
 // 🎄 The holiday bowl (holiday.mjs): focused, with the tide held out, snow
 // and lights on it, and the snowball fight (snowball.mjs) its one game.
 export const HOLIDAY_BOWL = 'holiday';
+// 🧊 Empty ice (2026-12-26, @jeffrey: "retiring the entire origin space and just keep 'empty ice' for now … leave the cat, and the may pole"):
+// the bowl is put away, and the origin is flat ice to the horizon.
+export const ICE_BOWL = 'ice';
 // A bowl mode as the match, the voyage and the view take it: false, true for focus, or 'holiday'.
-export const bowlFocused = mode => mode === HOLIDAY_BOWL ? HOLIDAY_BOWL : mode === FOCUSED_BOWL;
+export const bowlFocused = mode => mode === HOLIDAY_BOWL || mode === ICE_BOWL ? mode : mode === FOCUSED_BOWL;
 export const STAGE_SPEAKER = Object.freeze({ x: STAGE_RADIO.x - .26, y: STAGE_RADIO.faceY, z: STAGE_RADIO.z + .285 });
 export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: STAGE_RADIO.faceY, z: STAGE_RADIO.z - .325, yaw: STAGE_RADIO.yaw, pitch: 0, w: .38, h: .463, cols: 64, rows: 78 });
 // ✨ In the one room everyone builds, and what is built is a conjuring: it
@@ -96,7 +99,7 @@ export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: STAGE_RADI
 export const CONJURE_MS = 60_000;
 export const worldPlace = (id) => id === BASEMENT || id === 'lobby' || id === 'roof' || id === 'east' || /^(floor-|pod-)/.test(id || '') || /^[ew]\d{1,4}[ns]\d{1,4}$/.test(id || '') || (!!cubeOf(id) && !partitionKey(id)); // (🧊 a cube of the lattice, lattice.mjs: until cubes are rooms of their own, every one is home; 🧩 but for the ones that are, partitions.mjs)
 // (🧩 a partition is asked for by its cube or by any of its words, and is its own room: partitions.mjs)
-export const placeFor = (room, one = ONE_ROOM) => (room === COMPETITIVE || room === FOCUSED_BOWL || room === HOLIDAY_BOWL || inactiveRegion(room) ? HOME_ROOM : room === PLAZA_WORD ? PLAZA : room === 'zombies' || room === 'foundry' ? 'foundry-zombies' : room === 'silt' ? 'silt-zombies' : partitionKey(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
+export const placeFor = (room, one = ONE_ROOM) => (room === COMPETITIVE || room === FOCUSED_BOWL || room === HOLIDAY_BOWL || room === ICE_BOWL || inactiveRegion(room) ? HOME_ROOM : room === PLAZA_WORD ? PLAZA : room === 'zombies' || room === 'foundry' ? 'foundry-zombies' : room === 'silt' ? 'silt-zombies' : partitionKey(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
 // 🏙️ Where each host stands, for the line beside the ping: home (lith) is in
 // Santa Clara, the satellite in New Jersey. A host not listed shows its name.
 // (Said as the state it is in, two letters, beside the ping. They were 'santa clara' and 'new jersey' until 2026-11-28.)
@@ -184,6 +187,10 @@ export function slabOf(half = WORLD) {
   if (!slabs.has(half)) slabs.set(half, { ...box(-half, half, -PLATFORM_DEPTH, 0, -half, half), slab: true, ...(PLAIN_ROOF && half === STAGE_HALF && BARE_STAGE ? {ship:true} : PLAIN_ROOF ? { shaftInset: SHAFT_INSET } : {}), ...(PLAIN_ROOF && half === STAGE_HALF ? { round: half } : {}) });
   return slabs.get(half);
 }
+// 🧊 The ice at the origin is one flat block. Its sea stands still at the block's own height, and past the block's edge that ice is what is stood on.
+export const ICE = Object.freeze({half:90, calm:128, rough:230});
+const iceBoxes = Object.freeze([Object.freeze({...box(-ICE.half, ICE.half, -PLATFORM_DEPTH, 0, -ICE.half, ICE.half), slab:true, ship:true, ice:true})]);
+export const iceSlab = iceBoxes[0];
 // ⭕ A platform's block is a disc when it is marked `round` (its radius, about its own middle): its box is the square the disc sits in, and these say what of that square is the roof.
 // Whether (x, z) is over the block.
 export const onSlab = (slab, x, z) => (slab.round ? x * x + z * z <= slab.round * slab.round : x >= slab.xMin && x <= slab.xMax && z >= slab.zMin && z <= slab.zMax);
@@ -394,6 +401,7 @@ export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsed
   if (room === GIB_ROOM) return shopWalls;
   const field = battlefield(room, wave);
   if (field) return field.boxes;
+  if (room === STAGE && practice === ICE_BOWL) return iceBoxes;
   if (room === STAGE && BARE_STAGE) {
     // 🛤️ (the bare roof is its block and, round the bowl's lip, the walkway: bowl-walk.mjs; and on the court by the mat, the glass: glass.mjs)
     if (!bareRoofs.has(half)) {
@@ -982,7 +990,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   // (The sea's clock, or a pose of the bowl itself: the tests hold the deck level with one.)
   const sea = !slab?.ship ? null : Number.isFinite(seaSeconds) ? voyage(seaSeconds) : seaSeconds?.up ? seaSeconds : null;
   const reach = 1.6 + Math.hypot(player.vx || 0, player.vz || 0)*DT;
-  const nearTramp = slab?.ship && !sea?.wash.maypole && inTrampBowl(player.x,player.z,reach);
+  const nearTramp = slab?.ship && !slab.ice && !sea?.wash.maypole && inTrampBowl(player.x,player.z,reach);
   const base = nearTramp ? trampFloor(sea) : 0;
   const aboveTramp = nearTramp && player.y-eyeHeightOf(player) >= base-TRAMP_BED.pit-.1;
   const onTrampBowl = p => aboveTramp && inTrampBowl(p.x,p.z);
@@ -1007,7 +1015,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   if (!player.alive) return player.midlife
     ? { ...player, midlife:swim(player.midlife,cmd,DT) } : { ...player };
   if (player.highBar) return stepHighBar(player,cmd,fixed,CFG);
-  if (sea?.wash.pool && player.remote == null) {
+  if ((sea?.wash.pool || sea?.wash.maypole) && player.remote == null) {
     const gripping = stepPole(player,cmd,CFG,sea.wash);
     if (gripping) return gripping;
     if (sea.wash.maypole) {
@@ -1458,10 +1466,10 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     return swimSkylight(player,next,cmd,opening);
   // The deck separates a temporary swimming pool from the open sea.
   const radius = slab?.ship ? Math.hypot(next.x,next.z) : 0;
-  const overWalk = radius>WALK.inner && radius<=WALK.outer && next.y-eyeHeightOf(next)>=WALK.y-.05;
-  const outside = slab?.ship && !onTrampBowl(next) && !overWalk && (next.y < 0 || radius > (sea?.wash.pool ? WALK.outer : half));
+  const overWalk = !slab?.ice && radius>WALK.inner && radius<=WALK.outer && next.y-eyeHeightOf(next)>=WALK.y-.05;
+  const outside = slab?.ice ? !onSlab(slab,next.x,next.z) : slab?.ship && !onTrampBowl(next) && !overWalk && (next.y < 0 || radius > (sea?.wash.pool ? WALK.outer : half));
   const washedOff = skating && !outside && deckAfloat(sea, next.x, next.y, next.z);
-  const level = sea && !outside && (!wheel || washedOff) && !next.balloon && !next.skyEntry
+  const level = sea && !slab.ice && !outside && (!wheel || washedOff) && !next.balloon && !next.skyEntry
     ? (overWalk ? deckWaterLevel(sea,next.x,next.z) : bowlSurface(sea.wash,next.x,next.z)) : -Infinity;
   // The walkway stays underneath a jump. Its thin wash is too shallow
   // to turn a takeoff over the rail into a swim.
@@ -1504,7 +1512,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     if (pressed) next.poolJump = true;
     if (player.onGround && !player.leapt && pressed && (cmd.jumpPressed ?? !player.poolJump) && !wheel) {
       // Beside the raft it is a spring that clears the rail: the only way back up.
-      next.vy = Math.hypot(next.x, next.z) < half + 9 ? LEAP + 9 : LEAP;
+      next.vy = !slab.ice && Math.hypot(next.x, next.z) < half + 9 ? LEAP + 9 : LEAP;
       next.leapt = true; next.onGround = false;
     }
     else if (next.vy <= 0 && next.y <= foot + (player.onGround ? .4 : 0) || next.y < foot - .3) {
@@ -1569,7 +1577,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   const pad = next.onGround && ledges.find(b=>b.obby && under(b,next) && Math.abs(next.y-eyeHeightOf(next)-padTop(b,next))<.02);
   if (pad) next.obbyRide=padRide(pad,next);
   else if (next.obbyRide) delete next.obbyRide;
-  if (sea?.wash.pool) poleStop(player,next,CFG.playerRadius,next.y-eyeHeightOf(next));
+  if (sea?.wash.pool || sea?.wash.maypole) poleStop(player,next,CFG.playerRadius,next.y-eyeHeightOf(next));
   return next;
 }
 
@@ -1716,7 +1724,7 @@ export function surfaceHit(origin, dir, max = 1000, objects = [], time = 0, half
     if (!best || near < best.t)
       best = { t: near, normal: { x: axis === 'x' ? sign : 0, y: axis === 'y' ? sign : 0, z: axis === 'z' ? sign : 0 } };
   }
-  if (slab?.ship) best = trampRay(origin,dir,best?.t ?? max,secondFloor) ?? best;
+  if (slab?.ship && !slab.ice) best = trampRay(origin,dir,best?.t ?? max,secondFloor) ?? best;
   if (!slab && dir.y < 0 && origin.y >= 0) {
     const t = -origin.y / dir.y;
     if (t <= max && (!best || t < best.t)) best = { t, normal: { x: 0, y: 1, z: 0 } };

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Keeper controls for the single live Origin bowl.
 import { freshSession } from '../../shared/ac-token.mjs';
-import { FOCUSED_BOWL, HOLIDAY_BOWL } from '../world.mjs';
+import { FOCUSED_BOWL, HOLIDAY_BOWL, ICE_BOWL } from '../world.mjs';
 
 const [command='status', file, ...extra] = process.argv.slice(2);
 const history = command === 'history', clear = command === 'clear-paint';
 const holiday = command === HOLIDAY_BOWL, hours = holiday ? Number(file ?? 48) : undefined;
 if (extra.length || (file && !(history && /\.(html|mp4)$/.test(file)) && !(holiday && hours > 0)) ||
-    !['status','open',FOCUSED_BOWL,HOLIDAY_BOWL,'clear-paint','history'].includes(command)) {
-  console.error('Usage: node rax/bin/bowl.mjs status|focused-bowl|open|holiday [hours]|clear-paint|history [film.html|film.mp4]');
+    !['status','open',FOCUSED_BOWL,HOLIDAY_BOWL,ICE_BOWL,'clear-paint','history'].includes(command)) {
+  console.error('Usage: node rax/bin/bowl.mjs status|ice|focused-bowl|open|holiday [hours]|clear-paint|history [film.html|film.mp4]');
   process.exit(1);
 }
 try {
