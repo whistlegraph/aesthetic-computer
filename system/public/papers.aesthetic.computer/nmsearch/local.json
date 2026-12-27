@@ -1008,6 +1008,14 @@
   },
   {
    "kind": "platter",
+   "title": "index Collections — ordered selections of drawings, papers and articles",
+   "note": "",
+   "meta": "dashboards",
+   "url": "https://papers.aesthetic.computer/platter/collections/",
+   "id": "dashboards"
+  },
+  {
+   "kind": "platter",
    "title": "live Jeffrey's Drawings — 3,996 works completed 2006–2016, recovered from the drawings.rey.sc Rails archive",
    "note": "",
    "meta": "dashboards",

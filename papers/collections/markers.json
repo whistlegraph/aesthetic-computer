@@ -1,0 +1,39 @@
+{
+  "title": "drawing with markers",
+  "by": "@jeffrey",
+  "highlight": "markers",
+  "note": "Brooklyn, 2016 · 12 × 9 in",
+  "groups": [
+    {
+      "title": "draw three plants. give each one a different kind of line.",
+      "items": [
+        {
+          "drawing": 3775,
+          "alt": "Two yellow flowers marked 1, 2, 3 grow between a blue checkered dome and a red striped arch.",
+          "video": "https://www.youtube.com/watch?v=JWVDz7itVeA"
+        },
+        {
+          "drawing": 3781,
+          "alt": "Three plants stand on a red strip. A green diamond, two sprouts in grey pipes and a blue spiral reach up into a pale sky.",
+          "video": "https://www.youtube.com/watch?v=6a5crGpDRp8"
+        }
+      ]
+    },
+    {
+      "title": "leave a little paper between the figure and the background.",
+      "items": [
+        {
+          "drawing": 3773,
+          "alt": "A black-outlined snail with a red striped head casts a looping purple shadow on bands of green.",
+          "video": "https://www.youtube.com/watch?v=RFgToj98yTw"
+        },
+        {
+          "drawing": 3770,
+          "alt": "A yellow-faced kid holds up a ball against a streaky purple court. A narrow strip of white paper separates them from the purple.",
+          "video": "https://www.youtube.com/watch?v=p-9DxsFlREM"
+        }
+      ]
+    }
+  ],
+  "sack": "b4v"
+}

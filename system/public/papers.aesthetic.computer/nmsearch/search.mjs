@@ -99,11 +99,25 @@ function renderHits(name, hits, total, more, query) {
 }
 
 async function searchPlatter(query) {
-  const { items } = await catalogue("/nmsearch/local.json");
+  const [{ items }, { collections }] = await Promise.all([
+    catalogue("/nmsearch/local.json"),
+    catalogue("/platter/collections/manifest.json").catch(() => ({ collections: [] })),
+  ]);
   const records = items.map((r) => ({
     title: r.title, url: r.url, text: r.text, sub: [r.note, r.meta].filter(Boolean).join(" · "),
     id: r.kind === "platter" && r.id === r.meta ? "" : [r.kind, r.id].join(" · "),
   }));
+  for (const collection of collections) {
+    const items = collection.groups.flatMap(group => group.items);
+    records.push({
+      id: "collection · " + collection.id, title: collection.title, url: collection.url,
+      sub: [collection.by, collection.note, items.length + " works"].filter(Boolean).join(" · "),
+      text: [
+        ...collection.groups.map(group => group.title),
+        ...items.flatMap(item => [item.id, item.title, item.alt, item.by, item.video && "process video"]),
+      ].filter(Boolean).join(" "),
+    });
+  }
   return { hits: ranked(records, query) };
 }
 

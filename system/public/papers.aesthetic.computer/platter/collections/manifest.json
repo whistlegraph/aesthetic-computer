@@ -1,0 +1,227 @@
+{
+  "collections": [
+    {
+      "id": "green",
+      "title": "where does the green go?",
+      "by": "@jeffrey",
+      "highlight": "green",
+      "note": "Marker study · Brooklyn, July 2014 · 5 × 7 in",
+      "url": "https://papers.aesthetic.computer/platter/collections/green/",
+      "groups": [
+        {
+          "title": "draw someone twice. move the green from behind them onto their face.",
+          "items": [
+            {
+              "position": 1,
+              "id": "drawing:3061",
+              "title": "Lali on Green",
+              "url": "https://drawings-rey-sc.jas.life/drawings/lali-on-green",
+              "image": "https://drawings-rey-sc.jas.life/drawings/3061/medium_20150310145559.jpg",
+              "scan": "https://drawings-rey-sc.jas.life/drawings/3061/max_20150310145559.jpg",
+              "alt": "Lali with her eyes closed, black hair falling past her face against a bright green ground.",
+              "date": "2014-07"
+            },
+            {
+              "position": 2,
+              "id": "drawing:3060",
+              "title": "Greenfaced Lali",
+              "url": "https://drawings-rey-sc.jas.life/drawings/greenfaced-lali",
+              "image": "https://drawings-rey-sc.jas.life/drawings/3060/medium_20150310145533.jpg",
+              "scan": "https://drawings-rey-sc.jas.life/drawings/3060/max_20150310145533.jpg",
+              "alt": "A face cut out of thick black strokes. Short green marks cross the forehead, cheek and chin.",
+              "date": "2014-07"
+            }
+          ]
+        },
+        {
+          "title": "fill the whole background. then see how little green you can get away with.",
+          "items": [
+            {
+              "position": 3,
+              "id": "drawing:3159",
+              "title": "Untitled",
+              "url": "https://drawings-rey-sc.jas.life/drawings/25a7e8bc-3b31-4fd4-b48f-fef437c6aff7",
+              "image": "https://drawings-rey-sc.jas.life/drawings/3159/medium_20150312220119.jpg",
+              "scan": "https://drawings-rey-sc.jas.life/drawings/3159/max_20150312220119.jpg",
+              "alt": "A shape in red, yellow and blue floats in a green field, with a narrow band of bare paper around it.",
+              "date": "2014-07"
+            },
+            {
+              "position": 4,
+              "id": "drawing:3162",
+              "title": "Twoface",
+              "url": "https://drawings-rey-sc.jas.life/drawings/twoface",
+              "image": "https://drawings-rey-sc.jas.life/drawings/3162/medium_20150312220304.jpg",
+              "scan": "https://drawings-rey-sc.jas.life/drawings/3162/max_20150312220304.jpg",
+              "alt": "Two faces share a pair of running legs in yellow stripes. Small green shoes touch the blue ground.",
+              "date": "2014-07"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "markers",
+      "title": "drawing with markers",
+      "by": "@jeffrey",
+      "highlight": "markers",
+      "note": "Brooklyn, 2016 · 12 × 9 in",
+      "sack": "b4v",
+      "url": "https://papers.aesthetic.computer/platter/collections/markers/",
+      "groups": [
+        {
+          "title": "draw three plants. give each one a different kind of line.",
+          "items": [
+            {
+              "position": 1,
+              "id": "drawing:3775",
+              "title": "Counting Garden",
+              "url": "https://drawings-rey-sc.jas.life/drawings/counting-garden",
+              "image": "https://drawings-rey-sc.jas.life/drawings/3775/medium_20160414113727.jpg",
+              "scan": "https://drawings-rey-sc.jas.life/drawings/3775/max_20160414113727.jpg",
+              "alt": "Two yellow flowers marked 1, 2, 3 grow between a blue checkered dome and a red striped arch.",
+              "date": "2016-02",
+              "video": "https://www.youtube.com/watch?v=JWVDz7itVeA"
+            },
+            {
+              "position": 2,
+              "id": "drawing:3781",
+              "title": "Three Plants",
+              "url": "https://drawings-rey-sc.jas.life/drawings/three-plants",
+              "image": "https://drawings-rey-sc.jas.life/drawings/3781/medium_20160414114704.jpg",
+              "scan": "https://drawings-rey-sc.jas.life/drawings/3781/max_20160414114704.jpg",
+              "alt": "Three plants stand on a red strip. A green diamond, two sprouts in grey pipes and a blue spiral reach up into a pale sky.",
+              "date": "2016-03",
+              "video": "https://www.youtube.com/watch?v=6a5crGpDRp8"
+            }
+          ]
+        },
+        {
+          "title": "leave a little paper between the figure and the background.",
+          "items": [
+            {
+              "position": 3,
+              "id": "drawing:3773",
+              "title": "Shadow Snail",
+              "url": "https://drawings-rey-sc.jas.life/drawings/shadow-snail",
+              "image": "https://drawings-rey-sc.jas.life/drawings/3773/medium_20160414113524.jpg",
+              "scan": "https://drawings-rey-sc.jas.life/drawings/3773/max_20160414113524.jpg",
+              "alt": "A black-outlined snail with a red striped head casts a looping purple shadow on bands of green.",
+              "date": "2016-02",
+              "video": "https://www.youtube.com/watch?v=RFgToj98yTw"
+            },
+            {
+              "position": 4,
+              "id": "drawing:3770",
+              "title": "Handball Kid",
+              "url": "https://drawings-rey-sc.jas.life/drawings/handball-kid",
+              "image": "https://drawings-rey-sc.jas.life/drawings/3770/medium_20160414113247.jpg",
+              "scan": "https://drawings-rey-sc.jas.life/drawings/3770/max_20160414113247.jpg",
+              "alt": "A yellow-faced kid holds up a ball against a streaky purple court. A narrow strip of white paper separates them from the purple.",
+              "date": "2016-02",
+              "video": "https://www.youtube.com/watch?v=p-9DxsFlREM"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "no-painting",
+      "title": "No Painting",
+      "by": "@jeffrey",
+      "url": "https://papers.aesthetic.computer/platter/collections/no-painting/",
+      "groups": [
+        {
+          "items": [
+            {
+              "position": 1,
+              "id": "paper:who-is-painting",
+              "title": "Who Is Painting",
+              "url": "https://papers.aesthetic.computer/who-is-painting-26-arxiv.pdf",
+              "date": "2026-11-04"
+            },
+            {
+              "position": 2,
+              "id": "paper:who-is-still-no-painting",
+              "title": "Who Is Still No Painting?",
+              "url": "https://papers.aesthetic.computer/who-is-still-no-painting-26-arxiv.pdf",
+              "date": "2026-11-17"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "membership": {
+    "drawing:3061": [
+      {
+        "collection": "green",
+        "group": 1,
+        "position": 1
+      }
+    ],
+    "drawing:3060": [
+      {
+        "collection": "green",
+        "group": 1,
+        "position": 2
+      }
+    ],
+    "drawing:3159": [
+      {
+        "collection": "green",
+        "group": 2,
+        "position": 3
+      }
+    ],
+    "drawing:3162": [
+      {
+        "collection": "green",
+        "group": 2,
+        "position": 4
+      }
+    ],
+    "drawing:3775": [
+      {
+        "collection": "markers",
+        "group": 1,
+        "position": 1
+      }
+    ],
+    "drawing:3781": [
+      {
+        "collection": "markers",
+        "group": 1,
+        "position": 2
+      }
+    ],
+    "drawing:3773": [
+      {
+        "collection": "markers",
+        "group": 2,
+        "position": 3
+      }
+    ],
+    "drawing:3770": [
+      {
+        "collection": "markers",
+        "group": 2,
+        "position": 4
+      }
+    ],
+    "paper:who-is-painting": [
+      {
+        "collection": "no-painting",
+        "group": 1,
+        "position": 1
+      }
+    ],
+    "paper:who-is-still-no-painting": [
+      {
+        "collection": "no-painting",
+        "group": 1,
+        "position": 2
+      }
+    ]
+  }
+}

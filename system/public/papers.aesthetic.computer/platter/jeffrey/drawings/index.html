@@ -82,6 +82,7 @@ footer { border-top:1px solid var(--line); color:var(--dim); font-size:11px; pad
   <div class="sub">a visual history of picture-making, recovered from the public <a href="https://drawings-rey-sc.jas.life" target="_blank">drawings.rey.sc</a> Ruby on Rails archive</div>
   <nav class="tabs" aria-label="Jeffrey platter sections">
     <a class="tab active" href="./">drawings · 3,996</a>
+    <a class="tab" href="../../collections/">collections</a>
     <a class="tab" href="../">instagram · 457</a>
     <a class="tab" href="../../jeffrey-lexicon/">lexicon</a>
   </nav>
@@ -187,6 +188,24 @@ function render() {
   $('more').textContent = `show ${Math.min(PAGE,list.length-shown).toLocaleString()} more`;
 }
 
+// Collection membership shouldn't block opening the drawing.
+let collections;
+async function linkCollections(row, panel) {
+  collections ??= fetch("../../collections/manifest.json").then(r => {
+    if (!r.ok) throw new Error("Collections unavailable");
+    return r.json();
+  }).catch(() => { collections = null; });
+  const index = await collections;
+  const entries = index?.membership?.["drawing:" + row.id] ?? [];
+  for (const { collection, position } of entries) {
+    const list = index.collections.find(c => c.id === collection);
+    if (!list) continue;
+    const a = document.createElement("a");
+    a.href = "../../collections/" + encodeURIComponent(list.id) + "/#drawing-" + row.id;
+    a.textContent = list.title + " · " + position;
+    panel.append(a);
+  }
+}
 function open(row) {
   $('lb').innerHTML = `
     <div class="lb-image"><img src="${row.thumb}" alt="${escapeHtml(row.title)}"></div>
@@ -199,6 +218,7 @@ function open(row) {
       <a href="${row.original}" target="_blank">original image ↗</a>
     </div>`;
   $('lightbox').classList.add('open'); document.body.style.overflow = 'hidden';
+  linkCollections(row, $('lb').querySelector('.lb-info'));
   const preview = $('lb').querySelector('.lb-image img');
   const hires = new Image();
   hires.onload = () => { preview.src = row.medium; };

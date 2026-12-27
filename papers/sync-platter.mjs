@@ -329,3 +329,5 @@ function main() {
 
 main();
 await import("./nmsearch/build.mjs");
+const { build } = await import("./collections/build.mjs");
+build();
