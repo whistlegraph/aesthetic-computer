@@ -5,7 +5,7 @@
   <link rel="alternate" type="text/html" href="https://papers.aesthetic.computer/"/>
   <link rel="self" type="application/atom+xml" href="https://papers.aesthetic.computer/feed.xml"/>
   <id>https://papers.aesthetic.computer/</id>
-  <updated>2026-12-24T17:54:29.322Z</updated>
+  <updated>2026-12-27T03:16:57.551Z</updated>
   <author>
     <name>@jeffrey</name>
     <uri>https://prompt.ac/@jeffrey</uri>
@@ -16,7 +16,7 @@
     <title>Whistlegraph</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/whistlegraph-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/whistlegraph-26-arxiv.pdf</id>
-    <updated>2026-12-24T17:54:29.322Z</updated>
+    <updated>2026-12-27T03:16:57.551Z</updated>
     <published>2026-03-21T00:00:00.000Z</published>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
@@ -26,8 +26,56 @@
     <title>Pick the Type First</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/pick-the-type-first-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/pick-the-type-first-26-arxiv.pdf</id>
-    <updated>2026-12-24T17:54:29.322Z</updated>
+    <updated>2026-12-27T03:16:57.551Z</updated>
     <published>2026-10-30T00:00:00.000Z</published>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>Aesthetic Network Traffic Report</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf</id>
+    <updated>2026-12-27T03:16:57.481Z</updated>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>Taking Turf</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf</id>
+    <updated>2026-12-27T03:16:57.481Z</updated>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>iOS So Far</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf</id>
+    <updated>2026-12-27T03:16:57.478Z</updated>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>No Paint 3.0: The Full Shape</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf"/>
+    <id>https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf</id>
+    <updated>2026-12-27T03:16:57.437Z</updated>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>Close of August &apos;26</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/close-of-august-26-essay.pdf"/>
+    <id>https://papers.aesthetic.computer/close-of-august-26-essay.pdf</id>
+    <updated>2026-12-27T03:16:57.433Z</updated>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>Paying for Strangers</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf</id>
+    <updated>2026-12-27T03:16:57.087Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -40,54 +88,6 @@
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
     <summary type="text">Thirteen carols · letter notes for guitar · 16:9 — Thirteen Christmas carols in letter notes, one song to a widescreen page, set large enough to read from a television while playing guitar. Each note sits above its syllable, and a map on every page shows where the notes fall in the first four frets.</summary>
-  </entry>
-  <entry>
-    <title>Taking Turf</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf"/>
-    <id>https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf</id>
-    <updated>2026-12-24T17:54:29.169Z</updated>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-  </entry>
-  <entry>
-    <title>Aesthetic Network Traffic Report</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf"/>
-    <id>https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf</id>
-    <updated>2026-12-24T17:54:29.168Z</updated>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-  </entry>
-  <entry>
-    <title>iOS So Far</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf"/>
-    <id>https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf</id>
-    <updated>2026-12-24T17:54:29.164Z</updated>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-  </entry>
-  <entry>
-    <title>No Paint 3.0: The Full Shape</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf"/>
-    <id>https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf</id>
-    <updated>2026-12-24T17:54:29.103Z</updated>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-  </entry>
-  <entry>
-    <title>Close of August &apos;26</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/close-of-august-26-essay.pdf"/>
-    <id>https://papers.aesthetic.computer/close-of-august-26-essay.pdf</id>
-    <updated>2026-12-24T17:54:29.098Z</updated>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-  </entry>
-  <entry>
-    <title>Paying for Strangers</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf"/>
-    <id>https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf</id>
-    <updated>2026-12-24T17:54:28.537Z</updated>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
   </entry>
   <entry>
     <title>AC Sound</title>
