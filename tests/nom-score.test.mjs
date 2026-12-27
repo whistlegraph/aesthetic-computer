@@ -72,12 +72,17 @@ test("Nom assigns the rank and result label on both reads and writes for every g
     const response = await handler({ httpMethod: "POST", body: JSON.stringify(invalid) });
     assert.equal(response.statusCode, 400);
   }
-  assert.equal(connections, 0);
   const post = (body, account) => handler({ httpMethod: "POST", body: JSON.stringify(body), headers: { account } });
+  const parfait = { game: "purrfait", level: 20, correct: 14 };
+  for (const score of [33, 126])
+    assert.equal((await post({ ...parfait, score }, "ice")).statusCode, 400);
+  assert.equal((await post({ ...parfait, score: 50, correct: 21 }, "ice")).statusCode, 400);
+  assert.equal(connections, 0);
   assert.equal((await post({ score: 5 })).statusCode, 401);
   assert.equal((await post({ score: 5 }, "visitor")).statusCode, 403);
-  for (const game of ["numbnom", "engnom", "mexinom", "dannom", "rusnom", "catnom", "notenom", "artnom", "numrank", "kokazo"]) {
-    const response = await post({ game, score: "125", user: "guest", handle: "@a", rank: 3, verification: "server-verified" }, "ice");
+  for (const game of ["numbnom", "engnom", "mexinom", "dannom", "rusnom", "catnom", "notenom", "artnom", "numrank", "kokazo", "purrfait"]) {
+    const run = game === "purrfait" ? { level: 19, correct: 15 } : {};
+    const response = await post({ game, ...run, score: "125", user: "guest", handle: "@a", rank: 3, verification: "server-verified" }, "ice");
     assert.equal(response.statusCode, 200);
     const saved = JSON.parse(response.body);
     assert.equal(saved.verification, "player-reported");
@@ -89,12 +94,20 @@ test("Nom assigns the rank and result label on both reads and writes for every g
     assert.equal(stored.get(game).user, "ice");
     assert.ok(!("verification" in stored.get(game)));
     stored.get(game).verification = "server-verified"; // Even a mislabeled older row.
-    const best = JSON.parse((await post({ game, score: 5 }, "ice")).body);
+    const best = JSON.parse((await post({ game, level: 5, score: 5 }, "ice")).body);
     assert.equal(best.improved, false);
     assert.deepEqual(best.run, saved.run);
     const board = await handler({ httpMethod: "GET", queryStringParameters: { game } });
     assert.deepEqual(JSON.parse(board.body), { game, verification: "player-reported", scores: [saved.run] });
   }
+  const tied = { ...parfait, score: 125 };
+  assert.equal((await post(tied)).statusCode, 401);
+  assert.equal((await post(tied, "visitor")).statusCode, 403);
+  const higher = JSON.parse((await post(tied, "ice")).body);
+  assert.equal(higher.improved, true);
+  assert.equal(higher.run.level, 20);
+  assert.equal(higher.run.correct, 14);
+  assert.equal(stored.get("kokazo").level, 1);
 });
 
 test("Nom run ordering resolves score, level, correct, then first achievement", () => {

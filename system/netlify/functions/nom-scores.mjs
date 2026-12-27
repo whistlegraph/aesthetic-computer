@@ -13,6 +13,7 @@ const GAMES = new Set([
   "numbnom", "engnom", "mexinom", "dannom", "rusnom", "catnom", "notenom", "artnom",
   "numrank", // mental-math sprint — shares the per-user best-run ladder
   "kokazo", // catching game — scores only, no level or correct count
+  "purrfait", // scoops stacked and perfect drops break ties
 ]);
 
 // A verified handle identifies the submitter. The server has no input
@@ -49,6 +50,13 @@ export async function handler(event) {
   const name = body.game ?? event.queryStringParameters?.game ?? "dannom";
   const game = typeof name === "string" && name.toLowerCase();
   if (!GAMES.has(game)) return respond(400, { message: "Unknown Nom game." });
+  if (game === "purrfait" && run) {
+    // Every scoop earns one. A perfect streak adds 1, 2, 3… until it breaks.
+    const { score, level: scoops, correct: perfect } = run;
+    const bonus = score - scoops;
+    if (perfect > scoops || bonus < perfect || bonus > perfect * (perfect + 1) / 2)
+      return respond(400, { message: "Invalid Purrfait totals." });
+  }
 
   const database = await connect();
   const scores = database.db.collection("nom-scores");
