@@ -11,8 +11,13 @@ export function impactMotion(event, body, captured) {
   // pose was several ticks behind. The same death always has the same pose.
   let seed = Math.imul(event.tick+1,2654435761) ^ Math.imul(event.seat+1,1597334677);
   const random = () => ((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
-  const gore=new Gore({random});
-  if (captured) return Object.assign(gore,structuredClone(captured));
+  // A captured hit goes on as it did live, strings and bubbles and all. A print stays as it was always printed.
+  const gore=new Gore({random,sticky:!!captured?.sticky});
+  if (captured) {
+    const {sticky,...state}=structuredClone(captured);
+    if (sticky) Object.assign(gore.sticky,sticky);
+    return Object.assign(gore,state);
+  }
   const {at}=event;
   const dir=event.fell ? {x:0,y:1,z:0} : event.dir || {x:0,y:0,z:1};
   if (event.kind==='landing') {

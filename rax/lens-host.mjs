@@ -1633,7 +1633,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     })});
     this.layers = [camera(), camera()];
     this.cameras = [...this.layers, camera(), camera()];
-    if (!this.isReplayTarget) this.scene.goo = new GooPass(device, this.gooPipe, this.cameras, this.gooHudPipe, this.bubblePipe);
+    if (!this.isReplayTarget || this.isFilmTarget) this.scene.goo = new GooPass(device, this.gooPipe, this.cameras, this.gooHudPipe, this.bubblePipe);
     if (this.snowPipe && !this.isReplayTarget && !this.isPrintTarget) this.scene.snow = new SnowPass(device, this.snowPipe, this.cameras, this.smooth);
     this.bindWorldLayers();
   }
@@ -1711,6 +1711,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // before the main view writes its geometry, including in split screen.
     const target = Object.create(this);
     target.isReplayTarget = true;
+    target.isFilmTarget = !mirror && !portal; // (A tape has its own gore, drawn as one skin as the eye's is.)
     // The mirror has a different camera and submits before the eye. Never
     // flush the eye's pending instances into it or into a wrist recording.
     target.resident = null;

@@ -9,7 +9,7 @@ import { drawMidlife, gibDisplay } from './midlife-view.mjs';
 import { popOnFace } from './pop.mjs';
 import { lensFor, sunglassesOnFace, paneRect, SUNGLASSES_COST } from './sunglasses.mjs';
 import { renderImpact, seaImpact, filmLight } from './gib-print.mjs';
-import { gooFields, gooModel } from './gore-goo.mjs';
+import { gooFields, gooModel, packGoo, packedShapes, unpackGoo } from './gore-goo.mjs';
 import { captureImpact, gibBursts, gibLead, gibReplay, gibSample } from './gib-replay.mjs';
 import { makeGuestTitle, guestPlayHint, titleLayout, padLayout as titlePadLayout, steamCard, steamControl } from './guest-title.mjs';
 import { pairCard } from './pair-card.mjs';
@@ -3525,6 +3525,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // Several socket snapshots can arrive before the next animation frame.
       gibWorld.hit=e;
       gibWorld.impact=captureImpact(gore,()=>emitEffect(e));
+    } else if (e.type==='gib' && e.struck && e.seat===impactRecord?.seat && e.tick===impactRecord.event.tick && !impactRecord.world.impact) {
+      // (The burst waited for the body, and the record was made while it did.)
+      impactRecord.world.hit=e;
+      impactRecord.world.impact=captureImpact(gore,()=>emitEffect(e));
     } else emitEffect(e);
   }
   function emitEffect(e) {
@@ -4414,7 +4418,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
   }
-  function drawTapeActors(fd, live, worldTime, rigPrefix = 'tape') {
+  // (`camera`: the tape's own, when it can draw the wet of the gore as one skin. The others are given round shapes.)
+  function drawTapeActors(put, live, worldTime, rigPrefix = 'tape', camera = null) {
+    const wetly = !!camera?.takesGoo;
+    const fd = (mesh, ...pose) => put(mesh.goo ? wetly ? gooModel(unpackGoo(mesh)) : packedShapes(mesh) : mesh, ...pose);
     const now = worldTime * 1000, follow = live.me;
     tapeWeather(fd, live, worldTime);
     if (live.actors) {
@@ -4451,9 +4458,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (own) fd(sourceFrame(own, worldTime).vertices, hx, hy - (bossBody(kind,stage)?.centerY ?? ENEMIES[kind].centerY ?? 0) * formed, hz, (hyaw * Math.PI) / 180, 0, formed);
       else fd(enemyHeads[(Math.sin(t * 9) > 0 ? 2 : 0) + (Math.sin(t * 23) > 0.2 ? 1 : 0)], hx, hy, hz, (hyaw * Math.PI) / 180, Math.sin(t * 2.3) * 0.18, 2.4 * formed, Math.sin(t * 3.1) * 0.35);
     }
-    for (const g of live.parts || []) {
-      const fig = g.seat == null ? null : fighterFor(g.seat, live.members?.find(m => m.seat === g.seat), live.players?.[g.seat]?.tee);
-      const m = fig?.[g.part] || goreModels[g.part];
+    let parts = live.parts || [];
+    if (live.gore && wetly) {
+      const wet = gooFields(live.gore, camera.eye), smooth = parts;
+      if (wet.fields.length) fd(gooModel(wet.fields), 0, 0, 0);
+      // (A body's own parts are first in both, and between two steps the replay has them already.)
+      parts = live.gore.draws(wet);
+      for (let k = 0; k < parts.length && parts[k].seat != null && !parts[k].part.startsWith('gib-') && smooth[k]?.part === parts[k].part; k++) parts[k] = smooth[k];
+    }
+    for (const g of parts) {
+      const member = g.seat == null ? null : live.members?.find(m => m.seat === g.seat);
+      const fig = g.seat == null ? null : fighterFor(g.seat, member, live.players?.[g.seat]?.tee);
+      const style = g.part === 'hair' || g.part === 'face' ? hairStyle(member?.handle) : null;
+      const m = style ? (g.zombie ? null : g.part === 'hair' ? style.mesh : eyeFor({ yaw: 0, pitch: 0, alive: false }, g.seat, now, null, 'flat', fig?.lightMouth, style)) : fig?.[g.part] || goreModels[g.part];
       if (m) fd(m, g.x, g.y, g.z, g.yaw, g.pitch, g.scale, g.roll);
     }
     if (!live.fx) {
@@ -4507,7 +4524,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const light=film?.light;
     const course=film?.course && voyage(lens.time,light?.focusedBowl);
     camera.replaySky(live.scenery ? live.scenery.dome : roomSky,course && skyFrame(course));
-    drawTapeActors(fd, live, live.time);
+    drawTapeActors(fd, live, live.time, 'tape', camera);
     for (const part of live.fx || []) fd(...part);
     for (const part of live.roomParts || live.scenery?.parts || roomParts) fd(...part);
     lens.time ??= live.time;
@@ -7068,7 +7085,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Keep the point of entry while the swimmer drifts under the surface.
     const sameLife=keepWorld && gibWorld?.seat===seat && gibWorld.room===roomKey && gibWorld.life===me.life;
     const splash=keepWorld && course && me.seaTicks ? (sameLife && gibWorld.splash) || {x:me.x,z:me.z} : null;
-    gibWorld=keepWorld ? {parts:roomRec,sky,dome:roomSky,course,time:windSeconds,half,splash,
+    gibWorld=keepWorld ? {parts:roomRec,sky,dome:roomSky,course,time:windSeconds,half:ice?1e4:half,splash,
       frames:sameLife ? gibWorld.frames : [],
       weather:weather && {rain:weather.rain,snow:weather.snow,wind:weather.wind,from:weather.from},
       look:{lit:LIT,bend:projector.lens,daylight,darkOutline,grain:lensNow?.grain,chroma:lensNow?.chroma,
@@ -7078,7 +7095,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         court:courtLight && {heat:courtLight.heat,score:courtLight.score},
         rocket:courtLight?.rocket && {kind:'rocket',startedAt:duel.startedAt,door:rocketDoorTick(items),
           result:duel.result && {endedAt:duel.result.endedAt}}},
-      slab:scheme?null:ice?iceSlab:slabOf(half),room:roomKey,life:me.life,seat} : null;
+      slab:scheme?null:ice?wideIce:slabOf(half),room:roomKey,life:me.life,seat} : null;
     if (filmSample) {
       if (gibWorld) gibFrame=gibSample(gibWorld.frames,trainingTick,me);
       else if (depth && impactRecord && !impactRecord.drawn)
@@ -8383,7 +8400,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         players.flatMap((p, i) => p?.alive && !p.bike && !p.skyEntry ? [{ seat: i, x: p.x, base: p.y - eyeHeightOf(p), z: p.z, yaw: p.yaw * Math.PI / 180, self: i === seat }] : []));
       // 🫠 The wet of it as one skin, where the card can (gore-goo.mjs). What it leaves, and every other host, has the plain shapes.
       const wet = !blackout && projector.takesGoo ? gooFields(gore, projector.eye || camera) : null;
-      if (wet?.fields.length) draw(gooModel(wet.fields), 0, 0, 0, 0, 0, 1, 0, false);
+      if (wet?.fields.length) draw(gooModel(wet.fields), 0, 0, 0, 0, 0, 1, 0, false, filmActors ? packGoo(wet.fields) : undefined);
       for (const g of gore.draws(wet)) {
         if (blackout && g.part.startsWith('splat')) continue;
         const fig = g.seat === undefined ? null : fighterFor(g.seat, members.find(m => m.seat === g.seat), players[g.seat]?.tee);

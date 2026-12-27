@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Gore } from '../gore.mjs';
-import { GOO, gooFields, gooModel } from '../gore-goo.mjs';
+import { GOO, gooFields, gooModel, gooShapes } from '../gore-goo.mjs';
 
 const seeded = n => () => (n = (n * 16807) % 2147483647) / 2147483647;
 const body = { x: 0, base: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vy: 0, vz: 0 };
@@ -61,7 +61,7 @@ test('every ball has its plain shape in the model, in its own field\'s run', () 
   const gore = new Gore({ sticky: true, random: seeded(5) });
   gore.gib(blast, body); run(gore, .5);
   const wet = gooFields(gore, eye), made = gooModel(wet.fields); let at = 0;
-  for (const f of made.volumes) { assert.equal(f.start, at); assert.equal(f.end - f.start, f.balls.length * 72); at = f.end; }
+  for (const f of made.volumes) { assert.equal(f.start, at); assert.equal(f.end - f.start, f.balls.length * 144); at = f.end; }
   assert.equal(at, made.length);
   assert.ok(gore.draws(wet).every(d => d.part !== 'gib-meat'));
   assert.ok(gooFields(gore, { x: 500, y: 0, z: 0 }).fields.length === 0, 'far off it is plain');
@@ -93,4 +93,12 @@ test('every drop that lands is handed over to be heard, once', () => {
   run(gore, 5, () => { const r = gore.takeRain(); landed += r.landed.length; air = Math.max(air, r.flying); assert.ok(Number.isFinite(r.middle.x)); });
   assert.ok(landed > 150 && landed === stopped, landed + ' of ' + stopped); assert.ok(air > 60);
   assert.equal(gore.takeRain().landed.length, 0);
+});
+
+test('what stands in for a field that did not fit is the colour of blood', () => {
+  const color = [150, 14, 24], fields = [{ blend: .03, material: 'gore', balls: [{ center: [0, 1, 0], radius: .1, color }, { center: [1, 1, 0], radius: .02, color }] }];
+  for (const made of [gooModel(fields), gooShapes(fields)]) {
+    assert.ok(made.length % 18 === 0 && made.length > 0);
+    for (let i = 3; i < made.length; i += 6) assert.ok(made[i] <= 1 && made[i] > made[i + 1] * 3 && made[i] > made[i + 2] * 3, `${made.slice(i, i + 3)}`);
+  }
 });

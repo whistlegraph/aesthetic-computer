@@ -33,10 +33,12 @@ export function gibSample(frames,tick,p,impact) {
 // link from a spurt to its ragdoll while leaving the live simulation alone.
 export function captureImpact(gore,emit) {
   const keys=['dolls','gibs','drops','spurts','splats','fountains'];
-  const prior=new Set(keys.flatMap(key=>gore[key]));
+  const prior=new Set([...keys.flatMap(key=>gore[key]),...(gore.sticky ? [...gore.sticky.strings,...gore.sticky.bubbles] : [])]);
   emit();
   const state={time:gore.time};
   for (const key of keys) state[key]=gore[key].filter(part=>!prior.has(part));
+  // (Its strings and bubbles hold on to those same bodies, so they are cloned with them.)
+  if (gore.sticky) state.sticky={strings:gore.sticky.strings.filter(s=>!prior.has(s)),bubbles:gore.sticky.bubbles.filter(b=>!prior.has(b))};
   if (state.dolls.length || state.gibs.length) return structuredClone(state);
 }
 
@@ -178,10 +180,12 @@ export function gibReplay(record, member, angle) {
   const armed=actors.some(f=>f.gear.length);
   const burst=bursts.find(b=>b.tick===tick && Math.hypot(b.at.x-at.x,b.at.y-at.y,b.at.z-at.z)<4)?.at;
   const captured=world.hit?.tick===tick && world.impact;
+  // The wet kind moves by the same small steps as its bodies (gore-body.mjs), so slow motion has somewhere to go between ticks.
   let motion, step, previous, current, began, picture, paused;
   const pose = () => ({parts:motion.draws(),aim:motion.cameraTargets()[0] || at});
   function aftermath(offset,still) {
-    const target = Math.ceil(offset);
+    const grain=!still && captured?.sticky ? 3 : 1;
+    const target = Math.ceil(offset*grain);
     if (!motion || target < step || still!==paused) {
       motion = impactMotion(event,body,!still && captured);
       paused=still;
@@ -190,11 +194,11 @@ export function gibReplay(record, member, angle) {
     }
     while (step < target) {
       previous = current;
-      motion.step(1/HZ,world.solids,world.half,world.slab);
+      motion.step(1/HZ/grain,world.solids,world.half,world.slab);
       step++;
       if (step>=target-1) current=pose();
     }
-    return blend(previous,current,1+offset-step);
+    return blend(previous,current,1+offset*grain-step);
   }
   function read(now,still=false,full=false) {
     began ??= now;
@@ -239,6 +243,7 @@ export function gibReplay(record, member, angle) {
       // continues from its own initial velocities, even after leaving the room.
       const pose = aftermath(offset,still);
       live.parts = pose.parts;
+      if (!still && motion.sticky) live.gore = motion;
       aim = pose.aim;
     }
     live.shot = camera(aim,t,angle,event.kind==='blast',live.parts,!still && armed,!still && burst);

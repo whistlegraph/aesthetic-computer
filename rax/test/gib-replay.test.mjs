@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { captureImpact, gibBursts, gibLead, gibReplay, gibSample } from '../gib-replay.mjs';
+import { gooFields, gooShapes, packGoo, packedShapes, unpackGoo } from '../gore-goo.mjs';
 import { Gore } from '../gore.mjs';
 import { drawSabers } from '../saber-model.mjs';
 import { setSkin, skinOf } from '../skin.mjs';
@@ -235,4 +236,52 @@ test('the wall only plays in view and leaves shop targets alone',()=>{
   draw();
   assert.equal(draws,1);
   assert.equal(frame.screenHit,null);
+});
+
+test('a live, sticky hit is replayed sticky: strings, bubbles and bleeding, and never on the shirt',()=>{
+  const gore=new Gore({sticky:true,random:()=>.48}), p={...body,x:2.9,base:.1,z:.02};
+  gore.gib({...event,seat:4,tick:40},p);
+  const others=new Set([...gore.sticky.strings,...gore.sticky.bubbles]);
+  const impact=captureImpact(gore,()=>gore.gib(event,p));
+  assert.ok(impact.sticky.strings.length && impact.sticky.strings.length===gore.sticky.strings.filter(s=>!others.has(s)).length);
+  const film=gibReplay({...source,world:{...world,hit:event,impact}});
+  const first=film.read(0);
+  assert.ok(first.gore.sticky);
+  let wet=0,bubbles=0,drops=0;
+  for (let ms=0;ms<6000;ms+=50) {
+    const live=film.read(ms);
+    if (!live.gore) continue;
+    const {fields}=gooFields(live.gore,live.shot.eye);
+    wet=Math.max(wet,fields.length); bubbles=Math.max(bubbles,live.gore.sticky.bubbles.length); drops=Math.max(drops,live.gore.drops.length);
+    assert.ok(live.parts.every(g=>Number.isFinite(g.x+g.y+g.z)));
+  }
+  assert.ok(wet>4 && bubbles>0 && drops>70,`${wet} fields, ${bubbles} bubbles, ${drops} drops`);
+  assert.equal(film.read(300,true).gore,undefined);
+  assert.deepEqual(film.read(300,true).parts,impactParts(event,body,world).parts);
+});
+
+test('the wet of a frame is kept in numbers and comes back the same, or as round shapes',()=>{
+  const gore=new Gore({sticky:true,random:()=>.48});
+  gore.gib(event,{...body,x:2.9,base:.1,z:.02});
+  for (let i=0;i<60;i++) gore.step(1/HZ,[],8,world.slab);
+  const {fields}=gooFields(gore,{x:0,y:2,z:4}), kept=packGoo(fields), back=unpackGoo(kept);
+  assert.equal(back.length,fields.length);
+  assert.ok(kept.goo.byteLength<48*1024);
+  for (const [i,f] of fields.entries()) {
+    assert.equal(back[i].material,f.material);
+    assert.ok(Math.abs(back[i].blend-f.blend)<1e-6);
+    for (const [j,b] of f.balls.entries()) {
+      const q=back[i].balls[j];
+      for (const k of [0,1,2]) { assert.ok(Math.abs(q.center[k]-b.center[k])<1e-4); assert.ok(Math.abs(q.color[k]-b.color[k])<1e-3); }
+      assert.ok(Math.abs(q.radius-b.radius)<1e-5); assert.equal(!!q.flat,!!b.flat);
+    }
+  }
+  const shapes=gooShapes(back);
+  assert.equal(packedShapes(kept),packedShapes(kept));
+  assert.deepEqual(packedShapes(kept),shapes);
+  assert.ok(shapes.length && shapes.length%18===0 && shapes.every(Number.isFinite));
+  // Every side faces out: its winding is that of the other models.
+  const [ax,ay,az,,,,bx,by,bz,,,,cx,cy,cz]=shapes, first=back.flatMap(f=>f.balls.filter(b=>!b.flat || f.material==='bubble' && b.radius>.03))[0].center;
+  const n=[(by-ay)*(cz-az)-(bz-az)*(cy-ay),(bz-az)*(cx-ax)-(bx-ax)*(cz-az),(bx-ax)*(cy-ay)-(by-ay)*(cx-ax)];
+  assert.ok(n[0]*(ax-first[0])+n[1]*(ay-first[1])+n[2]*(az-first[2])>0);
 });

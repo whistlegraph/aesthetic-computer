@@ -309,19 +309,70 @@ export function gooFields(gore, eye) {
   return { fields, bubbles: [], ...rest };
 }
 
-// Four sides for each ball: what a mirror, or a card already at its limit, draws instead.
-const TETRA = [[0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2]].flat(), CORNER = [[0, 1.3, 0], [1.2, -.5, 0], [-.6, -.5, 1.05], [-.6, -.5, -1.05]];
+// 📼 A frame of it for a tape: eight numbers a ball and none of the triangles (they were a quarter of a megabyte a frame).
+const MATTER = ['gore', 'bubble'];
+export function packGoo(fields) {
+  const goo = new Float32Array(fields.reduce((n, f) => n + 3 + f.balls.length * 8, 0));
+  let at = 0;
+  for (const f of fields) {
+    goo[at++] = f.balls.length; goo[at++] = f.blend; goo[at++] = MATTER.indexOf(f.material);
+    for (const { center, radius, color, flat } of f.balls) { goo.set([...center, radius, color[0], color[1], color[2], flat ? 1 + (color[3] ?? 0) : 0], at); at += 8; }
+  }
+  return { goo };
+}
+// A frame of a tape is drawn many times over: its shapes are made once, and are one model in what is sent out.
+const shapesOf = new WeakMap();
+export function packedShapes(packed) {
+  let made = shapesOf.get(packed);
+  if (!made) shapesOf.set(packed, made = gooShapes(unpackGoo(packed)));
+  return made;
+}
+export function unpackGoo({ goo }) {
+  const fields = [];
+  for (let at = 0; at < goo.length;) {
+    const count = goo[at++], blend = goo[at++], material = MATTER[goo[at++]], balls = [];
+    for (let k = 0; k < count; k++, at += 8) {
+      const flat = goo[at + 7], color = [goo[at + 4], goo[at + 5], goo[at + 6]];
+      if (material === 'bubble') color.push(flat - 1);
+      balls.push({ center: [goo[at], goo[at + 1], goo[at + 2]], radius: goo[at + 3], color, flat: flat > 0 });
+    }
+    fields.push({ blend, material, balls });
+  }
+  return fields;
+}
+// The same as plain round shapes, for a camera with no pass for the fields: twenty sides for a lump, eight for a drop, lit from above.
+const ICO = (() => {
+  const t = 1.618034, p = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map(q => q.map(x => x / 1.902113));
+  return [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1].map(k => p[k]);
+})();
+const OCTA = [[1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1], [-1, 1, 1], [-1, 1, -1], [-1, -1, 1], [-1, -1, -1]]
+  .flatMap(([a, b, c]) => a * b * c > 0 ? [[a, 0, 0], [0, b, 0], [0, 0, c]] : [[a, 0, 0], [0, 0, c], [0, b, 0]]);
+const LUMP = .08;
+export function gooShapes(fields) {
+  // (A puddle's ball is a great one sunk in the floor, and its stain is drawn already.)
+  const balls = fields.flatMap(f => f.balls.filter(b => !b.flat || f.material === 'bubble' && b.radius > .03));
+  const made = new Float32Array(balls.reduce((n, b) => n + (b.radius > LUMP ? ICO : OCTA).length * 6, 0));
+  let at = 0;
+  for (const { center: [x, y, z], radius, color } of balls) for (const [a, b, c] of radius > LUMP ? ICO : OCTA) {
+    const lit = (.72 + .28 * b) / 255;
+    made[at++] = x + a * radius; made[at++] = y + b * radius; made[at++] = z + c * radius;
+    made[at++] = color[0] * lit; made[at++] = color[1] * lit; made[at++] = color[2] * lit;
+  }
+  return made;
+}
+
+// Eight sides for each ball: what a mirror, or a card already at its limit, draws instead. (A model's colours go to 1, a field's to 255.)
 export function gooModel(fields) {
   let count = 0;
   for (const f of fields) count += f.balls.length;
-  const made = new Float32Array(count * 72);
+  const made = new Float32Array(count * 144);
   let at = 0;
   made.volumes = fields.map(f => {
     const start = at;
-    for (const { center: [x, y, z], radius, color, flat } of f.balls) for (const c of TETRA) {
-      const [a, b, d] = CORNER[c], r = flat ? 0 : radius;
+    for (const { center: [x, y, z], radius, color, flat } of f.balls) for (const [a, b, d] of OCTA) {
+      const r = flat ? 0 : radius, lit = (.72 + .28 * b) / 255;
       made[at++] = x + a * r; made[at++] = y + b * r; made[at++] = z + d * r;
-      made[at++] = color[0]; made[at++] = color[1]; made[at++] = color[2];
+      made[at++] = color[0] * lit; made[at++] = color[1] * lit; made[at++] = color[2] * lit;
     }
     return { ...f, start, end: at };
   });
