@@ -183,3 +183,43 @@ test("an infrastructure outage blocks only that host and expires after one minut
   tick(60001);
   assert.equal(q.take({slot:"a.1"}).code,204);
 });
+
+test("the keeper's lander claims a reviewed patch once, in order, and settles it", t => {
+  const {q,tick} = setup(t);
+  const finish = (n,extra) => {
+    const made = q.submit(ask(n,extra)).ask, job = q.take({slot}).job;
+    for (const status of ["reviewing","testing"]) q.report({...job,slot,status});
+    assert.equal(q.report({...job,slot,...ready}).code,200);
+    tick(10);
+    return made;
+  };
+  assert.equal(q.release({owner,phase:"next"}).code,204);
+  const first = finish(1), game = finish(2,{project:"rax"});
+  assert.equal(q.release({owner:"b",phase:"next"}).code,204);
+  assert.equal(q.release({owner,phase:"next",projects:[]}).code,400);
+  assert.equal(q.release({owner,id:first.id,phase:"live"}).code,409);
+  const claim = q.release({owner,phase:"next",projects:["rax"]});
+  assert.deepEqual([claim.ask.id,claim.ask.status,claim.task,claim.patch],[game.id,"deploying",task,ready.patch]);
+  // A lander that restarts mid-release is handed the same ask again.
+  assert.equal(q.release({owner,phase:"next"}).ask.id,game.id);
+  assert.equal(q.board(owner).active,1);
+  assert.equal(q.board(owner).asks[0].status,"deploying");
+  assert.equal(q.inspect({owner,id:game.id,action:"cancel"}).code,409);
+  assert.equal(q.release({owner,id:game.id,phase:"failed",reason:"secret stderr"}).code,400);
+  assert.equal(q.release({owner:"b",id:game.id,phase:"live"}).code,404);
+  assert.equal(q.release({owner,id:game.id,phase:"ready"}).ask.status,"ready");
+  assert.equal(q.release({owner,phase:"next",projects:["rax"]}).ask.id,game.id);
+  assert.equal(q.release({owner,id:game.id,phase:"live"}).ask.status,"live");
+  assert.equal(q.release({owner,id:game.id,phase:"live"}).code,409);
+  assert.equal(q.inspect({owner,id:game.id,action:"patch"}).patch,ready.patch);
+  assert.equal(q.release({owner,phase:"next"}).ask.id,first.id);
+  assert.equal(q.release({owner,id:first.id,phase:"failed",reason:"stale"}).ask.reason,"stale");
+  assert.equal(q.release({owner,phase:"next"}).code,204);
+  assert.equal(q.board(owner).active,0);
+  assert.doesNotMatch(JSON.stringify(q.board(owner)),/diff --git|Fix the/);
+  // A proposal nobody landed for a day stays a proposal.
+  const old = finish(3);
+  tick(86400001);
+  assert.equal(q.release({owner,phase:"next"}).code,204);
+  assert.equal(q.inspect({owner,id:old.id,action:"status"}).ask.status,"ready");
+});

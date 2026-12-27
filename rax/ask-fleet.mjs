@@ -187,6 +187,13 @@ export function askFleet({config,stateDir,keeper,verify,handleOf,connections,syn
     const identity = {sub:account.sub,handle:handleOf(account)};
     if (req.method==="GET") return work(identity,"status");
     const body = await jsonBody(req,2048);
+    // Publishing is the keeper's alone. Another sponsored handle keeps a
+    // private proposal, and no worker key reaches this branch.
+    if (body?.release) {
+      if (!allowed(identity) || identity.handle.toLowerCase()!==keeper) return forbidden();
+      const {id,phase,reason,projects} = body.release;
+      return call("release",{owner:ownerOf(identity),id,phase,reason,projects});
+    }
     return work(identity,body?.line,body?.request,"ac");
   }
   return {

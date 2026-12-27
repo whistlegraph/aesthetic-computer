@@ -13,8 +13,8 @@ function subject($) {
   const handle = $.user?.sub && $.handle?.();
   return handle ? JSON.stringify([$.user.sub,handle]) : null;
 }
-const active = new Set(["working","reviewing","testing"]);
-const finished = new Set(["failed","ready","cancelled"]);
+const active = new Set(["working","reviewing","testing","deploying"]);
+const finished = new Set(["failed","ready","live","cancelled"]);
 const statuses = new Set(["queued",...active,...finished]);
 const ok = ask => ask && /^[0-9a-f]{16}$/.test(ask.id) && /^(?:ac|rax)$/.test(ask.project) &&
   /^[a-z]{3,6}$/.test(ask.prox) && statuses.has(ask.status);
@@ -162,7 +162,7 @@ function strip($,board,max,count) {
   let width = 0;
   const rows = board.asks.slice(0,count).map(ask=>{
     const status = ask.status==="queued" && !board.online ? "waiting" : ask.status;
-    const color = status==="ready" ? [113,247,188] : status==="failed" ? [255,141,144] :
+    const color = status==="ready" || status==="live" ? [113,247,188] : status==="failed" ? [255,141,144] :
       active.has(status) ? [255,173,214] : [253,213,137];
     const label = ask.project.toUpperCase()+" "+ask.prox;
     const id = short(ask);

@@ -1,0 +1,19 @@
+[Unit]
+Description=Aesel lander: release the keeper's reviewed patches
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/aesel-land/core
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=GIT_TERMINAL_PROMPT=0
+ExecStart=/usr/local/bin/node aesel/bin/fleet-land.mjs --live --projects rax
+Restart=on-failure
+RestartSec=30s
+TimeoutStopSec=600s
+KillMode=mixed
+Nice=10
+UMask=0077
+
+[Install]
+WantedBy=default.target

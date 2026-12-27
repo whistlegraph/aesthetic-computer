@@ -10,6 +10,10 @@ export const leaseMs = 45000;
 const attemptMs = 15 * 60000, day = 86400000;
 const active = "('working','reviewing','testing')";
 const waiting = "('queued','working','reviewing','testing')";
+// A release is the keeper's own lander publishing a reviewed patch. It holds
+// no worker slot or lease, so it stays out of the two sets above.
+const shown = "('working','reviewing','testing','deploying')";
+const landing = ["stale","scope","regression","release"];
 const hex = n => randomBytes(n).toString("hex");
 const hash = s => createHash("sha256").update(s).digest("hex");
 const validId = s => typeof s === "string" && /^(?:[a-f0-9]{6}|[a-f0-9]{16})$/.test(s);
@@ -76,11 +80,11 @@ export function fleetQueue({directory, daily = 48, perAccount = Math.min(4,daily
   };
   function board(owner) {
     const rows = all(`SELECT id,project,thread,prox,status,attempt,created,started,updated,reason,base,checks
-       FROM asks WHERE owner=? AND (status IN ${waiting} OR updated>=?)
-       ORDER BY status IN ${active} DESC, status='queued' DESC, updated DESC, rowid DESC LIMIT 5`,
+       FROM asks WHERE owner=? AND (status IN ${waiting} OR status='deploying' OR updated>=?)
+       ORDER BY status IN ${shown} DESC, status='queued' DESC, updated DESC, rowid DESC LIMIT 5`,
       owner,now()-45*60000);
     const counts = get(`SELECT count(*) FILTER (WHERE status='queued') AS waiting,
-      count(*) FILTER (WHERE status IN ${active}) AS active FROM asks WHERE owner=?`,owner);
+      count(*) FILTER (WHERE status IN ${shown}) AS active FROM asks WHERE owner=?`,owner);
     return {...counts,asks:rows.map(view)};
   }
   function submit({owner,request,project,task,follow}) {
@@ -119,13 +123,41 @@ export function fleetQueue({directory, daily = 48, perAccount = Math.min(4,daily
       const row = find(owner,id);
       if (!row) return missing();
       if (action === "status") return {code:200,ask:view(row)};
-      if (action === "patch") return row.status === "ready" ? {code:200,ask:view(row),patch:row.patch}
+      if (action === "patch") return ["ready","deploying","live"].includes(row.status) ? {code:200,ask:view(row),patch:row.patch}
         : error(409,"No patch ready");
       if (action !== "cancel") return error(400,"Unknown action");
       if (row.status === "cancelled") return {code:200,ask:view(row)};
       if (!run(`UPDATE asks SET status='cancelled', updated=?, ${clear} WHERE id=? AND status IN ${waiting}`,
         now(),row.id).changes) return error(409,"Ask already finished");
       return {code:200,ask:view(find(owner,row.id)),changed:[owner],wake:true};
+    });
+  }
+  // The caller has already checked that this owner is the keeper. One lander
+  // claims the oldest reviewed patch, publishes it from its own host and
+  // reports the verdict. A claim that was never settled is handed out again,
+  // so a lander that restarts mid-release finishes the same ask.
+  function release({owner,id,phase,reason,projects}) {
+    return transact(() => {
+      const at = now();
+      if (phase === "next") {
+        const wanted = ["ac","rax"].filter(p => !Array.isArray(projects) || projects.includes(p));
+        if (!wanted.length) return error(400,"Invalid release");
+        const row = get(`SELECT * FROM asks WHERE owner=? AND status IN ('deploying','ready') AND updated>=?
+          AND project IN (${wanted.map(()=>"?").join(",")})
+          ORDER BY status='deploying' DESC, updated, rowid LIMIT 1`,owner,at-day,...wanted);
+        if (!row) return {code:204};
+        const claimed = row.status === "ready";
+        if (claimed) run("UPDATE asks SET status='deploying',updated=? WHERE id=?",at,row.id);
+        return {code:200,ask:view({...row,status:"deploying"}),task:row.task,patch:row.patch,changed:claimed?[owner]:[]};
+      }
+      const row = find(owner,id);
+      if (!row) return missing();
+      if (row.status !== "deploying") return error(409,"Not deploying");
+      if (phase === "live" || phase === "ready") run("UPDATE asks SET status=?,updated=? WHERE id=?",phase,at,row.id);
+      else if (phase === "failed" && landing.includes(reason))
+        run("UPDATE asks SET status='failed',reason=?,updated=? WHERE id=?",reason,at,row.id);
+      else return error(400,"Invalid release");
+      return {code:200,ask:view(find(owner,row.id)),changed:[owner]};
     });
   }
   function sweep() {
@@ -202,5 +234,5 @@ export function fleetQueue({directory, daily = 48, perAccount = Math.min(4,daily
       SELECT coalesce(sum(queued),0) AS waiting, coalesce(sum(busy),0) AS active, min(first) AS oldest,
         coalesce(sum(min(queued,max(0,?-busy))),0) AS runnable FROM owners`,parallel);
   }
-  return {submit,inspect,take,report,sweep,board,demand,close:()=>db.close()};
+  return {submit,inspect,release,take,report,sweep,board,demand,close:()=>db.close()};
 }

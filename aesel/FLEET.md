@@ -24,11 +24,16 @@ Aesel site. An address such as `/aesel~rax~fix~the~camera` only prefills the
 line. Press Enter to send it.
 
 **Ready** means a private patch passed review, syntax checks and its new
-regression. **Live** is reserved for a verified release through the keeper
-workflow. Fleet keys have no route to deploy. Review the downloaded patch at
-its reported base, run `git apply --check FILE` and the relevant project and
-browser tests before release. A follow-up includes an earlier proposal only
-when both source revisions match.
+regression. For every handle but the keeper that is the last state: download
+the patch, review it at its reported base, run `git apply --check FILE` and
+the relevant project and browser tests before release. A follow-up includes
+an earlier proposal only when both source revisions match.
+
+The keeper's own ready patches are released without a download. The
+[lander](#landing-the-keepers-patches) claims each one (**deploying**),
+commits it on the knot's main and releases it. **Live** means production
+serves that commit. Fleet keys still have no route to deploy: a worker can
+only report a patch, and only the keeper's signed-in session can release one.
 
 ## libaesel
 
@@ -159,6 +164,49 @@ database server or Cloudflare service is needed.
    45 seconds. Send one small AC and one RAX request. Confirm distinct IDs
    and proxes on both HUDs. Download each patch and check it against the base.
    A missing or invalid coordinator configuration leaves remote work disabled.
+
+## Landing the keeper's patches
+
+`aesel/bin/fleet-land.mjs` runs on a host that holds the keeper's AC session
+and can push to the knot. It needs no worker key. For each ready patch of the
+keeper it:
+
+1. Resets its own clone to the knot's main.
+2. Checks the patch again on the trusted side: the same file lists the source
+   pack is built from, no removals, renames or mode changes, one regression.
+3. Applies it. A patch that no longer fits main fails as `stale`.
+4. Runs the new regression on the merged tree in a transient unit with no
+   network, home or checkout.
+5. Commits with `comswizzle`, which restamps import hashes and rebuilds the
+   disk worker, then pushes.
+6. Releases with `ac-deploy rax` when only `rax/` changed, else the full
+   `ac-deploy`, and marks the ask live when that verifies.
+
+A push that lost a race or a release that did not verify is tried three times
+from a fresh main, then fails as `release`. A patch nobody landed for a day
+stays a proposal.
+
+Make the clone once, on that host. Every job resets it, so keep nothing in it.
+
+```sh
+git clone --filter=blob:none --no-checkout git@knot.aesthetic.computer:aesthetic.computer/core ~/.local/share/aesel-land/core
+cd ~/.local/share/aesel-land/core
+git sparse-checkout set --no-cone /rax/ /system/public/aesthetic.computer/ /system/tests/ /system/scripts/ \
+  /system/package.json /aesel/src/ /aesel/bin/ /aesel/package.json /slab/bin/ /lith/ /shared/ /xbox/live/ \
+  /toolchain/private-products.mjs /private-products.json /package.json
+git checkout main
+git config --local aesel.lander true
+git config --local user.name Aesel
+git config --local user.email aesel@localhost
+install -m 0644 aesel/bin/fleet-land.service ~/.config/systemd/user/aesel-land.service
+systemctl --user daemon-reload && systemctl --user enable --now aesel-land.service
+```
+
+`ac-deploy rax` needs the vault's deploy key at `aesthetic-computer-vault/home/.ssh/id_rsa`
+in the clone. The full `ac-deploy`, and so an AC patch, also needs the vault's
+products and edge credentials there and `npm ci` in `system/` for the worker
+build. A host without them lists only what it can release:
+`--projects rax`. Read its work with `journalctl --user -u aesel-land`.
 
 ## Capacity with doctl
 

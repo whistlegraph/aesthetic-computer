@@ -27,6 +27,12 @@ export function engineering({session=new ACSession(),fetchImpl=fetch}={}) {
     if (!token) throw Error("Sign in to Aesthetic Computer");
     return post(fetchImpl,"work",token,{line,request},AbortSignal.timeout(12000));
   }
+  // The keeper's lander alone: claim a reviewed patch, then settle it.
+  async function release(body) {
+    const token = await session.token();
+    if (!token) throw Error("Sign in to Aesthetic Computer");
+    return post(fetchImpl,"work",token,{release:body},AbortSignal.timeout(12000));
+  }
   const id = value => {
     if (typeof value!=="string" || !/^(?:[a-f0-9]{6}|[a-f0-9]{16})$/.test(value)) throw Error("Invalid ask ID");
     return value;
@@ -40,6 +46,12 @@ export function engineering({session=new ACSession(),fetchImpl=fetch}={}) {
     cancel:value=>send("cancel "+id(value)),
     patch:value=>send("patch "+id(value)),
     follow:(value,task,request)=>send("follow "+id(value)+" "+task,request),
+    release:{
+      next:projects=>release({phase:"next",...(projects && {projects})}),
+      live:value=>release({id:id(value),phase:"live"}),
+      back:value=>release({id:id(value),phase:"ready"}),
+      failed:(value,reason)=>release({id:id(value),phase:"failed",reason}),
+    },
   };
 }
 

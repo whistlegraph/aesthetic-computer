@@ -22,10 +22,12 @@ const modules = new Set((
 const piece = /^public\/aesthetic\.computer\/disks\/(?:common\/)?[a-z0-9][a-z0-9-]{0,64}\.mjs$/;
 const acTest = file => typeof file==="string" && /^tests\/[a-z][a-z0-9-]{1,55}\.test\.mjs$/.test(file);
 const acFile = file => modules.has(file) || piece.test(file);
-const allowed = {
+// The lander checks a reviewed patch against these same lists before a release.
+export const allowed = {
   ac:file=>acFile(file) || (acTest(file) && /^tests\/(?:prompt|painting|kidlisp|piece|sky|graph|type|ui|text|hud|draw|color|pen|input)/.test(file)),
   rax:file=>gameplay.has(file) || regression(file),
 };
+export const tests = {ac:acTest,rax:regression};
 
 // Test fixtures are separate from the model-visible and writable files.
 // Preserve real relative imports for Prompt and Rax's view, HUD and audio.

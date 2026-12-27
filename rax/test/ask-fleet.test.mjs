@@ -137,6 +137,37 @@ test("Rax and the AC prompt wake two slots immediately with private proxes and d
   assert.deepEqual(jobs[2].previous,{base:"1".repeat(40),patch});
 });
 
+test("only the keeper's own session releases a reviewed patch, and both HUDs follow it live",async t=>{
+  const {client,open,start,call,token} = await room(t);
+  const amy = await open("amy"), bo = await open("bo");
+  start(async job=>{
+    await job.phase("reviewing");
+    await job.phase("testing");
+    return {patch,base:"1".repeat(40),checks:3};
+  });
+  await until(async()=> (await client("amy").status()).board.online===2);
+  const {ask} = await client("amy").submit("Keeper change",{project:"rax"});
+  const {ask:other} = await client("bo").submit("Sponsored change");
+  await until(()=>amy.board()?.asks[0]?.status==="ready" && bo.board()?.asks[0]?.status==="ready");
+  // A sponsored handle, a worker key and a page on another origin cannot publish.
+  await assert.rejects(client("bo").release.next(),{status:403});
+  assert.equal((await call("work",token,{release:{phase:"next"}})).status,401);
+  assert.equal((await call("work","amy",{release:{phase:"next"}},{origin:"https://bad.example"})).status,403);
+  assert.equal((await call("worker",token,{op:"report",slot:0,id:ask.id,lease:"0".repeat(48),status:"live"})).status,409);
+  assert.deepEqual(await client("amy").release.next(["ac"]),{});
+  const job = await client("amy").release.next();
+  assert.deepEqual([job.ask.id,job.ask.status,job.task,job.patch],[ask.id,"deploying","Keeper change",patch]);
+  await until(()=>amy.board()?.asks[0]?.status==="deploying");
+  assert.equal(amy.board().active,1);
+  await assert.rejects(client("amy").release.live(other.id),{status:404});
+  assert.equal((await client("amy").release.live(ask.id)).ask.status,"live");
+  await until(()=>amy.board()?.asks[0]?.status==="live");
+  assert.ok(askRows(amy.board(),300,t=>t.length*5).flatMap(r=>r.parts.map(p=>p.t)).includes("live"));
+  assert.equal(bo.board().asks[0].status,"ready");
+  assert.equal((await client("bo").patch(other.id)).patch,patch);
+  assert.doesNotMatch(JSON.stringify([...amy.messages,...bo.messages]),/Keeper change|Sponsored change|diff --git/);
+});
+
 test("browser and worker roles cannot be exchanged and a payload cannot choose the owner",async t=>{
   const {call,token,observer,client} = await room(t);
   const req = {line:"ac one change",request:key().slice(0,32),owner:"bo",role:"keeper"};
