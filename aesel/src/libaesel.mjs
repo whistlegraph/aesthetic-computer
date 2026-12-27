@@ -25,7 +25,8 @@ export {indexSource, createSourceCache, sourcePage, pageText, sourceTool} from "
 export {readSource, readSourceAsync, navigateSource, outlineText, symbolText, referencesText} from "./tools.mjs";
 export {sourceCommand} from "./source-command.mjs";
 export { ACSession } from "./ac-session.mjs";
-export { raxCoding, raxCoder } from "./rax-coding.mjs";
+export { raxCoding, raxCoder, engineeringCoder } from "./rax-coding.mjs";
+export { engineering, fleetWorker } from "./fleet.mjs";
 export { createSurfaceControls, sampleRequest, sampleText } from "./surface-controls.mjs";
 export { printer, printerOutput } from "./printer.mjs";
 export * as utilitext from "./utilitext.mjs";

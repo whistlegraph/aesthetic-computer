@@ -104,6 +104,8 @@ import { synthSpec } from "../lib/synth-tape-format.mjs";
 import { shuffledMerry } from "../lib/merry-order.mjs";
 import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
+import { aeselDesk, aeselLine, paintWork } from "../lib/aesel-work.mjs";
+const engineering = aeselDesk();
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
 import { createPack, placeMarker } from "../lib/hud-pack.mjs?v=652ee42d6ed0";
 import * as decemberBaby from "../lib/december-baby.mjs?v=1ef6863c7008";
@@ -1336,6 +1338,8 @@ async function boot({
   vscode,
 }) {
   paintingCompletionBusy = false;
+  engineering.enter();
+  system.prompt.input.keepHistory = text => !aeselLine(text);
   firstBrush = params[0] === "new" ? system.nopaint.pendingBrush : undefined;
   delete system.nopaint.pendingBrush;
   // Prompt owns the standard SVG pointer. Reassert it on every entry because
@@ -1632,6 +1636,7 @@ async function boot({
     // A quit link fills the prompt. Only a submitted command can end the session.
     if (quitCommand.test(text.trim())) hasAutorun = false;
     if (isPaintingCommand(text)) hasAutorun = false;
+    if (aeselLine(text)) hasAutorun = false;
 
     // Only show text visually if not autorunning — prevents command text flash
     // when routing through prompt via mo.mjs / merry.mjs / merryo.mjs
@@ -1718,6 +1723,13 @@ async function halt($, text) {
     return true;
   }
   cancelPaintingCommand();
+
+  // A private request must never reach search, the helper or prompt-log.
+  const ask = aeselLine(text);
+  if (ask) {
+    await engineering.submit($,ask);
+    return true;
+  }
 
   // Onboarding: a bare word typed over the blanked `handle ` prefill is the
   // handle itself. `handle ...` or anything with spaces routes as usual.
@@ -6078,7 +6090,8 @@ function paint($) {
         dismissedDraft = undefined;
         if (singleLineEditor) handleAutocomplete.hide();
       }
-      if (dismissedDraft !== currentInputText)
+      if (aeselLine(currentInputText)) handleAutocomplete.hide();
+      else if (dismissedDraft !== currentInputText)
         handleAutocomplete.update(currentInputText, cursorCharPos);
     }
 
@@ -7859,6 +7872,8 @@ function paint($) {
   }
   //}
 
+  if (!making && !handleAutocomplete?.visible) paintWork($,engineering.current($),curtain);
+
   // The host can keep painting while a sheet has paused the prompt.
   // Give its badge the same reserved place as the commit button.
   if (updating || releaseLayoutKey) {
@@ -8201,6 +8216,7 @@ function softGlow($, box, color, strength = 1, R = 9) {
 
 // 🧮 Sim
 function sim($) {
+  engineering.tick($);
   if (liftTrip && liftPainted) {
     $.send({ type: "rax:sheet", content: { action: "caret-lifted", value: { trip: liftTrip, rect: caretRect, pixels: caretPixels } } });
     liftTrip = 0;
@@ -9614,6 +9630,7 @@ function meta() {
 
 // 👋 Leave
 function leave(api) {
+  engineering.leave();
   cancelPaintingCommand();
   if (releaseLayoutKey) api?.send?.({ type: "update:layout", content: null });
   releaseLayoutKey = "";

@@ -17,12 +17,13 @@ const ownerOf = sub => createHash('sha256').update(sub).digest('hex');
 export function offlineBoard(queue,sub,title) {
   if (!queue) return null;
   const owner = ownerOf(sub);
-  const held = queue.list('claimed').find(a => a.run?.owner === owner);
+  const claims = queue.list('claimed');
+  const held = claims.find(a => a.run?.owner === owner);
   const open = queue.list('open').filter(a => !a.run || a.run.owner === owner);
-  const rows = [held,...open].filter(Boolean).slice(0,5);
+  const rows = [held,...claims.filter(a=>!a.run),...open].filter(Boolean).slice(0,5);
   if (!rows.length) return null;
   return {agent:'aesel',machine:'offline',waiting:open.length,asks:rows.map(a => ({
-    id:a.id.slice(0,6),summary:title(a.task),status:a === held ? 'paused' : a.run?.phase || 'queued',
+    id:a.id.slice(0,6),summary:title(a.task),status:a === held ? 'paused' : a.status==='claimed' ? 'claimed' : a.run?.phase || 'queued',
   }))};
 }
 
@@ -67,6 +68,9 @@ export class AskRunner {
 
   show() {
     const active = this.current(), open = this.queue.list('open');
+    // A manual handoff is still outstanding. Keep it on the keeper's
+    // board, separate from this listener's one automatic release slot.
+    const assigned = this.queue.list('claimed').filter(a=>!a.run);
     const waiting = open.filter(a => !a.run);
     const manual = open.filter(a => ['manual','login'].includes(a.run?.phase) && a.run.owner === this.owner);
     // Keep a failed run in the audit trail, but stop reporting it as a
@@ -75,11 +79,11 @@ export class AskRunner {
       !(a.status === 'done' && a.run.phase === 'failed') &&
       a.settledAt && this.queue.now()-a.settledAt < 45*60000);
     const history = [...manual,last].filter(Boolean).sort((a,b) => (b.settledAt ?? b.at)-(a.settledAt ?? a.at));
-    const rows = [active,...waiting.slice(0,5),...history].filter(Boolean).slice(0,5);
+    const rows = [active,...assigned,...waiting.slice(0,5),...history].filter(Boolean).slice(0,5);
     this.board({ machine:this.paused?'paused':this.machine, agent:'aesel', waiting:waiting.length, asks:rows.map(ask => {
       const work = ask.run;
       const held = this.paused && ask === active && work.phase !== 'deploying';
-      return { id:ask.id.slice(0,6), summary:this.title(ask.task), status:held ? 'paused' : work?.phase || 'queued',
+      return { id:ask.id.slice(0,6), summary:this.title(ask.task), status:held ? 'paused' : work?.phase || (ask.status==='claimed'?'claimed':'queued'),
         ...((work?.detail || work?.reason) && { reason:work.detail || work.reason }),
         ...(work?.rev && { revision:work.rev.slice(0,10) }),
         ...(work?.checks && { checks:work.checks }),

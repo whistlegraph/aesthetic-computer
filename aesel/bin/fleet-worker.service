@@ -1,0 +1,33 @@
+[Unit]
+Description=Aesel private engineering worker
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=6
+
+[Service]
+User=aesel
+Group=aesel
+StateDirectory=aesel
+StateDirectoryMode=0700
+CacheDirectory=aesel
+CacheDirectoryMode=0700
+WorkingDirectory=/opt/aesel-worker/current
+Environment=HOME=/var/lib/aesel XDG_CACHE_HOME=/var/cache PATH=/usr/local/bin:/usr/bin:/bin
+LoadCredential=worker.json:/etc/aesel/worker.json
+ExecStart=/usr/local/bin/node aesel/bin/fleet-worker.mjs run %d/worker.json pack.json
+UMask=0077
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+LimitCORE=0
+Nice=8
+TasksMax=256
+MemoryMax=4G
+CPUQuota=300%
+Restart=on-failure
+RestartSec=20s
+TimeoutStopSec=25s
+
+[Install]
+WantedBy=multi-user.target

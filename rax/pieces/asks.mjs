@@ -16,7 +16,7 @@ export function askQueue() {
         samples = [];
         return;
       }
-      const lead = next.asks.find(t => running(t.status));
+      const lead = next.asks.find(t => !t.prox && running(t.status));
       if (current && current.id !== lead?.id) {
         const ended = next.asks.find(t => t.id === current.id);
         if (ended?.status === 'done' && current.observed && now > current.start)
@@ -36,9 +36,11 @@ export function askQueue() {
       lastSecond = second;
       const typical = [...samples].sort((a,b)=>a-b)[Math.floor(samples.length/2)] ?? 6 * minute;
       const left = current ? typical - (now - current.start) : 0;
-      const blocked = board.asks.some(t => ['approval','paused','testing','deploying'].includes(t.status));
+      const blocked = board.asks.some(t => !t.prox && ['approval','paused','testing','deploying'].includes(t.status));
       let ahead = 0;
-      return { machine:board.machine, waiting:board.waiting, asks:board.asks.map(({ id, status, summary, change, checks, revision, reason }) => {
+      return { machine:board.machine, waiting:board.waiting, asks:board.asks.map(({ id, project, prox, status, summary, change, checks, revision, reason }) => {
+        // Parallel slots do not share the release worker's ETA or queue.
+        if (prox) return {id,status,summary:project.toUpperCase()+' '+prox,time:reason || '',checks};
         let time = '';
         if (running(status)) time = estimate(left);
         if (status === 'queued' && !['offline','paused'].includes(board.machine)) {
@@ -52,8 +54,8 @@ export function askQueue() {
   };
 }
 
-const colors = { working:'#71ebff', testing:'#71ebff', deploying:'#71ebff',
-  live:'#73efaa', done:'#73efaa', failed:'#ff797c', stopped:'#ff967d' };
+const colors = { working:'#71ebff', testing:'#71ebff', deploying:'#71ebff', claimed:'#71ebff',
+  ready:'#73efaa', live:'#73efaa', done:'#73efaa', failed:'#ff797c', stopped:'#ff967d' };
 
 function titleLines(title, width, measure) {
   const lines = [];

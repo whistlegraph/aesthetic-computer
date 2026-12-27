@@ -1727,9 +1727,16 @@ function clearSayDraft() {
   pendingSay = null;
   try { sessionStorage.removeItem(SAY_DRAFT); } catch {}
 }
+// An older room will ignore an unknown frame. It must never broadcast
+// a private engineering request or build it as a public object.
+const addressedToAesel = text => /^aesel\s+\S/i.test(typedChatText(text.trim()));
+function submitLine(text) {
+  const line = typedChatText(text.trim()).slice(0,CHAT_MAX);
+  return send({type:addressedToAesel(line) ? 'aesel' : 'say',text:line});
+}
 function saveSay() {
   if (liftLine) return;
-  if (!chat.open || !chat.text) return clearSayDraft();
+  if (!chat.open || !chat.text || addressedToAesel(chat.text)) return clearSayDraft();
   pendingSay = null;
   const player = sayPlayer();
   if (!player) return;
@@ -6290,6 +6297,13 @@ function goalGunCode() {
   return code ? `$${code}` : 'gun';
 }
 function submitPrompt(gesture = true) {
+  if (addressedToAesel(prompt.text)) {
+    if (!submitLine(prompt.text)) return false;
+    prompt.text = '';
+    closeBuild();
+    if (gesture) void capture();
+    return true;
+  }
   // 🎨 `pad blue`, `pad robot white`, `pad off`: the colour of the pad in this view's hand, said once and kept (pad-colour.mjs; 2026-12-06, @jeffrey: a pad does not say its own).
   { const colour = controller.id ? padCommand(prompt.text) : null; if (colour) { if (selfMember?.handle && ws?.readyState === WebSocket.OPEN) { ownPadColour = colourOf(colour.said); send({ type: 'pad-colour', colour: ownPadColour }); } else setPadColour({ id: controller.id, index: controller.index }, colour.said); prompt.text = ''; sfx.ringPick(3); return true; } }
   if (ff1Player && prompt.text.trim().toLowerCase() === 'forget tv') {
@@ -7623,7 +7637,7 @@ document.addEventListener('keydown', (e) => {
       if (taking) send({ type: 'take-floor', number: Number(taking[1]) });
       else if (text && (liftLine || !mapCommand(text)) && !facecam.command(text, e.isTrusted || softSubmits.has(e)) &&
           !broadcast.command(text) && !soundCommand(text) && !episodeCommand(text) && !voiceCommand(text)) {
-        const sent = send(liftLine ? { type: 'elevator', to: text.replace(/^(?:floor|go)\s+/i, '') } : { type: 'say', text: typedChatText(text).slice(0, CHAT_MAX) });
+        const sent = liftLine ? send({ type: 'elevator', to: text.replace(/^(?:floor|go)\s+/i, '') }) : submitLine(text);
         if (sent && !liftLine && /^aesel\s+(?:codex\s+)?login$/i.test(text) && navigator.userActivation?.isActive)
           loginGesture = performance.now() + 5000;
       }
@@ -9002,7 +9016,7 @@ const liveSpeech = new LiveSpeech();
 let ff1Listening = false;
 function submitVoiceAsk(ask, tape) {
   if (!micVisible()) return;
-  send({ type: 'say', text: ('aesel ' + ask).slice(0, 140), voice: true, ...(tape && { tape }) });
+  send({ type: 'aesel', text: ('aesel ' + ask).slice(0, 140), voice: true, ...(tape && { tape }) });
 }
 if (ff1Player && !secondPlayer) Object.defineProperty(window, 'raxFF1Voice', {
   value: options => connectFF1Voice(options, {

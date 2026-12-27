@@ -13,7 +13,8 @@ test('the deployment graph restarts simulation code and keeps replaceable views 
   const process = new Set(serverFiles());
   const path = name => fileURLToPath(new URL('../' + name, import.meta.url));
   for (const file of ['match.mjs','world.mjs','server.mjs','scheme-handoff.mjs',
-      'fair-play.mjs','competitive-view.mjs','court-review.mjs'])
+      'fair-play.mjs','competitive-view.mjs','court-review.mjs','ask-fleet.mjs',
+      '../aesel/src/fleet-store.mjs','../aesel/src/fleet-queue.mjs'])
     assert.ok(process.has(path(file)), file);
   const optional = path('private/fair-play/select.mjs');
   assert.equal(process.has(optional),existsSync(optional));
@@ -40,7 +41,8 @@ test('a browser catalog cannot publish private code, review tools or score autho
   };
   assert.equal(await write('private/fair-play/select'),null);
   assert.equal(await write('pieces/rail-rules'),'pieces/rail-rules');
-  for (const name of ['fair-play','private/other','bin/court-review','court-review','match','scores','rail-room'])
+  for (const name of ['fair-play','private/other','bin/court-review','court-review','match','scores','rail-room',
+      'agent-lane','ask-fleet','aesel-queue','ask-runner','ask-audio'])
     assert.equal(await write(name),'pieces/rail-rules');
   assert.equal(await write('world'),'world');
 });

@@ -8,7 +8,8 @@ import { contentStamp } from './page-build.mjs';
 // A catalog edit is applied without restarting the server. Keep the
 // vault mount, operator tools and score authorities off that hot path.
 const serverOnly = new Set(['server','room','match','scores','fair-play','competitive-view',
-  'court-review','rail-room','drift-room','scheme-handoff','rejoin']);
+  'court-review','rail-room','drift-room','scheme-handoff','rejoin',
+  'agent-lane','ask-fleet','aesel-queue','ask-runner','ask-audio']);
 const browserModule = name => typeof name === 'string' && /^([a-z0-9-]+\/)*[a-z0-9-]+$/.test(name) &&
   !name.startsWith('private/') && !name.startsWith('bin/') && !serverOnly.has(name);
 

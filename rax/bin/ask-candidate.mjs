@@ -20,7 +20,7 @@ const failedStage = new Map([[21,'regression'],[22,'suite'],[23,'browser']]);
 export function directProposal(task) {
   const words = task.toLowerCase().replace(/[?!.]+$/,'').trim();
   if (/^(?:can (?:we move )?the |move (?:the )?|please move (?:the )?|the )?(?:\.?oskie|bell garden)(?: panel)? (?:be )?(?:further|farther)(?: away)? from (?:the )?radio$/.test(words))
-    return {key:'garden',to:26.53};
+    return {key:'garden',to:26.51};
   const phrase = words.replace(/^(?:set )?(?:the )?/,'');
   for (const [key,{name,unit}] of settings) {
     if (!phrase.startsWith(name.toLowerCase()+' ')) continue;

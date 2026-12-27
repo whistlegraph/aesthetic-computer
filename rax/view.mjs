@@ -441,7 +441,7 @@ import {
 } from './highlight.mjs';
 import { PROFILES, padName, readGamepads, padLabel, PAD_LOW } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
-import { sightOpen, sightMarks, sightSources, sightHover, sightName, KINDS as SIGHT_KINDS } from './sound-sight.mjs';
+import { sightOpen, sightMarks, sightSources, sightSubjects, sightHover, sightName, drawSightWaves, KINDS as SIGHT_KINDS } from './sound-sight.mjs';
 import { padColour, tintArt, markInk } from './pad-colour.mjs';
 
 import { PalHair, hairStyle as defaultHairStyle } from './hair.mjs';
@@ -4076,7 +4076,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   });
   // 🪁 Each device's line as it swings (device.mjs tetherStep), by whose it is: 'own' or the seat. A line not drawn for a moment starts afresh.
   const tethers = new Map();
-  const sightRadii = new Map(); // 👂 each sound source's ring, its size eased (the scan below)
+
   let ownDeviceAt = null; // (this page's device out in the air this frame: { x, y, z, at })
   function followDevice(i, life, kite, told) {
     let seen = devicesSeen.get(i);
@@ -4909,6 +4909,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       mirrorHold, codeURL, codeTag, codeSize, codeLabel, tagSize, tagHeight, drawTagQr, codeAt, fallingNow, waveGoal, flowerCard, objective, onPanel, stamp,
       sheetAim, sheetFlying, warpLabel, hintOpacity, targetHintMesh, bankReady, showTargetNav, shadow, race, remoteVisible, chase,
       barOpen, atBar, barShot, ragShot, stepSelf;
+    const soundSubjects = scanner && !bare && !xr && !radial && !replaying && sightOpen() &&
+      (lockedOn || !panels.some(p => p.cursor)) ? sightSubjects(players, bikes) : null;
+    // Use the lens stencil. Occluded parts of a subject stay occluded.
+    const audible = id => {
+      if (!soundSubjects?.has(id) || !lensNow || !projector.marks) return false;
+      targetRinged = true;
+      return true;
+    };
     const yard = scheme ? null : battlefield(roomKey, survival?.space);
     const blackout = yard?.key===BLACKOUT.key;
     const closeKit = blackout && !windowStep && !third && seat>=0 && me?.alive && !xr && !camera && !replaying && !orbit;
@@ -7423,9 +7431,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const cloth = stageFlag.update(windSeconds, t => airAt(weather,
         STAGE_FLAG.x + (place?.x || 0), STAGE_FLAG.height - .68, STAGE_FLAG.z + (place?.z || 0), t, { day }));
       draw(cloth, STAGE_FLAG.x, 0, STAGE_FLAG.z, 0, 0, 1, 0, false);
+      projector.ringed = audible('radio:tower');
       draw(tabletopRadio, STAGE_RADIO.x, 0, STAGE_RADIO.z, radioTurn);
       const cone = speakerCones[16 + Math.round(clamp(speakerPressure, -1, 1) * 16)];
       draw(cone, STAGE_SPEAKER.x, STAGE_SPEAKER.y, STAGE_SPEAKER.z, radioTurn, 0, 1, 0, false);
+      projector.ringed = false;
       // Sample the broadcast once for each new stretch of the falling trace.
       const { x: sx, y: needleTip, z: sz } = antenna, fallMs = 850, height = 14;
       while (skySlices.length && now - skySlices[0].at >= fallMs) skySlices.shift();
@@ -7992,11 +8002,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         codeTags.push({...vehicle,y:vehicle.box.yMax,weapon:true,compact:true});
     }
     // 👂 While a drone holds its lens (the scan, below), each sound source is named over it as a $label is (2026-12-09, @jeffrey: "with the labels working like how $ labels work"): in a face for how near it is, faded at the eye, kept clear of the HUD, the crosshair and each other; the one aimed at by whose it is and what, in white, the rest by their one word in their ring's colour.
-    if (scanner && !bare && !xr && !radial && !replaying && sightOpen()) {
+    if (soundSubjects) {
       const hot = sightHover(), darker = (c) => [16, 8, 0].reduce((o, sh) => o | (Math.round(((c >> sh) & 255) * .62) << sh), 0);
       for (const src of sightSources()) {
         const [ink, tag] = SIGHT_KINDS[src.kind] || SIGHT_KINDS.sound, aimed = src.id === hot;
-        codeTags.push({ id: 'sound:' + src.id, x: src.x, y: src.y + .3, z: src.z, label: [[aimed ? sightName(src) : tag, aimed ? 0xffffff : ink, aimed ? 0xd0d4e0 : darker(ink)]], reach: 40, above: 11 });
+        if (!tag && !src.word) continue;
+        codeTags.push({ id: 'sound:' + src.id, x: src.x, y: src.y + .3, z: src.z, label: [[aimed ? sightName(src) : tag || src.word, aimed ? 0xffffff : ink, aimed ? 0xd0d4e0 : darker(ink)]], reach: 40, above: 11 });
       }
     }
     if (codeTags.length) {
@@ -8135,7 +8146,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (b[5] >= 0 || !type) return;
       const render = () => drawBoard({ x:b[1], y:b[2], z:b[3], yaw:b[4],
         monowheel:{type, skates:isRollerSkates(b)} }, b[2] - CFG.eyeHeight);
-      if (type === 'skateboard') return render();
+      if (type === 'skateboard') {
+        projector.ringed = audible('board:' + b[0]);
+        render();
+        projector.ringed = false;
+        return;
+      }
       ringPickup(b[0],render);
       if (!(lensNow && projector.marks))
         draw(rideOutline(type,focusObject?.id===b[0]?2:0),b[1],b[2]-CFG.eyeHeight,b[3],b[4]*Math.PI/180);
@@ -8181,8 +8197,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (closeKit) drawKit(draw,eye,projector,revolver,waveTick,now,shotAge,ownRaise,
       Math.hypot(me.vx||0,me.vz||0),!!reducedMotion?.matches,flashlightOn ? volumes : null);
     for (const z of survival?.foes || []) {
+      projector.ringed = audible('head:' + z.id);
       if (blackout) drawBlackoutZombie(drawActor,z,waveTick,volumes,lightEye);
       else drawZombie(drawActor,z,waveTick,volumes);
+      projector.ringed = false;
       if (!blackout && (lockedOn ? focusObject?.id : aimHeadId) === 'zombie:' + z.id)
         lockedHead = {name:z.kind,hp:z.hp,max:z.max,x:z.x,y:z.y-.4,z:z.z};
     }
@@ -8249,7 +8267,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (kind === 'practice-drone' || kind==='friendly-drone') {
         if ((lockedOn && focusObject?.id === 'head:'+id) || (!lockedOn && aimHeadId === 'head:'+id))
           lockedHead = {name:droneName || 'Drone', hp, max:1,x:hx,y:hy,z:hz};
+        projector.ringed = audible('head:' + id);
         drawActor(droneFor(2 + (Math.floor(now/70) % 2),kind==='practice-drone' && training?.phase!=='victory' ? training?.phase : undefined,lostFans), hx, hy, hz, hyaw*Math.PI/180, 0, 1.4,lostFans ? damagedFlight(lostFans,now/1000).bank : 0);
+        projector.ringed = false;
         continue;
       }
       if (biteSeat != null) {
@@ -8259,7 +8279,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const formed = formedEnemy(age);
       if (headInkOn && volumes) volumes.glint([hx,hy,hz],1.1,[1,.19,.38],.3*formed);
       if (formed < 1) draw(enemyArrivalMesh, hx, hy, hz, formed * 2.2, 0, 2 - formed);
-      if (headInkOn) projector.ringed='rival';
+      projector.ringed = audible('head:' + id) || (headInkOn ? 'rival' : false);
       // Authored enemy meshes turn with their shared collision geometry.
       const own = kind ? enemyBody(kind, stage || 0) : null;
       if (own) {
@@ -8279,8 +8299,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         sparkles.push({ x: hx - Math.sin(yaw) * 0.4 + (Math.random() - 0.5) * 0.3, y: y + (Math.random() - 0.5) * 0.3, z: hz - Math.cos(yaw) * 0.4 + (Math.random() - 0.5) * 0.3,
           vx: (Math.random() - 0.5) * 0.4, vy: 0.3 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.4, spin: (Math.random() - 0.5) * 8, born: performance.now(), life: 500 + Math.random() * 500, model: HEAD_TRAIL[(n + Math.floor(now / 90)) % HEAD_TRAIL.length] });
     }
-    for (const d of drones)
+    for (const d of drones) {
+      projector.ringed = audible('head:bot:' + d.id);
       drawActor(droneModel(), d.x, d.y + Math.abs(Math.sin(now / 90 + d.id)) * 0.03, 0, (d.dir > 0 ? Math.PI : -Math.PI) / 2);
+      projector.ringed = false;
+    }
     filmActors = null;
     // 🔲 Hitboxes (`): every body in green, the band a stomper's feet must
     // fall through to bop it in pink, drones in cyan, ledge tops in white,
@@ -8467,7 +8490,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const member = far ? null : members.find(m => m.seat === i);
       const handle = far?.name?.startsWith('@') ? far.name.slice(1) : member?.handle;
       const f = fighterFor(i, far || member, p.tee, handle);
-      projector.ringed = !far && i !== seat && (i === tvSubject || ringTarget('seat:' + i) ||
+      projector.ringed = !far && i !== seat && (i === tvSubject || ringTarget('seat:' + i) || audible('seat:' + i) ||
         (matchInk && !bare && ballEffects.raxballRival(p) ? 'rival' : false));
       const handstand = p.alive && p.pole?.top; // 🤸 on the maypole's plate
       if (handstand) p=poleStand(p);
@@ -9489,7 +9512,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         drawPart(cameraSlings, x, d.y, z, yawR, 0, 1, 0, false);
         drawPart(suspendedCamera, x, d.y, z, yawR, -d.pitch * Math.PI / 180, 1, -(d.roll || 0), false);
       }
+      projector.ringed = !reflectionOnly && audible('eye:' + d.id);
       drawPart(droneFor(Math.floor(now / 40) % 2,undefined,d.lostFans), x, bodyY, z, yawR, lean, 1, -bank - (d.roll || 0) + (d.lostFans ? damagedFlight(d.lostFans,now/1000).bank : 0));
+      projector.ringed = false;
       if (d.boost > 0.04) drawPart(dronePlumes(d.boost), x, y, z, yawR, lean, 1, -bank - (d.roll || 0), false);
       if (!reflectionOnly && d.name) tags.push({ drone: true, label: d.name, color: 0x87dcdb, x: d.x, y: bodyY + 0.45, z: d.z, at: d, country: d.country,
         acView: d.id && members.find(m => m.eye === d.id)?.acView });
@@ -13119,12 +13144,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.overlay(streaks, W, H);
     }
     const scanStrokes = inspectHud && scanning ? [] : undefined;
+    const scanSounds = inspectHud && scanning ? [] : undefined;
     function drawScanMarks() {
       // Test each line and its shadow after every label has found a slot.
       // The full frame is mostly empty space and must not block the HUD.
       const avoid = [...nameBounds, ...markerObstacles];
       const mesh = model(({ rect: worldRect }) => {
         const rect = flip(worldRect), u = hud.unit;
+        if (soundSubjects) {
+          const pointer = freeCursor && cursor ? { x: cursor.x * W / canvas.clientWidth - W / 2, y: H / 2 - cursor.y * H / canvas.clientHeight } : { x: 0, y: 0 };
+          const marks = sightMarks((x, y, z) => projector.project(x, y, z), W, H, u, pointer, hudPack.taken);
+          drawSightWaves(marks, W, H, u, rect, box => {
+            if (!hudPack.clear(box, { avoid, spacing: u })) return false;
+            avoid.push(box);
+            scanSounds?.push(box);
+            return true;
+          });
+        }
         const stroke = (x, y, w, h, ink) => {
           const box = { x: W/2 + x, y: H/2 - y - h, w: w + u, h: h + u };
           if (!hudPack.clear(box, { avoid, spacing: u })) return;
@@ -13156,8 +13192,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           corners(cx, cy, Math.max(3 * u, radius * projector.sx * W / (2 * at.depth)),
             Math.max(3 * u, height * projector.sy * H / (2 * at.depth)), inGate ? 0xffda76 : 0x55e5d0);
         };
-        for (const p of players) if (p && p.alive !== false) mark(p.x, p.y - 0.65, p.z, 0.48, 1);
-        for (const [, x, y, z] of heads) mark(x, y, z, 0.58, 0.58);
+        players.forEach((p,i) => {
+          if (p && p.alive !== false && !(lensNow && soundSubjects?.has('seat:' + i))) mark(p.x, p.y - 0.65, p.z, 0.48, 1);
+        });
+        for (const [id, x, y, z] of heads) if (!(lensNow && soundSubjects?.has('head:' + id))) mark(x, y, z, 0.58, 0.58);
         if (focusObject && !lockedOn && focusObject.item !== 'shoot') {
           const item = poses.get(focusObject.id);
           const box = focusObject.box;
@@ -13169,52 +13207,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(mesh, W, H);
     }
-    // 👂 And in that scan, where the sounds are (sound-sight.mjs; 2026-12-06, @jeffrey: "highlight sound sources / color them and when we are mousing over we can intensify them"): a ring at each, through walls, as wide as it is loud and in its kind's colour with its word under it; the one nearest the aim (the pointer where there is one, else the middle) is white-ringed and named, and louder in the mix.
     const drawHud8 = () => {
-    if (scanning && sightOpen()) {
-      const u = hud.unit, aim = freeCursor && cursor ? { x: cursor.x * W / canvas.clientWidth - W / 2, y: H / 2 - cursor.y * H / canvas.clientHeight } : { x: 0, y: 0 };
-      const marks = sightMarks((x, y, z) => projector.project(x, y, z), W, H, u, aim, hudPack.taken);
-      // (2026-12-09, @jeffrey: "when the drone zooms in on rax the circles are skippy / dont animate smoothly / i dislike the way those highlights of objects are broken down / can it be more like colored highlights / with the labels working like how $ labels work".) Each source is a glow in its kind's colour, see-through, under a whole ring: neither stepped to the HUD's pixels nor dotted, its size eased and its beat its own, so it slides and swells as the lens zooms. Its name is a label over it, as the $labels are (codeTags, above).
-      const t = now / 1000, ease = 1 - Math.exp(-12 * Math.min(.1, camDt || 1 / 60)), live = new Set();
-      for (const m of marks) {
-        const was = sightRadii.get(m.id);
-        m.r = was === undefined ? m.r : was + (m.r - was) * ease;
-        sightRadii.set(m.id, m.r); live.add(m.id);
-        m.beat = u * 1.6 * m.level * (.5 + .5 * Math.sin(t * 5.7 + m.phase));
-      }
-      for (const id of sightRadii.keys()) if (!live.has(id)) sightRadii.delete(id);
-      if (marks.length) {
-        const disc = (tri, cx, cy, r, ink, z) => {
-          const n = Math.max(16, Math.min(48, Math.round(r / u * 2.5)));
-          for (let i = 0; i < n; i++) {
-            const a0 = i / n * Math.PI * 2, a1 = (i + 1) / n * Math.PI * 2;
-            const p = [-cx, cy, z], q = [-(cx + Math.cos(a0) * r), cy + Math.sin(a0) * r, z], w = [-(cx + Math.cos(a1) * r), cy + Math.sin(a1) * r, z];
-            tri(p, q, w, ink); // (one way round: nothing is culled, and twice would double the glow)
-          }
-        };
-        const ring = (quad, cx, cy, r, width, ink, z) => {
-          const n = Math.max(20, Math.min(64, Math.round(r / u * 3))), r0 = r - width / 2, r1 = r + width / 2;
-          for (let i = 0; i < n; i++) {
-            const a0 = i / n * Math.PI * 2, a1 = (i + 1) / n * Math.PI * 2, c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
-            const A = [-(cx + c0 * r1), cy + s0 * r1, z], B = [-(cx + c1 * r1), cy + s1 * r1, z], C = [-(cx + c1 * r0), cy + s1 * r0, z], D = [-(cx + c0 * r0), cy + s0 * r0, z];
-            quad(A, B, C, D, ink);
-          }
-        };
-        // The glow: the hot one brighter.
-        for (const hot of [false, true]) {
-          const some = marks.filter((m) => !!m.hot === hot);
-          if (some.length) projector.overlay(model(({ tri }) => { for (const m of some) disc(tri, m.x, m.y, m.r + m.beat, m.ink, .000003); }), W, H, true, hot ? .5 : .3);
-        }
-        projector.overlay(model(({ quad }) => {
-          for (const m of marks) {
-            const r = m.r + m.beat;
-            ring(quad, m.x + u, m.y - u, r, u, INK, .000002);
-            ring(quad, m.x, m.y, r, u, m.ink, 0);
-            if (m.hot) { ring(quad, m.x + u, m.y - u, r + 3 * u, u, INK, .000002); ring(quad, m.x, m.y, r + 3 * u, u, 0xffffff, 0); }
-          }
-        }), W, H);
-      }
-    }
     if (bikeLock && me?.alive && !bare && !radial && !replaying && wristIn < 0.3) {
       const d = [bikeLock.x - eye.x, bikeLock.y - eye.y, bikeLock.z - eye.z];
       const dot = axis => d[0]*axis[0] + d[1]*axis[1] + d[2]*axis[2];
@@ -15199,7 +15192,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       windowStep:windowStep && {id:windowStep.window.id,arriving:!!windowStep.arriving,t:windowStep.t},
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount,
         residentFaces: tileResident?.faces || 0, at: Math.round(glassShown) } : null,
-      wristDisplays, wristRange, scanning, scanStrokes, zoomStage, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
+      wristDisplays, wristRange, scanning, scanStrokes, scanSounds, zoomStage, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
       bare, blueprint, tvMode, worldGlass: host.optics?.worldGlass,
       tool: 'hands',
       role: spectator ? 'spectator' : 'player',

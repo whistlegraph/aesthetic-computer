@@ -24392,7 +24392,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     
     // Skip authorization if noauth parameter is present (e.g., for kidlisp.com editor)
     const urlParams = new URLSearchParams(window.location.search);
-    console.log(`🔐 authorize() called. Search: ${window.location.search}, noauth=${urlParams.has('noauth')}, acNOAUTH=${window.acNOAUTH}`);
     if (urlParams.has('noauth') || window.acNOAUTH) {
       console.log('🔕 Skipping auth (noauth parameter present)');
       return null;
@@ -24401,7 +24400,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     let token;
     try {
       token = window.acTOKEN;
-      console.log(`🔐 authorize(): window.acTOKEN=${token ? token.substring(0, 20) + '...' : 'undefined'}`);
 
       if (token) {
         // console.log("🔐 Hosted token found...");
@@ -24410,7 +24408,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           // Attempt to fetch user info using the token
           window.auth0Client.token = token;
           await window.auth0Client.getUser();
-          console.log("✅🔐 Token validation succeeded!");
         } catch (error) {
           console.error("🔴🔐 Token is invalid or expired - clearing token");
           // Clear the invalid token to prevent infinite loop
@@ -24424,9 +24421,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         }
       } else {
         // If acTOKEN is not available, get a new one
-        console.log("🔐 No acTOKEN, calling getTokenSilently...");
         token = await window.auth0Client.getTokenSilently();
-        console.log(`🔐 getTokenSilently returned: ${token ? 'token received' : 'null'}`);
         // await window.auth0Client.getUser();
         // console.log("✅ Token is valid");
       }

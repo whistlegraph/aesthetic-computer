@@ -292,3 +292,39 @@ test('only keeper TikTok tasks reach the runner and worker controls stay local',
   assert.equal(worker.all('lane:job').length,1);
   assert.equal(worker.last('lane:job').id,ask.id);
 });
+
+test('a manual handoff stays visible on the keeper HUD without using the release slot',async t=>{
+  const {ask,report,worker,board,guest,keeper,queue,lane} = await setup(t);
+  const {id} = await ask();
+  await report({id,phase:'failed',reason:'scope',detail:'review'});
+  assert.equal(board().asks[0].status,'manual');
+  queue.settle(id,'claim',{by:'helper',note:'private progress'});
+  lane.refreshQueue(keeper.accountId);
+  assert.equal(board().asks[0].status,'claimed');
+  assert.equal(board().waiting,0);
+  assert.equal(lane.keeperStatus(guest,'status '+id),false);
+  assert.equal(lane.keeperStatus(keeper,'status '+id.slice(0,6)),true);
+  assert.equal(keeper.ws.last('said').text,id.slice(0,6)+' claimed');
+  assert.doesNotMatch(JSON.stringify(board()),/private progress|helper/);
+  const next=await ask('Another task');
+  assert.equal(worker.last('lane:job').id,next.id);
+  assert.deepEqual(board().asks.map(a=>a.status),['working','claimed']);
+  worker.close();
+  assert.deepEqual(board().asks.map(a=>a.status),['paused','claimed']);
+  queue.settle(id,'done');
+  lane.refreshQueue(keeper.accountId);
+  assert.deepEqual(board().asks.map(a=>a.status),['paused']);
+  assert.equal(guest.ws.frames.length,0);
+});
+
+test('private fleet rows describe parallel projects without the single-worker wait estimate',()=>{
+  const panel=askQueue();
+  panel.receive({machine:'box',waiting:2,asks:[
+    {id:'abcdef',project:'ac',prox:'moji',status:'working'},
+    {id:'fedcba',project:'rax',prox:'pova',status:'queued'},
+    {id:'aaaaaa',status:'queued'},
+  ]},1);
+  const {asks}=panel.read(2);
+  assert.deepEqual(asks.map(a=>a.summary),['AC moji','RAX pova',undefined]);
+  assert.deepEqual(asks.map(a=>a.time),['','','~6m left']);
+});

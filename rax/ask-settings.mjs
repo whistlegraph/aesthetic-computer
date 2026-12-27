@@ -2,9 +2,15 @@ import { codeFiles } from './ask-code.mjs';
 
 // A single setting can be applied deterministically.
 // The server and the worker use the same ranges and units.
-const seats = new Map([
+// Keep the old stone declarations readable for a release being verified.
+const stones = new Map([
   [23.12, 'const garden = stoneScreen(-6,-11,{x:-6.176,y:3.413,z:-11.792},-152.3,20.5,1.67);'],
   [26.53, 'const garden = stoneScreen(-12,-4,{x:-12.834,y:3.424,z:-3.919},-106.75,13.7,1.46);'],
+]);
+// Horizontal distance from the rotating Oskie panel to POOL_PANEL, in metres.
+const seats = new Map([
+  [23.2, 'const yaw = -152.3, angle = yaw*Math.PI/180, width = 1.12, cut = 14;'],
+  [26.51, 'const yaw = -106.75, angle = yaw*Math.PI/180, width = 1.12, cut = 14;'],
 ]);
 export const settings = new Map([
   ['garden', { name:'Garden gap', file:'bowl-walk.mjs', unit:'m', choices:[...seats.keys()] }],
@@ -62,8 +68,9 @@ export function describeChange(change,files) {
     return;
   }
   const setting = settings.get(change?.key);
+  const legacy = change?.key === 'garden' && stones.has(change.from) && stones.has(change.to);
   if (!setting || files.length !== 1 || files[0] !== setting.file ||
-      !valid(setting,change.from) || !valid(setting,change.to) || change.from === change.to) return;
+      (!legacy && (!valid(setting,change.from) || !valid(setting,change.to))) || change.from === change.to) return;
   const values = change.from+' to '+change.to;
   if (setting.unit === 'RGB') return { name:setting.name,values,colors:[change.from,change.to] };
   return { name:setting.name, values:setting.unit ? values+' '+setting.unit : values };
@@ -75,12 +82,15 @@ function declaration(source,key) {
   const setting = settings.get(key);
   if (!setting) return;
   const lines = source.split('\n'), {prefix} = setting;
-  const matches = lines.flatMap((line,i) => line.startsWith(prefix ?? 'const garden = ') ? [i] : []);
+  const matches = lines.flatMap((line,i) => (key === 'garden' ? /^const (garden|yaw) = /.test(line) : line.startsWith(prefix)) ? [i] : []);
   if (matches.length !== 1) return;
   const [i] = matches, line = lines[i];
   if (key === 'garden') {
-    const value = [...seats].find(([,row]) => row === line)?.[0];
-    if (value) return {value,lines,i,replace:to => seats.get(to)};
+    const layout = line.startsWith('const garden') ? stones : seats;
+    if (layout === seats && (!lines.includes('  x:13.39*Math.sin(angle), y:3.35, z:13.39*Math.cos(angle), yaw, pitch:13.6,') ||
+        !lines.includes('const radio = stoneScreen(11,0,{x:13.333,y:3.12,z:.62},87.4,16,1.66,.06,-.12);'))) return;
+    const value = [...layout].find(([,row]) => row === line)?.[0];
+    if (value) return {value,lines,i,replace:to => layout.get(to)};
     return;
   }
   if (setting.unit === 'RGB') {

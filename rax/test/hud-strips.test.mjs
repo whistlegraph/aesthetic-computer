@@ -344,3 +344,37 @@ test('a stalled link puts an X in the graph and drops its readout', () => {
   assert.equal(connectionStrip({...link,label:'OFFLINE'})[1].t,'offline');
   assert.equal(connectionStrip({label:'42 MS',bars:4})[1].t,'42 ms');
 });
+
+test("a compact fleet strip keeps both proxes and fits every width",async()=>{
+  const {smallWidth} = await import("../paint.mjs");
+  const board = {active:2,waiting:0,asks:[
+    {id:"da409b",prox:"mavoki",project:"ac",status:"reviewing"},
+    {id:"bbbbbb",prox:"zosapu",project:"rax",status:"testing"},
+  ]};
+  for (let w=1;w<=320;w++) {
+    const rows = askRows(board,w,smallWidth);
+    for (const row of rows) assert.ok(row.wide<=w);
+    if (w<65) continue;
+    const labels = rows.map(row=>row.parts.map(p=>p.t).join(" "));
+    assert.equal(labels.length,2);
+    assert.match(labels[0],/mavoki.*review/);
+    assert.match(labels[1],/zosapu.*test/);
+    if (w>=100) assert.match(labels[0],/da409b/);
+  }
+});
+
+test("compact parallel slots use the same columns when prox lengths differ",async()=>{
+  const {smallWidth} = await import("../paint.mjs");
+  const board = {active:2,waiting:0,asks:[
+    {id:"35431b",prox:"robomo",project:"ac",status:"reviewing"},
+    {id:"e6669d",prox:"rif",project:"rax",status:"reviewing"},
+  ]};
+  for (let width=67;width<200;width++) {
+    const rows = askRows(board,width,smallWidth);
+    const labels = rows.map(row=>row.parts.map(p=>p.t));
+    assert.equal(labels[0][0],"AC robomo");
+    assert.equal(labels[1][0],"RAX rif");
+    assert.equal(labels[0].length,labels[1].length);
+    assert.equal(labels[0].at(-1),labels[1].at(-1));
+  }
+});

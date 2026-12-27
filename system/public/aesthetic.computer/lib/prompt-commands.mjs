@@ -160,6 +160,7 @@ export const commandDescriptions = {
   patch: "Spawn a PR agent (admin only)",
 
   // 🎯 Rax
+  aesel: "Ask for a fix with aesel <request> or aesel rax <request>. See aesel status.",
   rax: "Drop into rax, the world under the prompt (rax <room> for a room)",
   botbop: "Land on heads in rax's side-on arena (botbop <name> for your own)",
 };

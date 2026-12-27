@@ -23,7 +23,7 @@ async function fixture(t,extraFiles=[]) {
   for (const file of [...files,...extraFiles]) {
     const original = await readFile(new URL('../'+file,import.meta.url),'utf8');
     // Keep these examples repeatable after a real ask changes the live defaults.
-    let source = original.replace(/^const garden = .*$/m,garden);
+    let source = original.replace(/^const yaw = -106\.75, angle =/m,'const yaw = -152.3, angle =');
     for (const [key,value] of [['radius',5.5],['stone2','#848d91'],['speed',21]]) {
       if (settings.get(key).file === file && currentSetting(source,key) !== value)
         source = editSetting(source,key,value).source;
@@ -46,7 +46,8 @@ test('only a single declared game value enters the candidate, never arbitrary co
   assert.equal(editSetting(source,'__proto__',4),undefined);
   assert.equal(describeChange({key:'radius',from:5,to:8},['server.mjs']),undefined);
   assert.equal(currentSetting(garden,'garden'),23.12);
-  assert.deepEqual(directProposal(task),{key:'garden',to:26.53});
+  assert.deepEqual(directProposal(task),{key:'garden',to:26.51});
+  assert.equal(editSetting(garden,'garden',26.51),undefined);
   assert.deepEqual(directProposal('set skate speed to 22 m/s'),{key:'speed',to:22});
   assert.equal(directProposal('do not move Bell Garden further from the radio'),undefined);
 });
@@ -97,7 +98,7 @@ test('a private commit survives a restart without changing HEAD, main or the wor
   const result = await worker.prepare(id,task);
   assert.equal(result.base,base);
   assert.deepEqual(result.files,['bowl-walk.mjs']);
-  assert.equal(result.change.to,26.53);
+  assert.equal(result.change.to,26.51);
   assert.equal(git('diff','--name-only',base,result.rev),'rax/bowl-walk.mjs');
   assert.doesNotMatch(git('show','-s','--format=%B',result.rev),/Bell Garden/);
   assert.equal(git('rev-parse','HEAD'),base);
