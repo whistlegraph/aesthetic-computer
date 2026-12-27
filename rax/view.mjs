@@ -49,7 +49,7 @@ import { BERETTA, berettaId, berettaPose } from './beretta.mjs';
 import { createBeretta, berettaHand } from './beretta-kit.mjs';
 import { roxCase, roxGlass, roxDisplay, roxGrip } from './rox-model.mjs';
 import { AFTERGLOW, drawRocketFight, rocketHighlight, rocketLights } from './rocket-show.mjs';
-import { bowlLights, bowlVolumes } from './bowl-light.mjs';
+import { bowlLights } from './bowl-light.mjs';
 import { LightVolumes, lightTransform } from './light-volume.mjs';
 import { neonDrawer, trimSign } from './neon.mjs';
 import * as initialEffects from './raxball-effects.mjs';
@@ -4582,7 +4582,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const fight=rocketLights(light?.rocket,tick,rockets,bursts,still,light?.rocket?.door);
     const lights=fight ? bowlLights(light.midnight,null,fight) : light?.lights;
     const volumes=camera.card && !lens.daylight && filmVolumes.begin(camera,live.time,still,lens.qualityLevel);
-    if (course && volumes && lights) bowlVolumes(volumes,lights,fight || light.court);
     const clouds=[];
     for (const [,mesh,x,y,z,wide,roll] of live.clouds || []) {
       const far=(x-eye.x)*f[0]+(y-eye.y)*f[1]+(z-eye.z)*f[2];
@@ -6163,7 +6162,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       pumpLights(volumes,worldTime,!!reducedMotion?.matches);
       sky=[.002,.004,.008,1];
     }
-    if (ship && volumes) bowlVolumes(volumes,lights,courtLight);
     if (yard?.key === FOUNDRY.key && volumes) foundryLight(yard,volumes);
     worldScale = pictureScale(pictureLevel);
     if (seats?.[side]) seats[side].quality = worldScale;

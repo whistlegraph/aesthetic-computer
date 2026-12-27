@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LIGHT_FLOATS, LightVolumes, lightTransform } from '../light-volume.mjs';
-import { bowlLights, bowlVolumes } from '../bowl-light.mjs';
 import { flowerDome, flowerLights } from '../flower-dome.mjs';
 import { plantFlower } from '../freaky-flower.mjs';
 
@@ -56,29 +55,11 @@ test('the torch lights nearby surfaces even when the source is behind the eye',(
   assert.equal(v.data[LIGHT_FLOATS+15],5);
 });
 
-test('the eight bowl lamps follow night, game and FF colours, with ball play taking precedence',()=>{
-  const v=new LightVolumes(), eye={x:0,y:0,z:-32};
-  function lamps(night,game,flower) {
-    v.begin({...camera,eye},4,true,0);
-    bowlVolumes(v,bowlLights(night,game,flower),flower);
-    return v.count;
-  }
-  assert.equal(lamps(0),0);
-  assert.equal(lamps(1),16);
+test('a flower lights its own ribs',()=>{
   const flower=flowerLights(plantFlower(0,1),4);
-  assert.equal(lamps(0,null,flower),16);
-  const rgb=offset=>[...v.data.slice(offset+12,offset+15)];
-  for (const [i,dye] of [flower.score.rim,flower.score.lamp].entries()) {
-    const color=rgb(i*2*LIGHT_FLOATS);
-    const moon=i ? [.48,.42,1] : [.32,.72,1];
-    const blend=moon.map((v,j)=>v+(dye[j]-v)*flower.power);
-    assert.ok(color.every((c,j)=>Math.abs(c-.18*flower.power*blend[j])<1e-6));
-  }
-  assert.equal(lamps(0,{power:1,kick:0,ball:{x:1,y:2,z:3}},flower),16);
-  assert.ok(rgb(0)[0]<rgb(0)[2] && rgb(2*LIGHT_FLOATS)[0]>rgb(2*LIGHT_FLOATS)[2]);
   const glints=[];
   flowerDome([new Float32Array([0,0,2350,0,0,0])],flower,(p,color,power)=>glints.push({p,color,power}));
-  // Flower one has ten ribs. The eight fixed bowl lamps are separate.
+  // Flower one has ten ribs.
   assert.equal(glints.length,10*2*5);
   assert.ok(glints.every(({p,color,power})=>p.every(Number.isFinite) &&
     [flower.score.lamp,flower.score.rim].includes(color) && power>0));
