@@ -2,7 +2,8 @@ import { shopCentre, shopPose } from './gib-place.mjs';
 import { drawMarquee } from './laklok-marquee.mjs';
 import { gate, showroom, swimAxes, tables } from './midlife.mjs';
 import { model, smallWidth, tint } from './paint.mjs';
-import { rack, handleTees, shopName } from './gib-t-product.mjs';
+import { rack, realTees, virtualTees, shopName } from './gib-t-product.mjs';
+import { isReal, REAL_MARK, VIRTUAL_MARK } from './gib-kind.mjs';
 import { mirrorMeshes } from './gib-mirror.mjs';
 import { mockup } from './gib-models.mjs';
 import { raxMark } from './rax-mark.mjs';
@@ -13,16 +14,21 @@ const {width,ceiling,end,exit}=showroom, floor=exit.y;
 const water={deep:0x041937,shade:0x09537e,accent:0x16a9e7,glow:0x81f7ff,sky:0xb8efff,glass:0x649dcc};
 const air={deep:0x320e2b,shade:0x98123f,accent:0xf6374b,glow:0xffb46a,sky:0xffe6d3,glass:0xed8293};
 
+// Virtual things stand on one side of the aisle, real ones on the other.
 // The shirt and glasses have their own tables. Pop shares the keyboard's.
 export const pop={sku:'pop',name:'Pop',hex:'#ff387b'};
 export const handleColors={sku:'handle-colors',name:'Handle colors',hex:'#b778f8'};
 export const sunglasses={sku:'sunglasses',name:'Sunglasses',hex:'#151325'};
-// The @handle tees hang on the wall behind the shirt and the glasses,
-// over the tables, facing the aisle and the mirror.
-const wall={x:tables[0].side*-(width-.2),y:floor+1.98,z:gate.z+1.6,step:1.52,yaw:-tables[0].side*Math.PI/2};
-export const exhibits=[...rack,pop,handleColors,sunglasses,...handleTees].map((item,index)=>{
-  if(item.tee) return {item,index,wall:true,x:wall.x,y:wall.y,z:wall.z+wall.step*handleTees.indexOf(item),yaw:wall.yaw};
-  const table=tables[item.color ? 0 : item===sunglasses ? 2 : 1];
+// The @handle tees hang on the wall over their side's tables, facing the
+// aisle: all five to wear, and across from them the ones that are printed.
+const sides={virtual:-tables[0].side, real:-tables[1].side};
+const wall={x:width-.2,y:floor+1.98,z:gate.z+1.6,step:1.52};
+export const exhibits=[...rack,pop,handleColors,sunglasses,...virtualTees,...realTees].map((item,index)=>{
+  if(item.tee) {
+    const side=isReal(item) ? sides.real : sides.virtual, row=isReal(item) ? realTees : virtualTees;
+    return {item,index,wall:true,x:side*wall.x,y:wall.y,z:wall.z+wall.step*row.indexOf(item),yaw:side*Math.PI/2};
+  }
+  const table=tables[isReal(item) ? 1 : item===sunglasses ? 2 : 0];
   const x=-table.x+(item===pop ? -.66 : item===handleColors ? .45 : item===sunglasses ? -.3 : .24);
   const z=table.z+(item===pop ? -.24 : item===handleColors ? .08 : 0);
   return {item,index,table,x,y:floor+table.height,z,yaw:-table.side*(.16+.07*Math.abs(x))};
@@ -105,6 +111,16 @@ function glass({quad,box},palette) {
   }
 }
 
+// A board hung over each side of the aisle, clear of the tees below it.
+function sign({box,small},side) {
+  const real=side===sides.real, x=side*2.9, y=floor+3.2, z=gate.z+6.4;
+  const board=real?0x7a4a26:0x0d1225, ink=real?0xffe9c9:0x9ef1d9;
+  for(const s of [-1,1]) box(x+s*.9,(ceiling+y+.31)/2,z+.03,.03,ceiling-y-.31,.03,0xb0b8bd,0xdfe5e8);
+  box(x,y,z+.03,2.5,.62,.05,board,tint(board,.7),ink);
+  small((real?REAL_MARK:VIRTUAL_MARK)+' '+(real?'Real':'Virtual'),-x,y+.02,z-.004,.031,ink);
+  small(real?'comes in a box':'worn in rax',-x,y-.24,z-.004,.015,ink);
+}
+
 function gallery(palette) {
   return model(m=>{
     const {quad,box,rect}=m;
@@ -118,8 +134,10 @@ function gallery(palette) {
     for(let i=0;i<15;i++) for(let j=-3;j<3;j++) {
       const z=gate.z+i*(apron-gate.z)/15, x=j*width/3;
       const edge=j===-3 || j===2, inside=j===-1 || j===0;
-      const a=edge?0xd8e0e2:inside?0xf7f6f0:0xe4e4df;
-      const b=edge?0xc3ced2:inside?0xe3e3df:0xd1d2d0;
+      // Oak boards under the real things, a lit grid under the virtual ones.
+      const real=Math.sign(j+.5)===sides.real, odd=(i+j)&1;
+      const a=inside?0xf7f6f0:real?(edge?0xd9b17f:0xe6c08e):odd?0xa9ecdd:0xc9f6ea;
+      const b=inside?0xe3e3df:real?(edge?0xc89b69:0xd8ae7a):odd?0x8fd9ca:0xb4e8dc;
       tile(x+.007,z+.008,x+width/3-.007,z+(apron-gate.z)/15-.008,floor,[a,a,b,b]);
     }
     // The floor inlays point towards the only way back to the bowl.
@@ -129,6 +147,7 @@ function gallery(palette) {
         [0,floor+.009,z+.09],palette.accent);
     }
     tile(-width,gate.z,width,end,ceiling,0xc9cfd1);
+    for(const side of [-1,1]) sign(m,side);
     for(let j=-2;j<=2;j++) for(let i=0;i<10;i++) {
       const dx=width*2/5,dz=length/10,x=j*dx,z=gate.z+i*dz;
       tile(x-dx/2+.036,z+.041,x+dx/2-.036,z+dz-.041,ceiling-.018,
@@ -144,12 +163,12 @@ function gallery(palette) {
       box(s*(width-.3),.75,end-.08,.53,4.8,.15,palette.accent,palette.shade);
       box(s*(width-.63),.75,end-.08,.056,4.8,.15,palette.accent);
     }
-    const sign=raxMark({glitch:0,shadow:false});
-    const u=3.4/sign.w;
-    for(const {x,y} of sign.pixels)
-      rect((sign.w/2-x-1)*u+.024,.28+(sign.h/2-y)*u,end-.05,u,u,0xafb3bc);
-    for(const {x,y,color} of sign.pixels)
-      rect((sign.w/2-x-1)*u,.32+(sign.h/2-y)*u,end-.086,u,u,parseInt(color.slice(1),16));
+    const mark=raxMark({glitch:0,shadow:false});
+    const u=3.4/mark.w;
+    for(const {x,y} of mark.pixels)
+      rect((mark.w/2-x-1)*u+.024,.28+(mark.h/2-y)*u,end-.05,u,u,0xafb3bc);
+    for(const {x,y,color} of mark.pixels)
+      rect((mark.w/2-x-1)*u,.32+(mark.h/2-y)*u,end-.086,u,u,parseInt(color.slice(1),16));
     for(const s of [-1,1])
       quad([0,-1.11,end-.084],[s*.37,-.84,end-.084],[s*.37,-.68,end-.084],[0,-.95,end-.084],palette.accent);
   });

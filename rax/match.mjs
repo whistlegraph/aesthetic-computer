@@ -2,6 +2,7 @@ import { bellNear, canRing } from './bell-grip.mjs';
 import { approachingEntry, entryGrace, drop as sinkSeconds, falling } from './midlife.mjs';
 import { POP_COST } from './pop.mjs';
 import { SUNGLASSES_COST, lensFor } from './sunglasses.mjs';
+import { TEE_COST, teeWorn } from './gib-t-product.mjs';
 import {droneContact, damagedFlight} from './drone-parts.mjs';
 import { CUT, cutBox, addBox, cutsDone, rebuilt, holeAt } from './cuts.mjs';
 import { TRAINING, TRAINING_GUN, trainingOptions, trainingLoan, trainingWeapon } from './drone-training.mjs';
@@ -404,6 +405,16 @@ export class Match {
     if (!s || s.sunglasses || !lensFor(lens)?.opacity || !(s.bops >= SUNGLASSES_COST)) return false;
     s.bops -= SUNGLASSES_COST;
     s.sunglasses = lens;
+    return true;
+  }
+
+  // An @handle tee, bought once with bops and put on.
+  buyTee(seat, life, tee) {
+    const s = this.shopper(seat, life);
+    if (!s || !teeWorn(tee) || s.tees?.includes(tee) || !(s.bops >= TEE_COST)) return false;
+    s.bops -= TEE_COST;
+    s.tees = [...s.tees || [], tee];
+    s.tee = tee;
     return true;
   }
 
@@ -4465,7 +4476,8 @@ export class Match {
       until: this.until,
       winner: this.winner,
       players: this.seats.map((s,i) => s && { ...s.player, ...(s.pop && {pop:true}), ...(s.medallion && {medallion:true}),
-        ...(s.sunglasses && {sunglasses:s.sunglasses}), wrist:this.hasWrist(i), kills: s.kills || 0, deaths: s.deaths || 0 }),
+        ...(s.sunglasses && {sunglasses:s.sunglasses}), ...(s.tee && {tee:s.tee}),
+        ...(s.tees?.length && (this.shop || s.player.midlife?.phase === 'hall') && {tees:s.tees}), wrist:this.hasWrist(i), kills: s.kills || 0, deaths: s.deaths || 0 }),
       // [id, x, y, z, yaw, rider seat or -1, ticks since mount or release or -1]
       ...(this.bikes.length ? { bikes: this.bikes.map(b => bikeRow(b, this.tick)) } : {}),
       // 👹 [id, x, y, z, yaw] of each head in the air, and the wave they are. (🩹 One that takes more than one hit carries [kind, stage, age, bite seat or null, hits left, hits it took whole] after: view.mjs bars it.)

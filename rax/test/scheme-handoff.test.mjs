@@ -768,7 +768,7 @@ test('an unclaimed seat times out without giving the next person its combo or ac
   const room=arena(), before=new SchemeHandoff(dir,()=>at);
   visit(room,'one-private','oldname');
   visit(room,'two-private','othername');
-  Object.assign(room.match.seats[0],{bops:5,combo:2,pending:3,pop:true,sunglasses:'yellow'});
+  Object.assign(room.match.seats[0],{bops:5,combo:2,pending:3,pop:true,sunglasses:'yellow',tees:['cheese','lenko'],tee:'lenko'});
   room.match.seats[1].bops=77;
   room.match.drones[0].alive=false;
   room.match.drones[0].backAt=600;
@@ -794,6 +794,7 @@ test('an unclaimed seat times out without giving the next person its combo or ac
   assert.equal(next.match.seats[0].bops,5);
   assert.ok(next.match.seats[0].pop);
   assert.equal(next.match.seats[0].sunglasses,'yellow');
+  assert.deepEqual([next.match.seats[0].tee,next.match.seats[0].tees],['lenko',['cheese','lenko']]);
   assert.equal(next.match.seats[1].sunglasses,undefined);
   assert.ok(!next.match.seats[1].pop);
   assert.equal(next.match.seats[1].bops,undefined);

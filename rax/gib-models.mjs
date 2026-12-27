@@ -220,7 +220,7 @@ function sunglassesStand(mesh) {
 }
 
 export function mockup(item,texture,handle,picture) {
-  if(item.color) return shirt(item,texture,picture);
+  if(item.color || item.tee) return shirt(item,texture,picture);
   return model(m=>{
     const {box}=m, {sku}=item, ink=parseInt(item.hex.slice(1),16);
     switch(sku) {

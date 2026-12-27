@@ -26,6 +26,38 @@ export function teeInk(item,picture) {
   return cells;
 }
 
+// The shirts worn in rax share one texture, three to a row, so all of them
+// use a single layer and its cloth lighting (view.mjs softLayers). A cell is
+// one chest wide. Two dots to a portrait pixel and one to a letter's keep the
+// print sharp. The cloth around it is the colour of the whole shirt.
+export const teeCell=index=>[index%3/3,Math.floor(index/3)/3,1/3];
+export function teeCloth(items,picture) {
+  const paint=(pixels,w,h)=>{
+    const side=Math.floor(w/3);
+    const fill=(x,y,cw,ch,ink)=>{
+      for(let b=y;b<y+ch;b++) for(let a=x;a<x+cw;a++) {
+        const i=4*(b*w+a);
+        pixels[i]=ink>>16; pixels[i+1]=ink>>8&255; pixels[i+2]=ink&255; pixels[i+3]=255;
+      }
+    };
+    fill(0,0,w,h,0xffffff);
+    for(const [index,item] of items.entries()) {
+      const [u,v,size]=teeCell(index), left=Math.round(u*w), top=Math.round(v*h);
+      fill(left,top,Math.round((u+size)*w)-left,Math.round((v+size)*h)-top,parseInt(item.hex.slice(1),16));
+      const {width:n,rgba}=picture(item), x=left+Math.floor((side-2*n)/2), y=top+8;
+      for(let row=0;row<n;row++) for(let col=0;col<n;col++) {
+        const i=4*(row*n+col);
+        if(rgba[i+3]) fill(x+2*col,y+2*row,2,2,rgba[i]<<16|rgba[i+1]<<8|rgba[i+2]);
+      }
+      const handle=gibHandle({handle:item.handle,colors:item.colors});
+      drawHandle((a,b,cw,ch,ink)=>fill(Math.round(a),Math.round(b),Math.round(cw),Math.round(ch),ink),
+        handle,left+Math.floor((side-handle.width)/2),y+2*n+4,1);
+    }
+  };
+  paint.still=true;
+  return paint;
+}
+
 export function teePrint(item,picture) {
   const canvas=document.createElement('canvas'), n=gibT.width;
   canvas.width=canvas.height=n;

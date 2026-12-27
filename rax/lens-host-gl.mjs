@@ -104,7 +104,7 @@ uniform vec4 stones[${STONE_VECTORS}];
 uniform sampler2D deckPigment;
 uniform int stone;
 uniform highp int flagstone;
-uniform vec3 soft;
+uniform vec4 soft;
 uniform vec4 deckRows[36];
 uniform vec3 zenith;
 uniform sampler2DArray pictures;
@@ -438,7 +438,7 @@ void main() {
     if (flower) outScreen.r = flowerShade * .45;
     else {
       float worn = floor(vTex.w + .5);
-      vec4 s = sunlit(outColor.rgb, eyePoint, stoneDX, stoneDY, curve, vTex.w < -1.5 || (textured && (worn == soft.x || worn == soft.y || worn == soft.z)));
+      vec4 s = sunlit(outColor.rgb, eyePoint, stoneDX, stoneDY, curve, vTex.w < -1.5 || (textured && (worn == soft.x || worn == soft.y || worn == soft.z || worn == soft.w)));
       outColor.rgb = s.rgb; outScreen.r = s.a * .45;
     }
   }
@@ -1485,7 +1485,7 @@ export class LensScene3DGL {
       gl.uniform1i(P.at.portalPicture,7);
       gl.uniform1i(P.at.stone,stoneLayer);
       gl.uniform1i(P.at.flagstone,flagstoneLayer);
-      gl.uniform3fv(P.at.soft, softLayers || [-1, -1, -1]); // 🧵 (the soft pictures' layers: sunlit)
+      gl.uniform4fv(P.at.soft, softLayers || [-1, -1, -1, -1]); // 🧵 (the soft pictures' layers: sunlit)
       if((!l.blueprint || l.paperCorner) && deckRows && stoneLayer>=0)gl.uniform4fv(P.at['deckRows[0]'],deckRows);
       gl.activeTexture(gl.TEXTURE0);
       if (this.scalesDirty || P !== this.worldProgram) gl.uniform2fv(P.at.scales, this.scaleData); // (the kept shapes' program is told each frame it draws: it may not have drawn when they last changed)

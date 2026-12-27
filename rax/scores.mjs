@@ -38,6 +38,7 @@ const HANDLE = /^[a-z0-9._-]{1,64}$/i, GUEST = /^[a-z0-9-]{1,48}$/i;
 const keyOf = (who) => (who?.handle && HANDLE.test(who.handle) ? who.handle.toLowerCase()
   : !who?.handle && who?.name && GUEST.test(who.name) ? '~' + who.name.toLowerCase() : null);
 
+const teeName = tee => typeof tee === 'string' && /^[a-z]{1,12}$/.test(tee);
 export class ScoreStore {
   constructor(directory, { now = Date.now, saveMs = 10000 } = {}) {
     this.directory = directory;
@@ -45,6 +46,7 @@ export class ScoreStore {
     this.people = Object.create(null);
     this.pops = new Set();
     this.sunglasses = new Map();
+    this.tees = new Map(); // { own: [sku], on: sku or null }
     this.medallions = new Set();
     this.flowers = new Map();
     this.court = new Map();
@@ -82,6 +84,11 @@ export class ScoreStore {
         if (typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)) this.pops.add(id);
       for (const [id, lens] of Object.entries(data?.sunglasses || {}))
         if (/^[a-f0-9]{64}$/.test(id) && lensFor(lens)) this.sunglasses.set(id,lens);
+      // Keep a tee that has since left the shop: it was paid for.
+      for (const [id, row] of Object.entries(data?.tees || {})) {
+        const own = Array.isArray(row?.own) ? [...new Set(row.own)].filter(teeName) : [];
+        if (/^[a-f0-9]{64}$/.test(id) && own.length) this.tees.set(id, {own, on:own.includes(row.on) ? row.on : null});
+      }
       if (Array.isArray(data?.medallions)) for (const id of data.medallions)
         if (typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)) this.medallions.add(id);
       for (const [id, entry] of Object.entries(data?.flowers || {})) {
@@ -162,6 +169,22 @@ export class ScoreStore {
     // Write the purchase immediately. Subsequent lens changes can share
     // the usual periodic save and shutdown flush.
     if (purchase) void this.save();
+    return true;
+  }
+  keepTee(id, tee) {
+    if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) || !teeName(tee)) return false;
+    const own = this.tees.get(id)?.own || [];
+    if (own.includes(tee)) return false;
+    this.tees.set(id, {own:[...own, tee], on:tee});
+    this.revision++;
+    void this.save();
+    return true;
+  }
+  wearTee(id, tee) {
+    const row = this.tees.get(id), on = tee === 'off' ? null : tee;
+    if (!row || row.on === on || (on && !row.own.includes(on))) return false;
+    row.on = on;
+    this.revision++;
     return true;
   }
   keepMedallion(id) {
@@ -329,6 +352,7 @@ export class ScoreStore {
       await writeFile(path + '.tmp', JSON.stringify({
         v: 1, backfilled: this.backfilled, aged: this.aged, people: this.people,
         pops: [...this.pops], sunglasses: Object.fromEntries(this.sunglasses),
+        tees: Object.fromEntries(this.tees),
         medallions: [...this.medallions], flowers: Object.fromEntries(this.flowers),
         court: { rules:RULES, players:Object.fromEntries(this.court), rounds:[...this.rounds] },
       }), { mode: 0o600 });

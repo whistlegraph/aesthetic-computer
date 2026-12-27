@@ -3,18 +3,29 @@ import test from 'node:test';
 import { drawShop, reflectShop, exhibits, samples } from '../gib-showroom.mjs';
 import { mirrorMeshes, mirrorInSight, mirrorCrop, mirrorEye, beforeMirror, shopMirror } from '../gib-mirror.mjs';
 import { shopWalls } from '../gib-place.mjs';
-import { handleTees, orderable, product, rack, shirtColors, shirtFor, shopName, validSize, printable } from '../gib-t-product.mjs';
-import { teeInk } from '../gib-tee.mjs';
-import { tagLayout } from '../gib-tag.mjs';
+import { handleTees, virtualTees, realTees, teeWorn, TEE_COST, orderable, product, rack, shirtColors, shirtFor, shopName, validSize, printable } from '../gib-t-product.mjs';
+import { gibHandle } from '../gib-handle.mjs';
+import { teeInk, teeCell, teeCloth } from '../gib-tee.mjs';
+import { tagLayout, price } from '../gib-tag.mjs';
 import { issueGibT, gibTicket } from '../gib-t-ticket.mjs';
 import { GIB_ROOM } from '../partitions.mjs';
 import { showroom, tables } from '../midlife.mjs';
 import { Projector } from '../project.mjs';
 import { GLASS_SURFACE, skinOf } from '../skin.mjs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { avatarParts, createSwathe } from '../../system/public/aesthetic.computer/lib/rax-avatar.mjs';
+import { outfitFor, bodyPattern, wearOutfit } from '../clothing.mjs';
+import { model, tint } from '../paint.mjs';
+import { wearAll, SKIN_FLOATS } from '../skin.mjs';
+import { Match } from '../match.mjs';
+import { ScoreStore } from '../scores.mjs';
+import { markOf, REAL_MARK, VIRTUAL_MARK } from '../gib-kind.mjs';
 import { readFileSync } from 'node:fs';
 import { hairStyle } from '../hair.mjs';
 
-test('five tees hang, one is for sale, and each player has a cut of hair of their own',()=>{
+test('five tees to wear, one of them printed, and each player has a cut of hair of their own',()=>{
   assert.deepEqual(handleTees.map(t=>t.handle),['jeffrey','cheese','Lenko','ouchjake','holybeavis']);
   const rigid=readFileSync(new URL('../view.mjs',import.meta.url),'utf8').match(/const rigidCuts = new Map\(\[([^;]*)\]\);/)[1];
   for(const t of handleTees) {
@@ -27,10 +38,12 @@ test('five tees hang, one is for sale, and each player has a cut of hair of thei
     assert.ok(!shirtColors.includes(t) && !rack.includes(t));
     assert.equal(shopName(t),'@'+t.handle+' tee');
     assert.ok(shirtFor(t.sku).includes(t.hex));
-    const layout=tagLayout({item:t});
-    assert.ok(!layout.targets.royal && layout.targets.proof);
-    assert.equal(!!(layout.targets.M && layout.targets.buy),t.sale);
-    assert.equal(!!layout.targets.scan,t.sale);
+    const {targets}=tagLayout({item:t});
+    assert.ok(!targets.royal && targets.proof && targets.M && targets.buy && targets.scan);
+    const worn=teeWorn(t.sku);
+    assert.deepEqual(Object.keys(tagLayout({item:worn}).targets),['close','wear']);
+    assert.ok(!worn.color && !orderable(worn) && !validSize(worn,'M') && markOf(worn)===VIRTUAL_MARK && markOf(t)===REAL_MARK);
+    assert.equal(price(worn),'16 bops');
   }
 });
 
@@ -46,8 +59,11 @@ test('a saved palette inks the name on the print',()=>{
 });
 
 test('the tees hang inside the wall, over the tables and apart',()=>{
-  const meshes=samples(), spans=[];
-  for(const {item,index,x,y,z,yaw} of exhibits.filter(e=>e.wall)) {
+  const meshes=samples();
+  assert.deepEqual(exhibits.filter(e=>e.wall).map(e=>e.item),[...virtualTees,...realTees]);
+  for(const row of [virtualTees,realTees]) {
+  const spans=[];
+  for(const {item,index,x,y,z,yaw} of exhibits.filter(e=>row.includes(e.item))) {
     let low=Infinity,z0=Infinity,z1=-Infinity;
     const mesh=meshes[index];
     for(let i=0;i<mesh.length;i+=6) {
@@ -59,6 +75,71 @@ test('the tees hang inside the wall, over the tables and apart',()=>{
     spans.push([z0,z1]);
   }
   for(let i=1;i<spans.length;i++) assert.ok(spans[i][0]>=spans[i-1][1]-.03);
+  }
+});
+
+test('a tee costs 16 bops once, is worn at once, and shows on the body',()=>{
+  const m=new Match(), i=m.join(), s=m.seats[i], {life}=s.player;
+  const buy=tee=>m.buyTee(i,life,tee);
+  s.bops=2*TEE_COST-1;
+  assert.equal(buy('cheese'),false,'only in the shop');
+  m.shop=true;
+  for(const no of ['off','royal','wear-cheese','__proto__',null,{},['cheese']]) assert.equal(buy(no),false);
+  assert.equal(m.buyTee(i,life-1,'cheese'),false);
+  assert.equal(buy('cheese'),true);
+  assert.equal(buy('cheese'),false,'once');
+  assert.equal(buy('lenko'),false,'15 bops are not enough');
+  assert.equal(s.bops,TEE_COST-1);
+  const shown=()=>m.snapshot().players[i];
+  assert.deepEqual([shown().tee,shown().tees],['cheese',['cheese']]);
+  m.shop=false;
+  assert.deepEqual([shown().tee,shown().tees],['cheese',undefined],'the wardrobe stays in the shop');
+});
+
+test('owned tees survive a restart, on or off',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'rax-wardrobe-')), id='a'.repeat(64);
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const scores=new ScoreStore(dir);
+  assert.equal(scores.wearTee(id,'cheese'),false);
+  assert.equal(scores.keepTee('bogus','cheese'),false);
+  assert.ok(scores.keepTee(id,'cheese') && scores.keepTee(id,'lenko') && !scores.keepTee(id,'cheese'));
+  assert.equal(scores.wearTee(id,'jeffrey'),false,'not owned');
+  assert.ok(scores.wearTee(id,'off') && scores.wearTee(id,'cheese'));
+  await scores.close();
+  const again=new ScoreStore(dir);
+  await again.load();
+  assert.deepEqual(again.tees.get(id),{own:['cheese','lenko'],on:'cheese'});
+  assert.ok(again.wearTee(id,'off'));
+  await again.close();
+});
+
+test('a worn tee keeps its own colour front and back, and the wearer their legs',()=>{
+  const tee=teeWorn('lenko'), outfit=outfitFor('cheese',tee,true), body=avatarParts();
+  assert.equal(outfitFor('cheese',tee,true),outfit);
+  assert.ok(!outfit.leg && !outfit.thigh && outfitFor('jeffrey',tee,true).leg);
+  assert.equal(outfitFor('cheese'),null);
+  const pattern=bodyPattern(body.torso,outfit,10), red=0xd0071e;
+  const plain=outfit.paint(0x123456,true), printed=outfit.paint(0x123456);
+  assert.equal(outfitFor('cheese',tee,false).paint(0)(outfitFor('cheese',tee,false).torso[12][0].p),red,'no texture, plain dye');
+  const chest=outfit.torso.flat().filter(q=>q.fabric?.print);
+  assert.ok(chest.length && chest.every(q=>plain(q.p)===red && printed(q.p)===0xffffff));
+  const mesh=model(({tri})=>createSwathe(tint)(tri,outfit.torso,printed));
+  wearAll(mesh,8);
+  wearOutfit(mesh,pattern,{front:42,cell:teeCell(2)});
+  const skin=skinOf(mesh);
+  let front=0, back=0;
+  for(let i=0;i<skin.length;i+=SKIN_FLOATS) if(skin[i]===42) {
+    const uv=skin.subarray(i+1,i+7);
+    assert.ok(uv.every((n,k)=>k%2 ? n>0 && n<1/3 : n>2/3 && n<1),'its own cell');
+    if(uv[0]===uv[2] && uv[1]===uv[3]) back++; else front++;
+  }
+  assert.ok(front && back);
+  const px=new Uint8ClampedArray(256*256*4), at=(x,y)=>[...px.subarray(4*(y*256+x),4*(y*256+x)+4)];
+  teeCloth(virtualTees,()=>({width:24,rgba:new Uint8Array(24*24*4).fill(255)}))(px,256,256);
+  assert.deepEqual(at(175,4),[0xd0,7,0x1e,255]);
+  assert.deepEqual(at(213,40),[255,255,255,255]);
+  for(const item of virtualTees) assert.ok(gibHandle(item).width<80,'the name fits its cell');
+  for(let i=3;i<px.length;i+=4) assert.equal(px[i],255,'no holes in the shirt');
 });
 
 test('a tee can be bought by address, a gib shirt still needs a fall',()=>{
@@ -66,7 +147,7 @@ test('a tee can be bought by address, a gib shirt still needs a fall',()=>{
   const member={seat:0,handle:'a',room:{key:GIB_ROOM,match:{seats:[{player}]}}};
   const ticket=issueGibT(member,player,'key',Date.now(),'jeffrey');
   assert.equal(gibTicket(ticket,'key').color,'jeffrey');
-  assert.equal(issueGibT(member,player,'key',Date.now(),'cheese'),null,'on display only');
+  assert.equal(issueGibT(member,player,'key',Date.now(),'cheese'),null,'virtual only');
   assert.equal(issueGibT(member,player,'key',Date.now(),'royal'),null);
   member.room.key='lobby';
   assert.equal(issueGibT(member,player,'key',Date.now(),'jeffrey'),null);

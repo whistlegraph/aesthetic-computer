@@ -854,11 +854,17 @@ export function createRaxServer({
       room.match.emit('trickcall', call.kind === 'end' ? { ...call, top: scores.trickLeaders(call.game) } : call);
     }
   }
+  function dress(seat,id) {
+    const row = scores.tees.get(id);
+    seat.tees = row?.own;
+    seat.tee = row?.on || undefined;
+  }
   function equip(member,seat) {
     const id = rejoinKey(member);
     seat.pop = scores.pops.has(id);
     seat.medallion = scores.medallions.has(id);
     seat.sunglasses = scores.sunglasses.get(id);
+    dress(seat,id);
   }
   // Only the verified account's screens see its collection. Never take
   // flower numbers or completion claims from a client.
@@ -2592,7 +2598,7 @@ const screenHandle = new Map([
   ['no-paint-press','paint'], ['tower-station','radio'], ['piano-voice','piano'],
 ]);
 const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(),'wings-take','torch-take',
-  'buy-pop','buy-sunglasses','prompt','screen','kidlisp-mod','paint','restore','say','take-drone','drone-training','teleport']);
+  'buy-pop','buy-sunglasses','buy-tee','wear-tee','prompt','screen','kidlisp-mod','paint','restore','say','take-drone','drone-training','teleport']);
   const sendText = (ws, text, type) => {
     if (ws.readyState !== WebSocket.OPEN) return;
     if (ws.bufferedAmount > 256 * 1024) {
@@ -3597,7 +3603,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         if (screenHandle.has(data?.type)) member.needHandle(screenHandle.get(data.type));
         else if (needsHandle.has(data?.type)) member.needHandle(
           data.type.endsWith('-open') ? 'games' :
-          data.type==='buy-pop' || data.type==='buy-sunglasses' ? 'bops' : data.type==='say' ? 'chat' : 'items');
+          ['buy-pop','buy-sunglasses','buy-tee','wear-tee'].includes(data.type) ? 'bops' : data.type==='say' ? 'chat' : 'items');
         return;
       }
       // 🛸 A tab's word to an agent flying it, or asking to (agent-lane.mjs).
@@ -4592,6 +4598,17 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         for (const other of connections)
           if (other.seat >= 0 && rejoinKey(other) === id)
             other.room.match.seats[other.seat].sunglasses = data.lens;
+        return;
+      }
+      if (data?.type === 'buy-tee' || data?.type === 'wear-tee') {
+        const id = rejoinKey(member);
+        if (!id || data.in !== key || !member.ready || room.clients.get(ws) !== member.seat || room.handoff ||
+            !room.match.shopper(member.seat,data.life)) return;
+        if (data.type === 'buy-tee' ? scores.tees.get(id)?.own.includes(data.tee) ||
+            !room.match.buyTee(member.seat,data.life,data.tee) || !scores.keepTee(id,data.tee)
+          : !scores.wearTee(id,data.tee)) return;
+        for (const other of connections)
+          if (other.seat >= 0 && rejoinKey(other) === id) dress(other.room.match.seats[other.seat],id);
         return;
       }
       if (data?.type === 'buy-pop') {

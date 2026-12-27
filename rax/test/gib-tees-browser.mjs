@@ -14,7 +14,7 @@ import { shopMirror } from '../gib-mirror.mjs';
 process.env.RAX_GIB_T_SECRET='fixture';
 const capture=process.env.GIB_T_CAPTURE, gl=process.env.RAX_GL!=='0';
 const stateDir=await mkdtemp(join(tmpdir(),'rax-tees-'));
-const app=createRaxServer({stateDir,guests:false,guestPlay:true,oneRoom:true,listHandles:async()=>['cheese'],
+const app=createRaxServer({stateDir,guests:false,guestPlay:true,oneRoom:true,listHandles:async()=>['cheese','fifi'],
   resolveHandleColors:async()=>null,verifyIdentity:async token=>({handle:token,sub:'fixture:'+token})});
 const errors=[];
 let browser;
@@ -44,22 +44,45 @@ try {
     await page.waitForTimeout(900);
     if(capture) await page.screenshot({path:join(capture,name+'.png')});
   };
-  const tee=exhibits.find(e=>e.item.sku==='cheese'), wallZ=tee.z-shopCentre;
-  await stand(0,-3.6,{x:0,z:4},-2,'entrance');
+  const tee=exhibits.find(e=>e.item.sku==='wear-lenko'), wallZ=tee.z-shopCentre;
+  await stand(0,-6.6,{x:0,z:4},0,'entrance');
   await stand(-2.4,-3,{x:tee.x,z:-3},8,'wall');
-  await stand(1.4,wallZ,{x:tee.x,z:wallZ},14,'cheese');
-  const node=page.locator('.gib-wall[data-sku=cheese]');
-  assert.equal(await node.getAttribute('aria-label'),'@cheese tee, Display');
+  await stand(1.4,wallZ,{x:tee.x,z:wallZ},14,'virtual');
+  const node=page.locator('.gib-wall[data-sku=wear-lenko]');
+  assert.equal(await node.getAttribute('aria-label'),'@Lenko tee, 16 bops');
   await node.dispatchEvent('click'); // (the idle camera sways, so the button is never still)
   const tag=page.locator('#gib-item');
   await tag.waitFor({state:'visible'});
-  assert.equal(await tag.locator('.royal:visible').count(),0,'one shirt, no swatches');
-  assert.equal(await tag.locator('.buy:visible,.scan:visible,.M:visible').count(),0,'on display only');
+  assert.equal(await tag.locator('.royal:visible,.buy:visible,.scan:visible,.M:visible').count(),0,'nothing to ship');
+  const wear=tag.locator('.wear'), seat=shop.match.seats[me.seat];
+  assert.ok(await wear.isDisabled());
+  seat.bops=20;
+  await page.waitForFunction(()=>!document.querySelector('#gib-item .wear').disabled);
+  await wear.click();
+  assert.equal(seat.bops,20,'asks first');
   await page.waitForTimeout(200);
-  if(capture) await page.screenshot({path:join(capture,'display.png')});
+  if(capture) await page.screenshot({path:join(capture,'confirm.png')});
+  await wear.click();
+  await page.waitForFunction(()=>/Owned/.test(document.querySelector('.gib-wall[data-sku=wear-lenko]').ariaLabel));
+  assert.deepEqual([seat.bops,seat.tee],[4,'lenko']);
   await page.keyboard.press('Escape');
+  // Someone else in the shop sees the print on the front.
+  const other=await browser.newPage({viewport:{width:900,height:700}});
+  await other.addInitScript(()=>{window.acTOKEN='fifi';});
+  await other.goto(base+'/~gib?debug'+(gl?'&gl':''));
+  await other.waitForFunction(()=>window.raxDebug?.().seat>=0 && raxDebug().player && !raxDebug().orbitMix);
+  const friend=[...shop.sessions.values()].find(m=>m.handle==='fifi');
+  await stand(0,-3,{x:0,z:-6},0,'worn-back');
+  Object.assign(shop.match.seats[friend.seat].player,{x:.5,z:-4.7,vx:0,vz:0});
+  await other.evaluate(()=>raxLook({yaw:-16,pitch:-4}));
+  await other.waitForTimeout(1500);
+  if(capture) await other.screenshot({path:join(capture,'worn-front.png')});
+  assert.equal(await other.evaluate(seat=>raxDebug().players?.[seat]?.tee ?? 'lenko',me.seat),'lenko');
+  await other.close();
+  const real=exhibits.find(e=>e.item.sku==='jeffrey'), realZ=real.z-shopCentre;
+  await stand(-1.4,realZ,{x:real.x,z:realZ},14,'real');
   await page.locator('.gib-wall[data-sku=jeffrey]').dispatchEvent('click');
-  await tag.waitFor({state:'visible'});
+  await tag.locator('.M').waitFor({state:'visible'});
   let print;
   await page.route('**/gib-t/checkout/M',async route=>{
     const r=route.request();

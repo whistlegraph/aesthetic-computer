@@ -152,10 +152,11 @@ test('a trial needs a handle to buy or wear sunglasses even with a full shop ban
   const {welcome,send,until}=await connect({room:GIB_ROOM});
   const s=app.rooms.get(GIB_ROOM).match.seats[welcome.seat];
   s.bops=16;
-  for(const type of ['wear-sunglasses','buy-sunglasses'])
-    send({type,in:GIB_ROOM,life:s.player.life,lens:'rose'});
+  for(const type of ['wear-sunglasses','buy-tee','wear-tee','buy-sunglasses'])
+    send({type,in:GIB_ROOM,life:s.player.life,lens:'rose',tee:'cheese'});
   assert.equal((await until(p=>p.type==='handle-needed')).reason,'bops');
   assert.equal(s.sunglasses,undefined);
+  assert.equal(s.tee,undefined);
   assert.equal(s.bops,16);
 });
 

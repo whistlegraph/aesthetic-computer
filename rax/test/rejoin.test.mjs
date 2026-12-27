@@ -254,6 +254,40 @@ test('sunglasses stay with their buyer across seat reuse, a rename and a restart
   assert.equal(owner.body.bops,16);
 });
 
+test('an @handle tee follows its buyer, changes only in the shop, and stays off when taken off',async t=>{
+  const {enter,leave,room,restart}=await stage(t,false,h=>h==='alfa'?'owner':'other/'+h);
+  let at=0;
+  const send=async (client,...commands)=>{
+    for (const command of commands)
+      client.socket.send(JSON.stringify({in:STAGE,life:client.body.player.life,...command}));
+    client.socket.send(JSON.stringify({type:'ping',at:++at}));
+    await until(()=>client.messages.some(m=>m.type==='pong' && m.at===at));
+  };
+  const buy={type:'buy-tee',tee:'cheese'}, wear={type:'wear-tee',tee:'cheese'}, off={type:'wear-tee',tee:'off'};
+  const a=await enter('alfa');
+  a.body.bops=40;
+  await send(a,buy,wear);
+  assert.equal(a.body.tee,undefined);
+  a.body.player.midlife={phase:'hall'};
+  await send(a,wear,{...buy,in:'wrong'},{...buy,life:-1},{...buy,tee:'royal'},buy,buy);
+  assert.deepEqual([a.body.bops,a.body.tee,a.body.tees],[24,'cheese',['cheese']]);
+  await send(a,{...wear,tee:'lenko'});
+  assert.equal(a.body.tee,'cheese','cannot wear what is not owned');
+  delete a.body.player.midlife;
+  await send(a,off);
+  assert.equal(a.body.tee,'cheese');
+  await leave(a,true);
+  const next=await enter('bravo');
+  assert.equal(next.body.tee,undefined);
+  assert.equal(room().match.snapshot().players[next.member.seat].tee,undefined);
+  await restart();
+  const back=await enter('alfa');
+  assert.equal(back.body.tee,'cheese');
+  back.body.player.midlife={phase:'hall'};
+  await send(back,off);
+  assert.deepEqual([back.body.tee,back.body.tees],[undefined,['cheese']]);
+});
+
 test('an unrestricted guest keeps Pop with the issued guest identity alone',async t=>{
   const {enter,restart}=await stage(t,true);
   const guest=await enter(null);

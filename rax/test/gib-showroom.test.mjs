@@ -3,6 +3,7 @@ import test from 'node:test';
 import { drawMidlife, drawShop, exhibits, pop, samples } from '../gib-showroom.mjs';
 import { shopCentre } from '../gib-place.mjs';
 import { gate, showroom, tables } from '../midlife.mjs';
+import { isReal } from '../gib-kind.mjs';
 import { rack, orderable, product } from '../gib-t-product.mjs';
 import { Projector, LOOK_LENS } from '../project.mjs';
 import { skinOf, SKIN_FLOATS } from '../skin.mjs';
@@ -46,6 +47,9 @@ test('sunglasses have their own table past the shirt and the aisle stays clear',
   assert.equal(tables.length,3);
   assert.deepEqual(tabled.map(e=>e.item.sku),all);
   assert.deepEqual(new Set(tabled.map(e=>e.table)),new Set(tables));
+  const real=e=>isReal(e.item);
+  assert.deepEqual(exhibits.filter(real).map(e=>e.item.sku),['royal','jeffrey']);
+  assert.ok(exhibits.every(e=>Math.sign(e.x)===(real(e)?-1:1)),'real things on one side, virtual on the other');
   assert.deepEqual(exhibits.filter(e=>e.table===tables[2]).map(e=>e.item.sku),['sunglasses']);
   assert.ok(tables[2].z-tables[2].depth/2>tables[0].z+tables[0].depth/2);
   assert.ok(tables.every(t=>Math.abs(t.x)-t.width/2>.8));
@@ -80,8 +84,8 @@ test('projected targets follow the table in front of either camera and clear whe
     const s={phase:'hall',kind,x:0,y:0,z:tables[0].z-3.85};
     drawMidlife(p,s,16/10,0,true,s,frame);
     assert.deepEqual(targets(),exhibits.filter(e=>frame.hits[e.index] || !e.wall).map(e=>e.index));
-    assert.ok(frame.hits[2].right<frame.hits[1].left,'two independent targets');
-    assert.ok(frame.hits[0].right<frame.hits[3].left,'the shirt and glasses have separate targets');
+    assert.ok(frame.hits[0].left>frame.hits[1].right,'two independent targets');
+    assert.ok(frame.hits[0].left>frame.hits[3].right,'the shirt and glasses have separate targets');
     for(const {index,x,z} of exhibits.filter(e=>!e.wall)) {
       const h=frame.hits[index];
       assert.ok(h.left>0 || h.right<0,'center aisle accepts movement');

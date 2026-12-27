@@ -2,6 +2,8 @@ import { exitTarget, promptUnavailable } from './prompt-layer.mjs';
 import { CHAT_MAX } from './prompt.mjs';
 import { pullSeconds, gate as shopGate } from './midlife.mjs';
 import { drawShop, reflectShop, gibScreen } from './gib-showroom.mjs';
+import { teeCell, teeCloth } from './gib-tee.mjs';
+import { teeWorn, virtualTees } from './gib-t-product.mjs';
 import { mirrorInSight, mirrorCrop, mirrorEye, beforeMirror } from './gib-mirror.mjs';
 import { drawMidlife, gibDisplay } from './midlife-view.mjs';
 import { popOnFace } from './pop.mjs';
@@ -951,11 +953,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const domeDisplay = createDomeDisplay(textures);
   let domeSurface, domeCamera;
   // 👕 The heads on the @handle tees: the HUD's portrait, at rest, smiling.
-  const gib = gibDisplay(textures, ({handle,colors,seat}) => {
+  const teePortrait = ({handle,colors,seat}) => {
     const fighter = fighterFor(seat, {handle,colors});
     return createReflection()(portraitFor(handle, fighter), rect =>
       avatarFace(rect, 0, 0, .07, 'smile', fighter.lightMouth, INK, PAPER));
-  });
+  };
+  const gib = gibDisplay(textures, teePortrait);
+  textures.register('tees', teeCloth(virtualTees, teePortrait));
+  const teeKey = keyOf('fn:tees:256'), teePrints = new Map(virtualTees.map((tee, i) => [tee, { front: teeKey, cell: teeCell(i) }]));
   let impactRecord = null, gibWorld = null;
   const shirtKey = keyOf('fn:shirtqr:225');
   // Factory by Whistlegraph (whistlegraph.org/fact), traced from https://whistlegraph.org/post/7645446044792261919.
@@ -1030,7 +1035,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const roofMaterial = keyOf('fn:roof:256'), stoneMaterial=keyOf('fn:stone:256');
   const walkMaterial = keyOf('fn:glowstone:256'), lightWalk = glowStones();
   let roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, visibleMetal = false;
-  const softLayers = [-1, -1, -1]; // 🧵 (cloth, flesh and bone, the pictures a body wears: the lit world keeps them matte and round, lens-host.mjs sunlit)
+  const softLayers = [-1, -1, -1, -1]; // 🧵 (cloth, flesh, bone and the shop's tees, the pictures a body wears: the lit world keeps them matte and round, lens-host.mjs sunlit)
   projector.textures = (key) => {
     // The shop, Raxball and the raised combat decks are mutually exclusive.
     // Keep the wrist and RC camera layers free in all three.
@@ -1039,7 +1044,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (key === MATERIAL.metal && layer >= 0) visibleMetal = true;
     if (key === roofMaterial) roofLayer = layer;
     if (key === flagstoneMaterial) projector.flagstoneLayer = flagstoneLayer = layer;
-    if (key === MATERIAL.cloth) softLayers[0] = layer; else if (key === MATERIAL.flesh) softLayers[1] = layer; else if (key === MATERIAL.bone) softLayers[2] = layer;
+    if (key === MATERIAL.cloth) softLayers[0] = layer; else if (key === MATERIAL.flesh) softLayers[1] = layer; else if (key === MATERIAL.bone) softLayers[2] = layer; else if (key === teeKey) softLayers[3] = layer;
     if (key===stoneMaterial) stoneLayer=layer;
     return layer;
   };
@@ -2152,8 +2157,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // Hair and clothes belong to the handle. Several players can share a palette.
   const hairByStyle = new Map();
   const bodiesByPalette = new Map(), patterns = new Map();
-  function fighterFor(seat, member, handle = member?.handle) {
-    const colors = member?.colors, outfit = outfitFor(handle);
+  function fighterFor(seat, member, tee, handle = member?.handle) {
+    const shirt = tee && teeWorn(tee), printed = backend !== 'canvas2d';
+    const colors = member?.colors, outfit = outfitFor(handle, shirt, printed);
+    const worn = shirt ? printed && teePrints.get(shirt) : prints;
     const inks = colors?.length ? colors.map(c => typeof c === 'number' ? c : (c.r << 16) | (c.g << 8) | c.b) : null;
     const palette = inks ? inks.join(',') : 'seat:' + seat % COLORS.length;
     const key = outfit ? palette + ':' + outfit.key : palette;
@@ -2171,9 +2178,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const pattern = patterns.get(outfit);
     const upper = (part, ink, length) => model(({tri}) => {
       swathe(tri, SOFT[part], ink);
-      if (outfit) swathe(tri, outfit[part](length), outfit.paint(ink));
+      if (outfit?.[part]) swathe(tri, outfit[part](length), outfit.paint(ink, !!shirt));
     });
-    const f = { key, color, outfit, pattern, lightMouth, armInk, endInk, torsoInk, gloveInk: handInk, skin: rgb(paint?.centerInk ?? 0xf5eade),
+    const plainTrunk = shirt ? outfit.paint(torsoInk, true) : paintTrunk;
+    const f = { key, color, outfit, pattern, prints: worn, lightMouth, armInk, endInk, torsoInk, gloveInk: handInk, skin: rgb(paint?.centerInk ?? 0xf5eade),
       torso: model(({ tri, hull }) => { swathe(tri, trunk, paintTrunk); hull(0, 1.02, 0, 0.42, 0.62, 0.26); }),
       head: model(({ tri, hull }) => { swathe(tri, SOFT.head, faceInk); hull(0, 1.59, 0, 0.42, 0.42, 0.36); }),
       limb: model(({ tri }) => swathe(tri, SOFT.limb, armInk)),
@@ -2193,15 +2201,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
         Object.defineProperty(this, 'pointingHand', { value: mesh });
         return mesh;
       },
-      'gib-torso': model(({ tri, box }) => { swathe(tri, trunk, paintTrunk, [0, -1.02, 0]); box(0, 0.37, 0, 0.11, 0.02, 0.11, RED, DARK, RED); }),
+      'gib-torso': model(({ tri, box }) => { swathe(tri, trunk, plainTrunk, [0, -1.02, 0]); box(0, 0.37, 0, 0.11, 0.02, 0.11, RED, DARK, RED); }),
       'gib-head': model(({ tri, box }) => { swathe(tri, SOFT.head, faceInk, [0, -1.59, 0]); box(0, -0.2, 0, 0.16, 0.02, 0.14, RED, DARK, RED); }), // (the neck)
       'gib-limb': model(({ tri, box }) => { swathe(tri, SOFT.limb, armInk, [0, 0.225, 0]); box(0, 0.21, 0, 0.1, 0.02, 0.1, RED, DARK, RED); }),
       'gib-hand': model(({ tri }) => swathe(tri, SOFT.hand, handInk)),
     };
     for (const k of ['torso', 'limb', 'shin', 'forearm']) wearAll(f[k], MATERIAL.cloth, 0.5);
-    wearAll(f.thigh, outfit ? SMOOTH_SURFACE : MATERIAL.cloth, 0.5);
-    wearAll(f.upperArm, outfit ? -1 : MATERIAL.cloth, 0.5);
-    if (outfit) wearOutfit(f.torso, pattern, prints);
+    if (shirt) f.bust = model(({tri}) => swathe(tri, trunk, plainTrunk));
+    wearAll(f.thigh, outfit?.thigh ? SMOOTH_SURFACE : MATERIAL.cloth, 0.5);
+    wearAll(f.upperArm, shirt ? SMOOTH_SURFACE : outfit ? -1 : MATERIAL.cloth, 0.5);
+    if (outfit) wearOutfit(f.torso, pattern, worn);
     wearAll(f.head, MATERIAL.bone, 0.5); wearAll(f.hand, MATERIAL.bone, 0.3);
     if (bodiesByPalette.size >= 64) bodiesByPalette.delete(bodiesByPalette.keys().next().value);
     bodiesByPalette.set(key, f);
@@ -2331,7 +2340,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // The cloth UVs depend only on the cut and detail level. Each wearer
   // keeps their own position, colour and breathing history.
   const bodySkins = new WeakMap();
-  function makeFleshMesh(fl, { pattern, color, outfit }, map) {
+  function makeFleshMesh(fl, { pattern, color, outfit, prints }, map) {
     const { rest } = pattern;
     const corner = id => [rest[id*3], rest[id*3+1], rest[id*3+2]];
     fl.map = map;
@@ -4407,7 +4416,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const p = i === live.as && !corpse ? follow : q;
       if (p?.alive && Number.isFinite(p.x)) {
         const member = live.members?.find(m => m.seat === i);
-        tapeBody(fd, p, i, now, fighterFor(i, member), rigPrefix, null, hairStyle(member?.handle));
+        tapeBody(fd, p, i, now, fighterFor(i, member, p.tee), rigPrefix, null, hairStyle(member?.handle));
       }
     }); // (the one the tape follows is seen to its end: `me`, alive, in its own seat's place)
     for (const [id, hx, hy, hz, hyaw, kind, stage, age] of live.jungle?.cats || live.heads || []) {
@@ -4422,7 +4431,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       else fd(enemyHeads[(Math.sin(t * 9) > 0 ? 2 : 0) + (Math.sin(t * 23) > 0.2 ? 1 : 0)], hx, hy, hz, (hyaw * Math.PI) / 180, Math.sin(t * 2.3) * 0.18, 2.4 * formed, Math.sin(t * 3.1) * 0.35);
     }
     for (const g of live.parts || []) {
-      const fig = g.seat == null ? null : fighterFor(g.seat, live.members?.find(m => m.seat === g.seat));
+      const fig = g.seat == null ? null : fighterFor(g.seat, live.members?.find(m => m.seat === g.seat), live.players?.[g.seat]?.tee);
       const m = fig?.[g.part] || goreModels[g.part];
       if (m) fd(m, g.x, g.y, g.z, g.yaw, g.pitch, g.scale, g.roll);
     }
@@ -6245,7 +6254,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     showShop = display => gibShop?.show(display, {
         W, H, pixelScale, unit:hud.unit, pointerBox,
         foot:input==='touch' && H>W ? H-Math.min(H,...touchButtons.filter(b=>b.code==='Space' || b.name==='duck').map(b=>b.y*pixel))+2 : 0,
-        bops:bops[seat] || 0, pop:!!me.pop, sunglasses:me.sunglasses, trial:!!self?.trial,
+        bops:bops[seat] || 0, pop:!!me.pop, sunglasses:me.sunglasses, tee:me.tee, tees:me.tees, trial:!!self?.trial,
         safeX:Math.min(Math.floor(W/5),Math.max(hud.safeX,nameInset)),
         safeY:Math.min(Math.floor(H/5),Math.max(hud.safeY+(roomKey===GIB_ROOM?13*hud.unit:0),footInset)),
         input:freeCursor && pointerSource === 'mouse' ? 'keys' : input, tvMode, consoleMode, padLayout,
@@ -6267,7 +6276,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if ((depth.phase==='hall' || nearRing) && W>1 && H>1 && impactRecord && !impactRecord.drawn && !gib.frame) {
         impactRecord.drawn=true;
         const member=members.find(m=>m.seat===seat);
-        const figure=fighterFor(seat,member);
+        const figure=fighterFor(seat,member,me?.tee);
         let angle;
         try {
           angle=renderImpact(host,gib,impactRecord,figure,goreModels,textures,backend!=='canvas2d');
@@ -8323,7 +8332,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       gore.step(dt, goreSolids(solidObjects), half, scheme ? null : ice ? iceSlab : slabOf(half));
       for (const g of gore.draws()) {
         if (blackout && g.part.startsWith('splat')) continue;
-        const fig = g.seat === undefined ? null : fighterFor(g.seat, members.find(m => m.seat === g.seat));
+        const fig = g.seat === undefined ? null : fighterFor(g.seat, members.find(m => m.seat === g.seat), players[g.seat]?.tee);
         const m = fig?.[g.part] || goreModels[g.part];
         if (m) draw(m, g.x, g.y, g.z, g.yaw, g.pitch, g.scale, g.roll);
       }
@@ -8357,7 +8366,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const fw = projector.forward;
       const arm = raisedWrist(eye, fw, projector.right, projector.up, projector.sx, projector.sy, wristMagnification, wristCursor, {...wristFrame,y:wristFrame.y-1.55*(1-deathWristRise),w:wristFrame.w*(.55+.45*deathWristRise)});
       wristDrawn = { ...poseAt(arm.center, fw.map(v => -v)), scale: arm.scale };
-      const hand = wristHand(arm), figure = fighterFor(seat, self);
+      const hand = wristHand(arm), figure = fighterFor(seat, self, me?.tee);
       draw(wristBand, ...arm.elbow, Math.atan2(projector.right[0], projector.right[2]));
       draw(figure.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
       drawWatch(wristDrawn, true, true);
@@ -8424,7 +8433,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!far && i===seat && gibWorld) gibLayer=gibFrame?.body;
       const member = far ? null : members.find(m => m.seat === i);
       const handle = far?.name?.startsWith('@') ? far.name.slice(1) : member?.handle;
-      const f = fighterFor(i, far || member, handle);
+      const f = fighterFor(i, far || member, p.tee, handle);
       projector.ringed = !far && i !== seat && (i === tvSubject || ringTarget('seat:' + i) ||
         (matchInk && !bare && ballEffects.raxballRival(p) ? 'rival' : false));
       const handstand = p.alive && p.pole?.top; // 🤸 on the maypole's plate
@@ -9376,7 +9385,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (glassSelf && me && me.alive !== false) {
       const member = members.find(m => m.seat === seat);
       const style = hairStyle(member?.handle);
-      tapeBody(glassOnly, me, seat, now, fighterFor(seat, member), 'glass', gripOf.get(seat), style,
+      tapeBody(glassOnly, me, seat, now, fighterFor(seat, member, me.tee), 'glass', gripOf.get(seat), style,
         liveHair(member, me, me.yaw * Math.PI / 180, headNod(me.pitch), 0, style), worldWaves.binocular?.converge);
     }
     const drawDrones = () => {
@@ -11588,7 +11597,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (puppetBox) {
       const member = facecam.look ?? members.find(m => m.seat === seat) ?? self;
       const actor = remotePuppet ? member.seat : seat;
-      const fighter = fighterFor(actor, member);
+      const fighter = fighterFor(actor, member, (remotePuppet ? players[actor] : me)?.tee);
       puppet ??= createPuppet();
       const pair = remotePuppet ? players[actor]?.phones : me?.phones;
       const mesh = puppet(facecam, fighter, hairStyle(member?.handle), pair && phonesModel(model,pair),
@@ -13895,7 +13904,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const style = hairStyle(member?.handle);
       let sprite, fighter;
       if (cryDepth === null) {
-        fighter = fighterFor(face.seat, member);
+        fighter = fighterFor(face.seat, member, wearer?.tee);
         sprite = portraitFor(member?.handle, fighter, wearer?.phones);
         const first = host.scene.triangleCount;
         projector.overlay(portraitMesh(sprite, x0, y0, unit), W, H);
@@ -14838,7 +14847,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const p=i===seat && me ? me : players[i];
         if (!ballEffects.raxballRival(p)) continue;
         const member=members.find(m=>m.seat===i);
-        tapeBody(take,p,i,now,fighterFor(i,member),'stadium',null,hairStyle(member?.handle));
+        tapeBody(take,p,i,now,fighterFor(i,member,p.tee),'stadium',null,hairStyle(member?.handle));
       }
       if (tileWall) take(tileWall);
       domeCamera.replaySky(roomSky);

@@ -22,7 +22,7 @@ function capture(fighter, hair, phones) {
       return [SIDE/2 + (.98*x + .2*z)*scale, (top - y + .1*depth)*scale, depth + .1*y];
     }, true);
   }
-  part(fighter.torso);
+  part(fighter.bust ?? fighter.torso); // (the picture has no textures)
   part(fighter.upperArm, -.21);
   part(fighter.upperArm, .21);
   part(fighter.head);

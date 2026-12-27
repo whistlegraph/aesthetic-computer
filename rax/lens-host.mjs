@@ -474,7 +474,7 @@ ${stoneShader(true)}
     if (flower) { out.screen.r = flowerShade * .45; }
     else {
       let worn = floor(in.tex.w + .5);
-      let s = sunlit(out.color.rgb, eyePoint, stoneDX, stoneDY, curve, in.tex.w < -1.5 || (textured && (worn == layer.soft.x || worn == layer.soft.y || worn == layer.soft.z)));
+      let s = sunlit(out.color.rgb, eyePoint, stoneDX, stoneDY, curve, in.tex.w < -1.5 || (textured && (worn == layer.soft.x || worn == layer.soft.y || worn == layer.soft.z || worn == layer.soft.w)));
       out.color = vec4f(s.rgb, out.color.a); out.screen.r = s.a * .45;
     }
   }
@@ -1881,7 +1881,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (fovea) packets.push(packet(1/fovea, l.detailCenter || [0,0]));
     const sun = LIT && lens && metal && !m && new Float32Array([...metal.up, metal.shift?.[0] || 0,
       ...metal.lamp, metal.shift?.[1] || 0, clear[0], clear[1], clear[2], metal.power || 0]);
-    const soft = LIT && new Float32Array([...(softLayers || [-1,-1,-1]), 0]);
+    const soft = LIT && new Float32Array(softLayers || [-1,-1,-1,-1]);
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     scene.goo?.upload();
     scene.snow?.upload();

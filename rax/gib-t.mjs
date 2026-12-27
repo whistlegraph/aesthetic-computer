@@ -1,4 +1,5 @@
-import { orderable, oneSize, rack, shirtColors, shopName } from './gib-t-product.mjs';
+import { orderable, oneSize, rack, shirtColors, shopName, TEE_COST } from './gib-t-product.mjs';
+import { markOf } from './gib-kind.mjs';
 import { exhibits, handleColors, pop, sunglasses } from './gib-showroom.mjs';
 import { handleMonthlyUSD, sizes, price, sampleRect, tagPosition, tagLayout, paintTag, paintHint } from './gib-tag.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
@@ -137,15 +138,19 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     controls.set('qr',qr);
     tag.append(button('proof',zoom,'Print'),button('buy',()=>checkout(false),'Checkout'),
       button('scan',()=>checkout(true),'Get QR'),button('pop',getItem,'Get Pop'),
-      button('sunglasses',getItem,'Get sunglasses'),
+      button('sunglasses',getItem,'Get sunglasses'),button('wear',getItem,'Wear tee'),
       button('back',backOne,'Back'),pay,qr);
   }
   tag.append(image,back);
   const idOf=node=>node?.className;
   const primary=()=>tv?'scan':'buy';
   const preview=()=>!current?.printable && !selected.tee && orderable(selected);
-  const viewable=()=>orderable(selected) || selected.tee;
-  const start=()=>selected.tee && !selected.sale?'proof':preview()?(selected.color||'close'):localOnly?'image':selected===pop?'pop':selected===sunglasses?lens.name:
+  // What each bops thing costs, who has it, and the button that gets it.
+  const inBops=item=>item===pop || item===sunglasses || !!item?.wear;
+  const costOf=item=>item===sunglasses?SUNGLASSES_COST:item===pop?POP_COST:TEE_COST;
+  const has=(item,view=layout)=>item===sunglasses?!!view?.sunglasses:!!item?.wear && !!view?.tees?.includes(item.wear);
+  const getter=()=>selected.wear?'wear':selected.sku;
+  const start=()=>selected.wear?'wear':preview()?(selected.color||'close'):localOnly?'image':selected===pop?'pop':selected===sunglasses?lens.name:
     selected.color&&!size?'M':primary();
   const fullPrint=()=>art??=current.proof(selected);
   function change(id) {
@@ -154,35 +159,35 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     update(id);
   }
   function getItem() {
-    if(selected!==sunglasses && (selected!==pop || layout.pop)) return;
+    if(!inBops(selected) || (selected===pop && layout.pop)) return;
     if(layout.trial) {
       close(false);
       relock=false;
       join();
       return;
     }
-    const shades=selected===sunglasses, owned=shades && layout.sunglasses;
-    if(!owned && bops<(shades?SUNGLASSES_COST:POP_COST)) return;
+    const shades=selected===sunglasses, owned=has(selected);
+    if(!owned && bops<costOf(selected)) return;
     if(!owned && !confirm) {
       sound('open');
       confirm=true;
     } else {
       confirm=false;
       const command=shades ? {type:owned?'wear-sunglasses':'buy-sunglasses',
-        lens:owned===lens.name?'off':lens.name} : {type:'buy-pop'};
+        lens:layout.sunglasses===lens.name?'off':lens.name} :
+        selected.wear ? {type:owned?'wear-tee':'buy-tee',tee:layout.tee===selected.wear?'off':selected.wear} : {type:'buy-pop'};
       if(!send({...command,life:current.life})) message.textContent='Game offline. Retry.';
     }
-    update(selected.sku);
+    update(getter());
   }
   tag.addEventListener('focusin',e=>{
-    if(confirm && e.target!==controls.get(selected.sku)) { confirm=false; update(); }
+    if(confirm && e.target!==controls.get(getter())) { confirm=false; update(); }
   });
 
   function state() {
     const needsSize=selected.color && !size;
     const sub=selected===handleColors;
-    const owned=selected===sunglasses && !!layout.sunglasses;
-    const cost=selected===sunglasses ? SUNGLASSES_COST : POP_COST;
+    const owned=has(selected), cost=costOf(selected);
     const short=cost-bops;
     const offer=layout.trial?'Get a handle':short>0?'Need '+short+' more bop'+(short===1?'':'s'):null;
     const labels={
@@ -191,10 +196,11 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
       pop:offer || (confirm?'Confirm Pop':'Get Pop'),
       sunglasses:owned ? (layout.sunglasses===lens.name?'Take off':'Wear '+lens.name) :
         offer || (confirm?'Confirm '+lens.name:'Get '+lens.name),
+      wear:owned ? (layout.tee===selected.wear?'Take off':'Wear it') : offer || (confirm?'Confirm tee':'Get and wear'),
     };
     const disabled=new Set();
     if(pending || needsSize) { disabled.add('buy'); disabled.add('scan'); }
-    if((selected===pop || selected===sunglasses) && !layout.trial && !owned && bops<cost) disabled.add(selected.sku);
+    if(inBops(selected) && !layout.trial && !owned && bops<cost) disabled.add(getter());
     return {item:selected,handle:selected.tee?null:signature,size,tv,touch:mobile,landscape,localOnly,preview:preview(),proof,qr:link?.bitmap.width,
       bops,lens,owned,trial:layout.trial,labels,disabled,focus:idOf(document.activeElement),
       message:preview()?'Enter via bowl to print':message.textContent};
@@ -208,7 +214,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
     tag.setAttribute('aria-label',localOnly?'Your raX gib pic':title+', '+price(selected,s.owned)+
       (selected===sunglasses?', '+lens.name+' selected, all five colors included':'')+
       (signature && !selected.tee?', '+signature.text:''));
-    terms.textContent=s.preview?'Enter through the Gib Shop ring in the bowl to print your fall.':localOnly?'':selected.tee && !selected.sale?'On display, not for sale.':s.owned?
+    terms.textContent=s.preview?'Enter through the Gib Shop ring in the bowl to print your fall.':localOnly?'':selected.wear?'Virtual. Worn in raX, nothing ships. '+(s.owned?'You own it.':bops+' bops in bank.'):s.owned?
       'Type /shades in the bowl to change lenses.':selected===pop || selected===sunglasses?bops+' bops in bank.':selected===handleColors?
       'Monthly AC support. Renews monthly. Cancel anytime.':
       (selected.color?'Bella + Canvas 3001. ':selected.size+'. '+selected.detail+'. ')+
@@ -224,7 +230,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
       if(id==='close') node.setAttribute('aria-label',(proof&&!localOnly)||link?'Back to item':'Close');
       if(id==='image') node.setAttribute('aria-label',localOnly?'Close gib pic':'Back to item');
       if(id==='proof') node.setAttribute('aria-label','Inspect print');
-      if(id==='pop' || (id==='sunglasses' && !s.owned))
+      if(id==='pop' || ((id==='sunglasses' || id==='wear') && !s.owned))
         node.setAttribute('aria-label',s.trial?'Get a handle to count bops':s.labels[id]+', '+price(selected)+'. You have '+bops+'.');
       if(id==='qr') node.setAttribute('aria-label',(selected===handleColors?'Scan to subscribe, ':'Scan to buy ')+
         title+(selected.color?', '+size:'')+', '+price(selected));
@@ -260,7 +266,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
   }
   function open(index) {
     if(!current || displays[index]?.hidden!==false || !current.hits[index]) return;
-    if(active===index) return selected && viewable() ? zoom() : close();
+    if(active===index) return selected && orderable(selected) ? zoom() : close();
     if(active>=0) close(false);
     else {
       relock=document.pointerLockElement===canvas;
@@ -352,7 +358,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
   }
   function zoom() {
     if(proof) return backOne();
-    if(!viewable() || preview() || link || pending) return;
+    if(!orderable(selected) || preview() || link || pending) return;
     sound('zoom');
     restoreFocus=tag.contains(document.activeElement)?idOf(document.activeElement):start();
     image.replaceChildren(fullPrint());
@@ -513,17 +519,21 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
         return;
       }
       const changedLens=layout?.sunglasses!==view.sunglasses;
+      const changedTee=layout?.tee!==view.tee || String(layout?.tees)!==String(view.tees);
       if(changedLens && !localOnly)
         displays[exhibits.findIndex(e=>e.item===sunglasses)].setAttribute('aria-label',
           shopName(sunglasses)+', '+price(sunglasses,view.sunglasses));
+      if(changedTee && !localOnly) for(const {item,index} of items) if(item.wear)
+        displays[index].setAttribute('aria-label',shopName(item)+', '+price(item,has(item,view)));
       layout=view;
+      if(selected?.wear && changedTee) close(true,'ready');
       if(selected===sunglasses && changedLens) close(true,'ready');
       if(selected===pop && view.pop) close(true,'ready');
       if(bops!==view.bops) {
         bops=view.bops;
         confirm=false;
         if(selected===pop) update('pop');
-        if(selected===sunglasses) update();
+        if(selected===sunglasses || selected?.wear) update();
       }
       const {pixelScale,pointerBox,consoleMode,input,tvMode}=view;
       if(active<0) {
@@ -555,8 +565,8 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
         const item=items[i].item;
         const action=aimed===i || document.activeElement===node || node.matches(':hover');
         const prefix=!action || input==='touch'?'':tv||input==='pad'?'X  ':'F  ';
-        const word=localOnly?'Gib pic':prefix+(item===handleColors?'Colors':shopName(item))+
-          (action?'  '+price(item,view.sunglasses):'');
+        const word=localOnly?'Gib pic':prefix+markOf(item)+' '+(item===handleColors?'Colors':shopName(item))+
+          (action?'  '+price(item,has(item,view)):'');
         if(hint.dataset.word!==word) {
           paintHint(hint,word);
           hint.dataset.word=word;
@@ -567,8 +577,8 @@ export function createGibShop({ canvas, send, release, resume, useControls, join
         let y=snap(box.y+box.h+3*scale);
         // Project the name plates onto the HUD. Never stack two names
         // over each other or let a plate bleed into a split-screen neighbour.
-        for(const r of labels) if(x<r.x+r.w+scale && x+w+scale>r.x && y<r.y+r.h+scale && y+h+scale>r.y)
-          y=r.y+r.h+scale;
+        const under=()=>labels.find(r=>x<r.x+r.w+scale && x+w+scale>r.x && y<r.y+r.h+scale && y+h+scale>r.y);
+        for(let r=under();r;r=under()) y=r.y+r.h+scale;
         if(w>view.W*pixelScale-2*margin || y+h>(view.H-view.safeY)*pixelScale) {
           hint.hidden=true;
           continue;

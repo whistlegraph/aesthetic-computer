@@ -8,15 +8,22 @@ const ARM_BEND = [.06, .07], LEG_BEND = [.06, .08];
 // The surface follows the rig from the seat of the shorts to the neck.
 // Turn the fabric back inside each opening before it meets the next material.
 // This keeps even a sharply bent elbow or a raised knee inside its own cuff.
-function looseTeeAndShorts() {
-  const tee = { ink: 0xfff4df }, chest = { ...tee, print: true };
-  const seam = { ink: 0xe6d9c5 }, lining = { ink: 0x998c89 };
-  const shorts = { ink: 0x424775, surface: SMOOTH_SURFACE };
-  const binding = { ...shorts, ink: 0x242441 }, stitch = { ...shorts, ink: 0x777ca5 };
+const shade = (ink, gain) => [16,8,0].reduce((c,k) => c | Math.min(255, Math.round((ink>>k & 255)*gain)) << k, 0);
+// `dye` is the colour of a tee from the Gib Shop. When it is `printed` the
+// texture carries that colour over the whole shirt, so the cloth is white. Without `bottoms` the wearer
+// keeps their own legs.
+function looseTeeAndShorts({ key = 'factory', dye, printed, bottoms = true } = {}) {
+  const cloth = (ink, gain) => dye == null ? { ink } : { surface: SMOOTH_SURFACE, plain: shade(dye,gain),
+    ink: shade(printed ? 0xffffff : dye,gain), dyed: printed };
+  const tee = cloth(0xfff4df,1), chest = { ...tee, print: true };
+  const seam = cloth(0xe6d9c5,.86), lining = cloth(0x998c89,.5);
+  const shorts = bottoms ? { ink: 0x424775, surface: SMOOTH_SURFACE } : undefined;
+  const binding = bottoms ? { ...shorts, ink: 0x242441 } : undefined, stitch = { ...shorts, ink: 0x777ca5 };
+  const collar = dye == null ? binding : lining, neckband = dye == null ? shorts : seam;
   // The rigid avatar painter receives the position alone.
   const dyes = new WeakMap();
   function point(p, n, fabric, folds = 0) {
-    if (fabric) dyes.set(p, fabric.ink);
+    if (fabric) dyes.set(p, fabric);
     return { p, n, fabric, folds };
   }
   const pole = (y, up, fabric) => [point([0,y,0], [0,up,0], fabric)];
@@ -50,8 +57,8 @@ function looseTeeAndShorts() {
     row(1.294,.265,.136,chest,.45,0,.035),
     row(1.322,.185,.127,tee,.8,0,.059),
     row(1.324,.114,.120,tee,.9,0,.052),
-    row(1.327,.111,.119,binding,.6,0,.054),
-    row(1.339,.081,.086,shorts,1,0,.044),
+    row(1.327,.111,.119,collar,.6,0,.054),
+    row(1.339,.081,.086,neckband,1,0,.044),
     row(1.336,.067,.062,null,0,0,.035),
     row(1.38,.063,.059),
     pole(1.405,1),
@@ -64,7 +71,7 @@ function looseTeeAndShorts() {
     [1,.78,.114,seam], [1,.81,.116,tee], [1,.88,.117,tee],
     [1,.88,.108,seam], [1,.75,.070,lining], [1,.78,.064],
   ];
-  const leg = [
+  const leg = bottoms && [
     [0,0,.079,binding], [0,1,.114,shorts], [-1,.5,.126,shorts],
     [1,0,.123,shorts], [1,.46,.112,shorts], [1,.78,.113,shorts],
     [1,.81,.113,stitch], [1,.84,.113,shorts], [1,.93,.115,shorts],
@@ -84,17 +91,22 @@ function looseTeeAndShorts() {
     }));
   }
   return {
-    key: 'factory', torso, sleeve, leg,
+    key, torso, sleeve, leg,
     upperArm: length => cap(sleeve, length, ARM_BEND),
-    thigh: length => cap(leg, length, LEG_BEND),
-    paint: base => p => dyes.get(p) ?? (typeof base === 'function' ? base(p) : base),
+    thigh: bottoms && (length => cap(leg, length, LEG_BEND)),
+    // `plain` leaves out the print, for a drawing without textures.
+    paint: (base, plain) => p => (plain && dyes.get(p)?.plain) ?? dyes.get(p)?.ink ?? (typeof base === 'function' ? base(p) : base),
   };
 }
 
-let factory;
-export function outfitFor(handle) {
-  if (typeof handle !== 'string' || handle.toLowerCase() !== 'jeffrey') return null;
-  return factory ??= looseTeeAndShorts();
+const cuts = new Map();
+export function outfitFor(handle, tee, printed = false) {
+  const own = typeof handle === 'string' && handle.toLowerCase() === 'jeffrey';
+  if (!own && !tee) return null;
+  const key = tee ? ['tee',tee.wear,own,printed].join(':') : 'factory';
+  if (!cuts.has(key)) cuts.set(key, looseTeeAndShorts(tee ?
+    { key, dye: parseInt(tee.hex.slice(1),16), printed, bottoms: own } : undefined));
+  return cuts.get(key);
 }
 
 // Rings are [section, fraction, radius]. Sections 0, 1, 2 run out from
@@ -134,7 +146,7 @@ export function bodyPattern(torso, outfit, sides) {
     return id;
   }));
   const arms = (outfit?.sleeve ?? arm).concat(forearm);
-  const legs = (outfit?.leg ?? thigh).concat(shin);
+  const legs = (outfit?.leg || thigh).concat(shin);
   const limbs = [arms, arms, legs, legs].map((rings, i) => {
     const at = fabric.length * 3, count = rings.length * sides + 2;
     fabric.push(rings[0][3]);
@@ -160,6 +172,18 @@ export function bodyPattern(torso, outfit, sides) {
 export function wearOutfit(mesh, { trunk, fabric, map }, prints, ids = map.subarray(6)) {
   const skin = skinOf(mesh);
   for (let i = 0, s = 0; s < skin.length; i += 3, s += SKIN_FLOATS) {
+    if (prints?.cell && [0,1,2].some(k => fabric[ids[i+k]]?.dyed)) {
+      // One picture holds the print and, in its corner, the bare shirt.
+      const [x, y, size] = prints.cell;
+      const front = [0,1,2].every(k => fabric[ids[i+k]]?.print && trunk[3*ids[i+k]+2] >= -1e-5);
+      skin[s] = prints.front;
+      for (let k = 0; k < 3; k++) {
+        const j = 3*ids[i+k], at = t => Math.max(.05, Math.min(.95, t));
+        skin[s+1+2*k] = x + size * (front ? at(.5 + trunk[j]/SHIRT.width) : .05);
+        skin[s+2+2*k] = y + size * (front ? at(.5 + (SHIRT.center-trunk[j+1])/SHIRT.width) : .05);
+      }
+      continue;
+    }
     const cloth = fabric[ids[i]];
     if (!cloth) continue;
     skin[s] = cloth.surface ?? -1;

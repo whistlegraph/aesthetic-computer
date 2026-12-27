@@ -16,7 +16,7 @@ export const shirts = {
 // view.mjs rigidCuts), by visits over the 35 days to 2026-12-26. The key is
 // signed into the checkout, so keep it to twelve lower-case letters. Without
 // `colors` (saved at that date) a player wears the seat colour, as in a room.
-// `sale` waits for each player's own yes. Until then a tee only hangs there.
+// `sale` waits for each player's own yes: until then the shirt is virtual only.
 const tee=(handle,shirt,seat,{sale=false,colors}={})=>({...shirts[shirt],shade:shirts[shirt].name,name:'@'+handle+' tee',
   tee:true,sale,handle,seat,
   colors:colors?.map(c=>({r:c>>16,g:c>>8&255,b:c&255})),color:handle.toLowerCase(),sku:handle.toLowerCase(),cents:gibT.cents});
@@ -70,6 +70,12 @@ export const catalog = [
 
 export const product = sku => catalog.find(item=>item.sku===sku);
 export const handleTees = catalog.filter(item=>item.tee);
+export const realTees = handleTees.filter(item=>item.sale);
+// The same five to wear in rax, for bops. Nothing is printed, so no `color`.
+export const TEE_COST = 16;
+export const virtualTees = handleTees.map(({name,handle,seat,colors,hex,sku})=>
+  ({name,handle,seat,colors,hex,tee:true,sku:'wear-'+sku,wear:sku}));
+export const teeWorn = sku => virtualTees.find(item=>item.wear===sku);
 export const shirtColors = catalog.filter(item=>item.color && !item.tee);
 export const rack = [product('royal')];
 export const shopName = item => item.color && !item.tee ? 'Gib T' : item.name;

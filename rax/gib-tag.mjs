@@ -2,7 +2,8 @@
 // buttons share coordinates, independent of the world's render density.
 import { smallGlyphs, smallWidth } from './paint.mjs';
 import { drawHandle } from './gib-handle.mjs';
-import { gibT, shirtColors, shopName } from './gib-t-product.mjs';
+import { markOf } from './gib-kind.mjs';
+import { gibT, shirtColors, shopName, TEE_COST } from './gib-t-product.mjs';
 import { POP_COST } from './pop.mjs';
 import { lenses, SUNGLASSES_COST } from './sunglasses.mjs';
 
@@ -10,7 +11,8 @@ export const sizes=Object.keys(gibT.variants);
 export const handleMonthlyUSD=8;
 export const price=(item,owned=false)=>item.sku==='sunglasses' ? (owned?'Owned':SUNGLASSES_COST+' bops') :
   item.sku==='pop' ? POP_COST+' bops' :
-  item.sku==='handle-colors' ? '$'+handleMonthlyUSD+'/mo' : item.tee && !item.sale ? 'Display' : '$'+item.cents/100;
+  item.wear ? (owned?'Owned':TEE_COST+' bops') :
+  item.sku==='handle-colors' ? '$'+handleMonthlyUSD+'/mo' : '$'+item.cents/100;
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 export function sampleRect(hit,{W,H,pixelScale}) {
@@ -104,8 +106,6 @@ export function tagLayout({item,handle,qr=0,proof=false,tv=false,touch=false,lan
     targets.image={x:inset,y,w:span,h};
     rows.push(['image']);
     y+=h+gap;
-  } else if(item.tee && !item.sale) {
-    row(['proof']);
   } else {
     if(item.color) {
       if(!item.tee) row(shirtColors.map(s=>s.color));
@@ -114,12 +114,13 @@ export function tagLayout({item,handle,qr=0,proof=false,tv=false,touch=false,lan
         row(sizes.slice(0,5));
         row(sizes.slice(5));
       }
-    } else if(item.sku==='pop' || item.sku==='sunglasses') {
+    } else if(item.sku==='pop' || item.sku==='sunglasses' || item.wear) {
       detail=y;
       y+=15;
       if(item.sku==='sunglasses') row(lenses.map(l=>l.name));
     }
     if(item.sku==='pop' || item.sku==='sunglasses') row([item.sku]);
+    else if(item.wear) row(['wear']);
     else row([...(item.sku==='handle-colors'?[]:['proof']),...(tv?[]:['buy']), 'scan']);
   }
   const footer=y;
@@ -169,7 +170,7 @@ export function paintTag(canvas,tag,state,scale) {
   rect(0,0,w,h,mint);
   rect(1,1,w-2,h-2,ink);
   const title=localOnly?'Gib pic':colors?'Custom handle colors':shopName(item);
-  const cost=localOnly?'':price(item,state.owned);
+  const cost=localOnly?'':markOf(item)+' '+price(item,state.owned);
   const costWidth=smallWidth(cost)+5;
   const head=targets.close;
   const titleWidth=tag.wide && signature?signature.x-8:head.x-10-costWidth;
@@ -180,7 +181,7 @@ export function paintTag(canvas,tag,state,scale) {
     const dot=Math.min(signature.h===16?1.5:1,(signature.w-4)/handle.width);
     drawHandle(rect,handle,signature.x+(signature.w-dot*handle.width)/2,signature.y+signature.h/2-5*dot,dot);
   }
-  if(detail!==undefined) text(state.trial?'Bops need a handle':state.owned?'Change lens':bops+' bops in bank',
+  if(detail!==undefined) text(state.trial?'Bops need a handle':state.owned?(shades?'Change lens':'Yours to wear'):bops+' bops in bank',
     {x:4,y:detail,w:w-8,h:13},dim);
   for(const id of tag.rows.flat()) {
     if(id==='image') {
@@ -192,7 +193,7 @@ export function paintTag(canvas,tag,state,scale) {
     const lens=shades && lenses.find(l=>l.name===id);
     const chosen=shirt ? item===shirt : lens ? state.lens===lens : id===size;
     const active=focus===id;
-    const action=!disabled.has(id) && ['scan','buy','pay','pop','sunglasses'].includes(id);
+    const action=!disabled.has(id) && ['scan','buy','pay','pop','sunglasses','wear'].includes(id);
     const bg=shirt ? parseInt(shirt.hex.slice(1),16) : lens ? lens.color : chosen ? mint : action ? gold : 0x192d40;
     fill(b,active?paper:chosen?mint:action?gold:rim);
     const border=active?2:1;
@@ -209,7 +210,7 @@ export function paintTag(canvas,tag,state,scale) {
   }
   const guide=proof ? 'Back to '+(localOnly?'room':shopName(item)) :
     qr ? (colors?'Scan to subscribe':(item.color?(item.shade || item.name)+'  '+size:item.size)+' / Scan to pay') :
-    item.tee && !item.sale ? 'On display, not for sale' :
+    item.wear ? 'Virtual, worn in raX' :
     colors ? 'Renews monthly. Cancel anytime.' : shades ? (state.owned?'/shades in the bowl':'All 5 colors included') :
     pop ? 'Wear until you leave' : 'US shipping incl. + tax';
   text(message || guide,{x:3,y:footer,w:w-6,h:12},message?gold:dim);
