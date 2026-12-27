@@ -8,6 +8,7 @@ const SKINS = new WeakMap();
 export const SKIN_FLOATS = 7;
 export const SMOOTH_SURFACE = -2; // Untextured, smoothly lit geometry has no facet bevel.
 export const GLOSS_SURFACE = -5, IRIDESCENT_SURFACE = -6;
+export const STEEL_SURFACE = -5.25; // 🔪 Polished steel: it shows a sky, a snowfield and two strip lights that are not there, as a gun in an old shooter does.
 // Procedural pigments have UVs in the drawing's bind pose. Keep them
 // below the object finishes so they never consume a texture layer.
 export const PETAL_SURFACE=-7, STEM_SURFACE=-8, EYE_SURFACE=-9, FACE_SURFACE=-10;
@@ -24,8 +25,8 @@ export const FUR_SURFACE=-20, FUR_SHELLS=8;
 export const isFurSurface = tag => tag<=FUR_SURFACE && tag>FUR_SURFACE-FUR_SHELLS;
 // A pigment is drawn from the UVs its triangles carry, with no picture.
 export const isPigmentSurface = tag => isFlowerSurface(tag) || isLifeSurface(tag) || isFurSurface(tag);
-export const isObjectSurface = tag => tag === SMOOTH_SURFACE || tag === GLOSS_SURFACE || tag === IRIDESCENT_SURFACE || isPigmentSurface(tag);
-export const finishTag = name => name === 'gloss' ? GLOSS_SURFACE : name === 'iridescent' ? IRIDESCENT_SURFACE : name === 'emissive' ? SMOOTH_SURFACE : -1;
+export const isObjectSurface = tag => tag === SMOOTH_SURFACE || tag === GLOSS_SURFACE || tag === STEEL_SURFACE || tag === IRIDESCENT_SURFACE || isPigmentSurface(tag);
+export const finishTag = name => name === 'gloss' ? GLOSS_SURFACE : name === 'iridescent' ? IRIDESCENT_SURFACE : name === 'steel' ? STEEL_SURFACE : name === 'emissive' ? SMOOTH_SURFACE : -1;
 export const OCEAN_SURFACE = -4; // Deck slopes, white water and a travelling ripple field.
 export const GLASS_SURFACE = -3; // 🪞 The glass (glass.mjs): untextured, its u, v the metres across the pane, and the card's shader makes it a mirror.
 export const PORTAL_SURFACE = -19; // A second view of the world, already lit. UVs are linear in screen space.
@@ -96,6 +97,18 @@ export function finishShader(wgsl) {
   ${scalar} edge = 1. - clamp(abs(dot(n, v)), 0., 1.);
   ${scalar} key = max(0., dot(r, normalize(vec3f(-.46, .68, -.65))));
   ${scalar} sun = max(0., dot(r, light));
+  if (tag < ${STEEL_SURFACE + .1} && tag > ${STEEL_SURFACE - .1}) {
+    // What it reflects, by where the reflection goes: bright overhead, dark at the horizon, pale snow under it,
+    // and across that two long lights whose edges are sharp. Turned in the hand, they run along the slide.
+    ${scalar} high = r.y + .22 * r.x;
+    ${vec} sky = mix(vec3f(.60, .70, .82), vec3f(.20, .28, .42), smoothstep(.05, .85, high));
+    ${vec} snow = mix(vec3f(.07, .08, .11), vec3f(.52, .55, .60), smoothstep(.06, .75, -high));
+    ${scalar} strips = smoothstep(.30, .34, high) * (1. - smoothstep(.47, .52, high)) + .55 * smoothstep(.62, .65, high) * (1. - smoothstep(.69, .73, high));
+    ${vec} seen = mix(snow, sky, smoothstep(-.05, .03, high)) + vec3f(1., .97, .92) * strips * .95;
+    ${scalar} glance = pow(edge, 4.);
+    ${vec} steel = seen * mix(ink * 1.45, vec3f(1.), .12 + .7 * glance) + ink * .16;
+    return clamp(steel + vec3f(1., .97, .9) * (1.1 * pow(sun, 90.) + .22 * pow(sun, 10.) + .5 * pow(key, 60.)), vec3f(0.), vec3f(1.));
+  }
   ${scalar} shine = .65 * pow(key, 34.) + .27 * pow(key, 7.) + .45 * pow(sun, 48.);
   ${wgsl ? 'var' : 'vec3'} base = ink;
   if (tag < ${IRIDESCENT_SURFACE + .5}) {

@@ -8,7 +8,8 @@ import { CUT, cutBox, addBox, cutsDone, rebuilt, holeAt } from './cuts.mjs';
 import { TRAINING, TRAINING_GUN, trainingOptions, trainingLoan, trainingWeapon } from './drone-training.mjs';
 import { CHALK_COLORS, CHALK_METRES } from './bowl-chalk.mjs';
 import { OfficePatrol } from './office-patrol.mjs';
-import { REVOLVER, revolverId } from './battlefields.mjs';
+import { revolverId, sidearmOf } from './battlefields.mjs';
+import { BERETTA, berettaId, glances } from './beretta.mjs';
 import { ICE_FALL, landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
 import { TRAMP_BOWL, TRAMP_BED, inTrampBowl, trampFloor, trampBank } from './tramp-bowl.mjs';
@@ -122,7 +123,7 @@ export const RAIL_CLIP = 4, RAIL_SECONDS = 1.2, RAIL_RANGE = 64;
 export { ROCKET_CLIP, ROCKET_SECONDS };
 export const ROCKET_SELF = 0.5, ROCKET_KNOCK = 20; // (its throw, metres a second at the burst's middle: any other blast's is 15)
 const readyForFlower = p => p.alive && !p.skyEntry && !p.seaTicks && !p.frozen;
-const clipOf = (it) => (revolverId(it.id) ? REVOLVER.shots : it.rocket ? ROCKET_CLIP : it.rail ? RAIL_CLIP : it.scatter ? SCATTER_CLIP : it.auto ? AUTO_CLIP : CLIP);
+const clipOf = (it) => (sidearmOf(it.id)?.shots ?? (it.rocket ? ROCKET_CLIP : it.rail ? RAIL_CLIP : it.scatter ? SCATTER_CLIP : it.auto ? AUTO_CLIP : CLIP));
 export const AUTO_CLIP = 32, AUTO_SECONDS = 0.09; // 🔫 an SMG's magazine, and the time between its rounds
 const AUTO_TICKS = Math.round(HZ * AUTO_SECONDS);
 // At most half a second of confirmed fire can wait for its normal world tick.
@@ -905,7 +906,7 @@ export class Match {
     }
   }
   setObjects(list = []) {
-    if (this.focusedBowl || this.stageScheme === 'tower-trampoline') list = list.filter(o => !o.item);
+    if (this.focusedBowl || this.stageScheme === 'tower-trampoline') list = list.filter(o => !o.item || (this.focusedBowl === ICE_BOWL && berettaId(o.id)));
     this.tapeObjects = list;
     // Scheme rewards live in the room's item snapshots, like the washed
     // wrist. Rebuilding the object list must never replace a worn pair.
@@ -1115,6 +1116,7 @@ export class Match {
     return this.glassBox.some(b => rayBox(origin, dir, b, 60) < 60);
   }
   gunSafeFor(seat) {
+    if (berettaId(this.held(seat)?.id)) return this.phase === 'countdown' || this.phase === 'finished'; // (there is always a cat to shoot at)
     if (this.flower && isFlowerGun(this.held(seat)?.id)) return flowerStage(this.flower) === 'down';
     if (this.aimsAtGlass(this.seats[seat]?.player) && this.phase !== 'countdown' && this.phase !== 'finished') return false;
     return this.gunSafe || (!!this.training && this.training.seat!==seat);
@@ -1254,7 +1256,7 @@ export class Match {
       for (const key of ['skimId','skimCooldown','autoFire','trainingResult','flowerStowed','bopRest'])
         delete s[key];
       s.pending = s.combo = 0;
-      s.queue = s.queue.map(bowlMovement);
+      s.queue = s.queue.map(c => bowlMovement(c));
       s.last = bowlMovement(s.last);
       p.wrist = this.hasWrist(p.seat);
     }
@@ -1648,9 +1650,14 @@ export class Match {
     return true;
   }
   useItem(s, c) {
-    if (this.focusedBowl || s.player.remote!=null || s.player.highBar) return;
     const p = s.player,
       it = this.held(p.seat);
+    if ((this.focusedBowl && this.focusedBowl !== ICE_BOWL) || p.remote!=null || p.highBar) return;
+    // 🧊 On the ice there is one gun, and one cat.
+    if (this.focusedBowl && !berettaId(it?.id)) {
+      if (c.use && !c.repeatUse && !it && p.alive && !s.grab) this.strokeCat(p);
+      return;
+    }
     if (this.duel.holders.includes(p.seat)) return this.duel.use(this,p,c);
     if (!p.alive || (c.punch && it && !c.drop)) return;
     // 🎐 Empty hands at a bell on the bowl's rail take its cord (bell-grip.mjs): one hand to a bell.
@@ -1692,7 +1699,7 @@ export class Match {
     if (c.stageScheme !== undefined) return;
     if (c.drop) {
       if (revolverId(it?.id)) {
-        if (!it.reloadUntil && it.ammo<REVOLVER.shots) this.reloadRevolver(it);
+        if (!it.reloadUntil && it.ammo<clipOf(it)) this.reloadSidearm(it);
         return;
       }
       if (isFlowerGun(it?.id)) return this.returnFlowerGun(it);
@@ -1738,6 +1745,7 @@ export class Match {
     if (it.justGrabbed && c.repeatUse) return;
     it.justGrabbed = false;
     if (it.reloadUntil) return;
+    if (p.pole && it.kind === 'shoot') return; // (both hands are on the maypole)
     if (it.kind === 'shoot' && it.ammo === 0) {
       if (this.jungle) return this.safetyClick(s);
       if (c.repeatUse) return;
@@ -1860,19 +1868,19 @@ export class Match {
     this.fireGun({ ...p, yaw: aim.yaw, pitch: aim.pitch }, gun, aim);
   }
 
-  reloadRevolver(it) {
-    it.ready=it.reloadUntil=this.tick+Math.round(HZ*REVOLVER.reload);
-    this.emit('reload',{seat:it.holder,at:{x:it.x,y:it.y,z:it.z}});
+  reloadSidearm(it) {
+    it.ready=it.reloadUntil=this.tick+Math.round(HZ*sidearmOf(it.id).reload);
+    this.emit('reload',{seat:it.holder,at:{x:it.x,y:it.y,z:it.z},...(berettaId(it.id) && {beretta:true})});
   }
 
   fireGun(p, it, c) {
-    const revolver=revolverId(it.id);
-    if (revolver) {
+    const sidearm=sidearmOf(it.id), revolver=revolverId(it.id), beretta=berettaId(it.id), speed=beretta ? BERETTA.speed : ROUND_SPEED;
+    if (sidearm) {
       if (it.reloadUntil || !it.ammo || this.tick<it.ready) return;
       it.shotAt=this.tick;
     }
     const {origin, dir:f} = actionRay(p);
-    if (!it.rocket) it.ready = this.tick + Math.round(HZ * (revolver ? REVOLVER.interval : it.rail ? RAIL_SECONDS : it.scatter ? SCATTER_SECONDS : it.auto ? AUTO_SECONDS : 0.3));
+    if (!it.rocket) it.ready = this.tick + Math.round(HZ * (sidearm ? sidearm.interval : it.rail ? RAIL_SECONDS : it.scatter ? SCATTER_SECONDS : it.auto ? AUTO_SECONDS : 0.3));
     // 🎹 An SMG's rounds are counted while the trigger stays down, so everyone hears the same step of its arpeggio; a breath, and it starts over.
     if (it.auto) { it.run = this.tick - (it.shotAt ?? -Infinity) > HZ * 0.4 ? 0 : (it.run || 0) + 1; it.shotAt = this.tick; }
     const h = muzzleAt(p, it.muzzle, c.sight, this.slab); // (out of the barrel's end, where the model shows its hole)
@@ -1888,7 +1896,7 @@ export class Match {
       }
     }
     // 🎯 At a head the round goes where the crosshair is, not beside it: from the barrel to the head the eye's own line meets. It used to fly level with the aim from the hand, half a metre low and to the right, and so passed under a head aimed at dead centre at any range (a body is tall enough not to notice).
-    const locked = c.lock && this.lockAim(c.lock,origin,f,h,it.rail ? Infinity : ROUND_SPEED);
+    const locked = c.lock && this.lockAim(c.lock,origin,f,h,it.rail ? Infinity : speed);
     const g = locked || sightDirection(c.sight,h) || this.aimFrom(origin,f,h);
     const follow = locked && isFlowerGun(it.id) && this.flower?.number && c.lock.startsWith('flower:');
     // A Rox can bank a shot off the trampoline before it bursts (stepRocket).
@@ -1919,13 +1927,13 @@ export class Match {
         const yaw = Math.atan2(g.x, g.z) + (this.random() * 2 - 1) * SCATTER_SPREAD, pitch = Math.asin(Math.max(-1, Math.min(1, g.y))) + (this.random() * 2 - 1) * SCATTER_SPREAD * 0.7;
         d = { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: Math.cos(yaw) * Math.cos(pitch) };
       }
-      this.bullets.push({ ...h, vx: d.x * ROUND_SPEED, vy: d.y * ROUND_SPEED, vz: d.z * ROUND_SPEED, owner: p.seat, born: this.tick,
+      this.bullets.push({ ...h, vx: d.x * speed, vy: d.y * speed, vz: d.z * speed, ...(beretta && {slug:true}), owner: p.seat, born: this.tick,
         safeUntil: this.tick + Math.round(HZ * 0.25), bounces: 0, id: ++this.eventId, tally, weaponId:it.id, ...(follow && {follow:c.lock}) });
     }
     while (this.bullets.length > 36) this.bullets.shift();
-    this.emit('shot', { seat: p.seat, at: h, ...(this.balloons ? { rack: true } : {}), ...(it.auto ? { arp: it.run } : {}), ...(it.scatter ? { scatter: 1 } : {}), ...(revolver && {revolver:true}) });
+    this.emit('shot', { seat: p.seat, at: h, ...(this.balloons ? { rack: true } : {}), ...(it.auto ? { arp: it.run } : {}), ...(it.scatter ? { scatter: 1 } : {}), ...(revolver && {revolver:true}), ...(beretta && {beretta:true}) });
     it.ammo--;
-    if (!it.ammo && revolver) this.reloadRevolver(it);
+    if (!it.ammo && sidearm) this.reloadSidearm(it);
     else if (!it.ammo && (this.survival || isFlowerGun(it.id))) it.ammo = clipOf(it);
     if (!it.ammo && this.training?.seat===p.seat && this.training.weapon===trainingWeapon(it)) this.training.emptyAt=this.tick;
   }
@@ -2462,7 +2470,7 @@ export class Match {
     for (const it of this.items.values()) {
       if (it.issuing) continue;
       if (it.reloadUntil && this.tick>=it.reloadUntil) {
-        it.ammo=REVOLVER.shots;
+        it.ammo=clipOf(it);
         delete it.reloadUntil;
       }
       if (it.loot && this.stepLoot(it)) continue;
@@ -2681,7 +2689,7 @@ export class Match {
       if (this.balloons && (it.kind === 'shoot' || tableNade(it))) continue;
       // 🛤️ (Up on the bowl's walkway and its bank a thing is as high as the lip: it is taken by a body standing level with it, as on a wave's deck.)
       if (it.loot) continue; // Quest drops require a deliberate pickup.
-      const raised = !!this.slab?.trail || !!this.slab?.fieldKey || it.stageSlot != null || (this.walkway && it.y >= PICKUP.under) || (it.kind === 'wrist' && this.slab?.ship);
+      const raised = berettaId(it.id) || !!this.slab?.trail || !!this.slab?.fieldKey || it.stageSlot != null || (this.walkway && it.y >= PICKUP.under) || (it.kind === 'wrist' && this.slab?.ship);
       if (!it.fuseAt && !it.spent && (raised || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.wearer === -1;
@@ -2772,6 +2780,18 @@ export class Match {
       this.watchers = this.watchers.filter((w) => w !== watcher);
       b.dead = true;
     }
+    // 🧊 The ice is where people meet, and nobody there has asked for a fight: a round shoves, as a snowball does.
+    if (body && b.slug && this.focusedBowl) {
+      const flat = Math.hypot(dir.x, dir.z) || 1;
+      body.vx += dir.x / flat * BERETTA.push;
+      body.vz += dir.z / flat * BERETTA.push;
+      body.vy = Math.max(body.vy, BERETTA.lift);
+      body.onGround = false;
+      if (body.pole?.top) { delete body.pole; body.poleCooldown = HZ / 2; }
+      this.emit('slugbump', { seat: body.seat, attacker: b.owner, at: { x: b.x, y: b.y, z: b.z } });
+      b.dead = true;
+      return;
+    }
     if (body) {
       // 🏙️ Instagib: any round that meets a body ends it, and the body comes apart.
       const local = bodyLocal(body,b), head = local.y > body.y - NECK, zone = localHitZone(body,local);
@@ -2834,13 +2854,21 @@ export class Match {
       b.pz = b.z;
       if (this.jungle) { this.jungle.pellet(this,b); continue; }
       if (isFlowerGun(b.weaponId)) { this.stepFlowerRound(b); continue; }
-      const speed = Math.hypot(b.vx, b.vy, b.vz);
+      let speed = Math.hypot(b.vx, b.vy, b.vz);
       const steps = Math.max(1, Math.ceil((speed * DT) / 0.25));
       for (let k = 0; k < steps && !b.dead; k++) {
         const dir = { x: b.vx / speed, y: b.vy / speed, z: b.vz / speed },
           travel = (speed * DT) / steps;
         const contact = this.projectileContact(b, dir, travel, time, this.tick < b.safeUntil ? b.owner : null, b.owner, true);
         const { target, watcher, surface, at, zombie, wing } = contact;
+        // 🐈 Until 2026-12-27 a round went through Raxcat as if she were not there.
+        const cat = this.catHere && this.cat ? this.cat.ray(b, dir, travel) : Infinity;
+        if (cat < at && cat < (surface?.t ?? Infinity)) {
+          Object.assign(b, along(b, dir, cat));
+          this.shootCat(b, dir);
+          b.dead = true;
+          break;
+        }
         // (A target is solid too: met at the same spot, the target takes the round.)
         if (surface && (target || watcher || zombie || wing || contact.balloon ? surface.t < at - 0.01 : surface.t <= at)) {
           Object.assign(b, along(b, dir, Math.max(0, surface.t - 0.02)));
@@ -2850,6 +2878,18 @@ export class Match {
             if (this.glassBrokenAt != null) { Object.assign(b, along(b, dir, (GLASS.thick + 0.3) / Math.max(0.2, Math.abs(dir.x * glassNormal.x + dir.z * glassNormal.z)))); continue; }
           }
           const v = reflect({ x: b.vx, y: b.vy, z: b.vz }, surface.normal);
+          if (b.slug) {
+            const kept = glances(b, dir, surface.normal);
+            if (!kept) {
+              const { x, y, z } = surface.normal;
+              this.emit('slughit', { at: { x: b.x, y: b.y, z: b.z }, n: { x, y, z } });
+              if (y > .7 && Math.abs(b.y) < .2) this.mark(b.x,b.z,3,0,0,1,null);
+              b.dead = true;
+              break;
+            }
+            v.x *= kept; v.y *= kept; v.z *= kept;
+            speed *= kept;
+          }
           Object.assign(b, { vx: v.x, vy: v.y, vz: v.z });
           b.bounces++;
           this.emit('ricochet', { at: { x: b.x, y: b.y, z: b.z } });
@@ -3171,7 +3211,7 @@ export class Match {
       } else if (this.focusedBowl || (!this.competitive && this.stageScheme &&
           raw.bowlTurn !== undefined && raw.bowlTurn !== this.bowlTurn)) {
         // A delayed input can cross both edges of a short pause.
-        s.queue.push(bowlMovement(c));
+        s.queue.push(bowlMovement(c, this.focusedBowl === ICE_BOWL));
       } else s.queue.push(c);
     }
     s.queue.sort((a, b) => a.seq - b.seq);
@@ -3194,6 +3234,13 @@ export class Match {
     const took = this.cat && this.catHere && this.cat.pet(p);
     if (took) this.emit('pet', { seat: p.seat, took, at: catAt(this.cat) });
     return took || null;
+  }
+  // 🔫 A round has met her: she comes apart where she is, and some seconds later she is found somewhere else, whole.
+  shootCat(b, dir) {
+    const { x, y, z } = catAt(this.cat), mm = n => Math.round(n * 1000) / 1000;
+    this.cat = null;
+    this.catBack = this.tick + BERETTA.back * HZ;
+    this.emit('catgib', { at: { x: mm(x), y: mm(y), z: mm(z) }, hit: { x: mm(b.x), y: mm(b.y), z: mm(b.z) }, dir: { x: mm(dir.x), y: mm(dir.y), z: mm(dir.z) }, attacker: b.owner });
   }
   scareCat(at, kind) {
     const said = this.cat && this.catHere && this.cat.scare(at, kind);
@@ -3589,8 +3636,10 @@ export class Match {
       else this.rc.step(this.seats,this.tick,course,this.onLap);
     }
     // 🐈 Raxcat is on the walkway for as long as the walkway is there (raxcat.mjs). She is kept while it is away, and is found where she was.
-    if (this.catHere) {
+    if (this.catHere && !(this.tick < this.catBack)) {
+      const back = !this.cat && this.catBack;
       (this.cat ??= new Raxcat(this.random)).step(this.seats,course,!!this.snowFight,this.focusedBowl === ICE_BOWL);
+      if (back) { this.catBack = 0; this.cat.landed(this.random); this.emit('catback', { at: catAt(this.cat) }); }
       const said = this.cat.voice();
       if (said) this.emit('cat', { say: said, at: catAt(this.cat) });
     }
@@ -4518,7 +4567,7 @@ export class Match {
         ...(it.grab ? { grabber: it.grab.seat, reach: Math.min(1, (this.tick - it.grab.start) / it.grab.ticks) } : {}),
         ...(it.onHatch && {onHatch:true}),
         ...(it.issuedAt!=null && it.holder>=0 && {issuedAt:it.issuedAt}),
-        ...((it.rocket || revolverId(it.id)) && it.shotAt!=null && this.tick<it.ready && {shotAt:it.shotAt}),
+        ...((it.rocket || sidearmOf(it.id)) && it.shotAt!=null && this.tick<it.ready && {shotAt:it.shotAt}),
         ...(it.reloadUntil && {reloadUntil:it.reloadUntil}),
         ...(it.stageSlot != null ? { stageSlot: it.stageSlot } : {}), ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.rail ? { rail: 1 } : {}), ...(it.rocket ? { rocket: 1 } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
         ...(it.kind === 'wings' ? { wearer: it.wearer, hp: it.hp } : {}),
@@ -4527,7 +4576,7 @@ export class Match {
         ...(it.kind === 'wrist' ? { wearer:it.wearer } : {}),
         ...(it.kind === 'phones' ? { wearer: it.wearer, tint: it.tint } : {}),
       })),
-      bullets: this.bullets.map((b) => ({ id: b.id, owner: b.owner, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz })),
+      bullets: this.bullets.map((b) => ({ id: b.id, owner: b.owner, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, ...(b.slug && {slug:1}) })),
       events: this.events.filter((e) => this.tick - e.tick <= EVENT_TICKS).map((e) => ({ ...e })),
     };
   }

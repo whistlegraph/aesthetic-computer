@@ -45,6 +45,8 @@ import { glassTexture, glowStones } from './glow-stones.mjs';
 import { hatchModels, headsLights, headsPanel, combatGuide, loanPose } from './heads-show.mjs';
 import { HATCH_OPEN_TICKS } from './heads-round.mjs';
 import { rocketWaves } from './rocket-wave.mjs';
+import { BERETTA, berettaId, berettaPose } from './beretta.mjs';
+import { createBeretta, berettaHand } from './beretta-kit.mjs';
 import { roxCase, roxGlass, roxDisplay, roxGrip } from './rox-model.mjs';
 import { AFTERGLOW, drawRocketFight, rocketHighlight, rocketLights } from './rocket-show.mjs';
 import { bowlLights, bowlVolumes } from './bowl-light.mjs';
@@ -2433,6 +2435,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }),
     // 🚁 A drone's pieces, when it goes up (2026-11-30): an arm with its rotor, a plate of its shell, its eye.
     'gib-barrel': model(({ box }) => box(0, 0, 0, .07, .07, .32, 0x777783, 0x40404c, 0x555561)),
+    // 🐈 What is left of Raxcat (match.mjs shootCat): her head, her paws, her tail, and coat with the red under it.
+    'gib-cat-head': model(({ box, tri }) => { box(0, 0, 0, .2, .17, .17, 0xffb45a, 0xe88f36, 0xffac4e); box(0, -.03, .1, .1, .07, .05, 0xffecd6, 0xe8ccb0, 0xffecd6); box(0, -.005, .13, .025, .018, .012, 0xff8fa0, 0xff8fa0, 0xff8fa0);
+      for (const s of [-1, 1]) { box(s * .05, .03, .088, .034, .034, .01, 0x22161a, 0x22161a, 0x9be24a); tri([s * .09, .08, .02], [s * .03, .08, .02], [s * .07, .17, 0], 0xff9d40); tri([s * .03, .08, .02], [s * .09, .08, .02], [s * .07, .17, 0], 0xffc0b0); }
+      box(0, -.04, -.088, .13, .1, .02, RED, DARK, RED); }),
+    'gib-cat-paw': model(({ box }) => { box(0, 0, 0, .06, .2, .06, 0xffac4e, 0xe88f36, 0xffb45a); box(0, -.11, .015, .075, .05, .09, 0xffecd6, 0xe8ccb0, 0xffecd6); box(0, .105, 0, .05, .02, .05, RED, DARK, RED); }),
+    'gib-cat-tail': model(({ box }) => { for (let k = 0; k < 6; k++) box(0, (k - 2.5) * .075, .03 * Math.sin(k), .058 - .004 * k, .08, .058 - .004 * k, ...(k % 2 ? [0x3a2620, 0x2a1a16, 0x33211c] : [0xffb45a, 0xe88f36, 0xffac4e])); box(0, -.235, 0, .045, .02, .045, RED, DARK, RED); }),
+    'gib-cat-coat': model(({ box }) => { box(0, .02, 0, .15, .03, .12, 0xffb45a, 0xe88f36, 0xffac4e); box(.02, .037, 0, .03, .008, .12, 0x33211c, 0x33211c, 0x33211c); box(0, -.008, 0, .135, .03, .105, RED, DARK, 0xd4303c); }),
     'gib-grip': model(({ box }) => box(0, 0, 0, .08, .18, .1, 0x5c443d, 0x302824, 0x413632)),
     'gib-rotor': model(({ box }) => { box(0, 0, 0, 0.42, 0.04, 0.05, 0x8b90a0, 0x5a5f70, 0x8b90a0); box(0.19, 0.04, 0, 0.18, 0.012, 0.04, 0x7fd4ff, 0x4fa8d8, 0x7fd4ff); }),
     'gib-plate': model(({ box }) => box(0, 0, 0, 0.2, 0.03, 0.16, 0xd0d4e0, 0x8b90a0, 0xb8bccb)),
@@ -2908,7 +2917,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const h = hurt ? 0.02 : blinking(now, i) ? 0.012 : 0.07;
     return eyes(dx, dy, h, mouth, light, p, spriteRect, converge);
   }
-  const metalSkins = new WeakMap();
+  const metalSkins = new WeakMap(), beretta = createBeretta(model, smokeModel);
   const objectModels = new WeakMap(),
     previewModels = new Map();
   let promptKey, promptModel;
@@ -3582,6 +3591,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Spending braincells: a purple puff from the brain.
     if (e.type === 'think' && e.at) burstColor(e.at.x, e.at.y, e.at.z, 18, BRAIN_SPARK);
     // Ballistic contact: sparks where a round ricochets, cancels or lands.
+    if (e.type === 'slughit') beretta.struck(e, sparkles, smokes);
+    if (e.type === 'catback') burst(e.at.x, e.at.y + .3, e.at.z, 12, .6);
+    if (e.type === 'catgib') {
+      const at = { x: e.at.x, y: e.at.y + .3, z: e.at.z };
+      gore.firework(at, { dir: e.dir, count: 13, blood: 60, speed: 4.6, seat: -1, sound: .9,
+        parts: ['cat-head', 'meat', 'cat-paw', 'cat-coat', 'cat-paw', 'cat-tail', 'meat', 'cat-paw', 'cat-coat', 'cat-paw', 'meat', 'cat-coat', 'cat-coat'] });
+      for (let k = 0; k < 9; k++) { const a = k * 2.4; gore.sticky?.bubble(at, { vel: { x: Math.cos(a) * 1.4 + e.dir.x, y: 1.2 + Math.random(), z: Math.sin(a) * 1.4 + e.dir.z }, size: .14 + Math.random() * .16, seconds: .9 + Math.random() }); }
+      beretta.fluff(e.at, e.dir, sparkles);
+    }
     if (e.at && (e.type === 'ricochet' || e.type === 'spark')) burst(e.at.x, e.at.y, e.at.z, 6, 0.5);
     if (e.at && e.type === 'cancel') burst(e.at.x, e.at.y, e.at.z, 16, 0.9);
     if (e.at && e.type === 'glass') { glassShards.push(...shardsFrom(e.at, e.dir, e.seed)); burst(e.at.x, e.at.y, e.at.z, 18, 0.9); } // 🪞 (the glass by the mat breaks: glass.mjs)
@@ -7586,7 +7604,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const shot = holder && object.item === 'shoot' ? shotFlashes.findLast(f => f.seat === it.holder) : null;
         // House models loop a recoil preview on the rack. Held models play it once per shot.
         const shotFraction = shot ? Math.min(1, Math.max(0, (now - shot.at) / 170)) : 0;
-        const modelTime = holder && object.house && object.item === 'shoot'
+        // 🔫 The Beretta is posed by its own shots and by how far its loading is (beretta.mjs), and never on its own.
+        const nine = berettaId(object.id), since = nine && shot ? now - shot.at : -1;
+        const loading = nine && holder && it.reloadUntil ? clamp(1 - (it.reloadUntil - worldTime * HZ) / (HZ * BERETTA.reload), 0, 1) : null;
+        const modelTime = nine ? berettaPose(since, loading) : holder && object.house && object.item === 'shoot'
           ? .12 * Math.sin(Math.PI * shotFraction) : worldTime;
         // The wearer lowers the weapon as the wrist comes up. Other players
         // still see the item in hand.
@@ -7729,6 +7750,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
             pitch -= .55 * pull;
           }
         }
+        const nineRests = nine && holder?.pole?.top; // 🤸 (both hands are on the maypole's plate: it lies between them)
+        if (nineRests) { const r = direction(holder.yaw - 90); at = { x: holder.x + r.x * .3, y: BERETTA.shelf + .05, z: holder.z + r.z * .3 }; yaw = holder.yaw * Math.PI / 180; pitch = 0; }
+        const nineHand = nineRests ? { up: 0, back: 0, rise: 0, roll: Math.PI / 2 } : nine && holder ? berettaHand(since, loading, !!reducedMotion?.matches) : null;
+        if (nineHand) {
+          const f = direction(holder.yaw, holder.pitch);
+          at = { x: at.x - f.x * nineHand.back, y: at.y - f.y * nineHand.back + nineHand.rise, z: at.z - f.z * nineHand.back };
+        }
         // 🤲 Every object is carried into the hand and out of it (sights.mjs carryPose), not a gun, a chalk or a grenade alone: it comes from where it lay as the hand goes to it, and the hand goes out after it as it leaves (2026-12-19, @jeffrey: "when grabbing skateboard or ANY object … acquire / throw animations … per object we have"). An object made later is moved the same way with nothing said of it.
         {
           // Blend the last visible position with the current hand in world
@@ -7748,7 +7776,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           displayedGuns.set(object.id, carry);
           at = carry.pose;
           ({ yaw, pitch, roll:gunRoll = 0 } = at);
-          if (carry.reach > 0 && (holder || !gripOf.has(carry.hand))) {
+          if (nineHand) { pitch -= nineHand.up; gunRoll += nineHand.roll; at = { ...at, pitch, roll: gunRoll }; }
+          if (!nineRests && carry.reach > 0 && (holder || !gripOf.has(carry.hand))) {
             // The arm is still upright here. Bring even a loose pickup's
             // socket back to that frame until the hand lets go.
             const handTurn = holder ? holderTurn : itemTurn(carry.hand,players[carry.hand]);
@@ -7824,15 +7853,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
             metalSkins.set(object.geometry, skin);
           }
           const frame = sourceFrame(object.geometry, modelTime), made = filmSource(object.geometry, modelTime, frame.vertices);
-          setSkin(made, skin);
+          if (!nine) setSkin(made, skin);
           metalNow ||= shineOf(lamp, !lamp ? 0.8 : lamp === sunNow ? 1 : 0.5); // ✨ (the moon's glint is half the sun's)
           // ✏️ A weapon lying loose is ringed by the lens: its outline drawn in the picture round what is seen of it (lens-host.mjs), a stencil's line that fits the form.
           const ringed = highlight && !!lensNow && projector.marks;
           if (loosePickup && !it.onHatch && object.code) codeTags.push({compact:object.item!=='shoot', id: 'g' + it.id, x: at.x, y: at.y - 0.05, z: at.z, code: object.code, weapon: true }); // (under it: its goal marker, the icon and its metres, stands over it; 2026-12-03, @jeffrey: "can the metered distance and $ labels not overlap")
           projector.ringed = ringed;
-          const shown = daylight && object.item === 'shoot' ? gunSprite(object.geometry, made, darkOutline) : made;
+          const shown = daylight && object.item === 'shoot' && !nine ? gunSprite(object.geometry, made, darkOutline) : made;
           const showGun = (pos,turn,tilt,scale,roll,item) => {
             drawItem(shown,pos.x,pos.y,pos.z,turn,tilt,scale,roll,{recorded: made, animated: !!object.geometry.animated});
+            if (nine) beretta.parts(drawItem, filmSource, { x: pos.x, y: pos.y, z: pos.z, yaw: turn, pitch: tilt, roll }, modelTime);
             if (it.rocket && object.house) {
               draw(roxCase,pos.x,pos.y,pos.z,turn,tilt,scale,roll,false);
               draw(roxGlass,pos.x,pos.y,pos.z,turn,tilt,scale,roll,false);
@@ -7869,11 +7899,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
             if (shot) {
               const age = (now - shot.at) / (shot.scatter ? 175 : shot.auto ? 85 : 125);
+              if (nine) { const mouth = muzzleOf(frame); if (mouth && !blueprint) beretta.smoke(object.id, at, mouth, shot.at, now, smokes, !!reducedMotion?.matches); }
               const tip = age >= 0 && age < 1 && muzzleOf(frame);
               if (tip) {
                 const size = (shot.scatter ? 1.35 : shot.auto ? 0.75 : 1) * (1 - age * age);
                 const [x,y,z] = gripPoint(at, [0,tip.y,tip.z]);
                 draw(muzzleFlare, x, y, z, yaw, pitch, size, gunRoll);
+                if (nine) { volumes?.glint([x,y,z], .3, [1,.7,.32], 1.8 * (1 - age)); volumes?.point([x,y,z], 1.3, [1,.42,.12], .8 * (1 - age)); }
                 if (it.holder === seat && !third && !xr && !camera && age < 0.65) {
                   const point = projector.project(x, y, z);
                   if (point) muzzleGlint = { ...point, size: size * (1 - age / 0.65) };
@@ -8563,7 +8595,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (p.pole) p=polePose(p);
       const aimYaw = p.yaw;
       if (!gymnast && !rim && !p.bike && !p.monowheel && !p.balloon && !Number.isFinite(p.climbYaw) && (far || i !== seat || third)) {
-        const held = !far && (gripOf.get(i) || items?.some(it => it.holder === i && it.kind === 'shoot'));
+        const held = !far && !p.pole?.top && (gripOf.get(i) || items?.some(it => it.holder === i && it.kind === 'shoot'));
         const turned = bodyYawOf(far ? `far:${far.name || i}` : i, p, now, !!held || !!p.footTrick || Math.hypot(p.vx || 0, p.vz || 0) > 0.8);
         if (turned !== p.yaw) p = { ...p, yaw: turned, lookYaw: p.lookYaw ?? aimYaw };
       }
@@ -9644,7 +9676,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (smokeGone(s)) { smokes.splice(i, 1); continue; }
         // (It sways a little and does not turn right over, so its light side stays up; it is drawn as wide as it is.)
         const wide = 1.7 * s.size, far = Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z), thin = smokeDensity(s) * (s.opacity ?? 1) * (0.75 + 0.5 * Math.abs(s.spin) / 0.8), roll = Math.sin(s.age * 0.5 + s.spin * 9) * 0.3;
-        if (projector.card) smokeShown.push([(s.x - eye.x) * projector.forward[0] + (s.y - eye.y) * projector.forward[1] + (s.z - eye.z) * projector.forward[2], s.model.clear[smokeStepOf(thin)], s.x, s.y, s.z, wide, roll]);
+        if (projector.card && s.mist) smokeShown.push([(s.x - eye.x) * projector.forward[0] + (s.y - eye.y) * projector.forward[1] + (s.z - eye.z) * projector.forward[2], mistCap(s.age * .8, s.mist, s.light, Math.ceil(Math.min(1, thin) * 12) / 12 * s.thick), s.x, s.y, s.z, 1.5 * wide, roll]); // (a gun's smoke is fine and soft: no grain of it is seen: beretta-kit.mjs)
+        else if (projector.card) smokeShown.push([(s.x - eye.x) * projector.forward[0] + (s.y - eye.y) * projector.forward[1] + (s.z - eye.z) * projector.forward[2], s.model.clear[smokeStepOf(thin)], s.x, s.y, s.z, wide, roll]);
         else draw(s.model.lattice[wide > SMOKE_NEAR * far ? 1 : 0][smokeLevel(thin)], s.x, s.y, s.z, faceYaw, facePitch, wide, roll);
       }
     }
@@ -9704,10 +9737,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       holiday.hits(draw,snowSplats,{tick:worldTime*HZ,now,players:players.map((p,n) => n===seat && me ? me : p),self:third ? -1 : seat});
       holiday.balls(draw,snowFight,worldTime*HZ,now);
     }
+    beretta.brass(draw, now);
     for (const b of bullets) {
       live.add(b.id);
       const t = b.flown ? 0 : Math.min(0.1, since); // (rounds.mjs has already flown it to now)
       const at = { x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t };
+      if (b.slug) { beretta.round(draw, b, at, now, volumes, smokes); continue; }
       let trail = trails.get(b.id);
       if (!trail) trails.set(b.id, (trail = []));
       const last = trail[trail.length - 1];
@@ -13757,7 +13792,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // (Every part over a hard shadow, a square down and across, as the screen's letters are: 2026-11-29, @jeffrey: "can the center gun graphic have sharp shadow". The shadows lie behind every part, so one part's shadow never falls on another.)
         const px = (cx, cy, w, h, c, z = 0.000002) => { if (c !== INK) rect(gx + (cx + 1) * unit, y + (cy - 1) * unit, 0.000006, w * unit, h * unit, INK); rect(gx + cx * unit, y + cy * unit, z, w * unit, h * unit, c); };
         if (codeSaid) drawSpans({ rect, text }, [{ text: '$', color: 0x5fd0d6 }, { text: codeSaid.slice(1), color: 0x7dff7a }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (in the large letters: it is the thing's name)
-        else if (kind !== 'pistol' && kind !== 'none') drawSpans({ rect, text }, [{ text: kind, color: kind==='railgun' ? 0x41f8f9 : kind==='rocket' ? 0xff7a1a : 0x9be7a0 }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (a house gun with no $code of its own yet is said by what it is)
+        else if (trigger.name || (kind !== 'pistol' && kind !== 'none')) drawSpans({ rect, text }, [{ text: trigger.name || kind, color: kind==='railgun' ? 0x41f8f9 : kind==='rocket' ? 0xff7a1a : 0x9be7a0 }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (a house gun with no $code of its own yet is said by what it is)
         if (kind === 'none') return;
         if (rounds !== null && magazine > 0) {
           for (let k=0;k<magazine;k++) {
@@ -13768,7 +13803,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         }
         if (rounds === 0) {
-          const label = revolver ? 'RELOAD' : 'THROW!', width = smallWidth(label) + 4;
+          const label = revolver || trigger.reloads ? 'RELOAD' : 'THROW!', width = smallWidth(label) + 4;
           px(20 - width / 2, -18, width, 9, 0x272331, 0);
           small(label, gx + 20 * unit, y - 10 * unit, -0.000001, unit,
             Math.floor(now / 400) % 2 ? 0xffbd51 : 0xfff5bb);

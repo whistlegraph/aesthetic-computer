@@ -963,6 +963,8 @@ export function createRaxServer({
     else if (room.fairPlay) room.fairPlay.last = null;
     room.match.setFocusedBowl(focused);
     room.match.setWalls(solidsFor(STAGE)); // (the bowl's own solids go and come with it)
+    room.match.setObjects(store.objects(STAGE));
+    builders.broadcast(STAGE); // (and the gun on the maypole: beretta.mjs)
     if (focused) {
       delete room.trickWatch;
       room.production = null;

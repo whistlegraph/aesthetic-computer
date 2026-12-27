@@ -11,6 +11,7 @@
 import { actionRay, surfaceHit, reflect, rayBox, muzzleAt } from './world.mjs';
 import { ROUND_SPEED, shotDirection, sightDirection } from './hitboxes.mjs';
 import { objectBoxes } from './objects.mjs';
+import { glances } from './beretta.mjs';
 
 export { ROUND_SPEED };
 const COOLDOWN_MS = 300; // (match.mjs: ready after HZ * 0.3)
@@ -40,7 +41,7 @@ export class Rounds {
       seen.add(b.id);
       let r = this.flying.get(b.id);
       if (!r) {
-        r = { id: b.id, owner: b.owner, bounces: 0, flown: true };
+        r = { id: b.id, owner: b.owner, bounces: 0, flown: true, ...(b.slug && { slug: 1 }) };
         this.flying.set(b.id, r);
         if (seat >= 0 && b.owner === seat) {
           const twin = this.mine.find((m) => m.twin === undefined && !m.dead);
@@ -59,13 +60,14 @@ export class Rounds {
   // This page fired: show the round now. False while the gun is cooling.
   // (`muzzle`: the held gun's barrel end, world.mjs muzzleOf, as the server fires from.)
   // (`cooldown`: an SMG's is shorter, match.mjs AUTO_SECONDS.)
-  fire(p, now = performance.now(), muzzle = null, cooldown = COOLDOWN_MS, heads = [], lock = null, sight = null, slab = null) {
+  fire(p, now = performance.now(), muzzle = null, cooldown = COOLDOWN_MS, heads = [], lock = null, sight = null, slab = null, slug = null) {
     if (now < this.readyAt || !p) return false;
     this.readyAt = now + cooldown;
     const h = muzzleAt(p, muzzle, sight, slab);
     const {origin,dir} = actionRay(p);
-    const f = sightDirection(sight, h) || shotDirection(origin, dir, h, heads, lock);
-    this.mine.push({ id: `mine-${++this.count}`, ...h, vx: f.x * ROUND_SPEED, vy: f.y * ROUND_SPEED, vz: f.z * ROUND_SPEED,
+    const speed = slug?.speed ?? ROUND_SPEED; // (the Beretta's are faster: beretta.mjs)
+    const f = sightDirection(sight, h) || shotDirection(origin, dir, h, heads, lock, speed);
+    this.mine.push({ id: `mine-${++this.count}`, ...h, vx: f.x * speed, vy: f.y * speed, vz: f.z * speed, ...(slug && { slug: 1 }),
       bornAt: now, bounces: 0, flown: true });
     return true;
   }
@@ -135,9 +137,11 @@ function fly(r, dt, objects, time, half, stops = [], open = null, slab = null) {
     }
     const t = Math.max(0, hit.t - 0.02);
     r.x += dir.x * t; r.y += dir.y * t; r.z += dir.z * t;
-    const v = reflect({ x: r.vx, y: r.vy, z: r.vz }, hit.normal);
+    const kept = r.slug ? glances(r, dir, hit.normal) : 1;
+    if (!kept) { r.stopped = true; return; }
+    const v = reflect({ x: r.vx * kept, y: r.vy * kept, z: r.vz * kept }, hit.normal);
     Object.assign(r, { vx: v.x, vy: v.y, vz: v.z });
     r.bounces++;
-    left -= hit.t;
+    left = (left - hit.t) * kept;
   }
 }

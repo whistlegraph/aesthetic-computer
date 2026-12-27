@@ -248,7 +248,7 @@ function admit(source, lenient = false) {
   }
   if (depth) fail('Finish the open parentheses');
   // Surface pragmas keep the geometry readable by earlier object viewers.
-  const program = read(source.replace(/^\s*;\s*#surface\s+(metal|plain|gloss|iridescent|emissive|[#$][A-Za-z0-9]{2,16})\s*$/gm, '(material $1)')),
+  const program = read(source.replace(/^\s*;\s*#surface\s+(metal|steel|plain|gloss|iridescent|emissive|[#$][A-Za-z0-9]{2,16})\s*$/gm, '(material $1)')),
     boxes = [];
   let count = 0,
     work = 0,
@@ -332,14 +332,14 @@ function admit(source, lenient = false) {
       }
       if (op === 'material') {
         const [name] = args;
-        if (args.length !== 1 || typeof name !== 'string' || !/^(plain|metal|gloss|iridescent|emissive|[#$][a-zA-Z0-9]{2,16})$/.test(name))
-          fail('Use plain, metal, gloss, iridescent, emissive, a #painting or a $piece for a surface');
+        if (args.length !== 1 || typeof name !== 'string' || !/^(plain|metal|steel|gloss|iridescent|emissive|[#$][a-zA-Z0-9]{2,16})$/.test(name))
+          fail('Use plain, metal, steel, gloss, iridescent, emissive, a #painting or a $piece for a surface');
         material = local[SURFACE] = name === 'plain' ? null : name;
         continue;
       }
       if (op === 'goo') {
         if (volumes.length >= 4) fail('Use at most 4 goo volumes');
-        if (fur || material === 'metal' || /^[#$]/.test(material))
+        if (fur || material === 'metal' || material === 'steel' || /^[#$]/.test(material))
           fail('Goo takes plain, gloss, iridescent or emissive ink without fur');
         const blend = expression(args[0], local).range;
         if (!exact(blend) || blend[0] < .005 || blend[0] > 2)

@@ -7,8 +7,11 @@ import { zombieLoop, LOOP_SPACES } from './zombie-loop.mjs';
 
 // Blackout is isolated from the lattice and always runs the co-op rules.
 export const BLACKOUT = Object.freeze({name:'blackout',key:'blackout',half:13});
+import { BERETTA, berettaId } from './beretta.mjs';
 export const REVOLVER = Object.freeze({shots:6, reload:1.38, interval:.34});
 export const revolverId = id => typeof id==='string' && id.startsWith('house-blackout-');
+// A gun that loads itself again: its { shots, reload, interval }, or null.
+export const sidearmOf = id => revolverId(id) ? REVOLVER : berettaId(id) ? BERETTA : null;
 
 export const FOUNDRY_MAT = Object.freeze({
   ...BOWL_TRAMPOLINE, half: 2.4, startBoost: 8, returnBoost: 4, maxLaunch: 24,

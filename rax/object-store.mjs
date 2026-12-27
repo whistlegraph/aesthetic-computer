@@ -1,13 +1,13 @@
 import { itemOfObject, targetOfObject, autoOfObject, scatterOfObject } from './item-words.mjs';
 import { guestName } from './guest-name.mjs';
 import { TRAINING, WEAPONS, trainingLoan } from './drone-training.mjs';
-import { houseSmg, houseRox, rackFor, nadesFor, wingsFor, chalkFor, sprayFor, phonesFor } from './armory.mjs';
+import { houseSmg, houseRox, rackFor, nadesFor, wingsFor, chalkFor, sprayFor, phonesFor, berettaRack } from './armory.mjs';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename, copyFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { geometry, MAX_OBJECTS, MAX_VERSIONS } from './objects.mjs';
-import { COMPETITIVE, bowlFocused, STAGE, WORLD, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE, halfOf } from './world.mjs';
+import { COMPETITIVE, ICE_BOWL, bowlFocused, STAGE, WORLD, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE, halfOf } from './world.mjs';
 import { onPad, PAD_ITEMS } from './bowl-walk.mjs';
 const digest = (token) => createHash('sha256').update(token).digest('hex');
 // Builds placed when the room was larger come inside the walls: the whole
@@ -189,7 +189,7 @@ export class ObjectStore {
       : [];
     if (room === STAGE && BARE_STAGE) {
       const builds = this.stored(room).filter(o=>o.bowlBuild && here(o));
-      if (bowlFocused(this.data.bowlMode)) return builds;
+      if (bowlFocused(this.data.bowlMode)) return this.data.bowlMode === ICE_BOWL ? builds.concat(berettaRack().filter(here)) : builds;
       if (this.courtGear) return this.courtGear;
       if (this.stageScheme === 'flying-heads')
         return rackFor(room, this.combatSlots, this.hatches).filter(here);

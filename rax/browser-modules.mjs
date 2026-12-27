@@ -114,7 +114,7 @@ export const browserModules = [
   'dive', // 🤿 the cliff over deep water: its measurements and drawing
   'fungus-room', 'fungus-stone', 'fungus-stone-paint', // ✏️ Fungushead's room, out of the drawing: its measurements and drawing, and the picture stone in the bowl that leads to it
   'blackout-light', 'blackout-enemies', 'blackout-creature', 'blackout-art', 'blackout-kit', 'blackout-blood',
-  'battlefields', 'zombie-loop', 'battlefield-art', 'battlefield-stones', 'zombie-art', // Foundry and Silt
+  'beretta', 'beretta-kit', 'battlefields', 'zombie-loop', 'battlefield-art', 'battlefield-stones', 'zombie-art', // Foundry and Silt
   'jungle', 'jungle-art', 'jungle-medallion', 'jungle-door', 'bowl-windows', 'jungle-door-paint', 'jungle-portal', 'trail-cam',
   'solids',
   'sky',

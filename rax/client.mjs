@@ -182,7 +182,8 @@ import { cameraRoom, trailLead, trailShot } from './trail-cam.mjs'; // 🎥
 import { JUNGLE_STONE, atJungleStone } from './jungle-door.mjs';
 import { aimsHome, homeWindow, portalCommand, portalYaw, portalTurn, STEP_IN_MS, STEP_OUT_MS, windowById } from './bowl-windows.mjs';
 import { GIB_ROOM, FOUNDRY, SILT, partition, crossing as partitionCrossing } from './partitions.mjs';
-import { BLACKOUT, REVOLVER, revolverId, battlefield, fieldCommand, fieldWord, zombieField, FOUNDRY_MAT } from './battlefields.mjs';
+import { BERETTA, berettaId } from './beretta.mjs';
+import { BLACKOUT, REVOLVER, revolverId, sidearmOf, battlefield, fieldCommand, fieldWord, zombieField, FOUNDRY_MAT } from './battlefields.mjs';
 import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { atServe, SERVE } from './bowl-soccer.mjs';
@@ -3551,7 +3552,7 @@ function leaveBowlActivities() {
   tapShot = readyStone = paintPoint = pendingScheme = chalkMode = trickEnd = null;
   useQueued = throwQueued = bikeQueued = false;
   chalkTrail.clear();
-  pending = pending.map(bowlMovement);
+  pending = pending.map(c => bowlMovement(c, onIce()));
   stepPads(performance.now()/1000, new Map(), null, releasePad);
 }
 let screenPress = null;
@@ -5832,12 +5833,20 @@ function connect(adopt = null, replacing = null) {
       }
       if (event.type === 'shot' && event.seat === seat && seat >= 0 && !heardHere) kick.shot(Number.isFinite(event.arp)); // 🫨 your own shot, in the right trigger
       if (event.type === 'shot' && event.seat === seat) ownShotAt = performance.now(); // 🔥 (when this body's gun last went off, by the room: its cooling starts there)
-      if (event.type === 'shot') shotFlashes = [...shotFlashes.filter((f) => performance.now() - f.at < 400), { at: performance.now(), own: event.seat === seat, seat: event.seat, x: event.at?.x, y: event.at?.y, z: event.at?.z, beam: event.beam, scatter: !!event.scatter, auto: Number.isFinite(event.arp) }].slice(-12); // 💥 (seen as well as heard: view.mjs)
+      if (event.type === 'shot' && !(heardHere && event.beretta)) shotFlashes = [...shotFlashes.filter((f) => performance.now() - f.at < 400), { at: performance.now(), own: event.seat === seat, seat: event.seat, beretta: !!event.beretta, x: event.at?.x, y: event.at?.y, z: event.at?.z, beam: event.beam, scatter: !!event.scatter, auto: Number.isFinite(event.arp) }].slice(-12); // 💥 (seen as well as heard: view.mjs)
       if (event.type === 'shot' && !heardHere) {
         const at = event.seat !== seat ? event.at : null, dynamics = event.seat === seat ? shotDynamics() : null;
         if (event.rack && !event.beam) sfx.rackShot(event.arp, !!event.scatter, at, dynamics);
         else if (event.revolver) sfx.revolverShot(at,dynamics);
+        else if (event.beretta) sfx.berettaShot(at,dynamics);
         else sfx.shot(event.arp, !!event.scatter, at, dynamics, !!event.beam);
+      }
+      if (event.type === 'reload' && event.beretta) sfx.berettaReload(event.seat === seat ? null : event.at);
+      if (event.type === 'slughit') sfx.slugHit(event.at);
+      if (event.type === 'slugbump') { sfx.slugBump(event.seat === seat ? null : event.at); }
+      if (event.type === 'catgib') {
+        sfx.cat('wail', event.at); sfx.gibBurst(event.at, 1);
+        if (event.attacker === seat && seat >= 0) streakNote = { text: 'Raxcat! She has more lives', until: performance.now() + 2600, color: 0xffb0d0 };
       }
       if (event.type==='reload' && room===BLACKOUT.key)
         sfx.revolverReload(event.seat===seat ? null : event.at);
@@ -10184,11 +10193,11 @@ function step(now, xr) {
   if (sfx.ready && isBowl(room) && !focusedBowl() && !liveBowl()?.bowlScheme && !snapshot?.flower && atFlower(player)) sfx.flowerMusic.prepare();
   const firearm = gunHeld ? snapshot?.items?.find(it=>it.holder===seat) : null;
   const gunAmmo = firearm?.ammo;
-  const revolver = revolverId(firearm?.id);
+  const revolver = revolverId(firearm?.id), beretta = berettaId(firearm?.id), sidearm = sidearmOf(firearm?.id);
   const emptyGun = gunAmmo===0 || !!firearm?.reloadUntil;
   const officeCombat = room === STAGE && inTowerOffice(player) && snapshot?.officePatrol?.phase === 'active';
   const flowerGun = gunHeld && isFlowerGun(heldItem()?.id);
-  const safety = gunHeld && !flowerGun && !emptyGun && !officeCombat && !heldRocket() && (!snapshot?.glassSafeOff?.includes(seat) && ((snapshot?.training && snapshot.training.seat!==seat) || (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0))));
+  const safety = gunHeld && !beretta && !flowerGun && !emptyGun && !officeCombat && !heldRocket() && (!snapshot?.glassSafeOff?.includes(seat) && ((snapshot?.training && snapshot.training.seat!==seat) || (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0))));
   if (!firingKeys.size && !mouseFiring && rt <= TRIGGER_RESET) safetyHeld = false;
   // An RT press on a window must be released before a new SMG can fire.
   if (windowStep && rt > TRIGGER_RESET) safetyHeld = true;
@@ -11099,7 +11108,7 @@ function step(now, xr) {
       c.right = steering ? clamp(keyRight + Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')) + gamepad.right + pad.right,-1,1) : 0;
     }
     if (windowStep) c={...bowlMovement(c),drop:false};
-    else if (focusedBowl()) c = bowlMovement(c);
+    else if (focusedBowl()) c = bowlMovement(c, onIce());
     if (player?.rcDrive && rcCars()) {
       const boost=shiftHeld || mouseFiring || rt>.4 || keys.has('KeyF') || keys.has('KeyE');
       c={seq:c.seq,rcDrive:true,bowlTurn:liveBowl().bowlTurn ?? 0,yaw:player.yaw,pitch:player.pitch,
@@ -11206,7 +11215,7 @@ function step(now, xr) {
     if (c.use && !c.drop && !c.stageScheme && !emptyGun && player?.alive && gunHeld) {
       lastShotAt = performance.now();
       // 🔊 Your own shot is heard as the trigger breaks, not a round trip later when the room says it went off (2026-12-04, @jeffrey: "why do bullet sounds feel delayed when i shoot"). Not a coded gun's (the room picks its note) nor the rail's; the room's echo of it is then not played again.
-      const cool = revolver ? REVOLVER.interval*1000 : heldScatter() ? 800 : heldAuto() ? 90 : 300, coded = objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code;
+      const cool = sidearm ? sidearm.interval*1000 : heldScatter() ? 800 : heldAuto() ? 90 : 300, coded = objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code;
       // (Not with the safety on, where the room only clicks. An SMG's note is the room's count of its run, counted here the same way: match.mjs it.run.)
       const safe = safety;
       if (!heldRail() && !coded && !safe && lastShotAt - heardShotAt >= cool - 8) {
@@ -11215,11 +11224,16 @@ function step(now, xr) {
         heardShots.push(lastShotAt);
         if (snapshot?.balloons) sfx.rackShot(arp, heldScatter(), null, shotDynamics());
         else if (revolver) sfx.revolverShot(null,shotDynamics());
+        else if (beretta) {
+          sfx.berettaShot(null,shotDynamics());
+          ownShotAt = lastShotAt;
+          shotFlashes = [...shotFlashes.slice(-11), { at: lastShotAt, own: true, seat, beretta: true }]; // (seen as the trigger breaks, too)
+        }
         else sfx.shot(arp, heldScatter(), null, shotDynamics(), false);
         kick.shot(arp !== null);
       }
       if (!heldRail() && !heldRocket()) rounds.fire({ ...player, yaw: c.yaw, pitch: c.pitch }, simNow, heldMuzzle(),
-        revolver ? REVOLVER.interval*1000 : heldAuto() ? 90 : heldScatter() ? 800 : undefined, shotHeads, c.lock && aimTargets.get(c.lock), c.sight, platformSlab());
+        sidearm ? sidearm.interval*1000 : heldAuto() ? 90 : heldScatter() ? 800 : undefined, shotHeads, c.lock && aimTargets.get(c.lock), c.sight, platformSlab(), beretta ? BERETTA : null);
     }
     presentation.step(player);
   }
@@ -12082,7 +12096,7 @@ function step(now, xr) {
       : snapshot.waveCount ? { text: 'first wave', silent: true, symbol: 'wait', count: String(snapshot.waveCount), color: 0xffe066, tag: 'clock', reducedMotion: reducedMotion.matches, edgeOnly: true } : null) : null),
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
     tapTo: tapWalk, bikes: crew?.board ? [...(shownBikes || []), crew.board] : shownBikes || [],
-    trigger: !gunHeld && seat < 0 && !screenHasControls ? droneCard() : gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (firingKeys.size || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldRocket() ? 1000*rocketCooldown(heldItem()) : heldRail() ? 1200 : heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldRocket() ? 'rocket' : heldRail() ? 'railgun' : heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
+    trigger: !gunHeld && seat < 0 && !screenHasControls ? droneCard() : gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (firingKeys.size || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldRocket() ? 1000*rocketCooldown(heldItem()) : heldRail() ? 1200 : heldScatter() ? 800 : heldAuto() ? 90 : sidearm ? sidearm.interval*1000 : 300, name: beretta ? BERETTA.name : null, reloads: !!sidearm, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldRocket() ? 'rocket' : heldRail() ? 'railgun' : heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     glassBroken: snapshot?.glassBroken != null, // 🪞 the glass by the mat, broken (glass.mjs)
     adds: snapshot?.adds?.length ? cutsDone(snapshot.adds, tick) : null, addsComing: snapshot?.adds?.length ? cutsComing(snapshot.adds, tick) : null, // 🧱 boxes put in, and those on their way
     cuts: snapshot?.cuts?.length ? cutsDone(snapshot.cuts, tick) : null, cutsComing: snapshot?.cuts?.length ? cutsComing(snapshot.cuts, tick) : null, // ✂️ boxes of the room taken out, and those it is warned of (cuts.mjs)
@@ -12196,7 +12210,7 @@ function step(now, xr) {
     trampBowl: then ? then.trampBowl : snapshot?.trampBowl && (seat >= 0 ? predictedTrampBowl || snapshot.trampBowl : sampleTrampoline(history, tick, 'trampBowl')),
     nadeEffects: (then || snapshot)?.nadeEffects,
     // 🎞️ (In the replay the rounds are the ones that flew then, each where it was at that moment: a round is told with its speed, so between two tellings it is carried along it.)
-    bullets: then ? (then.bullets || []).map((b) => { const t = ((archived ? episodePicture.tick : shown) - then.tick) / HZ; return { id: `then-${b.id}`, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; }) : [...rounds.step(simNow, solids(), (snapshot?.tick || 0) / HZ, half(), openEdges(), platformSlab()),
+    bullets: then ? (then.bullets || []).map((b) => { const t = ((archived ? episodePicture.tick : shown) - then.tick) / HZ; return { id: `then-${b.id}`, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true, ...(b.slug && { slug: 1 }) }; }) : [...rounds.step(simNow, solids(), (snapshot?.tick || 0) / HZ, half(), openEdges(), platformSlab()),
       ...farShots.filter(b => simNow - b.at < 1500).map((b) => { const t = Math.min(0.12, (simNow - b.at) / 1000); return { id: b.id, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; })],
     since: (now - latestAt) * simulationRate / 1000,
     holding: seat >= 0 ? objects.find((o) => snapshot?.items?.some((it) => it.id === o.id && it.holder === seat)) || null : null,

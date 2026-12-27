@@ -2649,6 +2649,53 @@ export class Sfx {
       this.voice(103,.22,{place,at,type:'sine',slide:.56,volume:gain*.68});
     }
   }
+  // 🔫 The Beretta (beretta.mjs): a hard crack with the slide in it, gone out over the ice and back off nothing, and its brass on the ground.
+  berettaShot(place,dyn) {
+    if (!this.ready) return;
+    this.duckEnvironment();
+    if (sightOpen()) heard(null,'shot',place,1);
+    this.smash()?.shot({grams:8,metres:.13,level:.95,dyn},place);
+    this.noise(.028,{place,from:11500,to:2600,volume:.2});
+    this.noise(.11,{place,from:3600,to:260,volume:.15,at:.004});
+    this.voice(178,.13,{place,type:'sine',slide:.28,sweep:.06,volume:.19,attack:.001});
+    for (const [at,hz,gain] of [[.034,2350,.03],[.078,1720,.036],[.082,3900,.016]]) { // (back, and home)
+      this.noise(.018,{place,at,from:8200,to:2400,volume:gain});
+      this.voice(hz,.04,{place,at,type:'triangle',slide:.8,attack:.001,volume:gain*.6});
+    }
+    this.noise(.9,{place,at:.07,from:1500,to:110,volume:.034});
+    this.noise(.7,{place,at:.34,from:760,to:90,volume:.014});
+    const first=.56+.07*Math.random();
+    for (const [n,at] of [0,.17,.27,.33].entries()) {
+      const hz=5200+900*Math.random();
+      this.voice(hz,.13-.02*n,{place,at:first+at,type:'sine',attack:.001,volume:.02*.62**n});
+      this.voice(hz*1.52,.07,{place,at:first+at,type:'sine',attack:.001,volume:.011*.6**n});
+    }
+  }
+  berettaReload(place) {
+    if (!this.ready) return;
+    const click=(at,hz,gain,from=6800)=>{
+      this.noise(.03,{place,at,from,to:900,volume:.07*gain});
+      this.voice(hz,.05,{place,at,type:'triangle',slide:.7,attack:.001,volume:.05*gain});
+    };
+    click(.11,1900,.7);                      // the catch
+    this.noise(.16,{place,at:.13,from:2600,to:1100,volume:.022}); // the magazine out
+    this.noise(.12,{place,at:1.02,from:1300,to:3000,volume:.026}); // and a full one in
+    click(1.18,620,1.3,3800); click(1.2,1150,.8);
+    click(1.44,2300,1.2); click(1.475,980,1.5,5200); // the slide let go
+    this.voice(210,.07,{place,at:1.475,type:'sine',slide:.5,volume:.07});
+  }
+  slugHit(place) {
+    if (!this.ready) return;
+    this.noise(.05,{place,from:9200,to:1900,volume:.075});
+    this.noise(.16,{place,at:.02,from:4300,to:900,volume:.028});
+    this.voice(1320,.06,{place,type:'triangle',slide:.45,attack:.001,volume:.03});
+    this.voice(230,.09,{place,type:'sine',slide:.5,volume:.06});
+  }
+  slugBump(place) {
+    if (!this.ready) return;
+    this.voice(150,.12,{place,type:'sine',slide:.45,volume:.13});
+    this.noise(.07,{place,from:1700,to:240,volume:.07});
+  }
   revolverReload(place) {
     if (!this.ready) return;
     for(const [at,hz] of [[.04,1250],[.16,810],[.72,1280],[.83,735],[1.17,480],[1.28,1580]]) {

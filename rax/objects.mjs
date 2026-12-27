@@ -283,7 +283,7 @@ Shapes: (slab xMin yMin zMin xMax yMax zMax), (orb x y z radius [sides]),
 (capsule x1 y1 z1 x2 y2 z2 width [sides]), (tri 9 coordinates), (quad 12 coordinates).
 Slabs use opposite corners, NOT centers/dimensions. Thin wings may be .02 thick. Sides 3..8.
 (patch 4 ...) takes 16 xyz control points in four rows for a bicubic Bézier surface. Use 1..8 segments, costing twice their square in triangles.
-(material gloss), (material iridescent), (material emissive), (material metal) or (material plain) sets the finish for following shapes in this scope.
+(material gloss), (material iridescent), (material emissive), (material metal), (material steel) (polished, for guns and machines) or (material plain) sets the finish for following shapes in this scope.
 (material $code) wears a running KidLisp piece as a living skin: one picture across every following shape, multiplied over their ink.
 Use it only when the request names a $code, and copy that code exactly. Set a light ink first so the piece shows.
 (goo .3 (ink pink) (orb 0 1 0 .6) (ink cyan) (move (sin time) 0 0 (orb 0 1.5 0 .4))) blends orbs on WebGPU.

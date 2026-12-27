@@ -111,6 +111,12 @@ pass through each other. Going round winds one on to the pole and across the
 others, and it stays so until someone swings back the other way. Jump lets go.
 Climb the mast to the top for a handstand. Jump flips off it, forward, or
 backward with back held.
+
+On the ice a pistol, the Beretta, lies on that plate. The handstand takes it
+and X drops it. It holds six rounds and loads itself when it is empty. Its
+rounds chip the ice and shove a body, and hurt nobody. Raxcat comes apart when
+she is shot and is found again whole after six seconds.
+
 A holiday lasts 48 hours unless you give the hours. It then returns the bowl
 to the mode before it, also after a server restart.
 [rax holiday](https://aesthetic.computer/rax~holiday) enters the same room.

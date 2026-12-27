@@ -1,5 +1,6 @@
 import { INPUT_BATCH } from './match.mjs';
 import { command, bowlMovement } from './net.mjs';
+import { ICE_BOWL } from './world.mjs';
 
 // A peer can open with earlier commands still in flight over WebSocket.
 // Hold a bounded window until either path supplies the missing sequence.
@@ -32,7 +33,7 @@ export class MovementInput {
     // A change can land between a packet and the gap it is waiting on.
     if (this.turn !== match.bowlTurn) {
       for (const [seq, c] of this.waiting)
-        this.waiting.set(seq, c.rcDrive === true ? {...c, bowlTurn:-1} : bowlMovement(c));
+        this.waiting.set(seq, c.rcDrive === true ? {...c, bowlTurn:-1} : bowlMovement(c, match.focusedBowl === ICE_BOWL));
       this.turn = match.bowlTurn;
     }
     let active = false;
@@ -44,7 +45,7 @@ export class MovementInput {
         if (!(raw?.seq >= next && raw.seq < next + 32) || this.waiting.has(raw.seq) || !command(raw)) continue;
         // The match checks the driver's turn. Preserve it in focus too.
         let queued = raw;
-        if (match.focusedBowl && raw.rcDrive !== true) queued = bowlMovement(raw);
+        if (match.focusedBowl && raw.rcDrive !== true) queued = bowlMovement(raw, match.focusedBowl === ICE_BOWL);
         else if (match.competitive && raw.bowlTurn !== match.bowlTurn) queued = {...raw, bowlTurn:-1};
         this.waiting.set(raw.seq, queued);
       }

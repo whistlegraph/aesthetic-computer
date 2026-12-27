@@ -7,10 +7,12 @@ import { voyage } from './bowl-ship.mjs';
 // The same controls survive a live switch in the room and in local prediction.
 // Drop still pulls the rescue rope when a swimmer goes over the rail.
 export function bowlMovement({seq, fwd, right, yaw, pitch, buttons, jumpPressed, posturePress, rag,
-  freeWalk, outside, focusZoom, dashPressed, sit, drop, barDrop, rcDrive, snow}) {
+  freeWalk, outside, focusZoom, dashPressed, sit, drop, barDrop, rcDrive, snow, use, repeatUse, sight, lock}, ice) {
   return {seq, fwd, right, yaw, pitch, buttons, jumpPressed, posturePress,
     freeWalk, outside, focusZoom, dashPressed, sit, drop, ...(snow===true && {snow:true}), ...(barDrop===true && {barDrop:true}),
-    ...(rag===true && {rag:true}), ...(rcDrive===true && {rcDrive:true})};
+    ...(rag===true && {rag:true}), ...(rcDrive===true && {rcDrive:true}),
+    // 🧊 On the ice a hand may also stroke the cat, and fire the one gun there is (beretta.mjs).
+    ...(ice===true && use && {use, ...(repeatUse && {repeatUse}), ...(sight && {sight}), ...(lock && {lock})})};
 }
 
 // Only input crosses the authority boundary: never client positions, damage or dt.

@@ -189,6 +189,12 @@ export class Raxcat {
     const off = CAT.body ** 2 - (x * x + y * y + z * z - along * along), t = along - Math.sqrt(Math.max(0, off));
     return off >= 0 && t <= max && along > 0 ? Math.max(0, t) : Infinity;
   }
+  // Back after a round (match.mjs shootCat): somewhere else, and she says so.
+  landed(random = this.random) {
+    const a = random() * TAU, r = CAT.near + 1 + (CAT.range - CAT.near - 1) * random();
+    if (this.ice) { this.a = a; this.r = r; this.yaw = a + Math.PI; }
+    this.said = 'meow';
+  }
   // A snowball has hit her, thrown along `dir`. She is knocked off her feet, and is in the game when she is up again. Too many, and she yowls and is off.
   struck(dir) {
     this.patience = Math.max(0, this.patience - .3);

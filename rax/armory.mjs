@@ -15,6 +15,7 @@ import { FUNGUS_ROOM, FUNGUS_GUNS } from './fungus-room.mjs';
 import { FOUNDRY } from './partitions.mjs';
 import { BLACKOUT, battlefield } from './battlefields.mjs';
 import { sourceGeometry, fitItemSource } from './object-language.mjs';
+import { BERETTA, BERETTA_FRAME } from './beretta.mjs';
 
 export const HOUSE = 'house';
 export const RACK_ROOM = BALL.room;
@@ -247,6 +248,10 @@ export const houseRox = ({ id, x, z }) => ({ id, owner: HOUSE, x, z, item: 'shoo
 
 // A room's house things, shaped as the store lists a room's things.
 
+// 🔫 The Beretta (beretta.mjs), on top of the maypole.
+let berettaGeometry;
+export const berettaRack = () => [{ id: BERETTA.id, owner: HOUSE, x: 0, z: 0, shelf: BERETTA.shelf, item: 'shoot', effect: null, house: true, version: 1,
+  grip: pistolGrip, first: BERETTA.name, geometry: berettaGeometry ||= sourceGeometry({ name: BERETTA.name, source: BERETTA_FRAME }) }];
 export function rackFor(room, combatSlots = null, hatches = null) {
   if (room === FUNGUS_ROOM) return FUNGUS_GUNS.map(houseSmg); // ✏️ (on the floor in front of the arrivals)
   const gun = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', effect: null, house: true,
