@@ -14,7 +14,7 @@ class AccountBridge extends AppServer {
   newThread() { return this.request('account/read',{refreshToken:false}); }
 }
 
-export async function codexAccount({show,signal = AbortSignal.timeout(15000),command,args} = {}) {
+export async function codexAccount({show,model,signal = AbortSignal.timeout(15000),command,args} = {}) {
   signal.throwIfAborted();
   const engine = new AccountBridge({cwd:tmpdir(),command,args,dynamicTools:[]});
   const done = Promise.withResolvers();
@@ -28,9 +28,26 @@ export async function codexAccount({show,signal = AbortSignal.timeout(15000),com
       done.resolve(params.success === true);
   });
   signal.addEventListener('abort',stop,{once:true});
+  // Account authentication alone can succeed on a profile that cannot
+  // run the worker's pinned model. Never substitute the account default.
+  async function available(account) {
+    if (account?.type !== 'chatgpt') return false;
+    if (model === undefined) return true;
+    if (typeof model !== 'string' || !model) return false;
+    let cursor;
+    for (let page=0; page<5; page++) {
+      signal.throwIfAborted();
+      const {data,nextCursor} = await engine.request('model/list',{limit:100,includeHidden:false,cursor});
+      if (!Array.isArray(data)) return false;
+      if (data.some(m=>m?.model===model && !m.hidden)) return true;
+      if (!nextCursor || nextCursor===cursor) return false;
+      cursor = nextCursor;
+    }
+    return false;
+  }
   try {
     const {account} = await engine.connect();
-    if (account) return account.type === 'chatgpt';
+    if (account) return await available(account);
     if (!show) return false;
     const reply = await engine.request('account/login/start',{type:'chatgptDeviceCode'});
     if (reply.type !== 'chatgptDeviceCode' || reply.verificationUrl !== device || !reply.loginId ||
@@ -38,7 +55,7 @@ export async function codexAccount({show,signal = AbortSignal.timeout(15000),com
     login = reply.loginId;
     show(reply.userCode);
     if (!await done.promise) return false;
-    return (await engine.request('account/read',{refreshToken:false})).account?.type === 'chatgpt';
+    return await available((await engine.request('account/read',{refreshToken:false})).account);
   } finally {
     signal.removeEventListener('abort',stop);
     engine.close();
@@ -75,7 +92,7 @@ export async function codexTurn({model,instructions,content,signal,schema,tools 
   };
   const done = Promise.withResolvers();
   const stop = () => { done.resolve(null); engine.close(); };
-  let answer, detail = 'no answer', refused = 0;
+  let answer, detail = 'no answer', refused = 0, lostAccess = false;
   engine.on('fatal',stop);
   engine.on('protocolError',stop);
   engine.on('request',({method,id,params:p}) => {
@@ -113,7 +130,14 @@ export async function codexTurn({model,instructions,content,signal,schema,tools 
     if (!p || !engine.threadId || p.threadId !== engine.threadId) return;
     if (method === 'item/completed' && p.item?.type === 'agentMessage' && p.item.phase !== 'commentary')
       answer = p.item.text;
-    if (method === 'turn/completed') done.resolve(p.turn?.status === 'completed' ? answer : null);
+    if (method === 'turn/completed') {
+      // Only a terminal provider error can pause a host. Model output,
+      // tool responses and transient stream notifications cannot do so.
+      const error = p.turn?.error;
+      lostAccess = p.turn?.status === 'failed' && (error?.codexErrorInfo === 'unauthorized' ||
+        /model[^\n]{0,120}not supported[^\n]{0,80}account/i.test(error?.message ?? ''));
+      done.resolve(p.turn?.status === 'completed' ? answer : null);
+    }
   });
   signal.addEventListener('abort',stop,{once:true});
   try {
@@ -126,6 +150,7 @@ export async function codexTurn({model,instructions,content,signal,schema,tools 
     if (account?.type !== 'chatgpt') throw Object.assign(Error('Codex needs a ChatGPT login'),{reason:'login'});
     await engine.startTurn(JSON.stringify(content));
     const text = await done.promise;
+    if (lostAccess) throw Object.assign(Error('Check Codex model access'),{reason:'login'});
     if (typeof text !== 'string' || !text || text.length > limit)
       throw Object.assign(Error('No Codex decision'),{detail:signal.aborted ? 'timeout' : detail});
     return {text};

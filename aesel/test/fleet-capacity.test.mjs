@@ -6,9 +6,63 @@ import {join} from "node:path";
 import test from "node:test";
 import {capacity,addWorker} from "../bin/fleet-capacity.mjs";
 import {privateJson,serviceCredential} from "../bin/fleet-config.mjs";
-import {enroll,probeSandbox} from "../bin/fleet-worker.mjs";
+import {enroll,probeSandbox,providerGate} from "../bin/fleet-worker.mjs";
 
 const hash = v=>createHash("sha256").update(v).digest("hex");
+test("both slots require real model access once and share the non-generating refresh",async ()=>{
+  let at=1000, turns=0, reads=0;
+  const gate = providerGate("model-x",{now:()=>at,
+    account:async({model})=>{reads++; return model==="model-x";},
+    turn:async({model,content,tools,signal})=>{
+      turns++;
+      assert.equal(model,"model-x");
+      assert.deepEqual(content,{ready:true});
+      assert.deepEqual(tools,[]);
+      assert.equal(signal.aborted,false);
+      return {text:'{"ready":true}'};
+    }});
+  assert.deepEqual(await Promise.all([gate.ready(),gate.ready()]),[true,true]);
+  assert.equal(await gate.ready(),true);
+  assert.deepEqual([reads,turns],[1,1]);
+  at+=300000;
+  assert.equal(await gate.ready(),true);
+  assert.deepEqual([reads,turns],[2,1]);
+  gate.reset();
+  assert.equal(await gate.ready(),true);
+  assert.deepEqual([reads,turns],[3,2]);
+});
+
+test("a missing model or a rejected first turn keeps the whole worker offline until recovery",async ()=>{
+  let at=0, reads=0, turns=0;
+  const gate = providerGate("model-x",{now:()=>at,account:async()=>++reads>1,turn:async()=>{
+    if (++turns===1) throw Error("private provider detail");
+    return {text:turns===2?'{"ready":false}':'{"ready":true}'};
+  }});
+  assert.equal(await gate.ready(),false);
+  assert.equal(turns,0);
+  at+=60000;
+  assert.deepEqual(await Promise.all([gate.ready(),gate.ready()]),[false,false]);
+  at+=119999;
+  assert.equal(await gate.ready(),false);
+  assert.deepEqual([reads,turns],[2,1]);
+  at++;
+  assert.equal(await gate.ready(),false);
+  at+=240000;
+  assert.equal(await gate.ready(),true);
+  assert.deepEqual([reads,turns],[4,3]);
+});
+
+test("a stale readiness result cannot reopen slots after a sign-in failure",async ()=>{
+  const reply=Promise.withResolvers(),started=Promise.withResolvers();
+  const gate=providerGate("model-x",{account:async()=>true,turn:()=>{ started.resolve(); return reply.promise; }});
+  const pending=gate.ready();
+  await started.promise;
+  gate.reset();
+  reply.resolve({text:'{"ready":true}'});
+  assert.equal(await pending,false);
+  assert.equal(await gate.ready(),false);
+});
+
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(),"doctl-test-"));
   t.after(()=>rm(directory,{recursive:true,force:true}));

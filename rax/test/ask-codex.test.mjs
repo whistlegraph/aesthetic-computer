@@ -22,6 +22,13 @@ function fixture() {
         return reply({});
       case 'initialized': return;
       case 'account/rateLimits/read': return reply({});
+      case 'model/list':
+        assert.equal(p.includeHidden,false);
+        if (mode === 'missing') return reply({data:[{model:'other',isDefault:true}]});
+        if (mode === 'hidden') return reply({data:[{model:'gpt-6.3-astra',hidden:true}]});
+        if (mode === 'cycle' || !p.cursor) return reply({data:[],nextCursor:'second'});
+        assert.equal(p.cursor,'second');
+        return reply({data:[{model:'gpt-6.3-astra'}],nextCursor:null});
       case 'thread/start':
         assert.equal(require('node:fs').realpathSync(p.cwd),process.cwd());
         assert.equal(p.model,'gpt-6.3-astra');
@@ -55,6 +62,10 @@ function fixture() {
         if (mode === 'hang') return;
         if (mode === 'request') return send({id:9,method:'item/commandExecution/requestApproval',params:{}});
         if (mode === 'reroute') return notify('model/rerouted',{toModel:'other'});
+        if (mode === 'access') return notify('turn/completed',{turn:{status:'failed',error:{
+          message:'The model is not supported for this account: private diagnostic.'}}});
+        if (mode === 'expired') return notify('turn/completed',{turn:{status:'failed',error:{
+          codexErrorInfo:'unauthorized',message:'private diagnostic'}}});
         const answer = mode === 'unsupported' ? {key:null,to:null} : value;
         notify('item/completed',{item:{type:'agentMessage',phase:'commentary',text:'working'}});
         notify('item/completed',{item:{type:'agentMessage',phase:'final_answer',text:JSON.stringify(answer)}});
@@ -109,9 +120,16 @@ test('only explicit sign-in shows a code, and only for the official device flow'
 
 test('provider mistakes, failed turns, mismatched models and tool requests cannot authorize a change',async () => {
   assert.throws(() => aeselProposer({backend:'other'}),/Unknown ask backend/);
-  for (const mode of ['off','api']) await assert.rejects(run(mode),{reason:'login'},mode);
+  for (const mode of ['off','api','expired','access']) await assert.rejects(run(mode),{reason:'login'},mode);
   for (const mode of ['fallback','network','request','reroute','failure'])
     await assert.rejects(run(mode),{reason:'model'},mode);
+});
+
+test('a worker checks the signed-in profile for its exact visible model without starting a thread',async () => {
+  const check = mode => codexAccount({model:'gpt-6.3-astra',command:process.execPath,
+    args:['--input-type=commonjs','-e','('+fixture.toString()+')()',mode]});
+  assert.equal(await check('listed'),true);
+  for (const mode of ['missing','off','api','hidden','cycle']) assert.equal(await check(mode),false,mode);
 });
 
 test('cancelling a stalled Codex reply closes the bridge',async () => {

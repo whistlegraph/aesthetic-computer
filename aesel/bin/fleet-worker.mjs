@@ -6,7 +6,7 @@ import {privateJson} from "./fleet-config.mjs";
 import {readFile,rename,rm,writeFile} from "node:fs/promises";
 import {fileURLToPath,pathToFileURL} from "node:url";
 import vm from "node:vm";
-import {codexAccount} from "../../rax/bin/ask-codex.mjs";
+import {codexAccount,codexTurn} from "../../rax/bin/ask-codex.mjs";
 import {fleetWorker} from "../src/fleet.mjs";
 import {isolatedCheck,loadSnapshot,projectWorker,publicSnapshot} from "./fleet-project.mjs";
 
@@ -80,6 +80,43 @@ export async function probeSandbox(check=isolatedCheck,pack) {
   }
 }
 
+// A valid account and even a successfully created thread need not have
+// inference access. Prove it once before advertising any slots. Recheck
+// the catalog without spending turns while this profile stays healthy.
+export function providerGate(model,{account=codexAccount,turn=codexTurn,now=Date.now}={}) {
+  let verified=false, until=0, retryAt=0, failures=0, pending, generation=0;
+  function reset() { verified=false; until=0; generation++; }
+  async function check(version) {
+    try {
+      if (!await account({model}) || version!==generation) return false;
+      if (!verified) {
+        const reply = await turn({model,signal:AbortSignal.timeout(45000),tools:[],
+          instructions:"Reply with ready set to true. Use no tools.",
+          content:{ready:true},limit:128,
+          schema:{type:"object",additionalProperties:false,required:["ready"],properties:{ready:{type:"boolean"}}}});
+        if (JSON.parse(reply.text)?.ready!==true || version!==generation) return false;
+      }
+      verified=true;
+      failures=0;
+      until=now()+300000;
+      return true;
+    } catch { return false; }
+  }
+  function ready() {
+    if (now()<retryAt) return false;
+    if (verified && now()<until) return true;
+    pending ??= check(generation).then(ok=>{
+      if (!ok) {
+        reset();
+        retryAt=now()+Math.min(300000,60000*2**Math.min(failures++,3));
+      }
+      return ok;
+    }).finally(()=>{ pending=undefined; });
+    return pending;
+  }
+  return {ready,reset};
+}
+
 async function start(file,path,probeOnly) {
   if (process.platform!=="linux" || process.getuid()===0 || Number(process.versions.node.split(".")[0])<24)
     throw Error("Use a non-root Linux worker with Node 24 or later");
@@ -88,28 +125,34 @@ async function start(file,path,probeOnly) {
   const {token,slots,model,name} = config;
   const pack = await loadSnapshot(path);
   await probeSandbox(isolatedCheck,pack);
-  if (!await codexAccount()) throw Error("Sign the worker account into Codex");
-  console.log(JSON.stringify({name,slots,model,base:pack.base}));
-  if (probeOnly) return;
-  let until = Date.now()+300000, refresh, retest = false;
+  const provider = providerGate(model);
+  const logReady = () => console.log(JSON.stringify({name,slots,model,base:pack.base}));
+  if (probeOnly) {
+    if (!await provider.ready()) throw Error("Check the Codex login and model access");
+    return logReady();
+  }
+  let refresh, retest = false, online;
   async function admit() {
     const mem = await readFile("/proc/meminfo","utf8");
     if (!(Number(/^MemAvailable:\s+(\d+)/m.exec(mem)?.[1])>=1024*1024)) return false;
-    if (!retest && Date.now()<until) return true;
     refresh ??= (async()=>{
       if (retest) {
         await probeSandbox(isolatedCheck,pack);
         retest = false;
       }
-      const ok = await codexAccount();
-      if (ok) until = Date.now()+300000;
+      const ok = await provider.ready();
+      if (ok!==online) {
+        online=ok;
+        if (ok) logReady();
+        else console.warn("Slots paused. Check the Codex login and model access.");
+      }
       return ok;
     })().finally(()=>{ refresh = null; });
     return refresh;
   }
   const service = fleetWorker({
     token,slots,admit,work:projectWorker({model,pack}),
-    unavailable:reason=>{ until = 0; retest ||= reason==="capacity"; },
+    unavailable:reason=>{ if (reason==="login") provider.reset(); else retest=true; },
     reserveBytes:2*1024**3+slots*256*1024**2,
     log:(slot,prox,status)=>console.log(JSON.stringify({slot,prox,status})),
   });
@@ -131,7 +174,7 @@ if (import.meta.main) {
     }
   } catch (err) {
     const safe = ["Use a non-root Linux worker with Node 24 or later","Expected a private file",
-      "Invalid worker","Sign the worker account into Codex","Test isolation unavailable","Check worker key and slot count"];
+      "Invalid worker","Check the Codex login and model access","Test isolation unavailable","Check worker key and slot count"];
     console.error(safe.includes(err.message) ? err.message : "Worker setup failed. Check files, permissions, login and the isolated test runner.");
     process.exitCode = 1;
   }

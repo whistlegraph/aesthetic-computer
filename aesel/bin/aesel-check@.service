@@ -1,0 +1,36 @@
+[Unit]
+Description=Aesel isolated regression check
+
+[Service]
+ExecStart=/usr/local/bin/node /usr/local/libexec/aesel-check.mjs
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+Environment=HOME=/tmp
+DynamicUser=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectProc=invisible
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+TemporaryFileSystem=/run:ro
+TemporaryFileSystem=/tmp:size=96M,mode=1777,nosuid,nodev,noexec
+InaccessiblePaths=-/opt -/mnt -/srv -/media -/var/lib -/var/log -/etc/aesthetic-computer -/etc/ssh -/etc/aesel
+LimitCORE=0
+MemoryMax=768M
+TasksMax=48
+CPUQuota=150%
+RuntimeMaxSec=45
+TimeoutStopSec=2s
+Nice=12

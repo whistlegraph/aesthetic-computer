@@ -1,22 +1,8 @@
-#!/bin/bash -p
-# Install root-owned with no arguments allowed in sudoers. The root process
-# never parses a job, names a user path or reads files from the worker.
-set -euo pipefail
-[[ $# == 0 ]] || exit 2
-export PATH=/usr/sbin:/usr/bin:/bin
-exec /usr/bin/systemd-run --wait --pipe --quiet --collect \
-  -p DynamicUser=yes -p PrivateNetwork=yes -p NoNewPrivileges=yes \
-  -p ProtectSystem=strict -p ProtectHome=tmpfs -p PrivateDevices=yes \
-  -p PrivateTmp=yes -p ProtectProc=invisible -p PrivateIPC=yes \
-  -p ProtectKernelTunables=yes -p ProtectControlGroups=yes -p RestrictSUIDSGID=yes \
-  -p 'RestrictAddressFamilies=AF_UNIX' -p 'CapabilityBoundingSet=' \
-  -p 'TemporaryFileSystem=/run:ro' -p 'TemporaryFileSystem=/tmp:size=96M' \
-  -p 'InaccessiblePaths=-/opt -/mnt -/srv -/media -/var/lib -/var/log -/etc/aesthetic-computer -/etc/ssh' \
-  -p MemoryMax=768M -p TasksMax=48 -p CPUQuota=150% -p RuntimeMaxSec=45 -p Nice=12 \
-  -E HOME=/tmp -- /usr/local/bin/node --input-type=module -e '
+// Only aesel-check@.service starts this process, inside a fresh sandbox.
 import {spawnSync} from "node:child_process";
 import {mkdirSync,writeFileSync} from "node:fs";
 import {dirname} from "node:path";
+if (!process.env.INVOCATION_ID || process.getuid()===0 || process.env.HOME!=="/tmp") process.exit(2);
 let size = 0;
 const chunks = [];
 for await (const part of process.stdin) {
@@ -59,4 +45,3 @@ if (status===0 && complete && /^# pass [1-9][0-9]*$/m.test(stdout) && failures==
 else if (status===1 && complete && failures>0 && assertions===failures)
   console.log("reproduced");
 else console.log("inconclusive");
-'

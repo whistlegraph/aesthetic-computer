@@ -28,7 +28,7 @@ const NAMES = ["aesel"];
 // how a git checkout knows never to overwrite itself with a release.
 const STAMP = join(aesel, "install.json");
 
-const INCLUDE = ["bin", "src", "cores", "shell", "context", "media", "layouts", "workshop", "package.json", "README.md", "LICENSE", "install.json"];
+const INCLUDE = ["bin", "src", "cores", "shell", "context", "media", "layouts", "workshop", "package.json", "README.md", "FLEET.md", "LICENSE", "install.json"];
 
 const version = JSON.parse(readFileSync(join(aesel, "package.json"), "utf8")).version;
 const commit = process.env.AESEL_PACK_COMMIT || execFileSync("git", ["-C", REPO, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();

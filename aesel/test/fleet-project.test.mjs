@@ -3,8 +3,10 @@ import {execFileSync} from "node:child_process";
 import {mkdir,mkdtemp,readFile,rm,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {dirname,join} from "node:path";
+import {createServer} from "node:net";
+import {once} from "node:events";
 import test from "node:test";
-import {loadSnapshot,projectWorker,publicSnapshot} from "../bin/fleet-project.mjs";
+import {isolatedCheck,loadSnapshot,projectWorker,publicSnapshot} from "../bin/fleet-project.mjs";
 
 const ac = "public/aesthetic.computer/lib/prompt-layout.mjs";
 const game = "radio-field.mjs";
@@ -12,6 +14,30 @@ const source = "export const size = 1;\n";
 const files = {ac:"system/"+ac,rax:"rax/"+game};
 const support = {ac:"system/public/aesthetic.computer/lib/aesel-work.mjs",rax:"rax/bin/ask-node.mjs"};
 const toJson = body=>({text:JSON.stringify(body)});
+
+test("test requests share no sockets and only return bounded sandbox labels",async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"aesel-"));
+  const socketPath=join(dir,"check.sock");
+  const server=createServer({allowHalfOpen:true},socket=>{
+    let body="";
+    socket.on("error",()=>{});
+    socket.on("data",chunk=>{body+=chunk;});
+    socket.on("end",()=>{
+      const {reply}=JSON.parse(body);
+      socket.end(reply+"\n");
+    });
+  });
+  t.after(async()=>{ server.close(); await rm(dir,{recursive:true,force:true}); });
+  server.listen(socketPath);
+  await once(server,"listening");
+  const run=(reply,signal)=>isolatedCheck({reply},signal,{socketPath});
+  const labels=["syntax","passed","reproduced","inconclusive"];
+  assert.deepEqual(await Promise.all(labels.map(label=>run(label))),labels);
+  for (const bad of ["passed\nprivate","ok","x".repeat(1000),""])
+    await assert.rejects(run(bad),{reason:"capacity",message:"capacity"});
+  await assert.rejects(run("passed",AbortSignal.abort()),{reason:"capacity"});
+  await assert.rejects(isolatedCheck({},undefined,{socketPath:join(dir,"missing")}),{reason:"capacity"});
+});
 
 async function setup(t) {
   const dir = await mkdtemp(join(tmpdir(),"aesel-sources-"));
