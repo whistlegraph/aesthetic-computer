@@ -28,6 +28,10 @@ with tempfile.TemporaryDirectory(prefix="aesel-pty-") as temporary:
     env = dict(os.environ, TERM="xterm-256color", NO_COLOR="1",
                SLAB_HOME=str(folder / "slab"), AESEL_TEST_LOG=str(folder / "engines.jsonl"),
                AESEL_HISTORY_DIR=str(folder / "history"),
+               # Settings and transcripts follow HOME, so a run without these
+               # writes its fixture provider into the real ~/.config/aesel.
+               HOME=str(folder), AESEL_TRANSCRIPTS=str(folder / "transcripts"),
+               AESEL_CONFIG_DIR=str(folder / ".config/aesel"),
                AESEL_BROWSER_LOG=str(folder / "browser.txt"), PATH=str(fake_bin) + ":" + os.environ["PATH"])
     child = subprocess.Popen([shutil.which("node"), "--import", str(ROOT / "test/tui-fixture.mjs"),
                               str(ROOT / "src/tui.mjs"), "--cwd", str(folder), "--piece", str(piece), "--backend", "ac", "--no-autopublish"],

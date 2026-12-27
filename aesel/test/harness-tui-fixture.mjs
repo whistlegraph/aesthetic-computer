@@ -5,7 +5,7 @@ import {mkdirSync,writeFileSync,appendFileSync} from 'node:fs';
 import {join,dirname} from 'node:path';
 import {createHash} from 'node:crypto';
 import {EventEmitter} from 'node:events';
-const root=dirname(process.env.AESEL_TEST_LOG);os.homedir=()=>root;syncBuiltinESMExports();
+const root=dirname(process.env.AESEL_TEST_LOG);os.homedir=()=>root;process.env.HOME=root;syncBuiltinESMExports(); // paths.mjs reads HOME before homedir()
 const {ACSession}=await import('../src/ac-session.mjs');
 const {BACKENDS}=await import('../src/backends.mjs');
 const {Audience}=await import('../src/audience.mjs');
