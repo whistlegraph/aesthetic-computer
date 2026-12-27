@@ -28,7 +28,7 @@ also writes `<take>.raxrec`, the take as data for Blender (`rax/export/README.md
 
 ```
 curl -O https://rax.ac/tapes/<file>            # the names are at /tapes
-node rax/film/game.mjs <file> out.mp4 [--from s] [--seconds s] [--size 1280x720] [--seat n] [--handle name] [--raw]
+node rax/film/game.mjs <file> out.mp4 [--from s] [--seconds s] [--size 1280x720] [--seat n] [--handle name] [--raw] [--quick]
 ```
 
 A co-op game (Foundry, Silt, Blackout) as an mp4 with its sound, through the eyes of whoever
@@ -44,6 +44,10 @@ The video is cut as it is made (`game-cut.mjs`):
 - The view steps back behind the body as each room is entered, with the room's name, and on a kill of two or more.
 - The last kill plays at half speed.
 - A card at the end says who played, the kills, the deaths and the time.
+
+The tape is played twice: once at its own speed for the sound, and once at half speed for the picture,
+which is then run at double. A page that cannot draw sixty frames a second in real time still gives
+every sixtieth its own frame. `--quick` keeps the first take's picture and takes a third of the time.
 
 `--raw` is the take as it was played, with none of that. The last line it prints is what it made,
 as JSON; `lookOff` is how far the view was from the tape's look, in degrees.
