@@ -92,6 +92,8 @@ import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, r
 import { command, commandActive, deviceBox, waveArt, bowlMovement } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { SnowFight, SNOW_SCHEME } from './snowball.mjs';
+import { Ribbons } from './ribbons.mjs';
+import { holdRibbons } from './maypole.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS, chalkFor, houseSmg, houseRox, waveSprays } from './armory.mjs';
@@ -1201,6 +1203,7 @@ export class Match {
   // `on` is false, true, or 'holiday' (world.mjs bowlFocused): focus with a snowball fight in it.
   focusedBowl = false;
   snowFight = null;
+  ribbons = null; // 🪢 the maypole's, where there is one (ribbons.mjs)
   setFocusedBowl(on) {
     if (this.focusedBowl === on) return;
     // 🧊 The ground itself changes with the ice: whoever is far out is put back by the maypole.
@@ -1211,10 +1214,12 @@ export class Match {
     }
     this.focusedBowl = on;
     this.snowFight = on === HOLIDAY_BOWL ? new SnowFight() : null;
+    this.ribbons = on === HOLIDAY_BOWL || on === ICE_BOWL ? new Ribbons() : null;
     for (const s of this.seats) if (s) {
       delete s.snow;
       delete s.snowball;
       delete s.player?.ribbon;
+      delete s.player?.ribbonNear;
       delete s.player?.ribbonCooldown;
       if (s.player?.pole?.top) delete s.player.pole;
     }
@@ -3612,6 +3617,7 @@ export class Match {
       this.balloons?.step(this.tick, this.seats, this.weather, (type, fields) => this.emit(type, fields), this.now() / 1000);
       this.stepRockets(front);
       this.stepItems();
+      if (this.ribbons) holdRibbons(this.seats, this.ribbons, DT);
       this.snowFight?.step(this);
       if (this.waves) this.aimHeads();
       this.stepPracticeDrone();

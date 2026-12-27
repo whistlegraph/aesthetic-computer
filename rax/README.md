@@ -91,7 +91,7 @@ horizon under the real sun, with the maypole in the middle and Raxcat round
 it. There are no stones, so the games are reached by their commands
 (`/foundry`, `/silt`). People who leave a game land by the maypole. It stays
 until another mode is chosen, and any other mode brings the bowl back.
-A long fall on to the ice hurts, on the feet too: from about 16 metres, and
+A long fall on to the ice hurts, on the feet too: from about 22 metres, and
 from about 30 the body bursts (`rax/landing.mjs` `ICE_FALL`).
 [rax ice](https://aesthetic.computer/rax~ice) enters the same room.
 Check it with `node --test rax/test/ice.test.mjs` and
@@ -105,17 +105,17 @@ what is in the middle of your look. A body is one point,
 a head is two, and the first to ten takes the round. It snows whatever the
 real weather is. The fires on the sea and the second bowl are away.
 
-The mast is a maypole. Its ribbons hang free from the crown. Jump under them
-to take the nearest, then run and swing. Going round winds the ribbon on to the pole. It stays wound until
-someone swings back the other way. Jump lets go, and the ribbon streams
-out until it hangs again.
+The mast is a maypole, 18 m high. Eight ribbons hang free from the crown. Jump
+beside one to take it, then run and swing. The ribbons are ropes that cannot
+pass through each other. Going round winds one on to the pole and across the
+others, and it stays so until someone swings back the other way. Jump lets go.
 Climb the mast to the top for a handstand. Jump flips off it, forward, or
 backward with back held.
 A holiday lasts 48 hours unless you give the hours. It then returns the bowl
 to the mode before it, also after a server restart.
 [rax holiday](https://aesthetic.computer/rax~holiday) enters the same room.
 `snowball.mjs` is the game, `pitch.mjs` the throw's poses, `maypole.mjs` the
-ribbons, and `holiday.mjs` draws the snow and the lights. On WebGPU each
+swing, `ribbons.mjs` the ropes, and `holiday.mjs` draws the snow and the lights. On WebGPU each
 snowball is a small material point simulation (`snow-sim.mjs`): it packs,
 bursts and sticks to stone and to bodies. The snow that lies is a map of its
 depth (`snowbed.mjs`): feet leave prints and throw up powder, a landing or a

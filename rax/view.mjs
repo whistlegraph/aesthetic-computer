@@ -4684,7 +4684,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     bowlScheme = null,
-    focusedBowl = false, snowFight = null, snowSplats = null, // 🎄 ('holiday' is focus with snow and lights on it: holiday.mjs)
+    focusedBowl = false, snowFight = null, snowSplats = null, ribbons = null, // 🎄 ('holiday' is focus with snow and lights on it: holiday.mjs)
     sunglasses,
     rc = null,
     cat = null, // 🐈 Raxcat as the room last sent her (raxcat.mjs unpackCat)
@@ -6887,7 +6887,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if ((bowl || ice) && ship && focusedBowl) drawPole(draw,eye,course,windSeconds,!!reducedMotion?.matches,weather,players,me,seat);
         if (focusedBowl === 'holiday') holiday.frame(ff1Player ? null : projector.scene?.snow,now,glowLight);
         if (bowl && focusedBowl === 'holiday' && !blueprint) holiday.scenery(draw,{eye,now,utc:windSeconds,still:!!reducedMotion?.matches,night:glowLight,volumes});
-        if ((ice || bowl && focusedBowl === 'holiday') && !blueprint) drawMaypole(draw,{now,weather,players,me,seat,still:!!reducedMotion?.matches,wound:snowFight?.wound,due:brisk.due(1)});
+        if ((ice || bowl && focusedBowl === 'holiday') && !blueprint) drawMaypole(draw,{now:performance.now(),weather,players,me,seat,still:!!reducedMotion?.matches,shape:ribbons,due:brisk.due(1)});
         if (bowl && barOpen) drawHighBar(draw,players,me,seat);
         if (bowl && BARE_STAGE && !focusedBowl) drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
         if (bowl && BARE_STAGE) {
@@ -11389,7 +11389,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     rideHint = nearWheel && (input === 'pad' ? '[Y] ride board'
       : input === 'keys' ? '{B} ride board'
       : (freeCursor ? 'click ' : 'tap ') + 'board to ride');
-    rideHint=rcHint(race,me,input) || (snowFight && maypoleHint(me,input)) || rideHint;
+    rideHint=rcHint(race,me,input) || (course?.wash?.maypole && maypoleHint(me,input)) || rideHint;
     const tapSay = !held.context?.saber && !held.context?.rocketFight && !held.context?.noPaint && touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch
       ? holding?.item === 'chalk' ? 'drag on the bowl to draw' : rideHint || gestureHint : null;
     const lastButton = touch?.lastButton;

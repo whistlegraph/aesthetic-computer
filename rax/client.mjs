@@ -167,6 +167,7 @@ import { tapeDots, tapePlan, wristPiece, wristPointer, wristApps, wristRadioRows
 import { weatherAt, holidayWeather, iceWeather } from './weather.mjs';
 import { GEYSER } from './geyser.mjs';
 import { SNOW, HAND, onSnow } from './snowball.mjs';
+import { RibbonShape } from './ribbons.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { contactLevelAt, feetWet } from './water-motion.mjs';
 import { surfAt, waterSurface, bowlBuildHeight, voyage, tide, matCountdown } from './bowl-ship.mjs';
@@ -1600,6 +1601,7 @@ function chooseThird(value) {
   if (hasPovkite()) preferKite = value;
   third = value;
 }
+const ribbons = new RibbonShape(); // 🪢 the maypole's, as the room has them
 let bowlPaint = null, platformPaint = null, bowlTransfer = null;
 let paintClear = null;
 function showPaintClear(at,socket) {
@@ -5365,6 +5367,7 @@ function connect(adopt = null, replacing = null) {
         }
       }
     }
+    if (data.type === 'ribbons') ribbons.take(data, performance.now()); // 🪢
     if (data.type === 'chalk-ops' && Array.isArray(data.ops)) {
       for (const [s, k, x, y, z, color, platform] of data.ops) {
         const strokes = (chalkStrokes[s] ||= []);
@@ -12147,7 +12150,7 @@ function step(now, xr) {
     items: (then || snapshot)?.items,
     bowlScheme: (then || liveBowl())?.bowlScheme,
     focusedBowl: bowlFocused((then || liveBowl())?.bowlMode),
-    snowFight: (then || snapshot)?.snow, snowSplats: then ? null : snowSplats,
+    ribbons, snowFight: (then || snapshot)?.snow, snowSplats: then ? null : snowSplats,
     sunglasses: (isBowl(room) || room === GIB_ROOM) && seat >= 0 ? lensFor(snapshot?.players?.[seat]?.sunglasses) || null : undefined,
     rc:raceView(then || snapshot,ocean),
     cat: catVoice(catOf(then || snapshot)),

@@ -143,7 +143,7 @@ export function driveCar(car,cmd,course) {
   const rolling=contact && !jump && !wet;
   const step=rolling ? roll(car,bed) : 1;
   car.x+=car.vx*dt*step; car.z+=car.vz*dt*step;
-  if (course.wash.pool) poleStop({x,z},car,R,car.y);
+  if (course.wash.pool || course.wash.maypole) poleStop({x,z},car,R,car.y,course.wash.maypole);
   barrier(car);
   const base=rcSurface(course,car.x,car.z);
   if (rolling && r<lip && Math.hypot(car.x,car.z)>=lip && launch(car,lip,0,course)) return;

@@ -9,8 +9,8 @@ const clamp = (x, lo, hi) => Math.max(lo,Math.min(hi,x));
 export const RAXBOWLPOLE = Object.freeze({
   radius:.18, height:12, reach:1.05, hold:.59, high:9.38,
   climb:3.5, slide:5.5, rate:TAU, cooldown:20,
-  // 🎀 The holiday maypole (maypole.mjs) has no flag in the way: it is climbed to the plate, and stood on, on the hands.
-  peak:11.1, plate:12.03, arm:1.08, rise:38,
+  // 🎀 The maypole (maypole.mjs) is taller, and has no flag in the way: it is climbed to the plate, and stood on, on the hands.
+  tall:18, peak:17.1, plate:18.03, arm:1.08, rise:38,
 });
 const ease = t => t*t*(3-2*t);
 
@@ -64,10 +64,10 @@ export function poleStand(p) {
 
 // A swept disc against the shaft. A boosted car can pass clear through
 // in one step. Keep all the travel and speed along the tangent at contact.
-export function poleStop(before, next, radius, feet = 0) {
+export function poleStop(before, next, radius, feet = 0, maypole = false) {
   if (before.poleCooldown > 1) next.poleCooldown = before.poleCooldown-1;
   else if (before.poleCooldown) delete next.poleCooldown;
-  if (feet > RAXBOWLPOLE.height || next.y < 0) return next;
+  if (feet > (maypole ? RAXBOWLPOLE.tall : RAXBOWLPOLE.height) || next.y < 0) return next;
   const r = RAXBOWLPOLE.radius+radius;
   const x = before.x, z = before.z;
   if ((x>r && next.x>r) || (x< -r && next.x< -r) ||
@@ -211,7 +211,7 @@ export function poleCamera(p,maypole=false) {
   // The sail can pass between a high camera and the rider. Keep the lens
   // below the foot of the sail even when the rider is looking straight down.
   return {
-    eye:{x:-3.35*x,y:Math.min(maypole ? 20 : RAXBOWLPOLE.high,p.y+.98+lift),z:-3.35*z},
+    eye:{x:-3.35*x,y:Math.min(maypole ? 26 : RAXBOWLPOLE.high,p.y+.98+lift),z:-3.35*z},
     aim:{x:.26*p.x,y:p.y-.5,z:.26*p.z},
   };
 }
@@ -221,13 +221,13 @@ export function poleCamera(p,maypole=false) {
 const chrome = [0x405578,0x253753,0x6689b5,0xabc8e5,0xeffaff,0x6e8db2,
   0x39506e,0x627da3,0xd9effa,0x649abb,0xb5e4ed,0xedf9ff];
 const mint = 0x67ffe4, cherry = 0xff376d;
-function shaft({quad,tri},metal) {
-  const {radius:r, height:h} = RAXBOWLPOLE;
+function shaft({quad,tri},metal,h=RAXBOWLPOLE.height) {
+  const {radius:r} = RAXBOWLPOLE, up = h-RAXBOWLPOLE.height; // (a taller one is longer in the middle)
   const rings = [
     [0,.23], [.09,.23,0x18324c], [.14,r], [.2,r,mint],
     [3.92,r], [4,r,cherry], [4.05,r,0x152143], [4.13,r,mint],
-    [9.44,r], [9.53,r,mint], [9.6,r,0x152143], [9.69,r,cherry],
-    [9.8,.14], [11.65,.14], [11.7,r], [11.85,r,cherry], [11.94,.12], [h,.075,mint],
+    ...[[9.44,r], [9.53,r,mint], [9.6,r,0x152143], [9.69,r,cherry],
+    [9.8,.14], [11.65,.14], [11.7,r], [11.85,r,cherry], [11.94,.12], [12,.075,mint]].map(([y,...b]) => [y+up,...b]),
   ];
   const bands = 24;
   const point = (i,[y,r]) => [Math.sin(i*TAU/bands)*r,y,Math.cos(i*TAU/bands)*r];
@@ -314,13 +314,14 @@ function ring({quad},count) {
 
 export function createBowlPole(model,metal) {
   const mast = model(mesh=>shaft(mesh,metal));
+  let tall;
   const grid = new Float32Array((COLS+1)*(ROWS+1)*3);
   const vertices = new Float32Array(COLS*ROWS*36);
   const arcs=[];
   let frame, cloth, yaw;
   return (draw,eye,course,seconds,reducedMotion=false,weather,players=[],me,seat=-1) => {
-    draw(mast,0,0,0,Math.atan2(eye.x,eye.z));
     const flag = !course.wash?.maypole;
+    draw(flag ? mast : tall ??= model(mesh=>shaft(mesh,metal,RAXBOWLPOLE.tall)),0,0,0,Math.atan2(eye.x,eye.z));
     const tick = reducedMotion ? null : Math.floor(seconds*30);
     if (flag && (tick!==frame || !cloth)) {
       frame=tick;

@@ -7,7 +7,8 @@ import { command, bowlMovement } from '../net.mjs';
 import { voyage, bowlSurface, SEA_PERIOD } from '../bowl-ship.mjs';
 import { holidayWeather, CLEAR } from '../weather.mjs';
 import { slabOf, STAGE, STAGE_HALF, HZ, HOLIDAY_BOWL, FOCUSED_BOWL, bowlFocused, placeFor, HOME_ROOM } from '../world.mjs';
-import { MAYPOLE, woundDown } from '../maypole.mjs';
+import { MAYPOLE } from '../maypole.mjs';
+import { RIBBONS } from '../ribbons.mjs';
 import { RAXBOWLPOLE } from '../raxbowlpole.mjs';
 import { windowAllowed } from '../bowl-windows.mjs';
 
@@ -22,6 +23,7 @@ function bowl() {
   m.setFocusedBowl('holiday');
   return m;
 }
+const RING = 2.1; // (m out from the pole, where the ribbons hang to the hand)
 function seated(m, x, z, yaw) {
   const seat = m.join(), p = m.seats[seat].player;
   delete p.skyEntry;
@@ -159,7 +161,8 @@ test('a guest on a trial seat throws without being asked for a handle', () => {
 });
 
 test('a ribbon is caught with a jump, lifts a runner, stays its length and lets go with the speed', () => {
-  const m = bowl(), a = seated(m, 0, 2.6, 90);
+  const m = bowl(), a = seated(m, 0, RING, 90);
+  m.step();
   run(m, a, 1, { buttons: 1, jumpPressed: true });
   assert.equal(m.seats[a].player.ribbon.i, 0);
   let high = 0, fast = 0, round = 0, last = 0;
@@ -167,9 +170,9 @@ test('a ribbon is caught with a jump, lifts a runner, stays its length and lets 
     high = Math.max(high, p.y); fast = Math.max(fast, Math.hypot(p.vx, p.vz));
     const now = Math.atan2(p.x, p.z), turn = now - last; last = now;
     round += Math.atan2(Math.sin(turn), Math.cos(turn));
-    const down = woundDown(p.ribbon.wound);
-    assert.ok(Math.hypot(p.x, p.y + MAYPOLE.hand - MAYPOLE.crown + down, p.z) <= MAYPOLE.length - down + .1);
-    assert.ok(p.ribbon && p.y >= 1.69);
+    const r = p.ribbon;
+    assert.ok(r && p.y >= 1.69);
+    assert.ok(Math.hypot(p.x - r.x, p.y + MAYPOLE.hand - r.y, p.z - r.z) <= r.free + .4, JSON.stringify(r));
   });
   assert.ok(high > 3, `off the ground: ${high}`);
   assert.ok(fast > 9 && fast <= MAYPOLE.top + .2, `fast: ${fast}`);
@@ -187,11 +190,13 @@ test('a ribbon is caught with a jump, lifts a runner, stays its length and lets 
 
 test('a ribbon hangs free, so one is caught anywhere under them and none out on the court', () => {
   for (let k = 0; k < 16; k++) {
-    const a = k * Math.PI / 8 + .01, m = bowl(), s = seated(m, Math.sin(a) * 2.6, Math.cos(a) * 2.6, 90);
+    const a = k * Math.PI / 8 + .01, m = bowl(), s = seated(m, Math.sin(a) * RING, Math.cos(a) * RING, 90);
+    m.step();
     run(m, s, 1, { buttons: 1, jumpPressed: true });
     assert.equal(m.seats[s].player.ribbon?.i, Math.round(a / (Math.PI / 4)) % 8);
   }
   const m = bowl(), s = seated(m, 0, 4.2, 90);
+  m.step();
   run(m, s, 1, { buttons: 1, jumpPressed: true });
   assert.equal(m.seats[s].player.ribbon, undefined);
 });
@@ -201,10 +206,10 @@ test('the maypole is climbed to a handstand, flipped off both ways, and lands on
     const m = bowl(), a = seated(m, 0, .8, 180), health = m.seats[a].player.health;
     run(m, a, 1, { buttons: 1, jumpPressed: true });
     assert.ok(m.seats[a].player.pole);
-    run(m, a, 300, { fwd: 1 });
+    run(m, a, 400, { fwd: 1 });
     const top = m.seats[a].player;
     assert.equal(top.pole.top, RAXBOWLPOLE.rise);
-    assert.ok(top.y > 13.8 && Math.hypot(top.x, top.z) < .01, JSON.stringify([top.x, top.y, top.z]));
+    assert.ok(top.y > 19.8 && Math.hypot(top.x, top.z) < .01, JSON.stringify([top.x, top.y, top.z]));
     run(m, a, 1, { fwd, buttons: 1, jumpPressed: true });
     assert.equal(m.seats[a].player.footTrick, fwd ? 'backflip' : 'frontflip');
     run(m, a, 200, {});
@@ -214,13 +219,14 @@ test('the maypole is climbed to a handstand, flipped off both ways, and lands on
   // Back comes down off the hands and onto the shaft again.
   const m = bowl(), a = seated(m, 0, .8, 180);
   run(m, a, 1, { buttons: 1, jumpPressed: true });
-  run(m, a, 300, { fwd: 1 });
+  run(m, a, 400, { fwd: 1 });
   run(m, a, RAXBOWLPOLE.rise + 2, { fwd: -1 });
   assert.ok(m.seats[a].player.pole && !m.seats[a].player.pole.top);
 });
 
 test('the ribbons are the holiday bowl\'s alone, and ending it lets everyone go', () => {
-  const m = bowl(), a = seated(m, 0, 2.6, 90);
+  const m = bowl(), a = seated(m, 0, RING, 90);
+  m.step();
   run(m, a, 1, { buttons: 1, jumpPressed: true });
   m.setFocusedBowl(false);
   assert.equal(m.seats[a].player.ribbon, undefined);
@@ -228,20 +234,29 @@ test('the ribbons are the holiday bowl\'s alone, and ending it lets everyone go'
 });
 
 test('a ribbon winds on to the pole, stays wound for the next hand, and is undone the other way', () => {
-  const m = bowl(), a = seated(m, 0, 2.6, 90);
+  const m = bowl(), a = seated(m, 0, RING, 90);
+  m.step();
   run(m, a, 1, { buttons: 1, jumpPressed: true });
   run(m, a, 900, { fwd: 1 });
-  const wound = m.snowFight.wound[0];
-  assert.ok(Math.abs(wound) > 2 * Math.PI && Math.abs(wound) <= MAYPOLE.tight, `wound: ${wound}`);
+  const { i, wound } = m.seats[a].player.ribbon;
+  assert.ok(Math.abs(wound) > 2 * Math.PI, `wound: ${wound}`);
   run(m, a, 1, { buttons: 1, jumpPressed: true });
-  run(m, a, 120, {});
-  assert.ok(Math.abs(m.snapshot().snow.wound[0] - wound) < .2, 'it stays as it was left');
-  const b = seated(m, 0, 2.6, wound > 0 ? 270 : 90);
-  run(m, b, 1, { buttons: 1, jumpPressed: true });
-  assert.ok(Math.abs(m.seats[b].player.ribbon.wound - wound) < .3, 'and the next hand has it so');
+  run(m, a, 1000, {});
+  assert.ok(m.ribbons.asleep);
+  Object.assign(m.seats[a].player, { x: 9, z: 9 });
+  const o = (i * (RIBBONS.links + 1) + RIBBONS.links) * 3, [x, , z] = m.ribbons.at.subarray(o, o + 3);
+  const left = m.ribbons.bears(i, RIBBONS.links).wound;
+  assert.ok(Math.abs(left) > Math.abs(wound) * .6, `it stays as it was left: ${left}`);
+  // (Out of the pole's own reach, which comes first.)
+  const out = Math.max(1.3, Math.hypot(x, z)) / Math.hypot(x, z), b = seated(m, x * out, z * out, 0), way = Math.atan2(-z * Math.sign(left), x * Math.sign(left)) * 180 / Math.PI;
+  m.step();
+  // (The others hang there too: this one.)
+  m.seats[b].player.ribbonNear = { i, node: RIBBONS.links, ...m.ribbons.bears(i, RIBBONS.links) };
+  run(m, b, 1, { buttons: 1, jumpPressed: true, yaw: way });
+  assert.equal(m.seats[b].player.ribbon?.i, i);
   let least = Infinity;
-  run(m, b, 900, { fwd: 1 }, p => { if (p.ribbon) least = Math.min(least, Math.abs(p.ribbon.wound)); });
-  assert.ok(least < .6, `undone: ${least}`);
+  run(m, b, 900, { fwd: 1, yaw: way }, p => { if (p.ribbon) least = Math.min(least, Math.abs(p.ribbon.wound)); });
+  assert.ok(least < 2.5, `undone: ${least}`);
 });
 
 test('a throw leaves from over the shoulder when the arm gets there, and goes through the middle of the look', () => {

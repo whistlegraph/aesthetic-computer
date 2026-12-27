@@ -11,7 +11,6 @@
 import { HZ, actionRay, clearHand, direction } from './world.mjs';
 import { RELEASE, PITCH } from './pitch.mjs';
 import { WALK } from './bowl-walk.mjs';
-import { MAYPOLE } from './maypole.mjs';
 
 export const SNOW_SCHEME = 'snowball';
 
@@ -56,7 +55,6 @@ export const packOf = (hand, tick) => hand?.[0] === HAND.pack ? Math.min(1, Math
 
 export class SnowFight {
   balls = [];
-  wound = Array(MAYPOLE.count).fill(0); // how far each ribbon is wound round the pole, in radians (maypole.mjs)
   winner = null; // { seat, until }: the round's cheer. Balls still fly and score nothing.
 
   // One command's trigger. A press on the snow makes a ball, which takes its
@@ -88,13 +86,6 @@ export class SnowFight {
   }
 
   step(match) {
-    // A ribbon stays wound as it was left, for whoever takes it next.
-    for (const s of match.seats) {
-      const ribbon = s?.player.ribbon;
-      if (!ribbon) continue;
-      if (ribbon.new) { delete ribbon.new; ribbon.wound = this.wound[ribbon.i]; }
-      else this.wound[ribbon.i] = ribbon.wound;
-    }
     if (this.winner && match.tick >= this.winner.until) {
       this.winner = null;
       for (const s of match.seats) if (s) s.snow = 0;
@@ -156,7 +147,6 @@ export class SnowFight {
   snapshot(seats) {
     return { balls: this.balls.map(packBall), scores: seats.map(s => s?.snow || 0),
       hands: seats.map(s => s?.snowball ? [s.snowball.phase, s.snowball.at, ...(s.snowball.phase === HAND.whip ? [s.snowball.pull] : [])] : 0),
-      wound: this.wound,
       ...(this.winner && { winner: this.winner.seat }) };
   }
 }

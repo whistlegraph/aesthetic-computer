@@ -26,7 +26,7 @@ function drop(x, height, { vy = 0, mode = ICE_BOWL, posture, sky } = {}) {
 for (const [where, x] of [['on the block', 30], ['past its edge', ICE.half + 20]]) test('a fall on the feet ' + where, () => {
   for (const height of [1, 5, 10]) assert.equal(drop(x, height), 0, String(height));
   assert.equal(drop(x, RAXBOWLPOLE.plate, { vy: CFG.jumpVelocity + 1.5 }), 0, 'a flip off the top of the maypole');
-  const some = drop(x, 20), more = drop(x, 25);
+  const some = drop(x, 24), more = drop(x, 27);
   assert.ok(some > 0 && more > some && more < 100, some + ' ' + more);
   for (const height of [31, 100, 300]) assert.equal(drop(x, height), 100, String(height));
   assert.ok(drop(x, 5, { posture: inverted }) > 60, 'on the head it is sooner');
@@ -58,6 +58,6 @@ test('from far up the body bursts, counts once and stands again', () => {
 test('a slower end leaves the body whole, and a middling fall only hurts', () => {
   const slow = room().land({ mph: ICE_FALL.gib - 10, up: -1, ice: true });
   assert.ok(!slow.alive && !slow.gibbed && slow.landingDeath);
-  const hurt = room().land({ mph: 75, up: 1, ice: true });
-  assert.ok(hurt.alive && hurt.health === 60);
+  const hurt = room().land({ mph: (ICE_FALL.free + ICE_FALL.gib) / 2, up: 1, ice: true });
+  assert.ok(hurt.alive && hurt.health === 50);
 });

@@ -62,6 +62,7 @@ import { renderDecree } from './io-decree.mjs';
 import { guideHead } from './meta/guide.mjs';
 import { steamAvailability, steamStore } from './steam-store.mjs';
 import { WEATHER_URL, CLEAR, weatherAt, holidayWeather, iceWeather, read as readWeather } from './weather.mjs';
+import { RIBBONS } from './ribbons.mjs';
 import { hungFor } from './orbits.mjs';
 import { atriumRoof, aloft, storeyWindows, towerSides, SLAB, clearOfCar, altitude, floorsNear, rideSeconds, rideEase, shutTicks, ROOF, roofOf, roofNumber, roofWalls, storeyAt, storeyOf, PARAPET } from './elevator.mjs';
 import { TowerStore, GROUND, floorRoom, isFloorRoom, carTo, carWalls, lobbyWalls, inCar, CAR_ARRIVAL, CAR, CAR_Z, LOBBY_FRONT, DOOR } from './tower.mjs';
@@ -3478,6 +3479,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
     sendPark(ws, key);
     sendTower(ws, key, member);
     sendSnapshot(ws, room);
+    if (room.match.ribbons) send(ws, room.match.ribbons.pack(true)); // 🪢 as they lie
     send(ws, builders.state(key, member, ws));
     room.broadcast();
     if (nativeAccount) void identifyAccount(authorization.slice(7)).finally(gate);
@@ -5405,6 +5407,9 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
           if (snapshotHeld(ws.bufferedAmount, snap.length)) { ws.snapshotsHeld = (ws.snapshotsHeld || 0) + 1; continue; }
           sendText(ws, snap, full.type);
         }
+        // 🪢 The maypole's ribbons, those that have moved, twenty times a second.
+        const ribbons = room.match.tick % RIBBONS.every ? null : room.match.ribbons?.pack();
+        if (ribbons) { const word = JSON.stringify(ribbons); for (const ws of room.clients.keys()) sendText(ws, word); }
         if (room.match.bowlPaint && room.match.tick % 3 === 0)
           for (const [ws,seat] of room.clients) sendRoomPaint(ws, room.match, seat);
         sendMs += performance.now() - sendAt;

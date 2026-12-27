@@ -4,7 +4,7 @@
 // "if we fall onto the ice from really far up can we gib / take damage?").
 // `ICE_FALL.free` is just over the speed of a flip off the top of the maypole.
 // By `ICE_FALL.gib`, about 30 metres, it is the end, and the body bursts.
-export const ICE_FALL = Object.freeze({ free: 65, gib: 90 });
+export const ICE_FALL = Object.freeze({ free: 78, gib: 90 });
 export function landingDamage({ mph, up, ice }) {
   if (!Number.isFinite(mph) || !Number.isFinite(up)) return 0;
   const fall = ice ? Math.min(100, Math.max(0, Math.round((mph - ICE_FALL.free) / (ICE_FALL.gib - ICE_FALL.free) * 100))) : 0;

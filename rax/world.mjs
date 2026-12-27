@@ -1023,7 +1023,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
         player = {...player};
         if (!--player.ribbonCooldown) delete player.ribbonCooldown;
       }
-      const swinging = stepRibbon(player,cmd,CFG,half);
+      const swinging = stepRibbon(player,cmd,CFG,sea.wash.pool ? (x,z) => bowlHeight(x,z,half) : undefined);
       if (swinging) return swinging;
     }
   }
@@ -1581,7 +1581,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   const pad = next.onGround && ledges.find(b=>b.obby && under(b,next) && Math.abs(next.y-eyeHeightOf(next)-padTop(b,next))<.02);
   if (pad) next.obbyRide=padRide(pad,next);
   else if (next.obbyRide) delete next.obbyRide;
-  if (sea?.wash.pool || sea?.wash.maypole) poleStop(player,next,CFG.playerRadius,next.y-eyeHeightOf(next));
+  if (sea?.wash.pool || sea?.wash.maypole) poleStop(player,next,CFG.playerRadius,next.y-eyeHeightOf(next),sea.wash.maypole);
   return next;
 }
 

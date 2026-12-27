@@ -38,7 +38,7 @@ function strings() {
   // Along the lip, laid on the coping, where the bowl's edge is seen from the court.
   for (let k = 0; k < 48; k++) hang(at(k * TURN / 48, BOWL_LIP + .16, WALK.y + .13), at((k + 1) * TURN / 48, BOWL_LIP + .16, WALK.y + .13), .03, 4);
   // From the masthead out to the rail.
-  for (let k = 0; k < 8; k++) hang(at(k * TURN / 8, RAXBOWLPOLE.radius, RAXBOWLPOLE.height - .5), at(k * TURN / 8, rail, top), 1.1, 16);
+  for (let k = 0; k < 8; k++) hang(at(k * TURN / 8, RAXBOWLPOLE.radius, RAXBOWLPOLE.tall - .5), at(k * TURN / 8, rail, top), 1.1, 16);
   return { cords, bulbs };
 }
 // A bulb is a small lozenge, eight faces near and four far.

@@ -27,7 +27,7 @@ export const gameplay = new Set(`
   obby-stones office-furniture office-props orbits outline pad-art pad-colour
   paint panel park pitch planet platform-material pool-life pool-shader
   pool-view pop povkite project radial radio-field radio-visualizer rag-view
-  rail-arcade rail-bank rax-mark raxball-board raxball-display raxball-effects
+  rail-arcade rail-bank ribbons rax-mark raxball-board raxball-display raxball-effects
   raxball-playback raxball-preview raxbowlpole raxcat raxcat-body raxette
   raxette-playback raxette-preview rc-cars rc-view reticle ride-geometry rig
   rocket-calls rocket-fire rocket-show rocket-wave rope rounds rox-model
