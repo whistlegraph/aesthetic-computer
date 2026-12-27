@@ -1620,6 +1620,12 @@ node rax/test/sheet-transition-browser.mjs /tmp/rax-entry.html --worktree
 
 ## Aesel asks
 
+On an enabled fleet, type `aesel ac <request>` or `aesel rax <request>` in chat
+or the build prompt. Each private proposal has a prox and ticket ID in the
+top-right HUD. Type `aesel status ID` to check it or `aesel follow ID <request>`
+to continue. Download a ready patch at the AC prompt with `aesel patch ID`.
+See [Aesel workers](../aesel/FLEET.md) for enrollment and limits.
+
 As the signed-in keeper, say or type `aesel set radio radius to 6 m`.
 The worker tests and deploys supported changes automatically. The game can
 be closed. Check the HUD, the pool radio’s **Aesel** tab or `aesel status`.

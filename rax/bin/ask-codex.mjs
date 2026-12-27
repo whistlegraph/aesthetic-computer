@@ -92,13 +92,13 @@ export async function codexTurn({model,instructions,content,signal,schema,tools 
     } catch (error) {
       // A typo in a bounded source lookup shouldn't discard an entire turn.
       // The failed call still consumes its allowance. Never echo arguments.
-      if (error?.code === 'RAX_BAD_QUERY' && ['rax_read','rax_search'].includes(p.tool)) {
+      if (error?.code === 'RAX_BAD_QUERY' && /^(?:rax|ac)_(?:read|search)$/.test(p.tool)) {
         const text = 'Invalid source query. Use a listed file and 1-based inclusive lines, or search for 1 to 120 literal characters.';
         return engine.respond(id,{success:false,contentItems:[{type:'inputText',text}]});
       }
       // Let a final batch of parallel calls drain without losing a finished
       // patch. No extra source is read. Repeated attempts still stop the turn.
-      if (error?.code === 'RAX_SOURCE_LIMIT' && ['rax_read','rax_search'].includes(p.tool)) {
+      if (error?.code === 'RAX_SOURCE_LIMIT' && /^(?:rax|ac)_(?:read|search)$/.test(p.tool)) {
         detail = 'source limit';
         if (++refused <= 8) {
           const text = 'Source limit reached. Do not call tools again. Submit your final answer now or decline if uncertain.';

@@ -78,7 +78,8 @@ test('an agent connects to its own signed-in tab without a prompt', async () => 
     loop.ws.send(JSON.stringify({ type: 'lane:missions', token: 'amy-token' }));
     await wait(() => loop.said('lane:listening'));
     bo.ws.send(JSON.stringify({ type: 'say', handle: 'amy', text: 'aesel spoof' }));
-    await wait(() => amy.said('said')?.text === 'aesel spoof', 'ordinary chat');
+    await wait(() => bo.said('said')?.name === 'Aesel', 'private refusal');
+    assert.equal(amy.messages.some(m => m.text === 'aesel spoof'),false);
     assert.equal(loop.said('lane:mission'), undefined);
     amy.ws.send(JSON.stringify({ type: 'say', text: 'aesel check the frame rate' }));
     const ask = await wait(() => loop.said('lane:mission'), 'addressed chat');
@@ -95,7 +96,7 @@ test('an agent connects to its own signed-in tab without a prompt', async () => 
     loop.ws.send(JSON.stringify({ type: 'lane:ack', id: ask.id, ok: true }));
     await wait(() => amy.said('said')?.name === 'Aesel', 'private receipt');
     assert.equal(amy.said('said').text, 'Ask ' + ask.id.slice(0, 6) + ' queued');
-    assert.equal(bo.said('said').text, 'aesel spoof');
+    assert.equal(bo.said('said').text, 'Aesel workers unavailable');
     const status = amy.said('aesel-board');
     assert.deepEqual(status.board.asks, [{ id: ask.id.slice(0, 6), status: 'working', tokens: 49, helpers: 1,
       summary: 'check the frame rate' }]);

@@ -2255,15 +2255,14 @@ class TextInput {
   // Run a command.
   async #execute(store) {
     // Make a history stack if one doesn't exist already.
-    if (!this.noHistory) {
+    if (!this.noHistory && this.keepHistory?.(this.text) !== false) {
       store[this.key] = store[this.key] || [];
       // Push input to a history stack, avoiding repeats and prompt-prefixed navigation.
       if (store[this.key][0] !== this.text && !this.text.startsWith("prompt~")) {
         store[this.key].unshift(this.text);
       }
+      store.persist(this.key); // Persist across tabs.
     }
-    // console.log("📚 Stored prompt history:", store[key]);
-    if (!this.noHistory) store.persist(this.key); // Persist across tabs.
     // 🍎 Process commands for a given context, passing the text input.
     await this.#processCommand?.(this.text);
     this.commandSentOnce = true;

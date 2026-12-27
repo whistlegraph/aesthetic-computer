@@ -59,6 +59,24 @@ function askSummary(task) {
 // the full ask ID without saving either identifier or the original chat.
 const summaryKey = (sub, id) => createHash('sha256').update(sub).update(':').update(id).digest('hex');
 const titleLimit = 64;
+const doing = new Set(['working','reviewing','testing','deploying','retrying']);
+// Fleet rows carry neither the request nor the worker's output. The legacy
+// board stays private to the keeper, even when the two share this strip.
+export function combinedBoard(member, keeperBoard) {
+  const saved = member.fleetBoard;
+  if (!member.signedIn || !member.accountId || saved?.sub !== member.accountId || !saved.board?.asks.length)
+    return keeperBoard;
+  const remote = saved.board;
+  const local = keeperBoard?.asks || [];
+  const rows = remote.asks.map(({id,project,prox,status,reason,checks}) => ({
+    id:id.slice(0,6),project,prox,status,...(reason && {reason}),...(checks && {checks}),
+  }));
+  const rank = a => doing.has(a.status) ? 0 : a.status === 'claimed' || a.status === 'queued' ? 1 : 2;
+  return {agent:'aesel',machine:keeperBoard?.machine || 'fleet',
+    waiting:(keeperBoard?.waiting || 0)+remote.waiting,
+    active:local.filter(a=>doing.has(a.status)).length+remote.active,
+    asks:[...local,...rows].sort((a,b)=>rank(a)-rank(b)).slice(0,5)};
+}
 const phases = new Set(['queued', 'working', 'approval', 'retrying', 'paused', 'done', 'failed', 'stopped']);
 const label = s => typeof s === 'string' && /^[a-z\d_-]{1,24}$/i.test(s);
 const count = n => Number.isSafeInteger(n) && n >= 0;
@@ -251,9 +269,35 @@ export class AgentLane {
 
   syncBoard(member) {
     const lane = this.missions;
-    if (!member.signedIn || !member.accountId || !this.keeps(member.handle)) return;
-    const board = lane ? member.accountId === lane.sub && lane.board : offlineBoard(this.queue,member.accountId,askSummary);
+    if (!member.signedIn || !member.accountId) return;
+    const keeper = this.keeps(member.handle) && (lane ? member.accountId === lane.sub && lane.board : offlineBoard(this.queue,member.accountId,askSummary));
+    const board = combinedBoard(member,keeper);
     if (board) this.sendTab(member.ws, { type: 'aesel-board', board });
+  }
+
+  refreshQueue(sub) {
+    if (this.missions?.runner) return this.missions.runner.show();
+    if (this.missions) return; // A terminal sends its own board.
+    for (const member of this.tabsOf(sub)) {
+      if (!member.signedIn || !this.keeps(member.handle)) continue;
+      const board = combinedBoard(member,offlineBoard(this.queue,sub,askSummary));
+      this.sendTab(member.ws, { type:'aesel-board', board });
+    }
+  }
+
+  keeperStatus(member,line) {
+    if (!this.queue || !member.signedIn || !member.accountId || !this.keeps(member.handle)) return false;
+    const id = /^status\s+([a-f0-9]{6}|[a-f0-9]{16})$/i.exec(line)?.[1].toLowerCase();
+    if (!id) return false;
+    const rows = this.queue.list('all').filter(a=>a.id.startsWith(id));
+    if (!rows.length) return false;
+    const [ask] = rows;
+    const status = ask.status==='done' && ask.run?.phase!=='live' ? 'done' :
+      ask.run?.phase || (ask.status==='open' ? 'queued' : ask.status);
+    const text = rows.length!==1 ? 'Use the full ask ID' :
+      [ask.id.slice(0,6),status,ask.run?.detail || ask.run?.reason].filter(Boolean).join(' ');
+    this.sendTab(member.ws,{type:'said',seat:-1,name:'Aesel',text});
+    return true;
   }
 
   // Use the socket's verified account, never a name or ID supplied in chat.
@@ -451,7 +495,7 @@ export class AgentLane {
         for (const member of this.tabsOf(lane.sub)) {
           const board = lane.runner && member.signedIn && this.keeps(member.handle)
             ? offlineBoard(this.queue,lane.sub,askSummary) : null;
-          this.sendTab(member.ws, { type: 'aesel-board', board });
+          this.sendTab(member.ws, { type: 'aesel-board', board:combinedBoard(member,board) });
         }
       }
       this.missions = null;

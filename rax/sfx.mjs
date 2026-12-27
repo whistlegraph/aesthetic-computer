@@ -43,7 +43,7 @@ let Smash = null;
 import { speakFromWrist, scratchGreeting, singWristLines, singNotch, NOTCHES, SONGS } from './drone-sfx.mjs';
 import { PHONES } from './phones.mjs';
 import { catCall } from './cat-voice.mjs';
-import { heard, sightBus, sightMix, sightOpen } from './sound-sight.mjs'; // 👂 (what sounds says where it is, while a drone's lens is held)
+import { heard, sightBus, sightDrop, sightMix, sightOpen } from './sound-sight.mjs'; // 👂 (what sounds says where it is, while a drone's lens is held)
 import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
 
 // MenuBandAmbientAir puts Deep at 0.15 and Warm at 0.45 on its logarithmic cutoff dial.
@@ -631,8 +631,9 @@ export class Sfx {
   // Callers of this path start finite sounds and never disconnect the bus.
   effectOutput(at, end, refDistance = 2, output = this.output, rolloff = 1.4, cheap = false) {
     if (!at) return output;
-    if (sightOpen() && validPoint(at)) heard(null, 'sound', at, .6);
-    return this.spatial.effect(at, output, end, refDistance, rolloff, cheap);
+    const pan = this.spatial.effect(at, output, end, refDistance, rolloff, cheap);
+    if (pan && sightOpen()) heard(null, 'sound', at, .6, { node: pan !== output ? pan : null, end });
+    return pan;
   }
   get ready() {
     return this.audio?.state === 'running' && this.audible();
@@ -1457,6 +1458,7 @@ export class Sfx {
     const radio = this.radios?.get(speaker);
     if (!radio) return;
     this.radios.delete(speaker);
+    sightDrop('radio:' + speaker);
     radio.abort.abort();
     for (const source of radio.sources) { source.stop(); source.disconnect(); }
     radio.meter?.disconnect();
@@ -1627,16 +1629,18 @@ export class Sfx {
     const a = this.audio;
     if (!at) return output;
     if (!validPoint(at)) return (this.silent ||= a.createGain());
-    if (sightOpen()) heard(null, 'sound', at, .6);
-    if (!a.createPanner) return output;
-    const distance = this.spatial.distance(at);
-    if (distance < .05) return output;
+    const distance = a.createPanner ? this.spatial.distance(at) : 0;
+    if (distance < .05) {
+      if (sightOpen()) heard(null, 'sound', at, .6);
+      return output;
+    }
     const p = a.createPanner();
     this.health.count('panners');
     Object.assign(p, { distanceModel:'inverse', refDistance, maxDistance:60, rolloffFactor:1.4 });
     position(p, at);
     if (panningModel === 'HRTF') this.spatial.focus(p, distance);
     p.connect(output);
+    if (sightOpen()) heard(null, 'sound', at, .6, { node: p });
     return p;
   }
   // An owned output can be the shared mix itself at the listener's centre.
@@ -3560,7 +3564,7 @@ export class SpatialTones {
       // Square and saw are loud for their amplitude; even them out.
       // 👂 (A held tone has its gain here: the aimed-at one up, the rest down. A looking drone's rotor tone is the drone itself, marked once.)
       const sightId = s.key.replace(/^rotor:/, 'eye:'), raw = hold(s.gain(time, beat), [0, 4]);
-      if (sightOpen()) heard(sightId, s.kind==='pad' ? 'sound' : s.key.startsWith('rotor:') ? 'drone' : 'enemy', s, Math.min(1, raw / 2), { word: s.kind && s.kind !== 'head' ? String(s.kind).replace(/-/g, ' ') : '', can: true });
+      if (sightOpen()) heard(sightId, s.kind==='pad' ? 'sound' : s.key.startsWith('rotor:') ? 'drone' : 'enemy', s, Math.min(1, raw / 2), { word: s.kind && s.kind !== 'head' ? String(s.kind).replace(/-/g, ' ') : '', can: true, node: v.gain });
       const level = raw * sightMix(sightId) * (s.wave === 'sine' || s.wave === 'triangle' ? 0.25 : 0.1);
       // Short time constants so strikes and steps land crisply on the beat.
       glide(v.gain.gain, level, 0.008, 0.0005);

@@ -369,6 +369,13 @@ no sign-in on that page: the passkey is the proof. The key file is as safe as
 the disk it is on. On AC OS it rides the unencrypted stick, so revoke that
 machine if the stick is lost.
 
+## Remote engineering
+
+From the AC prompt, type `aesel <request>` for AC or `aesel rax <request>`
+for RAX. Enabled handles can follow parallel threads in the top-right HUD,
+continue one by ID and download its tested patch. See [Aesel workers](FLEET.md)
+for libaesel, Linux setup, two-slot rehearsal and DigitalOcean capacity.
+
 ## The RAX cockpit
 
 In Aesel chat, ask “connect to my AC Pane” to link the agent badge for your signed-in handle. Ask “connect to Rax” to reach your signed-in Rax tab. If the tab asks for approval, press Enter there. You can then ask “what’s our FPS?” or “which renderer?” across turns. The tab supplies the measurement. Escape in Rax releases the connection.

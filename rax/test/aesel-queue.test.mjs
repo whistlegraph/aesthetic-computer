@@ -59,7 +59,7 @@ test('an ask outlives the server, settles once, and settled asks are all kept', 
   assert.deepEqual(reopened.list('waiting').map(x => x.id), [b.id]);
 });
 
-test('an ask said while Aesel is away waits, and is handed over and settled when it listens', async () => {
+test('an ask said while Aesel is away waits, and is handed over and settled when it listens', async t => {
   const queue = new AeselQueue();
   const told = [], heard = [];
   const lane = new AgentLane({
@@ -77,6 +77,7 @@ test('an ask said while Aesel is away waits, and is handed over and settled when
   assert.deepEqual(heard, [ask.id]);
 
   const aesel = new Socket();
+  t.after(() => aesel.close());
   lane.attach(aesel);
   aesel.say({ type: 'lane:missions', token: 'k' });
   await tick();

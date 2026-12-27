@@ -152,18 +152,33 @@ export function cornerCard({ unit = 1, height, safeX, safeY, rise = 14 }) {
     name: { x: safeX, y: height - safeY - ROW * unit } };
 }
 
-// One line per request. A compact HUD shows only the current request and
-// separate queued and active counts. Waiting already includes off-board requests.
+// One line per request. A phone can show two simultaneous proxes or the
+// single release worker. Waiting already includes off-board requests.
 export const ASK_ICON_W = 10;
 export function askRows(board, available, measure) {
   if (!board?.asks?.length || available <= 0) return [];
   const { asks, waiting = 0 } = board;
-  const ink = { working: 0xffa9d8, testing: 0xffa9d8, deploying: 0xffa9d8, live: 0x69edac, done: 0x69edac, failed: 0xff6868, stopped: 0xff997a };
-  const active = asks.filter(t => ['working', 'retrying', 'testing', 'deploying'].includes(t.status)).length;
-  const count = active === 5 ? '5+' : String(active);
+  const ink = { working: 0xffa9d8, reviewing: 0xffdb82, testing: 0xffa9d8, deploying: 0xffa9d8, ready: 0x69edac, live: 0x69edac, done: 0x69edac, failed: 0xff6868, stopped: 0xff997a };
+  const active = board.active ?? asks.filter(t => ['working', 'retrying', 'reviewing', 'testing', 'deploying'].includes(t.status)).length;
+  const count = active === 5 && board.active == null ? '5+' : String(active);
   const compact = available < 200;
   const rows = [];
-  for (const ask of compact ? asks.slice(0, 1) : asks) {
+  const visible = compact ? asks.slice(0, asks.some(a=>a.prox) ? 2 : 1) : asks;
+  // Pick one set of columns for both slots, including when a six-letter
+  // prox is working beside a three-letter one on a phone.
+  const choices = new Map();
+  if (compact) for (const ask of visible) {
+    if (!ask.prox) continue;
+    const {prox,id,status} = ask;
+    const label = ask.project.toUpperCase() + ' ' + prox;
+    const short = {working:'work', reviewing:'review', testing:'test', cancelled:'stop', queued:'wait'}[status] || status;
+    choices.set(ask,[[label,id,status],[label,id,short],[label,'',status],[label,'',short],
+      [prox,id,status],[prox,id,short],[prox,'',status],[prox,'',short],[prox,'','']]);
+  }
+  const fits = row => row.filter(Boolean).reduce((w,t)=>w+measure(t)+5,-5)<=available;
+  const options = [...choices.values()];
+  const layout = options[0]?.findIndex((_,i)=>options.every(forms=>fits(forms[i])));
+  for (const ask of visible) {
     const parts = [];
     let wide = 0;
     const room = () => available - wide - (parts.length ? 5 : 0);
@@ -174,9 +189,21 @@ export function askRows(board, available, measure) {
       parts.push({ t, c, w, donkey });
     };
     const first = !rows.length;
+    const color = ink[ask.status] || 0xd6b6ff;
+    if (compact && ask.prox) {
+      const forms = choices.get(ask), choice = forms[layout] || forms.find(fits);
+      if (!choice) continue;
+      const [name,id,phase] = choice;
+      add(name,phase ? 0x67f1cd : color);
+      if (id) add(id,0xffffff);
+      if (phase) add(phase,color);
+      if (first && waiting>asks.filter(a=>a.status==='queued').length) add('+' + waiting,0xd6b6ff);
+      rows.push({wide,parts});
+      continue;
+    }
     if (first && (waiting || active || ['paused', 'approval'].includes(ask.status))) {
       const queued = ASK_MARK + ' ' + waiting;
-      const named = measure(queued + ' queued') + 5 + ASK_ICON_W + measure(count + ' active') <= available;
+      const named = measure(queued + ' queued') + 5 + ASK_ICON_W + measure(count + ' active') <= available - (ask.prox ? 100 : 0);
       if (measure(queued) + 5 + ASK_ICON_W + measure(count) > available) {
         add(waiting + '/' + count, 0xd6b6ff);
         if (parts.length) rows.push({ wide, parts });
@@ -185,7 +212,6 @@ export function askRows(board, available, measure) {
       add(named ? queued + ' queued' : queued, 0xd6b6ff);
       add(named ? count + ' active' : count, active ? 0xffa9d8 : 0xc1aecf, active ? 'busy' : 'idle');
     }
-    const color = ink[ask.status] || 0xd6b6ff;
     const working = ask.status === 'working';
     const status = working || (first && waiting && ask.status === 'queued') ? '' : ask.status;
     const showDonkey = working && !first ? 'busy' : null;
@@ -197,7 +223,12 @@ export function askRows(board, available, measure) {
       if (parts.length) rows.push({ wide, parts });
       break;
     }
-    if (showId) add(ask.id, 0xffffff);
+    if (ask.prox) {
+      const label = ask.project.toUpperCase() + ' ' + ask.prox;
+      if (measure(label) + statusWidth + 5 <= room()) add(label,0x67f1cd);
+      else if (measure(ask.prox) + statusWidth + 5 <= room()) add(ask.prox,0x67f1cd);
+    }
+    if (showId && measure(ask.id) + statusWidth + (statusWidth ? 5 : 0) <= room()) add(ask.id, 0xffffff);
     if (status || showDonkey) add(status, color, showDonkey);
 
     if (!compact) {

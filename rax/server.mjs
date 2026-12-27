@@ -111,6 +111,7 @@ import { createPublicKey, randomBytes, randomUUID, verify as verifySignature } f
 import { verifyAccount } from '../aesel/src/account-access.mjs';
 import { deviceAuthorization } from './pair-device.mjs';
 import { AgentLane } from './agent-lane.mjs';
+import { askFleet, fleetCommand } from './ask-fleet.mjs';
 import { CHAT_MAX } from './prompt.mjs';
 import { AeselQueue, STATUSES as QUEUE_STATUSES } from './aesel-queue.mjs';
 import { AskTapes, MAX_BYTES as ASK_AUDIO_MAX, audioKey, spacesStore, wavSeconds } from './ask-audio.mjs';
@@ -325,6 +326,7 @@ export function createRaxServer({
   resolveHandleColors = handleColors,
   // 🧹 Who keeps the ground nobody owns: the plaza and the blocks' commons.
   keeper = process.env.RAX_KEEPER || 'jeffrey',
+  fleet = process.env.AESEL_FLEET,
   // 📼 Given each line of the bowl's tape, a tick a line (tape.mjs): a function, or { write, …recordBowl's options }. Nothing is taped unless this is given.
   bowlTape = null,
   // 👥 Where the bowl's tape is sent for a shadow bowl to play (tape-link.mjs, shadow-box.mjs): wss://kc.rax.ac/rax/shadow/tape. Unset, the keeper may still name one (/bowl-shadow).
@@ -1410,6 +1412,16 @@ export function createRaxServer({
     guestsOf: (drone) => [...connections].filter((m) => !m.handle && !m.accountId && String(m.droneName || '').toLowerCase() === drone && m.ws?.readyState === WebSocket.OPEN).map((m) => ({ ws: m.ws })),
     keeps: (handle) => !!handle && handle.toLowerCase() === keeper,
   });
+  // Only the primary owns leases. A satellite must never start a second queue.
+  let engineering;
+  if (!satellite && fleet) {
+    try {
+      engineering = askFleet({config:fleet,stateDir,keeper,verify:verifyOnce,handleOf,connections,
+        sync:member=>agentLane.syncBoard(member)});
+    } catch {
+      console.warn('[rax] Remote asks disabled. Check AESEL_FLEET and the state directory.');
+    }
+  }
   let localBox;
   function sendPage(res, body, type, cors = false, cache = 'no-store') {
     if (body == null) return void res.writeHead(503, { 'Cache-Control': 'no-store' }).end();
@@ -1777,6 +1789,12 @@ export function createRaxServer({
       }
       return say(200, { room: key, tick: room.match.tick, hz: HZ, made, removed, cuts: room.match.cuts, adds: room.match.adds });
     }
+    if (path === '/aesel/work' || path === '/aesel/worker') {
+      if (engineering) return engineering.http(path,req,res);
+      req.resume();
+      res.writeHead(503,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'Aesel workers unavailable',disabled:true}));
+      return;
+    }
     // 🎫 The keeper's Aesel queue (aesel-queue.mjs), for Aesel to pull and settle. The keeper's AC token is the key and a page is refused, as on /cut.
     // GET /aesel/queue[?status=waiting|open|claimed|done|failed|dropped|all] → { asks } · GET /aesel/queue/<id> → { ask }
     // POST /aesel/queue { task } · POST /aesel/queue/<id> { action: claim|done|failed|drop|open, by?, note? } · DELETE /aesel/queue/<id> (and its recording)
@@ -1798,6 +1816,7 @@ export function createRaxServer({
         if (active?.status === 'claimed' && active.run) return say(409,{error:'The worker is handling this ask'});
         const gone = aeselQueue.remove(id);
         if (!gone) return say(404, { error: 'Not in the queue' });
+        agentLane.refreshQueue(account.sub);
         if (gone.audio?.key) await askAudio?.remove(gone.audio.key).catch(() => console.warn('🎙️ Rax could not delete a recording'));
         return say(200, { removed: id });
       }
@@ -1813,6 +1832,7 @@ export function createRaxServer({
         by:body?.by, note:body?.note, recover:!agentLane.missions?.runner,
       });
       if (!error && body?.action === 'open') agentLane.offer(ask);
+      else if (!error) agentLane.refreshQueue(account.sub);
       return error ? say(code, { error }) : say(200, { ask: await askOut(ask) });
     }
     // 🎙️ A spoken ask's recording, posted by the page that said it with the one-time grant its socket was given (ask-audio.mjs). A 16-bit PCM WAV.
@@ -3304,7 +3324,12 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
     // socket, and the pairing is this socket's alone.
     let pendingHandle;
     const signIn = (account, token, paired = false, previousEye) => {
-      if (member.accountId && member.accountId !== account?.sub) send(ws, { type: 'aesel-board', board: null });
+      if (member.accountId && (member.accountId !== account?.sub || member.handle !== handleOf(account))) {
+        delete member.fleetBoard;
+        send(ws, { type: 'aesel-board', board: null });
+        // A replacement account without a handle cannot keep the prior identity.
+        if (!handleOf(account)) { member.accountId = null; member.handle = null; }
+      }
       member.signedIn = !!account?.sub; // A verified account, with or without a handle yet.
       const handle = handleOf(account);
       const micAccount = handle?.toLowerCase() === 'jeffrey' ? account.sub : null;
@@ -3350,6 +3375,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       member.accountId = account.sub;
       sendFlowers(member);
       agentLane.syncBoard(member);
+      if (engineering) void engineering.joined(member);
       send(ws, { type: 'pad-colour', colour: scores.padOf(handle) }); // 🎨 the colour this handle's pad is drawn in (scores.mjs setPad)
       if (member.ff1) setTimeout(shadowFF1, 0);
       // 🏢 Its floor of the tower is its home, held for good from now on.
@@ -4180,7 +4206,8 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         }
         return reply(leaders.join(' · ') || 'No verified wins yet');
       }
-      if (data?.type === 'say' && data.voice === true && (!member.micGrant || !microphoneAllowed(member))) return;
+      const privateAsk = data?.type === 'aesel';
+      if ((privateAsk || data?.type === 'say') && data.voice === true && (!member.micGrant || !microphoneAllowed(member))) return;
       // 🙋 An emote (emotes.mjs): asked for outright, or said in chat as /wave, /cheer, /point or /clap.
       if ((data?.type === 'emote' || (data?.type === 'say' && emoteOf(data.text))) && member.seat >= 0) {
         if (now - (member.emoteAt || 0) < 300) return;
@@ -4188,11 +4215,19 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         room.match.emote(member.seat, data.type === 'emote' ? data.name : emoteOf(data.text), data.type === 'emote' ? data.seconds : undefined);
         return;
       }
-      // 🎫 An "aesel …" line is the keeper's ask of Aesel (agent-lane.mjs), seated or not; `voice` says it was spoken (voice-ask.mjs).
-      if (data?.type === 'say' && typeof data.text === 'string' && (member.seat >= 0 || /^\s*aesel\s/i.test(data.text))) {
-        if (now - saidAt < 700) return;
-        saidAt = now;
+      // Private asks have their own frame. Also catch older clients' say lines.
+      if ((privateAsk || data?.type === 'say') && typeof data.text === 'string' && (member.seat >= 0 || /^\s*aesel\s/i.test(data.text))) {
         const text = data.text.replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX);
+        const addressed = /^aesel\s/i.test(text);
+        if (privateAsk && !addressed) return;
+        if (addressed) {
+          // Permit quick parallel submissions without bypassing public chat's rate limit.
+          if (!member.askBurst || now-member.askBurst.at>=2000) member.askBurst = {at:now,n:0};
+          if (++member.askBurst.n>4) return;
+        } else {
+          if (now - saidAt < 700) return;
+          saidAt = now;
+        }
         // Older clients must never turn a private TV control into public chat.
         if (!text || /^\/tiktok(?:\s|$)/i.test(text)) return;
         // 🎙️ A spoken ask with a recording on the page (`tape`): that socket alone is given a one-time grant to post it.
@@ -4200,7 +4235,21 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
           if (data.voice === true && askAudio && typeof data.tape === 'string' && /^[a-z0-9]{1,24}$/.test(data.tape))
             send(ws, { type: 'ask-tape', tape: data.tape, id: ask.id, grant: askTapes.grant(ask.id, member.accountId) });
         };
+        const line = fleetCommand(text,member.handle?.toLowerCase() === keeper);
+        if (line) {
+          if (agentLane.keeperStatus(member,line)) return;
+          const sub = member.accountId;
+          const note = message => {
+            if (member.accountId === sub && member.ws === ws && ws.readyState === WebSocket.OPEN)
+              send(ws,{type:'said',seat:-1,name:'Aesel',text:message});
+          };
+          if (!member.signedIn || !sub || !member.handle) return note('Sign in with an AC handle');
+          if (!engineering) return note('Aesel workers unavailable');
+          return void engineering.chat(member,line,note).catch(()=>note('Aesel workers unavailable'));
+        }
         if (agentLane.mission(member, text, { source: data.voice === true ? 'voice' : 'chat', room: key, heard })) return;
+        // A failed sign-in, missing worker or malformed command is still private.
+        if (addressed) return;
         if (member.seat < 0) return;
         sayInRoom(room, member, text);
         return;
@@ -5560,6 +5609,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       await new Promise((resolve) => agentWss.close(resolve));
       await agentLane.saved;
       await aeselQueue.saved;
+      if (engineering) await engineering.close();
       await new Promise((resolve) => wss.close(resolve));
       for (const timer of departures.values()) clearTimeout(timer);
       departures.clear();
