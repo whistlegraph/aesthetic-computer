@@ -789,3 +789,8 @@ kidlisp/build/
 /apple/walkieware/
 /.private-products-installed.json
 /system/public/.products-ref
+
+# Local session state and private exports: never tracked.
+/.aesel/
+/reports/mail/
+/unfulfilled-mug-orders.md
