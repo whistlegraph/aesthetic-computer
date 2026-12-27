@@ -9,7 +9,7 @@ rev=$(git rev-parse --verify "${2:-HEAD}^{commit}")
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 git archive "$rev" -- aesel/package.json \
-  aesel/bin/{fleet-worker.mjs,fleet-project.mjs,fleet-config.mjs,fleet-check.sh,fleet-worker.service} \
+  aesel/bin/{fleet-worker.mjs,fleet-project.mjs,fleet-config.mjs,fleet-check.mjs,aesel-check.socket,aesel-check@.service,fleet-worker.service} \
   aesel/src/{ac-session,account-access,app-server,bridge-process,env,fleet,fleet-store,fleet-queue,keystroke-timing,names,paths,rax-coding,slab-session,source-index,source-ranges,source-stream,startup-trace,thread-code,tool-config,transcript,version}.mjs \
   aesel/test/fleet-rehearsal.mjs rax/{ask-code,ask-fleet,pairing,pair-number}.mjs \
   rax/bin/{ask-code,ask-codex,ask-node}.mjs | tar -xf - -C "$stage"

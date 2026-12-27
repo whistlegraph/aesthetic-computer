@@ -1,7 +1,8 @@
 [Unit]
 Description=Aesel private engineering worker
 Wants=network-online.target
-After=network-online.target
+Requires=aesel-check.socket
+After=network-online.target aesel-check.socket
 StartLimitIntervalSec=300
 StartLimitBurst=6
 
@@ -18,8 +19,21 @@ LoadCredential=worker.json:/etc/aesel/worker.json
 ExecStart=/usr/local/bin/node aesel/bin/fleet-worker.mjs run %d/worker.json pack.json
 UMask=0077
 PrivateTmp=yes
-ProtectSystem=full
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectSystem=strict
 ProtectHome=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+InaccessiblePaths=-/run/user -/run/dbus -/etc/aesel -/etc/aesthetic-computer
 LimitCORE=0
 Nice=8
 TasksMax=256

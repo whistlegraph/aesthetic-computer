@@ -66,7 +66,7 @@ database server or Cloudflare service is needed.
    Transfer the archive over a verified SSH connection. Compare
    `sha256sum aesel-worker.tgz` on the host with the builder's checksum.
    Use the reported 40-character Git revision as `REV` below. Only install
-   trusted code. The archive contains the sandbox launcher.
+   trusted code. The archive contains the sandbox and service definitions.
 
 2. On a fresh host install Node 24 at `/usr/local/bin/node`, Codex on the
    service PATH, Git, sudo and systemd. Run the following as root in a
@@ -86,14 +86,12 @@ database server or Cloudflare service is needed.
    chmod -R u=rwX,g=rX,o= "$dir"
    ln -s "$dir" /opt/aesel-worker/current
    cd "$dir"
-   install -m 0755 aesel/bin/fleet-check.sh /usr/local/libexec/aesel-check
-   printf '%s\n' 'aesel ALL=(root) NOPASSWD: /usr/local/libexec/aesel-check ""' > /etc/sudoers.d/.aesel-new
-   chmod 0440 /etc/sudoers.d/.aesel-new
-   visudo -cf /etc/sudoers.d/.aesel-new
-   mv /etc/sudoers.d/.aesel-new /etc/sudoers.d/aesel-check
+   install -m 0644 aesel/bin/fleet-check.mjs /usr/local/libexec/aesel-check.mjs
+   install -m 0644 aesel/bin/aesel-check.socket aesel/bin/aesel-check@.service /etc/systemd/system/
    install -m 0644 aesel/bin/fleet-worker.service /etc/systemd/system/aesel-worker.service
-   systemd-analyze verify /etc/systemd/system/aesel-worker.service
    systemctl daemon-reload
+   systemd-analyze verify aesel-check.socket aesel-check@.service aesel-worker.service
+   systemctl enable --now aesel-check.socket
    /usr/local/bin/node aesel/bin/fleet-worker.mjs enroll /etc/aesel/worker.json worker-01 2 "$MODEL"
    ```
 
@@ -101,8 +99,10 @@ database server or Cloudflare service is needed.
    `name`, `slots` and `sha256` record into the coordinator. Use a unique
    name and key per host. The [systemd credential](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#Credentials)
    keeps the file out of arguments, the environment and the release.
-   The fixed sudo rule permits the no-argument launcher alone. Never give
-   workers general access to `systemd-run`.
+   The worker runs with no capabilities and cannot elevate privileges.
+   The mode-0600 Unix socket accepts one test per connection. Systemd starts
+   each test under a temporary user with a private network and filesystem.
+   The worker needs no sudo rule.
 
 3. On the host, run the offline rehearsal as the service user. It verifies
    the real Prompt, view, HUD and audio imports, uses two scripted responses
@@ -115,6 +115,15 @@ database server or Cloudflare service is needed.
    sudo -H -u aesel /usr/local/bin/node aesel/test/fleet-rehearsal.mjs pack.json
    sudo -H -u aesel codex login --device-auth
    ```
+
+   The worker uses the OpenAI Codex CLI with this ChatGPT profile. Its
+   implementation and review turns are separate ephemeral threads using
+   the same pinned model. Choose a model this account can use. On startup
+   the worker verifies the model list and makes one small tool-free inference
+   request before taking any work. A login failure puts all slots on hold.
+   The worker retries after one to five minutes and repeats the inference
+   check on recovery. Healthy workers check the catalog every five minutes
+   without generating additional replies. There is no model fallback.
 
 4. Set `AESEL_FLEET` in the **primary RAX service's private environment**.
    Substitute the digest produced by enrollment. Use a persistent, writable
@@ -219,8 +228,10 @@ The planner never destroys a host or buys one in response to a chat message.
   routable network, worker credential or repository checkout. Only fixed
   result labels leave the test process.
 - Upgrade by staging a fresh revision alongside the old one. Stop the worker,
-  point `current` at the new root-owned directory, update the launcher and
-  unit from that release, rerun the rehearsal and restart. Keep the previous
+  point `current` at the new root-owned directory, install the sandbox and
+  units from that release, reload systemd, rerun the rehearsal and restart.
+  When upgrading from the sudo launcher, retire the dedicated `aesel-check`
+  sudo rule and helper after verifying the socket. Keep the previous
   directory for rollback. Rotate a key by removing its digest, stopping the
   worker and enrolling a fresh private file. Rebuild from main regularly so
   follow-ups have a current base.

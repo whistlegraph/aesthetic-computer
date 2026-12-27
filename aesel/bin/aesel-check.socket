@@ -1,0 +1,13 @@
+[Unit]
+Description=Aesel private test requests
+
+[Socket]
+ListenStream=/run/aesel-check.sock
+SocketUser=aesel
+SocketMode=0600
+Accept=yes
+MaxConnections=16
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

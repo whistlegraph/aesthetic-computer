@@ -3,6 +3,7 @@
 import {execFile,execFileSync} from "node:child_process";
 import {mkdir,readFile,writeFile,rm,stat} from "node:fs/promises";
 import {dirname,join} from "node:path";
+import {createConnection} from "node:net";
 import {promisify} from "node:util";
 import {engineeringCoder} from "../src/rax-coding.mjs";
 import {readBlobs,applyEdits} from "../../rax/bin/ask-code.mjs";
@@ -106,16 +107,29 @@ export async function loadSnapshot(path) {
   return pack;
 }
 
-// stdin crosses the sandbox boundary after the service has dropped privilege.
-// Only fixed labels come back. Never forward a generated test's output.
-export async function isolatedCheck(input,signal,{command="sudo",args=["-n","/usr/local/libexec/aesel-check"]}={}) {
-  const child = run(command,args,{signal,timeout:55000,maxBuffer:8192,killSignal:"SIGKILL"});
-  child.child.stdin.on("error",()=>{});
-  child.child.stdin.end(JSON.stringify(input));
-  const {stdout} = await child.catch(()=>fail("capacity"));
-  const result = stdout.trim();
-  if (!["syntax","passed","reproduced","inconclusive"].includes(result)) fail("capacity");
-  return result;
+// One connection starts one sandbox under a fresh, unprivileged uid. The
+// worker cannot choose the executable or pass a filename to a privileged user.
+export async function isolatedCheck(input,signal,{socketPath="/run/aesel-check.sock"}={}) {
+  let socket;
+  try {
+    const deadline=AbortSignal.timeout(55000);
+    const stop=signal ? AbortSignal.any([signal,deadline]) : deadline;
+    stop.throwIfAborted();
+    const body=JSON.stringify(input);
+    if (Buffer.byteLength(body)>48*1024*1024) fail("capacity");
+    socket=createConnection({path:socketPath,signal:stop});
+    socket.end(body);
+    let stdout="";
+    for await (const chunk of socket) {
+      if (stdout.length+chunk.length>32) fail("capacity");
+      stdout+=chunk;
+    }
+    stop.throwIfAborted();
+    const result=stdout.trim();
+    if (!["syntax","passed","reproduced","inconclusive"].includes(result)) fail("capacity");
+    return result;
+  } catch { fail("capacity"); }
+  finally { socket?.destroy(); }
 }
 
 async function diff(workspace,tree,sources,changes,signal) {
