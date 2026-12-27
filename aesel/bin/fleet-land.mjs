@@ -19,6 +19,11 @@ import {setTimeout as delay} from "node:timers/promises";
 const fail = (reason,detail) => { throw Object.assign(Error(reason),{reason,detail}); };
 const plain = file => typeof file==="string" && /^[A-Za-z0-9_@.\/-]{1,200}$/.test(file) && !file.includes("..");
 const prefixes = {rax:"rax/",ac:"system/"};
+// The commit's subject is the request's first sentence, cut at a word.
+export function headline(task,limit=96) {
+  const first = task.trim().replace(/\s+/g," ").split(/(?<=[.!?]) /)[0].replace(/[.!?]+$/,"");
+  return first.length<=limit ? first : first.slice(0,first.lastIndexOf(" ",limit)>40 ? first.lastIndexOf(" ",limit) : limit)+"…";
+}
 
 // One child, its output kept in memory. A candidate's own output never
 // leaves this function: callers read the exit status alone.
@@ -124,7 +129,7 @@ export function lander({work,root,projects,rules,check=isolatedCheck,commit,depl
         await must("apply",file);
         log(short,"testing");
         await check({root,project,tests,files,git});
-        const subject = (project==="rax" ? "Rax: " : "AC: ")+task.trim().replace(/\s+/g," ").slice(0,160)+" (Aesel "+prox+" "+short+")";
+        const subject = (project==="rax" ? "Rax: " : "AC: ")+headline(task)+" (Aesel "+prox+" "+short+")";
         rev = await commit({root,message:subject,files});
         if (!/^[0-9a-f]{40}$/.test(rev)) fail("release","commit");
         log(short,"committed",rev.slice(0,10));

@@ -4,7 +4,7 @@ import {execFileSync} from "node:child_process";
 import {mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname,join} from "node:path";
-import {lander} from "../bin/fleet-land.mjs";
+import {headline,lander} from "../bin/fleet-land.mjs";
 import {allowed,tests} from "../bin/fleet-project.mjs";
 
 const rules = {ac:{allowed:allowed.ac,isTest:tests.ac},rax:{allowed:allowed.rax,isTest:tests.rax}};
@@ -93,4 +93,11 @@ test("a patch outside the worker's files, or one that no longer fits, never reac
   await land({check:async()=>{ throw Object.assign(Error(),{reason:"regression"}); }}).once();
   assert.deepEqual(s.calls.at(-1),["failed",id,"regression"]);
   assert.equal(s.sh(s.knot,"log","-1","--format=%s","main").startsWith("Revert"),true);
+});
+
+test("a commit subject is the request's first sentence, cut at a word",()=>{
+  assert.equal(headline("  Give cancelled asks\n an ink. Add a regression for it. "),"Give cancelled asks an ink");
+  const long = headline("In hud-strips.mjs give the cancelled state of askRows the same ink color as stopped (0xff997a), keeping the labels intact");
+  assert.equal(long,"In hud-strips.mjs give the cancelled state of askRows the same ink color as stopped (0xff997a),…");
+  assert.equal(headline("x".repeat(200)).length,97);
 });
