@@ -302,3 +302,20 @@ test('the moving crest follows the ship bearing over the glass and leaves runoff
     }
   }
 });
+
+test('the stadium screens keep pace with the display and step down with its detail',async()=>{
+  const {stadiumRate,pictureDue}=await import('../raxball-display.mjs');
+  assert.deepEqual([0,1,2,3,4].map(level=>stadiumRate(level,false)),[60,60,30,20,20]);
+  assert.equal(stadiumRate(0,true),10);
+  // Count the pictures over ten seconds of slightly uneven frames.
+  const rate=(fps,hz)=>{
+    let last=0, count=0;
+    for(let i=1;i<=fps*10;i++) {
+      const at=i/fps+.001*Math.sin(i*2.4);
+      if (pictureDue(at-last,hz)) { last=at; count++; }
+    }
+    return count/10;
+  };
+  for (const [fps,hz,want] of [[60,60,60],[120,60,60],[60,30,30],[120,30,30],[60,20,20],[60,10,10],[30,60,30]])
+    assert.ok(Math.abs(rate(fps,hz)-want)<1,fps+' fps at '+hz+': '+rate(fps,hz));
+});

@@ -61,6 +61,16 @@ export function stadiumShot(game) {
   return {kind,eye,aim,up,look:{scale:2*distance/height,bend:0,dof:0}};
 }
 
+// 🎥 Pictures a second on the stadium screens. Each one draws the court
+// again, so it follows the game's own frames while they arrive on time and
+// steps down with the detail (screen-lod.mjs FrameQuality) when they do not.
+export const stadiumRate=(level,limited)=>limited ? 10 : level<2 ? 60 : level===2 ? 30 : 20;
+
+// The room clock bends a little to each ping, and a frame that lands a hair
+// early must not wait for the next one: that would halve 60 to 30.
+const early=.004;
+export const pictureDue=(since,hz)=>since>=1/hz-early;
+
 // A seamless mountain horizon. The sun and the star field mark the
 // direction of the hatch so a turn under the glass still reads as a turn.
 function dusk(ctx) {
@@ -238,7 +248,7 @@ export function createDomeDisplay(textures) {
       run(lit && !game.still);
       if (!lit || video?.readyState>=2) feed=null;
       else if (!feed || feed.start!==panel.startedAt || game.elapsed<feed.time ||
-          (game.still ? game.phase==='play' && feed.phase!=='play' : game.elapsed-feed.time>=1/hz)) {
+          (game.still ? game.phase==='play' && feed.phase!=='play' : pictureDue(game.elapsed-feed.time,hz))) {
         const shot=stadiumShot(game);
         const flipY=shoot(shot);
         feed={start:panel.startedAt,time:game.elapsed,phase:game.phase,angle:shot.kind,flipY};

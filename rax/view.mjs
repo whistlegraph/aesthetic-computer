@@ -47,7 +47,7 @@ import { bowlLights, bowlVolumes } from './bowl-light.mjs';
 import { LightVolumes, lightTransform } from './light-volume.mjs';
 import { neonDrawer, trimSign } from './neon.mjs';
 import * as initialEffects from './raxball-effects.mjs';
-import { createDomeDisplay, domeCameraKey } from './raxball-display.mjs';
+import { createDomeDisplay, domeCameraKey, stadiumRate } from './raxball-display.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { drawTorch } from './torch.mjs';
 import { FIRE_BUTTON, OBBY_BUTTON, OBBY_IDLE_SECONDS, stonesFor, nextFirePad, wingDrop, obbyResetSeconds, stoneBox } from './obby.mjs';
@@ -14833,7 +14833,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       metal.seaEye=[shot.eye.x,shot.eye.y,shot.eye.z];
       domeSurface.present({lens,lights,metal,clear:sky,roofLayer,flagstoneLayer,softLayers},DECK_MIRROR_LAYER);
       return !!domeSurface.flipY;
-    },backend==='canvas2d' || slowDevice ? 10 : 20);
+    },xr ? 20 : stadiumRate(qualityLevel,backend==='canvas2d' || slowDevice));
     const dome = raxball && ballEffects.domeMesh(raxball,programme,projector.eye);
     if (dome) draw(dome,0,0,0,0,0,1,0,false);
     const runoff = dome && ballEffects.wetDome(raxball,course.wash,projector.eye);
