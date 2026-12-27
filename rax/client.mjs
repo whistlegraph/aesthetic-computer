@@ -5881,7 +5881,7 @@ function connect(adopt = null, replacing = null) {
       if (event.type === 'headshot') sfx.headshot();
       if (event.type === 'headshot' && event.attacker === seat && seat >= 0) kick.headshot(); // 🫨 one you made
       // Other bodies already sound through goreEvents when they come apart.
-      if (event.type === 'gib' && event.fell) sfx.streetHit(event.seat === seat ? null : event.at, event.impactSpeed);
+      if (event.type === 'gib' && event.fell && !event.ice) sfx.streetHit(event.seat === seat ? null : event.at, event.impactSpeed);
       // The glass rings and a falling note follows the body through.
       if (event.type === 'glass') {
         sfx.ricochet(1.6, event.at);
@@ -11883,12 +11883,16 @@ function step(now, xr) {
   // 🩸🔊 What gore did in the last frame is heard (gore.mjs hears, the view hands it over, sfx.mjs makes the sounds): a body or a head coming apart, each piece that lands or bounces, blood spraying and its drops landing. Six a frame at most (pickGoreSounds); sfx.mjs keeps its own count of how many sound at once.
   {
     const heard = view.goreEvents?.() || [];
-    if (heard.length && sfx.ready) for (const e of pickGoreSounds(heard, 6)) {
+    if (sfx.ready) sfx.bloodRain(view.goreRain?.(), Math.min(.05, elapsed));
+    if (heard.length && sfx.ready) for (const e of pickGoreSounds(heard, 9)) {
+      if (e.kind === 'slam') { sfx.bloodSlam(e.seat === seat ? null : e.at, e.speed); continue; }
       if (e.kind === 'burst') { if (e.at.y > -TOWER_DROP / 2) sfx.gibBurst(e.at, e.size); } // (at the street the blow itself brings it: streetHit)
       else if (e.kind === 'land') sfx.gibLand(e.at, e);
       else if (e.kind === 'bonk') sfx.gooBonk(e.at, e);
       else if (e.kind === 'stick') sfx.gooStick(e.at, e.size);
       else if (e.kind === 'snap') sfx.gooSnap(e.at, e.size);
+      else if (e.kind === 'pop') sfx.bloodPop(e.at, e.size);
+      else if (e.kind === 'balloon') sfx.bloodBalloon(e.at, e.size, e.speed);
       else if (e.kind === 'spurt') sfx.bloodSpurt(e.at, e.size);
       else if (e.kind === 'patter') sfx.bloodPatter(e.at, e.size);
     }

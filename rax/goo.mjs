@@ -5,23 +5,26 @@ import { finishTag, GLOSS_SURFACE, SMOOTH_SURFACE } from './skin.mjs';
 
 export const LIMIT = 176, STRIDE = 20 + 8 * 8; // five vec4s and eight (sphere, ink) pairs
 export const GORE_SURFACE = -90; // 🫠 (wet meat, gore-goo.mjs: only a field wears it)
+export const BUBBLE_SURFACE = -91; // 🫧 (a skin of blood round air: drawn last, over what is behind it)
+const SURFACES = { gore: GORE_SURFACE, bubble: BUBBLE_SURFACE };
 export class GooPass {
-  constructor(device, pipeline, layers, hudPipeline) {
+  constructor(device, pipeline, layers, hudPipeline, bubblePipeline = null) {
     this.data = new Float32Array(LIMIT * STRIDE);
     this.begin();
     this.device = device;
     this.pipeline = pipeline;
     this.hudPipeline = hudPipeline;
+    this.bubblePipeline = bubblePipeline;
     if (!device) return;
     this.buffer = device.createBuffer({ size: this.data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const bind = (pipe, layer) => device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
       { binding: 0, resource: { buffer: layer.zoom } },
       { binding: 8, resource: { buffer: this.buffer } },
     ] });
-    for (const layer of layers) layer.goo = bind(pipeline, layer);
+    for (const layer of layers) { layer.goo = bind(pipeline, layer); if (bubblePipeline) layer.bubbles = bind(bubblePipeline, layer); }
     this.world = layers[0];
   }
-  begin() { this.count = this.hudCount = this.area = 0; }
+  begin() { this.count = this.hudCount = this.area = this.bubbles = 0; }
   // HUD fields grow from the other end. They share the work budget, but
   // never enter either world layer, change its depth range or bend in the lens.
   add(field, m, scale, p, hud = false) {
@@ -40,7 +43,7 @@ export class GooPass {
       x0 = Math.min(x0, a-pad); x1 = Math.max(x1, a+pad);
       y0 = Math.min(y0, b-pad); y1 = Math.max(y1, b+pad);
       z0 = Math.min(z0, c-pad); z1 = Math.max(z1, c+pad);
-      data.set([a, b, c, r, color[0]/255, color[1]/255, color[2]/255, 0], at);
+      data.set([a, b, c, r, color[0]/255, color[1]/255, color[2]/255, color[3] ?? 0], at);
       at += 8;
     }
     z0 = Math.max(NEAR, z0);
@@ -59,11 +62,12 @@ export class GooPass {
     const range = p.range;
     data.set([left, bottom, right, top, sx, sy, tx, ty,
       z0, z1, k, field.balls.length, range?.a ?? 0, range?.b ?? 0, range?.c ?? 0, range?.d ?? 0,
-      Math.min(range?.split ?? FAR, FAR), range?.open ?? 0, field.material === 'gore' ? GORE_SURFACE : finishTag(field.material), p.lift & 8], base);
+      Math.min(range?.split ?? FAR, FAR), range?.open ?? 0, SURFACES[field.material] ?? finishTag(field.material), p.lift & 8], base);
     this.area += area;
     if (hud) this.hudCount++;
     else {
       this.count++;
+      if (field.material === 'bubble') this.bubbles++;
       p.nearest = Math.min(p.nearest, z0);
     }
     return true;
@@ -103,6 +107,13 @@ export class GooPass {
     if (!this.count) return;
     pass.setPipeline(this.pipeline);
     pass.setBindGroup(0, layer.goo);
+    pass.draw(6, this.count);
+  }
+  // After the whole world, so that it is seen through them.
+  encodeBubbles(pass, layer) {
+    if (!this.bubbles || !layer.bubbles) return;
+    pass.setPipeline(this.bubblePipeline);
+    pass.setBindGroup(0, layer.bubbles);
     pass.draw(6, this.count);
   }
 }
@@ -202,7 +213,16 @@ struct GooRay {
   @location(0) ray: vec3f,
   @location(1) @interpolate(flat) id: u32
 }
+// (Bubbles are among the other fields, and each pass draws only its own.)
 @vertex fn gooVertex(@builtin(vertex_index) vertexId: u32, @builtin(instance_index) id: u32) -> GooRay {
+  if (fields[id].style.z == ${BUBBLE_SURFACE}.) { return GooRay(vec4f(2.,2.,0.,1.), vec3f(0.,0.,1.), id); }
+  return gooCorner(vertexId, id);
+}
+@vertex fn bubbleVertex(@builtin(vertex_index) vertexId: u32, @builtin(instance_index) id: u32) -> GooRay {
+  if (fields[id].style.z != ${BUBBLE_SURFACE}.) { return GooRay(vec4f(2.,2.,0.,1.), vec3f(0.,0.,1.), id); }
+  return gooCorner(vertexId, id);
+}
+fn gooCorner(vertexId: u32, id: u32) -> GooRay {
   let rect = fields[id].rect;
   let camera = fields[id].camera;
   let corner = array<vec2f,6>(vec2f(0.,0.), vec2f(1.,0.), vec2f(0.,1.),
@@ -325,4 +345,40 @@ fn gooWorldAt(at: vec2f) -> vec3f {
   let nv = sqrt(clamp(invZ * select(.5,.05,layer.cone.x!=0.), 0., 1.));
   let high = floor(nv * 255.) / 255.;
   return GooPixel(vec4f(color, 1.), vec4f(0., high, 0., (nv-high)*255.), depth * .5 + .5);
+}
+// 🫧 A thin skin: clear in the middle, where it is looked straight through, and thick and red at the rim.
+// The more it is blown up (ink.w, 0 to 1) the clearer it is, with the colours of a soap film coming into it.
+@fragment fn bubbleFragment(in: GooRay) -> GooPixel {
+  let id = in.id;
+  let origin = vec3f(layer.cone.x,0.,0.);
+  let ray = normalize(in.ray + vec3f(layer.cone.zw-vec2f(layer.cone.x*layer.cone.y,0.),0.));
+  let trace = gooTrace(id, origin, ray, false);
+  if (trace.gap > 0.) { discard; }
+  let p = origin + ray * trace.travel;
+  let style = fields[id].style;
+  let invZ = 1. / p.z;
+  if (style.w > 0. && layer.portalHead.w > 0.) {
+    let camera = fields[id].camera;
+    if (throughPortal(p.xy * invZ * camera.xy + camera.zw, invZ)) { discard; }
+  }
+  let hit = gooSample(id, p, true);
+  let n = normalize(hit.gradient);
+  let thin = fields[id].balls[0].ink.w;
+  let toEye = -ray;
+  let sun = normalize(layer.lamp + vec3f(0., .0001, 0.));
+  let facing = clamp(dot(n, toEye), 0., 1.);
+  let rim = pow(1. - facing, 1.7);
+  let film = .5 + .5 * cos(6.283 * (vec3f(0.,.33,.67) + facing * 1.6 + n.y * .5 + thin));
+  let lit = .55 + .45 * clamp(dot(n, sun), 0., 1.);
+  var color = mix(hit.ink * lit, vec3f(.95,.2,.2), .3 * rim) + film * vec3f(.16,.12,.2) * thin * rim;
+  // A hard glint in front, and the sun again on the inside of the far wall.
+  let glint = smoothstep(.975, .992, dot(n, normalize(sun + toEye)));
+  let inner = smoothstep(.9, .985, dot(vec3f(-n.xy, n.z), normalize(sun + toEye))) * .45;
+  let shine = clamp(glint + inner, 0., 1.);
+  color = mix(color, vec3f(1.,.95,.92), shine);
+  let alpha = clamp(mix(.66, .36, thin) + .6 * rim + .85 * shine, 0., .96);
+  let range = fields[id].depth;
+  var depth = range.x - range.y * invZ;
+  if (p.z > style.x) { depth = select(${SHARE}, range.z - range.w * invZ, p.z >= style.y); }
+  return GooPixel(vec4f(color, alpha), vec4f(0.), depth * .5 + .5);
 }`;

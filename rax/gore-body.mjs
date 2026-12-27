@@ -215,7 +215,7 @@ const speed = p => add(v(), sub(p.at, p.was), 1 / STEP);
 export function* wounds(d) {
   for (const name of d.gone) {
     const limb = LIMBS[name], r = name === 'head' ? .075 : name.startsWith('leg') ? .085 : .062;
-    yield { at: d.points[limb.on].at, from: d.points.pelvis.at, r, vel: speed(d.points[limb.on]) };
-    yield { at: d.points[limb.root].at, from: d.points[limb.points[1]].at, r: r * .92, vel: speed(d.points[limb.root]) };
+    yield { at: d.points[limb.on].at, from: d.points.pelvis.at, r, on: d.points[limb.on], vel: speed(d.points[limb.on]) };
+    yield { at: d.points[limb.root].at, from: d.points[limb.points[1]].at, r: r * .92, on: d.points[limb.root], vel: speed(d.points[limb.root]) };
   }
 }

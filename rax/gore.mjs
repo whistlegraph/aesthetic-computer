@@ -117,10 +117,11 @@ export class Gore {
     this.fountains = [];
     this.time = 0;
     this.events = [];
+    this.rain = [];
   }
 
   clear() {
-    this.dolls = []; this.gibs = []; this.spurts = []; this.drops = []; this.splats = []; this.fountains = []; this.events = []; this.sticky?.clear();
+    this.dolls = []; this.gibs = []; this.spurts = []; this.drops = []; this.splats = []; this.fountains = []; this.events = []; this.rain = []; this.sticky?.clear();
   }
 
   // 🔊 What was heard since last asked (the simulation has no sound of its own: whoever owns it and the sound plays these, client.mjs):
@@ -132,6 +133,13 @@ export class Gore {
       this.events.shift();
     }
     this.events.push({ kind, at: { x: at.x, y: at.y, z: at.z }, speed, size, bounce });
+  }
+  // 🔊 Every drop that has landed since last asked, and how much is in the air and where: sfx.mjs mixes them all, however many.
+  takeRain() {
+    const landed = this.rain, flying = this.drops.length, middle = v();
+    this.rain = [];
+    for (const d of this.drops) { middle.x += d.at.x / flying; middle.y += d.at.y / flying; middle.z += d.at.z / flying; }
+    return { landed, flying, middle };
   }
   takeEvents() {
     const out = this.events;
@@ -233,6 +241,11 @@ export class Gore {
       this.drop(at, v(own.x * lash + out.x * wide, Math.max(0, own.y) * lash + rnd(.3, e.fell ? 3.2 : 4), own.z * lash + out.z * wide), 1.15);
     }
     this.hear('spurt', joints.pelvis, 8, 1);
+    // A few are blown clear of it, and burst in the air.
+    for (let k = 0; k < 6; k++) {
+      const a = turn + k * 1.9, far = rnd(1.5, 4.5);
+      this.sticky.bubble(add(joints.pelvis, v(rnd(-.3, .3), rnd(-.2, .7), rnd(-.3, .3))), { vel: v(Math.cos(a) * far, rnd(2, 4.2), Math.sin(a) * far), size: rnd(.14, .3), seconds: rnd(.35, 1.1) });
+    }
     return d;
   }
   jointed(joints, carry, seat, deathTick) {
@@ -532,7 +545,8 @@ export class Gore {
     const hit = dist > 1e-5 ? this.hit(d.at, unit(d.vel), dist, solids, half) : null;
     if (hit) {
       d.dead = true;
-      this.hear('patter', d.at, speed, d.size);
+      if (!this.sticky) this.hear('patter', d.at, speed, d.size);
+      else if (this.rain.length < 400) this.rain.push({ x: d.at.x, y: d.at.y, z: d.at.z, speed, size: d.size });
       if (this.random() < (this.sticky ? 0.3 : 0.18)) this.splat(add(d.at, unit(d.vel), hit.t), hit.normal, 0.35 * d.size);
       return;
     }
@@ -560,6 +574,7 @@ export class Gore {
     for (const d of this.dolls) this.drawDoll(d, out);
     for (const g of this.gibs) if (!wet || g.part !== 'gib-meat' || g.kind === 'dry') out.push({ part: g.part, seat: g.seat, x: g.at.x, y: g.at.y, z: g.at.z, yaw: g.yaw, pitch: g.pitch, roll: g.roll, scale: g.scale });
     for (const d of wet?.drops || this.drops) out.push({ part: 'drop', x: d.at.x, y: d.at.y, z: d.at.z, yaw: 0, pitch: 0, roll: 0, scale: d.size });
+    if (!wet) for (const b of this.sticky?.bubbles || []) out.push({ part: 'drop', x: b.at.x, y: b.at.y, z: b.at.z, yaw: b.turn, pitch: 0, roll: 0, scale: b.r / .032 });
     for (const p of this.splats) {
       if (wet && Math.abs(p.normal.y) < .5 && !wet.splats.includes(p)) continue; // (on a wall the slime is all of it)
       const age = this.time - p.born, fade = age > SPLAT_SECONDS - 6 ? Math.max(0.05, (SPLAT_SECONDS - age) / 6) : 1;
@@ -592,10 +607,10 @@ export class Gore {
 
 // 🔊 Of a frame's events, the few that are played (many pieces land in the same frame): the bursts first, then the pieces that landed, the spurts, the drops;
 // within a kind the hardest and heaviest. No more than `most`.
-const RANK = { burst: 0, bonk: 1, land: 1, stick: 2, snap: 2, spurt: 2, patter: 3 };
+const RANK = { slam: 0, burst: 0, pop: 1, balloon: 3, bonk: 1, land: 1, stick: 2, snap: 2, spurt: 2, patter: 3 };
 export function pickGoreSounds(events, most = 6) {
   const weight = (e) => (e.speed || 0) * (e.size || 1) * 0.6 ** (e.bounce || 0);
-  const left = { spurt: 2, patter: 2, stick: 2, snap: 1 }; // (of these, two a frame at most: a rain of drops is a few ticks, not a hundred)
+  const left = { pop: 3, balloon: 1, spurt: 2, patter: 2, stick: 2, snap: 1 }; // (of these, two a frame at most: a rain of drops is a few ticks, not a hundred)
   return [...events].sort((a, b) => (RANK[a.kind] ?? 9) - (RANK[b.kind] ?? 9) || weight(b) - weight(a))
     .filter((e) => !(e.kind in left) || left[e.kind]-- > 0).slice(0, most);
 }

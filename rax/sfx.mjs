@@ -27,7 +27,7 @@ const PAD_GAIN = .82; // Whistlegraph speakers and their fallback instrument onl
 const SURF_GAIN = .5, BREAKER_GAIN = .4, DRAIN_GAIN = .2;
 // Each ten-percent step raises the watch's confirmation by two semitones.
 export const wristBlipHz = volume => 523.25 * 2 ** (Math.min(100, Math.max(0, volume)) / 60);
-const GORE_VOICES = 14; // 🩸 gore's sounds at once, at most (goreOut)
+const GORE_VOICES = 20; // 🩸 gore's sounds at once, at most (goreOut)
 // Small synth cues, no samples. Everything sits on one pentatonic scale so
 // ring moves, picks and build progress play as a melody rather than beeps.
 
@@ -3156,6 +3156,95 @@ export class Sfx {
     const t = this.audio.currentTime, f = 360 + Math.random() * 160;
     this.thump(out, t, .07, f, f * 1.9, .009 * Math.min(1.3, size));
     this.wet(out, t, .06, {from:900, to:1900, q:3, volume:.008, attack:.004});
+  }
+  // 💥 A body meets the ice: the crack of it, the wet slap over that, and the slop that is thrown out.
+  bloodSlam(at, speed = 35) {
+    this.streetHit(at, 70 + speed);
+    if (!this.ready) return;
+    const out = this.goreOut(at, .6, { always: true });
+    if (!out) return;
+    const t = this.audio.currentTime, hard = Math.min(1.2, .5 + speed / 70);
+    this.thump(out, t, .24, 150, 52, .1 * hard);
+    this.wet(out, t, .035, {type:'highpass', from:2600, to:1400, q:.7, volume:.07 * hard, attack:.001});
+    this.wet(out, t + .004, .2, {from:1700, to:190, q:1.3, volume:.16 * hard, attack:.003, wobble:31});
+    this.wet(out, t + .07, .42, {from:640, to:150, q:2.6, volume:.1 * hard, attack:.05, wobble:15});
+  }
+  // 🫧 A bubble of it swells: the skin is stretched, a wet creak that rises as long as it does.
+  bloodBalloon(at, size = 1, seconds = .8) {
+    if (!this.ready) return;
+    const out = this.goreOut(at, seconds + .05, { cheap: true });
+    if (!out) return;
+    const t = this.audio.currentTime, big = Math.sqrt(Math.max(.3, size)), k = .85 + Math.random() * .3;
+    this.wet(out, t, seconds, {from:210 * k / big, to:980 * k / big, q:9, volume:.03, attack:seconds * .7, wobble:9 + Math.random() * 6});
+  }
+  // And bursts: a round plop whose pitch flies up as the hole opens, with a slap of wet air. The small are high.
+  bloodPop(at, size = 1) {
+    if (!this.ready) return;
+    const out = this.goreOut(at, .16);
+    if (!out) return;
+    const t = this.audio.currentTime, big = Math.sqrt(Math.max(.2, size)), f = 300 / big * (.85 + Math.random() * .35);
+    this.thump(out, t, .085, f, f * 2.6, .016 * Math.min(1.3, big));
+    this.wet(out, t, .05, {from:3200 / big, to:500, q:1.1, volume:.02 * Math.min(1.3, big), attack:.002});
+    this.wet(out, t + .03, .1, {from:420, to:900, q:6, volume:.012, attack:.02, wobble:21});
+  }
+  // 🩸 All of the blood, each drop of it (gore.mjs takeRain): every one that lands is put into this frame's own stretch
+  // of sound, at its place and its moment, big ones low and small ones high. Under them runs what is still in the air.
+  bloodRain(rain, dt) {
+    const a = this.audio, ear = a.listener;
+    const flying = rain?.flying || 0, landed = rain?.landed || [];
+    const place = p => {
+      if (!ear?.positionX) return { near: 1, pan: 0 };
+      const x = p.x - ear.positionX.value, y = p.y - ear.positionY.value, z = p.z - ear.positionZ.value, d = Math.hypot(x, y, z);
+      const fx = ear.forwardX.value, fz = ear.forwardZ.value, f = Math.hypot(fx, fz) || 1;
+      return { near: 4 / Math.max(4, d + 1), pan: Math.max(-.9, Math.min(.9, (x * -fz + z * fx) / f / (d + .6))) };
+    };
+    if (landed.length) {
+      const rate = 24000, tail = 1900, slow = this.rate || 1;
+      // Eight drops made once: a click of spray, and the plip of the air it takes under.
+      this.bloodGrains ??= Array.from({ length: 8 }, (_, k) => {
+        const f = 330 * 1.27 ** k, long = .012 + .02 * (1 - k / 8);
+        let phase = 0;
+        return Float32Array.from({ length: tail }, (_, i) => {
+          const t = i / rate;
+          phase += 6.2832 * f * (1 + 1.5 * Math.min(1, t / .05)) / rate;
+          return (Math.sin(phase) * Math.exp(-t / long) * Math.min(1, i / 24) + (Math.random() - .5) * .9 * Math.exp(-t / .0028)) * Math.min(1, (tail - i) / 200);
+        });
+      });
+      const buffer = a.createBuffer(2, Math.ceil(dt * rate) + tail + 1, rate), L = buffer.getChannelData(0), R = buffer.getChannelData(1);
+      // (They add as separate sounds do, by the root of their number, and a downpour is held under a ceiling.)
+      const level = .012 * MASTER / (1 + landed.length / 40);
+      for (const d of landed) {
+        const { near, pan } = place(d), loud = level * near * Math.min(1.5, .35 + d.speed / 9) * Math.min(1.4, .4 + d.size);
+        const grain = this.bloodGrains[Math.max(0, Math.min(7, Math.round(7.4 - d.size * 5.2 + Math.random() * 2 - 1)))], start = Math.floor(Math.random() * dt * rate);
+        const l = loud * Math.sqrt((1 - pan) / 2) * 1.414, r = loud * Math.sqrt((1 + pan) / 2) * 1.414;
+        for (let i = 0; i < tail; i++) { L[start + i] += grain[i] * l; R[start + i] += grain[i] * r; }
+      }
+      const src = a.createBufferSource();
+      src.buffer = buffer; src.playbackRate.value = slow; src.connect(this.output); retire(src); src.start();
+    }
+    // The gush: one voice, as loud as there is blood flying, and stopped when there has been none for a while.
+    const t = a.currentTime;
+    if (flying > 3) {
+      if (!this.gush) {
+        const src = a.createBufferSource(), body = a.createBiquadFilter(), throat = a.createBiquadFilter(), g = a.createGain(), pan = a.createStereoPanner?.() || a.createGain(), lfo = a.createOscillator(), depth = a.createGain();
+        src.buffer = this.goreNoise(); src.loop = true;
+        body.type = 'lowpass'; body.frequency.value = 1900; throat.type = 'bandpass'; throat.frequency.value = 620; throat.Q.value = 1.6;
+        lfo.type = 'triangle'; lfo.frequency.value = 13; depth.gain.value = 260; lfo.connect(depth).connect(throat.frequency);
+        g.gain.value = 0;
+        src.connect(body).connect(throat).connect(g).connect(pan).connect(this.output);
+        src.start(); lfo.start();
+        retire(src, body, throat, g, pan); retire(lfo, depth);
+        this.gush = { src, lfo, throat, g, pan };
+      }
+      const { near, pan } = place(rain.middle), much = Math.min(1, flying / 220);
+      this.gush.g.gain.setTargetAtTime(.05 * MASTER * Math.sqrt(much) * near, t, .04);
+      this.gush.throat.frequency.setTargetAtTime((420 + 620 * much) * (this.rate || 1), t, .08);
+      this.gush.pan.pan?.setTargetAtTime(pan, t, .06);
+      this.gush.quiet = 0;
+    } else if (this.gush) {
+      this.gush.g.gain.setTargetAtTime(0, t, .09);
+      if ((this.gush.quiet += dt) > .8) { this.gush.src.stop(); this.gush.lfo.stop(); this.gush = null; }
+    }
   }
   // Keep a trace of spray below the pitched drops.
   bloodSpurt(at, strength = 1) {

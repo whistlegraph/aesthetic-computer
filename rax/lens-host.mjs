@@ -1531,6 +1531,11 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
           color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
           alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
         } }] }, primitive, depthStencil: { ...depth, depthWriteEnabled: false, depthCompare: 'always' } }),
+      // 🫧 (What is behind a bubble keeps its place in the mask, the shade and the depth.)
+      device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: worldModule, entryPoint: 'bubbleVertex' },
+        fragment: { module: worldModule, entryPoint: 'bubbleFragment', targets: [{ format, writeMask: GPUColorWrite.RED | GPUColorWrite.GREEN | GPUColorWrite.BLUE, blend: {
+          color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' },
+        } }, { format: MASK, writeMask: 0 }] }, primitive, depthStencil: { ...depth, depthWriteEnabled: false } }),
     ];
     if (this.shadows) {
       // The shadows' solids, counted as the shared host counts them, drawn at each picture's own size.
@@ -1562,10 +1567,10 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       fragment:{module:light,entryPoint:'fragment',targets:[{format,
         blend:{color:{srcFactor:'one',dstFactor:'one'},alpha:{srcFactor:'zero',dstFactor:'one'}}}]},
     });
-    this.ready = Promise.all([this.ready, volumes, ...made]).then(([, lightPipe, fusionPipe, worldPipe, hudPipe, lensPipe, gooPipe, gooHudPipe, solidPipe, markPipe]) => {
+    this.ready = Promise.all([this.ready, volumes, ...made]).then(([, lightPipe, fusionPipe, worldPipe, hudPipe, lensPipe, gooPipe, gooHudPipe, bubblePipe, solidPipe, markPipe]) => {
       this.fusionPipe = fusionPipe;
       this.lightPipe=lightPipe;
-      this.gooPipe = gooPipe; this.gooHudPipe = gooHudPipe;
+      this.gooPipe = gooPipe; this.gooHudPipe = gooHudPipe; this.bubblePipe = bubblePipe;
       this.worldPipe = worldPipe; this.hudPipe = hudPipe; this.lensPipe = lensPipe; this.solidPipe = solidPipe || null; this.markPipe = markPipe || null;
       this.strokePipe = device.createRenderPipeline({
         layout: lensLayout,
@@ -1628,7 +1633,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     })});
     this.layers = [camera(), camera()];
     this.cameras = [...this.layers, camera(), camera()];
-    if (!this.isReplayTarget) this.scene.goo = new GooPass(device, this.gooPipe, this.cameras, this.gooHudPipe);
+    if (!this.isReplayTarget) this.scene.goo = new GooPass(device, this.gooPipe, this.cameras, this.gooHudPipe, this.bubblePipe);
     if (this.snowPipe && !this.isReplayTarget && !this.isPrintTarget) this.scene.snow = new SnowPass(device, this.snowPipe, this.cameras, this.smooth);
     this.bindWorldLayers();
   }
@@ -1659,7 +1664,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // device queue and finish submitting before the other view begins its frame.
     const camera = Object.create(LensScene3D.prototype);
     for (const key of ['device', 'format', 'depthFormat', 'shadows', 'glaze', 'optics', 'worldPipe', 'hudPipe',
-      'lensPipe', 'fusionPipe', 'lightPipe', 'gooPipe', 'gooHudPipe', 'strokePipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
+      'lensPipe', 'fusionPipe', 'lightPipe', 'gooPipe', 'gooHudPipe', 'bubblePipe', 'strokePipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
       camera[key] = this[key];
     camera.canvas = canvas;
     camera.scene = new this.scene.constructor({ maxTriangles: this.scene.maxTriangles });
@@ -1687,6 +1692,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     try {
       if (this.scene.goo?.count) {
         target.scene.goo.count = this.scene.goo.count;
+        target.scene.goo.bubbles = this.scene.goo.bubbles;
         target.scene.goo.data.set(this.scene.goo.data);
       }
       target.resize(width,height);
@@ -1929,6 +1935,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
           pass.draw((worldCount - sheet) * 3, 1, sheet * 3);
         }
       }
+      scene.goo?.encodeBubbles(pass, layer);
       if (cast && this.solidPipe && this.markPipe) {
         pass.setPipeline(this.solidPipe); pass.setBindGroup(0, layer.solid); pass.setVertexBuffer(0, this.buffer); pass.setVertexBuffer(1, this.uvBuffer); pass.setStencilReference(0); pass.draw(cast.count * 3, 1, shadowFirst * 3);
         pass.setPipeline(this.markPipe); pass.setVertexBuffer(0, this.cover); pass.setStencilReference(0); pass.draw(3);

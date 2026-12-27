@@ -3621,6 +3621,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const body = fresh ? (e.fell ? { ...was, vy: 0 } : was) : { x: e.at.x, base: e.at.y - 0.9, z: e.at.z, yaw: 0, pitch: 0 };
       // The last rendered pose may still be several metres above the spikes.
       // Nor is it up where a fall was last drawn: it bursts on what it struck.
+      // (Its slam is heard with it, and not when the word came: client.mjs.)
+      if (e.ice) gore.events.push({ kind: 'slam', at: { ...e.at }, speed: e.impactSpeed || 35, size: 1, bounce: 0, seat: e.seat });
       if (e.ice) return gore.gib(e,{...body,x:e.at.x,base:e.at.y-.9,z:e.at.z,vx:0,vy:0,vz:0});
       if (e.item==='spike') return gore.gib(e,{...body,x:e.at.x,base:e.at.y-.9,z:e.at.z,vy:0});
       gore.gib(e.fell ? { ...e, dir: { x: 0, y: 1, z: 0 } } : e, body);
@@ -15295,6 +15297,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     },
     effect,
     clearGore: keepPrint => { eyePaint.clear(); flashPulse = null; rocketBursts.length=0; gore.clear(); blood.clear(); livingDolls.clear(); lastPose.clear(); displayedGuns.clear(); gibWorld=impactRecord=null; if (!keepPrint) gib.clear(); }, // 🩸 (a room left: what fell there stays there)
+    goreRain: () => gore.takeRain(),
     goreEvents: () => gore.takeEvents(), // 🔊 what gore did since last asked, for whoever has the sound (client.mjs)
     // 🖼️ The textures (textures.mjs): `stats()`, `config` for the bench, `register` for fn: sources.
     textures, domeDisplay, tramp, bigTramp, trampInk,
