@@ -70,14 +70,54 @@ test('six rounds, then it loads itself, and X lets go of it', () => {
   steps(m, HZ * 17); assert.ok(Math.abs(it.y - BERETTA.shelf) < .02 && it.x === 0, 'and goes back up the maypole');
 });
 
-test('a round shoves a body on the ice and does not hurt it', () => {
+const duel = (y = CFG.eyeHeight, pitch = -6) => {
   const m = bowl(2); take(m);
-  put(m, 0, 6, CFG.eyeHeight, -4, { yaw: 0, pitch: 0 }); put(m, 1, 6, CFG.eyeHeight, 3, { health: 100 });
   m.cat = null; m.catBack = Infinity;
+  const aim = () => { put(m, 0, 6, CFG.eyeHeight, -4, { yaw: 0, pitch }); put(m, 1, 6, y, 0); };
+  const shoot = () => { aim(); m.useItem(m.seats[0], { use: true }); return steps(m, 16); };
+  return { m, shoot, b: () => m.seats[1].player };
+};
+
+test('three rounds to the body end somebody on the ice, and each shoves', () => {
+  const { m, shoot, b } = duel(), left = [];
+  m.seats[1].player.health = 100;
+  for (let n = 0; n < 2; n++) {
+    const seen = shoot();
+    left.push(b().health);
+    assert.ok(seen.some(e => e.type === 'slugbump' && e.seat === 1) && seen.some(e => e.type === 'hit' && e.dmg === BERETTA.body), seen.map(e => e.type).join());
+    assert.ok(b().alive && b().z > .05);
+  }
+  assert.deepEqual(left, [66, 32]);
+  const seen = shoot();
+  assert.ok(!b().alive && b().gibbed);
+  assert.ok(seen.some(e => e.type === 'gib' && e.seat === 1 && e.attacker === 0));
+  steps(m, 400);
+  assert.ok(b().alive && b().health === 100, 'and stands again');
+});
+
+test('one to the head does it, and no count ends the ice', () => {
+  const { m, shoot, b } = duel(CFG.eyeHeight, 0);
+  m.seats[0].player.score = 50;
+  const put1 = m.damage; let hurt = 0; m.damage = function (...a) { hurt++; return put1.apply(this, a); };
+  b().health = 100;
+  const seen = shoot();
+  assert.ok(hurt === 1 && seen.some(e => e.type === 'headshot'), seen.map(e => e.type).join());
+  assert.ok(!b().alive); assert.notEqual(m.phase, 'finished');
+});
+
+test('a body still arriving is shoved and not hurt', () => {
+  const { m, b } = duel(), step = m.projectileContact;
+  put(m, 0, 6, CFG.eyeHeight, -4, { yaw: 0, pitch: -6 }); put(m, 1, 6, CFG.eyeHeight, 0, { health: 100 });
+  m.projectileContact = function (...x) { const hit = step.apply(this, x); if (hit?.body) hit.body.skyEntry = { drop: 1 }; return hit; };
   m.useItem(m.seats[0], { use: true });
-  const seen = steps(m, 20), b = m.seats[1].player;
-  assert.ok(seen.some(e => e.type === 'slugbump' && e.seat === 1), seen.map(e => e.type).join());
-  assert.ok(b.alive && b.health === 100 && b.z > 3.05);
+  const seen = steps(m, 16);
+  assert.ok(seen.some(e => e.type === 'slugbump')); assert.equal(b().health, 100);
+});
+
+test('a holder who is ended lets go of it', () => {
+  const { m } = duel();
+  m.damage(0, 100, 1); steps(m, 3);
+  assert.equal(m.items.get(BERETTA.id).holder, -1);
 });
 
 test('Raxcat is shot, comes apart, and is found again whole', () => {

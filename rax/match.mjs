@@ -2780,14 +2780,20 @@ export class Match {
       this.watchers = this.watchers.filter((w) => w !== watcher);
       b.dead = true;
     }
-    // 🧊 The ice is where people meet, and nobody there has asked for a fight: a round shoves, as a snowball does.
-    if (body && b.slug && this.focusedBowl) {
+    // 🧊 On the ice the Beretta takes three rounds to the body, or one to the head (2026-12-26, @jeffrey). It shoves as it hurts. A body still arriving is only shoved.
+    const wound = body && b.slug && this.focusedBowl && (body.skyEntry ? 0
+      : bodyLocal(body,b).y > body.y - NECK ? BERETTA.head : BERETTA.body);
+    if (Number.isFinite(wound) && wound < body.health) {
       const flat = Math.hypot(dir.x, dir.z) || 1;
       body.vx += dir.x / flat * BERETTA.push;
       body.vz += dir.z / flat * BERETTA.push;
       body.vy = Math.max(body.vy, BERETTA.lift);
       body.onGround = false;
       if (body.pole?.top) { delete body.pole; body.poleCooldown = HZ / 2; }
+      if (wound) {
+        this.emit('hit', { seat: body.seat, attacker: b.owner, item: null, dmg: wound, at: { x: body.x, y: body.y - 0.5, z: body.z } });
+        this.damage(body.seat, wound, b.owner);
+      }
       this.emit('slugbump', { seat: body.seat, attacker: b.owner, at: { x: b.x, y: b.y, z: b.z } });
       b.dead = true;
       return;
@@ -4221,7 +4227,7 @@ export class Match {
     // 📋 The board on the clock tower: each seat's kills and deaths while it sits (snapshot players).
     if (this.seats[seat]) this.seats[seat].deaths = (this.seats[seat].deaths || 0) + 1;
     if (killer && attacker !== seat) this.seats[attacker].kills = (this.seats[attacker].kills || 0) + 1;
-    if (!duel && this.phase === 'playing' && killer?.score >= FRAG_LIMIT) {
+    if (!duel && !this.focusedBowl && this.phase === 'playing' && killer?.score >= FRAG_LIMIT) {
       this.phase = 'finished';
       this.winner = attacker;
       this.until = this.tick + 5 * HZ;

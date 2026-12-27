@@ -114,7 +114,8 @@ backward with back held.
 
 On the ice a pistol, the Beretta, lies on that plate. The handstand takes it
 and X drops it. It holds six rounds and loads itself when it is empty. Its
-rounds chip the ice and shove a body, and hurt nobody. Raxcat comes apart when
+rounds chip the ice. Three to the body end somebody, or one to the head, and
+each shoves. Raxcat comes apart when
 she is shot and is found again whole after six seconds.
 
 A holiday lasts 48 hours unless you give the hours. It then returns the bowl
