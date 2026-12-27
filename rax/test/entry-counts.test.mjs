@@ -66,3 +66,24 @@ test('server stores only daily totals and rejects duplicates, label switches and
   now+=35*86400000;await stats.flush();
   assert.deepEqual(await readdir(directory),[]);
 });
+test('the reader sums the daily totals by take and by day, and nothing older than asked', async t => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  const { fileURLToPath } = await import('node:url');
+  const root = await mkdtemp(join(tmpdir(), 'rax-opening-read-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'entry-counts'));
+  const day = back => new Date(Date.now() - back * 86400000).toISOString().slice(0, 10);
+  const row = (take, open, input, jump) => JSON.stringify({ slot: 2, take, profile: 'fresh', open, input, jump });
+  await writeFile(join(root, 'entry-counts', day(0) + '.jsonl'), [row('control', 3, 2, 1), row('control', 1, 0, 0), 'torn'].join('\n'));
+  await writeFile(join(root, 'entry-counts', day(1) + '.jsonl'), row('first', 5, 1, 0) + '\n');
+  await writeFile(join(root, 'entry-counts', day(9) + '.jsonl'), row('first', 99, 99, 99) + '\n');
+  const read = JSON.parse(execFileSync(process.execPath,
+    [fileURLToPath(new URL('../entry-counts-cli.mjs', import.meta.url)), '--days', '7'],
+    { env: { ...process.env, RAX_STATE_DIR: root } }));
+  assert.deepEqual(read.takes, [
+    { slot: 2, take: 'first', profile: 'fresh', open: 5, input: 1, jump: 0 },
+    { slot: 2, take: 'control', profile: 'fresh', open: 4, input: 2, jump: 1 },
+  ]);
+  assert.deepEqual(read.byDay.map(d => [d.date, d.take, d.open]), [[day(1), 'first', 5], [day(0), 'control', 4]]);
+});

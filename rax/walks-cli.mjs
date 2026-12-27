@@ -6,20 +6,26 @@
 //     the same as JSON (the analytics MCP's rax_walks): visits in the window,
 //     or one visit with its path thinned to at most `points` samples.
 //   node rax/walks-cli.mjs --sources --hours 168   aggregate referrers, no visit records
+//   node rax/walks-cli.mjs --summary [--hours 840] [--house handle,handle]
+//     the log folded by week: walkers, their minutes, who came back, time
+//     spent moving in a room with someone else, and the guest funnel.
 // Reads RAX_STATE_DIR (default ~/.local/share/rax), where the server writes.
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { stateHome } from './env.mjs';
 import { motionFrames, visitFrame, readWalks, walkAudience } from './walks.mjs';
+import { walkSummary } from './walk-summary.mjs';
+import { HZ } from './world.mjs';
 
 const dir = join(stateHome(), 'walks');
 const args = process.argv.slice(2);
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const sources = args.includes('--sources');
-const json = sources || args.includes('--json');
+const fold = args.includes('--summary');
+const json = sources || fold || args.includes('--json');
 const want = sources ? null : flag('--path') || flag('--visit') || null;
-const hours = want ? 35 * 24 : Number(json ? flag('--hours') : args[0]) || 24;
+const hours = want ? 35 * 24 : Number(json ? flag('--hours') : args[0]) || (fold ? 35 * 24 : 24);
 const points = Math.max(2, Math.min(5000, Math.floor(Number(flag('--points'))) || 600));
 const until = Date.now(), since = until - hours * 3600000;
 const summaryOnly = sources || args.includes('--audience');
@@ -58,6 +64,11 @@ if (index.size) {
   for await (const frame of frames()) {
     const v = index.get(frame.id);
     if (!v) continue;
+    if (fold) { // the stretches a body moved, joined where one frame runs into the next
+      const to = frame.start + frame.count * 1000 / HZ, last = v.spans?.at(-1);
+      if (last && frame.start - last[1] < 500) last[1] = Math.max(last[1], to);
+      else (v.spans ||= []).push([frame.start, to]);
+    }
     visitFrame(frame, p => {
       // A live log may have grown since the header pass.
       if (want && json && v.ticks >= total) return;
@@ -78,6 +89,8 @@ const row = (v) => ({ visit: v.id, room: v.room, who: v.who, ...(v.drone && { dr
   distance: Math.round(v.distance * 10) / 10, ticks: v.ticks, ...(v.seam ? { seam: v.seam } : {}), stillIn: !v.left });
 if (summaryOnly) {
   console.log(JSON.stringify({ since: new Date(since), until: new Date(until), ...audience, note: audienceNote }));
+} else if (fold) {
+  console.log(JSON.stringify(walkSummary(visits, { since, until, house: (flag('--house') || '').split(',').filter(Boolean) })));
 } else if (want) {
   const v = visits.find((v) => v.id === want);
   if (!v) { console.error(`No visit ${want}`); process.exit(1); }
@@ -103,7 +116,7 @@ if (summaryOnly) {
   for (const v of visits) if (v.who) people.set(v.who, (people.get(v.who) || 0) + 1);
   console.log(JSON.stringify({ hours, since: new Date(since).toISOString(), audience, audienceNote, visits: visits.map(row),
     people: [...people].map(([who, n]) => ({ who, visits: n })),
-    note: 'A visit is one connection. Guests only watch in production, so only handles have a distance and a path. Kept 35 days; nothing before 2026-11-18.' }));
+    note: 'A visit is one connection. A guest who takes a trial seat has a distance and a path like a handle; `seated` says whether a visit had a body. Kept 35 days; nothing before 2026-11-18.' }));
 } else if (!visits.length) console.log(`No walks in the last ${hours} hours (${dir}).`);
 else {
   const clock = (t) => new Date(t).toISOString().slice(5, 16).replace('T', ' ');

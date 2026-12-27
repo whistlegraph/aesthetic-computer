@@ -129,6 +129,13 @@ was missing or the first observation predates the available lookback.
 `search` covers recognized search hosts and cannot establish a query,
 ranking or unique person. The report includes AC and standalone Rax.
 
+`node rax/walks-cli.mjs --summary --house jeffrey` (the analytics tool's
+`rax_walks` with `summary`) folds the index and motion by week: walkers,
+their moving minutes, who came back, time two or more walkers moved in one
+room at once, and the guest funnel. It names public handles in its ranking,
+as the visit listing does. Guests are browser profiles and FF1 screens are
+counted apart. A walker went further than 100 units in the window.
+
 ### Rax opening comparisons
 
 A direct visit to the Rax homepage can carry fixed campaign tags. Only the
@@ -146,6 +153,10 @@ category in `entry-counts` under the Rax state directory. They expire after
 join these totals to walk records. Reuse a slot only after its counts expire.
 Keep individual totals private. DNT, GPC, disabled tracking and automation
 exclusions also apply here.
+
+On Lith, `node rax/entry-counts-cli.mjs --days 35` (the analytics tool's
+`rax_openings`) sums those counters by slot, label and save category, and by
+day. It reads no other file.
 
 ## Storage and privacy
 

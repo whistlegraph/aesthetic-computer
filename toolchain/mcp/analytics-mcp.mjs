@@ -149,17 +149,31 @@ async function braincellsReport({ hours = 24, limit = 25 } = {}) {
 
 // 👣 Who came into rax (the world under the prompt) and how they moved, read on
 // lith from the server's own walk log by rax/walks-cli.mjs.
-async function raxWalks({ hours = 24, visit, points = 600, audienceOnly = false } = {}) {
-  hours = Number(hours); points = Number(points);
+async function raxWalks({ hours, visit, points = 600, audienceOnly = false, summary = false, house } = {}) {
+  hours = Number(hours ?? (summary ? 840 : 24)); points = Number(points);
   if (!Number.isFinite(hours) || hours <= 0 || hours > 840) throw new Error("hours must be 1..840");
   if (!Number.isInteger(points) || points < 2 || points > 5000) throw new Error("points must be 2..5000");
   if (visit !== undefined && !/^[a-f0-9]{8}$/.test(visit)) throw new Error("visit must be an 8-character visit id");
-  const remote = `cd /opt/ac && node --max-old-space-size=192 rax/walks-cli.mjs --json ${audienceOnly ? "--audience " : ""}${visit ? `--visit ${visit} --points ${points}` : `--hours ${hours}`}`;
+  if (house !== undefined && !/^@?[a-z0-9._-]+(,@?[a-z0-9._-]+)*$/i.test(house)) throw new Error("house must be handles separated by commas");
+  const remote = summary
+    ? `cd /opt/ac && node --max-old-space-size=192 rax/walks-cli.mjs --summary --hours ${hours}${house ? ` --house ${house}` : ""}`
+    : `cd /opt/ac && node --max-old-space-size=192 rax/walks-cli.mjs --json ${audienceOnly ? "--audience " : ""}${visit ? `--visit ${visit} --points ${points}` : `--hours ${hours}`}`;
   const { stdout } = await pexec("ssh", ["-i", sshKey(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", LITH, remote],
     { timeout: 90_000, maxBuffer: 32 * 1024 * 1024 });
   const result = JSON.parse(stdout.slice(stdout.indexOf("{")));
   if (audienceOnly && !Object.hasOwn(result, "measuredConnections")) throw new Error("Rax audience reporting has not rolled out on lith");
+  if (summary && !Array.isArray(result.weeks)) throw new Error("The rax walk summary has not rolled out on lith");
   return result;
+}
+
+// 🏷️ Pages opened from rax's labelled ad links, and how far each got: daily
+// totals the rax server keeps (rax/entry-counts.mjs), summed on lith.
+async function raxOpenings({ days = 35 } = {}) {
+  days = Number(days);
+  if (!Number.isInteger(days) || days < 1 || days > 35) throw new Error("days must be 1..35");
+  const { stdout } = await pexec("ssh", ["-i", sshKey(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", LITH,
+    `cd /opt/ac && node rax/entry-counts-cli.mjs --days ${days}`], { timeout: 30_000, maxBuffer: 1024 * 1024 });
+  return JSON.parse(stdout.slice(stdout.indexOf("{")));
 }
 
 // 📡 rax's wire: how each page's ordered socket and datagram lane brought the
@@ -660,12 +674,22 @@ const TOOLS = [
   },
   {
     name: "rax_walks",
-    description: "Who has been in rax, the 3D world under the prompt (formerly dool), from the server's own walk log on lith: one row per visit with room, public handle or guest name, when they entered, how long they stayed and how far they walked. Pass a visit id for that visit's path (t, x, y, z, yaw), thinned to `points` samples from the recorded 60 a second. The audience summary deduplicates guest profiles and handles that used controls in the foreground. A visit is one connection, not one person; guests only watch, so only handles have a path. Recording began 2026-11-18 and keeps 35 days. Read-only.",
+    description: "Who has been in rax, the 3D world under the prompt (formerly dool), from the server's own walk log on lith: one row per visit with room, public handle or guest name, when they entered, how long they stayed and how far they walked. Pass a visit id for that visit's path (t, x, y, z, yaw), thinned to `points` samples from the recorded 60 a second. The audience summary deduplicates guest profiles and handles that used controls in the foreground. A visit is one connection, not one person; a guest in a trial seat walks and has a path like a handle. Pass summary for the log folded by week instead of every visit (start there: a week of visits is over a megabyte): walkers and their moving minutes, who came back, time two or more walkers moved in one room at once, the guest funnel (profiles, seen, seated, moved, walking) and whether a long first day predicts a return. Recording began 2026-11-18 and keeps 35 days. Read-only.",
     annotations: { readOnlyHint: true, destructiveHint: false },
     inputSchema: { type: "object", additionalProperties: false, properties: {
-      hours: { type: "number", exclusiveMinimum: 0, maximum: 840, description: "Lookback hours; default 24" },
+      hours: { type: "number", exclusiveMinimum: 0, maximum: 840, description: "Lookback hours; default 24, or 840 with summary" },
+      summary: { type: "boolean", description: "Fold the log by week, newest first, instead of listing visits" },
+      house: { type: "string", description: "With summary: handles that run the place, separated by commas (e.g. jeffrey); counted apart and never as company" },
       visit: { type: "string", pattern: "^[a-f0-9]{8}$", description: "A visit id from the listing: return its path" },
       points: { type: "integer", minimum: 2, maximum: 5000, description: "Most path samples to return; default 600" },
+    } },
+  },
+  {
+    name: "rax_openings",
+    description: "How rax's paid openings did after the click: for each test slot (opening-1 to opening-8) and each of its two ads (control, first), the pages that opened visible and focused from that labelled link, how many touched a control and how many made a first jump, in total and by UTC day, split by whether the browser already held a game save. Read it beside the ad platform's own clicks and spend. Totals only: no visits, handles or profiles, and it cannot be joined to rax_walks. Browsers that ask not to be tracked are not counted. Kept 35 days. Read-only.",
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    inputSchema: { type: "object", additionalProperties: false, properties: {
+      days: { type: "integer", minimum: 1, maximum: 35, description: "UTC days including today; default 35" },
     } },
   },
   {
@@ -763,6 +787,7 @@ async function callTool(name, args = {}) {
   const result = name === "visits_report" ? await visitsReport(args)
     : name === "braincells_report" ? await braincellsReport(args)
     : name === "rax_walks" ? await raxWalks(args)
+    : name === "rax_openings" ? await raxOpenings(args)
     : name === "rax_wire" ? await raxWire(args)
     : name === "nopaint_report" ? await nopaintReport(args)
     : name === "network_report" ? await networkReport(args)

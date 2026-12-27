@@ -51,6 +51,10 @@ test('one visit spanning midnight skips unrelated motion and keeps both ends wit
   assert.equal(result.ticks, 10);
   assert.equal(run('--json', '--hours', '72').visits[0].ticks, 10);
   assert.equal(run('--json', '--audience').measuredConnections, 0);
+  const fold = run('--summary', '--hours', '72', '--house', 'jeffrey');
+  assert.equal(fold.weeks.length, 1);
+  assert.deepEqual(fold.house, ['@jeffrey']);
+  assert.deepEqual(fold.weeks[0].handles, { came: 0, walking: 0, minutes: 0 });
 });
 
 test('a million ticks fit in a 64 MiB heap for both listing and sampling', async (t) => {
