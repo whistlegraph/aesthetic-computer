@@ -322,3 +322,15 @@ test('a mismatched edit goes back to libaesel once and only the repaired patch r
   assert.equal(reviewed,1);
   assert.deepEqual(progress,['inexact edit']);
 });
+
+test('the coder can edit what is seen and heard, never accounts, shop, chat, network or its own harness',async () => {
+  const { gameplay, codeFiles } = await import('../ask-code.mjs');
+  const check = 'test/sound-waves.test.mjs';
+  assert.ok(codeFiles(['sound-sight.mjs','sfx.mjs','drone-sfx.mjs','view.mjs',check]));
+  for (const name of ['server','room','account','pair','pairing','pair-desk','gib-t','gib-t-ticket','gib-t-product','voice','voice-ask',
+    'mic-meter','facecam','partition-chat','movement-channel','net','wire','object-store','object-compiler','no-paint-room','scores',
+    'agent-lane','aesel-queue','ask-code','ask-runner','ask-settings','release-record','browser-modules','env']) {
+    assert.ok(!gameplay.has(name+'.mjs'),name);
+    assert.ok(!codeFiles([name+'.mjs',check]),name);
+  }
+});

@@ -1680,7 +1680,10 @@ Only one listener, including the Aesel terminal, can occupy it.
   - By default the model chooses a supported setting. Enable gameplay
     patches with `RAX_ASK_CODE=1` on the Codex worker. Sparse clones need
     `aesel/src/` and `aesel/media/picture/`. The listener and server must
-    both enable coding for that authenticated handle. The model can search
+    both enable coding for that authenticated handle. The module list covers
+    what a player sees, hears and handles. When the reviewer declines a
+    patch, its reason goes to `~/.local/share/rax-asks/reviews.jsonl` on
+    the worker host and nowhere else. The model can search
     and read committed [game modules](ask-code.mjs) and tests. It proposes
     exact edits to up to eight modules and one new regression test. The
     worker builds a private commit, then runs the regression, fixed suite

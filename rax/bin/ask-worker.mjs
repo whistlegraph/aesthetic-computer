@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // A headless Aesel listener. No inbound port. Only the automatic deployment protocol
 // can run this worker, even when talking to an older Rax server.
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { hostname } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { freshSession } from '../../shared/ac-token.mjs';
@@ -163,6 +166,15 @@ if (import.meta.main) {
     if (code && backend !== 'codex') throw Error('Rax coding needs Codex');
     const coder = code ? (await import('../../aesel/src/libaesel.mjs')).raxCoder({
       model,turn:(await import('./ask-codex.mjs')).codexTurn,progress:console.log,
+      // Why the reviewer said no, for the operator alone. It is model text, so
+      // it stays in this host's private file and never reaches Rax or the journal.
+      declined({task,reason,files}) {
+        try {
+          const dir = join(homedir(),'.local/share/rax-asks');
+          mkdirSync(dir,{recursive:true});
+          appendFileSync(join(dir,'reviews.jsonl'),JSON.stringify({at:new Date().toISOString(),task,files,reason})+'\n',{mode:0o600});
+        } catch { console.error('Could not keep the review'); }
+      },
     }) : undefined;
     const adapter = await candidateAdapter({live:true,coder,propose:model ? aeselProposer({backend,model,token}) : undefined});
     const codexAccount = backend === 'codex' ? (await import('./ask-codex.mjs')).codexAccount : undefined;

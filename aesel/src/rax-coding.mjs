@@ -98,7 +98,7 @@ function browse(sources, indexes) {
   return {tools,call:(name,args)=>sourceReply(cursors,call(name,args),args?.file),sourceRemaining:()=>left};
 }
 
-export function raxCoder({model, turn, progress = () => {}}) {
+export function raxCoder({model, turn, progress = () => {}, declined = () => {}}) {
   return async ({task,reference,sources,writable,validate,onDecline}) => {
     const signal = AbortSignal.timeout(540000);
     const indexes = new Map();
@@ -136,6 +136,7 @@ export function raxCoder({model, turn, progress = () => {}}) {
       const result = await review(patch);
       if (result.approve === true) return patch;
       progress("review declined");
+      declined({task,reason:result.reason,files:[...new Set(patch.map(edit => edit.file))]});
       if (reviewed) return decline("review");
       reviewed = true;
       revision = {patch,reason:result.reason};
