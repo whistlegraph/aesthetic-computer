@@ -64,7 +64,8 @@ export function stadiumShot(game) {
 // 🎥 Pictures a second on the stadium screens. Each one draws the court
 // again, so it follows the game's own frames while they arrive on time and
 // steps down with the detail (screen-lod.mjs FrameQuality) when they do not.
-export const stadiumRate=(level,limited)=>limited ? 10 : level<2 ? 60 : level===2 ? 30 : 20;
+// It comes back with the detail too: one slow spell must not hold it down.
+export const stadiumRate=(level,flat)=>flat || level>3 ? 10 : [60,60,30,20][level];
 
 // The room clock bends a little to each ping, and a frame that lands a hair
 // early must not wait for the next one: that would halve 60 to 30.

@@ -14847,7 +14847,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       metal.seaEye=[shot.eye.x,shot.eye.y,shot.eye.z];
       domeSurface.present({lens,lights,metal,clear:sky,roofLayer,flagstoneLayer,softLayers},DECK_MIRROR_LAYER);
       return !!domeSurface.flipY;
-    },xr ? 20 : stadiumRate(qualityLevel,backend==='canvas2d' || slowDevice));
+    },xr ? 20 : stadiumRate(qualityLevel,backend==='canvas2d'));
     const dome = raxball && ballEffects.domeMesh(raxball,programme,projector.eye);
     if (dome) draw(dome,0,0,0,0,0,1,0,false);
     const runoff = dome && ballEffects.wetDome(raxball,course.wash,projector.eye);

@@ -305,7 +305,7 @@ test('the moving crest follows the ship bearing over the glass and leaves runoff
 
 test('the stadium screens keep pace with the display and step down with its detail',async()=>{
   const {stadiumRate,pictureDue}=await import('../raxball-display.mjs');
-  assert.deepEqual([0,1,2,3,4].map(level=>stadiumRate(level,false)),[60,60,30,20,20]);
+  assert.deepEqual([0,1,2,3,4].map(level=>stadiumRate(level,false)),[60,60,30,20,10]);
   assert.equal(stadiumRate(0,true),10);
   // Count the pictures over ten seconds of slightly uneven frames.
   const rate=(fps,hz)=>{
