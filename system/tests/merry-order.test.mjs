@@ -68,3 +68,30 @@ test("bare mo retains native tape timing in links and the corner label", () => {
     assert.equal(merryHudLine(tour, 300, 0).plain, command + " nick pip");
   }
 });
+
+test("a judged slot names where a win and a loss lead", async () => {
+  const { merryOutcome, merryTarget, merrySlot } = await import("../public/aesthetic.computer/lib/merry-order.mjs");
+  assert.deepEqual(merryOutcome("7-hop"), {token: "7-hop"});
+  assert.deepEqual(merryOutcome("7-hop=duck,tally"), {token: "7-hop", win: "duck", lose: "tally"});
+  assert.deepEqual(merryOutcome("hop:3=,again"), {token: "hop:3", win: undefined, lose: "again"});
+  assert.deepEqual(merrySlot(merryOutcome("7-hop=duck").token), {piece: "hop", duration: 7});
+  const run = ["hop", "duck~fast", "tally"].map(piece => ({piece}));
+  assert.equal(merryTarget(run, 0), 1);
+  assert.equal(merryTarget(run, 0, "next"), 1);
+  assert.equal(merryTarget(run, 1, "again"), 1);
+  assert.equal(merryTarget(run, 0, "end"), Infinity);
+  assert.equal(merryTarget(run, 0, "3"), 2);
+  assert.equal(merryTarget(run, 2, "duck"), 1);
+  assert.equal(merryTarget(run, 1, "nowhere"), 2);
+});
+
+test("the judged flag travels through the merry routers and the label", async () => {
+  const { boot: merry } = await import("../public/aesthetic.computer/disks/merry.mjs");
+  const { boot: merryo } = await import("../public/aesthetic.computer/disks/merryo.mjs");
+  const { merryPrefix } = await import("../public/aesthetic.computer/lib/merry-order.mjs");
+  const loc = new URL("https://aesthetic.computer/");
+  const run = (boot, input) => { let to; boot({...parse(input, loc), jump: value => to = value}); return to; };
+  assert.equal(run(merry, "merry:wins:7-ringer:brim=tally,ringer"), "prompt~merry:wins 7-ringer brim=tally,ringer~!autorun");
+  assert.equal(run(merryo, "merryo:wins:ringer:brim"), "prompt~merryo:wins ringer brim");
+  assert.equal(merryPrefix({loop: true, judged: true, pipeline: [{duration: 7}, {duration: 5}]}).prefix, "merryo:wins");
+});

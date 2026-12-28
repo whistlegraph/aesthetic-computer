@@ -1751,6 +1751,39 @@ class TextInput {
     return this.#text;
   }
 
+  // The line left unfinished, while `hideDraftWhenInactive` keeps it out of
+  // `text` (see `deactivate`). Empty when typing, or when nothing waits.
+  get draft() {
+    return !this.canType && this.hideDraftWhenInactive && !this.#text ? this.#lastUserText : "";
+  }
+
+  // Draw that draft where it stood, in `color`, for a piece that lays its own
+  // backdrop over the resting input. Returns the box drawn, or null.
+  paintDraft($, color) {
+    const draft = this.draft;
+    if (!draft) return null;
+    const prompt = this.#prompt;
+    prompt.mapTo(draft);
+    let box = null;
+    for (const [key, index] of Object.entries(prompt.cursorToTextMap)) {
+      const [x, y] = key.split(":").map((c) => parseInt(c));
+      const pos = prompt.pos({ x, y });
+      const cell = prompt.cellsByIndex?.[index];
+      const char = cell ? cell.glyph : draft[index];
+      if (cell?.bitmap) $.paste(cell.bitmap, pos.x, pos.y);
+      else if (char && char !== " " && char.charCodeAt(0) !== 10) {
+        const pic = this.typeface.glyphs[char] || this.typeface.glyphs["?"];
+        $.ink(color).draw(pic, pos, prompt.scale);
+      } else continue;
+      const right = pos.x + prompt.letterWidth, bottom = pos.y + prompt.letterHeight;
+      box = box
+        ? { x: min(box.x, pos.x), y: min(box.y, pos.y), r: Math.max(box.r, right), b: Math.max(box.b, bottom) }
+        : { x: pos.x, y: pos.y, r: right, b: bottom };
+    }
+    prompt.mapTo(this.#text); // The input itself still holds no text.
+    return box && { x: box.x, y: box.y, w: box.r - box.x, h: box.b - box.y };
+  }
+
   #coatCopy(text) {
     return this.copiedCallback?.(text) || text;
   }

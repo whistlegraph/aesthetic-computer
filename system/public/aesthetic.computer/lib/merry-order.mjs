@@ -7,6 +7,25 @@ export function merrySlot(token) {
   return {piece:token};
 }
 
+// A judged slot may say where a win and a loss lead: `piece=win,lose`.
+export function merryOutcome(token) {
+  const at = token.lastIndexOf("=");
+  if (at < 1) return {token};
+  const [win, lose] = token.slice(at + 1).split(",");
+  return {token: token.slice(0, at), win: win || undefined, lose: lose || undefined};
+}
+
+// A target is a slot counted from 1, a piece in the run, `again` or `end`.
+// With none, or one the run does not hold, the next slot follows.
+export function merryTarget(pipeline, index, target) {
+  if (!target || target === "next") return index + 1;
+  if (target === "again") return index;
+  if (target === "end") return Infinity;
+  if (/^\d+$/.test(target)) return Math.min(pipeline.length, Math.max(1, Number(target))) - 1;
+  const at = pipeline.findIndex(entry => (entry.label || entry.piece).split(/[~:]/, 1)[0] === target);
+  return at < 0 ? index + 1 : at;
+}
+
 // Presentation options belong to the lane's command and travel with its URL.
 export const merryFrameParam = /^(?:border\d+|inset\d+|color(?:[a-z]+|[0-9a-f]{6}))$/i;
 
@@ -61,6 +80,7 @@ export function merryPrefix(tour) {
   let prefix = uniform ? "mo" + String(seconds).replace(/^0/, "") : tour.loop ? "merryo" : "merry";
   if (tour.naturalTiming) prefix = "mo";
   if (tour.shuffle) prefix += "*";
+  if (tour.judged) prefix += ":wins";
   if (tour.bpm) prefix += ":bpm" + (tour.displayBpm ?? tour.bpm) + (tour.splitChannel ? "  " : "");
   for (const param of tour.frameParams || []) prefix += ":" + param;
   if (tour.fadeDuration > 0) prefix += ":fade" + String(tour.fadeDuration).replace(/^0/, "");

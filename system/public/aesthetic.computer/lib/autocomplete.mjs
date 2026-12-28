@@ -721,15 +721,65 @@ function ago(when) {
 // lib/mention-roster.mjs) and a bare "@" opens that list at once. Typing
 // narrows it by start, nickname, inside, or letters in order, and the
 // AC-wide handle search answers only when nobody in the room matches.
+//
+// Pass `pieces: true` and "@handle/" lists the pieces that handle has
+// published (`@handle/piece`), newest first, narrowed by what follows the
+// slash. A handle typed in full shows them too, under its own row.
 function createHandleAutocomplete(options = {}) {
-  const { extraTriggers = {}, maxResults, room, ...rest } = options;
+  const { extraTriggers = {}, maxResults, room, pieces, ...rest } = options;
   const limit = maxResults || 8;
   const handleRow = (text) => ({ text, display: `@${text}`, kind: "handle" });
+  // One request per handle: the whole list is short and is filtered here.
+  const published = new Map();
+  const publishedBy = (handle) => {
+    if (!published.has(handle)) {
+      published.set(handle, fetch(`/api/media-collection?for=@${encodeURIComponent(handle)}/piece`)
+        .then((res) => (res.ok ? res.json() : { files: [] }))
+        .then((data) => (data.files || [])
+          .map((url) => String(url).split("/").pop().replace(/\.mjs$/, ""))
+          .reverse())
+        .catch(() => (published.delete(handle), [])));
+    }
+    return published.get(handle);
+  };
+  const pieceRows = async (handle, term, most) => {
+    const starts = [], inside = [];
+    for (const slug of await publishedBy(handle)) {
+      const at = slug.toLowerCase().indexOf(term);
+      if (at === 0) starts.push(slug);
+      else if (at > 0) inside.push(slug);
+    }
+    return [...starts, ...inside].slice(0, most).map((slug) => ({
+      text: `${handle}/${slug}`, display: `@${handle}/${slug}`,
+      kind: "piece", color: [255, 160, 170],
+    }));
+  };
+  // Handles differ by case ("Jeffrey", "jeffrey") and the query arrives
+  // lowered, so every handle spelled that way is asked for its pieces.
+  const spelled = new Map();
+  const spellings = (lowered) => {
+    if (!spelled.has(lowered)) {
+      spelled.set(lowered, fetch(`/api/handles?search=${encodeURIComponent(lowered)}&limit=20`)
+        .then((res) => (res.ok ? res.json() : {}))
+        .then((data) => {
+          const found = (data.handles || []).filter((h) => String(h).toLowerCase() === lowered);
+          return found.length ? found : [lowered];
+        })
+        .catch(() => (spelled.delete(lowered), [lowered])));
+    }
+    return spelled.get(lowered);
+  };
+  const piecesOf = async (handles, term, most) =>
+    (await Promise.all(handles.map((h) => pieceRows(h, term, most)))).flat().slice(0, most);
   return new Autocomplete({
     maxResults: limit,
     triggers: {
       "@": {
         fetch: async (query) => {
+          const slash = pieces ? query.indexOf("/") : -1;
+          if (slash > 0) {
+            return piecesOf(await spellings(query.slice(0, slash)), query.slice(slash + 1), limit);
+          }
           if (room) {
             const here = rankRoster(query, room()).slice(0, limit).map(handleRow);
             if (here.length || !query) return here;
@@ -762,6 +812,13 @@ function createHandleAutocomplete(options = {}) {
                 return aLower.localeCompare(bLower);
               });
             console.log("🔍 Sorted results:", results);
+            // A handle typed in full: its own row, a few near names, its pieces.
+            const whole = pieces ? results.filter((h) => h.text.toLowerCase() === queryLower) : [];
+            if (whole.length) {
+              const near = results.filter((h) => !whole.includes(h)).slice(0, 3);
+              const own = await piecesOf(whole.map((h) => h.text), "", limit - whole.length - near.length);
+              return [...whole, ...near, ...own];
+            }
             return results;
           } catch (err) {
             console.error("🔍 Fetch error:", err);

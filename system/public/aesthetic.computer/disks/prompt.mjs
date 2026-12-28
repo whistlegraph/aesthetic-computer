@@ -17,6 +17,11 @@
     - `mo.05 a b c` -> 50ms each, loops
   - URL-able: `/merryo:0.5-tone:0.5-clock` or `/mo.1:a:b:c`
   - Stop early: `merry:stop` or `stop`
+  - Judged: `merry:wins a b c` starts at the first slot, and a piece that calls
+    `system.merry.report("win" | "lose")` ends its slot at once. A slot may
+    branch: `a=b,c` leads to `b` on a win and `c` on a loss (a piece in the
+    run, a slot number from 1, `again` or `end`). `system.merry` keeps `won`,
+    `lost` and `outcomes`.
   - Example: `merry tone:3 clock:5` plays tone for 3s, then clock for 5s, then returns to prompt
 #endregion */
 
@@ -98,10 +103,10 @@ import { validateHandle } from "../lib/text.mjs";
 import { skyPaper, skyIsDark } from "../lib/sky-paper.mjs";
 import { paintSky } from "../lib/sky-fx.mjs";
 import { paintSnowflakes, SNOW_FRAME_MS } from "../lib/snowflakes.mjs";
-import { merryFrame, merrySlot, nextMerryJoin } from "../lib/merry-order.mjs";
+import { merryFrame, merryOutcome, merrySlot, merryTarget, nextMerryJoin } from "../lib/merry-order.mjs?v=9eef7e859b7a";
 import { generatedTapeRecipe } from "../lib/bag-address.mjs";
 import { synthSpec } from "../lib/synth-tape-format.mjs";
-import { shuffledMerry } from "../lib/merry-order.mjs";
+import { shuffledMerry } from "../lib/merry-order.mjs?v=9eef7e859b7a";
 import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { aeselDesk, aeselLine, paintWork } from "../lib/aesel-work.mjs";
@@ -116,7 +121,7 @@ import { parse } from "../lib/parse.mjs";
 import { signed as shop } from "../lib/shop.mjs";
 import { ordfish } from "./ordfish.mjs";
 import { whistlegraphs as legacyWhistlegraphs } from "./whistlegraphs.mjs";
-import { createHandleAutocomplete } from "../lib/autocomplete.mjs?v=ed3aa672f7e1";
+import { createHandleAutocomplete } from "../lib/autocomplete.mjs?v=167299d50c40";
 import { emojiDraftLayout, emojiMetrics, hasEmoji } from "./common/laklok-emoji.mjs";
 import {
   isPromptInKidlispMode,
@@ -1478,6 +1483,7 @@ async function boot({
   handleAutocomplete = createHandleAutocomplete({
     maxResults: 16, // room for the merged universal result set
     debounceMs: 250, // universal search fans out to the network — ease off
+    pieces: true, // "@handle/" lists what that handle has published
     extraTriggers: {
       $: sigilTrigger("kidlisp", "$", [150, 255, 150]),
       "#": sigilTrigger("painting", "#", [255, 150, 255]),
@@ -2085,7 +2091,7 @@ async function route($, text) {
 
   const activateMerry = async (
     pieceParams,
-    { markAsTaping = false, flashOnSuccess = true, loop = false, naturalTiming = false, originalCommand = "", fadeDuration = 0, shuffle = false, bpm = null } = {}
+    { markAsTaping = false, flashOnSuccess = true, loop = false, naturalTiming = false, originalCommand = "", fadeDuration = 0, shuffle = false, bpm = null, judged = false } = {}
   ) => {
     if (!pieceParams || pieceParams.length === 0) {
       flashColor = [255, 0, 0];
@@ -2124,7 +2130,9 @@ async function route($, text) {
       const param = token.trim();
       if (!param) return;
 
-      const slot = merrySlot(param);
+      const fork = merryOutcome(param);
+      if (fork.win || fork.lose) judged = true;
+      const slot = merrySlot(fork.token);
       const piece = slot.piece;
       const explicitDuration = slot.duration !== undefined;
       let duration = slot.duration ?? defaultDuration;
@@ -2134,7 +2142,7 @@ async function route($, text) {
         const automatic = naturalTiming && !explicitDuration;
         if (automatic && disk === "video" && (mode === "scrub" || mode === "synth")) duration = synthSpec(rest).duration;
         const postedCode = automatic && (piece.match(/^!(.+)$/) || piece.match(/^video~!(.+)$/))?.[1];
-        pipeline.push({piece, duration, label, explicitDuration, postedCode});
+        pipeline.push({piece, duration, label, explicitDuration, postedCode, win: fork.win, lose: fork.lose});
       }
     });
 
@@ -2168,7 +2176,7 @@ async function route($, text) {
     // Recipes share one disk module; their PCM and waveforms are separate assets.
     const pieceNames = [...new Set(pipeline.map(({piece}) => /^(?:video~|!)/.test(piece) ? "video" : piece.split(/[~:]/, 1)[0]))];
     let openingIndex = 0;
-    if (!shuffle && !bpm && !pipeline.some(entry => entry.postedCode)) {
+    if (!shuffle && !bpm && !judged && !pipeline.some(entry => entry.postedCode)) {
       const total = pipeline.reduce((sum, entry) => sum + entry.duration, 0);
       let position = ((clock?.time?.()?.getTime?.() ?? Date.now()) / 1000) % total;
       while (openingIndex < pipeline.length - 1 && position >= pipeline[openingIndex].duration) {
@@ -2243,7 +2251,7 @@ async function route($, text) {
     // This means all devices will calculate the same position in the cycle
     const splitElapsed = splitStart === null ? null : (Date.now() - splitStart) * rate;
     const cyclePosition = splitElapsed !== null ? Math.max(0, splitElapsed) % totalDurationMs :
-      shuffle || bpm || pipeline.some(entry => entry.postedCode) ? 0 : now % totalDurationMs;
+      shuffle || bpm || judged || pipeline.some(entry => entry.postedCode) ? 0 : now % totalDurationMs;
     
     // Calculate the start of the current cycle (when it began in UTC)
     // Give a shuffled split score its full opening phrase, then cut on the
@@ -2289,6 +2297,7 @@ async function route($, text) {
       originalCommand, // Store for backspace editing
       getUTCTime, // Store the helper for use in setTimeout calculations
       fadeDuration, // Crossfade duration in seconds (0 = no fade)
+      judged, won: 0, lost: 0, outcomes: [], // 🏁 What the pieces reported.
     };
 
     console.log("🎄 Merry pipeline:", pipeline, `total: ${totalDuration}s`);
@@ -2457,7 +2466,7 @@ async function route($, text) {
 
       if (index >= pipeline.length) {
         const merryState = system.merry;
-        if (merryState?.loop && merryState.running) {
+        if (merryState?.loop && merryState.running && index !== Infinity) {
           if (merryState.shuffle) {
             merryState.previousOrder = pipeline.slice();
             pipeline.splice(0, pipeline.length, ...merryState.nextOrder);
@@ -2522,6 +2531,29 @@ async function route($, text) {
       };
       playing.tapeReady = null;
       const entry = pipeline[index];
+      if (judged) {
+        // 🏁 The piece may call its slot: a win or a loss ends it now and
+        // leads where the slot says. A slot that runs out is not judged.
+        let open = true;
+        const settle = (result, at) => {
+          if (!open || system.merry !== playing || !playing.running) return;
+          open = false;
+          clearTimeout(playing.advanceTimer);
+          const won = result === "win" || result === true;
+          const lost = result === "lose" || result === false;
+          if (won) playing.won += 1;
+          if (lost) playing.lost += 1;
+          if (won || lost) playing.outcomes.push({piece: entry.piece, won});
+          if (playing.outcomes.length > 64) playing.outcomes.shift();
+          console.log(`🎄🏁 ${entry.piece} ${won ? "won" : lost ? "lost" : "moved on"}, ${playing.won} won ${playing.lost} lost`);
+          playing.elapsedTime += entry.duration;
+          playing.currentPieceStart = at;
+          startMerryPiece(merryTarget(pipeline, index, won ? entry.win : lost ? entry.lose : undefined));
+        };
+        // Each slot has its own `report`: one kept from an earlier slot is spent.
+        playing.report = result => settle(result, getUTCTime());
+        advance = () => settle(undefined, deadline);
+      }
       if (entry.postedCode) {
         // A posted tape's media reports its true duration once presentation starts.
         // Loading time is outside its slot. An unavailable tape keeps the legacy timeout.
@@ -2807,9 +2839,10 @@ async function route($, text) {
     
     // 🎄✨ Parse :fade option from colon params (e.g., merryo:fade, mo1:fade.5)
     const slugColonParts = slug.split(":").slice(1); // Everything after the first colon segment
-    let fadeDuration = 0, bpm = null;
+    let fadeDuration = 0, bpm = null, judged = false;
     const nonFadeColonParts = [];
     for (const part of slugColonParts) {
+      if (part === "wins") { judged = true; continue; }
       if (/^bpm\d+(?:\.\d+)?$/.test(part)) {
         bpm = Number(part.slice(3));
         if (bpm < 20 || bpm > 400) { notice("BPM 20–400", ["yellow","red"]); return true; }
@@ -2840,7 +2873,7 @@ async function route($, text) {
       flashOnSuccess: true,
       loop,
       naturalTiming: slugWithoutColon === "mo" || slugWithoutColon === "mo*",
-      bpm,
+      bpm, judged,
       shuffle: slugWithoutColon === "merryo*" || slugWithoutColon === "mo*" || /^mo(?:\d+|\.\d+)\*$/.test(slugWithoutColon),
       originalCommand: text, // Store the full original text (already has proper format)
       fadeDuration,
@@ -6639,6 +6672,18 @@ function paint($) {
     fairyAtMimes = false;
   }
 
+  // ✍️ A line left unfinished waits on the curtain, faded, where it was
+  // typed: the input keeps it out of its own text while it rests, so the
+  // curtain can clear, and the caret below already stands at its end.
+  if (showLoginCurtain) {
+    $.layer(3);
+    const text = $.system.prompt.input.pal?.text;
+    const draftBox = $.system.prompt.input.paintDraft?.($,
+      curtainClear || !Array.isArray(text) ? [255, 255, 255, 150] : [...text.slice(0, 3), 150]);
+    $.layer(1);
+    if (draftBox) curtain?.claim("draft", draftBox);
+  }
+
   if (showLoginCurtain && flairEnabled) {
     const input = $.system.prompt.input;
 
@@ -9379,7 +9424,8 @@ function act({
       // one stroke. Tab completes in place, with
       // a trailing space after @handles so a piece can follow.
       const going = native?.action === "choose" || e.is("keyboard:down:enter");
-      const trail = !going && handleAutocomplete.activeTrigger === "@" ? " " : "";
+      const trail = !going && handleAutocomplete.activeTrigger === "@" &&
+        handleAutocomplete.selected.kind !== "piece" ? " " : "";
       system.prompt.input.text = newText + trail;
       if (singleLineEditor) {
         system.prompt.input.addUserText(system.prompt.input.text);
@@ -9420,7 +9466,7 @@ function act({
       const newText = handleAutocomplete.getCompletedText(system.prompt.input.text, cursorPos);
       // Trailing space only after @handles (so you can keep typing a piece);
       // sigil codes ($cow / #pic / !tape) stay bare so Enter runs them.
-      const trail = handleAutocomplete.activeTrigger === "@" ? " " : "";
+      const trail = handleAutocomplete.activeTrigger === "@" && result.clicked.kind !== "piece" ? " " : "";
       system.prompt.input.text = newText + trail;
       if (singleLineEditor) {
         system.prompt.input.addUserText(system.prompt.input.text);

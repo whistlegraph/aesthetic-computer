@@ -11,6 +11,7 @@ const WW = 13;        // wall width
 const GH = 64;        // gap height
 
 let player, walls, stars, score, speed, state, best, tick, deathFlash;
+let report; // In a judged merry run: three walls win the slot, a hit loses it.
 
 function reset(sh = 160) {
   player = { y: sh * 0.38, vy: 0, sq: 1 };
@@ -22,7 +23,8 @@ function reset(sh = 160) {
   state = "playing";
 }
 
-function boot({ screen }) {
+function boot({ screen, system }) {
+  report = system.merry?.judged ? system.merry.report : null;
   best = 0;
   stars = Array.from({ length: 28 }, (_, i) => ({
     x: (i * 137 + 11) % screen.width,
@@ -62,6 +64,7 @@ function sim({ screen, sound }) {
       w.passed = true;
       score++;
       if (score > best) best = score;
+      if (score === 3) report?.("win");
       if (score % 5 === 0) {
         sound.synth({ type: "triangle", tone: 1047, attack: 0, decay: 0.1, duration: 0.1, volume: 0.25 });
         sound.synth({ type: "triangle", tone: 1319, attack: 0.06, decay: 0.1, duration: 0.1, volume: 0.2 });
@@ -89,6 +92,7 @@ function sim({ screen, sound }) {
     if (hitX && !inGap) {
       state = "dead";
       deathFlash = 12;
+      setTimeout(() => report?.("lose"), 600);
       sound.synth({ type: "sawtooth", tone: 280, attack: 0, decay: 0.14, duration: 0.14, volume: 0.55 });
       sound.synth({ type: "sawtooth", tone: 140, attack: 0.09, decay: 0.28, duration: 0.28, volume: 0.42 });
       return;
@@ -175,6 +179,7 @@ function act({ event: e, screen, sound, needsPaint }) {
   if (!go) return;
 
   if (state === "dead") {
+    if (report) return;
     reset(screen.height);
     needsPaint();
     return;
