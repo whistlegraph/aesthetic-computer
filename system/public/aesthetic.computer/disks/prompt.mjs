@@ -22,6 +22,9 @@
     branch: `a=b,c` leads to `b` on a win and `c` on a loss (a piece in the
     run, a slot number from 1, `again` or `end`). `system.merry` keeps `won`,
     `lost` and `outcomes`.
+  - Tuned: `merry:tune` keeps one tune going under every piece (120 BPM on
+    the network clock, `lib/merry-tune.mjs`). With `wins` a result is sung
+    over it and the next slot starts on the beat.
   - Example: `merry tone:3 clock:5` plays tone for 3s, then clock for 5s, then returns to prompt
 #endregion */
 
@@ -103,10 +106,11 @@ import { validateHandle } from "../lib/text.mjs";
 import { skyPaper, skyIsDark } from "../lib/sky-paper.mjs";
 import { paintSky } from "../lib/sky-fx.mjs";
 import { paintSnowflakes, SNOW_FRAME_MS } from "../lib/snowflakes.mjs";
-import { merryFrame, merryOutcome, merrySlot, merryTarget, nextMerryJoin } from "../lib/merry-order.mjs?v=9eef7e859b7a";
+import { merryFrame, merryOutcome, merrySlot, merryTarget, nextMerryJoin } from "../lib/merry-order.mjs?v=f26bd3f39485";
 import { generatedTapeRecipe } from "../lib/bag-address.mjs";
 import { synthSpec } from "../lib/synth-tape-format.mjs";
-import { shuffledMerry } from "../lib/merry-order.mjs?v=9eef7e859b7a";
+import { beatMs, cheer, playTune } from "../lib/merry-tune.mjs?v=4298036f55fc";
+import { shuffledMerry } from "../lib/merry-order.mjs?v=f26bd3f39485";
 import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { aeselDesk, aeselLine, paintWork } from "../lib/aesel-work.mjs";
@@ -2006,6 +2010,7 @@ async function route($, text) {
     clearInterval(merryState.tempoGlideTimer);
 
     clearTimeout(merryState.advanceTimer);
+    merryState.stopTune?.();
     if (merryState.paintInterval != null) {
       clearInterval(merryState.paintInterval);
       merryState.paintInterval = null;
@@ -2091,7 +2096,7 @@ async function route($, text) {
 
   const activateMerry = async (
     pieceParams,
-    { markAsTaping = false, flashOnSuccess = true, loop = false, naturalTiming = false, originalCommand = "", fadeDuration = 0, shuffle = false, bpm = null, judged = false } = {}
+    { markAsTaping = false, flashOnSuccess = true, loop = false, naturalTiming = false, originalCommand = "", fadeDuration = 0, shuffle = false, bpm = null, judged = false, tune = false } = {}
   ) => {
     if (!pieceParams || pieceParams.length === 0) {
       flashColor = [255, 0, 0];
@@ -2259,6 +2264,7 @@ async function route($, text) {
     const barAligned = shuffle && splitElapsed === null && !bpm &&
       pipeline.every(({piece, duration}) => /^split[:~]/.test(piece) && duration % 2 === 0);
     const cycleStartTime = barAligned ? Math.ceil(now / 2000) * 2000 :
+      judged && tune ? Math.ceil(now / (2 * beatMs)) * 2 * beatMs : // A tuned run opens on the beat.
       now - cyclePosition - Math.min(0, splitElapsed ?? 0);
     
     // Calculate which piece we should be on and how far into it
@@ -2298,6 +2304,7 @@ async function route($, text) {
       getUTCTime, // Store the helper for use in setTimeout calculations
       fadeDuration, // Crossfade duration in seconds (0 = no fade)
       judged, won: 0, lost: 0, outcomes: [], // 🏁 What the pieces reported.
+      tune, stopTune: tune ? playTune(sound, utc) : null, // 🎶 One tune under every piece.
     };
 
     console.log("🎄 Merry pipeline:", pipeline, `total: ${totalDuration}s`);
@@ -2546,12 +2553,21 @@ async function route($, text) {
           if (won || lost) playing.outcomes.push({piece: entry.piece, won});
           if (playing.outcomes.length > 64) playing.outcomes.shift();
           console.log(`🎄🏁 ${entry.piece} ${won ? "won" : lost ? "lost" : "moved on"}, ${playing.won} won ${playing.lost} lost`);
-          playing.elapsedTime += entry.duration;
-          playing.currentPieceStart = at;
-          startMerryPiece(merryTarget(pipeline, index, won ? entry.win : lost ? entry.lose : undefined));
+          const go = () => {
+            if (system.merry !== playing || !playing.running) return;
+            playing.elapsedTime += entry.duration;
+            playing.currentPieceStart = at;
+            startMerryPiece(merryTarget(pipeline, index, won ? entry.win : lost ? entry.lose : undefined));
+          };
+          if (!tune || at <= getUTCTime()) return go();
+          // 🎶 The result is sung, and the next slot waits for its beat.
+          if (won || lost) cheer(sound, won);
+          playing.advanceTimer = setTimeout(go, at - getUTCTime());
         };
         // Each slot has its own `report`: one kept from an earlier slot is spent.
-        playing.report = result => settle(result, getUTCTime());
+        // In a tuned run the slot after starts on an even beat, once a result has had its moment.
+        const onBeat = (after) => Math.ceil((getUTCTime() + after) / (2 * beatMs)) * 2 * beatMs;
+        playing.report = result => settle(result, !tune ? getUTCTime() : onBeat(result === undefined ? 0 : 1.4 * beatMs));
         advance = () => settle(undefined, deadline);
       }
       if (entry.postedCode) {
@@ -2839,10 +2855,11 @@ async function route($, text) {
     
     // 🎄✨ Parse :fade option from colon params (e.g., merryo:fade, mo1:fade.5)
     const slugColonParts = slug.split(":").slice(1); // Everything after the first colon segment
-    let fadeDuration = 0, bpm = null, judged = false;
+    let fadeDuration = 0, bpm = null, judged = false, tune = false;
     const nonFadeColonParts = [];
     for (const part of slugColonParts) {
       if (part === "wins") { judged = true; continue; }
+      if (part === "tune") { tune = true; continue; }
       if (/^bpm\d+(?:\.\d+)?$/.test(part)) {
         bpm = Number(part.slice(3));
         if (bpm < 20 || bpm > 400) { notice("BPM 20–400", ["yellow","red"]); return true; }
@@ -2873,7 +2890,7 @@ async function route($, text) {
       flashOnSuccess: true,
       loop,
       naturalTiming: slugWithoutColon === "mo" || slugWithoutColon === "mo*",
-      bpm, judged,
+      bpm, judged, tune,
       shuffle: slugWithoutColon === "merryo*" || slugWithoutColon === "mo*" || /^mo(?:\d+|\.\d+)\*$/.test(slugWithoutColon),
       originalCommand: text, // Store the full original text (already has proper format)
       fadeDuration,

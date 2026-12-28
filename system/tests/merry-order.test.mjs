@@ -94,4 +94,6 @@ test("the judged flag travels through the merry routers and the label", async ()
   assert.equal(run(merry, "merry:wins:7-ringer:brim=tally,ringer"), "prompt~merry:wins 7-ringer brim=tally,ringer~!autorun");
   assert.equal(run(merryo, "merryo:wins:ringer:brim"), "prompt~merryo:wins ringer brim");
   assert.equal(merryPrefix({loop: true, judged: true, pipeline: [{duration: 7}, {duration: 5}]}).prefix, "merryo:wins");
+  assert.equal(run(merryo, "merryo:wins:tune:8-ringer"), "prompt~merryo:wins:tune 8-ringer");
+  assert.equal(merryPrefix({loop: true, judged: true, tune: true, pipeline: [{duration: 7}, {duration: 5}]}).prefix, "merryo:wins:tune");
 });

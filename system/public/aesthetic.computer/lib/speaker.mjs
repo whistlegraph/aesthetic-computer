@@ -426,6 +426,7 @@ class SpeakerProcessor extends AudioWorkletProcessor {
       if (msg.type === "kill:all") {
         const running = this.#running;
         Object.keys(running).forEach((key) => {
+          if (running[key]?.keep) return; // A merry's tune plays on through a piece change.
           running[key]?.kill();
           delete running[key];
         });
@@ -656,6 +657,7 @@ class SpeakerProcessor extends AudioWorkletProcessor {
           // if (duration === Infinity && msg.data.id > -1n) {
           this.#running[msg.data.id] = sound; // Index by the unique id.
           // }
+          if (msg.data.keep) sound.keep = true;
 
           if (msg.data.ui) {
             const pitch = msg.data.type === "sample" ? 440 * synthOptions.speed : synthOptions.tone;

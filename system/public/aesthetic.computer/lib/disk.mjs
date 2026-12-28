@@ -14342,6 +14342,7 @@ async function makeFrame({ data: { type, content } }) {
       immediate = false, // Bypass the next frame batch for latency-critical input.
       probe = null, // Opt-in main-thread → AudioWorklet profiling metadata.
       at, // Wall-clock ms (Date.now) to be heard at; sent ahead, it lands on the sample.
+      keep = false, // Outlast a piece change, where every other voice is killed.
       generator = null, // Custom waveform generator function for type "custom"
       // 🐦 Expression — all optional; see lib/sound/synth.mjs `_express`.
       slide, // hz or note to glide to (exponentially) over slideDuration
@@ -14377,6 +14378,7 @@ async function makeFrame({ data: { type, content } }) {
         soundData.decay = Math.min(1, decay * (0.92 + Math.random() * 0.16));
       }
       if (Number.isFinite(at)) soundData.at = at;
+      if (keep) soundData.keep = true;
       // `tone` stays top-level (bios telemetry reads it); the expression
       // rides in `options`, which is what the worklet hands to Synth.
       const options = { tone };

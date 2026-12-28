@@ -1,72 +1,78 @@
 // onebut, 26.12.28
-// What a one-button microgame shares: the button, the clock it runs against,
-// and where a win or a loss goes. In a `merry:wins` run the result moves the
-// run on; alone, the game shows it and a press plays again.
+// What a one-button microgame shares: the button, the beat it plays on, and
+// where a win or a loss goes. The beat is the network clock's 120 BPM, the
+// same one `merry:tune` plays on, so a game's cues land in the tune. In a
+// `merry:wins` run the result moves the run on; alone, the game plays its
+// own tune and starts over.
 
-const beat = 650; // ms a result stays up before anything follows it.
+import { beatMs, cheer, playTune } from "./merry-tune.mjs?v=4298036f55fc";
 
 export const down = (e) => (e.is("touch") || e.is("keyboard:down:space")) && !e.repeat;
 export const up = (e) => e.is("lift") || e.is("keyboard:up:space");
 
-// A press that counts in this round: one still landing from the game before
-// (the last pump of a balloon) is let go by.
-export const press = (r, e) => down(e) && performance.now() - r.began > 350;
+let stopTune; // The tune of a game played alone.
 
-// One play. `seconds` is its length alone; in a run the slot sets it, less
-// the beat the result needs before the slot is over.
-export function round(system, seconds = 6) {
+// One play of up to `beats` beats. Beat 0 is the first even beat after a
+// breath, so a game opens on the tune's strong beat; before it, the count is
+// negative. In a run the slot may leave fewer beats than the game asks for.
+export function round({ system, clock, sound }, beats = 12) {
   const run = system?.merry?.judged ? system.merry : null;
-  const slot = run?.pipeline[run.currentIndex]?.duration;
+  const now = clock.time().getTime();
+  const zero = Math.ceil((now + 300) / (2 * beatMs)) * 2 * beatMs;
+  if (!system?.merry?.tune) stopTune ??= playTune(sound, () => clock.time().getTime());
+  const slotEnd = run && run.currentPieceStart + run.pipeline[run.currentIndex].duration * 1000;
+  const beat = (now - zero) / beatMs;
   return {
-    began: performance.now(),
-    length: run ? Math.max(2, slot - 1) : seconds,
-    level: run?.cycleCount || 0, // Each lap of a looping run asks for more.
+    clock, zero, beat, was: beat, dt: 0,
+    beats: run ? Math.max(4, Math.min(beats, Math.floor((slotEnd - zero) / beatMs) - 2)) : beats,
+    level: run?.cycleCount || 0, // Each lap of a looping run asks for a little more.
     report: run?.report,
+    tuned: !!run?.tune,
     alone: !run,
     result: null, // "win" | "lose"
-    at: 0,
-    tick: performance.now(),
+    at: 0, // The beat the result came on.
   };
 }
 
-// Seconds played (the clock stops at the result), and the share of it left.
-export const played = (r) => ((r.result ? r.at : performance.now()) - r.began) / 1000;
-export const left = (r) => Math.max(0, 1 - played(r) / r.length);
+// The beat right now, for a press.
+export const since = (r) => (r.clock.time().getTime() - r.zero) / beatMs;
 
-// Seconds since the last call, for a `sim` that moves by real time.
-export function step(r) {
-  const now = performance.now(), dt = Math.min(0.1, (now - r.tick) / 1000);
-  r.tick = now;
-  return dt;
+// From `sim`: move the round's beat on. `dt` is the seconds that passed.
+export function tick(r) {
+  r.was = r.beat;
+  r.beat = since(r);
+  r.dt = Math.min(0.1, Math.max(0, (r.beat - r.was) * beatMs / 1000));
+  return r;
 }
+
+// True on the one `sim` in which beat `b` goes by.
+export const crossed = (r, b) => r.was < b && r.beat >= b;
+
+// Play `spec` on beat `b` to the sample: it is sent half a beat ahead.
+export function cue(r, sound, b, spec) {
+  if (!crossed(r, b - 0.5)) return;
+  const wall = Date.now() - r.clock.time().getTime();
+  sound?.synth?.({ ...spec, at: r.zero + b * beatMs + wall });
+}
+
+// A press that counts: one still landing from the game before is let go by.
+export const press = (r, e) => down(e) && !r.result && since(r) > -0.3;
 
 export function end(r, won, sound) {
   if (r.result) return;
   r.result = won ? "win" : "lose";
-  r.at = performance.now();
-  (won ? [523.25, 783.99] : [311.13, 207.65]).forEach((tone, i) => setTimeout(() =>
-    sound?.synth?.({ type: won ? "triangle" : "sawtooth", tone, duration: 0.14, attack: 0.01, decay: 0.6, volume: 0.3 }), i * 90));
+  r.at = since(r);
+  r.report?.(r.result); // The run moves on in time.
+  if (!r.tuned) cheer(sound, won); // A tuned run sings the result itself.
 }
 
-// From `sim`: a run hears the result once it has had its beat.
-export function settle(r) {
-  if (!r.report || !r.result || performance.now() - r.at < beat) return;
-  r.report(r.result);
-  r.report = null;
-}
+// Beats since the result, or -1 while the game is still open.
+export const after = (r) => (r.result ? r.beat - r.at : -1);
 
-// Alone, the game is over and a press may start it again.
-export const over = (r) => r.alone && !!r.result && performance.now() - r.at > beat;
+// Alone, the game starts over four beats after it ends.
+export const again = (r) => r.alone && after(r) > 4;
 
-// Over the game's own picture: the clock along the bottom, the word that
-// says what to do, then the result.
-export function frame({ ink, screen }, r, word) {
-  const { width: w, height: h } = screen, share = left(r);
-  ink(0, 0, 0, 90).box(0, h - 4, w, 4);
-  ink(share > 0.3 ? [255, 255, 255] : [255, 90, 70]).box(0, h - 4, Math.round(w * share), 4);
-  if (!r.result) return ink(255, 255, 255, 230).write(word, { center: "x", y: h - 20 });
-  const won = r.result === "win";
-  ink(won ? [60, 220, 120, 70] : [230, 60, 60, 70]).box(0, 0, w, h);
-  ink(won ? [200, 255, 215] : [255, 205, 195]).write(won ? "yes" : "no", { center: "xy", size: 2 });
-  if (over(r)) ink(255, 255, 255, 160).write("press to play again", { center: "x", y: h - 20 });
+export function leave() {
+  stopTune?.();
+  stopTune = null;
 }

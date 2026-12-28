@@ -81,6 +81,7 @@ export function merryPrefix(tour) {
   if (tour.naturalTiming) prefix = "mo";
   if (tour.shuffle) prefix += "*";
   if (tour.judged) prefix += ":wins";
+  if (tour.tune) prefix += ":tune";
   if (tour.bpm) prefix += ":bpm" + (tour.displayBpm ?? tour.bpm) + (tour.splitChannel ? "  " : "");
   for (const param of tour.frameParams || []) prefix += ":" + param;
   if (tour.fadeDuration > 0) prefix += ":fade" + String(tour.fadeDuration).replace(/^0/, "");
