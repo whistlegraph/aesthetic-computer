@@ -1420,10 +1420,11 @@ function schemeCamera(me, players, elapsed) {
   for (const key of ['x', 'y', 'zoom']) schemeCam[key] += (want[key] - schemeCam[key]) * k;
   return (schemeCam = { ...want, x: schemeCam.x, y: schemeCam.y, zoom: schemeCam.zoom });
 }
-// ✖️ Times Tower (times.mjs), the origin's one scheme while its mode is `times`. The screen
+// ✖️ Times Tower (times.mjs), the origin's one scheme while its mode is `times`. A body is in it from the
+// start tramp until it is down on the ice again (`player.times`), and walks as anywhere before and after. In it the screen
 // never turns, and the whole of it is the control: a tap is the place to land, and a drag
 // carries that place along under the finger. A typed number goes to the pad that holds it.
-const climb = { lens: operator(matchMedia('(prefers-reduced-motion: reduce)').matches), to: null, finger: null, was: null, typed: '', typedAt: 0, pad: null, calls: -1, pressed: false };
+const climb = { lens: operator(matchMedia('(prefers-reduced-motion: reduce)').matches), to: null, finger: null, was: null, typed: '', typedAt: 0, pad: null, calls: -1, held: false, pressed: false };
 const towerHands = () => seat >= 0 && !!player?.times && player.alive !== false && sheetOpen && !typing() && !radial.open && !dock && !deckOut();
 // Where a point on the glass is in the world, at the height of the tramp the body is bound for. → [x, z]
 function towerUnder(x, y) {
@@ -1498,8 +1499,17 @@ function towerSound(t) {
 // Once a frame: a landing spends the touch that chose it, and a launch sends a typed number on to its pad.
 function towerStep() {
   const t = player?.times;
-  if (!t || seat < 0) { if (climb.calls >= 0) Object.assign(climb, { to: null, finger: null, typed: '', pad: null, calls: -1, pressed: false }), climb.lens.clear(); return; }
-  if (locked()) document.exitPointerLock();
+  if (!t || seat < 0) {
+    if (climb.calls < 0) return;
+    // Out of the tower (down on the ice, or gone to the shop): the body's own eye again, and the pointer it had.
+    Object.assign(climb, { to: null, finger: null, typed: '', pad: null, calls: -1, pressed: false });
+    climb.lens.clear();
+    if (climb.held && seat >= 0 && !touch.active) { try { Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch {} }
+    climb.held = false;
+    return;
+  }
+  // (In the tower the pointer is free: a click is a place to land.)
+  if (locked()) { climb.held = true; document.exitPointerLock(); }
   if (t.calls !== climb.calls) {
     if (climb.calls >= 0 && t.calls > climb.calls) {
       climb.lens.hit(Math.min(1, (t.press?.depth || 0.6) / 1.8));
@@ -12274,7 +12284,7 @@ function step(now, xr) {
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
     third: outside,
     scheme: player?.times && seat >= 0 ? TIMES_SCHEME : scheme(),
-    times: isBowl(room) && liveBowl()?.bowlMode === TIMES_BOWL ? { to: climb.to, typed: climb.typed, back: player?.times && player.alive === false ? Math.max(0, Math.ceil((player.respawnAt - (snapshot?.tick ?? 0)) / HZ)) : null } : null, // ✖️ the tower stands here; the touch and the typed number, and 💥 the seconds a body that is out has left of whoever is in it (times.mjs)
+    times: isBowl(room) && liveBowl()?.bowlMode === TIMES_BOWL ? { to: climb.to, typed: climb.typed } : null, // ✖️ the tower stands here; the touch and the typed number of whoever is in it (times.mjs)
     ...(player?.times && seat >= 0 && { third: true }), // (the camera is overhead there: the body is the thing to watch)
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],

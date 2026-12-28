@@ -2,9 +2,9 @@
 // One button. Hold to let the spider down on its thread and let go level
 // with the fly's shelf. Short of it, lower again; the floor is too far.
 
-import { after, again, crossed, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=7e8208e224d9";
-import { frame, gold, oval, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=fcc926fe6eb1";
-import { candle, cobweb, gable, mascot, pane, room, spider } from "../lib/onebut-spooky.mjs?v=e50526300a3f";
+import { after, again, crossed, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=64c34e01a0b3";
+import { frame, gold, oval, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=59e4dc45c81a";
+import { candle, cobweb, gable, mascot, pane, room, spider } from "../lib/onebut-spooky.mjs?v=e77d7417684e";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const low = 0.4, high = 0.75; // Where the spider is level with the shelf, as shares of the way down.

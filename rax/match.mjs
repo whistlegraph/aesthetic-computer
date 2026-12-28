@@ -1,5 +1,5 @@
 import { bellNear, canRing } from './bell-grip.mjs';
-import { approachingEntry, entryGrace, drop as sinkSeconds, falling } from './midlife.mjs';
+import { approachingEntry, entryGrace, drop as sinkSeconds, falling, gate as shopGate } from './midlife.mjs';
 import { POP_COST } from './pop.mjs';
 import { SUNGLASSES_COST, lensFor } from './sunglasses.mjs';
 import { TEE_COST, teeWorn } from './gib-t-product.mjs';
@@ -93,7 +93,7 @@ import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, r
 import { command, commandActive, deviceBox, waveArt, bowlMovement } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { SnowFight, SNOW_SCHEME } from './snowball.mjs';
-import { fly, arrive, back, FLIGHT } from './times.mjs';
+import { fly, arrive, back, enter, onStart, FLIGHT } from './times.mjs';
 import { Ribbons } from './ribbons.mjs';
 import { holdRibbons } from './maypole.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
@@ -315,7 +315,7 @@ export class Match {
     if (this.spawnAt) Object.assign(p, this.spawnAt(seat));
     if (this.stageScheme === 'flying-heads') Object.assign(p, this.waveSpawn(seat));
     if (this.stageScheme === 'tower-trampoline') this.liftOntoMat(p);
-    if (this.times) return run ? arrive({ ...p, times: back(run) }, null, run.n) : arrive(p, this.timesSeed());
+    if (this.times && run) return arrive({ ...p, times: back(run) }, null, run.n);
     return this.arena ? Object.assign(p, arenaSpawn(seat, life)) : p;
   }
   // Keep the eye and its stance across a restart. A new body gets fresh
@@ -1209,8 +1209,8 @@ export class Match {
   focusedBowl = false;
   snowFight = null;
   ribbons = null; // 🪢 the maypole's, where there is one (ribbons.mjs)
-  // ✖️ Times Tower (times.mjs) stands on the ice, and whoever is here or joins is in it:
-  // a body there is flown by the tower's own step, from a seed of its own.
+  // ✖️ Times Tower (times.mjs) stands on the ice. A body walks the ice as it does anywhere; from the start tramp
+  // on it is in the tower, flown by the tower's own step from a seed of its own, until it is down on the ice again.
   times = false;
   timesSeed() { return Math.floor(this.random() * 0x7fffffff) + 1; }
   // 💥 A wrong pad is a gib pad (times.mjs FLIGHT.out): the body comes apart on it and is out, watched from overhead.
@@ -1231,8 +1231,7 @@ export class Match {
     if (this.times === !!on) return;
     this.times = !!on;
     for (const s of this.seats) if (s?.player) {
-      if (on) { if (s.player.alive) s.player = arrive(s.player, this.timesSeed()); }
-      else {
+      if (!on && s.player.times) {
         delete s.player.times;
         if (s.player.alive) Object.assign(s.player, spawnPoint(s.player.seat, this.half), { y: CFG.eyeHeight, vx: 0, vy: 0, vz: 0, onGround: true });
       }
@@ -2990,7 +2989,7 @@ export class Match {
     const seat = this.seats.indexOf(null);
     if (seat < 0) return -1;
     const fresh = this.fresh(seat);
-    const player = dropIn && !this.arena && !this.times ? { ...skyEntry(fresh), respawnTick: this.tick } : fresh;
+    const player = dropIn && !this.arena ? { ...skyEntry(fresh), respawnTick: this.tick } : fresh;
     this.seats[seat] = { player, ack: 0, queue: [], last: {}, joinedAt: this.tick };
     this.jungle?.equip(this);
     this.bowlBall?.assign(this.seats[seat]);
@@ -3390,7 +3389,15 @@ export class Match {
           this.tick >= p.respawnAt && !(s.lingerUntil > this.tick) &&
           !(this.tick-p.respawnAt < entryGrace*HZ && approachingEntry(p.midlife))) {
         s.lingerUntil = 0;
-        if (p.gibbed && this.roofBound && !p.roofAsked && !p.cloudFall && !s.combatRespawn) {
+        // ✖️ The tower run of a body that was out on a wrong pad (times.mjs): on it still, or brought back from the shop.
+        const run = this.times ? (p.times?.said?.kind === 'miss' ? p.times : p.timesRun) || null : null;
+        if (run && run === p.times && p.gibbed && !p.midlife && !p.shopAsked) {
+          // 🛍️ Watched, it goes on to the Gib Shop (the server moves the seat after this tick, as it does a body that
+          // walked in: server.mjs crossShop); if the shop is full, it comes back here all the same.
+          p.shopAsked = true;
+          p.midlife = { ...falling(this.tick), phase: 'hall', y: 0, z: shopGate.z, vy: 0, grounded: true };
+          p.respawnAt = this.tick + 2;
+        } else if (!run && p.gibbed && this.roofBound && !p.roofAsked && !p.cloudFall && !s.combatRespawn) {
           // Up to the roof (the server moves the seat after this tick); if it
           // cannot, the body comes back here a second later all the same.
           p.roofAsked = true;
@@ -3398,13 +3405,13 @@ export class Match {
           this.toRoof.push(p.seat);
         } else {
           s.combatRespawn = false;
-          const fresh = this.fresh(p.seat, p.life + 1, this.times && p.times?.said?.kind === 'miss' ? p.times : null);
+          const fresh = this.fresh(p.seat, p.life + 1, run);
           // 🪂 A death that was watched is played where the body fell, and only then is the body dropped from the sky at its spawn (2026-12-06, @jeffrey: "it needs to play ur death THEN drop u to spawn"; before, the eye fell from heaven on to the death's own place first).
           // A partition spawn may be under a bridge. Enter on its own floor.
-          const dropIn = (p.fell || s.deathWatched) && !this.arena && !this.times && !this.bowlBall?.active && !this.slab?.fieldKey;
+          const dropIn = !run && (p.fell || s.deathWatched) && !this.arena && !this.bowlBall?.active && !this.slab?.fieldKey;
           s.deathWatched = false;
           p = { ...(dropIn ? skyEntry(fresh, s.player.drowned) : fresh), score: p.score, respawnTick: this.tick };
-          if (!dropIn && !this.arena && !this.times && !this.slab?.fieldKey) p.sitting = true;
+          if (!dropIn && !run && !this.arena && !this.slab?.fieldKey) p.sitting = true;
           s.player = p; // Wrist checks during this tick need the new life.
           this.bowlBall?.assign(s);
           s.last = {};
@@ -3476,10 +3483,13 @@ export class Match {
             const walls = course && this.stageScheme==='practice' && !this.bowlScheme && !this.competitive && this.focusedBowl !== ICE_BOWL
               ? highBarWalls(this.walls,!s.grab && !this.held(p.seat)) : this.walls;
             // ✖️ (In the tower a starved step steers as the last command did: the flight goes on the way it was going.)
-            // (A body brought in from another room is taken into the tower where it stands.)
-            p = this.times && start.alive ? fly(start.times ? start : arrive(start, this.timesSeed()), input.noInput ? s.last : input)
+            p = this.times && start.alive && start.times ? fly(start, input.noInput ? s.last : input)
               : move(start, input, this.objects, this.tick / HZ, walls, !!this.arena, this.open, this.half, board, this.trampoline, course, this.snowFight ? null : this.trampBowl);
+            // ✖️ A body that comes to the start tramp is in the tower from there.
+            if (this.times && p.alive && !p.times && !p.midlife && !p.skyEntry && !p.bike && !p.monowheel && !p.balloon && onStart(p)) p = enter(p, this.timesSeed());
             if (this.times && p.alive && p.times?.said?.kind === 'miss' && p.times.calls !== start.times?.calls) { s.player = p; this.wrongPad(s); }
+            // (Ended some other way, it is no longer in the tower.)
+            if (!p.alive && p.times && p.times.said?.kind !== 'miss') { p = { ...p }; delete p.times; }
             if (this.obby && before.obbyRide?.[0]!==p.obbyRide?.[0])
               this.obby.contact(s,p,this.tick,before);
             const spike = this.obby && spikeHit(before,p,this.obby,this.tick,s);

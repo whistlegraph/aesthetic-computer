@@ -1,6 +1,8 @@
-// ✖️ Times Tower in a real page: the origin in its `times` mode, the overhead
-// camera, the keys steering to the first pad, typed answers carrying the body up,
-// a touch turned into a place on the cloth, a wrong answer and its gib pad, and the ice back again.
+// ✖️ Times Tower in a real page: the origin in its `times` mode. A body walks the ice,
+// steps on to the start tramp and the camera goes overhead; the keys steer to the first
+// pad, typed answers carry the body up, a touch is a place on the cloth; a wrong pad
+// gibs it, the lens closes, and it goes through the Gib Shop and back to the bottom of
+// its floor; over the edge it falls to the ice and walks again.
 // RAX_CAPTURE=dir keeps the pictures. Runs in puppeteer (Chrome on the card).
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -9,8 +11,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer';
 import { createRaxServer } from '../server.mjs';
-import { STAGE, CFG } from '../world.mjs';
-import { centre, level, padAt } from '../times.mjs';
+import { STAGE, CFG, direction } from '../world.mjs';
+import { GIB_ROOM } from '../partitions.mjs';
+import { throughShopExit } from '../gib-place.mjs';
+import { COURT, centre, level, padAt } from '../times.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'times-')), out = process.env.RAX_CAPTURE;
 const app = createRaxServer({ stateDir: dir, guests: true, keeper: 'host', listHandles: async () => [],
@@ -35,14 +39,31 @@ try {
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
   await page.evaluateOnNewDocument(n => { window.acTOKEN = n; window.RTCPeerConnection = undefined; }, 'rose');
   await page.goto(base + '/~times?debug&sun=.42');
-  await page.waitForFunction(() => window.raxDebug?.().seat >= 0 && raxDebug().times && raxDebug().bowlMode === 'times', { timeout: 40000 });
-  const m = app.rooms.get(STAGE).match, seat = await page.evaluate(() => raxDebug().seat);
+  await page.waitForFunction(() => window.raxDebug?.().seat >= 0 && raxDebug().bowlMode === 'times', { timeout: 40000 });
+  let m = app.rooms.get(STAGE).match;
+  let seat = await page.evaluate(() => raxDebug().seat);
   const body = () => m.seats[seat].player, run = () => body().times;
   const snap = async name => { if (out) await page.screenshot({ path: join(out, name + '.png') }); };
-  const until = async (done, what, most = 20000) => { for (const t0 = Date.now(); Date.now() - t0 < most; await wait(30)) if (done()) return; assert.fail(what + ': ' + JSON.stringify(run())); };
-  assert.ok(m.times && m.focusedBowl === 'ice' && run(), 'the room has the tower on its ice');
+  const until = async (done, what, most = 20000) => { for (const t0 = Date.now(); Date.now() - t0 < most; await wait(30)) if (done()) return; assert.fail(what + ': ' + JSON.stringify(run() || body())); };
+  assert.ok(m.times && m.focusedBowl === 'ice', 'the room has the tower on its ice');
+  await page.bringToFront();
+  await until(() => body().alive && body().onGround && !body().skyEntry, 'standing on the ice');
+  assert.ok(!run() && !(await page.evaluate(() => raxDebug().times)), 'nobody starts in the tower');
+  await wait(800); await snap('ice-start');
+
+  // 🚶 Walk on to the start tramp: in the tower from there, and the camera goes overhead.
+  {
+    const c = centre(0), yaw = await page.evaluate(() => raxDebug().player.yaw), d = direction(yaw);
+    Object.assign(body(), { x: c.x - d.x * (COURT.net + 3), z: c.z - d.z * (COURT.net + 3), vx: 0, vz: 0 });
+    await wait(900); await snap('walking');
+    await page.keyboard.down('KeyW');
+    await until(() => run(), 'walked on to the start', 8000);
+    await page.keyboard.up('KeyW');
+    await page.waitForFunction(() => raxDebug().times, { timeout: 5000 });
+  }
   assert.equal(await page.evaluate(() => raxDebug().third), false, 'no drone was chosen: the overhead camera is the tower\'s own');
-  await page.bringToFront(); await wait(1500); await snap('start');
+  await wait(1500); await snap('start');
+  await until(() => run().said?.kind === 'count', 'a bounce is counted on the start');
   await until(() => run().said?.kind === 'count', 'a bounce is counted on the start');
 
   // ⌨️ The keys steer by the screen: to the pad that sets off.
@@ -109,8 +130,8 @@ try {
     await snap('touched');
   }
 
-  // 💥 A wrong answer: the pad is a gib pad. The body comes apart on it, is watched from overhead for
-  // half a minute with the sum it missed, and comes back at the bottom of the floor.
+  // 💥 A wrong answer: the pad is a gib pad. The body comes apart on it and the lens closes on what is left;
+  // then it is in the Gib Shop, and out of the shop's far end it is back over the bottom of its floor.
   {
     await until(() => !run().press && run().fall == null && body().vy > 0, 'in the air');
     const ask = run().ask, wrong = ask.answers.find(n => n !== ask.n), calls = run().calls;
@@ -118,16 +139,39 @@ try {
     await until(() => run().calls > calls, 'landed on the wrong pad');
     assert.equal(run().said.kind, 'miss'); assert.equal(run().n, 1); assert.equal(run().streak, 0);
     assert.ok(!body().alive && body().gibbed, 'out on the pad');
-    const died = { x: body().x, z: body().z };
     await wait(350); await snap('wrong');
-    await wait(1500); await snap('gibbed');
-    await page.keyboard.down('ArrowRight'); await wait(6000); await page.keyboard.up('ArrowRight'); await snap('out');
-    assert.ok(!body().alive && Math.hypot(body().x - died.x, body().z - died.z) < 1e-6, 'nothing moves a body that is out');
-    await until(() => body().alive, 'back after half a minute', 40000);
-    assert.ok(Math.hypot(body().x - centre(1).x, body().z - centre(1).z) < 3 && body().health === 100 && run().n === 1 && run().free);
-    await page.waitForFunction(() => raxDebug().times?.n === 1 && !raxDebug().times.press, { timeout: 5000 });
-    await wait(700); await snap('back');
+    await wait(1300); await snap('gibbed');
+    await wait(1500); await snap('closed');
+    const shopper = () => app.rooms.get(GIB_ROOM)?.match.seats.find(s => s?.player?.alive)?.player;
+    await until(() => shopper(), 'taken to the Gib Shop', 8000);
+    await page.waitForFunction(() => !raxDebug().times, { timeout: 8000 });
+    await wait(2500); await snap('shop');
+    let z = null;
+    for (let k = -40; k <= 40 && z === null; k += 0.25) if (throughShopExit({ alive: true, onGround: true, x: 0, z: k })) z = k + 0.5;
+    assert.ok(z !== null, 'the shop has a way out');
+    Object.assign(shopper(), { x: 0, z, vx: 0, vz: 0 });
+    await page.waitForFunction(() => raxDebug().times?.n === 1 && !raxDebug().times.press && raxDebug().times.fall == null, { timeout: 25000 });
+    m = app.rooms.get(STAGE).match; // (the origin was shut while its one visitor shopped: this is the room it came back to)
+    seat = await page.evaluate(() => raxDebug().seat);
+    assert.ok(body().alive && Math.hypot(body().x - centre(1).x, body().z - centre(1).z) < 3 && body().health === 100 && run().n === 1, 'back over the bottom of its floor: ' + JSON.stringify(run()));
+    await wait(500); await snap('back');
     await until(() => run().said?.kind === 'again', 'the first landing back is free');
+  }
+
+  // 🧊 Over the edge: all the way down to the ice, and an ordinary body there.
+  {
+    await until(() => !run().press && body().vy > 0, 'in the air');
+    await page.keyboard.down('ArrowRight');
+    await until(() => !run() || run().fall != null, 'over the edge', 15000);
+    await wait(250); await snap('falling');
+    await until(() => !run(), 'down on the ice', 15000);
+    await page.keyboard.up('ArrowRight');
+    await page.waitForFunction(() => !raxDebug().times, { timeout: 5000 });
+    assert.ok(body().alive && body().onGround && Math.abs(body().y - CFG.eyeHeight) < 0.2 && body().health === 100);
+    await wait(1200); await snap('fell');
+    const before = { x: body().x, z: body().z };
+    await page.keyboard.down('KeyW'); await wait(1000); await page.keyboard.up('KeyW');
+    assert.ok(!run() && Math.hypot(body().x - before.x, body().z - before.z) > 1, 'walking as anywhere');
   }
   console.log('frame', JSON.stringify(await page.evaluate(async () => { let n = 0, t0 = performance.now(); while (performance.now() - t0 < 3000) { await new Promise(requestAnimationFrame); n++; }
     return { fps: Math.round(n / 3), tris: document.querySelector('#game').raxStats?.triangles, backend: document.querySelector('#game').raxStats?.backend }; })));
@@ -141,7 +185,7 @@ try {
   await page.keyboard.down('KeyW'); await wait(1200); await page.keyboard.up('KeyW');
   assert.ok(Math.hypot(body().x - before.x, body().z - before.z) > 1, 'and walking as before');
   await set({ mode: 'times' });
-  await page.waitForFunction(() => raxDebug().bowlMode === 'times' && raxDebug().times, { timeout: 15000 });
+  await page.waitForFunction(() => raxDebug().bowlMode === 'times' && !raxDebug().times, { timeout: 15000 });
   assert.deepEqual(errors, []);
   console.log('times tower: ok');
 } finally {

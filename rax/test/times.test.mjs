@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CFG, HZ, spawn } from '../world.mjs';
-import { COURT, FLIGHT, arrive, answers, centre, find, fly, flight, floorOf, joined, land, landing, level, operator, padAt, pads, fresh, settle, sum } from '../times.mjs';
+import { COURT, FLIGHT, arrive, answers, centre, enter, find, fly, flight, floorOf, joined, land, landing, leave, level, onStart, operator, padAt, pads, fresh, settle, sum } from '../times.mjs';
 
 const still = { fwd: 0, right: 0 };
 const body = (seed = 7) => arrive(spawn(0), seed);
@@ -87,12 +87,12 @@ test('a right answer throws the body to the next tramp, all the way up the tower
   }
   assert.equal(p.times.n, 0);
   assert.equal(p.times.best, COURT.length);
-  // From the top it is set down over the start again.
-  [p] = until(p, said('count', p.times.calls));
-  assert.equal(p.times.press.id, 0);
+  // From the top it is a long way down to the ice, and an ordinary body there.
+  [p] = until(p, p => !p.times);
+  assert.ok(p.onGround && Math.abs(p.y - CFG.eyeHeight) < 1e-9);
 });
 
-test('a wrong answer drops the body to the bottom of its floor, and the landing there is free', () => {
+test('a wrong answer costs the run its floor; flown alone, the body falls off the tower to the ice', () => {
   let p = body(11), calls = 0;
   [p] = until(p, said('go', calls), to(() => padAt(0, 1)));
   for (let id = 1; id < 9; id++) { calls = p.times.calls; [p] = until(p, p => p.times.calls > calls, to(rightPad)); }
@@ -103,17 +103,12 @@ test('a wrong answer drops the body to the bottom of its floor, and the landing 
   assert.deepEqual({ kind: p.times.said.kind, lost: p.times.said.lost, line: p.times.said.line }, { kind: 'miss', lost: 8, line: asked });
   assert.equal(p.times.n, 7, 'the second floor begins at the seventh tramp');
   assert.equal(p.times.streak, 0);
+  assert.ok(p.times.free, 'the first landing back there is free');
   assert.notEqual(p.times.ask.line, asked);
+  // (In a room the body ends on the pad and comes back over that tramp: the room's own test, below.)
   [p] = until(p, p => p.times.fall != null);
-  [p] = until(p, off);
-  assert.ok(Math.hypot(p.x - centre(7).x, p.z - centre(7).z) < 2, 'set down over the bottom of the floor');
-  calls = p.times.calls;
-  [p] = until(p, p => p.times.calls > calls, to(wrongPad));
-  assert.equal(p.times.said.kind, 'again', 'they came up with a sum they had not read');
-  calls = p.times.calls;
-  [p] = until(p, p => p.times.calls > calls, to(rightPad));
-  assert.equal(p.times.said.kind, 'right');
-  assert.equal(p.times.n, 8);
+  [p] = until(p, p => !p.times);
+  assert.ok(p.onGround && p.alive);
 });
 
 test('the net between the pads asks the same sum again, and a stick steers as a touch does', () => {
@@ -133,21 +128,32 @@ test('the net between the pads asks the same sum again, and a stick steers as a 
   assert.equal(p.times.said.kind, 'right');
 });
 
-test('over the edge is a fall to the bottom of the floor, and off the start it is the start again', () => {
-  let p = body(9), calls = 0;
+test('a body walking the ice is in the tower from the start tramp, and out of it when it falls to the ice', () => {
+  const c = centre(0), walker = { ...spawn(0), x: c.x + COURT.net + 1, z: c.z, y: CFG.eyeHeight, onGround: true };
+  assert.ok(!onStart(walker), 'beside it');
+  assert.ok(onStart({ ...walker, x: c.x + COURT.net - 0.2 }), 'at its rim');
+  assert.ok(!onStart({ ...walker, x: c.x, y: level(0) + CFG.eyeHeight + 3 }), 'high over it is not on it');
+  let p = enter({ ...walker, x: c.x + 2 }, 9);
+  assert.ok(p.times && p.times.n === 0 && Math.abs(p.x - c.x - 2) < 1e-9, 'where it stood');
+  [p] = until(p, p => p.times.press, undefined, 30);
+  assert.equal(p.times.said.kind, 'count');
+  // Up the tower a way, then off the edge: all the way down, steering still, and an ordinary body on the ice.
+  let calls = p.times.calls;
   [p] = until(p, said('go', calls), to(() => padAt(0, 1)));
   for (let id = 1; id < 4; id++) { calls = p.times.calls; [p] = until(p, p => p.times.calls > calls, to(rightPad)); }
   calls = p.times.calls;
   [p] = until(p, p => p.times.calls > calls, () => ({ fwd: 0, right: 0, to: [0, 0] })); // at the maypole there is no tramp
   assert.equal(p.times.said.kind, 'fell');
-  assert.equal(p.times.n, 1);
-  assert.equal(p.times.streak, 0);
-  [p] = until(p, off);
-  assert.ok(p.y > level(1));
+  assert.ok(p.times.fall != null && p.y > level(2));
+  let ticks;
+  [p, ticks] = until(p, p => !p.times, () => ({ fwd: 0, right: 1 }));
+  assert.ok(ticks > HZ / 4, 'a fall, not a cut');
+  assert.ok(p.alive && p.onGround && Math.abs(p.y - CFG.eyeHeight) < 1e-9 && !('times' in p));
+  assert.deepEqual(leave({ ...walker, times: fresh(1), y: 40, vy: -9 }), { ...walker, vx: 0, vy: 0, vz: 0 });
+  // Off the start's own edge it is the ice at once.
   let q = body(9);
-  [q] = until(q, p => p.times.fall != null, () => ({ fwd: 1, right: 0 }));
-  assert.equal(q.times.n, 0);
-  [q] = until(q, said('count', q.times.calls));
+  [q] = until(q, p => !p.times, () => ({ fwd: 1, right: 0 }));
+  assert.ok(q.onGround && !onStart(q));
 });
 
 test('the room and the page fly the same run from the same seed and commands', () => {
@@ -240,16 +246,25 @@ function room(count = 1, tower = true) {
   return m;
 }
 
-test('times is a mode of the origin: the ice, with the tower on it', () => {
+// A seat walks on to the start tramp: the room takes it into the tower.
+function onto(m, seat = 0) {
+  const c = centre(0), p = m.seats[seat].player;
+  Object.assign(p, { x: c.x + 1.5 + seat, z: c.z + 1, y: CFG.eyeHeight, vx: 0, vy: 0, vz: 0, onGround: true });
+  delete p.skyEntry; delete p.sitting;
+  for (let k = 0; k < 3 && !m.seats[seat].player.times; k++) { m.input(seat, [command({ seq: 9000 + k, fwd: 0, right: 0, yaw: 0, pitch: 0 })]); m.step(); }
+  assert.ok(m.seats[seat].player.times, 'on the start, in the tower');
+  return m.seats[seat].player;
+}
+
+test('times is a mode of the origin: the ice, with the tower on it, and nobody starts in it', () => {
   assert.equal(bowlFocused(TIMES_BOWL), ICE_BOWL);
   assert.equal(placeFor('times'), STAGE);
   const m = room(2);
   assert.equal(m.snapshot().bowlMode, TIMES_BOWL);
   assert.equal(m.focusedBowl, ICE_BOWL);
-  for (const s of m.seats.slice(0, 2)) {
-    assert.ok(s.player.times && !s.player.skyEntry, 'whoever joins is in it, set down over the start');
-    assert.ok(Math.hypot(s.player.x - centre(0).x, s.player.z - centre(0).z) < 2 && s.player.y > level(0));
-  }
+  for (let k = 0; k < 20; k++) m.step();
+  for (const s of m.seats.slice(0, 2)) assert.ok(s.player.alive && !s.player.times, 'whoever joins walks the ice');
+  onto(m, 0); onto(m, 1);
   assert.notEqual(m.seats[0].player.times.seed, m.seats[1].player.times.seed, 'each run has its own sums');
 });
 
@@ -265,6 +280,7 @@ test('the room flies a seat by its commands, and a touch carries it to the pad a
     }
     assert.fail('never got there: ' + JSON.stringify(m.seats[0].player.times));
   };
+  onto(m);
   p = play(() => ({}), p => p.times.said?.kind === 'count');
   assert.equal(p.health, 100);
   p = play(() => ({ to: [padAt(0, 1).x, padAt(0, 1).z] }), p => p.times.said?.kind === 'go');
@@ -278,7 +294,7 @@ test('the room flies a seat by its commands, and a touch carries it to the pad a
   assert.equal(m.snapshot().players[0].times.streak, 8);
 });
 
-test('in the room a wrong pad is a gib pad: the body is out for thirty seconds and comes back at the bottom of its floor', () => {
+test('in the room a wrong pad is a gib pad: the body is watched, goes to the Gib Shop, and comes back at the bottom of its floor', () => {
   const m = room();
   let seq = 0, p;
   const play = (make, done, most = 40 * HZ) => {
@@ -291,6 +307,7 @@ test('in the room a wrong pad is a gib pad: the body is out for thirty seconds a
     assert.fail('never got there: ' + JSON.stringify(m.seats[0].player.times));
   };
   const pad = (p, n) => (({ x, z }) => [x, z])(padAt(p.times.n, n));
+  onto(m);
   p = play(() => ({ to: [padAt(0, 1).x, padAt(0, 1).z] }), p => p.times.said?.kind === 'go');
   for (let id = 1; id <= 3; id++) { const calls = p.times.calls; p = play(p => ({ to: pad(p, p.times.ask.right) }), p => p.times.calls > calls); }
   assert.equal(p.times.n, 4);
@@ -303,20 +320,38 @@ test('in the room a wrong pad is a gib pad: the body is out for thirty seconds a
   assert.deepEqual([p.times.said.kind, p.times.said.line, p.times.said.sum], ['miss', asked.line, asked.n], 'the sum it missed is kept, to be shown');
   const gib = m.events.slice(since).find(e => e.type === 'gib' && e.seat === 0);
   assert.ok(gib && Math.hypot(gib.at.x - p.x, gib.at.z - p.z) < 0.01);
-  assert.equal(m.snapshot().players[0].alive, false);
-  // Out, it does not move, whatever is pushed.
-  for (let k = 0; k < FLIGHT.out * HZ - 2; k++) { m.input(0, [command({ seq: ++seq, fwd: 1, right: 1, yaw: 180, pitch: 0, to: [0, 0] })]); m.step(); }
-  assert.ok(!m.seats[0].player.alive && Math.hypot(m.seats[0].player.x - p.x, m.seats[0].player.z - p.z) < 1e-9);
+  // Watched, it does not move, whatever is pushed. Then it is at the shop's door: the server takes it in from there.
+  p = play(() => ({ fwd: 1, right: 1, to: [0, 0] }), q => q.midlife, FLIGHT.out * HZ + 5);
+  assert.equal(m.tick, at + FLIGHT.out * HZ);
+  assert.ok(!p.alive && p.midlife.phase === 'hall' && p.midlife.kind === 'air' && p.times.seed === seed);
+  assert.ok(Math.hypot(p.x - gib.at.x, p.z - gib.at.z) < 0.01);
+  // (server.mjs crossShop carries the run through the shop as `visit.run` and hands it back as `timesRun`.)
+  // Back out of the shop: the body it left there falls through the shop's floor, and stands in the tower again.
+  const s = m.seats[0], run = p.times;
+  s.player = { ...m.fresh(0, life), alive: false, health: 0, gibbed: true, life, midlife: { ...p.midlife, phase: 'return' }, respawnAt: m.tick + 2, timesRun: run };
   p = play(() => ({}), p => p.alive, 10);
   assert.equal(p.life, life + 1);
   assert.equal(p.health, 100);
   assert.deepEqual([p.times.seed, p.times.n, p.times.free, p.times.streak, p.times.right], [seed, 1, true, 0, 3], 'the same run, at the bottom of its floor');
-  assert.ok(!p.times.press && p.times.fall == null && !p.skyEntry && !p.sitting);
+  assert.ok(!p.times.press && p.times.fall == null && !p.skyEntry && !p.sitting && !p.timesRun);
   assert.ok(Math.hypot(p.x - centre(1).x, p.z - centre(1).z) < 2 && p.y > level(1), 'set down over it');
   const then = p.times.calls;
   p = play(() => ({}), p => p.times.calls > then);
   assert.equal(p.times.said.kind, 'again', 'the first landing back is free');
   assert.ok(p.alive);
+});
+
+test('a full shop sends the body straight back to the bottom of its floor', () => {
+  const m = room();
+  let seq = 0;
+  const step = make => { m.input(0, [command({ seq: ++seq, fwd: 0, right: 0, yaw: 180, pitch: 0, ...make(m.seats[0].player) })]); m.step(); return m.seats[0].player; };
+  let p = onto(m);
+  while (p.times.said?.kind !== 'go') p = step(() => ({ to: [padAt(0, 1).x, padAt(0, 1).z] }));
+  while (p.alive) p = step(q => q.times.press ? {} : { to: (({ x, z }) => [x, z])(padAt(q.times.n, q.times.ask.right % pads(q.times.n) + 1)) });
+  while (!p.midlife) p = step(() => ({}));
+  p.midlife.phase = 'return'; p.respawnAt = m.tick + 1; // (what server.mjs does when the shop has no room)
+  for (let k = 0; k < 5 && !p.alive; k++) p = step(() => ({}));
+  assert.ok(p.alive && p.times.n === 1 && p.times.free && !p.midlife);
 });
 
 test('a place to land survives the wire and the bowl\'s own filter, and nothing else does', () => {
@@ -328,7 +363,9 @@ test('a place to land survives the wire and the bowl\'s own filter, and nothing 
 
 test('the tower comes down off the ice and leaves bodies standing on it, and goes up again', () => {
   const m = room(1);
+  onto(m);
   for (let k = 0; k < 30; k++) m.step();
+  assert.ok(m.seats[0].player.times);
   m.setTimes(false);
   const p = m.seats[0].player;
   assert.equal(p.times, undefined);
@@ -337,6 +374,7 @@ test('the tower comes down off the ice and leaves bodies standing on it, and goe
   for (let k = 0; k < 30; k++) m.step();
   assert.ok(Math.abs(m.seats[0].player.y - CFG.eyeHeight) < .05, 'ordinary movement again');
   m.setTimes(true);
-  assert.ok(m.seats[0].player.times);
-  assert.ok(m.join() >= 0 && m.seats[1].player.times);
+  assert.ok(!m.seats[0].player.times, 'the tower is back, and the body still walks the ice');
+  assert.equal(m.snapshot().bowlMode, TIMES_BOWL);
+  onto(m);
 });

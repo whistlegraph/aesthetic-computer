@@ -67,6 +67,11 @@ function frame(build, id) {
   const ink = floorInk(id);
   build.band(0, 0, COURT.net, COURT.net + 0.55, ink, level0, 0.02);
   build.band(0, 0, COURT.net + 0.55, COURT.net + 0.75, INK.rim, level0, -0.25);
+  // The start stands on the ice, to be walked on to: a skirt from its rim down to the ground.
+  if (id === 0) for (let k = 0, r = COURT.net + 0.65; k < SEGMENTS; k++) {
+    const a = k / SEGMENTS * 2 * Math.PI, b = (k + 1) / SEGMENTS * 2 * Math.PI;
+    build.quad([Math.cos(a) * r, -0.05, Math.sin(a) * r], [Math.cos(b) * r, -0.05, Math.sin(b) * r], [Math.cos(b) * r, -COURT.top, Math.sin(b) * r], [Math.cos(a) * r, -COURT.top, Math.sin(a) * r], dim(ink, k % 2 ? 0.5 : 0.62));
+  }
   if (id >= COURT.length) return;
   const a = centre(id), b = centre(id + 1), dx = b.x - a.x, dz = b.z - a.z, far = Math.hypot(dx, dz), edge = COURT.net + 0.6;
   beam(build.quad, [dx / far * edge, -0.1, dz / far * edge], [dx / far * (far - edge), COURT.rise - 0.1, dz / far * (far - edge)], 0.7, 0.5, 0x2a3146);
@@ -79,10 +84,13 @@ function cloth(build, id, c, h, asked, hit) {
     const at = padAt(id, pad), answer = asked?.answers[pad - 1];
     const ink = id === 0 ? INK.gold : hit?.pad === pad ? hit.ink : asked ? PADS[pad - 1] : dim(PADS[pad - 1], 0.42);
     build.disc(at.x, at.z, COURT.pad, ink, h, 0.06);
-    if (id === 0) flat(build.quad, 'go', at.x, at.z, 0.34, INK.rim, h, 0.11);
+    // (2026-12-28, @jeffrey: "i dont like the 'go' i think it should be a 'x' for multiplication")
+    if (id === 0) flat(build.quad, 'x', at.x, at.z, 0.62, INK.rim, h, 0.11);
     else if (answer !== undefined) flat(build.quad, answer, at.x, at.z, padUnit(answer), INK.rim, h, 0.11);
   }
   if (asked && id > 0) flat(build.quad, asked.line, c.x, c.z, 0.2, INK.paper, h, 0.07);
+  // (2026-12-28, @jeffrey: "the whole starting tramp can say 'rax.ac'": across it, up the screen from its pad)
+  if (id === 0) flat(build.quad, 'rax.ac', c.x - 0.9, c.z - 3.1, 0.3, INK.paper, h, 0.07);
 }
 
 // `model`: the picture's own (paint.mjs). → what view.mjs calls each frame.
@@ -159,16 +167,16 @@ export function createTimesView(model) {
       }
     },
     // The words at the top of the glass. → { sum, under, lesson, typed } (each a string or null) and the lesson's ink
-    words({ me, typed = '', back = null }) {
+    words({ me, typed = '' }) {
       const t = me?.times;
       if (!t) return null;
       const said = t.said, show = line => line.replaceAll('×', ' x ');
-      // 💥 Out on a wrong pad: the sum they missed, with its answer, for as long as they are out.
+      // 💥 Out on a wrong pad: the sum they missed, with its answer, while the lens closes on what is left of them.
       if (me.alive === false && said?.kind === 'miss')
-        return { sum: show(said.line) + ' = ' + said.sum, under: back != null ? 'back in ' + back : '', lesson: null, typed: null, ink: INK.pink };
+        return { sum: show(said.line) + ' = ' + said.sum, under: '', lesson: null, typed: null, ink: INK.pink };
       const sum = t.n > 0 && t.ask ? show(t.ask.line) : said?.kind === 'finish' ? 'the top!' : 'times tower';
       const under = t.n > 0 ? [place(t.n).replace('×', 'x').replace(/\s+/, ' - '), t.streak > 1 && t.streak + ' in a row'].filter(Boolean).join('   ')
-        : t.count > 0 ? t.count + (t.count === 1 ? ' bounce' : ' bounces') + ' - land on go' : 'land on go';
+        : t.count > 0 ? t.count + (t.count === 1 ? ' bounce' : ' bounces') + ' - land on x' : 'land on x';
       const lesson = said?.kind === 'miss' ? show(said.line) + ' = ' + said.sum : said?.kind === 'fell' ? 'over the edge' : said?.kind === 'again' && !t.press ? null
         : said?.kind === 'finish' ? t.right + ' right - best run ' + t.best : null;
       return { sum, under, lesson, typed: typed || null, ink: said?.kind === 'finish' ? INK.gold : INK.pink };

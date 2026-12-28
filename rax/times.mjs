@@ -4,7 +4,11 @@
 // and each floor is one times table. A tramp is one sum with three answers on
 // its pads: the right one throws the body up to the next tramp, a wrong one
 // is a gib pad (below, `out`) and the body comes back at the bottom of the
-// floor. It is roblox/titles/times-tower brought
+// floor. Nobody starts in it (2026-12-28, @jeffrey: "we start normal off the
+// main tramp then if we jump on the perspective shift happens … and if we
+// fall off to the ground we go back to normal style controls"): a body walks
+// the ice as anywhere, is in the tower from the start tramp on, and is out of
+// it again on the ice. It is roblox/titles/times-tower brought
 // home, at 0.3 m to a stud. There the server alone knew the right pad. Here the
 // room and the page work a body's run out alike, from its own `seed`, so the
 // page is never a round trip behind its own bounce.
@@ -12,16 +16,17 @@ import { CFG, HZ, DT } from './world.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 
 export const TIMES = 'times';
-export const COURT = Object.freeze({ floors: 12, each: 6, length: 72, apart: 19.8, rise: 9, top: 3, net: 8.1, pad: 2.7, ring: 3.9, out: 4.5 });
+export const COURT = Object.freeze({ floors: 12, each: 6, length: 72, apart: 19.8, rise: 9, top: 1.5, net: 8.1, pad: 2.7, ring: 3.9, out: 4.5 });
 const TURN = COURT.each * COURT.rise, EYE = CFG.eyeHeight;
 export const FLIGHT = Object.freeze({
   gravity: 27, first: 39, step: 0.3, most: 43.5, idle: 0.3, // never so high that a rider meets the floor above
   steer: 9.6, ease: 7, reach: 27, // a stick's push, how fast it comes on, and the most a touch can carry the landing a second
   press: BOWL_TRAMPOLINE.release, // ticks the cloth carries a body down and up again, as the bowl's mat does
-  dip: 1.8, catch: 1.5, edge: 1.2, drop: 7.5, gone: Math.round(1.2 * HZ), above: 3.6,
+  dip: 1.8, catch: 1.5, edge: 1.2, drop: 54, above: 3.6, // (`drop`: the most a body falls a second, off the tower)
   // 💥 A wrong pad is a gib pad (2026-12-28, @jeffrey: "what if the losing pad is always like a gib pad so you just
-  // gib you and watch ur death … for a 30 seconds"). Seconds the body is out, watched from overhead (match.mjs wrongPad).
-  out: 30,
+  // gib you and watch ur death", then "shouldnt it watch me gib zoom in then jump me to the gib shop"). Seconds the
+  // body is watched from overhead, the lens closing on it, before the shop (match.mjs wrongPad).
+  out: 4,
 });
 
 export const floorOf = id => Math.floor((id - 1) / COURT.each) + 1;
@@ -103,7 +108,21 @@ export const flight = (v, rise = 0) => (v + Math.sqrt(Math.max(0, v * v - 2 * FL
 export const depth = v => Math.max(0.54, Math.min(FLIGHT.dip, v / 51 * FLIGHT.dip));
 
 export const fresh = seed => ({ seed: seed | 0, turn: 0, n: 0, from: 0, streak: 0, best: 0, right: 0, count: 0, calls: 0, steer: [0, 0], drift: [0, 0] });
-// Where a body is set down: over the start, each seat a little apart.
+// Whether a body walking the ice has come to the start tramp: at its rim or over it, and down at its cloth.
+export function onStart(p) {
+  const c = centre(0);
+  return Math.hypot(p.x - c.x, p.z - c.z) < COURT.net && p.y - EYE < c.y + 0.4;
+}
+// On to the start where the body is, with a run of its own. Its first landing follows at once.
+export function enter(p, seed) {
+  return { ...p, y: level(0) + EYE + 0.05, vx: 0, vy: Math.min(-2, p.vy || 0), vz: 0, onGround: false, times: fresh(seed) };
+}
+// Off the tower, on the ice: an ordinary body again.
+export function leave(p) {
+  const { times, ...body } = p;
+  return { ...body, y: EYE, vx: 0, vy: 0, vz: 0, onGround: true };
+}
+// Where a body is set down in the tower: over a tramp, each seat a little apart.
 export function arrive(p, seed, id = 0) {
   const c = centre(id), turn = (p.seat || 0) * 2.4;
   return { ...p, x: c.x + Math.sin(turn) * 1.5, y: c.y + EYE + FLIGHT.above, z: c.z + Math.cos(turn) * 1.5, vx: 0, vy: 0, vz: 0,
@@ -111,8 +130,9 @@ export function arrive(p, seed, id = 0) {
 }
 
 // To the bottom of the floor, with a new sum. They come up fast, with a sum
-// they have not read: the next landing is free. (In a room a wrong pad first
-// ends the body where it stands, match.mjs; flown alone, it drops through.)
+// they have not read: the next landing is free. (In a room a wrong pad ends
+// the body where it stands and it comes back there, match.mjs; flown alone,
+// it falls off the tower.)
 function dropped(t, kind) {
   const n = t.n > 0 ? Math.floor((t.n - 1) / COURT.each) * COURT.each + 1 : 0;
   const next = { ...t, n, streak: 0, free: n > 0, said: { ...t.said, kind, lost: t.streak, drop: true } };
@@ -148,11 +168,12 @@ export function fly(p, cmd) {
   const steer = [t.steer[0] + ((cmd.right || 0) / push * FLIGHT.steer - t.steer[0]) * k, t.steer[1] + (-(cmd.fwd || 0) / push * FLIGHT.steer - t.steer[1]) * k];
   const out = (more, over) => ({ ...p, x, y, z, vy, onGround: false, ...over, times: { ...t, steer, ...more } });
 
-  // Over the edge: down through the tower, then back over where the run now stands.
+  // Over the edge: down past the tower to the ice, steering still, and an ordinary body again there.
   if (t.fall != null) {
-    if (t.fall >= FLIGHT.gone) return arrive({ ...p, times: { ...t, fall: undefined, from: t.n } }, null, t.n);
-    // (The ice under the start is as far as anyone goes.)
-    return out({ fall: t.fall + 1 }, { x: x + steer[0] * DT, y: Math.max(EYE, y - FLIGHT.drop * DT), z: z + steer[1] * DT, vx: steer[0], vy: -FLIGHT.drop, vz: steer[1] });
+    vy = Math.max(-FLIGHT.drop, vy - FLIGHT.gravity * DT);
+    x += steer[0] * DT; y += vy * DT; z += steer[1] * DT;
+    if (y - EYE <= 0) return leave({ ...p, x, z });
+    return out({ fall: t.fall + 1 }, { vx: steer[0], vz: steer[1] });
   }
   // On the cloth: down for half the press and up for the rest, then away.
   if (t.press) {
@@ -186,8 +207,9 @@ export function fly(p, cmd) {
     t = land(t, id, pad);
     return out({ press: { id, pad, ticks: into, depth: deep }, drift: [0, 0] }, { y: Math.max(now, top - deep) + EYE, vx: 0, vy: 0, vz: 0, onGround: true });
   }
+  if (now <= 0) return leave({ ...p, x, z });
   if (vy < 0 && now < Math.min(level(t.from), level(t.n)) - FLIGHT.edge) {
-    t = { ...dropped({ ...t, said: null }, 'fell'), count: 0, calls: t.calls + 1 };
+    t = { ...t, streak: 0, count: 0, said: { kind: 'fell', lost: t.streak }, calls: t.calls + 1 };
     return out({ fall: 0, drift: [0, 0] }, { vx, vz });
   }
   return out({}, { vx, vz, yaw: Math.hypot(vx, vz) > 1 ? (Math.atan2(vx, vz) * 180 / Math.PI + 360) % 360 : p.yaw });
@@ -245,22 +267,26 @@ const turned = far => 3 / Math.max(far, 0.3);
 // operator does: off the wrong way a little, past the subject, and back. It punches wide on a hit, closes
 // in at the top of a bounce, and leans into a turn. `calm` (reduced motion) keeps the follow and drops the rest.
 export function operator(calm = false) {
-  let watching = null, ring = turned(12), turning = 0, wide = 0, widening = 0, roll = 0, on = null;
+  let watching = null, ring = turned(12), turning = 0, wide = 0, widening = 0, roll = 0, on = null, gone = 0;
   return {
     hit(hard) { if (!calm) widening += 190 * hard; },
     clear() { watching = null; },
     // `to`: the landing place the touch asks for, if any. → the picture's camera (view.mjs `camera`)
     shot(p, to, dt) {
-      // 💥 (A body that is out is watched where it came apart: from a way up, and not leaning on to where it comes back.)
-      const t = p.times, feet = p.y - EYE, vy = p.vy || 0, out = p.alive === false, middle = out ? p : centre(t.n);
-      const [back, tight] = out ? peek(7.5) : peek(feet - level(vy > 0 ? t.from : t.n)), mine = 0.5 + 0.4 * tight;
+      // 💥 A body that is out is watched where it came apart, the lens closing on it. One falling off the tower is
+      // followed from a way up. Neither leans on to a tramp ahead.
+      const t = p.times, feet = p.y - EYE, vy = p.vy || 0, out = p.alive === false, loose = out || t.fall != null, middle = loose ? p : centre(t.n);
+      const [back, tight] = out ? peek(2.4) : t.fall != null ? peek(PEEK.deciding) : peek(feet - level(vy > 0 ? t.from : t.n)), mine = 0.5 + 0.4 * tight;
+      gone = out ? gone + dt : 0;
       let ax = middle.x - p.x, az = middle.z - p.z;
       const far = Math.hypot(ax, az), carried = far >= COURT.apart;
       if (carried) { ax *= COURT.apart / far; az *= COURT.apart / far; }
       const want = { x: p.x + ax * (1 - mine), y: p.y + back, z: p.z + back / 6 + az * (1 - mine) };
       // Carried along by the flight, or a long one would leave it behind.
       if (watching && !t.press && t.fall == null) { watching.x += t.drift[0] * (carried ? 1 : mine) * dt; watching.z += t.drift[1] * (carried ? 1 : mine) * dt; }
-      if (!watching || Math.hypot(watching.x - want.x, watching.y - want.y, watching.z - want.z) > 36) watching = { ...want };
+      // (The first of it is from the body's own eye: the picture goes up out of the head it was in.)
+      if (!watching) watching = { x: p.x, y: p.y + 0.6, z: p.z + 0.1 };
+      if (Math.hypot(watching.x - want.x, watching.y - want.y, watching.z - want.z) > 36) watching = { ...want };
       const side = 1 - Math.exp(-9 * dt), rise = 1 - Math.exp(-14 * dt);
       watching.x += (want.x - watching.x) * side; watching.y += (want.y - watching.y) * rise; watching.z += (want.z - watching.z) * side;
       // The focus goes up with the body and stays for the wave, then drops to where it will land.
@@ -271,7 +297,7 @@ export function operator(calm = false) {
       [wide, widening] = spring(wide, widening, 0, 12, 0.42, dt);
       const lean = calm ? 0 : Math.max(-1, Math.min(1, -(t.steer[0] + (to ? (to[0] - spot.x) * 3 : 0)) / 12)) * 4;
       roll += (lean - roll) * (1 - Math.exp(-6 * dt));
-      const fov = Math.max(30, Math.min(100, 70 + wide - (calm ? 0 : 7 * hang(vy))));
+      const close = Math.min(1, gone / 2.6), fov = Math.max(26, Math.min(100, 70 + wide - (calm || out ? 0 : 7 * hang(vy)) - 26 * close * close * (3 - 2 * close)));
       return { ...watching, yaw: 180, pitch: -82, roll: roll * Math.PI / 180, focalLength: 12 / Math.tan(fov * Math.PI / 360),
         focusDistance: 3 / Math.max(ring, 0.02), aperture: 2, spot };
     },

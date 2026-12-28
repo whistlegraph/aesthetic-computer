@@ -2,9 +2,9 @@
 // One button. Starfish drift down on the left or the right, one every two
 // beats: press to hop Ink to the other side. Catch three of the four.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=7e8208e224d9";
-import { cream, frame, gold, hollow, oval, pink, shower, stage, stars } from "../lib/onebut-art.mjs?v=fcc926fe6eb1";
-import { backdrop, coral, jelly, kelp, mascot, rock, starfish } from "../lib/onebut-sea.mjs?v=51cab36cb2ed";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=64c34e01a0b3";
+import { cream, frame, gold, hollow, oval, pink, shower, stage, stars } from "../lib/onebut-art.mjs?v=59e4dc45c81a";
+import { backdrop, coral, jelly, kelp, mascot, rock, starfish } from "../lib/onebut-sea.mjs?v=4b3825bd0f72";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const lane = 17; // Units from the middle to each side.

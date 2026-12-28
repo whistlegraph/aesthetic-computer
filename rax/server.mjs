@@ -3272,7 +3272,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       if (!p || !stays) return;
       if (key !== GIB_ROOM && !p.alive && p.midlife?.phase === 'hall') {
         const { kind = 'water', tick } = p.midlife;
-        const visit = { source:key, life:p.life, kind, tick };
+        const visit = { source:key, life:p.life, kind, tick, ...(p.times && { run:p.times }) }; // (✖️ a run in the tower waits for it: times.mjs)
         if (!relocate(GIB_ROOM, { ...shopEntry(p.midlife), y:CFG.eyeHeight, life:p.life, score:p.score },
             { visit, told:{ gib:{ kind, life:p.life } } })) {
           // No private copy of the shop while it is full. Respawn here.
@@ -3283,7 +3283,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       } else if (key === GIB_ROOM && throughShopExit(p)) {
         const { source = STAGE, kind = 'water' } = member.gibVisit || {};
         if (member.shopRetry > room.match.tick) return;
-        if (!relocate(source, { ...shopExit(p,kind), life:p.life, score:p.score })) {
+        if (!relocate(source, { ...shopExit(p,kind), life:p.life, score:p.score, ...(member.gibVisit?.run && { timesRun:member.gibVisit.run }) })) {
           if (!member.shopRetry) send(ws,{type:'gib-full',entering:false});
           member.shopRetry = room.match.tick + Math.ceil(HZ/2);
         } else delete member.shopRetry;
