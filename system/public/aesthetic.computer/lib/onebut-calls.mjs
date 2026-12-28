@@ -4,6 +4,20 @@
 // calls; a call is its [start, end] in seconds on that reel.
 
 export const reels = {
+  "sea": {
+    "file": "aesthetic.computer/lib/onebut/calls-sea.mp3",
+    "length": 9.393,
+    "calls": {
+      "pearl": [0.15, 1.288],
+      "float": [1.358, 2.363],
+      "squirt": [2.433, 3.998],
+      "catch": [4.068, 5.517],
+      "shy": [5.587, 6.469],
+      "yay": [6.539, 7.417],
+      "aww": [7.487, 8.518],
+      "tally": [8.588, 9.293]
+    }
+  },
   "meadow": {
     "file": "aesthetic.computer/lib/onebut/calls-meadow.mp3",
     "length": 9.215,
@@ -17,20 +31,6 @@ export const reels = {
       "yay": [6.395, 7.216],
       "aww": [7.286, 8.317],
       "tally": [8.387, 9.115]
-    }
-  },
-  "sea": {
-    "file": "aesthetic.computer/lib/onebut/calls-sea.mp3",
-    "length": 9.493,
-    "calls": {
-      "pearl": [0.15, 1.389],
-      "float": [1.459, 2.463],
-      "squirt": [2.533, 4.098],
-      "catch": [4.168, 5.617],
-      "shy": [5.687, 6.569],
-      "yay": [6.639, 7.517],
-      "aww": [7.587, 8.618],
-      "tally": [8.688, 9.393]
     }
   },
   "space": {

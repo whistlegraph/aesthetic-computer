@@ -2,7 +2,7 @@
 // One button. The owl hoots a little pattern and the porch lanterns light
 // to it. Then it is your turn: knock it back on the same beats.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=fb4458752ce8";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=ef55a1651bcc";
 import { candy, frame, glint, gold, ice, moon, oval, pink, pixel, plum, quaver, rose, shower, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=66909d8aa8de";
 import { boards, glow, lantern, mascot, mauve, night, owl, pumpkin } from "../lib/onebut-spooky.mjs?v=e50526300a3f";
 

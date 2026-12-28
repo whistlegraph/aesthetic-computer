@@ -32,8 +32,8 @@ export const tunes = {
   },
   // F, D minor, B flat, C: round sine drops that rise like bubbles.
   sea: {
-    lead: { type: "sine", duration: 0.26, attack: 0.01, decay: 0.6, vibrato: 0.15, volume: 0.2 },
-    bass: { type: "sine", volume: 0.36 },
+    lead: { type: "sine", duration: 0.26, attack: 0.01, decay: 0.6, vibrato: 0.15, volume: 0.15 },
+    bass: { type: "sine", volume: 0.27 },
     win: ["f5", "a5", "c6", "f6"], lose: [["c5", "a4"], ["a4", "f4"]],
     bars: [
       ["f2", "a5", 0, "c6", 0, "f6", 0, "c6", "a5"],
@@ -48,8 +48,8 @@ export const tunes = {
   },
   // A minor, F, C, G: a square blip on every step, a little computer.
   space: {
-    lead: { type: "square", duration: 0.09, attack: 0.002, decay: 0.5, volume: 0.07 },
-    bass: { type: "triangle", volume: 0.32 },
+    lead: { type: "square", duration: 0.09, attack: 0.002, decay: 0.5, volume: 0.085 },
+    bass: { type: "triangle", volume: 0.37 },
     win: ["a5", "c6", "e6", "a6"], lose: [["e5", "c5"], ["c5", "a4"]],
     bars: [
       ["a2", "a5", "e5", "c6", "e5", "a5", "e5", "c6", "e6"],
@@ -82,12 +82,17 @@ export const tunes = {
 
 const named = (name) => tunes[name] || tunes.meadow;
 
+// 🗣️ While the announcer speaks the tune steps back, so the words stay clear.
+let hushed = 0; // The wall clock time, in ms, the tune is soft until.
+export const hush = (seconds) => (hushed = Date.now() + seconds * 1000);
+
 function strike(sound, tune, step, at) {
   const [bass, ...lead] = tune.bars[Math.floor(step / 8) % tune.bars.length], i = step % 8;
-  if (lead[i]) sound.synth({ ...tune.lead, tone: lead[i], at, keep });
-  if (i % 4 === 0) sound.synth({ ...tune.bass, tone: bass, duration: 0.24, attack: 0.005, decay: 0.7, at, keep });
-  if (i === 3) sound.synth({ ...tune.bass, tone: bass.replace(/\d/, (n) => +n + 1), duration: 0.1, attack: 0.005, decay: 0.6, volume: tune.bass.volume / 2, at, keep }); // The octave, off the beat.
-  if (i % 2) sound.synth({ type: "noise-white", tone: 7000, duration: 0.03, attack: 0.001, decay: 0.3, volume: 0.05, at, keep });
+  const k = at < hushed ? 0.4 : 1, low = tune.bass.volume * k;
+  if (lead[i]) sound.synth({ ...tune.lead, tone: lead[i], volume: tune.lead.volume * k, at, keep });
+  if (i % 4 === 0) sound.synth({ ...tune.bass, tone: bass, duration: 0.24, attack: 0.005, decay: 0.7, volume: low, at, keep });
+  if (i === 3) sound.synth({ ...tune.bass, tone: bass.replace(/\d/, (n) => +n + 1), duration: 0.1, attack: 0.005, decay: 0.6, volume: low / 2, at, keep }); // The octave, off the beat.
+  if (i % 2) sound.synth({ type: "noise-white", tone: 7000, duration: 0.03, attack: 0.001, decay: 0.3, volume: 0.05 * k, at, keep });
 }
 
 // Start a tune by name. `utc` reads the network clock in ms. Returns its `stop`.
@@ -110,7 +115,7 @@ export function playTune(sound, utc, name) {
 export function cheer(sound, won, name) {
   const at = Date.now() + 20, { win, lose } = named(name);
   if (won) win.forEach((tone, i) =>
-    sound?.synth?.({ type: "harp", tone, duration: 0.3, volume: 0.42, at: at + i * 62, keep }));
+    sound?.synth?.({ type: "harp", tone, duration: 0.3, volume: 0.32, at: at + i * 62, keep }));
   else lose.forEach(([tone, slide], i) =>
     sound?.synth?.({ type: "triangle", tone, slide, duration: 0.26, attack: 0.02, decay: 0.5, vibrato: 0.3, volume: 0.36, at: at + i * 250, keep }));
 }

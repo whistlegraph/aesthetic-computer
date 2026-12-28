@@ -1,6 +1,6 @@
 {
  "sea": {
-  "pearl": ["drop the pearl", ["drop", "the", "pearl"], ["C4", "D4", "F4"]],
+  "pearl": ["feed the clam", ["feed", "the", "clam"], ["C4", "D4", "F4"]],
   "float": ["float up", ["float", "up"], ["C4", "F4"]],
   "squirt": ["fill and squirt", ["fill", "and", "squirt"], ["F4", "D4", "C4"]],
   "catch": ["catch the stars", ["catch", "the", "stars"], ["A3", "C4", "F4"]],
