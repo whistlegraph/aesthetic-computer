@@ -996,6 +996,23 @@
         redir https://aesthetic.computer{uri} 301
     }
 
+    # --- www.aesthetic.computer → aesthetic.computer ---
+    # A page opened on www goes to the bare name, so a visitor has one
+    # address and one login. (2026-12-28: a signup from www failed, because
+    # Auth0 knew only the bare origin.) Only page loads move. Scripts, API
+    # calls and webhooks keep their answer on www, so a tab already open
+    # there keeps working. The return from the hosted login (?state=…) stays
+    # too: the half-finished sign-in is kept under the origin it began on.
+    @wwwacPage {
+        host www.aesthetic.computer
+        method GET
+        header Sec-Fetch-Mode navigate
+        not query state=*
+    }
+    handle @wwwacPage {
+        redir https://aesthetic.computer{uri} 302
+    }
+
     # --- www.prompt.ac redirect ---
     # (needs a proxied `www` A record in the prompt.ac zone — without it the
     # `*.prompt.ac → 100::` Worker wildcard swallows www and 522s.)
