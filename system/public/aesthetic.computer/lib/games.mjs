@@ -62,6 +62,23 @@ export const depth = (game) => (game.in && roll.has(game.in) ? 1 + depth(roll.ge
 // The games whose results the player reports, and `/api/game-results` keeps.
 export const reported = (name) => roll.get(name)?.ends === "win";
 
+// 🟢🔴 A result has one look in every game: a win flashes green, a loss red.
+// `result` marks the moment; a game with no record to keep calls `mark`
+// itself. `glow` paints it over the scene: a wash that fades, inside a rim.
+export const green = [70, 220, 120], red = [236, 68, 82];
+// The mark is kept on the worker itself, so every copy of this module a
+// piece and its libraries may have loaded reads the same one.
+const kept = (globalThis.acGame ||= { last: null }); // last: { won, at } in wall clock ms.
+export const mark = (won) => (kept.last = { won: !!won, at: Date.now() });
+export function glow({ ink, screen }) {
+  const { last } = kept, age = last ? (Date.now() - last.at) / 1000 : 9;
+  if (age > 1.4) return;
+  const { width: W, height: H } = screen, c = last.won ? green : red;
+  const wash = Math.max(0, 1 - age / 0.5), rim = Math.max(0, 1 - age / 1.4), t = Math.max(3, Math.round(Math.min(W, H) / 28));
+  if (wash) ink(...c, 170 * wash).box(0, 0, W, H);
+  ink(...c, 255 * rim).box(0, 0, W, t).box(0, H - t, W, t).box(0, t, t, H - 2 * t).box(W - t, t, t, H - 2 * t);
+}
+
 const KEY = "games:record"; // On the device: { name: { won, lost } }.
 
 // The player's own record on this device. Resolves to {} when there is none.
@@ -75,6 +92,7 @@ export async function record(store) {
 // and sent to the table everyone shares: under the player's @handle when
 // they have one, and in the game's totals either way.
 export async function result({ store, authorize, handle } = {}, name, won) {
+  mark(won);
   if (!reported(name)) return;
   const mine = await record(store), row = (mine[name] ||= { won: 0, lost: 0 });
   row[won ? "won" : "lost"] += 1;

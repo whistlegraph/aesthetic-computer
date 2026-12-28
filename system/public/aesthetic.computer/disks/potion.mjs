@@ -3,8 +3,8 @@
 // The sign shows the one the potion wants: press to drop it in as it passes
 // over. It comes round twice. A wrong one spoils the pot.
 
-import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=eec9ac4c5872";
-import { amber, bark, cream, frame, gold, ice, leaf, moss, oval, pink, pixel, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=66909d8aa8de";
+import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=7e8208e224d9";
+import { amber, bark, cream, frame, gold, ice, leaf, moss, oval, pink, pixel, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=fcc926fe6eb1";
 import { candle, cobweb, mascot, rind, room, slime, squash } from "../lib/onebut-spooky.mjs?v=e50526300a3f";
 
 const { abs, floor, max, min, random, round: whole, sin, PI } = Math;

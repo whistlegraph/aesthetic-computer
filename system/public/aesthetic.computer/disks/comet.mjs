@@ -2,8 +2,8 @@
 // One button. A comet swoops over the moon and through Bolt's hoop on the
 // fourth beat: press as it goes through. It comes by twice.
 
-import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=eec9ac4c5872";
-import { frame, glint, gold, ice, oval, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=66909d8aa8de";
+import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=7e8208e224d9";
+import { frame, glint, gold, ice, oval, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=fcc926fe6eb1";
 import { backdrop, chip, glow, mascot, shell, steel } from "../lib/onebut-space.mjs?v=0ccf609a7dcb";
 
 const { abs, floor, hypot, max, min, round: whole, sin, sqrt, PI } = Math;

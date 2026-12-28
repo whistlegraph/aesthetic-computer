@@ -5,9 +5,9 @@
 // `merry:wins` run the result moves the run on; alone, the game plays its
 // own tune and starts over. An announcer calls each game and its result.
 
-import { beatMs, cheer, hush, playTune } from "./merry-tune.mjs?v=d12a5f261f79";
-import { reels } from "./onebut-calls.mjs?v=804839db487a";
-import { result } from "./games.mjs?v=db4339b6e493";
+import { beatMs, cheer, hush, playTune } from "./merry-tune.mjs?v=722610c176e9";
+import { reels } from "./onebut-calls.mjs?v=1f2ee45d6b53";
+import { result } from "./games.mjs?v=c059ec1ad4c7";
 
 export const down = (e) => (e.is("touch") || e.is("keyboard:down:space")) && !e.repeat;
 export const up = (e) => e.is("lift") || e.is("keyboard:up:space");
@@ -50,7 +50,7 @@ export function round({ system, clock, sound, net, gpuFrame, store, authorize, h
 
 // The announcer says `key`, if this set's reel has it and has loaded. A
 // result is said softer: the game's own sounds and the cheer ring with it.
-export function say(r, key, volume = 1) {
+export function say(r, key, volume = 0.72) {
   const span = r.calls?.[key];
   if (!span || !r.voice) return false;
   r.sound?.play?.(r.voice, { from: span[0] / r.length, to: span[1] / r.length, volume });
@@ -92,7 +92,7 @@ export function end(r, won, sound) {
   r.report?.(r.result); // The run moves on in time.
   if (r.name) result(r.who, r.name, won).catch((err) => console.warn("🏁 result not kept:", err));
   if (!r.tuned) cheer(sound, won, r.set); // A tuned run sings the result itself.
-  say(r, won ? "yay" : "aww", 0.75);
+  say(r, won ? "yay" : "aww", 0.55);
 }
 
 // Beats since the result, or -1 while the game is still open.

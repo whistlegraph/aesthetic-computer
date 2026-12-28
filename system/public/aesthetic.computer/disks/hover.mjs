@@ -2,8 +2,8 @@
 // One button. Every press is a puff under Bolt's saucer, and it sinks by
 // itself: keep it in the beam until the beats run out.
 
-import { after, again, crossed, end, leave, press, round, tick } from "../lib/onebut.mjs?v=eec9ac4c5872";
-import { amber, frame, gold, ice, oval, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=66909d8aa8de";
+import { after, again, crossed, end, leave, press, round, tick } from "../lib/onebut.mjs?v=7e8208e224d9";
+import { amber, frame, gold, ice, oval, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=fcc926fe6eb1";
 import { backdrop, chip, glow, mascot, satellite, steel } from "../lib/onebut-space.mjs?v=0ccf609a7dcb";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;

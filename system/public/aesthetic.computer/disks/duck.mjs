@@ -3,8 +3,8 @@
 // Wisp behind the headstone while the light goes by, then let go: candy
 // falls after each pass, and a ghost that stays hidden catches none.
 
-import { after, again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=eec9ac4c5872";
-import { candy, frame, glint, gold, oval, pixel, shower, stage } from "../lib/onebut-art.mjs?v=66909d8aa8de";
+import { after, again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=7e8208e224d9";
+import { candy, frame, glint, gold, oval, pixel, shower, stage } from "../lib/onebut-art.mjs?v=fcc926fe6eb1";
 import { backdrop, bat, lantern, mascot, pumpkin, tombstone, tree } from "../lib/onebut-spooky.mjs?v=e50526300a3f";
 
 const { abs, floor, min, round: whole, sin, PI } = Math;

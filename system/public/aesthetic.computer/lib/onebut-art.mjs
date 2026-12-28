@@ -2,6 +2,8 @@
 // The look the one-button games share: fat pixels on a grid that fits the
 // screen, a plum outline, a sky, a ground, and the bun who plays every game.
 
+import { glow } from "./games.mjs?v=c059ec1ad4c7";
+
 const { min, max, round, floor, ceil, sin, cos, sqrt, abs, PI } = Math;
 
 export const plum = [72, 40, 81], cream = [255, 250, 228], white = [255, 255, 255];
@@ -239,6 +241,7 @@ function timeline(st, r, pop) {
 export function frame(st, r, word) {
   const { W, H, s, ink, screen } = st, left = max(0, ceil(r.beats - max(0, r.beat)));
   const pop = r.beat - floor(r.beat) < 0.25;
+  glow(st); // 🟢🔴 A win flashes green and a loss red, as in every AC game (GAMES.md).
   if (r.run) timeline(st, r, pop);
   if (!r.result) for (let i = 0; i < left; i++) {
     const x = round(W / 2 - left * 2) + i * 4, last = i === left - 1;

@@ -37,6 +37,14 @@ no result, no game: a piece you can only poke at is a toy, and one you perform i
 4. **a `score` game ranks its runs** on a ladder it names (`ladder: "nom-scores"`).
 5. **a `match` game is judged where it is played**, and names the judge (`judge: "rax"`).
 
+## the look of a result
+
+**a win flashes green and a loss flashes red, in every game.** one language across the genre: a player who has learned it in one game reads it in the next, before any word. the flash is a wash over the whole screen that fades in half a second, inside a rim that lingers a second more. it is one fade, never a strobe.
+
+- `result($, name, won)` marks the moment. a game with no record to keep (`score`, `match`) calls `mark(won)` for the player in front of this screen.
+- `glow($)` paints it, from `paint`, over the scene and under the words. the one-button games get it from `frame()` in `lib/onebut-art.mjs`.
+- the colours are `green` and `red` in `lib/games.mjs`. a game does not pick its own.
+
 ## addresses
 
 every game starts from one prompt line, and that line is its address: `ringer`, `1buts sea`, `rax raxball`, `oskie letter-thief`. words, not `?query` strings (`SCORE.md`). `games` lists the roll and starts whichever is tapped.
@@ -68,6 +76,6 @@ rax keeps its own verified standings, and oskiewar its own leaderboard and repla
 
 ## not yet
 
-- the pieces on the roll that predate this page do not say `genre: "game"` yet; mark each as it is next touched.
+- the pieces on the roll that predate this page do not say `genre: "game"` yet, and do not flash a result; do both as each is next touched.
 - `games` does not read rax's standings, oskiewar's leaderboard or the list of published `.oskie` games.
 - `score` games outside the nom ladder have nowhere to rank a run.

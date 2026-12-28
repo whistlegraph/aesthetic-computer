@@ -88,7 +88,7 @@ export const hush = (seconds) => (hushed = Date.now() + seconds * 1000);
 
 function strike(sound, tune, step, at) {
   const [bass, ...lead] = tune.bars[Math.floor(step / 8) % tune.bars.length], i = step % 8;
-  const k = at < hushed ? 0.4 : 1, low = tune.bass.volume * k;
+  const k = at < hushed ? 0.25 : 1, low = tune.bass.volume * k;
   if (lead[i]) sound.synth({ ...tune.lead, tone: lead[i], volume: tune.lead.volume * k, at, keep });
   if (i % 4 === 0) sound.synth({ ...tune.bass, tone: bass, duration: 0.24, attack: 0.005, decay: 0.7, volume: low, at, keep });
   if (i === 3) sound.synth({ ...tune.bass, tone: bass.replace(/\d/, (n) => +n + 1), duration: 0.1, attack: 0.005, decay: 0.6, volume: low / 2, at, keep }); // The octave, off the beat.

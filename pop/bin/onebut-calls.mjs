@@ -39,6 +39,9 @@ mkdirSync(join(bank, "takes"), { recursive: true });
 mkdirSync(join(bank, "chant"), { recursive: true });
 mkdirSync(join(lib, "onebut"), { recursive: true });
 
+// 🗣️ So the words read over a tune: no rumble, less mud, more consonant, then pressed forward and held under full scale.
+const clear = "highpass=f=120,equalizer=f=280:t=q:w=1:g=-3,equalizer=f=3200:t=q:w=1.1:g=6,equalizer=f=7000:t=q:w=1.5:g=3," +
+  "acompressor=threshold=-24dB:ratio=5:attack=4:release=90:makeup=8,alimiter=limit=0.9:level=disabled";
 const rate = 44100, gap = 0.18, lead = 0.03, tail = 0.08; // The reel: silence between calls, and how far a span reaches past its call.
 const reels = {};
 for (const [set, lines] of Object.entries(sets)) {
@@ -59,7 +62,7 @@ for (const [set, lines] of Object.entries(sets)) {
     }
     // Trim the silence at both ends (the chant leaves a long room tail), keep a short ring.
     const raw = execFileSync("ffmpeg", ["-loglevel", "error", "-i", chant, "-af",
-      "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-34dB,afade=t=in:d=0.05,areverse",
+      "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-34dB,afade=t=in:d=0.05,areverse," + clear,
       "-ar", String(rate), "-ac", "1", "-f", "s16le", "-"], { maxBuffer: 1 << 26 });
     const seconds = raw.length / 2 / rate;
     calls[key] = [+(at - lead).toFixed(3), +(at + seconds + tail).toFixed(3)];
@@ -73,7 +76,7 @@ for (const [set, lines] of Object.entries(sets)) {
     }
   }
   const file = join(lib, "onebut", `calls-${set}.mp3`);
-  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "s16le", "-ar", String(rate), "-ac", "1", "-i", "-", "-b:a", "80k", file], { input: Buffer.concat(pcm) });
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "s16le", "-ar", String(rate), "-ac", "1", "-i", "-", "-b:a", "128k", file], { input: Buffer.concat(pcm) });
   reels[set] = { file: `aesthetic.computer/lib/onebut/calls-${set}.mp3`, length: +at.toFixed(3), calls };
   console.log(`${set}: ${Object.keys(calls).length} calls, ${at.toFixed(1)} s → ${file.replace(repo + "/", "")}`);
 }
