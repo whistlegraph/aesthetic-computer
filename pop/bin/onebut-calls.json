@@ -1,0 +1,32 @@
+{
+ "sea": {
+  "pearl": ["drop the pearl", ["drop", "the", "pearl"], ["C4", "D4", "F4"]],
+  "float": ["float up", ["float", "up"], ["C4", "F4"]],
+  "squirt": ["fill and squirt", ["fill", "and", "squirt"], ["F4", "D4", "C4"]],
+  "catch": ["catch the stars", ["catch", "the", "stars"], ["A3", "C4", "F4"]],
+  "shy": ["sneak", ["sneak"], ["C4"]],
+  "yay": ["yay", ["yay"], ["F4"]],
+  "aww": ["aww", ["aww"], ["A3"]],
+  "tally": ["tally", ["tal", "ly"], ["C4", "A3"]]
+ },
+ "space": {
+  "hover": ["stay in the beam", ["stay", "in", "the", "beam"], ["E4", "D4", "C4", "E4"]],
+  "count": ["charge them up", ["charge", "them", "up"], ["A3", "C4", "E4"]],
+  "dodge": ["dodge the rocks", ["dodge", "the", "rocks"], ["E4", "C4", "A3"]],
+  "comet": ["catch a comet", ["catch", "a", "comet"], ["C4", "D4", "E4"]],
+  "moonwalk": ["turn around", ["turn", "a", "round"], ["E4", "C4", "E4"]],
+  "yay": ["yay", ["yay"], ["E4"]],
+  "aww": ["aww", ["aww"], ["A3"]],
+  "tally": ["tally", ["tal", "ly"], ["E4", "C4"]]
+ },
+ "spooky": {
+  "creak": ["tiptoe", ["tip", "toe"], ["D4", "F4"]],
+  "knock": ["knock it back", ["knock", "it", "back"], ["F4", "D4", "A3"]],
+  "potion": ["drop it in", ["drop", "it", "in"], ["A3", "D4", "F4"]],
+  "web": ["let it down", ["let", "it", "down"], ["F4", "D4", "A3"]],
+  "duck": ["duck", ["duck"], ["D4"]],
+  "yay": ["yay", ["yay"], ["F4"]],
+  "aww": ["aww", ["aww"], ["A3"]],
+  "tally": ["tally", ["tal", "ly"], ["D4", "A3"]]
+ }
+}

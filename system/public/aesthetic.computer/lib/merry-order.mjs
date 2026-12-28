@@ -81,7 +81,7 @@ export function merryPrefix(tour) {
   if (tour.naturalTiming) prefix = "mo";
   if (tour.shuffle) prefix += "*";
   if (tour.judged) prefix += ":wins";
-  if (tour.tune) prefix += ":tune";
+  if (tour.tune) prefix += ":tune" + (tour.tune === true || tour.tune === "meadow" ? "" : "-" + tour.tune);
   if (tour.bpm) prefix += ":bpm" + (tour.displayBpm ?? tour.bpm) + (tour.splitChannel ? "  " : "");
   for (const param of tour.frameParams || []) prefix += ":" + param;
   if (tour.fadeDuration > 0) prefix += ":fade" + String(tour.fadeDuration).replace(/^0/, "");
@@ -100,6 +100,12 @@ export function merryHudLine(tour, width, step, glyphWidth = 6) {
   }
   const active = tour.displayPiece ? tour.pipeline.find(e => e.piece === tour.displayPiece) : tour.pipeline[tour.currentIndex];
   const slash = "\\";
+  // 🏁 A judged run is a game: its label is the piece now playing, and the
+  // pieces draw the run's timeline themselves (`system.merry.marks`).
+  if (tour.judged && active) {
+    const name = (active.label || active.piece).split(":")[0];
+    return {rich: slash+"yellow"+slash+name, plain: name};
+  }
   const styled = prefix.replace(/:bpm[\d.]+/, word => slash + (tour.tempoHover ? "yellow" : "cyan") + slash + word + slash + "pink" + slash);
   let rich = slash+"pink"+slash+styled, plain = prefix, used = prefix.length;
   for (const entry of order) {

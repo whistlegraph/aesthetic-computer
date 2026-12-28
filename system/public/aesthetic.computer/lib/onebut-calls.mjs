@@ -1,0 +1,64 @@
+// onebut-calls, 26.12.28
+// The announcer: @jeffrey's voice, chanted onto notes (pop/bin/onebut-calls.mjs
+// makes the takes and writes this file). Each set of games has one reel of
+// calls; a call is its [start, end] in seconds on that reel.
+
+export const reels = {
+  "meadow": {
+    "file": "aesthetic.computer/lib/onebut/calls-meadow.mp3",
+    "length": 9.215,
+    "calls": {
+      "ringer": [0.15, 1.116],
+      "brim": [1.186, 2.32],
+      "puff": [2.39, 3.292],
+      "dont": [3.362, 4.412],
+      "peek": [4.482, 5.384],
+      "leap": [5.454, 6.325],
+      "yay": [6.395, 7.216],
+      "aww": [7.286, 8.317],
+      "tally": [8.387, 9.115]
+    }
+  },
+  "sea": {
+    "file": "aesthetic.computer/lib/onebut/calls-sea.mp3",
+    "length": 9.493,
+    "calls": {
+      "pearl": [0.15, 1.389],
+      "float": [1.459, 2.463],
+      "squirt": [2.533, 4.098],
+      "catch": [4.168, 5.617],
+      "shy": [5.687, 6.569],
+      "yay": [6.639, 7.517],
+      "aww": [7.587, 8.618],
+      "tally": [8.688, 9.393]
+    }
+  },
+  "space": {
+    "file": "aesthetic.computer/lib/onebut/calls-space.mp3",
+    "length": 9.617,
+    "calls": {
+      "hover": [0.15, 1.646],
+      "count": [1.716, 2.832],
+      "dodge": [2.902, 4.207],
+      "comet": [4.277, 5.66],
+      "moonwalk": [5.73, 6.705],
+      "yay": [6.775, 7.597],
+      "aww": [7.667, 8.698],
+      "tally": [8.768, 9.517]
+    }
+  },
+  "spooky": {
+    "file": "aesthetic.computer/lib/onebut/calls-spooky.mp3",
+    "length": 7.988,
+    "calls": {
+      "creak": [0.15, 1.057],
+      "knock": [1.127, 2.219],
+      "potion": [2.289, 3.168],
+      "web": [3.238, 4.266],
+      "duck": [4.336, 4.975],
+      "yay": [5.045, 5.923],
+      "aww": [5.993, 7.024],
+      "tally": [7.094, 7.888]
+    }
+  }
+};

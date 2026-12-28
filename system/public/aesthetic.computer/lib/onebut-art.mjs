@@ -212,11 +212,34 @@ export function shower(st, x, y, t, won) {
   }
 }
 
-// Over the scene: what to do, a pip for each beat left, and after the
-// result a word for it. `r` is the round from onebut.
+// The run along the top: a mark for every game of the lap. One won is a
+// heart, one lost a hollow heart, the one now playing hops on the beat, and
+// the tally at the end is a star. It starts clear of the corner label.
+const star = ["..#..", ".#y#.", "#yyy#", ".#y#.", "..#.."];
+const dot = [".....", ".###.", ".#c#.", ".###.", "....."];
+const lit = [".###.", "#ywy#", "#yyy#", "#yyy#", ".###."];
+function timeline(st, r, pop) {
+  const { pipeline, currentIndex, marks = [] } = r.run, n = pipeline.length, step = 7;
+  const label = ceil((pipeline[currentIndex].piece.split(":")[0].length * 6 + 14) / st.s);
+  const x0 = max(label, round(st.W / 2 - (n * step - 2) / 2)), y = max(2, round(6 / st.s));
+  // A pale plate under it, so the marks read on a night sky as on a day one.
+  st.r([255, 255, 255, 60], x0 - 2, y - 1, (n - 1) * step + 9, 7);
+  st.r(plum, x0 + 2, y + 2, (n - 1) * step + 1, 1);
+  pipeline.forEach((slot, i) => {
+    const x = x0 + i * step, done = i === currentIndex && r.result ? r.result : marks[i];
+    if (done === "win") pixel(st.r, heart, candy, x, y);
+    else if (done === "lose") pixel(st.r, heart, hollow, x, y);
+    else if (i === currentIndex) pixel(st.r, lit, candy, x, y - (pop ? 1 : 0));
+    else pixel(st.r, /^tally/.test(slot.piece) ? star : dot, candy, x, y);
+  });
+}
+
+// Over the scene: the run's timeline, what to do, a pip for each beat left,
+// and after the result a word for it. `r` is the round from onebut.
 export function frame(st, r, word) {
   const { W, H, s, ink, screen } = st, left = max(0, ceil(r.beats - max(0, r.beat)));
   const pop = r.beat - floor(r.beat) < 0.25;
+  if (r.run) timeline(st, r, pop);
   if (!r.result) for (let i = 0; i < left; i++) {
     const x = round(W / 2 - left * 2) + i * 4, last = i === left - 1;
     st.r(plum, x, H - 5 - (last && pop), 3, 3);

@@ -11,7 +11,7 @@ export function boot({ colon, params, jump }) {
 
   if (colon && colon.length > 0) {
     for (const part of colon) {
-      if (/^fade(\.\d+)?$/.test(part) || part === "wins" || part === "tune") {
+      if (/^fade(\.\d+)?$/.test(part) || part === "wins" || /^tune(-\w+)?$/.test(part)) {
         fadeOption += ":" + part;
       } else {
         args.push(part);

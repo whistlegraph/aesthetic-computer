@@ -96,4 +96,9 @@ test("the judged flag travels through the merry routers and the label", async ()
   assert.equal(merryPrefix({loop: true, judged: true, pipeline: [{duration: 7}, {duration: 5}]}).prefix, "merryo:wins");
   assert.equal(run(merryo, "merryo:wins:tune:8-ringer"), "prompt~merryo:wins:tune 8-ringer");
   assert.equal(merryPrefix({loop: true, judged: true, tune: true, pipeline: [{duration: 7}, {duration: 5}]}).prefix, "merryo:wins:tune");
+  assert.equal(run(merryo, "merryo:wins:tune-sea:8-pearl"), "prompt~merryo:wins:tune-sea 8-pearl");
+  assert.equal(merryPrefix({loop: true, judged: true, tune: "sea", pipeline: [{duration: 7}, {duration: 5}]}).prefix, "merryo:wins:tune-sea");
+  // A judged run is a game: its corner label is the piece now playing.
+  const game = {loop: true, judged: true, tune: "sea", currentIndex: 1, pipeline: [{piece: "pearl", duration: 8}, {piece: "tally:space", duration: 5}]};
+  assert.equal(merryHudLine(game, 300, 0).plain, "tally");
 });

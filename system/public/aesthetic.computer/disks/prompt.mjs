@@ -23,7 +23,7 @@
     run, a slot number from 1, `again` or `end`). `system.merry` keeps `won`,
     `lost` and `outcomes`.
   - Tuned: `merry:tune` keeps one tune going under every piece (120 BPM on
-    the network clock, `lib/merry-tune.mjs`). With `wins` a result is sung
+    the network clock, `lib/merry-tune.mjs`; `tune-sea` picks one by name). With `wins` a result is sung
     over it and the next slot starts on the beat.
   - Example: `merry tone:3 clock:5` plays tone for 3s, then clock for 5s, then returns to prompt
 #endregion */
@@ -106,11 +106,11 @@ import { validateHandle } from "../lib/text.mjs";
 import { skyPaper, skyIsDark } from "../lib/sky-paper.mjs";
 import { paintSky } from "../lib/sky-fx.mjs";
 import { paintSnowflakes, SNOW_FRAME_MS } from "../lib/snowflakes.mjs";
-import { merryFrame, merryOutcome, merrySlot, merryTarget, nextMerryJoin } from "../lib/merry-order.mjs?v=f26bd3f39485";
+import { merryFrame, merryOutcome, merrySlot, merryTarget, nextMerryJoin } from "../lib/merry-order.mjs?v=a1cd61344dea";
 import { generatedTapeRecipe } from "../lib/bag-address.mjs";
 import { synthSpec } from "../lib/synth-tape-format.mjs";
-import { beatMs, cheer, playTune } from "../lib/merry-tune.mjs?v=4298036f55fc";
-import { shuffledMerry } from "../lib/merry-order.mjs?v=f26bd3f39485";
+import { beatMs, cheer, playTune } from "../lib/merry-tune.mjs?v=f002519d1283";
+import { shuffledMerry } from "../lib/merry-order.mjs?v=a1cd61344dea";
 import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { aeselDesk, aeselLine, paintWork } from "../lib/aesel-work.mjs";
@@ -2304,7 +2304,8 @@ async function route($, text) {
       getUTCTime, // Store the helper for use in setTimeout calculations
       fadeDuration, // Crossfade duration in seconds (0 = no fade)
       judged, won: 0, lost: 0, outcomes: [], // 🏁 What the pieces reported.
-      tune, stopTune: tune ? playTune(sound, utc) : null, // 🎶 One tune under every piece.
+      marks: [], // The result of each slot this lap: "win", "lose", or none yet.
+      tune, stopTune: tune ? playTune(sound, utc, tune) : null, // 🎶 One tune under every piece.
     };
 
     console.log("🎄 Merry pipeline:", pipeline, `total: ${totalDuration}s`);
@@ -2481,6 +2482,7 @@ async function route($, text) {
             merryState.reshuffledAt = performance.now();
           }
           merryState.cycleCount = (merryState.cycleCount || 0) + 1;
+          if (merryState.marks) merryState.marks = [];
           merryState.elapsedTime = 0;
           merryState.progress = 0;
           merryState.pieceProgress = 0;
@@ -2551,6 +2553,7 @@ async function route($, text) {
           if (won) playing.won += 1;
           if (lost) playing.lost += 1;
           if (won || lost) playing.outcomes.push({piece: entry.piece, won});
+          playing.marks[index] = won ? "win" : lost ? "lose" : "through";
           if (playing.outcomes.length > 64) playing.outcomes.shift();
           console.log(`🎄🏁 ${entry.piece} ${won ? "won" : lost ? "lost" : "moved on"}, ${playing.won} won ${playing.lost} lost`);
           const go = () => {
@@ -2561,7 +2564,7 @@ async function route($, text) {
           };
           if (!tune || at <= getUTCTime()) return go();
           // 🎶 The result is sung, and the next slot waits for its beat.
-          if (won || lost) cheer(sound, won);
+          if (won || lost) cheer(sound, won, tune);
           playing.advanceTimer = setTimeout(go, at - getUTCTime());
         };
         // Each slot has its own `report`: one kept from an earlier slot is spent.
@@ -2859,7 +2862,8 @@ async function route($, text) {
     const nonFadeColonParts = [];
     for (const part of slugColonParts) {
       if (part === "wins") { judged = true; continue; }
-      if (part === "tune") { tune = true; continue; }
+      const tuned = /^tune(?:-(\w+))?$/.exec(part);
+      if (tuned) { tune = tuned[1] || "meadow"; continue; }
       if (/^bpm\d+(?:\.\d+)?$/.test(part)) {
         bpm = Number(part.slice(3));
         if (bpm < 20 || bpm > 400) { notice("BPM 20–400", ["yellow","red"]); return true; }

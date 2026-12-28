@@ -3,9 +3,10 @@
 // where a win or a loss goes. The beat is the network clock's 120 BPM, the
 // same one `merry:tune` plays on, so a game's cues land in the tune. In a
 // `merry:wins` run the result moves the run on; alone, the game plays its
-// own tune and starts over.
+// own tune and starts over. An announcer calls each game and its result.
 
-import { beatMs, cheer, playTune } from "./merry-tune.mjs?v=4298036f55fc";
+import { beatMs, cheer, playTune } from "./merry-tune.mjs?v=f002519d1283";
+import { reels } from "./onebut-calls.mjs?v=5dc513d28985";
 
 export const down = (e) => (e.is("touch") || e.is("keyboard:down:space")) && !e.repeat;
 export const up = (e) => e.is("lift") || e.is("keyboard:up:space");
@@ -15,15 +16,23 @@ let stopTune; // The tune of a game played alone.
 // One play of up to `beats` beats. Beat 0 is the first even beat after a
 // breath, so a game opens on the tune's strong beat; before it, the count is
 // negative. In a run the slot may leave fewer beats than the game asks for.
-export function round({ system, clock, sound }, beats = 12) {
+// `set` names the game's set: its tune when it plays alone and its reel of
+// calls. `call` is what the announcer says as the game opens.
+export function round({ system, clock, sound, net, gpuFrame }, beats = 12, { set = "meadow", call } = {}) {
+  // 🧊 The scenes are boxes and words: have them recorded and drawn by the GPU.
+  if (gpuFrame) {
+    gpuFrame.paints = true;
+    gpuFrame.probe();
+  }
   const run = system?.merry?.judged ? system.merry : null;
   const now = clock.time().getTime();
   const zero = Math.ceil((now + 300) / (2 * beatMs)) * 2 * beatMs;
-  if (!system?.merry?.tune) stopTune ??= playTune(sound, () => clock.time().getTime());
+  if (!system?.merry?.tune) stopTune ??= playTune(sound, () => clock.time().getTime(), set);
   const slotEnd = run && run.currentPieceStart + run.pipeline[run.currentIndex].duration * 1000;
   const beat = (now - zero) / beatMs;
-  return {
-    clock, zero, beat, was: beat, dt: 0,
+  const reel = reels[set], r = {
+    clock, sound, zero, beat, was: beat, dt: 0, set, run, gpu: gpuFrame,
+    calls: reel?.calls, length: reel?.length, voice: null, call,
     beats: run ? Math.max(4, Math.min(beats, Math.floor((slotEnd - zero) / beatMs) - 2)) : beats,
     level: run?.cycleCount || 0, // Each lap of a looping run asks for a little more.
     report: run?.report,
@@ -32,6 +41,18 @@ export function round({ system, clock, sound }, beats = 12) {
     result: null, // "win" | "lose"
     at: 0, // The beat the result came on.
   };
+  console.log(`🥁 round ${zero} of ${r.beats} beats`); // Beat 0 in clock ms, for anything that plays along.
+  if (reel) net?.preload?.(reel.file).then((id) => (r.voice = id)).catch(() => {}); // A game still plays unannounced.
+  return r;
+}
+
+// The announcer says `key`, if this set's reel has it and has loaded.
+export function say(r, key) {
+  const span = r.calls?.[key];
+  if (!span || !r.voice) return false;
+  r.sound?.play?.(r.voice, { from: span[0] / r.length, to: span[1] / r.length, volume: 0.9 });
+  console.log(`🥁 said ${key}`);
+  return true;
 }
 
 // The beat right now, for a press.
@@ -42,6 +63,7 @@ export function tick(r) {
   r.was = r.beat;
   r.beat = since(r);
   r.dt = Math.min(0.1, Math.max(0, (r.beat - r.was) * beatMs / 1000));
+  if (r.call && r.beat < 1.5 && say(r, r.call)) r.call = null; // Called once, as the game opens.
   return r;
 }
 
@@ -62,8 +84,10 @@ export function end(r, won, sound) {
   if (r.result) return;
   r.result = won ? "win" : "lose";
   r.at = since(r);
+  console.log(`🥁 ${r.result} on beat ${r.at.toFixed(2)}${r.gpu?.available ? ", drawn by the GPU" : ""}`);
   r.report?.(r.result); // The run moves on in time.
-  if (!r.tuned) cheer(sound, won); // A tuned run sings the result itself.
+  if (!r.tuned) cheer(sound, won, r.set); // A tuned run sings the result itself.
+  say(r, won ? "yay" : "aww");
 }
 
 // Beats since the result, or -1 while the game is still open.

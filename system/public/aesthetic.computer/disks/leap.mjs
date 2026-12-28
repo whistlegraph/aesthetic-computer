@@ -2,8 +2,8 @@
 // One button. The bun runs through the meadow and a toadstool comes up on
 // every fourth beat: press to hop over it.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=b96b63831586";
-import { amber, bun, candy, clouds, cream, frame, hills, land, leaf, moss, oval, pixel, plum, rose, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=69dd485f8e08";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=217f50bff15e";
+import { amber, bun, candy, clouds, cream, frame, hills, land, leaf, moss, oval, pixel, plum, rose, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=66909d8aa8de";
 
 const { abs, max, round: whole, sin, PI } = Math;
 const speed = 20; // Units of ground a beat.
@@ -12,7 +12,7 @@ const carrot = ["...l.l.", "....l..", "..#g#..", "..#g#..", "...#..."];
 let r, shrooms, jumped, hit;
 
 function start($) {
-  r = round($, 12);
+  r = round($, 12, { call: "leap" });
   shrooms = r.level < 2 ? [4, 8] : r.level < 4 ? [4, 7, 10] : [3, 6, 8, 10];
   jumped = hit = -9;
 }
