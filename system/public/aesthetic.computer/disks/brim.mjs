@@ -2,7 +2,7 @@
 // One button. Hold to pour the juice and let go between the two marks.
 // Short of them, pour again; over the brim, it spills.
 
-import { after, again, crossed, end, leave as quiet, press, round, tick, up } from "../lib/onebut.mjs?v=1748b4de9ea7";
+import { after, again, crossed, end, leave as quiet, press, round, tick, up } from "../lib/onebut.mjs?v=eec9ac4c5872";
 import { amber, bun, clouds, frame, glass, gold, hills, ice, land, leaf, moss, oval, pink, plum, rose, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=66909d8aa8de";
 
 const { floor, min, max, round: whole } = Math;
@@ -110,7 +110,7 @@ function leave() {
 }
 
 function meta() {
-  return { title: "Brim", desc: "One button. Hold to pour and let go between the marks." };
+  return { title: "Brim", desc: "One button. Hold to pour and let go between the marks.", genre: "game" };
 }
 
 export { boot, paint, act, sim, leave, meta };

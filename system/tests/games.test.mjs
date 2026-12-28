@@ -1,0 +1,41 @@
+// The roll of games (lib/games.mjs) and the pieces that say they are games
+// agree with each other, as GAMES.md asks.
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { test } from "node:test";
+import { at, depth, games, named, reported } from "../public/aesthetic.computer/lib/games.mjs";
+
+const disks = new URL("../public/aesthetic.computer/disks/", import.meta.url);
+const says = (name) => /genre:\s*"game"/.test(readFileSync(new URL(`${name}.mjs`, disks), "utf8"));
+
+test("the roll is one line a game, each held by a game on the roll", () => {
+  assert.equal(new Set(games.map((g) => g.name)).size, games.length, "a name is on the roll twice");
+  for (const game of games) {
+    if (game.in) assert.ok(named(game.in), `${game.name} is in ${game.in}, which is not on the roll`);
+    assert.ok(game.ends || games.some((g) => g.in === game.name), `${game.name} neither ends nor holds a game`);
+    assert.ok(["win", "score", "match", undefined].includes(game.ends), `${game.name} ends in ${game.ends}`);
+  }
+  assert.equal(depth(named("pearl")), 2);
+  assert.equal(at(named("raxball")), "rax raxball");
+});
+
+test("a piece that says it is a game is on the roll", () => {
+  for (const file of readdirSync(disks).filter((f) => f.endsWith(".mjs"))) {
+    const name = file.slice(0, -4);
+    if (name !== "games" && says(name)) assert.ok(named(name), `${name} says genre "game" and is not on the roll`);
+  }
+});
+
+test("a game whose results the player reports is a piece that says so", () => {
+  for (const game of games.filter((g) => reported(g.name))) {
+    assert.ok(existsSync(new URL(`${game.name}.mjs`, disks)), `${game.name} has no piece`);
+    assert.ok(says(game.name), `${game.name} reports results and does not say genre "game"`);
+  }
+  assert.equal(reported("rax"), false);
+  assert.equal(reported("no-such-game"), false);
+});
+
+test("a game on the roll that starts at its own name has a piece", () => {
+  for (const game of games.filter((g) => !g.at))
+    assert.ok(existsSync(new URL(`${game.name}.mjs`, disks)), `${game.name} is on the roll and has no piece`);
+});

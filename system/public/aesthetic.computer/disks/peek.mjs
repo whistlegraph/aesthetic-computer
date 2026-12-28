@@ -2,7 +2,7 @@
 // One button. The bun is down its burrow. Its ears show a beat before it
 // pops up: press while it is up. A press too soon sends it back down once.
 
-import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1748b4de9ea7";
+import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=eec9ac4c5872";
 import { bark, bun, clouds, frame, hills, land, leaf, moss, oval, plum, shower, sky, stage, sun } from "../lib/onebut-art.mjs?v=66909d8aa8de";
 
 const { floor, max, min, round: whole, random } = Math;
@@ -86,7 +86,7 @@ function sim($) {
 }
 
 function meta() {
-  return { title: "Peek", desc: "One button. Press when the bun pops up." };
+  return { title: "Peek", desc: "One button. Press when the bun pops up.", genre: "game" };
 }
 
 export { boot, paint, act, sim, leave, meta };

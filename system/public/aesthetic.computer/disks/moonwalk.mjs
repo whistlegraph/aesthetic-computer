@@ -2,7 +2,7 @@
 // One button. Bolt walks along a little half moon by itself: press to turn
 // it around before it steps off an end.
 
-import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1748b4de9ea7";
+import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=eec9ac4c5872";
 import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=66909d8aa8de";
 import { backdrop, half, mascot, planet } from "../lib/onebut-space.mjs?v=0ccf609a7dcb";
 
@@ -96,7 +96,7 @@ function sim($) {
 }
 
 function meta() {
-  return { title: "Moonwalk", desc: "One button. Turn Bolt around before it walks off the moon." };
+  return { title: "Moonwalk", desc: "One button. Turn Bolt around before it walks off the moon.", genre: "game" };
 }
 
 export { boot, paint, act, sim, leave, meta };

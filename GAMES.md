@@ -1,0 +1,73 @@
+# The Game — a genre of piece
+
+companion to `HAND.md` (how code reads), `SCREEN.md` (how a piece draws) and `SCORE.md`. this governs **what a game is on Aesthetic Computer, and the names, addresses and tables every game keeps.**
+
+## genre
+
+everything on AC is a piece. a **genre** is an interface a kind of piece keeps: the names it uses in code, the address it answers at, and the tables its plays are written to. a piece joins a genre by keeping that interface, not by being filed under a heading. `game` is the first genre written down; a brush, an instrument or a toy could get its own page the same way.
+
+## what a game is
+
+**a piece is a game when a playing of it ends in a result.** a result is one of three things:
+
+| `ends` | a playing closes with | who says so |
+| --- | --- | --- |
+| `win` | won, or lost | the player's device reports it |
+| `score` | a run with a number | the player's device reports it, to a ladder |
+| `match` | one side over another | the players' server judges it |
+
+no result, no game: a piece you can only poke at is a toy, and one you perform is an instrument.
+
+**games hold games.** `1buts` is a set of sets of games. `rax` is a world, and its schemes (`raxball`, `rocket-fight`) are games inside it; rax is on the roll for that reason. `oskie` is a console for published `.oskie` games. a game that holds others has no `ends` of its own. a held game names its holder with `in`.
+
+## the words
+
+- **play**: one start of a game. the system counts it; a game does nothing.
+- **run**: one playing through to its result (rax says run, or match).
+- **result**: how a run ended.
+- **record**: one player's wins and losses in one game.
+- **ladder**: the best runs of a game, ranked.
+- **roll**: the list of every game, `lib/games.mjs`.
+
+## names in code
+
+1. **`meta()` says it.** `return { title, desc, genre: "game" }`.
+2. **the roll has it.** one line in `games` (`lib/games.mjs`): `name`, how it `ends`, what it is `in`, and `at` when its address is not its name. `system/tests/games.test.mjs` fails when a piece says `genre: "game"` and the roll lacks it, or the roll names a reported game whose piece does not say so.
+3. **a `win` game reports.** `result($, name, won)` from `lib/games.mjs`, once, when the run ends. one-button games get this from `end()` in `lib/onebut.mjs`. inside a judged merry the same moment also calls `system.merry.report("win" | "lose")`, which is what moves the run on.
+4. **a `score` game ranks its runs** on a ladder it names (`ladder: "nom-scores"`).
+5. **a `match` game is judged where it is played**, and names the judge (`judge: "rax"`).
+
+## addresses
+
+every game starts from one prompt line, and that line is its address: `ringer`, `1buts sea`, `rax raxball`, `oskie letter-thief`. words, not `?query` strings (`SCORE.md`). `games` lists the roll and starts whichever is tapped.
+
+## tables
+
+| table | what a row is | written by |
+| --- | --- | --- |
+| `piece-hits` | plays of a piece | the system, on every load (`/api/piece-hit`) |
+| `game-results` | `{ game, user, handle, won, lost, when }`: one row a game for everyone (`user: "*"`), one a game for each player with an @handle | `/api/game-results`, from `result()` |
+| `nom-scores` | a player's best run in a `score` game | `/api/nom-scores` |
+| `games:record` in the device's `store` | `{ name: { won, lost } }`, this player on this device | `result()` |
+
+rax keeps its own verified standings, and oskiewar its own leaderboard and replays. they are the judges of their games and the roll points at them.
+
+## trust
+
+- a row says how it was made. `game-results` and `nom-scores` are **player-reported**: the server saw no input, and each answer carries `verification: "player-reported"`. a `match` judged by a server is **verified**.
+- **the roll is closed.** `/api/game-results` counts only a name on the roll that `ends: "win"`. an open `game` field would let anyone mint tables.
+- a player with no @handle still counts in a game's totals, and has no row of their own.
+
+## adding a game
+
+1. write the piece. decide how a playing of it ends.
+2. put `genre: "game"` in its `meta()`.
+3. add its line to the roll.
+4. if it is won or lost, call `result($, name, won)` when a run ends.
+5. `node --test system/tests/games.test.mjs`.
+
+## not yet
+
+- the pieces on the roll that predate this page do not say `genre: "game"` yet; mark each as it is next touched.
+- `games` does not read rax's standings, oskiewar's leaderboard or the list of published `.oskie` games.
+- `score` games outside the nom ladder have nowhere to rank a run.

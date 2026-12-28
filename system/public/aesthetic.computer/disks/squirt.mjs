@@ -3,7 +3,7 @@
 // rock: a row of bubbles shows where it will land. Short of the rock, Ink
 // swims back for one more go; past it, the trip is over.
 
-import { after, again, crossed, end, leave, press, round, since, tick, up } from "../lib/onebut.mjs?v=1748b4de9ea7";
+import { after, again, crossed, end, leave, press, round, since, tick, up } from "../lib/onebut.mjs?v=eec9ac4c5872";
 import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=66909d8aa8de";
 import { backdrop, bubble, coral, fish, kelp, lilac, mascot, pale, rock, stone, teal, wreck } from "../lib/onebut-sea.mjs?v=51cab36cb2ed";
 
@@ -133,7 +133,7 @@ function sim($) {
 }
 
 function meta() {
-  return { title: "Squirt", desc: "One button. Hold to fill up, let go to jet to the rock." };
+  return { title: "Squirt", desc: "One button. Hold to fill up, let go to jet to the rock.", genre: "game" };
 }
 
 export { boot, paint, act, sim, leave, meta };

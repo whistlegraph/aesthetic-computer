@@ -2,7 +2,7 @@
 // One button. Every press is a puff under Bolt's saucer, and it sinks by
 // itself: keep it in the beam until the beats run out.
 
-import { after, again, crossed, end, leave, press, round, tick } from "../lib/onebut.mjs?v=1748b4de9ea7";
+import { after, again, crossed, end, leave, press, round, tick } from "../lib/onebut.mjs?v=eec9ac4c5872";
 import { amber, frame, gold, ice, oval, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=66909d8aa8de";
 import { backdrop, chip, glow, mascot, satellite, steel } from "../lib/onebut-space.mjs?v=0ccf609a7dcb";
 
@@ -100,7 +100,7 @@ function sim($) {
 }
 
 function meta() {
-  return { title: "Hover", desc: "One button. Puff the saucer up and keep it in the beam." };
+  return { title: "Hover", desc: "One button. Puff the saucer up and keep it in the beam.", genre: "game" };
 }
 
 export { boot, paint, act, sim, leave, meta };

@@ -2,7 +2,7 @@
 // One button. Ink carries a pearl back and forth over a yawning clam: press
 // to let it go and land it in the shell. A miss leaves one more pearl.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1748b4de9ea7";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=eec9ac4c5872";
 import { frame, gold, glint, leaf, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=66909d8aa8de";
 import { backdrop, bowl, bubble, coral, coralRed, dome, fish, kelp, lilac, mascot, pearl, rock, school, starfish, teal } from "../lib/onebut-sea.mjs?v=51cab36cb2ed";
 
@@ -134,7 +134,7 @@ function sim($) {
 }
 
 function meta() {
-  return { title: "Pearl", desc: "One button. Drop the pearl into the clam." };
+  return { title: "Pearl", desc: "One button. Drop the pearl into the clam.", genre: "game" };
 }
 
 export { boot, paint, act, sim, leave, meta };

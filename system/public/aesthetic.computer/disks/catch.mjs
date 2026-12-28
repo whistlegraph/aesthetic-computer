@@ -2,7 +2,7 @@
 // One button. Starfish drift down on the left or the right, one every two
 // beats: press to hop Ink to the other side. Catch three of the four.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1748b4de9ea7";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=eec9ac4c5872";
 import { cream, frame, gold, hollow, oval, pink, shower, stage, stars } from "../lib/onebut-art.mjs?v=66909d8aa8de";
 import { backdrop, coral, jelly, kelp, mascot, rock, starfish } from "../lib/onebut-sea.mjs?v=51cab36cb2ed";
 
@@ -97,7 +97,7 @@ function sim($) {
 }
 
 function meta() {
-  return { title: "Catch", desc: "One button. Hop from side to side and catch three starfish." };
+  return { title: "Catch", desc: "One button. Hop from side to side and catch three starfish.", genre: "game" };
 }
 
 export { boot, paint, act, sim, leave, meta };

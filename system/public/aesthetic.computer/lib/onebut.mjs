@@ -7,6 +7,7 @@
 
 import { beatMs, cheer, hush, playTune } from "./merry-tune.mjs?v=d12a5f261f79";
 import { reels } from "./onebut-calls.mjs?v=804839db487a";
+import { result } from "./games.mjs?v=db4339b6e493";
 
 export const down = (e) => (e.is("touch") || e.is("keyboard:down:space")) && !e.repeat;
 export const up = (e) => e.is("lift") || e.is("keyboard:up:space");
@@ -18,7 +19,7 @@ let stopTune; // The tune of a game played alone.
 // negative. In a run the slot may leave fewer beats than the game asks for.
 // `set` names the game's set: its tune when it plays alone and its reel of
 // calls. `call` is what the announcer says as the game opens.
-export function round({ system, clock, sound, net, gpuFrame }, beats = 12, { set = "meadow", call } = {}) {
+export function round({ system, clock, sound, net, gpuFrame, store, authorize, handle }, beats = 12, { set = "meadow", call } = {}) {
   // 🧊 The scenes are boxes and words: have them recorded and drawn by the GPU.
   if (gpuFrame) {
     gpuFrame.paints = true;
@@ -33,6 +34,7 @@ export function round({ system, clock, sound, net, gpuFrame }, beats = 12, { set
   const reel = reels[set], r = {
     clock, sound, zero, beat, was: beat, dt: 0, set, run, gpu: gpuFrame,
     calls: reel?.calls, length: reel?.length, voice: null, call,
+    name: call, who: { store, authorize, handle }, // The game on the roll, and whose record a result joins (lib/games.mjs).
     beats: run ? Math.max(4, Math.min(beats, Math.floor((slotEnd - zero) / beatMs) - 2)) : beats,
     level: run?.cycleCount || 0, // Each lap of a looping run asks for a little more.
     report: run?.report,
@@ -88,6 +90,7 @@ export function end(r, won, sound) {
   r.at = since(r);
   console.log(`🥁 ${r.result} on beat ${r.at.toFixed(2)}${r.gpu?.available ? ", drawn by the GPU" : ""}`);
   r.report?.(r.result); // The run moves on in time.
+  if (r.name) result(r.who, r.name, won).catch((err) => console.warn("🏁 result not kept:", err));
   if (!r.tuned) cheer(sound, won, r.set); // A tuned run sings the result itself.
   say(r, won ? "yay" : "aww", 0.75);
 }

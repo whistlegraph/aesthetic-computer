@@ -24,5 +24,5 @@ export function boot({ jump, params }) {
 export const nohud = true;
 
 export function meta() {
-  return { title: "1buts", desc: "Sets of one-button games, one after another, each set on its own tune." };
+  return { title: "1buts", desc: "Sets of one-button games, one after another, each set on its own tune.", genre: "game" };
 }

@@ -2,7 +2,7 @@
 // One button. Ink drifts through the kelp forest: hold to float up over the
 // coral, then let go to sink under the anchor.
 
-import { after, again, crossed, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=1748b4de9ea7";
+import { after, again, crossed, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=eec9ac4c5872";
 import { frame, frost, gold, pink, pixel, plum, shower, stage } from "../lib/onebut-art.mjs?v=66909d8aa8de";
 import { backdrop, bubble, coralRed, kelp, mascot, pale, rock, school, starfish, stone } from "../lib/onebut-sea.mjs?v=51cab36cb2ed";
 
@@ -135,7 +135,7 @@ function sim($) {
 }
 
 function meta() {
-  return { title: "Float", desc: "One button. Hold to float up, let go to sink." };
+  return { title: "Float", desc: "One button. Hold to float up, let go to sink.", genre: "game" };
 }
 
 export { boot, paint, act, sim, leave, meta };

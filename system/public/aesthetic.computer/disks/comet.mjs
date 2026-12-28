@@ -2,7 +2,7 @@
 // One button. A comet swoops over the moon and through Bolt's hoop on the
 // fourth beat: press as it goes through. It comes by twice.
 
-import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1748b4de9ea7";
+import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=eec9ac4c5872";
 import { frame, glint, gold, ice, oval, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=66909d8aa8de";
 import { backdrop, chip, glow, mascot, shell, steel } from "../lib/onebut-space.mjs?v=0ccf609a7dcb";
 
@@ -118,7 +118,7 @@ function sim($) {
 }
 
 function meta() {
-  return { title: "Comet", desc: "One button. Press as the comet goes through the hoop." };
+  return { title: "Comet", desc: "One button. Press as the comet goes through the hoop.", genre: "game" };
 }
 
 export { boot, paint, act, sim, leave, meta };

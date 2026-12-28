@@ -3,7 +3,7 @@
 // Wisp behind the headstone while the light goes by, then let go: candy
 // falls after each pass, and a ghost that stays hidden catches none.
 
-import { after, again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=1748b4de9ea7";
+import { after, again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=eec9ac4c5872";
 import { candy, frame, glint, gold, oval, pixel, shower, stage } from "../lib/onebut-art.mjs?v=66909d8aa8de";
 import { backdrop, bat, lantern, mascot, pumpkin, tombstone, tree } from "../lib/onebut-spooky.mjs?v=e50526300a3f";
 
@@ -114,7 +114,7 @@ function sim($) {
 }
 
 function meta() {
-  return { title: "Duck", desc: "One button. Duck the lantern light, then pop up for candy." };
+  return { title: "Duck", desc: "One button. Duck the lantern light, then pop up for candy.", genre: "game" };
 }
 
 export { boot, paint, act, sim, leave, meta };
