@@ -177,6 +177,26 @@ test('the landing shadow says where the body comes down, and a touch past the ri
   assert.ok(Math.abs(flight(FLIGHT.first) - 2 * FLIGHT.first / FLIGHT.gravity) < 1e-9);
 });
 
+test('a stick let go when the shadow is on a pad lands the body where the shadow was', () => {
+  let p = body(7), calls = 0;
+  [p] = until(p, said('go', calls), to(() => padAt(0, 1)));
+  for (let n = 1; n <= 9; n++) {
+    calls = p.times.calls;
+    const at = rightPad(p);
+    let was = null;
+    // Eight ways, as keys push, until the shadow's middle is all but on the pad's. Then hands off.
+    [p] = until(p, p => p.times.calls > calls, p => {
+      if (p.times.press) return still;
+      const spot = landing(p), dx = at.x - spot.x, dz = at.z - spot.z;
+      if (was || Math.hypot(dx, dz) < 0.25) return (was ||= spot, still);
+      return { right: Math.abs(dx) > 0.2 ? Math.sign(dx) : 0, fwd: Math.abs(dz) > 0.2 ? -Math.sign(dz) : 0 };
+    });
+    assert.ok(was && was.left > 1, 'the stick was let go well before the landing');
+    assert.ok(Math.hypot(p.x - was.x, p.z - was.z) < 0.15, `tramp ${n}: landed ${Math.hypot(p.x - was.x, p.z - was.z).toFixed(2)} m from the shadow`);
+    assert.equal(p.times.said.kind, 'right');
+  }
+});
+
 test('the camera hangs over the body, looks down the screen, and closes in for the hit', () => {
   const camera = operator();
   let p = body(4), shot, high = 0, low = Infinity;

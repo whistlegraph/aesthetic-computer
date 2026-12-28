@@ -187,10 +187,13 @@ export function fly(p, cmd) {
 }
 // How long until feet at `y`, going up at `up`, are down at `floor`.
 export const falls = (y, up, floor) => (up + Math.sqrt(Math.max(0, up * up + 2 * FLIGHT.gravity * (y - floor)))) / FLIGHT.gravity;
-// Where a flight comes down, with the stick and the touch it has now: for the landing's shadow.
+// Where a flight comes down if the stick is let go now, with the touch it has: for the landing's shadow.
+// (2026-12-28, @jeffrey: "the preview circle is a bit off … for where you land vs there the circle shows up".
+// What the stick has put on eases off, it does not stop: the body glides that much further, and so does the shadow.)
 export function landing(p, to) {
   const t = p.times, feet = p.y - EYE, left = falls(feet, p.vy || 0, level(t.n));
-  let x = p.x + t.drift[0] * left, z = p.z + t.drift[1] * left;
+  const glide = DT / Math.expm1(FLIGHT.ease * DT) * -Math.expm1(-FLIGHT.ease * left);
+  let x = p.x + t.drift[0] * left + t.steer[0] * glide, z = p.z + t.drift[1] * left + t.steer[1] * glide;
   if (to) {
     const dx = to[0] - x, dz = to[1] - z, gap = Math.hypot(dx, dz), some = Math.min(1, FLIGHT.reach * left / Math.max(0.01, gap));
     x += dx * some; z += dz * some;

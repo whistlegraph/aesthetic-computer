@@ -4158,7 +4158,7 @@ if (query.has('debug'))
     room, park, home, tower, ride, bowlMode: liveBowl()?.bowlMode, bowlScheme: liveBowl()?.bowlScheme, bowlTurn: liveBowl()?.bowlTurn || 0, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower, duel: snapshot?.duel,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
-    times: player?.times ? { ...player.times, to: climb.to, typed: climb.typed, y: player.y } : null, // ✖️ the run in the tower, and the touch (times.mjs)
+    times: player?.times ? { ...player.times, to: climb.to, typed: climb.typed, y: player.y, vy: player.vy } : null, // ✖️ the run in the tower, and the touch (times.mjs)
     third, droneView, boomLength, tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, wristEquipped:hasWrist(), povkite:hasPovkite(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
     yaw,
     pitch,
