@@ -65,6 +65,7 @@ import { StoneSong } from './stone-song.mjs';
 import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
 import { createBowlPole, polePose, poleHand, poleCamera, poleStand } from './raxbowlpole.mjs';
 import { createMaypole, maypoleHint, ribbonHand } from './maypole.mjs';
+import { createTimesView } from './times-view.mjs';
 import { HIGH_BAR, canReachBar } from './high-bar.mjs';
 import { createHighBar, highBarCamera, highBarPose, barHand, barLeg, barFlow, barSpine, barHud } from './high-bar-view.mjs';
 import { makeRCView, rcHint, rcHud, remoteFace } from './rc-view.mjs';
@@ -2746,6 +2747,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const HEAD_PARTS = HEAD_BITS.map((m, k) => (goreModels[`gib-bit${k}`] = m, `bit${k}`));
   const stageFlag = new StageFlag();
   const drawPole = createBowlPole(model,MATERIAL.metal), drawMaypole = createMaypole(model,tint);
+  const timesView = createTimesView(model); // ✖️ the origin's tower of trampolines (times.mjs)
   const drawHighBar = createHighBar(model,MATERIAL.metal);
   const rcView=makeRCView();
   let rcSurface,rcLens,rcCamera,rcDrawing=false,rcAt=-Infinity,rcId=null,rcFeed=0;
@@ -4739,6 +4741,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     third = false,
     drones = [], // 🤖 the game's dumb robots: { id, x, y, dir }
     scheme = null, // 🎮 the room's scheme (schemes.mjs): its ledges, legend and what it hides
+    times = null, // ✖️ the tower stands here (times.mjs): { to, typed }, the touch and the typed number of the body the picture follows
     bops = [], // bops landed, by seat
     combos = [], // 🔗 a chain in the air, by seat: [how many, worth] or 0
     matSpeaker = null, onBounceMath = null,
@@ -6962,6 +6965,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (focusedBowl === 'holiday') holiday.frame(ff1Player ? null : projector.scene?.snow,now,glowLight);
         if (bowl && focusedBowl === 'holiday' && !blueprint) holiday.scenery(draw,{eye,now,utc:windSeconds,still:!!reducedMotion?.matches,night:glowLight,volumes});
         if ((ice || bowl && focusedBowl === 'holiday') && !blueprint) drawMaypole(draw,{now:performance.now(),weather,players,me,seat,still:!!reducedMotion?.matches,shape:ribbons,due:brisk.due(1)});
+        if (times && !blueprint) timesView.world(draw,{me:me?.times ? me : null,players:players.filter((p,i) => p && i !== seat),to:times.to});
         if (bowl && barOpen) drawHighBar(draw,players,me,seat);
         if (bowl && BARE_STAGE && !focusedBowl) drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
         if (bowl && BARE_STAGE) {
@@ -11068,7 +11072,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('peers', peerRow, W, H, true, {
         fixed: guestFooter, spacing: 0, bounds: { safeX: hud.safeX, safeY: peerInset },
       });
-      if (scheme && seat >= 0) {
+      if (scheme && !scheme.times && seat >= 0) { // (✖️ the tower counts sums, not bops)
         const score = model(({ text, small }) => {
           // Briefly show the banked points on landing, then pop the score.
           const n = bops[seat] || 0, chain = combos[seat];
@@ -12501,6 +12505,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rect(cx+(x+i-.5)*unit,cy+bob+(y+j-.5)*unit,.000002,unit,unit,INK);
         }
         for (const [x,y,ink] of drawn) rect(cx+(x-.5)*unit,cy+bob+(y-.5)*unit,0,unit,unit,ink);
+      }),W,H,false);
+    }
+    // ✖️ The tower's sum at the top, where the run stands under it, and what a wrong answer should have been (times-view.mjs).
+    if (times && me?.times && !bare && !xr && !replaying && !prompt?.open) {
+      const said = timesView.words({me,typed:times.typed}), unit = hud.unit, top = H/2 - hud.safeY - 7*unit;
+      hudOverlay('times-sum',model(({small}) => {
+        // (a line hangs down from its `y`)
+        shadowed(small,said.sum,0,top,3*unit,PAPER);
+        shadowed(small,said.under,0,top-29*unit,unit,0xbfd8f5);
+        if (said.lesson) shadowed(small,said.lesson,0,top-43*unit,2*unit,said.ink);
+        if (said.typed) shadowed(small,said.typed,0,-H/2+hud.safeY+40*unit,4*unit,0xffea68);
       }),W,H,false);
     }
     // ❄️ The fight's standing, one line at the top: your score, then whoever leads.

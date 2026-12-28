@@ -92,7 +92,8 @@ import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
-import { BARE_STAGE, COMPETITIVE, ICE_BOWL, iceSlab, bowlFocused, isBowl, HZ, DT, SWIM_TICKS, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
+import { SCHEME as TIMES_SCHEME, fly, level, centre, settle, padAt, operator, joined } from './times.mjs';
+import { BARE_STAGE, COMPETITIVE, ICE_BOWL, TIMES_BOWL, iceSlab, bowlFocused, isBowl, HZ, DT, SWIM_TICKS, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, bowlMovement, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, sampleWaveItems, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
 import { WireWatch, browserFamily, engineNames } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
@@ -1406,17 +1407,111 @@ function scheme() {
   return schemeOf;
 }
 const flat = () => !!scheme()?.flat;
-const fixedCamera = () => seat >= 0 && !!scheme()?.camera;
+const fixedCamera = () => seat >= 0 && (!!scheme()?.camera || !!player?.times);
 let flatYaw = 90, flatJumpHeld = false;
 let debugBoxes = false; // 🔲 ` in a game: hitboxes and numbers
 // Its camera, eased toward where the game wants it so framing never snaps.
 let schemeCam = null;
 function schemeCamera(me, players, elapsed) {
+  if (player?.times) return climb.lens.shot(me?.times ? me : player, climb.to, Math.min(0.1, elapsed));
   const want = scheme().camera(me, players, canvas.width / Math.max(1, canvas.height));
   if (!schemeCam) return (schemeCam = want);
   const k = 1 - Math.exp(-Math.min(0.1, elapsed) * 5);
   for (const key of ['x', 'y', 'zoom']) schemeCam[key] += (want[key] - schemeCam[key]) * k;
   return (schemeCam = { ...want, x: schemeCam.x, y: schemeCam.y, zoom: schemeCam.zoom });
+}
+// ✖️ Times Tower (times.mjs), the origin's one scheme while its mode is `times`. The screen
+// never turns, and the whole of it is the control: a tap is the place to land, and a drag
+// carries that place along under the finger. A typed number goes to the pad that holds it.
+const climb = { lens: operator(matchMedia('(prefers-reduced-motion: reduce)').matches), to: null, finger: null, was: null, typed: '', typedAt: 0, pad: null, calls: -1, pressed: false };
+const towerHands = () => seat >= 0 && !!player?.times && sheetOpen && !typing() && !radial.open && !dock && !deckOut();
+// Where a point on the glass is in the world, at the height of the tramp the body is bound for. → [x, z]
+function towerUnder(x, y) {
+  const eye = view.aimOrigin(), ray = view.aimRay(x, y), t = player.times;
+  if (!eye || !ray || ray.y > -0.05) return null;
+  // Until the eye is over the tramp ahead, a touch falls on the one just left: the same place on the one ahead is meant.
+  const on = eye.y > level(t.n) + 1 ? t.n : t.from, far = (level(on) - eye.y) / ray.y;
+  if (!(far > 0)) return null;
+  const a = centre(on), b = centre(t.n);
+  return [eye.x + ray.x * far - a.x + b.x, eye.z + ray.z * far - a.z + b.z];
+}
+// A finger or a held mouse button on the canvas. → whether the tower took it
+function towerPoint(e, phase) {
+  if (phase === 'down') {
+    if (!towerHands() || !e.isPrimary || e.button !== 0 || view.overHud(e.offsetX, e.offsetY)) return false;
+    const at = towerUnder(e.offsetX, e.offsetY);
+    e.preventDefault();
+    sightClick = true; // (its click is spent here: nothing behind it locks the pointer or fires)
+    useControls(e.pointerType);
+    void sfx.wake();
+    if (!at) return true;
+    Object.assign(climb, { finger: e.pointerId, was: [e.offsetX, e.offsetY], to: settle(player.times.n, ...at), typed: '', pad: null });
+    captureFinger(e.pointerId);
+    return true;
+  }
+  if (climb.finger !== e.pointerId) return false;
+  if (phase !== 'move') return (climb.finger = null, true);
+  if (!player?.times) return (climb.finger = climb.to = null, true);
+  const at = towerUnder(e.offsetX, e.offsetY), was = towerUnder(...climb.was);
+  if (at && was && climb.to) {
+    // The camera closes in all the while. A still finger keeps the place it chose; one that moves
+    // carries it along, and has it back underneath within a small part of the screen.
+    const back = 1 - Math.exp(-Math.hypot(e.offsetX - climb.was[0], e.offsetY - climb.was[1]) / Math.min(canvas.clientWidth, canvas.clientHeight) * 14);
+    const x = climb.to[0] + at[0] - was[0], z = climb.to[1] + at[1] - was[1];
+    climb.to = settle(player.times.n, x + (at[0] - x) * back, z + (at[1] - z) * back);
+  } else if (at) climb.to = settle(player.times.n, ...at);
+  climb.was = [e.offsetX, e.offsetY];
+  return true;
+}
+// The pad a typed number is on, if it is whole: the body goes there.
+function towerAim() {
+  const ask = player?.times?.ask, pad = ask ? ask.answers.indexOf(Number(climb.typed)) + 1 : 0;
+  climb.pad = pad || null;
+  if (pad) { const at = padAt(player.times.n, pad); climb.to = [at.x, at.z]; }
+}
+function towerKey(e) {
+  if (!towerHands() || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return false;
+  const digit = /^(Digit|Numpad)\d$/.test(e.code) ? e.code.at(-1) : null;
+  if (!digit && e.code !== 'Backspace') return false;
+  e.preventDefault();
+  if (e.repeat) return true;
+  const now = performance.now();
+  climb.typed = digit ? joined(climb.typed, digit, (now - climb.typedAt) / 1000, player.times.ask?.answers || []) : '';
+  climb.typedAt = now;
+  if (digit) towerAim(); else climb.pad = null;
+  return true;
+}
+// 🔔 What a landing sounds like (the kit's Tones and Gongs): the cloth, then a chord for a right answer, one step
+// on through four chords with each in a row; a low fall for a wrong one; a small bell for each bounce counted.
+const TOWER_CHORDS = [[45, 57, 61, 64], [42, 57, 61, 66], [38, 57, 62, 66], [40, 59, 64, 68]], hertz = note => 440 * 2 ** ((note - 69) / 12);
+function towerSound(t) {
+  if (!sfx.ready || replay) return;
+  const kind = t.said?.kind;
+  sfx.matLoad((t.press?.depth || 0.6) * 14);
+  if (kind === 'right' || kind === 'go' || kind === 'finish') {
+    const chord = TOWER_CHORDS[(kind === 'go' ? 0 : t.streak) % TOWER_CHORDS.length];
+    chord.forEach((note, k) => sfx.voice(hertz(note + 12), kind === 'finish' ? 2.4 : 1.1, { type: 'sine', volume: 0.034, at: 0.05 + k * (kind === 'finish' ? 0.11 : 0.028), attack: 0.004 }));
+    if (kind !== 'go') sfx.voice(hertz(chord[3] + 24), 0.7, { type: 'triangle', volume: 0.02, at: 0.16 });
+  } else if (kind === 'miss' || kind === 'fell') sfx.voice(196, 0.7, { type: 'sawtooth', volume: 0.03, slide: 0.42, at: 0.04 });
+  else if (kind === 'count') sfx.voice(hertz(69 + Math.min(t.count, 10) * 2), 0.3, { type: 'sine', volume: 0.03, at: 0.05 });
+}
+// Once a frame: a landing spends the touch that chose it, and a launch sends a typed number on to its pad.
+function towerStep() {
+  const t = player?.times;
+  if (!t || seat < 0) { if (climb.calls >= 0) Object.assign(climb, { to: null, finger: null, typed: '', pad: null, calls: -1, pressed: false }), climb.lens.clear(); return; }
+  if (locked()) document.exitPointerLock();
+  if (t.calls !== climb.calls) {
+    if (climb.calls >= 0 && t.calls > climb.calls) {
+      climb.lens.hit(Math.min(1, (t.press?.depth || 0.6) / 1.8));
+      towerSound(t);
+      if (t.said?.kind !== 'again' && t.said?.kind !== 'count' && t.said?.kind !== 'stray') climb.typed = '';
+      if (!climb.finger) climb.to = null;
+    }
+    climb.calls = t.calls;
+  }
+  if (climb.pressed && !t.press && climb.typed) towerAim();
+  climb.pressed = !!t.press;
+  if (t.fall != null && !climb.finger) climb.to = null;
 }
 // The sides of this place that lead to a neighbour: no wall stands there.
 let openFor = null, openSides = null;
@@ -4063,6 +4158,7 @@ if (query.has('debug'))
     room, park, home, tower, ride, bowlMode: liveBowl()?.bowlMode, bowlScheme: liveBowl()?.bowlScheme, bowlTurn: liveBowl()?.bowlTurn || 0, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower, duel: snapshot?.duel,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
+    times: player?.times ? { ...player.times, to: climb.to, typed: climb.typed, y: player.y } : null, // ✖️ the run in the tower, and the touch (times.mjs)
     third, droneView, boomLength, tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, wristEquipped:hasWrist(), povkite:hasPovkite(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
     yaw,
     pitch,
@@ -7019,6 +7115,7 @@ function trackScreenFinger(e, lift = false) {
 }
 canvas.addEventListener('pointerdown', (e) => {
   if (e.isPrimary && e.button === 0) sightClick = false;
+  if (towerPoint(e, 'down')) return;
   if (radial.open && radial.bowl && e.isPrimary && e.button===0) {
     // Keep the gesture for a phone that needs its keyboard at “type $code”.
     e.preventDefault();
@@ -7213,6 +7310,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (first) void capture();
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (towerPoint(e, 'move')) return;
   if (radial.open && radial.bowl && e.pointerType==='mouse') {
     useControls('mouse');
     pointRing(e.offsetX,e.offsetY);
@@ -7275,6 +7373,7 @@ function enablePhoneLook() {
 }
 canvas.addEventListener('touchend', enablePhoneLook, { passive: true });
 canvas.addEventListener('pointerup', (e) => {
+  if (towerPoint(e, 'up')) return;
   if (broadcastTap?.id === e.pointerId) {
     const { choice, x, y } = broadcastTap;
     broadcastTap = null;
@@ -7334,6 +7433,7 @@ canvas.addEventListener('pointerup', (e) => {
   fingerSound(had);
 });
 canvas.addEventListener('pointercancel', (e) => {
+  if (towerPoint(e, 'cancel')) return;
   if (broadcastTap?.id === e.pointerId) { broadcastTap = null; return; }
   if (capDrag?.id === e.pointerId) { capDrag=null; return; }
   if (chatDrag?.id === e.pointerId) { chatDrag=null; return; }
@@ -7567,6 +7667,7 @@ if (hosted || nativePane) window.addEventListener('keydown', e => {
 }, true);
 
 document.addEventListener('keydown', (e) => {
+  if (towerKey(e)) return;
   if (player?.rcDrive && !typing() && !e.metaKey && !e.ctrlKey &&
       (['KeyB','Backspace','BrowserBack','GoBack'].includes(e.code) || e.key==='BrowserBack')) {
     e.preventDefault();
@@ -11116,6 +11217,14 @@ function step(now, xr) {
         right:playing?clamp(keyRight+Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'))+gamepad.right+pad.right+(driven?.right||0),-1,1):0,
         buttons:playing?(Number(jumpQueued)|(boost?2:0)):0,jumpPressed:playing && jumpQueued};
     }
+    // ✖️ In the tower the keys, the stick and a touch steer by the screen, which never turns (times.mjs fly).
+    if (player?.times) {
+      const hands = towerHands() && !document.hidden;
+      c = { seq: c.seq, ...(c.bowlTurn !== undefined && { bowlTurn: c.bowlTurn }), yaw: 180, pitch: 0, buttons: 0,
+        fwd: hands ? clamp(keyFwd + Number(keys.has('ArrowUp')) - Number(keys.has('ArrowDown')) + gamepad.fwd, -1, 1) : 0,
+        right: hands ? clamp(keyRight + Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')) + gamepad.right, -1, 1) : 0,
+        ...(climb.to && { to: climb.to }) };
+    }
     pending.push(c);
     if (carrying) {
       held = { ...move(held, c, solids(), 0, fixedBoxes(), flat(), openEdges(), half()), walk: held.walk, until: held.until };
@@ -11127,7 +11236,7 @@ function step(now, xr) {
       const worldTick = Math.max(snapshot.tick, predictionTick) + pending.length;
       const obstacles = solids(), fixed = fixedBoxes(worldTick);
       const seaSeconds = roomTimeAtTick(snapshot, worldTick)/1000;
-      player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, focusedBowl() ? voyage(seaSeconds,focusedBowl()) : seaSeconds, predictedTrampBowl));
+      player = player.times ? fly(player, c) : streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, focusedBowl() ? voyage(seaSeconds,focusedBowl()) : seaSeconds, predictedTrampBowl));
       // Sound the impact on this step and suppress its echo from the room.
       if (player.flipBop && !before.flipBop && sfx.ready && !replay && !deathShow) {
         for (const start of predictedSelfBops) if (start < c.seq - HORIZON) predictedSelfBops.delete(start);
@@ -11454,6 +11563,7 @@ function step(now, xr) {
   const retainPeer = canOfferWarp && !focusObject && !lockOn && aimTargets.get(peerWarpHint.id)?.peerWarp;
   peerWarpHint.update(hoverPeer,retainPeer,now,!!lockOn);
   const displayed = presentation.sample(debt / DT, elapsed);
+  towerStep();
   if (raxDebug) window.raxShown = displayed ? [displayed.x, displayed.y, displayed.z] : null; // (?debug: where the body is drawn this frame, for a test to read: test/fall-browser.mjs)
   if (raxDebug) window.raxReplayDbg = { has: !!replay, alive: player?.alive, seat, log: replayLog.length, first: replayLog[0]?.tick, last: replayLog.at(-1)?.tick, died: replay?.tick, since: replay ? Math.round(now - replay.at) : null };
   // 👂 A drone with its lens held sees where the sounds are (sound-sight.mjs): asked for here, before each sound below is set, so each can say its place.
@@ -12162,7 +12272,9 @@ function step(now, xr) {
     seat: useMirror ? mirrorBody : feedCamera ? -1 : seat,
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
     third: outside,
-    scheme: scheme(),
+    scheme: player?.times && seat >= 0 ? TIMES_SCHEME : scheme(),
+    times: isBowl(room) && liveBowl()?.bowlMode === TIMES_BOWL ? { to: climb.to, typed: climb.typed } : null, // ✖️ the tower stands here; the touch and the typed number of whoever is in it (times.mjs)
+    ...(player?.times && seat >= 0 && { third: true }), // (the camera is overhead there: the body is the thing to watch)
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],
     trickEnd: trickEnd && performance.now() - trickEnd.at < TRICK_END_MS && !plan.replaying ? trickEnd : null,
@@ -12615,7 +12727,7 @@ function changeSheet(open, live = false) {
   if (!(seat >= 0 && player)) shownAt = performance.now();
   canvas.focus();
   void sfx.wake();
-  if (!guestInBowl() && !freeCursor && !touch.active && !headset.supported) {
+  if (!guestInBowl() && !freeCursor && !touch.active && !headset.supported && !player?.times) {
     try { Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch {}
   }
 }

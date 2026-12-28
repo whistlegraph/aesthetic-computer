@@ -2,9 +2,9 @@
 // One button. Bolt's rocket climbs a track of two lanes and three space
 // rocks come down it, one at a time: press to change lane.
 
-import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=217f50bff15e";
+import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=fb4458752ce8";
 import { frame, glint, gold, pink, shower, stage, white } from "../lib/onebut-art.mjs?v=66909d8aa8de";
-import { asteroid, backdrop, glow, rocket } from "../lib/onebut-space.mjs?v=a8c81fd704c8";
+import { asteroid, backdrop, glow, rocket } from "../lib/onebut-space.mjs?v=0ccf609a7dcb";
 
 const { floor, max, min, random, round: whole, sin, PI } = Math;
 const gap = 13; // A lane's middle, in units from the middle of the track.

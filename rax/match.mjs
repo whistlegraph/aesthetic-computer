@@ -65,7 +65,7 @@ import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDro
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
-  HZ, DRONE_RESPAWN_MS, SCHEME_LEAD, PAX_PULL_TICKS, FOCUSED_BOWL, HOLIDAY_BOWL, ICE_BOWL,
+  HZ, DRONE_RESPAWN_MS, SCHEME_LEAD, PAX_PULL_TICKS, FOCUSED_BOWL, HOLIDAY_BOWL, ICE_BOWL, TIMES_BOWL,
   DT,
   FRAG_LIMIT, KICK,
   MAX_PLAYERS,
@@ -93,6 +93,7 @@ import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, r
 import { command, commandActive, deviceBox, waveArt, bowlMovement } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { SnowFight, SNOW_SCHEME } from './snowball.mjs';
+import { fly, arrive } from './times.mjs';
 import { Ribbons } from './ribbons.mjs';
 import { holdRibbons } from './maypole.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
@@ -313,6 +314,7 @@ export class Match {
     if (this.spawnAt) Object.assign(p, this.spawnAt(seat));
     if (this.stageScheme === 'flying-heads') Object.assign(p, this.waveSpawn(seat));
     if (this.stageScheme === 'tower-trampoline') this.liftOntoMat(p);
+    if (this.times) return arrive(p, this.timesSeed());
     return this.arena ? Object.assign(p, arenaSpawn(seat, life)) : p;
   }
   // Keep the eye and its stance across a restart. A new body gets fresh
@@ -1206,6 +1208,22 @@ export class Match {
   focusedBowl = false;
   snowFight = null;
   ribbons = null; // 🪢 the maypole's, where there is one (ribbons.mjs)
+  // ✖️ Times Tower (times.mjs) stands on the ice, and whoever is here or joins is in it:
+  // a body there is flown by the tower's own step, from a seed of its own.
+  times = false;
+  timesSeed() { return Math.floor(this.random() * 0x7fffffff) + 1; }
+  setTimes(on) {
+    if (this.times === !!on) return;
+    this.times = !!on;
+    for (const s of this.seats) if (s?.player) {
+      if (on) { if (s.player.alive) s.player = arrive(s.player, this.timesSeed()); }
+      else {
+        delete s.player.times;
+        if (s.player.alive) Object.assign(s.player, spawnPoint(s.player.seat, this.half), { y: CFG.eyeHeight, vx: 0, vy: 0, vz: 0, onGround: true });
+      }
+    }
+    this.bowlTurn++;
+  }
   setFocusedBowl(on) {
     if (this.focusedBowl === on) return;
     // 🧊 The ground itself changes with the ice: whoever is far out is put back by the maypole.
@@ -2957,7 +2975,7 @@ export class Match {
     const seat = this.seats.indexOf(null);
     if (seat < 0) return -1;
     const fresh = this.fresh(seat);
-    const player = dropIn && !this.arena ? { ...skyEntry(fresh), respawnTick: this.tick } : fresh;
+    const player = dropIn && !this.arena && !this.times ? { ...skyEntry(fresh), respawnTick: this.tick } : fresh;
     this.seats[seat] = { player, ack: 0, queue: [], last: {}, joinedAt: this.tick };
     this.jungle?.equip(this);
     this.bowlBall?.assign(this.seats[seat]);
@@ -3210,8 +3228,8 @@ export class Match {
       if (s.trial || this.shop) {
         // Both movement transports enter here. Keep only locomotion,
         // camera and jumping (including the obby's ledge grip).
-        const {seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed,snow}=c;
-        s.queue.push({seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed,...(snow && {snow:true}),
+        const {seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed,snow,to}=c;
+        s.queue.push({seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed,...(snow && {snow:true}),...(to && {to}),
           ...(c.barDrop && {barDrop:true})});
         if (s.trial && !(c.snow && this.snowFight) && (c.use || c.bike || c.stageScheme || c.chalk || c.drop)) this.handleNeeded?.(seat);
       } else if (this.focusedBowl || (!this.competitive && this.stageScheme &&
@@ -3368,10 +3386,10 @@ export class Match {
           const fresh = this.fresh(p.seat, p.life + 1);
           // 🪂 A death that was watched is played where the body fell, and only then is the body dropped from the sky at its spawn (2026-12-06, @jeffrey: "it needs to play ur death THEN drop u to spawn"; before, the eye fell from heaven on to the death's own place first).
           // A partition spawn may be under a bridge. Enter on its own floor.
-          const dropIn = (p.fell || s.deathWatched) && !this.arena && !this.bowlBall?.active && !this.slab?.fieldKey;
+          const dropIn = (p.fell || s.deathWatched) && !this.arena && !this.times && !this.bowlBall?.active && !this.slab?.fieldKey;
           s.deathWatched = false;
           p = { ...(dropIn ? skyEntry(fresh, s.player.drowned) : fresh), score: p.score, respawnTick: this.tick };
-          if (!dropIn && !this.arena && !this.slab?.fieldKey) p.sitting = true;
+          if (!dropIn && !this.arena && !this.times && !this.slab?.fieldKey) p.sitting = true;
           s.player = p; // Wrist checks during this tick need the new life.
           this.bowlBall?.assign(s);
           s.last = {};
@@ -3442,7 +3460,10 @@ export class Match {
             const start = p.alive && p.seaTicks && p.seaTicks !== breath ? { ...p, seaTicks:breath } : p;
             const walls = course && this.stageScheme==='practice' && !this.bowlScheme && !this.competitive && this.focusedBowl !== ICE_BOWL
               ? highBarWalls(this.walls,!s.grab && !this.held(p.seat)) : this.walls;
-            p = move(start, input, this.objects, this.tick / HZ, walls, !!this.arena, this.open, this.half, board, this.trampoline, course, this.snowFight ? null : this.trampBowl);
+            // ✖️ (In the tower a starved step steers as the last command did: the flight goes on the way it was going.)
+            // (A body brought in from another room is taken into the tower where it stands.)
+            p = this.times && start.alive ? fly(start.times ? start : arrive(start, this.timesSeed()), input.noInput ? s.last : input)
+              : move(start, input, this.objects, this.tick / HZ, walls, !!this.arena, this.open, this.half, board, this.trampoline, course, this.snowFight ? null : this.trampBowl);
             if (this.obby && before.obbyRide?.[0]!==p.obbyRide?.[0])
               this.obby.contact(s,p,this.tick,before);
             const spike = this.obby && spikeHit(before,p,this.obby,this.tick,s);
@@ -4505,7 +4526,7 @@ export class Match {
       this.headsRound ? [...this.items.values()].filter(it=>it.stageSlot==null || it.awayUntil!==Infinity) : this.items.values();
     return {
       type: 'snapshot',
-      ...(this.focusedBowl && {bowlMode:this.focusedBowl === true ? FOCUSED_BOWL : this.focusedBowl}),
+      ...(this.focusedBowl && {bowlMode:this.times ? TIMES_BOWL : this.focusedBowl === true ? FOCUSED_BOWL : this.focusedBowl}),
       ...(this.snowFight && {snow:this.snowFight.snapshot(this.seats)}),
       ...(this.rc && {rc:this.rc.snapshot()}),
       ...(this.cat && this.catHere && {cat:this.cat.snapshot()}),

@@ -90,8 +90,11 @@ export const HOLIDAY_BOWL = 'holiday';
 // 🧊 Empty ice (2026-12-26, @jeffrey: "retiring the entire origin space and just keep 'empty ice' for now … leave the cat, and the may pole"):
 // the bowl is put away, and the origin is flat ice to the horizon.
 export const ICE_BOWL = 'ice';
-// A bowl mode as the match, the voyage and the view take it: false, true for focus, or 'holiday'.
-export const bowlFocused = mode => mode === HOLIDAY_BOWL || mode === ICE_BOWL ? mode : mode === FOCUSED_BOWL;
+// ✖️ Times Tower (times.mjs; 2026-12-28, @jeffrey: "modify rax origin to just be a single scheme which will be a version of our tramp multiplication roblox game"):
+// the ice with one scheme on it, a tower of trampolines round the maypole that asks the times tables. Whoever joins is in it.
+export const TIMES_BOWL = 'times';
+// A bowl mode as the match, the voyage and the view take it: false, true for focus, 'holiday' or 'ice' (the tower stands on the ice).
+export const bowlFocused = mode => mode === TIMES_BOWL ? ICE_BOWL : mode === HOLIDAY_BOWL || mode === ICE_BOWL ? mode : mode === FOCUSED_BOWL;
 export const STAGE_SPEAKER = Object.freeze({ x: STAGE_RADIO.x - .26, y: STAGE_RADIO.faceY, z: STAGE_RADIO.z + .285 });
 export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: STAGE_RADIO.faceY, z: STAGE_RADIO.z - .325, yaw: STAGE_RADIO.yaw, pitch: 0, w: .38, h: .463, cols: 64, rows: 78 });
 // ✨ In the one room everyone builds, and what is built is a conjuring: it
@@ -99,7 +102,7 @@ export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: STAGE_RADI
 export const CONJURE_MS = 60_000;
 export const worldPlace = (id) => id === BASEMENT || id === 'lobby' || id === 'roof' || id === 'east' || /^(floor-|pod-)/.test(id || '') || /^[ew]\d{1,4}[ns]\d{1,4}$/.test(id || '') || (!!cubeOf(id) && !partitionKey(id)); // (🧊 a cube of the lattice, lattice.mjs: until cubes are rooms of their own, every one is home; 🧩 but for the ones that are, partitions.mjs)
 // (🧩 a partition is asked for by its cube or by any of its words, and is its own room: partitions.mjs)
-export const placeFor = (room, one = ONE_ROOM) => (room === COMPETITIVE || room === FOCUSED_BOWL || room === HOLIDAY_BOWL || room === ICE_BOWL || inactiveRegion(room) ? HOME_ROOM : room === PLAZA_WORD ? PLAZA : room === 'zombies' || room === 'foundry' ? 'foundry-zombies' : room === 'silt' ? 'silt-zombies' : partitionKey(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
+export const placeFor = (room, one = ONE_ROOM) => (room === COMPETITIVE || room === FOCUSED_BOWL || room === HOLIDAY_BOWL || room === ICE_BOWL || room === TIMES_BOWL || inactiveRegion(room) ? HOME_ROOM : room === PLAZA_WORD ? PLAZA : room === 'zombies' || room === 'foundry' ? 'foundry-zombies' : room === 'silt' ? 'silt-zombies' : partitionKey(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
 // 🏙️ Where each host stands, for the line beside the ping: home (lith) is in
 // Santa Clara, the satellite in New Jersey. A host not listed shows its name.
 // (Said as the state it is in, two letters, beside the ping. They were 'santa clara' and 'new jersey' until 2026-11-28.)

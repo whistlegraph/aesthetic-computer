@@ -3,11 +3,11 @@
 // for each lost. It moves on by itself, or at a press. `tally:sea` hands on
 // to that set of `1buts` once it has been read.
 
-import { down, leave, round, since, tick } from "../lib/onebut.mjs?v=217f50bff15e";
+import { down, leave, round, since, tick } from "../lib/onebut.mjs?v=fb4458752ce8";
 import { bun, candy, dusk, gold, heart, hills, hollow, land, pixel, plum, rose, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=66909d8aa8de";
-import * as sea from "../lib/onebut-sea.mjs?v=d82a23868b07";
-import * as space from "../lib/onebut-space.mjs?v=a8c81fd704c8";
-import * as spooky from "../lib/onebut-spooky.mjs?v=2a7831abc104";
+import * as sea from "../lib/onebut-sea.mjs?v=51cab36cb2ed";
+import * as space from "../lib/onebut-space.mjs?v=0ccf609a7dcb";
+import * as spooky from "../lib/onebut-spooky.mjs?v=e50526300a3f";
 
 const { abs, floor, min, round: whole, sin, PI } = Math;
 const places = { sea, space, spooky }; // The meadow's own is drawn here.

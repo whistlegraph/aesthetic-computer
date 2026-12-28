@@ -1,0 +1,142 @@
+// ✖️ Times Tower in a real page: the origin in its `times` mode, the overhead
+// camera, the keys steering to the first pad, typed answers carrying the body up,
+// a touch turned into a place on the cloth, a wrong answer, and the ice back again.
+// RAX_CAPTURE=dir keeps the pictures. Runs in puppeteer (Chrome on the card).
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import puppeteer from 'puppeteer';
+import { createRaxServer } from '../server.mjs';
+import { STAGE, CFG } from '../world.mjs';
+import { centre, level, padAt } from '../times.mjs';
+
+const dir = await mkdtemp(join(tmpdir(), 'times-')), out = process.env.RAX_CAPTURE;
+const app = createRaxServer({ stateDir: dir, guests: true, keeper: 'host', listHandles: async () => [],
+  verifyIdentity: async token => ({ handle: token, sub: 'test:' + token }), resolveHandleColors: async () => null });
+const wait = ms => new Promise(r => setTimeout(r, ms));
+let browser;
+try {
+  if (out) await mkdir(out, { recursive: true });
+  await app.ready;
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const base = 'http://127.0.0.1:' + app.server.address().port;
+  const set = async body => { const r = await fetch(base + '/raxbowl/mode', { method: 'POST', body: JSON.stringify(body), headers: { authorization: 'Bearer host', 'content-type': 'application/json' } }); assert.equal(r.status, 200, await r.clone().text()); return r.json(); };
+  assert.equal((await set({ mode: 'times' })).mode, 'times');
+  browser = await puppeteer.launch({ headless: 'new', executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-angle=metal', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
+  const errors = [];
+  const context = await browser.createBrowserContext(), page = await context.newPage();
+  await page.setViewport({ width: 1120, height: 630 });
+  page.on('pageerror', e => { errors.push(e.message); console.error(e.stack); });
+  page.on('console', m => { if (/validation error|parsing WGSL|shader.*failed/i.test(m.text())) errors.push(m.text().slice(0, 400)); });
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+  await page.evaluateOnNewDocument(n => { window.acTOKEN = n; window.RTCPeerConnection = undefined; }, 'rose');
+  await page.goto(base + '/~times?debug&sun=.42');
+  await page.waitForFunction(() => window.raxDebug?.().seat >= 0 && raxDebug().times && raxDebug().bowlMode === 'times', { timeout: 40000 });
+  const m = app.rooms.get(STAGE).match, seat = await page.evaluate(() => raxDebug().seat);
+  const body = () => m.seats[seat].player, run = () => body().times;
+  const snap = async name => { if (out) await page.screenshot({ path: join(out, name + '.png') }); };
+  const until = async (done, what, most = 20000) => { for (const t0 = Date.now(); Date.now() - t0 < most; await wait(30)) if (done()) return; assert.fail(what + ': ' + JSON.stringify(run())); };
+  assert.ok(m.times && m.focusedBowl === 'ice' && run(), 'the room has the tower on its ice');
+  assert.equal(await page.evaluate(() => raxDebug().third), false, 'no drone was chosen: the overhead camera is the tower\'s own');
+  await page.bringToFront(); await wait(1500); await snap('start');
+  await until(() => run().said?.kind === 'count', 'a bounce is counted on the start');
+
+  // ⌨️ The keys steer by the screen: to the pad that sets off.
+  const go = padAt(0, 1), held = new Set();
+  const hold = async (key, on) => { if (on === held.has(key)) return; on ? held.add(key) : held.delete(key); await page.keyboard[on ? 'down' : 'up'](key); };
+  for (const t0 = Date.now(); run().n === 0; await wait(25)) {
+    assert.ok(Date.now() - t0 < 25000, 'the keys never reached the pad: ' + JSON.stringify([body().x, body().z, go]));
+    const dx = go.x - body().x, dz = go.z - body().z;
+    await hold('ArrowRight', dx > 0.5); await hold('ArrowLeft', dx < -0.5); await hold('ArrowDown', dz > 0.5); await hold('ArrowUp', dz < -0.5);
+  }
+  for (const key of [...held]) await hold(key, false);
+  assert.equal(run().said.kind, 'go');
+  console.log('off the start at', body().x.toFixed(1), body().z.toFixed(1), 'asked', run().ask.line, run().ask.answers.join(' '));
+  await until(() => !run().press && body().vy > 0, 'thrown toward the first tramp');
+  await wait(700); await snap('asked');
+
+  // 🔢 A typed number goes to the pad it is on.
+  for (let k = 0; k < 4; k++) {
+    const from = run().n, ask = run().ask, calls = run().calls;
+    await until(() => !run().press && run().fall == null, 'in the air');
+    for (const digit of String(ask.n)) await page.keyboard.press('Digit' + digit, { delay: 40 });
+    const typed = await page.evaluate(() => raxDebug().times);
+    assert.equal(typed.typed, String(ask.n));
+    const at = padAt(from, ask.right);
+    assert.ok(Math.hypot(typed.to[0] - at.x, typed.to[1] - at.z) < 1e-6, 'the typed answer is a place to land');
+    if (k === 1) { await until(() => body().vy < -6 && body().y - CFG.eyeHeight - level(from) < 7, 'coming down'); await snap('closing'); }
+    if (k === 2) { await until(() => run().press?.ticks > 6, 'deep in the cloth'); await snap('cloth'); }
+    await until(() => run().calls > calls, 'landed');
+    assert.equal(run().said.kind, 'right', JSON.stringify(run().said));
+    assert.equal(run().n, from + 1);
+  }
+  await snap('landed');
+  console.log('up to tramp', run().n, 'streak', run().streak, 'at height', body().y.toFixed(1));
+  const mine = await page.evaluate(() => raxDebug().times);
+  assert.ok(Math.abs(mine.n - run().n) <= 1 && mine.seed === run().seed, 'the page flies the same run');
+
+  // 👆 A touch is a place on the cloth: right of the middle is +x, lower down is +z.
+  await until(() => !run().press && run().fall == null && body().y - CFG.eyeHeight > level(run().n) + 6, 'over the tramp ahead');
+  const touch = async (x, y) => { await page.mouse.move(x, y); await page.mouse.down(); const to = await page.evaluate(() => raxDebug().times.to); await page.mouse.up(); return to; };
+  const middle = await touch(560, 315), right = await touch(760, 315), low = await touch(560, 470);
+  await page.keyboard.press('Backspace'); // (the touches are spent: nothing typed is waiting either)
+  assert.ok(middle && right && low, 'each touch found the cloth');
+  console.log('touches', JSON.stringify([middle, right, low].map(p => p.map(v => +v.toFixed(1)))));
+  assert.ok(right[0] > middle[0] + 0.5 && Math.abs(right[1] - middle[1]) < 3, 'across the screen is across the tower');
+  assert.ok(low[1] > middle[1] + 0.5 && Math.abs(low[0] - middle[0]) < 3, 'down the screen is toward the viewer');
+  assert.equal(await page.evaluate(() => document.pointerLockElement), null, 'the pointer stays a pointer');
+
+  // 👇 Held on the right pad: found from two touches (the screen never turns, so pixels are metres at some scale), then kept there to the landing.
+  {
+    const from = run().n, ask = run().ask, calls = run().calls, pad = padAt(from, ask.right);
+    const here = await touch(560, 315), there = await touch(710, 315), scale = 150 / (there[0] - here[0]);
+    let x = 560 + (pad.x - here[0]) * scale, y = 315 + (pad.z - here[1]) * scale;
+    await page.mouse.move(x, y); await page.mouse.down();
+    for (let k = 0; k < 3; k++) { // (the camera goes on moving: a drag brings the place back under the finger)
+      const to = await page.evaluate(() => raxDebug().times.to);
+      x += (pad.x - to[0]) * scale; y += (pad.z - to[1]) * scale;
+      await page.mouse.move(x, y, { steps: 3 }); await wait(60);
+    }
+    const held = await page.evaluate(() => raxDebug().times.to);
+    assert.ok(Math.hypot(held[0] - pad.x, held[1] - pad.z) < 1.5, 'the finger is on the pad: ' + JSON.stringify([held, pad]));
+    await until(() => run().calls > calls, 'landed where the finger is');
+    await page.mouse.up();
+    assert.equal(run().said.kind, 'right', 'a held touch carries the body to its pad');
+    await snap('touched');
+  }
+
+  // ❌ A wrong answer: dropped to the bottom of the floor, and told what it was.
+  {
+    await until(() => !run().press && run().fall == null && body().vy > 0, 'in the air');
+    const ask = run().ask, wrong = ask.answers.find(n => n !== ask.n), calls = run().calls;
+    for (const digit of String(wrong)) await page.keyboard.press('Digit' + digit, { delay: 40 });
+    await until(() => run().calls > calls, 'landed on the wrong pad');
+    assert.equal(run().said.kind, 'miss'); assert.equal(run().n, 1); assert.equal(run().streak, 0);
+    await wait(250); await snap('wrong');
+    await until(() => run().fall == null && !run().press, 'set down over the bottom of the floor');
+    assert.ok(Math.hypot(body().x - centre(1).x, body().z - centre(1).z) < 3 && body().alive && body().health === 100);
+  }
+  console.log('frame', JSON.stringify(await page.evaluate(async () => { let n = 0, t0 = performance.now(); while (performance.now() - t0 < 3000) { await new Promise(requestAnimationFrame); n++; }
+    return { fps: Math.round(n / 3), tris: document.querySelector('#game').raxStats?.triangles, backend: document.querySelector('#game').raxStats?.backend }; })));
+
+  // 🧊 The tower comes down: the same body stands on the ice, and walks.
+  await set({ mode: 'ice' });
+  await page.waitForFunction(() => raxDebug().bowlMode === 'ice' && !raxDebug().times, { timeout: 15000 });
+  await wait(1500); await snap('ice');
+  assert.ok(!body().times && Math.abs(body().y - CFG.eyeHeight) < 0.2, 'standing on the ice');
+  const before = { x: body().x, z: body().z };
+  await page.keyboard.down('KeyW'); await wait(1200); await page.keyboard.up('KeyW');
+  assert.ok(Math.hypot(body().x - before.x, body().z - before.z) > 1, 'and walking as before');
+  await set({ mode: 'times' });
+  await page.waitForFunction(() => raxDebug().bowlMode === 'times' && raxDebug().times, { timeout: 15000 });
+  assert.deepEqual(errors, []);
+  console.log('times tower: ok');
+} finally {
+  await browser?.close();
+  await app.close();
+  await rm(dir, { recursive: true, force: true });
+}

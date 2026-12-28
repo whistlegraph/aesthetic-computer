@@ -140,8 +140,24 @@ it, and Jump beside the raft clears the rail.
 Check it with `node --test rax/test/snowball.test.mjs` and
 `node rax/test/holiday-browser.mjs` (`RAX_CAPTURE=dir` keeps pictures).
 
+`times` is Times Tower: the ice, with one scheme on it that whoever joins is
+in. It is `roblox/titles/times-tower` brought home at 0.3 m to a stud. A tower
+of 72 trampolines winds up round the maypole, six to a turn. Each turn is one
+times table. A tramp asks one sum and has an answer on each pad: the right pad
+throws you to the next tramp, a wrong one drops you to the bottom of the floor.
+The camera hangs overhead and never turns. It keeps back while you choose and
+closes in for the hit. A tap or a drag on the screen is the place to land. The
+arrows, WASD or the left stick steer by the screen. A typed number goes to the
+pad that holds it. `times.mjs` is the tower, its sums, the flight and the
+camera; the room and the page fly each run alike from its own seed.
+`times-view.mjs` draws it.
+[rax times](https://aesthetic.computer/rax~times) enters the same room.
+Check it with `node --test rax/test/times.test.mjs` and
+`node rax/test/times-browser.mjs` (`RAX_CAPTURE=dir` keeps pictures).
+
 ```sh
 node rax/bin/bowl.mjs status
+node rax/bin/bowl.mjs times
 node rax/bin/bowl.mjs ice
 node rax/bin/bowl.mjs focused-bowl
 node rax/bin/bowl.mjs holiday 48

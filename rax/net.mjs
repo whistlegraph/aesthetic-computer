@@ -3,12 +3,13 @@ import { spraySettings } from './skate-bowl.mjs';
 import { MAX_FOCUS_ZOOM } from './screen-lod.mjs';
 import { boardType } from './monowheel.mjs';
 import { voyage } from './bowl-ship.mjs';
+import { fly } from './times.mjs';
 
 // The same controls survive a live switch in the room and in local prediction.
 // Drop still pulls the rescue rope when a swimmer goes over the rail.
 export function bowlMovement({seq, fwd, right, yaw, pitch, buttons, jumpPressed, posturePress, rag,
-  freeWalk, outside, focusZoom, dashPressed, sit, drop, barDrop, rcDrive, snow, use, repeatUse, sight, lock}, ice) {
-  return {seq, fwd, right, yaw, pitch, buttons, jumpPressed, posturePress,
+  freeWalk, outside, focusZoom, dashPressed, sit, drop, barDrop, rcDrive, snow, use, repeatUse, sight, lock, to}, ice) {
+  return {seq, fwd, right, yaw, pitch, buttons, jumpPressed, posturePress, ...(to && {to}),
     freeWalk, outside, focusZoom, dashPressed, sit, drop, ...(snow===true && {snow:true}), ...(barDrop===true && {barDrop:true}),
     ...(rag===true && {rag:true}), ...(rcDrive===true && {rcDrive:true}),
     // 🧊 On the ice a hand may also stroke the cat, and fire the one gun there is (beretta.mjs).
@@ -46,6 +47,7 @@ export function command(raw) {
     ...(raw.kick === true ? {kick:true} : {}),
     ...(Number.isInteger(raw.punch) && raw.punch >= 1 && raw.punch <= 3 ? { punch: raw.punch } : {}),
     ...(raw.snow === true ? {snow:true} : {}), // ❄️ a snowball, in the holiday bowl (snowball.mjs)
+    ...(Array.isArray(raw.to) && raw.to.length === 2 && raw.to.every(v => Number.isFinite(v) && Math.abs(v) < 1e4) && { to: [raw.to[0], raw.to[1]] }), // ✖️ a place to land, in the tower (times.mjs fly)
     use: raw.use === true,
     // A reference to a rival's published movement step, never a position.
     ...(raw.use === true && Number.isSafeInteger(raw.saberStep) && raw.saberStep >= 0 && {saberStep:raw.saberStep}),
@@ -99,7 +101,7 @@ export function devicePose(raw, head, leash = DEVICE_LEASH) {
 
 // 🪑 The idle seat's rule, kept once for the room and the page (2026-12-06, @jeffrey: "the 'move your stick to stay' is weird / it should follow the server idle rules"). The room lets a seat go SEAT_IDLE_MS after the last sign of a hand on it (room.mjs `expireIdleSeats`): a command that does something (match.mjs `input`), or the page's word that a control is held ('seat-active'). The page keeps the time of the last such thing it sent and counts the last SEAT_WARN_MS down to that same moment (client.mjs `seatActiveAt`, pair-desk.mjs). The FF1 had a rule of its own before: thirty seconds of a still pad.
 export const SEAT_IDLE_MS = 180000, SEAT_WARN_MS = 10000;
-export const commandActive = c => !!(c && (c.fwd || c.right || c.buttons || c.fire || c.use || c.snow || c.drop || c.barDrop || c.punch || c.kick || c.bike));
+export const commandActive = c => !!(c && (c.fwd || c.right || c.to || c.buttons || c.fire || c.use || c.snow || c.drop || c.barDrop || c.punch || c.kick || c.bike));
 // The whole seconds left to show, or 0: outside the warning, and with no seat (`lastAt` is not a number).
 export function seatIdleSeconds(lastAt, now) {
   if (!Number.isFinite(lastAt)) return 0;
@@ -124,6 +126,7 @@ export function reconcile(authority, pending, ack, objects = [], tick = 0, fixed
       const stepTick = tick + i + 1;
       const walls = typeof fixed === 'function' ? fixed(stepTick) : fixed;
       const seconds = epoch/1000 + (i+1)/HZ;
+      if (p.times) return fly(p, c); // ✖️ (in the tower a body is flown by the tower's own step: times.mjs)
       const next = move(p, c, objects, stepTick / HZ, walls, flat, open, half, c.bike && !p.bike ? bikeFor?.(p) : undefined, trampoline, focused && Number.isFinite(seconds) ? voyage(seconds,focused) : seconds, trampBowl);
       trampoline?.step(riders, 1/HZ, next);
       trampBowl?.step(riders, 1/HZ, next);

@@ -23,7 +23,7 @@ import { railRoom } from './rail-room.mjs';
 import { driftRoom } from './drift-room.mjs';
 import { noPaintRoom } from './no-paint-room.mjs';
 import { paintRecordings } from './no-paint-sound.mjs';
-import { DRONE_RESPAWN_MS, EVENT_TICKS, skyEntry, BARE_STAGE, PLAIN_ROOF, COMPETITIVE, isBowl, FOCUSED_BOWL, HOLIDAY_BOWL, ICE_BOWL, bowlFocused } from './world.mjs';
+import { DRONE_RESPAWN_MS, EVENT_TICKS, skyEntry, BARE_STAGE, PLAIN_ROOF, COMPETITIVE, isBowl, FOCUSED_BOWL, HOLIDAY_BOWL, ICE_BOWL, TIMES_BOWL, bowlFocused } from './world.mjs';
 import { FairPlay, games, signedPlayer } from './fair-play.mjs';
 import { courtView, spectatorsPaused } from './competitive-view.mjs';
 import { CourtReview } from './court-review.mjs';
@@ -959,11 +959,17 @@ export function createRaxServer({
     watchHoliday();
     const focused = bowlFocused(mode);
     if (focused) clearBowlRound();
-    const room = rooms.get(STAGE);
-    if (!room || room.match.focusedBowl === focused) return;
+    const room = rooms.get(STAGE), tower = mode === TIMES_BOWL;
+    if (!room) return;
+    if (room.match.focusedBowl === focused) {
+      // ✖️ (the tower goes up on ice that is already there, and comes down off it: times.mjs)
+      if (room.match.times !== tower) { room.match.setTimes(tower); room.match.setObjects(store.objects(STAGE)); builders.broadcast(STAGE); }
+      return;
+    }
     if (focused) room.fairPlay?.finish([], 'interrupted');
     else if (room.fairPlay) room.fairPlay.last = null;
     room.match.setFocusedBowl(focused);
+    room.match.setTimes(tower);
     room.match.setWalls(solidsFor(STAGE)); // (the bowl's own solids go and come with it)
     room.match.setObjects(store.objects(STAGE));
     builders.broadcast(STAGE); // (and the gun on the maypole: beretta.mjs)
@@ -1738,7 +1744,7 @@ export function createRaxServer({
           } finally { clearingPaint = false; }
         }
         const mode = request?.mode;
-        if (!bowlFocused(mode) && mode !== 'open') return say(400, {error:'Choose ice, holiday, focused-bowl or open'});
+        if (!bowlFocused(mode) && mode !== 'open') return say(400, {error:'Choose times, ice, holiday, focused-bowl or open'});
         const hours = request.hours ?? 48;
         if (mode === HOLIDAY_BOWL && !(Number.isFinite(hours) && hours > 0 && hours <= 336)) return say(400, {error:'A holiday lasts up to 336 hours'});
         try { await setBowlMode(mode, hours); }
@@ -2947,7 +2953,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       if (key === DIVE_ROOM) rooms.get(key).match.spawnAt = diveSpawn; // 🤿 (on the ledge, facing over the edge)
       if (key === FUNGUS_ROOM) { rooms.get(key).match.spawnAt = fungusSpawn; rooms.get(key).match.startMission({ ...DRAWN_MISSION, ...FUNGUS_ARRIVALS }); } // ✏️ (by the south wall, and the drawn cast comes from the north once a gun is taken up)
       if (isArena(key)) rooms.get(key).match.setArena(LEDGES);
-      if (key === STAGE && bowlFocused(bowlMode())) { opened.match.setFocusedBowl(bowlFocused(bowlMode())); opened.match.setWalls(solidsFor(key)); }
+      if (key === STAGE && bowlFocused(bowlMode())) { opened.match.setFocusedBowl(bowlFocused(bowlMode())); opened.match.setTimes(bowlMode() === TIMES_BOWL); opened.match.setWalls(solidsFor(key)); }
       else handoff.open(opened);
       return rooms.get(key);
     };
@@ -3296,7 +3302,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
     };
     member.jungleBite = run => {
       const at = popOut();
-      if (relocate(STAGE, bowlMode() === ICE_BOWL ? {} : {...at, y:at.y+CFG.eyeHeight, pitch:0, onGround:true, skyEntry:false},
+      if (relocate(STAGE, bowlFocused(bowlMode()) === ICE_BOWL ? {} : {...at, y:at.y+CFG.eyeHeight, pitch:0, onGround:true, skyEntry:false},
           {told:{jungleBite:run.bitten, gold:run.gold}})) room.match.popFromJungle(member.seat);
     };
     // 🏙️ Instagibbed: come back on the tower's roof, at its south edge, looking out over the city.
@@ -3591,7 +3597,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         return;
       }
       if (fast === 'race' && data?.type !== 'input') return;
-      if (key === STAGE && (requested === COMPETITIVE || requested === FOCUSED_BOWL || requested === HOLIDAY_BOWL || requested === ICE_BOWL) && data?.in === requested) data.in = STAGE;
+      if (key === STAGE && (requested === COMPETITIVE || requested === FOCUSED_BOWL || requested === HOLIDAY_BOWL || requested === ICE_BOWL || requested === TIMES_BOWL) && data?.in === requested) data.in = STAGE;
       if (room.match.competitive && !courtMessages.has(data?.type)) return;
       if (room.match.focusedBowl && (bowlActions.has(data?.type) ||
           (data?.type === 'guest-view' && ['nopaint','jukebox'].includes(data.mode)))) return;
@@ -3734,7 +3740,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         const target=rooms.get(destination);
         // A team that has gone on round the loop is joined where it is. The yard is shut.
         // And on the empty ice there is no stone to come out of: the way back is to the maypole.
-        if (!back && target?.match.survival?.field.yard===false || back && bowlMode()===ICE_BOWL) {
+        if (!back && target?.match.survival?.field.yard===false || back && bowlFocused(bowlMode())===ICE_BOWL) {
           if (!relocate(destination,{},{told:{at:null,ack:s.ack}}))
             send(ws,{type:'window-blocked',id:w.id,full:true});
           return;
