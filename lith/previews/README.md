@@ -71,6 +71,8 @@ invite=$(node invite.mjs demo staging.example.org issue /)
 node invite.mjs demo staging.example.org status
 ```
 
+On the operator’s machine, pipe the issue response into `node email.mjs staging.example.org example.org` to prepare the AC email draft fields. The output includes the one-use link and its actual expiry in Eastern time. Pass it privately to the mail composer with an explicitly chosen recipient. The helper leaves the recipient blank and never sends mail.
+
 Use `node invite.mjs demo staging.example.org revoke "$id"` with an ID from `status` to revoke a pending invitation or its active session. One invite per browser lets the team share the same project without sharing a permanent password. A revoked session loses access on the next request. Already viewed or downloaded files stay with the reviewer.
 
 Run `node --test access.test.mjs` for the isolated gateway and bar checks. Verify the actual reverse proxy with a disposable invitation, a fresh browser profile, a direct media request and a second profile that cannot reuse the link. Revoke the test pass afterward.

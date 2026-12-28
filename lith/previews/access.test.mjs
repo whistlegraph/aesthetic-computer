@@ -4,11 +4,28 @@ import { once } from "node:events";
 import { Access, inviteSeconds, sessionSeconds } from "./access.mjs";
 import { previewPage } from "./bar.mjs";
 import { gateway, admin } from "./gateway.mjs";
+import { invitationDraft } from "./email.mjs";
 
 const host = "staging.example.org",
   name = "example.org",
   origin = "https://" + host;
 const token = (pass) => new URL(pass.link).hash.slice(1);
+
+test("the private draft names the right host and carries one intact link, with no preset recipient", (t) => {
+  const now = Date.UTC(2026, 0, 3, 16, 28, 10);
+  const db = new Access(":memory:", host, () => Math.floor(now / 1000));
+  t.after(() => db.close());
+  const pass = db.issue();
+  const result = invitationDraft(host, name, pass, now);
+  assert.deepEqual(Object.keys(result), ["from_account", "subject", "body"]);
+  assert.equal(result.subject, "example.org · private preview");
+  assert.equal(result.body.split(pass.link).length, 2);
+  assert.match(result.body, /january 4 at 11:28 am et/);
+  assert.equal(db.status()[0].status, "unused");
+  assert.throws(() => invitationDraft("staging.other.org", name, pass, now));
+  assert.throws(() => invitationDraft(host, name, { ...pass, link: pass.link + "?track" }, now));
+  assert.throws(() => invitationDraft(host, name, pass, pass.expires * 1000));
+});
 
 test("a pass belongs to its preview and can be claimed only once", (t) => {
   let now = 1000;
