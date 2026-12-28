@@ -12,6 +12,29 @@ Running our own PDS gives us:
 - **Privacy**: No third-party data hosting
 - **Federation**: Still interoperate with Bluesky and other ATProto networks
 
+## Production check · 2026-12-28
+
+`at.aesthetic.computer` serves PDS `0.4.7001`; Watchtower pulled it on
+2026-12-18 and checks nightly. Bluesky's relay lists the host as active at the
+same sequence number, and handle resolution and the user pages answer.
+
+Open problems found in this check:
+
+- **New people get no PDS account.** The newest account is from 2025-10-19.
+  Accounts are made by `auth0-events.mjs` when Auth0's log stream reports a
+  first email verification, and no stream event has reached Lith since then.
+  The endpoint itself answers. 805 handle owners have no account, so their
+  KidLisp, paintings and tapes fail to mirror ("has no ATProto account").
+  Check the stream under Monitoring → Streams in the Auth0 dashboard; the
+  vault M2M key cannot read it.
+- **No backups.** The droplet has no DigitalOcean backups or snapshots. The
+  last copy off the box is from 2026-10-08, on Blueberry.
+- **The Space archive sync is stopped** while Neo is off; the PDS logged no
+  Space writes in three days.
+- **The host waits on a restart** for a new kernel, with 107 packages pending.
+  Keep Docker on 28 until Watchtower is replaced: `containrrr/watchtower` is
+  three years old and Docker 29 raises the API version it needs.
+
 ## Production check · 2026-12-02
 
 `at.aesthetic.computer` serves PDS `0.4.6000`. The running image matched

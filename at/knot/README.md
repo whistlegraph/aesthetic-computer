@@ -4,11 +4,15 @@ Self-hosted [Tangled](https://tangled.org) knot server co-located on the PDS
 droplet (`at.aesthetic.computer`). Provides decentralized git hosting under
 AC's ATProto identity.
 
-## Production · 2026-12-02
+## Production · 2026-12-28
 
 The Rust Knot runs under `knot.service` on the AC PDS droplet. It was built
-from Tangled tag `v1.20.1`, commit `af4f4d69adfc252b6a06cf3394e37ddf6eb4a4e2`.
-The release advertises wire version `v1.20.0` and capability `tangled1.0`.
+from Tangled tag `knot-v1.21.0`, commit `5cf4340ee26eaf3e772cc13770497e5b7b2f5248`
+(binary sha256 `dcaabab0…b3b10d`). The release advertises wire version `v1.21.0`
+and adds the `knot-private-repos`, `knot-link`, `tfm` and
+`knot-repo-write-tokens` capabilities. The 2026-12-02 cutover from the Go Knot
+used `v1.20.1` (`af4f4d69`); that binary stays at
+`/usr/local/bin/knot-server.v1.20.1.prev`.
 
 | Connection | Destination |
 | --- | --- |
@@ -34,6 +38,38 @@ host key and sealed signing keys. Back up this tree together with the master
 key in `/etc/knot/knot.env`. The pre-cutover database and repositories are
 preserved separately. See the [Rust Knot guide](https://tangled.org/docs/knots/self-hosting/)
 and [migration procedure](https://tangled.org/docs/upgrading/knot-2/).
+
+## Upgrading the Rust Knot
+
+Tangled publishes no release binary. Its container image at
+`atcr.io/tangled.org/knot` needs an ATProto login to pull, so AC builds from
+source. The two scripts in `deployment/` are the ones that ran on 2026-12-28;
+change the commit, version and date in both for the next release.
+
+1. Read the tag message (`git tag -l --format='%(contents)' knot-vX.Y.Z` in a
+   clone of `https://tangled.org/@tangled.org/core`) and diff `knot2/example.toml`
+   against the running tag for new or removed settings.
+2. Build on the oven, which runs the same Ubuntu 24.04 as the Knot host:
+   copy `deployment/build-rust-knot.sh` there and run it in a container with
+   `docker run -d --name knot-build --cpus=6 --memory=10g -v $PWD/build.sh:/build.sh:ro -v $PWD/out:/out ubuntu:24.04 /build.sh`.
+   It takes about ten minutes. Do not build on the Knot host: it has 4 GiB and no swap.
+3. Copy `out/knot-server` to the Knot host as
+   `/root/ac-knot-upgrade-<date>/knot-server.new` and
+   `/usr/local/bin/knot-server.vX.Y.Z`, and write its hash to `knot-server.new.sha256`.
+4. Check the live configuration against the new binary as the `git` user:
+   `knot-server.vX.Y.Z --config /var/lib/knot/config.toml validate`, with
+   `/etc/knot/knot.env` loaded.
+5. Run `deployment/swap-rust-knot.sh` on the Knot host. It copies
+   `/var/lib/knot` while the Knot runs, stops the Knot, copies the remainder,
+   installs the binary and starts it. If `/xrpc/_health` does not answer, it
+   restores the previous binary and data. On 2026-12-28 the Knot was down for
+   three seconds.
+6. Check `describeKnot`, `git ls-remote` over SSH and HTTPS, and
+   `git push --dry-run`. Branch and tag refs must match `refs.before`; the
+   Knot's own `refs/knot/*`, `refs/atproto/*` and `refs/cobs/*` refs can change.
+
+Administrative SSH is `ssh aesthetic-pds`, which uses port 2200. Port 22 on the
+public address belongs to the Knot.
 
 ## Historical Go installation
 
