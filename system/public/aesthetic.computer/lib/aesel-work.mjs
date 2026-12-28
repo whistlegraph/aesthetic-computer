@@ -19,6 +19,12 @@ const statuses = new Set(["queued",...active,...finished]);
 const ok = ask => ask && /^[0-9a-f]{16}$/.test(ask.id) && /^(?:ac|rax)$/.test(ask.project) &&
   /^[a-z]{3,6}$/.test(ask.prox) && statuses.has(ask.status);
 const short = ask => ask.id.slice(0,6);
+// The queue's one-word reasons, said so a failed ask explains itself.
+// "scope" is a worker declining: the code is outside what it may edit.
+const reasons = new Map(Object.entries({scope:"out of reach",review:"review said no",regression:"test failed",
+  syntax:"bad syntax",stale:"out of date",timeout:"timed out",capacity:"workers busy",login:"worker signed out",
+  model:"model unavailable",interrupted:"interrupted",release:"release failed"}));
+export const why = ask => reasons.get(ask.reason) || "failed";
 function requestId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return [...bytes].map(b=>b.toString(16).padStart(2,"0")).join("");
@@ -28,11 +34,12 @@ function requestId() {
 // another tab infrequently, then track a running ask more closely.
 export function aeselDesk() {
   let sub, board, poll, latest, next = 0, hide = 0, away = false, last, refresh = false;
-  const retries = new Map(), pending = new Set();
+  const retries = new Map(), pending = new Set(), watched = new Set();
   function reset() {
     for (const controller of pending) controller.abort();
     pending.clear();
     retries.clear();
+    watched.clear();
     refresh = false;
     poll = latest = sub = board = last = undefined;
     next = hide = 0;
@@ -113,7 +120,13 @@ export function aeselDesk() {
       if (ok(ask) && line) {
         board.asks = [ask,...board.asks.filter(other=>other.id!==ask.id)].slice(0,5);
         if (ask.status==="ready" && !result.patch) $.notice?.("aesel patch "+short(ask));
-        else if (ask.reason) $.notice?.(short(ask)+" "+ask.reason);
+        else if (ask.reason) $.notice?.(short(ask)+" "+why(ask),["yellow","red"]);
+      }
+      // The strip fades in under a minute. An ask seen running here says
+      // once why it failed, unless the line above just did.
+      for (const a of board.asks) {
+        if (!finished.has(a.status)) watched.add(a.id);
+        else if (watched.delete(a.id) && a.status==="failed" && !line) $.notice?.(short(a)+" "+why(a),["yellow","red"]);
       }
       if (line && !board.asks.length) $.notice?.(board.online ? "Aesel ready" : "No workers online");
       if (line || key!==last) hide = board.active || board.waiting || !board.asks.length ? 0 : Date.now()+45000;
@@ -162,11 +175,13 @@ function strip($,board,max,count) {
   let width = 0;
   const rows = board.asks.slice(0,count).map(ask=>{
     const status = ask.status==="queued" && !board.online ? "waiting" : ask.status;
+    const said = status==="failed" ? why(ask) : status;
     const color = status==="ready" || status==="live" ? [113,247,188] : status==="failed" ? [255,141,144] :
       active.has(status) ? [255,173,214] : [253,213,137];
     const label = ask.project.toUpperCase()+" "+ask.prox;
     const id = short(ask);
-    for (const parts of [[label,id,status],[ask.prox,id,status],[ask.prox,status],[id,status],[status]]) {
+    // The bare status always fits the narrowest strip. A long reason may not.
+    for (const parts of [[label,id,said],[ask.prox,id,said],[ask.prox,said],[id,said],[said],[status]]) {
       const size = 16+parts.reduce((sum,t)=>sum+advance(t)+4,-4);
       if (size>max) continue;
       width = Math.max(width,size);

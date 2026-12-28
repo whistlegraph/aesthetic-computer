@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {setImmediate} from "node:timers/promises";
-import {aeselDesk,aeselLine,paintWork} from "../public/aesthetic.computer/lib/aesel-work.mjs";
+import {aeselDesk,aeselLine,paintWork,why} from "../public/aesthetic.computer/lib/aesel-work.mjs";
 import {createPack} from "../public/aesthetic.computer/lib/hud-pack.mjs";
 
 const ask = {project:"ac",id:"abcdef1234567890",status:"working",prox:"bifo",updated:0};
@@ -137,6 +137,32 @@ test("active work polls quickly, terminal rows fade, and disabled accounts stop 
   assert.equal(fetch.mock.callCount(),n);
   await desk.submit($,"status");
   assert.equal(fetch.mock.callCount(),n+1);
+});
+
+test("an ask seen running says once why it failed, in plain words, and an older failure stays quiet",async t=>{
+  const {desk,$,notices,tick} = setup(t);
+  let asks=[{...ask,status:"failed",reason:"scope"}];
+  t.mock.method(globalThis,"fetch",async()=>Response.json({board:{online:1,waiting:0,
+    active:asks.filter(a=>a.status==="working").length,asks}}));
+  await tick();
+  assert.deepEqual(notices,[]);
+  asks=[{...ask,id:"fedcba0987654321",status:"working",updated:1}];
+  await tick(30000);
+  asks=[{...asks[0],status:"failed",reason:"scope",updated:2}];
+  await tick(2500);
+  assert.deepEqual(notices,["fedcba out of reach"]);
+  await tick(30000);
+  await desk.submit($,"status");
+  assert.equal(notices.length,1);
+  assert.equal(why({reason:"regression"}),"test failed");
+  assert.equal(why({reason:"constructor"}),"failed");
+  assert.equal(why({}),"failed");
+  // The longest reason still leaves a row on the narrowest screen that shows the strip.
+  const p={box(){return p;},wipe(){},ink(){return p;}};
+  const view={...p,screen:{width:76,height:174},system:{prompt:{input:{text:""}}},layer(){},paste(){},
+    painting(w,h,draw){draw(p);return {width:w,height:h,pixels:[]};}};
+  const box=paintWork(view,{asks:[{...ask,status:"failed",reason:"model"}]});
+  assert(box && box.w<=64);
 });
 
 test("Prompt reserves space for parallel threads and never paints over the prompt or edge controls",()=>{
