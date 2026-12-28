@@ -1,0 +1,12 @@
+[Unit]
+Description=Private preview web socket for %i
+
+[Socket]
+ListenStream=/run/ac-invite-%i.sock
+SocketUser=root
+SocketGroup=caddy
+SocketMode=0660
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

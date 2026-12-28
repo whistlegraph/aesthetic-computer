@@ -1,0 +1,35 @@
+[Unit]
+Description=Private preview invitations for %i
+Requires=ac-invite@%i.socket
+After=ac-invite@%i.socket
+
+[Service]
+Type=simple
+User=ac-invite-%i
+DynamicUser=yes
+StateDirectory=ac-invite-%i
+StateDirectoryMode=0700
+RuntimeDirectory=ac-invite-%i
+RuntimeDirectoryMode=0700
+UMask=0077
+EnvironmentFile=/etc/ac-previews/invites/%i.env
+WorkingDirectory=/opt/ac-previews/invites/%i
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning serve.mjs
+Restart=on-failure
+RestartSec=2
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectHome=true
+ProtectSystem=strict
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+MemoryMax=128M
+TasksMax=48
+
+[Install]
+WantedBy=multi-user.target

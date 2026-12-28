@@ -2,6 +2,8 @@
 
 Secrets and runtime env for the Aesthetic Computer monolith deploy.
 
+[Private previews](previews/README.md) have their own release directories, preview bar and one-use access links. Their service runs independently of the monolith.
+
 `lith/deploy.fish` expects:
 
 - `aesthetic-computer-vault/lith/.env`
