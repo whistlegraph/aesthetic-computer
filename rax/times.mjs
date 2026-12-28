@@ -3,7 +3,8 @@
 // trampolines winds up round the maypole, six to a turn. Each turn is one floor,
 // and each floor is one times table. A tramp is one sum with three answers on
 // its pads: the right one throws the body up to the next tramp, a wrong one
-// drops it to the bottom of the floor. It is roblox/titles/times-tower brought
+// is a gib pad (below, `out`) and the body comes back at the bottom of the
+// floor. It is roblox/titles/times-tower brought
 // home, at 0.3 m to a stud. There the server alone knew the right pad. Here the
 // room and the page work a body's run out alike, from its own `seed`, so the
 // page is never a round trip behind its own bounce.
@@ -18,6 +19,9 @@ export const FLIGHT = Object.freeze({
   steer: 9.6, ease: 7, reach: 27, // a stick's push, how fast it comes on, and the most a touch can carry the landing a second
   press: BOWL_TRAMPOLINE.release, // ticks the cloth carries a body down and up again, as the bowl's mat does
   dip: 1.8, catch: 1.5, edge: 1.2, drop: 7.5, gone: Math.round(1.2 * HZ), above: 3.6,
+  // 💥 A wrong pad is a gib pad (2026-12-28, @jeffrey: "what if the losing pad is always like a gib pad so you just
+  // gib you and watch ur death … for a 30 seconds"). Seconds the body is out, watched from overhead (match.mjs wrongPad).
+  out: 30,
 });
 
 export const floorOf = id => Math.floor((id - 1) / COURT.each) + 1;
@@ -107,12 +111,15 @@ export function arrive(p, seed, id = 0) {
 }
 
 // To the bottom of the floor, with a new sum. They come up fast, with a sum
-// they have not read: the next landing is free.
+// they have not read: the next landing is free. (In a room a wrong pad first
+// ends the body where it stands, match.mjs; flown alone, it drops through.)
 function dropped(t, kind) {
   const n = t.n > 0 ? Math.floor((t.n - 1) / COURT.each) * COURT.each + 1 : 0;
   const next = { ...t, n, streak: 0, free: n > 0, said: { ...t.said, kind, lost: t.streak, drop: true } };
   return n > 0 ? ask(next) : next;
 }
+// The run a body ended on a wrong pad comes back with: off the cloth, over the bottom of its floor.
+export const back = t => ({ ...t, press: undefined, fall: undefined, from: t.n, said: t.said && { ...t.said, drop: false } });
 // A landing on tramp `id`, on a pad or (0) the net between them.
 export function land(t, id, pad) {
   const from = t.n, free = t.free;
@@ -244,8 +251,9 @@ export function operator(calm = false) {
     clear() { watching = null; },
     // `to`: the landing place the touch asks for, if any. → the picture's camera (view.mjs `camera`)
     shot(p, to, dt) {
-      const t = p.times, feet = p.y - EYE, vy = p.vy || 0, middle = centre(t.n);
-      const [back, tight] = peek(feet - level(vy > 0 ? t.from : t.n)), mine = 0.5 + 0.4 * tight;
+      // 💥 (A body that is out is watched where it came apart: from a way up, and not leaning on to where it comes back.)
+      const t = p.times, feet = p.y - EYE, vy = p.vy || 0, out = p.alive === false, middle = out ? p : centre(t.n);
+      const [back, tight] = out ? peek(7.5) : peek(feet - level(vy > 0 ? t.from : t.n)), mine = 0.5 + 0.4 * tight;
       let ax = middle.x - p.x, az = middle.z - p.z;
       const far = Math.hypot(ax, az), carried = far >= COURT.apart;
       if (carried) { ax *= COURT.apart / far; az *= COURT.apart / far; }
@@ -256,7 +264,7 @@ export function operator(calm = false) {
       const side = 1 - Math.exp(-9 * dt), rise = 1 - Math.exp(-14 * dt);
       watching.x += (want.x - watching.x) * side; watching.y += (want.y - watching.y) * rise; watching.z += (want.z - watching.z) * side;
       // The focus goes up with the body and stays for the wave, then drops to where it will land.
-      const flying = vy > -4.8 || !!t.press, spot = landing(p, to), subject = flying ? 'body' : 'landing';
+      const flying = out || vy > -4.8 || !!t.press, spot = landing(p, to), subject = flying ? 'body' : 'landing';
       const reach = flying ? Math.hypot(watching.x - p.x, watching.y - p.y, watching.z - p.z) : Math.hypot(watching.x - spot.x, watching.y - spot.y, watching.z - spot.z);
       if (subject !== on) { on = subject; if (!calm) turning -= (turned(reach) - ring) * 4; }
       [ring, turning] = spring(ring, turning, turned(reach), 11, 0.5, dt);

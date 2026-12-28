@@ -278,6 +278,47 @@ test('the room flies a seat by its commands, and a touch carries it to the pad a
   assert.equal(m.snapshot().players[0].times.streak, 8);
 });
 
+test('in the room a wrong pad is a gib pad: the body is out for thirty seconds and comes back at the bottom of its floor', () => {
+  const m = room();
+  let seq = 0, p;
+  const play = (make, done, most = 40 * HZ) => {
+    for (let k = 0; k < most; k++) {
+      p = m.seats[0].player;
+      m.input(0, [command({ seq: ++seq, fwd: 0, right: 0, yaw: 180, pitch: 0, ...make(p) })]);
+      m.step();
+      if (done(m.seats[0].player)) return m.seats[0].player;
+    }
+    assert.fail('never got there: ' + JSON.stringify(m.seats[0].player.times));
+  };
+  const pad = (p, n) => (({ x, z }) => [x, z])(padAt(p.times.n, n));
+  p = play(() => ({ to: [padAt(0, 1).x, padAt(0, 1).z] }), p => p.times.said?.kind === 'go');
+  for (let id = 1; id <= 3; id++) { const calls = p.times.calls; p = play(p => ({ to: pad(p, p.times.ask.right) }), p => p.times.calls > calls); }
+  assert.equal(p.times.n, 4);
+  const seed = p.times.seed, asked = p.times.ask, life = p.life, calls = p.times.calls, since = m.events.length;
+  p = play(p => ({ to: pad(p, p.times.ask.right % 3 + 1) }), p => p.times.calls > calls);
+  const at = m.tick;
+  assert.ok(!p.alive && p.gibbed && !p.midlife, 'it comes apart on the pad, with no passage through the air');
+  assert.equal(p.respawnAt, at + FLIGHT.out * HZ);
+  assert.ok(Math.abs(p.y - CFG.eyeHeight - level(4)) < FLIGHT.dip + 0.01, 'where it landed');
+  assert.deepEqual([p.times.said.kind, p.times.said.line, p.times.said.sum], ['miss', asked.line, asked.n], 'the sum it missed is kept, to be shown');
+  const gib = m.events.slice(since).find(e => e.type === 'gib' && e.seat === 0);
+  assert.ok(gib && Math.hypot(gib.at.x - p.x, gib.at.z - p.z) < 0.01);
+  assert.equal(m.snapshot().players[0].alive, false);
+  // Out, it does not move, whatever is pushed.
+  for (let k = 0; k < FLIGHT.out * HZ - 2; k++) { m.input(0, [command({ seq: ++seq, fwd: 1, right: 1, yaw: 180, pitch: 0, to: [0, 0] })]); m.step(); }
+  assert.ok(!m.seats[0].player.alive && Math.hypot(m.seats[0].player.x - p.x, m.seats[0].player.z - p.z) < 1e-9);
+  p = play(() => ({}), p => p.alive, 10);
+  assert.equal(p.life, life + 1);
+  assert.equal(p.health, 100);
+  assert.deepEqual([p.times.seed, p.times.n, p.times.free, p.times.streak, p.times.right], [seed, 1, true, 0, 3], 'the same run, at the bottom of its floor');
+  assert.ok(!p.times.press && p.times.fall == null && !p.skyEntry && !p.sitting);
+  assert.ok(Math.hypot(p.x - centre(1).x, p.z - centre(1).z) < 2 && p.y > level(1), 'set down over it');
+  const then = p.times.calls;
+  p = play(() => ({}), p => p.times.calls > then);
+  assert.equal(p.times.said.kind, 'again', 'the first landing back is free');
+  assert.ok(p.alive);
+});
+
 test('a place to land survives the wire and the bowl\'s own filter, and nothing else does', () => {
   const c = command({ seq: 1, fwd: 0, right: 0, yaw: 0, pitch: 0, to: [3.5, -19] });
   assert.deepEqual(c.to, [3.5, -19]);

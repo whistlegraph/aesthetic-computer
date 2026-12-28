@@ -4741,7 +4741,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     third = false,
     drones = [], // 🤖 the game's dumb robots: { id, x, y, dir }
     scheme = null, // 🎮 the room's scheme (schemes.mjs): its ledges, legend and what it hides
-    times = null, // ✖️ the tower stands here (times.mjs): { to, typed }, the touch and the typed number of the body the picture follows
+    times = null, // ✖️ the tower stands here (times.mjs): { to, typed, back }, the touch and the typed number of the body the picture follows, and the seconds it is out for
     bops = [], // bops landed, by seat
     combos = [], // 🔗 a chain in the air, by seat: [how many, worth] or 0
     matSpeaker = null, onBounceMath = null,
@@ -12509,7 +12509,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // ✖️ The tower's sum at the top, where the run stands under it, and what a wrong answer should have been (times-view.mjs).
     if (times && me?.times && !bare && !xr && !replaying && !prompt?.open) {
-      const said = timesView.words({me,typed:times.typed}), unit = hud.unit, top = H/2 - hud.safeY - 7*unit;
+      const said = timesView.words({me,typed:times.typed,back:times.back}), unit = hud.unit, top = H/2 - hud.safeY - 7*unit;
       hudOverlay('times-sum',model(({small}) => {
         // (a line hangs down from its `y`)
         shadowed(small,said.sum,0,top,3*unit,PAPER);

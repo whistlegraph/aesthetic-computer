@@ -159,10 +159,13 @@ export function createTimesView(model) {
       }
     },
     // The words at the top of the glass. → { sum, under, lesson, typed } (each a string or null) and the lesson's ink
-    words({ me, typed = '' }) {
+    words({ me, typed = '', back = null }) {
       const t = me?.times;
       if (!t) return null;
       const said = t.said, show = line => line.replaceAll('×', ' x ');
+      // 💥 Out on a wrong pad: the sum they missed, with its answer, for as long as they are out.
+      if (me.alive === false && said?.kind === 'miss')
+        return { sum: show(said.line) + ' = ' + said.sum, under: back != null ? 'back in ' + back : '', lesson: null, typed: null, ink: INK.pink };
       const sum = t.n > 0 && t.ask ? show(t.ask.line) : said?.kind === 'finish' ? 'the top!' : 'times tower';
       const under = t.n > 0 ? [place(t.n).replace('×', 'x').replace(/\s+/, ' - '), t.streak > 1 && t.streak + ' in a row'].filter(Boolean).join('   ')
         : t.count > 0 ? t.count + (t.count === 1 ? ' bounce' : ' bounces') + ' - land on go' : 'land on go';

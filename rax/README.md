@@ -144,7 +144,9 @@ Check it with `node --test rax/test/snowball.test.mjs` and
 in. It is `roblox/titles/times-tower` brought home at 0.3 m to a stud. A tower
 of 72 trampolines winds up round the maypole, six to a turn. Each turn is one
 times table. A tramp asks one sum and has an answer on each pad: the right pad
-throws you to the next tramp, a wrong one drops you to the bottom of the floor.
+throws you to the next tramp. A wrong one is a gib pad: the body comes apart on
+it, is watched from overhead for 30 seconds with the sum it missed, and comes
+back at the bottom of the floor.
 The camera hangs overhead and never turns. It keeps back while you choose and
 closes in for the hit. A tap or a drag on the screen is the place to land. The
 arrows, WASD or the left stick steer by the screen. A typed number goes to the

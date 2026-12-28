@@ -1,6 +1,6 @@
 // ✖️ Times Tower in a real page: the origin in its `times` mode, the overhead
 // camera, the keys steering to the first pad, typed answers carrying the body up,
-// a touch turned into a place on the cloth, a wrong answer, and the ice back again.
+// a touch turned into a place on the cloth, a wrong answer and its gib pad, and the ice back again.
 // RAX_CAPTURE=dir keeps the pictures. Runs in puppeteer (Chrome on the card).
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -109,16 +109,25 @@ try {
     await snap('touched');
   }
 
-  // ❌ A wrong answer: dropped to the bottom of the floor, and told what it was.
+  // 💥 A wrong answer: the pad is a gib pad. The body comes apart on it, is watched from overhead for
+  // half a minute with the sum it missed, and comes back at the bottom of the floor.
   {
     await until(() => !run().press && run().fall == null && body().vy > 0, 'in the air');
     const ask = run().ask, wrong = ask.answers.find(n => n !== ask.n), calls = run().calls;
     for (const digit of String(wrong)) await page.keyboard.press('Digit' + digit, { delay: 40 });
     await until(() => run().calls > calls, 'landed on the wrong pad');
     assert.equal(run().said.kind, 'miss'); assert.equal(run().n, 1); assert.equal(run().streak, 0);
-    await wait(250); await snap('wrong');
-    await until(() => run().fall == null && !run().press, 'set down over the bottom of the floor');
-    assert.ok(Math.hypot(body().x - centre(1).x, body().z - centre(1).z) < 3 && body().alive && body().health === 100);
+    assert.ok(!body().alive && body().gibbed, 'out on the pad');
+    const died = { x: body().x, z: body().z };
+    await wait(350); await snap('wrong');
+    await wait(1500); await snap('gibbed');
+    await page.keyboard.down('ArrowRight'); await wait(6000); await page.keyboard.up('ArrowRight'); await snap('out');
+    assert.ok(!body().alive && Math.hypot(body().x - died.x, body().z - died.z) < 1e-6, 'nothing moves a body that is out');
+    await until(() => body().alive, 'back after half a minute', 40000);
+    assert.ok(Math.hypot(body().x - centre(1).x, body().z - centre(1).z) < 3 && body().health === 100 && run().n === 1 && run().free);
+    await page.waitForFunction(() => raxDebug().times?.n === 1 && !raxDebug().times.press, { timeout: 5000 });
+    await wait(700); await snap('back');
+    await until(() => run().said?.kind === 'again', 'the first landing back is free');
   }
   console.log('frame', JSON.stringify(await page.evaluate(async () => { let n = 0, t0 = performance.now(); while (performance.now() - t0 < 3000) { await new Promise(requestAnimationFrame); n++; }
     return { fps: Math.round(n / 3), tris: document.querySelector('#game').raxStats?.triangles, backend: document.querySelector('#game').raxStats?.backend }; })));

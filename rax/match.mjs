@@ -93,7 +93,7 @@ import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, r
 import { command, commandActive, deviceBox, waveArt, bowlMovement } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { SnowFight, SNOW_SCHEME } from './snowball.mjs';
-import { fly, arrive } from './times.mjs';
+import { fly, arrive, back, FLIGHT } from './times.mjs';
 import { Ribbons } from './ribbons.mjs';
 import { holdRibbons } from './maypole.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
@@ -308,13 +308,14 @@ export class Match {
     this.phase = 'playing';
   }
   // A fresh body for a seat, set down where this room sets bodies down.
-  fresh(seat, life = 1) {
+  // (`run`: the tower run of a body that was out on a wrong pad. It comes back with it, at the bottom of its floor.)
+  fresh(seat, life = 1, run = null) {
     const p = spawn(seat, life, this.half);
     // A room with fixed things in it (the tower's car) says where bodies land.
     if (this.spawnAt) Object.assign(p, this.spawnAt(seat));
     if (this.stageScheme === 'flying-heads') Object.assign(p, this.waveSpawn(seat));
     if (this.stageScheme === 'tower-trampoline') this.liftOntoMat(p);
-    if (this.times) return arrive(p, this.timesSeed());
+    if (this.times) return run ? arrive({ ...p, times: back(run) }, null, run.n) : arrive(p, this.timesSeed());
     return this.arena ? Object.assign(p, arenaSpawn(seat, life)) : p;
   }
   // Keep the eye and its stance across a restart. A new body gets fresh
@@ -1212,6 +1213,20 @@ export class Match {
   // a body there is flown by the tower's own step, from a seed of its own.
   times = false;
   timesSeed() { return Math.floor(this.random() * 0x7fffffff) + 1; }
+  // 💥 A wrong pad is a gib pad (times.mjs FLIGHT.out): the body comes apart on it and is out, watched from overhead.
+  wrongPad(s) {
+    const p = s.player;
+    this.damage(p.seat, p.health, -1);
+    if (p.alive) return;
+    delete p.midlife; // (no passage through the air: it comes back in the tower, where its run stands)
+    p.gibbed = true;
+    p.vx = p.vy = p.vz = 0;
+    p.respawnAt = this.tick + Math.round(FLIGHT.out * HZ);
+    s.combatRespawn = true; // (it comes back here, even on a host with a roof to go to)
+    s.last = {};
+    const feet = p.y - eyeHeightOf(p);
+    this.emit('gib', { seat: p.seat, attacker: -1, kind: 'blast', zone: 'legs', at: { x: p.x, y: feet + .9, z: p.z }, hit: { x: p.x, y: feet + .1, z: p.z }, dir: { x: 0, y: 1, z: 0 } });
+  }
   setTimes(on) {
     if (this.times === !!on) return;
     this.times = !!on;
@@ -3383,7 +3398,7 @@ export class Match {
           this.toRoof.push(p.seat);
         } else {
           s.combatRespawn = false;
-          const fresh = this.fresh(p.seat, p.life + 1);
+          const fresh = this.fresh(p.seat, p.life + 1, this.times && p.times?.said?.kind === 'miss' ? p.times : null);
           // 🪂 A death that was watched is played where the body fell, and only then is the body dropped from the sky at its spawn (2026-12-06, @jeffrey: "it needs to play ur death THEN drop u to spawn"; before, the eye fell from heaven on to the death's own place first).
           // A partition spawn may be under a bridge. Enter on its own floor.
           const dropIn = (p.fell || s.deathWatched) && !this.arena && !this.times && !this.bowlBall?.active && !this.slab?.fieldKey;
@@ -3464,6 +3479,7 @@ export class Match {
             // (A body brought in from another room is taken into the tower where it stands.)
             p = this.times && start.alive ? fly(start.times ? start : arrive(start, this.timesSeed()), input.noInput ? s.last : input)
               : move(start, input, this.objects, this.tick / HZ, walls, !!this.arena, this.open, this.half, board, this.trampoline, course, this.snowFight ? null : this.trampBowl);
+            if (this.times && p.alive && p.times?.said?.kind === 'miss' && p.times.calls !== start.times?.calls) { s.player = p; this.wrongPad(s); }
             if (this.obby && before.obbyRide?.[0]!==p.obbyRide?.[0])
               this.obby.contact(s,p,this.tick,before);
             const spike = this.obby && spikeHit(before,p,this.obby,this.tick,s);

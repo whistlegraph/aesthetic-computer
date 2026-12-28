@@ -1424,7 +1424,7 @@ function schemeCamera(me, players, elapsed) {
 // never turns, and the whole of it is the control: a tap is the place to land, and a drag
 // carries that place along under the finger. A typed number goes to the pad that holds it.
 const climb = { lens: operator(matchMedia('(prefers-reduced-motion: reduce)').matches), to: null, finger: null, was: null, typed: '', typedAt: 0, pad: null, calls: -1, pressed: false };
-const towerHands = () => seat >= 0 && !!player?.times && sheetOpen && !typing() && !radial.open && !dock && !deckOut();
+const towerHands = () => seat >= 0 && !!player?.times && player.alive !== false && sheetOpen && !typing() && !radial.open && !dock && !deckOut();
 // Where a point on the glass is in the world, at the height of the tramp the body is bound for. → [x, z]
 function towerUnder(x, y) {
   const eye = view.aimOrigin(), ray = view.aimRay(x, y), t = player.times;
@@ -1512,6 +1512,7 @@ function towerStep() {
   if (climb.pressed && !t.press && climb.typed) towerAim();
   climb.pressed = !!t.press;
   if (t.fall != null && !climb.finger) climb.to = null;
+  if (player.alive === false) Object.assign(climb, { to: null, finger: null, typed: '', pad: null }); // 💥 (out on a wrong pad: nothing is aimed)
 }
 // The sides of this place that lead to a neighbour: no wall stands there.
 let openFor = null, openSides = null;
@@ -12273,7 +12274,7 @@ function step(now, xr) {
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
     third: outside,
     scheme: player?.times && seat >= 0 ? TIMES_SCHEME : scheme(),
-    times: isBowl(room) && liveBowl()?.bowlMode === TIMES_BOWL ? { to: climb.to, typed: climb.typed } : null, // ✖️ the tower stands here; the touch and the typed number of whoever is in it (times.mjs)
+    times: isBowl(room) && liveBowl()?.bowlMode === TIMES_BOWL ? { to: climb.to, typed: climb.typed, back: player?.times && player.alive === false ? Math.max(0, Math.ceil((player.respawnAt - (snapshot?.tick ?? 0)) / HZ)) : null } : null, // ✖️ the tower stands here; the touch and the typed number, and 💥 the seconds a body that is out has left of whoever is in it (times.mjs)
     ...(player?.times && seat >= 0 && { third: true }), // (the camera is overhead there: the body is the thing to watch)
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],
