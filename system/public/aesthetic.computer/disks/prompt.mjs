@@ -2570,7 +2570,7 @@ async function route($, text) {
         // Each slot has its own `report`: one kept from an earlier slot is spent.
         // In a tuned run the slot after starts on an even beat, once a result has had its moment.
         const onBeat = (after) => Math.ceil((getUTCTime() + after) / (2 * beatMs)) * 2 * beatMs;
-        playing.report = result => settle(result, !tune ? getUTCTime() : onBeat(result === undefined ? 0 : 1.4 * beatMs));
+        playing.report = (result, hold = 0) => settle(result, !tune ? getUTCTime() : onBeat(result === undefined ? 0 : Math.max(1.4 * beatMs, hold))); // `hold`: ms the piece asks for, to finish what it is saying.
         advance = () => settle(undefined, deadline);
       }
       if (entry.postedCode) {

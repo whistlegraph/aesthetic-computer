@@ -5,7 +5,8 @@
 // tapped, not timed: a finger on the block, or the letter's key. They are
 // drawn by spell-ink.
 
-import { since, tick } from "./onebut.mjs?v=5d0a3825d9dd";
+import { end, since, tick } from "./onebut.mjs?v=4c9c592eec04";
+import { beatMs, hush } from "./merry-tune.mjs?v=bb119bcb7f27";
 import { said } from "./onebut-said.mjs?v=02f995533413";
 import { all, tricky, words } from "./spell-words.mjs?v=eb4d0a6d6b0d";
 
@@ -50,18 +51,37 @@ export const buzz = (sound) => sound.synth({ type: "square", tone: 98, slide: 82
 // if they never come.
 const reels = {};
 export function hear({ net }) {
-  for (const [name, reel] of Object.entries(said)) reels[name] ??= net?.preload?.(reel.file).then((id) => (reels[name] = { id })).catch(() => (reels[name] = undefined));
+  // Asked for by every piece as it opens: a reel one piece loaded is silent in the next.
+  for (const [name, reel] of Object.entries(said)) net?.preload?.(reel.file).then((id) => (reels[name] = { id })).catch(() => {});
 }
 function voice(sound, name, key, volume) {
   const reel = said[name], line = reel?.lines[key], id = reels[name]?.id;
   if (!line || !id) return;
   console.log(`🗣️ ${key}`);
+  hush(line[1] - line[0] + 0.1); // The band is soft under the voice.
   return sound.play?.(id, { from: line[0] / reel.length, to: line[1] / reel.length, volume });
 }
-// The name of a letter, as its block is tapped.
-export const letter = (sound, ch) => voice(sound, "letters", ch, 1);
-// The word the round was about, said `beats` after its result. `step` is the round's `tick`, and says it when it is due.
-export const name = (r, word, beats = 1.4) => (r.naming = { word, at: since(r) + beats });
+// A block tapped says its letter's name. It has the floor: whatever the
+// announcer or the ad-lib voice was still singing stops for it, and the
+// round's word waits until it is out (`r.busy`).
+export function letter(r, sound, ch) {
+  const line = said.letters.lines[ch];
+  r.line?.kill?.(0.06), r.shout?.kill?.(0.06);
+  if (r.said) r.said.till = 0;
+  r.tapped = true; // And the ad-lib voice has no more to tell this round (spell-ink's `frame`).
+  if (line) r.busy = Date.now() + (line[1] - line[0]) * 1000;
+  return voice(sound, "letters", ch, 1);
+}
+// 🏁 The round is over, and its word is said. A win is cheered with the word
+// itself, in place of the announcer's "yay"; after a loss the word comes once
+// the "aww" is out. A run waits for it. `step` is the round's `tick`, and
+// says the word when it is due.
+export function finish(r, won, sound, word) {
+  const line = said.words.lines[word], long = line ? line[1] - line[0] : 0;
+  const wait = won ? max(0.15, ((r.busy || 0) - Date.now()) / 1000 + 0.05) : (1.4 * beatMs) / 1000; // Seconds until the word.
+  end(r, won, sound, { sung: !won, hold: (wait + long + 0.15) * 1000 }); // The run stays until it is out.
+  r.naming = { word, at: since(r) + (wait * 1000) / beatMs };
+}
 export function step(r, sound) {
   tick(r);
   if (!r.naming || r.beat < r.naming.at) return;

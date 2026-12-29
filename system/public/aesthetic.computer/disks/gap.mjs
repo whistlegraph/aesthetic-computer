@@ -2,10 +2,10 @@
 // A word, read once: then one of its letters hops away. Three letter blocks
 // stand on the desk: tap the one that fills the gap. One tap.
 
-import { again, cue, end, leave, round, since } from "../lib/onebut.mjs?v=5d0a3825d9dd";
+import { again, cue, leave, round, since } from "../lib/onebut.mjs?v=4c9c592eec04";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { buzz, consonants, ding, hear, hit, letter, name, row, shelf, shuffle, step, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=bc83df108164";
-import { block, enter, frame, MILK, page, point, pow, scene } from "../lib/spell-ink.mjs?v=97d7e5be921e";
+import { buzz, consonants, ding, finish, hear, hit, letter, row, shelf, shuffle, step, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=b8fa7457d05e";
+import { block, enter, frame, MILK, page, point, pow, scene } from "../lib/spell-ink.mjs?v=8241e27c0d21";
 
 const { floor, min, random, sin, PI } = Math;
 const out = 2; // The beat the letter leaves on.
@@ -63,11 +63,10 @@ function act($) {
   const good = options[i] === text[hole];
   took = { i, at: since(r) };
   pow(st, at, boxes[i], good ? "good" : "bad", options[i]);
-  letter(sound, options[i]);
+  letter(r, sound, options[i]);
   if (good) ding(sound, 4);
   else buzz(sound);
-  end(r, good, sound);
-  name(r, text);
+  finish(r, good, sound, text);
 }
 
 function sim($) {
@@ -76,7 +75,7 @@ function sim($) {
   if (again(r)) return start($);
   if (r.result) return;
   cue(r, sound, out, { type: "sine", tone: "g5", slide: "d6", duration: 0.15, volume: 0.25 }); // Off it hops.
-  if (r.beat >= r.beats) end(r, false, sound), name(r, text);
+  if (r.beat >= r.beats) finish(r, false, sound, text);
 }
 
 function meta() {

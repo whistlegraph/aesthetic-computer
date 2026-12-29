@@ -151,17 +151,20 @@ export function cue(r, sound, b, spec) {
 // A press that counts: one still landing from the game before is let go by.
 export const press = (r, e) => down(e) && !r.result && since(r) > -0.3;
 
-export function end(r, won, sound) {
+// `sung` false leaves the announcer's "yay" or "aww" out: the game has its
+// own word for it. `hold` is how long in ms a run waits at the least before
+// it moves on, for a game with more to say than that (1.4 beats, if not).
+export function end(r, won, sound, { sung = true, hold } = {}) {
   if (r.result) return;
   r.result = won ? "win" : "lose";
   r.at = since(r);
   r.shout?.kill?.(0.08); // The result has the floor.
   r.step = null; // And the corner label shows it with the next tick.
   console.log(`🥁 ${r.result} on beat ${r.at.toFixed(2)}${r.gpu?.available ? ", drawn by the GPU" : ""}`);
-  r.report?.(r.result); // The run moves on in time.
+  r.report?.(r.result, hold); // The run moves on in time.
   if (r.name) result(r.who, r.name, won).catch((err) => console.warn("🏁 result not kept:", err));
   if (!r.tuned) cheer(sound, won, r.set); // A tuned run sings the result itself.
-  say(r, won ? "yay" : "aww", 0.55);
+  if (sung) say(r, won ? "yay" : "aww", 0.55);
 }
 
 // Beats since the result, or -1 while the game is still open.

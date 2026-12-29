@@ -2,10 +2,10 @@
 // One word on three cards, spelled right on one of them. Tap that one, or
 // press 1, 2 or 3. One tap.
 
-import { again, end, leave, round, since } from "../lib/onebut.mjs?v=5d0a3825d9dd";
+import { again, leave, round, since } from "../lib/onebut.mjs?v=4c9c592eec04";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { beside, buzz, ding, hear, hit, name, pick, shuffle, step, tap, top, tricky } from "../lib/onebut-spell.mjs?v=bc83df108164";
-import { card, enter, frame, page, point, pow, scene } from "../lib/spell-ink.mjs?v=97d7e5be921e";
+import { beside, buzz, ding, finish, hear, hit, pick, shuffle, step, tap, top, tricky } from "../lib/onebut-spell.mjs?v=b8fa7457d05e";
+import { card, enter, frame, page, point, pow, scene } from "../lib/spell-ink.mjs?v=8241e27c0d21";
 
 const { floor, max, min, round: whole, sin, PI } = Math;
 let r, right, cards, took;
@@ -56,14 +56,13 @@ function act($) {
   pow(st, at, all[i], good ? "good" : "bad");
   if (good) ding(sound, 6);
   else buzz(sound);
-  end(r, good, sound);
-  name(r, right, 1.2);
+  finish(r, good, sound, right);
 }
 
 function sim($) {
   step(r, $.sound);
   if (again(r)) return start($);
-  if (!r.result && r.beat >= r.beats) end(r, false, $.sound), name(r, right);
+  if (!r.result && r.beat >= r.beats) finish(r, false, $.sound, right);
 }
 
 function meta() {

@@ -9,8 +9,8 @@
 // (and lets the sound through, where a browser waits for a touch); it
 // starts by itself after a while. The voice is fetched meanwhile.
 
-import { ding, hear, hit, row } from "../lib/onebut-spell.mjs?v=bc83df108164";
-import { block, caption, close, dot, enter, GOLD, MILK, page, paper, point, pow } from "../lib/spell-ink.mjs?v=97d7e5be921e";
+import { ding, hear, hit, letter, row } from "../lib/onebut-spell.mjs?v=b8fa7457d05e";
+import { block, caption, close, dot, enter, GOLD, MILK, page, paper, point, pow } from "../lib/spell-ink.mjs?v=8241e27c0d21";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
 
 const { floor, max, sin, PI } = Math;
@@ -50,13 +50,14 @@ export function act($) {
   const st = stage($), all = blocks(st), i = e.is("touch") ? hit(st, all, { x: e.x, y: e.y }) : 2;
   pow(st, key ? {} : { x: e.x, y: e.y }, all[max(0, i)], "good", i < 0 ? "" : name[i]);
   ding(sound, 5);
+  if (i >= 0) letter({}, sound, name[i]); // A block tapped says its name on the way in.
   going = performance.now();
 }
 
 export function sim({ sound, jump }) {
   const b = beat(), landed = floor((b - 1) / drop);
   if (landed > rang && landed < name.length) ding(sound, (rang = landed)); // A note as each block lands.
-  if ((going && performance.now() - going > 450) || b > wait) {
+  if ((going && performance.now() - going > 700) || b > wait) {
     born = Infinity; // Once.
     jump(`prompt~merryo:wins:tune-spell ${games} 10-tally~!autorun`);
   }

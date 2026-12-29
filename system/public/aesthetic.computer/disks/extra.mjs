@@ -2,10 +2,10 @@
 // A word with a letter too many squeezed into it. Tap the letter that does
 // not belong and the rest close up. One tap.
 
-import { after, again, end, leave, round, since } from "../lib/onebut.mjs?v=5d0a3825d9dd";
+import { after, again, leave, round, since } from "../lib/onebut.mjs?v=4c9c592eec04";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { beside, buzz, ding, hear, hit, known, letter, name, odd, pick, row, step, tap, top, word } from "../lib/onebut-spell.mjs?v=bc83df108164";
-import { block, enter, frame, page, point, pow, scene } from "../lib/spell-ink.mjs?v=97d7e5be921e";
+import { beside, buzz, ding, finish, hear, hit, known, letter, odd, pick, row, step, tap, top, word } from "../lib/onebut-spell.mjs?v=b8fa7457d05e";
+import { block, enter, frame, page, point, pow, scene } from "../lib/spell-ink.mjs?v=8241e27c0d21";
 
 const { floor, min, random, sin, PI } = Math;
 let r, text, mixed, where, took;
@@ -55,17 +55,16 @@ function act($) {
   if (i < 0) return pow(st, at, null);
   took = { i, at: since(r) };
   pow(st, at, boxes[i], i === where ? "good" : "bad", mixed[i]);
-  letter(sound, mixed[i]);
+  letter(r, sound, mixed[i]);
   if (i === where) ding(sound, 5);
   else buzz(sound);
-  end(r, i === where, sound);
-  name(r, text);
+  finish(r, i === where, sound, text);
 }
 
 function sim($) {
   step(r, $.sound);
   if (again(r)) return start($);
-  if (!r.result && r.beat >= r.beats) end(r, false, $.sound), name(r, text);
+  if (!r.result && r.beat >= r.beats) finish(r, false, $.sound, text);
 }
 
 function meta() {

@@ -3,10 +3,10 @@
 // the right order and each hops up into its place. One wrong tap is let
 // go; a second loses.
 
-import { again, end, leave, round, since } from "../lib/onebut.mjs?v=5d0a3825d9dd";
+import { again, leave, round, since } from "../lib/onebut.mjs?v=4c9c592eec04";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { buzz, ding, hear, hit, letter, name, row, shelf, shuffle, step, tap, top, word } from "../lib/onebut-spell.mjs?v=bc83df108164";
-import { block, enter, frame, page, point, pow, scene } from "../lib/spell-ink.mjs?v=97d7e5be921e";
+import { buzz, ding, finish, hear, hit, letter, row, shelf, shuffle, step, tap, top, word } from "../lib/onebut-spell.mjs?v=b8fa7457d05e";
+import { block, enter, frame, page, point, pow, scene } from "../lib/spell-ink.mjs?v=8241e27c0d21";
 
 const { floor, min, random, sin, PI } = Math;
 let r, text, tiles, placed, misses;
@@ -58,23 +58,23 @@ function act($) {
   if (i < 0) return pow(st, at, null);
   const good = tiles[i].ch === text[placed];
   pow(st, at, boxes[i], good ? "good" : "bad", tiles[i].ch);
-  letter(sound, tiles[i].ch);
+  letter(r, sound, tiles[i].ch);
   if (!good) {
     buzz(sound);
     tiles[i].shook = since(r);
-    if (++misses > 1) end(r, false, sound), name(r, text);
+    if (++misses > 1) finish(r, false, sound, text);
     return;
   }
   tiles[i].to = placed;
   tiles[i].at = since(r);
   ding(sound, placed++);
-  if (placed === text.length) end(r, true, sound), name(r, text);
+  if (placed === text.length) finish(r, true, sound, text);
 }
 
 function sim($) {
   step(r, $.sound);
   if (again(r)) return start($);
-  if (!r.result && r.beat >= r.beats) end(r, false, $.sound), name(r, text);
+  if (!r.result && r.beat >= r.beats) finish(r, false, $.sound, text);
 }
 
 function meta() {

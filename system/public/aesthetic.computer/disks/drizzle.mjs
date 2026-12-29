@@ -3,10 +3,10 @@
 // letters out of the rain in order, and each flies up to its place. Three
 // wrong letters lose.
 
-import { after, again, crossed, end, leave, round, since } from "../lib/onebut.mjs?v=5d0a3825d9dd";
+import { after, again, crossed, leave, round, since } from "../lib/onebut.mjs?v=4c9c592eec04";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { buzz, consonants, ding, hear, hit, letter, name, pick, row, step, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=bc83df108164";
-import { block, enter, frame, hearts, page, point, pow, scene } from "../lib/spell-ink.mjs?v=97d7e5be921e";
+import { buzz, consonants, ding, finish, hear, hit, letter, pick, row, step, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=b8fa7457d05e";
+import { block, enter, frame, hearts, page, point, pow, scene } from "../lib/spell-ink.mjs?v=8241e27c0d21";
 
 const { floor, max, min, random, round: whole, sin } = Math;
 const every = 1, fall = 6; // Beats from one letter to the next, and beats a letter takes to come down.
@@ -75,17 +75,17 @@ function act($) {
   if (i === undefined) return pow(st, at, null);
   const good = drops[i].ch === text[placed];
   pow(st, at, live[i], good ? "good" : "bad", drops[i].ch);
-  letter(sound, drops[i].ch);
+  letter(r, sound, drops[i].ch);
   if (!good) {
     buzz(sound);
     drops[i].missed = true;
-    if (++misses >= lives) end(r, false, sound), name(r, text);
+    if (++misses >= lives) finish(r, false, sound, text);
     return;
   }
   drops[i].to = placed;
   drops[i].at = b;
   ding(sound, placed++);
-  if (placed === text.length) end(r, true, sound), name(r, text);
+  if (placed === text.length) finish(r, true, sound, text);
 }
 
 function sim($) {
@@ -95,7 +95,7 @@ function sim($) {
   if (r.result) return;
   if (r.beat >= 0 && crossed(r, floor(r.beat / every) * every)) send(floor(r.beat / every) * every);
   drops = drops.filter((drop) => drop.to >= 0 || r.beat - drop.born < fall);
-  if (r.beat >= r.beats) end(r, false, sound), name(r, text);
+  if (r.beat >= r.beats) finish(r, false, sound, text);
 }
 
 function meta() {

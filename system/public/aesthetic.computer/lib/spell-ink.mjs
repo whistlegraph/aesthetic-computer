@@ -370,7 +370,7 @@ export function frame(st, r, word) {
   }
   // 🎙️ New words on the screen are called out, once (`adlib`, in onebut).
   if (!word) r.called = null;
-  else if (!r.result && word !== r.called && r.adlib?.(String(word)) !== false) r.called = word;
+  else if (!r.result && !r.tapped && word !== r.called && r.adlib?.(String(word)) !== false) r.called = word;
   const clock = r.clock.time().getTime(), sung = r.said?.sung, singing = !r.result && sung && clock < r.said.till + 250;
   if (singing) {
     const heard = (clock - r.said.at) / 1000, part = sung.flatMap(([syllable, at]) => [...syllable].map(() => heard - at)); // For each letter, how long ago its syllable began.
