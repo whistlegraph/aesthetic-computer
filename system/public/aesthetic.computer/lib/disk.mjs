@@ -2436,6 +2436,7 @@ const imageCache = {
 let screen;
 let nativeWindowWipe = null;
 let inputLatencySequence; // Set only by the opt-in native benchmark.
+let promptEdit = 0; // The last typed edit read from the page's editor (bios `keyboardEdits`).
 const defaultHUDOffset = { ...HUD_DEFAULT_OFFSET };
 let currentDisplay; // TODO: Remove this? 22.09.29.11.38
 
@@ -11232,6 +11233,8 @@ if (isWorker) {
 
 // The main messaging function to comumunicate back with the main thread.
 function send(data, shared = []) {
+  // The page drops an editor text written before its newest keystroke was read here.
+  if (data?.type === "keyboard:text:replace" && data.content) data.content.edit = promptEdit;
   if (isWorker) {
     if (shared[0] === undefined) shared = [];
     postMessage(data, shared);
@@ -11284,6 +11287,7 @@ function screenView() {
 }
 
 async function makeFrame({ data: { type, content } }) {
+  if (type === "prompt:text:replace" && content?.edit !== undefined) promptEdit = content.edit;
   if (type === "signup:view" || type === "onboarding:audio-state") {
     if (booted && receive !== defaults.receive) receive({ type, content }, cachedAPI);
     return;

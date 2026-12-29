@@ -1226,6 +1226,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   const accountActivity = startAccountActivity();
   let currentPieceHasKeyboard = false;
   let keyboardMaxChars = 256; // Default; pieces can override via keyboard:set-max-chars
+  let keyboardEdits = 0; // Typed edits sent to the worker; it stamps the last one it read on each text it writes back.
 
   // Media Recorder
   let mediaRecorder;
@@ -16136,6 +16137,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             content: {
               text: text,
               cursor: Math.min(input.selectionStart, keyboardMaxChars),
+              edit: ++keyboardEdits,
             },
           });
 
@@ -17220,6 +17222,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "keyboard:text:replace") {
+      // Written before the worker read the newest keystroke (the blank of an
+      // activation the key itself caused): the keystroke stays, and the worker
+      // takes this editor's text when that edit reaches it.
+      if (content.edit < keyboardEdits) return;
       if (keyboard.promptControls) keyboard.commandText(content.text);
       const input = keyboard.input;
       input.value = content.text;
