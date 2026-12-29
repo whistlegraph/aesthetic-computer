@@ -3,9 +3,9 @@
 // right, a beat apart, each with its own note. Then the track goes dark and
 // they come down it: press to change lane, and dodge them from memory.
 
-import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=91e0b3a3a976";
-import { frame, glint, gold, pink, shower, stage, white } from "../lib/onebut-art.mjs?v=8b628457a053";
-import { asteroid, backdrop, glow, rocket } from "../lib/onebut-space.mjs?v=e1d396a227cf";
+import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { frame, glint, gold, pink, shower, stage, white } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
+import { asteroid, backdrop, glow, rocket } from "../lib/onebut-space.mjs?v=cd44f5fdf780";
 
 const { floor, max, min, random, round: whole, sin, PI } = Math;
 const gap = 13; // A lane's middle, in units from the middle of the track.

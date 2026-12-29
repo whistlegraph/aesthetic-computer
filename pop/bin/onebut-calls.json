@@ -7,7 +7,12 @@
   "shy": ["sneak", ["sneak"], ["C4"]],
   "yay": ["yay", ["yay"], ["F4"]],
   "aww": ["aww", ["aww"], ["A3"]],
-  "tally": ["how'd you do?", ["how'd", "you", "do"], ["C4", "A3", "C4"]]
+  "tally": ["how'd you do?", ["how'd", "you", "do"], ["C4", "A3", "C4"]],
+  "pearl-how": ["drop the pearl", ["drop", "the", "pearl"], ["D4", "C4", "C4"], 1.3],
+  "float-how": ["hold to float", ["hold", "to", "float"], ["C4", "D4", "F4"], 1.3],
+  "squirt-how": ["hold, let go on the wave", ["hold", "let", "go", "on", "the", "wave"], ["F4", "D4", "C4", "D4", "C4", "A3"], 1.3],
+  "catch-how": ["catch the starfish", ["catch", "the", "star", "fish"], ["C4", "D4", "F4", "G4"], 1.3],
+  "shy-how": ["hold to sneak", ["hold", "to", "sneak"], ["A3", "C4", "D4"], 1.3]
  },
  "space": {
   "hover": ["stay in the beam", ["stay", "in", "the", "beam"], ["E4", "D4", "C4", "E4"]],
@@ -17,7 +22,12 @@
   "moonwalk": ["turn around", ["turn", "a", "round"], ["E4", "C4", "E4"]],
   "yay": ["yay", ["yay"], ["E4"]],
   "aww": ["aww", ["aww"], ["A3"]],
-  "tally": ["how'd you do?", ["how'd", "you", "do"], ["E4", "C4", "E4"]]
+  "tally": ["how'd you do?", ["how'd", "you", "do"], ["E4", "C4", "E4"]],
+  "hover-how": ["tap to hover", ["tap", "to", "ho", "ver"], ["E4", "D4", "C4", "A3"], 1.3],
+  "count-how": ["charge them all, then stop", ["charge", "them", "all", "then", "stop"], ["A3", "C4", "E4", "D4", "A3"], 1.3],
+  "dodge-how": ["remember the rocks", ["re", "mem", "ber", "the", "rocks"], ["E4", "D4", "C4", "D4", "A3"], 1.3],
+  "comet-how": ["press and hold", ["press", "and", "hold"], ["C4", "D4", "E4"], 1.3],
+  "moonwalk-how": ["get both stars", ["get", "both", "stars"], ["A3", "C4", "E4"], 1.3]
  },
  "spooky": {
   "creak": ["tiptoe", ["tip", "toe"], ["D4", "F4"]],
@@ -27,6 +37,11 @@
   "duck": ["duck", ["duck"], ["D4"]],
   "yay": ["yay", ["yay"], ["F4"]],
   "aww": ["aww", ["aww"], ["A3"]],
-  "tally": ["how'd you do?", ["how'd", "you", "do"], ["F4", "D4", "F4"]]
+  "tally": ["how'd you do?", ["how'd", "you", "do"], ["F4", "D4", "F4"]],
+  "creak-how": ["hop the creaky boards", ["hop", "the", "crea", "ky", "boards"], ["D4", "F4", "G4", "F4", "D4"], 1.3],
+  "knock-how": ["echo the owl", ["e", "cho", "the", "owl"], ["D4", "D4", "F4", "D4"], 1.3],
+  "potion-how": ["drop the one on the sign", ["drop", "the", "one", "on", "the", "sign"], ["A3", "C4", "D4", "F4", "D4", "D4"], 1.3],
+  "web-how": ["land softly", ["land", "soft", "ly"], ["F4", "D4", "A3"], 1.3],
+  "duck-how": ["hold to duck the light", ["hold", "to", "duck", "the", "light"], ["D4", "C4", "D4", "F4", "G4"], 1.3]
  }
 }

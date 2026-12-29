@@ -3,9 +3,9 @@
 // it around before it steps off an end. A star waits near each end, and the
 // moon is won with both: turning early, or tapping about, never reaches one.
 
-import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=91e0b3a3a976";
-import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=8b628457a053";
-import { backdrop, half, mascot, planet } from "../lib/onebut-space.mjs?v=e1d396a227cf";
+import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
+import { backdrop, half, mascot, planet } from "../lib/onebut-space.mjs?v=cd44f5fdf780";
 
 const { abs, floor, min, random, round: whole, sin, PI } = Math;
 const edge = 26; // How far from the middle Bolt can stand, in units.

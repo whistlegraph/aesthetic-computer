@@ -3,9 +3,9 @@
 // the right order and each hops up into its place. One wrong tap is let
 // go; a second loses.
 
-import { again, end, leave, round, since, tick } from "../lib/onebut.mjs?v=91e0b3a3a976";
-import { frame, stage } from "../lib/onebut-art.mjs?v=8b628457a053";
-import { block, buzz, ding, hit, row, scene, shelf, shuffle, tap, top, word } from "../lib/onebut-spell.mjs?v=06ebbd156b7b";
+import { again, end, leave, round, since, tick } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { frame, stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
+import { block, buzz, ding, hit, row, scene, shelf, shuffle, tap, top, word } from "../lib/onebut-spell.mjs?v=b5fb4857f6f2";
 
 const { floor, min, round: whole, sin, PI } = Math;
 let r, text, tiles, placed, misses;

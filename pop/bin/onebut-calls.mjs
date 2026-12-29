@@ -20,7 +20,9 @@ const bank = join(repo, "pop/out/onebut-calls");
 const args = process.argv.slice(2), hear = args.includes("--hear"), only = args.filter((a) => !a.startsWith("--"));
 
 // A line is what is said, the syllables to find in it, and a note for each. Every set says yay, aww and the
-// tally's question from the same three takes, on notes of its own key.
+// tally's question from the same three takes, on notes of its own key. A game's `-how` line is what to do, sung
+// after its call: more notes, from the five its tune leans on, and held longer (a fourth entry slows the take).
+const held = 1.3;
 const shared = (yay, aww, tally) => ({ yay: ["yay", ["yay"], [yay]], aww: ["aww", ["aww"], [aww]], tally: ["how'd you do?", ["how'd", "you", "do"], tally] });
 const sets = {
   meadow: { // C major
@@ -33,6 +35,13 @@ const sets = {
     ...shared("E4", "A3", ["E4", "C4", "E4"]),
     // A call added later goes on the end of its reel: a reel still cached from before then keeps every older call in place.
     hoop: ["shoot the hoop", ["shoot", "the", "hoop"], ["C4", "C4", "D4"]],
+    "ringer-how": ["ring on four", ["ring", "on", "four"], ["E4", "D4", "G4"], held],
+    "brim-how": ["hold to pour", ["hold", "to", "pour"], ["G4", "E4", "C4"], held],
+    "puff-how": ["press press press", ["press", "press", "press"], ["C4", "E4", "G4"], held],
+    "dont-how": ["do not press", ["do", "not", "press"], ["E4", "D4", "C4"], held],
+    "peek-how": ["press when it pops up", ["press", "when", "it", "pops", "up"], ["E4", "D4", "C4", "E4", "G4"], held],
+    "leap-how": ["hop the toadstools", ["hop", "the", "toad", "stools"], ["C4", "D4", "G4", "E4"], held],
+    "hoop-how": ["hold to wind up", ["hold", "to", "wind", "up"], ["E4", "D4", "E4", "G4"], held],
   },
 };
 try { Object.assign(sets, JSON.parse(readFileSync(join(here, "onebut-calls.json"), "utf8"))); } catch { /* only the meadow yet */ }
@@ -53,15 +62,15 @@ for (const [set, lines] of Object.entries(sets)) {
   const pcm = [], calls = {}, sung = {};
   let at = gap;
   pcm.push(Buffer.alloc(Math.round(gap * rate) * 2));
-  for (const [key, [text, syllables, notes]] of Object.entries(lines)) {
+  for (const [key, [text, syllables, notes, slower = slow]] of Object.entries(lines)) {
     const take = join(bank, "takes", slug(text));
     if (!existsSync(`${take}.mp3`)) {
       console.log(`take: "${text}"`); // One paid ElevenLabs take.
       run(process.execPath, [join(here, "whistlegraph-take.mjs"), take, text, ...syllables]);
     }
-    const chant = join(bank, "chant", `${slug(text)}-${notes.join("").replace(/#/g, "s")}.wav`);
+    const chant = join(bank, "chant", `${slug(text)}-${notes.join("").replace(/#/g, "s")}${slower === slow ? "" : "-x" + slower}.wav`);
     if (!existsSync(chant)) {
-      const report = run(join(repo, "pop/.venv/bin/python"), ["-W", "ignore", join(here, "aesthetivox-chant.py"), `${take}.mp3`, `${take}.json`, notes.join(","), chant, "--slow", String(slow)]);
+      const report = run(join(repo, "pop/.venv/bin/python"), ["-W", "ignore", join(here, "aesthetivox-chant.py"), `${take}.mp3`, `${take}.json`, notes.join(","), chant, "--slow", String(slower)]);
       console.log(`${set}/${key}: ${report.trim().split("\n").pop()}`);
     }
     // Trim the silence at both ends (the chant leaves a long room tail), keep a short ring.
@@ -79,7 +88,7 @@ for (const [set, lines] of Object.entries(sets)) {
     sung[key] = JSON.parse(readFileSync(`${take}.json`, "utf8")).syllables.map((syl, i) => {
       const space = i > 0 && /^\s/.test(rest);
       rest = rest.trimStart().slice(syl.text.length);
-      return [(space ? " " : "") + syl.text, +Math.max(0, lead + syl.from * slow - cut).toFixed(3)];
+      return [(space ? " " : "") + syl.text, +Math.max(0, lead + syl.from * slower - cut).toFixed(3)];
     });
     pcm.push(raw, Buffer.alloc(Math.round(gap * rate) * 2));
     at += seconds + gap;

@@ -5,7 +5,7 @@
 // go by one after another on one tune, as the sets of `1buts` do, and a
 // tally closes each lap.
 
-import { arrived, failed, open, ready } from "../lib/taprax.mjs?v=662b4d9acb7a";
+import { arrived, failed, open, ready } from "../lib/taprax.mjs?v=206989f3d835";
 
 const games = "8-focus 8-stack 8-tunnel 8-aim 8-align";
 const patience = 8; // Seconds to wait for the renderer before going on without it.

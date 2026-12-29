@@ -6,9 +6,77 @@
 // syllable that opens a word carries the space before it.
 
 export const reels = {
+  "sea": {
+    "file": "aesthetic.computer/lib/onebut/calls-sea.mp3?v=d41ecbb39371",
+    "length": 19.616,
+    "calls": {
+      "pearl": [0.15,1.288],
+      "float": [1.358,2.363],
+      "squirt": [2.433,3.998],
+      "catch": [4.068,5.517],
+      "shy": [5.587,6.469],
+      "yay": [6.539,7.417],
+      "aww": [7.487,8.518],
+      "tally": [8.588,9.466],
+      "pearl-how": [9.536,10.977],
+      "float-how": [11.047,12.834],
+      "squirt-how": [12.904,15.999],
+      "catch-how": [16.069,17.827],
+      "shy-how": [17.897,19.516]
+    },
+    "sung": {
+      "pearl": [["feed",0],[" the",0.428],[" clam",0.601]],
+      "float": [["float",0],[" up",0.636]],
+      "squirt": [["fill",0],[" and",0.557],[" squirt",0.816]],
+      "catch": [["catch",0.03],[" the",0.462],[" stars",0.635]],
+      "shy": [["sneak",0.006]],
+      "yay": [["yay",0.008]],
+      "aww": [["aww",0.03]],
+      "tally": [["how'd",0],[" you",0.334],[" do",0.55]],
+      "pearl-how": [["drop",0],[" the",0.607],[" pearl",0.815]],
+      "float-how": [["hold",0],[" to",0.749],[" float",1.061]],
+      "squirt-how": [["hold",0],["let",1.233],["go",1.649],[" on",2.273],[" the",2.481],["wave",2.585]],
+      "catch-how": [["catch",0.03],[" the",0.55],[" star",0.914],["fish",1.174]],
+      "shy-how": [["hold",0],[" to",0.711],[" sneak",0.919]]
+    }
+  },
+  "spooky": {
+    "file": "aesthetic.computer/lib/onebut/calls-spooky.mp3?v=83a0060b5db0",
+    "length": 18.336,
+    "calls": {
+      "creak": [0.15,1.057],
+      "knock": [1.127,2.219],
+      "potion": [2.289,3.168],
+      "web": [3.238,4.266],
+      "duck": [4.336,4.975],
+      "yay": [5.045,5.923],
+      "aww": [5.993,7.024],
+      "tally": [7.094,8.01],
+      "creak-how": [8.08,10.332],
+      "knock-how": [10.402,11.899],
+      "potion-how": [11.969,14.138],
+      "web-how": [14.208,15.904],
+      "duck-how": [15.974,18.236]
+    },
+    "sung": {
+      "creak": [["tip",0.03],["toe",0.332]],
+      "knock": [["knock",0.004],[" it",0.349],[" back",0.522]],
+      "potion": [["drop",0.004],[" it",0.393],[" in",0.523]],
+      "web": [["let",0.03],[" it",0.375],[" down",0.721]],
+      "duck": [["duck",0]],
+      "yay": [["yay",0.008]],
+      "aww": [["aww",0.03]],
+      "tally": [["how'd",0],[" you",0.334],[" do",0.55]],
+      "creak-how": [["hop",0],[" the",0.512],[" crea",0.824],["ky",1.136],[" boards",1.448]],
+      "knock-how": [["e",0.014],["cho",0.339],[" the",0.638],[" owl",0.846]],
+      "potion-how": [["drop",0.004],[" the",0.472],[" one",0.732],[" on",1.148],[" the",1.356],[" sign",1.564]],
+      "web-how": [["land",0.018],[" soft",0.85],["ly",1.266]],
+      "duck-how": [["hold",0],[" to",0.814],[" duck",1.126],[" the",1.542],[" light",1.906]]
+    }
+  },
   "meadow": {
-    "file": "aesthetic.computer/lib/onebut/calls-meadow.mp3?v=4bd84915bb58",
-    "length": 10.492,
+    "file": "aesthetic.computer/lib/onebut/calls-meadow.mp3?v=9058d4f14a6e",
+    "length": 23.872,
     "calls": {
       "ringer": [0.15,1.116],
       "brim": [1.186,2.32],
@@ -19,7 +87,14 @@ export const reels = {
       "yay": [6.395,7.216],
       "aww": [7.286,8.317],
       "tally": [8.387,9.271],
-      "hoop": [9.341,10.392]
+      "hoop": [9.341,10.392],
+      "ringer-how": [10.462,12.198],
+      "brim-how": [12.268,13.843],
+      "puff-how": [13.913,16.12],
+      "dont-how": [16.19,17.912],
+      "peek-how": [17.982,19.895],
+      "leap-how": [19.965,21.765],
+      "hoop-how": [21.835,23.772]
     },
     "sung": {
       "ringer": [["ring",0.03],[" the",0.375],[" bell",0.678]],
@@ -31,36 +106,19 @@ export const reels = {
       "yay": [["yay",0.012]],
       "aww": [["aww",0.03]],
       "tally": [["how'd",0],[" you",0.333],[" do",0.549]],
-      "hoop": [["shoot",0],[" the",0.419],[" hoop",0.592]]
-    }
-  },
-  "sea": {
-    "file": "aesthetic.computer/lib/onebut/calls-sea.mp3?v=acbb5ddbad8e",
-    "length": 9.566,
-    "calls": {
-      "pearl": [0.15,1.288],
-      "float": [1.358,2.363],
-      "squirt": [2.433,3.998],
-      "catch": [4.068,5.517],
-      "shy": [5.587,6.469],
-      "yay": [6.539,7.417],
-      "aww": [7.487,8.518],
-      "tally": [8.588,9.466]
-    },
-    "sung": {
-      "pearl": [["feed",0],[" the",0.428],[" clam",0.601]],
-      "float": [["float",0],[" up",0.636]],
-      "squirt": [["fill",0],[" and",0.557],[" squirt",0.816]],
-      "catch": [["catch",0.03],[" the",0.462],[" stars",0.635]],
-      "shy": [["sneak",0.006]],
-      "yay": [["yay",0.008]],
-      "aww": [["aww",0.03]],
-      "tally": [["how'd",0],[" you",0.334],[" do",0.55]]
+      "hoop": [["shoot",0],[" the",0.419],[" hoop",0.592]],
+      "ringer-how": [["ring",0.029],[" on",0.653],[" four",1.069]],
+      "brim-how": [["hold",0],[" to",0.667],[" pour",0.979]],
+      "puff-how": [["press",0.024],[" press",0.284],[" press",0.752]],
+      "dont-how": [["do",0],[" not",0.346],[" press",0.97]],
+      "peek-how": [["press",0.03],[" when",0.654],[" it",0.914],[" pops",1.07],[" up",1.486]],
+      "leap-how": [["hop",0],[" the",0.456],[" toad",0.612],["stools",1.028]],
+      "hoop-how": [["hold",0],[" to",0.673],[" wind",0.985],[" up",1.505]]
     }
   },
   "space": {
-    "file": "aesthetic.computer/lib/onebut/calls-space.mp3?v=53fbc0d4489f",
-    "length": 9.752,
+    "file": "aesthetic.computer/lib/onebut/calls-space.mp3?v=fa9e58fdbfd2",
+    "length": 19.671,
     "calls": {
       "hover": [0.15,1.646],
       "count": [1.716,2.832],
@@ -69,7 +127,12 @@ export const reels = {
       "moonwalk": [5.73,6.705],
       "yay": [6.775,7.597],
       "aww": [7.667,8.698],
-      "tally": [8.768,9.652]
+      "tally": [8.768,9.652],
+      "hover-how": [9.722,11.256],
+      "count-how": [11.326,14.159],
+      "dodge-how": [14.229,16.215],
+      "comet-how": [16.285,17.821],
+      "moonwalk-how": [17.891,19.571]
     },
     "sung": {
       "hover": [["stay",0.009],[" in",0.614],[" the",0.787],[" beam",0.959]],
@@ -79,31 +142,12 @@ export const reels = {
       "moonwalk": [["turn",0.03],[" a",0.591],["round",0.642]],
       "yay": [["yay",0.012]],
       "aww": [["aww",0.03]],
-      "tally": [["how'd",0],[" you",0.333],[" do",0.549]]
-    }
-  },
-  "spooky": {
-    "file": "aesthetic.computer/lib/onebut/calls-spooky.mp3?v=250249b2226d",
-    "length": 8.11,
-    "calls": {
-      "creak": [0.15,1.057],
-      "knock": [1.127,2.219],
-      "potion": [2.289,3.168],
-      "web": [3.238,4.266],
-      "duck": [4.336,4.975],
-      "yay": [5.045,5.923],
-      "aww": [5.993,7.024],
-      "tally": [7.094,8.01]
-    },
-    "sung": {
-      "creak": [["tip",0.03],["toe",0.332]],
-      "knock": [["knock",0.004],[" it",0.349],[" back",0.522]],
-      "potion": [["drop",0.004],[" it",0.393],[" in",0.523]],
-      "web": [["let",0.03],[" it",0.375],[" down",0.721]],
-      "duck": [["duck",0]],
-      "yay": [["yay",0.008]],
-      "aww": [["aww",0.03]],
-      "tally": [["how'd",0],[" you",0.334],[" do",0.55]]
+      "tally": [["how'd",0],[" you",0.333],[" do",0.549]],
+      "hover-how": [["tap",0.03],[" to",0.55],[" ho",0.862],["ver",1.07]],
+      "count-how": [["charge",0.005],[" them",0.629],[" all",0.837],["then",1.773],["stop",2.189]],
+      "dodge-how": [["re",0],["mem",0.423],["ber",0.56],[" the",0.8],[" rocks",1.112]],
+      "comet-how": [["press",0],[" and",0.592],[" hold",0.904]],
+      "moonwalk-how": [["get",0],[" both",0.489],[" stars",0.905]]
     }
   }
 };

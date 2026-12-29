@@ -4,9 +4,9 @@
 // falls after each pass, and a ghost that stays hidden catches none. Every
 // candy is needed, so Wisp has to come up between the passes.
 
-import { after, again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=91e0b3a3a976";
-import { candy, frame, glint, gold, oval, pixel, shower, stage } from "../lib/onebut-art.mjs?v=8b628457a053";
-import { backdrop, bat, lantern, mascot, pumpkin, tombstone, tree } from "../lib/onebut-spooky.mjs?v=f9d488bb108c";
+import { after, again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { candy, frame, glint, gold, oval, pixel, shower, stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
+import { backdrop, bat, lantern, mascot, pumpkin, tombstone, tree } from "../lib/onebut-spooky.mjs?v=715422e6f5c0";
 
 const { abs, floor, min, round: whole, sin, PI } = Math;
 const pass = 26; // Units the bat flies in a beat.

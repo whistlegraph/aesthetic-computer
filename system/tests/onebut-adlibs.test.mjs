@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { held } from "../public/aesthetic.computer/lib/games.mjs";
 import { adlibs } from "../public/aesthetic.computer/lib/onebut-adlibs.mjs";
+import { reels } from "../public/aesthetic.computer/lib/onebut-calls.mjs";
 
 const pub = new URL("../public/", import.meta.url);
 const voices = Object.keys(adlibs), sets = Object.keys(adlibs[voices[0]]);
@@ -38,6 +39,20 @@ test("the words a game puts on the screen have a line", () => {
       const words = found[1];
       if (!words || /[=!]==\s*$/.test(call.slice(0, found.index))) continue; // Nothing, or a word it is compared with.
       assert.ok(adlibs[voices[0]][set].lines[words], `${game} says "${words}", and the ${set} reel has no such line (pop/bin/onebut-adlibs.mjs)`);
+    }
+  }
+});
+
+// 🎶 After its call the announcer sings what to do: a line a game, each
+// syllable with a time to light on.
+test("every game of the four sets has its call and its sung instruction", () => {
+  for (const set of sets) for (const game of held(set)) {
+    const reel = reels[set];
+    for (const key of [game, `${game}-how`]) {
+      const span = reel.calls[key];
+      assert.ok(span && span[1] > span[0] && span[1] <= reel.length + 0.1, `${set} has no call ${key}`);
+      assert.ok(reel.sung[key]?.length, `${key} has no syllables`);
+      assert.ok(reel.sung[key].every(([, at]) => at >= 0 && at < span[1] - span[0]), `${key} lights a syllable after it ends`);
     }
   }
 });
