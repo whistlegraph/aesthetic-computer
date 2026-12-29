@@ -27,6 +27,14 @@ mock.module("../backend/aesel-sketch.mjs", { exports: { drawSketch: async (word,
   if (word === "otter cloud") await new Promise(resolve => { finish = resolve; });
   return { program: "(wipe blue)" };
 } } });
+const real = await import("../backend/aesel-prompt-agent.mjs");
+const asked = [];
+mock.module("../backend/aesel-prompt-agent.mjs", { exports: { ...real, decide: async (entry, pieces, { draw = true } = {}) => {
+  asked.push({ entry, draw });
+  if (entry === "go to laklok") return { go: "laklok", model: "m", usage: {} };
+  if (entry === "draw me an otter moon") return { draw: "otter moon", model: "m", usage: {} };
+  return { say: "Try 'list'.", model: "m", usage: {} };
+} } });
 const { handler } = await import("../netlify/functions/aesel-sketch.mjs");
 const { handler: legacy } = await import("../netlify/functions/sketch.mjs");
 mock.module("@netlify/functions", { exports: { stream: fn => fn } });
@@ -135,4 +143,37 @@ test("a signed-in maker owns a fresh drawing, so the prompt's handled save adds 
     headers: { "client-ip": "maker-source", authorization: "Bearer nohandle" } });
   assert.ok(JSON.parse(fallback.body).code);
   assert.deepEqual(saves.map(save => save.handled), [true, false]);
+});
+
+test("the agent runs a line, answers, or names the thing to draw, once per entry", async () => {
+  const agent = (word, source) => handler({ httpMethod: "GET", headers: { "client-ip": source },
+    queryStringParameters: { word, stream: "1", agent: "1" } });
+  const before = generations, calls = asked.length;
+  assert.deepEqual(JSON.parse((await agent("Go to  laklok", "a1")).body), { go: "laklok" });
+  assert.deepEqual(JSON.parse((await agent("go to laklok", "a1")).body), { go: "laklok" });
+  assert.equal(asked.length, calls + 1); // the second answer came from the cache
+  assert.deepEqual(JSON.parse((await agent("how do i make music?", "a1")).body), { say: "Try 'list'." });
+  assert.equal(generations, before);
+  // Without ?agent=1 the same lines are refused as before, and nothing is asked.
+  assert.deepEqual(JSON.parse((await handler(event("how do i make music?", "a2"))).body), { skip: true });
+  // A drawing asked for in a sentence is drawn under the thing's own word.
+  const drawn = await agent("draw me an otter moon", "a3");
+  assert.equal(drawn.headers["X-Sketch-Word"], "otter moon");
+  const result = JSON.parse((await new Response(drawn.body).text()).split("\u0000")[1]);
+  assert.ok(result.code);
+  assert.equal(generations, before + 1);
+  assert.deepEqual(JSON.parse((await agent("draw me an otter moon", "a3")).body), result);
+  assert.equal(generations, before + 1);
+});
+
+test("a line the agent calls is checked before the prompt may run it", () => {
+  const pieces = ["laklok", "notepat"];
+  assert.deepEqual(real.checked("go", { line: "Laklok  gpu" }, pieces), { go: "laklok gpu" });
+  assert.deepEqual(real.checked("go", { line: "line:5 hotpink" }, pieces), { go: "line:5 hotpink" });
+  for (const line of ["made-up-piece", "wipe", "logout", "delete sack", "nuke #abc", "", "@someone/thing"])
+    assert.equal(real.checked("go", { line }, pieces), null, line);
+  assert.deepEqual(real.checked("draw", { word: "Red  Bumblebee" }, pieces), { draw: "red bumblebee" });
+  assert.equal(real.checked("draw", { word: "a very long list of words" }, pieces), null);
+  assert.equal(real.checked("draw", { word: "snake" }, pieces, { draw: false }), null);
+  assert.equal(real.checked("say", { text: "x".repeat(400) }, pieces).say.length, 280);
 });

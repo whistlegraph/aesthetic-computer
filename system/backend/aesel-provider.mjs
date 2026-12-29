@@ -65,6 +65,7 @@ export function inferenceProviderRequest({ model, maxTokens, body, reasoning, th
       body: JSON.stringify({
         model: direct || model, max_tokens: maxTokens,
         system: body.system, messages: cache ? cacheConversation(model, body) : body.messages, tools: body.tools,
+        ...(body.tool_choice ? { tool_choice: body.tool_choice } : {}),
         ...(direct ? anthropicThinking(model, { thinking, reasoning }) : {
           ...(reasoning ? { reasoning } : {}), ...(thinking ? { thinking } : {}),
         }),

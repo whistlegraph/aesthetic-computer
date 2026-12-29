@@ -3,6 +3,11 @@
 // GET ?word=snake → { code, source } (a stored $code and its KidLisp), { near: "slug" } when the word
 // is a typo of a real piece (let the help character answer), or { skip: true }.
 // One generation per word, ever: results (skips included) are cached in Mongo.
+// With ?agent=1 the entry may be any short line: one that is not a plain word
+// to draw goes to the prompt's agent (backend/aesel-prompt-agent.mjs), which
+// calls a tool, and the answer may also be { go: "line" } (run this at the
+// prompt) or { say: "text" } (a reply). A drawing the agent asked for under
+// another word streams with that word in the X-Sketch-Word header.
 // The drawing belongs to the server: it finishes, is stored, logged to the
 // prompt corpus and handed to the mime feed even if the tab that asked closes.
 // Every drawing sings on the synced AC clock (see sketch-lib.mjs), so visitors
@@ -18,6 +23,7 @@ import { logPrompt } from "./prompt-log.mjs";
 import { freshenFeed } from "../../backend/mime-feed-engine.mjs";
 import { safe, musical, tuned, share, streamFrom, glyphAction } from "./sketch-lib.mjs";
 import { drawSketch } from "../../backend/aesel-sketch.mjs";
+import { decide, drawable } from "../../backend/aesel-prompt-agent.mjs";
 import { checkBudget, recordUsage } from "../../backend/ai-budget.mjs";
 import { usageBraincells } from "../../backend/aesel-paid-credits.mjs";
 import { recordSpend } from "../../backend/braincell-ledger.mjs";
@@ -33,14 +39,17 @@ const HOUSE = "house:prompt";
 // drawn again the next time it is asked for, and keeps its old drawing if the
 // new one cannot be made. 2: thick strokes, ovals, polygons and brush marks.
 const DRAWN = 2;
+// Which agent decided a stored answer. An answer from an older one is asked again.
+const AGENT = 1;
+const ENTRY_MAX = 200;
 
 // What a drawing cost, in braincells, off the house's day.
-async function meter({ model, usage } = {}) {
+async function meter({ model, usage } = {}, client = "sketch") {
   if (!model || !usage) return;
   const tokens = (usage.input_tokens || 0) + (usage.output_tokens || 0);
   const braincells = usageBraincells({ model, tokens, cost: usage.cost });
   await recordUsage(HOUSE, braincells, { model });
-  await recordSpend({ product: "prompt", client: "sketch", handle: HOUSE, model, braincells, paid: false, usage, provider: "openrouter" });
+  await recordSpend({ product: "prompt", client, handle: HOUSE, model, braincells, paid: false, usage, provider: "openrouter" });
 }
 
 let pieces = [];
@@ -130,11 +139,23 @@ async function settle(db, word, { program, skip }, authorization) {
 // The prompt corpus row for this word, written here rather than by the
 // prompt, so a closed tab still counts.
 const note = (db, word, result) =>
-  logPrompt(db, { text: word, kind: result.code ? "sketch" : "word", resolved: !!result.code })
+  logPrompt(db, { text: word, kind: result.code ? "sketch" : result.go ? "go" : "word", resolved: !!(result.code || result.go) })
     .catch((err) => console.warn("✏️ sketch log:", err.message));
 
+// Ask the agent what an entry meant, and remember a line to run or a reply
+// under the entry. A drawing it asks for is the caller's to make.
+async function ask(db, entry, draw = true) {
+  const decided = await decide(entry, pieces, { draw });
+  await meter(decided, "agent").catch(() => {});
+  const { model, usage, ...result } = decided;
+  await db.collection(COLLECTION).updateOne({ word: entry },
+      { $set: { word: entry, skip: true, ...result, agent: AGENT, at: new Date() } }, { upsert: true }).catch(() => {});
+  return result;
+}
+
 // Draw, store and log a word once, shared by everyone asking for it.
-function start(db, word, silent, old, authorization) {
+// A word the drawing refuses goes to the agent, when the prompt asked for it.
+function start(db, word, silent, old, authorization, agent) {
   return share(word, async (onText) => {
     let result = { skip: true };
     try {
@@ -142,6 +163,10 @@ function start(db, word, silent, old, authorization) {
       await meter(drawn).catch(() => {});
       result = drawn.skip && old ? old : await settle(db, word, drawn, authorization);
       if (!result.code && old) result = old;
+      if (drawn.skip && !result.code && agent) {
+        const { draw, ...answer } = await ask(db, word, false);
+        if (answer.go || answer.say) result = answer;
+      }
     } catch (err) {
       console.error("✏️ sketch failed:", err.message);
       if (old) result = old;
@@ -161,17 +186,43 @@ export async function handler(event) {
   if (event.httpMethod !== "GET") return respond(405, { error: "Method not allowed" });
 
   const query = event.queryStringParameters || {};
-  const word = (query.word || "").trim().toLowerCase().replace(/\s+/g, " ");
-  if (!glyphAction(word) && (!/^[a-z][a-z' -]{1,30}$/.test(word) || word.split(" ").length > 3)) return respond(200, { skip: true });
+  let word = (query.word || "").trim().toLowerCase().replace(/\s+/g, " ");
+  let agent = !!query.agent && !glyphAction(word);
+  if (!glyphAction(word) && !drawable(word) && !(agent && word.length > 1 && word.length <= ENTRY_MAX && /[a-z]/.test(word)))
+    return respond(200, { skip: true });
 
   let database;
   try {
     database = await connect();
     const db = database.db;
-    const answer = async (result) => (await note(db, word, result), respond(200, result));
+    const entry = word;
+    const answer = async (result) => (await note(db, entry, result), respond(200, result));
+    const authorization = event.headers?.authorization || event.headers?.Authorization;
+    const from =
+      event.headers?.["x-forwarded-for"]?.split(",")[0]?.trim() || event.headers?.["client-ip"] || "unknown";
+    const spent = async () => throttled(from) || (await checkBudget(HOUSE)).exhausted;
 
-    const near = nearPiece(word);
+    const near = drawable(word) && nearPiece(word);
     if (near) return answer({ near });
+
+    // 🤖 A line of several words, or one that is no plain word, is the
+    // agent's, unless it has a drawing already. What it decided is kept.
+    let counted = false;
+    if (agent && (word.includes(" ") || !drawable(word))) {
+      let known = await db.collection(COLLECTION).findOne({ word });
+      if (!known?.code) {
+        if (known?.agent !== AGENT) {
+          if (await spent()) return answer({ skip: true });
+          counted = true;
+          known = await ask(db, word);
+        }
+        if (known.go) return answer({ go: known.go });
+        if (known.say) return answer({ say: known.say });
+        if (!known.draw) return answer({ skip: true });
+        word = known.draw;
+        agent = false; // the thing to draw is settled: a refusal there is final
+      }
+    }
 
     const sketches = db.collection(COLLECTION);
     // The source rides along so AC OS, which can't fetch $codes, needs one call.
@@ -192,25 +243,29 @@ export async function handler(event) {
         } else silent = program || null;
       }
     }
-    if (cached?.skip) return answer({ skip: true });
+    // A word the drawing refused: the agent's answer if it has one, or ask it.
+    if (cached?.skip) {
+      if (!agent) return answer({ skip: true });
+      if (cached.agent === AGENT && (cached.go || cached.say)) return answer(cached.go ? { go: cached.go } : { say: cached.say });
+      if (cached.agent === AGENT || (await spent())) return answer({ skip: true });
+      const { draw, ...said } = await ask(db, word, false);
+      return answer(said.go || said.say ? said : { skip: true });
+    }
 
-    const authorization = event.headers?.authorization || event.headers?.Authorization;
-    const from =
-      event.headers?.["x-forwarded-for"]?.split(",")[0]?.trim() || event.headers?.["client-ip"] || "unknown";
     // Someone else's drawing of this word in progress is joined, not counted.
     let job = share(word, null);
     if (!job) {
       // The house's day of braincells spent stops fresh drawings until midnight UTC.
-      if (throttled(from) || (await checkBudget(HOUSE)).exhausted) {
+      if (!counted && (await spent())) {
         // No budget for a fresh drawing: an old silent one still gets its tune.
         return answer(old || (silent ? await settle(db, word, { program: silent }, authorization) : { skip: true }));
       }
       hourCount += 1;
-      job = start(db, word, silent, old, authorization);
+      job = start(db, word, silent, old, authorization, agent);
     }
 
     if (!query.stream) return respond(200, await job.promise);
-    return { statusCode: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }, body: streamFrom(job, END) };
+    return { statusCode: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Sketch-Word": word }, body: streamFrom(job, END) };
   } catch (err) {
     console.error("✏️ sketch failed:", err.message);
     return respond(200, { skip: true });

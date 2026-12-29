@@ -1372,7 +1372,7 @@ async function boot({
   Promise.resolve(store[MAKING_KEY] ?? store.retrieve?.(MAKING_KEY)).then((pending) => {
     if (!pending?.word) return;
     if (Date.now() - pending.at > MAKING_FRESH_MS) return forgetMaking(store);
-    if (!promptAway && !making) sketch(api, pending.word);
+    if (!promptAway && !making) sketch(api, pending.word, { rejoin: true });
   }).catch(() => {});
   cachedGizmo = gizmo; // Cache gizmo for use in act() function
   ellipsisTicker = new gizmo.EllipsisTicker();
@@ -1768,10 +1768,12 @@ async function halt($, text) {
   if (!result && /[A-Z]/.test(head) && /^[A-Za-z0-9-]+$/.test(head))
     result = await route($, text.trim().replace(head, head.toLowerCase()));
 
-  // ✏️ Still nothing: draw the word instead of a 404. Typos of real pieces
-  // and undrawable words come back empty and fall to the help character.
+  // 🤖 Still nothing: the agent runs the line that was meant, draws the thing
+  // named, or answers. Only when it has nothing (offline, or the house's day
+  // is spent) does the entry fall to the help character.
   const sketched = !result && (await sketch($, text));
-  if (sketched?.left) result = sketched;
+  if (sketched?.go) result = await route($, sketched.go);
+  else if (sketched?.left || sketched?.replied) result = sketched;
 
   // 🛰️ Prompt corpus: record what was entered and whether anything answered
   // (anonymous, fire-and-forget). A word the server drew, or declined to,
@@ -1865,15 +1867,22 @@ function unfitMaking(input) {
   else back();
 }
 
-// One generated KidLisp drawing per word, with a tune on the synced UTC clock,
-// cached server-side by Aesel (`/api/aesel-sketch`). Returns `{ left: true }` once the drawing
-// runs, `{ logged: true }` when the server answered without one (it wrote the
-// corpus row either way), or false when it never reached the server.
-async function sketch($, text) {
-  const word = text?.trim().toLowerCase().replace(/\s+/g, " ");
+// 🤖 An entry that named nothing goes to the server (`/api/aesel-sketch`), where
+// the prompt's agent decides what it meant by calling a tool: run a line at
+// the prompt ("go to laklok" → `laklok`), draw the thing named as a small
+// KidLisp program with a tune on the synced UTC clock, or answer in a
+// sentence. Nothing is announced until it has chosen: the thinking character
+// waits, and only a drawing that has begun says so.
+// Returns `{ left: true }` once a drawing runs, `{ go: line }` for a line to
+// run, `{ replied: true }` when an answer is on the page, `{ logged: true }`
+// when the server answered with none of those (it wrote the corpus row either
+// way), or false when it never reached the server.
+// `rejoin` picks up a drawing already begun, by its word, and asks no agent.
+async function sketch($, text, { rejoin = false } = {}) {
+  const entry = text?.trim().toLowerCase().replace(/\s+/g, " ");
   // `curious number 8` is a glyph word; the server decides which moods count.
-  const glyph = /^\w+ (letter [a-z]|number \d)$/.test(word);
-  if (!glyph && (!/^[a-z][a-z' -]{1,30}$/.test(word) || word.split(" ").length > 3)) return false;
+  const glyph = /^\w+ (letter [a-z]|number \d)$/.test(entry);
+  if (!glyph && !(/^[a-z]/.test(entry) && entry.length > 1 && entry.length <= 200 && !entry.includes("://"))) return false;
   const input = $.system.prompt.input;
   const typed = input?.text;
   // This visit to the prompt: a drawing that finishes after the prompt was
@@ -1883,29 +1892,43 @@ async function sketch($, text) {
   promptAway = false;
   const visit = promptVisit;
   const here = () => !promptAway && visit === promptVisit;
-  making = { word, body: "" };
-  // The glaze is the page's own light: it throws a shadow from everything on
-  // the paper, and a picture under it is lost in its own shadows. Off while
-  // the picture is put together.
-  try { $.glaze?.({ on: false }); } catch {}
-  $.store[MAKING_KEY] = { word, at: Date.now() };
-  try { $.store.persist?.(MAKING_KEY); } catch {}
-  $.notice(`writing ${word}...`, ["white", "blue"]);
-  // The code arriving is KidLisp, so colour it. The prompt only re-reads this
-  // flag while the input can type, and it is locked for the whole wait.
-  $.system.prompt.kidlispMode = true;
-  let answered = false;
+  const think = (on) => {
+    if ($.system.prompt) $.system.prompt.thinking = on;
+    $.needsPaint();
+  };
+  let word = entry, drawing = false;
+  // The drawing has begun, maybe under another word than the one entered
+  // ("draw me a snake" → snake).
+  const begin = (name) => {
+    word = name;
+    drawing = true;
+    think(false);
+    making = { word, body: "" };
+    // The glaze is the page's own light: it throws a shadow from everything on
+    // the paper, and a picture under it is lost in its own shadows. Off while
+    // the picture is put together.
+    try { $.glaze?.({ on: false }); } catch {}
+    $.store[MAKING_KEY] = { word, at: Date.now() };
+    try { $.store.persist?.(MAKING_KEY); } catch {}
+    $.notice(`drawing ${word}...`, ["white", "blue"]);
+    // The code arriving is KidLisp, so colour it. The prompt only re-reads this
+    // flag while the input can type, and it is locked for the whole wait.
+    $.system.prompt.kidlispMode = true;
+  };
+  if (rejoin) begin(entry);
+  else think(true);
+  let answered = false, result;
   try {
     // Signed in with a handle: a fresh drawing is stored as the maker's own.
     let headers = {};
     if ($.handle?.()) try { const token = await $.authorize(); if (token) headers = { Authorization: `Bearer ${token}` }; } catch {}
-    const res = await fetch(`/api/aesel-sketch?word=${encodeURIComponent(word)}&stream=1`, { headers });
+    const res = await fetch(`/api/aesel-sketch?word=${encodeURIComponent(entry)}&stream=1${rejoin ? "" : "&agent=1"}`, { headers });
     answered = res.ok;
-    let result;
     if (res.headers.get("content-type")?.includes("json")) result = await res.json();
     else {
       // A fresh drawing streams: show its code arriving under the word. The
       // last line is \u0000 + the JSON result.
+      if (here() && !drawing) begin(res.headers.get("x-sketch-word") || entry);
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let body = "";
@@ -1924,6 +1947,7 @@ async function sketch($, text) {
       }
       result = JSON.parse(body.split("\u0000")[1] || "{}");
     }
+    think(false);
     if (!here()) return { left: true }; // the word waits in the store; coming back rejoins it
     unfitMaking(input);
     forgetMaking($.store);
@@ -1935,13 +1959,27 @@ async function sketch($, text) {
       }
     }
   } catch {} // offline or the server said no
+  think(false);
   if (!here()) return { left: true };
   unfitMaking(input);
   forgetMaking($.store);
   if (making?.word === word) making = null;
-  try { $.glaze?.({ on: promptGlazeEnabled, day: !$.dark, type: promptGlazeType }); } catch {}
+  if (drawing) try { $.glaze?.({ on: promptGlazeEnabled, day: !$.dark, type: promptGlazeType }); } catch {}
   $.system.prompt.kidlispMode = false;
-  if (input) input.text = typed; // the help character answers over the entry
+  if (input) input.text = typed; // an answer is written under the entry
+  if (rejoin) return answered ? { logged: true } : false;
+  if (result?.go) return { go: result.go };
+  // A reply, or a typo of a real piece, is answered here and now.
+  const say = result?.say || (result?.near && `Did you mean '${result.near}'?`);
+  if (say && input) {
+    input.submittedText = typed;
+    input.text = `${typed}\n\n${say}`;
+    input.snap();
+    input.clearUserText?.();
+    $.send({ type: "keyboard:text:replace", content: { text: "" } });
+    $.sound?.synth?.({ type: "sine", tone: 500, attack: 0.1, decay: 0.96, volume: 0.65, duration: 0.05 });
+    return { replied: true };
+  }
   return answered ? { logged: true } : false;
 }
 

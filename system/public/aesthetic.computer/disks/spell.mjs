@@ -9,7 +9,7 @@
 // (and lets the sound through, where a browser waits for a touch); it
 // starts by itself after a while. The voice is fetched meanwhile.
 
-import { ding, hear, hit, letter, row } from "../lib/onebut-spell.mjs?v=d6b29ae7e90f";
+import { ding, hear, hit, letter, row } from "../lib/onebut-spell.mjs?v=02bb9185a5c9";
 import { aesel, block, caption, close, enter, GOLD, MILK, page, paper, point, pow } from "../lib/spell-ink.mjs?v=26c2d294feaa";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
 
