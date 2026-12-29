@@ -3,10 +3,10 @@
 // letters out of the rain in order, and each flies up to its place. Three
 // wrong letters lose.
 
-import { after, again, crossed, leave, round, since } from "../lib/onebut.mjs?v=4c9c592eec04";
+import { after, again, crossed, leave, round, since } from "../lib/onebut.mjs?v=186a1c448a58";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { buzz, consonants, ding, finish, hear, hit, letter, pick, row, step, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=6486fc17f99a";
-import { block, enter, frame, hearts, page, point, pow, scene } from "../lib/spell-ink.mjs?v=8241e27c0d21";
+import { buzz, consonants, ding, finish, hear, hit, letter, over, pick, row, step, tap, vowels, word } from "../lib/onebut-spell.mjs?v=d6b29ae7e90f";
+import { block, enter, frame, hearts, page, point, pow, scene } from "../lib/spell-ink.mjs?v=26c2d294feaa";
 
 const { floor, max, min, random, round: whole, sin } = Math;
 const every = 1, fall = 6; // Beats from one letter to the next, and beats a letter takes to come down.
@@ -30,13 +30,15 @@ function send(born) {
   sent++;
 }
 
-const high = 7, rain = 21; // Units down the page: the word's row, and where the rain starts.
+const high = 7; // Units down the page: the word's row.
+// A letter in the rain and its place in the word are one size.
+const size = (st) => max(11, min(18, floor((st.W - 6) / columns) - 6));
 // The word waits up top; a result brings it down the page, out from under what is said of it.
-const slots = (st) => row(st, text.length, whole(high + (r.result ? min(1, after(r) * 3) * (top(st) + 3 - high) : 0)), 11);
-// A letter in the rain: where it is on beat `b`.
+const slots = (st) => row(st, text.length, whole(high + (r.result ? min(1, after(r) * 3) * (over(st, size(st)) - high) : 0)), size(st));
+// A letter in the rain: where it is on beat `b`. The rain starts under the word.
 function place(st, drop, b) {
-  const size = max(11, min(18, floor((st.W - 6) / columns) - 6)), lane = (st.W - 4) / columns;
-  return { x: 2 + lane * drop.col + (lane - size) / 2, y: rain + ((b - drop.born) / fall) * (st.floor - rain), w: size, h: size, ch: drop.ch, gone: drop.to >= 0 || drop.missed };
+  const w = size(st), lane = (st.W - 4) / columns, rain = high + w + 3;
+  return { x: 2 + lane * drop.col + (lane - w) / 2, y: rain + ((b - drop.born) / fall) * (st.floor - rain), w, h: w, ch: drop.ch, gone: drop.to >= 0 || drop.missed };
 }
 
 function boot($) {

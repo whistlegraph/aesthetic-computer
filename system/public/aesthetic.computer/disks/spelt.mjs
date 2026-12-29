@@ -2,10 +2,10 @@
 // One word on three cards, spelled right on one of them. Tap that one, or
 // press 1, 2 or 3. One tap.
 
-import { again, leave, round, since } from "../lib/onebut.mjs?v=4c9c592eec04";
+import { again, leave, round, since } from "../lib/onebut.mjs?v=186a1c448a58";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { beside, buzz, ding, finish, hear, hit, pick, shuffle, step, tap, top, tricky } from "../lib/onebut-spell.mjs?v=6486fc17f99a";
-import { card, enter, frame, page, point, pow, scene } from "../lib/spell-ink.mjs?v=8241e27c0d21";
+import { beside, buzz, ding, finish, hear, hit, pick, shuffle, step, tap, top, tricky } from "../lib/onebut-spell.mjs?v=d6b29ae7e90f";
+import { card, enter, frame, page, point, pow, scene } from "../lib/spell-ink.mjs?v=26c2d294feaa";
 
 const { floor, max, min, round: whole, sin, PI } = Math;
 let r, right, cards, took;
@@ -20,7 +20,7 @@ function start($) {
   console.log(`🥁 spelt: ${cards.indexOf(right) + 1} ${right}`); // The answer, for anything that plays along.
 }
 
-// Three cards down the page, left of Dot.
+// Three cards down the page, left of Aesel.
 function boxes(st) {
   const h = 11, w = min(88, beside(st) - 6), x = max(3, min(whole((st.W - w) / 2), beside(st) - 3 - w));
   return cards.map((text, i) => ({ x, y: top(st) + i * (h + 4), w, h, ch: String(i + 1) }));

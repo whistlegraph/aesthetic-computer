@@ -3,8 +3,8 @@
 // ends when it is won or lost and the next starts on the beat; a tally
 // closes every set. `1buts` tours the four sets round and round;
 // `1buts sea` (or meadow, space, spooky) stays in one set and laps it.
-// A second voice ad-libs what to do, @jeffrey's on one set and Pruttivox on
-// the next; `1buts sea prutti` (or `jeffrey`) keeps to one of them.
+// A second voice, Pruttivox, ad-libs what to do; `1buts sea jeffrey` has
+// @jeffrey's takes of them.
 
 const sets = {
   meadow: "8-ringer 8-brim 8-puff 6-dont 8-peek 8-leap 8-hoop",

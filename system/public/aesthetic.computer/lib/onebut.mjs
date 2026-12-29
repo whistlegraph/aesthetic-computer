@@ -18,10 +18,9 @@ export const up = (e) => e.is("lift") || e.is("keyboard:up:space");
 let stopTune; // The tune of a game played alone.
 let last; // The round before this one: its voices stop as it is left.
 const quiet = () => (last?.line?.kill?.(0.08), last?.shout?.kill?.(0.08));
-// 🎙️ The ad-libs have two voices, to hear against each other. They take
-// turns: a set about on the tour, a lap about in one set. `ringer:jeffrey`
-// (or `:prutti`) asks for one.
-const voices = Object.keys(adlibs), sets = Object.keys(adlibs[voices[0]]);
+// 🎙️ The ad-libs are Pruttivox's: the announcer is @jeffrey, and a second
+// voice is heard apart from his. `ringer:jeffrey` asks for his takes.
+const voices = Object.keys(adlibs);
 
 // One play of up to `beats` beats. Beat 0 is the first even beat after a
 // breath, so a game opens on the tune's strong beat; before it, the count is
@@ -56,7 +55,7 @@ export function round({ system, clock, sound, net, gpuFrame, store, authorize, h
     result: null, // "win" | "lose"
     at: 0, // The beat the result came on.
   };
-  const who = voices.find((voice) => colon?.includes(voice)) || voices[(Math.max(0, sets.indexOf(set)) + r.level) % voices.length];
+  const who = voices.find((voice) => colon?.includes(voice)) || "prutti";
   r.lib = adlibs[who]?.[set];
   r.adlib = (words) => adlib(r, words); // For `frame`, which knows the words (onebut-art).
   quiet();

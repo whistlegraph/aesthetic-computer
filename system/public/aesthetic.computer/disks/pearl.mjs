@@ -2,7 +2,7 @@
 // One button. Ink carries a pearl back and forth over a yawning clam: press
 // to let it go and land it in the shell. A miss leaves one more pearl.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=4c9c592eec04";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=186a1c448a58";
 import { frame, gold, glint, leaf, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
 import { backdrop, bowl, bubble, coral, coralRed, dome, fish, kelp, lilac, mascot, pearl, rock, school, starfish, teal } from "../lib/onebut-sea.mjs?v=1ecb83f10963";
 

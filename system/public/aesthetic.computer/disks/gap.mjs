@@ -2,10 +2,10 @@
 // A word, read once: then one of its letters hops away. Three letter blocks
 // stand on the desk: tap the one that fills the gap. One tap.
 
-import { again, cue, leave, round, since } from "../lib/onebut.mjs?v=4c9c592eec04";
+import { again, cue, leave, round, since } from "../lib/onebut.mjs?v=186a1c448a58";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { buzz, consonants, ding, finish, hear, hit, letter, row, shelf, shuffle, step, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=6486fc17f99a";
-import { block, enter, frame, MILK, page, point, pow, scene } from "../lib/spell-ink.mjs?v=8241e27c0d21";
+import { buzz, consonants, ding, even, finish, hear, hit, letter, over, row, shelf, shuffle, step, tap, vowels, word } from "../lib/onebut-spell.mjs?v=d6b29ae7e90f";
+import { block, enter, frame, MILK, page, point, pow, scene } from "../lib/spell-ink.mjs?v=26c2d294feaa";
 
 const { floor, min, random, sin, PI } = Math;
 const out = 2; // The beat the letter leaves on.
@@ -23,8 +23,10 @@ function start($) {
   console.log(`🥁 gap: ${right}`); // The answer, for anything that plays along.
 }
 
-const slots = (st) => row(st, text.length, top(st), 13);
-const blocks = (st) => shelf(st, 3).map((b, i) => ({ ...b, ch: options[i] }));
+// The word's blocks and the three to pick from are one size.
+const size = (st) => even(st, text.length, 3);
+const slots = (st) => row(st, text.length, over(st, size(st)), size(st));
+const blocks = (st) => shelf(st, 3, size(st)).map((b, i) => ({ ...b, ch: options[i] }));
 const between = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k, h: a.h + (b.h - a.h) * k });
 
 function boot($) {

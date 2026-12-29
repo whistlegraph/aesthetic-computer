@@ -9,8 +9,8 @@
 // (and lets the sound through, where a browser waits for a touch); it
 // starts by itself after a while. The voice is fetched meanwhile.
 
-import { ding, hear, hit, letter, row } from "../lib/onebut-spell.mjs?v=6486fc17f99a";
-import { block, caption, close, dot, enter, GOLD, MILK, page, paper, point, pow } from "../lib/spell-ink.mjs?v=8241e27c0d21";
+import { ding, hear, hit, letter, row } from "../lib/onebut-spell.mjs?v=d6b29ae7e90f";
+import { aesel, block, caption, close, enter, GOLD, MILK, page, paper, point, pow } from "../lib/spell-ink.mjs?v=26c2d294feaa";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
 
 const { floor, max, sin, PI } = Math;
@@ -32,7 +32,7 @@ export function boot($) {
 export function paint($) {
   const st = page($), b = beat(), pop = b - floor(b) < 0.25;
   paper(st, b);
-  dot(st, st.W - 13, st.floor, { look: going ? "joy" : "open", wave: b });
+  aesel(st, st.W - 13, st.floor, { look: going ? "joy" : "open", wave: b });
   blocks(st).forEach((box, i) => {
     const landed = b - 1 - i * drop;
     if (landed < -1) return; // Still up out of sight.

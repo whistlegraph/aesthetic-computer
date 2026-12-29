@@ -3,10 +3,10 @@
 // the right order and each hops up into its place. One wrong tap is let
 // go; a second loses.
 
-import { again, leave, round, since } from "../lib/onebut.mjs?v=4c9c592eec04";
+import { again, leave, round, since } from "../lib/onebut.mjs?v=186a1c448a58";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { buzz, ding, finish, hear, hit, letter, row, shelf, shuffle, step, tap, top, word } from "../lib/onebut-spell.mjs?v=6486fc17f99a";
-import { block, enter, frame, page, point, pow, scene } from "../lib/spell-ink.mjs?v=8241e27c0d21";
+import { buzz, ding, even, finish, hear, hit, letter, over, row, shelf, shuffle, step, tap, word } from "../lib/onebut-spell.mjs?v=d6b29ae7e90f";
+import { block, enter, frame, page, point, pow, scene } from "../lib/spell-ink.mjs?v=26c2d294feaa";
 
 const { floor, min, random, sin, PI } = Math;
 let r, text, tiles, placed, misses;
@@ -22,8 +22,10 @@ function start($) {
   console.log(`🥁 jumble: ${text}`); // The word, for anything that plays along.
 }
 
-const slots = (st) => row(st, text.length, top(st), 13);
-const blocks = (st) => shelf(st, text.length).map((b, i) => ({ ...b, ch: tiles[i].ch, gone: tiles[i].to >= 0 }));
+// The places and the blocks that go to them are one size.
+const size = (st) => even(st, text.length, text.length);
+const slots = (st) => row(st, text.length, over(st, size(st)), size(st));
+const blocks = (st) => shelf(st, text.length, size(st)).map((b, i) => ({ ...b, ch: tiles[i].ch, gone: tiles[i].to >= 0 }));
 
 function boot($) {
   enter($);

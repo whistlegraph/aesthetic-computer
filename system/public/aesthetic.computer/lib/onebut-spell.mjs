@@ -5,7 +5,7 @@
 // tapped, not timed: a finger on the block, or the letter's key. They are
 // drawn by spell-ink.
 
-import { end, since, tick } from "./onebut.mjs?v=4c9c592eec04";
+import { end, since, tick } from "./onebut.mjs?v=186a1c448a58";
 import { beatMs, hush } from "./merry-tune.mjs?v=bb119bcb7f27";
 import { said } from "./onebut-said.mjs?v=02f995533413";
 import { all, tricky, words } from "./spell-words.mjs?v=eb4d0a6d6b0d";
@@ -45,6 +45,8 @@ export const hit = ({ s }, blocks, at) => blocks.findIndex((b) => !b.gone && (at
 const scale = ["g4", "a4", "b4", "d5", "e5", "g5", "a5", "b5", "d6"];
 export const ding = (sound, i = 0) => sound.synth({ type: "harp", tone: scale[min(i, scale.length - 1)], duration: 0.3, volume: 0.3 });
 export const buzz = (sound) => sound.synth({ type: "square", tone: 98, slide: 82, duration: 0.14, attack: 0.002, decay: 0.5, volume: 0.13 });
+// 🔴 A loss: "uh uh", two low notes, the second lower.
+const nope = (sound) => [[147, 0.14], [110, 0.34]].forEach(([tone, wait]) => sound.synth({ type: "square", tone, slide: tone * 0.9, duration: 0.15, attack: 0.002, decay: 0.5, volume: 0.14, at: Date.now() + wait * 1000 }));
 
 // 🗣️ The voice (lib/onebut-said.mjs): a reel of the letters' names and a
 // reel of the words. `hear` fetches them as a game opens; a game still plays
@@ -73,13 +75,14 @@ export function letter(r, sound, ch) {
   return voice(sound, "letters", ch, 1);
 }
 // 🏁 The round is over, and its word is said. A win is cheered with the word
-// itself, in place of the announcer's "yay"; after a loss the word comes once
-// the "aww" is out. A run waits for it. `step` is the round's `tick`, and
+// itself; a loss gets two low notes, Aesel shakes its head (spell-ink), and
+// then the word. The announcer sings neither. A run waits for the word. `step` is the round's `tick`, and
 // says the word when it is due.
 export function finish(r, won, sound, word) {
   const line = said.words.lines[word], long = line ? line[1] - line[0] : 0;
   const wait = won ? max(0.15, ((r.busy || 0) - Date.now()) / 1000 + 0.05) : (1.4 * beatMs) / 1000; // Seconds until the word.
-  end(r, won, sound, { sung: !won, hold: (wait + long + 0.15) * 1000 }); // The run stays until it is out.
+  end(r, won, sound, { sung: false, hold: (wait + long + 0.15) * 1000 }); // The run stays until it is out.
+  if (!won) nope(sound);
   r.naming = { word, at: since(r) + (wait * 1000) / beatMs };
 }
 export function step(r, sound) {
@@ -102,13 +105,19 @@ export function row({ W }, n, y, most = 18, right = W) {
   return Array.from({ length: n }, (_, i) => ({ x: left + i * (size + 2), y, w: size, h: size }));
 }
 // The page between the word a result is told in and the desk: where a game
-// is played. Its top, and where Dot begins on the right of it.
+// is played. Its top, where Aesel begins on the right of it, and where a row
+// of places `size` tall goes: clear of Aesel's ears.
 export const top = ({ floor: f }) => f - 45;
+export const over = ({ floor: f }, size) => f - 32 - size;
 export const beside = ({ W }) => W - 24;
 // The blocks to tap, `n` of them: laid on the desk where it is deep (a
-// phone held upright), and stood on its edge, left of Dot, where it is not.
+// phone held upright), and stood on its edge, left of Aesel, where it is not.
 export function shelf(st, n, most = 18) {
   const { H, floor: f } = st;
-  if (H - f >= most + 40) return row(st, n, f + 5, most);
+  if (H - f >= 58) return row(st, n, f + 5, most);
   return row(st, n, 0, most, beside(st)).map((b) => ({ ...b, y: f - b.h }));
 }
+// One size for the blocks to tap and the places they go to: the largest
+// that a row of `places`, a shelf of `taps` and the page over Aesel's ears
+// have room for.
+export const even = (st, places, taps) => min(row(st, places, 0)[0].w, shelf(st, taps)[0].w, max(9, st.floor - 50));

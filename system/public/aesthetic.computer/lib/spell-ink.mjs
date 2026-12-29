@@ -8,13 +8,13 @@
 import { glow } from "./games.mjs?v=910cc5a42406";
 import { stage } from "./onebut-art.mjs?v=0c3806a49cd8";
 import { measure, strokes, wrap } from "./toon-letters.mjs?v=035f63ff37f9";
+import { SIZE, BASELINE, ALPHABET, PALETTE, FRAMES } from "./aesel-guide-sprite.mjs?v=4d1d53915fce";
 
-const { abs, ceil, cos, exp, floor, max, min, sin, PI } = Math;
+const { abs, ceil, cos, exp, floor, max, min, round, sin, PI } = Math;
 // The toons' palette.
 export const INK = "#191835", MILK = "#fffef4", PAPER = "#fff6df", GOLD = "#ffdc31", ORANGE = "#ff953d", RED = "#ff4054";
 export const PINK = "#ff90b0", HOT = "#ff3fa4", SKY = "#9be9ff", MINT = "#88dfbf", LILAC = "#b79bf0", LEAF = "#37b24d";
 const faces = [PINK, SKY, GOLD, MINT, LILAC, ORANGE], party = [GOLD, HOT, SKY, MINT, ORANGE, LILAC];
-const MAW = "#5b1030";
 const now = () => performance.now();
 const hash = (n) => abs(sin(n * 127.1 + 3.7) * 43758.5453) % 1;
 
@@ -23,7 +23,7 @@ const hash = (n) => abs(sin(n * 127.1 + 3.7) * 43758.5453) % 1;
 // size of the screen that `frame` copies down to it.
 // 🌗 Light is a school notebook on a pine desk; dark is the same page by
 // night, on walnut. `pencil` is what is drawn on the page itself, as r,g,b.
-// The blocks, the cards and Dot keep their own colours and ink in both.
+// The blocks, the cards and Aesel keep their own colours and ink in both.
 const themes = {
   light: { wipe: [255, 246, 223], paper: PAPER, rule: "#a9c9ee", margin: "#ff9aa8", hole: "#eadcc2", desk: "#ffcb91", shine: "#ffe0b8", grain: "#e9a566", pencil: "25,24,53" },
   dark: { wipe: [38, 36, 80], paper: "#262450", rule: "#3d4c8c", margin: "#96486f", hole: "#15142e", desk: "#5e3b2c", shine: "#774c39", grain: "#45291e", pencil: "255,254,244" },
@@ -165,55 +165,35 @@ export function hearts(st, left, of) {
   for (let i = 0; i < of; i++) heart(g, px - (6 + i * 7.5) * s, 6 * s, 2.7 * s), fill(g, i < left ? RED : `rgba(${st.t.pencil},0.12)`), pen(g, INK, line * 0.75);
 }
 
-// 🐛 Dot the bookworm, up out of the apple at `x, y`. Dot watches the last
-// place that was tapped, and hops for a letter that was right.
-export function dot(st, x, y, { look = "open", wave = 0 } = {}) {
-  const { g, s: u, line } = st, t = now(), hop = max(0, 1 - (t - kept.glad) / 350);
-  const X = x * u, Y = (y - 4 * sin(hop * PI) - (look === "joy" ? 3 * abs(sin(wave * PI)) : 0)) * u;
+// 🫏 Aesel the donkey (lib/aesel-guide-sprite.mjs), its hooves at `x, y`. It
+// turns to the last place that was tapped, hops for a letter that was right,
+// laughs at a win, and at a loss shakes its head and then hangs it. `shake`
+// is the beats since the loss.
+const HUES = PALETTE.map((hex) => "#" + hex);
+export function aesel(st, x, y, { look = "open", wave = 0, shake = 0 } = {}) {
+  const { g, s: u } = st, t = now(), hop = max(0, 1 - (t - kept.glad) / 350), no = look === "no" && shake < 1.5;
+  const name = look === "joy" ? (floor(wave * 2) % 2 ? "laugh" : "happy") : look === "no" ? (no ? "idle" : "shy") : hop ? "happy" : floor(wave * 2) % 9 === 8 ? "blink" : "idle";
+  const fine = g.getTransform().a, k = max(1, round(1.15 * u * fine)) / fine; // A sprite pixel, on the layer's own grid.
+  const X = x * u + (no ? sin(shake * 4 * PI) * 1.6 * u * (1 - shake / 1.5) : 0);
+  const Y = (y - 4 * sin(hop * PI) - (look === "joy" ? 3 * abs(sin(wave * PI)) : 0)) * u;
+  const left = !(kept.gaze && t - kept.gaze.at < 1600 && kept.gaze.x > X); // It faces the page unless a tap is behind it.
+  const ox = round((X - (SIZE / 2) * k) * fine) / fine, oy = round((Y - (BASELINE + 1) * k) * fine) / fine;
   ring(g, x * u, y * u + 0.6 * u, 10 * u, 1.5 * u), fill(g, "rgba(25,24,53,0.16)");
-  g.beginPath();
-  g.moveTo(X, Y - 15.5 * u);
-  g.bezierCurveTo(X + 13 * u, Y - 21 * u, X + 14 * u, Y, X + 3 * u, Y);
-  g.quadraticCurveTo(X, Y - 1.6 * u, X - 3 * u, Y);
-  g.bezierCurveTo(X - 14 * u, Y, X - 13 * u, Y - 21 * u, X, Y - 15.5 * u);
-  g.closePath(), fill(g, RED), pen(g, INK, line);
-  ring(g, X - 5.5 * u, Y - 11 * u, 2.2 * u, 3.2 * u, 0.5), fill(g, "rgba(255,255,255,0.55)");
-  g.beginPath(), g.moveTo(X - 1 * u, Y - 15.5 * u), g.quadraticCurveTo(X - 1.5 * u, Y - 18 * u, X - 3.5 * u, Y - 19.5 * u), pen(g, INK, line * 1.2);
-  g.beginPath(), g.moveTo(X - 3.5 * u, Y - 19 * u), g.quadraticCurveTo(X - 9 * u, Y - 24 * u, X - 11.5 * u, Y - 19 * u);
-  g.quadraticCurveTo(X - 7 * u, Y - 16 * u, X - 3.5 * u, Y - 19 * u), g.closePath(), fill(g, LEAF), pen(g, INK, line);
-  // The worm: a tube of green inside the line, up out of a hole.
-  ring(g, X + 3 * u, Y - 14.5 * u, 3.6 * u, 1.5 * u), fill(g, MAW);
-  const bob = sin(wave * PI) * (look === "joy" ? 2 : 1) * u, lean = sin(wave * PI / 2) * 1.3 * u - (look === "dizzy" ? 2 * u : 0);
-  const hx = X + 3.5 * u + lean, hy = Y - 26 * u - bob + (look === "dizzy" ? 3 * u : 0);
-  for (const [color, width] of [[INK, 5.6 * u + 2 * line], ["#6fd27e", 5.6 * u]]) {
-    g.beginPath(), g.moveTo(X + 3 * u, Y - 14.5 * u), g.quadraticCurveTo(X + 2 * u, Y - 20 * u, hx, hy), pen(g, color, width);
-  }
-  ring(g, hx, hy, 6.4 * u), fill(g, "#6fd27e"), pen(g, INK, line);
-  ring(g, hx - 2.4 * u, hy - 3.4 * u, 1.6 * u, 0.9 * u, -0.5), fill(g, "rgba(255,255,255,0.5)");
-  // Round glasses, and behind them eyes that go where the finger went.
-  const aim = kept.gaze && t - kept.gaze.at < 1600 ? kept.gaze : { x: hx - 30 * u, y: hy + 6 * u };
-  const far = Math.hypot(aim.x - hx, aim.y - hy) || 1, gx = ((aim.x - hx) / far) * 0.9 * u, gy = ((aim.y - hy) / far) * 0.9 * u;
-  g.beginPath(), g.moveTo(hx - 0.8 * u, hy - 0.8 * u), g.lineTo(hx + 0.8 * u, hy - 0.8 * u), pen(g, INK, line * 0.8);
-  for (const d of [-1, 1]) {
-    const ex = hx + d * 3 * u, ey = hy - 0.6 * u;
-    ring(g, ex, ey, 2.5 * u), fill(g, MILK), pen(g, INK, line * 0.8);
-    if (look === "joy") g.beginPath(), g.arc(ex, ey + 0.6 * u, 1.3 * u, 1.15 * PI, 1.85 * PI), pen(g, INK, line * 0.8);
-    else if (look === "dizzy") {
-      g.beginPath();
-      for (const [ax, ay, bx, by] of [[-1, -1, 1, 1], [1, -1, -1, 1]]) g.moveTo(ex + ax * u, ey + ay * u), g.lineTo(ex + bx * u, ey + by * u);
-      pen(g, INK, line * 0.7);
-    } else ring(g, ex + gx, ey + gy, (floor(wave * 2) % 9 === 8 ? 0.3 : 1) * u), fill(g, INK);
-  }
-  for (const d of [-1, 1]) ring(g, hx + d * 4.6 * u, hy + 2.4 * u, 1.1 * u, 0.7 * u), fill(g, "rgba(255,144,176,0.8)");
-  if (look === "joy") g.beginPath(), g.arc(hx, hy + 2.6 * u, 2 * u, 0, PI), g.closePath(), fill(g, MAW), pen(g, INK, line * 0.7);
-  else if (look === "dizzy") ring(g, hx, hy + 3.6 * u, 1.1 * u, 0.9 * u), fill(g, MAW), pen(g, INK, line * 0.7);
-  else g.beginPath(), g.arc(hx, hy + 2.4 * u, 1.7 * u, 0.15 * PI, 0.85 * PI), pen(g, INK, line * 0.8);
+  FRAMES[name].forEach((row, j) => {
+    for (let i = 0, n; i < SIZE; i += n) { // A run of one colour is one box.
+      const ch = row[left ? SIZE - 1 - i : i];
+      for (n = 1; i + n < SIZE && row[left ? SIZE - 1 - i - n : i + n] === ch; n++);
+      if (ch === ".") continue;
+      g.fillStyle = HUES[ALPHABET.indexOf(ch) - 1];
+      g.fillRect(ox + i * k, oy + j * k, n * k, k);
+    }
+  });
 }
 
-// The page, the desk, and Dot at the right of it, glad or sorry with the round.
+// The page, the desk, and Aesel at the right of it, glad or sorry with the round.
 export function scene(st, r) {
   paper(st, r.beat);
-  dot(st, st.W - 13, st.floor, { look: r.result === "win" ? "joy" : r.result === "lose" ? "dizzy" : "open", wave: r.beat });
+  aesel(st, st.W - 13, st.floor, { look: r.result === "win" ? "joy" : r.result === "lose" ? "no" : "open", wave: r.beat, shake: r.beat - r.at });
 }
 
 // 🧱 A letter block on `b` ({ x, y, w, h } in units). `tint` picks its
@@ -363,9 +343,9 @@ export function frame(st, r, word) {
   }
   const wide = px - 8 * s, top = max(22, py * 0.1), room = max((f - 56) * s - top, py * 0.13);
   if (r.result) {
-    const won = r.result === "win", text = won ? "YAY!" : "AWW", since = b - r.at, size = min(room, (wide * 0.7) / measure(text, 1) / 1.14);
+    const won = r.result === "win", text = won ? "YES!" : "NO WAY", since = b - r.at, size = min(room, (wide * 0.7) / measure(text, 1) / 1.14);
     // A win's letters dance; a loss's sag, each a little further than the last.
-    const jolt = (n) => (won ? [0, -size * 0.14 * (1 + sin(since * 2 * PI - n * 0.9)), sin(since * 2 * PI - n) * 0.12] : [0, min(size * 0.3, since * size * 0.12 * (1 + (n % 2))), (n - 1) * 0.07 * min(1, since)]);
+    const jolt = (n) => (won ? [0, -size * 0.14 * (1 + sin(since * 2 * PI - n * 0.9)), sin(since * 2 * PI - n) * 0.12] : [0, min(size * 0.3, since * size * 0.12 * (1 + (n % 2))), (n - (text.length - 1) / 2) * 0.04 * min(1, since)]);
     write(g, text, px / 2, top + size * 0.75, size, won ? { colors: party, jolt } : { colors: [SKY], jolt });
   }
   // 🎙️ New words on the screen are called out, once (`adlib`, in onebut).
@@ -404,10 +384,11 @@ function rows(st, text, foot, wide, high, most, { color = MILK, tint, hop, x = s
   });
   return fit;
 }
-// Words on the desk: under the blocks, where they are laid on it.
-export function caption(st, text, look) {
+// Words on the desk: under the blocks, where they are laid on it. They are
+// smaller than a block's letter, unless `look.most` (units) says otherwise.
+export function caption(st, text, look = {}) {
   const { s, px, H, floor: f } = st, from = (H - f >= 58 ? f + 27 : f + 3) * s, till = (H - 7) * s;
-  return rows(st, text, till, px - 8 * s, till - from, 11 * s, look);
+  return rows(st, text, till, px - 8 * s, till - from, (look.most || 6) * s, look);
 }
 
 // The end of a frame that `frame` does not close: the taps, over everything.
@@ -434,13 +415,13 @@ export function tally($, { r, row, first, step, landing, good, turn, asked, who,
     fill(g, party[i % party.length]), pen(g, INK, line * 0.8);
   }
   const shown = row.filter((game, i) => b >= first + i * step), wins = shown.filter((game) => game.won).length;
-  const landed = !run || b >= landing, glad = landed && good, social = b >= turn; // Dot waits for the count, as you do.
-  dot(st, cx, f, { look: glad ? "joy" : "open", wave: b });
+  const landed = !run || b >= landing, glad = landed && good, social = b >= turn; // Aesel waits for the count, as you do.
+  aesel(st, cx, f, { look: glad ? "joy" : "open", wave: b });
   const wide = px - 10 * s, sky = high + 10 * s, text = asked.map(([word]) => word).join("");
   // The question, and a heart for each game: each springs in as it rings.
-  // On an upright screen they are over Dot's head, the question filling the
-  // sky. A wide one has no sky to fill, so the question stands to Dot's left
-  // and the hearts to his right.
+  // On an upright screen they are over Aesel's head, the question filling the
+  // sky. A wide one has no sky to fill, so the question stands to Aesel's left
+  // and the hearts to its right.
   const split = (f - 60) * s - sky < 12 * s, side = px / 2 - 21 * s, low = (f - 5) * s;
   const size = min(split ? 6 * s : 4.4 * s, (split ? side : wide) / max(1, row.length) / 2.7);
   const hx = split ? px - 4 * s - side / 2 : px / 2, hy = split ? (sky + low) / 2 : (f - 41) * s;
@@ -465,6 +446,7 @@ export function tally($, { r, row, first, step, landing, good, turn, asked, who,
   else if (shown.length) {
     const rang = first + row.findLastIndex((game, i) => game.won && i < shown.length) * step; // The beat of the last heart won.
     caption(st, `${wins} won`, {
+      most: 11,
       color: !landed ? MILK : good ? GOLD : SKY,
       hop: (n) => (landed ? (good ? 0.12 * (1 + sin((b - landing) * 2 * PI - n * 0.9)) : 0) : wins && b - rang < 0.25 ? 0.25 : 0),
     });
@@ -473,7 +455,7 @@ export function tally($, { r, row, first, step, landing, good, turn, asked, who,
   close(st);
 }
 // 🏆 Who plays this set, and the way in for a friend: two cards, a column
-// each side of Dot or side by side over its head, whichever gives the QR
+// each side of Aesel or side by side over its head, whichever gives the QR
 // code the larger cells.
 function sides(st, { who, me, code }, top) {
   const { g, s, px, floor: f, line } = st, mid = px / 2, edge = 3 * s, cell = (w, h) => min(w - 4 * s, h - 10 * s) / (code.length + 2);
