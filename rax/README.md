@@ -154,8 +154,8 @@ and comes back at the bottom of its floor. Over the edge it is a fall to the
 ice, and an ordinary body there, the picture carried back down into its eye. In the tower a tap or a drag on the screen is
 the place to land. The arrows, WASD or the left stick steer by the screen. A
 typed number goes to the pad that holds it. Jeffrey sings each multiplication
-once in AesthetiVox. Choose a wrong pad and he gives the answer on the way to
-the Gib Shop. Press **K** to switch the trampoline voice off or on.
+in AesthetiVox and gives the answer on either pad. Get it right and he asks
+the next question on the way up. Press **K** to switch the voice off or on.
 `times.mjs` is the tower, its sums,
 the flight and the camera; the room and the page fly each run alike from its
 own seed. `times-view.mjs` draws it.

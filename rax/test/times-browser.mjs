@@ -105,14 +105,15 @@ try {
   for (const key of [...held]) await hold(key, false);
   assert.equal(run().said.kind, 'go');
   console.log('off the start at', body().x.toFixed(1), body().z.toFixed(1), 'asked', run().ask.line, run().ask.answers.join(' '));
-  await until(() => !run().press && body().vy > 0, 'thrown toward the first tramp');
-  await wait(700); await snap('asked');
-  assert.ok(await page.evaluate(() => raxDebug().ownHeadDrawn), 'the head stays on in flight');
   const factors = ['','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'];
   const question = () => run().ask.line.split('×').map(n => factors[n]).join(' times ');
-  assert.equal(await page.evaluate(() => raxDebug().towerCall), question(), 'the speaker asks the question shown');
+  const hear = words => page.waitForFunction(text => raxDebug().towerCall === text, { timeout: 1700 }, words);
+  await until(() => !run().press && body().vy > 0, 'thrown toward the first tramp');
+  await hear(question()); // a screenshot can take longer than the rest of the call
   await page.keyboard.press('KeyK');
   assert.ok(await page.evaluate(() => !raxDebug().announcer && !raxDebug().towerCall), 'K stops the voice');
+  await wait(700); await snap('asked');
+  assert.ok(await page.evaluate(() => raxDebug().ownHeadDrawn), 'the head stays on in flight');
 
   // 🔢 A typed number goes to the pad it is on.
   for (let k = 0; k < 4; k++) {
@@ -121,7 +122,7 @@ try {
     if (k === 1) {
       assert.equal(await page.evaluate(() => raxDebug().towerCall), null, 'next question stays muted');
       await page.keyboard.press('KeyK');
-      await page.waitForFunction(words => raxDebug().towerCall === words, { timeout: 1800 }, question());
+      await hear(question());
     }
     for (const digit of String(ask.n)) await page.keyboard.press('Digit' + digit, { delay: 40 });
     const typed = await page.evaluate(() => raxDebug().times);
@@ -133,6 +134,12 @@ try {
     await until(() => run().calls > calls, 'landed');
     assert.equal(run().said.kind, 'right', JSON.stringify(run().said));
     assert.equal(run().n, from + 1);
+    if (k === 1) {
+      // The room has dealt the next question by the time the voice
+      // confirms the one we just answered. Listen for both, in order.
+      await hear('the answer is ' + factors[ask.n]);
+      await hear(question());
+    }
   }
   await snap('landed');
   console.log('up to tramp', run().n, 'streak', run().streak, 'at height', body().y.toFixed(1));

@@ -26,7 +26,8 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlink
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveLine, sentText, seedOf, planBatch, norm, inKey } from './cache.mjs';
+import { hash, resolveLine, sentText, seedOf, planBatch, norm, inKey } from './cache.mjs';
+import { productClips } from '../times-voice.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = resolve(HERE, '../..');
 const VAULT = process.env.AC_VAULT || join(ROOT, 'aesthetic-computer-vault');
@@ -176,6 +177,25 @@ if (todo.length) {
 // —— the manifest: in the lines' own order, without what is no longer a line; clips nothing names are removed ——
 const ids = new Set(specs.map((s) => s.id));
 const clips = Object.fromEntries(specs.filter((s) => manifest.clips[s.id]).map((s) => [s.id, manifest.clips[s.id]]));
+// A right pad gets both the product and the next question in one flight.
+// Shorten the finished AesthetiVox clips locally, keeping the sung pitches.
+const quick = new Set(['the-answer-is', 'times']);
+for (let a = 1; a <= 12; a++) for (let b = 1; b <= 12; b++)
+  for (const id of productClips(a * b)) quick.add(id);
+for (const id of quick) {
+  const c = clips[id];
+  if (!c) continue;
+  const key = 'quick-' + id, tempo = c.dur > 1 ? 1.96 : c.dur > 0.7 ? 1.88 : 1.65;
+  const digest = hash({ source: c.hash, tempo }), file = 'clips/' + key + '-' + digest.slice(0, 8) + '.mp3';
+  const old = manifest.clips[key];
+  ids.add(key);
+  if (old?.hash === digest && existsSync(join(HERE, file))) { clips[key] = old; continue; }
+  execFileSync(FFMPEG, ['-nostdin', '-loglevel', 'error', '-y', '-i', join(HERE, c.file), '-map_metadata', '-1',
+    '-af', 'atempo=' + tempo, '-c:a', 'libmp3lame', '-b:a', '80k', join(HERE, file)]);
+  const pcm = execFileSync(FFMPEG, ['-nostdin', '-loglevel', 'error', '-i', join(HERE, file), '-ar', '44100', '-ac', '1', '-f', 's16le', '-']);
+  clips[key] = { file, text: c.text, dur: +(pcm.length / 88200).toFixed(4), head: +(c.head / tempo).toFixed(4),
+    stress: +(c.stress / tempo).toFixed(4), when: 'now', hash: digest, chars: 0 };
+}
 const next = { about: 'rax/voice/generate.mjs writes this from lines.json. voice.mjs reads it. Do not edit by hand.', bpm: source.defaults.bpm, key: source.defaults.key, clips };
 // (one clip a line: a new line of the game is one line of this file's diff)
 writeFileSync(MANIFEST, `{\n "about": ${JSON.stringify(next.about)},\n "bpm": ${next.bpm},\n "key": ${JSON.stringify(next.key)},\n "clips": {\n${Object.entries(clips).map(([id, c]) => `  ${JSON.stringify(id)}: ${JSON.stringify(c)}`).join(',\n')}\n }\n}\n`);

@@ -1,18 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { back, COURT, FLIGHT, flight, fresh, land } from '../times.mjs';
-import { towerAnnouncer, productClips } from '../times-voice.mjs';
+import { HZ } from '../world.mjs';
+import { towerAnnouncer, productClips, rightCalls, NEXT_LEAD } from '../times-voice.mjs';
 import { plan } from '../voice.mjs';
 
 const { clips } = JSON.parse(readFileSync(new URL('../voice/manifest.json', import.meta.url)));
-const duration = ids => plan(ids.map(id => ({ id, ...clips[id] })), { now: 0, when: 'now' }).at(-1).end / 1000;
-const rig = (load = async () => {}) => {
+const duration = (ids, lead) => plan(ids.map(id => ({ id, ...clips[id] })), { now: 0, when: 'now', lead }).at(-1).end / 1000;
+const words = ids => ids.map(id => clips[id].text).join(' ');
+const question = t => t.ask.line.split('×').map(id => clips[id].text).join(' times ');
+const product = n => 'the answer is ' + words(productClips(n));
+const rig = (load = async () => ({ clips })) => {
   const calls = [];
   let stops = 0;
   const tell = towerAnnouncer({
     load, drop() { stops++; }, warm() {},
-    say(ids) { calls.push(ids); },
+    say(ids, { said }) { calls.push(ids); said?.(); },
   });
   return { calls, tell, stops: () => stops };
 };
@@ -37,7 +41,23 @@ test('each question fits the shortest flight and each correction fits the trip t
   assert.deepEqual(productClips(144), ['100', '40', '4']);
 });
 
-test('one welcome, one call per sum, the missed product, then the returning question', async () => {
+test('every product and following question fit between landings, including a half-compressed start', () => {
+  const pairs = Array.from({ length: 144 }, (_, i) => [1 + Math.floor(i / 12), 1 + i % 12]);
+  const available = FLIGHT.press / (2 * HZ) + flight(FLIGHT.first, COURT.rise);
+  for (const [key, c] of Object.entries(clips)) if (key.startsWith('quick-')) {
+    assert.ok(existsSync(new URL('../voice/' + c.file, import.meta.url)), c.file);
+    assert.ok(c.dur > 0 && c.dur < clips[key.slice(6)].dur);
+  }
+  for (const [a, b] of pairs) for (const [x, y] of pairs) {
+    const ask = [String(x), 'times', String(y)];
+    const [result, next] = rightCalls(a * b, ask, clips);
+    assert.equal(words(result), product(a * b));
+    assert.equal(words(next), words(ask));
+    assert.ok(duration(result) + duration(next, NEXT_LEAD) + .005 < available);
+  }
+});
+
+test('one welcome, each product once, then the next or returning question', async () => {
   const { tell, calls, stops } = rig();
   const update = async t => { tell(t); await Promise.resolve(); return t; };
   let t = await update(fresh(8));
@@ -48,8 +68,11 @@ test('one welcome, one call per sum, the missed product, then the returning ques
   t = await update(land(t, 1, 0));
   await update({ ...t });
   assert.equal(calls.length, 2, 'the same sum stays up across bounces');
+  const solved = t.ask.n;
   t = await update(land(t, 1, t.ask.right));
-  assert.equal(calls.length, 3);
+  await update({ ...t });
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls.slice(-2).map(words), [product(solved), question(t)]);
   const missed = t.ask.n;
   t = await update(land(t, 2, t.ask.right === 1 ? 2 : 1));
   assert.deepEqual(calls.at(-1), ['the-answer-is', ...productClips(missed)]);
@@ -60,7 +83,7 @@ test('one welcome, one call per sum, the missed product, then the returning ques
   const [left, right] = t.ask.line.split('×');
   assert.deepEqual(calls.at(-1), [left, 'times', right]);
   await update(land(t, t.n, 0));
-  assert.equal(calls.length, 5, 'the free return bounce stays quiet');
+  assert.equal(calls.length, 6, 'the free return bounce stays quiet');
   await update({ ...t, fall: 0, said: { kind: 'fell' } });
   assert.equal(stops(), 5);
   await update({ ...t, turn: t.turn + 1, n: 0, said: { kind: 'finish' } });
@@ -76,8 +99,37 @@ test('leaving or changing the question while the manifest loads cancels the pend
   tell(t);
   const next = land(t, 1, t.ask.right);
   tell(next);
-  resolve();
+  resolve({ clips });
   await promise;
-  const [a, b] = next.ask.line.split('×');
-  assert.deepEqual(calls, [[a, 'times', b]]);
+  await Promise.resolve();
+  assert.deepEqual(calls.map(words), [product(t.ask.n), question(next)]);
+});
+
+test('the last pad gives the product before the celebration even though the turn stays the same', async () => {
+  const { tell, calls } = rig();
+  const top = { ...fresh(7), turn: 85, n: COURT.length, right: 71, ask: { line: '12×12', n: 144, right: 2 } };
+  tell(top);
+  await Promise.resolve();
+  const win = land(top, top.n, 2);
+  tell(win);
+  await Promise.resolve();
+  tell({ ...win, fall: 0 });
+  await Promise.resolve();
+  assert.deepEqual(calls.map(words), [question(top), product(144), 'You made it!']);
+});
+
+test('muting during the answer cancels the follow-up and unmuting cannot replay a success', async () => {
+  const { tell, calls } = rig();
+  const t = land(fresh(10), 0, 1);
+  tell(t);
+  await Promise.resolve();
+  const next = land(t, 1, t.ask.right);
+  tell(next);
+  await Promise.resolve();
+  tell(null);
+  await Promise.resolve();
+  assert.deepEqual(calls.map(words), [question(t), product(t.ask.n)]);
+  tell(next);
+  await Promise.resolve();
+  assert.deepEqual(calls.map(words), [question(t), product(t.ask.n), question(next)]);
 });

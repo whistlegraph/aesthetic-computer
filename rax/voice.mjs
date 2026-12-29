@@ -186,7 +186,7 @@ export function createVoice({ audio, clock, output = null, base = new URL('./voi
     const line = turns.next(now, (l) => l.ids.every(decoded));
     if (line) {
       const clips = line.ids.map((id) => ({ id, dur: decoded(id).duration, stress: Math.max(0, (manifest.clips[id].stress || 0) + decoded(id).shift) }));
-      const sched = plan(clips, { now, when: line.when, step: line.step || step, join: line.join ?? step / 2 });
+      const sched = plan(clips, { now, when: line.when, lead: line.lead, step: line.step || step, join: line.join ?? step / 2 });
       if (sched) {
         const gain = a.createGain(), sources = [];
         gain.gain.value = self.muted ? 0 : self.volume * (line.volume ?? 1);
@@ -209,6 +209,7 @@ export function createVoice({ audio, clock, output = null, base = new URL('./voi
 
   // 📣 Say a line. `what`: a clip's id, a list of ids, or the game's own text (phraseFor puts it together).
   //   when      'beat' (default: each clip's own `when` from the manifest) | 'now' | 'half' | 'second' | a clock time in ms
+  //   lead      ms to leave before the first clip once the voice is free (default 30)
   //   key       a name for it: a newer line of the same key replaces it while it waits, and drop(key) takes it back
   //   priority  higher cuts in on lower (default: the highest of its clips' own, from the manifest)
   //   ttl       ms it may wait for its turn before it is stale (default 4000)
@@ -223,7 +224,7 @@ export function createVoice({ audio, clock, output = null, base = new URL('./voi
     const ids = Array.isArray(what) ? (what.every((id) => manifest.clips[id]) ? what : null) : phrase(what);
     if (!ids?.length) return false;
     const own = ids.map((id) => manifest.clips[id]);
-    const line = { ids, when: opts.when ?? own[0].when ?? 'beat', priority: opts.priority ?? Math.max(...own.map((c) => c.priority || 0)), ttl: opts.ttl ?? 4000, key: opts.key ?? null, at: opts.at, volume: opts.volume, step: opts.step, join: opts.join, said: opts.said };
+    const line = { ids, when: opts.when ?? own[0].when ?? 'beat', priority: opts.priority ?? Math.max(...own.map((c) => c.priority || 0)), ttl: opts.ttl ?? 4000, key: opts.key ?? null, at: opts.at, volume: opts.volume, step: opts.step, join: opts.join, lead: opts.lead, said: opts.said };
     ids.forEach(clip);
     turns.add(line, clock());
     pump();
