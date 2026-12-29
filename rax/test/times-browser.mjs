@@ -33,6 +33,13 @@ try {
     args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-angle=metal', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
   const errors = [];
   const context = await browser.createBrowserContext(), page = await context.newPage();
+  const speech = [];
+  page.on('response', response => {
+    if (new URL(response.url()).pathname.includes('/voice/clips/')) {
+      if (!response.ok()) errors.push('voice clip HTTP ' + response.status());
+      speech.push(response.url());
+    }
+  });
   await page.setViewport({ width: 1120, height: 630 });
   page.on('pageerror', e => { errors.push(e.message); console.error(e.stack); });
   page.on('console', m => { if (/validation error|parsing WGSL|shader.*failed/i.test(m.text())) errors.push(m.text().slice(0, 400)); });
@@ -50,6 +57,7 @@ try {
   await until(() => body().alive && body().onGround && !body().skyEntry, 'standing on the ice');
   assert.ok(!run() && !(await page.evaluate(() => raxDebug().times)), 'nobody starts in the tower');
   await wait(800); await snap('ice-start');
+  assert.equal(speech.length, 0, 'the tower speaker stays idle on the ice');
 
   // 🚶 Walk on to the start tramp: in the tower from there, and the camera goes overhead.
   {
@@ -69,14 +77,22 @@ try {
     await until(() => run(), 'walked on to the start', 8000);
     await page.keyboard.up('KeyW');
     await page.waitForFunction(() => raxDebug().times, { timeout: 5000 });
+    // The first bounce starts at the rim. Keep moving inwards now that
+    // the keys follow the overhead camera instead of the player's yaw.
+    const inward = Math.abs(d.z) >= Math.abs(d.x) ? d.z > 0 ? 'ArrowDown' : 'ArrowUp' : d.x > 0 ? 'ArrowRight' : 'ArrowLeft';
+    await page.keyboard.down(inward);
+    await wait(250);
+    await page.keyboard.up(inward);
+    await page.waitForFunction(() => raxDebug().towerCall === 'Times Tower! Land on X!', { timeout: 3500 });
     for (const [name, ms] of [['rising-1', 120], ['rising-2', 300], ['rising-3', 350]]) { await wait(ms); await snap(name); }
     await wait(300);
     assert.ok(!(await escaped()), 'in the tower it is not: nobody is sent to the prompt');
   }
   assert.equal(await page.evaluate(() => raxDebug().third), false, 'no drone was chosen: the overhead camera is the tower\'s own');
   await wait(1500); await snap('start');
-  await until(() => run().said?.kind === 'count', 'a bounce is counted on the start');
-  await until(() => run().said?.kind === 'count', 'a bounce is counted on the start');
+  await until(() => run()?.said?.kind === 'count', 'a bounce is counted on the start');
+  assert.ok(await page.evaluate(() => !raxDebug().wristEquipped && raxDebug().ownHeadDrawn), 'the tower shows the head without a wrist camera');
+  assert.ok(speech.some(url => url.includes('times-tower-')), 'the recorded welcome loaded');
 
   // ⌨️ The keys steer by the screen: to the pad that sets off.
   const go = padAt(0, 1), held = new Set();
@@ -91,11 +107,22 @@ try {
   console.log('off the start at', body().x.toFixed(1), body().z.toFixed(1), 'asked', run().ask.line, run().ask.answers.join(' '));
   await until(() => !run().press && body().vy > 0, 'thrown toward the first tramp');
   await wait(700); await snap('asked');
+  assert.ok(await page.evaluate(() => raxDebug().ownHeadDrawn), 'the head stays on in flight');
+  const factors = ['','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'];
+  const question = () => run().ask.line.split('×').map(n => factors[n]).join(' times ');
+  assert.equal(await page.evaluate(() => raxDebug().towerCall), question(), 'the speaker asks the question shown');
+  await page.keyboard.press('KeyK');
+  assert.ok(await page.evaluate(() => !raxDebug().announcer && !raxDebug().towerCall), 'K stops the voice');
 
   // 🔢 A typed number goes to the pad it is on.
   for (let k = 0; k < 4; k++) {
     const from = run().n, ask = run().ask, calls = run().calls;
     await until(() => !run().press && run().fall == null, 'in the air');
+    if (k === 1) {
+      assert.equal(await page.evaluate(() => raxDebug().towerCall), null, 'next question stays muted');
+      await page.keyboard.press('KeyK');
+      await page.waitForFunction(words => raxDebug().towerCall === words, { timeout: 1800 }, question());
+    }
     for (const digit of String(ask.n)) await page.keyboard.press('Digit' + digit, { delay: 40 });
     const typed = await page.evaluate(() => raxDebug().times);
     assert.equal(typed.typed, String(ask.n));
@@ -152,12 +179,14 @@ try {
     assert.equal(run().said.kind, 'miss'); assert.equal(run().n, 1); assert.equal(run().streak, 0);
     assert.ok(!body().alive && body().gibbed, 'out on the pad');
     await wait(350); await snap('wrong');
+    assert.equal(await page.evaluate(() => raxDebug().towerCall), 'the answer is ' + factors[ask.n], 'a miss names the answer');
     await wait(1300); await snap('gibbed');
     await wait(1500); await snap('closed');
     const shopper = () => app.rooms.get(GIB_ROOM)?.match.seats.find(s => s?.player?.alive)?.player;
     await until(() => shopper(), 'taken to the Gib Shop', 8000);
     await page.waitForFunction(() => !raxDebug().times, { timeout: 8000 });
     await wait(2500); await snap('shop');
+    assert.equal(await page.evaluate(() => raxDebug().towerCall), null, 'no stale speech in the shop');
     let z = null;
     for (let k = -40; k <= 40 && z === null; k += 0.25) if (throughShopExit({ alive: true, onGround: true, x: 0, z: k })) z = k + 0.5;
     assert.ok(z !== null, 'the shop has a way out');
@@ -167,6 +196,7 @@ try {
     seat = await page.evaluate(() => raxDebug().seat);
     assert.ok(body().alive && Math.hypot(body().x - centre(1).x, body().z - centre(1).z) < 3 && body().health === 100 && run().n === 1, 'back over the bottom of its floor: ' + JSON.stringify(run()));
     await wait(500); await snap('back');
+    assert.ok(await page.evaluate(() => raxDebug().ownHeadDrawn), 'head returns with the player');
     await until(() => run().said?.kind === 'again', 'the first landing back is free');
   }
 
@@ -182,6 +212,7 @@ try {
     await page.waitForFunction(() => !raxDebug().times, { timeout: 5000 });
     assert.ok(body().alive && body().onGround && Math.abs(body().y - CFG.eyeHeight) < 0.2 && body().health === 100);
     await wait(1200); await snap('fell');
+    assert.ok(await page.evaluate(() => !raxDebug().ownHeadDrawn && !raxDebug().towerCall), 'back in first person on the ice');
     const before = { x: body().x, z: body().z };
     await page.keyboard.down('KeyW'); await wait(1000); await page.keyboard.up('KeyW');
     assert.ok(!run() && Math.hypot(body().x - before.x, body().z - before.z) > 1, 'walking as anywhere');

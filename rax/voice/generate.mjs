@@ -32,7 +32,7 @@ const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = resolve(HERE, '../.
 const VAULT = process.env.AC_VAULT || join(ROOT, 'aesthetic-computer-vault');
 const OUT = join(HERE, 'out'), RAW = join(OUT, 'raw'), CLIPS = join(HERE, 'clips'), MANIFEST = join(HERE, 'manifest.json');
 const PY = join(ROOT, 'pop/.venv/bin/python');
-const FFMPEG = existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg';
+const FFMPEG = 'ffmpeg';
 const args = process.argv.slice(2), flag = (n) => args.includes(`--${n}`);
 const value = (n, d) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1] : d);
 const only = value('only', null)?.split(',');
@@ -87,8 +87,8 @@ if (flag('check')) {
     execFileSync(FFMPEG, ['-loglevel', 'error', '-y', '-i', join(HERE, c.file), '-af', 'adelay=600,apad=pad_dur=0.8', '-ar', '16000', '-ac', '1', wav]);
     const heard = spawnSync('whisper-cli', ['-m', model, '-l', 'en', '-np', '-nt', '--prompt', 'rax, a game: grab, blast, pat, wave, kill.', '-f', wav], { encoding: 'utf8' }).stdout.trim().replace(/\s+/g, ' ');
     // (whisper writes digits for numbers and "rax" for "racks": either spelling of a word counts, and so do words it ran together)
-    const DIGITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-    const spell = (s) => norm(s).split(' ').map((w) => DIGITS[Number(w)] && /^\d+$/.test(w) ? DIGITS[Number(w)] : w);
+    const spell = (s) => norm(s).split(' ').flatMap((w) =>
+      /^\d+$/.test(w) && manifest.clips[w] ? norm(manifest.clips[w].text).split(' ') : w === '0' ? 'zero' : w);
     const want = spell(c.say || c.text), shown = spell(c.text), got = spell(heard), run = got.join('');
     const hit = want.filter((w, i) => got.includes(w) || got.includes(shown[i]) || run.includes(w)).length;
     rows.push({ id, want: want.join(' '), heard, recall: +(hit / want.length).toFixed(2) });

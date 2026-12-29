@@ -506,6 +506,256 @@
       "priority": 1
     },
     {
+      "id": "11",
+      "text": "eleven",
+      "match": [
+        "11"
+      ],
+      "mood": "plain",
+      "register": "written",
+      "notes": [
+        "E3"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "12",
+      "text": "twelve",
+      "match": [
+        "12"
+      ],
+      "mood": "plain",
+      "register": "written",
+      "notes": [
+        "A3"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "14",
+      "text": "fourteen",
+      "match": [
+        "14"
+      ],
+      "mood": "plain",
+      "register": "written",
+      "notes": [
+        "D3"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "15",
+      "text": "fifteen",
+      "match": [
+        "15"
+      ],
+      "mood": "plain",
+      "register": "written",
+      "notes": [
+        "E3"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "16",
+      "text": "sixteen",
+      "match": [
+        "16"
+      ],
+      "mood": "plain",
+      "register": "written",
+      "notes": [
+        "G3"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "18",
+      "text": "eighteen",
+      "match": [
+        "18"
+      ],
+      "mood": "plain",
+      "register": "written",
+      "notes": [
+        "D3"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "20",
+      "text": "twenty",
+      "match": [
+        "20"
+      ],
+      "mood": "plain",
+      "register": "written",
+      "notes": [
+        "E3"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "30",
+      "text": "thirty",
+      "match": [
+        "30"
+      ],
+      "mood": "plain",
+      "register": "written",
+      "notes": [
+        "A3"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "40",
+      "text": "forty",
+      "match": [
+        "40"
+      ],
+      "mood": "plain",
+      "register": "written",
+      "notes": [
+        "G3"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "50",
+      "text": "fifty",
+      "match": [
+        "50"
+      ],
+      "mood": "plain",
+      "register": "written",
+      "notes": [
+        "E3"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "60",
+      "text": "sixty",
+      "match": [
+        "60"
+      ],
+      "mood": "plain",
+      "register": "written",
+      "notes": [
+        "G3"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "70",
+      "text": "seventy",
+      "match": [
+        "70"
+      ],
+      "mood": "plain",
+      "register": "written",
+      "notes": [
+        "A3"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "80",
+      "text": "eighty",
+      "match": [
+        "80"
+      ],
+      "mood": "plain",
+      "register": "written",
+      "notes": [
+        "E3"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "90",
+      "text": "ninety",
+      "match": [
+        "90"
+      ],
+      "mood": "plain",
+      "register": "written",
+      "notes": [
+        "G3"
+      ],
+      "priority": 1
+    },
+    {
+      "id": "100",
+      "text": "one hundred",
+      "match": [
+        "100"
+      ],
+      "mood": "plain",
+      "notes": [
+        "G3",
+        "E3"
+      ],
+      "beats": 1.5,
+      "register": "written",
+      "priority": 1
+    },
+    {
+      "id": "times",
+      "text": "times",
+      "mood": "plain",
+      "register": "written",
+      "notes": [
+        "D3"
+      ],
+      "beats": 1,
+      "priority": 1
+    },
+    {
+      "id": "times-tower",
+      "text": "Times Tower! Land on X!",
+      "mood": "excited",
+      "notes": [
+        "D3",
+        "G3",
+        "E3",
+        "D3",
+        "A3"
+      ],
+      "register": "written",
+      "beats": 4.5,
+      "inflect": 0.55,
+      "priority": 1
+    },
+    {
+      "id": "the-answer-is",
+      "text": "the answer is",
+      "mood": "plain",
+      "notes": [
+        "D3",
+        "G3",
+        "E3"
+      ],
+      "register": "written",
+      "beats": 2,
+      "priority": 1
+    },
+    {
+      "id": "tower-top",
+      "text": "You made it!",
+      "mood": "excited",
+      "notes": [
+        "E3",
+        "G3",
+        "A3"
+      ],
+      "register": "written",
+      "inflect": 0.6,
+      "priority": 1
+    },
+    {
       "id": "backflip",
       "text": "backflip!",
       "mood": "excited",

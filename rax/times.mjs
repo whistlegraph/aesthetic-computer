@@ -316,7 +316,7 @@ export function operator(calm = false) {
       const lean = calm ? 0 : Math.max(-1, Math.min(1, -(t.steer[0] + (to ? (to[0] - spot.x) * 3 : 0)) / 12)) * 4;
       roll += (lean - roll) * (1 - Math.exp(-6 * dt));
       const close = Math.min(1, gone / 2.6), fov = Math.max(26, Math.min(100, 70 + wide - (calm || out ? 0 : 7 * hang(vy)) - 26 * close * close * (3 - 2 * close)));
-      const over = { ...watching, yaw: 180, pitch: -82, roll: roll * Math.PI / 180, focalLength: 12 / Math.tan(fov * Math.PI / 360),
+      const over = { ...watching, times: true, yaw: 180, pitch: -82, roll: roll * Math.PI / 180, focalLength: 12 / Math.tan(fov * Math.PI / 360),
         focusDistance: 3 / Math.max(ring, 0.02), aperture: 9, spot }; // (9: the ice far below is still the ice; at 2 it was a white blur. 2026-12-28, @jeffrey: "keep ice as the floor")
       come += dt; went = 0;
       // (The first of it is from the body's own eye: the picture goes up out of the head it was in.)

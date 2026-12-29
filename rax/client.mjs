@@ -93,6 +93,8 @@ import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
 import { SCHEME as TIMES_SCHEME, fly, level, centre, settle, padAt, operator, joined } from './times.mjs';
+import { towerAnnouncer } from './times-voice.mjs';
+import { createVoice } from './voice.mjs';
 import { BARE_STAGE, COMPETITIVE, ICE_BOWL, TIMES_BOWL, iceSlab, bowlFocused, isBowl, HZ, DT, SWIM_TICKS, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, bowlMovement, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, sampleWaveItems, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
 import { WireWatch, browserFamily, engineNames } from './wire.mjs';
@@ -821,6 +823,7 @@ let matSpeaker = null, matSpeakerEnabled = radioVolume('tramp-voice') > 0;
 function toggleMatSpeaker() {
   matSpeaker?.toggle();
   matSpeakerEnabled = matSpeaker?.enabled ?? !matSpeakerEnabled;
+  if (!matSpeakerEnabled) announceTower(null);
   saveRadioVolume('tramp-voice', matSpeakerEnabled ? 100 : 0);
 }
 const pool = poolPiece({
@@ -1505,6 +1508,8 @@ function towerOut(me, elapsed) {
 // Once a frame: a landing spends the touch that chose it, and a launch sends a typed number on to its pad.
 function towerStep() {
   const t = player?.times;
+  announceTower(t && seat >= 0 && matSpeakerEnabled && sfx.ready && sheetOpen && !replay && !secondPlayer
+    ? snapshot?.players?.[seat]?.times : null);
   if (!t || seat < 0) {
     if (climb.calls < 0) return;
     // Out of the tower (down on the ice, or gone to the shop): the body's own eye again, and the pointer it had.
@@ -2512,6 +2517,7 @@ const playVitals = (beat, inhale, bpm, innerPulse, monitor, panic) => sfx.vitals
 let soundsHere = true, soundTurn = 0, soundQueued = null;
 function soundLost() {
   voxLeave();
+  announceTower(null);
   soundsHere = false;
   sfx.quiet();
   sfx.audio?.suspend?.().catch(() => {});
@@ -2536,6 +2542,8 @@ function holdSound(take) {
 }
 const sfx = new Sfx({ audible: () => listeningToWorld() && !document.hidden && soundsHere, clock: () => roomUTC(),
   musicClock: () => netClock ? Date.now()+clockOffset : roomUTC() });
+const towerVoice = createVoice({ audio: () => sfx.audio, output: () => sfx.output, clock: roomUTC });
+const announceTower = towerAnnouncer(towerVoice);
 const padPlayback = new PadPlayback(sfx,kick.pad);
 const duelPlayback = new DuelPlayback();
 let saberPreview = null, readyMove = null;
@@ -4176,6 +4184,7 @@ if (query.has('debug'))
     room, park, home, tower, ride, bowlMode: liveBowl()?.bowlMode, bowlScheme: liveBowl()?.bowlScheme, bowlTurn: liveBowl()?.bowlTurn || 0, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower, duel: snapshot?.duel,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
+    ownHeadDrawn: view.ownHeadDrawn(), towerCall: towerVoice.saying(), announcer: matSpeakerEnabled,
     times: player?.times ? { ...player.times, to: climb.to, typed: climb.typed, y: player.y, vy: player.vy } : null, // ✖️ the run in the tower, and the touch (times.mjs)
     third, droneView, boomLength, tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, wristEquipped:hasWrist(), povkite:hasPovkite(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
     yaw,
@@ -7710,7 +7719,7 @@ document.addEventListener('keydown', (e) => {
   const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
   // ❓ ? is the crib sheet (2026-12-06, @jeffrey: "entering '?' … could bring up a responsive cribsheet"): every key, as the wrist lists them, without going in to the wrist. Escape, spent on it, puts it away.
   if (e.key === '?' && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); if (!e.repeat) cribOpen = !cribOpen; return; }
-  if (e.code === 'KeyK' && !puppetKey() && matSpeaker?.near(player) && bodyCameraControls() && !cribOpen &&
+  if (e.code === 'KeyK' && !puppetKey() && (towerHands() || (matSpeaker?.near(player) && bodyCameraControls())) && !cribOpen &&
       !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.defaultPrevented && !e.isComposing &&
       !e.target?.isContentEditable && !e.target?.matches?.('input, textarea, select')) {
     e.preventDefault();
@@ -12293,7 +12302,6 @@ function step(now, xr) {
     third: outside,
     scheme: player?.times && seat >= 0 ? TIMES_SCHEME : scheme(),
     times: isBowl(room) && liveBowl()?.bowlMode === TIMES_BOWL ? { to: climb.to, typed: climb.typed } : null, // ✖️ the tower stands here; the touch and the typed number of whoever is in it (times.mjs)
-    ...((player?.times || climb.out && climb.lens.leaving() < 0.86) && seat >= 0 && { third: true }), // (the camera is overhead there: the body is the thing to watch, until the picture is back in its head)
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],
     trickEnd: trickEnd && performance.now() - trickEnd.at < TRICK_END_MS && !plan.replaying ? trickEnd : null,

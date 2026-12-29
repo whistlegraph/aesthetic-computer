@@ -153,11 +153,14 @@ apart on it, the lens closes on what is left, and it goes through the Gib Shop
 and comes back at the bottom of its floor. Over the edge it is a fall to the
 ice, and an ordinary body there, the picture carried back down into its eye. In the tower a tap or a drag on the screen is
 the place to land. The arrows, WASD or the left stick steer by the screen. A
-typed number goes to the pad that holds it. `times.mjs` is the tower, its sums,
+typed number goes to the pad that holds it. Jeffrey sings each multiplication
+once in AesthetiVox. Choose a wrong pad and he gives the answer on the way to
+the Gib Shop. Press **K** to switch the trampoline voice off or on.
+`times.mjs` is the tower, its sums,
 the flight and the camera; the room and the page fly each run alike from its
 own seed. `times-view.mjs` draws it.
 [rax times](https://aesthetic.computer/rax~times) enters the same room.
-Check it with `node --test rax/test/times.test.mjs` and
+Check it with `node --test rax/test/times*.test.mjs` and
 `node rax/test/times-browser.mjs` (`RAX_CAPTURE=dir` keeps pictures).
 
 ```sh

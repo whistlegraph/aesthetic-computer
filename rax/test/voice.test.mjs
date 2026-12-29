@@ -245,5 +245,6 @@ test('the batch on disk: every line of lines.json has its clip, and the game\'s 
     'still signing in: rax just restarted', 'signing in', 'hold home to play', 'click to play', 'new rax shipping', 'rax is coming back', 'grab', 'break Brass Molar', 'break the boss', 'blast!',
     ...Array.from({ length: 10 }, (_, i) => `wait for wave ${i + 1} on the bell`), ...Array.from({ length: 10 }, (_, i) => `${i + 1}`)];
   for (const g of goals) assert.ok(phraseFor(g, manifest), `"${g}" can be said`);
-  assert.equal(phraseFor('wait for wave 11 on the bell', manifest), null); // (past ten: silent until "eleven" is a line)
+  assert.deepEqual(phraseFor('11 times 12', manifest), ['11', 'times', '12']);
+  assert.equal(phraseFor('wait for wave 13 on the bell', manifest), null);
 });

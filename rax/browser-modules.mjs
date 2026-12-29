@@ -69,7 +69,7 @@ export const browserModules = [
   'bang-nade',
   'balloons', 'balloon-props', 'stage-flag',
   'weather', 'holiday', 'snowball', 'pitch', 'snow-sim','snowbed', 'geyser', 'maypole', 'ribbons', 'brisk', // 🎄
-  'times', 'times-view', // ✖️ the origin's tower of trampolines
+  'times', 'times-view', 'times-voice', // ✖️ the origin's tower of trampolines
   'air',
   'planet',
   'lens-host', 'lens-host-gl', 'lens-grade', 'binocular', 'eye-fusion', 'sunglass-lens', 'scene-canvas', // 🔭 the lens on the card: WebGPU, and WebGL 2 where there is none

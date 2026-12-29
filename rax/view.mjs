@@ -2059,6 +2059,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let deathWristRise = 0, wristAlerts = null, wearerFaceVisible = false;
   // 🛸 The same screen off the arm (device.mjs; 2026-12-06, @jeffrey: "what if the drone and the wrist watch are THE SAME OBJECT"): `deviceOut` is how far it is out to the third-person camera, 0 docked to 1; `deviceAsked` where it was last sent; its rotors by how far open and which of two frames.
   let deviceOut = 0, deviceAsked = false, ventAt = -Infinity, ventPuffAt = -Infinity, returningToWrist = false;
+  let ownHeadDrawn = false;
   let kiteWasAvailable = false;
   // 🛸 The others' devices as they are drawn here, by seat: { out, at, f } (how far out, where, and the way its camera looks), each flown off its body's forearm and back by this page's own clock from the place the room last told (client.mjs `devices`); and a plate under each in its body's colour.
   const devicesSeen = new Map(), deviceBellies = new Map(), kiteModels = new Map();
@@ -5443,6 +5444,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ? onRim(me.obbyGrip) : null;
     const poleShot = me?.alive && me.pole && !xr && !camera && !orbit && !docked && !deckIn && !wristIn;
     if (gripShot || poleShot) third=true;
+    // The tower carries its own camera, even without a wrist drone. Keep
+    // the face clear of the lens at both ends of the trip to the ice.
+    if (camera?.times && me) third = Math.hypot(camera.x - me.x, camera.y - me.y, camera.z - me.z) > 0.42;
     barShot = me?.alive && !third && !xr && !camera && !orbit && !docked && !deckIn && !wristIn
       ? highBarCamera(me,CFG.eyeHeight,aspect,lastBarGrip) : null;
     lastBarGrip=barShot?.hold;
@@ -8539,6 +8543,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!showDrops || !p?.alive || p.life !== drop.life || worldTime < drop.start) drops.delete(i);
     }
     glassSelf = false; // 🪞 (this body is drawn through its own eye: the glass has it whole, after)
+    ownHeadDrawn = false;
     for (let n = 0; n < inRoom + beyond.length; n++) {
       gibLayer=null;
       projector.ringed = false;
@@ -8844,6 +8849,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         if (headed) {
           draw(f.head, hx, hb, hz, headYaw, headLean, headSize, headTilt, false);
+          if (i === seat && !far) ownHeadDrawn = true;
           if (hair) draw(hair, hx, hb, hz, headYaw, headLean, headSize, headTilt, false);
         }
         else if ((loose || bodyFlip) && (mirrorDrawing || bankDrawing || deckReceiver || (glassDrawing && !glassHold))) {
@@ -15529,6 +15535,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🛸 Where this page's device is while it is out: the camera's own place and the way it looks, for the room to be told (client.mjs). Nothing while it is docked, coming in, or shot down.
     returnToWrist(on) { returningToWrist = on; },
     deviceProgress() { return deviceOut; },
+    ownHeadDrawn() { return ownHeadDrawn; },
     device() {
       const f = projector.forward;
       return deviceAsked && lastEye && f ? { x: lastEye.x, y: lastEye.y, z: lastEye.z, yaw: Math.atan2(f[0], f[2]) * 180 / Math.PI, pitch: Math.asin(Math.max(-1, Math.min(1, f[1]))) * 180 / Math.PI } : null;

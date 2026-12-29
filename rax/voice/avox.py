@@ -7,7 +7,7 @@ consonants are never stretched, the note lives on the vowel, WORLD REPLACES f0
 with the absolute note, the take's own consonants are laid back over the
 resynthesis, and a dark octave-up halo sits on the vowels.
 
-  1 decode    the take, mono 44.1 k (the real ffmpeg, not the QoS shim)
+  1 decode    the take, mono 44.1 k
   2 words     found in ElevenLabs' character timings; the clip is cut to them,
               its ends found by level
   3 analyse   WORLD: harvest + stonemask f0, cheaptrick envelope, d4c aperiodicity
@@ -33,7 +33,7 @@ warnings.filterwarnings("ignore")
 import numpy as np, soundfile as sf, pyworld as pw
 from scipy.signal import butter, sosfiltfilt
 
-FFMPEG = "/opt/homebrew/bin/ffmpeg" if os.path.exists("/opt/homebrew/bin/ffmpeg") else "ffmpeg"
+FFMPEG = "ffmpeg"
 FS, FP = 44100, 5.0
 HOP = int(FS * FP / 1000)  # samples a frame (220.5 → WORLD rounds; we keep time in seconds)
 SIL_CAP = 0.14   # s: a silence inside a line is cut to this
