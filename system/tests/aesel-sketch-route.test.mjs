@@ -9,7 +9,8 @@ const sketches = {
   updateOne: async ({ word }, { $set }) => cache.set(word, $set),
 };
 mock.module("../backend/database.mjs", { exports: { connect: async () => ({
-  db: { collection: name => name === "sketches" ? sketches : { updateOne: async () => {} } }, disconnect: async () => {},
+  db: { collection: name => name === "sketches" ? sketches : { updateOne: async () => {},
+    findOne: async ({ code }) => code === "6q8" ? { source: "; dot\n(wipe red)" } : null } }, disconnect: async () => {},
 }) } });
 mock.module("../netlify/functions/store-kidlisp.mjs", { exports: { handler: async event => {
   const { source, handled } = JSON.parse(event.body);
@@ -26,13 +27,24 @@ mock.module("../backend/aesel-sketch.mjs", { exports: { drawSketch: async (word,
   onText("(wipe blue)");
   if (word === "otter cloud") await new Promise(resolve => { finish = resolve; });
   return { program: "(wipe blue)" };
+}, remixSketch: async (source, request, onText) => {
+  remixes.push({ source, request });
+  onText("(wipe pink)");
+  return { program: "(wipe pink)" };
 } } });
+const remixes = [];
 const real = await import("../backend/aesel-prompt-agent.mjs");
 const asked = [];
 mock.module("../backend/aesel-prompt-agent.mjs", { exports: { ...real, decide: async (entry, pieces, { draw = true } = {}) => {
   asked.push({ entry, draw });
+  if (entry === "make $6q8 brighter" || entry === "make $zzz brighter") return { remix: "brighter", model: "m", usage: {} };
+  if (entry === "log me out") return { offer: "logout", model: "m", usage: {} };
   if (entry === "go to laklok") return { go: "laklok", model: "m", usage: {} };
   if (entry === "draw me an otter moon") return { draw: "otter moon", model: "m", usage: {} };
+  if (entry === "robot") return { draw: "robot", model: "m", usage: {} };
+  if (entry === "nopan") return { go: "nopaint", model: "m", usage: {} };
+  if (entry === "shark") return { skip: true, model: "m", usage: {} };
+  if (entry === "world") throw new Error("no inference key");
   return { say: "Try 'list'.", model: "m", usage: {} };
 } } });
 const { handler } = await import("../netlify/functions/aesel-sketch.mjs");
@@ -176,4 +188,81 @@ test("a line the agent calls is checked before the prompt may run it", () => {
   assert.equal(real.checked("draw", { word: "a very long list of words" }, pieces), null);
   assert.equal(real.checked("draw", { word: "snake" }, pieces, { draw: false }), null);
   assert.equal(real.checked("say", { text: "x".repeat(400) }, pieces).say.length, 280);
+});
+
+test("a sure slip of a name goes there, and an older prompt is still asked", async () => {
+  const agent = (word, source = "n1") => handler({ httpMethod: "GET", headers: { "client-ip": source },
+    queryStringParameters: { word, stream: "1", agent: "1" } });
+  const before = generations, calls = asked.length;
+  logged.length = 0;
+  for (const [word, go] of [["notepad", "notepat"], ["otepat", "notepat"], ["laer klokken", "laer-klokken"],
+    ["L\u00e6r Klokken", "laer-klokken"], ["laklok.com", "laklok"], ["laer", "laer-klokken"]])
+    assert.deepEqual(JSON.parse((await agent(word)).body), { go }, word);
+  assert.ok(logged.every(row => row.kind === "go" && row.resolved));
+  // Without ?agent=1 the answer is "did you mean", and several words are not looked at.
+  assert.deepEqual(JSON.parse((await handler(event("notepad", "n2"))).body), { near: "notepat" });
+  assert.deepEqual(JSON.parse((await handler(event("shark", "n2"))).body), { near: "share" });
+  assert.equal(asked.length, calls); // none of it reached the agent
+  assert.equal(generations, before);
+});
+
+test("a word close to a name is the agent's before it is drawn; a word close to nothing is drawn at once", async () => {
+  const agent = (word, source = "c1") => handler({ httpMethod: "GET", headers: { "client-ip": source },
+    queryStringParameters: { word, stream: "", agent: "1" } });
+  let before = generations, calls = asked.length;
+  // robot is one letter from robo: the agent says draw it, and it is drawn under its own word.
+  const robot = JSON.parse((await agent("robot")).body);
+  assert.ok(robot.code);
+  assert.deepEqual(asked.at(-1), { entry: "robot", draw: true });
+  assert.deepEqual(JSON.parse((await agent("robot")).body), robot);
+  assert.deepEqual([generations - before, asked.length - calls], [1, 1]);
+  // nopan is no word: the agent runs nopaint, and is asked once.
+  assert.deepEqual(JSON.parse((await agent("nopan")).body), { go: "nopaint" });
+  assert.deepEqual(JSON.parse((await agent("nopan")).body), { go: "nopaint" });
+  assert.equal(asked.length, calls + 2);
+  // The agent has nothing: "did you mean" is what is left.
+  assert.deepEqual(JSON.parse((await agent("shark")).body), { near: "share" });
+  // The agent cannot be reached: the word is still drawn.
+  assert.ok(JSON.parse((await agent("world", "c2")).body).code);
+  // dragon is close to nothing, so nobody is asked.
+  calls = asked.length;
+  assert.ok(JSON.parse((await agent("dragon", "c2")).body).code);
+  assert.equal(asked.length, calls);
+});
+
+test("go mends a broken name and keeps the rest of the line", () => {
+  const pieces = ["laklok", "notepat", "pruttivox", "laer-klokken", "robo", "handle"];
+  assert.deepEqual(real.checked("go", { line: "pryttivox hej Rasmus" }, pieces), { go: "pruttivox hej Rasmus" });
+  assert.deepEqual(real.checked("go", { line: "Ruttivox sjov sjov" }, pieces), { go: "pruttivox sjov sjov" });
+  assert.deepEqual(real.checked("go", { line: "notepad:wide" }, pieces), { go: "notepat:wide" });
+  assert.deepEqual(real.checked("go", { line: "laerklokken" }, pieces), { go: "laer-klokken" });
+  for (const line of ["robot dance", "handl", "handles", "logou", "wipes", "ect red"])
+    assert.equal(real.checked("go", { line }, pieces), null, line);
+});
+
+test("a held line is offered, never run, and an account's end is not offered", () => {
+  const pieces = ["laklok"];
+  assert.deepEqual(real.checked("offer", { line: "Logout" }, pieces), { offer: "logout" });
+  assert.deepEqual(real.checked("offer", { line: "aesel rax a lighthouse on the ice" }, pieces), { offer: "aesel rax a lighthouse on the ice" });
+  for (const line of ["aesel", "delete-erase-and-forget-me", "patch it", "made-up"])
+    assert.equal(real.checked("offer", { line }, pieces), null, line);
+  assert.equal(real.checked("go", { line: "logout" }, pieces), null);
+  assert.equal(real.checked("remix", { request: "brighter" }, pieces), null); // no $code in the entry
+  assert.deepEqual(real.checked("remix", { request: "brighter" }, pieces, { code: true }), { remix: "brighter" });
+  assert.equal(real.CODE.exec("make $6Q8 more detailed")[1], "6Q8");
+  assert.equal(real.CODE.exec("costs $5"), null);
+});
+
+test("a stored drawing is drawn again to a request, once, and a held line is offered", async () => {
+  const agent = (word) => handler({ httpMethod: "GET", headers: { "client-ip": "remix" },
+    queryStringParameters: { word, stream: "1", agent: "1" } });
+  const first = await agent("make $6q8 brighter");
+  const result = JSON.parse((await new Response(first.body).text()).split("\u0000")[1]);
+  assert.ok(result.code);
+  assert.match(result.source, /^; make 6q8 brighter\n\(wipe pink\)/);
+  assert.deepEqual(remixes, [{ source: "; dot\n(wipe red)", request: "brighter" }]);
+  assert.deepEqual(JSON.parse((await agent("make $6q8 brighter")).body), result);
+  assert.equal(remixes.length, 1);
+  assert.deepEqual(JSON.parse((await agent("make $zzz brighter")).body), { say: "There is no $zzz to change." });
+  assert.deepEqual(JSON.parse((await agent("log me out")).body), { offer: "logout" });
 });

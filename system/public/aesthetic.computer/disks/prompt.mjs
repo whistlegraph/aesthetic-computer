@@ -1771,7 +1771,7 @@ async function halt($, text) {
   // is spent) does the entry fall to the help character.
   const sketched = !result && (await sketch($, text));
   if (sketched?.go) result = await route($, sketched.go);
-  else if (sketched?.left || sketched?.replied) result = sketched;
+  else if (sketched?.left || sketched?.replied || sketched?.offered) result = sketched;
 
   // 🛰️ Prompt corpus: record what was entered and whether anything answered
   // (anonymous, fire-and-forget). A word the server drew, or declined to,
@@ -1872,7 +1872,8 @@ function unfitMaking(input) {
 // sentence. Nothing is announced until it has chosen: the thinking character
 // waits, and only a drawing that has begun says so.
 // Returns `{ left: true }` once a drawing runs, `{ go: line }` for a line to
-// run, `{ replied: true }` when an answer is on the page, `{ logged: true }`
+// run, `{ replied: true }` when an answer is on the page, `{ offered: true }`
+// when a line was typed for the visitor to enter, `{ logged: true }`
 // when the server answered with none of those (it wrote the corpus row either
 // way), or false when it never reached the server.
 // `rejoin` picks up a drawing already begun, by its word, and asks no agent.
@@ -1967,6 +1968,24 @@ async function sketch($, text, { rejoin = false } = {}) {
   if (input) input.text = typed; // an answer is written under the entry
   if (rejoin) return answered ? { logged: true } : false;
   if (result?.go) return { go: result.go };
+  // A line the visitor must enter themselves (it changes or removes
+  // something, or asks Aesel for work) is typed for them, ready for Enter.
+  if (result?.offer && input) {
+    const line = result.offer;
+    input.text = line;
+    input.snap();
+    $.send({ type: "keyboard:text:replace", content: { text: line } });
+    $.notice("ENTER?", ["yellow", "blue"]);
+    // The prompt settles a handled entry as not runnable; this comes after.
+    setTimeout(() => {
+      if (!here() || input.text !== line) return;
+      input.addUserText?.(line);
+      input.runnable = input.canType = true;
+      $.send({ type: "keyboard:unlock" });
+      $.needsPaint();
+    }, 0);
+    return { offered: true };
+  }
   // A reply, or a typo of a real piece, is answered here and now.
   const say = result?.say || (result?.near && `Did you mean '${result.near}'?`);
   if (say && input) {

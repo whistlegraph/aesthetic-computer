@@ -5,7 +5,7 @@
 // tapped, not timed: a finger on the block, or the letter's key. They are
 // drawn by spell-ink.
 
-import { end, since, tick } from "./onebut.mjs?v=65bb9b086e09";
+import { end, since, tick } from "./onebut.mjs?v=091055598d0a";
 import { beatMs, hush } from "./merry-tune.mjs?v=bb119bcb7f27";
 import { said } from "./onebut-said.mjs?v=02f995533413";
 import { all, tricky, words } from "./spell-words.mjs?v=eb4d0a6d6b0d";

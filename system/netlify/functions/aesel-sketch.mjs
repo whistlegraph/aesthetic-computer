@@ -2,6 +2,8 @@
 // A word the prompt didn't know becomes a small KidLisp drawing of it, with a tune.
 // GET ?word=snake → { code, source } (a stored $code and its KidLisp), { near: "slug" } when the word
 // is a typo of a real piece (let the help character answer), or { skip: true }.
+// With ?agent=1 a sure typo (backend/piece-near.mjs) answers { go: "slug" }, and
+// a word that only may be one is the agent's to settle before anything is drawn.
 // One generation per word, ever: results (skips included) are cached in Mongo.
 // With ?agent=1 the entry may be any short line: one that is not a plain word
 // to draw goes to the prompt's agent (backend/aesel-prompt-agent.mjs), which
@@ -22,8 +24,9 @@ import { handler as storeKidlisp } from "./store-kidlisp.mjs";
 import { logPrompt } from "./prompt-log.mjs";
 import { freshenFeed } from "../../backend/mime-feed-engine.mjs";
 import { safe, musical, tuned, share, streamFrom, glyphAction } from "./sketch-lib.mjs";
-import { drawSketch } from "../../backend/aesel-sketch.mjs";
-import { decide, drawable } from "../../backend/aesel-prompt-agent.mjs";
+import { drawSketch, remixSketch } from "../../backend/aesel-sketch.mjs";
+import { CODE, decide, drawable, names } from "../../backend/aesel-prompt-agent.mjs";
+import { near } from "../../backend/piece-near.mjs";
 import { checkBudget, recordUsage } from "../../backend/ai-budget.mjs";
 import { usageBraincells } from "../../backend/aesel-paid-credits.mjs";
 import { recordSpend } from "../../backend/braincell-ledger.mjs";
@@ -40,7 +43,7 @@ const HOUSE = "house:prompt";
 // new one cannot be made. 2: thick strokes, ovals, polygons and brush marks.
 const DRAWN = 2;
 // Which agent decided a stored answer. An answer from an older one is asked again.
-const AGENT = 1;
+const AGENT = 2;
 const ENTRY_MAX = 200;
 
 // What a drawing cost, in braincells, off the house's day.
@@ -58,28 +61,6 @@ try {
   if (existsSync(disks))
     pieces = readdirSync(disks).filter((f) => /\.(mjs|lisp)$/.test(f)).map((f) => f.replace(/\.(mjs|lisp)$/, ""));
 } catch {}
-
-const lev = (a, b) => {
-  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
-  for (let j = 1; j <= b.length; j++) d[0][j] = j;
-  for (let i = 1; i <= a.length; i++)
-    for (let j = 1; j <= b.length; j++)
-      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-  return d[a.length][b.length];
-};
-
-// A typo of a real piece should get "did you mean", not a drawing.
-function nearPiece(word) {
-  if (word.includes(" ") || word.length < 5) return null;
-  const limit = word.length >= 8 ? 2 : 1; // dragon is two edits from crayon, not a typo
-  let best = null, dist = limit + 1;
-  for (const p of pieces) {
-    if (Math.abs(p.length - word.length) > limit) continue;
-    const d = lev(word, p);
-    if (d < dist) (dist = d), (best = p);
-  }
-  return best;
-}
 
 // In-memory throttles (lith is long-lived). Sources are never stored.
 const sourceBuckets = new Map();
@@ -117,7 +98,7 @@ async function settle(db, word, { program, skip }, authorization) {
     [r, g, b, a !== undefined ? (a <= 1 ? Math.round(a * 255) : a) : null].filter((v) => v !== null).join(" "));
   program = tuned(word, program); // never silent: a missing tune is the word's own
   let code = null;
-  const source = `; ${word}\n${program}${glyphAction(word)}`;
+  const source = `; ${word.replace(/\$/g, "")}\n${program}${glyphAction(word)}`; // a title never names a $code: that would embed it
   if (program && safe(program)) {
     code = await store(source, authorization);
   } else if (program) console.warn(`✏️ sketch rejected for "${word}" (${program.length} chars)`);
@@ -144,12 +125,14 @@ const note = (db, word, result) =>
 
 // Ask the agent what an entry meant, and remember a line to run or a reply
 // under the entry. A drawing it asks for is the caller's to make.
+// An entry it says to draw as it stands is not marked refused: the drawing decides that.
 async function ask(db, entry, draw = true) {
   const decided = await decide(entry, pieces, { draw });
   await meter(decided, "agent").catch(() => {});
   const { model, usage, ...result } = decided;
+  const refused = result.draw === entry ? {} : { skip: true };
   await db.collection(COLLECTION).updateOne({ word: entry },
-      { $set: { word: entry, skip: true, ...result, agent: AGENT, at: new Date() } }, { upsert: true }).catch(() => {});
+      { $set: { word: entry, ...refused, ...result, agent: AGENT, at: new Date() } }, { upsert: true }).catch(() => {});
   return result;
 }
 
@@ -177,6 +160,29 @@ function start(db, word, silent, old, authorization, agent) {
   });
 }
 
+// A stored drawing drawn again to a request ("make $6q8 more detailed"), kept
+// under the whole entry, so asking the same again answers with the same one.
+// Null when there is no such $code.
+async function remix(db, entry, code, request, authorization) {
+  const kidlisp = db.collection("kidlisp");
+  const found = (await kidlisp.findOne({ code }, { projection: { source: 1 } })) ||
+    (await kidlisp.findOne({ code: code.toLowerCase() }, { projection: { source: 1 } }));
+  const source = found?.source?.slice(0, 4000);
+  if (!source) return null;
+  return share(entry, async (onText) => {
+    let result = { skip: true };
+    try {
+      const drawn = await remixSketch(source, request, onText);
+      await meter(drawn, "remix").catch(() => {});
+      if (!drawn.skip) result = await settle(db, entry, drawn, authorization);
+    } catch (err) {
+      console.error("✏️ remix failed:", err.message);
+    }
+    await note(db, entry, result);
+    return result;
+  });
+}
+
 // With ?stream=1 a fresh drawing streams as plain text, and the last line is
 // `\u0000` + the JSON result. Everything already known answers as JSON.
 const END = "\u0000";
@@ -186,6 +192,7 @@ export async function handler(event) {
   if (event.httpMethod !== "GET") return respond(405, { error: "Method not allowed" });
 
   const query = event.queryStringParameters || {};
+  const code = CODE.exec(query.word || "")?.[1]; // as typed: a $code can carry capitals
   let word = (query.word || "").trim().toLowerCase().replace(/\s+/g, " ");
   let agent = !!query.agent && !glyphAction(word);
   if (!glyphAction(word) && !drawable(word) && !(agent && word.length > 1 && word.length <= ENTRY_MAX && /[a-z]/.test(word)))
@@ -202,23 +209,48 @@ export async function handler(event) {
       event.headers?.["x-forwarded-for"]?.split(",")[0]?.trim() || event.headers?.["client-ip"] || "unknown";
     const spent = async () => throttled(from) || (await checkBudget(HOUSE)).exhausted;
 
-    const near = drawable(word) && nearPiece(word);
-    if (near) return answer({ near });
+    // A slip of a real name. Sure: the prompt goes there (older prompts and
+    // AC OS, which send no ?agent, are asked "did you mean"). Not sure: the
+    // agent settles it below, and "did you mean" is what is left without one.
+    const one = drawable(word) && !word.includes(" ");
+    const slip = !glyphAction(word) && (agent || one) ? near(word, names(pieces)) : null;
+    if (slip?.sure) return answer(agent ? { go: slip.name } : { near: slip.name });
+    const meant = slip?.typo ? { near: slip.name } : { skip: true };
+    if (slip?.typo && !agent) return answer(meant);
+    const close = !!slip && agent && one;
 
-    // 🤖 A line of several words, or one that is no plain word, is the
-    // agent's, unless it has a drawing already. What it decided is kept.
+    // 🤖 A line of several words, one that is no plain word, or a word close
+    // to a name is the agent's, unless it has a drawing already. What it
+    // decided is kept.
     let counted = false;
-    if (agent && (word.includes(" ") || !drawable(word))) {
+    if (agent && (word.includes(" ") || !drawable(word) || close)) {
       let known = await db.collection(COLLECTION).findOne({ word });
       if (!known?.code) {
         if (known?.agent !== AGENT) {
-          if (await spent()) return answer({ skip: true });
+          if (await spent()) return answer(meant);
           counted = true;
-          known = await ask(db, word);
+          // A word the drawing already refused is not offered to it again.
+          // A close word the agent cannot be asked about is still a word to draw.
+          known = await ask(db, word, !known?.skip).catch((err) => {
+            if (!close || known?.skip) throw err;
+            return { draw: word };
+          });
         }
         if (known.go) return answer({ go: known.go });
         if (known.say) return answer({ say: known.say });
-        if (!known.draw) return answer({ skip: true });
+        if (known.offer) return answer({ offer: known.offer });
+        if (known.remix && code) {
+          let job = share(word, null);
+          if (!job) {
+            if (!counted && (await spent())) return answer({ skip: true });
+            hourCount += 1;
+            job = await remix(db, word, code, known.remix, authorization);
+          }
+          if (!job) return answer({ say: `There is no $${code} to change.` });
+          if (!query.stream) return respond(200, await job.promise);
+          return { statusCode: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Sketch-Word": word }, body: streamFrom(job, END) };
+        }
+        if (!known.draw) return answer(meant);
         word = known.draw;
         agent = false; // the thing to draw is settled: a refusal there is final
       }

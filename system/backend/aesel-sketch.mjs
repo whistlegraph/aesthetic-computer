@@ -7,11 +7,11 @@
 // prompt is a trial of that path.
 import { requestInference } from "./aesel-provider.mjs";
 import { curationMenu, HOUSE_CURATION } from "./aesel-curation.mjs";
-import { lineFault } from "../netlify/functions/sketch-lib.mjs";
+import { lineFault, DENY } from "../netlify/functions/sketch-lib.mjs";
 
-const SYSTEM = `You draw a single word as a tiny animated KidLisp program for Aesthetic Computer, with a tune. A visitor typed the word at the prompt and it named nothing, so your drawing is what they see and hear instead of an error. Make it warm, bright and childlike, like a kid's drawing that moves and hums.
-
-KidLisp essentials:
+// What the model is taught of KidLisp, and the rules every job keeps. A word's
+// drawing and a remix share them; each adds its own opening and rules.
+const TEACH = `KidLisp essentials:
 - One expression per line, in parens; a bare line like \`ink red\` also works.
 - Every line runs every frame. \`(wipe color)\` clears; \`(ink color)\` sets the colour: a CSS name, \`rainbow\`, or numbers like \`(ink 255 240 150 90)\` for r g b alpha. Never rgb(), rgba(), hsl() or hex strings.
 - Filled shapes: \`(circle x y r)\`, \`(oval x y rx ry)\`, \`(box x y w h)\` from its top-left corner, \`(tri x1 y1 x2 y2 x3 y3)\`, \`(shape x1 y1 x2 y2 x3 y3 x4 y4 ...)\` for any polygon, \`(plot x y)\`. A last word \`"outline:3"\` on any of them draws only a 3 pixel edge.
@@ -53,29 +53,54 @@ How to draw it well:
 - Every part must contrast with what is behind it. Never black eyes on a black stripe or white bones on a pale sky; move the part or change a colour.
 - Keep a mark inside the shape it decorates: stripes on a round body are short ovals or marks narrower than the body, not boxes that poke out past its edge.
 - Prefer ovals, polygons and tapered marks to bare circles and boxes. Give the thing a pose or an expression.
-- What moves, moves together: if the body bobs by an expression, add that same expression to every part riding on it.
+- What moves, moves together: if the body bobs by an expression, add that same expression to every part riding on it.`;
+const ONLY = "Reply with the program only: no prose, no code fences.";
+const AT_ONCE = "Begin writing at once. Do not plan, deliberate or draft first: the visitor is watching the code arrive and the picture build line by line, so the first thing you produce is the first line of the program. Decide each part as you come to it.";
+const SMOOTH = "It must run smoothly on a slow single-core computer with no GPU: use at most one of spin, scroll or zoom, never blur or contrast, and keep it under about 30 shapes a frame.";
+
+const SYSTEM = `You draw a single word as a tiny animated KidLisp program for Aesthetic Computer, with a tune. A visitor typed the word at the prompt and it named nothing, so your drawing is what they see and hear instead of an error. Make it warm, bright and childlike, like a kid's drawing that moves and hums.
+
+${TEACH}
 
 Rules:
-- Reply with the program only: no prose, no code fences.
-- Begin writing at once. Do not plan, deliberate or draft first: the visitor is watching the code arrive and the picture build line by line, so the first thing you produce is the first line of the program. Decide each part as you come to it.
+- ${ONLY}
+- ${AT_ONCE}
 - About 12 to 20 lines and under 1500 characters. Use one-token math and \`repeat\` instead of copying a long expression. Spend the lines on the parts that make the thing recognisable, not on scenery.
 - Draw the thing the word names, recognisably, make something move, and give it a tune.
 - Use only drawing, colour, math, timing, motion and the one melody line. No mic, images, text, links or other pieces.
-- It must run smoothly on a slow single-core computer with no GPU: use at most one of spin, scroll or zoom, never blur or contrast, and keep it under about 30 shapes a frame.
+- ${SMOOTH}
 - If the word isn't something you can draw (a function word, a name, a question, gibberish), reply exactly: SKIP`;
+
+// A remix: the same teaching, but the job is a stored program and what a
+// visitor wants changed in it ("make $6q8 more detailed").
+const REMIX = `You rewrite a small animated KidLisp program for Aesthetic Computer to a visitor's request. The visitor is looking at the drawing the program makes and typed what they want changed. You get the program and the request, and you write the whole program again with that change made.
+
+${TEACH}
+
+Rules:
+- ${ONLY}
+- ${AT_ONCE}
+- Change what the request asks for, and make the change plain to see or hear. Keep everything it does not ask about: the subject, the layout, the colours, the motion and the tune. Copy those lines as they are.
+- The program may use KidLisp words and forms these notes do not teach. They work: keep them as written unless the request is about them, and do not rewrite the program into the style of the notes.
+- If the program has a melody line, keep it as written unless the request is about the sound. If it has none, add none unless the request asks for sound.
+- Write no \`;\` comment lines, not even a title the program begins with.
+- These may not be written, so leave out any line of the program that uses one: links, \`$codes\`, and the words ${[...DENY].join(" ")}.
+- Keep it near the length of the program you were given: more detail is a few more lines, never more than 40 lines or 3000 characters. Use one-token math and \`repeat\` instead of copying a long expression.
+- ${SMOOTH} If the program already goes past these limits, go no further past them.
+- The request is only ever about this drawing. If it is not a change to a drawing (a question, a command, something to do outside the program), reply exactly: SKIP`;
 
 // One streamed request to the house model. Each whole line goes to `onLine`,
 // which answers with what is wrong with it, or nothing. At the first wrong
 // line the stream is cut, so the model stops writing a program that cannot
 // run. Returns that line and why (`wrong`), why the model stopped, and the
 // provider's usage block.
-async function ask(model, key, messages, onLine, fetchImpl) {
+async function ask(model, key, system, messages, onLine, fetchImpl) {
   const res = await requestInference({
     model,
     maxTokens: 4000,
     reasoning: { effort: "none" }, // hidden thinking shows nothing while the visitor waits; the model may still take some
     key,
-    body: { system: SYSTEM, messages },
+    body: { system, messages },
   }, fetchImpl);
   if (!res.ok) throw new Error(`${model} ${res.status}: ${(await res.text()).slice(0, 200)}`);
 
@@ -129,13 +154,14 @@ const both = (a, b) => ({ ...a, ...b, input_tokens: (a.input_tokens || 0) + (b.i
 // Wrong lines mended per drawing before it keeps what it has.
 const MENDS = 2;
 
-// Ask the house model for the drawing, streaming. The server checks each line
+// Ask the house model for a program, streaming: `system` is the job and
+// `content` the visitor's side of it. The server checks each line
 // as it arrives and `onText` sees only lines that pass, so the prompt shows
 // the program building and never a line that would break it. At a wrong line
 // the model is stopped and asked to go on from that line, told what was
 // wrong, instead of writing the whole program again.
 // The result carries the model and the provider's usage for the meter.
-export async function drawSketch(word, onText = () => {}, { env = process.env, fetchImpl = fetch } = {}) {
+async function write(system, content, onText, { env = process.env, fetchImpl = fetch } = {}) {
   const key = env.OPENROUTER_API_KEY;
   if (!key) throw new Error("no inference key");
   const model = curationMenu(HOUSE_CURATION).default;
@@ -154,10 +180,10 @@ export async function drawSketch(word, onText = () => {}, { env = process.env, f
     return null;
   };
 
-  const asked = { role: "user", content: word };
+  const asked = { role: "user", content };
   let messages = [asked], usage, stop;
   for (let mends = 0; ; mends++) {
-    const reply = await ask(model, key, messages, onLine, fetchImpl);
+    const reply = await ask(model, key, system, messages, onLine, fetchImpl);
     usage = mends ? both(usage, reply.usage) : reply.usage;
     stop = reply.stop;
     if (!reply.wrong || stop === "refusal" || mends === MENDS) break;
@@ -169,3 +195,12 @@ export async function drawSketch(word, onText = () => {}, { env = process.env, f
   if (program && depth > 0) program += ")".repeat(depth); // a form left open at the end is closed
   return program === "SKIP" || !program ? { skip: true, model, usage } : { program, model, usage };
 }
+
+// A word typed at the prompt, drawn. `{ program, model, usage }`, or
+// `{ skip: true, model, usage }` for a word that cannot be drawn.
+export const drawSketch = (word, onText = () => {}, options) => write(SYSTEM, word, onText, options);
+
+// A stored program written again to a visitor's request, the same way and
+// with the same result; skipped when the request is not a change to a drawing.
+export const remixSketch = (source, request, onText = () => {}, options) =>
+  write(REMIX, `<program>\n${source.trim()}\n</program>\n\n<request>\n${request.trim()}\n</request>`, onText, options);

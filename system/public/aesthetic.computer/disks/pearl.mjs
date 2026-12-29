@@ -2,9 +2,9 @@
 // One button. Ink carries a pearl back and forth over a yawning clam: press
 // to let it go and land it in the shell. A miss leaves one more pearl.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=65bb9b086e09";
-import { frame, gold, glint, leaf, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=3d5486f1d20f";
-import { backdrop, bowl, bubble, coral, coralRed, dome, fish, kelp, lilac, mascot, pearl, rock, school, starfish, teal } from "../lib/onebut-sea.mjs?v=432d9908907e";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=091055598d0a";
+import { frame, gold, glint, leaf, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=8e487a83e13c";
+import { backdrop, bowl, bubble, coral, coralRed, dome, fish, kelp, lilac, mascot, pearl, rock, school, starfish, teal } from "../lib/onebut-sea.mjs?v=0d6f5527f32d";
 
 const { abs, cos, floor, max, min, round: whole, sin, PI } = Math;
 const reach = 26; // How far Ink swims to each side of the middle.
