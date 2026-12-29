@@ -14,6 +14,7 @@
 //   look      where the one watching her is, left (+) or right: her head and eyes turn there
 //   temper    0 at ease … 1 out of patience: her head goes down and her lip lifts
 //   voice     how far her mouth is open as she calls
+//   sway, sag, surge   where her loose hide has swung to, on its springs: to a side, down, and fore or aft
 // She faces +z and stands on y = 0.
 // 🧶 Her coat is a piece of her own, worn as a living skin so that she is
 // furred (fur.mjs): soft pale lines over white, blurred a long way, so the
@@ -32,8 +33,10 @@ const CLAW = '(material plain) (ink 226 214 188)';
 export const RAXBEAR_LIFT = 2;
 // What every part works out first: how content she is, her step, how hard she
 // is going, a slow blink, and what each ear is doing.
+// (Radians of her step to a metre: a foot comes down each time it passes a half turn. The page counts them: view.mjs catShown.)
+export const RAXBEAR_STRIDE = 4.6;
 const LETS = `(let calm (max 0 (- 1 (* .5 hit))))
-(let stride (* 3.9 distance))
+(let stride (* ${RAXBEAR_STRIDE} distance))
 (let go (min 1 (* .9 speed)))
 (let lope (min 1 (/ speed 7)))
 (let blink (max (* .7 calm) (max 0 (- (* 60 (sin (* .7 time))) 59))))
@@ -49,15 +52,18 @@ const FLUFF = { body: .085, hump: .12, hang: .17, leg: .05, foot: .025, face: .0
 // grizzly's skin is a size too big: it hangs under her belly, in a fold in front of each hind leg, in a dewlap under her neck and
 // in a fringe behind each elbow, and all of it swings a moment after the body that carries it. `slack` hangs a mass of it from
 // the place x, y, z: it swings from side to side by `sway` and fore and aft by `swing`, and its long hair hangs from it (fur.mjs).
+// 🦴 She is a skeleton with that hide hung on it and the fur on the hide ("on theh skeleton", "then fur on that", "so its movement
+// had more weight and hsakiness", "and looked less like w wooden puppet"). The bones are the parts her step moves. The hide is on
+// springs the page keeps (`sway`, `sag`, `surge`: view.mjs catShown), which her bones shake: a footfall drops it and throws it to
+// a side, a turn leaves it behind, a stop carries it on, and it rings a few times after each before it is still.
 const slack = (x, y, z, sway, swing, tone, ...forms) => `
     (move ${x} ${y} ${z}
       (rotate z ${sway}
         (rotate x ${swing}
           ${fur(FLUFF.hang, tone, ...forms)})))`;
-// What swings it: the step she is on, a moment late, and a bounce at each footfall when she runs. At rest it only breathes.
-const HANG_LETS = `(let sway (* .2 go (sin (- stride .9))))
-(let swing (+ (* .16 go (sin (- (* 2 stride) 1.1))) (* .012 (sin (* 1.3 time)))))
-(let drop (* .045 lope (abs (sin (- stride .6)))))`;
+// What the springs say, as a mass reads it. At rest it only breathes.
+const HANG_LETS = `(let swing (+ (- surge 1) (* .012 (sin (* 1.3 time)))))
+(let drop (* -.1 sag))`;
 const fur = (length, tone, ...forms) => `(fur ${length} ${SKIN} (ink ${TONE[tone]}) ${forms.join(' ')})`;
 
 // 🐻 Her head about the middle of her skull, the nose along +z: broad between
@@ -112,8 +118,8 @@ const HEAD = `
 const HEAD_SIZE = 1.24;
 const headAt = (x, y, z, nod) => `
   (move ${x} ${y} ${z}
-    (rotate y (* .6 look)
-      (rotate x ${nod}
+    (rotate y (+ (* .6 look) (* .35 sway))
+      (rotate x (+ ${nod} (* .45 (- surge 1)) (* -.22 sag))
         (scale ${HEAD_SIZE} ${HEAD_SIZE} ${HEAD_SIZE}
           ${HEAD}))))`;
 
@@ -154,9 +160,11 @@ const hindLeg = (x, y, z, thigh, shin, hock) => `
 // she walks (the legs of one side go nearly together), and the half in front of the middle and the half behind
 // bend against each other when she runs.
 const SPINE = RAXBEAR_LIFT + .84;
-const UP = `(move 0 (+ ${SPINE} (* .025 go (abs (sin stride)))) 0\n(rotate z roll`;
+// (Her whole weight comes down on each foot: she dips as her hide does, a third as far.)
+const RISE = `(+ ${SPINE} (* .025 go (abs (sin stride))) (* .035 sag))`;
+const UP = `(move 0 ${RISE} 0\n(rotate z roll`;
 const STAND_LETS = `(let bend (* .16 lope (sin (* 2 stride))))
-(let roll (* .055 go (- 1 lope) (sin stride)))
+(let roll (+ (* .075 go (- 1 lope) (sin stride)) (* -.12 sway)))
 (let breath (* .008 (sin (* 1.4 time))))
 ${HANG_LETS}`;
 const STAND = [
@@ -171,32 +179,38 @@ const STAND = [
     ${slack(.25, -.14, -.2, '(* .7 sway)', '(* -1 swing)', 'trunk', egg(0, -.14, 0, .55, 1.05, 1.15, .16, 6))}
     ; (Her tail is a stub, lost in her coat.)
     ${fur(FLUFF.leg, 'dark', ball(0, .02, -.83, .06, 4))}
+    ; (A foot is on the ground for longer than it is in the air: phase is her step, held back there.)
     ; Her hind legs: each comes down a quarter of a step before the front leg of its own side.
     (repeat 2 side
-      (let phase (+ stride (* pi side) 1.5))
+      (let beat (+ stride (* pi side) 1.5))
+      (let phase (+ beat (* .45 (cos beat))))
       (let up (* go (max 0 (cos phase))))
-      (let thigh (+ -.42 (* .4 go (sin phase))))
+      (let thigh (+ -.42 (* .48 go (sin phase))))
       (let shin (+ .92 (* .55 up)))
       (let hock (- -.6 (* .3 up)))
       ${hindLeg('(- (* side .42) .21)', -.12, -.5, 'thigh', 'shin', 'hock')}))))`,
   // (Her head is not rolled with her shoulders: it is one joint too many, and a bear's head stays level as she walks.)
-  `; Raxbear's head, on her feet\n${LETS}\n${STAND_LETS}\n(move 0 (+ ${SPINE} (* .025 go (abs (sin stride)))) 0
+  `; Raxbear's head, on her feet\n${LETS}\n${STAND_LETS}\n(move 0 ${RISE} 0
   (rotate x bend
     ${headAt(0, `(- -.07 (* .1 temper))`, 1.08, '(+ .2 (* .12 calm) (* .3 temper) (* -.12 lope))')}))`,
   `; Raxbear's forequarters, on her feet\n${LETS}\n${STAND_LETS}\n${UP}
   (rotate x bend
     ${fur(FLUFF.body, 'trunk', egg(0, -.05, .4, 1.04, 1.12, 1.02, .335))}
     ; The hump over her shoulders, and the thick neck that carries her head low.
-    ${fur(FLUFF.hump, 'tip', egg(0, .27, .3, 1.2, .8, 1.3, .2), egg(0, .06, .74, 1.05, 1.05, 1.35, .22, 6))}
+    ; (The hump is fat and muscle over her shoulder blades, and shakes.)
+    (move 0 (* .05 sag) 0 (rotate z (* .4 sway)
+      ${fur(FLUFF.hump, 'tip', egg(0, .27, .3, 1.2, .8, 1.3, .2))}))
+    ${fur(FLUFF.hump, 'tip', egg(0, .06, .74, 1.05, 1.05, 1.35, .22, 6))}
     ; The dewlap under her neck and the hide of her chest, hanging between her front legs.
     ${slack(0, -.1, .62, '(* 1.2 sway)', '(* 1.3 swing)', 'tip', egg(0, -.15, 0, .95, 1, 1.25, .17, 6))}
     ${slack(0, '(- -.22 drop)', .36, 'sway', 'swing', 'dark', egg(0, -.12, 0, 1.05, .7, 1.2, .2, 6))}
     ; Her front legs step in turn, and one of them is a paw when she swats.
     (repeat 2 side
-      (let phase (+ stride (* pi side)))
+      (let beat (+ stride (* pi side)))
+      (let phase (+ beat (* .45 (cos beat))))
       (let up (* go (max 0 (cos phase))))
       (let paw (* hurt side (abs (sin (* 9 time)))))
-      (let arm (- (+ .1 (* .42 go (sin phase))) (* 1.5 paw)))
+      (let arm (- (+ .1 (* .5 go (sin phase))) (* 1.5 paw)))
       (let fore (- -.2 (+ (* .65 up) (* .5 paw))))
       ${frontLeg('(- (* side .42) .21)', -.15, .44, 'arm', 'fore')}))))`,
 ];
@@ -209,7 +223,7 @@ const SIT = [
   ${fur(FLUFF.body, 'trunk', egg(0, .36, -.2, 1.12, .95, 1.1, .38), `(move 0 (+ .68 breath) -.06 (scale 1 1.2 .98 (orb 0 0 0 .34 8)))`)}
   ${fur(FLUFF.leg, 'dark', ball(0, .2, -.6, .06, 4))}
   ; Sat down, her belly lies in her lap and her hide settles round her haunches, and both rise as she breathes.
-  ${slack(0, '(+ .36 breath)', .16, 0, 'settle', 'dark', egg(0, -.1, 0, 1.2, .78, 1.05, .28))}
+  ${slack(0, '(+ .36 breath (* .05 sag))', .16, 'sway', '(+ settle (- surge 1))', 'dark', egg(0, -.1, 0, 1.2, .78, 1.05, .28))}
   ${slack(0, .2, -.26, 0, '(* -1 settle)', 'trunk', egg(0, -.06, 0, 1.5, .5, 1.25, .28, 6))}
   ; Her hind legs, folded: the thigh along the ground and the foot turned up in front.
   (repeat 2 side
@@ -223,7 +237,7 @@ const SIT = [
   `; Raxbear's forequarters, sitting\n${LETS}\n${SIT_LETS}\n(move 0 ${RAXBEAR_LIFT} 0
   ${fur(FLUFF.hump, 'tip', egg(0, 1.0, -.1, 1.12, .9, 1.05, .25), egg(0, 1.12, .12, 1, 1.1, 1.05, .2, 6))}
   ; Her dewlap, down her chest.
-  ${slack(0, '(+ 1.0 breath)', .2, 0, 'settle', 'tip', egg(0, -.16, 0, 1, 1.15, .8, .2, 6))}
+  ${slack(0, '(+ 1.0 breath)', .2, 'sway', '(+ settle (- surge 1))', 'tip', egg(0, -.16, 0, 1, 1.15, .8, .2, 6))}
   (repeat 2 side
     (let paw (* hurt side (abs (sin (* 9 time)))))
     (let arm (- -.28 (* 1.4 paw)))

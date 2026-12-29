@@ -159,7 +159,7 @@ import { poseObject, objectBoxes, distantBoxes } from './objects.mjs';
 import { OBJECT_FORMAT, sourceFrame, sourceTree, sourceHair, sourceGeometry, sourceStates, sourceFurs } from './object-language.mjs';
 import { groundContacts, ENEMIES, jawPhase } from './enemies.mjs';
 import { MOOD, POSE } from './raxbear.mjs';
-import { RAXBEAR_BODIES, RAXBEAR_COAT, RAXBEAR_LIFT, RAXBEAR_MIDDLE, RAXBEAR_FLAT } from './raxbear-body.mjs';
+import { RAXBEAR_BODIES, RAXBEAR_COAT, RAXBEAR_LIFT, RAXBEAR_MIDDLE, RAXBEAR_FLAT, RAXBEAR_STRIDE } from './raxbear-body.mjs';
 import { createFurCoat, furShells } from './fur.mjs';
 import { packReticle, reticleRuns } from './reticle.mjs';
 import { AXIS, mapIconSquares, symbolSquares } from './symbols.mjs';
@@ -2678,8 +2678,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const catCoatKey = keyOf('$' + RAXBEAR_COAT.code + ':skin');
   const CAT_SIZE = 1; // (she is written at her own size: raxbear-body.mjs)
   let catShapes = null;
-  const catRest = { hit: 9, hurt: 0, speed: 0, distance: 0, look: 0, temper: 0, voice: 0 };
-  const catSeen = { state: { ...catRest }, rag: { ...catRest, on: false, flop: 0, vy: 0 } };
+  const catRest = { hit: 9, hurt: 0, speed: 0, distance: 0, look: 0, temper: 0, voice: 0, sway: 0, sag: 0, surge: 1 };
+  // 🦴 Her hide's three springs (raxbear-body.mjs): where each is and how fast it is going. Loose: each rings a few times before it is still.
+  const HIDE = { sway: [60, 3.2], sag: [150, 4.4], surge: [52, 3] }; // [how stiff, how damped]
+  const hideStep = (h, name, push, dt) => {
+    const [k, c] = HIDE[name];
+    h[name + 'V'] += (push - k * h[name] - c * h[name + 'V']) * dt;
+    h[name] = Math.max(-.8, Math.min(.8, h[name] + h[name + 'V'] * dt));
+  };
+  const catSeen = { hide: { sway: 0, swayV: 0, sag: 0, sagV: 0, surge: 0, surgeV: 0 }, state: { ...catRest }, rag: { ...catRest, on: false, flop: 0, vy: 0 } };
   // Her body in a pose: its parts (a trunk, a head, her forequarters: raxbear-body.mjs), each with its fur.
   function catBody(pose) {
     catShapes ||= RAXBEAR_BODIES.map((parts) => parts.map((source) => {
@@ -2695,6 +2702,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // (First seen, a tape wound back, or a long way off: she is put there.)
     if (c.time === undefined || dt < 0 || dt > .5 || Math.hypot(cat.x - c.x, cat.z - c.z) > 4) Object.assign(c, { x: cat.x, y: cat.y, z: cat.z, yaw: cat.yaw });
     else if (dt > 0) {
+      const px = c.x, py = c.y, pz = c.z, pyaw = c.yaw;
       const k = 1 - Math.exp(-dt * 14), swing = ((cat.yaw - c.yaw + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
       c.x += (cat.x - c.x) * k; c.y += (cat.y - c.y) * k; c.z += (cat.z - c.z) * k;
       c.yaw += swing * (1 - Math.exp(-dt * 10));
@@ -2706,6 +2714,29 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const toward = aware ? ((Math.atan2(eye.x - c.x, eye.z - c.z) - c.yaw + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI : 0;
       state.look += (Math.max(-1.3, Math.min(1.3, toward)) - state.look) * (1 - Math.exp(-dt * 5));
       state.temper += ((cat.temper || 0) - state.temper) * (1 - Math.exp(-dt * 4));
+      // 🦴 What her bones do to her hide. How she is moving, along her own length and across it:
+      const h = c.hide, step = Math.min(.05, dt), sin = Math.sin(c.yaw), cos = Math.cos(c.yaw);
+      const vx = (c.x - px) / dt, vz = (c.z - pz) / dt, vy = (c.y - py) / dt;
+      const along = vx * sin + vz * cos, across = vx * cos - vz * sin, turn = (c.yaw - pyaw) / dt;
+      const limit = (v, most) => Math.max(-most, Math.min(most, v));
+      if (h.along !== undefined) {
+        // (A start leaves it behind and a stop carries it on; a turn throws it out; a drop or a landing takes it down.)
+        hideStep(h, 'surge', limit(1.2 * (h.along - along) / dt, 60), step);
+        hideStep(h, 'sway', limit(-1.2 * (across - h.across) / dt - 1.1 * turn * along - 5 * (turn - h.turn), 60), step);
+        hideStep(h, 'sag', limit(-.5 * (vy - h.vy) / dt, 90), step);
+      }
+      Object.assign(h, { along, across, turn, vy });
+      // (Each foot that comes down drops it and throws it to that foot's side.)
+      const foot = Math.floor(RAXBEAR_STRIDE * state.distance / Math.PI);
+      if (foot !== h.foot && h.foot !== undefined && cat.pose === POSE.stand) {
+        const weight = Math.min(1, state.speed / 1.3) * (1 + Math.min(2.5, state.speed / 3));
+        h.sagV -= 2.6 * weight; h.swayV += (foot % 2 ? 1 : -1) * 1.5 * weight;
+      }
+      h.foot = foot;
+      // (Sitting down, getting up and a swat all shake her.)
+      if (h.pose !== undefined && (h.pose !== cat.pose || h.mood !== cat.mood && cat.mood === MOOD.swat)) { h.sagV -= 5; h.surgeV += cat.pose === POSE.sit ? -3 : 3; }
+      h.pose = cat.pose; h.mood = cat.mood;
+      state.sway = h.sway; state.sag = h.sag; state.surge = 1 + h.surge;
     }
     state.hurt = cat.mood === MOOD.swat ? 1 : 0;
     state.voice = Math.max(0, Math.min(1, cat.voice || 0));
