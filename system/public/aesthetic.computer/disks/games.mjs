@@ -3,11 +3,11 @@
 // played, its wins and losses (yours on this device, and everyone's), and
 // who leads its ladder. Tap a game to play it.
 
-import { at, depth, games, record, title } from "../lib/games.mjs?v=67d11c93a0ae";
-import { bun, cream, gold, ice, pink, plum } from "../lib/onebut-art.mjs?v=557ecc282c6f";
-import { mascot as ink } from "../lib/onebut-sea.mjs?v=cdd1f0473108";
-import { mascot as bolt } from "../lib/onebut-space.mjs?v=e3b67a99e813";
-import { mascot as wisp } from "../lib/onebut-spooky.mjs?v=d99d14dd13fd";
+import { at, depth, games, record, title } from "../lib/games.mjs?v=910cc5a42406";
+import { bun, cream, gold, ice, pink, plum } from "../lib/onebut-art.mjs?v=8b628457a053";
+import { mascot as ink } from "../lib/onebut-sea.mjs?v=33b619613ac1";
+import { mascot as bolt } from "../lib/onebut-space.mjs?v=e1d396a227cf";
+import { mascot as wisp } from "../lib/onebut-spooky.mjs?v=f9d488bb108c";
 
 const { abs, floor, max, min } = Math;
 const SMALL = "MatrixChunky8", HEAD = 20; // The corner label's zone stays clear (SCREEN.md).

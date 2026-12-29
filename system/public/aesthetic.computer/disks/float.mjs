@@ -2,9 +2,9 @@
 // One button. Ink drifts through the kelp forest: hold to float up over the
 // coral, then let go to sink under the anchor.
 
-import { after, again, crossed, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=2cdf1df45d96";
-import { frame, frost, gold, pink, pixel, plum, shower, stage } from "../lib/onebut-art.mjs?v=557ecc282c6f";
-import { backdrop, bubble, coralRed, kelp, mascot, pale, rock, school, starfish, stone } from "../lib/onebut-sea.mjs?v=cdd1f0473108";
+import { after, again, crossed, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=91e0b3a3a976";
+import { frame, frost, gold, pink, pixel, plum, shower, stage } from "../lib/onebut-art.mjs?v=8b628457a053";
+import { backdrop, bubble, coralRed, kelp, mascot, pale, rock, school, starfish, stone } from "../lib/onebut-sea.mjs?v=33b619613ac1";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const speed = 14; // Units of sea a beat.

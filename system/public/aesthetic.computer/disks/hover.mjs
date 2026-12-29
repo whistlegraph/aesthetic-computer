@@ -2,9 +2,9 @@
 // One button. Every press is a puff under Bolt's saucer, and it sinks by
 // itself: keep it in the beam until the beats run out.
 
-import { after, again, crossed, end, leave, press, round, tick } from "../lib/onebut.mjs?v=2cdf1df45d96";
-import { amber, frame, gold, ice, oval, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
-import { backdrop, chip, glow, mascot, satellite, steel } from "../lib/onebut-space.mjs?v=e3b67a99e813";
+import { after, again, crossed, end, leave, press, round, tick } from "../lib/onebut.mjs?v=91e0b3a3a976";
+import { amber, frame, gold, ice, oval, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=8b628457a053";
+import { backdrop, chip, glow, mascot, satellite, steel } from "../lib/onebut-space.mjs?v=e1d396a227cf";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const lift = 14, pull = 24, sink = 7; // A puff up, the pull down and the fastest fall, in units a beat.

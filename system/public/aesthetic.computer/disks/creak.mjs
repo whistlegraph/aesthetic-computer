@@ -3,9 +3,9 @@
 // cookie jar: a tap is one step, a hold let go is a hop over a board.
 // Two of the boards creak. The first creak stirs the cat; the second wakes it.
 
-import { after, again, crossed, end, leave, press, round, since, tick, up } from "../lib/onebut.mjs?v=2cdf1df45d96";
-import { amber, frame, glass, gold, pink, plum, rose, oval, shower, stage, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
-import { candle, cat, cobweb, mascot, pane, room } from "../lib/onebut-spooky.mjs?v=d99d14dd13fd";
+import { after, again, crossed, end, leave, press, round, since, tick, up } from "../lib/onebut.mjs?v=91e0b3a3a976";
+import { amber, frame, glass, gold, pink, plum, rose, oval, shower, stage, white } from "../lib/onebut-art.mjs?v=8b628457a053";
+import { candle, cat, cobweb, mascot, pane, room } from "../lib/onebut-spooky.mjs?v=f9d488bb108c";
 
 const { abs, floor, min, round: whole, sin, PI } = Math;
 const boards = 7; // Steps from the door to the jar.

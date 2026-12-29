@@ -94,6 +94,22 @@ export const tunes = {
       ["d3", "a5", "d6", "f#6", "d6", "a5", "f#5", "a5", "d6"],
     ],
   },
+  // G, E minor, C, D: a toy piano skipping up and down, over a plucked bass.
+  spell: {
+    lead: { type: "harp", duration: 0.24, volume: 0.21 },
+    bass: { type: "triangle", volume: 0.3 },
+    win: ["g5", "b5", "d6", "g6"], lose: [["d5", "b4"], ["b4", "g4"]],
+    bars: [
+      ["g2", "g5", "b5", "d6", 0, "b5", 0, "g5", 0],
+      ["e3", "g5", "b5", "e6", 0, "b5", 0, "g5", 0],
+      ["c3", "e5", "g5", "c6", 0, "g5", 0, "e5", "g5"],
+      ["d3", "f#5", "a5", "d6", 0, "a5", "f#5", "a5", 0],
+      ["g2", "d6", 0, "b5", "g5", "b5", 0, "d6", 0],
+      ["e3", "e6", 0, "b5", "g5", "b5", 0, "e6", 0],
+      ["c3", "c6", "e6", "g6", 0, "e6", 0, "c6", "e6"],
+      ["d3", "d6", "c6", "a5", "f#5", "a5", "c6", "d6", "f#6"],
+    ],
+  },
 };
 
 const named = (name) => tunes[name] || tunes.meadow;

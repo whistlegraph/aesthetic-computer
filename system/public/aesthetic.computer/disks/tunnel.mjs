@@ -3,9 +3,9 @@
 // into a tunnel. A hatch is cut in the tunnel's roof, under a lamp: press as
 // the marble passes under it, out of sight, to pop it out. One press.
 
-import { after, again, crossed, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=2cdf1df45d96";
-import { frame, stage } from "../lib/onebut-art.mjs?v=557ecc282c6f";
-import { arrived, dusk, failed, open, orb, prism, ready, shape, shot } from "../lib/taprax.mjs?v=7c8b58449ab8";
+import { after, again, crossed, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=91e0b3a3a976";
+import { frame, stage } from "../lib/onebut-art.mjs?v=8b628457a053";
+import { arrived, dusk, failed, open, orb, prism, ready, shape, shot } from "../lib/taprax.mjs?v=662b4d9acb7a";
 
 const { abs, floor, max, min, random, sin, PI } = Math;
 const from = -9, mouth = -3, hatch = 2, out = 5; // Along the track, in metres: where the marble starts, the tunnel's ends and the hatch between.

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// tunes.mjs — the five tunes a merry keeps going under its one-button
+// tunes.mjs — the six tunes a merry keeps going under its one-button
 // games (`merry:tune`), rendered offline as mastered loops in place of the
 // few live voices in lib/merry-tune.mjs.
 //
-//   node pop/onebut/bin/tunes.mjs [meadow|sea|space|spooky|taprax]
+//   node pop/onebut/bin/tunes.mjs [meadow|sea|space|spooky|taprax|spell]
 //
 // A loop is 16 bars at 120 BPM: 32.000 s, then a tail that only decays, to
 // 33.5 s. The runtime starts a new copy every 32 s, so the tail of one lies
@@ -115,6 +115,22 @@ const SCORE = {
     counter: [
       "g5:0:6 b5:6:2", "e5:0:4 g5:4:4", "b5:0:4 a5:4:2 g5:6:2", "f#5:0:6 a5:6:2",
       "g5:0:4 e5:4:4", "c6:0:6 b5:6:2", "b5:0:4 d6:4:4", "a5:0:4 f#5:4:3",
+    ],
+  },
+  // G, E minor, C, D.
+  spell: {
+    lead: [
+      "g4 b4 d5 . b4 . g4 .", "g4 b4 e5 . b4 . g4 .", "e4 g4 c5 . g4 . e4 g4", "f#4 a4 d5 . a4 f#4 a4 .",
+      "d5 . b4 g4 b4 . d5 .", "e5 . b4 g4 b4 . e5 .", "c5 e5 g5 . e5 . c5 e5", "d5 c5 a4 f#4 a4 c5 d5 f#5",
+    ],
+    bassA: ["g2 . . d3 g2 . b2 d3", "e2 . . b2 e2 . g2 b2", "c3 . . g2 c3 . e3 g3", "d3 . . a2 d3 . f#2 a2"],
+    bassB: ["g2 . g2 d3 g2 . b2 d3", "e2 . e2 b2 e2 . g2 b2", "c3 . c3 g2 c3 . e3 g3", "d3 . d3 a2 d3 . f#2 a2"],
+    pad: ["g3 b3 d4", "g3 b3 e4", "g3 c4 e4", "f#3 a3 d4"],
+    air: ["b4 d5", "b4 e5", "c5 e5", "a4 d5"],
+    strum: ["d3 g3 b3 d4", "e3 g3 b3 e4", "e3 g3 c4 e4", "d3 f#3 a3 d4"],
+    counter: [
+      "b5:0:4 d6:4:4", "g5:0:4 b5:4:2 g5:6:2", "e5:0:4 g5:4:4", "f#5:0:4 a5:4:2 f#5:6:2",
+      "b5:0:4 g5:4:4", "g5:0:2 b5:2:2 e6:4:4", "e6:0:2 d6:2:2 c6:4:3 e6:7:1", "d6:0:4 a5:4:3",
     ],
   },
 };
@@ -341,6 +357,39 @@ function taprax(B, S) {
   for (const t of [0, at(8)]) B.crash("fx", t, { f: 5200, tau: 0.8, gain: 0.7 });
 }
 
+// 🔤 Spell: a toy piano skipping up each chord, over a plucked upright and a
+// ukulele strummed off the beat, with a woodblock tick-tock, claps on 2 and
+// 4 and a triangle. B doubles the toy piano an octave up, sets a glockenspiel
+// on the beats and brings a whistled line in above.
+function spell(B, S) {
+  const K = { to: 49, from: 150, tau: 0.16 }, toy = (f) => ({ parts: [[1, 1, 0.32 * (523 / f) ** 0.4], [3, 0.22, 0.1], [6.3, 0.1, 0.04]], atk: 0.002 });
+  const strum = (t, chord, up) => (up ? chord.slice(-3).reverse() : chord).forEach((n, i) =>
+    B.tone("comp", t + i * 0.011, hz(midi(n) + 12), { parts: string(hz(midi(n) + 12), { tau: 0.3 }), gate: up ? 0.08 : 0.13, rel: 0.05, atk: 0.002, gain: up ? 0.6 : 1, pan: -0.3 + i * 0.12 }));
+  bars((b, c, lift) => {
+    B.kick(at(b), K);
+    B.kick(at(b, 4), { ...K, gain: 0.85 });
+    for (const s of [2, 6]) for (const d of [0, 0.011, 0.024]) B.hiss("snare", at(b, s) + d, { f: 2300, q: 1.1, hp: 1100, tau: 0.045, gain: lift ? 0.8 : 0.6 }); // Claps.
+    for (let s = 0; s < 8; s++) B.block("ticks", at(b, s), s % 2 ? 620 : 830, { gain: s % 4 === 0 ? 1 : 0.6, pan: s % 2 ? 0.35 : -0.35 });
+    if (lift) for (let s = 0; s < 16; s++) B.hiss("hats", at(b, s / 2), { f: 8000, q: 1.3, hp: 5500, atk: 0.008, tau: 0.03, gain: [0.5, 0.3, 1, 0.35][s % 4], pan: 0.25 });
+    for (const s of lift ? [1, 3, 5, 6, 7] : [1, 3, 5, 7]) strum(at(b, s), S.strum[c], s % 4 === 3);
+    for (const n of S.pad[c]) B.pad("pad", at(b), BAR, hz(n), { parts: STRINGS, cents: 7, atk: 0.2, gain: 0.8 });
+    if (lift) for (const n of S.air[c]) B.pad("pad", at(b), BAR, hz(n), { parts: AIR, cents: 6, atk: 0.3, gain: 0.3 });
+    if (lift || b % 2 === 0) B.bell("bells", at(b, 4), midi(S.air[c][1]) + 12, { geometry: "glass", ring: 0.5, pan: 0.5, gain: 0.7 }); // The triangle.
+  });
+  bass(S, (t, n, gap, s) => B.tone("bass", t, hz(n), { parts: UPRIGHT, gate: Math.min(gap, 1.5) * STEP * 0.9, atk: 0.006, drive: 1.3, gain: s % 4 ? 0.7 : 1 }));
+  lead(B, S, (t, n, v, lift, c, s) => {
+    B.tone("lead", t, hz(n), { ...toy(hz(n)), gain: v });
+    if (!lift) return;
+    B.tone("harm", t, hz(n) * 2, { ...toy(hz(n) * 2), gain: v * 0.7, pan: -0.4 });
+    if (s % 4 === 0) B.bell("bells", t, n, { ring: 0.4, pan: 0.4 });
+  });
+  B.line("counter", counter(S), { parts: [[1, 1], [2, 0.12], [3, 0.04]], glide: 0.03, atk: 0.06, vib: 0.004, vibHz: 5.5 });
+  ["d4", "g4", "b4", "d5"].forEach((n, i) => B.tone("fills", at(7, 6 + i / 2), hz(n), { ...toy(hz(n)), gain: 0.6 + i * 0.13, pan: -0.4 + i * 0.25 }));
+  for (let i = 0; i < 4; i++) B.block("fills", at(15, 6 + i / 2), 700 + i * 120, { gain: 0.6 + i * 0.13 });
+  for (const [t, dur] of [[at(8), 1.5], [LOOP, 2]]) B.swell("fx", t, dur, { gain: 0.7 });
+  for (const t of [0, at(8)]) B.crash("fx", t, { gain: 0.8 });
+}
+
 // 🎚️ The mix, by numbers: `db` is the level a layer sits at while it sounds
 // (see `active`), `duck` how far the kick's hole pulls it down, `send` how
 // much of it goes to the room. Only the kick, drums and bass are driven.
@@ -358,6 +407,7 @@ const SETS = {
   space: { play: space, room: { rt: 1.6, damp: 0.25 }, wet: 13, mix: { arp: { db: -28, duck: 0.45, send: 0.25 }, echo: { db: -29, duck: 0.2, send: 0.4 }, bells: { db: -31, send: 0.6 }, counter: { db: -25.5, duck: 0.3, send: 0.4 } } },
   spooky: { play: spooky, room: { rt: 1.4, damp: 0.4 }, wet: 13, mix: { ticks: { db: -31, send: 0.25 }, toll: { db: -29, send: 0.6 }, comp: { db: -26, duck: 0.45, send: 0.25 }, pad: { db: -28, duck: 0.6, send: 0.2 }, lead: { db: -18, duck: 0.2, send: 0.22 } } },
   taprax: { play: taprax, room: { rt: 1.7, damp: 0.3 }, wet: 13, mix: { arp: { db: -29, duck: 0.45, send: 0.25 }, echo: { db: -29, duck: 0.2, send: 0.45 }, harm: { db: -27, duck: 0.2, send: 0.4 } } },
+  spell: { play: spell, room: { rt: 0.8 }, wet: 15, mix: { ticks: { db: -31, send: 0.2 }, comp: { db: -25, duck: 0.45, send: 0.2 }, harm: { db: -27, duck: 0.2, send: 0.3 } } },
 };
 
 const rms = (e) => +(10 * Math.log10(e / (LOOP * SR) + 1e-12)).toFixed(1);

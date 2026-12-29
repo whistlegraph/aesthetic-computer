@@ -4,9 +4,9 @@
 // it, wherever it came down. Each slab slides the other way across, and the
 // camera comes round to face it. Three slabs make the tower; one may miss.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=2cdf1df45d96";
-import { frame, stage } from "../lib/onebut-art.mjs?v=557ecc282c6f";
-import { arrived, dusk, failed, open, ready, shape, shot, tiles } from "../lib/taprax.mjs?v=7c8b58449ab8";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=91e0b3a3a976";
+import { frame, stage } from "../lib/onebut-art.mjs?v=8b628457a053";
+import { arrived, dusk, failed, open, ready, shape, shot, tiles } from "../lib/taprax.mjs?v=662b4d9acb7a";
 
 const { abs, ceil, cos, max, min, sin, PI } = Math;
 const wide = 1.5, tall = 0.36; // A slab.

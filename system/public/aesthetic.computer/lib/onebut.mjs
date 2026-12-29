@@ -6,11 +6,11 @@
 // own tune and starts over. An announcer calls each game and its result, and
 // a second voice ad-libs what to do as the words come up.
 
-import { beatMs, cheer, hush, playTune } from "./merry-tune.mjs?v=04a3216e8b70";
+import { beatMs, cheer, hush, playTune } from "./merry-tune.mjs?v=bb119bcb7f27";
 import { reels } from "./onebut-calls.mjs?v=7588a70613bb";
 import { adlibs } from "./onebut-adlibs.mjs?v=30f4783f0312";
 import { marching } from "./merry-order.mjs?v=0a5d4d877f12";
-import { result } from "./games.mjs?v=67d11c93a0ae";
+import { result } from "./games.mjs?v=910cc5a42406";
 
 export const down = (e) => (e.is("touch") || e.is("keyboard:down:space")) && !e.repeat;
 export const up = (e) => e.is("lift") || e.is("keyboard:up:space");

@@ -11,6 +11,7 @@
 // A game with no `ends` holds other games: a set, a world, a console.
 
 const one = (set, names) => names.split(" ").map((name) => ({ name, in: set, ends: "win", buttons: 1 }));
+const tapped = (set, names) => names.split(" ").map((name) => ({ name, in: set, ends: "win" }));
 const nom = (names) => names.split(" ").map((name) => ({ name, in: "nom", ends: "score", ladder: "nom-scores" }));
 const rax = (names) => names.split(" ").map((name) => ({ name, at: `rax ${name}`, in: "rax", ends: "match", judge: "rax" }));
 
@@ -27,6 +28,8 @@ export const games = [
 
   { name: "taprax", says: "One-button games in depth: rax's renderer, a film camera and its lens." },
   ...one("taprax", "focus stack tunnel aim align"),
+  { name: "spell", says: "Word games, tapped: fill the gap, put the letters in order, find the one spelled right." },
+  ...tapped("spell", "gap jumble extra spelt drizzle"),
 
   { name: "flower-eater", ends: "score", buttons: 1, says: "One button, one minute. Eat flowers and paint the sky." },
   { name: "purrfait", ends: "score", ladder: "nom-scores", buttons: 1, says: "Stack flying ice cream kittens on a sundae." },

@@ -3,7 +3,7 @@
 // lives there with it. All of it is drawn on the grid from `stage()` in
 // onebut-art, with the same plum outline.
 
-import { cream, frost, gold, hash, hills, land, leaf, moss, oval, pink, pixel, plum, rose, sky, white } from "./onebut-art.mjs?v=8b628457a053";
+import { cream, frost, gold, hash, hills, land, leaf, moss, oval, pink, pixel, plum, rose, sky, white } from "./onebut-art.mjs?v=0c3806a49cd8";
 
 const { floor, max, min, round, sin, PI } = Math;
 
