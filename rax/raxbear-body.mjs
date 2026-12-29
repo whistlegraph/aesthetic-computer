@@ -44,7 +44,7 @@ const ball = (x, y, z, r, sides = 8) => `(orb ${x} ${y} ${z} ${r} ${sides})`;
 const egg = (x, y, z, sx, sy, sz, r, sides = 8) => `(move ${x} ${y} ${z} (scale ${sx} ${sy} ${sz} (orb 0 0 0 ${r} ${sides})))`;
 const rod = (x, y, z, w, sides = 6) => `(capsule 0 0 0 ${x} ${y} ${z} ${w} ${sides})`;
 // How long her hair is: a ruff at the neck and the hump, close on her face and feet.
-const FLUFF = { body: .085, hump: .12, leg: .05, foot: .025, face: .035, cheek: .07, ear: .022, muzzle: .012 };
+const FLUFF = { body: .085, hump: .12, leg: .05, foot: .025, face: .02, cheek: .07, ear: .022, muzzle: .012 };
 const fur = (length, tone, ...forms) => `(fur ${length} ${SKIN} (ink ${TONE[tone]}) ${forms.join(' ')})`;
 
 // 🐻 Her head about the middle of her skull, the nose along +z: broad between
@@ -80,21 +80,21 @@ const HEAD = `
       ${fur(FLUFF.muzzle, 'tan', egg(0, -.03, .11, .72, .42, 1.25, .08, 6))}
       (material plain) (ink 120 34 44)
       ${egg(0, -.004, .1, .5, .2, 1.1, .07, 4)}))
-  ; Her eyes: small and dark, a brown iris that keeps a little light, and a lid.
+  ; Her eyes: small and dark with a brown iris, and a lid. (No light of their own: lit, they were two coals.)
   (repeat 2 side
     (let s (- (* 2 side) 1))
     (let glance (* .004 look))
     (let shut (- 1 blink))
-    (move (* .066 s) .03 .128
+    (move (* .068 s) .032 .136
       ${BLACK}
-      (scale 1.15 1 .5 (orb 0 0 0 .021 6))
-      (material emissive) (ink 96 58 26)
-      (move glance 0 .006 (scale 1 1 .5 (orb 0 0 0 .016 6)))
+      (scale 1.15 1 .55 (orb 0 0 0 .026 6))
+      (material plain) (ink 74 44 22)
+      (move glance 0 .008 (scale 1 1 .5 (orb 0 0 0 .019 6)))
       ${BLACK}
-      (move glance 0 .011 (scale 1 1 .4 (orb 0 0 0 .009 4)))
+      (move glance 0 .014 (scale 1 1 .4 (orb 0 0 0 .011 4)))
       ; (Her lid is kept inside her head and comes down over the eye.)
       ${SKIN} (ink ${TONE.face})
-      (move 0 (* .012 shut) (- .006 (* .03 shut)) (scale 1.3 1.15 .6 (orb 0 0 0 .021 6)))))`;
+      (move 0 (* .014 shut) (- .008 (* .034 shut)) (scale 1.3 1.15 .6 (orb 0 0 0 .026 6)))))`;
 // Her head on her neck at x, y, z: it turns to who is watching and dips. (A grizzly's head is a third of a metre across: HEAD is written small and drawn this much larger.)
 const HEAD_SIZE = 1.24;
 const headAt = (x, y, z, nod) => `
