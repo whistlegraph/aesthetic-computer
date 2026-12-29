@@ -3,9 +3,9 @@
 // ticks count it in, then a step to every beat: press on each of six beats
 // to walk. One stumble is let go; a second, or two beats missed, loses.
 
-import { again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=091055598d0a";
-import { stage } from "../lib/onebut-art.mjs?v=8e487a83e13c";
-import { backdrop, frame, picture, prints, sing, suns, told } from "../lib/onebut-tale.mjs?v=92e3e92626ed";
+import { again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=ff91a91c3fb8";
+import { cream, gold, hash, hills, land, leaf, moss, oval, plum, sky, sun } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
+import { aesel, back, frame, load, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=aad4ee5fc53e";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const first = 4, steps = 6; // The beat of the first step, and how many there are.
@@ -27,13 +27,32 @@ function boot($) {
 const walked = () => taken.filter(Boolean).length;
 
 function paint($) {
-  const st = stage($), { cx, floor: f } = st, b = r.beat, x = cx - 4, done = walked();
-  // The sun climbs to its morning place as the steps go in.
-  const [sx, sy] = suns(st).morning, k = min(1, done / steps);
-  backdrop(st, 2, was, b, { sun: { at: [sx, whole(f - 8 - (f - 8 - sy) * k)] }, shift: done * 9 });
-  prints(st, x, done, 0);
-  const moving = b - last < 0.5, name = r.result === "win" ? "happy" : moving ? "run" + (done % 4) : undefined;
-  picture(st, 2, was, b, x, { name, lean: moving ? sin((b - last) * 2 * PI) * 1.5 : 0 });
+  const st = scene($, 2), { r: p, cx, W, floor: f, k, head } = st, b = r.beat, x = cx - 2 * k, done = walked(), stride = 16 * k;
+  // 🛣️ The road rolls by from a beat before the first step, and the sun climbs as the steps go in.
+  const go = max(0, b - (first - 1)) * stride, low = f - 10 * k;
+  sky(st, [136, 190, 255], [255, 236, 208]);
+  sun(p, 13, whole(low - (low - head - 12) * min(1, done / steps)), b);
+  hills(st, [164, 216, 200], go * 0.12, 16 * k);
+  hills(st, [126, 218, 140], go * 0.35, 9 * k);
+  for (let i = 0; i < 5; i++) { // Trees go by.
+    const span = W + 40 * k, tx = ((((i * 0.2 + hash(i) * 0.1) * span - go * 0.6) % span) + span) % span - 20 * k;
+    p(plum, tx - k, f - 9 * k, 2 * k, 9 * k);
+    oval(p, plum, tx, f - 13 * k, 5 * k + 1, 6 * k + 1);
+    oval(p, i % 2 ? moss : leaf, tx, f - 13 * k, 5 * k, 6 * k);
+  }
+  land(st, [196, 240, 160], [70, 168, 124], go);
+  p([240, 226, 184], 0, f + 2, W, 5 * k);
+  p([212, 192, 148], 0, f + 2 + 5 * k, W, 1);
+  // A stone in the road for each step, under Aesel's hooves on its beat.
+  for (let i = 0; i < steps; i++) {
+    const sx = x + (first + i - b) * stride;
+    if (sx < -8 || sx > W + 8) continue;
+    oval(p, plum, sx, f + 2 + 2 * k, 4 * k + 1, k + 2);
+    oval(p, taken[i] ? gold : b > first + i + 0.5 ? [190, 176, 190] : cream, sx, f + 2 + 2 * k, 4 * k, k + 1);
+  }
+  const ago = b - last, moving = ago < 0.5, hop = moving ? whole(abs(sin(ago * 2 * PI)) * 2 * k) : 0;
+  aesel(p, x, f - hop, r.result === "win" ? "happy" : moving ? "run" + (floor(b * 4) % 4) : stance(was, b), k);
+  peak(st, ...back(st, x, hop), load(st, was), { lean: moving ? sin(ago * 2 * PI) * 2 * k : 0, flag: b });
   const on = floor(b) - first;
   frame(st, r, 2, b < first - 2 ? "walk on the beat" : b < first ? ["ready", "go"][floor(b) - first + 2] ?? "" : on < steps ? "step" : "");
 }

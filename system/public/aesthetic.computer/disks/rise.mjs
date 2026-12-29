@@ -3,9 +3,9 @@
 // asleep before dawn. Hold to stand it up, and let go between the marks:
 // short of them it sinks back for one more try, past them it topples.
 
-import { again, crossed, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=091055598d0a";
-import { amber, cream, gold, plum, stage, white } from "../lib/onebut-art.mjs?v=8e487a83e13c";
-import { aesel, backdrop, frame, sing, told } from "../lib/onebut-tale.mjs?v=92e3e92626ed";
+import { again, crossed, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=ff91a91c3fb8";
+import { amber, cream, gold, hash, oval, plum } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
+import { aesel, frame, mix, orb, scene, sing, told } from "../lib/onebut-tale.mjs?v=aad4ee5fc53e";
 
 const { floor, max, min, round: whole } = Math;
 const low = 0.62, high = 0.9; // The marks, as shares of standing.
@@ -24,20 +24,36 @@ function boot($) {
 }
 
 function paint($) {
-  const st = stage($), { r: p, cx, floor: f } = st, b = r.beat, won = r.result === "win";
-  backdrop(st, 0, was, b);
+  const st = scene($, 0), { r: p, cx, W, H, floor: f, k, head } = st, b = r.beat, won = r.result === "win", lost = r.result === "lose";
+  // 🛖 The stable before dawn: a plank wall, a bed of straw, and a window.
+  p([58, 40, 76], 0, 0, W, f);
+  for (let x = (W % 12) >> 1; x < W; x += 12) p([46, 31, 64], x, 0, 1, f);
+  for (let i = 0; i < 9; i++) p([72, 52, 92], whole(hash(i) * W), whole(hash(i + 20) * f), 3, 1);
+  p([92, 64, 84], 0, f, W, H - f);
+  p([128, 92, 100], 0, f, W, 2);
+  // 🪟 The sun climbs into the window as Aesel gets up: between the marks, all of it is in the pane.
+  const ww = 24 * k, wh = 26 * k, wx = min(W - ww - 4, cx + 6 * k), top = max(head + 3, f - 34 * k - wh), sill = top + wh, rad = 5 * k;
+  const day = min(1, stood / high), inside = stood >= low && stood <= high;
+  const sy = sill - rad - ((stood - low) / (high - low)) * (wh - 2 * rad);
+  p(plum, wx - 2, top - 2, ww + 4, wh + 4);
+  for (let j = 0; j < wh; j++) p(mix(mix([40, 34, 96], [120, 170, 240], day), mix([92, 66, 140], [255, 200, 160], day), j / wh), wx, top + j, ww, 1);
+  if (!lost || stood <= high) orb(p, wx + ww / 2, sy, rad, inside || won ? gold : amber, top, sill);
+  p(plum, wx, top + (wh >> 1), ww, 1);
+  p(plum, wx + (ww >> 1), top, 1, wh);
+  p([150, 108, 110], wx - 4, sill + 2, ww + 8, 2 * k);
+  // The light it throws on the floor, and the straw.
+  const ax = max(17 * k, cx - 16 * k);
+  if (inside || won) for (let j = 0; j < 3 * k; j++) p([170, 128, 110], ax - 6 * k + j * 2, f + 3 + j, 30 * k, 1);
+  oval(p, [200, 156, 78], ax, f + 1, 19 * k, 3 * k);
+  for (let i = 0; i < 16; i++) p(i % 3 ? gold : cream, ax - 17 * k + whole(hash(i + 5) * 34 * k), f - 1 - whole(hash(i + 60) * 2 * k), 3, 1);
   // Asleep, then getting its legs under it, then up.
-  const name = won ? (floor(b * 2) % 2 ? "happy" : "idle") : r.result ? "sleepy" : stood < 0.3 ? "sleepy" : stood < low ? "shy" : "wonder";
-  aesel(p, cx - 4, f, name);
-  // How far up it is: a post beside it, with the two marks.
-  const x = cx + 20, tall = 26, top = f - tall - 2;
-  p(plum, x - 1, top - 1, 6, tall + 2);
-  p(cream, x, top, 4, tall);
-  p(stood > high ? [236, 68, 82] : gold, x, top + tall - whole(min(1, stood) * tall), 4, whole(min(1, stood) * tall));
-  for (const mark of [low, high]) p(plum, x - 3, top + tall - whole(mark * tall), 10, 1);
-  p(amber, x + 6, top + tall - whole(high * tall), 2, whole((high - low) * tall));
-  p(white, x + 1, top + 1, 1, 3);
-  frame(st, r, 0, b < 0 ? "wake up" : holding ? "let go at the marks" : tries ? "once more" : "hold to stand");
+  const name = won ? (floor(b * 2) % 2 ? "happy" : "idle") : lost || stood < 0.3 ? "sleepy" : stood < low ? "shy" : "wonder";
+  aesel(p, ax, f, name, k);
+  if (name === "sleepy") for (let i = 0; i < 3; i++) { // z z z
+    const up = ((b * 0.5 + i / 3) % 1) * 14 * k;
+    p(cream, ax + 12 * k + i * 3 * k, f - 16 * k - whole(up), 1 + i, 1);
+  }
+  frame(st, r, 0, b < 0 ? "wake up" : holding ? "let go in the window" : tries ? "once more" : "hold to raise the sun");
 }
 
 function act($) {

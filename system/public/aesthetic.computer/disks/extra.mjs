@@ -2,10 +2,10 @@
 // A word with a letter too many squeezed into it. Tap the letter that does
 // not belong and the rest close up. One tap.
 
-import { after, again, leave, round, since } from "../lib/onebut.mjs?v=091055598d0a";
-import { stage } from "../lib/onebut-art.mjs?v=8e487a83e13c";
-import { beside, buzz, ding, finish, hear, hit, known, letter, odd, pick, row, step, tap, top, word } from "../lib/onebut-spell.mjs?v=4f19e179d443";
-import { block, enter, frame, page, point, pow, scene } from "../lib/spell-ink.mjs?v=a3c48c85b685";
+import { after, again, leave, round, since } from "../lib/onebut.mjs?v=ff91a91c3fb8";
+import { stage } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
+import { beside, buzz, ding, finish, hear, hit, known, letter, odd, pick, row, step, tap, top, word } from "../lib/onebut-spell.mjs?v=2ed3101f1890";
+import { block, enter, frame, page, point, pow, scene } from "../lib/spell-ink.mjs?v=1243bde98d60";
 
 const { floor, min, random, sin, PI } = Math;
 let r, text, mixed, where, took;

@@ -3,9 +3,9 @@
 // Three stones come down, one after another. Press as each reaches Aesel's
 // back to catch it on the heap. Two caught make a mountain.
 
-import { again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=091055598d0a";
-import { plum, stage } from "../lib/onebut-art.mjs?v=8e487a83e13c";
-import { back, backdrop, frame, heights, mountain, picture, sing, sung, told } from "../lib/onebut-tale.mjs?v=92e3e92626ed";
+import { again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=ff91a91c3fb8";
+import { clouds, hills, land, oval, plum, sky, white } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
+import { aesel, back, frame, full, peak, scene, sing, stance, sung, told } from "../lib/onebut-tale.mjs?v=aad4ee5fc53e";
 
 const { abs, floor, max } = Math;
 const lands = [4.5, 6.5, 8.5], fall = 2; // The beat each stone lands on, and the beats it takes to come down.
@@ -25,19 +25,26 @@ function boot($) {
 const caught = () => fate.filter((f) => f === "caught").length;
 
 function paint($) {
-  const st = stage($), { r: p, cx, floor: f } = st, b = r.beat, x = cx - 4, [mx, my] = back(st, x);
-  backdrop(st, 1, was, b);
-  const high = r.result === "win" ? heights.won : r.result ? heights.lost : 3 + caught() * 6;
-  picture(st, 1, was, b, x, { high: caught() || r.result ? high : 0, name: r.result === "win" ? "happy" : undefined });
+  const st = scene($, 1), { r: p, cx, floor: f, k } = st, b = r.beat, x = cx + 5 * k, [mx, my] = back(st, x);
+  // ☁️ Early, under a tall sky the stones come down out of.
+  sky(st, [104, 150, 236], [255, 214, 196]);
+  clouds(st, b);
+  hills(st, [140, 200, 170], 0, 13 * k);
+  land(st, [186, 232, 160], [84, 166, 128]);
+  const most = full(st), got = caught(), high = r.result === "win" ? most : r.result ? most * 0.45 : got ? most * (0.16 + got * 0.28) : 0;
+  const fresh = fate.some((fated, i) => fated === "caught" && b - lands[i] < 0.4); // It sags under a new stone.
+  aesel(p, x, f, r.result === "win" ? "happy" : fresh ? "shy" : stance(was, b), k);
+  peak(st, mx, my + (fresh ? k : 0), high);
   lands.forEach((land, i) => {
-    const k = (b - (land - fall)) / fall, top = my - high;
-    if (fate[i] === "caught" || k < 0) return;
+    const t = (b - (land - fall)) / fall, top = my - high, size = 4 * k;
+    if (fate[i] === "caught" || t < 0) return;
     // A stone missed rolls off behind.
-    const off = fate[i] === "lost" ? (b - land) * 14 : 0, y = k < 1 ? -8 + (top + 8) * k * k : top + off * 0.6, sx = mx - off;
+    const off = fate[i] === "lost" ? (b - land) * 16 * k : 0, y = t < 1 ? -8 + (top + 8) * t * t : top + off * 0.7, sx = mx - off;
     if (y > f + 2) return;
-    p(plum, sx - 4, y - 5, 8, 6);
-    p([170, 146, 226], sx - 3, y - 4, 6, 4);
-    p([214, 200, 244], sx - 2, y - 4, 2, 1);
+    oval(p, plum, sx, y - size, size + 1, size + 1);
+    oval(p, [170, 146, 226], sx, y - size, size, size);
+    p([220, 208, 246], sx - size + 2, y - size - 2, size, 1);
+    if (t < 1) for (const side of [-1, 1]) p(white, mx + side * (size + 3 + (floor(b * 2) % 2)) - (side < 0 ? 2 : 0), top - 1, 2, 1); // Where it lands.
   });
   frame(st, r, 1, b < sung(1) ? "catch the stones" : "press as it lands");
 }

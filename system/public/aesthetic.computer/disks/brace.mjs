@@ -3,11 +3,11 @@
 // gusts cross the hill. Hold while a gust blows and the mountain stays up;
 // let go when it passes, or the mountain is pushed over the other way.
 
-import { again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=091055598d0a";
-import { cloud, stage, white } from "../lib/onebut-art.mjs?v=8e487a83e13c";
-import { backdrop, frame, picture, sing, told } from "../lib/onebut-tale.mjs?v=92e3e92626ed";
+import { again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=ff91a91c3fb8";
+import { cloud, land, leaf, moss, oval, plum, sky, sun, white } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
+import { aesel, back, frame, load, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=aad4ee5fc53e";
 
-const { abs, floor, max, min } = Math;
+const { abs, floor, max, min, round: whole } = Math;
 const gusts = [[4, 5.6], [7, 8.8]]; // The beats each gust blows from and to.
 let r, was, lean, holding, wind;
 
@@ -32,16 +32,41 @@ const blowing = (b) => gusts.some(([from, to]) => b >= from && b < to);
 const coming = (b) => gusts.some(([from]) => b >= from - 1 && b < from);
 
 function paint($) {
-  const st = stage($), { r: p, cx, W, floor: f } = st, b = r.beat, x = cx - 4, lost = r.result === "lose";
-  backdrop(st, 3, was, b);
-  // The gust: a cloud that crosses from the left, and streaks of wind with it.
+  const st = scene($, 3), { r: p, cx, W, floor: f, k, head } = st, b = r.beat, x = cx - 2 * k, lost = r.result === "lose";
+  // 🏜️ Noon on the flats: a high sun, far mesas, and nothing to stand behind.
+  sky(st, [70, 164, 255], [236, 244, 255]);
+  sun(p, W - 16, head + 12, b);
+  for (let i = 0; i < 3; i++) {
+    const mx = whole((i * 0.42 - 0.08) * W), wide = whole(W * 0.3), tall = (9 + i * 4) * k;
+    p([232, 170, 132], mx, f - tall, wide, tall);
+    p([246, 196, 150], mx, f - tall, wide, k);
+    p([206, 140, 120], mx + wide - 3 * k, f - tall, 3 * k, tall);
+  }
+  land(st, [250, 228, 160], [224, 184, 116], 0, false);
+  // 🌬️ The gust: a cloud across the top, streaks down the whole sky, a weed bowling along the ground.
+  let blow = 0;
   gusts.forEach(([from, to], n) => {
-    const k = (b - (from - 1)) / (to - from + 1);
-    if (k < 0 || k > 1.15) return;
-    cloud(p, -18 + k * (W + 36), f - 40 - n * 4, 0.9);
-    for (let i = 0; i < 5; i++) p(white, -30 + k * (W + 60) - i * 13, f - 34 + i * 5, 7 + (i % 2) * 4, 1);
+    const t = (b - (from - 1)) / (to - from + 1);
+    if (t < 0 || t > 1.15) return;
+    blow = b >= from && b < to ? 1 : 0.3;
+    cloud(p, -18 * k + t * (W + 36 * k), head + 8 + n * 4, k);
+    for (let i = 0; i < 9; i++) p(white, ((-30 + t * (W + 70) * 1.6 - i * 23) % (W + 40)) - 10, head + 6 + whole(i * (f - head - 8) / 9), 8 + (i % 3) * 5, 1);
+    const wx = -10 + t * (W + 20), wy = f - 3 * k - whole(abs(Math.sin(t * 22)) * 5 * k);
+    oval(p, [150, 104, 84], wx, wy, 3 * k, 3 * k);
+    oval(p, [206, 160, 110], wx, wy, 3 * k - 1, 3 * k - 1);
+    p([150, 104, 84], wx - 2 * k, wy, 4 * k, 1);
   });
-  picture(st, 3, was, b, x, { lean: lost ? (lean > 0 ? 16 : -16) : lean * 9, name: r.result === "win" ? "happy" : holding ? "wonder" : lost ? "shy" : undefined, high: lost ? 6 : undefined });
+  for (const [at, tall] of [[0.12, 15], [0.9, 11]]) { // Cactus, bent by the wind.
+    for (let j = 0; j < tall * k; j++) {
+      const bend = whole(blow * (j / (tall * k)) ** 2 * 4 * k), bx = whole(at * W) + bend, y = f - 1 - j;
+      p(plum, bx - 2 * k, y, 4 * k, 1);
+      p(j % 3 ? moss : leaf, bx - 2 * k + 1, y, 4 * k - 2, 1);
+      if (j === whole(tall * k * 0.5)) p(moss, bx - 5 * k, y - 3 * k, 2 * k, 4 * k), p(moss, bx - 5 * k, y, 4 * k, k);
+    }
+  }
+  const high = load(st, was);
+  aesel(p, x, f, r.result === "win" ? "happy" : holding ? "wonder" : lost ? "shy" : stance(was, b), k);
+  peak(st, ...back(st, x), lost ? high * 0.4 : high, { lean: lost ? (lean > 0 ? high : -high) * 0.9 : lean * high * 0.45, flag: lost ? undefined : b });
   frame(st, r, 3, blowing(b) ? "hold!" : holding ? "let go" : coming(b) ? "here it comes" : b < 3 ? "brace for the wind" : "");
 }
 

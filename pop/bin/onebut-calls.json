@@ -1,62 +1,847 @@
 {
  "spell": {
-  "gap": ["fill the gap", ["fill", "the", "gap"], ["D4", "E4", "G4"]],
-  "jumble": ["spell it out", ["spell", "it", "out"], ["G4", "E4", "D4"]],
-  "extra": ["one too many", ["one", "too", "ma", "ny"], ["D4", "D4", "G4", "E4"]],
-  "spelt": ["which is right?", ["which", "is", "right"], ["E4", "D4", "G4"]],
-  "drizzle": ["catch the word", ["catch", "the", "word"], ["B3", "D4", "G4"]],
-  "yay": ["yay", ["yay"], ["G4"]],
-  "aww": ["aww", ["aww"], ["B3"]],
-  "tally": ["how'd you do?", ["how'd", "you", "do"], ["G4", "E4", "G4"]],
-  "gap-how": ["tap the missing letter", ["tap", "the", "mis", "sing", "let", "ter"], ["D4", "E4", "G4", "E4", "D4", "B3"], 1.3],
-  "jumble-how": ["tap them in order", ["tap", "them", "in", "or", "der"], ["G4", "E4", "D4", "E4", "G4"], 1.3],
-  "extra-how": ["pop the extra letter", ["pop", "the", "ex", "tra", "let", "ter"], ["B3", "D4", "E4", "G4", "E4", "D4"], 1.3],
-  "spelt-how": ["tap the right one", ["tap", "the", "right", "one"], ["D4", "E4", "G4", "G4"], 1.3],
-  "drizzle-how": ["tap its letters", ["tap", "its", "let", "ters"], ["G4", "E4", "D4", "B3"], 1.3]
+  "gap": [
+   "fill the gap",
+   [
+    "fill",
+    "the",
+    "gap"
+   ],
+   [
+    "D4",
+    "E4",
+    "G4"
+   ]
+  ],
+  "jumble": [
+   "spell it out",
+   [
+    "spell",
+    "it",
+    "out"
+   ],
+   [
+    "G4",
+    "E4",
+    "D4"
+   ]
+  ],
+  "extra": [
+   "one too many",
+   [
+    "one",
+    "too",
+    "ma",
+    "ny"
+   ],
+   [
+    "D4",
+    "D4",
+    "G4",
+    "E4"
+   ]
+  ],
+  "spelt": [
+   "which is right?",
+   [
+    "which",
+    "is",
+    "right"
+   ],
+   [
+    "E4",
+    "D4",
+    "G4"
+   ]
+  ],
+  "drizzle": [
+   "catch the word",
+   [
+    "catch",
+    "the",
+    "word"
+   ],
+   [
+    "B3",
+    "D4",
+    "G4"
+   ]
+  ],
+  "yay": [
+   "yay",
+   [
+    "yay"
+   ],
+   [
+    "G4"
+   ]
+  ],
+  "aww": [
+   "aww",
+   [
+    "aww"
+   ],
+   [
+    "B3"
+   ]
+  ],
+  "tally": [
+   "how'd you do?",
+   [
+    "how'd",
+    "you",
+    "do"
+   ],
+   [
+    "G4",
+    "E4",
+    "G4"
+   ]
+  ],
+  "gap-how": [
+   "tap the missing letter",
+   [
+    "tap",
+    "the",
+    "mis",
+    "sing",
+    "let",
+    "ter"
+   ],
+   [
+    "D4",
+    "E4",
+    "G4",
+    "E4",
+    "D4",
+    "B3"
+   ],
+   1.3
+  ],
+  "jumble-how": [
+   "tap them in order",
+   [
+    "tap",
+    "them",
+    "in",
+    "or",
+    "der"
+   ],
+   [
+    "G4",
+    "E4",
+    "D4",
+    "E4",
+    "G4"
+   ],
+   1.3
+  ],
+  "extra-how": [
+   "pop the extra letter",
+   [
+    "pop",
+    "the",
+    "ex",
+    "tra",
+    "let",
+    "ter"
+   ],
+   [
+    "B3",
+    "D4",
+    "E4",
+    "G4",
+    "E4",
+    "D4"
+   ],
+   1.3
+  ],
+  "spelt-how": [
+   "tap the right one",
+   [
+    "tap",
+    "the",
+    "right",
+    "one"
+   ],
+   [
+    "D4",
+    "E4",
+    "G4",
+    "G4"
+   ],
+   1.3
+  ],
+  "drizzle-how": [
+   "tap its letters",
+   [
+    "tap",
+    "its",
+    "let",
+    "ters"
+   ],
+   [
+    "G4",
+    "E4",
+    "D4",
+    "B3"
+   ],
+   1.3
+  ]
  },
  "sea": {
-  "pearl": ["feed the clam", ["feed", "the", "clam"], ["C4", "D4", "F4"]],
-  "float": ["float up", ["float", "up"], ["C4", "F4"]],
-  "squirt": ["fill and squirt", ["fill", "and", "squirt"], ["F4", "D4", "C4"]],
-  "catch": ["catch the stars", ["catch", "the", "stars"], ["A3", "C4", "F4"]],
-  "shy": ["sneak", ["sneak"], ["C4"]],
-  "yay": ["yay", ["yay"], ["F4"]],
-  "aww": ["aww", ["aww"], ["A3"]],
-  "tally": ["how'd you do?", ["how'd", "you", "do"], ["C4", "A3", "C4"]],
-  "pearl-how": ["drop the pearl", ["drop", "the", "pearl"], ["D4", "C4", "C4"], 1.3],
-  "float-how": ["hold to float", ["hold", "to", "float"], ["C4", "D4", "F4"], 1.3],
-  "squirt-how": ["hold, let go on the wave", ["hold", "let", "go", "on", "the", "wave"], ["F4", "D4", "C4", "D4", "C4", "A3"], 1.3],
-  "catch-how": ["catch the starfish", ["catch", "the", "star", "fish"], ["C4", "D4", "F4", "G4"], 1.3],
-  "shy-how": ["hold to sneak", ["hold", "to", "sneak"], ["A3", "C4", "D4"], 1.3]
+  "pearl": [
+   "feed the clam",
+   [
+    "feed",
+    "the",
+    "clam"
+   ],
+   [
+    "C4",
+    "D4",
+    "F4"
+   ]
+  ],
+  "float": [
+   "float up",
+   [
+    "float",
+    "up"
+   ],
+   [
+    "C4",
+    "F4"
+   ]
+  ],
+  "squirt": [
+   "fill and squirt",
+   [
+    "fill",
+    "and",
+    "squirt"
+   ],
+   [
+    "F4",
+    "D4",
+    "C4"
+   ]
+  ],
+  "catch": [
+   "catch the stars",
+   [
+    "catch",
+    "the",
+    "stars"
+   ],
+   [
+    "A3",
+    "C4",
+    "F4"
+   ]
+  ],
+  "shy": [
+   "sneak",
+   [
+    "sneak"
+   ],
+   [
+    "C4"
+   ]
+  ],
+  "yay": [
+   "yay",
+   [
+    "yay"
+   ],
+   [
+    "F4"
+   ]
+  ],
+  "aww": [
+   "aww",
+   [
+    "aww"
+   ],
+   [
+    "A3"
+   ]
+  ],
+  "tally": [
+   "how'd you do?",
+   [
+    "how'd",
+    "you",
+    "do"
+   ],
+   [
+    "C4",
+    "A3",
+    "C4"
+   ]
+  ],
+  "pearl-how": [
+   "drop the pearl",
+   [
+    "drop",
+    "the",
+    "pearl"
+   ],
+   [
+    "D4",
+    "C4",
+    "C4"
+   ],
+   1.3
+  ],
+  "float-how": [
+   "hold to float",
+   [
+    "hold",
+    "to",
+    "float"
+   ],
+   [
+    "C4",
+    "D4",
+    "F4"
+   ],
+   1.3
+  ],
+  "squirt-how": [
+   "hold, let go on the wave",
+   [
+    "hold",
+    "let",
+    "go",
+    "on",
+    "the",
+    "wave"
+   ],
+   [
+    "F4",
+    "D4",
+    "C4",
+    "D4",
+    "C4",
+    "A3"
+   ],
+   1.3
+  ],
+  "catch-how": [
+   "catch the starfish",
+   [
+    "catch",
+    "the",
+    "star",
+    "fish"
+   ],
+   [
+    "C4",
+    "D4",
+    "F4",
+    "G4"
+   ],
+   1.3
+  ],
+  "shy-how": [
+   "hold to sneak",
+   [
+    "hold",
+    "to",
+    "sneak"
+   ],
+   [
+    "A3",
+    "C4",
+    "D4"
+   ],
+   1.3
+  ]
  },
  "space": {
-  "hover": ["stay in the beam", ["stay", "in", "the", "beam"], ["E4", "D4", "C4", "E4"]],
-  "count": ["charge them up", ["charge", "them", "up"], ["A3", "C4", "E4"]],
-  "dodge": ["dodge the rocks", ["dodge", "the", "rocks"], ["E4", "C4", "A3"]],
-  "comet": ["catch a comet", ["catch", "a", "comet"], ["C4", "D4", "E4"]],
-  "moonwalk": ["turn around", ["turn", "a", "round"], ["E4", "C4", "E4"]],
-  "yay": ["yay", ["yay"], ["E4"]],
-  "aww": ["aww", ["aww"], ["A3"]],
-  "tally": ["how'd you do?", ["how'd", "you", "do"], ["E4", "C4", "E4"]],
-  "hover-how": ["tap to hover", ["tap", "to", "ho", "ver"], ["E4", "D4", "C4", "A3"], 1.3],
-  "count-how": ["charge them all, then stop", ["charge", "them", "all", "then", "stop"], ["A3", "C4", "E4", "D4", "A3"], 1.3],
-  "dodge-how": ["remember the rocks", ["re", "mem", "ber", "the", "rocks"], ["E4", "D4", "C4", "D4", "A3"], 1.3],
-  "comet-how": ["press and hold", ["press", "and", "hold"], ["C4", "D4", "E4"], 1.3],
-  "moonwalk-how": ["get both stars", ["get", "both", "stars"], ["A3", "C4", "E4"], 1.3]
+  "hover": [
+   "stay in the beam",
+   [
+    "stay",
+    "in",
+    "the",
+    "beam"
+   ],
+   [
+    "E4",
+    "D4",
+    "C4",
+    "E4"
+   ]
+  ],
+  "count": [
+   "charge them up",
+   [
+    "charge",
+    "them",
+    "up"
+   ],
+   [
+    "A3",
+    "C4",
+    "E4"
+   ]
+  ],
+  "dodge": [
+   "dodge the rocks",
+   [
+    "dodge",
+    "the",
+    "rocks"
+   ],
+   [
+    "E4",
+    "C4",
+    "A3"
+   ]
+  ],
+  "comet": [
+   "catch a comet",
+   [
+    "catch",
+    "a",
+    "comet"
+   ],
+   [
+    "C4",
+    "D4",
+    "E4"
+   ]
+  ],
+  "moonwalk": [
+   "turn around",
+   [
+    "turn",
+    "a",
+    "round"
+   ],
+   [
+    "E4",
+    "C4",
+    "E4"
+   ]
+  ],
+  "yay": [
+   "yay",
+   [
+    "yay"
+   ],
+   [
+    "E4"
+   ]
+  ],
+  "aww": [
+   "aww",
+   [
+    "aww"
+   ],
+   [
+    "A3"
+   ]
+  ],
+  "tally": [
+   "how'd you do?",
+   [
+    "how'd",
+    "you",
+    "do"
+   ],
+   [
+    "E4",
+    "C4",
+    "E4"
+   ]
+  ],
+  "hover-how": [
+   "tap to hover",
+   [
+    "tap",
+    "to",
+    "ho",
+    "ver"
+   ],
+   [
+    "E4",
+    "D4",
+    "C4",
+    "A3"
+   ],
+   1.3
+  ],
+  "count-how": [
+   "charge them all, then stop",
+   [
+    "charge",
+    "them",
+    "all",
+    "then",
+    "stop"
+   ],
+   [
+    "A3",
+    "C4",
+    "E4",
+    "D4",
+    "A3"
+   ],
+   1.3
+  ],
+  "dodge-how": [
+   "remember the rocks",
+   [
+    "re",
+    "mem",
+    "ber",
+    "the",
+    "rocks"
+   ],
+   [
+    "E4",
+    "D4",
+    "C4",
+    "D4",
+    "A3"
+   ],
+   1.3
+  ],
+  "comet-how": [
+   "press and hold",
+   [
+    "press",
+    "and",
+    "hold"
+   ],
+   [
+    "C4",
+    "D4",
+    "E4"
+   ],
+   1.3
+  ],
+  "moonwalk-how": [
+   "get both stars",
+   [
+    "get",
+    "both",
+    "stars"
+   ],
+   [
+    "A3",
+    "C4",
+    "E4"
+   ],
+   1.3
+  ]
  },
  "spooky": {
-  "creak": ["tiptoe", ["tip", "toe"], ["D4", "F4"]],
-  "knock": ["knock it back", ["knock", "it", "back"], ["F4", "D4", "A3"]],
-  "potion": ["drop it in", ["drop", "it", "in"], ["A3", "D4", "F4"]],
-  "web": ["let it down", ["let", "it", "down"], ["F4", "D4", "A3"]],
-  "duck": ["duck", ["duck"], ["D4"]],
-  "yay": ["yay", ["yay"], ["F4"]],
-  "aww": ["aww", ["aww"], ["A3"]],
-  "tally": ["how'd you do?", ["how'd", "you", "do"], ["F4", "D4", "F4"]],
-  "creak-how": ["hop the creaky boards", ["hop", "the", "crea", "ky", "boards"], ["D4", "F4", "G4", "F4", "D4"], 1.3],
-  "knock-how": ["echo the owl", ["e", "cho", "the", "owl"], ["D4", "D4", "F4", "D4"], 1.3],
-  "potion-how": ["drop the one on the sign", ["drop", "the", "one", "on", "the", "sign"], ["A3", "C4", "D4", "F4", "D4", "D4"], 1.3],
-  "web-how": ["land softly", ["land", "soft", "ly"], ["F4", "D4", "A3"], 1.3],
-  "duck-how": ["hold to duck the light", ["hold", "to", "duck", "the", "light"], ["D4", "C4", "D4", "F4", "G4"], 1.3]
+  "creak": [
+   "tiptoe",
+   [
+    "tip",
+    "toe"
+   ],
+   [
+    "D4",
+    "F4"
+   ]
+  ],
+  "knock": [
+   "knock it back",
+   [
+    "knock",
+    "it",
+    "back"
+   ],
+   [
+    "F4",
+    "D4",
+    "A3"
+   ]
+  ],
+  "potion": [
+   "drop it in",
+   [
+    "drop",
+    "it",
+    "in"
+   ],
+   [
+    "A3",
+    "D4",
+    "F4"
+   ]
+  ],
+  "web": [
+   "let it down",
+   [
+    "let",
+    "it",
+    "down"
+   ],
+   [
+    "F4",
+    "D4",
+    "A3"
+   ]
+  ],
+  "duck": [
+   "duck",
+   [
+    "duck"
+   ],
+   [
+    "D4"
+   ]
+  ],
+  "yay": [
+   "yay",
+   [
+    "yay"
+   ],
+   [
+    "F4"
+   ]
+  ],
+  "aww": [
+   "aww",
+   [
+    "aww"
+   ],
+   [
+    "A3"
+   ]
+  ],
+  "tally": [
+   "how'd you do?",
+   [
+    "how'd",
+    "you",
+    "do"
+   ],
+   [
+    "F4",
+    "D4",
+    "F4"
+   ]
+  ],
+  "creak-how": [
+   "hop the creaky boards",
+   [
+    "hop",
+    "the",
+    "crea",
+    "ky",
+    "boards"
+   ],
+   [
+    "D4",
+    "F4",
+    "G4",
+    "F4",
+    "D4"
+   ],
+   1.3
+  ],
+  "knock-how": [
+   "echo the owl",
+   [
+    "e",
+    "cho",
+    "the",
+    "owl"
+   ],
+   [
+    "D4",
+    "D4",
+    "F4",
+    "D4"
+   ],
+   1.3
+  ],
+  "potion-how": [
+   "drop the one on the sign",
+   [
+    "drop",
+    "the",
+    "one",
+    "on",
+    "the",
+    "sign"
+   ],
+   [
+    "A3",
+    "C4",
+    "D4",
+    "F4",
+    "D4",
+    "D4"
+   ],
+   1.3
+  ],
+  "web-how": [
+   "land softly",
+   [
+    "land",
+    "soft",
+    "ly"
+   ],
+   [
+    "F4",
+    "D4",
+    "A3"
+   ],
+   1.3
+  ],
+  "duck-how": [
+   "hold to duck the light",
+   [
+    "hold",
+    "to",
+    "duck",
+    "the",
+    "light"
+   ],
+   [
+    "D4",
+    "C4",
+    "D4",
+    "F4",
+    "G4"
+   ],
+   1.3
+  ]
+ },
+ "tale": {
+  "rise": [
+   "I'm a little donkey",
+   [
+    "i'm",
+    "a",
+    "lit",
+    "tle",
+    "don",
+    "key"
+   ],
+   [
+    "D4",
+    "E4",
+    "F#4",
+    "F#4",
+    "A4",
+    "F#4"
+   ]
+  ],
+  "heap": [
+   "with a mountain on my back",
+   [
+    "with",
+    "a",
+    "moun",
+    "tain",
+    "on",
+    "my",
+    "back"
+   ],
+   [
+    "E4",
+    "E4",
+    "A4",
+    "B4",
+    "A4",
+    "F#4",
+    "E4"
+   ]
+  ],
+  "trot": [
+   "I carry it all morning",
+   [
+    "i",
+    "car",
+    "ry",
+    "it",
+    "all",
+    "mor",
+    "ning"
+   ],
+   [
+    "D4",
+    "F#4",
+    "F#4",
+    "E4",
+    "A4",
+    "B4",
+    "A4"
+   ]
+  ],
+  "brace": [
+   "I carry it past noon",
+   [
+    "i",
+    "car",
+    "ry",
+    "it",
+    "past",
+    "noon"
+   ],
+   [
+    "D4",
+    "F#4",
+    "F#4",
+    "E4",
+    "A4",
+    "A4"
+   ]
+  ],
+  "sunset": [
+   "the sun goes down behind me",
+   [
+    "the",
+    "sun",
+    "goes",
+    "down",
+    "be",
+    "hind",
+    "me"
+   ],
+   [
+    "A4",
+    "B4",
+    "A4",
+    "F#4",
+    "E4",
+    "D4",
+    "D4"
+   ]
+  ],
+  "tally": [
+   "it was my shadow all along",
+   [
+    "it",
+    "was",
+    "my",
+    "sha",
+    "dow",
+    "all",
+    "a",
+    "long"
+   ],
+   [
+    "D4",
+    "E4",
+    "F#4",
+    "A4",
+    "F#4",
+    "E4",
+    "E4",
+    "D4"
+   ],
+   1.3
+  ]
  }
 }

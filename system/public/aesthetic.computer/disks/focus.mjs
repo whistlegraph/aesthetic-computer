@@ -4,9 +4,9 @@
 // away down the table; let go, and it comes back. Keep the star sharp: every
 // beat it is sharp lights a lamp over it, and eight lamps win.
 
-import { after, again, crossed, end, leave as quiet, press, round, tick, up } from "../lib/onebut.mjs?v=091055598d0a";
-import { frame, stage } from "../lib/onebut-art.mjs?v=8e487a83e13c";
-import { arrived, dusk, failed, gem, open, prism, ready, shape, shot, star } from "../lib/taprax.mjs?v=3ec7338555bf";
+import { after, again, crossed, end, leave as quiet, press, round, tick, up } from "../lib/onebut.mjs?v=ff91a91c3fb8";
+import { frame, stage } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
+import { arrived, dusk, failed, gem, open, prism, ready, shape, shot, star } from "../lib/taprax.mjs?v=37fa790bfcc7";
 
 const { abs, cos, floor, hypot, max, min, random, sin, PI } = Math;
 // The focus is counted in closeness (1 / metres), as a lens's ring turns.

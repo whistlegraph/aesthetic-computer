@@ -2,10 +2,10 @@
 // A word, read once: then one of its letters hops away. Three letter blocks
 // stand on the desk: tap the one that fills the gap. One tap.
 
-import { again, cue, leave, round, since } from "../lib/onebut.mjs?v=091055598d0a";
-import { stage } from "../lib/onebut-art.mjs?v=8e487a83e13c";
-import { buzz, consonants, ding, even, finish, hear, hit, letter, over, row, shelf, shuffle, step, tap, vowels, word } from "../lib/onebut-spell.mjs?v=4f19e179d443";
-import { block, enter, frame, MILK, page, point, pow, scene } from "../lib/spell-ink.mjs?v=a3c48c85b685";
+import { again, cue, leave, round, since } from "../lib/onebut.mjs?v=ff91a91c3fb8";
+import { stage } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
+import { buzz, consonants, ding, even, finish, hear, hit, letter, over, row, shelf, shuffle, step, tap, vowels, word } from "../lib/onebut-spell.mjs?v=2ed3101f1890";
+import { block, enter, frame, MILK, page, point, pow, scene } from "../lib/spell-ink.mjs?v=1243bde98d60";
 
 const { floor, min, random, sin, PI } = Math;
 const out = 2; // The beat the letter leaves on.
