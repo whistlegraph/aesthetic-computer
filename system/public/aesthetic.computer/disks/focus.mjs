@@ -4,7 +4,7 @@
 // away down the table; let go, and it comes back. Keep the star sharp: every
 // beat it is sharp lights a lamp over it, and eight lamps win.
 
-import { after, again, crossed, end, leave as quiet, press, round, tick, up } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { after, again, crossed, end, leave as quiet, press, round, tick, up } from "../lib/onebut.mjs?v=5d0a3825d9dd";
 import { frame, stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
 import { arrived, dusk, failed, gem, open, prism, ready, shape, shot, star } from "../lib/taprax.mjs?v=206989f3d835";
 

@@ -2,10 +2,10 @@
 // A word, read once: then one of its letters hops away. Three letter blocks
 // stand on the desk: tap the one that fills the gap. One tap.
 
-import { again, cue, end, leave, round, since } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { again, cue, end, leave, round, since } from "../lib/onebut.mjs?v=5d0a3825d9dd";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { buzz, consonants, ding, hear, hit, letter, name, row, shelf, shuffle, step, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=703cef2deb9a";
-import { block, frame, MILK, page, pow, scene } from "../lib/spell-ink.mjs?v=46ff658ba36b";
+import { buzz, consonants, ding, hear, hit, letter, name, row, shelf, shuffle, step, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=bc83df108164";
+import { block, enter, frame, MILK, page, point, pow, scene } from "../lib/spell-ink.mjs?v=97d7e5be921e";
 
 const { floor, min, random, sin, PI } = Math;
 const out = 2; // The beat the letter leaves on.
@@ -28,6 +28,7 @@ const blocks = (st) => shelf(st, 3).map((b, i) => ({ ...b, ch: options[i] }));
 const between = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k, h: a.h + (b.h - a.h) * k });
 
 function boot($) {
+  enter($);
   start($);
 }
 
@@ -48,12 +49,13 @@ function paint($) {
     const mine = took?.i === i, since = mine ? b - took.at : -1, to = places[hole];
     if (mine && won) return block(st, box.ch, between(box, to, min(1, since * 3)), { tint: i, pop: since, lift: sin(min(1, since * 3) * PI) * 8 }); // Into the gap.
     const shake = mine && since < 0.5 ? sin(b * 8 * PI) * 2 * (1 - since * 2) : 0;
-    block(st, box.ch, { ...box, x: box.x + shake }, { tint: i, fade: r.result ? 0.45 : 1, lift: !r.result && floor(b) % 3 === i ? 1.5 : 0, turn: sin(b * PI + i * 2) * 0.05 });
+    block(st, box.ch, { ...box, x: box.x + shake }, { tint: i, hover: !r.result, fade: r.result ? 0.45 : 1, lift: !r.result && floor(b) % 3 === i ? 1.5 : 0, turn: sin(b * PI + i * 2) * 0.05 });
   });
   frame(st, r, b < out ? "read it" : "fill the gap");
 }
 
 function act($) {
+  point($);
   const { event: e, sound } = $, at = tap(r, e);
   if (!at || took || since(r) < out) return;
   const st = stage($), boxes = blocks(st), i = hit(st, boxes, at);

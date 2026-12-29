@@ -8,7 +8,7 @@
 // join. It moves on by itself, or at a press. `tally:sea` hands on to that
 // set of `1buts` once it has been read.
 
-import { cue, down, leave, round, since, tick } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { cue, down, leave, round, since, tick } from "../lib/onebut.mjs?v=5d0a3825d9dd";
 import { bun, candy, cream, dusk, frost, gold, heart, hills, hollow, land, pink, plum, rose, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
 import { set, type } from "../lib/onebut-type.mjs?v=27888a5863ed";
 import { board } from "../lib/games.mjs?v=910cc5a42406";
@@ -17,7 +17,7 @@ import { beatMs, tunes } from "../lib/merry-tune.mjs?v=bb119bcb7f27";
 import * as sea from "../lib/onebut-sea.mjs?v=1ecb83f10963";
 import * as space from "../lib/onebut-space.mjs?v=cd44f5fdf780";
 import * as spooky from "../lib/onebut-spooky.mjs?v=715422e6f5c0";
-import * as spell from "../lib/onebut-spell.mjs?v=703cef2deb9a";
+import * as spell from "../lib/spell-ink.mjs?v=97d7e5be921e";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const places = { sea, space, spooky, spell }; // The meadow's own is drawn here.
@@ -39,6 +39,7 @@ function boot($) {
   code ||= qr(list, { errorCorrectLevel: ErrorCorrectLevel.L }).modules; // A clean screen needs little correction: fewer, larger cells.
   board(r.set).then((found) => (who = found)); // 🏆 Read while the hearts ring in.
   place = places[r.set];
+  place?.enter?.($); // 👆 Its own hand, if it has one.
   voice = $.colon.find((word) => word === "jeffrey" || word === "prutti"); // The ad-lib voice the run asked for.
   next = $.colon.find((word) => word !== voice);
   gone = false;
@@ -62,8 +63,9 @@ function hand({ system, jump }) {
 }
 
 function paint($) {
-  const st = stage($), { r: p, cx, floor: f, W, H, s, ink, screen } = st, b = r.beat;
   const run = $.system.merry?.judged ? $.system.merry : null;
+  if (place?.tally) return place.tally($, { r, row, first, step, landing, good, turn, asked, who, me, code, next, run }); // 🖋️ A set drawn in ink draws its own report card (lib/spell-ink.mjs).
+  const st = stage($), { r: p, cx, floor: f, W, H, s, ink, screen } = st, b = r.beat;
   if (place) place.backdrop(st, b);
   else {
     sky(st, [96, 78, 196], [255, 168, 184]);
@@ -145,6 +147,7 @@ function sides({ ink, screen }, { s, floor: f }, mid, top) {
 
 function act($) {
   const { event: e, system, jump } = $;
+  place?.point?.($);
   if (!down(e) || since(r) < 1) return;
   if (next) hand($);
   else if (system.merry?.judged) system.merry.report();

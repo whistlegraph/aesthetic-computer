@@ -2,7 +2,7 @@
 // One button. The bun runs through the meadow and a toadstool comes up on
 // every fourth beat: press to hop over it.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=5d0a3825d9dd";
 import { amber, bun, candy, clouds, cream, frame, hills, land, leaf, moss, oval, pixel, plum, rose, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
 
 const { abs, max, round: whole, sin, PI } = Math;

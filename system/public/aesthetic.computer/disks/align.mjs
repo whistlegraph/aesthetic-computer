@@ -4,7 +4,7 @@
 // goes round them in steps, a beat at each of four views, round and round.
 // Press while it stands where the heart is. One press.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=5d0a3825d9dd";
 import { frame, stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
 import { arrived, blend, dusk, failed, open, ready, shape, shot, tiles } from "../lib/taprax.mjs?v=206989f3d835";
 

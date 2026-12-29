@@ -3,10 +3,10 @@
 // the right order and each hops up into its place. One wrong tap is let
 // go; a second loses.
 
-import { again, end, leave, round, since } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { again, end, leave, round, since } from "../lib/onebut.mjs?v=5d0a3825d9dd";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { buzz, ding, hear, hit, letter, name, row, shelf, shuffle, step, tap, top, word } from "../lib/onebut-spell.mjs?v=703cef2deb9a";
-import { block, frame, page, pow, scene } from "../lib/spell-ink.mjs?v=46ff658ba36b";
+import { buzz, ding, hear, hit, letter, name, row, shelf, shuffle, step, tap, top, word } from "../lib/onebut-spell.mjs?v=bc83df108164";
+import { block, enter, frame, page, point, pow, scene } from "../lib/spell-ink.mjs?v=97d7e5be921e";
 
 const { floor, min, random, sin, PI } = Math;
 let r, text, tiles, placed, misses;
@@ -26,6 +26,7 @@ const slots = (st) => row(st, text.length, top(st), 13);
 const blocks = (st) => shelf(st, text.length).map((b, i) => ({ ...b, ch: tiles[i].ch, gone: tiles[i].to >= 0 }));
 
 function boot($) {
+  enter($);
   start($);
 }
 
@@ -38,7 +39,7 @@ function paint($) {
     const tile = tiles[i], shook = b - tile.shook;
     if (tile.to < 0) {
       const shake = shook < 0.5 ? sin(b * 8 * PI) * 2 * (1 - shook * 2) : 0;
-      return block(st, tile.ch, { ...box, x: box.x + shake }, { tint: tile.tint, turn: tile.lean + sin(b * PI + i) * 0.04, fade: r.result ? 0.45 : 1, lift: !r.result && floor(b * 2) % text.length === i ? 1.5 : 0 });
+      return block(st, tile.ch, { ...box, x: box.x + shake }, { tint: tile.tint, hover: !r.result, turn: tile.lean + sin(b * PI + i) * 0.04, fade: r.result ? 0.45 : 1, lift: !r.result && floor(b * 2) % text.length === i ? 1.5 : 0 });
     }
     const to = places[tile.to], k = min(1, (b - tile.at) * 3), hop = sin(k * PI) * 9; // Up, over and into its place.
     block(st, tile.ch, { x: box.x + (to.x - box.x) * k, y: box.y + (to.y - box.y) * k - hop, w: box.w + (to.w - box.w) * k, h: box.h + (to.h - box.h) * k },
@@ -48,6 +49,7 @@ function paint($) {
 }
 
 function act($) {
+  point($);
   const { event: e, sound } = $, at = tap(r, e);
   if (!at) return;
   const st = stage($), boxes = blocks(st);

@@ -3,7 +3,7 @@
 // faster: hold to slow it, and bring it to the fly's shelf gently. Too fast
 // and the thread twangs it back up, once; held all the way, it never arrives.
 
-import { after, again, crossed, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { after, again, crossed, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=5d0a3825d9dd";
 import { frame, gold, oval, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
 import { candle, cobweb, gable, mascot, pane, room, spider } from "../lib/onebut-spooky.mjs?v=715422e6f5c0";
 

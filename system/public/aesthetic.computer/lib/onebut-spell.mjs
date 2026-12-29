@@ -3,17 +3,15 @@
 // their blocks stand, and what is heard: a note and the letter's name for
 // each block tapped, and the word when the round is over. These games are
 // tapped, not timed: a finger on the block, or the letter's key. They are
-// drawn by spell-ink; the page and Dot the bookworm at the foot of this file
-// are the tally's, in the pixels the tally is drawn in.
+// drawn by spell-ink.
 
-import { since, tick } from "./onebut.mjs?v=6b958c1bf03e";
-import { bark, cream, hash, leaf, moss, oval, plum, rose, white } from "./onebut-art.mjs?v=0c3806a49cd8";
+import { since, tick } from "./onebut.mjs?v=5d0a3825d9dd";
 import { said } from "./onebut-said.mjs?v=02f995533413";
 import { all, tricky, words } from "./spell-words.mjs?v=eb4d0a6d6b0d";
 
 export { tricky };
 
-const { floor, max, min, random, round, sin, PI } = Math;
+const { floor, max, min, random, round } = Math;
 
 export const vowels = "aeiou", consonants = "bcdfghklmnprstw", odd = "jqvxz";
 export const pick = (list) => list[floor(random() * list.length)];
@@ -93,46 +91,4 @@ export function shelf(st, n, most = 18) {
   const { H, floor: f } = st;
   if (H - f >= most + 40) return row(st, n, f + 5, most);
   return row(st, n, 0, most, beside(st)).map((b) => ({ ...b, y: f - b.h }));
-}
-
-// 📄 The page and the desk, for the tally.
-export function backdrop({ r, W, H, floor: f }) {
-  r([255, 250, 232], 0, 0, W, f);
-  for (let y = 9; y < f; y += 7) r([186, 220, 242], 0, y, W);
-  r([246, 160, 170], 9, 0, 1, f);
-  for (let y = 16; y < f - 6; y += 24) oval(r, [226, 216, 200], 4, y, 2, 2); // The holes punched down its edge.
-  r([206, 150, 108], 0, f, W, H - f);
-  r([236, 190, 146], 0, f, W, 2);
-  for (let i = 0; i < 9; i++) r([180, 124, 90], round(hash(i) * W), f + 5 + round(hash(i + 30) * max(1, H - f - 10)), 6 + (i % 3) * 3, 1);
-}
-
-// 🐛 Dot, up out of the top of the apple. `x, y` is where the apple sits.
-export function mascot(r, x, y, { look = "open", wave = 0 } = {}) {
-  x = round(x);
-  y = round(y);
-  const up = round(sin(wave * PI) * (look === "joy" ? 2 : 1)) + (look === "dizzy" ? -2 : 0);
-  oval(r, plum, x, y - 8, 10, 9);
-  oval(r, rose, x, y - 8, 9, 8);
-  oval(r, [244, 124, 140], x - 2, y - 9, 6, 5);
-  r(white, x - 6, y - 13, 2, 3);
-  r(bark, x - 5, y - 19, 2, 3);
-  oval(r, moss, x - 8, y - 19, 3, 2);
-  const hx = x + 3, hy = y - 24 - up;
-  r(plum, hx - 4, hy + 4, 8, 6 + up);
-  r(leaf, hx - 3, hy + 4, 6, 6 + up);
-  r(moss, hx - 3, hy + 8, 6, 1);
-  oval(r, plum, hx, hy, 7, 6);
-  oval(r, leaf, hx, hy, 6, 5);
-  r(white, hx - 4, hy - 4, 2, 1);
-  for (const d of [-1, 1]) { // Round glasses.
-    const ex = hx + d * 3;
-    r(plum, ex - 2, hy - 2, 4, 4);
-    r(look === "dizzy" ? cream : white, ex - 1, hy - 1, 2, 2);
-    if (look === "joy") r(plum, ex - 1, hy, 2, 1);
-    else if (look !== "dizzy") r(plum, ex - (d < 0 ? 0 : 1), hy - (look === "wow" ? 1 : 0), 1, 1);
-  }
-  r(plum, hx - 1, hy - 1, 2, 1);
-  if (look === "joy") r(plum, hx - 2, hy + 3, 4, 1), r(rose, hx - 1, hy + 4, 2, 1);
-  else if (look === "wow" || look === "dizzy") r(plum, hx - 1, hy + 3, 2, 2);
-  else r(plum, hx - 1, hy + 3, 2, 1);
 }

@@ -3,10 +3,10 @@
 // letters out of the rain in order, and each flies up to its place. Three
 // wrong letters lose.
 
-import { after, again, crossed, end, leave, round, since } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { after, again, crossed, end, leave, round, since } from "../lib/onebut.mjs?v=5d0a3825d9dd";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { buzz, consonants, ding, hear, hit, letter, name, pick, row, step, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=703cef2deb9a";
-import { block, frame, hearts, page, pow, scene } from "../lib/spell-ink.mjs?v=46ff658ba36b";
+import { buzz, consonants, ding, hear, hit, letter, name, pick, row, step, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=bc83df108164";
+import { block, enter, frame, hearts, page, point, pow, scene } from "../lib/spell-ink.mjs?v=97d7e5be921e";
 
 const { floor, max, min, random, round: whole, sin } = Math;
 const every = 1, fall = 6; // Beats from one letter to the next, and beats a letter takes to come down.
@@ -40,6 +40,7 @@ function place(st, drop, b) {
 }
 
 function boot($) {
+  enter($);
   start($);
 }
 
@@ -53,7 +54,7 @@ function paint($) {
     const box = place(st, drop, b);
     if (drop.missed || (drop.to < 0 && r.result)) return; // The rain stops with the round.
     if (drop.to < 0) {
-      if (box.y + box.h < st.floor + 2) block(st, drop.ch, box, { tint: drop.tint, turn: sin(b * 2 + i * 1.3) * 0.12 });
+      if (box.y + box.h < st.floor + 2) block(st, drop.ch, box, { tint: drop.tint, hover: true, turn: sin(b * 2 + i * 1.3) * 0.12 });
       return;
     }
     const to = places[drop.to], from = place(st, drop, drop.at), k = min(1, (b - drop.at) * 3); // Up to its place.
@@ -64,6 +65,7 @@ function paint($) {
 }
 
 function act($) {
+  point($);
   const { event: e, sound } = $, at = tap(r, e);
   if (!at) return;
   const st = stage($), b = since(r), live = drops.map((drop) => place(st, drop, b));

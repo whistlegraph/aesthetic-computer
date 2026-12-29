@@ -14,18 +14,55 @@ const { abs, ceil, cos, exp, floor, max, min, sin, PI } = Math;
 export const INK = "#191835", MILK = "#fffef4", PAPER = "#fff6df", GOLD = "#ffdc31", ORANGE = "#ff953d", RED = "#ff4054";
 export const PINK = "#ff90b0", HOT = "#ff3fa4", SKY = "#9be9ff", MINT = "#88dfbf", LILAC = "#b79bf0", LEAF = "#37b24d";
 const faces = [PINK, SKY, GOLD, MINT, LILAC, ORANGE], party = [GOLD, HOT, SKY, MINT, ORANGE, LILAC];
-const DESK = "#ffcb91", GRAIN = "#e9a566", MAW = "#5b1030";
+const MAW = "#5b1030";
 const now = () => performance.now();
 const hash = (n) => abs(sin(n * 127.1 + 3.7) * 43758.5453) % 1;
 
 // 🖼️ The frame to draw on: the stage's measures, the layer's pen `g`, and
 // the weight of the line. A preview has no layer, and gets a canvas the
 // size of the screen that `frame` copies down to it.
+// 🌗 Light is a school notebook on a pine desk; dark is the same page by
+// night, on walnut. `pencil` is what is drawn on the page itself, as r,g,b.
+// The blocks, the cards and Dot keep their own colours and ink in both.
+const themes = {
+  light: { wipe: [255, 246, 223], paper: PAPER, rule: "#a9c9ee", margin: "#ff9aa8", hole: "#eadcc2", desk: "#ffcb91", shine: "#ffe0b8", grain: "#e9a566", pencil: "25,24,53" },
+  dark: { wipe: [38, 36, 80], paper: "#262450", rule: "#3d4c8c", margin: "#96486f", hole: "#15142e", desk: "#5e3b2c", shine: "#774c39", grain: "#45291e", pencil: "255,254,244" },
+};
+// Which one is set as the prompt's is, by the runtime (`$.dark`): `dark` or
+// `light` typed there stands; else the Mac app follows the system, and a
+// browser the sky over rax.
 let spare;
-const kept = { quake: -1e9, gaze: null, glad: -1e9, fx: [] };
+const kept = { quake: -1e9, gaze: null, glad: -1e9, fx: [], at: null, pose: null, wagged: 0 };
+
+// 👆 The hand: the finger nopaint points with (`wag`, and its poses). It
+// leans the way it is moved and presses down with a tap. A piece calls
+// `enter` as it opens and hands `point` each event; what `point` learns of
+// where the finger is, the blocks under it rise to.
+function hand(cursor, pose) {
+  if (kept.pose === pose) return;
+  kept.pose = pose;
+  cursor?.(pose);
+}
+export function enter({ cursor }) {
+  kept.pose = kept.at = null;
+  hand(cursor, "wag");
+}
+export function point({ event: e, cursor }) {
+  if (e.is("touch")) hand(cursor, "wag-hold");
+  else if (e.is("lift")) hand(cursor, "wag");
+  else if (e.is("move") && kept.at && abs(e.x - kept.at.x) > 1 && kept.pose !== "wag-hold") {
+    hand(cursor, e.x > kept.at.x ? "wag-right" : "wag-left");
+    kept.wagged = now();
+  }
+  if (e.is("move") || e.is("draw") || e.is("touch")) kept.at = { x: e.x, y: e.y };
+  else if (e.is("lift") && e.device === "touch") kept.at = null; // A finger that has left is over nothing.
+}
+const under = ({ s }, b) => !!kept.at && kept.at.x >= b.x * s && kept.at.x < (b.x + b.w) * s && kept.at.y >= b.y * s && kept.at.y < (b.y + b.h) * s;
+
 export function page($) {
-  const st = stage($), { width: px, height: py } = $.screen;
-  $.wipe?.(255, 246, 223);
+  const st = stage($), { width: px, height: py } = $.screen, t = themes[$.dark ? "dark" : "light"];
+  $.wipe?.(...t.wipe);
+  if (kept.pose?.length > 3 && kept.pose !== "wag-hold" && now() - kept.wagged > 180) hand($.cursor, "wag"); // The finger stands up again.
   let g = $.hd?.()?.ctx;
   if (!g) {
     if (!spare || spare.canvas.width !== px || spare.canvas.height !== py) spare = new OffscreenCanvas(px, py).getContext("2d", { willReadFrequently: true });
@@ -38,7 +75,7 @@ export function page($) {
   g.setLineDash([]);
   const shook = (now() - kept.quake) / 1000; // A wrong tap rattles the page.
   if (shook < 0.3) g.translate(sin(shook * 80) * 1.4 * st.s * (1 - shook / 0.3), 0);
-  return Object.assign(st, { g, px, py, line: max(1.5, st.s * 0.85) });
+  return Object.assign(st, { g, px, py, t, line: max(1.5, st.s * 0.85) });
 }
 
 const fill = (g, color) => ((g.fillStyle = color), g.fill());
@@ -74,44 +111,44 @@ function setting(text, wide, high, most) {
 
 // 📄 The page of a notebook, with what its owner drew in the corners, and the desk it lies on.
 export function paper(st, b = 0) {
-  const { g, px, py, s, floor: f, line } = st, low = f * s;
-  g.fillStyle = PAPER;
+  const { g, px, py, s, floor: f, line, t } = st, low = f * s, pencil = `rgb(${t.pencil})`;
+  g.fillStyle = t.paper;
   g.fillRect(-9 * s, -9 * s, px + 18 * s, py + 18 * s);
   g.globalAlpha = 0.75;
   g.beginPath();
   for (let y = 9 * s; y < low; y += 7 * s) g.moveTo(-9 * s, y), g.lineTo(px + 9 * s, y);
-  pen(g, "#a9c9ee", max(1, s * 0.4));
+  pen(g, t.rule, max(1, s * 0.4));
   g.beginPath();
   g.moveTo(9.5 * s, -9 * s);
   g.lineTo(9.5 * s, low);
-  pen(g, "#ff9aa8", max(1, s * 0.4));
+  pen(g, t.margin, max(1, s * 0.4));
   g.globalAlpha = 1;
-  for (let y = 16 * s; y < low - 6 * s; y += 24 * s) ring(g, 4.5 * s, y, 1.7 * s), fill(g, "#eadcc2"), pen(g, INK, line * 0.5);
+  for (let y = 16 * s; y < low - 6 * s; y += 24 * s) ring(g, 4.5 * s, y, 1.7 * s), fill(g, t.hole), pen(g, INK, line * 0.5);
   // Pencilled in: a sun with a face, a spiral, a heart. They turn with the beat.
   g.globalAlpha = 0.2;
   const sx = px - 13 * s, sy = 21 * s;
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * 2 * PI + b * 0.12, far = 6.5 + (floor(b + i) % 2);
-    g.beginPath(), g.moveTo(sx + cos(a) * 5 * s, sy + sin(a) * 5 * s), g.lineTo(sx + cos(a) * far * s, sy + sin(a) * far * s), pen(g, INK, line * 0.8);
+    g.beginPath(), g.moveTo(sx + cos(a) * 5 * s, sy + sin(a) * 5 * s), g.lineTo(sx + cos(a) * far * s, sy + sin(a) * far * s), pen(g, pencil, line * 0.8);
   }
-  ring(g, sx, sy, 3.8 * s), pen(g, INK, line * 0.8);
-  for (const d of [-1, 1]) ring(g, sx + d * 1.3 * s, sy - 0.8 * s, 0.35 * s), pen(g, INK, line * 0.8);
-  g.beginPath(), g.arc(sx, sy + 0.3 * s, 1.8 * s, 0.15 * PI, 0.85 * PI), pen(g, INK, line * 0.7);
+  ring(g, sx, sy, 3.8 * s), pen(g, pencil, line * 0.8);
+  for (const d of [-1, 1]) ring(g, sx + d * 1.3 * s, sy - 0.8 * s, 0.35 * s), pen(g, pencil, line * 0.8);
+  g.beginPath(), g.arc(sx, sy + 0.3 * s, 1.8 * s, 0.15 * PI, 0.85 * PI), pen(g, pencil, line * 0.7);
   g.beginPath();
   for (let i = 0; i < 44; i++) {
     const a = i * 0.4 + b * 0.25, far = i * 0.13 * s;
     g.lineTo(16 * s + cos(a) * far, low - 9 * s + sin(a) * far);
   }
-  pen(g, INK, line * 0.7);
-  heart(g, 17 * s, 26 * s, 3 * s), pen(g, INK, line * 0.7);
+  pen(g, pencil, line * 0.7);
+  heart(g, 17 * s, 26 * s, 3 * s), pen(g, pencil, line * 0.7);
   g.globalAlpha = 1;
-  g.fillStyle = DESK;
+  g.fillStyle = t.desk;
   g.fillRect(-9 * s, low, px + 18 * s, py - low + 9 * s);
-  g.fillStyle = "#ffe0b8";
+  g.fillStyle = t.shine;
   g.fillRect(-9 * s, low, px + 18 * s, 1.6 * s);
   for (let i = 0; i < 9; i++) {
     const x = hash(i) * px, y = low + (5 + hash(i + 30) * max(1, st.H - f - 10)) * s;
-    g.beginPath(), g.moveTo(x, y), g.lineTo(x + (6 + (i % 3) * 4) * s, y), pen(g, GRAIN, s * 0.7);
+    g.beginPath(), g.moveTo(x, y), g.lineTo(x + (6 + (i % 3) * 4) * s, y), pen(g, t.grain, s * 0.7);
   }
   g.beginPath(), g.moveTo(-9 * s, low), g.lineTo(px + 9 * s, low), pen(g, INK, line);
 }
@@ -125,7 +162,7 @@ function heart(g, x, y, r) {
 // What is left to lose, in the top right corner.
 export function hearts(st, left, of) {
   const { g, s, px, line } = st;
-  for (let i = 0; i < of; i++) heart(g, px - (6 + i * 7.5) * s, 6 * s, 2.7 * s), fill(g, i < left ? RED : "rgba(25,24,53,0.1)"), pen(g, INK, line * 0.75);
+  for (let i = 0; i < of; i++) heart(g, px - (6 + i * 7.5) * s, 6 * s, 2.7 * s), fill(g, i < left ? RED : `rgba(${st.t.pencil},0.12)`), pen(g, INK, line * 0.75);
 }
 
 // 🐛 Dot the bookworm, up out of the apple at `x, y`. Dot watches the last
@@ -182,23 +219,25 @@ export function scene(st, r) {
 // 🧱 A letter block on `b` ({ x, y, w, h } in units). `tint` picks its
 // colour, or `face` gives it; `slot` draws the dashed place a block goes.
 // `turn` leans it, `pop` is the beats since it was tapped (it springs),
-// `lift` raises it and `fade` thins it.
-export function block(st, ch, b, { tint = 0, face, slot = false, lift = 0, glow: lit = false, turn = 0, pop = -1, fade = 1 } = {}) {
-  const { g, s, line } = st, w = b.w * s, h = b.h * s, r = min(w, h) * 0.22;
-  const spring = pop >= 0 ? 1 + 0.3 * exp(-pop * 4.5) * cos(pop * 13) : 1;
+// `lift` raises it and `fade` thins it. One that can be tapped (`hover`)
+// rises to the finger over it, in a gold rim.
+export function block(st, ch, b, { tint = 0, face, slot = false, lift = 0, glow: lit = false, turn = 0, pop = -1, fade = 1, hover = false } = {}) {
+  const { g, s, line, t } = st, w = b.w * s, h = b.h * s, r = min(w, h) * 0.22, hot = hover && under(st, b);
+  const spring = pop >= 0 ? 1 + 0.3 * exp(-pop * 4.5) * cos(pop * 13) : 1, grown = hot ? 1.1 : 1;
   g.save();
-  g.translate((b.x + b.w / 2) * s, (b.y + b.h / 2 - lift) * s);
-  g.rotate(turn);
-  g.scale(spring, 2 - spring);
+  g.translate((b.x + b.w / 2) * s, (b.y + b.h / 2 - lift - (hot ? 1.5 : 0)) * s);
+  g.rotate(turn + (hot ? sin(now() / 90) * 0.05 : 0));
+  g.scale(spring * grown, (2 - spring) * grown);
   g.globalAlpha = fade;
   if (slot) {
-    box(g, -w / 2, -h / 2, w, h, r), fill(g, lit ? "rgba(255,220,49,0.5)" : "rgba(25,24,53,0.05)");
+    box(g, -w / 2, -h / 2, w, h, r), fill(g, lit ? "rgba(255,220,49,0.5)" : `rgba(${t.pencil},0.06)`);
     g.setLineDash([1.8 * s, 2 * s]);
-    pen(g, "rgba(25,24,53,0.45)", line * 0.8);
+    pen(g, `rgba(${t.pencil},0.45)`, line * 0.8);
     g.setLineDash([]);
-    if (ch) write(g, ch, 0, 0, h * 0.46, { color: "rgba(25,24,53,0.32)", weight: 0.17 });
+    if (ch) write(g, ch, 0, 0, h * 0.46, { color: `rgba(${t.pencil},0.36)`, weight: 0.17 });
   } else {
     const color = face || faces[tint % faces.length];
+    if (hot) box(g, -w / 2, -h / 2, w, h + 1.5 * s, r), pen(g, GOLD, line * 3.4);
     box(g, -w / 2, -h / 2 + 1.5 * s, w, h, r), fill(g, INK), pen(g, INK, line); // It stands on its own shadow.
     box(g, -w / 2, -h / 2, w, h, r), fill(g, color), pen(g, INK, line);
     box(g, -w * 0.34, -h * 0.4, w * 0.68, h * 0.13, h * 0.065), fill(g, "rgba(255,255,255,0.5)");
@@ -209,13 +248,16 @@ export function block(st, ch, b, { tint = 0, face, slot = false, lift = 0, glow:
 }
 
 // A card with a word on it, `w` by `h` units, its top left at `x, y`.
-// `mark` puts a tick (true) or a cross (false) on its end.
-export function card(st, text, x, y, w, h, { paper: color = MILK, faint = false, mark, pop = -1, turn = 0 } = {}) {
+// `mark` puts a tick (true) or a cross (false) on its end. One that can be
+// tapped (`hover`) rises to the finger over it, in a gold rim.
+export function card(st, text, x, y, w, h, { paper: color = MILK, faint = false, mark, pop = -1, turn = 0, hover = false } = {}) {
   const { g, s, line } = st, W = w * s, H = h * s, spring = pop >= 0 ? 1 + 0.12 * exp(-pop * 4.5) * cos(pop * 13) : 1;
+  const hot = hover && under(st, { x, y, w, h }), grown = hot ? 1.04 : 1;
   g.save();
-  g.translate((x + w / 2) * s, (y + h / 2) * s);
+  g.translate((x + w / 2) * s, (y + h / 2 - (hot ? 1 : 0)) * s);
   g.rotate(turn);
-  g.scale(spring, 2 - spring);
+  g.scale(spring * grown, (2 - spring) * grown);
+  if (hot) box(g, -W / 2, -H / 2, W, H + 1.3 * s, H * 0.3), pen(g, GOLD, line * 3.4);
   box(g, -W / 2, -H / 2 + 1.3 * s, W, H, H * 0.3), fill(g, INK), pen(g, INK, line);
   box(g, -W / 2, -H / 2, W, H, H * 0.3), fill(g, color), pen(g, INK, line);
   const size = min(H * 0.5, (W * 0.8) / measure(String(text), 1));
@@ -248,13 +290,13 @@ export function pow(st, at, on, kind = "none", ch = "") {
   if (kind === "good") kept.glad = t;
 }
 function sparks(st) {
-  const { g, s, line } = st, t = now();
+  const { g, s, line } = st, t = now(), pencil = `rgb(${st.t.pencil})`;
   kept.fx = kept.fx.filter((one) => t - one.at < 700);
   for (const { x, y, kind, ch, at, seed } of kept.fx) {
     const age = (t - at) / 1000, k = min(1, age / 0.45), out = 1 - (1 - k) ** 3;
     if (kind === "none") {
       g.globalAlpha = 0.5 * (1 - k);
-      ring(g, x, y, (2 + 9 * out) * s), pen(g, INK, line * 0.8);
+      ring(g, x, y, (2 + 9 * out) * s), pen(g, pencil, line * 0.8);
       g.globalAlpha = 1;
       continue;
     }
@@ -270,12 +312,12 @@ function sparks(st) {
       continue;
     }
     g.globalAlpha = 1 - k;
-    ring(g, x, y, (5 + 19 * out) * s), pen(g, INK, line * 2.4 * (1 - k) + 0.5);
+    ring(g, x, y, (5 + 19 * out) * s), pen(g, pencil, line * 2.4 * (1 - k) + 0.5);
     ring(g, x, y, (3 + 15 * out) * s), pen(g, party[floor(seed) % party.length], line * 2 * (1 - k) + 0.5);
     g.globalAlpha = 1;
     for (let i = 0; i < 8; i++) { // Rays.
       const a = (i / 8) * 2 * PI + seed, from = (9 + 14 * out) * s, to = from + 6 * s * (1 - k);
-      if (k < 1) g.beginPath(), g.moveTo(x + cos(a) * from, y + sin(a) * from), g.lineTo(x + cos(a) * to, y + sin(a) * to), pen(g, INK, line);
+      if (k < 1) g.beginPath(), g.moveTo(x + cos(a) * from, y + sin(a) * from), g.lineTo(x + cos(a) * to, y + sin(a) * to), pen(g, pencil, line);
     }
     g.globalAlpha = min(1, 2.5 * (1 - age / 0.7));
     for (let i = 0; i < 7; i++) { // Confetti, thrown up and falling.
@@ -330,27 +372,141 @@ export function frame(st, r, word) {
   if (!word) r.called = null;
   else if (!r.result && word !== r.called && r.adlib?.(String(word)) !== false) r.called = word;
   const clock = r.clock.time().getTime(), sung = r.said?.sung, singing = !r.result && sung && clock < r.said.till + 250;
-  const shown = singing ? sung.map(([syllable]) => syllable).join("") : r.result || !word ? "" : String(word);
-  if (shown) {
-    // On the desk: under the blocks, where they are laid on it.
-    const deep = H - f >= 58, from = (deep ? f + 27 : f + 3) * s, till = (H - 7) * s;
-    const fit = setting(shown, wide, till - from, 11 * s), words = shown.split(" ").length, heard = (clock - (r.said?.at || 0)) / 1000;
-    const part = singing ? sung.flatMap(([syllable, at]) => [...syllable].map(() => heard - at)) : null; // For each letter, how long ago its syllable began.
-    let before = 0, letters = 0;
-    fit.rows.forEach((row, i) => {
-      const first = before, start = letters, spaces = [...row].reduce((list, c, n) => (c === " " ? [...list, n] : list), []);
-      const which = (n) => first + spaces.filter((at) => at < n).length; // The word a letter is in.
-      write(g, row, px / 2, till - (fit.rows.length - i - 0.5) * fit.size * 1.5, fit.size, singing ? {
-        tint: (n) => (part[start + n] < 0 ? MILK : part[start + n] < 0.28 ? GOLD : PINK),
-        jolt: (n) => [0, part[start + n] >= 0 && part[start + n] < 0.16 ? -fit.size * 0.3 * (1 - part[start + n] / 0.16) : 0, 0],
-      } : {
-        colors: [r.beat < 0 ? GOLD : MILK],
-        jolt: (n) => [0, pop && (r.beat < 0 || floor(r.beat) % words === which(n)) ? -fit.size * 0.18 : 0, 0], // Before the game opens the words hop together; in it, one a beat, in turn.
-      });
-      before += row.split(" ").length;
-      letters += row.length + 1;
+  if (singing) {
+    const heard = (clock - r.said.at) / 1000, part = sung.flatMap(([syllable, at]) => [...syllable].map(() => heard - at)); // For each letter, how long ago its syllable began.
+    caption(st, sung.map(([syllable]) => syllable).join(""), {
+      tint: (n) => (part[n] < 0 ? MILK : part[n] < 0.28 ? GOLD : PINK),
+      hop: (n) => (part[n] >= 0 && part[n] < 0.16 ? 0.3 * (1 - part[n] / 0.16) : 0),
+    });
+  } else if (!r.result && word) {
+    const words = String(word).split(" ").length; // Before the game opens the words hop together; in it, one a beat, in turn.
+    caption(st, String(word), { color: r.beat < 0 ? GOLD : MILK, hop: (n, w) => (pop && (r.beat < 0 || floor(r.beat) % words === w) ? 0.18 : 0) });
+  }
+  if (r.alone && r.result) write(g, "again in a moment", px / 2, py - 5 * s, 3 * s, { weight: 0.14, color: `rgb(${st.t.pencil})` });
+  st.flush?.();
+}
+
+// Fat words set as large as `wide` by `high` allow, in rows, the last on
+// `foot`. `tint(n)` colours letter `n` of the whole text, and `hop(n, w)`
+// lifts it, by a share of its height: `w` is the word it is in.
+function rows(st, text, foot, wide, high, most, { color = MILK, tint, hop, x = st.px / 2 } = {}) {
+  const { g } = st, fit = setting(text, wide, high, most);
+  let before = 0, letters = 0;
+  fit.rows.forEach((row, i) => {
+    const first = before, start = letters, spaces = [...row].reduce((list, c, n) => (c === " " ? [...list, n] : list), []);
+    const which = (n) => first + spaces.filter((at) => at < n).length; // The word a letter is in.
+    write(g, row, x, foot - (fit.rows.length - i - 0.5) * fit.size * 1.5, fit.size, {
+      tint: (n) => (tint ? tint(start + n) : color),
+      jolt: hop && ((n) => [0, -fit.size * hop(start + n, which(n)), 0]),
+    });
+    before += row.split(" ").length;
+    letters += row.length + 1;
+  });
+  return fit;
+}
+// Words on the desk: under the blocks, where they are laid on it.
+export function caption(st, text, look) {
+  const { s, px, H, floor: f } = st, from = (H - f >= 58 ? f + 27 : f + 3) * s, till = (H - 7) * s;
+  return rows(st, text, till, px - 8 * s, till - from, 11 * s, look);
+}
+
+// The end of a frame that `frame` does not close: the taps, over everything.
+export function close(st) {
+  sparks(st);
+  st.flush?.();
+}
+
+// 🏁 The report card of a run through the set (disks/tally.mjs hands over
+// what it knows): bunting, the question sung a word at a time, a heart for
+// each game, the count on the desk, and then who plays here beside a QR code
+// to the list of games.
+export function tally($, { r, row, first, step, landing, good, turn, asked, who, me, code, next, run }) {
+  const st = page($), { g, s, px, py, cx, floor: f, line, t } = st, b = r.beat, pencil = `rgb(${t.pencil})`;
+  paper(st, b);
+  // Bunting, under the corner label.
+  const high = max(24, py * 0.06), flags = ceil(px / (9 * s)), sag = (x) => high + sin((x / px) * PI) * 5 * s;
+  g.beginPath();
+  for (let x = -s; x <= px + s; x += 4 * s) g.lineTo(x, sag(x));
+  pen(g, INK, line);
+  for (let i = 0; i < flags; i++) {
+    const x = (i + 0.5) * (px / flags), sway = sin(b * PI + i) * 0.6 * s;
+    g.beginPath(), g.moveTo(x - 3.4 * s, sag(x - 3.4 * s)), g.lineTo(x + 3.4 * s, sag(x + 3.4 * s)), g.lineTo(x + sway, sag(x) + 7 * s), g.closePath();
+    fill(g, party[i % party.length]), pen(g, INK, line * 0.8);
+  }
+  const shown = row.filter((game, i) => b >= first + i * step), wins = shown.filter((game) => game.won).length;
+  const landed = !run || b >= landing, glad = landed && good, social = b >= turn; // Dot waits for the count, as you do.
+  dot(st, cx, f, { look: glad ? "joy" : "open", wave: b });
+  const wide = px - 10 * s, sky = high + 10 * s, text = asked.map(([word]) => word).join("");
+  // The question, and a heart for each game: each springs in as it rings.
+  // On an upright screen they are over Dot's head, the question filling the
+  // sky. A wide one has no sky to fill, so the question stands to Dot's left
+  // and the hearts to his right.
+  const split = (f - 60) * s - sky < 12 * s, side = px / 2 - 21 * s, low = (f - 5) * s;
+  const size = min(split ? 6 * s : 4.4 * s, (split ? side : wide) / max(1, row.length) / 2.7);
+  const hx = split ? px - 4 * s - side / 2 : px / 2, hy = split ? (sky + low) / 2 : (f - 41) * s;
+  if (!social) {
+    shown.forEach(({ won }, i) => {
+      const since = b - first - i * step, spring = 1 + 0.6 * exp(-since * 5) * cos(since * 14), bob = landed && won && floor(b * 2) % row.length === i ? size * 0.4 : 0;
+      g.save(), g.translate(hx + (i - (row.length - 1) / 2) * size * 2.7, hy - bob), g.scale(spring, spring);
+      heart(g, 0, 0, size), fill(g, won ? RED : `rgba(${t.pencil},0.12)`), pen(g, INK, line);
+      if (won) ring(g, -size * 0.45, -size * 0.35, size * 0.22, size * 0.32, 0.6), fill(g, "rgba(255,255,255,0.6)");
+      g.restore();
+    });
+    const heard = b / 2, part = asked.flatMap(([word, at]) => [...word].map(() => heard - at)); // For each letter, how long ago its word was sung.
+    const room = split ? side : wide, foot = split ? low : hy - size * 1.9, fit = setting(text, room, foot - sky, 17 * s);
+    rows(st, text, foot - max(0, (foot - sky - fit.rows.length * fit.size * 1.5) / 2), room, foot - sky, 17 * s, {
+      x: split ? 4 * s + side / 2 : px / 2,
+      tint: (n) => (part[n] < 0 ? MILK : part[n] < 0.28 ? GOLD : PINK),
+      hop: (n) => (part[n] >= 0 && part[n] < 0.16 ? 0.3 * (1 - part[n] / 0.16) : 0),
+    });
+  } else sides(st, { who, me, code }, sky);
+  // The answer, on the desk: the count hops at each game won, and dances once it has landed well.
+  if (!run) caption(st, "press for 1buts", { hop: (n, w) => (b - floor(b) < 0.25 && floor(b) % 3 === w ? 0.18 : 0) });
+  else if (shown.length) {
+    const rang = first + row.findLastIndex((game, i) => game.won && i < shown.length) * step; // The beat of the last heart won.
+    caption(st, `${wins} won`, {
+      color: !landed ? MILK : good ? GOLD : SKY,
+      hop: (n) => (landed ? (good ? 0.12 * (1 + sin((b - landing) * 2 * PI - n * 0.9)) : 0) : wins && b - rang < 0.25 ? 0.25 : 0),
     });
   }
-  if (r.alone && r.result) write(g, "again in a moment", px / 2, py - 5 * s, 3 * s, { weight: 0.14 });
-  st.flush?.();
+  if (next) write(g, `next: ${next}`, px / 2, py - 4 * s, 3 * s, { weight: 0.14, color: pencil });
+  close(st);
+}
+// 🏆 Who plays this set, and the way in for a friend: two cards, a column
+// each side of Dot or side by side over its head, whichever gives the QR
+// code the larger cells.
+function sides(st, { who, me, code }, top) {
+  const { g, s, px, floor: f, line } = st, mid = px / 2, edge = 3 * s, cell = (w, h) => min(w - 4 * s, h - 10 * s) / (code.length + 2);
+  const beside = { w: mid - 17 * s - edge, h: f * s - 3 * s - top, xs: [edge, mid + 17 * s] };
+  const over = { w: mid - edge - 1.5 * s, h: (f - 36) * s - top, xs: [edge, mid + 1.5 * s] };
+  const { w, h, xs } = cell(over.w, over.h) > cell(beside.w, beside.h) ? over : beside, k = cell(w, h);
+  if (k < 0.8) return; // No room for a code a camera could read.
+  const sheet = (x, y, wide, tall) => {
+    box(g, x, y + 1.3 * s, wide, tall, 3 * s), fill(g, INK), pen(g, INK, line);
+    box(g, x, y, wide, tall, 3 * s), fill(g, MILK), pen(g, INK, line);
+  };
+  // The players: how many there are, then the handles with the most wins. Handles are set in the system's own face: they have their own letters.
+  if (who) {
+    const lines = [[who.players ? `${who.players} player${who.players === 1 ? "" : "s"}` : "no players yet"], ...who.top.map(({ handle, won }) => [handle, String(won)])];
+    if (!me) lines.push(["log in to join"]);
+    const fits = lines.slice(0, max(1, floor((h - 4 * s) / (7 * s)))), each = min(10 * s, (h - 4 * s) / fits.length);
+    sheet(xs[0], top, w, fits.length * each + 4 * s);
+    g.textBaseline = "middle";
+    fits.forEach(([text, wins], i) => {
+      const y = top + 2 * s + (i + 0.5) * each, size = min(each * 0.62, (w - 6 * s) / 7);
+      if (!i || !wins) return write(g, text, xs[0] + w / 2, y, min(each * 0.5, (w - 6 * s) / measure(text, 1)), { weight: 0.17, color: i ? "rgba(25,24,53,0.55)" : INK });
+      g.font = `700 ${size}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`;
+      g.fillStyle = text === me ? HOT : INK;
+      g.textAlign = "left";
+      g.fillText(text, xs[0] + 3 * s, y, w - 6 * s - size * 1.6);
+      g.textAlign = "right";
+      g.fillText(wins, xs[0] + w - 3 * s, y);
+    });
+  }
+  // The QR code, ink on milk with a quiet rim, and where it leads.
+  const side = (code.length + 2) * k, x = xs[1] + (w - side) / 2;
+  sheet(x - 2 * s, top, side + 4 * s, side + 9 * s);
+  g.fillStyle = INK;
+  code.forEach((cells, j) => cells.forEach((dark, i) => dark && g.fillRect(x + (i + 1) * k - 0.2, top + 2 * s + (j + 1) * k - 0.2, k + 0.4, k + 0.4)));
+  write(g, "all games", x + side / 2, top + side + 5.4 * s, min(3.6 * s, side / measure("all games", 1)), { weight: 0.17 });
 }
