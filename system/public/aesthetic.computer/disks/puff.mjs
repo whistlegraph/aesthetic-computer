@@ -2,7 +2,7 @@
 // One button. Every press is a puff of air: fill the balloon before the
 // beats run out and it carries the bun off.
 
-import { after, again, end, leave, press, round, tick } from "../lib/onebut.mjs?v=e701e50af00b";
+import { after, again, end, leave, press, round, tick } from "../lib/onebut.mjs?v=cb0d655f485b";
 import { bun, clouds, frame, hills, land, leaf, moss, oval, pink, plum, rose, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=45e25cb45323";
 
 const { min, round: whole, sin, PI } = Math;

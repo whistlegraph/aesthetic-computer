@@ -5,7 +5,7 @@
 // `1buts sea` (or meadow, space, spooky) stays in one set and laps it.
 
 const sets = {
-  meadow: "8-ringer 8-brim 8-puff 6-dont 8-peek 8-leap",
+  meadow: "8-ringer 8-brim 8-puff 6-dont 8-peek 8-leap 8-hoop",
   sea: "8-pearl 8-float 8-squirt 8-catch 8-shy",
   space: "8-hover 8-count 8-dodge 8-comet 8-moonwalk",
   spooky: "8-creak 8-knock 8-potion 8-web 8-duck",

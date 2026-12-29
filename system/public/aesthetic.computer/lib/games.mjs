@@ -17,7 +17,7 @@ const rax = (names) => names.split(" ").map((name) => ({ name, at: `rax ${name}`
 export const games = [
   { name: "1buts", says: "Sets of one-button games, one after another on one tune." },
   { name: "meadow", at: "1buts meadow", in: "1buts", says: "The bun's meadow." },
-  ...one("meadow", "ringer brim puff dont peek leap"),
+  ...one("meadow", "ringer brim puff dont peek leap hoop"),
   { name: "sea", at: "1buts sea", in: "1buts", says: "Ink the octopus, under the sea." },
   ...one("sea", "pearl float squirt catch shy"),
   { name: "space", at: "1buts space", in: "1buts", says: "Bolt the robot, on the moon." },

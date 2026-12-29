@@ -2,7 +2,7 @@
 // The look the one-button games share: fat pixels on a grid that fits the
 // screen, a plum outline, a sky, a ground, and the bun who plays every game.
 
-import { glow } from "./games.mjs?v=c059ec1ad4c7";
+import { glow } from "./games.mjs?v=d67854abb29d";
 import { set, type } from "./onebut-type.mjs?v=27888a5863ed";
 
 const { min, max, round, floor, ceil, sin, cos, sqrt, abs, PI } = Math;
