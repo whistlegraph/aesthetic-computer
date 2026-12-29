@@ -2,8 +2,8 @@
 // One button, and this time it is left alone: the bun is asleep. A press
 // wakes it. Wait the night out to win.
 
-import { after, again, end, leave, press, round, tick } from "../lib/onebut.mjs?v=64c34e01a0b3";
-import { bun, candy, cream, dusk, frame, glint, gold, heart, hills, land, moon, pixel, plum, rose, shower, sky, stage, stars } from "../lib/onebut-art.mjs?v=59e4dc45c81a";
+import { after, again, end, leave, press, round, tick } from "../lib/onebut.mjs?v=a24338a43048";
+import { bun, candy, cream, dusk, frame, glint, gold, heart, hills, land, moon, pixel, plum, rose, shower, sky, stage, stars } from "../lib/onebut-art.mjs?v=45e25cb45323";
 
 const { floor, min, round: whole, sin, cos, PI } = Math;
 let r, nights;

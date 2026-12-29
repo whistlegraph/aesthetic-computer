@@ -7,6 +7,7 @@
 //   node pop/bin/onebut-calls.mjs --hear     also ask Whisper what each chanted line says
 // A take is paid for once and kept in pop/out/onebut-calls/takes; chanting and cutting are local and free.
 // Writes system/public/aesthetic.computer/lib/onebut/calls-<set>.mp3 and lib/onebut-calls.mjs (the reels' index).
+// The index also says when each syllable of a call is sung (`sung`), so a game can light the word as it is heard.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -42,11 +43,11 @@ mkdirSync(join(lib, "onebut"), { recursive: true });
 // 🗣️ So the words read over a tune: no rumble, less mud, more consonant, then pressed forward and held under full scale.
 const clear = "highpass=f=120,equalizer=f=280:t=q:w=1:g=-3,equalizer=f=3200:t=q:w=1.1:g=6,equalizer=f=7000:t=q:w=1.5:g=3," +
   "acompressor=threshold=-24dB:ratio=5:attack=4:release=90:makeup=8,alimiter=limit=0.9:level=disabled";
-const rate = 44100, gap = 0.18, lead = 0.03, tail = 0.08; // The reel: silence between calls, and how far a span reaches past its call.
+const rate = 44100, gap = 0.18, lead = 0.03, tail = 0.08, slow = 1.08; // The reel: silence between calls, and how far a span reaches past its call.
 const reels = {};
 for (const [set, lines] of Object.entries(sets)) {
   if (only.length && !only.includes(set)) continue;
-  const pcm = [], calls = {};
+  const pcm = [], calls = {}, sung = {};
   let at = gap;
   pcm.push(Buffer.alloc(Math.round(gap * rate) * 2));
   for (const [key, [text, syllables, notes]] of Object.entries(lines)) {
@@ -57,7 +58,7 @@ for (const [set, lines] of Object.entries(sets)) {
     }
     const chant = join(bank, "chant", `${slug(text)}-${notes.join("").replace(/#/g, "s")}.wav`);
     if (!existsSync(chant)) {
-      const report = run(join(repo, "pop/.venv/bin/python"), ["-W", "ignore", join(here, "aesthetivox-chant.py"), `${take}.mp3`, `${take}.json`, notes.join(","), chant, "--slow", "1.08"]);
+      const report = run(join(repo, "pop/.venv/bin/python"), ["-W", "ignore", join(here, "aesthetivox-chant.py"), `${take}.mp3`, `${take}.json`, notes.join(","), chant, "--slow", String(slow)]);
       console.log(`${set}/${key}: ${report.trim().split("\n").pop()}`);
     }
     // Trim the silence at both ends (the chant leaves a long room tail), keep a short ring.
@@ -66,6 +67,17 @@ for (const [set, lines] of Object.entries(sets)) {
       "-ar", String(rate), "-ac", "1", "-f", "s16le", "-"], { maxBuffer: 1 << 26 });
     const seconds = raw.length / 2 / rate;
     calls[key] = [+(at - lead).toFixed(3), +(at + seconds + tail).toFixed(3)];
+    // 🎤 When each syllable starts, in seconds from the start of the call's span. The chant slows the take, and the
+    // trim above takes the silence off its front. A syllable that opens a word carries the space before it.
+    const head = execFileSync("ffmpeg", ["-loglevel", "error", "-i", chant, "-af", "silenceremove=start_periods=1:start_threshold=-45dB",
+      "-ar", String(rate), "-ac", "1", "-f", "s16le", "-"], { maxBuffer: 1 << 26 }).length / 2 / rate;
+    const cut = +execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", chant], { encoding: "utf8" }) - head;
+    let rest = text;
+    sung[key] = JSON.parse(readFileSync(`${take}.json`, "utf8")).syllables.map((syl, i) => {
+      const space = i > 0 && /^\s/.test(rest);
+      rest = rest.trimStart().slice(syl.text.length);
+      return [(space ? " " : "") + syl.text, +Math.max(0, lead + syl.from * slow - cut).toFixed(3)];
+    });
     pcm.push(raw, Buffer.alloc(Math.round(gap * rate) * 2));
     at += seconds + gap;
     if (hear) {
@@ -77,7 +89,7 @@ for (const [set, lines] of Object.entries(sets)) {
   }
   const file = join(lib, "onebut", `calls-${set}.mp3`);
   execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "s16le", "-ar", String(rate), "-ac", "1", "-i", "-", "-b:a", "128k", file], { input: Buffer.concat(pcm) });
-  reels[set] = { file: `aesthetic.computer/lib/onebut/calls-${set}.mp3`, length: +at.toFixed(3), calls };
+  reels[set] = { file: `aesthetic.computer/lib/onebut/calls-${set}.mp3`, length: +at.toFixed(3), calls, sung };
   console.log(`${set}: ${Object.keys(calls).length} calls, ${at.toFixed(1)} s → ${file.replace(repo + "/", "")}`);
 }
 
@@ -87,7 +99,10 @@ try { Object.assign(reels, { ...(await import(index + "?" + Date.now())).reels, 
 writeFileSync(index, `// onebut-calls, 26.12.28
 // The announcer: @jeffrey's voice, chanted onto notes (pop/bin/onebut-calls.mjs
 // makes the takes and writes this file). Each set of games has one reel of
-// calls; a call is its [start, end] in seconds on that reel.
+// calls; a call is its [start, end] in seconds on that reel. \`sung\` is each
+// syllable of a call and when it starts, in seconds from the call's start; a
+// syllable that opens a word carries the space before it.
 
-export const reels = ${JSON.stringify(reels, null, 2).replace(/\[\s+([\d.]+),\s+([\d.]+)\s+\]/g, "[$1, $2]")};
+export const reels = ${JSON.stringify(reels, (k, v) => (Array.isArray(v) && !v.some((x) => x && typeof x === "object" && !Array.isArray(x)) ? JSON.stringify(v) : v), 2)
+  .replace(/"(\[.*\])"/g, (m, row) => JSON.parse(`"${row}"`))};
 `);

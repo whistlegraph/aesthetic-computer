@@ -3,8 +3,8 @@
 // for each lost. It moves on by itself, or at a press. `tally:sea` hands on
 // to that set of `1buts` once it has been read.
 
-import { down, leave, round, since, tick } from "../lib/onebut.mjs?v=64c34e01a0b3";
-import { bun, candy, dusk, gold, heart, hills, hollow, land, pixel, plum, rose, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=59e4dc45c81a";
+import { down, leave, round, since, tick } from "../lib/onebut.mjs?v=a24338a43048";
+import { bun, candy, dusk, gold, heart, hills, hollow, land, pixel, plum, rose, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=45e25cb45323";
 import * as sea from "../lib/onebut-sea.mjs?v=4b3825bd0f72";
 import * as space from "../lib/onebut-space.mjs?v=9d9a53f887de";
 import * as spooky from "../lib/onebut-spooky.mjs?v=e77d7417684e";

@@ -3,6 +3,7 @@
 // screen, a plum outline, a sky, a ground, and the bun who plays every game.
 
 import { glow } from "./games.mjs?v=c059ec1ad4c7";
+import { set, type } from "./onebut-type.mjs?v=27888a5863ed";
 
 const { min, max, round, floor, ceil, sin, cos, sqrt, abs, PI } = Math;
 
@@ -236,8 +237,11 @@ function timeline(st, r, pop) {
   });
 }
 
-// Over the scene: the run's timeline, what to do, a pip for each beat left,
-// and after the result a word for it. `r` is the round from onebut.
+// Over the scene: the run's timeline, a pip for each beat left, and the
+// words, in the announcer's letters (onebut-type). `r` is the round from
+// onebut. Large and in front is what the announcer sings, each syllable
+// hopping and turning gold on the clock tick it is heard at (`r.said`), and
+// after the result the word for it. Along the bottom is what to do.
 export function frame(st, r, word) {
   const { W, H, s, ink, screen } = st, left = max(0, ceil(r.beats - max(0, r.beat)));
   const pop = r.beat - floor(r.beat) < 0.25;
@@ -248,9 +252,24 @@ export function frame(st, r, word) {
     st.r(plum, x, H - 5 - (last && pop), 3, 3);
     st.r(left < 4 ? pink : cream, x + 1, H - 4 - (last && pop));
   }
-  const say = !r.result ? word : r.result === "win" ? "yay!" : "aww";
-  const y = (H - 6) * s - 14 - (r.beat < 0 || r.result ? 2 * round(abs(sin(r.beat * PI))) : 0);
-  ink(plum).write(say, { center: "x", y: y + 1 });
-  ink(r.result === "lose" ? frost : r.beat < 0 ? gold : white).write(say, { center: "x", y });
+  const box = (c, x, y, w, h) => ink(c).box(x, y, w, h), mid = round(screen.width / 2), wide = screen.width - 6 * s;
+  // The big words sit in the sky: under the corner label and the timeline, over the scene (some 56 units of it stand on the floor).
+  const top = max(r.run ? 12 * s : 22, round(screen.height * 0.1)), room = (st.floor - 56) * s - top;
+  const now = r.clock.time().getTime(), said = r.said;
+  if (r.result) {
+    const won = r.result === "win", since = r.beat - r.at;
+    const fit = set([...(won ? "yay!" : "aww")].map((letter) => [letter]), wide, max(room, round(screen.height * 0.13)), 4 * s, s);
+    // A win's letters dance; a loss's sag, each a little further than the last.
+    const lift = (w, i) => (won ? round(fit.k * (1 + sin(since * 2 * PI - i * 0.9))) : -min(2 * fit.k, round(since * fit.k * (1 + (i % 2)))));
+    type(box, fit, mid, top + 2 * fit.k, { edge: plum, plain: won ? gold : frost, rim: s, lift });
+  } else if (said?.sung && now < said.till + 250) {
+    type(box, set(said.sung, wide, room, 3 * s, s), mid, top + 2 * s, { t: (now - said.at) / 1000, edge: plum, plain: cream, lit: gold, sung: pink, rim: s });
+  }
+  if (!r.result && word !== "" && word != null) {
+    const fit = set(String(word), wide, max(10, H - 12 - st.floor) * s, 2 * s, s);
+    // Before the game opens the words hop together; in it, one a beat, in turn.
+    const lift = (w) => (pop && (r.beat < 0 || floor(r.beat) % fit.words === w) ? s : 0);
+    type(box, fit, mid, (H - 9) * s - fit.h, { edge: plum, plain: r.beat < 0 ? gold : white, rim: s, lift });
+  }
   if (r.alone && r.result) ink(255, 255, 255, 150).write("again in a moment", { center: "x", y: screen.height - 12 });
 }

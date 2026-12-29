@@ -6,7 +6,7 @@
 // own tune and starts over. An announcer calls each game and its result.
 
 import { beatMs, cheer, hush, playTune } from "./merry-tune.mjs?v=722610c176e9";
-import { reels } from "./onebut-calls.mjs?v=1f2ee45d6b53";
+import { reels } from "./onebut-calls.mjs?v=ba1f5ff54f37";
 import { result } from "./games.mjs?v=c059ec1ad4c7";
 
 export const down = (e) => (e.is("touch") || e.is("keyboard:down:space")) && !e.repeat;
@@ -50,10 +50,16 @@ export function round({ system, clock, sound, net, gpuFrame, store, authorize, h
 
 // The announcer says `key`, if this set's reel has it and has loaded. A
 // result is said softer: the game's own sounds and the cheer ring with it.
+// The take is sent a moment ahead to be heard at `said.at` on the clock, so
+// the word on the screen lights each syllable as it sounds (`words`, in
+// onebut-art), with nothing between the two but the speaker.
+const ahead = 45; // ms: time for the take to reach the speaker's own clock.
 export function say(r, key, volume = 0.72) {
   const span = r.calls?.[key];
   if (!span || !r.voice) return false;
-  r.sound?.play?.(r.voice, { from: span[0] / r.length, to: span[1] / r.length, volume });
+  const now = r.clock.time().getTime(), at = now + ahead;
+  r.sound?.play?.(r.voice, { from: span[0] / r.length, to: span[1] / r.length, volume, at: at + Date.now() - now });
+  r.said = { key, at, sung: reels[r.set]?.sung?.[key], till: at + (span[1] - span[0]) * 1000 };
   hush(span[1] - span[0] + 0.1);
   console.log(`🥁 said ${key}`);
   return true;
