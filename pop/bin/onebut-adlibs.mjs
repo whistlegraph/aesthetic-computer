@@ -46,6 +46,8 @@ const sets = {
   spooky: ["hop the creaky boards", "tap: step  hold: hop", "careful...", "let go: hop!", "shh...", "echo the owl", "listen...", "knock it back!",
     "wait for it...", "drop the one on the sign", "land softly", "hold to slow the fall", "hold to slow down!", "slowing...", "gently...", "too fast!",
     "hold to duck the light", "hold to duck!", "stay down...", "let go: candy!", "catch the candy"],
+  spell: ["read it", "fill the gap", "spell it", "tap in order", "careful...", "one too many", "pop the extra letter",
+    "spelled right?", "tap the right one", "catch the word", "tap its letters"],
 };
 for (const set of Object.keys(sets)) sets[set].push(...counts);
 const said = (shown) => say[shown] || shown.replace(/\.\.\./g, "");

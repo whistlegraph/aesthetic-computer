@@ -6,6 +6,40 @@
 // syllable that opens a word carries the space before it.
 
 export const reels = {
+  "spell": {
+    "file": "aesthetic.computer/lib/onebut/calls-spell.mp3?v=720edb50de21",
+    "length": 17.785,
+    "calls": {
+      "gap": [0.15,1.184],
+      "jumble": [1.254,2.334],
+      "extra": [2.404,3.458],
+      "spelt": [3.528,4.645],
+      "drizzle": [4.715,6.021],
+      "yay": [6.091,6.908],
+      "aww": [6.978,7.997],
+      "tally": [8.067,8.954],
+      "gap-how": [9.024,10.842],
+      "jumble-how": [10.912,12.727],
+      "extra-how": [12.797,14.467],
+      "spelt-how": [14.537,15.924],
+      "drizzle-how": [15.994,17.685]
+    },
+    "sung": {
+      "gap": [["fill",0],[" the",0.344],[" gap",0.517]],
+      "jumble": [["spell",0.016],[" it",0.491],[" out",0.621]],
+      "extra": [["one",0.029],[" too",0.374],[" ma",0.634],["ny",0.806]],
+      "spelt": [["which",0.02],[" is",0.365],[" right",0.538]],
+      "drizzle": [["catch",0.03],[" the",0.462],[" word",0.635]],
+      "yay": [["yay",0]],
+      "aww": [["aww",0.03]],
+      "tally": [["how'd",0],[" you",0.338],[" do",0.554]],
+      "gap-how": [["tap",0.026],[" the",0.546],[" mis",0.754],["sing",0.932],[" let",1.274],["ter",1.482]],
+      "jumble-how": [["tap",0.011],[" them",0.583],[" in",0.843],[" or",1.155],["der",1.363]],
+      "extra-how": [["pop",0.023],[" the",0.491],[" ex",0.647],["tra",0.813],[" let",1.167],["ter",1.375]],
+      "spelt-how": [["tap",0.026],[" the",0.442],[" right",0.65],[" one",1.066]],
+      "drizzle-how": [["tap",0.03],[" its",0.55],[" let",0.862],["ters",1.174]]
+    }
+  },
   "sea": {
     "file": "aesthetic.computer/lib/onebut/calls-sea.mp3?v=d41ecbb39371",
     "length": 19.616,

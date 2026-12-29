@@ -2,15 +2,17 @@
 // One word on three cards, spelled right on one of them. Tap that one, or
 // press 1, 2 or 3. One tap.
 
-import { again, end, leave, round, since, tick } from "../lib/onebut.mjs?v=6b958c1bf03e";
-import { frame, stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { beside, buzz, card, ding, hit, pick, scene, shuffle, tap, top, tricky } from "../lib/onebut-spell.mjs?v=9b7ea38cd39b";
+import { again, end, leave, round, since } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
+import { beside, buzz, ding, hear, hit, name, pick, shuffle, step, tap, top, tricky } from "../lib/onebut-spell.mjs?v=703cef2deb9a";
+import { card, frame, page, pow, scene } from "../lib/spell-ink.mjs?v=46ff658ba36b";
 
 const { floor, max, min, round: whole, sin, PI } = Math;
 let r, right, cards, took;
 
 function start($) {
   r = round($, 10, { set: "spell", call: "spelt", hud: ["gold", "white"] });
+  hear($);
   const [good, ...wrong] = pick(tricky);
   right = good;
   cards = shuffle([good, ...wrong]);
@@ -29,12 +31,15 @@ function boot($) {
 }
 
 function paint($) {
-  const st = stage($), b = r.beat, lost = r.result === "lose";
+  const st = page($), b = r.beat, lost = r.result === "lose";
   scene(st, r);
   boxes(st).forEach((box, i) => {
-    const mine = took?.i === i, good = cards[i] === right, shake = mine && lost && b - took.at < 0.5 ? whole(sin(b * 8 * PI) * 2) : 0;
-    const bob = r.result ? 0 : floor(b) % 3 === i ? -1 : 0;
-    card(st, cards[i], box.x + shake, box.y + bob, box.w, box.h, { paper: r.result && good ? [214, 255, 214] : mine && lost ? [255, 214, 220] : [255, 255, 255], color: r.result && !good ? [170, 150, 170] : undefined });
+    const mine = took?.i === i, good = cards[i] === right, since = mine ? b - took.at : -1;
+    const shake = mine && lost && since < 0.5 ? sin(b * 8 * PI) * 2 * (1 - since * 2) : 0, bob = r.result ? 0 : floor(b) % 3 === i ? -1 : 0;
+    card(st, cards[i], box.x + shake, box.y + bob, box.w, box.h, {
+      paper: r.result && good ? "#d5ffd9" : mine && lost ? "#ffd9de" : undefined, faint: !!r.result && !good && !mine,
+      mark: r.result && (good || mine) ? good : undefined, pop: since, turn: r.result ? 0 : sin(b * PI + i * 2) * 0.012,
+    });
   });
   frame(st, r, r.beat < 0 ? "spelled right?" : "tap the right one");
 }
@@ -42,18 +47,21 @@ function paint($) {
 function act($) {
   const { event: e, sound } = $, at = tap(r, e);
   if (!at || took) return;
-  const st = stage($), i = hit(st, boxes(st), at);
-  if (i < 0) return;
+  const st = stage($), all = boxes(st), i = hit(st, all, at);
+  if (i < 0) return pow(st, at, null);
+  const good = cards[i] === right;
   took = { i, at: since(r) };
-  if (cards[i] === right) ding(sound, 6);
+  pow(st, at, all[i], good ? "good" : "bad");
+  if (good) ding(sound, 6);
   else buzz(sound);
-  end(r, cards[i] === right, sound);
+  end(r, good, sound);
+  name(r, right, 1.2);
 }
 
 function sim($) {
-  tick(r);
+  step(r, $.sound);
   if (again(r)) return start($);
-  if (!r.result && r.beat >= r.beats) end(r, false, $.sound);
+  if (!r.result && r.beat >= r.beats) end(r, false, $.sound), name(r, right);
 }
 
 function meta() {

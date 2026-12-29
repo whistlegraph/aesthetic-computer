@@ -7,8 +7,8 @@
 // a second voice ad-libs what to do as the words come up.
 
 import { beatMs, cheer, hush, playTune } from "./merry-tune.mjs?v=bb119bcb7f27";
-import { reels } from "./onebut-calls.mjs?v=eec42b273d25";
-import { adlibs } from "./onebut-adlibs.mjs?v=30f4783f0312";
+import { reels } from "./onebut-calls.mjs?v=11fc4a24a31a";
+import { adlibs } from "./onebut-adlibs.mjs?v=db81e2d7fe35";
 import { marching } from "./merry-order.mjs?v=0a5d4d877f12";
 import { result } from "./games.mjs?v=910cc5a42406";
 

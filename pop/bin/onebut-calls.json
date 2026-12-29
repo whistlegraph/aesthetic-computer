@@ -1,4 +1,19 @@
 {
+ "spell": {
+  "gap": ["fill the gap", ["fill", "the", "gap"], ["D4", "E4", "G4"]],
+  "jumble": ["spell it out", ["spell", "it", "out"], ["G4", "E4", "D4"]],
+  "extra": ["one too many", ["one", "too", "ma", "ny"], ["D4", "D4", "G4", "E4"]],
+  "spelt": ["which is right?", ["which", "is", "right"], ["E4", "D4", "G4"]],
+  "drizzle": ["catch the word", ["catch", "the", "word"], ["B3", "D4", "G4"]],
+  "yay": ["yay", ["yay"], ["G4"]],
+  "aww": ["aww", ["aww"], ["B3"]],
+  "tally": ["how'd you do?", ["how'd", "you", "do"], ["G4", "E4", "G4"]],
+  "gap-how": ["tap the missing letter", ["tap", "the", "mis", "sing", "let", "ter"], ["D4", "E4", "G4", "E4", "D4", "B3"], 1.3],
+  "jumble-how": ["tap them in order", ["tap", "them", "in", "or", "der"], ["G4", "E4", "D4", "E4", "G4"], 1.3],
+  "extra-how": ["pop the extra letter", ["pop", "the", "ex", "tra", "let", "ter"], ["B3", "D4", "E4", "G4", "E4", "D4"], 1.3],
+  "spelt-how": ["tap the right one", ["tap", "the", "right", "one"], ["D4", "E4", "G4", "G4"], 1.3],
+  "drizzle-how": ["tap its letters", ["tap", "its", "let", "ters"], ["G4", "E4", "D4", "B3"], 1.3]
+ },
  "sea": {
   "pearl": ["feed the clam", ["feed", "the", "clam"], ["C4", "D4", "F4"]],
   "float": ["float up", ["float", "up"], ["C4", "F4"]],

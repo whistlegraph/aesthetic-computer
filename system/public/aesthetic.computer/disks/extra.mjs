@@ -2,15 +2,17 @@
 // A word with a letter too many squeezed into it. Tap the letter that does
 // not belong and the rest close up. One tap.
 
-import { after, again, end, leave, round, since, tick } from "../lib/onebut.mjs?v=6b958c1bf03e";
-import { frame, stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { beside, block, buzz, ding, hit, known, odd, pick, row, scene, tap, top, word } from "../lib/onebut-spell.mjs?v=9b7ea38cd39b";
+import { after, again, end, leave, round, since } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
+import { beside, buzz, ding, hear, hit, known, letter, name, odd, pick, row, step, tap, top, word } from "../lib/onebut-spell.mjs?v=703cef2deb9a";
+import { block, frame, page, pow, scene } from "../lib/spell-ink.mjs?v=46ff658ba36b";
 
-const { floor, min, random, round: whole, sin, PI } = Math;
+const { floor, min, random, sin, PI } = Math;
 let r, text, mixed, where, took;
 
 function start($) {
   r = round($, 10, { set: "spell", call: "extra", hud: ["lime", "white"] });
+  hear($);
   // An odd letter the word does not have, put in where no other letter could come out and leave a word.
   for (let tries = 0; tries < 40; tries++) {
     text = word(4 + min(1, r.level));
@@ -30,33 +32,38 @@ function boot($) {
 }
 
 function paint($) {
-  const st = stage($), b = r.beat, won = r.result === "win", lost = r.result === "lose", t = after(r);
+  const st = page($), b = r.beat, won = r.result === "win", lost = r.result === "lose", t = after(r);
   scene(st, r);
   const boxes = blocks(st), k = won ? min(1, t * 3) : 0, shut = (boxes[0].w + 2) / 2;
   boxes.forEach((box, i) => {
-    const mine = took?.i === i;
-    if (i === where && won) return k < 1 && block(st, box.ch, { ...box, y: box.y - whole(k * 14) }, { tint: i, glow: true }); // Up and away.
-    const x = box.x + (i < where ? shut : -shut) * k; // The rest close up.
-    block(st, box.ch, { ...box, x: x + (mine && lost ? whole(sin(b * 8 * PI) * (t < 0.5 ? 2 : 0)) : 0) }, { tint: i, glow: lost && i === where && floor(b * 2) % 2 === 0, lift: r.result ? 0 : whole(sin((b + i * 0.4) * PI) + 1) });
+    const mine = took?.i === i, bob = r.result ? 0 : sin((b + i * 0.4) * PI) + 1;
+    if (i === where && won) return; // Drawn last, over the others, on its way out.
+    const shake = mine && lost && t < 0.5 ? sin(b * 8 * PI) * 2 * (1 - t * 2) : 0;
+    block(st, box.ch, { ...box, x: box.x + (i < where ? shut : -shut) * k + shake }, // The rest close up.
+      { tint: i, glow: lost && i === where && floor(b * 2) % 2 === 0, lift: bob, turn: sin(b * PI + i * 1.7) * 0.04, pop: mine ? b - took.at : -1 });
   });
+  if (won && t < 1.2) block(st, mixed[where], { ...boxes[where], x: boxes[where].x + t * 16, y: boxes[where].y - sin(min(1, t) * PI) * 20 - t * 8 }, { tint: where, turn: t * 9, fade: 1 - t / 1.2 });
   frame(st, r, r.beat < 0 ? "one too many" : "pop the extra letter");
 }
 
 function act($) {
   const { event: e, sound } = $, at = tap(r, e);
   if (!at || took) return;
-  const st = stage($), i = hit(st, blocks(st), at);
-  if (i < 0) return;
+  const st = stage($), boxes = blocks(st), i = hit(st, boxes, at);
+  if (i < 0) return pow(st, at, null);
   took = { i, at: since(r) };
+  pow(st, at, boxes[i], i === where ? "good" : "bad", mixed[i]);
+  letter(sound, mixed[i]);
   if (i === where) ding(sound, 5);
   else buzz(sound);
   end(r, i === where, sound);
+  name(r, text);
 }
 
 function sim($) {
-  tick(r);
+  step(r, $.sound);
   if (again(r)) return start($);
-  if (!r.result && r.beat >= r.beats) end(r, false, $.sound);
+  if (!r.result && r.beat >= r.beats) end(r, false, $.sound), name(r, text);
 }
 
 function meta() {

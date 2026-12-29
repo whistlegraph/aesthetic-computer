@@ -146,6 +146,31 @@ export const adlibs = {
         "6 won": [37.023,38.248],
         "7 won": [38.368,39.703]
       }
+    },
+    "spell": {
+      "file": "aesthetic.computer/lib/onebut/adlibs-prutti-spell.mp3?v=f82ef58cb070",
+      "length": 23.807,
+      "lines": {
+        "read it": [0.18,0.854],
+        "fill the gap": [0.974,1.802],
+        "spell it": [1.922,2.782],
+        "tap in order": [2.902,3.855],
+        "careful...": [3.975,4.823],
+        "one too many": [4.943,7.157],
+        "pop the extra letter": [7.277,8.811],
+        "spelled right?": [8.931,9.825],
+        "tap the right one": [9.945,10.954],
+        "catch the word": [11.074,12.033],
+        "tap its letters": [12.153,13.24],
+        "0 won": [13.36,14.715],
+        "1 won": [14.835,16.06],
+        "2 won": [16.18,17.215],
+        "3 won": [17.335,18.41],
+        "4 won": [18.53,19.652],
+        "5 won": [19.772,20.867],
+        "6 won": [20.987,22.212],
+        "7 won": [22.332,23.667]
+      }
     }
   },
   "jeffrey": {
@@ -286,6 +311,31 @@ export const adlibs = {
         "5 won": [36.626,37.8],
         "6 won": [37.92,39.145],
         "7 won": [39.265,40.584]
+      }
+    },
+    "spell": {
+      "file": "aesthetic.computer/lib/onebut/adlibs-jeffrey-spell.mp3?v=d5136aaa893b",
+      "length": 21.631,
+      "lines": {
+        "read it": [0.18,0.842],
+        "fill the gap": [0.962,1.771],
+        "spell it": [1.891,2.741],
+        "tap in order": [2.861,3.778],
+        "careful...": [3.898,4.792],
+        "one too many": [4.912,5.993],
+        "pop the extra letter": [6.113,7.217],
+        "spelled right?": [7.337,8.104],
+        "tap the right one": [8.224,9.232],
+        "catch the word": [9.352,10.304],
+        "tap its letters": [10.424,11.492],
+        "0 won": [11.612,12.567],
+        "1 won": [12.687,13.942],
+        "2 won": [14.062,15.167],
+        "3 won": [15.287,16.302],
+        "4 won": [16.422,17.413],
+        "5 won": [17.533,18.708],
+        "6 won": [18.828,20.053],
+        "7 won": [20.173,21.491]
       }
     }
   }

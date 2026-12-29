@@ -3,17 +3,19 @@
 // letters out of the rain in order, and each flies up to its place. Three
 // wrong letters lose.
 
-import { after, again, crossed, end, leave, round, since, tick } from "../lib/onebut.mjs?v=6b958c1bf03e";
-import { candy, frame, heart, hollow, pixel, stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { block, buzz, consonants, ding, hit, pick, row, scene, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=9b7ea38cd39b";
+import { after, again, crossed, end, leave, round, since } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
+import { buzz, consonants, ding, hear, hit, letter, name, pick, row, step, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=703cef2deb9a";
+import { block, frame, hearts, page, pow, scene } from "../lib/spell-ink.mjs?v=46ff658ba36b";
 
-const { floor, max, min, random, round: whole } = Math;
+const { floor, max, min, random, round: whole, sin } = Math;
 const every = 1, fall = 6; // Beats from one letter to the next, and beats a letter takes to come down.
 const columns = 4, lives = 3;
 let r, text, drops, placed, misses, sent;
 
 function start($) {
   r = round($, 12, { set: "spell", call: "drizzle", hud: ["skyblue", "white"] });
+  hear($);
   text = word(3 + (r.level > 1 ? 1 : 0));
   drops = []; // { ch, col, born, to, at }: `to` is the place in the word it was caught for.
   placed = misses = sent = 0;
@@ -34,7 +36,7 @@ const slots = (st) => row(st, text.length, whole(high + (r.result ? min(1, after
 // A letter in the rain: where it is on beat `b`.
 function place(st, drop, b) {
   const size = max(11, min(18, floor((st.W - 6) / columns) - 6)), lane = (st.W - 4) / columns;
-  return { x: whole(2 + lane * drop.col + (lane - size) / 2), y: whole(rain + ((b - drop.born) / fall) * (st.floor - rain)), w: size, h: size, ch: drop.ch, gone: drop.to >= 0 || drop.missed };
+  return { x: 2 + lane * drop.col + (lane - size) / 2, y: rain + ((b - drop.born) / fall) * (st.floor - rain), w: size, h: size, ch: drop.ch, gone: drop.to >= 0 || drop.missed };
 }
 
 function boot($) {
@@ -42,22 +44,22 @@ function boot($) {
 }
 
 function paint($) {
-  const st = stage($), b = r.beat, places = slots(st);
+  const st = page($), b = r.beat, places = slots(st);
   scene(st, r);
-  for (const drop of drops) {
-    const box = place(st, drop, b);
-    if (drop.missed || (drop.to < 0 && r.result)) continue; // The rain stops with the round.
-    if (drop.to < 0) {
-      if (box.y + box.h < st.floor + 2) block(st, drop.ch, box, { tint: drop.tint });
-      continue;
-    }
-    const to = places[drop.to], from = place(st, drop, drop.at), k = min(1, (b - drop.at) * 3); // Up to its place.
-    block(st, drop.ch, { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k, w: from.w + (to.w - from.w) * k, h: from.h + (to.h - from.h) * k }, { tint: drop.tint });
-  }
   places.forEach((slot, i) => {
     if (i >= placed) block(st, text[i], slot, { slot: true, glow: !r.result && i === placed && floor(b * 2) % 2 === 0 });
   });
-  for (let i = 0; i < lives; i++) pixel(st.r, heart, i < lives - misses ? candy : hollow, st.W - 8 - i * 6, 4); // What is left to lose.
+  drops.forEach((drop, i) => {
+    const box = place(st, drop, b);
+    if (drop.missed || (drop.to < 0 && r.result)) return; // The rain stops with the round.
+    if (drop.to < 0) {
+      if (box.y + box.h < st.floor + 2) block(st, drop.ch, box, { tint: drop.tint, turn: sin(b * 2 + i * 1.3) * 0.12 });
+      return;
+    }
+    const to = places[drop.to], from = place(st, drop, drop.at), k = min(1, (b - drop.at) * 3); // Up to its place.
+    block(st, drop.ch, { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k, w: from.w + (to.w - from.w) * k, h: from.h + (to.h - from.h) * k }, { tint: drop.tint, pop: b - drop.at });
+  });
+  hearts(st, lives - misses, lives); // What is left to lose.
   frame(st, r, r.beat < 0 ? "catch the word" : "tap its letters");
 }
 
@@ -68,27 +70,30 @@ function act($) {
   // A key takes the wanted letter lowest in the rain.
   const order = live.map((_, i) => i).sort((p, q) => live[q].y - live[p].y);
   const i = order.find((n) => !live[n].gone && live[n].y + live[n].h < st.floor + 2 && hit(st, [live[n]], at) === 0);
-  if (i === undefined) return;
-  if (drops[i].ch !== text[placed]) {
+  if (i === undefined) return pow(st, at, null);
+  const good = drops[i].ch === text[placed];
+  pow(st, at, live[i], good ? "good" : "bad", drops[i].ch);
+  letter(sound, drops[i].ch);
+  if (!good) {
     buzz(sound);
     drops[i].missed = true;
-    if (++misses >= lives) end(r, false, sound);
+    if (++misses >= lives) end(r, false, sound), name(r, text);
     return;
   }
   drops[i].to = placed;
   drops[i].at = b;
   ding(sound, placed++);
-  if (placed === text.length) end(r, true, sound);
+  if (placed === text.length) end(r, true, sound), name(r, text);
 }
 
 function sim($) {
   const { sound } = $;
-  tick(r);
+  step(r, sound);
   if (again(r)) return start($);
   if (r.result) return;
   if (r.beat >= 0 && crossed(r, floor(r.beat / every) * every)) send(floor(r.beat / every) * every);
   drops = drops.filter((drop) => drop.to >= 0 || r.beat - drop.born < fall);
-  if (r.beat >= r.beats) end(r, false, sound);
+  if (r.beat >= r.beats) end(r, false, sound), name(r, text);
 }
 
 function meta() {

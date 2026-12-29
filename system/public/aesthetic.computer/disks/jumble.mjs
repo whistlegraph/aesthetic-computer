@@ -3,17 +3,20 @@
 // the right order and each hops up into its place. One wrong tap is let
 // go; a second loses.
 
-import { again, end, leave, round, since, tick } from "../lib/onebut.mjs?v=6b958c1bf03e";
-import { frame, stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { block, buzz, ding, hit, row, scene, shelf, shuffle, tap, top, word } from "../lib/onebut-spell.mjs?v=9b7ea38cd39b";
+import { again, end, leave, round, since } from "../lib/onebut.mjs?v=6b958c1bf03e";
+import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
+import { buzz, ding, hear, hit, letter, name, row, shelf, shuffle, step, tap, top, word } from "../lib/onebut-spell.mjs?v=703cef2deb9a";
+import { block, frame, page, pow, scene } from "../lib/spell-ink.mjs?v=46ff658ba36b";
 
-const { floor, min, round: whole, sin, PI } = Math;
+const { floor, min, random, sin, PI } = Math;
 let r, text, tiles, placed, misses;
 
 function start($) {
   r = round($, 12, { set: "spell", call: "jumble", hud: ["cyan", "white"] });
+  hear($);
   text = word(3 + min(2, r.level));
-  do tiles = shuffle([...text]).map((ch, i) => ({ ch, tint: i, to: -1, at: 0, shook: -9 }));
+  // Tumbled: each block leans its own way until it is put in its place.
+  do tiles = shuffle([...text]).map((ch, i) => ({ ch, tint: i, to: -1, at: 0, shook: -9, lean: (random() - 0.5) * 0.5 }));
   while (tiles.map((t) => t.ch).join("") === text); // Never handed over already spelled.
   placed = misses = 0;
   console.log(`🥁 jumble: ${text}`); // The word, for anything that plays along.
@@ -27,15 +30,19 @@ function boot($) {
 }
 
 function paint($) {
-  const st = stage($), b = r.beat;
+  const st = page($), b = r.beat;
   scene(st, r);
   const places = slots(st);
-  places.forEach((slot, i) => block(st, text[i], slot, { slot: true })); // The word, pale: what to make.
+  places.forEach((slot, i) => block(st, text[i], slot, { slot: true, glow: !r.result && i === placed && floor(b * 2) % 2 === 0 })); // The word, pale: what to make.
   blocks(st).forEach((box, i) => {
-    const tile = tiles[i];
-    if (tile.to < 0) return block(st, tile.ch, { ...box, x: box.x + whole(sin((b - tile.shook) * 8 * PI) * (b - tile.shook < 0.5 ? 2 : 0)) }, { tint: tile.tint, lift: !r.result && floor(b * 2) % text.length === i ? 1 : 0 });
-    const to = places[tile.to], k = min(1, (b - tile.at) * 3), hop = whole(sin(k * PI) * 6); // Up into its place.
-    block(st, tile.ch, { x: box.x + (to.x - box.x) * k, y: box.y + (to.y - box.y) * k - hop, w: box.w + (to.w - box.w) * k, h: box.h + (to.h - box.h) * k }, { tint: tile.tint });
+    const tile = tiles[i], shook = b - tile.shook;
+    if (tile.to < 0) {
+      const shake = shook < 0.5 ? sin(b * 8 * PI) * 2 * (1 - shook * 2) : 0;
+      return block(st, tile.ch, { ...box, x: box.x + shake }, { tint: tile.tint, turn: tile.lean + sin(b * PI + i) * 0.04, fade: r.result ? 0.45 : 1, lift: !r.result && floor(b * 2) % text.length === i ? 1.5 : 0 });
+    }
+    const to = places[tile.to], k = min(1, (b - tile.at) * 3), hop = sin(k * PI) * 9; // Up, over and into its place.
+    block(st, tile.ch, { x: box.x + (to.x - box.x) * k, y: box.y + (to.y - box.y) * k - hop, w: box.w + (to.w - box.w) * k, h: box.h + (to.h - box.h) * k },
+      { tint: tile.tint, turn: tile.lean * (1 - k), pop: b - tile.at });
   });
   frame(st, r, r.beat < 0 ? "spell it" : misses ? "careful..." : "tap in order");
 }
@@ -46,23 +53,26 @@ function act($) {
   const st = stage($), boxes = blocks(st);
   // A key stands for the block that is wanted, when two carry its letter.
   const i = at.key ? tiles.findIndex((t) => t.to < 0 && t.ch === at.key) : hit(st, boxes, at);
-  if (i < 0) return;
-  if (tiles[i].ch !== text[placed]) {
+  if (i < 0) return pow(st, at, null);
+  const good = tiles[i].ch === text[placed];
+  pow(st, at, boxes[i], good ? "good" : "bad", tiles[i].ch);
+  letter(sound, tiles[i].ch);
+  if (!good) {
     buzz(sound);
     tiles[i].shook = since(r);
-    if (++misses > 1) end(r, false, sound);
+    if (++misses > 1) end(r, false, sound), name(r, text);
     return;
   }
   tiles[i].to = placed;
   tiles[i].at = since(r);
   ding(sound, placed++);
-  if (placed === text.length) end(r, true, sound);
+  if (placed === text.length) end(r, true, sound), name(r, text);
 }
 
 function sim($) {
-  tick(r);
+  step(r, $.sound);
   if (again(r)) return start($);
-  if (!r.result && r.beat >= r.beats) end(r, false, $.sound);
+  if (!r.result && r.beat >= r.beats) end(r, false, $.sound), name(r, text);
 }
 
 function meta() {
