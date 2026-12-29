@@ -554,6 +554,52 @@ private final class RunningDockIcon: NSView {
     }
 }
 
+/// 📐 The front window held to a shape. A ratio keeps the window's height and takes the width that fits it;
+/// a phone takes the phone's own size in points, made smaller only where the screen is too small for it.
+/// The window then keeps the shape as it is resized, until Free. Nothing is done to a window that is full screen.
+@MainActor enum WindowShape {
+    struct Shape { let name: String; let size: NSSize; var exact = false }
+    static let ratios = [("16:9", 16, 9), ("4:3", 4, 3), ("1:1", 1, 1), ("3:4", 3, 4), ("9:16", 9, 16)]
+        .map { Shape(name: $0.0, size: NSSize(width: $0.1, height: $0.2)) }
+    static let phones = [("iPhone SE", 375, 667), ("iPhone 16", 393, 852), ("iPhone 17 and 17 Pro", 402, 874),
+                         ("iPhone Air", 420, 912), ("iPhone 17 Pro Max", 440, 956)]
+        .map { Shape(name: "\($0.0)  \($0.1) × \($0.2)", size: NSSize(width: $0.1, height: $0.2), exact: true) }
+
+    private static var window: NSWindow? {
+        guard let window = AppNavigation.active?.webView?.window ?? NSApp.keyWindow,
+              !window.styleMask.contains(.fullScreen), !FastFullscreen.isOn(window) else { return nil }
+        return window
+    }
+
+    static func free() { window?.contentResizeIncrements = NSSize(width: 1, height: 1) } // (this takes the ratio off)
+
+    static func apply(_ shape: Shape) {
+        guard let window else { return }
+        let now = window.contentRect(forFrameRect: window.frame).size
+        fit(window, to: shape.exact ? shape.size : NSSize(width: now.height * shape.size.width / shape.size.height, height: now.height))
+    }
+
+    static func rotate() {
+        guard let window else { return }
+        let now = window.contentRect(forFrameRect: window.frame).size
+        fit(window, to: NSSize(width: now.height, height: now.width), lock: window.contentAspectRatio != .zero)
+    }
+
+    /// The content at this size, or as near as the screen has room for, about the point the window's top middle is at.
+    private static func fit(_ window: NSWindow, to wanted: NSSize, lock: Bool = true) {
+        let room = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
+        let chrome = window.frame.height - window.contentRect(forFrameRect: window.frame).height
+        let scale = min(1, room.width / wanted.width, (room.height - chrome) / wanted.height)
+        let size = NSSize(width: (wanted.width * scale).rounded(), height: (wanted.height * scale).rounded())
+        if lock { window.contentAspectRatio = size }
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+        frame.origin = NSPoint(x: window.frame.midX - frame.width / 2, y: window.frame.maxY - frame.height)
+        frame.origin.x = max(room.minX, min(frame.origin.x, room.maxX - frame.width))
+        frame.origin.y = max(room.minY, min(frame.origin.y, room.maxY - frame.height))
+        window.setFrame(frame, display: true, animate: false)
+    }
+}
+
 private struct ComputerWindowCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     @FocusedObject private var navigation: AppNavigation?
@@ -580,6 +626,18 @@ private struct ComputerWindowCommands: Commands {
                     if response == .OK, let url = panel.url { PopPlayer.shared.openFile(url) }
                 }
             }.keyboardShortcut("o")
+        }
+        // 📐 View › Aspect Ratio, over the system's Enter Full Screen (`WindowShape`).
+        CommandGroup(after: .toolbar) {
+            Menu("Aspect Ratio") {
+                Button("Free") { WindowShape.free() }
+                Divider()
+                ForEach(WindowShape.ratios, id: \.name) { shape in Button(shape.name) { WindowShape.apply(shape) } }
+                Divider()
+                ForEach(WindowShape.phones, id: \.name) { shape in Button(shape.name) { WindowShape.apply(shape) } }
+                Divider()
+                Button("Rotate") { WindowShape.rotate() }
+            }
         }
         // 🦀 The two ways an agent may drive this app (ContentView.swift `ClaudeIn`).
         // A menu, so that only someone at this Mac can open one: no page can.

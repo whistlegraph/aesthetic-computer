@@ -4,7 +4,7 @@
 
 import { again, cue, leave, round, since } from "../lib/onebut.mjs?v=4c9c592eec04";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { buzz, consonants, ding, finish, hear, hit, letter, row, shelf, shuffle, step, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=b8fa7457d05e";
+import { buzz, consonants, ding, finish, hear, hit, letter, row, shelf, shuffle, step, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=6486fc17f99a";
 import { block, enter, frame, MILK, page, point, pow, scene } from "../lib/spell-ink.mjs?v=8241e27c0d21";
 
 const { floor, min, random, sin, PI } = Math;
