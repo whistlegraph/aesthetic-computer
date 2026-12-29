@@ -7,8 +7,8 @@
 
 export const reels = {
   "meadow": {
-    "file": "aesthetic.computer/lib/onebut/calls-meadow.mp3",
-    "length": 9.215,
+    "file": "aesthetic.computer/lib/onebut/calls-meadow.mp3?v=4bd84915bb58",
+    "length": 10.492,
     "calls": {
       "ringer": [0.15,1.116],
       "brim": [1.186,2.32],
@@ -18,7 +18,8 @@ export const reels = {
       "leap": [5.454,6.325],
       "yay": [6.395,7.216],
       "aww": [7.286,8.317],
-      "tally": [8.387,9.115]
+      "tally": [8.387,9.271],
+      "hoop": [9.341,10.392]
     },
     "sung": {
       "ringer": [["ring",0.03],[" the",0.375],[" bell",0.678]],
@@ -29,12 +30,13 @@ export const reels = {
       "leap": [["hop",0],[" o",0.417],["ver",0.504]],
       "yay": [["yay",0.012]],
       "aww": [["aww",0.03]],
-      "tally": [["tal",0.03],["ly",0.419]]
+      "tally": [["how'd",0],[" you",0.333],[" do",0.549]],
+      "hoop": [["shoot",0],[" the",0.419],[" hoop",0.592]]
     }
   },
   "sea": {
-    "file": "aesthetic.computer/lib/onebut/calls-sea.mp3",
-    "length": 9.393,
+    "file": "aesthetic.computer/lib/onebut/calls-sea.mp3?v=acbb5ddbad8e",
+    "length": 9.566,
     "calls": {
       "pearl": [0.15,1.288],
       "float": [1.358,2.363],
@@ -43,7 +45,7 @@ export const reels = {
       "shy": [5.587,6.469],
       "yay": [6.539,7.417],
       "aww": [7.487,8.518],
-      "tally": [8.588,9.293]
+      "tally": [8.588,9.466]
     },
     "sung": {
       "pearl": [["feed",0],[" the",0.428],[" clam",0.601]],
@@ -53,12 +55,12 @@ export const reels = {
       "shy": [["sneak",0.006]],
       "yay": [["yay",0.008]],
       "aww": [["aww",0.03]],
-      "tally": [["tal",0.03],["ly",0.419]]
+      "tally": [["how'd",0],[" you",0.334],[" do",0.55]]
     }
   },
   "space": {
-    "file": "aesthetic.computer/lib/onebut/calls-space.mp3",
-    "length": 9.617,
+    "file": "aesthetic.computer/lib/onebut/calls-space.mp3?v=53fbc0d4489f",
+    "length": 9.752,
     "calls": {
       "hover": [0.15,1.646],
       "count": [1.716,2.832],
@@ -67,7 +69,7 @@ export const reels = {
       "moonwalk": [5.73,6.705],
       "yay": [6.775,7.597],
       "aww": [7.667,8.698],
-      "tally": [8.768,9.517]
+      "tally": [8.768,9.652]
     },
     "sung": {
       "hover": [["stay",0.009],[" in",0.614],[" the",0.787],[" beam",0.959]],
@@ -77,12 +79,12 @@ export const reels = {
       "moonwalk": [["turn",0.03],[" a",0.591],["round",0.642]],
       "yay": [["yay",0.012]],
       "aww": [["aww",0.03]],
-      "tally": [["tal",0.03],["ly",0.419]]
+      "tally": [["how'd",0],[" you",0.333],[" do",0.549]]
     }
   },
   "spooky": {
-    "file": "aesthetic.computer/lib/onebut/calls-spooky.mp3",
-    "length": 7.988,
+    "file": "aesthetic.computer/lib/onebut/calls-spooky.mp3?v=250249b2226d",
+    "length": 8.11,
     "calls": {
       "creak": [0.15,1.057],
       "knock": [1.127,2.219],
@@ -91,7 +93,7 @@ export const reels = {
       "duck": [4.336,4.975],
       "yay": [5.045,5.923],
       "aww": [5.993,7.024],
-      "tally": [7.094,7.888]
+      "tally": [7.094,8.01]
     },
     "sung": {
       "creak": [["tip",0.03],["toe",0.332]],
@@ -101,7 +103,7 @@ export const reels = {
       "duck": [["duck",0]],
       "yay": [["yay",0.008]],
       "aww": [["aww",0.03]],
-      "tally": [["tal",0.03],["ly",0.419]]
+      "tally": [["how'd",0],[" you",0.334],[" do",0.55]]
     }
   }
 };

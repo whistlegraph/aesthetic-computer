@@ -6,7 +6,7 @@
 // own tune and starts over. An announcer calls each game and its result.
 
 import { beatMs, cheer, hush, playTune } from "./merry-tune.mjs?v=84a3854957a8";
-import { reels } from "./onebut-calls.mjs?v=ba1f5ff54f37";
+import { reels } from "./onebut-calls.mjs?v=7588a70613bb";
 import { result } from "./games.mjs?v=57d6dc0f0aa6";
 
 export const down = (e) => (e.is("touch") || e.is("keyboard:down:space")) && !e.repeat;

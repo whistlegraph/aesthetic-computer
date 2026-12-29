@@ -9,6 +9,7 @@
 // Writes system/public/aesthetic.computer/lib/onebut/calls-<set>.mp3 and lib/onebut-calls.mjs (the reels' index).
 // The index also says when each syllable of a call is sung (`sung`), so a game can light the word as it is heard.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,9 +19,9 @@ const lib = join(repo, "system/public/aesthetic.computer/lib");
 const bank = join(repo, "pop/out/onebut-calls");
 const args = process.argv.slice(2), hear = args.includes("--hear"), only = args.filter((a) => !a.startsWith("--"));
 
-// A line is what is said, the syllables to find in it, and a note for each. Every set says yay, aww and tally
-// from the same three takes, on notes of its own key.
-const shared = (yay, aww, tally) => ({ yay: ["yay", ["yay"], [yay]], aww: ["aww", ["aww"], [aww]], tally: ["tally", ["tal", "ly"], tally] });
+// A line is what is said, the syllables to find in it, and a note for each. Every set says yay, aww and the
+// tally's question from the same three takes, on notes of its own key.
+const shared = (yay, aww, tally) => ({ yay: ["yay", ["yay"], [yay]], aww: ["aww", ["aww"], [aww]], tally: ["how'd you do?", ["how'd", "you", "do"], tally] });
 const sets = {
   meadow: { // C major
     ringer: ["ring the bell", ["ring", "the", "bell"], ["C4", "D4", "E4"]],
@@ -29,7 +30,9 @@ const sets = {
     dont: ["don't press", ["don't", "press"], ["E4", "C4"]],
     peek: ["peekaboo", ["peek", "a", "boo"], ["E4", "C4", "E4"]],
     leap: ["hop over", ["hop", "o", "ver"], ["C4", "E4", "D4"]],
-    ...shared("E4", "A3", ["D4", "C4"]),
+    ...shared("E4", "A3", ["E4", "C4", "E4"]),
+    // A call added later goes on the end of its reel: a reel still cached from before then keeps every older call in place.
+    hoop: ["shoot the hoop", ["shoot", "the", "hoop"], ["C4", "C4", "D4"]],
   },
 };
 try { Object.assign(sets, JSON.parse(readFileSync(join(here, "onebut-calls.json"), "utf8"))); } catch { /* only the meadow yet */ }
@@ -89,7 +92,9 @@ for (const [set, lines] of Object.entries(sets)) {
   }
   const file = join(lib, "onebut", `calls-${set}.mp3`);
   execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "s16le", "-ar", String(rate), "-ac", "1", "-i", "-", "-b:a", "128k", file], { input: Buffer.concat(pcm) });
-  reels[set] = { file: `aesthetic.computer/lib/onebut/calls-${set}.mp3`, length: +at.toFixed(3), calls, sung };
+  // The reel is asked for by its own hash: a call's place is a share of the reel's length, so an index must never meet a reel cached from before it.
+  const v = createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 12);
+  reels[set] = { file: `aesthetic.computer/lib/onebut/calls-${set}.mp3?v=${v}`, length: +at.toFixed(3), calls, sung };
   console.log(`${set}: ${Object.keys(calls).length} calls, ${at.toFixed(1)} s → ${file.replace(repo + "/", "")}`);
 }
 

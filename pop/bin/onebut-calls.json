@@ -7,7 +7,7 @@
   "shy": ["sneak", ["sneak"], ["C4"]],
   "yay": ["yay", ["yay"], ["F4"]],
   "aww": ["aww", ["aww"], ["A3"]],
-  "tally": ["tally", ["tal", "ly"], ["C4", "A3"]]
+  "tally": ["how'd you do?", ["how'd", "you", "do"], ["C4", "A3", "C4"]]
  },
  "space": {
   "hover": ["stay in the beam", ["stay", "in", "the", "beam"], ["E4", "D4", "C4", "E4"]],
@@ -17,7 +17,7 @@
   "moonwalk": ["turn around", ["turn", "a", "round"], ["E4", "C4", "E4"]],
   "yay": ["yay", ["yay"], ["E4"]],
   "aww": ["aww", ["aww"], ["A3"]],
-  "tally": ["tally", ["tal", "ly"], ["E4", "C4"]]
+  "tally": ["how'd you do?", ["how'd", "you", "do"], ["E4", "C4", "E4"]]
  },
  "spooky": {
   "creak": ["tiptoe", ["tip", "toe"], ["D4", "F4"]],
@@ -27,6 +27,6 @@
   "duck": ["duck", ["duck"], ["D4"]],
   "yay": ["yay", ["yay"], ["F4"]],
   "aww": ["aww", ["aww"], ["A3"]],
-  "tally": ["tally", ["tal", "ly"], ["D4", "A3"]]
+  "tally": ["how'd you do?", ["how'd", "you", "do"], ["F4", "D4", "F4"]]
  }
 }
