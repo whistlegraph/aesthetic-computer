@@ -14943,6 +14943,9 @@ async function makeFrame({ data: { type, content } }) {
                 // 🌐 Branded domain: tapping HUD label navigates to aesthetic.computer
                 if (redirectIfBrandedDomain()) return;
 
+                // 🎄 Leaving by the label ends a merry and its tune, as Escape does.
+                $commonApi.system.stopMerryPipeline?.({ reason: "label", jumpAfter: false, jumpTarget: null, cutTape: true });
+
                 if (!labelBack) {
                   jump("prompt");
                 } else {
