@@ -592,12 +592,14 @@ const TOOLS = [
       hours: { type: "number", exclusiveMinimum: 0, maximum: 840, description: "Lookback hours; default 24" },
     } },
   },
-  ...["account_activity", "network_referrers", "feature_usage", "piece_landings", "mime_journeys", "network_audience", "handle_usage"].map(name => ({
+  ...["account_activity", "network_referrers", "feature_usage", "piece_landings", "mime_journeys", "games_report", "network_audience", "handle_usage"].map(name => ({
     name,
     description: name === "network_audience"
       ? "Who is loading the network, from lith's boot telemetry: humans (browser, country, language, signed-in vs anonymous, pieces, referrer sites), automated (bot family such as Googlebot, GPTBot, Headless Chrome or our own render flags, with one example user agent per family, plus country, pieces and referrers) and walls (embedded iframes like the kidlisp.com gallery screens). Only bots that ran JavaScript appear; the visit tracker's automated count is a separate instrument. Use when asked where bots come from or what they are."
       : name === "handle_usage"
       ? "Signed-in usage per public handle: page loads (boots) carrying each handle with completed loads, pieces landed on, properties, browsers, first and last seen, plus server-verified account-activity events, sessions, pieces and actions. Bots, walls and local dev excluded. Login is not proof of a human. Private SSH-backed read."
+      : name === "games_report"
+      ? "The games genre's telemetry (GAMES.md): plays and results of every game on the roll, anonymous and signed in. Per game: plays, the door they came through (the prompt's games button, the games list, or direct), results won and lost, how rax's judged scheme runs ended, signed-in accounts, median run length and plays by UTC day. Also the games list itself: opens, how many came from the prompt's button, and the handles that used it. Counted from 2026-12-29 onward. Private SSH report. Only hours and limit apply."
       : name === "mime_journeys"
       ? "Compare signed-in AC accounts opening MIME from the prompt (swipe vs wheel/key/history), direct MIME visits, and Laer Klokken opens/minutes. Includes overlap, public handles and per-content foreground time. Private SSH report; MIME coverage starts at its tracking rollout, no anonymous-history joins. Optional handle filter."
       : name === "piece_landings"
@@ -796,6 +798,7 @@ async function callTool(name, args = {}) {
     : name === "tezos_revenue" ? await tezosRevenue({ hours: checkedHours(args.hours ?? 24) })
     : name === "social_report" ? await socialReport({ root: REPO_ROOT, hours: checkedHours(args.hours ?? 24, 2160) })
     : name === "mime_journeys" ? await journeyReport("mime", args)
+    : name === "games_report" ? await journeyReport("games", args)
     : name === "account_activity" ? await journeyReport("accounts", args)
     : name === "feature_usage" ? await journeyReport("features", args)
     : name === "network_referrers" ? await journeyReport("referrers", args)

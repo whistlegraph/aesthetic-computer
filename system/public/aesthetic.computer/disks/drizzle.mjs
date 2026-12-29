@@ -3,7 +3,7 @@
 // letters out of the rain in order, and each flies up to its place. Three
 // wrong letters lose.
 
-import { after, again, crossed, leave, round, since } from "../lib/onebut.mjs?v=186a1c448a58";
+import { after, again, crossed, leave, round, since } from "../lib/onebut.mjs?v=e4227191ea16";
 import { stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
 import { buzz, consonants, ding, finish, hear, hit, letter, over, pick, row, step, tap, vowels, word } from "../lib/onebut-spell.mjs?v=02bb9185a5c9";
 import { block, enter, frame, hearts, page, point, pow, scene } from "../lib/spell-ink.mjs?v=26c2d294feaa";

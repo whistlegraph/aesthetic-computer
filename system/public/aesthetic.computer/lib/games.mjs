@@ -82,7 +82,12 @@ export const green = [70, 220, 120], red = [236, 68, 82];
 // The mark is kept on the worker itself, so every copy of this module a
 // piece and its libraries may have loaded reads the same one.
 const kept = (globalThis.acGame ||= { last: null }); // last: { won, at } in wall clock ms.
-export const mark = (won) => (kept.last = { won: !!won, at: Date.now() });
+const flash = (won) => (kept.last = { won: !!won, at: Date.now() });
+export const mark = (won) => {
+  flash(won);
+  const game = roll.get(kept.playing?.name); // A run with no record to keep still closes its play.
+  if (game?.ends && !reported(game.name) && !game.judge) tell({ game: game.name, kind: "result", won: !!won, ...close(game.name) });
+};
 export function glow({ ink, screen }) {
   const { last } = kept, age = last ? (Date.now() - last.at) / 1000 : 9;
   if (age > 1.4) return;
@@ -90,6 +95,51 @@ export function glow({ ink, screen }) {
   const wash = Math.max(0, 1 - age / 0.5), rim = Math.max(0, 1 - age / 1.4), t = Math.max(3, Math.round(Math.min(W, H) / 28));
   if (wash) ink(...c, 170 * wash).box(0, 0, W, H);
   ink(...c, 255 * rim).box(0, 0, W, t).box(0, H - t, W, t).box(0, t, t, H - 2 * t).box(W - t, t, t, H - 2 * t);
+}
+
+// 📡 Telemetry. Every play and every result of a game on the roll is one row
+// in `game-events` (`/api/game-events`), so one week reads against another.
+// A game does nothing for it: the system calls `play` when a game's piece
+// loads, a set calls it for each game it holds, and `result` and `mark` close
+// the play they follow. `LIST` is the piece that lists the roll; it is
+// counted with the games, so the way in to them is too.
+export const LIST = "games";
+export const counted = (name) => roll.has(name) || name === LIST;
+async function tell(row) {
+  if (typeof fetch !== "function") return;
+  try {
+    const { who } = kept, token = who?.handle?.() ? await who.authorize?.().catch(() => null) : null;
+    const headers = { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+    await fetch("/api/game-events", { method: "POST", headers, body: JSON.stringify(row), keepalive: true });
+  } catch { /* A row that does not reach the table is not worth a player's frame. */ }
+}
+// 🚪 A door to a game was taken: the prompt's button, a row of `games`. The
+// play that follows within the minute says which.
+export const door = (name, from) => (kept.door = { name, from, at: Date.now() });
+// ▶️ One start of `name`. `$` lends its `authorize` and `handle`, so a row
+// joins the player's account when they have one. Twice within three seconds
+// is once: a set's game loaded at its own address is started by both callers.
+export function play($, name) {
+  const now = Date.now(), { door: came, playing } = kept;
+  if ($?.authorize) kept.who = { authorize: $.authorize, handle: $.handle };
+  if (!counted(name) || (playing?.name === name && !playing.over && now - playing.at < 3000)) return;
+  kept.playing = { name, at: now };
+  kept.door = null;
+  const from = came?.name === name && now - came.at < 60000 ? came.from : null;
+  tell({ game: name, kind: "play", ...(from ? { from } : {}) });
+}
+// A result closes its play, and says how long the run took. A second result
+// with no play between is a run started again inside the piece: its play is
+// counted here, with no length known.
+function close(name) {
+  const { playing } = kept;
+  if (playing?.name !== name || playing.over) {
+    kept.playing = { name, at: Date.now(), over: true };
+    tell({ game: name, kind: "play", again: true });
+    return {};
+  }
+  playing.over = true;
+  return { ms: Date.now() - playing.at };
 }
 
 const KEY = "games:record"; // On the device: { name: { won, lost } }.
@@ -105,8 +155,10 @@ export async function record(store) {
 // and sent to the table everyone shares: under the player's @handle when
 // they have one, and in the game's totals either way.
 export async function result({ store, authorize, handle } = {}, name, won) {
-  mark(won);
+  flash(won);
   if (!reported(name)) return;
+  if (authorize) kept.who = { authorize, handle };
+  const run = close(name);
   const mine = await record(store), row = (mine[name] ||= { won: 0, lost: 0 });
   row[won ? "won" : "lost"] += 1;
   store?.persist?.(KEY);
@@ -115,6 +167,6 @@ export async function result({ store, authorize, handle } = {}, name, won) {
   try {
     const token = handle?.() ? await authorize?.().catch(() => null) : null;
     const headers = { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) };
-    await fetch("/api/game-results", { method: "POST", headers, body: JSON.stringify({ game: name, won: !!won }) });
+    await fetch("/api/game-results", { method: "POST", headers, body: JSON.stringify({ game: name, won: !!won, ...run }) });
   } catch { /* A result that does not reach the table stays on the device. */ }
 }

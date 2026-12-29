@@ -47,3 +47,22 @@ test("a game that holds games names the ones a board adds up", () => {
   assert.deepEqual(held("ringer"), [], "a game that holds none");
   assert.deepEqual(held("no-such-game"), []);
 });
+
+test("telemetry keeps a closed roll, and a judged game's result is its judge's to tell", async () => {
+  const { row } = await import("../netlify/functions/game-events.mjs");
+  assert.deepEqual(row({ game: "games", kind: "play", from: "prompt" }), { game: "games", kind: "play", from: "prompt" });
+  assert.deepEqual(row({ game: "ringer", kind: "play", from: "elsewhere" }), { game: "ringer", kind: "play", in: "meadow" });
+  assert.equal(row({ game: "no-such-game", kind: "play" }), null);
+  assert.equal(row({ game: "ringer", kind: "result", won: true }), null, "a won-or-lost game reports through game-results");
+  assert.equal(row({ game: "ringer", kind: "result", won: true, ms: 5000 }, { reporting: true }).ms, 5000);
+  assert.equal(row({ game: "raxball", kind: "result", how: "verified" }), null, "a page cannot end a scheme");
+  assert.equal(row({ game: "raxball", kind: "result", how: "verified", players: 2 }, { judge: true }).how, "verified");
+  assert.equal(row({ game: "ringer", kind: "play" }, { judge: true }), null, "a judge tells only its own games");
+  assert.equal(row({ game: "games", kind: "result", won: true }), null, "the list has no result");
+});
+
+test("every game a rax judge names is on the roll", async () => {
+  const { ROLL } = await import("../../rax/game-events.mjs");
+  const { games: judged } = await import("../../rax/fair-play.mjs");
+  for (const game of Object.keys(judged)) assert.equal(named(ROLL[game])?.judge, "rax", `${game} has no line on the roll`);
+});

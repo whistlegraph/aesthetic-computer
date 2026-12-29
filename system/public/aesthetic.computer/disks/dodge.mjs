@@ -3,7 +3,7 @@
 // right, a beat apart, each with its own note. Then the track goes dark and
 // they come down it: press to change lane, and dodge them from memory.
 
-import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=186a1c448a58";
+import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=e4227191ea16";
 import { frame, glint, gold, pink, shower, stage, white } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
 import { asteroid, backdrop, glow, rocket } from "../lib/onebut-space.mjs?v=cd44f5fdf780";
 

@@ -4,7 +4,7 @@
 // falls after each pass, and a ghost that stays hidden catches none. Every
 // candy is needed, so Wisp has to come up between the passes.
 
-import { after, again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=186a1c448a58";
+import { after, again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=e4227191ea16";
 import { candy, frame, glint, gold, oval, pixel, shower, stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
 import { backdrop, bat, lantern, mascot, pumpkin, tombstone, tree } from "../lib/onebut-spooky.mjs?v=715422e6f5c0";
 

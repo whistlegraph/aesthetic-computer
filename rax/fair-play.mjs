@@ -45,13 +45,14 @@ function outcome(m, game) {
 }
 
 export class FairPlay {
-  constructor(room, scores, { official = false, review, protect } = {}) {
+  constructor(room, scores, { official = false, review, protect, ledger } = {}) {
     this.room = room;
     this.live = this.last = null;
     this.scores = scores;
     this.official = official;
     this.review = review;
     this.protect = protect;
+    this.ledger = ledger; // 📡 game-events.mjs gameLedger: every run's start and end. None given, none kept.
     room.match.onStone = game => this.start(game);
     // A flying lap is a time trial. The route and clock belong to the
     // server. A handover drops the controller and invalidates the lap.
@@ -89,6 +90,7 @@ export class FairPlay {
     // partial roster or upgrade an ongoing friendly game when someone joins.
     if (this.protect && (!eligible || m.count !== roster.length || this.room.production)) return;
     this.live = { roster, id: randomUUID(), game, eligible, start: m.tick };
+    void this.ledger?.play(this.live);
     this.protect?.(true);
     // Commands still on any lane from the approach may steer, but may
     // never fire, strike or kick in the new game.
@@ -139,6 +141,7 @@ export class FairPlay {
       }
     }
     if (r.eligible) this.review?.end(r, result);
+    void this.ledger?.result(r, result);
     this.last = result;
     this.protect?.(false);
   }

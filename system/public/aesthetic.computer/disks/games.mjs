@@ -3,7 +3,7 @@
 // played, its wins and losses (yours on this device, and everyone's), and
 // who leads its ladder. Tap a game to play it.
 
-import { at, depth, games, record, title } from "../lib/games.mjs?v=910cc5a42406";
+import { at, depth, door, games, record, title } from "../lib/games.mjs?v=930718e09a01";
 import { bun, cream, gold, ice, pink, plum } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
 import { mascot as ink } from "../lib/onebut-sea.mjs?v=1ecb83f10963";
 import { mascot as bolt } from "../lib/onebut-space.mjs?v=cd44f5fdf780";
@@ -91,7 +91,10 @@ function act({ event: e, jump, screen }) {
     if ((moved += abs(e.delta.y)) > 4) held = null; // A press that travels is a scroll.
   }
   if (e.is("lift")) {
-    if (held) jump(at(held.game).replace(/ /g, "~"));
+    if (held) {
+      door(at(held.game).split(" ")[0], "games"); // 📡 The play that follows came from this list.
+      jump(at(held.game).replace(/ /g, "~"));
+    }
     held = null;
   }
 }

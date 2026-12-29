@@ -20,7 +20,7 @@ const PLATE = "rgba(21, 23, 30, 0.86)", TEXT = "#f2f2f2", KEY = "#2c3040", DIM =
 
 // The hints of each state: [badge, what it does]. `D` is the d-pad's cross.
 const HINTS = {
-  curtain: [["A", "press"], ["X", "type"], ["RS", "mimes"], ["START", "rax"]],
+  curtain: [["A", "press"], ["X", "type"], ["START", "rax"]],
   type: [["LS", "word"], ["A", "write"], ["LB", "more"], ["RS", "letters"], ["X", "delete"], ["Y", "space"], ["RT", "enter"], ["LT", "123"], ["B", "close"]],
   mimes: [["RS", "scroll"], ["D", "card"], ["B", "prompt"]],
 };

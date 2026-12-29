@@ -64,6 +64,7 @@ import * as platform from "./platform.mjs";
 
 import { signed as shop } from "./shop.mjs";
 import { parse, metadata, inferTitleDesc, updateCode } from "./parse.mjs";
+import { play as gamePlay } from "./games.mjs"; // 🎮 The genre counts its own plays (GAMES.md).
 import { parseQuery, serialize, canonical as canonicalParam, createParamStore, warnUnknown } from "./params.mjs";
 import { Socket } from "./socket.mjs"; // TODO: Eventually expand to `net.Socket`
 import { Diagnostics } from "./diagnostics.mjs"; // Reports a piece's health to its author.
@@ -9766,6 +9767,9 @@ async function load(
       },
       url: "https://aesthetic.computer/" + slug,
     };
+
+    // 🎮 A game on the roll was started: one play (lib/games.mjs).
+    if (!checkPackMode()) gamePlay($commonApi, titleSlug);
   }
 
   // Add meta to the common api so the data can be overridden as needed.

@@ -22,7 +22,7 @@ no result, no game: a piece you can only poke at is a toy, and one you perform i
 
 ## the words
 
-- **play**: one start of a game. the system counts it; a game does nothing.
+- **play**: one start of a game. the system counts it; a game does nothing (see telemetry).
 - **run**: one playing through to its result (rax says run, or match).
 - **result**: how a run ended.
 - **record**: one player's wins and losses in one game.
@@ -57,11 +57,23 @@ every game starts from one prompt line, and that line is its address: `ringer`, 
 | `piece-hits` | plays of a piece | the system, on every load (`/api/piece-hit`) |
 | `game-results` | `{ game, user, handle, won, lost, when }`: one row a game for everyone (`user: "*"`), one a game for each player with an @handle | `/api/game-results`, from `result()` |
 | `nom-scores` | a player's best run in a `score` game | `/api/nom-scores` |
+| `game-events` | `{ game, in, kind, from, won, how, ms, user, verification, when }`: one row for every play and every result, with the time it happened | `/api/game-events`, from `play()` and `mark()`; `/api/game-results`, with each result; the rax server, for its schemes |
 
 a board is read from `game-results`, never stored: `/api/game-results?of=sea` adds up each player's rows in the games `sea` holds (`held("sea")`), and `board("sea")` in `lib/games.mjs` fetches it. a set of games shows its board where the set ends, with a QR code to `games`, so that whoever is watching can join: `tally` does this for the one-button sets.
 | `games:record` in the device's `store` | `{ name: { won, lost } }`, this player on this device | `result()` |
 
 rax keeps its own verified standings, and oskiewar its own leaderboard and replays. they are the judges of their games and the roll points at them.
+
+## telemetry
+
+`game-results` says how a game stands; `game-events` says when it was played, so one week reads against another. **a game does nothing for it.**
+
+- **a play** is counted by the system when a game's piece loads (`lib/disk.mjs`), and by a set for each game it holds (`round()` in `lib/onebut.mjs`). both call `play($, name)`.
+- **a door** is the way a play came: `door(name, from)` is called just before the jump, and the play that follows carries `from`. the doors are `prompt` (the prompt's games button) and `games` (a row of the list). a play with no door came by its address, a link, or a set moving on.
+- **a result** closes its play and says how long the run took (`ms`). `result()` sends it with the win or loss; a `score` or `match` game's `mark(won)` sends it alone.
+- **rax tells its own.** every run a judge starts and every way one ends (`verified`, `practice`, `ended`, `interrupted`) is written by the rax server (`rax/game-events.mjs`, called from `rax/fair-play.mjs`), signed with the secret it shares with lith. a page cannot write a scheme's result.
+- **`games` is counted too**, as the way in: its plays with `from: "prompt"` are the prompt's button being used.
+- read it with `games_report` on the analytics MCP (`toolchain/analytics/games-report.mjs`). there is no public read.
 
 ## trust
 

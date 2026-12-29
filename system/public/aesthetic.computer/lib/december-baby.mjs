@@ -478,7 +478,7 @@ function interior($, key, x, y, w, h, u, now) {
       const d = Math.round((k / steps) * (h / 2));
       ink(255, 255, 255, 80).box(x + k * u, y + u + d, u, u).box(x + w - (k + 1) * u, y + u + d, u, u);
     }
-  } else if (key === "mimes") {
+  } else if (key === "games") {
     for (let k = 0; k < 5; k++) ink(...rainbow(k / 5 + now / 3000), 70).box(x + Math.round((w * (k + 0.2)) / 5), y + u * 2, Math.max(1, Math.round(w / 8)), h - 4 * u);
   }
 }

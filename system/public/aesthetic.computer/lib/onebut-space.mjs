@@ -3,7 +3,7 @@
 // moon it lives on, and the things that fly past. It draws on the same fat
 // pixels as onebut-art.
 
-import { amber, cream, glint, gold, hash, hills, ice, leaf, oval, pink, pixel, plum, rose, sky, white } from "./onebut-art.mjs?v=0c3806a49cd8";
+import { amber, cream, glint, gold, hash, hills, ice, leaf, oval, pink, pixel, plum, rose, sky, white } from "./onebut-art.mjs?v=3d5486f1d20f";
 
 const { max, round, floor, sqrt } = Math;
 

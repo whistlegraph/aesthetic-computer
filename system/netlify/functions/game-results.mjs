@@ -10,6 +10,7 @@ import { connect } from "../../backend/database.mjs";
 import { respond } from "../../backend/http.mjs";
 import { looksAutomated } from "../../backend/piece-hits.mjs";
 import { held, reported } from "../../public/aesthetic.computer/lib/games.mjs";
+import { keep, row } from "./game-events.mjs";
 
 // The player says how it ended; the server saw no input. Every row says so.
 const verification = "player-reported";
@@ -99,6 +100,9 @@ export async function handler(event) {
       if (handle?.startsWith("@"))
         await results.updateOne({ game, user: user.sub }, { ...step, $set: { when, handle } }, { upsert: true });
     }
+    // 📡 And one row for when it happened (game-events.mjs). The totals above never wait on it.
+    const made = row({ game, kind: "result", won, ms: body.ms }, { reporting: true });
+    if (made) await keep(database.db, made, { user: user?.sub || null, verification }).catch(() => {});
     return respond(200, { ok: true, counted: true, verification });
   } finally {
     await database.disconnect();

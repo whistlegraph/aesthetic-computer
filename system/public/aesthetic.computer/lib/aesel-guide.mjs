@@ -10,7 +10,7 @@
 
 import { placeMarker } from "./hud-pack.mjs";
 import { SIZE, BASELINE, ALPHABET, PALETTE, FRAMES } from "./aesel-guide-sprite.mjs?v=4d1d53915fce";
-import { SPELL, HOLD, glyphWidth, spell, drawBubble, captionWidth, captionLayout } from "./december-baby.mjs?v=1ef6863c7008";
+import { SPELL, HOLD, glyphWidth, spell, drawBubble, captionWidth, captionLayout } from "./december-baby.mjs?v=47158f6dbe90";
 
 const RGB = PALETTE.map((h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)));
 const MOUTH = { x: 23, y: 18 }; // facing right, in frame pixels

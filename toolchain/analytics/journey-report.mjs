@@ -5,12 +5,13 @@ import { connect, closePool } from "../../system/backend/database.mjs";
 import { visitScopeMatch, visitReferrer, visitProperty, visitSurface, automatedVisit, aeselVisitReportPipeline } from "../../system/public/aesthetic.computer/lib/visit-model.mjs";
 import { laklokFeatureReport } from "./laklok-feature-report.mjs";
 import { mimeJourneyReport } from "./mime-journey-report.mjs";
+import { gamesReport } from "./games-report.mjs";
 import { foldPieceLandings } from "./piece-landings.mjs";
 import { foldBootAudience, foldHandleUsage } from "./boot-audience.mjs";
 
 const mode = process.argv[2];
 const { hours = 24, limit = mode === "features" ? 30 : 100, handle, scope = "studio", property } = JSON.parse(process.argv[3] || "{}");
-if (!["accounts", "referrers", "features", "pieces", "mime", "audience", "handles"].includes(mode) || !Number.isFinite(hours) || hours <= 0 || hours > 840 ||
+if (!["accounts", "referrers", "features", "pieces", "mime", "games", "audience", "handles"].includes(mode) || !Number.isFinite(hours) || hours <= 0 || hours > 840 ||
     !Number.isInteger(limit) || limit < 1 || limit > (mode === "features" ? 50 : 500) ||
     (handle !== undefined && !/^@?[a-z0-9_-]{1,64}$/i.test(handle))) throw new Error("Invalid report options");
 const scoped = visitScopeMatch(scope), end = new Date(), start = new Date(+end - hours * 3600000);
@@ -23,6 +24,8 @@ const { db } = await connect();
 try {
   if (mode === "mime") {
     console.log(JSON.stringify(await mimeJourneyReport(db, { start, end, scoped, handle, limit })));
+  } else if (mode === "games") {
+    console.log(JSON.stringify(await gamesReport(db, { start, end, limit })));
   } else if (mode === "audience" || mode === "handles") {
     // Boots carry the user agent, query flags, Cloudflare country and handle
     // that the visit tracker deliberately drops, so the nature of the traffic

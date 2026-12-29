@@ -357,6 +357,8 @@ export function createRaxServer({
   publishKidlisp = null,
   // ☠️ Where deaths are counted (deaths.mjs deathLedger): { count(handle, kind), read(handle) }. None given, none are.
   deaths = null,
+  // 📡 Where a scheme's runs are told (game-events.mjs gameLedger): { play(live), result(live, result) }. None given, none are.
+  gameEvents = null,
   gibKey = gibTKey(),
   gibPhonePost,
   diagnosticsEnabled = process.env.RAX_DIAGNOSTICS === '1',
@@ -972,7 +974,7 @@ export function createRaxServer({
     room.match.setTimes(tower);
     room.match.setWalls(solidsFor(STAGE)); // (the bowl's own solids go and come with it)
     room.match.setObjects(store.objects(STAGE));
-    builders.broadcast(STAGE); // (and the gun on the ice: beretta.mjs)
+    builders.broadcast(STAGE); // (and the gun on the maypole: beretta.mjs)
     if (focused) {
       delete room.trickWatch;
       room.production = null;
@@ -2903,6 +2905,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         // verified round in place, then admit everyone who arrived during it.
         opened.fairPlay = new FairPlay(opened, scores, {
           official:!guests && !debugClock && !satellite, review,
+          ledger:!guests && !debugClock && !satellite ? gameEvents : null,
           protect(on) {
             m.competitive = on;
             m.wristMode = on ? 'off' : wrist;
@@ -3739,7 +3742,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         const s=room.match.seats[seat];
         const target=rooms.get(destination);
         // A team that has gone on round the loop is joined where it is. The yard is shut.
-        // And on the empty ice there is no stone to come out of: the way back is to the middle of it.
+        // And on the empty ice there is no stone to come out of: the way back is to the maypole.
         if (!back && target?.match.survival?.field.yard===false || back && bowlFocused(bowlMode())===ICE_BOWL) {
           if (!relocate(destination,{},{told:{at:null,ack:s.ack}}))
             send(ws,{type:'window-blocked',id:w.id,full:true});

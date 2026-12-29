@@ -117,7 +117,8 @@ import { aeselDesk, aeselLine, paintWork } from "../lib/aesel-work.mjs";
 const engineering = aeselDesk();
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
 import { createPack, placeMarker } from "../lib/hud-pack.mjs?v=652ee42d6ed0";
-import * as decemberBaby from "../lib/december-baby.mjs?v=1ef6863c7008";
+import { door } from "../lib/games.mjs?v=930718e09a01";
+import * as decemberBaby from "../lib/december-baby.mjs?v=47158f6dbe90";
 import * as aeselGuide from "../lib/aesel-guide.mjs?v=942764cd4085";
 import { PROMPT_TEXT_ORIGIN } from "../lib/prompt-layout.mjs";
 import { nopaint_adjust } from "../systems/nopaint.mjs";
@@ -346,7 +347,7 @@ function publishControls($, curtain) {
   const labels = {
     login: login?.txt, signup: signup?.txt, profile: $.handle() || profile?.txt,
     "mac-app": "Get the apps", commit: commitBtn?.btn.disabled ? null : "Changes " + commitBtn?.txt,
-    rax: "Open Rax", mimes: "Browse media", wallet: "Wallet", mail: "Mail", give: "Give"
+    rax: "Open Rax", games: "Play games", wallet: "Wallet", mail: "Mail", give: "Give"
   };
   const areas = curtain?.taken || [];
   const buttons = [];
@@ -386,12 +387,11 @@ function publishControls($, curtain) {
 // 🎞️ Rolodex history scrub gesture state (vertical drag on the prompt).
 let histScrub = null;
 
-// 🎭 Mime swipe: an upward drag on the curtain drops into the mime feed.
-let mimeSwipe = null;
+// 🎮 The games button, bottom-centre of the curtain: a tap opens `games`.
+let gamesPress = null; // Where a press on it began, or null.
 let promptGlazeEnabled = true, promptGlazeType;
-let mimeArmed = false; // Last curtain state sent to bios's mime sheet.
-let mimeReveal = 0, fairyAtMimes = false;
-let mimeMarkTop = null; // Top of the media tab this frame, or null when it isn't drawn.
+let gamesReveal = 0, fairyAtGames = false;
+let gamesTop = null; // Top of the games button this frame, or null when it isn't drawn.
 
 // 🎯 Rax: the world under the paper. A crosshair waits bottom-right of the
 // curtain; a tap flies it to the centre, then bios drops the paper into rax.
@@ -1390,8 +1390,6 @@ async function boot({
   if (colon?.includes("serious")) theme = "serious";
   if (colon?.includes("neo")) theme = "neo";
   if (colon?.includes("poe")) theme = "poe";
-  // 🎭 Load the mime feed under the curtain on idle, so a swipe never waits.
-  if (theme === "default") send({ type: "mime:sheet", content: { action: "warm" } });
   // 🎯 And the rax world, so the paper drops onto a room already built.
   if (theme === "default") send({ type: "rax:sheet", content: { action: "warm" } });
   // `?rax` (a minted object's doorway) arrives with the room already up: the
@@ -6654,10 +6652,10 @@ function paint($) {
     subscribersBtn.btn.disabled = true;
   }
 
-  // 🎭 Tell bios whether a two-finger scroll should pull up the mime feed:
-  // only while the curtain is up and nothing is typed.
-  // The same test act() uses for the swipe itself: the default theme with
-  // nothing typed — logged in or not, whatever the screen's shape.
+  // 🎮 The games button stands on the curtain's bottom margin while the
+  // curtain is up and nothing is typed: the default theme, logged in or not,
+  // whatever the screen's shape. (The MIMEs tab stood here, with the mime feed
+  // loaded under the curtain, until 2026-12-29.)
   const curtainIdle = theme === "default" && !$.system.prompt.input.canType &&
     !$.system.prompt.input.text;
   const nowCurtain = performance.now();
@@ -6671,64 +6669,67 @@ function paint($) {
   const fairyHome = (guideFlying || fairyAway) && $.system.prompt.input?.prompt?.pos?.(undefined, true);
   const hideFooter = editingOnIOS($.system.prompt.input);
   const showMargins = curtainIdle || (editingMargins && !hideFooter);
-  if (showMargins !== mimeArmed) {
-    mimeArmed = showMargins;
-    $.send({ type: "mime:sheet", content: { action: "armed", on: showMargins } });
-  }
 
-  mimeBox = null;
-  mimeMarkTop = null;
+  gamesBox = null;
+  gamesTop = null;
   if (showMargins) {
     const t = nowCurtain / 1000;
-    const cx = Math.floor(screen.width / 2);
-    // Lower the media tab into the bottom margin, leaving room for the home gesture.
-    const bottom = screen.height - Math.ceil(safeBottom / 4) - 2;
-    // The arrow keeps its touch target as it animates.
-    mimeBox = { x: cx - 22, y: bottom - 27, w: 45, h: 29 };
+    const w = 56, h = 16, cx = Math.floor(screen.width / 2);
+    // Clear of the home gesture on a phone; low in the margin anywhere else.
+    const bottom = screen.height - (onIPhone ? safeBottom : Math.ceil(safeBottom / 4)) - 3;
+    const x = cx - (w >> 1), rest = bottom - h;
+    // The touch target is larger than the cap, and does not move with it.
+    gamesBox = { x: x - 4, y: rest - 5, w: w + 8, h: h + 8 };
     const pen = $.pen;
-    const hover = pen && pen.x >= mimeBox.x && pen.x < mimeBox.x + mimeBox.w &&
-      pen.y >= mimeBox.y && pen.y < mimeBox.y + mimeBox.h;
-    const visiting = guideFlying && fairyAtMimes;
-    const target = hover || visiting ? 1 : 0;
+    const hover = pen && pen.x >= gamesBox.x && pen.x < gamesBox.x + gamesBox.w &&
+      pen.y >= gamesBox.y && pen.y < gamesBox.y + gamesBox.h;
+    const target = hover || (guideFlying && fairyAtGames) ? 1 : 0;
     const step = Math.min(1, Math.max(0, deltaTime) / 0.2);
-    mimeReveal += Math.sign(target - mimeReveal) * Math.min(step, Math.abs(target - mimeReveal));
-    const rise = mimeReveal * mimeReveal * (3 - 2 * mimeReveal);
-    const palette = darkPaper
-      ? [[255, 145, 197], [175, 220, 182], [125, 227, 215], [255, 150, 154]]
-      : [[147, 34, 95], [37, 123, 85], [0, 107, 114], [189, 56, 81]];
-    const shadow = darkPaper ? [23, 21, 38] : [245, 242, 248];
-    const arrowY = bottom - 2 - Math.round(rise * 3);
-    if (!onIPhone) {
-      for (let k = 0; k < 14; k++) {
-        const life = (t * (0.30 + k % 4 * 0.05) + k * 0.38197) % 1;
-        const lane = ((k * 11) % 19) - 9;
-        const drift = ((k * 7) % 5) - 2;
-        const x = cx + lane + Math.round(drift * life);
-        const y = bottom - 2 - Math.round(life * 16 + rise * 2);
-        const alpha = Math.round(140 * sin(Math.PI * life) * (1 - 0.55 * rise));
-        ink(...palette[k % 4], alpha).box(x, y, 1, 1);
-      }
-      const word = "MIMEs", alpha = Math.round(220 + 35 * rise);
-      const base = bottom - 16 - Math.round(6 * rise);
-      for (let i = 0; i < word.length; i++) {
-        const x = cx - 17 + i * 7;
-        ink(...shadow, alpha).write(word[i], { x: x + 1, y: base + 1 });
-        ink(...palette[i % 4], alpha).write(word[i], { x, y: base });
-      }
+    gamesReveal += Math.sign(target - gamesReveal) * Math.min(step, Math.abs(target - gamesReveal));
+    const rise = gamesReveal * gamesReveal * (3 - 2 * gamesReveal);
+    // It hops every four seconds to be seen, lifts under a pointer, and sinks under a finger.
+    const beat = (t % 4) / 0.36, hop = beat < 1 ? Math.round(3 * sin(Math.PI * beat)) : 0;
+    const y = gamesPress ? rest + 1 : rest - Math.round(2 * rise) - hop;
+    const lit = rise > 0.5 || !!gamesPress;
+    const edge = darkPaper ? [16, 10, 36] : [44, 24, 96];
+    const fill = lit ? [150, 108, 255] : [122, 82, 232];
+    const shine = lit ? [206, 184, 255] : [174, 144, 255], under = [84, 52, 170];
+    const cream = [255, 244, 214], gold = [255, 214, 90];
+    const sparks = [[255, 145, 197], [125, 227, 215], gold, [175, 220, 182]];
+    // Sparks rise off the cap.
+    for (let k = 0; k < 10; k++) {
+      const life = (t * (0.30 + (k % 4) * 0.05) + k * 0.38197) % 1;
+      const sx = x + 4 + ((k * 13) % (w - 8)) + Math.round((((k * 7) % 5) - 2) * life);
+      const sy = y - 1 - Math.round(life * (9 + 3 * rise));
+      ink(...sparks[k % 4], Math.round(190 * sin(Math.PI * life))).box(sx, sy, 1, 1);
     }
-    for (let i = -3; i <= 3; i++) {
-      const y = arrowY - Math.abs(i);
-      ink(...shadow, 210).box(cx + i + 1, y + 1, 1, 1);
-      ink(...palette[0], 245).box(cx + i, y, 1, 1);
+    // Its foot stays on the paper as the cap leaves it.
+    if (!gamesPress) ink(...edge, 70).box(x + 3, bottom + 1, w - 6, 1);
+    // The cap: rounded, lit from above.
+    ink(...edge).box(x + 1, y, w - 2, h).box(x, y + 1, w, h - 2);
+    ink(...fill).box(x + 1, y + 1, w - 2, h - 2);
+    ink(...shine).box(x + 2, y + 1, w - 4, 1);
+    ink(...under).box(x + 2, y + h - 3, w - 4, 2);
+    // A game pad: cross on the left, two buttons on the right.
+    const gx = x + 6, gy = y + 5;
+    ink(...cream).box(gx + 1, gy, 9, 6).box(gx, gy + 1, 11, 4);
+    ink(...edge).box(gx + 2, gy + 2, 3, 1).box(gx + 3, gy + 1, 1, 3);
+    ink(236, 68, 82).box(gx + 7, gy + 3, 1, 1);
+    ink(40, 170, 96).box(gx + 8, gy + 2, 1, 1);
+    // The word, a light running through its letters.
+    const word = "GAMES", glint = Math.floor(t * 7) % 14;
+    for (let i = 0; i < word.length; i++) {
+      const lx = x + 21 + i * 6;
+      ink(...edge, 150).write(word[i], { x: lx + 1, y: y + 4 });
+      ink(...(i === glint ? gold : cream)).write(word[i], { x: lx, y: y + 3 });
     }
-    mimeMarkTop = onIPhone ? arrowY - 3 : Math.min(bottom - 20, bottom - 14 - Math.ceil(10 * rise));
-    const mark = onIPhone ? { x: cx - 3, y: mimeMarkTop, w: 8, h: 5 }
-      : { x: mimeBox.x, y: mimeMarkTop, w: mimeBox.w, h: bottom - mimeMarkTop + 1 };
-    curtain?.claim("mimes", mark, "browse all media", "mime");
+    gamesTop = rest - 5;
+    curtain?.claim("games", { x, y: rest - 4, w, h: h + 5 }, ["want to play?\nthe games are in here", "every game we have\nis down here"], "games");
     curtainAnimating = true;
   } else {
-    mimeReveal = 0;
-    fairyAtMimes = false;
+    gamesReveal = 0;
+    fairyAtGames = false;
+    gamesPress = null;
   }
 
   // ✍️ A line left unfinished waits on the curtain, faded, where it was
@@ -6959,7 +6960,6 @@ function paint($) {
       if (login && !login.btn.disabled) inner(login.btn.box, [150, 170, 255]);
       if (signup && !signup.btn.disabled) inner(signup.btn.box, [150, 255, 170]);
       // (The version badge shines from its letters; no outer glow.)
-      // (MIMEs shakes instead of glowing.)
     }
     if (caretBurst.length) {
       const dt = Math.min(0.05, caretBurstAt ? (now - caretBurstAt) / 1000 : 0.016);
@@ -7311,7 +7311,7 @@ function paint($) {
       // envelope, or the badge's overhang drags it off the middle.
       const cluster = w + (label ? badgeW - 3 : 0);
       const ex = Math.floor((screen.width - cluster) / 2);
-      const ey = mimeMarkTop === null ? screen.height - 24 : mimeMarkTop - 10 - h; // a clear row above the media tab
+      const ey = gamesTop === null ? screen.height - 24 : gamesTop - 5 - h; // a clear row above the games button
 
       // A Button hit-tests through its Box, so hand it a real one — a plain
       // {x,y,w,h} has no `contains` and the tap falls through.
@@ -7994,14 +7994,12 @@ function paint($) {
       $.ink(85, 195, 205, 100).box(x, y, w, h, "outline");
     }
   }
-  if (!guideFlying) fairyAtMimes = false;
+  if (!guideFlying) fairyAtGames = false;
   if (fairyEnabled && fairyHome) {
     $.layer(3);
     if (guideFlying) {
       guide().socket($, fairyHome);
-      const arrived = guide().paint($, curtain.taken, fairyHome) === "mimes";
-      if (arrived && !fairyAtMimes) $.send({ type: "mime:sheet", content: { action: "bump" } });
-      fairyAtMimes = arrived;
+      fairyAtGames = guide().paint($, curtain.taken, fairyHome) === "games";
     } else {
       // Leave an existing character legible if the cursor is moved back mid-flight.
       const input = $.system.prompt.input;
@@ -8284,7 +8282,7 @@ function paintVeiledBackdrop($, pal) {
 let caretPulse = 0;
 let wasTyping = false;
 const caretFold = []; // Motes folding back into the caret when the curtain returns.
-let mimeBox = null; // The MIMEs mark's box this frame, for its halo.
+let gamesBox = null; // The games button's touch target this frame.
 let raxHover = false; // The pointer is over the corner crosshair.
  // The last nearness told to the world.
 let raxDarkSent; // The last theme told to the world: its room is dark or light with the prompt.
@@ -8758,16 +8756,21 @@ function act({
   const profileInteractive = !hideFooter && profile?.btn.disabled === false;
   const walletInteractive = !hideFooter && walletBtn?.btn.disabled === false;
 
-  // 🎭 The mime feed lives below the curtain. A mostly-vertical upward drag
-  // hands the gesture to bios's mime sheet, which follows the finger itself;
-  // down arrow presents it outright. Taps still lift the curtain.
+  // 🎮 The games button: a press sinks it, and a lift on it opens `games`.
+  // The door is told to the genre's telemetry (lib/games.mjs), so the play
+  // that follows says it came from the prompt.
+  const openGames = () => {
+    try {
+      synth({ ui: true, type: "sine", tone: 523.25, attack: 0.005, decay: 0.8, duration: 0.06, volume: 0.2 });
+      setTimeout(() => { try { synth({ ui: true, type: "sine", tone: 659.25, attack: 0.005, decay: 0.85, duration: 0.06, volume: 0.2 }); } catch {} }, 55);
+      setTimeout(() => { try { synth({ ui: true, type: "sine", tone: 783.99, attack: 0.005, decay: 0.9, duration: 0.14, volume: 0.2 }); } catch {} }, 110);
+    } catch {}
+    door("games", "prompt");
+    jump("games");
+  };
   {
     const inp = system.prompt.input;
     const onCurtain = theme === "default" && !inp?.canType && !inp?.text;
-    if (onCurtain && e.is("keyboard:down:arrowdown")) {
-      send({ type: "mime:sheet", content: { action: "show" } });
-      return;
-    }
     // Tab drops straight into rax, as a tap on its crosshair does; Escape
     // in the world comes back (jeffrey, 2026-11-08).
     if (onCurtain && e.is("keyboard:down:tab") && raxBtn) {
@@ -8775,38 +8778,23 @@ function act({
       openRax(send);
       return;
     }
-    if (hideFooter) mimeSwipe = null;
-    const onMimeMark = !hideFooter && mimeBox && e.x >= mimeBox.x && e.x < mimeBox.x + mimeBox.w && e.y >= mimeBox.y && e.y < mimeBox.y + mimeBox.h;
-    if (e.is("touch") && (onCurtain || onMimeMark) && !raxBtn?.box?.contains(e)) {
-      mimeSwipe = { x: e.x, y: e.y, engaged: false };
-      // A press on the MIMEs mark is a click on it, not on the curtain.
-      if (onMimeMark) {
-        mimeSwipe.onMark = true;
-        inp.backdropTouchOff = true; // So the lift won't lift the curtain.
-      }
-    } else if (mimeSwipe && e.is("draw")) {
-      const dy = mimeSwipe.y - e.y;
-      if (!mimeSwipe.engaged && dy > 6 && dy > abs(e.x - mimeSwipe.x) * 1.5) {
-        mimeSwipe.engaged = true;
-        inp.backdropTouchOff = true; // So the lift won't lift the curtain.
-        send({ type: "keyboard:lock" });
-        send({ type: "mime:sheet", content: { action: "grab" } });
-      }
-      if (mimeSwipe.engaged) return;
-    } else if (mimeSwipe && e.is("lift")) {
-      const { engaged, onMark, x, y } = mimeSwipe;
-      mimeSwipe = null;
-      if (engaged) return; // bios decides whether the sheet settles.
-      // Clicking MIMEs slides the curtain down to it, with a sound.
-      if (onMark && Math.hypot(e.x - x, e.y - y) < 10) {
-        try {
-          synth({ ui: true, type: "sine", tone: 659.25, attack: 0.005, decay: 0.8, duration: 0.07, volume: 0.2 });
-          setTimeout(() => { try { synth({ ui: true, type: "sine", tone: 493.88, attack: 0.005, decay: 0.85, duration: 0.09, volume: 0.2 }); } catch {} }, 55);
-          setTimeout(() => { try { synth({ ui: true, type: "sine", tone: 329.63, attack: 0.005, decay: 0.9, duration: 0.16, volume: 0.2 }); } catch {} }, 110);
-        } catch {}
-        send({ type: "mime:sheet", content: { action: "show" } });
-        return;
-      }
+    if (hideFooter) gamesPress = null;
+    const onGames = !hideFooter && gamesBox && e.x >= gamesBox.x && e.x < gamesBox.x + gamesBox.w && e.y >= gamesBox.y && e.y < gamesBox.y + gamesBox.h;
+    if (e.is("touch") && onGames && !raxBtn?.box?.contains(e)) {
+      gamesPress = { x: e.x, y: e.y };
+      inp.backdropTouchOff = true; // A press on the button is not one on the curtain.
+      downSound();
+      needsPaint();
+      return;
+    } else if (gamesPress && e.is("draw")) {
+      if (Math.hypot(e.x - gamesPress.x, e.y - gamesPress.y) >= 10) gamesPress = null; // Dragged off: let go.
+      needsPaint();
+      return;
+    } else if (gamesPress && e.is("lift")) {
+      gamesPress = null;
+      needsPaint();
+      if (onGames) openGames();
+      return;
     }
   }
 
@@ -9411,7 +9399,7 @@ function act({
   }
   const native = e.is("signal") && e.signal.find(message => message.type === "prompt:action");
   if (native?.action === "press" && paintedActions.has(native.key)) {
-    if (native.key === "mimes") send({ type: "mime:sheet", content: { action: "show" } });
+    if (native.key === "games") { door("games", "prompt"); jump("games"); }
     else {
       const button = { login, signup, profile, wallet: walletBtn, mail: mailBtn, give: subscribersBtn,
         commit: commitBtn, "mac-app": macAppBtn, rax: raxBtn }[native.key];
@@ -9748,12 +9736,9 @@ function leave(api) {
   making = null;
   motdController?.abort(); // Abort any motd update.
   agentsLinked = linkAgents(null);
-  // The mime sheet answers only on the prompt's curtain (2026-11-03): disarm
-  // it on the way out, or a scroll in the next piece pulls it up.
-  api?.send?.({ type: "mime:sheet", content: { action: "armed", on: false } });
-  mimeArmed = false;
-  fairyAtMimes = false;
-  mimeReveal = 0;
+  fairyAtGames = false;
+  gamesReveal = 0;
+  gamesPress = null;
   veilCache = null; // A loaded module is never freed: do not leave it holding three screens.
   motdCandidates = []; // Nor every mood it fetched.
 }
