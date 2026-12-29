@@ -4,9 +4,9 @@
 // goes round them in steps, a beat at each of four views, round and round.
 // Press while it stands where the heart is. One press.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=e4227191ea16";
-import { frame, stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { arrived, blend, dusk, failed, open, ready, shape, shot, tiles } from "../lib/taprax.mjs?v=206989f3d835";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=65bb9b086e09";
+import { frame, stage } from "../lib/onebut-art.mjs?v=3d5486f1d20f";
+import { arrived, blend, dusk, failed, open, ready, shape, shot, tiles } from "../lib/taprax.mjs?v=e8bc67b2506e";
 
 const { abs, cos, floor, max, min, random, sin, PI } = Math;
 const picture = [".XX.XX.", "XXXXXXX", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..."];

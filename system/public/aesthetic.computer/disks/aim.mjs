@@ -4,9 +4,9 @@
 // cannon points: the ball takes a beat to get there, so fire a little ahead
 // of the balloon. Three balls.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=e4227191ea16";
-import { frame, stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { arrived, dusk, failed, open, orb, prism, ready, shape, shot, tiles } from "../lib/taprax.mjs?v=206989f3d835";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=65bb9b086e09";
+import { frame, stage } from "../lib/onebut-art.mjs?v=3d5486f1d20f";
+import { arrived, dusk, failed, open, orb, prism, ready, shape, shot, tiles } from "../lib/taprax.mjs?v=e8bc67b2506e";
 
 const { abs, cos, max, min, sin, PI } = Math;
 const reach = 7; // Metres from the cannon to where the balloon drifts.

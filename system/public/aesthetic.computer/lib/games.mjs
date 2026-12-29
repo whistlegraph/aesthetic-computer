@@ -31,6 +31,7 @@ export const games = [
   { name: "spell", says: "Word games, tapped: fill the gap, put the letters in order, find the one spelled right." },
   ...tapped("spell", "gap jumble extra spelt drizzle"),
 
+  { name: "patriarchassassin", ends: "win", says: "Creep up the hall while the patriarch looks away." },
   { name: "flower-eater", ends: "score", buttons: 1, says: "One button, one minute. Eat flowers and paint the sky." },
   { name: "purrfait", ends: "score", ladder: "nom-scores", buttons: 1, says: "Stack flying ice cream kittens on a sundae." },
   { name: "1but", ends: "score", buttons: 1, says: "Tap to jump. Dodge the walls." },

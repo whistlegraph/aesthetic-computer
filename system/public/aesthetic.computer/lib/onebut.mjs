@@ -10,7 +10,7 @@ import { beatMs, cheer, hush, playTune } from "./merry-tune.mjs?v=bb119bcb7f27";
 import { reels } from "./onebut-calls.mjs?v=11fc4a24a31a";
 import { adlibs } from "./onebut-adlibs.mjs?v=db81e2d7fe35";
 import { marching } from "./merry-order.mjs?v=0a5d4d877f12";
-import { play, result } from "./games.mjs?v=930718e09a01";
+import { play, result } from "./games.mjs?v=24c1b947b2d9";
 
 export const down = (e) => (e.is("touch") || e.is("keyboard:down:space")) && !e.repeat;
 export const up = (e) => e.is("lift") || e.is("keyboard:up:space");
