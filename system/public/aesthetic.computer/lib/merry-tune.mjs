@@ -113,7 +113,6 @@ export const tunes = {
   // D, B minor, G, A: a soft walking tune for the tale (lib/onebut-tale.mjs),
   // which sings its verse over it.
   tale: {
-    live: true,
     lead: { type: "triangle", duration: 0.3, attack: 0.01, decay: 0.6, volume: 0.13 },
     bass: { type: "sine", volume: 0.28 },
     win: ["d5", "f#5", "a5", "d6"], lose: [["a4", "f#4"], ["f#4", "d4"]],

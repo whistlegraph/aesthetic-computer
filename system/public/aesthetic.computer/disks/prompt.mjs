@@ -109,7 +109,7 @@ import { paintSnowflakes, SNOW_FRAME_MS } from "../lib/snowflakes.mjs";
 import { merryFrame, merryOutcome, merrySlot, merryTarget, nextMerryJoin } from "../lib/merry-order.mjs?v=0a5d4d877f12";
 import { generatedTapeRecipe } from "../lib/bag-address.mjs";
 import { synthSpec } from "../lib/synth-tape-format.mjs";
-import { beatMs, cheer, playTune } from "../lib/merry-tune.mjs?v=b89bda250ad3";
+import { beatMs, cheer, playTune } from "../lib/merry-tune.mjs?v=fa4dfc46c420";
 import { shuffledMerry } from "../lib/merry-order.mjs?v=0a5d4d877f12";
 import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";

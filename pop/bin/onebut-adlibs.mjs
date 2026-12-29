@@ -46,6 +46,9 @@ const sets = {
   spooky: ["hop the creaky boards", "tap: step  hold: hop", "careful...", "let go: hop!", "shh...", "echo the owl", "listen...", "knock it back!",
     "wait for it...", "drop the one on the sign", "land softly", "hold to slow the fall", "hold to slow down!", "slowing...", "gently...", "too fast!",
     "hold to duck the light", "hold to duck!", "stay down...", "let go: candy!", "catch the candy"],
+  tale: ["wake up", "hold to raise the sun", "let go in the window", "once more", "catch the stones", "press as it lands",
+    "walk on the beat", "ready", "go", "brace for the wind", "here it comes", "hold!", "let go",
+    "stop the sun", "not yet...", "press as it touches"],
   spell: ["read it", "fill the gap", "spell it", "tap in order", "careful...", "one too many", "pop the extra letter",
     "spelled right?", "tap the right one", "catch the word", "tap its letters"],
 };

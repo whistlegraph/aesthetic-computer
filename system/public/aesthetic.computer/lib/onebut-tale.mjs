@@ -14,7 +14,7 @@
 // @jeffrey sings its line (the `tale` reel of lib/onebut-calls.mjs). What
 // the scenes share is here: Aesel, the mountain, the line in the sky.
 
-import { cue } from "./onebut.mjs?v=ff91a91c3fb8";
+import { cue } from "./onebut.mjs?v=3771d85a933b";
 import { candy, cream, frost, glint, gold, hash, heart, hills, hollow, land, pink, plum, sky, stage, stars, white } from "./onebut-art.mjs?v=45db1fe3c5e0";
 import { set, type } from "./onebut-type.mjs?v=27888a5863ed";
 import { glow } from "./games.mjs?v=986ae73c3678";
@@ -57,11 +57,14 @@ export function told({ system, colon }, chapter) {
 
 // 🎥 A scene's stage: the ground sits low, so the picture has the screen.
 // `k` is how big Aesel is drawn (twice over on a tall screen), and `head`
-// is the row the line in the sky ends on. `ground` is how deep the ground is.
-export function scene($, chapter, ground = 20) {
+// is the row the line in the sky ends on. `road` is more ground under the
+// floor, for a scene with something lying on it. `lap` is the lap of a
+// looping run, for a scene to dress itself by.
+export function scene($, chapter, road = 0) {
   const st = stage($);
-  st.floor = st.H - ground;
   st.k = st.H >= 140 ? 2 : 1;
+  st.floor = st.H - 20 - road * st.k;
+  st.lap = ($.system?.merry?.cycleCount || 0) % 3;
   const { top, fit } = lay(st, verse[chapter].map(([syllable], n) => [syllable, n / 4]));
   st.head = ceil((top + fit.h) / st.s) + 2;
   return st;
@@ -126,7 +129,8 @@ export function peak(st, x, y, high, { lean = 0, flag, mono } = {}) {
 export const back = (st, x, lift = 0) => [x - 5 * st.k, st.floor - 14 * st.k - lift];
 // How tall it is: all the room over Aesel's back, or under half of that if
 // the stones were dropped.
-export const full = (st) => max(12, min(st.floor - st.head - 24 * st.k, 40 * st.k));
+// On a wide screen there is no room under the line, and the top goes up behind it.
+export const full = (st) => max(12, min(st.floor - (st.k > 1 ? st.head : round(st.head * 0.4)) - 24 * st.k, 40 * st.k));
 export const load = (st, was) => round(full(st) * (was.heap === false ? 0.45 : 1));
 
 // 🎬 Over the scene: the flash of a result, a pip for each beat left, the
@@ -143,6 +147,7 @@ export function frame(st, r, chapter, hint) {
   }
   line(st, chapter, r);
   if (r.result || !hint) return;
+  if (hint !== r.called && r.adlib?.(String(hint)) !== false) r.called = hint; // 🎙️ Called out once, in the second voice.
   const box = (c, x, y, w, h) => ink(c).box(x, y, w, h), wide = screen.width - 6 * s;
   const fit = set(String(hint), wide, max(8, H - 12 - f) * s, s, s);
   type(box, fit, round(screen.width / 2), (H - 8) * s - fit.h, { edge: plum, plain: b < 0 ? gold : white, rim: max(1, s >> 1), lift: (w) => (pop && floor(b) % fit.words === w ? s : 0) });
@@ -163,8 +168,8 @@ export function line(st, chapter, r) {
 // 🏁 The tally is the turn (disks/tally.mjs hands over what it knows). The
 // last line is sung, and as it is, the mountain sinks off Aesel's back and
 // lies down behind it: a shadow. Then a heart for each line, and the count.
-export function tally($, { r, row, first, step, landing, good, run }) {
-  const st = scene($, 5, $.screen.height / stage($).s >= 140 ? 38 : 26), { r: p, cx, W, H, s, k, ink, screen, floor: f } = st, b = r.beat;
+export function tally($, { r, row, first, step, landing, good, run, turn, sides }) {
+  const st = scene($, 5, 9), { r: p, cx, W, H, s, k, ink, screen, floor: f } = st, b = r.beat;
   const was = {};
   row.forEach(({ piece, won }) => chapters.forEach((name) => String(piece).startsWith(name) && (was[name] = won)));
   const flat = min(1, max(0, (b - 3.5) / 3.5)), light = flat >= 1 && good, high = load(st, was);
@@ -188,13 +193,17 @@ export function tally($, { r, row, first, step, landing, good, run }) {
   const shown = row.filter((game, i) => b >= first + i * step), wins = shown.filter((game) => game.won).length;
   const dot = k * s, hx = round(screen.width / 2) - round((row.length * 6 - 1) * dot / 2), hy = (st.head + 1) * s;
   const box = (c, bx, by, w, h) => ink(c).box(bx, by, w, h);
-  shown.forEach(({ won }, i) => {
+  // 🏆 Then the hearts make way for who plays here, and the way in for a friend.
+  const social = run && sides && b >= turn;
+  if (social) sides($, { s, floor: f - 22 * k + 25 }, round(screen.width / 2), hy);
+  else shown.forEach(({ won }, i) => {
     const fresh = b - first - i * step < 0.25, colors = won ? candy : hollow;
     heart.forEach((bits, j) => [...bits].forEach((bit, n) => colors[bit] && box(colors[bit], hx + (i * 6 + n) * dot, hy + j * dot - (fresh ? dot : 0), dot, dot)));
   });
   // The count, under the shadow.
   const landed = !run || b >= landing, words = !run ? "press for the tale" : shown.length ? `${wins} won` : "", under = f + 5 + deep * 2;
   if (words) {
+    if (landed && words !== r.called && r.adlib?.(words) !== false) r.called = words;
     const fit = set(words, screen.width - 6 * s, max(8, H - 4 - under) * s, 2 * s, s);
     type(box, fit, round(screen.width / 2), under * s, { edge: plum, plain: !landed ? white : good ? gold : frost, rim: s, lift: (w) => (landed && good && floor(b * 2) % 2 === w % 2 ? s : 0) });
   }

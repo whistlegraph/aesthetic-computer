@@ -171,6 +171,36 @@ export const adlibs = {
         "6 won": [20.987,22.212],
         "7 won": [22.332,23.667]
       }
+    },
+    "tale": {
+      "file": "aesthetic.computer/lib/onebut/adlibs-prutti-tale.mp3?v=9cbae12a3272",
+      "length": 29.095,
+      "lines": {
+        "wake up": [0.18,0.916],
+        "hold to raise the sun": [1.036,2.656],
+        "let go in the window": [2.776,4.496],
+        "once more": [4.616,5.42],
+        "catch the stones": [5.54,6.627],
+        "press as it lands": [6.747,7.874],
+        "walk on the beat": [7.994,9.159],
+        "ready": [9.279,10.01],
+        "go": [10.13,10.656],
+        "brace for the wind": [10.776,11.936],
+        "here it comes": [12.056,13.034],
+        "hold!": [13.154,13.906],
+        "let go": [14.026,15.107],
+        "stop the sun": [15.227,16.321],
+        "not yet...": [16.441,17.324],
+        "press as it touches": [17.444,18.529],
+        "0 won": [18.649,20.003],
+        "1 won": [20.123,21.348],
+        "2 won": [21.468,22.503],
+        "3 won": [22.623,23.698],
+        "4 won": [23.818,24.94],
+        "5 won": [25.06,26.155],
+        "6 won": [26.275,27.5],
+        "7 won": [27.62,28.955]
+      }
     }
   },
   "jeffrey": {
@@ -336,6 +366,36 @@ export const adlibs = {
         "5 won": [17.533,18.708],
         "6 won": [18.828,20.053],
         "7 won": [20.173,21.491]
+      }
+    },
+    "tale": {
+      "file": "aesthetic.computer/lib/onebut/adlibs-jeffrey-tale.mp3?v=25fd25ef7cbb",
+      "length": 28.605,
+      "lines": {
+        "wake up": [0.18,0.858],
+        "hold to raise the sun": [0.978,2.554],
+        "let go in the window": [2.674,3.887],
+        "once more": [4.007,5.6],
+        "catch the stones": [5.72,6.784],
+        "press as it lands": [6.904,8.167],
+        "walk on the beat": [8.287,9.292],
+        "ready": [9.412,10.213],
+        "go": [10.333,10.76],
+        "brace for the wind": [10.88,11.957],
+        "here it comes": [12.077,12.953],
+        "hold!": [13.073,13.701],
+        "let go": [13.821,14.834],
+        "stop the sun": [14.954,16.117],
+        "not yet...": [16.237,17.13],
+        "press as it touches": [17.25,18.466],
+        "0 won": [18.586,19.541],
+        "1 won": [19.661,20.916],
+        "2 won": [21.036,22.141],
+        "3 won": [22.261,23.276],
+        "4 won": [23.396,24.387],
+        "5 won": [24.507,25.682],
+        "6 won": [25.802,27.027],
+        "7 won": [27.147,28.465]
       }
     }
   }

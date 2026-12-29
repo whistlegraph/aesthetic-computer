@@ -4,9 +4,9 @@
 // hill to hold it there. Too soon and it shakes loose, once; too late and
 // it is gone.
 
-import { again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=ff91a91c3fb8";
+import { again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=3771d85a933b";
 import { hills, land, sky, stars } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
-import { NIGHT, aesel, back, frame, load, mix, orb, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=aad4ee5fc53e";
+import { NIGHT, aesel, back, frame, load, mix, orb, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=1191ea25af30";
 
 const { max, min, round: whole } = Math;
 const from = 4, till = 8; // The beats the sun is on its way down.
@@ -37,24 +37,24 @@ function fall(st, b) {
 const touching = (b) => way(b) >= touch[0] && way(b) <= touch[1];
 
 function paint($) {
-  const st = scene($, 4), { r: p, W, floor: f, k } = st, b = r.beat, lost = r.result === "lose", gone = lost && !held;
+  const st = scene($, 4, 3), { r: p, W, floor: f, k } = st, b = r.beat, lost = r.result === "lose", gone = lost && !held;
   const w = way(held?.b ?? b), [sx, sy] = held?.at || fall(st, b), rad = size(st), x = whole(W * 0.36);
   // 🌇 Against the light: the sun comes down behind Aesel and the mountain, and they go dark.
   sky(st, mix([84, 62, 152], [40, 30, 92], gone ? 1 : w * 0.5), mix([255, 170, 110], gone ? [120, 70, 130] : [255, 120, 96], w));
   if (gone || w > 0.6) stars(st, b, gone ? 14 : 6);
   if (!gone) {
     orb(p, sx, sy, rad + 3 * k, [255, 190, 130], 0, f);
-    orb(p, sx, sy, rad, touching(held?.b ?? b) ? [255, 120, 80] : [255, 214, 110], 0, f);
+    orb(p, sx, sy, rad, touching(held?.b ?? b) ? [255, 120, 80] : [[255, 214, 110], [255, 170, 190], [255, 244, 214]][st.lap], 0, f);
     orb(p, sx - rad * 0.35, sy - rad * 0.35, max(2, rad >> 2), [255, 240, 190], 0, f);
   }
   hills(st, [96, 58, 122], 0, 9 * k);
   land(st, [176, 110, 130], [92, 58, 112], 0, false);
-  if (!gone) for (let j = 0; j < 5; j++) p([255, 170, 120], sx - rad + j * 2 * k, f + 3 + j * 2, (rad - j * 2 * k) * 2, 1); // Its light on the ground.
+  if (!gone) for (let j = 0; j < 3; j++) p([255, 170, 120], sx - rad + j * 3 * k, f + 3 + j * 2, (rad - j * 3 * k) * 2, 1); // Its light on the ground.
   // Aesel's own shadow, longer as the sun gets low.
   for (let j = 0; j < min(9, whole(w * 10)); j++) p(NIGHT, x - 12 * k - j * 2, f + 2 + j, 18 * k, 1);
   aesel(p, x, f, r.result === "win" ? "happy" : stance(was, b), k, NIGHT);
   peak(st, ...back(st, x), load(st, was), { mono: NIGHT });
-  frame(st, r, 4, b < from ? "stop the sun on the hill" : early ? "not yet..." : "press as it touches");
+  frame(st, r, 4, b < from ? "stop the sun" : early ? "not yet..." : "press as it touches");
 }
 
 function act($) {
@@ -62,7 +62,7 @@ function act($) {
   if (!press(r, e) || since(r) < from) return;
   const b = since(r);
   if (touching(b)) {
-    held = { b, at: fall(scene($, 4), b) };
+    held = { b, at: fall(scene($, 4, 3), b) };
     sound.synth({ type: "harp", tone: "d5", duration: 1.2, volume: 0.6 });
     sound.synth({ type: "sine", tone: "a5", duration: 0.9, attack: 0.002, decay: 0.8, volume: 0.3 });
     return end(r, true, sound);

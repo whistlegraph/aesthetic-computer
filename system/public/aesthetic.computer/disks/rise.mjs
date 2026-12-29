@@ -3,9 +3,9 @@
 // asleep before dawn. Hold to stand it up, and let go between the marks:
 // short of them it sinks back for one more try, past them it topples.
 
-import { again, crossed, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=ff91a91c3fb8";
+import { again, crossed, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=3771d85a933b";
 import { amber, cream, gold, hash, oval, plum } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
-import { aesel, frame, mix, orb, scene, sing, told } from "../lib/onebut-tale.mjs?v=aad4ee5fc53e";
+import { aesel, frame, mix, orb, scene, sing, told } from "../lib/onebut-tale.mjs?v=1191ea25af30";
 
 const { floor, max, min, round: whole } = Math;
 const low = 0.62, high = 0.9; // The marks, as shares of standing.
@@ -32,7 +32,7 @@ function paint($) {
   p([92, 64, 84], 0, f, W, H - f);
   p([128, 92, 100], 0, f, W, 2);
   // 🪟 The sun climbs into the window as Aesel gets up: between the marks, all of it is in the pane.
-  const ww = 24 * k, wh = 26 * k, wx = min(W - ww - 4, cx + 6 * k), top = max(head + 3, f - 34 * k - wh), sill = top + wh, rad = 5 * k;
+  const ww = 24 * k, wh = 26 * k, wx = st.lap % 2 ? max(4, cx - 6 * k - ww) : min(W - ww - 4, cx + 6 * k), top = max(head + 3, f - 34 * k - wh), sill = top + wh, rad = 5 * k;
   const day = min(1, stood / high), inside = stood >= low && stood <= high;
   const sy = sill - rad - ((stood - low) / (high - low)) * (wh - 2 * rad);
   p(plum, wx - 2, top - 2, ww + 4, wh + 4);
@@ -42,7 +42,12 @@ function paint($) {
   p(plum, wx + (ww >> 1), top, 1, wh);
   p([150, 108, 110], wx - 4, sill + 2, ww + 8, 2 * k);
   // The light it throws on the floor, and the straw.
-  const ax = max(17 * k, cx - 16 * k);
+  const ax = st.lap % 2 ? min(W - 17 * k, cx + 16 * k) : max(17 * k, cx - 16 * k);
+  if (st.lap === 2) { // A lantern, on a later lap.
+    p(plum, cx, 0, 1, head + 4);
+    p(plum, cx - 2 * k, head + 4, 4 * k + 1, 5 * k);
+    p(floor(b * 2) % 2 ? gold : amber, cx - 2 * k + 1, head + 5, 4 * k - 1, 5 * k - 2);
+  }
   if (inside || won) for (let j = 0; j < 3 * k; j++) p([170, 128, 110], ax - 6 * k + j * 2, f + 3 + j, 30 * k, 1);
   oval(p, [200, 156, 78], ax, f + 1, 19 * k, 3 * k);
   for (let i = 0; i < 16; i++) p(i % 3 ? gold : cream, ax - 17 * k + whole(hash(i + 5) * 34 * k), f - 1 - whole(hash(i + 60) * 2 * k), 3, 1);

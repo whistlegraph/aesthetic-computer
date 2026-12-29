@@ -3,11 +3,12 @@
 // gusts cross the hill. Hold while a gust blows and the mountain stays up;
 // let go when it passes, or the mountain is pushed over the other way.
 
-import { again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=ff91a91c3fb8";
+import { again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=3771d85a933b";
 import { cloud, land, leaf, moss, oval, plum, sky, sun, white } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
-import { aesel, back, frame, load, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=aad4ee5fc53e";
+import { aesel, back, frame, load, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=1191ea25af30";
 
 const { abs, floor, max, min, round: whole } = Math;
+const rocks = [[[232, 170, 132], [246, 196, 150], [206, 140, 120]], [[214, 110, 96], [240, 150, 120], [170, 80, 90]], [[226, 226, 240], [255, 255, 255], [190, 190, 220]]];
 const gusts = [[4, 5.6], [7, 8.8]]; // The beats each gust blows from and to.
 let r, was, lean, holding, wind;
 
@@ -38,9 +39,10 @@ function paint($) {
   sun(p, W - 16, head + 12, b);
   for (let i = 0; i < 3; i++) {
     const mx = whole((i * 0.42 - 0.08) * W), wide = whole(W * 0.3), tall = (9 + i * 4) * k;
-    p([232, 170, 132], mx, f - tall, wide, tall);
-    p([246, 196, 150], mx, f - tall, wide, k);
-    p([206, 140, 120], mx + wide - 3 * k, f - tall, 3 * k, tall);
+    const [rock, lit, shade] = rocks[st.lap]; // Sandstone, then red rock, then salt.
+    p(rock, mx, f - tall, wide, tall);
+    p(lit, mx, f - tall, wide, k);
+    p(shade, mx + wide - 3 * k, f - tall, 3 * k, tall);
   }
   land(st, [250, 228, 160], [224, 184, 116], 0, false);
   // 🌬️ The gust: a cloud across the top, streaks down the whole sky, a weed bowling along the ground.

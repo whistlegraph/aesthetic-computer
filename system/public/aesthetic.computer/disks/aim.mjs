@@ -4,7 +4,7 @@
 // cannon points: the ball takes a beat to get there, so fire a little ahead
 // of the balloon. Three balls.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=ff91a91c3fb8";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=3771d85a933b";
 import { frame, stage } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
 import { arrived, dusk, failed, open, orb, prism, ready, shape, shot, tiles } from "../lib/taprax.mjs?v=37fa790bfcc7";
 

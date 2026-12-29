@@ -3,9 +3,9 @@
 // ticks count it in, then a step to every beat: press on each of six beats
 // to walk. One stumble is let go; a second, or two beats missed, loses.
 
-import { again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=ff91a91c3fb8";
-import { cream, gold, hash, hills, land, leaf, moss, oval, plum, sky, sun } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
-import { aesel, back, frame, load, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=aad4ee5fc53e";
+import { again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=3771d85a933b";
+import { cream, frost, gold, hash, hills, land, leaf, moss, oval, pink, plum, sky, sun } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
+import { aesel, back, frame, load, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=1191ea25af30";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const first = 4, steps = 6; // The beat of the first step, and how many there are.
@@ -27,7 +27,7 @@ function boot($) {
 const walked = () => taken.filter(Boolean).length;
 
 function paint($) {
-  const st = scene($, 2), { r: p, cx, W, floor: f, k, head } = st, b = r.beat, x = cx - 2 * k, done = walked(), stride = 16 * k;
+  const st = scene($, 2, 4), { r: p, cx, W, floor: f, k, head } = st, b = r.beat, x = cx - 2 * k, done = walked(), stride = 16 * k;
   // 🛣️ The road rolls by from a beat before the first step, and the sun climbs as the steps go in.
   const go = max(0, b - (first - 1)) * stride, low = f - 10 * k;
   sky(st, [136, 190, 255], [255, 236, 208]);
@@ -37,8 +37,14 @@ function paint($) {
   for (let i = 0; i < 5; i++) { // Trees go by.
     const span = W + 40 * k, tx = ((((i * 0.2 + hash(i) * 0.1) * span - go * 0.6) % span) + span) % span - 20 * k;
     p(plum, tx - k, f - 9 * k, 2 * k, 9 * k);
-    oval(p, plum, tx, f - 13 * k, 5 * k + 1, 6 * k + 1);
-    oval(p, i % 2 ? moss : leaf, tx, f - 13 * k, 5 * k, 6 * k);
+    if (st.lap === 1) for (let j = 0; j < 14 * k; j++) { // Pines, on the second lap.
+      const half = 1 + whole((j % (5 * k)) * 0.9 + j * 0.15);
+      p(plum, tx - half - 1, f - 20 * k + j, half * 2 + 2, 1);
+      p(moss, tx - half, f - 20 * k + j, half * 2, 1);
+    } else {
+      oval(p, plum, tx, f - 13 * k, 5 * k + 1, 6 * k + 1);
+      oval(p, st.lap ? (i % 2 ? pink : frost) : i % 2 ? moss : leaf, tx, f - 13 * k, 5 * k, 6 * k); // Blossom, on the third.
+    }
   }
   land(st, [196, 240, 160], [70, 168, 124], go);
   p([240, 226, 184], 0, f + 2, W, 5 * k);

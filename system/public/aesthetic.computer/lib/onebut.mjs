@@ -6,9 +6,9 @@
 // own tune and starts over. An announcer calls each game and its result, and
 // a second voice ad-libs what to do as the words come up.
 
-import { beatMs, cheer, hush, playTune } from "./merry-tune.mjs?v=b89bda250ad3";
+import { beatMs, cheer, hush, playTune } from "./merry-tune.mjs?v=fa4dfc46c420";
 import { reels } from "./onebut-calls.mjs?v=509e4d1b9691";
-import { adlibs } from "./onebut-adlibs.mjs?v=db81e2d7fe35";
+import { adlibs } from "./onebut-adlibs.mjs?v=425f866ec439";
 import { marching } from "./merry-order.mjs?v=0a5d4d877f12";
 import { play, result } from "./games.mjs?v=986ae73c3678";
 

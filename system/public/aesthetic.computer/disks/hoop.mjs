@@ -4,7 +4,7 @@
 // The ball falls as a ball does, and comes off the rim, the board and the
 // grass. One basket wins; a miss is another try while the beats last.
 
-import { after, again, end, leave as quit, press, round, since, tick, up } from "../lib/onebut.mjs?v=ff91a91c3fb8";
+import { after, again, end, leave as quit, press, round, since, tick, up } from "../lib/onebut.mjs?v=3771d85a933b";
 import { amber, bun, clouds, frame, gold, hills, land, leaf, moss, oval, plum, rose, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
 
 const { abs, cos, floor, hypot, min, random, round: whole, sin, PI } = Math;

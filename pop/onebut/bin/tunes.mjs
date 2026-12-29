@@ -3,7 +3,7 @@
 // games (`merry:tune`), rendered offline as mastered loops in place of the
 // few live voices in lib/merry-tune.mjs.
 //
-//   node pop/onebut/bin/tunes.mjs [meadow|sea|space|spooky|taprax|spell]
+//   node pop/onebut/bin/tunes.mjs [meadow|sea|space|spooky|taprax|spell|tale]
 //
 // A loop is 16 bars at 120 BPM: 32.000 s, then a tail that only decays, to
 // 33.5 s. The runtime starts a new copy every 32 s, so the tail of one lies
@@ -50,6 +50,22 @@ const SCORE = {
     counter: [
       "e5:0:4 g5:4:4", "e5:0:4 c5:4:2 e5:6:2", "f5:0:4 c5:4:4", "d5:0:4 b4:4:2 d5:6:2",
       "e5:0:4 g5:4:4", "e5:0:2 c5:2:2 e5:4:4", "f5:0:2 g5:2:2 a5:4:3 g5:7:1", "d5:0:4 g5:4:3",
+    ],
+  },
+  // D, B minor, G, A: the tale's walking tune (lib/onebut-tale.mjs), the meadow's band a tone up under its own lead.
+  tale: {
+    lead: [
+      "d4 . f#4 . a4 . f#4 .", "d4 . f#4 . b4 . f#4 .", "d4 . g4 . b4 . g4 e4", "e4 . a4 . c#5 . a4 .",
+      "a4 . f#4 d4 f#4 . a4 .", "b4 . f#4 d4 f#4 . b4 .", "g4 . b4 g4 d5 . b4 g4", "a4 . c#5 a4 e4 f#4 a4 c#5",
+    ],
+    bassA: ["d3 . . d4 a2 . d3 c#3", "b2 . . b3 f#3 . b2 a2", "g2 . . g3 d3 . g2 b2", "a2 . . a3 e3 . a2 c#3"],
+    bassB: ["d3 . d3 d4 a2 . d3 c#3", "b2 . b2 b3 f#3 . b2 a2", "g2 . g2 g3 d3 . g2 b2", "a2 . a2 a3 e3 . a2 c#3"],
+    pad: ["a3 d4 f#4", "b3 d4 f#4", "b3 d4 g4", "a3 c#4 e4"],
+    air: ["a4 d5", "b4 d5", "b4 d5", "a4 c#5"],
+    strum: ["f#3 a3 d4 f#4", "f#3 b3 d4 f#4", "g3 b3 d4 g4", "e3 a3 c#4 e4"],
+    counter: [
+      "f#5:0:4 a5:4:4", "f#5:0:4 d5:4:2 f#5:6:2", "g5:0:4 d5:4:4", "e5:0:4 c#5:4:2 e5:6:2",
+      "f#5:0:4 a5:4:4", "f#5:0:2 d5:2:2 f#5:4:4", "g5:0:2 a5:2:2 b5:4:3 a5:7:1", "e5:0:4 a5:4:3",
     ],
   },
   // F, D minor, B flat, C.
@@ -403,6 +419,7 @@ const MIX = {
 };
 const SETS = {
   meadow: { play: meadow, room: { rt: 0.9 }, wet: 15, mix: { comp: { db: -25, duck: 0.45, send: 0.2 } } },
+  tale: { play: meadow, room: { rt: 1.2 }, wet: 17, mix: { comp: { db: -26, duck: 0.45, send: 0.25 } } },
   sea: { play: sea, room: { rt: 1.8, damp: 0.45 }, wet: 12, mix: { bubbles: { db: -31, send: 0.5 }, pad: { db: -25, duck: 0.6, send: 0.25 }, counter: { db: -25, duck: 0.3, send: 0.4 }, harm: { db: -24.5, duck: 0.2, send: 0.3 } } },
   space: { play: space, room: { rt: 1.6, damp: 0.25 }, wet: 13, mix: { arp: { db: -28, duck: 0.45, send: 0.25 }, echo: { db: -29, duck: 0.2, send: 0.4 }, bells: { db: -31, send: 0.6 }, counter: { db: -25.5, duck: 0.3, send: 0.4 } } },
   spooky: { play: spooky, room: { rt: 1.4, damp: 0.4 }, wet: 13, mix: { ticks: { db: -31, send: 0.25 }, toll: { db: -29, send: 0.6 }, comp: { db: -26, duck: 0.45, send: 0.25 }, pad: { db: -28, duck: 0.6, send: 0.2 }, lead: { db: -18, duck: 0.2, send: 0.22 } } },

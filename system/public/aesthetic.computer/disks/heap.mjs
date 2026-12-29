@@ -3,11 +3,12 @@
 // Three stones come down, one after another. Press as each reaches Aesel's
 // back to catch it on the heap. Two caught make a mountain.
 
-import { again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=ff91a91c3fb8";
+import { again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=3771d85a933b";
 import { clouds, hills, land, oval, plum, sky, white } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
-import { aesel, back, frame, full, peak, scene, sing, stance, sung, told } from "../lib/onebut-tale.mjs?v=aad4ee5fc53e";
+import { aesel, back, frame, full, peak, scene, sing, stance, sung, told } from "../lib/onebut-tale.mjs?v=1191ea25af30";
 
 const { abs, floor, max } = Math;
+const kinds = [[[170, 146, 226], [220, 208, 246]], [[240, 244, 255], [255, 255, 255]], [[255, 207, 82], [255, 240, 170]]];
 const lands = [4.5, 6.5, 8.5], fall = 2; // The beat each stone lands on, and the beats it takes to come down.
 const slack = () => max(0.28, 0.4 - r.level * 0.03);
 let r, was, fate; // For each stone: "caught", "lost", or nothing yet.
@@ -27,7 +28,7 @@ const caught = () => fate.filter((f) => f === "caught").length;
 function paint($) {
   const st = scene($, 1), { r: p, cx, floor: f, k } = st, b = r.beat, x = cx + 5 * k, [mx, my] = back(st, x);
   // ☁️ Early, under a tall sky the stones come down out of.
-  sky(st, [104, 150, 236], [255, 214, 196]);
+  sky(st, [[104, 150, 236], [150, 170, 230], [120, 140, 236]][st.lap], [[255, 214, 196], [236, 240, 255], [255, 226, 170]][st.lap]);
   clouds(st, b);
   hills(st, [140, 200, 170], 0, 13 * k);
   land(st, [186, 232, 160], [84, 166, 128]);
@@ -42,8 +43,8 @@ function paint($) {
     const off = fate[i] === "lost" ? (b - land) * 16 * k : 0, y = t < 1 ? -8 + (top + 8) * t * t : top + off * 0.7, sx = mx - off;
     if (y > f + 2) return;
     oval(p, plum, sx, y - size, size + 1, size + 1);
-    oval(p, [170, 146, 226], sx, y - size, size, size);
-    p([220, 208, 246], sx - size + 2, y - size - 2, size, 1);
+    oval(p, kinds[st.lap][0], sx, y - size, size, size); // Stones, then snowballs, then gold.
+    p(kinds[st.lap][1], sx - size + 2, y - size - 2, size, 1);
     if (t < 1) for (const side of [-1, 1]) p(white, mx + side * (size + 3 + (floor(b * 2) % 2)) - (side < 0 ? 2 : 0), top - 1, 2, 1); // Where it lands.
   });
   frame(st, r, 1, b < sung(1) ? "catch the stones" : "press as it lands");

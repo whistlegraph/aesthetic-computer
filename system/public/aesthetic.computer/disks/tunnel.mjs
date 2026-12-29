@@ -3,7 +3,7 @@
 // into a tunnel. A hatch is cut in the tunnel's roof, under a lamp: press as
 // the marble passes under it, out of sight, to pop it out. One press.
 
-import { after, again, crossed, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=ff91a91c3fb8";
+import { after, again, crossed, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=3771d85a933b";
 import { frame, stage } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
 import { arrived, dusk, failed, open, orb, prism, ready, shape, shot } from "../lib/taprax.mjs?v=37fa790bfcc7";
 
