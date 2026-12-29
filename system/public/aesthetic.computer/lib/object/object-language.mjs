@@ -15,10 +15,14 @@ const FADE = 1000; // an ink's red at or over this names a fade (admit `fade`), 
 //   look      radians its attention is to its left (+) or right (-) of where it faces
 //   temper    0 at ease … 1 at the end of its patience
 //   voice     0 silent … 1 at the loudest of a call: how far its mouth is open
-export const BODY_STATES = Object.freeze({ hit: [0, Infinity], hurt: [0, 1], speed: [0, 40], distance: [0, Infinity], look: [-1.6, 1.6], temper: [0, 1], voice: [0, 1] });
+// And what hangs on it (a loose hide, a belly: the page keeps each on a spring, view.mjs catShown), in radians:
+//   sway      how far it has swung to the body's left (+) or right, behind a turn
+//   sag       how far it has dropped (-) under a footfall or a landing, or risen (+) after one
+//   surge     1 at rest; over it, swung forward as the body stops, and under it, back as the body starts
+export const BODY_STATES = Object.freeze({ hit: [0, Infinity], hurt: [0, 1], speed: [0, 40], distance: [0, Infinity], look: [-1.6, 1.6], temper: [0, 1], voice: [0, 1], sway: [-1.6, 1.6], sag: [-1.6, 1.6], surge: [0, 2] });
 const STATE_NAMES = Object.keys(BODY_STATES);
-// (The shared compiler has no words for the last three: they go to it as three of a figure's it does have.)
-const STATE_WORDS = { look: 'heading', temper: 'lean', voice: 'pitch' }, wordOf = (name) => STATE_WORDS[name] || name;
+// (The shared compiler has no words for the last six: they go to it as six of a figure's it does have. A word left unset is 0 there, and `cock` is 1: so `surge` rests at 1.)
+const STATE_WORDS = { look: 'heading', temper: 'lean', voice: 'pitch', sway: 'cylinder', sag: 'spent', surge: 'cock' }, wordOf = (name) => STATE_WORDS[name] || name;
 const colors = {
   white: [255, 255, 255],
   black: [0, 0, 0],
