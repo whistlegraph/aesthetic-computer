@@ -109,7 +109,7 @@ import { paintSnowflakes, SNOW_FRAME_MS } from "../lib/snowflakes.mjs";
 import { merryFrame, merryOutcome, merrySlot, merryTarget, nextMerryJoin } from "../lib/merry-order.mjs?v=a1cd61344dea";
 import { generatedTapeRecipe } from "../lib/bag-address.mjs";
 import { synthSpec } from "../lib/synth-tape-format.mjs";
-import { beatMs, cheer, playTune } from "../lib/merry-tune.mjs?v=722610c176e9";
+import { beatMs, cheer, playTune } from "../lib/merry-tune.mjs?v=84a3854957a8";
 import { shuffledMerry } from "../lib/merry-order.mjs?v=a1cd61344dea";
 import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
@@ -2305,7 +2305,7 @@ async function route($, text) {
       fadeDuration, // Crossfade duration in seconds (0 = no fade)
       judged, won: 0, lost: 0, outcomes: [], // 🏁 What the pieces reported.
       marks: [], // The result of each slot this lap: "win", "lose", or none yet.
-      tune, stopTune: tune ? playTune(sound, utc, tune) : null, // 🎶 One tune under every piece.
+      tune, stopTune: tune ? playTune(sound, utc, tune, net) : null, // 🎶 One tune under every piece.
     };
 
     console.log("🎄 Merry pipeline:", pipeline, `total: ${totalDuration}s`);

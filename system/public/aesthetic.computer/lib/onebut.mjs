@@ -5,7 +5,7 @@
 // `merry:wins` run the result moves the run on; alone, the game plays its
 // own tune and starts over. An announcer calls each game and its result.
 
-import { beatMs, cheer, hush, playTune } from "./merry-tune.mjs?v=722610c176e9";
+import { beatMs, cheer, hush, playTune } from "./merry-tune.mjs?v=84a3854957a8";
 import { reels } from "./onebut-calls.mjs?v=ba1f5ff54f37";
 import { result } from "./games.mjs?v=c059ec1ad4c7";
 
@@ -28,7 +28,7 @@ export function round({ system, clock, sound, net, gpuFrame, store, authorize, h
   const run = system?.merry?.judged ? system.merry : null;
   const now = clock.time().getTime();
   const zero = Math.ceil((now + 300) / (2 * beatMs)) * 2 * beatMs;
-  if (!system?.merry?.tune) stopTune ??= playTune(sound, () => clock.time().getTime(), set);
+  if (!system?.merry?.tune) stopTune ??= playTune(sound, () => clock.time().getTime(), set, net);
   const slotEnd = run && run.currentPieceStart + run.pipeline[run.currentIndex].duration * 1000;
   const beat = (now - zero) / beatMs;
   const reel = reels[set], r = {

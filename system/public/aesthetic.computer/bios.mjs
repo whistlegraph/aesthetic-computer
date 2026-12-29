@@ -5843,6 +5843,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           decay: options.decay,
         }),
         at: options?.at,
+        keep: options?.keep, // A merry's band plays on through a piece change.
         // options: { buffer: sample },
         // ⏰ TODO: If duration / 'not specified then use speed.
         // beats: undefined, // ((sample.length / sample.sampleRate) * sound.bpm / 60),
@@ -5857,6 +5858,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       });*/
 
       sfxPlaying[id] = playResult;
+      if (options?.keep && playResult) playResult.keep = true;
 
       // Store the completion callback if provided
       if (completed) {
@@ -16743,8 +16745,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       if (sfxKeys.length > 0 && logs.audio && debug)
         console.log("🔉 SFX Cleaned up:", sfx);
 
-      // Stop any playing samples.
-      keys(sfxPlaying).forEach((sfx) => sfxPlaying[sfx]?.kill());
+      // Stop any playing samples, but for a merry's band, which plays on.
+      keys(sfxPlaying).forEach((sfx) => sfxPlaying[sfx]?.keep || sfxPlaying[sfx]?.kill());
 
       // Reset preloading.
       window.waitForPreload = false;

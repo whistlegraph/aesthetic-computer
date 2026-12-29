@@ -83,32 +83,77 @@ export const tunes = {
 const named = (name) => tunes[name] || tunes.meadow;
 
 // 🗣️ While the announcer speaks the tune steps back, so the words stay clear.
-let hushed = 0; // The wall clock time, in ms, the tune is soft until.
-export const hush = (seconds) => (hushed = Date.now() + seconds * 1000);
+// Kept on the worker itself, so every loaded copy of this module agrees.
+const kept = (globalThis.acTune ||= { hushed: 0 }); // hushed: the wall clock ms the tune is soft until.
+export const hush = (seconds) => (kept.hushed = Date.now() + seconds * 1000);
+
+// 🎼 The band. Each tune has a full arrangement rendered ahead of time
+// (pop/onebut/bin/tunes.mjs): sixteen bars, 32 s, then 1.5 s of ringing
+// tail. A new copy starts on every 32 s of the clock, over the tail of the
+// last, so it never drifts off the beat. Until the file is in, and wherever
+// it cannot load, the tune below is played live in its place.
+const loopMs = 32000, level = 0.7, soft = 0.4;
+const band = (name) => tunes[name] && `aesthetic.computer/lib/onebut/tune-${name}.mp3`;
 
 function strike(sound, tune, step, at) {
   const [bass, ...lead] = tune.bars[Math.floor(step / 8) % tune.bars.length], i = step % 8;
-  const k = at < hushed ? 0.25 : 1, low = tune.bass.volume * k;
+  const k = at < kept.hushed ? 0.25 : 1, low = tune.bass.volume * k;
   if (lead[i]) sound.synth({ ...tune.lead, tone: lead[i], volume: tune.lead.volume * k, at, keep });
   if (i % 4 === 0) sound.synth({ ...tune.bass, tone: bass, duration: 0.24, attack: 0.005, decay: 0.7, volume: low, at, keep });
   if (i === 3) sound.synth({ ...tune.bass, tone: bass.replace(/\d/, (n) => +n + 1), duration: 0.1, attack: 0.005, decay: 0.6, volume: low / 2, at, keep }); // The octave, off the beat.
   if (i % 2) sound.synth({ type: "noise-white", tone: 7000, duration: 0.03, attack: 0.001, decay: 0.3, volume: 0.05 * k, at, keep });
 }
 
-// Start a tune by name. `utc` reads the network clock in ms. Returns its `stop`.
-export function playTune(sound, utc, name) {
-  const tune = named(name);
+// Start a tune by name. `utc` reads the network clock in ms; `net` loads
+// the band. Returns its `stop`.
+export function playTune(sound, utc, name, net) {
+  const tune = named(name), file = net?.preload && band(name);
   let next = Math.ceil((utc() + 60) / stepMs);
+  let voices = [], from = Infinity, asked = null, quiet = false, stopped = false;
+
+  // Start a copy of the band at clock ms `want`, or on the first beat that
+  // can still be made. A piece change drops every loaded sample, so each
+  // copy loads the file again (from the browser's cache) just before it
+  // plays. A file that loaded before the speaker woke is not decoded yet,
+  // and would start late: that load is asked for again.
+  const start = (want) => {
+    asked = want;
+    net.preload(file).then((id) => {
+      if (stopped) return;
+      const seconds = sound.duration(id);
+      if (!seconds) throw new Error("not decoded");
+      const now = utc(), wall = Date.now() - now;
+      const at = Math.max(want, Math.ceil((now + 250) / beatMs) * beatMs), into = at % loopMs;
+      const voice = sound.play(id, { at: at + wall, from: into / 1000 / seconds, volume: level * (quiet ? soft : 1), keep });
+      voices.push({ voice, end: at - into + seconds * 1000 });
+      from = Math.min(from, at);
+      console.log(`🎼 ${name} band from ${(into / 1000).toFixed(2)} s of ${seconds.toFixed(3)}`);
+    }).catch(() => setTimeout(() => (asked = null), 600)); // So is a load cut off by a piece change.
+  };
+
   const tick = () => {
     const now = utc(), wall = Date.now() - now; // `at` is in the local wall clock.
     next = Math.max(next, Math.ceil(now / stepMs)); // After a stall, skip what was missed.
     for (; next * stepMs <= now + ahead; next++) {
+      if (next * stepMs >= from) continue; // The band has it from here.
       try { strike(sound, tune, next, next * stepMs + wall); } catch { /* audio not ready */ }
     }
+    if (!file) return;
+    voices = voices.filter((v) => v.end > now);
+    const turn = Math.ceil(now / loopMs) * loopMs; // The next time the band comes round.
+    if (!voices.length && asked === null) start(now);
+    else if (turn - now < 5000 && from < turn && (asked === null || asked < turn)) start(turn);
+    const low = Date.now() < kept.hushed;
+    if (low !== quiet) voices.forEach((v) => v.voice?.update?.({ volume: level * (low ? soft : 1), duration: 0.12 }));
+    quiet = low;
   };
   tick();
   const timer = setInterval(tick, 90);
-  return () => clearInterval(timer);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    voices.forEach((v) => v.voice?.kill?.(0.3));
+  };
 }
 
 // 🏁 Sung at once over the tune: a run up for a win, a soft fall for a loss.
