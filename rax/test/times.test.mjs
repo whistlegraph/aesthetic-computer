@@ -218,6 +218,29 @@ test('the camera hangs over the body, looks down the screen, and closes in for t
   assert.ok(Math.hypot(shot.x - p.x, shot.z - p.z) < 6);
 });
 
+test('the picture is carried from the eye up over the tower, and back down into the eye on the ice', () => {
+  const camera = operator(), look = { yaw: 40, pitch: -5 };
+  let p = body(0), shot = camera.shot(p, null, 1 / HZ, look), last = shot;
+  assert.ok(Math.hypot(shot.x - p.x, shot.y - p.y, shot.z - p.z) < 0.2 && Math.abs(shot.yaw - 40) < 1 && Math.abs(shot.pitch + 5) < 1, 'it begins in the head, looking where the body looked');
+  for (let i = 0; i < 2 * HZ; i++) {
+    p = fly(p, still); shot = camera.shot(p, null, 1 / HZ, look);
+    assert.ok(Math.hypot(shot.x - last.x, shot.y - last.y - (p.vy || 0) / HZ, shot.z - last.z) < 1.2 && Math.abs(shot.pitch - last.pitch) < 4, 'no cut on the way up');
+    last = shot;
+  }
+  assert.equal(shot.yaw, 180); assert.equal(shot.pitch, -82);
+  assert.ok(shot.y - p.y > 4, 'overhead');
+  // Down on the ice: from where the camera was, into the eye.
+  const down = { ...p, y: 1.7, times: undefined };
+  assert.equal(camera.leaving(), 0);
+  let out = camera.handover(down, look, 1 / HZ), frames = 0;
+  assert.ok(Math.hypot(out.x - shot.x, out.y - shot.y, out.z - shot.z) < 1, 'it starts from the camera it was');
+  for (; out; frames++) { last = out; out = camera.handover(down, look, 1 / HZ); }
+  assert.ok(frames > HZ / 2 && frames < 2 * HZ, 'under two seconds');
+  assert.ok(Math.hypot(last.x - down.x, last.y - down.y, last.z - down.z) < 0.5 && Math.abs(last.yaw - 40) < 3 && Math.abs(last.pitch + 5) < 4, 'and ends in the head');
+  assert.equal(camera.leaving(), 1);
+  assert.equal(operator(true).shot(body(0), null, 1 / HZ, look).pitch, -82, 'with reduced motion it is a cut');
+});
+
 test('digits typed close together are one number', () => {
   assert.equal(joined('', '4', 9, [42, 48, 36]), '4');
   assert.equal(joined('4', '2', 0.2, [42, 48, 36]), '42');

@@ -144,13 +144,14 @@ Check it with `node --test rax/test/snowball.test.mjs` and
 `roblox/titles/times-tower` brought home at 0.3 m to a stud. A tower of 72
 trampolines winds up round the maypole, six to a turn. Each turn is one times
 table. A body walks the ice as it does anywhere. From the start tramp, which
-says rax.ac, it is in the tower: the camera goes overhead and never turns, and
-keeps back while you choose and closes in for the hit. The pad with the x sets
+says rax.ac, it is in the tower: the picture is carried up out of its eye to a
+camera overhead that never turns, and keeps back while you choose and closes in
+for the hit. Each bounce presses fog out from under the tramp, and it hangs there. The pad with the x sets
 off up the tower. A tramp asks one sum and has an answer on each pad: the right
 pad throws you to the next tramp. A wrong one is a gib pad: the body comes
 apart on it, the lens closes on what is left, and it goes through the Gib Shop
 and comes back at the bottom of its floor. Over the edge it is a fall to the
-ice, and an ordinary body there. In the tower a tap or a drag on the screen is
+ice, and an ordinary body there, the picture carried back down into its eye. In the tower a tap or a drag on the screen is
 the place to land. The arrows, WASD or the left stick steer by the screen. A
 typed number goes to the pad that holds it. `times.mjs` is the tower, its sums,
 the flight and the camera; the room and the page fly each run alike from its

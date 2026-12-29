@@ -2,9 +2,9 @@
 // One button. Bolt walks along a little half moon by itself: press to turn
 // it around before it steps off an end.
 
-import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=cb0d655f485b";
-import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=45e25cb45323";
-import { backdrop, half, mascot, planet } from "../lib/onebut-space.mjs?v=e00b20152e51";
+import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=9ea4a8644bab";
+import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=5e90ecefa56d";
+import { backdrop, half, mascot, planet } from "../lib/onebut-space.mjs?v=cf59b65bafee";
 
 const { abs, floor, min, random, round: whole, sin, PI } = Math;
 const edge = 26; // How far from the middle Bolt can stand, in units.

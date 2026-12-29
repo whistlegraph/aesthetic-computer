@@ -56,10 +56,22 @@ try {
     const c = centre(0), yaw = await page.evaluate(() => raxDebug().player.yaw), d = direction(yaw);
     Object.assign(body(), { x: c.x - d.x * (COURT.net + 3), z: c.z - d.z * (COURT.net + 3), vx: 0, vz: 0 });
     await wait(900); await snap('walking');
+    // 🖱️ The tower lets go of a mouse held for looking, and that is not Escape (2026-12-28: the first bounce went to the prompt).
+    // No browser here will hold a mouse, so the lock's end is said to the page as it would hear it. There is no prompt
+    // to go to either: asked for one, the page takes the keys back to its canvas, and that is what is looked for.
+    const escaped = async () => {
+      await page.evaluate(() => { document.activeElement?.blur?.(); document.dispatchEvent(new Event('pointerlockchange')); });
+      await wait(400);
+      return page.evaluate(() => document.activeElement === document.querySelector('#game'));
+    };
+    assert.ok(await escaped(), 'on the ice the end of the lock is Escape');
     await page.keyboard.down('KeyW');
     await until(() => run(), 'walked on to the start', 8000);
     await page.keyboard.up('KeyW');
     await page.waitForFunction(() => raxDebug().times, { timeout: 5000 });
+    for (const [name, ms] of [['rising-1', 120], ['rising-2', 300], ['rising-3', 350]]) { await wait(ms); await snap(name); }
+    await wait(300);
+    assert.ok(!(await escaped()), 'in the tower it is not: nobody is sent to the prompt');
   }
   assert.equal(await page.evaluate(() => raxDebug().third), false, 'no drone was chosen: the overhead camera is the tower\'s own');
   await wait(1500); await snap('start');
@@ -166,6 +178,7 @@ try {
     await wait(250); await snap('falling');
     await until(() => !run(), 'down on the ice', 15000);
     await page.keyboard.up('ArrowRight');
+    for (const [name, ms] of [['down-1', 150], ['down-2', 300], ['down-3', 300]]) { await wait(ms); await snap(name); }
     await page.waitForFunction(() => !raxDebug().times, { timeout: 5000 });
     assert.ok(body().alive && body().onGround && Math.abs(body().y - CFG.eyeHeight) < 0.2 && body().health === 100);
     await wait(1200); await snap('fell');

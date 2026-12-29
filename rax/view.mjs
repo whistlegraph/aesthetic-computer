@@ -66,6 +66,7 @@ import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
 import { createBowlPole, polePose, poleHand, poleCamera, poleStand } from './raxbowlpole.mjs';
 import { createMaypole, maypoleHint, ribbonHand } from './maypole.mjs';
 import { createTimesView } from './times-view.mjs';
+import { level as towerLevel, centre as towerCentre, COURT as TOWER } from './times.mjs';
 import { HIGH_BAR, canReachBar } from './high-bar.mjs';
 import { createHighBar, highBarCamera, highBarPose, barHand, barLeg, barFlow, barSpine, barHud } from './high-bar-view.mjs';
 import { makeRCView, rcHint, rcHud, remoteFace } from './rc-view.mjs';
@@ -2748,6 +2749,30 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const stageFlag = new StageFlag();
   const drawPole = createBowlPole(model,MATERIAL.metal), drawMaypole = createMaypole(model,tint);
   const timesView = createTimesView(model); // ✖️ the origin's tower of trampolines (times.mjs)
+  // 🌫️ Fog out from under a tramp at each bounce on it (2026-12-28, @jeffrey: "what if each bounce on each pad released some fog under the pad … that can have a density linger effect … volumetric fog like volumetric snow").
+  // Each landing presses a few cold puffs of it out under the cloth, the harder the more (smoke.mjs: bodies of air, each see-through by how much of it a line of sight passes). They are slow to mix and mostly out of the wind,
+  // so they hang there for a quarter of a minute; bounce after bounce on one tramp and the fog under it is thick.
+  const towerFogged = new Map(), fogModels = [0xeef4fb, 0xdfe9f4, 0xf7fbff].map((c, n) => smokeModel(c, n));
+  function towerFog(bodies) {
+    for (const [key, p] of bodies) {
+      const t = p?.times, was = towerFogged.get(key);
+      if (!t) { towerFogged.delete(key); continue; }
+      if (was && was.seed === t.seed && t.calls <= was.calls) continue; // (a landing the page had guessed is not fogged twice)
+      towerFogged.set(key, { seed: t.seed, calls: t.calls });
+      if (!was || was.seed !== t.seed || !t.press) continue;
+      // A third of it comes out where the body came down; the rest is pressed out round the rim, where it is seen from overhead.
+      // A puff is kept under the cloth, all of it: its picture is a card turned to the eye, and one that stood through the cloth was a grey round lying on it.
+      const hard = Math.min(1, (t.press.depth || 0.6) / 1.8), top = towerLevel(t.press.id), c = towerCentre(t.press.id), born = performance.now();
+      for (let k = 0, n = 6 + Math.round(4 * hard); k < n && smokes.length < 200; k++) {
+        const rim = k % 3 > 0, a = Math.random() * Math.PI * 2, far = rim ? TOWER.net + 0.5 + Math.random() * 1.6 : Math.random() * 2.4, from = rim ? c : p;
+        const size = rim ? 2.2 + Math.random() * 2 : Math.min(1.2 + Math.random() * 1.4, top * 0.5), out = rim ? 0.8 + Math.random() * 2.2 : Math.random() * 1.6;
+        smokes.push(smokePuff({ x: from.x + Math.cos(a) * far, y: Math.max(size * 0.3, top - 0.6 - 1.35 * size - Math.random() * 0.8), z: from.z + Math.sin(a) * far,
+          vx: Math.cos(a) * out, vy: -(0.5 + Math.random() * 1.2) * (0.5 + hard), vz: Math.sin(a) * out,
+          floor: 0, spin: (Math.random() - 0.5) * 1.6, size, heat: 0.01, life: 12 + Math.random() * 7, rate: 0.25 + Math.random() * 0.3, born: born + k * 45, lee: 0.2,
+          model: fogModels[k % fogModels.length], opacity: 0.6 })); // (the cloud's own picture, not a gun's wisp: from overhead a wisp that size was a scratch)
+      }
+    }
+  }
   const drawHighBar = createHighBar(model,MATERIAL.metal);
   const rcView=makeRCView();
   let rcSurface,rcLens,rcCamera,rcDrawing=false,rcAt=-Infinity,rcId=null,rcFeed=0;
@@ -4966,7 +4991,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       targetRinged = true;
       return true;
     };
-    const yard = scheme ? null : battlefield(roomKey, survival?.space);
+    // ✖️ A scheme with a room of its own (walls, its floor, nothing of the place it stands in) is drawn in that room. The tower is a scheme with none:
+    // it stands on the origin's ice (2026-12-28, @jeffrey: "keep ice as the floor"). Told `scheme` alone, the picture swapped the ice for a white walled floor the moment a body stepped on to the start.
+    const ownRoom = scheme && !scheme.times ? scheme : null;
+    const yard = ownRoom ? null : battlefield(roomKey, survival?.space);
     const blackout = yard?.key===BLACKOUT.key;
     const closeKit = blackout && !windowStep && !third && seat>=0 && me?.alive && !xr && !camera && !replaying && !orbit;
     const revolver = blackout && seat>=0 && items?.find(it=>it.holder===seat && revolverId(it.id));
@@ -4975,7 +5003,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let shotAge=Infinity, lightEye, gibFrame;
     const drawSetup1 = () => {
     revealing = reveal;
-    ship = roomKey===STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !realPlace && !basement && !park?.neighbours && !(tower?.here?.number>0);
+    ship = roomKey===STAGE && BARE_STAGE && PLAIN_ROOF && !ownRoom && !realPlace && !basement && !park?.neighbours && !(tower?.here?.number>0);
     ice = ship && focusedBowl === 'ice'; // 🧊 (world.mjs ICE_BOWL: no bowl is drawn, and the sea is the ground)
     barOpen = ship && !ice && stageScheme==='practice' && !bowlScheme;
     atBar = barOpen && seat>=0 && me?.alive && (me.highBar || (!holding && canReachBar(me)));
@@ -5606,7 +5634,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       let meet = 20;
       // 🌫️ (What the body's sightline meets, and how far off: the lens is in focus there, coming to it over a moment as an eye does.)
       let sight = surfaceHit(origin, dir, 160, objects, worldTime, half, null,
-        scheme ? null : yard?.slab ?? (ice ? iceSlab : slabOf(half)), [], trampFloor(course))?.t ?? 160;
+        ownRoom ? null : yard?.slab ?? (ice ? iceSlab : slabOf(half)), [], trampFloor(course))?.t ?? 160;
       for (const [, hx, hy, hz, , kind, stage] of heads) {
         const t = (hx - origin.x) * dir.x + (hy - origin.y) * dir.y + (hz - origin.z) * dir.z;
         if (t <= 0.5 || t >= sight) continue;
@@ -6801,11 +6829,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     else {
       // A room made by name stands in the open, on a platform; a game's arena has its walls.
       // (Behind the prompt's curtain the room is a small thing in a corner: only the roof is drawn there. The tower under it and the street, four hundred metres of them, ran out over the whole prompt.)
-      const bowl = roomKey===STAGE && !scheme && PLAIN_ROOF && !ice;
-      const kind = `${half}:${focusedBowl ? 'focused-bowl' : bowl ? 'bowl' : scheme ? 'walled' : 'open'}:${orbit > 0.02 ? 'roof' : 'tower'}`;
-      const cliff = roomKey === DIVE_ROOM && !scheme; // 🤿 (the cliff is its own ground: no block, no tower under it, no city)
-      const jungle = roomKey === JUNGLE_ROOM && !scheme; // 🌴 (and so is the clearing)
-      const fungus = roomKey === FUNGUS_ROOM && !scheme; // ✏️ (and the drawing's floor)
+      const bowl = roomKey===STAGE && !ownRoom && PLAIN_ROOF && !ice;
+      const kind = `${half}:${focusedBowl ? 'focused-bowl' : bowl ? 'bowl' : ownRoom ? 'walled' : 'open'}:${orbit > 0.02 ? 'roof' : 'tower'}`;
+      const cliff = roomKey === DIVE_ROOM && !ownRoom; // 🤿 (the cliff is its own ground: no block, no tower under it, no city)
+      const jungle = roomKey === JUNGLE_ROOM && !ownRoom; // 🌴 (and so is the clearing)
+      const fungus = roomKey === FUNGUS_ROOM && !ownRoom; // ✏️ (and the drawing's floor)
       const home=homeWindow(roomKey);
       const windowInSight=bowl && (windowStep?.window || bankWindow(eye,
         {x:projector.forward[0],y:projector.forward[1],z:projector.forward[2]},focusedBowl));
@@ -6936,7 +6964,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // ✂️ With boxes cut out of it (cuts.mjs), the room is built again without them, once for each set of cuts.
         const cutKind = cuts?.length ? `${kind}:cut:${cutKey(cuts)}` : kind;
         const arenaFor = (key, bevel) => {
-          if (!arenas.has(key)) arenas.set(key, buildArena(PALETTES[paletteName], half, !!scheme,
+          if (!arenas.has(key)) arenas.set(key, buildArena(PALETTES[paletteName], half, !!ownRoom,
             !(orbit > 0.02), bowl, cuts, false, { bevel, focusedBowl }));
           return arenas.get(key);
         };
@@ -6965,7 +6993,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (focusedBowl === 'holiday') holiday.frame(ff1Player ? null : projector.scene?.snow,now,glowLight);
         if (bowl && focusedBowl === 'holiday' && !blueprint) holiday.scenery(draw,{eye,now,utc:windSeconds,still:!!reducedMotion?.matches,night:glowLight,volumes});
         if ((ice || bowl && focusedBowl === 'holiday') && !blueprint) drawMaypole(draw,{now:performance.now(),weather,players,me,seat,still:!!reducedMotion?.matches,shape:ribbons,due:brisk.due(1)});
-        if (times && !blueprint) timesView.world(draw,{me:me?.times ? me : null,players:players.filter((p,i) => p && i !== seat),to:times.to});
+        if (times && !blueprint) {
+          if (!replaying) towerFog(players.map((p,i) => [i,i === seat && me ? me : p]));
+          timesView.world(draw,{me:me?.times ? me : null,players:players.filter((p,i) => p && i !== seat),to:times.to});
+        }
         if (bowl && barOpen) drawHighBar(draw,players,me,seat);
         if (bowl && BARE_STAGE && !focusedBowl) drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
         if (bowl && BARE_STAGE) {
@@ -7044,7 +7075,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (!addModels.has(k)) { cordons.delete(c.id); addModels.set(k, model((mesh) => drawAdd(cuts?.length ? cutMesh(mesh, cuts) : mesh, c))); }
           draw(addModels.get(k));
         }
-        for (const c of cuts || []) if (cordons.has(c.id)) { cordons.delete(c.id); cutFalls.set(c.id, { made: buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, [c], true, {focusedBowl}), at: now }); }
+        for (const c of cuts || []) if (cordons.has(c.id)) { cordons.delete(c.id); cutFalls.set(c.id, { made: buildArena(PALETTES[paletteName], half, !!ownRoom, !(orbit > 0.02), bowl, [c], true, {focusedBowl}), at: now }); }
         for (const [id, fall] of cutFalls) {
           const t = (now - fall.at) / 1000;
           if (t > 4) cutFalls.delete(id); else draw(fall.made, 0, -6 * t * t, 0);
@@ -7066,7 +7097,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (glassShards.length) draw(shardMesh(glassShards, { eye, horizon: sky, zenith: rgb(today?.zenith ?? PALETTES[paletteName].sky), sun: sunNow }), 0, 0, 0, 0, 0, 1, 0, false);
       } else if (glassShards.length) glassShards = [];
       // Landmarks use the same offsets as bodies seen from the other partitions.
-      if (!scheme && !(orbit > 0.02)) {
+      if (!ownRoom && !(orbit > 0.02)) {
         const far = (W, bowl) => { const k = `${W}:${bowl ? 'bowl' : 'open'}:tower`; if (!arenas.has(k)) arenas.set(k, buildArena(PALETTES[paletteName], W, false, true, bowl)); if (bowl && BARE_STAGE) return [arenas.get(k)]; /* (🪨 the bare roof is a disc in the clouds: no tower under it) */ const c = `${W}:${paletteName}:shaftFar`; if (!arenas.has(c)) arenas.set(c, buildCity(PALETTES[paletteName], W, 'shaftFar')); return [arenas.get(k), arenas.get(c)]; };
         const here = latticeCentre(roomKey, STAGE);
         if (here) for (const part of PARTITIONS) {
@@ -7089,7 +7120,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🪨 (The bare roof is a disc in the clouds and nothing more: no tower under it, no lab, no street. 2026-12-05, @jeffrey: "lots of space under building too … still detritus like leftover from the skyscraper".)
       const bareDisc = (roomKey === STAGE && BARE_STAGE) || cliff || jungle || fungus || yard;
       if (!bareDisc && roof && orbit > 0.02 && (Math.abs(eye.x) > half || Math.abs(eye.z) > half)) draw(city('shaftFar'));
-      if (!bareDisc && !scheme && !(orbit > 0.02)) {
+      if (!bareDisc && !ownRoom && !(orbit > 0.02)) {
         const over = (eye.y > 0.05 && (PLAIN_ROOF && half === STAGE_HALF ? Math.hypot(eye.x, eye.z) < half + 0.5 : Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5)) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)
         if (!over) {
           const far = Math.hypot(eye.x, eye.z) > 70;
@@ -7135,10 +7166,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     roomRec = null;
     // 🪞 The floor's live reflection drew the whole world a second time (~46 fps where it was ~58 without, 2026-12-04, @jeffrey: "can we get the fps to 60 … maybe we should simplify the floor underneath"): off; the floor keeps its gloss of the sky. ?mirror (or raxMirror = true) brings it back.
-    const mirrorVisible = !blueprint && !glassDrawing && !tileView && (globalThis.raxMirror ?? LIVE_MIRROR) && roof && !scheme && half === STAGE_HALF && !xr && projector.card &&
+    const mirrorVisible = !blueprint && !glassDrawing && !tileView && (globalThis.raxMirror ?? LIVE_MIRROR) && roof && !ownRoom && half === STAGE_HALF && !xr && projector.card &&
       backend !== 'canvas2d' && eye.y > 0 && eye.y < 75 && Math.hypot(eye.x, eye.z) < half + 45;
     // Only the marble bowl samples BANK_LAYER. Flagstones have their own glass pass.
-    bankDrawing = !BARE_STAGE && !blueprint && globalThis.raxBank !== false && (mirrorVisible || (backend === 'canvas2d' && roof && !scheme && !xr && half === STAGE_HALF &&
+    bankDrawing = !BARE_STAGE && !blueprint && globalThis.raxBank !== false && (mirrorVisible || (backend === 'canvas2d' && roof && !ownRoom && !xr && half === STAGE_HALF &&
       eye.y > 0 && eye.y < 75 && Math.hypot(eye.x,eye.z)<half+45));
     if (bankDrawing) bankReflection ??= new BankReflection(undefined,textures.picture);
     if (!mirrorVisible) mirrorReady = false;
@@ -7388,7 +7419,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // The bowl keeps the decks without the tower furnishings.
-    if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !focusedBowl) {
+    if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !ownRoom && !focusedBowl) {
       const locked = bowlScheme === 'soccer' || soccer?.scheme === 'soccer';
       const wash = !locked && stageScheme === 'practice' && course?.wash;
       const age = wash ? wash.age : FULL_AT;
@@ -7415,7 +7446,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (ring) draw(ring,0,0,0,0,0,1,0,false);
       if (gibWorld) { gibWorld.mat=mat; gibWorld.video=video; gibWorld.cover=cover; gibWorld.trampRing=ring; }
     }
-    if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme) {
+    if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !ownRoom) {
       // 🐟 What the wave brought (pool-life.mjs): drawn here, under the water sheet that is laid over the court last.
       // (All of one kind swim on the same clock, so each kind's program is run once a frame.)
       if (course && stageScheme === 'practice') {
@@ -8442,7 +8473,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (t < until && players[e.seat]?.alive && was?.base > e.at.y - .9 + .4) continue;
         striking.splice(k, 1); effect({ ...e, struck: true });
       }
-      gore.step(dt, goreSolids(solidObjects), ice ? 1e4 : half, scheme ? null : ice ? wideIce : slabOf(half),
+      gore.step(dt, goreSolids(solidObjects), ice ? 1e4 : half, ownRoom ? null : ice ? wideIce : slabOf(half),
         players.flatMap((p, i) => p?.alive && !p.bike && !p.skyEntry ? [{ seat: i, x: p.x, base: p.y - eyeHeightOf(p), z: p.z, yaw: p.yaw * Math.PI / 180, self: i === seat }] : []));
       // 🫠 The wet of it as one skin, where the card can (gore-goo.mjs). What it leaves, and every other host, has the plain shapes.
       const wet = !blackout && projector.takesGoo ? gooFields(gore, projector.eye || camera) : null;
@@ -9674,7 +9705,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (let i = smokes.length - 1; i >= 0; i--) {
         const s = smokes[i];
         if (now < s.born) continue;
-        for (let n = 0; n < steps; n++) smokeStep(s, dt, airAt(weather, s.x + (place?.x || 0), s.y, s.z + (place?.z || 0), clock, { day }));
+        for (let n = 0; n < steps; n++) {
+          const air = airAt(weather, s.x + (place?.x || 0), s.y, s.z + (place?.z || 0), clock, { day });
+          smokeStep(s, dt, s.lee ? { x: air.x * s.lee, y: air.y * s.lee, z: air.z * s.lee } : air); // (`lee`: how much of the wind reaches it; the tower's fog hangs under its tramp)
+        }
         if (smokeGone(s)) { smokes.splice(i, 1); continue; }
         // (It sways a little and does not turn right over, so its light side stays up; it is drawn as wide as it is.)
         const wide = 1.7 * s.size, far = Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z), thin = smokeDensity(s) * (s.opacity ?? 1) * (0.75 + 0.5 * Math.abs(s.spin) / 0.8), roll = Math.sin(s.age * 0.5 + s.spin * 9) * 0.3;

@@ -1413,7 +1413,7 @@ let debugBoxes = false; // 🔲 ` in a game: hitboxes and numbers
 // Its camera, eased toward where the game wants it so framing never snaps.
 let schemeCam = null;
 function schemeCamera(me, players, elapsed) {
-  if (player?.times) return climb.lens.shot(me?.times ? me : player, climb.to, Math.min(0.1, elapsed));
+  if (player?.times) return climb.lens.shot(me?.times ? me : player, climb.to, Math.min(0.1, elapsed), { yaw, pitch });
   const want = scheme().camera(me, players, canvas.width / Math.max(1, canvas.height));
   if (!schemeCam) return (schemeCam = want);
   const k = 1 - Math.exp(-Math.min(0.1, elapsed) * 5);
@@ -1424,7 +1424,7 @@ function schemeCamera(me, players, elapsed) {
 // start tramp until it is down on the ice again (`player.times`), and walks as anywhere before and after. In it the screen
 // never turns, and the whole of it is the control: a tap is the place to land, and a drag
 // carries that place along under the finger. A typed number goes to the pad that holds it.
-const climb = { lens: operator(matchMedia('(prefers-reduced-motion: reduce)').matches), to: null, finger: null, was: null, typed: '', typedAt: 0, pad: null, calls: -1, held: false, pressed: false };
+const climb = { lens: operator(matchMedia('(prefers-reduced-motion: reduce)').matches), to: null, finger: null, was: null, typed: '', typedAt: 0, pad: null, calls: -1, held: false, pressed: false, out: false };
 const towerHands = () => seat >= 0 && !!player?.times && player.alive !== false && sheetOpen && !typing() && !radial.open && !dock && !deckOut();
 // Where a point on the glass is in the world, at the height of the tramp the body is bound for. → [x, z]
 function towerUnder(x, y) {
@@ -1496,13 +1496,20 @@ function towerSound(t) {
   } else if (kind === 'miss' || kind === 'fell') sfx.voice(196, 0.7, { type: 'sawtooth', volume: 0.03, slide: 0.42, at: 0.04 });
   else if (kind === 'count') sfx.voice(hertz(69 + Math.min(t.count, 10) * 2), 0.3, { type: 'sine', volume: 0.03, at: 0.05 });
 }
+// 🎥 The camera on its way back into the eye of a body just down on the ice (times.mjs operator handover), or null.
+function towerOut(me, elapsed) {
+  const shot = climb.out && player?.alive && !player.times && !player.midlife ? climb.lens.handover(me, { yaw, pitch }, Math.min(0.1, elapsed)) : null;
+  if (!shot) climb.out = false;
+  return shot;
+}
 // Once a frame: a landing spends the touch that chose it, and a launch sends a typed number on to its pad.
 function towerStep() {
   const t = player?.times;
   if (!t || seat < 0) {
     if (climb.calls < 0) return;
     // Out of the tower (down on the ice, or gone to the shop): the body's own eye again, and the pointer it had.
-    Object.assign(climb, { to: null, finger: null, typed: '', pad: null, calls: -1, pressed: false });
+    // (On the ice the picture is carried down into that eye: towerOut.)
+    Object.assign(climb, { to: null, finger: null, typed: '', pad: null, calls: -1, pressed: false, out: seat >= 0 && !!player?.alive && !player.midlife && isBowl(room) });
     climb.lens.clear();
     if (climb.held && seat >= 0 && !touch.active) { try { Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch {} }
     climb.held = false;
@@ -7545,7 +7552,8 @@ document.addEventListener('pointerlockchange', () => {
   const screenAtUnlock = dock;
   // Ignore intentional unlocks for text entry, a tab switch, XR or an outage.
   unlockCheck = setTimeout(() => {
-    if (sheetOpen && ws?.readyState === WebSocket.OPEN && !locked() && !freeCursor && !typing() && !loginDialog?.open && !radial.open && !inHeadset &&
+    // (✖️ Nor the tower's: stepping on to it lets the pointer go, to be a place to land. Read as Escape, the first bounce went to the prompt; 2026-12-28, @jeffrey: "why does it leave to prompt when i jump on the platform".)
+    if (sheetOpen && ws?.readyState === WebSocket.OPEN && !locked() && !freeCursor && !typing() && !loginDialog?.open && !radial.open && !inHeadset && !player?.times &&
         !down && document.hasFocus() && !document.hidden && dock === screenAtUnlock) {
       if (!leaveScreen()) leave();
     }
@@ -12237,7 +12245,7 @@ function step(now, xr) {
     airBoxes: fixedBoxes,
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleEffect: seat < 0 ? smooth(droneIdleWeight) : 0,
-    camera: useMirror ? null : trailGuest ? spectatorShot : bowlGuest ? (eyeZoom === 1 ? spectatorShot : { ...spectatorShot, focalLength: spectatorShot.focalLength * eyeZoom }) : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? dockCamera(dock, seat < 0 ? droneRoll : 0) : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
+    camera: useMirror ? null : trailGuest ? spectatorShot : bowlGuest ? (eyeZoom === 1 ? spectatorShot : { ...spectatorShot, focalLength: spectatorShot.focalLength * eyeZoom }) : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : (climb.out && towerOut(displayed || player, elapsed)) || (dock && !filmShot ? dockCamera(dock, seat < 0 ? droneRoll : 0) : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null))),
     mirrored: useMirror,
     watchOnly,
     spectator: seat < 0 && !watchOnly && !joining(),
@@ -12285,7 +12293,7 @@ function step(now, xr) {
     third: outside,
     scheme: player?.times && seat >= 0 ? TIMES_SCHEME : scheme(),
     times: isBowl(room) && liveBowl()?.bowlMode === TIMES_BOWL ? { to: climb.to, typed: climb.typed } : null, // ✖️ the tower stands here; the touch and the typed number of whoever is in it (times.mjs)
-    ...(player?.times && seat >= 0 && { third: true }), // (the camera is overhead there: the body is the thing to watch)
+    ...((player?.times || climb.out && climb.lens.leaving() < 0.86) && seat >= 0 && { third: true }), // (the camera is overhead there: the body is the thing to watch, until the picture is back in its head)
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],
     trickEnd: trickEnd && performance.now() - trickEnd.at < TRICK_END_MS && !plan.replaying ? trickEnd : null,

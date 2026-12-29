@@ -266,13 +266,32 @@ const turned = far => 3 / Math.max(far, 0.3);
 // rax's film lens over the tower (film/camera.mjs, by way of the Roblox kit's Lens). It pulls focus as an
 // operator does: off the wrong way a little, past the subject, and back. It punches wide on a hit, closes
 // in at the top of a bounce, and leans into a turn. `calm` (reduced motion) keeps the follow and drops the rest.
+// 🎥 Into the tower and out of it the picture is carried, not cut (2026-12-28, @jeffrey: "dynamically transition
+// camera"): from the body's own eye, looking where it looked, up and over to the overhead camera in `HAND.in`
+// seconds; and from wherever that camera was, back down into the eye in `HAND.out` once the body is on the ice.
+const HAND = { in: 1.15, out: 0.85 };
+const eased = k => k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k);
+const head = (p, look, like) => ({ ...like, x: p.x, y: p.y, z: p.z, yaw: look.yaw, pitch: look.pitch, roll: 0, focalLength: 12, aperture: 16 }); // (12: the eye's own lens, ninety degrees)
+function between(a, b, k) {
+  const mix = key => a[key] + (b[key] - a[key]) * k, turn = ((b.yaw - a.yaw) % 360 + 540) % 360 - 180;
+  return { ...b, x: mix('x'), y: mix('y'), z: mix('z'), yaw: a.yaw + turn * k, pitch: mix('pitch'), roll: mix('roll'), focalLength: mix('focalLength'), aperture: mix('aperture') };
+}
 export function operator(calm = false) {
   let watching = null, ring = turned(12), turning = 0, wide = 0, widening = 0, roll = 0, on = null, gone = 0;
+  let from = null, come = 0, last = null, went = 0;
   return {
     hit(hard) { if (!calm) widening += 190 * hard; },
     clear() { watching = null; },
-    // `to`: the landing place the touch asks for, if any. → the picture's camera (view.mjs `camera`)
-    shot(p, to, dt) {
+    // The way out: `look` ({ yaw, pitch }) is where the body's eye looks now. → the camera, or null once the eye has the picture again.
+    handover(p, look, dt) {
+      went += dt;
+      if (!last || calm || went >= HAND.out) { last = null; return null; }
+      return between(last, head(p, look, last), eased(went / HAND.out));
+    },
+    // How far out it is, 0 to 1 (1: the eye's own picture).
+    leaving: () => last ? Math.min(1, went / HAND.out) : 1,
+    // `to`: the landing place the touch asks for, if any; `look`: where the body's own eye looks. → the picture's camera (view.mjs `camera`)
+    shot(p, to, dt, look = null) {
       // 💥 A body that is out is watched where it came apart, the lens closing on it. One falling off the tower is
       // followed from a way up. Neither leans on to a tramp ahead.
       const t = p.times, feet = p.y - EYE, vy = p.vy || 0, out = p.alive === false, loose = out || t.fall != null, middle = loose ? p : centre(t.n);
@@ -284,8 +303,7 @@ export function operator(calm = false) {
       const want = { x: p.x + ax * (1 - mine), y: p.y + back, z: p.z + back / 6 + az * (1 - mine) };
       // Carried along by the flight, or a long one would leave it behind.
       if (watching && !t.press && t.fall == null) { watching.x += t.drift[0] * (carried ? 1 : mine) * dt; watching.z += t.drift[1] * (carried ? 1 : mine) * dt; }
-      // (The first of it is from the body's own eye: the picture goes up out of the head it was in.)
-      if (!watching) watching = { x: p.x, y: p.y + 0.6, z: p.z + 0.1 };
+      if (!watching) { watching = { ...want }; from = !calm && look ? { yaw: look.yaw, pitch: look.pitch } : null; come = 0; }
       if (Math.hypot(watching.x - want.x, watching.y - want.y, watching.z - want.z) > 36) watching = { ...want };
       const side = 1 - Math.exp(-9 * dt), rise = 1 - Math.exp(-14 * dt);
       watching.x += (want.x - watching.x) * side; watching.y += (want.y - watching.y) * rise; watching.z += (want.z - watching.z) * side;
@@ -298,8 +316,11 @@ export function operator(calm = false) {
       const lean = calm ? 0 : Math.max(-1, Math.min(1, -(t.steer[0] + (to ? (to[0] - spot.x) * 3 : 0)) / 12)) * 4;
       roll += (lean - roll) * (1 - Math.exp(-6 * dt));
       const close = Math.min(1, gone / 2.6), fov = Math.max(26, Math.min(100, 70 + wide - (calm || out ? 0 : 7 * hang(vy)) - 26 * close * close * (3 - 2 * close)));
-      return { ...watching, yaw: 180, pitch: -82, roll: roll * Math.PI / 180, focalLength: 12 / Math.tan(fov * Math.PI / 360),
-        focusDistance: 3 / Math.max(ring, 0.02), aperture: 2, spot };
+      const over = { ...watching, yaw: 180, pitch: -82, roll: roll * Math.PI / 180, focalLength: 12 / Math.tan(fov * Math.PI / 360),
+        focusDistance: 3 / Math.max(ring, 0.02), aperture: 9, spot }; // (9: the ice far below is still the ice; at 2 it was a white blur. 2026-12-28, @jeffrey: "keep ice as the floor")
+      come += dt; went = 0;
+      // (The first of it is from the body's own eye: the picture goes up out of the head it was in.)
+      return (last = from && come < HAND.in ? between(head(p, from, over), over, eased(come / HAND.in)) : over);
     },
   };
 }
