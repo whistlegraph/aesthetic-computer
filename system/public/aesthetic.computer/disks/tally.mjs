@@ -2,12 +2,17 @@
 // The report card of a judged merry run. "How'd you do?" is asked in the
 // announcer's big letters, a note to a word. Then a heart rings in for each
 // game of the lap: a step up the tune's chord for one won, a low note for
-// one lost, and the count climbs under them. It moves on by itself, or at a
-// press. `tally:sea` hands on to that set of `1buts` once it has been read.
+// one lost, and the count climbs under them. Once the count has landed the
+// stage turns to who plays here: the set's players, the handles that have
+// won the most in it, and a QR code to `games` for whoever is watching to
+// join. It moves on by itself, or at a press. `tally:sea` hands on to that
+// set of `1buts` once it has been read.
 
 import { cue, down, leave, round, since, tick } from "../lib/onebut.mjs?v=9ea4a8644bab";
 import { bun, candy, cream, dusk, frost, gold, heart, hills, hollow, land, pink, plum, rose, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=5e90ecefa56d";
 import { set, type } from "../lib/onebut-type.mjs?v=27888a5863ed";
+import { board } from "../lib/games.mjs?v=57d6dc0f0aa6";
+import { ErrorCorrectLevel, qrcode as qr } from "../dep/@akamfoad/qr/qr.mjs";
 import { beatMs, tunes } from "../lib/merry-tune.mjs?v=84a3854957a8";
 import * as sea from "../lib/onebut-sea.mjs?v=fec06ac1f639";
 import * as space from "../lib/onebut-space.mjs?v=cf59b65bafee";
@@ -19,11 +24,19 @@ const asked = [["how'd", 0], [" you", 0.25], [" do?", 0.5]]; // The question: a 
 const first = 1.5; // The beat the first heart rings in on.
 let r, next, gone, place;
 let row, step, landing, good; // This lap's games, the beats between two hearts, the beat the count lands on, and whether it went well.
+let turn; // The beat the stage turns from the hearts to the players.
 let key, ladder; // The tune of the set, and the notes the hearts climb.
+let who, me, code; // The set's board, the player's own handle, and the QR code's cells.
+const SMALL = "MatrixChunky8", list = "https://aesthetic.computer/games";
+const spaced = (text) => text.replace(/ /g, "  "); // The small face's space is one pixel wide.
 
 function boot($) {
   const tune = $.system.merry?.tune, run = $.system.merry?.judged ? $.system.merry : null;
-  r = round($, 8, { set: typeof tune === "string" ? tune : "meadow", call: "tally" });
+  r = round($, 18, { set: typeof tune === "string" ? tune : "meadow", call: "tally" });
+  who = null;
+  me = $.handle?.();
+  code ||= qr(list, { errorCorrectLevel: ErrorCorrectLevel.L }).modules; // A clean screen needs little correction: fewer, larger cells.
+  board(r.set).then((found) => (who = found)); // 🏆 Read while the hearts ring in.
   place = places[r.set];
   next = $.colon[0];
   gone = false;
@@ -32,6 +45,7 @@ function boot($) {
   step = max(0.125, min(0.5, (r.beats - first - 2) / max(1, row.length))); // All of them in, with two beats left to read the count.
   landing = first + row.length * step + 0.5;
   good = 2 * row.filter((game) => game.won).length >= row.length;
+  turn = min(landing + 1.5, r.beats - 6); // The players have six beats at the least.
   key = tunes[r.set] || tunes.meadow;
   const lower = (tone) => tone.replace(/\d/, (octave) => octave - 1);
   ladder = [...key.win.map(lower), ...key.win.slice(1)]; // The win chord from an octave under, and on up.
@@ -71,14 +85,16 @@ function paint($) {
   const box = (c, bx, by, w, h) => ink(c).box(bx, by, w, h), mid = whole(screen.width / 2), wide = screen.width - 6 * s;
   // A heart for each game, in over the mascot's head, twice the size where the row has the room: each hops as it rings.
   const dot = row.length * 12 * s <= wide ? 2 * s : s, x = mid - whole((row.length * 6 - 1) * dot / 2), hy = (f - 26) * s - 5 * dot;
-  shown.forEach(({ won }, i) => {
+  const social = b >= turn; // 🏆 The hearts and the question make way for who plays here.
+  if (!social) shown.forEach(({ won }, i) => {
     const fresh = b - first - i * step < 0.25, bob = landed && won && floor(b * 2) % row.length === i;
     const colors = won ? candy : hollow, y = hy - (fresh ? dot : bob ? s : 0);
     heart.forEach((bits, j) => [...bits].forEach((bit, k) => colors[bit] && box(colors[bit], x + (i * 6 + k) * dot, y + j * dot, dot, dot)));
   });
   // The question fills the sky between the bunting and the hearts.
   const top = (line + 10) * s, room = hy - 3 * s - top, q = set(asked, wide, room, 3 * s, s);
-  type(box, q, mid, top + max(0, (room - q.h) >> 1), { t: (b * beatMs) / 1000, edge: plum, plain: cream, lit: gold, sung: pink, rim: s });
+  if (!social) type(box, q, mid, top + max(0, (room - q.h) >> 1), { t: (b * beatMs) / 1000, edge: plum, plain: cream, lit: gold, sung: pink, rim: s });
+  else sides($, st, mid, top);
   // The answer, under the floor: the count hops at each game won, and dances once it has landed well.
   const y = (f + 3) * s, under = (H - f - 8) * s, beat = b - floor(b) < 0.25;
   if (!run) {
@@ -92,6 +108,37 @@ function paint($) {
     type(box, fit, mid, y, { edge: plum, plain: !landed ? white : good ? gold : frost, rim: s, lift });
   }
   if (next) ink(255, 255, 255, 170).write(`next: ${next}`, { center: "x", y: screen.height - 12 });
+}
+
+// 🏆 Who plays this set, and the way in for a friend: the players' board and
+// a QR code to the list of games. They stand in a column each side of the
+// mascot, or side by side over its head, whichever gives the code larger cells.
+function sides({ ink, screen }, { s, floor: f }, mid, top) {
+  const edge = 2 * s, gap = 15 * s, cell = (w, h) => floor(min(w - 4, h - 15) / (code.length + 2));
+  const beside = { w: mid - gap - edge, h: f * s - s - top, xs: [edge, mid + gap] };
+  const over = { w: mid - edge - s, h: (f - 25) * s - top, xs: [edge, mid + s] };
+  const { w, h, xs } = cell(over.w, over.h) > cell(beside.w, beside.h) ? over : beside, k = cell(w, h);
+  if (k < 1) return; // No room: the tally is as it was.
+  const say = (text, x, y, color, size = 1) => ink(color).write(spaced(text), { x, y, size }, undefined, undefined, false, SMALL);
+  // The players: how many there are, then the handles with the most wins.
+  if (who) {
+    const lines = [[who.players ? `${who.players} player${who.players === 1 ? "" : "s"}` : "no players yet", gold]];
+    who.top.forEach(({ handle, won }) => lines.push([handle, handle === me ? gold : cream, String(won)]));
+    if (!me) lines.push(["log in to join", frost]);
+    const size = max(1, min(3, floor((w - 8) / 72), floor((h - 6) / (9 * lines.length)))), fit = floor((w - 8) / (4 * size));
+    ink(...plum, 200).box(xs[0], top, w, lines.length * 9 * size + 6);
+    lines.slice(0, floor((h - 6) / (9 * size))).forEach(([text, color, wins], i) => {
+      const y = top + 4 + i * 9 * size;
+      say(text.slice(0, wins ? fit - wins.length - 1 : fit), xs[0] + 4, y, color, size);
+      if (wins) say(wins, xs[0] + w - 4 - wins.length * 4 * size, y, gold, size); // The wins, down the right edge.
+    });
+  }
+  // The QR code, dark on cream with a quiet rim, and where it leads.
+  const side = (code.length + 2) * k, x = xs[1] + ((w - side) >> 1);
+  ink(...plum, 200).box(x - 2, top, side + 4, side + 15);
+  ink(cream).box(x, top + 2, side, side);
+  code.forEach((cells, j) => cells.forEach((dark, i) => dark && ink(plum).box(x + (i + 1) * k, top + 2 + (j + 1) * k, k, k)));
+  say("all games", x + max(0, (side - 40) >> 1), top + side + 5, cream);
 }
 
 function act($) {
@@ -116,6 +163,7 @@ function sim($) {
   // The count lands as a result does in the tune: a run up, or a soft fall.
   if (row.length && good) key.win.forEach((tone, i) => cue(r, sound, landing + i * 0.125, { ...ring, tone, volume: 0.32 }));
   else if (row.length) key.lose.forEach(([tone, slide], i) => cue(r, sound, landing + i * 0.5, { ...sigh, tone, slide }));
+  [ladder[2], ladder[4]].forEach((tone, i) => cue(r, sound, turn + i * 0.25, { ...ring, tone, volume: 0.22 })); // The stage turns.
   if (next && r.beat >= r.beats) hand($);
 }
 

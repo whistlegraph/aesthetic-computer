@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { test } from "node:test";
-import { at, depth, games, named, reported } from "../public/aesthetic.computer/lib/games.mjs";
+import { at, depth, games, held, named, reported } from "../public/aesthetic.computer/lib/games.mjs";
 
 const disks = new URL("../public/aesthetic.computer/disks/", import.meta.url);
 const says = (name) => /genre:\s*"game"/.test(readFileSync(new URL(`${name}.mjs`, disks), "utf8"));
@@ -38,4 +38,12 @@ test("a game whose results the player reports is a piece that says so", () => {
 test("a game on the roll that starts at its own name has a piece", () => {
   for (const game of games.filter((g) => !g.at))
     assert.ok(existsSync(new URL(`${game.name}.mjs`, disks)), `${game.name} is on the roll and has no piece`);
+});
+
+test("a game that holds games names the ones a board adds up", () => {
+  assert.deepEqual(held("sea"), ["pearl", "float", "squirt", "catch", "shy"]);
+  for (const set of ["meadow", "sea", "space", "spooky"]) assert.ok(held(set).every((name) => held("1buts").includes(name)), `${set} is inside 1buts`);
+  assert.ok(held("1buts").every(reported), "only games whose results are kept");
+  assert.deepEqual(held("ringer"), [], "a game that holds none");
+  assert.deepEqual(held("no-such-game"), []);
 });

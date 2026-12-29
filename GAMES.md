@@ -27,6 +27,7 @@ no result, no game: a piece you can only poke at is a toy, and one you perform i
 - **result**: how a run ended.
 - **record**: one player's wins and losses in one game.
 - **ladder**: the best runs of a game, ranked.
+- **board**: the players of a game that holds games: how many there are, and the handles with the most wins across the games it holds.
 - **roll**: the list of every game, `lib/games.mjs`.
 
 ## names in code
@@ -56,6 +57,8 @@ every game starts from one prompt line, and that line is its address: `ringer`, 
 | `piece-hits` | plays of a piece | the system, on every load (`/api/piece-hit`) |
 | `game-results` | `{ game, user, handle, won, lost, when }`: one row a game for everyone (`user: "*"`), one a game for each player with an @handle | `/api/game-results`, from `result()` |
 | `nom-scores` | a player's best run in a `score` game | `/api/nom-scores` |
+
+a board is read from `game-results`, never stored: `/api/game-results?of=sea` adds up each player's rows in the games `sea` holds (`held("sea")`), and `board("sea")` in `lib/games.mjs` fetches it. a set of games shows its board where the set ends, with a QR code to `games`, so that whoever is watching can join: `tally` does this for the one-button sets.
 | `games:record` in the device's `store` | `{ name: { won, lost } }`, this player on this device | `result()` |
 
 rax keeps its own verified standings, and oskiewar its own leaderboard and replays. they are the judges of their games and the roll points at them.

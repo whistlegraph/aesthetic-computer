@@ -7,7 +7,7 @@
 
 import { beatMs, cheer, hush, playTune } from "./merry-tune.mjs?v=84a3854957a8";
 import { reels } from "./onebut-calls.mjs?v=ba1f5ff54f37";
-import { result } from "./games.mjs?v=d67854abb29d";
+import { result } from "./games.mjs?v=57d6dc0f0aa6";
 
 export const down = (e) => (e.is("touch") || e.is("keyboard:down:space")) && !e.repeat;
 export const up = (e) => e.is("lift") || e.is("keyboard:up:space");

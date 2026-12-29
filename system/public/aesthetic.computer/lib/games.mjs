@@ -61,6 +61,13 @@ export const title = (game) => game.title || game.name.replace(/-/g, " ");
 export const depth = (game) => (game.in && roll.has(game.in) ? 1 + depth(roll.get(game.in)) : 0);
 // The games whose results the player reports, and `/api/game-results` keeps.
 export const reported = (name) => roll.get(name)?.ends === "win";
+// Those of them a game holds, however deep: a set's five, or all of `1buts`.
+const under = (game, name) => !!game && (game.in === name || under(roll.get(game.in), name));
+export const held = (name) => games.filter((game) => reported(game.name) && under(game, name)).map((game) => game.name);
+// 🏆 The board of a game that holds games: how many players it has, and who
+// has won the most in it. Null when it cannot be read.
+export const board = (of) => fetch(`/api/game-results?of=${encodeURIComponent(of)}`)
+  .then((got) => (got.ok ? got.json() : {})).then((data) => data.board || null).catch(() => null);
 
 // 🟢🔴 A result has one look in every game: a win flashes green, a loss red.
 // `result` marks the moment; a game with no record to keep calls `mark`

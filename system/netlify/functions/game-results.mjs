@@ -1,18 +1,20 @@
 // game-results, 26.12.28
 // Wins and losses of the games on the roll (GAMES.md): one row a game for
 // everyone's totals, and one row a game for each player with an @handle.
-// GET reads every game's totals and its top winners. POST counts one result.
+// GET reads every game's totals and its top winners; `?of=sea` reads the
+// board of a game that holds games, its players' wins added up across them.
+// POST counts one result.
 
 import { authorize, getHandleOrEmail } from "../../backend/authorization.mjs";
 import { connect } from "../../backend/database.mjs";
 import { respond } from "../../backend/http.mjs";
 import { looksAutomated } from "../../backend/piece-hits.mjs";
-import { reported } from "../../public/aesthetic.computer/lib/games.mjs";
+import { held, reported } from "../../public/aesthetic.computer/lib/games.mjs";
 
 // The player says how it ended; the server saw no input. Every row says so.
 const verification = "player-reported";
 const EVERYONE = "*"; // The `user` of a game's totals row.
-const TOP = 3;
+const TOP = 3, BOARD = 5;
 
 let indexed = null;
 function ensureIndexes(results) {
@@ -44,6 +46,32 @@ export async function handler(event) {
   try {
     const results = database.db.collection("game-results");
     await ensureIndexes(results);
+
+    const of = event.queryStringParameters?.of;
+    if (event.httpMethod === "GET" && of) {
+      const names = held(of);
+      if (!names.length) return respond(400, { message: "No games on the roll are held there." });
+      const sum = { won: { $sum: "$won" }, lost: { $sum: "$lost" } };
+      const [found] = await results.aggregate([
+        { $match: { game: { $in: names } } },
+        { $facet: {
+          all: [{ $match: { user: EVERYONE } }, { $group: { _id: null, ...sum } }],
+          players: [{ $match: { user: { $ne: EVERYONE } } }, { $group: { _id: "$user" } }, { $count: "n" }],
+          top: [
+            { $match: { user: { $ne: EVERYONE } } },
+            { $group: { _id: "$user", handle: { $last: "$handle" }, ...sum } },
+            { $sort: { won: -1, lost: 1, handle: 1 } },
+            { $limit: BOARD },
+            { $project: { _id: 0, handle: 1, won: 1, lost: 1 } },
+          ],
+        } },
+      ]).toArray();
+      const all = found?.all?.[0];
+      return respond(200, { verification, board: {
+        of, games: names.length, won: all?.won || 0, lost: all?.lost || 0,
+        players: found?.players?.[0]?.n || 0, top: found?.top || [],
+      } });
+    }
 
     if (event.httpMethod === "GET") {
       const rows = await results.find({}, { projection: { _id: 0, game: 1, user: 1, handle: 1, won: 1, lost: 1 } })
