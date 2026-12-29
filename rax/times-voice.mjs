@@ -12,24 +12,22 @@ export function productClips(n) {
   return ids;
 }
 
-const answer = n => ['the-answer-is', ...productClips(n)];
 const quick = ids => ids.map(id => 'quick-' + id);
 
 function line(t, kind) {
-  if (kind === 'miss') return answer(t.said.sum);
+  if (kind === 'miss') return productClips(t.said.sum);
   if (kind === 'finish') return ['tower-top'];
   if (kind === 'start') return ['times-tower'];
   const [a, b] = t.ask.line.split('×');
   return [a, 'times', b];
 }
 
-// Two lines have to fit between landings. Leave the question at its usual
-// pace when there's time. The shorter takes keep the original pitches.
+// Keep both calls at their usual pace whenever they fit between landings.
 export function rightCalls(n, question, clips) {
-  const result = quick(answer(n));
+  const result = productClips(n), short = quick(result);
   const ms = ids => plan(ids.map(id => clips[id]), { now: 0, when: 'now' }).at(-1).end;
-  if (!result.every(id => clips[id])) return [answer(n), question]; // older cached manifest
-  return [result, ms(result) + ms(question) <= 2550 ? question : quick(question)];
+  if (!short.every(id => clips[id]) || ms(result) + ms(question) <= 2550) return [result, question];
+  return [short, ms(short) + ms(question) <= 2550 ? question : quick(question)];
 }
 
 // One local speaker follows the room's confirmed question. A bounce on
@@ -58,7 +56,7 @@ export function towerAnnouncer(voice) {
     voice.load().then(({ clips }) => {
       if (current !== cue) return; // left, muted or moved on during the fetch
       if (solved) {
-        const [result, next] = kind === 'finish' ? [answer(solved), ids] : rightCalls(solved, ids, clips);
+        const [result, next] = kind === 'finish' ? [productClips(solved), ids] : rightCalls(solved, ids, clips);
         // Queue the follow-up only once the product starts, even if one
         // of its recordings finishes loading after the next question.
         voice.say(result, { when: 'now', ttl: 800, said: () => queueMicrotask(() => {
@@ -68,7 +66,7 @@ export function towerAnnouncer(voice) {
       } else voice.say(ids, { when: 'now', ttl: 800 });
       if (!warmed) {
         warmed = true;
-        const words = [...factors, 'times', 'the-answer-is'];
+        const words = [...factors, 'times'];
         voice.warm([...words, ...quick(words)]);
       }
       if (kind === 'ask') {

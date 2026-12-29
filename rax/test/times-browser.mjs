@@ -137,7 +137,7 @@ try {
     if (k === 1) {
       // The room has dealt the next question by the time the voice
       // confirms the one we just answered. Listen for both, in order.
-      await hear('the answer is ' + factors[ask.n]);
+      await hear(factors[ask.n]);
       await hear(question());
     }
   }
@@ -185,8 +185,9 @@ try {
     await until(() => run().calls > calls, 'landed on the wrong pad');
     assert.equal(run().said.kind, 'miss'); assert.equal(run().n, 1); assert.equal(run().streak, 0);
     assert.ok(!body().alive && body().gibbed, 'out on the pad');
+    await hear(factors[ask.n]);
+    assert.ok(!speech.some(url => url.includes('the-answer-is')), 'the tower loads only the number for a result');
     await wait(350); await snap('wrong');
-    assert.equal(await page.evaluate(() => raxDebug().towerCall), 'the answer is ' + factors[ask.n], 'a miss names the answer');
     await wait(1300); await snap('gibbed');
     await wait(1500); await snap('closed');
     const shopper = () => app.rooms.get(GIB_ROOM)?.match.seats.find(s => s?.player?.alive)?.player;

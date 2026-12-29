@@ -10,7 +10,7 @@ const { clips } = JSON.parse(readFileSync(new URL('../voice/manifest.json', impo
 const duration = (ids, lead) => plan(ids.map(id => ({ id, ...clips[id] })), { now: 0, when: 'now', lead }).at(-1).end / 1000;
 const words = ids => ids.map(id => clips[id].text).join(' ');
 const question = t => t.ask.line.split('×').map(id => clips[id].text).join(' times ');
-const product = n => 'the answer is ' + words(productClips(n));
+const product = n => words(productClips(n));
 const rig = (load = async () => ({ clips })) => {
   const calls = [];
   let stops = 0;
@@ -32,7 +32,7 @@ test('each question fits the shortest flight and each correction fits the trip t
     for (const id of [...question, ...answer]) assert.ok(clips[id], 'recording for ' + id);
     assert.equal(answer.reduce((sum, part) => sum + Number(part), 0), n);
     assert.ok(duration(question) < flight(FLIGHT.first, COURT.rise));
-    assert.ok(duration(['the-answer-is', ...answer]) < FLIGHT.out);
+    assert.ok(duration(answer) < FLIGHT.out);
   }
   assert.deepEqual(productClips(12), ['12']);
   assert.deepEqual(productClips(42), ['40', '2']);
@@ -75,7 +75,7 @@ test('one welcome, each product once, then the next or returning question', asyn
   assert.deepEqual(calls.slice(-2).map(words), [product(solved), question(t)]);
   const missed = t.ask.n;
   t = await update(land(t, 2, t.ask.right === 1 ? 2 : 1));
-  assert.deepEqual(calls.at(-1), ['the-answer-is', ...productClips(missed)]);
+  assert.deepEqual(calls.at(-1), productClips(missed));
   await update(null);
   await update(null);
   assert.equal(stops(), 4, 'once per replacement and once on leaving');
