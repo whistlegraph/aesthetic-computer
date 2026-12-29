@@ -144,6 +144,19 @@
 	reverse_proxy @ac_station 127.0.0.1:8777 {
 		flush_interval -1
 	}
+	# rax's world.mjs asks for one AC library by its place in the repository
+	# (`../system/public/…/lib/pmove.mjs`). On rax.ac that is an address rax
+	# serves; from /rax/ here it falls outside /rax/, so a piece that borrows
+	# rax's renderer (lib/taprax.mjs) was told 404 and had no 3D. rax's own
+	# process has the file under its prefix.
+	@rax_borrowed path /system/public/aesthetic.computer/lib/pmove.mjs
+	route @rax_borrowed {
+		rewrite * /rax{uri}
+		reverse_proxy localhost:8786 {
+			lb_try_duration 30s
+			lb_try_interval 250ms
+		}
+	}
 	# rax has a process of its own (lith/rax-process.mjs): its pages, its
 	# sockets and its old name go straight there, so none of it waits on lith.
 	reverse_proxy /rax/* localhost:8786 {

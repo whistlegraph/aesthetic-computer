@@ -17,7 +17,7 @@ import { beatMs, tunes } from "../lib/merry-tune.mjs?v=bb119bcb7f27";
 import * as sea from "../lib/onebut-sea.mjs?v=1ecb83f10963";
 import * as space from "../lib/onebut-space.mjs?v=cd44f5fdf780";
 import * as spooky from "../lib/onebut-spooky.mjs?v=715422e6f5c0";
-import * as spell from "../lib/onebut-spell.mjs?v=b5fb4857f6f2";
+import * as spell from "../lib/onebut-spell.mjs?v=9b7ea38cd39b";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const places = { sea, space, spooky, spell }; // The meadow's own is drawn here.

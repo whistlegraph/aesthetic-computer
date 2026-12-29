@@ -5,7 +5,7 @@
 
 import { again, end, leave, round, since, tick } from "../lib/onebut.mjs?v=6b958c1bf03e";
 import { frame, stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { block, buzz, ding, hit, row, scene, shelf, shuffle, tap, top, word } from "../lib/onebut-spell.mjs?v=b5fb4857f6f2";
+import { block, buzz, ding, hit, row, scene, shelf, shuffle, tap, top, word } from "../lib/onebut-spell.mjs?v=9b7ea38cd39b";
 
 const { floor, min, round: whole, sin, PI } = Math;
 let r, text, tiles, placed, misses;

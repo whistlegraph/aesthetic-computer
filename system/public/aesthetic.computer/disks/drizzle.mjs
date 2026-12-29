@@ -5,7 +5,7 @@
 
 import { after, again, crossed, end, leave, round, since, tick } from "../lib/onebut.mjs?v=6b958c1bf03e";
 import { candy, frame, heart, hollow, pixel, stage } from "../lib/onebut-art.mjs?v=0c3806a49cd8";
-import { block, buzz, consonants, ding, hit, pick, row, scene, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=b5fb4857f6f2";
+import { block, buzz, consonants, ding, hit, pick, row, scene, tap, top, vowels, word } from "../lib/onebut-spell.mjs?v=9b7ea38cd39b";
 
 const { floor, max, min, random, round: whole } = Math;
 const every = 1, fall = 6; // Beats from one letter to the next, and beats a letter takes to come down.
