@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// tunes.mjs — the four tunes a merry keeps going under its one-button
+// tunes.mjs — the five tunes a merry keeps going under its one-button
 // games (`merry:tune`), rendered offline as mastered loops in place of the
 // few live voices in lib/merry-tune.mjs.
 //
-//   node pop/onebut/bin/tunes.mjs [meadow|sea|space|spooky]
+//   node pop/onebut/bin/tunes.mjs [meadow|sea|space|spooky|taprax]
 //
 // A loop is 16 bars at 120 BPM: 32.000 s, then a tail that only decays, to
 // 33.5 s. The runtime starts a new copy every 32 s, so the tail of one lies
@@ -98,6 +98,23 @@ const SCORE = {
     counter: [
       "f5:0:4 e5:4:2 d5:6:2", "d5:0:4 f5:4:4", "g5:0:4 f5:4:2 d5:6:2", "e5:0:4 c#5:4:2 e5:6:2",
       "f5:0:4 a5:4:4", "a#5:0:4 a5:4:2 f5:6:2", "d5:0:3 g5:3:1 a#5:4:4", "a5:0:4 g5:4:2 e5:6:1",
+    ],
+  },
+  // E minor, C, G, D.
+  taprax: {
+    lead: [
+      "b4 . g4 e4 . g4 b4 .", "c5 . g4 e4 . g4 c5 .", "d5 . b4 g4 . b4 d5 .", "d5 . a4 f#4 . a4 d5 e5",
+      "e5 . b4 g4 b4 . e5 .", "e5 . c5 g4 c5 . e5 .", "d5 . b4 d5 g5 . d5 b4", "a4 d5 f#5 d5 a4 f#4 a4 d5",
+    ],
+    bassA: ["e2 . . e2 . . b2 .", "c3 . . c3 . . g2 .", "g2 . . g2 . . d3 .", "d3 . . d3 . . a2 f#2"],
+    bassB: ["e2 . . e2 . e3 b2 .", "c3 . . c3 . c4 g2 .", "g2 . . g2 . g3 d3 .", "d3 . . d3 . a2 f#2 a2"],
+    pad: ["g3 b3 e4", "g3 c4 e4", "g3 b3 d4", "f#3 a3 d4"],
+    air: ["b4 e5", "c5 e5", "b4 d5", "a4 d5"],
+    keys: ["e3 g3 b3 d4", "c3 e3 g3 b3", "d3 g3 b3 d4", "d3 f#3 a3 e4"],
+    arp: ["e3 g3 b3 e4", "e3 g3 c4 e4", "d3 g3 b3 d4", "d3 f#3 a3 d4"],
+    counter: [
+      "g5:0:6 b5:6:2", "e5:0:4 g5:4:4", "b5:0:4 a5:4:2 g5:6:2", "f#5:0:6 a5:6:2",
+      "g5:0:4 e5:4:4", "c6:0:6 b5:6:2", "b5:0:4 d6:4:4", "a5:0:4 f#5:4:3",
     ],
   },
 };
@@ -286,6 +303,44 @@ function spooky(B, S) {
   for (const t of [0, at(8)]) B.crash("fx", t, { f: 3800, tau: 0.8, gain: 0.6 });
 }
 
+// 🧊 Taprax: a glass bar that falls through each chord, its two echoes
+// going off to the sides, over a held sub and a half-time beat: the kick
+// on 1 and before 3, a clap on 3. An electric piano answers off the beat
+// and a wide pad opens through each bar. B runs the hats in sixteenths and
+// adds a plucked arpeggio from ear to ear and a slow line above.
+function taprax(B, S) {
+  const K = { to: 41.2, from: 150, tau: 0.22 }, hat = { f: 8500, q: 1.4, hp: 6000, pan: -0.2 };
+  const open = (t) => 0.55 + 0.45 * Math.min(1, ((t % BAR) / BAR) * 1.6), bar = (f) => ({ parts: [[1, 1, 0.42 * (440 / f) ** 0.4], [2.76, 0.3, 0.16], [5.4, 0.12, 0.07]], atk: 0.002 });
+  bars((b, c, lift) => {
+    B.kick(at(b), K);
+    B.kick(at(b, 3), { ...K, gain: 0.8 });
+    if (lift && b < 15) B.kick(at(b, 6), { ...K, gain: 0.55, tau: 0.12, hole: 0.5 });
+    B.snare("snare", at(b, 4), { body: 190, snap: 4200, tau: 0.09 });
+    for (const d of [0, 0.012, 0.027]) B.hiss("snare", at(b, 4) + d, { f: 2400, q: 1.1, hp: 1200, tau: 0.05, gain: 0.5 }); // A clap on it.
+    for (let s = 0; s < (lift ? 16 : 8); s++) {
+      const e = lift ? s / 2 : s;
+      B.hiss("hats", at(b, e), { ...hat, tau: e % 2 === 1 ? 0.04 : 0.016, gain: e % 1 ? 0.3 : e % 2 ? 1 : 0.5 });
+    }
+    for (const [s, gate] of lift ? [[1, 0.3], [5, 0.3], [7, 0.2]] : [[1, 0.3], [5, 0.3]]) S.keys[c].forEach((n, i) =>
+      B.keys("comp", at(b, s) + i * 0.008, hz(n), { gate, pan: [-0.5, 0.2, -0.2, 0.5][i], index: 1.4 }));
+    for (const n of S.pad[c]) B.pad("pad", at(b), BAR, hz(n), { parts: SAW, cents: 9, atk: 0.3, rel: 0.35, pulse: open });
+    if (lift) for (const n of S.air[c]) B.pad("pad", at(b), BAR, hz(n), { parts: AIR, cents: 7, atk: 0.4, gain: 0.35 });
+    if (lift) for (let s = 0; s < 16; s++)
+      B.tone("arp", at(b, s / 2), hz(S.arp[c][[0, 1, 2, 3, 2, 1][s % 6]]), { parts: SAWPLUCK, gate: 0.05, top: 3600, gain: s % 2 ? 0.7 : 1, pan: s % 2 ? 0.6 : -0.6 });
+  });
+  bass(S, (t, n, gap) => B.tone("bass", t, hz(n), { parts: ROUND, gate: gap * STEP * 0.95, rel: 0.08, atk: 0.012, drive: 1.3 }));
+  lead(B, S, (t, n, v, lift) => {
+    B.tone("lead", t, hz(n), { ...bar(hz(n)), gain: v });
+    for (const [d, gain, pan] of [[0.375, 1, -0.6], [0.75, 0.45, 0.6]]) if (t + d < LOOP) B.tone("echo", t + d, hz(n), { ...bar(hz(n)), gain: gain * v, pan });
+    if (lift) B.tone("harm", t, hz(midi(n) + 12), { ...bar(hz(n) * 2), gain: v * 0.6, pan: 0.4 });
+  });
+  B.line("counter", counter(S), { parts: [[1, 1], [2, 0.3], [3, 0.1]], glide: 0.07, atk: 0.12, vib: 0.005, vibHz: 5, pan: -0.2 });
+  ["e3", "b2", "g2", "e2"].forEach((n, i) => B.tom("fills", at(7, 6 + i / 2), hz(n), { gain: 0.6 + i * 0.13, tau: 0.2, pan: 0.4 - i * 0.25 }));
+  ["d3", "f#3", "a3", "d4", "f#4", "a4", "d5", "f#5"].forEach((n, i) => B.tone("fills", at(15, 4 + i / 2), hz(n), { ...bar(hz(n)), gain: 0.4 + i * 0.07, pan: -0.7 + i * 0.2 }));
+  for (const [t, dur] of [[at(8), 1.5], [LOOP, 2]]) B.swell("fx", t, dur, { from: 600, to: 5000, gain: 0.8 });
+  for (const t of [0, at(8)]) B.crash("fx", t, { f: 5200, tau: 0.8, gain: 0.7 });
+}
+
 // 🎚️ The mix, by numbers: `db` is the level a layer sits at while it sounds
 // (see `active`), `duck` how far the kick's hole pulls it down, `send` how
 // much of it goes to the room. Only the kick, drums and bass are driven.
@@ -302,6 +357,7 @@ const SETS = {
   sea: { play: sea, room: { rt: 1.8, damp: 0.45 }, wet: 12, mix: { bubbles: { db: -31, send: 0.5 }, pad: { db: -25, duck: 0.6, send: 0.25 }, counter: { db: -25, duck: 0.3, send: 0.4 }, harm: { db: -24.5, duck: 0.2, send: 0.3 } } },
   space: { play: space, room: { rt: 1.6, damp: 0.25 }, wet: 13, mix: { arp: { db: -28, duck: 0.45, send: 0.25 }, echo: { db: -29, duck: 0.2, send: 0.4 }, bells: { db: -31, send: 0.6 }, counter: { db: -25.5, duck: 0.3, send: 0.4 } } },
   spooky: { play: spooky, room: { rt: 1.4, damp: 0.4 }, wet: 13, mix: { ticks: { db: -31, send: 0.25 }, toll: { db: -29, send: 0.6 }, comp: { db: -26, duck: 0.45, send: 0.25 }, pad: { db: -28, duck: 0.6, send: 0.2 }, lead: { db: -18, duck: 0.2, send: 0.22 } } },
+  taprax: { play: taprax, room: { rt: 1.7, damp: 0.3 }, wet: 13, mix: { arp: { db: -29, duck: 0.45, send: 0.25 }, echo: { db: -29, duck: 0.2, send: 0.45 }, harm: { db: -27, duck: 0.2, send: 0.4 } } },
 };
 
 const rms = (e) => +(10 * Math.log10(e / (LOOP * SR) + 1e-12)).toFixed(1);

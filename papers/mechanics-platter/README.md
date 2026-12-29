@@ -19,7 +19,7 @@ no entry is a recipe for a specific commercial game.
 | File | What it holds |
 |---|---|
 | [`mechanics.md`](mechanics.md) | The catalogue: one-button mechanics by verb, each marked with the AC games that use it or **unused**; timing windows; fairness tests; then, more briefly, the mechanics AC's other games use. |
-| [`onebut-games.csv`](onebut-games.csv) | The 22 one-button games as coded on 2026-12-28: verb, what is read, win test, cluster. An observation, not a spec. It goes stale when a game changes. |
+| [`onebut-games.csv`](onebut-games.csv) | The 22 one-button games of `1buts` and the five of `taprax`, as coded on 2026-12-28: verb, what is read, win test, cluster. An observation, not a spec. It goes stale when a game changes. |
 | [`digest.md`](digest.md) | Readings of the sources, each ending in what to do. |
 | [`sources.json`](sources.json) | Bibliography with URLs and verification status. |
 

@@ -25,6 +25,9 @@ export const games = [
   { name: "spooky", at: "1buts spooky", in: "1buts", says: "Wisp the ghost, at home." },
   ...one("spooky", "creak knock potion web duck"),
 
+  { name: "taprax", says: "One-button games in depth: rax's renderer, a film camera and its lens." },
+  ...one("taprax", "focus stack tunnel aim align"),
+
   { name: "flower-eater", ends: "score", buttons: 1, says: "One button, one minute. Eat flowers and paint the sky." },
   { name: "purrfait", ends: "score", ladder: "nom-scores", buttons: 1, says: "Stack flying ice cream kittens on a sundae." },
   { name: "1but", ends: "score", buttons: 1, says: "Tap to jump. Dodge the walls." },

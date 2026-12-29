@@ -78,6 +78,22 @@ export const tunes = {
       ["a2", "a5", "g5", "e5", "c#5", "e5", "g5", "a5", "c#6"],
     ],
   },
+  // E minor, C, G, D: a glass bell that falls through each chord, over a deep sine.
+  taprax: {
+    lead: { type: "triangle", duration: 0.22, attack: 0.004, decay: 0.7, volume: 0.13 },
+    bass: { type: "sine", volume: 0.34 },
+    win: ["e5", "g5", "b5", "e6"], lose: [["b4", "g4"], ["g4", "e4"]],
+    bars: [
+      ["e2", "b5", 0, "g5", "e5", 0, "g5", "b5", 0],
+      ["c3", "c6", 0, "g5", "e5", 0, "g5", "c6", 0],
+      ["g2", "d6", 0, "b5", "g5", 0, "b5", "d6", 0],
+      ["d3", "d6", 0, "a5", "f#5", 0, "a5", "d6", "e6"],
+      ["e2", "e6", 0, "b5", "g5", "b5", 0, "e6", 0],
+      ["c3", "e6", 0, "c6", "g5", "c6", 0, "e6", 0],
+      ["g2", "d6", 0, "b5", "d6", "g6", 0, "d6", "b5"],
+      ["d3", "a5", "d6", "f#6", "d6", "a5", "f#5", "a5", "d6"],
+    ],
+  },
 };
 
 const named = (name) => tunes[name] || tunes.meadow;

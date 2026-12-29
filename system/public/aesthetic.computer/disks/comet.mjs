@@ -3,9 +3,9 @@
 // Bolt's hoop: press as its head goes in, and hold until the last of its
 // tail is through. A short one comes first, then a long one; one held whole wins.
 
-import { after, again, crossed, cue, end, leave as quiet, press, round, since, tick, up } from "../lib/onebut.mjs?v=952222028181";
+import { after, again, crossed, cue, end, leave as quiet, press, round, since, tick, up } from "../lib/onebut.mjs?v=2cdf1df45d96";
 import { frame, glint, gold, ice, oval, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
-import { backdrop, chip, glow, mascot, shell, steel } from "../lib/onebut-space.mjs?v=e1c3f3a5ed27";
+import { backdrop, chip, glow, mascot, shell, steel } from "../lib/onebut-space.mjs?v=e3b67a99e813";
 
 const { abs, floor, hypot, max, min, round: whole, sin, sqrt, PI } = Math;
 const ticks = ["g5", "a5"];

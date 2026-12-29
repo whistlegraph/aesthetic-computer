@@ -58,11 +58,11 @@ at its release, **M** memory. An id is stable; add rows, do not renumber.
 | P3 | **Lead tap.** Press ahead of an arrival: a jump has air time. | An obstacle sliding in | when, early | The window is the air time less the obstacle. Check that steady mashing does not clear it. | leap; 1but (endless) |
 | P4 | **Match and tap.** A sample is shown; press on the one that matches, let the others go. | A sample and a stream | which, then when | Vary where the right one comes, or it turns into P1. | potion |
 | P5 | **Cued go with a false-start trap.** Wait for it; an early press costs. | A tell, then the cue | when, not before | Forgive one early press. A press after the cue has gone should cost the same as an early one. | peek |
-| P6 | **Drop onto a stack.** Press to drop from a moving carrier; where it lands is where the next must land. | A carrier and the pile | when, with a memory of the last | A score mechanic: the pile is the record. | purrfait (by its header) |
+| P6 | **Drop onto a stack.** Press to drop from a moving carrier; where it lands is where the next must land. | A carrier and the pile | when, with a memory of the last | A score mechanic: the pile is the record. | purrfait (by its header); stack (taprax) |
 | P7 | **Release on the beat.** Begin held; the let-go is the timed act. | As P1 | when | Release is quicker than press; windows can be a little tighter. | unused |
-| P8 | **Occluded tap.** The mover goes behind something; press when it would arrive. | Speed before it hides | when, by guess | Two speeds at least, or it is P1. | unused |
-| P9 | **Sweeping aim.** A pointer swings by itself; press to fire where it points. | A swinging pointer and a target | when, as a direction | Kin of P2. Different only if the shot then flies and can be led. | unused |
-| P10 | **Cycling selector.** A highlight steps through choices; press to take one. | The choices and the highlight | which | The step rate is the difficulty. One beat a step is readable. | unused |
+| P8 | **Occluded tap.** The mover goes behind something; press when it would arrive. | Speed before it hides | when, by guess | Two speeds at least, or it is P1. | tunnel (taprax) |
+| P9 | **Sweeping aim.** A pointer swings by itself; press to fire where it points. | A swinging pointer and a target | when, as a direction | Kin of P2. Different only if the shot then flies and can be led. | aim (taprax) |
+| P10 | **Cycling selector.** A highlight steps through choices; press to take one. | The choices and the highlight | which | The step rate is the difficulty. One beat a step is readable. | align (taprax) |
 
 ### C: presses counted or paced
 
@@ -101,7 +101,7 @@ at its release, **M** memory. An id is stable; add rows, do not renumber.
 | H4 | **Hold to rise.** Up while held, down while not; pass gates. | Gates at heights | when to hold, when to let go | Smooth the speed. Gates far enough apart to change over. | float |
 | H5 | **Balance.** Held leans one way, released the other; it will not stay still. | A lean and how fast it grows | how often | Slow at first. Kin of C3. | unused |
 | H6 | **Soft landing.** It falls by itself; hold to brake. Judged on speed at the ground. | Speed and distance left | when to brake | Braking all the way must run out of time; half braking must still be too fast. | web |
-| H7 | **Follow.** Hold to rise and release to sink, to stay on a wandering target. | The target | all the time | Judged on time on target, so it forgives. Kin of H4. | unused |
+| H7 | **Follow.** Hold to rise and release to sink, to stay on a wandering target. | The target | all the time | Judged on time on target, so it forgives. Kin of H4. | focus (taprax) |
 
 ### R: a hold measured at its release
 

@@ -2,9 +2,9 @@
 // One button. The moon base charger holds a few empty batteries: press once
 // for each of them and then stop. One press too many blows the fuse.
 
-import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=952222028181";
+import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=2cdf1df45d96";
 import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
-import { backdrop, base, battery, mascot, steel, visor } from "../lib/onebut-space.mjs?v=e1c3f3a5ed27";
+import { backdrop, base, battery, mascot, steel, visor } from "../lib/onebut-space.mjs?v=e3b67a99e813";
 
 const { abs, floor, random, round: whole, sin, PI } = Math;
 const notes = ["a4", "c5", "d5", "e5", "g5"];
