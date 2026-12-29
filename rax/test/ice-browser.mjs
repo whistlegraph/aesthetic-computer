@@ -1,5 +1,5 @@
-// 🧊 The empty ice in a real page: the maypole and Raxcat on it and nothing
-// else, a walk past where the bowl's lip was, a ribbon, and the bowl back again.
+// 🧊 The empty ice in a real page: Raxbear on it and nothing else (no mast,
+// no ribbons), a walk past where the bowl's lip was, and the bowl back again.
 // RAX_CAPTURE=dir keeps the pictures. Runs in puppeteer (Chrome on the card).
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -48,7 +48,7 @@ try {
   assert.equal(m.focusedBowl, 'ice');
   assert.equal(m.walls.filter(w => !w.ball).length, 1, 'the ice is the one solid');
   await a.bringToFront(); await wait(2500);
-  put(sa, 0, -11); put(sb, 3, -4); await look(a, 0, 8); await wait(1200); await snap('maypole');
+  put(sa, 0, -11); put(sb, 3, -4); await look(a, 0, 8); await wait(1200); await snap('middle');
   await look(a, 180, 0); await wait(600); await snap('out');
   assert.ok(!/window/.test(await a.evaluate(() => rax.describe())), 'no doorways are told of');
   // Straight over where the bank, the walkway and the rail were.
@@ -61,14 +61,15 @@ try {
   console.log('past the block', body(sa).y.toFixed(2), body(sa).z.toFixed(2)); await snap('edge');
   assert.ok(body(sa).z < -91 && Math.abs(body(sa).y - 1.7) < .3, 'and on past the block');
   const cat = m.cat; put(sa, Math.sin(cat.a) * cat.r, Math.cos(cat.a) * cat.r - 2.2); await look(a, 0, -28); await wait(700); await snap('cat');
+  // No mast and no ribbons: a jump in the middle is only a jump.
   put(sa, 0, -2.6); await look(a, 90, 0); await wait(300);
   await a.keyboard.press('Space', { delay: 60 }); await a.keyboard.down('KeyW'); await wait(2200);
-  assert.ok(body(sa).ribbon, 'on a ribbon'); await snap('swing');
+  assert.ok(!m.ribbons && !body(sa).ribbon && !body(sa).pole, 'nothing to catch'); await snap('run');
   await b.bringToFront(); put(sb, 0, -12); await look(b, 0, 10); await wait(900); await snap('night', b); await a.bringToFront();
   await a.keyboard.up('KeyW');
   console.log('frame', JSON.stringify(await a.evaluate(async () => { let n = 0, t0 = performance.now(); while (performance.now() - t0 < 3000) { await new Promise(requestAnimationFrame); n++; }
     return { fps: Math.round(n / 3), tris: document.querySelector('#game').raxStats?.triangles }; })));
-  // Out of Foundry by its window: there is no stone here, so it is to the maypole.
+  // Out of Foundry by its window: there is no stone here, so it is to the middle of the ice.
   await b.bringToFront(); await b.goto(base + '/~foundry?debug&sun=.42');
   await b.waitForFunction(() => window.rax?.state()?.you?.seated && !raxDebug().bowlMode, { timeout: 40000 });
   const [key, field] = [...app.rooms].find(([k, r]) => k !== STAGE && r.match.survival && r.clients.size);

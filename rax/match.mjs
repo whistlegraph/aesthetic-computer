@@ -87,7 +87,7 @@ import {
  HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, clearHand, actionRay, actionOrigin, eyeTurn, onSlab, overLedge, BARE_STAGE, EVENT_TICKS } from './world.mjs';
 import { airAt } from './air.mjs';
 import { RemoteRace } from './rc-cars.mjs';
-import { Raxcat, catAt, FRIGHT } from './raxcat.mjs';
+import { Raxbear, catAt, FRIGHT } from './raxbear.mjs';
 import { highBarWalls } from './high-bar.mjs';
 import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
 import { command, commandActive, deviceBox, waveArt, bowlMovement } from './net.mjs';
@@ -1240,7 +1240,7 @@ export class Match {
   }
   setFocusedBowl(on) {
     if (this.focusedBowl === on) return;
-    // 🧊 The ground itself changes with the ice: whoever is far out is put back by the maypole.
+    // 🧊 The ground itself changes with the ice: whoever is far out is put back in the middle.
     if (on === ICE_BOWL || this.focusedBowl === ICE_BOWL) for (const s of this.seats) if (s?.player?.alive) {
       const p = s.player;
       if (Math.hypot(p.x, p.z) > 9) Object.assign(p, spawnPoint(p.seat, this.half));
@@ -1248,7 +1248,7 @@ export class Match {
     }
     this.focusedBowl = on;
     this.snowFight = on === HOLIDAY_BOWL ? new SnowFight() : null;
-    this.ribbons = on === HOLIDAY_BOWL || on === ICE_BOWL ? new Ribbons() : null;
+    this.ribbons = on === HOLIDAY_BOWL ? new Ribbons() : null;
     for (const s of this.seats) if (s) {
       delete s.snow;
       delete s.snowball;
@@ -1702,7 +1702,7 @@ export class Match {
         return;
       }
     }
-    // 🐈 An empty hand near Raxcat strokes her. Whether she lets it is up to her (raxcat.mjs pet).
+    // 🐻 An empty hand near Raxbear strokes her. Whether she lets it is up to her (raxbear.mjs pet).
     if (c.use && !c.repeatUse && !c.drop && !it && !p.bell && !s.grab && this.cat && this.catHere) {
       if (this.strokeCat(p)) return;
     }
@@ -2899,7 +2899,7 @@ export class Match {
           travel = (speed * DT) / steps;
         const contact = this.projectileContact(b, dir, travel, time, this.tick < b.safeUntil ? b.owner : null, b.owner, true);
         const { target, watcher, surface, at, zombie, wing } = contact;
-        // 🐈 Until 2026-12-27 a round went through Raxcat as if she were not there.
+        // 🐻 Until 2026-12-27 a round went through Raxbear as if she were not there.
         const cat = this.catHere && this.cat ? this.cat.ray(b, dir, travel) : Infinity;
         if (cat < at && cat < (surface?.t ?? Infinity)) {
           Object.assign(b, along(b, dir, cat));
@@ -3266,8 +3266,8 @@ export class Match {
     s.budget = Math.max(s.budget || 0, Math.min(INPUT_GRACE + 1, Math.max(0, ticks)));
   }
 
-  // 🙀 Something at `at` that could frighten the cat: she decides (raxcat.mjs scare), and if she bolts everyone hears her.
-  // 🐈 A hand on her, if one can reach: what she made of it, or nothing.
+  // 🙀 Something at `at` that could frighten the cat: she decides (raxbear.mjs scare), and if she bolts everyone hears her.
+  // 🐻 A hand on her, if one can reach: what she made of it, or nothing.
   strokeCat(p) {
     const took = this.cat && this.catHere && this.cat.pet(p);
     if (took) this.emit('pet', { seat: p.seat, took, at: catAt(this.cat) });
@@ -3688,10 +3688,10 @@ export class Match {
       if (this.bowlScheme || this.competitive) this.#clearRace();
       else this.rc.step(this.seats,this.tick,course,this.onLap);
     }
-    // 🐈 Raxcat is on the walkway for as long as the walkway is there (raxcat.mjs). She is kept while it is away, and is found where she was.
+    // 🐻 Raxbear is on the walkway for as long as the walkway is there (raxbear.mjs). She is kept while it is away, and is found where she was.
     if (this.catHere && !(this.tick < this.catBack)) {
       const back = !this.cat && this.catBack;
-      (this.cat ??= new Raxcat(this.random)).step(this.seats,course,!!this.snowFight,this.focusedBowl === ICE_BOWL);
+      (this.cat ??= new Raxbear(this.random)).step(this.seats,course,!!this.snowFight,this.focusedBowl === ICE_BOWL);
       if (back) { this.catBack = 0; this.cat.landed(this.random); this.emit('catback', { at: catAt(this.cat) }); }
       const said = this.cat.voice();
       if (said) this.emit('cat', { say: said, at: catAt(this.cat) });

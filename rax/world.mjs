@@ -91,7 +91,7 @@ export const HOLIDAY_BOWL = 'holiday';
 // the bowl is put away, and the origin is flat ice to the horizon.
 export const ICE_BOWL = 'ice';
 // ✖️ Times Tower (times.mjs; 2026-12-28, @jeffrey: "modify rax origin to just be a single scheme which will be a version of our tramp multiplication roblox game"):
-// the ice with one scheme on it, a tower of trampolines round the maypole that asks the times tables. Whoever joins is in it.
+// the ice with one scheme on it, a tower of trampolines that asks the times tables. Whoever joins is in it. (It wound up round the maypole, which the ice had until 2026-12-29.)
 export const TIMES_BOWL = 'times';
 // A bowl mode as the match, the voyage and the view take it: false, true for focus, 'holiday' or 'ice' (the tower stands on the ice).
 export const bowlFocused = mode => mode === TIMES_BOWL ? ICE_BOWL : mode === HOLIDAY_BOWL || mode === ICE_BOWL ? mode : mode === FOCUSED_BOWL;

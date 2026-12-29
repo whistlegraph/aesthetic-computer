@@ -452,7 +452,8 @@ function adrift(clock,focused) {
   const flat=focused==='ice', holiday=flat || focused==='holiday', held=flat ? LEVEL : HELD, t=holiday ? FROZEN : clock;
   const drift=passage(t), wash=tide(clock+epoch), bearing=incoming(wash.cycle);
   // 🎄 No wave comes over a bowl with snow lying in it: its clock stands at the first dry second.
-  if (holiday) { wash.age=WASH_END+1; wash.maypole=true; } // (and its mast has ribbons: maypole.mjs)
+  // (And the holiday's mast has ribbons: maypole.mjs. The empty ice has no mast: 2026-12-29, @jeffrey: "remove times tower and the maypole from rax origin".)
+  if (holiday) { wash.age=WASH_END+1; if (!flat) wash.maypole=true; }
   const tick=Math.floor(t*rate), f=t*rate-tick;
   const turned=turnAt(tick), spin=(((t*YAW.steady+turned+f*(turnAt(tick+1)-turned))%360)+360)%360;
   wash.angle=bearing-spin*RAD;

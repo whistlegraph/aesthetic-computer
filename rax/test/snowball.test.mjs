@@ -269,7 +269,7 @@ test('a throw leaves from over the shoulder when the arm gets there, and goes th
   }
 });
 
-test('beside Raxcat a press strokes her and makes no ball, and a ball that meets her is a hit on her', () => {
+test('beside Raxbear a press strokes her and makes no ball, and a ball that meets her is a hit on her', () => {
   const m = bowl(), a = seated(m, 0, 5, 0);
   run(m, a, 2, {});
   assert.ok(m.cat);

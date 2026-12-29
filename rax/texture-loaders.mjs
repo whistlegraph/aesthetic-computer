@@ -4,9 +4,9 @@
 // size asked for, keeping their shape; KidLisp runs in kidlisp-wall.mjs, as
 // the world's screens do.
 import { TIDEPOOL, TRAMP_SOURCES } from './videotramp.mjs';
-import { RAXCAT_COAT } from './raxcat-body.mjs';
+import { RAXBEAR_COAT } from './raxbear-body.mjs';
 // Pieces whose source is kept here, so they run with no network.
-const PINNED = { ...TRAMP_SOURCES, [TIDEPOOL.code]: TIDEPOOL.source, [RAXCAT_COAT.code]: RAXCAT_COAT.source };
+const PINNED = { ...TRAMP_SOURCES, [TIDEPOOL.code]: TIDEPOOL.source, [RAXBEAR_COAT.code]: RAXBEAR_COAT.source };
 
 const AC = 'https://aesthetic.computer';
 

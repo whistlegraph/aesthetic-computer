@@ -132,7 +132,7 @@ export function createBeretta(model, smokeModel) {
       for (let k = 0; k < 16 && sparkles.length < 400; k++) sparkles.push({ x, y, z, vx: n.x * 3 + any(2), vy: n.y * (2 + Math.random() * 3.4) + any(.8), vz: n.z * 3 + any(2), spin: any(3), born, life: 380 + Math.random() * 420, model: chips[k % 3], fall: 9.8, flat: true });
       for (let k = 0; k < 5 && smokes.length < 220; k++) smokes.push(puff({ x, y: y + .05, z, vx: n.x * 1.4 + any(.6), vy: n.y * (1 + Math.random() * 1.6), vz: n.z * 1.4 + any(.6), floor: y - .05, spin: any(.8), size: .12 + Math.random() * .12, heat: .02, life: 1 + Math.random(), rate: 1.3, born, model: snow, mist: 1 + k, light: 1, thick: 3.4, opacity: .8 }));
     },
-    // Raxcat's fur, after the rest of her has landed.
+    // Raxbear's fur, after the rest of her has landed.
     fluff(at, dir, sparkles) {
       const born = performance.now();
       for (let k = 0; k < 70 && sparkles.length < 400; k++) sparkles.push({ x: at.x + any(.2), y: at.y + .25 + any(.15), z: at.z + any(.2), vx: dir.x * 1.3 * Math.random() + any(1.3), vy: .7 + Math.random() * 1.5, vz: dir.z * 1.3 * Math.random() + any(1.3), spin: any(2.4), born, life: 1500 + Math.random() * 1900, model: fluff[k % 4], fall: 1.15 });

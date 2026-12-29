@@ -158,8 +158,8 @@ try {
 import { poseObject, objectBoxes, distantBoxes } from './objects.mjs';
 import { OBJECT_FORMAT, sourceFrame, sourceTree, sourceHair, sourceGeometry, sourceStates, sourceFurs } from './object-language.mjs';
 import { groundContacts, ENEMIES, jawPhase } from './enemies.mjs';
-import { MOOD, POSE } from './raxcat.mjs';
-import { RAXCAT_BODIES, RAXCAT_COAT, RAXCAT_LIFT, RAXCAT_MIDDLE } from './raxcat-body.mjs';
+import { MOOD, POSE } from './raxbear.mjs';
+import { RAXBEAR_BODIES, RAXBEAR_COAT, RAXBEAR_LIFT, RAXBEAR_MIDDLE, RAXBEAR_FLAT } from './raxbear-body.mjs';
 import { createFurCoat, furShells } from './fur.mjs';
 import { packReticle, reticleRuns } from './reticle.mjs';
 import { AXIS, mapIconSquares, symbolSquares } from './symbols.mjs';
@@ -2438,13 +2438,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }),
     // 🚁 A drone's pieces, when it goes up (2026-11-30): an arm with its rotor, a plate of its shell, its eye.
     'gib-barrel': model(({ box }) => box(0, 0, 0, .07, .07, .32, 0x777783, 0x40404c, 0x555561)),
-    // 🐈 What is left of Raxcat (match.mjs shootCat): her head, her paws, her tail, and coat with the red under it.
-    'gib-cat-head': model(({ box, tri }) => { box(0, 0, 0, .2, .17, .17, 0xffb45a, 0xe88f36, 0xffac4e); box(0, -.03, .1, .1, .07, .05, 0xffecd6, 0xe8ccb0, 0xffecd6); box(0, -.005, .13, .025, .018, .012, 0xff8fa0, 0xff8fa0, 0xff8fa0);
-      for (const s of [-1, 1]) { box(s * .05, .03, .088, .034, .034, .01, 0x22161a, 0x22161a, 0x9be24a); tri([s * .09, .08, .02], [s * .03, .08, .02], [s * .07, .17, 0], 0xff9d40); tri([s * .03, .08, .02], [s * .09, .08, .02], [s * .07, .17, 0], 0xffc0b0); }
-      box(0, -.04, -.088, .13, .1, .02, RED, DARK, RED); }),
-    'gib-cat-paw': model(({ box }) => { box(0, 0, 0, .06, .2, .06, 0xffac4e, 0xe88f36, 0xffb45a); box(0, -.11, .015, .075, .05, .09, 0xffecd6, 0xe8ccb0, 0xffecd6); box(0, .105, 0, .05, .02, .05, RED, DARK, RED); }),
-    'gib-cat-tail': model(({ box }) => { for (let k = 0; k < 6; k++) box(0, (k - 2.5) * .075, .03 * Math.sin(k), .058 - .004 * k, .08, .058 - .004 * k, ...(k % 2 ? [0x3a2620, 0x2a1a16, 0x33211c] : [0xffb45a, 0xe88f36, 0xffac4e])); box(0, -.235, 0, .045, .02, .045, RED, DARK, RED); }),
-    'gib-cat-coat': model(({ box }) => { box(0, .02, 0, .15, .03, .12, 0xffb45a, 0xe88f36, 0xffac4e); box(.02, .037, 0, .03, .008, .12, 0x33211c, 0x33211c, 0x33211c); box(0, -.008, 0, .135, .03, .105, RED, DARK, 0xd4303c); }),
+    // 🐻 What is left of Raxbear (match.mjs shootCat): her head, her paws with their claws, a haunch, and hide with the red under it.
+    // (They keep the names a cat's pieces had.)
+    'gib-cat-head': model(({ box }) => { box(0, 0, 0, .36, .3, .32, 0x805c3a, 0x5c4028, 0x74522f); box(0, -.05, .21, .17, .13, .16, 0xbe986c, 0x9a7850, 0xb48e62); box(0, -.02, .3, .08, .055, .03, 0x161110, 0x161110, 0x161110);
+      for (const s of [-1, 1]) { box(s * .08, .05, .165, .03, .03, .01, 0x161110, 0x161110, 0x3a2412); box(s * .15, .17, -.05, .09, .09, .05, 0x5c3e28, 0x402a1a, 0x543822); }
+      box(0, -.04, -.165, .26, .2, .02, RED, DARK, RED); }),
+    'gib-cat-paw': model(({ box }) => { box(0, 0, 0, .16, .34, .16, 0x50361f, 0x38261a, 0x4a321e); box(0, -.19, .03, .19, .07, .24, 0x46301c, 0x30201a, 0x402c1a);
+      for (const x of [-.066, -.022, .022, .066]) box(x, -.2, .185, .02, .02, .08, 0xe2d6bc, 0xbfb49c, 0xe2d6bc);
+      box(0, .175, 0, .13, .02, .13, RED, DARK, RED); }),
+    'gib-cat-tail': model(({ box }) => { box(0, 0, 0, .26, .36, .24, 0x704e30, 0x503822, 0x664628); box(0, .19, 0, .2, .02, .18, RED, DARK, RED); box(0, .24, 0, .05, .09, .05, 0xe8e0d0, 0xc4bcac, 0xe8e0d0); }),
+    'gib-cat-coat': model(({ box }) => { box(0, .03, 0, .34, .05, .28, 0x805c3a, 0x5c4028, 0xa4805a); box(0, -.01, 0, .31, .04, .25, RED, DARK, 0xd4303c); }),
     'gib-grip': model(({ box }) => box(0, 0, 0, .08, .18, .1, 0x5c443d, 0x302824, 0x413632)),
     'gib-rotor': model(({ box }) => { box(0, 0, 0, 0.42, 0.04, 0.05, 0x8b90a0, 0x5a5f70, 0x8b90a0); box(0.19, 0.04, 0, 0.18, 0.012, 0.04, 0x7fd4ff, 0x4fa8d8, 0x7fd4ff); }),
     'gib-plate': model(({ box }) => box(0, 0, 0, 0.2, 0.03, 0.16, 0xd0d4e0, 0x8b90a0, 0xb8bccb)),
@@ -2670,17 +2673,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (creatures.size > 256) for (const [key, old] of creatures) if (time - old.time > 5) creatures.delete(key);
     return state;
   }
-  // 🐈 Raxcat (raxcat.mjs). The room sends where she is, which way she faces and what she is doing, some times a second.
-  // The page eases her between those and keeps what her bodies read (raxcat-body.mjs): the step she is on, and how long since a hand left her.
-  const catCoatKey = keyOf('$' + RAXCAT_COAT.code + ':skin');
-  const CAT_SIZE = 1.3;
+  // 🐻 Raxbear (raxbear.mjs). The room sends where she is, which way she faces and what she is doing, some times a second.
+  // The page eases her between those and keeps what her bodies read (raxbear-body.mjs): the step she is on, and how long since a hand left her.
+  const catCoatKey = keyOf('$' + RAXBEAR_COAT.code + ':skin');
+  const CAT_SIZE = 1; // (she is written at her own size: raxbear-body.mjs)
   let catShapes = null;
   const catRest = { hit: 9, hurt: 0, speed: 0, distance: 0, look: 0, temper: 0, voice: 0 };
   const catSeen = { state: { ...catRest }, rag: { ...catRest, on: false, flop: 0, vy: 0 } };
-  // Her body in a pose: its parts (a trunk, a head, a tail: raxcat-body.mjs), each with its fur.
+  // Her body in a pose: its parts (a trunk, a head, her forequarters: raxbear-body.mjs), each with its fur.
   function catBody(pose) {
-    catShapes ||= RAXCAT_BODIES.map((parts) => parts.map((source) => {
-      const shape = sourceGeometry({ name: 'Raxcat', source });
+    catShapes ||= RAXBEAR_BODIES.map((parts) => parts.map((source) => {
+      const shape = sourceGeometry({ name: 'Raxbear', source });
       // 🧶 (Her fur grows from the parts her source says are furred: fur.mjs, from her body at rest.)
       return { shape, fur: createFurCoat(sourceFrame(shape, 0, true, undefined, catRest), sourceFurs(shape)) };
     }));
@@ -2706,7 +2709,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     state.hurt = cat.mood === MOOD.swat ? 1 : 0;
     state.voice = Math.max(0, Math.min(1, cat.voice || 0));
-    // 🤸 Thrown (raxcat-body.mjs LIMP): turning end over end while she moves, faster the faster she goes; her limbs trail on a spring that each launch
+    // 🤸 Thrown (raxbear-body.mjs LIMP): turning end over end while she moves, faster the faster she goes; her limbs trail on a spring that each launch
     // and each bounce kicks; and when she stops she rolls out flat on her side.
     const rag = c.rag;
     if (cat.pose !== POSE.limp) rag.on = false;
@@ -3582,7 +3585,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   function emitEffect(e) {
     if (e.type === 'throw' && e.seat >= 0) throwsAt.set(e.seat, performance.now());
-    // 🐈 (Raxcat's purr is grinned at, and her swat is winced at.)
+    // 🐻 (Raxbear's purr is grinned at, and her swat is winced at.)
     if (e.type === 'pet' && e.seat >= 0) reactions.set(e.seat, e.took === 'swat' ? { hurtAt: performance.now() } : { grinAt: performance.now() });
     if (e.type === 'pickup' || e.type === 'hit' || e.type === 'soldierStrike' || e.type === 'bop' || e.type === 'frag') {
       const at = performance.now();
@@ -3622,8 +3625,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (e.type === 'slughit') beretta.struck(e, sparkles, smokes);
     if (e.type === 'catback') burst(e.at.x, e.at.y + .3, e.at.z, 12, .6);
     if (e.type === 'catgib') {
-      const at = { x: e.at.x, y: e.at.y + .3, z: e.at.z };
-      gore.firework(at, { dir: e.dir, count: 13, blood: 60, speed: 4.6, seat: -1, sound: .9,
+      const at = { x: e.at.x, y: e.at.y + .75, z: e.at.z };
+      gore.firework(at, { dir: e.dir, count: 13, blood: 90, speed: 5.4, seat: -1, sound: .9,
         parts: ['cat-head', 'meat', 'cat-paw', 'cat-coat', 'cat-paw', 'cat-tail', 'meat', 'cat-paw', 'cat-coat', 'cat-paw', 'meat', 'cat-coat', 'cat-coat'] });
       for (let k = 0; k < 9; k++) { const a = k * 2.4; gore.sticky?.bubble(at, { vel: { x: Math.cos(a) * 1.4 + e.dir.x, y: 1.2 + Math.random(), z: Math.sin(a) * 1.4 + e.dir.z }, size: .14 + Math.random() * .16, seconds: .9 + Math.random() }); }
       beretta.fluff(e.at, e.dir, sparkles);
@@ -4782,7 +4785,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     focusedBowl = false, snowFight = null, snowSplats = null, ribbons = null, // 🎄 ('holiday' is focus with snow and lights on it: holiday.mjs)
     sunglasses,
     rc = null,
-    cat = null, // 🐈 Raxcat as the room last sent her (raxcat.mjs unpackCat)
+    cat = null, // 🐻 Raxbear as the room last sent her (raxbear.mjs unpackCat)
     readyStone = null,
     rockets = [], balloons = null, flower = null, flowerPaint, flowerParts = [], flowerBeat, duel = null, officePatrol = null, survival = null, matPhase = null, trampoline = null, trampBowl = null, nadeEffects = [], stageScheme = 'practice', jungleRun = null, obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '', fieldResult = null,
@@ -5694,7 +5697,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         aim={x:me.x+.16*nx,y:me.y-.61,z:me.z+.16*nz};
         shotTarget=null;
       }
-      if (poleShot) { ({eye,aim}=poleCamera(me,ice || focusedBowl === 'holiday')); shotTarget=null; }
+      if (poleShot) { ({eye,aim}=poleCamera(me,focusedBowl === 'holiday')); shotTarget=null; }
       if (barShot) { ({eye,aim}=barShot); shotTarget=null; }
       if (third && !xr && me.landingDeath && !me.alive) {
         const torso = gore.cameraTargets().find(t => t.seat === seat && t.tick === me.landingDeath.tick);
@@ -6874,7 +6877,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           if (back && focus === 'ice') {
             terrain(icePlain ||= model(({box}) => box(0,-.2,0,180,.4,180,0xa9c4d6)));
-            drawPole(part,cam.eye,sea,windSeconds,still,weather,live.players,null,-1);
           } else if (back) {
             const key = `${STAGE_HALF}:${focus ? 'focused-bowl' : 'bowl'}:tower${cam.card ? '' : ':glass'}`;
             if (!arenas.has(key)) arenas.set(key,buildArena(PALETTES[paletteName],STAGE_HALF,false,true,true,null,false,{bevel:cam.card,focusedBowl:focus}));
@@ -6993,10 +6995,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (race && !docked) rcView.drawFleet(draw,race,course,players,now,seat,third,!!reducedMotion?.matches);
         if (floor) draw(floor);
         rimCasts = casting && bowl && half === STAGE_HALF;
-        if ((bowl || ice) && ship && focusedBowl) drawPole(draw,eye,course,windSeconds,!!reducedMotion?.matches,weather,players,me,seat);
+        if (bowl && ship && focusedBowl) drawPole(draw,eye,course,windSeconds,!!reducedMotion?.matches,weather,players,me,seat);
         if (focusedBowl === 'holiday') holiday.frame(ff1Player ? null : projector.scene?.snow,now,glowLight);
         if (bowl && focusedBowl === 'holiday' && !blueprint) holiday.scenery(draw,{eye,now,utc:windSeconds,still:!!reducedMotion?.matches,night:glowLight,volumes});
-        if ((ice || bowl && focusedBowl === 'holiday') && !blueprint) drawMaypole(draw,{now:performance.now(),weather,players,me,seat,still:!!reducedMotion?.matches,shape:ribbons,due:brisk.due(1)});
+        if (bowl && focusedBowl === 'holiday' && !blueprint) drawMaypole(draw,{now:performance.now(),weather,players,me,seat,still:!!reducedMotion?.matches,shape:ribbons,due:brisk.due(1)});
         if (times && !blueprint) {
           if (!replaying) towerFog(players.map((p,i) => [i,i === seat && me ? me : p]));
           timesView.world(draw,{me:me?.times ? me : null,players:players.filter((p,i) => p && i !== seat),to:times.to});
@@ -8311,7 +8313,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (cat) {
       const at = catShown(cat, worldTime, eye), far = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
-      let low = at.y - RAXCAT_LIFT * CAT_SIZE;
+      let low = at.y - RAXBEAR_LIFT * CAT_SIZE;
       const limp = cat.pose === POSE.limp, felt = limp ? at.rag : at.state;
       const deep = focusedBowl === 'holiday' ? holiday.paws(at, at.state.speed, now, !!reducedMotion?.matches, limp) : 0;
       low += deep;
@@ -8319,8 +8321,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       let px = at.x, pz = at.z, spin = 0, side = 0;
       if (limp) {
         spin = at.rag.distance; side = 1.45 * at.rag.temper;
-        const [ox, oy, oz] = turnedPoint([0, RAXCAT_MIDDLE * CAT_SIZE, 0], at.yaw, spin, side);
-        px -= ox; pz -= oz; low = at.y + deep + (.32 - .19 * at.rag.temper) * CAT_SIZE - oy;
+        const [ox, oy, oz] = turnedPoint([0, RAXBEAR_MIDDLE * CAT_SIZE, 0], at.yaw, spin, side);
+        px -= ox; pz -= oz; low = at.y + deep + (RAXBEAR_FLAT.air + (RAXBEAR_FLAT.down - RAXBEAR_FLAT.air) * at.rag.temper) * CAT_SIZE - oy;
       }
       const how = backend === 'canvas2d' ? null : { time: worldTime, flow: [0, 0, limp ? 0 : -Math.min(.7, .11 * at.state.speed)], shiver: cat.mood === MOOD.purr ? 1 : 0, coat: textures.picture(catCoatKey) };
       // 🏃 (On a fast screen she is posed and her fur blown every second picture; where she is, is new in every one.)
@@ -10212,7 +10214,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (held.context?.saber || held.context?.rocketFight)
           duelOffer = saberHint(device,held.context.saber || held.context.rocketFight,!!held.context.rocketFight);
         if (held.context?.soccer) serveOffer = serveHint(device);
-        // 🐈❄️ Raxcat and a snowball are asked for as any other object is.
+        // 🐻❄️ Raxbear and a snowball are asked for as any other object is.
         if (held.context?.cat) snowOffer = catHint(device);
         else if (held.context?.snow && !maypoleHint(me,device)) snowOffer = snowHint(device,held.context.snow);
         if (held.context?.obby) obbyOffer = obbyHint(device,held.context.obby,held.context.obby);

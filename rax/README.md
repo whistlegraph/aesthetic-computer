@@ -87,9 +87,9 @@ without reloading pages, replacing players or resetting the server.
 Visiting the link leaves the shared mode unchanged.
 
 **Empty ice.** `ice` puts the bowl away. The origin is flat ice to the
-horizon under the real sun, with the maypole in the middle and Raxcat round
-it. There are no stones, so the games are reached by their commands
-(`/foundry`, `/silt`). People who leave a game land by the maypole. It stays
+horizon under the real sun, with Raxbear, a grizzly, on it and a Beretta lying
+in the middle. There is no mast. There are no stones, so the games are reached by their commands
+(`/foundry`, `/silt`). People who leave a game land in the middle. It stays
 until another mode is chosen, and any other mode brings the bowl back.
 A long fall on to the ice hurts, on the feet too: from about 22 metres, and
 from about 30 the body bursts (`rax/landing.mjs` `ICE_FALL`).
@@ -115,7 +115,7 @@ backward with back held.
 On the ice a pistol, the Beretta, lies on that plate. The handstand takes it
 and X drops it. It holds six rounds and loads itself when it is empty. Its
 rounds chip the ice. Three to the body end somebody, or one to the head, and
-each shoves. Raxcat comes apart when
+each shoves. Raxbear comes apart when
 she is shot and is found again whole after six seconds.
 
 A holiday lasts 48 hours unless you give the hours. It then returns the bowl
@@ -142,7 +142,7 @@ Check it with `node --test rax/test/snowball.test.mjs` and
 
 `times` is Times Tower: the ice, with one scheme on it. It is
 `roblox/titles/times-tower` brought home at 0.3 m to a stud. A tower of 72
-trampolines winds up round the maypole, six to a turn. Each turn is one times
+trampolines winds up from the ice, six to a turn. Each turn is one times
 table. A body walks the ice as it does anywhere. From the start tramp, which
 says rax.ac, it is in the tower: the picture is carried up out of its eye to a
 camera overhead that never turns, and keeps back while you choose and closes in
@@ -1862,15 +1862,15 @@ after it. `(chain 4 k (rotate y (* .3 (sin (- time k))) (capsule 0 0 0 0 0
 -.1 .05) (move 0 0 -.1 next)))` is a tail of four bones with a wave in it. An
 object holds at most 32 shapes and sixteen levels of joints.
 
-Raxcat is the first wanderer of the bowl (`raxcat.mjs`). The room runs her and
+Raxbear is the first wanderer of the bowl (`raxbear.mjs`). The room runs her and
 no player steers her. She sleeps on the rail, walks the walkway, sits by a
 player who stands still, and runs round the walkway when she is rested. Water
 on the deck sends her up to the rail. Press Use with an empty hand beside her
 to stroke her. She purrs until her patience ends. Then she swats and runs. A
 rested cat can refuse the first hand. Her three bodies are KidLisp
-(`raxcat-body.mjs`) and read the same states: `speed` and `distance` move
+(`raxbear-body.mjs`) and read the same states: `speed` and `distance` move
 her legs, `hit` is 0 while she purrs and `hurt` is 1 while she swats. Her coat
-is the piece `$raxcat`, kept in that file and worn as a living skin. Her feet
+is the piece `$raxbear`, kept in that file and worn as a living skin. Her feet
 play the floor piano. She is not in a competitive room.
 
 Each of her bodies is three objects drawn at one place: a trunk with its
@@ -1888,7 +1888,7 @@ She has a voice (`sfx.mjs` `cat`). She meows when she comes to sit by a
 player, calls to a player who stays near her, and trills when she jumps to a
 perch. Her mouth opens with each call (`voice`). She runs from danger. Paint
 or the hose near her, a shot, a blast, a grenade, a bouncing ball and a kick
-or a punch beside her all frighten her (`FRIGHT` in `raxcat.mjs`, in metres).
+or a punch beside her all frighten her (`FRIGHT` in `raxbear.mjs`, in metres).
 Then she yowls, jumps down if she was on the rail, and runs round the walkway
 away from it.
 
@@ -1900,7 +1900,7 @@ snowball control strokes her and makes no ball. The prompts for her and for
 the snowball stand under the crosshair, as for any other object (`hud.mjs`
 `catHint`, `snowHint`).
 
-Raxcat is made of balls and rods, and she is furred. `(fur length ...)` round
+Raxbear is made of balls and rods, and she is furred. `(fur length ...)` round
 a part of her gives the length of the fur there. The page draws that part
 again in up to eight shells out to that length (`fur.mjs`). A shell is a
 pigment of its own (`fur-shader.mjs`, `FUR_SURFACE` in `skin.mjs`): soft and

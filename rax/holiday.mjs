@@ -418,7 +418,7 @@ export class Holiday {
     was.x = p.x; was.z = p.z;
     return on;
   }
-  // 🐈 Raxcat in the snow: the track she leaves, the powder she throws, and how high on it she stands.
+  // 🐻 Raxbear in the snow: the track she leaves, the powder she throws, and how high on it she stands.
   // (`flung`: thrown, she comes down whole, lies on top of it and leaves a crater at every bounce.)
   paws(at, speed, now, still, flung = false) {
     const ground = snowGround(at.x, at.z, true), up = ground === null ? 9 : at.y - ground, deep = this.depthAt(at.x, at.z), was = this.trail ??= { x: at.x, z: at.z, up: 0 };

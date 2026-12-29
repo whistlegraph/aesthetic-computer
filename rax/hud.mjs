@@ -375,7 +375,7 @@ export function headsHint(input) {
 
 // (On glass both have a button of their own: touch.mjs playButtons.)
 export function catHint(input) {
-  return input === 'touch' ? null : stoneControl(input) + ' to pet Raxcat';
+  return input === 'touch' ? null : stoneControl(input) + ' to pet Raxbear';
 }
 
 export function snowHint(input, action) {

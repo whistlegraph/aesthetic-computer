@@ -1,8 +1,11 @@
-// 🐈 Raxcat, the first wanderer of the bowl (2026-12-22, @jeffrey: "lets make a
-// raxcat that is always around the bowl lounging … other players can pet her
-// but she is rambunktious and has her own state of mind").
+// 🐻 Raxbear, the wanderer of the bowl and of the ice. She was Raxcat
+// (2026-12-22, @jeffrey: "lets make a raxcat that is always around the bowl
+// lounging … other players can pet her but she is rambunktious and has her own
+// state of mind"), and is a grizzly now (2026-12-29, @jeffrey: "lets replace
+// the cat with a grizzly bear … raxbear"): the same mind in a body of a third
+// of a ton (raxbear-body.mjs), so the names here are still a cat's.
 // The room runs her mind, one step a tick, and sends where she is and what she
-// is doing. Nobody steers her. She lounges on the rail, prowls the walkway,
+// is doing. Nobody steers her. She lounges by the rail, prowls the walkway,
 // visits whoever stands still, gets the zoomies when she is rested, and keeps
 // off the deck while water is on it. A hand is welcome until she has had
 // enough of hands.
@@ -21,12 +24,12 @@ export const MOOD = Object.freeze({ loaf: 0, sit: 1, prowl: 2, zoom: 3, purr: 4,
 export const POSE = Object.freeze({ loaf: 0, sit: 1, stand: 2, limp: 3 });
 
 export const CAT = Object.freeze({
-  walk: 1.15, run: 6.4, // metres a second
-  reach: 1.9, tall: 2.3, // how near a hand must be, across and up
+  walk: 1.3, run: 9, // metres a second: an amble, and a grizzly flat out
+  reach: 2.6, tall: 2.6, // how near a hand must be, across and up
   lane: WALK.inner + 1.05, // where she walks: between the lip and the rail
-  rail: WALK.railAt, top: WALK.rail, // where she lies: on top of the rail
-  hop: .42, // seconds a leap takes
-  purr: 2.6, swat: .45, // seconds each lasts
+  rail: WALK.railAt - .55, top: 0, // where she lies: on the deck, along the inside of the rail (a cat lay on top of it)
+  hop: .5, // seconds she takes to get over to it and down
+  purr: 3, swat: .6, // seconds each lasts
   rest: 45, // seconds of lounging that fill her up
   spend: 7, // seconds of zoomies that empty her
   calm: 14, // seconds for her patience to come back
@@ -34,11 +37,11 @@ export const CAT = Object.freeze({
   bolt: 2.2, // seconds she runs straight away from a fright before she weaves again
   nerves: 1.2, // seconds before the same din can frighten her again
   meow: 13, // about how many seconds between her calls to someone she sits by
-  call: 3.4, // … and how near they must be
-  romp: 4.8, pounce: .46, spring: .55, // ❄️ in the snow: her run, how long a pounce lasts and how high it goes
-  range: 13, // 🧊 on the empty ice: how far from the maypole she goes
-  near: 2.7, far: 9.6, // … and how close to the mast and to the bank she plays
-  body: .42, // how big she is to a snowball
+  call: 5, // … and how near they must be
+  romp: 5.5, pounce: .6, spring: .5, // ❄️ in the snow: her run, how long a pounce lasts and how high it goes
+  range: 13, // 🧊 on the empty ice: how far from the middle she goes
+  near: 3, far: 9.6, // … and how close to the middle and to the bank she plays
+  body: .75, middle: .75, // how big she is to a snowball or a round, and how far up her middle is
   // 🤸 Thrown (2026-12-24, @jeffrey: "more extreme ragdoll cats"): how fast a snowball sends her along and up, how much more a blast does,
   // what pulls her down, what a bounce gives back, and how many seconds she lies there after.
   fling: 6.6, loft: 6.4, blast: 1.45, fall: 13, bounce: .52, daze: .95,
@@ -54,7 +57,7 @@ export function catAt(cat) {
   return { x: Math.sin(cat.a) * cat.r, y: (cat.ice ? 0 : cat.r < WALK.inner ? bowlHeight(cat.r, 0, WALK.inner) : WALK.y) + cat.h * CAT.top + (cat.arc || 0), z: Math.cos(cat.a) * cat.r };
 }
 
-export class Raxcat {
+export class Raxbear {
   constructor(random = Math.random) {
     this.random = random;
     const a = PERCHES[Math.floor(random() * PERCHES.length) % PERCHES.length];
@@ -185,7 +188,7 @@ export class Raxcat {
   }
   // How far along a ray she is, or Infinity.
   ray(from, dir, max) {
-    const c = catAt(this), x = c.x - from.x, y = c.y + .26 - from.y, z = c.z - from.z, along = x * dir.x + y * dir.y + z * dir.z;
+    const c = catAt(this), x = c.x - from.x, y = c.y + CAT.middle - from.y, z = c.z - from.z, along = x * dir.x + y * dir.y + z * dir.z;
     const off = CAT.body ** 2 - (x * x + y * y + z * z - along * along), t = along - Math.sqrt(Math.max(0, off));
     return off >= 0 && t <= max && along > 0 ? Math.max(0, t) : Infinity;
   }
@@ -207,7 +210,7 @@ export class Raxcat {
     return done ? 'yowl' : air ? 'wail' : 'mrow';
   }
 
-  // What she has just said, once: the room sends it on (match.mjs). 'meow', 'mew', 'trill', 'yowl', and 'mrow' and 'wail' as she is thrown (cat-voice.mjs).
+  // What she has just said, once: the room sends it on (match.mjs). 'meow', 'mew', 'trill', 'yowl', and 'mrow' and 'wail' as she is thrown (bear-voice.mjs).
   voice() { const said = this.said; this.said = null; return said || null; }
 
   // 🙀 A fright at `at` (x, y, z), of a kind in FRIGHT. Near enough, she yowls and is gone: down off the rail if
@@ -325,7 +328,7 @@ export class Raxcat {
       else if (this.random() < dt * .45) this.dir = -this.dir;
       this.weave = (this.weave || 0) + dt * 5;
       if (ice) {
-        // On the ice it is a ring round the maypole, and she drifts wide of it.
+        // On the ice it is a ring round the middle, and she drifts wide of it.
         const ring = 7.5 + 2.2 * Math.sin(this.weave * .4);
         this.r += clamp(ring - this.r, -3 * dt, 3 * dt);
         this.a = (this.a + this.dir * CAT.run * dt / this.r + TAU) % TAU;

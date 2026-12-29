@@ -9,7 +9,7 @@ export const gameplay = new Set(`
   blackout-kit blackout-light board-models bop boss-shape bowl-chalk bowl-drop
   bowl-groove bowl-light bowl-paint bowl-samples bowl-ship bowl-soccer
   bowl-surface bowl-texture bowl-walk bowl-wash bowl-windows brisk camera-tape
-  cat-voice chalk-tool chalk-trail chunky-font client clothing controller cuts
+  bear-voice chalk-tool chalk-trail chunky-font client clothing controller cuts
   death-show demo-camera device dive dock drone-parts drone-sfx drone-training
   elevator emotes enemies eye-fusion field-calls fire-lettering flags
   flagstones flower-cast flower-dome flower-finish flower-fire flower-garden
@@ -28,7 +28,7 @@ export const gameplay = new Set(`
   paint panel park pitch planet platform-material pool-life pool-shader
   pool-view pop povkite project radial radio-field radio-visualizer rag-view
   rail-arcade rail-bank ribbons rax-mark raxball-board raxball-display raxball-effects
-  raxball-playback raxball-preview raxbowlpole raxcat raxcat-body raxette
+  raxball-playback raxball-preview raxbowlpole raxbear raxbear-body raxette
   raxette-playback raxette-preview rc-cars rc-view reticle ride-geometry rig
   rocket-calls rocket-fire rocket-show rocket-wave rope rounds rox-model
   roz-kernel roz-tramp roz-wallpaper rumble saber-model scene-canvas

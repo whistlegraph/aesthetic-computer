@@ -64,7 +64,7 @@ export class SnowFight {
     s.snowDown = down;
     if (!canThrow(p)) return;
     if (!h) {
-      // (Beside Raxcat an empty hand is hers: one press never both strokes her and makes a ball.)
+      // (Beside Raxbear an empty hand is hers: one press never both strokes her and makes a ball.)
       if (fresh && match.strokeCat?.(p)) return;
       if (fresh && onSnow(p)) {
         s.snowball = { phase: HAND.pack, at: match.tick };
@@ -107,7 +107,7 @@ export class SnowFight {
       const dir = { x: dx / travel, y: dy / travel, z: dz / travel };
       const met = match.projectileContact(from, dir, travel, match.tick / HZ, b.owner);
       const cat = match.catHere && match.cat ? match.cat.ray(from, dir, travel) : Infinity;
-      if (cat < Math.min(met.at, met.surface?.t ?? Infinity)) { // 🐈
+      if (cat < Math.min(met.at, met.surface?.t ?? Infinity)) { // 🐻
         const at = { x: mm(from.x + dir.x * cat), y: mm(from.y + dir.y * cat), z: mm(from.z + dir.z * cat) };
         match.emit('snowsplat', { attacker: b.owner, ball: b.id, at, cat: true });
         match.emit('cat', { say: match.cat.struck(dir), at });

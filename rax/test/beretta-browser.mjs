@@ -1,4 +1,4 @@
-// 🔫 The Beretta in a real page: off the top of the maypole, in the hand, fired, loaded, and Raxcat shot with it.
+// 🔫 The Beretta in a real page: off the ice, in the hand, fired, loaded, and Raxbear shot with it.
 // RAX_CAPTURE=dir keeps the pictures, RAX_GL=1 draws with WebGL.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -9,7 +9,7 @@ import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE, HZ } from '../world.mjs';
 import { BERETTA } from '../beretta.mjs';
-import { catAt } from '../raxcat.mjs';
+import { catAt } from '../raxbear.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'beretta-')), out = process.env.RAX_CAPTURE;
 const app = createRaxServer({ stateDir: dir, guests: true, keeper: 'host', listHandles: async () => [],
@@ -38,12 +38,12 @@ try {
   const snap = async (name, clip) => { if (out) await page.screenshot({ path: join(out, name + '.png'), ...(clip && { clip }) }); };
   const look = (yaw, pitch) => page.evaluate(a => rax.look(a), { yaw, pitch });
   await wait(2500);
-  assert.ok(gun() && Math.abs(gun().y - BERETTA.shelf) < .05, 'it lies on the maypole');
-  put(0, 18.21, 0, { onGround: false, pole: { spin: 0, turn: 0, top: 38, facing: 1 } });
-  await wait(120); await snap('1-top');
-  await until(() => gun().holder === seat, 4000, 'taken from the handstand');
-  await wait(700); await snap('2-handstand');
-  delete p().pole; put(6, 0, 6); await look(20, 2); await wait(1200);
+  assert.ok(gun() && Math.abs(gun().y - BERETTA.shelf) < .05, 'it lies on the ice');
+  put(0, 0, -2.4); await look(0, -30); await wait(600); await snap('1-lying');
+  put(0, 0, -.7);
+  await until(() => gun().holder === seat, 4000, 'taken by walking up to it');
+  await wait(700); await snap('2-taken');
+  put(6, 0, 6); await look(20, 2); await wait(1200);
   await snap('3-third');
   await page.mouse.move(900, 200); for (let k = 0; k < 12; k++) await page.mouse.wheel(0, -240); await wait(900);
   await snap('4-first');
@@ -60,12 +60,12 @@ try {
     await page.keyboard.down('KeyZ'); await wait(900); await snap('8d-sights'); await page.keyboard.up('KeyZ'); await wait(500);
     console.log(await page.evaluate(() => [...document.querySelectorAll('img')].map(i => i.src + ' ' + i.naturalWidth + ' ' + i.className + ' ' + i.id).join('|') + ' cursor:' + getComputedStyle(document.querySelector('canvas')).cursor.slice(0, 80)));
   }
-  // Raxcat, close by.
+  // Raxbear, close by.
   const c = catAt(m.cat); put(c.x + 1.7, 0, c.z + 1.7);
   const aim = () => { const q = catAt(m.cat), o = p(); return { yaw: Math.atan2(q.x - o.x, q.z - o.z) * 180 / Math.PI, pitch: Math.atan2(q.y + .2 - o.y, Math.hypot(q.x - o.x, q.z - o.z)) * 180 / Math.PI }; };
   await wait(500);
   for (let n = 0; n < 6 && m.cat; n++) { const a = aim(); await look(a.yaw, a.pitch); await wait(150); if (!n) await snap('9-cat'); if (!m.cat) break; await page.keyboard.press('KeyF', { delay: 40 }); await wait(230); }
-  assert.equal(m.cat, null, 'Raxcat is shot'); await snap('10-gib'); await wait(450); await snap('11-gib'); await wait(900); await snap('12-gib');
+  assert.equal(m.cat, null, 'Raxbear is shot'); await snap('10-gib'); await wait(450); await snap('11-gib'); await wait(900); await snap('12-gib');
   await until(() => m.cat, (BERETTA.back + 2) * 1000, 'and is found again'); await wait(300);
   assert.ok(p().alive);
   assert.deepEqual(errors, []);

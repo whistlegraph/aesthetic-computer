@@ -175,7 +175,7 @@ import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world pan
 import { contactLevelAt, feetWet } from './water-motion.mjs';
 import { surfAt, waterSurface, bowlBuildHeight, voyage, tide, matCountdown } from './bowl-ship.mjs';
 import { nearbyRemote, unpackCar, driveCar, rcHandset } from './rc-cars.mjs';
-import { unpackCat, nearCat, MOOD } from './raxcat.mjs';
+import { unpackCat, nearCat, MOOD } from './raxbear.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { JUNGLE, JUNGLE_ROOM, inHole, catBox, isCat } from './jungle.mjs';
 import { jungleSound } from './jungle-art.mjs';
@@ -587,7 +587,7 @@ function snowNote(event) {
   const note = (text, color, ms = 1600) => { streakNote = {text, until:performance.now()+ms, color}; };
   if (event.type === 'snowwin') note(event.seat === seat ? 'You win the snowball fight!' : name(event.seat) + ' wins the snowball fight!', 0xffe066, 5000);
   else if (event.score >= SNOW.goal) return;
-  else if (event.attacker === seat && event.cat) note('You hit Raxcat!', 0xffb0d0);
+  else if (event.attacker === seat && event.cat) note('You hit Raxbear!', 0xffb0d0);
   else if (event.attacker === seat && event.seat !== undefined) note((event.head ? 'Head! +2' : 'Hit! +1') + (event.score ? ' - ' + event.score + ' of ' + SNOW.goal : ''), 0xdff0ff);
   else if (event.seat === seat) note(name(event.attacker) + ' got you', 0xffb0a8);
 }
@@ -2054,11 +2054,11 @@ function reachRemote() {
   if (cars && player?.remote==null && rcReady())
     return nearbyRemote(cars,player,voyage(roomUTC()/1000,focusedBowl()));
 }
-// 🐈 Raxcat as a frame has her (raxcat.mjs), or null where she is not. The room moves her and decides what a hand gets.
-let catRow, catNow = null, catCall = null;
+// 🐻 Raxbear as a frame has her (raxbear.mjs), or null where she is not. The room moves her and decides what a hand gets.
+let catRow, catNow = null, bearCall = null;
 // 😺 Her mouth as she calls (the room's `cat` event): open quickly, held, and shut by the end of the sound.
 function catVoice(cat, now = performance.now()) {
-  const t = catCall ? (now - catCall.at) / catCall.for : 2;
+  const t = bearCall ? (now - bearCall.at) / bearCall.for : 2;
   return cat && t >= 0 && t < 1 ? { ...cat, voice: Math.min(1, 6 * t, 2.5 * (1 - t)) } : cat;
 }
 function catOf(frame = snapshot) {
@@ -4327,7 +4327,7 @@ const agentSurface = createAgentSurface({
         (rcCars() || []).filter(c=>c.owner<0).map(c=>({
           id:'rc-remote-'+c.id, name:'RC remote', x:c.rx, z:c.rz,
         })),
-        catOf() ? [{id:'raxcat', name:['Raxcat, asleep','Raxcat, sitting','Raxcat, walking','Raxcat, running','Raxcat, purring','Raxcat, swatting','Raxcat, leaping','Raxcat, playing in the snow','Raxcat, tumbling through the air'][catOf().mood] || 'Raxcat', x:catOf().x, y:catOf().y, z:catOf().z}] : [],
+        catOf() ? [{id:'raxbear', name:['Raxbear, asleep','Raxbear, sitting','Raxbear, walking','Raxbear, running','Raxbear, content under a hand','Raxbear, swatting','Raxbear, going to lie down','Raxbear, playing in the snow','Raxbear, tumbling through the air'][catOf().mood] || 'Raxbear', x:catOf().x, y:catOf().y, z:catOf().z}] : [],
         BARE_STAGE && room===STAGE && !onIce() && snapshot?.stageScheme==='practice'
           ? fieldDoors.map(({id,label,site:{x,y,z}})=>({id:stoneTarget(id),name:label+' window',x,y,z})) : [],
         BARE_STAGE && isBowl(room) && !focusedBowl() && snapshot?.stageScheme === 'practice' ?
@@ -5969,7 +5969,7 @@ function connect(adopt = null, replacing = null) {
       if (event.type === 'slugbump') { sfx.slugBump(event.seat === seat ? null : event.at); }
       if (event.type === 'catgib') {
         sfx.cat('wail', event.at); sfx.gibBurst(event.at, 1);
-        if (event.attacker === seat && seat >= 0) streakNote = { text: 'Raxcat! She has more lives', until: performance.now() + 2600, color: 0xffb0d0 };
+        if (event.attacker === seat && seat >= 0) streakNote = { text: 'Raxbear! She will be back', until: performance.now() + 2600, color: 0xffb0d0 };
       }
       if (event.type==='reload' && room===BLACKOUT.key)
         sfx.revolverReload(event.seat===seat ? null : event.at);
@@ -9036,10 +9036,10 @@ function replaySounds(again) {
     else if (e.type === 'blast' || e.type === 'bossdown') sfx.blast();
     else if (e.type === 'headpop') sfx.gibBurst(view.wristSpeaker(), 1);
     else if (e.type === 'pickup') sfx.pickup(e.seat === seat);
-    else if (e.type === 'cat') catCall = { at: performance.now(), for: 1000 * (sfx.cat(e.say, e.at) || .4) };
+    else if (e.type === 'cat') bearCall = { at: performance.now(), for: 1000 * (sfx.cat(e.say, e.at) || .4) };
     else if (e.type === 'pet') {
       sfx.cat(e.took, e.at);
-      if (e.took === 'swat' && e.seat === seat) streakNote = { text: 'Raxcat has had enough', until: performance.now() + 2600, color: 0xffb0d0 };
+      if (e.took === 'swat' && e.seat === seat) streakNote = { text: 'Raxbear has had enough', until: performance.now() + 2600, color: 0xffb0d0 };
     }
     else if (e.type === 'wings-pop') sfx.obby('prize',e.at);
     else if (e.type==='launch' && e.launcher) sfx.rocketLaunch(view.wristSpeaker());
@@ -11691,9 +11691,9 @@ function step(now, xr) {
         if (q && q.alive !== false) bodies.set(i, i === seat && player ? player : q);
       }
       chimes = stepChimes(worldClock/1000, weather, ocean, placeOf(room), listening ? ringBell : null, held);
-      // 🐈 (Raxcat's feet play the floor piano as anybody's do: she is given a standing body's height while she is down on the deck.)
+      // 🐻 (Raxbear's feet play the floor piano as anybody's do: she is given a standing body's height while she is down on the deck.)
       const puss = catOf();
-      if (puss && puss.y < WALK.y + .3) bodies.set('raxcat', { x: puss.x, y: WALK.y + 1.2, z: puss.z, onGround: puss.mood !== MOOD.hop && puss.mood !== MOOD.tumble });
+      if (puss && puss.y < WALK.y + .3) bodies.set('raxbear', { x: puss.x, y: WALK.y + 1.2, z: puss.z, onGround: puss.mood !== MOOD.hop && puss.mood !== MOOD.tumble });
       chimes.pads = stepPads(worldClock/1000, bodies, listening ? ringPad : null, releasePad);
       chimes.stones = view.stoneSong.step(worldClock/1000, bodies, listening ? ringStone : null);
     } else view.stoneSong.reset();
@@ -12610,7 +12610,7 @@ function step(now, xr) {
     ? 'RC car. Steer with WASD or the left stick. Jump with Space or A. Boost with Shift or RT. B or Back returns to the remote.'
     : scene.rc.mine ? 'RC remote. Press F, RT or Drive to race. X or Drop puts it down.'
     : reachRemote() ? 'RC remote nearby. Press Y or tap Take.' : '');
-  const catLabel = !scene.bare && !dock && reachCat() ? 'Raxcat is here. Press F, RT or Use to pet her.' : '';
+  const catLabel = !scene.bare && !dock && reachCat() ? 'Raxbear is here. Press F, RT or Use to pet her.' : '';
   const label = attract ? 'raX TV. Press a button or move a stick to show sign-in.' :
     pairShown ? guestPair.userCode ? 'Check the sign-in code on your phone before continuing.' :
       'Enter the four-digit sign-in code on your phone.' :

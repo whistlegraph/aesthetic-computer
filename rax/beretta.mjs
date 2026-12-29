@@ -1,14 +1,15 @@
 // 🔫 The Beretta (2026-12-27, @jeffrey: "only 6 bullet clip / new type of
 // pistol with smoke coming out lets call it a beretta ... super reeeealistic
-// / and shiny like a cs 1.6 deagle"). It lies on the plate at the top of the
-// maypole while the bowl is ice, and whoever stands up there on their hands
-// takes it. Six rounds, then it is loaded again by itself.
+// / and shiny like a cs 1.6 deagle"). It lies in the middle of the ice while
+// the bowl is ice, and whoever walks up to it takes it. (Until 2026-12-29 it
+// lay on the plate at the top of the maypole, which the ice no longer has.)
+// Six rounds, then it is loaded again by itself.
 //
 // Its rounds are the only ones here with a weight: more than twice as fast as
 // any other gun's, spent in what they meet squarely, and thrown off a hard
 // surface at a low angle slower than they came (`glances`).
 //
-// The gun is three KidLisp objects drawn at one place, as Raxcat is: the
+// The gun is three KidLisp objects drawn at one place, as Raxbear is: the
 // frame, which is also the thing the room knows (its barrel does not move, so
 // the muzzle is found in it), the slide, and the grip with its magazine. All
 // three are posed by one number, `time` (berettaPose):
@@ -18,7 +19,7 @@ export const BERETTA = Object.freeze({
   speed: 75, glance: .42, keep: .55, bounces: 2, // (m/s; the most squarely it may meet a thing and still go on, what it keeps, how often)
   push: 5.5, lift: 1.8, // (a body it meets on the ice is shoved)
   body: 34, head: 100, // (of 100 health: three to the body, one to the head)
-  shelf: 18.04, back: 6, // (where it lies, m; s until a shot Raxcat is found again)
+  shelf: .03, back: 6, // (where it lies, m; s until a shot Raxbear is found again)
 });
 export const berettaId = id => id === BERETTA.id;
 

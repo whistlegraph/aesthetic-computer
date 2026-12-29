@@ -1,4 +1,4 @@
-// 🔫 The Beretta (beretta.mjs): where it lies, its six rounds, what they do, and Raxcat coming back.
+// 🔫 The Beretta (beretta.mjs): where it lies, its six rounds, what they do, and Raxbear coming back.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../match.mjs';
@@ -7,7 +7,7 @@ import { BERETTA, BERETTA_FRAME, BERETTA_SLIDE, BERETTA_GRIP, berettaPose, glanc
 import { berettaRack, rackFor } from '../armory.mjs';
 import { sourceGeometry, sourceFrame } from '../object-language.mjs';
 import { Rounds } from '../rounds.mjs';
-import { catAt } from '../raxcat.mjs';
+import { catAt } from '../raxbear.mjs';
 import { bowlMovement } from '../net.mjs';
 
 const seeded = n => () => (n = (n * 16807) % 2147483647) / 2147483647;
@@ -42,16 +42,16 @@ test('the three parts compile, move with the shot and the loading, and keep the 
   assert.equal(berettaPose(-1), 0); assert.equal(berettaPose(BERETTA.cycle / 2), .5); assert.equal(berettaPose(0, .5), 2.5); assert.equal(berettaPose(9999), 0);
 });
 
-test('it is the only thing on the ice to pick up, and only on the plate of the maypole', () => {
+test('it is the only thing on the ice to pick up, and lies in the middle of it', () => {
   const m = bowl();
   assert.deepEqual([...m.items.keys()], [BERETTA.id]);
   const it = m.items.get(BERETTA.id);
   assert.ok(Math.abs(it.y - BERETTA.shelf) < .02 && it.ammo === 6);
-  put(m, 0, 0, CFG.eyeHeight, .7); steps(m, 60);
-  assert.equal(it.holder, -1, 'not from the ground');
-  put(m, 0, 0, 19.91, 0, { onGround: false, pole: { spin: 0, turn: 0, top: 38, facing: 1 } });
-  steps(m, 30, () => put(m, 0, 0, 19.91, 0, { onGround: false, pole: { spin: 0, turn: 0, top: 38, facing: 1 } }));
-  assert.equal(it.holder, 0, 'from the handstand');
+  m.balloons = null; // (as on the bare roof the room runs with: a test's roof has balloons, where a hand reaches for a thing and no body runs it over)
+  steps(m, 60, () => put(m, 0, 0, CFG.eyeHeight, 6));
+  assert.equal(it.holder, -1, 'not from across the ice');
+  steps(m, 30, () => put(m, 0, 0, CFG.eyeHeight, .7));
+  assert.equal(it.holder, 0, 'from beside it');
   m.setFocusedBowl(HOLIDAY_BOWL); m.setObjects(berettaRack());
   assert.equal(m.items.size, 0);
 });
@@ -67,7 +67,7 @@ test('six rounds, then it loads itself, and X lets go of it', () => {
   m.useItem(s, { drop: true }); assert.equal(it.holder, -1);
   steps(m, 90); assert.ok(it.y >= -.05 && it.y < 1, 'it lies on the ice: ' + it.y);
   put(m, 0, -9, CFG.eyeHeight, -9);
-  steps(m, HZ * 17); assert.ok(Math.abs(it.y - BERETTA.shelf) < .02 && it.x === 0, 'and goes back up the maypole');
+  steps(m, HZ * 17); assert.ok(Math.abs(it.y - BERETTA.shelf) < .02 && it.x === 0, 'and goes back to the middle');
 });
 
 const duel = (y = CFG.eyeHeight, pitch = -6) => {
@@ -120,7 +120,7 @@ test('a holder who is ended lets go of it', () => {
   assert.equal(m.items.get(BERETTA.id).holder, -1);
 });
 
-test('Raxcat is shot, comes apart, and is found again whole', () => {
+test('Raxbear is shot, comes apart, and is found again whole', () => {
   const m = bowl(); take(m);
   const c = catAt(m.cat), p = m.seats[0].player;
   const at = { x: c.x + 4, z: c.z };

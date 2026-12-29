@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CFG, ICE, ICE_BOWL, STAGE, STAGE_HALF, bowlFocused, iceSlab, move, placeFor, roofBoxes, spawn, surfaceHit } from '../world.mjs';
 import { swellShare, voyage, waterSurface } from '../bowl-ship.mjs';
 import { windowAllowed, bowlWindows } from '../bowl-windows.mjs';
-import { Raxcat, catAt, MOOD } from '../raxcat.mjs';
+import { Raxbear, catAt, MOOD } from '../raxbear.mjs';
 
 const course = voyage(1.8e9, ICE_BOWL), ground = roofBoxes(STAGE_HALF, STAGE, ICE_BOWL);
 const seeded = n => () => (n = (n * 16807) % 2147483647) / 2147483647;
@@ -26,7 +26,7 @@ test('the ice is flat at the origin\'s own ground, and rough far off', () => {
   assert.ok(holiday.wash.pool && !holiday.flat && holiday.iced, 'the holiday is as it was');
 });
 
-test('a body runs level from the maypole past the edge of the block', () => {
+test('a body runs level from the middle past the edge of the block', () => {
   let p = { ...spawn(0, 1, STAGE_HALF), x: 3, z: 3, y: CFG.eyeHeight, onGround: true };
   for (let seq = 1; seq < 60 * 40 && p.z < ICE.half + 12; seq++) {
     p = move(p, { seq, yaw: 0, pitch: 0, fwd: 1, right: 0, buttons: 0 }, [], 0, ground, false, null, STAGE_HALF, null, null, course);
@@ -47,8 +47,8 @@ test('a jump comes down on the ice, and a ray meets it', () => {
   assert.ok(Math.abs(hit.t - 2) < 1e-6);
 });
 
-test('Raxcat keeps to the ice round the maypole, and goes back to her rail', () => {
-  const cat = new Raxcat(seeded(7)), seen = new Set(), seats = [{ player: { alive: true, seat: 0, x: 4, y: CFG.eyeHeight, z: 4, vx: 0, vz: 0 } }];
+test('Raxbear keeps to the ice round the middle, and goes back to her rail', () => {
+  const cat = new Raxbear(seeded(7)), seen = new Set(), seats = [{ player: { alive: true, seat: 0, x: 4, y: CFG.eyeHeight, z: 4, vx: 0, vz: 0 } }];
   for (let k = 0; k < 60 * 60 * 12; k++) {
     if (k % 5000 === 4000) cat.struck({ x: 1, y: 0, z: 0 });
     if (k % 7000 === 6000) { const c = catAt(cat); cat.scare({ x: c.x + 1, y: 0, z: c.z }, 'blast'); }

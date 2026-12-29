@@ -42,7 +42,7 @@ const RETURN_NOTES = [220, 330, 440];
 let Smash = null;
 import { speakFromWrist, scratchGreeting, singWristLines, singNotch, NOTCHES, SONGS } from './drone-sfx.mjs';
 import { PHONES } from './phones.mjs';
-import { catCall } from './cat-voice.mjs';
+import { bearCall } from './bear-voice.mjs';
 import { heard, sightBus, sightDrop, sightMix, sightOpen } from './sound-sight.mjs'; // 👂 (what sounds says where it is, while a drone's lens is held)
 import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
 
@@ -2980,12 +2980,12 @@ export class Sfx {
     this.voice(pitch, 0.23, { type: 'sine', volume: 0.075 });
     this.voice(pitch * 2, 0.08, { type: 'sine', volume: 0.025 });
   }
-  // 🐈 Raxcat under a hand (raxcat.mjs pet), heard from where she is: a chirp and a long purr when she lets it, a hiss and a short yowl when she does not.
-  // 😺 And what she says (raxcat.mjs voice): a meow, a small mew, the trill she makes going up to a perch, the yowl of a fright, and
-  // what is knocked out of her as she is thrown. cat-voice.mjs has her throat and her mouth. No two are the same.
+  // 🐻 Raxbear under a hand (raxbear.mjs pet), heard from where she is: a grunt and a long rumble in her chest when she lets it, a blown breath and a roar when she does not.
+  // And what she says (raxbear.mjs voice, by the names a cat's calls had): a moan, a huff, the chuffing she makes on her way to lie down, the roar of a fright, and
+  // what is knocked out of her as she is thrown. bear-voice.mjs has her throat and her mouth. No two are the same.
   // Returns how many seconds her mouth is open.
   cat(took, at = null) {
-    const call = this.ready && catCall(took, this.audio.sampleRate);
+    const call = this.ready && bearCall(took, this.audio.sampleRate);
     if (call) {
       const a = this.audio, slow = this.rate || 1, seconds = call.length / a.sampleRate / slow, output = this.effectOutput(at, a.currentTime + seconds + .02);
       if (!output) return seconds;
@@ -2993,18 +2993,18 @@ export class Sfx {
       source.buffer = a.createBuffer(1, call.length, a.sampleRate);
       source.buffer.copyToChannel(call, 0);
       source.playbackRate.value = slow;
-      gain.gain.value = MASTER * ({ mew: .06, trill: .055, meow: .095, mrow: .13, yowl: .14, wail: .15 }[took] || .1);
+      gain.gain.value = MASTER * ({ mew: .11, trill: .1, meow: .16, mrow: .2, yowl: .24, wail: .22 }[took] || .16); // (low, so it is given more than a cat's was)
       source.connect(gain).connect(output);
       retire(source, gain);
       source.start();
       return seconds;
     }
     if (took === 'swat') {
-      this.noise(0.24, { place: at, volume: 0.03, from: 7600, to: 3200 });
-      return void this.voice(760, 0.2, { place: at, volume: 0.02, type: 'sawtooth', slide: 0.55, at: 0.03 });
+      this.noise(0.3, { place: at, volume: 0.04, from: 2600, to: 700 });
+      return void this.voice(210, 0.3, { place: at, volume: 0.035, type: 'sawtooth', slide: 0.55, at: 0.03 });
     }
-    this.voice(560, 0.13, { place: at, volume: 0.022, type: 'sine', slide: 1.45 });
-    for (let i = 0; i < 44; i++) this.voice(46 + 5 * Math.sin(i * 0.4), 0.05, { place: at, volume: 0.02 * Math.min(1, (44 - i) / 12), type: 'triangle', at: 0.14 + i * 0.044, attack: 0.004 });
+    this.voice(150, 0.18, { place: at, volume: 0.03, type: 'triangle', slide: .8 });
+    for (let i = 0; i < 50; i++) this.voice(34 + 4 * Math.sin(i * 0.4), 0.07, { place: at, volume: 0.03 * Math.min(1, (50 - i) / 12), type: 'triangle', at: 0.16 + i * 0.058, attack: 0.006 });
   }
   pickup(mine) {
     if (!mine) return;
