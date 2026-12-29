@@ -4,9 +4,9 @@
 // hill to hold it there. Too soon and it shakes loose, once; too late and
 // it is gone.
 
-import { again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=3771d85a933b";
+import { again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=b6f5cb604416";
 import { hills, land, sky, stars } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
-import { NIGHT, aesel, back, frame, load, mix, orb, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=1191ea25af30";
+import { NIGHT, aesel, back, frame, load, mix, orb, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=1ff67e76d1fd";
 
 const { max, min, round: whole } = Math;
 const from = 4, till = 8; // The beats the sun is on its way down.

@@ -1183,6 +1183,28 @@ function formatInkLogValue(value) {
   return format(cloned);
 }
 
+// ⏱️ A loop deadline, for a host that runs someone else's program in a
+// region (disk's `kidlisp()` with a `budget`). The host calls
+// `loopDeadline(ms)` before it evaluates and `loopDeadline(0)` after, which
+// answers whether a `repeat` was stopped at the deadline. There is one
+// deadline for the thread, so a program's nested instances answer to it too.
+let loopDeadlineAt = 0, loopTicks = 0, loopOverran = false;
+
+function loopDeadline(ms) {
+  const overran = loopOverran;
+  loopDeadlineAt = ms > 0 ? performance.now() + ms : 0;
+  loopTicks = 0;
+  loopOverran = false;
+  return overran;
+}
+
+// Asked on every turn of a loop; the clock is read once in 64 turns.
+function pastLoopDeadline() {
+  if (loopOverran) return true;
+  if ((++loopTicks & 63) !== 0) return false;
+  return (loopOverran = performance.now() > loopDeadlineAt);
+}
+
 // KidLisp Environment Class
 class KidLisp {
   constructor({ execution = null } = {}) {
@@ -8691,6 +8713,7 @@ class KidLisp {
 
             // OPTIMIZATION 3: Ultra-fast hot loop with pre-computed values
             for (let i = 0; i < count; i++) {
+              if (loopDeadlineAt && pastLoopDeadline()) break;
               loopEnv[iteratorVar] = i;
 
               // OPTIMIZATION 4: Direct color application without evaluation overhead
@@ -8789,6 +8812,7 @@ class KidLisp {
 
             // Ultra-fast text rendering loop
             for (let i = 0; i < count; i++) {
+              if (loopDeadlineAt && pastLoopDeadline()) break;
               loopEnv[iteratorVar] = i;
 
               // Fast color selection
@@ -8880,6 +8904,7 @@ class KidLisp {
           this.localEnv = loopEnv;
 
           for (let i = 0; i < count; i++) {
+            if (loopDeadlineAt && pastLoopDeadline()) break;
             // CORE OPTIMIZATION: Direct assignment instead of environment spread
             loopEnv[iteratorVar] = i;
 
@@ -8901,6 +8926,7 @@ class KidLisp {
           // Original behavior - no iterator variable
           const expressions = args.slice(1);
           for (let i = 0; i < count; i++) {
+            if (loopDeadlineAt && pastLoopDeadline()) break;
             for (const expr of expressions) {
               result = this.evaluate(expr, api, env);
             }
@@ -16224,6 +16250,7 @@ function getSyntaxHighlightingColors(source) {
 
 
 export {
+  loopDeadline,
   ensureGlobalInstance,
   module,
   parse,

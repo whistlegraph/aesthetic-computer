@@ -3,9 +3,9 @@
 // Three stones come down, one after another. Press as each reaches Aesel's
 // back to catch it on the heap. Two caught make a mountain.
 
-import { again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=3771d85a933b";
+import { again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=b6f5cb604416";
 import { clouds, hills, land, oval, plum, sky, white } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
-import { aesel, back, frame, full, peak, scene, sing, stance, sung, told } from "../lib/onebut-tale.mjs?v=1191ea25af30";
+import { aesel, back, frame, full, peak, scene, sing, stance, sung, told } from "../lib/onebut-tale.mjs?v=1ff67e76d1fd";
 
 const { abs, floor, max } = Math;
 const kinds = [[[170, 146, 226], [220, 208, 246]], [[240, 244, 255], [255, 255, 255]], [[255, 207, 82], [255, 240, 170]]];

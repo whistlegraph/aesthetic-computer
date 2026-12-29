@@ -8,7 +8,7 @@
 // join. It moves on by itself, or at a press. `tally:sea` hands on to that
 // set of `1buts` once it has been read.
 
-import { cue, down, leave, round, since, tick } from "../lib/onebut.mjs?v=3771d85a933b";
+import { cue, down, leave, round, since, tick } from "../lib/onebut.mjs?v=b6f5cb604416";
 import { bun, candy, cream, dusk, frost, gold, heart, hills, hollow, land, pink, plum, rose, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
 import { set, type } from "../lib/onebut-type.mjs?v=27888a5863ed";
 import { board } from "../lib/games.mjs?v=986ae73c3678";
@@ -18,7 +18,7 @@ import * as sea from "../lib/onebut-sea.mjs?v=ef36a72925cb";
 import * as space from "../lib/onebut-space.mjs?v=623b2c2eb2eb";
 import * as spooky from "../lib/onebut-spooky.mjs?v=4cb025db2997";
 import * as spell from "../lib/spell-ink.mjs?v=1243bde98d60";
-import * as tale from "../lib/onebut-tale.mjs?v=1191ea25af30";
+import * as tale from "../lib/onebut-tale.mjs?v=1ff67e76d1fd";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const places = { sea, space, spooky, spell, tale }; // The meadow's own is drawn here.

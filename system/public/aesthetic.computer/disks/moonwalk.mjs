@@ -3,7 +3,7 @@
 // it around before it steps off an end. A star waits near each end, and the
 // moon is won with both: turning early, or tapping about, never reaches one.
 
-import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=3771d85a933b";
+import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=b6f5cb604416";
 import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
 import { backdrop, half, mascot, planet } from "../lib/onebut-space.mjs?v=623b2c2eb2eb";
 

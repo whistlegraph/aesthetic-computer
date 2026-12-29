@@ -7191,7 +7191,22 @@ const $paintApiUnwrapped = {
     // console.log(`🎯 Simple kidlisp call: ${width}x${height} at (${x},${y})`);
 
     // Extract options
-    const { noCache = false, accumulate: forceAccumulate = false, noPaste = false } = options;
+    const { noCache = false, accumulate: forceAccumulate = false, noPaste = false, budget = 0, onOverrun } = options;
+
+    // ⏱️ `budget`: the ms one frame of this program may take (0 = no limit),
+    // for a host showing a program it did not write. A frame still looping
+    // past it is stopped and not shown (the last whole frame stays), and
+    // `onOverrun(source)` is told: a piece's paint calls are deferred, so it
+    // cannot read this from what comes back. A budgeted region also rests
+    // after each frame, three times as long as the frame took, showing that
+    // frame meanwhile: a slow program plays slower instead of taking the
+    // page's frames.
+    let overran = false;
+    const run = (code, api, accumulating) => {
+      if (budget) lisp.loopDeadline(budget);
+      try { executeLispCode(code, api, accumulating); }
+      finally { if (budget) overran = lisp.loopDeadline(0); }
+    };
 
     try {
       // Initialize persistent paintings cache if needed
@@ -7306,6 +7321,13 @@ const $paintApiUnwrapped = {
       // Don't force fresh execution for timing commands - they need to run continuously
       // In accumulate mode, prefer building on existing surface unless explicitly forced
       const needsFreshExecution = !accumulate && (noCache || (isDollarCode && !hasTimingCommands) || (hasAnimationCommands && !hasTimingCommands));
+
+      const held = budget ? globalKidLispInstance.persistentPaintings.get(regionKey) : null;
+      if (held && kidlispRegionBuffers.get(regionKey)?.rest > performance.now()) {
+        if (!noPaste && $activePaintApi.paste) $activePaintApi.paste(held, x, y);
+        return held;
+      }
+      const began = budget ? performance.now() : 0;
 
       let painting;
 
@@ -7444,7 +7466,7 @@ const $paintApiUnwrapped = {
             globalKidLispInstance.embeddedLayers = null; // Clear any leftover embedded layers
           }
 
-          executeLispCode(resolvedSource, api, false); // false = not accumulating, fresh painting
+          run(resolvedSource, api, false); // false = not accumulating, fresh painting
 
           // Restore original state to avoid interfering with other KidLisp operations
           globalKidLispInstance.inEmbedPhase = originalInEmbedPhase;
@@ -7568,7 +7590,7 @@ const $paintApiUnwrapped = {
             globalKidLispInstance.embeddedLayers = null; // Clear any leftover embedded layers
           }
 
-          executeLispCode(resolvedSource, api, true); // true = accumulating on existing painting
+          run(resolvedSource, api, true); // true = accumulating on existing painting
 
           // Restore original state to avoid interfering with other KidLisp operations
           globalKidLispInstance.inEmbedPhase = originalInEmbedPhase;
@@ -7585,6 +7607,15 @@ const $paintApiUnwrapped = {
       }
 
       // Paste the painting to the specified location (unless noPaste is set)
+      if (overran) {
+        if (held) globalKidLispInstance.persistentPaintings.set(regionKey, held);
+        else globalKidLispInstance.persistentPaintings.delete(regionKey);
+        painting = held;
+        onOverrun?.(source);
+      } else if (budget) {
+        const slot = kidlispRegionBuffers.get(regionKey), now = performance.now();
+        if (slot) slot.rest = now + (now - began) * 3;
+      }
       if (!noPaste && $activePaintApi.paste && painting) {
         // console.log(`🎯 Pasting painting to (${x},${y})`);
         $activePaintApi.paste(painting, x, y);

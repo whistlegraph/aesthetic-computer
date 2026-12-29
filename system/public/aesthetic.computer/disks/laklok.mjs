@@ -233,14 +233,30 @@ function paintSprite($, rows, palette, x, y) {
   }
 }
 
-// The newest $code anyone posted here (the last 300 messages), or null. A
-// staged demo room never runs real content.
+// ⏱️ The banner is anyone's program, run for everyone in the room, so it
+// gets one frame's time and no more (and the disk rests it between frames).
+// A frame still looping when the time is up is stopped and not shown. Three
+// of those in a row and the code is out for this visit: the banner goes to
+// the code posted before it. ($lsb, a million boxes a frame, held the whole
+// room for seconds at a time from 2026-12-27 to 12-29.)
+const LAK_BANNER_BUDGET_MS = 16;
+const LAK_BANNER_STRIKES = 3;
+const LAK_BANNER_STRIKE_MS = 2000; // strikes further apart than this are not "in a row"
+const bannerStrikes = new Map(); // "$code" → { n, at }
+const bannerOut = (code) => bannerStrikes.get(code.toLowerCase())?.n >= LAK_BANNER_STRIKES;
+function bannerStrike(code) {
+  const key = code.toLowerCase(), was = bannerStrikes.get(key), at = performance.now();
+  bannerStrikes.set(key, { n: was && at - was.at < LAK_BANNER_STRIKE_MS ? was.n + 1 : 1, at });
+}
+
+// The newest $code anyone posted here (the last 300 messages) that keeps to
+// the banner's budget, or null. A staged demo room never runs real content.
 function latestKidlisp() {
   if (lakDemo) return null;
   const msgs = client?.system?.messages || [];
   for (let i = msgs.length - 1; i >= 0 && i >= msgs.length - 300; i--) {
     const m = /(?:^|[\s(])(\$[a-z][a-z0-9]{1,24})\b/i.exec(msgs[i]?.text || "");
-    if (m) return m[1];
+    if (m && !bannerOut(m[1])) return m[1];
   }
   return null;
 }
@@ -281,7 +297,7 @@ function paintHeader($, h = LAK_HEADER_H) {
     ink(c[0], c[1], c[2]).box(bx, 0, Math.min(stripeW, screen.width - bx), h);
   }
   const code = latestKidlisp();
-  if (code) { try { $.kidlisp(0, 0, screen.width, h, code); } catch {} }
+  if (code) { try { $.kidlisp(0, 0, screen.width, h, code, { budget: LAK_BANNER_BUDGET_MS, onOverrun: bannerStrike }); } catch {} }
 
   const L = headerLayout($);
   plate($, 2, LAK_BADGE_TOP, L.badgeRight - 2, LAK_BADGE_H, [...themed.bg, 235]);

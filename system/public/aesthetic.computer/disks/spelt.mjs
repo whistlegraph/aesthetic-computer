@@ -2,9 +2,9 @@
 // One word on three cards, spelled right on one of them. Tap that one, or
 // press 1, 2 or 3. One tap.
 
-import { again, leave, round, since } from "../lib/onebut.mjs?v=3771d85a933b";
+import { again, leave, round, since } from "../lib/onebut.mjs?v=b6f5cb604416";
 import { stage } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
-import { beside, buzz, ding, finish, hear, hit, pick, shuffle, step, tap, top, tricky } from "../lib/onebut-spell.mjs?v=e45caafd7472";
+import { beside, buzz, ding, finish, hear, hit, pick, shuffle, step, tap, top, tricky } from "../lib/onebut-spell.mjs?v=991a6722a29f";
 import { card, enter, frame, page, point, pow, scene } from "../lib/spell-ink.mjs?v=1243bde98d60";
 
 const { floor, max, min, round: whole, sin, PI } = Math;
