@@ -215,30 +215,9 @@ export function shower(st, x, y, t, won) {
   }
 }
 
-// The run along the top: a mark for every game of the lap. One won is a
-// heart, one lost a hollow heart, the one now playing hops on the beat, and
-// the tally at the end is a star. It starts clear of the corner label.
-const star = ["..#..", ".#y#.", "#yyy#", ".#y#.", "..#.."];
-const dot = [".....", ".###.", ".#c#.", ".###.", "....."];
-const lit = [".###.", "#ywy#", "#yyy#", "#yyy#", ".###."];
-function timeline(st, r, pop) {
-  const { pipeline, currentIndex, marks = [] } = r.run, n = pipeline.length, step = 7;
-  const label = ceil((pipeline[currentIndex].piece.split(":")[0].length * 6 + 14) / st.s);
-  const x0 = max(label, round(st.W / 2 - (n * step - 2) / 2)), y = max(2, round(6 / st.s));
-  // A pale plate under it, so the marks read on a night sky as on a day one.
-  st.r([255, 255, 255, 60], x0 - 2, y - 1, (n - 1) * step + 9, 7);
-  st.r(plum, x0 + 2, y + 2, (n - 1) * step + 1, 1);
-  pipeline.forEach((slot, i) => {
-    const x = x0 + i * step, done = i === currentIndex && r.result ? r.result : marks[i];
-    if (done === "win") pixel(st.r, heart, candy, x, y);
-    else if (done === "lose") pixel(st.r, heart, hollow, x, y);
-    else if (i === currentIndex) pixel(st.r, lit, candy, x, y - (pop ? 1 : 0));
-    else pixel(st.r, /^tally/.test(slot.piece) ? star : dot, candy, x, y);
-  });
-}
-
-// Over the scene: the run's timeline, a pip for each beat left, and the
-// words, in the announcer's letters (onebut-type). `r` is the round from
+// Over the scene: a pip for each beat left, and the words, in the
+// announcer's letters (onebut-type). The run's timeline is the corner label
+// (`merryHudLine`). `r` is the round from
 // onebut. Large and in front is what the announcer sings, each syllable
 // hopping and turning gold on the clock tick it is heard at (`r.said`), and
 // after the result the word for it. Along the bottom is what to do.
@@ -246,15 +225,14 @@ export function frame(st, r, word) {
   const { W, H, s, ink, screen } = st, left = max(0, ceil(r.beats - max(0, r.beat)));
   const pop = r.beat - floor(r.beat) < 0.25;
   glow(st); // 🟢🔴 A win flashes green and a loss red, as in every AC game (GAMES.md).
-  if (r.run) timeline(st, r, pop);
   if (!r.result) for (let i = 0; i < left; i++) {
     const x = round(W / 2 - left * 2) + i * 4, last = i === left - 1;
     st.r(plum, x, H - 5 - (last && pop), 3, 3);
     st.r(left < 4 ? pink : cream, x + 1, H - 4 - (last && pop));
   }
   const box = (c, x, y, w, h) => ink(c).box(x, y, w, h), mid = round(screen.width / 2), wide = screen.width - 6 * s;
-  // The big words sit in the sky: under the corner label and the timeline, over the scene (some 56 units of it stand on the floor).
-  const top = max(r.run ? 12 * s : 22, round(screen.height * 0.1)), room = (st.floor - 56) * s - top;
+  // The big words sit in the sky: under the corner label, over the scene (some 56 units of it stand on the floor).
+  const top = max(22, round(screen.height * 0.1)), room = (st.floor - 56) * s - top;
   const now = r.clock.time().getTime(), said = r.said;
   if (r.result) {
     const won = r.result === "win", since = r.beat - r.at;
@@ -265,6 +243,9 @@ export function frame(st, r, word) {
   } else if (said?.sung && now < said.till + 250) {
     type(box, set(said.sung, wide, room, 3 * s, s), mid, top + 2 * s, { t: (now - said.at) / 1000, edge: plum, plain: cream, lit: gold, sung: pink, rim: s });
   }
+  // 🎙️ New words on the screen are called out, once (`adlib`, in onebut).
+  if (!word) r.called = null;
+  else if (!r.result && word !== r.called && r.adlib?.(String(word)) !== false) r.called = word;
   if (!r.result && word !== "" && word != null) {
     const fit = set(String(word), wide, max(10, H - 12 - st.floor) * s, 2 * s, s);
     // Before the game opens the words hop together; in it, one a beat, in turn.

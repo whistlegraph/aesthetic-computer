@@ -3,8 +3,8 @@
 // hold to fill Ink with water and let go as the wave passes, to jet along
 // on it. Three good jets reach the rock. Off the wave, the jet is a dribble.
 
-import { after, again, crossed, cue, end, leave, press, round, since, tick, up } from "../lib/onebut.mjs?v=1a59ba047873";
-import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, crossed, cue, end, leave, press, round, since, tick, up } from "../lib/onebut.mjs?v=952222028181";
+import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 import { backdrop, bubble, coral, fish, kelp, lilac, mascot, pale, rock, stone, teal, wreck } from "../lib/onebut-sea.mjs?v=91113dc3d649";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
@@ -17,7 +17,7 @@ const scale = ["f4", "a4", "c5", "f5"];
 let r, waves, rode, done, held, jet, dribble;
 
 function start($) {
-  r = round($, 12, { set: "sea", call: "squirt" });
+  r = round($, 12, { set: "sea", call: "squirt", hud: ["deepskyblue", "white"] });
   waves = [2, 4, 6, 8, 10].filter((at) => at + flight < r.beats); // The beats a wave passes Ink on.
   rode = []; // The waves Ink has jetted on.
   done = 0; // Good jets so far.

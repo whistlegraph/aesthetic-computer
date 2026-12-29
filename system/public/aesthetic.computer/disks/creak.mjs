@@ -3,8 +3,8 @@
 // cookie jar: a tap is one step, a hold let go is a hop over a board.
 // Two of the boards creak. The first creak stirs the cat; the second wakes it.
 
-import { after, again, crossed, end, leave, press, round, since, tick, up } from "../lib/onebut.mjs?v=1a59ba047873";
-import { amber, frame, glass, gold, pink, plum, rose, oval, shower, stage, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, crossed, end, leave, press, round, since, tick, up } from "../lib/onebut.mjs?v=952222028181";
+import { amber, frame, glass, gold, pink, plum, rose, oval, shower, stage, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 import { candle, cat, cobweb, mascot, pane, room } from "../lib/onebut-spooky.mjs?v=811bbb4dafa2";
 
 const { abs, floor, min, round: whole, sin, PI } = Math;
@@ -15,7 +15,7 @@ const halls = [[2, 4], [2, 6], [4, 6]];
 let r, creaky, at, shown, held, creaks, stirred, plays = 0;
 
 function start($) {
-  r = round($, 12, { set: "spooky", call: "creak" });
+  r = round($, 12, { set: "spooky", call: "creak", hud: ["tan", "peru"] });
   creaky = r.level < 2 ? halls[(r.level + plays++) % halls.length] : [2, 4, 6];
   at = shown = creaks = 0; // The board Wisp is on, where it is drawn, and the creaks so far.
   held = null; // The beat the press began on.

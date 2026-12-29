@@ -2,8 +2,8 @@
 // One button. Every press is a puff under Bolt's saucer, and it sinks by
 // itself: keep it in the beam until the beats run out.
 
-import { after, again, crossed, end, leave, press, round, tick } from "../lib/onebut.mjs?v=1a59ba047873";
-import { amber, frame, gold, ice, oval, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, crossed, end, leave, press, round, tick } from "../lib/onebut.mjs?v=952222028181";
+import { amber, frame, gold, ice, oval, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 import { backdrop, chip, glow, mascot, satellite, steel } from "../lib/onebut-space.mjs?v=e1c3f3a5ed27";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
@@ -12,7 +12,7 @@ const scale = ["a4", "c5", "d5", "e5", "g5", "a5", "c6"];
 let r, high, rise, out, last, half;
 
 function start($) {
-  r = round($, 9, { set: "space", call: "hover" });
+  r = round($, 9, { set: "space", call: "hover", hud: ["lime", "aqua"] });
   high = rise = out = 0; // Units above the middle of the beam, and units a beat.
   last = -9;
   half = max(13, 17 - r.level); // The beam is twice this tall.

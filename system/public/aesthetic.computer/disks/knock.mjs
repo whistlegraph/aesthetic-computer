@@ -2,8 +2,8 @@
 // One button. The owl hoots a little pattern and the porch lanterns light
 // to it. Then it is your turn: knock it back on the same beats.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
-import { candy, frame, glint, gold, ice, moon, oval, pink, pixel, plum, quaver, rose, shower, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=952222028181";
+import { candy, frame, glint, gold, ice, moon, oval, pink, pixel, plum, quaver, rose, shower, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 import { boards, glow, lantern, mascot, mauve, night, owl, pumpkin } from "../lib/onebut-spooky.mjs?v=811bbb4dafa2";
 
 const { abs, floor, max, min, random, round: whole, sin, PI } = Math;
@@ -12,7 +12,7 @@ const rise = ["d5", "f5", "a5", "d6"];
 let r, hoots, hits, misses, knocked, lit;
 
 function start($) {
-  r = round($, 10, { set: "spooky", call: "knock" });
+  r = round($, 10, { set: "spooky", call: "knock", hud: ["khaki", "peru"] });
   const all = r.level < 2 ? easy : [...easy, ...more];
   hoots = all[floor(random() * all.length)]; // The beats of the first bar it hoots on.
   hits = hoots.map(() => 0); // 1 is knocked back and -1 is let go by.

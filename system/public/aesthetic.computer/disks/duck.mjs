@@ -4,8 +4,8 @@
 // falls after each pass, and a ghost that stays hidden catches none. Every
 // candy is needed, so Wisp has to come up between the passes.
 
-import { after, again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=1a59ba047873";
-import { candy, frame, glint, gold, oval, pixel, shower, stage } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=952222028181";
+import { candy, frame, glint, gold, oval, pixel, shower, stage } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 import { backdrop, bat, lantern, mascot, pumpkin, tombstone, tree } from "../lib/onebut-spooky.mjs?v=811bbb4dafa2";
 
 const { abs, floor, min, round: whole, sin, PI } = Math;
@@ -15,7 +15,7 @@ const grass = [112, 190, 164], soil = [58, 106, 124];
 let r, sweeps, have, ducked, low, caught;
 
 function start($) {
-  r = round($, 11, { set: "spooky", call: "duck" });
+  r = round($, 11, { set: "spooky", call: "duck", hud: ["orange", "yellow"] });
   sweeps = r.beats < 10 ? [3] : [4, 8]; // The beats the light is on Wisp.
   have = sweeps.map(() => false); // The candy caught after each pass.
   ducked = false;

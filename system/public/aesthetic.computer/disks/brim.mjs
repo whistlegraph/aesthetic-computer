@@ -3,8 +3,8 @@
 // Short of them, pour once more; past them, or short again, it is lost:
 // two pours, so the glass cannot be crept up a drip at a time.
 
-import { after, again, crossed, end, leave as quiet, press, round, tick, up } from "../lib/onebut.mjs?v=1a59ba047873";
-import { amber, bun, clouds, frame, glass, gold, hills, ice, land, leaf, moss, oval, pink, plum, rose, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, crossed, end, leave as quiet, press, round, tick, up } from "../lib/onebut.mjs?v=952222028181";
+import { amber, bun, clouds, frame, glass, gold, hills, ice, land, leaf, moss, oval, pink, plum, rose, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 
 const { floor, min, max, round: whole } = Math;
 const low = 0.5, high = 0.9; // The marks, as shares of the glass.
@@ -12,7 +12,7 @@ const scale = ["c5", "d5", "e5", "g5", "a5", "c6", "d6", "e6", "g6"];
 let r, fill, pours, pouring, pour;
 
 function start($) {
-  r = round($, 11, { call: "brim" });
+  r = round($, 11, { call: "brim", hud: ["tan", "white"] });
   fill = pours = 0;
   hush();
 }

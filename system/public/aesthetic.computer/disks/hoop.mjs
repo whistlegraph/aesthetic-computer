@@ -4,8 +4,8 @@
 // The ball falls as a ball does, and comes off the rim, the board and the
 // grass. One basket wins; a miss is another try while the beats last.
 
-import { after, again, end, leave as quit, press, round, since, tick, up } from "../lib/onebut.mjs?v=1a59ba047873";
-import { amber, bun, clouds, frame, gold, hills, land, leaf, moss, oval, plum, rose, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, end, leave as quit, press, round, since, tick, up } from "../lib/onebut.mjs?v=952222028181";
+import { amber, bun, clouds, frame, gold, hills, land, leaf, moss, oval, plum, rose, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 
 const { abs, cos, floor, hypot, min, random, round: whole, sin, PI } = Math;
 // The court is measured from the bun's paws: x to the right and y up, in
@@ -20,7 +20,7 @@ let held, shot, hum, sway; // The beat a hold began; the ball in the air; the wi
 
 function start($) {
   hum?.kill(0.03);
-  r = round($, 12, { call: "hoop" });
+  r = round($, 12, { call: "hoop", hud: ["orange", "white"] });
   // Near, middle or far, as far as the screen has room for; later laps wind faster and show less arc.
   reach = min(44 + 7 * floor(random() * 3), floor(stage($).W / 2) + 14);
   wind = r.level < 2 ? 4 : r.level < 4 ? 3 : 2.5;
@@ -75,7 +75,7 @@ function paint($) {
   const won = r.result === "win", lost = r.result === "lose";
   const ox = cx - 25, oy = f + grass, hx = ox + reach, hy = oy - rise; // The paws and the rim, on the stage.
   sky(st, [132, 196, 255], [226, 250, 222]);
-  sun(p, 14, 14, b);
+  sun(p, 14, 32, b); // Under the corner label, not behind it.
   clouds(st, b);
   hills(st, leaf);
   land(st, [196, 240, 160], moss);
@@ -152,7 +152,7 @@ function sim($) {
   if (r.result) return;
   // A miss comes back to the paws for another try.
   if (shot && (shot.bounces > 1 || shot.x < -45 || shot.x > reach + 40 || b - shot.at > 4)) shot = null;
-  if (b < r.beats + (shot ? 2 : 0)) return;
+  if (b < r.beats + (shot ? 1 : 0)) return; // A ball in the air has one beat more: a run's slot ends two beats on.
   hum?.kill(0.04);
   held = hum = null;
   end(r, false, sound);

@@ -8,8 +8,8 @@
 // join. It moves on by itself, or at a press. `tally:sea` hands on to that
 // set of `1buts` once it has been read.
 
-import { cue, down, leave, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
-import { bun, candy, cream, dusk, frost, gold, heart, hills, hollow, land, pink, plum, rose, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { cue, down, leave, round, since, tick } from "../lib/onebut.mjs?v=952222028181";
+import { bun, candy, cream, dusk, frost, gold, heart, hills, hollow, land, pink, plum, rose, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 import { set, type } from "../lib/onebut-type.mjs?v=27888a5863ed";
 import { board } from "../lib/games.mjs?v=57d6dc0f0aa6";
 import { ErrorCorrectLevel, qrcode as qr } from "../dep/@akamfoad/qr/qr.mjs";
@@ -22,7 +22,7 @@ const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const places = { sea, space, spooky }; // The meadow's own is drawn here.
 const asked = [["how'd", 0], [" you", 0.25], [" do?", 0.5]]; // The question: a word every half beat from beat 0.
 const first = 1.5; // The beat the first heart rings in on.
-let r, next, gone, place;
+let r, next, voice, gone, place;
 let row, step, landing, good; // This lap's games, the beats between two hearts, the beat the count lands on, and whether it went well.
 let turn; // The beat the stage turns from the hearts to the players.
 let key, ladder; // The tune of the set, and the notes the hearts climb.
@@ -32,13 +32,14 @@ const spaced = (text) => text.replace(/ /g, "  "); // The small face's space is 
 
 function boot($) {
   const tune = $.system.merry?.tune, run = $.system.merry?.judged ? $.system.merry : null;
-  r = round($, 18, { set: typeof tune === "string" ? tune : "meadow", call: "tally" });
+  r = round($, 18, { set: typeof tune === "string" ? tune : "meadow", call: "tally", hud: ["gold", "hotpink", "white"] });
   who = null;
   me = $.handle?.();
   code ||= qr(list, { errorCorrectLevel: ErrorCorrectLevel.L }).modules; // A clean screen needs little correction: fewer, larger cells.
   board(r.set).then((found) => (who = found)); // 🏆 Read while the hearts ring in.
   place = places[r.set];
-  next = $.colon[0];
+  voice = $.colon.find((word) => word === "jeffrey" || word === "prutti"); // The ad-lib voice the run asked for.
+  next = $.colon.find((word) => word !== voice);
   gone = false;
   // This lap's games, or as many as one row holds.
   row = run ? run.outcomes.slice(-min(run.pipeline.length - 1, floor((stage($).W - 8) / 7))) : [];
@@ -56,7 +57,7 @@ function hand({ system, jump }) {
   if (gone) return;
   gone = true;
   system.stopMerryPipeline?.({ reason: "next set", jumpAfter: false });
-  jump(`1buts~${next}~on`);
+  jump(`1buts~${next}~on${voice ? "~" + voice : ""}`);
 }
 
 function paint($) {
@@ -161,6 +162,8 @@ function sim($) {
     ? { ...ring, tone: ladder[min(rung++, ladder.length - 1)] }
     : { ...sigh, tone: key.lose[1][1], duration: 0.14, volume: 0.24 }));
   // The count lands as a result does in the tune: a run up, or a soft fall.
+  // 🎙️ And the ad-lib voice calls it out.
+  if (row.length && r.was < landing && r.beat >= landing) r.adlib(`${row.filter((game) => game.won).length} won`);
   if (row.length && good) key.win.forEach((tone, i) => cue(r, sound, landing + i * 0.125, { ...ring, tone, volume: 0.32 }));
   else if (row.length) key.lose.forEach(([tone, slide], i) => cue(r, sound, landing + i * 0.5, { ...sigh, tone, slide }));
   [ladder[2], ladder[4]].forEach((tone, i) => cue(r, sound, turn + i * 0.25, { ...ring, tone, volume: 0.22 })); // The stage turns.

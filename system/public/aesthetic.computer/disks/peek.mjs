@@ -2,14 +2,14 @@
 // One button. The bun is down its burrow. Its ears show a beat before it
 // pops up: press while it is up. A press too soon sends it back down once.
 
-import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
-import { bark, bun, clouds, frame, hills, land, leaf, moss, oval, plum, shower, sky, stage, sun } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=952222028181";
+import { bark, bun, clouds, frame, hills, land, leaf, moss, oval, plum, shower, sky, stage, sun } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 
 const { floor, max, min, round: whole, random } = Math;
 let r, pops, stay, scared, rustle;
 
 function start($) {
-  r = round($, 11, { call: "peek" });
+  r = round($, 11, { call: "peek", hud: ["lime", "tan"] });
   stay = max(1, 2 - r.level * 0.25); // Beats it stays up.
   const first = 2 + floor(random() * 2);
   pops = [first, first + stay + 2];

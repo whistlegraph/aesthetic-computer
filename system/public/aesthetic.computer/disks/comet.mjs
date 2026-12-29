@@ -3,8 +3,8 @@
 // Bolt's hoop: press as its head goes in, and hold until the last of its
 // tail is through. A short one comes first, then a long one; one held whole wins.
 
-import { after, again, crossed, cue, end, leave as quiet, press, round, since, tick, up } from "../lib/onebut.mjs?v=1a59ba047873";
-import { frame, glint, gold, ice, oval, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, crossed, cue, end, leave as quiet, press, round, since, tick, up } from "../lib/onebut.mjs?v=952222028181";
+import { frame, glint, gold, ice, oval, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 import { backdrop, chip, glow, mascot, shell, steel } from "../lib/onebut-space.mjs?v=e1c3f3a5ed27";
 
 const { abs, floor, hypot, max, min, round: whole, sin, sqrt, PI } = Math;
@@ -12,7 +12,7 @@ const ticks = ["g5", "a5"];
 let r, passes, tried, swing, caught, held, hum;
 
 function start($) {
-  r = round($, 10, { set: "space", call: "comet" });
+  r = round($, 10, { set: "space", call: "comet", hud: ["white", "aqua", "skyblue"] });
   // Each comet: the beat its head is in the hoop, and the beats of tail behind it.
   passes = r.beats > 8 ? [{ at: 3, len: 1 }, { at: 6, len: 2 }] : [{ at: 3, len: 1.5 }];
   tried = []; // The passes that have had their swing.

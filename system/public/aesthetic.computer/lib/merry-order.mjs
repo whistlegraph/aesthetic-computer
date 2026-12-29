@@ -88,6 +88,13 @@ export function merryPrefix(tour) {
   return {prefix, uniform};
 }
 
+// A name with a color to each letter, for the corner label. The colors march
+// a letter along with every step of `beat`.
+export function marching(name, colors, beat = 0) {
+  const n = colors.length;
+  return [...name].map((letter, i) => "\\" + colors[(((i - beat) % n) + n) % n] + "\\" + letter).join("");
+}
+
 // Move each interior word toward its new slot, left to right. Entries may share a name.
 export function merryHudLine(tour, width, step, glyphWidth = 6) {
   const {prefix, uniform} = merryPrefix(tour);
@@ -100,11 +107,22 @@ export function merryHudLine(tour, width, step, glyphWidth = 6) {
   }
   const active = tour.displayPiece ? tour.pipeline.find(e => e.piece === tour.displayPiece) : tour.pipeline[tour.currentIndex];
   const slash = "\\";
-  // 🏁 A judged run is a game: its label is the piece now playing, and the
-  // pieces draw the run's timeline themselves (`system.merry.marks`).
+  // 🏁 A judged run is a game: its label is the run's timeline. A slot won
+  // is a green plus and one lost a red minus; what is to come is a dot, and
+  // a tally a star. The piece now playing is spelled out, in the colors it
+  // asks for (`tour.hud`: they march a letter a beat) until it is won or lost.
   if (tour.judged && active) {
-    const name = (active.label || active.piece).split(":")[0];
-    return {rich: slash+"yellow"+slash+name, plain: name};
+    const hud = tour.hud?.index === tour.currentIndex ? tour.hud : {};
+    const slots = tour.pipeline.map((entry, i) => {
+      const name = (entry.label || entry.piece).split(":")[0], mark = tour.marks?.[i];
+      const color = mark === "win" ? "lime" : mark === "lose" ? "red" : "gray";
+      if (entry === active) return {plain: name, rich: mark === "win" || mark === "lose" ? slash+color+slash+name : marching(name, hud.colors || ["yellow"], hud.beat)};
+      if (mark) return {plain: mark === "win" ? "+" : mark === "lose" ? "-" : ".", rich: slash+color+slash+(mark === "win" ? "+" : mark === "lose" ? "-" : ".")};
+      return name === "tally" ? {plain: "*", rich: slash+"yellow"+slash+"*"} : {plain: ".", rich: slash+"white"+slash+"."};
+    });
+    // Spaced out where the screen has the room, and shoulder to shoulder where it does not.
+    const roomy = slots.reduce((sum, slot) => sum + slot.plain.length + 1, 0) * glyphWidth <= width - 12, gap = roomy ? " " : "";
+    return {rich: slots.map(slot => slot.rich).join(gap), plain: slots.map(slot => slot.plain).join(gap)};
   }
   const styled = prefix.replace(/:bpm[\d.]+/, word => slash + (tour.tempoHover ? "yellow" : "cyan") + slash + word + slash + "pink" + slash);
   let rich = slash+"pink"+slash+styled, plain = prefix, used = prefix.length;

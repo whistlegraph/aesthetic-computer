@@ -3,8 +3,8 @@
 // right, a beat apart, each with its own note. Then the track goes dark and
 // they come down it: press to change lane, and dodge them from memory.
 
-import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
-import { frame, glint, gold, pink, shower, stage, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=952222028181";
+import { frame, glint, gold, pink, shower, stage, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 import { asteroid, backdrop, glow, rocket } from "../lib/onebut-space.mjs?v=e1c3f3a5ed27";
 
 const { floor, max, min, random, round: whole, sin, PI } = Math;
@@ -13,7 +13,7 @@ const side = () => (random() < 0.5 ? -1 : 1);
 let r, lane, rocks, moved, hit, passed;
 
 function start($) {
-  r = round($, 11, { set: "space", call: "dodge" });
+  r = round($, 11, { set: "space", call: "dodge", hud: ["silver", "orangered"] });
   lane = side();
   // Called on beats 1, 2 and 3, once the announcer is done; down the track
   // from beat 5.5. The first comes down the rocket's own lane, so staying put

@@ -2,8 +2,8 @@
 // One button. Ink carries a pearl back and forth over a yawning clam: press
 // to let it go and land it in the shell. A miss leaves one more pearl.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
-import { frame, gold, glint, leaf, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=952222028181";
+import { frame, gold, glint, leaf, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 import { backdrop, bowl, bubble, coral, coralRed, dome, fish, kelp, lilac, mascot, pearl, rock, school, starfish, teal } from "../lib/onebut-sea.mjs?v=91113dc3d649";
 
 const { abs, cos, floor, max, min, round: whole, sin, PI } = Math;
@@ -13,7 +13,7 @@ const spots = [-18, 0, 18]; // Where the clam may sit: Ink is over each on a bea
 let r, clam, pearls, drop, spilt, thud, plays = 0;
 
 function start($) {
-  r = round($, 12, { set: "sea", call: "pearl" });
+  r = round($, 12, { set: "sea", call: "pearl", hud: ["lightpink", "white"] });
   clam = spots[(1 + r.level + plays++) % 3]; // The middle first, then each side.
   pearls = 2;
   drop = null; // The pearl in the water: the beat it was let go and where.

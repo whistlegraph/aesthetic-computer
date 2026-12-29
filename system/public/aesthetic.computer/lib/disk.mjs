@@ -16060,9 +16060,11 @@ async function makeFrame({ data: { type, content } }) {
           Math.floor(Math.max(0, performance.now() - tour.reshuffledAt) / 230 * tour.pipeline.length)) : 0;
         const index = tour.displayPiece || tour.currentIndex;
         const bpm = tour.displayBpm ?? tour.bpm;
-        if (merryLabelCache?.tour !== tour || merryLabelCache.index !== index || merryLabelCache.step !== step ||
+        // A judged run's label is its timeline: it moves with each result and each beat of the game.
+        const marks = tour.judged ? (tour.hud?.beat ?? "") + "|" + (tour.marks || []).join() : "";
+        if (merryLabelCache?.tour !== tour || merryLabelCache.marks !== marks || merryLabelCache.index !== index || merryLabelCache.step !== step ||
             merryLabelCache.hover !== tour.tempoHover || merryLabelCache.bpm !== bpm || merryLabelCache.cycle !== tour.cycleCount || merryLabelCache.width !== screen.width) {
-          merryLabelCache = {tour, index, step, hover:tour.tempoHover, bpm, cycle: tour.cycleCount, width: screen.width, ...merryHudLine(tour, screen.width, step, tf?.blockWidth || DEFAULT_TYPEFACE_BLOCK_WIDTH)};
+          merryLabelCache = {tour, index, step, marks, hover:tour.tempoHover, bpm, cycle: tour.cycleCount, width: screen.width, ...merryHudLine(tour, screen.width, step, tf?.blockWidth || DEFAULT_TYPEFACE_BLOCK_WIDTH)};
         }
         if (currentHUDQR) $api.hud.qr(null);
         if (currentHUDTxt !== merryLabelCache.rich || forceTinyHudLabel) {

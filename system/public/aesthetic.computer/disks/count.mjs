@@ -2,8 +2,8 @@
 // One button. The moon base charger holds a few empty batteries: press once
 // for each of them and then stop. One press too many blows the fuse.
 
-import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
-import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=952222028181";
+import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 import { backdrop, base, battery, mascot, steel, visor } from "../lib/onebut-space.mjs?v=e1c3f3a5ed27";
 
 const { abs, floor, random, round: whole, sin, PI } = Math;
@@ -12,7 +12,7 @@ const wait = 1.5; // Beats of hands off before a full charger counts.
 let r, need, got, full, last;
 
 function start($) {
-  r = round($, 10, { set: "space", call: "count" });
+  r = round($, 10, { set: "space", call: "count", hud: ["yellow", "skyblue"] });
   const asked = +$.params?.[0]; // `count 4` asks for four.
   need = asked >= 3 && asked <= 5 ? asked : 3 + floor(random() * (r.beats < 8 ? 1 : 3)); // A short slot keeps it to three.
   got = 0;

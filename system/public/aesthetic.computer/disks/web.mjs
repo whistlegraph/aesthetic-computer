@@ -3,8 +3,8 @@
 // faster: hold to slow it, and bring it to the fly's shelf gently. Too fast
 // and the thread twangs it back up, once; held all the way, it never arrives.
 
-import { after, again, crossed, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=1a59ba047873";
-import { frame, gold, oval, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, crossed, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=952222028181";
+import { frame, gold, oval, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 import { candle, cobweb, gable, mascot, pane, room, spider } from "../lib/onebut-spooky.mjs?v=811bbb4dafa2";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
@@ -16,7 +16,7 @@ const scale = ["d6", "c6", "a5", "g5", "f5", "d5", "c5", "a4", "g4", "f4"];
 let r, drop, speed, braking, twang;
 
 function start($) {
-  r = round($, 11, { set: "spooky", call: "web" });
+  r = round($, 11, { set: "spooky", call: "web", hud: ["white", "silver"] });
   drop = speed = 0;
   braking = false;
   twang = -9; // The beat the thread snapped it back up.

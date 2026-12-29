@@ -3,8 +3,8 @@
 // it around before it steps off an end. A star waits near each end, and the
 // moon is won with both: turning early, or tapping about, never reaches one.
 
-import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
-import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=952222028181";
+import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 import { backdrop, half, mascot, planet } from "../lib/onebut-space.mjs?v=e1c3f3a5ed27";
 
 const { abs, floor, min, random, round: whole, sin, PI } = Math;
@@ -14,7 +14,7 @@ const butter = [250, 238, 186], honey = [232, 214, 160];
 let r, pos, dir, turned, warned, stars;
 
 function start($) {
-  r = round($, 9, { set: "space", call: "moonwalk" });
+  r = round($, 9, { set: "space", call: "moonwalk", hud: ["silver", "gold"] });
   pos = 0;
   dir = random() < 0.5 ? -1 : 1;
   turned = -9;

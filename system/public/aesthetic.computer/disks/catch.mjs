@@ -4,8 +4,8 @@
 // starts on the wrong side for the first, and more than two hops before a
 // starfish lands leave Ink too giddy to hold it: mashing catches nothing.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
-import { cream, frame, gold, hollow, oval, pink, shower, stage, stars } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=952222028181";
+import { cream, frame, gold, hollow, oval, pink, shower, stage, stars } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 import { backdrop, coral, jelly, kelp, mascot, rock, starfish } from "../lib/onebut-sea.mjs?v=91113dc3d649";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
@@ -18,7 +18,7 @@ const tones = ["a5", "c6", "f6"];
 let r, side, hop, hops, drift, falls, need, caught, missed, last, plays = 0;
 
 function start($) {
-  r = round($, 11, { set: "sea", call: "catch" });
+  r = round($, 11, { set: "sea", call: "catch", hud: ["coral", "yellow"] });
   hop = last = -9;
   hops = 0; // Since the last starfish landed.
   drift = max(2, 3 - r.level * 0.25); // Beats each one is on its way down.

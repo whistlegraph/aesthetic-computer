@@ -3,23 +3,31 @@
 // where a win or a loss goes. The beat is the network clock's 120 BPM, the
 // same one `merry:tune` plays on, so a game's cues land in the tune. In a
 // `merry:wins` run the result moves the run on; alone, the game plays its
-// own tune and starts over. An announcer calls each game and its result.
+// own tune and starts over. An announcer calls each game and its result, and
+// a second voice ad-libs what to do as the words come up.
 
 import { beatMs, cheer, hush, playTune } from "./merry-tune.mjs?v=84a3854957a8";
 import { reels } from "./onebut-calls.mjs?v=7588a70613bb";
+import { adlibs } from "./onebut-adlibs.mjs?v=30f4783f0312";
+import { marching } from "./merry-order.mjs?v=0a5d4d877f12";
 import { result } from "./games.mjs?v=57d6dc0f0aa6";
 
 export const down = (e) => (e.is("touch") || e.is("keyboard:down:space")) && !e.repeat;
 export const up = (e) => e.is("lift") || e.is("keyboard:up:space");
 
 let stopTune; // The tune of a game played alone.
+// 🎙️ The ad-libs have two voices, to hear against each other. They take
+// turns: a set about on the tour, a lap about in one set. `ringer:jeffrey`
+// (or `:prutti`) asks for one.
+const voices = Object.keys(adlibs), sets = Object.keys(reels);
 
 // One play of up to `beats` beats. Beat 0 is the first even beat after a
 // breath, so a game opens on the tune's strong beat; before it, the count is
 // negative. In a run the slot may leave fewer beats than the game asks for.
 // `set` names the game's set: its tune when it plays alone and its reel of
-// calls. `call` is what the announcer says as the game opens.
-export function round({ system, clock, sound, net, gpuFrame, store, authorize, handle }, beats = 12, { set = "meadow", call } = {}) {
+// calls. `call` is what the announcer says as the game opens. `hud` is the
+// game's own colors for its name in the corner label.
+export function round({ system, clock, sound, net, gpuFrame, store, authorize, handle, colon, hud: corner }, beats = 12, { set = "meadow", call, hud = ["yellow", "white"] } = {}) {
   // 🧊 The scenes are boxes and words: have them recorded and drawn by the GPU.
   if (gpuFrame) {
     gpuFrame.paints = true;
@@ -34,6 +42,7 @@ export function round({ system, clock, sound, net, gpuFrame, store, authorize, h
   const reel = reels[set], r = {
     clock, sound, zero, beat, was: beat, dt: 0, set, run, gpu: gpuFrame,
     calls: reel?.calls, length: reel?.length, voice: null, call,
+    hud, corner, step: null, // 🏷️ The corner label: the game's colors, and the beat they last marched on.
     name: call, who: { store, authorize, handle }, // The game on the roll, and whose record a result joins (lib/games.mjs).
     beats: run ? Math.max(4, Math.min(beats, Math.floor((slotEnd - zero) / beatMs) - 2)) : beats,
     level: run?.cycleCount || 0, // Each lap of a looping run asks for a little more.
@@ -43,8 +52,12 @@ export function round({ system, clock, sound, net, gpuFrame, store, authorize, h
     result: null, // "win" | "lose"
     at: 0, // The beat the result came on.
   };
+  const who = voices.find((voice) => colon?.includes(voice)) || voices[(Math.max(0, sets.indexOf(set)) + r.level) % voices.length];
+  r.lib = adlibs[who]?.[set];
+  r.adlib = (words) => adlib(r, words); // For `frame`, which knows the words (onebut-art).
   console.log(`🥁 round ${zero} of ${r.beats} beats`); // Beat 0 in clock ms, for anything that plays along.
   if (reel) net?.preload?.(reel.file).then((id) => (r.voice = id)).catch(() => {}); // A game still plays unannounced.
+  if (r.lib) net?.preload?.(r.lib.file).then((id) => (r.ad = id)).catch(() => {});
   return r;
 }
 
@@ -65,6 +78,24 @@ export function say(r, key, volume = 0.72) {
   return true;
 }
 
+// 🎙️ An ad-lib: the second voice calls out `words`, what the game has just
+// put on the screen, from one side and then the other. The count-in is the
+// announcer's: an ad-lib waits for beat 0 and for the announcer to finish a
+// line, and a new ad-lib fades out the one before it.
+// False is "not yet": ask again with the next frame, if the words still stand.
+export function adlib(r, words, volume = 0.55) {
+  const span = r.lib?.lines[words];
+  if (!span || r.result) return true; // Nothing to say.
+  const now = r.clock.time().getTime();
+  if (!r.ad || r.beat < 0 || (r.call && r.beat < 1.5) || now < (r.said?.till || 0) - 150 || now < (r.cried || 0) + 350) return false;
+  r.shout?.kill?.(0.2);
+  r.side = -(r.side || 0.3);
+  r.shout = r.sound?.play?.(r.ad, { from: span[0] / r.lib.length, to: span[1] / r.lib.length, volume, pan: r.side, at: Date.now() + ahead });
+  r.cried = now;
+  console.log(`🎙️ ad-lib ${words}`);
+  return true;
+}
+
 // The beat right now, for a press.
 export const since = (r) => (r.clock.time().getTime() - r.zero) / beatMs;
 
@@ -74,6 +105,15 @@ export function tick(r) {
   r.beat = since(r);
   r.dt = Math.min(0.1, Math.max(0, (r.beat - r.was) * beatMs / 1000));
   if (r.call && r.beat < 1.5 && say(r, r.call)) r.call = null; // Called once, as the game opens.
+  // 🏷️ The game's name in the corner label wears its colors, which march a
+  // letter a beat. In a run the label is the run's timeline, and the name
+  // is one slot of it (`merryHudLine`).
+  const step = Math.floor(r.beat);
+  if (step !== r.step && r.name) {
+    r.step = step;
+    if (r.run) r.run.hud = { index: r.run.currentIndex, colors: r.hud, beat: step };
+    else r.corner?.label?.(marching(r.name, r.result ? [r.result === "win" ? "lime" : "red"] : r.hud, step), undefined, 0, r.name);
+  }
   return r;
 }
 
@@ -94,6 +134,8 @@ export function end(r, won, sound) {
   if (r.result) return;
   r.result = won ? "win" : "lose";
   r.at = since(r);
+  r.shout?.kill?.(0.08); // The result has the floor.
+  r.step = null; // And the corner label shows it with the next tick.
   console.log(`🥁 ${r.result} on beat ${r.at.toFixed(2)}${r.gpu?.available ? ", drawn by the GPU" : ""}`);
   r.report?.(r.result); // The run moves on in time.
   if (r.name) result(r.who, r.name, won).catch((err) => console.warn("🏁 result not kept:", err));

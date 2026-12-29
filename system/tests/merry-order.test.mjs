@@ -98,7 +98,18 @@ test("the judged flag travels through the merry routers and the label", async ()
   assert.equal(merryPrefix({loop: true, judged: true, tune: true, pipeline: [{duration: 7}, {duration: 5}]}).prefix, "merryo:wins:tune");
   assert.equal(run(merryo, "merryo:wins:tune-sea:8-pearl"), "prompt~merryo:wins:tune-sea 8-pearl");
   assert.equal(merryPrefix({loop: true, judged: true, tune: "sea", pipeline: [{duration: 7}, {duration: 5}]}).prefix, "merryo:wins:tune-sea");
-  // A judged run is a game: its corner label is the piece now playing.
-  const game = {loop: true, judged: true, tune: "sea", currentIndex: 1, pipeline: [{piece: "pearl", duration: 8}, {piece: "tally:space", duration: 5}]};
-  assert.equal(merryHudLine(game, 300, 0).plain, "tally");
+  // A judged run is a game: its corner label is the run's timeline, with the piece now playing spelled out.
+  const game = {loop: true, judged: true, tune: "sea", currentIndex: 1, marks: ["win"], pipeline: [{piece: "pearl", duration: 8}, {piece: "tally:space", duration: 5}]};
+  assert.equal(merryHudLine(game, 300, 0).plain, "+ tally");
+  const lap = {judged: true, currentIndex: 2, marks: ["win", "lose"], hud: {index: 2, colors: ["gold", "white"], beat: 1},
+    pipeline: ["ringer", "brim", "puff:prutti", "dont", "tally"].map(piece => ({piece, duration: 8}))};
+  assert.equal(merryHudLine(lap, 300, 0).plain, "+ - puff . *");
+  assert.equal(merryHudLine(lap, 60, 0).plain, "+-puff.*"); // Shoulder to shoulder on a narrow screen.
+  // The piece now playing wears its own colors, marching a letter a beat, until it is won or lost.
+  assert.equal(merryHudLine(lap, 300, 0).rich, "\\lime\\+ \\red\\- \\white\\p\\gold\\u\\white\\f\\gold\\f \\white\\. \\yellow\\*");
+  lap.marks[2] = "lose";
+  assert.match(merryHudLine(lap, 300, 0).rich, /\\red\\puff /);
+  lap.hud.index = 1; // Colors left behind by the piece before are not this one's.
+  lap.marks.length = 2;
+  assert.match(merryHudLine(lap, 300, 0).rich, /\\yellow\\p\\yellow\\u/);
 });

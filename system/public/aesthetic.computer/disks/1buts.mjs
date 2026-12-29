@@ -3,6 +3,8 @@
 // ends when it is won or lost and the next starts on the beat; a tally
 // closes every set. `1buts` tours the four sets round and round;
 // `1buts sea` (or meadow, space, spooky) stays in one set and laps it.
+// A second voice ad-libs what to do, @jeffrey's on one set and Pruttivox on
+// the next; `1buts sea prutti` (or `jeffrey`) keeps to one of them.
 
 const sets = {
   meadow: "8-ringer 8-brim 8-puff 6-dont 8-peek 8-leap 8-hoop",
@@ -17,10 +19,13 @@ export function boot({ jump, params }) {
   const tune = set === "meadow" ? "tune" : "tune-" + set;
   // On the tour the tally hands on to the set after: `1buts sea on`.
   const next = names[(names.indexOf(set) + 1) % names.length];
+  const voice = params.find((word) => word === "jeffrey" || word === "prutti");
+  const games = voice ? sets[set].replace(/\S+/g, `$&:${voice}`) : sets[set];
+  const also = voice ? ":" + voice : "";
   // Ten seconds for the tally: the question, a heart a half beat, the count
   // read, then the players' board and time to scan the code.
-  jump(one ? `prompt~merryo:wins:${tune} ${sets[set]} 10-tally~!autorun`
-    : `prompt~merry:wins:${tune} ${sets[set]} 10-tally:${next}~!autorun`);
+  jump(one ? `prompt~merryo:wins:${tune} ${games} 10-tally${also}~!autorun`
+    : `prompt~merry:wins:${tune} ${games} 10-tally:${next}${also}~!autorun`);
 }
 
 export const nohud = true;

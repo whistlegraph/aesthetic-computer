@@ -3,8 +3,8 @@
 // dozes. It stirs on the third beat and looks on the fourth: let go before
 // it does, and hold again when it nods off.
 
-import { after, again, crossed, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=1a59ba047873";
-import { amber, bark, cream, frame, glint, gold, oval, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { after, again, crossed, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=952222028181";
+import { amber, bark, cream, frame, glint, gold, oval, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=557ecc282c6f";
 import { backdrop, bubble, coral, dome, kelp, lilac, mascot, rock, shell, teal, wreck } from "../lib/onebut-sea.mjs?v=91113dc3d649";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
@@ -14,7 +14,7 @@ const scale = ["f4", "g4", "a4", "c5", "d5", "f5", "g5", "a5", "c6"];
 let r, way, far, sneaking;
 
 function start($) {
-  r = round($, 12, { set: "sea", call: "shy" });
+  r = round($, 12, { set: "sea", call: "shy", hud: ["orchid", "turquoise"] });
   way = min(50, max(22, (r.beats - 3) * 9)); // Units to the treasure: fewer in a short play.
   far = 0;
   sneaking = false;
