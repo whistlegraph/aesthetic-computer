@@ -17,8 +17,9 @@ export function boot({ jump, params }) {
   const tune = set === "meadow" ? "tune" : "tune-" + set;
   // On the tour the tally hands on to the set after: `1buts sea on`.
   const next = names[(names.indexOf(set) + 1) % names.length];
-  jump(one ? `prompt~merryo:wins:${tune} ${sets[set]} 4-tally~!autorun`
-    : `prompt~merry:wins:${tune} ${sets[set]} 5-tally:${next}~!autorun`);
+  // Six seconds for the tally: the question, a heart a half beat, and the count read.
+  jump(one ? `prompt~merryo:wins:${tune} ${sets[set]} 6-tally~!autorun`
+    : `prompt~merry:wins:${tune} ${sets[set]} 6-tally:${next}~!autorun`);
 }
 
 export const nohud = true;

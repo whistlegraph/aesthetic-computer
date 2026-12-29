@@ -1,24 +1,40 @@
 // Tally, 26.12.28
-// The count of a judged merry run: a heart for each game won, a hollow one
-// for each lost. It moves on by itself, or at a press. `tally:sea` hands on
-// to that set of `1buts` once it has been read.
+// The report card of a judged merry run. "How'd you do?" is asked in the
+// announcer's big letters, a note to a word. Then a heart rings in for each
+// game of the lap: a step up the tune's chord for one won, a low note for
+// one lost, and the count climbs under them. It moves on by itself, or at a
+// press. `tally:sea` hands on to that set of `1buts` once it has been read.
 
-import { down, leave, round, since, tick } from "../lib/onebut.mjs?v=a24338a43048";
-import { bun, candy, dusk, gold, heart, hills, hollow, land, pixel, plum, rose, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=45e25cb45323";
-import * as sea from "../lib/onebut-sea.mjs?v=4b3825bd0f72";
-import * as space from "../lib/onebut-space.mjs?v=9d9a53f887de";
-import * as spooky from "../lib/onebut-spooky.mjs?v=e77d7417684e";
+import { cue, down, leave, round, since, tick } from "../lib/onebut.mjs?v=a813115958ec";
+import { bun, candy, cream, dusk, frost, gold, heart, hills, hollow, land, pink, plum, rose, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=45e25cb45323";
+import { set, type } from "../lib/onebut-type.mjs?v=27888a5863ed";
+import { beatMs, tunes } from "../lib/merry-tune.mjs?v=722610c176e9";
+import * as sea from "../lib/onebut-sea.mjs?v=71e48c6f3a15";
+import * as space from "../lib/onebut-space.mjs?v=e00b20152e51";
+import * as spooky from "../lib/onebut-spooky.mjs?v=c0e43a74ac6f";
 
-const { abs, floor, min, round: whole, sin, PI } = Math;
+const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const places = { sea, space, spooky }; // The meadow's own is drawn here.
+const asked = [["how'd", 0], [" you", 0.25], [" do?", 0.5]]; // The question: a word every half beat from beat 0.
+const first = 1.5; // The beat the first heart rings in on.
 let r, next, gone, place;
+let row, step, landing, good; // This lap's games, the beats between two hearts, the beat the count lands on, and whether it went well.
+let key, ladder; // The tune of the set, and the notes the hearts climb.
 
 function boot($) {
-  const tune = $.system.merry?.tune;
+  const tune = $.system.merry?.tune, run = $.system.merry?.judged ? $.system.merry : null;
   r = round($, 8, { set: typeof tune === "string" ? tune : "meadow", call: "tally" });
   place = places[r.set];
   next = $.colon[0];
   gone = false;
+  // This lap's games, or as many as one row holds.
+  row = run ? run.outcomes.slice(-min(run.pipeline.length - 1, floor((stage($).W - 8) / 7))) : [];
+  step = max(0.125, min(0.5, (r.beats - first - 2) / max(1, row.length))); // All of them in, with two beats left to read the count.
+  landing = first + row.length * step + 0.5;
+  good = 2 * row.filter((game) => game.won).length >= row.length;
+  key = tunes[r.set] || tunes.meadow;
+  const lower = (tone) => tone.replace(/\d/, (octave) => octave - 1);
+  ladder = [...key.win.map(lower), ...key.win.slice(1)]; // The win chord from an octave under, and on up.
 }
 
 // On to the next set: this run is over, and the launcher starts another.
@@ -30,7 +46,7 @@ function hand({ system, jump }) {
 }
 
 function paint($) {
-  const st = stage($), { r: p, cx, floor: f, W, s, ink } = st, b = r.beat;
+  const st = stage($), { r: p, cx, floor: f, W, H, s, ink, screen } = st, b = r.beat;
   const run = $.system.merry?.judged ? $.system.merry : null;
   if (place) place.backdrop(st, b);
   else {
@@ -39,25 +55,43 @@ function paint($) {
     hills(st, [150, 120, 214], 12);
     land(st, [214, 170, 236], [150, 112, 200], 0, false);
   }
-  // Bunting.
+  // Bunting, under the corner label and over the words.
+  const line = max(6, whole(20 / s) + 1);
   for (let i = 0; i * 8 < W; i++) {
-    const y = 13 + whole(sin((i * 8 / W) * PI) * 5);
+    const y = line + whole(sin((i * 8 / W) * PI) * 4);
     p([rose, gold, white, dusk][i % 4], i * 8 + 1, y, 5, 2);
     p([rose, gold, white, dusk][i % 4], i * 8 + 2, y + 2, 3, 2);
     p(plum, i * 8, y - 1, 8);
   }
-  const happy = !run || run.won >= run.lost;
-  const hop = f - whole(abs(sin(b * PI)) * (happy ? 4 : 0)), look = happy ? "joy" : "open";
-  if (place) place.mascot(p, cx, hop, { look, arms: happy ? 1 : 0, wave: b });
+  const shown = row.filter((game, i) => b >= first + i * step), wins = shown.filter((game) => game.won).length;
+  const landed = !run || b >= landing, glad = landed && good; // The bunny waits for the count, as you do.
+  const hop = f - whole(abs(sin(b * PI)) * (glad ? 4 : 0)), look = glad ? "joy" : "open";
+  if (place) place.mascot(p, cx, hop, { look, arms: glad ? 1 : 0, wave: b });
   else bun(p, cx, hop, { look });
-  // This lap's games, or as many as one row holds.
-  const row = run ? run.outcomes.slice(-min(run.pipeline.length - 1, floor((W - 8) / 7))) : [];
-  const x = cx - floor((row.length * 7) / 2);
-  row.forEach(({ won }, i) => pixel(p, heart, won ? candy : hollow, x + i * 7, f - 42 - (won && floor(b * 2) % row.length === i ? 1 : 0)));
-  const say = !run ? "press for 1buts" : `${run.won} won`, y = (f + 6) * s;
-  ink(plum).write(say, { center: "x", y: y + 1, size: 2 });
-  ink(white).write(say, { center: "x", y, size: 2 });
-  if (next) ink(255, 255, 255, 170).write(`next: ${next}`, { center: "x", y: y + 22 });
+  const box = (c, bx, by, w, h) => ink(c).box(bx, by, w, h), mid = whole(screen.width / 2), wide = screen.width - 6 * s;
+  // A heart for each game, in over the mascot's head, twice the size where the row has the room: each hops as it rings.
+  const dot = row.length * 12 * s <= wide ? 2 * s : s, x = mid - whole((row.length * 6 - 1) * dot / 2), hy = (f - 26) * s - 5 * dot;
+  shown.forEach(({ won }, i) => {
+    const fresh = b - first - i * step < 0.25, bob = landed && won && floor(b * 2) % row.length === i;
+    const colors = won ? candy : hollow, y = hy - (fresh ? dot : bob ? s : 0);
+    heart.forEach((bits, j) => [...bits].forEach((bit, k) => colors[bit] && box(colors[bit], x + (i * 6 + k) * dot, y + j * dot, dot, dot)));
+  });
+  // The question fills the sky between the bunting and the hearts.
+  const top = (line + 10) * s, room = hy - 3 * s - top, q = set(asked, wide, room, 3 * s, s);
+  type(box, q, mid, top + max(0, (room - q.h) >> 1), { t: (b * beatMs) / 1000, edge: plum, plain: cream, lit: gold, sung: pink, rim: s });
+  // The answer, under the floor: the count hops at each game won, and dances once it has landed well.
+  const y = (f + 3) * s, under = (H - f - 8) * s, beat = b - floor(b) < 0.25;
+  if (!run) {
+    const fit = set("press for 1buts", wide, under, 2 * s, s);
+    type(box, fit, mid, y, { edge: plum, plain: white, rim: s, lift: (w) => (beat && floor(b) % fit.words === w ? s : 0) });
+  } else if (shown.length) {
+    const fit = set([[String(wins)], [" w"], ["o"], ["n"]], wide, under, 3 * s, s);
+    const rang = first + row.findLastIndex((game, i) => game.won && i < shown.length) * step; // The beat of the last heart won.
+    const lift = (w, part) => (landed ? (good ? whole((fit.k * (1 + sin((b - landing) * 2 * PI - (w * 2 + part) * 0.9))) / 2) : 0)
+      : wins && b - rang < 0.25 ? 2 * s : 0);
+    type(box, fit, mid, y, { edge: plum, plain: !landed ? white : good ? gold : frost, rim: s, lift });
+  }
+  if (next) ink(255, 255, 255, 170).write(`next: ${next}`, { center: "x", y: screen.height - 12 });
 }
 
 function act($) {
@@ -69,12 +103,24 @@ function act($) {
 }
 
 function sim($) {
+  const { sound } = $, ring = { type: "harp", duration: 0.3, volume: 0.3 };
+  const sigh = { type: "triangle", duration: 0.24, attack: 0.02, decay: 0.5, vibrato: 0.3, volume: 0.32 };
   tick(r);
+  // 🎶 The question, sung by the harp: down a step, then up, as a question goes.
+  [2, 1, 3].forEach((rung, i) => cue(r, sound, i * 0.5, { ...ring, tone: ladder[rung] }));
+  // A heart at a time: one won is the next rung up, one lost a low note.
+  let rung = 0;
+  row.forEach((game, i) => cue(r, sound, first + i * step, game.won
+    ? { ...ring, tone: ladder[min(rung++, ladder.length - 1)] }
+    : { ...sigh, tone: key.lose[1][1], duration: 0.14, volume: 0.24 }));
+  // The count lands as a result does in the tune: a run up, or a soft fall.
+  if (row.length && good) key.win.forEach((tone, i) => cue(r, sound, landing + i * 0.125, { ...ring, tone, volume: 0.32 }));
+  else if (row.length) key.lose.forEach(([tone, slide], i) => cue(r, sound, landing + i * 0.5, { ...sigh, tone, slide }));
   if (next && r.beat >= r.beats) hand($);
 }
 
 function meta() {
-  return { title: "Tally", desc: "The count of a judged merry run." };
+  return { title: "Report Card", desc: "How'd you do? A heart for each game of a judged merry run." };
 }
 
 export { boot, paint, act, sim, leave, meta };

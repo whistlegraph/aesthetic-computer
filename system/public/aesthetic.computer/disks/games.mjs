@@ -5,9 +5,9 @@
 
 import { at, depth, games, record, title } from "../lib/games.mjs?v=c059ec1ad4c7";
 import { bun, cream, gold, ice, pink, plum } from "../lib/onebut-art.mjs?v=45e25cb45323";
-import { mascot as ink } from "../lib/onebut-sea.mjs?v=4b3825bd0f72";
-import { mascot as bolt } from "../lib/onebut-space.mjs?v=9d9a53f887de";
-import { mascot as wisp } from "../lib/onebut-spooky.mjs?v=e77d7417684e";
+import { mascot as ink } from "../lib/onebut-sea.mjs?v=71e48c6f3a15";
+import { mascot as bolt } from "../lib/onebut-space.mjs?v=e00b20152e51";
+import { mascot as wisp } from "../lib/onebut-spooky.mjs?v=c0e43a74ac6f";
 
 const { abs, floor, max, min } = Math;
 const SMALL = "MatrixChunky8", HEAD = 20; // The corner label's zone stays clear (SCREEN.md).

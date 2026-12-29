@@ -3,9 +3,9 @@
 // rock: a row of bubbles shows where it will land. Short of the rock, Ink
 // swims back for one more go; past it, the trip is over.
 
-import { after, again, crossed, end, leave, press, round, since, tick, up } from "../lib/onebut.mjs?v=a24338a43048";
+import { after, again, crossed, end, leave, press, round, since, tick, up } from "../lib/onebut.mjs?v=a813115958ec";
 import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=45e25cb45323";
-import { backdrop, bubble, coral, fish, kelp, lilac, mascot, pale, rock, stone, teal, wreck } from "../lib/onebut-sea.mjs?v=4b3825bd0f72";
+import { backdrop, bubble, coral, fish, kelp, lilac, mascot, pale, rock, stone, teal, wreck } from "../lib/onebut-sea.mjs?v=71e48c6f3a15";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const span = 80; // Units a full jet carries Ink.

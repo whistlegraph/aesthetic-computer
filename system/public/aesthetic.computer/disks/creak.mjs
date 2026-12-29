@@ -2,9 +2,9 @@
 // One button. Hold to tiptoe Wisp down the creaky hall to the cookie jar.
 // The cat's ears twitch a beat before it looks: let go until it dozes off.
 
-import { after, again, crossed, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=a24338a43048";
+import { after, again, crossed, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=a813115958ec";
 import { amber, frame, glass, gold, pink, plum, rose, oval, shower, stage, white } from "../lib/onebut-art.mjs?v=45e25cb45323";
-import { candle, cat, cobweb, mascot, pane, room } from "../lib/onebut-spooky.mjs?v=e77d7417684e";
+import { candle, cat, cobweb, mascot, pane, room } from "../lib/onebut-spooky.mjs?v=c0e43a74ac6f";
 
 const { abs, floor, min, round: whole, sin, PI } = Math;
 const grace = 0.3; // Beats the cat takes to find its focus.
