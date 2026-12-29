@@ -2,9 +2,9 @@
 // One button. Ink carries a pearl back and forth over a yawning clam: press
 // to let it go and land it in the shell. A miss leaves one more pearl.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=9ea4a8644bab";
-import { frame, gold, glint, leaf, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=5e90ecefa56d";
-import { backdrop, bowl, bubble, coral, coralRed, dome, fish, kelp, lilac, mascot, pearl, rock, school, starfish, teal } from "../lib/onebut-sea.mjs?v=fec06ac1f639";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
+import { frame, gold, glint, leaf, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { backdrop, bowl, bubble, coral, coralRed, dome, fish, kelp, lilac, mascot, pearl, rock, school, starfish, teal } from "../lib/onebut-sea.mjs?v=91113dc3d649";
 
 const { abs, cos, floor, max, min, round: whole, sin, PI } = Math;
 const reach = 26; // How far Ink swims to each side of the middle.
@@ -19,10 +19,12 @@ function start($) {
   drop = null; // The pearl in the water: the beat it was let go and where.
   spilt = [];
   thud = -9;
+  console.log(`🥁 clam at: ${clam}`); // The layout, for anything that plays along.
 }
 
 // Where Ink is at beat `b`, in units from the middle. It turns every four beats.
-const sway = (b) => -reach * cos(max(0, b) * PI / 4);
+// Ink starts at the end far from the clam, so the first press is never a free one.
+const sway = (b) => (clam < 0 ? reach : -reach) * cos(max(0, b) * PI / 4);
 
 // How far from the middle of the clam a pearl may land.
 const mouth = () => max(7, 11 - r.level * 0.5);

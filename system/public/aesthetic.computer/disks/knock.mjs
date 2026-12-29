@@ -2,9 +2,9 @@
 // One button. The owl hoots a little pattern and the porch lanterns light
 // to it. Then it is your turn: knock it back on the same beats.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=9ea4a8644bab";
-import { candy, frame, glint, gold, ice, moon, oval, pink, pixel, plum, quaver, rose, shower, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=5e90ecefa56d";
-import { boards, glow, lantern, mascot, mauve, night, owl, pumpkin } from "../lib/onebut-spooky.mjs?v=88451ae09959";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
+import { candy, frame, glint, gold, ice, moon, oval, pink, pixel, plum, quaver, rose, shower, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { boards, glow, lantern, mascot, mauve, night, owl, pumpkin } from "../lib/onebut-spooky.mjs?v=811bbb4dafa2";
 
 const { abs, floor, max, min, random, round: whole, sin, PI } = Math;
 const easy = [[0, 1, 2], [0, 2], [0, 1, 3]], more = [[0, 2, 3], [0, 1, 2, 3]];

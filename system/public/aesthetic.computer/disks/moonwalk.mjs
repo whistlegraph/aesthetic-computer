@@ -1,10 +1,11 @@
 // Moonwalk, 26.12.28
 // One button. Bolt walks along a little half moon by itself: press to turn
-// it around before it steps off an end.
+// it around before it steps off an end. A star waits near each end, and the
+// moon is won with both: turning early, or tapping about, never reaches one.
 
-import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=9ea4a8644bab";
-import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=5e90ecefa56d";
-import { backdrop, half, mascot, planet } from "../lib/onebut-space.mjs?v=cf59b65bafee";
+import { after, again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
+import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { backdrop, half, mascot, planet } from "../lib/onebut-space.mjs?v=e1c3f3a5ed27";
 
 const { abs, floor, min, random, round: whole, sin, PI } = Math;
 const edge = 26; // How far from the middle Bolt can stand, in units.
@@ -18,7 +19,7 @@ function start($) {
   dir = random() < 0.5 ? -1 : 1;
   turned = -9;
   warned = false;
-  stars = [-21, 21]; // One to pick up near each end.
+  stars = [-18, 18]; // One to pick up near each end: both, to win.
 }
 
 const pace = () => min(14, 10 + r.level); // Units a beat.
@@ -58,7 +59,7 @@ function paint($) {
     step: walk && floor(b * 2) % 2 ? dir : walk ? -dir : 0, squash: b - turned < 0.2 ? 1 : 0, blink: b - floor(b) < 0.25,
   });
   shower(st, x, y - 22, t, won);
-  frame(st, r, shaky ? "turn around!" : b < 0 ? "stay on the moon" : "tap to turn around");
+  frame(st, r, shaky ? "turn around!" : b < 0 ? "get both stars" : "tap to turn around");
 }
 
 function act($) {
@@ -79,7 +80,8 @@ function sim($) {
   const near = stars.find((s) => abs(s - pos) < 3);
   if (near) {
     stars = stars.filter((s) => s !== near);
-    sound.synth({ type: "sine", tone: "a6", duration: 0.2, attack: 0.002, decay: 0.8, volume: 0.26 });
+    sound.synth({ type: "sine", tone: stars.length ? "e6" : "a6", duration: 0.2, attack: 0.002, decay: 0.8, volume: 0.26 });
+    if (!stars.length) return end(r, true, sound);
   }
   if (left() < warn && !warned) {
     warned = true;
@@ -89,10 +91,7 @@ function sim($) {
     sound.synth({ type: "square", tone: "a4", slide: "a2", duration: 0.5, volume: 0.2 });
     return end(r, false, sound);
   }
-  if (r.beat >= r.beats - 1) {
-    sound.synth({ type: "harp", tone: "a6", duration: 0.3, volume: 0.4 });
-    end(r, true, sound);
-  }
+  if (r.beat >= r.beats - 1) end(r, false, sound); // Still on the moon, but a star short.
 }
 
 function meta() {

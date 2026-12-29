@@ -1,27 +1,32 @@
 // Catch, 26.12.28
 // One button. Starfish drift down on the left or the right, one every two
-// beats: press to hop Ink to the other side. Catch three of the four.
+// beats: press to hop Ink to the other side. Catch three of the four. Ink
+// starts on the wrong side for the first, and more than two hops before a
+// starfish lands leave Ink too giddy to hold it: mashing catches nothing.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=9ea4a8644bab";
-import { cream, frame, gold, hollow, oval, pink, shower, stage, stars } from "../lib/onebut-art.mjs?v=5e90ecefa56d";
-import { backdrop, coral, jelly, kelp, mascot, rock, starfish } from "../lib/onebut-sea.mjs?v=fec06ac1f639";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
+import { cream, frame, gold, hollow, oval, pink, shower, stage, stars } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { backdrop, coral, jelly, kelp, mascot, rock, starfish } from "../lib/onebut-sea.mjs?v=91113dc3d649";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const lane = 17; // Units from the middle to each side.
 const grace = 0.35; // Beats a starfish takes from Ink's reach to the sand.
 const hues = [gold, pink, [255, 168, 140], [170, 236, 160]];
-const orders = [[1, 1, -1, 1], [-1, 1, -1, -1], [1, -1, -1, 1], [1, -1, 1, 1]];
+// Two to each side in every order, so no one side catches three.
+const orders = [[1, 1, -1, -1], [-1, 1, -1, 1], [1, -1, -1, 1], [-1, -1, 1, 1]];
 const tones = ["a5", "c6", "f6"];
-let r, side, hop, drift, falls, need, caught, missed, last, plays = 0;
+let r, side, hop, hops, drift, falls, need, caught, missed, last, plays = 0;
 
 function start($) {
   r = round($, 11, { set: "sea", call: "catch" });
-  side = -1;
   hop = last = -9;
+  hops = 0; // Since the last starfish landed.
   drift = max(2, 3 - r.level * 0.25); // Beats each one is on its way down.
   falls = orders[(r.level + plays++) % orders.length].map((to, i) => ({ to, at: 3 + i * 2, got: null })).filter((s) => s.at < r.beats);
+  side = -(falls[0]?.to || 1); // Away from the first one: standing still catches too few.
   need = max(1, falls.length - 1); // Three of the four, in a full play.
   caught = missed = 0;
+  console.log(`🥁 starfish: ${falls.map((s) => (s.to < 0 ? "left" : "right")).join(" ")}`); // The layout, for anything that plays along.
 }
 
 function boot($) {
@@ -57,7 +62,7 @@ function paint($) {
       starfish(p, sx + whole(sin(b * PI) * 2 * (1 - min(1, d))), sy + (floor(b * 2) % 2), shade);
     }
   }
-  mascot(p, x, y, { look: won || b - last < 0.7 && caught ? "joy" : lost ? "dizzy" : missed && b - last < 0.7 ? "wow" : "open", arms: 1, wave: b * 2, squash: k < 1 ? -1 : 0 });
+  mascot(p, x, y, { look: won || b - last < 0.7 && caught ? "joy" : lost || hops > 2 ? "dizzy" : missed && b - last < 0.7 ? "wow" : "open", arms: 1, wave: b * 2, squash: k < 1 ? -1 : 0 });
   // The count, down the right edge: a hollow for each one still to catch.
   for (let i = 0; i < need; i++) starfish(p, W - 7, 8 + i * 11, i < caught ? hues[i] : [86, 96, 180], i < caught ? cream : [86, 96, 180]);
   shower(st, x, y - 22, t, won);
@@ -69,6 +74,7 @@ function act($) {
   if (!press(r, e)) return;
   side = -side;
   hop = since(r);
+  hops++;
   sound.synth({ type: "sine", tone: side > 0 ? "c6" : "g5", duration: 0.08, volume: 0.24 });
 }
 
@@ -81,12 +87,14 @@ function sim($) {
     // A note a beat ahead of each one, low for the left and high for the right.
     cue(r, sound, s.at - 1, { type: "sine", tone: s.to > 0 ? "c6" : "f5", duration: 0.1, volume: 0.24 });
     if (s.got !== null || r.beat < s.at) continue;
-    if (s.to === side) {
+    if (s.to === side && hops <= 2) {
+      hops = 0;
       s.got = true;
       s.done = last = r.beat;
       sound.synth({ type: "harp", tone: tones[min(2, caught)], duration: 0.3, volume: 0.45 });
       if (++caught >= need) return end(r, true, sound);
     } else if (r.beat >= s.at + grace) {
+      hops = 0;
       s.got = false;
       last = r.beat;
       sound.synth({ type: "sine", tone: "d4", slide: "a3", duration: 0.14, volume: 0.3 });

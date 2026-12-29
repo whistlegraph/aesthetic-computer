@@ -2,8 +2,8 @@
 // One button. The bun is down its burrow. Its ears show a beat before it
 // pops up: press while it is up. A press too soon sends it back down once.
 
-import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=9ea4a8644bab";
-import { bark, bun, clouds, frame, hills, land, leaf, moss, oval, plum, shower, sky, stage, sun } from "../lib/onebut-art.mjs?v=5e90ecefa56d";
+import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
+import { bark, bun, clouds, frame, hills, land, leaf, moss, oval, plum, shower, sky, stage, sun } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
 
 const { floor, max, min, round: whole, random } = Math;
 let r, pops, stay, scared, rustle;
@@ -13,6 +13,7 @@ function start($) {
   stay = max(1, 2 - r.level * 0.25); // Beats it stays up.
   const first = 2 + floor(random() * 2);
   pops = [first, first + stay + 2];
+  console.log(`🥁 pops on: ${pops.join(" ")}`); // The layout, for anything that plays along.
   scared = false;
   rustle = -9;
 }
@@ -68,7 +69,7 @@ function act($) {
   // Too soon: it hides. The first time it comes back later; the second ends it.
   rustle = b;
   sound.synth({ type: "noise-white", tone: 1400, duration: 0.12, volume: 0.12 });
-  if (scared || b > pops[0]) return end(r, false, sound);
+  if (scared) return end(r, false, sound);
   scared = true;
   pops = [-9, max(pops[1], b + 2.5)];
 }

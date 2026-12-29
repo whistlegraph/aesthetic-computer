@@ -3,9 +3,9 @@
 // dozes. It stirs on the third beat and looks on the fourth: let go before
 // it does, and hold again when it nods off.
 
-import { after, again, crossed, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=9ea4a8644bab";
-import { amber, bark, cream, frame, glint, gold, oval, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=5e90ecefa56d";
-import { backdrop, bubble, coral, dome, kelp, lilac, mascot, rock, shell, teal, wreck } from "../lib/onebut-sea.mjs?v=fec06ac1f639";
+import { after, again, crossed, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=1a59ba047873";
+import { amber, bark, cream, frame, glint, gold, oval, pink, plum, shower, stage, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { backdrop, bubble, coral, dome, kelp, lilac, mascot, rock, shell, teal, wreck } from "../lib/onebut-sea.mjs?v=91113dc3d649";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const looks = [3, 7, 11]; // The beats the fish turns round on; it looks for one.

@@ -2,8 +2,8 @@
 // One button. A bird hops along three little bells, one to a beat: ring the
 // big bell on the fourth.
 
-import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=9ea4a8644bab";
-import { amber, bark, bird, bun, clouds, frame, gold, hills, land, leaf, moss, oval, plum, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=5e90ecefa56d";
+import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
+import { amber, bark, bird, bun, clouds, frame, gold, hills, land, leaf, moss, oval, plum, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
 
 const { abs, floor, max, sin, PI } = Math;
 const tings = ["e6", "g6", "a6"];

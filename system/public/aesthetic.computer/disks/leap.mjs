@@ -2,12 +2,13 @@
 // One button. The bun runs through the meadow and a toadstool comes up on
 // every fourth beat: press to hop over it.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=9ea4a8644bab";
-import { amber, bun, candy, clouds, cream, frame, hills, land, leaf, moss, oval, pixel, plum, rose, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=5e90ecefa56d";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
+import { amber, bun, candy, clouds, cream, frame, hills, land, leaf, moss, oval, pixel, plum, rose, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
 
 const { abs, max, round: whole, sin, PI } = Math;
 const speed = 20; // Units of ground a beat.
 const air = 1.7, height = 19; // A hop, in beats and units.
+const breath = 0.3; // Beats on the ground before the next hop: hopping without a stop lands on a toadstool.
 const carrot = ["...l.l.", "....l..", "..#g#..", "..#g#..", "...#..."];
 let r, shrooms, jumped, hit;
 
@@ -60,7 +61,7 @@ function paint($) {
 
 function act($) {
   const { event: e, sound } = $;
-  if (!press(r, e) || up(since(r))) return;
+  if (!press(r, e) || since(r) - jumped < air + breath) return;
   jumped = since(r);
   sound.synth({ type: "sine", tone: "c5", slide: "c6", duration: 0.16, volume: 0.36 });
 }

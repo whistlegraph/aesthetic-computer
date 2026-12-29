@@ -1,11 +1,12 @@
 // Duck, 26.12.28
 // One button. A bat carries a lantern over the yard, twice. Hold to duck
 // Wisp behind the headstone while the light goes by, then let go: candy
-// falls after each pass, and a ghost that stays hidden catches none.
+// falls after each pass, and a ghost that stays hidden catches none. Every
+// candy is needed, so Wisp has to come up between the passes.
 
-import { after, again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=9ea4a8644bab";
-import { candy, frame, glint, gold, oval, pixel, shower, stage } from "../lib/onebut-art.mjs?v=5e90ecefa56d";
-import { backdrop, bat, lantern, mascot, pumpkin, tombstone, tree } from "../lib/onebut-spooky.mjs?v=88451ae09959";
+import { after, again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=1a59ba047873";
+import { candy, frame, glint, gold, oval, pixel, shower, stage } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { backdrop, bat, lantern, mascot, pumpkin, tombstone, tree } from "../lib/onebut-spooky.mjs?v=811bbb4dafa2";
 
 const { abs, floor, min, round: whole, sin, PI } = Math;
 const pass = 26; // Units the bat flies in a beat.
@@ -108,9 +109,9 @@ function sim($) {
   sweeps.forEach((at, i) => !ducked && !have[i] && b > at + 0.6 && b < sweeps[i + 1] - 0.6 && catches(i));
   if (!ducked && b > last + 0.6) {
     catches(sweeps.length - 1);
-    return end(r, true, sound);
+    return end(r, have.every(Boolean), sound); // One long hide through both passes misses the first candy.
   }
-  if (b >= r.beats) end(r, have.some(Boolean), sound); // Still hiding: only candy already caught counts.
+  if (b >= r.beats) end(r, false, sound); // Still hiding: the last candy is on the ground.
 }
 
 function meta() {

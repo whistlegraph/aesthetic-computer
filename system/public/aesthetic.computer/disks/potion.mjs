@@ -3,9 +3,9 @@
 // The sign shows the one the potion wants: press to drop it in as it passes
 // over. It comes round twice. A wrong one spoils the pot.
 
-import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=9ea4a8644bab";
-import { amber, bark, cream, frame, gold, ice, leaf, moss, oval, pink, pixel, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=5e90ecefa56d";
-import { candle, cobweb, mascot, rind, room, slime, squash } from "../lib/onebut-spooky.mjs?v=88451ae09959";
+import { after, again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
+import { amber, bark, cream, frame, gold, ice, leaf, moss, oval, pink, pixel, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { candle, cobweb, mascot, rind, room, slime, squash } from "../lib/onebut-spooky.mjs?v=811bbb4dafa2";
 
 const { abs, floor, max, min, random, round: whole, sin, PI } = Math;
 const speed = 13; // Units of line a beat.
@@ -22,10 +22,11 @@ let r, line, want, took, fell, snip;
 function start($) {
   r = round($, 10, { set: "spooky", call: "potion" });
   want = floor(random() * things.length);
-  const first = r.level ? floor(random() * 2) : 1; // The wanted one is second in line, and again two on. Later it may lead.
+  const first = floor(random() * 2); // The wanted one leads the line or is second in it, and comes again two on: the sign has to be read.
   line = [0, 1, 2, 3].map((i) => (i === first || i === first + 2 ? want : (want + 1 + floor(random() * (things.length - 1))) % things.length));
   took = -1;
   fell = snip = -9;
+  console.log(`🥁 wanted at: ${first} ${first + 2}`); // The layout, for anything that plays along.
 }
 
 const over = (i) => 2 + i * 2; // The beat on which thing `i` is over the pot.

@@ -8,15 +8,15 @@
 // join. It moves on by itself, or at a press. `tally:sea` hands on to that
 // set of `1buts` once it has been read.
 
-import { cue, down, leave, round, since, tick } from "../lib/onebut.mjs?v=9ea4a8644bab";
-import { bun, candy, cream, dusk, frost, gold, heart, hills, hollow, land, pink, plum, rose, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=5e90ecefa56d";
+import { cue, down, leave, round, since, tick } from "../lib/onebut.mjs?v=1a59ba047873";
+import { bun, candy, cream, dusk, frost, gold, heart, hills, hollow, land, pink, plum, rose, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
 import { set, type } from "../lib/onebut-type.mjs?v=27888a5863ed";
 import { board } from "../lib/games.mjs?v=57d6dc0f0aa6";
 import { ErrorCorrectLevel, qrcode as qr } from "../dep/@akamfoad/qr/qr.mjs";
 import { beatMs, tunes } from "../lib/merry-tune.mjs?v=84a3854957a8";
-import * as sea from "../lib/onebut-sea.mjs?v=fec06ac1f639";
-import * as space from "../lib/onebut-space.mjs?v=cf59b65bafee";
-import * as spooky from "../lib/onebut-spooky.mjs?v=88451ae09959";
+import * as sea from "../lib/onebut-sea.mjs?v=91113dc3d649";
+import * as space from "../lib/onebut-space.mjs?v=e1c3f3a5ed27";
+import * as spooky from "../lib/onebut-spooky.mjs?v=811bbb4dafa2";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const places = { sea, space, spooky }; // The meadow's own is drawn here.

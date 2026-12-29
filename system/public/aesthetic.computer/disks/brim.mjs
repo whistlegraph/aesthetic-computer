@@ -1,18 +1,19 @@
 // Brim, 26.12.28
 // One button. Hold to pour the juice and let go between the two marks.
-// Short of them, pour again; over the brim, it spills.
+// Short of them, pour once more; past them, or short again, it is lost:
+// two pours, so the glass cannot be crept up a drip at a time.
 
-import { after, again, crossed, end, leave as quiet, press, round, tick, up } from "../lib/onebut.mjs?v=9ea4a8644bab";
-import { amber, bun, clouds, frame, glass, gold, hills, ice, land, leaf, moss, oval, pink, plum, rose, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=5e90ecefa56d";
+import { after, again, crossed, end, leave as quiet, press, round, tick, up } from "../lib/onebut.mjs?v=1a59ba047873";
+import { amber, bun, clouds, frame, glass, gold, hills, ice, land, leaf, moss, oval, pink, plum, rose, shower, sky, stage, sun, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
 
 const { floor, min, max, round: whole } = Math;
 const low = 0.5, high = 0.9; // The marks, as shares of the glass.
 const scale = ["c5", "d5", "e5", "g5", "a5", "c6", "d6", "e6", "g6"];
-let r, fill, pouring, pour;
+let r, fill, pours, pouring, pour;
 
 function start($) {
   r = round($, 11, { call: "brim" });
-  fill = 0;
+  fill = pours = 0;
   hush();
 }
 
@@ -79,7 +80,9 @@ function act($) {
     pour = sound.synth({ type: "noise-white", tone: 900, duration: "🔁", attack: 0.03, volume: 0.1 });
   } else if (up(e) && pouring) {
     hush();
+    pours++;
     if (fill >= low && fill <= high) end(r, true, sound);
+    else if (fill > high || pours >= 2) end(r, false, sound); // Too full, or short twice.
     else sound.synth({ type: "sine", tone: 330, slide: 262, duration: 0.12, volume: 0.2 });
   }
 }

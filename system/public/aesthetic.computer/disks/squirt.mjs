@@ -1,29 +1,33 @@
 // Squirt, 26.12.28
-// One button. Hold to fill Ink with water and let go to jet over to the
-// rock: a row of bubbles shows where it will land. Short of the rock, Ink
-// swims back for one more go; past it, the trip is over.
+// One button, in and out like rowing. A wave rolls by every two beats:
+// hold to fill Ink with water and let go as the wave passes, to jet along
+// on it. Three good jets reach the rock. Off the wave, the jet is a dribble.
 
-import { after, again, crossed, end, leave, press, round, since, tick, up } from "../lib/onebut.mjs?v=9ea4a8644bab";
-import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=5e90ecefa56d";
-import { backdrop, bubble, coral, fish, kelp, lilac, mascot, pale, rock, stone, teal, wreck } from "../lib/onebut-sea.mjs?v=fec06ac1f639";
+import { after, again, crossed, cue, end, leave, press, round, since, tick, up } from "../lib/onebut.mjs?v=1a59ba047873";
+import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=a446a1cae6e1";
+import { backdrop, bubble, coral, fish, kelp, lilac, mascot, pale, rock, stone, teal, wreck } from "../lib/onebut-sea.mjs?v=91113dc3d649";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
-const span = 80; // Units a full jet carries Ink.
-const rockAt = 50, rockWide = 13; // The rock from Ink's seat, and how far off its middle a landing may be.
-const flight = 1; // Beats in the water.
-const scale = ["f4", "g4", "a4", "c5", "d5", "f5", "g5", "a5", "c6"];
-let r, mode, charge, jet;
+const rockAt = 50; // The rock, in units from Ink's seat.
+const jets = 3; // Good jets from the seat to the rock.
+const flight = 0.8; // Beats a jet lasts.
+const fill = 0.6; // Beats of hold that fill Ink up.
+const roll = 24; // Units a wave rolls in a beat.
+const scale = ["f4", "a4", "c5", "f5"];
+let r, waves, rode, done, held, jet, dribble;
 
 function start($) {
   r = round($, 12, { set: "sea", call: "squirt" });
-  mode = "sit"; // Then "fill", "jet", and "flop" after a short one.
-  charge = 0;
-  jet = null; // The beat Ink let go, how far it goes, and the beat it came down.
+  waves = [2, 4, 6, 8, 10].filter((at) => at + flight < r.beats); // The beats a wave passes Ink on.
+  rode = []; // The waves Ink has jetted on.
+  done = 0; // Good jets so far.
+  held = null; // The beat the fill began on.
+  jet = dribble = -9; // The beats of the last jet and the last dribble.
 }
 
-// Beats to fill right up.
-const full = () => max(3, 4 - r.level * 0.25);
-const good = (far) => abs(far - rockAt) <= rockWide;
+// How far off the wave a let-go may be, in beats.
+const slack = () => max(0.3, 0.45 - r.level * 0.03);
+const full = (b) => held !== null && b - held >= fill;
 
 function boot($) {
   start($);
@@ -52,57 +56,66 @@ function paint($) {
     p(plum, tx + i * 2 - 1, top - 3 - tuft, 3, 3 + tuft);
     p(i % 2 ? pink : rose, tx + i * 2, top - 2 - tuft, 2, 2 + tuft);
   }
-  // Where a jet of `far` units is after `k` of its flight.
-  const path = (far, k) => [x0 + far * k, y0 + ((good(far) ? top - 2 : f) - y0) * k - sin(k * PI) * (10 + far * 0.14)];
-  let x = x0, y = y0, look = "open", squash = 0, puff = 0;
-  if (mode === "fill") {
-    const far = charge * span, fine = good(far);
-    for (let k = 0.14; k < 1; k += 0.14) {
-      const [px, py] = path(far, k);
-      p([72, 40, 81, 110], px, py + 1, 2, 2);
-      p(fine ? gold : white, px, py, 2, 2);
-    }
-    const [lx, ly] = path(far, 1);
-    glint(p, min(W - 3, lx), ly - 2, 1 + (floor(b * 4) % 2), fine ? gold : white);
-    puff = charge * 3;
-    x += charge > 0.8 ? floor(b * 12) % 2 : 0;
-  } else if (jet) {
-    const back = jet.land ? min(1, (b - jet.land - 0.6) / (jet.back - 0.6)) : 0; // Of the swim back.
-    [x, y] = path(jet.far, min(1, (b - jet.at) / flight));
-    x = min(W - 9, x);
-    if (won) y -= whole(abs(sin(t * PI)) * 4);
-    else if (lost || (mode === "flop" && back < 0)) squash = 2; // Flat on the sand.
-    else if (mode === "jet") {
-      for (let i = 1; i < 4; i++) bubble(p, x - i * 5, y - 8 + ((i * 3 + floor(b * 8)) % 5), 1 + (i % 2));
-      look = "wow";
-      squash = -1;
-    } else {
-      x += (x0 - x) * back;
-      y += (y0 - y) * back - sin(back * PI) * 6;
-    }
-    if (squash > 0) look = "dizzy";
+  // Ink, a third of the way on for each jet, in an arc while one lasts.
+  const k = min(1, (b - jet) / flight), went = done - 1 + k, far = (jet > 0 ? went : done) / jets;
+  const flying = jet > 0 && k < 1, home = done >= jets && !flying;
+  let x = x0 + far * rockAt, y = y0 + (home ? top - 2 - y0 : 0) - (flying ? sin(k * PI) * 12 : 0);
+  if (done >= jets && flying) y += (top - 2 - y0) * k;
+  // The waves: a curl of bubbles that rolls up to Ink on the beat and on past.
+  if (!r.result) for (const at of waves) {
+    const wx = x0 + (done / jets) * rockAt - (at - b) * roll;
+    if (wx < -6 || wx > W + 6 || rode.includes(at)) continue;
+    p([255, 255, 255, 70], wx - 2, f - 46, 4, 46);
+    p([255, 255, 255, 150], wx - 1, f - 46, 1, 46);
+    for (let j = 0; j < 9; j++) bubble(p, wx + 2 - whole(sin(j * 0.7 + b * PI) * 4), f - 4 - j * 5, 2 - (j % 3 ? 0 : 1));
+    for (const d of [-3, 0, 3]) p(white, wx + d - 1, f - 48 - (d ? 0 : 2), 3, 2); // Its crest.
   }
-  if (won) look = "joy";
-  else if (lost) look = "dizzy";
+  for (let i = 1; i < jets; i++) glint(p, x0 + (i / jets) * rockAt, f - 1, done >= i ? 1 : 0, done >= i ? gold : white); // Where each jet comes down.
+  let look = "open", squash = 0, puff = 0;
+  const wave = waves.find((at) => !rode.includes(at) && at + slack() >= b), near = wave !== undefined && abs(wave - b) <= slack();
+  if (held !== null && !r.result) {
+    puff = min(1, (b - held) / fill) * 3;
+    x += full(b) ? floor(b * 12) % 2 : 0;
+    if (full(b)) look = "wow";
+  } else if (flying) {
+    for (let i = 1; i < 4; i++) bubble(p, x - i * 5, y - 8 + ((i * 3 + floor(b * 8)) % 5), 1 + (i % 2));
+    look = "wow";
+    squash = -1;
+  } else if (b - dribble < 0.6) {
+    bubble(p, x - 7, y - 6 - whole((b - dribble) * 8), 1); // All it had.
+    look = "dizzy";
+  }
+  if (won) {
+    look = "joy";
+    y -= whole(abs(sin(t * PI)) * 4);
+  } else if (lost) {
+    look = "dizzy";
+    squash = 2;
+  }
   if (!won) glint(p, tx, top - 12 + whole(sin(b * PI) * 1.5), 1, gold);
-  mascot(p, x, y, { look, squash, puff, wave: b * (mode === "flop" ? 4 : 1) });
+  mascot(p, x, y, { look, squash, puff, wave: b });
   shower(st, tx, top - 26, t, won);
-  frame(st, r, mode === "fill" ? (good(charge * span) ? "let go!" : charge * span > rockAt ? "too much!" : "hold...") : mode === "jet" ? "whee!" : jet ? "one more go" : "hold to fill up");
-}
-
-function launch(sound) {
-  mode = "jet";
-  jet = { at: since(r), far: charge * span };
-  sound.synth({ type: "sine", tone: "f5", slide: "f6", duration: 0.3, volume: 0.3 });
-  sound.synth({ type: "noise-white", tone: 1600, duration: 0.25, attack: 0.01, decay: 0.5, volume: 0.1 });
+  frame(st, r, flying ? "whee!" : held !== null ? (!full(b) ? "fill up..." : near ? "let go!" : "wait for the wave") : b - dribble < 0.8 ? "on the wave!" : done ? "again!" : "hold, let go on the wave");
 }
 
 function act($) {
   const { event: e, sound } = $;
-  if (press(r, e) && mode === "sit") {
-    mode = "fill";
-    charge = 0;
-  } else if (up(e) && mode === "fill" && !r.result) launch(sound);
+  if (press(r, e)) return void (held = since(r));
+  if (!up(e) || held === null || r.result) return;
+  const b = since(r), ready = full(b), wave = waves.find((at) => !rode.includes(at) && abs(at - b) <= slack());
+  held = null;
+  if (!ready || wave === undefined) return weak(sound);
+  rode.push(wave);
+  done++;
+  jet = b;
+  sound.synth({ type: "sine", tone: "f5", slide: "f6", duration: 0.3, volume: 0.3 });
+  sound.synth({ type: "noise-white", tone: 1600, duration: 0.25, attack: 0.01, decay: 0.5, volume: 0.1 });
+}
+
+// A let-go off the wave, or with too little in: a dribble that goes nowhere.
+function weak(sound) {
+  dribble = since(r);
+  sound.synth({ type: "sine", tone: "d4", slide: "a3", duration: 0.16, volume: 0.3 });
 }
 
 function sim($) {
@@ -110,30 +123,33 @@ function sim($) {
   tick(r);
   if (again(r)) return start($);
   if (r.result) return;
-  if (mode === "fill") {
-    // Every half beat a step up the scale: the rock is where it gets high.
-    charge = min(1, charge + r.dt * 2 / full());
-    if (crossed(r, floor(r.beat * 2) / 2)) sound.synth({ type: "harp", tone: scale[min(8, floor(charge * 9))], duration: 0.2, volume: 0.3 });
-    if (charge >= 1 || r.beat >= r.beats - flight) launch(sound);
-  } else if (mode === "jet" && r.beat >= jet.at + flight) {
-    if (good(jet.far)) {
-      sound.synth({ type: "harp", tone: "f6", duration: 0.4, volume: 0.5 });
-      return end(r, true, sound);
-    }
-    sound.synth({ type: "sine", tone: "d4", slide: "a3", duration: 0.16, volume: 0.32 });
-    if (jet.far > rockAt) return end(r, false, sound);
-    mode = "flop";
-    jet.land = r.beat;
-    jet.back = 1.1 + jet.far / span; // Beats on the sand and swimming back.
-  } else if (mode === "flop" && r.beat >= jet.land + jet.back) {
-    mode = "sit";
-    jet = null;
+  const b = r.beat;
+  for (const at of waves) {
+    // Breathe in a beat before each wave, and out as it passes.
+    cue(r, sound, at - 1, { type: "sine", tone: "c5", duration: 0.08, volume: 0.2 });
+    cue(r, sound, at, { type: "sine", tone: "f5", duration: 0.12, volume: 0.24 });
   }
-  if (r.beat >= r.beats) end(r, false, sound);
+  if (held !== null) {
+    // A step up the scale every quarter beat until Ink is full.
+    const step = floor((b - held) * 4);
+    if (step < 3 && crossed(r, held + (step + 1) / 4)) sound.synth({ type: "harp", tone: scale[step + 1], duration: 0.2, volume: 0.26 });
+    if (b - held > 3) { // Held too long, it all leaks out.
+      held = null;
+      weak(sound);
+    }
+  }
+  if (done >= jets) {
+    if (b < jet + flight) return;
+    sound.synth({ type: "harp", tone: "f6", duration: 0.4, volume: 0.5 });
+    return end(r, true, sound);
+  }
+  // Not enough waves left to get there.
+  const left = waves.filter((at) => !rode.includes(at) && at + slack() >= b).length;
+  if (left < jets - done || b >= r.beats) end(r, false, sound);
 }
 
 function meta() {
-  return { title: "Squirt", desc: "One button. Hold to fill up, let go to jet to the rock.", genre: "game" };
+  return { title: "Squirt", desc: "One button. Fill up, then let go as each wave passes to jet to the rock.", genre: "game" };
 }
 
 export { boot, paint, act, sim, leave, meta };
