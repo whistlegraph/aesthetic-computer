@@ -11,16 +11,17 @@
 import { cue, down, leave, round, since, tick } from "../lib/onebut.mjs?v=091055598d0a";
 import { bun, candy, cream, dusk, frost, gold, heart, hills, hollow, land, pink, plum, rose, sky, stage, stars, white } from "../lib/onebut-art.mjs?v=8e487a83e13c";
 import { set, type } from "../lib/onebut-type.mjs?v=27888a5863ed";
-import { board } from "../lib/games.mjs?v=24c1b947b2d9";
+import { board } from "../lib/games.mjs?v=986ae73c3678";
 import { ErrorCorrectLevel, qrcode as qr } from "../dep/@akamfoad/qr/qr.mjs";
-import { beatMs, tunes } from "../lib/merry-tune.mjs?v=bb119bcb7f27";
+import { beatMs, tunes } from "../lib/merry-tune.mjs?v=b89bda250ad3";
 import * as sea from "../lib/onebut-sea.mjs?v=0d6f5527f32d";
 import * as space from "../lib/onebut-space.mjs?v=9cbe9f5da9b2";
 import * as spooky from "../lib/onebut-spooky.mjs?v=a3ed4c23de1d";
 import * as spell from "../lib/spell-ink.mjs?v=a3c48c85b685";
+import * as tale from "../lib/onebut-tale.mjs?v=92e3e92626ed";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
-const places = { sea, space, spooky, spell }; // The meadow's own is drawn here.
+const places = { sea, space, spooky, spell, tale }; // The meadow's own is drawn here.
 const asked = [["how'd", 0], [" you", 0.25], [" do?", 0.5]]; // The question: a word every half beat from beat 0.
 const first = 1.5; // The beat the first heart rings in on.
 let r, next, voice, gone, place;

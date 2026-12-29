@@ -110,6 +110,24 @@ export const tunes = {
       ["d3", "d6", "c6", "a5", "f#5", "a5", "c6", "d6", "f#6"],
     ],
   },
+  // D, B minor, G, A: a soft walking tune for the tale (lib/onebut-tale.mjs),
+  // which sings its verse over it.
+  tale: {
+    live: true,
+    lead: { type: "triangle", duration: 0.3, attack: 0.01, decay: 0.6, volume: 0.13 },
+    bass: { type: "sine", volume: 0.28 },
+    win: ["d5", "f#5", "a5", "d6"], lose: [["a4", "f#4"], ["f#4", "d4"]],
+    bars: [
+      ["d3", "d5", 0, "f#5", 0, "a5", 0, "f#5", 0],
+      ["b2", "d5", 0, "f#5", 0, "b5", 0, "f#5", 0],
+      ["g2", "d5", 0, "g5", 0, "b5", 0, "g5", "e5"],
+      ["a2", "e5", 0, "a5", 0, "c#6", 0, "a5", 0],
+      ["d3", "a5", 0, "f#5", "d5", "f#5", 0, "a5", 0],
+      ["b2", "b5", 0, "f#5", "d5", "f#5", 0, "b5", 0],
+      ["g2", "g5", 0, "b5", "g5", "d6", 0, "b5", "g5"],
+      ["a2", "a5", 0, "c#6", "a5", "e5", "f#5", "a5", "c#6"],
+    ],
+  },
 };
 
 const named = (name) => tunes[name] || tunes.meadow;
@@ -123,9 +141,10 @@ export const hush = (seconds) => (kept.hushed = Date.now() + seconds * 1000);
 // (pop/onebut/bin/tunes.mjs): sixteen bars, 32 s, then 1.5 s of ringing
 // tail. A new copy starts on every 32 s of the clock, over the tail of the
 // last, so it never drifts off the beat. Until the file is in, and wherever
-// it cannot load, the tune below is played live in its place.
+// it cannot load, the tune below is played live in its place. A tune marked
+// `live` has no band yet.
 const loopMs = 32000, level = 0.7, soft = 0.4;
-const band = (name) => tunes[name] && `aesthetic.computer/lib/onebut/tune-${name}.mp3`;
+const band = (name) => tunes[name] && !tunes[name].live && `aesthetic.computer/lib/onebut/tune-${name}.mp3`;
 
 function strike(sound, tune, step, at) {
   const [bass, ...lead] = tune.bars[Math.floor(step / 8) % tune.bars.length], i = step % 8;

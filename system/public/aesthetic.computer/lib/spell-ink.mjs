@@ -5,8 +5,8 @@
 // resolution, laid out in the units a one-button stage counts in (onebut-art
 // `stage`), so a tap is found the same way it is drawn.
 
-import { glow } from "./games.mjs?v=24c1b947b2d9";
-import { stage } from "./onebut-art.mjs?v=8e487a83e13c";
+import { glow } from "./games.mjs?v=986ae73c3678";
+import { stage } from "./onebut-art.mjs?v=45db1fe3c5e0";
 import { measure, strokes, wrap } from "./toon-letters.mjs?v=035f63ff37f9";
 import { SIZE, BASELINE, ALPHABET, PALETTE, FRAMES } from "./aesel-guide-sprite.mjs?v=4d1d53915fce";
 

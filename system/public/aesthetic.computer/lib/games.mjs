@@ -30,6 +30,8 @@ export const games = [
   ...one("taprax", "focus stack tunnel aim align"),
   { name: "spell", says: "Word games, tapped: fill the gap, put the letters in order, find the one spelled right." },
   ...tapped("spell", "gap jumble extra spelt drizzle"),
+  { name: "tale", says: "One-button games that tell a story: a line of a verse to a game, and the picture it leaves." },
+  ...one("tale", "rise heap trot brace sunset"),
 
   { name: "patriarchassassin", ends: "win", says: "Creep up the hall while the patriarch looks away." },
   { name: "flower-eater", ends: "score", buttons: 1, says: "One button, one minute. Eat flowers and paint the sky." },

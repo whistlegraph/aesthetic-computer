@@ -6,7 +6,7 @@
 // drawn by spell-ink.
 
 import { end, since, tick } from "./onebut.mjs?v=091055598d0a";
-import { beatMs, hush } from "./merry-tune.mjs?v=bb119bcb7f27";
+import { beatMs, hush } from "./merry-tune.mjs?v=b89bda250ad3";
 import { said } from "./onebut-said.mjs?v=02f995533413";
 import { all, tricky, words } from "./spell-words.mjs?v=eb4d0a6d6b0d";
 

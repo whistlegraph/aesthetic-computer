@@ -3,7 +3,7 @@
 // played, its wins and losses (yours on this device, and everyone's), and
 // who leads its ladder. Tap a game to play it.
 
-import { at, depth, door, games, record, title } from "../lib/games.mjs?v=24c1b947b2d9";
+import { at, depth, door, games, record, title } from "../lib/games.mjs?v=986ae73c3678";
 import { bun, cream, gold, ice, pink, plum } from "../lib/onebut-art.mjs?v=8e487a83e13c";
 import { mascot as ink } from "../lib/onebut-sea.mjs?v=0d6f5527f32d";
 import { mascot as bolt } from "../lib/onebut-space.mjs?v=9cbe9f5da9b2";
