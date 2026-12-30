@@ -5,7 +5,7 @@
 
 import { again, crossed, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=b6f5cb604416";
 import { amber, cream, gold, hash, oval, plum } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
-import { aesel, frame, mix, orb, scene, sing, told } from "../lib/onebut-tale.mjs?v=1ff67e76d1fd";
+import { aesel, frame, mix, orb, scene, sing, told } from "../lib/onebut-tale.mjs?v=5c0841798c2a";
 
 const { floor, max, min, round: whole } = Math;
 const low = 0.62, high = 0.9; // The marks, as shares of standing.

@@ -20,6 +20,8 @@ no result, no game: a piece you can only poke at is a toy, and one you perform i
 
 **games hold games.** `1buts` is a set of sets of games. `rax` is a world, and its schemes (`raxball`, `rocket-fight`) are games inside it; rax is on the roll for that reason. `oskie` is a console for published `.oskie` games. a game that holds others has no `ends` of its own. a held game names its holder with `in`.
 
+**a game can be played somewhere else.** the Roblox titles (`roblox/titles/`) are on the roll with `out`, their address there, and `judge: "roblox"`: they have no piece here, report nothing here, and keep their own runs. each has a picture at `assets/games/<name>.png`.
+
 ## the words
 
 - **play**: one start of a game. the system counts it; a game does nothing (see telemetry).
@@ -48,7 +50,7 @@ no result, no game: a piece you can only poke at is a toy, and one you perform i
 
 ## addresses
 
-every game starts from one prompt line, and that line is its address: `ringer`, `1buts sea`, `rax raxball`, `oskie letter-thief`. words, not `?query` strings (`SCORE.md`). `games` lists the roll and starts whichever is tapped.
+every game starts from one prompt line, and that line is its address: `ringer`, `1buts sea`, `rax raxball`, `oskie letter-thief`. words, not `?query` strings (`SCORE.md`). `games` shows the roll as shelves of pictures, a shelf a holder, and starts whichever is tapped. a game with `out` opens its address there instead.
 
 ## tables
 
@@ -69,6 +71,7 @@ rax keeps its own verified standings, and oskiewar its own leaderboard and repla
 `game-results` says how a game stands; `game-events` says when it was played, so one week reads against another. **a game does nothing for it.**
 
 - **a play** is counted by the system when a game's piece loads (`lib/disk.mjs`), and by a set for each game it holds (`round()` in `lib/onebut.mjs`). both call `play($, name)`.
+- **a play that goes out** is counted by `games` as it leaves, since no piece loads to count it.
 - **a door** is the way a play came: `door(name, from)` is called just before the jump, and the play that follows carries `from`. the doors are `prompt` (the prompt's games button) and `games` (a row of the list). a play with no door came by its address, a link, or a set moving on.
 - **a result** closes its play and says how long the run took (`ms`). `result()` sends it with the win or loss; a `score` or `match` game's `mark(won)` sends it alone.
 - **rax tells its own.** every run a judge starts and every way one ends (`verified`, `practice`, `ended`, `interrupted`) is written by the rax server (`rax/game-events.mjs`, called from `rax/fair-play.mjs`), signed with the secret it shares with lith. a page cannot write a scheme's result.

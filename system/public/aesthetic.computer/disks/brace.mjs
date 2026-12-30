@@ -5,7 +5,7 @@
 
 import { again, cue, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=b6f5cb604416";
 import { cloud, land, leaf, moss, oval, plum, sky, sun, white } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
-import { aesel, back, frame, load, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=1ff67e76d1fd";
+import { aesel, back, frame, load, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=5c0841798c2a";
 
 const { abs, floor, max, min, round: whole } = Math;
 const rocks = [[[232, 170, 132], [246, 196, 150], [206, 140, 120]], [[214, 110, 96], [240, 150, 120], [170, 80, 90]], [[226, 226, 240], [255, 255, 255], [190, 190, 220]]];

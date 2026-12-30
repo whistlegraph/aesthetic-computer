@@ -117,7 +117,7 @@ import { aeselDesk, aeselLine, paintWork } from "../lib/aesel-work.mjs";
 const engineering = aeselDesk();
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
 import { createPack, placeMarker } from "../lib/hud-pack.mjs?v=652ee42d6ed0";
-import { door } from "../lib/games.mjs?v=986ae73c3678";
+import { door } from "../lib/games.mjs?v=66b4fb7a571e";
 import * as decemberBaby from "../lib/december-baby.mjs?v=47158f6dbe90";
 import * as aeselGuide from "../lib/aesel-guide.mjs?v=dc537a529616";
 import { PROMPT_TEXT_ORIGIN } from "../lib/prompt-layout.mjs";

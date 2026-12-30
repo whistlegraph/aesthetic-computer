@@ -6,7 +6,7 @@
 
 import { again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=b6f5cb604416";
 import { hills, land, sky, stars } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
-import { NIGHT, aesel, back, frame, load, mix, orb, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=1ff67e76d1fd";
+import { NIGHT, aesel, back, frame, load, mix, orb, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=5c0841798c2a";
 
 const { max, min, round: whole } = Math;
 const from = 4, till = 8; // The beats the sun is on its way down.

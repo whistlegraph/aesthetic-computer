@@ -9,10 +9,14 @@
 //   "score"  a run with a number; `ladder` names where the best runs rank
 //   "match"  players against each other, or a server that judges
 // A game with no `ends` holds other games: a set, a world, a console.
+// A game played somewhere else names its address there with `out`, and has
+// no piece here. Its runs are kept where it is played (`judge`).
 
 const one = (set, names) => names.split(" ").map((name) => ({ name, in: set, ends: "win", buttons: 1 }));
 const tapped = (set, names) => names.split(" ").map((name) => ({ name, in: set, ends: "win" }));
 const nom = (names) => names.split(" ").map((name) => ({ name, in: "nom", ends: "score", ladder: "nom-scores" }));
+const roblox = (rows) => rows.map(([name, place, ends, says]) =>
+  ({ name, out: `https://www.roblox.com/games/${place}`, in: "roblox", ends, judge: "roblox", says }));
 const rax = (names) => names.split(" ").map((name) => ({ name, at: `rax ${name}`, in: "rax", ends: "match", judge: "rax" }));
 
 export const games = [
@@ -60,6 +64,14 @@ export const games = [
 
   { name: "rax", says: "The world under the prompt. Its schemes are games." },
   ...rax("raxball rocket-fight raxette obby sad-campfire flower flying-heads"),
+
+  { name: "roblox", out: "https://www.roblox.com/users/1366409382/profile", says: "Trampoline games on Roblox, by whistlegraph." },
+  ...roblox([
+    ["math-trampoline", "119018667427905", "score", "Solve the sum in the air and land on its answer."],
+    ["math-jump", "118233766891684", "win", "Two platforms, one right answer, up a tower."],
+    ["times-tower", "139514635112858", "score", "Twelve floors of trampolines, one times table each."],
+    ["butterfly-song", "105238290663362", "win", "Bounce up a spiral that sings and draws a butterfly."],
+  ]),
 ];
 
 const roll = new Map(games.map((game) => [game.name, game]));
@@ -69,7 +81,7 @@ export const title = (game) => game.title || game.name.replace(/-/g, " ");
 // How deep a game sits: 0 on the roll's own floor, 1 inside a set or world…
 export const depth = (game) => (game.in && roll.has(game.in) ? 1 + depth(roll.get(game.in)) : 0);
 // The games whose results the player reports, and `/api/game-results` keeps.
-export const reported = (name) => roll.get(name)?.ends === "win";
+export const reported = (name) => roll.get(name)?.ends === "win" && !roll.get(name).out;
 // Those of them a game holds, however deep: a set's five, or all of `1buts`.
 const under = (game, name) => !!game && (game.in === name || under(roll.get(game.in), name));
 export const held = (name) => games.filter((game) => reported(game.name) && under(game, name)).map((game) => game.name);

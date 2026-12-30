@@ -15,9 +15,9 @@
 // the scenes share is here: Aesel, the mountain, the line in the sky.
 
 import { cue } from "./onebut.mjs?v=b6f5cb604416";
-import { candy, cream, frost, glint, gold, hash, heart, hills, hollow, land, pink, plum, sky, stage, stars, white } from "./onebut-art.mjs?v=45db1fe3c5e0";
+import { candy, cream, frost, glint, gold, hash, heart, hills, hollow, land, pink, plum, sky, stage, stars, white } from "./onebut-art.mjs?v=1a32be989e43";
 import { set, type } from "./onebut-type.mjs?v=27888a5863ed";
-import { glow } from "./games.mjs?v=986ae73c3678";
+import { glow } from "./games.mjs?v=66b4fb7a571e";
 import { SIZE, BASELINE, ALPHABET, PALETTE, FRAMES } from "./aesel-guide-sprite.mjs?v=4d1d53915fce";
 
 const { abs, ceil, floor, max, min, round, sin, sqrt, PI } = Math;

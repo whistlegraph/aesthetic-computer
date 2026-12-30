@@ -36,8 +36,19 @@ test("a game whose results the player reports is a piece that says so", () => {
 });
 
 test("a game on the roll that starts at its own name has a piece", () => {
-  for (const game of games.filter((g) => !g.at))
+  for (const game of games.filter((g) => !g.at && !g.out))
     assert.ok(existsSync(new URL(`${game.name}.mjs`, disks)), `${game.name} is on the roll and has no piece`);
+});
+
+test("a game played elsewhere has an address there, a judge there, a picture here, and no report here", () => {
+  const away = games.filter((g) => g.out && g.ends);
+  assert.ok(away.length, "none on the roll");
+  for (const game of away) {
+    assert.match(game.out, /^https:\/\//, `${game.name} goes out to ${game.out}`);
+    assert.ok(game.judge && game.ends, `${game.name} names no judge, or no end`);
+    assert.equal(reported(game.name), false, `${game.name} would be reported from a page`);
+    assert.ok(existsSync(new URL(`../assets/games/${game.name}.png`, disks)), `${game.name} has no picture`);
+  }
 });
 
 test("a game that holds games names the ones a board adds up", () => {

@@ -3,7 +3,7 @@
 // his toast: stand still in it, or hide behind a pillar. Reach the throne
 // before the toast ends.
 
-import { glow, result } from "../lib/games.mjs?v=986ae73c3678";
+import { glow, result } from "../lib/games.mjs?v=66b4fb7a571e";
 
 const { abs, atan2, cos, hypot, max, min, sin, PI, round } = Math;
 const NAME = "patriarchassassin", TOAST = 32, CONE = 0.23;
