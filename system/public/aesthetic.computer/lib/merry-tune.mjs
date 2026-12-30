@@ -94,6 +94,22 @@ export const tunes = {
       ["d3", "a5", "d6", "f#6", "d6", "a5", "f#5", "a5", "d6"],
     ],
   },
+  // B flat, G minor, E flat, F: a fairground organ piping over an oom-pah bass.
+  railrax: {
+    lead: { type: "square", duration: 0.16, attack: 0.004, decay: 0.6, volume: 0.07 },
+    bass: { type: "triangle", volume: 0.34 },
+    win: ["a#4", "d5", "f5", "a#5"], lose: [["f4", "d4"], ["d4", "a#3"]],
+    bars: [
+      ["a#2", "d5", 0, "f5", "d5", "a#5", 0, "f5", "d5"],
+      ["g2", "d5", 0, "g5", "d5", "a#5", 0, "g5", "d5"],
+      ["d#3", "d#5", 0, "g5", "d#5", "a#5", 0, "g5", "a#5"],
+      ["f2", "c6", 0, "a5", "f5", "a5", 0, "c6", "d#6"],
+      ["a#2", "d6", 0, "a#5", "f5", "a#5", 0, "d6", 0],
+      ["g2", "d6", 0, "a#5", "g5", "a#5", 0, "d6", 0],
+      ["d#3", "a#5", 0, "g5", "a#5", "d#6", 0, "f6", "d#6"],
+      ["f2", "c6", "a5", "f5", "a5", "c6", "d#6", "f6", "a6"],
+    ],
+  },
   // G, E minor, C, D: a toy piano skipping up and down, over a plucked bass.
   spell: {
     lead: { type: "harp", duration: 0.24, volume: 0.21 },

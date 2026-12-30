@@ -147,31 +147,6 @@ export const adlibs = {
         "7 won": [38.368,39.703]
       }
     },
-    "spell": {
-      "file": "aesthetic.computer/lib/onebut/adlibs-prutti-spell.mp3?v=f82ef58cb070",
-      "length": 23.807,
-      "lines": {
-        "read it": [0.18,0.854],
-        "fill the gap": [0.974,1.802],
-        "spell it": [1.922,2.782],
-        "tap in order": [2.902,3.855],
-        "careful...": [3.975,4.823],
-        "one too many": [4.943,7.157],
-        "pop the extra letter": [7.277,8.811],
-        "spelled right?": [8.931,9.825],
-        "tap the right one": [9.945,10.954],
-        "catch the word": [11.074,12.033],
-        "tap its letters": [12.153,13.24],
-        "0 won": [13.36,14.715],
-        "1 won": [14.835,16.06],
-        "2 won": [16.18,17.215],
-        "3 won": [17.335,18.41],
-        "4 won": [18.53,19.652],
-        "5 won": [19.772,20.867],
-        "6 won": [20.987,22.212],
-        "7 won": [22.332,23.667]
-      }
-    },
     "tale": {
       "file": "aesthetic.computer/lib/onebut/adlibs-prutti-tale.mp3?v=9cbae12a3272",
       "length": 29.095,
@@ -200,6 +175,57 @@ export const adlibs = {
         "5 won": [25.06,26.155],
         "6 won": [26.275,27.5],
         "7 won": [27.62,28.955]
+      }
+    },
+    "railrax": {
+      "file": "aesthetic.computer/lib/onebut/adlibs-prutti-railrax.mp3?v=58abb9ed0980",
+      "length": 24.062,
+      "lines": {
+        "tap as they pass": [0.18,1.486],
+        "1 more": [1.606,2.623],
+        "2 more": [2.743,3.679],
+        "3 more": [3.799,4.73],
+        "4 more": [4.85,5.84],
+        "zap the targets": [5.96,7.202],
+        "not the hearts": [7.322,8.408],
+        "hold!": [8.528,9.28],
+        "let go": [9.4,10.481],
+        "tap at the top": [10.601,11.672],
+        "tap tap tap": [11.792,12.657],
+        "faster!": [12.777,13.495],
+        "0 won": [13.615,14.97],
+        "1 won": [15.09,16.315],
+        "2 won": [16.435,17.47],
+        "3 won": [17.59,18.665],
+        "4 won": [18.785,19.907],
+        "5 won": [20.027,21.122],
+        "6 won": [21.242,22.467],
+        "7 won": [22.587,23.922]
+      }
+    },
+    "spell": {
+      "file": "aesthetic.computer/lib/onebut/adlibs-prutti-spell.mp3?v=f82ef58cb070",
+      "length": 23.807,
+      "lines": {
+        "read it": [0.18,0.854],
+        "fill the gap": [0.974,1.802],
+        "spell it": [1.922,2.782],
+        "tap in order": [2.902,3.855],
+        "careful...": [3.975,4.823],
+        "one too many": [4.943,7.157],
+        "pop the extra letter": [7.277,8.811],
+        "spelled right?": [8.931,9.825],
+        "tap the right one": [9.945,10.954],
+        "catch the word": [11.074,12.033],
+        "tap its letters": [12.153,13.24],
+        "0 won": [13.36,14.715],
+        "1 won": [14.835,16.06],
+        "2 won": [16.18,17.215],
+        "3 won": [17.335,18.41],
+        "4 won": [18.53,19.652],
+        "5 won": [19.772,20.867],
+        "6 won": [20.987,22.212],
+        "7 won": [22.332,23.667]
       }
     }
   },
@@ -343,31 +369,6 @@ export const adlibs = {
         "7 won": [39.265,40.584]
       }
     },
-    "spell": {
-      "file": "aesthetic.computer/lib/onebut/adlibs-jeffrey-spell.mp3?v=d5136aaa893b",
-      "length": 21.631,
-      "lines": {
-        "read it": [0.18,0.842],
-        "fill the gap": [0.962,1.771],
-        "spell it": [1.891,2.741],
-        "tap in order": [2.861,3.778],
-        "careful...": [3.898,4.792],
-        "one too many": [4.912,5.993],
-        "pop the extra letter": [6.113,7.217],
-        "spelled right?": [7.337,8.104],
-        "tap the right one": [8.224,9.232],
-        "catch the word": [9.352,10.304],
-        "tap its letters": [10.424,11.492],
-        "0 won": [11.612,12.567],
-        "1 won": [12.687,13.942],
-        "2 won": [14.062,15.167],
-        "3 won": [15.287,16.302],
-        "4 won": [16.422,17.413],
-        "5 won": [17.533,18.708],
-        "6 won": [18.828,20.053],
-        "7 won": [20.173,21.491]
-      }
-    },
     "tale": {
       "file": "aesthetic.computer/lib/onebut/adlibs-jeffrey-tale.mp3?v=25fd25ef7cbb",
       "length": 28.605,
@@ -396,6 +397,57 @@ export const adlibs = {
         "5 won": [24.507,25.682],
         "6 won": [25.802,27.027],
         "7 won": [27.147,28.465]
+      }
+    },
+    "railrax": {
+      "file": "aesthetic.computer/lib/onebut/adlibs-jeffrey-railrax.mp3?v=1fdcae7bd86a",
+      "length": 22.918,
+      "lines": {
+        "tap as they pass": [0.18,1.278],
+        "1 more": [1.398,2.4],
+        "2 more": [2.52,3.41],
+        "3 more": [3.53,4.422],
+        "4 more": [4.542,5.446],
+        "zap the targets": [5.566,6.823],
+        "not the hearts": [6.943,8.021],
+        "hold!": [8.141,8.769],
+        "let go": [8.889,9.901],
+        "tap at the top": [10.021,10.952],
+        "tap tap tap": [11.072,11.887],
+        "faster!": [12.007,12.779],
+        "0 won": [12.899,13.854],
+        "1 won": [13.974,15.229],
+        "2 won": [15.349,16.454],
+        "3 won": [16.574,17.589],
+        "4 won": [17.709,18.699],
+        "5 won": [18.819,19.994],
+        "6 won": [20.114,21.339],
+        "7 won": [21.459,22.778]
+      }
+    },
+    "spell": {
+      "file": "aesthetic.computer/lib/onebut/adlibs-jeffrey-spell.mp3?v=d5136aaa893b",
+      "length": 21.631,
+      "lines": {
+        "read it": [0.18,0.842],
+        "fill the gap": [0.962,1.771],
+        "spell it": [1.891,2.741],
+        "tap in order": [2.861,3.778],
+        "careful...": [3.898,4.792],
+        "one too many": [4.912,5.993],
+        "pop the extra letter": [6.113,7.217],
+        "spelled right?": [7.337,8.104],
+        "tap the right one": [8.224,9.232],
+        "catch the word": [9.352,10.304],
+        "tap its letters": [10.424,11.492],
+        "0 won": [11.612,12.567],
+        "1 won": [12.687,13.942],
+        "2 won": [14.062,15.167],
+        "3 won": [15.287,16.302],
+        "4 won": [16.422,17.413],
+        "5 won": [17.533,18.708],
+        "6 won": [18.828,20.053],
+        "7 won": [20.173,21.491]
       }
     }
   }

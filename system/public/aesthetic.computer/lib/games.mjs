@@ -32,6 +32,8 @@ export const games = [
 
   { name: "taprax", says: "One-button games in depth: rax's renderer, a film camera and its lens." },
   ...one("taprax", "focus stack tunnel aim align"),
+  { name: "railrax", says: "A ride on a rail through a shooting gallery: one button, and a toy gun in each room." },
+  ...one("railrax", "cans zap bloom wheel blast"),
   { name: "spell", says: "Word games, tapped: fill the gap, put the letters in order, find the one spelled right." },
   ...tapped("spell", "gap jumble extra spelt drizzle"),
   { name: "tale", says: "One-button games that tell a story: a line of a verse to a game, and the picture it leaves." },

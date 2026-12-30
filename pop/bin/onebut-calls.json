@@ -843,5 +843,185 @@
    ],
    1.3
   ]
+ },
+ "railrax": {
+  "cans": [
+   "knock the cans",
+   [
+    "knock",
+    "the",
+    "cans"
+   ],
+   [
+    "D4",
+    "D4",
+    "F4"
+   ]
+  ],
+  "zap": [
+   "zap the targets",
+   [
+    "zap",
+    "the",
+    "tar",
+    "gets"
+   ],
+   [
+    "F4",
+    "D4",
+    "F4",
+    "D4"
+   ]
+  ],
+  "bloom": [
+   "water the flower",
+   [
+    "wa",
+    "ter",
+    "the",
+    "flow",
+    "er"
+   ],
+   [
+    "D4",
+    "D4",
+    "C4",
+    "F4",
+    "D4"
+   ]
+  ],
+  "wheel": [
+   "hit the stars",
+   [
+    "hit",
+    "the",
+    "stars"
+   ],
+   [
+    "A#3",
+    "D4",
+    "F4"
+   ]
+  ],
+  "blast": [
+   "pop them all",
+   [
+    "pop",
+    "them",
+    "all"
+   ],
+   [
+    "F4",
+    "D4",
+    "A#3"
+   ]
+  ],
+  "yay": [
+   "yay",
+   [
+    "yay"
+   ],
+   [
+    "D4"
+   ]
+  ],
+  "aww": [
+   "aww",
+   [
+    "aww"
+   ],
+   [
+    "G3"
+   ]
+  ],
+  "tally": [
+   "how'd you do?",
+   [
+    "how'd",
+    "you",
+    "do"
+   ],
+   [
+    "D4",
+    "A#3",
+    "D4"
+   ]
+  ],
+  "cans-how": [
+   "tap as they pass",
+   [
+    "tap",
+    "as",
+    "they",
+    "pass"
+   ],
+   [
+    "F4",
+    "D4",
+    "D4",
+    "C4"
+   ],
+   1.3
+  ],
+  "zap-how": [
+   "not the hearts",
+   [
+    "not",
+    "the",
+    "hearts"
+   ],
+   [
+    "G4",
+    "F4",
+    "D4"
+   ],
+   1.3
+  ],
+  "bloom-how": [
+   "hold on the pot",
+   [
+    "hold",
+    "on",
+    "the",
+    "pot"
+   ],
+   [
+    "F4",
+    "D4",
+    "C4",
+    "A#3"
+   ],
+   1.3
+  ],
+  "wheel-how": [
+   "tap at the top",
+   [
+    "tap",
+    "at",
+    "the",
+    "top"
+   ],
+   [
+    "F4",
+    "D4",
+    "D4",
+    "G4"
+   ],
+   1.3
+  ],
+  "blast-how": [
+   "tap tap tap",
+   [
+    "tap",
+    "tap",
+    "tap"
+   ],
+   [
+    "D4",
+    "F4",
+    "G4"
+   ],
+   1.3
+  ]
  }
 }

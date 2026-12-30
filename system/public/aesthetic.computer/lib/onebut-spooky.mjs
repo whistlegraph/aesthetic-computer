@@ -3,7 +3,7 @@
 // the moon, the rooms inside it, and the things that live there. All of it
 // is cozy. It is drawn with the brushes of onebut-art.
 
-import { amber, cream, glint, gold, hash, hills, land, leaf, moon, moss, oval, pink, pixel, plum, rose, sky, stars, white } from "./onebut-art.mjs?v=1a32be989e43";
+import { amber, cream, glint, gold, hash, hills, land, leaf, moon, moss, oval, pink, pixel, plum, rose, sky, stars, white } from "./onebut-art.mjs?v=16c7405c05a4";
 
 const { max, round, floor, sin, sqrt, PI } = Math;
 

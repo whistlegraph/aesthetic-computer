@@ -4,11 +4,11 @@
 // the page up and down; either keeps moving after the finger lets go. Tap a
 // picture to play it. The arrow keys walk the pictures and Enter plays one.
 
-import { at, door, games, play, record, title } from "../lib/games.mjs?v=66b4fb7a571e";
-import { bun, cream, gold, ice, pink, plum } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
-import { mascot as ink } from "../lib/onebut-sea.mjs?v=ef36a72925cb";
-import { mascot as bolt } from "../lib/onebut-space.mjs?v=623b2c2eb2eb";
-import { mascot as wisp } from "../lib/onebut-spooky.mjs?v=4cb025db2997";
+import { at, door, games, play, record, title } from "../lib/games.mjs?v=711d54671fed";
+import { bun, cream, gold, ice, pink, plum } from "../lib/onebut-art.mjs?v=1a32be989e43";
+import { mascot as ink } from "../lib/onebut-sea.mjs?v=aee447b723c8";
+import { mascot as bolt } from "../lib/onebut-space.mjs?v=6ba2e384224a";
+import { mascot as wisp } from "../lib/onebut-spooky.mjs?v=ead945a5b7a6";
 
 const { abs, cos, exp, floor, max, min, PI, round } = Math;
 const SMALL = "MatrixChunky8", HEAD = 20; // The corner label's zone stays clear (SCREEN.md).

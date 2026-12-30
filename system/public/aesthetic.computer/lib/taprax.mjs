@@ -5,7 +5,7 @@
 // length, a stop and a focus distance, so what is off the focus blurs as it
 // does in a lens; and it has weight, so it glides to where a game wants it.
 
-import { stage } from "./onebut-art.mjs?v=1a32be989e43";
+import { stage } from "./onebut-art.mjs?v=16c7405c05a4";
 
 const { atan, exp, hypot, min, max, round, cos, sin, PI } = Math;
 

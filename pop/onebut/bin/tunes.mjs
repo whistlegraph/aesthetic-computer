@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// tunes.mjs — the six tunes a merry keeps going under its one-button
+// tunes.mjs — the tunes a merry keeps going under its one-button
 // games (`merry:tune`), rendered offline as mastered loops in place of the
 // few live voices in lib/merry-tune.mjs.
 //
-//   node pop/onebut/bin/tunes.mjs [meadow|sea|space|spooky|taprax|spell|tale]
+//   node pop/onebut/bin/tunes.mjs [meadow|sea|space|spooky|taprax|spell|tale|railrax]
 //
 // A loop is 16 bars at 120 BPM: 32.000 s, then a tail that only decays, to
 // 33.5 s. The runtime starts a new copy every 32 s, so the tail of one lies
@@ -131,6 +131,21 @@ const SCORE = {
     counter: [
       "g5:0:6 b5:6:2", "e5:0:4 g5:4:4", "b5:0:4 a5:4:2 g5:6:2", "f#5:0:6 a5:6:2",
       "g5:0:4 e5:4:4", "c6:0:6 b5:6:2", "b5:0:4 d6:4:4", "a5:0:4 f#5:4:3",
+    ],
+  },
+  // B flat, G minor, E flat, F: the fairground the rail runs through.
+  railrax: {
+    lead: [
+      "d4 . f4 d4 a#4 . f4 d4", "d4 . g4 d4 a#4 . g4 d4", "d#4 . g4 d#4 a#4 . g4 a#4", "c5 . a4 f4 a4 . c5 d#5",
+      "d5 . a#4 f4 a#4 . d5 .", "d5 . a#4 g4 a#4 . d5 .", "a#4 . g4 a#4 d#5 . f5 d#5", "c5 a4 f4 a4 c5 d#5 f5 a5",
+    ],
+    bassA: ["a#2 . . . f2 . . .", "g2 . . . d3 . . .", "d#3 . . . a#2 . . .", "f2 . . . c3 . a2 c3"],
+    bassB: ["a#2 . . a#2 f2 . . f2", "g2 . . g2 d3 . . d3", "d#3 . . d#3 a#2 . . a#2", "f2 . . f2 c3 . a2 c3"],
+    pad: ["f3 a#3 d4", "g3 a#3 d4", "g3 a#3 d#4", "f3 a3 c4"],
+    air: ["f4 a#4", "g4 a#4", "g4 a#4", "f4 a4"],
+    counter: [
+      "d5:0:4 f5:4:4", "d5:0:4 a#4:4:2 d5:6:2", "d#5:0:4 a#4:4:4", "c5:0:4 a4:4:2 c5:6:2",
+      "d5:0:4 f5:4:4", "d5:0:2 a#4:2:2 d5:4:4", "d#5:0:2 f5:2:2 g5:4:3 f5:7:1", "c5:0:4 f5:4:3",
     ],
   },
   // G, E minor, C, D.
@@ -406,6 +421,41 @@ function spell(B, S) {
   for (const t of [0, at(8)]) B.crash("fx", t, { gain: 0.8 });
 }
 
+// 🎡 Railrax: a fairground organ. A steam calliope pipes the tune over a
+// tuba that goes oom and an organ that goes pah, with a marching snare and
+// a bass drum on the beat. B doubles the pipes a chord tone below, sets a
+// glockenspiel on the beats, runs a shaker in sixteenths and brings a
+// piccolo line in above.
+function railrax(B, S) {
+  const K = { to: 46.25, from: 140, tau: 0.17 }, PIPE = [[1, 1], [2, 0.45], [3, 0.2], [4, 0.08], [6, 0.03]];
+  const pipe = (v, pan = 0) => ({ parts: PIPE, gate: 0.17, rel: 0.05, atk: 0.012, vib: 0.005, vibHz: 6, bend: -0.02, bendTau: 0.02, gain: v, pan });
+  bars((b, c, lift) => {
+    B.kick(at(b), K);
+    B.kick(at(b, 4), { ...K, gain: 0.9 });
+    for (const s of [2, 6]) B.snare("snare", at(b, s), { body: 230, snap: 5200, tau: 0.06, gain: lift ? 1 : 0.8 });
+    if (b % 2) for (const [s, gain] of [[7, 0.5], [7.5, 0.65]]) B.snare("snare", at(b, s), { body: 230, snap: 5200, tau: 0.04, gain }); // A drag into the next bar.
+    for (const s of lift ? [1, 2, 3, 5, 6, 7] : [2, 6]) S.pad[c].forEach((n, i) => // Pah.
+      B.tone("comp", at(b, s), hz(n), { parts: ORGAN, gate: s % 2 ? 0.07 : 0.11, atk: 0.006, top: 4500, gain: s % 4 === 2 ? 1 : 0.55, pan: -0.3 + i * 0.3 }));
+    if (lift) for (let s = 0; s < 16; s++) B.hiss("hats", at(b, s / 2), { f: 7800, q: 1.2, hp: 5200, atk: 0.01, tau: 0.03, gain: [0.5, 0.3, 1, 0.35][s % 4], pan: 0.3 });
+    else for (const s of [1, 3, 5, 7]) B.hiss("hats", at(b, s), { f: 8200, q: 1.4, hp: 6000, tau: 0.02, pan: 0.3 });
+    for (const n of S.pad[c]) B.pad("pad", at(b), BAR, hz(n), { parts: GHOST, cents: 5, atk: 0.15, rel: 0.3, gain: 0.8 });
+    if (lift) for (const n of S.air[c]) B.pad("pad", at(b), BAR, hz(n), { parts: AIR, cents: 6, atk: 0.3, gain: 0.3 });
+  });
+  bass(S, (t, n, gap, s) => B.tone("bass", t, hz(n), { parts: BASSOON, gate: Math.min(gap, 2) * STEP * 0.8, rel: 0.07, atk: 0.02, drive: 1.3, gain: s % 4 ? 0.7 : 1 })); // Oom.
+  lead(B, S, (t, n, v, lift, c, s) => {
+    B.tone("lead", t, hz(n), pipe(v));
+    B.hiss("lead", t, { f: 3000, q: 0.8, hp: 1500, atk: 0.002, tau: 0.02, gain: 0.12 * v }); // The steam a pipe opens on.
+    if (!lift) return;
+    B.tone("harm", t, hz(below(n, S.pad[c])), pipe(v, -0.4));
+    if (s % 4 === 0) B.bell("bells", t, midi(n) + 12, { ring: 0.4, pan: 0.4 });
+  });
+  B.line("counter", counter(S), { parts: [[1, 1], [2, 0.2], [3, 0.05]], glide: 0.03, atk: 0.05, vib: 0.005, vibHz: 6, pan: 0.2 });
+  for (let i = 0; i < 8; i++) B.snare("fills", at(7, 4 + i / 2), { body: 230, snap: 5200, tau: 0.04, gain: 0.3 + i * 0.09 }); // A roll into B.
+  ["f3", "a3", "c4", "d#4", "f4", "a4", "c5", "f5"].forEach((n, i) => B.tone("fills", at(15, 4 + i / 2), hz(n), pipe(0.4 + i * 0.07, -0.7 + i * 0.2)));
+  for (const [t, dur] of [[at(8), 1.5], [LOOP, 2]]) B.swell("fx", t, dur, { gain: 0.7 });
+  for (const t of [0, at(8)]) B.crash("fx", t, { gain: 0.8 });
+}
+
 // 🎚️ The mix, by numbers: `db` is the level a layer sits at while it sounds
 // (see `active`), `duck` how far the kick's hole pulls it down, `send` how
 // much of it goes to the room. Only the kick, drums and bass are driven.
@@ -424,6 +474,7 @@ const SETS = {
   space: { play: space, room: { rt: 1.6, damp: 0.25 }, wet: 13, mix: { arp: { db: -28, duck: 0.45, send: 0.25 }, echo: { db: -29, duck: 0.2, send: 0.4 }, bells: { db: -31, send: 0.6 }, counter: { db: -25.5, duck: 0.3, send: 0.4 } } },
   spooky: { play: spooky, room: { rt: 1.4, damp: 0.4 }, wet: 13, mix: { ticks: { db: -31, send: 0.25 }, toll: { db: -29, send: 0.6 }, comp: { db: -26, duck: 0.45, send: 0.25 }, pad: { db: -28, duck: 0.6, send: 0.2 }, lead: { db: -18, duck: 0.2, send: 0.22 } } },
   taprax: { play: taprax, room: { rt: 1.7, damp: 0.3 }, wet: 13, mix: { arp: { db: -29, duck: 0.45, send: 0.25 }, echo: { db: -29, duck: 0.2, send: 0.45 }, harm: { db: -27, duck: 0.2, send: 0.4 } } },
+  railrax: { play: railrax, room: { rt: 1.1 }, wet: 15, mix: { comp: { db: -26, duck: 0.45, send: 0.2 }, harm: { db: -26, duck: 0.2, send: 0.3 } } },
   spell: { play: spell, room: { rt: 0.8 }, wet: 15, mix: { ticks: { db: -31, send: 0.2 }, comp: { db: -25, duck: 0.45, send: 0.2 }, harm: { db: -27, duck: 0.2, send: 0.3 } } },
 };
 

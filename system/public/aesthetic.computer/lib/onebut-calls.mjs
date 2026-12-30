@@ -6,6 +6,40 @@
 // syllable that opens a word carries the space before it.
 
 export const reels = {
+  "railrax": {
+    "file": "aesthetic.computer/lib/onebut/calls-railrax.mp3?v=8579bab53e59",
+    "length": 18.013,
+    "calls": {
+      "cans": [0.15,1.446],
+      "zap": [1.516,2.891],
+      "bloom": [2.961,4.221],
+      "wheel": [4.291,5.573],
+      "blast": [5.643,6.648],
+      "yay": [6.718,7.554],
+      "aww": [7.624,8.644],
+      "tally": [8.714,9.707],
+      "cans-how": [9.777,11.602],
+      "zap-how": [11.672,13.168],
+      "bloom-how": [13.238,14.865],
+      "wheel-how": [14.935,16.455],
+      "blast-how": [16.525,17.913]
+    },
+    "sung": {
+      "cans": [["knock",0.017],[" the",0.449],[" cans",0.622]],
+      "zap": [["zap",0.03],[" the",0.505],[" tar",0.635],["gets",0.894]],
+      "bloom": [["wa",0.019],["ter",0.321],[" the",0.537],[" flow",0.883],["er",1.055]],
+      "wheel": [["hit",0],[" the",0.303],[" stars",0.519]],
+      "blast": [["pop",0.03],[" them",0.462],[" all",0.721]],
+      "yay": [["yay",0.015]],
+      "aww": [["aww",0.03]],
+      "tally": [["how'd",0],[" you",0.335],[" do",0.551]],
+      "cans-how": [["tap",0.03],[" as",0.654],[" they",0.966],[" pass",1.174]],
+      "zap-how": [["not",0],[" the",0.483],[" hearts",0.691]],
+      "bloom-how": [["hold",0],[" on",0.608],[" the",0.816],[" pot",1.024]],
+      "wheel-how": [["tap",0.002],[" at",0.626],[" the",0.834],[" top",1.146]],
+      "blast-how": [["tap",0.025],[" tap",0.441],[" tap",0.857]]
+    }
+  },
   "spell": {
     "file": "aesthetic.computer/lib/onebut/calls-spell.mp3?v=720edb50de21",
     "length": 17.785,

@@ -49,6 +49,8 @@ const sets = {
   tale: ["wake up", "hold to raise the sun", "let go in the window", "once more", "catch the stones", "press as it lands",
     "walk on the beat", "ready", "go", "brace for the wind", "here it comes", "hold!", "let go",
     "stop the sun", "not yet...", "press as it touches"],
+  railrax: ["tap as they pass", "1 more", "2 more", "3 more", "4 more", "zap the targets", "not the hearts", "hold!", "let go",
+    "tap at the top", "tap tap tap", "faster!"],
   spell: ["read it", "fill the gap", "spell it", "tap in order", "careful...", "one too many", "pop the extra letter",
     "spelled right?", "tap the right one", "catch the word", "tap its letters"],
 };

@@ -10,8 +10,8 @@
 // starts by itself after a while. The voice is fetched meanwhile.
 
 import { ding, hear, hit, letter, row } from "../lib/onebut-spell.mjs?v=8e3f13e93f48";
-import { aesel, block, caption, close, enter, GOLD, MILK, page, paper, point, pow } from "../lib/spell-ink.mjs?v=1243bde98d60";
-import { stage } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
+import { aesel, block, caption, close, enter, GOLD, MILK, page, paper, point, pow } from "../lib/spell-ink.mjs?v=8b2186532c45";
+import { stage } from "../lib/onebut-art.mjs?v=1a32be989e43";
 
 const { floor, max, sin, PI } = Math;
 const games = "8-gap 8-jumble 8-extra 8-spelt 8-drizzle";

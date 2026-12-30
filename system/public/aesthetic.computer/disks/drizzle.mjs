@@ -3,10 +3,10 @@
 // letters out of the rain in order, and each flies up to its place. Three
 // wrong letters lose.
 
-import { after, again, crossed, leave, round, since } from "../lib/onebut.mjs?v=b6f5cb604416";
-import { stage } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
+import { after, again, crossed, leave, round, since } from "../lib/onebut.mjs?v=945d0065b90a";
+import { stage } from "../lib/onebut-art.mjs?v=1a32be989e43";
 import { buzz, consonants, ding, finish, hear, hit, letter, over, pick, row, step, tap, vowels, word } from "../lib/onebut-spell.mjs?v=8e3f13e93f48";
-import { block, enter, frame, hearts, page, point, pow, scene } from "../lib/spell-ink.mjs?v=1243bde98d60";
+import { block, enter, frame, hearts, page, point, pow, scene } from "../lib/spell-ink.mjs?v=8b2186532c45";
 
 const { floor, max, min, random, round: whole, sin } = Math;
 const every = 1, fall = 6; // Beats from one letter to the next, and beats a letter takes to come down.

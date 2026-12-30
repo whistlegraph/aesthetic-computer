@@ -3,9 +3,9 @@
 // hold to fill Ink with water and let go as the wave passes, to jet along
 // on it. Three good jets reach the rock. Off the wave, the jet is a dribble.
 
-import { after, again, crossed, cue, end, leave, press, round, since, tick, up } from "../lib/onebut.mjs?v=b6f5cb604416";
-import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=45db1fe3c5e0";
-import { backdrop, bubble, coral, fish, kelp, lilac, mascot, pale, rock, stone, teal, wreck } from "../lib/onebut-sea.mjs?v=ef36a72925cb";
+import { after, again, crossed, cue, end, leave, press, round, since, tick, up } from "../lib/onebut.mjs?v=945d0065b90a";
+import { frame, glint, gold, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=1a32be989e43";
+import { backdrop, bubble, coral, fish, kelp, lilac, mascot, pale, rock, stone, teal, wreck } from "../lib/onebut-sea.mjs?v=aee447b723c8";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const rockAt = 50; // The rock, in units from Ink's seat.
