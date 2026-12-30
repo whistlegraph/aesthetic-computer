@@ -118,7 +118,8 @@ test('the holiday closes every other game, and ending it reopens them', () => {
   assert.equal(m.snapshot().bowlMode, undefined);
   assert.equal(m.canPlay('soccer'), true);
   assert.equal(m.bowlScheme, null);
-  assert.ok(m.snapshot().trampBowl);
+  assert.equal(m.snapshot().trampBowl,undefined);
+  assert.equal(m.snapshot().rc,undefined);
   assert.deepEqual(['open', undefined, FOCUSED_BOWL, HOLIDAY_BOWL].map(bowlFocused), [false, false, true, 'holiday']);
   assert.equal(placeFor(HOLIDAY_BOWL), HOME_ROOM);
 });

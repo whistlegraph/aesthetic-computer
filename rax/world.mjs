@@ -991,7 +991,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   const WALLS = wallsOf(half);
   const slab = fixed.find((b) => b.slab) || null;
   // (The sea's clock, or a pose of the bowl itself: the tests hold the deck level with one.)
-  const sea = !slab?.ship ? null : Number.isFinite(seaSeconds) ? voyage(seaSeconds) : seaSeconds?.up ? seaSeconds : null;
+  const sea = !slab?.ship ? null : Number.isFinite(seaSeconds) ? voyage(seaSeconds,false,!!trampBowl) : seaSeconds?.up ? seaSeconds : null;
   const reach = 1.6 + Math.hypot(player.vx || 0, player.vz || 0)*DT;
   if (!slab?.ship || slab.ice || sea?.trampHeave === null) trampBowl = null;
   const nearTramp = !!trampBowl && inTrampBowl(player.x,player.z,reach);

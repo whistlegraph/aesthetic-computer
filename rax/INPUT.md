@@ -19,7 +19,7 @@ An action MUST use the same equipment checks and produce the same result across 
 
 ### Guest play in Origin
 
-In focus, guests can swim and use the high bar. When the bowl opens, guests can also drive the shared RC car, bop and play the Whistlegraph obby.
+Guests can swim and use the high bar in both modes. The bowl starts open, so guests can also bounce on the centre trampoline, bop and play the Whistlegraph obby.
 Both players need handles to score a bop on another player. On the first guest bop or a
 blocked action, a three-second alarm in the centre says what needs a handle.
 
@@ -155,13 +155,7 @@ Switch direction at each high point. When the cue turns gold, hold that directio
 
 Jump again as you rise to fly off in a layout. Use Drop to let go without a launch. In first person, your view turns with you until you land. You can look as far as either end of the bar until you let go.
 
-Everyone shares one RC car in the open bowl. Enter `rax rc` to walk to the remote. Tap Y to take it. X also takes it if you wear no gear.
-
-Fire (F, E, click or RT) moves into the car's camera. Use WASD, arrow keys or the left stick to drive. Space or A jumps and Shift or RT boosts. Drive up the dry wall at speed to catch air off the lip.
-
-B, Backspace, Escape or the pad Back button returns to your body. X drops the remote. On touch use Take, Drive, Boost, Jump, Back and Drop. The car goes away during bowl games.
-
-Away from vehicles and the remote, tap Y with empty hands for Build. Click or tap a preset, or use the arrows and Enter. On a pad point the stick at KidLisp and press A. A typed $code and Enter places the piece directly. F enters or leaves the screen.
+Away from vehicles, tap Y with empty hands for Build. Click or tap a preset, or use the arrows and Enter. On a pad point the stick at KidLisp and press A. A typed $code and Enter places the piece directly. F enters or leaves the screen.
 
 The Xbox column uses standard gamepad positions. On PlayStation use Cross, Circle, Square and Triangle for A, B, X and Y.
 Use R1 for RB and L2 for LT. On a standard Nintendo layout use button positions. The bottom button acts as A.
@@ -177,7 +171,7 @@ Put on a wrist drone to return to first person. While you wear it, the same gest
 A player who pulls the camera back still controls the body. A free drone moves independently.
 The wheel is the only direct mouse or keyboard control for third person.
 
-A Y tap uses a nearby vehicle or RC handset first. In the bowl with empty hands, tap Y away from vehicles to build. Outside the bowl the controller tap still changes view. Idle time MUST NOT change your view mode or launch either device. Spectator tours are separate.
+A Y tap uses a nearby vehicle first. In the bowl with empty hands, tap Y away from vehicles to build. Outside the bowl the controller tap still changes view. Idle time MUST NOT change your view mode or launch either device. Spectator tours are separate.
 
 This decree covers
 - the bindings of the pad, the keys, the mouse and the glass
@@ -395,7 +389,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | A | 0 | jump | press | Jump on foot. Ollie on a skateboard. Press a screen or a panel. Select the item in focus. |
 | B | 1 | cancel | press | Go back one menu level. In Raxette, hold B and press RT to parry. On foot, tap to duck or stand. Hold B for 550 ms at rest to sit cross-legged. Walk or jump to stand. Cancel a build. Tap B to release a lock. With empty hands, aim at your build, hold RB and hold B for 600 ms to remove it. On the skateboard, hold to duck. Duck before an ollie to jump higher. Use **A**, **R3**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap the pal above the empty board. The board rolls on. |
 | X | 2 | prompt | press | Return a saber or Rox before the duel starts. Use the Gib sample in your sights. Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
-| Y | 3 | cameraRelease | release | Tap to board or leave a vehicle, take a nearby remote or open Build in the bowl. Else switch first/third person. Hold Y and move the left stick to adjust distance. Hold for 0.7 s without adjustment to switch roles when eligible. |
+| Y | 3 | cameraRelease | release | Tap to board or leave a vehicle or open Build in the bowl. Else switch first/third person. Hold Y and move the left stick to adjust distance. Hold for 0.7 s without adjustment to switch roles when eligible. |
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
 | RB | 5 | focus | press | Tap to enter an aimed display or leave a focused display. Otherwise toggle combat tracking. Tap again within 150 ms to restore your previous aim. Hold for 180 ms to select a nearby enemy or, with a gun, another player. |
 | LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person you zoom through the flying camera. Release for 1x. B cancels aim even with LT held. |
@@ -504,7 +498,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | RB | enter or leave a display, otherwise toggle auto-lock | lock on to the nearest enemy | 180 ms |
 | START, standalone | toggle wrist history | go to the prompt | `HOLD_MS.leave` |
 | START, guest TV title | play as a guest | go to the prompt | `HOLD_MS.leave` |
-| Y | use a vehicle or remote, build in the bowl or change the camera | become a drone; as a drone, take your body back | `HOLD_MS.drone` |
+| Y | use a vehicle, build in the bowl or change the camera | become a drone; as a drone, take your body back | `HOLD_MS.drone` |
 
 - The trigger of a gun has travel (section 8.5). It is not a tap and not a hold.
 
@@ -635,7 +629,7 @@ also opens the menu. The in-game build prompt stays on G.
 | G | press | Open the build prompt while standing with the gun put away. |
 | C | hold | Draw chalk. |
 | R | hold | Hold to raise the wrist. Tap to close. It starts on XYZ and remembers the last page. Shift + R plays the last game. |
-| Y | press, hold | Tap to board or leave a vehicle, take a nearby remote or open Build in the bowl. Hold 0.7 s to switch roles when eligible. |
+| Y | press, hold | Tap to board or leave a vehicle or open Build in the bowl. Hold 0.7 s to switch roles when eligible. |
 | V | press | No action while seated. As a bowl guest, cycle spectator shots. Shift+V requests VR. |
 | Q | press | Switch between body and free drone when eligible. |
 | B | press | Board or leave a vehicle. |
@@ -904,7 +898,7 @@ Pad:
 | Duck | B | R3 | B | B | B | Tap B to toggle on foot | Hold B on a skateboard |
 | Reload | X | X | X | X | X | none. X drops gear. | Reserved |
 | Melee | R3 | Y | R3 | R3 | RB | none. R3 acts as A. | No melee button |
-| Weapon change | Y | LB, RB | Y | Y | Y | none. Y uses a vehicle or remote, builds in the bowl or changes the camera. | Different. Rax has one item in hand and two views. |
+| Weapon change | Y | LB, RB | Y | Y | Y | none. Y uses a vehicle, builds in the bowl or changes the camera. | Different. Rax has one item in hand and two views. |
 | Build | none | B | none | none | none | Y in the bowl | G opens the text prompt. |
 | Ping | D-pad up | D-pad left | RB | D-pad up | none | none | Reserved |
 | Menu | Menu | Menu | Menu | Menu | Menu | START tap: wrist `$` tab | Same place |
@@ -958,7 +952,7 @@ The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, 
 
 Run `node rax/test/no-paint-browser.mjs` with the No Paint product mounted to try two players, touch, keyboard, RT, simultaneous choices, jumps and late arrival.
 
-Run `node rax/test/rc-browser.mjs` to approach the remote and drive in the open bowl. Set `RAX_PHONE=1` to test touch controls.
+Run `node rax/test/rc-browser.mjs` to test the RC preview in isolation. Set `RAX_PHONE=1` to test touch controls.
 
 Run `node rax/test/high-bar-browser.mjs` to test the catch, tuck, shimmy, drop, two giants and a layout dismount. Set `RAX_PAD=1` for a gamepad or `RAX_PHONE=1` for touch.
 

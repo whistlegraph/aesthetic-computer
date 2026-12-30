@@ -63,7 +63,7 @@ const unit = (v, or = 0) => hold(v, [0, 1], or);
 
 // The slab ends at the coping. The deck continues to the handrail.
 // Both the shoe warning and the exposed wind track that outer circle.
-export function edgeProximity(roof, x, z, sideBowl = true) {
+export function edgeProximity(roof, x, z, sideBowl = false) {
   let distance = roof.ship ? WALK.railAt - Math.hypot(x,z) : slabEdge(roof,x,z);
   if (roof.ship && sideBowl) distance = Math.max(distance, TRAMP_BOWL.outer - Math.hypot(x-TRAMP_BOWL.x,z-TRAMP_BOWL.z));
   return distance >= 0 ? unit(1 - distance / 1.8) : 0;
@@ -73,7 +73,7 @@ export function edgeProximity(roof, x, z, sideBowl = true) {
 // Normal jumps and even a full double jump to the pad below stay quiet.
 const YELP_SPEED = 17;
 // Zero starts the voice at the lip. At splashdown waterCry takes over.
-export function fallDepth(p, drop, ship = false, sideBowl = true) {
+export function fallDepth(p, drop, ship = false, sideBowl = false) {
   if (!p?.alive) return null;
   if (ship && p.seaTicks) return sinkPhase(p) || null;
   if (p.swimming) return null;
@@ -1248,7 +1248,7 @@ export class Sfx {
     voice.wetAt ??= t;
     return t - voice.wetAt < 1.4;
   }
-  otherFalls(players, ownSeat, drop, ship = false, sideBowl = true) {
+  otherFalls(players, ownSeat, drop, ship = false, sideBowl = false) {
     for (const i of this.skyDrops?.keys() || []) {
       if (!ship || !players?.[i]) this.skyDrops.delete(i);
     }

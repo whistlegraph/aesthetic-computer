@@ -13,7 +13,7 @@ const clock=Date.now, shift=Math.round(1000*(90-tide(clock()/1000).age));
 Date.now=()=>clock()+shift;
 const gl=!!process.env.RAX_GL, phone=!!process.env.RAX_PHONE;
 const guest=!phone;
-const app=createRaxServer({guests:false,guestPlay:true,keeper:'host',defaultBowlMode:'open',listHandles:async()=>[],
+const app=createRaxServer({enableRC:true, guests:false,guestPlay:true,keeper:'host',defaultBowlMode:'open',listHandles:async()=>[],
   verifyIdentity:async handle=>({handle,sub:'test:'+handle}),resolveHandleColors:async()=>null});
 let browser,page;
 const capture=process.env.ART_CAPTURE;

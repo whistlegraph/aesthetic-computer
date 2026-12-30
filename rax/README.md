@@ -79,13 +79,17 @@ One headshot drops a brute. The skulls and rib cages are editable KidLisp object
 Run `node --test rax/test/{battlefields,battlefield-stones,zombie-waves,zombie-loop,blackout,blackout-enemies,field-calls}.test.mjs` for the stones, movement and combat.
 Use `node rax/test/battlefield-stones-browser.mjs` for all three round trips (`RAX_TOUCH=1` for touch or `RAX_PAD=1` for a controller), `node rax/test/battlefields-browser.mjs` for co-op and the courts, `node rax/test/blackout-browser.mjs` for lighting and reloads, and `node rax/test/field-return-browser.mjs` for spoken results and group returns.
 
-**Focused bowl.** Origin starts in `focused-bowl` on the live server and
-locally. A mode saved by the keeper takes priority. For an open local session
-with no saved setting use
-`RAX_BOWL_MODE=open npm run rax`. The keeper can switch the running bowl
-without reloading pages, replacing players or resetting the server.
-[rax focused-bowl](https://aesthetic.computer/rax~focused-bowl) enters the same room.
-Visiting the link leaves the shared mode unchanged.
+**Open bowl.** [Rax](https://rax.ac/) and `npm run rax` start in the open
+Origin bowl. Bounce on the centre trampoline, catch the high bar, swim or
+skate. Face a stone and press F to start a game. Both Obby routes, Raxball,
+Rocket Fight, Raxette, Freaky Flower and Flying Heads share the court.
+The side bowl, RC car and flagpole are absent in both open and focused play.
+
+The keeper can change modes without replacing players. A saved mode takes
+priority over the startup default. For a focused local session with no saved
+setting use `RAX_BOWL_MODE=focused-bowl npm run rax`.
+[rax focused-bowl](https://aesthetic.computer/rax~focused-bowl) enters the
+shared room and leaves its mode unchanged.
 
 **Empty ice.** `ice` puts the bowl away. The origin is flat ice to the
 horizon under the real sun, with Raxbear, a grizzly, on it and a Beretta lying
@@ -104,7 +108,7 @@ rail, lip and mast, no tide, and one scheme that everyone who joins is in:
 the same control to draw it back and let go to pitch it: it goes through
 what is in the middle of your look. A body is one point,
 a head is two, and the first to ten takes the round. It snows whatever the
-real weather is. The fires on the sea and the second bowl are away.
+real weather is. The fires on the sea are away.
 
 The mast is a maypole, 18 m high. Eight ribbons hang free from the crown. Jump
 beside one to take it, then run and swing. The ribbons are ropes that cannot
@@ -186,42 +190,7 @@ Focus interrupts any game without awarding a win. It closes all six games,
 drone training, the Jungle and Fungushead entrances, No Paint, the jukebox
 and the pool radio. Both Obby routes close. Focus also removes torches,
 wings, boards and weapons and pauses the main trampoline, video, instruments,
-painting and bops. The centre stays clear. Riders on the side bowl return to
-the main bowl and drivers release the remote. Reopening restores the activities
-with a fresh turn.
-
-**Alphabet trampoline.** In the open bowl, enter [rax trampbowl](https://rax.ac/~trampbowl)
-or open [the local approach](http://127.0.0.1:8787/~trampbowl) to reach
-the south rail of Origin.
-The orange rim is **7.5 m** across the water. Hold forward,
-jump over the glass and jump again at the top. If you have butterfly wings,
-hold jump to glide across. Release forward over the big mat.
-Each rebound brings up a letter, an animal and two words. The coloured letters
-match their sounds in the pronunciation below. PruttiVox sings “A, ant,
-ape” and “B, bat, bee.” Short flights leave less time for words. Press K
-to mute or unmute the announcer. Z wraps to A.
-Leaving the mat resets the alphabet. Aim back at the main bowl on a high
-bounce, or climb the bank facing it and double jump back over the glass.
-
-The 27 m bowl has its own KidLisp piece, **Tidepool**, on an 18.1 m trampoline.
-Look down to see the animal surrounded by moving petals. Each rider paints a
-separate touch. Slide a foot to draw, launch to send a ring across the picture
-or land together to draw a line. The letters stay above the rider.
-The two mats spring independently. Use `/tramp $bop`, `/tramp $berz` or
-`/tramp $roz` in either bowl to change its picture for yourself. Enter
-`/tramp tidepool` in the outer bowl to bring back the petals.
-
-**RC racing**. Everyone in the open bowl shares one car and one remote.
-Enter [rax rc](https://aesthetic.computer/rax~rc) to walk to the
-remote. Guests can drive too. The car returns when the court clears.
-
-Tap Y to take the remote. X also works if you wear no gear. Press F or RT
-to drive. On touch, tap Take and then Drive. Steer and accelerate with WASD
-or the left stick, jump with Space or A and boost with Shift or RT. Carry
-speed up the dry wall to launch off the lip. Drive clockwise around the
-bowl for a timed lap. Signed-in best times appear in `/standings`.
-B, Backspace or Escape returns to your body.
-X puts the remote down for the next driver.
+painting and bops. Reopening restores the activities with a fresh turn.
 
 **High bar**. Enter [rax highbar](https://aesthetic.computer/rax~highbar)
 to approach the north rim in either practice mode. Jump into reach with
@@ -246,7 +215,7 @@ is full at 12 seconds, starts down the drain at 42 and is gone at 58. The
 bowl then stays dry until the next breaker. The ship still heels once, empty.
 People can swim, talk, spectate, use the high bar and build.
 
-**Build**. With empty hands, tap Y away from vehicles and remotes.
+**Build**. With empty hands, tap Y away from vehicles.
 Pick KidLisp, or type a `$code` and press Enter. F enters a screen.
 Signed-in visitors' creations last one minute. The keeper's stay.
 Code screens work without a builder. Set `RAX_ORIGIN_BUILD=0` to close building.
@@ -801,7 +770,7 @@ The east side inside the plaza lobby has stairs marked B1. Walk down into the ba
 
 The courtyard Notepat is one instrument for the lobby. Touch its keys, or aim at it and press F to play from your keyboard. Press Escape to step away. Other players see the same screen and hear the chord from the board. Joining mid-note picks up the held notes. The server remembers the instrument, octave and layout across restarts.
 
-**Controller.** Tap Y beside a free vehicle to board it, or tap Y while riding to get off. In the bowl, tap Y with empty hands away from vehicles and the RC remote to build. When eligible, hold Y for 0.7 seconds and release to switch between your body and drone. Hold Y and push the left stick up to bring the camera closer or down to back out. D-pad left and keyboard B also board or leave a vehicle. A jumps. Squeeze LT to zoom up to 2.5×. Screens sharpen and objects gain detail as they would if you walked closer. A drone enters an aimed screen with X or keyboard F.
+**Controller.** Tap Y beside a free vehicle to board it, or tap Y while riding to get off. In the bowl, tap Y with empty hands away from vehicles to build. When eligible, hold Y for 0.7 seconds and release to switch between your body and drone. Hold Y and push the left stick up to bring the camera closer or down to back out. D-pad left and keyboard B also board or leave a vehicle. A jumps. Squeeze LT to zoom up to 2.5×. Screens sharpen and objects gain detail as they would if you walked closer. A drone enters an aimed screen with X or keyboard F.
 Aim at a display on foot and tap RB to enter. Elsewhere, tap RB to toggle auto-lock. Hold RB for 180 ms to acquire a nearby enemy. The right stick moves the reticle within
 the selected target. Releasing the stick leaves it in place. While focused on a screen, tilt the left stick to look around and release it to recenter the view. Click the stick to toggle an extra 2× zoom. It combines with LT for up to 5× and resets when you leave the screen. RT presses or holds
 at the reticle on kiosks, KidLisp screens, and the elevator keypad. D-pad left/right cycles targets or moves between screens. On the east-side tabletop radio, D-pad up/down selects a station and A or RT tunes it for the room. B or RB leaves a screen. With an object locked on foot, B tapped lets the lock go and B held (0.6 s, with a meter) removes it.

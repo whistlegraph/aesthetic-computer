@@ -358,7 +358,7 @@ async function until(check, description='server response') {
   }
   assert.fail('Timed out waiting for '+description);
 }
-async function listen(t, {persist=false,deaths,defaultBowlMode='open'}={}) {
+async function listen(t, {persist=false,deaths,defaultBowlMode='open',enableRC=false,enableSideBowl=false}={}) {
   const sockets = [];
   const stateDir = persist ? await mkdtemp(join(tmpdir(),'rax-report-')) : undefined;
   const fetchHere = globalThis.fetch;
@@ -366,7 +366,7 @@ async function listen(t, {persist=false,deaths,defaultBowlMode='open'}={}) {
     if (String(args[0]).startsWith('http://127.0.0.1:')) return fetchHere(...args);
     return new Response('{}',{status:404});
   });
-  const app = createRaxServer({guests:false, movementRTC:true, oneRoom:true, keeper:'host', defaultBowlMode, listHandles:async()=>[],
+  const app = createRaxServer({guests:false, movementRTC:true, oneRoom:true, keeper:'host', defaultBowlMode, enableRC, enableSideBowl, listHandles:async()=>[],
     verifyIdentity:async token=>({sub:'test-account-'+token,handle:token}),
     resolveHandleColors:async()=>null, stateDir, deaths});
   app.clock.stepping(true);
@@ -780,6 +780,11 @@ test('the same two visits can reopen, play and stop every competitive game', asy
   assert.equal(a.last('snapshot').trampBowl,undefined);
   for (const game of Object.keys(games)) {
     await set('open');
+    const open = m.snapshot();
+    assert.equal(open.bowlMode,undefined);
+    assert.equal(open.rc,undefined);
+    assert.equal(open.trampBowl,undefined);
+    assert.equal(m.remoteControl(a.seat,'take',0,m.bowlTurn),false);
     const turn = m.bowlTurn;
     for (const ws of [a,b]) place(m,ws.seat,game);
     a.request(game+'-open',{bowlTurn:turn});
@@ -824,7 +829,7 @@ test('a holiday lasts its hours, gives the bowl back to the mode before it, and 
   assert.equal(JSON.parse(await readFile(join(stateDir,'objects.json'),'utf8')).bowlHoliday,undefined);
 });
 
-test('a fresh bowl starts focused and a saved open bowl survives a restart', async t=>{
+test('a fresh Origin opens normally and preserves a deliberate choice of focus on restart', async t=>{
   const stateDir = await mkdtemp(join(tmpdir(),'rax-default-'));
   const previous = process.env.RAX_BOWL_MODE;
   t.after(async()=>{
@@ -841,19 +846,19 @@ test('a fresh bowl starts focused and a saved open bowl survives a restart', asy
     const url = 'http://127.0.0.1:'+app.server.address().port+'/raxbowl/mode';
     return {app, mode:async options=>(await (await fetch(url,options)).json()).mode};
   };
-  process.env.RAX_BOWL_MODE = 'open';
+  process.env.RAX_BOWL_MODE = 'focused-bowl';
   const configured = await start(join(stateDir,'configured'));
-  try { assert.equal(await configured.mode(),'open'); }
+  try { assert.equal(await configured.mode(),'focused-bowl'); }
   finally { await configured.app.close(); }
   delete process.env.RAX_BOWL_MODE;
   const first = await start();
   try {
-    assert.equal(await first.mode(),'focused-bowl');
+    assert.equal(await first.mode(),'open');
     assert.equal(await first.mode({method:'POST',headers:{authorization:'Bearer host'},
-      body:JSON.stringify({mode:'open'})}),'open');
+      body:JSON.stringify({mode:'focused-bowl'})}),'focused-bowl');
   } finally { await first.app.close(); }
   const next = await start();
-  try { assert.equal(await next.mode(),'open'); }
+  try { assert.equal(await next.mode(),'focused-bowl'); }
   finally { await next.app.close(); }
 });
 
@@ -961,7 +966,7 @@ test('bowl visitors place shared KidLisp screens from their body without a build
 });
 
 test('one hand per remote across players, back, drop, disconnect and live mode changes',async t=>{
-  const {app,enter,step,get}=await listen(t,{persist:true});
+  const {app,enter,step,get}=await listen(t,{persist:true,enableRC:true,enableSideBowl:true});
   const a=await enter('rose'), b=await enter('ice'), room=app.rooms.get(STAGE), m=room.match;
   const {voyage}=await import('../bowl-ship.mjs');
   const {unpackCar,rcSurface}=await import('../rc-cars.mjs');
@@ -1049,7 +1054,7 @@ test('one hand per remote across players, back, drop, disconnect and live mode c
 });
 
 test('an official open RC lap survives a restart, keeps wins and appears in /standings',async t=>{
-  const {app,enter,stateDir}=await listen(t,{persist:true});
+  const {app,enter,stateDir}=await listen(t,{persist:true,enableRC:true});
   const ws=await enter('rose'), room=app.rooms.get(STAGE), m=room.match;
   const p=m.seats[ws.seat], car=m.rc.cars[0];
   const {voyage}=await import('../bowl-ship.mjs');

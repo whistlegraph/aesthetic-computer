@@ -1579,7 +1579,8 @@ function selectSchemeRow(row) {
 }
 const platformSlab = () => battlefield(room, snapshot?.survival?.space)?.slab ?? (!worldPlace(room) && !scheme() ? onIce() ? iceSlab : slabOf(half()) : null);
 const onIce = () => focusedBowl() === ICE_BOWL;
-const sideFloor = () => snapshot?.trampBowl ? trampFloor(voyage(roomUTC()/1000,focusedBowl())) : null;
+const bowlVoyage = seconds => voyage(seconds,focusedBowl(),!!snapshot?.trampBowl);
+const sideFloor = () => snapshot?.trampBowl ? trampFloor(bowlVoyage(roomUTC()/1000)) : null;
 // 🏙️ The street stops a predicted fall where the server stops the body (match.mjs: under FALL_Y it dies there). The page runs a round trip ahead of the server's word, so without this the eye went on past the street, metres under it at speed, and was then thrown back up when the death came: the skip at the end of a fall.
 const streetStop = (p) => {
   const stop = platformSlab()?.ship ? -Infinity : isBowl(room) ? STAGE_CLOUD_BOTTOM : FALL_Y;
@@ -2053,7 +2054,7 @@ function rcReady() {
 function reachRemote() {
   const cars=rcCars();
   if (cars && player?.remote==null && rcReady())
-    return nearbyRemote(cars,player,voyage(roomUTC()/1000,focusedBowl()));
+    return nearbyRemote(cars,player,bowlVoyage(roomUTC()/1000));
 }
 // 🐻 Raxbear as a frame has her (raxbear.mjs), or null where she is not. The room moves her and decides what a hand gets.
 let catRow, catNow = null, bearCall = null;
@@ -4293,7 +4294,7 @@ const agentSurface = createAgentSurface({
     const named = (m) => (m?.handle ? `@${m.handle}` : m?.name || 'someone');
     return {
       ...(snapshot?.jungle && {jungle:snapshot.jungle}),
-      room, lifecycle: { startAt: worldCues.startAt, stopAt: worldCues.stopAt, updateAt: worldCues.updateAt, utc: roomUTC() }, voyage: platformSlab()?.ship && isBowl(room) ? voyage(roomUTC()/1000,focusedBowl()) : null, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : cubeFromKey(room), connected: !recovery.down && ws?.readyState === WebSocket.OPEN && !!snapshot && stale !== room,
+      room, lifecycle: { startAt: worldCues.startAt, stopAt: worldCues.stopAt, updateAt: worldCues.updateAt, utc: roomUTC() }, voyage: platformSlab()?.ship && isBowl(room) ? bowlVoyage(roomUTC()/1000) : null, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : cubeFromKey(room), connected: !recovery.down && ws?.readyState === WebSocket.OPEN && !!snapshot && stale !== room,
       seat, player, eye: seat < 0 ? freecam : null, yaw, pitch, balloons: snapshot?.balloons,
       officePatrol: snapshot?.officePatrol?.participants.includes(seat) ? snapshot.officePatrol : null,
       ...(snapshot?.flower && {flower:snapshot.flower, flowerParts:flowerTargets(snapshot.flower, snapshot.tick/HZ)}),
@@ -6805,7 +6806,7 @@ function tapWalkStep(now, elapsed, stick) {
     }
     if (player && !stick && far<1.6 && !touch.look && now>=manualLookUntil) {
       const {rx:x,rz:z}=car;
-      faceGameTarget(player,{x,z,y:rcHandset(voyage(roomUTC()/1000,focusedBowl()),x,z)});
+      faceGameTarget(player,{x,z,y:rcHandset(bowlVoyage(roomUTC()/1000),x,z)});
       return (tapWalk=null);
     }
   }
@@ -8663,7 +8664,7 @@ const pointOf = destination => !!destination?.point && /^[a-z0-9-]{1,32}$/.test(
   ['x', 'y', 'z'].every(axis => Number.isFinite(destination.point[axis]));
 function watchData(p) {
   const phase = query.has('sun') ? Number(query.get('sun')) : skyPhase();
-  return { xyz:wristXYZ(hudPosition(p, liftAt(performance.now()))), theme:wristTheme(sun(phase), weather?.cloud, p?.y < (p && platformSlab()?.ship ? waterSurface(voyage(roomUTC()/1000,focusedBowl()),p.x,p.z,p.y) : waterLevelIn(room))) };
+  return { xyz:wristXYZ(hudPosition(p, liftAt(performance.now()))), theme:wristTheme(sun(phase), weather?.cloud, p?.y < (p && platformSlab()?.ship ? waterSurface(bowlVoyage(roomUTC()/1000),p.x,p.z,p.y) : waterLevelIn(room))) };
 }
 function wristMenuNow() {
   if (watchingDeath() && reel.active) return reel;
@@ -9717,7 +9718,7 @@ function step(now, xr) {
   const elapsed = Math.max(0, (now - last) / 1000);
   const worldClock = roomUTC(now);
   // Resolve the art, the eye inside it and its hit box on the same tide.
-  const ocean = platformSlab()?.ship && voyage(worldClock/1000,focusedBowl());
+  const ocean = platformSlab()?.ship && bowlVoyage(worldClock/1000);
   if (ocean) for (const s of screens) s.y = bowlBuildHeight(ocean,s.x,s.z);
   if (!recovery.down && release.reloadAt && (!release.pushed || parked || ws?.readyState === WebSocket.OPEN) &&
       release.due(worldClock, playingThroughUpdate()) && release.take() && (leavingFor = 'release')) {
@@ -11887,10 +11888,8 @@ function step(now, xr) {
   if (visitPractice && room===STAGE && sheetOpen && sheetShown && !document.hidden && !down &&
       connected && !joining() && !held && !typing() && !watchOnly && !dock && player?.alive && !player.skyEntry && !miniature) {
     if (visitPractice==='highbar') approachHighBar(now);
-    else if (!focusedBowl()) {
-      if (visitPractice==='trampbowl') approachTrampBowl(now);
-      else approachRemote(now);
-    }
+    else if (visitPractice==='trampbowl' && snapshot?.trampBowl) approachTrampBowl(now);
+    else if (visitPractice==='rc' && snapshot?.rc) approachRemote(now);
     visitPractice=null;
   }
   if (visitRack && isBowl(room) && (!focusedBowl() || fieldDoor(visitRack)) && sheetOpen && sheetShown && !document.hidden && !down &&

@@ -28,6 +28,9 @@ test('the mounted Rax server serves the same current and retired schemes as read
   assert.equal(index.headers.get('access-control-allow-origin'), '*');
   const html = await guide.text();
   const { sections } = await index.json();
+  assert.match(html, /default open mode/);
+  assert.match(html, /centre trampoline/);
+  assert.doesNotMatch(html, /RC racing|RC car|rax trampbowl|Alphabet trampoline/);
   assert.match(html, /swim through the blue ring/);
   assert.match(html, /move forward through the red ring/);
   assert.match(html, /past the three tables/);

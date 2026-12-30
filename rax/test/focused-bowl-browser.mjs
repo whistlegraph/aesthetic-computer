@@ -10,7 +10,7 @@ import { CFG, FOCUSED_BOWL, STAGE } from '../world.mjs';
 
 const dir = await mkdtemp(join(tmpdir(),'focused-bowl-'));
 const capture = process.env.ART_CAPTURE;
-const app = createRaxServer({stateDir:dir, guests:true, keeper:'host', listHandles:async()=>[],
+const app = createRaxServer({enableRC:true, enableSideBowl:true, stateDir:dir, guests:true, keeper:'host', listHandles:async()=>[],
   verifyIdentity:async token=>({handle:token,sub:'test:'+token}), resolveHandleColors:async()=>null});
 let browser;
 try {

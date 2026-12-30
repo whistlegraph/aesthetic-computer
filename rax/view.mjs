@@ -5043,7 +5043,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     ice = ship && focusedBowl === 'ice'; // 🧊 (world.mjs ICE_BOWL: no bowl is drawn, and the sea is the ground)
     barOpen = ship && !ice && stageScheme==='practice' && !bowlScheme;
     atBar = barOpen && seat>=0 && me?.alive && (me.highBar || (!holding && canReachBar(me)));
-    course = ship ? voyage(windSeconds,focusedBowl) : null;
+    course = ship ? voyage(windSeconds,focusedBowl,!!trampBowl) : null;
     skyPose = course && skyFrame(course);
     bankOf = p => {
       const radius = shotSlab?.round;

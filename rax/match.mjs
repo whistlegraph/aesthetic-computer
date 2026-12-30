@@ -357,7 +357,7 @@ export class Match {
       floor = SKYLIGHT.bottom;
       pose.skylight = pose.swimming = true;
     } else if (this.trampBowl && inTrampBowl(x,z)) {
-      floor = trampFloor(voyage(this.now()/1000,this.focusedBowl)) + trampBank(x,z);
+      floor = trampFloor(voyage(this.now()/1000,this.focusedBowl,true)) + trampBank(x,z);
       // A saved rider may have been at the bottom of a compression.
       if (pose.onGround && feet >= floor-TRAMP_BED.pit-2*TRAMP_BOWL.heave) pose.y = floor+height;
     } else if (slab) {
@@ -901,12 +901,11 @@ export class Match {
     this.slab = boxes.find((b) => b.slab) || null; // 🧱 a platform's block (world.mjs slabOf): rounds meet it and nothing round it
     this.#syncTrampBowl();
   }
-  // Open court games share a second hull. A mode change can happen
-  // without rebuilding the walls, including on a running server.
+  // A preview can opt into a second hull. Changing modes alone never adds one.
   #syncTrampBowl() {
-    if (this.slab?.ship && !this.slab.ice && !this.focusedBowl) {
+    if (this.enableSideBowl && this.slab?.ship && !this.slab.ice && !this.focusedBowl) {
       this.trampBowl ??= new Trampoline([], TRAMP_BED);
-      this.trampY ??= trampFloor(voyage(this.now()/1000));
+      this.trampY ??= trampFloor(voyage(this.now()/1000,false,true));
     } else {
       this.trampBowl = null;
       this.trampY = undefined;
@@ -1342,7 +1341,7 @@ export class Match {
     const active = this.bowlScheme;
     if (this.#occupied && !active) this.bowlTurn++;
     this.#occupied = !!active;
-    if (active || this.focusedBowl || this.competitive || !this.slab?.ship || this.stageScheme!=='practice') this.#clearRace();
+    if (!this.enableRC || active || this.focusedBowl || this.competitive || !this.slab?.ship || this.stageScheme!=='practice') this.#clearRace();
     else this.rc ??= new RemoteRace(voyage(this.now()/1000,this.focusedBowl));
     return active;
   }
@@ -3327,7 +3326,7 @@ export class Match {
     }
     for (const [key,until] of this.offlineEyes) if (this.tick >= until) this.offlineEyes.delete(key);
     const seaSeconds = this.slab?.ship ? this.now()/1000 : null;
-    const course = seaSeconds == null ? null : voyage(seaSeconds,this.focusedBowl);
+    const course = seaSeconds == null ? null : voyage(seaSeconds,this.focusedBowl,!!this.trampBowl);
     this.trampY = this.trampBowl && course ? trampFloor(course) : undefined;
     const front = course?.wash;
     this.obby?.followPool(this.tick,front);
@@ -4385,7 +4384,7 @@ export class Match {
 
   stepRockets(front) {
     if (!this.rockets.length) return;
-    if (this.trampBowl && !front) this.trampY = trampFloor(voyage(this.now()/1000,this.focusedBowl));
+    if (this.trampBowl && !front) this.trampY = trampFloor(voyage(this.now()/1000,this.focusedBowl,true));
     const mat = this.rocketMat(front);
     const remaining = [];
     for (const r of this.rockets) {

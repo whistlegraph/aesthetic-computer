@@ -23,9 +23,10 @@ const epoch = Date.UTC(2026,11,13);
 const roof = roofBoxes(STAGE_HALF,STAGE);
 const feet = p => p.y-eyeHeightOf(p);
 const close = (a,b,epsilon=.001) => assert.ok(Math.abs(a-b)<epsilon, a+' vs '+b);
-const course = m => voyage(m.now()/1000,m.focusedBowl);
-function room(age=90,focused=false) {
+const course = m => voyage(m.now()/1000,m.focusedBowl,!!m.trampBowl);
+function room(age=90,focused=false,sideBowl=true) {
   const m = new Match();
+  m.enableSideBowl = sideBowl;
   m.now = () => epoch + 1000*(age+m.tick/HZ);
   m.half = STAGE_HALF;
   m.setStageScheme('practice');
@@ -57,7 +58,7 @@ test('the smaller hull leaves a clear channel and the large springs meet the ban
   assert.ok(!new Match().snapshot().trampBowl);
 });
 
-test('double jump from the south glass, compress and rebound in open Origin',()=>{
+test('double jump from the south glass, compress and rebound with the side bowl enabled',()=>{
   // Stand against the glass or run over the coping. A closed court, the
   // swimming hole and the tide never interrupt the second bed.
   for (const age of [FULL_AT+5,WASH_END-6,93,TIP_PEAK]) {
@@ -110,8 +111,8 @@ test('ordinary running jumps and an early second tap fall short, wings carry a r
   }
 });
 
-test('focus leaves open water at the old hull for swimmers, sights and prediction',()=>{
-  const m=room(90,true);
+for (const focus of [false,true]) test((focus ? 'focus' : 'open play')+' leaves water at the old hull for swimmers, sights and prediction',()=>{
+  const m=room(90,focus,focus);
   m.setWalls(roof);
   const c=course(m), z=bowl.z, down={x:0,y:-1,z:0};
   assert.equal(m.snapshot().trampBowl,undefined);
@@ -137,17 +138,17 @@ test('focus leaves open water at the old hull for swimmers, sights and predictio
     if (s.player.seaTicks) break;
   }
   assert.ok(s.player.swimming && s.player.seaTicks);
-  const replay=reconcile(start,commands,0,[],0,roof,false,null,STAGE_HALF,null,null,[],clock,true);
-  const stale=reconcile(start,commands,0,[],0,roof,false,null,STAGE_HALF,null,null,[],clock,true,new Trampoline([],bed));
+  const replay=reconcile(start,commands,0,[],0,roof,false,null,STAGE_HALF,null,null,[],clock,focus);
+  const stale=focus && reconcile(start,commands,0,[],0,roof,false,null,STAGE_HALF,null,null,[],clock,true,new Trampoline([],bed));
   for (const k of ['x','y','z','vy']) {
     close(replay.player[k],s.player[k]);
-    close(stale.player[k],s.player[k]);
+    if (stale) close(stale.player[k],s.player[k]);
   }
 });
 
 test('a shallow meteor wake on the walkway does not swallow the jump input',()=>{
   const z=-14.5;
-  const c={...voyage(epoch/1000+90),surge:{x:29,z:4,dt:Math.hypot(29,z-4)/7.5}};
+  const c={...voyage(epoch/1000+90,false,true),surge:{x:29,z:4,dt:Math.hypot(29,z-4)/7.5}};
   const depth=deckWaterLevel(c,0,z)-WALK.y;
   assert.ok(depth>.5 && depth<1);
   const start={...spawn(0),x:0,y:WALK.y+CFG.eyeHeight,z,onGround:true};
@@ -312,7 +313,7 @@ test('the spring guard stays pinned and Tidepool stays centred on the moving clo
 });
 
 test('a short jump falls in the channel and a swimmer cannot walk through the hull',()=>{
-  const c=voyage(epoch/1000+90), mat=new Trampoline([],bed);
+  const c=voyage(epoch/1000+90,false,true), mat=new Trampoline([],bed);
   let p={...spawn(0),x:0,z:-WALK.outer-.5,y:WALK.y+CFG.eyeHeight,vy:-1,onGround:false};
   for (let seq=1;seq<=HZ*3;seq++) {
     p=move(p,input(seq,180,p.swimming ? 1 : 0),[],seq/HZ,roof,false,null,STAGE_HALF,null,null,c,mat);
@@ -333,7 +334,7 @@ test('a short jump falls in the channel and a swimmer cannot walk through the hu
 test('the open bowl keeps the heaving bed dry and above the displaced water mesh',()=>{
   const sea=oceanGrid(), y=[];
   for (const age of [2,8,17,48,98,TIP_PEAK]) {
-    const c=voyage(epoch/1000+age), floor=trampFloor(c);
+    const c=voyage(epoch/1000+age,false,true), floor=trampFloor(c);
     y.push(floor);
     assert.equal(waterSurface(c,0,bed.z,floor+CFG.eyeHeight),-Infinity);
     const mesh=sea.update(c,{x:0,y:6,z:bed.z},true,floor);

@@ -12,12 +12,12 @@ export const DYE_LAYER = BANK_LAYER - 1, DYE_SIZE = 32;
 // circle, so a reconnect or another observer gets the same position.
 export const SHIP_SEA = Object.freeze({water:true, level:-1.4, bottom:-72});
 const epoch = Date.UTC(2026,11,13)/1000, speed = 1.8, radius = 6371000;
-export function voyage(seconds,focused = false) {
+export function voyage(seconds,focused = false,sideBowl = false) {
   const distance=(seconds-epoch)*speed, angle=(distance/radius)%(2*Math.PI);
   const latitude=Math.asin(.5*Math.sin(angle));
   return {latitude:latitude*180/Math.PI, longitude:Math.atan2(Math.sqrt(.75)*Math.sin(angle),Math.cos(angle))*180/Math.PI,
     heading:Math.atan2(Math.sqrt(.75),.5*Math.cos(angle))*180/Math.PI, speed,
-    offset:distance%(20*Math.PI), crestOffset:distance%32, ...adrift(seconds-epoch,focused)};
+    offset:distance%(20*Math.PI), crestOffset:distance%32, ...adrift(seconds-epoch,focused,sideBowl)};
 }
 const RAD=Math.PI/180;
 const FLOOD_AT = 9;
@@ -448,7 +448,7 @@ const FROZEN=431.5, HELD=Object.freeze({lift:0,sx:0,sz:0,vy:0,vx:0,vz:0});
 // 🧊 With the bowl put away (world.mjs ICE_BOWL) the ice is raised to the origin's own ground and is flat there. The frozen swells rise far off, from CALM metres out to ROUGH.
 const LEVEL=Object.freeze({...HELD,lift:SHIP_SEA.level}), CALM=128, ROUGH=230;
 export const swellShare=(course,x,z)=>course.flat ? smooth((Math.hypot(x,z)-CALM)/(ROUGH-CALM)) : 1;
-function adrift(clock,focused) {
+function adrift(clock,focused,sideBowl) {
   const flat=focused==='ice', holiday=flat || focused==='holiday', held=flat ? LEVEL : HELD, t=holiday ? FROZEN : clock;
   const drift=passage(t), wash=tide(clock+epoch), bearing=incoming(wash.cycle);
   // 🎄 No wave comes over a bowl with snow lying in it: its clock stands at the first dry second.
@@ -484,7 +484,7 @@ function adrift(clock,focused) {
   else wash.slope=poolSlope(up,rates,wash.age);
   const meteor=meteorPass(wash);
   const surge=meteor && meteor.dt>=0 ? meteor : undefined;
-  return {...(holiday && {iced:true}),...(flat && {flat:true}),meteor,surge,spin,drift,sway,heave:-lift,trampHeave:focused ? null : trampHeave(waves),pitch,roll,right,up,forward,wash,waves,rates,accel,
+  return {...(holiday && {iced:true}),...(flat && {flat:true}),meteor,surge,spin,drift,sway,heave:-lift,trampHeave:sideBowl && !focused ? trampHeave(waves) : null,pitch,roll,right,up,forward,wash,waves,rates,accel,
     ripples:[drift[0]+(t*.55)%(20*Math.PI),drift[1]+(t*(speed+1.25))%(20*Math.PI)]};
 }
 
@@ -600,7 +600,7 @@ export function seaCurrent(course,x,z) {
 }
 export function waterSurface(course,x,z,y=0) {
   if (course.flat) return openWater(course,x,z);
-  // Only the open bowl has a second hull to displace the water.
+  // Displace water only when a second hull is actually present.
   if (y>0 && course.trampHeave != null && inTrampBowl(x,z)) return -Infinity;
   const r=Math.hypot(x,z);
   if (belowSkylight(course.wash,x,y,z) || r<skylightRadius(course.wash)) return SKYLIGHT.level;

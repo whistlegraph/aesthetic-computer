@@ -11,7 +11,7 @@ import {STAGE} from '../world.mjs';
 
 const stateDir=await mkdtemp(join(tmpdir(),'rax-wrist-'));
 delete process.env.RAX_BOWL_WRIST;
-const app=createRaxServer({stateDir,guests:true,listHandles:async()=>['tester'],
+const app=createRaxServer({enableRC:true, stateDir,guests:true,listHandles:async()=>['tester'],
   verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
 let browser;
 try {

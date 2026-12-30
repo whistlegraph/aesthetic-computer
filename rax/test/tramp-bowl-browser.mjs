@@ -16,7 +16,7 @@ const phone = !!process.env.RAX_PHONE, pad = !!process.env.RAX_PAD;
 const mode = 'open-'+(phone?'touch':pad?'pad':'keys');
 const clock = Date.now, shift = Math.round(1000*(90-tide(clock()/1000).age));
 Date.now = () => clock()+shift;
-const app = createRaxServer({guests:false, guestPlay:true, keeper:'host', oneRoom:true, defaultBowlMode:'open',
+const app = createRaxServer({enableSideBowl:true, guests:false, guestPlay:true, keeper:'host', oneRoom:true, defaultBowlMode:'open',
   listHandles:async()=>[], resolveHandleColors:async()=>null});
 const errors = [], sent = [];
 let browser, page;

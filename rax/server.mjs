@@ -309,10 +309,9 @@ const tvCameraKeys = [
   'MCowBQYDK2VwAyEA3uyOU7ot+/ySvlGBljpbL5qMMCtVBeh809saDhwM1wc=',
 ].map(key => createPublicKey({ key: Buffer.from(key, 'base64'), format: 'der', type: 'spki' }));
 
-// Origin on Lith and the standalone server share the same startup policy.
-// Embedded game sessions and previews choose their own starting mode.
+// Origin on Lith and the standalone server share the same persistent settings.
 export function createRaxHomeServer({stateDir = stateHome(), ...options} = {}) {
-  return createRaxServer({stateDir, defaultBowlMode: process.env.RAX_BOWL_MODE || FOCUSED_BOWL, ...options});
+  return createRaxServer({stateDir, ...options});
 }
 
 export function createRaxServer({
@@ -325,6 +324,9 @@ export function createRaxServer({
   alias = '',
   stateDir,
   defaultBowlMode = process.env.RAX_BOWL_MODE || 'open',
+  // These props are available to isolated previews, independent of the live mode.
+  enableSideBowl = false,
+  enableRC = false,
   builderToken = process.env.RAX_BUILDER_TOKEN,
   verifyIdentity = verifyAccount,
   sayFetch = (...args) => fetch(...args),
@@ -469,6 +471,8 @@ export function createRaxServer({
   };
   if (!satellite) { let to = shadowTo; if (!to && shadowFile) try { to = readBall(shadowFile, 'utf8').trim(); } catch {} nameShadow(to); }
   const bowlBorn = (match) => {
+    match.enableSideBowl = enableSideBowl;
+    match.enableRC = enableRC;
     if (bowlTape) return (taping = recordBowl(match, typeof bowlTape === 'function' ? { write: bowlTape } : bowlTape)).match;
     if (!shadowLink) { taping = null; return match; }
     const link = shadowLink;
@@ -2620,7 +2624,7 @@ const courtMessages = new Set([
   'input','movement-open','movement-answer','movement-backup','shapes-kept','shapes-lost',
   'scores','say','court-report','court-standings','linger','rise','wear-sunglasses',...bowlCommands.keys(),
 ]);
-// Public guests can move, drive the RC car, use the Whistlegraph stone and browse the shop.
+// Public guests can move, use the Whistlegraph stone and browse the shop.
 // Keep transport, recovery, identity and pairing working on the same wire.
 // New game actions need an explicit decision here before trials can use them.
 const trialPlace = place => place === STAGE || place === GIB_ROOM;

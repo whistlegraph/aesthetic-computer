@@ -50,8 +50,9 @@ function place(m, seat, stone) {
   Object.assign(m.seats[seat].player, {x, z, y: CFG.eyeHeight + bowlHeight(x, z, STAGE_HALF),
     vx:0, vy:0, vz:0, onGround:true, skyEntry:false, alive:true});
 }
-function court() {
+function court(enableRC=false) {
   const m = new Match();
+  m.enableRC = enableRC;
   m.half = STAGE_HALF;
   m.now = () => Date.UTC(2026,11,13);
   m.setWalls(roofBoxes(STAGE_HALF, STAGE));
@@ -81,7 +82,7 @@ function drive(m,seat) {
 const throttle=(seq,bowlTurn)=>({seq,bowlTurn,rcDrive:true,fwd:1,right:0,yaw:0,pitch:0,buttons:3,jumpPressed:true});
 
 test('the open RC handset leaves all sixteen arrivals clear for other actions',()=>{
-  const m=court(), course=voyage(m.now()/1000);
+  const m=court(true), course=voyage(m.now()/1000);
   assert.equal(m.snapshot().rc.cars.length,1);
   for(let seat=0;seat<16;seat++) {
     const p=spawn(seat,1,STAGE_HALF);
@@ -107,7 +108,7 @@ test('returning to focus releases a holiday climber and clears the centre',()=>{
 
 test('guest RC input respects turn changes on both transports',()=>{
   for (const fast of [false,true]) {
-    const m=court(), seat=m.join(), input=new MovementInput();
+    const m=court(true), seat=m.join(), input=new MovementInput();
     m.seats[seat].trial=true;
     const car=drive(m,seat), turn=m.bowlTurn;
     input.receive(m,seat,1,[throttle(1,turn+1)],fast);
@@ -123,7 +124,7 @@ test('guest RC input respects turn changes on both transports',()=>{
 });
 
 test('a delayed RC packet cannot cross a mode switch while waiting for a missing sequence',()=>{
-  const m=court(), seat=m.join(), input=new MovementInput();
+  const m=court(true), seat=m.join(), input=new MovementInput();
   const old=drive(m,seat);
   input.receive(m,seat,1,[throttle(2,m.bowlTurn+1)],true);
   m.setFocusedBowl(true);
@@ -151,7 +152,7 @@ test('a delayed RC packet cannot cross a mode switch while waiting for a missing
 
 test('each stone clears the RC driver and queued jumps, then returns the car on a fresh turn',()=>{
   for (const game of games) {
-    const m=court(), seat=m.join(), driver=m.seats[seat], turn=m.bowlTurn;
+    const m=court(true), seat=m.join(), driver=m.seats[seat], turn=m.bowlTurn;
     const car=drive(m,seat);
     m.input(seat,[throttle(1,turn)]);
     assert.ok(m.pressStone(game,games.indexOf(game),turn),game);
