@@ -6743,12 +6743,21 @@ function paint($) {
       ink(...(i === glint ? gold : cream)).write(word[i], { x: lx, y: y + 3 });
     }
     gamesTop = rest - 5;
+    // The press is the button's, not the curtain's: bios leaves the keyboard down.
+    if (!gamesDom || ["x", "y", "w", "h"].some(k => gamesDom[k] !== gamesBox[k])) {
+      gamesDom = { ...gamesBox };
+      $.send({ type: "button:hitbox:add", content: { label: "games-entry", box: gamesDom } });
+    }
     curtain?.claim("games", { x, y: rest - 4, w, h: h + 5 }, ["want to play?\nthe games are in here", "every game we have\nis down here"], "games");
     curtainAnimating = true;
   } else {
     gamesReveal = 0;
     fairyAtGames = false;
     gamesPress = null;
+    if (gamesDom) {
+      gamesDom = null;
+      $.send({ type: "button:hitbox:remove", content: "games-entry" });
+    }
   }
 
   // ✍️ A line left unfinished waits on the curtain, faded, where it was
@@ -8302,6 +8311,7 @@ let caretPulse = 0;
 let wasTyping = false;
 const caretFold = []; // Motes folding back into the caret when the curtain returns.
 let gamesBox = null; // The games button's touch target this frame.
+let gamesDom = null; // That target as bios last heard it ("games-entry"), or null.
 let raxHover = false; // The pointer is over the corner crosshair.
  // The last nearness told to the world.
 let raxDarkSent; // The last theme told to the world: its room is dark or light with the prompt.
@@ -9751,6 +9761,8 @@ function leave(api) {
   guide().rest(api);
   if (api?.send) raxBtn?.removeFromDom(api, "rax-entry");
   raxBtn = undefined;
+  if (gamesDom) api?.send?.({ type: "button:hitbox:remove", content: "games-entry" });
+  gamesDom = null;
   promptAway = true; // a word being drawn stays in the store for the way back
   making = null;
   motdController?.abort(); // Abort any motd update.

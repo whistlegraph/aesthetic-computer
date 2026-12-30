@@ -15953,6 +15953,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           keyboard.promptControls = undefined;
           swapping = false;
           useEditor(multiline);
+          // Disposing a focused editor drops the focus with no focusout heard.
+          // Left believing the keyboard open, every later tap would close it.
+          if (keyboardOpen && document.activeElement !== input) {
+            keyboardOpen = false;
+            keyboard.events.push({ name: "keyboard:close", method: touchKeyboard ? "software" : undefined });
+          }
         };
         keyboard.updatePrompt = state => {
           if (!state) return keyboard.endPrompt();
@@ -16289,6 +16295,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           if (currentPieceHasKeyboard) e.preventDefault();
           // The Rax reticle owns this lift before the worker can send keyboard:lock.
           if (hitboxes["rax-entry"]?.contains(e)) return;
+          // The games button opens a piece: its lift is not a tap on the prompt.
+          if (!keyboardOpen && hitboxes["games-entry"]?.contains(e)) return;
           if (suggestionPress === e.pointerId && keyboard.promptControls) {
             suggestionPress = undefined;
             return;
