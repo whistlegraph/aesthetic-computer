@@ -79,8 +79,9 @@ One headshot drops a brute. The skulls and rib cages are editable KidLisp object
 Run `node --test rax/test/{battlefields,battlefield-stones,zombie-waves,zombie-loop,blackout,blackout-enemies,field-calls}.test.mjs` for the stones, movement and combat.
 Use `node rax/test/battlefield-stones-browser.mjs` for all three round trips (`RAX_TOUCH=1` for touch or `RAX_PAD=1` for a controller), `node rax/test/battlefields-browser.mjs` for co-op and the courts, `node rax/test/blackout-browser.mjs` for lighting and reloads, and `node rax/test/field-return-browser.mjs` for spoken results and group returns.
 
-**Focused bowl.** `npm run rax` starts in `focused-bowl` unless the keeper
-has saved a mode. For an open local session with no saved setting use
+**Focused bowl.** Origin starts in `focused-bowl` on the live server and
+locally. A mode saved by the keeper takes priority. For an open local session
+with no saved setting use
 `RAX_BOWL_MODE=open npm run rax`. The keeper can switch the running bowl
 without reloading pages, replacing players or resetting the server.
 [rax focused-bowl](https://aesthetic.computer/rax~focused-bowl) enters the same room.

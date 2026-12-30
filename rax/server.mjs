@@ -309,6 +309,12 @@ const tvCameraKeys = [
   'MCowBQYDK2VwAyEA3uyOU7ot+/ySvlGBljpbL5qMMCtVBeh809saDhwM1wc=',
 ].map(key => createPublicKey({ key: Buffer.from(key, 'base64'), format: 'der', type: 'spki' }));
 
+// Origin on Lith and the standalone server share the same startup policy.
+// Embedded game sessions and previews choose their own starting mode.
+export function createRaxHomeServer({stateDir = stateHome(), ...options} = {}) {
+  return createRaxServer({stateDir, defaultBowlMode: process.env.RAX_BOWL_MODE || FOCUSED_BOWL, ...options});
+}
+
 export function createRaxServer({
   cameraKeys = tvCameraKeys,
   steamListed = steamAvailability(),
@@ -5662,9 +5668,7 @@ if (
   resolve(process.argv[1]) === fileURLToPath(import.meta.url) &&
   /server\.mjs$/.test(process.argv[1]) // (bundled into satellite.mjs, this file is not the one being run)
 ) {
-  const app = createRaxServer({
-    stateDir: stateHome(),
-    defaultBowlMode: process.env.RAX_BOWL_MODE || FOCUSED_BOWL,
+  const app = createRaxHomeServer({
     debugClock: process.env.RAX_DEBUG_CLOCK === '1',
     // On its own (a laptop, a private server) there is no AC session to
     // sign in with: anyone is seated unless RAX_GUESTS=0.

@@ -48,12 +48,11 @@ if (typeof globalThis.awslambda === "undefined") {
 
 import express from "express";
 import {attachMusicalSocket} from "./musical-socket.mjs";
-import { createRaxServer } from "../rax/server.mjs";
+import { createRaxHomeServer } from "../rax/server.mjs";
 import { ROOM_HOSTS } from "../rax/world.mjs";
 import { kidlispPublisher } from "../rax/kidlisp-code.mjs";
 import { deathLedger } from "../rax/deaths.mjs";
 import { gameLedger } from "../rax/game-events.mjs";
-import { stateHome } from "../rax/env.mjs";
 import { startRax } from "./rax-child.mjs";
 import os from "node:os";
 import { resolve as resolvePath } from "node:path";
@@ -138,13 +137,12 @@ const longLived = (res) => {
 // 🏠 rax runs in a process of its own (rax-process.mjs), so its 60 Hz clock
 // never waits on the rest of the site; RAX_INLINE=1 keeps it in this one.
 const rax = process.env.RAX_INLINE === '1'
-  ? createRaxServer({
+  ? createRaxHomeServer({
       prefix: '/rax',
       alias: '/dool', // its name until 2026-11-18: old links, pages and the builder still land
       publishKidlisp: kidlispPublisher(),
       deaths: deathLedger(), // ☠️ counted in the database (rax/deaths.mjs)
       gameEvents: gameLedger(), // 📡 scheme runs, for the games genre (rax/game-events.mjs)
-      stateDir: stateHome(),
       roomHosts: ROOM_HOSTS, // 🌐 rooms kept on other boxes (rax/satellite.mjs)
     })
   : startRax();

@@ -7,7 +7,7 @@
 // has a thread to itself. lith starts this (rax-child.mjs), Caddy sends
 // /rax/* and /dool/* straight to it, and lith passes on anything that
 // reaches it instead.
-import { createRaxServer } from '../rax/server.mjs';
+import { createRaxHomeServer } from '../rax/server.mjs';
 import { kidlispPublisher } from '../rax/kidlisp-code.mjs';
 import { deathLedger } from '../rax/deaths.mjs';
 import { gameLedger } from '../rax/game-events.mjs';
@@ -23,13 +23,12 @@ const port = Number(process.env.RAX_PORT || 8786);
 // a lith that starts later and finds the same rax still up leaves it be, so
 // a deploy that changed nothing of rax does not put anyone out of the room.
 const build = raxBuild(), card = join(stateHome(), `process-${port}.json`);
-const app = createRaxServer({
+const app = createRaxHomeServer({
   prefix: '/rax',
   alias: '/dool', // its name until 2026-11-18: old links, pages and the builder still land
   publishKidlisp: kidlispPublisher(),
   deaths: deathLedger(), // ☠️ counted in the database (rax/deaths.mjs)
   gameEvents: gameLedger(), // 📡 scheme runs, for the games genre (rax/game-events.mjs)
-  stateDir: stateHome(),
   roomHosts: ROOM_HOSTS, // 🌐 rooms kept on other boxes (rax/satellite.mjs): walkers are handed over
 });
 await app.ready; // The store is read from disk before the first request.

@@ -20,7 +20,7 @@ const { CourtReview, trimClips } = await import('../court-review.mjs');
 const { ScoreStore } = await import('../scores.mjs');
 const { FairPlay, games, RULES } = await import('../fair-play.mjs');
 const { canSee, courtView } = await import('../competitive-view.mjs');
-const { createRaxServer } = await import('../server.mjs');
+const { createRaxServer, createRaxHomeServer } = await import('../server.mjs');
 const { createBowlSoccer, SERVE } = await import('../bowl-soccer.mjs');
 const { BALL } = await import('../ball.mjs');
 const { RACK, ROCKET_BUTTON } = await import('../raxette.mjs');
@@ -822,6 +822,39 @@ test('a holiday lasts its hours, gives the bowl back to the mode before it, and 
   const now=await (await get('/raxbowl/mode')).json();
   assert.deepEqual(now,{room:STAGE,mode:'focused-bowl'});
   assert.equal(JSON.parse(await readFile(join(stateDir,'objects.json'),'utf8')).bowlHoliday,undefined);
+});
+
+test('a fresh bowl starts focused and a saved open bowl survives a restart', async t=>{
+  const stateDir = await mkdtemp(join(tmpdir(),'rax-default-'));
+  const previous = process.env.RAX_BOWL_MODE;
+  t.after(async()=>{
+    if (previous === undefined) delete process.env.RAX_BOWL_MODE;
+    else process.env.RAX_BOWL_MODE = previous;
+    await rm(stateDir,{recursive:true,force:true});
+  });
+  const start = async (directory = stateDir) => {
+    const app = createRaxHomeServer({stateDir:directory,keeper:'host',listHandles:async()=>[],
+      verifyIdentity:async token=>({sub:'test-'+token,handle:token})});
+    await app.ready;
+    app.server.listen(0,'127.0.0.1');
+    await once(app.server,'listening');
+    const url = 'http://127.0.0.1:'+app.server.address().port+'/raxbowl/mode';
+    return {app, mode:async options=>(await (await fetch(url,options)).json()).mode};
+  };
+  process.env.RAX_BOWL_MODE = 'open';
+  const configured = await start(join(stateDir,'configured'));
+  try { assert.equal(await configured.mode(),'open'); }
+  finally { await configured.app.close(); }
+  delete process.env.RAX_BOWL_MODE;
+  const first = await start();
+  try {
+    assert.equal(await first.mode(),'focused-bowl');
+    assert.equal(await first.mode({method:'POST',headers:{authorization:'Bearer host'},
+      body:JSON.stringify({mode:'open'})}),'open');
+  } finally { await first.app.close(); }
+  const next = await start();
+  try { assert.equal(await next.mode(),'open'); }
+  finally { await next.app.close(); }
 });
 
 test('focused-bowl persists with no room open and through a process restart',async t=>{
