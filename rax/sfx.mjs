@@ -63,9 +63,9 @@ const unit = (v, or = 0) => hold(v, [0, 1], or);
 
 // The slab ends at the coping. The deck continues to the handrail.
 // Both the shoe warning and the exposed wind track that outer circle.
-export function edgeProximity(roof, x, z) {
-  const distance = roof.ship ? Math.max(WALK.railAt - Math.hypot(x,z),
-    TRAMP_BOWL.outer - Math.hypot(x-TRAMP_BOWL.x,z-TRAMP_BOWL.z)) : slabEdge(roof,x,z);
+export function edgeProximity(roof, x, z, sideBowl = true) {
+  let distance = roof.ship ? WALK.railAt - Math.hypot(x,z) : slabEdge(roof,x,z);
+  if (roof.ship && sideBowl) distance = Math.max(distance, TRAMP_BOWL.outer - Math.hypot(x-TRAMP_BOWL.x,z-TRAMP_BOWL.z));
   return distance >= 0 ? unit(1 - distance / 1.8) : 0;
 }
 
@@ -73,13 +73,13 @@ export function edgeProximity(roof, x, z) {
 // Normal jumps and even a full double jump to the pad below stay quiet.
 const YELP_SPEED = 17;
 // Zero starts the voice at the lip. At splashdown waterCry takes over.
-export function fallDepth(p, drop, ship = false) {
+export function fallDepth(p, drop, ship = false, sideBowl = true) {
   if (!p?.alive) return null;
   if (ship && p.seaTicks) return sinkPhase(p) || null;
   if (p.swimming) return null;
   if (!ship) return p.y < -2.6 && p.vy < -8 ? unit(-p.y / drop) : null;
   if (p.onGround || p.skyEntry || p.climb || p.boat || p.leapt || p.wings) return null;
-  if (inTrampBowl(p.x,p.z) || trampCrossing(p,p.y-CFG.eyeHeight)) return null;
+  if (sideBowl && (inTrampBowl(p.x,p.z) || trampCrossing(p,p.y-CFG.eyeHeight))) return null;
   if (Math.hypot(p.x, p.z) <= WALK.outer) {
     if (p.obbyGrip || p.trampoline || p.trampolineBeat || p.balloon || p.bike || !(p.vy <= -YELP_SPEED)) return null;
     return unit((-p.vy-YELP_SPEED)/20);
@@ -1248,7 +1248,7 @@ export class Sfx {
     voice.wetAt ??= t;
     return t - voice.wetAt < 1.4;
   }
-  otherFalls(players, ownSeat, drop, ship = false) {
+  otherFalls(players, ownSeat, drop, ship = false, sideBowl = true) {
     for (const i of this.skyDrops?.keys() || []) {
       if (!ship || !players?.[i]) this.skyDrops.delete(i);
     }
@@ -1265,7 +1265,7 @@ export class Sfx {
         this.skyDrops.delete(i);
       }
       if (i === ownSeat || !p) continue;
-      const depth = fallDepth(p, drop, ship);
+      const depth = fallDepth(p, drop, ship, sideBowl);
       if (depth !== null) this.fallScream(depth, i, p, -p.vy, !!p.swimming);
       else if (!this.waterCry(i, p)) this.stopScream(i);
     }

@@ -3,11 +3,10 @@ import assert from 'node:assert/strict';
 import {CFG} from '../world.mjs';
 import {voyage,SEA_PERIOD,deckWaterLevel} from '../bowl-ship.mjs';
 import {WALK} from '../bowl-walk.mjs';
-import {RAXBOWLPOLE} from '../raxbowlpole.mjs';
 import {makeRCView,rcHud} from '../rc-view.mjs';
 import {RemoteRace,RC_GATES,driveCar,nearbyRemote,packCar,unpackCar,rcBed,rcSurface,crossGate} from '../rc-cars.mjs';
 const epoch=Date.UTC(2026,11,13)/1000;
-const sea=t=>voyage(epoch+t,true);
+const sea=t=>voyage(epoch+t);
 const course=sea(90);
 function driver() {
   const race=new RemoteRace(course), c=race.cars[0];
@@ -123,9 +122,9 @@ test('a bank jump carries climbing speed and releases cleanly even if the driver
   assert.ok(!copy.air && !copy.pipe && copy.vx<0);
 });
 
-test('the RC car and remote leave the bowl clear in both modes, wet or dry',()=>{
+test('the open bowl draws just the RC car and remote, wet or dry',()=>{
   const view=makeRCView();
-  for (const now of [voyage(epoch+90),voyage(epoch+20),sea(90),sea(20)]) {
+  for (const now of [sea(90),sea(20)]) {
     const race=new RemoteRace(now), car=race.cars[0];
     for (const driving of [false,true]) {
       car.owner=driving?0:-1;
@@ -196,7 +195,7 @@ test('a held throttle and analog lane corrections complete timed laps through ro
   race.release(visit,true);
   assert.equal(race.snapshot().record,undefined);
 });
-test('a full tide on boost stays inside the glass and above the marble, even diving into the pole',()=>{
+test('a full tide on boost stays inside the glass and above the marble',()=>{
   const {c}=driver();
   Object.assign(c,{x:0,z:-.74,vx:0,vz:22,yaw:0});
   for(let i=1;i<=SEA_PERIOD*60;i++){
@@ -204,15 +203,15 @@ test('a full tide on boost stays inside the glass and above the marble, even div
     driveCar(c,{fwd:1,right:Math.sin(i/90),buttons:2,jumpPressed:i%76===0},seaNow);
     assert.ok(Number.isFinite(c.y) && c.y>=rcSurface(seaNow,c.x,c.z)-.001);
     const r=Math.hypot(c.x,c.z);
-    assert.ok(r<=WALK.railAt-.45 && r>=RAXBOWLPOLE.radius+.45);
+    assert.ok(r<=WALK.railAt-.45);
   }
 });
 test('the open car crosses the empty centre, floats through a breaker and lands on the dry deck',()=>{
-  const open=t=>voyage(epoch+t), c=new RemoteRace(open(0)).cars[0];
+  const c=new RemoteRace(sea(0)).cars[0];
   Object.assign(c,{x:0,z:-.74,vx:0,vz:15,yaw:0,y:rcBed(0,-.74)});
   let crossed=false, floated=false, landed=false;
   for(let i=1;i<=SEA_PERIOD*60;i++){
-    const now=open(i/60);
+    const now=sea(i/60);
     driveCar(c,{fwd:1,right:i<10?0:Math.sin(i/90),buttons:2,jumpPressed:i%76===0},now);
     const r=Math.hypot(c.x,c.z), bed=rcBed(c.x,c.z), water=deckWaterLevel(now,c.x,c.z);
     assert.ok(r<=WALK.railAt-.45 && Number.isFinite(c.y));
@@ -262,6 +261,6 @@ test('the handset skips checkpoint sounds, celebrates a lap and falls silent on 
 });
 test('a player on the drained court can reach a handset',()=>{
   const course=sea(90), race=new RemoteRace(course), {rx,rz}=race.cars[0];
-  assert.equal(course.wash.pool.dry,true);
+  assert.equal(deckWaterLevel(course,rx,rz),-Infinity);
   assert.equal(nearbyRemote(race.cars,{alive:true,x:rx,z:rz,y:rcBed(rx,rz)+CFG.eyeHeight},course)?.id,0);
 });

@@ -5039,6 +5039,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const drawSetup1 = () => {
     revealing = reveal;
     ship = roomKey===STAGE && BARE_STAGE && PLAIN_ROOF && !ownRoom && !realPlace && !basement && !park?.neighbours && !(tower?.here?.number>0);
+    if (focusedBowl) rc = trampBowl = null;
     ice = ship && focusedBowl === 'ice'; // 🧊 (world.mjs ICE_BOWL: no bowl is drawn, and the sea is the ground)
     barOpen = ship && !ice && stageScheme==='practice' && !bowlScheme;
     atBar = barOpen && seat>=0 && me?.alive && (me.highBar || (!holding && canReachBar(me)));
@@ -5484,7 +5485,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     barShot = me?.alive && !third && !xr && !camera && !orbit && !docked && !deckIn && !wristIn
       ? highBarCamera(me,CFG.eyeHeight,aspect,lastBarGrip) : null;
     lastBarGrip=barShot?.hold;
-    overboard = ship && !me?.seaTicks ? fallDepth(me, TOWER_DROP, true) : null;
+    overboard = ship && !me?.seaTicks ? fallDepth(me, TOWER_DROP, true, !!trampBowl) : null;
     ownRaise = 0, pulse = null;
     if (me) {
       // The eye follows the hop onto the board.
@@ -5672,7 +5673,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       let meet = 20;
       // 🌫️ (What the body's sightline meets, and how far off: the lens is in focus there, coming to it over a moment as an eye does.)
       let sight = surfaceHit(origin, dir, 160, objects, worldTime, half, null,
-        ownRoom ? null : yard?.slab ?? (ice ? iceSlab : slabOf(half)), [], trampFloor(course))?.t ?? 160;
+        ownRoom ? null : yard?.slab ?? (ice ? iceSlab : slabOf(half)), [], trampBowl && trampFloor(course))?.t ?? 160;
       for (const [, hx, hy, hz, , kind, stage] of heads) {
         const t = (hx - origin.x) * dir.x + (hy - origin.y) * dir.y + (hz - origin.z) * dir.z;
         if (t <= 0.5 || t >= sight) continue;
@@ -6901,7 +6902,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (live.solids) part(model(({box})=>{
               for (const solid of live.solids) box(...solid);
             }));
-            if (sea && live.cars) {
+            if (sea && !focus && live.cars) {
               const cars=live.cars.map((a,i)=>({...unpackCar(a,i),spin:worldTime*4}));
               rcView.drawFleet(part,{cars},sea,bodies,now,-1,true,still);
             }
@@ -6914,7 +6915,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             terrain(arenas.get(key));
             for (const stone of travelStones) if (stone.id!==w.id) stone.draw(part,false);
             if (!live?.scheme) drawHighBar(part,live?.players || [],null,-1);
-            if (focus) drawPole(part,cam.eye,sea,windSeconds,still,weather,live.players,null,-1);
+            if (focus) drawPole(part,cam.eye,sea,live.players);
             else {
               bankPlugs ||= [SERVE,OBBY_BUTTON,FIRE_BUTTON,FLOWER_BUTTON,RACK,HEADS_BUTTON,ROCKET_BUTTON,DRAWING_STONE]
                 .map(site=>stonePlug(site,undefined,site===SERVE ? 1 : undefined).plug(flagstoneMaterial));
@@ -7026,7 +7027,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (race && !docked) rcView.drawFleet(draw,race,course,players,now,seat,third,!!reducedMotion?.matches);
         if (floor) draw(floor);
         rimCasts = casting && bowl && half === STAGE_HALF;
-        if (bowl && ship && focusedBowl) drawPole(draw,eye,course,windSeconds,!!reducedMotion?.matches,weather,players,me,seat);
+        if (bowl && ship && focusedBowl) drawPole(draw,eye,course,players,me,seat);
         if (focusedBowl === 'holiday') holiday.frame(ff1Player ? null : projector.scene?.snow,now,glowLight);
         if (bowl && focusedBowl === 'holiday' && !blueprint) holiday.scenery(draw,{eye,now,utc:windSeconds,still:!!reducedMotion?.matches,night:glowLight,volumes});
         if (bowl && focusedBowl === 'holiday' && !blueprint) drawMaypole(draw,{now:performance.now(),weather,players,me,seat,still:!!reducedMotion?.matches,shape:ribbons,due:brisk.due(1)});
@@ -8752,7 +8753,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const swimmingUnder = p.swimming && p.y < surface;
         const tread = p.swimming && treadOf(rig, p, surface, i);
         const flail = !cloudStage && roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8 ||
-          ship && !p.seaTicks && p.vy<0 && fallDepth(p,TOWER_DROP,true)!==null;
+          ship && !p.seaTicks && p.vy<0 && fallDepth(p,TOWER_DROP,true,!!trampBowl)!==null;
         // 🦶 Where it stands (gait.mjs standOf): the trunk's foot, once it has bobbed, dipped and come down to its stride, and its two legs, each to a foot that is where it was put down. (On a bike, or flailing, it has no gait.)
         const wall = Number.isFinite(p.climbYaw) && !p.bike ? direction(p.climbYaw) : null;
         if (writing) {
@@ -14077,7 +14078,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const wetCry = ship && wearer?.swimming && !!wearer.seaTicks;
       let cryDepth = null;
       if (wetCry) cryDepth = sinkPhase(wearer);
-      else if (ship ? !wearer?.seaTicks : roof && !cloudStage) cryDepth = fallDepth(wearer, TOWER_DROP, ship);
+      else if (ship ? !wearer?.seaTicks : roof && !cloudStage) cryDepth = fallDepth(wearer, TOWER_DROP, ship, !!trampBowl);
       const member = members.find(m => m.seat === face.seat) ?? (self?.seat === face.seat ? self : null);
       const style = hairStyle(member?.handle);
       let sprite, fighter;

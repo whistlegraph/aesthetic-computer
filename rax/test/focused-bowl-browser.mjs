@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
-import { FOCUSED_BOWL, STAGE } from '../world.mjs';
+import { CFG, FOCUSED_BOWL, STAGE } from '../world.mjs';
 
 const dir = await mkdtemp(join(tmpdir(),'focused-bowl-'));
 const capture = process.env.ART_CAPTURE;
@@ -60,6 +60,15 @@ try {
     await mkdir(capture,{recursive:true});
     await page.screenshot({path:join(capture,name+'.png')});
   };
+  const checkFocus = async client => {
+    await client.waitForFunction(mode => {
+      const d=raxDebug(), canvas=document.querySelector('#game');
+      return d.bowlMode===mode && d.player && !d.player.skyEntry && !d.rc && !d.trampBowl && !canvas.raxStats?.rc;
+    },FOCUSED_BOWL);
+    assert.equal(await client.evaluate(()=>!!raxDebug().walkingToPoint),false);
+    assert.deepEqual(await client.evaluate(()=>rax.state().nearby.filter(item=>/^(trampbowl$|rc-remote-)/.test(item.id))),[]);
+    assert.doesNotMatch(await client.locator('#game').getAttribute('aria-label'),/RC car|RC remote|grab mast|Alphabet trampoline/i);
+  };
   await hint(true);
   await snap('rack');
   await page.keyboard.press('KeyF');
@@ -68,6 +77,7 @@ try {
   await page.waitForFunction(mode => rax.state().bowlMode===mode, FOCUSED_BOWL);
   await hint(false);
   await snap('focused');
+  await checkFocus(page);
   assert.equal(m.seats[seat],visit);
   assert.equal(m.bowlScheme,null);
   assert.doesNotMatch(await page.evaluate(() => rax.describe()),/saber rack|Rocket Fight panel|Flower stone|No Paint|Jukebox/i);
@@ -76,12 +86,15 @@ try {
   assert.equal(await page.evaluate(() => window.presses),1);
   assert.equal(m.bowlScheme,null);
   await page.waitForFunction(()=>!raxDebug().soccer);
-  const second = await enter('/~nopaint','ice');
-  await second.waitForFunction(mode => rax.state().bowlMode===mode, FOCUSED_BOWL);
-  assert.doesNotMatch(await second.evaluate(() => rax.describe()),/saber rack|Rocket Fight panel|Flower stone|No Paint|Jukebox/i);
-  await second.close();
+  for (const [word,name] of [['nopaint','ice'],['rc','racer'],['trampbowl','jumper']]) {
+    const second = await enter('/~'+word,name);
+    await checkFocus(second);
+    assert.doesNotMatch(await second.evaluate(() => rax.describe()),/saber rack|Rocket Fight panel|Flower stone|No Paint|Jukebox/i);
+    await second.close();
+  }
   await change('open');
   await hint(true);
+  await page.waitForFunction(()=>raxDebug().rc?.cars.length===1 && raxDebug().trampBowl);
   await snap('reopened');
   assert.equal(m.seats[seat],visit);
   await page.keyboard.press('KeyF');
@@ -100,8 +113,16 @@ try {
   await change('open');
   await paint.waitForFunction(()=>rax.state().nearby.some(s=>s.name.startsWith('No Paint')));
   assert.equal(await paint.evaluate(()=>raxDebug().dock),null);
+  const car=m.rc.cars[0];
+  Object.assign(visit.player,{x:car.rx,y:CFG.eyeHeight,z:car.rz,vx:0,vy:0,vz:0,swimming:false,onGround:true});
+  for (const action of ['take','drive']) assert.ok(m.remoteControl(seat,action,0,m.bowlTurn));
+  await page.waitForFunction(()=>raxDebug().rc?.driving && document.querySelector('#game').raxStats?.rc?.chase);
+  await change(FOCUSED_BOWL);
+  await checkFocus(page);
+  assert.equal(m.seats[seat],visit);
+  assert.equal(car.owner,-1);
   assert.deepEqual(errors,[]);
-  console.log('Live rack, held saber, focused court, cold link, active No Paint and reopen passed');
+  console.log('Live rack, held saber, focused court, cold links, No Paint, RC release and reopen passed');
 } finally {
   await browser?.close();
   await app.close();

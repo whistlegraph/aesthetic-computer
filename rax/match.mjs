@@ -356,7 +356,7 @@ export class Match {
           Math.hypot(x,z)>limit-CFG.playerRadius+.001) return false;
       floor = SKYLIGHT.bottom;
       pose.skylight = pose.swimming = true;
-    } else if (slab?.ship && inTrampBowl(x,z)) {
+    } else if (this.trampBowl && inTrampBowl(x,z)) {
       floor = trampFloor(voyage(this.now()/1000,this.focusedBowl)) + trampBank(x,z);
       // A saved rider may have been at the bottom of a compression.
       if (pose.onGround && feet >= floor-TRAMP_BED.pit-2*TRAMP_BOWL.heave) pose.y = floor+height;
@@ -899,10 +899,14 @@ export class Match {
     this.partitionCover = boxes.filter(b => b.glass || (b.ship && !b.slab && !b.platform) || (b.dive && !b.water));
     this.walkway = boxes.some(b => b.walk); // 🛤️ (the deck round the bowl's lip, bowl-walk.mjs)
     this.slab = boxes.find((b) => b.slab) || null; // 🧱 a platform's block (world.mjs slabOf): rounds meet it and nothing round it
-    // The second hull keeps its own bed through covers and court changes.
-    if (this.slab?.ship && !this.slab.ice) {
+    this.#syncTrampBowl();
+  }
+  // Open court games share a second hull. A mode change can happen
+  // without rebuilding the walls, including on a running server.
+  #syncTrampBowl() {
+    if (this.slab?.ship && !this.slab.ice && !this.focusedBowl) {
       this.trampBowl ??= new Trampoline([], TRAMP_BED);
-      this.trampY ??= trampFloor(voyage(this.now()/1000,this.focusedBowl));
+      this.trampY ??= trampFloor(voyage(this.now()/1000));
     } else {
       this.trampBowl = null;
       this.trampY = undefined;
@@ -1240,6 +1244,12 @@ export class Match {
   }
   setFocusedBowl(on) {
     if (this.focusedBowl === on) return;
+    // Bring riders home before removing the floor under them.
+    if (on && this.trampBowl) for (const s of this.seats) {
+      const p = s?.player;
+      if (!p?.alive || !inTrampBowl(p.x,p.z) || p.seaTicks) continue;
+      Object.assign(p, spawnPoint(p.seat, this.half), { y: eyeHeightOf(p), vx: 0, vy: 0, vz: 0, onGround: true });
+    }
     // 🧊 The ground itself changes with the ice: whoever is far out is put back in the middle.
     if (on === ICE_BOWL || this.focusedBowl === ICE_BOWL) for (const s of this.seats) if (s?.player?.alive) {
       const p = s.player;
@@ -1247,6 +1257,7 @@ export class Match {
       Object.assign(p, { y: Math.max(p.y, CFG.eyeHeight), vx: 0, vy: 0, vz: 0 });
     }
     this.focusedBowl = on;
+    this.#syncTrampBowl();
     this.snowFight = on === HOLIDAY_BOWL ? new SnowFight() : null;
     this.ribbons = on === HOLIDAY_BOWL ? new Ribbons() : null;
     for (const s of this.seats) if (s) {
@@ -1255,16 +1266,13 @@ export class Match {
       delete s.player?.ribbon;
       delete s.player?.ribbonNear;
       delete s.player?.ribbonCooldown;
-      if (s.player?.pole?.top) delete s.player.pole;
+      delete s.player?.pole;
+      delete s.player?.poleCooldown;
     }
     this.#clearRace();
     this.bowlTurn++;
     this.#occupied = false;
     if (!on) {
-      for (const s of this.seats) if (s?.player) {
-        delete s.player.pole;
-        delete s.player.poleCooldown;
-      }
       this.lockBowlMat(false);
       this.stageChanged?.();
       this.syncBowl();
@@ -1334,7 +1342,7 @@ export class Match {
     const active = this.bowlScheme;
     if (this.#occupied && !active) this.bowlTurn++;
     this.#occupied = !!active;
-    if (active || this.snowFight || this.focusedBowl === ICE_BOWL || this.competitive || !this.slab?.ship || this.stageScheme!=='practice') this.#clearRace();
+    if (active || this.focusedBowl || this.competitive || !this.slab?.ship || this.stageScheme!=='practice') this.#clearRace();
     else this.rc ??= new RemoteRace(voyage(this.now()/1000,this.focusedBowl));
     return active;
   }
@@ -1594,7 +1602,7 @@ export class Match {
     const live=[], struck=[...(ball.struck || [])], radius=ball.radius??FIRE_RADIUS;
     for (const dir of fireDirections(ball)) {
       const from=fireballAt(ball,now-DT,dir), step=ball.speed*DT;
-      const surface=surfaceHit(from,dir,step,this.objects,now,this.half,this.open,this.slab,this.roundSolids(from));
+      const surface=surfaceHit(from,dir,step,this.objects,now,this.half,this.open,this.slab,this.roundSolids(from),this.trampY);
       let distance=surface?.t ?? Infinity, victim;
       for (const p of players) {
         if (!p.alive || struck.includes(p.seat)) continue;
@@ -2445,7 +2453,7 @@ export class Match {
       if (cost >= bestCost) continue;
       if (distance > 0.05) {
         const dir = { x: dx / distance, y: dy / distance, z: dz / distance };
-        if (surfaceHit(origin, dir, distance - 0.05, this.objects, this.tick / HZ, this.half, this.open, this.slab)) continue;
+        if (surfaceHit(origin, dir, distance - 0.05, this.objects, this.tick / HZ, this.half, this.open, this.slab, [], this.trampY)) continue;
       }
       best = it; bestCost = cost;
     }
@@ -2648,7 +2656,7 @@ export class Match {
             travel = (sp * DT) / steps;
           const cover = this.slab?.trail ? this.walls : tableNade(it) || it.stageSlot != null
             ? this.walls.filter(b => !b.slab && !b.water) : (it.kind === 'chalk' || it.kind === 'shoot') ? this.waveSolids : [];
-          const hit = surfaceHit(it, dir, travel, this.objects, time, this.half, null, this.slab?.round || this.slab?.fieldKey ? this.slab : null, cover);
+          const hit = surfaceHit(it, dir, travel, this.objects, time, this.half, null, this.slab?.round || this.slab?.fieldKey ? this.slab : null, cover, this.trampY);
           if (hit) {
             Object.assign(it, along(it, dir, Math.max(0, hit.t - 0.02)));
             const v = reflect({ x: it.vx, y: it.vy, z: it.vz }, hit.normal, 0.42, 0.85);
@@ -3223,9 +3231,7 @@ export class Match {
         // Bind a packet to the car and turn that received it. Even a
         // rejected packet consumes its sequence without moving the body.
         const {seq,fwd,right,buttons,jumpPressed}=c;
-        // The original focused client omitted the turn on steering only.
-        const sameTurn = raw.bowlTurn===this.bowlTurn || (this.focusedBowl && raw.bowlTurn===undefined);
-        const driving = this.rc && s.player.rcDrive && sameTurn;
+        const driving = this.rc && s.player.rcDrive && raw.bowlTurn===this.bowlTurn;
         s.queue.push({seq,rcDrive:true,...(driving && {fwd,right,buttons,jumpPressed,
           remote:s.player.remote,bowlTurn:this.bowlTurn})});
         continue;
@@ -3322,7 +3328,7 @@ export class Match {
     for (const [key,until] of this.offlineEyes) if (this.tick >= until) this.offlineEyes.delete(key);
     const seaSeconds = this.slab?.ship ? this.now()/1000 : null;
     const course = seaSeconds == null ? null : voyage(seaSeconds,this.focusedBowl);
-    this.trampY = course ? trampFloor(course) : undefined;
+    this.trampY = this.trampBowl && course ? trampFloor(course) : undefined;
     const front = course?.wash;
     this.obby?.followPool(this.tick,front);
     if (!course) this.looseSkims.length = 0;

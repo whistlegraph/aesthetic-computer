@@ -4,7 +4,6 @@
 import {bowlHeight, bowlGrade} from './skate-bowl.mjs';
 import {deckWaterLevel, deckFeel, poolCurrent} from './bowl-ship.mjs';
 import {WALK} from './bowl-walk.mjs';
-import {poleStop} from './raxbowlpole.mjs';
 
 const TAU=Math.PI*2, dt=1/60, R=.46, rail=WALK.railAt-R;
 const lip=WALK.inner*.965; // Same takeoff line as advanceBowl.
@@ -36,7 +35,7 @@ export function nearbyRemote(cars,p,course) {
 
 function park(course) {
   // Keep the remote between arrival spots in the open bowl.
-  const a=Math.PI+(course.wash.pool?0:Math.PI/8), x=9*Math.sin(a), z=9*Math.cos(a);
+  const a=Math.PI+Math.PI/8, x=9*Math.sin(a), z=9*Math.cos(a);
   return {id:0,x,z,y:rcSurface(course,x,z),yaw:a-Math.PI/2,vx:0,vz:0,vy:0,wet:false,
     air:false,boost:false,charge:1,cool:0,owner:-1,rx:x*.47,rz:z*.47,
     next:-1,start:0,passed:0,laps:0,last:0,best:0};
@@ -143,7 +142,6 @@ export function driveCar(car,cmd,course) {
   const rolling=contact && !jump && !wet;
   const step=rolling ? roll(car,bed) : 1;
   car.x+=car.vx*dt*step; car.z+=car.vz*dt*step;
-  if (course.wash.pool || course.wash.maypole) poleStop({x,z},car,R,car.y,course.wash.maypole);
   barrier(car);
   const base=rcSurface(course,car.x,car.z);
   if (rolling && r<lip && Math.hypot(car.x,car.z)>=lip && launch(car,lip,0,course)) return;

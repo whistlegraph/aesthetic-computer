@@ -185,9 +185,11 @@ Focus interrupts any game without awarding a win. It closes all six games,
 drone training, the Jungle and Fungushead entrances, No Paint, the jukebox
 and the pool radio. Both Obby routes close. Focus also removes torches,
 wings, boards and weapons and pauses the main trampoline, video, instruments,
-painting and bops. Reopening brings back the activities with a fresh turn.
+painting and bops. The centre stays clear. Riders on the side bowl return to
+the main bowl and drivers release the remote. Reopening restores the activities
+with a fresh turn.
 
-**Alphabet trampoline.** Enter [rax trampbowl](https://rax.ac/~trampbowl)
+**Alphabet trampoline.** In the open bowl, enter [rax trampbowl](https://rax.ac/~trampbowl)
 or open [the local approach](http://127.0.0.1:8787/~trampbowl) to reach
 the south rail of Origin.
 The orange rim is **7.5 m** across the water. Hold forward,
@@ -208,8 +210,8 @@ The two mats spring independently. Use `/tramp $bop`, `/tramp $berz` or
 `/tramp $roz` in either bowl to change its picture for yourself. Enter
 `/tramp tidepool` in the outer bowl to bring back the petals.
 
-**RC racing**. Everyone in Origin shares one car and one remote in either
-bowl mode. Enter [rax rc](https://aesthetic.computer/rax~rc) to walk to the
+**RC racing**. Everyone in the open bowl shares one car and one remote.
+Enter [rax rc](https://aesthetic.computer/rax~rc) to walk to the
 remote. Guests can drive too. The car returns when the court clears.
 
 Tap Y to take the remote. X also works if you wear no gear. Press F or RT
@@ -241,14 +243,12 @@ see the same body. The hips and the hands stay where the server has them.
 In focus a breaker fills the basin behind glass every 199 seconds. The pool
 is full at 12 seconds, starts down the drain at 42 and is gone at 58. The
 bowl then stays dry until the next breaker. The ship still heels once, empty.
-People can swim, talk, spectate and use the following controls.
+People can swim, talk, spectate, use the high bar and build.
 
-- **Raxbowlpole**. Jump beside the mast. Climb with W/S, spin with A/D
-  and jump off. A full turn unlocks a sideflip. Duck to drop.
-- **Build**. With empty hands, tap Y away from a vehicle or remote.
-  Pick KidLisp, or type a `$code` and press Enter. F enters a screen.
-  Signed-in visitors' creations last one minute. The keeper's stay.
-  Code screens work without a builder. Set `RAX_ORIGIN_BUILD=0` to close building.
+**Build**. With empty hands, tap Y away from vehicles and remotes.
+Pick KidLisp, or type a `$code` and press Enter. F enters a screen.
+Signed-in visitors' creations last one minute. The keeper's stay.
+Code screens work without a builder. Set `RAX_ORIGIN_BUILD=0` to close building.
 
 **Paint history**. The keeper can clear the stone while everyone stays in
 the room. This saves the full checkpoint under `bowl-paint-history/originals`,

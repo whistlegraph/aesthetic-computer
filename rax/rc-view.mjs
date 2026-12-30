@@ -2,7 +2,6 @@
 import {model, tint} from './paint.mjs';
 import {nearbyRemote, rcHandset, rcSurface, RC_COLORS} from './rc-cars.mjs';
 import {bowlGrade} from './skate-bowl.mjs';
-import {canGrabPole} from './raxbowlpole.mjs';
 
 const ink=0x131626, rubber=0x22243a, white=0xe8fbff, glow=0x90fff4, TAU=Math.PI*2;
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -137,7 +136,7 @@ export function makeRCView() {
       car.y=car.air ? Math.max(car.y,level) : level;
     }
     const mine=shown[id], near=rc.canTake ? nearbyRemote(shown,me,course) : null;
-    return {...rc,cars:shown,near,mine,mast:!!course.wash.pool,focus:t,shot:mine?chaseCamera(mine,course):null};
+    return {...rc,cars:shown,near,mine,focus:t,shot:mine?chaseCamera(mine,course):null};
   }
   function drawFleet(draw,race,course,players,now,seat,third,reduced) {
     const {cars,near}=race;
@@ -184,8 +183,6 @@ export function makeRCView() {
 export function rcHint(race,p,input) {
   if (!race || !p?.alive) return null;
   const pad=input==='pad', touch=input==='touch';
-  if (p.pole) return pad?'[LS] climb + spin   [A] launch':touch?'swipe to climb and spin':'{W}{S} climb  {A}{D} spin  {space} launch';
-  if (race.mast && canGrabPole(p)) return pad?'[A] grab mast':touch?'jump to grab mast':'{space} grab mast';
   if (race.mine) return null;
   if (race.near) return (pad?'[Y]':touch?'tap':'{Y}')+' take RC remote';
   return null;

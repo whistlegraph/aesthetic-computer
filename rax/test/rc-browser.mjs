@@ -6,15 +6,14 @@ import {join} from 'node:path';
 import {chromium} from 'playwright';
 import { phoneInput } from './phone-input.mjs';
 import {createRaxServer} from '../server.mjs';
-import {STAGE,FOCUSED_BOWL,CFG} from '../world.mjs';
-import {tide, voyage} from '../bowl-ship.mjs';
+import {STAGE,CFG} from '../world.mjs';
+import {tide} from '../bowl-ship.mjs';
 import {rcBed} from '../rc-cars.mjs';
-const open=process.env.RAX_BOWL_MODE==='open';
 const clock=Date.now, shift=Math.round(1000*(90-tide(clock()/1000).age));
 Date.now=()=>clock()+shift;
 const gl=!!process.env.RAX_GL, phone=!!process.env.RAX_PHONE;
-const guest=open && !phone;
-const app=createRaxServer({guests:false,guestPlay:true,keeper:'host',defaultBowlMode:open?'open':FOCUSED_BOWL,listHandles:async()=>[],
+const guest=!phone;
+const app=createRaxServer({guests:false,guestPlay:true,keeper:'host',defaultBowlMode:'open',listHandles:async()=>[],
   verifyIdentity:async handle=>({handle,sub:'test:'+handle}),resolveHandleColors:async()=>null});
 let browser,page;
 const capture=process.env.ART_CAPTURE;
@@ -57,7 +56,7 @@ try {
   // switching bowl modes or replacing the player's seat.
   await page.waitForFunction(()=>raxDebug().rc.near!=null && !raxDebug().walkingToPoint);
   await page.waitForTimeout(500);
-  assert.equal(m.focusedBowl,!open);
+  assert.equal(m.focusedBowl,false);
   assert.equal(seat.player.remote,undefined);
   assert.match(await page.locator('#game').getAttribute('aria-label'),/RC remote nearby/);
   assert.ok(await page.evaluate(()=>rax.state().nearby.some(o=>o.id==='rc-remote-'+raxDebug().rc.near)));
@@ -90,7 +89,6 @@ try {
     assert.fail(JSON.stringify({test:String(fn),car,driver:seat.player.rcDrive}));
   };
   const stand=(x,z)=>{
-    if (!open) assert.ok(voyage(m.now()/1000,true).wash.pool.dry);
     Object.assign(seat.player,{x,z,y:rcBed(x,z)+CFG.eyeHeight,yaw:0,pitch:-12,skyEntry:false,vx:0,vy:0,vz:0,onGround:true,swimming:false});
   };
   const place=async()=>{

@@ -6,18 +6,17 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { phoneInput } from './phone-input.mjs';
 import { createRaxServer } from '../server.mjs';
-import { STAGE, FOCUSED_BOWL } from '../world.mjs';
+import { STAGE } from '../world.mjs';
 import { tide } from '../bowl-ship.mjs';
 import { TRAMP_BOWL } from '../tramp-bowl.mjs';
 import { ALPHABET, alphabetLines } from '../tramp-alphabet.mjs';
 
-const open = process.env.RAX_BOWL_MODE === 'open';
 const gpu = process.env.RAX_TEST_GPU==='1', gl = process.env.RAX_TEST_GL==='1';
 const phone = !!process.env.RAX_PHONE, pad = !!process.env.RAX_PAD;
-const mode = (open?'open':'focused')+'-'+(phone?'touch':pad?'pad':'keys');
-const clock = Date.now, shift = Math.round(1000*((open?90:32)-tide(clock()/1000).age));
+const mode = 'open-'+(phone?'touch':pad?'pad':'keys');
+const clock = Date.now, shift = Math.round(1000*(90-tide(clock()/1000).age));
 Date.now = () => clock()+shift;
-const app = createRaxServer({guests:false, guestPlay:true, keeper:'host', oneRoom:true, defaultBowlMode:open?'open':FOCUSED_BOWL,
+const app = createRaxServer({guests:false, guestPlay:true, keeper:'host', oneRoom:true, defaultBowlMode:'open',
   listHandles:async()=>[], resolveHandleColors:async()=>null});
 const errors = [], sent = [];
 let browser, page;
@@ -66,7 +65,7 @@ try {
   await page.locator('#game').evaluate(game=>game.setAttribute('data-inspect-hud',''));
   const match = app.rooms.get(STAGE).match;
   const id = await page.evaluate(()=>raxDebug().seat), seat = match.seats[id];
-  assert.equal(match.focusedBowl,!open);
+  assert.equal(match.focusedBowl,false);
   assert.equal(await page.locator('#game').getAttribute('data-engine'),gpu?'webgpu':gl?'webgl2':'canvas2d');
   await page.waitForFunction(()=>raxDebug().player.z < -14 && !raxDebug().walkingToPoint);
   await page.waitForFunction(()=>raxDebug().trampBowl?.frames>2);

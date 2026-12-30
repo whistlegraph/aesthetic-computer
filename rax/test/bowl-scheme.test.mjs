@@ -73,7 +73,7 @@ function* orders(keys) {
 function drive(m,seat) {
   const car=m.rc.cars[0], course=voyage(m.now()/1000,m.focusedBowl);
   Object.assign(m.seats[seat].player,{x:car.rx,z:car.rz,skyEntry:false,
-    y:rcSurface(course,car.rx,car.rz)+(m.focusedBowl ? .48 : CFG.eyeHeight)});
+    y:rcSurface(course,car.rx,car.rz)+CFG.eyeHeight});
   assert.ok(m.remoteControl(seat,'take',0,m.bowlTurn));
   assert.ok(m.remoteControl(seat,'drive',0,m.bowlTurn));
   return car;
@@ -90,10 +90,24 @@ test('the open RC handset leaves all sixteen arrivals clear for other actions',(
   }
 });
 
+test('returning to focus releases a holiday climber and clears the centre',()=>{
+  const m=court(), seat=m.join();
+  m.setFocusedBowl('holiday');
+  Object.assign(m.seats[seat].player,{x:0,z:.8,y:CFG.eyeHeight,skyEntry:false,onGround:true});
+  m.input(seat,[{seq:1,fwd:0,right:0,yaw:180,pitch:0,buttons:1,jumpPressed:true}]);
+  m.step();
+  assert.ok(m.seats[seat].player.pole);
+  m.setFocusedBowl(true);
+  const p=m.seats[seat].player;
+  assert.equal(p.pole,undefined);
+  assert.equal(p.poleCooldown,undefined);
+  assert.equal(m.snapshot().rc,undefined);
+  assert.equal(m.snapshot().trampBowl,undefined);
+});
+
 test('guest RC input respects turn changes on both transports',()=>{
-  for (const focused of [false,true]) for (const fast of [false,true]) {
+  for (const fast of [false,true]) {
     const m=court(), seat=m.join(), input=new MovementInput();
-    m.setFocusedBowl(focused);
     m.seats[seat].trial=true;
     const car=drive(m,seat), turn=m.bowlTurn;
     input.receive(m,seat,1,[throttle(1,turn+1)],fast);
@@ -110,9 +124,15 @@ test('guest RC input respects turn changes on both transports',()=>{
 
 test('a delayed RC packet cannot cross a mode switch while waiting for a missing sequence',()=>{
   const m=court(), seat=m.join(), input=new MovementInput();
-  drive(m,seat);
+  const old=drive(m,seat);
   input.receive(m,seat,1,[throttle(2,m.bowlTurn+1)],true);
   m.setFocusedBowl(true);
+  assert.equal(old.owner,-1);
+  assert.equal(m.seats[seat].player.remote,undefined);
+  assert.equal(m.seats[seat].player.rcDrive,undefined);
+  assert.equal(m.remoteControl(seat,'take',0,m.bowlTurn),false);
+  assert.equal(m.snapshot().rc,undefined);
+  m.setFocusedBowl(false);
   const car=drive(m,seat);
   input.receive(m,seat,1,[{...throttle(1,m.bowlTurn),fwd:0,buttons:0}],true);
   m.step();
@@ -120,8 +140,11 @@ test('a delayed RC packet cannot cross a mode switch while waiting for a missing
   assert.equal(m.seats[seat].ack,2);
   assert.equal(car.charge,1);
   assert.equal(car.cool,0);
-  // A focused client from before the open race can still steer on this turn.
+  // An old packet with no turn cannot steer the replacement car.
   input.receive(m,seat,1,[throttle(3,undefined)],true);
+  m.step();
+  assert.equal(car.charge,1);
+  input.receive(m,seat,1,[throttle(4,m.bowlTurn)],true);
   m.step();
   assert.ok(car.boost && car.air);
 });

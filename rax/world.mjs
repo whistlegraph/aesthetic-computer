@@ -993,7 +993,8 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   // (The sea's clock, or a pose of the bowl itself: the tests hold the deck level with one.)
   const sea = !slab?.ship ? null : Number.isFinite(seaSeconds) ? voyage(seaSeconds) : seaSeconds?.up ? seaSeconds : null;
   const reach = 1.6 + Math.hypot(player.vx || 0, player.vz || 0)*DT;
-  const nearTramp = slab?.ship && !slab.ice && !sea?.wash.maypole && inTrampBowl(player.x,player.z,reach);
+  if (!slab?.ship || slab.ice || sea?.trampHeave === null) trampBowl = null;
+  const nearTramp = !!trampBowl && inTrampBowl(player.x,player.z,reach);
   const base = nearTramp ? trampFloor(sea) : 0;
   const aboveTramp = nearTramp && player.y-eyeHeightOf(player) >= base-TRAMP_BED.pit-.1;
   const onTrampBowl = p => aboveTramp && inTrampBowl(p.x,p.z);
@@ -1018,17 +1019,15 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   if (!player.alive) return player.midlife
     ? { ...player, midlife:swim(player.midlife,cmd,DT) } : { ...player };
   if (player.highBar) return stepHighBar(player,cmd,fixed,CFG);
-  if ((sea?.wash.pool || sea?.wash.maypole) && player.remote == null) {
+  if (sea?.wash.maypole && player.remote == null) {
     const gripping = stepPole(player,cmd,CFG,sea.wash);
     if (gripping) return gripping;
-    if (sea.wash.maypole) {
-      if (player.ribbonCooldown) {
-        player = {...player};
-        if (!--player.ribbonCooldown) delete player.ribbonCooldown;
-      }
-      const swinging = stepRibbon(player,cmd,CFG,sea.wash.pool ? (x,z) => bowlHeight(x,z,half) : undefined);
-      if (swinging) return swinging;
+    if (player.ribbonCooldown) {
+      player = {...player};
+      if (!--player.ribbonCooldown) delete player.ribbonCooldown;
     }
+    const swinging = stepRibbon(player,cmd,CFG,sea.wash.pool ? (x,z) => bowlHeight(x,z,half) : undefined);
+    if (swinging) return swinging;
   }
   if (player.bell) {
     player = stepBell(player, cmd, direction);
@@ -1201,7 +1200,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
     obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round && !slab.shaftInset && !inPit(player) ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...(railed ? solid.filter((b) => b.walk !== 'rail') : solid).filter((b) => !b.added || b.yMax > feet + step) /* (🧱 a box put in, cuts.mjs, is a wall only to a body below its top, as a built thing is) */, ...boxes.filter((b) => b.yMax > feet + step),
       ...(player.shut > 0 ? [CAR_DOOR] : [])], // 🛗 riding: the car's door is shut for this body (`shut` ticks to go)
   };
-  if (slab?.ship && !afloat && !wheel && trampCrossing(player,feet)) cfg.airCapSpeed = CFG.runSpeed;
+  if (trampBowl && !afloat && !wheel && trampCrossing(player,feet)) cfg.airCapSpeed = CFG.runSpeed;
   lastObstacles = cfg.obstacles;
   if (feel) cfg.gravity *= feel.y;
   const body = { ...player, onGround: grounded };
@@ -1494,7 +1493,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   }
   // A wave can reach the south rail in the middle of a jump. As with a
   // surface leap, let the upward stroke finish before checking immersion.
-  const takeoff = overWalk && !afloat && next.vy>0 && next.jumpAgo<.4 && trampCrossing(next,next.y-eyeHeightOf(next));
+  const takeoff = trampBowl && overWalk && !afloat && next.vy>0 && next.jumpAgo<.4 && trampCrossing(next,next.y-eyeHeightOf(next));
   const inBowl = !takeoff && !onStone && level > bed + swimDepth;
   // Catch the last few centimetres of buoyancy lag on the bank or
   // falling tide. A deliberate leap still follows its airborne arc.
@@ -1584,7 +1583,7 @@ function moveBody(player, cmd, objects, time, fixed, flat, open, half, board, tr
   const pad = next.onGround && ledges.find(b=>b.obby && under(b,next) && Math.abs(next.y-eyeHeightOf(next)-padTop(b,next))<.02);
   if (pad) next.obbyRide=padRide(pad,next);
   else if (next.obbyRide) delete next.obbyRide;
-  if (sea?.wash.pool || sea?.wash.maypole) poleStop(player,next,CFG.playerRadius,next.y-eyeHeightOf(next),sea.wash.maypole);
+  if (sea?.wash.maypole) poleStop(player,next,CFG.playerRadius,next.y-eyeHeightOf(next),true);
   return next;
 }
 
@@ -1731,7 +1730,7 @@ export function surfaceHit(origin, dir, max = 1000, objects = [], time = 0, half
     if (!best || near < best.t)
       best = { t: near, normal: { x: axis === 'x' ? sign : 0, y: axis === 'y' ? sign : 0, z: axis === 'z' ? sign : 0 } };
   }
-  if (slab?.ship && !slab.ice) best = trampRay(origin,dir,best?.t ?? max,secondFloor) ?? best;
+  if (slab?.ship && !slab.ice && secondFloor != null) best = trampRay(origin,dir,best?.t ?? max,secondFloor) ?? best;
   if (!slab && dir.y < 0 && origin.y >= 0) {
     const t = -origin.y / dir.y;
     if (t <= max && (!best || t < best.t)) best = { t, normal: { x: 0, y: 1, z: 0 } };

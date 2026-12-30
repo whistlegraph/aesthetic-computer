@@ -484,7 +484,7 @@ function adrift(clock,focused) {
   else wash.slope=poolSlope(up,rates,wash.age);
   const meteor=meteorPass(wash);
   const surge=meteor && meteor.dt>=0 ? meteor : undefined;
-  return {...(holiday && {iced:true}),...(flat && {flat:true}),meteor,surge,spin,drift,sway,heave:-lift,trampHeave:trampHeave(waves),pitch,roll,right,up,forward,wash,waves,rates,accel,
+  return {...(holiday && {iced:true}),...(flat && {flat:true}),meteor,surge,spin,drift,sway,heave:-lift,trampHeave:focused ? null : trampHeave(waves),pitch,roll,right,up,forward,wash,waves,rates,accel,
     ripples:[drift[0]+(t*.55)%(20*Math.PI),drift[1]+(t*(speed+1.25))%(20*Math.PI)]};
 }
 
@@ -592,16 +592,16 @@ export function surfAt(course,{x,y,z}) {
 // The solver uses deck coordinates. Water slips aft past the moving
 // vessel, with less relative flow in the shelter of the hull.
 export function seaCurrent(course,x,z) {
-  const gap=Math.min(Math.hypot(x,z)-waterlineRadius,
-    Math.hypot(x-TRAMP_BOWL.x,z-TRAMP_BOWL.z)-TRAMP_BOWL.outer);
+  let gap=Math.hypot(x,z)-waterlineRadius;
+  if (course.trampHeave != null)
+    gap=Math.min(gap,Math.hypot(x-TRAMP_BOWL.x,z-TRAMP_BOWL.z)-TRAMP_BOWL.outer);
   const heading=course.spin*RAD, slip=course.speed*smooth(gap/23);
   return {x:Math.sin(heading)*slip,z:-Math.cos(heading)*slip};
 }
 export function waterSurface(course,x,z,y=0) {
   if (course.flat) return openWater(course,x,z);
-  // The second hull stays dry even while a breaker is filling the main pool.
-  // (Put away for the holiday: there is ice where it hung.)
-  if (y>0 && !course.wash.maypole && inTrampBowl(x,z)) return -Infinity;
+  // Only the open bowl has a second hull to displace the water.
+  if (y>0 && course.trampHeave != null && inTrampBowl(x,z)) return -Infinity;
   const r=Math.hypot(x,z);
   if (belowSkylight(course.wash,x,y,z) || r<skylightRadius(course.wash)) return SKYLIGHT.level;
   if(y>=0 && course.wash.pool && r<WALK.outer) return bowlSurface(course.wash,x,z);

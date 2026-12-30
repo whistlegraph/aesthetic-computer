@@ -11,7 +11,7 @@ const grab = extra => stepPole(body(extra),jump,CFG);
 const step = (p,cmd={}) => stepPole(p,{buttons:0,seq:17,...cmd},CFG);
 const near = (a,b) => assert.ok(Math.abs(a-b)<1e-7,a+' != '+b);
 
-test('the shaft catches a swimmer and a boosted car, preserving tangential motion',()=>{
+test('the shaft stops fast crossings and preserves tangential motion',()=>{
   for(const radius of [CFG.playerRadius,.23]) {
     const r=pole.radius+radius;
     for(let i=0;i<16;i++) {
@@ -50,7 +50,7 @@ test('only a jump in reach can attach to the pole',()=>{
   assert.ok(step(step(p,{noInput:true}),{buttons:1}).pole,'held jump survives a missed packet');
 });
 
-test('climb, rest and slide between the deck and the sail, then release and cool down',()=>{
+test('climb, rest and slide, then release and cool down',()=>{
   let p=grab({swimming:true,y:4.2});
   for(let i=0;i<3*HZ;i++) p=step(p,{fwd:1});
   near(p.y,pole.high); near(p.vy,0);
@@ -99,39 +99,18 @@ test('a spin stores tangential speed and one full revolution turns the release i
   assert.ok(!step(p,jump).footTrick,'reversing unwinds the turn');
 });
 
-test('the sail stays pinned, folds under way, and holds still at reduced motion',()=>{
+test('only the holiday draws a shaft, without a flag',()=>{
   const render=createBowlPole(model,5);
-  const time=Date.UTC(2026,11,13)/1000, weather={from:270,wind:6,gust:9};
-  function frame(t,reduced=false) {
+  const time=Date.UTC(2026,11,13)/1000;
+  for (const mode of [false,true,'holiday','ice',true]) {
     const seen=[];
-    render((mesh,x,y,z,yaw)=>seen.push({mesh,yaw}),{x:1,z:4},voyage(time+t),time+t,reduced,weather);
-    assert.equal(seen.length,2);
-    return seen;
+    render(mesh=>seen.push(mesh),{x:1,z:4},voyage(time,mode));
+    assert.equal(seen.length,mode==='holiday' ? 1 : 0);
+    if (!seen.length) continue;
+    assert.ok(skinOf(seen[0]).includes(5));
+    assert.ok(seen[0].every(Number.isFinite));
+    assert.ok(seen[0].some((y,i)=>i%6===1 && y===pole.tall));
   }
-  const [mast,flag]=frame(0);
-  assert.ok(skinOf(mast.mesh).includes(5));
-  assert.ok(mast.mesh.every(Number.isFinite));
-  const initial=flag.mesh.slice();
-  for(let i=1;i<80;i++) {
-    const [shaft,cloth]=frame(i/30);
-    assert.equal(shaft.mesh,mast.mesh);
-    assert.equal(cloth.mesh.buffer,flag.mesh.buffer);
-    assert.ok(cloth.mesh.every(Number.isFinite));
-    assert.ok(Number.isFinite(cloth.yaw));
-    for(let k=0;k<cloth.mesh.length;k+=6) {
-      const y=cloth.mesh[k+1];
-      assert.ok(y>pole.high+.15 && y<=pole.height);
-      if(Math.abs(initial[k]-.14)<.0001) {
-        near(cloth.mesh[k],.14);
-        near(y,initial[k+1]);
-        near(cloth.mesh[k+2],0);
-      }
-    }
-  }
-  assert.notDeepEqual(initial,flag.mesh);
-  const still=frame(3,true)[1], copy=still.mesh.slice();
-  assert.equal(still.yaw,frame(10,true)[1].yaw);
-  assert.deepEqual(copy,frame(90,true)[1].mesh);
 });
 
 test('kicking away meets the pool again or lands on the newly exposed court',()=>{
@@ -156,20 +135,24 @@ test('kicking away meets the pool again or lands on the newly exposed court',()=
   }
 });
 
-test('the same command grabs in focused movement only, with empty hands',()=>{
+test('only the holiday maypole catches a player, leaving focus clear to jump and swim through',()=>{
   const walls=[{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true}];
   const time=Date.UTC(2026,11,13)/1000+33;
   const ride=(p,cmd={},focused=true) => move(p,{yaw:0,pitch:0,buttons:0,...cmd},[],0,walls,
     false,null,STAGE_HALF,null,null,voyage(time,focused));
   const p=body({onGround:false,swimming:true,y:4.16});
   assert.ok(!ride(p,jump,false).pole);
-  assert.ok(!ride({...p,remote:0},jump).pole);
-  assert.ok(!ride(p).pole);
-  let next=ride(p,jump);
+  assert.ok(!ride(p,jump).pole);
+  const through=ride({...p,z:-.1,vz:12},{fwd:1});
+  assert.ok(through.z>0);
+  const holiday=(p,cmd)=>ride(p,cmd,'holiday');
+  assert.ok(!holiday({...p,remote:0},jump).pole);
+  assert.ok(!holiday(p,{}).pole);
+  let next=holiday(p,jump);
   assert.ok(next.pole);
-  for(let i=0;i<96;i++) next=ride(next,{fwd:1,right:-1});
+  for(let i=0;i<96;i++) next=holiday(next,{fwd:1,right:-1});
   assert.ok(next.y>8);
-  const launch=ride(next,jump);
+  const launch=holiday(next,jump);
   assert.ok(!launch.pole && launch.poleCooldown);
   assert.equal(launch.footTrick,'sideflip');
 });
@@ -179,17 +162,17 @@ test('the trick arc follows the predicted rider, shows a full turn and disappear
   const time=Date.UTC(2026,11,13)/1000;
   const snap=grab(), frame=me=>{
     const seen=[];
-    render((mesh,x,y)=>seen.push({mesh,y}),{x:1,z:4},voyage(time,true),time,false,null,[snap],me,0);
+    render((mesh,x,y)=>seen.push({mesh,y}),{x:1,z:4},voyage(time,'holiday'),[snap],me,0);
     return seen;
   };
   let p=snap;
-  assert.equal(frame(p).length,2);
+  assert.equal(frame(p).length,1);
   for (let i=0;i<30;i++) p=step(p,{right:1,fwd:1});
-  const arc=frame(p)[2];
+  const arc=frame(p)[1];
   assert.ok(arc.y>p.y);
   for (let i=0;i<60;i++) p=step(p,{right:1,fwd:1});
-  const charged=frame(p)[2];
+  const charged=frame(p)[1];
   assert.ok(charged.mesh.length>arc.mesh.length);
   assert.ok(charged.mesh.every(Number.isFinite));
-  assert.equal(frame(step(p,jump)).length,2);
+  assert.equal(frame(step(p,jump)).length,1);
 });

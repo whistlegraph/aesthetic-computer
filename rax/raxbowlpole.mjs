@@ -1,7 +1,6 @@
-// The mast stays fixed to the bowl. A grip, a turn and the kick off it
+// The maypole stays fixed to the holiday bowl. A grip, a turn and the kick off it
 // run in the same 60 Hz command stream for the room and its predictors.
 import { clearFootwork, FOOTWORK } from './footwork.mjs';
-import { airAt } from './air.mjs';
 import { bowlSurface } from './bowl-ship.mjs';
 
 const TAU = 2*Math.PI;
@@ -9,7 +8,7 @@ const clamp = (x, lo, hi) => Math.max(lo,Math.min(hi,x));
 export const RAXBOWLPOLE = Object.freeze({
   radius:.18, height:12, reach:1.05, hold:.59, high:9.38,
   climb:3.5, slide:5.5, rate:TAU, cooldown:20,
-  // 🎀 The maypole (maypole.mjs) is taller, and has no flag in the way: it is climbed to the plate, and stood on, on the hands.
+  // The holiday maypole can be climbed all the way to the handstand plate.
   tall:18, peak:17.1, plate:18.03, arm:1.08, rise:38,
 });
 const ease = t => t*t*(3-2*t);
@@ -62,8 +61,7 @@ export function poleStand(p) {
   return {...body,yaw:facing>0 ? 0 : 180,pitch:0,highBar:{angle:Math.PI*ease(top/RAXBOWLPOLE.rise),speed:0,facing,tap:0,arc:0,giants:0,tuck:0}};
 }
 
-// A swept disc against the shaft. A boosted car can pass clear through
-// in one step. Keep all the travel and speed along the tangent at contact.
+// A swept disc against the shaft preserves motion along the tangent.
 export function poleStop(before, next, radius, feet = 0, maypole = false) {
   if (before.poleCooldown > 1) next.poleCooldown = before.poleCooldown-1;
   else if (before.poleCooldown) delete next.poleCooldown;
@@ -203,13 +201,11 @@ export function poleHand(p,side) {
 }
 
 // Keep the horizon steady through a full turn and the camera independent
-// of the grip angle. The player can pan to watch the cars from the mast.
+// of the grip angle.
 export function poleCamera(p,maypole=false) {
   const yaw = (p.lookYaw ?? p.yaw)*Math.PI/180+.56;
   const x = Math.sin(yaw), z = Math.cos(yaw);
   const lift = clamp(-(p.lookPitch ?? p.pitch)*.03,-.15,2.1);
-  // The sail can pass between a high camera and the rider. Keep the lens
-  // below the foot of the sail even when the rider is looking straight down.
   return {
     eye:{x:-3.35*x,y:Math.min(maypole ? 26 : RAXBOWLPOLE.high,p.y+.98+lift),z:-3.35*z},
     aim:{x:.26*p.x,y:p.y-.5,z:.26*p.z},
@@ -243,59 +239,6 @@ function shaft({quad,tri},metal,h=RAXBOWLPOLE.height) {
   }
 }
 
-// A swallowtail racing pennant. Integrate the heading of each thread
-// along the wind so a gust folds the cloth without stretching its weave.
-const COLS = 18, ROWS = 10;
-const sailInk = (column,row) => {
-  if (!column) return 0xffca49;
-  if (column>=10) return ((column>>1)+(row>>1))%2 ? 0xecffff : 0x101d46;
-  const point = Math.min(row,ROWS-1-row);
-  if (column===2+point || column===3+point) return 0xfaffef;
-  if (column<2+point) return 0xfc235f;
-  return column<5+point ? 0x142451 : 0x42fbd8;
-};
-function sail(grid,vertices,t,speed) {
-  const tension = clamp(speed/8,0,1);
-  const top = RAXBOWLPOLE.height-.27;
-  for (let j=0;j<=ROWS;j++) {
-    const v = j/ROWS, edge = Math.abs(2*v-1);
-    const step = (3.13+edge*.67)/COLS;
-    let x=.14, y=top-v*1.91, z=0;
-    for (let i=0;i<=COLS;i++) {
-      const u=i/COLS, phase=t*5.2-u*8+v*.9;
-      if (i) {
-        const wave = (.23+.17*tension)*Math.sin(phase)+.13*Math.sin(phase*1.93-u);
-        const turn = (.4+u*.6)*wave;
-        const pitch = (v-.56)*.23-.145*(1-tension)+.067*u*Math.sin(phase+u);
-        const run = step*Math.cos(pitch);
-        x+=run*Math.cos(turn);
-        z+=run*Math.sin(turn);
-        y+=step*Math.sin(pitch);
-      }
-      const k=3*(j*(COLS+1)+i);
-      grid[k]=x; grid[k+1]=y; grid[k+2]=z;
-    }
-  }
-  let out=0;
-  for (let j=0;j<ROWS;j++) for (let i=0;i<COLS;i++) {
-    const a=3*(j*(COLS+1)+i), b=a+3, d=a+3*(COLS+1), c=d+3;
-    const ink=sailInk(i,j);
-    // Light the actual folds. Both faces are visible from the racetrack.
-    const ux=grid[b]-grid[a], uy=grid[b+1]-grid[a+1], uz=grid[b+2]-grid[a+2];
-    const vx=grid[d]-grid[a], vy=grid[d+1]-grid[a+1], vz=grid[d+2]-grid[a+2];
-    const nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
-    const light=.7+.3*Math.abs(.53*nx+.5*ny+.68*nz)/(Math.hypot(nx,ny,nz)||1);
-    for (const k of [a,b,c,a,c,d]) {
-      vertices[out++]=grid[k];
-      vertices[out++]=grid[k+1];
-      vertices[out++]=grid[k+2];
-      vertices[out++]=(ink>>16)*light/255;
-      vertices[out++]=(ink>>8&255)*light/255;
-      vertices[out++]=(ink&255)*light/255;
-    }
-  }
-}
-
 // The luminous arc grows behind the climber. When it closes and turns
 // gold, a jump will carry a sideflip away from the pole.
 const charged = g => Math.abs(g.turn)>=TAU && Math.abs(g.spin)>3;
@@ -313,32 +256,12 @@ function ring({quad},count) {
 }
 
 export function createBowlPole(model,metal) {
-  const mast = model(mesh=>shaft(mesh,metal));
-  let tall;
-  const grid = new Float32Array((COLS+1)*(ROWS+1)*3);
-  const vertices = new Float32Array(COLS*ROWS*36);
   const arcs=[];
-  let frame, cloth, yaw;
-  return (draw,eye,course,seconds,reducedMotion=false,weather,players=[],me,seat=-1) => {
-    const flag = !course.wash?.maypole;
-    draw(flag ? mast : tall ??= model(mesh=>shaft(mesh,metal,RAXBOWLPOLE.tall)),0,0,0,Math.atan2(eye.x,eye.z));
-    const tick = reducedMotion ? null : Math.floor(seconds*30);
-    if (flag && (tick!==frame || !cloth)) {
-      frame=tick;
-      const t=reducedMotion ? 0 : tick/30;
-      const wind=airAt(weather,0,11,0,t);
-      const a=(course.heading || 0)*Math.PI/180;
-      const across=wind.x*Math.cos(a)-wind.z*Math.sin(a);
-      const along=wind.z*Math.cos(a)+wind.x*Math.sin(a)-course.speed;
-      const x=course.right[0]*across+course.forward[0]*along;
-      const z=course.right[2]*across+course.forward[2]*along;
-      yaw=Math.atan2(-z,x);
-      sail(grid,vertices,t,Math.hypot(x,z));
-      // Fresh mesh identity invalidates the projector's cached culling
-      // bounds while both eyes can still share a frame and buffer.
-      cloth=vertices.subarray();
-    }
-    if (flag) draw(cloth,0,0,0,yaw,0,1,0,false);
+  let tall;
+  return (draw,eye,course,players=[],me,seat=-1) => {
+    if (!course.wash?.maypole) return;
+    tall ??= model(mesh=>shaft(mesh,metal,RAXBOWLPOLE.tall));
+    draw(tall,0,0,0,Math.atan2(eye.x,eye.z));
     // Match the body that view draws, including local prediction.
     for (let i=0;i<Math.max(players.length,seat+1);i++) {
       const p=i===seat && me ? me : players[i];

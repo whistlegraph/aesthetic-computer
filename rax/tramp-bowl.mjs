@@ -57,7 +57,8 @@ export function trampHeave(waves) {
   return heave * Math.tanh(rise);
 }
 
-export const trampFloor = course => WALK.y - lip + (course?.trampHeave ?? 0);
+// A null heave means the hull is absent. Zero is a level, solid deck.
+export const trampFloor = course => course?.trampHeave === null ? null : WALK.y - lip + (course?.trampHeave ?? 0);
 export function trampBank(px, pz) {
   return bowlHeight(Math.min(half, Math.hypot(px-x, pz-z)), 0, half);
 }
@@ -65,7 +66,7 @@ export function trampBank(px, pz) {
 // Resolve the outside wall separately from the bank. A swimmer touching
 // the hull can slide around it but cannot be lifted onto the cloth.
 export function stopAtTrampHull(before, next, feet, floor, radius) {
-  if (feet >= floor+lip || (inTrampBowl(before.x,before.z) && before.y >= floor)) return;
+  if (floor == null || feet >= floor+lip || (inTrampBowl(before.x,before.z) && before.y >= floor)) return;
   const wall = trampRadius(next.y-floor);
   if (!wall) return;
   const dx = next.x-x, dz = next.z-z, r = Math.hypot(dx,dz);
@@ -86,13 +87,13 @@ export function stopAtTrampHull(before, next, feet, floor, radius) {
 // Never let the open sea show through a compressed bed. The coarse
 // triangles at the waterline can span several metres in one stride.
 export function trampWater(px, pz, floor, height) {
-  if (height < floor - TRAMP_BED.pit || !inTrampBowl(px, pz, 2.5)) return height;
+  if (floor == null || height < floor - TRAMP_BED.pit || !inTrampBowl(px, pz, 2.5)) return height;
   const r = Math.hypot(px-x, pz-z);
   return Math.min(height, floor - TRAMP_BED.pit - .12 + Math.max(0, r-half)*1.7);
 }
 
 export function trampRay(origin, dir, max, floor = trampFloor()) {
-  if (!inTrampBowl(origin.x, origin.z, max)) return null;
+  if (floor == null || !inTrampBowl(origin.x, origin.z, max)) return null;
   const p = {x:origin.x-x, y:origin.y-floor, z:origin.z-z};
   // Most sights start on the other court. Skip the bank's conical bands
   // unless the ray segment actually reaches the outside cylinder.

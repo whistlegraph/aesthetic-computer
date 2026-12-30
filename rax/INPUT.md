@@ -19,7 +19,7 @@ An action MUST use the same equipment checks and produce the same result across 
 
 ### Guest play in Origin
 
-Join the public bowl on the web to drive the shared RC car, run, jump, bop and play the Whistlegraph obby.
+In focus, guests can swim and use the high bar. When the bowl opens, guests can also drive the shared RC car, bop and play the Whistlegraph obby.
 Both players need handles to score a bop on another player. On the first guest bop or a
 blocked action, a three-second alarm in the centre says what needs a handle.
 
@@ -155,7 +155,7 @@ Switch direction at each high point. When the cue turns gold, hold that directio
 
 Jump again as you rise to fly off in a layout. Use Drop to let go without a launch. In first person, your view turns with you until you land. You can look as far as either end of the bar until you let go.
 
-Everyone shares one RC car in either bowl mode. Enter `rax rc` to walk to the remote. Tap Y to take it. X also takes it if you wear no gear.
+Everyone shares one RC car in the open bowl. Enter `rax rc` to walk to the remote. Tap Y to take it. X also takes it if you wear no gear.
 
 Fire (F, E, click or RT) moves into the car's camera. Use WASD, arrow keys or the left stick to drive. Space or A jumps and Shift or RT boosts. Drive up the dry wall at speed to catch air off the lip.
 
@@ -958,7 +958,7 @@ The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, 
 
 Run `node rax/test/no-paint-browser.mjs` with the No Paint product mounted to try two players, touch, keyboard, RT, simultaneous choices, jumps and late arrival.
 
-Run `node rax/test/rc-browser.mjs` to drive in focused Raxbowl. Set `RAX_BOWL_MODE=open` to check the `rax rc` approach in the open bowl. Set `RAX_PHONE=1` to test touch controls.
+Run `node rax/test/rc-browser.mjs` to approach the remote and drive in the open bowl. Set `RAX_PHONE=1` to test touch controls.
 
 Run `node rax/test/high-bar-browser.mjs` to test the catch, tuck, shimmy, drop, two giants and a layout dismount. Set `RAX_PAD=1` for a gamepad or `RAX_PHONE=1` for touch.
 

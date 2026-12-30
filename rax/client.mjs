@@ -1579,6 +1579,7 @@ function selectSchemeRow(row) {
 }
 const platformSlab = () => battlefield(room, snapshot?.survival?.space)?.slab ?? (!worldPlace(room) && !scheme() ? onIce() ? iceSlab : slabOf(half()) : null);
 const onIce = () => focusedBowl() === ICE_BOWL;
+const sideFloor = () => snapshot?.trampBowl ? trampFloor(voyage(roomUTC()/1000,focusedBowl())) : null;
 // 🏙️ The street stops a predicted fall where the server stops the body (match.mjs: under FALL_Y it dies there). The page runs a round trip ahead of the server's word, so without this the eye went on past the street, metres under it at speed, and was then thrown back up when the death came: the skip at the end of a fall.
 const streetStop = (p) => {
   const stop = platformSlab()?.ship ? -Infinity : isBowl(room) ? STAGE_CLOUD_BOTTOM : FALL_Y;
@@ -2038,7 +2039,7 @@ const sightsUp = () => aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !lt
 // locates it again before granting a claim. Movement never carries ownership.
 let rcEscUntil=0, lastFleet, fleet;
 function rcCars() {
-  if (!snapshot?.rc || liveBowl()?.bowlScheme || !isBowl(room)) return null;
+  if (!snapshot?.rc || focusedBowl() || liveBowl()?.bowlScheme || !isBowl(room)) return null;
   if (snapshot.rc!==lastFleet) {
     lastFleet=snapshot.rc;
     fleet=snapshot.rc.cars.map(unpackCar);
@@ -2069,7 +2070,7 @@ function catOf(frame = snapshot) {
 }
 // (Focus puts her out of reach, and a hand with a snowball in it is busy.)
 const reachCat = () => seat >= 0 && (!focusedBowl() || onIce() || (focusedBowl() === 'holiday' && !snowHandOf())) && !holding() && player?.remote == null && !player?.bell && nearCat(catOf(), player);
-// Walk around the mast and trampoline. The player takes the jump.
+// Walk around the centre mat. The player takes the jump.
 function approachHighBar(now) {
   if (player.highBar) return;
   if (!highBarOpen() || holding() || player.bike || player.boat || player.remote!=null) {
@@ -2083,7 +2084,7 @@ function approachHighBar(now) {
 }
 function trampBowlTarget() {
   return {id:'trampbowl',name:'KidLisp trampoline bowl',x:TRAMP_BOWL.x,z:TRAMP_BOWL.z,
-    y:trampFloor(voyage(roomUTC()/1000,focusedBowl()))};
+    y:sideFloor()};
 }
 function approachTrampBowl(now) {
   if (!snapshot?.trampBowl || player.bike || player.boat || player.remote!=null ||
@@ -2718,7 +2719,7 @@ function ambientState(at, f, ocean) {
   const air = weather && at.y >= 0 && !scheme() ? airAt(weather, at.x + place.x, at.y, at.z + place.z, Date.now() / 1000, { day }) : null;
   const wind = air ? Math.hypot(air.x, air.y, air.z) : 0, roof = platformSlab();
   const lee = PLAIN_ROOF ? 0 : Math.max(0, Math.min(1, 1 - (Math.hypot(at.x - CLOCK.x, at.z - CLOCK.z) - CLOCK.r) / 8));
-  const rail = roof?.ship ? (at.y > 0 ? edgeProximity(roof, at.x, at.z) : 0) : undefined;
+  const rail = roof?.ship ? (at.y > 0 ? edgeProximity(roof, at.x, at.z, !!snapshot?.trampBowl) : 0) : undefined;
   const rim = rail ?? (roof && at.y > 0 ? clamp(1 - slabEdge(roof, at.x, at.z) / 6, 0, 1) : 0);
   const exposure = (roof ? 0.25 + 0.4 * Math.min(1, Math.max(0, at.y) / 15) + 0.35 * rim : 0.15) * (1 - 0.7 * lee);
   const body = seat >= 0 ? (player?.alive !== false ? player : null) : freecam;
@@ -3569,7 +3570,7 @@ const airBefore = (face, most) => {
   // The rail stands beyond the old square room's wall. Check the actual
   // bowl and its solids on the way out from this face and on the way in.
   const clear = bowlScreens.includes(face)
-    ? origin => surfaceHit(origin, out, most, solids(), (snapshot?.tick || 0) / HZ, half(), null, platformSlab(), fixedBoxes())?.t ?? most
+    ? origin => surfaceHit(origin, out, most, solids(), (snapshot?.tick || 0) / HZ, half(), null, platformSlab(), fixedBoxes(), sideFloor())?.t ?? most
     : origin => airFrom(origin, out, most);
   return Math.min(...[-0.3, 0, 0.3].map((k) => clear({ x: face.x + out.x * 0.12 + side.x * face.w * k, y: face.y + out.y * .12, z: face.z + out.z * 0.12 + side.z * face.w * k }))) + 0.12;
 };
@@ -3669,7 +3670,7 @@ function leaveBowlActivities() {
   garden.pause();
   arcade.pause();
   drift.pause();
-  if ((tapWalk?.rack && !fieldDoor(tapWalk.rack)) || tapWalk?.paint) tapWalk = null;
+  if ((tapWalk?.rack && !fieldDoor(tapWalk.rack)) || tapWalk?.paint || tapWalk?.trampBowl || tapWalk?.remote!=null) tapWalk = null;
   tapShot = readyStone = paintPoint = pendingScheme = chalkMode = trickEnd = null;
   useQueued = throwQueued = bikeQueued = false;
   chalkTrail.clear();
@@ -3716,7 +3717,7 @@ function reachableActorDistance(id, point = aimTargets.get(id)) {
   const dir = { x: dx / distance, y: dy / distance, z: dz / distance };
   const slab = platformSlab();
   const obstruction = surfaceHit(from, dir, distance, solids().filter(o => o.id !== id),
-    (snapshot?.tick || 0) / HZ, half(), openEdges(), slab);
+    (snapshot?.tick || 0) / HZ, half(), openEdges(), slab, [], sideFloor());
   if (obstruction && obstruction.t < distance - 0.02) return null;
   for (const b of fixedBoxes()) {
     if (b.slab || b.water) continue;
@@ -3948,7 +3949,7 @@ const send = (data) => {
   if (data.type === 'say' && facecamCommand(data.text)) return false;
   if (data.type === 'say') {
     const second = snapshot?.trampBowl && player && inTrampBowl(player.x,player.z);
-    if (focusedBowl() && (/^\s*\/dome\b/i.test(data.text) || (!second && /^\s*\/tramp\b/i.test(data.text)))) {
+    if (focusedBowl() && /^\s*\/(dome|tramp)\b/i.test(data.text)) {
       streakNote = {text:'The bowl is focused', until:performance.now()+2200};
       return true;
     }
@@ -10301,7 +10302,7 @@ function step(now, xr) {
   }
   const fallSlab = platformSlab();
   const fallsHere = fallSlab?.ship || (!isBowl(room) && (room === DIVE_ROOM || fallSlab));
-  const depth = seat >= 0 && fallsHere ? fallDepth(player, TOWER_DROP, fallSlab?.ship) : null;
+  const depth = seat >= 0 && fallsHere ? fallDepth(player, TOWER_DROP, fallSlab?.ship, !!snapshot?.trampBowl) : null;
   if (depth !== null) sfx.fallScream(depth, 'own', null, -player.vy, !!player.swimming);
   else if (!sfx.waterCry('own', player)) sfx.fallScream(null);
   const swim = seat >= 0 && player?.midlife;
@@ -10313,7 +10314,7 @@ function step(now, xr) {
   // ⏱️ What a body sets off is heard when its picture gets there, not when the wire says so (2026-12-19, @jeffrey: "make sure things like the pads and triggerables dont get ahead of the player smoothing and movement"): the others are drawn a few steps behind their newest word, and more on a link that clumps, so a hop or a fall read off the newest snapshot sounded before the body left the ground.
   const soundCast = sheetOpen && snapshot && (fallsHere || !isBowl(room))
     ? shownCast(snapshot.players, seat, i => shownBody(i, playback.tick ?? snapshot.tick, now, false).p) : null;
-  sfx.otherFalls(fallsHere ? soundCast : null, seat, TOWER_DROP, fallSlab?.ship);
+  sfx.otherFalls(fallsHere ? soundCast : null, seat, TOWER_DROP, fallSlab?.ship, !!snapshot?.trampBowl);
   sfx.otherHops(!isBowl(room) ? soundCast : null, seat); // 🐇 (everyone else's jumps, where they jump)
   voxFrame(now);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
@@ -11436,7 +11437,7 @@ function step(now, xr) {
   // 🚁 Looking on with the mouse free, the lens is in focus on what the mouse is over, not where the sight is, coming to it as an eye does; over nothing, far off (2026-12-10, @jeffrey: "in drone / spectator mode, hovering should adjust focal depth of field").
   const focusRay = seat < 0 && !held && sheetOpen && freeCursor && pointerSource === 'mouse' && mouseAt && !dock && snapshot ? view.aimRay(mouseAt.x, mouseAt.y) : null, focusFrom = focusRay && view.aimOrigin();
   if (focusFrom) {
-    const want = Math.max(0.8, Math.min(60, surfaceHit(focusFrom, focusRay, 60, solids(), worldTime, half(), openEdges(), platformSlab())?.t ?? 60));
+    const want = Math.max(0.8, Math.min(60, surfaceHit(focusFrom, focusRay, 60, solids(), worldTime, half(), openEdges(), platformSlab(), [], sideFloor())?.t ?? 60));
     droneFocus = droneFocus ? 1 / (1 / droneFocus + (1 / want - 1 / droneFocus) * (1 - Math.exp(-Math.min(0.1, elapsed) * 7))) : want;
   } else droneFocus = 0;
   // 🚁 Someone looking on aims too (their drone's eye): to scan what stands there and lock on to it.
@@ -11451,7 +11452,7 @@ function step(now, xr) {
     const origin = ray ? view.aimOrigin() || aimer : aimer;
     const dir = ray || direction(yaw, pitch);
     let nearest = bowlScreens.aimed(origin, dir, 60)
-      ? surfaceHit(origin, dir, 60, [], 0, half(), null, platformSlab())?.t ?? 60
+      ? surfaceHit(origin, dir, 60, [], 0, half(), null, platformSlab(), [], sideFloor())?.t ?? 60
       : wallDistance(origin, dir, 60, [], 0, half());
     for (const box of objectBoxes(solids(), worldTime)) {
       const distance = rayBox(origin, dir, box, nearest);
@@ -11651,7 +11652,7 @@ function step(now, xr) {
     sfx.motion(wetFeet ? 0 : travel, turn, seat >= 0 && movingBody.onGround && !movingBody.bike && !movingBody.boat,
       movingBody.prone ? 'crawl' : movingBody.footTrick === 'slide' ? 'slide' : 'step');
     if (turn > .45 && canSpray()) sfx.canRattle(turn);
-    const edge = roofUnder && movingBody.y > 0 && !movingBody.bike ? edgeProximity(roofUnder, movingBody.x, movingBody.z) : 0;
+    const edge = roofUnder && movingBody.y > 0 && !movingBody.bike ? edgeProximity(roofUnder, movingBody.x, movingBody.z, !!snapshot?.trampBowl) : 0;
     sfx.edge(edge * (0.35 + 0.65 * Math.min(1, speed / 6 + (movingBody.onGround ? 0 : 0.6))));
     // 🦶 A landing is heard: off the ground for a moment and falling, then on it (a step off a kerb is not one).
     const aloft = seat >= 0 && !movingBody.onGround && !movingBody.swimming && !movingBody.boat;
@@ -11886,8 +11887,10 @@ function step(now, xr) {
   if (visitPractice && room===STAGE && sheetOpen && sheetShown && !document.hidden && !down &&
       connected && !joining() && !held && !typing() && !watchOnly && !dock && player?.alive && !player.skyEntry && !miniature) {
     if (visitPractice==='highbar') approachHighBar(now);
-    else if (visitPractice==='trampbowl') approachTrampBowl(now);
-    else approachRemote(now);
+    else if (!focusedBowl()) {
+      if (visitPractice==='trampbowl') approachTrampBowl(now);
+      else approachRemote(now);
+    }
     visitPractice=null;
   }
   if (visitRack && isBowl(room) && (!focusedBowl() || fieldDoor(visitRack)) && sheetOpen && sheetShown && !document.hidden && !down &&
@@ -11900,7 +11903,7 @@ function step(now, xr) {
       const near = doorReach[rack]?.(player) ?? atRack(player,stoneSites[rack]);
       if (!near) {
         const to=stoneApproach(seat,rack);
-        // Approach the north bank around the trampoline and the centre mast.
+        // Approach the north bank around the centre mat.
         const route=rack===BLACKOUT.key && player.z<0
           ? {x:player.x<0 ? -5.8 : 5.8,z:0,via:to} : to;
         tapWalk = {...route, y:0, until:now+15000, last:{x:player.x,z:player.z}, rack};

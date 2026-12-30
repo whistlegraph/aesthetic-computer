@@ -776,6 +776,8 @@ test('the same two visits can reopen, play and stop every competitive game', asy
   const seats = m.seats.slice(0,2);
   assert.equal(a.last('snapshot').bowlMode,'focused-bowl');
   assert.equal(b.last('snapshot').bowlMode,'focused-bowl');
+  assert.equal(a.last('snapshot').rc,undefined);
+  assert.equal(a.last('snapshot').trampBowl,undefined);
   for (const game of Object.keys(games)) {
     await set('open');
     const turn = m.bowlTurn;
@@ -926,15 +928,15 @@ test('bowl visitors place shared KidLisp screens from their body without a build
 });
 
 test('one hand per remote across players, back, drop, disconnect and live mode changes',async t=>{
-  const {app,enter,step,get}=await listen(t,{persist:true,defaultBowlMode:'focused-bowl'});
+  const {app,enter,step,get}=await listen(t,{persist:true});
   const a=await enter('rose'), b=await enter('ice'), room=app.rooms.get(STAGE), m=room.match;
-  const {voyage,bowlSurface}=await import('../bowl-ship.mjs');
-  const {unpackCar}=await import('../rc-cars.mjs');
-  m.now=()=>dry()+30_000;
-  const course=voyage(m.now()/1000,true);
+  const {voyage}=await import('../bowl-ship.mjs');
+  const {unpackCar,rcSurface}=await import('../rc-cars.mjs');
+  m.now=()=>dry()+90_000;
+  const course=voyage(m.now()/1000);
   const car=m.rc.cars[0];
-  const here={x:car.rx,y:bowlSurface(course.wash,car.rx,car.rz)+.48,z:car.rz,
-    yaw:0,skyEntry:false,vx:0,vy:0,vz:0,swimming:true,onGround:false};
+  const here={x:car.rx,y:rcSurface(course,car.rx,car.rz)+CFG.eyeHeight,z:car.rz,
+    yaw:0,skyEntry:false,vx:0,vy:0,vz:0,swimming:false,onGround:true};
   const seat=m.seats[a.seat], other=m.seats[b.seat], turn=m.bowlTurn;
   const control=(ws,action,fields={})=>ws.request('rc-control',{action,id:0,bowlTurn:turn,...fields});
   Object.assign(seat.player,here);
@@ -959,7 +961,7 @@ test('one hand per remote across players, back, drop, disconnect and live mode c
   await until(()=>seat.player.rcDrive);
   const start=car.x;
   for (let i=0;i<24;i++) {
-    m.input(a.seat,[{seq:i+1,fwd:1,right:0,buttons:2,yaw:0,pitch:0,rcDrive:true}]);
+    m.input(a.seat,[{seq:i+1,fwd:1,right:0,buttons:2,yaw:0,pitch:0,rcDrive:true,bowlTurn:turn}]);
     await step();
   }
   assert.ok(car.x>start+1);
@@ -979,46 +981,56 @@ test('one hand per remote across players, back, drop, disconnect and live mode c
   Object.assign(seat.player,{...here,x:car.rx,z:car.rz});
   control(a,'take');
   await until(()=>car.owner===a.seat);
-  const open=await get('/raxbowl/mode',{method:'POST',headers:{authorization:'Bearer host'},body:JSON.stringify({mode:'open'})});
-  assert.equal(open.status,200);
+  const change=async mode=>{
+    const result=await get('/raxbowl/mode',{method:'POST',headers:{authorization:'Bearer host'},body:JSON.stringify({mode})});
+    assert.equal(result.status,200);
+    await step(3);
+    await until(()=>(a.last('snapshot')?.bowlMode ?? 'open')===mode);
+  };
+  await change('focused-bowl');
   assert.equal(car.owner,-1);
   assert.equal(seat.player.remote,undefined);
-  assert.equal(m.snapshot().rc.cars.length,1);
+  assert.equal(a.last('snapshot').rc,undefined);
+  assert.equal(a.last('snapshot').trampBowl,undefined);
+  control(a,'take',{bowlTurn:m.bowlTurn});
+  await step(3);
+  assert.equal(seat.player.remote,undefined);
+  await change('open');
+  assert.equal(a.last('snapshot').rc.cars.length,1);
+  assert.ok(a.last('snapshot').trampBowl);
   const fresh=m.rc.cars[0];
   assert.notEqual(fresh,car);
-  Object.assign(seat.player,{...here,x:fresh.rx,z:fresh.rz,y:CFG.eyeHeight,swimming:false,onGround:true});
+  Object.assign(seat.player,here);
   control(a,'take');
   await step();
-  assert.equal(fresh.owner,-1,'late focused press cannot take an open bowl remote');
+  assert.equal(fresh.owner,-1,'a late press cannot take the new remote');
   control(a,'take',{bowlTurn:m.bowlTurn});
   await until(()=>fresh.owner===a.seat);
   control(a,'drive',{bowlTurn:m.bowlTurn});
   await until(()=>seat.player.rcDrive);
-  const focus=await get('/raxbowl/mode',{method:'POST',headers:{authorization:'Bearer host'},body:JSON.stringify({mode:'focused-bowl'})});
-  assert.equal(focus.status,200);
+  await change('focused-bowl');
   assert.equal(fresh.owner,-1);
   assert.equal(seat.player.remote,undefined);
   assert.equal(seat.player.rcDrive,undefined);
-  assert.equal(m.snapshot().rc.cars.length,1);
+  assert.equal(a.last('snapshot').rc,undefined);
 });
 
-for (const mode of ['open','focused-bowl']) test(`an official ${mode} RC lap survives a restart, keeps wins and appears in /standings`,async t=>{
-  const {app,enter,stateDir}=await listen(t,{persist:true,defaultBowlMode:mode});
+test('an official open RC lap survives a restart, keeps wins and appears in /standings',async t=>{
+  const {app,enter,stateDir}=await listen(t,{persist:true});
   const ws=await enter('rose'), room=app.rooms.get(STAGE), m=room.match;
   const p=m.seats[ws.seat], car=m.rc.cars[0];
   const {voyage}=await import('../bowl-ship.mjs');
   m.now=()=>dry()+90_000;
   const owner=rejoinKey(room.sessions.get([...room.clients.keys()][0]));
   assert.equal(room.fairPlay.official,true);
-  const focused=mode==='focused-bowl';
-  const y=(await import('../rc-cars.mjs')).rcSurface(voyage(m.now()/1000,focused),car.rx,car.rz);
-  Object.assign(p.player,{x:car.rx,z:car.rz,y:y+(focused ? .4 : CFG.eyeHeight),skyEntry:false,swimming:focused,onGround:!focused});
+  const y=(await import('../rc-cars.mjs')).rcSurface(voyage(m.now()/1000),car.rx,car.rz);
+  Object.assign(p.player,{x:car.rx,z:car.rz,y:y+CFG.eyeHeight,skyEntry:false,swimming:false,onGround:true});
   for(const action of ['take','drive']) assert.ok(m.remoteControl(ws.seat,action,0,m.bowlTurn));
   for(let i=1;i<1200 && !car.laps;i++) {
     const target=Math.atan2(car.x,car.z)-Math.PI/2-.33+.3*(9-Math.hypot(car.x,car.z));
     const turn=Math.atan2(Math.sin(car.yaw-target),Math.cos(car.yaw-target));
     m.rc.apply(p,{fwd:.66,right:Math.max(-1,Math.min(1,2.65*turn))},i);
-    m.rc.step(m.seats,i,voyage(m.now()/1000+i/60,focused),m.onLap);
+    m.rc.step(m.seats,i,voyage(m.now()/1000+i/60),m.onLap);
   }
   assert.equal(car.laps,1);
   assert.deepEqual(app.scores.fastest(),[['@rose',car.last]]);
