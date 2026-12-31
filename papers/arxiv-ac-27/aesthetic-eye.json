@@ -1,12 +1,12 @@
 {
  "schema": 1,
- "paper": "Aesthetic Dot Computer '27: A Runtime and the Network Around It",
+ "paper": "Aesthetic Dot Computer '27: The Year 2026 in Review",
  "pdf": "ac-27.pdf",
  "expectedFigures": 3,
  "expectedDiagrams": 4,
  "visualInference": true,
- "pdfSha256": "c77cb61b7974cb0669dc876e70b895bef2463e83bdf209911fa50d3ade46a3d4",
- "reviewedAt": "2026-12-31T16:38:27Z",
+ "pdfSha256": "4f750a480502f6149c58462cdf4e063c1265a6a6e11bdfad7b77951b9de05435",
+ "reviewedAt": "2026-12-31T19:30:00Z",
  "reviewer": {
   "kind": "visual-inference",
   "agent": "Claude"
@@ -19,7 +19,7 @@
    "period": "pass",
    "dotColor": "pass"
   },
-  "notes": "Re-inspected 2026-12-31 on the 19-page render (pages 3, 5, 8 and 9 read at 100 dpi, the others at 62 to 75 dpi, plus the contact sheet). Title 'Aesthetic Dot Computer '27' in YWFT Processing with the o of Dot as a solid disc in brand pink, unchanged; the name is set through \\ac with the pink period in the byline, the abstract's first words, the opening of Section 1, Section 2, the conclusion, the papers card and the two cited titles. 'Aesthetic Dot Computer' in Table 4 and Table 20 is the recording-artist and App Store name. The byline reads 'revision ? · December 31, 2026': the revision number is stamped by papers/cli.mjs from metadata.json, which has no entry for this paper yet, so this local build prints a question mark. No banner. Tinted house tables: Tables 1 and 2 (pages 2 and 3), the full-width Tables 3 and 4 (pages 5 and 6), Table 5 (page 9), and the twenty-two appendix tables on pages 13 to 19, set one column wide in footnote-size sans with no clipped or collided cell; long prose labels wrap in the ledger and games tables by design. Page 12 ends the references and opens the appendix in two balanced columns; pages 13 to 19 are one column. The source-bundle block closes page 19."
+  "notes": "Re-inspected 2026-12-31 on the third-pass 19-page render (every page read at 80 dpi, the contact sheet, and the diagram and figure crops). Title 'Aesthetic Dot Computer '27' in YWFT Processing with the o of Dot as a solid disc in brand pink, unchanged; the subtitle now reads 'The Year 2026 in Review: A Runtime and the Network Around It' on one line in brand pink. The name is set through \\ac with the pink period in the byline, the abstract's first sentence, the opening of Section 1, Section 2, the conclusion, the papers card and the cited titles. 'Aesthetic Dot Computer' in Table 4 and Table 20 is the recording-artist and App Store name. The byline prints 'revision ?' in a local build because version.tex is written by papers/cli.mjs at publish time. Five key-number cards sit under the abstract, one per colour family, each with the earlier reading and an up or down mark. Every table has a tinted header, alternate-row bands, rules and frame in one family colour: indigo for the three '26 tables continued (Tables 1 to 3, with pastel '26 and '27 columns), teal for the parts (Table 4), pink for visits (Tables 5 to 8 and 10), purple for audience (Tables 9 and 11 to 16), sea green for rax (17 to 19), blue for apps (20 to 22), gold for money (23 and 24), green for rooms and accounts (25 and 26), orange for games (27). Header text is the family colour darkened on a 24% tint and body text is black on white or a 7% band, so contrast holds. Site addresses carry their favicon; hosts with none show the grey square. Up, down and level marks are legible at print size; the signed-in share bars in Table 9 read clearly. No clipped or collided cell. Page 12 ends the references and opens the appendix; pages 13 to 19 are one column. The source-bundle block closes page 19."
  },
  "diagrams": [
   {
@@ -106,12 +106,12 @@
  "figures": [
   {
    "id": "screen-prompt",
-   "page": 5,
+   "page": 7,
    "crop": [
-    0.08,
-    0.41,
-    0.28,
-    0.275
+    0.1,
+    0.062,
+    0.272,
+    0.262
    ],
    "design": "pass",
    "checks": {
@@ -121,16 +121,16 @@
     "crop": "pass",
     "captionFit": "pass"
    },
-   "notes": "Left panel of Figure 3 on page 5, under Table 3, a third of the text width: the prompt page as served signed out on 2026-12-31. The Log in and I'm new buttons and the purple GAMES button at the foot read at normal size; the faint floor and rain of the world under the page are visible, which is what the caption claims. Whole 720 by 900 capture, not cropped; the grey folded corner at lower right is the page's own control."
+   "notes": "Left panel of Figure 3 on page 5, under Table 3, a third of the text width: the prompt page as served signed out on 2026-12-31. The Log in and I'm new buttons and the purple GAMES button at the foot read at normal size; the faint floor and rain of the world under the page are visible, which is what the caption claims. Whole 720 by 900 capture, not cropped; the grey folded corner at lower right is the page's own control. Third pass 2026-12-31: the figure now sits at the top of page 7, image unchanged."
   },
   {
    "id": "screen-games",
-   "page": 5,
+   "page": 7,
    "crop": [
-    0.36,
-    0.41,
-    0.28,
-    0.275
+    0.372,
+    0.062,
+    0.272,
+    0.262
    ],
    "design": "pass",
    "checks": {
@@ -140,16 +140,16 @@
     "crop": "pass",
     "captionFit": "pass"
    },
-   "notes": "Centre panel: the games list as served. The heading, the count at top right, the 1buts and meadow shelves, six game tiles and their names and win-loss lines read at normal size. Whole capture, not cropped; the list runs on below the frame as the page does."
+   "notes": "Centre panel: the games list as served. The heading, the count at top right, the 1buts and meadow shelves, six game tiles and their names and win-loss lines read at normal size. Whole capture, not cropped; the list runs on below the frame as the page does. Third pass 2026-12-31: the figure now sits at the top of page 7, image unchanged."
   },
   {
    "id": "screen-rax",
-   "page": 5,
+   "page": 7,
    "crop": [
-    0.64,
-    0.41,
-    0.28,
-    0.275
+    0.648,
+    0.062,
+    0.272,
+    0.262
    ],
    "design": "pass",
    "checks": {
@@ -159,7 +159,7 @@
     "crop": "pass",
     "captionFit": "pass"
    },
-   "notes": "Right panel: Origin entered as a guest. The body, the trampoline in the bowl, the rim and sky read at once; the HUD lines (esc to prompt, Get a handle, the rax.ac code, move keys) are small but legible at normal size. No other person and no other handle is in the frame; the name at lower left is a server-made guest name. Whole capture, not cropped."
+   "notes": "Right panel: Origin entered as a guest. The body, the trampoline in the bowl, the rim and sky read at once; the HUD lines (esc to prompt, Get a handle, the rax.ac code, move keys) are small but legible at normal size. No other person and no other handle is in the frame; the name at lower left is a server-made guest name. Whole capture, not cropped. Third pass 2026-12-31: the figure now sits at the top of page 7, image unchanged."
   }
  ]
 }

@@ -369,3 +369,25 @@ lab, learn, keep, buy, pj, device, top and calm .kidlisp.com; rax.ac; data, api,
 - Per-property signed-in share was pulled 35 minutes after the network-wide audience report, so aesthetic.computer reads 10,868 human loads there and 10,852 in the earlier pull.
 - November's detail (35-day retention) and the Nov 7-Dec 7 rax column stand as read on 12-07.
 - Games report stops at 40 rows; six played games are not listed.
+
+## Third pass of 2026-12-31 (revision 2)
+
+No figure changed. The paper is framed as the review of 2026 under the '27
+title, and its tables are coloured by group.
+
+- Colour families and marks are in `ac-27-colour.sty`. One family per group:
+  '26's tables continued (Tables 1 to 3), parts (4), visits (5 to 8, 10),
+  audience (9, 11 to 16), rax (17 to 19), apps (20 to 22), money (23, 24),
+  rooms and accounts (25, 26), games (27).
+- The up, down and level marks compare two printed readings and add no
+  number: December against November (Tables 5 and 6), December 1 to 31
+  against November 7 to December 7 (Table 18), December 31 against December 7
+  (Table 25). The bar in Table 9 is signed-in loads over loads.
+- The five cards under the abstract repeat figures from Table 1 and Table 5.
+- Site marks come from `papers/favicons/`, filled on this day with
+  `node papers/bin/favicons.mjs --network`. Three directory hosts served none
+  (`nft`, `nela` and `feed.aesthetic.computer`) and print the grey square, as
+  do sites outside the network. A sign-in host (`hi.`) carries its site's mark.
+- `appendix-network.tex` is written by `bin/appendix.mjs` from the day's
+  saved pulls. The pulls hold handles and are kept out of the repository, in
+  the gitignored `figures/archive/pulls/`.

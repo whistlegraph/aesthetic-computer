@@ -1,0 +1,76 @@
+% ac-27-colour.sty — colour for the '27 paper's tables and key numbers.
+%
+% Each group of tables has one colour family. A table's header row, bands,
+% rules, frame and bars are all tints of that one colour, so a reader can
+% tell the groups apart at a glance:
+%
+%   acfamheld      '26's three tables, continued      indigo
+%   acfamparts     the parts added                    teal
+%   acfamvisits    visits                             pink
+%   acfamaudience  who loaded what                    purple
+%   acfamrax       rax                                sea green
+%   acfamapps      apps                               blue
+%   acfammoney     money                              gold
+%   acfamchat      rooms and accounts                 green
+%   acfamgames     games                              orange
+%
+% Where each part comes from:
+%   tinted header rows and row bands      the client research papers' tables
+%   pastel columns (\columncolor)         PLOrk'ing the Planet
+%   key-number cards under the abstract   the research papers' summary cards
+%                                         and Stack of the Summer '26's boxes
+%   pills and site marks                  ac-paper-badges.sty
+% It loads no package the house table does not already load.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{ac-27-colour}[2026/12/31 colour families for the '27 paper]
+\RequirePackage{xcolor}
+\RequirePackage{colortbl}
+\RequirePackage{array}
+\RequirePackage{tikz}
+\RequirePackage[most]{tcolorbox}
+
+\definecolor{acfamheld}{HTML}{5A4E9C}
+\definecolor{acfamparts}{HTML}{147D78}
+\definecolor{acfamvisits}{HTML}{B44887}
+\definecolor{acfamaudience}{HTML}{7850B4}
+\definecolor{acfamrax}{HTML}{1F8A70}
+\definecolor{acfamapps}{HTML}{2A64D4}
+\definecolor{acfammoney}{HTML}{A67C12}
+\definecolor{acfamchat}{HTML}{2D7650}
+\definecolor{acfamgames}{HTML}{C0602A}
+\colorlet{acfamc}{acfamvisits}
+
+% \acfam{family} sets the family for the tables that follow, inside the group.
+\newcommand{\acfam}[1]{\colorlet{acfamc}{#1}}
+% Header cell, band row, total cell.
+\newcommand{\fth}[1]{\cellcolor{acfamc!24}\textcolor{acfamc!55!black}{\textbf{#1}}}
+\newcommand{\band}{\rowcolor{acfamc!7}}
+\newcommand{\ftot}{\cellcolor{acfamc!17}}
+% Options for a house table in the current family:
+%   \begin{actable}[acfamily]{spec}
+\tcbset{acfamily/.style={colback=white, colframe=acfamc!55}}
+% Pastel columns: C{tint}{width} right-aligned, D{tint}{width} left-aligned.
+\newcolumntype{C}[2]{>{\columncolor{#1}\raggedleft\arraybackslash}p{#2}}
+\newcolumntype{D}[2]{>{\columncolor{#1}\raggedright\arraybackslash}p{#2}}
+
+% A reading against the one before it: up, down, level.
+\definecolor{acupc}{HTML}{2D7650}
+\definecolor{acdownc}{HTML}{B4483C}
+\newcommand{\acup}{\tikz[baseline=-0.1ex]\fill[acupc] (0,0)--(0.9ex,0)--(0.45ex,0.85ex)--cycle;\hspace{0.18em}}
+\newcommand{\acdown}{\tikz[baseline=-0.1ex]\fill[acdownc] (0,0.85ex)--(0.9ex,0.85ex)--(0.45ex,0)--cycle;\hspace{0.18em}}
+\newcommand{\acflat}{\textcolor{black!40}{\rule[0.32ex]{0.9ex}{0.2ex}}\hspace{0.18em}}
+
+% \acbar{0.42} — a share from 0 to 1 as a bar on a pale track, 26pt long.
+\newcommand{\acbar}[1]{\makebox[26pt][l]{\rlap{\textcolor{acfamc!14}{\rule{26pt}{0.55em}}}%
+  \textcolor{acfamc!70}{\rule{#1\dimexpr26pt\relax}{0.55em}}}}
+
+% \ackey{family}{number}{what it counts}{the reading before} — a key number.
+\newcommand{\ackey}[4]{%
+  \begin{tcolorbox}[enhanced, colback=#1!6, colframe=#1!45, boxrule=0.5pt, arc=3pt,
+    left=5pt, right=4pt, top=3pt, bottom=3pt, borderline west={2.2pt}{0pt}{#1},
+    before skip=0pt, after skip=0pt, fontupper=\sffamily]
+    {\fontsize{15pt}{16pt}\selectfont\bfseries\color{#1!70!black}#2}\par\vspace{1pt}
+    {\fontsize{7.2pt}{8.6pt}\selectfont\color{black!78}\raggedright #3\par}
+    {\fontsize{6.6pt}{8pt}\selectfont\color{black!55}#4\par}
+  \end{tcolorbox}}
+\endinput

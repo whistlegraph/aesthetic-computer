@@ -63,6 +63,7 @@
 \usepackage{ac-paper-table}
 \usepackage{ac-source-bundle}
 \usepackage{ac-paper-badges}
+\usepackage{ac-27-colour}
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \newcolumntype{Q}[1]{>{\raggedright\arraybackslash}p{#1}}
 \newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
@@ -82,7 +83,8 @@
   urlcolor=acpurple,
   citecolor=acpurple,
   pdfauthor={@jeffrey},
-  pdftitle={Aesthetic Dot Computer '27: A Runtime and the Network Around It},
+  pdftitle={Aesthetic Dot Computer '27: The Year 2026 in Review},
+  pdfsubject={A Runtime and the Network Around It},
 }
 
 % === SECTION FORMATTING ===
@@ -134,7 +136,7 @@
 \vspace{0.3em}
 \includegraphics[width=0.46\textwidth]{figures/cover}\par
 \vspace{0.2em}
-{\itshape\fontsize{14pt}{17pt}\selectfont\color{acpink} A Runtime and the Network Around It}\par
+{\itshape\fontsize{14pt}{17pt}\selectfont\color{acpink} The Year 2026 in Review: A Runtime and the Network Around It}\par
 \vspace{0.6em}
 {\small\color{acgray} \jeffrey{} \,\textperiodcentered\, \ac{} \,\textperiodcentered\, ORCID \href{https://orcid.org/0009-0007-4460-4913}{0009-0007-4460-4913} \,\textperiodcentered\, revision \paperrev{} \,\textperiodcentered\, December~31, 2026}\par
 \vspace{0.55em}
@@ -146,16 +148,23 @@
 
 \begin{quote}
 \small\noindent\textbf{Abstract.}
-\ac{} is not one runtime any more. It is a small network with a runtime at its centre, and in 2026 the building of it outran the audience for it. The '26 paper described a prompt in a browser, a namespace of small programs called pieces, and a social layer around them~\citep{scudder2026ac}. It left out the six servers, the operating system and the instrument domains that already stood around that centre. This paper describes the whole thing as it stands on December~31 and what the year added: a seventh machine that took the website off its last managed platform, a piano in the Mac menu bar, a shelf of songs, a fighting game on five shells, a coding harness, a shared 3D world under the prompt and, in the last week, a written rule for what a game is. The repository went from 11,045 commits to 28,409, of which 5,926 were written by a build machine and should not be counted as work. Built-in pieces went from 354 to 667 and registered handles from 2,801 to 3,451. December took 15,943 human page visits across 27 sites, fewer than November's 17,557. Of the month's human page loads 46\% came from Denmark, and the most visited piece after the prompt is a chat room. The world took more than 60\% of December's commits and 81 signed-in handles used it. The runtime is still the centre. It was never the whole.
+This is the account of 2026 at \ac{}, written on the year's last day. It is not one runtime any more. It is a small network with a runtime at its centre, and in 2026 the building of it outran the audience for it. The '26 paper described a prompt in a browser, a namespace of small programs called pieces, and a social layer around them~\citep{scudder2026ac}. It left out the six servers, the operating system and the instrument domains that already stood around that centre. This paper describes the whole thing as it stands on December~31 and what the year added: a seventh machine that took the website off its last managed platform, a piano in the Mac menu bar, a shelf of songs, a fighting game on five shells, a coding harness, a shared 3D world under the prompt and, in the last week, a written rule for what a game is. The repository went from 11,045 commits to 28,409, of which 5,926 were written by a build machine and should not be counted as work. Built-in pieces went from 354 to 667 and registered handles from 2,801 to 3,451. December took 15,943 human page visits across 27 sites, fewer than November's 17,557. Of the month's human page loads 46\% came from Denmark, and the most visited piece after the prompt is a chat room. The world took more than 60\% of December's commits and 81 signed-in handles used it. The runtime is still the centre. It was never the whole.
 \end{quote}
-\vspace{0.5em}
+\vspace{0.3em}
+\noindent
+\begin{minipage}[t]{0.19\textwidth}\vspace{0pt}\ackey{acfamheld}{22,483}{commits by hand or agent}{\acup 11,045 in March}\end{minipage}\hfill
+\begin{minipage}[t]{0.19\textwidth}\vspace{0pt}\ackey{acfamparts}{667}{built-in pieces}{\acup 354 in March}\end{minipage}\hfill
+\begin{minipage}[t]{0.19\textwidth}\vspace{0pt}\ackey{acfamaudience}{3,451}{registered handles}{\acup 2,801 in March}\end{minipage}\hfill
+\begin{minipage}[t]{0.19\textwidth}\vspace{0pt}\ackey{acfamchat}{42,174}{messages, Danish room}{\acup 15,680 in March}\end{minipage}\hfill
+\begin{minipage}[t]{0.19\textwidth}\vspace{0pt}\ackey{acfamvisits}{15,943}{human visits in December}{\acdown 17,557 in November}\end{minipage}
+\vspace{0.6em}
 }]
 
 % Float room: this paper carries four full-width floats in its body.
 \renewcommand{\dbltopfraction}{0.9}\renewcommand{\dblfloatpagefraction}{0.6}\renewcommand{\topfraction}{0.9}\renewcommand{\floatpagefraction}{0.6}\renewcommand{\textfraction}{0.08}\setcounter{dbltopnumber}{2}
 
 % ============ 1 ============
-\section{What Changed}
+\section{What 2026 Changed}
 
 \ac{} is a small network now, and the '26 paper described only its centre. That paper had one subject: a runtime that runs in a browser, a text prompt that is its only front door, and a piece model of five functions, \cw{boot}, \cw{paint}, \cw{act}, \cw{sim} and \cw{leave}~\citep{scudder2026ac}. Everything in it could be reached by typing a word into one page.
 
@@ -185,8 +194,9 @@ Most of the argument about where AC sits has already been made in companion pape
 
 \begin{table}[t]
 \centering
-\begin{actable}[colback=acsoftplum]{Y|R{0.2\linewidth}|R{0.2\linewidth}}
-\acth{Measure} & \acth{'26} & \acth{'27} \\ \hline
+\acfam{acfamheld}
+\begin{actable}[acfamily, tabularx*={\arrayrulecolor{acfamc!32}\setlength{\tabcolsep}{7pt}\renewcommand{\arraystretch}{1.5}}{Y|C{acfamc!7}{0.2\linewidth}|C{acfamc!16}{0.2\linewidth}}]{Y|C{acfamc!7}{0.2\linewidth}|C{acfamc!16}{0.2\linewidth}}
+\fth{Measure} & \fth{'26} & \fth{'27} \\ \hline
 Commits, all & 11,045 & 28,409 \\ \hline
 Commits, not counting the oven & 11,045 & 22,483 \\ \hline
 Built-in pieces & 354 & 667 \\ \hline
@@ -218,8 +228,9 @@ The rest held. The prompt is still the front door: it took 4,789 of the 10,813 l
 
 \begin{table}[t]
 \centering
-\begin{actable}[colback=acsoftteal]{Q{0.2\linewidth}|R{0.11\linewidth}|R{0.13\linewidth}|Y}
-\acth{'26 category} & \acth{'26} & \acth{Kept} & \acth{December reference} \\ \hline
+\acfam{acfamheld}
+\begin{actable}[acfamily, tabularx*={\arrayrulecolor{acfamc!32}\setlength{\tabcolsep}{7pt}\renewcommand{\arraystretch}{1.5}}{Q{0.2\linewidth}|C{acfamc!7}{0.11\linewidth}|C{acfamc!16}{0.13\linewidth}|Y}]{Q{0.2\linewidth}|C{acfamc!7}{0.11\linewidth}|C{acfamc!16}{0.13\linewidth}|Y}
+\fth{'26 category} & \fth{'26} & \fth{Kept} & \fth{December reference} \\ \hline
 Graphics & 9 & 9 & \texttt{graphics}, 75 entries \\ \hline
 Text & 3 & 3 & in \texttt{graphics} \\ \hline
 UI & 3 & 3 & in \texttt{graphics} \\ \hline
@@ -227,7 +238,7 @@ Input & 4 & 3 & \texttt{interaction}, 4 \\ \hline
 Audio & 4 & 3 & \texttt{sound}, 9 \\ \hline
 System & 5 & 5 & \texttt{system}, 49; \texttt{network}, 31 \\ \hline
 not in '26 & & & \texttt{number}, 72; \texttt{help}, 11; \texttt{structure}, 15 \\ \hline
-\held All & \held 28 & \held 26 & \held 266 entries in eight lanes
+\ftot\textbf{All} & \ftot\textbf{28} & \ftot\textbf{26} & \ftot\textbf{266 entries in eight lanes}
 \end{actable}
 \caption{'26's first table, \emph{Piece API categories}, continued. '26 named 28 functions in six categories as examples and counted nothing. Kept is how many of those names the runtime's own reference documents on December~31, under the same name or a parent (\texttt{sound.speaker}, \texttt{hand.mediapipe}, \texttt{ui.TextInput}). The right column is that reference, \texttt{/docs.json}, counted by lane; its lanes are not '26's categories, so a row pairs them by where the '26 names now sit. '26 gave examples and the reference gives entries, and the two columns of numbers are not strictly comparable.}
 \label{tab:api}
@@ -236,7 +247,7 @@ not in '26 & & & \texttt{number}, 72; \texttt{help}, 11; \texttt{structure}, 15 
 Table~\ref{tab:api} is '26's list of what a piece is handed, checked name by name. Twenty-six of the twenty-eight names are in the reference the runtime serves. \cw{gamepad} is in the runtime and missing from the reference. \cw{melody} is a parser a piece imports, not something a piece is handed, and '26 should not have listed it. The reference now holds 266 entries in eight lanes, and two of the lanes, numbers and helpers, are larger than everything '26 named. What '26 got wrong was not a fact. It was the frame. It described the centre and called it the whole.
 
 % ============ 4 ============
-\section{The Year in Commits}
+\section{2026 in Commits}
 \label{sec:year}
 
 \begin{figure}[t]
@@ -248,21 +259,22 @@ Table~\ref{tab:api} is '26's list of what a piece is handed, checked name by nam
 
 \begin{table*}[t]
 \centering
-\begin{actable}[colback=acsoftpink]{Q{0.13\textwidth}|R{0.07\textwidth}|R{0.08\textwidth}|R{0.08\textwidth}|Y}
-\acth{Period} & \acth{'26} & \acth{Recount} & \acth{The oven} & \acth{Milestone} \\ \hline
+\acfam{acfamheld}
+\begin{actable}[acfamily, tabularx*={\arrayrulecolor{acfamc!32}\setlength{\tabcolsep}{7pt}\renewcommand{\arraystretch}{1.5}}{Q{0.13\textwidth}|C{acfamc!7}{0.07\textwidth}|C{acfamc!16}{0.08\textwidth}|C{black!6}{0.08\textwidth}|Y}]{Q{0.13\textwidth}|C{acfamc!7}{0.07\textwidth}|C{acfamc!16}{0.08\textwidth}|C{black!6}{0.08\textwidth}|Y}
+\fth{Period} & \fth{'26} & \fth{Recount} & \fth{The oven} & \fth{Milestone} \\ \hline
 2020--2021 & --- & --- & & No Paint; AC conception \\ \hline
 Dec 2022 & 47 & 47 & & Repository begins \\ \hline
-2023 & 3,766 & 2,719 & & Core runtime, prompt, multiplayer \\ \hline
-2024 & 2,698 & 2,850 & & KidLisp, painting, handles, moods \\ \hline
+2023 & \gone 3,766 & 2,719 & & Core runtime, prompt, multiplayer \\ \hline
+2024 & \gone 2,698 & 2,850 & & KidLisp, painting, handles, moods \\ \hline
 Jan--May 2025 & 318 & 318 & & Maintenance period \\ \hline
 Jun--Dec 2025 & 2,962 & 2,962 & & IDE, pack, oven, federation \\ \hline
 Jan--Mar 2026 & 2,149 & 3,650 & 239 & Chaos mode, 3D, stage mode; after '26's count on March~4, AC Native OS and lith \\ \hline
 Apr--Jun 2026 & & 1,917 & 5,640 & slab, Menu Band, pop; the oven's two months \\ \hline
 Jul--Sep 2026 & & 3,340 & 0 & oskiewar, Aesel; No Paint and Whistlegraph brought home \\ \hline
 Oct--Dec 2026 & & 4,680 & 47 & The Danish room's address, rax, games \\ \hline
-\held Total & \held 11,045 & \held 22,483 & \held 5,926 & \held 28,409 with the oven
+\ftot\textbf{Total} & \ftot\textbf{11,045} & \ftot\textbf{22,483} & \ftot\textbf{5,926} & \ftot\textbf{28,409 with the oven}
 \end{actable}
-\caption{'26's second table, \emph{Development activity by period}, continued by the same periods to December~30. The '26 column is as printed. Recount is commits by author date at commit \texttt{9be884d004} with the oven's set apart. '26's rows for 2023 and 2024 do not add up to its own total: its six rows sum to 11,940 and it printed 11,045. The recount's rows through 2025, with '26's 2,149, sum to exactly 11,045, so the total was right and those two rows were wrong. '26's first-quarter row stops on March~4.}
+\caption{'26's second table, \emph{Development activity by period}, continued by the same periods to December~30. The '26 column is as printed, with the two rows the recount corrects in pink. Recount is commits by author date at commit \texttt{9be884d004} with the oven's set apart. '26's rows for 2023 and 2024 do not add up to its own total: its six rows sum to 11,940 and it printed 11,045. The recount's rows through 2025, with '26's 2,149, sum to exactly 11,045, so the total was right and those two rows were wrong. '26's first-quarter row stops on March~4.}
 \label{tab:history}
 \end{table*}
 
@@ -307,21 +319,22 @@ The other thing the count hides is who typed. Of the 13,587 commits, 5,437 carry
 \label{fig:sites}
 \end{figure*}
 
-\section{What Was Added}
+\section{What 2026 Added}
 \label{sec:parts}
 
 \begin{table*}[t]
 \centering
-\begin{actable}[colback=acsoftteal]{Q{0.13\textwidth}|Q{0.1\textwidth}|R{0.07\textwidth}|Y|Y}
-\acth{Part} & \acth{First commit} & \acth{Commits} & \acth{What it is} & \acth{One size fact} \\ \hline
+\acfam{acfamparts}
+\begin{actable}[acfamily, tabularx*={\arrayrulecolor{acfamc!32}\setlength{\tabcolsep}{7pt}\renewcommand{\arraystretch}{1.5}}{Q{0.13\textwidth}|Q{0.1\textwidth}|R{0.07\textwidth}|Y|Y}]{Q{0.13\textwidth}|Q{0.1\textwidth}|R{0.07\textwidth}|Y|Y}
+\fth{Part} & \fth{First commit} & \fth{Commits} & \fth{What it is} & \fth{One size fact} \\ \hline
 AC Native OS & Mar 4 & 1,101 & A Linux kernel and one binary that boot a laptop from USB straight into pieces. & 44,992 lines of C, up from 11,943 in March. \\ \hline
-lith & Mar 28 & 468 & The web server: Express behind Caddy, on a seventh machine beside the six AC already ran. & 242 function files behind one Caddyfile of 2,241 lines. \\ \hline
+\band lith & Mar 28 & 468 & The web server: Express behind Caddy, on a seventh machine beside the six AC already ran. & 242 function files behind one Caddyfile of 2,241 lines. \\ \hline
 slab & Apr 17 & 1,188 & The Mac tooling that runs many agent sessions across several machines. & 113 commands and tool servers in \texttt{slab/bin}. \\ \hline
-Menu Band & Apr 27 & 557 & A piano in the Mac menu bar, in the line of \texttt{notepat}. & 81,247 lines of Swift; on the Mac App Store since July~12. \\ \hline
-pop & May 4 & 698 & Songs made from AC's own instruments, released under the name Aesthetic Dot Computer. & 15 entries marked released in the ledger. \\ \hline
-oskiewar & Jul 19 & 650 & A free one-on-one fighting game with rollback netcode. & One 36,648-line JavaScript source on five shells. \\ \hline
-Aesel & Sep 11 & 488 & A coding harness, in a terminal and a native app, for making and publishing pieces. & Version 0.8.154, from 0.8.67 on December~5. \\ \hline
-rax & Nov 2 & 1,918 & A shared 3D world under the prompt, with a server that decides what happened. & 434 test files, from 100 on December~5. \\ \hline
+\band \sitemark{menuband.app}\hspace{0.25em}Menu Band & Apr 27 & 557 & A piano in the Mac menu bar, in the line of \texttt{notepat}. & 81,247 lines of Swift; on the Mac App Store since July~12. \\ \hline
+\sitemark{pop.aesthetic.computer}\hspace{0.25em}pop & May 4 & 698 & Songs made from AC's own instruments, released under the name Aesthetic Dot Computer. & 15 entries marked released in the ledger. \\ \hline
+\band \sitemark{oskiewar.com}\hspace{0.25em}oskiewar & Jul 19 & 650 & A free one-on-one fighting game with rollback netcode. & One 36,648-line JavaScript source on five shells. \\ \hline
+\sitemark{aesel.app}\hspace{0.25em}Aesel & Sep 11 & 488 & A coding harness, in a terminal and a native app, for making and publishing pieces. & Version 0.8.154, from 0.8.67 on December~5. \\ \hline
+\band \sitemark{rax.ac}\hspace{0.25em}rax & Nov 2 & 1,918 & A shared 3D world under the prompt, with a server that decides what happened. & 434 test files, from 100 on December~5. \\ \hline
 games & Dec 28 & 5 & A genre: the rule for what a game is, and one list of every game. & 86 lines on the roll, 74 of them games with a result.
 \end{actable}
 \caption{The parts added since the '26 paper, from the repository at commit \texttt{9be884d004}. Commits are those touching the part's directory; for games, the decree file. Aesel's count includes its first three weeks under an earlier directory; rax's includes its first two as \texttt{duel/}. AC Native OS and lith began in March; the '26 paper does not describe either.}
@@ -438,7 +451,7 @@ What they do not share is a runtime. That is the honest change from '26. The pie
 The piece itself stopped being one runtime as well. Since November~29 a file ending in \cw{.lp} is a Processing sketch drawn by libprocessing, the Processing Foundation's Rust core, through WebGPU~\citep{libprocessing}. The piece folder now holds eleven files that are neither AC JavaScript nor KidLisp: that sketch, several in p5.js and two in Lua among them. AC began as an answer to Processing and now runs it. The lifecycle is what the piece keeps. The language under it is a choice.
 
 % ============ 7 ============
-\section{Who Came}
+\section{Who Came in 2026}
 \label{sec:evidence}
 
 \subsection{Standing totals}
@@ -453,24 +466,25 @@ The daily visit rollup starts on September~23, so I have fourteen weeks and thre
 
 \begin{table}[t]
 \centering
-\begin{actable}[colback=acsoftpink]{Y|R{0.12\linewidth}|R{0.12\linewidth}|R{0.12\linewidth}}
-\acth{Site} & \acth{Oct} & \acth{Nov} & \acth{Dec} \\ \hline
-\sitemark{aesthetic.computer}\hspace{0.25em}{\ttfamily\footnotesize aesthetic.computer} & 6,296 & 10,127 & 10,891 \\ \hline
-\sitemark{laklok.com}\hspace{0.25em}{\ttfamily\footnotesize laklok.com} & 610 & 1,509 & 1,656 \\ \hline
-\sitemark{sotce.net}\hspace{0.25em}{\ttfamily\footnotesize sotce.net} & 1,904 & 1,561 & 1,215 \\ \hline
-\sitemark{nopaint.art}\hspace{0.25em}{\ttfamily\footnotesize nopaint.art} & 864 & 2,313 & 981 \\ \hline
-\sitemark{whistlegraph.org}\hspace{0.25em}{\ttfamily\footnotesize whistlegraph.org} & 456 & 755 & 446 \\ \hline
-\sitemark{papers.aesthetic.computer}\hspace{0.25em}{\ttfamily\scriptsize papers.aesthetic.computer} & 85 & 157 & 179 \\ \hline
-\sitemark{aesel.app}\hspace{0.25em}{\ttfamily\footnotesize aesel.app} & 32 & 179 & 110 \\ \hline
-\sitemark{jas.life}\hspace{0.25em}{\ttfamily\footnotesize jas.life} & 78 & 238 & 105 \\ \hline
-\sitemark{notepaint.art}\hspace{0.25em}{\ttfamily\footnotesize notepaint.art} & 357 & 260 & 84 \\ \hline
-\sitemark{oskiewar.com}\hspace{0.25em}{\ttfamily\footnotesize oskiewar.com} & 225 & 89 & 57 \\ \hline
-\sitemark{mime.ac}\hspace{0.25em}{\ttfamily\footnotesize mime.ac} & 122 & 110 & 47 \\ \hline
-\sitemark{notepat.com}\hspace{0.25em}{\ttfamily\footnotesize notepat.com} & 15 & 108 & 12 \\ \hline
-fifteen smaller sites & 167 & 151 & 160 \\ \hline
-\held All twenty-seven & \held 11,211 & \held 17,557 & \held 15,943
+\acfam{acfamvisits}
+\begin{actable}[acfamily, tabularx*={\arrayrulecolor{acfamc!32}\setlength{\tabcolsep}{7pt}\renewcommand{\arraystretch}{1.5}}{Y|R{0.12\linewidth}|R{0.12\linewidth}|R{0.15\linewidth}}]{Y|R{0.12\linewidth}|R{0.12\linewidth}|R{0.15\linewidth}}
+\fth{Site} & \fth{Oct} & \fth{Nov} & \fth{Dec} \\ \hline
+\sitemark{aesthetic.computer}\hspace{0.25em}{\ttfamily\footnotesize aesthetic.computer} & 6,296 & 10,127 & \acup 10,891 \\ \hline
+\band \sitemark{laklok.com}\hspace{0.25em}{\ttfamily\footnotesize laklok.com} & 610 & 1,509 & \acup 1,656 \\ \hline
+\sitemark{sotce.net}\hspace{0.25em}{\ttfamily\footnotesize sotce.net} & 1,904 & 1,561 & \acdown 1,215 \\ \hline
+\band \sitemark{nopaint.art}\hspace{0.25em}{\ttfamily\footnotesize nopaint.art} & 864 & 2,313 & \acdown 981 \\ \hline
+\sitemark{whistlegraph.org}\hspace{0.25em}{\ttfamily\footnotesize whistlegraph.org} & 456 & 755 & \acdown 446 \\ \hline
+\band \sitemark{papers.aesthetic.computer}\hspace{0.25em}{\ttfamily\scriptsize papers.aesthetic.computer} & 85 & 157 & \acup 179 \\ \hline
+\sitemark{aesel.app}\hspace{0.25em}{\ttfamily\footnotesize aesel.app} & 32 & 179 & \acdown 110 \\ \hline
+\band \sitemark{jas.life}\hspace{0.25em}{\ttfamily\footnotesize jas.life} & 78 & 238 & \acdown 105 \\ \hline
+\sitemark{notepaint.art}\hspace{0.25em}{\ttfamily\footnotesize notepaint.art} & 357 & 260 & \acdown 84 \\ \hline
+\band \sitemark{oskiewar.com}\hspace{0.25em}{\ttfamily\footnotesize oskiewar.com} & 225 & 89 & \acdown 57 \\ \hline
+\sitemark{mime.ac}\hspace{0.25em}{\ttfamily\footnotesize mime.ac} & 122 & 110 & \acdown 47 \\ \hline
+\band \sitemark{notepat.com}\hspace{0.25em}{\ttfamily\footnotesize notepat.com} & 15 & 108 & \acdown 12 \\ \hline
+fifteen smaller sites & 167 & 151 & \acup 160 \\ \hline
+\ftot\textbf{All twenty-seven} & \ftot\textbf{11,211} & \ftot\textbf{17,557} & \ftot\acdown\textbf{15,943}
 \end{actable}
-\caption{Human page visits by site and month, from the network's own daily rollup, in order of December. December is the 1st to the 30th. With the eight days of September the rollup holds 47,421 visits. A visit is a page view, not a person. Client sites served by the same machine are left out.}
+\caption{Human page visits by site and month, from the network's own daily rollup, in order of December. December is the 1st to the 30th, and its mark reads it against November. With the eight days of September the rollup holds 47,421 visits. A visit is a page view, not a person. Client sites served by the same machine are left out.}
 \label{tab:sites}
 \end{table}
 

@@ -1,6 +1,7 @@
 ac-27 — embedded source bundle
 
 Included files
+- ac-27-colour.sty (STY source)
 - ac-27.tex (TEX source)
 - ac-paper-layout.sty (STY source)
 - appendix-network.tex (TEX source)
