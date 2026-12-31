@@ -43,11 +43,13 @@ export function hatchPoint(slot, t = 1) {
 export const HATCH_HOMES = HATCHES.map((_,i) => hatchPoint(i));
 
 export function approachHatch(seat) {
-  const {x,z} = HATCH_HOMES[seat % HATCHES.length];
-  const distance = Math.hypot(x,z), row = Math.floor(seat/HATCHES.length);
-  const r = distance-2.42-Math.floor((row+1)/2)*.92;
-  const side = row ? (row%2 ? .94 : -.94) : 0;
-  const px = (x*r-z*side)/distance, pz = (z*r+x*side)/distance;
+  const {x,z} = HATCH_HOMES[0];
+  // Two staggered arcs leave room for all sixteen players to face the gun.
+  const inner = seat < 7, index = inner ? seat : seat-7;
+  const offset = Math.ceil(index/2) * (index%2 ? 1 : -1);
+  const angle = Math.atan2(x,z) + offset * (inner ? .46 : .32);
+  const reach = inner ? 1.9 : 2.85;
+  const px = x-reach*Math.sin(angle), pz = z-reach*Math.cos(angle);
   return {x:px,z:pz,yaw:Math.atan2(x-px,z-pz)*180/Math.PI,pitch:-5};
 }
 

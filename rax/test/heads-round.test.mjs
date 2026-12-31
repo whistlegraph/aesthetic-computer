@@ -83,10 +83,11 @@ test('indicators direct unarmed players to a stocked hatch, then pick only live 
   assert.equal(combatGuide(me,0,false,[],[],true,[],duel,[me,me]).scheme,'rocket');
 });
 
-test('a gun comes out of every real wall socket and stays reachable, even with one player',()=>{
+test('a gun comes out of the Flying Heads socket and stays reachable, even with one player',()=>{
   const m=court(), s=m.seats[0];
-  assert.equal(hatches(m).length,6);
-  assert.equal(m.snapshot().items.filter(it=>it.stageSlot!=null).length,6,'spare guns stay on the server');
+  assert.equal(hatches(m).length,1);
+  assert.equal(hatches(m)[0].stageSlot,0);
+  assert.equal(m.snapshot().items.filter(it=>it.stageSlot!=null).length,1,'spare guns stay on the server');
   for(const it of hatches(m)) {
     const stone=HATCHES[it.stageSlot];
     assert.ok(Math.hypot(it.x,it.z)>Math.hypot(stone.x,stone.z));
@@ -100,7 +101,7 @@ test('a gun comes out of every real wall socket and stays reachable, even with o
     assert.ok(Math.hypot(x,z)>11);
     assert.equal(it.rackAt,null);
   }
-  assert.equal(m.snapshot().items.filter(it=>it.onHatch && !it.away).length,6);
+  assert.equal(m.snapshot().items.filter(it=>it.onHatch && !it.away).length,1);
   m.reachForItem(s,true);
   assert.ok(s.grab,'aimed pickup from initial position');
   step(m,28);
@@ -108,26 +109,26 @@ test('a gun comes out of every real wall socket and stays reachable, even with o
   assert.ok(borrowed && !borrowed.onHatch);
   step(m,HZ+10);
   assert.equal(m.held(0),borrowed);
-  assert.equal(m.snapshot().items.filter(it=>it.stageSlot!=null).length,7,'six sockets and the loan');
+  assert.equal(m.snapshot().items.filter(it=>it.stageSlot!=null).length,2,'one socket and the loan');
   const next=hatches(m).find(it=>it.stageSlot===borrowed.stageSlot);
   assert.ok(next && next!==borrowed && !next.awayUntil && !next.rackAt);
-  assert.equal(hatches(m).length,6);
+  assert.equal(hatches(m).length,1);
 });
 
 test('two players can take turns at one hatch without duplicating weapons or losing the first gun',()=>{
   const m=court(2);
   step(m,HZ);
-  const {x,z}=HATCH_HOMES[3];
+  const {x,z}=HATCH_HOMES[0];
   for(const s of m.seats) if(s) Object.assign(s.player,{x:x*.91,z:z*.91});
   step(m,12);
   assert.equal([m.held(0),m.held(1)].filter(Boolean).length,1);
   step(m,HZ*1.5);
   const first=m.held(0), second=m.held(1);
   assert.ok(first && second && first.id!==second.id);
-  assert.equal(first.stageSlot,3);
-  assert.equal(second.stageSlot,3);
-  assert.equal(hatches(m).length,6);
-  assert.equal(hatches(m).filter(it=>it.stageSlot===3).length,1);
+  assert.equal(first.stageSlot,0);
+  assert.equal(second.stageSlot,0);
+  assert.equal(hatches(m).length,1);
+  assert.equal(hatches(m).filter(it=>it.stageSlot===0).length,1);
 });
 
 test('each press deals exactly one wave, followed by a short result and an unlocked bowl',()=>{

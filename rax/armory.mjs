@@ -280,10 +280,11 @@ export function rackFor(room, combatSlots = null, hatches = null) {
   if (room === STAGE) {
     if (combatSlots) return combatSlots.flatMap(slot => {
       const angle = slot * Math.PI * (3 - Math.sqrt(5)), radius = 1.6 * Math.sqrt(slot);
-      const at = hatches?.[slot] || { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
+      // Flying Heads keeps the full multiplayer supply behind its own stone.
+      const at = hatches?.[0] || { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
       const variants = [gun, houseSmg, scatter, railgun].map((make, i) =>
         make({ ...at, id: 'house-wave-' + ['pistol','smg','shotgun','railgun'][i] + '-' + slot }));
-      return variants.map(o => ({ ...o, stageSlot: slot, ...(hatches && {shelf:at.y}), twin: variants.filter(t => t !== o).map(t => t.id) }));
+      return variants.map(o => ({ ...o, stageSlot: hatches ? 0 : slot, ...(hatches && {shelf:at.y}), twin: variants.filter(t => t !== o).map(t => t.id) }));
     });
     return [gun, houseSmg, scatter, railgun].map((make, i) => ({
       ...make({ id: ['house-gun-stage', 'house-smg-stage', 'house-shotgun-stage', 'house-railgun-stage'][i],

@@ -957,7 +957,9 @@ export class Match {
   // 🎲 Guns may share one slot (armory.mjs `twin`: the stage's pistol, SMG and shotgun) and one of them lies there at a time.
   // Each time the one that was out comes back, it is any of them again, evenly; the others wait out of sight.
   deal(it, wait = 0) {
-    const all = [it, ...[].concat(it.twin).map((id) => this.items.get(id)).filter(Boolean)];
+    const all = this.headsRound && it.stageSlot != null
+      ? [...this.items.values()].filter(gun => gun.stageSlot === it.stageSlot && gun.twin)
+      : [it, ...[].concat(it.twin).map((id) => this.items.get(id)).filter(Boolean)];
     if (all.length < 2) return;
     const rank = (gun) => gun.rail ? 3 : gun.scatter ? 2 : gun.auto ? 1 : 0;
     all.sort((a, b) => rank(a) - rank(b));
@@ -4559,7 +4561,7 @@ export class Match {
   snapshot() {
     const duel = this.duel.snapshot();
     const bowlScheme = this.stageScheme && this.syncBowl();
-    // Each hatch keeps three spares on the server. Send a gun only once it
+    // Keep the shared hatch's spares on the server. Send a gun only once it
     // is selected, including while the door is presenting it.
     const items = this.jungle ? [...this.items.values()].filter(it=>it.awayUntil!==Infinity) :
       this.headsRound ? [...this.items.values()].filter(it=>it.stageSlot==null || it.awayUntil!==Infinity) : this.items.values();

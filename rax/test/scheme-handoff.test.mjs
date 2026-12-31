@@ -676,7 +676,7 @@ test('a Pop worn in a legacy game save belongs to its buyer after the game ends'
   assert.ok(room().match.seats[next.member.seat].pop);
 });
 
-test('a restart keeps the Flying Heads reels, borrowed gun and six refilling wall hatches',async t=>{
+test('a restart keeps the Flying Heads reels, borrowed gun and its refilling wall hatch',async t=>{
   const {room,enter,restart,step} = await stage(t);
   await enter('pilot');
   const m=room().match, {x,z}=HATCHES[0];
@@ -696,8 +696,8 @@ test('a restart keeps the Flying Heads reels, borrowed gun and six refilling wal
   // The refill waits .35 s, then slides for .8 s.
   for(let i=0;i<Math.ceil(HZ*1.2);i++) n.step();
   const hatches=n.snapshot().items.filter(it=>it.onHatch && !it.away && it.rack==null);
-  assert.equal(hatches.length,HATCHES.length);
-  assert.equal(new Set(hatches.map(it=>it.stageSlot)).size,HATCHES.length);
+  assert.equal(hatches.length,1);
+  assert.equal(hatches[0].stageSlot,0);
   assert.ok(!hatches.some(it=>it.id===gun.id));
 });
 

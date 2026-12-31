@@ -5794,12 +5794,12 @@ function connect(adopt = null, replacing = null) {
         e.type === 'frag' && e.seat === i && data.tick - e.tick <= 15 && e.id > eventId)) continue;
       view.effect({type:'frag', seat:i, cloudFall:true, at:p});
     }
-    // The spin places each teammate in front of their own wall opening.
+    // The spin places teammates around the Flying Heads opening.
     // Only turn with that move, never on a reconnect or between shots.
     if (snapshot && player && own?.alive && seat>=0 && !dock && !replay && !deathShow &&
         data.headsRound && !data.headsRound.result && data.headsRound.start!==snapshot.headsRound?.start &&
         data.tick-data.headsRound.start<HZ*.5) {
-      const gun = HATCH_HOMES[seat%HATCH_HOMES.length];
+      const gun = HATCH_HOMES[0];
       if (Math.hypot(own.x-gun.x,own.z-gun.z)<5) faceGameTarget(own,gun);
     }
     if (data.flower && snapshot && !replay && !deathShow) {

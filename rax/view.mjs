@@ -7067,15 +7067,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (!snowPlugs.has(id)) snowPlugs.set(id,holiday.plug(stonePlane(travelSites[id])));
             draw(snowPlugs.get(id));
           } else for (const stone of travelStones) inset(stone.id,fd=>stone.draw(fd,readyStone===stone.id));
-          if (hatchesOpen) {
-            drawHatches(draw,waveTick-headsRound.start,reducedMotion?.matches,volumes);
-            inset('jungle',fd=>drawJungleStone(fd,true,false,false));
-            inset('drawing',fd=>drawDrawingStone(fd,false,false));
-          } else if (!focusedBowl) {
+          if (!focusedBowl) {
             drawCovers(lit('soccer'), soccer, raxball, stoneEnabled(bowlScheme, 'soccer'));
             if (loanSite) drawHatches(draw,loanAge,reducedMotion?.matches,volumes,loanSite,launcherBay && drawRocketStone.slide);
             if (loanSite!==FLOWER_BUTTON) drawFlowerStone(lit('flower'), flower, worldTime, stoneEnabled(bowlScheme, 'flower'));
-            drawHeadsStone(lit('flying-heads'), stoneEnabled(bowlScheme, 'flying-heads'),
+            if (hatchesOpen) drawHatches(draw,waveTick-headsRound.start,reducedMotion?.matches,volumes,HEADS_BUTTON);
+            else drawHeadsStone(lit('flying-heads'), stoneEnabled(bowlScheme, 'flying-heads'),
               readyStone === 'flying-heads', bowlScheme === 'flying-heads');
             drawRack(lit('saber'),duel,stoneEnabled(bowlScheme, 'saber'));
             if (!launcherBay) drawRocketStone(lit('rocket'),duel,stoneEnabled(bowlScheme,'rocket'),readyStone==='rocket');
