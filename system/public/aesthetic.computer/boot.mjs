@@ -2443,7 +2443,7 @@ function receive(event) {
     // Set flag to prevent OS theme changes from overriding
     window.acMANUAL_THEME_OVERRIDE = true;
     // Tell bios.mjs/worker about the theme change
-    window.acSEND?.({ type: "dark-mode", content: { enabled: isDark } });
+    window.acSEND?.({ type: "dark-mode", content: { enabled: isDark, auto: true } });
     return;
   } else if (event.data?.type === "kidlisp-gpu-config") {
     // GPU rendering config from kidlisp.com preferences

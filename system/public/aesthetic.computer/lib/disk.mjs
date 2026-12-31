@@ -2578,16 +2578,23 @@ let glazeEnabled = false; // Keep track of whether glaze is on or off.
 // *** Dark Mode ***
 // (By @tarighian)
 // Pass `true` or `false` to override or `default` to the system setting.
+// A choice made by hand is kept under its own key: the old "dark-mode" key
+// also held every reading of the device and the sky, as if each were chosen.
+const DARK_BY_HAND = "dark-mode:hand";
+let darkByHand = null; // true or false once chosen by hand; null follows the device.
+let deviceDark = false; // What the device last said.
 function darkMode(enabled) {
   if (enabled === "default") {
-    darkMode($commonApi.dark || false);
-    store.delete("dark-mode");
+    darkByHand = null;
+    store.delete(DARK_BY_HAND);
+    $commonApi.dark = deviceDark;
     actAlerts.push($commonApi.dark ? "dark-mode" : "light-mode");
     return $commonApi.dark;
   } else {
     // true or false
-    store["dark-mode"] = enabled;
-    store.persist("dark-mode");
+    darkByHand = enabled;
+    store[DARK_BY_HAND] = enabled;
+    store.persist(DARK_BY_HAND);
     $commonApi.dark = enabled;
     actAlerts.push($commonApi.dark ? "dark-mode" : "light-mode");
     return enabled;
@@ -11610,7 +11617,7 @@ async function makeFrame({ data: { type, content } }) {
     // first frame), so it finds them answered instead of waiting on six
     // round trips to the main thread one after another.
     firstBootStore = {
-      "dark-mode": store.retrieve("dark-mode"),
+      [DARK_BY_HAND]: store.retrieve(DARK_BY_HAND),
       painting: store.retrieve("painting", "local:db"),
       "painting:resolution-lock": store.retrieve("painting:resolution-lock", "local:db"),
       "painting:transform": store.retrieve("painting:transform", "local:db"),
@@ -12518,7 +12525,16 @@ async function makeFrame({ data: { type, content } }) {
   }
 
   if (type === "dark-mode") {
-    darkMode(content.enabled);
+    // The device's own light or dark (`auto`) is followed, never stored. A
+    // choice made by hand stands over it until the device's theme changes.
+    if (content.auto) {
+      deviceDark = !!content.enabled;
+      if (content.changed && darkByHand !== null) darkMode("default");
+      else if (darkByHand === null && $commonApi.dark !== deviceDark) {
+        $commonApi.dark = deviceDark;
+        actAlerts.push(deviceDark ? "dark-mode" : "light-mode");
+      }
+    } else darkMode(content.enabled);
     return;
   }
 
@@ -15467,8 +15483,8 @@ async function makeFrame({ data: { type, content } }) {
         const prefetched = firstBootStore;
         firstBootStore = null;
         const retrieve = (key, method) => prefetched?.[key] || store.retrieve(key, method);
-        const dark = await retrieve("dark-mode"); // Read dark mode.
-        if (dark === true || dark === false) $commonApi.dark = dark;
+        const dark = await retrieve(DARK_BY_HAND); // A dark or light chosen by hand.
+        if (dark === true || dark === false) $commonApi.dark = darkByHand = dark;
 
         // System specific preloaders.
         //if ($commonApi?.system?.name === "nopaint" || currentText === "prompt") {

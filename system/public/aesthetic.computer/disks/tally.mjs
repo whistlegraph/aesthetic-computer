@@ -18,7 +18,7 @@ import * as sea from "../lib/onebut-sea.mjs?v=ab172a3a10d7";
 import * as space from "../lib/onebut-space.mjs?v=4e78c7c57519";
 import * as spooky from "../lib/onebut-spooky.mjs?v=65a82977179d";
 import * as spell from "../lib/spell-ink.mjs?v=de23fd237f8d";
-import * as tale from "../lib/onebut-tale.mjs?v=e2a2273aa33a";
+import * as tale from "../lib/onebut-tale.mjs?v=749a9e3bbd8d";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const places = { sea, space, spooky, spell, tale }; // The meadow's own is drawn here.

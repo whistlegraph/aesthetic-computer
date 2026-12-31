@@ -100,9 +100,11 @@ export function skyPaper(weather, dark, now = Date.now(), zone) {
     if (rain) block = mix(block, SLAB.working.cursor, rain * 0.6);
     if (snow) block = mix(block, SLAB.blank.ink, snow * 0.7);
   } else {
-    const moon = mix([255, 255, 255], slab.ink, 0.35); // Never plain white: Slab's ink tints it.
-    top = mix(sky.zenith, moon, 0.8);
-    bottom = mix(sky.horizon, moon, 0.66);
+    const moon = mix([255, 255, 255], SLAB.blank.ink, 0.35); // Never plain white: Slab's pale blue tints it.
+    // A light page stays light blue after dark: the dimmer the sky, the more of day's it borrows.
+    const dim = clamp(1 - Math.max(...sky.zenith) / 230) * 0.8;
+    top = mix(mix(sky.zenith, rgb(DAY.zenith), dim), moon, 0.72);
+    bottom = mix(mix(sky.horizon, rgb(DAY.horizon), dim), moon, 0.6);
     text = mix(slab.ground, [0, 0, 0], 0.15);
     block = mix(slab.cursor, slab.ground, 0.3);
   }

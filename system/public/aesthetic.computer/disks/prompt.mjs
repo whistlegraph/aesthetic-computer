@@ -103,9 +103,9 @@ function editingOnIOS(input) {
   return (iOS || AestheticIOSApp) && input?.canType;
 }
 import { validateHandle } from "../lib/text.mjs";
-import { skyPaper, skyIsDark } from "../lib/sky-paper.mjs";
+import { skyPaper } from "../lib/sky-paper.mjs";
 import { paintSky } from "../lib/sky-fx.mjs";
-import { paintSnowflakes, SNOW_FRAME_MS } from "../lib/snowflakes.mjs";
+import { paintFireworks, FIREWORKS_FRAME_MS } from "../lib/fireworks.mjs";
 import { merryFrame, merryOutcome, merrySlot, merryTarget, nextMerryJoin } from "../lib/merry-order.mjs?v=0a5d4d877f12";
 import { generatedTapeRecipe } from "../lib/bag-address.mjs";
 import { synthSpec } from "../lib/synth-tape-format.mjs";
@@ -954,10 +954,9 @@ let server;
 
 // 🌤️ The prompt wears rax's sky over ZIP 90026 (lib/sky-paper.mjs) in Slab's
 // inks, with its weather on the screen (lib/sky-fx.mjs). Only an active
-// prompt asks for the weather. Dark is the sky's (night there, or a storm),
-// but the Mac app follows the system's own light and dark (2026-12-03), and
-// `dark` or `light` typed at the prompt stands over both.
-const macApp = /AestheticMac/.test(globalThis.navigator?.userAgent || "");
+// prompt asks for the weather. Dark or light is the device's own (2026-12-31;
+// it was the sky's until then), and `dark` or `light` typed at the prompt
+// stands over it until the device's theme next changes.
 let skyWeather, weatherRequest, weatherCheckAt = 0, promptSky = null, skyKey = "", skyTimer = null;
 function updatePromptWeather($) {
   const now = Date.now();
@@ -974,8 +973,7 @@ function updatePromptWeather($) {
         if (weatherRequest === request) weatherRequest = null;
       });
   }
-  const preference = $.store["dark-mode"];
-  const dark = typeof preference === "boolean" ? preference : macApp ? !!$.dark : skyIsDark(skyWeather, now);
+  const dark = !!$.dark; // The device's theme, or a `dark` or `light` typed by hand.
   const key = `${Math.floor(now / 60_000)}|${dark}|${skyWeather?.at}`;
   if (key !== skyKey) {
     skyKey = key;
@@ -5355,7 +5353,6 @@ async function route($, text) {
     return true;
   } else if (text === "dark" || text === "light") {
     if (text === "light") {
-      store.delete("dark-mode");
       darkMode(false);
       flashColor = [255, 255, 255];
     } else {
@@ -6139,7 +6136,7 @@ function paint($) {
     // A veil of the curtain's own colour: the world reads through it, faded.
     scheme.dark.background[3] = scheme.light.background[3] = 0;
     $.wipe(pal.background[0], pal.background[1], pal.background[2], 44);
-    paintPromptSnow($, true); // Pale flakes: the world behind is deep blue.
+    paintPromptFireworks($, true); // Bright sparks: the world behind is deep blue.
   } else if ($.store["painting"]) {
     scheme.dark.background[3] = 176; // Half semi-opaque palette background.
     scheme.light.background[3] = 190;
@@ -6154,14 +6151,14 @@ function paint($) {
     if (!paintVeiledBackdrop($, pal)) {
       $.wipe(pal.background);
       $.system.nopaint.present($); // Render the painting.
-    } else paintPromptSnow($, darkPaper);
+    } else paintPromptFireworks($, darkPaper);
     // Override pal if available from nopaint
     if ($.system.prompt.input.pal) {
       pal = $.system.prompt.input.pal;
     }
   } else if (theme === "default" && promptSky) {
     paintPromptSky($);
-    if (!(promptSky.weather.snow > 0)) paintPromptSnow($, darkPaper); // Real snow is enough.
+    paintPromptFireworks($, darkPaper);
   } else {
     scheme.dark.background[3] = scheme.light.background[3] = 255;
     $.wipe(pal.background);
@@ -8316,12 +8313,13 @@ let raxHover = false; // The pointer is over the corner crosshair.
  // The last nearness told to the world.
 let raxDarkSent; // The last theme told to the world: its room is dark or light with the prompt.
 
-// ❄️ A few snowflakes on the prompt's backdrop, under the words. They ask for
-// a slow frame rate of their own, so an idle prompt does not run at 60.
-function paintPromptSnow($, dark) {
+// 🎆 A few fireworks on the prompt's backdrop, under the words, for the turn
+// of the year. They ask for a frame rate of their own, so an idle prompt does
+// not run at 60.
+function paintPromptFireworks($, dark) {
   if (theme !== "default" || !flairEnabled || !starsEnabled) return;
-  paintSnowflakes($, dark ? [220, 232, 255] : [105, 135, 185]);
-  wakePrompt($, SNOW_FRAME_MS);
+  paintFireworks($, dark);
+  wakePrompt($, FIREWORKS_FRAME_MS);
 }
 
 // A soft glow around a box: every pixel within R of it, alpha falling off
