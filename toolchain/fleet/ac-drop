@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Send regular files to a paired tailnet Desktop over restricted SSH."""
+import argparse
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path.home() / ".config/ac-drop"
+KEY = ROOT / "sender"
+MAC_TS = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+LIMIT = 8 * 1024**3
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def machine(name):
+    require(isinstance(name, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", name), "Invalid machine")
+    return name
+
+
+def valid_name(name):
+    require(isinstance(name, str) and name and not name.startswith(".")
+            and "/" not in name and "\\" not in name and name.isprintable(), "Expected a visible filename")
+    return name
+
+
+def stream(source, size, output=None):
+    digest = hashlib.sha256()
+    while size:
+        block = source.read(min(size, 1024 * 1024))
+        require(block, "Incomplete file")
+        digest.update(block)
+        if output:
+            output.write(block)
+        size -= len(block)
+    return digest.hexdigest()
+
+
+def receive(source):
+    info = json.loads(source.readline(4096))
+    name = valid_name(info["name"])
+    size = info["size"]
+    require(type(size) is int and 0 <= size <= LIMIT, "Maximum file size is 8 GiB")
+    desktop = Path.home() / "Desktop"
+    require(desktop.is_dir() and not desktop.is_symlink(), "A local Desktop directory is required")
+    require(size + 1024**3 <= os.statvfs(desktop).f_bavail * os.statvfs(desktop).f_frsize,
+            "Insufficient space on Desktop")
+    with tempfile.NamedTemporaryFile(dir=desktop, prefix=".ac-drop-") as tmp:
+        digest = stream(source, size, tmp)
+        require(digest == info["sha256"] and not source.read(1), "File verification failed")
+        tmp.flush()
+        os.fsync(tmp.fileno())
+        for index in range(1, 1001):
+            dest = desktop / name
+            if index > 1:
+                dest = dest.with_name(f"{dest.stem} ({index}){dest.suffix}")
+            try:
+                os.link(tmp.name, dest)
+            except FileExistsError:
+                continue
+            return dict(path=str(dest), sha256=digest, size=size)
+    raise ValueError("Too many copies")
+
+
+def tailnet():
+    binary = MAC_TS if Path(MAC_TS).exists() else "tailscale"
+    return json.loads(subprocess.check_output([binary, "status", "--json"], timeout=10))
+
+
+def identity():
+    ROOT.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if not KEY.exists():
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", KEY], check=True)
+    node = tailnet()["Self"]
+    return dict(name=machine(node["DNSName"].split(".")[0]), ip=node["TailscaleIPs"][0],
+                user=Path.home().owner(), sender=KEY.with_suffix(".pub").read_text().split()[1],
+                host=Path("/etc/ssh/ssh_host_ed25519_key.pub").read_text().split()[1])
+
+
+def pair(peer, mode):
+    name = machine(peer["name"])
+    ip = ipaddress.IPv4Address(peer["ip"])
+    require(ip in ipaddress.ip_network("100.64.0.0/10"), "Expected a tailnet IP")
+    for key in ("host", "sender"):
+        require(re.fullmatch(r"[A-Za-z0-9+/=]+", peer[key]), "Invalid key")
+    require(re.fullmatch(r"[a-zA-Z0-9_-]+", peer["user"]), "Invalid user")
+    if mode == "allow":
+        auth = Path.home() / ".ssh/authorized_keys"
+        auth.parent.mkdir(mode=0o700, exist_ok=True)
+        line = (f'from="{ip}",restrict,command="/usr/bin/python3 -I $HOME/.local/bin/ac-drop --receive" '
+                f'ssh-ed25519 {peer["sender"]} ac-drop-{name}')
+        with auth.open("a+") as f:
+            f.seek(0)
+            if line not in f.read().splitlines():
+                f.write("\n" + line + "\n")
+        auth.chmod(0o600)
+    else:
+        (ROOT / f"{name}.hosts").write_text(f'{ip} ssh-ed25519 {peer["host"]}\n')
+        (ROOT / f"{name}.json").write_text(json.dumps(peer))
+
+
+def send(name, paths):
+    config = ROOT / f"{machine(name)}.json"
+    require(config.exists(), f"{name} isn't paired. Run ac-drop --list")
+    peer = json.loads(config.read_text())
+    ip = peer["ip"]
+    node = next((p for p in tailnet()["Peer"].values()
+                 if p["DNSName"].split(".")[0] == name and ip in p["TailscaleIPs"]), None)
+    require(node and node["Online"], f"{name} is offline or its tailnet address changed")
+    cmd = ["ssh", "-F", "/dev/null", "-T", "-oBatchMode=yes", "-oIdentitiesOnly=yes",
+           "-oStrictHostKeyChecking=yes", "-oConnectTimeout=10", "-oServerAliveInterval=15",
+           f"-oUserKnownHostsFile={ROOT}/{name}.hosts", "-i", str(KEY), f'{peer["user"]}@{ip}', "ac-drop"]
+    for path in paths:
+        require(path.is_file() and not path.is_symlink(), f"Expected a regular file: {path}")
+        size = path.stat().st_size
+        require(size <= LIMIT, "Maximum file size is 8 GiB")
+        with path.open("rb") as f:
+            info = dict(name=valid_name(path.name), size=size, sha256=stream(f, size))
+            f.seek(0)
+            with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+                proc.stdin.write(json.dumps(info).encode() + b"\n")
+                stream(f, size, proc.stdin)
+                proc.stdin.close()
+                result = proc.stdout.read()
+                require(proc.wait() == 0, "No delivery confirmation")
+            receipt = json.loads(result)
+            require(receipt["sha256"] == info["sha256"] and receipt["size"] == size, "Invalid receipt")
+            print(json.dumps(dict(machine=name, **receipt)), flush=True)
+
+
+def main():
+    if sys.argv[1:] == ["--receive"]:
+        print(json.dumps(receive(sys.stdin.buffer)))
+    elif sys.argv[1:] == ["--identity"]:
+        print(json.dumps(identity()))
+    elif sys.argv[1:] in (["--allow"], ["--target"]):
+        pair(json.load(sys.stdin), sys.argv[1][2:])
+    elif sys.argv[1:] == ["--list"]:
+        for path in sorted(ROOT.glob("*.json")):
+            print(path.stem)
+    else:
+        parser = argparse.ArgumentParser(description=__doc__, epilog="Use --list to list paired destinations.")
+        parser.add_argument("machine")
+        parser.add_argument("files", nargs="+", type=Path)
+        args = parser.parse_args()
+        send(args.machine, args.files)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        sys.exit(f"ac-drop: {exc}")

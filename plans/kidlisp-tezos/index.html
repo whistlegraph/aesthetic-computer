@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KidLisp, Aesthetic Computer &amp; Tezos · Feature map</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f8f7ef;color:#22231e;font:16px/1.45 system-ui,sans-serif}
+main{max-width:1160px;margin:auto;padding:28px 4vw 60px}
+header,nav,.works,.links{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:2px solid;padding-bottom:14px}
+a{color:inherit;text-underline-offset:4px;text-decoration-thickness:1px}a:hover{color:#6032ae}
+h1,h2,p,figure{margin:0}h1{font-size:clamp(24px,3vw,38px);line-height:1.08;letter-spacing:-.05em}
+h1 span{color:#6032ae}nav,.links,.small,summary span:nth-child(3),.columns{font:600 13px/1.45 ui-monospace,monospace}
+.works{margin:24px 0;align-items:stretch}.works figure{flex:1 1 390px;display:flex;gap:18px;align-items:center}
+.works img,.pair{width:124px;height:124px;flex:none;image-rendering:pixelated}
+.pair{display:grid;grid-template-rows:1fr 1fr;gap:4px}.pair img{width:100%;height:60px;object-fit:cover}
+figcaption p{font-size:15px;margin:4px 0 8px}figcaption strong{font:700 23px ui-monospace,monospace}
+.links{gap:8px 16px}.links a{padding:3px 0}
+section{margin-top:26px}h2{font-size:22px;letter-spacing:-.035em}
+.columns,summary{display:grid;grid-template-columns:1.05fr 1.32fr 1.1fr 1.03fr 18px;gap:22px;align-items:center;padding:11px 16px}
+.columns{border-bottom:2px solid;color:#54554c;padding-bottom:8px}
+details{--tone:#6638b5;--pale:#ede6ff;border-bottom:1px solid #c7c6bc}
+details.art{--tone:#b54720;--pale:#ffeadb}details.util{--tone:#006d5c;--pale:#d7f5e9}
+summary{border-left:5px solid var(--tone);cursor:pointer;list-style:none;font-size:15px;font-weight:500}
+summary::-webkit-details-marker{display:none}
+summary span{position:relative}summary span:first-child{font-weight:750}
+summary span:nth-child(3){color:var(--tone)}
+summary span:nth-child(-n+3)::after{content:'→';position:absolute;right:-18px;color:#76786c;font:16px system-ui;top:50%;transform:translateY(-50%)}
+summary::after{content:'+';color:var(--tone);font:22px/1 ui-monospace,monospace}
+details[open] summary::after{content:'−'}
+summary:hover,details[open]{background:var(--pale)}
+details>div{padding:0 24px 16px 16px;border-left:5px solid var(--tone)}
+details p{max-width:86ch;font-size:15px;margin-bottom:10px}
+details .links{color:var(--tone)}a:focus-visible,summary:focus-visible{outline:3px solid #1765b0;outline-offset:2px}
+footer{margin-top:32px;border-top:2px solid;padding-top:16px}
+ol{display:grid;grid-template-columns:1fr 1fr;gap:14px 40px;padding-left:24px}
+li::marker{font-weight:800;color:#6032ae}
+@media(max-width:720px){
+main{padding:20px 16px 48px}header,.works{gap:14px}.works figure{gap:12px}.works figure>img,.pair{width:96px;height:96px}.pair img{height:46px}
+.columns{display:none}h2{border-bottom:2px solid;padding-bottom:8px}
+summary{grid-template-columns:1fr 16px;padding:11px 10px;gap:2px 8px}
+summary span:nth-child(-n+3)::after{display:none}summary span{grid-column:1;overflow-wrap:anywhere}
+summary span:nth-child(2)::before{content:'Via ';color:#565849}
+summary span:nth-child(4)::before{content:'→ '}
+summary::after{grid-column:2;grid-row:1}
+details>div{padding:0 12px 14px 10px}ol{grid-template-columns:1fr}
+}
+@media print{details{break-inside:avoid}.links{font-size:11px}summary::after{display:none}}
+</style>
+<main>
+<header><h1>KidLisp <span>×</span> AC <span>×</span> Tezos</h1><nav><a href="#art">Art</a><a href="#tools">Tools</a><a href="#plan">Plan</a><a href="https://papers.aesthetic.computer/many-places-26-arxiv.pdf">Paper ↗</a><a href="README.md">Evidence ↗</a></nav></header>
+<div class="works">
+<figure><img src="ugv.png" alt="A thin red loop and blue scribble over gray pixels, edged in blue.">
+<figcaption><strong>#ugv</strong><p>A 128 × 128 painting. Pick up where the artist left off.</p>
+<div class="links"><a href="https://aesthetic.computer/painting~ugv">Continue painting</a><a href="https://tzkt.io/KT1RJ6PbjHpwc3M5rw5s2Nbmefwbuwbdxton/tokens/887064">hic et nunc 887064</a></div></figcaption></figure>
+<figure><div class="pair"><img src="roz-a.png" alt="First frame of $roz, a dark blue spiral."><img src="roz-b.png" alt="The spiral two seconds later, now pink and green."></div>
+<figcaption><strong>$roz</strong><p>Eight lines of KidLisp. Two frames from the collected program running offline.</p>
+<div class="links"><a href="https://lab.kidlisp.com/$roz">Read the code</a><a href="https://keep.kidlisp.com/$roz">Keep 2</a></div></figcaption></figure>
+</div>
+<section id="art">
+<h2>How the work reaches a collector</h2>
+<div class="columns" aria-hidden="true"><span>Work</span><span>File or action</span><span>Tezos record</span><span>Collector</span></div>
+<details open><summary><span>KidLisp Keep</span><span>HTML + WebP preview</span><span>Keeps FA2 v11</span><span>Run or collect</span></summary>
+<div><p>Write a piece in Lab or AC. The Oven packs its source, dependencies and runtime. AC pins the files on IPFS and prepares a permit. The artist signs with a wallet. Tezos records the token and its references. A collector can run the linked file without a listing.</p>
+<div class="links"><a href="https://kidlisp.com/">KidLisp</a><a href="https://lab.kidlisp.com/">Lab</a><a href="https://keep.kidlisp.com/">Keep</a><a href="https://buy.kidlisp.com/">Buy</a><a href="https://keep.kidlisp.com/technology">Technology</a><a href="https://ipfs.aesthetic.computer/ipfs/QmagGdT6CDrEn4fMEdEQvgwRJfWaZX1Exg8kePhEgoP1J4">Run the $roz artifact</a></div></div></details>
+<details><summary><span>Rebake</span><span>New files on IPFS</span><span>Optional edit</span><span>Same token ID</span></summary>
+<div><p>A rebake prepares a candidate version. The old token still points to its previous files until an authorized edit lands. The owner can edit unlocked metadata. The original minter can refresh file and presentation fields. The owner alone can lock it permanently. The source description and file links can change before lock.</p>
+<div class="links"><a href="../../system/public/aesthetic.computer/disks/keep.mjs">AC Keep</a><a href="../../system/netlify/functions/keep-prepare-background.mjs">Bake pipeline</a><a href="../../kidlisp-cli/rebake.mjs">CLI</a><a href="../../system/netlify/functions/keep-update-confirm.mjs">Confirmation</a></div></div></details>
+<details class="art"><summary><span>AC painting</span><span>Original PNG</span><span>HEN 1/1</span><span>View or paint</span></summary>
+<div><p>HEN is the hic et nunc token contract used by Teia. The studio queue picks up @jeffrey’s sealed paintings, pins the original pixels and display sizes, then mints and optionally lists a single edition. The painting code links back to AC.</p><div class="links"><a href="../../tezos/hen-paintings.mjs">Painting queue</a><a href="https://tzkt.io/oo253iw3F32dWSuGsduJEbTo5yT7hUkdB4qkuEEeU4sb6ugDRB9">#ugv settlement</a></div></div></details>
+<details class="art"><summary><span>Radio daily</span><span>KidLisp text crawl</span><span>HEN edition</span><span>Read or listen</span></summary>
+<div><p>A studio update becomes a KidLisp program and a radio episode. Interactive editions carry an IPFS directory with the crawl, source, transcript and data. A GIF previews it. Earlier formats can be GIF-only. Episode publication and token publication have separate receipts.</p><div class="links"><a href="../../marketing/podcast/SCORE.md">Radio</a><a href="../../marketing/podcast/bin/daily-token.mjs">Token</a><a href="../../marketing/podcast/bin/daily-teia-swap.mjs">Teia swap</a></div></div></details>
+<details class="art"><summary><span>3D object</span><span>KidLisp room + GIF</span><span>HEN 1/1</span><span>Enter the room</span></summary>
+<div><p>For a rax-built object, the studio tool saves the KidLisp scene, renders a turntable and packs the program with a doorway back into AC. A Teia swap can list the work.</p><div class="links"><a href="../../marketing/podcast/bin/object-token.mjs">Object pipeline</a><a href="../../oven/bundler.mjs">Bundler</a></div></div></details>
+<details class="art"><summary><span>Whistlegraph</span><span>Interactive directory</span><span>HEN editions</span><span>Play on Teia</span></summary>
+<div><p>The artist reviews the interactive work, animated cover and thumbnail before signing. Teia’s interactive viewer expects an IPFS directory rooted at index.html. The downloadable ZIP is for transport.</p><div class="links"><a href="../../system/public/mint/mint.mjs">Preview and wallet</a><a href="../../system/backend/whistlegraph-teia.mjs">Teia packaging</a></div></div></details>
+<details class="art"><summary><span>rax release</span><span>Film + release notes</span><span>HEN 1/1</span><span>Watch on Teia</span></summary>
+<div><p>The release tool captures rax in motion, pins the MP4, thumbnail and notes, then uses the rax wallet to mint and list a Teia swap.</p><div class="links"><a href="../../rax/bin/changelog-token.mjs">Release tool</a></div></div></details>
+<details class="art"><summary><span>AC paper</span><span>PDF revision</span><span>Papers FA2</span><span>Read an edition</span></summary>
+<div><p>Selected revisions become editions in Aesthetic.Computer Papers through the objkt factory. Each revision has its own PDF and token receipt.</p><div class="links"><a href="https://papers.aesthetic.computer/">Library</a><a href="https://tzkt.io/KT1FVtrz28Y9XkiwpokWGtTAUiFcvwnG6fvj">Collection</a><a href="../../papers/bin/paper-token.mjs">Edition tool</a></div></div></details>
+</section>
+<section id="tools">
+<h2>What connects the sites</h2>
+<div class="columns" aria-hidden="true"><span>Feature</span><span>Mechanism</span><span>Chain interaction</span><span>Result</span></div>
+<details class="util"><summary><span>Learn and play</span><span>Lab, AC, Top, Learn</span><span>None required</span><span>Share a $code</span></summary>
+<div><p>Run, remix and share before minting. Open the Keep tab in either editor to see the token for $roz. In AC, use <code>keep $roz</code> to reach the Keep flow. The <code>kept</code> piece shows a receipt. Studio series tools can generate multiple works.</p><div class="links"><a href="https://learn.kidlisp.com/">Learn</a><a href="https://top.kidlisp.com/">Top</a><a href="https://aesthetic.computer/$roz">Run $roz</a><a href="../../tezos/series/README.md">Series</a><a href="../../system/public/aesthetic.computer/disks/kept.mjs">Receipt</a></div></div></details>
+<details class="util" open><summary><span>Where $roz ran</span><span>RAX plaza · Nov 2026</span><span>None required</span><span>East wall</span></summary>
+<div><p>The plaza called up $roz by name. Its November room entry gives the position and angle of the screen. On December 15, all 239 bytes of the program matched across the AC store, the description of Keep 2 and its runnable HTML. The TV address has no DNS record.</p><div class="links"><a href="https://tangled.org/aesthetic.computer/core/commit/260c6f954bef5dfb6a34db8ef7a175057ac412d9">Plaza history</a><a href="https://kidlisp.com/$roz">Editor</a><a href="https://aesthetic.computer/$roz">AC</a><a href="https://keep.kidlisp.com/$roz">Keep</a><a href="https://buy.kidlisp.com/$roz">Buy</a></div></div></details>
+<details class="util"><summary><span>Pack and bake</span><span>Oven + IPFS</span><span>None required</span><span>Save a copy</span></summary>
+<div><p>KidLisp’s (bake) preserves drawing layers. Oven packs executable HTML and renders previews. A separate tape baker converts recordings. AC pins content on IPFS. A CID identifies the bytes, while availability depends on retaining and serving copies. Tezos bakers create blocks independently.</p><div class="links"><a href="../../system/public/aesthetic.computer/disks/pack.mjs">Pack</a><a href="../../objkt/README.md">Teia exports</a><a href="../../system/netlify/functions/ipfs-add.mjs">Pinning</a><a href="https://docs.tezos.com/architecture/bakers">Tezos baking</a></div></div></details>
+<details class="util"><summary><span>Wallet</span><span>Beacon + .tez names</span><span>Read or sign</span><span>Identify a wallet</span></summary>
+<div><p>AC’s prompt and wallet piece display an address, domain, balance and holdings. Lab, Keep and Buy request wallet approval for operations. The CLI can pair through the browser. The Keeps Wallet extension is experimental.</p><div class="links"><a href="https://aesthetic.computer/wallet">Wallet</a><a href="../../system/public/aesthetic.computer/bios.mjs">Beacon</a><a href="../../system/public/aesthetic.computer/disks/connect-wallet.mjs">Pairing</a><a href="../../wallet/extension/">Extension</a></div></div></details>
+<details class="util"><summary><span>Market</span><span>objkt asks and offers</span><span>Settlement</span><span>Transfer a work</span></summary>
+<div><p>Buy reads listings from objkt and uses Beacon for a purchase. The CLI also handles listing, cancellation, offers and direct transfers. Holder albums use balances. Evidence of a sale requires the applied settlement and matching transfer.</p><div class="links"><a href="../../system/public/kidlisp.com/buy.html">Shop source</a><a href="../../tezos/keeps.mjs">CLI</a><a href="../../tezos/keeps-sales.mjs">Sales</a><a href="../../tezos/STATUS-CHECKS.md">Checks</a></div></div></details>
+<details class="util"><summary><span>Contract</span><span>Permit + FA2 rules</span><span>v11 mainnet</span><span>Check rights</span></summary>
+<div><p>December 15 snapshot · 92 records, 0 locked. Excluding token 66 at the burn address leaves 91 Keeps at 31 addresses. The mint fee was 2.5 ꜩ. The contract sets default royalties of 9% for the artist and 1% for the platform. Payment depends on the venue. The stored uniqueness key is the short code. The wallet signs the mint. Owners may transfer, lock or burn. Admin controls include pause, fees, treasury and royalty defaults. v12 remains a proposal.</p><div class="links"><a href="https://keep.kidlisp.com/technology">Inspect a Keep</a><a href="https://tzkt.io/KT1Q1irsjSZ7EfUN4qHzAB2t7xLBPsAWYwBB">TzKT</a><a href="../../tezos/kidlisp_keeps_fa2_v11.py">v11 source</a><a href="https://api.tzkt.io/v1/contracts/KT1Q1irsjSZ7EfUN4qHzAB2t7xLBPsAWYwBB/storage">Live storage</a><a href="../../tezos/contracts.json">Deployments</a><a href="../../tezos/keeps-audit.mjs">Audit</a><a href="../../tezos/V12-SECURITY-THREAT-MODEL.md">v12 draft</a></div></div></details>
+<details class="util"><summary><span>Catalog</span><span>TzKT + objkt</span><span>Public reads</span><span>Trace a work</span></summary>
+<div><p>The NFT catalog records works made and collected across chains. Bills estimates Keeps revenue. Aesthetez follows activity, token transfers, sales and costs. Check snapshot dates and reconcile claims against operations.</p><div class="links"><a href="https://nft.aesthetic.computer/">Catalog</a><a href="https://bills.aesthetic.computer/">Bills</a><a href="../../toolchain/mcp/aesthetez.mjs">Aesthetez</a><a href="../../toolchain/analytics/tezos-revenue.mjs">Revenue</a><a href="../../toolchain/mcp/crypto-mcp.mjs">Wallet monitoring</a></div></div></details>
+<details class="util"><summary><span>Braincells</span><span>Wallet proof + quote</span><span>XTZ payment</span><span>AC credits</span></summary>
+<div><p>The checkout binds the wallet to an AC account, checks the exact transfer and waits for three confirmations before crediting the ledger. The public sign-in page loaded. Both amounts passed a simulated checkout. No funds moved.</p><div class="links"><a href="https://aesthetic.computer/braincells/">Checkout</a><a href="../../system/backend/tezos-credits.mjs">Settlement</a><a href="../../system/tests/tezos-credits.test.mjs">Tests</a></div></div></details>
+<details class="util"><summary><span>Give</span><span>Studio address</span><span>XTZ transfer</span><span>Support AC</span></summary>
+<div><p>Give publishes a Tezos address for direct support. An ordinary contribution has no associated artwork or credit quote.</p><div class="links"><a href="https://give.aesthetic.computer/">Give</a><a href="../../tezos/README.md">Wallet roles</a></div></div></details>
+</section>
+<footer id="plan">
+<h2>Release plan</h2>
+<p>Four of 17 radio editions with a full week of follow-up sold within seven days at 5 tez. Twelve were too recent. Eleven mints landed on December 14 UTC. Keep the archive running and feature one existing work a week for four weeks.</p>
+<ol><li><b>Live · Keep 2</b> Open <a href="https://buy.kidlisp.com/$roz">$roz</a> from Buy or the editor without a wallet. Check the holder, lock and royalty shares. Download the HTML.</li>
+<li><b>Find older works.</b> Follow a token across past contracts. Show what changed after a transfer, rebake or burn.</li>
+<li><b>Compare versions.</b> Preview a rebake beside the current file before signing an update.</li>
+<li><b>Connect the collections.</b> Give each work its own action, from painting on #ugv to entering a KidLisp room.</li></ol>
+<a class="small" href="README.md">Implementation plan and verification record ↗</a>
+</footer></main>
+</html>
