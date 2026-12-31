@@ -19,7 +19,7 @@ const wide = (text) => text.replace(/ /g, "  "); // The small face's space is on
 const night = [38, 24, 52], band = [58, 38, 78], lilac = [170, 150, 200], mint = [150, 230, 190];
 const faces = { meadow: bun, sea: ink, space: bolt, spooky: wisp }; // A set's mascot stands by its name.
 
-let shelves, tall, laid, S, top, vy, drag, sel, point, last, net, pics, loading, plays, shared, mine, tops;
+let shelves, foot = FOOT, tall, laid, S, top, vy, drag, sel, point, last, net, pics, loading, plays, shared, mine, tops;
 
 // A shelf is a game that holds games, with the games it holds as its strip.
 // A game held by nothing shares a shelf with its neighbours on the roll.
@@ -124,11 +124,12 @@ function card(pen, game, x, y) {
 // A thing let go keeps moving and slows: its speed falls to a third in a third of a second.
 const coast = (v, dt) => (abs(v) < 0.01 ? 0 : v * exp(-dt / 325));
 
-function paint({ wipe, ink: pen, paste, screen }) {
+function paint({ wipe, ink: pen, paste, screen, safezone: safe }) {
   const { width: W, height: H } = screen, now = performance.now(), dt = min(50, now - (last ?? now));
   last = now;
   if (W !== laid) lay(laid = W);
-  const low = min(0, H - HEAD - (sel ? FOOT : 0) - tall);
+  foot = FOOT + H - safe.y - safe.height; // The foot stands clear of a rounded corner or a home bar.
+  const low = min(0, H - HEAD - (sel ? foot : 0) - tall);
   if (!drag) { top += vy * dt; vy = coast(vy, dt); }
   if (top > 0 || top < low) { top = max(low, min(0, top)); vy = 0; }
   wipe(night);
@@ -162,17 +163,17 @@ function paint({ wipe, ink: pen, paste, screen }) {
   small(pink, sum, W - PAD - sum.length * 4, 8);
   pen(plum).box(0, HEAD - 1, W, 1);
   if (sel) {
-    const y = H - FOOT;
-    pen(band).box(0, y, W, FOOT);
+    const y = H - foot, x = max(PAD, safe.x);
+    pen(band).box(0, y, W, foot);
     pen(plum).box(0, y, W, 1);
-    pen(gold).write(title(sel.game), { x: PAD, y: y + 3 });
-    small(ice, wide(story(sel.game)).slice(0, floor((W - 2 * PAD) / 4)), PAD, y + 15);
+    pen(gold).write(title(sel.game), { x, y: y + 3 });
+    small(ice, wide(story(sel.game)).slice(0, floor((W - 2 * x) / 4)), x, y + 15);
   }
 }
 
 // What is at a point of the screen: a shelf, and its label or one of its games.
 function under(x, y, H) {
-  const py = y - HEAD - top, shelf = y >= HEAD && !(sel && y >= H - FOOT) && shelves.find((s) => py >= s.y && py < s.y + s.h);
+  const py = y - HEAD - top, shelf = y >= HEAD && !(sel && y >= H - foot) && shelves.find((s) => py >= s.y && py < s.y + s.h);
   if (!shelf) return null;
   if (py < shelf.y + shelf.head) return { shelf, label: true };
   const along = x - PAD - shelf.x, i = floor(along / (S + GAP));
@@ -209,7 +210,7 @@ function walk(dx, dy, { width: W, height: H }) {
   vy = shelf.vx = 0;
   const x = PAD + shelf.x + i * (S + GAP), y = HEAD + top + shelf.y;
   shelf.x += x < PAD ? PAD - x : min(0, W - PAD - S - x);
-  top += y < HEAD ? HEAD - y : min(0, H - FOOT - shelf.h - y);
+  top += y < HEAD ? HEAD - y : min(0, H - foot - shelf.h - y);
 }
 
 function act($) {

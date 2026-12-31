@@ -50,7 +50,7 @@ The API is provided through function parameters. Common APIs:
 - **Input**: `event`, `pen`, `hand`, `gamepad`
 - **Audio**: `sound` (see [Sound](#sound)), `speaker`, `microphone`
 - **UI**: `ui.Button`, `ui.TextInput`, `cursor`
-- **System**: `screen`, `params`, `colon`, `store`, `net`, `clock`, `jump`, `send`
+- **System**: `screen`, `safezone` (SCREEN.md), `params`, `colon`, `store`, `net`, `clock`, `jump`, `send`
 
 ## Musical Timing
 

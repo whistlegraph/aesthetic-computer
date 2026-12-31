@@ -1,8 +1,8 @@
 {
-  "filename": "disk.worker.ad00d231b029.mjs",
-  "sha256": "ad00d231b0292a05fd746a5ae9eab308b8b8e7b02430fe0c605b0dfccf85d203",
-  "bytes": 1083725,
-  "sourceSha256": "adf78289b3eaf9182137afdb362efba08f68d78884143fe57a495b675309866b",
+  "filename": "disk.worker.f01e0ba83939.mjs",
+  "sha256": "f01e0ba83939c97bb78a0c05a00e1530d83cf36c202a47f59007e940c046946b",
+  "bytes": 1084647,
+  "sourceSha256": "0c2c9373baf2897409f8a75f81a4ac8611244c1dd4b2e44a5d7dddab08384780",
   "sources": [
     "public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs",
     "public/aesthetic.computer/dep/gl-matrix/common.mjs",
@@ -87,6 +87,7 @@
     "public/aesthetic.computer/lib/redact.mjs",
     "public/aesthetic.computer/lib/restricted-api.mjs",
     "public/aesthetic.computer/lib/rich-text.mjs",
+    "public/aesthetic.computer/lib/safezone.mjs",
     "public/aesthetic.computer/lib/scream.mjs",
     "public/aesthetic.computer/lib/shop.mjs",
     "public/aesthetic.computer/lib/site-metadata.mjs",

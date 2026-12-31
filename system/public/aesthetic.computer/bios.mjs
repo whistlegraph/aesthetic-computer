@@ -2996,8 +2996,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       ? Math.max(0, Math.ceil((top + projectedHeight - viewport.bottom) / pixel))
       : safeGridInset("--ac-safe-bottom", top + projectedHeight, innerHeight);
     const raxCornerSize = Math.min(32 + safeRight + safeBottom, Math.floor(width * .3), Math.floor(height * .36));
+    // 🛟 The Mac app's window rounds its bottom corners over the frame, unless
+    // the window fills the screen. The app may say the radius; else 16 points.
+    const windowed = wholePixelDensity && !(innerWidth >= window.screen.width && innerHeight >= window.screen.height);
+    const reaches = left < 1 && top + projectedHeight > innerHeight - 1 && left + projectedWidth > innerWidth - 1;
+    const safeCorner = windowed && reaches ? Math.ceil((window.acNativeCornerRadius ?? 16) / pixel) : 0;
     window.acFrameGrid = {
-      pixel, left, top, safeTop, safeRight, safeBottom, raxCornerSize,
+      pixel, left, top, safeTop, safeRight, safeBottom, safeCorner, raxCornerSize,
       width,
       height,
     };
@@ -3358,7 +3363,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       content: {
         innerWidth: window.innerWidth,
         innerHeight: window.innerHeight,
-        subdivisions, safeTop, safeBottom: fullPaper ? safeBottom : 0, raxCornerSize,
+        subdivisions, safeTop, safeRight, safeBottom: fullPaper ? safeBottom : 0, safeCorner, raxCornerSize,
         coarsePointer: window.matchMedia("(pointer: coarse)").matches,
         pixelRatio: window.devicePixelRatio, // For the worker's `hd()` layer.
         width,  // Include the new screen dimensions so the worker can update immediately

@@ -53,6 +53,7 @@ import {
 import * as num from "./num.mjs";
 import * as text from "./text.mjs";
 import * as geo from "./geo.mjs";
+import { zone as safezoneOf } from "./safezone.mjs";
 import * as gizmo from "./gizmo.mjs";
 import * as Scream from "./scream.mjs";
 import * as ui from "./ui.mjs";
@@ -3309,7 +3310,30 @@ const persistentSpreadnobState = {
   max: null,
 };
 
+// 🛟 Safezone: the part of the screen a piece can draw on and be seen whole
+// (lib/safezone.mjs, SCREEN.md). `x`, `y`, `width`, `height` are a box clear
+// of a phone's bars and a window's rounded corners; `row(y, tall)` is the
+// clear part of a strip; `label` is the box the corner label holds.
+const safezone = {
+  row: (y, tall) => safezoneNow().row(y, tall),
+  get label() {
+    const box = currentHUDButton?.box;
+    if (!box || hideLabel || hideLabelForFrame || hideLabelViaTab) return undefined;
+    return { x: 0, y: 0, width: box.x + box.w, height: box.y + box.h };
+  },
+};
+for (const key of ["x", "y", "width", "height", "top", "right", "bottom", "left", "corner"])
+  Object.defineProperty(safezone, key, { enumerable: true, get: () => safezoneNow()[key] });
+function safezoneNow() {
+  const d = currentDisplay;
+  return safezoneOf({
+    width: screen?.width, height: screen?.height,
+    top: d?.safeTop, right: d?.safeRight, bottom: d?.safeBottom, corner: d?.safeCorner,
+  });
+}
+
 const $commonApi = {
+  safezone,
   lisp, //  A global reference to the `kidlisp` evalurator.
   undef: undefined, // A global api shorthand for undefined.
   hd, // 🖼️ Native-resolution Canvas2D layer (see the hd() definition above).
@@ -13374,6 +13398,8 @@ async function makeFrame({ data: { type, content } }) {
       coarsePointer: content.coarsePointer,
       safeTop: content.safeTop || 0,
       safeBottom: content.safeBottom || 0,
+      safeRight: content.safeRight || 0,
+      safeCorner: content.safeCorner || 0,
       raxCornerSize: content.raxCornerSize,
       pixelRatio: content.pixelRatio, // For the `hd()` native-resolution layer.
     };

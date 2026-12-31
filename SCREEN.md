@@ -19,6 +19,17 @@ the system paints it at `(6, 6)` in the default 6×10 typeface (`lib/disk.mjs`, 
 
 so: **readouts go along the bottom, or right-aligned.** that's the default. a top bar is a decision, not a reflex.
 
+## the safezone
+
+the frame's edges are not all visible. a phone lays a status bar and a home indicator over them; the Mac app's window rounds the bottom corners. `safezone` is the top-level word for what is left (`lib/safezone.mjs`), in picture pixels, live on every frame:
+
+- `safezone.x`, `.y`, `.width`, `.height`: a box clear of the bars and the rounded corners. lay text and buttons out in it.
+- `safezone.row(y, tall)`: the clear part of a strip, as `{ x, y, width, height }`. for a line along the very bottom that wants all the room there is.
+- `safezone.top`, `.right`, `.bottom`, `.left`, `.corner`: the raw insets and the corner radius.
+- `safezone.label`: the box the corner label holds now, or `undefined` when it is hidden.
+
+paint backgrounds to the full `screen`; keep words and controls inside the safezone. `disks/games.mjs` lifts its foot this way. `display.safeTop` and `display.safeBottom` are the older, partial form of the same numbers.
+
 ## drawing API essentials
 
 `screen` is an object: use `screen.width` and `screen.height`, never `screen[0]`, `screen[1]`, `screen.w` or `screen.h`.
