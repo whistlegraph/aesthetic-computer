@@ -95,5 +95,7 @@ async function take(voice, line, cadence) {
 }
 
 // --only=voice/line-cadence,… renders just those takes (and never the rest of the table)
+// a take named there need not be in the table: any line in any cadence (the ousss cut asks for two moods a line)
 const ONLY = process.argv.find((a) => a.startsWith("--only="))?.slice(7).split(",");
-for (const t of TAKES) if (!ONLY || ONLY.includes(`${t[0]}/${t[1]}-${t[2]}`)) console.log(await take(...t));
+const named = (s) => { const [v, rest] = s.split("/"), k = rest.lastIndexOf("-"), t = [v, rest.slice(0, k), rest.slice(k + 1)]; if (!LINES[t[1]] || !CADENCES[t[2]]) throw new Error(`no such take: ${s}`); return t; };
+for (const t of ONLY ? ONLY.map(named) : TAKES) console.log(await take(...t));

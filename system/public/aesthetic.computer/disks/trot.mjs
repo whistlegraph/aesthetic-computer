@@ -5,7 +5,7 @@
 
 import { again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=71d1f3299af4";
 import { cream, frost, gold, hash, hills, land, leaf, moss, oval, pink, plum, sky, sun } from "../lib/onebut-art.mjs?v=16c7405c05a4";
-import { aesel, back, frame, load, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=e2a2273aa33a";
+import { aesel, back, frame, load, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=749a9e3bbd8d";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const first = 4, steps = 6; // The beat of the first step, and how many there are.

@@ -101,6 +101,7 @@ function readStem(name) {
   }
   if (p.drive || p.clip) {
     let pk = 0; for (let i = 0; i < s.n; i++) pk = Math.max(pk, Math.abs(s.L[i]), Math.abs(s.R[i]));
+    if (pk === 0) return s; // a silent stem (ousss has no drums): 0/0 below would fill the print with NaN
     if (p.drive) { // saturate: odd harmonics on the bass, level kept
       const k = p.drive / pk, g = pk / Math.tanh(p.drive);
       for (let i = 0; i < s.n; i++) { s.L[i] = Math.tanh(s.L[i] * k) * g; s.R[i] = Math.tanh(s.R[i] * k) * g; }

@@ -5,7 +5,7 @@
 
 import { again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=71d1f3299af4";
 import { clouds, hills, land, oval, plum, sky, white } from "../lib/onebut-art.mjs?v=16c7405c05a4";
-import { aesel, back, frame, full, peak, scene, sing, stance, sung, told } from "../lib/onebut-tale.mjs?v=e2a2273aa33a";
+import { aesel, back, frame, full, peak, scene, sing, stance, sung, told } from "../lib/onebut-tale.mjs?v=749a9e3bbd8d";
 
 const { abs, floor, max } = Math;
 const kinds = [[[170, 146, 226], [220, 208, 246]], [[240, 244, 255], [255, 255, 255]], [[255, 207, 82], [255, 240, 170]]];
