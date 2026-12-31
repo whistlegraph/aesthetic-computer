@@ -25,14 +25,14 @@ await once(app.server, 'listening');
 const browser = await chromium.launch({ ...(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {}), headless: true, args: ['--enable-unsafe-webgpu', '--mute-audio'] });
 try {
   const errors = [];
-  const page = await (await browser.newContext({ viewport: { width: Number((process.env.LOOK_SIZE || '960x600').split('x')[0]), height: Number((process.env.LOOK_SIZE || '960x600').split('x')[1]) }, deviceScaleFactor: Number(process.env.LOOK_DPR || 1) })).newPage();
+  const page = await (await browser.newContext({ viewport: { width: Number((process.env.LOOK_SIZE || '960x600').split('x')[0]), height: Number((process.env.LOOK_SIZE || '960x600').split('x')[1]) }, deviceScaleFactor: Number(process.env.LOOK_DPR || 1), ...(process.env.LOOK_TOUCH ? { hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' } : {}) })).newPage(); // (LOOK_TOUCH=1 LOOK_SIZE=430x932 LOOK_DPR=3: a phone, with the thumb pad and buttons.)
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' || /KidLisp/i.test(m.text())) errors.push(m.type() + ': ' + m.text().slice(0, 900)); });
   await page.addInitScript(() => { window.acTOKEN = 'jeffrey'; });
   await page.goto(`http://127.0.0.1:${app.server.address().port}/?debug`);
   const state = () => page.evaluate(() => window.rax?.state());
   for (const end = Date.now() + 20000; Date.now() < end; await delay(100)) { const s = await state(); if (s?.connected && s.you.seated && s.you.x !== null) break; }
-  await page.mouse.click(480, 300); // (the first click: sound and the mouse)
+  if (process.env.LOOK_TOUCH) await page.touchscreen.tap(215, 300); else await page.mouse.click(480, 300); // (the first click: sound and the mouse; a phone's first tap)
   const shot = async (name) => { await page.screenshot({ path: join(out, `${name}.png`) }); };
   await shot('00-arrived');
   // (LOOK=prompt: Escape back to the prompt, a picture every 150 ms of the way out, then back in.)
@@ -58,7 +58,7 @@ try {
   // (LOOK_YAW=270 LOOK_PITCH=10: stand and look that way instead of walking to the gun.)
   // (LOOK_AT=2.6,-2.4: walk there first, to look at something close.)
   if (process.env.LOOK_AT) { const [x, z] = process.env.LOOK_AT.split(',').map(Number); await page.evaluate(([x, z]) => window.rax.walkTo({ x, z }, { within: 0.2, seconds: 10 }), [x, z]).catch(() => {}); }
-  if (process.env.LOOK_YAW) { await page.evaluate(([y, p]) => window.rax.look({ yaw: y, pitch: p }), [Number(process.env.LOOK_YAW), Number(process.env.LOOK_PITCH || 0)]); for (let s = 1; s <= seconds; s++) { await delay(1000); await shot(`${String(s).padStart(2, '0')}-look`); } console.log(JSON.stringify({ errors: [...new Set(errors)].slice(0, 8), walls: await page.evaluate(() => window.raxDebug?.()?.walls ?? null) }, null, 1)); await browser.close(); await app.close(); process.exit(0); }
+  if (process.env.LOOK_YAW) { if (process.env.LOOK_SCROLL) await scrollCamera(page); /* (LOOK_SCROLL=1: behind the body first, for the zoom's bar) */ await page.evaluate(([y, p]) => window.rax.look({ yaw: y, pitch: p }), [Number(process.env.LOOK_YAW), Number(process.env.LOOK_PITCH || 0)]); for (let s = 1; s <= seconds; s++) { await delay(1000); await shot(`${String(s).padStart(2, '0')}-look`); } console.log(JSON.stringify({ errors: [...new Set(errors)].slice(0, 8), walls: await page.evaluate(() => window.raxDebug?.()?.walls ?? null) }, null, 1)); await browser.close(); await app.close(); process.exit(0); }
   void page.evaluate(() => window.rax.walkTo({ x: 0, z: 0 }, { within: 0.4, seconds: 12 }));
   for (let s = 1; s <= seconds; s++) {
     await delay(1000);

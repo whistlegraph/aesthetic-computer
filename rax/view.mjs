@@ -5014,7 +5014,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ringPickup, keepWorld, ballDt, matchInk, headInkOn, scenery, stand, faceYaw, facePitch, sprayHalf, gripOf, torchHands, torchTime, writingHands, chalkHudForm, grinding,
       muzzleGlint, gunSight, punchHands, poses, drawActor, posedLimb, paths, flight, ballPath, cut, glassSelf, lostLens, lensMark, aerosol, reflectedMist,
       faceCorners, faceBounds, wristRect, completedTrick, bopCombo, cornerRows, cornerCompact, clockFace, askPitch, askLines, clockBox, chartTop, besideX,
-      portraitX, portraitY, vitalsTop, readingColumns, drawWorldNames, chalkBox, triggerBox, gunInset, ammoColumns, cardKeys, cardKeysBox, zoomStage, rideHint,
+      portraitX, portraitY, vitalsTop, readingColumns, readingsOver, drawWorldNames, chalkBox, triggerBox, gunInset, ammoColumns, cardKeys, cardKeysBox, zoomStage, rideHint,
       mirrorHold, codeURL, codeTag, codeSize, codeLabel, tagSize, tagHeight, drawTagQr, codeAt, fallingNow, waveGoal, flowerCard, objective, onPanel, stamp,
       sheetAim, sheetFlying, warpLabel, hintOpacity, targetHintMesh, bankReady, showTargetNav, shadow, race, remoteVisible, chase,
       barOpen, atBar, barShot, ragShot, stepSelf;
@@ -10837,8 +10837,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const micLabel = showMic ? hintSpans(micText, micColor) : [];
     const micIcon = micLevel === null ? 9 : 18;
     const micWidth = micIcon + smallSpanWidth(micLabel, 1);
-    readingColumns = showMic ? micWidth + 3 : 0;
+    // 📱 Held upright, the readings are a row of their own over the microphone's, both from the portrait's edge (2026-12-31, @jeffrey, of the phone's layout): in one row they reached the buttons as soon as the braincells ran to four letters, and the row was moved off its line to clear them, so the foot's rows each began somewhere else.
+    readingsOver = showMic && input === 'touch' && H > W && !seats;
+    readingColumns = showMic && !readingsOver ? micWidth + 3 : 0;
     const readings = face && !bare && profileReadings();
+    if (readingsOver) readingColumns = Math.max(readingColumns, micWidth + 3);
     handleRect = null;
     let ownTag = null; // End of the handle, where its status line starts.
     if (!readingTag && !episodeCamera && !xr && (ownEye || profileMember || connection || cells)) {
@@ -11032,11 +11035,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const mesh = model(({ rect: box, small }) => {
         const rect = flip(box);
         if (micInterim && !captionText) {
-          const y = foot + (agentFlying ? 24 : micLevel === null ? 10 : 20) * unit;
+          const y = foot + ((agentFlying ? 24 : micLevel === null ? 10 : 20) + (readingsOver ? 10 : 0)) * unit;
           shadowed(small, micInterim, left + smallWidth(micInterim) / 2 * unit, y, unit, 0x9ba6b4);
         }
         if (captionText) {
-          const bottom = foot + (agentFlying ? 16 : micLevel === null ? 1 : 11) * unit, width = (smallWidth(captionText) + 8) * unit;
+          const bottom = foot + ((agentFlying ? 16 : micLevel === null ? 1 : 11) + (readingsOver ? 10 : 0)) * unit, width = (smallWidth(captionText) + 8) * unit;
           rect(left - unit, bottom - unit, 0.000004, width + 2 * unit, 13 * unit, INK);
           rect(left, bottom, 0.000002, width, 11 * unit, 0xe1fbf7);
           for (let i = 0; i < 3; i++) rect(left + (6+i)*unit, bottom - (i+1)*unit, 0, (5-i)*unit, unit, 0xe1fbf7);
@@ -11543,12 +11546,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       zoomStage = stage;
       const wide = 60 * unit, tall = 3 * unit;
       // Keep the bar stable while digits change. On a small screen try the exact width.
-      const full = (66 + Math.max(smallWidth('999 ft 11 in 2.5x'), smallWidth(said))) * unit;
-      const exact = (66 + smallWidth(said)) * unit;
-      const at = hudPack.reserve('zoom', 'bc', full, 10 * unit) ||
-        (exact < full && hudPack.reserve('zoom', 'bc', exact, 10 * unit));
+      // 📱 Held upright, the bar is on the screen's middle and its words are under it, on the same middle (2026-12-31, @jeffrey: "the bottom zoom line … is not centered and weird"): bar and words in a row were set from the left of a box as wide as the longest words there could be, so the pair stood left of the middle by half of whatever the words in it were short of that.
+      const stacked = input === 'touch' && H > W;
+      const full = (stacked ? Math.max(62, 2 + smallWidth('999 ft 11 in 2.5x'), 2 + smallWidth(said)) : 66 + Math.max(smallWidth('999 ft 11 in 2.5x'), smallWidth(said))) * unit;
+      const exact = (stacked ? Math.max(62, 2 + smallWidth(said)) : 66 + smallWidth(said)) * unit;
+      const high = (stacked ? 19 : 10) * unit;
+      const at = hudPack.reserve('zoom', 'bc', full, high) ||
+        (exact < full && hudPack.reserve('zoom', 'bc', exact, high));
       if (at) {
-        const x = at.x - W / 2, y = H / 2 - at.y - at.h + 3 * unit;
+        const x = at.x - W / 2 + (stacked ? Math.round((at.w - 60 * unit) / 2 / unit) * unit : 0), y = H / 2 - at.y - at.h + (stacked ? 12 : 3) * unit;
         const m = model(({ rect: worldRect, small }) => {
           const rect = flip(worldRect);
           rect(x + unit, y - unit, 0.000002, wide, tall, INK);
@@ -11574,7 +11580,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             rect(x + note.off * unit, y - (fresh ? unit : 0), -.0000015, unit, tall + (fresh ? 2 * unit : 0), fadedInk(note.ink, 0x2c3040, age));
           }
           rect(Math.min(x+wide-unit, cursor), y-unit, -.000002, unit, tall+2*unit, struck ? struck.ink : PAPER);
-          const tx = x + wide + (4 + smallWidth(said) / 2) * unit, ty = y + 5 * unit;
+          const tx = stacked ? x + wide / 2 : x + wide + (4 + smallWidth(said) / 2) * unit, ty = stacked ? y - 3 * unit : y + 5 * unit;
           small(said, tx + unit, ty - unit, 0.000002, unit, INK);
           small(said, tx, ty, 0, unit, lensInk);
         });
@@ -12183,7 +12189,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     function layoutJoinPatch(W,H) {
       const login = showPair && joinCode(pair.url, ErrorCorrectLevel.L);
       // 🎮 (And no invite to one signed in once a second pad's view is up beside it, 2026-12-06, @jeffrey: "once another player is in we can hide the top right rax.ac qr for logged in users". A view not signed in keeps its own code to sign in by.)
-      if (login || (self && !scheme && !SERVED_HERE && !seats)) { // (🏠 never the invite on a rax served from this machine: 2026-12-04, @jeffrey)
+      // 📱 (Nor on a phone held upright: the one holding it cannot scan its own glass, and the corner is a fifth of the top of a narrow screen.)
+      if (login || (self && !scheme && !SERVED_HERE && !seats && !(input === 'touch' && H > W))) { // (🏠 never the invite on a rax served from this machine: 2026-12-04, @jeffrey)
         const matrix = login || inviteCode;
         const unit = hud.unit;
         if (login && showTitle && !bare) {
@@ -14128,7 +14135,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     function profileReadings() {
       const { unit } = hud;
       return model(({ rect: worldRect, small }) => {
-        const x0 = besideX, y0 = vitalsTop; // (over the name, beside the portrait)
+        const x0 = besideX, y0 = vitalsTop + (readingsOver ? 10 * unit : 0); // (over the name, beside the portrait)
         const rect = flip(worldRect);
         const px = (x, y, w, h, c, z = 0) => rect(x0 + x * unit, y0 + y * unit, z, w * unit, h * unit, c);
         const line = (width, draw) => {

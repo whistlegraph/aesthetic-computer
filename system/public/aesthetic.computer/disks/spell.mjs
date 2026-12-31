@@ -9,9 +9,9 @@
 // (and lets the sound through, where a browser waits for a touch); it
 // starts by itself after a while. The voice is fetched meanwhile.
 
-import { ding, hear, hit, letter, row } from "../lib/onebut-spell.mjs?v=8e3f13e93f48";
-import { aesel, block, caption, close, enter, GOLD, MILK, page, paper, point, pow } from "../lib/spell-ink.mjs?v=8b2186532c45";
-import { stage } from "../lib/onebut-art.mjs?v=1a32be989e43";
+import { ding, hear, hit, letter, row } from "../lib/onebut-spell.mjs?v=a76d71bb2ec5";
+import { aesel, block, caption, close, enter, GOLD, MILK, page, paper, point, pow } from "../lib/spell-ink.mjs?v=de23fd237f8d";
+import { stage } from "../lib/onebut-art.mjs?v=16c7405c05a4";
 
 const { floor, max, sin, PI } = Math;
 const games = "8-gap 8-jumble 8-extra 8-spelt 8-drizzle";

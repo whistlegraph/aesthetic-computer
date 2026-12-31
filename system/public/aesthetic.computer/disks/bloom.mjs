@@ -4,10 +4,10 @@
 // Hold to squirt while it is in them, and let go while it is not: the tank
 // on the gun holds only so much. Water it enough and it flowers.
 
-import { after, again, crossed, end, leave as quiet, press, round, tick, up } from "../lib/onebut.mjs?v=945d0065b90a";
-import { glint, stage, white } from "../lib/onebut-art.mjs?v=1a32be989e43";
-import { arrived, dusk, failed, open, orb, prism, ready, shape, shot, tiles } from "../lib/taprax.mjs?v=1e31edfd877c";
-import { ease, gun, middle, rails, rock, sights, stream, words } from "../lib/railrax.mjs?v=54149a3fc10e";
+import { after, again, crossed, end, leave as quiet, press, round, tick, up } from "../lib/onebut.mjs?v=71d1f3299af4";
+import { glint, stage, white } from "../lib/onebut-art.mjs?v=16c7405c05a4";
+import { arrived, dusk, failed, open, orb, prism, ready, shape, shot, tiles } from "../lib/taprax.mjs?v=b37e5eb50bfc";
+import { ease, gun, middle, rails, rock, sights, stream, words } from "../lib/railrax.mjs?v=ef1fae1951f2";
 
 const { abs, asin, ceil, cos, floor, max, min, random, round: whole, sin, PI } = Math;
 const far = 6, lip = 0.8; // Metres off the pot stands, and how high its rim is.

@@ -4,10 +4,10 @@
 // of the rim: press as a star comes over the top. One that is missed comes
 // round again, four beats on. Five darts for the three stars.
 
-import { again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=945d0065b90a";
-import { stage } from "../lib/onebut-art.mjs?v=1a32be989e43";
-import { arrived, dusk, failed, open, prism, ready, shape, shot, star, tiles } from "../lib/taprax.mjs?v=1e31edfd877c";
-import { ammo, bulbs, burst, disc, gun, middle, rails, rock, sights, words } from "../lib/railrax.mjs?v=54149a3fc10e";
+import { again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=71d1f3299af4";
+import { stage } from "../lib/onebut-art.mjs?v=16c7405c05a4";
+import { arrived, dusk, failed, open, prism, ready, shape, shot, star, tiles } from "../lib/taprax.mjs?v=b37e5eb50bfc";
+import { ammo, bulbs, burst, disc, gun, middle, rails, rock, sights, words } from "../lib/railrax.mjs?v=ef1fae1951f2";
 
 const { cos, floor, max, min, random, sin, PI } = Math;
 const hub = [0, 2.2, 12], rim = 1.45, size = 1.9; // The wheel's middle, how far out the stars are pinned, and its radius.

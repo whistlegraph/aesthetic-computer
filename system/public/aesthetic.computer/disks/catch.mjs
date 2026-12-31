@@ -4,9 +4,9 @@
 // starts on the wrong side for the first, and more than two hops before a
 // starfish lands leave Ink too giddy to hold it: mashing catches nothing.
 
-import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=945d0065b90a";
-import { cream, frame, gold, hollow, oval, pink, shower, stage, stars } from "../lib/onebut-art.mjs?v=1a32be989e43";
-import { backdrop, coral, jelly, kelp, mascot, rock, starfish } from "../lib/onebut-sea.mjs?v=aee447b723c8";
+import { after, again, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=71d1f3299af4";
+import { cream, frame, gold, hollow, oval, pink, shower, stage, stars } from "../lib/onebut-art.mjs?v=16c7405c05a4";
+import { backdrop, coral, jelly, kelp, mascot, rock, starfish } from "../lib/onebut-sea.mjs?v=ab172a3a10d7";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const lane = 17; // Units from the middle to each side.

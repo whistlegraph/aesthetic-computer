@@ -6,7 +6,7 @@
 // the rail does the aiming. The rooms go by one after another on one tune,
 // and a tally closes each lap.
 
-import { arrived, failed, open, ready } from "../lib/taprax.mjs?v=1e31edfd877c";
+import { arrived, failed, open, ready } from "../lib/taprax.mjs?v=b37e5eb50bfc";
 
 const games = "8-cans 8-zap 8-bloom 8-wheel 8-blast";
 const patience = 8; // Seconds to wait for the renderer before going on without it.

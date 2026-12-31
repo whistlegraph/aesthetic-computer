@@ -5,10 +5,10 @@
 // picture to play it. The arrow keys walk the pictures and Enter plays one.
 
 import { at, door, games, play, record, title } from "../lib/games.mjs?v=711d54671fed";
-import { bun, cream, gold, ice, pink, plum } from "../lib/onebut-art.mjs?v=1a32be989e43";
-import { mascot as ink } from "../lib/onebut-sea.mjs?v=aee447b723c8";
-import { mascot as bolt } from "../lib/onebut-space.mjs?v=6ba2e384224a";
-import { mascot as wisp } from "../lib/onebut-spooky.mjs?v=ead945a5b7a6";
+import { bun, cream, gold, ice, pink, plum } from "../lib/onebut-art.mjs?v=16c7405c05a4";
+import { mascot as ink } from "../lib/onebut-sea.mjs?v=ab172a3a10d7";
+import { mascot as bolt } from "../lib/onebut-space.mjs?v=4e78c7c57519";
+import { mascot as wisp } from "../lib/onebut-spooky.mjs?v=65a82977179d";
 
 const { abs, cos, exp, floor, max, min, PI, round } = Math;
 const SMALL = "MatrixChunky8", HEAD = 20; // The corner label's zone stays clear (SCREEN.md).

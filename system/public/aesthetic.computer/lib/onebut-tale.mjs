@@ -14,7 +14,7 @@
 // @jeffrey sings its line (the `tale` reel of lib/onebut-calls.mjs). What
 // the scenes share is here: Aesel, the mountain, the line in the sky.
 
-import { cue } from "./onebut.mjs?v=945d0065b90a";
+import { cue } from "./onebut.mjs?v=71d1f3299af4";
 import { candy, cream, frost, glint, gold, hash, heart, hills, hollow, land, pink, plum, sky, stage, stars, white } from "./onebut-art.mjs?v=16c7405c05a4";
 import { set, type } from "./onebut-type.mjs?v=27888a5863ed";
 import { glow } from "./games.mjs?v=711d54671fed";

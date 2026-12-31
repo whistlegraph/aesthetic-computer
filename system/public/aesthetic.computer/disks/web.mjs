@@ -3,9 +3,9 @@
 // faster: hold to slow it, and bring it to the fly's shelf gently. Too fast
 // and the thread twangs it back up, once; held all the way, it never arrives.
 
-import { after, again, crossed, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=945d0065b90a";
-import { frame, gold, oval, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=1a32be989e43";
-import { candle, cobweb, gable, mascot, pane, room, spider } from "../lib/onebut-spooky.mjs?v=ead945a5b7a6";
+import { after, again, crossed, end, leave, press, round, tick, up } from "../lib/onebut.mjs?v=71d1f3299af4";
+import { frame, gold, oval, pink, plum, rose, shower, stage, white } from "../lib/onebut-art.mjs?v=16c7405c05a4";
+import { candle, cobweb, gable, mascot, pane, room, spider } from "../lib/onebut-spooky.mjs?v=65a82977179d";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const low = 0.4, high = 0.75; // The box over the shelf, as shares of the way down: where to be slowing.

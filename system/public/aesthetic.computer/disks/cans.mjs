@@ -3,10 +3,10 @@
 // tin cans, and the gun looks straight out of its side: press as each can
 // goes through the sights. Five cans and six corks. Knock four off.
 
-import { again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=945d0065b90a";
-import { stage } from "../lib/onebut-art.mjs?v=1a32be989e43";
-import { arrived, dusk, failed, open, prism, ready, shape, shot } from "../lib/taprax.mjs?v=1e31edfd877c";
-import { ammo, bulbs, gun, middle, rock, sights, words } from "../lib/railrax.mjs?v=54149a3fc10e";
+import { again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=71d1f3299af4";
+import { stage } from "../lib/onebut-art.mjs?v=16c7405c05a4";
+import { arrived, dusk, failed, open, prism, ready, shape, shot } from "../lib/taprax.mjs?v=b37e5eb50bfc";
+import { ammo, bulbs, gun, middle, rock, sights, words } from "../lib/railrax.mjs?v=ef1fae1951f2";
 
 const { abs, floor, max, min, random, round: whole, sin, PI } = Math;
 const speed = 1.6; // Metres the cart rolls in a beat.

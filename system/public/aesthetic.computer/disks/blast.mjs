@@ -3,10 +3,10 @@
 // balloons and the party blaster turns to each in turn: every press pops
 // one. Pop the whole arch before the cart gets there.
 
-import { again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=945d0065b90a";
-import { stage } from "../lib/onebut-art.mjs?v=1a32be989e43";
-import { arrived, dusk, failed, open, orb, ready, shape, shot, tiles } from "../lib/taprax.mjs?v=1e31edfd877c";
-import { burst, gun, middle, rails, rock, sight, sights, words } from "../lib/railrax.mjs?v=54149a3fc10e";
+import { again, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=71d1f3299af4";
+import { stage } from "../lib/onebut-art.mjs?v=16c7405c05a4";
+import { arrived, dusk, failed, open, orb, ready, shape, shot, tiles } from "../lib/taprax.mjs?v=b37e5eb50bfc";
+import { burst, gun, middle, rails, rock, sight, sights, words } from "../lib/railrax.mjs?v=ef1fae1951f2";
 
 const { cos, max, min, sin, PI } = Math;
 const arch = 11; // Metres off the arch stands.

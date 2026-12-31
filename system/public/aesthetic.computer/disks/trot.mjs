@@ -3,9 +3,9 @@
 // ticks count it in, then a step to every beat: press on each of six beats
 // to walk. One stumble is let go; a second, or two beats missed, loses.
 
-import { again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=945d0065b90a";
-import { cream, frost, gold, hash, hills, land, leaf, moss, oval, pink, plum, sky, sun } from "../lib/onebut-art.mjs?v=1a32be989e43";
-import { aesel, back, frame, load, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=27899e3fa12c";
+import { again, crossed, cue, end, leave, press, round, since, tick } from "../lib/onebut.mjs?v=71d1f3299af4";
+import { cream, frost, gold, hash, hills, land, leaf, moss, oval, pink, plum, sky, sun } from "../lib/onebut-art.mjs?v=16c7405c05a4";
+import { aesel, back, frame, load, peak, scene, sing, stance, told } from "../lib/onebut-tale.mjs?v=e2a2273aa33a";
 
 const { abs, floor, max, min, round: whole, sin, PI } = Math;
 const first = 4, steps = 6; // The beat of the first step, and how many there are.
