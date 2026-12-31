@@ -48,7 +48,9 @@ else
 fi
 
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+cp Resources/AppIcon.icns Resources/Aesel.png "$APP/Contents/Resources/"
+mkdir -p "$APP/Contents/Resources/mcp"
+cp mcp/server.mjs mcp/forge.mjs mcp/tools.mjs "$APP/Contents/Resources/mcp/"
 # The Signal Desktop bridge rides in the bundle, so the history import works
 # on a Mac whose checkout is elsewhere or older.
 # (In the monorepo the bridge is slab/bin/signal.mjs; a copy of this folder on its own carries it in Resources/.)

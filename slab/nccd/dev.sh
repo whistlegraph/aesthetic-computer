@@ -78,7 +78,7 @@ if [[ ! -x "$HOST" || Dev/host.swift -nt "$HOST" ]]; then
     sed -e 's/computer.aesthetic.ncc-circles/computer.aesthetic.nccd-dev/' -e 's/<string>NCCd<\/string>/<string>NCCd Dev<\/string>/' \
         -e 's/<key>CFBundleExecutable<\/key><string>NCCd Dev<\/string>/<key>CFBundleExecutable<\/key><string>NCCdDev<\/string>/' \
         Resources/Info.plist > "$APP/Contents/Info.plist"
-    cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+    cp Resources/AppIcon.icns Resources/Aesel.png "$APP/Contents/Resources/"
     codesign --force --sign - "$APP" 2>/dev/null
 fi
 

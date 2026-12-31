@@ -90,7 +90,7 @@ enum Theme {
     static func tabIcon(_ title: String, size: CGFloat = 13) -> NSImage? {
         let t = title.lowercased()
         let name = t == "home" ? "house.fill" : t == "window" ? "macwindow" : t == "wiki" ? "book.fill"
-            : t == "search" ? "magnifyingglass" : t == "login" ? "key.fill" : t == "code" ? "chevron.left.forwardslash.chevron.right"
+            : t == "ask aesel" ? "sparkles" : t == "search" ? "magnifyingglass" : t == "login" ? "key.fill" : t == "code" ? "chevron.left.forwardslash.chevron.right"
             : t.contains("steer") ? "steeringwheel" : t.contains("infra") ? "desktopcomputer"
             : t.contains("announce") ? "megaphone.fill" : t.contains("chat") ? "bubble.left.and.bubble.right.fill"
             : t.contains("event") ? "calendar" : t.contains("label") || t.contains("music") ? "music.note" : "circle.dashed"
@@ -1417,7 +1417,6 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     private var sheetFromRail: NSLayoutConstraint!, sheetFromEdge: NSLayoutConstraint!
     private var sheetToWiki: NSLayoutConstraint!, sheetToEdge: NSLayoutConstraint!
     var menuFor: ((Int) -> NSMenu?)?
-    private let foot = NSStackView()      // the radio and the two logins, at the foot of the rail
     private let radioIcon = NSImageView()
     private let radioName = label(Radio.name, Theme.mono(11, bold: true))
     private let radioNow = label("", Theme.mono(11), Theme.faint)
@@ -1425,12 +1424,12 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     var onRadio: (() -> Void)?
     let link = LinkPanel()                // shown on the sheet while Signal is not linked
     private let radioBar = Fill(Theme.pair("FFFFFF", "061820", alpha: 0.55), radius: 6)    // in the Netlabel tab: the station
-    private let searchBar = Fill(Theme.pair("FFFFFF", "061820", alpha: 0.78), radius: 7)
-    private let searchField = NSTextField()
-    private let barSearch = NSTextField()          // on top: the search is in the task bar, at its left
-    private let barSearchBox = Fill(Theme.pair("FFF3D0", "2B2410"), radius: 0)      // full bleed: it is the bar, on a warm ground of its own
-    private let barGlass = NSImageView()
-    var onSearchText: ((String) -> Void)?
+    let query = QueryBar(frame: .zero)
+    private lazy var queryHeight = query.heightAnchor.constraint(equalToConstant: solo ? 0 : 44)
+    private var wideQuery = false
+    var onQueryResize: (() -> Void)?
+    var onAskAction: ((URL) -> Void)?
+    var reveal: (ts: Int64, author: String)?
     private var loginWeb: NSView?         // the club's login page, in the wiki pane
     private var wikiPane: NSView!
     private var linkShown = false
@@ -1467,7 +1466,6 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     var tabsOnTop = UserDefaults.standard.bool(forKey: "tabsOnTop") { didSet { if tabsOnTop != oldValue { applyTabs() } } }
     private var top: Bool { tabsOnTop && !solo }
     private var sideSet: [NSLayoutConstraint] = [], topSet: [NSLayoutConstraint] = []
-    private var logoWide: NSLayoutConstraint!
     private var topHeight: NSLayoutConstraint!
     private let unibar = Unibar()              // on top: the one bar
     private let drop = Popover()               // the switcher: a small card of places that pops out under the bar
@@ -1526,16 +1524,11 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         return (drop, NSRect(x: bar.minX - 2, y: bar.minY - panel.frame.height + 6, width: panel.frame.width, height: panel.frame.height))
     }
     private var lastSections: [(String, [(Int, String, NSColor?)])] = []
-    private let taskBar = Fill(Theme.mint)     // along the bottom, when the tabs are along the top
     private let topLine = Hairline(), bottomLine = Hairline()
-    private let footGap = NSView()             // pushes the logins to the right end of the task bar
-    private var badgeNames: [NSView] = []      // the words in the login badges
-    private var topLevel = -1
     private var rowWide: [NSLayoutConstraint] = []
     private var railHeads: [NSView] = []       // the section headings of the rail
     private var railEnds: [NSView] = []        // the last row of each section
     private var railTop: NSLayoutConstraint!
-    private var whoLabels: [NSView] = []       // the names beside the login badges
     private var density = -1
     private let title = label("", Theme.mono(11, bold: true), .white)
     private let band = Fill(Theme.green)
@@ -1580,6 +1573,7 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     // out in nothing (AppKit then goes round until it stops the app).
     private func fold(width w: CGFloat) {
         guard w > 0 else { return }
+        fitQuery()
         let showRail = !solo && (top || w >= 470)
         let showWiki = !solo && wikiOpen
         let beside = showRail && !top               // the rail stands beside the sheet (not over it)
@@ -1589,32 +1583,20 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         sheet.isHidden = showWiki
         if beside { sheetFromEdge.isActive = false; sheetFromRail.isActive = true }
         else { sheetFromRail.isActive = false; sheetFromEdge.isActive = true }
-        fitTop(width: w)
         sheetToWiki.isActive = false
         sheetToEdge.isActive = true
         if showWiki { wikiWidth.constant = w - railW }
         paintTabs()
     }
 
-    // On top: the wordmark gives way to its house in a narrow window, and the
-    // task bar along the bottom keeps its words while there is room for them.
-    private func fitTop(width w: CGFloat) {
-        guard top else {
-            if topLevel != -1 { topLevel = -1; logo.small = false; applyFoot(words: true, names: true) }
-            return
+    func fitQuery() {
+        guard !solo, bounds.width > 0 else { return }
+        queryHeight.constant = query.height(for: bounds.width)
+        let wide = query.showsBalance(at: bounds.width)
+        if wide != wideQuery {
+            wideQuery = wide
+            DispatchQueue.main.async { [weak self] in self?.onQueryResize?() }
         }
-        topLevel = 1
-        let small = false                    // the wordmark always shows: it is the donut's own name
-        logo.small = small
-        logoWide.constant = small ? 46 : 118
-        topHeight.constant = 48
-        applyFoot(words: w >= 330, names: w >= 520)
-    }
-
-    // The radio and the logins in words, or as marks alone; with or without who is signed in.
-    private func applyFoot(words: Bool, names: Bool) {
-        badgeNames.forEach { $0.isHidden = !words }
-        if top { whoLabels.forEach { $0.isHidden = !names } }
     }
 
     // Which tab is the open one: the wiki's when the wiki is open, else the sheet's.
@@ -1659,17 +1641,18 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
 
     // Pictures are sized to the column, so a new width lays the ledger out again.
     // The rail fits its window at any height, and nothing in it ever overlaps:
-    //   0  roomy: the wordmark, headings, tall rows, a name beside each login
-    //   1  close: no headings, short rows, no names beside the logins
+    //   0  roomy: the wordmark, headings, tall rows
+    //   1  close: no headings, short rows
     //   2  tight: no wordmark either
     // It is worked out when the size or the rail's contents change, never
     // inside a layout pass.
-    private func fitRail(height h: CGFloat) {
+    private func fitRail(height: CGFloat) {
+        let h = height - queryHeight.constant
         guard h > 0 else { return }
         let n = CGFloat(rows.count), heads = CGFloat(railHeads.count), ends = CGFloat(railEnds.count)
         let logoH = LogoTab.tall
         func need(_ d: Int) -> CGFloat {
-            (d < 2 ? 8 + logoH + 8 : 6) + n * (d == 0 ? 25 : 21) + (d == 0 ? heads * 17 + ends * 10 : ends * 4) + 2 * 19 + 6 + 22
+            (d < 2 ? 8 + logoH + 8 : 6) + n * (d == 0 ? 25 : 21) + (d == 0 ? heads * 17 + ends * 10 : ends * 4) + 6
         }
         if top {                                    // along the top: one height, no headings, no names by the logins
             guard density != 9 else { return }
@@ -1685,16 +1668,14 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         railEnds.forEach { rail.setCustomSpacing(d == 0 ? 10 : 4, after: $0) }
         logo.isHidden = d == 2
         railTop.constant = d < 2 ? 8 + logoH + 8 : 6
-        whoLabels.forEach { $0.isHidden = d > 0 }
     }
 
     override func layout() {
         defer { fitText() }
         fitText()
-        // The donut has the sheet to itself.
         // the donut has the sheet to itself, or shares it with what is under it
         let tall = linkShown ? max(120, (bounds.height * 0.48).rounded())
-            : max(120, bounds.height - (top ? topHeight.constant + 38 : 0) - 24)
+            : max(120, bounds.height - (top ? topHeight.constant : 0) - queryHeight.constant - 24)
         if diagramHeight.constant != tall { diagramHeight.constant = tall }
         super.layout()
         let sheetMoved = lastRender != nil && abs((text.textContainer?.size.width ?? 0) - renderedWidth) > 24
@@ -1726,23 +1707,14 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         rail.alignment = .leading
         rail.spacing = 1                   // a hairline of the rail's own plane between the bands
         rail.translatesAutoresizingMaskIntoConstraints = false
-        foot.orientation = .horizontal
-        foot.alignment = .leading
-        foot.spacing = 6
-        foot.translatesAutoresizingMaskIntoConstraints = false
         logo.onClick = { [weak self] in self?.onSelect?(-1) }
         railBox.addSubview(logo)
         railBox.addSubview(rail)
         unibar.translatesAutoresizingMaskIntoConstraints = false
         unibar.onClick = { [weak self] in self?.dropOpen.toggle() }
         railBox.addSubview(unibar)
-        // The radio and the logins. Down the side they are the foot of the rail;
-        // with the tabs along the top they are a task bar along the bottom.
-        taskBar.grain = true
-        taskBar.isHidden = true
-        addSubview(taskBar)
-        addSubview(foot)
-        footGap.setContentHuggingPriority(.init(1), for: .horizontal)
+        addSubview(query)
+        query.isHidden = solo
         // the radio: a press plays the station, another stops it
         radioIcon.imageScaling = .scaleNone
         radioIcon.widthAnchor.constraint(equalToConstant: 14).isActive = true
@@ -1820,65 +1792,20 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         radioBar.isHidden = true
         radioRow.translatesAutoresizingMaskIntoConstraints = false
         radioBar.addSubview(radioRow)
-        // the search field (shown in the Search tab)
-        searchBar.isHidden = true
-        searchField.font = Theme.mono(12)
-        searchField.isBordered = false
-        searchField.drawsBackground = false
-        searchField.focusRingType = .none
-        searchField.placeholderString = "search the circles, the chats and the wiki"
-        searchField.delegate = self
-        searchField.translatesAutoresizingMaskIntoConstraints = false
-        searchBar.addSubview(searchField)
-        barSearch.font = .monospacedSystemFont(ofSize: 15, weight: .regular)     // larger than the one size: it is the bar
-        barSearch.isBordered = false
-        barSearch.drawsBackground = false
-        barSearch.focusRingType = .none
-        barSearch.placeholderString = "Search NCCd"
-        // pressed while it is greyed out: on to the logins
-        barSearchBox.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(searchPressed)))
-        barSearch.delegate = self
-        barSearch.translatesAutoresizingMaskIntoConstraints = false
-        barSearch.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-        barSearchBox.addSubview(barSearch)
-        barGlass.image = Theme.tabIcon("search", size: 14)
-        barGlass.imageScaling = .scaleNone
-        barGlass.contentTintColor = Theme.word          // the wordmark's green
-        barGlass.translatesAutoresizingMaskIntoConstraints = false
-        barSearchBox.addSubview(barGlass)
-        // It takes all of the task bar that the badges leave: it is the one thing
-        // in the bar that stretches. (Never by a wide width of its own: that
-        // would push the window wider.)
-        barSearchBox.setContentHuggingPriority(.init(1), for: .horizontal)
-        barSearchBox.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-        NSLayoutConstraint.activate([
-            barSearchBox.widthAnchor.constraint(greaterThanOrEqualToConstant: 50),
-            barSearchBox.heightAnchor.constraint(equalToConstant: 38),
-            barGlass.leadingAnchor.constraint(equalTo: barSearchBox.leadingAnchor, constant: Theme.edge),
-            barGlass.centerYAnchor.constraint(equalTo: barSearchBox.centerYAnchor),
-            barGlass.widthAnchor.constraint(equalToConstant: 17),
-            barSearch.leadingAnchor.constraint(equalTo: barGlass.trailingAnchor, constant: 5),
-            barSearch.trailingAnchor.constraint(equalTo: barSearchBox.trailingAnchor, constant: -5),
-            barSearch.centerYAnchor.constraint(equalTo: barSearchBox.centerYAnchor),
-        ])
         NSLayoutConstraint.activate([
             radioBar.heightAnchor.constraint(equalToConstant: 28),
             radioRow.leadingAnchor.constraint(equalTo: radioBar.leadingAnchor, constant: 10),
             radioRow.trailingAnchor.constraint(lessThanOrEqualTo: radioBar.trailingAnchor, constant: -10),
             radioRow.centerYAnchor.constraint(equalTo: radioBar.centerYAnchor),
-            searchBar.heightAnchor.constraint(equalToConstant: 34),
-            searchField.leadingAnchor.constraint(equalTo: searchBar.leadingAnchor, constant: 11),
-            searchField.trailingAnchor.constraint(equalTo: searchBar.trailingAnchor, constant: -11),
-            searchField.centerYAnchor.constraint(equalTo: searchBar.centerYAnchor),
         ])
         status.isHidden = true
-        let col = NSStackView(views: [searchBar, radioBar, roles, diagram, link, scroll, status, composer])
+        let col = NSStackView(views: [radioBar, roles, diagram, link, scroll, status, composer])
         col.orientation = .vertical
         col.alignment = .leading
         col.spacing = 2
         col.translatesAutoresizingMaskIntoConstraints = false
         sheet.addSubview(col)
-        for v in [searchBar, radioBar, diagram, link, scroll, composer] as [NSView] { v.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true }
+        for v in [radioBar, diagram, link, scroll, composer] as [NSView] { v.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true }
         col.setCustomSpacing(5, after: scroll)
         scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
 
@@ -1909,47 +1836,39 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         railTop = rail.topAnchor.constraint(equalTo: railBox.topAnchor, constant: 56)
         // the tabs down the side
         sideSet = [
-            railBox.bottomAnchor.constraint(equalTo: bottomAnchor),
+            railBox.bottomAnchor.constraint(equalTo: query.topAnchor),
             railWidth,
             logo.trailingAnchor.constraint(equalTo: railBox.trailingAnchor),
             logo.topAnchor.constraint(equalTo: railBox.topAnchor, constant: 8),
             rail.leadingAnchor.constraint(equalTo: railBox.leadingAnchor),
             rail.trailingAnchor.constraint(equalTo: railBox.trailingAnchor),
             railTop,
-            foot.leadingAnchor.constraint(equalTo: railBox.leadingAnchor, constant: Theme.edge),
-            foot.trailingAnchor.constraint(lessThanOrEqualTo: railBox.trailingAnchor, constant: -Theme.edge),
-            foot.bottomAnchor.constraint(equalTo: railBox.bottomAnchor, constant: -10),
             sheet.topAnchor.constraint(equalTo: topAnchor),
             wiki.topAnchor.constraint(equalTo: topAnchor),
-            sheet.bottomAnchor.constraint(equalTo: bottomAnchor),
-            wiki.bottomAnchor.constraint(equalTo: bottomAnchor),
         ]
-        // the tabs along the top: the wordmark's tab, the tabs in a row, the radio and the logins at the right
+        // the tabs along the top
         topSet = [
             railBox.trailingAnchor.constraint(equalTo: trailingAnchor),
             { topHeight = railBox.heightAnchor.constraint(equalToConstant: 48); return topHeight }(),
-            { logoWide = logo.widthAnchor.constraint(equalToConstant: 146); return logoWide }(),
+            logo.widthAnchor.constraint(equalToConstant: 118),
             logo.topAnchor.constraint(equalTo: railBox.topAnchor),
             unibar.leadingAnchor.constraint(equalTo: logo.trailingAnchor),
             unibar.trailingAnchor.constraint(equalTo: railBox.trailingAnchor),
             unibar.topAnchor.constraint(equalTo: railBox.topAnchor),
             unibar.bottomAnchor.constraint(equalTo: railBox.bottomAnchor),
-            foot.leadingAnchor.constraint(equalTo: taskBar.leadingAnchor),
-            foot.trailingAnchor.constraint(equalTo: taskBar.trailingAnchor),
-            foot.centerYAnchor.constraint(equalTo: taskBar.centerYAnchor),
             sheet.topAnchor.constraint(equalTo: railBox.bottomAnchor),
             wiki.topAnchor.constraint(equalTo: railBox.bottomAnchor),
-            sheet.bottomAnchor.constraint(equalTo: taskBar.topAnchor),
-            wiki.bottomAnchor.constraint(equalTo: taskBar.topAnchor),
         ]
         NSLayoutConstraint.activate([
             railBox.leadingAnchor.constraint(equalTo: leadingAnchor),
             railBox.topAnchor.constraint(equalTo: topAnchor),
             logo.leadingAnchor.constraint(equalTo: railBox.leadingAnchor),
-            taskBar.leadingAnchor.constraint(equalTo: leadingAnchor),
-            taskBar.trailingAnchor.constraint(equalTo: trailingAnchor),
-            taskBar.bottomAnchor.constraint(equalTo: bottomAnchor),
-            taskBar.heightAnchor.constraint(equalToConstant: 38),
+            query.leadingAnchor.constraint(equalTo: leadingAnchor),
+            query.trailingAnchor.constraint(equalTo: trailingAnchor),
+            query.bottomAnchor.constraint(equalTo: bottomAnchor),
+            queryHeight,
+            sheet.bottomAnchor.constraint(equalTo: query.topAnchor),
+            wiki.bottomAnchor.constraint(equalTo: query.topAnchor),
             band.leadingAnchor.constraint(equalTo: sheet.leadingAnchor),
             band.trailingAnchor.constraint(equalTo: sheet.trailingAnchor),
             band.topAnchor.constraint(equalTo: sheet.topAnchor),
@@ -1991,7 +1910,7 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         ])
         // Hairlines: one under the top bar and one over the bottom bar, a dotted
         // line in the wordmark's green, a pixel high.
-        for (line, bar, under) in [(topLine, railBox as NSView, true), (bottomLine, taskBar as NSView, false)] {
+        for (line, bar, under) in [(topLine, railBox as NSView, true), (bottomLine, query as NSView, false)] {
             line.translatesAutoresizingMaskIntoConstraints = false
             addSubview(line, positioned: .above, relativeTo: nil)
             NSLayoutConstraint.activate([
@@ -2026,14 +1945,8 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
             self.onSelect?(-1)                  // the wordmark is the way home, in either arrangement
         }
         if !lastSections.isEmpty { setRail(lastSections) }      // the tabs are made again where they now stand
-        foot.orientation = .horizontal
-        foot.alignment = top ? .centerY : .leading
-        foot.spacing = top ? 12 : 6
-        taskBar.isHidden = !top
         topLine.isHidden = !top
-        bottomLine.isHidden = !top
-        footGap.isHidden = true
-        barSearchBox.isHidden = !top
+        bottomLine.isHidden = solo
         logo.onTop = top
         density = -1
         fitRail(height: bounds.height)
@@ -2065,42 +1978,7 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         }
     }
 
-    // The foot of the rail: the two logins. Each is a badge in its service's
-    // own colour with its mark in pixels, then a tick and who is signed in, or
-    // what to do to sign in. They are separate: Signal opens the circles, NCC
-    // opens the wiki.
     var onAccount: ((String) -> Void)?
-    func setAccounts(ncc: String?, signal: String?) {
-        foot.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        foot.addArrangedSubview(barSearchBox)
-        barSearchBox.isHidden = !top
-        foot.addArrangedSubview(footGap)
-        footGap.isHidden = true                     // on top the search fills the bar; down the side nothing needs pushing
-        whoLabels = []
-        badgeNames = []
-        func badge(_ name: String, logo: String, color: NSColor, who: String?, ask: String) -> NSView {
-            let chip = Fill(who == nil ? color.withAlphaComponent(0.5) : color, radius: 3)
-            let glyph = NSImageView()
-            glyph.image = logo == "signal" ? Brand.signal(size: 11) : Pixel.icon(logo, size: 8)
-            glyph.imageScaling = .scaleNone
-            glyph.contentTintColor = .white
-            let row = NSStackView(views: [glyph])         // small: the mark alone (the Login tab has the words)
-            row.edgeInsets = NSEdgeInsets(top: 3, left: 4, bottom: 3, right: 4)
-            pin(row, to: chip)
-            // no tick beside it: a badge is full colour when its login is done, faded when it is not
-            let line = Press(views: [chip])
-            line.spacing = 3
-            line.toolTip = who.map { name + " · " + $0 } ?? ask
-            line.onClick = { [weak self] in self?.onAccount?(name) }
-            return line
-        }
-        // (No badges: the Login tab says which logins are done.)
-        _ = badge
-        density = -1
-        fitRail(height: bounds.height)
-        topLevel = -1
-        fitTop(width: bounds.width)
-    }
 
     func setStatus(_ s: String) { status.stringValue = s; status.isHidden = s.isEmpty }
     var statusText: String { status.stringValue }
@@ -2108,30 +1986,26 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     // The station's bar, in the Netlabel tab.
     func showRadio(_ on: Bool) { radioBar.isHidden = !on }
 
-    // The Search tab: its field, and what was found (in the ledger's place).
-    // (On top the field is in the task bar, so the sheet has no field of its own.)
-    func showSearch(_ on: Bool) {
-        searchBar.isHidden = !on || top
-        guard on else { return }
-        if !top { window?.makeFirstResponder(searchField) }
-        else if barSearch.currentEditor() == nil { window?.makeFirstResponder(barSearch) }
-    }
-    private var searchOn = true
-    @objc private func searchPressed() {
-        if searchOn { window?.makeFirstResponder(barSearch) } else { onAccount?("") }
-    }
-    // The search is greyed out until there is something to search: one login, at least.
-    func setSearchEnabled(_ on: Bool) {
-        unibar.locked = !on                  // the same rule: nothing to open until one login is done
-        if !on { dropOpen = false }
-        barSearch.isEnabled = on
-        searchField.isEnabled = on
-        barSearchBox.alphaValue = on ? 1 : 0          // not there until there is something to search: an empty bar
-        searchOn = on
-    }
     var searchText: String {
-        get { top ? barSearch.stringValue : searchField.stringValue }
-        set { searchField.stringValue = newValue; barSearch.stringValue = newValue }
+        get { query.draft }
+        set { query.draft = newValue }
+    }
+
+    func renderAsk(_ value: NSAttributedString, fromTop: Bool) {
+        lastRender = nil
+        pendingRanges = []
+        glimmer()
+        fitText()
+        let origin = scroll.contentView.bounds.origin
+        text.textStorage?.setAttributedString(value)
+        if let box = text.textContainer { text.layoutManager?.ensureLayout(for: box) }
+        text.sizeToFit()
+        if fromTop { text.scrollToBeginningOfDocument(nil) }
+        else { scroll.contentView.scroll(to: origin); scroll.reflectScrolledClipView(scroll.contentView) }
+    }
+
+    func showAskActions() {
+        if shownIndex == -3 && query.asking { text.scrollToEndOfDocument(nil) }
     }
 
     struct Found { let link: URL; let place: String; let color: NSColor?; let when: String; let who: String; let text: String }
@@ -2359,6 +2233,8 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     func show(index: Int, heading: String, color: NSColor? = nil, diagram items: [DiagramItem]? = nil,
               roleLine: [(String, Person)], canSend: Bool, placeholder: String) {
         shownIndex = index
+        text.linkTextAttributes = index == -3 && query.asking ? [.cursor: NSCursor.pointingHand] :
+            [.foregroundColor: Theme.link, .cursor: NSCursor.pointingHand, .underlineStyle: NSUnderlineStyle.single.rawValue]
         paintTabs()
         title.stringValue = heading
         let hue = color ?? Donut.icing           // home wears the icing
@@ -2414,6 +2290,7 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         timeFmt.dateFormat = "HH:mm"
         let out = NSMutableAttributedString()
 
+        var highlight: NSRange?
         var lastDay = "", lastAuthor = ""
         var waiting: [NSRange] = []
         for m in msgs {
@@ -2523,6 +2400,9 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
             line.append(NSAttributedString(string: "\n"))
             // The first paragraph carries the time and name columns; every later
             // one (more text, media, previews) starts in the text column.
+            if let reveal, reveal.ts == m.ts, reveal.author == m.author {
+                highlight = NSRange(location: out.length, length: max(0, line.length - 1))
+            }
             let whole = NSRange(location: 0, length: line.length)
             let firstEnd = (line.string as NSString).range(of: "\n").location + 1
             line.addAttribute(.paragraphStyle, value: under, range: whole)
@@ -2534,9 +2414,14 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         Self.linkify(text)
         pendingRanges = waiting
         glimmer()
-        toNewest()
-        // and once more when this pass of layout is done: the text's height is only then final
-        DispatchQueue.main.async { [weak self] in self?.toNewest() }
+        toNewest(unless: highlight)
+        // The text takes its final height after layout. A new tab supersedes this jump.
+        let tab = shownIndex
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.shownIndex == tab, self.text.string.utf16.count == out.length else { return }
+            self.toNewest(unless: highlight)
+            if let highlight { self.text.showFindIndicator(for: highlight); self.reveal = nil }
+        }
     }
 
     // The words of a message on its way: a wave of light runs along them, a
@@ -2568,12 +2453,13 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     }
 
     // Show the newest message: lay the whole ledger out, then go to its end.
-    private func toNewest() {
+    private func toNewest(unless highlight: NSRange? = nil) {
         fitText()
         guard let container = text.textContainer else { return }
         text.layoutManager?.ensureLayout(for: container)
         text.sizeToFit()
-        text.scrollToEndOfDocument(nil)
+        if let highlight { text.scrollRangeToVisible(highlight) }
+        else { text.scrollToEndOfDocument(nil) }
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
@@ -2694,6 +2580,9 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         guard let url = link as? URL, url.scheme == "ncc" else { return false }
+        if url.host == "ask", textView === text, shownIndex == -3, query.asking, !wikiOpen {
+            onAskAction?(url)
+        }
         if url.host == "back" { onBack?() }
         if url.host == "doc" { onDoc?(url.lastPathComponent) }
         if url.host == "circle", let i = Int(url.lastPathComponent) { onSelect?(i) }       // a message that was found
@@ -2808,9 +2697,8 @@ final class MainView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         set { field.stringValue = newValue }
     }
     private var lastTyped = Date.distantPast
-    var quiet: Bool { Date().timeIntervalSince(lastTyped) > 6 }
+    var quiet: Bool { !query.hasQuestion && Date().timeIntervalSince(max(lastTyped, query.lastTyped)) > 6 }
     func controlTextDidChange(_ n: Notification) {
-        if let f = n.object as? NSTextField, f === searchField || f === barSearch { return onSearchText?(f.stringValue) ?? () }
         lastTyped = Date()
         updateMentions()
     }

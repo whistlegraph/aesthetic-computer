@@ -3,7 +3,7 @@
 A Mac app for the NELA Computer Club. It puts the club's Signal chats and
 circles, the wiki and the code in one window. The d is for donut.
 
-Download it: https://aesthetic.computer/nccd/
+[Download NCCd](https://aesthetic.computer/nccd/). Choose the 0.5.0 Mac preview for Ask and the bundled MCP server.
 
 There is a Linux version too, for Fedora: the same page has its package, and
 [linux/README.md](linux/README.md) says how to install and build it.
@@ -16,7 +16,11 @@ There is a Linux version too, for Fedora: the same page has its package, and
 - **Chats and circles.** Read and write in the club's Signal groups. Type `@`
   to mention a member. Right-click a chat to give it a window of its own.
 - **Wiki and code.** The club wiki and the club's Forgejo, each in its own tab.
-- **Search.** One search over the chats and the wiki, in the bar at the bottom.
+- **Search / Ask.** Search the chats and wiki as you type. Switch to Ask to
+  check Signal or review a question for Aesel. Each mode keeps its own draft.
+- **[nccd-mcp](https://aesthetic.computer/nccd-mcp/).** The Mac app
+  includes a local server. Link Aesel Pro or copy its configuration for
+  another MCP client.
 - **Notifications.** A new message in a club chat shows as a macOS
   notification, so you do not need Signal Desktop open.
 - **Updates.** The app updates itself.
@@ -34,6 +38,38 @@ There is a Linux version too, for Fedora: the same page has its package, and
    wiki and the code.
 
 The two logins are separate. You can use one without the other.
+
+### Ask Aesel on Mac
+
+Choose **Ask** in the bottom bar (⇧⌘A). **Is Signal working?** checks this
+Mac for free. **What did I miss?** looks back 24 hours. **What’s the club
+working on?** looks at a week of chats, the open wiki page and recent
+repositories if Code is signed in. These are samples of what this Mac can
+read. Missing or old history can leave gaps.
+
+For a hosted answer, choose **Connect Aesel** to use the current AC desktop
+login, or sign in through your browser. The meter shows free braincells,
+their daily reset and any purchased balance. Aesel uses free braincells
+first. Once they run out, requests can spend purchased braincells.
+
+1. Pick **Question only** or a source, type a question and press Return.
+2. Read the preview. Remove anything you don't have permission to share.
+   Return again jumps to the controls at the end.
+3. **Send to Aesel** shares the question and reviewed context with Aesel
+   and its model provider, outside Signal. When the free allowance is
+   already spent, the button says **Use purchased braincells**.
+4. Follow numbered references to check the answer. **Clear** discards the
+   question and answer on this Mac. **Search** (⌘F) returns to live search.
+
+### Older messages
+
+New messages arrive as soon as Signal is linked. For older messages,
+right-click a chat and choose **Import History from Signal Desktop…**.
+This reads up to 400 messages for that chat. It needs Signal Desktop linked
+on this Mac, Node.js and SQLCipher. Imported attachments are stored unencrypted.
+
+If macOS asks whether “security” can use “Signal Safe Storage”, **Deny** skips
+the import. **Allow** grants access for this request. Avoid **Always Allow**.
 
 ### Your Signal on another computer (a gate)
 
@@ -56,9 +92,9 @@ the Signal pane (**via jasellite · press to sign out**).
 
 ## Is it safe?
 
-- NCCd is a linked device of your Signal account, as Signal Desktop is.
-  `signal-cli` does the encryption with Signal's own library, so your messages
-  stay encrypted end to end. No Aesthetic Computer server is in the path.
+- When this Mac is a linked device, Signal delivery uses Signal's own
+  end-to-end encryption. Sending excerpts to Aesel is a separate action.
+  Clearing an answer or deleting a message cannot recall copies already sent.
 - A linked device receives all the messages of your account. NCCd keeps and
   shows only the club's groups.
 - NCCd encrypts the log of the club's chats that it keeps on your Mac. The key
@@ -70,7 +106,8 @@ the Signal pane (**via jasellite · press to sign out**).
   are in a folder that only your account can read.
 - You type your club password into the club's own login page. NCCd keeps the
   session that the wiki gives you, in your login Keychain.
-- The app is signed and notarized by Apple. It has no analytics.
+- The published Mac release is Developer ID signed and notarized. NCCd
+  keeps no Ask transcript on disk. Aesel tracks usage to settle braincells.
 - NCCd is a beta, and it is not affiliated with Signal.
 
 `SECURITY.md` has the detail: the code for each part, what we tested, and
@@ -114,9 +151,31 @@ Signal is a trademark of Signal Technology Foundation.
 
 ## Use NCCd from an MCP client
 
-The hosted copy for members without a Mac (nccd-mcp.nela.computer) is offline for now; [mcp/HOSTED.md](mcp/HOSTED.md) says how to bring it back.
+Move the Mac app to Applications before linking it. Install Node.js 18 or
+later. Open **NCCd → nccd-mcp…** to check the local server.
 
-On macOS, run `./build.sh` in this directory and open `build/NCCd.app` to receive Signal messages. Register `node /absolute/path/to/slab/nccd/mcp/server.mjs` as a local stdio server named `nccd-mcp`. Set `NCCD_APP` if you move the rebuilt bundle.
+- **Link Aesel Pro** creates `~/.config/aesel/nccd/.mcp.json`. Start a
+  new Pro session. Older versions can load this as a project with
+  `cd ~/.config/aesel/nccd && aesel --pro`. Existing registrations take
+  precedence in other projects. **Unlink Aesel** removes only this app’s
+  unchanged link. Restart the client to disconnect.
+- **Copy MCP Config** gives you a local stdio entry for other clients.
+  Merge it into your existing settings. The command for a standard install
+  is `/Applications/NCCd.app/Contents/MacOS/NCCd` with argument `--mcp`.
+  Remove copied entries in each client separately.
+- **Ask in NCCd** uses the bundled server for Signal status and recent chat
+  samples, without requiring a client registration. It uses the open chats
+  directly if the server is unavailable. External clients can request more
+  data and can change stars on Forgejo. Check their sharing settings.
+
+To check the server in a terminal, run
+`/Applications/NCCd.app/Contents/MacOS/NCCd --check-mcp`. The same command
+accepts `--install-mcp`, `--mcp-config` and `--uninstall-mcp`. Developers
+can still register `node /absolute/path/to/mcp/server.mjs` from this
+directory. That server follows `NCCD_APP`, the Aesel link or the local
+`build/NCCd.app`, in that order.
+
+The [hosted server](mcp/HOSTED.md) is offline.
 
 Ask for **new** to get a briefing across your Signal circles and recently updated NCC Forgejo repositories. The default window is 24 hours. The client can request up to 30 days. Each circle includes a count and up to five recent excerpts. The client uses those excerpts to summarize the conversation. Use **transcript** with an exact circle name from **status** for more context. These tools read the messages NCCd has received or imported on this Mac. Copies returned to an MCP client follow that client's history and retention settings.
 

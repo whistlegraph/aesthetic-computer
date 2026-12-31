@@ -1,7 +1,5 @@
 import Foundation
 
-if CommandLine.arguments.dropFirst().first == "--mcp-read" {
-    nccdMCPRead(Array(CommandLine.arguments.dropFirst(2)))
-} else {
+if !NCCdMCP.handleCommand(Array(CommandLine.arguments.dropFirst())) {
     nccdRun()
 }

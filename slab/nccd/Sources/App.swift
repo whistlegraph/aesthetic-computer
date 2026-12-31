@@ -57,7 +57,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var satellites: [Satellite] = []                         // circles open in windows of their own
     var pending: [String: [Msg]] = [:]                       // by group: messages sent, not yet landed
     var onStart = true                                       // the donut (home) is open, not a circle
-    var onSearch = false                                     // the Search tab is open
+    var onSearch = false                                     // the shared Search / Ask tab is open
+    let ask = AskState()
+    var signalReady = false
     var onLogin = false                                      // the Login tab is open
     var onCode = false                                       // the Code tab is open
     var codeWeb: WKWebView?
@@ -119,7 +121,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         main.onLoginBack = { [weak self] in self?.stopLogins() }
         main.link.button.target = self
         main.link.button.action = #selector(linkSignal)
-        // A login badge at the foot of the rail goes to where that login happens.
         main.onAccount = { [weak self] which in
             guard let self else { return }
             self.go(-4)                    // a greyed-out place was pressed: on to the logins, and point at them
@@ -129,23 +130,19 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self else { return }
             // the wordmark, pressed when its page is the one showing: there is nowhere to go, so it bounces
             if i == -1, !self.main.wikiOpen, (self.account == nil ? self.onLogin : self.onStart) { return self.main.bounceLogo() }
-            if i == -2, self.main.wikiOpen, !self.onCode { self.main.wikiOpen = false; return }   // the open Wiki tab, picked again: back to the sheet
+            if i == -2, self.main.wikiOpen, !self.onCode {
+                self.main.wikiOpen = false
+                if self.onSearch { self.refresh() }
+                return
+            }
             self.go(i)
         }
         main.onSend = { [weak self] s, marks in
             guard let self else { return }
-            if !self.onStart { self.send(s, mentions: marks, to: self.selected, from: self.main) }
+            if self.currentTab >= 0 { self.send(s, mentions: marks, to: self.selected, from: self.main) }
         }
         main.onDoc = { [weak self] id in self?.showDoc(id) }
-        // The search runs a moment after the typing stops.
-        main.onSearchText = { [weak self] words in
-            guard let self else { return }
-            if !self.onSearch, !words.isEmpty { self.go(-3) }       // typing in the task bar's search opens what is found
-            self.searchWork?.cancel()
-            let work = DispatchWorkItem { [weak self] in self?.search() }
-            self.searchWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
-        }
+        configureQuery()
         main.onBack = { [weak self] in self?.openDoc = nil; self?.wikiTouched = true; self?.drawWiki() }
         main.menuFor = { [weak self] i in self?.circleMenu(i) }
         engine.onEnvelope = { [weak self] e in self?.handle(e) }
@@ -157,6 +154,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         #endif
         engine.onExit = { [weak self] why in
+            self?.signalReady = false
             self?.main.setStatus("signal-cli stopped" + (why.isEmpty ? "" : ": " + String(why.suffix(160))))
         }
         engine.onGateAccount = { [weak self] a in self?.gateAccount(a) }
@@ -168,6 +166,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         engine.onGateState = { [weak self] offline, _ in
             guard let self else { return }
+            self.signalReady = !offline && self.account != nil
             if offline { self.main.setStatus("\(self.engine.gate?.name ?? "the gate") cannot be reached; trying again…") }
             else if self.main.statusText.hasSuffix("trying again…") || self.main.statusText.hasPrefix("reaching ") { self.main.setStatus("") }
         }
@@ -175,7 +174,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Updates: the status row says what happens; the restart waits for a
         // pause in the typing and comes back to the same circle and draft.
         updater.onStatus = { [weak self] s in self?.main.setStatus(s) }
-        updater.readyToRestart = { [weak self] in self?.main.quiet ?? true }
+        updater.readyToRestart = { [weak self] in
+            guard let self else { return true }
+            return self.main.quiet && self.ask.work == nil && self.ask.signIn == nil && !self.importingHistory
+        }
         updater.willRestart = { [weak self] in
             guard let self else { return }
             UserDefaults.standard.set(self.main.draft, forKey: "resume.draft")
@@ -189,7 +191,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !loggedOut { account = gate != nil ? gate?.account : SignalEngine.account() }
         buildRail()
         showStart()
-        refreshAccounts()
         if let gate { resumeGate(gate.base) }
         else if account != nil { startSignal() } else { go(-4) }      // not linked: the Login tab is the first thing shown
         loadWiki()
@@ -327,6 +328,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         UserDefaults.standard.set(main.draft, forKey: "resume.draft")
         UserDefaults.standard.set(onStart || onSearch || onLogin ? -1 : selected, forKey: "resume.circle")
         searchWork?.cancel()
+        ask.stop()
         updater.stop()
         radio.stop()
         engine.cancelLink()
@@ -340,6 +342,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ n: Notification) {
+        ask.stop()
         radio.stop()
         engine.cancelLink()
         engine.stop()
@@ -353,17 +356,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidBecomeKey(_ n: Notification) { if !circles.isEmpty { markRead() } }
 
     // ─── the two logins ──────────────────────────────────────────────────────
-
-    // The logins, with who is signed in: the name as the wiki has it, and the
-    // name as Signal has it (or the end of the number, when Signal has none).
-    func refreshAccounts() {
-        let me = account.map { a -> String in
-            let name = people.person(a.uuid, fallback: nil).name
-            return name.isEmpty || name == a.uuid || name == "me" ? "…" + a.number.suffix(4) : name
-        }
-        main.setAccounts(ncc: nccName, signal: me)
-        main.setSearchEnabled(account != nil || wikiReady)
-    }
 
     // The link panel under the donut, while no Signal account is linked.
     // The Login tab: the two logins, each with what it opens, and the way out of each.
@@ -520,6 +512,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.addButton(withTitle: "Unlink")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
+        clearAsk()
+        signalReady = false
         if Config.shared.usesLibrary {
             // The engine asks Signal to take the device off the account, and then its keys go.
             return engine.unlinkLibrary { [weak self] in
@@ -530,7 +524,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.pending = [:]
                 self.main.setStatus("")
                 self.buildRail()
-                self.refreshAccounts()
                 self.go(-4)
             }
         }
@@ -547,7 +540,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         pending = [:]
         main.setStatus("")
         buildRail()
-        refreshAccounts()
         go(-4)
     }
 
@@ -623,7 +615,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.main.link.showQR(nil)
                 self.account = SignalEngine.account()
                 self.main.link.note.stringValue = ""
-                self.refreshAccounts()
                 self.buildRail()
                 self.refreshLink()
                 if self.account != nil { self.startSignal(); self.showStart() }      // linked: on to the donut
@@ -684,6 +675,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func signOut() {
+        clearAsk()
+        codeWeb = nil
         wiki.setToken("")
         wikiReady = false
         nccName = nil
@@ -691,7 +684,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         startDoc = nil
         wikiTree = nil
         wikiTouched = false
-        refreshAccounts()
         buildRail()
         refresh()
         WikiLogin.forget { [weak self] in self?.refreshLink(); self?.go(-4) }
@@ -762,7 +754,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let first = account?.uuid != a.uuid
         account = a
         GateFile.write(base, a)
-        refreshAccounts()
         refreshLink()
         if first {
             buildRail()
@@ -819,6 +810,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // Stop using the gate, and forget its login and the club login it gave.
     func leaveGate() {
+        clearAsk()
+        signalReady = false
         gateSignIn?.cancel()
         engine.stop()
         ACLogin.forget()
@@ -836,7 +829,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         circles = []
         pending = [:]
         buildRail()
-        refreshAccounts()
         refreshLink()
         refresh()
         go(-4)
@@ -846,6 +838,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func startSignal() {
         guard let account else { return }
+        signalReady = false
         loadCircles()
         if !sweeping { sweeping = true; DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.sweep() } }
         if Self.dev { return main.setStatus("development: Signal is not started; this is what is on this Mac") }
@@ -861,22 +854,19 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         nameGroups()
         engine.call("listContacts") { [weak self] r in
             if case .success(let v) = r, let list = v as? [[String: Any]] { self?.people.setContacts(list) }
-            self?.refreshAccounts()                 // Signal's own name for this account is known now
             self?.clearStarting()                   // Signal answered: it has started
             self?.refresh()
         }
         engine.call("listGroups") { [weak self] r in
             guard let self else { return }
             switch r {
-            case .failure(let e): self.main.setStatus("Signal: \(e.message)")
+            case .failure(let e):
+                self.signalReady = false
+                self.main.setStatus("Signal: \(e.message)")
             case .success(let v):
+                self.signalReady = true
                 self.adoptGroups((v as? [[String: Any]]) ?? [])
                 self.engine.gate?.circlesReady()       // through a gate, the messages come once the circles are here
-                // A first run starts with empty sheets; fill them when the bridge is there.
-                if !self.circles.isEmpty, self.circles.allSatisfy({ $0.log.msgs.isEmpty }),
-                   Config.shared.bridge != nil {
-                    return self.importHistory()
-                }
                 self.main.setStatus(self.circles.isEmpty
                     ? "No club groups on this Signal account yet. A new link can take a minute to sync." : "")
             }
@@ -901,7 +891,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             resumeDraft = d.string(forKey: "resume.draft")
             d.removeObject(forKey: "resume.draft")
         }
-        if picked, !circles.isEmpty { select(min(selected, circles.count - 1)) } else { showStart() }
+        if onSearch { refresh() }
+        else if picked, !circles.isEmpty { select(min(selected, circles.count - 1)) }
+        else { showStart() }
         if let draft = resumeDraft, picked { main.draft = draft; resumeDraft = nil }
     }
 
@@ -957,7 +949,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func buildRail() {
         // Every place has its tab from the start. A place whose login is not
         // done is greyed out (Signal: the chats and circles; NCC: the wiki and
-        // the code; either: the search), and a press on it goes to the logins.
+        // the code), and a press on it goes to the logins.
         var off: Set<Int> = []
         var commons: [(Int, String, NSColor?)] = [], rings: [(Int, String, NSColor?)] = []
         if account != nil {
@@ -975,10 +967,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if known.isEmpty { commons.append((-100, "Chat", Theme.circleColor("Chat", wiki: nil))); off.insert(-100) }
         }
         if wiki.token == nil { off.formUnion([-2, -5]) }
-        if account == nil, wiki.token == nil { off.insert(-3) }
+        let queryTab = main.query.asking ? (-3, "Ask Aesel", QueryBar.pink) : (-3, "Search", Theme.search)
         main.disabledTabs = off
         main.setRail([("", commons), ("", rings),
-                      ("", [(-2, "Wiki", Theme.wikiBand), (-5, "Code", Theme.code), (-3, "Search", Theme.search), (-4, "Login", Theme.login)])])
+                      ("", [(-2, "Wiki", Theme.wikiBand), (-5, "Code", Theme.code), queryTab, (-4, "Login", Theme.login)])])
         updateUnread()
     }
 
@@ -1030,7 +1022,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         main.showLink(onLogin)                        // the logins have a tab of their own
         if onLogin {
             window.title = "NCCd"
-            main.showSearch(false)
             main.showRadio(false)
             main.show(index: -4, heading: "login", color: Theme.login, roleLine: [], canSend: false, placeholder: "")
             main.renderBlank()
@@ -1039,14 +1030,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return updateUnread()
         }
         if onSearch {
-            window.title = "NCCd: search"
+            let asking = main.query.asking
+            window.title = asking ? "NCCd: Ask Aesel" : "NCCd: search"
             main.showRadio(false)
-            main.show(index: -3, heading: "search", color: Theme.search, roleLine: [], canSend: false, placeholder: "")
-            main.showSearch(true)
-            search()
+            main.show(index: -3, heading: asking ? "ask aesel" : "search", color: asking ? QueryBar.pink : Theme.search,
+                      roleLine: [], canSend: false, placeholder: "")
+            if asking { drawAsk() } else { search() }
             return updateUnread()
         }
-        main.showSearch(false)
         if onStart {
             main.showRadio(false)
             window.title = "NCCd"                         // the donut is NCCd itself; elsewhere the title adds where
@@ -1073,7 +1064,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // and chat (with Signal linked), and the wiki's pages (with the NCC login).
     // With one of the two, it searches that one.
     func search() {
-        guard onSearch else { return }
+        guard currentTab == -3, !main.query.asking else { return }
         let q = main.searchText.trimmingCharacters(in: .whitespaces)
         let sources = [account != nil ? "the circles and chats" : nil, wikiReady ? "the wiki" : nil].compactMap { $0 }
         guard q.count >= 2 else {
@@ -1095,15 +1086,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let messages = hits.sorted { $0.0 > $1.0 }.prefix(120).map { $0.1 }
         let show: ([MainView.Found]) -> Void = { [weak self] pages in
-            guard let self, self.onSearch, self.main.searchText.trimmingCharacters(in: .whitespaces) == q else { return }
+            guard let self, self.currentTab == -3, !self.main.query.asking, self.main.searchText.trimmingCharacters(in: .whitespaces) == q else { return }
             let note = "\(messages.count) message\(messages.count == 1 ? "" : "s")" + (self.wikiReady ? ", \(pages.count) wiki page\(pages.count == 1 ? "" : "s")" : "")
                 + " · " + (sources.isEmpty ? "nothing to search" : sources.joined(separator: " and "))
             self.main.renderSearch(query: q, found: pages + messages, note: note)
         }
         show([])
         guard wikiReady else { return }
-        wiki.search(q) { [weak self] pages in
-            guard let self else { return }
+        wiki.search(q) { pages in
             show(pages.map { MainView.Found(link: URL(string: "ncc://doc/" + $0.id)!, place: "Wiki", color: nil, when: "", who: $0.title, text: $0.context) })
         }
     }
@@ -1207,12 +1197,19 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item.target = self
             item.tag = i
         }
+        if !importingHistory, !Self.dev, Config.shared.bridge != nil {
+            menu.addItem(.separator())
+            let item = menu.addItem(withTitle: "Import History from Signal Desktop…",
+                                    action: #selector(askImportHistory(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = circles[i].conf.groupId
+        }
         return menu
     }
     @objc func menuOpen(_ sender: NSMenuItem) { picked = true; select(sender.tag) }
     @objc func menuOpenWindow(_ sender: NSMenuItem) { openWindow(sender.tag) }
     @objc func menuMarkRead(_ sender: NSMenuItem) { markRead(sender.tag) }
-    @objc func openSelectedInWindow() { if !onStart { openWindow(selected) } }
+    @objc func openSelectedInWindow() { if currentTab >= 0 { openWindow(selected) } }
 
     // ─── wiki ────────────────────────────────────────────────────────────────
 
@@ -1228,7 +1225,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             self.wiki.me { name in
                 self.nccName = name ?? "signed in"
-                self.refreshAccounts()
                 self.refreshLink()
             }
             self.buildRail()        // the wiki's collection colours are in now
@@ -1317,7 +1313,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func readKey(_ c: Circle) -> String { "read." + c.conf.groupId }
 
-    func markRead() { if !onStart { markRead(selected) } }
+    func markRead() { if currentTab >= 0 { markRead(selected) } }
     func markRead(_ i: Int) {
         guard circles.indices.contains(i), let last = circles[i].log.msgs.last else { return }
         UserDefaults.standard.set(last.ts, forKey: readKey(circles[i]))
@@ -1403,7 +1399,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             menu.notify(chat: circles[i].conf.title, groupId: gid, who: people.person(author, fallback: name).name,
                         words: m.body.isEmpty ? "sent a picture or a file" : m.body)
         }
-        if i == selected, !onStart {
+        if currentTab == i {
             refresh()
             if window.isKeyWindow { markRead() }
         } else if onStart {
@@ -1429,6 +1425,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // A circle's log lost a message: draw every place that shows it.
     func redraw(_ gid: String) {
+        invalidateRemovedSources()
         refresh()
         for s in satellites where s.groupId == gid { draw(s) }
         updateUnread()
@@ -1523,61 +1520,99 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return fm.isExecutableFile(atPath: path) ? path : nil
     }
 
-    @objc func importHistory() {
-        guard let account, let bridge = Config.shared.bridge,
-              let node = Self.findNode() else {
-            return main.setStatus("history import needs node on this Mac")
-        }
-        main.setStatus("reading history from Signal Desktop…")
-        let ids = circles.map { $0.conf.groupId }
-        let media = Paths.root.appendingPathComponent("media").path
-        DispatchQueue.global().async {
-            var found: [String: [[String: Any]]] = [:]
-            for id in ids {
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: node)
-                p.arguments = [bridge, "export", "400", "--to", id, "--media", media]
-                let out = Pipe()
-                p.standardOutput = out
-                p.standardError = Pipe()
-                guard (try? p.run()) != nil else { continue }
-                let d = out.fileHandleForReading.readDataToEndOfFile()
-                p.waitUntilExit()
-                if let rows = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] { found[id] = rows }
+    // Linking and restarting never ask for Signal Desktop's Keychain item.
+    // Each explicit import reads just the chosen chat, with no retries.
+    private var importingHistory = false
+
+    @objc func askImportHistory(_ sender: NSMenuItem) {
+        guard !importingHistory, let id = sender.representedObject as? String,
+              let circle = circles.first(where: { $0.conf.groupId == id }),
+              let bridge = Config.shared.bridge, account != nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "Import history for \(circle.conf.name)?"
+        alert.informativeText = """
+        NCCd will read up to 400 messages from Signal Desktop. Attachments are saved unencrypted on this Mac.
+
+        macOS may ask whether “security” can use “Signal Safe Storage”. Choose Deny to skip. New messages work either way.
+        """
+        alert.addButton(withTitle: "Import")
+        alert.addButton(withTitle: "Cancel")
+        importingHistory = true
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            guard response == .alertFirstButtonReturn,
+                  self.circles.contains(where: { $0.log === circle.log }) else {
+                self.importingHistory = false
+                return
             }
-            DispatchQueue.main.async {
-                var added = 0
-                for i in self.circles.indices {
-                    for r in found[self.circles[i].conf.groupId] ?? [] {
-                        guard let ts = (r["ts"] as? NSNumber)?.int64Value, let body = r["body"] as? String else { continue }
-                        let mine = (r["outgoing"] as? Bool) == true
-                        let author = mine ? account.uuid : ((r["author"] as? String) ?? "")
-                        var m = Msg(ts: ts, author: author, name: r["name"] as? String, body: body)
-                        let files = (r["files"] as? [[String: Any]]) ?? []
-                        if !files.isEmpty {
-                            m.files = files.compactMap { $0["path"] as? String }
-                            m.fileNames = files.map { ($0["name"] as? String) ?? "" }
-                        }
-                        let previews = ((r["previews"] as? [[String: Any]]) ?? []).compactMap { p -> Preview? in
-                            guard let url = p["url"] as? String else { return nil }
-                            let image = (p["image"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                            return Preview(url: url, title: (p["title"] as? String) ?? "",
-                                           description: (p["description"] as? String) ?? "", image: image)
-                        }
-                        if !previews.isEmpty { m.previews = previews }
-                        m.expires = (r["expires"] as? NSNumber)?.int64Value
-                        if (m.expires ?? .max) <= Int64(Date().timeIntervalSince1970 * 1000) { continue }
-                        if self.circles[i].log.add(m) { added += 1 }
-                    }
+            self.main.setStatus("Reading history from Signal Desktop…")
+            DispatchQueue.global(qos: .userInitiated).async {
+                let (rows, error) = Self.readHistory(id, bridge: bridge)
+                DispatchQueue.main.async {
+                    self.importingHistory = false
+                    // The account may have been unlinked while macOS was asking.
+                    guard let account = self.account, self.circles.contains(where: { $0.log === circle.log }) else { return }
+                    guard let rows else { return self.main.setStatus(error) }
+                    self.mergeHistory(rows, into: circle, account: account)
                 }
-                // Imported history is the past, not news: start each sheet as read.
-                for c in self.circles where UserDefaults.standard.object(forKey: self.readKey(c)) == nil {
-                    if let last = c.log.msgs.last { UserDefaults.standard.set(last.ts, forKey: self.readKey(c)) }
-                }
-                self.main.setStatus(found.isEmpty ? "Signal Desktop history could not be read" : "imported \(added) messages")
-                self.refresh()
             }
         }
+    }
+
+    static func readHistory(_ id: String, bridge: String) -> ([[String: Any]]?, String) {
+        guard let node = findNode() else { return (nil, "History import needs Node.js.") }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: node)
+        p.arguments = [bridge, "export-group", "400", "--to", id, "--media",
+                       Paths.root.appendingPathComponent("media").path]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return (nil, "Couldn’t start the history import.") }
+        let d = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        switch p.terminationStatus {
+        case 66: return (nil, "Open Signal Desktop and link it on this Mac before importing.")
+        case 69: return (nil, "History import needs SQLCipher on this Mac.")
+        case 0:
+            if let rows = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] { return (rows, "") }
+        default: break
+        }
+        return (nil, "Couldn’t read Signal Desktop history. New messages still work.")
+    }
+
+    func mergeHistory(_ rows: [[String: Any]], into circle: Circle, account: SignalAccount) {
+        let firstLive = circle.log.msgs.first?.ts ?? .max
+        var added = 0
+        for r in rows {
+            guard let ts = (r["ts"] as? NSNumber)?.int64Value, let body = r["body"] as? String else { continue }
+            let mine = (r["outgoing"] as? Bool) == true
+            let author = mine ? account.uuid : ((r["author"] as? String) ?? "")
+            var m = Msg(ts: ts, author: author, name: r["name"] as? String, body: body)
+            let files = (r["files"] as? [[String: Any]]) ?? []
+            if !files.isEmpty {
+                m.files = files.compactMap { $0["path"] as? String }
+                m.fileNames = files.map { ($0["name"] as? String) ?? "" }
+            }
+            let previews = ((r["previews"] as? [[String: Any]]) ?? []).compactMap { p -> Preview? in
+                guard let url = p["url"] as? String else { return nil }
+                let image = (p["image"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                return Preview(url: url, title: (p["title"] as? String) ?? "",
+                               description: (p["description"] as? String) ?? "", image: image)
+            }
+            if !previews.isEmpty { m.previews = previews }
+            m.expires = (r["expires"] as? NSNumber)?.int64Value
+            if (m.expires ?? .max) <= Int64(Date().timeIntervalSince1970 * 1000) { continue }
+            if circle.log.add(m) { added += 1 }
+        }
+        // Preserve unread messages, including any that arrived during import.
+        if UserDefaults.standard.object(forKey: readKey(circle)) == nil,
+           let last = circle.log.msgs.last(where: { $0.ts < firstLive }) {
+            UserDefaults.standard.set(last.ts, forKey: readKey(circle))
+        }
+        main.setStatus(added == 0 ? "No new history for \(circle.conf.title)." :
+            "Imported \(added) message\(added == 1 ? "" : "s") for \(circle.conf.title).")
+        refresh()
     }
 
     // The app, and the Signal engine under it (when Homebrew keeps it).
@@ -1589,6 +1624,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // Open a tab: the donut (-1), a circle, or the wiki (-2).
     func go(_ i: Int) {
+        if i < 0 { main.reveal = nil }
         if i == -5 { return showCode() }
         if i == -2 {                          // the wiki has its plane back from the code
             onCode = false
@@ -1604,7 +1640,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if main.link.flowing { stopLogins() }          // leaving a login that is under way stops it: it starts afresh next time
         if i == -4 || (i == -1 && account == nil) { onLogin = true; onSearch = false; onStart = false; refresh(); return }
         onLogin = false
-        if i == -3 { onSearch = true; onStart = false; refresh(); return }
+        if i == -3 {
+            onSearch = true
+            onStart = false
+            if main.query.asking { enterAsk() }
+            refresh()
+            main.query.focus()
+            return
+        }
         onSearch = false
         picked = true
         i < 0 ? showStart() : select(i)
@@ -1653,9 +1696,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func buildMenu() {
         let bar = NSMenu()
         let app = NSMenu()
-        // A short menu. The logins and the ways out of them are on the app's first
-        // page; the old messages are read in by themselves on a first link.
         app.addItem(withTitle: "About NCCd", action: #selector(showAbout), keyEquivalent: "").target = self
+        app.addItem(withTitle: "nccd-mcp…", action: #selector(showMCP), keyEquivalent: "").target = self
         app.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         app.addItem(.separator())
         app.addItem(withTitle: "Quit NCCd", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -1664,6 +1706,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Search NCCd", action: #selector(findInNCCd), keyEquivalent: "f").target = self
+        let askItem = edit.addItem(withTitle: "Ask Aesel", action: #selector(askAesel), keyEquivalent: "a")
+        askItem.keyEquivalentModifierMask = [.command, .shift]
+        askItem.target = self
         let view = NSMenu(title: "View")
         for (title, mode) in [("System Appearance", "system"), ("Light", "light"), ("Dark", "dark")] {
             let item = view.addItem(withTitle: title, action: #selector(setAppearance(_:)), keyEquivalent: "")

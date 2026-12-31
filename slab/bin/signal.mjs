@@ -30,6 +30,7 @@
 //                            `--to <base64 groupId | name | conversationId>`;
 //                            each row carries the sender's ACI, for importers;
 //                            `--media <dir>` also decrypts attachments there
+//   signal export-group [N]  like export, but only an exact --to group id can match
 //   signal tail              live terminal client (prints + BEL on new inbound)
 //   signal attachments [N]   list the last N attachments (default 10), indexed
 //   signal save [N|all]      decrypt recent attachments → temp dir; open PDFs
@@ -43,6 +44,8 @@
 import { spawnSync, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import {
+  accessSync,
+  constants,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -66,7 +69,8 @@ const STATE_DIR = join(
 const STATE_PATH = join(STATE_DIR, "state.json");
 const ACK_PATH = join(STATE_DIR, "ack.json");
 const SAVE_DIR = join(STATE_DIR, "attachments");
-const SQLCIPHER = "/opt/homebrew/bin/sqlcipher";
+const SQLCIPHER = existsSync("/opt/homebrew/bin/sqlcipher")
+  ? "/opt/homebrew/bin/sqlcipher" : "/usr/local/bin/sqlcipher";
 const SECURITY = "/usr/bin/security";
 
 // ─── config ────────────────────────────────────────────────────────────────
@@ -531,11 +535,21 @@ function cmdGroups(n) {
 // group id), so a signal-cli-based client can import the thread it already
 // knows by that id. With `--media <dir>` each message's attachments and link
 // preview images are decrypted into that directory and listed on the row.
-function cmdExport(n, to, mediaDir) {
+function cmdExport(n, to, mediaDir, groupOnly = false) {
   if (!to) throw new Error("export needs --to <groupId | name | conversationId>");
+  if (groupOnly) {
+    // Check prerequisites before the first query can ask for Keychain access.
+    try {
+      accessSync(DB_PATH, constants.R_OK);
+      accessSync(CONFIG_JSON, constants.R_OK);
+    } catch { process.exitCode = 66; return; } // EX_NOINPUT
+    try { accessSync(SQLCIPHER, constants.X_OK); }
+    catch { process.exitCode = 69; return; } // EX_UNAVAILABLE
+  }
   const byGroupId = sql(
     `SELECT id FROM conversations WHERE type='group' AND groupId=${sqlStr(to)} LIMIT 1;`,
   );
+  if (groupOnly && !byGroupId.length) return console.log("[]");
   const convoId = byGroupId.length ? byGroupId[0].id : target(to).convoId;
   const rows = sql(
     `SELECT m.id AS mid, m.sent_at AS ts, m.type, m.body, m.sourceServiceId AS author, ` +
@@ -696,7 +710,8 @@ try {
   switch (cmd) {
     case "chats": case "recent": cmdChats(arg ? Number(arg) : 20); break;
     case "groups": cmdGroups(arg ? Number(arg) : 20); break;
-    case "export": cmdExport(arg ? Number(arg) : 300, to, mediaDir); break;
+    case "export":
+    case "export-group": cmdExport(arg ? Number(arg) : 300, to, mediaDir, cmd === "export-group"); break;
     case "status": cmdStatus(to); break;
     case "ack": cmdAck(to); break;
     case "read": cmdRead(arg ? Number(arg) : 15, to); break;

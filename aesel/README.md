@@ -596,6 +596,13 @@ the Slab marker and the transcript index. Both can be set per directory in
 `~/.config/aesel/profiles.json` — `/mode` prints the shape and says why the
 current session resolved the way it did.
 
+On Mac, [NCCd](https://aesthetic.computer/nccd/) can connect a local
+`nccd-mcp` server. Choose **NCCd → nccd-mcp… → Link Aesel Pro** and start
+a new Pro session with the open backend. It reads the app's entry in
+`~/.config/aesel/nccd/.mcp.json` as a fallback. Explicit user and project
+registrations win. The Claude and Codex backends use their own settings.
+See [setup and data access](https://aesthetic.computer/nccd-mcp/).
+
 Every session, pro or not, listens on an inbox: `$SLAB_HOME/inbox/<session>/
 inbox.sock`, advertised as `inbox_socket` in its Slab marker, with
 `messages.jsonl` beside it as the fallback a remote sender can append to. A

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Connect your MCP client to NCCd on your Mac to search the NELA Computer Club wiki, browse its code and catch up on your Signal circles.">
+  <title>NCCd MCP · NELA Computer Club</title>
+  <link rel="icon" href="../nccd/icon.png">
+  <style>
+    :root { --bg: #fff; --ink: #152921; --link: #006888; --accent: #00663e; --panel: #edf6f0; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #08100d; --ink: #e5f7ec; --link: #67d9ff; --accent: #52e9a7; --panel: #152b21; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--bg); font: 15px/1.55 ui-monospace, Menlo, monospace; }
+    main { max-width: 66ch; margin: auto; padding: 24px 18px 48px; }
+    a { color: var(--link); text-underline-offset: .2em; }
+    header { display: flex; align-items: center; gap: 14px; margin-top: 32px; }
+    header img { image-rendering: pixelated; }
+    h1, h2 { color: var(--accent); line-height: 1.15; }
+    h1 { margin: 0; font-size: clamp(2rem, 7vw, 3rem); }
+    h2 { font-size: 1.25rem; margin: 2rem 0 .5rem; }
+    ol { padding-left: 1.7em; }
+    li + li { margin-top: .75em; }
+    pre { background: var(--panel); padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    code { font: inherit; overflow-wrap: anywhere; }
+    footer { margin-top: 2rem; font-size: .875rem; }
+  </style>
+</head>
+<body>
+<main>
+  <nav aria-label="Site"><a href="../nccd/">← NCCd</a></nav>
+  <header><img src="../nccd/icon.png" width="56" height="56" alt=""><h1>NCCd MCP</h1></header>
+  <p>Ask your AI assistant to search the NELA Computer Club wiki, read issues on the club forge, or catch you up on a Signal circle linked to <a href="../nccd/">NCCd</a>.</p>
+
+  <h2>Connect on your Mac</h2>
+  <ol>
+    <li>Install <a href="../nccd/">NCCd 0.5.0 or later</a> in Applications and <a href="https://nodejs.org/en/download">Node.js</a> 18 or newer. Open NCCd and link the accounts you want to use.</li>
+    <li>Choose <b>NCCd → nccd-mcp…</b>. The app checks the bundled server and shows how many tools it found.</li>
+    <li>For Aesel, choose <b>Link Aesel Pro</b>. Start a new Pro session. If your version only reads project settings, start it in the link folder.
+      <pre><code>cd ~/.config/aesel/nccd &amp;&amp; aesel --pro</code></pre>
+    </li>
+    <li>For another client, choose <b>Copy MCP Config</b> and merge the <code>nccd-mcp</code> entry into its MCP settings. The local stdio command for a standard install is
+      <pre><code>/Applications/NCCd.app/Contents/MacOS/NCCd --mcp</code></pre>
+    </li>
+  </ol>
+  <h2>Try it</h2>
+  <p>Ask your assistant to run <code>status</code> with <code>localOnly</code> set to <code>true</code>. Then try “What did I miss in the last 24 hours?” Keep NCCd open to receive new messages.</p>
+  <p>Ask inside NCCd only uses local Signal checks and recent excerpts from MCP. External assistants can also read transcripts, search the wiki and change stars on the forge. Forgejo needs its own <a href="https://tangled.org/aesthetic.computer/core/blob/main/slab/nccd/README.md">authorization</a>.</p>
+  <p>Club content passed to an assistant follows its history and sharing settings. Only share what you have permission to share.</p>
+  <p>To disconnect, choose <b>Unlink Aesel</b> and restart Aesel Pro. Remove any entries you copied into other clients separately.</p>
+
+  <h2>Hosted server</h2>
+  <p>The hosted forge and wiki connection has been offline since December 10, 2026.</p>
+  <footer><a href="https://tangled.org/aesthetic.computer/core/tree/main/slab/nccd/mcp">NCCd MCP source</a></footer>
+</main>
+</body>
+</html>

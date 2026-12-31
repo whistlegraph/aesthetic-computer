@@ -23,6 +23,7 @@ func nccdMCPRead(_ args: [String]) {
     switch args.first {
     case "status":
         emit(["signalLinked": SignalEngine.account() != nil, "wikiSessionStored": Wiki().token != nil,
+              "reader": Bundle.main.infoDictionary?["CFBundleDisplayName"] as? String ?? "NCCd",
               "circles": conf.circles.map { $0.name } ] as [String: Any])
     case "wiki":
         guard args.count == 2 else { exit(1) }
@@ -35,20 +36,27 @@ func nccdMCPRead(_ args: [String]) {
             }
         }
         RunLoop.main.run()
-    case "transcript", "new":
+    case "transcript", "new", "local-new":
         guard args.count == 3, let since = Int64(args[2]), SignalEngine.account() != nil else {
             return emit(["error": "Signal link unavailable. Use auth signal."])
         }
-        let circles = conf.circles.filter { args[0] == "new" || $0.name == args[1] }
-        guard args[0] == "new" || circles.count == 1 else { return emit(["error": "Use an exact circle name from status."]) }
+        let local = args[0] == "local-new"
+        let circles = conf.circles.filter { args[0] != "transcript" || $0.name == args[1] }
+        guard args[0] != "transcript" || circles.count == 1 else { return emit(["error": "Use an exact circle name from status."]) }
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let result: [[String: Any]] = circles.map { circle in
             let log = CircleLog(groupId: circle.groupId, readOnly: true)
-            let rows = log.msgs.filter { $0.ts >= since && ($0.expires ?? .max) > now }
-            let limit = args[0] == "new" ? 5 : 100
+            let rows = log.msgs.filter { m in
+                guard m.ts >= since, (m.expires ?? .max) > now else { return false }
+                return !local || (m.expires == nil && m.kind == nil && !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            let limit = args[0] == "transcript" ? 100 : 5
             return ["circle": circle.name, "count": rows.count, "partial": log.hasUnreadableRecords,
-                    "messages": rows.suffix(limit).map { ["timestampMs": $0.ts, "sender": $0.name ?? "",
-                        "text": String($0.body.prefix(args[0] == "new" ? 500 : 4000))] as [String: Any] }]
+                    "messages": rows.suffix(limit).map { m -> [String: Any] in
+                        var row: [String: Any] = ["timestampMs": m.ts, "text": String(m.body.prefix(limit == 5 ? 500 : 4000))]
+                        if !local { row["sender"] = m.name ?? "" }
+                        return row
+                    }]
         }
         emit(result)
     default: exit(1)

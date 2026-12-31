@@ -12,8 +12,8 @@ itself, how to test with no screen, and the settings.
 ./build.sh --run    # the app as it ships, for this Mac
 ```
 
-`dev.sh` says at its top how it works. The development app starts no Signal
-engine and sends nothing.
+`dev.sh` describes the reload loop. Its app starts no Signal engine and only
+previews Ask questions. Use a regular build to connect Aesel.
 
 ## Release
 
@@ -44,6 +44,15 @@ another manifest (its `url` may be a `file://` zip) and brings the first check
 forward to six seconds.
 
 ## Test aids
+
+Run `./Tests/run.sh` on macOS for the Search / Ask integration tests. Give
+it an absolute directory to keep the offscreen PNGs. It builds a disposable
+app with a unique bundle ID, a fake Signal child, synthetic messages, a
+WebKit fixture and an intercepted Aesel transport. It checks review,
+removals, references, cancellation, sign-in errors and allowance changes
+without needing a member login or spending braincells. It also exercises
+the bundled stdio server, links and unlinks an isolated Aesel config, and
+checks that user edits survive. Install Node.js 18 or later to run it.
 
 A run with `NCC_SNAPSHOT` set is a test: no Dock icon, no focus, and its window
 is far off every screen, so a check can run while someone uses the Mac. The
@@ -85,8 +94,8 @@ the seal is sealed the first time the app reads it.
 - The Keychain lets the app that made the item read it. A build with another
   signature (ad-hoc, `./dev.sh`) makes macOS ask once. If the answer is no, the
   app shows no history and writes none.
-- If the Keychain item is deleted, the logs cannot be read. Import the history
-  again from the menu.
+- If the Keychain item is deleted, the logs cannot be read. Right-click a chat
+  and choose **Import History from Signal Desktop…** to recover available messages.
 - A message with a timer has `expires`. `CircleLog.prune` takes it out, with
   its files, at launch and once a minute.
 - Attachments are not sealed. signal-cli writes them, and its key store, as
@@ -104,7 +113,7 @@ club ships in this repo.
 | `peopleLedger` | optional `people.json`: names, colours, roles, badges |
 | `assetsDir` | optional club artwork for the rail icons |
 | `wikiURL` | the wiki, default `https://wiki.nela.computer` |
-| `desktopBridge` | optional path to `signal.mjs`, the Signal Desktop bridge that fills a first run with history; default is the copy in the app bundle |
+| `desktopBridge` | optional path to `signal.mjs`, the Signal Desktop bridge for manual imports (must support `export-group`); default is the copy in the app bundle |
 
 ## Parts
 
@@ -121,8 +130,13 @@ club ships in this repo.
 - `Sources/About.swift` — the About NCCd window
 - `Sources/Radio.swift` — KPBJ 95.9 FM, in the Netlabel tab
 - `Sources/UI.swift` — wordmark, rail, sheet, wiki pane, link panel, themes
+- `Sources/QueryBar.swift` — the bottom bar, independent drafts and source menu
+- `Sources/Ask.swift`, `AskView.swift`, `AskSources.swift` — review, local source selection and reference navigation
+- `Sources/Aesel.swift` — hosted allowance, inference and the text stream
+- `Sources/MCPLink.swift` — bundled server, Aesel registration and local MCP client
+- `Sources/MCP.swift` — signed reader for the local Signal logs and wiki
 - `Sources/App.swift` — the controller, and the entry points
-- `Launch/main.swift` — the release executable's one line
+- `Launch/main.swift` — CLI dispatch and app startup
 - `Dev/host.swift` — the development host, which loads the app's code as a library and loads it again
 
 ## Walkthrough video

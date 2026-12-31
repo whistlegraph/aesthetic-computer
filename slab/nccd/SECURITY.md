@@ -2,7 +2,7 @@
 
 How NCCd handles your Signal account, your club login and what it keeps on
 your Mac. Each part shows the code that does the work, what it guarantees, and
-where it stops. This describes NCCd 0.3.23.
+where it stops. This describes the Mac source in this checkout.
 
 NCCd is a beta by one developer. No outside party has audited it. It is not
 affiliated with Signal.
@@ -17,10 +17,10 @@ Each claim has one of three marks.
 
 ## The short answer
 
-| | Signal Desktop | NCCd 0.3.23 |
+| | Signal Desktop | NCCd on Mac, directly linked |
 | --- | --- | --- |
 | End-to-end encryption | libsignal | libsignal, through signal-cli |
-| Servers in the path | Signal's | Signal's, no others |
+| Signal message delivery | Signal's servers | Signal's servers |
 | How it joins your account | linked device | linked device |
 | Message history on disk | encrypted, key in the Keychain | encrypted, key in the Keychain |
 | Which chats it keeps | all of the account | the club's groups only |
@@ -56,7 +56,7 @@ p.arguments = ["--config", dir.path, "link", "-n", deviceName]
 ```
 
 - **In the code.** NCCd opens no socket to Signal itself. Every message goes through the `signal-cli` child.
-- **In the code.** NCCd keeps its own signal-cli folder, so it has its own device link. It does not read or change Signal Desktop's keys.
+- **In the code.** NCCd keeps its own signal-cli folder, so it has its own device link. Linking and receiving new messages do not use Signal Desktop's keys. Section 8 covers the optional history import.
 - **Relied on.** signal-cli encrypts and decrypts correctly with libsignal. Signal does not make, review or support signal-cli.
 - **Relied on.** You can remove NCCd from your phone at any time: Signal, Settings, Linked devices.
 
@@ -216,18 +216,20 @@ Edge cases:
 
 ## 8. History from Signal Desktop
 
-A new link has no past. If Signal Desktop is on the Mac, NCCd can read the
-club's groups from it, one time, from the menu. It runs `signal.mjs`, which
-opens Signal Desktop's database and only reads it.
+Right-click a chat and choose **Import History from Signal Desktop…** to
+copy up to 400 messages. Linking, starting the app and receiving new messages
+never trigger this import.
 
-- **In the code.** macOS asks you before it gives the key ("Signal Safe Storage"). If you say no, nothing is imported.
-- **In the code.** Only the club's groups are asked for, one at a time, by group id.
-- **In the code.** The import only reads the database. It changes nothing in Signal Desktop.
-
-Edge cases:
-
-- If you choose Always Allow, the program that asked (node) can open that key later with no question. Choose Allow.
-- The import writes the groups' pictures and files into NCCd's media folder as plain files. See section 5.
+- One confirmation starts one helper for the selected group. The bundled
+  `signal.mjs` checks for the database, configuration and SQLCipher before it
+  requests Keychain access. It opens the database read-only and matches only
+  the exact group ID.
+- The Keychain item “Signal Safe Storage” protects access to the entire Signal
+  Desktop database. macOS may name the requester “security”. **Deny** stops
+  this import without retrying. **Allow** grants access once. Avoid **Always
+  Allow**, which gives the requesting tool ongoing access.
+- NCCd stores imported pictures and files unencrypted in its media folder.
+  See section 5.
 
 ## 9. Notifications
 
@@ -267,18 +269,71 @@ Edge cases:
 - The server can hold back a new version, or offer an old one that is still newer than yours.
 - You can build the app yourself and skip updates. A copy that runs from a build folder does not update itself.
 
+## Ask Aesel
+
+Ask is optional. A hosted answer takes selected text outside Signal's
+end-to-end encryption. Only send material you have permission to share.
+
+- **Tested with synthetic data in `Tests/run.sh`.** Search and Ask have
+  separate drafts. Pressing Return prepares a review. Removed excerpts,
+  sender IDs, attachment paths, quoted replies, link previews and messages
+  on timers are excluded. The text itself may still contain names, links
+  or other identifying information. Check each excerpt.
+- **In the code.** `AskSources.swift` samples local messages and the open
+  wiki page. For recent repositories it requests up to five summaries in
+  the Code view, using the configured forge origin. The question stays
+  out of that request. A local Signal check needs no model or AC login.
+- **In the code.** `Gate.swift` gives Aesel its own browser sign-in. Its
+  refresh token lives under the app's bundle ID plus `.ask` in the login
+  Keychain. **Connect Aesel** can instead read an unexpired desktop access
+  token from `~/.ac-token` for this session. Signing out of Ask leaves that
+  file and the Signal and NCC logins alone.
+- **Tested with synthetic data.** The send action rechecks the balance
+  and asks again if it detects a switch to purchased braincells. The
+  server settles usage. Concurrent requests on other devices can change
+  the balance between check and settlement. Stop cannot undo work already
+  performed.
+- **In the code.** `Aesel.swift` sends one reviewed question and its
+  numbered excerpts and coverage notes to hosted inference. Answers are
+  plain text. Only valid reference numbers can open a reviewed source.
+  There are no model-controlled tools, sends or account actions.
+- **Limits.** The question and result stay in memory until cleared,
+  replaced or the app quits. Clearing, signing out or deleting a Signal
+  message cannot recall a request already sent to Aesel or its provider.
+  Their retention practices apply to those copies.
+
+## Local MCP server
+
+- The Mac app includes `nccd-mcp`. It communicates over standard input
+  and output. It opens no listening port for MCP. A local Node.js runtime
+  and the MCP clients you configure are part of the trust boundary.
+- The in-app client calls only `status` and `new` with `localOnly: true`.
+  Those calls skip Forgejo. The local reader skips timed messages and
+  sender fields. NCCd matches excerpts to open messages before review.
+  The model cannot start tools.
+- **Link Aesel Pro** writes the executable and `--mcp` argument to an
+  owner-only file. Unlinking preserves changed registrations. Stop or
+  restart existing sessions and remove any separate entries as well.
+- External clients have broader access. They can read club transcripts,
+  request login, search the wiki and access Forgejo using their configured
+  credentials, including changing stars. Their providers may receive and
+  retain data without NCCd’s Ask review. Use clients you trust.
+
 ## 11. Every place NCCd connects to
 
 | Host | When | What goes |
 | --- | --- | --- |
 | Signal's servers | always, through signal-cli | your encrypted messages |
-| `wiki.nela.computer` | when you sign into NCC | your session, the pages you open |
-| `git.nela.computer` | when you open the Code tab | your session, as a browser |
+| `wiki.nela.computer` | when signed into NCC | your session, pages and wiki searches |
+| `git.nela.computer` | Code, a repository preview or an external Forgejo tool | browser session and repository requests |
+| `hi.aesthetic.computer` | AC browser sign-in and renewal | OAuth requests |
+| `aesthetic.computer` | Aesel allowance, then a confirmed send | AC access token, reviewed text on inference only |
+| configured gate | when using a gate | authenticated Signal relay and club login |
 | `assets.aesthetic.computer` | each half hour | a request for the manifest, nothing about you |
 | `stream.kpbj.fm` | the radio, in the Netlabel tab | a request for the stream |
 | other hosts | a picture on a wiki page | a request for the picture |
 
-- **In the code.** There is no analytics, no crash report and no account at Aesthetic Computer.
+- **In the code.** NCCd sends no analytics or crash reports. Hosted inference records account usage to settle braincells.
 - **In the code.** NCCd does not fetch a link that is in a message. A link preview shows what the sender attached. A click opens the link in your browser.
 - **In the code.** NCCd sends text and mentions. It makes no link preview of its own.
 
@@ -290,7 +345,6 @@ Today:
 
 - **It keeps less.** Signal Desktop keeps the whole account. NCCd keeps the club's groups and deletes the rest as it arrives.
 - **It shows messages as text.** A message is never drawn as a web page. The two web views show the club's login and the club's forge only.
-- **It is small.** About 6,400 lines of Swift in 14 files, with Apple's frameworks and no other library. A member can read all of it.
 - **You can build it.** `./build.sh` makes the app from the source you read.
 
 With more work:

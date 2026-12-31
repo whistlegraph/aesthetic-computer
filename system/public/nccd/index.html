@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NCCd</title>
-<meta name="description" content="NCCd is a Mac app for the NELA Computer Club: the club's Signal circles, their roles and the club wiki in one window.">
+<meta name="description" content="Signal chats, wiki and code for NELA Computer Club. Preview Ask Aesel on Mac or connect your assistant to the bundled NCCd MCP server.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#BFE8CF">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0B3A4A">
@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icon.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="NCCd">
-<meta property="og:description" content="A Mac app for the NELA Computer Club: the club's Signal circles, their roles and the club wiki in one window.">
+<meta property="og:description" content="Signal chats, wiki and code for NELA Computer Club. Preview Ask Aesel on Mac or connect your assistant to the bundled NCCd MCP server.">
 <meta property="og:url" content="https://aesthetic.computer/nccd/">
 <meta property="og:image" content="https://aesthetic.computer/nccd/icon.png">
 <style>
@@ -43,16 +43,16 @@ p { margin: 0; }
 .donut { display: block; flex: 0 0 74px; width: 74px; height: 74px; }
 .donut .dough { fill: var(--dough); } .donut .icing { fill: var(--cyan); } .donut .hole { fill: var(--ground); }
 
-.lede { margin-top: 10px; font-size: 13px; }
+.lede { margin-top: 12px; font-size: 15px; }
 
 .download { display: block; margin-top: 12px; background: var(--cyan); color: var(--cyan-ink);
   text-decoration: none; font-weight: 700; font-size: 15px; line-height: 1.2; padding: 10px 12px;
   box-shadow: 4px 4px 0 var(--d-under); }
 .download:active { transform: translate(3px, 3px); box-shadow: 3px 3px 0 var(--d-under); }
-.facts { margin-top: 9px; color: var(--faint); font-size: 11px; }
-.facts.linux { margin-top: 3px; } .facts.linux a { color: inherit; } .facts code { font: inherit; }
+.facts { margin-top: 10px; color: var(--faint); font-size: 12px; }
+.facts.linux { margin-top: 4px; } .facts.linux a { color: inherit; } .facts code { font: inherit; }
 
-h2 { margin: 16px 0 0; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+h2 { margin: 16px 0 0; font-size: 14px; }
 ol { list-style: none; margin: 6px 0 0; padding: 0; counter-reset: step; }
 ol li { counter-increment: step; position: relative; background: var(--paper);
   padding: 6px 10px 6px 36px; margin-bottom: 2px; min-height: 0; }
@@ -68,23 +68,30 @@ ol li::before { content: counter(step); position: absolute; left: 0; top: 0; bot
 .sec { margin: 6px 0 0; padding: 8px 10px; font-size: 12px; list-style: none; background: var(--paper); }
 .sec li + li { margin-top: 4px; }
 footer { margin-top: 14px; color: var(--faint); font-size: 11px; }
-.sum { margin-top: 4px; font-size: 9px; overflow-wrap: anywhere; }
+.sum { margin-top: 4px; font-size: 10px; overflow-wrap: anywhere; }
 .badge { display: inline-flex; align-items: center; gap: 5px; color: #fff; font-weight: 700; font-size: 11px;
   padding: 2px 7px 2px 6px; border-radius: 3px; margin-right: 6px; vertical-align: 1px; white-space: nowrap; }
 .badge svg { width: 10px; height: 10px; fill: #fff; shape-rendering: crispEdges; }
 /* the wordmark's NCC is never the donut's cyan: in the dark it is the club green */
 @media (prefers-color-scheme: dark) { .mark .ncc { fill: #00D080 !important; } .mark .ncc-under { fill: #00603A !important; } }
-@media (min-width: 900px) {
-  main { max-width: 900px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; align-items: start; }
-  .top, .lede, .download, .facts, .wide, footer { grid-column: 1 / -1; }
-  .lede { max-width: 62ch; } .download { max-width: 420px; }
-  .col { min-width: 0; }
+.intro, .col, figure { min-width: 0; }
+figure { margin: 20px 0 0; }
+figure img { display: block; width: 100%; height: auto; box-shadow: 4px 4px 0 var(--d-under); }
+figcaption { font-size: 11px; color: var(--faint); margin-top: 8px; }
+.col p { margin-top: 6px; }
+code { font: inherit; overflow-wrap: anywhere; }
+a:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+@media (min-width: 840px) {
+  main { max-width: 1000px; padding: 34px 28px; display: grid; grid-template-columns: 4fr 5fr; gap: 6px 28px; align-items: start; }
+  figure { margin-top: 2px; }
+  .wide, footer { grid-column: 1 / -1; }
 }
 </style>
 </head>
 <body>
 <main>
 
+<div class="intro">
 <div class="top">
 <svg class="mark" viewBox="0 0 245 75" role="img" aria-label="NCCd">
 <defs><linearGradient id="shine" x1="0" y1="0.35" x2="1" y2="0.65"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="0.5" stop-color="#fff" stop-opacity="0.8"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
@@ -93,46 +100,58 @@ footer { margin-top: 14px; color: var(--faint); font-size: 11px; }
 <g clip-path="url(#word)"><rect class="shine" x="-90" y="-10" width="80" height="95" fill="url(#shine)"/></g></svg>
 </div>
 
-<p class="lede">NCCd is a Mac and Linux app for the NELA Computer Club. It shows the club's Signal chats
-and circles and the club wiki in one window. The d is for donut.</p>
+<p class="lede">The NELA Computer Club’s Signal chats, wiki and code in one window. The d is for donut.</p>
 
-<a class="download" id="dl" href="https://aesthetic.computer/api/download?app=nccd&amp;file=NCCd-0.3.22.dmg" download>Download NCCd <span id="ver">0.3.22</span> ↓</a>
-<p class="facts">beta · macOS 13 or later · Apple silicon and Intel · <span id="size">1296 KB</span></p>
-<p class="facts linux">Linux: <a id="dl-linux" href="https://aesthetic.computer/api/download?app=nccd&amp;file=nccd-0.1.0-1.fc45.x86_64.rpm">NCCd <span id="lver">0.1.0</span> for Fedora</a> · x86_64 · <span id="lsize">7.9 MB</span> · open it with Software, or <code>sudo dnf install</code> it</p>
+<a class="download" id="preview" href="https://assets.aesthetic.computer/nccd/NCCd-0.5.0.dmg" download>Try NCCd 0.5.0 for Mac ↓</a>
+<p class="facts">Preview · macOS 13+ · Apple silicon and Intel · 1814 KB</p>
+<p class="facts" id="current"><a id="dl" href="https://aesthetic.computer/api/download?app=nccd&amp;file=NCCd-0.4.0.dmg" download>Mac beta <span id="ver">0.4.0</span></a> · <span id="size">1470 KB</span></p>
+<p class="facts linux"><a id="dl-linux" href="https://aesthetic.computer/api/download?app=nccd&amp;file=nccd-0.1.0-1.fc45.x86_64.rpm">NCCd <span id="lver">0.1.0</span> for Fedora</a> · x86_64 · <span id="lsize">7.9 MB</span></p>
+</div>
 
-<div class="col"><h2>How it works</h2>
+<figure>
+  <a href="ask.png" aria-label="Enlarge the example review in Ask Aesel"><img src="ask.png" width="1620" height="1060" alt="Two sample chat excerpts with Remove controls and the free and purchased balances beside Search and Ask."></a>
+  <figcaption>A sample review before sending. Click to enlarge.</figcaption>
+</figure>
+
+<div class="col" id="ask"><h2>Search / Ask</h2>
+<p>In the Mac preview, switch from <b>Search</b> to <b>Ask</b> in the bottom bar. Try “What did I miss?” or ask about the open wiki page.</p>
+<p>Press Return to review the excerpts. Remove anything you don’t want to share. <b>Send to Aesel</b> sends the question and reviewed text to Aesel and its model provider, outside Signal.</p>
+<p>Connect your Aesthetic Computer account to see your daily allowance. Answers use free braincells first, then purchased ones. “Is Signal working?” runs on your Mac for free.</p></div>
+
+<div class="col" id="mcp"><h2>nccd-mcp</h2>
+<p>The Mac app includes a local MCP server. Ask uses it to check Signal and find recent messages. It can also read the local chat log directly if Node.js is missing.</p>
+<p>To use the server with your own assistant, install Node.js 18 or newer. Open <b>NCCd → nccd-mcp…</b> and choose <b>Link Aesel Pro</b> or <b>Copy MCP Config</b>.</p>
+<p>External assistants can read club messages. Their own history and sharing settings apply.</p>
+<p><a href="../nccd-mcp/">Set up nccd-mcp →</a></p></div>
+
+<div class="col"><h2>Set up your Mac</h2>
 <ol>
-  <li>Open it. If your Mac has Homebrew, NCCd installs its Signal engine (signal-cli) itself.</li>
-  <li><span class="badge" style="background:#3A76F0"><svg viewBox="0 0 24 24" aria-hidden="true" style="width:12px;height:12px;shape-rendering:auto"><path d="M12 0q-.934 0-1.83.139l.17 1.111a11 11 0 0 1 3.32 0l.172-1.111A12 12 0 0 0 12 0M9.152.34A12 12 0 0 0 5.77 1.742l.584.961a10.8 10.8 0 0 1 3.066-1.27zm5.696 0-.268 1.094a10.8 10.8 0 0 1 3.066 1.27l.584-.962A12 12 0 0 0 14.848.34M12 2.25a9.75 9.75 0 0 0-8.539 14.459c.074.134.1.292.064.441l-1.013 4.338 4.338-1.013a.62.62 0 0 1 .441.064A9.7 9.7 0 0 0 12 21.75c5.385 0 9.75-4.365 9.75-9.75S17.385 2.25 12 2.25m-7.092.068a12 12 0 0 0-2.59 2.59l.909.664a11 11 0 0 1 2.345-2.345zm14.184 0-.664.909a11 11 0 0 1 2.345 2.345l.909-.664a12 12 0 0 0-2.59-2.59M1.742 5.77A12 12 0 0 0 .34 9.152l1.094.268a10.8 10.8 0 0 1 1.269-3.066zm20.516 0-.961.584a10.8 10.8 0 0 1 1.27 3.066l1.093-.268a12 12 0 0 0-1.402-3.383M.138 10.168A12 12 0 0 0 0 12q0 .934.139 1.83l1.111-.17A11 11 0 0 1 1.125 12q0-.848.125-1.66zm23.723.002-1.111.17q.125.812.125 1.66c0 .848-.042 1.12-.125 1.66l1.111.172a12.1 12.1 0 0 0 0-3.662M1.434 14.58l-1.094.268a12 12 0 0 0 .96 2.591l-.265 1.14 1.096.255.36-1.539-.188-.365a10.8 10.8 0 0 1-.87-2.35m21.133 0a10.8 10.8 0 0 1-1.27 3.067l.962.584a12 12 0 0 0 1.402-3.383zm-1.793 3.848a11 11 0 0 1-2.345 2.345l.664.909a12 12 0 0 0 2.59-2.59zm-19.959 1.1L.357 21.48a1.8 1.8 0 0 0 2.162 2.161l1.954-.455-.256-1.095-1.953.455a.675.675 0 0 1-.81-.81l.454-1.954zm16.832 1.769a10.8 10.8 0 0 1-3.066 1.27l.268 1.093a12 12 0 0 0 3.382-1.402zm-10.94.213-1.54.36.256 1.095 1.139-.266c.814.415 1.683.74 2.591.961l.268-1.094a10.8 10.8 0 0 1-2.35-.869zm3.634 1.24-.172 1.111a12.1 12.1 0 0 0 3.662 0l-.17-1.111q-.812.125-1.66.125a11 11 0 0 1-1.66-.125"/></svg>Signal</span> Link Signal to chat: announcements, chat, and circles. Scan a QR code with your phone, as you do for Signal Desktop.</li>
-  <li><span class="badge" style="background:#006888"><svg viewBox="0 0 8 8" aria-hidden="true"><path d="M0 0h1v1h-1zM1 0h1v1h-1zM6 0h1v1h-1zM7 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM2 1h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM6 2h1v1h-1zM7 2h1v1h-1zM0 3h1v1h-1zM1 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM7 3h1v1h-1zM0 4h1v1h-1zM1 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM6 4h1v1h-1zM7 4h1v1h-1zM0 5h1v1h-1zM1 5h1v1h-1zM5 5h1v1h-1zM6 5h1v1h-1zM7 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM6 6h1v1h-1zM7 6h1v1h-1z"/></svg>NCC</span> Sign into NCC for wiki &amp; code. The club login shows inside the app.</li>
+  <li>Drag NCCd into Applications and open it. With Homebrew, NCCd can install signal-cli for you.</li>
+  <li><span class="badge" style="background:#3A76F0"><svg viewBox="0 0 24 24" aria-hidden="true" style="width:12px;height:12px;shape-rendering:auto"><path d="M12 0q-.934 0-1.83.139l.17 1.111a11 11 0 0 1 3.32 0l.172-1.111A12 12 0 0 0 12 0M9.152.34A12 12 0 0 0 5.77 1.742l.584.961a10.8 10.8 0 0 1 3.066-1.27zm5.696 0-.268 1.094a10.8 10.8 0 0 1 3.066 1.27l.584-.962A12 12 0 0 0 14.848.34M12 2.25a9.75 9.75 0 0 0-8.539 14.459c.074.134.1.292.064.441l-1.013 4.338 4.338-1.013a.62.62 0 0 1 .441.064A9.7 9.7 0 0 0 12 21.75c5.385 0 9.75-4.365 9.75-9.75S17.385 2.25 12 2.25m-7.092.068a12 12 0 0 0-2.59 2.59l.909.664a11 11 0 0 1 2.345-2.345zm14.184 0-.664.909a11 11 0 0 1 2.345 2.345l.909-.664a12 12 0 0 0-2.59-2.59M1.742 5.77A12 12 0 0 0 .34 9.152l1.094.268a10.8 10.8 0 0 1 1.269-3.066zm20.516 0-.961.584a10.8 10.8 0 0 1 1.27 3.066l1.093-.268a12 12 0 0 0-1.402-3.383M.138 10.168A12 12 0 0 0 0 12q0 .934.139 1.83l1.111-.17A11 11 0 0 1 1.125 12q0-.848.125-1.66zm23.723.002-1.111.17q.125.812.125 1.66c0 .848-.042 1.12-.125 1.66l1.111.172a12.1 12.1 0 0 0 0-3.662M1.434 14.58l-1.094.268a12 12 0 0 0 .96 2.591l-.265 1.14 1.096.255.36-1.539-.188-.365a10.8 10.8 0 0 1-.87-2.35m21.133 0a10.8 10.8 0 0 1-1.27 3.067l.962.584a12 12 0 0 0 1.402-3.383zm-1.793 3.848a11 11 0 0 1-2.345 2.345l.664.909a12 12 0 0 0 2.59-2.59zm-19.959 1.1L.357 21.48a1.8 1.8 0 0 0 2.162 2.161l1.954-.455-.256-1.095-1.953.455a.675.675 0 0 1-.81-.81l.454-1.954zm16.832 1.769a10.8 10.8 0 0 1-3.066 1.27l.268 1.093a12 12 0 0 0 3.382-1.402zm-10.94.213-1.54.36.256 1.095 1.139-.266c.814.415 1.683.74 2.591.961l.268-1.094a10.8 10.8 0 0 1-2.35-.869zm3.634 1.24-.172 1.111a12.1 12.1 0 0 0 3.662 0l-.17-1.111q-.812.125-1.66.125a11 11 0 0 1-1.66-.125"/></svg>Signal</span> Scan the QR code with Signal on your phone to link your chats.</li>
+  <li><span class="badge" style="background:#006888"><svg viewBox="0 0 8 8" aria-hidden="true"><path d="M0 0h1v1h-1zM1 0h1v1h-1zM6 0h1v1h-1zM7 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM2 1h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM6 2h1v1h-1zM7 2h1v1h-1zM0 3h1v1h-1zM1 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM7 3h1v1h-1zM0 4h1v1h-1zM1 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM6 4h1v1h-1zM7 4h1v1h-1zM0 5h1v1h-1zM1 5h1v1h-1zM5 5h1v1h-1zM6 5h1v1h-1zM7 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM6 6h1v1h-1zM7 6h1v1h-1z"/></svg>NCC</span> Sign in for the wiki and code.</li>
 </ol>
-<p class="note">The two logins are separate. Neither is required.</p></div>
+<p class="note">You can use either login on its own.</p></div>
 
-<div class="col"><h2>Good to know</h2>
+<div class="col"><h2>Signal history</h2>
 <ul class="know">
-  <li>Messages stay end-to-end encrypted. NCCd is a linked device, signal-cli does the encryption, and no Aesthetic Computer server is in the path.</li>
-  <li>NCCd updates itself. It verifies the hash and the signature of each update.</li>
-  <li>The app is signed and notarized by Apple. It has no analytics. The <a href="https://github.com/whistlegraph/aesthetic-computer/tree/main/slab/nccd">source</a> is public.</li>
-  <li>The download link counts downloads. It keeps your address only as a keyed hash.</li>
-  <li>To remove NCCd, unlink it in Signal on your phone and delete the app.</li>
+  <li>The Mac preview skips Signal Desktop history at launch. New messages arrive through your linked device.</li>
+  <li>For older messages, right-click a chat and choose <b>Import History from Signal Desktop…</b>.</li>
+  <li>If macOS asks for Signal Safe Storage, <b>Deny</b> skips the import. You can still receive new messages.</li>
 </ul></div>
 
-<div class="col wide"><h2>Security</h2>
+<div class="col wide"><h2>Privacy and updates</h2>
 <ul class="sec">
-  <li><b>Same as Signal Desktop:</b> a linked device, Signal's own encryption library, Signal's servers and no others.</li>
-  <li><b>Same:</b> the chat log on your Mac is encrypted, and its key is in your Keychain.</li>
-  <li><b>Same:</b> disappearing messages and messages deleted for everyone go from the log.</li>
-  <li><b>Less kept:</b> NCCd keeps the club's groups only. It drops the rest of your account as it arrives.</li>
-  <li><b>Behind:</b> pictures, files and Signal's keys are not encrypted on your Mac. They are in folders that only your account can read.</li>
-  <li><b>Know this:</b> the engine, signal-cli, is not made or reviewed by Signal. NCCd is a beta with no outside audit.</li>
-</ul>
-<p class="note"><a href="https://github.com/whistlegraph/aesthetic-computer/blob/main/slab/nccd/SECURITY.md">Read the security file</a>: the code for each part, what we tested, and the edge cases.</p></div>
+  <li>Signal messages are end-to-end encrypted. NCCd keeps the club’s chats in an encrypted log on your Mac. Attachments and signal-cli keys are stored in your account’s files without extra encryption.</li>
+  <li>Signal does not develop or review signal-cli. NCCd is a beta and has had no independent security audit. <a href="https://tangled.org/aesthetic.computer/core/blob/main/slab/nccd/SECURITY.md">Read the security notes</a>.</li>
+  <li>The Mac app is signed and notarized. It checks each update’s hash and signature before installing it. <a href="https://tangled.org/aesthetic.computer/core/tree/main/slab/nccd">Browse the source</a>.</li>
+  <li>The download counter keeps a keyed hash of your address. To remove NCCd, unlink it in Signal on your phone and delete the app.</li>
+</ul></div>
 
 <footer>
-<p>NCCd <span id="foot">0.3.22</span> · <a href="https://nela.computer">nela.computer</a> ·
-<a href="https://aesthetic.computer">aesthetic.computer</a></p>
+<p><a href="https://nela.computer">nela.computer</a> · <a href="https://aesthetic.computer">aesthetic.computer</a></p>
 <p>Signal is a trademark of Signal Technology Foundation.</p>
-<p class="sum">sha256 <span id="sum">2b04468f007a0e7687e9893656c22d2ebd78d88d9c424a7963fcbf6d21057b3e</span></p>
+<p class="sum">Mac preview 0.5.0 SHA-256 <span id="preview-sum">2777e8164045bf8242df4f1bc40dc6d18370be4b50b61df24405bacf4ae67e80</span></p>
+<p class="sum">Mac beta <span id="foot">0.4.0</span> SHA-256 <span id="sum">bb20d0e61eb84d8c11f68733344525762294f2096417b8684397bfdf6e521e43</span></p>
 <p class="sum">Linux sha256 <span id="lsum">548624cf01966f0737d5ccaec7ff9d4b50b3aca1446e9a2bdc0445b8e1ad2c82</span></p>
 </footer>
 
@@ -143,6 +162,13 @@ fetch("https://assets.aesthetic.computer/nccd/latest.json", { cache: "no-store" 
   .then((r) => (r.ok ? r.json() : null))
   .then((m) => {
     if (!m || !/^\d+(\.\d+){1,2}$/.test(m.version) || !/^[0-9a-f]{64}$/.test(m.dmgSha256 || "")) return;
+    const newer = m.version.split(".").map(Number);
+    if (newer[0] > 0 || newer[1] >= 5) {
+      document.getElementById("preview").remove();
+      document.getElementById("current").classList.add("download");
+      document.getElementById("current").classList.remove("facts");
+      document.getElementById("preview-sum").parentElement.remove();
+    }
     const file = "NCCd-" + m.version + ".dmg";
     document.getElementById("dl").href = "https://aesthetic.computer/api/download?app=nccd&file=" + file;
     document.getElementById("ver").textContent = m.version;

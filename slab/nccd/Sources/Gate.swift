@@ -49,32 +49,36 @@ enum ACLogin {
     static let port: UInt16 = 44233
     static let redirect = "http://localhost:44233/callback"
     static let ended = "the aesthetic.computer login has ended; sign in again"
-    private static let service = Paths.id + ".ac"
-    private static var query: [CFString: Any] { [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "refresh"] }
+    enum Role { case gate, ask }
+    private static func query(_ role: Role) -> [CFString: Any] {
+        let service = Paths.id + (role == .gate ? ".ac" : ".ask")
+        return [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "refresh"]
+    }
 
-    static func kept() -> String? {
-        var q = query
+    static func kept(_ role: Role) -> String? {
+        var q = query(role)
         q[kSecReturnData] = true
         var out: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
               let s = String(data: d, encoding: .utf8), !s.isEmpty else { return nil }
         return s
     }
-    static func keep(_ refresh: String) {
+    static func keep(_ refresh: String, role: Role) {
+        let query = query(role)
         SecItemDelete(query as CFDictionary)
         var add = query
         add[kSecValueData] = Data(refresh.utf8)
-        add[kSecAttrLabel] = "NCCd aesthetic.computer login"
+        add[kSecAttrLabel] = role == .gate ? "NCCd aesthetic.computer login" : "NCCd Aesel login"
         SecItemAdd(add as CFDictionary, nil)
     }
-    static func forget() { SecItemDelete(query as CFDictionary) }
+    static func forget(_ role: Role = .gate) { SecItemDelete(query(role) as CFDictionary) }
 
     // The kept login. It is renewed on first use, not here, so a Mac that starts
     // offline still starts. Test aid: NCC_GATE_TOKEN is an access token, used as
     // it is and never kept.
-    static func resume() -> ACSession? {
-        if let t = ProcessInfo.processInfo.environment["NCC_GATE_TOKEN"], !t.isEmpty { return ACSession(refresh: "", access: t) }
-        return kept().map { ACSession(refresh: $0) }
+    static func resume(_ role: Role = .gate) -> ACSession? {
+        if role == .gate, let t = ProcessInfo.processInfo.environment["NCC_GATE_TOKEN"], !t.isEmpty { return ACSession(refresh: "", access: t) }
+        return kept(role).map { ACSession(refresh: $0, role: role) }
     }
 
     static func token(_ body: [String: String]) throws -> [String: Any] {
@@ -92,16 +96,31 @@ enum ACLogin {
     }
 }
 
-final class ACSession {
+final class ACSession: @unchecked Sendable {
     private let lock = NSLock()
     private var access: String
     private var until: Date
     private var refresh: String
 
-    init(refresh: String, access: String? = nil) {
+    private let role: ACLogin.Role
+    init(refresh: String, access: String? = nil, role: ACLogin.Role = .gate) {
+        self.role = role
         self.refresh = refresh
         self.access = access ?? ""
         until = access == nil ? .distantPast : Date().addingTimeInterval(3600)
+    }
+
+    fileprivate func remember() {
+        if !refresh.isEmpty { ACLogin.keep(refresh, role: role) }
+    }
+
+    // Once signed out, a concurrent refresh cannot recreate the saved login.
+    func signOut() {
+        lock.lock()
+        defer { lock.unlock() }
+        access = ""
+        refresh = ""
+        ACLogin.forget(role)
     }
 
     // A token for the gate, renewed when it has less than a minute left. Blocking.
@@ -128,7 +147,7 @@ final class ACSession {
         // Auth0 may rotate the refresh token: the new one is kept.
         if let r = t["refresh_token"] as? String, r != refresh {
             refresh = r
-            ACLogin.keep(r)
+            ACLogin.keep(r, role: role)
         }
     }
 }
@@ -153,7 +172,9 @@ final class ACSignIn {
         return Data(bytes)
     }
 
-    init() throws {
+    private let role: ACLogin.Role
+    init(role: ACLogin.Role = .gate) throws {
+        self.role = role
         verifier = Self.b64(Self.random(32))
         state = Self.b64(Self.random(16))
         let challenge = Self.b64(Data(SHA256.hash(data: Data(verifier.utf8))))
@@ -220,15 +241,14 @@ final class ACSignIn {
     private func trade(_ code: String) {
         guard !over, !trading else { return }
         trading = true
-        let verifier = self.verifier
+        let verifier = self.verifier, role = self.role
         DispatchQueue.global().async { [weak self] in
             let r: Result<ACSession, GateError>
             do {
                 let t = try ACLogin.token(["grant_type": "authorization_code", "client_id": ACLogin.clientId,
                                            "code_verifier": verifier, "code": code, "redirect_uri": ACLogin.redirect])
                 guard let refresh = t["refresh_token"] as? String else { throw GateError(message: "aesthetic.computer gave no refresh token") }
-                ACLogin.keep(refresh)
-                let s = ACSession(refresh: refresh)
+                let s = ACSession(refresh: refresh, role: role)
                 try s.adopt(t)
                 r = .success(s)
             } catch {
@@ -241,6 +261,7 @@ final class ACSignIn {
     private func end(_ r: Result<ACSession, GateError>) {
         guard !over else { return }
         over = true
+        if case .success(let session) = r { session.remember() }
         listener.cancel()
         let done = self.done
         self.done = nil

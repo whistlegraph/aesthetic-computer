@@ -30,7 +30,8 @@ A new source file needs nothing: both builds take `Sources/*.swift`.
 Sources/     the app (one module, no top-level statements)
 Launch/      main.swift: the release executable's one line, nccdRun()
 Dev/         host.swift: the development host (dlopen, nccd_boot, nccd_teardown)
-Resources/   Info.plist (the version lives here), AppIcon.icns
+Resources/   Info.plist (the version lives here), AppIcon.icns, Aesel.png
+Tests/       offline macOS integration tests
 build.sh  dev.sh  dist.sh  release.sh  make-icon.swift
 engine/      the Signal engine (Rust, on libsignal); the Linux app links it
 linux/       NCCd for Linux: GTK 4 + libadwaita, its own map in linux/README.md
@@ -47,6 +48,9 @@ Keychain). A change to what is kept, or how, is made in both.
 | --- | --- | --- |
 | `App.swift` | the controller, and the entry points | all state (below); every decision about what shows |
 | `UI.swift` | the views | `Theme`, `Pixel`, `Grain`, `Tab`, `RailRow`, `LogoTab`, `Unibar`, `LinkPanel`, `MentionList`, `MainView` |
+| `QueryBar.swift` | the bottom bar | Search and Ask drafts, scope and submit controls |
+| `Ask.swift`, `AskView.swift`, `AskSources.swift` | the read-only assistant | local review, allowed actions, numbered excerpts and destinations |
+| `Aesel.swift` | Aesel transport | allowance, single reviewed request, streamed answer and charge |
 | `Donut.swift` | the home screen's 3D donut | `Donut` (colours, flat mark), `CircleDiagram` (SceneKit scene, tokens, names, the message bubbles that float off them) |
 | `Markdown.swift` | a wiki page as typed text | `Markdown.render` |
 | `Wiki.swift` | the wiki's API (Outline) | token, collections, page tree, pages, pictures, search |
@@ -66,13 +70,14 @@ Keychain). A change to what is kept, or how, is made in both.
 | which place is open | `onStart` (donut), `onSearch`, `selected` (a circle), `main.wikiOpen` | `currentTab` reads them; `go(_:)` is the one way to change place |
 | the circles | `circles: [Circle]` | config + log + members; index is the tab's index |
 | the two logins | `account` (Signal), `nccName` + `wiki.token` (NCC) | separate; neither needs the other |
+| Ask | `main.query.asking`, `ask: AskState` | separate AC login, balance, current review and answer in memory |
 | the wiki | `wikiTree`, `openDoc`, `startDoc` | `drawWiki()` draws the tab |
 | messages on their way | `pending[groupId]` | shown glimmering; removed when Signal answers |
 | circle windows | `satellites` | each a `MainView(solo: true)` |
 | kept between launches | `UserDefaults`: `read.<groupId>`, `appearance`, `zoom`, `tabsOnTop`, `resume.*` | |
 
 Places have an index: a circle is its index in `circles`; the donut is `-1`,
-the wiki `-2`, the search `-3`, the login `-4`, the code `-5`.
+the wiki `-2`, Search / Ask `-3`, the login `-4`, the code `-5`.
 
 ## How a change moves
 
@@ -80,6 +85,14 @@ the wiki `-2`, the search `-3`, the login `-4`, the code `-5`.
   → `CircleLog.add` (to disk) → `refresh()`.
 - **Something is picked.** A tab, a token, a line under the donut or a search
   result calls `main.onSelect(index)` → `App.go` → `refresh()`.
+- **nccd-mcp.** The bundled stdio server launches this app with
+  `--mcp-read`. Ask calls only `status` and `new` with `localOnly: true`.
+  An optional Aesel client entry lives in `$AESEL_CONFIG_DIR/nccd/.mcp.json`
+  (default `~/.config/aesel/nccd/.mcp.json`). It holds a command path and
+  one argument, `--mcp`.
+- **Ask.** Return calls `prepareAsk()`. Only the review's send link calls
+  `sendAsk()`. It rechecks the allowance and sources, streams one answer
+  and refreshes the meter. The model cannot invoke tools.
 - **`refresh()` is the one place the sheet is decided.** It reads the state
   and tells `MainView` what to show: `show(...)` (colours, roles, composer),
   then one of `render` (a ledger), `renderBlank` (the donut has the sheet),
@@ -94,21 +107,18 @@ the wiki `-2`, the search `-3`, the login `-4`, the code `-5`.
 Three planes that share the window: the tabs, the sheet, the wiki. A plane
 that is not showing is hidden and steps out of the chain of constraints; it is
 never given no width (its insides cannot be laid out in nothing, and AppKit
-stops the app). `fold(width:)` decides which planes show; `fitRail(height:)`
-and `fitTop(width:)` decide how much the tabs show. All three run when the
-size or the contents change, never inside a layout pass.
+stops the app). `fold(width:)` decides which planes show. `fitRail(height:)`
+and `fitQuery()` adjust the tabs and bottom bar as the window changes.
 
 Two arrangements of the tabs (View → Tabs on Top, `tabsOnTop`):
 
-- **down the side**: `LogoTab` (the donut's tab), then a `RailRow` for each
-  place; the two logins at the foot.
-- **on top**: the unibar. One bar (`LogoTab` + `Unibar`) that says where you
-  are; a tap drops down the list of every place (`drop`, `dropStack`, the same
-  `RailRow`s). The logins are a task bar along the bottom.
+- **Down the side** uses `LogoTab` followed by a `RailRow` for each place.
+- **On top** uses `LogoTab` and `Unibar`. A tap opens `drop` with the same
+  rows in `dropStack`.
 
-The sheet's column, top to bottom: search field, radio bar, roles, donut,
-link panel, ledger, status line, composer. Each is shown
-or hidden for the place that is open.
+The sheet contains the radio bar, roles, donut, link panel, ledger, status
+line and composer. Both arrangements share a `QueryBar` below the sheet.
+Separate circle windows keep just the chat and composer.
 
 ## Conventions
 
