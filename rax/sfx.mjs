@@ -2861,6 +2861,40 @@ export class Sfx {
     this.voice(mine ? 247 : 196, 0.2, { type: 'triangle', slide: 0.62, volume: 0.07, place });
     this.voice(mine ? 494 : 392, 0.09, { type: 'sine', slide: 0.8, volume: 0.025, at: 0.03, place });
   }
+  // 🎆 One sound of the fireworks (fireworks.mjs fireworkCues): a fuse catching, a charge leaving, a burst overhead.
+  // Every number here is fixed or read off the charge's own seed, so nothing can be other than finite.
+  firework({ kind, at, shell }) {
+    if (!this.ready) return;
+    const rate = this.rate || 1, now = this.audio.currentTime;
+    if (kind === 'fuse') {
+      const bus = this.effectOutput(at, now + 2.7 / rate, 3);
+      if (!bus) return;
+      this.noise(.05, { bus, from: 5200, to: 1800, volume: .05 });
+      // (It spits as it burns down.)
+      for (let k = 0; k < 13; k++) this.noise(.16, { bus, at: .04 + k * .2, from: 6800 - 180 * (k % 4), to: 2900, volume: .016 + .004 * (k % 3) });
+      return;
+    }
+    const bus = this.effectOutput(at, now + 3.4 / rate, kind === 'burst' ? 60 : 9);
+    if (!bus) return;
+    const k = shell.seed - Math.floor(shell.seed);
+    if (kind === 'lift') {
+      if (shell.rocket) { // a hiss off the rail and a whistle going up
+        this.noise(shell.rise * .8, { bus, from: 900, to: 5200, volume: .07 });
+        this.voice(1250 + 500 * k, shell.rise * .9, { bus, type: 'sine', slide: 2.1, volume: .022, attack: .06 });
+      } else { // a mortar's thump
+        this.voice(96 + 30 * k, .22, { bus, slide: .45, volume: .16, attack: .003 });
+        this.noise(.12, { bus, from: 2600, to: 300, volume: .1 });
+      }
+      return;
+    }
+    this.duckEnvironment();
+    this.noise(.09, { bus, from: 7600, to: 700, volume: .2 });
+    this.voice(118 + 50 * k, .6, { bus, type: 'sine', slide: .3, sweep: .3, volume: .24, attack: .004, hold: .05 });
+    this.noise(1.1, { bus, from: 1500, to: 90, volume: .17, at: .02 });
+    this.noise(1.6, { bus, from: 420, to: 70, volume: .07, at: .3 }); // (and back off the water)
+    if (shell.style === 'crackle') for (let i = 0; i < 26; i++) this.noise(.035, { bus, at: 1 + i * .045 + .02 * (i % 3), from: 9000 - 150 * (i % 7), to: 3000, volume: .03 });
+    else if (shell.style === 'willow' || shell.style === 'palm') this.noise(2.2, { bus, at: .25, from: 5200, to: 1700, volume: .014 });
+  }
   toss() {
     this.noise(0.25, { volume: 0.025, from: 400, to: 2400 });
     this.voice(300, 0.2, { slide: 1.6, volume: 0.015 });

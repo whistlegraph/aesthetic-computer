@@ -168,6 +168,7 @@ import { ywftLine } from './ywft-bold.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { airAt, sun, heading, MoteGrid } from './air.mjs';
 import { Holiday, snowGround } from './holiday.mjs';
+import { drawFireworks } from './fireworks-show.mjs';
 import { Brisk } from './brisk.mjs';
 import { SNOW, HAND, onSnow, packOf, pullOf } from './snowball.mjs';
 import { drawPose, throwPose, PITCH } from './pitch.mjs';
@@ -4813,6 +4814,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     bowlScheme = null,
+    fireworks = null, // 🎆 (the lit fuses on the bowl's walkway, [site, tick]: fireworks.mjs)
     focusedBowl = false, snowFight = null, snowSplats = null, ribbons = null, // 🎄 ('holiday' is focus with snow and lights on it: holiday.mjs)
     sunglasses,
     rc = null,
@@ -9813,6 +9815,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       holiday.hits(draw,snowSplats,{tick:worldTime*HZ,now,players:players.map((p,n) => n===seat && me ? me : p),self:third ? -1 : seat});
       holiday.balls(draw,snowFight,worldTime*HZ,now);
     }
+    if (fireworks && !blueprint) drawFireworks({rows:fireworks,tick:worldTime*HZ,eye,camera:projector,draw,clouds:smokeShown,volumes,
+      cheap:!projector.card || qualityLevel>=2,still:!!reducedMotion?.matches});
     beretta.brass(draw, now);
     for (const b of bullets) {
       live.add(b.id);

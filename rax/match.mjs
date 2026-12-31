@@ -93,6 +93,7 @@ import { CLEAN_PAD, pickupReach, schemeSwitchFor, schemeScreenRow, stageModes, r
 import { command, commandActive, deviceBox, waveArt, bowlMovement } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { SnowFight, SNOW_SCHEME } from './snowball.mjs';
+import { Fireworks, fireworkSeason } from './fireworks.mjs';
 import { fly, arrive, back, enter, onStart, FLIGHT } from './times.mjs';
 import { Ribbons } from './ribbons.mjs';
 import { holdRibbons } from './maypole.mjs';
@@ -1211,6 +1212,9 @@ export class Match {
   // `on` is false, true, or 'holiday' (world.mjs bowlFocused): focus with a snowball fight in it.
   focusedBowl = false;
   snowFight = null;
+  // 🎆 The New Year's rockets and batteries on the bowl's walkway (fireworks.mjs): there for as long as the bowl is and the season lasts.
+  fireworks = new Fireworks();
+  get fireworksHere() { return !!this.slab?.ship && this.focusedBowl !== ICE_BOWL && fireworkSeason(this.now()); }
   ribbons = null; // 🪢 the maypole's, where there is one (ribbons.mjs)
   // ✖️ Times Tower (times.mjs) stands on the ice. A body walks the ice as it does anywhere; from the start tramp
   // on it is in the tower, flown by the tower's own step from a seed of its own, until it is down on the ice again.
@@ -1713,6 +1717,8 @@ export class Match {
     if (c.use && !c.repeatUse && !c.drop && !it && !p.bell && !s.grab && this.cat && this.catHere) {
       if (this.strokeCat(p)) return;
     }
+    // 🎆 An empty hand at a fuse lights it (fireworks.mjs). A bell's cord or Raxbear, if nearer the hand, has it first.
+    if (c.use && !c.repeatUse && !c.drop && !it && p.alive && p.remote == null && !p.bell && !s.grab && this.fireworksHere && this.fireworks.light(this, p, actionRay(p).dir)) return;
     if (!this.competitive && this.stageScheme && c.use && !c.repeatUse && !c.drop && !p.bike) {
       const {origin, dir:f} = actionRay(p);
       const mode = c.stageScheme ?? (this.stageScheme === 'practice' ? 'flying-heads' : null);
@@ -3726,6 +3732,7 @@ export class Match {
       this.stepItems();
       if (this.ribbons) holdRibbons(this.seats, this.ribbons, DT);
       this.snowFight?.step(this);
+      this.fireworks.step(this);
       if (this.waves) this.aimHeads();
       this.stepPracticeDrone();
       if (this.flower) this.stepFlower(front ? bowlLevel(front.age) : 0);
@@ -4559,6 +4566,7 @@ export class Match {
       type: 'snapshot',
       ...(this.focusedBowl && {bowlMode:this.times ? TIMES_BOWL : this.focusedBowl === true ? FOCUSED_BOWL : this.focusedBowl}),
       ...(this.snowFight && {snow:this.snowFight.snapshot(this.seats)}),
+      ...(this.fireworksHere && {fireworks:this.fireworks.snapshot()}),
       ...(this.rc && {rc:this.rc.snapshot()}),
       ...(this.cat && this.catHere && {cat:this.cat.snapshot()}),
       ...(bowlScheme && {bowlScheme}),

@@ -85,6 +85,19 @@ skate. Face a stone and press F to start a game. Both Obby routes, Raxball,
 Rocket Fight, Raxette, Freaky Flower and Flying Heads share the court.
 The side bowl, RC car and flagpole are absent in both open and focused play.
 
+**Fireworks.** From 30 December to 2 January (UTC) ten rockets stand in
+holders on the walkway's rail and two mortar batteries sit on its deck, on the
+side away from the floor piano. With empty hands, stand at a fuse and press F,
+click, tap Light or squeeze RT. The fuse burns for 2.6 seconds. A rocket goes
+up and bursts. A battery fires nine shells, the last three together. Nothing
+is hurt, and a site is loaded again six seconds after its last star is out.
+A lit fuse is one tick on the wire, and every page reads the climb and the
+stars off it (`fireworks.mjs`; `fireworks-show.mjs` draws them). They are
+lit in the open bowl. Focus and the holiday pass no use key. On the ice they
+are away.
+Check it with `node --test rax/test/fireworks.test.mjs` and
+`node rax/test/fireworks-browser.mjs` (`RAX_CAPTURE=dir` keeps pictures).
+
 The keeper can change modes without replacing players. A saved mode takes
 priority over the startup default. For a focused local session with no saved
 setting use `RAX_BOWL_MODE=focused-bowl npm run rax`.

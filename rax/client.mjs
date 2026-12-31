@@ -95,6 +95,7 @@ import { schemeFor } from './schemes.mjs';
 import { SCHEME as TIMES_SCHEME, fly, level, centre, settle, padAt, operator, joined } from './times.mjs';
 import { towerAnnouncer } from './times-voice.mjs';
 import { createVoice } from './voice.mjs';
+import { fuseNear, fuseReady, fireworkCues } from './fireworks.mjs';
 import { BARE_STAGE, COMPETITIVE, ICE_BOWL, TIMES_BOWL, iceSlab, bowlFocused, isBowl, HZ, DT, SWIM_TICKS, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, bowlMovement, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, sampleWaveItems, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
 import { WireWatch, browserFamily, engineNames } from './wire.mjs';
@@ -2068,6 +2069,25 @@ function catOf(frame = snapshot) {
   if (frame !== snapshot) return unpackCat(frame.cat);
   if (frame.cat !== catRow) catNow = unpackCat(catRow = frame.cat);
   return catNow;
+}
+// 🎆 A fuse this body's hand could light now (fireworks.mjs): the site, or -1.
+function reachFuse() {
+  if (seat < 0 || !snapshot?.fireworks || focusedBowl() || !player?.alive || holding() || player.remote != null || player.bell || reachCat()) return false;
+  const n = fuseNear(player, actionRay(player).dir);
+  return n >= 0 && fuseReady(snapshot.fireworks, n, snapshot.tick);
+}
+// Each sound of the show is made once, as late as it takes to cross the air to this ear.
+let fireworkHeard = 0;
+function fireworkSounds(ear) {
+  const rows = snapshot?.fireworks, tick = snapshot?.tick;
+  if (!rows?.length || !(tick > 0)) { fireworkHeard = tick || 0; return; }
+  // (A page that has just come in hears what is in the air from now on, and none of what went before.)
+  if (!(fireworkHeard > 0) || tick - fireworkHeard > 2 * HZ || tick < fireworkHeard) fireworkHeard = tick;
+  for (const cue of fireworkCues(rows, fireworkHeard - 2 * HZ, tick)) {
+    const late = Math.round(Math.min(1.5, Math.hypot(cue.at.x - ear.x, cue.at.y - ear.y, cue.at.z - ear.z) / 343) * HZ);
+    if (cue.tick + late > fireworkHeard && cue.tick + late <= tick) sfx.firework(cue);
+  }
+  fireworkHeard = tick;
 }
 // (Focus puts her out of reach, and a hand with a snowball in it is busy.)
 const reachCat = () => seat >= 0 && (!focusedBowl() || onIce() || (focusedBowl() === 'holiday' && !snowHandOf())) && !holding() && player?.remote == null && !player?.bell && nearCat(catOf(), player);
@@ -6887,8 +6907,9 @@ function playCaps() {
   if (seat >= 0 && !body) return [];
   return playButtons({ body, highBar:!!player?.highBar, barLayout:!!player?.flipOpen?.bar, skate: skating(), held: body && holding(), face: aimedDisplay(),
     remote: player?.remote!=null ? (player.rcDrive?'driving':'held') : reachRemote() ? 'near' : null,
-    build: room===STAGE && BARE_STAGE && !liveBowl()?.bowlScheme && !holding() && buildBodyReady(),
+    build: BUILD_CAP && room===STAGE && BARE_STAGE && !liveBowl()?.bowlScheme && !holding() && buildBodyReady(),
     cat: reachCat(), snow: snowReady() && (snowHandOf() ? 'throw' : 'snowball'),
+    fuse: reachFuse(),
     shot: heldKind() === 'shoot', ride: !!vehicleAction(),
     fencing: body && heldKind()==='saber' && (snapshot.duel.startedAt == null ? 'wait' : 'fight'),
     launcher: body && rocketFight(),
@@ -6979,8 +7000,18 @@ function fingerSound([stick, look]) {
   if (!!touch.stick !== stick) sfx.voice(touch.stick ? 660 : 440, 0.045, { volume: 0.03, type: 'square' });
   if (!!touch.look !== look) sfx.voice(touch.look ? 990 : 660, 0.045, { volume: 0.03, type: 'square' });
 }
+// 🧱 The phone's build cap is put away for now (2026-12-31, @jeffrey: "rm the build btn / option for now"). True brings it back.
+const BUILD_CAP = false;
+// 🦆 The phone's duck is a switch (2026-12-31, @jeffrey: "make duck toggle"): a tap goes down and the next comes up, so the thumb is free for the jump while the body is low. It was held. The key itself is what is down: whatever lets the keys go (a blur, a pad taken up) lets the duck up with them.
+let duckLatch = false;
+const ducked = () => duckLatch && keys.has('ShiftLeft');
 function touchButton(button, isDown, source) {
   if (!button || button.mouseLook) return; // Mouse capture belongs to the canvas click.
+  if (button.name === 'duck') {
+    if (!isDown) return;
+    duckLatch = !ducked();
+    return pressKey(duckLatch ? 'keydown' : 'keyup', button.code, button.key, source);
+  }
   if (button.act === 'clear') { // 🧽 (the whole line, erased; it stays open, and the keyboard up)
     if (isDown) return;
     chat.text = ''; chat.cursor = 0;
@@ -7480,7 +7511,7 @@ canvas.addEventListener('pointercancel', (e) => {
 function cancelTouch(e) {
   if (gunFinger === e.pointerId) { gunFinger = null; mouseFiring = false; }
   const held = touch.cancel(e);
-  if (held?.code) pressKey('keyup', held.code, held.key);
+  if (held?.code && held.name !== 'duck') pressKey('keyup', held.code, held.key); // (🦆 the duck is a switch: a finger lost is not a second tap)
 }
 canvas.addEventListener('lostpointercapture', e => { if (capDrag?.id===e.pointerId) capDrag=null; cancelTouch(e); releaseChalkPointer(e.pointerId,true); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
 function releaseInput({ keepKeys = false } = {}) {
@@ -9893,6 +9924,7 @@ function step(now, xr) {
     soccer: stone === 'soccer', obby: stone === 'wings' || stone === 'torch' ? stone : stone === 'campfire' ? 'fire' : stone === 'obby',
     flyingHeads: stone === 'flying-heads',
     cat: !stone && reachCat(), snowball: snowReady(),
+    fuse: !stone && reachFuse(),
     // ❄️ (Said until this body has landed one.)
     snow: snowReady() && !snapshot?.snow?.scores?.[seat] ? (snowHandOf()?.[0] === HAND.hold ? 'throw' : !snowHandOf() && onSnow(player) ? 'make' : null) : null,
     door,
@@ -11780,6 +11812,7 @@ function step(now, xr) {
           body?.spinRate ? body.spinRate / SPIN.top : 0, (body?.spinTurn || 0) * Math.PI / 180); // 🌀 (a spin's own air: sfx.mjs air)
       }
       if (!document.hidden) sfx.ambient(ambientState(at, f, ocean)); // 🌫️ the bed under everything (sfx.mjs ambient)
+      if (at) fireworkSounds(at); // 🎆
     }
   }
   // (Everyone but this page's own body is carried on through a quiet wire and eased back: presentation.mjs.)
@@ -12331,6 +12364,7 @@ function step(now, xr) {
     bowlScheme: (then || liveBowl())?.bowlScheme,
     focusedBowl: bowlFocused((then || liveBowl())?.bowlMode),
     ribbons, snowFight: (then || snapshot)?.snow, snowSplats: then ? null : snowSplats,
+    fireworks: (then || snapshot)?.fireworks,
     sunglasses: (isBowl(room) || room === GIB_ROOM) && seat >= 0 ? lensFor(snapshot?.players?.[seat]?.sunglasses) || null : undefined,
     rc:raceView(then || snapshot,ocean),
     cat: catVoice(catOf(then || snapshot)),
@@ -12411,7 +12445,7 @@ function step(now, xr) {
     touch: touchHUD() ? touch.state(movePad(caps)) : null,
     showMouseLookShortcut: showMouseLookShortcut(),
     mouseLookHovered: !!hovered?.mouseLook,
-    touchButtons: caps.filter(b => !b.mouseLook).map((b) => ({ ...b, hovered: b === hovered, held: [...touch.pressed.values()].some((p) => p.name === b.name) || (softPressed && b.act === 'talk') })),
+    touchButtons: caps.filter(b => !b.mouseLook).map((b) => ({ ...b, hovered: b === hovered, held: [...touch.pressed.values()].some((p) => p.name === b.name) || (softPressed && b.act === 'talk') || (b.name === 'duck' && ducked()) })),
     input: controlMode(), // (🎮 a pad remembered from before the reload counts until it is pressed again, or the keys are)
     physicsDebug: statsShown && !plan.replaying && player?.alive && (!player.bike || skating())
       ? { grounded: player.onGround, speed: Math.hypot(player.vx, player.vz), vy: player.vy, hop, fraction: debt / DT } : null,
@@ -12612,11 +12646,12 @@ function step(now, xr) {
     ? 'RC car. Steer with WASD or the left stick. Jump with Space or A. Boost with Shift or RT. B or Back returns to the remote.'
     : scene.rc.mine ? 'RC remote. Press F, RT or Drive to race. X or Drop puts it down.'
     : reachRemote() ? 'RC remote nearby. Press Y or tap Take.' : '');
+  const fuseLabel = !scene.bare && !dock && reachFuse() ? 'A firework fuse. Press F, RT or Light to light it, then stand back.' : '';
   const catLabel = !scene.bare && !dock && reachCat() ? 'Raxbear is here. Press F, RT or Use to pet her.' : '';
   const label = attract ? 'raX TV. Press a button or move a stick to show sign-in.' :
     pairShown ? guestPair.userCode ? 'Check the sign-in code on your phone before continuing.' :
       'Enter the four-digit sign-in code on your phone.' :
-    barLabel || trampLabel || (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || remoteLabel || catLabel || (!scene.bare && (scene.mirrorHint?.label ||
+    barLabel || trampLabel || (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || remoteLabel || fuseLabel || catLabel || (!scene.bare && (scene.mirrorHint?.label ||
     guestLabels[watching ? (watchingPaint && guestPair?.url ? 'nopaint' : 'watch') : scene.guestStart ? 'play' : scene.guestLogin])) || (snowReady() ? 'Snowball fight. On snow press F, click, RT or Snowball to make a snowball. Hold it to draw back and let go to throw. A body is one point, a head two, first to ten wins.' : focusedBowl() ? 'Focused bowl. WASD moves, mouse aims and Space jumps.' + kiteLabel : scene.trial ? tvGuestBody() ? guestLabels.trial : trialLabel : promptUnavailable() ? localLabel : playLabel);
   const description = scene.guestLive && !scene.bare ? label + ' ' + scene.guestLive.label : label;
   if (canvas.ariaLabel !== description) canvas.ariaLabel = description;
