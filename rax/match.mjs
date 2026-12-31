@@ -1332,7 +1332,8 @@ export class Match {
     return !this.focusedBowl && stoneEnabled(this.bowlScheme, stone);
   }
   get catHere() {
-    return !!this.slab?.ship && !this.competitive && this.stageScheme === 'practice';
+    // Raxbear is retired from all bowl modes.
+    return false;
   }
   // A turn includes the idle approach and the run it starts. Two players
   // can draw sabers together. A delayed press from that turn cannot start

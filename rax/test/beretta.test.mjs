@@ -1,4 +1,4 @@
-// 🔫 The Beretta (beretta.mjs): where it lies, its six rounds, what they do, and Raxbear coming back.
+// 🔫 The Beretta (beretta.mjs): where it lies, its six rounds and what they do.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../match.mjs';
@@ -7,7 +7,6 @@ import { BERETTA, BERETTA_FRAME, BERETTA_SLIDE, BERETTA_GRIP, berettaPose, glanc
 import { berettaRack, rackFor } from '../armory.mjs';
 import { sourceGeometry, sourceFrame } from '../object-language.mjs';
 import { Rounds } from '../rounds.mjs';
-import { catAt } from '../raxbear.mjs';
 import { bowlMovement } from '../net.mjs';
 
 const seeded = n => () => (n = (n * 16807) % 2147483647) / 2147483647;
@@ -120,20 +119,15 @@ test('a holder who is ended lets go of it', () => {
   assert.equal(m.items.get(BERETTA.id).holder, -1);
 });
 
-test('Raxbear is shot, comes apart, and is found again whole', () => {
-  const m = bowl(); take(m);
-  const c = catAt(m.cat), p = m.seats[0].player;
-  const at = { x: c.x + 4, z: c.z };
-  put(m, 0, at.x, CFG.eyeHeight, at.z);
-  const d = { x: c.x - p.x, y: c.y + .26 - p.y, z: c.z - p.z }, r = Math.hypot(d.x, d.y, d.z);
-  p.yaw = Math.atan2(d.x, d.z) * 180 / Math.PI; p.pitch = Math.asin(d.y / r) * 180 / Math.PI;
-  m.useItem(m.seats[0], { use: true, sight: { x: c.x, y: c.y + .26, z: c.z } });
-  const seen = steps(m, 20), hit = seen.find(e => e.type === 'catgib');
-  assert.ok(hit && hit.attacker === 0, seen.map(e => e.type).join());
-  assert.equal(m.cat, null); assert.equal(m.snapshot().cat, undefined);
-  const later = steps(m, HZ * BERETTA.back + 5);
-  assert.ok(later.some(e => e.type === 'catback') && m.cat && m.snapshot().cat);
-  const back = catAt(m.cat); assert.ok(Math.hypot(back.x, back.z) < 13.1 && back.y < .01);
+test('firing on the ice never hits or respawns Raxbear', () => {
+  const m = bowl(), gun = take(m);
+  assert.equal(m.snapshot().cat, undefined);
+  put(m, 0, 5, CFG.eyeHeight, 0, { yaw: -90, pitch: -9 });
+  m.useItem(m.seats[0], { use: true });
+  assert.equal(gun.ammo, 5);
+  const seen = steps(m, HZ * BERETTA.back + 20);
+  assert.equal(seen.some(e => e.type === 'catgib' || e.type === 'catback'), false);
+  assert.equal(m.snapshot().cat, undefined);
 });
 
 test('its rounds are spent where they strike squarely, and glance on slower', () => {

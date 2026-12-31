@@ -270,28 +270,24 @@ test('a throw leaves from over the shoulder when the arm gets there, and goes th
   }
 });
 
-test('beside Raxbear a press strokes her and makes no ball, and a ball that meets her is a hit on her', () => {
+test('snowball presses and throws are never intercepted by Raxbear', () => {
   const m = bowl(), a = seated(m, 0, 5, 0);
   run(m, a, 2, {});
-  assert.ok(m.cat);
-  const still = () => Object.assign(m.cat, { a: 0, r: 6, h: 0, arc: 0, pounce: null, mood: 1, pose: 1, until: 9999, energy: .2, patience: 1 });
-  still();
+  assert.equal(m.snapshot().cat, undefined);
   run(m, a, 2, { snow: true });
-  assert.equal(m.seats[a].snowball, undefined);
-  assert.ok(m.events.some(e => e.type === 'pet' && e.took === 'purr'));
-  still(); m.cat.r = 9;
-  run(m, a, 1, {}); run(m, a, 2, { snow: true });
-  assert.ok(m.seats[a].snowball, 'out of her reach it is a snowball');
-  still(); m.cat.r = 9; m.events = [];
+  assert.equal(m.seats[a].snowball?.phase, HAND.pack);
+  assert.equal(m.events.some(e => e.type === 'pet'), false);
   m.snowFight.balls.push({ id: 991, owner: a, born: m.tick, x: 0, y: .6, z: 7, vx: 0, vy: 0, vz: 20 });
   run(m, a, 12, {});
-  assert.ok(m.events.some(e => e.type === 'snowsplat' && e.cat) && m.events.some(e => e.type === 'cat' && e.say === 'mrow'), JSON.stringify(m.events));
+  assert.equal(m.events.some(e => e.cat || e.type === 'cat'), false);
   assert.equal(m.snapshot().snow.scores[a], 0);
-  // Thrown from the hand with her under the crosshair, it goes to her.
-  run(m, a, 60, {}); assert.equal(m.seats[a].snowball?.phase, 2);
+  run(m, a, 60, {});
+  assert.equal(m.seats[a].snowball?.phase, HAND.hold);
   Object.assign(m.seats[a].player, { x: 0, z: 4, vx: 0, vz: 0 });
   const aim = { pitch: -Math.atan2(m.seats[a].player.y - .26, 5) * 180 / Math.PI };
   m.events = [];
-  for (let k = 0; k < 90; k++) { still(); m.cat.r = 9; run(m, a, 1, { ...aim, ...(k < 30 && { snow: true }) }); }
-  assert.ok(m.events.some(e => e.type === 'snowsplat' && e.cat), JSON.stringify(m.events));
+  for (let k = 0; k < 90; k++) run(m, a, 1, { ...aim, ...(k < 30 && { snow: true }) });
+  assert.ok(m.events.some(e => e.type === 'snowtoss'));
+  assert.equal(m.events.some(e => e.cat || e.type === 'cat'), false);
+  assert.equal(m.snapshot().snow.scores[a], 0);
 });

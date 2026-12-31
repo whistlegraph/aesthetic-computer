@@ -290,7 +290,7 @@ test('her four bodies are admitted, wear the running piece and read what she is 
   assert.notDeepEqual(at({ hit: 9, hurt: 0, speed: 1, distance: 1 }), at({ hit: 9, hurt: 0, speed: 1, distance: 1.2 }));
 });
 
-test('the room keeps her in the bowl, sends her to every screen and gives a use press to her', async () => {
+test('the room keeps Raxbear out of the bowl and leaves use presses available', async () => {
   const { Match } = await import('../match.mjs');
   const { slabOf, STAGE_HALF } = await import('../world.mjs');
   const m = new Match(), seat = m.join();
@@ -301,51 +301,20 @@ test('the room keeps her in the bowl, sends her to every screen and gives a use 
   assert.equal(m.snapshot().cat, undefined, 'not on a stage that is not the bowl at rest');
   m.setStageScheme('practice');
   m.step();
-  assert.ok(m.catHere);
-  const row = m.snapshot().cat;
-  assert.equal(row.length, 8);
-  assert.equal(unpackCat(row).y, WALK.y + CAT.top);
-  // A hand from the far side of the bowl gets nothing; beside her, a purr.
-  // (The room makes each body afresh every step, so it is found again each time.)
-  const body = () => m.seats[seat].player, press = (seq) => {
-    // (Let go and press again: a held key strokes her once.)
-    for (const use of [false, true]) { m.input(seat, [{ seq: seq * 2 + use, yaw: 0, pitch: 0, fwd: 0, right: 0, use }]); m.step(); }
-  };
-  m.cat.energy = 0;
-  Object.assign(body(), { x: -Math.sin(m.cat.a) * CAT.lane, z: -Math.cos(m.cat.a) * CAT.lane, y: WALK.y + 1.7 });
-  press(1);
+  assert.equal(m.catHere, false);
+  assert.equal(m.snapshot().cat, undefined);
+  const at = { x: 0, y: WALK.y + 1.7, z: CAT.lane };
+  Object.assign(m.seats[seat].player, at);
+  for (const use of [false, true, true, false, true]) {
+    m.input(seat, [{ seq: m.seats[seat].ack + 1, yaw: 0, pitch: 0, fwd: 0, right: 0, use }]);
+    m.step();
+  }
   assert.equal(m.events.some(e => e.type === 'pet'), false);
-  const { x, y, z } = beside(m.cat, seat);
-  Object.assign(body(), { x, y, z });
-  press(2);
-  const pet = m.events.find(e => e.type === 'pet');
-  assert.ok(pet, 'the press reached her');
-  assert.equal(pet.took, 'purr');
-  assert.equal(pet.seat, seat);
-  assert.ok(Math.hypot(pet.at.x - x, pet.at.z - z) < CAT.reach);
-  assert.equal(unpackCat(m.snapshot().cat).mood, MOOD.purr);
-  // 🙀 A shot beside her: she yowls for every screen and is off. One from across the bowl is nothing to her.
-  const heard = () => m.events.filter(e => e.type === 'cat');
-  m.cat.nerves = 0;
-  const here = catAt(m.cat);
-  m.emit('shot', { seat, at: { x: -here.x, y: here.y, z: -here.z } });
-  assert.equal(heard().length, 0);
-  m.emit('shot', { seat, at: { x: here.x * .9, y: here.y, z: here.z * .9 } });
-  assert.deepEqual(heard().map(e => e.say), ['yowl']);
-  assert.ok(Math.hypot(heard()[0].at.x - here.x, heard()[0].at.z - here.z) < .01);
-  assert.ok(m.cat.mood === MOOD.hop || m.cat.mood === MOOD.zoom);
-  // Paint or the hose near her is a fright too (the room's spray).
-  for (let t = 0; t < 400 && m.cat.mood !== MOOD.sit; t++) m.step();
-  m.cat.nerves = 0;
-  const now = catAt(m.cat);
-  m.scareCat({ x: now.x, y: now.y, z: now.z }, 'wash');
-  assert.equal(heard().at(-1).say, 'yowl');
-  assert.equal(heard().length, 2);
-  // What she says of her own accord goes out the same way.
-  m.cat.said = 'meow';
+  m.emit('shot', { seat, at });
+  m.scareCat(at, 'wash');
   m.step();
-  assert.equal(heard().at(-1).say, 'meow');
-  // She is not in a competitive room.
+  assert.equal(m.events.some(e => e.type === 'cat'), false);
+  assert.equal(m.snapshot().cat, undefined);
   m.competitive = true;
   assert.equal(m.snapshot().cat, undefined);
 });
