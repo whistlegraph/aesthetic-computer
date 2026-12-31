@@ -1,0 +1,16 @@
+[package]
+name = "raxhost"
+version = "0.1.0"
+edition = "2021"
+description = "Native replay of a rax film recording (.raxrec) to video, with wgpu and no browser"
+publish = false
+
+[dependencies]
+wgpu = "24.0"
+pollster = "0.4"
+bytemuck = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[profile.release]
+opt-level = 3
+debug = 1
