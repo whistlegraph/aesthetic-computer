@@ -55,7 +55,7 @@ export async function patchFiles(git,file,project,{allowed,isTest}) {
     created.push(made[1]);
   }
   const inside = files.map(path=>plain(path) && path.startsWith(prefix) ? path.slice(prefix.length) : fail("scope"));
-  if (files.length<2 || files.length>9 || new Set(files).size!==files.length ||
+  if (files.length<2 || files.length>12 || new Set(files).size!==files.length ||
       !inside.every(file=>allowed(file)) || !inside.some(isTest) ||
       !created.every(path=>files.includes(path) && isTest(path.slice(prefix.length)))) fail("scope");
   return {files,tests:files.filter(path=>isTest(path.slice(prefix.length)))};

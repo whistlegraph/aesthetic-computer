@@ -1722,9 +1722,12 @@ Only one listener, including the Aesel terminal, can occupy it.
     patch, its reason goes to `~/.local/share/rax-asks/reviews.jsonl` on
     the worker host and nowhere else. The model can search
     and read committed [game modules](ask-code.mjs) and tests. It proposes
-    exact edits to up to eight modules and one new regression test. The
-    worker builds a private commit, then runs the regression, fixed suite
-    and browser check in isolation. Treat this as production code access.
+    exact edits to modules and one new regression test, up to twelve files.
+    Where the ask itself changes what an existing test expects, it also
+    updates that test, and the reviewer declines any other loosened
+    assertion. The worker builds a private commit, then runs the
+    regression, the fixed suite with every updated test, and the browser
+    check in isolation. Treat this as production code access.
     Automated review and isolated tests cannot guarantee safe live code.
 - After tests, the worker checks upstream and production against the tested
   base, runs `ac-deploy rax --push` and checks the served revision and module

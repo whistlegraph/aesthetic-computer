@@ -85,13 +85,16 @@ export async function candidateAdapter({
     if (message === 'Rax: update gameplay and regression coverage') {
       if (!coder) fail('scope');
       const rows = (await git('diff','--raw','--no-renames',base,rev)).split('\n');
+      // One new test is added. Everything else, an existing test included, is
+      // a modification of a plain file that was already there.
+      let added = 0;
       const files = rows.map(row => {
         const [,old,mode,status,file] = /^:(\d{6}) (\d{6}) [a-f0-9]+ [a-f0-9]+ ([AM])\trax\/(.+)$/.exec(row) ?? [];
-        if (mode !== '100644' || (regression(file) ? old !== '000000' || status !== 'A'
-          : old !== '100644' || status !== 'M')) fail('scope');
+        if (mode !== '100644' || (status === 'A' ? old !== '000000' || !regression(file) || added++
+          : old !== '100644')) fail('scope');
         return file;
       });
-      if (!codeFiles(files)) fail('scope');
+      if (added !== 1 || !codeFiles(files)) fail('scope');
       return {base,rev,files,change:{key:'code'}};
     }
     const [,key,value] = /^Rax: set ([a-zA-Z0-9]+) to (#[0-9a-f]{6}|\d+(?:\.\d+)?)$/.exec(message) || [];

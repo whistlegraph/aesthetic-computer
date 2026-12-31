@@ -169,7 +169,7 @@ export function projectWorker({pack,model,turn=codexTurn,check=isolatedCheck}) {
     let result;
     const verify = async edits=>{
       const changes = apply(edits);
-      const changed = [...changes.keys()], test = changed.find(isTest);
+      const changed = [...changes.keys()], test = changed.find(file=>isTest(file) && !sources.has(file));
       if (changed.some(file=>sources.get(file)===changes.get(file))) fail("scope");
       const code = [...sources].filter(([file])=>!isTest(file));
       const before = new Map(code).set(test,changes.get(test));

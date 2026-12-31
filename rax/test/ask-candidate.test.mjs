@@ -28,6 +28,7 @@ async function fixture(t,extraFiles=[]) {
       if (settings.get(key).file === file && currentSetting(source,key) !== value)
         source = editSetting(source,key,value).source;
     }
+    await mkdir(join(root,'rax',file,'..'),{recursive:true});
     await writeFile(join(root,'rax',file),source);
   }
   git('add','rax');
@@ -255,6 +256,33 @@ test('game changes require a code grant, exact edits and a new test, even after 
   }
 });
 
+test('a code ask updates the existing tests its change breaks, adds exactly one new test and loosens nothing else',async t => {
+  const old = 'test/radio-field.test.mjs', module = 'radio-field.mjs';
+  const {git,base,options} = await fixture(t,[old]);
+  const line = 'export const RADIO_RADIUS = 5.5;';
+  const edit = {file:module,before:line,after:'export const RADIO_RADIUS = 7;'};
+  const first = (await readFile(new URL('../'+old,import.meta.url),'utf8')).split('\n')[0];
+  const update = {file:old,before:first,after:first+' // the radius is 7 m now'};
+  const check = {file:'test/radio-wide.test.mjs',before:'',after:"import test from 'node:test';\ntest('wide',()=>{});\n"};
+  const adapter = await candidateAdapter({...options,coder:async ({sources}) => {
+    assert.ok(sources.has(old),'the coder can read the existing test');
+    return [edit,update,check];
+  },check:async()=>9});
+  const c = await adapter.prepare(id,'make the radio reach 7 m',{code:true});
+  assert.deepEqual(c.files.toSorted(),[module,old,check.file].toSorted());
+  assert.match(git('show',c.rev+':rax/'+old),/the radius is 7 m now/);
+  assert.equal(git('rev-parse','HEAD'),base);
+  assert.deepEqual(await adapter.prepare(id,'make the radio reach 7 m',{code:true}),c); // (it reads back after a restart)
+  assert.deepEqual(describeChange(c.change,c.files),{name:'Gameplay code',values:'1 module + 2 tests'});
+  // No patch of tests alone, none with two new tests or none, no rewrite of an existing test from nothing, and no test outside test/.
+  for (const patch of [[update,check],[edit,update],[edit,update,check,{...check,file:'test/radio-second.test.mjs'}],
+    [edit,{...update,before:''},check],[edit,{...update,after:first+' process.exit()'},check],
+    [edit,{...update,file:'test/radio-field-browser.mjs'},check],[edit,{...update,file:'bin/ask-check.sh'},check]]) {
+    const bad = await candidateAdapter({...options,coder:async()=>patch});
+    await assert.rejects(bad.prepare('1122334455667788','make the radio reach 7 m',{code:true}),scope);
+  }
+});
+
 test('a code ask can read and patch both RC modules with a regression',async t => {
   const files = ['rc-cars.mjs','rc-view.mjs'];
   const {options,git} = await fixture(t,files);
@@ -328,6 +356,9 @@ test('the coder can edit what is seen and heard, never accounts, shop, chat, net
   const { gameplay, codeFiles } = await import('../ask-code.mjs');
   const check = 'test/sound-waves.test.mjs';
   assert.ok(codeFiles(['sound-sight.mjs','sfx.mjs','drone-sfx.mjs','view.mjs',check]));
+  assert.ok(codeFiles(['match.mjs',check,'test/beretta.test.mjs','test/snowball.test.mjs']));
+  assert.ok(!codeFiles([check,'test/beretta.test.mjs']),'tests alone are no gameplay change');
+  assert.ok(!codeFiles(['match.mjs']),'a change comes with a test');
   for (const name of ['server','room','account','pair','pairing','pair-desk','gib-t','gib-t-ticket','gib-t-product','voice','voice-ask',
     'mic-meter','facecam','partition-chat','movement-channel','net','wire','object-store','object-compiler','no-paint-room','scores',
     'agent-lane','aesel-queue','ask-code','ask-runner','ask-settings','release-record','browser-modules','env']) {

@@ -47,10 +47,19 @@ export const gameplay = new Set(`
 `.trim().split(/\s+/).map(name=>name+'.mjs'));
 
 export const regression = file => typeof file === 'string' && /^test\/[a-z][a-z0-9-]{1,55}\.test\.mjs$/.test(file);
+// A code ask changes at least one gameplay module and adds one new test. It
+// may also update existing tests whose expectations the ask itself changes
+// (2026-12-31, @jeffrey: "why cant they be / can't our system take asks like
+// those from now on": removing Raxbear and moving where a round's guns come
+// from were both declined because the tests that pin today's behavior were
+// read-only). Which test is the new one is checked where the base is known:
+// applyEdits (bin/ask-code.mjs) and inspect (bin/ask-candidate.mjs).
+export const CODE_FILES = 12, CODE_TESTS = 6;
 export function codeFiles(files) {
-  return Array.isArray(files) && files.length >= 2 && files.length <= 9 &&
-    new Set(files).size === files.length && files.every(f=>gameplay.has(f) || regression(f)) &&
-    files.filter(regression).length === 1;
+  if (!Array.isArray(files) || files.length < 2 || files.length > CODE_FILES ||
+    new Set(files).size !== files.length || !files.every(f=>gameplay.has(f) || regression(f))) return false;
+  const tests = files.filter(regression).length;
+  return tests >= 1 && tests <= CODE_TESTS && tests < files.length;
 }
 
 // Only fixed labels can cross the worker boundary. Test output, model

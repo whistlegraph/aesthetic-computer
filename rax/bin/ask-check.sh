@@ -56,6 +56,13 @@ if [[ -n $added ]]; then
   "${isolated[@]}" --import ./rax/bin/ask-node.mjs --test --test-reporter=tap "$added" > "$stage/regression" || exit 21
   extra=$(awk '/^# pass [0-9]+$/ {print $3}' "$stage/regression")
   [[ $extra =~ ^[1-9][0-9]*$ ]] || exit 21
+  # A code ask may also update existing tests whose expectations it changes.
+  # Each one joins the suite, so an updated expectation has to hold.
+  while IFS= read -r test; do
+    [[ -z $test ]] && continue
+    [[ $test =~ ^rax/test/[a-z][a-z0-9-]{1,55}\.test\.mjs$ ]] || exit 22
+    [[ " ${tests[*]} " == *" $test "* ]] || tests+=("$test")
+  done < <(git diff --no-renames --diff-filter=M --name-only "$1^" "$1" -- rax/test)
 fi
 "${isolated[@]}" --test --test-concurrency=2 --test-reporter=tap "${tests[@]}" > "$stage/results" || exit 22
 passed=$(awk '/^# pass [0-9]+$/ {print $3}' "$stage/results")

@@ -61,11 +61,13 @@ export function applyEdits(edits,sources,{writable=gameplay,isTest=regression,va
     // access, network endpoints or dynamic execution in generated code.
     const added = isTest(file) ? after.replaceAll('process.env.NODE_TEST_CONTEXT','') : after;
     if (/\b(?:process|globalThis|require|eval|Function|WebSocket|XMLHttpRequest|fetch|localStorage|sessionStorage|sendBeacon|child_process|__proto__|constructor)\b|node:(?!(?:test|assert\/strict)['"])|https?:\/\//.test(added)) reject();
-    if (isTest(file)) {
-      if (sources.has(file) || changed.has(file) || before || !after.trim()) reject();
+    if (isTest(file) && !sources.has(file)) {
+      // The one new regression: written whole, once.
+      if (changed.has(file) || before || !after.trim()) reject();
       changed.set(file,after);
     } else {
-      if (!writable.has(file) || !before || !sources.has(file)) reject();
+      // A module, or an existing test whose expectations the ask changes.
+      if (!(isTest(file) || writable.has(file)) || !before || !sources.has(file)) reject();
       const source = changed.get(file) ?? sources.get(file);
       const at = source.indexOf(before);
       if (at < 0 || source.lastIndexOf(before) !== at)
@@ -73,6 +75,7 @@ export function applyEdits(edits,sources,{writable=gameplay,isTest=regression,va
       changed.set(file,source.slice(0,at)+after+source.slice(at+before.length));
     }
   }
-  if (!valid([...changed.keys()])) reject();
+  const files = [...changed.keys()];
+  if (files.filter(file=>isTest(file) && !sources.has(file)).length !== 1 || !valid(files)) reject();
   return changed;
 }

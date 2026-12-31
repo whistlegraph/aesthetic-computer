@@ -1,4 +1,4 @@
-import { codeFiles } from './ask-code.mjs';
+import { codeFiles, regression } from './ask-code.mjs';
 
 // A single setting can be applied deterministically.
 // The server and the worker use the same ranges and units.
@@ -64,7 +64,10 @@ function valid(setting,n) {
 
 export function describeChange(change,files) {
   if (change?.key === 'code') {
-    if (codeFiles(files)) return {name:'Gameplay code',values:(files.length-1)+' module'+(files.length === 2 ? '' : 's')+' + test'};
+    if (codeFiles(files)) {
+      const tests = files.filter(regression).length, modules = files.length-tests;
+      return {name:'Gameplay code',values:modules+' module'+(modules === 1 ? '' : 's')+' + '+(tests === 1 ? 'test' : tests+' tests')};
+    }
     return;
   }
   const setting = settings.get(change?.key);
