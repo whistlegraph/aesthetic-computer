@@ -2997,10 +2997,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       : safeGridInset("--ac-safe-bottom", top + projectedHeight, innerHeight);
     const raxCornerSize = Math.min(32 + safeRight + safeBottom, Math.floor(width * .3), Math.floor(height * .36));
     // 🛟 The Mac app's window rounds its bottom corners over the frame, unless
-    // the window fills the screen. The app may say the radius; else 16 points.
+    // the window fills the screen. The app may say the radius; else 18 points, measured on macOS 27.
     const windowed = wholePixelDensity && !(innerWidth >= window.screen.width && innerHeight >= window.screen.height);
     const reaches = left < 1 && top + projectedHeight > innerHeight - 1 && left + projectedWidth > innerWidth - 1;
-    const safeCorner = windowed && reaches ? Math.ceil((window.acNativeCornerRadius ?? 16) / pixel) : 0;
+    const safeCorner = windowed && reaches ? Math.ceil((window.acNativeCornerRadius ?? 18) / pixel) : 0;
     window.acFrameGrid = {
       pixel, left, top, safeTop, safeRight, safeBottom, safeCorner, raxCornerSize,
       width,
