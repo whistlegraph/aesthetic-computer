@@ -266,12 +266,12 @@ async function protectOutput(audio, input, volume, report, game, clipReady, swap
         return true;
       }
     });`;
-    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+    // 🧵 The source goes in as a data: address, never a blob: one (2026-12-31, the Mac app's page frozen for good a few seconds after rax opened). WebKit's worklet thread stops to ask the main thread whose blob it is; the main thread was starting another context and waiting on the speaker's lock, and the speaker was waiting on this worklet.
+    const url = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(code);
     try {
       await audio.audioWorklet.addModule(url);
       node = fresh();
     } catch { /* Older and restricted browsers use the same DSP below. */ }
-    finally { URL.revokeObjectURL(url); }
   }
   if (!node) {
     const ring = new ReplaySoundRing(audio.sampleRate);
