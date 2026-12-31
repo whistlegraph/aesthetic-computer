@@ -1,0 +1,11 @@
+{
+ "kit": { "mix": 0, "compress": { "threshold": -9.8, "ratio": 4, "attack": 1, "release": 15 } },
+ "keys": { "az": 38, "el": 10, "mix": 0.27, "gain": -0.45, "compress": { "threshold": -10.5, "ratio": 3.2, "attack": 1.1, "release": 15 } },
+ "tones": { "az": 50, "el": 10, "mix": 0.37, "gain": -0.45, "orbit": { "bars": 16 }, "compress": { "threshold": -10.5, "ratio": 3, "attack": 1.2, "release": 18 } },
+ "voices": { "az": 55, "el": 0, "mix": 0.44, "gain": 0.35, "orbit": { "bars": 8, "dir": -1 }, "compress": { "threshold": -14, "ratio": 3, "attack": 1.5, "release": 19 } },
+ "fx": { "az": 90, "el": 10, "mix": 0.6, "gain": -1.2 },
+ "space": { "az": 120, "el": 10, "mix": 0.74, "gain": -3.6 },
+ "stamp": { "az": 140, "el": 10, "mix": 0.6 },
+ "vox": { "az": 12, "el": 0, "mix": 0.12, "compress": { "threshold": -13, "ratio": 2.4, "attack": 1.5, "release": 25 } },
+ "$mix": { "compress": { "threshold": -8.3, "ratio": 5.8, "attack": 1, "release": 16 } }
+}
