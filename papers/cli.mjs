@@ -197,6 +197,11 @@ const PAPER_MAP = {
     siteName: "many-places-26-arxiv",
     title: "One Program in Many Places",
   },
+  "arxiv-ac-27": {
+    base: "ac-27",
+    siteName: "aesthetic-computer-27-arxiv",
+    title: "Aesthetic Dot Computer '27",
+  },
   "arxiv-ac-sound": {
     base: "ac-sound",
     siteName: "ac-sound-26-arxiv",
@@ -629,6 +634,7 @@ const CATEGORIES = [
     title: "Platform &amp; Language",
     sub: "The runtime, the language, and the surfaces you actually touch.",
     dirs: [
+      "arxiv-ac-27",
       "arxiv-stack-summer-26",
       "arxiv-ac",
       "arxiv-magicians-manual",

@@ -1,87 +1,165 @@
 {
-  "schema": 1,
-  "paper": "Aesthetic Dot Computer '27: A Runtime and the Network Around It",
-  "pdf": "ac-27.pdf",
-  "expectedFigures": 0,
-  "expectedDiagrams": 3,
-  "visualInference": true,
-  "pdfSha256": "eb56be67ea1465d2565cabb513162fec7f0826b933d0638af01b479a30465b3f",
-  "reviewedAt": "2026-12-07T21:22:16Z",
-  "reviewer": {
-    "kind": "visual-inference",
-    "agent": "Claude"
+ "schema": 1,
+ "paper": "Aesthetic Dot Computer '27: A Runtime and the Network Around It",
+ "pdf": "ac-27.pdf",
+ "expectedFigures": 3,
+ "expectedDiagrams": 4,
+ "visualInference": true,
+ "pdfSha256": "c77cb61b7974cb0669dc876e70b895bef2463e83bdf209911fa50d3ade46a3d4",
+ "reviewedAt": "2026-12-31T16:38:27Z",
+ "reviewer": {
+  "kind": "visual-inference",
+  "agent": "Claude"
+ },
+ "brand": {
+  "canonicalName": "Aesthetic.Computer",
+  "dotColor": "#B44887",
+  "design": "pass",
+  "checks": {
+   "period": "pass",
+   "dotColor": "pass"
   },
-  "brand": {
-    "canonicalName": "Aesthetic.Computer",
-    "dotColor": "#B44887",
-    "design": "pass",
-    "checks": {
-      "period": "pass",
-      "dotColor": "pass"
-    },
-    "notes": "Title retitled by @jeffrey to 'Aesthetic Dot Computer '27' in YWFT Processing; the o of Dot is a solid disc in the brand pink #B44887, inspected at 220 dpi: sits on the baseline at x-height with clear space either side of D and t. Body, byline, abstract, captions, papers card and the two cited titles ('26 paper, Network Audit) now set the name through \\ac with the pink period; prepare reports brand text PASS. 'Aesthetic Dot Computer' in Table 2 is the recording-artist name. Contact sheet: 9 pages, papers card top right of page 1, light rounded @jeffrey chip in the byline, tinted tables on pages 2, 5 and 7, references carry papers.aesthetic.computer links. Cover art clean. Re-inspected 2026-12-07 after the limits fixes: page 2 Table 1 gains two chat rows (laklok.com, sotce.net) and a caption note, rows aligned and the soft-plum fill intact; page 4 Figure 2 caption's last sentence rewritten, the card grid unchanged; page 6 and page 8 text reflows cleanly with no widows; the pink period still shows on page 2 and page 8."
+  "notes": "Re-inspected 2026-12-31 on the 19-page render (pages 3, 5, 8 and 9 read at 100 dpi, the others at 62 to 75 dpi, plus the contact sheet). Title 'Aesthetic Dot Computer '27' in YWFT Processing with the o of Dot as a solid disc in brand pink, unchanged; the name is set through \\ac with the pink period in the byline, the abstract's first words, the opening of Section 1, Section 2, the conclusion, the papers card and the two cited titles. 'Aesthetic Dot Computer' in Table 4 and Table 20 is the recording-artist and App Store name. The byline reads 'revision ? · December 31, 2026': the revision number is stamped by papers/cli.mjs from metadata.json, which has no entry for this paper yet, so this local build prints a question mark. No banner. Tinted house tables: Tables 1 and 2 (pages 2 and 3), the full-width Tables 3 and 4 (pages 5 and 6), Table 5 (page 9), and the twenty-two appendix tables on pages 13 to 19, set one column wide in footnote-size sans with no clipped or collided cell; long prose labels wrap in the ledger and games tables by design. Page 12 ends the references and opens the appendix in two balanced columns; pages 13 to 19 are one column. The source-bundle block closes page 19."
+ },
+ "diagrams": [
+  {
+   "id": "commits-by-month",
+   "page": 3,
+   "crop": [
+    0.5,
+    0.055,
+    0.43,
+    0.22
+   ],
+   "design": "pass",
+   "checks": {
+    "tangents": "pass",
+    "type": "pass",
+    "balance": "pass",
+    "spaceUse": "pass",
+    "hierarchy": "pass",
+    "edgeRouting": "pass"
+   },
+   "notes": "Re-inspected 2026-12-31 with the year's data to December 30: twelve monthly bars, pink for hand or agent commits and grey for oven builds stacked above; legend top right inside the plot, clear of the December bar, which is now the tallest pink bar at 2,089; three gridlines labelled 1000 to 3000; month initials under each bar. The April and May grey towers still read first; caption directly beneath, now at the top of the right column beside Table 2."
   },
-  "diagrams": [
-    {
-      "id": "commits-by-month",
-      "page": 3,
-      "crop": [
-        0.08,
-        0.06,
-        0.42,
-        0.19
-      ],
-      "design": "pass",
-      "checks": {
-        "tangents": "pass",
-        "type": "pass",
-        "balance": "pass",
-        "spaceUse": "pass",
-        "hierarchy": "pass",
-        "edgeRouting": "pass"
-      },
-      "notes": "Twelve monthly bars, pink for hand or agent commits and grey for oven builds stacked above; legend top right inside the plot, three gridlines labelled 1000 to 3000, month initials under each bar. April and May grey towers read at once as the point of the figure; caption directly beneath in the left column."
-    },
-    {
-      "id": "twenty-addresses",
-      "page": 4,
-      "crop": [
-        0.08,
-        0.13,
-        0.85,
-        0.75
-      ],
-      "design": "pass",
-      "checks": {
-        "tangents": "pass",
-        "type": "pass",
-        "balance": "pass",
-        "spaceUse": "pass",
-        "hierarchy": "pass",
-        "edgeRouting": "pass"
-      },
-      "notes": "Five rows of four site cards on equal tiles, equal gutters and baselines; NEW/BEFORE pills on one baseline top right; mono host, one line, italic how-it-works line, mono foot. Seven marks are now bespoke badges (aesthetic.computer white pals on brand pink, prompt.ac prompt screen, papers folded sheet with pals, jas.life flat portrait, oskiewar.com the game's icon, laklok.com wall clock, notepat.com four keys); inspected at 300 px and at tile size: each reads, none repeats another, and the aesthetic.computer badge is told apart from justanothersystem.org's pink-on-white pals. No blank tile remains. Caption now reads 'each with its site's mark'."
-    },
-    {
-      "id": "network",
-      "page": 6,
-      "crop": [
-        0.08,
-        0.06,
-        0.85,
-        0.27
-      ],
-      "design": "pass",
-      "checks": {
-        "tangents": "pass",
-        "type": "pass",
-        "balance": "pass",
-        "spaceUse": "pass",
-        "hierarchy": "pass",
-        "edgeRouting": "pass"
-      },
-      "notes": "Six served products on top, six device products below, each row of equal-width rounded boxes with visible gutters (the 'AC for iOS & Mac' box was shortened this pass so no peer borders touch); four full-width bands in four tints with grey row labels left-aligned; every product drops one straight vertical rule to its band. Caption at full width beneath."
-    }
-  ],
-  "figures": []
+  {
+   "id": "twenty-addresses",
+   "page": 4,
+   "crop": [
+    0.07,
+    0.15,
+    0.86,
+    0.72
+   ],
+   "design": "pass",
+   "checks": {
+    "tangents": "pass",
+    "type": "pass",
+    "balance": "pass",
+    "spaceUse": "pass",
+    "hierarchy": "pass",
+    "edgeRouting": "pass"
+   },
+   "notes": "Re-inspected 2026-12-31: five rows of four site cards on equal tiles with equal gutters; NEW/BEFORE pills on one baseline top right; mono host, one line, italic how-it-is-made line, mono foot with the visit and change counts to December 30. Order changed in rows two to four (papers, jas.life, oskiewar, aesel.app, mime.ac, kidlisp.com, prompt.ac) to follow the visit counts; no blank tile, no mark repeated. The prompt.ac foot ('83 visits, none in December') fits its tile on one line. Caption at full width beneath."
+  },
+  {
+   "id": "network",
+   "page": 8,
+   "crop": [
+    0.07,
+    0.055,
+    0.86,
+    0.31
+   ],
+   "design": "pass",
+   "checks": {
+    "tangents": "pass",
+    "type": "pass",
+    "balance": "pass",
+    "spaceUse": "pass",
+    "hierarchy": "pass",
+    "edgeRouting": "pass"
+   },
+   "notes": "Re-inspected 2026-12-31, now at the top of page 8: six served products on top, six device products below, equal-width rounded boxes with visible gutters; four full-width bands in four tints with grey row labels; every product drops one straight rule to its band. The servers band now reads 'lith serves the pages for every domain' (the host count was removed) and stays centred with its second clause. Caption at full width beneath."
+  },
+  {
+   "id": "visits-by-week",
+   "page": 9,
+   "crop": [
+    0.07,
+    0.46,
+    0.43,
+    0.22
+   ],
+   "design": "pass",
+   "checks": {
+    "tangents": "pass",
+    "type": "pass",
+    "balance": "pass",
+    "spaceUse": "pass",
+    "hierarchy": "pass",
+    "edgeRouting": "pass"
+   },
+   "notes": "New 2026-12-31. Thirteen weekly bars in the left column of page 9 under Table 5: pale pink for the one September week, pink for October, purple for November, dark for December, so the November peak and the level December read without the caption. Five gridlines, three labelled (1000, 3000, 5000); each bar labelled with the day its week began and the month named beneath its group. Bars do not touch the labels or the axis numbers; the plot is as wide as the column with no overhang. No edges to route."
+  }
+ ],
+ "figures": [
+  {
+   "id": "screen-prompt",
+   "page": 5,
+   "crop": [
+    0.08,
+    0.41,
+    0.28,
+    0.275
+   ],
+   "design": "pass",
+   "checks": {
+    "scale": "pass",
+    "legibility": "pass",
+    "evidenceDominance": "pass",
+    "crop": "pass",
+    "captionFit": "pass"
+   },
+   "notes": "Left panel of Figure 3 on page 5, under Table 3, a third of the text width: the prompt page as served signed out on 2026-12-31. The Log in and I'm new buttons and the purple GAMES button at the foot read at normal size; the faint floor and rain of the world under the page are visible, which is what the caption claims. Whole 720 by 900 capture, not cropped; the grey folded corner at lower right is the page's own control."
+  },
+  {
+   "id": "screen-games",
+   "page": 5,
+   "crop": [
+    0.36,
+    0.41,
+    0.28,
+    0.275
+   ],
+   "design": "pass",
+   "checks": {
+    "scale": "pass",
+    "legibility": "pass",
+    "evidenceDominance": "pass",
+    "crop": "pass",
+    "captionFit": "pass"
+   },
+   "notes": "Centre panel: the games list as served. The heading, the count at top right, the 1buts and meadow shelves, six game tiles and their names and win-loss lines read at normal size. Whole capture, not cropped; the list runs on below the frame as the page does."
+  },
+  {
+   "id": "screen-rax",
+   "page": 5,
+   "crop": [
+    0.64,
+    0.41,
+    0.28,
+    0.275
+   ],
+   "design": "pass",
+   "checks": {
+    "scale": "pass",
+    "legibility": "pass",
+    "evidenceDominance": "pass",
+    "crop": "pass",
+    "captionFit": "pass"
+   },
+   "notes": "Right panel: Origin entered as a guest. The body, the trampoline in the bowl, the rim and sky read at once; the HUD lines (esc to prompt, Get a handle, the rax.ac code, move keys) are small but legible at normal size. No other person and no other handle is in the frame; the name at lower left is a server-made guest name. Whole capture, not cropped."
+  }
+ ]
 }

@@ -1,0 +1,24 @@
+% Human page visits per whole week (Monday to Sunday, UTC), studio sites.
+% Data: analytics daily_metrics, pulled 2026-12-31. The partial weeks at
+% each end (Sep 23-27 and Dec 28-30) are left out.
+\begin{tikzpicture}[x=0.575cm, y=0.0006cm, font=\sffamily\scriptsize]
+  \foreach \v in {1000,2000,3000,4000,5000} {
+    \draw[acgray!35, line width=0.3pt] (0.4,\v) -- (13.75,\v);
+  }
+  \foreach \v in {1000,3000,5000} {
+    \node[anchor=east, text=acgray] at (0.4,\v) {\v};
+  }
+  \draw[acdark, line width=0.5pt] (0.4,0) -- (13.75,0);
+  % week / visits / label / tint
+  \foreach \w/\n/\l/\c in {1/2070/28/acpink!40, 2/1877/5/acpink!75, 3/3131/12/acpink!75,
+      4/2929/19/acpink!75, 5/2476/26/acpink!75, 6/3786/2/acpurple!55, 7/3351/9/acpurple!55,
+      8/4720/16/acpurple!55, 9/4970/23/acpurple!55, 10/3712/30/acdark!70,
+      11/3781/7/acdark!70, 12/3931/14/acdark!70, 13/3459/21/acdark!70} {
+    \fill[\c] (\w-0.26,0) rectangle (\w+0.26,\n);
+    \node[anchor=north, text=acdark] at (\w,-90) {\l};
+  }
+  \node[anchor=north, text=acgray] at (1,-620) {Sep};
+  \node[anchor=north, text=acgray] at (3.5,-620) {October};
+  \node[anchor=north, text=acgray] at (7.5,-620) {November};
+  \node[anchor=north, text=acgray] at (11.5,-620) {December};
+\end{tikzpicture}

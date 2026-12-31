@@ -3,9 +3,11 @@ ac-27 — embedded source bundle
 Included files
 - ac-27.tex (TEX source)
 - ac-paper-layout.sty (STY source)
+- appendix-network.tex (TEX source)
 - evidence.md (MD source)
 - figures/commits-tikz.tex (TEX source)
 - figures/network-tikz.tex (TEX source)
+- figures/visits-tikz.tex (TEX source)
 - references.bib (BIB source)
 - source-bundle.json (JSON source)
 
