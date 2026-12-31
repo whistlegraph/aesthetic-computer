@@ -953,31 +953,19 @@ import * as starfield from "./starfield.mjs";
 let server;
 
 // 🌤️ The prompt wears rax's sky over ZIP 90026 (lib/sky-paper.mjs) in Slab's
-// inks, with its weather on the screen (lib/sky-fx.mjs). Only an active
-// prompt asks for the weather. Dark or light is the device's own (2026-12-31;
-// it was the sky's until then), and `dark` or `light` typed at the prompt
-// stands over it until the device's theme next changes.
-let skyWeather, weatherRequest, weatherCheckAt = 0, promptSky = null, skyKey = "", skyTimer = null;
-function updatePromptWeather($) {
+// inks, by the hour alone: it asks for no weather (2026-12-31), so no cloud,
+// rain, snow or stars draw on it. Dark or light is the device's own, and `dark` or
+// `light` typed at the prompt stands over it until the device's theme next
+// changes.
+let promptSky = null, skyKey = "", skyTimer = null;
+function updatePromptSky($) {
   const now = Date.now();
-  if (now >= weatherCheckAt && !weatherRequest) {
-    weatherCheckAt = now + 5 * 60_000;
-    const request = weatherRequest = new AbortController();
-    const timeout = setTimeout(() => request.abort(), 5000);
-    fetch("/rax/weather", { signal: request.signal, credentials: "omit" })
-      .then(r => r.ok ? r.json() : null).then(w => {
-        if (weatherRequest !== request || !w || !Number.isFinite(w.rain) || !Number.isFinite(w.cloud)) return;
-        skyWeather = w; skyKey = ""; $.needsPaint();
-      }).catch(() => {}).finally(() => {
-        clearTimeout(timeout);
-        if (weatherRequest === request) weatherRequest = null;
-      });
-  }
   const dark = !!$.dark; // The device's theme, or a `dark` or `light` typed by hand.
-  const key = `${Math.floor(now / 60_000)}|${dark}|${skyWeather?.at}`;
+  const key = `${Math.floor(now / 60_000)}|${dark}`;
   if (key !== skyKey) {
     skyKey = key;
-    promptSky = skyPaper(skyWeather, dark, now);
+    promptSky = skyPaper(null, dark, now);
+    promptSky.weather.stars = 0; // No stars either: the sky is the gradient alone.
     const side = scheme[dark ? "dark" : "light"];
     side.background.splice(0, 3, ...promptSky.background);
     side.text = [...promptSky.text];
@@ -989,8 +977,7 @@ function updatePromptWeather($) {
   return dark;
 }
 
-// Lay the sky and its weather as the prompt's backdrop, keeping frames
-// coming while something falls or drifts.
+// Lay the sky as the prompt's backdrop.
 function paintPromptSky($) {
   scheme.dark.background[3] = scheme.light.background[3] = 255;
   const next = paintSky($, promptSky);
@@ -6027,7 +6014,7 @@ function paint($) {
   const safeBottom = $.display?.safeBottom || 0;
   const prompt = $.system.prompt.input?.prompt;
   if (prompt) prompt.top = PROMPT_TEXT_ORIGIN.y + safeTop;
-  const darkPaper = theme === "default" ? updatePromptWeather($) : $.dark;
+  const darkPaper = theme === "default" ? updatePromptSky($) : $.dark;
   // Time-based animation counter (used by both MOTD and ghost hint)
   const now = performance.now();
 
@@ -9754,8 +9741,6 @@ function leave(api) {
   cancelPaintingCommand();
   if (releaseLayoutKey) api?.send?.({ type: "update:layout", content: null });
   releaseLayoutKey = "";
-  weatherRequest?.abort();
-  weatherRequest = null;
   guide().rest(api);
   if (api?.send) raxBtn?.removeFromDom(api, "rax-entry");
   raxBtn = undefined;
