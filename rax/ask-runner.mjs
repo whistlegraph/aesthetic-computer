@@ -27,9 +27,11 @@ export function offlineBoard(queue,sub,title) {
   }))};
 }
 
+const SETTLED_SHOWN_MS = 45*60000; // how long the last settled ask stays on the board
+
 export class AskRunner {
-  constructor({ queue, sub, machine, title, send, board, connected, fault, codeHandle, signedIn = false }) {
-    Object.assign(this, { queue, machine, title, send, board, connected, fault, codeHandle, signedIn });
+  constructor({ queue, sub, machine, title, send, board, connected, fault, codeHandle, signedIn = false, timers = { setTimeout, clearTimeout } }) {
+    Object.assign(this, { queue, machine, title, send, board, connected, fault, codeHandle, signedIn, timers });
     this.owner = ownerOf(sub);
     this.pauseFile = queue.stateDir && join(queue.stateDir,'aesel-'+this.owner+'.paused');
     this.paused = !!this.pauseFile && existsSync(this.pauseFile);
@@ -77,7 +79,14 @@ export class AskRunner {
     // current failure once someone has finished the ask by hand.
     const last = this.queue.list('all').findLast(a => a.run?.owner === this.owner &&
       !(a.status === 'done' && a.run.phase === 'failed') &&
-      a.settledAt && this.queue.now()-a.settledAt < 45*60000);
+      a.settledAt && this.queue.now()-a.settledAt < SETTLED_SHOWN_MS);
+    // The board is only sent on an event, so on a quiet queue a settled ask
+    // outstayed its time (2026-12-31: a release read "live" four hours on).
+    // Send the board again when that row's time is up.
+    this.timers.clearTimeout(this.lapse);
+    this.lapse = last && this.timers.setTimeout(() => { if (this.connected()) this.show(); },
+      last.settledAt + SETTLED_SHOWN_MS - this.queue.now() + 1000);
+    this.lapse?.unref?.();
     const history = [...manual,last].filter(Boolean).sort((a,b) => (b.settledAt ?? b.at)-(a.settledAt ?? a.at));
     const rows = [active,...assigned,...waiting.slice(0,5),...history].filter(Boolean).slice(0,5);
     this.board({ machine:this.paused?'paused':this.machine, agent:'aesel', waiting:waiting.length, asks:rows.map(ask => {

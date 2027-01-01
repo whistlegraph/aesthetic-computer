@@ -193,6 +193,7 @@ export class AgentLane {
             queue:this.queue, sub:who.sub, machine:m.machine, title:askSummary,
             signedIn:m.codex === true, codeHandle:m.code === true ? who.handle : undefined,
             connected:() => this.missions === lane,
+            timers:this.timers,
             send:({type,...data}) => say(lane.ws, type, data),
             board:board => {
               lane.board = board;

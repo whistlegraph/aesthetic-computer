@@ -218,6 +218,21 @@ test('manual completion clears a failed ask from the board and keeps its worker 
   assert.deepEqual(s.board()?.asks ?? [],[]);
 });
 
+test('a settled ask leaves the board when its 45 minutes are up, with no other event',async t => {
+  const s=await setup(t), runner=s.lane.missions.runner, waits=[];
+  runner.timers={setTimeout:(fn,ms)=>{const w={fn,ms};waits.push(w);return w;},clearTimeout:w=>{const i=waits.indexOf(w);if(i>=0)waits.splice(i,1);}};
+  let at=Date.now(); s.queue.now=()=>at;
+  const {id}=await s.ask();
+  await s.report({id,phase:'failed',reason:'model',detail:'source limit'});
+  assert.equal(s.board().asks[0].status,'failed');
+  assert.equal(waits.length,1,'one wait for the row, however often the board was sent');
+  assert.ok(waits[0].ms>44*60000 && waits[0].ms<=45*60000+1000);
+  at+=waits[0].ms;
+  waits.shift().fn();
+  assert.deepEqual(s.board()?.asks ?? [],[]);
+  assert.equal(waits.length,0,'nothing left to wait for');
+});
+
 test('a new manual ask is visible ahead of an older release',async t => {
   const s = await setup(t);
   let now = 1000;
