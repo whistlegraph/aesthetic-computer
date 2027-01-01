@@ -105,6 +105,7 @@ export const manual = {
         ['Open wrist radio', 'Tab or hold R', 'Hold LB'],
       ],
       entries: [
+        { title: 'Timed show', text: 'As @jeffrey in Origin, press T and type /live tiktok 30 for thirty minutes on TikTok. Use studio for TikTok, YouTube and Twitch, or all to add Instagram. The show stops when the time ends. Type /live for the status and /live off to stop.' },
         { title: 'TikTok LIVE', text: 'As @jeffrey in Origin, keep playing while the four steps fill. Tap the badge for cost and controls or press T and type /tiktok. Cancel or /tiktok off stops the camera and pauses auto start. Use /tiktok on to resume. In preview, tap Center or type /tiktok center to finish going live. If the room stays live, end it there.' },
         { title: 'Gold eye', text: 'On the TV title, tap Start to play as a guest or scan the QR to sign in. Each character lights up as the screen reads the confirmation code. Outside TV mode, tap the gold eye or the world, click the world, press V or tap Y to cycle through orbit, each player and the whole bowl. Pinch to zoom. Press Escape, hold Start or tap the upper-left corner to return to Prompt.' },
         { title: 'Watch Origin from AC OS', text: 'In Aesel, enter /rax for the overhead map or /rax 3d for the rooftop camera. Use WASD to fly and the arrow keys to look. Look up or down while flying forward to change height. The colored X, Y and Z coordinates track the camera. Esc returns to Aesel. The WebGPU spectator at /rax/spectate uses the same controls and watches the same room.' },

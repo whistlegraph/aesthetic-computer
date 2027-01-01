@@ -10,7 +10,7 @@ import { seatLiveGrant, instagram, instagramUrl } from "./studio-instagram.mjs";
 import { validTitle } from "./studio-info.mjs";
 
 const usage=[
-  "rax-control live check | on 45m --rent-gpu [--no-instagram] [--title TITLE]",
+  "rax-control live check | on 45m --rent-gpu [--no-instagram | --tiktok-only] [--title TITLE]",
   "rax-control live status | off",
   "rax-control ads status | on | off [--apply PREVIEW]",
   "rax-control api    one JSON request on stdin"
@@ -34,6 +34,12 @@ export function validateRequest(body) {
     Object.assign(request,{minutes:body.minutes,rentGpu:true});
   }
   if(target==="live" && (action==="on" || action==="check")){
+    // The one channel with a timed show of its own (rax-tv remote).
+    if(Object.hasOwn(body,"only")){
+      requireThat(body.only==="tiktok" && !Object.hasOwn(body,"instagram") && !Object.hasOwn(body,"title"));
+      keys.push("only");
+      request.only="tiktok";
+    }
     if(Object.hasOwn(body,"instagram")){
       requireThat(typeof body.instagram==="boolean");
       keys.push("instagram");
@@ -68,6 +74,7 @@ export function parseCommand(args) {
     }else requireThat(action==="check");
     for(let i=action==="on"?4:2;i<args.length;i++){
       if(args[i]==="--no-instagram" && !Object.hasOwn(body,"instagram"))body.instagram=false;
+      else if(args[i]==="--tiktok-only" && !Object.hasOwn(body,"only"))body.only="tiktok";
       else if(args[i]==="--title" && !Object.hasOwn(body,"title"))body.title=args[++i];
       else failure("invalid-request");
     }
@@ -146,9 +153,19 @@ export async function control(request,ops) {
     if(q.apply)args.push("--apply",q.apply);
     return {target:"ads",...await ops.ads(args)};
   }
-  const status=async()=>liveState(await ops.status(),await ops.worker());
-  if(q.action==="status")return details(await status(),ops);
+  // A TikTok-only show runs as its own unit, outside the server's job.
+  const status=async()=>{
+    const result=liveState(await ops.status(),await ops.worker());
+    if(result.state!=="off" || !await ops.remote())return result;
+    return {...result,state:"running",only:"tiktok",remote:await ops.tv(["remote-status"],"status-unavailable")
+      .then(JSON.parse).catch(()=>null)};
+  };
+  if(q.action==="status"){
+    const result=await status();
+    return result.only ? result : details(result,ops);
+  }
   if(q.action==="off"){
+    if(await ops.remote())await ops.tv(["remote-stop"],"stop-unconfirmed");
     // Local recovery and billing cleanup remain available during a relay outage.
     await ops.run(["stop"],"stop-unconfirmed");
     const result=await status();
@@ -156,6 +173,15 @@ export async function control(request,ops) {
   }
   const current=await status();
   requireThat(current.state==="off","show-or-recovery-in-progress");
+  if(q.only){
+    const plan=await ops.tv(["gpu-plan"],"preflight-failed");
+    await ops.tv(["check","--rtx"],"preflight-failed");
+    const price=/\$([0-9]+(?:\.[0-9]+)?)\/h/.exec(plan);
+    const result={target:"live",channels:{tiktok:"live-key"},...(price && {hourlyUSD:Number(price[1])})};
+    if(q.action==="check")return {...result,state:"ready",changed:false};
+    await ops.tv(["remote","--publish",q.minutes+"m"],"start-unconfirmed");
+    return {...result,state:"accepted",minutes:q.minutes};
+  }
   const route=q.instagram===false ? null : await instagramRoute(await ops.run(["instagram-mode"],"instagram-mode-unavailable"),
     ()=>ops.local(q.minutes ?? 0));
   const flags=route ? [route.flag] : [];
@@ -186,19 +212,21 @@ async function execute(file,args,timeout,reason,env=process.env){
 }
 const run=(args,reason,env)=>execute("./rax-tv",["server",...args],args[0]==="stop"?660000:145000,
   reason,{...process.env,...env});
+const unit=async name=>{
+  const state=await execute("systemctl",["--user","show",name,"--property=ActiveState","--value"],8000,"seat-unavailable");
+  requireThat(["active","activating","deactivating","inactive","failed","reloading"].includes(state),"seat-unavailable");
+  return !["inactive","failed"].includes(state);
+};
 const ops={
   run,local:seatLiveGrant,
+  tv:(args,reason)=>execute("./rax-tv",args,args[0]==="remote-stop"?660000:145000,reason),
+  remote:()=>unit("rax-tv-remote.service"),
   joined:joinedInstagram,
   twitch:async()=>JSON.parse(await run(["twitch-status"],"twitch-unavailable")),
   gpu:async()=>JSON.parse(await execute(process.execPath,["gpu-once.mjs","status"],35000,"camera-unavailable")),
   center:()=>execute("./rax-tv",["tiktok-check"],75000,"tiktok-check-failed"),
   status:async()=>JSON.parse(await run(["status"],"status-unavailable")),
-  worker:async()=>{
-    const state=await execute("systemctl",["--user","show","rax-tv-server-seat.service",
-      "--property=ActiveState","--value"],8000,"seat-unavailable");
-    requireThat(["active","activating","deactivating","inactive","failed","reloading"].includes(state),"seat-unavailable");
-    return !["inactive","failed"].includes(state);
-  },
+  worker:()=>unit("rax-tv-server-seat.service"),
   ads:async args=>{
     const text=await execute(join(bin,"rax-ads"),args,220000,
       args.includes("--apply") ? "ad-change-unconfirmed-check-status" : "ads-unavailable");

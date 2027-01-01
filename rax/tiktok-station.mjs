@@ -1,6 +1,6 @@
 import { randomBytes, verify } from 'node:crypto';
 import { keepsSeat } from './room.mjs';
-import { externalChat } from './studio-platforms.mjs';
+import { externalChat, studioPlatforms } from './studio-platforms.mjs';
 
 // The operator connection never joins a room. It learns one bit about the
 // owner and sends a small, private status back to the screen holding the body.
@@ -42,6 +42,50 @@ export function tvReport(data) {
   return report;
 }
 
+// 🎚️ A show asked for from the game (/live in tiktok-ui.mjs): which channels
+// and for how long. Nothing else from a page reaches the operator.
+const showActions = new Set(['on', 'off', 'status', 'check']);
+export function showRequest(data) {
+  if (data?.type !== 'tv-show' || !showActions.has(data.action)) return;
+  const request = { action:data.action };
+  if (data.action === 'on' || data.action === 'check') {
+    const channels = data.channels;
+    if (!Array.isArray(channels) || !channels.length || channels.length > studioPlatforms.length ||
+        new Set(channels).size !== channels.length || !channels.every(name => studioPlatforms.includes(name))) return;
+    request.channels = studioPlatforms.filter(name => channels.includes(name));
+  }
+  if (data.action === 'on') {
+    if (!Number.isInteger(data.minutes) || data.minutes < 3 || data.minutes > 120) return;
+    request.minutes = data.minutes;
+  }
+  return request;
+}
+
+// The operator's answer, cut down to what the owner's badge reads. A price,
+// an account, a link or a log line never crosses to a browser.
+const showStates = new Set(['ready', 'accepted', 'running', 'starting-or-stopping', 'recovery-pending', 'off']);
+export function showReport(data) {
+  if (data?.type !== 'tv-show-result' || !Number.isInteger(data.id) || typeof data.ok !== 'boolean') return;
+  const report = { ok:data.ok };
+  if (data.state !== undefined) {
+    if (!showStates.has(data.state)) return;
+    report.state = data.state;
+  }
+  if (data.error !== undefined) {
+    if (typeof data.error !== 'string' || !/^[a-z0-9-]{1,48}$/.test(data.error)) return;
+    report.error = data.error;
+  }
+  if (data.channels !== undefined) {
+    if (!Array.isArray(data.channels) || !data.channels.every(name => studioPlatforms.includes(name))) return;
+    report.channels = studioPlatforms.filter(name => data.channels.includes(name));
+  }
+  if (data.left !== undefined) {
+    if (!Number.isInteger(data.left) || data.left < 0 || data.left > 7500) return;
+    report.left = data.left;
+  }
+  return report;
+}
+
 export function broadcastOwner(member, room) {
   return !!room && member?.room === room && member.seat >= 0 && !member.drone &&
     room.clients.get(member.ws) === member.seat && member.ws.readyState === 1 &&
@@ -55,6 +99,10 @@ export function tiktokStation({ keys, origin, send, audience: told = () => {}, n
   // Live Producer can join an existing GPU show on its own connection.
   // It can supply Instagram only, and never receives controls or owner activity.
   let producer, producerAt, instagram, primary;
+  // 🎚️ The switch is a third connection, and the only one that can start a
+  // show nobody is playing for. It stays connected between shows, carries
+  // one request at a time, and sees no play signal, count or comment.
+  let lever, leverAt, asked = null, showId = 0;
   const timer = setInterval(tick, 1000);
   timer.unref();
 
@@ -85,9 +133,23 @@ export function tiktokStation({ keys, origin, send, audience: told = () => {}, n
     const room = origin();
     return room && [...room.sessions.values()].find(r => broadcastOwner(r, room));
   }
+  function answer(report) {
+    const pending = asked;
+    asked = null;
+    if (pending?.ws.readyState === 1) send(pending.ws, { type:'tv-show', action:pending.action, ...report });
+  }
+  function disconnectLever() {
+    const socket = lever;
+    lever = undefined;
+    socket?.terminate();
+    if (asked) answer({ ok:false, error:'switch-lost-check-status' });
+  }
   function tick() {
     const owner = currentOwner();
     const time = now();
+    if (lever && (lever.readyState !== 1 || time - leverAt >= 20000)) disconnectLever();
+    // A preflight and a rental order together can take twelve minutes.
+    if (asked && time - asked.at >= 780000) answer({ ok:false, error:'no-answer-check-status' });
     if (worker && (worker.readyState !== 1 || time - lastReport >= 8000)) {
       worker.terminate();
       disconnectStation();
@@ -111,11 +173,20 @@ export function tiktokStation({ keys, origin, send, audience: told = () => {}, n
       clearTimeout(deadline);
       if (worker === ws) disconnectStation();
       else if (producer === ws) disconnectProducer();
+      else if (lever === ws) disconnectLever();
     });
     ws.on('message', raw => {
       if (ws.readyState !== 1) return;
       let data;
       try { data = JSON.parse(raw); } catch { return ws.close(1008); }
+      if (lever === ws) {
+        leverAt = now();
+        if (data?.type === 'tv-switch') return;
+        const report = showReport(data);
+        if (!report) return ws.close(1008);
+        if (asked && data.id === asked.id) answer(report);
+        return;
+      }
       if (worker !== ws && producer !== ws) {
         if (data?.type !== 'tv-auth' || typeof data.proof !== 'string' ||
             !/^[A-Za-z0-9+/]{86}==$/.test(data.proof)) return ws.close(1008);
@@ -128,6 +199,14 @@ export function tiktokStation({ keys, origin, send, audience: told = () => {}, n
           producer = ws;
           producerAt = now();
           send(ws, { type:'tv-presence', playing:false });
+          return;
+        }
+        if (data.source === 'switch') {
+          if (lever) return ws.close(1013, 'Switch in use');
+          clearTimeout(deadline);
+          lever = ws;
+          leverAt = now();
+          send(ws, { type:'tv-switch' });
           return;
         }
         if (data.source !== undefined) return ws.close(1008);
@@ -163,5 +242,17 @@ export function tiktokStation({ keys, origin, send, audience: told = () => {}, n
     send(worker, { type: 'tv-mode', enabled });
   }
 
-  return { attach, control, audience: () => counts, close: () => clearInterval(timer) };
+  // Only the body the camera follows can ask, and one thing at a time.
+  function show(member, data) {
+    if (!broadcastOwner(member, origin())) return;
+    const request = showRequest(data);
+    if (!request) return send(member.ws, { type:'tv-show', ok:false, error:'invalid-request' });
+    const reply = { type:'tv-show', action:request.action, ok:false };
+    if (!lever) return send(member.ws, { ...reply, error:'no-switch' });
+    if (asked) return send(member.ws, { ...reply, error:'busy' });
+    asked = { id:++showId, ws:member.ws, action:request.action, at:now() };
+    send(lever, { type:'tv-show', id:asked.id, ...request });
+  }
+
+  return { attach, control, show, audience: () => counts, close: () => clearInterval(timer) };
 }

@@ -54,6 +54,52 @@ export function tiktokBadge(phase, chat, gpu, quality) {
     left:center ? gpu.remaining : undefined, detail:'RTX 4000  ' + price };
 }
 
+// 🎚️ /live: a timed show on chosen channels, asked for from the game.
+// `/live tiktok 30`, `/live studio 45`, `/live all 45`, `/live off`.
+const channelWords = new Map(Object.entries({
+  tiktok:['tiktok'], youtube:['youtube'], yt:['youtube'], twitch:['twitch'],
+  instagram:['instagram'], insta:['instagram'], ig:['instagram'],
+  studio:['tiktok','youtube','twitch'], all:Object.keys(studioNames),
+}));
+export function liveCommand(text) {
+  const words = text.trim().toLowerCase().split(/\s+/).slice(1);
+  if (!words.length || (words.length === 1 && words[0] === 'status')) return { action:'status' };
+  if (words.length === 1 && ['off','stop','end'].includes(words[0])) return { action:'off' };
+  const check = words[0] === 'check';
+  if (check || words[0] === 'on') words.shift();
+  const channels = new Set();
+  let minutes;
+  for (const word of words) {
+    const time = /^([1-9][0-9]{0,2})m?$/.exec(word);
+    if (time && minutes === undefined) minutes = Number(time[1]);
+    else if (channelWords.has(word)) for (const name of channelWords.get(word)) channels.add(name);
+    else return null;
+  }
+  if (!channels.size || (check ? minutes !== undefined : !(minutes >= 3 && minutes <= 120))) return null;
+  const request = { action:check ? 'check' : 'on', channels:Object.keys(studioNames).filter(name => channels.has(name)) };
+  return check ? request : { ...request, minutes };
+}
+const showErrors = new Map(Object.entries({
+  'no-switch':'Switch offline', busy:'Operator busy', 'invalid-request':'Try /live tiktok 30',
+  'seat-connection-lost-check-status':'Operator seat offline', 'show-or-recovery-in-progress':'Show already on',
+  'tiktok-signin-needed':'TikTok sign-in needed', 'preflight-failed':'Check failed',
+  'unsupported-channels':'Use tiktok, studio or all', 'start-cancelled':'Start cancelled',
+  'stop-unconfirmed':'Stop unconfirmed  /live status', 'no-answer-check-status':'No answer  /live status',
+  'switch-lost-check-status':'Switch lost  /live status',
+}));
+const names = channels => channels?.length ? channels.map(name => studioNames[name]).join(' ') : 'Show';
+export function showNote({ action, ok, state, error, channels, left }, minutes) {
+  const good = 0x6ef6df, warn = 0xffdc76, red = 0xff637b, idle = 0xc3ccda;
+  if (error) return { text:showErrors.get(error) || error.replaceAll('-',' '), color:warn };
+  if (state === 'accepted') return { text:'Starting ' + names(channels) + (minutes ? '  ' + minutes + 'm' : ''), color:good };
+  if (state === 'ready') return { text:'Ready ' + names(channels), color:good };
+  if (state === 'running') return { text:'LIVE ' + (channels?.length ? names(channels) : '') +
+    (left !== undefined ? '  ' + Math.ceil(left / 60) + 'm left' : ''), color:red };
+  if (state === 'off') return { text:action === 'off' && !ok ? 'Stop unconfirmed' : 'Show off', color:idle };
+  if (state === 'recovery-pending') return { text:'Cleanup pending', color:warn };
+  return { text:state === 'starting-or-stopping' ? 'Starting or stopping' : ok ? 'Done' : 'Failed', color:warn };
+}
+
 const platforms = Object.entries(studioNames);
 export function liveBadges(studio) {
   const channels = [];
@@ -69,7 +115,7 @@ export function liveBadges(studio) {
 }
 
 export function tiktokPanel({ eligible, viewer = () => false, send, announce, openCenter, camera = () => [], now = Date.now }) {
-  let badge = null, until = 0, helpUntil = 0;
+  let badge = null, until = 0, helpUntil = 0, noteUntil = 0, asked;
   let passive = false, fallback;
   function display(next) {
     if (next && !next.channels && helpUntil > now()) {
@@ -84,12 +130,24 @@ export function tiktokPanel({ eligible, viewer = () => false, send, announce, op
         next?.cancel ? ' Cancel with /tiktok off.' : '';
       const detail = next?.detail && next?.hint ? ' ' + next.detail + '.' : '';
       const health = next?.health && (next.hint || next.warning) ? ' ' + next.health + '.' : '';
-      announce(next?.channels ? next.text : next ? 'TikTok ' + next.text + countdown + '.' + cancel + health + detail + ' ' +
+      announce(next?.channels || next?.note ? next.text + (next.note ? '.' : '') : next ? 'TikTok ' + next.text + countdown + '.' + cancel + health + detail + ' ' +
         (next.hint || 'Tap or type /tiktok in chat for controls.') : '');
     }
     badge = next;
   }
-  function clear() { helpUntil = until = 0; passive = false; fallback = undefined; display(null); }
+  // What the operator said stays up long enough to read, over the idle badge.
+  function note(next, ms = 15000) {
+    helpUntil = 0;
+    until = noteUntil = now() + ms;
+    fallback = undefined;
+    passive = false;
+    display({ ...next, action:null, note:true });
+  }
+  function answer(data) {
+    if (!eligible() || typeof data?.ok !== 'boolean') return;
+    note(showNote(data, data.action === 'on' ? asked?.minutes : undefined));
+  }
+  function clear() { helpUntil = until = noteUntil = 0; passive = false; fallback = undefined; display(null); }
   function cameraOnly() {
     // The signed camera can still see public outputs during a station
     // reconnect. Never keep an expired viewer count on screen.
@@ -122,10 +180,12 @@ export function tiktokPanel({ eligible, viewer = () => false, send, announce, op
   function receive({ phase, chat, gpu, quality, studio }) {
     if (!eligible()) return clear();
     if (phase === 'offline') {
+      if (noteUntil > now()) return;
       if (helpUntil <= now() || passive) cameraOnly();
       return;
     }
     until = now() + 5000;
+    noteUntil = 0;
     fallback = undefined;
     passive = !!studio;
     if (passive) {
@@ -135,6 +195,19 @@ export function tiktokPanel({ eligible, viewer = () => false, send, announce, op
     display(tiktokBadge(phase, chat, gpu, quality));
   }
   function command(text) {
+    if (/^\/live(?:\s|$)/i.test(text)) {
+      if (!eligible()) return true;
+      const request = liveCommand(text);
+      if (!request) note({ text:'/live tiktok 30  studio 45  all 45  off', color:0xffdc76 });
+      else {
+        asked = request;
+        // An order can take minutes to answer. The note holds until it does.
+        note({ text:request.action === 'off' ? 'Stopping show' : request.action === 'on' ? 'Asking operator' : 'Checking',
+          color:0xffdc76 }, 780000);
+        send({ type:'tv-show', ...request });
+      }
+      return true;
+    }
     if (!/^\/tiktok(?:\s|$)/i.test(text)) return false;
     if (!eligible()) return true;
     const action = text.slice(7).trim().toLowerCase();
@@ -159,5 +232,5 @@ export function tiktokPanel({ eligible, viewer = () => false, send, announce, op
     else if (choice === 'open' && current.center) command('/tiktok center');
     else if (current.choices?.includes(choice)) command('/tiktok ' + choice);
   }
-  return { read, receive, audience, command, clear, tap };
+  return { read, receive, answer, audience, command, clear, tap };
 }

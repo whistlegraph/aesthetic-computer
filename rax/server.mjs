@@ -3952,6 +3952,10 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
         station.control(member, data.enabled);
         return;
       }
+      if (data?.type === 'tv-show') {
+        station.show(member, data);
+        return;
+      }
       if (data?.type === 'studio-proof' || data?.type === 'studio-comment') {
         if (!reader || !watching || key !== STAGE || member.seat >= 0) return;
         if (data.type === 'studio-proof') reader.prove(data.proof);
@@ -4254,7 +4258,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
           saidAt = now;
         }
         // Older clients must never turn a private TV control into public chat.
-        if (!text || /^\/tiktok(?:\s|$)/i.test(text)) return;
+        if (!text || /^\/(?:tiktok|live)(?:\s|$)/i.test(text)) return;
         // 🎙️ A spoken ask with a recording on the page (`tape`): that socket alone is given a one-time grant to post it.
         const heard = (ask) => {
           if (data.voice === true && askAudio && typeof data.tape === 'string' && /^[a-z0-9]{1,24}$/.test(data.tape))

@@ -4389,7 +4389,7 @@ const agentSurface = createAgentSurface({
       else if (what === 'drop') dropQueued = true;
       else if (what === 'jump') queueJump();
     },
-    say: (text) => !/^\s*\/tiktok(?:\s|$)/i.test(text) && (mapCommand(text) || soundCommand(text) || episodeCommand(text) || voiceCommand(text) || send({ type: 'say', text: text.slice(0, CHAT_MAX) })),
+    say: (text) => !/^\s*\/(?:tiktok|live)(?:\s|$)/i.test(text) && (mapCommand(text) || soundCommand(text) || episodeCommand(text) || voiceCommand(text) || send({ type: 'say', text: text.slice(0, CHAT_MAX) })),
     elevator: (to) => send({ type: 'elevator', to }),
     signIn: () => askAccount('account'),
     drone: () => takeDrone(),
@@ -5420,6 +5420,7 @@ function connect(adopt = null, replacing = null) {
       if (member) member.reticle = data.stamp;
     }
     if (data.type === 'tv-status') return broadcast.receive(data);
+    if (data.type === 'tv-show') return broadcast.answer(data);
     if (data.type === 'stream-audience') {
       // The room says yes with the counts, and again whenever they change.
       if (wallAsked === ws || countsAsked === ws) signCounts = wallCounts(data.studio);

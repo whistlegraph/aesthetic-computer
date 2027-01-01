@@ -1238,6 +1238,30 @@ TikTok comments appear in public Origin chat. `chat in` receives comments.
 `chat both` also forwards @jeffrey’s public Rax lines to TikTok.
 The operator must explicitly enable sending. The RTX camera receives only.
 
+### A timed show from the game
+
+As @jeffrey in Origin, press T and type `/live` with the channels and the minutes.
+The minutes include setup. The show stops at the end of that time.
+
+| Line | Show |
+| --- | --- |
+| `/live tiktok 30` | TikTok only, for 30 minutes. |
+| `/live studio 45` | TikTok, YouTube and Twitch. |
+| `/live all 45` | All four channels, with Instagram. |
+| `/live check all` | Check the channels and the GPU plan. Rents and publishes nothing. |
+| `/live` | Say if a show is on, where, and the time left. |
+| `/live off` | Stop the show and release the GPU. |
+
+The operator puts on these three sets of channels only. The time is 3 to 120 minutes.
+The badge shows the answer. `Switch offline` means the relay's link is down.
+`Operator seat offline` means the computer that rents the GPU did not answer.
+The lines stay out of room chat. Only the screen that holds @jeffrey's body can send them.
+
+The switch is a third signed connection on `/rax/tv` (`source: "switch"`,
+`toolchain/tv/rax-live/live-switch.mjs`). It carries one request at a time and
+receives no play signal, count or comment. The browser gets back a state, a reason,
+the channels and the seconds left. Run `node --test rax/test/live-switch.test.mjs`.
+
 The operator signs a single-use challenge on `/rax/tv`. The server sends a
 play flag once per second and the owner’s pause or resume requests.
 Run `node --test rax/test/tiktok-{eye,station}.test.mjs` to check the signed

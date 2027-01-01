@@ -31,6 +31,7 @@ function fixture(){
     center:async()=>"signed in",
     status:async()=>({active:false}),
     worker:async()=>false,
+    remote:async()=>false,
     local:async()=>false,
     ads:async args=>{calls.push(args);return {changed:false};}
   };
@@ -192,4 +193,37 @@ test("off during preflight cancels a delayed launch, including simultaneous star
     await assert.rejects(start(second),{code:75});
   }));
   assert.equal(await readFile(join(home,"log"),"utf8"),"accepted\n");
+});
+
+test("a TikTok-only show uses the timed remote camera and never the three-channel server",async()=>{
+  const request=parseCommand(["live","on","30m","--rent-gpu","--tiktok-only"]);
+  assert.deepEqual(request,{...launch,minutes:30,only:"tiktok"});
+  for(const bad of [{instagram:false},{title:"raX"},{only:"youtube"}])
+    assert.throws(()=>validateRequest({...request,...bad}));
+  assert.throws(()=>validateRequest({target:"live",action:"off",only:"tiktok"}));
+  const {ops,calls}=fixture();
+  const tv=[];
+  ops.run=async args=>{calls.push(args);assert.fail("server used");};
+  ops.center=()=>assert.fail("LIVE Center used");
+  ops.tv=async args=>{tv.push(args);return args[0]==="gpu-plan" ? "RTX 4000 at $0.76/h" : "";};
+  assert.deepEqual(await control({target:"live",action:"check",only:"tiktok"},ops),
+    {target:"live",channels:{tiktok:"live-key"},hourlyUSD:0.76,state:"ready",changed:false});
+  assert.deepEqual(await control(request,ops),
+    {target:"live",channels:{tiktok:"live-key"},hourlyUSD:0.76,state:"accepted",minutes:30});
+  assert.deepEqual(tv,[["gpu-plan"],["check","--rtx"],["gpu-plan"],["check","--rtx"],["remote","--publish","30m"]]);
+  // While it runs, status names it, a second start is refused, and off ends it.
+  tv.length=0;
+  ops.remote=async()=>true;
+  ops.run=async args=>{calls.push(args);};
+  ops.tv=async args=>{tv.push(args);return args[0]==="remote-status" ? '{"until":"2027-01-01T00:30:00.000Z"}' : "";};
+  const running=await control({target:"live",action:"status"},ops);
+  assert.equal(running.state,"running");
+  assert.equal(running.only,"tiktok");
+  assert.equal(running.remote.until,"2027-01-01T00:30:00.000Z");
+  await assert.rejects(control(request,ops),{reason:"show-or-recovery-in-progress"});
+  await assert.rejects(control({...launch,instagram:false},ops),{reason:"show-or-recovery-in-progress"});
+  tv.length=0;
+  await control({target:"live",action:"off"},ops);
+  assert.deepEqual(tv[0],["remote-stop"]);
+  assert.deepEqual(calls.at(-1),["stop"]);
 });

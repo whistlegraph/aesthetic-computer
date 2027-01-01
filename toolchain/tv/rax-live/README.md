@@ -38,6 +38,18 @@ JSON request back to this seat. Every answer is one JSON object.
 | `rax-control live status` | The operator status, plus Twitch as Helix confirms it, Instagram's live state, and the GPU camera's frame rate and audio. A reading that fails shows as `null`, never as offline. |
 | `rax-control live off` | End the show and release the rental. Repeat after a lost connection. |
 
+`rax-control live on 30m --rent-gpu --tiktok-only` is a TikTok show alone. It
+uses the timed camera of `rax-tv remote`, so `live status` and `live off` also
+read and end that show.
+
+`install-server` also links the relay to the Rax station with the user service
+`rax-live-switch` (`live-switch.mjs`). In the game, @jeffrey types
+`/live tiktok 30`, `/live studio 45`, `/live all 45`, `/live` or `/live off`.
+The relay turns each line into one `rax-control api` request. The service
+holds no account and orders nothing until a line arrives. Stop it with
+`systemctl --user disable --now rax-live-switch` on the relay. Read its
+requests with `journalctl --user -u rax-live-switch`.
+
 A timed show's YouTube event has automatic stop enabled, so it ends when
 the relay stops sending if the API cannot close it. YouTube chat is read
 at most every 12 seconds, and chat and audience reads stop for the rest

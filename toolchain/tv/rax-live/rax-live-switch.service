@@ -1,0 +1,15 @@
+[Unit]
+Description=Rax live switch, pulled from the game
+After=network-online.target
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/rax-live-switch
+Restart=always
+RestartSec=10s
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0
+
+[Install]
+WantedBy=default.target

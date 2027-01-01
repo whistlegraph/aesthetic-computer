@@ -1,0 +1,8 @@
+#!/bin/bash
+# Relay entry point for the switch the game pulls. It signs with the relay's
+# own eye key and hands each request to rax-control on this host.
+set -euo pipefail
+umask 077
+cd "$(dirname "$(readlink -f "$0")")"
+export RAX_TV_ON_RELAY=1 PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+exec node ./live-switch.mjs

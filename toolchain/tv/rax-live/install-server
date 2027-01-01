@@ -6,7 +6,7 @@ umask 077
 cd "$(dirname "$(readlink -f "$0")")/../../.."
 p=toolchain/tv/rax-live
 files=(shared/filter.mjs rax/{spectator-state,spectator-models,spectator-scene,guest-eye,bowl-surface,flagstones,skate-bowl,tiktok-chat,film/camera,wasm/project}.mjs rax/wasm/project.wasm
-  "$p"/{rax-tv-server,rax-control-server,studio-switch.mjs,studio.py,relay.py,simulcast.py,studio-rehearse.py,studio-info.json,gpu-setup}
+  "$p"/{rax-tv-server,rax-control-server,rax-live-switch,rax-live-switch.service,live-switch.mjs,studio-switch.mjs,studio.py,relay.py,simulcast.py,studio-rehearse.py,studio-info.json,gpu-setup}
   "$p"/{camera,follow,station,soundtrack,full-client,gpu,studio,wall/layout}.mjs
   "$p"/gpu-{worker,browser,camera,droplet,show}.mjs
   "$p"/live-{audio,call,chant,chat,director,overlay,pickup,presence,recovery,shop,shot,sign,status,tide,timing,tour,voice}.mjs
@@ -26,7 +26,11 @@ umask 077
 base="$HOME/.local/share/rax-live-operator"
 exe="$HOME/.local/bin/rax-tv-server"
 switch="$HOME/.local/bin/rax-control"
+lever="$HOME/.local/bin/rax-live-switch"
 mkdir -m700 -p "$base" "$HOME/.local/bin"
+if [[ -e "$lever" || -L "$lever" ]]; then
+  [[ -L "$lever" && "$(readlink "$lever")" == "$base"/release.*/toolchain/tv/rax-live/rax-live-switch ]] || exit 1
+fi
 if [[ -e "$exe" || -L "$exe" ]]; then
   [[ -L "$exe" && "$(readlink "$exe")" == "$base"/release.*/toolchain/tv/rax-live/rax-tv-server ]] || exit 1
 fi
@@ -44,12 +48,22 @@ test -x "$HOME/rax-live/toolchain/tv/rax-live/.venv/bin/python"
 node --input-type=module -e 'import "./studio-server.mjs";import {relayArchive} from "./gpu.mjs";await relayArchive()'
 ./rax-tv-server status >/dev/null
 ./rax-control-server --help >/dev/null
+node --input-type=module -e 'import "./live-switch.mjs"'
 ln -s "$PWD/rax-tv-server" "$release/link"
 mv -T "$release/link" "$exe"
 trap - EXIT
 ln -s "$PWD/rax-control-server" "$release/switch"
 mv -T "$release/switch" "$switch"
-echo "Server operator installed. No show started."
+# The switch the game pulls: one signed link to the Rax station, kept up
+# between shows. It orders nothing until @jeffrey asks from his body.
+ln -s "$PWD/rax-live-switch" "$release/lever"
+mv -T "$release/lever" "$lever"
+mkdir -p "$HOME/.config/systemd/user"
+install -m600 rax-live-switch.service "$HOME/.config/systemd/user/rax-live-switch.service"
+systemctl --user daemon-reload
+systemctl --user enable --quiet rax-live-switch
+systemctl --user restart rax-live-switch
+echo "Server operator installed. No show started. The game switch is linked."
 REMOTE
 )
 tar -cf - -- "${files[@]}" | ssh -T -oBatchMode=yes -oForwardAgent=no -oClearAllForwardings=yes -oConnectTimeout=8 \
@@ -63,7 +77,7 @@ if [[ -e "$seat/current" || -L "$seat/current" ]]; then
 fi
 release="$(mktemp -d "$seat/release.XXXXXXXX")"
 trap 'rm -rf -- "$release"' EXIT
-seat_files=("$p"/{rax-tv,rax-control,server-run,gpu-once.mjs,studio-seat.mjs,studio-tiktok.mjs}
+seat_files=("$p"/{rax-tv,rax-control,server-run,gpu-run,gpu-once.mjs,studio-seat.mjs,studio-tiktok.mjs}
   "$p"/{studio_instagram.py,studio_dashboard.py,studio-chrome})
 for file in "${seat_files[@]}"; do [[ -f "$file" && ! -L "$file" ]] || exit 1; done
 tar -cf - -- "${files[@]}" "${seat_files[@]}" | tar -xf - -C "$release"
