@@ -118,6 +118,7 @@ import { coarseLimbs, objectProxyScale, WORLD_SCALES, pictureScale, farShare, SC
 import { touchArt, pressedArt } from './touch-art.mjs';
 import { episodeInk } from './episode-hud.mjs';
 import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
+import { GHOST_BODY } from './ghosts.mjs';
 import { MeshShadow, shadowPoints, itemRenderer, revealHeight, shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
 import { describeCrossing } from './solids.mjs';
 import { gainInk, motionLines } from './hop-preview.mjs';
@@ -4840,6 +4841,7 @@ export async function createView(canvas, onSubmit, onRainHits, quality = new Fra
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     bowlScheme = null,
     fireworks = null, // 🎆 (the lit fuses on the bowl's walkway, [site, tick]: fireworks.mjs)
+    ghosts = null, // 👻 the Roblox room's people, [x, y, z, yaw] at the feet (ghosts.mjs Shades)
     focusedBowl = false, snowFight = null, snowSplats = null, ribbons = null, // 🎄 ('holiday' is focus with snow and lights on it: holiday.mjs)
     sunglasses,
     rc = null,
@@ -8368,6 +8370,11 @@ export async function createView(canvas, onSubmit, onRainHits, quality = new Fra
       draw(made, x, y, z, yaw, pitch, scale, roll, false);
       castActor(boxes, x, y, z, yaw, pitch, scale, roll);
     };
+    // 👻 The Roblox room's people (2027-01-01, @jeffrey: "ambient ghost shadows of robloxians"): a ghost's head where the eye would be and the shadow a body would cast, and nothing between. No name goes with it, and nothing meets it.
+    for (const [gx, gy, gz, gyaw] of ghosts || []) {
+      draw(ghostHead, gx, gy + CFG.eyeHeight, gz, (gyaw * Math.PI) / 180, 0, 1, 0, false);
+      castActor(GHOST_BODY, gx, gy, gz, (gyaw * Math.PI) / 180);
+    }
     if (flower) {
       const sparse = qualityLevel>0 || backend==='canvas2d' || Math.hypot(eye.x-.13,eye.z-5.73)>18*zoom;
       drawFlowerGarden(draw,flower,worldTime,flowerLight,!!reducedMotion?.matches,sparse);

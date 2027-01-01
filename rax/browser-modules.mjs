@@ -69,7 +69,7 @@ export const browserModules = [
   'obby', 'torch', 'obby-grip', 'bell-grip', 'obby-shapes', 'obby-spring', 'obby-stones', 'obby-speakers', 'obby-playback', 'stone-glyphs', 'fire-lettering',
   'bang-nade',
   'balloons', 'balloon-props', 'stage-flag',
-  'weather', 'holiday', 'snowball', 'pitch', 'snow-sim','snowbed', 'geyser', 'maypole', 'ribbons', 'brisk', // 🎄
+  'weather', 'holiday', 'snowball', 'pitch', 'snow-sim','snowbed', 'geyser', 'maypole', 'ribbons', 'brisk', 'ghosts', // 🎄
   'times', 'times-view', 'times-voice', // ✖️ the origin's tower of trampolines
   'air',
   'planet',
