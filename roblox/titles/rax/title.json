@@ -1,0 +1,12 @@
+{
+  "slug": "rax",
+  "name": "raX",
+  "description": "A bare room for rax: a floor, a wall of words, and whoever walks in. The wall shows what was last said to the room, and what each person is playing on.\n\nMade by whistlegraph.",
+  "keywords": ["rax"],
+  "rax": { "activity": "none yet: a test room", "modules": [] },
+  "serverSize": 12,
+  "devices": ["desktop", "mobile", "tablet", "console"],
+  "target": { "universeId": 10798286987, "placeId": 114111220391730, "shareLink": null },
+  "products": {},
+  "passes": {}
+}

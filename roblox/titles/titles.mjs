@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { config, id, main as explorer, request } from '../../toolchain/robloxplorer/robloxplorer.mjs';
 
 const here = import.meta.dirname;
+const BASEPLATE = 95206881, DEVICES = ['desktop', 'mobile', 'tablet', 'console', 'vr'];
 export const slugs = () => readdirSync(here).filter(name => existsSync(resolve(here, name, 'title.json')));
 const at = (slug, ...rest) => {
   if (!slugs().includes(slug)) throw new Error(`No title "${slug}". Titles: ${slugs().join(', ')}`);
@@ -100,10 +101,47 @@ async function list(slug) {
   const problems = review(title);
   if (problems.length) throw new Error(problems.join('\n'));
   if (!key) throw new Error('Missing ROBLOX_API_KEY.');
-  return request(`https://apis.roblox.com/cloud/v2/universes/${universe}/places/${place}?updateMask=displayName,description,serverSize`, {
-    method: 'PATCH', headers: { 'x-api-key': key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ displayName: title.name, description: title.description, serverSize: title.serverSize }),
+  const patch = (url, body) => request(url, { method: 'PATCH', headers: { 'x-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const listed = await patch(`https://apis.roblox.com/cloud/v2/universes/${universe}/places/${place}?updateMask=displayName,description,serverSize`,
+    { displayName: title.name, description: title.description, serverSize: title.serverSize });
+  // A title that names its devices is opened on those and closed on the rest. Consoles start closed.
+  if (!title.devices) return listed;
+  const on = Object.fromEntries(DEVICES.map(device => [`${device}Enabled`, title.devices.includes(device)]));
+  await patch(`https://apis.roblox.com/cloud/v2/universes/${universe}?updateMask=${Object.keys(on).join(',')}`, on);
+  return { ...listed, devices: title.devices };
+}
+
+// A new private experience from Roblox's bare baseplate. Its ids go into title.json.
+async function create(slug, live) {
+  const file = at(slug, 'title.json'), text = readFileSync(file, 'utf8'), blank = '"universeId": 0, "placeId": 0';
+  if (!text.includes(blank)) throw new Error(`${slug} already has an experience, or its target is not written as ${blank}.`);
+  if (!live) return { slug, live: false, plan: 'a new private experience, owned by the user the key belongs to' };
+  const { key } = config();
+  if (!key) throw new Error('Missing ROBLOX_API_KEY.');
+  const made = await request('https://apis.roblox.com/universes/v1/universes/create', {
+    method: 'POST', headers: { 'x-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify({ templatePlaceId: BASEPLATE, isPublish: false }),
   });
+  writeFileSync(file, text.replace(blank, `"universeId": ${id(made.universeId)}, "placeId": ${id(made.rootPlaceId)}`));
+  return { slug, live: true, ...read(slug).target };
+}
+
+// Runs a title's tests/headless.luau on Roblox's own servers, in the place as it
+// is published, and waits for what it returns. No player is there.
+async function headless(slug) {
+  const { universe, place } = target(slug), { key } = config();
+  if (!key) throw new Error('Missing ROBLOX_API_KEY.');
+  const headers = { 'x-api-key': key, 'Content-Type': 'application/json' }, home = `universes/${universe}/places/${place}`;
+  let task = await request(`https://apis.roblox.com/cloud/v2/${home}/luau-execution-session-tasks`, {
+    method: 'POST', headers, body: JSON.stringify({ script: readFileSync(at(slug, 'tests/headless.luau'), 'utf8') }),
+  });
+  // The key goes to this place's own tasks and nowhere a reply might point.
+  if (!new RegExp(`^${home}/(versions/\\d+/)?luau-execution-sessions/[\\w-]+/tasks/[\\w-]+$`).test(task.path)) throw new Error('Unexpected task path.');
+  for (let n = 0; n < 90 && !['COMPLETE', 'FAILED', 'CANCELLED'].includes(task.state); n++) {
+    await new Promise(ok => setTimeout(ok, 2000));
+    task = await request(`https://apis.roblox.com/cloud/v2/${task.path}`, { headers });
+  }
+  if (task.state !== 'COMPLETE') process.exitCode = 1;
+  return { slug, state: task.state, returned: task.output?.results, error: task.error };
 }
 
 // Public numbers only: nothing here names a player.
@@ -122,7 +160,7 @@ async function lane(...words) {
     .map(g => ({ name: g.name, playing: g.playerCount, up: g.totalUpVotes, down: g.totalDownVotes }));
 }
 
-const commands = { bake, check, build, list, pulse, lane, publish: (slug, flag) => publish(slug, flag === '--live') };
+const commands = { bake, check, build, list, pulse, lane, headless, create: (slug, flag) => create(slug, flag === '--live'), publish: (slug, flag) => publish(slug, flag === '--live') };
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [name, ...args] = process.argv.slice(2);
   try {

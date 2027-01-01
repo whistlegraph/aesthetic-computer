@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { luau, review, slugs } from './titles.mjs';
 import { mathBank as baked } from './kit/math-bank.mjs';
+import { heard, line } from './say.mjs';
 
 test('every listing passes review', () => {
   for (const slug of slugs()) assert.deepEqual(review(JSON.parse(readFileSync(new URL(`${slug}/title.json`, import.meta.url)))), []);
@@ -11,6 +12,11 @@ test('review catches links, missing keywords and long names', () => {
   const title = { name: 'x'.repeat(51), description: 'see rax.ac', keywords: ['math'] };
   assert.equal(review(title).length, 4);
   assert.deepEqual(review({ name: 'Math', description: '', keywords: ['math'] }, 'game:GetService("HttpService")'), ['the game points off Roblox']);
+});
+test('a line is sent as the room reads it, and its answer is read back', () => {
+  assert.match(line('hello, room'), /^\d{13} [a-z0-9]+ hello, room$/);
+  assert.equal(line('hi', 1000, 'a1b2'), '1000 a1b2 hi');
+  assert.deepEqual(heard('a1b2 420 3'), { id: 'a1b2', late: 420, players: 3 });
 });
 test('luau literals', () => assert.equal(luau({ a: [1, 'x"\n', true, null] }), '{["a"]={1,"x\\"\\n",true,nil}}'));
 

@@ -1,0 +1,12 @@
+{
+  "slug": "whistlegraph",
+  "name": "Whistlegraph",
+  "description": "Draw a song with your feet! A whistlegraph is a drawing you sing while you draw it. Walk along the glowing line and every mark sings its word. Finish the drawing and it sings the whole song back to you.\n\n✏️ You are the pen: walk the line to draw it\n🎵 Every mark is one word of the song\n🦋 Draw the butterfly, then the campfire\n🪂 Jump to lift the pen\n🎮 Plays on a phone, a computer or a controller\n👯 Draw next to your friends\n\nMade by whistlegraph.",
+  "keywords": ["whistlegraph", "draw", "song"],
+  "rax": { "activity": "imab obby", "address": "https://rax.ac", "modules": ["stone-glyphs.mjs", "obby-stones.mjs"] },
+  "serverSize": 12,
+  "devices": ["desktop", "mobile", "tablet", "console"],
+  "target": { "universeId": 10798299246, "placeId": 132285964421699, "shareLink": null },
+  "products": {},
+  "passes": {}
+}

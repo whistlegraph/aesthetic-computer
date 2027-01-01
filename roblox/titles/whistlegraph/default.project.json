@@ -1,0 +1,12 @@
+{
+  "name": "Whistlegraph",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": { "$properties": { "FallenPartsDestroyHeight": -120, "StreamingEnabled": false } },
+    "ReplicatedStorage": { "Whistlegraph": { "$path": "src/shared", "Tones": { "$path": "../kit/Tones.luau" }, "Song": { "$path": "../imab-tramp/src/shared/Song.luau" } } },
+    "ServerScriptService": { "Whistlegraph": { "$path": "src/server", "Store": { "$path": "../kit/Store.luau" } } },
+    "StarterPlayer": { "StarterPlayerScripts": { "WhistlegraphClient": { "$path": "src/client" } } },
+    "StarterGui": { "$properties": { "ScreenOrientation": "Sensor" } },
+    "Lighting": { "$properties": { "Technology": "ShadowMap", "ClockTime": 21, "Brightness": 1.5, "Ambient": [0.42, 0.38, 0.6] } }
+  }
+}

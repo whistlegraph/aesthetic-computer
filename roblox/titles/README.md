@@ -10,6 +10,10 @@ node roblox/titles/titles.mjs build math-tramp         # bake from rax, review, 
 node roblox/titles/titles.mjs publish math-tramp       # a dry run; --live uploads
 node roblox/titles/titles.mjs list math-tramp          # send the name and description
 node roblox/titles/titles.mjs pulse math-tramp         # players, visits, favourites
+node roblox/titles/titles.mjs create rax               # a dry run; --live makes a new private experience
+node roblox/titles/titles.mjs headless whistlegraph    # run its tests/headless.luau on Roblox's servers
+node roblox/titles/say.mjs rax hello from the desk     # say a line in the running game, and time it
+node roblox/titles/say.mjs rax                         # who is there, by what they play on
 node --test roblox/titles/titles.test.mjs
 ```
 
@@ -47,6 +51,42 @@ platforms. The wrong one drops you to your checkpoint, five jumps back at most.
 Everyone climbs the same tower, and the questions change every eight minutes.
 It uses the same question bank with Roblox's own jump, so it carries less
 engine risk than Math Tramp.
+
+## Whistlegraph
+
+A whistlegraph is a drawing you sing while you draw it. Here the drawer is the
+pen. Each player has a page. A dot glows at the start of a mark: stand on it,
+the word is sung, and the ink follows your feet along the line. A jump lifts
+the pen.
+
+The finished drawing takes its colours and sings itself through, then
+the page turns to the next song.
+
+The marks, words, notes and times are rax's own (`stone-glyphs.mjs`): the
+butterfly, then the campfire. The butterfly has @jeffrey's recording. The
+campfire has its notes only. `Book.luau` holds the rules and `Trace.luau` the
+line, both with no Roblox objects. The server draws the ink, so the client is
+only the camera.
+
+Players follow set lines and cannot draw freely. Free drawing that others see
+limits a Roblox game to players of 16 and over.
+
+## raX
+
+A bare room to try things in: a floor, a wall of words and whoever walks in.
+It takes nothing from rax yet. The wall shows the last line said to the room
+and what each person plays on: PlayStation, Xbox, phone, gamepad or computer.
+
+`say.mjs` sends a line through Open Cloud to `MessagingService`, stamped with
+the time here. The room shows it with how long it took, and writes that back
+to a memory store map, which `say.mjs` reads. The same map holds a count of
+devices for each server. No name or id is in it.
+
+`title.json` can name `devices`. `list` then opens the experience on those and
+closes it on the rest. A new experience is closed to consoles until this is sent.
+
+A line from outside is not a player's, so the room shows it as sent. Filter it
+before the room is public.
 
 ## What the field does
 
