@@ -136,3 +136,11 @@ test('with room on the card the wide picture is drawn finer, inside a budget', (
   // The scales still make it smaller.
   assert.equal(lensScales({...lens, sharp:true, worldScale:.6}, window).sizes[0], .6);
 });
+
+test('a native world is drawn whole a screen pixel, inside its budget, and at half past the first step', () => {
+  const lens = { native: true, sharp: true, smooth: true, core: true, fovea: .36, over: 1, aa: 1, worldScale: 1, baseWidth: 2400 };
+  assert.equal(farShare(lens, 2400, 1500), 1);
+  assert.ok(Math.abs(farShare(lens, 3840, 2160) - Math.sqrt(2560 * 1600 / (3840 * 2160))) < 1e-9);
+  assert.equal(farShare({ ...lens, sharp: false }, 2400, 1500), .5);
+  assert.deepEqual(lensScales(lens, { width: 2400, height: 1500 }).sizes, [1, .36]);
+});

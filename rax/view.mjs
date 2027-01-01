@@ -3460,7 +3460,12 @@ export async function createView(canvas, onSubmit, onRainHits, quality = new Fra
   const displayOptions = new URLSearchParams(location.search);
   const consoleDisplay = displayOptions.has('console') ? displayOptions.get('console') !== '0' : (globalThis.raxConsole ?? ff1Player);
   const smoothWorld = backend !== 'canvas2d' && !consoleDisplay && displayOptions.get('smooth') !== '0';
-  let worldFine = 1; // world pixels to a grid pixel, 1 or 2 (resizeGrid)
+  let worldFine = 1; // world pixels to a grid pixel, 1 or 2 (resizeGrid); all of the screen's own when the world is native
+  // 🔳 The world at the screen's own pixels, whatever the density (2027-01-01, @jeffrey: "the actual 3d is 'native 1:1' resolution but our ui layer uses the density settings"): the density sizes the HUD's grid alone, and the canvas holds every screen pixel under it.
+  // A blueprint keeps the prompt's grid, and a phone its own pace. Asked for with ?native=1 until it holds its pace: on an A18 Pro at 2400 by 1500 it ran near 40 a second where the world as it is ran 60 (the lens's own pass, once a screen pixel, is most of it).
+  const nativeWorld = smoothWorld && displayOptions.has('native') && displayOptions.get('native') !== '0';
+  const NATIVE_CANVAS = 3840 * 2160; // the most pixels the canvas holds: past a 4K picture it takes the next whole division down
+  let worldNative = false, blueprintShown = false;
   const earsEased = { left: 0, right: 0, bass: 0 }, blareEased = { level: 0, bass: 0 }, warbleSeen = []; // 🌊 (headphones' warble: lens-host.mjs)
   // A sheet transition can change the viewport. Resize once on each edge.
   let paperParked = true;
@@ -3480,11 +3485,17 @@ export async function createView(canvas, onSubmit, onRainHits, quality = new Fra
     let fine = Math.max(1, Math.floor(most));
     while (map && fine > 1 && texel % fine) fine--;
     const whole = (devicePixelRatio || 1) * cssWidth / cols;
+    worldNative = false;
+    if (nativeWorld && !iphoneDisplay && !map && !blueprintShown && Math.abs(whole - devicePixels) < .01) {
+      let f = devicePixels;
+      while (f > 1 && (devicePixels % f || cols * rows * f * f > NATIVE_CANVAS)) f--;
+      if (f > 1) { fine = f; worldNative = true; }
+    }
     wireFine = 1;
     if (wireAsked && grid && !map && smoothWorld && !iphoneDisplay && Math.abs(whole - devicePixels) < .01)
       for (let f = devicePixels; f > 1 && wireFine === 1; f--) if (devicePixels % f === 0 && cols * rows * f * f <= 4.2e6) wireFine = f; // the finest whole division that stays near a 4K picture
     if (wireFine > 1) fine = wireFine;
-    worldFine = Math.min(2, fine);
+    worldFine = worldNative && wireFine === 1 ? fine : Math.min(2, fine);
     const size = map ? [map.targetW * fine, map.targetH * fine] : [cols * fine, rows * fine];
     // The parked world may draw slowly behind the transparent prompt.
     // Keep its presented image until the frame that replaces it.
@@ -5113,7 +5124,8 @@ export async function createView(canvas, onSubmit, onRainHits, quality = new Fra
     if (!blueprint) wireCoarse = false;
     else if (quality.level >= 2) wireCoarse = true;
     const useWires = blueprint && !!grid && !wireCoarse;
-    if (usePaperGrid !== paperGrid || useWires !== wireAsked) {
+    if (usePaperGrid !== paperGrid || useWires !== wireAsked || !!blueprint !== blueprintShown) {
+      blueprintShown = !!blueprint;
       paperGrid = usePaperGrid;
       wireAsked = useWires;
       resize();
@@ -6253,7 +6265,7 @@ export async function createView(canvas, onSubmit, onRainHits, quality = new Fra
     if (seats?.[side]) seats[side].quality = worldScale;
     const core = !parked && !headset && !orbit && !ff1Player && !replaying && !camera?.focalLength &&
       !camera?.aperture && !daylight && !blueprint && !readingDisplay;
-    lensNow = projector.card ? { squint: !xr && !deckIn && !docked && !third && me?.alive && !camera?.focalLength ? Math.max(0, Math.min(1,(nearZoom-1)/1.5)) : 0, daylight, darkOutline, asleep, qualityLevel: Math.max(0, pictureLevel - 1), sharp: pictureLevel === 0, worldScale, iphoneDisplay, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, core, lit: LIT, fovea: parked || headset ? 0 : FOVEA ?? (core ? .36 : .5), aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
+    lensNow = projector.card ? { squint: !xr && !deckIn && !docked && !third && me?.alive && !camera?.focalLength ? Math.max(0, Math.min(1,(nearZoom-1)/1.5)) : 0, daylight, darkOutline, asleep, qualityLevel: Math.max(0, pictureLevel - 1), sharp: pictureLevel === 0, worldScale, iphoneDisplay, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, native: worldNative, core, lit: LIT, fovea: parked || headset ? 0 : FOVEA ?? (core ? .36 : .5), aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (blackout) {
       const spark=Math.max(0,1-shotAge/.145)*(reducedMotion?.matches ? .24 : 1);
       const beam=pumpBeam(lightEye,survival?.foes,spark);
@@ -12426,7 +12438,8 @@ export async function createView(canvas, onSubmit, onRainHits, quality = new Fra
       const frame = group('frame'), under = Math.floor(below60Ms / 1000);
       frame.push({ icon: 'clock', label: 'u60', value: Math.min(1, under / 60), text: under + 's', ink: under ? grade(.6 + under / 150) : GOOD });
       // (Over 100% is the wide picture drawn finer than half the grid: `sharp`, screen-lod.mjs.)
-      const wideScale = worldScale * (lensNow?.sharp ? 2 * farShare(lensNow, canvas.width, canvas.height, (lensNow.baseWidth || canvas.width) / canvas.width) : 1);
+      // (A native world's is its share of the screen's own pixels.)
+      const wideScale = worldScale * (lensNow?.native ? farShare(lensNow, canvas.width, canvas.height) : lensNow?.sharp ? 2 * farShare(lensNow, canvas.width, canvas.height, (lensNow.baseWidth || canvas.width) / canvas.width) : 1);
       frame.push({ icon: 'grid', label: 'qual', value: Math.min(1, wideScale), text: Math.round(wideScale * 100) + '%', ink: grade(1.45 - Math.min(1, wideScale)) });
       frame.push({ icon: 'tri', label: 'tri', value: lensFull, text: Math.round(lensFull * 100) + '%', ink: grade(lensFull) });
       const last = host.frameGeometry;

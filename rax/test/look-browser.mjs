@@ -28,8 +28,8 @@ try {
   const page = await (await browser.newContext({ viewport: { width: Number((process.env.LOOK_SIZE || '960x600').split('x')[0]), height: Number((process.env.LOOK_SIZE || '960x600').split('x')[1]) }, deviceScaleFactor: Number(process.env.LOOK_DPR || 1), ...(process.env.LOOK_TOUCH ? { hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' } : {}) })).newPage(); // (LOOK_TOUCH=1 LOOK_SIZE=430x932 LOOK_DPR=3: a phone, with the thumb pad and buttons.)
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' || /KidLisp/i.test(m.text())) errors.push(m.type() + ': ' + m.text().slice(0, 900)); });
-  await page.addInitScript(() => { window.acTOKEN = 'jeffrey'; });
-  await page.goto(`http://127.0.0.1:${app.server.address().port}/?debug`);
+  await page.addInitScript((density) => { window.acTOKEN = 'jeffrey'; if (density) sessionStorage.setItem('ac-density', density); }, process.env.LOOK_DENSITY || ''); // (LOOK_DENSITY=4: a chosen density; LOOK_QUERY=native=0: more of the address)
+  await page.goto(`http://127.0.0.1:${app.server.address().port}/?debug${process.env.LOOK_QUERY ? '&' + process.env.LOOK_QUERY : ''}`);
   const state = () => page.evaluate(() => window.rax?.state());
   for (const end = Date.now() + 20000; Date.now() < end; await delay(100)) { const s = await state(); if (s?.connected && s.you.seated && s.you.x !== null) break; }
   if (process.env.LOOK_TOUCH) await page.touchscreen.tap(215, 300); else await page.mouse.click(480, 300); // (the first click: sound and the mouse; a phone's first tap)

@@ -207,7 +207,17 @@ export const pictureScale = (picture) => WORLD_SCALES[Math.max(0, Math.min(WORLD
 // laptop's whole screen. A full grid there cost the card 21 ms a frame in
 // the flood and in Blackout (an A18 Pro, 939 by 588); half took it at 60.
 export const FAR_PIXELS = 280000;
+// 🔳 A native world (view.mjs `nativeWorld`: the canvas holds the screen's own
+// pixels and the HUD's grid is laid over it) is drawn whole at one sample a
+// screen pixel, inside NATIVE_PIXELS; past the first picture step at half.
+export const NATIVE_PIXELS = 2560 * 1600;
 export function farShare(lens, width, height, grid = 1) {
+  if (lens.native && !lens.iphoneDisplay && !lens.readingDisplay) {
+    if (!lens.sharp) return .5;
+    const over = Math.max(1, Math.min(2, lens.over || 1)) * Math.max(1, Math.min(3, Math.round(lens.aa || 1)));
+    const room = Math.sqrt(NATIVE_PIXELS / Math.max(1, width * height)) / over;
+    return room >= .97 ? 1 : Math.max(.5, room);
+  }
   if (!lens.sharp || lens.smooth || lens.iphoneDisplay || lens.readingDisplay) return .5;
   const over = Math.max(1, Math.min(2, lens.over || 1)) * Math.max(1, Math.min(3, Math.round(lens.aa || 1)));
   const room = Math.sqrt(FAR_PIXELS / Math.max(1, width * grid * height * grid)) / over;
@@ -233,7 +243,7 @@ export function lensScales(lens, {width, height}, mapped = false) {
     // extra samples with the world, keeping at least one per output pixel.
     const scale = lens.iphoneDisplay && aa === 1 ? lens.worldScale || 1 : 1;
     detail = Math.max(crop, Math.min(2 * crop * scale, 2560 / width, 1600 / height));
-  } else if (core && aa === 1) {
+  } else if (core && aa === 1 && !lens.native) { // (a native world's middle is already one sample a screen pixel)
     // The crop is in the *wide* picture. Buy actual output samples in
     // the middle, independent of HUD density. Scale back before dropping
     // the wide image another tier. A zoom or explicit AA may already win.
