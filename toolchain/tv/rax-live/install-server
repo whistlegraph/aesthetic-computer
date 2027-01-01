@@ -16,8 +16,15 @@ seat="$HOME/.local/share/rax-live-seat"
 switch="$HOME/.local/bin/rax-control"
 operator="$(id -un)@$(hostname -s)"
 [[ $operator =~ ^[a-z_][a-z0-9_-]{0,31}@[a-z0-9][a-z0-9-]{0,62}$ ]] || exit 1
+# The relay can be its own seat: one always-on machine holds the provider
+# account and answers the game. Its rax-control is then the seat's, and no
+# request is forwarded anywhere.
+relay_host=$(ssh -T -oBatchMode=yes -oForwardAgent=no -oClearAllForwardings=yes -oConnectTimeout=8 jasellite hostname -s)
+same=0
+if [[ $relay_host == "$(hostname -s)" ]]; then same=1; fi
 if [[ -e "$switch" || -L "$switch" ]]; then
-  [[ -L "$switch" && "$(readlink "$switch")" == "$seat/current/$p/rax-control" ]] || exit 1
+  [[ -L "$switch" && ( "$(readlink "$switch")" == "$seat/current/$p/rax-control" ||
+     ( $same == 1 && "$(readlink "$switch")" == "$HOME"/.local/share/rax-live-operator/release.*/"$p"/rax-control-server ) ) ]] || exit 1
 fi
 # Refuse to replace anything outside this command's own private releases.
 remote=$(cat <<'REMOTE'
@@ -34,7 +41,7 @@ fi
 if [[ -e "$exe" || -L "$exe" ]]; then
   [[ -L "$exe" && "$(readlink "$exe")" == "$base"/release.*/toolchain/tv/rax-live/rax-tv-server ]] || exit 1
 fi
-if [[ -e "$switch" || -L "$switch" ]]; then
+if [[ $2 == 0 && ( -e "$switch" || -L "$switch" ) ]]; then
   [[ -L "$switch" && "$(readlink "$switch")" == "$base"/release.*/toolchain/tv/rax-live/rax-control-server ]] || exit 1
 fi
 release="$(mktemp -d "$base/release.XXXXXXXX")"
@@ -52,8 +59,10 @@ node --input-type=module -e 'import "./live-switch.mjs"'
 ln -s "$PWD/rax-tv-server" "$release/link"
 mv -T "$release/link" "$exe"
 trap - EXIT
-ln -s "$PWD/rax-control-server" "$release/switch"
-mv -T "$release/switch" "$switch"
+if [[ $2 == 0 ]]; then
+  ln -s "$PWD/rax-control-server" "$release/switch"
+  mv -T "$release/switch" "$switch"
+fi
 # The switch the game pulls: one signed link to the Rax station, kept up
 # between shows. It orders nothing until @jeffrey asks from his body.
 ln -s "$PWD/rax-live-switch" "$release/lever"
@@ -62,12 +71,12 @@ mkdir -p "$HOME/.config/systemd/user"
 install -m600 rax-live-switch.service "$HOME/.config/systemd/user/rax-live-switch.service"
 systemctl --user daemon-reload
 systemctl --user enable --quiet rax-live-switch
-systemctl --user restart rax-live-switch
+if [[ $2 == 0 ]]; then systemctl --user restart rax-live-switch; fi
 echo "Server operator installed. No show started. The game switch is linked."
 REMOTE
 )
 tar -cf - -- "${files[@]}" | ssh -T -oBatchMode=yes -oForwardAgent=no -oClearAllForwardings=yes -oConnectTimeout=8 \
-  jasellite "bash -c '${remote//\'/\'\\\'\'}' -- $operator"
+  jasellite "bash -c '${remote//\'/\'\\\'\'}' -- $operator $same"
 
 # Keep a tested seat release beside the relay release. The normal rax-tv
 # command remains in place, including any local camera customizations.
@@ -89,5 +98,11 @@ bash -n ./server-run
 ln -s "$release" "$release/link"
 mv -T "$release/link" "$seat/current"
 trap - EXIT
-if [[ ! -L "$switch" ]]; then ln -s "$seat/current/$p/rax-control" "$switch"; fi
+if [[ ! -L "$switch" || $same == 1 ]]; then
+  ln -s "$seat/current/$p/rax-control" "$release/switch"
+  mv -T "$release/switch" "$switch"
+fi
+# On a relay that is its own seat the game switch starts only now, with the
+# seat's rax-control in place.
+if [[ $same == 1 ]]; then systemctl --user restart rax-live-switch; fi
 echo "Timed GPU shows on this seat now use the server operator."

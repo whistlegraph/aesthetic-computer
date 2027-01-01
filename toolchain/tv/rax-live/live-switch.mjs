@@ -48,7 +48,10 @@ export function switchResult(id, show, result, now = Date.now()) {
 // One JSON object in, one out. No request field reaches a command line.
 function control(request) {
   return new Promise(resolve => {
-    const child = spawn(join(homedir(), ".local/bin/rax-control"), ["api"], { stdio:["pipe","pipe","ignore"] });
+    // Signing here reads the relay's key. The operator below runs as it
+    // does from a terminal, whether it forwards to a seat or is the seat.
+    const { RAX_TV_ON_RELAY, ...env } = process.env;
+    const child = spawn(join(homedir(), ".local/bin/rax-control"), ["api"], { env, stdio:["pipe","pipe","ignore"] });
     let out = "";
     const timer = setTimeout(() => child.kill("SIGTERM"), 740000);
     child.stdout.on("data", chunk => { if (out.length < 262144) out += chunk; });
