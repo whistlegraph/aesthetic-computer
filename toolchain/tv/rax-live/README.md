@@ -5,6 +5,26 @@ to show the real game. `--station` shows a simplified drawing of the bowl from
 the existing DigitalOcean server, not the Rax client. That mode rents
 nothing.
 
+### The Roblox raX room
+
+`roblox-camera.mjs` films the Roblox room through Roblox Web Play in headless
+Chrome. It makes the same 720 × 1280 H.264 and stereo AAC in FLV as the Rax
+camera. It publishes nothing yet: no relay, no key and no `/live` word.
+
+| Command | Result |
+| --- | --- |
+| `rax-tv roblox-signin` | Open a Chrome window to sign in the camera's Roblox account. Web Play refuses a signed-out browser. |
+| `rax-tv roblox-login` | Sign in with no window, from `ROBLOX_CAMERA_USERNAME` and `ROBLOX_CAMERA_PASSWORD` in the vault's `roblox/camera.env`. Run it on the machine that films: Roblox ends a session that moves to another address. |
+| `rax-tv roblox-check [shot.png]` | Print one JSON line: signed in, the account's name and the WebGPU adapter. Exit 1 if either is missing. |
+| `rax-tv roblox-preview /abs/out.flv [shot.png]` | Record ten seconds in private. Set `RAX_TV_ROBLOX_SECONDS` for 3 to 120. |
+
+The profile is `~/.local/share/rax-roblox-camera`, or `RAX_TV_ROBLOX_PROFILE`.
+The place is raX's, from `roblox/titles/rax/title.json`, or `RAX_TV_ROBLOX_PLACE`.
+The camera's account is AestheticDotComputer. A room rated 16+ stays locked
+until that account passes Roblox's age check.
+Roblox supports Web Play in Chrome on macOS, Windows and Android only. A Linux
+GPU is untested here.
+
 ### Timed GPU shows from Jasellite
 
 Run `./install-server` from this directory once per release. It installs

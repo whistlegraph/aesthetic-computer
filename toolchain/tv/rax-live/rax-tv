@@ -80,6 +80,20 @@ case "${1:-status}" in
   tiktok-check)
     [[ $# == 1 ]] || exit 2
     exec node studio-tiktok.mjs check ;;
+  roblox-signin)
+    [[ $# == 1 ]] || exit 2
+    exec node roblox-camera.mjs signin ;;
+  roblox-login)
+    # Needs ROBLOX_CAMERA_USERNAME and ROBLOX_CAMERA_PASSWORD from the vault's roblox/camera.env.
+    [[ $# == 1 ]] || exit 2
+    exec node roblox-camera.mjs login ;;
+  roblox-check)
+    [[ $# -le 2 ]] || exit 2
+    exec node roblox-camera.mjs check "${@:2}" ;;
+  roblox-preview)
+    # A private recording of the Roblox raX room. Nothing is published.
+    [[ $# == 2 || $# == 3 ]] || exit 2
+    exec node roblox-camera.mjs preview "${RAX_TV_ROBLOX_SECONDS:-10}" "${@:2}" ;;
   instagram-check)
     [[ $# == 1 || ( $# == 2 && $2 == --producer ) ]] || exit 2
     if [[ $# == 2 ]]; then exec node studio-instagram.mjs producer; fi
