@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { POOL_LIFE, LIFE_IN, poolShape, poolCast, poolLife, lifePose, lifeMesh } from '../pool-life.mjs';
+import { POOL_LIFE, LIFE_IN, poolShape, poolCast, poolLife, lifePose, lifeMesh, RecordedSwimmer } from '../pool-life.mjs';
 import { skinOf, SKIN_FLOATS, isLifeSurface, isObjectSurface, isPigmentSurface, isFlowerSurface, SCALE_SURFACE, SHELL_SURFACE, JELLY_SURFACE, HIDE_SURFACE, FIN_SURFACE, GLOSS_SURFACE } from '../skin.mjs';
 import { lifeShader } from '../pool-shader.mjs';
 import { sourceFrame } from '../object-language.mjs';
@@ -151,6 +151,23 @@ test('each is drawn smooth, in a skin of its own, and near life size', () => {
     assert.notDeepEqual(lifeMesh(kind, 1.9).vertices.slice(), before);
     assert.deepEqual(lifeMesh(kind, 1.9).skin, laid);
     assert.ok(POOL_LIFE[kind].big <= 1.1, kind + ' is no larger than written');
+  }
+});
+
+test('film reconstructs every swimmer once without changing the live pose', () => {
+  for (const kind of Object.keys(POOL_LIFE)) {
+    const frame = new RecordedSwimmer(kind, 7.25);
+    const recorded = lifeMesh(kind, 7.25).vertices.slice();
+    const {vertices, skin} = lifeMesh(kind, 9.5);
+    const live = vertices.slice();
+    assert.equal(frame.vertices, undefined);
+    const replay = frame.mesh();
+    assert.deepEqual(replay, recorded);
+    assert.equal(skinOf(replay), skin);
+    assert.deepEqual(vertices, live);
+    assert.equal(frame.mesh(), replay);
+    lifeMesh(kind, 12);
+    assert.deepEqual(replay, recorded);
   }
 });
 

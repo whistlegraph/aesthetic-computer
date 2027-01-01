@@ -1,0 +1,13 @@
+pref("toolkit.defaultChromeURI", "chrome://ac/content/app.xhtml");
+pref("browser.chromeURL", "chrome://ac/content/app.xhtml");
+pref("toolkit.defaultChromeFeatures", "chrome,dialog=no,resizable,centerscreen");
+pref("browser.startup.firstrunSkipsHomepage", true);
+pref("browser.shell.checkDefaultBrowser", false);
+pref("browser.sessionstore.resume_from_crash", false);
+pref("browser.startup.page", 0);
+pref("browser.newtabpage.enabled", false);
+pref("browser.startup.homepage", "about:blank");
+pref("datareporting.healthreport.uploadEnabled", false);
+pref("datareporting.policy.dataSubmissionEnabled", false);
+pref("toolkit.telemetry.enabled", false);
+pref("toolkit.telemetry.unified", false);

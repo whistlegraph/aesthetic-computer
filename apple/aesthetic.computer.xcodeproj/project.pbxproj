@@ -25,6 +25,9 @@
 		ACAC20261012000000000004 = {isa = PBXBuildFile; fileRef = ACAC20261012000000000003; };
 		ACAC20261012000000000006 = {isa = PBXBuildFile; fileRef = ACAC20261012000000000005; };
 		ACAC20261012000000000008 = {isa = PBXBuildFile; fileRef = 41F5CDC62B2931AF00F7FF87; };
+		ACB000202612310000000002 /* BowlServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACB000202612310000000001 /* BowlServer.swift */; };
+		ACB000202612310000000004 /* MacBrowsers.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACB000202612310000000003 /* MacBrowsers.swift */; };
+		ACB000202612310000000007 /* RuntimeRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACB000202612310000000006 /* RuntimeRequest.swift */; };
 		ACAC20261012000000000009 = {isa = PBXBuildFile; fileRef = 41F5CDC82B2931AF00F7FF87; };
 		ACAC2026101200000000000A = {isa = PBXBuildFile; fileRef = AC1A0C012E9A000000000002; };
 		ACAC2026101200000000000B = {isa = PBXBuildFile; fileRef = AC1A0C012E9A000000000004; };
@@ -131,6 +134,9 @@
 		41F5CDF12B29356F00F7FF87 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		41F5CDFB2B2937E300F7FF87 /* aesthetic.computer-release.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "aesthetic.computer-release.entitlements"; sourceTree = "<group>"; };
 		41F5CDFC2B2937E300F7FF87 /* aesthetic.computer.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = aesthetic.computer.entitlements; sourceTree = "<group>"; };
+		ACB000202612310000000001 /* BowlServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BowlServer.swift; sourceTree = "<group>"; };
+		ACB000202612310000000003 /* MacBrowsers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacBrowsers.swift; sourceTree = "<group>"; };
+		ACB000202612310000000006 /* RuntimeRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../runtimes/RuntimeRequest.swift"; sourceTree = "<group>"; };
 		ACAC20261012000000000001 /* ApplePlatform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplePlatform.swift; sourceTree = "<group>"; };
 		ACAC20261012000000000003 /* AppRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRoute.swift; sourceTree = "<group>"; };
 		ACAC20261012000000000005 /* html */ = {isa = PBXFileReference; lastKnownFileType = folder; path = html; sourceTree = "<group>"; };
@@ -239,6 +245,9 @@
 				ACAC20261117000000000005 /* Info.plist */,
 				ACAC20261012000000000005 /* html */,
 				ACAC20261012000000000003 /* AppRoute.swift */,
+				ACB000202612310000000001 /* BowlServer.swift */,
+				ACB000202612310000000003 /* MacBrowsers.swift */,
+				ACB000202612310000000006 /* RuntimeRequest.swift */,
 				ACAC20261012000000000001 /* ApplePlatform.swift */,
 				41CFB5D12B2A5D8D001954C9 /* aesthetic-computer-Info.plist */,
 				41F5CDFB2B2937E300F7FF87 /* aesthetic.computer-release.entitlements */,
@@ -329,7 +338,7 @@
 			productReference = 41F5CDE62B29356F00F7FF87 /* aesthetic.appex */;
 			productType = "com.apple.product-type.app-extension.messages";
 		};
-		ACAC20261012000000000019 /* AestheticComputerMac */ = {isa = PBXNativeTarget; buildConfigurationList = ACAC20261012000000000017; buildPhases = (ACAC2026101200000000000E, ACAC20261012000000000013, ACAC20261012000000000014, ACAC20261117000000000023, ACAC20261206000000000001,); buildRules = (); dependencies = (ACAC20261117000000000028,); name = AestheticComputerMac; productName = "Aesthetic.Computer"; productReference = ACAC20261012000000000018; productType = "com.apple.product-type.application"; };
+		ACAC20261012000000000019 /* AestheticComputerMac */ = {isa = PBXNativeTarget; buildConfigurationList = ACAC20261012000000000017; buildPhases = (ACAC2026101200000000000E, ACAC20261012000000000013, ACAC20261012000000000014, ACAC20261117000000000023, ACB000202612310000000005, ACB000202612310000000008, ACAC20261206000000000001,); buildRules = (); dependencies = (ACAC20261117000000000028,); name = AestheticComputerMac; productName = "Aesthetic.Computer"; productReference = ACAC20261012000000000018; productType = "com.apple.product-type.application"; };
 		ACAC20261117000000000024 /* AestheticComputerDockTile */ = {isa = PBXNativeTarget; buildConfigurationList = ACAC20261117000000000025; buildPhases = (ACAC20261117000000000020, ACAC20261117000000000021, ACAC20261117000000000022,); buildRules = (); dependencies = (); name = AestheticComputerDockTile; productName = AestheticComputerDockTile; productReference = ACAC20261117000000000006; productType = "com.apple.product-type.bundle"; };
 		ACAC20181118000000000008 /* notify */ = {isa = PBXNativeTarget; buildConfigurationList = ACAC20181118000000000009; buildPhases = (ACAC20181118000000000006, ACAC20181118000000000007,); buildRules = (); dependencies = (); name = notify; productName = notify; productReference = ACAC20181118000000000003; productType = "com.apple.product-type.app-extension"; };
 		757279BE94B6DD1609F56556 /* AestheticWatch */ = {isa = PBXNativeTarget; buildConfigurationList = A62ED9E2563E5467505A2330 /* AestheticWatch configuration */; buildPhases = (8822622373EABCD26340D28E /* AestheticWatch Sources */, 84C00F554DEB3548E6548A55 /* Watch Resources */, AA445A02286CFDB2260102E2 /* Embed Clock Complication */, ); buildRules = (); dependencies = (C7335ED37589D072506A6DCF /* ClockComplication dependency */, ); name = AestheticWatch; productName = AestheticWatch; productReference = EF8A0A2D5DE87F2999093F0A /* AestheticWatch.app */; productType = "com.apple.product-type.application"; };
@@ -408,6 +417,8 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		ACB000202612310000000005 /* Bundle Rax bowl renderer */ = {isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Bowl/index.html", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Bowl/bench.mjs", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Bowl/bowl-worker.mjs", ); alwaysOutOfDate = 1; name = "Bundle Rax bowl renderer"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "bash \"$SRCROOT/benchmarks/bowl/build.sh\"\n"; };
+		ACB000202612310000000008 /* Bundle AC runtimes */ = {isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = ("$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/ACRuntime.app", ); alwaysOutOfDate = 1; name = "Bundle AC runtimes"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "bash \"$SRCROOT/runtimes/build.sh\"\n"; };
 		ACAC20261206000000000001 /* Store: no Dock tile plug-in */ = {isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = (); alwaysOutOfDate = 1; name = "Store: no Dock tile plug-in"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "# Mac App Store build only (AC_MAC_STORE_FLAG=AC_STORE): the store refuses a Dock tile plug-in (ITMS-90339),\n# so the store app has neither the NSDockTilePlugIn key nor the bundle. The Developer ID build keeps both.\n[ \"$AC_MAC_STORE_FLAG\" = AC_STORE ] || exit 0\n/usr/libexec/PlistBuddy -c \"Delete :NSDockTilePlugIn\" \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\"\nrm -rf \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/PlugIns/AestheticComputerDockTile.docktileplugin\"\n"; showEnvVarsInLog = 0; };
 /* End PBXShellScriptBuildPhase section */
 
@@ -433,7 +444,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		ACAC2026101200000000000E = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (ACAC20261012000000000008, ACAC20261012000000000009, ACAC2026101200000000000A, ACAC2026101200000000000B, ACAC2026101200000000000C, ACAC2026101200000000000D, ACAC20261117000000000011,); runOnlyForDeploymentPostprocessing = 0; };
+		ACAC2026101200000000000E = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (ACAC20261012000000000008, ACAC20261012000000000009, ACAC2026101200000000000A, ACAC2026101200000000000B, ACAC2026101200000000000C, ACAC2026101200000000000D, ACB000202612310000000002, ACB000202612310000000004, ACB000202612310000000007, ACAC20261117000000000011,); runOnlyForDeploymentPostprocessing = 0; };
 		ACAC20261117000000000020 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (ACAC20261117000000000014, ACAC20261117000000000015,); runOnlyForDeploymentPostprocessing = 0; };
 		ACAC20181118000000000006 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (ACAC20181118000000000004,); runOnlyForDeploymentPostprocessing = 0; };
 		8822622373EABCD26340D28E /* AestheticWatch Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A69B967291F746311EBE08D1 /* ACDial.swift */, ACFACE202612070000000034 /* WatchSynth.m */, ACFACE202612090000000002 /* gm_synth.c in Sources */, ACFACE202612090000000004 /* scratch_voice.c in Sources */, ACFACE202612090000000006 /* TrackDrum.swift in Sources */, 8599A57A46020ADBBA9AA4DA /* dtoa.c in Sources */, D604DAB591022A0B5C828B88 /* libunicode.c in Sources */, D7FAB89D5227BC79CF44A4D0 /* libregexp.c in Sources */, 0E6D0C78310E2F77D2B45A5E /* quickjs.c in Sources */, DA9398EE7D918ED237AAEB89 /* WatchScores.m in Sources */, 3525BCFE20574A66F291C67E /* NetworkClock.swift in Sources */, AF560E22F48B648BC87BD561 /* Song.swift in Sources */, C47ACA5DDD83A906161BB8CC /* AestheticWatch.swift in Sources */, ACFACE202612070000000002 /* Pad.swift in Sources */, 2DB9A57B085AC95CDE1E4D94 /* Notepat.swift in Sources */, ); runOnlyForDeploymentPostprocessing = 0; };

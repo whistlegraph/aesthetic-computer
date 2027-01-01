@@ -5,8 +5,10 @@ import { bend, sight, hidden, depthRange, lensScale, lensWide, widest, ballOf, N
 import { skinOf, SKIN_FLOATS, isObjectSurface, isPigmentSurface, GLASS_SURFACE, OCEAN_SURFACE } from './skin.mjs';
 // 📺 Screens: models whose pixels are a picture shown, not a thing lit. The
 // lens (lens-host.mjs) glazes them as the Prompt's paper is glazed.
-const SCREENS = new WeakSet();
-export const screen = (made) => (SCREENS.add(made), made);
+const SCREENS = new WeakMap();
+// A solid display can go with the opaque world. Overlaid and translucent
+// screens keep the order in which the page submitted them.
+export const screen = (made, solid = false) => (SCREENS.set(made, solid === true), made);
 const isScreen = (made) => SCREENS.has(made);
 const WORN = new WeakMap(); // 🧱 a skin's own texture keys, and the layers they stood on when last asked
 const BOW = 0.006; // how far a straight edge may cut under the ball's round, in the picture (about a pixel and a half)
@@ -738,7 +740,7 @@ export class Projector {
     }
   }
   // 📏 (For a shape the card draws, the nearest of its box's corners stands for its faces in `nearest`, which shares out the next frame's depth: emit.)
-  nearestOf(vertices, m, record) {
+  nearestOf(vertices, m, record, display = false) {
     let box = record.box; // (kept on the shape's own record on the card, not looked up by the shape each time: 2026-12-06)
     if (!box) {
       box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
@@ -754,6 +756,20 @@ export class Projector {
       const x = box[c & 1 ? 3 : 0], y = box[c & 2 ? 4 : 1], z = box[c & 4 ? 5 : 2], d = x * m[8] + y * m[9] + z * m[10] + m[11];
       if (d < least) least = d;
       if (d > SPLIT) far = true;
+      // Glaze samples the screen mask only within these bounds. The box
+      // encloses the display, including when an edge crosses the eye.
+      if (display && this.screenBounds) {
+        if (d < NEAR) {
+          this.includeScreenPoint(-1, -1);
+          this.includeScreenPoint(1, 1);
+          display = false;
+        } else {
+          const k = (this.stretch || 1) / d;
+          this.includeScreenPoint(
+            (x*m[0] + y*m[1] + z*m[2] + m[3]) * this.sx * k + (this.shiftX || 0),
+            (x*m[4] + y*m[5] + z*m[6] + m[7]) * this.sy * k + (this.shiftY || 0));
+        }
+      }
     }
     if (far && least < this.nearest) this.nearest = least > SPLIT ? least : SPLIT;
   }
@@ -840,8 +856,11 @@ export class Projector {
     const sheet = vertices === this.poolSheet && skin?.[0] === OCEAN_SURFACE && !!this.textures;
     const water = ocean || sheet;
     const dressed = skin && skin[0] !== GLASS_SURFACE && (skin[0] !== OCEAN_SURFACE || water) && globalThis.raxResidentSkins !== false && skin.length === (vertices.length / 18) * SKIN_FLOATS;
-    if (this.resident && still && (!skin || dressed) && !whole && this.card && !this.immersive && !this.warpStrength && !(lift & 4) &&
-        this.resident.scene === this.scene && vertices.byteOffset === 0 && vertices.byteLength === vertices.buffer.byteLength &&
+    if (this.resident && still && (!skin || dressed) && !whole && this.card && !this.immersive && !this.warpStrength &&
+        (!(lift & 4) || SCREENS.get(vertices)) &&
+        // The pool streams the active part of a reusable, often larger buffer.
+        // Its record follows the view, unlike static meshes keyed by their array.
+        this.resident.scene === this.scene && (sheet || (vertices.byteOffset === 0 && vertices.byteLength === vertices.buffer.byteLength)) &&
         !(this.skyLayer && skin) &&
         this.resident.add(vertices, m, lift, this.blueMark, this, skin, skin && !water ? this.worn(skin) : null, this.skyLayer || 0, ocean, sheet)) {
       if (fixed && vertices.length >= MIN_SKIP * 18) {
@@ -851,7 +870,7 @@ export class Projector {
       // The grid surrounds the viewer out to the horizon. Use the full
       // depth range without rescanning every vertex for a bounding box.
       if (water) this.nearest = Math.min(this.nearest, SPLIT);
-      else if (!this.skyLayer) this.nearestOf(vertices, m, this.resident.last);
+      else if (!this.skyLayer) this.nearestOf(vertices, m, this.resident.last, !!(lift & 4));
       this.lift = 0;
       return;
     }

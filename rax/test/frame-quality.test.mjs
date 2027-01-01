@@ -31,6 +31,38 @@ test('cheap capped frames and isolated hitches do not force a lower tier', () =>
   assert.equal(q.level, 3);
 });
 
+test('a sustained 60 Hz miss can shed the second view without changing the picture scale', () => {
+  const q = new FrameQuality();
+  let t = 0;
+  const run = (n, gap, work) => {
+    for (let i=0; i<n; i++) q.sample(t+=gap, true, work, 0);
+  };
+  run(125, 22, 12);
+  assert.equal(q.level, 2);
+  assert.equal(q.singleView, false);
+  run(40, 22, 12);
+  assert.equal(q.level, 3);
+  assert.equal(q.singleView, true);
+  assert.equal(q.picture, 0);
+  run(640, 16, 4);
+  assert.equal(q.level, 2);
+  assert.equal(q.singleView, true);
+  run(640, 16, 4);
+  assert.equal(q.singleView, false);
+  run(1, 125, 80);
+  run(100, 16, 4);
+  assert.equal(q.singleView, false);
+});
+
+test('a 120 Hz display falling to 60 Hz keeps both views', () => {
+  const q = new FrameQuality();
+  q.quick = true;
+  let t = 0;
+  for (let i=0; i<600; i++) q.sample(t+=i%2 ? 8 : 16, true, 9, 0);
+  assert.equal(q.level, 3);
+  assert.equal(q.singleView, false);
+});
+
 test('only level 4 reduces distant models and screens, preserving close detail', () => {
   assert.equal(objectProxyScale(36, 3), 0);
   assert.equal(objectProxyScale(56, 3), .5);

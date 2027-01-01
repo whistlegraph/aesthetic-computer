@@ -285,6 +285,8 @@ function cornerNormals(v, life) {
     const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
     for (let k = 0; k < 3; k++) { const g = group[c + k] * 3; normals[g] += nx; normals[g + 1] += ny; normals[g + 2] += nz; }
   }
+  // Neighbouring faces share the same welded normal.
+  for (let i = 0; i < normals.length; i += 3) unit(normals, i);
 }
 const unit = (a, o) => { const l = Math.hypot(a[o], a[o + 1], a[o + 2]) || 1; a[o] /= l; a[o + 1] /= l; a[o + 2] /= l; };
 // A triangle being cut, one record a depth: its corners (P), their normals (N) and inks (K), and the three corners made between them (MP, MN, MK).
@@ -322,6 +324,19 @@ function dress(life, v, skin) {
       return;
     }
     between(at, 0, 1, 0); between(at, 1, 2, 1); between(at, 2, 0, 2);
+    // The last four children can go straight to the output. No copying
+    // positions, normals and colours into another level of scratch space.
+    if (cuts === 1) {
+      if (skin) skin[s++] = part.surface;
+      put(P,N,K,0); put(MP,MN,MK,0); put(MP,MN,MK,6);
+      if (skin) skin[s++] = part.surface;
+      put(MP,MN,MK,0); put(P,N,K,3); put(MP,MN,MK,3);
+      if (skin) skin[s++] = part.surface;
+      put(MP,MN,MK,6); put(MP,MN,MK,3); put(P,N,K,6);
+      if (skin) skin[s++] = part.surface;
+      put(MP,MN,MK,0); put(MP,MN,MK,3); put(MP,MN,MK,6);
+      return;
+    }
     const next = CUTS[depth + 1];
     // (Each child's corners: a number is a corner of this triangle, a number from 3 one of the three made.)
     for (const child of QUARTERS) {
@@ -338,7 +353,7 @@ function dress(life, v, skin) {
   const { P, N, K } = CUTS[0];
   for (part of parts) for (let i = part.start, c = part.start / 6; i < part.end; i += 18, c += 3) {
     for (let k = 0; k < 3; k++) for (let a = 0; a < 3; a++) { P[k * 3 + a] = v[i + k * 6 + a]; K[k * 3 + a] = v[i + k * 6 + 3 + a]; }
-    if (part.cuts) for (let k = 0; k < 3; k++) { for (let a = 0; a < 3; a++) N[k * 3 + a] = normals[group[c + k] * 3 + a]; unit(N, k * 3); }
+    if (part.cuts) for (let k = 0; k < 3; k++) for (let a = 0; a < 3; a++) N[k * 3 + a] = normals[group[c + k] * 3 + a];
     else {
       // A flat face: the one normal at all three corners.
       const ax = P[3] - P[0], ay = P[4] - P[1], az = P[5] - P[2], bx = P[6] - P[0], by = P[7] - P[1], bz = P[8] - P[2];
@@ -375,6 +390,8 @@ function lifeOf(kind) {
   life = { shape, parts, group, normals: new Float32Array(groups * 3), time: null };
   const triangles = parts.reduce((n, part) => n + (part.end - part.start) / 18 * 4 ** part.cuts, 0);
   life.out = new Float32Array(triangles * 18);
+  // Every member of a school wears the same animated mesh at a different pose in the water.
+  Object.defineProperty(life.out, 'poseRevision', { writable: true, value: null });
   life.skin = new Float32Array(triangles * SKIN_FLOATS);
   dress(life, v, life.skin);
   setSkin(life.out, life.skin);
@@ -382,10 +399,39 @@ function lifeOf(kind) {
   return life;
 }
 // The mesh of one kind at `time`, and its skin. (All of a kind swim on the one clock, so it is made once a frame.)
-export function lifeMesh(kind, time) {
+export function lifeMesh(kind, time, sample) {
   const life = lifeOf(kind);
-  if (life.time !== time) { dress(life, sourceFrame(life.shape, time, true, UNLIT).vertices); life.time = time; }
+  // Only take a pose within half a 60 Hz frame. After a pause, clock
+  // correction or late reply use the normal program at the current time.
+  const pair = sample?.poses?.[kind];
+  const step = pair && Math.round((time - sample.poseTime) * 60);
+  const prepared = pair?.[step];
+  if (prepared) time = sample.poseTime + step / 60;
+  if (life.time !== time) {
+    if (prepared) life.out.set(prepared);
+    else dress(life, sourceFrame(life.shape, time, true, UNLIT).vertices);
+    life.out.poseRevision = life.time = time;
+  }
   return { vertices: life.out, skin: life.skin };
+}
+
+// The rolling film rarely plays. Save the clock instead of copying a whole
+// school every sample. Playback owns its buffer, even on a live wrist screen.
+export class RecordedSwimmer {
+  constructor(kind, time) {
+    this.kind = kind;
+    this.time = time;
+  }
+  mesh() {
+    if (!this.vertices) {
+      const life = lifeOf(this.kind);
+      const out = new Float32Array(life.out.length);
+      dress({ ...life, out }, sourceFrame(life.shape, this.time, true, UNLIT).vertices);
+      setSkin(out, life.skin);
+      this.vertices = out;
+    }
+    return this.vertices;
+  }
 }
 
 // What each wave brings: a school of one small fish, and one visit by something larger.

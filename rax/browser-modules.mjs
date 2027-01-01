@@ -39,6 +39,7 @@ export const browserModules = [
   'connection', 'reconnect',
   'account',
   'agent', 'frame-sample',
+  'bowl-sampler', 'bowl-worker', 'bowl-wake', 'bowl-jet',
   'agent-flight',
   'lattice',
   'controller',

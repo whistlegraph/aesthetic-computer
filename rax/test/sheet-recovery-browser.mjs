@@ -97,10 +97,24 @@ try {
     addEventListener('popstate', e=>window.acRaxSheet.popstate(e));
     window.guestMessages=[];
     addEventListener('message', e=>{if(e.data?.type==='rax:sheet:hello')window.guestMessages.push(e.data)});
+    // Track capturing listeners installed on the long-lived prompt by its guest.
+    const wake = ['pointermove', 'pointerdown', 'wheel', 'touchstart'].map(type => [type, new Set()]);
+    window.wakeCounts = () => wake.map(([,listeners]) => listeners.size);
+    for (const method of ['addEventListener', 'removeEventListener']) {
+      const original = window[method];
+      window[method] = function(type, listener, options) {
+        if ((options === true || options?.capture) && !(listener instanceof Function)) {
+          const listeners = wake.find(([name]) => name === type)?.[1];
+          listeners?.[method === 'addEventListener' ? 'add' : 'delete'](listener);
+        }
+        return original.apply(this, arguments);
+      };
+    }
     raxSheet({action:'warm'});
     </script>` }));
   await page.goto(base + '/host');
   await page.waitForFunction(() => window.guestMessages?.length === 1);
+  await page.waitForFunction(() => wakeCounts().every(n => n === 1));
   const raxCap = () => window.acFrameClock.report().members.find(m => m.name === 'rax')?.fps;
   await page.waitForFunction(() => window.acFrameClock.report().members.some(m => m.name === 'rax'));
   assert.equal(await page.evaluate(raxCap), 0, 'the visible prompt follows every display frame');
@@ -149,6 +163,7 @@ try {
   await frame.waitForFunction(() => document.querySelector('canvas')?.raxStats?.bare === false);
   assert.equal(await frame.evaluate(() => document.querySelector('canvas').raxStats.bare), false, 'reloaded guest restores its HUD');
   assert.ok(await page.evaluate(n => paints > n + 10, before), 'native meter follows the new document');
+  assert.deepEqual(await page.evaluate(() => wakeCounts()), [1,1,1,1], 'only the live guest listens on the prompt');
   assert.equal(await page.evaluate(() => document.querySelector('iframe').style.zIndex), '1000');
   await start(true);
   await page.waitForFunction(() => !window.acRaxSheet.up && !window.__acLoopPaused && document.getElementById('aesthetic-computer').style.opacity === '0.76');

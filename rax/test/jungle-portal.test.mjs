@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
+import { portalSize, reflectionSize } from '../marble-mirror.mjs';
 
 // Use the shipped Origin bank, as in jungle.test.mjs.
 const context = process.env.NODE_TEST_CONTEXT;
@@ -227,6 +228,26 @@ test('the off-axis view reproduces the same rays with roll, lens and view shift'
       near(a.depth,b.depth);
       near((a.x-eye.shiftX)*eye.stretch+eye.shiftX,bounds.left+(b.x+1)*(bounds.right-bounds.left)/2);
       near((a.y-eye.shiftY)*eye.stretch+eye.shiftY,bounds.bottom+(b.y+1)*(bounds.top-bounds.bottom)/2);
+    }
+  }
+});
+
+test('a distant room oversamples the opening, reusing its target until the eye moves away', () => {
+  const size = (span, width) => portalSize(1408, 881, span, width ? {width} : undefined);
+  assert.deepEqual(size([.1, .14]), [256, 160]);
+  assert.deepEqual(size([.2, .14]), [512, 320]);
+  assert.deepEqual(size([.17, .14], 512), [512, 320]);
+  assert.deepEqual(size([.1, .10], 512), [256, 160]);
+  assert.deepEqual(size([.1, .44]), [1024, 640]);
+  assert.deepEqual(size([2, 2]), reflectionSize(1408, 881));
+  assert.deepEqual(size(undefined), reflectionSize(1408, 881));
+  for (const [w,h] of [[540,960], [1408,881], [1920,1080], [640,480]]) {
+    const [fw,fh] = reflectionSize(w,h);
+    for (let i=1; i<=100; i++) {
+      const sx = i/100, sy = i/150;
+      const [x,y] = portalSize(w,h,[sx,sy]);
+      assert.ok(x >= Math.min(fw,w*sx) && y >= Math.min(fh,h*sy));
+      assert.ok(x <= fw && y <= fh);
     }
   }
 });

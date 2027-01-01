@@ -41,6 +41,7 @@ const RECOVERY = 8, RECOVERY_MOST = 256, CARD_LATE = 50, CARD_STUCK = 120, DRAIN
 export const PICTURE_MOST = 5;
 export class FrameQuality {
   level = 0;
+  singleView = false;
   picture = 0; // 0: the wide picture at its finest (lensScales `sharp`); 1: at half the grid, as it always was; then WORLD_SCALES one by one
   last = null;
   elapsed = 0;
@@ -184,6 +185,11 @@ export class FrameQuality {
         this.rise = 0;
       }
     } else this.rise = 0;
+    // A second view costs both world passes and a full fusion pass. At
+    // the lower tiers, prefer a steady view to losing another picture
+    // step. Wait for two tiers of headroom before asking for it again.
+    if (slow && (this.level >= 3 || this.picture >= 4)) this.singleView = true;
+    else if (this.level <= 1 && this.picture <= 2) this.singleView = false;
     this.clear();
   }
 }

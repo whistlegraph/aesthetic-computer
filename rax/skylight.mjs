@@ -128,6 +128,8 @@ function arcade(mesh) {
 
 let pool;
 export function skylightPool() {
+  // The mosaic and walls stay put. Only the separate surface above them
+  // is translucent, so the card can keep this entire model.
   return pool ||= screen(model(mesh=>{
     const {quad}=mesh;
     mosaic(mesh);
@@ -138,7 +140,7 @@ export function skylightPool() {
     band(quad,rim,-.08,rim,0,0x99ffed);
     band(quad,rim+.24,ceiling-.012,rim+.29,ceiling-.012,0xffce83);
     band(quad,radius-.01,bottom+.05,radius-.01,bottom+.1,0x59ffe2);
-  }));
+  }), true);
 }
 
 // The renderer measures translucency in eighths in the red channel.

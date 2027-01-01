@@ -1,9 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BankGrain, BowlUploads, flakeTile } from '../bowl-texture.mjs';
+import { BankGrain, BowlUploads, flakeTile, glowShader } from '../bowl-texture.mjs';
 import { LocalBowlPaint, PAINT_TILE, BOWL_SIZE, PAINT_TILES, paintSlot, keyOf, settledAlpha } from '../bowl-paint.mjs';
 import { originalSamples } from '../bowl-samples.mjs';
 import { GLOW_INK } from '../skate-bowl.mjs';
+
+test('glow keeps its four samples with a constant WGSL offset for Gecko', () => {
+  const gpu = glowShader(true), gl = glowShader(false);
+  assert.match(gpu, /const d=vec2f\(/);
+  assert.equal(gpu.match(/textureSampleLevel\(glowMap/g).length, 4);
+  assert.match(gl, /vec2 d=vec2\(/);
+  assert.equal(gl.match(/textureLod\(glowMap/g).length, 4);
+});
 
 const T = PAINT_TILE;
 function pixels(id) {

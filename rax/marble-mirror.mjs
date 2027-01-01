@@ -31,3 +31,19 @@ export function reflectionSize(width, height, tiles=false) {
   const dimension = value => Math.max(512, Math.round(value * size / longest / 64) * 64);
   return [dimension(width), dimension(height)];
 }
+
+// The opening's span asks for two samples per visible pixel on each axis.
+// Keep the full room target on approach. Step down only after the eye has
+// backed well away from a threshold, so small turns reuse the texture.
+export function portalSize(width, height, span, previous) {
+  const full = reflectionSize(width, height);
+  if (!span) return full;
+  const share = Math.max(width * span[0] / full[0], height * span[1] / full[1]);
+  let scale = 1;
+  for (const step of [.5, .25]) {
+    const limit = previous?.width > full[0] * step ? .75 * step : step;
+    if (share > limit) break;
+    scale = step;
+  }
+  return [full[0] * scale, full[1] * scale];
+}

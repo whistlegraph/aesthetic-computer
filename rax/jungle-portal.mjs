@@ -167,6 +167,12 @@ export function roomWindows(host) {
       if (source.immersive) {
         source.stereoPortal={first,count:scene.triangleCount-first,scene:camera.scene};
       } else {
+        // Bounds are in the wide picture (-1 to 1). Undo its stretch for
+        // the display footprint, then budget twice that span for filtering.
+        if (source.card && !back) {
+          const wide = source.stretch || 1;
+          frame.portalSpan = [(bounds.right-bounds.left)/wide, (bounds.top-bounds.bottom)/wide];
+        }
         target.present(frame,DECK_MIRROR_LAYER);
         projectThrough(scene,first,bounds,target.flipY,source.card,frame.portalWash);
       }

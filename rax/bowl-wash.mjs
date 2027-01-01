@@ -4,10 +4,8 @@ import { trampFloor, trampWater } from './tramp-bowl.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
 import { fireColumn, waveFireMark } from './smoke.mjs';
 import { FIRE_NORTH, seaPoint, FULL_AT, DRAIN_AT, DYE_AT, DYE_X, DYE_SIZE, SHIP_SEA, arrival, frontHeight, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, bowlSurface, drainStrength, drainCurrent, drainSurface, drainShare, DRAIN_RADIUS, matOpening, washRadius, WASH_END } from './bowl-ship.mjs';
-import { SprayCloud, sprayPeriod } from './spray-particles.mjs';
-import { sprayRadius } from './bowl-paint.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
-import { model, tint } from './paint.mjs';
+import { model } from './paint.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { impactDepth, incomingWave, oilWave, oilFront, poolBeat, swimSurface, SEA_PERIOD } from './bowl-ship.mjs';
 
@@ -57,7 +55,7 @@ export function poolShade({cycle,age}) {
 
 // Seat a short nozzle in the steep inner bank, above the full waterline.
 // The back of the mounting flange intersects the stone below the coping.
-const mouth = [13.18, 3.29, 0];
+export const mouth = [13.18, 3.29, 0];
 export function paintDyePipe({quad,tri}, ink, cycle=0) {
   const port=dyePort(cycle);
   const [x,y] = mouth;
@@ -74,39 +72,6 @@ export function paintDyePipe({quad,tri}, ink, cycle=0) {
     }
     tri(center,ring(a,0,.046),ring(b,0,.046),0x152137);
   }
-}
-
-// Use the can's aerosol paths. Bake births once, then sample by wash age so
-// a seek, a late join, or a second view sees the same specks in flight.
-const nozzle = new SprayCloud();
-const interval = sprayPeriod(1), spraySpan = 5000;
-export const SPRAY_END = FULL_AT + (spraySpan+600)/1000;
-let births;
-function nozzleBirths() {
-  let seed=73;
-  const emitter=new SprayCloud(()=> (seed=seed*16807%2147483647)/2147483647);
-  const distance=mouth[0]-DYE_X;
-  const aim={x:DYE_X, y:bowlLevel(FULL_AT), z:0, water:true};
-  const wind={x:0,y:0,z:0};
-  const radius=sprayRadius(distance)*1.65;
-  for(let ms=0;ms<=spraySpan;ms+=50) {
-    const tip={...aim, z:.29*Math.sin(ms*.007), x:DYE_X+.17*Math.sin(ms*.015)};
-    emitter.emit(ms,'pool',mouth,tip,radius,{},wind,WALK.inner);
-  }
-  return emitter.grains.filter(g=>g.born>=0);
-}
-
-export function paintJet({box}, age, ink, cycle=0) {
-  const ms=(age-FULL_AT)*1000;
-  if (ms<0 || age>SPRAY_END) return;
-  births ??= nozzleBirths();
-  const first=Math.max(0,Math.floor((ms-600)/interval));
-  nozzle.grains=births.slice(first,Math.floor(ms/interval)+1);
-  const port=dyePort(cycle), side=tint(ink,.76), top=tint(ink,1.26);
-  nozzle.draw(ms,WALK.inner,(x,y,z,w)=>{
-    const size=w*1.45;
-    box(x*port.x-z*port.z,y,x*port.z+z*port.x,size,size,size,ink,side,top);
-  });
 }
 
 // Coarse deck-space concentration for splash births and the CPU renderer.
@@ -353,6 +318,11 @@ export function poolCover(age, ink) {
 
 // Use radial tangents to light the steep face and the run-up on the bank.
 // The moving texture follows the water up the face and over the rail.
+function waterPoint(row,i,x,y,z,ink,foam,dry=false) {
+  const point=row[i] ??= {p:[0,0,0],ink:0,foam:0,dry:false};
+  point.p[0]=x; point.p[1]=y; point.p[2]=z;
+  point.ink=ink; point.foam=foam; point.dry=dry;
+}
 function surfaceRow(row,angle,course) {
   const a=angle+course.spin*Math.PI/180, u=Math.sin(a), v=Math.cos(a);
   const dx=.5*Math.sin(angle), dz=.5*Math.cos(angle);
@@ -361,16 +331,18 @@ function surfaceRow(row,angle,course) {
     const width=Math.hypot(after[0]-before[0],after[2]-before[2]);
     const slope=(after[1]-before[1])/Math.max(.05,width);
     const r=Math.hypot(p[0],p[2]);
-    row[i].field=[.5+slope*dx,.5+slope*dz,Math.min(1,Math.max(0,foam))];
-    row[i].uv=[u*r+course.ripples[0],v*r+course.ripples[1]+p[1]*.63];
+    const field=row[i].field ??= [0,0,0], uv=row[i].uv ??= [0,0];
+    field[0]=.5+slope*dx; field[1]=.5+slope*dz; field[2]=Math.min(1,Math.max(0,foam));
+    uv[0]=u*r+course.ripples[0]; uv[1]=v*r+course.ripples[1]+p[1]*.63;
   }
 }
-function strip(quad,prev,row) {
+function strip(quad,prev,row,waterQuad) {
   if(!prev) return;
   for(let i=1;i<row.length;i++) {
     const a=prev[i-1],b=prev[i],c=row[i],d=row[i-1];
     if(a.dry && b.dry && c.dry && d.dry) continue;
-    if(a.field) quad(a.p,b.p,c.p,d.p,[a.field,b.field,c.field,d.field],
+    if(waterQuad) waterQuad(a,b,c,d);
+    else if(a.field) quad(a.p,b.p,c.p,d.p,[a.field,b.field,c.field,d.field],
       {texture:OCEAN_SURFACE,uv:[a.uv,b.uv,c.uv,d.uv]});
     else quad(a.p,b.p,c.p,d.p,[a.ink,b.ink,c.ink,d.ink]);
   }
@@ -530,20 +502,25 @@ export function waveFire(course) {
   return count ? {mesh:data.slice(0,count),lights} : null;
 }
 
-export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
+export function paintWash({quad,tri,waterQuad},course,shaded=false,dye=null,wake=null) {
   const {pool}=course.wash;
   const {age:approach, angle:bearing, cycle}=incomingWave(course.wash);
   if(!pool && approach>=WASH_END && !course.surge) return;
+  // The model writer copies each strip immediately. Other painters may
+  // keep their points, so only recycle rows for the streaming writer.
+  const stream=shaded && waterQuad;
   const burning=!pool && oilWave(cycle);
   // Steepen the approaching face as it reaches the rim. Its base disappears
   // below the sea plane on both sides. Whitecaps follow the broken ridge.
   if(approach<8) {
     const t=approach, front=bearing;
+    const rows=stream && [[],[]];
     let prev;
     for(let i=-56;i<=56;i++) {
       const a=i/56*1.48, angle=front+a, x=Math.sin(angle),z=Math.cos(angle);
       const wave=breaker(t,a), {crest,height}=wave;
-      const row=[];
+      const row=stream ? rows[i&1] : [];
+      let j=0;
       for(const d of [-9,-6,-4,-2.5,-1.2,-.5,0,.65,1.7,3,5,8,12,17,23]) {
         const r=Math.max(WALK.outer-.12,crest+d);
         const delta=r-crest, rise=breakerRise(wave,r);
@@ -551,10 +528,10 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
         const y=trampWater(x*r,z*r,trampFloor(course),openWater(course,x*r,z*r)+rise);
         const ink=shade(1.1+4.4*f+.42*froth+(Math.abs(delta)<.9+.5*froth?3.8:0));
         const foam=smooth(height/5)*(.2*f+.12*froth*f+.78*Math.exp(-delta*delta/2.4));
-        row.push({p:[x*r,y,z*r],ink,foam});
+        waterPoint(row,j++,x*r,y,z*r,ink,foam);
       }
       if(shaded) surfaceRow(row,angle,course);
-      strip(quad,prev,row); prev=row;
+      strip(quad,prev,row,stream); prev=row;
     }
   }
   const t=pool ? course.wash.age : approach, front=pool ? course.wash.angle : bearing;
@@ -572,10 +549,11 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
     share[j]=court[j]<=WALK.inner ? drainShare(t,court[j]) : 0;
   }
 
+  const rows=stream && [[],[]];
   let prev;
   for(let i=0;i<=96;i++) {
     const a=turn*i/96, angle=a+front, x=Math.sin(angle),z=Math.cos(angle);
-    const row=[];
+    const row=stream ? rows[i&1] : [];
     for(let j=0;j<court.length;j++) {
       const r=court[j],h=heights[j],u=x*r,v=z*r;
       const ripples=Math.sin(1.3*u+v+4*t)+Math.sin(1.7*v-u-3*t+.9*Math.cos(v+.6*t));
@@ -583,7 +561,7 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
         const depth=impactDepth(course.surge,u,v);
         const foam=smooth(depth/.95)*(.76+.12*ripples);
         const y=depth ? h+depth : h-.04;
-        row.push({p:[u,y,v],ink:shade(2+7*foam),foam,dry:!depth});
+        waterPoint(row,j,u,y,v,shade(2+7*foam),foam,!depth);
         continue;
       }
       const along=r*Math.cos(a), age=t-arrival(along);
@@ -607,12 +585,13 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
       let base=shade((pool?4.45:3.7)+foam);
       if (!pool && !shaded && y>h && t>DYE_AT) base=pipeInk(course.wash,u,v,base);
       const ink=!shaded && y>h && dye ? dye.shade(u,v,base) : base;
-      row.push({p:[u,y,v],ink,foam:.12+.14*foam,dry:y<=h});
+      waterPoint(row,j,u,y,v,ink,.12+.14*foam,y<=h);
     }
     // Continue only the overflowing arc, from the marble out to sea.
     // Gravity bends the sheet away from the heeling hull as it falls.
     if (pool && t>=FULL_AT) {
-      const rim=row.at(-1), depth=Math.max(0,rim.p[1]-WALK.y);
+      let j=court.length;
+      const rim=row[j-1], depth=Math.max(0,rim.p[1]-WALK.y);
       const force=smooth(depth/.08), speed=1.35+4*depth+2*pool.heel;
       for (const dt of [.08,.18,.34,.55,.82,1.16,1.58,2.08]) {
         const fall=4.905*dt*dt;
@@ -620,7 +599,7 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
         const u=r*x-course.up[0]*fall,v=r*z-course.up[2]*fall;
         const foam=.6+.25*Math.sin(47*angle+7*(t-dt))+.13*Math.sin(81*angle-11*t);
         const y=WALK.y+depth+force*.1*dt*foam-course.up[1]*fall;
-        row.push({p:[u,y,v],dry:rim.dry,foam,ink:shade(3.6+5*foam)});
+        waterPoint(row,j++,u,y,v,shade(3.6+5*foam),foam,rim.dry);
       }
     }
     if(shaded) {
@@ -634,7 +613,7 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
         }
       }
     }
-    strip(quad,prev,row); prev=row;
+    strip(quad,prev,row,stream); prev=row;
   }
   // Small broken wave crests move with the surface. A light fringe hugs
   // the wet edge even on a dark crossing with no sun to reflect.

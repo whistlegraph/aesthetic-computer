@@ -185,7 +185,7 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
   function send(s, picture) {
     if (s.layer < 0 && claim(s) < 0) return 0;
     s.latest = picture;
-    const bytes = host?.texture?.(s.layer, picture) || 0;
+    const bytes = host?.texture?.(s.layer, picture, !!s.held) || 0;
     totals.uploads++; totals.bytes += bytes;
     return bytes;
   }

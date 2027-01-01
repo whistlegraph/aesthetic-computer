@@ -150,20 +150,32 @@ export class LensWater {
       this.ripples[4*j+2]=14*Math.sin(b);
       this.ripples[4*j+3]=14*Math.cos(b);
     }
-    const ripples=this.ripples;
+    // This sheet is the first layer on the cleared glass. Write its
+    // height and pigment directly. Only the beads need an overlap test.
+    const {ripples,pixels}=this, bytes=this.texture.rgba, {ink}=this.sheet;
+    const red=ink>>16, green=ink>>8;
     for(let i=0;i<w;i++) {
       const s=(i-shift)/unit+phase;
       const swell=2.2*Math.sin(32*s+t*9)+1.4*Math.sin(75*s-t*5);
       const c=Math.cos(swell), v=Math.sin(swell), c2=Math.cos(s*64), v2=Math.sin(s*64);
       const thick=115+37*Math.sin(17*s+t*5)+23*Math.cos(44*s-t*7);
       const top=edge[i], low=bottom[i], weight=normal[i];
-      const side=Math.min(i-left*w,right*w-i)+.05*unit;
-      for(let j=Math.max(0,Math.ceil(top));j<Math.min(h,low);j++) {
+      const side=(Math.min(i-left*w,right*w-i)+.05*unit)*scale;
+      const stop=Math.min(h,low);
+      for(let j=Math.max(0,Math.ceil(top));j<stop;j++) {
         const k=4*j;
         const ripple=c*ripples[k]+v*ripples[k+1]+c2*ripples[k+2]+v2*ripples[k+3];
-        const d=Math.min(scale*Math.min((j-top)*weight,low-j),side*scale+.35*ripples[k]+.18*ripples[k+2]);
+        const d=Math.min(scale*Math.min((j-top)*weight,low-j),side+.35*ripples[k]+.18*ripples[k+2]);
         if (d<=0) continue;
-        this.deposit(i+j*w,Math.min(255,(thick+ripple+93*clamp(1-d/14))*clamp(d/5)),this.sheet.ink);
+        // Only the narrow lip fades in or carries extra thickness.
+        const depth=d>=14 ? thick+ripple : (thick+ripple+93*(1-d/14))*Math.min(1,d/5);
+        const index=i+j*w, at=index*4;
+        bytes[at]=pixels[index]=Math.min(255,depth);
+        if (ink) {
+          bytes[at+1]=red;
+          bytes[at+2]=green;
+          bytes[at+3]=ink;
+        }
       }
     }
   }

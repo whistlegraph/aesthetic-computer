@@ -2,6 +2,28 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PalHair, hairStyle } from '../hair.mjs';
 
+test('a recorded cut keeps the visible guides through late readback and later motion', () => {
+  const hair = new PalHair(null, hairStyle('jeffrey'));
+  const pose = (at, yaw) => hair.pose(at, 'origin:1', {x:0,y:1.7,z:0}, yaw, 0, 0);
+  pose(10, 0);
+  const shown = pose(30, .8).slice();
+  const revision = hair.mesh.poseRevision;
+  assert.equal(pose(30, .8).poseRevision, revision);
+  hair.offsets.fill(.03); // the next GPU result arrived before the tape was sampled
+  const frame = hair.record();
+  assert.equal(hair.record(), frame);
+  assert.ok(frame.offsets.byteLength < shown.byteLength / 10);
+  assert.equal(frame.vertices, undefined);
+  pose(50, -.4);
+  assert.equal(hair.mesh.poseRevision, revision + 1);
+  assert.notEqual(hair.record(), frame);
+  assert.notDeepEqual(hair.mesh, shown);
+  assert.deepEqual(frame.hairMesh(), shown);
+  assert.equal(frame.hairMesh(), frame.hairMesh());
+  assert.notEqual(frame.hairMesh().buffer, hair.mesh.buffer);
+  hair.destroy();
+});
+
 test('Lenko and Jeffrey share a cut, with distinct colors and independent motion', () => {
   const black = hairStyle('Lenko'), brown = hairStyle('jeffrey');
   assert.equal(hairStyle('lenko'),black);

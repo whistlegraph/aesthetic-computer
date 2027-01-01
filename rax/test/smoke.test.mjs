@@ -44,6 +44,19 @@ test('it is gone at the end of its life, and thinned to nothing before', () => {
   assert.equal(gone(q), true, `a puff ${q.size.toFixed(1)} times as wide is too thin to draw`);
 });
 
+test('sea mist keeps the exact smoke material across a whole cycle and unrelated plumes', async () => {
+  const { mistCap, cloudCap } = await import('../smoke.mjs');
+  const first = mistCap(0, -.375, 1, .4);
+  for (const light of [0, .44, 1]) for (const alpha of [0, .4, 1.8, 2.9, 7]) {
+    for (let i = 0; i < 192; i++) {
+      const seed = (i-65)/8;
+      const expected = cloudCap(512+Math.round(light*7)*32+(seed+24)%24, alpha*.16);
+      assert.deepEqual(mistCap(0, seed, light, alpha), expected);
+    }
+  }
+  assert.equal(mistCap(0, 23.625, 1, .4), first);
+});
+
 test('the thinner the smoke, the later the picture', () => {
   assert.equal(level(1), 0);
   assert.equal(level(0.001), SMOKE.levels.length - 1);

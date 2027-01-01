@@ -5,7 +5,8 @@ import { W, H, D } from './space.mjs';
 import { WALK } from '../bowl-walk.mjs';
 import { bowlHeight, bowlRings } from '../skate-bowl.mjs';
 import { DYE_LAYER, bowlSurface, FULL_AT, DRAIN_AT, WASH_END, voyage, drainStrength } from '../bowl-ship.mjs';
-import { poolCover, paintJet, paintDyePipe, paintWash, poolInk, BowlDye } from '../bowl-wash.mjs';
+import { poolCover, paintDyePipe, paintWash, poolInk, BowlDye } from '../bowl-wash.mjs';
+import { paintJet } from '../bowl-jet.mjs';
 import { bowlTrampolineMat } from '../trampoline-props.mjs';
 import { WaterSynth, ringDrain } from '../water-sfx.mjs';
 

@@ -12,10 +12,10 @@ import { eyeVertexGL } from './eye-fusion.mjs';
 // its numbers unchanged, a sample of them read each time) for a few frames
 // running; one that changes goes back to the page until it is still again.
 // WebGPU also streams the animated bodies and the versioned water grid.
-// Only the main view's projector keeps any (project.mjs `resident`), on the
+// Projectors can keep these (project.mjs `resident`), on the
 // WebGPU host (lens-host.mjs: Resident) and the WebGL 2 one (lens-host-gl.mjs:
 // ResidentGL, the same shapes kept in textures), and only where the flat path would have
-// drawn it: no planet, no lens in the page, no screen. A shape that wears
+// drawn it: no planet, no lens in the page, no layered screen. A shape that wears
 // textures (skin.mjs) takes its skin with it: after its corners, seven
 // numbers a face, the texture's layer and each corner's place on it. The
 // layer is the one the texture stood on when the shape was sent; when it
@@ -32,8 +32,10 @@ import { SKIN_FLOATS, isObjectSurface, OCEAN_SURFACE, PETAL_SURFACE } from './sk
 export const RESIDENT_STILL = 3; // frames a shape must be drawn unchanged before it is kept on the card
 export const RESIDENT_LEAST = 48; // faces: a smaller shape is as soon drawn in the page
 const RESIDENT_BYTES = 96 << 20; // what may be kept on the card at once; the least lately drawn go first past it
+const SHEET_BLOCK = 1 << 20; // one growing water mesh per camera, including its UVs
 const INSTANCE_FLOATS = 20; // three rows of the shape's turn to the eye, its marks, its lens
 const SAMPLES = 61;
+const animated = shape => shape.posed || shape.poseRevision != null;
 
 // A cheap fingerprint of a shape's numbers: SAMPLES of them, spread across it, and its length.
 function fingerprint(v) {
@@ -52,6 +54,26 @@ function wornSkin(tris, skin, worn) {
     worked[i] = isObjectSurface(key) ? key : key >= 0 ? worn.layers.get(key) ?? -1 : -1;
   }
   return worked;
+}
+
+// The bowl's stone and walkway come before the thin metal rim. At upload,
+// find the first face that can cut a hole. Check the layers again at draw
+// time since another picture may have taken a layer in the meantime.
+function coveredRun(shape, skin, covered) {
+  const layers = new Set();
+  let end = 0;
+  for (let i = 0; i < skin.length; i += SKIN_FLOATS) {
+    const at = skin[i];
+    if (at !== -1) {
+      if (!covered[at]) break;
+      layers.add(at);
+    }
+    const v = end * 18;
+    // Cloud and spray particles can discard pixels independently of a skin.
+    if (shape[v+3] < -8 || shape[v+9] < -8 || shape[v+15] < -8) break;
+    end++;
+  }
+  return end >= RESIDENT_LEAST ? { end, layers: [...layers] } : null;
 }
 
 export class Resident {
@@ -105,8 +127,8 @@ export class Resident {
     let k = sheet ? this.pool : this.kept.get(shape);
     // A posed body has a fixed topology and cloth UVs. Its positions and
     // colours change every frame, so sampling them for stillness wastes work.
-    const pose = !!(shape.posed && (this.device || this.gl) && skin && worn);
-    const print = sheet || ocean || (pose ? worn.mark : skin
+    const pose = !!(animated(shape) && (this.device || this.gl) && (skin ? worn : shape.poseRevision != null));
+    const print = sheet || ocean || (pose ? worn?.mark ?? 0 : skin
       ? Math.imul(fingerprint(shape) ^ fingerprint(skin), 16777619) ^ worn.mark
       : fingerprint(shape));
     if (!k) {
@@ -126,12 +148,16 @@ export class Resident {
         k.tris = shape.length / 18;
       }
     } else if (pose) {
-      // A second pose in one pass must not overwrite the queued first draw.
-      if (k.buffer && k.used === this.frameNo) return false;
-      if (k.buffer) {
-        const changed = k.print !== print || k.skin !== skin;
-        this.updateMesh(k, shape, changed ? wornSkin(k.tris, skin, worn) : null);
+      // A school shares one pose across many transforms. Only an explicit
+      // revision can prove that another draw won't overwrite a queued pose.
+      const changed = k.print !== print || k.skin !== skin;
+      const same = !changed && shape.poseRevision != null && k.poseRevision === shape.poseRevision;
+      if (k.buffer && !same) {
+        if (k.used === this.frameNo) return false;
+        if (k.skinned !== !!skin) this.drop(k);
+        else this.updateMesh(k, shape, changed && skin ? wornSkin(k.tris, skin, worn) : null);
       }
+      k.poseRevision = shape.poseRevision;
       k.skin = skin;
       k.print = print;
     } else if (ocean) {
@@ -191,10 +217,17 @@ export class Resident {
     this.faces -= end - first;
   }
   upload(shape, k, skin = null, worn = null) {
-    const bytes = shape.byteLength + (skin ? k.tris * SKIN_FLOATS * 4 : 0);
+    const required = shape.byteLength + (skin ? k.tris * SKIN_FLOATS * 4 : 0);
+    // A crest adds a few faces on almost every sample. Keep the allocation
+    // through the rise and fall. UVs still follow the *active* face count.
+    // Never evict another shape just to reserve unused space.
+    const capacity = k === this.pool ? Math.ceil(required / SHEET_BLOCK) * SHEET_BLOCK : required;
+    const bytes = this.bytes + capacity <= RESIDENT_BYTES ? capacity : required;
     if (this.bytes + bytes > RESIDENT_BYTES) this.evict(bytes);
     if (this.bytes + bytes > RESIDENT_BYTES) return false;
     const worked = skin && worn ? wornSkin(k.tris, skin, worn) : skin;
+    k.covered = this.coveredLayers && worn && !animated(shape)
+      ? coveredRun(shape, worked, this.coveredLayers) : null;
     k.skinned = !!skin;
     this.store(k, shape, worked, bytes);
     k.bytes = bytes;
@@ -247,16 +280,23 @@ export class Resident {
     return true;
   }
   // ✏️ Into a pass whose pipeline and group 0 are already set.
-  encode(pass, sheet = false) {
+  encode(pass, sheet = false, normal, covered) {
     pass.setBindGroup(1, this.frameGroup);
     for (let i = 0; i < this.draws.length; i++) {
       if ((i === this.sheetIndex) !== sheet) continue;
       const k = this.draws[i];
       pass.setBindGroup(2, k.group);
       const gap = this.gaps[i];
-      if (gap?.first) pass.draw(gap.first * 6, 1, 0, i);
-      const from = gap?.end || 0;
-      if (from < k.tris) pass.draw((k.tris - from) * 6, 1, from * 6, i); // (six corners a face: what is left of it past the near plane is at most two)
+      const first = gap?.first ?? k.tris;
+      const run = covered && k.covered;
+      const end = run && run.layers.every(layer => this.coveredLayers[layer]) ? Math.min(first, run.end) : 0;
+      if (end) {
+        pass.setPipeline(covered);
+        pass.draw(end * 6, 1, 0, i);
+        pass.setPipeline(normal);
+      }
+      if (first > end) pass.draw((first - end) * 6, 1, end * 6, i);
+      if (gap && gap.end < k.tris) pass.draw((k.tris - gap.end) * 6, 1, gap.end * 6, i);
     }
   }
   destroy() { for (const k of [...this.live]) this.drop(k); this.frameBuffer?.destroy(); this.instanceBuffer?.destroy(); }
@@ -274,13 +314,13 @@ export class ResidentGL extends Resident {
     this.gl = gl;
     this.ready = true;
   }
-  store(k, shape, worked) {
+  store(k, shape, worked, bytes) {
     const gl = this.gl, floats = shape.length + (worked ? worked.length : 0);
-    const texels = Math.ceil(floats / 4), rows = Math.ceil(texels / SHAPE_ROW);
+    const texels = Math.ceil((this.pool === k ? bytes / 4 : floats) / 4), rows = Math.ceil(texels / SHAPE_ROW);
     const data = new Float32Array(rows * SHAPE_ROW * 4);
     data.set(shape);
     if (worked) data.set(worked, shape.length);
-    if (shape.posed || this.pool === k) k.stream = data;
+    if (animated(shape) || this.pool === k) k.stream = data;
     k.buffer = gl.createTexture();
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, k.buffer);

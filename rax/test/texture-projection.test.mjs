@@ -2,8 +2,12 @@
 // texture, through the projector's clipping and halving (project.mjs).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Projector } from '../project.mjs';
+import { Projector, screen } from '../project.mjs';
 import { Resident, ResidentGL } from '../resident.mjs';
+import { lifeMesh } from '../pool-life.mjs';
+import { skylightPool } from '../skylight.mjs';
+import { paintWash } from '../bowl-wash.mjs';
+import { voyage } from '../bowl-ship.mjs';
 import { setSkin, skinOf, SKIN_FLOATS, GLASS_SURFACE, OCEAN_SURFACE, SMOOTH_SURFACE } from '../skin.mjs';
 import { model, PAPER } from '../paint.mjs';
 import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
@@ -89,6 +93,17 @@ test('the versioned offshore grid streams its UVs once per water sample', () => 
   assert.equal(scene.triangleCount, 48, 'WebGL retains CPU ocean projection');
 });
 
+test('streaming water rows preserve the entire shaded mesh, textures and foam', () => {
+  const keep = {};
+  for (const focused of [false, true]) for (const age of [6, 13, 26, 51, 56]) {
+    const course = voyage(Date.UTC(2026, 11, 13) / 1000 + age, focused);
+    const reference = model(({quad, tri}) => paintWash({quad, tri}, course, true));
+    const stream = model(m => paintWash(m, course, true), undefined, keep);
+    assert.deepEqual(stream, reference);
+    assert.deepEqual(skinOf(stream), skinOf(reference));
+  }
+});
+
 test('pool sheets follow swimmers, move UVs when shrinking, grow and expire', () => {
   const {scene, p} = setup(500);
   const resident = new Resident(null, scene), writes = [];
@@ -106,8 +121,9 @@ test('pool sheets follow swimmers, move UVs when shrinking, grow and expire', ()
     k.buffer = {data, destroy() {}};
   };
   Object.assign(p, {resident, card: true, textures: () => -1});
-  function sheet(n) {
-    const mesh = new Float32Array(n * 18), skin = new Float32Array(n * SKIN_FLOATS);
+  function sheet(n, keep) {
+    const mesh = keep ? keep.data.subarray(0, n * 18) : new Float32Array(n * 18);
+    const skin = keep ? keep.skin.subarray(0, n * SKIN_FLOATS) : new Float32Array(n * SKIN_FLOATS);
     for (let i = 0; i < n; i++) {
       mesh.set(corners([[-1,0,2], [0,1,4], [0,0,2]], RGB), i * 18);
       skin.set([OCEAN_SURFACE, 0, 0, 1, 0, 1, 1], i * SKIN_FLOATS);
@@ -134,7 +150,9 @@ test('pool sheets follow swimmers, move UVs when shrinking, grow and expire', ()
   frame(first);
   frame(first);
   assert.deepEqual(writes, []);
-  const small = sheet(48);
+  // paint.mjs reuses the pool's high-water allocation as the tide recedes.
+  const small = sheet(48, {data: first, skin: skinOf(first)});
+  assert.ok(small.byteLength < small.buffer.byteLength);
   frame(small);
   assert.deepEqual(writes, [0, small.byteLength]);
   assert.equal(resident.last.buffer.data[small.length], OCEAN_SURFACE);
@@ -142,7 +160,16 @@ test('pool sheets follow swimmers, move UVs when shrinking, grow and expire', ()
   p.draw(small);
   assert.equal(scene.triangleCount, 12 + 48, 'a second draw leaves the queued sheet intact');
   frame(sheet(90));
+  assert.equal(allocations, 1, 'small changes in shoreline use the existing buffer');
+  const capacity = resident.pool.bytes;
+  assert.equal(resident.bytes, capacity);
+  const largest = Math.floor(capacity / ((18 + SKIN_FLOATS) * 4));
+  frame(sheet(largest));
+  assert.equal(allocations, 1);
+  assert.equal(resident.last.buffer.data[largest * 18], OCEAN_SURFACE);
+  frame(sheet(largest + 1));
   assert.equal(allocations, 2);
+  assert.equal(resident.bytes, resident.pool.bytes);
   assert.equal(resident.live.size, 1);
   resident.begin();
   assert.equal(resident.sheetStart([]), null);
@@ -155,6 +182,68 @@ test('pool sheets follow swimmers, move UVs when shrinking, grow and expire', ()
   assert.equal(allocations, 3, 'another tide can reuse the record after eviction');
   resident.destroy();
   assert.equal(resident.bytes, 0);
+});
+
+test('a school streams one mesh per pose and keeps every swimmer transform', () => {
+  const { scene, p } = setup();
+  const resident = new Resident(null, scene);
+  const writes = [];
+  resident.ready = true;
+  resident.device = {queue: {writeBuffer(buf, at) { writes.push(at); }}};
+  resident.store = k => { k.buffer = {destroy() {}}; };
+  Object.assign(p, {resident, card: true, textures: () => -1});
+  const {vertices} = lifeMesh('minnow', 1);
+  const faces = vertices.length / 18;
+  resident.begin();
+  p.draw(vertices, -1, 0, 5);
+  p.draw(vertices, 1, 0, 5);
+  assert.equal(resident.faces, 2 * faces);
+  assert.equal(resident.draws[0], resident.draws[1]);
+  assert.notEqual(resident.instances[3], resident.instances[23]);
+  assert.equal(lifeMesh('minnow', 2).vertices, vertices);
+  p.draw(vertices, 0, 0, 5);
+  assert.equal(scene.triangleCount, faces, 'a changed pose cannot overwrite the first draw');
+  assert.deepEqual(writes, []);
+  resident.begin();
+  p.draw(vertices, -1, 0, 5);
+  p.draw(vertices, 1, 0, 5);
+  assert.deepEqual(writes, [0], 'only the animated vertices change');
+  assert.equal(resident.faces, 2 * faces);
+});
+
+test('untextured hair keeps its buffer between solves and never overwrites a queued pose', () => {
+  const { scene, p } = setup(200);
+  const mesh = new Float32Array(48 * 18);
+  for (let i = 0; i < 48; i++) mesh.set(corners([[-1, 0, 2], [0, 1, 4], [0, 0, 2]], RGB), i * 18);
+  mesh.poseRevision = 0;
+  let updates = 0;
+  const resident = new Resident(null, scene);
+  resident.ready = true;
+  resident.device = { queue: { writeBuffer(buffer, offset, src) {
+    updates++;
+    buffer.data.set(src, offset / 4);
+  } } };
+  resident.store = (k, shape, uv, bytes) => {
+    assert.equal(uv, null);
+    assert.equal(bytes, shape.byteLength);
+    k.buffer = { data: shape.slice() };
+  };
+  Object.assign(p, {resident, card:true});
+  function frame() { scene.beginFrame(); resident.begin(); p.draw(mesh); }
+  frame();
+  assert.equal(resident.faces, 48);
+  const buffer = resident.last.buffer;
+  frame();
+  assert.equal(updates, 0);
+  mesh[1] = .125;
+  mesh.poseRevision++;
+  p.draw(mesh);
+  assert.equal(scene.triangleCount, 48);
+  assert.equal(buffer.data[1], 0);
+  frame();
+  assert.equal(resident.last.buffer, buffer);
+  assert.equal(updates, 1);
+  assert.equal(buffer.data[1], .125);
 });
 
 test('WebGPU streams posed body colours and positions, reusing cloth until its layer moves', () => {
@@ -356,6 +445,93 @@ test('a texture that is not ready draws its tint, unflagged', () => {
   setSkin(face, new Float32Array([7, 0, 0, 1, 0, 1, 1]));
   p.draw(face);
   assert.ok(scene.vertices[5] < 1.5);
+});
+
+test('the skylight keeps its opaque pool on the card with the display mark', () => {
+  const pool = skylightPool(), {scene,p} = setup(pool.length / 18 + 256);
+  const resident = new Resident(null, scene);
+  resident.ready = true;
+  resident.store = k => { k.buffer = {}; };
+  Object.assign(p, {resident, card:true, marks:true});
+  p.camera({x:0,y:6,z:-13}, {x:0,y:-3,z:0}, 1.6);
+  for (let i=0; i<6; i++) {
+    scene.beginFrame();
+    resident.begin();
+    p.draw(pool);
+  }
+  assert.equal(resident.faces, pool.length / 18);
+  assert.equal(resident.instances[12], 4);
+  assert.equal(scene.triangleCount, 0);
+});
+
+test('only solid resident displays track their projected box for the screen glaze', () => {
+  const {scene,p} = setup();
+  const resident = new Resident(null, scene);
+  resident.ready = true;
+  resident.store = k => { k.buffer = {}; };
+  const bounds = new Float32Array(4);
+  Object.assign(p, {resident, card:true, marks:true, screenBounds:bounds, stretch:1.5, shiftX:.1, shiftY:-.2});
+  const mesh = new Float32Array(48*18);
+  for (let i=0; i<48; i++) mesh.set(corners([[-1,0,3],[0,1,4],[1,-1,3]], RGB), i*18);
+  const frame = (z = 0) => {
+    bounds.set([Infinity,Infinity,-Infinity,-Infinity]);
+    scene.beginFrame();
+    resident.begin();
+    p.draw(mesh,0,0,z);
+    return [...bounds];
+  };
+  screen(mesh);
+  for (let i=0; i<6; i++) frame();
+  assert.equal(resident.count, 0);
+  const original = frame();
+  screen(mesh, true);
+  for (let i=0; i<6; i++) frame();
+  assert.equal(resident.count, 1);
+  assert.equal(resident.instances[12], 4);
+  assert.equal(scene.triangleCount, 0);
+  for (let i=0; i<2; i++) {
+    assert.ok(bounds[i] <= original[i]+1e-6);
+    assert.ok(bounds[i+2] >= original[i+2]-1e-6);
+  }
+  frame(-3);
+  assert.ok(bounds[0] <= -1 && bounds[1] <= -1 && bounds[2] >= 1 && bounds[3] >= 1);
+});
+
+test('stone can skip alpha checks up to the first cutout, respecting gaps, portals and texture reuse', () => {
+  const {scene,p} = setup();
+  const resident = new Resident(null, scene);
+  resident.coveredLayers = new Uint8Array([0, 1, 0]);
+  resident.ready = true;
+  resident.store = k => { k.buffer = {}; };
+  Object.assign(p, { resident, card:true, textures:key=>key });
+  const mesh = new Float32Array(100*18), skin = new Float32Array(100*SKIN_FLOATS);
+  for (let i=0; i<100; i++) {
+    mesh.set(corners([[-1,0,3],[0,1,4],[1,-1,3]], RGB), i*18);
+    skin[i*SKIN_FLOATS] = i<75 ? 1 : 2;
+  }
+  setSkin(mesh,skin);
+  for (let i=0; i<6; i++) {
+    scene.beginFrame();
+    resident.begin();
+    p.draw(mesh);
+  }
+  const draw = (fast = true) => {
+    const rows = [];
+    let pipe = 'normal';
+    resident.encode({
+      setBindGroup() {},
+      setPipeline(next) { pipe = next; },
+      draw(count,n,first) { rows.push([pipe,first/6,count/6]); },
+    }, false, 'normal', fast && 'covered');
+    assert.equal(pipe, 'normal');
+    return rows;
+  };
+  assert.deepEqual(draw(), [['covered',0,75],['normal',75,25]]);
+  assert.deepEqual(draw(false), [['normal',0,100]]);
+  resident.skip(59,26);
+  assert.deepEqual(draw(), [['covered',0,59],['normal',85,15]]);
+  resident.coveredLayers[1] = 0;
+  assert.deepEqual(draw(), [['normal',0,59],['normal',85,15]]);
 });
 
 test('fixed arena skips a hidden run on both cards without shifting the skin or next instance', () => {

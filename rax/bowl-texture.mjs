@@ -43,9 +43,11 @@ export function glowShader(wgsl) {
   const sample=wgsl?'textureSampleLevel(glowMap,glowFilter,':'textureLod(glowMap,';
   const fx=wgsl?'layer.paintFx':'paintFx';
   const swatch=[GLOW_INK>>16,GLOW_INK>>8&255,GLOW_INK&255].map(x=>x+'.').join(',');
+  // Gecko's WebGPU compiler rejects the negated swizzles below when this
+  // fixed texel offset is a WGSL let. Keep all four taps compile-time constant.
   const code=`
   ${wgsl?'fn scatter(uv: vec2f) -> f32':'float scatter(vec2 uv)'} {
-    ${v} d=vec2f(.72/${GLOW_SIZE}.,.72/${GLOW_SIZE*2}.);
+    ${wgsl?'const':v} d=vec2f(.72/${GLOW_SIZE}.,.72/${GLOW_SIZE*2}.);
     return .25*(${sample}uv+d,0.).r + ${sample}uv-d,0.).r +
       ${sample}uv+vec2f(d.x,-d.y),0.).r + ${sample}uv+vec2f(-d.x,d.y),0.).r);
   }

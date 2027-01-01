@@ -188,6 +188,8 @@ export function drawWalk({ quad, tri }, { stone, deck, tint }) {
 const spanCount=48, top=WALK.y+WALK.rail, bottom=WALK.y+.18;
 const radius=WALK.railAt*Math.cos(Math.PI/spanCount);
 const halfPane=WALK.railAt*Math.sin(Math.PI/spanCount)-.014;
+// Include the oblique highlights, which can run past a seam by a few pixels.
+const paneReach=Math.hypot(Math.max(halfPane,.92),(top-bottom)/2,.012);
 const panels=Array.from({length:spanCount},(_,k)=>{
   const a=(k+.5)*TURN/spanCount, x=Math.sin(a),z=Math.cos(a);
   return {x,z,point:(u,h,d=0)=>[x*(radius+d)+z*u,h,z*(radius+d)-x*u]};
@@ -213,11 +215,12 @@ function drawPanelEdges(quad) {
 const unit=n=>Math.max(0,Math.min(1,n));
 // Project the reflected sky, moving waterline, highlights and nearby
 // silhouettes per eye. All lenses use the renderer's 1/8 opacity steps.
-export function glassPanels(model,eye,up,sun,horizon,zenith,subjects=[],cuts) {
+export function glassPanels(model,eye,up,sun,horizon,zenith,subjects=[],cuts,keep,misses) {
   const marks=[];
   const mesh=model(({quad})=>{
     const pane=(opacity,...face)=>{marks.push(2+2*opacity);quad(...face);};
     for (const {x,z,point:p} of panels) {
+      if (misses?.(radius*x,(top+bottom)/2,radius*z,paneReach)) continue;
       if (inCut(cuts,radius*x,(top+bottom)/2,radius*z)) continue;
       const inside=radius-eye.x*x-eye.z*z, side=eye.x*z-eye.z*x;
       const cos=Math.abs(inside)/Math.max(.01,Math.hypot(inside,side,eye.y-(bottom+top)/2));
@@ -235,9 +238,9 @@ export function glassPanels(model,eye,up,sun,horizon,zenith,subjects=[],cuts) {
         return channel(0,.03,.015)<<16 | channel(1,.31,.12)<<8 | channel(2,.43,.15);
       };
       const w=halfPane, mid=(top+bottom)/2;
-      for (const [lo,hi] of [[bottom,mid],[mid,top]])
-        pane(opacity,p(-w,lo),p(w,lo),p(w,hi),p(-w,hi),
-          [colour(-w,lo),colour(w,lo),colour(w,hi),colour(-w,hi)]);
+      const left=p(-w,mid), right=p(w,mid), l=colour(-w,mid), r=colour(w,mid);
+      pane(opacity,p(-w,bottom),p(w,bottom),right,left,[colour(-w,bottom),colour(w,bottom),r,l]);
+      pane(opacity,left,right,p(w,top),p(-w,top),[l,r,colour(w,top),colour(-w,top)]);
       const d=inside>0 ? -.006 : .006;
       // The projected width and height shrink with the virtual image's
       // distance behind the pane. Clip the silhouette at both seams.
@@ -257,7 +260,7 @@ export function glassPanels(model,eye,up,sun,horizon,zenith,subjects=[],cuts) {
           [0x8bc8e0,0x75c0ce,0xffffff,0xf2fffa]);
       }
     }
-  });
+  }, undefined, keep);
   for (let i=0;i<marks.length;i++)
     for(let j=i*36+3;j<(i+1)*36;j+=6) mesh[j]+=marks[i];
   return mesh;

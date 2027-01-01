@@ -31,7 +31,7 @@ import { groundScaleShader } from './bowl-surface.mjs';
 import { BowlUploads, sprayShader, PAINT_VECTORS, bowlInkShader, glowShader, GLOW_SIZE } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
-import { reflectionSize } from './marble-mirror.mjs';
+import { portalSize, reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
 import { GooPass, gooShader } from './goo.mjs';
 import { SnowPass, snowShader } from './snow-sim.mjs';
@@ -202,6 +202,8 @@ ${seaWireShader(true)}
 ${bowlInkShader(true)}
 ${glowShader(true)}
 ${stoneShader(true)}
+// With no cutouts the card can reject hidden stone before running its shader.
+override cutouts: bool = true;
 @fragment fn fragment(in: Vertex) -> Painted {
   var deposited = 0.;
   var emission = vec2f(0.);
@@ -256,7 +258,7 @@ ${stoneShader(true)}
   if (c.g > 7.5) {
     c.g -= 8.;
     if (c.r >= 0. && c.r <= 1.5 && c.g < 3.5 && layer.portalHead.w > 0.) {
-      if (throughPortal(in.at, in.tex.z)) { discard; }
+      if (cutouts && throughPortal(in.at, in.tex.z)) { discard; }
     }
   }
   // The aperture writes normal world depth, but the eye focuses through
@@ -269,7 +271,7 @@ ${stoneShader(true)}
   }
   if (c.r < -8.) {
     out.color = cloudPixel(c.r, c.gb, in.position.xy);
-    if (out.color.a <= 0.) { discard; }
+    if (cutouts && out.color.a <= 0.) { discard; }
     // Fire emits through the haze. Cool smoke and spray still take the sky tint.
     out.screen.r = step(.06, out.color.r - out.color.b);
     let nv = sqrt(clamp(in.tex.z * select(.5,.05,layer.cone.x!=0.), 0., 1.));
@@ -307,7 +309,7 @@ ${stoneShader(true)}
     t = clamp(t, vec2f(0.), vec2f(1.));
     let tex = textureSampleLevel(pictures, pixel, t * s, clamp(at, 0, ${TEXTURE_LAYERS - 1}), 0.);
     let ball = uv.x < -62. && uv.x > -65. && uv.y < -62. && uv.y > -65.;
-    if (!ball && tex.a < .5) { discard; }
+    if (cutouts && !ball && tex.a < .5) { discard; }
     let flatMaterial = layer.daylight > .5 && out.screen.r < .5;
     if (c.r>1.5 && uv.x>=-96. && uv.x<=-93. && uv.y>=-96. && uv.y<=-93.) {
       // Keep in step with the glass and LED pitch in lens-host-gl.mjs.
@@ -441,7 +443,7 @@ ${stoneShader(true)}
     // 🧶 A shell of fur: soft, and see-through where the hair thins (fur-shader.mjs).
     let fur = furFinish(c, cross(stoneDX, stoneDY), eyePoint, layer.lamp, in.tex.w, in.tex.xy/invZ, max(length(uvDX),length(uvDY)),
       fract(52.9829189 * fract(dot(in.position.xy, vec2f(.06711056, .00583715)))));
-    if (fur.a <= 0.) { discard; }
+    if (cutouts && fur.a <= 0.) { discard; }
     c = fur.rgb; pictureAlpha = fur.a;
   } else if (in.tex.w < ${SCALE_SURFACE + .5} && c.r < 1.5) {
     c = lifeFinish(c, cross(stoneDX, stoneDY), eyePoint, layer.lamp, in.tex.w, in.tex.xy/invZ, max(length(uvDX),length(uvDY)));
@@ -449,7 +451,8 @@ ${stoneShader(true)}
   // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
   if (abs(in.tex.w - (${GLASS_SURFACE}.)) < .5) { c = glassPixel(in.tex.xy / invZ, eyePoint, stoneDX, stoneDY, uvDX, uvDY, layer.scale, vec2f(layer.shiftX, layer.shiftY), layer.lamp, layer.sky, layer.glassCrop); }
   let iced = abs(in.tex.w - (${OCEAN_SURFACE}.)) < .5 && c.b < -3.5; // 🧊 (the holiday bowl's sea: bowl-ship.mjs)
-  if (abs(in.tex.w - (${OCEAN_SURFACE}.)) < .5) { c = oceanPixel(in.tex.xy / invZ, c, eyePoint, layer.up, layer.east.xyz, layer.lamp, layer.sky, layer.zenith.rgb, layer.seaEye.xyz, max(length(uvDX),length(uvDY))); }
+  // The ocean shader also discards fragments where the foam breaks up.
+  if (cutouts && abs(in.tex.w - (${OCEAN_SURFACE}.)) < .5) { c = oceanPixel(in.tex.xy / invZ, c, eyePoint, layer.up, layer.east.xyz, layer.lamp, layer.sky, layer.zenith.rgb, layer.seaEye.xyz, max(length(uvDX),length(uvDY))); }
   if (layer.seaBend > 0.) {
     let wire = seaWire(c, in.edge, wireWidth, in.wave);
     if (in.tex.w != ${OCEAN_SURFACE}. && c.r < 1.5) { c = mix(wire,c,deposited); }
@@ -1459,6 +1462,25 @@ const givingWay = () => {
   return true;
 };
 
+// Both resident pipelines use the same bind groups, even when a single
+// mesh changes from solid stone to an alpha-tested material halfway through.
+function residentLayout(device) {
+  const vertex = GPUShaderStage.VERTEX, fragment = GPUShaderStage.FRAGMENT;
+  const group = entries => device.createBindGroupLayout({ entries });
+  const uniform = (binding, visibility) => ({ binding, visibility, buffer: { type: 'uniform' } });
+  const storage = binding => ({ binding, visibility: vertex, buffer: { type: 'read-only-storage' } });
+  return device.createPipelineLayout({ bindGroupLayouts: [
+    group([
+      uniform(0, vertex | fragment), uniform(3, fragment), uniform(7, fragment),
+      ...[1, 9].map(binding => ({ binding, visibility: fragment, sampler: {} })),
+      { binding: 2, visibility: fragment, texture: { viewDimension: '2d-array' } },
+      ...[4, 5, 6, 8, 10].map(binding => ({ binding, visibility: fragment, texture: {} })),
+    ]),
+    group([uniform(0, vertex), storage(1)]),
+    group([storage(0)]),
+  ] });
+}
+
 export class LensScene3D extends WebGPUOskiewarScene3D {
   static async create(canvas, options = {}) {
     const say = () => startChannel?.postMessage('starting'), saying = startChannel ? setInterval(say, 300) : 0;
@@ -1584,10 +1606,19 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       // 🧱 The resident shapes (resident.mjs): the world's own fragments, fed by corners the card works out. Built after the rest, and left out if it will not build: the page draws everything then, as before.
       if (globalThis.location && new URLSearchParams(location.search).get('resident') === '0') return;
       const residentModule = device.createShaderModule({ code: world + RESIDENT_VERTEX });
-      this.residentReady = device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: residentModule, entryPoint: 'residentVertex' },
-        fragment: { module: residentModule, entryPoint: 'fragment', targets: [{ format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }, { format: MASK }] }, primitive, depthStencil: depth })
+      const layout = residentLayout(device);
+      const residentPipeline = cutouts => device.createRenderPipelineAsync({
+        layout, vertex: { module: residentModule, entryPoint: 'residentVertex' },
+        fragment: { module: residentModule, entryPoint: 'fragment', constants: { cutouts },
+          targets: [{ format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+            alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }, { format: MASK }] },
+        primitive, depthStencil: depth,
+      });
+      this.residentReady = residentPipeline(1)
         .then((pipe) => {
           this.attachResident(pipe);
+          residentPipeline(0).then(solid => { this.coveredPipe = solid; },
+            error => console.warn('Covered surfaces use the regular shader:', error?.message || error));
           return pipe;
         }, (error) => console.warn('🧱 resident shapes off:', error?.message || error));
     });
@@ -1618,6 +1649,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.picturesView = this.pictures.createView({ dimension: '2d-array' });
     this.noMirror = this.pictures.createView({dimension:'2d',baseArrayLayer:0,arrayLayerCount:1});
     this.scaleData = new Float32Array(TEXTURE_LAYERS * 4).fill(1);
+    this.coveredLayers = new Uint8Array(TEXTURE_LAYERS);
     this.scaleBuffer = device.createBuffer({ size: this.scaleData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.scalesDirty = true;
     this.allocateLayers();
@@ -1640,6 +1672,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   attachResident(pipe) {
     this.residentPipe = pipe;
     this.resident = new Resident(this.device, this.scene);
+    this.resident.coveredLayers = this.coveredLayers;
     this.resident.useLayouts(pipe.getBindGroupLayout(1), pipe.getBindGroupLayout(2));
     this.bindWorldLayers();
   }
@@ -1736,7 +1769,9 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         if (mirror || portal) {
           const texture = portal ? 'portalTexture' : 'mirrorTexture';
           const view = portal ? 'portalView' : 'mirrorView';
-          const [width,height] = reflectionSize(this.canvas.width,this.canvas.height,frame.tiles);
+          const [width,height] = portal
+            ? portalSize(this.canvas.width,this.canvas.height,frame.portalSpan,this[texture])
+            : reflectionSize(this.canvas.width,this.canvas.height,frame.tiles);
           if (!this[texture] || width !== target.canvas.width || height !== target.canvas.height) {
             this[texture]?.destroy();
             this[texture] = this.device.createTexture({size:[width,height],format:'rgba8unorm',
@@ -1919,7 +1954,11 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         depthStencilAttachment: { view: this.layers[n].depthView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', ...stencil },
       });
       // 🧱 (The resident shapes first, the page's after: what is drawn over them, the see-through and the smoke, is still laid over what is there.)
-      if (residents && layer.resident) { pass.setPipeline(this.residentPipe); pass.setBindGroup(0, layer.resident); this.resident.encode(pass); }
+      if (residents && layer.resident) {
+        pass.setPipeline(this.residentPipe);
+        pass.setBindGroup(0, layer.resident);
+        this.resident.encode(pass, false, this.residentPipe, !portal && this.coveredPipe);
+      }
       scene.goo?.encode(pass, layer);
       scene.snow?.encode(pass, layer);
       if (worldCount) {
@@ -2015,7 +2054,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   // (RGBA bytes, as a KidLisp buffer is), or anything the browser can copy
   // from (an ImageBitmap, a canvas, an image). Larger than TEXTURE_SIZE: the
   // caller shrinks it first (textures.mjs). Back comes the bytes sent.
-  texture(layer, picture) {
+  texture(layer, picture, still = false) {
     if (!(layer >= 0 && layer < TEXTURE_LAYERS) || !picture) return 0;
     const width = Math.min(TEXTURE_SIZE, picture.width | 0), height = Math.min(TEXTURE_SIZE, picture.height | 0);
     if (!width || !height) return 0;
@@ -2026,10 +2065,19 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       this.device.queue.copyExternalImageToTexture({ source: picture }, { texture: this.pictures, origin: [0, 0, layer] }, [width, height]);
     }
     this.textureScale(layer, width, height);
+    // A partial layer can sample outside the upload at the UV boundary.
+    // Only inspect still pictures. Moving pictures keep their alpha test.
+    if (still && picture.pixels && width === TEXTURE_SIZE && height === TEXTURE_SIZE && width === picture.width) {
+      const end = width * height * 4;
+      let i = 3;
+      for (; i < end && picture.pixels[i] >= 128; i += 4) {}
+      this.coveredLayers[layer] = i >= end;
+    }
     return width * height * 4;
   }
   // Direct texture renders and uploaded pictures share the same UV scale.
   textureScale(layer, width, height) {
+    this.coveredLayers[layer] = 0;
     const at = layer * 4;
     if (this.scaleData[at] !== width / TEXTURE_SIZE || this.scaleData[at + 1] !== height / TEXTURE_SIZE) {
       this.scaleData[at] = width / TEXTURE_SIZE; this.scaleData[at + 1] = height / TEXTURE_SIZE; this.scalesDirty = true;

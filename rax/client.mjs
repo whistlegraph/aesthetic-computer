@@ -12824,8 +12824,14 @@ if (paper) retunePaper = paper.retune;
 if (hosted) {
   // 🌙 A pointer over the prompt wakes the sleeping room (typing does not: the words are the prompt's).
   const stir = () => sleep.wake(performance.now());
-  for (const kind of ['pointermove', 'pointerdown', 'wheel', 'touchstart'])
-    sameOriginHost()?.addEventListener(kind, stir, { capture: true, passive: true });
+  const paperHost = sameOriginHost();
+  const wakeEvents = ['pointermove', 'pointerdown', 'wheel', 'touchstart'];
+  for (const kind of wakeEvents)
+    paperHost?.addEventListener(kind, stir, { capture: true, passive: true });
+  // The prompt outlives a reloaded game. Its listeners would hold the entire old scene.
+  window.addEventListener('pagehide', e => {
+    if (!e.persisted) for (const kind of wakeEvents) paperHost?.removeEventListener(kind, stir, true);
+  });
   window.addEventListener('resize', stir);
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || e.origin !== location.origin || !['rax:sheet', 'dool:sheet'].includes(e.data?.type)) return;

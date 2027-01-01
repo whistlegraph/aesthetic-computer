@@ -342,13 +342,36 @@ export function hairStyle(handle) {
   return styles.get(id);
 }
 
+function comb({mesh, bindings}, offsets, out) {
+  let pos = mesh.length - bindings.length*6;
+  for (let j = 0; j < bindings.length; j++, pos+=6) {
+    const at = bindings[j]*4;
+    for (let a = 0; a < 3; a++) out[pos+a] = mesh[pos+a]+offsets[at+a];
+  }
+  return out;
+}
+
+// The replay needs only the guides until somebody watches it.
+class HairPose {
+  constructor(style, offsets) {
+    this.style = style;
+    this.offsets = offsets.slice();
+  }
+  hairMesh() {
+    return this.vertices ??= comb(this.style, this.offsets, this.style.mesh.slice());
+  }
+}
+
 // One simulation per wearer in a view, shared by every camera that sees them.
 // No GPU work or geometry allocation until the handle is actually present.
 export class PalHair {
   constructor(device, style) {
     this.style = style;
     this.mesh = style.mesh.slice();
+    // The card can keep this mesh until the simulation delivers another pose.
+    Object.defineProperty(this.mesh, 'poseRevision', { writable: true, value: 0 });
     this.offsets = new Float32Array(SIZE);
+    this.applied = new Float32Array(SIZE);
     this.frame = new Float32Array(8);
     this.ready = device && compute(device, style.rest).then(gpu => {
       if (this.closed) gpu.destroy();
@@ -366,6 +389,10 @@ export class PalHair {
     this.closed = true;
     this.gpu?.destroy();
     this.gpu = null;
+  }
+
+  record() {
+    return this.recorded ??= new HairPose(this.style, this.applied);
   }
 
   pose(now, key, p, yaw, pitch, roll, air) {
@@ -421,12 +448,10 @@ export class PalHair {
         }
       }
     }
-    const {mesh, bindings} = style;
-    let pos = mesh.length - bindings.length*6;
-    for (let j = 0; j < bindings.length; j++, pos+=6) {
-      const at = bindings[j]*4;
-      for (let a = 0; a < 3; a++) this.mesh[pos+a] = mesh[pos+a]+this.offsets[at+a];
-    }
-    return this.mesh;
+    // A GPU read may finish after this pose, before the tape samples it.
+    this.applied.set(this.offsets);
+    this.recorded = null;
+    this.mesh.poseRevision++;
+    return comb(style, this.applied, this.mesh);
   }
 }

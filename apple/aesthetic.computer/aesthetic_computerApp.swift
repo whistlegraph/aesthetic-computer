@@ -23,14 +23,23 @@ struct aesthetic_computerApp: App {
     var body: some Scene {
         #if os(macOS)
         WindowGroup("Aesthetic.Computer", id: "prompt") {
-            ContentView()
-                .frame(width: MacPromptLatencyProbe.enabled ? 640 : nil,
-                       height: MacPromptLatencyProbe.enabled ? 480 : nil)
-                .frame(minWidth: 0, minHeight: 0)
+            if BowlComparison.probe != nil {
+                BowlComparisonView()
+            } else {
+                ContentView()
+                    .frame(width: MacPromptLatencyProbe.enabled ? 640 : nil,
+                           height: MacPromptLatencyProbe.enabled ? 480 : nil)
+                    .frame(minWidth: 0, minHeight: 0)
+            }
         }
         .windowResizability(MacPromptLatencyProbe.enabled ? .contentSize : .contentMinSize)
         .defaultSize(width: 900, height: 700)
         .commands { ComputerWindowCommands() }
+        Window("Compare Rax Runtimes", id: "bowl-benchmark") {
+            BowlComparisonView()
+        }
+        .defaultSize(width: 920, height: 600)
+        .windowResizability(.contentMinSize)
         #else
         WindowGroup { ContentView() }
         #endif
@@ -639,6 +648,9 @@ private struct ComputerWindowCommands: Commands {
                 Button("Rotate") { WindowShape.rotate() }
             }
         }
+        if MacBrowser.launcher != nil {
+            CommandMenu("Runtime") { BrowserMenu(navigation: navigation) }
+        }
         // 🦀 The two ways an agent may drive this app (ContentView.swift `ClaudeIn`).
         // A menu, so that only someone at this Mac can open one: no page can.
         CommandMenu("Agents") {
@@ -711,6 +723,7 @@ class AppDelegate: NSObject, ACApplicationDelegate {
     #if os(macOS)
     func applicationDidFinishLaunching(_ notification: Notification) {
         LaunchTrace.mark("didFinishLaunching")
+        if BowlComparison.probe != nil { return }
         startNotifications()
         NotificationCenter.default.addObserver(self, selector: #selector(controllerConnected(_:)),
                                                name: .GCControllerDidConnect, object: nil)

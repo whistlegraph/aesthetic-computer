@@ -140,17 +140,10 @@ export function handleInk(colors, index) {
   const saved = colors?.[index];
   return saved ? (saved.r << 16) | (saved.g << 8) | saved.b : PAPER;
 }
-const tones = new Map();
-export const tint = (color, light) => {
-  const channels = [16, 8, 0].map((shift) =>
-    Math.round(((color >> shift) & 255) * light),
-  );
-  return (channels[0] << 16) | (channels[1] << 8) | channels[2];
-};
-const colorOf = (color) => {
-  if (!tones.has(color)) tones.set(color, rgb(color));
-  return tones.get(color);
-};
+export const tint = (color, light) =>
+  (Math.round(((color >> 16) & 255) * light) << 16) |
+  (Math.round(((color >> 8) & 255) * light) << 8) |
+  Math.round((color & 255) * light);
 
 // Models contain only solid triangles. Text uses Oskiewar's exact block glyphs.
 const modelScratch = [], skinScratch = []; let modelDepth = 0;
@@ -175,10 +168,20 @@ export function model(build, decorateRects, keep) {
     grown.set(data);
     data = modelScratch[level] = grown;
   };
-  const vertex = (x, y, z, ink) => {
+  // Animated reflections can generate new colours indefinitely. Unpack
+  // them into the output without retaining a table of every colour seen.
+  const vertex = (x, y, z, color) => {
     data[n++] = x;
     data[n++] = y;
     data[n++] = z;
+    data[n++] = ((color >> 16) & 255) / 255;
+    data[n++] = ((color >> 8) & 255) / 255;
+    data[n++] = (color & 255) / 255;
+  };
+  const field = (p, ink) => {
+    data[n++] = p[0];
+    data[n++] = p[1];
+    data[n++] = p[2];
     data[n++] = ink[0];
     data[n++] = ink[1];
     data[n++] = ink[2];
@@ -201,7 +204,7 @@ export function model(build, decorateRects, keep) {
     skinEnd = end;
   };
   const tri = (a, b, c, color, wear = null) => {
-    const each = Array.isArray(color), ink = each ? null : colorOf(color);
+    const each = Array.isArray(color);
     room(18);
     // The sea carries continuous slope and foam attributes in its colour slots.
     const ocean = wear?.texture === OCEAN_SURFACE;
@@ -211,21 +214,52 @@ export function model(build, decorateRects, keep) {
       skin[at] = wear.texture;
       for (let k = 0; k < 3; k++) { skin[at + 1 + k * 2] = uv[k][0]; skin[at + 2 + k * 2] = uv[k][1]; }
     }
-    vertex(a[0], a[1], a[2], ocean ? color[0] : each ? colorOf(color[0]) : ink);
-    vertex(b[0], b[1], b[2], ocean ? color[1] : each ? colorOf(color[1]) : ink);
-    vertex(c[0], c[1], c[2], ocean ? color[2] : each ? colorOf(color[2]) : ink);
+    if (ocean) {
+      field(a, color[0]); field(b, color[1]); field(c, color[2]);
+    } else {
+      vertex(a[0], a[1], a[2], each ? color[0] : color);
+      vertex(b[0], b[1], b[2], each ? color[1] : color);
+      vertex(c[0], c[1], c[2], each ? color[2] : color);
+    }
   };
   // (A quad's corners a, b, c, d take the texture's top-left, top-right,
   // bottom-right and bottom-left unless `uv` says otherwise.)
   const quad = (a, b, c, d, color, wear = null) => {
     const each = Array.isArray(color);
-    const uv = wear ? wear.uv || [[0, 0], [1, 0], [1, 1], [0, 1]] : null;
-    tri(a, b, c, each ? [color[0], color[1], color[2]] : color, wear && { texture: wear.texture, uv: [uv[0], uv[1], uv[2]] });
-    tri(a, c, d, each ? [color[0], color[2], color[3]] : color, wear && { texture: wear.texture, uv: [uv[0], uv[2], uv[3]] });
+    if (!wear) {
+      room(36);
+      vertex(a[0], a[1], a[2], each ? color[0] : color);
+      vertex(b[0], b[1], b[2], each ? color[1] : color);
+      vertex(c[0], c[1], c[2], each ? color[2] : color);
+      vertex(a[0], a[1], a[2], each ? color[0] : color);
+      vertex(c[0], c[1], c[2], each ? color[2] : color);
+      vertex(d[0], d[1], d[2], each ? color[3] : color);
+      return;
+    }
+    const uv = wear.uv || [[0, 0], [1, 0], [1, 1], [0, 1]];
+    tri(a, b, c, each ? [color[0], color[1], color[2]] : color, { texture: wear.texture, uv: [uv[0], uv[1], uv[2]] });
+    tri(a, c, d, each ? [color[0], color[2], color[3]] : color, { texture: wear.texture, uv: [uv[0], uv[2], uv[3]] });
   };
-  const flatRect = (x, y, z, w, h, color) => {
-    const ink = colorOf(color),
-      X = x + w,
+  // The pool builder streams adjacent rows. Consume all four points before
+  // it reuses the row, without temporary colour, texture and UV arrays.
+  const waterFace = (a, b, c, at) => {
+    skin[at] = OCEAN_SURFACE;
+    skin[at+1] = a.uv[0]; skin[at+2] = a.uv[1];
+    skin[at+3] = b.uv[0]; skin[at+4] = b.uv[1];
+    skin[at+5] = c.uv[0]; skin[at+6] = c.uv[1];
+    field(a.p, a.field);
+    field(b.p, b.field);
+    field(c.p, c.field);
+  };
+  const waterQuad = (a, b, c, d) => {
+    const at = (n / 18) * SKIN_FLOATS;
+    room(36);
+    skinRoom(at, 2 * SKIN_FLOATS);
+    waterFace(a, b, c, at);
+    waterFace(a, c, d, at + SKIN_FLOATS);
+  };
+  const flatRect = (x, y, z, w, h, ink) => {
+    const X = x + w,
       Y = y + h;
     room(36);
     vertex(x, y, z, ink);
@@ -302,7 +336,7 @@ export function model(build, decorateRects, keep) {
   const hull = (x, y, z, w, h, d) => { if (solids !== false) built.push({ x, y, z, w, h, d }); };
   // A batched HUD can measure a single label after clipping and dithering.
   try {
-  build({ tri, quad, rect, box, text, handleText, small, hull,
+  build({ tri, quad, waterQuad, rect, box, text, handleText, small, hull,
     inkOffset: () => n, inkSince: start => data.subarray(start, n) });
   if (solids && solids.length > 1) {
     const found = crossings(solids);

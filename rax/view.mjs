@@ -39,6 +39,7 @@ import { bowlFocus } from './bowl-stream.mjs';
 import { fallingInk } from './bowl-drop.mjs';
 import { LensWater } from './lens-water.mjs';
 import { WaterMotion, contactLevelAt } from './water-motion.mjs';
+import { BowlSampler } from './bowl-sampler.mjs';
 import { SprayCloud, SprayVisor, drawSprayReticle } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, GLOW_INK, SPRAY_INK, sprayInk, washNozzle } from './skate-bowl.mjs';
 import { glassTexture, glowStones } from './glow-stones.mjs';
@@ -74,9 +75,10 @@ import { RC_COLORS, unpackCar } from './rc-cars.mjs';
 import { drawWalk, glassPanels, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL_SPEAKER, STONE_INLAY } from './bowl-walk.mjs';
 import { paintCase, paintGlass, paintRing } from './no-paint-model.mjs';
 import { cabinetAt, caseRing, railCases, railGlass } from './rail-bank.mjs';
-import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, trampRing, paintDyePipe, paintJet, drawWaterFire, waveFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
+import { BowlDye, poolInk, poolShade, poolCover, trampRing, paintDyePipe, drawWaterFire, waveFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
+import { paintJet, SPRAY_END } from './bowl-jet.mjs';
 import { skylightPool, skylightRays, skylightWater, skylightSignal } from './skylight.mjs';
-import { poolLife, lifePose, lifeMesh, skylightLife } from './pool-life.mjs';
+import { poolLife, lifePose, lifeMesh, skylightLife, RecordedSwimmer } from './pool-life.mjs';
 import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, matCountdown, SKYLIGHT, SEA_PERIOD, skylightRadius, belowSkylight, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, refreshBankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
@@ -835,7 +837,7 @@ function drawCryPortrait(px, depth, wet, now, still, hideEyes) {
   } else if (depth >= .18) px(9+shake, 5, 6, 2, 0xff5378);
 }
 
-export async function createView(canvas, onSubmit, onRainHits) {
+export async function createView(canvas, onSubmit, onRainHits, quality = new FrameQuality()) {
   let host, backend;
   let lost = false;
   // 🧊 The card's side of a frame (stalls.mjs): hand-off to finished, the
@@ -1588,7 +1590,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // stands on it (within `hold` of its middle) is drawn with it.
   let hungNow = [];
   const oceans = [];
+  const bowlSampler = new BowlSampler();
   const skylightBuffer = {};
+  // These overlays are consumed before the next frame, outside the film samples.
+  const rainKeep = {}, motesKeep = {}, panesKeep = {}, sprayKeep = {}, platesKeep = {};
+  const cornerKeep = {}, readingsKeep = {}, micKeep = {}, zoomKeep = {}, introKeep = {};
+  const noodleKeep = {}, cableKeep = {}, jetKeep = {};
   let washMesh, washFire, washFrame, washShaded, dryCycle;
   const washKeep = {}, clockKeep = {}, chartKeep = {}, chartBackKeep = {}; // 🧊 (paint.mjs `keep`: these three are made every frame and drawn in it. A film holds its frames, so it takes new ones.)
   const lensSpray = sprayLens();
@@ -3007,10 +3014,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const THIN = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('thin') ? Math.max(0, Math.min(3, Number(q.get('thin')) || 0)) : 1.2; })();
   let cost = 0; // milliseconds a frame's drawing takes on this machine, eased
   let plain = 0;
-  const quality = new FrameQuality();
   quality.quick = !!iphoneDisplay;
   const brisk = new Brisk(); // 🏃 which picture makes the decorations again on a fast screen
-  let snowAir = null, glassPanes = null, catFelt = null; // what each last made
+  let snowAir = null, glassPanes = null, culledPanes = false, catFelt = null; // what each last made
   const catCoats = new Map();
   let lensFull = 0; // how full of triangles the last frame was, 0 to 1: the lens halves edges less finely when it runs high
   // Standalone Rax uses the prompt's default. Split TV views follow the first seat.
@@ -3851,7 +3857,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const key = opening > 0 && !below && hole < SKYLIGHT.rim ? tramp.resolve(distance,reducedMotion?.matches) : null;
     const mat = locked ? kickoffCircle() : bowlTrampolineMat(cloth,rubberKey,key !== null || !!hole || !!below,speaker);
     const video = hole && hole < SKYLIGHT.rim && !below ? screen(retractingMat(hole,key))
-      : key !== null ? screen(videotramp(cloth,key)) : null;
+      : key !== null ? screen(videotramp(cloth,key), true) : null;
     return {mat,video};
   }
   const ballFor = () => ballModel ||= raxBall(rubberKey);
@@ -4152,7 +4158,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   const hudStrokes = new HudStrokes();
   let wireKept = null; // { set, x, y, z, made }: what stands still, as last built, and where the eye was
-  const wireMesh = (list, at, width = WIRE_WIDE, minDistance = 1.5) => model(({ quad }) => {
+  const wireMesh = (list, at, width = WIRE_WIDE, minDistance = 1.5, keep) => model(({ quad }) => {
     const wide = (x, y, z) => width * Math.max(minDistance, Math.hypot(x - at.x, y - at.y, z - at.z));
     for (const [x0, y0, z0, x1, y1, z1, ink] of list) {
       const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, long = Math.hypot(dx, dy, dz);
@@ -4170,7 +4176,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
     }
-  });
+  }, undefined, keep);
   // 🪁 Each device's line as it swings (device.mjs tetherStep), by whose it is: 'own' or the seat. A line not drawn for a moment starts afresh.
   const tethers = new Map();
 
@@ -4213,7 +4219,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (Math.hypot(last[0] - first[0], last[1] - first[1], last[2] - first[2]) < .025) return;
     const lines = [];
     for (let i = 1; i < points.length; i++) lines.push([...points[i - 1], ...points[i], ink ?? (i % 3 === 0 ? 0xcad8d8 : 0x495565)]);
-    projector.draw(wireMesh(lines, eye, thickness, minDistance));
+    projector.draw(wireMesh(lines, eye, thickness, minDistance, cableKeep));
     if (glassDrawing) glassOnly(wireMesh(lines, mirrorView.eye, thickness, minDistance)); // 🪞 (a device's line is in the glass too, as thick there as the glass's own eye sees it)
   }
   const panelModels = new Map(); // a world panel's face and slab, by its id
@@ -4256,7 +4262,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         shareCamera.replayCamera(shot,width/height,live.zoom ?? 1,false);
         shareCamera.replaySky(live.scenery?.dome || roomSky);
         drawTapeActors((...part)=>shareCamera.draw(...part),live,live.time ?? worldTime,'watch-share');
-        for (const part of live.roomParts || live.scenery?.parts || roomParts) shareCamera.draw(...part);
+        for (const part of tapeRoom(live)) shareCamera.draw(...part);
         shareSurface.present({clear:live.scenery?.sky || sky});
         const pixels=shareSurface.image.data;
         for (let y=0;y<height;y++) face.pixels.set(pixels.subarray(y*width*4,(y+1)*width*4),(top+y)*FACE_COLS*4);
@@ -4519,6 +4525,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     tapeWeather(fd, live, worldTime);
     if (live.actors) {
       for (const [mesh, ...pose] of live.actors) {
+        if (mesh.hairMesh) { fd(mesh.hairMesh(), ...pose); continue; }
         if (!mesh.indices || rigPrefix === 'export') { fd(mesh, ...pose); continue; }
         let out = filmBodyBuffers.get(mesh.indices);
         if (!out) {
@@ -4609,6 +4616,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let replaySurface, replayCamera, cinemaCamera, wristStamp, filmSea;
   const filmVolumes=new LightVolumes();
   let lastPicture = null;
+  function tapeRoom(live) {
+    if (!live.roomParts) return live.scenery?.parts || roomParts;
+    for (const part of live.roomParts) if (part[0] instanceof RecordedSwimmer) part[0] = part[0].mesh();
+    return live.roomParts;
+  }
   function replayScene(camera, live, aspect) {
     const film=live.scenery?.film && live.scenery;
     const zoom=film && aspect<1 ? Math.min(1.45,1/aspect) : live.zoom ?? 1;
@@ -4619,7 +4631,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     camera.replaySky(live.scenery ? live.scenery.dome : roomSky,course && skyFrame(course));
     drawTapeActors(fd, live, live.time, 'tape', camera);
     for (const part of live.fx || []) fd(...part);
-    for (const part of live.roomParts || live.scenery?.parts || roomParts) fd(...part);
+    for (const part of tapeRoom(live)) fd(...part);
     lens.time ??= live.time;
     const clear=live.scenery?.sky || sky;
     if (!film) return {lens,clear,roofLayer,softLayers};
@@ -4750,7 +4762,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       tapecam.camera(shot.eye, shot.aim, WRIST.w * wide / (WRIST.h * (tall - top)), 0, undefined, shot.up);
       if (live.zoom) { tapecam.sx *= live.zoom; tapecam.sy *= live.zoom; }
       drawTapeActors((...args) => tapecam.draw(...args), live, live.time ?? worldTime);
-      for (const part of live.roomParts || live.scenery?.parts || roomParts) tapecam.draw(...part);
+      for (const part of tapeRoom(live)) tapecam.draw(...part);
       // (This frame of the footage, kept as its camera drew it, before it is laid on the face.)
       const n = scene.triangleCount - start;
       if (!insetKept.verts || insetKept.verts.length < n * 18) insetKept.verts = new Float32Array(Math.ceil(n * 1.5) * 18 + 18);
@@ -5012,7 +5024,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       pulse, ground, groundEnemies, contacts, wristK, crossing, rawSink, returning, pull, sunk, saveSea, seaMix, flipping, eyeFlip, rigView, curvature, hungNear, zoom, inPlay,
       tracking, f, right, up, practice, padInk, soccer, raxball, flowerLight, towerMat, combatRoof, hatchesOpen, launcherBay, loanSite, loanKind, loanAge,
       availableBay, offerAge, bursts, courtLight, rocketOpen, paintedBowl, paintDrop, glowLight, raisedDecks, worldWaves, qualityLevel, pictureLevel, lights, volumes, worldScale,
-      cloudStage, flashWash, grade, submerged, depth, showShop, under, tags, liveCamera, speaker, speech, talker, talking, waterSheet, skylight, underSkylight, focusedPickup,
+      cloudStage, flashWash, grade, submerged, depth, showShop, under, tags, liveCamera, speaker, speech, talker, talking, waterSheet, preparedLife, skylight, underSkylight, focusedPickup,
       ringPickup, keepWorld, ballDt, matchInk, headInkOn, scenery, stand, faceYaw, facePitch, sprayHalf, gripOf, torchHands, torchTime, writingHands, chalkHudForm, grinding,
       muzzleGlint, gunSight, punchHands, poses, drawActor, posedLimb, paths, flight, ballPath, cut, glassSelf, lostLens, lensMark, aerosol, reflectedMist,
       faceCorners, faceBounds, wristRect, completedTrick, bopCombo, cornerRows, cornerCompact, clockFace, askPitch, askLines, clockBox, chartTop, besideX,
@@ -6210,8 +6222,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     worldWaves = { firstPerson, pulse, ...projectRadio(projector, radioSeen), radio: radioSeen, sx: projector.sx, sy: projector.sy, lens: projector.lens };
     const direct = firstPerson && !readingDisplay && !approachScene && !spectator && !watchOnly &&
       !mirrored && !daylight && !blueprint && !bare && !me.skyEntry;
+    // The cost of drawing both eyes also matters on the WebGL fallback.
+    const steadyBowl = ship && practice && !focusedBowl && !xr && quality.singleView;
     worldWaves.cones = eyeMotion.step(direct && roomKey + '/' + seat, frameDt, projector,
-      zoom, focusFar, reducedMotion?.matches);
+      zoom, focusFar, reducedMotion?.matches || steadyBowl);
     projector.setEyeCones(worldWaves.cones);
     if (bursts.length && !blueprint && !xr) {
       worldWaves.rocketWaves = rocketWaves(projector, bursts, !!reducedMotion?.matches);
@@ -6612,6 +6626,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     waterSheet = undefined;
+    preparedLife = undefined;
     // A breaker can cross the glass. Keep the close-up clear until we step back.
     if (ship && orbit < 1 && !xr?.mixed && !readingBank) {
       const mist = (x,y,z,size,roll,alpha)=>{
@@ -6621,7 +6636,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
       };
       // Below the coping the opaque bowl hides the entire open sea.
       // The breaker still overtops it, so always draw that pass.
-      if (ice || course.surge || eye.y>3.5 || eye.y<0 || Math.hypot(eye.x,eye.z)>13) {
+      const offshore = Math.hypot(eye.x,eye.z);
+      const seaVisible = !!(ice || course.surge || eye.y>3.5 || eye.y<0 || offshore>13);
+      const washing = !blueprint && !ice && (focusedBowl || course.surge || incomingWave(course.wash).age < WASH_END);
+      // Near the bowl the ocean grid is centred on the ship. Beyond it or
+      // under the skylight it follows the camera, so make it here as usual.
+      // Level 2 can prepare the same wash, but its 45 Hz ocean is denser.
+      const tick30 = Math.floor(windSeconds*30);
+      const prepared = !blueprint && !focusedBowl && !replaying && !xr && !filmActors &&
+        (qualityLevel === 3 || (qualityLevel === 2 && washing)) &&
+        backend === 'webgpu' && projector.card && eye.y >= 0 && offshore <= 40 &&
+        bowlSampler.sample(tick30,qualityLevel === 3 && seaVisible,!!trampBowl,waterMotion.wake,
+          worldTime + ((tick30+1.25)/30 - windSeconds));
+      if (prepared?.poses) preparedLife = prepared;
+      if (seaVisible) {
         // Keep separate buffers and revisions across quality transitions.
         const slot = blueprint ? 1 : Math.min(3, qualityLevel < 2 ? 0 : qualityLevel);
         let oceanMesh = oceans[slot];
@@ -6630,12 +6658,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
           setSkin(oceanMesh.vertices,oceanMesh.skin);
         }
         const hz = !blueprint && qualityLevel >= 3 ? (qualityLevel === 4 ? 20 : 30) : 45;
-        const frame=Math.floor(windSeconds*hz);
+        // Stagger the two 30 Hz meshes across consecutive 60 Hz draws.
+        // Both sample the current course, including on a missed frame.
+        const ready = hz === 30 && prepared?.ocean;
+        const frame=ready ? prepared.tick : Math.floor(windSeconds*hz + (hz===30 ? .5 : 0));
         if (oceanMesh.frame!==frame || oceanMesh.hz!==hz || oceanMesh.card!==projector.card) {
           oceanMesh.hz=hz;
           oceanMesh.frame=frame;
           oceanMesh.card=projector.card;
-          oceanMesh.update(course,eye,projector.card,trampBowl && trampFloor(course));
+          if (ready) {
+            oceanMesh.vertices.set(prepared.buffers.sea);
+            oceanMesh.skin.set(prepared.buffers.uv);
+          } else {
+            oceanMesh.update(course,eye,projector.card,trampBowl && trampFloor(course));
+          }
           oceanMesh.revision = (oceanMesh.revision || 0) + 1;
         }
         // Reuse the grid and UVs between water samples.
@@ -6653,10 +6689,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         dyePipe = model(mesh => paintDyePipe(mesh, ink, cycle));
       }
       if (!focusedBowl) draw(dyePipe);
-      if (!blueprint && !ice && (focusedBowl || course.surge || incomingWave(course.wash).age < WASH_END)) {
+      if (washing) {
         dryCycle = undefined;
         if (!focusedBowl && age >= FULL_AT && age <= SPRAY_END)
-          draw(model(mesh => paintJet(mesh, age, ink, cycle)));
+          draw(model(mesh => paintJet(mesh, age, ink, cycle), undefined, filmActors ? null : jetKeep));
         // Reuse one sheet between eyes and high refresh frames.
         const frame = Math.floor(windSeconds*30)*2+Number(!!focusedBowl);
         if (frame !== washFrame || washShaded !== projector.card) {
@@ -6667,8 +6703,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
             host.texture(DYE_LAYER,bowlDye.picture(null,true));
             pipeCycle=null;
           } else if (washShaded && !focusedBowl && !course.surge) host.texture(DYE_LAYER,bowlDye.picture(course.wash));
-          washFire = waveFire(course);
-          washMesh = model(mesh=>paintWash(mesh,course,washShaded,dye,waterMotion.wake), undefined, filmActors ? null : washKeep);
+          if (prepared?.water) {
+            washFire = prepared.fire;
+            washMesh = prepared.water;
+            if (prepared.skin) setSkin(washMesh,prepared.skin);
+          } else {
+            washFire = waveFire(course);
+            washMesh = model(mesh=>paintWash(mesh,course,washShaded,dye,waterMotion.wake), undefined, filmActors ? null : washKeep);
+          }
           // Deep water remains visible over bare stone in the software lens.
           if (!washShaded && age >= 8 && (focusedBowl || age < WASH_END))
             for (let i=3; i<washMesh.length; i+=6) washMesh[i]+=focusedBowl ? 12 : 6;
@@ -7451,7 +7493,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(bowlTrampolineMat(trampBowl,rubberKey,key !== null,matSpeaker?.enabled,TRAMP_BED),x,y,z,0,0,1,0,false);
       if (key !== null) {
         const cloth = videotramp(trampBowl,key,TRAMP_BED), ink = trampInk.resolve(distance);
-        draw(screen(cloth),x,y,z,0,0,1,0,false);
+        draw(screen(cloth, true),x,y,z,0,0,1,0,false);
         if (ink !== null) draw(screen(trampInkLayer(cloth,ink)),x,y+.012,z,0,0,1,0,false);
       }
     }
@@ -7491,14 +7533,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const animals = poolLife(course.wash);
         if (skylight) animals.push(...skylightLife(skylight.time));
         for (const animal of animals) {
-          let made = (swum ||= new Map()).get(animal.shape);
-          if (!made) {
-            // (Its own smooth mesh and skin, pool-life.mjs lifeMesh, in place of the program's facets and finishes.)
-            const { vertices, skin } = lifeMesh(animal.kind, worldTime);
-            swum.set(animal.shape, made = filmSource(animal.shape, worldTime, vertices));
-            setSkin(made, skin);
+          let school = (swum ||= new Map()).get(animal.shape);
+          if (!school) {
+            const { vertices } = lifeMesh(animal.kind, worldTime, preparedLife);
+            const recorded = filmActors ? new RecordedSwimmer(animal.kind, vertices.poseRevision) : vertices;
+            swum.set(animal.shape, school = { vertices, recorded });
           }
-          draw(made, ...lifePose(animal), 0, false);
+          draw(school.vertices, ...lifePose(animal), 0, false, school.recorded);
         }
       }
     }
@@ -7896,7 +7937,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const ink = object.noodleColor ?? NOODLE_COLORS[0];
           projector.ringed = !holder && ringTarget(object.id);
           // The noodle's vertices already include its world position.
-          const noodle = model(mesh => paintNoodle(mesh, knots, ink));
+          const noodle = model(mesh => paintNoodle(mesh, knots, ink), undefined, filmActors || roomRec ? null : noodleKeep);
           drawItem(noodle, 0, 0, 0, 0, 0, 1, 0, {animated: true, center: at});
           projector.ringed = false;
           continue;
@@ -8872,7 +8913,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         hb += chest*(1-headSize);
         // First person clips the head. The shop camera sees the same neck
         // transform, expression and moving hair from outside the body.
-        if (gibLayer && hair && hair!==style?.mesh) filmCopies.set(hair,hair.slice());
+        if (gibLayer && hair && hair!==style?.mesh) filmCopies.set(hair,hairByStyle.get(style).record());
         if (gibLayer && !headed) {
           let pose=[hx,hb,hz,headYaw,headLean,headSize,headTilt];
           if (bodyFlip) pose=bodyFlip(...pose);
@@ -10499,7 +10540,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         drawSpans({ rect, text, small }, label, across(strip.label, labelW), down(strip.label), unit, { shadow: INK, tiny: compact });
         if (hintW) drawSpans({ rect, text, small }, hint, across(strip.hint, hintW), down(strip.hint), unit, { shadow: INK, tiny: true });
-      });
+      }, undefined, cornerKeep);
       // The hit target and the ink share one fixed origin, including the caret.
       if (m.length) {
         const ink = hudBounds(m, W, H);
@@ -11027,7 +11068,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         drawSpans({ rect, text, small }, micLabel, left + (micIcon + micWidth) / 2 * unit,
           vitalsTop, unit, { shadow: INK, tiny: true });
-      });
+      }, undefined, micKeep);
       const slot = hudOverlay('profile-mic', mesh, W, H);
       if (micToggle !== null && slot) micRect = slot.at;
     }
@@ -11584,7 +11625,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const tx = stacked ? x + wide / 2 : x + wide + (4 + smallWidth(said) / 2) * unit, ty = stacked ? y - 3 * unit : y + 5 * unit;
           small(said, tx + unit, ty - unit, 0.000002, unit, INK);
           small(said, tx, ty, 0, unit, lensInk);
-        });
+        }, undefined, zoomKeep);
         projector.overlay(m, W, H);
       }
     }
@@ -12947,7 +12988,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // (Six rows up: a key's cap and its shadow hang six under the row's own foot, so their foot stands the screen's own margin from the edge, as the top strip's head does from the top. It was twelve on a tall screen, which left the foot's keys more than twice as far in as everything else: 2026-12-05, @jeffrey: "can our control bottom right margins equal the same top status bar margins".)
       const at = foot.box;
       const base = H/2 - at.y - at.h;
-      const m = model(({ rect: worldRect, text, small }) => introRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row, at.x + at.w / 2 - layoutWidth / 2, base + 4 * unit + foot.up(i), unit, { shadow: INK, tiny: true })));
+      const m = model(({ rect: worldRect, text, small }) => introRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row,
+        at.x + at.w / 2 - layoutWidth / 2, base + 4 * unit + foot.up(i), unit, { shadow: INK, tiny: true })), undefined, introKeep);
       hudOverlay('intro', m, W, H, true, { avoid: controlClearance() });
     }
     // 📻 The station and what it is playing, for a few seconds when either changes (client.mjs nowPlayingShown): its name in the tower's gold, the title in paper, the artist dim, over the subtitles.
@@ -14219,7 +14261,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             word(label,left+8,top,t<1 ? flash : 0xf4bcc2);
           });
         }
-      });
+      }, undefined, readingsKeep);
     }
     // ❄️ Snow falling into the open room (2026-11-03): small camera-facing
     // flakes in a volume over and around the room, depth-tested against the
@@ -14273,7 +14315,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             eighths.push(Math.max(1, fade[s] - dim));
           }
         }
-      });
+      }, undefined, rainKeep);
       if (impacts) onRainHits?.(rainImpacts, impacts, dt);
       // (A quad is two triangles, six corners of six numbers: the red is the fourth, and 2k more says k - 1 eighths.)
       eighths.forEach((k, n) => { for (let v = 0; v < 6; v++) m[(n * 6 + v) * 6 + 3] += 2 * (k + 1); });
@@ -14331,7 +14373,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           quad([x - r[0] * w, y - w, z - r[2] * w], [x + r[0] * w, y - w, z + r[2] * w],
             [x + r[0] * w - a.x * tail, y + w - a.y * tail, z + r[2] * w - a.z * tail], [x - r[0] * w - a.x * tail, y + w - a.y * tail, z - r[2] * w - a.z * tail], ink);
         }
-      });
+      }, undefined, motesKeep);
       draw(m, 0, 0, 0);
     }
     if (!(weather?.snow > 0)) snowAir = null;
@@ -14942,11 +14984,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const panels = model(({ rect }) => {
         for (const { id, x, y, w, h } of debugPlates)
           rect(W / 2 - x - w, H / 2 - y - h, 0.09, w, h, blendInk(plateBase, plateInk[id] ?? 0xb7d7ff, .34));
-      });
+      }, undefined, platesKeep);
       projector.overlay(panels, W, H, true, .25);
     }
     if (!blueprint && waterMotion.particles.length)
-      draw(model(mesh=>waterMotion.paint(mesh,projector)),0,0,0,0,0,1,0,false);
+      draw(model(mesh=>waterMotion.paint(mesh,projector), undefined, sprayKeep),0,0,0,0,0,1,0,false);
     // Light falling through the climbers and onto the pool floor.
     for (const [mesh,x,y,z,angle,pitch=0,roll=0] of obbyLights) draw(mesh,x,y,z,angle,pitch,1,roll,false);
     obbyLights.length=0;
@@ -14968,7 +15010,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     if (ship && !ice && !blueprint && !xr?.mixed) {
-      if (brisk.due(1) || !glassPanes) {
+      if (brisk.due(1) || !glassPanes || culledPanes) {
         const reflected=[];
         if (focusedBowl) reflected.push({x:0,z:0,y:0,width:.36,height:12,ink:0xd4f6ff});
         if (race) for (const c of race.cars)
@@ -14977,7 +15019,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           reflected.push({x:p.x,z:p.z,y:p.y-1.48,width:.45,height:1.26,ink:seatColor(p.seat)});
           reflected.push({x:p.x,z:p.z,y:p.y-.21,width:.34,height:.42,ink:0xfbe6c9});
         }
-        glassPanes=glassPanels(model,eye,course.up,lamp,sky,today ? rgb(today.zenith) : sky,reflected,cuts);
+        // Only cull for a single current view. A reflection, another camera or
+        // a mesh kept for a second frame can see a different part of the rail.
+        const misses = !brisk.on && !xr && !glassDrawing && !mirrorDrawing && !bankDrawing &&
+          !deckReceiver && !rcDrawing && !hungNow.length && !revealing && !bodyFlip && projector.misses();
+        culledPanes = !!misses;
+        glassPanes=glassPanels(model,eye,course.up,lamp,sky,today ? rgb(today.zenith) : sky,reflected,cuts,panesKeep,misses || null);
       }
       const {thin,resident}=projector;
       projector.thin=projector.resident=null;
@@ -15352,7 +15399,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount,
         residentFaces: tileResident?.faces || 0, at: Math.round(glassShown) } : null,
       wristDisplays, wristRange, scanning, scanStrokes, scanSounds, zoomStage, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
-      bare, blueprint, tvMode, worldGlass: host.optics?.worldGlass,
+      bare, blueprint, tvMode, worldGlass: host.optics?.worldGlass, stereo: !!worldWaves.cones,
       tool: 'hands',
       role: spectator ? 'spectator' : 'player',
       camera: camera || null,
@@ -15525,7 +15572,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     keepDeathScenery(weather) { return (deathScenery = { parts: [], pictures: textures.stillPictures(), sky: sky.slice(), weather: weather && { ...weather } }); },
     exportTapeScene(live, draw) {
       drawTapeActors(draw, live, live.time, 'export');
-      for (const part of live.roomParts || live.scenery?.parts || roomParts) draw(...part);
+      for (const part of tapeRoom(live)) draw(...part);
       return { ...tapeShot(live), hud: live.hud };
     },
     wristSpeaker() { return wristDrawn || wristSeen || null; },
@@ -15690,6 +15737,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         x <= cornerRect.x + cornerRect.w + slack && y <= cornerRect.y + cornerRect.h + slack;
     },
     destroy() {
+      bowlSampler.destroy();
       pointerLayer.remove();
       observer.disconnect();
       removeEventListener('resize', resize);

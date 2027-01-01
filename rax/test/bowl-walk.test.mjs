@@ -7,6 +7,7 @@ import { BOWL_LIP, BOWL_COURT, bowlHeight } from '../skate-bowl.mjs';
 import { PICKUP } from '../hitboxes.mjs';
 import { houseSmg, houseRox, wingsFor, phonesFor } from '../armory.mjs';
 import { model } from '../paint.mjs';
+import { Projector } from '../project.mjs';
 import { glassPanels, drawBankArt, poolFaces, WALK, PAD, PADS, PAD_ITEMS, onPad, walkBoxes, walkTop } from '../bowl-walk.mjs';
 
 // (A test's own roof is square and furnished, world.mjs BARE_STAGE: the bare roof's solids are put together here as roofBoxes does there.)
@@ -150,4 +151,31 @@ test('frameless glass reflects per eye with a clear spill gap and no opaque bars
   }
   assert.ok(view(0,undefined,[{x:0,y:4,z:13,height:2,width:.8,ink:0x33fff1}]).length>a.length);
   assert.ok(view(0,undefined,[],[{xMin:-3,xMax:3,yMin:4,yMax:6,zMin:15,zMax:17}]).length<a.length);
+});
+
+test('panel bounds include the moving highlights and culling preserves every visible vertex', () => {
+  const p = new Projector({});
+  p.card = true;
+  for (const eye of [{x:0,y:1.7,z:-4}, {x:9,y:5,z:11}, {x:0,y:5,z:17}]) {
+    p.camera(eye, {x:0,y:4,z:0}, 1.6);
+    const view = misses => glassPanels(model,eye,[0,1,0],{x:0,y:.38,z:-.92},
+      [.67,.81,.88],[.1,.42,.66],[],null,null,misses);
+    const all = view(), misses = p.misses(), bounds = [];
+    const kept = view((...b) => { bounds.push(b); return misses(...b); });
+    if (!eye.x && eye.z < 0) assert.ok(kept.length > 0 && kept.length < all.length);
+    const stride = all.length / bounds.length;
+    let offset = 0;
+    bounds.forEach(([x,y,z,r], i) => {
+      const panel = all.subarray(i * stride, (i + 1) * stride);
+      const hidden = misses(x,y,z,r);
+      for (let j = 0; j < panel.length; j += 6) {
+        assert.ok(Math.hypot(panel[j]-x,panel[j+1]-y,panel[j+2]-z) <= r + 1e-5);
+        if (hidden) assert.ok(misses(panel[j],panel[j+1],panel[j+2],0));
+      }
+      if (hidden) return;
+      assert.deepEqual(kept.subarray(offset,offset+stride),panel);
+      offset += stride;
+    });
+    assert.equal(kept.length, offset);
+  }
 });

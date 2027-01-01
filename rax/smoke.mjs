@@ -137,6 +137,9 @@ const capTemplate = (() => {
 const caps = new Map();
 export function cloudCap(flow, density, back = false) {
   const tick = Math.floor(flow * 24), coverage = Math.round(64 * Math.min(1, Math.max(0, density)));
+  return cap(tick, coverage, back);
+}
+function cap(tick, coverage, back) {
   const key = (tick * 65 + coverage) * 2 + Number(back);
   if (caps.has(key)) return caps.get(key);
   const marker = -8 - tick - .125 - .75 * coverage / 64;
@@ -154,10 +157,17 @@ export function cloudCap(flow, density, back = false) {
 // The rooftop's water droplets share the soft edge and optical coverage of a
 // parcel. Their separate phase band carries daylight into the material.
 const MIST_PHASE = 512;
+// The sea alone can cycle through the entire smoke cache in two frames.
+// Its full-light plumes repeat every 192 phases. Keep the usual coverages
+// by phase, built on demand (at most 3.2 MiB). A replay can share each one.
+const seaCaps = new Array(192 * 20);
 export function mistCap(seconds,seed,daylight,alpha) {
   const light = Math.round(Math.max(0,Math.min(1,daylight))*7);
   const phase = ((Math.floor((seconds*.17+seed)*8)/8)%24+24)%24;
-  return cloudCap(MIST_PHASE+light*32+phase,alpha*.16);
+  const tick = (MIST_PHASE+light*32+phase)*24;
+  const coverage = Math.round(64*Math.min(1,Math.max(0,alpha*.16)));
+  if (light === 7 && coverage < 20) return seaCaps[phase*8*20+coverage] ??= cap(tick, coverage, false);
+  return cap(tick, coverage, false);
 }
 
 // Keep this band above mist (512..760). The clock wraps every 32 seconds.

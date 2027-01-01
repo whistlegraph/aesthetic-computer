@@ -79,7 +79,8 @@ function sign(name, build, tube, ink, centre) {
       if (!meshes[k]) {
         if (madeAt === now) return meshes.find(Boolean) || null; // (another step or size of it meanwhile)
         madeAt = now;
-        meshes[k] = screen(model((mesh) => build(mesh, k & 3, far)));
+        // Each chase step is a fixed set of opaque bulbs at its own depth.
+        meshes[k] = screen(model((mesh) => build(mesh, k & 3, far)), true);
       }
       return meshes[k];
     },
