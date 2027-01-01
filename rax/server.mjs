@@ -116,7 +116,6 @@ import { askFleet, fleetCommand } from './ask-fleet.mjs';
 import { CHAT_MAX } from './prompt.mjs';
 import { AeselQueue, STATUSES as QUEUE_STATUSES } from './aesel-queue.mjs';
 import { AskTapes, MAX_BYTES as ASK_AUDIO_MAX, audioKey, spacesStore, wavSeconds } from './ask-audio.mjs';
-import { GHOSTS, createGhosts, readPost, bowlOpen, webBodies } from './ghosts.mjs';
 import { ASKS } from './ask-word.mjs';
 import { ballCommentary, raxballVoice } from './raxball-voice.mjs';
 import { countKey, trickWatch, TRICK_GAMES } from './trick-calls.mjs';
@@ -327,8 +326,6 @@ export function createRaxServer({
   // and sockets are taken as if they had asked there.
   alias = '',
   stateDir,
-  // 👻 What a Roblox server must send with its bodies to trade them for ours (ghosts.mjs). None: /ghosts is not there.
-  ghostsSecret = process.env.RAX_GHOSTS_SECRET,
   defaultBowlMode = process.env.RAX_BOWL_MODE || 'open',
   // The Open Cloud key the trampoline's boards are traded with (cross-tricks.mjs). None: no Roblox rows.
   robloxKey = process.env.ROBLOX_API_KEY,
@@ -856,8 +853,6 @@ export function createRaxServer({
     for (const at of [...awaySince.keys()]) { const [roomKey, key] = at.split('\n'); if (!rooms.get(roomKey)?.parked.has(key)) awaySince.delete(at); }
   }
   const entries = entryCounts({ directory: stateDir && resolve(stateDir, 'entry-counts') });
-  // 👻 The Roblox room's people, as its servers last posted them (ghosts.mjs; 2027-01-01, @jeffrey: "can rax.ac show ambient ghost shadows of robloxians and vice versa").
-  const ghosts = createGhosts({ secret: ghostsSecret });
   const walks = createWalks({ directory: stateDir && resolve(stateDir, 'walks') });
   // 📋 Everyone who has been here, with their kills and deaths (scores.mjs), for the wrist's scores (2026-12-06, @jeffrey: "why doesnt scores show all users who have been in rax").
   const scores = new ScoreStore(stateDir);
@@ -1976,19 +1971,6 @@ export function createRaxServer({
     // and what stands in the rooms as plain shapes in world metres, with
     // everyone who is in rax now. Readers outside rax draw from this.
     // ⚡ /people is the same people alone, for a reader that wants them moving.
-    // 👻 A Roblox server gives its bodies and is answered with the stage bowl's (ghosts.mjs): slots and numbers, no name either way.
-    // Only while the stage is the open bowl that room copies (bowlOpen). Otherwise nothing is kept and no one is told of.
-    if (path === '/ghosts' && req.method === 'POST') {
-      if (!ghosts.on) return void res.writeHead(404).end();
-      const say = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
-      if (!ghosts.allowed(req.headers['x-rax-ghosts'])) return say(401, { error: 'Not the secret' });
-      const post = readPost(await jsonBody(req, GHOSTS.post));
-      if (!post) return say(400, { error: 'Not a post of bodies' });
-      const match = rooms.get(STAGE)?.match, open = bowlOpen(match);
-      if (!open) ghosts.clear();
-      else if (!ghosts.take(post)) return say(429, { error: 'Servers enough already' });
-      return say(200, { at: Date.now(), bodies: open ? webBodies(match.seats) : [] });
-    }
     // 🌧️ What is falling over Los Angeles now (weather.mjs).
     if (path === '/weather' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify(weather));
@@ -5631,7 +5613,6 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
     attach,
     store,
     geography,
-    ghosts,
     tower,
     builders,
     walks,
