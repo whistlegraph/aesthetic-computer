@@ -73,9 +73,8 @@ limits a Roblox game to players of 16 and over.
 
 ## raX
 
-A bare room to try things in: a floor, a wall of words and whoever walks in.
-It takes nothing from rax yet. The wall shows the last line said to the room
-and what each person plays on: PlayStation, Xbox, phone, gamepad or computer.
+A bare room to try things in: a floor and whoever walks in. Its screen follows `rax/SCREEN.md`.
+A line said to the room shows on each screen, under the place, for 7 seconds.
 
 `say.mjs` sends a line through Open Cloud to `MessagingService`, stamped with
 the time here. The room shows it with how long it took, and writes that back

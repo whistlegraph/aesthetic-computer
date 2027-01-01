@@ -1,9 +1,11 @@
-// What the room takes from rax: its two faces, as pixels. font_1 is AC's own
+// What the room takes from rax: its three faces, as pixels. font_1 is AC's own
 // 6 by 10 face, with the arrows of rax's legend and a PlayStation pad's four
-// shapes. YWFT Processing Bold, 32 tall, is the face of a handle.
+// shapes. MatrixChunky8 is the small face of every reading. YWFT Processing
+// Bold, 32 tall, is the face of a handle.
 // `topic` and `map` are the names the wire goes by, shared with say.mjs.
 import { glyphRows } from '../../../rax/handle-font.mjs';
 import { glyphs as bold } from '../../../rax/ywft-bold.mjs';
+import { glyphs as chunky, ascent } from '../../../system/public/aesthetic.computer/lib/chunky-font.mjs';
 
 const shapes = {
   '△': [0, 4, 4, 10, 10, 17, 31, 0, 0, 0],
@@ -31,6 +33,9 @@ export const baked = () => ({
   topic: 'rax', map: 'rax',
   // Bit 1 is the left column.
   font: each({ ...glyphRows, ...shapes }, rows => runs(rows, 8, (row, x) => (row >> x) & 1)),
+  // [advance, runs]. Rows are bytes with the left column highest, and stand on the face's baseline.
+  small: each(chunky, ([wide, high, left, up, advance, rows]) =>
+    [advance, runs(rows, wide, (row, x) => row & (0x80 >> x)).map(([x, y, w]) => [x + left, y + ascent - up - high, w])]),
   // [advance, left, runs]
   bold: each(bold, ([advance, left, rows]) => [advance, left, runs(rows, rows[0].length, (row, x) => row[x] === '#')]),
 });

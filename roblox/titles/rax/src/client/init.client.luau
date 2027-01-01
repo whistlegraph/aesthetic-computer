@@ -24,6 +24,16 @@ local function pad(thing)
 		if v.Y < power / 2 then root.AssemblyLinearVelocity = Vector3.new(v.X, power, v.Z) end
 	end)
 end
+-- The screen is rax's (rax/SCREEN.md): Roblox's own health bar, player list, item bar and emotes are put away.
+task.spawn(function()
+	local Starter = game:GetService("StarterGui")
+	for _, kind in { "Health", "PlayerList", "Backpack", "EmotesMenu" } do
+		for _ = 1, 20 do
+			if pcall(function() Starter:SetCoreGuiEnabled(Enum.CoreGuiType[kind], false) end) then break end
+			task.wait(0.5)
+		end
+	end
+end)
 require(script:WaitForChild("Gun"))(Shared)
 require(script:WaitForChild("Hud"))(Shared)
 

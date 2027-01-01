@@ -30,7 +30,16 @@ async function wire(slug) {
   // Every server keeps its own keys in the map: "heard-<server>" and "here-<server>".
   const answers = async kind => ((await call(`https://apis.roblox.com/cloud/v2/universes/${target.universeId}/memory-store/sorted-maps/${map}/items?maxPageSize=100`)).items || [])
     .filter(item => item.id.startsWith(`${kind}-`)).map(item => item.value);
-  return { topic, universe: target.universeId, call, answers };
+  return { topic, universe: target.universeId, map, call, answers };
+}
+
+// What a version changed, left in the map for the servers that start after it:
+// "<version> <when, in ms> <words>". It is kept 45 days.
+export async function note(slug, version, words) {
+  const { universe, map, call } = await wire(slug);
+  const items = `https://apis.roblox.com/cloud/v2/universes/${universe}/memory-store/sorted-maps/${map}/items`;
+  const body = JSON.stringify({ value: `${version} ${Date.now()} ${words}`, ttl: '3888000s' });
+  return call(`${items}/update?allowMissing=true`, { method: 'PATCH', body }).catch(() => call(`${items}?id=update`, { method: 'POST', body }));
 }
 
 export async function say(slug, words, patience = 5000) {

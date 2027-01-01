@@ -15,7 +15,8 @@ local Players, Input, Run = game:GetService("Players"), game:GetService("UserInp
 local rad = math.rad
 local SHOULDER = Vector3.new(1.6, 0.6, 0) -- in third person the eye is right of the head and above it
 local SIGHT = Vector3.new(1.2, -0.3, 0) -- in first person a closed lens brings the eye to the gun
-local mint, white = Color3.fromRGB(141, 255, 208), Color3.new(1, 1, 1)
+local cyan, white, ink = Color3.fromHex("00ffff"), Color3.new(1, 1, 1), Color3.fromHex("181818")
+local red, hit = Color3.fromHex("ff2020"), Color3.fromHex("ff3b3b")
 local pink = Color3.fromRGB(255, 138, 216)
 local kept = { RightUpperArm = true, RightLowerArm = true, RightHand = true }
 
@@ -23,26 +24,26 @@ return function(shared)
 	local player, shot, Feel = Players.LocalPlayer, shared:WaitForChild("Shot"), require(shared:WaitForChild("Feel"))
 	local yaw, pitch, kick, boom, lens = 0, 0, 0, Feel.BOOM, 1
 	local owned, rim, broke, spare, last, flash = false, 0, false, true, 0, 0
-	local yDown, yMoved = nil, false
+	local yDown, yFrom, was = nil, 0, {}
 	local dashWay, dashFrom, tapped, tappedAt = nil, 0, nil, 0
 	local taps = { W = { 0, 1 }, S = { 0, -1 }, A = { -1, 0 }, D = { 1, 0 } } -- right and ahead
 	local bases = setmetatable({}, { __mode = "k" }) -- each shoulder's own C0
 
-	-- The sights are rax's mint brackets. They close in with the lens.
+	-- The sights are rax's crosshair (rax/SCREEN.md, section 5.5): four cyan corners round a point,
+	-- each square with its ink one pixel right and down. Lengths are HUD pixels, y up from the middle.
 	local gui = Instance.new("ScreenGui")
 	gui.Name, gui.ResetOnSpawn, gui.IgnoreGuiInset, gui.Enabled = "Sights", false, true, false
-	local marks = {}
-	local function mark(wide, tall, side, out, up)
+	local function square(color, over)
 		local frame = Instance.new("Frame")
-		frame.Size, frame.AnchorPoint, frame.BackgroundColor3, frame.BorderSizePixel = UDim2.fromOffset(wide, tall), Vector2.new(0.5, 0.5), mint, 0
-		frame.Position, frame.Parent = UDim2.fromScale(0.5, 0.5), gui
-		table.insert(marks, { frame = frame, side = side, out = out, up = up })
+		frame.BackgroundColor3, frame.BorderSizePixel, frame.ZIndex, frame.Parent = color, 0, over, gui
+		return frame
 	end
-	mark(3, 3, 0, 0, 0)
-	for _, side in { -1, 1 } do
-		mark(3, 24, side, 0, 0)
-		mark(9, 3, side, -3, -11)
-		mark(9, 3, side, -3, 11)
+	local arms = {}
+	for n = 1, 8 do arms[n] = { shade = square(ink, 1), face = square(cyan, 2) } end
+	local plate, point = square(ink, 1), square(white, 2)
+	local function lay(frame, unit, mid, left, bottom, wide, tall)
+		frame.Position = UDim2.fromOffset(mid.X + left * unit, mid.Y - (bottom + tall) * unit)
+		frame.Size = UDim2.fromOffset(wide * unit, tall * unit)
 	end
 	gui.Parent = player:WaitForChild("PlayerGui")
 
@@ -79,6 +80,7 @@ return function(shared)
 		local to, barrel, horde = if hit then hit.Position else from + way, tool:FindFirstChild("Barrel"), workspace:FindFirstChild("Horde")
 		trace(if barrel then barrel.Position else from, to)
 		shot:FireServer(to)
+		player:SetAttribute("Shot", now) -- (for the pulse: Hud.luau)
 		if owned then kick = rad(Feel.KICK) end
 		if hit and horde and hit.Instance:IsDescendantOf(horde) then flash = now end
 	end
@@ -99,9 +101,10 @@ return function(shared)
 	player.CharacterAdded:Connect(watch)
 	if player.Character then watch(player.Character) end
 
-	-- The pad as it is now: both sticks and both triggers.
+	-- The pad as it is now: both sticks, both triggers, and which of Y, L3 and A are down.
+	-- The buttons are read here and not from events, which a console can keep for itself.
 	local function pad()
-		local look, move, lt, rt = Vector3.zero, Vector3.zero, 0, 0
+		local look, move, lt, rt, down = Vector3.zero, Vector3.zero, 0, 0, {}
 		local pads = Input:GetConnectedGamepads()
 		if #pads > 0 then
 			for _, input in Input:GetGamepadState(pads[1]) do
@@ -109,10 +112,11 @@ return function(shared)
 				if key == Enum.KeyCode.Thumbstick2 then look = input.Position
 				elseif key == Enum.KeyCode.Thumbstick1 then move = input.Position
 				elseif key == Enum.KeyCode.ButtonL2 then lt = input.Position.Z
-				elseif key == Enum.KeyCode.ButtonR2 then rt = input.Position.Z end
+				elseif key == Enum.KeyCode.ButtonR2 then rt = input.Position.Z
+				elseif input.UserInputState == Enum.UserInputState.Begin then down[key.Name] = true end
 			end
 		end
-		return look, move, lt, rt
+		return look, move, lt, rt, down
 	end
 	-- A dead zone is a circle. The travel outside it is scaled to the full range.
 	local function stick(at)
@@ -136,18 +140,24 @@ return function(shared)
 		root.AssemblyLinearVelocity = dashWay * Feel.DASH + Vector3.new(0, Feel.DASH_LIFT, 0)
 	end
 
+	-- The second jump, anytime before landing.
+	local function again()
+		local body = player.Character
+		local human, root = body and body:FindFirstChildOfClass("Humanoid"), body and body:FindFirstChild("HumanoidRootPart")
+		if not human or not root or not spare or human.FloorMaterial ~= Enum.Material.Air then return end
+		if human:GetState() == Enum.HumanoidStateType.Swimming then return end
+		spare = false
+		local v = root.AssemblyLinearVelocity
+		root.AssemblyLinearVelocity = Vector3.new(v.X, Feel.LIFT, v.Z)
+	end
+
 	Input.InputBegan:Connect(function(input, taken)
 		if not owned then return end
 		local key = input.KeyCode
 		if input.UserInputType == Enum.UserInputType.MouseButton1 and not taken then
 			shoot()
-		elseif key == Enum.KeyCode.ButtonY then
-			yDown, yMoved = os.clock(), false
 		elseif key == Enum.KeyCode.V and not taken then
 			flip()
-		elseif key == Enum.KeyCode.ButtonL3 then
-			local _, move = pad()
-			dash(stick(move))
 		elseif taps[key.Name] and not taken then
 			-- The same key twice in a quarter second.
 			local now = os.clock()
@@ -157,21 +167,9 @@ return function(shared)
 			else
 				tapped, tappedAt = key, now
 			end
-		elseif key == Enum.KeyCode.ButtonA or (key == Enum.KeyCode.Space and not taken) then
-			-- The second jump, anytime before landing.
-			local body = player.Character
-			local human, root = body and body:FindFirstChildOfClass("Humanoid"), body and body:FindFirstChild("HumanoidRootPart")
-			if not human or not root or not spare or human.FloorMaterial ~= Enum.Material.Air then return end
-			if human:GetState() == Enum.HumanoidStateType.Swimming then return end
-			spare = false
-			local v = root.AssemblyLinearVelocity
-			root.AssemblyLinearVelocity = Vector3.new(v.X, Feel.LIFT, v.Z)
+		elseif key == Enum.KeyCode.Space and not taken then
+			again()
 		end
-	end)
-	Input.InputEnded:Connect(function(input)
-		if input.KeyCode ~= Enum.KeyCode.ButtonY or not yDown then return end
-		if owned and not yMoved and os.clock() - yDown < 0.35 then flip() end
-		yDown = nil
 	end)
 	Input.InputChanged:Connect(function(input)
 		if owned and input.UserInputType == Enum.UserInputType.MouseWheel then
@@ -212,7 +210,21 @@ return function(shared)
 		end
 		if not own then return end
 
-		local look, move, lt, rt = pad()
+		local look, move, lt, rt, down = pad()
+		-- Y: a tap changes the view, whatever the left stick is doing. Held longer, the stick reels the camera.
+		local now = os.clock()
+		if down.ButtonY and not was.ButtonY then
+			yDown, yFrom = now, boom
+		elseif was.ButtonY and not down.ButtonY and yDown then
+			if now - yDown < 0.35 then
+				boom = yFrom
+				flip()
+			end
+			yDown = nil
+		end
+		if down.ButtonL3 and not was.ButtonL3 then dash(stick(move)) end
+		if down.ButtonA and not was.ButtonA then again() end
+		was = down
 		-- The lens. LT is analog, and the other mouse button or Z gives the full pressure.
 		local squeeze = if lt > Feel.LENS_START then (lt - Feel.LENS_START) / (1 - Feel.LENS_START) else 0
 		if Input:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) or Input:IsKeyDown(Enum.KeyCode.Z) then squeeze = 1 end
@@ -235,8 +247,7 @@ return function(shared)
 
 		-- Y held: the left stick reels the camera, and the body waits.
 		local _, push = stick(move)
-		if yDown and math.abs(push) > 0.2 then
-			yMoved = true
+		if yDown and now - yDown >= 0.35 and math.abs(push) > 0.2 then
 			boom = math.clamp(boom - push * Feel.REEL * dt, 0, Feel.BOOM_FAR)
 		end
 		local first = boom < Feel.BOOM_NEAR
@@ -250,7 +261,7 @@ return function(shared)
 		end
 
 		-- The body faces where the eye looks, and walks slower with the gun up.
-		human.WalkSpeed = if yDown then 0 else Feel.PACE * (1 - (1 - Feel.AIM_PACE) * raise)
+		human.WalkSpeed = if yDown and now - yDown >= 0.35 then 0 else Feel.PACE * (1 - (1 - Feel.AIM_PACE) * raise)
 		if human.FloorMaterial ~= Enum.Material.Air then spare = true end
 		root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, yaw, 0)
 		-- A dash keeps its speed for as long as rax's hop lasts, or until it lands.
@@ -290,10 +301,31 @@ return function(shared)
 			end
 		end
 
-		local gap, color = 24 - 12 * raise, if os.clock() - flash < 0.1 then white else mint
-		for _, m in marks do
-			m.frame.Position = UDim2.new(0.5, m.side * (gap + m.out), 0.5, m.up)
-			m.frame.BackgroundColor3 = color
+		-- The corners stand 7 out, and further with the walk while the lens is open. A shot throws
+		-- them 3 further, white, for a tenth of a second. Down the sights there is one red point.
+		local view, now = camera.ViewportSize, os.clock()
+		local unit = math.max(2, math.floor(view.Y / 360))
+		local mid = Vector2.new(math.floor(view.X / 2), math.floor(view.Y / 2))
+		local zoom = math.clamp((lens - 1) / 1.2, 0, 1)
+		local pace = if root then (root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude * 0.3 else 0
+		local fired, struck = now - last < 0.1, now - flash < 0.1
+		local half = 7 + math.round(pace * 5 * (1 - zoom)) + (if fired then 3 else 0)
+		local sight, n = first and zoom > 0.12, 0
+		for _, sx in { -1, 1 } do
+			for _, sy in { -1, 1 } do
+				local x, y = if sx < 0 then -half - 1 else half, if sy < 0 then -half - 1 else half
+				for _, at in { { if sx < 0 then x else x - 3, y, 4, 1 }, { x, if sy < 0 then y else y - 3, 1, 4 } } do
+					n += 1
+					local arm = arms[n]
+					arm.face.Visible, arm.shade.Visible = not sight, not sight
+					arm.face.BackgroundColor3 = if fired then white else cyan
+					lay(arm.shade, unit, mid, at[1] + 1, at[2] - 1, at[3], at[4])
+					lay(arm.face, unit, mid, at[1], at[2], at[3], at[4])
+				end
+			end
 		end
+		lay(plate, unit, mid, -2, -2, 4, 4)
+		lay(point, unit, mid, -1, -1, 2, 2)
+		point.BackgroundColor3 = if sight then red elseif struck then hit else white
 	end)
 end

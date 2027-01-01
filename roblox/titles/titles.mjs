@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, copyFi
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { config, id, main as explorer, request } from '../../toolchain/robloxplorer/robloxplorer.mjs';
-import { say } from './say.mjs';
+import { note, say } from './say.mjs';
 
 const here = import.meta.dirname;
 const BASEPLATE = 95206881, DEVICES = ['desktop', 'mobile', 'tablet', 'console', 'vr'];
@@ -85,13 +85,16 @@ function target(slug) {
   return { universe: id(universeId), place: id(placeId) };
 }
 
-async function publish(slug, live) {
+// `words` say what this version changed, for the room's ticker. With none, the last commit of the title says it.
+async function publish(slug, live, words) {
   const { universe, place } = target(slug), { file } = await build(slug);
   const result = await explorer(['publish', file, universe, place, ...(live ? ['--live'] : [])]);
   if (live) {
     const version = result.result.versionNumber;
     copyFileSync(file, at(slug, 'build', `v${version}.rbxlx`));
     writeFileSync(at(slug, 'build', `v${version}.json`), JSON.stringify({ at: new Date().toISOString(), ...result }, null, 2) + '\n');
+    words ||= execFileSync('git', ['log', '-1', '--format=%s', '--', at(slug)], { encoding: 'utf8' }).trim();
+    result.noted = await note(slug, version, words).then(() => words, () => null);
     // Running servers keep the old version. A title with a wire is told, and moves its players.
     result.told = await say(slug, `!version ${version}`).catch(() => null);
   }
@@ -163,7 +166,7 @@ async function lane(...words) {
     .map(g => ({ name: g.name, playing: g.playerCount, up: g.totalUpVotes, down: g.totalDownVotes }));
 }
 
-const commands = { bake, check, build, list, pulse, lane, headless, create: (slug, flag) => create(slug, flag === '--live'), publish: (slug, flag) => publish(slug, flag === '--live') };
+const commands = { bake, check, build, list, pulse, lane, headless, create: (slug, flag) => create(slug, flag === '--live'), publish: (slug, flag, ...words) => publish(slug, flag === '--live', words.join(' ')) };
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [name, ...args] = process.argv.slice(2);
   try {

@@ -1,7 +1,7 @@
 -- What the room builds when it is told to: every order becomes a thing in the world.
 local Players, Lighting = game:GetService("Players"), game:GetService("Lighting")
 local Shared = game.ReplicatedStorage:WaitForChild("Rax")
-local Build, Horde, Arms = require(Shared.Build), require(script.Parent.Horde), require(script.Parent.Arms)
+local Build, Type, Horde, Arms = require(Shared.Build), require(Shared.Type), require(script.Parent.Horde), require(script.Parent.Arms)
 local Works = {}
 Works.__index = Works
 
@@ -79,11 +79,15 @@ function Works:make(order, anchor)
 		-- It hangs at head height, its face to whoever it was built for.
 		local sign = part("Part", "Word", Vector3.new(math.clamp(utf8.len(words) * 2.4, 10, 70), 5, 0.4), at(6, 180), Color3.fromHex(Build.colors.night))
 		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
-			local gui, label = Instance.new("SurfaceGui"), Instance.new("TextLabel")
+			-- (in rax's text face, as large as fits)
+			local gui = Instance.new("SurfaceGui")
 			gui.Face, gui.LightInfluence, gui.PixelsPerStud, gui.Parent = face, 0, 40, sign
-			label.Size, label.BackgroundTransparency, label.TextScaled, label.Font = UDim2.fromScale(1, 1), 1, true, Enum.Font.FredokaOne
-			label.TextColor3, label.Text, label.Parent = color, words, gui
+			local wide, tall = sign.Size.X * 40, 200
+			local unit = math.max(1, math.floor(math.min(wide * 0.9 / Type.wide(words), tall * 0.8 / 10)))
+			local letters = Type.draw(gui, words, color, unit)
+			letters.Position = UDim2.fromOffset(math.floor((wide - Type.wide(words) * unit) / 2), math.floor((tall - 10 * unit) / 2))
 		end
+		sign:SetAttribute("Words", words)
 		return sign
 	end
 	return nil

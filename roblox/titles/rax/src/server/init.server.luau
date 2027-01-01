@@ -19,17 +19,43 @@ start.Parent = workspace
 -- The wall stands where a new arrival is already looking.
 local wall = part(Vector3.new(72, 40, 1), Vector3.new(0, 20, -48), ink)
 wall.Name = "Wall"
+wall.Parent = nil -- (taken down, 2027-01-01: what is said to the room is on each screen, under the place. Hud.luau)
 local gui = Instance.new("SurfaceGui")
 gui.Face, gui.CanvasSize, gui.LightInfluence, gui.Parent = Enum.NormalId.Back, Vector2.new(1440, 800), 0, wall
+-- A place on the wall for words, in rax's text face: as large as fits, wrapped at words, each row centred.
 local function line(name, y, tall, color)
-	local l = Instance.new("TextLabel")
-	l.Name, l.Position, l.Size = name, UDim2.fromScale(0.05, y), UDim2.fromScale(0.9, tall)
-	l.BackgroundTransparency, l.TextScaled, l.TextWrapped, l.Font, l.TextColor3 = 1, true, true, Enum.Font.FredokaOne, color
-	l.Text, l.Parent = "", gui
-	return l
+	local frame = Instance.new("Frame")
+	frame.Name, frame.BackgroundTransparency, frame.BorderSizePixel = name, 1, 0
+	frame.Position, frame.Size, frame.Parent = UDim2.fromOffset(72, y * 800), UDim2.fromOffset(1296, tall * 800), gui
+	local function write(text)
+		frame:ClearAllChildren()
+		for unit = 8, 1, -1 do
+			local most, rows = math.floor(1296 / (6 * unit)), {}
+			for part in (text .. "\n"):gmatch("(.-)\n") do
+				local row = ""
+				for word in part:gmatch("%S+") do
+					if row ~= "" and utf8.len(row .. " " .. word) > most then
+						table.insert(rows, row)
+						row = word
+					else
+						row = if row == "" then word else row .. " " .. word
+					end
+				end
+				table.insert(rows, row)
+			end
+			if unit == 1 or #rows * 12 * unit <= tall * 800 then
+				for i, row in rows do
+					local letters, wide = Type.draw(frame, row, color, unit)
+					letters.Position = UDim2.fromOffset(math.floor((1296 - wide * unit) / 2), (i - 1) * 12 * unit)
+				end
+				return
+			end
+		end
+	end
+	return setmetatable({}, { __newindex = function(_, _, text) write(tostring(text)) end })
 end
 -- The name, in the face of a handle.
-local name, wide = Type.draw(gui, "raX", white, 5, true)
+local name, wide = Type.draw(gui, "raX", white, 5, "bold")
 name.Position = UDim2.fromOffset((1440 - wide * 5) / 2, 32)
 local said, late, here = line("Said", 0.28, 0.3, lime), line("Late", 0.6, 0.08, white), line("Here", 0.72, 0.24, white)
 said.Text = "nothing said yet"
@@ -57,6 +83,23 @@ local function clean(words)
 	return if ok then checked else nil
 end
 local works = Works.new(clean)
+
+-- What this version changed, as titles.mjs left it in the map. Every screen's
+-- ticker says it, once there is someone here to check its words as.
+local news
+local function tellNews()
+	if not news or Shared:GetAttribute("Update") then return end
+	local words = clean(news.words)
+	if words then Shared:SetAttribute("Update", `{news.version} {news.at} {words}`) end
+end
+task.spawn(function()
+	if not map then return end
+	local ok, value = pcall(function() return map:GetAsync("update") end)
+	local version, at, words = tostring(if ok then value else ""):match("^(%d+) (%d+) (.+)$")
+	if not version then return end
+	news = { version = version, at = at, words = words }
+	tellNews()
+end)
 
 -- A server keeps the room it started with. When a newer one is published,
 -- everybody here is carried to a new server of their own, which runs it.
@@ -91,6 +134,7 @@ local function hear(data)
 	end
 	local words = clean(line.text)
 	said.Text, late.Text = words or "(words that could not be checked)", Wire.late(line.late)
+	if words then Shared:SetAttribute("Said", `{os.clock()} {words}`) end
 	answer("heard", Wire.heard(line, #Players:GetPlayers(), 0, words ~= nil), 600)
 end
 
@@ -113,6 +157,18 @@ tell.OnServerEvent:Connect(function(player, device)
 	roster()
 end)
 Players.PlayerAdded:Connect(roster)
+Players.PlayerAdded:Connect(tellNews)
+-- No Roblox name or health bar floats over a body: the screen says both (rax/SCREEN.md).
+local function plain(player)
+	local function bare(body)
+		local human = body:WaitForChild("Humanoid", 10)
+		if human then human.DisplayDistanceType, human.HealthDisplayType = Enum.HumanoidDisplayDistanceType.None, Enum.HumanoidHealthDisplayType.AlwaysOff end
+	end
+	player.CharacterAdded:Connect(bare)
+	if player.Character then task.spawn(bare, player.Character) end
+end
+Players.PlayerAdded:Connect(plain)
+for _, player in Players:GetPlayers() do plain(player) end
 Players.PlayerRemoving:Connect(function(player)
 	devices[player] = nil
 	task.defer(roster)

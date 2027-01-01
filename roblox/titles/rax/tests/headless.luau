@@ -19,7 +19,7 @@ end
 local low, high = top(-26), top(-34)
 assert(low and high and high > low + 1.5, "the ramp climbs as you walk on: " .. tostring(low) .. " to " .. tostring(high))
 assert(works.folder.Pad:GetAttribute("Power") == 120 and works.folder.Light.Lamp.PointLight and not works.folder.Ball.Anchored, "a pad, a light and a loose ball")
-assert(works.folder.Word.SurfaceGui.TextLabel.Text == "hello", "a word says its words")
+assert(works.folder.Word:GetAttribute("Words") == "hello", "a word says its words")
 
 run("+sky pink; time 21; floor mint")
 local Lighting = game:GetService("Lighting")

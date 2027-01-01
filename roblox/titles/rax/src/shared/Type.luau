@@ -1,50 +1,62 @@
--- rax's two faces, drawn as pixels: font_1, AC's own 6 by 10 face, and YWFT
--- Processing Bold, 32 tall, the face of a handle. Both are baked from rax's
--- own files (export.mjs).
+-- rax's three faces, drawn as pixels, all baked from rax's own files (export.mjs):
+--   text   font_1, AC's own 6 by 10 face: names, the place, the keys
+--   small  MatrixChunky8, 8 tall and as wide as each letter: every reading
+--   bold   YWFT Processing Bold, 32 tall: a handle
 local Baked = require(script.Parent.Baked)
 local Type = {}
-Type.ROW, Type.BOLD = 10, 32 -- type pixels in a row of each face
+Type.HIGH = { text = 10, small = 8, bold = 32 } -- type pixels in a row of each face
+Type.INK = Color3.fromRGB(24, 24, 24) -- the shadow under rax's type, one pixel right and down
+
+-- → how far to step, where the pixels start, and the runs of pixels
+local function glyph(face, char)
+	if face == "bold" then
+		local g = Baked.bold[char]
+		if g then return g[1], g[2], g[3] end
+		return 10, 0, nil
+	elseif face == "small" then
+		local g = Baked.small[char] or Baked.small["?"]
+		return g[1], 0, g[2]
+	end
+	return 6, 0, Baked.font[char]
+end
 
 -- How wide `text` is, in type pixels.
-function Type.wide(text, bold)
+function Type.wide(text, face)
 	local wide = 0
-	for _, code in utf8.codes(text) do
-		local glyph = bold and Baked.bold[utf8.char(code)]
-		wide += if bold then (if glyph then glyph[1] else 10) else 6
-	end
+	for _, code in utf8.codes(text) do wide += (glyph(face, utf8.char(code))) end
 	return wide
 end
 
--- → a frame of the text's pixels, `unit` screen pixels to a type pixel, and its width in type pixels
-function Type.draw(parent, text, color, unit, bold)
+-- → a frame of the text's pixels, `unit` screen pixels to a type pixel, and its width in type pixels.
+-- With `shadow`, rax's ink lies under each pixel.
+function Type.draw(parent, text, color, unit, face, shadow)
 	local frame, x = Instance.new("Frame"), 0
 	frame.BackgroundTransparency, frame.BorderSizePixel = 1, 0
-	local function pixel(run, left)
-		local dot = Instance.new("Frame")
-		dot.BorderSizePixel, dot.BackgroundColor3 = 0, color
-		dot.Position, dot.Size = UDim2.fromOffset((x + left + run[1]) * unit, run[2] * unit), UDim2.fromOffset(run[3] * unit, unit)
-		dot.Parent = frame
-	end
-	for _, code in utf8.codes(text) do
-		local char = utf8.char(code)
-		if bold then
-			local glyph = Baked.bold[char]
-			if glyph then
-				for _, run in glyph[3] do pixel(run, glyph[2]) end
+	local function dots(ink, shift, name)
+		local at = 0
+		for _, code in utf8.codes(text) do
+			local step, left, runs = glyph(face, utf8.char(code))
+			for _, run in runs or {} do
+				local dot = Instance.new("Frame")
+				dot.Name, dot.BorderSizePixel, dot.BackgroundColor3 = name, 0, ink
+				dot.Position = UDim2.fromOffset((at + left + run[1] + shift) * unit, (run[2] + shift) * unit)
+				dot.Size, dot.Parent = UDim2.fromOffset(run[3] * unit, unit), frame
 			end
-			x += if glyph then glyph[1] else 10
-		else
-			for _, run in Baked.font[char] or {} do pixel(run, 0) end
-			x += 6
+			at += step
 		end
+		x = at
 	end
-	frame.Size = UDim2.fromOffset(x * unit, (if bold then Type.BOLD else Type.ROW) * unit)
+	if shadow then dots(Type.INK, 1, "Shadow") end
+	dots(color, 0, "Ink")
+	frame.Size = UDim2.fromOffset(x * unit, Type.HIGH[face or "text"] * unit)
 	frame.Parent = parent
 	return frame, x
 end
 
 function Type.tint(frame, color)
-	for _, dot in frame:GetChildren() do dot.BackgroundColor3 = color end
+	for _, dot in frame:GetChildren() do
+		if dot.Name == "Ink" then dot.BackgroundColor3 = color end
+	end
 end
 
 return Type

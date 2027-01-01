@@ -39,6 +39,7 @@ function Horde:one(at, color)
 	end
 	human.RigType, human.HipHeight, human.RequiresNeck, human.BreakJointsOnDeath = Enum.HumanoidRigType.R15, 2, false, false
 	human.MaxHealth, human.Health, human.WalkSpeed = 100, 100, 9 + math.random() * 7
+	human.DisplayDistanceType, human.HealthDisplayType = Enum.HumanoidDisplayDistanceType.None, Enum.HumanoidHealthDisplayType.AlwaysOff
 	human.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	human.Parent = model
 	model.PrimaryPart = root
