@@ -142,5 +142,45 @@
   "ringWarn": {
     "id": "74991296017052",
     "hash": "ad5f97a686e983a5"
+  },
+  "spray": {
+    "id": "99215350603032",
+    "hash": "061f0ced0cb0b79f"
+  },
+  "canRattle": {
+    "id": "117595205873990",
+    "hash": "2df42757907e6bc6"
+  },
+  "drainBell": {
+    "id": "124063083240158",
+    "hash": "123c7f617ce6f91a"
+  },
+  "foghorn": {
+    "id": "124573216160963",
+    "hash": "f3e9d77c67849720"
+  },
+  "waveBed": {
+    "id": "97463545709892",
+    "hash": "1eaf615167393875"
+  },
+  "drainBed": {
+    "id": "115180379977723",
+    "hash": "7070ec7d40fdb1ef"
+  },
+  "killDing": {
+    "id": "96515697473234",
+    "hash": "a2fd6952cf4103c1"
+  },
+  "splashEntry": {
+    "id": "110182843967528",
+    "hash": "5102a8d8dfe30df5"
+  },
+  "splashStroke": {
+    "id": "95484498153932",
+    "hash": "e8ef21df3bd1c985"
+  },
+  "splashJump": {
+    "id": "138013044427291",
+    "hash": "75d6506cb6dc2389"
   }
 }

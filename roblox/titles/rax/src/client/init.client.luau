@@ -41,6 +41,8 @@ task.spawn(function() require(script:WaitForChild("Song"))(Shared) end)
 task.spawn(function() require(script:WaitForChild("Board"))(Shared) end)
 task.spawn(function() require(script:WaitForChild("Heads"))(Shared) end)
 task.spawn(function() require(script:WaitForChild("Midlife"))(Shared) end)
+task.spawn(function() require(script:WaitForChild("Spray"))(Shared) end)
+task.spawn(function() require(script:WaitForChild("Sea"))(Shared) end)
 require(script:WaitForChild("Kite")).start()
 require(script:WaitForChild("Gun"))(Shared)
 -- X drops what is in the hand, or takes what lies near (rax/INPUT.md: drop held item).
@@ -57,6 +59,8 @@ do
 	end)
 end
 require(script:WaitForChild("Hud"))(Shared)
+require(script:WaitForChild("Card"))(Shared) -- (the held gun, drawn under the middle)
+require(Shared:WaitForChild("Type")).dollars() -- (the $ of every $code in the room turns its colours)
 require(script:WaitForChild("Debug"))(Shared)
 
 local works = workspace:WaitForChild("Works")

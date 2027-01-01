@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { WaterSynth } from '../../../rax/water-sfx.mjs';
 import { execFileSync } from 'node:child_process';
 // rax's sounds, rendered to samples for a Roblox title, which cannot make a
 // sound from nothing. Each is built as rax/sfx.mjs builds it in the browser:
@@ -23,9 +24,9 @@ function white(seed) {
   return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 31) - 1;
 }
 
-function noise(out, duration, { volume = 0.03, at = 0, from = 1800, to = 300, seed = 1 } = {}) {
-  const n = Math.round(duration * RATE), start = Math.round(at * RATE), next = white(seed), Q = 10 ** (1 / 20);
-  const rise = Math.min(0.002, duration / 4), peak = Math.max(0.0001, volume * MASTER);
+function noise(out, duration, { volume = 0.03, at = 0, from = 1800, to = 300, seed = 1, q = 10 ** (1 / 20), attack = 0.002 } = {}) {
+  const n = Math.round(duration * RATE), start = Math.round(at * RATE), next = white(seed), Q = q;
+  const rise = Math.min(attack, duration / 4), peak = Math.max(0.0001, volume * MASTER);
   let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
   for (let i = 0; i < n; i++) {
     const t = i / RATE, f = from * (to / from) ** (t / duration);
@@ -208,7 +209,81 @@ export function sounds() {
   const ringWarn = blank(0.62);
   voice(ringWarn, 392, 0.28, { volume: 0.025, type: 'sine', attack: 0.024, slide: 1.26 });
   voice(ringWarn, 554, 0.46, { volume: 0.021, type: 'sine', at: 0.14, slide: 1.19 });
-  return { shot, ricochet, pickup, ...stones, wheel, bearing, deck, ...(park ? { park } : {}), scuff, clack, pop, ...mats, ...heads, flatline, ringWarn };
+  // 🎨 The spray can (sfx.mjs spray, canRattle): a hiss of noise falling from 5600 to 3900 Hz, and the
+  // pea's two clicks.
+  const spray = blank(0.16);
+  noise(spray, 0.16, { volume: 0.045, from: 5600, to: 3900, q: 0.85, attack: 0.004, seed: 41 });
+  const canRattle = blank(0.075);
+  noise(canRattle, 0.037, { volume: 0.025, from: 4300, to: 2900, q: 8, attack: 0.001, seed: 43 });
+  noise(canRattle, 0.026, { volume: 0.025 * 0.55, from: 3150, to: 2500, q: 6, attack: 0.001, at: 0.043, seed: 47 });
+  // 🌊 The wave's sounds (rax/sfx.mjs breaker, drain; water-sfx.mjs drainBell, WaterSynth.bed).
+  // The drain's bell: 880 Hz and two partials over it, each dying sooner, struck in 2 ms.
+  const drainBell = blank(1.3);
+  for (let i = 0; i < drainBell.length; i++) {
+    const t = i / RATE, p = 2 * Math.PI * 880 * t;
+    drainBell[i] = Math.min(1, t / 0.002) * (0.58 * Math.exp(-5 * t) * Math.sin(p) + 0.23 * Math.exp(-9 * t) * Math.sin(p * 2.71) + 0.12 * Math.exp(-16 * t) * Math.sin(p * 4.17));
+  }
+  // The foghorn before the breaker: two reeds at 111 and 111.65 Hz, the second 34 ms late, ten partials
+  // each, through a low pass that opens from 210 to 950 Hz, settles to 680 and closes to 145.
+  // (rax's own times for the pass and the swell were not read: these are a quarter, a half and the end.)
+  const foghorn = blank(2.6);
+  {
+    const parts = [1, .84, .62, .26, .34, .16, .09, .12, .04, .03], raw = new Float32Array(foghorn.length);
+    for (const [hz, late] of [[111, 0], [111.65, 0.034]]) for (let i = Math.round(late * RATE); i < raw.length; i++) {
+      const t = i / RATE - late;
+      let v = 0;
+      for (let k = 0; k < parts.length; k++) v += parts[k] * Math.sin(2 * Math.PI * hz * (k + 1) * t);
+      raw[i] += v * 0.2;
+    }
+    const at = t => t < 0.25 ? 210 + (950 - 210) * t / 0.25 : t < 0.5 ? 950 + (680 - 950) * (t - 0.25) / 0.25 : 680 * (145 / 680) ** ((t - 0.5) / 0.5);
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < raw.length; i++) {
+      const u = i / raw.length, w = 2 * Math.PI * at(u) / RATE, alpha = Math.sin(w) / (2 * 0.55), cos = Math.cos(w);
+      const a0 = 1 + alpha, b1 = (1 - cos) / a0, b0 = b1 / 2, a1 = -2 * cos / a0, a2 = (1 - alpha) / a0;
+      const x = raw[i], y = b0 * x + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1; x1 = x; y2 = y1; y1 = y;
+      foghorn[i] = y * Math.min(1, u / 0.08) * Math.min(1, (1 - u) / 0.2);
+    }
+  }
+  // The water's two beds, two seconds each and looped: noise in seven octave bands from 110 Hz, each
+  // at the level rax measured for it (thousandths, RMS).
+  const bed = (levels, seed) => {
+    const out = blank(2.12);
+    levels.forEach((level, k) => {
+      const next = white(seed + k * 7), raw = new Float32Array(out.length);
+      for (let i = 0; i < raw.length; i++) raw[i] = next();
+      const b = band(raw, 110 * 2 ** k, 1.41);
+      let sum = 0;
+      for (const v of b) sum += v * v;
+      const gain = level / 1000 / Math.sqrt(sum / b.length);
+      for (let i = 0; i < out.length; i++) out[i] += b[i] * gain;
+    });
+    return looped(out);
+  };
+  const waveBed = bed([29, 40, 38, 26, 15, 7, 3], 61), drainBed = bed([38, 20, 28, 16, 8, 6, 11], 67);
+  // The shooter's ding (sfx.mjs hitDing): a sine and a thin triangle an octave over it; a kill is two, falling.
+  const killDing = blank(0.3);
+  for (const [hz, at] of [[330, 0], [247, 0.075]]) {
+    voice(killDing, hz, 0.18, { volume: 0.06, type: 'sine', at });
+    voice(killDing, hz * 2, 0.081, { volume: 0.014, type: 'triangle', at });
+  }
+  // 💦 A body in the water (rax/water-sfx.mjs WaterSynth, run here as it is: its measured octave
+  // envelopes, bubbles and gulps, at 24 kHz): coming in from a fall, a swimmer's stroke, and a leap out.
+  // One render of each, on a seeded draw; the title plays it quicker or slower as rax does.
+  const water = {};
+  {
+    let seed = 90210;
+    const synth = new WaterSynth(() => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32));
+    for (const [name, kind, power] of [['splashEntry', 'entry', 0.7], ['splashStroke', 'stroke', 0.3], ['splashJump', 'jump', 0.45]]) {
+      const raw = synth.render({ kind, power, depth: 1 }), out = blank(raw.length / 24000);
+      for (let i = 0; i < out.length; i++) {
+        const at = i * 24000 / RATE, k = Math.floor(at);
+        out[i] = (raw[k] || 0) + ((raw[k + 1] || 0) - (raw[k] || 0)) * (at - k);
+      }
+      water[name] = out;
+    }
+  }
+  return { ...water, drainBell, foghorn, waveBed, drainBed, killDing, spray, canRattle, shot, ricochet, pickup, ...stones, wheel, bearing, deck, ...(park ? { park } : {}), scuff, clack, pop, ...mats, ...heads, flatline, ringWarn };
 }
 
 // → a 16-bit mono WAV, its loudest sample at 0.89 of full. (A title sets each sound's own volume.)

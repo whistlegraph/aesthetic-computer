@@ -24,6 +24,17 @@ return function(shared)
 	local player, shot, Feel = Players.LocalPlayer, shared:WaitForChild("Shot"), require(shared:WaitForChild("Feel"))
 	local yaw, pitch, kick, boom, lens = 0, 0, 0, Feel.BOOM, 1
 	local owned, rim, broke, spare, last, flash = false, 0, false, true, 0, 0
+	local kicked, gripBase = 0, setmetatable({}, { __mode = "k" })
+	local Haptics, rumbleTill, rumble = game:GetService("HapticService"), 0, 0
+	game:GetService("RunService").Heartbeat:Connect(function()
+		if rumble > 0 and os.clock() >= rumbleTill then
+			rumble = 0
+			pcall(function()
+				Haptics:SetMotor(Enum.UserInputType.Gamepad1, Enum.VibrationMotor.Large, 0)
+				Haptics:SetMotor(Enum.UserInputType.Gamepad1, Enum.VibrationMotor.Small, 0)
+			end)
+		end
+	end)
 	local yDown, yFrom, was = nil, 0, {}
 	local trail, meet, out = nil, nil, nil -- third person: where the eye trails, how far the sightline meets, the boom as it eases
 	local Gait, Kite = require(script.Parent.Gait), require(script.Parent.Kite)
@@ -74,8 +85,8 @@ return function(shared)
 	local LOUD, STEPS = { shot = 0.7, ricochet = 0.35, pickup = 0.5 }, { 0, 2, 4, 7, 9, 7, 4, 2 }
 	local function sound(kind, at, step)
 		local s = Instance.new("Sound")
-		s.SoundId, s.Volume, s.RollOffMode = heard[kind], LOUD[kind], Enum.RollOffMode.InverseTapered
-		s.RollOffMinDistance, s.RollOffMaxDistance = 12, 300
+		s.SoundId, s.Volume, s.RollOffMode = heard[kind], LOUD[kind] or 1, Enum.RollOffMode.InverseTapered
+		s.RollOffMinDistance, s.RollOffMaxDistance = 12, 200 -- (heard to 60 m, as rax's panners are)
 		if step then s.PlaybackSpeed = 2 ^ (STEPS[step % #STEPS + 1] / 12) end
 		local holder = nil
 		if at then
@@ -87,7 +98,118 @@ return function(shared)
 		task.delay(1, function() (holder or s):Destroy() end)
 	end
 	local run, ranAt = 0, 0
-	shot.OnClientEvent:Connect(function(kind, at, who, step)
+	local Gore = require(script.Parent:WaitForChild("Gore"))
+	-- ✴️ The muzzle's flare (rax/view.mjs:4798, 8031): a star of eight points across the barrel, 0.36 m wide, and a
+	-- point ahead to 0.15 m, white going amber. The SMG's is three quarters of the size and lasts 85 ms.
+	local function flare(at, way)
+		local star = Instance.new("Model")
+		local born, bars = os.clock(), {}
+		for i = 0, 4 do
+			local p = Instance.new("Part")
+			p.Material, p.Color = Enum.Material.Neon, Color3.fromHex("ffffec")
+			p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+			p.Parent = star
+			bars[i + 1] = p
+		end
+		star.Parent = workspace
+		local face = CFrame.lookAlong(at, way)
+		local conn
+		conn = game:GetService("RunService").RenderStepped:Connect(function()
+			local age = (os.clock() - born) / 0.085
+			if age >= 1 then
+				conn:Disconnect()
+				star:Destroy()
+				return
+			end
+			local size, color = 0.75 * (1 - age * age) * (1 / 0.3), Color3.fromHex("ffffec"):Lerp(Color3.fromHex("ffaa36"), age)
+			for i = 1, 4 do
+				bars[i].Size, bars[i].Color = Vector3.new(0.36 * size * (if i % 2 == 1 then 1 else 0.62), 0.03 * size, 0.02 * size), color
+				bars[i].CFrame = face * CFrame.new(0, 0, -0.025 * size) * CFrame.Angles(0, 0, (i - 1) * math.pi / 4)
+			end
+			bars[5].Size, bars[5].Color = Vector3.new(0.03 * size, 0.03 * size, 0.15 * size), color
+			bars[5].CFrame = face * CFrame.new(0, 0, -0.075 * size)
+		end)
+	end
+	-- 🟡 Rounds, as this screen sees them (rax/match.mjs stepBullets, the same rule the room flies them by):
+	-- straight at 32 m/s, off every surface, ended by a body. The room says when one is truly gone.
+	local rounds, mine = {}, {}
+	local function fly(from, way, id, by)
+		local part = Instance.new("Part")
+		part.Name, part.Shape, part.Size = "Round", Enum.PartType.Ball, Vector3.new(0.45, 0.45, 0.45)
+		part.Material, part.Color = Enum.Material.Neon, Color3.fromHex("ffe066")
+		part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = true, false, false, false, false
+		part.Position, part.Parent = from, workspace
+		local r = { part = part, at = from, v = way * Feel.ROUND, bounces = 0, born = os.clock(), by = by, id = id }
+		table.insert(rounds, r)
+		return r
+	end
+	local function gone(r)
+		local at = table.find(rounds, r)
+		if at then table.remove(rounds, at) end
+		r.part:Destroy()
+	end
+	game:GetService("RunService").RenderStepped:Connect(function(dt)
+		local now, heads = os.clock(), workspace:FindFirstChild("Heads")
+		for i = #rounds, 1, -1 do
+			local r, left = rounds[i], Feel.ROUND * dt
+			local params = RaycastParams.new()
+			params.IgnoreWater = true
+			params.FilterDescendantsInstances = if now - r.born < 0.25 and r.by then { r.by } else {}
+			local dead = now - r.born > 20
+			while left > 0.01 and not dead do
+				local way = r.v.Unit
+				local hit = workspace:Raycast(r.at, way * left, params)
+				if not hit then
+					r.at += way * left
+					break
+				end
+				local model = hit.Instance:FindFirstAncestorOfClass("Model")
+				local horde, bodies = workspace:FindFirstChild("Horde"), workspace:FindFirstChild("Bodies")
+				if (heads and hit.Instance:IsDescendantOf(heads)) or (horde and hit.Instance:IsDescendantOf(horde)) or (bodies and hit.Instance:IsDescendantOf(bodies)) then
+					-- (A head: the room says whether the round stays in it.)
+					left -= (hit.Position - r.at).Magnitude + 0.5
+					r.at = hit.Position + way * 0.5
+				elseif model and model:FindFirstChildOfClass("Humanoid") then
+					dead = true
+				else
+					left -= (hit.Position - r.at).Magnitude
+					r.at = hit.Position + hit.Normal * 0.05
+					r.v -= 2 * r.v:Dot(hit.Normal) * hit.Normal
+					r.bounces += 1
+					dead = r.bounces > 16
+				end
+			end
+			if dead or r.at.Y < -200 or r.at.Magnitude > 4000 then gone(r) else r.part.Position = r.at end
+		end
+	end)
+	shot.OnClientEvent:Connect(function(kind, at, who, step, way, id)
+		if kind == "gone" then
+			for _, r in rounds do
+				if r.id == at then gone(r) break end
+			end
+			return
+		end
+		if kind == "gib" then
+			-- (A zombie shot dead: its blood and meat, and its stump's, and the soft pop. rax/client.mjs:9067 gibBurst 0.8)
+			-- (at: its middle. who: the round's way. step: the part torn off, if one was. way: its trunk.)
+			Gore.zombie(at, who)
+			if typeof(step) == "Instance" then Gore.bleed(step, 3.2) end
+			if typeof(step) == "Instance" and typeof(way) == "Instance" then Gore.bleed(way, 3.2) end
+			sound("headpop", at)
+			-- (The shooter hears the kill: 330 Hz, then 247. rax/sfx.mjs hitDing)
+			if id == player and heard.killDing then sound("killDing") end
+			return
+		end
+		if kind == "shot" and typeof(way) == "Vector3" then
+			flare(at, way)
+			-- (This screen's own round is already flying: it takes the room's number for it.)
+			if who == player then
+				local r = table.remove(mine, 1)
+				if r then r.id = id end
+			else
+				fly(at, way, id, who and who.Character)
+			end
+		end
 		if kind == "shot" and who == player then return end
 		if heard[kind] then sound(kind, if typeof(at) == "Vector3" then at else nil, if kind == "shot" then step else nil) end
 	end)
@@ -102,7 +224,22 @@ return function(shared)
 		local from, way = camera.CFrame.Position, camera.CFrame.LookVector * Feel.FAR
 		local hit = cast(from, way, false)
 		local to, barrel, horde = if hit then hit.Position else from + way, tool:FindFirstChild("Barrel"), workspace:FindFirstChild("Horde")
-		shot:FireServer(to)
+		-- 🔫 The round leaves the barrel's end, where the gun is in this player's own hands (rax/world.mjs
+		-- muzzleOf: the face that reaches furthest forward). The server has the body but not its pose, so it is told.
+		local muzzle = if barrel then (barrel.CFrame * CFrame.new(0, 0, -barrel.Size.Z / 2)).Position else nil
+		shot:FireServer(to, muzzle)
+		if muzzle and (to - muzzle).Magnitude > 0.1 then
+			table.insert(mine, fly(muzzle, (to - muzzle).Unit, nil, body))
+			flare(muzzle, (to - muzzle).Unit)
+		end
+		kicked = now
+		-- 📳 The pad (rax/rumble.mjs:49): 85 ms at full for a shot, 45 ms at 0.55 for each round of a run.
+		local auto = now - ranAt < 0.4
+		rumbleTill, rumble = now + (if auto then 0.045 else 0.085), if auto then 0.55 else 1
+		pcall(function()
+			Haptics:SetMotor(Enum.UserInputType.Gamepad1, Enum.VibrationMotor.Large, rumble)
+			Haptics:SetMotor(Enum.UserInputType.Gamepad1, Enum.VibrationMotor.Small, rumble)
+		end)
 		run = if now - ranAt < 0.4 then run + 1 else 0
 		ranAt = now
 		sound("shot", nil, run)
@@ -250,6 +387,15 @@ return function(shared)
 		if down.ButtonL3 and not was.ButtonL3 and not down.ButtonR3 then dash(stick(move)) end -- (both sticks in is the debug layer)
 		if down.ButtonA and not was.ButtonA then again() end
 		was = down
+		-- 🔫 The gun's kick (rax/view.mjs:7736, armory.mjs smg): back 0.02 m by |sin(14·t)|, t a half sine of 0.12 over
+		-- 170 ms, and no turn. The hand holds the grip, so the arm goes with it.
+		local grip = tool and body:FindFirstChild("RightGrip", true)
+		if grip and grip:IsA("Weld") and grip.Part0 then
+			gripBase[grip] = gripBase[grip] or grip.C0
+			local f, muzzleEnd = (now - kicked) / 0.17, tool:FindFirstChild("Barrel")
+			local back = if f < 1 then 0.02 * math.abs(math.sin(14 * 0.12 * math.sin(math.pi * f))) * METRE else 0
+			grip.C0 = if back > 0 and muzzleEnd then CFrame.new(grip.Part0.CFrame:VectorToObjectSpace(-muzzleEnd.CFrame.LookVector * back)) * gripBase[grip] else gripBase[grip]
+		end
 		-- The lens. LT is analog, and the other mouse button or Z gives the full pressure.
 		local squeeze = if lt > Feel.LENS_START then (lt - Feel.LENS_START) / (1 - Feel.LENS_START) else 0
 		if Input:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) or Input:IsKeyDown(Enum.KeyCode.Z) then squeeze = 1 end
@@ -311,7 +457,13 @@ return function(shared)
 			local rig = Gait.own
 			local amp, phase = if rig then rig.amp * (1 - raise) else 0, (if rig then rig.phase else 0) + math.pi / 4
 			local bob = flat.RightVector * math.cos(phase) * 0.022 * amp * METRE + Vector3.new(0, math.sin(2 * phase) * 0.03 * amp * METRE, 0)
-			at = CFrame.new(eye + bob) * turn * CFrame.new(SIGHT * raise) * CFrame.Angles(0, 0, -0.065 * raise)
+			-- 👁️ Through its own eye the body is drawn, all but its head (rax/view.mjs:8795): the eye is 20 cm ahead
+			-- of the neck, so looking down the chest is under the chin, the hands are in view and the legs stride
+			-- out in front; and further ahead still the more it looks down, 12 cm more at straight down, so the
+			-- eye is never inside the top of its own chest.
+			local down = math.clamp(-pitch / rad(80), 0, 1)
+			local ahead = flat.LookVector * (0.20 + 0.12 * down * down) * METRE
+			at = CFrame.new(eye + ahead + bob) * turn * CFrame.new(SIGHT * raise) * CFrame.Angles(0, 0, -0.065 * raise)
 			trail, meet = nil, nil
 		else
 			-- rax's third person (view.mjs 5579) is the POVkite's lens: the eye trails the head, and sits back along the look and a
@@ -348,10 +500,12 @@ return function(shared)
 		local half = math.tan(rad(Feel.FOV) / 2) / math.min(1, size.X / size.Y) / lens
 		camera.FieldOfView = math.min(120, math.deg(2 * math.atan(half)))
 
-		-- In first person only the gun and its arm are seen. (The arm is posed in Gait.luau.)
+		-- In first person the head is not drawn, nor what is worn on it: the rest of the body is. (Posed in Gait.luau.)
 		for _, part in body:GetDescendants() do
 			if part:IsA("BasePart") or part:IsA("Decal") then
-				part.LocalTransparencyModifier = if first and not (tool and (kept[part.Name] or part:IsDescendantOf(tool))) then 1 else 0
+				local worn = part:FindFirstAncestorOfClass("Accessory")
+				local onHead = part.Name == "Head" or (part.Parent and part.Parent.Name == "Head") or (worn ~= nil and not (tool and part:IsDescendantOf(tool)))
+				part.LocalTransparencyModifier = if first and onHead then 1 else 0
 			end
 		end
 

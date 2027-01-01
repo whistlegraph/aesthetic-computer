@@ -43,20 +43,78 @@ function Horde:one(at, color)
 	human.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	human.Parent = model
 	model.PrimaryPart = root
-	human.Died:Connect(function()
-		root:Destroy()
-		for _, part in model:GetChildren() do
-			if part:IsA("BasePart") then
-				part.CanCollide, part.Massless = true, false
-				part.AssemblyLinearVelocity = Vector3.new(math.random(-12, 12), math.random(18, 34), math.random(-12, 12))
-			end
-		end
-		Debris:AddItem(model, 2.5)
-	end)
 	model.Parent = self.folder
 	-- The server walks it, so no player's machine has to.
 	pcall(function() root:SetNetworkOwner(nil) end)
 	return model
+end
+
+-- 🧟 A round kills it (rax/match.mjs:2352: any round, and the round flies on). What is left is a jointed
+-- body (rax/gore.mjs bodyGib, gore-body.mjs), here on Roblox's own joints and physics: each part pushed
+-- by the round, 6.5 m/s where it struck and none 1.1 m off; the trunk spun; and a limb or the head that
+-- was struck torn off, thrown 4 to 7 m/s along the round and 2 to 4.5 up. It lies 9 seconds
+-- (CORPSE_SECONDS) and is gone at once, and there are at most 8.
+-- → where its middle was, and the part torn off (or nil)
+local METRE = 1 / 0.3
+local function rnd(a, b) return a + math.random() * (b - a) end
+function Horde:kill(model, struck, at, way)
+	if model:GetAttribute("Dead") or model.Parent ~= self.folder then return nil end
+	model:SetAttribute("Dead", true)
+	local root, chest, head = model.PrimaryPart, model:FindFirstChild("Chest"), model:FindFirstChild("Head")
+	if not (root and chest and head) then model:Destroy() return nil end
+	local middle = root.Position
+	local torn = if struck == head or struck.Name == "Eye" then head elseif struck.Name == "Arm" or struck.Name == "Leg" then struck else nil
+	local bodies = workspace:FindFirstChild("Bodies")
+	if not bodies then
+		bodies = Instance.new("Folder")
+		bodies.Name, bodies.Parent = "Bodies", workspace
+	end
+	local body = Instance.new("Model")
+	body.Name = "Body"
+	local parts = {}
+	for _, p in model:GetChildren() do
+		if p:IsA("BasePart") and p ~= root then table.insert(parts, p) end
+	end
+	for _, p in parts do
+		local weld = p:FindFirstChildOfClass("WeldConstraint")
+		p.Massless = false
+		if p.Name == "Eye" then
+			if weld then weld.Part0 = head end
+		else
+			if weld then weld:Destroy() end
+			p.CanCollide = true
+			if p ~= chest and p ~= torn then
+				-- (Where it hangs from the trunk: the neck, a shoulder, a hip.)
+				local hang = if p == head then Vector3.new(0, -0.65, 0) elseif p.Name == "Arm" then Vector3.new(0, 0, 1.1) else Vector3.new(0, 1, 0)
+				local a0, a1, joint, apart = Instance.new("Attachment"), Instance.new("Attachment"), Instance.new("BallSocketConstraint"), Instance.new("NoCollisionConstraint")
+				a1.Position, a1.Parent = hang, p
+				a0.Position, a0.Parent = chest.CFrame:PointToObjectSpace(p.CFrame:PointToWorldSpace(hang)), chest
+				joint.Attachment0, joint.Attachment1, joint.LimitsEnabled, joint.UpperAngle, joint.Parent = a0, a1, true, 70, p
+				apart.Part0, apart.Part1, apart.Parent = chest, p, p
+			end
+		end
+		p.Parent = body
+	end
+	model:Destroy()
+	body.Parent = bodies
+	for _, p in parts do
+		if p.Name ~= "Eye" then
+			pcall(function() p:SetNetworkOwner(nil) end)
+			local k = 6.5 * math.max(0, 1 - (p.Position - at).Magnitude / METRE / 1.1)
+			p.AssemblyLinearVelocity = Vector3.new(way.X * k, way.Y * k * 0.4 + 0.3, way.Z * k) * METRE
+		end
+	end
+	chest.AssemblyAngularVelocity = Vector3.new(rnd(-1.2, 1.2), rnd(-2.5, 2.5), rnd(-1.2, 1.2))
+	if torn then
+		local flat = Vector3.new(way.X, 0, way.Z)
+		flat = if flat.Magnitude > 0.01 then flat.Unit else Vector3.zAxis
+		torn.AssemblyLinearVelocity = (flat * rnd(4, 7) + Vector3.new(0, rnd(2, 4.5), 0)) * METRE
+		torn.AssemblyAngularVelocity = Vector3.new(rnd(-11, 11), rnd(-11, 11), rnd(-11, 11))
+	end
+	local lying = bodies:GetChildren()
+	for i = 1, #lying - 8 do lying[i]:Destroy() end
+	Debris:AddItem(body, 9)
+	return middle, torn, chest
 end
 
 -- A crowd around x, z, wider the more there are. → how many came

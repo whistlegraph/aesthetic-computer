@@ -66,7 +66,7 @@ function Arms.new(shared)
 	shot.Name, shot.Parent = "Shot", shared
 	local weak = { __mode = "k" }
 	local self = setmetatable({ shot = shot, on = false, last = setmetatable({}, weak), rounds = setmetatable({}, weak), has = setmetatable({}, weak), let = setmetatable({}, weak), items = {}, flying = {}, run = setmetatable({}, weak), handed = setmetatable({}, weak) }, Arms)
-	shot.OnServerEvent:Connect(function(player, to) self:fire(player, to) end)
+	shot.OnServerEvent:Connect(function(player, to, muzzle) self:fire(player, to, muzzle) end)
 	-- X: drop what is held, or with empty hands take the nearest thing on the floor.
 	local use = Instance.new("RemoteEvent")
 	use.Name, use.Parent = "Use", shared
@@ -138,7 +138,7 @@ function Arms:lay(at)
 	-- Its label, as rax says a thing's name over it: the gun's code.
 	local label = Instance.new("BillboardGui")
 	label.Name, label.Adornee, label.AlwaysOnTop, label.StudsOffset, label.LightInfluence = "Label", handle, true, Vector3.new(0, 3.2, 0), 0
-	local letters, wide = Type.draw(label, Arms.CODE, Color3.fromHex("ffe066"), 3, nil, true)
+	local letters, wide = Type.code(label, Arms.CODE, 3, nil, true)
 	label.Size, label.Parent = UDim2.fromOffset((wide + 1) * 3, 33), item
 	letters.Position = UDim2.fromOffset(0, 0)
 	item.PrimaryPart, item.Parent = handle, workspace
@@ -160,6 +160,8 @@ function Arms:use(player)
 	local root = body and body:FindFirstChild("HumanoidRootPart")
 	if not root then return end
 	if body:FindFirstChild(Arms.NAME) then return self:drop(player) end
+	-- A can in the hand is dropped, and with empty hands a board is stepped off (server/Things.luau).
+	if self.held and self.held(player) then return end
 	-- With empty hands at a game's stone, X presses it (server/Scheme.luau).
 	if self.press and self.press(player) then return end
 	local near, best = nil, 14
@@ -177,7 +179,7 @@ function Arms:step()
 		for _, player in Players:GetPlayers() do
 			local body = player.Character
 			local root = body and body:FindFirstChild("HumanoidRootPart")
-			if root and not self.has[player] and now - (self.let[player] or -10) > 1.5 and (item.PrimaryPart.Position - root.Position).Magnitude < 5 then
+			if root and not self.has[player] and not (self.busy and self.busy(player)) and now - (self.let[player] or -10) > 1.5 and (item.PrimaryPart.Position - root.Position).Magnitude < 5 then
 				self:take(player, item)
 				break
 			end
@@ -185,7 +187,7 @@ function Arms:step()
 	end
 end
 
-function Arms:fire(player, to)
+function Arms:fire(player, to, muzzle)
 	local body = player.Character
 	local held, head = body and body:FindFirstChild(Arms.NAME), body and body:FindFirstChild("Head")
 	if not held or not head or typeof(to) ~= "Vector3" or to ~= to then return end
@@ -205,25 +207,28 @@ function Arms:fire(player, to)
 		end)
 	end
 	local barrel = held:FindFirstChild("Barrel")
-	-- The round leaves the muzzle toward where the eye looks. (From the head when the muzzle is in a wall.)
-	local from = if barrel then barrel.Position else head.Position
+	-- The round leaves the barrel's end toward where the eye looks (rax/world.mjs muzzleAt): where its holder
+	-- sees that end, if that is a place a hand could be, else where the room has it. (From the head when
+	-- the muzzle is in a wall: rax's clearHand.)
+	local from = if barrel then (barrel.CFrame * CFrame.new(0, 0, -barrel.Size.Z / 2)).Position else head.Position
+	if typeof(muzzle) == "Vector3" and muzzle == muzzle and (muzzle - head.Position).Magnitude < 8 then from = muzzle end
 	local params = RaycastParams.new()
 	params.FilterDescendantsInstances, params.IgnoreWater = { body }, true
 	if workspace:Raycast(head.Position, from - head.Position, params) then from = head.Position end
 	local way = to - from
 	if not (way.Magnitude > 0.1) then return end
-	local round = Instance.new("Part")
-	round.Name, round.Shape, round.Size = "Round", Enum.PartType.Ball, Vector3.new(0.45, 0.45, 0.45)
-	round.Material, round.Color = Enum.Material.Neon, Color3.fromHex("ffe066")
-	round.Anchored, round.CanCollide, round.CanQuery, round.CanTouch, round.CastShadow = true, false, false, false, false
-	round.Position, round.Parent = from, workspace
-	table.insert(self.flying, { part = round, at = from, v = way.Unit * Feel.ROUND, bounces = 0, by = body, born = now })
+	-- The round is the room's to fly and to count (Arms:fly). What is seen of it is each screen's own: told
+	-- where it left and which way, a screen flies it by the same rule at its own frames (client/Gun.luau),
+	-- and the shooter's screen does not wait to be told.
+	self.count = (self.count or 0) + 1
+	local id = self.count
+	table.insert(self.flying, { id = id, at = from, v = way.Unit * Feel.ROUND, bounces = 0, by = body, born = now })
 	-- Each round of a run is a step further up an arpeggio and down again. A pause of 0.4 s starts it over.
 	local run = self.run[player]
 	run = if run and now - run.at < 0.4 then { n = run.n + 1, at = now } else { n = 0, at = now }
 	self.run[player] = run
-	self.shot:FireAllClients("shot", from, player, run.n)
-	while #self.flying > 36 do table.remove(self.flying, 1).part:Destroy() end
+	self.shot:FireAllClients("shot", from, player, run.n, way.Unit, id)
+	while #self.flying > 36 do self.shot:FireAllClients("gone", table.remove(self.flying, 1).id) end
 end
 
 -- rax's rounds (rax/match.mjs stepBullets): a round flies straight at 32 m/s with no clock on it,
@@ -235,7 +240,7 @@ function Arms:fly(dt)
 		local r, left = self.flying[i], Feel.ROUND * dt
 		local params = RaycastParams.new()
 		params.IgnoreWater = true
-		params.FilterDescendantsInstances = if now - r.born < 0.25 then { r.by, r.part } else { r.part }
+		params.FilterDescendantsInstances = if now - r.born < 0.25 then { r.by } else {}
 		local dead = false
 		while left > 0.01 and not dead do
 			local way = r.v.Unit
@@ -253,9 +258,11 @@ function Arms:fly(dt)
 				r.at = hit.Position
 			elseif met == "stop" then
 				dead = true
+			elseif human and self.fell and self.fell(model, hit.Instance, hit.Position, way, r.by) then
+				-- (A zombie: any round kills it, and the round flies on. rax/match.mjs:2352)
+				left -= (hit.Position - r.at).Magnitude + 0.5
+				r.at = hit.Position + way * 0.5
 			elseif human then
-				-- It hurts a zombie and no player.
-				if not Players:GetPlayerFromCharacter(model) then human:TakeDamage(Feel.HIT) end
 				dead = true
 			else
 				left -= (hit.Position - r.at).Magnitude
@@ -267,10 +274,8 @@ function Arms:fly(dt)
 			end
 		end
 		if dead or r.at.Y < -200 or r.at.Magnitude > 4000 then
-			r.part:Destroy()
+			self.shot:FireAllClients("gone", r.id)
 			table.remove(self.flying, i)
-		else
-			r.part.Position = r.at
 		end
 	end
 end

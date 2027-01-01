@@ -21,7 +21,7 @@ return function(shared)
 		if at then
 			local spot = Instance.new("Attachment")
 			spot.WorldPosition, spot.Parent = at, workspace.Terrain
-			s.RollOffMaxDistance, s.RollOffMinDistance, s.Parent = 400, 20, spot
+			s.RollOffMode, s.RollOffMaxDistance, s.RollOffMinDistance, s.Parent = Enum.RollOffMode.InverseTapered, 200, 20, spot
 			game:GetService("Debris"):AddItem(spot, 2)
 		else
 			s.Parent = SoundService
@@ -30,7 +30,9 @@ return function(shared)
 		s:Play()
 	end
 	shared:WaitForChild("Heads").OnClientEvent:Connect(function(what, at, who)
-		if what == "pop" then sound("headpop", 0.08, at)
+		if what == "pop" then
+			sound("headpop", 0.08, at)
+			require(script.Parent:WaitForChild("Gore")).pop(at)
 		elseif what == "bump" then sound("headbump", 0.12, at)
 		elseif what == "warn" then
 			if who == me then sound("bitewarn", 0.085) end

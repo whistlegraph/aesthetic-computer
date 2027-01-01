@@ -23,17 +23,19 @@ local GLOW = Color3.fromRGB(255, 240, 170) -- a lit stone (a guess at rax's)
 local SPOKES, SPEED = 56, 1.8 -- the tub's way through the water, m/s
 
 -- → the mesh, its part, and the ids of its points and of their colours
-local function make(points, colors, faces, name)
+local function make(points, colors, faces, name, uvs)
 	local mesh = AssetService:CreateEditableMesh()
-	local vids, cids = table.create(#points), table.create(#points)
+	local vids, cids, uids = table.create(#points), table.create(#points), {}
 	for i, p in points do
 		vids[i] = mesh:AddVertex(p)
 		cids[i] = mesh:AddColor(colors[i], 1)
+		if uvs then uids[i] = mesh:AddUV(uvs[i]) end
 	end
 	for f = 1, #faces, 3 do
 		local a, b, c = faces[f], faces[f + 1], faces[f + 2]
 		local id = mesh:AddTriangle(vids[a], vids[b], vids[c])
 		mesh:SetFaceColors(id, { cids[a], cids[b], cids[c] })
+		if uvs then mesh:SetFaceUVs(id, { uids[a], uids[b], uids[c] }) end
 	end
 	local part = AssetService:CreateMeshPartAsync(Content.fromObject(mesh))
 	part.Name, part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch = name, true, false, false, false
@@ -116,7 +118,71 @@ return function(shared)
 			table.insert(points, Vector3.new(x, made.points[i + 1] - middle, z) * METRE)
 			table.insert(colors, Color3.new(made.colors[i], made.colors[i + 1], made.colors[i + 2]))
 		end
-		local mesh, part, _, cids = make(points, colors, made.faces, "Stones")
+		-- (A face wholly inside the ring is left out: drawn on the ring it would lie across the hole.)
+		local faces = {}
+		local function inside(id)
+			local x, z = made.points[id * 3 - 2], made.points[id * 3]
+			return x * x + z * z < 3.74 * 3.74
+		end
+		for i = 1, #made.faces, 3 do
+			local a, b, c = made.faces[i], made.faces[i + 1], made.faces[i + 2]
+			if not (inside(a) and inside(b) and inside(c)) then
+				table.insert(faces, a)
+				table.insert(faces, b)
+				table.insert(faces, c)
+			end
+		end
+		-- 🪨 The stones' mineral (rax/platform-material.mjs basaltPixels, the flagstone tile; flagstones.mjs
+		-- flagstoneGround): one honed basalt tile of dark grains, pale flakes and a vein, 1.7 of it to the
+		-- metre, turned a sixteenth of a half turn more on each stone, over the stone's own colour.
+		-- (rax lays it by the bowl unrolled; here by the ground under the stone, so it is a little tight on the bank.)
+		local uvs = table.create(#points, Vector2.zero)
+		for n, cell in made.cells do
+			local turn = (n % 16) * math.pi / 8
+			local cos, sin = math.cos(turn), math.sin(turn)
+			for id = cell.first, cell.first + cell.count - 1 do
+				local x, z = made.points[id * 3 - 2] * 1.7, made.points[id * 3] * 1.7
+				uvs[id] = Vector2.new(cos * x + sin * z, -sin * x + cos * z)
+			end
+		end
+		local mesh, part, _, cids = make(points, colors, faces, "Stones", uvs)
+		pcall(function()
+			local W = 256
+			local tile, px = AssetService:CreateEditableImage({ Size = Vector2.new(W, W) }), buffer.create(W * W * 4)
+			local function wave(x, y) return math.sin(2 * math.pi * x) * math.cos(2 * math.pi * y) end
+			local function grainAt(x, y)
+				local n = bit32.bxor((x + 417) * 374761393, (y + 129) * 668265263)
+				n = bit32.band(n, 0xffffffff)
+				n = bit32.bxor(n, bit32.rshift(n, 13))
+				return ((n % 65536) * 1274126177 % 4294967296) / 4294967296
+			end
+			for y = 0, W - 1 do
+				for x = 0, W - 1 do
+					local u, v, grain = x / W, y / W, grainAt(x, y)
+					local coal = wave(2 * u + wave(u, v) * 0.16, v) + 0.38 * wave(4 * u, 3 * v)
+					local vein = math.max(0, 1 - math.abs(math.sin(2 * math.pi * (2 * u + v + 0.23 * wave(u, v) + 0.045 * wave(4 * u, 2 * v)))) * 18)
+					local flake = if grain > 0.965 then 24 elseif grain < 0.085 then -15 else 0
+					local gray = 79 + coal * 12 + grain * 14 + flake + vein * 24
+					-- (rax's tile is about 212 where the stone is plain; here that is white, so a stone keeps its colour.)
+					local value = (212 + (gray - 87) * 1.15) * 255 / 222
+					local i = (y * W + x) * 4
+					buffer.writeu8(px, i, math.clamp(math.floor(value + coal * 3), 0, 255))
+					buffer.writeu8(px, i + 1, math.clamp(math.floor(value), 0, 255))
+					buffer.writeu8(px, i + 2, math.clamp(math.floor(value - coal * 4), 0, 255))
+					buffer.writeu8(px, i + 3, 255)
+				end
+			end
+			tile:WritePixelsBuffer(Vector2.zero, Vector2.new(W, W), px)
+			part.TextureContent = Content.fromObject(tile)
+		end)
+		-- (The sea's patina, client/Sea.luau: every point's colour through `with`, from the stone as it was cut.)
+		local cut = table.clone(colors)
+		Stones.tint = function(with)
+			for id = 1, #cut do
+				colors[id] = with(made.points[id * 3 - 2], made.points[id * 3], cut[id])
+				mesh:SetColor(cids[id], colors[id])
+			end
+		end
 		Stones.light = function(cell, level)
 			for id = cell.first, cell.first + cell.count - 1 do
 				local reach = if id == cell.first then 1 elseif (id - cell.first) % 2 == 1 then 0.85 else 0.35 -- (middle, face, joint)

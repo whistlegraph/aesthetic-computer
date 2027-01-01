@@ -28,7 +28,7 @@ return function(shared)
 		local s = Instance.new("Sound")
 		s.SoundId, s.PlaybackSpeed = id, Stones.hz(cell.step) / Stones.hz(sample[2])
 		s.Volume = (0.35 + 0.55 * strength) * (1 - 0.45 * cell.step / 23) * (if mine then 1 else 0.78)
-		s.RollOffMode, s.RollOffMinDistance, s.RollOffMaxDistance = Enum.RollOffMode.InverseTapered, 14, 160
+		s.RollOffMode, s.RollOffMinDistance, s.RollOffMaxDistance = Enum.RollOffMode.InverseTapered, 14, 200
 		s.Parent = at
 		s:Play()
 		table.insert(ringing, s)

@@ -14,6 +14,17 @@ function Works.new(clean)
 		self.horde:step()
 		self.arms:step()
 	end end)
+	-- A round that meets a zombie (server/Arms.luau fly). → true when it was one
+	self.arms.fell = function(model, struck, at, way, by)
+		if model.Parent ~= self.horde.folder then return false end
+		local middle, torn, chest = self.horde:kill(model, struck, at, way)
+		if middle then
+			local player = by and game:GetService("Players"):GetPlayerFromCharacter(by)
+			self.arms.shot:FireAllClients("gib", middle, way, torn, chest, player)
+			if player then player:SetAttribute("Kills", (player:GetAttribute("Kills") or 0) + 1) end
+		end
+		return true
+	end
 	return self
 end
 

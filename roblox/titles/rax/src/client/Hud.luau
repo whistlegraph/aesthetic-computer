@@ -19,9 +19,9 @@ local INTRO, STILL = 14, 2.5 -- seconds the keys stay after the gun is taken, an
 local NEWS = 7 -- seconds the update line stays
 local LEGEND = {
 	pad = { "[LS] move / [RS] look", "[A] jump" },
-	padGun = { "[LS] move / [RS] look", "[RT] fire / [LT] zoom", "[A] jump / [L3] dash", "[Y] camera / [X] drop", "[DOWN] board" },
+	padGun = { "[LS] move / [RS] look", "[RT] fire / [LT] zoom", "[A] jump / [L3] dash", "[Y] camera / [X] drop" },
 	keys = { "[w][a][s][d] move", "[space] jump" },
-	keysGun = { "[w][a][s][d] move / [mouse] look", "[click] fire / [z] zoom", "[space] jump / [v] camera / [x] drop", "[b] board" },
+	keysGun = { "[w][a][s][d] move / [mouse] look", "[click] fire / [z] zoom", "[space] jump / [v] camera / [x] drop" },
 }
 -- What a PlayStation pad calls them.
 local SHAPES = { A = "✕", B = "○", X = "□", Y = "△", RT = "R2", LT = "L2" }
@@ -208,27 +208,50 @@ return function(shared)
 		end)
 	end
 
+	-- The line under the place. It is laid by the screen's own pixel and margins, so it is written again when
+	-- they are first known and when they change (it used to be written once, by the numbers of a screen not
+	-- yet measured, and lay over the place). Too long for one row, it goes on in rows under it.
+	local saying, layNews = nil, nil
+	layNews = function()
+		news:ClearAllChildren()
+		if not saying or os.clock() > saying.till then return end
+		local room = (view.X - 2 * safeX) / unit
+		local face = if Type.wide(saying.text) > room then "small" else nil
+		local rows, now_ = {}, ""
+		for word in saying.text:gmatch("%S+") do
+			local next_ = if now_ == "" then word else now_ .. " " .. word
+			if Type.wide(next_, face) > room and now_ ~= "" then
+				table.insert(rows, now_)
+				now_ = word
+			else now_ = next_ end
+		end
+		table.insert(rows, now_)
+		news.Position = UDim2.fromOffset(safeX, safeY + 13 * unit)
+		for i, text in rows do
+			local line = Instance.new("Frame")
+			line.BackgroundTransparency, line.BorderSizePixel, line.Position, line.Parent = 1, 0, UDim2.fromOffset(0, (i - 1) * (if face then 9 else 11) * unit), news
+			row(line, { { text = text, color = saying.color, face = face } }, {})
+		end
+	end
+	local function say(text, color)
+		saying = { text = text, color = color, till = os.clock() + NEWS }
+		layNews()
+		task.delay(NEWS + 0.05, layNews)
+	end
 	-- What the last update changed, under the place, for a while after it is known.
 	local told = false
 	local function tell()
 		local version, _, words = tostring(shared:GetAttribute("Update") or ""):match("^(%d+) (%d+) (.+)$")
 		if told or not version then return end
 		told = true
-		local text = `New in raX. {words}.`
-		local small = Type.wide(text) * unit > view.X - 2 * safeX
-		news.Position = UDim2.fromOffset(safeX, safeY + 13 * unit)
-		write(news, { { text = text, color = hex("8fffd4"), face = if small then "small" else nil } })
-		task.delay(NEWS, function() news:ClearAllChildren() end)
+		say(`New in raX. {words}.`, hex("8fffd4"))
 	end
 	shared:GetAttributeChangedSignal("Update"):Connect(tell)
 	-- What is said to the room from outside, on the same line.
 	shared:GetAttributeChangedSignal("Said"):Connect(function()
 		local words = tostring(shared:GetAttribute("Said") or ""):match("^%S+ (.+)$")
 		if not words then return end
-		local small = Type.wide(words) * unit > view.X - 2 * safeX
-		news.Position = UDim2.fromOffset(safeX, safeY + 13 * unit)
-		write(news, { { text = words, color = white, face = if small then "small" else nil } })
-		task.delay(NEWS, function() news:ClearAllChildren() end)
+		say(words, white)
 	end)
 
 	local function device()
@@ -280,6 +303,7 @@ return function(shared)
 			legend(which, names)
 			corner()
 			line()
+			layNews()
 			lastPlace, lastClock, lastFilled, beatLit, beatSaid, lastRounds = "", "", nil, nil, nil, nil
 		end
 		tell()

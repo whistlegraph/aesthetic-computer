@@ -1,7 +1,8 @@
 -- rax's skateboard (rax/skateboard.mjs), its rolling part. The board is run here as numbers on the
 -- bowl's own shape, and the body is put where they say: a Roblox body cannot roll up a bank.
 --
---   D-pad down, or B on the keys   on the board, and off it
+--   walk on to a board             on it (it lies in the room: server/Things.luau)
+--   X with empty hands             off it, and it lies where you were
 --   left stick ahead               the throttle: it closes on 21 m/s on the flat
 --   left stick back                against the roll: a powerslide to a stop
 --   left stick across              carve, sharper the slower it goes
@@ -80,11 +81,19 @@ return function(shared)
 	local function on()
 		local body = me.Character
 		local human, root = body and body:FindFirstChildOfClass("Humanoid"), body and body:FindFirstChild("HumanoidRootPart")
-		if not human or not root or human.Health <= 0 then say("no body") return end
+		if not human or not root or human.Health <= 0 then
+			say("no body")
+			ride:FireServer(false)
+			return
+		end
 		local seat = human.HipHeight + root.Size.Y / 2
 		local at = (root.Position - Vector3.new(0, seat, 0)) * 0.3
 		local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
-		if look.Magnitude < 0.1 or math.sqrt(at.X ^ 2 + at.Z ^ 2) > RAIL then say("not on the bowl") return end
+		if look.Magnitude < 0.1 or math.sqrt(at.X ^ 2 + at.Z ^ 2) > RAIL then
+			say("not on the bowl")
+			ride:FireServer(false)
+			return
+		end
 		local v = root.AssemblyLinearVelocity * 0.3
 		b = { x = at.X, y = at.Y, z = at.Z, nose = look.Unit, speed = v:Dot(look.Unit), air = true, v = v, seat = seat, up = Vector3.yAxis, was = 0 }
 		human.PlatformStand = true
@@ -103,10 +112,10 @@ return function(shared)
 		ride:FireServer(true)
 		say("on")
 	end
-	local function toggle() if b then off() else on() end end
-	local wasDown = false
-	Input.InputBegan:Connect(function(input, taken)
-		if input.KeyCode == Enum.KeyCode.B and not taken then toggle() end
+	-- 🛹 The board is a thing in the room (server/Things.luau): walked on to, it is ridden, and X with
+	-- empty hands steps off it. The room says which.
+	ride.OnClientEvent:Connect(function(mount)
+		if mount and not b then on() elseif not mount and b then off() end
 	end)
 	local jump = false
 	Input.JumpRequest:Connect(function() jump = true end)
@@ -121,10 +130,6 @@ return function(shared)
 	local broke = false
 	Run.Heartbeat:Connect(function(dt)
 		local fine, err = pcall(function()
-		local pads = Input:GetConnectedGamepads()
-		local down = #pads > 0 and Input:IsGamepadButtonDown(pads[1], Enum.KeyCode.DPadDown)
-		if down and not wasDown then toggle() end
-		wasDown = down
 		if not b then jump = false return end
 		local body = me.Character
 		local human, root = body and body:FindFirstChildOfClass("Humanoid"), body and body:FindFirstChild("HumanoidRootPart")

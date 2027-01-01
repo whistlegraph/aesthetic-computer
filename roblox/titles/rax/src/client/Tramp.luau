@@ -14,6 +14,7 @@ local SIDE, STEP = 40, 1 / 15 -- cells across the picture, and seconds between i
 local clamp = math.clamp
 
 return function()
+	local Tide = require(game:GetService("ReplicatedStorage"):WaitForChild("Rax"):WaitForChild("Tide"))
 	local me = Players.LocalPlayer
 	local bowl = workspace:WaitForChild("Bowl")
 	local function bed(name)
@@ -48,9 +49,13 @@ return function()
 		end
 		return clamp(3 + 3 * arm(u, v), 0, 6), clamp(3 + 3 * arm(v, u), 0, 6)
 	end
+	-- (The cloth is stepped in sixtieths and drawn by the frame: what is drawn is between its last two
+	-- steps, `between` of the way, so a frame that falls between steps is not a jolt.)
+	local before, between = table.create(N * N, 0), 1
 	local function node(i, j)
 		if i <= 0 or j <= 0 or i >= N - 1 or j >= N - 1 then return 0 end
-		return heights[j * N + i + 1]
+		local k = j * N + i + 1
+		return before[k] + (heights[k] - before[k]) * between
 	end
 	local function curve(p, q, r, s, t) -- (Catmull-Rom: through four nodes in a row, between the middle two)
 		return q + 0.5 * t * (r - p + t * (2 * p - 5 * q + 4 * r - s + t * (3 * (q - r) + s - p)))
@@ -77,6 +82,7 @@ return function()
 	end
 	local function clothStep(dt)
 		if not moving then return end
+		table.move(heights, 1, N * N, 1, before)
 		for j = 1, N - 2 do
 			for i = 1, N - 2 do
 				local k = j * N + i + 1
@@ -96,7 +102,7 @@ return function()
 		end
 		if still then
 			moving = false
-			for k = 1, N * N do heights[k], speeds[k] = 0, 0 end
+			for k = 1, N * N do heights[k], speeds[k], before[k] = 0, 0, 0 end
 		end
 	end
 
@@ -106,35 +112,36 @@ return function()
 	local now, was = table.create(SIDE * SIDE * 3, 0), table.create(SIDE * SIDE * 3, 0)
 	local TEAL = Color3.fromHex("559b98")
 	local paint, shape -- paint(): the picture on to the cloth. shape(): the cloth to its nodes.
+	-- The cloth's picture is a texture when the room allows one, and the cloth a mesh under it. The picture is
+	-- 128 by 128 and the texture BLOCK times that, so its pixels stay square and hard under Roblox's smoothing.
+	local BLOCK = 8
+	local TEX = 128 * BLOCK
+	local image, pixels, roz, resize = nil, nil, nil, nil
 	local meshed = pcall(function()
 		local Assets = game:GetService("AssetService")
+		local RINGS, SPOKES, CLOTH = 16, 64, HALF - 0.09 -- (rax/trampoline-props.mjs bowlBed: 16 rings of 64, the cloth out to the springs)
+		local SCREEN = 0xdb / 255 -- (under white, so the lit side of a dent has somewhere to go)
+		image = Assets:CreateEditableImage({ Size = Vector2.new(TEX, TEX) })
+		pixels = buffer.create(TEX * TEX * 4)
 		local mesh = Assets:CreateEditableMesh()
-		local RINGS, SPOKES, CLOTH = 18, 64, HALF - 0.09
-		local spots, vids, cids = {}, {}, {}
-		local function add(x, z, color, free)
-			local id = #spots + 1
-			vids[id] = mesh:AddVertex(Vector3.new(x, 0, z) * METRE)
-			cids[id] = mesh:AddColor(color, 1)
-			spots[id] = { x = x, z = z, free = free, cell = (clamp(math.floor((0.5 + z / (2 * HALF)) * SIDE), 0, SIDE - 1) * SIDE + clamp(math.floor((0.5 + x / (2 * HALF)) * SIDE), 0, SIDE - 1)) * 3 }
-			return id
+		local spots = {}
+		local function add(x, z, free)
+			table.insert(spots, { x = x, z = z, free = free, v = mesh:AddVertex(Vector3.new(x, 0, z) * METRE), uv = mesh:AddUV(Vector2.new(0.5 + x / (2 * CLOTH), 0.5 + z / (2 * CLOTH))), c = mesh:AddColor(Color3.new(SCREEN, SCREEN, SCREEN), 1) })
+			return #spots
 		end
-		local rows = { { add(0, 0, TEAL, true) } }
-		local radii = {}
-		for ring = 1, RINGS do radii[ring] = CLOTH * ring / RINGS end
-		table.insert(radii, HALF) -- (the springs)
-		table.insert(radii, HALF + 0.14) -- (the drain ring)
-		for ring, radius in radii do
-			local row = {}
+		local rows = { { add(0, 0, true) } }
+		for ring = 1, RINGS do
+			local row, radius = {}, CLOTH * ring / RINGS
 			for s = 0, SPOKES - 1 do
 				local a = s / SPOKES * 2 * math.pi
-				local color = if ring <= RINGS then TEAL elseif ring == RINGS + 1 then Color3.fromHex(if s % 2 == 0 then "0b0e11" else "59676d") else Color3.fromHex("081620")
-				row[s + 1] = add(math.sin(a) * radius, math.cos(a) * radius, color, ring < RINGS)
+				row[s + 1] = add(math.sin(a) * radius, math.cos(a) * radius, true)
 			end
 			rows[ring + 1] = row
 		end
 		local function face(p, q, r)
-			local id = mesh:AddTriangle(vids[p], vids[q], vids[r])
-			mesh:SetFaceColors(id, { cids[p], cids[q], cids[r] })
+			local id = mesh:AddTriangle(spots[p].v, spots[q].v, spots[r].v)
+			mesh:SetFaceUVs(id, { spots[p].uv, spots[q].uv, spots[r].uv })
+			mesh:SetFaceColors(id, { spots[p].c, spots[q].c, spots[r].c })
 		end
 		for s = 1, SPOKES do
 			local next = s % SPOKES + 1
@@ -149,27 +156,84 @@ return function()
 		local part = Assets:CreateMeshPartAsync(Content.fromObject(mesh))
 		part.Name, part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch = "Cloth", true, false, false, false
 		part.DoubleSided, part.Color, part.Material = true, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic
+		part.TextureContent = Content.fromObject(image)
+		-- (A machine that cannot carry the texture gets a smaller one: the same picture in softer pixels.)
+		resize = function(block)
+			BLOCK, TEX = block, 128 * block
+			local old = image
+			image = Assets:CreateEditableImage({ Size = Vector2.new(TEX, TEX) })
+			pixels = buffer.create(TEX * TEX * 4)
+			part.TextureContent = Content.fromObject(image)
+			old:Destroy()
+		end
 		part.CFrame, part.Parent = CFrame.new(tramp.x * METRE, (tramp.y + 0.006) * METRE, tramp.z * METRE), bowl
+		-- The springs and the drain ring round it, in their own colours.
+		local rim = Assets:CreateEditableMesh()
+		local rings = {}
+		for ring, radius in { CLOTH, HALF, HALF + 0.14 } do
+			rings[ring] = {}
+			for s = 0, SPOKES - 1 do
+				local a = s / SPOKES * 2 * math.pi
+				local color = if ring < 3 then Color3.fromHex(if s % 2 == 0 then "0b0e11" else "59676d") else Color3.fromHex("081620")
+				rings[ring][s + 1] = { x = math.sin(a) * radius, z = math.cos(a) * radius, v = rim:AddVertex(Vector3.new(math.sin(a) * radius, 0, math.cos(a) * radius) * METRE), c = rim:AddColor(color, 1) }
+			end
+		end
+		for s = 1, SPOKES do
+			local next = s % SPOKES + 1
+			for ring = 1, 2 do
+				local p, q, r, t = rings[ring][s], rings[ring + 1][s], rings[ring + 1][next], rings[ring][next]
+				rim:SetFaceColors(rim:AddTriangle(p.v, q.v, r.v), { p.c, q.c, r.c })
+				rim:SetFaceColors(rim:AddTriangle(p.v, r.v, t.v), { p.c, r.c, t.c })
+			end
+		end
+		local edge = Assets:CreateMeshPartAsync(Content.fromObject(rim))
+		edge.Name, edge.Anchored, edge.CanCollide, edge.CanQuery, edge.CanTouch = "ClothRim", true, false, false, false
+		edge.DoubleSided, edge.Color, edge.Material = true, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic
+		edge.CFrame, edge.Parent = part.CFrame, bowl
 		for _, name in { "Mat", "Drain" } do
 			local flat = bowl:FindFirstChild(name)
 			if flat then flat.Transparency = 1 end
 		end
+		-- The picture's cells on to the texture (rax's teal where a cell is dark).
+		local teal = 0x55 + 0x9b * 256 + 0x98 * 65536 + 4278190080
 		paint = function()
-			for id, spot in spots do
-				if spot.free or id == 1 then
-					local r, g, b = now[spot.cell + 1], now[spot.cell + 2], now[spot.cell + 3]
-					mesh:SetColor(cids[id], if r + g + b > 12 then Color3.fromRGB(math.min(255, r), math.min(255, g), math.min(255, b)) else TEAL)
+			local wide = TEX * 4
+			for y = 0, 127 do
+				local row, line = math.floor(y * SIDE / 128) * SIDE, y * BLOCK * wide
+				for x = 0, 127 do
+					local cell = (row + math.floor(x * SIDE / 128)) * 3
+					local r, g, b = now[cell + 1], now[cell + 2], now[cell + 3]
+					local v = if r + g + b > 12 then math.min(255, r // 1) + math.min(255, g // 1) * 256 + math.min(255, b // 1) * 65536 + 4278190080 else teal
+					for k = 0, BLOCK - 1 do buffer.writeu32(pixels, line + (x * BLOCK + k) * 4, v) end
 				end
+				for k = 1, BLOCK - 1 do buffer.copy(pixels, line + k * wide, pixels, line, wide) end
 			end
+			image:WritePixelsBuffer(Vector2.zero, Vector2.new(TEX, TEX), pixels)
+		end
+		-- 🫧 The cloth to its nodes, smooth shaded (rax/trampoline-props.mjs litFrom): every point takes one
+		-- light, worked out from the cloth's own slope there, so a dent is a rounded bowl of light and shadow.
+		local SUN, REACH = { -0.49, 0.78, 0.39 }, 0.09
+		local function lit(y, east, west, south, north)
+			local sx, sz = (east - west) / (2 * REACH), (south - north) / (2 * REACH)
+			local facing = (SUN[2] - sx * SUN[1] - sz * SUN[3]) / math.sqrt(sx * sx + 1 + sz * sz) / SUN[2]
+			return clamp((1 + 0.3 * y) * (1 + 2 * (facing - 1)), 0.42, 1.7)
 		end
 		local flat = true
 		shape = function()
 			if not moving and flat then return end
 			flat = not moving
-			for id, spot in spots do
-				if spot.free then mesh:SetPosition(vids[id], Vector3.new(spot.x, clothAt(spot.x, spot.z), spot.z) * METRE) end
+			for _, spot in spots do
+				local x, z = spot.x, spot.z
+				local y = clothAt(x, z)
+				mesh:SetPosition(spot.v, Vector3.new(x, y, z) * METRE)
+				local light = math.min(1, SCREEN * lit(y, clothAt(x + REACH, z), clothAt(x - REACH, z), clothAt(x, z + REACH), clothAt(x, z - REACH)))
+				mesh:SetColor(spot.c, Color3.new(light, light, light))
 			end
+			-- (The spring's end on the cloth goes with it; its other end and the drain ring stay.)
+			for _, end_ in rings[1] do rim:SetPosition(end_.v, Vector3.new(end_.x, clothAt(end_.x, end_.z), end_.z) * METRE) end
 		end
+		-- $roz is rax's own kernel when there is a texture for it (client/Roz.luau).
+		roz = require(script.Parent:WaitForChild("Roz"))(game.ReplicatedStorage:WaitForChild("Rax"))
 	end)
 	if not meshed then
 		local sheet = bowl:WaitForChild("TrampInk")
@@ -234,6 +298,8 @@ return function()
 	-- stepped 15 times a second where the piece itself runs at 60:
 	--
 	--   $bop   purple, ink, line, blur 5
+	--   ($roz is not one of these when the cloth has a texture: it is then rax's own kernel, client/Roz.luau.
+	--   The port below is what is left for a room without one.)
 	--   $roz   fade:red-blue-black-blue-red / ink (? rainbow white 0) (1s... 24 64) / line w/2 0 w/2 h /
 	--          (spin (2s... -1.125 1.125)) (zoom 1.1) / (0.5s (contrast 1.05)) /
 	--          (scroll (? -0.1 0 0.1) (? -0.1 0 0.1)) / ink (? cyan yellow magenta) 8 / circle w/2 h/2 (? 2 4 8)
@@ -344,6 +410,7 @@ return function()
 		end,
 	}
 	local running, ticks = nil, 0
+	local shown, every, pace = 0, 1, { frames = 0, spent = 0, time = 0 }
 	local feet, since = setmetatable({}, { __mode = "k" }), 0
 	local fell, streak, contact, rest, clock = 0, 0, nil, 0, 0
 	-- The cloth's two sounds (rax/sfx.mjs matLoad, matRebound): the nearest of three renders, bent the rest of the way.
@@ -380,15 +447,44 @@ return function()
 			f.down = down
 			if down then f.px, f.py = px, py end
 		end
-		-- The picture steps 15 times a second, by the piece that is on the cloth.
+		local piece = bowl:GetAttribute("Ink") or "roz"
+		if piece ~= running then
+			running, ticks, since = piece, 0, 0
+			for i = 1, #now do now[i] = 0 end
+			if roz then roz.reset() end
+		end
 		since += dt
-		if since >= STEP then
-			since = 0
-			local piece = bowl:GetAttribute("Ink") or "roz"
-			if piece ~= running then
-				running, ticks = piece, 0
-				for i = 1, #now do now[i] = 0 end
+		if piece == "roz" and roz then
+			-- $roz steps 60 times a second, as on the web: every step is taken, at most three in a frame.
+			local began = os.clock()
+			local steps = math.min(3, math.floor(since * 60 + 1e-6))
+			since = math.min(since - steps / 60, 3 / 60)
+			for _ = 1, steps do roz.step() end
+			shown += 1
+			if steps > 0 and shown % every == 0 then
+				roz.show(pixels, BLOCK)
+				image:WritePixelsBuffer(Vector2.zero, Vector2.new(TEX, TEX), pixels)
 			end
+			-- 🐢 What it costs here, every three seconds: under 50 frames a second the texture halves (8, 4, 2 to a
+			-- pixel), then the picture is shown every other frame, for as long as each step down buys frames.
+			pace.frames, pace.spent, pace.time = pace.frames + 1, pace.spent + os.clock() - began, pace.time + dt
+			if pace.time >= 3 then
+				local fps = pace.frames / pace.time
+				local note = string.format("roz block %d every %d fps %.0f cost %.2f ms", BLOCK, every, fps, pace.spent / pace.frames * 1000)
+				if fps < 50 and not pace.done and (not pace.last or fps > pace.last * 1.12) then
+					pace.last = fps
+					if BLOCK > 2 then resize(BLOCK / 2) elseif every == 1 then every = 2 else pace.done = true end
+				elseif pace.last then pace.done = true end
+				if note ~= pace.said and not pace.quiet then
+					local tell = game.ReplicatedStorage.Rax:FindFirstChild("Tell")
+					if tell then tell:FireServer(note) end
+					pace.said, pace.quiet = note, pace.done
+				end
+				pace.frames, pace.spent, pace.time = 0, 0, 0
+			end
+		elseif since >= STEP then
+			-- The other pictures step 15 times a second.
+			since = 0
 			PIECES[piece](ticks)
 			ticks += 1
 			paint()
@@ -407,7 +503,9 @@ return function()
 		local grounded = alive and human.FloorMaterial ~= Enum.Material.Air
 		local pads = Input:GetConnectedGamepads()
 		local held = Input:IsKeyDown(Enum.KeyCode.Space) or (#pads > 0 and Input:IsGamepadButtonDown(pads[1], Enum.KeyCode.ButtonA))
-		if not alive or body:GetAttribute("Riding") then
+		if not alive or body:GetAttribute("Riding") or Tide.level(select(2, Tide.now())) > 0.05 then
+			-- (Under the wave the cloth is not bouncy, and a bounce begun is let go. rax/world.mjs:1002)
+			if contact and human then human.PlatformStand = false end
 			contact = nil
 		elseif not contact and os.clock() > rest then
 			local v = root.AssemblyLinearVelocity * 0.3
@@ -434,10 +532,27 @@ return function()
 			for _, player in Players:GetPlayers() do
 				local other = player.Character
 				local foot, legs = other and other:FindFirstChild("HumanoidRootPart"), other and other:FindFirstChildOfClass("Humanoid")
-				if foot and legs and legs.FloorMaterial ~= Enum.Material.Air and not (player == me and contact) then
-					local p = (foot.Position - Vector3.new(0, legs.HipHeight + foot.Size.Y / 2, 0)) * 0.3
-					if math.sqrt((p.X - tramp.x) ^ 2 + (p.Z - tramp.z) ^ 2) < HALF and math.abs(p.Y - tramp.y) < 0.4 then press(p.X, p.Z, -25) end
+				if not foot or not legs then continue end
+				local p = (foot.Position - Vector3.new(0, legs.HipHeight + foot.Size.Y / 2, 0)) * 0.3
+				local on = math.sqrt((p.X - tramp.x) ^ 2 + (p.Z - tramp.z) ^ 2) < HALF
+				if player ~= me then
+					-- Another body's bounce is its own player's, and all that comes here is where the body is: it is
+					-- read off that. Coming down through the cloth's rest it lands (the same thump), carried below
+					-- it, it loads the cloth, and going up through it again is the kick of its release.
+					local seen = feet[other]
+					if seen then
+						local y, vy = p.Y - tramp.y, (p.Y - (seen.y or p.Y)) * 60
+						if on and seen.y and seen.y - tramp.y > 0.02 and y <= 0.02 and vy < -3 then
+							press(p.X, p.Z, -math.min(8, math.min(42, -vy) * 0.42) * THUMP * 60)
+						elseif on and y < -0.02 then
+							press(p.X, p.Z, -25 - 38 * clamp((1 - math.sqrt((p.X - tramp.x) ^ 2 + (p.Z - tramp.z) ^ 2) / HALF - tramp.edge) / tramp.span, 0, 1))
+						elseif on and seen.y and seen.y - tramp.y <= 0.02 and y > 0.02 and vy > 3 then
+							press(p.X, p.Z, -math.min(42, vy) * 0.16 * 60)
+						end
+						seen.y = p.Y
+					end
 				end
+				if on and legs.FloorMaterial ~= Enum.Material.Air and math.abs(p.Y - tramp.y) < 0.4 and not (player == me and contact) then press(p.X, p.Z, -25) end
 			end
 			if contact then
 				local c = contact
@@ -466,6 +581,7 @@ return function()
 			end
 			clothStep(1 / 60)
 		end
+		between = clamp(clock * 60, 0, 1)
 		shape()
 		if contact and alive then
 			-- (The feet stay on the cloth through its compression.)

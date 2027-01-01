@@ -16,6 +16,18 @@ local clamp = math.clamp
 local METRE = 1 / 0.3
 local THIGH, HIP = 0.37, 0.74 -- a thigh and a shin are each 0.37, and the hip stands 0.74 over the sole
 
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Rax")
+local Tide, Stones = require(Shared:WaitForChild("Tide")), require(Shared:WaitForChild("Stones"))
+-- A limb of two equal bones from its socket to a point (right, up, back of the socket): the socket's turn, and the bend.
+local function reach(v, bone)
+	local d = clamp(v.Magnitude, 0.05, 2 * bone - 0.004)
+	local flex = pi - math.acos(clamp((2 * bone * bone - d * d) / (2 * bone * bone), -1, 1))
+	local up = -v.Unit
+	local back = Vector3.zAxis - up * up.Z
+	back = if back.Magnitude < 0.01 then Vector3.yAxis else back.Unit
+	return CFrame.fromMatrix(Vector3.zero, up:Cross(back), up), flex
+end
+
 local Gait = { rigs = setmetatable({}, { __mode = "k" }), look = { pitch = 0, raise = 0 } }
 
 local function spring(at, v, to, pull, hold, dt)
@@ -175,6 +187,46 @@ local function step(body, r, dt, mine)
 			local across = if armed then min(1, raise / 0.75) else 0
 			if shoulder then shoulder.Transform = CFrame.Angles(-pitch, 0, 0):Lerp(CFrame.Angles(1.25, 0, 0) * CFrame.Angles(0, -0.75, 0), across) end
 			if elbow then elbow.Transform = CFrame.Angles(0.83 + 0.5 * across, 0, 0) end
+		end
+	end
+	-- 🏊 In the pool (rax/gait.mjs treadOf, view.mjs:9045, 9134): near still at the surface a body treads, the
+	-- hands sculling together out and in ahead of the shoulders, the feet kicking against each other under
+	-- the hips, on a cycle of 3.2 s; with the eye under the water the arms go up over the head and flutter.
+	-- Moving, it is the body of a jump, as it is in rax (there is no stroke there).
+	do
+		local _, age = Tide.now()
+		local level = Tide.level(age)
+		local p, head = root.Position * 0.3, body:FindFirstChild("Head")
+		local far = math.sqrt(p.X * p.X + p.Z * p.Z)
+		if head and not ground and far < 13.6 and level - Stones.height(far) >= Tide.SWIM then
+			local height = head.Position.Y * 0.3 - level
+			if height < 0 and height > -3 then
+				for side = 1, 2 do
+					local sign = if side == 2 then 1 else -1
+					if j.shoulder[side] and not (armed and side == 2) then j.shoulder[side].Transform = CFrame.Angles(2.65 - 0.35 * sin(os.clock() / 0.23 + sign), 0, 0) end
+					if j.elbow[side] and not (armed and side == 2) then j.elbow[side].Transform = CFrame.new() end
+				end
+			else
+				local mix = min(1, (height - 0.06) / 0.28, (0.93 - height) / 0.27, (1.65 - speed) / 1.25)
+				if mix > 0 then
+					local weight = mix * mix * (3 - 2 * mix)
+					local phase = 2 * pi * os.clock() / 3.2 + r.seat * 2.4
+					local sweep, press = sin(2 * phase), cos(2 * phase)
+					j.root.Transform *= CFrame.new(0, weight * (0.085 * sin(phase) + 0.012 * sweep) * METRE, 0)
+					for side = 1, 2 do
+						local sign = if side == 2 then 1 else -1
+						local turn, flex = reach(Vector3.new(sign * 0.085, -0.51 + sign * 0.095 * press, 0.095 - sign * 0.14 * sweep), THIGH)
+						if j.hip[side] then j.hip[side].Transform = j.hip[side].Transform:Lerp(turn * CFrame.Angles(flex / 2, 0, 0), weight) end
+						if j.knee[side] then j.knee[side].Transform = j.knee[side].Transform:Lerp(CFrame.Angles(-flex, 0, 0), weight) end
+						if j.ankle[side] then j.ankle[side].Transform = j.ankle[side].Transform:Lerp(CFrame.Angles(flex / 2, 0, 0) * turn:Inverse(), weight) end
+						if not (armed and side == 2) then
+							local arm, bend = reach(Vector3.new(sign * (0.14 + 0.14 * sweep), -(0.16 + 0.075 * press), -(0.39 - 0.09 * sweep)), 0.29)
+							if j.shoulder[side] then j.shoulder[side].Transform = j.shoulder[side].Transform:Lerp(arm * CFrame.Angles(-bend / 2, 0, 0), weight) end
+							if j.elbow[side] then j.elbow[side].Transform = j.elbow[side].Transform:Lerp(CFrame.Angles(bend, 0, 0), weight) end
+						end
+					end
+				end
+			end
 		end
 	end
 	-- The head: six tenths of the look's pitch is the neck's, and it leans and rolls a little with the trunk.

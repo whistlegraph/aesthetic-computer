@@ -100,52 +100,24 @@ end)
 -- under the feet, and the body marked as riding, for every screen to see.
 local ride = Instance.new("RemoteEvent")
 ride.Name, ride.Parent = "Ride", Shared
+local Things, things = require(script.Things), nil -- (made below, with the gun's hands: it lays the boards and the cans)
 ride.OnServerEvent:Connect(function(player, on)
 	local body = player.Character
 	local root, human = body and body:FindFirstChild("HumanoidRootPart"), body and body:FindFirstChildOfClass("Humanoid")
 	if not root or not human then return end
 	local old = body:FindFirstChild("Board")
 	if old then old:Destroy() end
+	-- (A board is ridden only from the floor, where the room saw it stepped on to: server/Things.luau.)
+	if on == true and not (things and things.riding[player]) then on = false end
 	body:SetAttribute("Riding", on == true or nil)
+	if things then things:ridden(player, on == true) end
 	if on ~= true then return end
-	-- rax's board (rax/skateboard-model.mjs): a deck 0.94 long and 0.30 wide whose ends turn up 7.5 cm,
-	-- its middle 0.175 over the ground, trucks 0.27 either side of it, wheels of 0.07 at 0.125 out.
-	-- It hangs from the body by one joint, "Ride", which the rider's own screen turns (client/Board.luau).
-	local M = 1 / 0.3
+	-- rax's board (server/Things.luau board). It hangs from the body by one joint, "Ride", which the
+	-- rider's own screen turns (client/Board.luau).
 	local board = Instance.new("Model")
 	board.Name = "Board"
-	local feet = CFrame.new(0, -(human.HipHeight + root.Size.Y / 2) + 0.175 * M, 0)
-	local deck
-	local function piece(size, at, color, material, shape)
-		local p = Instance.new("Part")
-		p.Size, p.Color, p.Material, p.Massless, p.CanCollide, p.CanQuery, p.CanTouch = size * M, Color3.fromHex(color), material, true, false, false, false
-		if shape then p.Shape = shape end
-		p.CFrame = root.CFrame * feet * at
-		if deck then
-			local weld = Instance.new("WeldConstraint")
-			weld.Part0, weld.Part1, weld.Parent = deck, p, p
-		end
-		p.Parent = board
-		return p
-	end
-	deck = piece(Vector3.new(0.3, 0.014, 0.6), CFrame.new(0, 0.004 * M, 0), "2b2c33", Enum.Material.Slate)
-	deck.Name = "Deck"
-	piece(Vector3.new(0.3, 0.008, 0.6), CFrame.new(0, -0.007 * M, 0), "64281e", Enum.Material.Wood)
-	piece(Vector3.new(0.302, 0.006, 0.24), CFrame.new(0, -0.009 * M, 0), "ffffff", Enum.Material.SmoothPlastic)
-	for _, way in { -1, 1 } do
-		-- (rax's nose is +z; a body here looks down -z.)
-		local kick = CFrame.new(0, 0.034 * M, -way * 0.385 * M) * CFrame.Angles(way * 0.42, 0, 0)
-		piece(Vector3.new(0.26, 0.014, 0.19), kick * CFrame.new(0, 0.004 * M, 0), "2b2c33", Enum.Material.Slate)
-		piece(Vector3.new(0.26, 0.008, 0.19), kick * CFrame.new(0, -0.007 * M, 0), "64281e", Enum.Material.Wood)
-		local axle = CFrame.new(0, -0.105 * M, -way * 0.27 * M)
-		piece(Vector3.new(0.1, 0.011, 0.122), axle * CFrame.new(0, 0.085 * M, 0), "979fa9", Enum.Material.Metal)
-		piece(Vector3.new(0.214, 0.08, 0.08), axle, "b4bcc3", Enum.Material.Metal, Enum.PartType.Cylinder)
-		piece(Vector3.new(0.31, 0.016, 0.016), axle, "636b76", Enum.Material.Metal)
-		for _, side in { -1, 1 } do
-			piece(Vector3.new(0.056, 0.14, 0.14), axle * CFrame.new(side * 0.125 * M, 0, 0), "e9dfc2", Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
-			piece(Vector3.new(0.006, 0.066, 0.066), axle * CFrame.new(side * 0.156 * M, 0, 0), "a94c42", Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
-		end
-	end
+	local feet = CFrame.new(0, -(human.HipHeight + root.Size.Y / 2) + 0.175 / 0.3, 0)
+	local deck = Things.board(board, root.CFrame * feet, false)
 	local joint = Instance.new("Weld")
 	joint.Name, joint.Part0, joint.Part1, joint.C0 = "Ride", root, deck, feet
 	joint.Parent = deck
@@ -177,6 +149,25 @@ local Feel = require(Shared.Feel)
 workspace.Gravity = Feel.GRAVITY
 local works = Works.new(clean)
 local scheme = require(script.Scheme).new(Shared, works.arms)
+-- 🧃 The things that lie about: spray cans and skateboards (server/Things.luau).
+things = Things.new(Shared, works.arms)
+things.ride = ride
+do
+	local said = {}
+	things.note = function(text)
+		table.insert(said, text)
+		if #said > 12 then table.remove(said, 1) end
+		answer("things-" .. server:sub(1, 8), table.concat(said, " > "), 900)
+	end
+	local since = 0
+	game:GetService("RunService").Heartbeat:Connect(function(dt)
+		since += dt
+		if since < 0.1 then return end
+		since = 0
+		local ok, err = pcall(function() things:step() end)
+		if not ok then things.note("broke " .. tostring(err):sub(1, 120)) end
+	end)
+end
 require(script.Midlife).new(Shared, works.arms, scheme)
 local schemeSaid = {}
 scheme.note = function(text) -- (for the desk: what the room's scheme did, in order)

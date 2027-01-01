@@ -53,6 +53,39 @@ function Type.draw(parent, text, color, unit, face, shadow)
 	return frame, x
 end
 
+-- A KidLisp $code, in KidLisp's own colours (system lib/kidlisp.mjs, a loaded $code): the name lime,
+-- and the $ turning yellow, hot pink and lime green, a step every 150 ms. The $ is tagged "RaxDollar"
+-- and each screen turns it (Type.dollars).
+-- → a frame holding both, and its width in type pixels
+Type.DOLLAR = { Color3.fromHex("ffff00"), Color3.fromHex("ff69b4"), Color3.fromHex("32cd32") }
+function Type.code(parent, text, unit, face, shadow)
+	local holder = Instance.new("Frame")
+	holder.BackgroundTransparency, holder.BorderSizePixel = 1, 0
+	local dollar, first = Type.draw(holder, "$", Type.DOLLAR[3], unit, face, shadow)
+	dollar.Name = "Dollar"
+	dollar:AddTag("RaxDollar")
+	local name, rest = Type.draw(holder, text:sub(2), Color3.fromHex("00ff00"), unit, face, shadow)
+	name.Position = UDim2.fromOffset(first * unit, 0)
+	holder.Size = UDim2.fromOffset((first + rest) * unit, Type.HIGH[face or "text"] * unit)
+	holder.Parent = parent
+	return holder, first + rest
+end
+-- (On a screen: every $ in the room, turned together.)
+function Type.dollars()
+	local Tags = game:GetService("CollectionService")
+	task.spawn(function()
+		local was
+		while true do
+			local frame = math.floor(os.clock() / 0.15) % 3 + 1
+			if frame ~= was then
+				was = frame
+				for _, dollar in Tags:GetTagged("RaxDollar") do Type.tint(dollar, Type.DOLLAR[frame]) end
+			end
+			task.wait(0.05)
+		end
+	end)
+end
+
 function Type.tint(frame, color)
 	for _, dot in frame:GetChildren() do
 		if dot.Name == "Ink" then dot.BackgroundColor3 = color end
