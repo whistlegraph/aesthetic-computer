@@ -1,23 +1,63 @@
--- The gun. A client says where the middle of its screen looks, and the server
+-- The gun, rax's SMG: it fires for as long as its trigger is held. A client says where the middle of its screen looks, and the server
 -- fires from the holder's head to there. Its numbers are in Feel.luau.
 local Players = game:GetService("Players")
 local Feel = require(game.ReplicatedStorage:WaitForChild("Rax").Feel)
+local Type = require(game.ReplicatedStorage:WaitForChild("Rax").Type)
 local Arms = {}
 Arms.__index = Arms
 Arms.NAME = Feel.GUN
+Arms.CODE = "$754" -- (rax/armory.mjs houseSmg)
 
-local night, pink = Color3.fromRGB(20, 14, 48), Color3.fromRGB(255, 138, 216)
+-- rax's SMG (rax/armory.mjs): short and square, a long magazine under it, a stock folded behind,
+-- sights on top. Each slab is { colour, x0, y0, z0, x1, y1, z1 } in rax's metres: x to the right,
+-- y up, z ahead. The first is the grip, which the hand holds.
+local METRE = 1 / 0.3
+local SLABS = {
+	{ "1c1c20", -.035, 0, -.02, .035, .30, .06 },
+	{ "282a30", -.045, .30, -.16, .045, .44, .30 },
+	{ "1c1c20", -.03, -.02, .12, .03, .30, .20 },
+	{ "464850", -.03, .44, -.12, .03, .47, .22 },
+	{ "464850", -.03, .47, -.10, -.012, .53, -.07 },
+	{ "464850", .012, .47, -.10, .03, .53, -.07 },
+	{ "464850", -.007, .47, .17, .007, .49, .20 },
+	{ "ff78c8", -.007, .49, .17, .007, .505, .20 },
+	{ "5a5c62", -.03, .34, .30, .03, .40, .46, "Barrel" },
+	{ "383a40", -.02, .36, -.40, .02, .40, -.16 },
+	{ "383a40", -.03, .26, -.44, .03, .42, -.40 },
+	{ "ff78c8", -.046, .36, .02, .046, .38, .22 },
+}
+
+-- The gun's slabs, built into `into` with the grip at `at`. → the grip
+local function slabs(into, at, fixed)
+	local handle, grip
+	for i, slab in SLABS do
+		local color, x0, y0, z0, x1, y1, z1, name = table.unpack(slab)
+		local part = Instance.new("Part")
+		part.Name, part.Color, part.Material = name or (if i == 1 then "Handle" else "Slab"), Color3.fromHex(color), Enum.Material.SmoothPlastic
+		part.TopSurface, part.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+		part.Size = Vector3.new(x1 - x0, y1 - y0, z1 - z0) * METRE
+		part.CanCollide, part.Massless, part.CanQuery, part.Anchored = false, true, false, fixed
+		-- (Roblox's ahead is -z)
+		local middle = Vector3.new((x0 + x1) / 2, (y0 + y1) / 2, -(z0 + z1) / 2) * METRE
+		if i == 1 then
+			handle, grip = part, middle
+			part.CFrame = at
+		else
+			part.CFrame = handle.CFrame * CFrame.new(middle - grip)
+			if not fixed then
+				local weld = Instance.new("WeldConstraint")
+				weld.Part0, weld.Part1, weld.Parent = handle, part, part
+			end
+		end
+		part.Parent = into
+	end
+	return handle
+end
 
 local function tool()
-	local gun, handle, barrel = Instance.new("Tool"), Instance.new("Part"), Instance.new("Part")
+	local gun = Instance.new("Tool")
 	gun.Name, gun.CanBeDropped = Arms.NAME, false
-	handle.Name, handle.Size, handle.Color = "Handle", Vector3.new(0.5, 0.9, 1.4), night
-	barrel.Name, barrel.Size, barrel.Color, barrel.Material = "Barrel", Vector3.new(0.3, 0.3, 1.6), pink, Enum.Material.Neon
-	barrel.CFrame = handle.CFrame * CFrame.new(0, 0.35, -1.2)
-	for _, part in { handle, barrel } do part.CanCollide, part.Massless, part.CanQuery = false, true, false end
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0, weld.Part1, weld.Parent = handle, barrel, barrel
-	handle.Parent, barrel.Parent = gun, gun
+	slabs(gun, CFrame.new(), false)
 	return gun
 end
 
@@ -25,8 +65,13 @@ function Arms.new(shared)
 	local shot = Instance.new("RemoteEvent")
 	shot.Name, shot.Parent = "Shot", shared
 	local weak = { __mode = "k" }
-	local self = setmetatable({ shot = shot, on = false, last = setmetatable({}, weak), handed = setmetatable({}, weak) }, Arms)
+	local self = setmetatable({ shot = shot, on = false, last = setmetatable({}, weak), rounds = setmetatable({}, weak), has = setmetatable({}, weak), let = setmetatable({}, weak), items = {}, flying = {}, run = setmetatable({}, weak), handed = setmetatable({}, weak) }, Arms)
 	shot.OnServerEvent:Connect(function(player, to) self:fire(player, to) end)
+	-- X: drop what is held, or with empty hands take the nearest thing on the floor.
+	local use = Instance.new("RemoteEvent")
+	use.Name, use.Parent = "Use", shared
+	use.OnServerEvent:Connect(function(player) self:use(player) end)
+	game:GetService("RunService").Heartbeat:Connect(function(dt) self:fly(dt) end)
 	Players.PlayerAdded:Connect(function(player) if self.on then self:hand(player) end end)
 	return self
 end
@@ -35,10 +80,11 @@ end
 function Arms:hand(player)
 	local gear = player:FindFirstChild("StarterGear")
 	if not gear then return end
+	self.has[player] = true
 	if not gear:FindFirstChild(Arms.NAME) then tool().Parent = gear end
 	local function ready(body)
 		local human, backpack = body:WaitForChild("Humanoid", 5), player:FindFirstChildOfClass("Backpack")
-		if not human or not backpack then return end
+		if not human or not backpack or not self.has[player] then return end
 		local held = body:FindFirstChild(Arms.NAME) or backpack:FindFirstChild(Arms.NAME)
 		if not held then
 			held = tool()
@@ -63,26 +109,152 @@ function Arms:give()
 	return #Players:GetPlayers()
 end
 
+-- The gun leaves the hand and lies ahead on the floor, under its label, for whoever comes.
+function Arms:drop(player)
+	local body = player.Character
+	local held, root = body and body:FindFirstChild(Arms.NAME), body and body:FindFirstChild("HumanoidRootPart")
+	if not held or not root then return end
+	self.has[player], self.let[player] = false, os.clock()
+	for _, place in { body, player:FindFirstChildOfClass("Backpack"), player:FindFirstChild("StarterGear") } do
+		local copy = place and place:FindFirstChild(Arms.NAME)
+		if copy then copy:Destroy() end
+	end
+	local params = RaycastParams.new()
+	params.FilterDescendantsInstances = { body }
+	local over = root.Position + root.CFrame.LookVector * 5
+	local ground = workspace:Raycast(over + Vector3.new(0, 4, 0), Vector3.new(0, -40, 0), params)
+	local at = (if ground then ground.Position else over - Vector3.new(0, 3, 0)) + Vector3.new(0, 1, 0)
+	local item = Instance.new("Model")
+	item.Name = Arms.NAME
+	local handle = slabs(item, CFrame.new(at) * CFrame.Angles(0, select(2, root.CFrame:ToOrientation()), 0), true)
+	-- Its label, as rax says a thing's name over it: the gun's code.
+	local label = Instance.new("BillboardGui")
+	label.Name, label.Adornee, label.AlwaysOnTop, label.StudsOffset, label.LightInfluence = "Label", handle, true, Vector3.new(0, 3.2, 0), 0
+	local letters, wide = Type.draw(label, Arms.CODE, Color3.fromHex("ffe066"), 3, nil, true)
+	label.Size, label.Parent = UDim2.fromOffset((wide + 1) * 3, 33), item
+	letters.Position = UDim2.fromOffset(0, 0)
+	item.PrimaryPart, item.Parent = handle, workspace
+	table.insert(self.items, item)
+end
+
+function Arms:take(player, item)
+	local at = table.find(self.items, item)
+	if not at then return end
+	table.remove(self.items, at)
+	item:Destroy()
+	self.shot:FireClient(player, "pickup")
+	self:hand(player)
+end
+
+function Arms:use(player)
+	local body = player.Character
+	local root = body and body:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+	if body:FindFirstChild(Arms.NAME) then return self:drop(player) end
+	local near, best = nil, 14
+	for _, item in self.items do
+		local far = (item.PrimaryPart.Position - root.Position).Magnitude
+		if far < best then near, best = item, far end
+	end
+	if near then self:take(player, near) end
+end
+
+-- Whoever walks over a gun on the floor with empty hands has it, a moment after letting one go.
+function Arms:step()
+	local now = os.clock()
+	for _, item in table.clone(self.items) do
+		for _, player in Players:GetPlayers() do
+			local body = player.Character
+			local root = body and body:FindFirstChild("HumanoidRootPart")
+			if root and not self.has[player] and now - (self.let[player] or -10) > 1.5 and (item.PrimaryPart.Position - root.Position).Magnitude < 5 then
+				self:take(player, item)
+				break
+			end
+		end
+	end
+end
+
 function Arms:fire(player, to)
 	local body = player.Character
 	local held, head = body and body:FindFirstChild(Arms.NAME), body and body:FindFirstChild("Head")
 	if not held or not head or typeof(to) ~= "Vector3" or to ~= to then return end
 	local now, last = os.clock(), self.last[player]
 	if last and now - last < Feel.EVERY then return end
+	-- A magazine of rounds. Empty, it is full again after a while, and says so to its holder's screen.
+	local rounds = self.rounds[player] or Feel.CLIP
+	if rounds <= 0 then return end
 	self.last[player] = now
-	local from, way = head.Position, to - head.Position
-	if not (way.Magnitude > 0.1) then return end
-	-- A shot goes through water, and is not stopped by its own holder.
+	rounds -= 1
+	self.rounds[player] = rounds
+	player:SetAttribute("Rounds", rounds)
+	if rounds == 0 then
+		task.delay(Feel.RELOAD, function()
+			self.rounds[player] = Feel.CLIP
+			player:SetAttribute("Rounds", Feel.CLIP)
+		end)
+	end
+	local barrel = held:FindFirstChild("Barrel")
+	-- The round leaves the muzzle toward where the eye looks. (From the head when the muzzle is in a wall.)
+	local from = if barrel then barrel.Position else head.Position
 	local params = RaycastParams.new()
 	params.FilterDescendantsInstances, params.IgnoreWater = { body }, true
-	local hit = workspace:Raycast(from, way.Unit * Feel.FAR, params)
-	local barrel = held:FindFirstChild("Barrel")
-	-- The others see the shot. Its holder has drawn it already.
-	self.shot:FireAllClients(player, if barrel then barrel.Position else from, if hit then hit.Position else from + way.Unit * Feel.FAR)
-	local model = hit and hit.Instance:FindFirstAncestorOfClass("Model")
-	local human = model and model:FindFirstChildOfClass("Humanoid")
-	-- It hurts a zombie and no player.
-	if human and not Players:GetPlayerFromCharacter(model) then human:TakeDamage(Feel.HIT) end
+	if workspace:Raycast(head.Position, from - head.Position, params) then from = head.Position end
+	local way = to - from
+	if not (way.Magnitude > 0.1) then return end
+	local round = Instance.new("Part")
+	round.Name, round.Shape, round.Size = "Round", Enum.PartType.Ball, Vector3.new(0.45, 0.45, 0.45)
+	round.Material, round.Color = Enum.Material.Neon, Color3.fromHex("ffe066")
+	round.Anchored, round.CanCollide, round.CanQuery, round.CanTouch, round.CastShadow = true, false, false, false, false
+	round.Position, round.Parent = from, workspace
+	table.insert(self.flying, { part = round, at = from, v = way.Unit * Feel.ROUND, bounces = 0, by = body, born = now })
+	-- Each round of a run is a step further up an arpeggio and down again. A pause of 0.4 s starts it over.
+	local run = self.run[player]
+	run = if run and now - run.at < 0.4 then { n = run.n + 1, at = now } else { n = 0, at = now }
+	self.run[player] = run
+	self.shot:FireAllClients("shot", from, player, run.n)
+	while #self.flying > 36 do table.remove(self.flying, 1).part:Destroy() end
+end
+
+-- rax's rounds (rax/match.mjs stepBullets): a round flies straight at 32 m/s with no clock on it,
+-- and comes off every surface it meets until it meets a body, which it hurts. Sixteen bounces end it.
+-- Its shooter is safe from it only for a moment.
+function Arms:fly(dt)
+	local now = os.clock()
+	for i = #self.flying, 1, -1 do
+		local r, left = self.flying[i], Feel.ROUND * dt
+		local params = RaycastParams.new()
+		params.IgnoreWater = true
+		params.FilterDescendantsInstances = if now - r.born < 0.25 then { r.by, r.part } else { r.part }
+		local dead = false
+		while left > 0.01 and not dead do
+			local way = r.v.Unit
+			local hit = workspace:Raycast(r.at, way * left, params)
+			if not hit then
+				r.at += way * left
+				break
+			end
+			local model = hit.Instance:FindFirstAncestorOfClass("Model")
+			local human = model and model:FindFirstChildOfClass("Humanoid")
+			if human then
+				-- It hurts a zombie and no player.
+				if not Players:GetPlayerFromCharacter(model) then human:TakeDamage(Feel.HIT) end
+				dead = true
+			else
+				left -= (hit.Position - r.at).Magnitude
+				r.at = hit.Position + hit.Normal * 0.05
+				r.v -= 2 * r.v:Dot(hit.Normal) * hit.Normal
+				r.bounces += 1
+				self.shot:FireAllClients("ricochet", r.at)
+				dead = r.bounces > 16
+			end
+		end
+		if dead or r.at.Y < -200 or r.at.Magnitude > 4000 then
+			r.part:Destroy()
+			table.remove(self.flying, i)
+		else
+			r.part.Position = r.at
+		end
+	end
 end
 
 return Arms

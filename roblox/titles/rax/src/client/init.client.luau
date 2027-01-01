@@ -34,8 +34,23 @@ task.spawn(function()
 		end
 	end
 end)
+require(script:WaitForChild("Gait")).start()
 require(script:WaitForChild("Gun"))(Shared)
+-- X drops what is in the hand, or takes what lies near (rax/INPUT.md: drop held item).
+do
+	local use, wasX = Shared:WaitForChild("Use"), false
+	Input.InputBegan:Connect(function(input, taken)
+		if input.KeyCode == Enum.KeyCode.X and not taken then use:FireServer() end
+	end)
+	game:GetService("RunService").Heartbeat:Connect(function()
+		local pads = Input:GetConnectedGamepads()
+		local x = #pads > 0 and Input:IsGamepadButtonDown(pads[1], Enum.KeyCode.ButtonX)
+		if x and not wasX then use:FireServer() end
+		wasX = x
+	end)
+end
 require(script:WaitForChild("Hud"))(Shared)
+require(script:WaitForChild("Debug"))(Shared)
 
 local works = workspace:WaitForChild("Works")
 works.ChildAdded:Connect(pad)

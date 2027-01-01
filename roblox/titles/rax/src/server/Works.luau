@@ -10,7 +10,10 @@ function Works.new(clean)
 	local folder = Instance.new("Folder")
 	folder.Name, folder.Parent = "Works", workspace
 	local self = setmetatable({ folder = folder, lines = {}, count = 0, clean = clean, horde = Horde.new(), arms = Arms.new(Shared) }, Works)
-	task.spawn(function() while task.wait(0.25) do self.horde:step() end end)
+	task.spawn(function() while task.wait(0.25) do
+		self.horde:step()
+		self.arms:step()
+	end end)
 	return self
 end
 

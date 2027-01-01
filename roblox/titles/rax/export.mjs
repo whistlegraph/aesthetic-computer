@@ -6,6 +6,10 @@
 import { glyphRows } from '../../../rax/handle-font.mjs';
 import { glyphs as bold } from '../../../rax/ywft-bold.mjs';
 import { glyphs as chunky, ascent } from '../../../system/public/aesthetic.computer/lib/chunky-font.mjs';
+import { readFileSync } from 'node:fs';
+
+// The ids of rax's sounds on Roblox (sounds.mjs renders them, ../sound.mjs uploads them).
+const heard = JSON.parse(readFileSync(new URL('./sounds.json', import.meta.url), 'utf8'));
 
 const shapes = {
   '△': [0, 4, 4, 10, 10, 17, 31, 0, 0, 0],
@@ -31,6 +35,7 @@ const each = (glyphs, make) => Object.fromEntries(Object.entries(glyphs).map(([c
 
 export const baked = () => ({
   topic: 'rax', map: 'rax',
+  sounds: Object.fromEntries(Object.entries(heard).map(([name, { id }]) => [name, `rbxassetid://${id}`])),
   // Bit 1 is the left column.
   font: each({ ...glyphRows, ...shapes }, rows => runs(rows, 8, (row, x) => (row >> x) & 1)),
   // [advance, runs]. Rows are bytes with the left column highest, and stand on the face's baseline.

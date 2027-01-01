@@ -159,7 +159,7 @@ Change this file and the web client in one commit. Then change each port, or rec
 
 ## 10. Conformance of the Roblox room
 
-`roblox/titles/rax/src/client/Hud.luau` and `Gun.luau`, version 15.
+`roblox/titles/rax/src/client/Hud.luau` and `Gun.luau`, version 19.
 
 | Part | State |
 |---|---|
@@ -172,7 +172,8 @@ Change this file and the web client in one commit. Then change each port, or rec
 | Clock | conforms |
 | Name, hearts, face | conforms. The face is the Roblox headshot |
 | Pulse | conforms. No sound |
-| Microphone, braincells, rounds | not built |
+| Rounds | conforms |
+| Microphone, braincells | not built |
 | Keys | conforms |
 | Crosshair | conforms. No lock bracket, and the corners do not go orange after a shot |
 | Platform parts | health bar, player list, item bar, emotes and name tags are hidden. The Roblox menu button and chat stay |

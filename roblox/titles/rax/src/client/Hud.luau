@@ -11,7 +11,7 @@
 local Players, Input, Gui, Run = game:GetService("Players"), game:GetService("UserInputService"), game:GetService("GuiService"), game:GetService("RunService")
 local hex = Color3.fromHex
 local dim, pale, white, ink = hex("8b90a0"), hex("d0d4e0"), hex("ffffff"), hex("181818")
-local ACTION = { move = hex("6bb6ff"), look = hex("8fd3ff"), jump = hex("3fb950"), camera = hex("b46bff"), zoom = hex("8fd3ff"), fire = hex("ff9f43"), dash = hex("ffe066") }
+local ACTION = { move = hex("6bb6ff"), look = hex("8fd3ff"), jump = hex("3fb950"), camera = hex("b46bff"), zoom = hex("8fd3ff"), fire = hex("ff9f43"), dash = hex("ffe066"), drop = hex("ff6b6b") }
 local AXES = { hex("ff6b6b"), hex("3fb950"), hex("6bb6ff") }
 local GOOD, FAIR, POOR = hex("3fb950"), hex("ffe066"), hex("ff6b6b")
 local METRES = 0.3 -- to a stud
@@ -19,14 +19,14 @@ local INTRO, STILL = 14, 2.5 -- seconds the keys stay after the gun is taken, an
 local NEWS = 7 -- seconds the update line stays
 local LEGEND = {
 	pad = { "[LS] move / [RS] look", "[A] jump" },
-	padGun = { "[LS] move / [RS] look", "[RT] fire / [LT] zoom", "[A] jump / [L3] dash", "[Y] camera" },
+	padGun = { "[LS] move / [RS] look", "[RT] fire / [LT] zoom", "[A] jump / [L3] dash", "[Y] camera / [X] drop" },
 	keys = { "[w][a][s][d] move", "[space] jump" },
-	keysGun = { "[w][a][s][d] move / [mouse] look", "[click] fire / [z] zoom", "[space] jump / [v] camera" },
+	keysGun = { "[w][a][s][d] move / [mouse] look", "[click] fire / [z] zoom", "[space] jump / [v] camera / [x] drop" },
 }
 -- What a PlayStation pad calls them.
 local SHAPES = { A = "✕", B = "○", X = "□", Y = "△", RT = "R2", LT = "L2" }
-local BUTTONS = { A = "ButtonA", Y = "ButtonY", L3 = "ButtonL3" }
-local KEYS = { w = "W", a = "A", s = "S", d = "D", z = "Z", v = "V", space = "Space" }
+local BUTTONS = { A = "ButtonA", Y = "ButtonY", L3 = "ButtonL3", X = "ButtonX" }
+local KEYS = { w = "W", a = "A", s = "S", d = "D", z = "Z", v = "V", x = "X", space = "Space" }
 local HEART = { ".#.#.", "#####", "#####", ".###.", "..#.." }
 
 -- (value - floor) / span, kept in 0 to 1: how far a reading is into its bad range.
@@ -117,7 +117,7 @@ return function(shared)
 	end
 
 	-- The bottom left. From the margin up: the name, four hearts, then the face in its rim.
-	local face, rim, hearts, pulse, number
+	local face, rim, hearts, pulse, number, rounds, beats
 	local function corner()
 		card:ClearAllChildren()
 		readings:ClearAllChildren()
@@ -144,8 +144,10 @@ return function(shared)
 		end
 		-- Beside the face: a small heart that lights on each beat, and the beats a minute.
 		readings.Position = UDim2.fromOffset(safeX + 33 * unit, view.Y - safeY - 25 * unit)
-		pulse = holder("Pulse", readings)
-		number = holder("Number", readings)
+		-- The rounds left in the gun, before it: a small round and the count, red when nearly out.
+		rounds, beats = holder("Rounds", readings), holder("Beats", readings)
+		pulse = holder("Pulse", beats)
+		number = holder("Number", beats)
 		number.Position = UDim2.fromOffset(8 * unit, -unit)
 	end
 	local function beatShape(flat, color)
@@ -260,7 +262,7 @@ return function(shared)
 	local lastHealth, hurtAt = 100, -math.huge
 
 	local stillSince, tookAt = os.clock(), 0
-	local lastPlace, lastClock, lastFilled = "", "", nil
+	local lastPlace, lastClock, lastFilled, lastRounds = "", "", nil, nil
 	Run.Heartbeat:Connect(function(dt)
 		local camera, now = workspace.CurrentCamera, os.clock()
 		local body = player.Character
@@ -278,7 +280,7 @@ return function(shared)
 			legend(which, names)
 			corner()
 			line()
-			lastPlace, lastClock, lastFilled, beatLit, beatSaid = "", "", nil, nil, nil
+			lastPlace, lastClock, lastFilled, beatLit, beatSaid, lastRounds = "", "", nil, nil, nil, nil
 		end
 		tell()
 
@@ -327,6 +329,25 @@ return function(shared)
 			phase = (phase + dt * bpm / 60) % 1
 		else
 			bpm, phase = 0, 0
+		end
+		local left = if gun then player:GetAttribute("Rounds") or Feel.CLIP else false
+		if left ~= lastRounds then
+			lastRounds = left
+			rounds:ClearAllChildren()
+			beats.Position = UDim2.fromOffset(if left then (9 + Type.wide("88", "small") + 4) * unit else 0, 0)
+			if left then
+				for r, line in { ".###.", ".###.", ".###.", ".###.", "..#.." } do
+					for c = 1, 5 do
+						if line:sub(c, c) == "#" then
+							px(rounds, c + 1, r, 1, 1, ink)
+							px(rounds, c, r - 1, 1, 1, hex("ffc400"))
+						end
+					end
+				end
+				local count = holder("Count", rounds)
+				count.Position = UDim2.fromOffset(9 * unit, -unit)
+				write(count, { { text = tostring(left), color = if left <= 3 then POOR else hex("ffe066"), face = "small" } })
+			end
 		end
 		local lit = if not alive then "flat" elseif phase < 0.2 then "beat" else "rest"
 		if lit ~= beatLit then

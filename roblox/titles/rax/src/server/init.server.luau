@@ -82,6 +82,8 @@ local function clean(words)
 	end)
 	return if ok then checked else nil
 end
+local Feel = require(Shared.Feel)
+workspace.Gravity = Feel.GRAVITY
 local works = Works.new(clean)
 
 -- What this version changed, as titles.mjs left it in the map. Every screen's
@@ -162,7 +164,9 @@ Players.PlayerAdded:Connect(tellNews)
 local function plain(player)
 	local function bare(body)
 		local human = body:WaitForChild("Humanoid", 10)
-		if human then human.DisplayDistanceType, human.HealthDisplayType = Enum.HumanoidDisplayDistanceType.None, Enum.HumanoidHealthDisplayType.AlwaysOff end
+		if not human then return end
+		human.DisplayDistanceType, human.HealthDisplayType = Enum.HumanoidDisplayDistanceType.None, Enum.HumanoidHealthDisplayType.AlwaysOff
+		human.UseJumpPower, human.JumpPower = true, Feel.JUMP -- (rax's jump, under rax's gravity)
 	end
 	player.CharacterAdded:Connect(bare)
 	if player.Character then task.spawn(bare, player.Character) end

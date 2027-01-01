@@ -2,7 +2,7 @@
 -- While it is held the eye is ours, not Roblox's: the right stick turns it at
 -- rax's rates, with no aim assist.
 --
---   RT            fire, once a press
+--   RT            fire, for as long as it is held
 --   LT            the lens: the zoom follows the pressure, and slows the turn and the walk
 --   Y             tap for first or third person. Held, the left stick reels the camera in and out
 --   A, again      the second jump
@@ -25,6 +25,9 @@ return function(shared)
 	local yaw, pitch, kick, boom, lens = 0, 0, 0, Feel.BOOM, 1
 	local owned, rim, broke, spare, last, flash = false, 0, false, true, 0, 0
 	local yDown, yFrom, was = nil, 0, {}
+	local trail, meet, out = nil, nil, nil -- third person: where the eye trails, how far the sightline meets, the boom as it eases
+	local Gait = require(script.Parent.Gait)
+	local METRE = 1 / 0.3
 	local dashWay, dashFrom, tapped, tappedAt = nil, 0, nil, 0
 	local taps = { W = { 0, 1 }, S = { 0, -1 }, A = { -1, 0 }, D = { 1, 0 } } -- right and ahead
 	local bases = setmetatable({}, { __mode = "k" }) -- each shoulder's own C0
@@ -64,24 +67,45 @@ return function(shared)
 		line.Parent = workspace
 		task.delay(0.07, line.Destroy, line)
 	end
-	shot.OnClientEvent:Connect(function(who, from, to)
-		if who ~= player and typeof(from) == "Vector3" and typeof(to) == "Vector3" then trace(from, to) end
+	-- rax's sounds (sounds.mjs). One in the world is heard from where it happened. The holder's own
+	-- round is heard at once, and not again when the room says it.
+	local heard = require(shared:WaitForChild("Baked")).sounds
+	local LOUD, STEPS = { shot = 0.7, ricochet = 0.35, pickup = 0.5 }, { 0, 2, 4, 7, 9, 7, 4, 2 }
+	local function sound(kind, at, step)
+		local s = Instance.new("Sound")
+		s.SoundId, s.Volume, s.RollOffMode = heard[kind], LOUD[kind], Enum.RollOffMode.InverseTapered
+		s.RollOffMinDistance, s.RollOffMaxDistance = 12, 300
+		if step then s.PlaybackSpeed = 2 ^ (STEPS[step % #STEPS + 1] / 12) end
+		local holder = nil
+		if at then
+			holder = Instance.new("Attachment")
+			holder.WorldPosition, holder.Parent = at, workspace.Terrain
+		end
+		s.Parent = holder or game:GetService("SoundService")
+		s:Play()
+		task.delay(1, function() (holder or s):Destroy() end)
+	end
+	local run, ranAt = 0, 0
+	shot.OnClientEvent:Connect(function(kind, at, who, step)
+		if kind == "shot" and who == player then return end
+		if heard[kind] then sound(kind, if typeof(at) == "Vector3" then at else nil, if kind == "shot" then step else nil) end
 	end)
 
 	-- The shooter sees the shot at once. The server does the harm, and shows it to the others.
 	local function shoot()
 		local body, now = player.Character, os.clock()
 		local tool = body and body:FindFirstChild(Feel.GUN)
-		if not tool or now - last < Feel.EVERY then return end
+		if not tool or now - last < Feel.EVERY or (player:GetAttribute("Rounds") or Feel.CLIP) <= 0 then return end
 		last = now
 		local camera = workspace.CurrentCamera
 		local from, way = camera.CFrame.Position, camera.CFrame.LookVector * Feel.FAR
 		local hit = cast(from, way, false)
 		local to, barrel, horde = if hit then hit.Position else from + way, tool:FindFirstChild("Barrel"), workspace:FindFirstChild("Horde")
-		trace(if barrel then barrel.Position else from, to)
 		shot:FireServer(to)
+		run = if now - ranAt < 0.4 then run + 1 else 0
+		ranAt = now
+		sound("shot", nil, run)
 		player:SetAttribute("Shot", now) -- (for the pulse: Hud.luau)
-		if owned then kick = rad(Feel.KICK) end
 		if hit and horde and hit.Instance:IsDescendantOf(horde) then flash = now end
 	end
 
@@ -203,7 +227,7 @@ return function(shared)
 		local root, head = body and body:FindFirstChild("HumanoidRootPart"), body and body:FindFirstChild("Head")
 		local tool = body and body:FindFirstChild(Feel.GUN)
 		gui.Enabled = tool ~= nil
-		local own = tool ~= nil and human ~= nil and root ~= nil and head ~= nil and human.Health > 0 and Input.PreferredInput.Name ~= "Touch"
+		local own = human ~= nil and root ~= nil and head ~= nil and human.Health > 0 and Input.PreferredInput.Name ~= "Touch"
 		if own ~= owned then
 			owned = own
 			if own then take(camera, human) else give(camera) end
@@ -222,18 +246,21 @@ return function(shared)
 			end
 			yDown = nil
 		end
-		if down.ButtonL3 and not was.ButtonL3 then dash(stick(move)) end
+		if down.ButtonL3 and not was.ButtonL3 and not down.ButtonR3 then dash(stick(move)) end -- (both sticks in is the debug layer)
 		if down.ButtonA and not was.ButtonA then again() end
 		was = down
 		-- The lens. LT is analog, and the other mouse button or Z gives the full pressure.
 		local squeeze = if lt > Feel.LENS_START then (lt - Feel.LENS_START) / (1 - Feel.LENS_START) else 0
 		if Input:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) or Input:IsKeyDown(Enum.KeyCode.Z) then squeeze = 1 end
-		lens += (1 + (Feel.LENS - 1) * squeeze - lens) * math.min(1, dt * 16)
+		lens += (1 + (Feel.LENS - 1) * squeeze - lens) * (1 - math.exp(-math.min(0.1, dt) * 9))
 		local raise = math.clamp((lens - 1) / (Feel.AIM_FULL - 1), 0, 1)
 
 		-- The right stick turns the eye. The lens divides the turn. The yaw doubles after a while at the rim.
+		-- (The stick's reach is raised to 1.6, so a small tilt is a slow turn. The rim is past 0.92.)
 		local x, y = stick(look)
-		rim = if math.abs(x) > 0.95 then rim + dt else 0
+		local reach = math.sqrt(x * x + y * y)
+		if reach > 0 then x, y = x * reach ^ 0.6, y * reach ^ 0.6 end
+		rim = if math.abs(look.X) > 0.92 then rim + dt else 0
 		yaw -= rad(x * Feel.YAW * (if rim > Feel.RIM_AFTER then 2 else 1) * dt / lens)
 		pitch += rad(y * Feel.PITCH * dt / lens)
 		if Input.PreferredInput.Name == "KeyboardAndMouse" then
@@ -243,7 +270,6 @@ return function(shared)
 			pitch -= rad(moved.Y * Feel.MOUSE / lens)
 		end
 		pitch = math.clamp(pitch, rad(-85), rad(85))
-		kick *= math.exp(-dt * 12)
 
 		-- Y held: the left stick reels the camera, and the body waits.
 		local _, push = stick(move)
@@ -252,13 +278,13 @@ return function(shared)
 		end
 		local first = boom < Feel.BOOM_NEAR
 
-		-- RT fires past the break, and not again until it is let up.
+		-- RT fires from the break for as long as it is held, until it comes back under the reset.
 		if not broke and rt > Feel.BREAK then
 			broke = true
-			shoot()
 		elseif broke and rt < Feel.RESET then
 			broke = false
 		end
+		if broke or Input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then shoot() end
 
 		-- The body faces where the eye looks, and walks slower with the gun up.
 		human.WalkSpeed = if yDown and now - yDown >= 0.35 then 0 else Feel.PACE * (1 - (1 - Feel.AIM_PACE) * raise)
@@ -273,31 +299,55 @@ return function(shared)
 				root.AssemblyLinearVelocity = Vector3.new(dashWay.X * Feel.DASH, root.AssemblyLinearVelocity.Y, dashWay.Z * Feel.DASH)
 			end
 		end
-		local turn = CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch + kick, 0, 0)
+		local turn = CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
 		local eye = head.Position + Vector3.new(0, 0.2, 0)
+		local dir, flat = turn.LookVector, CFrame.Angles(0, yaw, 0)
+		Gait.look.pitch, Gait.look.raise = pitch, raise
 		local at
 		if first then
-			at = CFrame.new(eye) * turn * CFrame.new(SIGHT * raise)
+			-- The eye bobs with the stride: up twice a stride and aside once, less with the gun up.
+			-- The head rolls a little on to the sights.
+			local rig = Gait.own
+			local amp, phase = if rig then rig.amp * (1 - raise) else 0, (if rig then rig.phase else 0) + math.pi / 4
+			local bob = flat.RightVector * math.cos(phase) * 0.022 * amp * METRE + Vector3.new(0, math.sin(2 * phase) * 0.03 * amp * METRE, 0)
+			at = CFrame.new(eye + bob) * turn * CFrame.new(SIGHT * raise) * CFrame.Angles(0, 0, -0.065 * raise)
+			trail, meet = nil, nil
 		else
-			-- Behind and right of the head, and no further than what is in the way.
-			local from = eye + Vector3.new(0, SHOULDER.Y, 0)
-			local want = (CFrame.new(from) * turn * CFrame.new(SHOULDER.X, 0, boom)).Position
-			local hit = cast(from, want - from, true)
-			at = CFrame.new(if hit then hit.Position + (from - want).Unit * 0.6 else want) * turn
+			-- rax's third person (view.mjs 5579): the eye trails the head, and sits back along the look and a
+			-- little over it, off the right shoulder. It looks at what the body's own sightline meets.
+			trail = if trail and (trail - eye).Magnitude < 8 * METRE then trail:Lerp(eye, 1 - math.exp(-11 * dt)) else eye
+			if (trail - eye).Magnitude > 3 * METRE then trail = eye + (trail - eye).Unit * 3 * METRE end
+			out = if out then out + (boom - out) * (1 - math.exp(-dt * 16)) else boom
+			local metres = out / METRE
+			local back = (-dir + Vector3.new(0, 0.22, 0)).Unit
+			local want = trail + back * out + flat.RightVector * math.min(1.1, 0.26 * metres) * METRE
+				+ Vector3.new(0, 0.22 * (1 - math.min(1, metres / 1.2)) * METRE, 0)
+			local feet = root.Position.Y - human.HipHeight - root.Size.Y / 2
+			want = Vector3.new(want.X, math.max(want.Y, feet + 0.3 * METRE), want.Z)
+			-- (No further back than what is in the way: Roblox cannot cut a wall open as rax does.)
+			local wall = cast(eye, want - eye, true)
+			if wall then want = wall.Position + (eye - want).Unit * 0.16 * METRE end
+			local seen = cast(eye, dir * 160 * METRE, false)
+			local far = math.max(3 * METRE, if seen then (seen.Position - eye).Magnitude else 160 * METRE)
+			meet = if meet then meet + (far - meet) * (1 - math.exp(-dt * 21)) else far
+			at = CFrame.lookAt(want, eye + dir * meet)
 		end
 		camera.CameraType, camera.CFrame, camera.Focus = Enum.CameraType.Scriptable, at, CFrame.new(eye)
-		camera.FieldOfView = math.deg(2 * math.atan(math.tan(rad(Feel.FOV) / 2) / lens))
+		-- rax's view is 85 degrees on the shorter side of the screen, and the lens divides its tangent.
+		local size = camera.ViewportSize
+		local half = math.tan(rad(Feel.FOV) / 2) / math.min(1, size.X / size.Y) / lens
+		camera.FieldOfView = math.min(120, math.deg(2 * math.atan(half)))
 
 		-- The arm points where the eye looks. In first person only it and the gun are seen.
 		local upper = body:FindFirstChild("RightUpperArm")
 		local shoulder = upper and upper:FindFirstChild("RightShoulder")
 		if shoulder then
 			bases[shoulder] = bases[shoulder] or shoulder.C0
-			shoulder.C0 = bases[shoulder] * CFrame.Angles(pitch + kick, 0, 0)
+			shoulder.C0 = bases[shoulder] * CFrame.Angles(if tool then pitch else 0, 0, 0)
 		end
 		for _, part in body:GetDescendants() do
 			if part:IsA("BasePart") or part:IsA("Decal") then
-				part.LocalTransparencyModifier = if first and not (kept[part.Name] or part:IsDescendantOf(tool)) then 1 else 0
+				part.LocalTransparencyModifier = if first and not (tool and (kept[part.Name] or part:IsDescendantOf(tool))) then 1 else 0
 			end
 		end
 
