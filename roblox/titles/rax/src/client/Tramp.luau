@@ -8,7 +8,7 @@
 -- (rax/tramp-ink.mjs TRAMP_INK): a landing stamps a star, a sliding foot draws, a takeoff throws a
 -- ring, and the whole picture swells outward and fades. That one program is ported by hand here:
 -- no KidLisp runs in this room.
-local Players, Run = game:GetService("Players"), game:GetService("RunService")
+local Players, Run, Input = game:GetService("Players"), game:GetService("RunService"), game:GetService("UserInputService")
 local METRE = 1 / 0.3
 local SIDE, STEP = 40, 1 / 15 -- cells across the picture, and seconds between its steps
 local clamp = math.clamp
@@ -32,17 +32,166 @@ return function()
 		return nil, 0
 	end
 
-	-- The picture: SIDE by SIDE cells of colour on the cloth.
-	local cloth = bowl:WaitForChild("TrampInk")
-	local gui = Instance.new("SurfaceGui")
-	gui.Face, gui.CanvasSize, gui.LightInfluence, gui.Brightness, gui.Adornee = Enum.NormalId.Top, Vector2.new(SIDE * 8, SIDE * 8), 0, 1.4, cloth
-	gui.Parent = me:WaitForChild("PlayerGui")
-	local cells, now, was = {}, table.create(SIDE * SIDE * 3, 0), table.create(SIDE * SIDE * 3, 0)
-	for i = 0, SIDE * SIDE - 1 do
-		local f = Instance.new("Frame")
-		f.BorderSizePixel, f.BackgroundColor3, f.BackgroundTransparency = 0, Color3.new(0, 0, 0), 1
-		f.Position, f.Size, f.Parent = UDim2.fromOffset(i % SIDE * 8, math.floor(i / SIDE) * 8), UDim2.fromOffset(8, 8), gui
-		cells[i + 1] = f
+	-- 🧵 The cloth (rax/trampoline.mjs Trampoline): seven by seven nodes, the outer ring pinned to the
+	-- frame. Each inner node is sprung to rest and shares tension with its four neighbours. A disc is
+	-- laid on that square by the elliptical map, so the rim is pinned at every bearing.
+	local N, HALF = 7, tramp.half
+	local TENSION, STIFF, DAMP, DIP, THUMP = 72, 46, 2.2, 0.42, 1.5
+	local heights, speeds, forces = table.create(N * N, 0), table.create(N * N, 0), table.create(N * N, 0)
+	local moving = false
+	local function gridPoint(x, z)
+		local dx, dz = x - tramp.x, z - tramp.z
+		local far = math.max(HALF, math.sqrt(dx * dx + dz * dz))
+		local u, v = dx / far, dz / far
+		local function arm(p, q)
+			return (math.sqrt(math.max(0, 2 + p * p - q * q + 2 * math.sqrt(2) * p)) - math.sqrt(math.max(0, 2 + p * p - q * q - 2 * math.sqrt(2) * p))) / 2
+		end
+		return clamp(3 + 3 * arm(u, v), 0, 6), clamp(3 + 3 * arm(v, u), 0, 6)
+	end
+	local function node(i, j)
+		if i <= 0 or j <= 0 or i >= N - 1 or j >= N - 1 then return 0 end
+		return heights[j * N + i + 1]
+	end
+	local function curve(p, q, r, s, t) -- (Catmull-Rom: through four nodes in a row, between the middle two)
+		return q + 0.5 * t * (r - p + t * (2 * p - 5 * q + 4 * r - s + t * (3 * (q - r) + s - p)))
+	end
+	-- How far the cloth is from rest at a place, metres (down is less than 0).
+	local function clothAt(x, z)
+		if not moving then return 0 end
+		local u, v = gridPoint(x, z)
+		local i, j = math.floor(u), math.floor(v)
+		local fa, fb = u - i, v - j
+		local function row(n) return curve(node(i - 1, n), node(i, n), node(i + 1, n), node(i + 2, n), fa) end
+		return clamp(curve(row(j - 1), row(j), row(j + 1), row(j + 2), fb), -DIP, 0.42)
+	end
+	-- A footprint loads several nodes; at the edge the pinned rail takes more of it.
+	local function press(x, z, force)
+		local u, v = gridPoint(x, z)
+		for j = 1, N - 2 do
+			for i = 1, N - 2 do
+				local weight = math.max(0, 1 - math.sqrt((u - i) ^ 2 + (v - j) ^ 2) / 1.85)
+				forces[j * N + i + 1] += weight * force
+			end
+		end
+		moving = true
+	end
+	local function clothStep(dt)
+		if not moving then return end
+		for j = 1, N - 2 do
+			for i = 1, N - 2 do
+				local k = j * N + i + 1
+				local lap = heights[k - 1] + heights[k + 1] + heights[k - N] + heights[k + N] - 4 * heights[k]
+				speeds[k] += dt * (TENSION * lap - STIFF * heights[k] - DAMP * speeds[k] + forces[k])
+			end
+		end
+		local still = true
+		for k = 1, N * N do
+			forces[k] = 0
+			heights[k] += speeds[k] * dt
+			if heights[k] < -DIP or heights[k] > 0.42 then
+				heights[k] = clamp(heights[k], -DIP, 0.42)
+				speeds[k] *= -0.2
+			end
+			if math.abs(heights[k]) > 0.00045 or math.abs(speeds[k]) > 0.004 then still = false end
+		end
+		if still then
+			moving = false
+			for k = 1, N * N do heights[k], speeds[k] = 0, 0 end
+		end
+	end
+
+	-- The picture: SIDE by SIDE cells of colour. It is the colour of the cloth itself when the cloth
+	-- can be a mesh (rax's mat: 3.51 of teal cloth, a band of springs, a dark drain ring), which then
+	-- sinks and springs with the nodes. Without a mesh it lies flat, as squares on a sheet.
+	local now, was = table.create(SIDE * SIDE * 3, 0), table.create(SIDE * SIDE * 3, 0)
+	local TEAL = Color3.fromHex("559b98")
+	local paint, shape -- paint(): the picture on to the cloth. shape(): the cloth to its nodes.
+	local meshed = pcall(function()
+		local Assets = game:GetService("AssetService")
+		local mesh = Assets:CreateEditableMesh()
+		local RINGS, SPOKES, CLOTH = 18, 64, HALF - 0.09
+		local spots, vids, cids = {}, {}, {}
+		local function add(x, z, color, free)
+			local id = #spots + 1
+			vids[id] = mesh:AddVertex(Vector3.new(x, 0, z) * METRE)
+			cids[id] = mesh:AddColor(color, 1)
+			spots[id] = { x = x, z = z, free = free, cell = (clamp(math.floor((0.5 + z / (2 * HALF)) * SIDE), 0, SIDE - 1) * SIDE + clamp(math.floor((0.5 + x / (2 * HALF)) * SIDE), 0, SIDE - 1)) * 3 }
+			return id
+		end
+		local rows = { { add(0, 0, TEAL, true) } }
+		local radii = {}
+		for ring = 1, RINGS do radii[ring] = CLOTH * ring / RINGS end
+		table.insert(radii, HALF) -- (the springs)
+		table.insert(radii, HALF + 0.14) -- (the drain ring)
+		for ring, radius in radii do
+			local row = {}
+			for s = 0, SPOKES - 1 do
+				local a = s / SPOKES * 2 * math.pi
+				local color = if ring <= RINGS then TEAL elseif ring == RINGS + 1 then Color3.fromHex(if s % 2 == 0 then "0b0e11" else "59676d") else Color3.fromHex("081620")
+				row[s + 1] = add(math.sin(a) * radius, math.cos(a) * radius, color, ring < RINGS)
+			end
+			rows[ring + 1] = row
+		end
+		local function face(p, q, r)
+			local id = mesh:AddTriangle(vids[p], vids[q], vids[r])
+			mesh:SetFaceColors(id, { cids[p], cids[q], cids[r] })
+		end
+		for s = 1, SPOKES do
+			local next = s % SPOKES + 1
+			face(rows[1][1], rows[2][s], rows[2][next])
+			for ring = 2, #rows - 1 do
+				face(rows[ring][s], rows[ring + 1][s], rows[ring + 1][next])
+				face(rows[ring][s], rows[ring + 1][next], rows[ring][next])
+			end
+		end
+		-- (Two points over and under it keep its box tall enough for the cloth to move in.)
+		for _, y in { 0.6, -0.6 } do mesh:AddVertex(Vector3.new(0, y, 0) * METRE) end
+		local part = Assets:CreateMeshPartAsync(Content.fromObject(mesh))
+		part.Name, part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch = "Cloth", true, false, false, false
+		part.DoubleSided, part.Color, part.Material = true, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic
+		part.CFrame, part.Parent = CFrame.new(tramp.x * METRE, (tramp.y + 0.006) * METRE, tramp.z * METRE), bowl
+		for _, name in { "Mat", "Drain" } do
+			local flat = bowl:FindFirstChild(name)
+			if flat then flat.Transparency = 1 end
+		end
+		paint = function()
+			for id, spot in spots do
+				if spot.free or id == 1 then
+					local r, g, b = now[spot.cell + 1], now[spot.cell + 2], now[spot.cell + 3]
+					mesh:SetColor(cids[id], if r + g + b > 12 then Color3.fromRGB(math.min(255, r), math.min(255, g), math.min(255, b)) else TEAL)
+				end
+			end
+		end
+		local flat = true
+		shape = function()
+			if not moving and flat then return end
+			flat = not moving
+			for id, spot in spots do
+				if spot.free then mesh:SetPosition(vids[id], Vector3.new(spot.x, clothAt(spot.x, spot.z), spot.z) * METRE) end
+			end
+		end
+	end)
+	if not meshed then
+		local sheet = bowl:WaitForChild("TrampInk")
+		local gui = Instance.new("SurfaceGui")
+		gui.Face, gui.CanvasSize, gui.LightInfluence, gui.Brightness, gui.Adornee = Enum.NormalId.Top, Vector2.new(SIDE * 8, SIDE * 8), 0, 1.4, sheet
+		gui.Parent = me:WaitForChild("PlayerGui")
+		local cells, middle = {}, (SIDE - 1) / 2
+		for i = 0, SIDE * SIDE - 1 do
+			local f = Instance.new("Frame")
+			f.BorderSizePixel, f.BackgroundColor3, f.BackgroundTransparency = 0, Color3.new(0, 0, 0), 1
+			f.Position, f.Size, f.Parent = UDim2.fromOffset(i % SIDE * 8, math.floor(i / SIDE) * 8), UDim2.fromOffset(8, 8), gui
+			cells[i + 1] = f
+		end
+		paint = function()
+			for i = 0, SIDE * SIDE - 1 do
+				local r, g, b = now[i * 3 + 1], now[i * 3 + 2], now[i * 3 + 3]
+				local lit = r + g + b > 12 and (i % SIDE - middle) ^ 2 + (i // SIDE - middle) ^ 2 <= (SIDE / 2 - 1) ^ 2 -- (the cloth is round)
+				if lit then cells[i + 1].BackgroundColor3 = Color3.fromRGB(math.min(255, r), math.min(255, g), math.min(255, b)) end
+				cells[i + 1].BackgroundTransparency = if lit then 0 else 1
+			end
+		end
+		shape = function() end
 	end
 	-- rax's ink is 128 across. A point or a length there is this many cells here.
 	local K = SIDE / 128
@@ -196,7 +345,22 @@ return function()
 	}
 	local running, ticks = nil, 0
 	local feet, since = setmetatable({}, { __mode = "k" }), 0
-	local fell, streak, onCloth = 0, 0, nil
+	local fell, streak, contact, rest, clock = 0, 0, nil, 0, 0
+	-- The cloth's two sounds (rax/sfx.mjs matLoad, matRebound): the nearest of three renders, bent the rest of the way.
+	local heard = require(game.ReplicatedStorage:WaitForChild("Rax"):WaitForChild("Baked")).sounds or {}
+	local function matSound(name, strength, made, pitch, level)
+		local best = 1
+		for i, at in made do
+			if math.abs(at - strength) < math.abs(made[best] - strength) then best = i end
+		end
+		local id = heard[name .. (best - 1)]
+		if not id then return end
+		local s = Instance.new("Sound")
+		s.SoundId, s.PlaybackSpeed, s.Volume = id, pitch(strength) / pitch(made[best]), level(strength) * 8
+		s.Parent = workspace
+		s:Play()
+		game:GetService("Debris"):AddItem(s, 1.5)
+	end
 	Run.Heartbeat:Connect(function(dt)
 		-- Every body on the cloth is a finger on the picture.
 		for _, player in Players:GetPlayers() do
@@ -227,47 +391,88 @@ return function()
 			end
 			PIECES[piece](ticks)
 			ticks += 1
-			for i = 0, SIDE * SIDE - 1 do
-				local r, g, b = now[i * 3 + 1], now[i * 3 + 2], now[i * 3 + 3]
-				local cell = cells[i + 1]
-				local lit = r + g + b > 12 and (i % SIDE - mid) ^ 2 + (i // SIDE - mid) ^ 2 <= (SIDE / 2 - 1) ^ 2 -- (the cloth is round)
-				if lit then cell.BackgroundColor3 = Color3.fromRGB(math.min(255, r), math.min(255, g), math.min(255, b)) end
-				cell.BackgroundTransparency = if lit then 0 else 1
-			end
+			paint()
 		end
 
-		-- The bounce, for this player's own body.
+		-- 🤸 The bounce (rax/trampoline.mjs trampolineContact), for this player's own body. A body that
+		-- comes down on the cloth is carried down by it for `release` ticks of a sixtieth, and let go as
+		-- the bed turns back up. What it gets back is where it landed: all of it near the middle, a
+		-- passive bounce at the rim, and a run of good landings adds to it. Jump held from standing
+		-- winds the cloth up and goes from it.
 		local body = me.Character
 		local root, human = body and body:FindFirstChild("HumanoidRootPart"), body and body:FindFirstChildOfClass("Humanoid")
-		if not root or not human or human.Health <= 0 then return end
-		local at = (root.Position - Vector3.new(0, human.HipHeight + root.Size.Y / 2, 0)) * 0.3
-		local b, spring = under(at)
-		local v, grounded = root.AssemblyLinearVelocity, human.FloorMaterial ~= Enum.Material.Air
-		if not grounded then
-			fell = math.min(fell, v.Y * 0.3) -- (the fastest it has fallen this flight, in m/s)
-		elseif b and fell < -2 then
-			-- Landed on cloth: what it gives back is where the landing was.
-			local impact = math.min(42, -fell)
-			local aim = clamp((spring - b.edge) / b.span, 0, 1)
-			local load = aim * aim * (3 - 2 * aim)
-			streak = if load >= 0.85 then streak + 1 else 0
-			local passive = impact * (0.55 + 0.32 * spring)
-			local full = impact * (0.76 + 0.17 * spring) + 3 + 2.4 * spring + math.min(streak, 6) * 0.6 + b.back
-			local kick = clamp(passive + (full - passive) * load, 1, 42)
-			human:ChangeState(Enum.HumanoidStateType.Freefall)
-			root.AssemblyLinearVelocity = Vector3.new(v.X, kick * METRE, v.Z)
-			fell, onCloth = 0, nil
-			return
-		else
-			if not b then streak = 0 end
-			fell = 0
+		local alive = root and human and human.Health > 0
+		local seat = if alive then human.HipHeight + root.Size.Y / 2 else 0
+		local at = if alive then (root.Position - Vector3.new(0, seat, 0)) * 0.3 else Vector3.zero
+		local grounded = alive and human.FloorMaterial ~= Enum.Material.Air
+		local pads = Input:GetConnectedGamepads()
+		local held = Input:IsKeyDown(Enum.KeyCode.Space) or (#pads > 0 and Input:IsGamepadButtonDown(pads[1], Enum.KeyCode.ButtonA))
+		if not alive or body:GetAttribute("Riding") then
+			contact = nil
+		elseif not contact and os.clock() > rest then
+			local v = root.AssemblyLinearVelocity * 0.3
+			local r = math.sqrt((at.X - tramp.x) ^ 2 + (at.Z - tramp.z) ^ 2)
+			local coming = not grounded and v.Y < -3 and at.Y <= tramp.y + 0.05 - v.Y * dt * 1.5
+			local landed = grounded and fell < -3
+			if r < HALF and math.abs(at.Y - tramp.y) < 1.5 and (coming or landed) then
+				local impact = clamp(-(if coming then v.Y else fell), 0, 42)
+				press(at.X, at.Z, -math.min(8, impact * 0.42) * THUMP * 60)
+				contact = { impact = impact, bouncing = true, ticks = 0, push = 0, x = at.X, z = at.Z, v = Vector3.new(v.X, 0, v.Z) }
+				matSound("matLoad", math.min(1, impact / 42), { 0, 0.45, 0.9 }, function(hit) return 138 + 68 * hit end, function(hit) return 0.04 + 0.042 * hit end)
+			elseif r < HALF and grounded and held and math.abs(at.Y - tramp.y) < 0.3 then
+				contact = { impact = 0, bouncing = false, ticks = 0, push = 0, x = at.X, z = at.Z, v = Vector3.new(v.X, 0, v.Z) }
+				matSound("matLoad", 0, { 0, 0.45, 0.9 }, function(hit) return 138 + 68 * hit end, function(hit) return 0.04 + 0.042 * hit end)
+			end
+			fell = if grounded then 0 else math.min(fell, v.Y)
+			if r >= HALF and grounded then streak = 0 end
 		end
-		-- A jump from standing on the cloth is the cloth's own.
-		if b and grounded then onCloth = { bed = b, spring = spring, at = os.clock() } end
-		if onCloth and not grounded and v.Y > 0 and os.clock() - onCloth.at < 0.15 and v.Y * 0.3 < 12 then
-			local s = onCloth.spring
-			root.AssemblyLinearVelocity = Vector3.new(v.X, ((9 + 5 * s) * 0.65 + s * onCloth.bed.start) * METRE, v.Z)
-			onCloth = nil
+
+		-- The room's ticks: the cloth, whoever stands on it, and the body it is carrying.
+		clock += math.min(dt, 0.1)
+		while clock >= 1 / 60 do
+			clock -= 1 / 60
+			for _, player in Players:GetPlayers() do
+				local other = player.Character
+				local foot, legs = other and other:FindFirstChild("HumanoidRootPart"), other and other:FindFirstChildOfClass("Humanoid")
+				if foot and legs and legs.FloorMaterial ~= Enum.Material.Air and not (player == me and contact) then
+					local p = (foot.Position - Vector3.new(0, legs.HipHeight + foot.Size.Y / 2, 0)) * 0.3
+					if math.sqrt((p.X - tramp.x) ^ 2 + (p.Z - tramp.z) ^ 2) < HALF and math.abs(p.Y - tramp.y) < 0.4 then press(p.X, p.Z, -25) end
+				end
+			end
+			if contact then
+				local c = contact
+				c.ticks += 1
+				c.push = if held then c.push + 1 else 0
+				c.x, c.z = c.x + c.v.X / 60, c.z + c.v.Z / 60
+				c.v *= 0.94
+				local r = math.sqrt((c.x - tramp.x) ^ 2 + (c.z - tramp.z) ^ 2)
+				local spring = clamp(1 - r / HALF, 0, 1)
+				local aim = clamp((spring - tramp.edge) / tramp.span, 0, 1)
+				local load = if c.bouncing then aim * aim * (3 - 2 * aim) else math.min(1, c.push / 14)
+				press(c.x, c.z, -25 - 38 * load)
+				if c.ticks >= (if c.bouncing then 18 else 16) or r >= HALF then
+					streak = if load >= 0.85 and c.bouncing then streak + 1 else 0
+					local passive = c.impact * (0.55 + 0.32 * spring)
+					local full = c.impact * (0.76 + 0.17 * spring) + 3 + 2.4 * spring + math.min(streak, 6) * 0.6 + tramp.back
+					local kick = if c.bouncing then passive + (full - passive) * load else (9 + 5 * spring) * (0.65 + 0.35 * load) + spring * tramp.start
+					kick = clamp(kick, 1, 42)
+					press(c.x, c.z, -kick * 0.16 * 60)
+					contact, rest, fell = nil, os.clock() + 0.12, 0
+					human.PlatformStand = false
+					human:ChangeState(Enum.HumanoidStateType.Freefall)
+					root.AssemblyLinearVelocity = Vector3.new(c.v.X, kick, c.v.Z) * METRE
+					matSound("matRebound", math.min(1, kick / 42), { 0.25, 0.55, 0.9 }, function(s) return 98 + 78 * s end, function(s) return 0.048 + 0.047 * s end)
+				end
+			end
+			clothStep(1 / 60)
+		end
+		shape()
+		if contact and alive then
+			-- (The feet stay on the cloth through its compression.)
+			local _, yaw = root.CFrame:ToOrientation()
+			human.PlatformStand = true
+			root.CFrame = CFrame.new(contact.x * METRE, (tramp.y + clothAt(contact.x, contact.z)) * METRE + seat, contact.z * METRE) * CFrame.Angles(0, yaw, 0)
+			root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
 		end
 	end)
 end

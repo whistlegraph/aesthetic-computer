@@ -19,9 +19,9 @@ local INTRO, STILL = 14, 2.5 -- seconds the keys stay after the gun is taken, an
 local NEWS = 7 -- seconds the update line stays
 local LEGEND = {
 	pad = { "[LS] move / [RS] look", "[A] jump" },
-	padGun = { "[LS] move / [RS] look", "[RT] fire / [LT] zoom", "[A] jump / [L3] dash", "[Y] camera / [X] drop" },
+	padGun = { "[LS] move / [RS] look", "[RT] fire / [LT] zoom", "[A] jump / [L3] dash", "[Y] camera / [X] drop", "[DOWN] board" },
 	keys = { "[w][a][s][d] move", "[space] jump" },
-	keysGun = { "[w][a][s][d] move / [mouse] look", "[click] fire / [z] zoom", "[space] jump / [v] camera / [x] drop" },
+	keysGun = { "[w][a][s][d] move / [mouse] look", "[click] fire / [z] zoom", "[space] jump / [v] camera / [x] drop", "[b] board" },
 }
 -- What a PlayStation pad calls them.
 local SHAPES = { A = "✕", B = "○", X = "□", Y = "△", RT = "R2", LT = "L2" }

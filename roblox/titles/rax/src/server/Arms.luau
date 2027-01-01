@@ -85,6 +85,9 @@ function Arms:hand(player)
 	local function ready(body)
 		local human, backpack = body:WaitForChild("Humanoid", 5), player:FindFirstChildOfClass("Backpack")
 		if not human or not backpack or not self.has[player] then return end
+		-- (Nothing is held in the Gib Shop: server/Midlife.luau. It is in the hand again back in the bowl.)
+		while player:GetAttribute("Shop") and body.Parent do task.wait(0.5) end
+		if not body.Parent then return end
 		local held = body:FindFirstChild(Arms.NAME) or backpack:FindFirstChild(Arms.NAME)
 		if not held then
 			held = tool()
@@ -124,9 +127,14 @@ function Arms:drop(player)
 	local over = root.Position + root.CFrame.LookVector * 5
 	local ground = workspace:Raycast(over + Vector3.new(0, 4, 0), Vector3.new(0, -40, 0), params)
 	local at = (if ground then ground.Position else over - Vector3.new(0, 3, 0)) + Vector3.new(0, 1, 0)
+	self:lay(CFrame.new(at) * CFrame.Angles(0, select(2, root.CFrame:ToOrientation()), 0))
+end
+
+-- A gun lying at `at` under its label, for whoever comes. → it
+function Arms:lay(at)
 	local item = Instance.new("Model")
 	item.Name = Arms.NAME
-	local handle = slabs(item, CFrame.new(at) * CFrame.Angles(0, select(2, root.CFrame:ToOrientation()), 0), true)
+	local handle = slabs(item, at, true)
 	-- Its label, as rax says a thing's name over it: the gun's code.
 	local label = Instance.new("BillboardGui")
 	label.Name, label.Adornee, label.AlwaysOnTop, label.StudsOffset, label.LightInfluence = "Label", handle, true, Vector3.new(0, 3.2, 0), 0
@@ -135,6 +143,7 @@ function Arms:drop(player)
 	letters.Position = UDim2.fromOffset(0, 0)
 	item.PrimaryPart, item.Parent = handle, workspace
 	table.insert(self.items, item)
+	return item
 end
 
 function Arms:take(player, item)
@@ -151,6 +160,8 @@ function Arms:use(player)
 	local root = body and body:FindFirstChild("HumanoidRootPart")
 	if not root then return end
 	if body:FindFirstChild(Arms.NAME) then return self:drop(player) end
+	-- With empty hands at a game's stone, X presses it (server/Scheme.luau).
+	if self.press and self.press(player) then return end
 	local near, best = nil, 14
 	for _, item in self.items do
 		local far = (item.PrimaryPart.Position - root.Position).Magnitude
@@ -235,7 +246,14 @@ function Arms:fly(dt)
 			end
 			local model = hit.Instance:FindFirstAncestorOfClass("Model")
 			local human = model and model:FindFirstChildOfClass("Humanoid")
-			if human then
+			-- A flying head (server/Scheme.luau): a round ends a small one and flies on, and stays in a big one.
+			local met = self.meet and self.meet(hit.Instance, r)
+			if met == "through" then
+				left -= (hit.Position - r.at).Magnitude
+				r.at = hit.Position
+			elseif met == "stop" then
+				dead = true
+			elseif human then
 				-- It hurts a zombie and no player.
 				if not Players:GetPlayerFromCharacter(model) then human:TakeDamage(Feel.HIT) end
 				dead = true

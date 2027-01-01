@@ -109,7 +109,11 @@ return function(shared)
 		for i = 2, #made.points, 3 do low, high = math.min(low, made.points[i]), math.max(high, made.points[i]) end
 		local middle = (low + high) / 2
 		for i = 1, #made.points, 3 do
-			table.insert(points, Vector3.new(made.points[i], made.points[i + 1] - middle, made.points[i + 2]) * METRE)
+			-- (A point inside the mat's ring is drawn on the ring: the stones stop there, and the cloth sinks in the hole.)
+			local x, z = made.points[i], made.points[i + 2]
+			local r = math.sqrt(x * x + z * z)
+			if r < 3.74 and r > 0 then x, z = x / r * 3.74, z / r * 3.74 end
+			table.insert(points, Vector3.new(x, made.points[i + 1] - middle, z) * METRE)
 			table.insert(colors, Color3.new(made.colors[i], made.colors[i + 1], made.colors[i + 2]))
 		end
 		local mesh, part, _, cids = make(points, colors, made.faces, "Stones")

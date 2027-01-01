@@ -60,6 +60,11 @@ local function newRig(body, seat)
 	}
 end
 
+-- A rider at rest on a level deck (rax: the hips 82° round from the roll at a stand, the shoulders 26°; the deck's top 0.189 up, the body 0.08 down in its knees).
+local REST = { hip = math.rad(56), lean = 0, ankles = {
+	Vector3.new(-sin(math.rad(26)) * 0.19, 0.155, cos(math.rad(26)) * 0.19),
+	Vector3.new(sin(math.rad(26)) * 0.19, 0.155, -cos(math.rad(26)) * 0.19),
+} }
 local function step(body, r, dt, mine)
 	local root, human = body:FindFirstChild("HumanoidRootPart"), body:FindFirstChildOfClass("Humanoid")
 	local j = r.joints
@@ -101,6 +106,47 @@ local function step(body, r, dt, mine)
 	local bob = r.dip + (if ground then (math.abs(cos(r.phase)) * 0.055 * (1 - run) - cos(2 * r.phase) * 0.03 * run) * r.amp else 0)
 		+ sin(2 * pi * r.breath) * 0.012 * (1 - 0.7 * r.amp)
 	bob = clamp(bob, -0.24, 0.1)
+	if body:GetAttribute("Riding") then
+		-- 🛹 On a board, as rax draws its rider (rax/view.mjs, skateboard-model.mjs skateFoot): the
+		-- shoulders 26° off the way it rolls and the hips further round, the right foot ahead; each
+		-- ankle over the deck's middle line, 0.19 either side of its middle, the knees solved to them;
+		-- the hands out at the sides, the one on the side of the carve higher; the head to the nose.
+		-- The body's own screen says where the deck is (client/Board.luau, `Gait.look.ride`: the ankles
+		-- in the body's own frame over its soles, metres). Another rider is drawn at rest on a level deck.
+		local ride = (if mine then Gait.look.ride else nil) or REST
+		local c, s = cos(ride.hip), sin(ride.hip)
+		j.root.Transform = CFrame.Angles(0, ride.hip, 0)
+		j.waist.Transform = CFrame.Angles(0, -ride.hip, 0)
+		-- A limb of two equal bones from its socket to a point: the socket's turn, and the bend.
+		local function reach(v, bone)
+			local d = clamp(v.Magnitude, 0.05, 2 * bone - 0.004)
+			local flex = pi - math.acos(clamp((2 * bone * bone - d * d) / (2 * bone * bone), -1, 1))
+			local up = -v.Unit
+			local back = Vector3.zAxis - up * up.Z
+			back = if back.Magnitude < 0.01 then Vector3.yAxis else back.Unit
+			return CFrame.fromMatrix(Vector3.zero, up:Cross(back), up), flex
+		end
+		for side = 1, 2 do
+			local sign = if side == 2 then 1 else -1
+			local a = ride.ankles[side]
+			-- (Into the hips' own frame, which is turned from the shoulders'.)
+			local turn, flex = reach(Vector3.new(a.X * c - a.Z * s - sign * 0.125, a.Y - HIP, a.X * s + a.Z * c), THIGH)
+			if j.hip[side] then j.hip[side].Transform = turn * CFrame.Angles(flex / 2, 0, 0) end
+			if j.knee[side] then j.knee[side].Transform = CFrame.Angles(-flex, 0, 0) end
+			if j.ankle[side] then j.ankle[side].Transform = CFrame.Angles(flex / 2, 0, 0) * turn:Inverse() end
+			local shoulder, elbow = j.shoulder[side], j.elbow[side]
+			if armed and side == 2 then
+				if shoulder then shoulder.Transform = CFrame.Angles(pi / 2 + (if mine then Gait.look.pitch else 0), 0, 0) end
+				if elbow then elbow.Transform = CFrame.new() end
+			else
+				local arm, bend = reach(Vector3.new(sign * 0.34, -0.28 + 0.08 * sign * ride.lean, -0.13), 0.29)
+				if shoulder then shoulder.Transform = arm * CFrame.Angles(-bend / 2, 0, 0) end
+				if elbow then elbow.Transform = CFrame.Angles(bend, 0, 0) end
+			end
+		end
+		if j.neck then j.neck.Transform = CFrame.Angles(0, -math.rad(26), 0) end
+		return
+	end
 	j.root.Transform = CFrame.new(0, bob * METRE, 0) * CFrame.Angles(-r.lean, 0, -r.tilt)
 	local twist = sin(r.phase) * 0.11 * r.amp
 	j.waist.Transform = CFrame.Angles(0, -twist, 0)

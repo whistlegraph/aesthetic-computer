@@ -12,8 +12,12 @@
 -- takes it a metre and a half over the lip. Off the lip it flies, held over the bowl, and comes
 -- back down the bank.
 --
--- Not here: the foot pushes and their strokes, flip tricks, the crouch, bails and slams, speed
--- wobble, fakie steering, grinding the coping, and the board left behind when its rider steps off.
+-- The deck's lie, the rider's stance and the push are rax's (skateboard-model.mjs, view.mjs), and
+-- so are its sounds (skate-sfx.mjs).
+--
+-- Not here: kicks that add speed, flip tricks, the crouch, bails and slams, speed wobble, fakie
+-- steering, grinding the coping, the chase camera, the mph readout, and the board left behind when
+-- its rider steps off. Another player's board is seen held to its rider's body, not to the ground.
 local Players, Run, Input = game:GetService("Players"), game:GetService("RunService"), game:GetService("UserInputService")
 local METRE = 1 / 0.3
 local TOP, RATE, ACCEL = 21, 3, 33 -- the throttle: m/s it closes on, how fast, m/s² at most
@@ -22,11 +26,32 @@ local GRAVITY, STALL, PIVOT = 28, 1.5, 1.5
 local CARVE, KICKTURN, AIR_TURN = 50, math.rad(265), math.rad(175)
 local PUMP, LEGS, AUTO_AIR = 0.3, 20, 1.5
 local LIP, LIP_HIGH, RAIL, LIFT, MOST_AIR, OLLIE = 13.6, 4.1, 16, 2, 20, 7
+-- Each wheel's band and bearing, as a share of the pitch: front left, front right, back left, back right. And how loud rax's gains are here.
+local WHEELS, LOUD = { { 1, 1 }, { 1.13, 1.045 }, { 0.9, 0.96 }, { 1.21, 1.09 } }, 8
 
 return function(shared)
 	local me = Players.LocalPlayer
 	local Stones = require(shared:WaitForChild("Stones"))
+	local Gait = require(script.Parent:WaitForChild("Gait"))
+	local heard = require(shared:WaitForChild("Baked")).sounds or {}
+	local rolling = nil
+	local function sound(name, loud, loop)
+		local body = me.Character
+		local root = body and body:FindFirstChild("HumanoidRootPart")
+		if not root or not heard[name] then return nil end
+		local s = Instance.new("Sound")
+		s.SoundId, s.Volume, s.Looped, s.Parent = heard[name], loud, loop == true, root
+		s:Play()
+		if not loop then game:GetService("Debris"):AddItem(s, 1) end
+		return s
+	end
 	local ride = shared:WaitForChild("Ride")
+	local said = {}
+	local function say(text) -- (a note for the desk: what the board did, in the order it did it)
+		table.insert(said, text)
+		if #said > 12 then table.remove(said, 1) end
+		shared:WaitForChild("Tell"):FireServer("board " .. table.concat(said, " > "))
+	end
 	local controls = require(me:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule")):GetControls()
 	local height = function(r) return Stones.height(math.min(r, 14)) end
 	local slope = function(r) return (height(r + 0.01) - height(r - 0.01)) / 0.02 end
@@ -44,20 +69,39 @@ return function(shared)
 			root.AssemblyLinearVelocity = (if b.air then b.v else b.nose * b.speed) * METRE
 		end
 		b = nil
+		Gait.look.ride = nil
+		if rolling then
+			for _, s in rolling.all do s:Destroy() end
+		end
+		rolling = nil
 		ride:FireServer(false)
+		say("off")
 	end
 	local function on()
 		local body = me.Character
 		local human, root = body and body:FindFirstChildOfClass("Humanoid"), body and body:FindFirstChild("HumanoidRootPart")
-		if not human or not root or human.Health <= 0 then return end
+		if not human or not root or human.Health <= 0 then say("no body") return end
 		local seat = human.HipHeight + root.Size.Y / 2
 		local at = (root.Position - Vector3.new(0, seat, 0)) * 0.3
 		local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
-		if look.Magnitude < 0.1 or math.sqrt(at.X ^ 2 + at.Z ^ 2) > RAIL then return end
+		if look.Magnitude < 0.1 or math.sqrt(at.X ^ 2 + at.Z ^ 2) > RAIL then say("not on the bowl") return end
 		local v = root.AssemblyLinearVelocity * 0.3
-		b = { x = at.X, y = at.Y, z = at.Z, nose = look.Unit, speed = v:Dot(look.Unit), air = true, v = v, seat = seat + 0.1 * METRE, up = Vector3.yAxis, was = 0 }
+		b = { x = at.X, y = at.Y, z = at.Z, nose = look.Unit, speed = v:Dot(look.Unit), air = true, v = v, seat = seat, up = Vector3.yAxis, was = 0 }
 		human.PlatformStand = true
+		-- Its voices (rax/skate-sfx.mjs): a band of grain and a bearing for each wheel, the deck, and the park's wheel loop.
+		rolling = { wheels = {}, all = {} }
+		for k = 1, 4 do
+			local band, ring = sound("wheel", 0, true), sound("bearing", 0, true)
+			if band then band.TimePosition = (k - 1) * 0.53 % 2 end
+			rolling.wheels[k] = { band = band, ring = ring }
+			table.insert(rolling.all, band)
+			table.insert(rolling.all, ring)
+		end
+		rolling.deck, rolling.park = sound("deck", 0, true), sound("park", 0, true)
+		table.insert(rolling.all, rolling.deck)
+		table.insert(rolling.all, rolling.park)
 		ride:FireServer(true)
+		say("on")
 	end
 	local function toggle() if b then off() else on() end end
 	local wasDown = false
@@ -73,7 +117,10 @@ return function(shared)
 		return Vector3.new(v.X * c - v.Z * s, 0, v.X * s + v.Z * c)
 	end
 
+	say("ready")
+	local broke = false
 	Run.Heartbeat:Connect(function(dt)
+		local fine, err = pcall(function()
 		local pads = Input:GetConnectedGamepads()
 		local down = #pads > 0 and Input:IsGamepadButtonDown(pads[1], Enum.KeyCode.DPadDown)
 		if down and not wasDown then toggle() end
@@ -106,6 +153,7 @@ return function(shared)
 				local grade = g * b.nose:Dot(out)
 				tangent = Vector3.new(b.nose.X, grade, b.nose.Z).Unit
 				b.y, b.air, b.speed, b.high, b.was = height(r), false, b.v:Dot(tangent), height(r), math.atan(grade)
+				sound("clack", 0.8)
 			end
 			b.up = b.up:Lerp(Vector3.yAxis, math.min(1, dt * 4)).Unit
 		else
@@ -148,6 +196,7 @@ return function(shared)
 				-- Off the lip, or an ollie: into the air with what it has. Over the lip it is held to the bowl.
 				b.air = true
 				b.v = tangent * b.speed
+				sound("pop", 0.8)
 				if jump then
 					b.v += Vector3.new(0, OLLIE, 0)
 				else
@@ -172,13 +221,96 @@ return function(shared)
 		end
 		jump = false
 
-		-- The body is put on the board.
+		-- Its wheels are heard (rax/skate-sfx.mjs skateRoll): each wheel's band rises with how fast it turns,
+		-- the outside wheels of a carve turn faster and carry more, and nothing sounds in the air.
+		b.lean = (b.lean or 0) + (right - (b.lean or 0)) * math.min(1, dt * 8)
+		if rolling then
+			local v, contact = math.abs(b.speed), if b.air then 0 else 1
+			local ease = math.min(1, dt * (if b.air then 60 else 18))
+			local function set(s, speed, loud)
+				if not s then return end
+				s.PlaybackSpeed = math.clamp(speed, 0.05, 12)
+				s.Volume += (loud * LOUD - s.Volume) * ease
+			end
+			for k, w in rolling.wheels do
+				local side = if k % 2 == 0 then 1 else -1
+				local spin, load = v * (1 + side * b.lean * 0.18), 1 + side * b.lean * 0.35
+				local tone, sing = WHEELS[k][1], WHEELS[k][2]
+				set(w.band, (160 + 75 * math.min(spin, 30)) * tone / 300, contact * math.min(1, spin / 5) ^ 0.8 * 0.07 * math.max(0, load))
+				set(w.ring, math.min(2400, 55 + spin / (2 * math.pi * 0.07) * 7 * sing) / 220, math.min(1, spin / 12) * 0.006)
+			end
+			set(rolling.deck, (105 + 3 * math.min(v, 30)) / 115, contact * math.min(1, v / 8) * 0.06 * (1 + math.abs(b.lean) * 0.5))
+			local amount = math.min(1, v / 32)
+			set(rolling.park, 0.55 + 1.35 * (0.03 + 0.17 * amount), contact * (0.006 + math.sqrt(amount) * 0.055) * math.clamp((v - 0.3) / 1.5, 0, 1))
+		end
+		-- 🦶 The foot pushes while the stick is held ahead (rax: a stroke of 0.26 s every 0.56; these are drawn, and give nothing).
+		r = math.sqrt(b.x * b.x + b.z * b.z)
+		out = if r > 0.001 then Vector3.new(b.x / r, 0, b.z / r) else Vector3.xAxis
+		g = if b.air then 0 else slope(r)
+		local left = turn(b.nose, -math.pi / 2)
+		local along, across = g * b.nose:Dot(out), g * left:Dot(out)
+		local braking = not b.air and math.abs(fwd) > 0.48 and math.sign(fwd) * b.speed < 0
+		b.cadence = math.max(0, (b.cadence or 0) - dt)
+		if not b.air and (b.stroke or 0) == 0 and b.cadence == 0 and fwd > 0.48 and b.speed >= 0 and math.abs(b.speed) < TOP and math.abs(along) <= 0.18 then
+			b.stroke, b.cadence = 0.001, 0.56
+		end
+		if (b.stroke or 0) > 0 then
+			local before = b.stroke
+			b.stroke += dt / 0.26
+			if before < 0.25 and b.stroke >= 0.25 and not b.air then sound("scuff", 0.32) end
+			if b.stroke >= 1 or b.air then b.stroke = 0 end
+		end
+
+		-- 🛹 How the deck lies (rax/skateboard-model.mjs poseSkateboard): on the ground's own slope, its
+		-- leading end lifted in a brake, and rolled over by 0.23 of the lean. Its middle is 0.175 up.
+		local ease = 1 - math.exp(-dt * 14)
+		b.tip = (b.tip or 0) + ((if braking then math.sign(b.speed) * 0.2 else 0) - (b.tip or 0)) * ease
+		b.rideLean = (b.rideLean or 0) + ((if b.air then 0 else right * math.max(0.45, math.min(1, math.abs(b.speed) / 4))) - (b.rideLean or 0)) * math.min(1, dt * 10)
+		local ground = Vector3.new(b.x, b.y, b.z) * METRE
 		local ahead = b.nose - b.up * b.nose:Dot(b.up)
-		if ahead.Magnitude < 0.01 then ahead = b.nose end
-		ahead = ahead.Unit
-		local at = Vector3.new(b.x, b.y, b.z) * METRE + b.up * b.seat
-		root.CFrame = CFrame.fromMatrix(at, ahead:Cross(b.up).Unit, b.up)
+		ahead = if ahead.Magnitude < 0.01 then b.nose else ahead.Unit
+		local deck = CFrame.fromMatrix(ground, ahead:Cross(b.up).Unit, b.up) * CFrame.Angles(b.tip, 0, 0) * CFrame.Angles(0, 0, -0.23 * b.rideLean)
+			* CFrame.new(0, (0.175 + math.abs(0.27 * math.sin(b.tip))) * METRE, 0)
+
+		-- 🧍 The body (rax/view.mjs): upright over the deck, its soles at the deck's top less the crouch,
+		-- its shoulders 26° round from the roll. It leans with its speed, away from the carve's lean,
+		-- 45% of the way out of a bank, and back over the tail in a brake.
+		local crouch = 0.08 + (if b.air then 0 else 0.1 * math.abs(math.sin(math.atan(along))))
+		local yaw = math.atan2(-b.nose.X, -b.nose.Z) + math.rad(26)
+		local facing = CFrame.Angles(0, yaw, 0)
+		local normal = -b.nose * (along * 0.45 + b.tip * 1.6) - left * (across * 0.45)
+		local lean = math.clamp(b.speed * 0.9 * 0.024, -0.30, 0.42) - 0.13 * b.rideLean + math.atan(normal:Dot(facing.LookVector))
+		local tilt = math.atan(normal:Dot(facing.RightVector))
+		b.bodyLean = (b.bodyLean or lean) + (lean - (b.bodyLean or lean)) * math.min(1, dt * 9)
+		b.bodyTilt = (b.bodyTilt or tilt) + (tilt - (b.bodyTilt or tilt)) * math.min(1, dt * 9)
+		local sole = CFrame.new(ground + Vector3.new(0, (0.189 - crouch) * METRE, 0)) * facing * CFrame.Angles(-b.bodyLean, 0, -b.bodyTilt)
+		root.CFrame = sole * CFrame.new(0, b.seat, 0)
 		root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
 		human.PlatformStand = true
+		local joint = body:FindFirstChild("Ride", true)
+		if joint and joint:IsA("Weld") then joint.C0 = root.CFrame:ToObjectSpace(deck) end
+
+		-- The feet (skateFoot): each ankle 0.089 over the deck's middle, 0.19 along it, the right one ahead.
+		-- The back foot's push (view.mjs): ahead, off to the toes' side, down to the ground, back past the tail, and up.
+		local hip = math.rad(82) - math.rad(26) * math.min(1, math.abs(b.speed) / 2)
+		local toes = turn(b.nose, -hip)
+		local ankles = {}
+		for side = 1, 2 do
+			local sign = if side == 2 then 1 else -1
+			local at = deck * Vector3.new(0, 0.089 * METRE, -0.19 * sign * METRE)
+			local s = b.stroke or 0
+			if side == 1 and s > 0 then
+				local sweep = math.clamp((s - 0.1) / 0.7, 0, 1)
+				local down = math.min(1, 1.6 * math.sin(math.pi * math.min(1, s / 0.9)))
+				at += (turn(toes, math.pi / 2) * (0.275 - 0.65 * sweep) + toes * 0.17 * down - Vector3.new(0, 0.169 * down, 0)) * METRE
+			end
+			ankles[side] = sole:PointToObjectSpace(at) * 0.3
+		end
+		Gait.look.ride = { speed = b.speed, air = b.air, lean = b.rideLean, hip = hip - math.rad(26), ankles = ankles }
+		end)
+		if not fine and not broke then
+			broke = true
+			say("failed: " .. tostring(err))
+		end
 	end)
 end

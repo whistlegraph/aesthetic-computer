@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 // rax's sounds, rendered to samples for a Roblox title, which cannot make a
 // sound from nothing. Each is built as rax/sfx.mjs builds it in the browser:
 // `noise` is white noise through a low-pass that sweeps down, `voice` is one
@@ -8,6 +10,8 @@
 //             (smash-sfx.mjs); the report here is a plain stand-in for it.
 //   ricochet  a round off a surface: a hat tick and a high sine ping
 //   pickup    two rising notes
+//   wheel, bearing, deck, park, scuff, clack, pop   a skateboard (skate-sfx.mjs)
+//   matLoad*, matRebound*   the trampoline's cloth going down and springing back (sfx.mjs)
 //   stone*    a stone of the bowl struck by a foot (sfx.mjs stone), at three heights
 const RATE = 44100, MASTER = 1.8;
 const SCALE = [0, 2, 4, 7, 9];
@@ -52,6 +56,26 @@ function voice(out, frequency, duration, { volume = 0.04, type = 'triangle', at 
 
 const blank = seconds => new Float32Array(Math.round(seconds * RATE));
 
+// rax's own recording for the skateboard (rax/sounds/park-wheels.wav: the park's two-second wheel loop), read to samples at this rate.
+function parkLoop() {
+  let file;
+  try { file = readFileSync(new URL('../../../rax/sounds/park-wheels.wav', import.meta.url)); } catch { return null; }
+  let at = 12, rate = 48000, channels = 1, data = null;
+  while (at + 8 <= file.length) {
+    const id = file.toString('latin1', at, at + 4), size = file.readUInt32LE(at + 4);
+    if (id === 'fmt ') { channels = file.readUInt16LE(at + 10); rate = file.readUInt32LE(at + 12); }
+    if (id === 'data') data = file.subarray(at + 8, at + 8 + size);
+    at += 8 + size + (size % 2);
+  }
+  if (!data) return null;
+  const frames = Math.floor(data.length / 2 / channels), out = new Float32Array(Math.round(frames * RATE / rate));
+  for (let i = 0; i < out.length; i++) {
+    const f = Math.min(frames - 1, Math.floor(i * rate / RATE));
+    out[i] = data.readInt16LE(f * 2 * channels) / 32768;
+  }
+  return out;
+}
+
 export function sounds() {
   const shot = blank(0.2);
   noise(shot, 0.07, { volume: 0.065, from: 2700, to: 480, seed: 7 });
@@ -75,7 +99,116 @@ export function sounds() {
     voice(out, hz * 3, 0.48 - 0.21 * high, { volume: level * (0.115 + 0.31 * low), type: 'sine', attack: 0.004 });
     stones[name] = out;
   }
-  return { shot, ricochet, pickup, ...stones };
+  // The skateboard (skate-sfx.mjs). rax runs one pink grain through a band for each wheel, a thin
+  // bearing tone for each, the same grain low through a wooden band for the deck, and under them the
+  // park's own two-second wheel loop. A title cannot filter, so each is rendered at one pitch and
+  // looped, and the title plays it faster or slower: `wheel` is the grain through a band at 300 Hz
+  // (Q 1.3), `bearing` a triangle at 220 Hz, `deck` the grain at half speed through 115 Hz (Q 4).
+  const pink = seed => {
+    const out = blank(2.12), next = white(seed);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < out.length; i++) {
+      const w = next();
+      b0 = 0.99765 * b0 + w * 0.099; b1 = 0.963 * b1 + w * 0.2965; b2 = 0.57 * b2 + w * 1.0527;
+      out[i] = (b0 + b1 + b2 + w * 0.1848) * 0.18;
+    }
+    return out;
+  };
+  const band = (input, hz, Q) => {
+    const w = 2 * Math.PI * hz / RATE, alpha = Math.sin(w) / (2 * Q), a0 = 1 + alpha, out = new Float32Array(input.length);
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < input.length; i++) {
+      const x = input[i], y = (alpha * x - alpha * x2 + 2 * Math.cos(w) * y1 - (1 - alpha) * y2) / a0;
+      x2 = x1; x1 = x; y2 = y1; y1 = y; out[i] = y;
+    }
+    return out;
+  };
+  const looped = input => { // (its last 0.12 s crossed into its first, so the loop has no seam)
+    const cross = Math.round(0.12 * RATE), out = input.slice(0, input.length - cross);
+    for (let i = 0; i < cross; i++) out[i] = input[i] * (i / cross) + input[input.length - cross + i] * (1 - i / cross);
+    return out;
+  };
+  const wheel = looped(band(pink(23), 300, 1.3));
+  const slow = pink(29), half = new Float32Array(slow.length);
+  for (let i = 0; i < half.length; i++) half[i] = slow[Math.floor(i / 2)] + (slow[Math.floor(i / 2) + 1] - slow[Math.floor(i / 2)]) * (i % 2) / 2;
+  const deck = looped(band(half, 115, 4));
+  const bearing = new Float32Array(RATE); // (220 whole turns: it loops as it is)
+  for (let i = 0; i < bearing.length; i++) bearing[i] = WAVES.triangle(220 * i / RATE) * 0.5;
+  const park = parkLoop();
+  const scuff = blank(0.17); // the shoe on marble, as a foot pushes
+  noise(scuff, 0.16, { volume: 0.04, from: 1500, to: 280, seed: 17 });
+  const clack = blank(0.12); // the trucks landing, tail then nose
+  noise(clack, 0.07, { volume: 0.06, from: 3200, to: 500, seed: 5 });
+  noise(clack, 0.07, { volume: 0.06, from: 3200, to: 500, seed: 9, at: 0.014 });
+  voice(clack, 95, 0.09, { volume: 0.05, type: 'sine', slide: 0.6 });
+  const pop = blank(0.06); // the tail's snap
+  noise(pop, 0.045, { volume: 0.07, from: 4200, to: 900, seed: 13 });
+  // The trampoline (sfx.mjs matLoad, matRebound). Each changes with how hard the cloth is met, so
+  // each is rendered at three strengths, and a title picks the nearest and bends it the rest of the way.
+  const mats = {};
+  for (const [name, hit] of [['matLoad0', 0], ['matLoad1', 0.45], ['matLoad2', 0.9]]) {
+    const out = blank(0.32);
+    voice(out, 138 + 68 * hit, 0.25 + 0.04 * hit, { type: 'triangle', volume: 0.04 + 0.042 * hit, slide: 0.49 - 0.24 * hit, attack: 0.008 - 0.005 * hit });
+    if (hit > 0) noise(out, 0.055, { from: 680 + 900 * hit, to: 190, volume: 0.024 * hit, seed: 31 });
+    mats[name] = out;
+  }
+  for (const [name, strength] of [['matRebound0', 0.25], ['matRebound1', 0.55], ['matRebound2', 0.9]]) {
+    const load = 0.6, speed = strength * 42;
+    const duration = Math.min(0.32 + 0.54 * strength, 1.8 * speed / 28);
+    const root = 98 + 78 * strength, depth = 0.32 + 0.32 * strength + 0.23 * load;
+    const out = blank(duration + 0.02);
+    // A stretched spring snaps up from the low note; its pitch swings while the bright partial settles on the octave.
+    const spring = (wave, ratio, level, length) => {
+      let phase = 0;
+      const peak = level * MASTER, n = Math.round(length * RATE);
+      for (let i = 0; i < n; i++) {
+        const t = i / RATE, u = t / duration;
+        const turns = (7 + 3 * strength) * t * (1 - 0.29 * u);
+        const hz = root * 2 ** (depth * Math.sin(2 * Math.PI * turns) * Math.exp(-2.6 * u) - 0.78 * Math.exp(-32 * t));
+        phase += hz * ratio(t) / RATE;
+        const gain = t < 0.007 ? peak * t / 0.007 : t < length * 0.55 ? peak * 0.24 ** ((t - 0.007) / (length * 0.55 - 0.007))
+          : peak * 0.24 * (0.0001 / (peak * 0.24)) ** ((t - length * 0.55) / (length * 0.45));
+        out[i] += WAVES[wave](phase) * gain;
+      }
+    };
+    spring('triangle', () => 1, 0.048 + 0.047 * strength, duration);
+    spring('sine', t => 2 + 0.16 * Math.exp(-8 * t), 0.011 + 0.013 * load, duration * 0.68);
+    mats[name] = out;
+  }
+  // 👹 Flying Heads (sfx.mjs headsCall, headsReel, headsWin; client.mjs bitewarn; sfx.mjs headBump, gibBurst).
+  // The six calls are rax's own baked voice (rax/sounds/heads-voice.mp3, a second to a line).
+  const heads = {};
+  try {
+    const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', new URL('../../../rax/sounds/heads-voice.mp3', import.meta.url).pathname, '-f', 'f32le', '-ac', '1', '-ar', String(RATE), '-'], { maxBuffer: 1 << 26 });
+    const all = new Float32Array(raw.buffer, raw.byteOffset, Math.floor(raw.length / 4));
+    for (let i = 0; i < 6; i++) heads['call' + i] = all.slice(i * RATE, Math.min(all.length, Math.round((i + 0.96) * RATE)));
+  } catch {}
+  [660, 831, 988].forEach((f, i) => {
+    const stop = blank(0.24);
+    voice(stop, f, 0.22, { volume: 0.054, type: 'sine' });
+    voice(stop, f * 2, 0.11, { volume: 0.018, type: 'sine', at: 0.035 });
+    heads['reelStop' + i] = stop;
+  });
+  heads.reelTick = blank(0.03);
+  voice(heads.reelTick, 1350, 0.026, { volume: 0.012, slide: 780 / 1350 });
+  heads.headsWin = blank(0.5);
+  [659, 831, 988, 1319].forEach((f, i) => voice(heads.headsWin, f, 0.21, { volume: 0.04, type: 'sine', at: i * 0.085 }));
+  heads.bitewarn = blank(0.12);
+  voice(heads.bitewarn, 420, 0.11, { volume: 0.085, slide: 1.8 });
+  heads.headbump = blank(0.06);
+  voice(heads.headbump, 420, 0.05, { volume: 0.12, type: 'square', slide: 160 / 420 });
+  heads.headpop = blank(0.28);
+  voice(heads.headpop, 220, 0.22, { volume: 0.026, type: 'sine', slide: 0.5 });
+  voice(heads.headpop, 250, 0.17, { volume: 0.012, type: 'sine', slide: 330 / 250, at: 0.085 });
+  // 🌊 Midlife (sfx.mjs flatline, the ring's warning chime).
+  const flatline = blank(0.75);
+  voice(flatline, 440, 0.34, { volume: 0.016, type: 'sine' });
+  voice(flatline, 330, 0.34, { volume: 0.016, type: 'sine', at: 0.15 });
+  voice(flatline, 220, 0.47, { volume: 0.016, type: 'sine', at: 0.26, slide: 0.94 });
+  const ringWarn = blank(0.62);
+  voice(ringWarn, 392, 0.28, { volume: 0.025, type: 'sine', attack: 0.024, slide: 1.26 });
+  voice(ringWarn, 554, 0.46, { volume: 0.021, type: 'sine', at: 0.14, slide: 1.19 });
+  return { shot, ricochet, pickup, ...stones, wheel, bearing, deck, ...(park ? { park } : {}), scuff, clack, pop, ...mats, ...heads, flatline, ringWarn };
 }
 
 // → a 16-bit mono WAV, its loudest sample at 0.89 of full. (A title sets each sound's own volume.)
