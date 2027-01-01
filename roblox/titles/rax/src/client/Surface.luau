@@ -1,0 +1,265 @@
+-- What the bowl and the sea look like, drawn here as meshes (a server cannot make one for its clients).
+--
+--   stones   the marble's 550 stones (shared/Stones.luau), over the room's plain rings, which stay
+--            under them as what the feet and the rounds meet
+--            A stone a foot is on glows (client/Song.luau), by `Stones.light`.
+--   sea      rax's swell (rax/bowl-ship.mjs): six trains of waves, each a cosine with its second
+--            harmonic to sharpen the crest, on rings that widen away from the hull. Only heights
+--            move. The colour is by the slope and the foam on a crest. It is stepped by the
+--            server's clock, so every screen has the same sea.
+--
+-- A mesh made here needs the experience's "Allow Mesh / Image APIs" setting. Without it both are
+-- made of parts instead: each stone's face a fan of wedges over the rings, which go dark as its
+-- joints, and the sea a tile to each cell of its rings, laid to the swell's slope.
+--
+-- Not here yet: the hull's own heave and roll on the swell, and the breaker that floods the court.
+local AssetService, Run, Players = game:GetService("AssetService"), game:GetService("RunService"), game:GetService("Players")
+local METRE = 1 / 0.3
+local SEA = -1.4
+-- { height m, period s, bearing rad, sharp }
+local SWELLS = { { 0.77, 11, 0.28, 0.08 }, { 0.46, 7.3, 1.96, 0.12 }, { 0.82, 5.2, -0.39, 0.28 }, { 0.48, 3.95, 0.81, 0.29 }, { 0.29, 3.16, -1.28, 0.31 }, { 0.18, 2.56, 0.18, 0.32 } }
+local RINGS = { 0, 5, 9, 11, 12, 12.7, 13.3, 14, 14.8, 15.6, 16.5, 17.5, 18.6, 20, 21.5, 23, 24.6, 26.4, 28.4, 30.6, 33, 35.6, 38.6, 42, 46, 50.5, 55.5, 61, 67, 74, 82, 92, 104, 119, 138, 161, 190, 230, 300 }
+local GLOW = Color3.fromRGB(255, 240, 170) -- a lit stone (a guess at rax's)
+local SPOKES, SPEED = 56, 1.8 -- the tub's way through the water, m/s
+
+-- → the mesh, its part, and the ids of its points and of their colours
+local function make(points, colors, faces, name)
+	local mesh = AssetService:CreateEditableMesh()
+	local vids, cids = table.create(#points), table.create(#points)
+	for i, p in points do
+		vids[i] = mesh:AddVertex(p)
+		cids[i] = mesh:AddColor(colors[i], 1)
+	end
+	for f = 1, #faces, 3 do
+		local a, b, c = faces[f], faces[f + 1], faces[f + 2]
+		local id = mesh:AddTriangle(vids[a], vids[b], vids[c])
+		mesh:SetFaceColors(id, { cids[a], cids[b], cids[c] })
+	end
+	local part = AssetService:CreateMeshPartAsync(Content.fromObject(mesh))
+	part.Name, part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch = name, true, false, false, false
+	part.DoubleSided, part.Color = true, Color3.new(1, 1, 1)
+	return mesh, part, vids, cids
+end
+
+-- One triangle as two wedges.
+local function triangle(a, b, c, color, parent)
+	local ab, ac, bc = b - a, c - a, c - b
+	local abd, acd, bcd = ab:Dot(ab), ac:Dot(ac), bc:Dot(bc)
+	if abd > acd and abd > bcd then c, a = a, c elseif acd > bcd and acd > abd then a, b = b, a end
+	ab, ac, bc = b - a, c - a, c - b
+	local cross = ac:Cross(ab)
+	if cross.Magnitude < 1e-4 then return end
+	local right = cross.Unit
+	local up, back = bc:Cross(right).Unit, bc.Unit
+	local high = math.abs(ab:Dot(up))
+	for _, half in { { (a + b) / 2, right, back, math.abs(ab:Dot(back)) }, { (a + c) / 2, -right, -back, math.abs(ac:Dot(back)) } } do
+		local w = Instance.new("WedgePart")
+		w.Anchored, w.CanCollide, w.CanQuery, w.CanTouch, w.CastShadow = true, false, false, false, false
+		w.Material, w.Color = Enum.Material.SmoothPlastic, color
+		w.Size = Vector3.new(0.1, high, half[4])
+		w.CFrame = CFrame.fromMatrix(half[1], half[2], up, half[3])
+		w.Parent = parent
+	end
+end
+
+-- The swells, ready: each one's height, sharpness, turn rate, wave number, and how the tub's way shifts it.
+local swells = {}
+for i, s in SWELLS do
+	local w = 2 * math.pi / s[2]
+	local k = w * w / 9.81
+	swells[i] = { h = s[1], sharp = s[4], w = w, k = k, kx = k * math.sin(s[3]), kz = k * math.cos(s[3]), way = k * math.cos(s[3]) * SPEED }
+end
+-- The sea at a point (rax's metres, off its level) → height, slope along x and z, and how much of a crest it is.
+-- `spacing` is how far apart the sea is drawn there: a swell too short for it is left out.
+local function sea(x, z, t, spacing)
+	local y, dx, dz, crest = 0, 0, 0, 0
+	for _, s in swells do
+		local share = 1 - math.clamp((s.k * spacing - 0.9) / 1.6, 0, 1)
+		if share > 0 then
+			local phase = s.w * t + s.way * t + x * s.kx + z * s.kz
+			local c, sine = math.cos(phase), math.sin(phase)
+			local h = s.h * share
+			y += h * (c + s.sharp * (c * c - 0.5))
+			local slope = -h * sine * (1 + 2 * s.sharp * c)
+			dx += s.kx * slope
+			dz += s.kz * slope
+			crest += h * s.k * c
+		end
+	end
+	local foam = math.clamp((crest - 0.16) / 0.24, 0, 1)
+	local light = 0.42 + 0.4 * dz + 0.3 * dx
+	foam = foam * foam * (3 - 2 * foam)
+	return y, dx, dz, Color3.new(math.clamp(0.04 + 0.72 * foam, 0, 1), math.clamp(0.17 + 0.46 * light + 0.53 * foam, 0, 1), math.clamp(0.29 + 0.45 * light + 0.4 * foam, 0, 1))
+end
+
+return function(shared)
+	local notes = {}
+	local function note(text)
+		table.insert(notes, text)
+		local tell = shared:FindFirstChild("Tell")
+		if tell then tell:FireServer(table.concat(notes, " | ")) end
+	end
+	local bowl = workspace:WaitForChild("Bowl")
+
+	-- The stones.
+	local Stones = require(shared:WaitForChild("Stones"))
+	local ok, why = pcall(function()
+		local made = Stones.build()
+		local points, colors, low, high = {}, {}, math.huge, -math.huge
+		for i = 2, #made.points, 3 do low, high = math.min(low, made.points[i]), math.max(high, made.points[i]) end
+		local middle = (low + high) / 2
+		for i = 1, #made.points, 3 do
+			table.insert(points, Vector3.new(made.points[i], made.points[i + 1] - middle, made.points[i + 2]) * METRE)
+			table.insert(colors, Color3.new(made.colors[i], made.colors[i + 1], made.colors[i + 2]))
+		end
+		local mesh, part, _, cids = make(points, colors, made.faces, "Stones")
+		Stones.light = function(cell, level)
+			for id = cell.first, cell.first + cell.count - 1 do
+				local reach = if id == cell.first then 1 elseif (id - cell.first) % 2 == 1 then 0.85 else 0.35 -- (middle, face, joint)
+				mesh:SetColor(cids[id], colors[id]:Lerp(GLOW, level * reach))
+			end
+		end
+		part.Material = Enum.Material.SmoothPlastic
+		part.CFrame, part.Parent = CFrame.new(0, (middle + 0.004) * METRE, 0), bowl
+		-- The plain rings under them are not seen any more.
+		for _, plain in bowl:GetChildren() do
+			if plain.Name == "Floor" or plain.Name == "Bank" or plain.Name == "Coping" then plain.Transparency = 1 end
+		end
+		return made.stones
+	end)
+	note(if ok then `stones {why}` else `stones failed: {why}`)
+	if not ok then
+		local fine, err = pcall(function()
+			local made = Stones.build()
+			local wedges = {}
+			local folder = Instance.new("Folder")
+			folder.Name, folder.Parent = "Stones", bowl
+			for _, plain in bowl:GetChildren() do
+				if plain.Name == "Floor" or plain.Name == "Bank" or plain.Name == "Coping" then plain.Color, plain.Material = Color3.fromHex("45423f"), Enum.Material.SmoothPlastic end
+			end
+			local lift = Vector3.new(0, 0.07, 0)
+			local function at(id) return Vector3.new(made.points[id * 3 - 2], made.points[id * 3 - 1], made.points[id * 3]) * METRE + lift end
+			-- (Of each stone's nine ids to an edge, the first three are its face.)
+			local done = 0
+			for f = 1, #made.faces, 9 do
+				local a, b, c = made.faces[f], made.faces[f + 1], made.faces[f + 2]
+				local before = #folder:GetChildren()
+				triangle(at(a), at(b), at(c), Color3.new(made.colors[b * 3 - 2], made.colors[b * 3 - 1], made.colors[b * 3]), folder)
+				wedges[a] = wedges[a] or {}
+				local all = folder:GetChildren()
+				for i = before + 1, #all do table.insert(wedges[a], { all[i], all[i].Color }) end
+				done += 1
+				if done % 250 == 0 then task.wait() end
+			end
+			Stones.light = function(cell, level)
+				for _, w in wedges[cell.first] or {} do w[1].Color = w[2]:Lerp(GLOW, level * 0.85) end
+			end
+			return done
+		end)
+		note(if fine then `stones as parts {err}` else `stones as parts failed: {err}`)
+	end
+
+	-- The sea.
+	local ok2, why2 = pcall(function()
+		local points, colors, faces, flat = {}, {}, {}, {}
+		local function add(x, z)
+			table.insert(points, Vector3.new(x, 0, z) * METRE)
+			table.insert(colors, Color3.fromRGB(12, 60, 90))
+			table.insert(flat, { x, z })
+			return #points
+		end
+		local rows = { { add(0, 0) } }
+		for r = 2, #RINGS do
+			local row = {}
+			for s = 0, SPOKES - 1 do
+				local a = s / SPOKES * 2 * math.pi
+				row[s + 1] = add(math.sin(a) * RINGS[r], math.cos(a) * RINGS[r])
+			end
+			rows[r] = row
+		end
+		for s = 1, SPOKES do
+			local next = s % SPOKES + 1
+			for _, id in { rows[1][1], rows[2][s], rows[2][next] } do table.insert(faces, id) end
+			for r = 2, #RINGS - 1 do
+				for _, id in { rows[r][s], rows[r + 1][s], rows[r + 1][next], rows[r][s], rows[r + 1][next], rows[r][next] } do table.insert(faces, id) end
+			end
+		end
+		-- (Two points far over and under it keep its box tall enough for the swell.)
+		local counted = #points
+		for _, y in { 12, -12 } do
+			table.insert(points, Vector3.new(0, y, 0) * METRE)
+			table.insert(colors, Color3.new(0, 0, 0))
+		end
+		local mesh, part, vids, cids = make(points, colors, faces, "Sea")
+		part.Material, part.Transparency = Enum.Material.SmoothPlastic, 0
+		part.CFrame, part.Parent = CFrame.new(0, SEA * METRE, 0), workspace
+
+		local since, failed = 0, false
+		Run.Heartbeat:Connect(function(dt)
+			since += dt
+			if since < 1 / 20 or failed then return end
+			since = 0
+			local t = workspace:GetServerTimeNow() % 86400
+			local fine, err = pcall(function()
+				for i = 1, counted do
+					local x, z = flat[i][1], flat[i][2]
+					local r = math.sqrt(x * x + z * z)
+					local y, _, _, color = sea(x, z, t, math.max(0.8, r * 2 * math.pi / SPOKES))
+					-- (Inside the hull the sea stays under the court.)
+					if r < 14.2 then y = math.min(y, 1.05 + math.max(0, r - 11.8) * 1.7 - 2.4) end
+					mesh:SetPosition(vids[i], Vector3.new(x, y, -z) * METRE)
+					mesh:SetColor(cids[i], color)
+				end
+			end)
+			if not fine then
+				failed = true
+				note(`sea step failed: {err}`)
+			end
+		end)
+		return counted
+	end)
+	note(if ok2 then `sea {why2}` else `sea failed: {why2}`)
+	if ok2 then return end
+	local fine, err = pcall(function()
+		local folder = Instance.new("Folder")
+		folder.Name, folder.Parent = "Sea", workspace
+		local TILES = 48
+		local parts, cells, frames, shades = {}, {}, {}, {}
+		for r = 8, #RINGS - 1 do -- (from the hull's side out)
+			local near, far = RINGS[r], RINGS[r + 1]
+			local mid = (near + far) / 2
+			local wide = mid * 2 * math.pi / TILES
+			for s = 0, TILES - 1 do
+				local a = (s + 0.5) / TILES * 2 * math.pi
+				local p = Instance.new("Part")
+				p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+				p.Material, p.Size = Enum.Material.SmoothPlastic, Vector3.new(wide * 1.12, 0.9, (far - near) * 1.12) * METRE
+				p.Parent = folder
+				table.insert(parts, p)
+				table.insert(cells, { x = math.sin(a) * mid, z = math.cos(a) * mid, spacing = math.max(wide, far - near) })
+			end
+		end
+		local since = 0
+		Run.Heartbeat:Connect(function(dt)
+			since += dt
+			if since < 1 / 20 then return end
+			since = 0
+			local t = workspace:GetServerTimeNow() % 86400
+			for i, cell in cells do
+				local y, dx, dz, color = sea(cell.x, cell.z, t, cell.spacing)
+				local up = Vector3.new(-dx, 1, dz).Unit
+				local out = Vector3.new(cell.x, 0, -cell.z).Unit
+				local across = up:Cross(out).Unit
+				frames[i] = CFrame.fromMatrix(Vector3.new(cell.x, SEA + y, -cell.z) * METRE - up * 0.45, across, up)
+				local shade = math.floor(color.R * 24) * 625 + math.floor(color.G * 24) * 25 + math.floor(color.B * 24)
+				if shades[i] ~= shade then
+					shades[i] = shade
+					parts[i].Color = color
+				end
+			end
+			workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
+		end)
+		return #parts
+	end)
+	note(if fine then `sea as parts {err}` else `sea as parts failed: {err}`)
+end

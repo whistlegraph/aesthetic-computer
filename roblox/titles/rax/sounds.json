@@ -10,5 +10,17 @@
   "pickup": {
     "id": "89528603487124",
     "hash": "624d66c7ff9c9dd9"
+  },
+  "stoneLow": {
+    "id": "86920406640176",
+    "hash": "9440d555d4ccc217"
+  },
+  "stoneMid": {
+    "id": "101877142820770",
+    "hash": "72a5cb6cdbefa15f"
+  },
+  "stoneHigh": {
+    "id": "84499611531488",
+    "hash": "b90e5bd95cecf5a9"
   }
 }

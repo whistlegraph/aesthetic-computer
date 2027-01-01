@@ -26,8 +26,11 @@ end
 local function joints(body)
 	local function motor(part, name)
 		local p = body:FindFirstChild(part)
-		local m = p and p:FindFirstChild(name)
-		return if m and m:IsA("Motor6D") then m else nil
+		-- (A body's joints are Motor6Ds, or on a newer avatar AnimationConstraints. Both are posed by Transform.)
+		for _, m in if p then p:GetChildren() else {} do
+			if m.Name == name and (m:IsA("Motor6D") or m:IsA("AnimationConstraint")) then return m end
+		end
+		return nil
 	end
 	local j = {
 		root = motor("LowerTorso", "Root"), waist = motor("UpperTorso", "Waist"), neck = motor("Head", "Neck"),
@@ -70,7 +73,7 @@ local function step(body, r, dt, mine)
 	r.vs += (vs - r.vs) * k
 	local speed = math.sqrt(r.vf * r.vf + r.vs * r.vs)
 	local ground = human.FloorMaterial ~= Enum.Material.Air
-	r.amp += ((if ground then min(1, speed / 5.5) else 0.35) - r.amp) * min(1, dt * 10)
+	r.amp += ((if body:GetAttribute("Riding") then 0 elseif ground then min(1, speed / 5.5) else 0.35) - r.amp) * min(1, dt * 10) -- (on a board the legs are still)
 	local _, yaw = root.CFrame:ToOrientation()
 	local turned = if r.yaw then ((yaw - r.yaw + pi) % (2 * pi) - pi) / dt else 0
 	r.yaw = yaw
@@ -120,7 +123,7 @@ local function step(body, r, dt, mine)
 		local raise = if mine then Gait.look.raise else 0
 		local shoulder, elbow = j.shoulder[side], j.elbow[side]
 		if armed and side == 2 then
-			if shoulder then shoulder.Transform = CFrame.Angles(pi / 2, 0, 0) end
+			if shoulder then shoulder.Transform = CFrame.Angles(pi / 2 + (if mine then Gait.look.pitch else 0), 0, 0) end -- (the arm points where the eye looks)
 			if elbow then elbow.Transform = CFrame.new() end
 		else
 			local across = if armed then min(1, raise / 0.75) else 0
@@ -154,7 +157,19 @@ function Gait.start()
 					still(body)
 					Gait.own = r
 				end
-				step(body, r, dt, mine)
+				local ok, why = pcall(step, body, r, dt, mine)
+				-- What became of it, said once to the room for whoever is at the desk.
+				if mine and not Gait.said and os.clock() - (Gait.since or os.clock()) > 4 then
+					Gait.said = true
+					local human = body:FindFirstChildOfClass("Humanoid")
+					local shared = game.ReplicatedStorage:FindFirstChild("Rax")
+					local tell = shared and shared:FindFirstChild("Tell")
+					if tell then
+						tell:FireServer(string.format("rig %s joints %s step %s amp %.2f phase %.2f animate %s %s", if human then human.RigType.Name else "none",
+							(if r.joints then r.joints.root.ClassName else "none"), tostring(ok), r.amp, r.phase, tostring(body:FindFirstChild("Animate") ~= nil), if ok then "" else tostring(why)))
+					end
+				end
+				if mine then Gait.since = Gait.since or os.clock() end
 			end
 		end
 	end)

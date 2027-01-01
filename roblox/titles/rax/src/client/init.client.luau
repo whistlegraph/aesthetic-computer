@@ -35,6 +35,11 @@ task.spawn(function()
 	end
 end)
 require(script:WaitForChild("Gait")).start()
+task.spawn(function() require(script:WaitForChild("Surface"))(Shared) end)
+task.spawn(function() require(script:WaitForChild("Tramp"))() end)
+task.spawn(function() require(script:WaitForChild("Song"))(Shared) end)
+task.spawn(function() require(script:WaitForChild("Board"))(Shared) end)
+require(script:WaitForChild("Kite")).start()
 require(script:WaitForChild("Gun"))(Shared)
 -- X drops what is in the hand, or takes what lies near (rax/INPUT.md: drop held item).
 do

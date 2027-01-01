@@ -8,6 +8,7 @@
 //             (smash-sfx.mjs); the report here is a plain stand-in for it.
 //   ricochet  a round off a surface: a hat tick and a high sine ping
 //   pickup    two rising notes
+//   stone*    a stone of the bowl struck by a foot (sfx.mjs stone), at three heights
 const RATE = 44100, MASTER = 1.8;
 const SCALE = [0, 2, 4, 7, 9];
 const note = (step, root = 392) => root * 2 ** ((SCALE[((step % 5) + 5) % 5] + 12 * Math.floor(step / 5)) / 12);
@@ -62,7 +63,19 @@ export function sounds() {
   const pickup = blank(0.18);
   voice(pickup, note(4), 0.07, { volume: 0.03 });
   voice(pickup, note(7), 0.1, { volume: 0.03, at: 0.05 });
-  return { shot, ricochet, pickup };
+  // A soft mallet on stone (sfx.mjs stone): the note, its octave and the fifth over that, each dying sooner.
+  // A title bends one sample to the notes near it, so there are three, low, middle and high (stone-song.mjs steps 4, 12, 20).
+  const stones = {};
+  for (const [name, step] of [['stoneLow', 4], ['stoneMid', 12], ['stoneHigh', 20]]) {
+    const hz = 440 * 2 ** ((31 + 12 * Math.floor(step / 5) + SCALE[step % 5] - 69) / 12), high = step / 23;
+    const low = Math.max(0, Math.min(1, (180 - hz) / 125)), level = 0.031 * (1 - 0.45 * high);
+    const out = blank(2.05);
+    voice(out, hz, 1.95 - 0.65 * high, { volume: level * (1 - 0.29 * low), type: 'sine', attack: 0.012 });
+    voice(out, hz * 2, 0.95 - 0.34 * high, { volume: level * (0.28 + 0.55 * low), type: 'sine', attack: 0.007 });
+    voice(out, hz * 3, 0.48 - 0.21 * high, { volume: level * (0.115 + 0.31 * low), type: 'sine', attack: 0.004 });
+    stones[name] = out;
+  }
+  return { shot, ricochet, pickup, ...stones };
 }
 
 // → a 16-bit mono WAV, its loudest sample at 0.89 of full. (A title sets each sound's own volume.)

@@ -14,7 +14,7 @@ return {
 	CLIP = 32, RELOAD = 1.5, -- rounds in a magazine (AUTO_CLIP), and seconds an empty one takes to be full again
 	GRAVITY = 93.3, JUMP = 33.3, -- rax/world.mjs CFG: 28 m/s² and a jump of 10 m/s, in studs
 	PACE = 33.3, LIFT = 33.3, -- rax/world.mjs CFG: a run of 10 m/s, and the second jump as the first
-	BOOM = 13, BOOM_FAR = 37, BOOM_NEAR = 3, REEL = 24, -- the camera behind the body: usual, furthest, where first person starts, studs a second
+	BOOM = 8, BOOM_FAR = 37, BOOM_NEAR = 3, REEL = 24, -- the camera behind the body: usual, furthest, where first person starts, studs a second
 	-- The dash is 18 m/s with a lift of 5.5 m/s, for the 0.39 s its hop lasts.
 	DASH = 60, DASH_LIFT = 18.3, DASH_TIME = 0.39, TAP = 0.25, -- and the seconds between two taps of a key
 }

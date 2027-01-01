@@ -26,7 +26,8 @@ return function(shared)
 	local owned, rim, broke, spare, last, flash = false, 0, false, true, 0, 0
 	local yDown, yFrom, was = nil, 0, {}
 	local trail, meet, out = nil, nil, nil -- third person: where the eye trails, how far the sightline meets, the boom as it eases
-	local Gait = require(script.Parent.Gait)
+	local Gait, Kite = require(script.Parent.Gait), require(script.Parent.Kite)
+	local lineSaid, lineAt = nil, 0
 	local METRE = 1 / 0.3
 	local dashWay, dashFrom, tapped, tappedAt = nil, 0, nil, 0
 	local taps = { W = { 0, 1 }, S = { 0, -1 }, A = { -1, 0 }, D = { 1, 0 } } -- right and ahead
@@ -156,7 +157,7 @@ return function(shared)
 	local function dash(right, ahead)
 		local body = player.Character
 		local human, root = body and body:FindFirstChildOfClass("Humanoid"), body and body:FindFirstChild("HumanoidRootPart")
-		if not owned or not human or not root or human.FloorMaterial == Enum.Material.Air then return end
+		if not owned or not human or not root or human.FloorMaterial == Enum.Material.Air or body:GetAttribute("Riding") then return end
 		local way = Vector3.new(math.cos(yaw) * right - math.sin(yaw) * ahead, 0, -math.sin(yaw) * right - math.cos(yaw) * ahead)
 		if way.Magnitude < 0.01 then return end
 		dashWay, dashFrom = way.Unit, os.clock()
@@ -289,7 +290,7 @@ return function(shared)
 		-- The body faces where the eye looks, and walks slower with the gun up.
 		human.WalkSpeed = if yDown and now - yDown >= 0.35 then 0 else Feel.PACE * (1 - (1 - Feel.AIM_PACE) * raise)
 		if human.FloorMaterial ~= Enum.Material.Air then spare = true end
-		root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, yaw, 0)
+		if not root.Parent:GetAttribute("Riding") then root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, yaw, 0) end -- (a board turns its rider)
 		-- A dash keeps its speed for as long as rax's hop lasts, or until it lands.
 		if dashWay then
 			local gone = os.clock() - dashFrom
@@ -313,7 +314,7 @@ return function(shared)
 			at = CFrame.new(eye + bob) * turn * CFrame.new(SIGHT * raise) * CFrame.Angles(0, 0, -0.065 * raise)
 			trail, meet = nil, nil
 		else
-			-- rax's third person (view.mjs 5579): the eye trails the head, and sits back along the look and a
+			-- rax's third person (view.mjs 5579) is the POVkite's lens: the eye trails the head, and sits back along the look and a
 			-- little over it, off the right shoulder. It looks at what the body's own sightline meets.
 			trail = if trail and (trail - eye).Magnitude < 8 * METRE then trail:Lerp(eye, 1 - math.exp(-11 * dt)) else eye
 			if (trail - eye).Magnitude > 3 * METRE then trail = eye + (trail - eye).Unit * 3 * METRE end
@@ -330,21 +331,24 @@ return function(shared)
 			local seen = cast(eye, dir * 160 * METRE, false)
 			local far = math.max(3 * METRE, if seen then (seen.Position - eye).Magnitude else 160 * METRE)
 			meet = if meet then meet + (far - meet) * (1 - math.exp(-dt * 21)) else far
-			at = CFrame.lookAt(want, eye + dir * meet)
+			-- The kite drifts and tilts in its breeze, more with more line, and zoom steadies it.
+			local side, rise, roll = Kite.drift(now, player.UserId % 4, metres, lens)
+			want += flat.RightVector * side * METRE + Vector3.new(0, rise * METRE, 0)
+			at = CFrame.lookAt(want, eye + dir * meet) * CFrame.Angles(0, 0, roll)
 		end
 		camera.CameraType, camera.CFrame, camera.Focus = Enum.CameraType.Scriptable, at, CFrame.new(eye)
+		-- The others are told how much line is out, so they see this body's kite.
+		local line = if first then 0 else math.round(boom)
+		if line ~= lineSaid and now - lineAt > 0.4 then
+			lineSaid, lineAt = line, now
+			shared:WaitForChild("Line"):FireServer(line)
+		end
 		-- rax's view is 85 degrees on the shorter side of the screen, and the lens divides its tangent.
 		local size = camera.ViewportSize
 		local half = math.tan(rad(Feel.FOV) / 2) / math.min(1, size.X / size.Y) / lens
 		camera.FieldOfView = math.min(120, math.deg(2 * math.atan(half)))
 
-		-- The arm points where the eye looks. In first person only it and the gun are seen.
-		local upper = body:FindFirstChild("RightUpperArm")
-		local shoulder = upper and upper:FindFirstChild("RightShoulder")
-		if shoulder then
-			bases[shoulder] = bases[shoulder] or shoulder.C0
-			shoulder.C0 = bases[shoulder] * CFrame.Angles(if tool then pitch else 0, 0, 0)
-		end
+		-- In first person only the gun and its arm are seen. (The arm is posed in Gait.luau.)
 		for _, part in body:GetDescendants() do
 			if part:IsA("BasePart") or part:IsA("Decal") then
 				part.LocalTransparencyModifier = if first and not (tool and (kept[part.Name] or part:IsDescendantOf(tool))) then 1 else 0

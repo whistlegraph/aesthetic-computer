@@ -1,4 +1,4 @@
--- A bare room for rax: a floor, a wall of words and a wire from outside.
+-- The raxbowl: its court, bank and walk on the sea, and a wire from outside.
 local Players, RunService = game:GetService("Players"), game:GetService("RunService")
 local Shared = game.ReplicatedStorage:WaitForChild("Rax")
 local Wire, Build, Baked, Type = require(Shared.Wire), require(Shared.Build), require(Shared.Baked), require(Shared.Type)
@@ -11,7 +11,8 @@ local function part(size, at, color)
 	p.TopSurface, p.Parent = Enum.SurfaceType.Smooth, workspace
 	return p
 end
-part(Vector3.new(240, 2, 240), Vector3.new(0, -1, 0), night).Name = "Floor"
+-- The room is the raxbowl, on its sea. Its court is the floor.
+require(script.Bowl).build()
 local start = Instance.new("SpawnLocation")
 start.Anchored, start.Size, start.Position, start.Transparency, start.CanCollide = true, Vector3.new(8, 1, 8), Vector3.new(0, 0.5, 0), 1, false
 start.Parent = workspace
@@ -67,6 +68,74 @@ pcall(function() map = game:GetService("MemoryStoreService"):GetSortedMap(Baked.
 local function answer(key, value, seconds)
 	if map then task.spawn(pcall, function() map:SetAsync(key .. "-" .. server, value, seconds) end) end
 end
+
+-- How much line a player's kite has out, for the others to draw it by (Kite.luau).
+local line = Instance.new("RemoteEvent")
+line.Name, line.Parent = "Line", Shared
+line.OnServerEvent:Connect(function(player, out)
+	if typeof(out) == "number" and out == out then player:SetAttribute("Kite", math.clamp(out, 0, 60)) end
+end)
+
+-- The open sea takes whoever falls in it (rax: a body in the sea sinks after 0.4 s, and comes back aboard).
+task.spawn(function()
+	local wet = setmetatable({}, { __mode = "k" })
+	while task.wait(0.2) do
+		for _, player in Players:GetPlayers() do
+			local body = player.Character
+			local root, human = body and body:FindFirstChild("HumanoidRootPart"), body and body:FindFirstChildOfClass("Humanoid")
+			if root and human and human.Health > 0 and root.Position.Y < (-1.4 - 0.5) / 0.3 then
+				wet[body] = (wet[body] or 0) + 0.2
+				if wet[body] >= 0.4 then human.Health = 0 end
+			elseif body then
+				wet[body] = nil
+			end
+		end
+	end
+end)
+
+-- The skateboard (client/Board.luau rides it: a body is its own player's to move). Here it is only put
+-- under the feet, and the body marked as riding, for every screen to see.
+local ride = Instance.new("RemoteEvent")
+ride.Name, ride.Parent = "Ride", Shared
+ride.OnServerEvent:Connect(function(player, on)
+	local body = player.Character
+	local root, human = body and body:FindFirstChild("HumanoidRootPart"), body and body:FindFirstChildOfClass("Humanoid")
+	if not root or not human then return end
+	local old = body:FindFirstChild("Board")
+	if old then old:Destroy() end
+	body:SetAttribute("Riding", on == true or nil)
+	if on ~= true then return end
+	local M = 1 / 0.3
+	local board = Instance.new("Model")
+	board.Name = "Board"
+	local feet = -(human.HipHeight + root.Size.Y / 2)
+	local function piece(size, at, color, material, shape)
+		local p = Instance.new("Part")
+		p.Size, p.Color, p.Material, p.Massless, p.CanCollide, p.CanQuery, p.CanTouch = size * M, color, material, true, false, false, false
+		if shape then p.Shape = shape end
+		p.CFrame = root.CFrame * CFrame.new(0, feet, 0) * at
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0, weld.Part1, weld.Parent = root, p, p
+		p.Parent = board
+	end
+	-- A deck 0.8 long with its ends turned up, on two trucks 0.27 either side of its middle, wheels of 0.07 (rax/skateboard.mjs SKATE).
+	piece(Vector3.new(0.21, 0.014, 0.56), CFrame.new(0, -0.02 * M, 0), Color3.fromHex("23262e"), Enum.Material.Wood)
+	for _, way in { -1, 1 } do
+		piece(Vector3.new(0.21, 0.014, 0.14), CFrame.new(0, 0, way * 0.34 * M) * CFrame.Angles(way * 0.32, 0, 0), Color3.fromHex("23262e"), Enum.Material.Wood)
+		piece(Vector3.new(0.16, 0.03, 0.05), CFrame.new(0, -0.05 * M, way * 0.27 * M), Color3.fromHex("b9c2c9"), Enum.Material.Metal)
+		for _, side in { -1, 1 } do
+			piece(Vector3.new(0.04, 0.07, 0.07), CFrame.new(side * 0.1 * M, -0.075 * M, way * 0.27 * M), Color3.fromHex("e3344a"), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+		end
+	end
+	board.Parent = body
+end)
+
+-- A client's note on itself, kept a while for the desk to read (say.mjs reads the map).
+local tell = Instance.new("RemoteEvent")
+tell.Name, tell.Parent = "Tell", Shared
+tell.OnServerEvent:Connect(function(_, note)
+	if typeof(note) == "string" then answer(if note:sub(1, 3) == "rig" then "diag" else "surf", note:sub(1, 400), 900) end
+end)
 
 -- Words from outside are no player's, and Roblox checks words only as somebody's
 -- who is in the server: the room's owner if here, else whoever is. Words it
@@ -133,6 +202,13 @@ local function hear(data)
 		local built = works:run(orders)
 		late.Text = Wire.late(line.late)
 		return answer("heard", Wire.heard(line, #Players:GetPlayers(), built), 600)
+	end
+	-- A piece's code alone puts that piece on the trampoline's cloth: $roz, $bop, or $ink for rax's foot ink.
+	local piece = line.text:match("^%$(%l+)$")
+	if piece == "roz" or piece == "bop" or piece == "ink" then
+		workspace.Bowl:SetAttribute("Ink", piece)
+		late.Text = Wire.late(line.late)
+		return answer("heard", Wire.heard(line, #Players:GetPlayers(), 0), 600)
 	end
 	local words = clean(line.text)
 	said.Text, late.Text = words or "(words that could not be checked)", Wire.late(line.late)
