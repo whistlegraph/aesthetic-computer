@@ -8,6 +8,10 @@
 --                  eye by its kind's law (enemies.mjs), and bites: it stops, warns, and a moment
 --                  later the body is dead. One round ends a red head, a gnat or a kite and flies on;
 --                  a bell or an anvil takes three. All gone is a win; nobody alive is a loss.
+--   obby           rax's obby (match.mjs:1628 pressObby; obby.mjs): the butterfly's stone, half a radian
+--                  to the right of north, raises a spiral of twenty pads to climb. It is in server/Obby.luau,
+--                  and ends at a summit, or with nobody on a pad for 30 s. In rax it is not a stage scheme
+--                  but a game of the bowl that no other stone starts over (match.mjs:1324 bowlScheme).
 --
 -- What every screen reads is on workspace.Bowl: Scheme, SchemeAt (the server's clock at the press),
 -- Reels ("head,gnat,kite"), Left, Result ("won" or "lost", for 3 s). Lengths here are rax's metres.
@@ -25,7 +29,7 @@ local M, HZ, LEAD, HALF = 1 / 0.3, 60, 3, 14
 local HEAD = { r = 0.42, speed = 3.2, fastest = 7, gap = 0.9, hp = 3, knock = 4, spring = 0.6 }
 local FACES = { "head", "gnat", "kite", "head", "bell", "anvil" }
 local STONE = { x = 13.16 * math.sin(math.pi / 4), z = 13.16 * math.cos(math.pi / 4), reach = 3.2, facing = 0.34 }
-Scheme.LIST = { practice = "Sampler", ["flying-heads"] = "Flying Heads" }
+Scheme.LIST = { practice = "Sampler", ["flying-heads"] = "Flying Heads", obby = "Obby" }
 
 -- A kind's drawing: boxes and balls in metres, x right, y up, z ahead, as rax gives them.
 local function slab(x0, y0, z0, x1, y1, z1, color, py, turn)
@@ -107,6 +111,7 @@ function Scheme.new(shared, arms)
 	event.Name, event.Parent = "Heads", shared
 	local self = setmetatable({ id = "practice", bowl = bowl, folder = folder, event = event, arms = arms, heads = {}, ticks = 0, owing = 0 }, Scheme)
 	bowl:SetAttribute("Scheme", "practice")
+	self.obby = require(script.Parent.Obby).new(shared, bowl) -- (🦋 its stone, and its run when it is on)
 
 	-- The Red Head stone: a plug in the bank with the head on it, and by it the hatch a gun comes out of.
 	local y = Stones.height(13.16)
@@ -148,6 +153,10 @@ end
 
 -- X at the stone with empty hands (rax/bank-stone.mjs: within 3.2 m, and looking its way). → whether the stone took the press
 function Scheme:press(player)
+	if self.obby:at(player) then
+		if self.id == "practice" then self:set("obby") end
+		return true
+	end
 	local body = player.Character
 	local root, human = body and body:FindFirstChild("HumanoidRootPart"), body and body:FindFirstChildOfClass("Humanoid")
 	if not root or not human or human.Health <= 0 then return false end
@@ -172,6 +181,7 @@ end
 function Scheme:clear()
 	self.folder:ClearAllChildren()
 	self.heads, self.queue, self.owing, self.wave = {}, {}, 0, 0
+	self.obby:stop()
 end
 
 -- The room goes into a scheme. What the last one left is put away first.
@@ -187,6 +197,12 @@ function Scheme:set(id, result)
 		bowl:SetAttribute("Result", nil)
 		bowl:SetAttribute("Reels", table.concat(lineup, ","))
 		bowl:SetAttribute("Left", 3)
+		bowl:SetAttribute("SchemeAt", now)
+	elseif id == "obby" then
+		self.obby.note = self.note
+		self.obby:start(now)
+		bowl:SetAttribute("Result", nil)
+		bowl:SetAttribute("Reels", nil)
 		bowl:SetAttribute("SchemeAt", now)
 	else
 		if result then
@@ -249,6 +265,10 @@ function Scheme:knock(h, now)
 end
 
 function Scheme:tick()
+	if self.id == "obby" then
+		if #Players:GetPlayers() == 0 or self.obby:tick() then self:set("practice") end
+		return
+	end
 	if self.id ~= "flying-heads" then return end
 	self.ticks += 1
 	local now, t, DT = workspace:GetServerTimeNow(), self.ticks / HZ, 1 / HZ

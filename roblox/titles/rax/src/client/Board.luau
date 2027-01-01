@@ -3,10 +3,20 @@
 --
 --   walk on to a board             on it (it lies in the room: server/Things.luau)
 --   X with empty hands             off it, and it lies where you were
+--   Y tapped, D-pad left, or B     a step off it (INPUT.md:97, 403, 635)
+--   L3, Space, or Jump on glass    a jump off it, with what it was going at (INPUT.md:96; rax/bike.mjs:39)
 --   left stick ahead               the throttle: it closes on 21 m/s on the flat
 --   left stick back                against the roll: a powerslide to a stop
 --   left stick across              carve, sharper the slower it goes
---   jump                           an ollie
+--   A or R3, S twice, or Ollie     an ollie (INPUT.md:95; skateboard.mjs:86 the pair of taps in a quarter second)
+--   B, Shift or Duck held          a crouch: 0.4 s of it is 1.6 m/s more to the ollie (INPUT.md:111; skateboard.mjs:55, 175, 395)
+--   the stick flicked out, in air  a trick: out past 0.8 from under 0.3. Left a kickflip, right a heelflip, back a
+--                                  360 shove-it, ahead a 360 flip. C is a kickflip. It takes 0.35 s, the deck turned
+--                                  over under feet that are lifted 0.16 m off it, and the same again adds to it
+--                                  (INPUT.md:1003; skateboard.mjs:76, 242; skateboard-model.mjs:157; view.mjs:3926)
+--   a landing                      with the deck 0.8 round or more it counts and is named ("kickflip",
+--                                  "2x heelflip": client/Flip.luau shows it). Caught short of that it is a bail:
+--                                  0.3 of the speed kept, and no push for 0.6 s (skateboard.mjs:407, 383)
 --
 -- `speed` is along the surface. On the bank it is traded for height exactly (v² − 2·g·rise), the
 -- slope turns a board's line downhill, and a rider pumps every transition until the board has what
@@ -16,9 +26,13 @@
 -- The deck's lie, the rider's stance and the push are rax's (skateboard-model.mjs, view.mjs), and
 -- so are its sounds (skate-sfx.mjs).
 --
--- Not here: kicks that add speed, flip tricks, the crouch, bails and slams, speed wobble, fakie
--- steering, grinding the coping, the chase camera, the mph readout, and the board left behind when
--- its rider steps off. Another player's board is seen held to its rider's body, not to the ground.
+-- Not here: kicks that add speed, the crouch drawn on the body, the bail of a landing across the wheels or
+-- too hard and its harm (skateboard.mjs:41, 43; landing.mjs), slams, speed wobble, fakie steering, grinding
+-- the coping, jump pressed in the air to leave the bowl's hold, the chase camera, the mph readout, and the
+-- board rolling on when its rider leaves it. Another player's board is seen held to its rider's body, not to
+-- the ground: its flip is turned there (client/Flip.luau).
+-- (sound: rax skate-sfx.mjs:169 the flip's chirp, a 210 Hz triangle, not played here)
+-- (sound: rax skate-sfx.mjs:170 the bail's scrape, not played here)
 local Players, Run, Input = game:GetService("Players"), game:GetService("RunService"), game:GetService("UserInputService")
 local METRE = 1 / 0.3
 local TOP, RATE, ACCEL = 21, 3, 33 -- the throttle: m/s it closes on, how fast, m/s² at most
@@ -27,6 +41,8 @@ local GRAVITY, STALL, PIVOT = 28, 1.5, 1.5
 local CARVE, KICKTURN, AIR_TURN = 50, math.rad(265), math.rad(175)
 local PUMP, LEGS, AUTO_AIR = 0.3, 20, 1.5
 local LIP, LIP_HIGH, RAIL, LIFT, MOST_AIR, OLLIE = 13.6, 4.1, 16, 2, 20, 7
+local POP, WIND, FLIP, FLICK, CLEAN, BAIL = 1.6, 0.4, 0.35, 0.8, 0.8, 0.6 -- (skateboard.mjs:54-62 SKATE)
+local TRICKS = { left = "kickflip", right = "heelflip", back = "360 shove-it", fwd = "360 flip" } -- (skateboard.mjs:77)
 -- Each wheel's band and bearing, as a share of the pitch: front left, front right, back left, back right. And how loud rax's gains are here.
 local WHEELS, LOUD = { { 1, 1 }, { 1.13, 1.045 }, { 0.9, 0.96 }, { 1.21, 1.09 } }, 8
 
@@ -34,17 +50,17 @@ return function(shared)
 	local me = Players.LocalPlayer
 	local Stones = require(shared:WaitForChild("Stones"))
 	local Gait = require(script.Parent:WaitForChild("Gait"))
+	local Io, Flip, Feel = require(script.Parent:WaitForChild("Io")), require(script.Parent:WaitForChild("Flip")), require(shared:WaitForChild("Feel"))
 	local heard = require(shared:WaitForChild("Baked")).sounds or {}
 	local rolling = nil
 	local function sound(name, loud, loop)
 		local body = me.Character
 		local root = body and body:FindFirstChild("HumanoidRootPart")
 		if not root or not heard[name] then return nil end
-		local s = Instance.new("Sound")
-		s.SoundId, s.Volume, s.Looped, s.Parent = heard[name], loud, loop == true, root
-		s:Play()
-		if not loop then game:GetService("Debris"):AddItem(s, 1) end
-		return s
+		-- (Through rax's mixer, client/Audio.luau. A board is in the room's air, full to 1.5 m, rolloff 1.3, to 50 m: skate-sfx.mjs:54, 61.)
+		local Audio = require(script.Parent:WaitForChild("Audio"))
+		local how = { at = root, volume = loud, ref = 1.5, rolloff = 1.3, far = 50, lane = "environment", life = 1 }
+		return if loop then Audio.loop(name, how) else Audio.play(name, how)
 	end
 	local ride = shared:WaitForChild("Ride")
 	local said = {}
@@ -60,7 +76,7 @@ return function(shared)
 	-- The board: where it is (metres), the way its nose points (flat), its speed along the surface,
 	-- and in the air its velocity.
 	local b = nil
-	local function off()
+	local function off(jumping)
 		if not b then return end
 		local body = me.Character
 		local human, root = body and body:FindFirstChildOfClass("Humanoid"), body and body:FindFirstChild("HumanoidRootPart")
@@ -68,11 +84,17 @@ return function(shared)
 			human.PlatformStand = false
 			root.CFrame = CFrame.new(root.Position + Vector3.new(0, 1, 0), root.Position + Vector3.new(b.nose.X, 1, b.nose.Z))
 			root.AssemblyLinearVelocity = (if b.air then b.v else b.nose * b.speed) * METRE
+			-- (A jump off: the step off and a fresh jump together, from a board on the ground. rax/bike.mjs:39)
+			if jumping and not b.air then
+				human:ChangeState(Enum.HumanoidStateType.Freefall)
+				root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, Feel.JUMP, root.AssemblyLinearVelocity.Z)
+			end
 		end
+		if b.flip and Flip.tell then Flip.tell("Kick", nil) end
 		b = nil
 		Gait.look.ride = nil
 		if rolling then
-			for _, s in rolling.all do s:Destroy() end
+			for _, s in rolling.all do s.stop() end
 		end
 		rolling = nil
 		ride:FireServer(false)
@@ -101,7 +123,7 @@ return function(shared)
 		rolling = { wheels = {}, all = {} }
 		for k = 1, 4 do
 			local band, ring = sound("wheel", 0, true), sound("bearing", 0, true)
-			if band then band.TimePosition = (k - 1) * 0.53 % 2 end
+			if band then band.player.TimePosition = (k - 1) * 0.53 % 2 end
 			rolling.wheels[k] = { band = band, ring = ring }
 			table.insert(rolling.all, band)
 			table.insert(rolling.all, ring)
@@ -117,8 +139,9 @@ return function(shared)
 	ride.OnClientEvent:Connect(function(mount)
 		if mount and not b then on() elseif not mount and b then off() end
 	end)
-	local jump = false
-	Input.JumpRequest:Connect(function() jump = true end)
+	local jump, leap, backAt = false, false, -1
+	-- (Jump on the glass is Roblox's own button: on a board it is the jump off. INPUT.md:692)
+	Input.JumpRequest:Connect(function() if Input.PreferredInput == Enum.PreferredInput.Touch then leap = true end end)
 	me.CharacterAdded:Connect(function() b = nil end)
 
 	local function turn(v, angle) -- (a flat vector turned to its right by an angle)
@@ -130,7 +153,20 @@ return function(shared)
 	local broke = false
 	Run.Heartbeat:Connect(function(dt)
 		local fine, err = pcall(function()
-		if not b then jump = false return end
+		-- The board's own controls (client/Io.luau). Both sticks in is the debug layer, and neither acts alone.
+		local chord = Io.pad("ButtonL3") and Io.pad("ButtonR3")
+		if Io.pressed.ollie and not chord then jump = true end
+		if Io.pressed.back then
+			if os.clock() - backAt <= 0.25 then jump, backAt = true, -1 else backAt = os.clock() end
+		end
+		if Io.pressed.leap and not chord then leap = true end
+		local step = Io.pressed.off or Io.take("off")
+		if not b then jump, leap = false, false return end
+		if leap or step then
+			off(leap)
+			jump, leap = false, false
+			return
+		end
 		local body = me.Character
 		local human, root = body and body:FindFirstChildOfClass("Humanoid"), body and body:FindFirstChild("HumanoidRootPart")
 		if not human or not root or human.Health <= 0 then b = nil return end
@@ -141,9 +177,25 @@ return function(shared)
 		local out = if r > 0.001 then Vector3.new(b.x / r, 0, b.z / r) else Vector3.xAxis
 		local g = slope(r)
 		local tangent
+		-- 🦆 The crouch winds while duck is held on the ground, and is kept through the air (skateboard.mjs:175).
+		-- (On a board C is the kickflip and not a duck: INPUT.md:111, 1003.)
+		b.crouch = if not Io.down.duck or Io.down.kick then 0 elseif b.air then b.crouch or 0 else math.min(WIND, (b.crouch or 0) + dt)
+		-- 🔁 A trick: the stick flicked out from the middle in the air, or C (skateboard.mjs:242).
+		local reach, wasOut = math.sqrt(fwd * fwd + right * right), b.out
+		b.out = if reach >= FLICK then true elseif reach < 0.3 then false else wasOut
+		b.bail = math.max(0, (b.bail or 0) - dt)
+		local flick = if b.air and b.out and not wasOut then (if math.abs(right) >= math.abs(fwd) then (if right < 0 then "left" else "right") else (if fwd < 0 then "back" else "fwd"))
+			elseif b.air and Io.pressed.kick then "left" else nil
+		if flick and b.bail == 0 and (not b.flip or b.flip >= 1) then
+			b.flips = if b.flip and flick == b.trick then (b.flips or 0) + 1 else 0
+			b.flip, b.trick = 0.001, flick
+			if Flip.tell then Flip.tell("Kick", flick .. " " .. string.format("%.3f", workspace:GetServerTimeNow())) end
+		end
+		local turning = b.flip ~= nil and b.flip < 1
+		if turning then b.flip = math.min(1, b.flip + dt / FLIP) end
 
 		if b.air then
-			b.nose = turn(b.nose, right * AIR_TURN * dt)
+			if not turning then b.nose = turn(b.nose, right * AIR_TURN * dt) end -- (in a trick the deck turns under the feet, and nothing steers: skateboard.mjs:214)
 			b.v -= Vector3.new(0, GRAVITY * dt, 0)
 			b.x, b.y, b.z = b.x + b.v.X * dt, b.y + b.v.Y * dt, b.z + b.v.Z * dt
 			r = math.sqrt(b.x * b.x + b.z * b.z)
@@ -159,6 +211,19 @@ return function(shared)
 				tangent = Vector3.new(b.nose.X, grade, b.nose.Z).Unit
 				b.y, b.air, b.speed, b.high, b.was = height(r), false, b.v:Dot(tangent), height(r), math.atan(grade)
 				sound("clack", 0.8)
+				-- 🛬 A trick at touchdown (skateboard.mjs:428 skateLand): all but round it is landed and named, with how
+				-- many of it were linked. Caught short it is a bail.
+				if b.flip then
+					if b.flip >= CLEAN then
+						local done, name = (b.flips or 0) + 1, TRICKS[b.trick] or TRICKS.left
+						if b.bail == 0 then Flip.award(if done > 1 then done .. "x " .. name else name) end
+					elseif b.bail == 0 then
+						b.speed *= 0.3
+						b.bail = BAIL
+					end
+					b.flip, b.flips, b.trick = nil, nil, nil
+					if Flip.tell then Flip.tell("Kick", nil) end
+				end
 			end
 			b.up = b.up:Lerp(Vector3.yAxis, math.min(1, dt * 4)).Unit
 		else
@@ -168,7 +233,7 @@ return function(shared)
 			local drive = if math.abs(fwd) > 0.48 then math.sign(fwd) else 0
 			local against = drive * b.speed < 0
 			-- The throttle, on ground near level.
-			if drive ~= 0 and not against and math.abs(grade) <= 0.18 then
+			if drive ~= 0 and not against and math.abs(grade) <= 0.18 and b.bail == 0 then
 				local gap = TOP * math.abs(fwd) - v
 				if gap > 0 then b.speed += drive * math.min(gap, math.min(gap * RATE, ACCEL) * dt) end
 			end
@@ -203,7 +268,7 @@ return function(shared)
 				b.v = tangent * b.speed
 				sound("pop", 0.8)
 				if jump then
-					b.v += Vector3.new(0, OLLIE, 0)
+					b.v += Vector3.new(0, OLLIE + POP * math.min(1, (b.crouch or 0) / WIND), 0)
 				else
 					local across = b.v - out * b.v:Dot(out) - Vector3.new(0, b.v.Y, 0)
 					b.v = across - out * 0.6 + Vector3.new(0, math.min(b.v.Y, MOST_AIR), 0)
@@ -234,8 +299,8 @@ return function(shared)
 			local ease = math.min(1, dt * (if b.air then 60 else 18))
 			local function set(s, speed, loud)
 				if not s then return end
-				s.PlaybackSpeed = math.clamp(speed, 0.05, 12)
-				s.Volume += (loud * LOUD - s.Volume) * ease
+				s.speed(math.clamp(speed, 0.05, 12))
+				s.volume(s.level + (loud * LOUD - s.level) * ease)
 			end
 			for k, w in rolling.wheels do
 				local side = if k % 2 == 0 then 1 else -1
@@ -256,7 +321,7 @@ return function(shared)
 		local along, across = g * b.nose:Dot(out), g * left:Dot(out)
 		local braking = not b.air and math.abs(fwd) > 0.48 and math.sign(fwd) * b.speed < 0
 		b.cadence = math.max(0, (b.cadence or 0) - dt)
-		if not b.air and (b.stroke or 0) == 0 and b.cadence == 0 and fwd > 0.48 and b.speed >= 0 and math.abs(b.speed) < TOP and math.abs(along) <= 0.18 then
+		if not b.air and b.bail == 0 and (b.stroke or 0) == 0 and b.cadence == 0 and fwd > 0.48 and b.speed >= 0 and math.abs(b.speed) < TOP and math.abs(along) <= 0.18 then
 			b.stroke, b.cadence = 0.001, 0.56
 		end
 		if (b.stroke or 0) > 0 then
@@ -274,8 +339,11 @@ return function(shared)
 		local ground = Vector3.new(b.x, b.y, b.z) * METRE
 		local ahead = b.nose - b.up * b.nose:Dot(b.up)
 		ahead = if ahead.Magnitude < 0.01 then b.nose else ahead.Unit
-		local deck = CFrame.fromMatrix(ground, ahead:Cross(b.up).Unit, b.up) * CFrame.Angles(b.tip, 0, 0) * CFrame.Angles(0, 0, -0.23 * b.rideLean)
+		local lie = CFrame.fromMatrix(ground, ahead:Cross(b.up).Unit, b.up) * CFrame.Angles(b.tip, 0, 0) * CFrame.Angles(0, 0, -0.23 * b.rideLean)
 			* CFrame.new(0, (0.175 + math.abs(0.27 * math.sin(b.tip))) * METRE, 0)
+		-- (A trick turns the deck over about its middle, and lifts the rider off it: skateboard-model.mjs:157, view.mjs:3926.)
+		local kick, through = Gait.kicked(nil, b.flip)
+		local deck, hop = lie * kick, 0.16 * math.sin(math.pi * through)
 
 		-- 🧍 The body (rax/view.mjs): upright over the deck, its soles at the deck's top less the crouch,
 		-- its shoulders 26° round from the roll. It leans with its speed, away from the carve's lean,
@@ -288,7 +356,7 @@ return function(shared)
 		local tilt = math.atan(normal:Dot(facing.RightVector))
 		b.bodyLean = (b.bodyLean or lean) + (lean - (b.bodyLean or lean)) * math.min(1, dt * 9)
 		b.bodyTilt = (b.bodyTilt or tilt) + (tilt - (b.bodyTilt or tilt)) * math.min(1, dt * 9)
-		local sole = CFrame.new(ground + Vector3.new(0, (0.189 - crouch) * METRE, 0)) * facing * CFrame.Angles(-b.bodyLean, 0, -b.bodyTilt)
+		local sole = CFrame.new(ground + Vector3.new(0, (0.189 - crouch + hop) * METRE, 0)) * facing * CFrame.Angles(-b.bodyLean, 0, -b.bodyTilt)
 		root.CFrame = sole * CFrame.new(0, b.seat, 0)
 		root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
 		human.PlatformStand = true
@@ -302,7 +370,7 @@ return function(shared)
 		local ankles = {}
 		for side = 1, 2 do
 			local sign = if side == 2 then 1 else -1
-			local at = deck * Vector3.new(0, 0.089 * METRE, -0.19 * sign * METRE)
+			local at = lie * Vector3.new(0, (0.089 + hop) * METRE, -0.19 * sign * METRE)
 			local s = b.stroke or 0
 			if side == 1 and s > 0 then
 				local sweep = math.clamp((s - 0.1) / 0.7, 0, 1)
@@ -311,7 +379,7 @@ return function(shared)
 			end
 			ankles[side] = sole:PointToObjectSpace(at) * 0.3
 		end
-		Gait.look.ride = { speed = b.speed, air = b.air, lean = b.rideLean, hip = hip - math.rad(26), ankles = ankles }
+		Gait.look.ride = { speed = b.speed, air = b.air, lean = b.rideLean, hip = hip - math.rad(26), ankles = ankles, flip = turning, bail = b.bail > 0 }
 		end)
 		if not fine and not broke then
 			broke = true

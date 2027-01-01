@@ -1,32 +1,36 @@
 -- The raxbowl (rax/skate-bowl.mjs, bowl-walk.mjs, bowl-ship.mjs): a round marble court, a
 -- quarter-pipe bank up to the coping, a walkway round it with a rail, and the sea it sails on.
 -- Lengths here are rax's metres, with the court's top at 0. A stud is 0.3 m.
+-- The numbers are rax's own, out of shared/Shapes.luau (shapes.mjs writes it from rax's modules).
 --
 --   court     flat, 10.3 out from the middle
 --   bank      3.3 wide, rising 4.1 along an arc of 1.4 rad, in 8 cone rings of 96 sides
 --   coping    flat from the lip, 13.6, to the roof's edge, 14
---   walk      from 14 to 16.4 at the lip's height, with a rail 1 high at 16.15
+--   walk      from 14 to 16.4 at the lip's height
+--   rail      48 panes of glass 1 high on a circle at 16.15, open 0.18 under them (bowl-walk.mjs:188)
+--   hull      what a swimmer meets: 96 posts on the tub's circle at the waterline (bowl-ship.mjs:664)
 --   sea       its face 1.4 under the court
+--
+-- These parts are what the feet and the rounds meet. A screen that can make meshes draws the stones, the
+-- deck and the tub itself and hides the parts under them (client/Surface.luau), so nothing is drawn twice.
 --   mat       the court's own trampoline, 3.6 out from its middle, flush with the marble
 --             A KidLisp piece runs on its cloth, and the feet that land on it paint it (client/Tramp.luau).
 local Bowl = {}
 local METRE = 1 / 0.3
-local SIDES, HALF = 96, 14
-local COURT, BANK, LIP_HIGH, LIP_ANGLE = 10.3, 3.3, 4.1, 1.4
-local WALK_OUT, WALK_THICK, RAIL_HIGH, RAIL_AT = HALF + 2.4, 0.22, 1, HALF + 2.15
+local Shapes = require(game:GetService("ReplicatedStorage"):WaitForChild("Rax"):WaitForChild("Shapes"))
+local SIDES, HALF = Shapes.bowl.sides, Shapes.bowl.half
+local COURT, LIP_HIGH = Shapes.bowl.court, Shapes.bowl.high
+local WALK_OUT, WALK_THICK = Shapes.walk.outer, Shapes.walk.thick
 local SEA = -1.4 -- the sea's face
 -- The court's mat: its middle, its height, its radius, what a landing and a standing jump get back, and where a full return starts.
 Bowl.SEA = SEA
-Bowl.MAT = { x = 0, z = 0, y = 0, half = 3.6, back = 3, start = 7, edge = 0.15, span = 0.65 }
-local marble, stone, steel, hull = Color3.fromHex("ece8e0"), Color3.fromHex("cfc9bd"), Color3.fromHex("8d939c"), Color3.fromHex("3b3f48")
+Bowl.MAT = { x = 0, z = 0, y = 0, half = Shapes.mat.half, back = 3, start = 7, edge = 0.15, span = 0.65 }
+local marble, stone, hull = Color3.fromHex("ece8e0"), Color3.fromHex("cfc9bd"), Color3.fromHex("3b3f48")
 
 -- The bank's rings: { radius, height }, as skate-bowl.mjs makes its profile.
 local function profile()
 	local rings = {}
-	for i = 0, 8 do
-		local a = i / 8 * LIP_ANGLE
-		table.insert(rings, { COURT + BANK * math.sin(a) / math.sin(LIP_ANGLE), LIP_HIGH * (1 - math.cos(a)) / (1 - math.cos(LIP_ANGLE)) })
-	end
+	for i = 1, #Shapes.bowl.rings, 2 do table.insert(rings, { Shapes.bowl.rings[i], Shapes.bowl.rings[i + 1] }) end
 	return rings
 end
 Bowl.profile = profile
@@ -79,16 +83,31 @@ function Bowl.build(parent)
 	local lip = rings[#rings][1]
 	ring("Coping", lip, LIP_HIGH, HALF, LIP_HIGH, 0.3, marble, Enum.Material.Marble)
 	ring("Walk", HALF, LIP_HIGH, WALK_OUT, LIP_HIGH, WALK_THICK, stone, Enum.Material.Slate)
-	-- The rail: a bar round the walk, on a post at every fourth side.
-	ring("Rail", RAIL_AT - 0.04, LIP_HIGH + RAIL_HIGH, RAIL_AT + 0.04, LIP_HIGH + RAIL_HIGH, 0.08, steel, Enum.Material.Metal)
-	for side = 1, SIDES, 4 do
-		slab("Post", Vector3.new(0.08, RAIL_HIGH, 0.08), CFrame.Angles(0, side / SIDES * 2 * math.pi, 0) * CFrame.new(0, (LIP_HIGH + RAIL_HIGH / 2) * METRE, -RAIL_AT * METRE), steel, Enum.Material.Metal)
+	-- The rail (bowl-walk.mjs:186 panels, :218 glassPanels): frameless panes of glass on the rail's circle, a hand
+	-- apart at each joint and open under them. A pane is seen and not met. What is met is rax's own rail, which
+	-- stands from the deck to the pane's top (bowl-walk.mjs:133, :147 railStop), a little wider so no joint is open.
+	-- (rax tints a pane by the sky it mirrors, an eighth to three quarters there: here it is its edge's green, a quarter there.)
+	local panes = Shapes.panes
+	for i = 1, #panes, 6 do
+		local x, z, wide, thick, low, high = panes[i], -panes[i + 1], panes[i + 2], panes[i + 3], panes[i + 4], panes[i + 5]
+		local out = Vector3.new(x, 0, z).Unit
+		local function pane(name, bottom, size)
+			local at = Vector3.new(x, (bottom + high) / 2, z) * METRE
+			return slab(name, size, CFrame.lookAt(at, at + out), Color3.fromHex("89dcd5"), Enum.Material.SmoothPlastic)
+		end
+		-- (The glass is a little inside its polished edges, which the screen draws on it: no face of the two is shared.)
+		local glass = pane("Pane", low, Vector3.new(wide - 0.02, high - low - 0.02, thick - 0.012))
+		glass.Transparency, glass.CanCollide, glass.CanQuery, glass.CanTouch, glass.CastShadow = 0.75, false, false, false, false
+		pane("Rail", LIP_HIGH, Vector3.new(wide + 0.06, high - LIP_HIGH, thick)).Transparency = 1
 	end
-	-- The hull under the walk, down into the sea, as rax paints its tub.
+	-- The hull, which is what a swimmer meets under the bowl: rax's square posts shoulder to shoulder on the tub's
+	-- circle at the waterline (bowl-ship.mjs:664). Here they stand on up to the deck's underside and down past
+	-- the keel, so nothing swims in under the court. The tub that is seen is drawn by the screen (client/Surface.luau);
+	-- where it cannot, these dark posts are seen, well inside the deck's edge, and share no face with it.
 	local foot = SEA - 6
-	local tall, wide = LIP_HIGH - 0.03 - foot, 2 * WALK_OUT * math.tan(math.pi / SIDES) * 1.01
-	for side = 1, SIDES do
-		slab("Hull", Vector3.new(wide, tall, 0.4), CFrame.Angles(0, side / SIDES * 2 * math.pi, 0) * CFrame.new(0, (foot + tall / 2) * METRE, -(WALK_OUT - 0.2) * METRE), hull, Enum.Material.Metal)
+	local tall = LIP_HIGH - WALK_THICK - 0.05 - foot -- (a hand short of the deck's underside)
+	for side = 1, Shapes.hull.posts do
+		slab("Hull", Vector3.new(Shapes.hull.side, tall, Shapes.hull.side), CFrame.Angles(0, side / Shapes.hull.posts * 2 * math.pi, 0) * CFrame.new(0, (foot + tall / 2) * METRE, -Shapes.hull.radius * METRE), hull, Enum.Material.Metal)
 	end
 	-- The court's mat: teal cloth in a dark drain ring (rax/trampoline-props.mjs), a little proud of the stones.
 	local function disc(name, radius, high, color, material, solid)

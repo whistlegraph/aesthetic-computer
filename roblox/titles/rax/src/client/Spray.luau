@@ -22,15 +22,16 @@ return function(shared)
 	-- its own place on the map.
 	local pixels = buffer.create(SIZE * SIZE * 4)
 	local image
+	local skinPart = nil
 	local function skinned()
 		local Assets = game:GetService("AssetService")
 		image = image or Assets:CreateEditableImage({ Size = Vector2.new(SIZE, SIZE) })
 		-- The skin is the stones' own faces (shared/Stones.luau), a centimetre over them, and a ring for the
 		-- walk: paint lies on a stone as the stone lies. Each point wears its own place on the map.
 		local made = Stones.build()
-		local LIFT, top = 0.012, Stones.height(14)
+		local LIFT, top = 0.02, Stones.height(14) -- (the stones are drawn 4 mm up, client/Surface.luau: the skin is 16 mm over them)
 		local middle = (top + LIFT) / 2 -- (a mesh part's points are about its own middle)
-		local mesh = Assets:CreateEditableMesh()
+		local mesh = require(script.Parent:WaitForChild("Slim")).new()
 		local function add(x, y, z)
 			local u, v = Paint.at(x, z)
 			return { v = mesh:AddVertex(Vector3.new(x, y + LIFT - middle, z) * METRE), uv = mesh:AddUV(Vector2.new(u / SIZE, v / SIZE)) }
@@ -39,17 +40,14 @@ return function(shared)
 			mesh:SetFaceUVs(mesh:AddTriangle(p.v, q.v, r.v), { p.uv, q.uv, r.uv })
 		end
 		local points = {}
+		local sunk = {}
 		for i = 1, #made.points, 3 do
-			-- (As the stones are drawn, client/Surface.luau: they stop at the mat's ring.)
-			local x, z = made.points[i], made.points[i + 2]
-			local r = math.sqrt(x * x + z * z)
-			if r < 3.74 and r > 0 then x, z = x / r * 3.74, z / r * 3.74 end
+			-- (As the stones are drawn, client/Surface.luau: they stop on the 64 sides of the mat's ring.)
+			local x, z, within = Stones.rim(made.points[i], made.points[i + 2])
+			table.insert(sunk, within)
 			table.insert(points, add(x, math.clamp(made.points[i + 1], -LIFT, top), z))
 		end
-		local function inside(id)
-			local x, z = made.points[id * 3 - 2], made.points[id * 3]
-			return x * x + z * z < 3.74 * 3.74
-		end
+		local function inside(id) return sunk[id] end
 		for i = 1, #made.faces, 3 do
 			local a, b, c = made.faces[i], made.faces[i + 1], made.faces[i + 2]
 			if not (inside(a) and inside(b) and inside(c)) then face(points[a], points[b], points[c]) end
@@ -58,7 +56,7 @@ return function(shared)
 		for ring, r in { 14, Paint.OUTER } do
 			for s = 0, SPOKES - 1 do
 				local a = s / SPOKES * 2 * math.pi
-				rows[ring][s + 1] = add(math.sin(a) * r, top + 0.02, math.cos(a) * r)
+				rows[ring][s + 1] = add(math.sin(a) * r, top + 0.012, math.cos(a) * r) -- (28 mm over the deck as it is drawn)
 			end
 		end
 		for s = 1, SPOKES do
@@ -66,14 +64,23 @@ return function(shared)
 			face(rows[1][s], rows[2][s], rows[2][next])
 			face(rows[1][s], rows[2][next], rows[1][next])
 		end
-		local part = Assets:CreateMeshPartAsync(Content.fromObject(mesh))
+		-- (The skin's shape never changes: it is handed over as plain content and the editable copy let go, client/Slim.luau.)
+		local content = Content.fromObject(mesh)
+		local okay, result, plain = pcall(function() return Assets:CreateDataModelContentAsync(content) end)
+		local kept = okay and result == Enum.CreateContentResult.Success
+		if kept then content = plain end
+		local part = Assets:CreateMeshPartAsync(content)
+		if kept then mesh:Destroy() end
 		part.Name, part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = "Paint", true, false, false, false, false
 		part.DoubleSided, part.Color, part.Material = true, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic
 		-- (Clear where there is no paint. A script may not set a surface's maps: the room makes it with them.)
 		local skin = Assets:CreateSurfaceAppearanceAsync({ ColorMap = Content.fromObject(image) })
 		skin.AlphaMode = Enum.AlphaMode.Transparency
 		skin.Parent = part
-		part.CFrame, part.Parent = CFrame.new(0, middle * METRE, 0), bowl
+		-- (It is put in the world with the first paint: a clear skin a centimetre over every stone shimmered
+		-- against them from far off, on a bowl nobody had painted.)
+		part.CFrame = CFrame.new(0, middle * METRE, 0)
+		skinPart = part
 	end
 	-- (Tried a few times: a room just begun can refuse a mesh.)
 	local made, why
@@ -93,6 +100,7 @@ return function(shared)
 	local waiting, scrap = {}, nil
 	local dl, dt_, dr, db = nil, 0, 0, 0
 	local function lay(s)
+		if skinPart and not skinPart.Parent then skinPart.Parent = bowl end
 		local left, top, wide, high = Paint.stroke(pixels, s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8])
 		if not left then return 0 end
 		if dl then
@@ -113,17 +121,8 @@ return function(shared)
 	local function sound(name, volume, at)
 		local id = heard[name]
 		if not id then return end
-		local s = Instance.new("Sound")
-		s.SoundId, s.Volume = id, volume
-		local holder
-		if at then
-			holder = Instance.new("Attachment")
-			holder.WorldPosition, holder.Parent = at, workspace.Terrain
-			s.RollOffMode, s.RollOffMinDistance, s.RollOffMaxDistance = Enum.RollOffMode.InverseTapered, 10, 200
-		end
-		s.Parent = holder or game:GetService("SoundService")
-		s:Play()
-		game:GetService("Debris"):AddItem(holder or s, 0.5)
+		-- (Through rax's mixer, client/Audio.luau: one with a place is full to 2 m, sfx.mjs:632.)
+		require(script.Parent:WaitForChild("Audio")).play(name, { at = at, volume = volume, ref = 2, life = 0.5 })
 	end
 	local hissed = setmetatable({}, { __mode = "k" })
 	event.OnClientEvent:Connect(function(strokes, by)

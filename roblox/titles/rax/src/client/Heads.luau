@@ -14,24 +14,17 @@ return function(shared)
 	local Type, Feel = require(shared:WaitForChild("Type")), require(shared:WaitForChild("Feel"))
 	local heard = require(shared:WaitForChild("Baked")).sounds or {}
 	local bowl = workspace:WaitForChild("Bowl")
+	local Audio = require(script.Parent:WaitForChild("Audio"))
 	local function sound(name, loud, at)
 		if not heard[name] then return end
-		local s = Instance.new("Sound")
-		s.SoundId, s.Volume = heard[name], math.min(10, loud * LOUD)
-		if at then
-			local spot = Instance.new("Attachment")
-			spot.WorldPosition, spot.Parent = at, workspace.Terrain
-			s.RollOffMode, s.RollOffMaxDistance, s.RollOffMinDistance, s.Parent = Enum.RollOffMode.InverseTapered, 200, 20, spot
-			game:GetService("Debris"):AddItem(spot, 2)
-		else
-			s.Parent = SoundService
-			game:GetService("Debris"):AddItem(s, 2)
-		end
-		s:Play()
+		-- (Through rax's mixer, client/Audio.luau. A pop is gore's: full to 4 m, and falls off slower, sfx.mjs:3152. A bump is full to 2 m, sfx.mjs:1350.)
+		local gore = name == "headpop"
+		Audio.play(name, { at = at, volume = math.min(10, loud * LOUD), ref = if gore then 4 else 2, rolloff = if gore then 1 else 1.4, life = 2 })
 	end
 	shared:WaitForChild("Heads").OnClientEvent:Connect(function(what, at, who)
 		if what == "pop" then
 			sound("headpop", 0.08, at)
+			Audio.duck() -- (the room's air dips under a head's pop: rax/client.mjs:6071)
 			require(script.Parent:WaitForChild("Gore")).pop(at)
 		elseif what == "bump" then sound("headbump", 0.12, at)
 		elseif what == "warn" then

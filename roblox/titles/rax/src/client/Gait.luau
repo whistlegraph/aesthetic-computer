@@ -8,6 +8,8 @@
 --   trunk    leans into speed and gathering speed, rolls into a strafe and a turn, twists with the stride
 --   bob      highest over the planted foot at a walk, between footfalls at a run, and with the breath
 --   landing  the hips dip by how hard the fall was, on a spring
+--   duck     the body comes down half a metre over its feet, its knees folded; in the air the feet come up: a tuck
+--   flip     the whole body turns about its hip, 0.9 m over the soles, in the plane of the way it was thrown
 --
 -- Lengths are rax's metres. A stud is 0.3 m.
 local Players, Run = game:GetService("Players"), game:GetService("RunService")
@@ -29,6 +31,40 @@ local function reach(v, bone)
 end
 
 local Gait = { rigs = setmetatable({}, { __mode = "k" }), look = { pitch = 0, raise = 0 } }
+
+-- 🤸 A flip, as its own player's screen says it (client/Flip.luau): { dx, dz: the way it turns, flat; ticks: what a
+-- turn takes; start: when it began, by the room's clock; at, t0: the tick it opened out at and how far round it
+-- was, or 0; twist: -1, 0 or 1 }. → how far over it is (radians) and its twist, or nil before and after
+-- (rax/trick-hud.mjs:143 flipTurn: an even turn with a hint of easing, 0.35 of a smoothstep; :159 flipTwist).
+function Gait.turned(d)
+	if not d or not (d.ticks and d.start and d.dx and d.dz) or d.ticks <= 0 then return nil end
+	local frames = (workspace:GetServerTimeNow() - d.start) * 60
+	local at, t0 = d.at or 0, d.t0 or 0
+	local opened = at > 0 and d.ticks > at
+	local t = if not opened then frames / d.ticks elseif frames < at then t0 * frames / at else t0 + (1 - t0) * (frames - at) / (d.ticks - at)
+	if t <= 0 or t >= 1 then return nil end
+	local twist = 0
+	if opened and (d.twist or 0) ~= 0 then
+		local u = clamp((frames - at) / (d.ticks - at), 0, 1)
+		twist = 2 * pi * d.twist * u * u * (3 - 2 * u)
+	end
+	return 2 * pi * (t + 0.35 * (t * t * (3 - 2 * t) - t)), twist
+end
+-- 🛹 A board's flip, as told ("<left, right, back or fwd> <when it began>"): how the deck is turned from its rest
+-- (rax/skateboard-model.mjs:157: once round its length, and for a shove-it once round its up; skateboard.mjs:77
+-- TRICKS, :54 flip 0.35 s). → a turn, and how far through it is (0 to 1, or 0 when none is on)
+local KICKS = { left = { 1, 0 }, right = { -1, 0 }, back = { 0, 1 }, fwd = { 1, 1 } }
+function Gait.kicked(said, flip)
+	local kind = KICKS.left
+	if typeof(said) == "string" then
+		local name, start = string.match(said, "^(%a+) (%S+)$")
+		kind, flip = KICKS[name or ""] or KICKS.left, if tonumber(start) then (workspace:GetServerTimeNow() - tonumber(start)) / 0.35 else 0
+	end
+	flip = flip or 0
+	if flip <= 0 or flip >= 1 then return CFrame.new(), 0 end
+	-- (rax's roll is the other way round here, as its lean is: client/Board.luau.)
+	return CFrame.Angles(0, 2 * pi * flip * kind[2], 0) * CFrame.Angles(0, 0, -2 * pi * flip * kind[1]), flip
+end
 
 local function spring(at, v, to, pull, hold, dt)
 	v += ((to - at) * pull - v * hold) * dt
@@ -67,7 +103,7 @@ end
 local function newRig(body, seat)
 	return {
 		joints = joints(body), seat = seat, phase = 0, amp = 0, vf = 0, vs = 0, yaw = nil,
-		lean = 0, leanV = 0, tilt = 0, tiltV = 0, dip = 0, dipV = 0, air = false, vy = 0,
+		lean = 0, leanV = 0, tilt = 0, tiltV = 0, dip = 0, dipV = 0, air = false, vy = 0, low = 0,
 		bpm = 66 + (seat % 4) * 2, beats = 1, breath = 0,
 	}
 end
@@ -118,6 +154,11 @@ local function step(body, r, dt, mine)
 	local bob = r.dip + (if ground then (math.abs(cos(r.phase)) * 0.055 * (1 - run) - cos(2 * r.phase) * 0.03 * run) * r.amp else 0)
 		+ sin(2 * pi * r.breath) * 0.012 * (1 - 0.7 * r.amp)
 	bob = clamp(bob, -0.24, 0.1)
+	-- 🦆 Ducked (lib/pmove.mjs:22, 23: the eye from 1.7 m to 1.2, a quarter of the way each tick; rax/view.mjs:8794: the
+	-- feet stay on the floor under it). Another body's duck is what the room says of it.
+	local ducked = if mine then Gait.look.duck == true else body:GetAttribute("Duck") == true
+	r.low += ((if ducked then 1 else 0) - r.low) * (1 - 0.75 ^ (dt * 60))
+	local fold = 0.5 * r.low
 	if body:GetAttribute("Riding") then
 		-- 🛹 On a board, as rax draws its rider (rax/view.mjs, skateboard-model.mjs skateFoot): the
 		-- shoulders 26° off the way it rolls and the hips further round, the right foot ahead; each
@@ -159,7 +200,7 @@ local function step(body, r, dt, mine)
 		if j.neck then j.neck.Transform = CFrame.Angles(0, -math.rad(26), 0) end
 		return
 	end
-	j.root.Transform = CFrame.new(0, bob * METRE, 0) * CFrame.Angles(-r.lean, 0, -r.tilt)
+	j.root.Transform = CFrame.new(0, (bob - (if ground then fold else 0)) * METRE, 0) * CFrame.Angles(-r.lean, 0, -r.tilt)
 	local twist = sin(r.phase) * 0.11 * r.amp
 	j.waist.Transform = CFrame.Angles(0, -twist, 0)
 
@@ -168,7 +209,7 @@ local function step(body, r, dt, mine)
 		-- A leg, against its arm: the foot ahead of or behind the hip, lifted as it comes through.
 		local reach = if ground then -swing * 0.36 * r.amp else -0.08
 		local lift = if ground then max(0, cos(r.phase + (if side == 2 then pi else 0) + pi / 2)) * r.amp * 0.17 else 0.2
-		local down = HIP - lift + min(0, bob) -- (the hips' dip folds the knees)
+		local down = HIP - lift + min(0, bob) - fold -- (the hips' dip folds the knees, and a duck)
 		local d = clamp(math.sqrt(reach * reach + down * down), 0.05, 2 * THIGH - 0.004)
 		local flex = pi - math.acos(clamp((2 * THIGH * THIGH - d * d) / (2 * THIGH * THIGH), -1, 1))
 		local thigh = math.atan2(reach, down) + flex / 2
@@ -233,6 +274,33 @@ local function step(body, r, dt, mine)
 	if j.neck then
 		local nod = if mine then clamp(Gait.look.pitch * 0.6, -0.85, 0.45) else 0
 		j.neck.Transform = CFrame.Angles(nod + r.lean * 0.45, 0, r.tilt * 0.4)
+	end
+	-- 🤸 A flip (rax/trick-hud.mjs:204 bodyRotation, :242 backflipPose): the posed body, whole, turned about its hip
+	-- (0.9 m over the soles) in the plane of up and the way it was thrown, its head going that way first; opened
+	-- out with a twist, turned round its own length before that. The body that stands in the room stays upright.
+	local told = body:GetAttribute("Flip")
+	if not mine and told ~= r.flipSaid then
+		r.flipSaid, r.flip = told, nil
+		if typeof(told) == "string" then
+			local dx, dz, ticks, start, at, t0, twist = string.match(told, "^(%S+) (%S+) (%S+) (%S+) (%S+) (%S+) (%S+)$")
+			r.flip = { dx = tonumber(dx), dz = tonumber(dz), ticks = tonumber(ticks), start = tonumber(start), at = tonumber(at), t0 = tonumber(t0), twist = tonumber(twist) }
+		end
+	end
+	local flip = if mine then Gait.look.turn else r.flip
+	local angle, twist = Gait.turned(flip)
+	local way = if angle then root.CFrame:VectorToObjectSpace(Vector3.new(flip.dx, 0, flip.dz)) else nil
+	local about = if way then Vector3.yAxis:Cross(way) else nil
+	if about and about.Magnitude > 0.01 then
+		local hip = 0.9 * METRE - (human.HipHeight + root.Size.Y / 2)
+		local spin = CFrame.fromAxisAngle(about.Unit, angle) * CFrame.Angles(0, twist, 0)
+		-- (The joint's own place in the root: a turn about the hip is that place turned.)
+		local fine, socket = pcall(function() return if j.root:IsA("Motor6D") then j.root.C0 else j.root.Attachment0.CFrame end)
+		if fine and typeof(socket) == "CFrame" then
+			j.root.Transform = socket:Inverse() * CFrame.new(0, hip, 0) * spin * CFrame.new(0, -hip, 0) * socket * j.root.Transform
+		end
+		if mine then Gait.look.flip = root.CFrame.Rotation * spin * root.CFrame.Rotation:Inverse() end
+	elseif mine then
+		Gait.look.flip = nil
 	end
 end
 

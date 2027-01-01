@@ -3,30 +3,19 @@
 --   top left      the place in metres, and under it what the last update changed
 --   top right     one line: the version, the frame chart and fps, the link and ping, the clock
 --   bottom left   the name, four hearts over it, the face over them, and beside the face the pulse
---   bottom right  the keys. A cap takes the colour of what it does, and is lit while it is down
+--   bottom right  the controls, as rax draws them (client/Legend.luau, baked from rax by ../../legend.mjs).
+--                 On the glass the caps are the buttons themselves (client/Io.luau)
 --
 -- Lengths are HUD pixels, `unit` screen pixels each, measured from the screen's
--- safe margins. Names, the place and the keys are in font_1. Every reading is
+-- safe margins. Names and the place are in font_1. Every reading is
 -- in the small face. All type has rax's ink one pixel right and down.
-local Players, Input, Gui, Run = game:GetService("Players"), game:GetService("UserInputService"), game:GetService("GuiService"), game:GetService("RunService")
+local Players, Run = game:GetService("Players"), game:GetService("RunService")
 local hex = Color3.fromHex
 local dim, pale, white, ink = hex("8b90a0"), hex("d0d4e0"), hex("ffffff"), hex("181818")
-local ACTION = { move = hex("6bb6ff"), look = hex("8fd3ff"), jump = hex("3fb950"), camera = hex("b46bff"), zoom = hex("8fd3ff"), fire = hex("ff9f43"), dash = hex("ffe066"), drop = hex("ff6b6b") }
 local AXES = { hex("ff6b6b"), hex("3fb950"), hex("6bb6ff") }
 local GOOD, FAIR, POOR = hex("3fb950"), hex("ffe066"), hex("ff6b6b")
 local METRES = 0.3 -- to a stud
-local INTRO, STILL = 14, 2.5 -- seconds the keys stay after the gun is taken, and of standing still before they come back
 local NEWS = 7 -- seconds the update line stays
-local LEGEND = {
-	pad = { "[LS] move / [RS] look", "[A] jump" },
-	padGun = { "[LS] move / [RS] look", "[RT] fire / [LT] zoom", "[A] jump / [L3] dash", "[Y] camera / [X] drop" },
-	keys = { "[w][a][s][d] move", "[space] jump" },
-	keysGun = { "[w][a][s][d] move / [mouse] look", "[click] fire / [z] zoom", "[space] jump / [v] camera / [x] drop" },
-}
--- What a PlayStation pad calls them.
-local SHAPES = { A = "✕", B = "○", X = "□", Y = "△", RT = "R2", LT = "L2" }
-local BUTTONS = { A = "ButtonA", Y = "ButtonY", L3 = "ButtonL3", X = "ButtonX" }
-local KEYS = { w = "W", a = "A", s = "S", d = "D", z = "Z", v = "V", x = "X", space = "Space" }
 local HEART = { ".#.#.", "#####", "#####", ".###.", "..#.." }
 
 -- (value - floor) / span, kept in 0 to 1: how far a reading is into its bad range.
@@ -34,7 +23,9 @@ local function into(value, floor, span) return math.clamp((value - floor) / span
 
 return function(shared)
 	local player = Players.LocalPlayer
-	local Type, Feel, Wire = require(shared:WaitForChild("Type")), require(shared:WaitForChild("Feel")), require(shared:WaitForChild("Wire"))
+	local Type, Feel = require(shared:WaitForChild("Type")), require(shared:WaitForChild("Feel"))
+	local Gait = require(script.Parent:WaitForChild("Gait"))
+	local Legend, Baked = require(script.Parent:WaitForChild("Legend")), require(shared:WaitForChild("Baked"))
 	local gui = Instance.new("ScreenGui")
 	gui.Name, gui.ResetOnSpawn, gui.IgnoreGuiInset, gui.DisplayOrder = "Rax", false, true, 5
 	gui.Parent = player:WaitForChild("PlayerGui")
@@ -52,68 +43,23 @@ return function(shared)
 		dot.Position, dot.Size, dot.Parent = UDim2.fromOffset(x * unit, y * unit), UDim2.fromOffset(wide * unit, tall * unit), parent
 		return dot
 	end
-	local place, news, top, card, readings, foot, arrival = holder("Place"), holder("News"), holder("Top"), holder("Card"), holder("Readings"), holder("Foot"), holder("Arrival")
+	local place, news, top, card, readings, arrival = holder("Place"), holder("News"), holder("Top"), holder("Card"), holder("Readings"), holder("Arrival")
+	local keys = Legend.new(gui, Type, Baked, Gait, Feel) -- the bottom right
 
-	-- Spans on one row, left to right. A span is { text, color, gap, face } or a cap, { cap, color }. → its width in HUD pixels
-	local function row(parent, spans, caps)
+	-- Spans on one row, left to right. A span is { text, color, gap, face }. → its width in HUD pixels
+	local function row(parent, spans)
 		local x = 0
 		for _, span in spans do
-			if span.cap then
-				local wide = Type.wide(span.cap) + 3
-				local box = px(parent, x, 0, wide, 10, span.color)
-				local letters = Type.draw(box, span.cap, span.color, unit)
-				letters.Position = UDim2.fromOffset(2 * unit, 0)
-				table.insert(caps, { name = span.name, box = box, letters = letters, color = span.color, lit = nil })
-				x += wide + 2
-			else
-				local letters, wide = Type.draw(parent, span.text, span.color, unit, span.face, true)
-				letters.Position = UDim2.fromOffset(x * unit, 0)
-				x += wide + (span.gap or 0)
-			end
+			local letters, wide = Type.draw(parent, span.text, span.color, unit, span.face, true)
+			letters.Position = UDim2.fromOffset(x * unit, 0)
+			x += wide + (span.gap or 0)
 		end
 		return x
 	end
 	-- A place on a line whose words change: cleared and written again.
 	local function write(slot, spans)
 		slot:ClearAllChildren()
-		return row(slot, spans, {})
-	end
-
-	-- "[LS] move / [RS] look" → spans. Each clause takes the colour of its verb.
-	local function spansOf(line, names)
-		local spans = {}
-		for clause in (line .. " / "):gmatch("(.-) / ") do
-			if #spans > 0 then table.insert(spans, { text = "/ ", color = dim }) end
-			local verb = clause:gsub("%b[]", ""):match("^%s*(.-)%s*$")
-			local color, at = ACTION[verb] or pale, 1
-			while at <= #clause do
-				local from, to, name = clause:find("%[(.-)%]", at)
-				local words = clause:sub(at, (from or #clause + 1) - 1):match("^%s*(.-)%s*$")
-				if words ~= "" then table.insert(spans, { text = words .. " ", color = color }) end
-				if not from then break end
-				table.insert(spans, { cap = names[name] or name, name = name, color = color })
-				at = to + 1
-			end
-		end
-		return spans
-	end
-
-	-- The foot: the rows stand in the bottom right, each centred across the widest, the last lowest.
-	local caps, shown = {}, nil
-	local function legend(which, names)
-		foot:ClearAllChildren()
-		caps = {}
-		local lines = LEGEND[which]
-		if not lines then return end
-		local step, rows, widest = if view.Y < 240 * unit then 11 else 14, {}, 0
-		for i, line in lines do
-			local wide = row(holder("Row", foot), spansOf(line, names), caps)
-			rows[i], widest = { frame = foot:GetChildren()[i], wide = wide }, math.max(widest, wide)
-		end
-		local left, above = view.X - safeX - widest * unit, view.Y - safeY - (step * #lines + 6) * unit
-		for i, r in rows do
-			r.frame.Position = UDim2.fromOffset(left + math.floor((widest - r.wide) / 2) * unit, above + (i - 1) * step * unit)
-		end
+		return row(slot, spans)
 	end
 
 	-- The bottom left. From the margin up: the name, four hearts, then the face in its rim.
@@ -230,7 +176,7 @@ return function(shared)
 		for i, text in rows do
 			local line = Instance.new("Frame")
 			line.BackgroundTransparency, line.BorderSizePixel, line.Position, line.Parent = 1, 0, UDim2.fromOffset(0, (i - 1) * (if face then 9 else 11) * unit), news
-			row(line, { { text = text, color = saying.color, face = face } }, {})
+			row(line, { { text = text, color = saying.color, face = face } })
 		end
 	end
 	local function say(text, color)
@@ -254,24 +200,6 @@ return function(shared)
 		say(words, white)
 	end)
 
-	local function device()
-		if Input.PreferredInput.Name == "Touch" then return "touch", {} end
-		if Input.PreferredInput.Name ~= "Gamepad" then return "keys", {} end
-		local cross = Input:GetStringForKeyCode(Enum.KeyCode.ButtonA) == "ButtonCross"
-		return "pad", if Wire.device(Gui:IsTenFootInterface(), cross, "Gamepad") == "PlayStation" then SHAPES else {}
-	end
-
-	-- Is the key or button of this cap down?
-	local function down(name, sticks)
-		if sticks[name] ~= nil then return sticks[name] end
-		if BUTTONS[name] then
-			local pads = Input:GetConnectedGamepads()
-			return #pads > 0 and Input:IsGamepadButtonDown(pads[1], Enum.KeyCode[BUTTONS[name]])
-		end
-		if name == "click" then return Input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) end
-		return KEYS[name] ~= nil and Input:IsKeyDown(Enum.KeyCode[KEYS[name]])
-	end
-
 	-- The frames, newest last, and the link's two measures (rax/connection.mjs).
 	local frames, rtt, jitter, pinged, fpsAt = table.create(14, 1000 / 60), nil, 0, 0, 0
 	Run.RenderStepped:Connect(function(dt)
@@ -284,23 +212,18 @@ return function(shared)
 	local bpm, phase, thrill, beatLit, beatSaid = rest, 0, 0, nil, nil
 	local lastHealth, hurtAt = 100, -math.huge
 
-	local stillSince, tookAt = os.clock(), 0
 	local lastPlace, lastClock, lastFilled, lastRounds = "", "", nil, nil
 	Run.Heartbeat:Connect(function(dt)
 		local camera, now = workspace.CurrentCamera, os.clock()
 		local body = player.Character
 		local root, human = body and body:FindFirstChild("HumanoidRootPart"), body and body:FindFirstChildOfClass("Humanoid")
 		local gun = body ~= nil and body:FindFirstChild(Feel.GUN) ~= nil
-		local input, names = device()
-		local which = if input == "touch" then "none" else input .. (if gun then "Gun" else "")
 		-- The screen's size sets the size of a HUD pixel, and the margins keep clear of a television's edge.
 		local size = camera.ViewportSize
-		if size ~= view or which ~= shown then
-			if which ~= shown and gun then tookAt = now end
-			view, shown = size, which
+		if size ~= view then
+			view = size
 			unit = math.max(2, math.floor(size.Y / 360))
 			safeX, safeY = math.max(8 * unit, math.floor(size.X * 0.04)), math.max(6 * unit, math.floor(size.Y * 0.04))
-			legend(which, names)
 			corner()
 			line()
 			layNews()
@@ -323,7 +246,6 @@ return function(shared)
 				place.Position = UDim2.fromOffset(safeX, safeY)
 				write(place, spans)
 			end
-			if root.AssemblyLinearVelocity.Magnitude > 2 then stillSince = now end
 		end
 
 		-- Health, as a hundred. The hearts empty from the right. A hit turns the rim red for 350 ms.
@@ -415,7 +337,12 @@ return function(shared)
 		end
 
 		-- The time of day: the hour bright, the minutes paler, the seconds dim, am or pm in orange by day and violet by night.
-		local date = os.date("*t")
+		-- The second is the room's own (Roblox's server clock), so a device whose clock is wrong still reads true;
+		-- only the zone is the device's, as the hours it is off Greenwich, to the quarter hour.
+		-- (os.time reads a table as Greenwich's, so the device's own hands read that way are ahead by its zone.)
+		local device = os.time()
+		local zone = math.round((os.time(os.date("*t", device)) - device) / 900) * 900
+		local date = os.date("!*t", math.floor(workspace:GetServerTimeNow()) + zone)
 		local text = string.format("%d:%02d:%02d", (date.hour + 11) % 12 + 1, date.min, date.sec)
 		if text ~= lastClock then
 			lastClock = text
@@ -429,28 +356,8 @@ return function(shared)
 			})
 		end
 
-		-- The keys show while the body stands, and light while they are down.
-		foot.Visible = now - tookAt < INTRO or now - stillSince > STILL
-		if not foot.Visible then return end
-		local sticks = { mouse = false }
-		local pads = Input:GetConnectedGamepads()
-		if #pads > 0 then
-			for _, state in Input:GetGamepadState(pads[1]) do
-				local key, at = state.KeyCode, state.Position
-				if key == Enum.KeyCode.Thumbstick1 then sticks.LS = at.Magnitude > 0.3
-				elseif key == Enum.KeyCode.Thumbstick2 then sticks.RS = at.Magnitude > 0.3
-				elseif key == Enum.KeyCode.ButtonL2 then sticks.LT = at.Z > 0.1
-				elseif key == Enum.KeyCode.ButtonR2 then sticks.RT = at.Z > 0.1 end
-			end
-		end
-		for _, cap in caps do
-			local lit = down(cap.name, sticks) == true
-			if lit ~= cap.lit then
-				cap.lit = lit
-				cap.box.BackgroundColor3 = if lit then cap.color else cap.color:Lerp(ink, 0.72)
-				Type.tint(cap.letters, if lit then ink else cap.color)
-			end
-		end
+		-- The controls, in the Hud's own pixel and margins (client/Legend.luau).
+		keys.step(now, unit, safeX, safeY)
 	end)
 
 	Players.PlayerAdded:Connect(function(other) arrive(other.DisplayName) end)

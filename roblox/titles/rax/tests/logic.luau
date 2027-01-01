@@ -61,4 +61,6 @@ check(x == Build.EDGE and y == Build.HIGH, "nothing goes off the floor or out of
 local north = { x = 0, z = 0, fx = 0, fz = -1 }
 x, y, z, turn = Build.place(one("block right 4").where, north)
 check(near(x, 4) and near(z, 0) and near(turn, 0), "facing the wall, right is +x")
+checks += require("./weather") -- (🌧️ the weather, held to rax's own answers: tests/weather.luau)
+checks += require("./pulse") -- (💓 the frame-rate summaries and their lines: tests/pulse.luau)
 print(checks .. " checks")

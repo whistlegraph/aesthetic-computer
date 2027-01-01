@@ -3,6 +3,13 @@
 --   stones   the marble's 550 stones (shared/Stones.luau), over the room's plain rings, which stay
 --            under them as what the feet and the rounds meet
 --            A stone a foot is on glows (client/Song.luau), by `Stones.light`.
+--            They take rax's light: the bank is one smooth bend across its triangles, creased at the lip,
+--            and the court and the coping are level (platform-material.mjs:68, skate-bowl.mjs:31).
+--            rax lets a worn arris keep its own face. Here it takes the bend too and is told by its darker
+--            ink alone: with a face of its own, Roblox's gloss made every joint on the bank a white hairline.
+--   deck     the walk round the lip, the glass rail's polished edges and feet, and the tub down to the keel,
+--            face for face as rax draws them (shared/Shapes.luau, which shapes.mjs writes from rax's own
+--            drawWalk and paintShip). The room's Walk and Hull parts under them are hidden then.
 --   sea      rax's swell (rax/bowl-ship.mjs): six trains of waves, each a cosine with its second
 --            harmonic to sharpen the crest, on rings that widen away from the hull. Only heights
 --            move. The colour is by the slope and the foam on a crest. It is stepped by the
@@ -23,8 +30,19 @@ local GLOW = Color3.fromRGB(255, 240, 170) -- a lit stone (a guess at rax's)
 local SPOKES, SPEED = 56, 1.8 -- the tub's way through the water, m/s
 
 -- → the mesh, its part, and the ids of its points and of their colours
-local function make(points, colors, faces, name, uvs)
-	local mesh = AssetService:CreateEditableMesh()
+local Slim = require(script.Parent:WaitForChild("Slim"))
+-- `curve(point, middle)`: the way the ground's own bend faces at a point of a face whose middle is `middle`.
+-- A face takes it at each corner, unless it leans more than a sixth of a turn off it, and then it keeps its
+-- own. Without `curve` the mesh's points are smoothed as Roblox smooths them.
+-- `flat`: every face keeps its own, as rax draws a model (paint.mjs `quad`).
+local function make(points, colors, faces, name, uvs, curve, flat)
+	local mesh = Slim.new()
+	local normals, lit = {}, curve ~= nil or flat == true
+	local function normal(n)
+		local key = string.format("%d,%d,%d", math.round(n.X * 200), math.round(n.Y * 200), math.round(n.Z * 200))
+		if not normals[key] then normals[key] = mesh:AddNormal(n) end
+		return normals[key]
+	end
 	local vids, cids, uids = table.create(#points), table.create(#points), {}
 	for i, p in points do
 		vids[i] = mesh:AddVertex(p)
@@ -36,10 +54,24 @@ local function make(points, colors, faces, name, uvs)
 		local id = mesh:AddTriangle(vids[a], vids[b], vids[c])
 		mesh:SetFaceColors(id, { cids[a], cids[b], cids[c] })
 		if uvs then mesh:SetFaceUVs(id, { uids[a], uids[b], uids[c] }) end
+		local own = (points[b] - points[a]):Cross(points[c] - points[a])
+		if lit and own.Magnitude > 1e-7 then
+			own = own.Unit
+			-- (A mesh that will not take a normal is left to Roblox's own smoothing.)
+			lit = pcall(function()
+				local ids = {}
+				for i, corner in { a, b, c } do
+					local bend = if curve then curve(points[corner], (points[a] + points[b] + points[c]) / 3) else own
+					ids[i] = normal(if own:Dot(bend) < 0.5 then own else bend)
+				end
+				mesh:SetFaceNormals(id, ids)
+			end)
+		end
 	end
-	local part = AssetService:CreateMeshPartAsync(Content.fromObject(mesh))
+	mesh = Slim.fix(mesh) -- (client/Slim.luau: fixed in size, so it is counted by its points)
+	local part = AssetService:CreateMeshPartAsync(Content.fromObject(mesh.mesh))
 	part.Name, part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch = name, true, false, false, false
-	part.DoubleSided, part.Color = true, Color3.new(1, 1, 1)
+	part.DoubleSided, part.Color, part.CastShadow = true, Color3.new(1, 1, 1), false
 	return mesh, part, vids, cids
 end
 
@@ -104,29 +136,40 @@ return function(shared)
 	local bowl = workspace:WaitForChild("Bowl")
 
 	-- The stones.
-	local Stones = require(shared:WaitForChild("Stones"))
+	local Stones, Shapes = require(shared:WaitForChild("Stones")), require(shared:WaitForChild("Shapes"))
+	local HOLE = Shapes.mat.hole -- (the mat and the ring round it: rax/trampoline.mjs BOWL_TRAMPOLINE half + ring)
+	-- The way the bank's own curve faces over a point of the mesh: up on the court, and leaning in by the
+	-- quarter-pipe's grade from there to the lip and past it (skate-bowl.mjs:6 bowlGrade, :31 marbleNormalShader).
+	local B = Shapes.bowl
+	local sinLip, wide = math.sin(B.angle), B.lip - B.court
+	local steep = B.high * sinLip / (wide * (1 - math.cos(B.angle)))
+	local function curve(p, middle)
+		-- (A face out past the lip is the coping's: level, so the lip is a crease.)
+		if middle.X * middle.X + middle.Z * middle.Z > (B.lip * METRE) ^ 2 then return Vector3.yAxis end
+		local r = math.sqrt(p.X * p.X + p.Z * p.Z)
+		local sine = math.clamp((r / METRE - B.court) * sinLip / wide, 0, sinLip)
+		local grade = steep * sine / math.sqrt(1 - sine * sine)
+		if grade == 0 or r == 0 then return Vector3.yAxis end
+		return Vector3.new(-grade * p.X / r, 1, -grade * p.Z / r).Unit
+	end
 	local ok, why = pcall(function()
 		local made = Stones.build()
-		local points, colors, low, high = {}, {}, math.huge, -math.huge
+		local points, colors, sunk, low, high = {}, {}, {}, math.huge, -math.huge
 		for i = 2, #made.points, 3 do low, high = math.min(low, made.points[i]), math.max(high, made.points[i]) end
 		local middle = (low + high) / 2
 		for i = 1, #made.points, 3 do
-			-- (A point inside the mat's ring is drawn on the ring: the stones stop there, and the cloth sinks in the hole.)
-			local x, z = made.points[i], made.points[i + 2]
-			local r = math.sqrt(x * x + z * z)
-			if r < 3.74 and r > 0 then x, z = x / r * 3.74, z / r * 3.74 end
+			-- (A point inside the mat's ring is drawn on the ring's own 64 sides: the stones stop there, on the
+			-- line the ring is drawn to (client/Tramp.luau), and the cloth sinks in the hole.)
+			local x, z, inside = Stones.rim(made.points[i], made.points[i + 2])
+			table.insert(sunk, inside)
 			table.insert(points, Vector3.new(x, made.points[i + 1] - middle, z) * METRE)
 			table.insert(colors, Color3.new(made.colors[i], made.colors[i + 1], made.colors[i + 2]))
 		end
 		-- (A face wholly inside the ring is left out: drawn on the ring it would lie across the hole.)
 		local faces = {}
-		local function inside(id)
-			local x, z = made.points[id * 3 - 2], made.points[id * 3]
-			return x * x + z * z < 3.74 * 3.74
-		end
 		for i = 1, #made.faces, 3 do
 			local a, b, c = made.faces[i], made.faces[i + 1], made.faces[i + 2]
-			if not (inside(a) and inside(b) and inside(c)) then
+			if not (sunk[a] and sunk[b] and sunk[c]) then
 				table.insert(faces, a)
 				table.insert(faces, b)
 				table.insert(faces, c)
@@ -145,7 +188,45 @@ return function(shared)
 				uvs[id] = Vector2.new(cos * x + sin * z, -sin * x + cos * z)
 			end
 		end
-		local mesh, part, _, cids = make(points, colors, faces, "Stones", uvs)
+		-- The stones are three meshes, ring within ring, a third of the points each: one mesh of all 18,700
+		-- faces was refused as a mesh of a fixed size, and kept one of the screen's few growing meshes for good
+		-- (client/Slim.luau). A stone is whole in one of them, and two stones meet on the same points as before.
+		-- (Each has four specks under the roof's edge, north, south, east and west, at the stones' lowest and
+		-- highest: so all three have one box and lie on one middle. They are under the stones and inside the tub.)
+		local PARTS = 3
+		local order = table.clone(made.cells)
+		table.sort(order, function(p, q) return p.x * p.x + p.z * p.z < q.x * q.x + q.z * q.z end)
+		local group, taken = {}, 0
+		for _, cell in order do
+			local g = math.min(PARTS, taken * PARTS // #points + 1)
+			for id = cell.first, cell.first + cell.count - 1 do group[id] = g end
+			taken += cell.count
+		end
+		local parts, home, fixed = {}, {}, 0 -- `home[id]`: { its mesh, its colour there }
+		for g = 1, PARTS do
+			local own, ps, cs, us, fs = {}, {}, {}, {}, {}
+			local function add(p, c, uv)
+				table.insert(ps, p); table.insert(cs, c); table.insert(us, uv)
+				return #ps
+			end
+			for id = 1, #points do
+				if group[id] == g then own[id] = add(points[id], colors[id], uvs[id]) end
+			end
+			for f = 1, #faces, 3 do
+				if group[faces[f]] == g then
+					for k = f, f + 2 do table.insert(fs, own[faces[k]]) end
+				end
+			end
+			local reach, dark = B.half * METRE, Color3.new(0, 0, 0)
+			for _, at in { Vector3.new(reach, (high - middle) * METRE, 0), Vector3.new(-reach, (low - middle) * METRE, 0), Vector3.new(0, (low - middle) * METRE, reach), Vector3.new(0, (low - middle) * METRE, -reach) } do
+				local inward, toward = at * Vector3.new(-0.001, 0, -0.001), Vector3.new(0, if at.Y > 0 then -0.02 else 0.02, 0)
+				for _, p in { at, at + inward + toward, at + inward + toward + Vector3.new(0.01, 0, 0.01) } do table.insert(fs, add(p, dark, Vector2.zero)) end
+			end
+			local mesh, part, _, cids = make(ps, cs, fs, "Stones", us, curve)
+			parts[g] = part
+			if mesh.mesh.FixedSize then fixed += 1 end
+			for id, mine in own do home[id] = { mesh, cids[mine] } end
+		end
 		pcall(function()
 			local W = 256
 			local tile, px = AssetService:CreateEditableImage({ Size = Vector2.new(W, W) }), buffer.create(W * W * 4)
@@ -173,29 +254,30 @@ return function(shared)
 				end
 			end
 			tile:WritePixelsBuffer(Vector2.zero, Vector2.new(W, W), px)
-			part.TextureContent = Content.fromObject(tile)
+			for _, part in parts do part.TextureContent = Content.fromObject(tile) end
 		end)
 		-- (The sea's patina, client/Sea.luau: every point's colour through `with`, from the stone as it was cut.)
 		local cut = table.clone(colors)
 		Stones.tint = function(with)
 			for id = 1, #cut do
 				colors[id] = with(made.points[id * 3 - 2], made.points[id * 3], cut[id])
-				mesh:SetColor(cids[id], colors[id])
+				home[id][1]:SetColor(home[id][2], colors[id])
 			end
 		end
 		Stones.light = function(cell, level)
 			for id = cell.first, cell.first + cell.count - 1 do
-				local reach = if id == cell.first then 1 elseif (id - cell.first) % 2 == 1 then 0.85 else 0.35 -- (middle, face, joint)
-				mesh:SetColor(cids[id], colors[id]:Lerp(GLOW, level * reach))
+				home[id][1]:SetColor(home[id][2], colors[id]:Lerp(GLOW, level * made.reach[id])) -- (1 its middle, 0.85 its face, 0.35 its joint)
 			end
 		end
-		part.Material = Enum.Material.SmoothPlastic
-		part.CFrame, part.Parent = CFrame.new(0, (middle + 0.004) * METRE, 0), bowl
+		for _, part in parts do
+			part.Material = Enum.Material.SmoothPlastic
+			part.CFrame, part.Parent = CFrame.new(0, (middle + 0.004) * METRE, 0), bowl
+		end
 		-- The plain rings under them are not seen any more.
 		for _, plain in bowl:GetChildren() do
 			if plain.Name == "Floor" or plain.Name == "Bank" or plain.Name == "Coping" then plain.Transparency = 1 end
 		end
-		return made.stones
+		return `{made.stones} in {PARTS}, {fixed} of a fixed size`
 	end)
 	note(if ok then `stones {why}` else `stones failed: {why}`)
 	if not ok then
@@ -209,15 +291,21 @@ return function(shared)
 			end
 			local lift = Vector3.new(0, 0.07, 0)
 			local function at(id) return Vector3.new(made.points[id * 3 - 2], made.points[id * 3 - 1], made.points[id * 3]) * METRE + lift end
-			-- (Of each stone's nine ids to an edge, the first three are its face.)
+			-- (A stone's face is the triangles none of whose corners is a joint: its arris is left to the dark rings.)
+			local owner = {}
+			for _, cell in made.cells do
+				for id = cell.first, cell.first + cell.count - 1 do owner[id] = cell.first end
+			end
 			local done = 0
-			for f = 1, #made.faces, 9 do
+			for f = 1, #made.faces, 3 do
 				local a, b, c = made.faces[f], made.faces[f + 1], made.faces[f + 2]
+				if math.min(made.reach[a], made.reach[b], made.reach[c]) < 0.85 then continue end
+				local stone, ink = owner[a], if made.reach[b] < 1 then b else c
 				local before = #folder:GetChildren()
-				triangle(at(a), at(b), at(c), Color3.new(made.colors[b * 3 - 2], made.colors[b * 3 - 1], made.colors[b * 3]), folder)
-				wedges[a] = wedges[a] or {}
+				triangle(at(a), at(b), at(c), Color3.new(made.colors[ink * 3 - 2], made.colors[ink * 3 - 1], made.colors[ink * 3]), folder)
+				wedges[stone] = wedges[stone] or {}
 				local all = folder:GetChildren()
-				for i = before + 1, #all do table.insert(wedges[a], { all[i], all[i].Color }) end
+				for i = before + 1, #all do table.insert(wedges[stone], { all[i], all[i].Color }) end
 				done += 1
 				if done % 250 == 0 then task.wait() end
 			end
@@ -227,6 +315,67 @@ return function(shared)
 			return done
 		end)
 		note(if fine then `stones as parts {err}` else `stones as parts failed: {err}`)
+	end
+
+	-- The deck, the rail's edges and the tub (shared/Shapes.luau): every face as rax draws it, flat, in its own ink
+	-- (bowl-walk.mjs:160 drawWalk, :197 drawPanelEdges; bowl-ship.mjs:668 paintShip). It lies as the stones lie,
+	-- and its inner edge is the 96 sides the stones stop on, so the two meet on one line.
+	-- (rax lays its glowstone tile on the deck's top and its masonry tile on the outer face: here they are plain.)
+	if ok then
+		local fine, err = pcall(function()
+			local points, colors, faces, low, high = {}, {}, {}, math.huge, -math.huge
+			local sheets = { Shapes.deck, Shapes.glass, Shapes.tub }
+			for _, sheet in sheets do
+				for i = 2, #sheet.points, 3 do low, high = math.min(low, sheet.points[i]), math.max(high, sheet.points[i]) end
+			end
+			local middle = (low + high) / 2
+			-- (A face has its own corners, so it has its own colours and its own light. rax's z is Roblox's -z, which
+			-- turns a face over: its corners are taken the other way round, so its front is still its outside.)
+			local function corner(x, y, z, ink)
+				table.insert(points, Vector3.new(x, y - middle, -z) * METRE)
+				table.insert(colors, ink)
+				return #points
+			end
+			local function face(ids)
+				for _, i in if ids[4] then { 1, 3, 2, 1, 4, 3 } else { 1, 3, 2 } do table.insert(faces, ids[i]) end
+			end
+			for _, sheet in sheets do
+				for f = 1, #sheet.faces, 8 do
+					local ids = {}
+					for i = 0, 3 do
+						local p = sheet.faces[f + i]
+						if p > 0 then ids[i + 1] = corner(sheet.points[p * 3 - 2], sheet.points[p * 3 - 1], sheet.points[p * 3], Color3.fromHex(string.format("%06x", sheet.inks[sheet.faces[f + 4 + i]]))) end
+					end
+					face(ids)
+				end
+			end
+			-- A shelf in the deck's own stone, 2 cm down, under the line where the stones meet the deck: the stones'
+			-- last corners lie up to a millimetre short of the deck's straight edge (they are cut in the unrolled
+			-- disc, flagstones.mjs:156), and what shows in so fine a joint is this and not the sea. (Not rax's.)
+			local W, stone = Shapes.walk, Color3.fromHex(string.format("%06x", Shapes.deck.inks[Shapes.deck.faces[5]]))
+			for k = 0, B.sides - 1 do
+				local a, b = k / B.sides * 2 * math.pi, (k + 1) / B.sides * 2 * math.pi
+				local function at(angle, r) return corner(math.sin(angle) * r, W.y - 0.02, math.cos(angle) * r, stone) end
+				face({ at(a, W.inner - 0.06), at(a, W.inner + 0.02), at(b, W.inner + 0.02), at(b, W.inner - 0.06) })
+			end
+			-- The same under the stones' edge at the mat, in the ring's dark ink (rax/trampoline-props.mjs): a stone's
+			-- face that turns one of the hole's 64 corners cuts it a little short.
+			local dark = Color3.fromHex("081620")
+			for k = 0, Shapes.mat.sides - 1 do
+				local a, b = k / Shapes.mat.sides * 2 * math.pi, (k + 1) / Shapes.mat.sides * 2 * math.pi
+				local function at(angle, r) return corner(math.sin(angle) * r, -0.03, math.cos(angle) * r, dark) end
+				face({ at(a, HOLE - 0.04), at(a, HOLE + 0.06), at(b, HOLE + 0.06), at(b, HOLE - 0.04) })
+			end
+			local _, part = make(points, colors, faces, "Deck", nil, nil, true)
+			part.Material = Enum.Material.SmoothPlastic
+			part.CFrame, part.Parent = CFrame.new(0, (middle + 0.004) * METRE, 0), bowl
+			-- The room's own deck and hull under it are not seen any more. (They are still what is met.)
+			for _, plain in bowl:GetChildren() do
+				if plain.Name == "Walk" or plain.Name == "Hull" then plain.Transparency = 1 end
+			end
+			return #faces // 3
+		end)
+		note(if fine then `deck {err}` else `deck failed: {err}`)
 	end
 
 	-- The sea.

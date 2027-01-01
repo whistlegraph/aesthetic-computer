@@ -116,9 +116,12 @@ import { askFleet, fleetCommand } from './ask-fleet.mjs';
 import { CHAT_MAX } from './prompt.mjs';
 import { AeselQueue, STATUSES as QUEUE_STATUSES } from './aesel-queue.mjs';
 import { AskTapes, MAX_BYTES as ASK_AUDIO_MAX, audioKey, spacesStore, wavSeconds } from './ask-audio.mjs';
+import { GHOSTS, createGhosts, readPost, bowlOpen, webBodies } from './ghosts.mjs';
 import { ASKS } from './ask-word.mjs';
 import { ballCommentary, raxballVoice } from './raxball-voice.mjs';
-import { countKey, trickWatch } from './trick-calls.mjs';
+import { countKey, trickWatch, TRICK_GAMES } from './trick-calls.mjs';
+import { createCross } from './cross-tricks.mjs';
+import { createWeatherCross } from './cross-weather.mjs';
 import { releaseSpeech } from './release-catalog.mjs';
 import { installedRelease } from './release-record.mjs';
 import { createChatVoices, releaseRecording } from './vox-line.mjs';
@@ -324,7 +327,11 @@ export function createRaxServer({
   // and sockets are taken as if they had asked there.
   alias = '',
   stateDir,
+  // 👻 What a Roblox server must send with its bodies to trade them for ours (ghosts.mjs). None: /ghosts is not there.
+  ghostsSecret = process.env.RAX_GHOSTS_SECRET,
   defaultBowlMode = process.env.RAX_BOWL_MODE || 'open',
+  // The Open Cloud key the trampoline's boards are traded with (cross-tricks.mjs). None: no Roblox rows.
+  robloxKey = process.env.ROBLOX_API_KEY,
   // These props are available to isolated previews, independent of the live mode.
   enableSideBowl = false,
   enableRC = false,
@@ -849,9 +856,12 @@ export function createRaxServer({
     for (const at of [...awaySince.keys()]) { const [roomKey, key] = at.split('\n'); if (!rooms.get(roomKey)?.parked.has(key)) awaySince.delete(at); }
   }
   const entries = entryCounts({ directory: stateDir && resolve(stateDir, 'entry-counts') });
+  // 👻 The Roblox room's people, as its servers last posted them (ghosts.mjs; 2027-01-01, @jeffrey: "can rax.ac show ambient ghost shadows of robloxians and vice versa").
+  const ghosts = createGhosts({ secret: ghostsSecret });
   const walks = createWalks({ directory: stateDir && resolve(stateDir, 'walks') });
   // 📋 Everyone who has been here, with their kills and deaths (scores.mjs), for the wrist's scores (2026-12-06, @jeffrey: "why doesnt scores show all users who have been in rax").
   const scores = new ScoreStore(stateDir);
+  const cross = createCross({ key: robloxKey, leaders: game => scores.trickLeaders(game) });
   const stageActions = new StageActions();
   const publicRooms = [STAGE, GIB_ROOM, ...bowlWindows.map(w => w.to)];
   // Turning off recording must not leave old reviews on disk forever.
@@ -869,7 +879,8 @@ export function createRaxServer({
         const ahead = call.kind === 'count' ? [1, 2].map(n => countKey(call.count + n)).filter(Boolean) : [];
         for (const key of [...call.keys, ...ahead]) ballVoice.trick?.(key);
       }
-      room.match.emit('trickcall', call.kind === 'end' ? { ...call, top: scores.trickLeaders(call.game) } : call);
+      // (`roblox`: the longest runs in the Roblox room, as counts alone: cross-tricks.mjs.)
+      room.match.emit('trickcall', call.kind === 'end' ? { ...call, top: scores.trickLeaders(call.game), ...(cross.theirs(call.game).length && { roblox: cross.theirs(call.game) }) } : call);
     }
   }
   function dress(seat,id) {
@@ -1369,8 +1380,15 @@ export function createRaxServer({
       const r = await fetch(WEATHER_URL, { signal: AbortSignal.timeout(10000) });
       if (r.ok) weather = readWeather(await r.json());
     } catch {}
+    // 🌧️ The reading rax holds is told to the Roblox room after each asking, as one line of numbers (cross-weather.mjs): only where ROBLOX_API_KEY is set, and home alone does it. (Nothing asks under test, so nothing is told.)
+    if (!satellite) void weatherCross.turn();
   };
+  const weatherCross = createWeatherCross({ key: robloxKey, weather: () => weather });
   const weatherTimer = process.env.NODE_TEST_CONTEXT ? null : setInterval(askWeather, 10 * 60 * 1000);
+  // 🤝 The trampoline's longest runs, traded with the Roblox room every five minutes (cross-tricks.mjs): counts only, and only where ROBLOX_API_KEY is set. Never under test, and home alone does it.
+  const crossTimer = process.env.NODE_TEST_CONTEXT || satellite ? null : setInterval(() => void cross.turn(), 5 * 60 * 1000);
+  crossTimer?.unref?.();
+  if (crossTimer) void loaded.then(() => cross.turn(), () => {});
   // ✨ The conjurings' sweep (the one room): every second, what has stood its
   // time is taken out, with a puff where each build stood.
   const fadeTimer = oneRoom && !satellite ? setInterval(() => {
@@ -1958,9 +1976,28 @@ export function createRaxServer({
     // and what stands in the rooms as plain shapes in world metres, with
     // everyone who is in rax now. Readers outside rax draw from this.
     // ⚡ /people is the same people alone, for a reader that wants them moving.
+    // 👻 A Roblox server gives its bodies and is answered with the stage bowl's (ghosts.mjs): slots and numbers, no name either way.
+    // Only while the stage is the open bowl that room copies (bowlOpen). Otherwise nothing is kept and no one is told of.
+    if (path === '/ghosts' && req.method === 'POST') {
+      if (!ghosts.on) return void res.writeHead(404).end();
+      const say = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
+      if (!ghosts.allowed(req.headers['x-rax-ghosts'])) return say(401, { error: 'Not the secret' });
+      const post = readPost(await jsonBody(req, GHOSTS.post));
+      if (!post) return say(400, { error: 'Not a post of bodies' });
+      const match = rooms.get(STAGE)?.match, open = bowlOpen(match);
+      if (!open) ghosts.clear();
+      else if (!ghosts.take(post)) return say(429, { error: 'Servers enough already' });
+      return say(200, { at: Date.now(), bodies: open ? webBodies(match.seats) : [] });
+    }
     // 🌧️ What is falling over Los Angeles now (weather.mjs).
     if (path === '/weather' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify(weather));
+      return;
+    }
+    // 🤸 The trampoline's boards, for any reader: each game's three longest runs here, by name, and the Roblox room's, as counts (cross-tricks.mjs). All-time: rax keeps no other period.
+    if (path === '/tricks' && req.method === 'GET') {
+      const games = Object.fromEntries(Object.keys(TRICK_GAMES).map(game => [game, { web: scores.trickLeaders(game), roblox: cross.theirs(game) }]));
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify({ games }));
       return;
     }
     // 📼 The games kept (tapes.mjs): the list, newest first, and a tape itself, gzipped as it lies.
@@ -5594,10 +5631,13 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
     attach,
     store,
     geography,
+    ghosts,
     tower,
     builders,
     walks,
     scores,
+    cross,
+    weatherCross,
     pairing,
     ready,
     async close() {
@@ -5623,6 +5663,7 @@ const needsHandle = new Set(['window-step','jungle-return',...bowlCommands.keys(
       clearInterval(timer);
       clearInterval(admitTimer);
       clearInterval(weatherTimer);
+      clearInterval(crossTimer);
       clearTimeout(holidayTimer);
       clearInterval(fadeTimer);
       clearInterval(auditTimer);

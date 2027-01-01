@@ -113,12 +113,16 @@ export const TRICK_END_MS = 4200; // (how long a finished run's count, place and
 // 🏅 A finished run of bounces or flips, as small lines over the sight: the
 // count with where it placed, then the three longest. `you` is the viewer's
 // own name as the board has it ('@handle'), to mark their row.
+// `end.roblox` is the Roblox room's longest runs, which come as counts with no
+// names (cross-tricks.mjs): one last row, under where they were set.
 export function trickEndLines(end, games, you = null) {
   const game = games[end?.game];
   if (!game || !(end.count > 0)) return null;
   const place = end.rank ? (end.record ? 'new record' : end.best ? 'new best #' + end.rank : '#' + end.rank) : '';
   const rows = (end.top || []).filter(row => typeof row?.[0] === 'string' && Number.isInteger(row[1]))
     .map(([name, count], i) => ({ text: (i + 1) + ' ' + name.slice(0, 18) + ' ' + count, own: !!you && name.toLowerCase() === you.toLowerCase() }));
+  const roblox = (Array.isArray(end.roblox) ? end.roblox : []).filter(n => Number.isInteger(n) && n > 0).slice(0, 3);
+  if (roblox.length) rows.push({ text: 'roblox ' + roblox.join(' '), own: false });
   const label = end.cleanOnly ? 'clean bounces' : end.count === 1 ? game.one : game.many;
   return { summary: 'x' + end.count + ' ' + label + (place ? '  ' + place : ''), record: !!end.record, rows };
 }

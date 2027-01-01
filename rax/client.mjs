@@ -6066,7 +6066,7 @@ function connect(adopt = null, replacing = null) {
           tricks.hear(event, now, () => (body === seat ? player : snapshot?.players?.[body]) || null);
         // 🏅 A run of yours that ended: how many, where it placed and who leads, for a few seconds (view.mjs).
         if (event.kind === 'end' && body === seat) trickEnd = { game: event.game, count: event.count, cleanOnly: event.cleanOnly, rank: event.rank ?? null,
-          best: !!event.best, record: !!event.record, top: Array.isArray(event.top) ? event.top.slice(0, 3) : [], at: performance.now() };
+          best: !!event.best, record: !!event.record, top: Array.isArray(event.top) ? event.top.slice(0, 3) : [], roblox: Array.isArray(event.roblox) ? event.roblox.slice(0, 3) : [], at: performance.now() };
       }
       if (event.type === 'headpop') sfx.duckEnvironment();
       if (event.type === 'headbump' && event.at) sfx.headBump(event.at);

@@ -13,12 +13,16 @@ function Kite.wind(seconds, seat)
 	return 0.72 * math.sin(a) + 0.28 * math.sin(b + 0.6), 0.64 * math.sin(b - 0.8) + 0.36 * math.sin(0.57 * a + 0.4), 0.68 * math.cos(a - 0.4) + 0.32 * math.cos(b + 0.7)
 end
 
--- More line gives the lens more room to wander, and zoom steadies it. → metres aside, metres up, radians of roll
-function Kite.drift(seconds, seat, span, zoom)
+-- More line gives the lens more room to wander, and zoom steadies it: none of it from 2.25, on a smooth step
+-- (rax/povkite.mjs:31 kiteDrift, device.mjs:123 beat). The camera leans into a change of direction, by how far
+-- aside of its body it trails (`trail`, metres to the right), and levels as it catches up.
+-- → metres aside, metres up, radians of roll
+function Kite.drift(seconds, seat, span, zoom, trail)
 	local sway, lift, bank = Kite.wind(seconds, seat)
-	local free = 1 - math.clamp((zoom - 1) / 1.25, 0, 1)
+	local t = math.clamp((zoom - 1) / 1.25, 0, 1)
+	local free = 1 - t * t * (3 - 2 * t)
 	local swing = free * math.min(1.8, math.sqrt(span / NEAR))
-	return 0.15 * sway * swing, 0.085 * lift * swing, 0.031 * bank * free
+	return 0.15 * sway * swing, 0.085 * lift * swing, (0.031 * bank + 0.016 * math.tanh(2 * (trail or 0))) * free
 end
 
 -- Where a kite flies for a body that looks along `dir` from `eye` with `span` metres of line out.

@@ -147,6 +147,8 @@ local function clean(words)
 end
 local Feel = require(Shared.Feel)
 workspace.Gravity = Feel.GRAVITY
+task.spawn(function() pcall(function() require(script.Weather)(Shared) end) end) -- 🌧️ rax's weather, read from the map once a minute (server/Weather.luau)
+task.spawn(function() pcall(function() require(script.Pulse).start(Shared) end) end) -- 💓 the frame rate players get, by device: analytics and a line in the map (server/Pulse.luau)
 local works = Works.new(clean)
 local scheme = require(script.Scheme).new(Shared, works.arms)
 -- 🧃 The things that lie about: spray cans and skateboards (server/Things.luau).
@@ -169,6 +171,20 @@ do
 	end)
 end
 require(script.Midlife).new(Shared, works.arms, scheme)
+-- 🏅 The ranked runs: the cloth's clean bounces and the flips of one air, kept and placed (server/Scores.luau).
+do
+	local ok, scores = pcall(function() return require(script.Scores).new(Shared) end)
+	if ok then scores.note = function(text) answer("scores-" .. server:sub(1, 8), text, 900) end
+	else answer("scores-" .. server:sub(1, 8), "broke " .. tostring(scores):sub(1, 120), 900) end
+end
+-- 🔥 Every fourth wave's lip is burning oil, and kills whoever stands in it (server/Oil.luau).
+do
+	local Oil = require(script.Oil)
+	game:GetService("RunService").Heartbeat:Connect(function()
+		local ok, err = pcall(Oil.step)
+		if not ok and things and things.note then things.note("oil broke " .. tostring(err):sub(1, 120)) end
+	end)
+end
 local schemeSaid = {}
 scheme.note = function(text) -- (for the desk: what the room's scheme did, in order)
 	table.insert(schemeSaid, text)
@@ -216,7 +232,11 @@ local function hear(data)
 	if not line then return end
 	if line.text:sub(1, 9) == "!version " then
 		answer("heard", Wire.heard(line, #Players:GetPlayers(), 0), 600)
-		return if Wire.newer(line.text, game.PlaceVersion) then move() else nil
+		if not Wire.newer(line.text, game.PlaceVersion) then return end
+		-- (The room says so first, on every screen's news line, and moves five seconds on.)
+		Shared:SetAttribute("Said", `{DateTime.now().UnixTimestampMillis} raX is restarting with a new version in 5 seconds`)
+		task.wait(5)
+		return move()
 	end
 	local orders = Build.read(line.text)
 	if orders then
@@ -266,6 +286,8 @@ Players.PlayerAdded:Connect(roster)
 Players.PlayerAdded:Connect(tellNews)
 -- No Roblox name or health bar floats over a body: the screen says both (rax/SCREEN.md).
 local function plain(player)
+	-- (Shift is rax's duck, and the eye is rax's own: Roblox's mouse lock on Shift is put away. It can be set only here, on the server.)
+	pcall(function() player.DevEnableMouseLock = false end)
 	local function bare(body)
 		local human = body:WaitForChild("Humanoid", 10)
 		if not human then return end

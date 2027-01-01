@@ -1,10 +1,10 @@
 {
   "slug": "rax",
-  "name": "raX",
-  "description": "A bare room for rax: a floor, a wall of words, and whoever walks in. The wall shows what was last said to the room, and what each person is playing on.\n\nMade by whistlegraph.",
+  "name": "raX: bowl",
+  "description": "A stone bowl out at sea. Every few minutes the wave comes over the rail and fills it.\n\nSkate the bank, bounce the trampoline and link flips for a place on the board. Climb the butterfly obby while it sings. Ring the bells, walk the stones and hear them play. Hold off the zombies and the flying heads when they come.\n\nMade by @whistlegraph.",
   "keywords": ["rax"],
   "rax": { "activity": "none yet: a test room", "modules": [] },
-  "serverSize": 12,
+  "serverSize": 24,
   "devices": ["desktop", "mobile", "tablet", "console"],
   "target": { "universeId": 10798286987, "placeId": 114111220391730, "shareLink": null },
   "products": {},

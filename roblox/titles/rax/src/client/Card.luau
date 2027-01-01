@@ -3,8 +3,11 @@
 -- the break line, the trigger itself moving, and every round in the magazine in two rows of 16, spent
 -- from the far end, all red at three left. A shot kicks the slide back 2 and flashes the muzzle for 160 ms.
 -- Every part has a hard 181818 shadow one right and one down; there is no plate behind.
--- Not here: the smoke after a shot, and "safety on" (a rule of rax's room that this room does not have).
--- rax's house guns do not reload (an empty one is thrown: "THROW!"); this room's refills, so it says RELOAD.
+-- Empty, a plate under it says THROW! (view.mjs:13962): rax's house guns do not reload, the next pull throws them.
+-- 🔒 A pull with the room's safety on (server/Arms.luau safe) flashes for 700 ms (view.mjs:13944, 14027): the slide
+-- jerks back by round(3·sin(π·age/200)) in its first 200 ms, and a plate over its window says "safety on", pale for
+-- 180 ms and then amber, with the pressure not charted under it.
+-- Not here: the smoke after a shot.
 return function(shared)
 	local Players, Input, Run = game:GetService("Players"), game:GetService("UserInputService"), game:GetService("RunService")
 	local Type, Feel = require(shared:WaitForChild("Type")), require(shared:WaitForChild("Feel"))
@@ -17,6 +20,7 @@ return function(shared)
 	local COLS, ROWS, INSET, WIDE, TALL = 16, 2, 6, 65, 63
 	local DARK, MID, STEEL = hex("5a5f70"), hex("4a4f5e"), hex("8b90a0")
 	local unit, box, slide, trigger, chart, flash, cells, plate, word = 2, nil, nil, nil, {}, {}, {}, nil, nil
+	local safe, safeWord, breakLine = nil, nil, nil
 	local samples = table.create(30, 0)
 
 	-- A part and its shadow. cx from the gun's left, cy up from its foot.
@@ -72,6 +76,18 @@ return function(shared)
 		end
 		local line = px(slide, 5, 14, 30, 1, hex("ff5a5f"))
 		line.ZIndex = 3
+		breakLine = line
+		-- "safety on": a plate (floor(sx+16−p/2), 9, p, 9) over the window, p the words' width and 2, the words in the
+		-- middle of it. It is on the slide, and jerks back with it.
+		safe = group(slide)
+		safe.ZIndex = 6
+		local said = Type.wide("safety on", "small")
+		local cover = px(safe, math.floor(20 - (said + 2) / 2), 9, said + 2, 9, hex("272331"))
+		cover.ZIndex = 5
+		safeWord = Type.draw(safe, "safety on", hex("fff5bb"), unit, "small")
+		safeWord.Position, safeWord.ZIndex = UDim2.fromOffset((INSET + 20) * unit - math.floor(said * unit / 2), (35 - 17) * unit), 6
+		for _, d in safeWord:GetDescendants() do if d:IsA("GuiObject") then d.ZIndex = 6 end end
+		safe.Visible = false
 		flash = { group(slide) }
 		px(flash[1], 41, 11, 3, 5, hex("fff3c4"))
 		px(flash[1], 44, 12, 3, 3, hex("ffb000"))
@@ -86,9 +102,9 @@ return function(shared)
 			cells[k + 1] = { (px(box, x, b, 2, 4, hex("ffc400"))), (px(box, x, b + 4, 1, 1, hex("ffc400"))) }
 		end
 		plate = group(box)
-		local wide = Type.wide("RELOAD", "small") + 4
+		local wide = Type.wide("THROW!", "small") + 4
 		px(plate, math.floor(20 - wide / 2), -18, wide, 9, hex("272331"))
-		word = Type.draw(plate, "RELOAD", hex("ffbd51"), unit, "small")
+		word = Type.draw(plate, "THROW!", hex("ffbd51"), unit, "small")
 		word.Position, word.ZIndex = UDim2.fromOffset((INSET + math.floor(20 - wide / 2) + 2) * unit, (35 + 18 - 9) * unit), 4
 		for _, d in word:GetDescendants() do if d:IsA("GuiObject") then d.ZIndex = 4 end end
 		plate.Visible = false
@@ -125,8 +141,14 @@ return function(shared)
 		if pressure < 0.02 then pressure = math.clamp(1 - since / 0.2, 0, 1) end
 		table.remove(samples, 1)
 		table.insert(samples, pressure)
-		local shot = since < 0.16
-		slide.Position = UDim2.fromOffset(if shot then -2 * unit else 0, 0)
+		-- (The flash is only while the safety is still on: rax/client.mjs:12275.)
+		local safeAge = if shared:GetAttribute("Safe") then now - (player:GetAttribute("Safety") or -10) else math.huge
+		local safing = safeAge < 0.7
+		local cock = if safeAge < 0.2 then math.round(3 * math.sin(math.pi * safeAge / 0.2)) else 0
+		local shot = not safing and since < 0.16
+		slide.Position = UDim2.fromOffset(-(if shot then 2 else cock) * unit, 0)
+		safe.Visible, breakLine.Visible = safing, not safing
+		if safing then Type.tint(safeWord, if safeAge < 0.18 then hex("fff5bb") else hex("ffbd51")) end
 		flash[1].Visible = shot
 		local ink = if shot then hex("7dff7a") else Color3.new(1, 1, 1)
 		local was = 0
@@ -135,7 +157,7 @@ return function(shared)
 			local low, high = math.min(h, was), math.max(h, was, 1)
 			if h == 0 and was == 0 then low, high = 0, 0 end
 			local column = chart[i]
-			column.Visible = high > low or h > 0
+			column.Visible = not safing and (high > low or h > 0)
 			column.BackgroundColor3 = ink
 			column.Position = UDim2.fromOffset((INSET + 4 + i) * unit, (35 - 10 - math.max(high, 1)) * unit)
 			column.Size = UDim2.fromOffset(unit, math.max(1, high - low) * unit)

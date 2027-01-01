@@ -85,7 +85,8 @@ return function(shared)
 	end
 
 	local image, pixels = nil, buffer.create(SIZE * SIZE * 4)
-	local mesh, part, spots = Assets:CreateEditableMesh(), nil, {}
+	local Slim = require(script.Parent:WaitForChild("Slim"))
+	local mesh, part, spots = Slim.new(), nil, {}
 	local function spot(x, z, y)
 		local s = { x = x, z = z, r = math.sqrt(x * x + z * z), v = mesh:AddVertex(Vector3.new(x, y, z) * METRE), uv = mesh:AddUV(Vector2.new(0.5 + x / (2 * SPAN), 0.5 + z / (2 * SPAN))) }
 		table.insert(spots, s)
@@ -109,11 +110,12 @@ return function(shared)
 	end
 	-- (Tried a few times: a room just begun can refuse a mesh or a skin, and then there was no water at all.
 	-- The sheet stays in the world once made; between waves its picture is clear.)
+	mesh = Slim.fix(mesh) -- (client/Slim.luau)
 	local made, why
 	for _ = 1, 6 do
 		made, why = pcall(function()
 			image = image or Assets:CreateEditableImage({ Size = Vector2.new(SIZE, SIZE) })
-			local sheet = Assets:CreateMeshPartAsync(Content.fromObject(mesh))
+			local sheet = Assets:CreateMeshPartAsync(Content.fromObject(mesh.mesh))
 			sheet.Name, sheet.Anchored, sheet.CanCollide, sheet.CanQuery, sheet.CanTouch, sheet.CastShadow = "Sea", true, false, false, false, false
 			sheet.DoubleSided, sheet.Color, sheet.Material = true, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic
 			local skin = Assets:CreateSurfaceAppearanceAsync({ ColorMap = Content.fromObject(image) })
@@ -210,54 +212,44 @@ return function(shared)
 
 	-- 🔊 The wave's sounds (rax/sfx.mjs breaker, drain, waterAt): the foghorn 7 s before it, the wave's bed as it
 	-- comes in, the drain's bell at 42 s and the drain's bed until the bowl is dry. And an ear under the water
-	-- hears everything dulled: every sound of the room goes through one group, whose top is taken off by how
-	-- far under the ear is (all of it 0.35 m down).
-	local SoundService = game:GetService("SoundService")
+	-- hears everything dulled: rax's mixer (client/Audio.luau) is told how far under the ear is (all of it 0.35 m down).
+	-- All of these are in the room's air (sfx.mjs:2106, 2178, 2214). The drain's bell and bed are heard from the
+	-- grate at the bowl's middle, full to 4 m and to 2 m. The wave's bed and the foghorn have no place here: rax's
+	-- bed is two ends of the crest, each full to 14 m, that move with it.
+	local Audio = require(script.Parent:WaitForChild("Audio"))
 	local heard = require(shared:WaitForChild("Baked")).sounds or {}
-	local group, dull = Instance.new("SoundGroup"), Instance.new("EqualizerSoundEffect")
-	group.Name, group.Parent = "Room", SoundService
-	dull.LowGain, dull.MidGain, dull.HighGain, dull.Parent = 0, 0, 0, group
-	local function join(s) if s:IsA("Sound") and s.SoundGroup == nil then s.SoundGroup = group end end
-	for _, from in { workspace, SoundService } do
-		for _, s in from:GetDescendants() do join(s) end
-		from.DescendantAdded:Connect(join)
+	local GRATE = Vector3.new(0, 0.02, 0) * METRE
+	local function loop(name, at, ref)
+		return Audio.loop(name, { at = at, ref = ref, volume = 0, lane = "environment", playing = false })
 	end
-	local function loop(name)
-		if not heard[name] then return nil end
-		local s = Instance.new("Sound")
-		s.SoundId, s.Looped, s.Volume, s.Parent = heard[name], true, 0, SoundService
-		return s
+	local function once(name, volume, at, ref)
+		Audio.play(name, { at = at, ref = ref, volume = volume, lane = "environment", life = 4 })
 	end
-	local function once(name, volume)
-		if not heard[name] then return end
-		local s = Instance.new("Sound")
-		s.SoundId, s.Volume, s.Parent = heard[name], volume, SoundService
-		s:Play()
-		game:GetService("Debris"):AddItem(s, 4)
-	end
-	local waveBed, drainBed, wasAge = loop("waveBed"), loop("drainBed"), nil
+	local waveBed, drainBed, wasAge = loop("waveBed"), loop("drainBed", GRATE, 2), nil
 	local function unit(x) return math.clamp(x, 0, 1) end
 	local function sounds(age, level)
 		if wasAge then
 			if wasAge < Tide.PERIOD - 7 and age >= Tide.PERIOD - 7 then once("foghorn", 0.7) end
-			if wasAge < Tide.DRAIN and age >= Tide.DRAIN then once("drainBell", 0.5) end
+			if wasAge < Tide.DRAIN and age >= Tide.DRAIN then once("drainBell", 0.5, GRATE, 4) end
 		end
 		wasAge = age
 		if waveBed then
 			local strength = unit((age - 1) / 2.4) * unit((12 - age) / 5)
 			local foam = unit((age - 3.8) / 1.8) * unit((10 - age) / 3)
-			waveBed.Volume, waveBed.PlaybackSpeed = strength * 0.9, 0.84 + 0.14 * foam
-			if strength > 0 and not waveBed.IsPlaying then waveBed:Play() elseif strength == 0 and waveBed.IsPlaying then waveBed:Stop() end
+			waveBed.volume(strength * 0.9)
+			waveBed.speed(0.84 + 0.14 * foam)
+			waveBed.run(strength > 0)
 		end
 		if drainBed then
 			local flow = if age >= Tide.DRAIN and age < Tide.END then Tide.drain(age) else 0
-			drainBed.Volume, drainBed.PlaybackSpeed = 0.5 * flow ^ (1 / 3), 0.84 + 0.24 * flow - 0.08 * unit(level / Tide.DEEP) + 0.045 * math.sin(3.7 * age)
-			if flow > 0 and not drainBed.IsPlaying then drainBed:Play() elseif flow == 0 and drainBed.IsPlaying then drainBed:Stop() end
+			drainBed.volume(0.5 * flow ^ (1 / 3))
+			drainBed.speed(0.84 + 0.24 * flow - 0.08 * unit(level / Tide.DEEP) + 0.045 * math.sin(3.7 * age))
+			drainBed.run(flow > 0)
 		end
 		local camera = workspace.CurrentCamera
 		local ear = camera.CFrame.Position * 0.3
 		local wet = if ear.X * ear.X + ear.Z * ear.Z < 13.6 * 13.6 then unit((level - ear.Y) / 0.35) else 0
-		dull.MidGain, dull.HighGain = -14 * wet, -38 * wet
+		Audio.water(wet) -- (rax/sfx.mjs:1040 waterAt, client.mjs:11718)
 	end
 
 	local drawn, stained, floating, leapt, vy = 0, nil, false, 0, 0
@@ -265,10 +257,9 @@ return function(shared)
 	local wasWet, swum, nextStroke = false, 0, 0
 	local function splash(name, power, speed)
 		if not heard[name] then return end
-		local s = Instance.new("Sound")
-		s.SoundId, s.Volume, s.PlaybackSpeed, s.Parent = heard[name], 0.25 + 1.1 * math.sqrt(power), speed + 0.09 * (math.random() - 0.5), SoundService
-		s:Play()
-		game:GetService("Debris"):AddItem(s, 4)
+		-- (In the room's air, from where the body is, full to 2 m: sfx.mjs:1991, 2000.)
+		local root = me.Character and me.Character:FindFirstChild("HumanoidRootPart")
+		Audio.play(name, { at = root and root.Position, ref = 2, volume = 0.25 + 1.1 * math.sqrt(power), speed = speed + 0.09 * (math.random() - 0.5), lane = "environment", life = 4 })
 	end
 	Run.Heartbeat:Connect(function(dt)
 		local cycle, age = Tide.now()
@@ -334,7 +325,15 @@ return function(shared)
 		me:SetAttribute("Swimming", inPool or nil)
 		if not inPool then return end
 		local pads = Input:GetConnectedGamepads()
-		if Input:IsKeyDown(Enum.KeyCode.Space) or (#pads > 0 and Input:IsGamepadButtonDown(pads[1], Enum.KeyCode.ButtonA)) then
+		local move = human.MoveDirection
+		-- 🤿 Diving (basement.mjs:88): duck held (rax's button 2: B, or C, Shift or Left Ctrl, INPUT.md:110,
+		-- :453), or swimming forward with the look more than 25° down.
+		local gaze = workspace.CurrentCamera.CFrame.LookVector
+		local diving = Input:IsKeyDown(Enum.KeyCode.C) or Input:IsKeyDown(Enum.KeyCode.LeftShift) or Input:IsKeyDown(Enum.KeyCode.LeftControl)
+			or (#pads > 0 and Input:IsGamepadButtonDown(pads[1], Enum.KeyCode.ButtonB))
+			or (move.X * gaze.X + move.Z * gaze.Z > 0.1 and require(script.Parent.Gait).look.pitch < -math.rad(25))
+		-- (basement.mjs:89: the leap is from the surface, and not while diving.)
+		if not diving and eye > level and (Input:IsKeyDown(Enum.KeyCode.Space) or (#pads > 0 and Input:IsGamepadButtonDown(pads[1], Enum.KeyCode.ButtonA))) then
 			-- (A leaps out.)
 			splash("splashJump", math.clamp(0.12 + 0.036 * 12 + 0.13, 0, 1), 1)
 			leapt, floating = now + 0.6, false
@@ -342,13 +341,17 @@ return function(shared)
 			human:ChangeState(Enum.HumanoidStateType.Freefall)
 			return
 		end
-		-- (The spring: the eye to 0.48 m over the water.)
+		-- (The spring: the eye to 0.48 m over the water. Diving moves where it rests half a metre down a step
+		-- (basement.mjs:98): no lower than an eye's height, 1.55 m, over the bed, nor higher than 0.45 m under.)
 		local step = math.min(dt, 1 / 30)
-		vy += (6.5 * 6.5 * (level + 0.48 - eye) - 2 * 6.5 * vy) * step
-		local move = human.MoveDirection
+		local rest = if diving then math.max(Stones.height(r) + 1.55, math.min(level - 0.45, eye - 0.5)) else level + 0.48
+		vy += (6.5 * 6.5 * (rest - eye) - 2 * 6.5 * vy) * step
 		local v = root.AssemblyLinearVelocity
 		local keep = 0.88 ^ (step * 60)
+		-- (world.mjs:1241: the emptying pool's own way carries a swimmer at half its strength. bowl-ship.mjs:272)
+		local cx, cz = require(script.Parent.Wash).current(age, p.X, p.Z)
+		local wx, wz = move.X * 2.4 + 0.5 * (cx or 0), move.Z * 2.4 + 0.5 * (cz or 0)
 		human:ChangeState(Enum.HumanoidStateType.Freefall)
-		root.AssemblyLinearVelocity = Vector3.new(v.X * keep + move.X * 2.4 * METRE * (1 - keep), vy * METRE, v.Z * keep + move.Z * 2.4 * METRE * (1 - keep))
+		root.AssemblyLinearVelocity = Vector3.new(v.X * keep + wx * METRE * (1 - keep), vy * METRE, v.Z * keep + wz * METRE * (1 - keep))
 	end)
 end

@@ -115,6 +115,22 @@ function Things.new(shared, arms)
 		return false
 	end
 	event.OnServerEvent:Connect(function(player, at, pressure) self:spray(player, at, pressure) end)
+	-- 🤸 What a body's own screen says it is doing (client/Flip.luau, client/Board.luau): a flip, a duck, its
+	-- board's flip. A body is its own player's to throw, so the room only passes the words on, on the body, for
+	-- every screen to pose it by (client/Gait.luau).
+	local trick = Instance.new("RemoteEvent")
+	trick.Name, trick.Parent = "Trick", shared
+	local SAID = { Flip = "^[%d%.%- ]+$", Kick = "^%a+ [%d%.]+$" }
+	trick.OnServerEvent:Connect(function(player, what, value)
+		local body = player.Character
+		if not body or typeof(what) ~= "string" then return end
+		if what == "Duck" then
+			body:SetAttribute("Duck", value == true or nil)
+		elseif SAID[what] then
+			local fine = typeof(value) == "string" and #value <= 80 and string.match(value, SAID[what]) ~= nil
+			body:SetAttribute(what, if fine then value else nil)
+		end
+	end)
 	Players.PlayerAdded:Connect(function(player) self:greet(player) end)
 	for _, player in Players:GetPlayers() do task.spawn(function() self:greet(player) end) end
 	Players.PlayerRemoving:Connect(function(player) self:drop(player, 0) end)
@@ -238,9 +254,10 @@ function Things:spray(player, at, pressure)
 	local tick = math.floor(now * HZ)
 	local stroke = { if joined then tip.x else x, if joined then tip.z else z, x, z, Paint.ink(hold.color, tick), tick % 1000000 + player.UserId % 64, math.round(range * 100) / 100, math.round(pressure * 100) / 100 }
 	self.tips[player] = { x = x, z = z, at = now }
-	table.insert(self.strokes, stroke)
-	if #self.strokes > 12000 then table.remove(self.strokes, 1) end
-	self.event:FireAllClients({ stroke }, player)
+	-- (Only the painter's own screen gets it, and the room keeps none. In rax every screen sees the paint;
+	-- here Roblox counts paint that another player can see as free-form user creation, which shuts a room to
+	-- players under 16: Content ratings, "Free-form user creation".)
+	self.event:FireClient(player, { stroke }, player)
 end
 
 function Things:layBoard(at, yaw, owner)

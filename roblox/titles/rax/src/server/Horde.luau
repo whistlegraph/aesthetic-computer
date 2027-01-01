@@ -83,7 +83,9 @@ function Horde:kill(model, struck, at, way)
 		else
 			if weld then weld:Destroy() end
 			p.CanCollide = true
-			if p ~= chest and p ~= torn then
+			-- (It falls to its blocks, none hung from the trunk. In rax a body lies jointed, with a limb torn; a body
+			-- that behaves like a real one, with wounds, is what Roblox's ratings count as realistic violence.)
+			if false and p ~= chest and p ~= torn then
 				-- (Where it hangs from the trunk: the neck, a shoulder, a hip.)
 				local hang = if p == head then Vector3.new(0, -0.65, 0) elseif p.Name == "Arm" then Vector3.new(0, 0, 1.1) else Vector3.new(0, 1, 0)
 				local a0, a1, joint, apart = Instance.new("Attachment"), Instance.new("Attachment"), Instance.new("BallSocketConstraint"), Instance.new("NoCollisionConstraint")

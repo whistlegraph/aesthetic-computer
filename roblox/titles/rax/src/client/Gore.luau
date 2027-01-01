@@ -7,9 +7,14 @@
 local Run = game:GetService("RunService")
 local METRE = 1 / 0.3
 local PIECES, DROPS, SPLATS = 48, 160, 96
-local BLOOD = { Color3.fromHex("921626"), Color3.fromHex("75121b"), Color3.fromHex("a32d31") }
+-- (Not rax's reds: here what flies is rainbow, rax's own seven (skate-bowl.mjs RAINBOW), and what it leaves is
+-- black ink that is gone in six seconds. Red blood that splatters and stains is "realistic" by Roblox's content
+-- ratings and shuts a room to players under 16; blood of an unnatural colour is not.)
+local BLOOD = { Color3.fromHex("ff2048"), Color3.fromHex("ff8700"), Color3.fromHex("ffdf00"), Color3.fromHex("36e740"), Color3.fromHex("00dfff"), Color3.fromHex("315cff"), Color3.fromHex("bf3dff") }
+local INK = { Color3.fromHex("0c0c10"), Color3.fromHex("15151b"), Color3.fromHex("1d1b24") }
+local STAYS, FADES = 6, 2
 local HEAD = { "b3202a", "7d141c", "b3202a", "f2f2f2", "10131c", "fff3c4" } -- (the red head's colours, for every kind: view.mjs:3749)
-local MEAT = { "8e1f2b", "b5303a", "6d141d" }
+local MEAT = { "ff2048", "ff8700", "ffdf00", "36e740", "00dfff", "315cff", "bf3dff" }
 
 local Gore = {}
 local folder, pieces, drops, splats, params = nil, {}, {}, {}, nil
@@ -27,7 +32,7 @@ end
 local function splat(at, normal, size)
 	if #splats >= SPLATS then table.remove(splats, 1).part:Destroy() end
 	local wide = (0.5 + math.random() * 0.9) * size * 0.42 * METRE
-	local p = block(Vector3.new(0.04, wide, wide * rnd(0.7, 1.1)), BLOOD[math.random(3)])
+	local p = block(Vector3.new(0.04, wide, wide * rnd(0.7, 1.1)), INK[math.random(3)])
 	p.Shape = Enum.PartType.Cylinder
 	p.CFrame = CFrame.lookAlong(at + normal * 0.03, normal) * CFrame.Angles(0, math.pi / 2, rnd(0, 6.28))
 	table.insert(splats, { part = p, born = os.clock(), size = p.Size })
@@ -36,7 +41,7 @@ end
 local function drop(at, vel, size)
 	if #drops >= DROPS then table.remove(drops, 1).part:Destroy() end
 	local s = (0.5 + math.random() * 0.8) * (size or 1) * 0.05 * METRE
-	local p = block(Vector3.new(s, s, s), BLOOD[math.random(3)])
+	local p = block(Vector3.new(s, s, s), BLOOD[math.random(#BLOOD)])
 	p.Position = at
 	table.insert(drops, { part = p, at = at, vel = vel, born = os.clock(), size = size or 1 })
 end
@@ -113,11 +118,11 @@ local function step(dt)
 	for i = #splats, 1, -1 do
 		local s = splats[i]
 		local age = now - s.born
-		if age > 40 then
+		if age > STAYS then
 			s.part:Destroy()
 			table.remove(splats, i)
-		elseif age > 34 then
-			local k = (40 - age) / 6
+		elseif age > STAYS - FADES then
+			local k = (STAYS - age) / FADES
 			s.part.Size = Vector3.new(s.size.X, s.size.Y * k, s.size.Z * k)
 		end
 	end
@@ -151,7 +156,7 @@ function Gore.zombie(at, way)
 	end
 	firework(at, way, Vector3.zero, 5, 5, function(from, vel)
 		local s = rnd(0.6, 1.4) * 0.14 * METRE
-		piece(from, vel, Vector3.new(s, s * 0.7, s), Color3.fromHex(MEAT[math.random(3)]), false, "meat")
+		piece(from, vel, Vector3.new(s, s * 0.7, s), Color3.fromHex(MEAT[math.random(#MEAT)]), false, "meat")
 	end, 0)
 end
 

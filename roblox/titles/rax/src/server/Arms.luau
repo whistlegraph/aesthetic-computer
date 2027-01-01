@@ -1,5 +1,13 @@
 -- The gun, rax's SMG: it fires for as long as its trigger is held. A client says where the middle of its screen looks, and the server
 -- fires from the holder's head to there. Its numbers are in Feel.luau.
+--
+--   its rounds   are the gun's own (rax's it.ammo): 32, and never filled. One let go keeps what is left in it.
+--   empty        the next fresh pull throws it (rax/match.mjs:1797), and it goes off on what it meets (Arms:throw, Arms:burst)
+--   the safety   is the room's, not a button (rax/match.mjs:1111 gunSafe): Arms:safe
+--
+-- A gun is got from the `gun` word (server/Works.luau) and, in a round of heads, at the hatch (server/Scheme.luau). rax's
+-- house gun is back at its own place 3 s after it breaks (match.mjs:2382); a gun here has no place of its own, so a thrown
+-- one is gone.
 local Players = game:GetService("Players")
 local Feel = require(game.ReplicatedStorage:WaitForChild("Rax").Feel)
 local Type = require(game.ReplicatedStorage:WaitForChild("Rax").Type)
@@ -65,8 +73,8 @@ function Arms.new(shared)
 	local shot = Instance.new("RemoteEvent")
 	shot.Name, shot.Parent = "Shot", shared
 	local weak = { __mode = "k" }
-	local self = setmetatable({ shot = shot, on = false, last = setmetatable({}, weak), rounds = setmetatable({}, weak), has = setmetatable({}, weak), let = setmetatable({}, weak), items = {}, flying = {}, run = setmetatable({}, weak), handed = setmetatable({}, weak) }, Arms)
-	shot.OnServerEvent:Connect(function(player, to, muzzle) self:fire(player, to, muzzle) end)
+	local self = setmetatable({ shot = shot, on = false, last = setmetatable({}, weak), rounds = setmetatable({}, weak), has = setmetatable({}, weak), let = setmetatable({}, weak), items = {}, flying = {}, run = setmetatable({}, weak), handed = setmetatable({}, weak), shared = shared, thrown = {}, clicked = setmetatable({}, weak) }, Arms)
+	shot.OnServerEvent:Connect(function(player, to, muzzle, fresh, sighted) self:fire(player, to, muzzle, fresh, sighted) end)
 	-- X: drop what is held, or with empty hands take the nearest thing on the floor.
 	local use = Instance.new("RemoteEvent")
 	use.Name, use.Parent = "Use", shared
@@ -77,9 +85,14 @@ function Arms.new(shared)
 end
 
 -- The gun is theirs from now on: in the hand at once, and again after each death.
-function Arms:hand(player)
+-- rounds: what is left in a gun taken from the floor. One given is full.
+function Arms:hand(player, rounds)
 	local gear = player:FindFirstChild("StarterGear")
 	if not gear then return end
+	if rounds or not self.has[player] then
+		self.rounds[player] = rounds or Feel.CLIP
+		player:SetAttribute("Rounds", self.rounds[player])
+	end
 	self.has[player] = true
 	if not gear:FindFirstChild(Arms.NAME) then tool().Parent = gear end
 	local function ready(body)
@@ -112,22 +125,28 @@ function Arms:give()
 	return #Players:GetPlayers()
 end
 
--- The gun leaves the hand and lies ahead on the floor, under its label, for whoever comes.
-function Arms:drop(player)
-	local body = player.Character
-	local held, root = body and body:FindFirstChild(Arms.NAME), body and body:FindFirstChild("HumanoidRootPart")
-	if not held or not root then return end
+-- The gun is out of these hands, and not theirs again at the next life.
+function Arms:loose(player, body)
 	self.has[player], self.let[player] = false, os.clock()
 	for _, place in { body, player:FindFirstChildOfClass("Backpack"), player:FindFirstChild("StarterGear") } do
 		local copy = place and place:FindFirstChild(Arms.NAME)
 		if copy then copy:Destroy() end
 	end
+end
+
+-- The gun leaves the hand and lies ahead on the floor, under its label, for whoever comes.
+function Arms:drop(player)
+	local body = player.Character
+	local held, root = body and body:FindFirstChild(Arms.NAME), body and body:FindFirstChild("HumanoidRootPart")
+	if not held or not root then return end
+	self:loose(player, body)
 	local params = RaycastParams.new()
 	params.FilterDescendantsInstances = { body }
 	local over = root.Position + root.CFrame.LookVector * 5
 	local ground = workspace:Raycast(over + Vector3.new(0, 4, 0), Vector3.new(0, -40, 0), params)
 	local at = (if ground then ground.Position else over - Vector3.new(0, 3, 0)) + Vector3.new(0, 1, 0)
-	self:lay(CFrame.new(at) * CFrame.Angles(0, select(2, root.CFrame:ToOrientation()), 0))
+	-- (It lies with what is left in it: an empty one let go is empty when it is taken up.)
+	self:lay(CFrame.new(at) * CFrame.Angles(0, select(2, root.CFrame:ToOrientation()), 0)):SetAttribute("Rounds", self.rounds[player] or Feel.CLIP)
 end
 
 -- A gun lying at `at` under its label, for whoever comes. → it
@@ -150,9 +169,10 @@ function Arms:take(player, item)
 	local at = table.find(self.items, item)
 	if not at then return end
 	table.remove(self.items, at)
+	local rounds = item:GetAttribute("Rounds") or Feel.CLIP
 	item:Destroy()
 	self.shot:FireClient(player, "pickup")
-	self:hand(player)
+	self:hand(player, rounds)
 end
 
 function Arms:use(player)
@@ -185,27 +205,95 @@ function Arms:step()
 			end
 		end
 	end
+	-- (Every screen reads the safety here, for its card and its own click: client/Gun.luau, Card.luau.)
+	self.shared:SetAttribute("Safe", self:safe())
 end
 
-function Arms:fire(player, to, muzzle)
+-- 🔒 The safety is the room's, not a button (rax/match.mjs:1111 gunSafe). Of rax's rule, what this room has:
+--   in a round of heads it is on while no head is in the air (match.mjs:1117)
+--   else it is off with a zombie in the room, or with two bodies alive (match.mjs:1118-1119)
+-- Not here, for this room has none of them: a match's countdown and its end (1112), the drone's training (1113-1114,
+-- 1131), the balloons, the jungle and the fields (1116), a body near in the next block (1118 nearOpponent), the drones
+-- (1118), the Beretta, the flower gun and the glass by the mat (1128-1130).
+function Arms:safe()
+	local bowl, heads, horde = workspace:FindFirstChild("Bowl"), workspace:FindFirstChild("Heads"), workspace:FindFirstChild("Horde")
+	if bowl and bowl:GetAttribute("Scheme") == "flying-heads" then return not heads or #heads:GetChildren() == 0 end
+	if horde and #horde:GetChildren() > 0 then return false end
+	local alive = 0
+	for _, player in Players:GetPlayers() do
+		local human = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if human and human.Health > 0 then alive += 1 end
+	end
+	return alive < 2
+end
+
+-- 🤾 An empty gun is thrown (rax/match.mjs:1059 throwItem, 1041 release): out of the hand toward what is sighted at
+-- 17 m/s, with half its thrower's pace over the ground, lifted by what carries it to that point (8 m/s at most) or by
+-- 2 m/s with nothing sighted, and turning. From then it is nobody's to take (rax's `spent`): Arms:fly has it.
+function Arms:throw(player, to, sighted)
+	local body = player.Character
+	local held, head, root = body and body:FindFirstChild(Arms.NAME), body and body:FindFirstChild("Head"), body and body:FindFirstChild("HumanoidRootPart")
+	if not held or not head then return end
+	local barrel = held:FindFirstChild("Barrel")
+	local from = if barrel then (barrel.CFrame * CFrame.new(0, 0, -barrel.Size.Z / 2)).Position else head.Position
+	local params = RaycastParams.new()
+	params.FilterDescendantsInstances, params.IgnoreWater = { body }, true
+	if workspace:Raycast(head.Position, from - head.Position, params) then from = head.Position end -- (rax's clearHand)
+	local way = to - from
+	if not (way.Magnitude > 0.1) then return end
+	local lift = if sighted == true then math.min(Feel.THROW_LIFT_MOST, Feel.THROW_FALL * (way.Magnitude / Feel.THROW + 1 / 60) / 2) else Feel.THROW_LIFT
+	local pace = if root then root.AssemblyLinearVelocity * Vector3.new(0.5, 0, 0.5) else Vector3.zero
+	self:loose(player, body)
+	local item = Instance.new("Model")
+	item.Name = Arms.NAME
+	local yaw = math.atan2(-way.X, -way.Z)
+	local handle = slabs(item, CFrame.new(from) * CFrame.Angles(0, yaw, 0), false)
+	handle.Anchored = true -- (the room flies it: its other slabs are welded to this one)
+	item.PrimaryPart, item.Parent = handle, workspace
+	table.insert(self.thrown, { item = item, handle = handle, at = from, v = way.Unit * Feel.THROW + pace + Vector3.new(0, lift, 0), by = body, yaw = yaw, born = os.clock() })
+	self.shot:FireAllClients("throw", from, player)
+end
+
+-- 💥 A thrown gun breaks on the first thing it meets (rax/match.mjs:2640-2646, 2372 breakGun): a zombie or a flying
+-- head is struck as by a round, and the gun goes off there.
+-- Not here: what rax's blast does to the bodies within 4 m of it (match.mjs:4309 explode: up to 80 of their health,
+-- all of it struck directly, and thrown at up to 15 m/s). In this room nothing of one body's hurts another: a round
+-- ends at a body and takes nothing (Arms:fly).
+function Arms:burst(t, hit)
+	local model = hit.Instance:FindFirstAncestorOfClass("Model")
+	local met = self.meet and self.meet(hit.Instance, { by = t.by })
+	if not met and model and model:FindFirstChildOfClass("Humanoid") and self.fell then self.fell(model, hit.Instance, hit.Position, t.v.Unit, t.by) end
+	self.shot:FireAllClients("blast", t.at)
+	t.item:Destroy()
+end
+
+-- fresh: the trigger was pulled for this, not held from the round before. sighted: the eye's line met something.
+function Arms:fire(player, to, muzzle, fresh, sighted)
 	local body = player.Character
 	local held, head = body and body:FindFirstChild(Arms.NAME), body and body:FindFirstChild("Head")
 	if not held or not head or typeof(to) ~= "Vector3" or to ~= to then return end
 	local now, last = os.clock(), self.last[player]
-	if last and now - last < Feel.EVERY then return end
-	-- A magazine of rounds. Empty, it is full again after a while, and says so to its holder's screen.
+	-- A magazine of rounds, and no more: an empty gun is thrown by the next pull, and not by a trigger still held
+	-- from its last round (rax/match.mjs:1797-1801). Only rax's sidearms reload (match.mjs:1919).
 	local rounds = self.rounds[player] or Feel.CLIP
-	if rounds <= 0 then return end
+	if rounds <= 0 then
+		if fresh == true then self:throw(player, to, sighted) end
+		return
+	end
+	-- 🔒 With the safety on nothing is fired, and its holder's screen is told of the click (rax/match.mjs:1803, 1133).
+	if self:safe() then
+		self.shared:SetAttribute("Safe", true)
+		if now - (self.clicked[player] or -10) >= Feel.SAFE_EVERY then
+			self.clicked[player] = now
+			self.shot:FireClient(player, "safety")
+		end
+		return
+	end
+	if last and now - last < Feel.EVERY then return end
 	self.last[player] = now
 	rounds -= 1
 	self.rounds[player] = rounds
 	player:SetAttribute("Rounds", rounds)
-	if rounds == 0 then
-		task.delay(Feel.RELOAD, function()
-			self.rounds[player] = Feel.CLIP
-			player:SetAttribute("Rounds", Feel.CLIP)
-		end)
-	end
 	local barrel = held:FindFirstChild("Barrel")
 	-- The round leaves the barrel's end toward where the eye looks (rax/world.mjs muzzleAt): where its holder
 	-- sees that end, if that is a place a hand could be, else where the room has it. (From the head when
@@ -276,6 +364,27 @@ function Arms:fly(dt)
 		if dead or r.at.Y < -200 or r.at.Magnitude > 4000 then
 			self.shot:FireAllClients("gone", r.id)
 			table.remove(self.flying, i)
+		end
+	end
+	-- 🤾 Thrown guns (rax/match.mjs:2618-2647): falling at 22 m/s², turning 9 radians a second (view.mjs:7721), and
+	-- broken on the first thing met that is not their thrower. One fallen out of the world is gone without a blast.
+	for i = #self.thrown, 1, -1 do
+		local t = self.thrown[i]
+		t.v -= Vector3.new(0, Feel.THROW_FALL * dt, 0)
+		local params = RaycastParams.new()
+		params.IgnoreWater = true
+		params.FilterDescendantsInstances = if t.by then { t.item, t.by } else { t.item }
+		local hit = workspace:Raycast(t.at, t.v * dt, params)
+		if hit then
+			t.at = hit.Position
+			table.remove(self.thrown, i)
+			self:burst(t, hit)
+		elseif t.at.Y < -333 or t.at.Magnitude > 4000 then
+			table.remove(self.thrown, i)
+			t.item:Destroy()
+		else
+			t.at += t.v * dt
+			t.handle.CFrame = CFrame.new(t.at) * CFrame.Angles(0, t.yaw + (now - t.born) * Feel.THROW_SPIN, 0)
 		end
 	end
 end

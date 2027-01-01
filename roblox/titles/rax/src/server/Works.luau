@@ -133,6 +133,7 @@ function Works:run(orders)
 			came += self.horde:spawn(math.floor(order.size[1]), x, z, Color3.fromHex(order.color))
 		elseif order.verb == "time" then
 			Lighting.ClockTime = order.hour
+			Lighting:SetAttribute("DeskHour", order.hour) -- (the hour is the desk's from here on: client/Weather.luau leaves the day alone)
 		elseif order.verb == "floor" then
 			local floor = workspace:FindFirstChild("Floor")
 			if floor then floor.Color = Color3.fromHex(order.color) end

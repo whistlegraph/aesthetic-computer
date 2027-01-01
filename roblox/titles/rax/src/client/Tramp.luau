@@ -3,6 +3,10 @@
 --   a landing   gives back more the nearer the middle it lands: from a passive bounce at the rim
 --               to the full return, and a run of good landings adds to it
 --   a jump      from standing on the cloth goes higher than from marble
+--   a duck      on the cloth winds it up, all of it in half a second, and letting go is thrown by it
+--               (trampoline.mjs:299 charge, :302 pump, :248 'charged'; INPUT.md:489)
+--   the count   every throw of a run is one more, said over the sight (client/Flip.luau); a run is over with
+--               the feet on anything else, or the body out from over the cloth (trampoline.mjs:255, :327)
 --
 -- A KidLisp piece runs on the mat, and it is painted by the feet on it, as rax's KidLisp ink paints it
 -- (rax/tramp-ink.mjs TRAMP_INK): a landing stamps a star, a sliding foot draws, a takeoff throws a
@@ -16,6 +20,7 @@ local clamp = math.clamp
 return function()
 	local Tide = require(game:GetService("ReplicatedStorage"):WaitForChild("Rax"):WaitForChild("Tide"))
 	local me = Players.LocalPlayer
+	local Gait = require(script.Parent:WaitForChild("Gait")) -- (what is said of this body to the flips: `mat`, `bounce`)
 	local bowl = workspace:WaitForChild("Bowl")
 	local function bed(name)
 		local x, y, z, half, back, start, edge, span = string.match(bowl:GetAttribute(name) or "", "(%S+) (%S+) (%S+) (%S+) (%S+) (%S+) (%S+) (%S+)")
@@ -123,7 +128,8 @@ return function()
 		local SCREEN = 0xdb / 255 -- (under white, so the lit side of a dent has somewhere to go)
 		image = Assets:CreateEditableImage({ Size = Vector2.new(TEX, TEX) })
 		pixels = buffer.create(TEX * TEX * 4)
-		local mesh = Assets:CreateEditableMesh()
+		local Slim = require(script.Parent:WaitForChild("Slim"))
+		local mesh = Slim.new()
 		local spots = {}
 		local function add(x, z, free)
 			table.insert(spots, { x = x, z = z, free = free, v = mesh:AddVertex(Vector3.new(x, 0, z) * METRE), uv = mesh:AddUV(Vector2.new(0.5 + x / (2 * CLOTH), 0.5 + z / (2 * CLOTH))), c = mesh:AddColor(Color3.new(SCREEN, SCREEN, SCREEN), 1) })
@@ -152,8 +158,10 @@ return function()
 			end
 		end
 		-- (Two points over and under it keep its box tall enough for the cloth to move in.)
-		for _, y in { 0.6, -0.6 } do mesh:AddVertex(Vector3.new(0, y, 0) * METRE) end
-		local part = Assets:CreateMeshPartAsync(Content.fromObject(mesh))
+		-- (As a sliver of a face, for a point no face uses is dropped when the mesh is fixed: client/Slim.luau)
+		mesh:AddTriangle(mesh:AddVertex(Vector3.new(0, 0.6, 0) * METRE), mesh:AddVertex(Vector3.new(0, -0.6, 0) * METRE), mesh:AddVertex(Vector3.new(0.001, -0.6, 0) * METRE))
+		mesh = Slim.fix(mesh)
+		local part = Assets:CreateMeshPartAsync(Content.fromObject(mesh.mesh))
 		part.Name, part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch = "Cloth", true, false, false, false
 		part.DoubleSided, part.Color, part.Material = true, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic
 		part.TextureContent = Content.fromObject(image)
@@ -168,7 +176,7 @@ return function()
 		end
 		part.CFrame, part.Parent = CFrame.new(tramp.x * METRE, (tramp.y + 0.006) * METRE, tramp.z * METRE), bowl
 		-- The springs and the drain ring round it, in their own colours.
-		local rim = Assets:CreateEditableMesh()
+		local rim = Slim.new()
 		local rings = {}
 		for ring, radius in { CLOTH, HALF, HALF + 0.14 } do
 			rings[ring] = {}
@@ -186,7 +194,8 @@ return function()
 				rim:SetFaceColors(rim:AddTriangle(p.v, r.v, t.v), { p.c, r.c, t.c })
 			end
 		end
-		local edge = Assets:CreateMeshPartAsync(Content.fromObject(rim))
+		rim = Slim.fix(rim)
+		local edge = Assets:CreateMeshPartAsync(Content.fromObject(rim.mesh))
 		edge.Name, edge.Anchored, edge.CanCollide, edge.CanQuery, edge.CanTouch = "ClothRim", true, false, false, false
 		edge.DoubleSided, edge.Color, edge.Material = true, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic
 		edge.CFrame, edge.Parent = part.CFrame, bowl
@@ -413,6 +422,7 @@ return function()
 	local shown, every, pace = 0, 1, { frames = 0, spent = 0, time = 0 }
 	local feet, since = setmetatable({}, { __mode = "k" }), 0
 	local fell, streak, contact, rest, clock = 0, 0, nil, 0, 0
+	local rebounds, launch = 0, 1 -- the throws of this run, and the speed of the last
 	-- The cloth's two sounds (rax/sfx.mjs matLoad, matRebound): the nearest of three renders, bent the rest of the way.
 	local heard = require(game.ReplicatedStorage:WaitForChild("Rax"):WaitForChild("Baked")).sounds or {}
 	local function matSound(name, strength, made, pitch, level)
@@ -422,11 +432,8 @@ return function()
 		end
 		local id = heard[name .. (best - 1)]
 		if not id then return end
-		local s = Instance.new("Sound")
-		s.SoundId, s.PlaybackSpeed, s.Volume = id, pitch(strength) / pitch(made[best]), level(strength) * 8
-		s.Parent = workspace
-		s:Play()
-		game:GetService("Debris"):AddItem(s, 1.5)
+		-- (Through rax's mixer, client/Audio.luau: with no place, as rax's is, sfx.mjs:744.)
+		require(script.Parent:WaitForChild("Audio")).play(name .. (best - 1), { speed = pitch(strength) / pitch(made[best]), volume = level(strength) * 8, life = 1.5 })
 	end
 	Run.Heartbeat:Connect(function(dt)
 		-- Every body on the cloth is a finger on the picture.
@@ -506,7 +513,7 @@ return function()
 		if not alive or body:GetAttribute("Riding") or Tide.level(select(2, Tide.now())) > 0.05 then
 			-- (Under the wave the cloth is not bouncy, and a bounce begun is let go. rax/world.mjs:1002)
 			if contact and human then human.PlatformStand = false end
-			contact = nil
+			contact, rebounds, streak = nil, 0, 0
 		elseif not contact and os.clock() > rest then
 			local v = root.AssemblyLinearVelocity * 0.3
 			local r = math.sqrt((at.X - tramp.x) ^ 2 + (at.Z - tramp.z) ^ 2)
@@ -520,9 +527,13 @@ return function()
 			elseif r < HALF and grounded and held and math.abs(at.Y - tramp.y) < 0.3 then
 				contact = { impact = 0, bouncing = false, ticks = 0, push = 0, x = at.X, z = at.Z, v = Vector3.new(v.X, 0, v.Z) }
 				matSound("matLoad", 0, { 0, 0.45, 0.9 }, function(hit) return 138 + 68 * hit end, function(hit) return 0.04 + 0.042 * hit end)
+			elseif r < HALF and grounded and Gait.look.duck and math.abs(at.Y - tramp.y) < 0.3 then
+				-- 🦆 Ducked on the cloth: it is wound up for as long as the duck is held.
+				contact = { impact = 0, bouncing = false, ticks = 0, push = 0, x = at.X, z = at.Z, v = Vector3.new(v.X, 0, v.Z), wound = true, charge = 0 }
 			end
 			fell = if grounded then 0 else math.min(fell, v.Y)
-			if r >= HALF and grounded then streak = 0 end
+			-- (A run is the cloth's: feet on it with nothing begun, or the body out from over it, and it is over.)
+			if r >= HALF or (grounded and not contact) then rebounds, streak = 0, 0 end
 		end
 
 		-- The room's ticks: the cloth, whoever stands on it, and the body it is carrying.
@@ -565,12 +576,27 @@ return function()
 				local aim = clamp((spring - tramp.edge) / tramp.span, 0, 1)
 				local load = if c.bouncing then aim * aim * (3 - 2 * aim) else math.min(1, c.push / 14)
 				press(c.x, c.z, -25 - 38 * load)
-				if c.ticks >= (if c.bouncing then 18 else 16) or r >= HALF then
+				-- 🦆 Wound up by a duck: two of it a second. Let go with more than 0.12 it throws at once; with jump held
+				-- it goes on as a jump from standing, and keeps what was wound.
+				local pump = false
+				if c.wound then
+					if Gait.look.duck then
+						c.charge, c.ticks = math.min(1, c.charge + 2 / 60), 0
+					elseif held or c.charge > 0.12 then
+						c.wound, pump = nil, not held
+					else
+						contact, c.ticks = nil, -1
+						human.PlatformStand = false
+					end
+				end
+				if contact and (pump or c.ticks >= (if c.bouncing then 18 else 16) or r >= HALF) then
 					streak = if load >= 0.85 and c.bouncing then streak + 1 else 0
 					local passive = c.impact * (0.55 + 0.32 * spring)
 					local full = c.impact * (0.76 + 0.17 * spring) + 3 + 2.4 * spring + math.min(streak, 6) * 0.6 + tramp.back
-					local kick = if c.bouncing then passive + (full - passive) * load else (9 + 5 * spring) * (0.65 + 0.35 * load) + spring * tramp.start
+					local start = 9 + 5 * spring + (c.charge or 0) * (7 + 5 * spring)
+					local kick = if c.bouncing then passive + (full - passive) * load else start * (if pump then 1 else 0.65 + 0.35 * load) + spring * tramp.start
 					kick = clamp(kick, 1, 42)
+					rebounds, launch = rebounds + 1, kick
 					press(c.x, c.z, -kick * 0.16 * 60)
 					contact, rest, fell = nil, os.clock() + 0.12, 0
 					human.PlatformStand = false
@@ -583,6 +609,12 @@ return function()
 		end
 		between = clamp(clock * 60, 0, 1)
 		shape()
+		-- (For the flips, client/Flip.luau: on the cloth a body is down, and its count is this. rax/trick-calls.mjs:179)
+		local rising = alive and root.AssemblyLinearVelocity.Y > 0 and 1 - root.AssemblyLinearVelocity.Y * 0.3 / launch < 0.25
+		-- (And for the big count, client/Count.luau: how far down the cloth has carried it, or how far up its throw it is. trampoline.mjs:283, :333)
+		local sunk = if contact then contact.ticks / (if contact.bouncing then 18 else 16) else nil
+		local lift = if alive and not contact and root.AssemblyLinearVelocity.Y > 0 then clamp(1 - root.AssemblyLinearVelocity.Y * 0.3 / launch, 0, 1) else nil
+		Gait.look.mat, Gait.look.bounce = contact ~= nil, { count = rebounds, streak = streak, rising = rising, sunk = sunk, lift = lift }
 		if contact and alive then
 			-- (The feet stay on the cloth through its compression.)
 			local _, yaw = root.CFrame:ToOrientation()

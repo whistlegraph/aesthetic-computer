@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { WaterSynth } from '../../../rax/water-sfx.mjs';
+import { WaterSynth, clockBeep } from '../../../rax/water-sfx.mjs';
+import { bodyOf, strike, pulse } from '../../../rax/smash-sfx.mjs';
 import { execFileSync } from 'node:child_process';
+import { obbyScore } from '../../../rax/stone-glyphs.mjs';
+import { ObbySpeakers, coneLevels } from '../../../rax/obby-speakers.mjs';
 // rax's sounds, rendered to samples for a Roblox title, which cannot make a
 // sound from nothing. Each is built as rax/sfx.mjs builds it in the browser:
 // `noise` is white noise through a low-pass that sweeps down, `voice` is one
@@ -9,11 +12,18 @@ import { execFileSync } from 'node:child_process';
 //   shot      the SMG's round (sfx.mjs shot, with `arp`): the crack, and under
 //             it a report. rax makes its report with a physical model
 //             (smash-sfx.mjs); the report here is a plain stand-in for it.
-//   ricochet  a round off a surface: a hat tick and a high sine ping
+//   ricochet  a round off a surface: a hat tick and a high sine ping, and the thing itself by rax's own
+//             smash-sfx.mjs (a steel slug on a concrete plate). rax draws the ping's pitch anew each
+//             time; here it is rendered at five pitches (ricochet, ricochet0 … ricochet3)
 //   pickup    two rising notes
 //   wheel, bearing, deck, park, scuff, clack, pop   a skateboard (skate-sfx.mjs)
 //   matLoad*, matRebound*   the trampoline's cloth going down and springing back (sfx.mjs)
-//   stone*    a stone of the bowl struck by a foot (sfx.mjs stone), at three heights
+//   stone0 … stone23   a stone of the bowl struck by a foot (sfx.mjs stone): one for each step of
+//             stone-song.mjs, so none is bent and each dies away in its own time
+//   bell*     the five bells on the rail (sfx.mjs windBell): struck by the wind, and by a hand
+//   waveDing*, hitDing*, releaseDing, clockBeep*   rax's other bells (sfx.mjs, water-sfx.mjs)
+//   obby*     the obby's stone and pads (sfx.mjs obby, padStrike, obbyTones): see `obby` below
+//   obbySing*, obbyVowel*, obbyHarm*   the obby's sung words, held vowels and harmony (obby-speakers.mjs): see `obbyVoice` below
 const RATE = 44100, MASTER = 1.8;
 const SCALE = [0, 2, 4, 7, 9];
 const note = (step, root = 392) => root * 2 ** ((SCALE[((step % 5) + 5) % 5] + 12 * Math.floor(step / 5)) / 12);
@@ -44,13 +54,16 @@ const WAVES = {
   triangle: p => 1 - 4 * Math.abs(((p + 0.25) % 1) - 0.5),
   square: p => (p % 1 < 0.5 ? 1 : -1),
 };
-function voice(out, frequency, duration, { volume = 0.04, type = 'triangle', at = 0, slide = 0, attack = 0.008 } = {}) {
+// (`sweep`: the seconds the slide takes, the whole note unless said; the pitch then stays. `hold`: until
+// this many seconds in the note stands at its full level, and dies away from there. sfx.mjs voice.)
+function voice(out, frequency, duration, { volume = 0.04, type = 'triangle', at = 0, slide = 0, sweep = duration, attack = 0.008, hold = 0 } = {}) {
   const n = Math.round(duration * RATE), start = Math.round(at * RATE), peak = volume * MASTER;
+  const fall = hold ? Math.max(hold, attack) : attack;
   let phase = 0;
   for (let i = 0; i < n; i++) {
-    const t = i / RATE, f = slide ? frequency * slide ** (t / duration) : frequency;
+    const t = i / RATE, f = slide ? frequency * slide ** (Math.min(t, sweep) / sweep) : frequency;
     phase += f / RATE;
-    const gain = t < attack ? 0.0001 * (peak / 0.0001) ** (t / attack) : peak * (0.0001 / peak) ** ((t - attack) / (duration - attack));
+    const gain = t < attack ? 0.0001 * (peak / 0.0001) ** (t / attack) : t < fall ? peak : peak * (0.0001 / peak) ** ((t - fall) / (duration - fall));
     out[start + i] += WAVES[type](phase) * gain;
   }
 }
@@ -77,28 +90,280 @@ function parkLoop() {
   return out;
 }
 
+// 🦋 The obby's sounds (rax/sfx.mjs:3078 obby, 3063 padStrike, 3537 obbyTones), as rax makes them while its sung
+// bank (sounds/imab-pop.mp3) is not loaded: the struck note, never the voice. A pad's note is its place in the
+// hook (stone-glyphs.mjs:100), six pitches in all, so each is rendered once for a pitch and named by its MIDI
+// note. Every part is at a level of 1, and the title plays it at rax's level for the strength and the impact.
+//
+//   obbyPress        the stone pressed: falling noise and a low sine (sfx.mjs:3083)
+//   obbyRise<midi>   a pad coming up: a tick of noise and its note, 0.18 s (sfx.mjs:3098)
+//   obbyNote<midi>   a landing's note, 0.33 s, and the partial just over its octave (sfx.mjs:3099)
+//   obbySummit       the same on the last pad, held 0.9 s, over a sine a fourth below (sfx.mjs:3089)
+//   obbyCrown        that sine a fourth below by itself, for a summit whose word is sung (sfx.mjs:3089, 3094)
+//   obbyTap0 … 2     the shoe: 36 ms of noise, for an impact weight of 0.34, 0.67 and 1 (sfx.mjs:3072)
+//   obbyBody<midi>   the plate flexing: a sine from 0.68 of the note, falling (sfx.mjs:3073)
+//   obbyRing<midi>   the rim ringing: three sines at 2, 3.76 and 6.23 of the note (sfx.mjs:3074)
+//   obbyHoldSine, obbyHoldTri   the tone of a pad stood on (sfx.mjs:3537), a loop of whole cycles at 262.5 Hz,
+//                    which the title plays quicker or slower to the pad's own pitch
+export function obby() {
+  const out = {}, hzOf = midi => 440 * 2 ** ((midi - 69) / 12);
+  const press = out.obbyPress = blank(0.3);
+  noise(press, 0.29, { volume: 0.093, from: 1250, to: 155, seed: 131 });
+  voice(press, 112, 0.26, { volume: 0.14, type: 'sine', slide: 0.42 });
+  for (const midi of [...new Set(obbyScore().melody)].sort((a, b) => a - b)) {
+    const hz = hzOf(midi);
+    const rise = out['obbyRise' + midi] = blank(0.2);
+    noise(rise, 0.065, { volume: 0.018 / 0.042, from: 1200, to: 230, seed: 137 });
+    voice(rise, hz, 0.18, { volume: 1, type: 'sine', attack: 0.004 });
+    const note = out['obbyNote' + midi] = blank(0.35);
+    voice(note, hz, 0.33, { volume: 1, type: 'sine', attack: 0.004 });
+    voice(note, hz * 2.01, 0.23, { volume: 0.043 / 0.123, type: 'sine', attack: 0.002 });
+    const body = out['obbyBody' + midi] = blank(0.17);
+    voice(body, hz * 0.68, 0.154, { volume: 1, type: 'sine', attack: 0.001, slide: 0.52, sweep: 0.056 });
+    const ring = out['obbyRing' + midi] = blank(0.74);
+    for (const [ratio, tail, level] of [[2, 0.72, 0.086], [3.76, 0.47, 0.063], [6.23, 0.24, 0.043]])
+      voice(ring, hz * ratio, tail, { volume: level / 0.086, type: 'sine', attack: 0.001, hold: 0.009 });
+  }
+  // (The summit is the hook's last note. Its fourth below is at 0.064 of the strength, and the note at 0.123 of it times the pads' own gain, 0.82: sfx.mjs:24.)
+  const top = hzOf(obbyScore().melody.at(-1)), summit = out.obbySummit = blank(1.2);
+  voice(summit, top, 0.9, { volume: 1, type: 'sine', attack: 0.004 });
+  voice(summit, top * 2.01, 0.23, { volume: 0.043 / 0.123, type: 'sine', attack: 0.002 });
+  voice(summit, top * 0.75, 1.1, { volume: 0.064 / (0.123 * 0.82), type: 'sine', at: 0.075 });
+  const crown = out.obbyCrown = blank(1.2);
+  voice(crown, top * 0.75, 1.1, { volume: 1, type: 'sine', at: 0.075 });
+  [0.34, 0.67, 1].forEach((weight, i) => {
+    const tap = out['obbyTap' + i] = blank(0.04);
+    noise(tap, 0.036, { volume: 1, from: 1900 + 4100 * weight, to: 560, seed: 139 + i });
+  });
+  for (const [name, type] of [['obbyHoldSine', 'sine'], ['obbyHoldTri', 'triangle']]) {
+    const loop = out[name] = new Float32Array(168 * 263);
+    for (let i = 0; i < loop.length; i++) loop[i] = MASTER * WAVES[type](i / 168);
+  }
+  return out;
+}
+
+// 🎹 The walkway's piano and the pad that voices it (rax/walkway-piano.mjs, pieces/midi-pad.mjs). rax plays the
+// piano with AC's General MIDI samples, fetched for the room's voice; until a voice's samples arrive a note is
+// AC's plain tone (lib/gm.mjs playLoadingTone): one turn of a sine with its second and third partials at 0.3 and
+// 0.1, over 1.4, looped at the note's pitch, up in 3 ms, down to 0.12 of its level in 0.3 s and held there.
+// Only that tone is here: no sampled voice is.
+//
+//   pianoTone        the tone's wave with rax's master: whole turns at 262.5 Hz for a second, so it loops as it
+//                    is. The title plays it quicker or slower to the key's pitch and shapes it (PIANO_TONE)
+//   padTick1 … 9     a key of the pad pressed: the ring's note for its digit, 35 ms (sfx.mjs ringMove; midi-pad.mjs
+//                    tick). A 0 and a `-` are eyeClick, which is ringMove(0); a `+` is padTick1
+//   ringOpen, ringBack   the eye going in to a screen and coming out of it (sfx.mjs ringOpen, ringBack; client.mjs pressLock)
+//
+// PIANO_TONE: the loop's pitch; the envelope (lib/gm.mjs:393); the most the wave reaches, for a level of 1; the gain
+// a sampled note is played through (sfx.mjs sampleOutput, 0.35) and the bridge's own volume (notepat-gm-bridge.mjs, 0.65).
+const toneWave = p => (Math.sin(p) + 0.3 * Math.sin(2 * p) + 0.1 * Math.sin(3 * p)) / 1.4;
+export const PIANO_TONE = { hz: 262.5, attack: 0.003, decay: 0.3, sustain: 0.12, gain: 0.35, volume: 0.65,
+  peak: Math.max(...Array.from({ length: 168 }, (_, i) => Math.abs(toneWave(2 * Math.PI * i / 168)))) };
+export function piano() {
+  const out = {};
+  const tone = out.pianoTone = new Float32Array(168 * 263);
+  for (let i = 0; i < tone.length; i++) tone[i] = MASTER * toneWave(2 * Math.PI * i / 168);
+  for (let digit = 1; digit <= 9; digit++) {
+    const tick = out['padTick' + digit] = blank(0.04);
+    voice(tick, note(digit), 0.035, { volume: 0.012, type: 'sine' });
+  }
+  const open = out.ringOpen = blank(0.18);
+  voice(open, note(0), 0.08, { volume: 0.03 });
+  voice(open, note(2), 0.12, { volume: 0.03, at: 0.05 });
+  const back = out.ringBack = blank(0.09);
+  voice(back, note(3), 0.08, { volume: 0.025, slide: 0.7 });
+  return out;
+}
+
+// 😱 The voice of a body that falls, and of one the sea has (rax/sfx.mjs:1275 fallScream, 1050 seaHum). rax holds
+// each as a live voice and bends it as the body goes, so each is a loop of whole cycles at one pitch and a level of
+// 1 (with rax's master), and the title (client/Scream.luau) plays it quicker or slower and sets its level, as
+// obbyHold* is played.
+//
+//   scream    one sine (sfx.mjs:1287), at 441 Hz: a second of 441 whole turns
+//   humTone   the hum's three sines at 1, 2 and 3 times its note, at levels of 1, 0.34 and 0.14 (sfx.mjs:1063),
+//             at 110 Hz, where the hum comes to rest: a second of 110 whole turns
+//   humAir    the breath under the hum: white noise through a band at 460 Hz, Q 0.78 (sfx.mjs:1073), its last
+//             0.12 s crossed into its first. Played quicker, its band is higher, as rax moves the band
+export function scream() {
+  const out = {};
+  const cry = out.scream = new Float32Array(RATE);
+  for (let i = 0; i < cry.length; i++) cry[i] = MASTER * Math.sin(2 * Math.PI * 441 * i / RATE);
+  const tone = out.humTone = new Float32Array(RATE);
+  for (let i = 0; i < tone.length; i++) {
+    const p = 2 * Math.PI * 110 * i / RATE;
+    tone[i] = MASTER * (Math.sin(p) + 0.34 * Math.sin(2 * p) + 0.14 * Math.sin(3 * p));
+  }
+  const raw = blank(2.12), next = white(151), cross = Math.round(0.12 * RATE);
+  const w = 2 * Math.PI * 460 / RATE, alpha = Math.sin(w) / (2 * 0.78), a0 = 1 + alpha;
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const x = next(), y = (alpha * x - alpha * x2 + 2 * Math.cos(w) * y1 - (1 - alpha) * y2) / a0;
+    x2 = x1; x1 = x; y2 = y1; y1 = y; raw[i] = MASTER * y;
+  }
+  const air = out.humAir = raw.slice(0, raw.length - cross);
+  for (let i = 0; i < cross; i++) air[i] = raw[i] * (i / cross) + raw[raw.length - cross + i] * (1 - i / cross);
+  return out;
+}
+
+// 🎤 The obby's sung bank (rax/sounds/imab-pop.mp3: twenty seconds, a second to a syllable), cut as rax cuts it
+// when a run begins (rax/obby-speakers.mjs:129 note, :383 play). rax's own singer is run here as it is, on a
+// stand-in for the browser's audio, so every cut is its own: the word's end (:155), where the vowel is held
+// (:115 heldLoop, :63 vowelLoop, :104 sungPeriod) and the two backing parts and the thin octave over them (:26
+// vowelWave, :144-153), made from the vowel kept at the end of each second.
+//
+//   obbySing0 … 19    a pad's word, from the start of its second to the word's end (0.45 to 0.94 s): what a
+//                     landing plays. rax's one playhead circles inside it and goes on to the last consonant
+//                     at the lift; a title cannot loop a part of a sound to the sample, so the part is apart:
+//   obbyVowel0 … 19   the held vowel: rax's own loop (one to four turns of the note), laid end to end for a
+//                     second, so it loops as it is. Played at `speed`, it is at the pad's own pitch (:158)
+//   obbyHarm0 … 19    the harmony: one turn of the chord's common fundamental (:144), laid end to end for a
+//                     second. Played at `harmonySpeed` (:158)
+//
+// Each is at rax's level of 1 with its master, as every sample here. `keys` are each pad's times and speeds,
+// and `levels` how far its speaker's cone is out, sixty times a second of its word (:187 coneLevels), which
+// obby.mjs writes into shared/ObbyCourse.luau.
+let sung;
+export function obbyVoice() {
+  if (sung) return sung;
+  sung = { sounds: {}, keys: [], levels: [] };
+  try {
+    const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', new URL('../../../rax/sounds/imab-pop.mp3', import.meta.url).pathname, '-f', 'f32le', '-ac', '1', '-ar', String(RATE), '-'], { maxBuffer: 1 << 26 });
+    const all = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + Math.floor(raw.length / 4) * 4));
+    const count = obbyScore().marks.length;
+    if (Math.abs(all.length / RATE - count) > 0.05) throw Error('the bank is not a second a syllable'); // (obby-speakers.mjs:252)
+    const param = () => ({ value: 0, cancelScheduledValues() {}, setValueAtTime() {}, setTargetAtTime() {} });
+    const node = () => ({ connect: to => to, disconnect() {} });
+    const audio = {
+      currentTime: 0, sampleRate: RATE, createGain: () => ({ ...node(), gain: param() }),
+      createBiquadFilter: () => ({ ...node(), frequency: param(), Q: param() }),
+      createBuffer(channels, length, sampleRate) {
+        const pcm = new Float32Array(length);
+        return { sampleRate, duration: length / sampleRate, getChannelData: () => pcm };
+      },
+      createBufferSource: () => ({ ...node(), playbackRate: param(), start() {}, stop() {} }),
+    };
+    const singer = new ObbySpeakers({ audio, ready: true, speakerTime: () => 0, positionedOutput: () => ({ ...node(), positionX: param(), positionY: param(), positionZ: param() }) }, 1);
+    singer.bank = { duration: all.length / RATE, sampleRate: RATE, numberOfChannels: 1, getChannelData: () => all };
+    const cone = coneLevels(singer.bank);
+    const laid = (turn, out = new Float32Array(Math.ceil(RATE / turn.length) * turn.length)) => {
+      for (let i = 0; i < out.length; i++) out[i] = MASTER * turn[i % turn.length];
+      return out;
+    };
+    for (let i = 0; i < count; i++) {
+      singer.play(i + 1, { x: 0, y: 0, z: 0 }, 1);
+      const key = singer.notes[i], word = key.buffer.getChannelData(0);
+      const from = Math.round(key.loopStart * RATE), to = Math.round(key.loopEnd * RATE);
+      sung.sounds['obbySing' + i] = word.slice(0, Math.round(key.end * RATE)).map(v => v * MASTER);
+      sung.sounds['obbyVowel' + i] = laid(word.subarray(from, to));
+      sung.sounds['obbyHarm' + i] = laid(key.harmony.getChannelData(0));
+      sung.keys.push({ end: key.end, loopStart: key.loopStart, loopEnd: key.loopEnd, speed: key.speed, harmonySpeed: key.harmonySpeed, level: key.level });
+      sung.levels.push(Array.from(cone.subarray(i * 60, (i + 1) * 60)));
+    }
+  } catch { sung = { sounds: {}, keys: [], levels: [] }; }
+  return sung;
+}
+export const obbySing = () => obbyVoice().sounds;
+
 export function sounds() {
   const shot = blank(0.2);
   noise(shot, 0.07, { volume: 0.065, from: 2700, to: 480, seed: 7 });
   noise(shot, 0.12, { volume: 0.09, from: 1400, to: 160, seed: 11 }); // (the report: a stand-in)
   voice(shot, 120, 0.09, { volume: 0.06, type: 'sine', slide: 0.45 });
-  const ricochet = blank(0.08);
-  noise(ricochet, 0.03, { volume: 0.018, from: 9000, to: 5000, seed: 3 });
-  voice(ricochet, 1750, 0.05, { volume: 0.012, type: 'sine' });
+  // A round off a surface (sfx.mjs ricochet, with a place): the tick, the ping at 1550 Hz and up to 400 more,
+  // and the blow itself as smash-sfx.mjs makes it and sfx.mjs plays it (SmashSfx.hit: four modes at
+  // most, its master a tenth): a steel slug of 9 mm on a concrete plate at 32 m/s. Each mode is a sine that
+  // dies by its own time and is cut at six of them; the click is noise as long as the touch (2 ms at the
+  // least), with nothing under a quarter of the touch's own pitch.
+  const blow = strike({ body: bodyOf({ material: 'steel', shape: 'block', size: [0.009, 0.009, 0.016], seed: 3 }),
+    struck: bodyOf({ material: 'concrete', shape: 'plate', size: [0.6, 0.6, 0.05], thick: 0.05, seed: 5 }), on: 'concrete', speed: 32 });
+  const ricochets = {};
+  for (const [name, more, seed] of [['ricochet', 200, 3], ['ricochet0', 0, 53], ['ricochet1', 100, 59], ['ricochet2', 300, 71], ['ricochet3', 400, 73]]) {
+    const out = blank(0.08), master = 0.1 * MASTER;
+    noise(out, 0.03, { volume: 0.018, from: 9000, to: 5000, seed });
+    voice(out, 1550 + more, 0.05, { volume: 0.012, type: 'sine' });
+    for (const m of blow.modes.slice(0, 4)) {
+      if (m.level < 0.004 || m.f > RATE * 0.45) break;
+      const n = Math.min(out.length, Math.round(Math.min(2.5, 6 * m.tau) * RATE));
+      for (let i = 0; i < n; i++) out[i] += Math.sin(2 * Math.PI * m.f * i / RATE) * m.level * master * Math.exp(-i / RATE / m.tau);
+    }
+    if (blow.click.level > 0.004) {
+      const lasts = Math.max(0.002, blow.click.seconds), next = white(seed + 1), peak = blow.click.level * master;
+      const w = 2 * Math.PI * Math.min(9000, 0.25 / blow.touch) / RATE, alpha = Math.sin(w) / (2 * 10 ** (1 / 20)), cos = Math.cos(w), a0 = 1 + alpha;
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+      for (let i = 0; i < Math.round((lasts + 0.01) * RATE); i++) {
+        const x = next(), y = ((1 + cos) / 2 * (x + x2) - (1 + cos) * x1 + 2 * cos * y1 - (1 - alpha) * y2) / a0;
+        x2 = x1; x1 = x; y2 = y1; y1 = y;
+        out[i] += y * peak * (1e-4 / peak) ** Math.min(1, i / RATE / lasts);
+      }
+    }
+    ricochets[name] = out;
+  }
   const pickup = blank(0.18);
   voice(pickup, note(4), 0.07, { volume: 0.03 });
   voice(pickup, note(7), 0.1, { volume: 0.03, at: 0.05 });
   // A soft mallet on stone (sfx.mjs stone): the note, its octave and the fifth over that, each dying sooner.
-  // A title bends one sample to the notes near it, so there are three, low, middle and high (stone-song.mjs steps 4, 12, 20).
+  // One for each of the 24 steps (stone-song.mjs stoneMidi), each at a level of 1: a title plays a stone's
+  // own sample as it is, at the level of the strike.
   const stones = {};
-  for (const [name, step] of [['stoneLow', 4], ['stoneMid', 12], ['stoneHigh', 20]]) {
+  for (let step = 0; step < 24; step++) {
     const hz = 440 * 2 ** ((31 + 12 * Math.floor(step / 5) + SCALE[step % 5] - 69) / 12), high = step / 23;
-    const low = Math.max(0, Math.min(1, (180 - hz) / 125)), level = 0.031 * (1 - 0.45 * high);
-    const out = blank(2.05);
-    voice(out, hz, 1.95 - 0.65 * high, { volume: level * (1 - 0.29 * low), type: 'sine', attack: 0.012 });
-    voice(out, hz * 2, 0.95 - 0.34 * high, { volume: level * (0.28 + 0.55 * low), type: 'sine', attack: 0.007 });
-    voice(out, hz * 3, 0.48 - 0.21 * high, { volume: level * (0.115 + 0.31 * low), type: 'sine', attack: 0.004 });
-    stones[name] = out;
+    const low = Math.max(0, Math.min(1, (180 - hz) / 125));
+    const out = blank(1.95 - 0.65 * high + 0.02);
+    voice(out, hz, 1.95 - 0.65 * high, { volume: 1 - 0.29 * low, type: 'sine', attack: 0.012 });
+    voice(out, hz * 2, 0.95 - 0.34 * high, { volume: 0.28 + 0.55 * low, type: 'sine', attack: 0.007 });
+    voice(out, hz * 3, 0.48 - 0.21 * high, { volume: 0.115 + 0.31 * low, type: 'sine', attack: 0.004 });
+    stones['stone' + step] = out;
+  }
+  // 🎐 The five bells on the rail (sfx.mjs windBell), G A B D E, each at a level of 1. Struck by the wind
+  // (bell0 … bell4): a slowly beating pair under the short, inharmonic attack of the rim. Rung by a hand
+  // it is shorter, and its rim is brighter the harder it is struck, so the pair (bellHand*) and the rim
+  // (bellRim*) are apart, for a title to set the rim's level; and a hand can ring the octave under or
+  // over (bell-grip.mjs), which are rendered too (Low, High), so none is bent.
+  const bells = {};
+  for (let n = 0; n < 5; n++) {
+    const hz = note(n), wind = blank(3.27);
+    voice(wind, hz, 3.25, { type: 'sine', volume: 1, attack: 0.006 });
+    voice(wind, hz * 1.003, 2.1, { type: 'sine', volume: 0.37, attack: 0.008 });
+    voice(wind, hz * 2.71, 0.66, { type: 'sine', volume: 0.24, attack: 0.003 });
+    bells['bell' + n] = wind;
+    for (const [octave, name] of [[-1, 'Low'], [0, ''], [1, 'High']]) {
+      const pair = blank(2.42), rim = blank(0.52), at = note(n + 5 * octave);
+      voice(pair, at, 2.4, { type: 'sine', volume: 1, attack: 0.006 });
+      voice(pair, at * 1.003, 1.6, { type: 'sine', volume: 0.37, attack: 0.008 });
+      voice(rim, at * 2.71, 0.5, { type: 'sine', volume: 1, attack: 0.003 });
+      bells['bellHand' + name + n] = pair;
+      bells['bellRim' + name + n] = rim;
+    }
+  }
+  // 🔔 rax's other bells.
+  // A wave of a game begun, or a room of the zombies cleared (sfx.mjs waveDing): lower each wave. (The first four.)
+  for (let count = 0; count < 4; count++) {
+    const out = blank(0.25), pitch = note(3 - count);
+    voice(out, pitch, 0.23, { type: 'sine', volume: 0.075 });
+    voice(out, pitch * 2, 0.08, { type: 'sine', volume: 0.025 });
+    bells['waveDing' + count] = out;
+  }
+  // A hit of one's own landing (sfx.mjs hitDing, dingNotes): lower the more it took: under 25, 50, 75, and over.
+  [587, 494, 415, 349].forEach((f, i) => {
+    const out = blank(0.2);
+    voice(out, f, 0.18, { type: 'sine', volume: 0.06 });
+    voice(out, f * 2, 0.18 * 0.45, { type: 'triangle', volume: 0.014 });
+    bells['hitDing' + i] = out;
+  });
+  // News of a release (sfx.mjs releaseDing): one strike with a bright attack.
+  bells.releaseDing = blank(0.7);
+  voice(bells.releaseDing, 880, 0.68, { type: 'sine', volume: 0.055, attack: 0.003 });
+  voice(bells.releaseDing, 2222, 0.23, { type: 'sine', volume: 0.016, attack: 0.002 });
+  // The pool clock's speaker (water-sfx.mjs clockBeep, run here as it is, at 24 kHz): a second, every
+  // fifth second, each of the last five (two beeps), and the last of all (three).
+  for (const [name, left] of [['clockBeep', 7], ['clockBeepFifth', 10], ['clockBeepLast', 3], ['clockBeepEnd', 1]]) {
+    const raw = clockBeep(left), out = blank(raw.length / 24000);
+    for (let i = 0; i < out.length; i++) {
+      const at = i * 24000 / RATE, k = Math.floor(at);
+      out[i] = (raw[k] || 0) + ((raw[k + 1] || 0) - (raw[k] || 0)) * (at - k);
+    }
+    bells[name] = out;
   }
   // The skateboard (skate-sfx.mjs). rax runs one pink grain through a band for each wheel, a thin
   // bearing tone for each, the same grain low through a wooden band for the deck, and under them the
@@ -149,7 +414,7 @@ export function sounds() {
   const mats = {};
   for (const [name, hit] of [['matLoad0', 0], ['matLoad1', 0.45], ['matLoad2', 0.9]]) {
     const out = blank(0.32);
-    voice(out, 138 + 68 * hit, 0.25 + 0.04 * hit, { type: 'triangle', volume: 0.04 + 0.042 * hit, slide: 0.49 - 0.24 * hit, attack: 0.008 - 0.005 * hit });
+    voice(out, 138 + 68 * hit, 0.25 + 0.04 * hit, { type: 'triangle', volume: 0.04 + 0.042 * hit, slide: 0.49 - 0.24 * hit, attack: 0.008 - 0.005 * hit, sweep: 0.16, hold: 0.065 });
     if (hit > 0) noise(out, 0.055, { from: 680 + 900 * hit, to: 190, volume: 0.024 * hit, seed: 31 });
     mats[name] = out;
   }
@@ -191,7 +456,7 @@ export function sounds() {
     heads['reelStop' + i] = stop;
   });
   heads.reelTick = blank(0.03);
-  voice(heads.reelTick, 1350, 0.026, { volume: 0.012, slide: 780 / 1350 });
+  voice(heads.reelTick, 1350, 0.026, { volume: 0.012, slide: 780 / 1350, attack: 0.002 });
   heads.headsWin = blank(0.5);
   [659, 831, 988, 1319].forEach((f, i) => voice(heads.headsWin, f, 0.21, { volume: 0.04, type: 'sine', at: i * 0.085 }));
   heads.bitewarn = blank(0.12);
@@ -201,14 +466,15 @@ export function sounds() {
   heads.headpop = blank(0.28);
   voice(heads.headpop, 220, 0.22, { volume: 0.026, type: 'sine', slide: 0.5 });
   voice(heads.headpop, 250, 0.17, { volume: 0.012, type: 'sine', slide: 330 / 250, at: 0.085 });
-  // 🌊 Midlife (sfx.mjs flatline, the ring's warning chime).
+  // 🌊 Midlife (sfx.mjs vitals 'flatline': the monitor's note held for a beat, then tumbling down; midlifeChime: two
+  // little bubbles just before the ring closes, each scooping up in its first 65 and 75 ms).
   const flatline = blank(0.75);
-  voice(flatline, 440, 0.34, { volume: 0.016, type: 'sine' });
-  voice(flatline, 330, 0.34, { volume: 0.016, type: 'sine', at: 0.15 });
-  voice(flatline, 220, 0.47, { volume: 0.016, type: 'sine', at: 0.26, slide: 0.94 });
+  voice(flatline, 440, 0.34, { volume: 0.016, type: 'sine', attack: 0.028, hold: 0.18 });
+  voice(flatline, 330, 0.32, { volume: 0.018, type: 'sine', attack: 0.032, at: 0.15 });
+  voice(flatline, 220, 0.47, { volume: 0.021, type: 'sine', attack: 0.038, at: 0.26, slide: 0.94 });
   const ringWarn = blank(0.62);
-  voice(ringWarn, 392, 0.28, { volume: 0.025, type: 'sine', attack: 0.024, slide: 1.26 });
-  voice(ringWarn, 554, 0.46, { volume: 0.021, type: 'sine', at: 0.14, slide: 1.19 });
+  voice(ringWarn, 392, 0.28, { volume: 0.025, type: 'sine', attack: 0.024, slide: 1.26, sweep: 0.065 });
+  voice(ringWarn, 554, 0.46, { volume: 0.021, type: 'sine', attack: 0.032, at: 0.14, slide: 1.19, sweep: 0.075 });
   // 🎨 The spray can (sfx.mjs spray, canRattle): a hiss of noise falling from 5600 to 3900 Hz, and the
   // pea's two clicks.
   const spray = blank(0.16);
@@ -261,11 +527,31 @@ export function sounds() {
     return looped(out);
   };
   const waveBed = bed([29, 40, 38, 26, 15, 7, 3], 61), drainBed = bed([38, 20, 28, 16, 8, 6, 11], 67);
-  // The shooter's ding (sfx.mjs hitDing): a sine and a thin triangle an octave over it; a kill is two, falling.
-  const killDing = blank(0.3);
-  for (const [hz, at] of [[330, 0], [247, 0.075]]) {
-    voice(killDing, hz, 0.18, { volume: 0.06, type: 'sine', at });
-    voice(killDing, hz * 2, 0.081, { volume: 0.014, type: 'triangle', at });
+  // 🔒 The safety's click (sfx.mjs:2804 safetyClick): a hat of noise falling from 3100 Hz to 950.
+  const safetyClick = blank(0.02);
+  noise(safetyClick, 0.016, { volume: 0.065, from: 3100, to: 950, seed: 83 });
+  // A spent gun thrown (sfx.mjs:2898 toss): a quarter second of rising air and a tone sliding up from 300 Hz.
+  const toss = blank(0.26);
+  noise(toss, 0.25, { volume: 0.025, from: 400, to: 2400, seed: 89 });
+  voice(toss, 300, 0.2, { slide: 1.6, volume: 0.015 });
+  // 💥 It goes off (sfx.mjs:2514 blast): falling noise, and the shock itself as smash-sfx.mjs makes it
+  // (pulse: 0.4 kg heard from 8 m, nothing under 65 Hz, its master a tenth).
+  const blast = blank(0.36);
+  noise(blast, 0.35, { volume: 0.05, from: 2400, to: 120, seed: 97 });
+  {
+    const p = pulse(0.4, 8, RATE).samples, w = 2 * Math.PI * 65 / RATE, alpha = Math.sin(w) / (2 * Math.SQRT1_2), cos = Math.cos(w), a0 = 1 + alpha;
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < Math.min(blast.length, p.length + Math.round(0.05 * RATE)); i++) {
+      const x = p[i] || 0, y = ((1 + cos) / 2 * (x + x2) - (1 + cos) * x1 + 2 * cos * y1 - (1 - alpha) * y2) / a0;
+      x2 = x1; x1 = x; y2 = y1; y1 = y;
+      blast[i] += y * 0.1 * MASTER;
+    }
+  }
+  // The shooter's ding (sfx.mjs hitDing, dingNotes): a sine and a thin triangle an octave over it; a kill is two, falling.
+  const killDing = blank(0.31);
+  for (const [hz, at, lasts] of [[330, 0, 0.14], [247, 0.075, 0.22]]) {
+    voice(killDing, hz, lasts, { volume: 0.06, type: 'sine', at });
+    voice(killDing, hz * 2, lasts * 0.45, { volume: 0.014, type: 'triangle', at });
   }
   // 💦 A body in the water (rax/water-sfx.mjs WaterSynth, run here as it is: its measured octave
   // envelopes, bubbles and gulps, at 24 kHz): coming in from a fall, a swimmer's stroke, and a leap out.
@@ -283,7 +569,61 @@ export function sounds() {
       water[name] = out;
     }
   }
-  return { ...water, drainBell, foghorn, waveBed, drainBed, killDing, spray, canRattle, shot, ricochet, pickup, ...stones, wheel, bearing, deck, ...(park ? { park } : {}), scuff, clack, pop, ...mats, ...heads, flatline, ringWarn };
+  // 🚶 The body's own sounds, and the camera's (sfx.mjs, as client.mjs asks for them). One render of each; rax draws
+  // the jump's pitch anew within 4% each time, and that is not here.
+  //   jump        a sine from 190 Hz up to 2.7 times that in 0.12 s, and a puff (sfx.mjs:2440)
+  //   doubleJump  a soft puff and two rising notes that settle a fifth apart (sfx.mjs:2455)
+  //   land0 … 2   a low note falling and a scuff, harder by the fall: at none, half and all of it (sfx.mjs:2493)
+  //   crouchDown, crouchUp   knees down, knees up (sfx.mjs:2428)
+  //   footLeft, footRight    a footfall at half a run's travel, the left foot's note under the right's (sfx.mjs:1959);
+  //               the title plays it louder by the pace. Not here: the wet accent on the off beat
+  //   eyeClick    into the body's own eye: the ring's first note, 35 ms (sfx.mjs:3479 ringMove(0), client.mjs:8305)
+  //   focusTone   the lens closing: a sine at 410 Hz rising by 1.12; the title plays it up to 870 Hz (sfx.mjs:1782)
+  const jump = blank(0.2);
+  voice(jump, 190, 0.17, { volume: 0.08, type: 'sine', slide: 2.7, sweep: 0.12 });
+  noise(jump, 0.03, { volume: 0.02, from: 2600, to: 900, seed: 101 });
+  const doubleJump = blank(0.3);
+  noise(doubleJump, 0.105, { volume: 0.024, from: 950, to: 4500, seed: 103 });
+  voice(doubleJump, 330, 0.18, { volume: 0.043, slide: 523 / 330, sweep: 0.055, attack: 0.005, hold: 0.048 });
+  voice(doubleJump, 659, 0.24, { type: 'sine', volume: 0.032, at: 0.052, slide: 784 / 659, sweep: 0.035, hold: 0.038 });
+  const lands = {};
+  for (const [n, hard] of [[0, 0], [1, 0.5], [2, 1]]) {
+    const out = lands[`land${n}`] = blank(0.12);
+    voice(out, 118, 0.11, { slide: 0.45, volume: 0.02 + 0.02 * hard });
+    noise(out, 0.07, { from: 900 + 700 * hard, to: 220, volume: 0.01 + 0.012 * hard, seed: 107 + n });
+  }
+  const crouchDown = blank(0.1), crouchUp = blank(0.08);
+  noise(crouchDown, 0.09, { volume: 0.03, from: 900, to: 220, seed: 113 });
+  voice(crouchDown, 120, 0.07, { volume: 0.02, type: 'sine', slide: 0.6 });
+  noise(crouchUp, 0.07, { volume: 0.02, from: 260, to: 800, seed: 127 });
+  voice(crouchUp, 90, 0.07, { volume: 0.02, type: 'sine', slide: 1.5 });
+  const feet = {};
+  for (const [name, pitch, seed] of [['footLeft', 165, 131], ['footRight', 184, 137]]) {
+    const out = feet[name] = blank(0.1), travel = 0.5;
+    voice(out, pitch, 0.092, { type: 'triangle', slide: 0.62, volume: 0.018 + 0.011 * travel });
+    noise(out, 0.04 + 0.035 * travel, { from: 920 + 740 * travel, to: 250, volume: 0.012 + 0.008 * travel, seed });
+  }
+  const eyeClick = blank(0.04);
+  voice(eyeClick, note(0), 0.035, { volume: 0.012, type: 'sine' });
+  const focusTone = blank(0.11);
+  voice(focusTone, 410, 0.10, { type: 'sine', volume: 0.014, slide: 1.12 });
+  // 🎯 The lock's sounds (client/Lock.luau; rax/client.mjs asks for them as a lock is taken, moved and let go).
+  //   lockOn, lockOff   lock-on's mode: a click, and two square notes climbing, 440 Hz then 660, or falling (sfx.mjs:2798 capsLock)
+  //   ringOpen    a lock's first target: the ring's first note and its third, 50 ms on (sfx.mjs:3405)
+  //   ringBack    a lock let go: the ring's fourth note, falling to 0.7 of itself (sfx.mjs:3492)
+  // (A lock moved on is the ring's note, sfx.mjs:3479 ringMove: `eyeClick`, which the title plays higher by the step.)
+  const locks = {};
+  for (const [name, first, second, seed] of [['lockOn', 440, 660, 163], ['lockOff', 660, 440, 167]]) {
+    const out = locks[name] = blank(0.18);
+    noise(out, 0.014, { volume: 0.05, from: 3400, to: 1200, seed });
+    voice(out, first, 0.07, { volume: 0.035, type: 'square' });
+    voice(out, second, 0.1, { volume: 0.035, type: 'square', at: 0.065 });
+  }
+  const ringOpen = blank(0.18), ringBack = blank(0.09);
+  voice(ringOpen, note(0), 0.08, { volume: 0.03 });
+  voice(ringOpen, note(2), 0.12, { volume: 0.03, at: 0.05 });
+  voice(ringBack, note(3), 0.08, { volume: 0.025, slide: 0.7 });
+  return { jump, doubleJump, ...lands, crouchDown, crouchUp, ...feet, eyeClick, focusTone, ...locks, ringOpen, ringBack, ...water, drainBell, foghorn, waveBed, drainBed, killDing, safetyClick, toss, blast, spray, canRattle, shot, ...ricochets, pickup, ...stones, ...bells, wheel, bearing, deck, ...(park ? { park } : {}), scuff, clack, pop, ...mats, ...heads, flatline, ringWarn, ...obby(), ...obbySing(), ...scream(), ...piano() };
 }
 
 // → a 16-bit mono WAV, its loudest sample at 0.89 of full. (A title sets each sound's own volume.)

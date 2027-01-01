@@ -3,12 +3,18 @@
 -- up the bank too), and each stone is its seed's Voronoi cell. Every stone is a fan from its
 -- middle with a worn edge: its corners come 7.5% in for the flat face, and the shared edge
 -- between two stones lies 25 mm down, which is all the grout there is.
+-- A stone on the bank has each edge split in two, so it follows the bank's curve (flagstones.mjs:262),
+-- and a face that crosses the lip is folded on the lip's own ring (flagstones.mjs:80 lipCrossing, :85 foldLip).
+--
+-- The bowl's own numbers are rax's, from shared/Shapes.luau (shapes.mjs writes it). The stone's size, its
+-- minerals, its arris and its grout are inside rax's flagstones() and are copied here by hand.
 --
 -- Pure numbers, in rax's metres with the court at 0: → { points = {x, y, z ...}, colors = {r, g, b ...},
 -- faces = {a, b, c ...} }, a colour to a point, indexes from 1.
 local Stones = {}
-local SIZE, HALF, SIDES = 1.3, 14, 96
-local COURT, BANK, LIP_HIGH, LIP_ANGLE = 10.3, 3.3, 4.1, 1.4
+local Shapes = require(script.Parent.Shapes)
+local SIZE, HALF, SIDES = 1.3, Shapes.bowl.half, Shapes.bowl.sides
+local COURT, LIP, LIP_HIGH = Shapes.bowl.court, Shapes.bowl.lip, Shapes.bowl.high
 local PALETTE = { 0x9b887b, 0x848d91, 0x948b9b, 0x879281, 0xa49986, 0x8e8881 }
 
 local function hash(i, k, s)
@@ -18,9 +24,17 @@ end
 
 -- The bowl's height at a distance from its middle: the bank's eight cone rings, as skate-bowl.mjs.
 local rings = {}
-for i = 0, 8 do
-	local a = i / 8 * LIP_ANGLE
-	rings[i + 1] = { COURT + BANK * math.sin(a) / math.sin(LIP_ANGLE), LIP_HIGH * (1 - math.cos(a)) / (1 - math.cos(LIP_ANGLE)) }
+for i = 1, #Shapes.bowl.rings, 2 do table.insert(rings, { Shapes.bowl.rings[i], Shapes.bowl.rings[i + 1] }) end
+-- How far along the marble a distance from the middle is (bowl-surface.mjs:50 extraRun, with the distance itself).
+local function run(r)
+	local far = math.min(r, COURT)
+	for i = 2, #rings do
+		local a, b = rings[i - 1], rings[i]
+		if r <= a[1] then break end
+		local reach = math.min(r, b[1]) - a[1]
+		far += reach * math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2) / (b[1] - a[1])
+	end
+	return far + math.max(0, r - LIP)
 end
 function Stones.height(r)
 	if r <= COURT then return 0 end
@@ -80,13 +94,30 @@ function Stones.build()
 	end
 
 	local points, colors, faces, cells, corners, bins = {}, {}, {}, {}, {}, {}
-	local HOLE = 3.6 + 0.14
-	local function point(u, v, drop, color)
-		local x, y, z, r = place(u, v)
-		if drop then y -= math.min(0.025, math.max(0, (HALF * math.cos(math.pi / SIDES) - r) * 0.04)) end
+	-- `reach`: how much of a stone's glow a point takes, 1 its middle, 0.85 its face, 0.35 its joint. `radii`: how far out it is.
+	local reach, radii = {}, {}
+	local HOLE = Shapes.mat.hole
+	local function put(x, y, z, r, color, glow)
 		table.insert(points, x); table.insert(points, y); table.insert(points, z)
 		table.insert(colors, color[1]); table.insert(colors, color[2]); table.insert(colors, color[3])
-		return #points // 3
+		table.insert(reach, glow); table.insert(radii, r)
+		return #reach
+	end
+	local function point(u, v, drop, color, glow)
+		local x, y, z, r = place(u, v)
+		if drop then y -= math.min(0.025, math.max(0, (HALF * math.cos(math.pi / SIDES) - r) * 0.04)) end
+		return put(x, y, z, r, color, glow)
+	end
+	-- Where the edge from point `a` to point `b` crosses the lip: a new point on the lip's ring, as deep under the
+	-- marble there as the two are, in their colour between (flagstones.mjs:80 lipCrossing, :89 cut).
+	local lipRun = run(LIP)
+	local function crossing(a, b)
+		local t = (lipRun - run(radii[a])) / (run(radii[b]) - run(radii[a]))
+		local function mix(k, list) return list[a * 3 - k] + (list[b * 3 - k] - list[a * 3 - k]) * t end
+		local x, z = mix(2, points), mix(0, points)
+		local k = LIP / math.sqrt(x * x + z * z)
+		local dipA, dipB = points[a * 3 - 1] - Stones.height(radii[a]), points[b * 3 - 1] - Stones.height(radii[b])
+		return put(x * k, LIP_HIGH + dipA + (dipB - dipA) * t, z * k, LIP, { mix(2, colors), mix(1, colors), mix(0, colors) }, reach[a] + (reach[b] - reach[a]) * t)
 	end
 	local count = 0
 	for i = -n, n do
@@ -143,7 +174,7 @@ function Stones.build()
 				table.insert(corners[joint], note)
 			end
 			local gx, gy, gz = place(cu, cv)
-			local cell = { id = #cells + 1, x = gx, y = gy, z = gz, step = note, border = {}, first = #points // 3 + 1, count = 1 + 2 * #poly }
+			local cell = { id = #cells + 1, x = gx, y = gy, z = gz, step = note, border = {}, first = #points // 3 + 1, count = 0 }
 			local lowX, highX, lowZ, highZ = math.huge, -math.huge, math.huge, -math.huge
 			for j, p in poly do
 				local x, _, z = place(p[1], p[2])
@@ -158,27 +189,63 @@ function Stones.build()
 				end
 			end
 			table.insert(cells, cell)
-			local c = point(cu, cv, false, middle)
-			local inner, outer = {}, {}
+			-- (A stone whose middle is within a stone's size of the bank is cut finer: flagstones.mjs:194 onBank.)
+			local onBank = rOf(math.min(math.sqrt(cu * cu + cv * cv), most)) > COURT - SIZE
+			local c = point(cu, cv, false, middle, 1)
+			local inner, outer, innerMid, outerMid = {}, {}, {}, {}
+			local function worn(u, v) return point(u + (cu - u) * 0.075, v + (cv - v) * 0.075, false, face, 0.85) end
 			for j, p in poly do
-				inner[j] = point(p[1] + (cu - p[1]) * 0.075, p[2] + (cv - p[2]) * 0.075, false, face)
-				outer[j] = point(p[1], p[2], true, joint)
+				inner[j] = worn(p[1], p[2])
+				outer[j] = point(p[1], p[2], true, joint, 0.35)
+				if onBank then
+					local q = poly[j % #poly + 1]
+					innerMid[j] = worn((p[1] + q[1]) / 2, (p[2] + q[2]) / 2)
+					outerMid[j] = point((p[1] + q[1]) / 2, (p[2] + q[2]) / 2, true, joint, 0.35)
+				end
+			end
+			-- A face, folded on the lip when it crosses it: the corner alone on its side keeps a triangle, and
+			-- the other two a four-sided piece (flagstones.mjs:105).
+			local cuts = {}
+			local function cut(a, b)
+				local low, high = math.min(a, b), math.max(a, b)
+				local key = low * 1048576 + high
+				cuts[key] = cuts[key] or crossing(low, high)
+				return cuts[key]
+			end
+			local function tri(a, b, d)
+				local ids = { a, b, d }
+				local over = { radii[a] > LIP, radii[b] > LIP, radii[d] > LIP }
+				if onBank and not (over[1] == over[2] and over[2] == over[3]) then
+					local i = if over[2] == over[3] then 1 elseif over[3] == over[1] then 2 else 3
+					local j, k = i % 3 + 1, (i + 1) % 3 + 1
+					local p, q = cut(ids[i], ids[j]), cut(ids[i], ids[k])
+					ids = { ids[i], p, q, p, ids[j], ids[k], p, ids[k], q }
+				end
+				for _, id in ids do table.insert(faces, id) end
 			end
 			for j = 1, #poly do
 				local next = j % #poly + 1
-				for _, id in { c, inner[j], inner[next], inner[j], outer[j], outer[next], inner[j], outer[next], inner[next] } do table.insert(faces, id) end
+				-- (rax goes round a stone the other way, so its arris is split from this edge's far inner corner: flagstones.mjs:269-276.)
+				if onBank then
+					tri(c, inner[j], innerMid[j]); tri(c, innerMid[j], inner[next])
+					tri(inner[j], outer[j], innerMid[j]); tri(outer[j], outerMid[j], innerMid[j])
+					tri(innerMid[j], outerMid[j], inner[next]); tri(outerMid[j], outer[next], inner[next])
+				else
+					tri(c, inner[j], inner[next]); tri(inner[j], outer[j], inner[next]); tri(outer[j], outer[next], inner[next])
+				end
 			end
+			cell.count = #reach - cell.first + 1
 			count += 1
 		end
 	end
-	built = { points = points, colors = colors, faces = faces, stones = count, most = most, cells = cells, bins = bins }
+	built = { points = points, colors = colors, faces = faces, reach = reach, stones = count, most = most, cells = cells, bins = bins }
 	return built
 end
 
 -- The stone under a point of the ground (metres, Roblox's x and z), or nil: off the marble, or on the mat.
 function Stones.under(x, z)
 	local r = math.sqrt(x * x + z * z)
-	if not built or r >= HALF or r < 3.74 then return nil end
+	if not built or r >= HALF or r < Shapes.mat.hole then return nil end
 	for _, cell in built.bins[math.floor(x) * 64 + math.floor(z)] or {} do
 		local inside, border = false, cell.border
 		local a = border[#border]
@@ -189,6 +256,16 @@ function Stones.under(x, z)
 		if inside then return cell end
 	end
 	return nil
+end
+
+-- A point of the ground inside the mat's hole → where it is drawn, on the hole's edge, and whether it was inside.
+-- The hole is 64 straight sides, as the mat's ring is drawn (flagstones.mjs:284 holed; view.mjs:1417).
+function Stones.rim(x, z)
+	local r, turn = math.sqrt(x * x + z * z), 2 * math.pi / Shapes.mat.sides
+	local a = math.atan2(x, z)
+	local edge = Shapes.mat.hole * math.cos(turn / 2) / math.cos(a - (math.floor(a / turn) + 0.5) * turn)
+	if r >= edge or r == 0 then return x, z, r == 0 end
+	return x / r * edge, z / r * edge, true
 end
 
 -- A stone's note as a frequency: G A B D E from the G at 49 Hz up.

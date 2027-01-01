@@ -20,10 +20,7 @@ return function(shared)
 	local event = shared:WaitForChild("Midlife")
 	local function sound(name, loud)
 		if not heard[name] then return end
-		local s = Instance.new("Sound")
-		s.SoundId, s.Volume, s.Parent = heard[name], loud, game:GetService("SoundService")
-		s:Play()
-		game:GetService("Debris"):AddItem(s, 3)
+		require(script.Parent:WaitForChild("Audio")).play(name, { volume = loud, life = 3 }) -- (rax's mixer: client/Audio.luau)
 	end
 	local scene, motes, run = nil, {}, nil
 
