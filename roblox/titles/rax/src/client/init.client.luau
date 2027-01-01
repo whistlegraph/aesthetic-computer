@@ -39,6 +39,8 @@ task.spawn(function() require(script:WaitForChild("Surface"))(Shared) end)
 task.spawn(function() require(script:WaitForChild("Tramp"))() end)
 task.spawn(function() require(script:WaitForChild("Song"))(Shared) end)
 task.spawn(function() require(script:WaitForChild("Bells"))(Shared) end)
+task.spawn(function() require(script:WaitForChild("Piano"))(Shared) end) -- (🎹 the piano in the walkway's floor)
+task.spawn(function() require(script:WaitForChild("MidiPad"))(Shared) end) -- (🎛️ the pad on the rail that voices it)
 task.spawn(function() require(script:WaitForChild("Flip"))(Shared) end) -- (the flips, the duck, and rax's controls: client/Io.luau)
 task.spawn(function() require(script:WaitForChild("Board"))(Shared) end)
 task.spawn(function() require(script:WaitForChild("Heads"))(Shared) end)
@@ -55,6 +57,7 @@ task.spawn(function() pcall(function() require(script:WaitForChild("Weather"))(S
 task.spawn(function() pcall(function() require(script:WaitForChild("Pulse")).start(Shared) end) end) -- (💓 this screen's frame rate, told to the room each half minute)
 require(script:WaitForChild("Kite")).start()
 require(script:WaitForChild("Gun"))(Shared)
+require(script:WaitForChild("Focus")).start(Shared) -- (🖥️ going in to a screen: the eye after Gun's, each frame)
 -- X drops what is in the hand, or takes what lies near (rax/INPUT.md: drop held item).
 do
 	local use, wasX = Shared:WaitForChild("Use"), false

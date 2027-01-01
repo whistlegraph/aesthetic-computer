@@ -48,7 +48,14 @@ function Slim.fix(mesh)
 		faces[name] = faces[name] or {}
 		for i, k in ks do faces[name][k] = cs[i] end
 	end
-	local made, fixed = pcall(function() return Assets:CreateEditableMeshAsync(content, { FixedSize = true }) end)
+	-- Several meshes are made at once as the room comes up, and each holds its growing copy until its fixed one
+	-- exists, so a refusal here is often only the crowd: ask again for a while before keeping the growing one.
+	local made, fixed = false, nil
+	for try = 1, 12 do
+		made, fixed = pcall(function() return Assets:CreateEditableMeshAsync(content, { FixedSize = true }) end)
+		if made and fixed then break end
+		task.wait(0.5 + try * 0.15)
+	end
 	if not made or not fixed then return plain end
 	local points, inks, seen = {}, {}, {}
 	for _, v in fixed:GetVertices() do

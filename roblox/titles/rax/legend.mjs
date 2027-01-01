@@ -130,23 +130,26 @@ for (const input of ['pad', 'keys']) {
 
 // 🛹 A board's keys, for a while after getting on (rax/view.mjs:10287, :390 legendRows). Only the rows whose
 // every control the room reads are kept (rax/INPUT.md:870 R3): `reads` is what client/Io.luau and Gun.luau read.
-const reads = { pad: ['LS', 'RS', 'A', 'B', 'X', 'Y', 'L3', 'R3', 'LT', 'RT'], keys: ['w', 'a', 's', 'd', 'space', 'shift', 'c', 'x', 'b', 'z', 'f', 'e'] };
+const reads = { pad: ['LS', 'RS', 'A', 'B', 'X', 'Y', 'L3', 'R3', 'LT', 'RT', 'RB'], keys: ['w', 'a', 's', 'd', 'space', 'shift', 'c', 'x', 'b', 'z', 'f', 'e', 'caps', 'tab', '[', ']'] };
 const read = input => row => row.every(s => !(s.b || s.k) || reads[input].includes(s.b || s.k));
 const ride = Object.fromEntries(['pad', 'keys'].map(input =>
   [input, keep(legendSpanRows(input, {}, SKATE_LEGEND[input], hintSpans, THEME.dim).map(said).filter(read(input)))]));
 
 // 👇 A control that is down says what it does (rax/view.mjs:10360, rax/hud.mjs:534 heldControlHints), in the
 // room's own cases: on foot, with the gun, with a thing in hand, in the pool, on the board and in the air on it.
-const CODES = { w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', space: 'Space', shift: 'ShiftLeft', ctrl: 'ControlLeft', alt: 'AltLeft', c: 'KeyC', x: 'KeyX', z: 'KeyZ', b: 'KeyB', f: 'KeyF', e: 'KeyE' };
+const CODES = { w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', space: 'Space', shift: 'ShiftLeft', ctrl: 'ControlLeft', alt: 'AltLeft', c: 'KeyC', x: 'KeyX', z: 'KeyZ', b: 'KeyB', f: 'KeyF', e: 'KeyE',
+  caps: 'CapsLock', tab: 'Tab', '[': 'BracketLeft', ']': 'BracketRight' }; // (🎯 the lock's keys: client/Lock.luau)
 const body = { wrist: false, povkite: true, third: false, cameraStick: false };
 const cases = {
   foot: body, gun: { ...body, gun: true, item: true, carryingGear: true }, item: { ...body, item: true, carryingGear: true },
   swim: { ...body, swimming: true }, board: { ...body, board: 'skateboard', vehicle: 'step off' },
   boardAir: { ...body, board: 'skateboard', vehicle: 'step off', air: true },
+  // (🎯 Locked on, with the gun and with empty hands: client/Lock.luau. rax/hud.mjs:494-511.)
+  lock: { ...body, gun: true, item: true, carryingGear: true, locked: true }, lockBare: { ...body, locked: true },
 };
 const captions = {};
 for (const input of ['pad', 'keys']) for (const [name, context] of Object.entries(cases)) {
-  const controls = input === 'pad' ? [...reads.pad, 'D<'] : Object.keys(CODES);
+  const controls = input === 'pad' ? [...reads.pad, 'D<', 'D>'] : Object.keys(CODES);
   for (const control of controls) {
     const row = heldControlHints({}, 0, input, [input === 'pad' ? control : CODES[control]], context)[0];
     if (!row) continue;

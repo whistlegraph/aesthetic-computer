@@ -32,14 +32,17 @@
 -- (`Legend.family`, by UserInputService:GetStringForKeyCode(ButtonA) == "ButtonCross", as Roblox's reference
 -- for that method gives it) for the day rax draws them.
 --
--- Not here: rax's wrist and its whole list of keys (no wrist in this room), a thing aimed at, the lock, a
+-- Not here: rax's wrist and its whole list of keys (no wrist in this room), a thing aimed at, the lock's name
+-- and keys under its box (view.mjs:10144; its controls say what they do here while down, client/Lock.luau), a
 -- drone, a game's own legend, the debug chord, the throw; the place rax's packer finds for the first line when
 -- other rows stand in the corner (it is stood over them, 2 clear); the 200 ms a key list takes to open.
 local Legend = {} -- (its measuring is plain Luau, which tests/legend.luau runs outside Roblox: the services are asked for in Legend.new)
 
-local PAD = { A = "ButtonA", B = "ButtonB", X = "ButtonX", Y = "ButtonY", L3 = "ButtonL3", R3 = "ButtonR3", ["D<"] = "DPadLeft" }
+local PAD = { A = "ButtonA", B = "ButtonB", X = "ButtonX", Y = "ButtonY", L3 = "ButtonL3", R3 = "ButtonR3", ["D<"] = "DPadLeft",
+	RB = "ButtonR1", ["D>"] = "DPadRight" } -- (🎯 the lock's: client/Lock.luau)
 local KEYS = { w = { "W" }, a = { "A" }, s = { "S" }, d = { "D" }, space = { "Space" }, shift = { "LeftShift", "RightShift" }, ctrl = { "LeftControl" },
-	alt = { "LeftAlt", "RightAlt" }, c = { "C" }, x = { "X" }, z = { "Z" }, b = { "B" }, f = { "F" }, e = { "E" } }
+	alt = { "LeftAlt", "RightAlt" }, c = { "C" }, x = { "X" }, z = { "Z" }, b = { "B" }, f = { "F" }, e = { "E" },
+	caps = { "CapsLock" }, tab = { "Tab" }, ["["] = { "LeftBracket" }, ["]"] = { "RightBracket" } }
 local STICK, PULL = 0.3, 0.1 -- how far a stick or a trigger is before it is down (this room's own: rax's is in its pad reader)
 local METRES = 0.3 -- to a stud
 
@@ -291,6 +294,7 @@ function Legend.new(gui, Type, Baked, Gait, Feel)
 			-- A control that is down (view.mjs:10356-10380), once the first 14 s are over.
 			local tool = body:FindFirstChildOfClass("Tool")
 			caseName = if riding then (if ride and ride.air then "boardAir" else "board") elseif swimming then "swim"
+				elseif player:GetAttribute("Locked") then (if body:FindFirstChild(Feel.GUN) then "lock" else "lockBare") -- (🎯 client/Lock.luau)
 				elseif body:FindFirstChild(Feel.GUN) then "gun" elseif tool then "item" else "foot"
 			local said = if learning then nil else L.captions[input][caseName]
 			local captions = Legend.captions(L, memory, now, input .. caseName, said, down)

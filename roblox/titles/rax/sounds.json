@@ -910,5 +910,61 @@
   "obbyCrown": {
     "id": "86393599712212",
     "hash": "209881365c101fc7"
+  },
+  "lockOn": {
+    "id": "118712546200760",
+    "hash": "318aad64c2329907"
+  },
+  "lockOff": {
+    "id": "95533307144019",
+    "hash": "e97aa74ba8e9feb5"
+  },
+  "ringOpen": {
+    "id": "111045228600266",
+    "hash": "08dc3a49808acbc5"
+  },
+  "ringBack": {
+    "id": "108516184638667",
+    "hash": "2bd3380090f2f893"
+  },
+  "pianoTone": {
+    "id": "121044471966572",
+    "hash": "a36b9ceed7562c72"
+  },
+  "padTick1": {
+    "id": "112782954894264",
+    "hash": "c0e42b104d4b17ab"
+  },
+  "padTick2": {
+    "id": "122050957859450",
+    "hash": "74b3361147ea1dbf"
+  },
+  "padTick3": {
+    "id": "94218496408383",
+    "hash": "a268cac1cb9b9e6c"
+  },
+  "padTick4": {
+    "id": "120710798290584",
+    "hash": "f49f0f5bd48f23c2"
+  },
+  "padTick5": {
+    "id": "132752608393348",
+    "hash": "f6d14dfeaa16a6db"
+  },
+  "padTick6": {
+    "id": "88101950780146",
+    "hash": "bc2d7700c887ffca"
+  },
+  "padTick7": {
+    "id": "80442712989195",
+    "hash": "b8644eae37b5dc07"
+  },
+  "padTick8": {
+    "id": "113393553781011",
+    "hash": "adb23fb547e00196"
+  },
+  "padTick9": {
+    "id": "135276632419854",
+    "hash": "d54c51b2cfb6a353"
   }
 }

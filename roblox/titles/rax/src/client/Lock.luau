@@ -85,6 +85,7 @@ local tapShot, touched, wasMiddle = nil, nil, false
 local lastYaw, lastPitch = 0, 0
 local seenAt, seenT, going = nil, 0, Vector3.zero
 local gui, edge, arms, plate, point, diamond, seek, seekUnit, edgeKey = nil, {}, {}, nil, nil, {}, nil, nil, nil
+local drawn = false -- the lock's corners are on the screen
 
 local function wrap(a) return (a + math.pi) % (2 * math.pi) - math.pi end
 local function sound(name, rate)
@@ -332,6 +333,7 @@ function Lock.rest()
 	for _, dot in diamond do dot.shade.Visible, dot.face.Visible = false, false end
 	if plate then plate.Visible, point.Visible = false, false end
 	if seek then seek.Visible = false end
+	drawn = false
 end
 
 function Lock.step(dt, yaw, pitch)
@@ -569,11 +571,15 @@ function Lock.mark(camera, unit, mid, armed)
 	end
 	if seek then seek.Visible = seeking end
 	if not lock then
-		for _, arm in arms do arm.shade.Visible, arm.face.Visible = false, false end
-		for _, dot in diamond do dot.shade.Visible, dot.face.Visible = false, false end
-		plate.Visible, point.Visible = false, false
+		if drawn then
+			drawn = false
+			for _, arm in arms do arm.shade.Visible, arm.face.Visible = false, false end
+			for _, dot in diamond do dot.shade.Visible, dot.face.Visible = false, false end
+			plate.Visible, point.Visible = false, false
+		end
 		return false
 	end
+	drawn = true
 	-- The target's box on the screen (view.mjs:13629-13673), in HUD pixels from the middle, y up.
 	local at, half = place(lock.c)
 	local left, right, bottom, top = math.huge, -math.huge, math.huge, -math.huge

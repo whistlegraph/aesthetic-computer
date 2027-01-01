@@ -9,6 +9,9 @@
 --   leap      L3                   Space                         Jump      (INPUT.md:96, 399: jump off a board)
 --   kick      —                    C                             —         (INPUT.md:1003: a kickflip, on a board in the air)
 --   ollie     A or R3              (S twice: `back`)             Ollie     (INPUT.md:95)
+--   focus     RB                   F, E                          Focus     (INPUT.md:81, 394, 622, 700: in to an aimed screen, and out)
+--   leave     —                    —                             Back      (INPUT.md:702: out of a screen)
+--   press     RT                   (a click: client/Focus.luau)  the screen itself   (INPUT.md:83, 524)
 --   lock      RB                   —                             (a tap on the target)   (INPUT.md:394, 498: tap for auto-lock, hold for the nearest enemy)
 --   caps      —                    Caps Lock                     —         (INPUT.md:621: auto-lock, on and off)
 --   hunt      —                    Tab                           —         (INPUT.md:646; the middle button too, INPUT.md:615: client/Lock.luau reads it)
@@ -31,7 +34,8 @@
 -- left of it, and the row above is what is in hand: squares of 68 with 9 between them, or 80 and 12 when
 -- the screen's shorter side is 600 or more. A cap is lit while its finger is down and for 110 ms after.
 -- Not here: rax's sprites on the caps (they are plain squares with their word), the moves written over
--- them, Talk (Roblox's own chat button is there), Ride, Focus and Use (nothing here is used by a cap).
+-- them, Talk (Roblox's own chat button is there), Ride and Use (nothing here is used by a cap). Focus and
+-- Back (touch.mjs:17, :41) are shown when client/Focus.luau says so: Io.glass.focus, Io.glass.back.
 local Players, Input, Run = game:GetService("Players"), game:GetService("UserInputService"), game:GetService("RunService")
 local Io = { down = {}, pressed = {}, released = {}, glass = {}, muted = {} } -- (muted: a word another has taken for now, by name)
 
@@ -45,6 +49,9 @@ local BIND = {
 	kick = { keys = { "C" } },
 	ollie = { pad = { "ButtonA", "ButtonR3" }, cap = "ollie" },
 	back = { keys = { "S" } },
+	focus = { keys = { "F", "E" }, pad = { "ButtonR1" }, cap = "focus" },
+	leave = { cap = "back" },
+	press = { pad = { "ButtonR2" } },
 	lock = { pad = { "ButtonR1" } },
 	caps = { keys = { "CapsLock" } },
 	hunt = { keys = { "Tab" } },
@@ -54,8 +61,8 @@ local BIND = {
 }
 Io.BIND = BIND
 -- A cap's colour (rax/touch.mjs:22, 37, 41, 49, 50).
-local CAPS = { duck = Color3.fromHex("b0e9ab"), fire = Color3.fromHex("ff9078"), drop = Color3.fromHex("c7b2ff"), ollie = Color3.fromHex("ffb764") }
-local ORDER = { "duck", "ollie", "fire", "drop" } -- (duck beside Jump, then the row above from the right)
+local CAPS = { duck = Color3.fromHex("b0e9ab"), fire = Color3.fromHex("ff9078"), drop = Color3.fromHex("c7b2ff"), ollie = Color3.fromHex("ffb764"), focus = Color3.fromHex("8be2ff"), back = Color3.fromHex("ff9078") }
+local ORDER = { "duck", "ollie", "fire", "drop", "focus", "back" } -- (duck beside Jump, then the row above from the right)
 local KEPT = 0.11 -- seconds a cap stays lit after its finger lifts (INPUT.md:679)
 
 local actions, caps, fingers, asked = {}, {}, {}, {}
@@ -189,7 +196,7 @@ function Io.start(shared)
 		local alive = human ~= nil and human.Health > 0
 		local riding = alive and body:GetAttribute("Riding") == true
 		local tool = alive and body:FindFirstChildOfClass("Tool") or nil
-		local show = { duck = alive, ollie = riding, fire = alive and not riding and tool ~= nil and tool.Name == "SMG", drop = tool ~= nil }
+		local show = { duck = alive, ollie = riding, fire = alive and not riding and tool ~= nil and tool.Name == "SMG", drop = tool ~= nil, focus = alive and Io.glass.focus == true, back = alive and Io.glass.back == true }
 		local view = workspace.CurrentCamera.ViewportSize
 		local large = math.min(view.X, view.Y) >= 600
 		local side, gap, margin = if large then 80 else 68, if large then 12 else 9, if large then 20 else 10
