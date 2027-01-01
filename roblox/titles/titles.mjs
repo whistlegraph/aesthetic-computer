@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, copyFi
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { config, id, main as explorer, request } from '../../toolchain/robloxplorer/robloxplorer.mjs';
+import { say } from './say.mjs';
 
 const here = import.meta.dirname;
 const BASEPLATE = 95206881, DEVICES = ['desktop', 'mobile', 'tablet', 'console', 'vr'];
@@ -91,6 +92,8 @@ async function publish(slug, live) {
     const version = result.result.versionNumber;
     copyFileSync(file, at(slug, 'build', `v${version}.rbxlx`));
     writeFileSync(at(slug, 'build', `v${version}.json`), JSON.stringify({ at: new Date().toISOString(), ...result }, null, 2) + '\n');
+    // Running servers keep the old version. A title with a wire is told, and moves its players.
+    result.told = await say(slug, `!version ${version}`).catch(() => null);
   }
   return result;
 }

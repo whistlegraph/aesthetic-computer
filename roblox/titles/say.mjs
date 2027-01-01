@@ -3,6 +3,7 @@
 //
 //   node say.mjs <slug> words…     say it, then wait for each server's answer
 //   node say.mjs <slug>            who is there, by what they play on
+//   node say.mjs rax "+block red 8 2 8; ramp ahead 24"   orders for the raX room (rax/src/shared/Build.luau)
 //
 // A line reaches only servers that are running: with nobody in the game, nobody hears it.
 import { readFileSync } from 'node:fs';
@@ -15,8 +16,8 @@ const wait = ms => new Promise(ok => setTimeout(ok, ms));
 
 // The line as the room reads it: "<sent, in ms> <id> <words>". Wire.luau is the other end.
 export const line = (words, sent = Date.now(), name = Math.random().toString(36).slice(2, 8)) => `${sent} ${name} ${words}`;
-// A server's answer "<id> <late, in ms> <players>" → { id, late, players }.
-export const heard = value => { const [name, late, players] = String(value).split(' '); return { id: name, late: +late, players: +players }; };
+// A server's answer "<id> <late, in ms> <players> <built> <shown>" → { id, late, players, built, shown }.
+export const heard = value => { const [name, late, players, built = 0, shown = 1] = String(value).split(' '); return { id: name, late: +late, players: +players, built: +built, shown: +shown === 1 }; };
 
 async function wire(slug) {
   const { target } = JSON.parse(readFileSync(resolve(here, slug, 'title.json'), 'utf8'));
@@ -40,7 +41,7 @@ export async function say(slug, words, patience = 5000) {
   // shownMs is by the server's clock against ours; seenHereMs is all ours, and includes the asking.
   while (Date.now() - sent < patience) {
     const servers = (await answers('heard')).map(heard).filter(answer => answer.id === name);
-    if (servers.length) return { said: words, takenByRobloxMs: taken, servers: servers.map(({ late, players }) => ({ shownMs: late, players })), seenHereMs: Date.now() - sent };
+    if (servers.length) return { said: words, takenByRobloxMs: taken, servers: servers.map(({ late, players, built, shown }) => ({ shownMs: late, players, built, ...(shown ? {} : { note: 'Roblox could not check the words, so they were not shown.' }) })), seenHereMs: Date.now() - sent };
     await wait(150);
   }
   return { said: words, takenByRobloxMs: taken, servers: [], note: `No server answered in ${patience / 1000} s. Is anybody in the game?` };

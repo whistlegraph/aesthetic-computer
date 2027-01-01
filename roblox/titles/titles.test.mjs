@@ -16,7 +16,8 @@ test('review catches links, missing keywords and long names', () => {
 test('a line is sent as the room reads it, and its answer is read back', () => {
   assert.match(line('hello, room'), /^\d{13} [a-z0-9]+ hello, room$/);
   assert.equal(line('hi', 1000, 'a1b2'), '1000 a1b2 hi');
-  assert.deepEqual(heard('a1b2 420 3'), { id: 'a1b2', late: 420, players: 3 });
+  assert.deepEqual(heard('a1b2 420 3'), { id: 'a1b2', late: 420, players: 3, built: 0, shown: true });
+  assert.deepEqual(heard('a1b2 420 3 6 0'), { id: 'a1b2', late: 420, players: 3, built: 6, shown: false });
 });
 test('luau literals', () => assert.equal(luau({ a: [1, 'x"\n', true, null] }), '{["a"]={1,"x\\"\\n",true,nil}}'));
 

@@ -1,7 +1,8 @@
 -- A bare room for rax: a floor, a wall of words and a wire from outside.
 local Players, RunService = game:GetService("Players"), game:GetService("RunService")
 local Shared = game.ReplicatedStorage:WaitForChild("Rax")
-local Wire, Baked = require(Shared.Wire), require(Shared.Baked)
+local Wire, Build, Baked = require(Shared.Wire), require(Shared.Build), require(Shared.Baked)
+local Works = require(script.Works)
 
 local night, ink, white, lime = Color3.fromRGB(20, 14, 48), Color3.fromRGB(8, 6, 20), Color3.new(1, 1, 1), Color3.fromRGB(190, 255, 120)
 local function part(size, at, color)
@@ -39,11 +40,56 @@ local function answer(key, value, seconds)
 	if map then task.spawn(pcall, function() map:SetAsync(key .. "-" .. server, value, seconds) end) end
 end
 
+-- Words from outside are no player's, and Roblox checks words only as somebody's
+-- who is in the server: the room's owner if here, else whoever is. Words it
+-- cannot check are not shown.
+local function clean(words)
+	local sender
+	for _, player in Players:GetPlayers() do
+		if not sender or player.UserId == game.CreatorId then sender = player.UserId end
+	end
+	if not sender then return nil end
+	local ok, checked = pcall(function()
+		return game:GetService("TextService"):FilterStringAsync(words, sender):GetNonChatStringForBroadcastAsync()
+	end)
+	return if ok then checked else nil
+end
+local works = Works.new(clean)
+
+-- A server keeps the room it started with. When a newer one is published,
+-- everybody here is carried to a new server of their own, which runs it.
+local moving = false
+local function move()
+	if moving then return end
+	moving = true
+	said.Text = "a newer room is ready: taking you there"
+	task.wait(3)
+	local Teleport = game:GetService("TeleportService")
+	local ok = pcall(function()
+		local options = Instance.new("TeleportOptions")
+		options.ReservedServerAccessCode = Teleport:ReserveServer(game.PlaceId)
+		Teleport:TeleportAsync(game.PlaceId, Players:GetPlayers(), options)
+	end)
+	if not ok then said.Text, moving = "a newer room is ready: leave and come back", false end
+end
+
+-- A line is words for the wall, or with a "+" it is orders for the room.
 local function hear(data)
 	local line = Wire.read(data, DateTime.now().UnixTimestampMillis)
 	if not line then return end
-	said.Text, late.Text = line.text, Wire.late(line.late)
-	answer("heard", Wire.heard(line, #Players:GetPlayers()), 600)
+	if line.text:sub(1, 9) == "!version " then
+		answer("heard", Wire.heard(line, #Players:GetPlayers(), 0), 600)
+		return if Wire.newer(line.text, game.PlaceVersion) then move() else nil
+	end
+	local orders = Build.read(line.text)
+	if orders then
+		local built = works:run(orders)
+		late.Text = Wire.late(line.late)
+		return answer("heard", Wire.heard(line, #Players:GetPlayers(), built), 600)
+	end
+	local words = clean(line.text)
+	said.Text, late.Text = words or "(words that could not be checked)", Wire.late(line.late)
+	answer("heard", Wire.heard(line, #Players:GetPlayers(), 0, words ~= nil), 600)
 end
 
 local devices = {}
@@ -81,7 +127,7 @@ if RunService:IsStudio() then
 end
 while true do
 	local ok = pcall(function()
-		game:GetService("MessagingService"):SubscribeAsync(Baked.topic, function(message) hear(message.Data) end)
+		game:GetService("MessagingService"):SubscribeAsync(Baked.topic, function(message) task.spawn(hear, message.Data) end)
 	end)
 	if ok then break end
 	task.wait(5)

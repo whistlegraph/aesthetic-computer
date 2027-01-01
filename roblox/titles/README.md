@@ -85,8 +85,29 @@ devices for each server. No name or id is in it.
 `title.json` can name `devices`. `list` then opens the experience on those and
 closes it on the rest. A new experience is closed to consoles until this is sent.
 
-A line from outside is not a player's, so the room shows it as sent. Filter it
-before the room is public.
+A line that starts with `+` is orders for the room, with `;` between them:
+
+```
+node roblox/titles/say.mjs rax "+block red 8 2 8; ramp ahead 24; word gold ahead 30: hello"
+```
+
+The things are `block`, `ramp`, `ball`, `pad`, `light`, `word` and `water`. The room's
+own orders are `sky`, `time`, `floor`, `undo` and `clear`. A thing goes `ahead`,
+`behind`, `left`, `right` or `up` from the owner of the room, or from whoever
+is in it. `at x z` is a place on the floor. `Build.luau` reads the orders and
+`Works.luau` makes the things. The room keeps 300 things.
+
+A running server keeps the version it started with. `publish --live` sends
+`!version N` down the wire, and a server older than N carries its players to a
+new server of their own, which runs N. Someone who joins later is put in a
+public server, apart from them.
+
+`water 40 8 40` is a pool to swim in, that wide, deep and long, and
+`water 220 at 0 0` covers the floor. All the water takes the last colour said.
+
+A line from outside is not a player's. Roblox checks its words as the words of
+someone in the server, and the room does not show words that Roblox cannot
+check. `say.mjs` tells you when that occurs.
 
 ## What the field does
 
