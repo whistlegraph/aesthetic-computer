@@ -7977,7 +7977,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     return;
   }
-  // 🔬 Standing alone, [ and ] make the picture chunkier or sharper (as View held with the d-pad's up and down does on a pad).
+  // 🔬 Standing alone, [ and ] make the picture chunkier or sharper (View held with the d-pad's up and down does it on a pad: up is the larger number).
   if (!hosted && !dock && !lockOn && (e.code === 'BracketLeft' || e.code === 'BracketRight') && !typing() && !e.metaKey && !e.ctrlKey) {
     changeDensity(e.code === 'BracketRight' ? -1 : 1);
     e.preventDefault();
@@ -10089,9 +10089,9 @@ function step(now, xr) {
       }
     }
   }
-  // 🔬 View held, up and down on the d-pad make the picture sharper or chunkier, live (2026-11-29: they did it bare; controller.mjs `density`. Bare, in the car they ride a floor, and in the $ they move): under the prompt the density is the page's (lib/rax-sheet.mjs), which clicks like a shutter as it changes.
+  // 🔬 View held, up on the d-pad brings the density's number up (larger pixels, as ⌘+ does) and down brings it down, live (2026-12-31, @jeffrey: "can dpad up bring densite up"; up was sharper, the number falling. 2026-11-29: they did it bare; controller.mjs `density`. Bare, in the car they ride a floor, and in the $ they move): under the prompt the density is the page's (lib/rax-sheet.mjs), which clicks like a shutter as it changes.
   if (gamepad.density && !prompt.open && !radial.open) {
-    changeDensity(-gamepad.density);
+    changeDensity(gamepad.density);
   }
   if (gamepad.worldGlass) sfx.shutter(view.toggleWorldGlass('pad') ? 1 : -1);
   // 📏 View tapped behind a body steps the camera's distance (2026-12-06: L3 was that, and is the jump now); anywhere else it fills the screen, as it did.

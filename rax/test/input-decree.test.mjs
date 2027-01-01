@@ -97,7 +97,7 @@ test('View held makes the d-pad the density and is then not a full screen; bare,
   set(BUTTON.DUP); let s = sample(); assert.ok(s.dup && s.density === 0 && s.floorDirection === 1, 'bare: up, and a floor in the car');
   set(BUTTON.DUP, 0); sample();
   set(BUTTON.VIEW); sample();
-  set(BUTTON.DUP); s = sample(); assert.deepEqual([s.density, s.dup, s.floorDirection], [1, false, 0], 'with View: sharper, and no floor');
+  set(BUTTON.DUP); s = sample(); assert.deepEqual([s.density, s.dup, s.floorDirection], [1, false, 0], 'with View: a step up, and no floor');
   assert.equal(sample().density, 0, 'a step a press');
   set(BUTTON.DUP, 0); set(BUTTON.DDOWN); assert.equal(sample().density, -1);
   set(BUTTON.DDOWN, 0); set(BUTTON.VIEW, 0); assert.equal(sample().swap, false, 'that View does not fill the screen');

@@ -51,7 +51,7 @@ A button press sounds once and lights the QR frame. Keep the code fixed. With re
 
 Hold L3 + R3 for 600 ms to toggle performance stats. Hold Start for 700 ms to return to Prompt.
 For a signed-in player, hold View + Start for 1500 ms to sign out of this screen.
-View + D-pad up or down changes density. Hold all four face buttons for fullscreen.
+View + D-pad up raises the density number (larger pixels) and down lowers it. Hold all four face buttons for fullscreen.
 
 ### Gold eye spectator controls
 
