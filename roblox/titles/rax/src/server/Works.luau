@@ -1,6 +1,7 @@
 -- What the room builds when it is told to: every order becomes a thing in the world.
 local Players, Lighting = game:GetService("Players"), game:GetService("Lighting")
-local Build = require(game.ReplicatedStorage:WaitForChild("Rax").Build)
+local Shared = game.ReplicatedStorage:WaitForChild("Rax")
+local Build, Horde, Arms = require(Shared.Build), require(script.Parent.Horde), require(script.Parent.Arms)
 local Works = {}
 Works.__index = Works
 
@@ -8,7 +9,9 @@ Works.__index = Works
 function Works.new(clean)
 	local folder = Instance.new("Folder")
 	folder.Name, folder.Parent = "Works", workspace
-	return setmetatable({ folder = folder, lines = {}, count = 0, clean = clean }, Works)
+	local self = setmetatable({ folder = folder, lines = {}, count = 0, clean = clean, horde = Horde.new(), arms = Arms.new(Shared) }, Works)
+	task.spawn(function() while task.wait(0.25) do self.horde:step() end end)
+	return self
 end
 
 -- Things are built for the owner of the room if they are in it, and if not, for
@@ -88,6 +91,7 @@ end
 
 function Works:clear()
 	self.folder:ClearAllChildren()
+	self.horde:clear()
 	self.lines, self.count = {}, 0
 end
 local function drop(self, line)
@@ -95,15 +99,20 @@ local function drop(self, line)
 	self.count -= #line
 end
 
--- → how many things these orders made, and how many the room now holds
+-- → how many things and zombies these orders made, and how many things the room now holds
 function Works:run(orders)
-	local anchor, made = Works.anchor(), {}
+	local anchor, made, came = Works.anchor(), {}, 0
 	for _, order in orders do
 		if order.verb == "clear" then
 			self:clear()
 			made = {}
 		elseif order.verb == "undo" then
 			if #made > 0 then drop(self, made) made = {} elseif #self.lines > 0 then drop(self, table.remove(self.lines)) end
+		elseif order.verb == "gun" then
+			self.arms:give()
+		elseif order.verb == "zombie" then
+			local x, _, z = Build.place(order.where, anchor)
+			came += self.horde:spawn(math.floor(order.size[1]), x, z, Color3.fromHex(order.color))
 		elseif order.verb == "time" then
 			Lighting.ClockTime = order.hour
 		elseif order.verb == "floor" then
@@ -127,7 +136,7 @@ function Works:run(orders)
 	if #made > 0 then table.insert(self.lines, made) end
 	-- The oldest line goes when the room is full.
 	while self.count > Build.MOST and #self.lines > 1 do drop(self, table.remove(self.lines, 1)) end
-	return #made, self.count
+	return #made + came, self.count
 end
 
 return Works

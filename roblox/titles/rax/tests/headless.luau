@@ -50,4 +50,28 @@ run("+undo")
 task.wait(0.2)
 assert(not wet() and #works.folder:GetChildren() == 0, "and undo drains it")
 
+-- Zombies go at whoever is nearest and bite in reach.
+made = run("+zombies 3 at 0 60")
+local horde = works.horde
+assert(made == 3 and #horde.folder:GetChildren() == 3, "three zombies")
+local zombie, prey = horde.folder:GetChildren()[1], Instance.new("Part")
+prey.Anchored, prey.CanCollide, prey.Position, prey.Parent = true, false, Vector3.new(0, 3, 10), workspace
+local life = { Health = 100 }
+function life:TakeDamage(n) self.Health -= n end
+local prey1 = { { root = prey, human = life } }
+-- Nothing moves here: this server runs no physics. So the step is read, not the walk.
+horde:step(prey1)
+assert(zombie.Humanoid.WalkToPoint == prey.Position and life.Health == 100, "a zombie sets off at its prey, and does not bite from afar")
+prey.Position = zombie.PrimaryPart.Position + Vector3.new(2, 0, 0)
+horde.bit = {}
+horde:step(prey1)
+-- The others may be in reach too: each bites once, and not again so soon.
+local left = life.Health
+assert(left <= 100 - horde.BITE and left >= 100 - 3 * horde.BITE, "and bites in reach: " .. left)
+horde:step(prey1)
+assert(life.Health == left, "one bite at a time")
+-- A death is not seen here either: it waits on the physics.
+run("+gun; clear")
+assert(works.arms.on and #horde.folder:GetChildren() == 0, "the gun is given, and clear takes the zombies")
+
 return `built and cleared; ramp {low} to {high}`

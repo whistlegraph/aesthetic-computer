@@ -1,7 +1,7 @@
 -- A bare room for rax: a floor, a wall of words and a wire from outside.
 local Players, RunService = game:GetService("Players"), game:GetService("RunService")
 local Shared = game.ReplicatedStorage:WaitForChild("Rax")
-local Wire, Build, Baked = require(Shared.Wire), require(Shared.Build), require(Shared.Baked)
+local Wire, Build, Baked, Type = require(Shared.Wire), require(Shared.Build), require(Shared.Baked), require(Shared.Type)
 local Works = require(script.Works)
 
 local night, ink, white, lime = Color3.fromRGB(20, 14, 48), Color3.fromRGB(8, 6, 20), Color3.new(1, 1, 1), Color3.fromRGB(190, 255, 120)
@@ -28,7 +28,9 @@ local function line(name, y, tall, color)
 	l.Text, l.Parent = "", gui
 	return l
 end
-line("Name", 0.04, 0.2, white).Text = "raX"
+-- The name, in the face of a handle.
+local name, wide = Type.draw(gui, "raX", white, 5, true)
+name.Position = UDim2.fromOffset((1440 - wide * 5) / 2, 32)
 local said, late, here = line("Said", 0.28, 0.3, lime), line("Late", 0.6, 0.08, white), line("Here", 0.72, 0.24, white)
 said.Text = "nothing said yet"
 

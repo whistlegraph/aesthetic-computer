@@ -15,9 +15,9 @@ Build.colors = {
 -- A thing's colour if none is said, and the numbers it takes if none are.
 local things = {
 	block = { "white", 6, 6, 6 }, ramp = { "white", 8, 4, 12 }, ball = { "rose", 4 }, pad = { "lime", 80 },
-	light = { "gold" }, word = { "white" }, water = { "blue", 40, 8, 40 },
+	light = { "gold" }, word = { "white" }, water = { "blue", 40, 8, 40 }, zombie = { "green", 1 },
 }
-local limits = { block = { 0.5, 60 }, ramp = { 0.5, 60 }, ball = { 1, 30 }, pad = { 20, 300 }, water = { 4, 220 } }
+local limits = { block = { 0.5, 60 }, ramp = { 0.5, 60 }, ball = { 1, 30 }, pad = { 20, 300 }, water = { 4, 220 }, zombie = { 1, 40 } }
 local steps = { ahead = { "ahead", 1 }, behind = { "ahead", -1 }, right = { "right", 1 }, left = { "right", -1 }, up = { "up", 1 } }
 
 -- → six hex letters, or nil
@@ -32,7 +32,8 @@ function Build.order(piece)
 	local tokens = {}
 	for token in (head or piece):gmatch("%S+") do table.insert(tokens, token:lower()) end
 	local verb = table.remove(tokens, 1)
-	if verb == "clear" or verb == "undo" then return if #tokens == 0 and not head then { verb = verb } else nil end
+	if verb == "zombies" then verb = "zombie" end
+	if verb == "clear" or verb == "undo" or verb == "gun" then return if #tokens == 0 and not head then { verb = verb } else nil end
 	if verb == "sky" or verb == "floor" then
 		local color = #tokens == 1 and not head and Build.color(tokens[1])
 		return if color then { verb = verb, color = color } else nil
@@ -67,8 +68,8 @@ function Build.order(piece)
 		end
 		i += 1
 	end
-	-- Nowhere said is a little way ahead.
-	if not placed then order.where.ahead = 12 end
+	-- Nowhere said is a little way ahead, and further for zombies. Their number is how many.
+	if not placed then order.where.ahead = if verb == "zombie" then 40 else 12 end
 	-- One number for a block is a cube. No numbers is the usual size.
 	-- One number for water is how wide and long it is, at the usual depth.
 	if #order.size == 1 and verb == "water" then order.size = { order.size[1], thing[3], order.size[1] } end

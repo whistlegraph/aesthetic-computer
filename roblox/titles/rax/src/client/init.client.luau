@@ -24,6 +24,9 @@ local function pad(thing)
 		if v.Y < power / 2 then root.AssemblyLinearVelocity = Vector3.new(v.X, power, v.Z) end
 	end)
 end
+require(script:WaitForChild("Gun"))(Shared)
+require(script:WaitForChild("Hud"))(Shared)
+
 local works = workspace:WaitForChild("Works")
 works.ChildAdded:Connect(pad)
 for _, thing in works:GetChildren() do pad(thing) end

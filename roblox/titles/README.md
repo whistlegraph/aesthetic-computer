@@ -102,6 +102,41 @@ A running server keeps the version it started with. `publish --live` sends
 new server of their own, which runs N. Someone who joins later is put in a
 public server, apart from them.
 
+`gun` gives everyone a pistol, now and after each death. `zombies 12` brings
+twelve, 40 studs ahead if no place is said. They walk at whoever is nearest and
+bite. A shot zombie comes apart. `clear` takes the zombies and leaves the guns.
+
+While the gun is held the eye is the room's own, not Roblox's, so that it
+moves as it does in rax (`rax/INPUT.md`, sections 5 and 8). `Feel.luau` holds
+rax's numbers, in studs at 0.3 m to a stud. The right stick turns the eye 150
+degrees a second, and 100 up and down. The lens divides the turn. There is no
+aim assist. On a touch screen the camera stays Roblox's and a tap fires.
+
+| Action | Pad | Mouse and keys |
+| --- | --- | --- |
+| Fire, once a press | RT past 0.62 | Button |
+| The lens, to 2.5x | Squeeze LT | Hold the other button or Z |
+| First or third person | Tap Y | V |
+| Reel the camera in and out | Hold Y, left stick | Wheel |
+| The second jump | A in the air | Space in the air |
+| Dash, from the ground | Tilt the left stick and click L3 | W, A, S or D twice |
+
+A closed lens slows the walk to 0.45 of its pace, and in first person brings
+the eye to the gun. The shooter's own machine draws its shot at once. The
+server fires from the holder's head to where the middle of their screen looks,
+does the harm and shows the shot to the others. `Arms.luau` is the gun,
+`Horde.luau` the zombies and `Gun.luau` the hand.
+
+The screen is rax's too (`rax/hud-strips.mjs`), in rax's type. `export.mjs`
+bakes both faces from rax's own files: font_1, AC's 6 by 10 face, and YWFT
+Processing Bold, the face of a handle. `Type.luau` draws them as pixels.
+`Hud.luau` puts the place at the top left in metres, the clock at the top
+right, the name under the face at the bottom left, and the keys at the foot.
+A key's cap takes the colour of what it does and is lit while it is down. The
+keys show while the body stands still, and for 14 seconds after the gun is
+taken. A PlayStation pad is said in its own shapes. A name is large across the
+top when its player comes in, and the wall says raX in the same face.
+
 `water 40 8 40` is a pool to swim in, that wide, deep and long, and
 `water 220 at 0 0` covers the floor. All the water takes the last colour said.
 

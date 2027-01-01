@@ -41,6 +41,8 @@ check(one("block up 6").where.ahead == 12 and one("block up 6").where.up == 6, "
 check(one("pad 120 left 4 right 1").where.right == -3 and one("pad 120").size[1] == 120, "steps add up")
 local pool = one("water 24 at 0 30")
 check(pool.size[1] == 24 and pool.size[2] == 8 and pool.size[3] == 24 and one("water").size[1] == 40 and one("water 1 1 999").size[3] == 220, "water: one number is its width and length")
+check(one("zombies 12").size[1] == 12 and one("zombie").where.ahead == 40 and one("zombie 999 here").size[1] == 40 and one("zombie pink").color == "ff8ad8", "zombies: the number is how many, and they come from further off")
+check(one("gun").verb == "gun" and one("gun now") == nil, "the gun is the room's to give")
 check(one("sky pink").color == "ff8ad8" and one("time 21").hour == 21 and one("clear").verb == "clear" and one("undo").verb == "undo", "the room's own orders")
 for _, bad in { "block 1 2", "block ahead", "block at 3", "word gold", "word:", "block: hi", "sky", "sky red blue", "time 30", "clear now", "fly", "light 4" } do
 	check(one(bad) == nil, "not an order: " .. bad)
