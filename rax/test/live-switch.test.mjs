@@ -26,6 +26,13 @@ test('/live reads channels and minutes, and nothing else', () => {
   assert.deepEqual(liveCommand('/live check all'), {action:'check',channels:['tiktok','youtube','twitch','instagram']});
   assert.deepEqual(liveCommand('/live off'), {action:'off'});
   assert.deepEqual(liveCommand('/live'), {action:'status'});
+  assert.deepEqual(liveCommand('/live connect insta'), {action:'connect',channel:'instagram'});
+  assert.equal(liveCommand('/live connect tiktok'), null);
+  const code = 'c'.repeat(60), page = 'https://rax.ac/live-connect';
+  assert.deepEqual(showRequest({type:'tv-show',action:'connect',channel:'instagram',code,page,token:'x'}),
+    {action:'connect',channel:'instagram',page,code});
+  for (const bad of [{code,page:'https://evil.example/live-connect'}, {code:'x',page}, {code:code+'&a=b',page}, {page}])
+    assert.equal(showRequest({type:'tv-show',action:'connect',channel:'instagram',...bad}), undefined);
   for (const bad of ['/live tiktok', '/live 30', '/live tiktok 2', '/live tiktok 121', '/live tiktok 30 40',
     '/live facebook 30', '/live check tiktok 30', '/live off now', '/live tiktok 30; rm'])
     assert.equal(liveCommand(bad), null, bad);
@@ -112,7 +119,9 @@ test('only @jeffrey in his body reaches the switch, one request at a time', {tim
     let release;
     const run = request => new Promise(resolve => { requests.push(request); release = resolve; });
     const signer = async (nonce, domain) => sign(null, Buffer.from('rax:' + domain + ':' + nonce), privateKey).toString('base64');
-    const lever = connectSwitch({ url: base + 'tv', sign: signer, run, log: () => {} });
+    const traded = [];
+    const connect = async show => { traded.push([show.code, show.page]); return {ok:true,state:'connected',channels:{instagram:'live-api'},token:'never'}; };
+    const lever = connectSwitch({ url: base + 'tv', sign: signer, run, connect, log: () => {} });
     sockets.push(lever);
     const forged = connectSwitch({ url: base + 'tv', run, log: () => {},
       sign: async nonce => sign(null, Buffer.from('rax:tiktok:' + nonce), privateKey).toString('base64') });
@@ -153,6 +162,13 @@ test('only @jeffrey in his body reaches the switch, one request at a time', {tim
     await until(() => host.latest('tv-show')?.state === 'off');
     assert.deepEqual(host.latest('tv-show'), {type:'tv-show',action:'off',ok:true,state:'off'});
     assert.equal(other.latest('tv-show'), undefined);
+
+    const code = 'k'.repeat(300), page = 'https://aesthetic.computer/rax/live-connect';
+    other.send({type:'tv-show',action:'connect',channel:'instagram',code,page});
+    host.send({type:'tv-show',action:'connect',channel:'instagram',code,page});
+    await until(() => host.latest('tv-show')?.state === 'connected');
+    assert.deepEqual(traded, [[code, page]]);
+    assert.deepEqual(host.latest('tv-show'), {type:'tv-show',action:'connect',ok:true,state:'connected',channels:['instagram']});
 
     // A switch that drops mid-request says so instead of leaving the badge waiting.
     ask(host, '/live status');

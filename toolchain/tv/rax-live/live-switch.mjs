@@ -15,6 +15,7 @@ const same = (a,b) => a.length === b.length && b.every(name => a.includes(name))
 // The game names channels. The operator has three shows it can put on.
 export function switchRequest(show) {
   const { action, channels, minutes } = show ?? {};
+  if (action === "connect") return null; // a sign-in is traded here, not at the operator
   if (!["on","off","status","check"].includes(action)) return null;
   const request = { target:"live", action };
   if (action === "off" || action === "status") return request;
@@ -29,7 +30,7 @@ export function switchRequest(show) {
 // Only a state, a reason, the channels and the time left go back to the game.
 export function switchResult(id, show, result, now = Date.now()) {
   const reply = { type:"tv-show-result", id, ok:result?.ok === true };
-  const states = ["ready","accepted","running","starting-or-stopping","recovery-pending","off"];
+  const states = ["ready","accepted","running","starting-or-stopping","recovery-pending","off","connected"];
   if (states.includes(result?.state)) reply.state = result.state;
   if (typeof result?.error === "string" && /^[a-z0-9-]{1,48}$/.test(result.error)) reply.error = result.error;
   else if (!reply.ok && !reply.state) reply.error = "request-failed-check-status";
@@ -65,8 +66,27 @@ function control(request) {
   });
 }
 
-export function connectSwitch({ url = "wss://aesthetic.computer/rax/tv", sign = signChallenge, run = control, log = console.log } = {}) {
-  const socket = new WebSocket(url, { handshakeTimeout:8000, maxPayload:1024 });
+// A channel's sign-in code is traded on this machine, beside the app's secret.
+function connectChannel(show) {
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, [join(import.meta.dirname, "studio-instagram-connect.mjs")],
+      { stdio:["pipe","pipe","ignore"] });
+    let out = "";
+    const timer = setTimeout(() => child.kill("SIGTERM"), 60000);
+    child.stdout.on("data", chunk => { if (out.length < 4096) out += chunk; });
+    child.stdin.on("error", () => {});
+    child.on("error", () => resolve({ ok:false, error:"connect-failed" }));
+    child.on("close", () => {
+      clearTimeout(timer);
+      try { resolve(JSON.parse(out)); } catch { resolve({ ok:false, error:"connect-failed" }); }
+    });
+    child.stdin.end(JSON.stringify({ code:show.code, page:show.page }) + "\n");
+  });
+}
+
+export function connectSwitch({ url = "wss://aesthetic.computer/rax/tv", sign = signChallenge, run = control,
+  connect = connectChannel, log = console.log } = {}) {
+  const socket = new WebSocket(url, { handshakeTimeout:8000, maxPayload:2048 });
   let challenged = false, ready = false, busy = false;
   const send = data => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(data)); };
   const beat = setInterval(() => { if (ready) send({ type:"tv-switch" }); }, 5000);
@@ -80,6 +100,14 @@ export function connectSwitch({ url = "wss://aesthetic.computer/rax/tv", sign = 
         if (!ready) log("Rax switch linked");
         ready = true;
       } else if (ready && data.type === "tv-show" && Number.isInteger(data.id)) {
+        if (data.action === "connect") {
+          if (busy) return send({ type:"tv-show-result", id:data.id, ok:false, error:"busy" });
+          busy = true;
+          log("Rax switch connect", data.channel);
+          const result = await connect(data).finally(() => { busy = false; });
+          log("Rax switch connect", result?.ok ? "connected" : result?.error ?? "failed");
+          return send(switchResult(data.id, data, result));
+        }
         const request = switchRequest(data);
         if (!request) return send({ type:"tv-show-result", id:data.id, ok:false, error:"unsupported-channels" });
         if (busy) return send({ type:"tv-show-result", id:data.id, ok:false, error:"busy" });

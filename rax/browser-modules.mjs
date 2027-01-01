@@ -20,7 +20,7 @@ export const browserModules = [
   'pair-voice',
   'pair-view',
   'client', 'entry-client', 'release-catalog', 'release-notice',
-  'view', 'povkite', 'tiktok-ui', 'stream-wall', 'studio-platforms',
+  'view', 'povkite', 'tiktok-ui', 'live-connect', 'stream-wall', 'studio-platforms',
   'departure',
   'spectate', 'spectator-state', 'spectator-scene', 'spectator-models', 'spectator-puppet',
   'pool-view', 'glow-stones', 'stone-song', 'neon',

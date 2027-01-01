@@ -46,7 +46,11 @@ read and end that show.
 `rax-live-switch` (`live-switch.mjs`). In the game, @jeffrey types
 `/live tiktok 30`, `/live studio 45`, `/live all 45`, `/live` or `/live off`.
 The relay turns each line into one `rax-control api` request. The service
-holds no account and orders nothing until a line arrives. Stop it with
+holds no account and orders nothing until a line arrives.
+`/live connect instagram` sends a Facebook Login code. `studio-instagram-connect.mjs`
+trades it for Whistlegraph's Page token with the app secret in
+`~/.cache/rax-ig-app-secret` (mode 600) and writes the two Live API lines of
+`whistlegraph/instagram.env` in the relay's vault. Stop it with
 `systemctl --user disable --now rax-live-switch` on the relay. Read its
 requests with `journalctl --user -u rax-live-switch`.
 

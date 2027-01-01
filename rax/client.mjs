@@ -1,5 +1,6 @@
 import { ChatScroll } from './chat-scroll.mjs';
 import { tiktokPanel } from './tiktok-ui.mjs';
+import { liveConnect } from './live-connect.mjs';
 import { streamWall, wallCounts } from './stream-wall.mjs';
 import { liveChannels } from './live-channels.mjs';
 import { createGibShop } from './gib-t.mjs';
@@ -4029,6 +4030,7 @@ const broadcast = tiktokPanel({
     if (node) node.textContent = text;
   },
   openCenter: () => window.open('https://livecenter.tiktok.com/producer', '_blank', 'noopener,noreferrer'),
+  connect: liveConnect,
 });
 // The next animation frame may be minutes away when a tab goes to sleep.
 document.addEventListener('visibilitychange', () => {

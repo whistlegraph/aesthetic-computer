@@ -6,7 +6,7 @@ umask 077
 cd "$(dirname "$(readlink -f "$0")")/../../.."
 p=toolchain/tv/rax-live
 files=(shared/filter.mjs rax/{spectator-state,spectator-models,spectator-scene,guest-eye,bowl-surface,flagstones,skate-bowl,tiktok-chat,film/camera,wasm/project}.mjs rax/wasm/project.wasm
-  "$p"/{rax-tv-server,rax-control-server,rax-live-switch,rax-live-switch.service,live-switch.mjs,studio-switch.mjs,studio.py,relay.py,simulcast.py,studio-rehearse.py,studio-info.json,gpu-setup}
+  "$p"/{rax-tv-server,rax-control-server,rax-live-switch,rax-live-switch.service,live-switch.mjs,studio-instagram-connect.mjs,studio-switch.mjs,studio.py,relay.py,simulcast.py,studio-rehearse.py,studio-info.json,gpu-setup}
   "$p"/{camera,follow,station,soundtrack,full-client,gpu,studio,wall/layout}.mjs
   "$p"/gpu-{worker,browser,camera,droplet,show}.mjs
   "$p"/live-{audio,call,chant,chat,director,overlay,pickup,presence,recovery,shop,shot,sign,status,tide,timing,tour,voice}.mjs

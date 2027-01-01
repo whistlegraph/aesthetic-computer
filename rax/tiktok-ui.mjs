@@ -63,6 +63,8 @@ const channelWords = new Map(Object.entries({
 }));
 export function liveCommand(text) {
   const words = text.trim().toLowerCase().split(/\s+/).slice(1);
+  if (words.length === 2 && words[0] === 'connect' && channelWords.get(words[1])?.join() === 'instagram')
+    return { action:'connect', channel:'instagram' };
   if (!words.length || (words.length === 1 && words[0] === 'status')) return { action:'status' };
   if (words.length === 1 && ['off','stop','end'].includes(words[0])) return { action:'off' };
   const check = words[0] === 'check';
@@ -86,11 +88,14 @@ const showErrors = new Map(Object.entries({
   'unsupported-channels':'Use tiktok, studio or all', 'start-cancelled':'Start cancelled',
   'stop-unconfirmed':'Stop unconfirmed  /live status', 'no-answer-check-status':'No answer  /live status',
   'switch-lost-check-status':'Switch lost  /live status',
+  'instagram-preflight-failed':'Instagram  /live connect instagram', 'connect-cancelled':'Sign-in closed',
+  'connect-failed':'Instagram not connected', 'wrong-account':'Not the Whistlegraph Page',
 }));
 const names = channels => channels?.length ? channels.map(name => studioNames[name]).join(' ') : 'Show';
 export function showNote({ action, ok, state, error, channels, left }, minutes) {
   const good = 0x6ef6df, warn = 0xffdc76, red = 0xff637b, idle = 0xc3ccda;
   if (error) return { text:showErrors.get(error) || error.replaceAll('-',' '), color:warn };
+  if (state === 'connected') return { text:'Instagram connected', color:good };
   if (state === 'accepted') return { text:'Starting ' + names(channels) + (minutes ? '  ' + minutes + 'm' : ''), color:good };
   if (state === 'ready') return { text:'Ready ' + names(channels), color:good };
   if (state === 'running') return { text:'LIVE ' + (channels?.length ? names(channels) : '') +
@@ -114,7 +119,7 @@ export function liveBadges(studio) {
   return channels.length ? {channels, text:'Live. ' + channels.map(c => c.label).join('. ')} : null;
 }
 
-export function tiktokPanel({ eligible, viewer = () => false, send, announce, openCenter, camera = () => [], now = Date.now }) {
+export function tiktokPanel({ eligible, viewer = () => false, send, announce, openCenter, connect, camera = () => [], now = Date.now }) {
   let badge = null, until = 0, helpUntil = 0, noteUntil = 0, asked;
   let passive = false, fallback;
   function display(next) {
@@ -199,7 +204,19 @@ export function tiktokPanel({ eligible, viewer = () => false, send, announce, op
       if (!eligible()) return true;
       const request = liveCommand(text);
       if (!request) note({ text:'/live tiktok 30  studio 45  all 45  off', color:0xffdc76 });
-      else {
+      else if (request.action === 'connect') {
+        // The popup opens on this keypress. Its one-time code comes back here.
+        const signIn = connect?.(request.channel);
+        if (!signIn) return note({ text:'Sign-in unavailable here', color:0xffdc76 }), true;
+        asked = request;
+        note({ text:'Sign in to Facebook', color:0xffdc76 }, 300000);
+        signIn.then(grant => {
+          if (!eligible() || asked !== request) return;
+          if (!grant) return note(showNote({ ok:false, error:'connect-cancelled' }));
+          note({ text:'Connecting Instagram', color:0xffdc76 }, 120000);
+          send({ type:'tv-show', ...request, ...grant });
+        });
+      } else {
         asked = request;
         // An order can take minutes to answer. The note holds until it does.
         note({ text:request.action === 'off' ? 'Stopping show' : request.action === 'on' ? 'Asking operator' : 'Checking',

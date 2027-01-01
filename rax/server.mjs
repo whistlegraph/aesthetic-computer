@@ -169,6 +169,7 @@ const fixedAssets = new Map([
   ['/wasm/project.mjs', ['wasm/project.mjs', 'application/javascript']],
   ['/wasm/project.wasm', ['wasm/project.wasm', 'application/wasm']],
   ['/wasm/strokes.wasm', ['wasm/strokes.wasm', 'application/wasm']],
+  ['/live-connect', ['live-connect.html', 'text/html']], // 🎚️ where a channel's sign-in popup lands (/live connect, tiktok-ui.mjs)
   ['/pair', ['pair.html', 'text/html']], // 📱 the phone's side of a pairing (pairing.mjs)
   // 🔗 For whoever finds rax.ac: search engines, link previews and models (meta/llms.txt). The preview art itself is on the assets CDN (index.html).
   // Public IndexNow ownership proof for rax.ac.

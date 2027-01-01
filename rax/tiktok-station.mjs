@@ -44,7 +44,9 @@ export function tvReport(data) {
 
 // 🎚️ A show asked for from the game (/live in tiktok-ui.mjs): which channels
 // and for how long. Nothing else from a page reaches the operator.
-const showActions = new Set(['on', 'off', 'status', 'check']);
+const showActions = new Set(['on', 'off', 'status', 'check', 'connect']);
+// The two addresses a channel's sign-in popup can land on (live-connect.html).
+export const connectPages = ['https://aesthetic.computer/rax/live-connect', 'https://rax.ac/live-connect'];
 export function showRequest(data) {
   if (data?.type !== 'tv-show' || !showActions.has(data.action)) return;
   const request = { action:data.action };
@@ -53,6 +55,12 @@ export function showRequest(data) {
     if (!Array.isArray(channels) || !channels.length || channels.length > studioPlatforms.length ||
         new Set(channels).size !== channels.length || !channels.every(name => studioPlatforms.includes(name))) return;
     request.channels = studioPlatforms.filter(name => channels.includes(name));
+  }
+  // A sign-in's one-time code, for the relay to trade with the app's secret.
+  if (data.action === 'connect') {
+    if (data.channel !== 'instagram' || !connectPages.includes(data.page) ||
+        typeof data.code !== 'string' || !/^[A-Za-z0-9_-]{20,800}$/.test(data.code)) return;
+    Object.assign(request, { channel:'instagram', page:data.page, code:data.code });
   }
   if (data.action === 'on') {
     if (!Number.isInteger(data.minutes) || data.minutes < 3 || data.minutes > 120) return;
@@ -63,7 +71,7 @@ export function showRequest(data) {
 
 // The operator's answer, cut down to what the owner's badge reads. A price,
 // an account, a link or a log line never crosses to a browser.
-const showStates = new Set(['ready', 'accepted', 'running', 'starting-or-stopping', 'recovery-pending', 'off']);
+const showStates = new Set(['ready', 'accepted', 'running', 'starting-or-stopping', 'recovery-pending', 'off', 'connected']);
 export function showReport(data) {
   if (data?.type !== 'tv-show-result' || !Number.isInteger(data.id) || typeof data.ok !== 'boolean') return;
   const report = { ok:data.ok };

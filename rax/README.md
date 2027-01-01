@@ -1251,6 +1251,7 @@ The minutes include setup. The show stops at the end of that time.
 | `/live check all` | Check the channels and the GPU plan. Rents and publishes nothing. |
 | `/live` | Say if a show is on, where, and the time left. |
 | `/live off` | Stop the show and release the GPU. |
+| `/live connect instagram` | Open Facebook's sign-in in a popup and connect @whistlegraph for Instagram Live. Do this one time, or when `/live check all` fails on Instagram. |
 
 The operator puts on these three sets of channels only. The time is 3 to 120 minutes.
 The badge shows the answer. `Switch offline` means the relay's link is down.
@@ -1261,6 +1262,11 @@ The switch is a third signed connection on `/rax/tv` (`source: "switch"`,
 `toolchain/tv/rax-live/live-switch.mjs`). It carries one request at a time and
 receives no play signal, count or comment. The browser gets back a state, a reason,
 the channels and the seconds left. Run `node --test rax/test/live-switch.test.mjs`.
+
+The sign-in popup lands on `/live-connect` (`live-connect.html`) with a one-time code.
+The page gives the code to the game and the game sends it on the switch. The relay
+trades it with the Meta app's secret for the Page token
+(`toolchain/tv/rax-live/studio-instagram-connect.mjs`). No token reaches a browser.
 
 The operator signs a single-use challenge on `/rax/tv`. The server sends a
 play flag once per second and the owner’s pause or resume requests.

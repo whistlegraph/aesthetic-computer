@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Connect a channel · raX.ac</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #12091d; color: #f2f9ff;
+    font: 16px/1.4 ui-monospace, Menlo, monospace; text-align: center; }
+</style>
+<p id="say">Connecting…</p>
+<script>
+  // Facebook sends a one-time code here. It is useless without the app's
+  // secret, which only the relay holds. Hand it to the game and forget it.
+  const q = new URLSearchParams(location.search);
+  const message = { code: q.get('code'), state: q.get('state'), error: q.get('error') };
+  history.replaceState(null, '', location.pathname);
+  try { new BroadcastChannel('rax-live-connect').postMessage(message); } catch {}
+  try { opener?.postMessage({ raxLiveConnect: message }, location.origin); } catch {}
+  document.getElementById('say').textContent = message.code
+    ? 'Sent to Rax. You can close this window.' : 'Nothing was connected. You can close this window.';
+  if (message.code) setTimeout(() => close(), 1500);
+</script>
