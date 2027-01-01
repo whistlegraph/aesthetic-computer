@@ -175,7 +175,9 @@ export async function control(request,ops) {
   requireThat(current.state==="off","show-or-recovery-in-progress");
   if(q.only){
     const plan=await ops.tv(["gpu-plan"],"preflight-failed");
-    await ops.tv(["check","--rtx"],"preflight-failed");
+    // The show stages its own relay code. Here only the saved destination and
+    // an idle relay are checked.
+    await ops.tv(["check"],"preflight-failed");
     const price=/\$([0-9]+(?:\.[0-9]+)?)\/h/.exec(plan);
     const result={target:"live",channels:{tiktok:"live-key"},...(price && {hourlyUSD:Number(price[1])})};
     if(q.action==="check")return {...result,state:"ready",changed:false};

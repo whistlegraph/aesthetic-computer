@@ -210,7 +210,7 @@ test("a TikTok-only show uses the timed remote camera and never the three-channe
     {target:"live",channels:{tiktok:"live-key"},hourlyUSD:0.76,state:"ready",changed:false});
   assert.deepEqual(await control(request,ops),
     {target:"live",channels:{tiktok:"live-key"},hourlyUSD:0.76,state:"accepted",minutes:30});
-  assert.deepEqual(tv,[["gpu-plan"],["check","--rtx"],["gpu-plan"],["check","--rtx"],["remote","--publish","30m"]]);
+  assert.deepEqual(tv,[["gpu-plan"],["check"],["gpu-plan"],["check"],["remote","--publish","30m"]]);
   // While it runs, status names it, a second start is refused, and off ends it.
   tv.length=0;
   ops.remote=async()=>true;
