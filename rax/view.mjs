@@ -3466,6 +3466,8 @@ export async function createView(canvas, onSubmit, onRainHits, quality = new Fra
   const nativeWorld = smoothWorld && displayOptions.has('native') && displayOptions.get('native') !== '0';
   const NATIVE_CANVAS = 3840 * 2160; // the most pixels the canvas holds: past a 4K picture it takes the next whole division down
   let worldNative = false, blueprintShown = false;
+  // 🪜 A card that cannot carry that many pixels gives them up for the rest of the visit (2027-01-01: full screen on an A18 Pro the lens's pass ran at 27 a second, and half a world under it bought nothing back): the canvas takes the next whole division, or the world as it was. A smaller window is native again.
+  let nativeMost = Infinity;
   const earsEased = { left: 0, right: 0, bass: 0 }, blareEased = { level: 0, bass: 0 }, warbleSeen = []; // 🌊 (headphones' warble: lens-host.mjs)
   // A sheet transition can change the viewport. Resize once on each edge.
   let paperParked = true;
@@ -3488,8 +3490,8 @@ export async function createView(canvas, onSubmit, onRainHits, quality = new Fra
     worldNative = false;
     if (nativeWorld && !iphoneDisplay && !map && !blueprintShown && Math.abs(whole - devicePixels) < .01) {
       let f = devicePixels;
-      while (f > 1 && (devicePixels % f || cols * rows * f * f > NATIVE_CANVAS)) f--;
-      if (f > 1) { fine = f; worldNative = true; }
+      while (f > 1 && (devicePixels % f || cols * rows * f * f > NATIVE_CANVAS || cols * rows * f * f >= nativeMost)) f--;
+      if (f > fine) { fine = f; worldNative = true; } // (never coarser than the world as it was)
     }
     wireFine = 1;
     if (wireAsked && grid && !map && smoothWorld && !iphoneDisplay && Math.abs(whole - devicePixels) < .01)
@@ -6247,6 +6249,11 @@ export async function createView(canvas, onSubmit, onRainHits, quality = new Fra
     brisk.step(now, !xr && !replaying && !filmSample && !blueprint);
     // 🖼️ How small the picture is drawn is its own step (screen-lod.mjs FrameQuality): a main thread that runs long sheds work by `qualityLevel` and keeps its pixels.
     // (`raxPicture = 0` to 5, from an inspector, holds one step so what each costs a card can be measured on it.)
+    if (worldNative && quality.picture >= 2 && globalThis.raxPicture == null && !xr && !parked) {
+      nativeMost = canvas.width * canvas.height * .9;
+      quality.picture = 1;
+      resize();
+    }
     pictureLevel = !xr && !parked && orbit <= 0 ? globalThis.raxPicture ?? quality.picture : 1;
     const yardLight=survival && !blueprint && !daylight && !orbit && !xr?.mixed &&
       rocketLights(null,trainingTick,rockets,bursts,!!reducedMotion?.matches);
