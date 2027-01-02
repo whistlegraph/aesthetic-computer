@@ -126,7 +126,9 @@ const encoderFor = platform =>
     : ["-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency"];
 
 // Films the room for `seconds` into `out`. → what it saw, as numbers.
+// `out` is a file path, or a writable stream the FLV is piped into.
 async function film(page, seconds, out) {
+  const sink = typeof out === "string" ? null : out;
   const sound = soundReserve();
   let heard = 0, frame, frames = 0;
   await page.context().exposeFunction("raxSound", text => { const b = Buffer.from(text, "base64"); heard += b.length; sound.push(b); });
@@ -148,8 +150,9 @@ async function film(page, seconds, out) {
     "-map", "0:v", "-map", "1:a", "-vf", `scale=${VIEW.width}:${VIEW.height},setsar=1`,
     ...encoderFor(process.platform), "-pix_fmt", "yuv420p", "-g", String(FPS * 2),
     "-b:v", bitrate, "-maxrate", maxrate, "-bufsize", bufsize, "-c:a", "aac", "-b:a", "192k",
-    "-f", "flv", "-flvflags", "no_duration_filesize", out,
-  ], { stdio: ["pipe", "inherit", "inherit", "pipe"] });
+    "-f", "flv", "-flvflags", "no_duration_filesize", sink ? "pipe:1" : out,
+  ], { stdio: ["pipe", sink ? "pipe" : "inherit", "inherit", "pipe"] });
+  if (sink) { sink.on("error", () => {}); encoder.stdout.pipe(sink); }
   encoder.stdin.on("error", () => {}); encoder.stdio[3].on("error", () => {});
   const start = performance.now();
   let pictures = 0, samples = 0;
@@ -210,8 +213,22 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (rest[2]) await page.screenshot({ path: rest[2] });
       console.log(JSON.stringify({ ...found, ...saw }));
     } finally { await context.close(); }
+  } else if (mode === "live" && Number(rest[0]) >= 30 && Number(rest[0]) <= 3600 && rest.length <= 2) {
+    // On air: the same picture, piped to the relay on jasellite, which sends
+    // it to the saved TikTok input (relay.py live). It ends after SECONDS.
+    const { context, page } = await open();
+    const relay = spawn("ssh", ["-T", "-oBatchMode=yes", "-oServerAliveInterval=5", "-oServerAliveCountMax=2", "jasellite",
+      "cd ~/rax-live/toolchain/tv/rax-live && .venv/bin/python relay.py live"], { stdio: ["pipe", "ignore", "inherit"] });
+    try {
+      const found = await state(page);
+      if (!found.signedIn) throw Error("The camera is signed out. Run rax-tv roblox-signin.");
+      const shot = rest[1] && setTimeout(() => page.screenshot({ path: rest[1] }).catch(() => {}), 25000);
+      const saw = await film(page, Number(rest[0]), relay.stdin);
+      clearTimeout(shot);
+      console.log(JSON.stringify({ ...found, ...saw }));
+    } finally { relay.stdin.end(); relay.kill(); await context.close(); }
   } else {
-    console.error("Use: roblox-camera.mjs signin | login | check [shot.png] | preview SECONDS /abs/out.flv [shot.png]");
+    console.error("Use: roblox-camera.mjs signin | login | check [shot.png] | preview SECONDS /abs/out.flv [shot.png] | live SECONDS [shot.png]");
     process.exit(2);
   }
 }

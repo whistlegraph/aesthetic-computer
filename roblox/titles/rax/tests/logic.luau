@@ -64,4 +64,5 @@ check(near(x, 4) and near(z, 0) and near(turn, 0), "facing the wall, right is +x
 checks += require("./weather") -- (🌧️ the weather, held to rax's own answers: tests/weather.luau)
 checks += require("./pulse") -- (💓 the frame-rate summaries and their lines: tests/pulse.luau)
 checks += require("./ghosts") -- (👻 the bodies traded with rax on the web, and how a ghost is drawn: tests/ghosts.luau)
+checks += require("./room") -- (🏠 one room: which server is home, and who moves: tests/room.luau)
 print(checks .. " checks")

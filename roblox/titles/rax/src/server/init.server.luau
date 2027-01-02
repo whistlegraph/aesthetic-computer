@@ -150,6 +150,7 @@ workspace.Gravity = Feel.GRAVITY
 task.spawn(function() pcall(function() require(script.Weather)(Shared) end) end) -- 🌧️ rax's weather, read from the map once a minute (server/Weather.luau)
 task.spawn(function() pcall(function() require(script.Pulse).start(Shared) end) end) -- 💓 the frame rate players get, by device: analytics and a line in the map (server/Pulse.luau)
 task.spawn(function() pcall(function() require(script.Ghosts).start(Shared) end) end) -- 👻 the room's bodies traded with rax on the web for its own, as slots and numbers (server/Ghosts.luau)
+task.spawn(function() pcall(function() require(script.Room).start(map, function(words) said.Text = words end) end) end) -- 🏠 one room: every server agrees which is home and the others carry their people there
 local works = Works.new(clean)
 local scheme = require(script.Scheme).new(Shared, works.arms)
 -- 🧃 The things that lie about: spray cans and skateboards (server/Things.luau).
@@ -221,7 +222,9 @@ local function move()
 	local Teleport = game:GetService("TeleportService")
 	local ok = pcall(function()
 		local options = Instance.new("TeleportOptions")
-		options.ReservedServerAccessCode = Teleport:ReserveServer(game.PlaceId)
+		local code, id = Teleport:ReserveServer(game.PlaceId)
+		options.ReservedServerAccessCode = code
+		if map then require(script.Room).reserved(map, id, code) end -- (🏠 so the other servers can follow: Room.luau)
 		Teleport:TeleportAsync(game.PlaceId, Players:GetPlayers(), options)
 	end)
 	if not ok then said.Text, moving = "a newer room is ready: leave and come back", false end

@@ -71,7 +71,9 @@ enum AXTiler {
 
     /// Claude clamps to 700×400: stage it when a grid cell cannot fit,
     /// keeping its conversation readable and clear of the prompt panes.
-    static let authoringBundleIDs = ["com.anthropic.claudefordesktop"]
+    /// Roblox Studio and the Roblox player are staged the same way: a
+    /// viewport and its panels need the room a grid cell cannot give.
+    static let authoringBundleIDs = ["com.anthropic.claudefordesktop", "com.Roblox.RobloxStudio", "com.roblox.RobloxPlayer"]
 
     /// Messenger apps that tile as equal grid cells beside the terminals.
     static let messengerBundleIDs = ["org.whispersystems.signal-desktop", "com.tinyspeck.slackmacgap"]
