@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { luau, review, slugs } from './titles.mjs';
+import { GHOSTS, luau, review, slugs } from './titles.mjs';
 import { mathBank as baked } from './kit/math-bank.mjs';
 import { heard, line } from './say.mjs';
 
@@ -12,6 +12,26 @@ test('review catches links, missing keywords and long names', () => {
   const title = { name: 'x'.repeat(51), description: 'see rax.ac', keywords: ['math'] };
   assert.equal(review(title).length, 4);
   assert.deepEqual(review({ name: 'Math', description: '', keywords: ['math'] }, 'game:GetService("HttpService")'), ['the game points off Roblox']);
+});
+test('one file of one game may name one address, and nothing else may (2027-01-01, @jeffrey, ghosts)', () => {
+  const title = { name: 'Math', description: '', keywords: ['math'] }, off = ['the game points off Roblox'];
+  const asks = `local Web = game:GetService("HttpService")\nWeb:RequestAsync({ Url = ${GHOSTS.address} })`;
+  assert.equal(GHOSTS.file, 'rax/src/server/Ghosts.luau');
+  assert.equal(GHOSTS.address, '"https://rax.ac/ghosts"');
+  assert.deepEqual(review(title, { [GHOSTS.file]: asks, 'rax/src/client/Hud.luau': 'local hud = {}' }), []);
+  // Every other file is judged as before, whatever it is called and wherever it is.
+  for (const file of ['rax/src/client/Ghosts.luau', 'rax/src/server/Pulse.luau', 'rax/src/shared/Ghosts.luau', 'rax/src/server/ghosts.luau', 'kit/Ghosts.luau', 'math-jump/src/server/Ghosts.luau', 'src/server/Ghosts.luau'])
+    for (const bad of [asks, 'game:GetService("HttpService")', `local at = ${GHOSTS.address}`, '-- see rax.ac', '-- www.roblox.com', '-- aesthetic.computer', 'local at = "http://example.com"'])
+      assert.deepEqual(review(title, { [GHOSTS.file]: asks, [file]: bad }), off, `${file}: ${bad}`);
+  assert.deepEqual(review(title, asks), off, 'and so is source given as one text');
+  // In that file: the one address, whole and once.
+  for (const more of ['local other = "https://example.com/ghosts"', 'local other = "http://rax.ac/ghosts"', '-- posts to rax.ac', '-- https://rax.ac/ghosts', `local again = ${GHOSTS.address}`,
+    'local other = "https://rax.ac/ghosts/more"', 'local other = "https://rax.ac/ghosts?who=ada"', 'local other = "https://rax.ac/people"', '-- www.rax.example', '-- aesthetic.computer/rax', "local other = 'https://rax.ac/ghosts'"])
+    assert.deepEqual(review(title, { [GHOSTS.file]: `${asks}\n${more}` }), off, more);
+  assert.deepEqual(review(title, { [GHOSTS.file]: asks.replace(GHOSTS.address, '"https://rax.ac/ghostly"') }), off, 'an address near it is another address');
+  // The game's own files, as they stand.
+  const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
+  assert.deepEqual(review(title, { [GHOSTS.file]: read(GHOSTS.file), 'rax/src/client/Ghosts.luau': read('rax/src/client/Ghosts.luau') }), []);
 });
 test('a line is sent as the room reads it, and its answer is read back', () => {
   assert.match(line('hello, room'), /^\d{13} [a-z0-9]+ hello, room$/);

@@ -55,6 +55,7 @@ task.spawn(function() require(script:WaitForChild("Iris"))(Shared) end) -- (the 
 task.spawn(function() require(script:WaitForChild("Post"))(Shared) end) -- (what of rax's lens Roblox has a filter for)
 task.spawn(function() pcall(function() require(script:WaitForChild("Weather"))(Shared) end) end) -- (🌧️ rax's weather: the day, the cloud, the wind, rain and snow)
 task.spawn(function() pcall(function() require(script:WaitForChild("Pulse")).start(Shared) end) end) -- (💓 this screen's frame rate, told to the room each half minute)
+task.spawn(function() pcall(function() require(script:WaitForChild("Ghosts")).start(Shared) end) end) -- (👻 rax's people on the web, as a ghost's head and a shadow each)
 require(script:WaitForChild("Kite")).start()
 require(script:WaitForChild("Gun"))(Shared)
 require(script:WaitForChild("Focus")).start(Shared) -- (🖥️ going in to a screen: the eye after Gun's, each frame)

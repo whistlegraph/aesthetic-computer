@@ -149,6 +149,7 @@ local Feel = require(Shared.Feel)
 workspace.Gravity = Feel.GRAVITY
 task.spawn(function() pcall(function() require(script.Weather)(Shared) end) end) -- 🌧️ rax's weather, read from the map once a minute (server/Weather.luau)
 task.spawn(function() pcall(function() require(script.Pulse).start(Shared) end) end) -- 💓 the frame rate players get, by device: analytics and a line in the map (server/Pulse.luau)
+task.spawn(function() pcall(function() require(script.Ghosts).start(Shared) end) end) -- 👻 the room's bodies traded with rax on the web for its own, as slots and numbers (server/Ghosts.luau)
 local works = Works.new(clean)
 local scheme = require(script.Scheme).new(Shared, works.arms)
 -- 🧃 The things that lie about: spray cans and skateboards (server/Things.luau).

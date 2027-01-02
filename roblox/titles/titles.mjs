@@ -2,7 +2,7 @@
 // 🏭 rax activity → standalone Roblox title, published by @whistlegraph.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { config, id, main as explorer, request } from '../../toolchain/robloxplorer/robloxplorer.mjs';
 import { note, say } from './say.mjs';
@@ -38,7 +38,14 @@ async function bake(slug) {
 
 const sources = dir => readdirSync(dir, { recursive: true }).filter(f => f.endsWith('.luau')).map(f => resolve(dir, f));
 
+// The one file of one game that may ask something of the web, and the one address it may name, written
+// whole and once (approved 2027-01-01, @jeffrey, for ghosts: rax/ghosts.mjs). Every other file of every
+// game is held to the rule as it was. That file may say HttpService; any other address in it, or this
+// one a second time, in code or in a comment, fails.
+export const GHOSTS = Object.freeze({ file: 'rax/src/server/Ghosts.luau', address: '"https://rax.ac/ghosts"' });
+
 // What Roblox search and moderation would trip on. → a list of problems.
+// `code` is the game's source: one text, or { file: text } with each file named from this folder.
 export function review(title, code = '') {
   const said = `${title.name}\n${title.description}`, low = said.toLowerCase(), wrong = [];
   const rule = (bad, why) => { if (bad) wrong.push(why); };
@@ -48,7 +55,9 @@ export function review(title, code = '') {
   rule(!title.keywords.some(word => title.name.toLowerCase().includes(word)), 'the name carries no keyword');
   // Directing players off Roblox is against its Community Standards.
   rule(/https?:|www\.|\.(com|ac|org|computer)\b|qr code|discord/i.test(said), 'the listing points off Roblox');
-  rule(/https?:|www\.|rax\.ac|aesthetic\.computer|HttpService/i.test(code), 'the game points off Roblox');
+  const { [GHOSTS.file]: ghosts = '', ...rest } = typeof code === 'string' ? { code } : code;
+  rule(/https?:|www\.|rax\.ac|aesthetic\.computer|HttpService/i.test(Object.values(rest).join('\n')) ||
+    /https?:|www\.|rax\.ac|aesthetic\.computer/i.test(ghosts.replace(GHOSTS.address, '')), 'the game points off Roblox');
   rule(/free robux/i.test(said), 'the listing promises Robux');
   return wrong;
 }
@@ -56,7 +65,7 @@ export function review(title, code = '') {
 async function check(slug) {
   await bake(slug);
   const files = [...sources(at(slug, 'src')), ...sources(resolve(here, 'kit')).filter(f => !/\/(tests|play)\//.test(f))];
-  const problems = review(read(slug), files.map(f => readFileSync(f, 'utf8')).join('\n'));
+  const problems = review(read(slug), Object.fromEntries(files.map(f => [relative(here, f), readFileSync(f, 'utf8')])));
   if (problems.length) throw new Error(problems.join('\n'));
   execFileSync('luau-compile', ['--null', ...files], { stdio: ['ignore', 'ignore', 'inherit'] });
   const tests = execFileSync('luau', [at(slug, 'tests/logic.luau')], { encoding: 'utf8' }).trim();
