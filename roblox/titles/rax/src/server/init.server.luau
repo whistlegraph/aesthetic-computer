@@ -150,6 +150,7 @@ workspace.Gravity = Feel.GRAVITY
 task.spawn(function() pcall(function() require(script.Weather)(Shared) end) end) -- 🌧️ rax's weather, read from the map once a minute (server/Weather.luau)
 task.spawn(function() pcall(function() require(script.Pulse).start(Shared) end) end) -- 💓 the frame rate players get, by device: analytics and a line in the map (server/Pulse.luau)
 task.spawn(function() pcall(function() require(script.Ghosts).start(Shared) end) end) -- 👻 the room's bodies traded with rax on the web for its own, as slots and numbers (server/Ghosts.luau)
+task.spawn(function() local ok, word = pcall(function() return map:GetAsync("auto") end) if ok and word == "1" then Shared:SetAttribute("Auto", true) end end) -- 🤖 the desk's +auto, kept across servers
 task.spawn(function() pcall(function() require(script.Room).start(map, function(words) said.Text = words end) end) end) -- 🏠 one room: every server agrees which is home and the others carry their people there
 local works = Works.new(clean)
 local scheme = require(script.Scheme).new(Shared, works.arms)
@@ -241,6 +242,15 @@ local function hear(data)
 		Shared:SetAttribute("Said", `{DateTime.now().UnixTimestampMillis} raX is restarting with a new version in 5 seconds`)
 		task.wait(5)
 		return move()
+	end
+	-- "+auto" lets a body nobody is holding walk itself (client/Auto.luau), and "-auto" ends it. The map
+	-- keeps the word, so a server that starts later has it too.
+	if line.text == "+auto" or line.text == "-auto" then
+		local on = line.text == "+auto"
+		Shared:SetAttribute("Auto", on)
+		if map then task.spawn(pcall, function() map:SetAsync("auto", if on then "1" else "0", 3888000) end) end
+		late.Text = Wire.late(line.late)
+		return answer("heard", Wire.heard(line, #Players:GetPlayers(), 0), 600)
 	end
 	local orders = Build.read(line.text)
 	if orders then
