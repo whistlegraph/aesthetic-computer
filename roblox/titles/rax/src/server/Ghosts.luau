@@ -16,7 +16,7 @@
 -- server's own name is eight random hex made when it starts, not its job id. Nothing is printed.
 --
 -- Only the living in the bowl are sent: nobody dead, in midlife, or in the Gib Shop (Midlife.luau).
--- With no secret kept for the experience under `rax_ghosts`, or in Studio with no local one, nothing
+-- With no secret kept for the experience under `aesthetic`, or in Studio with no local one, nothing
 -- here runs. When an exchange fails the wait doubles, to 30 s, and the ghosts lapse by themselves
 -- (client/Ghosts.luau: a body unheard for 2 s is gone). Nothing else in the room waits on this.
 local Ghosts = {}
@@ -27,7 +27,7 @@ Ghosts.STUD = 0.3 -- metres
 Ghosts.EVERY, Ghosts.SLOWEST = 0.25, 30 -- seconds between exchanges, and the longest wait after failures
 Ghosts.REST = 2 -- seconds a slot given back lies unused
 Ghosts.ROW = 27 -- bytes of a body as the screens get it: a slot, six 32-bit numbers, a yaw
-local SECRET, HEADER = "rax_ghosts", "x-rax-ghosts"
+local SECRET, HEADER = "aesthetic", "x-rax-ghosts"
 
 local function finite(n) return type(n) == "number" and n == n and math.abs(n) ~= math.huge end
 local function cm(n) return math.round(n * 100) / 100 + 0 end -- (ghosts.mjs:39; the + 0 makes -0 a 0)
