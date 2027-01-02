@@ -289,6 +289,27 @@ function Things:ridden(player, on)
 	end
 end
 
+-- ⏩ A screen says its own feet are on a board, and rides it already (client/Board.luau): the room sees a body a
+-- little behind where it is, so it is asked. A board that has lain a second, within the room's own reach of the
+-- feet and 2 m more (shared/Ahead.luau), a second after the last thing was let go. → whether the room gave one
+function Things:claim(player)
+	local body = player.Character
+	local root, human = body and body:FindFirstChild("HumanoidRootPart"), body and body:FindFirstChildOfClass("Humanoid")
+	local now = os.clock()
+	if not root or not human or human.Health <= 0 or player:GetAttribute("Shop") or now - (self.let[player] or -10) <= 1 then return false end
+	local Ahead = require(game.ReplicatedStorage:WaitForChild("Rax"):WaitForChild("Ahead"))
+	local feet = root.Position - Vector3.new(0, human.HipHeight + root.Size.Y / 2, 0)
+	for i, board in self.boards do
+		if now - board.since > 1 and Ahead.board(feet.X, feet.Y, feet.Z, board.at.X, board.at.Y, board.at.Z, Ahead.BEHIND) then
+			board.item:Destroy()
+			table.remove(self.boards, i)
+			self.riding[player] = true
+			return true
+		end
+	end
+	return false
+end
+
 function Things:step()
 	local now = os.clock()
 	local wave = self.sprays()

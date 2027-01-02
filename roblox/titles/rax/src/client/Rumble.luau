@@ -9,7 +9,9 @@
 --   hit      being hurt: 160 ms in the handles (rumble.mjs:59, client.mjs:6038)
 --   death    long and heavy, in everything (rumble.mjs:60, client.mjs:5964)
 --
--- Not here: `pad` (the obby's stones), `frag` and `headshot` (a body killed by a body, which this room has not), and
+--   frag     a body this one ended with a round: a tap in the light motor (rumble.mjs:61, client.mjs:5967)
+--
+-- Not here: `pad` (the obby's stones), `headshot` (two taps in the handles for one made: rumble.mjs:63), and
 -- `blast` (rax's own screen never asks for it). rax gives no rumble for a landing, a dash of its own, the trampoline,
 -- the safety's click or an empty gun, so neither does this. A hurt here is felt in both handles alike: rax leans it
 -- to the side it came from, and nothing tells this screen who did it.
@@ -64,6 +66,7 @@ function Rumble.hit(side)
 	side = side or 0
 	return Rumble.play({ strong = if side > 0 then 0.35 else 0.8, weak = if side < 0 then 0.35 else 0.8, ms = 160 }, true)
 end
+function Rumble.frag() return Rumble.play({ weak = 0.5, ms = 70 }) end
 function Rumble.death() return Rumble.play({ strong = 1, weak = 0.7, left = 0.6, right = 0.6, ms = 650 }, true) end
 
 -- A kick ends when its time is up.

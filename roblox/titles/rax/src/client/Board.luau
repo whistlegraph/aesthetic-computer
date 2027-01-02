@@ -76,8 +76,10 @@ return function(shared)
 	-- The board: where it is (metres), the way its nose points (flat), its speed along the surface,
 	-- and in the air its velocity.
 	local b = nil
+	local letAt, pinned = -10, nil -- (⏩ when the last board was let go or asked for; where the body was last put)
 	local function off(jumping)
 		if not b then return end
+		letAt, pinned = os.clock(), nil
 		local body = me.Character
 		local human, root = body and body:FindFirstChildOfClass("Humanoid"), body and body:FindFirstChild("HumanoidRootPart")
 		if human and root then
@@ -91,6 +93,7 @@ return function(shared)
 			end
 		end
 		if b.flip and Flip.tell then Flip.tell("Kick", nil) end
+		if body then body:SetAttribute("Riding", nil) end -- (⏩ on this screen at once: the room's own word of it follows)
 		b = nil
 		Gait.look.ride = nil
 		if rolling then
@@ -119,6 +122,10 @@ return function(shared)
 		local v = root.AssemblyLinearVelocity * 0.3
 		b = { x = at.X, y = at.Y, z = at.Z, nose = look.Unit, speed = v:Dot(look.Unit), air = true, v = v, seat = seat, up = Vector3.yAxis, was = 0 }
 		human.PlatformStand = true
+		pinned = nil
+		-- (⏩ Riding, on this screen at once: every module here reads it off the body, and the room's own word of it
+		-- comes a round trip later. client/Gun.luau leaves a rider's body and walk to the board by it.)
+		body:SetAttribute("Riding", true)
 		-- Its voices (rax/skate-sfx.mjs): a band of grain and a bearing for each wheel, the deck, and the park's wheel loop.
 		rolling = { wheels = {}, all = {} }
 		for k = 1, 4 do
@@ -139,10 +146,40 @@ return function(shared)
 	ride.OnClientEvent:Connect(function(mount)
 		if mount and not b then on() elseif not mount and b then off() end
 	end)
+	-- ⏩ Stepped on to, a board is ridden at once, and the room is asked for it (server/Things.luau claim): the
+	-- room's own look for feet on a board is by where it sees the body, which is a little behind. The rule is the
+	-- room's (Things:step, shared/Ahead.luau board): feet on the ground, going, within 0.55 m of a board that has
+	-- lain a second, and a second after the last was let go. A board the room does not give is stepped off again,
+	-- by the room's word. (rax's page mounts ahead of its server the same way: rax/client.mjs:11307 nearbyBike.)
+	local Ahead = require(shared:WaitForChild("Ahead"))
+	local lying = {}
+	local function lies(item, since)
+		if item.Name == "Skateboard" and item:IsA("Model") then lying[item] = since end
+	end
+	workspace.ChildAdded:Connect(function(item) lies(item, os.clock()) end)
+	workspace.ChildRemoved:Connect(function(item) lying[item] = nil end)
+	for _, item in workspace:GetChildren() do lies(item, -10) end
+	local function stepOn()
+		local body, now = me.Character, os.clock()
+		local human, root = body and body:FindFirstChildOfClass("Humanoid"), body and body:FindFirstChild("HumanoidRootPart")
+		if not human or not root or human.Health <= 0 or me:GetAttribute("Shop") or now - letAt < 1.25 then return end
+		if human.FloorMaterial == Enum.Material.Air or (root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude <= 1 then return end
+		local feet = root.Position - Vector3.new(0, human.HipHeight + root.Size.Y / 2, 0)
+		for item, since in lying do
+			local deck = item.PrimaryPart
+			if deck and now - since > 1 then
+				local at = deck.Position - Vector3.new(0, 0.175 * METRE, 0) -- (its middle is 0.175 m over its place)
+				if Ahead.board(feet.X, feet.Y, feet.Z, at.X, at.Y, at.Z) then
+					letAt = now -- (and not again at once, should the room say no)
+					return on()
+				end
+			end
+		end
+	end
 	local jump, leap, backAt = false, false, -1
 	-- (Jump on the glass is Roblox's own button: on a board it is the jump off. INPUT.md:692)
 	Input.JumpRequest:Connect(function() if Input.PreferredInput == Enum.PreferredInput.Touch then leap = true end end)
-	me.CharacterAdded:Connect(function() b = nil end)
+	me.CharacterAdded:Connect(function() b, pinned = nil, nil end)
 
 	local function turn(v, angle) -- (a flat vector turned to its right by an angle)
 		local c, s = math.cos(angle), math.sin(angle)
@@ -151,7 +188,19 @@ return function(shared)
 
 	say("ready")
 	local broke = false
-	Run.Heartbeat:Connect(function(dt)
+	-- ⏩ The board is stepped before the frame is drawn, and not after it (Heartbeat): what the stick and the
+	-- buttons say in a frame is seen in that frame, and the eye (client/Gun.luau, after this) is over where the
+	-- body now is. After the frame's physics the body is put there again, still, so the room and the others get
+	-- it as they did.
+	Run.Heartbeat:Connect(function()
+		local body = me.Character
+		local root = body and body:FindFirstChild("HumanoidRootPart")
+		if b and pinned and root then
+			root.CFrame = pinned
+			root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+		end
+	end)
+	Run:BindToRenderStep("RaxBoard", Enum.RenderPriority.Input.Value + 1, function(dt)
 		local fine, err = pcall(function()
 		-- The board's own controls (client/Io.luau). Both sticks in is the debug layer, and neither acts alone.
 		local chord = Io.pad("ButtonL3") and Io.pad("ButtonR3")
@@ -161,7 +210,10 @@ return function(shared)
 		end
 		if Io.pressed.leap and not chord then leap = true end
 		local step = Io.pressed.off or Io.take("off")
-		if not b then jump, leap = false, false return end
+		if not b then
+			jump, leap = false, false
+			return stepOn()
+		end
 		if leap or step then
 			off(leap)
 			jump, leap = false, false
@@ -169,7 +221,7 @@ return function(shared)
 		end
 		local body = me.Character
 		local human, root = body and body:FindFirstChildOfClass("Humanoid"), body and body:FindFirstChild("HumanoidRootPart")
-		if not human or not root or human.Health <= 0 then b = nil return end
+		if not human or not root or human.Health <= 0 then b, pinned = nil, nil return end
 		dt = math.clamp(dt, 0.001, 0.05)
 		local move = controls:GetMoveVector()
 		local fwd, right = -move.Z, move.X
@@ -358,6 +410,7 @@ return function(shared)
 		b.bodyTilt = (b.bodyTilt or tilt) + (tilt - (b.bodyTilt or tilt)) * math.min(1, dt * 9)
 		local sole = CFrame.new(ground + Vector3.new(0, (0.189 - crouch + hop) * METRE, 0)) * facing * CFrame.Angles(-b.bodyLean, 0, -b.bodyTilt)
 		root.CFrame = sole * CFrame.new(0, b.seat, 0)
+		pinned = root.CFrame
 		root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
 		human.PlatformStand = true
 		local joint = body:FindFirstChild("Ride", true)

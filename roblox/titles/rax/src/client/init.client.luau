@@ -12,6 +12,16 @@ tell()
 Input:GetPropertyChangedSignal("PreferredInput"):Connect(tell)
 Input.GamepadConnected:Connect(tell)
 
+-- 💬 Roblox opens its chat window over the corner when a body comes in. It is shut here, and stays there
+-- to be opened by its own button (or "/"). The call is refused until Roblox's own screen is up: asked again.
+task.spawn(function()
+	local Starter = game:GetService("StarterGui")
+	for _ = 1, 40 do
+		if pcall(Starter.SetCore, Starter, "ChatActive", false) then break end
+		task.wait(0.25)
+	end
+end)
+
 -- A pad throws whoever steps on it. A body is its own player's to move, so each
 -- player's pads are felt here.
 local player = game:GetService("Players").LocalPlayer
@@ -45,6 +55,7 @@ task.spawn(function() require(script:WaitForChild("Flip"))(Shared) end) -- (the 
 task.spawn(function() require(script:WaitForChild("Board"))(Shared) end)
 task.spawn(function() require(script:WaitForChild("Heads"))(Shared) end)
 task.spawn(function() require(script:WaitForChild("Obby"))(Shared) end) -- (🦋 the obby's stone, pads, notes and card)
+task.spawn(function() pcall(function() require(script:WaitForChild("Raxball"))(Shared) end) end) -- (⚽ Raxball's ball, glass, board and sounds, while a serve is on)
 task.spawn(function() require(script:WaitForChild("Midlife"))(Shared) end)
 task.spawn(function() require(script:WaitForChild("Spray"))(Shared) end)
 task.spawn(function() require(script:WaitForChild("Sea"))(Shared) end)
@@ -54,11 +65,12 @@ task.spawn(function() require(script:WaitForChild("Scream"))(Shared) end) -- (a 
 task.spawn(function() require(script:WaitForChild("Iris"))(Shared) end) -- (the shutter over the mat, its clock and the ring)
 task.spawn(function() require(script:WaitForChild("Post"))(Shared) end) -- (what of rax's lens Roblox has a filter for)
 task.spawn(function() pcall(function() require(script:WaitForChild("Weather"))(Shared) end) end) -- (🌧️ rax's weather: the day, the cloud, the wind, rain and snow)
+task.spawn(function() pcall(function() require(script:WaitForChild("Light")).start(Shared) end) end) -- (🌞 rax's light: its sun, lamp and sky, the court's lamps by night, the rim's shadow)
 task.spawn(function() pcall(function() require(script:WaitForChild("Pulse")).start(Shared) end) end) -- (💓 this screen's frame rate, told to the room each half minute)
 task.spawn(function() pcall(function() require(script:WaitForChild("Ghosts")).start(Shared) end) end) -- (👻 rax's people on the web, as a ghost's head and a shadow each)
 task.spawn(function() pcall(function() require(script:WaitForChild("Auto")).start(Shared) end) end) -- (🤖 a body nobody is holding walks itself, when the desk says +auto)
-task.spawn(function() pcall(function() require(script:WaitForChild("Mirror"))(Shared) end) end) -- (🪞 what the bowl's glass shows: copies behind it, in a picture on its pane)
-task.spawn(function() pcall(function() require(script:WaitForChild("Wings"))(Shared) end) end) -- (🦋 the butterfly-wing bag: on a back, in the air, and out of the stone)
+task.spawn(function() pcall(function() require(script:WaitForChild("Mirror"))(Shared) end) end) -- (🪞 what the bank's silvered stones show: the room through their one upright mirror, in a picture behind them)
+-- (held back until a PlayStation is seen to load with them) task.spawn(function() pcall(function() require(script:WaitForChild("Wings"))(Shared) end) end) -- (🦋 the butterfly-wing bag: on a back, in the air, and out of the stone)
 require(script:WaitForChild("Kite")).start()
 require(script:WaitForChild("Gun"))(Shared)
 require(script:WaitForChild("Focus")).start(Shared) -- (🖥️ going in to a screen: the eye after Gun's, each frame)
@@ -76,6 +88,7 @@ do
 	end)
 end
 require(script:WaitForChild("Hud"))(Shared)
+task.spawn(function() require(script:WaitForChild("OnAir"))(Shared) end) -- 🔴 the room told it is on air: a LIVE flag and the count, no service named
 task.spawn(function() require(script:WaitForChild("Drone")).start(Shared) end) -- (🎥 on the room's own camera account, and there alone: the stream's eye and its bare screen)
 require(script:WaitForChild("Card"))(Shared) -- (the held gun, drawn under the middle)
 require(Shared:WaitForChild("Type")).dollars() -- (the $ of every $code in the room turns its colours)

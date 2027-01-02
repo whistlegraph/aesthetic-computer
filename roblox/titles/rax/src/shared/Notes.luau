@@ -57,7 +57,8 @@ Notes.FORGET, Notes.FULL = 40, 256
 --   bell    the bell (0 to 4), its octave (-1, 0, 1), how hard          client/Bells.luau
 --   key     the piano's key (its slice), how hard                       client/Piano.luau
 --   lift    that player's foot is off its key
-Notes.KINDS = { "stone", "bell", "key", "lift" }
+--   call    a line of the trick announcer's: what it is (1 to 6), how many, which (shared/Calls.luau pack)   client/Calls.luau
+Notes.KINDS = { "stone", "bell", "key", "lift", "call" }
 Notes.SURE = { key = true, lift = true }
 Notes.ALWAYS = { lift = true }
 Notes.CODE = {}
@@ -72,6 +73,7 @@ function Notes.fits(kind, a, b, c, keys)
 	if kind == "stone" then return whole(a, 1, 4096) and level(b)
 	elseif kind == "bell" then return whole(a, 0, 4) and whole(b, -1, 1) and level(c)
 	elseif kind == "key" then return whole(a, 0, (keys or 1) - 1) and level(b)
+	elseif kind == "call" then return whole(a, 1, 6) and whole(b, 1, 999) and whole(c, 0, 64)
 	elseif kind == "lift" then return true end
 	return false
 end

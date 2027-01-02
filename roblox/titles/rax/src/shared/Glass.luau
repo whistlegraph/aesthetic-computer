@@ -109,4 +109,124 @@ function Glass.pick(bodies, side)
 	return out
 end
 
+-- 🪨 The bank's silvered stones (glass.mjs:146-201; 2027-01-01, @jeffrey: "embed it into the side of the bowl").
+-- rax stands the pane by the mat down (glass.mjs:99 GLASS_STANDS, `stands` here) and silvers twelve stones of the
+-- north bank instead. They are not twelve mirrors, each leaning its own way: they share one upright mirror,
+-- a plane behind the uppermost of them (glass.mjs:146-150 tilePlane), so who stands before the bank sees
+-- themself upright, and the stones are twelve holes that one picture is seen through.
+--
+--   which stones                 silver, silvered         (glass.mjs:187; view.mjs:1382: a stone's middle chooses)
+--   the upright mirror           BANK, BANK_STUDS        (glass.mjs:208 mirrorAbout [0, 0, 1], tilePlane)
+--   the stone in the picture     cut                     (glass.mjs:257: cut back to the bank's foot)
+--   the box they are in          BOX                     (glass.mjs:224 glassCrop's corners)
+--   where the picture hangs      back                    (this room's: below)
+--   who is in it                 crowd                   (glass.mjs:257: what is south of the mirror)
+local Stones = if script then require(script.Parent.Stones) else require("./Stones")
+local Shapes = if script then require(script.Parent.Shapes) else require("./Shapes")
+local T = Baked.tile
+Glass.BANK = { 0, 0, 1, T.plane }
+Glass.BANK_STUDS = { 0, 0, -1, T.plane / 0.3 }
+-- Whether the stone whose middle is at a place is silvered (glass.mjs:187).
+function Glass.silver(x, y, z)
+	return not (math.abs(x) > T.across or z < T.near or y < T.low or y > T.top)
+end
+-- The silvered stones of the marble as it is made (shared/Stones.luau build), and the points of their faces: a
+-- stone's middle and its worn corners, and not its arris, which stays stone (bowl-walk.mjs:269: "leave the
+-- bevels unpainted"). A face all of whose corners are among them is glass. A socket's stone is never one.
+-- → { [point] = true }, and the stones
+function Glass.silvered(made)
+	local points, stones = {}, {}
+	for _, cell in made.cells do
+		if not cell.socket and Glass.silver(cell.x, cell.y, -cell.z) then
+			table.insert(stones, cell)
+			for id = cell.first, cell.first + cell.count - 1 do
+				-- (Not past the lip: a stone folded over it is glass up to the fold, and its level piece stays coping.)
+				local x, z = made.points[id * 3 - 2], made.points[id * 3]
+				if made.reach[id] >= 0.85 - 1e-9 and x * x + z * z <= (Shapes.bowl.lip + 1e-6) ^ 2 then points[id] = true end
+			end
+		end
+	end
+	return points, stones
+end
+-- A point of the room's own stone as the tiles' picture has it: the marble north of the bank's foot is not in
+-- it (glass.mjs:255-257: "Cut the stone back to the foot of the bank. People and objects can stand on the slope
+-- between that cut and the silver backing"). A point past the cut is put on the cut, on the marble there, so a
+-- face that crosses it ends on it and a face wholly past it is nothing.
+function Glass.cut(x, y, z)
+	if z <= T.wall then return x, y, z, false end
+	return x, Stones.height(math.min(math.sqrt(x * x + T.wall * T.wall), Shapes.bowl.half)), T.wall, true
+end
+-- The corners of the box the tiles are in (glass.mjs:224): what is looked for on the screen.
+Glass.BOX = {}
+for _, x in { -T.w / 2, T.w / 2 } do
+	for _, y in { 0, T.h } do
+		for _, z in { T.near, T.plane } do table.insert(Glass.BOX, { x, y, z }) end
+	end
+end
+
+-- 🖼️ Where the picture hangs. rax's glass is a pixel's own work: each pixel of a tile reads the second drawing
+-- at its own place on the screen (glass.mjs:10, :410). A Roblox picture is on a flat face of a part, so one
+-- flat sheet hangs in the wall behind the twelve holes, and its picture is the upright mirror's as the eye
+-- sees it through that sheet (`view`). Where the sheet hangs does not change what is seen in a hole: only how
+-- far round a hole's edge the eye can look before it is past the sheet's own.
+-- The sheet leans with the bank. Its top edge is a centimetre south of the upright mirror and 0.1 m under
+-- the coping; it leans back as far as it can and stay SLACK under the marble; it goes down to a metre under
+-- the court, and is WIDE to either side. Worked out at the middle line, it holds everywhere: to either side
+-- the marble over it is further out, and so higher.
+-- → { x, y, z: its middle (rax's metres) · wide, long: half its breadth and half its height along the lean ·
+--     lean: radians from level · up = { x, y, z }, out = { x, y, z }: the ways up it and out of its face }
+Glass.SLACK, Glass.WIDE, Glass.UNDER = 0.05, 4.3, -1
+local hung
+function Glass.back()
+	if hung then return hung end
+	local rings = Shapes.bowl.rings
+	local topZ, topY = T.plane - 0.01, Shapes.bowl.high - 0.1
+	local function clear(lean)
+		for i = 1, #rings, 2 do
+			local r, y = rings[i], rings[i + 1]
+			if y < topY and math.sin(lean) * (topZ - r) - math.cos(lean) * (topY - y) < Glass.SLACK then return false end
+		end
+		return true
+	end
+	local low, high = 0.3, math.pi / 2
+	for _ = 1, 40 do
+		local lean = (low + high) / 2
+		if clear(lean) then high = lean else low = lean end
+	end
+	local lean = high
+	local long = (topY - Glass.UNDER) / math.sin(lean) / 2
+	hung = {
+		x = 0, y = topY - long * math.sin(lean), z = topZ - long * math.cos(lean), wide = Glass.WIDE, long = long, lean = lean,
+		up = { x = 0, y = math.sin(lean), z = math.cos(lean) }, out = { x = 0, y = math.cos(lean), z = -math.sin(lean) },
+	}
+	return hung
+end
+-- How far under the marble the sheet is at a place on it: across from its middle and up its lean (metres).
+function Glass.under(across, along)
+	local b = Glass.back()
+	local x, y, z = b.x + across, b.y + along * b.up.y, b.z + along * b.up.z
+	return Stones.height(math.min(math.sqrt(x * x + z * z), Shapes.bowl.half)) - y, x, y, z
+end
+
+-- Who is in the tiles: the bodies south of the upright mirror (what is north of it is behind it), within NEAR of
+-- the tiles' middle, the nearest `most` (MOST unless told), the eye's own first.
+-- bodies: { { x, z, own } … } → their places in the list
+function Glass.crowd(bodies, most)
+	local kept, middle = {}, (T.near + T.plane) / 2
+	for i, body in bodies do
+		local far = math.sqrt(body.x ^ 2 + (body.z - middle) ^ 2)
+		if far <= Glass.NEAR and body.z < T.plane - 0.1 then table.insert(kept, { i, if body.own then -1 else far }) end
+	end
+	table.sort(kept, function(a, b) return a[2] < b[2] end)
+	local out = {}
+	for i = 1, math.min(#kept, most or Glass.MOST) do out[i] = kept[i][1] end
+	return out
+end
+-- How many of the picture's pixels there are to a stud, by how far off the eye is (metres): no more than the
+-- screen can show of it, and never over 1024 across the sheet.
+function Glass.pixels(far)
+	local most = math.floor(1024 / (2 * Glass.WIDE / 0.3))
+	return if far < 9 then most elseif far < 18 then math.floor(most * 0.66) else math.floor(most * 0.42)
+end
+
 return Glass

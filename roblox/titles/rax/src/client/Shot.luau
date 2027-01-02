@@ -6,7 +6,10 @@
 --   Shot.live()       the shot of a person    toolchain/tv/rax-live/live-shot.mjs:18 installLiveShot, liveShot
 --   Shot.tour()       the empty bowl          toolchain/tv/rax-live/live-tour.mjs:3 installArtTour, liveTour
 --   Shot.follow()     a fall, a death, a swim rax/flyover.mjs:418 liveFollowDirector
---   Shot.fov()        the lens as a field     rax/view.mjs:5989 (a 24 mm gate on the frame's short side)
+--   Shot.overview()   the whole court         rax/flyover.mjs:274 guestShot 'overview'
+--   Shot.pov()        a body's own view       rax/client.mjs:10760 (the mirror)
+--   Shot.attract()    when those two are cut to   rax/flyover.mjs:187 tvAttractDirector
+--   Shot.fov()        the lens as a field    rax/view.mjs:5989 (a 24 mm gate on the frame's short side)
 --   Shot.call()       when the sign is up     toolchain/tv/rax-live/live-overlay.mjs:200 (the sign's clock)
 --
 -- Everything is in rax's metres and rax's axes (yaw 0 looks along +z and 90 along +x, rax/world.mjs:1590
@@ -15,7 +18,10 @@
 local Shot = {}
 
 local sin, cos, atan2, exp, sqrt, pi = math.sin, math.cos, math.atan2, math.exp, math.sqrt, math.pi
-local min, max, abs, clamp, floor, rad, deg = math.min, math.max, math.abs, math.clamp, math.floor, math.rad, math.deg
+local min, max, abs, floor, rad, deg = math.min, math.max, math.abs, math.floor, math.rad, math.deg
+-- (As rax clamps, with max and min: math.clamp throws when its bounds are not in order, which a bound that is
+-- not a number never is, and a shot must never throw.)
+local function clamp(n, low, high) return max(low, min(high, n)) end
 local function hypot(a, b, c) return sqrt(a * a + b * b + (c or 0) ^ 2) end
 local function angle(n) return atan2(sin(n), cos(n)) end
 local function smooth(x)
@@ -570,6 +576,102 @@ function Shot.follow()
 	end
 end
 
+-- 🔭 The whole court from above (rax/flyover.mjs:274-280 guestShot's 'overview', and :306 lookAt): over the
+-- middle at 1.72 of the bowl's half, 0.62 of it back, looking at a point 2 m over the drain on a 14 mm lens.
+-- "The short side of the lens contains the rim, even on a tall phone."
+function Shot.overview(half)
+	local x, y, z, lx, ly, lz = 0, half * 1.72, -half * 0.62, 0, 2, 0
+	return { x = x, y = y, z = z, lx = lx, ly = ly, lz = lz, focalLength = 14, overview = true,
+		yaw = deg(atan2(lx - x, lz - z)), pitch = deg(atan2(ly - y, hypot(lx - x, lz - z))) }
+end
+
+-- 👁️ A body's own view (rax/client.mjs:10760-10765, the mirror: the eye is put at the body's x, y, z, and
+-- turned to its yaw and pitch, and rax/client.mjs:12289-12341 then draws the room as that seat's own first
+-- person, so its head is not in its own way). The look is a point 8 m along it (rax/world.mjs:1590
+-- direction; 8 as rax/flyover.mjs:208 has for an eye's). The lens is the player's open view, 85 degrees on
+-- the frame's short side (shared/Feel.luau FOV), as a focal length on rax's 24 mm gate.
+-- A body with no pitch looks level: rax's mirror has the pitch off the wire, and where a room is not told
+-- how far up or down another's head is turned, rax's shots take 0 (live-shot.mjs:295 `lookPitch ?? pitch ?? 0`).
+Shot.POV_LENS = 12 / math.tan(rad(85) / 2)
+function Shot.pov(p)
+	local yaw, pitch = rad(p.yaw or 0), p.lookPitch or p.pitch or 0
+	if not Shot.finite(pitch) then pitch = 0 end
+	pitch = rad(clamp(pitch, -89, 89))
+	local dx, dy, dz = sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)
+	return { x = p.x, y = p.y, z = p.z, lx = p.x + dx * 8, ly = p.y + dy * 8, lz = p.z + dz * 8, pov = true,
+		focalLength = Shot.POV_LENS, yaw = (deg(yaw) % 360 + 360) % 360, pitch = deg(pitch) }
+end
+
+-- 🗓️ When the eye leaves the operator's ring (rax/flyover.mjs:187-222 tvAttractDirector: the rotation rax's
+-- own unattended screen runs over the people in the bowl). A lap is 36 s off a clock that starts when there
+-- is somebody to film. Its first 12 s are the ordinary shot; then four slots, cut to and cut from:
+--   12–18 s   rax: the stream's eye, or the follow shot        here: the ring
+--   18–23 s   rax: 'pov', the view of whoever was filmed at the cut   here: the same (Shot.pov)
+--   23–30 s   rax: the group shot                               here: the ring
+--   30–36 s   rax: the bowl from outside and above (bowlTour 'wide')   here: the court from above (Shot.overview)
+-- "Only borrow an eye at a cut. If it vanishes, finish the shot over the bowl instead of cutting back and
+-- forth": the body whose view is taken is fixed at the cut, and if it dies or goes, the rest of that slot is
+-- the overview.
+-- This room's own, at the owner's asking of 2027-01-01 ("zoom out sometimes", "the players pov sometimes"):
+-- that the operator's camera runs this rotation at all (on rax it is the signed-out screen's; rax's operator
+-- has no wide view, and cuts to a first person only for its host, a second at a time: live-shot.mjs:23);
+-- that the two slots this room has no shot for stay on the ring; and that the wide slot is guestShot's
+-- overview, which is made for an upright frame, where rax's is its tour's wide pass.
+-- → a function (now, seat, cast) → nil for the ring, or "pov" and whose, or "wide"
+--   now    milliseconds
+--   seat   who is filmed, or -1 for nobody (the clock starts again)
+--   cast   seat → whether that body can still be filmed
+Shot.ATTRACT = { lap = 36000, first = 12000, pov = 18000, group = 23000, wide = 30000 }
+function Shot.attract()
+	local A = Shot.ATTRACT
+	local start, cut, source, lead
+	return function(now, seat, cast)
+		if seat == nil or seat == -1 then
+			start, cut = nil, nil
+			return nil
+		end
+		start = start or now
+		local elapsed = now - start
+		local lap, time = floor(elapsed / A.lap), elapsed % A.lap
+		if not (elapsed >= 0) or time < A.first then
+			cut = nil
+			return nil
+		end
+		local slot = if time < A.pov then 0 elseif time < A.group then 1 elseif time < A.wide then 2 else 3
+		if cut ~= lap * 4 + slot then
+			cut = lap * 4 + slot
+			lead = seat
+			source = if slot == 1 then "pov" elseif slot == 3 then "wide" else nil
+		end
+		if source == "pov" then
+			if lead ~= -1 and cast and cast[lead] then return "pov", lead end
+			source = "wide"
+		end
+		return source
+	end
+end
+
+-- 🧯 Whether a number, a body or a shot can be used: every number of it finite and within FAR metres of the
+-- bowl's middle. One bad number eased into a shot stays in it for good (an ease of NaN is NaN), and a camera
+-- set to one is an engine's to choke on: a body that fails this is not filmed that frame, and a shot that
+-- fails it is thrown away with the state that made it (client/Drone.luau).
+Shot.FAR = 5000
+function Shot.finite(n) return type(n) == "number" and n == n and n > -Shot.FAR and n < Shot.FAR end
+function Shot.body(b)
+	if type(b) ~= "table" then return false end
+	for _, key in { "x", "y", "z", "vx", "vy", "vz", "yaw" } do
+		if not Shot.finite(b[key]) then return false end
+	end
+	return true
+end
+function Shot.sane(shot)
+	if type(shot) ~= "table" then return false end
+	for _, key in { "x", "y", "z", "lx", "ly", "lz", "focalLength" } do
+		if not Shot.finite(shot[key]) then return false end
+	end
+	return shot.focalLength > 0 and hypot(shot.lx - shot.x, shot.ly - shot.y, shot.lz - shot.z) > 0.01
+end
+
 -- 🔭 The stream's picture is an upright 9 by 16, cut from the middle of whatever window it is filmed in.
 -- → how wide that column is in a window of `wide` by `high`, in the window's own pixels.
 function Shot.column(wide, high) return min(wide, high * 9 / 16) end
@@ -578,6 +680,7 @@ function Shot.column(wide, high) return min(wide, high * 9 / 16) end
 -- to the frame's short side (rax/view.mjs:5989, 5997: 2·atan(12 / focalLength)), and the stream's frame is
 -- the column, whose short side is its width: so the column is that angle across, whatever the window.
 function Shot.fov(focalLength, wide, high)
+	if not (Shot.finite(focalLength) and Shot.finite(wide) and Shot.finite(high)) or wide < 1 or high < 1 then return 70 end
 	local across = 12 / max(1, focalLength)
 	return clamp(deg(2 * math.atan(across * high / max(1, Shot.column(wide, high)))), 1, 120)
 end
@@ -617,7 +720,9 @@ end
 -- not baked: it is set in type, as the sign itself does when the mark cannot load (live-overlay.mjs:137).
 -- `wide(text)` is a line's width in the small face, less its last gap (live-overlay.mjs:43).
 -- → W, H and each row's { x, y, w, h }, in dots.
-Shot.SIGN = { said = { "bowl is empty", "come and play" }, enter = "play on roblox", edge = 4 }
+-- Over a player the first row tells the stream's watchers where the way in is: "link in bio" (the owner's
+-- word, 2027-01-01). It names no site, service or handle. rax's own row there is "come and play".
+Shot.SIGN = { said = { "bowl is empty", "link in bio to play" }, enter = "play on roblox", edge = 4 }
 function Shot.sign(wide)
 	local S = Shot.SIGN
 	local function span(text) return wide(text .. "...") * 2 end

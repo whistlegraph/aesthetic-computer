@@ -335,7 +335,9 @@ function Midlife.new(shared, arms, scheme)
 	local state = setmetatable({}, { __mode = "k" }) -- player → { at, till, kind, held }
 
 	-- Out of the sky over the bowl (world.mjs skyEntry).
+	local Cameras = require(shared:WaitForChild("Cameras"))
 	local function sky(player, drowned)
+		if Cameras.is(player) then return end
 		player:SetAttribute("Shop", nil)
 		player:SetAttribute("Midlife", nil)
 		state[player] = nil
@@ -392,6 +394,8 @@ function Midlife.new(shared, arms, scheme)
 		player:SetAttribute("Midlife", kind)
 	end
 	local function watch(player)
+		-- 🎥 The room's own camera is nobody's body (shared/Cameras.luau): it is never given one.
+		if require(shared:WaitForChild("Cameras")).is(player) then return end
 		local function body(b)
 			local human = b:WaitForChild("Humanoid", 10)
 			if human then human.Died:Connect(function() died(player, b) end) end
@@ -422,6 +426,11 @@ function Midlife.new(shared, arms, scheme)
 		while task.wait(0.1) do
 			local now = workspace:GetServerTimeNow()
 			for _, player in Players:GetPlayers() do
+				-- 🎥 The room's own camera is nobody's body: it is never given one, and one it has is taken away.
+				if Cameras.is(player) then
+					if player.Character then player.Character:Destroy() player.Character = nil end
+					continue
+				end
 				local s, body = state[player], player.Character
 				if s and now >= s.till then sky(player, s.kind == "water") end
 				-- Down the shop's hole, and back to the bowl: the eye 4 m under the floor after any other death

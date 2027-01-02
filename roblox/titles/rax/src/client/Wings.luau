@@ -4,14 +4,25 @@
 -- writes from rax's module), and the rules are shared/WingsFly.luau, held to rax's answers.
 --
 --   the bag     rax's pack and its four wings (wings.mjs:114 wingModel, :154 packModel), each wing one mesh with a
---               colour to a corner. It hangs from a hinge 0.13 m behind the wearer's back and 0.18 m under its
+--               colour to a corner, or a plain thin part until that mesh is made and where it cannot be. It hangs from a hinge 0.13 m behind the wearer's back and 0.18 m under its
 --               shoulders: the pack lies against the back from there and the straps go over the shoulders and
 --               down the chest, so nothing of it floats. rax's trunk is 0.275 m deep from the back to the chest's
 --               straps; the straps are made as long as this body's own trunk is deep.
 --   the wings   turned back about the hinge and tipped up, a frame at a time: folded and breathing on the ground,
 --               spread in the air, one beat back and out at each flap, a fast flutter while gliding, hanging shut
 --               when ruined (WingsFly.pose). Their colour goes by how face-on the eye sees each (wings.mjs:148):
---               a wing's mesh is changed for the one of that colour, ten times a second at the most.
+--               the wing's part is tinted for it (WingsFly.tints), ten times a second at the most.
+--
+-- 🧮 What it costs a screen (2027-01-01: a PlayStation 5 fell over loading the room with this in it).
+-- It was: a mesh for every wing in every one of its eight colours, 32 for one bag and 128 for the four states
+-- of one, each asked for as its colour first came up, so up to 32 were being made at once, each holding one of
+-- the screen's few growing meshes (client/Slim.luau) while the room's own were still being made; and a wing's
+-- mesh was changed for another (MeshPart:ApplyMesh) up to ten times a second, forty a second for one bag.
+-- It is: nothing at all until a bag is in the room. Then four meshes for a bag (one for each wing: 42
+-- triangles), made one after another and never two at once, and none in the room's first twenty seconds; the
+-- bag is there at once with plain parts for wings, and takes each mesh as it comes. A mesh that cannot be made
+-- leaves its plain part. A colour is a part's tint. Thirty seconds after the last bag has gone the meshes are
+-- let go, and made again when one comes.
 --   flying      this screen's own body, sixty steps a second as rax's room takes them (WingsFly.step): jump
 --               pressed in the air is a flap, jump held while falling a glide, and each hold a flutter. The
 --               rules change the body's rise, and how heavy the step is; the room's own fall is 28 m/s² already
@@ -32,6 +43,7 @@ local M = 1 / 0.3
 local LOUD = 29 -- (a Roblox volume to one of rax's, as client/Obby.luau)
 local BACK, UNDER, TRUNK = 0.13, 0.18, 0.275 -- (packModel: the pack's face 0.13 m ahead of the hinge, the straps' underside 0.18 m over it, and the chest's straps 0.275 m ahead of the back)
 local SWAP_EVERY, SWAP_NEAR = 0.1, 24 -- (a wing's colour is looked at ten times a second, within 24 m of the eye)
+local SETTLE, IDLE = 20, 30 -- (seconds after this starts before a mesh is made; seconds with no bag before they are let go)
 
 return function(shared)
 	local Baked, Fly, Course, Tide, Stones = require(shared:WaitForChild("WingsBaked")), require(shared:WaitForChild("WingsFly")), require(shared:WaitForChild("ObbyCourse")), require(shared:WaitForChild("Tide")), require(shared:WaitForChild("Stones"))
@@ -50,58 +62,118 @@ return function(shared)
 	-- 🧱 A mesh with a colour to a corner, handed over as plain content, its box even about its own origin so it
 	-- turns about it (client/Bells.luau sculpt). build(tri): tri(a, b, c, colourA, colourB, colourC), points in studs.
 	local function sculpt(name, build)
-		local mesh, inks, far = Slim.new(), {}, Vector3.zero
-		local function ink(color)
-			if not inks[color] then inks[color] = mesh:AddColor(Color3.fromHex(color), 1) end
-			return inks[color]
-		end
-		local function point(p)
-			far = far:Max(p:Abs())
-			return mesh:AddVertex(p)
-		end
-		build(function(a, b, c, ia, ib, ic)
-			mesh:SetFaceColors(mesh:AddTriangle(point(a), point(b), point(c)), { ink(ia), ink(ib or ia), ink(ic or ia) })
+		local mesh = Slim.new()
+		local fine, part = pcall(function()
+			local inks, far = {}, Vector3.zero
+			local function ink(color)
+				if not inks[color] then inks[color] = mesh:AddColor(Color3.fromHex(color), 1) end
+				return inks[color]
+			end
+			local function point(p)
+				far = far:Max(p:Abs())
+				return mesh:AddVertex(p)
+			end
+			build(function(a, b, c, ia, ib, ic)
+				mesh:SetFaceColors(mesh:AddTriangle(point(a), point(b), point(c)), { ink(ia), ink(ib or ia), ink(ic or ia) })
+			end)
+			mesh:AddVertex(far)
+			mesh:AddVertex(-far)
+			local content = Content.fromObject(mesh)
+			local made, result, fixed = pcall(function() return Assets:CreateDataModelContentAsync(content) end)
+			local kept = made and result == Enum.CreateContentResult.Success
+			if kept then content = fixed end
+			local part = Assets:CreateMeshPartAsync(content)
+			if kept then mesh:Destroy() end
+			part.Name, part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow, part.Massless = name, false, false, false, false, true
+			part.DoubleSided, part.Color, part.Material = true, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic
+			return part
 		end)
-		mesh:AddVertex(far)
-		mesh:AddVertex(-far)
-		local content = Content.fromObject(mesh)
-		local made, result, fixed = pcall(function() return Assets:CreateDataModelContentAsync(content) end)
-		local kept = made and result == Enum.CreateContentResult.Success
-		if kept then content = fixed end
-		local part = Assets:CreateMeshPartAsync(content)
-		if kept then mesh:Destroy() end
-		part.Name, part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow, part.Massless = name, false, false, false, false, true
-		part.DoubleSided, part.Color, part.Material = true, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic
+		-- (One that could not be finished is let go: a screen has few growing meshes to hold.)
+		if not fine then
+			pcall(mesh.Destroy, mesh)
+			error(part)
+		end
 		return part
 	end
-	-- One of each is made, when it is first wanted, and copied after. → the part, or nil while it is being made
-	local made, making = {}, {}
-	local function want(key, build, wait)
-		if made[key] ~= nil then return made[key] or nil end
-		if not making[key] then
-			making[key] = true
-			task.spawn(function()
-				local ok, part = pcall(sculpt, key, build)
-				made[key], making[key] = if ok then part else false, nil -- (false: it cannot be made here, and is not asked for again)
-			end)
+	-- One of each is made, when a bag that is there first wants it, and copied after: one at a time, in the order
+	-- asked, and never while the room's own meshes are being made. → the part; nil while it is not made, and for
+	-- good where it cannot be
+	local made, waiting, working = {}, {}, false -- key → the part, or false: it cannot be made here
+	local ready = os.clock() + SETTLE
+	local bags = 0 -- the bags drawn on this screen now
+	local function work()
+		if working then return end
+		working = true
+		task.spawn(function()
+			while #waiting > 0 do
+				if os.clock() < ready then task.wait(ready - os.clock()) end
+				local job = table.remove(waiting, 1)
+				if bags > 0 then
+					local ok, part = pcall(sculpt, job.key, job.build)
+					made[job.key] = if ok and part then part else false
+				else
+					made[job.key] = nil -- (nobody has a bag any more: it is asked for again when one comes)
+				end
+				task.wait(0.1)
+			end
+			working = false
+		end)
+	end
+	local function want(key, build)
+		local have = made[key]
+		if have == nil then
+			made[key] = 0 -- (asked for)
+			table.insert(waiting, { key = key, build = build })
+			work()
+			return nil
 		end
-		while wait and made[key] == nil do task.wait() end
-		return made[key] or nil
+		return if typeof(have) == "Instance" then have else nil
+	end
+	-- With no bag about for a while, what was made is let go.
+	local idle
+	local function spare(now)
+		if bags > 0 then idle = nil return end
+		idle = idle or now
+		if now - idle < IDLE or working or next(made) == nil then return end
+		for key, part in made do
+			if typeof(part) == "Instance" then part:Destroy() end
+			made[key] = nil
+		end
 	end
 
-	-- A wing, for a part ("upper", "lower"), a side (1, -1), the hits taken and a colour bin (wings.mjs:114).
+	-- A wing, for a part ("upper", "lower"), a side (1, -1) and the hits taken (wings.mjs:114): its one mesh, each
+	-- corner that changes by the angle in the brightest it is (WingsFly.tints).
 	local plans = {}
 	for _, plan in Baked.wings do plans[`{plan.part} {plan.side} {plan.lost}`] = plan end
-	local function wing(part, side, lost, bin, wait)
-		local plan = plans[`{part} {side} {lost}`]
-		return want(`{part} {side} {lost} {bin}`, function(tri)
-			local inks, row = {}, plan.bins[bin + 1]
+	local function shades(plan)
+		if not plan.tints then
+			local ref, tints, flat = Fly.tints(plan)
+			local function colors(list)
+				local out = {}
+				for i, c in list do out[i] = Color3.new(math.min(1, c[1]), math.min(1, c[2]), math.min(1, c[3])) end
+				return out
+			end
+			plan.ref, plan.tints, plan.flat = ref, colors(tints), colors(flat)
+			-- (Its box, for the plain part that stands for it: its middle and its size, in studs.)
+			local low, high = Vector3.one * math.huge, Vector3.one * -math.huge
+			local p = plan.points
+			for i = 1, #p, 3 do
+				local at = Vector3.new(p[i], p[i + 1], -p[i + 2]) * M
+				low, high = low:Min(at), high:Max(at)
+			end
+			plan.middle, plan.box = (low + high) / 2, (high - low):Max(Vector3.one * 0.05)
+		end
+		return plan
+	end
+	local function wing(plan)
+		return want(`{plan.part} {plan.side} {plan.lost}`, function(tri)
+			local inks = {}
 			for i = 1, #plan.inks / 6 do inks[i] = plan.inks:sub(i * 6 - 5, i * 6) end
-			for k, corner in plan.moving do inks[corner] = row:sub(k * 6 - 5, k * 6) end
+			for k, corner in plan.moving do inks[corner] = string.format("%02x%02x%02x", plan.ref[k][1], plan.ref[k][2], plan.ref[k][3]) end
 			local p = plan.points
 			local function at(i) return Vector3.new(p[i * 3 - 2], p[i * 3 - 1], -p[i * 3]) * M end
 			for i = 1, #p / 3, 3 do tri(at(i), at(i + 1), at(i + 2), inks[i], inks[i + 1], inks[i + 2]) end
-		end, wait)
+		end)
 	end
 	-- 💫 The ring that marks a prize on the floor: twenty-four dashes of gold in a ring 0.73 to 0.78 m out, and six
 	-- small spinning-top marks standing over it at 0.93 m, each a step higher (view.mjs:3967 prizeHalo).
@@ -123,15 +195,21 @@ return function(shared)
 					end
 				end
 			end
-		end, true)
+		end)
 	end
 
 	-- 🎒 A bag: a hinge, the pack's boxes and the four wings, all of one piece with the hinge. `deep`: how deep the
 	-- trunk it is strapped to is, in metres (rax's own for a bag off a back). Welded to `onto` at `seat`, or standing free.
 	local PARTS = { { "upper", 1, 1 }, { "upper", -1, 1 }, { "lower", 1, 0.8 }, { "lower", -1, 0.8 } } -- (part, side, how much of the fold it takes: view.mjs:3947)
-	local canSwap = true
 	local function bag(lost, deep, onto, seat)
 		local self = { lost = lost, pose = {}, wings = {}, pieces = {}, scale = 1, swapped = 0 }
+		bags += 1
+		function self.gone()
+			if self.left then return end
+			self.left = true
+			bags -= 1
+			self.model:Destroy()
+		end
 		local model = Instance.new("Model")
 		model.Name = "WingBag"
 		local hinge = Instance.new("Part")
@@ -158,13 +236,23 @@ return function(shared)
 			local at = CFrame.new(Vector3.new(x, y, -(z0 + z1) / 2) * M)
 			table.insert(self.pieces, { part = p, size = p.Size, at = at, weld = join(p, at) })
 		end
+		-- A wing is a plain thin part in its colour, there at once; it is changed for its mesh when that is made.
 		for i, spec in PARTS do
-			local template = wing(spec[1], spec[2], lost, Baked.bins - 1, true)
-			if template then
-				local p = template:Clone()
-				p.Name = "Wing" .. i
-				self.wings[i] = { part = p, size = p.Size, weld = join(p, CFrame.new()), side = spec[2], turn = spec[3], name = spec[1], bin = Baked.bins - 1 }
-			end
+			local plan = shades(plans[`{spec[1]} {spec[2]} {lost}`])
+			local p = Instance.new("Part")
+			p.Name, p.Size, p.Color, p.Material = "Wing" .. i, plan.box, plan.flat[Baked.bins], Enum.Material.SmoothPlastic
+			p.CanCollide, p.CanQuery, p.CanTouch, p.Massless, p.CastShadow = false, false, false, true, false
+			p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+			self.wings[i] = { part = p, size = p.Size, at = plan.middle, turned = CFrame.new(), weld = join(p, CFrame.new(plan.middle)), side = spec[2], turn = spec[3], name = spec[1], bin = Baked.bins - 1, plan = plan }
+		end
+		local function mesh(w)
+			local template = wing(w.plan)
+			if not template then return end
+			local p = template:Clone()
+			p.Name, p.Color, p.Size = w.part.Name, w.plan.tints[w.bin + 1], p.Size * self.scale
+			w.part:Destroy()
+			w.part, w.size, w.at, w.meshed = p, template.Size, Vector3.zero, true
+			w.weld = join(p, w.turned)
 		end
 		if onto then
 			local weld = Instance.new("Weld")
@@ -176,23 +264,24 @@ return function(shared)
 		function self.set(fold, lift)
 			for _, w in self.wings do
 				local tip = if w.name == "upper" then lift else -lift * 0.4
-				w.weld.C0 = CFrame.Angles(0, -w.side * fold * w.turn, 0) * CFrame.Angles(0, 0, w.side * tip)
+				w.turned = CFrame.Angles(0, -w.side * fold * w.turn, 0) * CFrame.Angles(0, 0, w.side * tip)
+				w.weld.C0 = w.turned * CFrame.new(w.at * self.scale) -- (a plain part's middle is off the hinge; a mesh's is on it)
 			end
 		end
 		-- Their colours, by how face-on the eye at `eye` sees each, a bin either way while they beat (view.mjs:3959).
 		function self.tint(eye, shimmer, now)
-			if not canSwap or now - self.swapped < SWAP_EVERY or (eye - hinge.Position).Magnitude > SWAP_NEAR * M then return end
+			if now - self.swapped < SWAP_EVERY then return end
 			self.swapped = now
+			local near = (eye - hinge.Position).Magnitude <= SWAP_NEAR * M
 			for _, w in self.wings do
-				local facing = w.part.CFrame.ZVector:Dot((eye - w.part.Position).Unit)
-				local bin = Fly.bin(facing)
-				if shimmer then bin = (bin + math.round(math.sin(now * 1000 / 70 + w.side + w.turn * 3)) + Baked.bins) % Baked.bins end
-				if bin ~= w.bin then
-					local template = wing(w.name, w.side, self.lost, bin, false)
-					if template then
-						-- (A renderer that will not change a part's mesh keeps the one it has: every wing then stays as it is seen face-on.)
-						if not pcall(function() w.part:ApplyMesh(template) end) then canSwap = false return end
+				if not w.meshed then mesh(w) end
+				if near then
+					local facing = w.part.CFrame.ZVector:Dot((eye - w.part.Position).Unit)
+					local bin = Fly.bin(facing)
+					if shimmer then bin = (bin + math.round(math.sin(now * 1000 / 70 + w.side + w.turn * 3)) + Baked.bins) % Baked.bins end
+					if bin ~= w.bin then
 						w.bin = bin
+						w.part.Color = (if w.meshed then w.plan.tints else w.plan.flat)[bin + 1]
 					end
 				end
 			end
@@ -204,7 +293,10 @@ return function(shared)
 			for _, piece in self.pieces do
 				piece.part.Size, piece.weld.C0 = piece.size * scale, CFrame.new(piece.at.Position * scale)
 			end
-			for _, w in self.wings do w.part.Size = w.size * scale end
+			for _, w in self.wings do
+				w.part.Size = w.size * scale
+				w.weld.C0 = w.turned * CFrame.new(w.at * scale)
+			end
 		end
 		return self
 	end
@@ -215,7 +307,7 @@ return function(shared)
 		local old = worn[body]
 		if old then
 			worn[body] = nil
-			old.model:Destroy()
+			old.gone()
 		end
 		local hits = body:GetAttribute("Wings")
 		local owner = Players:GetPlayerFromCharacter(body)
@@ -225,15 +317,15 @@ return function(shared)
 		-- The hinge: behind the back's face, under the shoulders' line (the straps lie on the shoulders).
 		-- (Two centimetres in on each, so a rounded back or shoulder still meets the pack and the straps.)
 		local seat = CFrame.new(0, trunk.Size.Y / 2 - (UNDER + 0.02) * M, trunk.Size.Z / 2 + (BACK - 0.02) * M)
+		-- (The trunk may have been waited for: the body may have let the bag go, or been torn, meanwhile.)
+		if body:GetAttribute("Wings") ~= hits or not body.Parent or worn[body] then return end
 		local made = bag(Baked.hp - math.clamp(hits, 0, Baked.hp), trunk.Size.Z * 0.3, trunk, seat)
-		-- (It was made over some frames: the body may have let it go, or been torn, meanwhile.)
-		if body:GetAttribute("Wings") ~= hits or not body.Parent or worn[body] then return made.model:Destroy() end
 		made.model.Parent = body
 		worn[body] = made
 	end
 	local function watch(body)
 		body:GetAttributeChangedSignal("Wings"):Connect(function() task.spawn(dress, body) end)
-		body.AncestryChanged:Connect(function() if not body.Parent and worn[body] then worn[body].model:Destroy() worn[body] = nil end end)
+		body.AncestryChanged:Connect(function() if not body.Parent and worn[body] then worn[body].gone() worn[body] = nil end end)
 		task.spawn(function()
 			body:WaitForChild("HumanoidRootPart", 10)
 			dress(body)
@@ -250,21 +342,16 @@ return function(shared)
 	local loose = {} -- the room's part → { bag, ring }
 	local function show(part)
 		if not part:IsA("BasePart") then return end
-		task.spawn(function()
-			local made = bag(Baked.hp - math.clamp(part:GetAttribute("Hp") or Baked.hp, 0, Baked.hp), TRUNK, nil, nil)
-			if not part.Parent then return made.model:Destroy() end
-			local ring = halo()
-			ring = ring and ring:Clone()
-			if ring then ring.Anchored, ring.Transparency, ring.Parent = true, 1, made.model end
-			made.model.Parent = workspace
-			loose[part] = { bag = made, ring = ring }
-		end)
+		if loose[part] or not part.Parent then return end
+		local made = bag(Baked.hp - math.clamp(part:GetAttribute("Hp") or Baked.hp, 0, Baked.hp), TRUNK, nil, nil)
+		made.model.Parent = workspace
+		loose[part] = { bag = made } -- (its ring is hung on it when the ring's mesh is made: below)
 	end
 	folder.ChildAdded:Connect(show)
 	folder.ChildRemoved:Connect(function(part)
 		local was = loose[part]
 		loose[part] = nil
-		if was then was.bag.model:Destroy() end
+		if was then was.bag.gone() end
 	end)
 	for _, part in folder:GetChildren() do show(part) end
 
@@ -295,7 +382,8 @@ return function(shared)
 			flutter = nil
 		end
 	end
-	Run.Heartbeat:Connect(function(dt)
+	-- (⏩ Before the frame's physics, not after it: a flap pressed in a frame lifts the body in that frame's step.)
+	Run.PreSimulation:Connect(function(dt)
 		local now = os.clock()
 		local body = player.Character
 		local root, human = body and body:FindFirstChild("HumanoidRootPart"), body and body:FindFirstChildOfClass("Humanoid")
@@ -360,6 +448,8 @@ return function(shared)
 	local airs = setmetatable({}, { __mode = "k" }) -- a body's `WingAir`, read once for each change
 	Run.RenderStepped:Connect(function(dt)
 		local now, clock = os.clock(), workspace:GetServerTimeNow()
+		spare(now)
+		if bags == 0 then return end
 		local camera = workspace.CurrentCamera
 		local eye = if camera then camera.CFrame.Position else Vector3.zero
 		for body, made in worn do
@@ -407,6 +497,13 @@ return function(shared)
 			made.size(0.27 + 0.73 * open)
 			made.set(1.25 - open * (0.96 + 0.22 * beat), 0.18 * open)
 			made.tint(eye, true, now)
+			if not drawn.ring then
+				local ring = halo()
+				if ring then
+					drawn.ring = ring:Clone()
+					drawn.ring.Anchored, drawn.ring.Transparency, drawn.ring.Parent = true, 1, made.model
+				end
+			end
 			if drawn.ring then
 				drawn.ring.Transparency = if popAt then 1 else 0
 				drawn.ring.CFrame = CFrame.new(Vector3.new(x, y + 0.065, -z) * M) * CFrame.Angles(0, -clock * 1.15, 0)

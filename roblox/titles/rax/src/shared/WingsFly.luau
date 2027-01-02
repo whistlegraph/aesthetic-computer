@@ -178,4 +178,42 @@ end
 -- way out of its face and the way to the eye (wings.mjs:148 iridBin). → 0 … bins - 1
 function Fly.bin(facing) return math.min(Baked.bins - 1, math.floor(math.abs(facing) * Baked.bins)) end
 
+-- 🎨 A wing's colours by the angle it is seen at, as one mesh and a tint. rax makes a wing again in each of its
+-- eight colours (wings.mjs:107 IRID_BINS, :148). A mesh is dear here (client/Slim.luau), and a part's colour is
+-- free: it is multiplied into every corner's own. So a wing is made once, each corner that changes in the
+-- brightest it ever is (`ref`), and for a bin the part is tinted by how much of that brightness the bin has,
+-- over all those corners (`tints`). The corners that do not change are the dark veins, which a tint leaves dark.
+-- plan: one of Baked.wings → ref = { { r, g, b } … } for its moving corners (0 to 255), tints = { { r, g, b } … }
+-- for its bins (0 to 1), and `flat`, each bin's mean colour (0 to 1), for a wing drawn as a plain part
+function Fly.tints(plan)
+	local function ink(row, k)
+		local c = tonumber(row:sub(k * 6 - 5, k * 6), 16)
+		return c // 65536, c // 256 % 256, c % 256
+	end
+	local ref = {}
+	for k = 1, #plan.moving do
+		local most = { 0, 0, 0 }
+		for _, row in plan.bins do
+			local r, g, b = ink(row, k)
+			most[1], most[2], most[3] = math.max(most[1], r), math.max(most[2], g), math.max(most[3], b)
+		end
+		ref[k] = most
+	end
+	local tints, flat = {}, {}
+	for i, row in plan.bins do
+		local sum, all = { 0, 0, 0 }, { 0, 0, 0 }
+		for k = 1, #plan.moving do
+			local rgb = { ink(row, k) }
+			for j = 1, 3 do
+				sum[j] += rgb[j]
+				all[j] += ref[k][j]
+			end
+		end
+		local n = math.max(1, #plan.moving)
+		tints[i] = { if all[1] > 0 then sum[1] / all[1] else 1, if all[2] > 0 then sum[2] / all[2] else 1, if all[3] > 0 then sum[3] / all[3] else 1 }
+		flat[i] = { sum[1] / n / 255, sum[2] / n / 255, sum[3] / n / 255 }
+	end
+	return ref, tints, flat
+end
+
 return Fly

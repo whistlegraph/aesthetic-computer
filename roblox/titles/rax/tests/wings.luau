@@ -16,6 +16,31 @@ for _, wing in Baked.wings do
 	for _, row in wing.bins do check(#row == #wing.moving * 6, "and a colour in every bin for those that change") end
 end
 
+-- One mesh a wing, and a tint for each of its colours (WingsFly.tints): the tint never brightens, the brightest
+-- corner is as rax has it, and over a wing's corners a tinted colour is rax's to within a tenth.
+do
+	local off, count = 0, 0
+	for _, wing in Baked.wings do
+		local ref, tints, flat = Fly.tints(wing)
+		check(#ref == #wing.moving and #tints == Baked.bins and #flat == Baked.bins, "a tint and a flat colour to a bin")
+		local bright = true
+		for i, row in wing.bins do
+			for j = 1, 3 do bright = bright and tints[i][j] >= 0 and tints[i][j] <= 1 + 1e-9 and flat[i][j] >= 0 and flat[i][j] <= 1 end
+			for k = 1, #wing.moving do
+				local c = tonumber(row:sub(k * 6 - 5, k * 6), 16)
+				local rgb = { c // 65536, c // 256 % 256, c % 256 }
+				for j = 1, 3 do
+					bright = bright and rgb[j] <= ref[k][j]
+					off += math.abs(ref[k][j] * tints[i][j] - rgb[j]) / 255
+					count += 1
+				end
+			end
+		end
+		check(bright, "no corner is ever brighter than the mesh has it, and a tint only darkens")
+	end
+	check(off / count < 0.1, "a tinted wing is rax's colour to within a tenth, over its corners: " .. off / count)
+end
+
 -- Times in the air, a step at a time, as rax's room takes them.
 for i, run in Cases.runs do
 	local hits, rise, keys, seen = run[1], run[2], run[3], run[4]

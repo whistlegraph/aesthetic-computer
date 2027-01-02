@@ -9,6 +9,7 @@ local Cameras = require(Shared.Cameras)
 local function camera(player) player:SetAttribute("Camera", Cameras.is(player)) end
 Players.PlayerAdded:Connect(camera)
 for _, player in Players:GetPlayers() do camera(player) end
+require(script.Eye).start(Shared, Cameras) -- 👁️ the camera seen by the room: a yellow eye where it is
 
 local night, ink, white, lime = Color3.fromRGB(20, 14, 48), Color3.fromRGB(8, 6, 20), Color3.new(1, 1, 1), Color3.fromRGB(190, 255, 120)
 local function part(size, at, color)
@@ -114,7 +115,12 @@ ride.OnServerEvent:Connect(function(player, on)
 	local old = body:FindFirstChild("Board")
 	if old then old:Destroy() end
 	-- (A board is ridden only from the floor, where the room saw it stepped on to: server/Things.luau.)
-	if on == true and not (things and things.riding[player]) then on = false end
+	-- (⏩ Or where its own screen saw it stepped on to, a moment before the room could: Things:claim. One the room
+	-- does not give is stepped off again, by this word.)
+	if on == true and not (things and (things.riding[player] or things:claim(player))) then
+		on = false
+		ride:FireClient(player, false)
+	end
 	body:SetAttribute("Riding", on == true or nil)
 	if things then things:ridden(player, on == true) end
 	if on ~= true then return end
@@ -155,6 +161,7 @@ local Feel = require(Shared.Feel)
 workspace.Gravity = Feel.GRAVITY
 task.spawn(function() pcall(function() require(script.Weather)(Shared) end) end) -- 🌧️ rax's weather, read from the map once a minute (server/Weather.luau)
 task.spawn(function() pcall(function() require(script.Live)(Shared) end) end) -- 📡 where the stream is live and how many watch, read from the map every 15 s for the camera's sign (server/Live.luau)
+task.spawn(function() pcall(function() require(script.LiveChat)(Shared) end) end) -- 💬 what the stream's watchers say, read from the map every 3 s while a camera is in and the stream is live, checked by Roblox's filter and given to the camera alone (server/LiveChat.luau)
 task.spawn(function() pcall(function() require(script.Pulse).start(Shared) end) end) -- 💓 the frame rate players get, by device: analytics and a line in the map (server/Pulse.luau)
 task.spawn(function() pcall(function() require(script.Ghosts).start(Shared) end) end) -- 👻 the room's bodies traded with rax on the web for its own, as slots and numbers (server/Ghosts.luau)
 task.spawn(function() local ok, word = pcall(function() return map:GetAsync("auto") end) if ok and word == "1" then Shared:SetAttribute("Auto", true) end end) -- 🤖 the desk's +auto, kept across servers
@@ -174,15 +181,20 @@ do
 	local since = 0
 	game:GetService("RunService").Heartbeat:Connect(function(dt)
 		since += dt
-		if since < 0.1 then return end
+		-- (⏩ Thirty times a second, where it was ten: a thing walked over is in the hand a twentieth of a second
+		-- sooner. And the gun's own floor and the safety with it, which Works.luau looks at four times a second.)
+		if since < 1 / 30 then return end
 		since = 0
-		local ok, err = pcall(function() things:step() end)
+		local ok, err = pcall(function()
+			things:step()
+			works.arms:step()
+		end)
 		if not ok then things.note("broke " .. tostring(err):sub(1, 120)) end
 	end)
 end
 require(script.Midlife).new(Shared, works.arms, scheme)
-pcall(function() require(script.Glass).build(Shared) end) -- 🪞 the bowl's glass, by the mat: a mirror on both faces, solid as a wall (server/Glass.luau)
-pcall(function() require(script.Wings).new(Shared, works.arms, scheme).note = things.note end) -- 🦋 the butterfly-wing bag: the obby's prize, who wears it and where the loose ones lie (server/Wings.luau)
+pcall(function() require(script.Glass).build(Shared) end) -- 🪞 the bowl's glass: the sheet in the wall behind the bank's twelve silvered stones (server/Glass.luau)
+-- (held back until a PlayStation is seen to load with them) pcall(function() require(script.Wings).new(Shared, works.arms, scheme).note = things.note end) -- 🦋 the butterfly-wing bag: the obby's prize, who wears it and where the loose ones lie (server/Wings.luau)
 -- 🏅 The ranked runs: the cloth's clean bounces and the flips of one air, kept and placed (server/Scores.luau).
 do
 	local ok, scores = pcall(function() return require(script.Scores).new(Shared) end)

@@ -42,10 +42,10 @@
 -- under the hundredth gets no place (its count is still said). With no data store to be had (a Studio test
 -- without API access) nothing is placed, and nothing else changes.
 --
--- Not here: the room hearing another body's run ended (server.mjs:872 sends every call to the room, for the
--- announcer's voice), and the alphabet game, which rax does not rank either (trick-calls.mjs:218).
--- (sound: rax voice bank "e-bounce-<n>", the run summed up: trick-calls.mjs:268 endKey, not played here)
--- (sound: rax voice bank "best" and "record", "new best" / "new record": trick-calls.mjs:269, not played here)
+-- Not here: the alphabet game, which rax does not rank either (trick-calls.mjs:218). rax's room tells every screen
+-- a run that ended, for the announcer's voice (server.mjs:872); here the screen whose run it was tells the others.
+-- (sound: rax voice bank "e-bounce-<n>", the run summed up, and "best" and "record": the screen whose run it was says them
+-- and tells the others, client/Calls.luau)
 local Players = game:GetService("Players")
 local Cross = require(script.Parent.Cross) -- the web's longest runs, and ours for the web, as counts (server/Cross.luau)
 local Scores = {}

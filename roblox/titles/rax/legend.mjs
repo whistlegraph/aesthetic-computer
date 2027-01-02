@@ -7,11 +7,14 @@
 //             legend (rax/view.mjs:320 SKATE_LEGEND) and heldControlHints (rax/hud.mjs:534), coloured by
 //             colourRow (rax/hud-strips.mjs:121), for every state the room has
 //   numbers   the pitch of a row, the foot's step and lift, and how long each stays (rax/view.mjs, hud-strips.mjs)
+//   pads      a PlayStation pad's own marks for rax's buttons (FAMILIES, below): rax draws none, so these are the
+//             room's, in rax's badge and rax's colours for that pad (rax/pad-art.mjs:67)
 //
 // rax/view.mjs does not load outside a browser, and does not export its ride legend or its times: they are
 // read out of its text, and the bake stops if they are not found there.
 import { readFileSync } from 'node:fs';
-import { drawSpans, hintSpans, smallSpanWidth, setPadLayout, THEME } from '../../../rax/highlight.mjs';
+import { drawSpans, hintSpans, smallSpanWidth, setPadLayout, THEME, BUTTONS } from '../../../rax/highlight.mjs';
+import { padArt } from '../../../rax/pad-art.mjs';
 import { colourRow, footRows, legendSpanRows } from '../../../rax/hud-strips.mjs';
 import { movementHints, trickHints } from '../../../rax/trick-hud.mjs';
 import { heldControlHints } from '../../../rax/hud.mjs';
@@ -161,13 +164,59 @@ for (const input of ['pad', 'keys']) for (const [name, context] of Object.entrie
   }
 }
 
+// 🎮 A pad said in its own buttons. rax says every pad in A, B, X and Y (rax/highlight.mjs:18 BUTTONS) and has no
+// drawing of any other: its decree only names a PlayStation pad's (rax/INPUT.md:160-161: Cross, Circle, Square
+// and Triangle for A, B, X and Y, R1 for RB, L2 for LT). So the marks below are the room's own, made as rax makes
+// a badge. `marks`: rax's button → the mark drawn for it. `names`: what the button is called. Which pad is in
+// the hand is shared/Pads.luau's to say. (An Xbox pad, and one Roblox does not know, are rax's own marks. Roblox
+// does not tell a Nintendo pad from those, so there is none here.)
+const FAMILIES = {
+  playstation: { like: 'DualSense', marks: { A: 'cross', B: 'circle', X: 'square', Y: 'triangle', LB: 'L1', RB: 'R1', LT: 'L2', RT: 'R2' },
+    names: { A: 'Cross', B: 'Circle', X: 'Square', Y: 'Triangle', LB: 'L1', RB: 'R1', LT: 'L2', RT: 'R2', LS: 'left stick', RS: 'right stick', L3: 'L3', R3: 'R3', START: 'Options', BACK: 'Create' } },
+};
+// The four shapes, five pixels square.
+const SHAPES = {
+  cross: ['#...#', '.#.#.', '..#..', '.#.#.', '#...#'],
+  circle: ['.###.', '#...#', '#...#', '#...#', '.###.'],
+  square: ['#####', '#...#', '#...#', '#...#', '#####'],
+  triangle: ['..#..', '.#.#.', '.#.#.', '#...#', '#####'],
+};
+// A shape's badge, as rax's badge of a letter (rax/highlight.mjs:263-275): its shadow, its face as tall as a
+// capital's, two clear pixels each side of the ink, white while held. The face is the colour rax paints that
+// button on its drawing of the pad (rax/pad-art.mjs:67), and the shape rax's dark ink, as on its yellow Y
+// (rax/highlight.mjs:22): those colours are light.
+function shape(name, button, like) {
+  const rows = SHAPES[name], model = mark('b', button), [, top, , tall] = model.face, wide = rows[0].length + 4;
+  const [shadow, face] = model.boxes, ink = hex(BUTTONS.Y.ink), over = top + (tall - rows.length) / 2;
+  if (!Number.isInteger(over)) throw new Error(`legend.mjs: ${name} does not stand on whole pixels`);
+  const fill = padArt(like).ink[button];
+  if (fill === undefined || fill === padArt('').ink[button]) throw new Error(`legend.mjs: rax/pad-art.mjs no longer paints a ${like}'s ${button}`);
+  const boxes = [[1, top + 1, wide, tall, shadow[4], shadow[5], ''], [0, top, wide, tall, hex(fill), face[5], '']];
+  rows.forEach((row, y) => { for (const m of row.matchAll(/#+/g)) boxes.push([2 + m.index, over + y, m[0].length, 1, ink, ink, '']); });
+  return { wide: wide + 1, boxes, face: [0, top, wide, tall], ink: null, shape: [2, over, 2 + rows[0].length, over + rows.length] };
+}
+// A button rax has under another name: rax's own badge of the new letters. A trigger's does not light and has
+// its fill (rax/highlight.mjs:76, :96), which rax gives only to the names LT and RT: they are put here.
+function renamed(name, button) {
+  const m = mark('b', name), press = (marks['b:' + button] ??= mark('b', button)).boxes.find(b => b[6] === 'press');
+  if (!press) return m;
+  const boxes = m.boxes.map(b => [b[0], b[1], b[2], b[3], b[4], b[4], b[6]]);
+  boxes.splice(2, 0, [...m.face, press[4], press[5], 'press']);
+  return { ...m, boxes };
+}
+const pads = {};
+for (const [family, { like, marks: own, names }] of Object.entries(FAMILIES)) {
+  for (const [button, name] of Object.entries(own)) marks['b:' + name] ??= SHAPES[name] ? shape(name, button, like) : renamed(name, button);
+  pads[family] = { marks: own, names };
+}
+
 // 📐 The foot's box for one row at one unit, asked of rax's footRows (rax/hud-strips.mjs:48) on a tall and a short screen.
 const tall = footRows({ unit: 1, width: 1000, height: 1000, safeX: 0, safeY: 0, wide: 0, count: 1 });
 const short = footRows({ unit: 1, width: 1000, height: 100, safeX: 0, safeY: 0, wide: 0, count: 1 });
 const shortUnder = Number(found(/step = \(height < (\d+) \* unit \? 11 : 14\)|rowPitch/, 'a row pitch')[1] || 240);
 
 export const legend = () => ({
-  marks, lists, first: foot, tricks, ride, captions,
+  marks, lists, first: foot, tricks, ride, captions, pads,
   // (`line`: a row's line is 4 under its top, rax/view.mjs:10480 and :13011. `keep`: a caption stays 850 ms after
   // its control is let go, rax/hud.mjs:559. `brief` and `give`: rax/view.mjs:10403, :10413.)
   pitch: { pad: Number(pitch[1]), keys: Number(pitch[2]) }, line: 4,

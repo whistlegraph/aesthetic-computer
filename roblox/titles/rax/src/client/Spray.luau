@@ -126,6 +126,7 @@ return function(shared)
 	end
 	local hissed = setmetatable({}, { __mode = "k" })
 	event.OnClientEvent:Connect(function(strokes, by)
+		if by == me then return end -- (⏩ this screen's own stroke was laid as it was sprayed, below)
 		for _, s in strokes do table.insert(waiting, s) end
 		-- (Another's can is heard from where its paint lands: at most one hiss in 55 ms.)
 		if by and by ~= me and os.clock() - (hissed[by] or 0) > 0.055 then
@@ -152,6 +153,7 @@ return function(shared)
 
 	local rt, lastHiss, lastRattle, stride = 0, 0, 0, 0
 	local shownAt, sentAt, cost, costs, told = 0, 0, 0, 0, 0
+	local Ahead, tip = require(shared:WaitForChild("Ahead")), nil -- (⏩ where this screen's own last stroke ended)
 	Input.InputChanged:Connect(function(input)
 		if input.KeyCode == Enum.KeyCode.ButtonR2 then rt = input.Position.Z end
 	end)
@@ -211,6 +213,21 @@ return function(shared)
 		if now - sentAt < 1 / 30 then return end
 		sentAt = now
 		event:FireServer(at, pressure)
+		-- ⏩ The painter's own stroke is laid now, by the room's own rule for it (shared/Ahead.luau join;
+		-- server/Things.luau spray), and not when the room's word of it has come back: only the painter's
+		-- screen ever shows it. On the picture in this frame, if the card has not had one in a thirtieth of a second.
+		local stroke
+		stroke, tip = Ahead.join(tip, at.X, at.Z, now)
+		if stroke then
+			local tick = math.floor(now * 60)
+			local y = Stones.height(math.min(math.sqrt(stroke[3] ^ 2 + stroke[4] ^ 2), 14))
+			local range = (head.Position * 0.3 - Vector3.new(stroke[3], y, stroke[4])).Magnitude
+			lay({ stroke[1], stroke[2], stroke[3], stroke[4], Paint.ink(color, tick), tick % 1000000 + me.UserId % 64, math.round(range * 100) / 100, math.round(math.clamp(pressure, 0, 1) * 100) / 100 })
+			if dl and now - shownAt >= 1 / 30 then
+				shownAt = now
+				show()
+			end
+		end
 		if now - lastHiss > 0.055 then
 			lastHiss = now
 			sound("spray", 0.5 * pressure)

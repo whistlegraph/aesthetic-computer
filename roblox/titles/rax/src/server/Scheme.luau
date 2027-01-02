@@ -12,12 +12,15 @@
 --                  to the right of north, raises a spiral of twenty pads to climb. It is in server/Obby.luau,
 --                  and ends at a summit, or with nobody on a pad for 30 s. In rax it is not a stage scheme
 --                  but a game of the bowl that no other stone starts over (match.mjs:1324 bowlScheme).
+--   soccer         rax's Raxball (match.mjs:1365 pressStone; bowl-soccer.mjs): the stone in the west bank throws
+--                  one ball out, and whoever kicks it back into the stone has a goal. It is in server/Raxball.luau,
+--                  and ends with a goal, or left alone for a minute. A game of the bowl too, as the obby is.
 --
 -- What every screen reads is on workspace.Bowl: Scheme, SchemeAt (the server's clock at the press),
 -- Reels ("head,gnat,kite"), Left, Result ("won" or "lost", for 3 s). Lengths here are rax's metres.
 --
 -- 🪨 Every other stone rax has on the bank is laid too, where rax has it, grey and dead, as rax draws a stone
--- that cannot be pressed (stone-plug.mjs:82): Raxball, the saber duel, Rocket Fight, Freaky Flower, Sad Campfire,
+-- that cannot be pressed (stone-plug.mjs:82): the saber duel, Rocket Fight, Freaky Flower, Sad Campfire,
 -- the Jungle door, the drawing stone and the three doors to the zombie fields. Nothing answers a press at one.
 --
 -- Not here: the jaw that works and the eyes that flicker, the rainbow trail and the arrival ring, a
@@ -34,7 +37,7 @@ local M, HZ, LEAD, HALF = 1 / 0.3, 60, Places.lead, 14
 local HEAD = { r = 0.42, speed = 3.2, fastest = 7, gap = 0.9, hp = 3, knock = 4, spring = 0.6 }
 local FACES = { "head", "gnat", "kite", "head", "bell", "anvil" }
 local STONE = Bank.stone("flying-heads") -- (rax's metres and rax's axes: its z is this room's -Z)
-Scheme.LIST = { practice = "Sampler", ["flying-heads"] = "Flying Heads", obby = "Obby" }
+Scheme.LIST = { practice = "Sampler", ["flying-heads"] = "Flying Heads", obby = "Obby", soccer = "Raxball" }
 
 -- A kind's drawing: boxes and balls in metres, x right, y up, z ahead, as rax gives them.
 local function slab(x0, y0, z0, x1, y1, z1, color, py, turn)
@@ -117,6 +120,7 @@ function Scheme.new(shared, arms)
 	local self = setmetatable({ id = "practice", bowl = bowl, folder = folder, event = event, arms = arms, heads = {}, ticks = 0, owing = 0 }, Scheme)
 	bowl:SetAttribute("Scheme", "practice")
 	self.obby = require(script.Parent.Obby).new(shared, bowl) -- (🦋 its stone, and its run when it is on)
+	self.raxball = require(script.Parent.Raxball).new(shared, bowl) -- (⚽ its stone, and its serve when one is on)
 
 	-- A stone's plug in the bank, where rax has the stone (bank-stone.mjs:9 bankButton), lying on the bank's slope.
 	-- → the plug, its middle, the bank's normal there, and the way out from the bowl's middle
@@ -177,6 +181,10 @@ function Scheme:press(player)
 		if self.id == "practice" then self:set("obby") end
 		return true
 	end
+	if self.raxball:press(player) then
+		if self.id == "practice" then self:set("soccer") end
+		return true
+	end
 	local body = player.Character
 	local root, human = body and body:FindFirstChild("HumanoidRootPart"), body and body:FindFirstChildOfClass("Humanoid")
 	if not root or not human or human.Health <= 0 then return false end
@@ -201,6 +209,7 @@ function Scheme:clear()
 	self.folder:ClearAllChildren()
 	self.heads, self.queue, self.owing, self.wave = {}, {}, 0, 0
 	self.obby:stop()
+	self.raxball:stop()
 end
 
 -- The room goes into a scheme. What the last one left is put away first.
@@ -223,6 +232,12 @@ function Scheme:set(id, result)
 		bowl:SetAttribute("Result", nil)
 		bowl:SetAttribute("Reels", nil)
 		bowl:SetAttribute("SchemeAt", now)
+	elseif id == "soccer" then
+		self.raxball.note = self.note
+		if not self.raxball:start(now) then id, self.id = "practice", "practice" end
+		bowl:SetAttribute("Result", nil)
+		bowl:SetAttribute("Reels", nil)
+		bowl:SetAttribute("SchemeAt", now)
 	else
 		if result then
 			bowl:SetAttribute("Result", result)
@@ -232,6 +247,7 @@ function Scheme:set(id, result)
 			end)
 		end
 	end
+	self.raxball:enable(id == "practice" or id == "soccer") -- (another game's court: its stone is plain)
 	bowl:SetAttribute("Scheme", id)
 	if self.note then self.note(id .. " " .. (result or bowl:GetAttribute("Reels") or "")) end
 	return true
@@ -286,6 +302,10 @@ end
 function Scheme:tick()
 	if self.id == "obby" then
 		if #Players:GetPlayers() == 0 or self.obby:tick() then self:set("practice") end
+		return
+	end
+	if self.id == "soccer" then
+		if #Players:GetPlayers() == 0 or self.raxball:tick() then self:set("practice") end
 		return
 	end
 	if self.id ~= "flying-heads" then return end

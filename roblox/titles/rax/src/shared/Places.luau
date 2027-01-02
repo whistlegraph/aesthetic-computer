@@ -30,7 +30,7 @@ return {
 		{ id = "foundry-zombies", name = "Foundry Zombies", on = false, door = true, u = 11.72565, v = 5.97451, spacing = 1.72, x = 11.26443, y = 1.4357, z = 5.73951, radius = 0.63808 },
 		{ id = "silt-zombies", name = "Silt Zombies", on = false, door = true, u = 9.77979, v = -8.80576, spacing = 1.72, x = 9.39511, y = 1.4357, z = -8.45939, radius = 0.6847 },
 		{ id = "blackout", name = "Blackout Zombies", on = false, door = true, u = -9.14223, v = 9.46601, spacing = 1.5, x = -8.78263, y = 1.4357, z = 9.09367, radius = 0.57229 },
-		{ id = "soccer", name = "Raxball", on = false, door = false, u = -13.04, v = 0, spacing = 1.8, x = -12.57522, y = 1.33624, z = 0, radius = 0.74606, hatch = { x = -11.21522, y = 1.16624, z = 0 } },
+		{ id = "soccer", name = "Raxball", on = true, door = false, u = -13.04, v = 0, spacing = 1.8, x = -12.57522, y = 1.33624, z = 0, radius = 0.74606, hatch = { x = -11.21522, y = 1.16624, z = 0 } },
 		{ id = "obby", name = "Obby", on = true, door = false, u = -6.30924, v = 11.54899, spacing = 1.72, x = -6.06107, y = 1.4357, z = 11.09472, radius = 0.71304, hatch = { x = -5.54329, y = 1.2657, z = 10.14693 } },
 		{ id = "fire", name = "Sad Campfire", on = false, door = false, u = -6.55712, v = -11.41007, spacing = 1.72, x = -6.2992, y = 1.4357, z = -10.96127, radius = 0.64366 },
 		{ id = "flower", name = "Freaky Flower", on = false, door = false, u = 0, v = -13.16, spacing = 1.72, x = 0, y = 1.4357, z = -12.64236, radius = 0.71662, hatch = { x = 0, y = 1.2657, z = -11.56236 } },

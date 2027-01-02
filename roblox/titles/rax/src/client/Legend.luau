@@ -27,10 +27,11 @@
 -- round the letters (highlight.mjs:161, :275). Letters are centred on their own ink on whole HUD pixels
 -- (tests/legend.luau measures every one).
 --
--- A PlayStation pad: rax has no drawings of its shapes. It says every pad in A, B, X and Y (highlight.mjs:18
--- BUTTONS), and its decree only names them (INPUT.md:160). So does this room. Which pad it is, is known
--- (`Legend.family`, by UserInputService:GetStringForKeyCode(ButtonA) == "ButtonCross", as Roblox's reference
--- for that method gives it) for the day rax draws them.
+-- A PlayStation pad is said in its own buttons: a cross, a circle, a square and a triangle for A, B, X and Y,
+-- and L1, R1, L2 and R2 for LB, RB, LT and RT. rax has no drawings of these: it says every pad in A, B, X and Y
+-- (highlight.mjs:18 BUTTONS), and its decree only names them (INPUT.md:160). They are the room's, made by
+-- ../../legend.mjs in rax's badge and rax's colours for that pad (pad-art.mjs:67). What each button does is the
+-- same. Which pad is in the hand is shared/Pads.luau's to say, asked again when a pad comes or goes.
 --
 -- Not here: rax's wrist and its whole list of keys (no wrist in this room), a thing aimed at, the lock's name
 -- and keys under its box (view.mjs:10144; its controls say what they do here while down, client/Lock.luau), a
@@ -159,6 +160,7 @@ end
 -- The screen's part. `gui` is the Hud's ScreenGui, `Type` rax's faces, `Baked` what was baked, `Gait` the body's look.
 function Legend.new(gui, Type, Baked, Gait, Feel)
 	local Players, Input = game:GetService("Players"), game:GetService("UserInputService")
+	local Pads = require(game:GetService("ReplicatedStorage"):WaitForChild("Rax"):WaitForChild("Pads"))
 	local L, small = Baked.legend, Baked.small
 	local player = Players.LocalPlayer
 	local hex = Color3.fromHex
@@ -166,7 +168,19 @@ function Legend.new(gui, Type, Baked, Gait, Feel)
 	local holder = Instance.new("Frame")
 	holder.Name, holder.BackgroundTransparency, holder.BorderSizePixel, holder.Size, holder.Parent = "Keys", 1, 0, UDim2.fromScale(1, 1), gui
 
-	local self = { family = "Xbox" }
+	local self = { family = "generic" }
+	-- 🎮 Which pad (shared/Pads.luau). Roblox answers for the pad connected last: asked when one comes or goes,
+	-- when the hand moves between pad and keys, and once a second besides, since nothing says the answer is
+	-- ready as a pad connects.
+	local askedAt = -math.huge
+	local function pad()
+		self.family = Pads.family(Input:GetStringForKeyCode(Enum.KeyCode.ButtonA), Input:GetStringForKeyCode(Enum.KeyCode.ButtonL1))
+		L = Pads.dress(Baked.legend, self.family)
+	end
+	local function again() askedAt = -math.huge end
+	Input.GamepadConnected:Connect(again)
+	Input.GamepadDisconnected:Connect(again)
+	Input:GetPropertyChangedSignal("PreferredInput"):Connect(again)
 	local memory, shown = {}, nil
 	local seatedAt, movedAt, ridingAt = nil, -math.huge, nil
 	local tried = { jump = false, duck = false }
@@ -237,9 +251,12 @@ function Legend.new(gui, Type, Baked, Gait, Feel)
 		local human, root = body and body:FindFirstChildOfClass("Humanoid"), body and body:FindFirstChild("HumanoidRootPart")
 		local alive = human ~= nil and root ~= nil and human.Health > 0
 		local input = if Input.PreferredInput == Enum.PreferredInput.Gamepad then "pad" elseif Input.PreferredInput == Enum.PreferredInput.Touch then "touch" else "keys"
-		self.family = if Input:GetStringForKeyCode(Enum.KeyCode.ButtonA) == "ButtonCross" then "PlayStation" else "Xbox"
+		if now - askedAt >= 1 then
+			askedAt = now
+			pad()
+		end
 		local down, travel = read(input)
-		local rows, intro, caseName, signature = {}, nil, "foot", { input, tostring(u), tostring(safeX), tostring(safeY) }
+		local rows, intro, caseName, signature = {}, nil, "foot", { input, self.family, tostring(u), tostring(safeX), tostring(safeY) }
 		local size = holder.AbsoluteSize
 
 		if alive and input ~= "touch" then

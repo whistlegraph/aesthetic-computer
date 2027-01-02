@@ -1,7 +1,7 @@
 // Whether the room's places are still rax's:  node roblox/titles/rax/parity.mjs
 // `titles.mjs check rax` runs this, and fails on what it finds.
 //
-//   made     the tables made from rax (places.mjs, weather.mjs, gibshop.mjs: their FILES) are made again from rax as it is
+//   made     the tables made from rax (places.mjs, weather.mjs, light.mjs, gibshop.mjs: their FILES) are made again from rax as it is
 //            now and must be what is written. One behind is named with the command that brings it up.
 //   typed    a number of rax's that a Luau file still carries by hand is read out of that file and held to rax's
 //            own, from its modules where they give it and from places.mjs where it is read from rax's source.
@@ -12,7 +12,10 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { FILES as places } from './places.mjs';
 import { FILES as weather } from './weather.mjs';
+import { FILES as light } from './light.mjs';
 import { FILES as gibshop } from './gibshop.mjs';
+import { FILES as raxball } from './raxball.mjs';
+import { FILES as calls } from './calls.mjs';
 import { CHIME, BELL_GRIP } from '../../../rax/bell-grip.mjs';
 import { WALK } from '../../../rax/bowl-walk.mjs';
 import { BOWL_LIP, bowlHeight } from '../../../rax/skate-bowl.mjs';
@@ -29,7 +32,7 @@ export function parity() {
   const wrong = [];
   let held = 0;
   // Made: each generator's files, made again.
-  for (const [by, files] of Object.entries({ 'places.mjs': places, 'weather.mjs': weather, 'gibshop.mjs': gibshop }))
+  for (const [by, files] of Object.entries({ 'places.mjs': places, 'weather.mjs': weather, 'light.mjs': light, 'gibshop.mjs': gibshop, 'raxball.mjs': raxball, 'calls.mjs': calls }))
     for (const [file, make] of Object.entries(files)) {
       held++;
       if (luau(file) !== make()) wrong.push(`${file} is behind rax: node roblox/titles/rax/${by}`);

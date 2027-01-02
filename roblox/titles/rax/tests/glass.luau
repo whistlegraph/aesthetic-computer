@@ -93,4 +93,107 @@ check(#Glass.pick(crowd, 1) == 1 and Glass.pick(crowd, 1)[1] == 4, "north of it:
 local many = {}
 for i = 1, 20 do many[i] = body(0, 6 - i * 0.2) end
 check(#Glass.pick(many, -1) == Glass.MOST and Glass.pick(many, -1)[1] == 1, "no more than the most, the nearest")
+
+-- 🪨 The bank's silvered stones (glass.mjs:146-261), held to rax's own answers (tests/glass-tiles.luau, made by glass.mjs).
+local Stones, Shapes = require("../src/shared/Stones"), require("../src/shared/Shapes")
+local T = Glass.tile
+check(Glass.stands == false, "rax stands the pane by the mat down, and so does the room")
+check(T.plane == 13.65 and T.wall == 11.25 and T.near == 11 and T.w == 6 and T.h == 4.2, "rax's upright mirror, its cut and the box its tiles are in")
+for i, case in require("./glass-tiles") do
+	check(Glass.silver(case[1], case[2], case[3]) == (case[4] == 1), "whether a stone is silvered, middle " .. i)
+end
+local made = Stones.build()
+local silver, stones = Glass.silvered(made)
+check(#stones == 12, "the bank's twelve silvered tiles: " .. #stones)
+local faces, whole = 0, true
+for f = 1, #made.faces, 3 do
+	local a, b, c = made.faces[f], made.faces[f + 1], made.faces[f + 2]
+	if silver[a] and silver[b] and silver[c] then faces += 1 end
+end
+for id in silver do
+	local x, y, z = made.points[id * 3 - 2], made.points[id * 3 - 1], -made.points[id * 3]
+	whole = whole and made.reach[id] >= 0.85 - 1e-9 and math.sqrt(x * x + z * z) <= Shapes.bowl.lip + 1e-6 and z > Shapes.bowl.court
+end
+check(faces >= 12 * 6 and faces < #made.faces / 3 / 50, "their faces are glass, and few: " .. faces)
+check(whole, "a tile's glass is its middle and its worn corners, on the bank, and not its arris")
+
+-- The upright mirror: a place goes as far north of it as it was south, and the plane in studs is the same plane.
+for _, p in { { 0, 1, 0 }, { 3, 1.7, 9 }, { -5, 0, 2 }, { 1, 2.5, 13 } } do
+	local x, y, z = Glass.mirror(Glass.BANK, p[1], p[2], p[3])
+	check(x == p[1] and y == p[2] and near(z, 2 * T.plane - p[3]), "through the bank's mirror")
+	local sx, sy, sz = Glass.mirror(Glass.BANK_STUDS, p[1] / 0.3, p[2] / 0.3, -p[3] / 0.3)
+	check(near(sx, x / 0.3) and near(sy, y / 0.3) and near(sz, -z / 0.3), "the bank's mirror in studs is the same mirror")
+end
+
+-- The stone in the picture is cut at the bank's foot.
+do
+	local x, y, z, cut = Glass.cut(2, 0.5, 9)
+	check(x == 2 and y == 0.5 and z == 9 and cut == false, "south of the cut a point is where it was")
+	x, y, z, cut = Glass.cut(2, 3, 13)
+	check(x == 2 and z == T.wall and cut == true and near(y, Stones.height(math.sqrt(4 + T.wall ^ 2))), "north of it a point is on the cut, on the marble")
+	local bx, by, bz = Glass.cut(x, y, z)
+	check(bx == x and by == y and bz == z, "and stays there")
+end
+
+-- The sheet the picture hangs on: under the marble everywhere, south of the mirror, under the coping, and every
+-- tile before it and inside its breadth.
+local back = Glass.back()
+do
+	local least, inside = math.huge, true
+	for across = -back.wide, back.wide, 0.1 do
+		for along = -back.long, back.long, 0.02 do
+			local under, x, y, z = Glass.under(across, along)
+			least = math.min(least, under * math.cos(back.lean)) -- (square to the sheet, where the marble is as steep as it)
+			-- (Inside the ring of boxes that shades the bowl from the wall behind the lip: shared/Light.luau RIM, 14.06 m out.)
+			inside = inside and z < T.plane and y <= Shapes.bowl.high - 0.1 + 1e-9 and (math.abs(x) > 3.3 or math.sqrt(x * x + z * z) < Shapes.walk.inner + 0.06)
+		end
+	end
+	check(least > 0.02, "the sheet is under the marble everywhere: " .. least)
+	check(inside, "and south of the mirror, under the coping, inside the wall")
+	check(near(back.y - back.long * back.up.y, Glass.UNDER) and back.lean > 1 and back.lean < math.pi / 2, "it leans with the bank, down to under the court")
+	local before = true
+	for id in silver do
+		local x, y, z = made.points[id * 3 - 2], made.points[id * 3 - 1], -made.points[id * 3]
+		local off = (x - back.x) * back.out.x + (y - back.y) * back.out.y + (z - back.z) * back.out.z
+		before = before and off > 0 and off < 2 and math.abs(x) < back.wide - 1
+	end
+	check(before, "every tile is before the sheet, within two metres of it and a metre inside its sides")
+end
+
+-- The eye's view through the leaning sheet: its corners are the picture's corners, and what is put through the
+-- upright mirror is seen where the line from the eye to its image crosses the sheet.
+do
+	local u, o = back.up, back.out
+	for _, e in { { 0, 1.7, 4 }, { -6, 1.7, 8 }, { 5, 0.4, 11 }, { 1, 6, 2 }, { -2, 2.4, 12.2 } } do
+		local fov, ax, ay, az, bx, by, bz, cx, cy, cz = Glass.view(e[1], e[2], e[3], back.x, back.y, back.z, 1, 0, 0, u.x, u.y, u.z, o.x, o.y, o.z, back.wide, back.long, 120)
+		check(fov ~= nil, "the eye is before the sheet at " .. table.concat(e, ", "))
+		local all = true
+		for _, k in { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 }, { 0.3, -0.6 } } do
+			local px, py, pz = back.x + k[1] * back.wide, back.y + k[2] * back.long * u.y, back.z + k[2] * back.long * u.z
+			local x, y = Glass.seen(px, py, pz, e[1], e[2], e[3], fov, ax, ay, az, bx, by, bz, cx, cy, cz, back.wide, back.long)
+			all = all and near(x, k[1], 1e-6) and near(y, k[2], 1e-6)
+		end
+		check(all, "the sheet fills its picture from " .. table.concat(e, ", "))
+		-- a body's head, south of the mirror
+		local px, py, pz = 1.5, 1.6, 6
+		local ix, iy, iz = Glass.mirror(Glass.BANK, px, py, pz)
+		local dx, dy, dz = ix - e[1], iy - e[2], iz - e[3]
+		local t = ((back.x - e[1]) * o.x + (back.y - e[2]) * o.y + (back.z - e[3]) * o.z) / (dx * o.x + dy * o.y + dz * o.z)
+		local hx, hy, hz = e[1] + dx * t, e[2] + dy * t, e[3] + dz * t
+		local x, y = Glass.seen(ix, iy, iz, e[1], e[2], e[3], fov, ax, ay, az, bx, by, bz, cx, cy, cz, back.wide, back.long)
+		local along = (hy - back.y) * u.y + (hz - back.z) * u.z
+		check(t > 0 and t < 1 and near(x, (hx - back.x) / back.wide, 1e-6) and near(y, along / back.long, 1e-6), "an image is seen where its ray crosses the sheet")
+	end
+end
+
+-- Who is in the tiles: who is south of the mirror, the eye's own first, and no more than asked.
+do
+	local folk = { body(0, 0, true), body(0, 12), body(1, 13.2), body(0, 13.8), body(0, 15), body(0, -10) }
+	local seen = Glass.crowd(folk)
+	check(#seen == 3 and seen[1] == 1 and seen[2] == 2 and seen[3] == 3, "south of the mirror and near, the eye's own first: none from behind it or from across the bowl")
+	local lots = {}
+	for i = 1, 30 do lots[i] = body(0, 12 - i * 0.2) end
+	check(#Glass.crowd(lots) == Glass.MOST and #Glass.crowd(lots, 16) == 16 and Glass.crowd(lots, 16)[1] == 1, "the nearest, as many as asked")
+	check(Glass.pixels(0) * 2 * Glass.WIDE / 0.3 <= 1024 and Glass.pixels(30) < Glass.pixels(12) and Glass.pixels(12) < Glass.pixels(3), "the picture is no more than 1024 across, and less from far off")
+end
 return checks

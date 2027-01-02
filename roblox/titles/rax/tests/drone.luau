@@ -136,6 +136,71 @@ do
 	check(hypot(sea.shot.x, sea.shot.z) > 16.4 and near(sea.shot.ly, -1 - 0.15), "a swimmer is filmed from the water")
 end
 
+-- The court from above, a body's own view, and when the eye is cut to them.
+do
+	local s = Shot.overview(HALF)
+	check(Shot.sane(s) and near(s.x, 0) and near(s.y, HALF * 1.72) and near(s.z, -HALF * 0.62) and s.focalLength == 14, "the overview is rax's: over the middle, 1.72 of the half up, 0.62 back, on 14 mm")
+	check(near(s.lx, 0) and near(s.ly, 2) and near(s.lz, 0), "looking at a point 2 m over the drain")
+	-- Every point of the rim, and of the court's floor, is inside the upright column (12 mm to the short side's edge, 16/9 of it up and down).
+	local fx, fy, fz = s.lx - s.x, s.ly - s.y, s.lz - s.z
+	local fl = hypot(fx, fy, fz)
+	fx, fy, fz = fx / fl, fy / fl, fz / fl
+	local rl = hypot(fz, -fx)
+	local rx, rz = fz / rl, -fx / rl -- right, level
+	local ux, uy, uz = -rz * fy, rz * fx - rx * fz, rx * fy -- up = right × forward
+	for i = 0, 71 do
+		local a = i / 72 * 2 * math.pi
+		for _, ring in { { HALF, floorR(HALF) }, { 10.3, 0 }, { 0, 0 } } do
+			local px, py, pz = ring[1] * math.sin(a) - s.x, ring[2] - s.y, ring[1] * math.cos(a) - s.z
+			local depth = px * fx + py * fy + pz * fz
+			local across, up = px * rx + pz * rz, px * ux + py * uy + pz * uz
+			check(depth > 1 and math.abs(across) / depth < 12 / 14 and math.abs(up) / depth < 12 / 14 * 16 / 9, "the overview sees the whole court")
+		end
+	end
+	-- A body's own view.
+	for _, yaw in { 0, 40, 90, 180, -90, 725 } do
+		local p = { x = 2, y = 1.7, z = -3, vx = 0, vy = 0, vz = 0, yaw = yaw }
+		local v = Shot.pov(p)
+		check(Shot.sane(v) and v.x == p.x and v.y == p.y and v.z == p.z, "a body's own view is from its eyes")
+		check(near(v.lx - v.x, 8 * math.sin(math.rad(yaw)), 1e-9) and near(v.lz - v.z, 8 * math.cos(math.rad(yaw)), 1e-9) and near(v.ly, p.y), "along its yaw, level when its pitch is not known")
+		check(near(2 * math.deg(math.atan(12 / v.focalLength)), 85), "through the player's own 85 degrees")
+	end
+	local up = Shot.pov({ x = 0, y = 1.7, z = 0, yaw = 0, lookPitch = 30 })
+	check(near(up.ly - up.y, 4) and near(up.lz, 8 * math.cos(math.rad(30))), "and up or down with its pitch when it is")
+	check(Shot.sane(Shot.pov({ x = 0, y = 1.7, z = 0, yaw = 0, lookPitch = 90 })) and Shot.sane(Shot.pov({ x = 0, y = 1.7, z = 0, yaw = 0, lookPitch = 0 / 0 })), "a pitch straight up, or one that is no number, is still a view")
+	-- When: rax's lap of 36 s.
+	local attract = Shot.attract()
+	local cast = { [7] = true, [9] = true }
+	check(attract(1000, -1, cast) == nil, "nobody, no rotation")
+	local said = {}
+	for ms = 0, 35900, 100 do
+		local kind, lead = attract(5000 + ms, 7, cast)
+		said[ms] = kind or "ring"
+		if kind == "pov" then check(lead == 7, "the view is of whoever was filmed at the cut") end
+	end
+	check(said[0] == "ring" and said[11900] == "ring" and said[12000] == "ring" and said[17900] == "ring", "the ring for the first 18 s")
+	check(said[18000] == "pov" and said[22900] == "pov", "the body's own view from 18 s to 23 s")
+	check(said[23000] == "ring" and said[29900] == "ring", "the ring again to 30 s")
+	check(said[30000] == "wide" and said[35900] == "wide", "the court from above from 30 s to 36 s")
+	check(attract(5000 + 36000, 7, cast) == nil and attract(5000 + 36000 + 18000, 7, cast) == "pov", "and round again")
+	-- The view stays with its body though the director moves on, and is finished over the bowl if the body goes.
+	local kind, lead = attract(5000 + 36000 + 19000, 9, cast)
+	check(kind == "pov" and lead == 7, "only borrowed at a cut")
+	cast[7] = false
+	check(attract(5000 + 36000 + 20000, 9, cast) == "wide", "a body that dies mid-view: the rest is over the bowl")
+	cast[7] = true
+	check(attract(5000 + 36000 + 21000, 9, cast) == "wide", "with no cutting back")
+	check(attract(5000 + 36000 + 23000, 9, cast) == nil, "until the next cut")
+	check(attract(80000, -1, cast) == nil and attract(80100, 9, cast) == nil and attract(80100 + 18000, 9, cast) == "pov", "an empty bowl starts the clock again")
+	local back = Shot.attract()
+	back(50000, 7, cast)
+	check(back(40000, 7, cast) == nil, "a clock gone backwards is the ring")
+	for _, now in { 0 / 0, math.huge, -math.huge } do
+		local k = Shot.attract()(now, 7, cast)
+		check(k == nil or k == "pov" or k == "wide", "and no clock at all still answers")
+	end
+end
+
 -- The lens and the column.
 check(Shot.column(720, 1280) == 720 and near(Shot.column(1600, 900), 506.25) and near(Shot.column(800, 848), 477), "the stream's column is the upright middle")
 local across = function(fov, wide, high) return math.deg(2 * math.atan(math.tan(math.rad(fov) / 2) * Shot.column(wide, high) / high)) end
@@ -222,5 +287,140 @@ do
 			for ch in line:gmatch("[^%.]") do check(Live.INKS[ch] ~= nil, "each in a known ink") end
 		end
 	end
+end
+
+-- 🧯 Hostile rooms. The frame's own chain (client/Drone.luau subjectShot: the director, the follow, the ring)
+-- is run here over thousands of frames of people doing what people do and what they should not be able to,
+-- and every frame must end, in a bounded number of steps, with nobody, or with a shot a camera can be set to.
+do
+	local walk = { inner = 14, outer = 16.4, y = 4.1, lip = 13.6 }
+	local steps = 0
+	local function counted(r) steps += 1 return floorR(r) end
+	local function chain()
+		local pick, station = Shot.director()
+		local live, follow, attract = Shot.live(), Shot.follow(), Shot.attract()
+		return function(raw, now)
+			local bodies, members = {}, {}
+			for seat, b in raw do
+				if Shot.body(b) then
+					bodies[seat] = b
+					table.insert(members, { seat = seat, eligible = b.alive and not b.midlife, vx = b.vx, vy = b.vy, vz = b.vz })
+				end
+			end
+			table.sort(members, function(a, b) return a.seat < b.seat end)
+			local ghostOf = pick(members, now * 1000)
+			station.subject = ghostOf
+			local cast = {}
+			for _, m in members do cast[m.seat] = m.eligible and bodies[m.seat] ~= nil end
+			local view, lead = attract(now * 1000, if bodies[ghostOf] then ghostOf else -1, cast)
+			local kept = follow(now * 1000, ghostOf, bodies, walk)
+			if kept and kept.locked then return kept.shot, "follow" end
+			if kept and ghostOf ~= -1 and bodies[ghostOf] and (bodies[ghostOf].swimming or hypot(bodies[ghostOf].x, bodies[ghostOf].z) > walk.outer) then return kept.shot, "sea" end
+			local subject = if ghostOf ~= -1 then bodies[ghostOf] else nil
+			if not subject then return nil, "nobody" end
+			if view == "wide" then return Shot.overview(HALF), "wide" end
+			if view == "pov" and bodies[lead] then return Shot.pov(bodies[lead]), "pov", bodies[lead] end
+			return live(subject, (1728000 + now) % 86400, HALF, counted, nil, bodies, false, now, station), "ring"
+		end
+	end
+	local function body(x, y, z, more)
+		local b = { x = x, y = y, z = z, vx = 0, vy = 0, vz = 0, yaw = 0, alive = true, life = 1 }
+		for key, value in more or {} do b[key] = value end
+		return b
+	end
+	local nan, huge = 0 / 0, math.huge
+	-- Each room is a function of the frame → seat → body.
+	local rooms = {
+		{ "one at the very middle of the mat, still", function() return { [11] = body(0, 1.5, 0) } end },
+		{ "one on the bank", function() return { [11] = body(9, 1.5 + floorR(12.7), 9) } end },
+		{ "one on the coping, looking out", function() return { [11] = body(0, 1.5 + 4.1, 13.9, { yaw = 0 }) } end },
+		{ "one out past the rail, in the sea", function() return { [11] = body(0, -1, 22, { swimming = true }) } end },
+		{ "one dropping in from 30 m at 22 m/s, again and again", function(f)
+			local t = (f % 240) / 60
+			local y = math.max(1.5, 31.5 - 22 * t)
+			return { [11] = body(5.4, y, 0, { vy = if y > 1.5 then -22 else 0, skyEntry = y > 1.5, life = f // 240 }) }
+		end },
+		{ "one running rings, fast", function(f)
+			local a = f / 40
+			return { [11] = body(8 * math.sin(a), 1.5, 8 * math.cos(a), { vx = 12 * math.cos(a), vz = -12 * math.sin(a), yaw = math.deg(a) + 90 }) }
+		end },
+		{ "one who dies, lies, and comes back", function(f)
+			local phase = f % 600
+			return { [11] = body(3, 1.5, 3, { alive = phase < 200 or phase >= 400, midlife = phase >= 200 and phase < 400, life = if phase >= 400 then f // 600 + 100 else f // 600 }) }
+		end },
+		{ "one whose body comes and goes", function(f) return if f % 7 < 3 then {} else { [11] = body(2, 1.5, -2) } end },
+		{ "two side by side, the very same place", function() return { [11] = body(1, 1.5, 1), [12] = body(1, 1.5, 1) } end },
+		{ "two, one circling the other", function(f)
+			local a = f / 25
+			return { [11] = body(0, 1.5, 0), [12] = body(3 * math.sin(a), 1.5, 3 * math.cos(a), { vx = 7 * math.cos(a), vz = -7 * math.sin(a) }) }
+		end },
+		{ "two, one of them in the shop and so not there", function(f) return { [11] = body(4, 1.5, 0), [12] = if f % 300 < 150 then nil else body(-4, 1.5, 0) } end },
+		{ "two who swap places every frame", function(f)
+			local s = if f % 2 == 0 then 1 else -1
+			return { [11] = body(6 * s, 1.5, 0), [12] = body(-6 * s, 1.5, 0) }
+		end },
+		{ "one that teleports across the bowl each frame", function(f) return { [11] = body(if f % 2 == 0 then 12 else -12, 1.5, 0) } end },
+		{ "one with no number where its place should be", function(f) return { [11] = body(if f % 3 == 0 then nan else 2, 1.5, 2) } end },
+		{ "one flung to nowhere and back", function(f) return { [11] = body(2, if f % 50 < 5 then huge else 1.5, 2, { vy = if f % 50 < 5 then -huge else 0 }) } end },
+		{ "one whose speed is not a number", function(f) return { [11] = body(2, 1.5, 2, { vx = if f % 11 == 0 then nan else 1 }) } end },
+		{ "one a kilometre under the sea", function() return { [11] = body(0, -1000, 0, { alive = false }) } end },
+		{ "one spinning a thousand turns a second", function(f) return { [11] = body(3, 1.5, 3, { yaw = f * 6000 }) } end },
+	}
+	local FRAMES = 3000
+	local kinds = {}
+	for _, room in rooms do
+		local frame, began, rings = chain(), os.clock(), 0
+		steps = 0
+		for f = 0, FRAMES do
+			local shot, kind, whose = frame(room[2](f), 50 + f / 60)
+			kinds[kind] = (kinds[kind] or 0) + 1
+			-- A body's own view is from that living body's eyes this very frame, and the court from above is always the one place.
+			if kind == "pov" and not (shot.x == whose.x and shot.y == whose.y and shot.z == whose.z and whose.alive and not whose.midlife) then error("a view from no living body's eyes, in: " .. room[1] .. " (frame " .. f .. ")") end
+			if kind == "wide" and not (shot.x == 0 and shot.y == HALF * 1.72 and shot.z == -HALF * 0.62) then error("the overview has moved, in: " .. room[1]) end
+			if shot ~= nil and not Shot.sane(shot) then error("not a shot a camera can be set to, in: " .. room[1] .. " (frame " .. f .. ", " .. kind .. ")") end
+			if kind == "ring" then rings += 1 end
+			if shot then
+				local fov = Shot.fov(shot.focalLength, 800, 848)
+				if not (fov >= 1 and fov <= 120) then error("no field of view, in: " .. room[1]) end
+			end
+		end
+		check(true, room[1])
+		-- (The ring asks the bowl's height sixteen times a frame and not once more: its only loops are counted ones.)
+		check(steps == rings * 9, "a bounded number of steps a frame, in: " .. room[1])
+		check(os.clock() - began < 2, "and no time to speak of (" .. FRAMES .. " frames), in: " .. room[1])
+	end
+
+	check((kinds.pov or 0) > 1000 and (kinds.wide or 0) > 1000 and (kinds.ring or 0) > 1000 and (kinds.follow or 0) > 100 and (kinds.sea or 0) > 100, "every kind of shot was taken in them: the ring, the fall, the sea, the body's own view and the court from above")
+	check(not Shot.sane(Shot.pov(body(nan, 1.5, 2))) and type(Shot.overview(nan)) == "table" and not Shot.sane(Shot.overview(nan)), "a view from no place, or over no bowl, is no shot")
+
+	-- What the makers do with bad numbers handed straight to them: no shot, and never a hang. A maker that
+	-- has taken one is poisoned, which is why the screen makes it again (Drone.luau fresh).
+	local live = Shot.live()
+	local good = body(2, 1.5, 2)
+	check(Shot.sane(live(good, 10, HALF, floorR, nil, {}, false, 10, { subject = 1 })), "a good body, a good shot")
+	check(not Shot.sane(live(body(nan, 1.5, 2), 10.02, HALF, floorR, nil, {}, false, 10.02, { subject = 1 })), "a body with no place is no shot")
+	check(not Shot.sane(live(good, 10.04, HALF, floorR, nil, {}, false, 10.04, { subject = 1 })), "and the maker that met it is spoiled")
+	check(Shot.sane(Shot.live()(good, 10.06, HALF, floorR, nil, {}, false, 10.06, { subject = 1 })), "a new one is not")
+	for _, t in { nan, huge, -huge, 1e300 } do
+		local out = Shot.live()(good, t, HALF, floorR, nil, {}, false, 10, { subject = 1 })
+		check(type(out) == "table", "a clock that is no clock still returns")
+	end
+	check(not Shot.sane(Shot.follow()(0, 1, { [1] = body(nan, nan, nan) }, walk).shot), "the follow of no place is no shot")
+	check(not Shot.body(body(nan, 1, 1)) and not Shot.body(body(1, huge, 1)) and not Shot.body(body(1, 1, 1, { vx = nan })) and not Shot.body({}) and not Shot.body(nil) and Shot.body(good), "a body is numbers, all of them")
+	check(not Shot.sane({ x = 1, y = 1, z = 1, lx = 1, ly = 1, lz = 1, focalLength = 30 }), "an eye on its own target is no shot")
+	check(not Shot.sane({ x = 1, y = 1, z = 1, lx = 2, ly = 1, lz = 1, focalLength = nan }) and not Shot.sane({ x = huge, y = 1, z = 1, lx = 2, ly = 1, lz = 1, focalLength = 30 }) and not Shot.sane(nil), "nor one with a number missing, or out of the world")
+	check(not Shot.sane({ x = 1, y = 1, z = 1, lx = 2, ly = 1, lz = 1, focalLength = 0 }) and Shot.sane({ x = 1, y = 1, z = 1, lx = 2, ly = 1, lz = 1, focalLength = 30 }), "nor with no lens")
+	check(Shot.fov(nan, 800, 848) == 70 and Shot.fov(30, 0, 0) == 70 and Shot.fov(30, nan, 848) == 70 and Shot.fov(huge, 800, 848) == 70, "a lens or a window that is no number is an ordinary view")
+	-- The director and the sign's clock with clocks that run backwards or not at all.
+	local pick = Shot.director()
+	for _, now in { 0, -5000, nan, huge, 100, 100, 100 } do
+		local seat = pick({ { seat = 3, eligible = true, vx = nan, vy = 0, vz = 0 }, { seat = 4, eligible = true, vx = 0, vy = 0, vz = 0 } }, now)
+		check(seat == 3 or seat == 4 or seat == -1, "the director always answers")
+	end
+	local call = Shot.call(0)
+	for _, now in { 0, nan, -1, huge, 50 } do check(type((call(now, true))) == "boolean", "and so does the sign's clock") end
+	-- The tour, handed a sea or a clock that is not a number, still returns.
+	check(type(Shot.tour()(0, HALF, floorXZ, nil, function() return nan end)) == "table", "a tour over no water returns")
+	for _, now in { nan, huge, -huge } do check(type(Shot.tour()(now, HALF, floorXZ, nil, function() return 0 end)) == "table", "and so does a tour at no time") end
 end
 return checks

@@ -31,8 +31,11 @@ async function signedIn(page) {
 
 const button = (scope, name) => scope.getByRole("button", { name, exact: true });
 
-export async function tiktok(action, { shot, title } = {}) {
-  if (title !== undefined && !/^[a-zA-Z0-9][a-zA-Z0-9 .!?_-]{1,30}$/.test(title)) throw Error("Invalid title");
+export async function tiktok(action, { shot, title, topic } = {}) {
+  if (title !== undefined && !/^[a-zA-Z0-9][a-zA-Z0-9 .!?_#-]{1,30}$/.test(title)) throw Error("Invalid title");
+  // The topic a show is filed under, by the words TikTok lists it with: a show of a named game is found by
+  // people looking for that game. Without one, or if TikTok has none by that name, it is "Gaming | Others".
+  if (topic !== undefined && !/^[a-zA-Z0-9][a-zA-Z0-9 |&.:'!-]{1,40}$/.test(topic)) throw Error("Invalid topic");
   if (!["check", "publish", "stop"].includes(action)) throw Error("Unknown LIVE Center action");
   const { context, page } = await open();
   try {
@@ -52,12 +55,20 @@ export async function tiktok(action, { shot, title } = {}) {
       }
       if (title) await dialog.locator("textarea").first().fill(title, { timeout: 5000 });
       // TikTok forgets the topic between shows. A show still starts without one.
-      await button(dialog, "Add topic").click({ timeout: 4000 })
-        .then(() => page.getByText("Gaming | Others", { exact: true }).first().click({ timeout: 4000 }))
-        .catch(() => {});
+      const filed = await button(dialog, "Add topic").click({ timeout: 4000 }).then(async () => {
+        if (topic) {
+          // Its own search box, if it has one, then the entry by its exact words.
+          await page.getByPlaceholder(/search/i).last().fill(topic, { timeout: 2500 }).catch(() => {});
+          if (await page.getByText(topic, { exact: true }).first().click({ timeout: 4000 }).then(() => true, () => false)) return topic;
+          await page.getByPlaceholder(/search/i).last().fill("", { timeout: 2500 }).catch(() => {});
+        }
+        await page.getByText("Gaming | Others", { exact: true }).first().click({ timeout: 4000 });
+        return "Gaming | Others";
+      }).catch(() => "none");
+      if (shot) await page.screenshot({ path: shot }).catch(() => {});
       await button(dialog, "Go LIVE").click({ timeout: 8000 });
       await dialog.waitFor({ state: "hidden", timeout: 20000 });
-      return "live";
+      return topic ? `live, filed under ${filed}` : "live";
     }
     // The running timer opens the panel that holds End now. A click on a
     // page that is still loading opens nothing, so press again.
@@ -90,7 +101,7 @@ export async function tiktok(action, { shot, title } = {}) {
 if (import.meta.main) {
   try {
     const info = process.env.RAX_TV_DASHBOARD && JSON.parse(process.env.RAX_TV_DASHBOARD);
-    console.log(await tiktok(process.argv[2], { shot: process.env.RAX_TV_TIKTOK_SHOT, title: info?.title }));
+    console.log(await tiktok(process.argv[2], { shot: process.env.RAX_TV_TIKTOK_SHOT, title: info?.title, topic: info?.topic }));
   } catch {
     console.error("LIVE Center action did not complete. Private details suppressed.");
     process.exitCode = 1;

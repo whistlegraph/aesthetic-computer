@@ -45,7 +45,7 @@
 -- sight's spread in a turn. A wall and a ceiling are found by a ray along the body's way, where rax compares
 -- the step with the same step in free air (world.mjs:1429).
 -- (sound: rax sfx.mjs selfBop, not played here)
--- (sound: rax voice "trick" lines and the announcer's counts, client.mjs:3880 and trick-voice.mjs, not played here)
+-- (sound: the announcer's counts, a landed trick's name and a run summed up, trick-voice.mjs: client/Calls.luau says them)
 local Players, Run, Input = game:GetService("Players"), game:GetService("RunService"), game:GetService("UserInputService")
 local METRE = 1 / 0.3
 local FOOT = { turn = 30, short = 12, hold = 8, slow = 1.8, gainer = 3, lift = 5.2, kick = 4 } -- (footwork.mjs:6 FOOTWORK)
@@ -63,6 +63,8 @@ function Flip.start(shared)
 	local me = Players.LocalPlayer
 	local Gait, Io = require(script.Parent:WaitForChild("Gait")), require(script.Parent:WaitForChild("Io"))
 	local Type = require(shared:WaitForChild("Type"))
+	local Calls = require(script.Parent:WaitForChild("Calls")) -- (🎙️ the announcer: what is shown here he says)
+	task.spawn(Calls.start, shared)
 	Io.start(shared)
 	-- (Shift is duck here, INPUT.md:610, and not Roblox's mouse lock: the place turns that off, default.project.json.)
 	local told = nil
@@ -101,11 +103,15 @@ function Flip.start(shared)
 	end
 
 	local trick, ended = nil, nil -- { name, till }, { text, till }
-	award = function(name) trick = { name = name, till = os.clock() + SHOWN } end
+	award = function(name)
+		trick = { name = name, till = os.clock() + SHOWN }
+		Calls.trick(name)
+	end
 	-- 🏅 A run that ended is said to the room, which answers with its place and the three longest (server/Scores.luau).
 	local run = nil
-	local function finish(text, name, count)
+	local function finish(text, name, count, clean)
 		ended = { text = text, till = os.clock() + ENDED, game = name, count = count }
+		Calls.ended(name, count, clean)
 		if run then run:FireServer(name, count) end
 	end
 	task.spawn(function()
@@ -116,6 +122,7 @@ function Flip.start(shared)
 			-- (trick-hud.mjs:119)
 			if typeof(rank) == "number" then ended.place = if record == true then "new record" elseif best == true then "new best #" .. rank else "#" .. rank end
 			ended.record = record == true
+			Calls.placed(name, best == true, record == true)
 			ended.rows = {}
 			for i, row in if typeof(top) == "table" then top else {} do
 				if i > 3 or typeof(row) ~= "table" or typeof(row[1]) ~= "string" or typeof(row[2]) ~= "number" then break end
@@ -177,7 +184,8 @@ function Flip.start(shared)
 	end
 
 	local clock = 0
-	Run.Heartbeat:Connect(function(dt)
+	-- (⏩ Before the frame's physics, not after it: what a button begins in a frame moves the body in that frame's step.)
+	Run.PreSimulation:Connect(function(dt)
 		local body = me.Character
 		local root, human = body and body:FindFirstChild("HumanoidRootPart"), body and body:FindFirstChildOfClass("Humanoid")
 		local now = os.clock()
@@ -295,7 +303,7 @@ function Flip.start(shared)
 		local count, streak = if alive and beat then beat.count else 0, if alive and beat then beat.streak else 0
 		if streak < bounce and bounce >= 2 then
 			local clean = count > 0 or ran ~= bounce
-			finish("x" .. bounce .. (if clean then " clean bounces" else " bounces"), "bounce", bounce)
+			finish("x" .. bounce .. (if clean then " clean bounces" else " bounces"), "bounce", bounce, clean)
 		end
 		ran, bounce = count, streak
 
@@ -311,6 +319,7 @@ function Flip.start(shared)
 		end
 		local turned = if f then (if series then series.count else 0) + (if f.frames >= f.ticks then 1 else 0) else 0
 		if turned >= 2 then table.insert(rows, { "x" .. turned .. " flips", hex("ff9bd3") }) end
+		Calls.step(count, turned)
 		if trick and now < trick.till then table.insert(rows, { trick.name, hex("ffd485") }) else trick = nil end
 		if ended and now < ended.till then
 			-- (Read down from the run to the third place: view.mjs:12716.)

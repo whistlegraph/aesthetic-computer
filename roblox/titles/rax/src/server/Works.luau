@@ -143,6 +143,7 @@ function Works:run(orders)
 			local air = Lighting:FindFirstChildOfClass("Atmosphere") or Instance.new("Atmosphere")
 			air.Color, air.Decay, air.Density, air.Haze, air.Parent = color, color, 0.4, 2, Lighting
 			Lighting.OutdoorAmbient = color:Lerp(Color3.new(1, 1, 1), 0.4)
+			Lighting:SetAttribute("DeskSky", order.color) -- (the air and the outdoor light are the desk's from here on: client/Light.luau leaves both)
 		else
 			local thing = self:make(order, anchor)
 			if thing then

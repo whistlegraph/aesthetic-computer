@@ -37,7 +37,7 @@ for _, stone in Places.stones do
 	-- (Its seed is `seed` up the unrolled marble, but for Raxball's, which rax lays by hand: bowl-soccer.mjs:14.)
 	if stone.id ~= "soccer" then check(near(math.sqrt(stone.u ^ 2 + stone.v ^ 2), Places.seed, 1e-4), stone.id .. " is seeded as far up the marble as the rest") end
 end
-check(Bank.stone("flying-heads").on and Bank.stone("obby").on and not Bank.stone("soccer").on and Bank.stone("nothing") == nil, "the room runs the heads and the obby")
+check(Bank.stone("flying-heads").on and Bank.stone("obby").on and Bank.stone("soccer").on and not Bank.stone("rocket").on and not Bank.stone("saber").on and Bank.stone("nothing") == nil, "the room runs the heads, the obby and Raxball")
 check(Bank.stone("flying-heads").hatch ~= nil and Bank.stone("jungle").hatch == nil, "a gun comes out by the heads' stone")
 
 -- A press and a door, as rax answers.

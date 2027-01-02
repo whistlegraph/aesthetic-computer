@@ -5,6 +5,8 @@
 --   the day     rax's sky keeps Los Angeles's hour, stretched so its 0.25 is the true sunrise there and its
 --               0.75 the true sunset, and has a new picture every three minutes (sky.mjs:14, :28-41). Here that
 --               hour is Lighting.ClockTime, where 6 is sunrise and 18 sunset, moved when rax's picture would be.
+--               (client/Light.luau puts the engine's sun where rax's is at that hour and sets the light by it.
+--               Once it has started it keeps the hour and the latitude, and this leaves them.)
 --   the cloud   the share of the sky covered, 0 to 1, is Clouds.Cover (the engine's reference: "0 to 1, sparse
 --               cloud cover to full cloud cover"). How thick and what colour a cloud is stays the engine's.
 --   the wind    where it blows to and how fast (air.mjs:23 heading), as workspace.GlobalWind, which carries
@@ -120,7 +122,7 @@ return function(Shared)
 	-- The desk's hour, put back over whatever this screen had set.
 	Lighting:GetAttributeChangedSignal("DeskHour"):Connect(function()
 		local hour = Lighting:GetAttribute("DeskHour")
-		if type(hour) == "number" then Lighting.ClockTime = hour end
+		if type(hour) == "number" and not Lighting:GetAttribute("RaxSun") then Lighting.ClockTime = hour end
 	end)
 
 	local raining, snowing, rainTurn, snowTurn, step = false, false, CFrame.identity, CFrame.identity, nil
@@ -128,7 +130,7 @@ return function(Shared)
 		local base = if reading and now - reading.at <= Weather.FRESH then reading else nil
 		local w = base and Weather.at(base, now)
 		-- The day, at the picture rax's sky is on.
-		if day and Lighting:GetAttribute("DeskHour") == nil then
+		if day and Lighting:GetAttribute("DeskHour") == nil and not Lighting:GetAttribute("RaxSun") then -- (client/Light.luau keeps the hour once it has started: "RaxSun")
 			local picture = Weather.step(Weather.sky(Weather.clock(now, day.shift), day.rise, day.set))
 			if picture ~= step then
 				step = picture

@@ -104,7 +104,7 @@ return function(shared)
 	local heard = require(shared:WaitForChild("Baked")).sounds
 	local LOUD, STEPS = { shot = 0.7, ricochet = 1.2, pickup = 0.5 }, { 0, 2, 4, 7, 9, 7, 4, 2 }
 	local Audio = require(script.Parent:WaitForChild("Audio"))
-	local function sound(kind, at, step)
+	local function sound(kind, at, step, wait) -- (`wait`: seconds from now it begins at, for another's round)
 		-- (Through rax's mixer, client/Audio.luau. A round's sound is full to 2 m, sfx.mjs:671; gore's to 4 m, and falls off slower, sfx.mjs:3152.)
 		local gore = kind == "headpop"
 		local loud = LOUD[kind] or 1
@@ -114,7 +114,7 @@ return function(shared)
 			if n < 4 and heard["ricochet" .. n] then kind = "ricochet" .. n end
 		end
 		Audio.play(kind, { at = at, volume = loud, speed = if step then 2 ^ (STEPS[step % #STEPS + 1] / 12) else 1,
-			ref = if gore then 4 else 2, rolloff = if gore then 1 else 1.4, life = 1 })
+			ref = if gore then 4 else 2, rolloff = if gore then 1 else 1.4, life = 1, wait = wait })
 	end
 	-- 🔈 A sound of this body's own, heard in the head. One with no sample yet is silent.
 	-- (A sample is stored at one loudness, so each is played at its own level beside the shot's: its peak as
@@ -139,6 +139,7 @@ return function(shared)
 			bars[i + 1] = p
 		end
 		star.Parent = workspace
+		pcall(function() require(script.Parent.Light).flash(at, 0.085) end) -- (the light a muzzle throws: client/Light.luau)
 		local face = CFrame.lookAlong(at, way)
 		local conn
 		conn = game:GetService("RunService").RenderStepped:Connect(function()
@@ -159,7 +160,8 @@ return function(shared)
 	end
 	-- 🟡 Rounds, as this screen sees them (rax/match.mjs stepBullets, the same rule the room flies them by):
 	-- straight at 32 m/s, off every surface, ended by a body. The room says when one is truly gone.
-	local rounds, mine = {}, {}
+	-- (`mine`: this screen's own rounds the room has not answered yet, oldest first. shared/Ahead.luau)
+	local rounds, mine = {}, require(shared:WaitForChild("Ahead")).queue()
 	local function fly(from, way, id, by)
 		local part = Instance.new("Part")
 		part.Name, part.Shape, part.Size = "Round", Enum.PartType.Ball, Vector3.new(0.45, 0.45, 0.45)
@@ -177,6 +179,10 @@ return function(shared)
 	end
 	game:GetService("RunService").RenderStepped:Connect(function(dt)
 		local now, heads = os.clock(), workspace:FindFirstChild("Heads")
+		-- (A round of this screen's own that the room has left unanswered two seconds is taken back.)
+		for _, r in mine.stale(now) do
+			if r then gone(r) end
+		end
 		for i = #rounds, 1, -1 do
 			local r, left = rounds[i], Feel.ROUND * dt
 			local params = RaycastParams.new()
@@ -234,18 +240,19 @@ return function(shared)
 			cube.Size = Vector3.one * (0.2 + age * 1.5) * METRE
 		end)
 	end
-	shot.OnClientEvent:Connect(function(kind, at, who, step, way, id)
+	shot.OnClientEvent:Connect(function(kind, at, who, step, way, id, stamp)
 		if kind == "gone" then
 			for _, r in rounds do
 				if r.id == at then gone(r) break end
 			end
 			return
 		end
-		if kind == "safety" then
-			-- (The room fired nothing, its safety on: what this screen flew before it knew is taken back.)
-			for _, r in mine do gone(r) end
-			table.clear(mine)
-			click(os.clock())
+		-- ⏩ The room answers every round asked of it, in the order asked (server/Arms.luau): "shot" with its number,
+		-- or to its asker alone "safety" or "no". One the room did not fire is taken back from this screen.
+		if kind == "safety" or kind == "no" then
+			local r = mine.pop()
+			if r then gone(r) end
+			if kind == "safety" then click(os.clock()) end
 			return
 		end
 		if kind == "throw" then
@@ -262,6 +269,8 @@ return function(shared)
 		if kind == "gib" then
 			-- (A zombie shot dead: its blood and meat, and its stump's, and the soft pop. rax/client.mjs:9067 gibBurst 0.8)
 			-- (at: its middle. who: the round's way. step: the part torn off, if one was. way: its trunk.)
+			-- (And a body a round ended, server/Arms.luau ended: the same burst and pop, rax/client.mjs:9070, with nothing
+			-- torn off it by the room. Its own screen is on its way to the ring by then: client/Midlife.luau.)
 			Gore.zombie(at, who)
 			if typeof(step) == "Instance" then Gore.bleed(step, 3.2) end
 			if typeof(step) == "Instance" and typeof(way) == "Instance" then Gore.bleed(way, 3.2) end
@@ -271,17 +280,39 @@ return function(shared)
 			if id == player and heard.killDing then sound("killDing") end
 			return
 		end
+		-- 🩸 A body ended by a body (server/Arms.luau ended). rax's whole room hears the frag, a low note falling, and a
+		-- round to the head, two notes (rax/sfx.mjs:2791, 3056): neither is placed. One with no sample yet is silent.
+		-- (who: the body ended. id: the one who did it, when that is another.) Its pad taps (rax/rumble.mjs:61).
+		if kind == "frag" or kind == "headshot" then
+			if heard[kind] then sound(kind) end
+			if kind == "frag" and id == player then Rumble.frag() end
+			return
+		end
 		if kind == "shot" and typeof(way) == "Vector3" then
-			flare(at, way)
-			-- (This screen's own round is already flying: it takes the room's number for it.)
+			-- (This screen's own round is already flying, and its flare was seen as it left: it takes the room's number
+			-- for it, and is not flared a second time a round trip late.)
 			if who == player then
-				local r = table.remove(mine, 1)
-				if r then r.id = id end
+				local r = mine.pop()
+				-- (One this screen had nothing to show for, or gave up on, is shown from the room's word as another's is.)
+				if r then
+					r.id = id
+				else
+					flare(at, way)
+					fly(at, way, id, who.Character)
+				end
 			else
+				flare(at, way)
 				fly(at, way, id, who and who.Character)
 			end
 		end
 		if kind == "shot" and who == player then return end
+		if kind == "shot" and heard.shot then
+			-- 🎼 Another's report is heard in its place in time, by the stamp its own trigger gave it (shared/Notes.luau):
+			-- a run of rounds climbs its arpeggio as evenly as it was fired. The flash and the round are seen as they come.
+			local from = if typeof(at) == "Vector3" then at else nil
+			require(script.Parent:WaitForChild("Notes")).book(who, stamp, function(wait) sound("shot", from, step, wait) end, true)
+			return
+		end
 		if heard[kind] then sound(kind, if typeof(at) == "Vector3" then at else nil, if kind == "shot" then step else nil) end
 	end)
 
@@ -292,7 +323,9 @@ return function(shared)
 		local tool = body and body:FindFirstChild(Feel.GUN)
 		if not tool then return end
 		-- 🤾 An empty gun is thrown by a fresh pull, and not by a trigger still held (rax/match.mjs:1797). The room throws it.
-		local empty = (player:GetAttribute("Rounds") or Feel.CLIP) <= 0
+		-- (What is left is the room's count less the rounds it has not answered yet: the last of a magazine is not
+		-- fired twice over on this screen while word of it is on the wire.)
+		local empty = (player:GetAttribute("Rounds") or Feel.CLIP) - mine.count() <= 0
 		if empty and not fresh then return end
 		-- 🔒 The safety is the room's (server/Arms.luau safe; rax/client.mjs:10366, 10420): with it on a fresh pull only
 		-- clicks, and a trigger held through it fires nothing until it has been let go. An empty gun has no safety.
@@ -317,10 +350,12 @@ return function(shared)
 			shot:FireServer(to, muzzle, true, hit ~= nil or locked ~= nil) -- (and whether the eye's line met anything: the throw's lift)
 			return
 		end
-		shot:FireServer(to, muzzle)
+		shot:FireServer(to, muzzle, nil, nil, workspace:GetServerTimeNow()) -- (and when: server/Arms.luau spaces rounds by it)
 		if muzzle and (to - muzzle).Magnitude > 0.1 then
-			table.insert(mine, fly(muzzle, (to - muzzle).Unit, nil, body))
+			mine.push(fly(muzzle, (to - muzzle).Unit, nil, body), now)
 			flare(muzzle, (to - muzzle).Unit)
+		else
+			mine.push(false, now) -- (nothing to show, but the room's answer to it is still counted)
 		end
 		kicked = now
 		-- 📳 The pad (rax/rumble.mjs:49, client.mjs:5982): every round of an SMG is rax's `auto` kick, 45 ms, 0.55 in the
@@ -370,13 +405,10 @@ return function(shared)
 		end
 		return look, move, lt, rt, down
 	end
-	-- A dead zone is a circle. The travel outside it is scaled to the full range.
-	local function stick(at)
-		local reach = math.sqrt(at.X * at.X + at.Y * at.Y)
-		if reach < Feel.DEAD then return 0, 0 end
-		local scale = math.min(1, (reach - Feel.DEAD) / (1 - Feel.DEAD)) / reach
-		return at.X * scale, at.Y * scale
-	end
+	-- 🎮 The sticks are read as rax reads them (shared/Pad.luau; rax/controller.mjs:181, 244): a round dead zone,
+	-- 0.10 on the left and 0.08 on the right until a stick's own rest is learned, and full at 0.97.
+	local Pad = require(shared:WaitForChild("Pad"))
+	local rests, turnHeld = { Pad.rest(), Pad.rest() }, 0
 
 	-- 👁️ Into the body's own eye, with its click (rax/client.mjs:8305 eyeClick: sfx.ringMove(0)); and out behind
 	-- it, the kite at its launch length (client.mjs:9456).
@@ -583,6 +615,11 @@ return function(shared)
 		if not own then return end
 
 		local look, move, lt, rt, down = pad()
+		-- (Each stick past its own dead zone, its reach 0 to 1: the left is the walk's, the right the eye's.)
+		local restX, restY, dead = Pad.settle(rests[1], move.X, move.Y, 1, dt * 60)
+		local moveX, moveY = Pad.stick(restX, restY, dead, Pad.OUTER)
+		restX, restY, dead = Pad.settle(rests[2], look.X, look.Y, 2, dt * 60)
+		local lookX, lookY = Pad.stick(restX, restY, dead, Pad.OUTER)
 		-- Y: a tap changes the view, whatever the left stick is doing. Held longer, the stick reels the camera.
 		local now = os.clock()
 		if down.ButtonY and not was.ButtonY then
@@ -595,7 +632,7 @@ return function(shared)
 			end
 			yDown = nil
 		end
-		if down.ButtonL3 and not was.ButtonL3 and not down.ButtonR3 then dash(stick(move)) end -- (both sticks in is the debug layer)
+		if down.ButtonL3 and not was.ButtonL3 and not down.ButtonR3 then dash(moveX, moveY) end -- (both sticks in is the debug layer)
 		if down.ButtonA and not was.ButtonA then again() end
 		-- (R3 is a second A, INPUT.md:400: the jump Roblox gives A, and the second jump. Not with L3 in: that is the debug layer.)
 		if down.ButtonR3 and not was.ButtonR3 and not down.ButtonL3 and not body:GetAttribute("Riding") then
@@ -634,15 +671,19 @@ return function(shared)
 		end
 		local raise = math.clamp((lens - 1) / (Feel.AIM_FULL - 1), 0, 1)
 
-		-- The right stick turns the eye. The lens divides the turn. The yaw doubles after a while at the rim.
-		-- (The stick's reach is raised to 1.6, so a small tilt is a slow turn. The rim is past 0.92.)
-		local x, y = stick(look)
-		local reach = math.sqrt(x * x + y * y)
-		if reach > 0 then x, y = x * reach ^ 0.6, y * reach ^ 0.6 end
-		rim = if math.abs(look.X) > 0.92 then rim + dt else 0
+		-- The right stick turns the eye, and the lens divides the turn (rax/client.mjs:10482-10494). Nothing of it is
+		-- smoothed: the stick's place is the turn's speed, at once.
+		--   the curve   the stick's reach is raised to 1.6, so a small tilt is a slow turn (controller.mjs:189)
+		--   the rim     hard across, past 0.92 of its travel before the curve, the turn across grows over a quarter
+		--               of a second to twice, as a smooth step, and is back the moment the stick comes in. Up and
+		--               down are never more
+		--   a long frame counts as a tenth of a second at the most
+		local x, y = Pad.curve(lookX, lookY)
+		local turned = math.min(0.1, dt)
+		turnHeld = Pad.held(turnHeld, lookX, dt)
 		local free = if Lock.target then 0 else 1 -- (locked, the right stick does not turn the eye: rax/client.mjs:10478)
-		yaw -= rad(x * Feel.YAW * (if rim > Feel.RIM_AFTER then 2 else 1) * dt / lens) * free
-		pitch += rad(y * Feel.PITCH * dt / lens) * free
+		yaw -= rad(x * Feel.YAW * Pad.boost(turnHeld) * turned / lens) * free
+		pitch += rad(y * Feel.PITCH * turned / lens) * free
 		if Input.PreferredInput.Name == "KeyboardAndMouse" then
 			Input.MouseBehavior = Enum.MouseBehavior.LockCenter
 			local moved = Input:GetMouseDelta()
@@ -663,7 +704,7 @@ return function(shared)
 		-- Ahead is in: the line shorter by e^2.6 a second, and at the launch length the kite folds into the eye,
 		-- with its click, where the stick waits 140 ms. In the eye, back launches the kite; with a gun in hand
 		-- ahead closes the lens, by 1.55 a second, and back opens it again.
-		local _, push = stick(move)
+		local push = moveY
 		if yDown and now - yDown >= 0.35 and math.abs(push) > 0.15 and now >= eyeUntil then
 			local step = math.min(0.1, dt)
 			if boom >= Feel.BOOM_NEAR then
@@ -709,8 +750,7 @@ return function(shared)
 		--               (lib/pmove.mjs:141 promode). A Humanoid's air goes to WalkSpeed, so in the air the pace
 		--               stays the one the feet left with.
 		local ground, riding = human.FloorMaterial ~= Enum.Material.Air, body:GetAttribute("Riding") == true
-		local reach = math.sqrt(move.X * move.X + move.Y * move.Y)
-		local tilt = if reach > Feel.DEAD then math.min(1, (reach - Feel.DEAD) / (Feel.OUTER - Feel.DEAD)) else 0
+		local tilt = math.sqrt(moveX * moveX + moveY * moveY)
 		local reeling = yDown ~= nil and now - yDown >= 0.35
 		local share = if tilt > 0 then gait(tilt) elseif Input:IsKeyDown(Enum.KeyCode.LeftAlt) or Input:IsKeyDown(Enum.KeyCode.RightAlt) then Feel.DUCK_PACE / Feel.PACE else 1
 		local pace = (if Gait.look.duck and ground then Feel.DUCK_PACE else Feel.PACE) * share * (if tool then 1 - (1 - Feel.AIM_PACE) * raise else 1)
@@ -718,7 +758,7 @@ return function(shared)
 		if ground then launch = if human.MoveDirection.Magnitude > 0.01 then pace else nil end
 		human.WalkSpeed = if reeling then 0 elseif ground then pace else launch or pace
 		if tilt > 0 and not reeling and not riding and not player:GetAttribute("Swimming") then
-			local right, ahead = move.X / reach, move.Y / reach
+			local right, ahead = moveX / tilt, moveY / tilt
 			human:Move(Vector3.new(math.cos(yaw) * right - math.sin(yaw) * ahead, 0, -math.sin(yaw) * right - math.cos(yaw) * ahead))
 		end
 		if ground then spare = true end

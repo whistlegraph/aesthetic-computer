@@ -4,6 +4,8 @@
 --   its rounds   are the gun's own (rax's it.ammo): 32, and never filled. One let go keeps what is left in it.
 --   empty        the next fresh pull throws it (rax/match.mjs:1797), and it goes off on what it meets (Arms:throw, Arms:burst)
 --   the safety   is the room's, not a button (rax/match.mjs:1111 gunSafe): Arms:safe
+--   a body       a round meets is ended by it, whoever's it is (rax/match.mjs:2850 "Instagib"): Arms:fly, Arms:ended,
+--                by the rule in shared/Harm.luau. The room flies every round, so no screen says what one met.
 --
 -- A gun is got from the `gun` word (server/Works.luau) and, in a round of heads, at the hatch (server/Scheme.luau). rax's
 -- house gun is back at its own place 3 s after it breaks (match.mjs:2382); a gun here has no place of its own, so a thrown
@@ -11,6 +13,8 @@
 local Players = game:GetService("Players")
 local Feel = require(game.ReplicatedStorage:WaitForChild("Rax").Feel)
 local Type = require(game.ReplicatedStorage:WaitForChild("Rax").Type)
+local Harm = require(game.ReplicatedStorage:WaitForChild("Rax").Harm) -- 🔫 what a round does to a body (shared/Harm.luau)
+local Cameras = require(game.ReplicatedStorage:WaitForChild("Rax").Cameras)
 local Arms = {}
 Arms.__index = Arms
 Arms.NAME = Feel.GUN
@@ -74,7 +78,12 @@ function Arms.new(shared)
 	shot.Name, shot.Parent = "Shot", shared
 	local weak = { __mode = "k" }
 	local self = setmetatable({ shot = shot, on = false, last = setmetatable({}, weak), rounds = setmetatable({}, weak), has = setmetatable({}, weak), let = setmetatable({}, weak), items = {}, flying = {}, run = setmetatable({}, weak), handed = setmetatable({}, weak), shared = shared, thrown = {}, clicked = setmetatable({}, weak) }, Arms)
-	shot.OnServerEvent:Connect(function(player, to, muzzle, fresh, sighted, stamp) self:fire(player, to, muzzle, fresh, sighted, stamp) end)
+	-- ⏩ Every round asked for is answered, in the order asked: "shot" to all, or to its asker alone "safety" or "no".
+	-- Its asker's screen flew the round before it asked, and takes back one the room did not fire (client/Gun.luau,
+	-- shared/Ahead.luau). A throw, which is asked for with `fresh`, is shown by no screen ahead of the room.
+	shot.OnServerEvent:Connect(function(player, to, muzzle, fresh, sighted, stamp)
+		if not self:fire(player, to, muzzle, fresh, sighted, stamp) and fresh ~= true then shot:FireClient(player, "no") end
+	end)
 	-- X: drop what is held, or with empty hands take the nearest thing on the floor.
 	local use = Instance.new("RemoteEvent")
 	use.Name, use.Parent = "Use", shared
@@ -223,7 +232,8 @@ function Arms:safe()
 	local alive = 0
 	for _, player in Players:GetPlayers() do
 		local human = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-		if human and human.Health > 0 then alive += 1 end
+		-- (A body between lives is not alive in rax, match.mjs:4278-4280: a shopper in the Gib Shop is not counted.)
+		if human and human.Health > 0 and not player:GetAttribute("Shop") then alive += 1 end
 	end
 	return alive < 2
 end
@@ -258,8 +268,7 @@ end
 -- 💥 A thrown gun breaks on the first thing it meets (rax/match.mjs:2640-2646, 2372 breakGun): a zombie or a flying
 -- head is struck as by a round, and the gun goes off there.
 -- Not here: what rax's blast does to the bodies within 4 m of it (match.mjs:4309 explode: up to 80 of their health,
--- all of it struck directly, and thrown at up to 15 m/s). In this room nothing of one body's hurts another: a round
--- ends at a body and takes nothing (Arms:fly).
+-- all of it struck directly, and thrown at up to 15 m/s). A thrown gun hurts no body here yet; a round does (Arms:fly).
 function Arms:burst(t, hit)
 	local model = hit.Instance:FindFirstAncestorOfClass("Model")
 	local met = self.meet and self.meet(hit.Instance, { by = t.by })
@@ -274,6 +283,9 @@ function Arms:fire(player, to, muzzle, fresh, sighted, stamp)
 	local body = player.Character
 	local held, head = body and body:FindFirstChild(Arms.NAME), body and body:FindFirstChild("Head")
 	if not held or not head or typeof(to) ~= "Vector3" or to ~= to then return end
+	-- Only a living body fires, and none between lives (shared/Harm.luau armed; rax/match.mjs:4278-4280).
+	local human = body:FindFirstChildOfClass("Humanoid")
+	if not Harm.armed({ alive = human ~= nil and human.Health > 0, shop = player:GetAttribute("Shop") ~= nil, camera = Cameras.is(player), held = true }) then return end
 	local now, last = os.clock(), self.last[player]
 	-- A magazine of rounds, and no more: an empty gun is thrown by the next pull, and not by a trigger still held
 	-- from its last round (rax/match.mjs:1797-1801). Only rax's sidearms reload (match.mjs:1919).
@@ -288,6 +300,7 @@ function Arms:fire(player, to, muzzle, fresh, sighted, stamp)
 		if now - (self.clicked[player] or -10) >= Feel.SAFE_EVERY then
 			self.clicked[player] = now
 			self.shot:FireClient(player, "safety")
+			return true -- (answered)
 		end
 		return
 	end
@@ -298,7 +311,7 @@ function Arms:fire(player, to, muzzle, fresh, sighted, stamp)
 	local Notes = require(self.shared.Notes)
 	local room = workspace:GetServerTimeNow()
 	local fired = now - Notes.age(stamp, room)
-	if last and fired - last < Feel.EVERY * 0.98 then return end
+	if Harm.soon(last, fired, Feel.EVERY) then return end
 	self.last[player] = fired
 	rounds -= 1
 	self.rounds[player] = rounds
@@ -319,7 +332,7 @@ function Arms:fire(player, to, muzzle, fresh, sighted, stamp)
 	-- and the shooter's screen does not wait to be told.
 	self.count = (self.count or 0) + 1
 	local id = self.count
-	table.insert(self.flying, { id = id, at = from, v = way.Unit * Feel.ROUND, bounces = 0, by = body, born = now })
+	table.insert(self.flying, { id = id, at = from, v = way.Unit * Feel.ROUND, bounces = 0, by = body, who = player, born = now })
 	-- Each round of a run is a step further up an arpeggio and down again. A pause of 0.4 s starts it over.
 	local run = self.run[player]
 	run = if run and now - run.at < 0.4 then { n = run.n + 1, at = now } else { n = 0, at = now }
@@ -327,18 +340,56 @@ function Arms:fire(player, to, muzzle, fresh, sighted, stamp)
 	-- (And with its stamp, for the others to hear the report in its place in time: client/Gun.luau.)
 	self.shot:FireAllClients("shot", from, player, run.n, way.Unit, id, Notes.stamp(stamp, room) or room)
 	while #self.flying > 36 do self.shot:FireAllClients("gone", table.remove(self.flying, 1).id) end
+	return true -- (answered, by the "shot")
+end
+
+-- 🩸 A round has ended a body (rax/match.mjs:2850-2862, 4271 damage; shared/Harm.luau). Its health is the Humanoid's:
+-- rax's body has 100 and so has Roblox's, and a round takes all of it, so the one number serves, and a death by a
+-- round is a death like any other here: the Humanoid dies once, and server/Midlife.luau has it from there (rax's
+-- `p.midlife = falling`, match.mjs:4280), a fall toward the ring.
+--   "gib"        to every screen: the blood and the burst where it stood (rax/client.mjs:9070 gibBurst 0.8), and to its
+--                shooter the kill's ding (client.mjs:9098). One who ended itself hears no ding.
+--   "frag"       to every screen (rax/client.mjs:5965 sfx.frag; 5967 the pad of the one who did it)
+--   "headshot"   to every screen, when the round met the head (rax/match.mjs:2853; client.mjs:6052)
+-- Not here: the shove a round gives as it ends a body (match.mjs:2125-2128: 6 m/s along its way; the body is in
+-- pieces by then), the stain under it (2859), a pull that ends two ("double kill", 2052: one round of an SMG ends at
+-- the first body it meets, so an SMG never makes one), the score a shooter loses by ending itself (4286: this room
+-- keeps the tally of 4291 alone, as `Kills`), and the film of the death on the wrist (client.mjs:5973).
+function Arms:ended(r, victim, model, human, hit, way)
+	local left, ended = Harm.take(human.Health, Harm.ROUND)
+	if not ended then return end
+	local root = model:FindFirstChild("HumanoidRootPart")
+	local middle = if root then root.Position else hit.Position
+	local shooter = if r.who and r.who.Parent then r.who else nil
+	local credit = Harm.credit(shooter, victim)
+	-- (rax's head is what is over the neck, hitboxes.mjs:35; a Roblox body's is its Head, and a hat on it.)
+	local part = hit.Instance
+	local worn = part:FindFirstAncestorOfClass("Accessory")
+	local weld = worn and part:FindFirstChild("AccessoryWeld")
+	local head = part.Name == "Head" or (weld ~= nil and weld:IsA("Weld") and weld.Part1 ~= nil and weld.Part1.Name == "Head")
+	human.Health = left
+	if credit then shooter:SetAttribute("Kills", (shooter:GetAttribute("Kills") or 0) + 1) end
+	self.shot:FireAllClients("gib", middle, way, nil, nil, if credit then shooter else nil)
+	self.shot:FireAllClients("frag", nil, victim, nil, nil, if credit then shooter else nil)
+	if head then self.shot:FireAllClients("headshot", nil, victim, nil, nil, if credit then shooter else nil) end
 end
 
 -- rax's rounds (rax/match.mjs stepBullets): a round flies straight at 32 m/s with no clock on it,
--- and comes off every surface it meets until it meets a body, which it hurts. Sixteen bounces end it.
--- Its shooter is safe from it only for a moment.
+-- and comes off every surface it meets until it meets a body, which it ends (shared/Harm.luau). Sixteen bounces
+-- end it. Its shooter is safe from it only for a moment: a quarter of a second, and then it is its shooter's too.
 function Arms:fly(dt)
 	local now = os.clock()
 	for i = #self.flying, 1, -1 do
 		local r, left = self.flying[i], Feel.ROUND * dt
 		local params = RaycastParams.new()
 		params.IgnoreWater = true
-		params.FilterDescendantsInstances = if now - r.born < 0.25 then { r.by } else {}
+		-- (What it does not meet: its own shooter while it is new, and the bodies it has flown on through.)
+		local function unmet()
+			local list = if r.past then table.clone(r.past) else {}
+			if Harm.own(now - r.born) then table.insert(list, r.by) end
+			return list
+		end
+		params.FilterDescendantsInstances = unmet()
 		local dead = false
 		while left > 0.01 and not dead do
 			local way = r.v.Unit
@@ -361,14 +412,26 @@ function Arms:fly(dt)
 				left -= (hit.Position - r.at).Magnitude + 0.5
 				r.at = hit.Position + way * 0.5
 			elseif human then
-				dead = true
+				-- 🔫 A player's body (shared/Harm.luau): a living one is ended and the round with it
+				-- (match.mjs:2850, 2863); one not alive, or between lives, is not there, and the round
+				-- flies on (match.mjs:2181). Any other body stops the round, as before.
+				local victim = Players:GetPlayerFromCharacter(model)
+				local verdict = if victim then Harm.meets({ alive = human.Health > 0, shop = victim:GetAttribute("Shop") ~= nil, camera = Cameras.is(victim) }) else "stop"
+				if verdict == "through" then
+					r.past = r.past or {}
+					table.insert(r.past, model)
+					params.FilterDescendantsInstances = unmet()
+				else
+					if verdict == "hurt" then self:ended(r, victim, model, human, hit, way) end
+					dead = true
+				end
 			else
 				left -= (hit.Position - r.at).Magnitude
 				r.at = hit.Position + hit.Normal * 0.05
 				r.v -= 2 * r.v:Dot(hit.Normal) * hit.Normal
 				r.bounces += 1
 				self.shot:FireAllClients("ricochet", r.at)
-				dead = r.bounces > 16
+				dead = Harm.spent(r.bounces)
 			end
 		end
 		if dead or r.at.Y < -200 or r.at.Magnitude > 4000 then

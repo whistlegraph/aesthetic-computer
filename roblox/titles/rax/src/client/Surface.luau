@@ -166,10 +166,13 @@ return function(shared)
 			table.insert(colors, Color3.new(made.colors[i], made.colors[i + 1], made.colors[i + 2]))
 		end
 		-- (A face wholly inside the ring is left out: drawn on the ring it would lie across the hole.)
+		-- (🪞 Nor is the face of a silvered stone of the bank, where the room has hung the tiles' picture in the wall
+		-- behind it: the stone is a hole the picture is seen through. shared/Glass.luau silvered; client/Mirror.luau)
+		local silver = if bowl:GetAttribute("Silvered") then require(shared:WaitForChild("Glass")).silvered(made) else {}
 		local faces = {}
 		for i = 1, #made.faces, 3 do
 			local a, b, c = made.faces[i], made.faces[i + 1], made.faces[i + 2]
-			if not (sunk[a] and sunk[b] and sunk[c]) then
+			if not (sunk[a] and sunk[b] and sunk[c]) and not (silver[a] and silver[b] and silver[c]) then
 				table.insert(faces, a)
 				table.insert(faces, b)
 				table.insert(faces, c)

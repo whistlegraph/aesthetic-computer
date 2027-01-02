@@ -4,6 +4,7 @@ import { bodyOf, strike, pulse } from '../../../rax/smash-sfx.mjs';
 import { execFileSync } from 'node:child_process';
 import { obbyScore } from '../../../rax/stone-glyphs.mjs';
 import { ObbySpeakers, coneLevels } from '../../../rax/obby-speakers.mjs';
+import { called } from './calls.mjs';
 // rax's sounds, rendered to samples for a Roblox title, which cannot make a
 // sound from nothing. Each is built as rax/sfx.mjs builds it in the browser:
 // `noise` is white noise through a low-pass that sweeps down, `voice` is one
@@ -25,6 +26,8 @@ import { ObbySpeakers, coneLevels } from '../../../rax/obby-speakers.mjs';
 //   obby*     the obby's stone and pads (sfx.mjs obby, padStrike, obbyTones): see `obby` below
 //   obbySing*, obbyVowel*, obbyHarm*   the obby's sung words, held vowels and harmony (obby-speakers.mjs): see `obbyVoice` below
 //   flap1 … flap4, flutter, flutterPush, obbyPrize   the butterfly-wing bag (sfx.mjs flap, flutter, obby 'prize'): see `wings` below
+//   raxball*  Raxball's stone and ball (sfx.mjs soccer): see `raxball` below
+//   vox-*     the trick announcer's sung lines, Pruttivox (trick-calls.mjs, ball-calls.mjs): made by calls.mjs, and read here as it left them
 const RATE = 44100, MASTER = 1.8;
 const SCALE = [0, 2, 4, 7, 9];
 const note = (step, root = 392) => root * 2 ** ((SCALE[((step % 5) + 5) % 5] + 12 * Math.floor(step / 5)) / 12);
@@ -587,6 +590,13 @@ export function sounds() {
     voice(killDing, hz, lasts, { volume: 0.06, type: 'sine', at });
     voice(killDing, hz * 2, lasts * 0.45, { volume: 0.014, type: 'triangle', at });
   }
+  // A body ended by a round, heard by the whole room, and the note over it when the round met the head
+  // (sfx.mjs frag, headshot: their own numbers).
+  const frag = blank(0.3);
+  voice(frag, 165, 0.27, { type: 'sine', volume: 0.021, attack: 0.024, slide: 2 / 3, sweep: 0.13 });
+  const headshot = blank(0.33);
+  voice(headshot, 660, 0.16, { type: 'sine', volume: 0.022, attack: 0.016 });
+  voice(headshot, 495, 0.25, { type: 'sine', volume: 0.018, attack: 0.022, slide: 0.89, at: 0.055 });
   // 💦 A body in the water (rax/water-sfx.mjs WaterSynth, run here as it is: its measured octave
   // envelopes, bubbles and gulps, at 24 kHz): coming in from a fall, a swimmer's stroke, and a leap out.
   // One render of each, on a seeded draw; the title plays it quicker or slower as rax does.
@@ -657,7 +667,42 @@ export function sounds() {
   voice(ringOpen, note(0), 0.08, { volume: 0.03 });
   voice(ringOpen, note(2), 0.12, { volume: 0.03, at: 0.05 });
   voice(ringBack, note(3), 0.08, { volume: 0.025, slide: 0.7 });
-  return { ...wings(), jump, doubleJump, ...lands, crouchDown, crouchUp, ...feet, eyeClick, focusTone, ...locks, ringOpen, ringBack, ...water, drainBell, foghorn, waveBed, drainBed, killDing, safetyClick, toss, blast, spray, canRattle, shot, ...ricochets, pickup, ...stones, ...bells, wheel, bearing, deck, ...(park ? { park } : {}), scuff, clack, pop, ...mats, ...heads, flatline, ringWarn, ...obby(), ...obbySing(), ...scream(), ...piano() };
+  return { ...called(), ...wings(), jump, doubleJump, ...lands, crouchDown, crouchUp, ...feet, eyeClick, focusTone, ...locks, ringOpen, ringBack, ...water, drainBell, foghorn, waveBed, drainBed, killDing, frag, headshot, safetyClick, toss, blast, spray, canRattle, shot, ...ricochets, pickup, ...stones, ...bells, wheel, bearing, deck, ...(park ? { park } : {}), scuff, clack, pop, ...mats, ...heads, flatline, ringWarn, ...obby(), ...raxball(), ...obbySing(), ...scream(), ...piano() };
+}
+
+// ⚽ Raxball's sounds (rax/sfx.mjs:3106 soccer), each as rax makes it:
+//   raxballOpen      the lid drawing back: falling noise and a low sine (sfx.mjs:3122)
+//   raxballPop       the ball out of the stone: air, a low swell and the struck rim's four partials dying away (sfx.mjs:3125)
+//   raxballKick0 … 2 a foot on the ball, at none, half and all of a hard shot's 13 m/s: the strike, the air and the
+//                    shell, and over 0.38 of it a high ring (sfx.mjs:3108). rax makes it anew for every speed
+//   raxballNet       the ball into the stone: one falling note (sfx.mjs:3132)
+//   raxballGoal      the lid shut on it: a low thump (sfx.mjs:3134)
+//   raxballWin       a scorer's four rising notes, which rax plays over the thump (sfx.mjs:3136)
+export function raxball() {
+  const out = {};
+  const open = out.raxballOpen = blank(0.3);
+  noise(open, 0.24, { volume: 0.085, from: 680, to: 140, seed: 211 });
+  voice(open, 105, 0.29, { volume: 0.13, slide: 0.48, type: 'sine' });
+  const pop = out.raxballPop = blank(1.9);
+  noise(pop, 0.38, { volume: 0.11, from: 3600, to: 330, seed: 223 });
+  voice(pop, 136, 0.19, { volume: 0.17, slide: 0.42, type: 'sine' });
+  voice(pop, 73.42, 1.25, { volume: 0.14, attack: 0.055, hold: 0.16, type: 'triangle' });
+  for (const [hz, volume, duration] of [[146.8, 0.09, 1.7], [220.3, 0.054, 1.32], [343, 0.041, 1.85], [557, 0.027, 0.92]])
+    voice(pop, hz, duration, { volume, slide: 0.983, type: 'sine', attack: 0.009 });
+  for (const [i, hit] of [0, 0.5, 1].entries()) {
+    const kick = out['raxballKick' + i] = blank(0.27);
+    noise(kick, 0.046, { volume: 0.064 + 0.115 * hit, from: 2300 + 4400 * hit, to: 420, seed: 227 + i });
+    voice(kick, 173 + 68 * hit, 0.16 + 0.085 * hit, { volume: 0.11 + 0.137 * hit, sweep: 0.065, slide: 0.39, attack: 0.002, hold: 0.017, type: 'sine' });
+    voice(kick, 363 + 104 * hit, 0.12, { volume: 0.036 + 0.048 * hit, attack: 0.002, slide: 0.59, sweep: 0.043 });
+    if (hit > 0.38) voice(kick, 835 + 250 * hit, 0.16, { volume: 0.045 * (hit - 0.38), at: 0.009, attack: 0.004, slide: 0.82, type: 'sine' });
+  }
+  const net = out.raxballNet = blank(0.3);
+  voice(net, 450, 0.28, { volume: 0.095, slide: 0.16 });
+  const goal = out.raxballGoal = blank(0.13);
+  voice(goal, 98, 0.12, { volume: 0.13, slide: 0.48 });
+  const win = out.raxballWin = blank(0.72);
+  [523.25, 659.25, 784, 1046.5].forEach((hz, i) => voice(win, hz, 0.4, { at: 0.04 + i * 0.085, volume: 0.052, type: 'sine' }));
+  return out;
 }
 
 // → a 16-bit mono WAV, its loudest sample at 0.89 of full. (A title sets each sound's own volume.)

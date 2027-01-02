@@ -1,43 +1,52 @@
 -- 🪞 The bowl's glass (rax/glass.mjs; 2026-12-09, @jeffrey: "a standard 'glass mirror' in middle of bowl that
 -- reflects everything … stand it by the mat"; 2027-01-01: "would be cool if we could have the mirror in the bowl
--- though"). A tall pane of silvered glass on the court, 4 m wide and 5 m tall, 6.6 m north of the mat's middle
--- and turned 66 degrees, in a rim of dark metal 0.08 m broad: a mirror on both its faces, solid as a wall
--- (glass.mjs:50 GLASS, :72 the solids, :115 glassMeshes). Its numbers are rax's own (shared/GlassBaked.luau).
+-- though", and then "embed it into the side of the bowl like rax right?").
 --
--- Here it is only stood up: the pane and the four bars of its rim, which bodies and rounds meet. What it
--- shows is each screen's own to draw on it (client/Mirror.luau). With nothing drawn it is rax's `plain` face:
--- silvered grey (glass.mjs:113).
+-- rax has two glasses and stands one. The pane by the mat is down (glass.mjs:99 GLASS_STANDS is false, which
+-- shared/GlassBaked.luau carries as `stands`), so it is not built here either: the room had it until 2027-01-01.
+-- What rax shows is the bank's: twelve silvered stones of the north bank, which share one upright mirror in
+-- the wall behind them (glass.mjs:146-201 bankGlass; view.mjs:1380).
 --
--- Not here: it does not break. In rax a round that meets it breaks it, and a body that slams into it at 16 mph
--- goes through it; it throws shards on the court and is whole again in 40 s (glass.mjs:20-37, :281 shardsFrom).
+-- Here that is stood up as what every screen has whether or not it draws a picture:
+--   Pane    a flat sheet in the wall behind the twelve stones, leaning with the bank (shared/Glass.luau back):
+--           rax's silvered grey (glass.mjs:113 `plain`), a little of the sky on it. A screen that draws the
+--           stones as meshes leaves the twelve faces out, and this is what is seen through them; its picture is
+--           each screen's own to draw on it (client/Mirror.luau).
+--   Sill    a dark floor under the sheet, so an eye looking steeply down through a low stone sees a floor.
+-- Nothing meets either: the feet and the rounds meet the bank's own rings, as they did (server/Bowl.luau).
+-- `Silvered` on workspace.Bowl tells a screen the sheet is there before it leaves the faces out.
+--
+-- Not here: on a screen that cannot make meshes the stones are parts over the room's rings, with no holes in
+-- them, and the bank is plain stone there.
 local Glass = {}
 local M = 1 / 0.3
 
 function Glass.build(shared)
 	local G = require(shared.Glass)
+	local back = G.back()
 	local model = Instance.new("Model")
 	model.Name = "Glass"
-	-- Its own frame: at its foot's middle, x along the pane (rax's way across it, glass.mjs:76 panePoint), y up,
-	-- and its front the way its north face looks.
-	local frame = CFrame.fromMatrix(Vector3.new(G.x, 0, -G.z) * M, Vector3.new(math.cos(G.yaw), 0, math.sin(G.yaw)), Vector3.yAxis)
-	local function part(name, x0, x1, y0, y1, deep, color, material)
+	local function part(name, size, at, color, material)
 		local p = Instance.new("Part")
-		p.Name, p.Anchored, p.Size = name, true, Vector3.new(x1 - x0, y1 - y0, deep) * M
-		p.CFrame = frame * CFrame.new(Vector3.new((x0 + x1) / 2, (y0 + y1) / 2, 0) * M)
-		p.Color, p.Material, p.CastShadow = Color3.fromHex(color), material, true
+		p.Name, p.Anchored, p.Size, p.CFrame = name, true, size * M, at
+		p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = false, false, false, false
+		p.Color, p.Material = Color3.fromHex(color), material
 		p.TopSurface, p.BottomSurface, p.Parent = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth, model
 		return p
 	end
-	local half, left, right, low, high = G.w / 2, -G.w / 2 + G.rim, G.w / 2 - G.rim, G.rim, G.h - G.rim
-	-- The faces: inside the rim. The rim: four bars, a centimetre deeper than the glass on either side (glass.mjs:129).
-	local pane = part("Pane", left, right, low, high, G.thick, G.plain, Enum.Material.SmoothPlastic)
+	-- The sheet's own frame: x across, y up its lean, and its back the way its face looks, into the bowl.
+	-- (rax's z is Roblox's -z.)
+	local middle = Vector3.new(back.x, back.y, -back.z) * M
+	local up, out = Vector3.new(back.up.x, back.up.y, -back.up.z), Vector3.new(back.out.x, back.out.y, -back.out.z)
+	local pane = part("Pane", Vector3.new(2 * back.wide, 2 * back.long, 0.02), CFrame.fromMatrix(middle - out * (0.01 * M), Vector3.xAxis, up), G.plain, Enum.Material.SmoothPlastic)
 	pane.Reflectance = 0.3
-	part("Rim", -half, left, 0, G.h, G.thick + 0.02, G.metal, Enum.Material.Metal)
-	part("Rim", right, half, 0, G.h, G.thick + 0.02, G.metal, Enum.Material.Metal)
-	part("Rim", left, right, 0, low, G.thick + 0.02, G.metal, Enum.Material.Metal)
-	part("Rim", left, right, high, G.h, G.thick + 0.02, G.metal, Enum.Material.Metal)
+	-- (The floor under it: from the bank's foot to past the sheet's lower edge, a hand under that edge, and inside
+	-- the tub, which is 14.4 m out at that height: shared/Shapes.luau tub.)
+	part("Sill", Vector3.new(2 * back.wide + 0.4, 0.1, 2.5), CFrame.new(Vector3.new(0, G.UNDER - 0.15, -(G.tile.near + 1.25)) * M), "15161a", Enum.Material.SmoothPlastic)
 	model.PrimaryPart = pane
 	model.Parent = workspace
+	local bowl = workspace:FindFirstChild("Bowl") -- (built before this: server/init.server.luau)
+	if bowl then bowl:SetAttribute("Silvered", true) end
 	return model
 end
 

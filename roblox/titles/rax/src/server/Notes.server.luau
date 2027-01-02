@@ -33,6 +33,7 @@ local function place(player)
 end
 local function there(player, kind, a)
 	if kind == "lift" then return true end
+	if kind == "call" then return place(player) ~= nil end -- (the announcer's line of a body: only a live one has tricks)
 	if kind == "bell" then return player:GetAttribute("Bell") == a end
 	local x, z = place(player)
 	if not x then return false end

@@ -12,7 +12,7 @@
 --                        (lens-host.mjs:1322; view.mjs:6275 squint = (zoom - 1) / 1.5). Two black bands with that
 --                        gradient, under the HUD. (client/Gun.luau says the lens and whether the eye is the body's.)
 --   the air              rax's air is nothing nearer than 25 m (lens-host.mjs:767). If the room has an Atmosphere
---                        (server/Works.luau makes one for an hour of the day) its StartDistance is 25 m. How thick
+--                        (client/Light.luau makes one, and the desk's `sky` recolours it) its StartDistance is 25 m. How thick
 --                        it is stays the room's: rax's air is at most 0.3 of the sky's colour, half of it 160 m on,
 --                        and Atmosphere.Density has no such measure.
 --
@@ -33,7 +33,8 @@
 --   the grain            0.04, on the mid tones, a new draw 24 times a second (view.mjs:3010, lens-host.mjs:1356)
 --   the sharp middle     0.36 of the picture drawn finer and let in over its outer fifth (view.mjs:6275 fovea)
 --   the ink outline, a screen's glaze, the drone's scan, a lost signal, the sea crossing, the pulse, the pool's tint
---   bloom, sun rays, a tone map   rax has none of them, so none is added
+--   bloom, sun rays   rax has neither, so neither is added. (Its lit faces do go through a film's curve, at 0.78 of
+--                        their light, lens-host.mjs:127: client/Light.luau sets the engine's exposure by that.)
 local Lighting, Run, Players = game:GetService("Lighting"), game:GetService("RunService"), game:GetService("Players")
 local METRE = 1 / 0.3
 
